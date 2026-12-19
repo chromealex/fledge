@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Benchmarks of the http module: servers under load (wrk) and client downloads.
 
-Two kinds of tables (RULES.md): compiled (Fledge --release, Fledge, Rust with axum and ureq, C; Go when it is
-installed) and interpreters (fledge run, fledge run --interpret, Python, Node, Bun, PHP, Ruby, Lua, LuaJIT).
+Two kinds of tables (RULES.md): compiled (Fledge --release, Fledge, Rust with axum and ureq, C; C# with ASP.NET Core
+Kestrel (JIT and NativeAOT), Java and Kotlin with the JDK's HttpServer and Jackson, Go net/http, Zig std.http, each
+with its standard HTTP client; Swift only as a client (URLSession); see bench/langs.py)
+and interpreters (fledge run, fledge run --interpret, Python, Node, Bun, PHP, Ruby, Lua, LuaJIT).
 Usage: bench/modules/http/bench.py [runs] [--threads N] [--loaders N] [--seconds S]
 The servers get few threads (default 1) and the load comes from several wrk processes (default 4, 2 threads each),
 so that the generator is not what is measured. Server CPU time per request shows the cost of each server even
@@ -17,6 +19,8 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
 sys.path.insert(0, os.path.join(ROOT, "bench"))
 import marks  # noqa: E402
+import langs  # noqa: E402  C#, Java, Kotlin, Go, Swift, Zig: built by bench/langs.py
+import native  # noqa: E402
 
 ARGS = sys.argv[1:]
 def opt(name, default):
@@ -84,11 +88,23 @@ def builds():
     out[("c", "server")] = c
     out[("rust", "server")] = os.path.join(rs, "server")
     out[("rust", "download")] = os.path.join(rs, "download")
-    if shutil.which("go"):
-        g = os.path.join(TMP, "go_server")
-        sh(["go", "build", "-o", g, os.path.join(HERE, "server.go")])
-        out[("go", "server")] = g
+    for lang in langs.available():
+        for prog in ("server", "download"):
+            src = langs.source(lang, os.path.join(HERE, prog))
+            if not src:  # Swift: no HTTP server without packages
+                continue
+            try:
+                out[(lang, prog)] = langs.build(lang, src, os.path.join(TMP, f"{prog}-{lang.replace(' ', '').replace('#', 'sharp')}"))
+            except RuntimeError as e:
+                print(f"{lang} {prog} not built: {str(e)[-500:]}", file=sys.stderr)
     return out
+
+# how each runtime is held to THREADS cores: .NET and the JVM by the processor count they see (thread pool, GC,
+# Kestrel's I/O threads, the carrier threads of virtual threads), Go by GOMAXPROCS (set for every server). Zig's
+# std.http.Server has a thread per connection (std.Io.Threaded), like Ruby's server, so it is not limited.
+LANG_ENV = {"C#": {"DOTNET_PROCESSOR_COUNT": str(THREADS)}, "C# AOT": {"DOTNET_PROCESSOR_COUNT": str(THREADS)},
+            "Java": {"JAVA_TOOL_OPTIONS": f"-XX:ActiveProcessorCount={THREADS}"},
+            "Kotlin": {"JAVA_TOOL_OPTIONS": f"-XX:ActiveProcessorCount={THREADS}"}}
 
 def h(name):
     return os.path.join(HERE, name)
@@ -102,8 +118,10 @@ def servers(b):
         "rust": ([b[("rust", "server")], "{port}", str(THREADS)], {}, b[("rust", "server")], h("rust/src/server.rs")),
         "c": ([b[("c", "server")], "{port}"], {}, b[("c", "server")], h("server.c")),
     }
-    if ("go", "server") in b:
-        comp["go"] = ([b[("go", "server")], "{port}"], {}, b[("go", "server")], h("server.go"))
+    for lang in langs.COLS:
+        if (lang, "server") in b:
+            x = b[(lang, "server")]
+            comp[lang] = ([*x.cmd, "{port}"], LANG_ENV.get(lang, {}), x.size, langs.source(lang, h("server")))
     interp = {
         "fledge run": ([FLEDGE, "run", h("server.fdg"), "{port}"], {}, None, h("server.fdg")),
         "fledge interp": None,  # the interpreter cannot give a Fledge function to C (http.serve)
@@ -126,6 +144,9 @@ def clients(b, url):
         "rust": ([b[("rust", "download")], url, n], h("rust/src/download.rs")),
         "c": (["sh", "-c", f"for i in $(seq {n}); do curl -s -o /dev/null {url}; done; echo {N_DOWN * (MB << 20)}"], None),
     }
+    for lang in langs.COLS:
+        if (lang, "download") in b:
+            comp[lang] = ([*b[(lang, "download")].cmd, url, n], langs.source(lang, h("download")))
     interp = {
         "fledge run": ([FLEDGE, "run", h("download.fdg"), url, n], h("download.fdg")),
         "fledge interp": ([FLEDGE, "run", "--interpret", h("download.fdg"), url, n], h("download.fdg")),
@@ -187,6 +208,7 @@ CERT, KEY = os.path.join(TMP, "cert.pem"), os.path.join(TMP, "key.pem")
 
 def run_server(spec, tls=False):
     cmd, env, binary, src = spec
+    native.check(cmd)
     best = None
     for _ in range(RUNS):
         p = free_port()
@@ -206,11 +228,13 @@ def run_server(spec, tls=False):
             proc.kill(); proc.wait()
         if best is None or hello[0] > best[0][0]:
             best = (hello, js, mem)
-    return {"hello": best[0], "json": best[1], "mem": best[2], "size": os.path.getsize(binary) if binary else None,
+    size = binary if isinstance(binary, int) else os.path.getsize(binary) if binary else None  # langs.build gives the size
+    return {"hello": best[0], "json": best[1], "mem": best[2], "size": size,
             "src": lines_tokens(src)}
 
 def run_client(spec):
     cmd, src = spec
+    native.check(cmd)
     best = None
     for _ in range(max(RUNS, 3)):
         t = time.perf_counter()
@@ -313,4 +337,7 @@ def main():
         ]))
     print("\n".join(o))
 
-main()
+try:
+    main()
+finally:
+    shutil.rmtree(TMP, ignore_errors=True)  # the C# and JVM builds are some MB each

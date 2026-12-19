@@ -1,6 +1,6 @@
 // C side of the standard module `image` (std/image.fdg). Pixels are RGBA, 4 bytes each, rows top to bottom.
-// Decoding and encoding come from the vendored stb libraries (std/lib/stb.c), PNG files are written by
-// std/lib/png.c; resizing is here.
+// Decoding and encoding come from the vendored stb libraries (std/lib/stb.c); PNG files are read and written by
+// std/lib/png.c, JPEG files written by std/lib/jpeg.c; resizing is here.
 #include <math.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -17,7 +17,8 @@ void stbi_image_free(void *p);
 typedef void fdg_image_out(void *context, void *data, int size);
 // std/lib/png.c
 unsigned char *fdg_png_encode(const unsigned char *px, int w, int h, int64_t *len);
-int stbi_write_jpg_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data, int quality);
+// std/lib/jpeg.c
+unsigned char *fdg_jpeg_encode(const unsigned char *px, int w, int h, int quality, int64_t *len);
 int stbi_write_bmp_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data);
 int stbi_write_tga_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data);
 
@@ -34,8 +35,25 @@ static void fdg_image_fail(const char *what, const char *why) {
 const char *fdg_image_error(void) { return fdg_image_err; }
 _Bool fdg_image_null(const void *p) { return p == 0; }
 
-// A decoded image or an encoded file, held by Fledge as a ptr until it is copied out.
-typedef struct { int32_t w, h; int64_t len, cap; unsigned char *p; int stb; } fdg_image_buf;
+// std/lib/png.c and std/lib/stb.c: PNG and JPEG straight into the pixels of the Fledge array
+int fdg_png_head_file(FILE *f, int *w, int *h, int *ctype);
+int fdg_png_head_memory(const unsigned char *m, size_t n, int *w, int *h, int *ctype);
+int fdg_png_body_file(FILE *f, int w, int h, int ct, unsigned char *out, const char **why);
+int fdg_png_body_memory(const unsigned char *m, size_t n, int w, int h, int ct, unsigned char *out, const char **why);
+int fdg_jpeg_into_file(FILE *f, unsigned char *out, int w, int h);
+int fdg_jpeg_into_memory(const unsigned char *data, int len, unsigned char *out, int w, int h);
+int stbi_info_from_file(FILE *f, int *x, int *y, int *comp);
+int stbi_info_from_memory(const unsigned char *buffer, int len, int *x, int *y, int *comp);
+unsigned char *stbi_load_from_file(FILE *f, int *x, int *y, int *comp, int req_comp);
+
+/* A decoded image or an encoded file, held by Fledge as a ptr until it is copied out. Pictures are decoded in
+   two steps: the first reads the size, Fledge makes the array, the second decodes into it (fdg_image_buf_take).
+   kind 0: the bytes are in p (stb set: from stb); 1: a PNG and 2: a JPEG still to decode, from f (the picture
+   starts at `at`) or from mem (own: freed with the buffer). */
+typedef struct {
+    int32_t w, h; int64_t len, cap; unsigned char *p; int stb;
+    int kind, ct; FILE *f; long at; const unsigned char *mem; unsigned char *own; int64_t n; char what[128];
+} fdg_image_buf;
 
 static fdg_image_buf *fdg_image_wrap(unsigned char *px, int w, int h, const char *what) {
     if (!px) { fdg_image_fail(what, stbi_failure_reason()); return 0; }
@@ -45,26 +63,110 @@ static fdg_image_buf *fdg_image_wrap(unsigned char *px, int w, int h, const char
     fdg_image_err[0] = 0;
     return b;
 }
+// a PNG or JPEG to decode later, when its size is known and fits
+static fdg_image_buf *fdg_image_later(int kind, int w, int h, int ct, const char *what) {
+    if ((int64_t)w * h * 4 > 2147483647) { fdg_image_fail(what, "image too large"); return 0; }
+    fdg_image_buf *b = calloc(1, sizeof *b);
+    if (!b) { fdg_image_fail(what, "out of memory"); return 0; }
+    b->w = w; b->h = h; b->len = (int64_t)w * h * 4; b->kind = kind; b->ct = ct;
+    snprintf(b->what, sizeof b->what, "%s", what);
+    fdg_image_err[0] = 0;
+    return b;
+}
+static int fdg_image_is_png(const unsigned char *m, int64_t n) { return n >= 3 && m[0] == 137 && m[1] == 'P' && m[2] == 'N'; }
+static int fdg_image_is_jpeg(const unsigned char *m, int64_t n) { return n >= 2 && m[0] == 0xFF && m[1] == 0xD8; }
+
+// own: data was made here and is freed; otherwise it stays alive until fdg_image_buf_take
+static void *fdg_image_from_memory(const unsigned char *data, int64_t n, unsigned char *own, const char *what) {
+    int w = 0, h = 0, c;
+    if (n > 2147483647) { free(own); fdg_image_fail(what, "data too large"); return 0; }
+    int kind = fdg_image_is_png(data, n) && fdg_png_head_memory(data, (size_t)n, &w, &h, &c) ? 1
+             : fdg_image_is_jpeg(data, n) && stbi_info_from_memory(data, (int)n, &w, &h, &c) ? 2 : 0;
+    if (kind) {
+        fdg_image_buf *b = fdg_image_later(kind, w, h, c, what);
+        if (b) { b->mem = data; b->n = n; b->own = own; }
+        else free(own);
+        return b;
+    }
+    unsigned char *px = stbi_load_from_memory(data, (int)n, &w, &h, &c, 4);  // before reading w and h: C may evaluate arguments in any order
+    free(own);
+    return fdg_image_wrap(px, w, h, what);
+}
+// A pipe cannot go back to its start, which the decoders need: all of it is read first, at most 2 GB.
+static void *fdg_image_from_pipe(FILE *f, const unsigned char *start, size_t n, const char *path) {
+    size_t cap = 1 << 16;
+    unsigned char *m = malloc(cap);
+    if (m) memcpy(m, start, n);
+    while (m && n <= INT32_MAX) {
+        size_t k = fread(m + n, 1, cap - n, f);
+        if (k == 0) break;
+        n += k;
+        if (n < cap) continue;
+        unsigned char *more = realloc(m, cap *= 2);
+        if (!more) free(m);
+        m = more;
+    }
+    fclose(f);
+    if (!m) { fdg_image_fail(path, "out of memory"); return 0; }
+    return fdg_image_from_memory(m, (int64_t)n, m, path);
+}
 void *fdg_image_load(const char *path) {
     tn_cap_path(path, 0);
+    FILE *f = fopen(path, "rb");
+    if (!f) { fdg_image_fail(path, "Unable to open file"); return 0; }
+    long at = ftell(f);
+    unsigned char sig[3] = { 0 };
+    size_t got = fread(sig, 1, 3, f);
+    // files too short for stb's way back to the start of a file go the same way
+    if (at < 0 || got < 3 || fseek(f, at, SEEK_SET) != 0) return fdg_image_from_pipe(f, sig, got, path);
     int w = 0, h = 0, c;
-    unsigned char *px = stbi_load(path, &w, &h, &c, 4); // before reading w and h: C may evaluate arguments in any order
+    int kind = fdg_image_is_png(sig, (int64_t)got) && fdg_png_head_file(f, &w, &h, &c) ? 1 : 0;
+    if (!kind && fseek(f, at, SEEK_SET) == 0 && fdg_image_is_jpeg(sig, (int64_t)got) && stbi_info_from_file(f, &w, &h, &c)) kind = 2;
+    if (kind) {
+        fdg_image_buf *b = fdg_image_later(kind, w, h, c, path);
+        if (b) { b->f = f; b->at = at; }
+        else fclose(f);
+        return b;
+    }
+    fseek(f, at, SEEK_SET);
+    unsigned char *px = stbi_load_from_file(f, &w, &h, &c, 4);
+    fclose(f);
     return fdg_image_wrap(px, w, h, path);
 }
-void *fdg_image_decode(const unsigned char *data, int64_t n) {
-    int w = 0, h = 0, c;
-    if (n > 2147483647) { fdg_image_fail("decode", "data too large"); return 0; }
-    unsigned char *px = stbi_load_from_memory(data, (int)n, &w, &h, &c, 4);
-    return fdg_image_wrap(px, w, h, "decode");
-}
+// data stays alive until fdg_image_buf_take: Fledge holds it in decode()
+void *fdg_image_decode(const unsigned char *data, int64_t n) { return fdg_image_from_memory(data, n, 0, "decode"); }
 int32_t fdg_image_buf_w(fdg_image_buf *b) { return b->w; }
 int32_t fdg_image_buf_h(fdg_image_buf *b) { return b->h; }
 int64_t fdg_image_buf_len(fdg_image_buf *b) { return b->len; }
-// copies the bytes into `to` (made by Fledge with buf_len items) and frees the buffer
-void fdg_image_buf_take(fdg_image_buf *b, unsigned char *to) {
-    if (b->len) memcpy(to, b->p, (size_t)b->len);
-    if (b->stb) stbi_image_free(b->p); else free(b->p);
+// decodes or copies the bytes into `to` (made by Fledge with buf_len items) and frees the buffer; false on a
+// broken file, with the reason in fdg_image_error
+_Bool fdg_image_buf_take(fdg_image_buf *b, unsigned char *to) {
+    _Bool ok = 1;
+    if (b->kind == 1) {
+        const char *why = "";
+        ok = b->f ? fdg_png_body_file(b->f, b->w, b->h, b->ct, to, &why) : fdg_png_body_memory(b->mem, (size_t)b->n, b->w, b->h, b->ct, to, &why);
+        if (!ok) fdg_image_fail(b->what, why);
+    } else if (b->kind == 2) {
+        int r = b->f ? fdg_jpeg_into_file(b->f, to, b->w, b->h) : fdg_jpeg_into_memory(b->mem, (int)b->n, to, b->w, b->h);
+        if (r < 0) {
+            // a progressive or CMYK file: stb's whole decoder, then a copy
+            int w = 0, h = 0, c;
+            unsigned char *px = 0;
+            if (b->f) { fseek(b->f, b->at, SEEK_SET); px = stbi_load_from_file(b->f, &w, &h, &c, 4); }
+            else px = stbi_load_from_memory(b->mem, (int)b->n, &w, &h, &c, 4);
+            r = px && w == b->w && h == b->h;
+            if (r) memcpy(to, px, (size_t)b->len);
+            if (px) stbi_image_free(px);
+        }
+        ok = r == 1;
+        if (!ok) fdg_image_fail(b->what, stbi_failure_reason());
+    } else if (b->len) memcpy(to, b->p, (size_t)b->len);
+    if (b->f) fclose(b->f);
+    free(b->own);
+    if (b->p) { if (b->stb) stbi_image_free(b->p); else free(b->p); }
     free(b);
+    if (ok) fdg_image_err[0] = 0;
+    return ok;
 }
 
 static void fdg_image_append(void *ctx, void *data, int size) {
@@ -82,10 +184,11 @@ static void fdg_image_append(void *ctx, void *data, int size) {
 // format: 1 PNG, 2 JPEG, 3 BMP, 4 TGA. NULL when encoding fails.
 void *fdg_image_encode(const unsigned char *px, int32_t w, int32_t h, int32_t format, int32_t quality) {
     fdg_image_buf *b = calloc(1, sizeof *b);
+    if (!b) { fdg_image_fail("encode", "out of memory"); return 0; }
     int ok = 0;
-    if (w > 0 && h > 0) {
+    if (w > 0 && h > 0 && w <= INT32_MAX / 4) {
         if (format == 1) { b->p = fdg_png_encode(px, w, h, &b->len); b->cap = b->len; ok = b->p != 0; }
-        else if (format == 2) ok = stbi_write_jpg_to_func(fdg_image_append, b, w, h, 4, px, quality);
+        else if (format == 2) { b->p = fdg_jpeg_encode(px, w, h, quality, &b->len); b->cap = b->len; ok = b->p != 0; }
         else if (format == 3) ok = stbi_write_bmp_to_func(fdg_image_append, b, w, h, 4, px);
         else if (format == 4) ok = stbi_write_tga_to_func(fdg_image_append, b, w, h, 4, px);
     }
@@ -184,14 +287,15 @@ void fdg_image_gray(unsigned char *px, int64_t n) {
 
 // Draws src at (x, y) on dst, blending by the alpha of src; parts outside dst are left out.
 void fdg_image_paste(unsigned char *dst, int32_t dw, int32_t dh, const unsigned char *src, int32_t sw, int32_t sh, int32_t x, int32_t y) {
-    int x0 = x < 0 ? -x : 0, y0 = y < 0 ? -y : 0;
-    int x1 = sw, y1 = sh;
-    if ((int64_t)x + x1 > dw) x1 = dw - x;
-    if ((int64_t)y + y1 > dh) y1 = dh - y;
-    for (int sy = y0; sy < y1; sy++) {
-        const unsigned char *s = src + ((size_t)sy * sw + x0) * 4;
-        unsigned char *d = dst + ((size_t)(sy + y) * dw + x0 + x) * 4;
-        for (int sx = x0; sx < x1; sx++, s += 4, d += 4) {
+    // 64 bits: -x and x + sw may not fit in 32
+    int64_t x0 = x < 0 ? -(int64_t)x : 0, y0 = y < 0 ? -(int64_t)y : 0, x1 = sw, y1 = sh;
+    if (x + x1 > dw) x1 = (int64_t)dw - x;
+    if (y + y1 > dh) y1 = (int64_t)dh - y;
+    if (x0 >= x1) return;
+    for (int64_t sy = y0; sy < y1; sy++) {
+        const unsigned char *s = src + (sy * sw + x0) * 4;
+        unsigned char *d = dst + ((sy + y) * dw + x0 + x) * 4;
+        for (int64_t sx = x0; sx < x1; sx++, s += 4, d += 4) {
             unsigned a = s[3];
             if (a == 255) { memcpy(d, s, 4); continue; }
             if (a == 0) continue;

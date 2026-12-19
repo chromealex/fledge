@@ -1,5 +1,12 @@
 use std::fmt::Write;
 
+/// AVX code of gcc on Win64: see UNALIGNED in src/lib.rs.
+fn unaligned(b: &mut cc::Build) {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        b.flag("-Wa,-muse-unaligned-vector-move");
+    }
+}
+
 fn main() {
     commit();
     println!("cargo:rerun-if-changed=src/runtime.c");
@@ -19,6 +26,7 @@ fn main() {
     let mut cs: Vec<_> = std::fs::read_dir(&dir).into_iter().flatten().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "c")).collect();
     cs.sort();
     let mut b = cc::Build::new();
+    unaligned(&mut b);
     b.file("src/runtime.c").opt_level(2).pic(true);
     // std/lib/*.c: C code that includes vendored libraries (vendor/). It is only part of the runtime library,
     // which every build links; it is not pasted into release builds, so it may be large.
@@ -31,6 +39,9 @@ fn main() {
     }
     println!("cargo:rerun-if-changed=vendor");
     b.include("vendor").flag_if_supported("-w");
+    // a * b + c is never fused into one rounding (spec/numbers.md): release builds compile std/*.c so too, and
+    // without this the same program gives other bits with `run` and `build` on ARM64.
+    b.flag_if_supported("-ffp-contract=off");
     let (mut list, mut syms) = (String::new(), vec![]);
     for c in &cs {
         println!("cargo:rerun-if-changed={}", c.display());
@@ -41,9 +52,12 @@ fn main() {
     }
     b.compile("fledgert");
     // the loop of the bytecode interpreter, see vm.rs
-    cc::Build::new().file("src/vm.c").opt_level(3).pic(true).flag("-ffp-contract=off").compile("fledgevm");
+    // At a fixed place within a cache line: otherwise any change elsewhere in the program moves the loop, and its
+    // speed with it, by up to 8% (same instructions).
+    cc::Build::new().file("src/vm.c").opt_level(3).pic(true).flag("-ffp-contract=off").flag_if_supported("-falign-functions=64").compile("fledgevm");
     // The runtime unit of release builds, ready made; flags as in build_release in main.rs.
     let mut b = cc::Build::new();
+    unaligned(&mut b);
     b.file("src/runtime.c").define("TN_UNIT_RT", None).opt_level(3).pic(true).warnings(false);
     for f in ["-fno-common", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections", "-w"] {
         b.flag_if_supported(f);
@@ -54,10 +68,14 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rustc-link-lib=dl"); // dlopen for `link` in `fledge run`
     }
-    // Chained fixups (macOS 11+, which every arm64 Mac runs): dyld starts `fledge` about 0.1 ms sooner, which
-    // counts for short commands such as `fledge shader` or `fledge check`.
+    // Not -fixup_chains, though dyld would start `fledge` a little sooner with them: the linkers of Apple and LLVM use
+    // chained fixups on their own only for macOS 12 or 13 and later, and fledge runs from macOS 11 on.
     if std::env::var("TARGET").as_deref() == Ok("aarch64-apple-darwin") {
-        println!("cargo:rustc-link-arg-bins=-Wl,-fixup_chains");
+        // Functions of libSystem that a short command does not call are looked up at their first call, not at the
+        // start: 8 million instructions less. Given as an object, so that it comes before the library.
+        println!("cargo:rerun-if-changed=src/lazy_imports.S");
+        let lazy = cc::Build::new().file("src/lazy_imports.S").compile_intermediates();
+        println!("cargo:rustc-link-arg-bins={}", lazy[0].display());
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rustc-link-lib=shell32"); // CommandLineToArgvW

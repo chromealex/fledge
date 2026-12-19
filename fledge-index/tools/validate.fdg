@@ -4,9 +4,10 @@
 //
 // NEW is the index after the change, OLD before it (the base branch). For each package file: the JSON shape of
 // schema/package.schema.json, the name rules, versions that are new are fetched by `fledge hash URL@TAG` and must
-// have the commit and hash the entry says, with the same name, version and dependencies as the package's
-// fledge.toml; versions of OLD may not change or vanish, only `yanked` may. --allow-local takes git URLs that are
-// local paths (tests). Prints one line per problem; exit code 1 if there is any. FLEDGE names the fledge binary.
+// have the commit and hash the entry says, with the same name, version, dependencies and capabilities as the
+// package's fledge.toml, and no code that uses a capability it does not declare (FDG0028); versions of OLD may not
+// change or vanish, only `yanked` may. --allow-local takes git URLs that are local paths (tests). Prints one line
+// per problem; exit code 1 if there is any. FLEDGE names the fledge binary.
 use json
 use fs
 use process
@@ -27,7 +28,7 @@ fn is_name(s: str) -> bool {
 			return false
 		}
 	}
-	return true
+	return !is_device(s)
 }
 
 fn is_version(s: str) -> bool {
@@ -98,6 +99,38 @@ fn fixed(v: json.Value) -> str {
 	}
 }
 
+// the names of `capabilities`, as in spec/permissions.md
+let capability_names = ["fs", "read", "write", "net", "process", "env", "ffi", "llm", "device"]
+
+// the capabilities of a version, sorted; none if one is no capability name
+fn capabilities(v: json.Value) -> [str]? {
+	let out: [str] = []
+	match json.get(v, "capabilities") {
+		json.Arr(a) => {
+			for x in a {
+				match x {
+					json.Str(s) => {
+						if !contains(capability_names, s) {
+							return none
+						}
+						push(out, s)
+					}
+					_ => return none
+				}
+			}
+		}
+		json.Null => {}
+		_ => return none
+	}
+	sort(out)
+	return out
+}
+
+// Windows takes these names for devices, so they cannot be folders
+fn is_device(s: str) -> bool {
+	return contains(["con", "prn", "aux", "nul"], s)||len(s)==4&&(starts_with(s, "com")||starts_with(s, "lpt"))&&s[3]>='0'&&s[3]<='9'
+}
+
 struct Check {
 	problems: [str]
 	new_dir: str
@@ -131,7 +164,7 @@ fn shape(c: Check, file: str, v: json.Value) -> bool {
 		ok = false
 	}
 	let git = text(v, "git")
-	if !starts_with(git, "https://")&&!(c.local&&starts_with(git, "/")) {
+	if !starts_with(git, "https://")&&!(c.local&&(starts_with(git, "/")||len(git)>2&&git[1]==':')) {
 		bad(c, file, ver+": git must be an https:// URL of a public repository")
 		ok = false
 	}
@@ -176,13 +209,9 @@ fn shape(c: Check, file: str, v: json.Value) -> bool {
 			ok = false
 		}
 	}
-	match json.get(v, "capabilities") {
-		json.Arr(_) => {}
-		json.Null => {}
-		_ => {
-			bad(c, file, ver+": capabilities must be an array of names")
-			ok = false
-		}
+	if capabilities(v)==none {
+		bad(c, file, ver+": capabilities must be an array of names out of "+join(capability_names, ", "))
+		ok = false
 	}
 	return ok
 }
@@ -222,8 +251,41 @@ fn verify(c: Check, file: str, name: str, v: json.Value) {
 		if json.write(json.get(e, "deps"))!=json.write(json.get(v, "deps")) {
 			bad(c, file, ver+": deps differ from fledge.toml of the tag: "+json.write(json.get(e, "deps")))
 		}
+		if json.write(capabilities(e)??[])!=json.write(capabilities(v)??[]) {
+			bad(c, file, ver+": capabilities differ from fledge.toml of the tag: "+join(capabilities(e)??[], ", "))
+		}
+		if let _ = compiles(c, file, ver, name) {
+		} else m {
+			bad(c, file, ver+": cannot check that it compiles: "+m)
+		}
 	} else m {
 		bad(c, file, "cannot run fledge: "+m)
+	}
+}
+
+// a program that only has `use NAME`, with this index, compiles: no code uses a capability its package does not declare
+fn compiles(c: Check, file: str, ver: str, name: str) -> ! {
+	let dir = fs.temp_dir()?
+	let back = process.cwd()
+	var exe = fledge()
+	if contains(exe, "/")&&!starts_with(exe, "/") {
+		exe = fs.join(back, exe)
+	}
+	var index = c.new_dir
+	if !starts_with(index, "/") {
+		index = fs.join(back, index)
+	}
+	process.set_env("FLEDGE_INDEX", "file://"+index+"/")?
+	process.cd(dir)?
+	write_file("main.fdg", "use "+name+"\n\nfn main() {\n}\n")
+	let added = process.run(exe, ["add", name+"@"+ver])
+	let checked = process.run(exe, ["check", "main.fdg"])
+	process.cd(back)?
+	fs.remove(dir)?
+	if added?.code!=0 {
+		bad(c, file, ver+": cannot be added: "+trim(added?.out))
+	} else if checked?.code!=0 {
+		bad(c, file, ver+": does not compile: "+trim(checked?.out))
 	}
 }
 

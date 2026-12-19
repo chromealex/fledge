@@ -29,7 +29,7 @@ struct Range {
 }
 ```
 
-`print(isqrt(-4))` on line 9 stops with
+`print(isqrt(int(args()[0])))` on line 9, run with the argument -4, stops with
 `{"code":"FDG1028","message":"requires n >= 0 of isqrt failed: n = -4","line":9,"clause_line":1}`.
 
 - `requires COND` and `ensures COND` come after the signature, before `{`, on the same line or on lines of
@@ -53,6 +53,35 @@ struct Range {
   arguments: numbers, bool, str and enums without values as they are, arrays and maps by their length.
 - Clauses may not change anything; they may run twice when they fail. Not on shader functions.
 - Recursion checks every call. `fledge outline` shows the clauses as part of the header.
+
+## Open visibility and invariants
+
+Names beginning with an underscore have no special access restrictions. Types, functions,
+constants and fields are accessible to every file that may use theirs: all files, but for code under
+`internal/` (`fledge spec packages`). Existing invariants
+are optional correctness contracts, not access control or a security boundary.
+
+Current invariant coverage is limited to the construction and function-return cases described
+above. Direct field writes, aliases and other mutations are not universally checked. Release
+contract settings can disable checks. Do not rely on invariants as a sandbox; capabilities
+remain independent.
+
+## Checked when the program is compiled
+
+`check`, `run`, `build` and the language server report a clause that fails in every run as FDG0024, at the call:
+`print(isqrt(-4))` in `main` gives `requires n >= 0 of isqrt always fails here: n = -4`.
+
+This is a check for simple cases, not verification. The compiler follows `main` and the functions it calls with
+what is known without running: constants and ranges of numbers, str literals, the lengths of arrays and the fields
+of structs made on the way. It stops at the first place that a run may not reach, and it reports only what is
+certain. So no message does not mean that the contracts hold: they are still checked at run time.
+
+- Not reported: a call in a branch that may not be taken, or after a `return` or `exit` that may happen; after a
+  loop whose end is not known, the start of a thread, or a call of a function value or of C code of the program.
+- A file without `main` has no place that is certainly reached, so `fledge check` of it reports no FDG0024.
+- `fledge test` does not report it: a test may break a contract on purpose, and fails with FDG1028.
+- With `--no-contracts` nothing is reported; `build --release` looks only at the clauses it checks.
+- The work is bounded: a large program costs no more than a small one, and is followed less far.
 
 ## Cost
 

@@ -10,6 +10,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import clock  # noqa: E402
 
 
 def blocks(lines):
@@ -35,7 +36,7 @@ def blocks(lines):
 def keeps(src, runner, modes, want):
     """Whether src still fails the same way: the same modes differ, with the same signature."""
     from run import differs, signature
-    res, _ = runner.run(src, sorted(set(["jit"] + [m for m in modes if m not in ("asan", "check")])), "asan" in modes)
+    res, _ = runner.run(src, sorted(set(["jit"] + [m for m in modes if m not in ("asan", "vmasan", "tsan", "check")])), "asan" in modes or "vmasan" in modes, "tsan" in modes)
     if res is None:
         return False
     bad = differs(res)
@@ -79,21 +80,23 @@ def simpler(line):
     return out
 
 
-def reduce(src, runner, modes, budget=1500, sig=None):
+def reduce(src, runner, modes, budget=1500, sig=None, seconds=None):
+    """seconds: the longest time to spend; a program that only runs into timeouts needs minutes for each try."""
+    end = clock.active() + seconds if seconds else float("inf")
     if sig is None:
         from run import differs, signature
-        res, _ = runner.run(src, sorted(set(["jit"] + [m for m in modes if m not in ("asan", "check")])), "asan" in modes)
+        res, _ = runner.run(src, sorted(set(["jit"] + [m for m in modes if m not in ("asan", "vmasan", "tsan", "check")])), "asan" in modes or "vmasan" in modes, "tsan" in modes)
         sig = signature(res, differs(res))
     want = sig
     lines = src.split("\n")
     tries = 0
     changed = True
-    while changed and tries < budget:
+    while changed and tries < budget and clock.active() < end:
         changed = False
         # big blocks first
         cands = sorted(blocks(lines), key=lambda b: b[0] - b[1])
         for (a, b) in cands:
-            if tries >= budget:
+            if tries >= budget or clock.active() >= end:
                 break
             if b > len(lines):
                 continue
@@ -107,7 +110,7 @@ def reduce(src, runner, modes, budget=1500, sig=None):
                 break
     # the rest one line at a time, from the end
     i = len(lines) - 1
-    while i >= 0 and tries < budget:
+    while i >= 0 and tries < budget and clock.active() < end:
         s = lines[i].strip()
         if s and not s.startswith("}") and not s.endswith("{") and not s.startswith("fn main"):
             new = lines[:i] + lines[i + 1:]
@@ -117,9 +120,9 @@ def reduce(src, runner, modes, budget=1500, sig=None):
         i -= 1
     # then expressions: (a op b) to a or b
     i = 0
-    while i < len(lines) and tries < budget:
+    while i < len(lines) and tries < budget and clock.active() < end:
         for alt in simpler(lines[i])[:40]:
-            if tries >= budget:
+            if tries >= budget or clock.active() >= end:
                 break
             new = lines[:i] + [alt] + lines[i + 1:]
             tries += 1
@@ -135,6 +138,7 @@ def main():
     import argparse
     import tempfile
     from run import Runner, ROOT, MODES, differs
+    clock.start()
     ap = argparse.ArgumentParser()
     ap.add_argument("file")
     ap.add_argument("--modes")

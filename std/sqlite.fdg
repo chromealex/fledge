@@ -38,6 +38,12 @@ extern fn _copy(to: [u8], from: ptr, n: long) = "fdg_sqlite_copy"
 extern fn _allow(path: str) = "fdg_sqlite_allow"
 extern fn _limited() -> bool = "fdg_sqlite_limited"
 extern fn sqlite3_limit(db: ptr, what: int, value: int) -> int
+extern fn _cache_new() -> ptr = "fdg_sqlite_cache_new"
+extern fn _cache_free(c: ptr) = "fdg_sqlite_cache_free"
+extern fn _cache_get(c: ptr, sql: str, n: long) -> ptr = "fdg_sqlite_cache_get"
+extern fn _cache_take(c: ptr, sql: str, n: long) -> ptr = "fdg_sqlite_cache_take"
+extern fn _cache_put(c: ptr, sql: str, n: long, st: ptr) -> ptr = "fdg_sqlite_cache_put"
+extern fn _cache_pop(c: ptr) -> ptr = "fdg_sqlite_cache_pop"
 
 // A value of a column or a `?` parameter: SQLite's five kinds.
 enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
@@ -46,12 +52,12 @@ enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
 struct Db {
 	path: str
 	_h: ptr
-	_cache: {str: ptr}
+	// the prepared statements by SQL text (std/sqlite.c)
+	_cache: ptr
 }
 
 const _ROW = 100
 const _DONE = 101
-const _KEEP = 200
 
 // Opens the database file at path, making it if needed; ":memory:" is a database in memory only.
 fn open(path: str) -> Db! {
@@ -69,8 +75,7 @@ fn open(path: str) -> Db! {
 	if _limited() {
 		sqlite3_limit(out[0], 7, 0)
 	}
-	let cache: {str: ptr} = {}
-	return Db { path: path, _h: out[0], _cache: cache }
+	return Db { path: path, _h: out[0], _cache: _cache_new() }
 }
 
 fn _if_null_msg(h: ptr) -> str {
@@ -80,10 +85,14 @@ fn _if_null_msg(h: ptr) -> str {
 
 // Closes the database; db cannot be used after this.
 fn close(db: Db) {
-	for k in keys(db._cache) {
-		sqlite3_finalize(db._cache[k])
+	if _is_null(db._h) { return }
+	var st = _cache_pop(db._cache)
+	while !_is_null(st) {
+		sqlite3_finalize(st)
+		st = _cache_pop(db._cache)
 	}
-	db._cache = {}
+	_cache_free(db._cache)
+	db._cache = _null()
 	sqlite3_close_v2(db._h)
 	db._h = _null()
 }
@@ -95,9 +104,8 @@ fn _err(db: Db, sql: str) -> str {
 // The prepared statement for sql, from the cache or new; one statement only.
 fn _stmt(db: Db, sql: str) -> ptr! {
 	if _is_null(db._h) { fail("sqlite: the database "+db.path+" is closed") }
-	if has(db._cache, sql) {
-		return db._cache[sql]
-	}
+	let kept = _cache_get(db._cache, sql, long(len(sql)))
+	if !_is_null(kept) { return kept }
 	let text = _dup(sql, long(len(sql)))
 	let out: [ptr] = [_null()]
 	let tail: [ptr] = [_null()]
@@ -109,13 +117,8 @@ fn _stmt(db: Db, sql: str) -> ptr! {
 		sqlite3_finalize(out[0])
 		fail("sqlite: one statement per call with values; use run(db, sql, []) for a script of several: "+sql)
 	}
-	if len(db._cache)>=_KEEP {
-		for k in keys(db._cache) {
-			sqlite3_finalize(db._cache[k])
-		}
-		db._cache = {}
-	}
-	db._cache[sql] = out[0]
+	let old = _cache_put(db._cache, sql, long(len(sql)), out[0])
+	if !_is_null(old) { sqlite3_finalize(old) }
 	return out[0]
 }
 
@@ -190,7 +193,7 @@ fn _blob(st: ptr, i: int) -> str {
 	return str(b)
 }
 
-// The rows of a query, each a list of its column values in the order of the SELECT.
+// The rows of a query, each a list of its column values in the order of the SELECT. For big results use query.
 fn rows(db: Db, sql: str, values: [Value]) -> [[Value]]! {
 	let st = _stmt(db, sql)?
 	_bind(db, st, sql, values)?
@@ -208,6 +211,54 @@ fn rows(db: Db, sql: str, values: [Value]) -> [[Value]]! {
 	sqlite3_reset(st)
 	if r!=_DONE { fail(_err(db, sql)) }
 	return out
+}
+
+// The rows of a query, read one by one with next: a table of any size in little memory.
+struct Rows {
+	err: str
+	_db: Db
+	_sql: str
+	_st: ptr
+	_n: int
+	_done: bool
+}
+
+// Starts a query; its rows come from next. The statement is taken from the cache while the query runs.
+fn query(db: Db, sql: str, values: [Value]) -> Rows! {
+	let st = _stmt(db, sql)?
+	_bind(db, st, sql, values)?
+	_cache_take(db._cache, sql, long(len(sql)))
+	return Rows { err: "", _db: db, _sql: sql, _st: st, _n: sqlite3_column_count(st), _done: false }
+}
+
+// The next row of a query, its columns in the order of the SELECT; none at the end or after an error (q.err).
+fn next(q: Rows) -> [Value]? {
+	if q._done { return none }
+	let r = sqlite3_step(q._st)
+	if r==_ROW {
+		var row: [Value] = []
+		for i in 0..q._n {
+			push(row, _value(q._st, i))
+		}
+		return row
+	}
+	if r!=_DONE { q.err = _err(q._db, q._sql) }
+	stop(q)
+	return none
+}
+
+// Ends a query before its last row; the end of the rows does this too.
+fn stop(q: Rows) {
+	if q._done { return }
+	q._done = true
+	sqlite3_reset(q._st)
+	sqlite3_clear_bindings(q._st)
+	if _is_null(q._db._h) {
+		sqlite3_finalize(q._st)
+		return
+	}
+	let old = _cache_put(q._db._cache, q._sql, long(len(q._sql)), q._st)
+	if !_is_null(old) { sqlite3_finalize(old) }
 }
 
 // The names of the columns that sql gives.
@@ -235,6 +286,7 @@ fn rollback(db: Db) -> ! {
 
 // The rowid of the last row that INSERT added.
 fn last_id(db: Db) -> long {
+	if _is_null(db._h) { return 0 } // closed
 	return sqlite3_last_insert_rowid(db._h)
 }
 

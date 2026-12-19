@@ -1,11 +1,13 @@
 #!/bin/bash
-# Tests of spec/concurrency.md beyond tests/run.sh: the thread tests of tests/ok with 1 and 8 threads and again
-# and again (an order of threads that fails shows up sooner or later), the errors of tests/threads/check and
-# tests/threads/runtime, and with --tsan ThreadSanitizer on the C of each.
+# Tests of spec/concurrency.md beyond tests/run.sh: the thread tests of tests/ok with 1, 2, 8 and 128 threads and
+# again and again (an order of threads that fails shows up sooner or later), the same C with every malloc filled
+# with digits (memory read before it is written), many types sent between threads (tests/threads_desc.py), the
+# errors of tests/threads/check and tests/threads/runtime, and with --tsan ThreadSanitizer on the C of each.
 # Usage: tests/threads.sh [path to fledge] [--tsan]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 here=$(cd "$(dirname "$0")" && pwd)
 tsan=0; [ "$2" = --tsan ] && tsan=1
+[ $tsan = 1 ] || echo "SKIP ThreadSanitizer: only with --tsan"
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
@@ -13,8 +15,18 @@ fail() { echo "FAIL $*"; bad=1; }
 # runs a command for at most $1 seconds (124 when it took longer); macOS has no `timeout`
 limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; st=$?; [ $st = 142 ] && st=124; return $st; }
 
-for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,rings,job_graphs}.fdg "$here"/memory/parallel_rounds.fdg; do
-    for n in 1 8; do
+fill=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *) command -v clang >/dev/null && fill=1 ;; esac
+[ -n "$fill" ] || echo "SKIP threads with filled malloc: no clang, or Windows"
+cat >"$dir/fill.h" <<'END'
+#define _GNU_SOURCE
+#include <stdlib.h>
+#include <string.h>
+static void *fill_malloc(size_t n) { void *p = (malloc)(n); if (p) memset(p, '7', n); return p; }
+#define malloc(n) fill_malloc(n)
+END
+
+for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,rings,job_graphs,job_aliases,function_values,function_values_cycles}.fdg "$here"/memory/parallel_rounds.fdg; do
+    for n in 1 2 8 128; do
         for mode in "" --interpret; do
             out=$(FLEDGE_THREADS=$n limit 120 "$fledge" test $mode "$f") || fail "test $mode $f ($n threads): $(echo "$out" | head -c 600)"
         done
@@ -24,6 +36,13 @@ for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,ri
         "$fledge" build $mode "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 || { fail "build $mode $f: $(head -c 600 "$dir/log")"; continue; }
         for i in 1 2 3 4 5; do limit 60 "$dir/all" >"$dir/out" 2>&1 || fail "run $mode $f: $(tail -5 "$dir/out")"; done
     done
+    # every malloc filled with '7': macOS gives zeroed memory, which hides reads of memory nobody wrote
+    if [ -n "$fill" ]; then
+        "$fledge" build --release --emit-c "$dir/all.c" "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
+        cat "$dir/fill.h" "$dir/all.c" >"$dir/filled.c" && clang -O1 -w "$dir/filled.c" -o "$dir/filled" -lm -lpthread >"$dir/log" 2>&1 ||
+            { fail "filled malloc build $f: $(head -c 600 "$dir/log")"; continue; }
+        limit 120 "$dir/filled" >"$dir/out" 2>&1 || fail "filled malloc $f: $(tail -5 "$dir/out")"
+    fi
     if [ $tsan = 1 ]; then
         # ThreadSanitizer on the generated C: no report may appear
         "$fledge" build --release --emit-c "$dir/all.c" "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
@@ -33,7 +52,42 @@ for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,ri
     fi
 done
 
+# handlers in an array that call each other: the check follows each once and not along every way (that takes years)
+python3 - >"$dir/handlers.fdg" <<'END'
+print("struct Route {\n\trun: fn(int) -> int\n}\n\nfn go(rs: [Route], i: int, n: int) -> int {\n\tif n<=0 { return i }")
+print("\tlet f = rs[i%len(rs)].run\n\treturn f(n-1)\n}\n\nfn main() {\n\tlet rs: [Route] = []")
+for i in range(400): print(f"\tpush(rs, Route {{ run: n => go(rs, {i+1}, n) }})")
+print("\tlet f: fn() -> int = () => go(rs, 0, 20)\n\tassert wait(spawn f())==go(rs, 0, 20)\n}")
+END
+limit 60 "$fledge" run "$dir/handlers.fdg" >"$dir/out" 2>&1 || fail "400 handlers that call each other ($st): $(head -c 400 "$dir/out")"
+
+# the first search for a text in a program, by several threads at once: what the processor can is found out then
+if [ $tsan = 1 ]; then
+    cat >"$dir/search.fdg" <<'END'
+fn main() {
+	let found = array(64, 0)
+	let words = ["some text with a needle in it", "nothing here", "needle", "a longer text that has the needle at its end"]
+	parallel for i in 0..64 { found[i] = find(words[i%4], "needle") }
+	for i in 0..64 { assert found[i]==[17, -1, 0, 27][i%4] }
+}
+END
+    "$fledge" build --release --emit-c "$dir/all.c" "$dir/search.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
+    clang -O1 -g -fsanitize=thread -w "$dir/all.c" -o "$dir/tsan" -lm -lpthread >"$dir/log" 2>&1 || fail "tsan build of search: $(head -c 600 "$dir/log")"
+    for i in 1 2 3 4 5; do TSAN_OPTIONS=halt_on_error=1 limit 60 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan search: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
+fi
+
+# types of many shapes between threads, in the modes that read the layout texts from the data of the program
+python3 "$here/threads_desc.py" "$dir/desc.fdg"
+for mode in run "run --interpret"; do
+    limit 120 "$fledge" $mode "$dir/desc.fdg" >"$dir/out" 2>&1 || fail "threads_desc $mode: $(tail -1 "$dir/out" | head -c 300)"
+done
+for mode in "" --release; do
+    "$fledge" build $mode "$dir/desc.fdg" -o "$dir/desc" >"$dir/log" 2>&1 || { fail "threads_desc build $mode: $(head -c 300 "$dir/log")"; continue; }
+    limit 120 "$dir/desc" >"$dir/out" 2>&1 || fail "threads_desc build $mode: $(tail -1 "$dir/out" | head -c 300)"
+done
+
 # check/: the first line says `// expect CODE ["text"] [fix]`; `// after: LINE` is a line that `fledge fix` writes
+cp -R "$here/threads/check/lib" "$dir/" # modules that some of them use
 for f in "$here"/threads/check/*.fdg; do
     [ -f "$f" ] || continue # a file that moved while the loop ran
     head=$(head -1 "$f" </dev/null)

@@ -121,14 +121,16 @@ line 1
 		price: 1.5,
 		tags: ["hot", "say \"hi\"\n\tok"],
 		color: Red,
-		at: Point { x: 1, y: 2 }
+		at: Point { x: 1, y: 2 },
+		_cache: 7
 	},
 	Item {
 		name: "jam",
 		price: 3.5,
 		tags: [],
 		color: Green,
-		at: Point { x: 3, y: 4 }
+		at: Point { x: 3, y: 4 },
+		_cache: 8
 	}
 ]
 
@@ -175,7 +177,7 @@ sed 's/snap("items", items(3.5))/snap("items", items(4.5))/' p.fdg > q.fdg
 cp __snapshots__/p.snap __snapshots__/q.snap
 for m in "" --interpret; do
     out=$("$fledge" test $m q.fdg) && fail "test $m of a changed value passes"
-    has '"code":"FDG1022","message":"snapshot `items` differs from __snapshots__/q.snap; if the new value is right: fledge test --update","at":"42","diff":["@@ 11","-\t\tprice: 3.5,","+\t\tprice: 4.5,"]' "$out" "diff $m"
+    has '"code":"FDG1022","message":"snapshot `items` differs from __snapshots__/q.snap; if the new value is right: fledge test --update","at":"42","diff":["@@ 12","-\t\tprice: 3.5,","+\t\tprice: 4.5,"]' "$out" "diff $m"
     has '"passed":1,"failed":1' "$out" "counts $m"
 done
 cmp -s __snapshots__/p.snap __snapshots__/q.snap || fail "a failed snapshot changed the file"
@@ -208,7 +210,7 @@ for run in "$fledge run p.fdg" "$fledge run --interpret p.fdg" ./fast ./rel; do
     [ "$out" = ok ] || fail "$run: $out"
     out=$($run 4.5 2>&1) && fail "$run: a changed value passes"
     has '{"ok":false,"runtime_error":{"code":"FDG1022","message":"snapshot `items` differs' "$out" "$run 4.5"
-    has '"at":"71","diff":["@@ 11","-\t\tprice: 3.5,","+\t\tprice: 4.5,"]}}' "$out" "$run 4.5"
+    has '"at":"71","diff":["@@ 12","-\t\tprice: 3.5,","+\t\tprice: 4.5,"]}}' "$out" "$run 4.5"
     # a new snapshot is written, outside CI; in CI it stops the program
     name="new $k"
     out=$(FLEDGE_SNAP=ci $run 3.5 "$name" 2>&1) && fail "$run: a missing snapshot passes in CI"
@@ -232,9 +234,6 @@ has '"diff":["@@ 1","-1","+2"]' "$out" "twice"
 printf 'fn f(x: int) -> int {\n\treturn x\n}\ntest "t" {\n\tsnap("f", f)\n}\n' > e1.fdg
 out=$("$fledge" check e1.fdg) && fail "snap of a function is accepted"
 has 'snap takes data: numbers, bool, str, arrays, maps, structs and enums; not a function' "$out" "snap of fn"
-printf 'struct _P {\n\ta: int\n}\ntest "t" {\n\tsnap("p", _P { a: 1 })\n}\n' > e2.fdg
-out=$("$fledge" check e2.fdg) && fail "snap of a private struct is accepted"
-has 'snap cannot reach `_P`' "$out" "private"
 printf 'test "t" {\n\tsnap(1, 2)\n}\n' > e3.fdg
 out=$("$fledge" check e3.fdg) && fail "snap(1, 2) is accepted"
 has 'argument 1 of `snap` must be str' "$out" "name"

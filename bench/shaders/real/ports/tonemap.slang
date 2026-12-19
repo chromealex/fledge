@@ -32,7 +32,7 @@ float3 powsafe(float3 color, float power) {
 float3 sectionalColorGrading(float3 color) {
     let level = (color.r + color.g + color.b) / 3.0;
     // how much of a shadow (x), midtone (y), highlight (z) the color is
-    var levels = float3(0.0);
+    float3 levels = 0.0;
     let mid = g.midtoneRange;
     if (level < mid.x - LEVEL_MARGIN) {
         levels.x = 1.0;
@@ -57,7 +57,7 @@ float3 sectionalColorGrading(float3 color) {
     color = 0.5 + (color - 0.5) * contrast;
     // the ASC CDL: (i * gain + lift) ^ (1 / gamma), then the exposure
     color = powsafe(color * gain + lift, 1.0 / gamma);
-    color = color * powsafe(float3(2.0), g.exposure);
+    color *= powsafe(2.0, g.exposure);
     return max(color, 0.0);
 }
 

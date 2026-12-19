@@ -4,9 +4,11 @@
 # with a message, so machines without libsqlite3, libpq, libzip or libsodium still pass.
 # Usage: tests/data.sh [path to fledge]
 cd "$(dirname "$0")/.." || exit 1
+. tests/lib/skip.sh
 fledge=$(realpath "${1:-target/release/fledge}")
 tmp=$(mktemp -d)
 bad=0
+fail() { echo "FAIL $*"; bad=1; }
 # A PostgreSQL server of our own, without root: initdb into a temporary folder, a Unix socket there, a free port.
 # How to reach it goes to a file of this run (tests/data/postgres_test.fdg reads /tmp/fledge-postgres-url, which is
 # changed to it below): with one shared file, two runs at once would both use the server of the last one to start.
@@ -15,19 +17,20 @@ pgdir=$(mktemp -d /tmp/fdgpg.XXXXXX)
 url_file=$pgdir/url
 stop_pg() { [ -f "$pgdir/data/postmaster.pid" ] && LC_ALL=C "$pgbin/pg_ctl" -D "$pgdir/data" -m immediate stop >/dev/null 2>&1; rm -rf "$pgdir"; }
 trap 'stop_pg; rm -rf "$tmp"' EXIT
-if [ -x "$pgbin/initdb" ] && [ "$(id -u)" != 0 ]; then
+if [ ! -x "$pgbin/initdb" ]; then
+    echo "SKIP tests/data/postgres_test.fdg: no PostgreSQL server programs (initdb, pg_ctl)"
+elif [ "$(id -u)" = 0 ]; then
+    echo "SKIP tests/data/postgres_test.fdg: running as root, which the PostgreSQL server refuses"
+else
     port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
     if LC_ALL=C "$pgbin/initdb" -D "$pgdir/data" -A trust -U fledge -E UTF8 --no-locale >"$pgdir/initdb.log" 2>&1 &&
        LC_ALL=C "$pgbin/pg_ctl" -D "$pgdir/data" -o "-p $port -k $pgdir -c listen_addresses=''" -l "$pgdir/log" -w start >/dev/null 2>&1; then
         echo "host=$pgdir port=$port user=fledge dbname=postgres" > "$url_file"
         echo "postgres: a test server in $pgdir, port $port"
     else
-        echo "SKIP tests/data/postgres_test.fdg: the PostgreSQL server did not start (see initdb and pg_ctl)"
+        fail "the PostgreSQL server did not start: $(tail -3 "$pgdir/initdb.log"; tail -3 "$pgdir/log" 2>&1)"
     fi
-else
-    echo "SKIP tests/data/postgres_test.fdg: no PostgreSQL server programs (initdb, pg_ctl) found, or running as root"
 fi
-fail() { echo "FAIL $*"; bad=1; }
 win=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) win=1 ;; esac
 for f in tests/data/*_test.fdg; do
     if grep -q '"/tmp/fledge-postgres-url"' "$f"; then # the server of this run
@@ -41,8 +44,8 @@ for f in tests/data/*_test.fdg; do
         f=$tmp/w/${f##*/}
     fi
     out=$("$fledge" test "$f" 2>&1)
-    if grep -q 'FDG0009\|was not found' <<<"$out"; then
-        echo "SKIP $f: $(grep -o 'C library `[a-z0-9_]*`[^;]*' <<<"$out" | head -1)"
+    if lib_missing "$out"; then
+        echo "SKIP $f: no C library $lib"
         continue
     fi
     grep -q '"ok":true' <<<"$out" || { fail "test $f: $out"; continue; }
@@ -59,4 +62,17 @@ for f in tests/data/*_test.fdg; do
         fi
     done
 done
+# http handler threads sharing a postgres Db (compiled modes only: the interpreter cannot give a handler to C)
+if [ -f "$url_file" ]; then
+    out=$("$fledge" run tests/data/postgres_threads.fdg "$url_file" 2>&1)
+    [ "$out" = true ] || fail "run tests/data/postgres_threads.fdg: $out"
+    for mode in "" --release; do
+        if "$fledge" build $mode tests/data/postgres_threads.fdg -o "$tmp/threads" >"$tmp/log" 2>&1; then
+            out=$("$tmp/threads" "$url_file" 2>&1)
+            [ "$out" = true ] || fail "build $mode tests/data/postgres_threads.fdg: $out"
+        else
+            fail "build $mode tests/data/postgres_threads.fdg: $(head -c 600 "$tmp/log")"
+        fi
+    done
+fi
 exit $bad

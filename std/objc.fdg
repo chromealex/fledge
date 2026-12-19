@@ -3,8 +3,11 @@
 link "objc"
 link "Foundation.framework"
 
-// the class of that name; null when there is none
-extern fn cls(name: str) -> ptr = "objc_getClass"
+// Objects are `objc.id`: the region of the value that holds one releases it (spec/modules/objc.md), so programs call
+// neither retain nor release. A class lives as long as the program.
+
+// the class of that name; nil when there is none
+extern fn cls(name: str) -> objc.id = "objc_getClass"
 extern fn _sel(name: str, n: long) -> ptr = "fdg_objc_sel"
 // the selector of a method name such as "setDelegate:"; cached, so cheap for a literal
 fn sel(name: str) -> ptr {
@@ -17,71 +20,108 @@ fn _sel_lit(name: str) -> ptr {
 	return _sel_at(name, long(len(name)))
 }
 extern fn protocol(name: str) -> ptr = "objc_getProtocol"
-// +1 reference; give it back with release
+
+// A result of objc_msgSend or of C, as an objc.id that the current region owns:
+// take: an object the caller does not own (+0: most methods); the region takes a reference of its own
+extern fn take(o: ptr) -> objc.id = "fdg_objc_take"
+// own: an object the caller owns (+1: alloc, new, copy, mutableCopy, C functions with Create or Copy)
+extern fn own(o: ptr) -> objc.id = "fdg_objc_own"
+// nil, and whether an object is nil
+extern fn nil() -> objc.id = "fdg_objc_nil"
+extern fn is_nil(o: objc.id) -> bool = "fdg_objc_is_nil"
+// the object as a C pointer, for C functions; it stays valid while the objc.id is held
+extern fn raw(o: objc.id) -> ptr = "fdg_objc_raw"
+// an objc.id of a pointer that someone else keeps alive (a class, a constant, the argument of a callback)
+extern fn borrow(o: ptr) -> objc.id = "fdg_objc_raw"
+// the address of an object as a number, as a map key
+extern fn key(o: objc.id) -> long = "fdg_objc_key"
+
+// For advanced use only, on raw pointers: references as Objective-C counts them without ARC.
 extern fn retain(o: ptr) -> ptr = "objc_retain"
 extern fn release(o: ptr) = "objc_release"
-// give the reference back when the innermost pool is drained
 extern fn autorelease(o: ptr) -> ptr = "objc_autorelease"
-// an autorelease pool; drain(pool()) in the same function, around each frame or batch
-extern fn pool() -> ptr = "objc_autoreleasePoolPush"
-extern fn drain(p: ptr) = "objc_autoreleasePoolPop"
-// the address of an object as a number, as a map key
-extern fn key(o: ptr) -> long = "fdg_objc_key"
+// the reference count of an object, for tests
+extern fn retain_count(o: objc.id) -> long = "fdg_objc_retain_count"
+// An autorelease pool, popped with drain. Rarely needed: every function and loop round that takes objects has
+// one of its own (spec/modules/objc.md).
+extern fn pool() -> ptr = "fdg_objc_pool"
+extern fn drain(p: ptr) = "fdg_objc_drain"
 
-extern fn _send(o: ptr, s: ptr) -> ptr = "objc_msgSend"
-extern fn _send_p(o: ptr, s: ptr, a: ptr) -> ptr = "objc_msgSend"
-extern fn _send_s(o: ptr, s: ptr, t: str) -> ptr = "objc_msgSend"
-extern fn _send_text(o: ptr, s: ptr) -> str = "objc_msgSend"
-extern fn _send_bool(o: ptr, s: ptr, a: ptr) -> bool = "objc_msgSend"
+extern fn _send(o: objc.id, s: ptr) -> ptr = "objc_msgSend"
+extern fn _send_p(o: objc.id, s: ptr, a: objc.id) -> ptr = "objc_msgSend"
+extern fn _send_s(o: objc.id, s: ptr, t: str) -> ptr = "objc_msgSend"
+extern fn _send_text(o: objc.id, s: ptr) -> str = "objc_msgSend"
+extern fn _send_bool(o: objc.id, s: ptr, a: objc.id) -> bool = "objc_msgSend"
+// a +1 reference for a message that consumes its receiver (init...)
+extern fn lend(o: objc.id) -> ptr = "objc_retain"
+extern fn _family(name: str, n: long) -> int = "fdg_objc_family"
 
-// a message without arguments whose result is an object (or nothing): send(app, "run")
-fn send(o: ptr, name: str) -> ptr {
-	return _send(o, sel(name))
+extern fn _gives(o: objc.id, s: ptr) -> bool = "fdg_objc_gives"
+
+// The objc.id of a message result by the rules of ARC: methods of the alloc, new, copy and mutableCopy families
+// give +1, init consumes its receiver and gives +1, the others +0. nil for a method that gives no object.
+fn _result(name: str, gives: bool, r: ptr) -> objc.id {
+	if !gives {
+		return nil()
+	}
+	return match _family(name, long(len(name)))==0 { true => take(r), false => own(r) }
+}
+// a message without arguments whose result is an object (or nothing, then nil): send(app, "run")
+fn send(o: objc.id, name: str) -> objc.id {
+	if _family(name, long(len(name)))==2 {
+		return own(_send(borrow(lend(o)), sel(name)))
+	}
+	let gives = _gives(o, sel(name))
+	return _result(name, gives, _send(o, sel(name)))
 }
 // a message with one object argument: send1(window, "setContentView:", view)
-fn send1(o: ptr, name: str, a: ptr) -> ptr {
-	return _send_p(o, sel(name), a)
+fn send1(o: objc.id, name: str, a: objc.id) -> objc.id {
+	if _family(name, long(len(name)))==2 {
+		return own(_send_p(borrow(lend(o)), sel(name), a))
+	}
+	let gives = _gives(o, sel(name))
+	return _result(name, gives, _send_p(o, sel(name), a))
 }
-// [[Name alloc] init], with +1 reference
-fn new(class_name: str) -> ptr {
-	return _send(_send(cls(class_name), sel("alloc")), sel("init"))
+// [[Name alloc] init]
+fn new(class_name: str) -> objc.id {
+	return own(_send(borrow(_send(cls(class_name), sel("alloc"))), sel("init")))
 }
-// an NSString of s, autoreleased
-fn nsstr(s: str) -> ptr {
-	return _send_s(cls("NSString"), sel("stringWithUTF8String:"), s)
+// an NSString of s
+fn nsstr(s: str) -> objc.id {
+	return take(_send_s(cls("NSString"), sel("stringWithUTF8String:"), s))
 }
-// the text of an NSString; "" for null
-fn text(o: ptr) -> str {
-	if _null(o) {
+// the text of an NSString; "" for nil
+fn text(o: objc.id) -> str {
+	if is_nil(o) {
 		return ""
 	}
 	return _send_text(o, sel("UTF8String"))
 }
 // [o isKindOfClass: Name]
-fn is_a(o: ptr, class_name: str) -> bool {
+fn is_a(o: objc.id, class_name: str) -> bool {
 	return _send_bool(o, sel("isKindOfClass:"), cls(class_name))
 }
 // the description of an object, as NSLog prints it
-fn describe(o: ptr) -> str {
+fn describe(o: objc.id) -> str {
 	return text(send(o, "description"))
 }
 
+extern fn _new_class(base: objc.id, name: str, extra: long) -> objc.id = "objc_allocateClassPair"
+extern fn _register(c: objc.id) = "objc_registerClassPair"
+extern fn _add_method(c: objc.id, s: ptr, imp: ptr, types: str) -> bool = "class_addMethod"
+extern fn _add_protocol(c: objc.id, p: ptr) -> bool = "class_addProtocol"
+extern fn _imp(block: objc.id) -> ptr = "imp_implementationWithBlock"
 extern fn _null(p: ptr) -> bool = "fdg_objc_is_null"
-extern fn _new_class(base: ptr, name: str, extra: long) -> ptr = "objc_allocateClassPair"
-extern fn _register(c: ptr) = "objc_registerClassPair"
-extern fn _add_method(c: ptr, s: ptr, imp: ptr, types: str) -> bool = "class_addMethod"
-extern fn _add_protocol(c: ptr, p: ptr) -> bool = "class_addProtocol"
-extern fn _imp(block: ptr) -> ptr = "imp_implementationWithBlock"
 
 // A class of your own: subclass("NSObject", "AppDelegate", ["NSApplicationDelegate"]); then add its methods and
 // call `register`. Fails when the base class is missing or the name is taken.
-fn subclass(base: str, name: str, protocols: [str]) -> ptr! {
+fn subclass(base: str, name: str, protocols: [str]) -> objc.id! {
 	let b = cls(base)
-	if _null(b) {
+	if is_nil(b) {
 		fail($"no Objective-C class {base}")
 	}
 	let c = _new_class(b, name, 0)
-	if _null(c) {
+	if is_nil(c) {
 		fail($"the Objective-C class {name} exists already")
 	}
 	for p in protocols {
@@ -93,36 +133,45 @@ fn subclass(base: str, name: str, protocols: [str]) -> ptr! {
 	return c
 }
 // makes a class of `subclass` usable; add no methods after this
-fn register(c: ptr) {
+fn register(c: objc.id) {
 	_register(c)
 }
 // Adds a method whose code is a block (see `block`): its function takes self and then the arguments of the
 // message, without the selector. types: the Objective-C type encoding, such as "v@:@" for -(void)f:(id)x.
-fn method(c: ptr, name: str, types: str, block: ptr) -> bool {
+fn method(c: objc.id, name: str, types: str, block: objc.id) -> bool {
 	return _add_method(c, sel(name), _imp(block), types)
 }
 
-// Blocks: a block that calls a function value, autoreleased; the API that keeps it copies it. One function per
-// type of function value; for another type declare your own, the same way:
-//   extern fn my_block(f: fn(ptr, long) -> bool) -> ptr = "fdg_objc_block"
-// The function value must live as long as the block may be called: a named function, or an inline one made in
-// main (spec/memory.md). The block may be called on another thread (Metal's completion handlers are).
-extern fn block(f: fn()) -> ptr = "fdg_objc_block"
-extern fn block1(f: fn(ptr)) -> ptr = "fdg_objc_block"
-extern fn block2(f: fn(ptr, ptr)) -> ptr = "fdg_objc_block"
-extern fn block3(f: fn(ptr, ptr, ptr)) -> ptr = "fdg_objc_block"
-extern fn block1_bool(f: fn(ptr) -> bool) -> ptr = "fdg_objc_block"
-extern fn block2_bool(f: fn(ptr, ptr) -> bool) -> ptr = "fdg_objc_block"
-extern fn block1_ptr(f: fn(ptr) -> ptr) -> ptr = "fdg_objc_block"
-extern fn block2_ptr(f: fn(ptr, ptr) -> ptr) -> ptr = "fdg_objc_block"
+// Blocks: a block that calls a function value; the API that keeps it copies it. One function per type of
+// function value; for another type declare your own, the same way:
+//   extern fn my_block(f: fn(objc.id, long) -> bool) -> objc.id = "fdg_objc_block"
+// (only the standard module may give objc.id from C; a program declares `-> ptr` and takes the result: the
+// block belongs to the current region already.) Objects that the function gets are lent for the call: an object it stores to keep is
+// held by the region of the place it goes into. The function value must live as long as the block may be called:
+// a named function, or an inline one made in main (spec/memory.md). The block may be called on another thread
+// (Metal's completion handlers are).
+extern fn block(f: fn()) -> objc.id = "fdg_objc_block"
+extern fn block1(f: fn(objc.id)) -> objc.id = "fdg_objc_block"
+extern fn block2(f: fn(objc.id, objc.id)) -> objc.id = "fdg_objc_block"
+extern fn block3(f: fn(objc.id, objc.id, objc.id)) -> objc.id = "fdg_objc_block"
+extern fn block1_bool(f: fn(objc.id) -> bool) -> objc.id = "fdg_objc_block"
+extern fn block2_bool(f: fn(objc.id, objc.id) -> bool) -> objc.id = "fdg_objc_block"
+extern fn block1_id(f: fn(objc.id) -> objc.id) -> objc.id = "fdg_objc_block"
+extern fn block2_id(f: fn(objc.id, objc.id) -> objc.id) -> objc.id = "fdg_objc_block"
 
 // Messages whose result is a struct, which `extern fn` cannot return: the fields go to `out`. a and b are the
 // arguments of the message as integers or pointers (0 when it takes fewer).
 // Two or four doubles (CGSize, CGPoint, CGRect, MTLClearColor):
-extern fn struct_f64x2(out: [f64], o: ptr, s: ptr, a: u64, b: u64) = "fdg_objc_ret_d2"
-extern fn struct_f64x4(out: [f64], o: ptr, s: ptr, a: u64, b: u64) = "fdg_objc_ret_d4"
+extern fn struct_f64x2(out: [f64], o: objc.id, s: ptr, a: u64, b: u64) = "fdg_objc_ret_d2"
+extern fn struct_f64x4(out: [f64], o: objc.id, s: ptr, a: u64, b: u64) = "fdg_objc_ret_d4"
 // Two, three, four or six 64-bit integers (NSRange, MTLSize, MTLOrigin, MTLRegion):
-extern fn struct_u64x2(out: [u64], o: ptr, s: ptr, a: u64, b: u64) = "fdg_objc_ret_u2"
-extern fn struct_u64x3(out: [u64], o: ptr, s: ptr, a: u64, b: u64) = "fdg_objc_ret_u3"
-extern fn struct_u64x4(out: [u64], o: ptr, s: ptr, a: u64, b: u64) = "fdg_objc_ret_u4"
-extern fn struct_u64x6(out: [u64], o: ptr, s: ptr, a: u64, b: u64) = "fdg_objc_ret_u6"
+extern fn struct_u64x2(out: [u64], o: objc.id, s: ptr, a: u64, b: u64) = "fdg_objc_ret_u2"
+extern fn struct_u64x3(out: [u64], o: objc.id, s: ptr, a: u64, b: u64) = "fdg_objc_ret_u3"
+extern fn struct_u64x4(out: [u64], o: objc.id, s: ptr, a: u64, b: u64) = "fdg_objc_ret_u4"
+extern fn struct_u64x6(out: [u64], o: objc.id, s: ptr, a: u64, b: u64) = "fdg_objc_ret_u6"
+
+// For generated bindings (tools/objc_bindgen.py): the fields of a struct result in the u64 words that the helpers
+// fdg_objc_msg_regs, fdg_objc_msg_mem and fdg_objc_msg_stret of std/objc.c fill: the f64 in word i, the f32 in half
+// h of word i.
+extern fn f64_at(w: [u64], i: long) -> f64 = "fdg_objc_f64_at"
+extern fn f32_at(w: [u64], i: long, h: long) -> f32 = "fdg_objc_f32_at"

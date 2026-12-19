@@ -4,11 +4,14 @@
 # Usage: tests/packages.sh [path to fledge]
 here=$(realpath "$(dirname "$0")")
 fledge=$(realpath "${1:-$here/../target/release/fledge}")
-case $(uname -s) in MINGW* | MSYS*) echo "SKIP packages: not checked on Windows yet (symbolic links, MSYS paths)"; exit 0;; esac
+# Windows: native programs and Git Bash name a folder the same way (C:/...), so that no path is translated
+win=; case $(uname -s) in MINGW* | MSYS*) win=1; export MSYS2_ARG_CONV_EXCL='*' MSYS2_ENV_CONV_EXCL='*';; esac
 command -v git > /dev/null || { echo "SKIP packages: no git"; exit 0; }
 command -v curl > /dev/null || { echo "SKIP packages: no curl"; exit 0; }
 dir=$(mktemp -d)
 dir=$(cd "$dir" && pwd -P)
+[ -n "$win" ] && dir=$(cygpath -m "$dir")
+file="file://$dir"; [ -n "$win" ] && file="file:///$dir"
 trap 'rm -rf "$dir"' EXIT
 unset ANTHROPIC_BASE_URL OPENAI_BASE_URL FLEDGE_INDEX FLEDGE_TOKEN FLEDGE_OFFLINE
 export FLEDGE_HOME="$dir/home" GIT_CONFIG_GLOBAL="$dir/gitconfig" GIT_CONFIG_NOSYSTEM=1
@@ -102,10 +105,31 @@ echo "// changed" >> "$geomdir/geom.fdg"
 ok "fetch repairs the cache" "$fledge" fetch
 grep -q changed "$geomdir/geom.fdg" && fail "cache was not repaired"
 cp fledge.lock lock.keep
-sed -i.bak 's/^hash = "sha256-\(.\)/hash = "sha256-0\1/' fledge.lock && rm fledge.lock.bak
+other='s/sha256-0/sha256-@/g; s/sha256-[1-9a-f]/sha256-0/g; s/sha256-@/sha256-1/g' # another hash of the right form
+sed -i.bak "$other" fledge.lock && rm fledge.lock.bak
 rm -rf "$FLEDGE_HOME/pkg"
 no "wrong hash" "hash mismatch" "$fledge" fetch
-mv lock.keep fledge.lock
+cp lock.keep fledge.lock
+# a lock that cannot be read is refused by every command and stays as it is: resolving again would drop its hashes
+broken() { # NAME SED-SCRIPT
+    sed "$2" lock.keep > fledge.lock; cp fledge.lock lock.broken
+    for c in fetch update "fetch --offline" "fetch --locked" vendor "remove geom"; do no "$1, $c" "fledge.lock" "$fledge" $c; done
+    cmp -s fledge.lock lock.broken || fail "$1: fledge.lock was rewritten: $(cat fledge.lock)"
+    case $("$fledge" check main.fdg) in *FDG0005*fledge.lock*) ;; *) fail "$1, check: $("$fledge" check main.fdg)";; esac
+}
+broken "short hash" 's/^\(hash = "sha256-.\{20\}\).*"/\1"/'
+broken "hash in capitals" '/^hash/y/abcdef/ABCDEF/'
+broken "hash with a path" 's/^hash = .*/hash = "sha256-..\/..\/x"/'
+broken "no hash" '/^hash/d'
+broken "empty hash" 's/^hash = .*/hash = ""/'
+broken "bad package name" 's/^name = .*/name = "Not a name"/'
+broken "bad id" 's/^id = .*/id = "Not a name"/'
+broken "unknown version" 's/^version = "1"/version = "2"/'
+broken "not TOML" 's/^\[\[package\]\]/[[package/'
+printf '\n[[package]]\nid = "geom"\nname = "geom"\nsource = "x"\nhash = "sha256-%064d"\n' 0 >> lock.keep
+broken "the same id twice" ''
+rm -f lock.keep lock.broken
+rm -f fledge.lock; ok "fetch without a lock resolves" "$fledge" fetch
 
 # 9. vendor: deps/ is used and checked; a changed vendored file is an error of fetch
 ok vendor "$fledge" vendor
@@ -114,7 +138,20 @@ rm -rf "$FLEDGE_HOME"
 [ "$("$fledge" run main.fdg)" = 6 ] || fail "run vendored without cache"
 echo "// x" >> deps/geom/shapes.fdg
 no "changed vendored file" "fledge vendor" "$fledge" fetch --offline
+ok "vendor writes deps again" "$fledge" vendor
+grep -q "// x" deps/geom/shapes.fdg && fail "vendor did not repair deps"
+ls -d deps/.fledge* > /dev/null 2>&1 && fail "vendor left temporary folders: $(ls -A deps)"
+ok "fetch --offline after vendor" "$fledge" fetch --offline
 rm -rf deps
+
+# json and reflect work for types of a package
+repo typed && printf '[package]\nname = "typed"\nversion = "1.0.0"\n' > fledge.toml && printf 'use json\nuse more\n\nstruct P {\n\tx: int\n\tsub: more.Q\n}\n\nfn twice(s: str) -> str {\n\tlet p = json.read(P, s)??P { x: 0, sub: more.Q { y: 0 } }\n\tp.x *= 2\n\treturn json.write(p)\n}\n' > typed.fdg && printf 'struct Q {\n\ty: int\n}\n' > more.fdg && commit one v1.0.0
+mkdir -p "$dir/app7" && cd "$dir/app7"
+ok "add typed" "$fledge" add "$dir/src/typed"
+printf 'use typed\nuse json\n\nfn main() {\n\tprint(typed.twice("{\\"x\\":4,\\"sub\\":{\\"y\\":1}}"))\n\tprint(json.write(typed.P { x: 1, sub: json.read(typed.P, "{\\"x\\":1,\\"sub\\":{\\"y\\":7}}")?.sub }))\n}\n' > main.fdg
+[ "$("$fledge" run main.fdg)" = '{"x":8,"sub":{"y":1}}
+{"x":1,"sub":{"y":7}}' ] || fail "json of types of a package: $("$fledge" run main.fdg)"
+cd "$dir/app"
 
 # 10. pins: a tag that is no version, a commit; links are refused
 cd "$dir/src/vecs" && git tag stable v1.0.0 && rev=$(git rev-parse v1.1.0)
@@ -124,10 +161,17 @@ grep -q 'tag = "stable"' fledge.toml || fail "pin by tag: $(cat fledge.toml)"
 ok "add @rev" "$fledge" add "$dir/src/vecs@$rev" --as v2
 grep -q "v2 = { git = .*rev = \"$rev\"" fledge.toml || fail "pin by rev: $(cat fledge.toml)"
 no "std name" "standard module" "$fledge" add "$dir/src/vecs" --as json
-repo evil && printf 'fn x() -> int {\n\treturn 1\n}\n' > evil.fdg && ln -s /etc/passwd pw && commit one v1.0.0
+repo evil && printf 'fn x() -> int {\n\treturn 1\n}\n' > evil.fdg && git add -A && git update-index --add --cacheinfo "120000,$(printf /etc/passwd | git hash-object -w --stdin),pw" && git commit -qm one && git tag v1.0.0
 cd "$dir/app2"
 no "symlink" "symbolic link" "$fledge" add "$dir/src/evil"
 no "ext url" "neither a git URL" "$fledge" add 'ext::sh -c touch% /tmp/pwned'
+
+# the name of a package is a name
+repo named && printf '[package]\nname = "Not a name"\nversion = "1.0.0"\n' > fledge.toml && printf 'fn x() -> int {\n\treturn 1\n}\n' > named.fdg && commit one v1.0.0
+mkdir -p "$dir/app6" && cd "$dir/app6"
+printf '[package]\nname = "app"\n\n[dependencies]\nnamed = { git = "%s", version = "1.0.0" }\n' "$dir/src/named" > fledge.toml
+for c in fetch vendor update; do no "bad package name, $c" "a package cannot be called" "$fledge" $c; done
+[ "$(ls)" = fledge.toml ] || fail "a package with a bad name left files: $(ls)"
 
 # 11. an index: one JSON file per package; as a folder (file://, like raw HTTPS) and as a git repository
 cd "$dir/src/vecs"
@@ -139,7 +183,7 @@ printf '{"name":"vecs","description":"small vectors","versions":[%s,%s]}\n' "$e1
 printf '{}\n' > "$dir/index/config.json"
 printf '[{"name":"vecs","description":"small vectors","version":"1.1.0"}]\n' > "$dir/index/search.json"
 mkdir -p "$dir/app3" && cd "$dir/app3"
-export FLEDGE_INDEX="file://$dir/index"
+export FLEDGE_INDEX="$file/index"
 ok "add from index" "$fledge" add vecs@1.0.0
 grep -q '^vecs = "1.0.0"' fledge.toml || fail "index dep line: $(cat fledge.toml)"
 printf 'use vecs\n\nfn main() {\n\tprint(vecs.dot(5, 6))\n}\n' > main.fdg
@@ -154,8 +198,13 @@ ok "add skips yanked" "$fledge" add vecs
 grep -q '^vecs = "1.0.0"' fledge.toml || fail "yanked picked: $(cat fledge.toml)"
 # an index entry whose hash is not that of the source is refused
 cd "$dir/app4" && rm -rf "$FLEDGE_HOME/pkg" fledge.lock
-sed 's/"hash":"sha256-\(.\)/"hash":"sha256-0\1/' "$dir/index/packages/vecs.json" > "$dir/y" && cp "$dir/y" "$dir/index/packages/vecs.json"
+cp "$dir/index/packages/vecs.json" "$dir/vecs.keep"
+sed "$other" "$dir/vecs.keep" > "$dir/y" && cp "$dir/y" "$dir/index/packages/vecs.json"
 no "index hash mismatch" "hash mismatch" "$fledge" fetch
+sed 's/sha256-../sha256-/g' "$dir/vecs.keep" > "$dir/index/packages/vecs.json"
+no "index hash that is none" "no SHA-256" "$fledge" fetch
+sed 's/"hash":"[^"]*"/"hash":""/g' "$dir/vecs.keep" > "$dir/index/packages/vecs.json"
+no "index hash that is empty" "no SHA-256" "$fledge" fetch
 # the same index as a git repository
 printf '{"name":"vecs","versions":[%s,%s]}\n' "$e1" "$e2" > "$dir/index/packages/vecs.json"
 cd "$dir/index" && git init -q && commit index

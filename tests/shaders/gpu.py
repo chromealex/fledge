@@ -124,9 +124,11 @@ if dxc:
             sys.exit(f"{name}: no register {k} in the HLSL")
         res[k] = f"{'accel' if kind == 'accel' else kinds[reg[1]]}@{k}:{path}"
     dxil = []
-    for e, profile in zip(entries, ["ms_6_5", "ps_6_5"] if run[0] == "mesh" else ["cs_6_5"]):
+    for e in entries:
+        # the HLSL says how to compile each entry point
+        how = re.search(r"^// %s: dxc (.*)$" % e, hlsl, re.M)[1].split()
         dxil.append(os.path.join(work, f"{name}.{e}.dxil"))
-        r = subprocess.run([dxc, "-nologo", "-T", profile, "-E", e, "-enable-16bit-types", "-Fo", dxil[-1], metal], capture_output=True, text=True)
+        r = subprocess.run([dxc, "-nologo", *how, "-Fo", dxil[-1], metal], capture_output=True, text=True)
         if r.returncode:
             sys.exit(f"{name}: dxc {e}: {r.stdout}{r.stderr}")
     if run[0] == "mesh":
@@ -140,7 +142,7 @@ if dxc:
 if r.returncode == 77 and dxc:
     sys.exit(0)
 if r.returncode == 77:
-    print(f"{name}: {r.stdout.strip()}")
+    print(f"SKIP shaders {name} on Metal: {r.stdout.strip().removeprefix('SKIP: ')}")
     sys.exit(0)
 if r.returncode:
     sys.exit(f"{name}: metalrun: {r.stderr}")

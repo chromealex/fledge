@@ -24,6 +24,13 @@ done
 for mode in "" --release; do
     "$fledge" build $mode callback/main.fdg -o "$dir/cb" > "$dir/log" && "$dir/cb" > "$dir/out" 2>&1 && cmp -s "$dir/out" callback/want.txt || { fail "build $mode callback"; cat "$dir/log" "$dir/out"; }
 done
+# a text for C ends in a zero byte unless the next parameter is its length
+for mode in "" --interpret; do
+    "$fledge" run $mode text_end/main.fdg > "$dir/out" 2>&1 && cmp -s "$dir/out" text_end/want.txt || { fail "run $mode text_end"; cat "$dir/out"; }
+done
+for mode in "" --release; do
+    "$fledge" build $mode text_end/main.fdg -o "$dir/te" > "$dir/log" && "$dir/te" > "$dir/out" 2>&1 && cmp -s "$dir/out" text_end/want.txt || { fail "build $mode text_end"; cat "$dir/log" "$dir/out"; }
+done
 # a file of the program comes before the standard module of that name
 [ "$("$fledge" run shadow/main.fdg)" = 7 ] && [ "$("$fledge" run --interpret shadow/main.fdg)" = 7 ] || fail "shadow"
 "$fledge" spec c | grep -q '^# c: calling C' || fail "spec c"
@@ -61,7 +68,7 @@ printf 'extern "C" fn strlen(s: str) -> long\nfn main() { print(strlen("ab")) }\
 "$fledge" fix e.fdg > /dev/null && [ "$(head -1 e.fdg)" = 'extern fn strlen(s: str) -> long' ] && [ "$("$fledge" run e.fdg)" = 2 ] || fail 'extern "C"'
 err 'extern fn f() -> ptr = "fdg_c_null"\nfn main() { print(f()) }\n' check '`print` takes int, f64, bool or str, found ptr'
 printf 'link "z"\n// gives the version\nextern fn zlibVersion() -> str\nextern fn _hidden() -> int\nfn main() {}\n' > e.fdg
-[ "$("$fledge" outline e.fdg)" = "$(printf 'link "z"\n// gives the version\nextern fn zlibVersion() -> str\nfn main()')" ] || fail "outline: $("$fledge" outline e.fdg)"
+[ "$("$fledge" outline e.fdg)" = "$(printf 'link "z"\n// gives the version\nextern fn zlibVersion() -> str\nextern fn _hidden() -> int\nfn main()')" ] || fail "outline: $("$fledge" outline e.fdg)"
 # fix never writes a standard module, and builds never call it an output
 printf 'use c\nfn main() { let x = 1; print(c.is_null(c.null())) }\n' > e.fdg
 "$fledge" fix e.fdg > out && [ ! -e '<std>' ] && [ "$("$fledge" run e.fdg)" = true ] || fail "fix with std: $(cat out)"

@@ -21,8 +21,9 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+import clock  # noqa: E402
 from parsefuzz import mutate  # noqa: E402
-from run import outcome, ENV  # noqa: E402
+from run import outcome, fault_env, ASAN_OPTIONS, ENV  # noqa: E402
 
 SEEDS = {
     "json": ['{"a":[1,2.5e3,-0,"x\\u00e9\\ud83d\\ude00"],"b":null,"c":[1.5],"d":true}', '[1,2,3,9223372036854775807,-9223372036854775808]',
@@ -68,11 +69,7 @@ def make_input(r, kind):
 
 
 def sh(cmd, inp, env, timeout=120):
-    try:
-        p = subprocess.run(cmd, input=inp, capture_output=True, timeout=timeout, env=env)
-        return p.returncode, p.stdout, p.stderr
-    except subprocess.TimeoutExpired as e:
-        return "timeout", e.stdout or b"", e.stderr or b""
+    return clock.run(cmd, inp, timeout, env)
 
 
 def build(f, work):
@@ -83,20 +80,25 @@ def build(f, work):
                     "-fno-sanitize-recover=all", c, "-o", asan, "-lm", "-pthread"], check=True, capture_output=True)
     fast = os.path.join(work, "fast")
     subprocess.run([f, "build", src, "-o", fast], check=True, capture_output=True, env=ENV)
+    env = fault_env()
     return {
-        "jit": ([f, "run", src], ENV),
-        "vm": ([f, "run", "--interpret", src], ENV),
-        "tree": ([f, "run", "--interpret", src], dict(ENV, FLEDGE_TREE="1")),
-        "fast": ([fast], ENV),
-        "release": ([rel], ENV),
-        "noasm": ([rel], dict(ENV, FLEDGE_NO_ASM="1")),
-        "asan": ([asan], dict(ENV, ASAN_OPTIONS="detect_leaks=0", UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1")),
+        "jit": ([f, "run", src], env),
+        "vm": ([f, "run", "--interpret", src], env),
+        "tree": ([f, "run", "--interpret", src], dict(env, FLEDGE_TREE="1")),
+        "fast": ([fast], env),
+        "release": ([rel], env),
+        "noasm": ([rel], dict(env, FLEDGE_NO_ASM="1")),
+        "asan": ([asan], dict(env, ASAN_OPTIONS=ASAN_OPTIONS, UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1")),
     }
 
 
 def check(modes, inp):
     """Modes whose outcome differs from the JIT's, with the outcomes."""
     res = {m: outcome(*sh(cmd, inp, env)) for m, (cmd, env) in modes.items()}
+    for m, o in res.items():
+        if o[0] == "timeout":  # under load; a decoder that really hangs does it again in six times the time
+            cmd, env = modes[m]
+            res[m] = outcome(*sh(cmd, inp, env, 720))
     ref = res["jit"]
     bad = [m for m, o in res.items() if o != ref or o[0] in ("crash", "timeout")]
     return bad, res
@@ -105,6 +107,7 @@ def check(modes, inp):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--hours", type=float, default=1.0)
+    ap.add_argument("--active", action="store_true", help="--hours is active time (see clock.py), not wall-clock time")
     ap.add_argument("--seed", type=int, default=int(time.time()))
     ap.add_argument("--out", default=os.path.join(ROOT, "target", "decfuzz"))
     ap.add_argument("--fledge", default=os.path.join(ROOT, "target", "release", "fledge"))
@@ -115,10 +118,11 @@ def main():
     work = tempfile.mkdtemp(prefix="decfz-")
     modes = build(os.path.abspath(args.fledge), work)
     r = random.Random(args.seed)
-    deadline = time.time() + args.hours * 3600
+    clock.start()
+    began = time.time()
     stats = {"inputs": 0, "batches": 0, "findings": 0, "start": time.time()}
     last = time.time()
-    while time.time() < deadline:
+    while clock.goes_on(args.hours, not args.active, began):
         items = []
         for _ in range(args.batch):
             k = r.choice(list(SEEDS))
@@ -145,10 +149,10 @@ def main():
             stats["findings"] += 1
         if time.time() - last > 60:
             with open(os.path.join(args.out, "stats.jsonl"), "a") as fh:
-                fh.write(json.dumps(dict(stats, now=time.time(), seconds=time.time() - stats["start"])) + "\n")
+                fh.write(json.dumps(dict(stats, now=time.time(), seconds=clock.active())) + "\n")
             last = time.time()
     with open(os.path.join(args.out, "stats.jsonl"), "a") as fh:
-        fh.write(json.dumps(dict(stats, now=time.time(), seconds=time.time() - stats["start"])) + "\n")
+        fh.write(json.dumps(dict(stats, now=time.time(), seconds=clock.active())) + "\n")
 
 
 if __name__ == "__main__":

@@ -12,8 +12,12 @@ Prints `FAIL ...` lines and exits 1 if any check fails:
 - the right example gives no code at all: `fledge check` is clean and `fledge run` (or `test`) succeeds;
 - `fledge fix: yes`: `fledge fix` turns the wrong example into the right one (after `fledge fmt`);
   `no`: the code is still there after `fledge fix`;
+- FDG21xx come from `fledge lint` and are repaired by `fledge lint --fix`, so these are used in place of check and fix;
 - an entry is at most 120 tokens (o200k_base, via gpt-tokenizer in Node, if installed: npm install --no-save
   gpt-tokenizer, or NODE_PATH) and always at most 560 bytes.
+An example that starts with `[` is a fledge.toml: `fledge fetch` (FDG0026: `fledge update` after the tag v1.0.0 of
+../geom moved) shows its code, next to a git repository ../geom with the versions 1.0.0 and 1.1.0 (FDG0026: only those it names).
+FDG0028: the example is the fledge.toml of geom, whose code reads a file; `fledge check` of a program that uses it.
 In an example, a line `// file: NAME.fdg` starts another file of the program; the first file is main.fdg.
 A line `// host.c` ends the Fledge code of a library (`@export fn`): the lines after it are the body of `main` of a
 C host, which includes <stdio.h> and main.h; the example is built with `fledge build --lib static` (a debug
@@ -134,6 +138,57 @@ def fledge(*args, cwd):
         return -1, "timed out"
 
 
+def git(repo, *args):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false", *args], cwd=repo,
+                   check=True, capture_output=True, stdin=subprocess.DEVNULL)
+
+
+def package_example(code, toml, d):
+    """(exit code, output) of the package command for an example that is a fledge.toml."""
+    shutil.rmtree(d, ignore_errors=True)
+    repo, app = os.path.join(d, "geom"), os.path.join(d, "app")
+    os.makedirs(repo)
+    os.makedirs(app)
+    git(repo, "init", "-q")
+
+    own = toml if code == "FDG0028" else None
+
+    def version(v, text):
+        for name, t in (("fledge.toml", own or f'[package]\nname = "geom"\nversion = "{v}"\n'), ("geom.fdg", text)):
+            with open(os.path.join(repo, name), "w", encoding="utf-8", newline="\n") as f:
+                f.write(t)
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", v)
+        git(repo, "tag", "-f", "v" + v)
+
+    def project(text):
+        with open(os.path.join(app, "fledge.toml"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+
+    one = 'fn one() -> str {\n\treturn read_file("x")\n}\n'
+    version("1.0.0", one if own else "fn one() -> int {\n\treturn 1\n}\n")
+    os.environ["FLEDGE_HOME"] = os.path.join(d, "home")
+    try:
+        if own:
+            project('[dependencies]\ngeom = { git = "../geom", version = "1.0.0" }\n')
+            rc, out = fledge("fetch", cwd=app)
+            with open(os.path.join(app, "main.fdg"), "w", encoding="utf-8", newline="\n") as f:
+                f.write("use geom\n\nfn main() {\n\tprint(1)\n}\n")
+            return fledge("check", "main.fdg", cwd=app) if rc == 0 else (rc, "fetch: " + out)
+        if code == "FDG0026":
+            project('[dependencies]\ngeom = { git = "../geom", version = "1.0.0" }\n')
+            rc, out = fledge("fetch", cwd=app)
+            if rc != 0:
+                return rc, "first fetch: " + out
+            version("1.0.0", "fn one() -> int {\n\treturn 2\n}\n")
+        if code != "FDG0026" or "1.1.0" in toml:
+            version("1.1.0", "fn one() -> int {\n\treturn 3\n}\n")
+        project(toml)
+        return fledge("update" if code == "FDG0026" else "fetch", cwd=app)
+    finally:
+        del os.environ["FLEDGE_HOME"]
+
+
 def codes_of(out):
     return set(re.findall(r'"code":"(FDG\d{4})"', out))
 
@@ -165,6 +220,9 @@ def gives(code, main, cwd):
     if code in BUILD:
         rc, out = fledge(*BUILD[code], main, cwd=cwd)
         return codes_of(out), out
+    if code.startswith("FDG21"):
+        rc, out = fledge("lint", main, cwd=cwd)
+        return codes_of(out), out
     if code.startswith(("FDG0", "FDG2")) and code not in ("FDG0000", "FDG0009"):
         rc, out = fledge("check", main, cwd=cwd)
         return codes_of(out), out
@@ -177,6 +235,8 @@ def formatted(example, d):
     example, host = split_host(example)
     if host is not None:
         return formatted(example, d) + "\n// host.c\n" + host
+    if example.startswith("["):
+        return example.rstrip("\n")
     write(d, example)
     # glob gives d\main.fdg on Windows
     is_main = lambda f: os.path.basename(f) == "main.fdg"
@@ -209,6 +269,16 @@ def check_entry(code, text, tmp):
     for kind, ex in (("wrong", wrong), ("right", right)):
         if ex.rstrip("\n") != formatted(ex, d + "m"):
             fail(f"{code}: the {kind} example is not as `fledge fmt` writes it (tools/explain_check.py --fmt FLEDGE {code})")
+    if wrong.startswith("["):
+        rc, out = package_example(code, wrong, d + "w")
+        if rc == 0 or codes_of(out) != {code}:
+            fail(f"{code}: wrong example gives {sorted(codes_of(out)) or 'no code'}, not exactly {code}: {out[:300]}")
+        rc, out = package_example(code, right, d + "r")
+        if rc != 0 or codes_of(out):
+            fail(f"{code}: right example: {out[:300]}")
+        if fixable:
+            fail(f"{code}: `fledge fix` does not change a fledge.toml")
+        return
     # the wrong example gives exactly its code
     main = write(d + "w", wrong)
     if code in NOT_RUN:
@@ -222,6 +292,8 @@ def check_entry(code, text, tmp):
     # the right example is clean and runs
     main = write(d + "r", right)
     rc, out = fledge("check", main, cwd=d + "r")
+    if code.startswith("FDG21") and rc == 0:
+        rc, out = fledge("lint", main, cwd=d + "r")
     if rc != 0 or codes_of(out):
         fail(f"{code}: right example: fledge check: {out[:300]}")
     else:
@@ -237,7 +309,7 @@ def check_entry(code, text, tmp):
                 fail(f"{code}: right example: fledge {cmd}: {out[:300]}")
     # fledge fix: yes means it turns wrong into right; no means the code stays
     main = write(d + "f", wrong)
-    fledge("fix", main, cwd=d + "f")
+    fledge(*(["lint", "--fix"] if code.startswith("FDG21") else ["fix"]), main, cwd=d + "f")
     fledge("fmt", *glob.glob(os.path.join(d + "f", "*.fdg")), cwd=d + "f")
     fixed = open(main, encoding="utf-8").read()
     want = open(write(d + "r", right), encoding="utf-8").read()

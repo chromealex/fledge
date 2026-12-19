@@ -292,7 +292,15 @@ pub(crate) fn to_fledge(v: &FledgeValue, t: &Sh) -> Result<V, &'static str> {
         (Sh::F32, FLEDGE_FLOAT) => interp::of_float(v.f as f32 as f64),
         (Sh::F32, FLEDGE_INT) => interp::of_float(v.i as f32 as f64),
         (Sh::Bool, FLEDGE_BOOL | FLEDGE_INT) => (v.i != 0) as V,
-        (Sh::Str, FLEDGE_STR) => interp::text(str_bytes(v.s, v.len)),
+        (Sh::Str, FLEDGE_STR) => {
+            if v.len < -1 || v.len > i32::MAX as i64 {
+                return Err("has a bad length");
+            }
+            if v.len > 0 && v.s.is_null() {
+                return Err("has a length but no text");
+            }
+            interp::text(str_bytes(v.s, v.len))
+        }
         (Sh::Struct(_), FLEDGE_STRUCT) if !v.s.is_null() => v.s as usize as V,
         (Sh::Struct(_), FLEDGE_STRUCT) => return Err("is a null struct"),
         (Sh::Handle(tid), FLEDGE_HANDLE) => {
@@ -649,7 +657,7 @@ pub extern "C" fn fledge_type(c: *mut Context, decl: *const c_char) -> i64 {
 /// Add a function of the host, for programs compiled from now on. `header` is its Fledge header, such as
 /// `fn clamp(x: int, lo: int, hi: int) -> int`. Gives 0, or 1 when the header is not one.
 #[no_mangle]
-pub extern "C" fn fledge_host(header: *const c_char, f: HostFn, user: *mut c_void) -> i32 {
+pub extern "C" fn fledge_host(header: *const c_char, f: Option<HostFn>, user: *mut c_void) -> i32 {
     fledge_context_host(std::ptr::null_mut(), header, f, user)
 }
 
@@ -706,7 +714,8 @@ fn add_host(c: *mut Context, header: *const c_char, kind: HostKind) -> i32 {
 }
 /// fledge_host for context `c` (null: the default context).
 #[no_mangle]
-pub extern "C" fn fledge_context_host(c: *mut Context, header: *const c_char, f: HostFn, user: *mut c_void) -> i32 {
+pub extern "C" fn fledge_context_host(c: *mut Context, header: *const c_char, f: Option<HostFn>, user: *mut c_void) -> i32 {
+    let Some(f) = f else { return 1 };
     add_host(c, header, HostKind::Values(f, user as usize))
 }
 static SYMS: AtomicU64 = AtomicU64::new(0);
@@ -848,11 +857,14 @@ fn front(src: &str, hosts: &[Host], types: &[HostType], granted: &[Item]) -> Res
     Ok((prog, deny, kinds))
 }
 
-/// Functions callable by name; not those in `gone` (removed by a reload, whose code stays).
-fn names_of(prog: &Prog, gone: &[String]) -> HashMap<String, usize> {
+/// Functions callable by name; not those in `gone` (removed by a reload, whose code stays). A function of the source
+/// goes before one of the same name in a module, wherever a reload put them.
+fn names_of(prog: &Prog, gone: &[usize]) -> HashMap<String, usize> {
     let mut names = HashMap::new();
-    for (i, f) in prog.funcs.iter().enumerate() {
-        if !f.is_test && !f.name.starts_with("__fledge_keep_") && !f.name.starts_with("abort_host_") && !gone.contains(&f.name) {
+    let own = |i: &usize| prog.homes.get(*i).is_some_and(|h| h.is_empty());
+    for i in (0..prog.funcs.len()).filter(own).chain((0..prog.funcs.len()).filter(|i| !own(i))) {
+        let f = &prog.funcs[i];
+        if !f.is_test && !f.name.starts_with("__fledge_keep_") && !f.name.starts_with("abort_host_") && !gone.contains(&i) {
             names.entry(f.name.clone()).or_insert(i);
         }
     }
@@ -944,12 +956,12 @@ pub extern "C" fn fledge_reload(p: *mut Program, source: *const c_char, error_ou
     }
     let mut plan = match crate::hot::plan(&p.shape().prog, new, p.code.room(), false) {
         Ok(plan) => plan,
-        Err(why) => {
+        Err((why, _)) => {
             give(error_out, format!("{{\"ok\":false,\"restart\":{why}}}"));
             return 2;
         }
     };
-    let names = names_of(&plan.prog, &plan.removed);
+    let names = names_of(&plan.prog, &plan.gone);
     let sigs: Vec<Option<Sig>> = (0..plan.prog.funcs.len()).map(|i| sig_of(&plan.prog, i, &kinds)).collect();
     let natives = match natives(&names, &sigs, &p.hosts) {
         Ok(x) => x,
@@ -999,25 +1011,29 @@ fn native(name: String, f: HostFn, user: usize, sig: Sig) -> Box<dyn Fn(&[V]) ->
 }
 
 thread_local! {
-    /// The program and function of the last call on this thread (see prepare_call).
+    /// The functions of the program (its Shape, another one after a reload) and the function of the last call on this
+    /// thread (see prepare_call).
     static LAST_FN: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
 }
 /// What a call needs to start: the function and its values, checked. Gives the error code and JSON otherwise.
 pub(crate) fn prepare_call<'a>(p: &'a Program, name: *const c_char, args: *const FledgeValue, n: i32) -> Result<(usize, &'a Sig, &'a [FledgeValue]), String> {
-    let args: &[FledgeValue] = if n <= 0 || args.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(args, n as usize) } };
+    if n < 0 || n > 0 && args.is_null() {
+        return Err(error("FDG0006", &format!("the call gives {n} values{}", if n < 0 { "" } else { ", but no address of them" })));
+    }
+    let args: &[FledgeValue] = if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(args, n as usize) } };
     // a host calls the same function many times in a row: the last one found on this thread is checked first
-    let (lp, li) = LAST_FN.get();
-    let i = if lp == p as *const Program as usize && li < p.shape().prog.funcs.len() && !name.is_null() && unsafe { CStr::from_ptr(name) }.to_bytes() == p.shape().prog.funcs[li].name.as_bytes() {
+    let shape = p.shape();
+    let (ls, li) = LAST_FN.get();
+    let i = if ls == shape as *const Shape as usize && li < shape.prog.funcs.len() && !name.is_null() && unsafe { CStr::from_ptr(name) }.to_bytes() == shape.prog.funcs[li].name.as_bytes() {
         li
     } else {
         let name = unsafe { text(name) };
-        let Some(&i) = p.shape().names.get(name) else {
+        let Some(&i) = shape.names.get(name) else {
             return Err(error("FDG0005", &format!("there is no function `{name}`")));
         };
-        LAST_FN.set((p as *const Program as usize, i));
+        LAST_FN.set((shape as *const Shape as usize, i));
         i
     };
-    let shape = p.shape();
     let name = shape.prog.funcs[i].name.as_str();
     let f = &shape.prog.funcs[i];
     if args.len() != f.nparams {
@@ -1109,6 +1125,16 @@ pub(crate) fn leave(e: Enter) {
 /// A host function may call again, also the same program.
 #[no_mangle]
 pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: i32, result: *mut FledgeValue, error_out: *mut *mut c_char) -> i32 {
+    call(p, name, args, n, result, error_out, false)
+}
+/// fledge_call for a function that gives a text: `*result` has a copy that belongs to the host, also after later
+/// calls (of any thread) and fledge_free. Free it with fledge_free_string. Other results have no memory of their
+/// own; a struct or an array is refused before the call (1).
+#[no_mangle]
+pub extern "C" fn fledge_call_owned(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: i32, result: *mut FledgeValue, error_out: *mut *mut c_char) -> i32 {
+    call(p, name, args, n, result, error_out, true)
+}
+fn call(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: i32, result: *mut FledgeValue, error_out: *mut *mut c_char, owned: bool) -> i32 {
     let Some(p) = (unsafe { p.as_ref() }) else {
         give(error_out, error("FDG0000", "no program"));
         return 1;
@@ -1120,6 +1146,10 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
             return 1;
         }
     };
+    if owned && matches!(sig.ret, Sh::Struct(_) | Sh::Arr(_)) {
+        give(error_out, error("FDG0006", &format!("`{}` gives a struct or an array, which fledge_call_owned does not copy; use fledge_call", unsafe { text(name) })));
+        return 1;
+    }
     let e = enter(p);
     let mut small = [0 as V; 8];
     let mut big = vec![];
@@ -1135,9 +1165,27 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
         }
     }
     let r = run(p, i, vals, &sig.ret, false);
-    let code = finish(p, r, &sig.ret, result, error_out);
+    let code = match (&r, owned && sig.ret == Sh::Str && !result.is_null()) {
+        (Ok(v), true) => {
+            unsafe { *result = own(interp::bytes(*v)) };
+            0
+        }
+        _ => finish(p, r, &sig.ret, result, error_out),
+    };
     leave(e);
     code
+}
+/// A text with a 0 byte after it that belongs to the host.
+fn own(b: &[u8]) -> FledgeValue {
+    let s: Box<[u8]> = b.iter().copied().chain([0]).collect();
+    FledgeValue { kind: FLEDGE_STR, s: Box::into_raw(s) as *const c_char, len: b.len() as i64, ..FledgeValue::none() }
+}
+/// Free the text of a result of fledge_call_owned: its `s` and `len`. Does nothing for null.
+#[no_mangle]
+pub extern "C" fn fledge_free_string(s: *const c_char, len: i64) {
+    if !s.is_null() && len >= 0 {
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(s as *mut u8, len as usize + 1)) });
+    }
 }
 /// A runtime error without a line (from a host function or a limit) does not give line 0.
 pub(crate) fn no_line(e: &str) -> String {
@@ -1235,5 +1283,110 @@ pub extern "C" fn fledge_free(p: *mut Program) {
 pub extern "C" fn fledge_free_error(e: *mut c_char) {
     if !e.is_null() {
         drop(unsafe { CString::from_raw(e) });
+    }
+}
+
+#[cfg(test)]
+mod ffi_safety_tests {
+    use super::*;
+
+    fn program(source: &str) -> *mut Program {
+        let source = CString::new(source).unwrap();
+        let p = fledge_compile(source.as_ptr(), std::ptr::null_mut());
+        assert!(!p.is_null());
+        p
+    }
+    fn str_value(b: &[u8]) -> FledgeValue {
+        FledgeValue { kind: FLEDGE_STR, s: b.as_ptr().cast(), len: b.len() as i64, ..FledgeValue::none() }
+    }
+    /// The code of fledge_call, and the error.
+    fn fails(p: *mut Program, name: &CStr, args: *const FledgeValue, n: i32) -> (i32, String) {
+        let mut e: *mut c_char = std::ptr::null_mut();
+        let code = fledge_call(p, name.as_ptr(), args, n, std::ptr::null_mut(), &mut e);
+        let m = unsafe { text(e) }.to_string();
+        fledge_free_error(e);
+        (code, m)
+    }
+
+    #[test]
+    fn rejects_invalid_argument_metadata() {
+        let p = program("fn answer() -> int { return 42 }\nfn one(x: int) -> int { return x }");
+        assert_eq!(fails(p, c"answer", std::ptr::null(), -1).0, 1);
+        let (code, m) = fails(p, c"one", std::ptr::null(), 1);
+        assert!(code == 1 && m.contains("no address"), "{m}");
+        assert_eq!(fails(p, c"answer", std::ptr::null(), 0).0, 0);
+        assert_eq!(fails(std::ptr::null_mut(), c"answer", std::ptr::null(), 0).0, 1);
+        let mut e: *mut c_char = std::ptr::null_mut();
+        assert_eq!(fledge_call(p, std::ptr::null(), std::ptr::null(), 0, std::ptr::null_mut(), &mut e), 1);
+        fledge_free_error(e);
+        fledge_free(p);
+    }
+
+    #[test]
+    fn rejects_invalid_string_metadata() {
+        let p = program("fn size(s: str) -> int { return len(s) }");
+        for (s, len) in [(std::ptr::null(), 1), (c"abc".as_ptr(), -2), (c"abc".as_ptr(), i64::MIN), (c"abc".as_ptr(), i32::MAX as i64 + 1)] {
+            let v = FledgeValue { kind: FLEDGE_STR, s, len, ..FledgeValue::none() };
+            let (code, m) = fails(p, c"size", &v, 1);
+            assert!(code == 1 && m.contains("value 1 of `size` has a"), "{m}");
+        }
+        // an empty text needs no address
+        let v = FledgeValue { kind: FLEDGE_STR, ..FledgeValue::none() };
+        assert_eq!(fails(p, c"size", &v, 1).0, 0);
+        fledge_free(p);
+    }
+
+    #[test]
+    fn rejects_invalid_text_of_a_host_function() {
+        extern "C" fn bad(_: *mut c_void, _: *const FledgeValue, _: i32) -> FledgeValue {
+            FledgeValue { kind: FLEDGE_STR, len: 5, ..FledgeValue::none() }
+        }
+        let c = fledge_context_new();
+        assert_eq!(fledge_context_host(c, c"fn bad() -> str".as_ptr(), Some(bad), std::ptr::null_mut()), 0);
+        let p = fledge_context_compile(c, c"fn f() -> int { return len(bad()) }".as_ptr(), std::ptr::null_mut());
+        assert!(!p.is_null());
+        assert_eq!(fails(p, c"f", std::ptr::null(), 0).0, 101);
+        fledge_free(p);
+        fledge_context_free(c);
+    }
+
+    #[test]
+    fn rejects_null_callback() {
+        assert_eq!(fledge_host(c"fn missing() -> int".as_ptr(), None, std::ptr::null_mut()), 1);
+        let c = fledge_context_new();
+        assert_eq!(fledge_context_host(c, c"fn missing() -> int".as_ptr(), None, std::ptr::null_mut()), 1);
+        fledge_context_free(c);
+    }
+
+    #[test]
+    fn owned_text_survives_later_calls_and_the_program() {
+        let p = program("fn echo(s: str) -> str { return s }\nfn list() -> [int] { return [1] }\nfn two() -> int { return 2 }");
+        let (mut first, mut later) = (FledgeValue::none(), FledgeValue::none());
+        let null = std::ptr::null_mut;
+        assert_eq!(fledge_call_owned(p, c"echo".as_ptr(), &str_value(b"a\0b"), 1, &mut first, null()), 0);
+        assert_eq!(fledge_call(p, c"echo".as_ptr(), &str_value(b"xyz"), 1, &mut later, null()), 0);
+        assert_eq!(fledge_call_owned(p, c"two".as_ptr(), std::ptr::null(), 0, &mut later, null()), 0);
+        assert_eq!((later.kind, later.i), (FLEDGE_INT, 2));
+        assert_eq!(fledge_call_owned(p, c"list".as_ptr(), std::ptr::null(), 0, &mut later, null()), 1);
+        assert_eq!(fledge_call_owned(p, c"echo".as_ptr(), &str_value(b"x"), 1, std::ptr::null_mut(), null()), 0);
+        fledge_free(p);
+        assert_eq!((first.kind, first.len), (FLEDGE_STR, 3));
+        assert_eq!(unsafe { std::slice::from_raw_parts(first.s.cast::<u8>(), 4) }, b"a\0b\0");
+        fledge_free_string(first.s, first.len);
+        fledge_free_string(std::ptr::null(), 0);
+    }
+
+    #[test]
+    fn stack_budget_updates_from_several_threads() {
+        let p = program("fn answer() -> int { return 42 }");
+        let at = p as usize;
+        std::thread::scope(|s| {
+            for i in 0..4 {
+                s.spawn(move || (0..1000).for_each(|_| fledge_set_stack(at as *mut Program, (1 << 20) + i)));
+            }
+        });
+        assert!(((1 << 20)..(1 << 20) + 4).contains(&unsafe { &*p }.room.load(Relaxed)));
+        assert_eq!(fails(p, c"answer", std::ptr::null(), 0).0, 0);
+        fledge_free(p);
     }
 }

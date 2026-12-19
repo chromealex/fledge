@@ -17,7 +17,10 @@ fail() { echo "FAIL $*"; bad=1; }
 ok() { local n=$1; shift; out=$("$@" 2> "$dir/err") || { fail "$n: $out $(cat "$dir/err")"; return 1; }; case $out in *'"ok":true'*) ;; *) fail "$n: $out";; esac; }
 no() { local n=$1 want=$2; shift 2; out=$("$@" 2>&1) && fail "$n: should fail: $out"; case $out in *"$want"*) ;; *) fail "$n: wanted '$want': $out";; esac; }
 
-"$fledge" build --release "$here/../registry/main.fdg" -o "$dir/registry" > "$dir/log" 2>&1 || { echo "SKIP registry: cannot build (libsodium or libcurl missing?): $(tail -3 "$dir/log")"; exit 0; }
+"$fledge" build --release "$here/../registry/main.fdg" -o "$dir/registry" > "$dir/log" 2>&1 || case $(cat "$dir/log") in
+    *FDG0009*) echo "SKIP registry: a C library is missing: $(tail -3 "$dir/log")"; exit 0 ;;
+    *) echo "FAIL cannot build the registry: $(tail -3 "$dir/log")"; exit 1 ;;
+esac
 data="$dir/data"
 alice=$("$dir/registry" token alice --data "$data")
 bob=$("$dir/registry" token bob --data "$data")
@@ -83,6 +86,10 @@ for b in '' 'x' '{' '[]' '{"name":1}' '{"name":"../x","entry":{"version":"1.0.0"
     '{"name":"zz","entry":{"version":"1.0.0","hash":"h"},"files":{"../zz.fdg":"eA=="}}' \
     '{"name":"zz","entry":{"version":"1.0.0","hash":"h"},"files":{"/etc/zz.fdg":"eA=="}}' \
     '{"name":"zz","entry":{"version":"1.0.0","hash":"h"},"files":[]}' \
+    '{"name":"com1","entry":{"version":"1.0.0"}}' \
+    '{"name":"zz","entry":{"version":"1.0.0","hash":"h"},"files":{"zz.fdg":"eA==","a/NUL.txt":"eA=="}}' \
+    '{"name":"zz","entry":{"version":"1.0.0","hash":"h"},"files":{"zz.fdg":"eA==","A":"eA==","a":"eA=="}}' \
+    '{"name":"zz","entry":{"version":"1.0.0","hash":"h"},"files":{"zz.fdg":"eA==","deps/x.fdg":"eA=="}}' \
     "{\"name\":\"$(printf 'a%.0s' $(seq 100))\",\"entry\":{\"version\":\"1.0.0\"}}"; do
     c=$(post "$b")
     case $c in 4??) ;; *) fail "publish with body '$b': $c";; esac

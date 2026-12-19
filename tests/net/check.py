@@ -56,6 +56,19 @@ want("huge header", talk(b"GET / HTTP/1.1\r\nHost: x\r\nX-Big: " + b"a" * 70000 
 want("huge body", talk(b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 999999999\r\n\r\n"), b"413")
 want("crash", talk(b"GET /crash HTTP/1.1\r\nHost: x\r\n\r\n"), b"500 Internal Server Error")
 want("recursion", talk(b"GET /deep HTTP/1.1\r\nHost: x\r\n\r\n", wait=3), b"500 Internal Server Error")
+# and again on every thread: on macOS the second overflow of a thread killed the server
+import http.client
+for k in range(40):
+    try:
+        c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+        c.request("GET", "/deep", headers={"Connection": "close"})
+        status = c.getresponse().status
+        c.close()
+    except (OSError, http.client.HTTPException) as e:
+        status = repr(e)
+    if status != 500:
+        want(f"recursion {k + 2}", str(status).encode(), b"500")
+        break
 want("after errors", talk(b"GET /fine HTTP/1.1\r\nHost: x\r\n\r\n"), b"GET /fine 0")
 
 # many clients at once, each with several requests on its connection

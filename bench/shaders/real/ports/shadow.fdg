@@ -20,13 +20,11 @@ fn texture_proj(shadow_map: texture2d, smp: sampler, coord: vec4, off: vec2) -> 
 }
 
 fn filter_pcf(shadow_map: texture2d, smp: sampler, coord: vec4) -> float {
-	let dim = size(shadow_map)
-	let dx = 1.5/float(dim.x)
-	let dy = 1.5/float(dim.y)
+	let d = 1.5/vec2(size(shadow_map))
 	var shadow = 0.0
 	for x in -1..2 {
 		for y in -1..2 {
-			shadow += texture_proj(shadow_map, smp, coord, vec2(dx*float(x), dy*float(y)))
+			shadow += texture_proj(shadow_map, smp, coord, d*vec2(ivec2(x, y)))
 		}
 	}
 	return shadow/9.0
@@ -42,7 +40,8 @@ fn shadow(@location(0) uv: vec2, light: Light, shadow_map: texture2d, positions:
 	let coord = bias*light.light_space*vec4(pos, 1.0)
 	let shade = filter_pcf(shadow_map, smp, coord/coord.w)
 	let n = normalize(normal)
-	let l = normalize(light.light_pos.xyz-pos)
+	// twice: the sample normalizes it in the vertex shader and again per pixel
+	let l = normalize(normalize(light.light_pos.xyz-pos))
 	let diffuse = max(dot(n, l), AMBIENT)*color
 	return vec4(diffuse*shade, 1.0)
 }

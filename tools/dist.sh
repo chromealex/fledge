@@ -1,7 +1,7 @@
 #!/bin/bash
 # Packs a built compiler into a release archive: fledge-TARGET.tar.gz (fledge-TARGET.zip on Windows) and its .sha256.
 # The binary carries the runtime, the C of the standard modules and the spec pages, so the archive holds only
-# the binary, LICENSE, README.md and CHANGELOG.md, in a folder fledge-TARGET.
+# the binary, LICENSE, THIRD-PARTY-NOTICES, README.md and CHANGELOG.md, in a folder fledge-TARGET.
 # Usage: tools/dist.sh [BINARY] [OUT_DIR] [TARGET]
 #   BINARY   default target/release/fledge (fledge.exe on Windows)
 #   OUT_DIR  default dist
@@ -22,7 +22,7 @@ stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/$name"
 cp "$bin" "$stage/$name/$exe"
 chmod 755 "$stage/$name/$exe"
-cp "$root/LICENSE" "$root/README.md" "$stage/$name/"
+cp "$root/LICENSE" "$root/THIRD-PARTY-NOTICES" "$root/README.md" "$stage/$name/"
 [ -f "$root/CHANGELOG.md" ] && cp "$root/CHANGELOG.md" "$stage/$name/"
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'; }
 if [ -n "$win" ]; then

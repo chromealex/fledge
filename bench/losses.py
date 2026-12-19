@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lists every benchmark row where Fledge is not marked 🟢 (bench/marks.py), sorted by its gap to the best.
 
-Usage: bench/losses.py [FILE.md ...] > bench/LOSSES.md   (default: README.md, bench/*/README.md, bench/shaders/*/README.md)
+Usage: bench/losses.py [FILE.md ...] > bench/LOSSES.md   (default: bench/README.md, bench/*/README.md, bench/shaders/*/README.md)
 Compiled tables: the Fledge column is `fledge --release` (or `Fledge release`, or `Fledge`/`fledge` when it is the
 only one). Tables with interpreters (a `fledge interp` column): the best of the Fledge columns. Gap = Fledge / best
 (best / Fledge for tables marked `higher`). The load is read from the chart caption ("load N") or from the text
@@ -28,6 +28,8 @@ def fledge_cols(cols):
         if want in low:
             return [low.index(want)]
     return [i for i, c in enumerate(low) if c in ("fledge", "fledge, hand-written")][:1]
+
+own = []  # rows won by another mode of Fledge than the one compared
 
 def scan(path):
     L = open(path).read().split("\n")
@@ -65,7 +67,15 @@ def scan(path):
                         f = (max if higher else min)(fv)
                         b = (max if higher else min)(others)
                         bests = [c for v, c in others if v == b[0]]
-                        if b[0] and f[0]:
+                        if b[0] and f[0] and all(c.lower().startswith("fledge") for c in bests):
+                            rest = [x for x in others if not x[1].lower().startswith("fledge")]
+                            r = (max if higher else min)(rest) if rest else (None, "–")
+                            first = r[0] is None or (f[0] >= r[0] if higher else f[0] <= r[0])
+                            own.append((os.path.relpath(path, ROOT), name, rname, f[0], b[0], bests[0], r, first))
+                            counts = False
+                        else:
+                            counts = True
+                        if counts and b[0] and f[0]:
                             gap = b[0] / f[0] if higher else f[0] / b[0]
                             out.append((gap, os.path.relpath(path, ROOT), name, rname, f, b[0], bests, load, higher))
                 j += 1
@@ -74,7 +84,7 @@ def scan(path):
         i += 1
     return out
 
-files = sys.argv[1:] or [os.path.join(ROOT, "README.md"), *sorted(glob.glob(os.path.join(HERE, "*", "README.md"))),
+files = sys.argv[1:] or [os.path.join(HERE, "README.md"), *sorted(glob.glob(os.path.join(HERE, "*", "README.md"))),
                          *sorted(glob.glob(os.path.join(HERE, "shaders", "*", "README.md")))]
 files = list(dict.fromkeys(os.path.realpath(f) for f in files))
 rows = sorted((r for f in files for r in scan(f)), key=lambda r: -r[0])
@@ -87,7 +97,7 @@ def kind(name, rname):
             return k
     return "time"
 print("# Losses: rows where Fledge is not the best\n")
-print("Made by `python3 bench/losses.py > bench/LOSSES.md` from the tables of README.md, bench/modules/README.md and")
+print("Made by `python3 bench/losses.py > bench/LOSSES.md` from the tables of bench/README.md, bench/modules/README.md and")
 print("bench/*/README.md. Fledge = `fledge --release` in compiled tables, the best Fledge mode (run, interp) in")
 print("interpreter and scripting tables. Gap = Fledge / best (best / Fledge where higher is better). Rows within the")
 print("tie tolerance of marks.py are 🟢 and not listed. Load = load average while the table was measured.\n")
@@ -106,3 +116,11 @@ for title, kinds in groups:
         fcol = f" ({fv[1]})" if "interp" in fv[1].lower() or "run" in fv[1].lower() else ""
         print(f"| {n} | {gap:.2f}x | {f}: {name} | {rname} | {fv[0]:g}{fcol} | {bv:g} | {', '.join(bests)} | {load} |")
     print()
+print(f"## Won by another Fledge mode ({len(own)} rows)\n")
+print("The best value is Fledge's, but of another mode than the one compared above: the fast build, one thread, or code")
+print("written out by hand. The last column says whether the compared mode alone would be first too.\n")
+print("| table | row | compared | best | best is | best of the others | compared mode first |\n|---|---|---:|---:|---|---|---|")
+for f, name, rname, fv, bv, c, (rv, rc), first in own:
+    print(f"| {f}: {name} | {rname} | {fv:g} | {bv:g} | {c} | {'–' if rv is None else f'{rv:g} ({rc})'} | {'yes' if first else 'no'} |")
+print()
+print(open(os.path.join(HERE, "losses-notes.md")).read().rstrip())

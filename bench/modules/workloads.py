@@ -8,13 +8,16 @@ library, and left out without it. All versions of a workload must print the same
 something else is left out with a message. Prints Markdown tables, compiled and interpreters apart, each with a
 <!-- chart: ... --> line for bench/marks.py and bench/charts.py.
 """
-import os, platform, shutil, subprocess, sys, tempfile
+import glob, os, platform, shutil, subprocess, sys, tempfile
 from common import FLEDGE, RUNS, STAT_NAME, sh, measure, lines, tokens, machine
+import langs  # bench/langs.py: C#, Java, Kotlin, Go, Swift, Zig
 
 # "fledge --release no-asm": the same release program with FLEDGE_NO_ASM=1, so without the hand-written vector code
 # (NEON, SSE2, AVX2; src/runtime.c "simd"); only for modules that use it (run(..., asm=True)).
 NOASM = "fledge --release no-asm"
-COMPILED = ["fledge --release", NOASM, "fledge", "rust", "c", "c++"]
+# W.cs, W.java, W.kt, W.go, W.swift, W.zig (or a folder of that name, e.g. W.go/ with go.mod) are built by bench/langs.py;
+# a language whose toolchain is missing, or whose build fails, is left out with a message
+COMPILED = ["fledge --release", NOASM, "fledge", "rust", "c", "c++", *langs.COLS]
 INTERP = ["fledge interp", "fledge run", "python", "php", "node", "bun", "lua", "luajit", "ruby"]
 # interpreter -> (file extension, command); a missing program is left out
 def newest_python():
@@ -25,7 +28,14 @@ def newest_python():
 TOOLS = {"python": ("py", [newest_python(), "-I"]), "php": ("php", ["php", "-d", "memory_limit=-1"]), "node": ("js", ["node"]), "bun": ("js", ["bun"]),
          "lua": ("lua", ["lua"]), "luajit": ("lua", ["luajit"]),
          "ruby": ("rb", ["/opt/homebrew/bin/ruby" if os.path.exists("/opt/homebrew/bin/ruby") else "ruby"])}
-SRC = ["fledge", "rust", "c", "c++", "python", "php", "js", "lua", "ruby"]
+SRC = ["fledge", "rust", "c", "c++", "C#", "Java", "Kotlin", "Go", "Swift", "Zig", "python", "php", "js", "lua", "ruby"]
+
+
+def src_size(path):
+    """lines / tokens of a source file, or of all sources of a folder (without build files such as Package.swift)"""
+    fs = [f for f in sorted(glob.glob(os.path.join(path, "*"))) if f.endswith((".go", ".swift", ".zig", ".cs", ".java", ".kt"))
+          and os.path.basename(f) != "Package.swift"] if os.path.isdir(path) else [path]
+    return f"{sum(lines(f) for f in fs)} / {sum(tokens(f) for f in fs)}"
 
 
 def c_flags(path):
@@ -86,6 +96,19 @@ def run(folder, module, notes="", asm=False):
             sh(["clang++", "-O3", "-std=c++17", p + ".cpp", "-o", exe["c++"]])
             src["c++"] = p + ".cpp"
         cmds = {v: [x, data] for v, x in exe.items()}
+        size = {v: os.path.getsize(x) / 1024 for v, x in exe.items()}
+        for lang in langs.available():
+            s = langs.source(lang, p)
+            if not s:
+                continue
+            try:
+                b = langs.build(lang, s, os.path.join(tmp, f"{w}-{lang.replace(' ', '').replace('#', 'sharp')}"))
+            except RuntimeError as e:
+                print(f"{module}/{w}: {lang} left out, build failed: {str(e)[:500]}", file=sys.stderr)
+                continue
+            cmds[lang] = [*b.cmd, data]
+            size[lang] = b.size / 1024
+            src[lang.split(" ")[0]] = s
         if asm and "fledge --release" in exe:
             cmds = {**{k: v for k, v in cmds.items() if k == "fledge --release"}, NOASM: [*cmds_noasm, data],
                     **{k: v for k, v in cmds.items() if k != "fledge --release"}}
@@ -110,8 +133,8 @@ def run(folder, module, notes="", asm=False):
         rows["mem"].append((w, part(mb, COMPILED)))
         rows["itime"].append((w, part(t, INTERP)))
         rows["imem"].append((w, part(mb, INTERP)))
-        rows["size"].append((w, {v: os.path.getsize(x) / 1024 for v, x in exe.items()}))
-        rows["src"].append((w, {v: f"{lines(f)} / {tokens(f)}" for v, f in src.items()}))
+        rows["size"].append((w, {v: x for v, x in size.items() if v in cmds}))
+        rows["src"].append((w, {v: src_size(f) for v, f in src.items()}))
         print(f"{module}/{w}: " + ", ".join(f"{v} {s:.3f} s" for v, s in t.items()), file=sys.stderr, flush=True)
     cap = f"{machine()}; {STAT_NAME if STAT_NAME == 'median' else 'best'} of {RUNS} runs"
     print(f"\n## {module}\n\n{cap}.{(' ' + notes) if notes else ''}")

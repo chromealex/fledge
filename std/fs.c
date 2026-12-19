@@ -24,6 +24,23 @@ static int fs_rename(const char *from, const char *to) {
     return -1;
 }
 #define rename fs_rename
+// Whether path, which has no separator at its end, is a link: a symbolic link, a junction, a mounted volume, and every
+// reparse point of a kind not known here. Known ones that hold their own contents are no links: files of OneDrive
+// and the like (cloud), deduplicated and compressed files.
+static int fs_win_link(const char *path) {
+    DWORD a = GetFileAttributesA(path);
+    if (a == INVALID_FILE_ATTRIBUTES) {
+        DWORD e = GetLastError();
+        return e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND && e != ERROR_INVALID_NAME;
+    }
+    if (!(a & FILE_ATTRIBUTE_REPARSE_POINT)) return 0;
+    WIN32_FIND_DATAA d;
+    HANDLE h = FindFirstFileA(path, &d);
+    if (h == INVALID_HANDLE_VALUE) return 1;
+    FindClose(h);
+    DWORD t = d.dwReserved0;
+    return !((t & 0xffff0fff) == 0x9000001a || t == 0x80000021 || t == 0x80000013 || t == 0x80000017);
+}
 #endif
 #ifndef O_BINARY
 #define O_BINARY 0
@@ -58,64 +75,147 @@ static int fs_add(const char *s, size_t n) {
     return 0;
 }
 
+// A copy of path without separators at its end: "link/" names what the link leads to, but fs.remove is about the link.
+static char *fs_bare(const char *path) {
+    size_t n = strlen(path), least = 1;
+    char *p = malloc(n + 1);
+    if (!p) return NULL;
+    memcpy(p, path, n + 1);
+#ifdef _WIN32
+    if (n > 2 && p[1] == ':') least = 3; // C:/
+    while (n > least && (p[n - 1] == '/' || p[n - 1] == '\\')) p[--n] = 0;
+#else
+    while (n > least && p[n - 1] == '/') p[--n] = 0;
+#endif
+    return p;
+}
+
 static int fs_cmp(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+
+// The next entry of d, or null at the end (errno 0) or for an error (errno).
+static struct dirent *fs_next(DIR *d) {
+    errno = 0;
+    return readdir(d);
+}
 
 // The names in dir, sorted, without . and ..; fdg_fs_text() gives them with '/' in between (no name has one).
 int64_t fdg_fs_list(const char *dir) {
     tn_cap_path(dir, 0);
     DIR *d = opendir(dir);
     if (!d) return fs_fail();
-    char **names = 0;
-    size_t n = 0, cap = 0;
+    char *local[64], **names = local;
+    int bad;
+    size_t n = 0, cap = sizeof local / sizeof local[0];
     struct dirent *e;
-    while ((e = readdir(d))) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+    while ((e = fs_next(d))) {
+        if (e->d_name[0] == '.' &&
+            (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
         if (n == cap) {
-            cap = cap ? cap * 2 : 64;
-            char **x = realloc(names, cap * sizeof *names);
-            if (!x) break;
+            if (cap > SIZE_MAX / 2 / sizeof *names) goto list_oom;
+            size_t next = cap * 2;
+            char **x = names == local ? malloc(next * sizeof *names) : realloc(names, next * sizeof *names);
+            if (!x) goto list_oom;
+            if (names == local) memcpy(x, local, n * sizeof *names);
             names = x;
+            cap = next;
         }
-        names[n++] = strdup(e->d_name);
+        char *name = strdup(e->d_name);
+        if (!name) goto list_oom;
+        names[n++] = name;
     }
+    bad = errno; // part of a folder is not given as all of it
     closedir(d);
-    if (n) qsort(names, n, sizeof *names, fs_cmp); // names is null when the folder is empty
-    fs_len = 0;
-    fs_add("", 0);
-    for (size_t i = 0; i < n; i++) {
-        if (i) fs_add("/", 1);
-        fs_add(names[i], strlen(names[i]));
-        free(names[i]);
+    if (!bad) {
+        qsort(names, n, sizeof *names, fs_cmp);
+        fs_len = 0;
+        if (fs_add("", 0)) bad = ENOMEM;
+        for (size_t i = 0; i < n && !bad; i++)
+            if ((i && fs_add("/", 1)) || fs_add(names[i], strlen(names[i]))) bad = ENOMEM;
     }
-    free(names);
-    return (int64_t)n;
+    goto list_end;
+list_oom:
+    closedir(d);
+    bad = ENOMEM;
+list_end:
+    for (size_t i = 0; i < n; ++i) free(names[i]);
+    if (names != local) free(names);
+    errno = bad;
+    return bad ? fs_fail() : (int64_t)n;
 }
 
 // The paths of all files below dir, at any depth, sorted per folder; links are not followed. Each is
 // fdg_fs_item(i) after this. The number of paths, or -1 if dir cannot be read.
-static _Thread_local char **fs_items;
+struct fs_result { char *path; size_t len; };
+static _Thread_local struct fs_result *fs_items;
 static _Thread_local size_t fs_count, fs_room;
+/* Paths remain stable until the next walk; blocks never move. */
+struct fs_path_block { struct fs_path_block *next; size_t used, cap; char data[]; };
+static _Thread_local struct fs_path_block *fs_blocks;
+static void fs_paths_clear(void) {
+    /* Keep one ordinary block warm, release oversized and excess blocks. */
+    struct fs_path_block *keep = NULL;
+    while (fs_blocks) {
+        struct fs_path_block *b = fs_blocks;
+        fs_blocks = b->next;
+        if (!keep && b->cap == 16384) {
+            b->used = 0;
+            b->next = NULL;
+            keep = b;
+        } else {
+            free(b);
+        }
+    }
+    fs_blocks = keep;
+}
+static char *fs_path_alloc(size_t n) {
+    struct fs_path_block *b = fs_blocks;
+    if (!b || n > b->cap - b->used) {
+        size_t cap = n > 16384 ? n : 16384;
+        if (cap > SIZE_MAX - sizeof *b) { errno = ENOMEM; return NULL; }
+        b = malloc(sizeof *b + cap);
+        if (!b) return NULL;
+        b->next = fs_blocks;
+        b->used = 0;
+        b->cap = cap;
+        fs_blocks = b;
+    }
+    char *p = b->data + b->used;
+    b->used += n;
+    return p;
+}
 
-static int fs_walk(const char *dir, int top) {
+
+struct fs_entry { char *name; size_t len; int folder; };
+static int fs_entry_cmp(const void *a, const void *b) {
+    return strcmp(((const struct fs_entry *)a)->name, ((const struct fs_entry *)b)->name);
+}
+
+static int fs_walk(const char *dir, size_t dl, int top) {
     DIR *d = opendir(dir);
     if (!d) return top ? -1 : 0;
-    struct ent { char *name; int folder; } *es = 0;
-    size_t n = 0, cap = 0, dl = strlen(dir);
+    struct fs_entry local[64], *es = local;
+    size_t n = 0, cap = sizeof local / sizeof local[0];
+    size_t prefix = dl + (dl && dir[dl - 1] != '/');
     struct dirent *e;
-    while ((e = readdir(d))) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+    while ((e = fs_next(d))) {
+        if (e->d_name[0] == '.' &&
+            (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
         if (n == cap) {
-            cap = cap ? cap * 2 : 64;
-            struct ent *x = realloc(es, cap * sizeof *es);
-            if (!x) break;
+            if (cap > SIZE_MAX / 2 / sizeof *es) goto oom;
+            size_t next = cap * 2;
+            struct fs_entry *x = es == local ? malloc(next * sizeof *es) : realloc(es, next * sizeof *es);
+            if (!x) goto oom;
+            if (es == local) memcpy(x, local, n * sizeof *es);
             es = x;
+            cap = next;
         }
         size_t nl = strlen(e->d_name);
-        char *p = malloc(dl + nl + 2);
+        if (nl >= SIZE_MAX - prefix) goto oom;
+        char *p = fs_path_alloc(prefix + nl + 1);
+        if (!p) goto oom;
         memcpy(p, dir, dl);
-        size_t k = dl;
-        if (dl && dir[dl - 1] != '/') p[k++] = '/';
-        memcpy(p + k, e->d_name, nl + 1);
+        if (prefix != dl) p[dl] = '/';
+        memcpy(p + prefix, e->d_name, nl + 1);
         int folder = 0;
 #ifdef DT_DIR
         if (e->d_type == DT_DIR) folder = 1;
@@ -124,42 +224,93 @@ static int fs_walk(const char *dir, int top) {
         {
             struct stat st;
             folder = !lstat(p, &st) && S_ISDIR(st.st_mode);
+#ifdef _WIN32
+            if (folder && fs_win_link(p)) folder = 0;
+#endif
         }
         es[n].name = p;
+        es[n].len = prefix + nl;
         es[n++].folder = folder;
     }
+    if (errno) { // part of a folder is not given as all of it
+        int bad = errno;
+        closedir(d);
+        if (es != local) free(es);
+        errno = bad;
+        return -1;
+    }
     closedir(d);
-    if (n) qsort(es, n, sizeof *es, fs_cmp);
+    d = NULL;
+    if (n <= 16) {
+        for (size_t i = 1; i < n; ++i) {
+            struct fs_entry entry = es[i];
+            size_t j = i;
+            while (j && strcmp(es[j - 1].name, entry.name) > 0) {
+                es[j] = es[j - 1];
+                --j;
+            }
+            if (j != i) es[j] = entry;
+        }
+    } else {
+        size_t i = 1;
+        while (i < n && strcmp(es[i - 1].name, es[i].name) <= 0) ++i;
+        if (i < n) qsort(es, n, sizeof *es, fs_entry_cmp);
+    }
     for (size_t i = 0; i < n; i++) {
         if (es[i].folder) {
-            fs_walk(es[i].name, 0);
-            free(es[i].name);
+            if (fs_walk(es[i].name, es[i].len, 0) < 0) { // errno says why
+                int bad = errno;
+                if (es != local) free(es);
+                errno = bad;
+                return -1;
+            }
             continue;
         }
         if (fs_count == fs_room) {
-            fs_room = fs_room ? fs_room * 2 : 1024;
-            char **x = realloc(fs_items, fs_room * sizeof *fs_items);
-            if (!x) { free(es[i].name); continue; }
+            if (fs_room > SIZE_MAX / 2 / sizeof *fs_items) goto oom;
+            size_t next = fs_room ? fs_room * 2 : 1024;
+            struct fs_result *x = realloc(fs_items, next * sizeof *fs_items);
+            if (!x) goto oom;
             fs_items = x;
+            fs_room = next;
         }
-        fs_items[fs_count++] = es[i].name;
+        fs_items[fs_count].path = es[i].name;
+        fs_items[fs_count++].len = es[i].len;
     }
-    free(es);
+    if (es != local) free(es);
     return 0;
+oom:
+    if (d) closedir(d);
+    if (es != local) free(es);
+    errno = ENOMEM;
+    return -1;
 }
 
 int64_t fdg_fs_walk(const char *dir) {
     tn_cap_path(dir, 0);
-    for (size_t i = 0; i < fs_count; i++) free(fs_items[i]);
+    fs_paths_clear();
     fs_count = 0;
-    if (fs_walk(dir, 1) < 0) return fs_fail();
+    if (fs_walk(dir, strlen(dir), 1) < 0) {
+        fs_fail();
+        fs_count = 0;
+        fs_paths_clear();
+        return -1;
+    }
     return (int64_t)fs_count;
 }
-const char *fdg_fs_item(int64_t i) { return i >= 0 && (size_t)i < fs_count ? fs_items[i] : ""; }
+const char *fdg_fs_item(int64_t i) { return i >= 0 && (size_t)i < fs_count ? fs_items[i].path : ""; }
+int64_t fdg_fs_item_len(int64_t i) { return i >= 0 && (size_t)i < fs_count ? (int64_t)fs_items[i].len : 0; }
 
 const char *fdg_fs_text(void) { return fs_buf ? fs_buf : ""; }
 
 // out: size, modified (seconds), modified (nanoseconds), kind (1 file, 2 folder, 3 other), mode bits
+int32_t fdg_fs_kind(const char *path) {
+    tn_cap_path(path, 0);
+    struct stat st;
+    if (stat(path, &st)) return (int32_t)fs_fail();
+    return S_ISREG(st.st_mode) ? 1 : S_ISDIR(st.st_mode) ? 2 : 3;
+}
+
 int32_t fdg_fs_stat(const char *path, int64_t *out) {
     tn_cap_path(path, 0);
     struct stat st;
@@ -187,8 +338,18 @@ int32_t fdg_fs_mkdir(const char *path) {
     char *p = malloc(n + 1);
     if (!p) return (int32_t)fs_fail();
     memcpy(p, path, n + 1);
-    for (size_t i = 1; i <= n; i++) {
-        if (p[i] == '/' || p[i] == 0) {
+    size_t i = 1;
+#ifdef _WIN32
+    for (char *q = p; *q; q++) if (*q == '\\') *q = '/';
+    if (n > 1 && p[1] == ':') i = 3; // C:/ is there
+    else if (p[0] == '/' && p[1] == '/') { // //server/share/ too
+        for (i = 2; i < n && p[i] != '/'; i++) {}
+        for (i++; i < n && p[i] != '/'; i++) {}
+        i++;
+    }
+#endif
+    for (; i <= n; i++) {
+        if ((p[i] == '/' || p[i] == 0) && p[i - 1] != '/') {
             char c = p[i];
             p[i] = 0;
             struct stat st;
@@ -204,7 +365,21 @@ int32_t fdg_fs_mkdir(const char *path) {
     return 0;
 }
 
-int32_t fdg_fs_unlink(const char *path) { tn_cap_path(path, 3); return unlink(path) ? (int32_t)fs_fail() : 0; }
+// Removes a file or a link, also a link to a folder; what it leads to stays.
+int32_t fdg_fs_unlink(const char *path) {
+    char *p = fs_bare(path);
+    if (!p) return (int32_t)fs_fail();
+    tn_cap_path(p, 3);
+#ifdef _WIN32
+    DWORD a = GetFileAttributesA(p);
+    int bad = a != INVALID_FILE_ATTRIBUTES && a & FILE_ATTRIBUTE_DIRECTORY && fs_win_link(p) ? rmdir(p) : unlink(p);
+#else
+    int bad = unlink(p);
+#endif
+    if (bad) fs_fail();
+    free(p);
+    return bad ? -1 : 0;
+}
 int32_t fdg_fs_rmdir(const char *path) { tn_cap_path(path, 3); return rmdir(path) ? (int32_t)fs_fail() : 0; }
 // Writes n bytes of text to path, replacing the file (append 0) or adding to its end (append 1); creates it.
 int32_t fdg_fs_write(const char *path, const char *text, int64_t n, int32_t append) {
@@ -225,11 +400,31 @@ int32_t fdg_fs_write(const char *path, const char *text, int64_t n, int32_t appe
     return 0;
 }
 int32_t fdg_fs_rename(const char *from, const char *to) { tn_cap_path(from, 3); tn_cap_path(to, 3); return rename(from, to) ? (int32_t)fs_fail() : 0; }
-// Is path a symbolic link? Folders are removed and copied without following links.
+// Is path a link? Folders are removed without following links. -1 when its last part is `.` or `..`, which would lead
+// through a link and cannot be removed anyway.
 int32_t fdg_fs_is_link(const char *path) {
-    tn_cap_path(path, 2);
+    char *p = fs_bare(path);
+    if (!p) return (int32_t)fs_fail();
+    size_t n = strlen(p), i = n;
+    while (i && p[i - 1] != '/'
+#ifdef _WIN32
+           && p[i - 1] != '\\' && p[i - 1] != ':'
+#endif
+    ) i--;
+    if (!strcmp(p + i, ".") || !strcmp(p + i, "..")) {
+        free(p);
+        errno = EINVAL;
+        return (int32_t)fs_fail();
+    }
+    tn_cap_path(p, 2);
+#ifdef _WIN32
+    int link = fs_win_link(p);
+#else
     struct stat st;
-    return lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
+    int link = lstat(p, &st) == 0 && S_ISLNK(st.st_mode);
+#endif
+    free(p);
+    return link;
 }
 
 int32_t fdg_fs_copy(const char *from, const char *to) {

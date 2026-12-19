@@ -34,10 +34,14 @@ for t in victory bounty; do
 done
 # the original scripts, when they are there
 lua=$(command -v lua5.5 || command -v lua)
-if [ -n "$lua" ] && [ -d "$aiverse" ]; then
+if [ -z "$lua" ]; then
+    echo "SKIP embed_aiverse against the Lua scripts: no lua"
+elif [ ! -d "$aiverse" ]; then
+    echo "SKIP embed_aiverse against the Lua scripts: no AIVERSE repository (AIVERSE=path)"
+else
     for t in victory:engine/game/lua/victory.lua bounty:tests/checksums/games/lua_lab/scripts/bounty.lua; do
         name=${t%%:*}
-        [ -f "$aiverse/${t#*:}" ] || continue
+        [ -f "$aiverse/${t#*:}" ] || { echo "SKIP embed_aiverse $name: this AIVERSE has no ${t#*:}"; continue; }
         "$lua" "$src/${name}_lua.lua" "$aiverse/${t#*:}" "$src/$name.txt" > "$dir/$name.lua.out" 2>&1
         diff -q "$src/$name.out" "$dir/$name.lua.out" > /dev/null || { echo "FAIL $name: the port differs from the Lua script"; diff "$src/$name.out" "$dir/$name.lua.out" | head -8 | sed "s/^/FAIL | /"; bad=1; }
     done

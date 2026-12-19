@@ -1,6 +1,22 @@
 // Standard module `json`: read and write JSON (RFC 8259). Page: fledge spec json
 // json.read(Type, text), json.write(x) and json.pretty(x) for other types than Value are made by the compiler (src/derive.rs).
 
+extern fn _out() -> ptr = "fdg_json_out"
+extern fn _raw(out: ptr, s: str, n: long) = "fdg_json_raw"
+extern fn _text(out: ptr, s: str, n: long) = "fdg_json_text"
+extern fn _int(out: ptr, x: long) = "fdg_json_int"
+extern fn _item(out: ptr, indent: int, i: int) = "fdg_json_item"
+extern fn _field(out: ptr, indent: int, i: int, key: str, n: long) = "fdg_json_field"
+extern fn _key(out: ptr, indent: int, i: int, key: str, n: long) = "fdg_json_key"
+extern fn _end(out: ptr, indent: int, end: int) = "fdg_json_close"
+extern fn _len(out: ptr) -> long = "fdg_json_len"
+extern fn _take(out: ptr, to: [u8]) = "fdg_json_take"
+extern fn _plain(s: str, n: long, i: long) -> long = "fdg_json_plain"
+extern fn _closing(s: str, n: long, i: long) -> long = "fdg_json_closing"
+extern fn _unescape(s: str, n: long, i: long, end: long, to: [u8], room: long) -> long = "fdg_json_unescape"
+extern fn _number(s: str, n: long, i: long, out: [f64], room: long) -> long = "fdg_json_number"
+extern fn _whole(s: str, n: long, i: long, out: [long], room: long) -> long = "fdg_json_whole"
+
 enum Value { Null, Bool(bool), Num(f64), Str(str), Arr([Value]), Obj({str: Value}) }
 
 // The state of reading one text. Used by `parse`, and by the code that `json.read(Type, text)` makes.
@@ -14,10 +30,14 @@ struct Reader {
 	key: str
 	// for config: numbers and bools may also stand in strings, and errors name this instead of a place
 	from: str
+	// what the C functions fill: the text of a string with escapes, a number
+	buf: [u8]
+	num: [f64]
+	whole: [long]
 }
 
 fn reader(text: str) -> Reader {
-	return Reader { s: text, i: 0, n: len(text), err: "", depth: 0, first: false, key: "", from: "" }
+	return Reader { s: text, i: 0, n: len(text), err: "", depth: 0, first: false, key: "", from: "", buf: [], num: [0.0], whole: [0] }
 }
 
 // Stops reading: keeps the first error with its line and column.
@@ -81,7 +101,9 @@ fn take(r: Reader, c: int) -> bool {
 // Whether the next value is `null`; takes it if so.
 fn null(r: Reader) -> bool {
 	space(r)
-	if r.i+4<=r.n&&r.s[r.i]=='n'&&slice(r.s, r.i, r.i+4)=="null" {
+	let s = r.s
+	let i = r.i
+	if i+4<=r.n&&s[i]=='n'&&s[i+1]=='u'&&s[i+2]=='l'&&s[i+3]=='l' {
 		r.i += 4
 		return true
 	}
@@ -147,24 +169,30 @@ fn string(r: Reader) -> str {
 		return ""
 	}
 	let s = r.s
+	let n = long(len(s))
 	let start = r.i+1
-	var i = start
-	while i<r.n {
-		let c = s[i]
-		if c=='"' {
-			r.i = i+1
-			return slice(s, start, i)
-		}
-		if c=='\\'||c<32 { break }
-		i += 1
+	var i = int(_plain(s, n, start))
+	if i<r.n&&s[i]=='"' {
+		r.i = i+1
+		return slice(s, start, i)
 	}
-	// escapes: collect the parts
-	let parts: [str] = [slice(s, start, i)]
+	let end = int(_closing(s, n, i))
+	if end>=0&&end<r.n {
+		if len(r.buf)<end-start { r.buf = array(max(end-start, 2*len(r.buf)+256), 0) }
+		let made = int(_unescape(s, n, start, end, r.buf, len(r.buf)))
+		if made>=0 {
+			r.i = end+1
+			return str(r.buf[..made])
+		}
+	}
+	// something is wrong: the slow way finds the place and makes the error
+	let parts: [str] = []
+	if start<i { push(parts, slice(s, start, i)) }
 	var from = i
 	while i<r.n {
 		let c = s[i]
 		if c=='"' {
-			push(parts, slice(s, from, i))
+			if from<i { push(parts, slice(s, from, i)) }
 			r.i = i+1
 			return join(parts, "")
 		}
@@ -174,7 +202,7 @@ fn string(r: Reader) -> str {
 			return ""
 		}
 		if c=='\\' {
-			push(parts, slice(s, from, i))
+			if from<i { push(parts, slice(s, from, i)) }
 			if i+1>=r.n { break }
 			let e = s[i+1]
 			i += 2
@@ -290,12 +318,22 @@ fn number_text(r: Reader) -> str {
 
 // The text of a number; for config also one in a string.
 fn _num(r: Reader) -> str {
-	space(r)
-	if r.from!=""&&r.i<r.n&&r.s[r.i]=='"' { return trim(string(r)) }
+	if r.from!="" {
+		space(r)
+		if r.i<r.n&&r.s[r.i]=='"' { return trim(string(r)) }
+	}
 	return number_text(r)
 }
 
 fn number(r: Reader) -> f64 {
+	if r.from=="" {
+		space(r)
+		let end = _number(r.s, len(r.s), r.i, r.num, len(r.num))
+		if end>0 {
+			r.i = int(end)
+			return r.num[0]
+		}
+	}
 	let t = _num(r)
 	if !is_f64(t) {
 		_fail(r, "`"+t+"` is not a number")
@@ -305,6 +343,14 @@ fn number(r: Reader) -> f64 {
 }
 
 fn int_of(r: Reader) -> int {
+	if r.from=="" {
+		space(r)
+		let end = _whole(r.s, len(r.s), r.i, r.whole, len(r.whole))
+		if end>0&&r.whole[0]>=-2147483648&&r.whole[0]<=2147483647 {
+			r.i = int(end)
+			return int(r.whole[0])
+		}
+	}
 	let t = _num(r)
 	if !is_int(t) {
 		_fail(r, "`"+t+"` is not an int")
@@ -314,6 +360,14 @@ fn int_of(r: Reader) -> int {
 }
 
 fn long_of(r: Reader) -> long {
+	if r.from=="" {
+		space(r)
+		let end = _whole(r.s, len(r.s), r.i, r.whole, len(r.whole))
+		if end>0 {
+			r.i = int(end)
+			return r.whole[0]
+		}
+	}
 	let t = _num(r)
 	if !is_long(t) {
 		_fail(r, "`"+t+"` is not a long")
@@ -396,11 +450,13 @@ fn bool_of(r: Reader) -> bool {
 		_fail(r, "`"+t+"` is not true or false")
 		return false
 	}
-	if r.i+4<=r.n&&slice(r.s, r.i, r.i+4)=="true" {
+	let s = r.s
+	let i = r.i
+	if i+4<=r.n&&s[i]=='t'&&s[i+1]=='r'&&s[i+2]=='u'&&s[i+3]=='e' {
 		r.i += 4
 		return true
 	}
-	if r.i+5<=r.n&&slice(r.s, r.i, r.i+5)=="false" {
+	if i+5<=r.n&&s[i]=='f'&&s[i+1]=='a'&&s[i+2]=='l'&&s[i+3]=='s'&&s[i+4]=='e' {
 		r.i += 5
 		return false
 	}
@@ -455,7 +511,39 @@ fn value(r: Reader) -> Value {
 
 // Reads past the next value without keeping it.
 fn skip(r: Reader) {
-	value(r)
+	space(r)
+	if r.i>=r.n {
+		_expected(r, "a value")
+		return
+	}
+	let c = r.s[r.i]
+	if c=='{' {
+		open(r, '{')
+		while next_key(r) {
+			skip(r)
+		}
+		return
+	}
+	if c=='[' {
+		open(r, '[')
+		while next_item(r) {
+			skip(r)
+		}
+		return
+	}
+	if c=='"' {
+		string(r)
+		return
+	}
+	if c=='t'||c=='f' {
+		bool_of(r)
+		return
+	}
+	if c=='n' {
+		if !null(r) { _expected(r, "a value") }
+		return
+	}
+	number(r)
 }
 
 // ---------- writing ----------
@@ -465,19 +553,23 @@ fn quote(s: str) -> str {
 	let n = len(s)
 	for i in 0..n {
 		let c = s[i]
-		if c<32||c=='"'||c=='\\' { return _escape(s) }
+		if c<32||c=='"'||c=='\\' { return _escape_from(s, i) }
 	}
 	return "\""+s+"\""
 }
 
 fn _escape(s: str) -> str {
+	return _escape_from(s, 0)
+}
+
+fn _escape_from(s: str, first: int) -> str {
 	let parts: [str] = ["\""]
 	var from = 0
 	let n = len(s)
-	for i in 0..n {
+	for i in first..n {
 		let c = s[i]
 		if c<32||c=='"'||c=='\\' {
-			push(parts, slice(s, from, i))
+			if from<i { push(parts, slice(s, from, i)) }
 			from = i+1
 			if c=='"' {
 				push(parts, "\\\"")
@@ -494,7 +586,7 @@ fn _escape(s: str) -> str {
 			}
 		}
 	}
-	push(parts, slice(s, from, n))
+	if from<n { push(parts, slice(s, from, n)) }
 	push(parts, "\"")
 	return join(parts, "")
 }
@@ -504,57 +596,96 @@ const _HEX = "0123456789abcdef"
 // Text of a number: whole numbers without `.0`; NaN and infinity become null.
 fn num(f: f64) -> str {
 	if f-f!=0.0 { return "null" }
-	if f==floor(f)&&abs(f)<1e15 { return str(long(f)) }
+	if f>-1e15&&f<1e15 {
+		let i = long(f)
+		if f64(i)==f { return str(i) }
+	}
 	return str(f)
 }
 
 // One line, no spaces.
 fn write(v: Value) -> str {
-	let out: [str] = []
+	let out = writer()
 	put(v, out, -1)
-	return join(out, "")
+	return written(out)
 }
 
 // Two spaces of indent, one item per line.
 fn pretty(v: Value) -> str {
-	let out: [str] = []
+	let out = writer()
 	put(v, out, 0)
-	return join(out, "")
+	return written(out)
 }
 
-// The parts of the text of `v` go to `out`. `indent` is the depth, or -1 for one line.
-fn put(v: Value, out: [str], indent: int) {
+// A text that grows (std/json.c). `written` gives the whole of it and frees it: call that once, at the end.
+fn writer() -> ptr {
+	return _out()
+}
+
+fn written(out: ptr) -> str {
+	let b: [u8] = array(int(_len(out)), 0)
+	_take(out, b)
+	return str(b)
+}
+
+// `s` as it is.
+fn raw(out: ptr, s: str) {
+	_raw(out, s, long(len(s)))
+}
+
+// `s` as a JSON string.
+fn put_str(out: ptr, s: str) {
+	_text(out, s, long(len(s)))
+}
+
+fn put_int(out: ptr, x: long) {
+	_int(out, x)
+}
+
+fn put_num(out: ptr, f: f64) {
+	if f>-1e15&&f<1e15 {
+		let i = long(f)
+		if f64(i)==f {
+			_int(out, i)
+			return
+		}
+	}
+	raw(out, num(f))
+}
+
+// `indent` is the depth, or -1 for one line.
+fn put(v: Value, out: ptr, indent: int) {
 	match v {
-		Null => push(out, "null")
-		Bool(b) => push(out, str(b))
-		Num(f) => push(out, num(f))
-		Str(s) => push(out, quote(s))
+		Null => raw(out, "null")
+		Bool(b) => raw(out, str(b))
+		Num(f) => put_num(out, f)
+		Str(s) => put_str(out, s)
 		Arr(a) => {
 			if len(a)==0 {
-				push(out, "[]")
+				raw(out, "[]")
 				return
 			}
-			push(out, "[")
+			raw(out, "[")
 			let inner = deeper(indent)
 			for i in 0..len(a) {
 				item(out, indent, i)
 				put(a[i], out, inner)
 			}
-			close(out, indent, "]")
+			close(out, indent, ']')
 		}
 		Obj(m) => {
-			let ks = keys(m)
-			if len(ks)==0 {
-				push(out, "{}")
+			if len(m)==0 {
+				raw(out, "{}")
 				return
 			}
-			push(out, "{")
+			let ks = keys(m)
+			raw(out, "{")
 			let inner = deeper(indent)
 			for i in 0..len(ks) {
 				field(out, indent, i, ks[i])
 				put(m[ks[i]], out, inner)
 			}
-			close(out, indent, "}")
+			close(out, indent, '}')
 		}
 	}
 }
@@ -564,34 +695,24 @@ fn deeper(indent: int) -> int {
 	return indent+1
 }
 
-fn _line(out: [str], indent: int) {
-	if indent<0 { return }
-	var s = "\n"
-	for i in 0..indent { s += "  " }
-	push(out, s)
-}
-
 // Before item `i` of an array.
-fn item(out: [str], indent: int, i: int) {
-	if i>0 { push(out, ",") }
-	_line(out, deeper(indent))
+fn item(out: ptr, indent: int, i: int) {
+	_item(out, indent, i)
 }
 
 // Before value `i` of an object: its key.
-fn field(out: [str], indent: int, i: int, key: str) {
-	item(out, indent, i)
-	push(out, quote(key))
-	if indent<0 {
-		push(out, ":")
-	} else {
-		push(out, ": ")
-	}
+fn field(out: ptr, indent: int, i: int, key: str) {
+	_field(out, indent, i, key, long(len(key)))
+}
+
+// The same for a field of a struct: `key` is its name in quotes between a comma and a colon.
+fn key(out: ptr, indent: int, i: int, key: str) {
+	_key(out, indent, i, key, long(len(key)))
 }
 
 // After the last item: `]` or `}`.
-fn close(out: [str], indent: int, end: str) {
-	_line(out, indent)
-	push(out, end)
+fn close(out: ptr, indent: int, end: int) {
+	_end(out, indent, end)
 }
 
 // ---------- values ----------

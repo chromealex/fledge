@@ -31,7 +31,7 @@ fn ycocg_to_rgb(ycocg: Vec3) -> Vec3 {
     let r = ycocg.x + ycocg.y - ycocg.z;
     let g = ycocg.x + ycocg.z;
     let b = ycocg.x - ycocg.y - ycocg.z;
-    Vec3::new(r, g, b).clamp(Vec3::ZERO, Vec3::ONE)
+    Vec3::new(r, g, b).saturate()
 }
 
 fn clip_towards_aabb_center(history_color: Vec3, aabb_min: Vec3, aabb_max: Vec3) -> Vec3 {
@@ -123,14 +123,15 @@ pub fn taa(
 
     // more confidence while the pixel stays still
     let pixel_motion_vector = closest_motion_vector.abs() * texture_size;
-    let mut history_confidence = if pixel_motion_vector.x < 0.01 && pixel_motion_vector.y < 0.01 {
-        history.sample(*nearest, uv).w + 10.0
+    let mut history_confidence = history.sample(*nearest, uv).w;
+    if pixel_motion_vector.x < 0.01 && pixel_motion_vector.y < 0.01 {
+        history_confidence += 10.0;
     } else {
-        1.0
-    };
+        history_confidence = 1.0;
+    }
     let mut current_color_factor = (1.0 / history_confidence).clamp(MIN_HISTORY_BLEND_RATE, DEFAULT_HISTORY_BLEND_RATE);
     // none for a history from outside the screen
-    if history_uv != history_uv.clamp(Vec2::ZERO, Vec2::ONE) {
+    if history_uv != history_uv.saturate() {
         current_color_factor = 1.0;
         history_confidence = 1.0;
     }

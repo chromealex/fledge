@@ -22,9 +22,11 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import clock  # noqa: E402
 import gen  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -44,6 +46,9 @@ ENV = clean_env()
 
 
 MAX_OUT = 4 << 20
+SANITIZED = ("asan", "vmasan", "tsan")  # slower: that one of them has no time left is no difference
+# use_sigaltstack=0: when a thread ends ASan unmaps its signal stack, but it is the one of runtime.c, from malloc
+ASAN_OPTIONS = "detect_leaks=0:use_sigaltstack=0:abort_on_error=0:detect_stack_use_after_return=0"
 
 
 def sh(cmd, env=None, timeout=None, cwd=None):
@@ -52,16 +57,17 @@ def sh(cmd, env=None, timeout=None, cwd=None):
     timeout = timeout or TIMEOUT
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         p = subprocess.Popen(cmd, env=env or ENV, stdout=out, stderr=err, cwd=cwd)
-        t0 = time.time()
+        used, t0 = 0.0, time.time()  # used: without the time when the campaign was stopped, see clock.py
         rc = None
         while True:
             try:
-                rc = p.wait(timeout=0.05 if time.time() - t0 < 1 else 0.5)
+                rc = p.wait(timeout=0.05 if used < 1 else 0.5)
                 break
             except subprocess.TimeoutExpired:
+                used, t0 = used + min(time.time() - t0, 2.0), time.time()
                 if os.fstat(out.fileno()).st_size > MAX_OUT or os.fstat(err.fileno()).st_size > MAX_OUT:
                     rc = "big"
-                elif time.time() - t0 > timeout:
+                elif used > timeout:
                     rc = "timeout"
                 else:
                     continue
@@ -80,18 +86,29 @@ def outcome(rc, out, err):
     if rc in ("timeout", "big"):
         return ("timeout",)
     code = line = None
-    crash = None
+    crash = fault = None
     for l in err.decode("utf-8", "replace").splitlines():
         if '"runtime_error"' in l:
             try:
                 j = json.loads(l)["runtime_error"]
-                code, line = j.get("code"), j.get("line")
-                if j.get("file") and line is not None and os.path.basename(j["file"]) != "p.fdg":
-                    line = f"{os.path.basename(j['file'])}:{line}"
+                code = j.get("code")
+                # "at": "12", or "12:3"; "file" names another file than the main one
+                at, name = str(j.get("at", j.get("line") or "")), j.get("file")
+                line = int(at.split(":")[0]) if at else None
+                if line is not None and name and os.path.basename(name) != "p.fdg":
+                    line = f"{os.path.basename(name)}:{line}"
             except Exception:
                 code = "unparsed"
-        elif "panicked at" in l or "AddressSanitizer" in l or "runtime error:" in l or "UndefinedBehaviorSanitizer" in l:
+        elif "FAULT-OUTSIDE-STACK" in l:
+            fault = re.sub(r"0x[0-9a-f]+", "N", l.strip()[l.index("FAULT"):])
+        elif "panicked at" in l or "AddressSanitizer" in l or "WARNING: ThreadSanitizer" in l or "SUMMARY: ThreadSanitizer" in l or "runtime error:" in l or "UndefinedBehaviorSanitizer" in l:
             crash = l.strip()[:300]
+    if fault and code != "FDG1029":  # a write into a frozen value is meant to fault
+        crash = crash or fault
+    if b"SELFCHECK failed" in out:  # the generator knew what is right: also when all modes are wrong alike
+        crash = crash or "SELFCHECK failed"
+    if code == "FDG1033":  # a bad memory access, which all modes may have alike
+        crash = crash or "FDG1033 bad memory access"
     if crash or (isinstance(rc, int) and rc < 0):
         return ("crash", rc, crash)
     return (rc, out, code, line)
@@ -101,12 +118,27 @@ def same(a, b):
     return a == b
 
 
-class Runner:
-    def __init__(self, fledge, work):
-        self.f = fledge
-        self.w = work
+def fault_env():
+    """ENV with faults.c loaded (macOS): it tells bad memory accesses from stack overflows, both FDG1009 otherwise."""
+    if sys.platform != "darwin":
+        return ENV
+    with open(os.path.join(HERE, "faults.c"), "rb") as fh:
+        lib = os.path.join(tempfile.gettempdir(), f"fledge-faults-{hashlib.sha1(fh.read()).hexdigest()[:12]}.dylib")
+    if not os.path.exists(lib):
+        tmp = f"{lib}.{os.getpid()}"
+        subprocess.run(["clang", "-O1", "-dynamiclib", os.path.join(HERE, "faults.c"), "-o", tmp], check=True)
+        os.rename(tmp, lib)
+    return dict(ENV, DYLD_INSERT_LIBRARIES=lib)
 
-    def run(self, src, modes, asan=False):
+
+class Runner:
+    def __init__(self, fledge, work, asan_fledge=None):
+        self.f = fledge
+        self.asan_f = asan_fledge  # a compiler whose C (runtime, vm.c) has ASan, see campaign.sh
+        self.w = work
+        self.env = fault_env()
+
+    def run(self, src, modes, asan=False, tsan=False):
         """Outcome of each mode, or None if the program does not compile (a generator bug)."""
         p = write_files(src, self.w)
         rc, out, err = sh([self.f, "check", p])
@@ -114,36 +146,59 @@ class Runner:
             if rc == 1 and b'"ok":false' in out:
                 return None, out.decode("utf-8", "replace")
             return {"check": ("crash", rc, (out + err).decode("utf-8", "replace")[-600:])}, None
+        modes = [m for m in MODES if m in modes]  # release builds what noasm runs
+        # timers and servers call from C, which the interpreters cannot be called from
+        calls = re.search(r"\b(jobs\.(after|every)|(http|websocket)\.start)\(", src)
+        if calls:
+            modes = [m for m in modes if m not in ("vm", "tree")]
         res = {}
         bf, br = os.path.join(self.w, "bf"), os.path.join(self.w, "br")
+        for b in (bf, br):  # of the program before: never run it in place of one that did not build
+            if os.path.exists(b):
+                os.remove(b)
+
+        def no_build(rc, out, err):
+            return ("timeout",) if rc == "timeout" else ("build failed", (out + err)[-600:])
         for m in modes:
             if m == "jit":
-                res[m] = outcome(*sh([self.f, "run", p]))
+                res[m] = outcome(*sh([self.f, "run", p], env=self.env))
             elif m == "vm":
-                res[m] = outcome(*sh([self.f, "run", "--interpret", p]))
+                res[m] = outcome(*sh([self.f, "run", "--interpret", p], env=self.env))
             elif m == "tree":
-                res[m] = outcome(*sh([self.f, "run", "--interpret", p], env=dict(ENV, FLEDGE_TREE="1")))
+                res[m] = outcome(*sh([self.f, "run", "--interpret", p], env=dict(self.env, FLEDGE_TREE="1")))
             elif m == "fast":
                 rc, out, err = sh([self.f, "build", p, "-o", bf], timeout=60)
-                res[m] = outcome(*sh([bf])) if rc == 0 else ("build failed", (out + err)[-600:])
+                res[m] = outcome(*sh([bf], env=self.env)) if rc == 0 else no_build(rc, out, err)
             elif m in ("release", "noasm"):
                 if m == "release" or "release" not in modes:
-                    rc, out, err = sh([self.f, "build", "--release", p, "-o", br], timeout=120)
+                    rc, out, err = sh([self.f, "build", "--release", "--contracts=all", p, "-o", br], timeout=120)
                     built = rc == 0
                     if not built:
-                        res[m] = ("build failed", (out + err)[-600:])
+                        res[m] = no_build(rc, out, err)
                         continue
                 if m == "release":
-                    res[m] = outcome(*sh([br]))
-                elif os.path.exists(br):
-                    res[m] = outcome(*sh([br], env=dict(ENV, FLEDGE_NO_ASM="1")))
+                    res[m] = outcome(*sh([br], env=self.env))
+                elif not os.path.exists(br):
+                    res[m] = res["release"]
+                else:
+                    res[m] = outcome(*sh([br], env=dict(self.env, FLEDGE_NO_ASM="1")))
         if "meta" in modes:
             # the same program with a file of GPU code that main touches: nothing may change (u32 items once
             # wrapped as on the GPU in every mode as soon as a program used vector types)
             d = os.path.join(self.w, "meta")
             os.makedirs(d, exist_ok=True)
             mp = write_files(meta(src), d)
-            o = outcome(*sh([self.f, "run", mp]))
+            # and formatted: `fledge fmt` changes blanks only, so not what the program does
+            with open(mp) as fh:
+                plain = fh.read()
+            rc, out, err = sh([self.f, "fmt", mp])
+            with open(mp) as fh:
+                moved = fh.read().count("\n") != plain.count("\n")
+            if rc == 0 and moved:  # the lines of errors would be others
+                write_files(meta(src), d)
+            elif rc != 0:
+                res["fmt"] = ("crash", rc, (out + err).decode("utf-8", "replace")[-300:])
+            o = outcome(*sh([self.f, "run", mp], env=self.env))
             if len(o) == 4 and isinstance(o[3], int) and o[3] > 0:
                 # meta() added a line at the top of the main file and one at the start of main
                 mline = src.split("//// FILE ")[0].split("\n").index("fn main() {") + 1
@@ -153,11 +208,26 @@ class Runner:
             a = self.asan(p)
             if a is not None:
                 res["asan"] = a
+            if self.asan_f and not calls:
+                o = outcome(*sh([self.asan_f, "run", "--interpret", p], env=dict(self.env, ASAN_OPTIONS=ASAN_OPTIONS), timeout=120))
+                if o[0] != "timeout":
+                    res["vmasan"] = o
+        if tsan:
+            o = self.asan(p, "thread")
+            if o is not None:
+                res["tsan"] = o
+        if re.search(r"\bparallel\b", src):
+            # whether a line of `parallel { }` after the one that fails still ran (and printed) is a matter of
+            # scheduling: with the same error at the same place, one output may be the start of the other
+            ref = res.get("jit")
+            for m, o in res.items():
+                if ref and len(o) == len(ref) == 4 and o[2] and (o[0], o[2], o[3]) == (ref[0], ref[2], ref[3]) and (o[1].startswith(ref[1]) or ref[1].startswith(o[1])):
+                    res[m] = ref
         return res, None
 
-    def asan(self, p):
+    def asan(self, p, sanitizer="address,undefined"):
         c, b = os.path.join(self.w, "a.c"), os.path.join(self.w, "ba")
-        rc, out, err = sh([self.f, "build", "--release", "--emit-c", c, p, "-o", os.path.join(self.w, "bx")], timeout=120)
+        rc, out, err = sh([self.f, "build", "--release", "--contracts=all", "--emit-c", c, p, "-o", os.path.join(self.w, "bx")], timeout=120)
         if rc != 0:
             return None
         src = open(p).read()
@@ -165,12 +235,12 @@ class Runner:
         if "use crypto" in src:
             libs += ["-L/opt/homebrew/lib", "-lsodium"]
         rc, out, err = sh(["clang", "-O1", "-g", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w",
-                           "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer",
+                           f"-fsanitize={sanitizer}", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer",
                            c, "-o", b, "-lm", "-pthread"] + libs, timeout=300)
         if rc != 0:
             return None
-        env = dict(ENV, ASAN_OPTIONS="detect_leaks=0:abort_on_error=0:detect_stack_use_after_return=0",
-                   UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1")
+        env = dict(self.env, ASAN_OPTIONS=ASAN_OPTIONS,
+                   UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1", TSAN_OPTIONS="halt_on_error=1:abort_on_error=0")
         return outcome(*sh([b], env=env, timeout=120))
 
 
@@ -213,6 +283,19 @@ def meta(src):
     return main + sep + rest + "//// FILE zz_shade.fdg\n" + SHADE
 
 
+def depth(a, b):
+    """Whether two modes differ only in where the stack ended. How deep a recursion may go is not the same in every
+    mode, and a release build may make a loop of endless recursion (SPEC.md, errors): when one mode stopped with
+    FDG1009, what it printed must be the start of what the other printed."""
+    if a[0] == "timeout" or b[0] == "timeout":
+        # the loop did not end in time
+        return "FDG1009" in (a + b)
+    if len(a) != 4 or len(b) != 4 or (a[2] == "FDG1009") == (b[2] == "FDG1009"):
+        return False
+    over, other = (a, b) if a[2] == "FDG1009" else (b, a)
+    return other[1].startswith(over[1])
+
+
 def differs(res):
     """The modes whose outcome differs from the JIT's, or that crashed."""
     if "check" in res:
@@ -220,10 +303,10 @@ def differs(res):
     ref = res.get("jit")
     bad = []
     for m, o in res.items():
-        if o[0] in ("crash", "build failed") or (o[0] == "timeout" and m != "asan"):
+        if o[0] in ("crash", "build failed") or (o[0] == "timeout" and m not in SANITIZED and not (m in ("release", "noasm") and ref and depth(o, ref))):
             bad.append(m)
         elif m != "jit" and not same(o, ref):
-            if m == "asan" and o[0] == "timeout":
+            if m in SANITIZED and o[0] == "timeout" or depth(o, ref):
                 continue
             bad.append(m)
     if ref and ref[0] in ("crash", "build failed", "timeout"):
@@ -231,7 +314,7 @@ def differs(res):
         if ref[0] == "timeout" and all(o[0] == "timeout" for o in res.values()):
             return []
         # the same, where the system killed the ASan build (SIGKILL, no report) for its memory
-        if ref[0] == "timeout" and all(o[0] == "timeout" or (m == "asan" and o[:3] == ("crash", -9, None)) for m, o in res.items()):
+        if ref[0] == "timeout" and all(o[0] == "timeout" or (m in SANITIZED and (o[:3] == ("crash", -9, None) or len(o) == 4)) for m, o in res.items()):
             return []
     return sorted(set(bad))
 
@@ -316,24 +399,30 @@ def mutate_seed(r, seeds):
     return src
 
 
-def worker(k, args, deadline, seeds_start):
+THREADS = re.compile(r"\b(parallel|spawn)\b")
+
+
+def worker(k, args, seeds_start):
     os.nice(10)
     work = tempfile.mkdtemp(prefix=f"dfz{k}-")
-    r = Runner(args.fledge, work)
-    stats = {"worker": k, "programs": 0, "rejected": 0, "findings": 0, "asan": 0, "start": time.time()}
+    r = Runner(args.fledge, work, args.asan_fledge)
+    stats = {"worker": k, "programs": 0, "rejected": 0, "findings": 0, "asan": 0, "reducing": 0.0, "start": time.time()}
+    clock.start()
     last = time.time()
     seed = seeds_start
     seeds = load_seeds(args.seed_files) if args.seed_files else []
     random.seed(k)
     try:
-        while time.time() < deadline:
+        while clock.goes_on(args.hours, not args.active, stats["start"], stats["reducing"]):
             seed += args.jobs
             if seeds and seed % 4 == 1:
                 src = mutate_seed(random.Random(seed), seeds)
             else:
                 src = gen.Gen(seed, not args.no_modules).make()
             asan = args.asan_every > 0 and (seed // args.jobs) % args.asan_every == 0
-            res, rej = r.run(src, MODES, asan)
+            # another part of the programs than the one for ASan; only those with threads
+            tsan = args.tsan_every > 0 and (seed // args.jobs) % args.tsan_every == 1 and THREADS.search(src)
+            res, rej = r.run(src, MODES, asan, tsan)
             if res is None:
                 stats["rejected"] += 1
                 d = os.path.join(args.out, "rejected")
@@ -344,9 +433,13 @@ def worker(k, args, deadline, seeds_start):
                 continue
             stats["programs"] += 1
             stats["asan"] += "asan" in res
+            stats["tsan"] = stats.get("tsan", 0) + ("tsan" in res)
+            stats["vmasan"] = stats.get("vmasan", 0) + ("vmasan" in res)
             bad = differs(res)
-            if bad and all(res[m] == ("timeout",) for m in bad) and res.get("jit", ("timeout",))[0] != "timeout":
-                # a slow mode (the interpreters on a long loop, under load) gets six times as long once more
+            if any(depth(o, res["jit"]) for o in res.values() if "jit" in res):
+                stats["depth"] = stats.get("depth", 0) + 1
+            if bad and any(o == ("timeout",) for o in res.values()):
+                # slow modes (the interpreters on a long loop, a build under load) get six times as long once more
                 global TIMEOUT
                 saved, TIMEOUT = TIMEOUT, TIMEOUT * 6
                 try:
@@ -356,9 +449,13 @@ def worker(k, args, deadline, seeds_start):
                 if again and not differs(again):
                     stats["slow"] = stats.get("slow", 0) + 1
                     bad = []
+                elif again:
+                    res, bad = dict(res, **again), differs(again)
             if bad:
                 stats["findings"] += 1
+                t0 = clock.active()
                 save(args, seed, src, res, bad, r)
+                stats["reducing"] += clock.active() - t0
             if time.time() - last > 60:
                 log_stats(args, stats)
                 last = time.time()
@@ -368,7 +465,7 @@ def worker(k, args, deadline, seeds_start):
 
 
 def log_stats(args, stats):
-    s = dict(stats, now=time.time(), seconds=time.time() - stats["start"])
+    s = dict(stats, now=time.time(), seconds=clock.active() - stats["reducing"])
     with open(os.path.join(args.out, "stats.jsonl"), "a") as fh:
         fh.write(json.dumps(s) + "\n")
 
@@ -387,50 +484,105 @@ def save(args, seed, src, res, bad, r):
         fh.write(show(res))
     if first and not args.no_reduce:
         import reduce
-        small = reduce.reduce(src, r, bad)
+        small = reduce.reduce(src, r, bad, seconds=900)
         with open(os.path.join(d, "small.fdg"), "w") as fh:
             fh.write(small)
-        res2, _ = r.run(small, sorted(set(["jit"] + [m for m in bad if m in MODES])), "asan" in bad)
+        res2, _ = r.run(small, sorted(set(["jit"] + [m for m in bad if m in MODES])), "asan" in bad or "vmasan" in bad, "tsan" in bad)
         if res2:
             with open(os.path.join(d, "small.txt"), "w") as fh:
                 fh.write(show(res2))
+
+
+def reduce_loop(args):
+    """Reduces findings beside the workers, so that their time goes on. Several may run: a file `taken` marks a finding."""
+    os.nice(10)
+    clock.start()
+    work = tempfile.mkdtemp(prefix="dfzr-")
+    r = Runner(args.fledge, work, args.asan_fledge)
+    root = os.path.join(args.reduce_in, "findings")
+    while True:
+        ended = os.path.exists(os.path.join(args.reduce_in, "ended"))
+        todo = None
+        for h in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+            d = os.path.join(root, h)
+            files = [f for f in sorted(os.listdir(d)) if f.endswith(".fdg") and f != "small.fdg" and os.path.exists(os.path.join(d, f[:-4] + ".txt"))]
+            if not files:
+                continue  # being written
+            try:
+                os.close(os.open(os.path.join(d, "taken"), os.O_CREAT | os.O_EXCL))
+            except FileExistsError:
+                continue
+            todo = d, files[0]
+            break
+        if todo is None:
+            if ended:
+                break
+            time.sleep(5)
+            continue
+        d, f = todo
+        with open(os.path.join(d, f), encoding="utf-8") as fh:
+            src = fh.read()
+        res, _ = r.run(src, MODES, True, bool(THREADS.search(src)))
+        bad = differs(res) if res else []
+        with open(os.path.join(d, "replay.txt"), "w") as fh:
+            fh.write(f"differs: {bad}\n" + (show(res) if res else "rejected"))
+        if bad:
+            import reduce
+            with open(os.path.join(d, "small.fdg"), "w") as fh:
+                fh.write(reduce.reduce(src, r, bad, seconds=900))
+    shutil.rmtree(work, ignore_errors=True)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--hours", type=float, default=1.0)
+    ap.add_argument("--active", action="store_true", help="--hours is active time (see clock.py), not wall-clock time")
     ap.add_argument("--seed", type=int, default=int(time.time()) * 1000)
     ap.add_argument("--out", default=os.path.join(ROOT, "target", "difffuzz"))
     ap.add_argument("--fledge", default=os.path.join(ROOT, "target", "release", "fledge"))
     ap.add_argument("--asan-every", type=int, default=4)
+    ap.add_argument("--tsan-every", type=int, default=4, help="every Nth program, if it has threads, also under ThreadSanitizer")
     ap.add_argument("--no-reduce", action="store_true")
+    ap.add_argument("--reduce-in", metavar="OUT", help="reduce and replay the findings of a run with --no-reduce that goes on in OUT, until OUT/ended exists")
     ap.add_argument("--no-modules", action="store_true")
     ap.add_argument("--seed-files", default="tests/ok/*.fdg",
                     help="globs, comma-separated, from the repository root: programs that every 4th run mutates; empty for none")
+    ap.add_argument("--asan-fledge", help="a fledge whose C was built with ASan: runs the programs of --asan-every in the VM too")
     ap.add_argument("--one")
     args = ap.parse_args()
     args.fledge = os.path.abspath(args.fledge)
+    args.asan_fledge = args.asan_fledge and os.path.abspath(args.asan_fledge)
     os.makedirs(args.out, exist_ok=True)
+    if args.reduce_in:
+        return reduce_loop(args)
     if args.one:
         work = tempfile.mkdtemp(prefix="dfz-one-")
-        res, rej = Runner(args.fledge, work).run(open(args.one).read(), MODES, True)
+        res, rej = Runner(args.fledge, work, args.asan_fledge).run(open(args.one).read(), MODES, True)
         print(rej if res is None else show(res))
         print("differs:", differs(res) if res else "rejected")
         shutil.rmtree(work, ignore_errors=True)
         return
-    deadline = time.time() + args.hours * 3600
     pids = []
     for k in range(args.jobs):
         pid = os.fork()
         if pid == 0:
             try:
-                worker(k, args, deadline, args.seed + k)
-            finally:
-                os._exit(0)
+                worker(k, args, args.seed + k)
+            except BaseException:
+                traceback.print_exc()
+                os._exit(1)
+            os._exit(0)
         pids.append(pid)
-    for p in pids:
-        os.waitpid(p, 0)
+    died, number = False, {p: k for k, p in enumerate(pids)}
+    while pids:
+        p, how = os.wait()
+        if p in pids:
+            if how != 0:
+                print(f"DEAD {time.strftime('%d %b %H:%M')}: worker {number[p]} (process {p}) ended with {os.waitstatus_to_exitcode(how)}; the others go on", file=sys.stderr, flush=True)
+                died = True
+            pids.remove(p)
+    sys.exit(died)
 
 
 if __name__ == "__main__":

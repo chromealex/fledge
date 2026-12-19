@@ -13,6 +13,9 @@ pub enum Ty {
     Str,
     /// a C pointer, from or for `extern fn`
     Ptr,
+    /// `objc.id`: an Objective-C object that the region of the value owns (spec/modules/objc.md): a pointer at run time,
+    /// released when the region that took it ends (a record in the arena, see tn_objc_take in runtime.c)
+    Obj,
     #[default]
     Void,
     Arr(Box<Ty>),
@@ -86,6 +89,8 @@ pub mod op {
     pub const SEND_MOVE: i128 = 35;
     /// two arrays with the same data (slots of `parallel for` into arrays that are not fresh)
     pub const SAME: i128 = 36;
+    /// a copy of a function value, with all that it captured, for C code that calls it on other threads
+    pub const HAND: i128 = 37;
     /// built-ins of the program, by name, and how many arguments they take
     pub const NAMES: &[(&str, i128, usize)] = &[
         ("wait", WAIT, 1), ("channel", CHAN_NEW, 1), ("send", SEND, 2), ("receive", RECV, 1), ("close", CLOSE, 1),
@@ -391,6 +396,8 @@ pub struct Ext {
     pub sym: String,
     pub params: Vec<Ty>,
     pub ret: Ty,
+    /// the str parameters whose length comes as the next parameter (src/check.rs, see `inline::in_place`)
+    pub sized: Vec<bool>,
 }
 /// What `link` lines and standard modules need from C, for the backends.
 #[derive(Clone, Debug, Default)]
@@ -523,6 +530,9 @@ pub struct Global {
 }
 #[derive(Clone, Debug, Default)]
 pub struct Prog {
+    /// the file of each function, for hot reload, as functions of two files may have the same name: empty for the main
+    /// file, `std:NAME` for a standard module, else its path
+    pub homes: Vec<std::sync::Arc<str>>,
     /// the checker replaces every use by the value, so backends ignore these
     pub consts: Vec<Const>,
     pub funcs: Vec<Func>,
@@ -534,6 +544,8 @@ pub struct Prog {
     pub native: Native,
     /// for runtime errors: first line and name of each file, see `tn_set_files`; empty for a single file
     pub files: String,
+    /// the standard modules in it: name, and where the text of each starts and ends
+    pub std: Vec<(String, usize, usize)>,
     /// generic functions and structs as written; the checker adds an instance per list of type arguments to
     /// `funcs` and `structs`, and backends ignore these
     pub gfuncs: Vec<(Vec<TParam>, Func)>,
@@ -643,7 +655,7 @@ impl Ty {
     }
     /// Held in memory as a pointer: texts, arrays, maps, structs, enums with values, functions, C pointers.
     pub fn is_pointer(&self) -> bool {
-        matches!(self, Ty::Str | Ty::Ptr | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Fn(..) | Ty::Enum(_, 0) | Ty::Handle(..))
+        matches!(self, Ty::Str | Ty::Ptr | Ty::Obj | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Fn(..) | Ty::Enum(_, 0) | Ty::Handle(..))
     }
     /// How the runtime reads this in memory: the TN_ constants in runtime.c.
     pub fn kind(&self) -> i64 {
@@ -709,6 +721,14 @@ impl Ty {
 }
 
 impl Prog {
+    /// The standard module that has this place, if any.
+    pub fn std_at(&self, sp: Span) -> Option<&str> {
+        self.std.iter().find(|m| m.1 <= sp.s && sp.s < m.2).map(|m| m.0.as_str())
+    }
+    /// `sqlite.Db` or `postgres.Db`: one for all threads, also when a function value that uses it is copied.
+    pub fn is_database(&self, s: &Struct) -> bool {
+        s.name == "Db" && matches!(self.std_at(s.sp), Some("sqlite" | "postgres"))
+    }
     /// The enum of `t` when it is a value enum (spec/values.md).
     pub fn venum(&self, t: &Ty) -> Option<usize> {
         match t {
@@ -825,4 +845,11 @@ impl Expr {
             EK::Call(..) => false,
         }
     }
+}
+
+/// The name of a struct as the program has it, without what the compiler adds: `2_` in front for file 2 and
+/// `__5` behind for an instance of a generic.
+pub fn own_name(n: &str) -> &str {
+    let n = n.split_once('_').filter(|x| !x.0.is_empty() && x.0.bytes().all(|c| c.is_ascii_digit())).map_or(n, |x| x.1);
+    n.rsplit_once("__").filter(|x| !x.0.is_empty() && !x.1.is_empty() && x.1.bytes().all(|c| c.is_ascii_digit())).map_or(n, |x| x.0)
 }

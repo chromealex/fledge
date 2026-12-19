@@ -25,7 +25,8 @@ fledge yank geom@1.2.0 [--undo]                   # registry only; for a git ind
 fledge search TEXT
 ```
 
-All print one line of JSON, `{"ok":true,...}`, or `{"ok":false,"errors":[...]}` with exit code 1.
+All print one line of JSON, `{"ok":true,...}`, or `{"ok":false,"errors":[...]}` with exit code 1 and a code: FDG0025
+(not found, not reachable, versions that do not fit), FDG0026 (contents differ) or FDG0027 (data refused, below).
 `check`, `run`, `test` and `build` never touch the network: they read fledge.lock and the files in deps/ or the
 cache. A dependency of fledge.toml that is not locked and fetched is error FDG0005 at its `use` line, which says to
 run `fledge fetch`.
@@ -36,9 +37,9 @@ A small part of TOML: sections, `key = "text"`, and `key = { k = "v", ... }` on 
 
 ```toml
 [package]
-name = "app"              # lower-case letters, digits, _; starts with a letter; not a keyword
+name = "app"              # lower-case letters, digits, _; starts with a letter; not a keyword or Windows device
 version = "0.1.0"
-capabilities = "net, fs"  # what the package does; shown on add; checked once permissions exist
+capabilities = "net, fs"  # what its code may do outside itself; code that does more does not compile
 
 [dependencies]
 geom = "1.2.0"                                                  # index package, at least 1.2.0
@@ -90,6 +91,55 @@ deps = { vecs = "vecs" }
 instead, for CI). `rev` is the full commit; `dl` says where the files are when that is not `source`: a git
 repository or the download URL of a registry. `id` is the folder name under deps/ and is unique in the lock.
 
+## Capabilities of a package
+
+A package names in `capabilities` what its code does outside itself, with the names of `allow` (`fledge spec
+permissions`): `read`, `write`, `fs` (both), `net`, `process`, `env`, `ffi`, `llm`, `device`. Names only, no values
+such as `net:HOST`. Code of a package that uses something else is error FDG0028, in `check`, `run`, `test` and `build`
+of every program that loads the file. The message has the package, the call and the line to write:
+
+```text
+package `geom` uses `read_file`, which needs `read`, but its fledge.toml does not declare that; its author adds: capabilities = "net, read"
+```
+
+- The package whose code has the call declares it, not the one that calls that package. If A calls B and B reads
+  files, B declares `read`. `fledge add` and `update` print `new_capabilities` (`"geom: read"`) and `all_capabilities`
+  (`"read: geom, vecs"`: what the whole tree may do and which package brings it); fledge.lock has them per package.
+- A function counts where it is written, not where it is called. A closure of your program that reads a file and is
+  handed to a package counts for your program. `let f = fs.list` in a package counts for the package.
+- All code of a loaded file counts: functions that nothing calls, globals, and its `test` blocks; a generic function
+  once it is used.
+- `extern fn`, `link`, and the modules that reach C directly (`c`, `vk`, `com`, `objc`, `js`, ...) need `ffi`. C code can do everything, so read `ffi` (and `process`)
+  as "everything".
+- Your own program is not affected. `allow` lines still limit the program with all its packages (FDG0018).
+- The capabilities in an index entry and in fledge.lock must be those of the package's fledge.toml, else FDG0027.
+- `fledge publish` (also `--dry-run`) checks all files of the package first. `fledge fix` never changes a fetched package.
+
+This checks what an author says against the Fledge code. It shows intent and changes of it: a text library that
+starts to need `net` is visible in an update. It is no sandbox: a package that declares `ffi` or `process` can do all
+that you can.
+
+## Public and internal code
+
+Every item and field of a file is public; a leading `_` means nothing. To keep code to a module or package, put its
+file in a folder named `internal`:
+
+```text
+geom.fdg                    may use internal/core and shapes/round, not shapes/internal/area
+internal/core.fdg           for every file of the package (or program), and for no other
+shapes.fdg                  may use shapes/internal/area
+shapes/round.fdg            may use shapes/internal/area
+shapes/internal/area.fdg    for shapes.fdg and all files in shapes/, at any depth
+```
+
+- A `use` from elsewhere is error FDG0029, in every command, in tests and at a hot reload. With one `internal` inside
+  another the innermost counts. Tests of internal code stand in its file or in a file beside it.
+- Public functions may take and give values of internal types. The caller can keep such a value, read and set its
+  fields, store it and pass it on, also to `json.write`, `snap` and the like; it cannot write the name of the type.
+- Completion, messages and `fledge outline --all` leave out internal files that the main file cannot use.
+- This is for order, not for safety: what a package may do is the matter of capabilities (`fledge spec permissions`).
+- Promises of versions and of 1.0 cover the items that the documentation names, not all that can be reached.
+
 ## Content hash
 
 `sha256-` and the SHA-256 of the lines `HEX  PATH\n`, one per file, sorted by path (bytes), where HEX is the
@@ -99,7 +149,7 @@ Packages may not hold symbolic links, submodules, or paths with `..`, `\` or a l
 
 The hash is checked whenever files are fetched, on every `fetch` for the cache and for deps/, against fledge.lock
 and against the index. A tag moved to other files, a changed mirror or a changed cache is an error
-("hash mismatch"), never used.
+(FDG0026), never used.
 
 ## Cache and offline builds
 
@@ -117,7 +167,7 @@ The index is `FLEDGE_INDEX`, else `[registry] index` of fledge.toml, else the de
 Files of an index:
 
 - `config.json`: `{"api": "https://host/api/v1", "search": "https://host/search.json"}`, both optional. `api` names
-  a registry server that takes publish and yank; without it the index is changed by pull requests.
+  a registry server, on the host of the index, that takes publish and yank; without it the index is changed by pull requests.
 - `packages/NAME.json`, one per package:
 
 ```json
@@ -159,16 +209,53 @@ registry/main.fdg is a registry in Fledge (std http): it serves the same index f
 The server computes the hash from the files itself and refuses an entry with another one. The first token to publish
 a name owns it; only the owner publishes new versions or yanks. Tokens are stored as SHA-256 only.
 
-## Security
+## Threat model
 
-- No install scripts and no build scripts: fetching only stores files. Package code runs only as part of your
-  program, and C files of a package (`link "x.c"`) only compile into it.
-- Every file is pinned by the content hash in fledge.lock, and the commit by its full hash. An index entry pins the
-  hash too, so a moved tag or a changed repository cannot change what a version means.
-- git runs without prompts and hooks; `ext::` and other transport helpers, and URLs starting with `-`, are refused.
-- Names are restricted (above), so a package name cannot be a path. Paths in packages are checked before writing.
-- `capabilities` are declared per package and recorded in the lock; `fledge add` shows them. Enforcement belongs to
-  the permissions work: once it lands, a program can be allowed only the capabilities its packages declare.
+What fledge defends against: an author, index or host that changes what a version means, hides something, or sends
+data made to write files, run commands or leak secrets on the machine that fetches; a package of a look-alike or
+private name; a changed cache. Everything below fails closed: an error with a code, nothing stored, fledge.toml and
+fledge.lock as before.
+
+| Who | Trusted for | Not trusted for |
+|---|---|---|
+| your fledge.toml, fledge.lock, deps/ and program | what the project asks for | well-formed values: each is checked again when read. A change to fledge.lock in a pull request needs the same review as code: whoever can change both lock and hash chooses the code |
+| the index | which repository and hash a name and version has, the first time | changing a version that some fledge.lock or the cache of this index knows; addresses on this machine; names other than its own |
+| git hosts and download servers | nothing but being there | contents: the hash of the lock or index decides. Without an index entry the first fetch decides (trust on first use) |
+| the cache (`~/.fledge`) | nothing | its files are hashed again before every use. It belongs to your user: a program that runs as you can change it, and fledge as well |
+| a package | its own code in your program | anything while it is fetched: nothing of it runs then |
+| environment of the command | `FLEDGE_*`, proxies, ssh and certificates of git | `GIT_DIR` and the like, which a git hook sets: they are cleared |
+
+What is refused:
+
+- FDG0026, contents differ: the same version with other files (moved tag, changed index entry, changed mirror, another
+  index), a changed file in the cache or in deps/, a hash that does not fit. Only a pin of a tag or branch that is no
+  version moves, and only with `fledge update`. A changed cache is fetched again; deps/ is never overwritten by `fetch`.
+- FDG0027, data refused. Addresses: only `https`, `ssh`, `file` and paths (`http` only to this machine itself), no
+  password in them, no control characters, spaces or quotes, no `-` first, no network share (`//host/dir`). Hashes: exactly `sha256-` and 64 lower-case
+  digits, `rev` exactly a full commit; a missing one is an error. Names: the rule above, and no Windows device (`con`,
+  `nul`, `com1`). Files: no links, submodules, special files, `..`, `.git`, `\`, `:`, names that differ only in case,
+  names that Windows changes; at most 20,000 files, 256 MiB, paths of 200 bytes and 32 folders; fledge.toml 1 MiB,
+  an index file 16 MiB, 5,000 versions in one resolution.
+- Names: a package that comes from a host cannot name paths of this machine. A package of one index cannot bring
+  in names of another: a private name is never looked up in the public index by accident. `fledge add` refuses
+  a name that looks like a standard module or a dependency you have (`js0n`, `vect0rs`); `--as NAME` says it is meant.
+- Folders: fledge writes only in its cache and in deps/, never through a link, and `remove` deletes only folders that
+  the lock names. Files are made under another name and moved, so an interrupted or second command leaves no half.
+- git gets its repository by name, no prompts, hooks or templates; your own git settings apply (ssh, proxy, credentials). curl gets no redirect to another protocol. A
+  registry token goes only to the host of the index, over https or to this machine, and follows no redirect.
+- `publish` takes only files that git tracks, so an ignored `.env` stays at home.
+- A package that uses a capability it does not declare does not compile (FDG0028, above).
+- `link "x.c"` and `link "x.js"` in a package name only files of that package (FDG0009); no other line of a package
+  names a file, except `use`. Not checked: what its C files `#include`, also outside the package and its hash.
+- Offline (`--offline`, and `check`, `run`, `test`, `build` always): no network at all; what is missing is an error.
+
+What fledge does not protect against: a package that is harmful within what it declares, above all with `ffi` or
+`process`: capabilities are a check of declared intent, not a sandbox. C code has all your rights, which is why
+fledge does not check what it includes; an author whose account is taken over (hashes pin content, they do not say
+who made it; there are no signatures yet); bugs in git, curl or a C compiler; another program of your user that
+changes the cache between check and compile; names that no rule finds similar. Look at `new_capabilities` of `fledge add` and `update`, and at the code.
+
+tests/package_security.sh tries each of these with local repositories and a local index.
 
 ## Not yet
 

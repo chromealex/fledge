@@ -7,6 +7,10 @@ before 2.0. Features marked experimental may still change in 1.x.
 
 The first stable release. Everything below is new since 0.5; earlier versions are summarised at the end.
 
+### Language
+
+- Fixed: a `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
+
 ### Install
 
 - Prebuilt archives for macOS (arm64, x64), Linux (x64, arm64; glibc 2.34 or newer) and Windows x64 (10 or newer), each with a
@@ -19,6 +23,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 ### Language
 
 - Optional values `T?` and results `T!` / `T!E`: `none`, `if let`, `??`, `?`, `fail`; an unhandled error is FDG1018.
+- Breaking: a leading `_` in a name means nothing, everything in a file is public. Code in a folder `internal` is
+  private to its module or package (FDG0029, `fledge spec packages`): move what `_` kept private there. The C functions and
+  C pointers of the standard modules are no longer open to programs; use the documented functions.
 - Generic functions and structs, compiled once per type they are used with.
 - Function values: `fn` types, named functions and inline functions with captured values.
 - Slices `a[i..j]` of arrays and strings; `insert`, `remove(a, i)` and `find` on arrays.
@@ -35,7 +42,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - FDG2005 warns when a loop with literal bounds takes an `int` sum past 32 bits (fix: `: long`).
 - Experimental (spec/stability.md): module-level `var` and `let` (spec/globals.md); conditional compilation with
   `target.os`, `target.arch`, `feature("x")` and a top-level `if` (spec/conditional.md); contracts `requires`,
-  `ensures` and `invariant` with FDG1028 (spec/contracts.md); capabilities: `allow net:HOST, read:./data` lines,
+  `ensures` and `invariant` with FDG1028, and FDG0024 when one certainly fails (spec/contracts.md); capabilities: `allow net:HOST, read:./data` lines,
   `--allow` and `fledge_allow`, FDG0018 and FDG1027 (spec/permissions.md).
 
 ### Standard modules
@@ -48,7 +55,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - System: fs, process, terminal, c (call C libraries with `extern fn` and `link`).
 - `fs.write` and `fs.append` return a failed write as an error value (`write_file` still stops the program).
 - Experimental: reflect (type ids, field lists, binary encode and decode), prop (property tests with `prop.any(T)`,
-  shrinking, `fledge test --seed` and `--cases`), Vulkan 1.0-1.3 bindings generated from vk.xml.
+  shrinking, `fledge test --seed` and `--cases`), Vulkan 1.0-1.3 bindings generated from vk.xml,
+  and Objective-C on macOS (`objc`): objects (`objc.id`) released by the region that took them, blocks, classes, and
+  generated bindings of Apple frameworks (examples/metal).
 - Data stores and archives: sqlite, postgres, zip, crypto.
 - Network: http client and server (strict parser, timeouts, TLS), websocket, mail, jobs.
 - llm: Anthropic Messages API and OpenAI-compatible chat, with tools, streaming and JSON output.
@@ -61,6 +70,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Release builds keep the runtime as a clang precompiled header in the build cache, and the compiler's version:
   a rebuild after a change is about twice as fast. The first build of a program is as fast as before.
 - `regex`: groups by a bounded backtracker, search from an inner literal: captures 2x, replace 2.5x faster.
+- `json.write` and `json.pretty` build their text in blocks in C, with less memory than before.
+- `json.read` and `json.parse` check and convert each number once instead of three times, and look through texts
+  8 bytes at a time.
 - `terminal`: `progress` and `strip` in C: progress 5x, style 1.3x faster.
 - `math.sin` and `math.cos` are pure for the C compiler (computed once for equal calls): trig 1.4x faster in
   release builds, with the same bits in every mode.
@@ -68,9 +80,21 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - The arena of a thread is one thread-local struct (fewer lookups of thread-local variables on macOS).
 - `link "z"` and other libraries in usual places no longer run pkg-config before `fledge run`: 70 ms less start-up.
 - `image`: PNG reading inflates with the system's zlib (2x faster), JPEG decoding uses stb's NEON code on ARM64
-  (1.3x faster), and PNG files are written by Fledge's own encoder: 5 times as fast as before.
-  **PNG files are about 10% larger than before** (29.8 MB instead of 27.8 MB for a 4000 x 3000 photo), as with
-  the default of Rust's `image` crate, which makes the same trade.
+  (1.3x faster). PNG and JPEG files are decoded straight into the pixels of the image, without a second copy, and
+  JPEG files are written about 2 times as fast.
+- `image`: PNG files are written by Fledge's own encoder. Short trials on the picture decide whether it looks for
+  repeated parts. Photos are written 4 to 10 times as fast as with zlib at level 2, text and user interfaces 2 times,
+  and a noisy picture with stripes 2 times. Files were at most 1.15 times as large in our tests, often smaller
+  (bench/modules/README.md).
+- `crypto.sha256` uses the SHA instructions of ARM64 and x86-64, and hashing copies nothing. `crypto.encrypt`
+  and `decrypt` copy each box once, not three times.
+- `random.f64()` gives **other values for the same seed** than before: it now takes the xoshiro256+ output that
+  the generator's authors advise for doubles. `random.int`, `bits`, `pick` and `shuffle` are unchanged.
+- `config`: quoted texts without escapes are read in one piece; `config.parse_env` of 200,000 variables took
+  650 MB, now about 30. `unicode.codes` makes its array once, in the right size.
+  (bench/modules/README.md). Pictures without transparency are written as RGB, without alpha: photos are about 14%
+  smaller, and `read` gives the same pixels as before.
+- `image.read` and `audio.read` read from pipes too (`/dev/stdin`, a named pipe), with the same results as from a file.
 
 ### Tools
 
@@ -79,6 +103,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   (editors/textmate); see spec/editors.md.
 - Shorter output for agents: `fledge test` lists only failing tests (`--all` lists every one), errors name their
   file only when it is not the main file, repeated errors are folded.
+- Questions about a program, answered in short JSON (experimental, `fledge spec agents`): `fledge context`, `query`, `api`,
+  `impact`, `verify`, `fix --preview`, `spec --json`; `fledge mcp` serves them to agents, reading only unless allowed more.
+- `fledge fix` no longer changes files of fetched packages.
 - `fledge run --interpret` and `test --interpret`: a bytecode interpreter that makes no machine code; also for
   `eval`, `repl` and `watch`.
 - `fledge eval`, `fledge repl` and `fledge watch`.
@@ -90,6 +117,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - `fledge FILE` runs a file, so `#!/usr/bin/env fledge` scripts work.
 - Packages from git (experimental): `fledge add`, `remove`, `update`, `fetch`, `vendor`, `hash`, `publish`, `yank`,
   `search`; fledge.toml and fledge.lock (spec/packages.md).
+  Their checks are much stricter than in earlier versions, with the codes FDG0025 to FDG0027: update before you use packages.
+  A package names in `capabilities` what its code does outside itself (files, network, programs, C); code that does
+  more does not compile (FDG0028).
 - Debugging (experimental): `fledge build -g` for lldb and gdb with formatters for Fledge values, `--trace` lists
   the calls that led to a runtime error, `fledge dap` and a VS Code debugger (spec/debugging.md).
 
@@ -101,6 +131,19 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   freed with their region (spec/memory.md).
 - A value replaced in long-lived data (`m[k] = v` in a loop) is freed when the loop made it.
 - Vector code (NEON, SSE2, AVX2) for text search, base64, hex and regex prefilters; `FLEDGE_NO_ASM=1` turns it off.
+- Built programs drop runtime code they do not use (`-dead_strip`, `--gc-sections`): hello world and fib are about
+  52 KB instead of 180 KB, a program with regex 105 KB instead of 216 KB.
+- Release builds keep the runtime as a clang precompiled header in the build cache, with the compiler's version:
+  a rebuild after a change is about twice as fast.
+- regex: groups by a bounded backtracker and search from an inner literal (captures 2x, replace 2.5x faster).
+- terminal: `progress` and `strip` in C (progress 5x faster); `math.sin` and `math.cos` are computed once for
+  equal calls in release builds (trig 1.4x faster), with the same bits in every mode.
+- Calls of C functions with `str` parameters copy each text once (`fledge run`: 23 -> 9 ns a call); `link` of a
+  library in a usual place no longer runs pkg-config (70 ms less start-up).
+- image: PNG is read with the system's zlib (2x faster), JPEG decoding uses NEON on ARM64 (1.3x faster), and PNG is
+  written by Fledge's own encoder, 5 times as fast as before. **PNG files are larger**: by 7% for a
+  4000 x 3000 picture with noise (29.8 MB instead of 27.8), by 32% for one with repeated patterns (29.3 instead of
+  22.2), the same kind of trade as the default of Rust's `image` crate.
 - Many smaller gains in the fast backend, the runtime (strings, sorting, hashing) and the interpreter.
 
 ### Platforms
@@ -113,10 +156,38 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 ### Fixes
 
 - Release builds call sin and cos by their own names, so results match `fledge run` on macOS.
+- `audio.mix` gave different last bits in `run` and `build --release` on ARM64: the C of the standard modules was built
+  with fused multiply-add in one and without it in the other. Now `a * b + c` has two roundings everywhere.
 - The http server no longer stalls on a large upload after a large answer.
 - Image decoding on Linux x86-64 read the size too early.
 - Many fixes found by the differential fuzzer (JIT, release C, bytecode interpreter must agree) and by the http and
   websocket fuzzers under ASan and UBSan.
+- Programs that send some struct types through `spawn`, channels or a `mutex` no longer end with a false FDG1009 in
+  `run` and `build`: the runtime read the layout of the type past its end.
+- An f32 `const` rounds after each operation, as the same expression does at run time: `16777216.0+1.0+1.0` is
+  16777216.0 in both.
+- `encoding.f64_bits`, `f32_bits`, `f64_le` and the like, and `reflect`, write every NaN with the same bytes; the sign
+  could differ between `run` and `build --release`.
+- Jobs of a `graph` that change an array under another name (`let w = [pos]`, a function that returns its argument)
+  run in order with the other jobs that use it; a job that uses a global variable is FDG0012.
+- A function value given to another thread (`spawn f()`, `http` and `websocket` handlers, `jobs`) takes a copy of what
+  it captured with it. Before, it used the memory of the function that made it, also after that had returned.
+  A change that the copy would hide is FDG0012: the function changes captured data or a global variable, or the data
+  of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`.
+- An `http.Stream`, a `websocket.Socket` and the file of `log` may be used and closed by several tasks at once.
+- Arrays over 4 KB and maps that a loop gets from a call, a field, a channel or a `lock` and then grows no longer stop
+  the program when a task, a part of parallel code or a request ends. A `return` from such a loop frees what it left.
+- A loop around a `parallel for` that stores texts, arrays or structs into its slots keeps them: a later round could
+  overwrite them.
+- Function values that call each other through an array, a map or a struct compile again when the program also starts a
+  task with a function value, and other data of the same type no longer makes a global `let` unreadable for tasks.
+- `main` may wait on a channel for what a `websocket` or `http` handler will send: with `websocket` this was FDG1020
+  (deadlock) until somebody connected.
+- Threads that end (of each `websocket` connection, of an `http` server that stops, of tasks) give back all their
+  memory; a `websocket` server grew by about 17 KB per connection.
+- Windows: the same source gives the same `.exe`, without the time of the build.
+  of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`. A module-level `let` that nothing in
+  the program changes may be read.
 
 ### Upgrading from 0.5
 

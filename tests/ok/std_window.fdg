@@ -36,6 +36,35 @@ test "drawing changes the pixels it should" {
 	assert at(w, 2, 2)==0x123456
 }
 
+test "shapes at the edges are cut off, and leave the rest alone" {
+	for c in [[10, 10, 6], [0, 0, 9], [19, 15, 40], [-3, 8, 5], [10, -4, 4], [10, 30, 3], [12, 9, 0]] {
+		let w = window.offscreen(20, 16)?
+		window.circle(w, c[0], c[1], c[2], 0xFFFFFF)
+		for y in 0..16 {
+			for x in 0..20 {
+				let dx = x-c[0]
+				let dy = y-c[1]
+				assert (at(w, x, y)==0xFFFFFF)==(dx*dx+dy*dy<=c[2]*c[2])
+			}
+		}
+		window.close(w)
+	}
+	// a line that starts or ends outside draws what is inside, like one on a larger window
+	let small = window.offscreen(20, 16)?
+	let large = window.offscreen(60, 48)?
+	for l in [[-7, 3, 30, 12], [5, -9, 12, 25], [2, 2, 17, 9], [18, 14, 1, 0], [3, 15, 3, 0]] {
+		window.line(small, l[0], l[1], l[2], l[3], 0x00FF00)
+		window.line(large, l[0]+20, l[1]+16, l[2]+20, l[3]+16, 0x00FF00)
+	}
+	for y in 0..16 {
+		for x in 0..20 {
+			assert at(small, x, y)==at(large, x+20, y+16)
+		}
+	}
+	window.close(small)
+	window.close(large)
+}
+
 test "text is 6 pixels a letter" {
 	let w = window.offscreen(64, 16)?
 	assert window.text(w, 0, 0, "Hi", 1, 0xFFFFFF)==12
@@ -77,6 +106,32 @@ test "input offscreen: keys, mouse, and frames" {
 	assert window.mouse_down(w, 1)&&!window.clicked(w, 1)&&window.wheel(w)==0
 	window.close(w)
 	assert !window.frame(w)
+}
+
+struct Screen {
+	w: window.Window
+}
+
+test "a closed window has no input, under every name" {
+	for i in 0..1000 {
+		let w = window.offscreen(4, 4)?
+		let same = w
+		let screen = Screen { w: w }
+		let list = copy([w])
+		window.send_key(w, "a", true)
+		window.close(w)
+		window.close(same)
+		window.close(list[0])
+		for c in [w, same, screen.w, list[0]] {
+			window.send_key(c, "a", true)
+			window.send_mouse(c, 3, 2, 1, true)
+			assert !window.down(c, "a")&&!window.pressed(c, "a")&&window.mouse_x(c)==0&&!window.clicked(c, 1)
+			assert !window.frame(c)&&!window.resized(c)
+			assert window.pixel_width(c)==4&&window.native(c).kind==""
+		}
+		window.rect(screen.w, 0, 0, 4, 4, 0xFFFFFF)
+		assert at(w, 3, 3)==0xFFFFFF&&w.width==4
+	}
 }
 
 test "an offscreen window has no native surface; its pixel size is its size" {
