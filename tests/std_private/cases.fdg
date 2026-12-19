@@ -101,6 +101,22 @@ fn csv_at(i: int, n: int) {
 	csv.next(r)
 }
 
+fn rest(s: inflate.Stream) -> str! {
+	var out = ""
+	while true {
+		let part = inflate.next(s)?
+		if part=="" { return out }
+		out += part
+	}
+	return out
+}
+
+fn closed(s: inflate.Stream) -> ! {
+	inflate.close(s)
+	inflate.close(s)
+	if let _ = inflate.next(s) { assert false }
+}
+
 fn streams(k: int) -> ! {
 	if k<38||k>43 { return }
 	let s = inflate.open(inflate.Deflate, 0)?
@@ -110,19 +126,8 @@ fn streams(k: int) -> ! {
 	if k==39 { s._out = [] } // error
 	if k==40 { s._at = 1000000000000 } // error
 	if k==41 { s._at = -1 } // error
-	if k==42 {
-		inflate.close(s)
-		inflate.close(s)
-		if let _ = inflate.next(s) { assert false } // done
-		return
-	}
-	var out = ""
-	while true {
-		let part = inflate.next(s)?
-		if part=="" { break }
-		out += part
-	}
-	assert out=="hello, hello, hello"
+	if k==42 { closed(s)? } // done
+	if k!=42 { assert rest(s)?=="hello, hello, hello" }
 	if k==43 { inflate.close(s) } // done
 }
 
