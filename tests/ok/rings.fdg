@@ -92,3 +92,7 @@ test "several producers and consumers" {
 		assert len(r)==0
 	}
 }
+
+fn main() {
+	print("rings ok")
+}
