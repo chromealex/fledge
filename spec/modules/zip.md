@@ -1,6 +1,6 @@
 # zip: gzip and zip archives
 
-`use zip`. zlib makes gzip and the module `inflate` reads it; archives come from libzip. Data is a `str`, which may hold any byte.
+`use zip`. Fledge's own code makes and reads gzip; archives come from libzip. Data is a `str`, which may hold any byte.
 Every call can fail and returns `T!`; errors start with `zip:`.
 
 | Call | Result |
@@ -41,4 +41,4 @@ fn main() {
 }
 ```
 
-Needs zlib and libzip: macOS `brew install libzip` (zlib is part of macOS), Linux `apt install zlib1g-dev libzip-dev`.
+Needs libzip: macOS `brew install libzip`, Linux `apt install libzip-dev`.
