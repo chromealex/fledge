@@ -87,15 +87,15 @@ All original requirements remain in force. The 24-stage roadmap in this director
 
 - [ ] Compiler semantic parity across JIT, C/AOT, bytecode and interpreter; no known miscompiles or unexplained crashes; regression corpus and deterministic builds.
 - [ ] Memory safety audit: ASan/UBSan/TSan/LSan where supported, lifetime/FFI tests, long-running leak tests.
-- [ ] Concurrency model documented; atomics, races, nested parallelism, cancellation and error propagation tested on 1–128 threads where hardware permits.
-- [ ] Stable C ABI: calling conventions, layout, callbacks, ownership, versioning and C++/Rust/Swift/C# interoperability.
+- [ ] Concurrency model documented; atomics, races, nested parallelism and error propagation tested on 1–128 threads where hardware permits.
+- [ ] C ABI, experimental in 1.0 and stable in 1.1 (the owner, 19 Dec): calling conventions, layout, callbacks, ownership, versioning and C++/Rust/Swift/C# interoperability.
 - [ ] Embedding permissions, FFI bypass tests, VM isolation, host-requested termination and hot reload. No mandatory global memory caps or watchdogs.
 - [ ] Package integrity, lockfiles, offline builds, transitive resolution and malicious archive/path tests. Public registry remains deferred.
 - [ ] Compiler scale: 100k/1M lines, incremental rebuild, cache invalidation, import graphs, generics and LSP latency.
 - [ ] Developer tools: init, doctor, fmt --check, lint, test filtering, coverage, profiling, machine-readable reports and completion; inventory existing implementations first.
 - [ ] AI-native tooling: context, query, api, impact, verify, fix preview, spec JSON, explain, MCP and AGENTS.md.
-- [ ] AI benchmark: tokens, first-pass success, repair iterations, elapsed time, API hallucinations, cost and regressions versus Rust, Go, Python, TypeScript, C++ and Zig.
-- [ ] AIVERSE integration demo (not full port): 1M ECS entities, 10k scripts, jobs, SIMD, networking, serialization, hot reload, native callbacks, debugger, 3D scenes on Metal/Vulkan/D3D12 and 1040 shader blocks.
+- Moved to 1.x (the owner, 19 Dec): AI benchmark: tokens, first-pass success, repair iterations, elapsed time, API hallucinations, cost and regressions versus Rust, Go, Python, TypeScript, C++ and Zig.
+- Moved to 1.x (the owner, 19 Dec): AIVERSE integration demo (not full port): 1M ECS entities, 10k scripts, jobs, SIMD, networking, serialization, hot reload, native callbacks, debugger, 3D scenes on Metal/Vulkan/D3D12 and 1040 shader blocks.
 - [ ] Platform acceptance: macOS arm64/x64, Linux arm64/x64, Windows x64; iOS/Android arm64 and WebAssembly cross-build and runtime; graphics where applicable.
 - [ ] Performance: cold start, p99 latency, allocator, scaling, energy where measurable, shader compilation, incremental build; equivalent semantics and reproducible measurements.
 - [ ] Release artifacts verified on clean machines, signed/notarized macOS, checksums, docs, compatibility policy, final readiness report and owner approval.
@@ -111,3 +111,4 @@ Every stage requires implementation, tests, commit and handoff documenting archi
 - [ ] Own gzip/deflate decompressor: fuzzed against zlib, measured on ARM (claude/inflate).
 - [ ] Privacy through `internal/` folders; a leading `_` has no meaning (claude/merge-rev2).
 - [ ] PNG writing picks stronger compression for patterned images, if it costs little time (claude/win-media).
+- Moved to 1.1 (the owner, 19 Dec): cancelling running tasks in threads.
