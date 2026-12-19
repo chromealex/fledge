@@ -80,7 +80,8 @@ def sh(c):
         sys.exit(f"{' '.join(c)}\n{r.stdout}{r.stderr}")
     return time.perf_counter() - t, r.stdout.strip()
 
-# Starts a program and writes its time in seconds and its peak resident memory in KB to a file. It is this small
+# Starts a program and writes its time in seconds, its peak resident memory in KB and the energy its threads took
+# from the CPU in joules (macOS, as its kernel counts it per process; elsewhere 0) to a file. It is this small
 # because a new process counts the memory of the one that started it, until it loads its own program.
 LAUNCH = os.path.join(TMP, "launch")
 open(LAUNCH + ".c", "w").write("""
@@ -89,35 +90,45 @@ open(LAUNCH + ".c", "w").write("""
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <libproc.h>
+#endif
 int main(int argc, char **argv) {
     struct timespec a, b;
     struct rusage r;
     int status;
+    double joules = 0;
     clock_gettime(CLOCK_MONOTONIC, &a);
     pid_t p = fork();
     if (p == 0) { execv(argv[2], argv + 2); _exit(127); }
+#if defined(__APPLE__) && defined(RUSAGE_INFO_V6)
+    siginfo_t si;
+    struct rusage_info_v6 e;
+    waitid(P_PID, (id_t)p, &si, WEXITED | WNOWAIT); // the counters of an ended process stay until wait4
+    if (proc_pid_rusage(p, RUSAGE_INFO_V6, (rusage_info_t *)&e) == 0) joules = (double)e.ri_energy_nj * 1e-9;
+#endif
     wait4(p, &status, 0, &r);
     clock_gettime(CLOCK_MONOTONIC, &b);
     FILE *f = fopen(argv[1], "w");
 #ifdef __APPLE__
     r.ru_maxrss /= 1024; // bytes on macOS, KB elsewhere
 #endif
-    fprintf(f, "%.6f %ld\\n", (b.tv_sec - a.tv_sec) + (b.tv_nsec - a.tv_nsec) * 1e-9, r.ru_maxrss);
+    fprintf(f, "%.6f %ld %.6f\\n", (b.tv_sec - a.tv_sec) + (b.tv_nsec - a.tv_nsec) * 1e-9, r.ru_maxrss, joules);
     fclose(f);
     return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
 }""")
 sh(["cc", "-O2", LAUNCH + ".c", "-o", LAUNCH])
 
 def run(exe, threads=None):
-    """seconds, peak memory in KB, output; exe is a path or a command list"""
+    """seconds, peak memory in KB, joules, output; exe is a path or a command list"""
     env = {**os.environ, **({"FLEDGE_THREADS": threads} if threads else {})}
     exe = [shutil.which(exe[0]) or exe[0], *exe[1:]] if isinstance(exe, list) else [exe]
     native.check(exe)
     r = subprocess.run([LAUNCH, LAUNCH + ".out", *exe], capture_output=True, text=True, env=env)
     if r.returncode:
         sys.exit(f"{exe}: exit code {r.returncode}\n{r.stderr}")
-    t, kb = open(LAUNCH + ".out").read().split()
-    return float(t), int(kb), r.stdout.strip()
+    t, kb, joules = open(LAUNCH + ".out").read().split()
+    return float(t), int(kb), float(joules), r.stdout.strip()
 
 import native
 from marks import LEGEND, mark_row  # 🟢 best and 🔴 worst value of each row
@@ -221,7 +232,7 @@ def scripting():
         t, kb, out = {}, {}, {}
         for _ in range(runs):        # interleaved, so slow moments hit everyone
             for k, (c, e) in rts.items():
-                s, m, o = run([*c, os.path.join(HERE, b, f"{b}.{e}")])
+                s, m, _, o = run([*c, os.path.join(HERE, b, f"{b}.{e}")])
                 t.setdefault(k, []).append(s)
                 kb.setdefault(k, []).append(m)
                 out[k] = o
@@ -242,10 +253,10 @@ if SCRIPTING:
     scripting()
     sys.exit()
 
-times, memory, sizes, spreads = [], [], [], {}
+times, memory, sizes, spreads, energy, espreads = [], [], [], {}, [], {}
 PICK = [a for a in ARGS if a in BENCH]  # bench/run.py 5 sort text: only these programs (and no build times)
 for b in [] if BUILD_ONLY else PICK or BENCH:
-    src, exe, out, t, kb = os.path.join(HERE, b, b), {}, {}, {}, {}
+    src, exe, out, t, kb, jl = os.path.join(HERE, b, b), {}, {}, {}, {}, {}
     for lang in cmds("", ""):
         x = os.path.join(TMP, b + lang.replace(" ", ""))
         if lang in ASM_SRC and not ({"ASM x86": ASM_X86}.get(lang, ASM_ARM) and os.path.exists(src + ASM_SRC[lang])):
@@ -262,21 +273,27 @@ for b in [] if BUILD_ONLY else PICK or BENCH:
             exe[lang], lsize[lang] = built.cmd, built.size
     for _ in range(RUNS):            # interleaved, so slow moments hit everyone
         for lang in [*exe, ONE]:
-            s, m, o = run(exe[lang], None) if lang != ONE else run(exe["fledge --release"], "1")
+            s, m, j, o = run(exe[lang], None) if lang != ONE else run(exe["fledge --release"], "1")
             t.setdefault(lang, []).append(s)
             kb.setdefault(lang, []).append(m)
+            jl.setdefault(lang, []).append(j)
             out[lang] = o
     if len(set(out.values())) != 1:
         sys.exit(f"{b}: outputs differ: {out}")
     spread = {k: noise(v) for k, v in t.items()}
+    espread = {k: noise(v) for k, v in jl.items()}
+    jl = {k: STAT(v) for k, v in jl.items()}
     t = {k: STAT(v) for k, v in t.items()}
     kb = {k: STAT(v) for k, v in kb.items()}
     size = {k: lsize[k] if k in lsize else os.path.getsize(x) for k, x in exe.items()}
     best = min(["c clang", "c gcc"], key=t.get)
     print(f"{b}: C with clang {t['c clang']:.3g} s, with gcc {t['c gcc']:.3g} s", file=sys.stderr, flush=True)
-    for d in (t, kb, size):
+    for d in (t, kb, size, jl):
         d["c"] = d[best]
     spread["c"] = spread[best]
+    espread["c"] = espread[best]
+    energy.append((b, jl))
+    espreads[b] = espread
     times.append((b, t))
     spreads[b] = spread
     memory.append((b, kb))
@@ -285,8 +302,13 @@ if not BUILD_ONLY:
     table(f"Run time, seconds ({STAT_NAME} of {RUNS})", times, COLS, 1, spreads, "run-time", " s")
     table("Peak memory, MB", memory, COLS, 1 / 1024, chart="memory", unit_name=" MB")
     table("Size of the built program, KB", sizes, [c for c in COLS if c != ONE], 1 / 1024, chart="size", unit_name=" KB")
+HAS_ENERGY = any(v for _, r in energy for v in r.values())
+if HAS_ENERGY:
+    table(f"CPU energy, joules ({STAT_NAME} of {RUNS})", energy, COLS, 1, espreads, "energy", " J")
 if not BUILD_ONLY and LANGS:  # the same runs, Fledge next to the other major compiled languages
     table(f"Other languages: run time, seconds ({STAT_NAME} of {RUNS})", times, REF + LANGS, 1, spreads, "langs-run-time", " s")
+    if HAS_ENERGY:
+        table(f"Other languages: CPU energy, joules ({STAT_NAME} of {RUNS})", energy, REF + LANGS, 1, espreads, "langs-energy", " J")
     table("Other languages: peak memory, MB", memory, REF + LANGS, 1 / 1024, chart="langs-memory", unit_name=" MB")
     table("Other languages: size of the built program, KB (C# and Java/Kotlin: without the runtime)", sizes, REF + LANGS, 1 / 1024, chart="langs-size", unit_name=" KB")
 

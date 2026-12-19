@@ -117,7 +117,9 @@ def start():
     name = "-".join([os.environ.get("BENCH_STEP", "x").replace(":", "-"), os.path.basename(os.path.dirname(os.path.abspath(sys.argv[0]))), os.path.basename(sys.argv[0])])
     page = os.path.join(ROOT, name + ".json")
     os.makedirs(ROOT, exist_ok=True)
-    if PHASE == "measure" and os.path.exists(page):
+    if PHASE == "measure" and not os.path.exists(page):
+        return  # nothing was built for it
+    if PHASE == "measure":
         with open(page, encoding="utf-8") as f:
             old = json.load(f)
         # what the harness deleted itself ("") was only a step on the way; everything else has to be the same file

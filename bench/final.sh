@@ -47,7 +47,7 @@ suites="clbg plb2 kostya hanabi awfy"
 tasks=$(for s in $suites; do (cd "bench/public/$s" && "$py" -I -c 'import sys; s = sys.argv[1]; sys.argv = ["x"]; sys.path[:0] = [".", ".."]; import bench; print(*[f"public:{s}:{t}" for t in bench.TASKS])' "$s"); done | tr ' ' '\n' | grep -v '^public:kostya:bf-mandel$')  # 45 minutes: see its README.md
 # first what README.md shows, then the rest
 steps="core scripting $(for w in $workloads; do echo "parallel:$w"; done) $(for p in $programs; do echo "compile:$p"; done) shaders real-shaders
-flagship jobs scale $(for m in $modules; do echo "modules:$m"; done) threads generics f32 embed parallel:http $tasks public:techempower $(for u in $untuned; do echo "untuned:$u"; done)"
+flagship jobs scale $(for m in $modules; do echo "modules:$m"; done) threads values interfaces generics f32 embed parallel:http $tasks public:techempower $(for u in $untuned; do echo "untuned:$u"; done)"
 [ -n "$list" ] && { printf '%s\n' $steps; exit 0; }
 [ -n "$commit" ] || { echo "final: which commit? bench/final.sh COMMIT" >&2; exit 2; }
 full=$(git rev-parse --verify -q "$commit^{commit}") || { echo "final: no commit $commit" >&2; exit 3; }
@@ -82,7 +82,7 @@ with_numpy() {
 
 measure() {
     case $step in
-        core | scripting | threads | flagship | shaders | generics | f32 | modules:*) reproduce "$step" --write --save ;;
+        core | scripting | threads | values | interfaces | flagship | shaders | generics | f32 | modules:*) reproduce "$step" --write --save ;;
         parallel:http) for t in compiled scripting; do "$py" bench/parallel/bench.py measure http --table $t --runs 2 || return 1; done ;;
         parallel:*) "$py" bench/parallel/bench.py measure "${step#*:}" ;;
         compile:*) "$py" bench/compile.py "${step#*:}" ;;
@@ -98,7 +98,7 @@ measure() {
 
 build() {  # one harness, with one repetition; the same folders as in measure, so that the commands are the same
     case $1 in
-        core | scripting | threads | modules:*) reproduce "$1" --runs 1 --allow-mismatch ;;
+        core | scripting | threads | values | modules:*) reproduce "$1" --runs 1 --allow-mismatch ;;
         jobs) "$py" bench/jobs/bench.py 1 > "$out/logs/build-$name.md" ;;
         parallel) "$py" bench/parallel/bench.py build ;;
         http) "$py" bench/parallel/bench.py build http && "$py" -c 'import sys; sys.path.insert(0, "bench"); import builds; builds.seal("target/parallel")' ;;
@@ -148,7 +148,7 @@ mkdir -p "$out/built" "$out/builds"
 for s in $steps; do
     want "$s" && ! done_ "$s" || continue
     case $s in
-        core | scripting | jobs | threads | modules:*) echo "$s" ;;
+        core | scripting | jobs | threads | values | modules:*) echo "$s" ;;
         parallel:http) echo http ;;
         parallel:*) echo parallel ;;
         public:*) s=${s#*:}; echo "public:${s%%:*}" ;;

@@ -653,12 +653,15 @@ impl Files {
         let (list, bits) = k.caps.get(id).cloned().unwrap_or_default();
         Some((id.to_string(), k.pkgs.get(id).map_or(id, |p| p.1.as_str()).to_string(), list, bits))
     }
-    /// A contract clause that certainly fails when `prog`, made from these files, runs: src/refute.rs.
-    pub fn refuted(&self, prog: &Prog) -> Option<Diag> {
-        if self.contracts == 0 {
-            return None;
-        }
-        crate::refute::refute(prog, &|s| !self.all[self.at(s.s)].std)
+    /// What certainly goes wrong when `prog`, made from these files, runs: indexes that are always out of range
+    /// (src/bounds.rs), or else a contract clause that always fails (src/refute.rs).
+    /// Loops that go past the end in their last round (FDG2006) go to the warnings.
+    pub fn certain(&mut self, prog: &Prog) -> Vec<Diag> {
+        let home = |s: Span| Some(&self.all[self.at(s.s)]).filter(|f| !f.std).map(|f| f.line);
+        let (errs, warns) = crate::bounds::out_of_range(prog, &home);
+        let errs = if errs.is_empty() && self.contracts != 0 { crate::refute::refute(prog, &|s| home(s).is_some()).into_iter().collect() } else { errs };
+        self.warns.extend(warns);
+        errs
     }
     /// Number of the file that has this place.
     pub fn at(&self, offset: usize) -> usize {
@@ -712,7 +715,7 @@ impl Files {
     pub fn checked(&mut self) -> Result<Prog, Vec<Diag>> {
         let mut prog = self.check_all()?;
         // the errors of `@export` and `@c` (src/export.rs) depend on which structs are values
-        if !self.gpu && prog.attrs.iter().any(|a| a.name == "export" || a.name == "c") {
+        if !self.gpu && (prog.attrs.iter().any(|a| a.name == "export" || a.name == "c") || crate::conc::lowers(&prog)) {
             return self.prepare(prog);
         }
         self.other_mains(&mut prog);
@@ -756,13 +759,13 @@ impl Files {
         let (mut prog, mut errs, mut needs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs, needs) };
         // `json.read(T, text)` has the type T! only once the made file names it, so errors may come from that;
         // check again with the made file. Its readers can show that more are needed: `json.write(json.read(..)?)`.
-        let mut all = vec![];
+        // Every round names all that it needs, with the numbers that its types have in that round.
+        let mut made = HashSet::new();
         for _ in 0..8 {
-            if needs.is_empty() {
+            if needs.iter().filter(|n| made.insert(n.func.clone())).count() == 0 {
                 break;
             }
-            all.extend(needs);
-            (prog, errs, needs) = self.derive(&prog, &all)?;
+            (prog, errs, needs) = self.derive(&prog, &needs)?;
         }
         // warnings of the checker, once each, and not in the standard modules
         let mut warns: Vec<Diag> = errs.extract_if(.., |d| d.code.starts_with("FDG2")).filter(|d| !self.all[self.at(d.span.s)].std).collect();
