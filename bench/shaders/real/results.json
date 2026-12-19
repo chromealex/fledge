@@ -5,7 +5,7 @@
 [
 "deferred",
 {
-"fledge": 401,
+"fledge": 423,
 "slang": 409,
 "rust-gpu": 588,
 "original": 513,
@@ -33,7 +33,7 @@
 [
 "gltf_pbr",
 {
-"fledge": 1722,
+"fledge": 1727,
 "slang": 1681,
 "rust-gpu": 2287,
 "original": 3319
@@ -136,7 +136,7 @@
 [
 "deferred",
 {
-"fledge": 43,
+"fledge": 44,
 "slang": 43,
 "rust-gpu": 57,
 "original": 61,
