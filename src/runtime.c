@@ -6248,7 +6248,7 @@ static void tn_lib_retire(void) {
     while (tn_bigs && tn_after(tn_bigs, m)) {
         tn_bigrec *r = tn_bigs;
         tn_bigs = r->next;
-        if (r->size < 0 && r->size != TN_LOAN) tn_lib_bury(r->owner, (size_t)-r->size, (size_t)-r->size, 2);
+        if (r->size < 0 && r->size > TN_POOL) tn_lib_bury(r->owner, (size_t)-r->size, (size_t)-r->size, 2);
         else if (r->size > 0 && (size_t)((tn_arr *)r->owner)->cap * (size_t)r->size > TN_SMALL) {
             tn_arr *a = r->owner;
             tn_lib_bury(a->p, (size_t)a->cap * (size_t)r->size, (size_t)a->cap * (size_t)r->size, 2);
