@@ -83,6 +83,7 @@ static int try(const char *name, void (*f)(void *), const char *want) {
     }
     if (tn_sides != sides) fail(name, "the thread is in another loop after the error", 0);
     if (tn_copies) fail(name, "a copy still runs", 0);
+    if (tn_left.chunk || tn_left.bigs || tn_left_blocks) fail(name, "what the copy left is still there after the error is caught", 0);
     free(e);
     tn_unlock_to(0);
     if (mx) mx->held = 0;

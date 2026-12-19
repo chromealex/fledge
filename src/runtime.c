@@ -739,6 +739,9 @@ static void tn_stack_again(void) { if (tn_over && _resetstkoflw()) tn_over = 0; 
 #else
 #define tn_stack_again() ((void)0)
 #endif
+static void tn_left_free(void);
+// first in every place that a runtime error jumps to: frees what a copy left that a stack overflow ended, too
+static void tn_caught(void) { tn_stack_again(); tn_left_free(); }
 #ifdef __wasi__ // wasm has no signals: a stack overflow there is a trap of the engine
 #define tn_stack_note() ((void)0)
 #else
@@ -1111,7 +1114,7 @@ TN const char *tn_try(void (*f)(void)) {
     if (sigsetjmp(tn_jmp, 1) == 0) f(); else { r = tn_err; tn_unlock_to(0); tn_sides_back(0); } // the mask too: a stack overflow jumps out of the SIGSEGV handler
     tn_catching = 0;
     tn_tr_n = 0;
-    tn_stack_again();
+    tn_caught();
     fflush(stderr);
     return r;
 }
@@ -1130,7 +1133,7 @@ TN const char *tn_catch(void (*f)(void)) {
     if (was) memcpy(outer, tn_jmp, sizeof outer);
     tn_catching = 1;
     const char *volatile r = 0;
-    if (sigsetjmp(tn_jmp, 0) == 0) f(); else { tn_stack_again(); r = tn_err; if (!was) tn_unlock_to(0); tn_sides_back(sides); }
+    if (sigsetjmp(tn_jmp, 0) == 0) f(); else { tn_caught(); r = tn_err; if (!was) tn_unlock_to(0); tn_sides_back(sides); }
     tn_catching = was;
     tn_tr_n = calls;
     if (was) memcpy(tn_jmp, outer, sizeof outer);
@@ -3000,7 +3003,7 @@ static void tn_part_run(int p) {
             q->f(q->ctx, i, e - i < q->grain ? e : i + q->grain, &q->acc[p], q->lo[p]);
             if (q->mode & TN_PAR_FIRST && q->acc[p]) { cut = 1; break; }
         }
-    } else { tn_stack_again(); cut = 1; bad = 1; tn_sides_back(sides); }
+    } else { tn_caught(); cut = 1; bad = 1; tn_sides_back(sides); }
     tn_part = 0;
     pthread_mutex_lock(&q->lock);
     q->ready[p] = 1;
@@ -3126,7 +3129,7 @@ __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t siz
         int64_t step = cost ? 200000 / cost + 1 : 1, start = tn_now(), t;
         jmp_buf j;
         void *volatile sides = tn_sides_now();
-        if (setjmp(j)) { tn_stack_again(); tn_part = 0; tn_sides_back(sides); return 0; }
+        if (setjmp(j)) { tn_caught(); tn_part = 0; tn_sides_back(sides); return 0; }
         tn_part = &j;
         do {
             int64_t to = n - at < step ? n : at + step;
@@ -4408,7 +4411,7 @@ TN const char *tn_guarded(void (*f)(void *), void *arg) {
     sigjmp_buf j, *volatile before = tn_guard;
     void *volatile sides = tn_sides_now();
     tn_doing w = {{0}, {0}}, *volatile outer = tn_doing_now, *volatile mine = &w;
-    if (sigsetjmp(j, 0)) { tn_guard = before; tn_stack_again(); tn_sides_back(sides); tn_doing_now = outer; tn_work_end(mine); return tn_err; }
+    if (sigsetjmp(j, 0)) { tn_guard = before; tn_caught(); tn_sides_back(sides); tn_doing_now = outer; tn_work_end(mine); return tn_err; }
     tn_guard = &j;
     tn_doing_now = &w;
     f(arg);
@@ -4864,7 +4867,7 @@ static void tn_arena_free(tn_arena *a) {
     memset(a, 0, sizeof *a);
 }
 // What copies left that a stack overflow ended: their memory, and blocks of malloc, each with the address of the next.
-// The next copy of the thread frees it, or the end of the thread.
+// The place that catches the error frees it (tn_caught): the handler of the overflow cannot, as free may hang there.
 TN_VAR __thread tn_arena tn_left;
 TN_VAR __thread void *tn_left_blocks;
 static void tn_left_free(void) {
@@ -5034,7 +5037,7 @@ static void tn_desc_done(tn_desc *d) {
 // What a copy holds, for an error in it (the value is too deep, no memory): the arena of the thread while the copy fills
 // another one, an arena to free, the descriptor, its memo, a block of malloc. All but `up` may be null.
 typedef struct tn_copy { const tn_arena *own; tn_arena *from; tn_desc *d; tn_memo *memo; void *block; struct tn_copy *up; } tn_copy;
-#define TN_COPY(...) tn_copy copy_ = { __VA_ARGS__, .up = tn_copies }; if (__builtin_expect(tn_left.chunk != 0 || tn_left_blocks, 0)) tn_left_free(); tn_copies = &copy_
+#define TN_COPY(...) tn_copy copy_ = { __VA_ARGS__, .up = tn_copies }; tn_copies = &copy_
 #define TN_COPIED() (tn_copies = copy_.up)
 static void tn_leave_arena(tn_arena *a) {
     tn_chunk **c = &a->chunk;
@@ -5390,7 +5393,7 @@ static char *tn_run_guarded(void *cl, int n, int64_t a, int64_t b, int64_t c) {
     // then has to use the guard before this one, not a jump buffer with what an earlier call left there
     if (sigsetjmp(j, 0)) {
         tn_guard = before;
-        tn_stack_again();
+        tn_caught();
         tn_unlock_to(held);
         tn_sides_back(sides);
         char *e = strdup(tn_err);
@@ -5716,7 +5719,7 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
         sigjmp_buf j, *volatile before = tn_guard;
         void *volatile sides = tn_sides_now();
         if (sigsetjmp(j, 0) == 0) { tn_guard = &j; tn_group_run(&g); }
-        else { tn_stack_again(); err = strdup(tn_err); bad = *(volatile int64_t *)&g.stop; tn_sides_back(sides); } // g changed after sigsetjmp
+        else { tn_caught(); err = strdup(tn_err); bad = *(volatile int64_t *)&g.stop; tn_sides_back(sides); } // g changed after sigsetjmp
         tn_guard = before;
     }
     if (!err) return;
@@ -5754,7 +5757,7 @@ static char *tn_task_keeps(tn_task *t, tn_desc *d, const tn_arr *out) {
     tn_arena_get(&task);
     if (sigsetjmp(j, 0)) {
         tn_guard = before;
-        tn_stack_again();
+        tn_caught();
         char *e = strdup(tn_err);
         if (!e) tn_panic(10, 0, 0, 0);
         return e;
@@ -6239,7 +6242,7 @@ static tn_arr *tn_freeze(tn_arr *x, const tn_str *desc) {
         pthread_mutex_lock(&tn_fz_mu);
         if (sigsetjmp(j, 0)) {
             tn_guard = before; tn_part = part;
-            tn_stack_again();
+            tn_caught();
             tn_sides_back(sides);
             pthread_mutex_unlock(&tn_fz_mu);
             tn_desc_done(&d);
