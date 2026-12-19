@@ -93,7 +93,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         next: (0, String::new()),
         sure: Sure::new(),
         proven: false,
-        jam: dbg.is_none() && std::env::var_os("FLEDGE_NO_JAM").is_none_or(|v| v.is_empty() || v == "0"),
+        jam: crate::jam::ON && dbg.is_none() && std::env::var_os("FLEDGE_NO_JAM").is_none_or(|v| v.is_empty() || v == "0"),
         unchecked: HashSet::new(),
         tidy: None,
         found: None,

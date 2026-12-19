@@ -17,11 +17,15 @@
 //! - `jam` writes C that tests the facts at run time, before the first of the rounds. A test changes nothing and
 //!   covers all indexes of these rounds, so errors come only from the original loop, which stays for the last
 //!   rounds and for a failed test.
-//! Off in debug builds, and with FLEDGE_NO_JAM=1 in the environment of the compiler. See spec/tools.md.
+//! Off in debug builds, with FLEDGE_NO_JAM=1 in the environment of the compiler, and with ON = false. See spec/tools.md.
 use crate::ast::*;
 use crate::cgen::C;
 use crate::fast::{exprs, parts, var, Sure};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+/// false: no program gets jammed loops (the quick way out if the pass is found to be wrong)
+/// tests/jam.sh then fails where it counts jammed loops: say so there in the same commit
+pub const ON: bool = true;
 
 /// The fewest rounds of the innermost loop for which the test before it is worth its time.
 const INNER: i64 = 8;
