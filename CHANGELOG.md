@@ -101,6 +101,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   websocket fuzzers under ASan and UBSan.
 - Programs that send some struct types through `spawn`, channels or a `mutex` no longer end with a false FDG1009 in
   `run` and `build`: the runtime read the layout of the type past its end.
+- An f32 `const` rounds after each operation, as the same expression does at run time: `16777216.0+1.0+1.0` is
   16777216.0 in both.
 
 ### Upgrading from 0.5

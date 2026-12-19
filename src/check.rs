@@ -4611,8 +4611,15 @@ fn fit(v: i128, ty: &Ty) -> Result<i128, &'static str> {
         _ => Ok(v), // an i128 or the bits of a u128
     }
 }
-/// The value of a checked constant, computed exactly as at run time.
+/// The value of a checked constant, computed exactly as at run time: an f32 is rounded after each operation. (f64 has
+/// more than twice the digits of f32, so rounding the f64 result gives the f32 result.)
 fn fold(e: &Expr) -> Result<EK, &'static str> {
+    Ok(match fold_wide(e)? {
+        EK::Float(v) if e.ty == Ty::F32 => EK::Float(v as f32 as f64),
+        k => k,
+    })
+}
+fn fold_wide(e: &Expr) -> Result<EK, &'static str> {
     let (op, l, r) = match &e.k {
         EK::Widen(x) => return fold(x),
         EK::Inv(x) => {
