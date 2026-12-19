@@ -105,6 +105,9 @@ fn conditions(a: int, b: int, f: f64, p: Point) {
 	}
 	p.x = p.x // FDG2105
 	p.x = p.y
+	var v = vec2(2.0, 3.0)
+	v *= v
+	print(v.x)
 	let n = len(args())
 	if n>=0 { // FDG2106
 		print("always")

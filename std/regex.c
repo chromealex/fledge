@@ -1556,9 +1556,10 @@ static _Thread_local int64_t *rx_out;
 static _Thread_local size_t rx_outn, rx_outcap;
 
 static int rx_keep(const long *caps, int k) {
+    if (k < 0 || (size_t)k > SIZE_MAX / sizeof *rx_out - rx_outn) return 0;
     if (rx_outn + (size_t)k > rx_outcap) {
-        size_t cap = rx_outcap ? rx_outcap * 2 : 256;
-        while (cap < rx_outn + (size_t)k) cap *= 2;
+        size_t cap = rx_outcap ? rx_outcap : 256;
+        while (cap < rx_outn + (size_t)k) cap = cap > SIZE_MAX / sizeof *rx_out / 2 ? rx_outn + (size_t)k : cap * 2;
         int64_t *o = realloc(rx_out, sizeof *o * cap);
         if (!o) return 0;
         rx_out = o; rx_outcap = cap;

@@ -47,8 +47,12 @@ hasnt "$out" topsecret "doctor values"
 printf '[package]\nname = "a"\nversion = "0.1.0"\n\n[dependencies]\ngeom = { git = "https://ann:hunter2@example.invalid/geom.git", version = "1.0.0" }\n' > fledge.toml
 out=$("$fledge" doctor); [ $? = 1 ] || fail "doctor with a missing package: $out"
 has "$out" '"name":"package","status":"missing"' "doctor: package"
-has "$out" 'fledge fetch' "doctor: package"
+has "$out" FDG0027 "doctor: a password in a URL"
 hasnt "$out" hunter2 "doctor: password"
+printf '[package]\nname = "a"\nversion = "0.1.0"\n\n[dependencies]\ngeom = { git = "https://example.invalid/geom.git", version = "1.0.0" }\n' > fledge.toml
+out=$("$fledge" doctor); [ $? = 1 ] || fail "doctor with a package to fetch: $out"
+has "$out" '"name":"package","status":"missing"' "doctor: package to fetch"
+has "$out" 'fledge fetch' "doctor: package to fetch"
 has "$("$fledge" doctor --text)" 'c-compiler' "doctor --text"
 if [ -z "$win" ]; then
     out=$(PATH="$tmp/none" "$fledge" doctor); [ $? = 1 ] || fail "doctor without PATH"

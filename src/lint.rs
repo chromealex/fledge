@@ -263,7 +263,10 @@ fn checked(files: &Files, p: &Prog, out: &mut Vec<Diag>) {
             let Node::Stmt(s) = x else { return };
             match &s.k {
                 SK::Expr(e) => wasted(files, e, out),
-                SK::Assign(l, None, r) if l.is_simple() && same(files, l, r) => {
+                // the checker turns `v *= v` of vectors into an assignment without an operator
+                SK::Assign(l, None, r)
+                    if l.is_simple() && files.src[l.sp.e..].trim_start().starts_with('=') && same(files, l, r) =>
+                {
                     out.push(Diag::new("FDG2105", s.sp, format!("`{}` is assigned to itself", files.src[l.sp.s..l.sp.e].trim())));
                 }
                 SK::If(c, _, other) => {

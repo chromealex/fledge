@@ -84,7 +84,7 @@ pub fn lower(p: &mut Prog, at: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &st
             Some((m, n)) => (uses(file, m), n),
             None => (Some(file), im.iface.as_str()),
         };
-        let found = f.and_then(|f| p.ifaces.iter().position(|i| i.name == n && at(i.sp.s) == f && (f == file || !n.starts_with('_'))));
+        let found = f.and_then(|f| p.ifaces.iter().position(|i| i.name == n && at(i.sp.s) == f));
         let shown = crate::parser::show_ty(&im.ty);
         match found {
             None => {
