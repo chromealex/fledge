@@ -35,7 +35,7 @@ def shown(job, name):
 def plan(event, ref, message, systems):
     """The shown names of the jobs that run, by job of ci.yml"""
     started = event == "workflow_dispatch"
-    if ref == "refs/heads/main":
+    if ref == "refs/heads/claude/ci-jobs-probe":
         on = {"linux", "windows", "macos"}
     elif started and systems not in ("", "all"):
         on = {systems}
@@ -59,7 +59,7 @@ def complete(p, had):
 
 
 def test():
-    main, branch = "refs/heads/main", "refs/heads/claude/x"
+    main, branch = "refs/heads/claude/ci-jobs-probe", "refs/heads/claude/x"
     oldest = ["oldest macOS arm64", "oldest macOS x86-64"]
     for s in "", "all", "linux", "windows", "macos":
         assert left_out(plan("workflow_dispatch", main, "", s)) == [], "main is always whole"
