@@ -212,7 +212,9 @@ def run(a):
             time.sleep(5)
             pauser = start("quiet", pauser.args[1:])
         step, turn = time.time() - turn, time.time()
-        if quiet.held():  # stopped for a benchmark: not a worker without progress
+        # stopped for a benchmark: not a worker without progress. After a long step too: this process waited for its own
+        # `ps`, which was stopped as well, or the machine slept
+        if quiet.held() or step > 15:
             moved = {k: (c, t + step) for k, (c, t) in moved.items()}
         for n, p in list(procs.items()):
             if p.poll() is None:
