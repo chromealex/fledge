@@ -61,10 +61,10 @@
 - [ ] **Program and source size** (bench/LOSSES.md: 100 size rows), with the same rules.
 - [ ] **Full Metal**: Objective-C interop on x86-64 macOS too, automatic ownership (no manual retain/release),
       selector calls as fast as Objective-C.
-- [ ] **All AIVERSE shaders**: all 1,040 blocks (f16, ray queries, mesh shaders; also automatic mip level, arrays in
-      uniform and storage structs, fragment depth, gradients and bias, texture tables, pointers in buffers, GPU-encoded
-      draws). On 19 Dec 1,028 are covered; texture tables (7),
-      pointers in buffers (3) and GPU-encoded draws (2) are missing.
+- [ ] **All AIVERSE shaders**: every feature that their 1,039 blocks need (f16, ray queries, mesh shaders, automatic mip
+      level, arrays in structs, depth output), except the five blocks that pass addresses in buffers or encode draws.
+      1,027 use only features that are there; texture tables (7) are missing. 62 blocks drawn at random are ported and
+      validated (experiments/aiverse/README.md); the rest is ported when AIVERSE moves, after 1.0.
 
 ## Explicitly after 1.0
 

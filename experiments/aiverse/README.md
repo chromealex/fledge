@@ -193,7 +193,9 @@ lines, engine/fx 3.2k, engine/view 1.8k, engine/spatial 1.6k, libraries 0.7k, an
 0.4k, VIVID 0.4k.
 
 Update, December 2026, by `python3 tools/coverage.py REPO REV FLEDGE`:
-**1,028 of the 1,040 blocks use only features that Fledge shaders have**. The counts are regular expressions on the text.
+**1,027 of the 1,039 blocks use only features that Fledge shaders have** (AIVERSE dd994f3cd2; the count differs a little from
+commit to commit). The counts are regular expressions on the text: "covered" means that nothing a block names is missing, not
+that the block is ported. The check by ports is below.
 The table further down, the first survey, was not complete: a second look at the grammar of the blocks found more, and most
 of that is there now: an automatic mip level (111 blocks), arrays in uniform blocks (55, `[T; N]` and `@uniform(n)`) and in
 storage structs (12), a depth written by a fragment shader (10), samples with gradients or a bias (9).
@@ -205,7 +207,7 @@ storage structs (12), a depth written by a fragment shader (10), samples with gr
 | draws encoded on the GPU (Metal) | 2 |
 
 Other things must be written differently but can be: lane-wise comparisons (150 blocks), `isnan` and `isfinite` (81),
-written parameters (28), helper functions that read or write a buffer (about 24: only an entry point takes buffers, so
+written parameters (28), helper functions that read or write a buffer (at least 17: only an entry point takes buffers, so
 their accesses move there), push constants (15, a uniform buffer in Fledge).
 
 Pointers in buffers and draws encoded on the GPU stay out of 1.0. What to do with the five blocks that use them (the general
@@ -226,12 +228,32 @@ For Direct3D: AIVERSE has no DXC step. Its Direct3D backend (engine/gfx/d3d/GfxD
 and DXC with the options in the first lines of the HLSL. `-HV 2018` is one of them: without it DXC reads HLSL 2021 and refuses
 some shaders.
 
-As a check by hand, 12 covered blocks drawn at random and 5 with the new features were ported, with the code around them that
-a fragment of a shader needs (two long ones only in part). All 17 compile for every target (Metal's compiler, spirv-val,
-naga); they were not run against the originals. Ten went through without surprises. The others needed vertex inputs as
-parameters instead of a struct, `select` or `if` for `?:` and `switch`, an interpolated float where the original has a flat one,
-the old value of an atomic as the new one minus the addend, and the buffer accesses of helpers in the entry point; two compiler bugs
-they found are fixed.
+**Proof by ports.** 62 covered blocks were drawn at random before anyone looked at them, none was swapped, and all 62 are
+ported in full, with the code around them that a fragment of a shader needs. `python3 tools/ports.py` has the numbers of the
+blocks and the seeds, validates the ports, and prints this (the ports stay outside this repository, as AIVERSE is not public):
+
+| | Blocks |
+|---|---:|
+| drawn (12, then 50 to have 60; two of the 12 had a changed comment and are counted too) | 62 |
+| ported; Metal's compiler, spirv-val, naga (WGSL) and glslang (GLSL ES, HLSL) accept the port | 62 |
+| of these run beside the original on Metal with the same input | 16 |
+| of these with code written in place, because a helper of the original reads an array | 6 |
+| blocks that needed a missing feature | 0 |
+
+DXC is not installed on the Mac where the ports are; `tests/shaders` goes through DXC on Windows in CI. Of the 16 blocks run
+beside their originals, 10 are compute (splats, bounds, trees, culling, sculpting, ray and volume work) and 6 draw a picture.
+Most values are equal to the bit; the largest difference is 4e-5 of the value, and 5e-4 in one picture of a volume.
+
+The ports found faults in the compiler, all fixed with tests: names that are reserved words of a target, a variable with
+the name of a function, `inversesqrt` and `faceforward` in WGSL, a u32 index of an atomic. What a port writes differently: vertex
+inputs are parameters instead of a struct, `select` or `if` stand for `?:` and `switch`, an interpolated float for a flat
+one, and a new value of an atomic minus the addend for its old one.
+
+**For 1.1: helpers that take buffers.** Only entry points take arrays (spec/shaders.md), so code that reads one moves
+from the helper into the entry point. That concerns 6 of the 62 ports: three read buffers, two an array of a uniform, one
+keeps a local array. Four only put the code in another place. Two repeat it: in one 109 of 452 lines are copies, in the other 10 of 258.
+A text search over all blocks finds at least 17 with a helper that takes a buffer.
+
 The table below is the state before that work.
 
 | Feature (blocks that use it) | Count | Fledge shaders today (integration) | shaders-real branch |
