@@ -102,7 +102,7 @@ Programs built with `fledge build --release`, against other compiled languages.
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-cpu-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-cpu-narrow.svg">
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-cpu-dark.svg">
-  <img alt="Compilers, run time, 17 tests. Average, Fledge = 1: Rust 1.25x, Go 1.50x, C++ 1.64x, C 1.70x, Zig 1.73x, Zig fast 1.76x, Java 2.00x, Swift 2.03x, Kotlin 2.53x, C# 2.66x." src="bench/charts/summary-compilers-cpu.svg">
+  <img alt="Compilers, run time, 17 tests. Average, Fledge = 1: Rust 1.25x, Go 1.50x, Zig fast 1.59x, C++ 1.64x, C 1.70x, Java 2.00x, Zig 2.01x, Swift 2.03x, Kotlin 2.53x, C# 2.66x." src="bench/charts/summary-compilers-cpu.svg">
  </picture>
 </a>
 
@@ -130,7 +130,7 @@ The languages are shader languages here. Every version gives the same output. On
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-memory-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-memory-narrow.svg">
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-memory-dark.svg">
-  <img alt="Compilers, peak memory, 17 tests. Average, Fledge = 1: C 0.77x, Zig fast 0.81x, Rust 0.88x, Zig 1.01x, C++ 1.02x, Swift 1.46x, Go 1.61x, C# 4.87x, Java 6.67x, Kotlin 8.93x." src="bench/charts/summary-compilers-memory.svg">
+  <img alt="Compilers, peak memory, 17 tests. Average, Fledge = 1: C 0.77x, Zig 0.88x, Rust 0.88x, Zig fast 0.96x, C++ 1.02x, Swift 1.46x, Go 1.61x, C# 4.87x, Java 6.67x, Kotlin 8.93x." src="bench/charts/summary-compilers-memory.svg">
  </picture>
 </a>
 
@@ -145,7 +145,7 @@ On the same 10 tests Zig fast takes 0.92 of Zig's memory.
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-tokens-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-tokens-narrow.svg">
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-tokens-dark.svg">
-  <img alt="Compilers, size of the source, 17 tests. Average, Fledge = 1: C# 1.18x, Kotlin 1.19x, Rust 1.22x, Java 1.25x, Swift 1.48x, Go 1.48x, C++ 1.67x, C 1.94x, Zig fast 2.21x, Zig 2.42x." src="bench/charts/summary-compilers-tokens.svg">
+  <img alt="Compilers, size of the source, 17 tests. Average, Fledge = 1: C# 1.18x, Kotlin 1.19x, Rust 1.22x, Java 1.25x, Swift 1.48x, Go 1.48x, C++ 1.67x, C 1.94x, Zig 2.21x, Zig fast 2.42x." src="bench/charts/summary-compilers-tokens.svg">
  </picture>
 </a>
 

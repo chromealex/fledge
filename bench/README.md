@@ -51,7 +51,8 @@ compilers the GPU.
   `run --interpret` beside the interpreters. summary.json has the other modes too. Assembly and Zero have only some of
   the programs and are not in the README's charts. A line ends where a language has no parallel programs.
 - **How the two groups of programs were measured** differs: 5 runs against 3, and another load of the machine. The charts say so below,
-  and no line is drawn from one group to the other.
+  and the parallel programs of Fledge, C and C++ are built for the processor of this machine (`--native`, `-mcpu=native`),
+  those of Zig with ReleaseFast, without checks, so they count for "Zig fast". In the charts no line is drawn from one group to the other.
 
 Not in the summary:
 

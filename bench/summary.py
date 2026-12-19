@@ -84,6 +84,8 @@ WHAT = {
 }
 PROGRAMS = ["fib", "sieve", "matmul", "nbody", "collatz", "words", "trees", "sort", "text", "pipeline"]
 PARALLEL = ["psum", "pmap", "pipe", "ptree", "psort", "wcount", "utree"]
+# bench/parallel builds its Zig programs with ReleaseFast
+PARALLEL_AS = {"zig": [], "zig-fast": ["Zig"]}
 # the shaders of bench/shaders/real whose original is WGSL; the others' is GLSL ("original" in its results.json)
 WGSL_ORIGINALS = {"bloom_down", "bloom_up", "tonemap", "taa", "scan"}
 LEFT_OUT = [
@@ -148,7 +150,7 @@ def programs_group(id, name, table, langs, suites, first):
             if ext:
                 tok[lang][p] = counts.get(f"bench/{p}/{p}.{ext}")
         for w, r in par.items():
-            v = pick(r[table], cols)
+            v = pick(r[table], PARALLEL_AS.get(lang, cols))
             if not v or v.get("differs"):
                 continue
             cpu[lang][w] = v["s"].get("28")
