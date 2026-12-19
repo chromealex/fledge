@@ -57,6 +57,8 @@ for p in spec/*.md spec/modules/*.md; do
     [ "$n" = README ] && continue
     "$fledge" spec "$n" | cmp -s - "$p" || fail "fledge spec $n does not print $p"
 done
+cmp -s COMPATIBILITY.md spec/compatibility.md || fail "COMPATIBILITY.md differs from spec/compatibility.md (keep them the same)"
+grep -q "fledge spec compatibility" README.md || fail "README.md does not point to fledge spec compatibility"
 out=$("$fledge" spec nosuch); [ $? = 2 ] && echo "$out" | grep -q 'stability' || fail "spec nosuch: $out"
 
 # 4. every topic page and module page has a stability mark in spec/stability.md

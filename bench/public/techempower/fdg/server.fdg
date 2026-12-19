@@ -1,0 +1,136 @@
+// The six TechEmpower Framework Benchmarks test types (https://github.com/TechEmpower/FrameworkBenchmarks/wiki,
+// "Project Information / Framework Tests Overview"): json, plaintext, db, queries, fortunes, updates, with the http
+// and postgres modules. Run: server.fdg PORT DB_URL
+use http
+use postgres
+use html
+use random
+
+fn hello_json() -> http.Response {
+	return http.json(200, "{\"message\":\"Hello, World!\"}")
+}
+
+fn random_id() -> long {
+	return random.int(1, 10000)
+}
+
+fn world_json(id: long, n: long) -> str {
+	return $"{{\"id\":{id},\"randomNumber\":{n}}}"
+}
+
+// the number of queries: 1 when missing or not a number, at most 500
+fn queries(r: http.Request) -> int {
+	let q = http.query(r, "queries")
+	if !is_int(q) {
+		return 1
+	}
+	return min(max(int(q), 1), 500)
+}
+
+fn get_world(db: postgres.Db, id: long) -> long! {
+	let rows = postgres.rows(db, "SELECT id, randomnumber FROM world WHERE id = $1", [postgres.Int(id)])?
+	return postgres.as_int(rows[0][1])
+}
+
+fn db_one(db: postgres.Db) -> http.Response! {
+	let id = random_id()
+	return http.json(200, world_json(id, get_world(db, id)?))
+}
+
+fn db_many(db: postgres.Db, n: int) -> http.Response! {
+	var parts: [str] = []
+	for i in 0..n {
+		let id = random_id()
+		push(parts, world_json(id, get_world(db, id)?))
+	}
+	return http.json(200, "["+join(parts, ",")+"]")
+}
+
+struct Fortune {
+	id: long
+	message: str
+}
+
+const FORTUNES_PAGE = "<!DOCTYPE html><html><head><title>Fortunes</title></head><body><table><tr><th>id</th><th>message</th></tr>{{{rows}}}</table></body></html>"
+
+fn fortunes(db: postgres.Db) -> http.Response! {
+	var list: [Fortune] = []
+	for r in postgres.rows(db, "SELECT id, message FROM fortune", [])? {
+		push(list, Fortune { id: postgres.as_int(r[0]), message: postgres.as_text(r[1]) })
+	}
+	push(list, Fortune { id: 0, message: "Additional fortune added at request time." })
+	sort_by(list, f => f.message)
+	var rows: [str] = []
+	for f in list {
+		push(rows, $"<tr><td>{f.id}</td><td>{html.escape(f.message)}</td></tr>")
+	}
+	let page = html.render(FORTUNES_PAGE, {"rows": join(rows, "")})?
+	var res = http.html(200, page)
+	res.headers["content-type"] = "text/html; charset=utf-8"
+	return res
+}
+
+// reads each row, gives it a new random number, and writes all of them with one UPDATE ... CASE statement
+fn updates(db: postgres.Db, n: int) -> http.Response! {
+	var ids: [long] = []
+	var numbers: [long] = []
+	for i in 0..n {
+		let id = random_id()
+		get_world(db, id)?
+		push(ids, id)
+		push(numbers, random_id())
+	}
+	var cases: [str] = []
+	var ins: [str] = []
+	var values: [postgres.Value] = []
+	for i in 0..n {
+		push(cases, $"WHEN ${2 * i + 1} THEN ${2 * i + 2}")
+		push(values, postgres.Int(ids[i]))
+		push(values, postgres.Int(numbers[i]))
+	}
+	for i in 0..n {
+		push(ins, $"${2 * n + i + 1}")
+		push(values, postgres.Int(ids[i]))
+	}
+	let sql = "UPDATE world SET randomnumber = CASE id "+join(cases, " ")+" ELSE randomnumber END WHERE id IN (" +
+		join(ins, ",")+")"
+	postgres.run(db, sql, values)?
+	var parts: [str] = []
+	for i in 0..n {
+		push(parts, world_json(ids[i], numbers[i]))
+	}
+	return http.json(200, "["+join(parts, ",")+"]")
+}
+
+fn or_500(r: http.Response!) -> http.Response {
+	if let ok = r {
+		return ok
+	} else e {
+		return http.text(500, str(e))
+	}
+}
+
+fn handle(db: postgres.Db, r: http.Request) -> http.Response {
+	var res = http.text(404, "")
+	if r.path=="/plaintext" {
+		res = http.text(200, "Hello, World!")
+	} else if r.path=="/json" {
+		res = hello_json()
+	} else if r.path=="/db" {
+		res = or_500(db_one(db))
+	} else if r.path=="/queries" {
+		res = or_500(db_many(db, queries(r)))
+	} else if r.path=="/fortunes" {
+		res = or_500(fortunes(db))
+	} else if r.path=="/updates" {
+		res = or_500(updates(db, queries(r)))
+	}
+	res.headers["server"] = "fledge"
+	return res
+}
+
+fn main() {
+	let a = args()
+	let db = postgres.open(a[1])?
+	http.serve(int(a[0]), r => handle(db, r))?
+}

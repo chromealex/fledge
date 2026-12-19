@@ -1,6 +1,6 @@
 # zip: gzip and zip archives
 
-`use zip`. gzip comes from zlib, archives from libzip. Data is a `str`, which may hold any byte.
+`use zip`. zlib makes gzip and the module `inflate` reads it; archives come from libzip. Data is a `str`, which may hold any byte.
 Every call can fail and returns `T!`; errors start with `zip:`.
 
 | Call | Result |
@@ -11,6 +11,7 @@ Every call can fail and returns `T!`; errors start with `zip:`.
 | `zip.read(path, name)` | `str!`: the data of one file of the archive |
 | `zip.read_all(path)` | `[zip.File]!`: every file with its data, without folders |
 | `zip.extract(path, dir)` | `int!`: writes all files into dir, making folders; returns how many files |
+| `zip.decompress_max(data, max)`, `zip.read_max(path, name, max)`, `zip.read_all_max(path, max)`, `zip.extract_max(path, dir, max)` | the same, but an error above max bytes (`long`) of data, all files together, names not counted: for data from strangers, where 10 KB can ask for 2 GB |
 | `zip.write(path, files)` | `!`: makes the archive (or replaces it) from `[zip.File]`, with deflate |
 
 ```
@@ -19,6 +20,8 @@ struct File { name: str, data: str }                    // name with / between f
 ```
 
 - `extract` refuses archives with absolute names, `..` parts or names that go through a link inside the folder, before it writes anything.
+- `extract_max` stops at the file that goes over max; files written before it stay, and the error says how many.
+- Damaged data is an error: checksums are always checked.
 
 ```
 use zip

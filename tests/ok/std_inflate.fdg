@@ -1,0 +1,106 @@
+// std inflate: gzip, zlib and raw deflate data, all at once and in pieces; limits; errors.
+use inflate
+
+const ZLIB = "789ccb48cdc9c9d751c840a200442806d5"
+const GZIP = "1f8b08000000000002ffcb48cdc9c9d751c840a2009fa1ca0913000000"
+const TEXT = "hello, hello, hello"
+
+fn digit(c: int) -> int {
+	if c<='9' { return c-'0' }
+	return c-'a'+10
+}
+
+fn hex(s: str) -> str {
+	let b: [u8] = array(len(s)/2, 0)
+	for i in 0..len(b) {
+		b[i] = digit(s[2*i])*16+digit(s[2*i+1])
+	}
+	return str(b)
+}
+
+// raw deflate data of 1 + 2064 * n zeros in 13 * n bytes
+fn zeros(n: int) -> str {
+	return hex("63")+join(array(n, hex("1805a360148c8251300a46c128")), "")+hex("0000")
+}
+
+fn error(data: str, f: inflate.Format, limit: long) -> str {
+	if let d = inflate.all(data, f, limit) { return "ok "+str(len(d)) } else e { return e }
+}
+
+// everything a stream gives for pieces of `size` bytes
+fn pieces(data: str, f: inflate.Format, limit: long, size: int) -> str! {
+	let s = inflate.open(f, limit)?
+	let parts: [str] = []
+	for k in 0..(len(data)+size-1)/size {
+		let end = min((k+1)*size, len(data))
+		inflate.feed(s, data[k*size..end], end==len(data))
+		while true {
+			let p = inflate.next(s)?
+			if p=="" { break }
+			push(parts, p)
+		}
+	}
+	inflate.close(s)
+	inflate.close(s)
+	return join(parts, "")
+}
+
+test "all at once" {
+	assert inflate.all(hex(ZLIB), inflate.Zlib, 0)?==TEXT
+	assert inflate.all(hex(GZIP), inflate.Gzip, 0)?==TEXT
+	assert inflate.all(hex(ZLIB), inflate.Auto, 0)?==TEXT
+	assert inflate.all(hex(GZIP+ZLIB+GZIP), inflate.Auto, 0)?==TEXT+TEXT+TEXT
+	let z = hex(ZLIB)
+	assert inflate.all(z[2..len(z)-4], inflate.Deflate, 0)?==TEXT
+}
+
+test "errors" {
+	let g = hex(GZIP)
+	assert error("", inflate.Auto, 0)=="inflate: the data ends too early"
+	assert error("hello", inflate.Auto, 0)=="inflate: incorrect header check"
+	assert error(g, inflate.Zlib, 0)=="inflate: incorrect header check"
+	for n in 2..len(g) {
+		assert error(g[..n], inflate.Gzip, 0)=="inflate: the data ends too early"
+	}
+	assert error(g[..len(g)-8]+"x"+g[len(g)-7..], inflate.Gzip, 0)=="inflate: incorrect data check"
+	assert error(g[..len(g)-1]+"x", inflate.Gzip, 0)=="inflate: incorrect length check"
+	assert error(g+"xyz", inflate.Gzip, 0)=="inflate: incorrect header check"
+	let z = hex(ZLIB)
+	for extra in ["x", "0123456789"] {
+		assert error(z[2..len(z)-4]+extra, inflate.Deflate, 0)=="inflate: data after the end"
+	}
+	// a distance of 1 at the very start
+	assert error(hex("03020000"), inflate.Deflate, 0)=="inflate: invalid distance too far back"
+}
+
+test "limits" {
+	let bomb = zeros(5000)
+	assert len(bomb)==65003
+	assert error(bomb, inflate.Deflate, 0)=="ok 10320001"
+	assert error(bomb, inflate.Deflate, 10320001)=="ok 10320001"
+	assert error(bomb, inflate.Deflate, 10320000)=="inflate: the output is over the limit"
+	assert error(bomb, inflate.Deflate, 1)=="inflate: the output is over the limit"
+	if let d = pieces(bomb, inflate.Deflate, 1000000, 1000) { assert d=="" } else e {
+		assert e=="inflate: the output is over the limit"
+	}
+}
+
+test "streams" {
+	let data = hex(GZIP+ZLIB+GZIP)
+	for size in 1..len(data)+1 {
+		assert pieces(data, inflate.Auto, 0, size)?==TEXT+TEXT+TEXT
+	}
+	let bomb = pieces(zeros(500), inflate.Deflate, 0, 777)?
+	assert len(bomb)==1032001
+	let want: [u8] = array(1032001, 0)
+	assert bomb==str(want)
+	if let d = pieces(hex(GZIP)[..20], inflate.Gzip, 0, 3) { assert d=="" } else e {
+		assert e=="inflate: the data ends too early"
+	}
+	let s = inflate.open(inflate.Gzip, 0)?
+	inflate.close(s)
+	if let d = inflate.next(s) { assert d=="" } else e { assert e=="inflate: the stream is closed" }
+}
+
+fn main() {
+}

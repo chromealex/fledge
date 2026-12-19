@@ -549,6 +549,11 @@ fn main() {
         println!("{}", diag::report(&files, &e));
         exit(1)
     });
+    // tests may break a contract on purpose, so `test` reports it at run time only
+    if let (true, Some(e)) = (matches!(cmd, "check" | "run" | "build"), files.refuted(&prog)) {
+        println!("{}", diag::report(&files, &[e]));
+        exit(1)
+    }
     tick("check", t0);
     let warns = diag::warnings(&files);
     if !warns.is_empty() && matches!(cmd, "run" | "test") {
@@ -855,7 +860,7 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, ho
     let t = Instant::now();
     // lives as long as the process: code of other threads may still call through it
     let table: &'static [AtomicPtr<u8>] = match hot {
-        Some(_) => Box::leak((0..prog.funcs.len() + fledge::hot::ROOM).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect()),
+        Some(_) => Box::leak((0..prog.funcs.len() + fledge::hot::room().0).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect()),
         None => &[],
     };
     let fill = |m: &JITModule, c: &clif::Compiled, which: &mut dyn Iterator<Item = usize>| {
@@ -884,14 +889,8 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, ho
             s.spawn(move || {
                 fledge::hot::watch(file, cur, table.len(), true, stopped, &mut |plan| {
                     let (m, c) = jit(&plan.prog, false, Some(table.as_ptr() as usize));
-                    // no room for its traps: errors of the new code would have no line
-                    if unsafe { tn_add_traps(m.get_finalized_data(c.traps).0) } == 0 {
-                        eprintln!("{{\"hot\":\"restart\",\"reason\":{{\"what\":\"fn\",\"name\":\"\",\"why\":\"too many reloads\"}}}}");
-                        unsafe {
-                            tn_flush();
-                            libc_exit(fledge::hot::RESTART)
-                        }
-                    }
+                    // without room for its traps errors of the new code would have no line; hot::watch counts the reloads
+                    assert!(unsafe { tn_add_traps(m.get_finalized_data(c.traps).0) } != 0);
                     fill(&m, &c, &mut plan.install.iter().copied());
                     std::mem::forget(m); // frames and function values may still use the old code
                 })
@@ -1254,6 +1253,9 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
     let mut id = cc.to_string_lossy().into_owned().into_bytes();
     id.extend(&version);
     id.extend(flags.join(" ").bytes());
+    // what clang takes from outside the command: the architecture (that of this fledge, under Rosetta too) and macOS version
+    id.extend(std::env::consts::ARCH.bytes());
+    id.extend(std::env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_default().bytes());
     let cache = cache_dir();
     let texts = &c.units;
     // the name of each object and whether the cache has it, on all cores: a large program has thousands of units
@@ -1543,6 +1545,8 @@ fn compiler_version(cc: &std::path::Path) -> Result<Vec<u8>, String> {
     let ask = || std::process::Command::new(cc).arg("--version").output().map(|o| o.stdout).map_err(|e| format!("{}: {e}", cc.display()));
     let Some(dir) = cache_dir() else { return ask() };
     let mut key = cc.to_string_lossy().into_owned().into_bytes();
+    // the text names the target: under Rosetta an x86-64 fledge gets another one from the same compiler
+    key.extend(std::env::consts::ARCH.bytes());
     let mut stamp = |p: &std::path::Path| {
         if let Ok(m) = std::fs::metadata(p) {
             let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());

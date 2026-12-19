@@ -18,11 +18,14 @@ def free_port():
 
 
 def say(kind, port, text):
-    for _ in range(100):
+    until = time.time() + 60  # macOS checks a new program at its first start, which takes seconds on a busy machine
+    while True:
         try:
             s = socket.create_connection(("127.0.0.1", port), timeout=5)
             break
         except OSError:
+            if time.time() > until:
+                sys.exit(f"FAIL {kind}: nobody listens on port {port}")
             time.sleep(0.05)
     with s:
         if kind == "http":

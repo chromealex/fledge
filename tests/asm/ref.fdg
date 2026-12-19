@@ -279,16 +279,34 @@ fn adler32(a: long, p: [u8]) -> long {
 	return s2<<16|s1
 }
 
-// PNG filter f of a row of pixels of 4 bytes, up: the row above (PNG specification, 9.2)
-fn png_filter(f: int, x: [u8], up: [u8]) -> [u8] {
+// old, then `size` bytes that repeat its last `dist` bytes one at a time, as a match of deflate does (RFC 1951, 3.2.3)
+fn matched(old: [u8], dist: int, size: int) -> [u8] {
+	let out = copy(old)
+	for _ in 0..size {
+		push(out, out[len(out)-dist])
+	}
+	return out
+}
+
+// b with the 16 bytes at `from`, read before anything is written, at `to`
+fn moved16(b: [u8], to: int, from: int) -> [u8] {
+	let out = copy(b)
+	for i in 0..16 {
+		out[to+i] = b[from+i]
+	}
+	return out
+}
+
+// PNG filter f of a row of pixels of bpp bytes, up: the row above (PNG specification, 9.2)
+fn png_filter(f: int, x: [u8], up: [u8], bpp: int) -> [u8] {
 	let out: [u8] = []
 	for i in 0..len(x) {
 		var a = 0
 		var c = 0
 		let b = up[i]
-		if i>=4 {
-			a = x[i-4]
-			c = up[i-4]
+		if i>=bpp {
+			a = x[i-bpp]
+			c = up[i-bpp]
 		}
 		var guess = 0
 		if f==1 {
@@ -556,6 +574,22 @@ fn ycbcr(y: [u8], cb: [u8], cr: [u8]) -> [u8] {
 		push(out, clamp8((l-v*2925*256+((-u*1410*256)>>16)*65536)>>20))
 		push(out, clamp8((l+u*7258*256)>>20))
 		push(out, 255)
+	}
+	return out
+}
+
+// a row of RGBA pixels scaled: output pixel x adds count[x] pixels from first[x] on, times weights in 1/16384, each
+// channel for itself, rounded to the nearest (a half goes up) and kept in 0 to 255
+fn resize_row(row: [u8], first: [int], count: [int], w: [i16], taps: int) -> [u8] {
+	let out: [u8] = []
+	for x in 0..len(first) {
+		for c in 0..4 {
+			var sum = long(0)
+			for j in 0..count[x] {
+				sum += long(row[(first[x]+j)*4+c])*long(w[x*taps+j])
+			}
+			push(out, max(0, min(255, int((sum+8192)>>14))))
+		}
 	}
 	return out
 }

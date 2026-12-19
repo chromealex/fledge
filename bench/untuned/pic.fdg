@@ -1,6 +1,10 @@
 // pic read FILE N: reads a PNG or JPEG into RGBA N times, prints its size. pic png FILE N and pic jpeg FILE N: writes it
 // to memory N times (JPEG: quality 91), prints the bytes. pic save-png FILE OUT, pic save-jpeg FILE OUT: to a file.
+// rgb and save-rgb: PNG of an opaque picture, where the other languages get RGB data. Fledge has RGBA only.
+// level FILE N [LEVEL]: the bytes of a PNG of an opaque picture and the median ms of N writes, as rgb does it; LEVEL: of
+// zlib, for Pillow and GD.
 use image
+use time
 
 fn main() {
 	let a = args()
@@ -8,10 +12,22 @@ fn main() {
 	if starts_with(a[0], "save-") {
 		// image.write takes no quality
 		let kind = match a[0] {
-			"save-png" => "png"
-			_ => "jpg"
+			"save-jpeg" => "jpg"
+			_ => "png"
 		}
 		write_file(a[2], str(image.encode(img, kind, 91)?))
+		return
+	}
+	if a[0]=="level" {
+		let t: [long] = []
+		var size = 0
+		for _ in 0..int(a[2]) {
+			let start = time.monotonic()
+			size = len(image.encode(img, "png", 91)?)
+			push(t, time.monotonic()-start)
+		}
+		sort(t)
+		print(str(size)+" "+str(f64(t[len(t)/2])/1_000_000.0))
 		return
 	}
 	var out = str(img.width)+"x"+str(img.height)
@@ -23,8 +39,8 @@ fn main() {
 		}
 	} else {
 		let kind = match a[0] {
-			"png" => "png"
-			_ => "jpg"
+			"jpeg" => "jpg"
+			_ => "png"
 		}
 		for _ in 0..n {
 			out = str(len(image.encode(img, kind, 91)?))

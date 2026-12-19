@@ -706,6 +706,20 @@ pub fn member_uses(files: &Files, p: &Prog) -> Vec<(Span, usize, String)> {
     pts.into_iter().filter(|pt| pt.sp.e > pt.sp.s && pt.sp.e <= files.src.len()).filter_map(of).collect()
 }
 
+/// The function that each call and each operator of a user type runs: its place and the function's name (src/query.rs).
+/// A generic function has a call per instance; a function of an interface calls those of the types.
+pub fn call_targets(p: &Prog) -> Vec<(Span, Span)> {
+    let mut pts = vec![];
+    for (k, f) in p.funcs.iter().enumerate() {
+        Walk { k, f, pts: &mut pts, prog: p }.stmts(&f.body);
+    }
+    let of = |pt: Pt| match pt.what {
+        What::Call(j) => Some((pt.sp, p.funcs.get(j)?.sp)),
+        _ => None,
+    };
+    pts.into_iter().filter(|pt| pt.sp.e > pt.sp.s).filter_map(of).collect()
+}
+
 /// The name of a type as a program shows it.
 pub fn ty_name(p: &Prog, t: &Ty) -> String {
     let name = |t: &Ty| ty_name(p, t);
@@ -914,7 +928,10 @@ impl Walk<'_> {
 /// Errors of other files of the program come at the start of the main file.
 pub fn diagnose(path: &str, changed: &HashMap<String, String>) -> Vec<(Diag, bool)> {
     let Ok(mut files) = Files::read(path, changed.clone()) else { return vec![] };
-    let errs = files.front().err().unwrap_or_default();
+    let errs = match files.front() {
+        Ok(prog) => files.refuted(&prog).into_iter().collect(),
+        Err(e) => e,
+    };
     let base = files.all[0].base;
     let mut out = vec![];
     let warns = std::mem::take(&mut files.warns);

@@ -42,7 +42,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - FDG2005 warns when a loop with literal bounds takes an `int` sum past 32 bits (fix: `: long`).
 - Experimental (spec/stability.md): module-level `var` and `let` (spec/globals.md); conditional compilation with
   `target.os`, `target.arch`, `feature("x")` and a top-level `if` (spec/conditional.md); contracts `requires`,
-  `ensures` and `invariant` with FDG1028 (spec/contracts.md); capabilities: `allow net:HOST, read:./data` lines,
+  `ensures` and `invariant` with FDG1028, and FDG0024 when one certainly fails (spec/contracts.md); capabilities: `allow net:HOST, read:./data` lines,
   `--allow` and `fledge_allow`, FDG0018 and FDG1027 (spec/permissions.md).
 
 ### Standard modules
@@ -55,7 +55,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - System: fs, process, terminal, c (call C libraries with `extern fn` and `link`).
 - `fs.write` and `fs.append` return a failed write as an error value (`write_file` still stops the program).
 - Experimental: reflect (type ids, field lists, binary encode and decode), prop (property tests with `prop.any(T)`,
-  shrinking, `fledge test --seed` and `--cases`), Vulkan 1.0-1.3 bindings generated from vk.xml.
+  shrinking, `fledge test --seed` and `--cases`), Vulkan 1.0-1.3 bindings generated from vk.xml,
+  and Objective-C on macOS (`objc`): objects (`objc.id`) released by the region that took them, blocks, classes, and
+  generated bindings of Apple frameworks (examples/metal).
 - Data stores and archives: sqlite, postgres, zip, crypto.
 - Network: http client and server (strict parser, timeouts, TLS), websocket, mail, jobs.
 - llm: Anthropic Messages API and OpenAI-compatible chat, with tools, streaming and JSON output.
@@ -68,6 +70,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Release builds keep the runtime as a clang precompiled header in the build cache, and the compiler's version:
   a rebuild after a change is about twice as fast. The first build of a program is as fast as before.
 - `regex`: groups by a bounded backtracker, search from an inner literal: captures 2x, replace 2.5x faster.
+- `json.write` and `json.pretty` build their text in blocks in C, with less memory than before.
+- `json.read` and `json.parse` check and convert each number once instead of three times, and look through texts
+  8 bytes at a time.
 - `terminal`: `progress` and `strip` in C: progress 5x, style 1.3x faster.
 - `math.sin` and `math.cos` are pure for the C compiler (computed once for equal calls): trig 1.4x faster in
   release builds, with the same bits in every mode.
@@ -81,6 +86,15 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   repeated parts. Photos are written 4 to 10 times as fast as with zlib at level 2, text and user interfaces 2 times,
   and a noisy picture with stripes 2 times. Files were at most 1.15 times as large in our tests, often smaller
   (bench/modules/README.md).
+- `crypto.sha256` uses the SHA instructions of ARM64 and x86-64, and hashing copies nothing. `crypto.encrypt`
+  and `decrypt` copy each box once, not three times.
+- `random.f64()` gives **other values for the same seed** than before: it now takes the xoshiro256+ output that
+  the generator's authors advise for doubles. `random.int`, `bits`, `pick` and `shuffle` are unchanged.
+- `config`: quoted texts without escapes are read in one piece; `config.parse_env` of 200,000 variables took
+  650 MB, now about 30. `unicode.codes` makes its array once, in the right size.
+  (bench/modules/README.md). Pictures without transparency are written as RGB, without alpha: photos are about 14%
+  smaller, and `read` gives the same pixels as before.
+- `image.read` and `audio.read` read from pipes too (`/dev/stdin`, a named pipe), with the same results as from a file.
 
 ### Tools
 
@@ -89,6 +103,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   (editors/textmate); see spec/editors.md.
 - Shorter output for agents: `fledge test` lists only failing tests (`--all` lists every one), errors name their
   file only when it is not the main file, repeated errors are folded.
+- Questions about a program, answered in short JSON (experimental, `fledge spec agents`): `fledge context`, `query`, `api`,
+  `impact`, `verify`, `fix --preview`, `spec --json`; `fledge mcp` serves them to agents, reading only unless allowed more.
+- `fledge fix` no longer changes files of fetched packages.
 - `fledge run --interpret` and `test --interpret`: a bytecode interpreter that makes no machine code; also for
   `eval`, `repl` and `watch`.
 - `fledge eval`, `fledge repl` and `fledge watch`.
@@ -158,6 +175,12 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   A change that the copy would hide is FDG0012: the function changes captured data or a global variable, or the data
   of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`.
 - An `http.Stream`, a `websocket.Socket` and the file of `log` may be used and closed by several tasks at once.
+- Arrays over 4 KB and maps that a loop gets from a call, a field, a channel or a `lock` and then grows no longer stop
+  the program when a task, a part of parallel code or a request ends. A `return` from such a loop frees what it left.
+- A loop around a `parallel for` that stores texts, arrays or structs into its slots keeps them: a later round could
+  overwrite them.
+- Function values that call each other through an array, a map or a struct compile again when the program also starts a
+  task with a function value, and other data of the same type no longer makes a global `let` unreadable for tasks.
 - `main` may wait on a channel for what a `websocket` or `http` handler will send: with `websocket` this was FDG1020
   (deadlock) until somebody connected.
 - Threads that end (of each `websocket` connection, of an `http` server that stops, of tasks) give back all their

@@ -53,7 +53,9 @@ fn main() {
     }
     b.compile("fledgert");
     // the loop of the bytecode interpreter, see vm.rs
-    cc::Build::new().file("src/vm.c").opt_level(3).pic(true).flag("-ffp-contract=off").file("src/profile.c").compile("fledgevm");
+    // At a fixed place within a cache line: otherwise any change elsewhere in the program moves the loop, and its
+    // speed with it, by up to 8% (same instructions).
+    cc::Build::new().file("src/vm.c").file("src/profile.c").opt_level(3).pic(true).flag("-ffp-contract=off").flag_if_supported("-falign-functions=64").compile("fledgevm");
     // The runtime unit of release builds, ready made; flags as in build_release in main.rs.
     let mut b = cc::Build::new();
     unaligned(&mut b);

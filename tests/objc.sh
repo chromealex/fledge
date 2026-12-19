@@ -10,13 +10,29 @@ trap 'rm -rf "$dir"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
 
-# the runtime, blocks, classes and structs by value: JIT, then both builds
-out=$("$fledge" test "$here/objc/basic.fdg") || fail "test objc/basic: $out"
-python3 "$here/../tools/tests_to_main.py" "$here/objc/basic.fdg" "$dir/basic.fdg"
-"$fledge" run "$dir/basic.fdg" > "$dir/want" 2>&1 || fail "run objc/basic: $(cat "$dir/want")"
+# the runtime, blocks, classes and structs by value (basic), objects released by their regions (own), in long-lived data
+# and in callbacks (keep): JIT, then both builds, a build with ASan, and `leaks`
+for t in basic own keep; do
+    out=$("$fledge" test "$here/objc/$t.fdg") || fail "test objc/$t: $out"
+    python3 "$here/../tools/tests_to_main.py" "$here/objc/$t.fdg" "$dir/$t.fdg"
+    "$fledge" run "$dir/$t.fdg" > "$dir/want" 2>&1 || fail "run objc/$t: $(cat "$dir/want")"
+    for mode in "" --release; do
+        "$fledge" build $mode "$dir/$t.fdg" -o "$dir/$t" ${mode:+--emit-c "$dir/$t.c"} > "$dir/log" 2>&1 || { fail "build $mode objc/$t: $(cat "$dir/log")"; continue; }
+        "$dir/$t" > "$dir/out" 2>&1 && cmp -s "$dir/want" "$dir/out" || fail "build $mode objc/$t: $(cat "$dir/out")"
+    done
+    # objects that nothing holds and nobody released
+    (cd "$dir" && MallocStackLogging=0 leaks --atExit -- "./$t") > "$dir/out" 2>&1
+    grep -q ' 0 leaks for 0 total leaked bytes' "$dir/out" || fail "leaks objc/$t: $(grep -A20 'leaks for\|cannot\|rror' "$dir/out" | head -30)"
+    # a use of freed memory, of objects too
+    xcrun clang -O1 -g -w -fsanitize=address $(file "$fledge" | grep -q x86_64 && echo -arch x86_64) "$dir/$t.c" -o "$dir/$t.asan" -framework Foundation -lobjc > "$dir/log" 2>&1 || { fail "asan build objc/$t: $(head -20 "$dir/log")"; continue; }
+    "$dir/$t.asan" > "$dir/out" 2>&1 && cmp -s "$dir/want" "$dir/out" || fail "asan objc/$t: $(head -40 "$dir/out")"
+done
+out=$("$fledge" test --interpret "$here/objc/own.fdg") || fail "test --interpret objc/own: $out"
+# a library: the objects that a call left are released at the next one
 for mode in "" --release; do
-    "$fledge" build $mode "$dir/basic.fdg" -o "$dir/basic" > "$dir/log" 2>&1 || { fail "build $mode objc/basic: $(cat "$dir/log")"; continue; }
-    "$dir/basic" > "$dir/out" 2>&1 && cmp -s "$dir/want" "$dir/out" || fail "build $mode objc/basic: $(cat "$dir/out")"
+    "$fledge" build $mode --lib static "$here/objc/lib.fdg" -o "$dir/lib.a" > "$dir/log" 2>&1 || { fail "build $mode --lib objc/lib: $(cat "$dir/log")"; continue; }
+    xcrun clang -I"$dir" $(file "$fledge" | grep -q x86_64 && echo -arch x86_64) "$here/objc/lib.c" "$dir/lib.a" -framework Foundation -lobjc -o "$dir/libhost" > "$dir/log" 2>&1 || { fail "host of objc/lib: $(head -20 "$dir/log")"; continue; }
+    out=$("$dir/libhost" 2>&1) && [ "$out" = 10890 ] || fail "host of objc/lib, ${mode:-debug}: $out"
 done
 "$fledge" spec objc | grep -q '^# objc: Objective-C' || fail "spec objc"
 
@@ -24,9 +40,12 @@ done
 if xcrun --show-sdk-path > /dev/null 2>&1; then
     m="$here/../examples/metal"
     python3 "$here/../tools/objc_bindgen.py" $(cat "$m/bindgen.args") -o "$dir/apple.fdg" 2> "$dir/log" || fail "objc_bindgen: $(cat "$dir/log")"
-    grep -q '^fn dispatchThreads_threadsPerThreadgroup(o: ptr, threadsPerGrid: MTLSize' "$dir/apple.fdg" || fail "objc_bindgen: no dispatchThreads"
-    grep -q '^fn MTKViewDelegate_drawInMTKView(c: ptr, f: fn(ptr, ptr)) -> bool' "$dir/apple.fdg" || fail "objc_bindgen: no delegate method"
+    grep -q '^fn dispatchThreads_threadsPerThreadgroup(o: objc.id, threadsPerGrid: MTLSize' "$dir/apple.fdg" || fail "objc_bindgen: no dispatchThreads"
+    grep -q '^fn MTKViewDelegate_drawInMTKView(c: objc.id, f: fn(objc.id, objc.id)) -> bool' "$dir/apple.fdg" || fail "objc_bindgen: no delegate method"
+    "$fledge" fmt "$dir/apple.fdg" > /dev/null || fail "fmt of the bindings"
     cmp -s "$dir/apple.fdg" "$m/apple.fdg" || echo "note: examples/metal/apple.fdg differs from this SDK's (regenerate it with the line in examples/metal/README.md)"
+else
+    echo "SKIP objc_bindgen: no macOS SDK"
 fi
 
 # the Metal demo: shaders from Fledge, a render pass and a compute pass checked by pixels and numbers
@@ -41,6 +60,8 @@ if "$fledge" shader "$here/../examples/metal/shaders.fdg" --target msl -o "$dir/
         if [ -n "$FLEDGE_OBJC_WINDOW" ]; then
             (cd "$dir" && "$fledge" run "$here/../examples/metal/triangle.fdg" --frames 60) > "$dir/out" 2>&1
             grep -q '^60 frames, squares\[9\] = 81' "$dir/out" || fail "window: $(cat "$dir/out")"
+        else
+            echo "SKIP metal window: FLEDGE_OBJC_WINDOW is not set"
         fi
     else
         echo "SKIP metal: no Metal device"

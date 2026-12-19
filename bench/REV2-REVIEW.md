@@ -113,13 +113,15 @@ Differences under about 10% are noise here. rev2 closes none of these rows.
 rev2 has no commits in crypto, encoding, unicode and random, and their release times match main's. In the interpreter it needs
 16 to 54% more CPU time (json parse 0.263 → 0.394, json write 0.357 → 0.524, random ints 2.108 → 2.491), and release
 programs are 20 to 40 KB larger. The interpreter's part is fixed: merge-rev2 took the checks out
-of every bytecode instruction (1afaa345), and at f469e7f6 json and encoding are level with main again (json parse 0.264, json write
-0.363; unicode count 1.001 against 0.977).
+of every bytecode instruction (1afaa345). Main after rev2 (0ace8ef5) against main before it (e6402563), interpreter, million
+instructions, which do not depend on the load: json parse 3337 → 3283, json read 3000 → 2961, json write 4587 → 4434. Times on a
+quiet machine are still to come, unicode, encoding and random too.
 
 ## regex and fs (win-data, second part)
 
 Measured by win-data: main b02aee29 (also the main of the csv table), rev2 with two one-line fixes, claude/win-data 8f1b1eda;
-best of 5, load 35 to 75, unofficial. Seconds / MB, release.
+best of 5, load 35 to 75, unofficial. Seconds / MB, release. Preliminary: another program used about five cores from
+11:22 to 13:46 on 19 December, when these may have been measured; to be measured again.
 
 The numbers in the column "ours" are provisional: they were measured with a commit of claude/memory-footprint (4f879829) that has a
 memory error and is being corrected. Main and rev2 are not affected.

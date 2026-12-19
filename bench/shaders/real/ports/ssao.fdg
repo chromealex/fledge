@@ -26,9 +26,7 @@ fn ssao(@location(0) uv: vec2, positions: texture2d, normals: texture2d, noise: 
 		offset = vec4(offset.xyz/offset.w*0.5+0.5, offset.w)
 		let sample_depth = -sample(positions, smp, offset.xy).w
 		let range_check = smoothstep(0.0, 1.0, radius/abs(frag_pos.z-sample_depth))
-		if sample_depth>=sample_pos.z+bias {
-			occlusion += range_check
-		}
+		occlusion += select(0.0, 1.0, sample_depth>=sample_pos.z+bias)*range_check
 	}
 	return vec4(1.0-occlusion/64.0, 0.0, 0.0, 1.0)
 }

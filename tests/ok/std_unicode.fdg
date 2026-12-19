@@ -9,6 +9,21 @@ test "code points" {
 	assert len(c)==3&&c[0]==97&&c[1]==0x263A&&c[2]==0xFFFD
 	assert unicode.char(0x263A)=="☺"&&unicode.char(65)=="A"&&unicode.char(0x1F600)=="😀"
 }
+test "codes of text that is not valid UTF-8" {
+	let parts = ["plain ascii text", "é", "日本", "😀", chr(0x80), chr(0xE2)+chr(0x98), chr(0xFF)+chr(0xC3), chr(0xBF)+chr(0xBF)+chr(0xBF), "z"]
+	for i in 0..len(parts) {
+		for j in 0..len(parts) {
+			let s = parts[i]+parts[j]+parts[i]
+			let c = unicode.codes(s)
+			let chars = unicode.chars(s)
+			assert len(c)==unicode.len(s)&&len(c)==len(chars)
+			for k in 0..len(c) {
+				assert c[k]==0xFFFD||unicode.char(c[k])==chars[k]
+			}
+		}
+	}
+	assert len(unicode.codes(""))==0
+}
 test "case" {
 	assert unicode.upper("straße")=="STRASSE"&&unicode.lower("ÉTÉ")=="été"
 	assert unicode.upper("привет")=="ПРИВЕТ"&&unicode.lower("ΟΔΟΣ ΣΟΦΙΑ")=="οδος σοφια"
@@ -37,4 +52,6 @@ test "classes" {
 }
 
 fn main() {
+	// a text made in place by C, with a zero byte, also across the units of a release build
+	print(len(unicode.upper("a"+chr(0)+"é"))==4)
 }

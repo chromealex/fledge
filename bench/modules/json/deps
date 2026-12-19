@@ -1,0 +1,6 @@
+# Java and Kotlin libraries (bench/langs_jars.sh)
+jackson-core-2.20.1.jar
+jackson-databind-2.20.1.jar
+jackson-annotations-2.20.jar
+jackson-module-kotlin-2.20.1.jar
+kotlin-reflect-2.5.0.jar

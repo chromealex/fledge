@@ -1,0 +1,24 @@
+// Frames that make much, and parts that store only numbers and value structs into arrays of the caller: each frame
+// frees what it made.
+value struct Body {
+	x: f64
+	v: f64
+	hits: int
+}
+
+fn main() {
+	let bodies = array(500, Body { x: 0.0, v: 1.0, hits: 0 })
+	let length = array(500, 0)
+	var total: long = 0
+	for frame in 0..50_000 {
+		let names = map(range(0, 500), i => "body "+str(i)+" in frame "+str(frame))
+		parallel for i in 0..500 {
+			bodies[i].x += bodies[i].v*0.5
+			if len(names[i])%2==0 { bodies[i].hits += 1 }
+			length[i] = len(names[i])
+		}
+		total += sum(length)
+	}
+	print(total)
+	print(bodies[7].x)
+}

@@ -1,0 +1,20 @@
+// functions of a map that call each other through a function that takes one
+fn tab_call(f: fn(int) -> int, x: int) -> int {
+	return f(x)
+}
+
+fn make() -> fn(int) -> int {
+	let t: {str: fn(int) -> int} = {}
+	t["2"] = (n => (tab_call(t[str(2*min(1, max(0, n-2)))], n-2))%1000+7)
+	t["0"] = (n => n)
+	return n => tab_call(t[str(2)], n)+len(t)
+}
+
+fn main() {
+	let f = make()
+	assert f(6)==23
+	let g: fn() -> int = () => f(6)
+	let h = spawn g()
+	assert wait(h)==23
+	print("ok")
+}

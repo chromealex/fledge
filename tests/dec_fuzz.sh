@@ -10,12 +10,14 @@ unset ANTHROPIC_BASE_URL OPENAI_BASE_URL
 dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
 h=$here/../tools/difffuzz/decoders.fdg
 bad=0
+. "$(dirname "$0")/lib/skip.sh"
 fail() { echo "FAIL $*"; bad=1; }
 FLEDGE_CACHE=off "$fledge" build --release --emit-c "$dir/d.c" "$h" -o "$dir/rel" > "$dir/log" 2>&1 || { fail "release build: $(head -c 600 "$dir/log")"; exit 1; }
 cc=$(command -v clang || command -v cc)
 asan=1
-"$cc" -O1 -g -fwrapv -fno-math-errno -w -fsanitize=address,undefined -fno-sanitize-recover=all "$dir/d.c" -o "$dir/asan" -lm -pthread 2> "$dir/log" ||
-    { echo "no ASan here ($(head -c 200 "$dir/log")): sanitizer runs skipped"; asan=; }
+cc_takes "$cc" -fsanitize=address,undefined || { echo "SKIP dec_fuzz sanitizers: $cc has no ASan here"; asan=; }
+[ -z "$asan" ] || "$cc" -O1 -g -fwrapv -fno-math-errno -w -fsanitize=address,undefined -fno-sanitize-recover=all "$dir/d.c" -o "$dir/asan" -lm -pthread 2> "$dir/log" ||
+    { fail "build with sanitizers: $(head -c 600 "$dir/log")"; asan=; }
 for f in "$here"/fuzz/dec/*.in; do
     "$fledge" run "$h" < "$f" > "$dir/jit" 2>&1
     "$fledge" run --interpret "$h" < "$f" > "$dir/vm" 2>&1

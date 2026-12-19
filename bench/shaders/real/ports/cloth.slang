@@ -18,7 +18,7 @@ struct Params {
     float sphereRadius;
     float4 spherePos;
     float4 gravity;
-    int2 particleCount;
+    uint2 particleCount;
 };
 
 // the push constant of the sample
@@ -36,7 +36,7 @@ float3 springForce(float3 p0, float3 p1, float restDist) {
     return normalize(dist) * p.springStiffness * (length(dist) - restDist);
 }
 
-float3 at(int i) {
+float3 at(uint i) {
     return particle_in[i].pos.xyz;
 }
 
@@ -50,8 +50,8 @@ float3 corner(float3 a, float3 b, float3 c) {
 void cloth(uint3 id: SV_DispatchThreadID) {
     let w = p.particleCount.x;
     let h = p.particleCount.y;
-    let x = int(id.x);
-    let y = int(id.y);
+    let x = id.x;
+    let y = id.y;
     let index = y * w + x;
     if (index > w * h) {
         return;
@@ -71,18 +71,16 @@ void cloth(uint3 id: SV_DispatchThreadID) {
     force += -p.damping * vel;
     // integrate
     let f = force * (1.0 / p.particleMass);
-    var newPos = pos + vel * p.deltaT + 0.5 * f * p.deltaT * p.deltaT;
-    var newVel = vel + f * p.deltaT;
+    particle_out[index].pos = float4(pos + vel * p.deltaT + 0.5 * f * p.deltaT * p.deltaT, 1.0);
+    particle_out[index].vel = float4(vel + f * p.deltaT, 0.0);
     // out of the sphere, and still
-    let sphereDist = newPos - p.spherePos.xyz;
+    let sphereDist = particle_out[index].pos.xyz - p.spherePos.xyz;
     if (length(sphereDist) < p.sphereRadius + 0.01) {
-        newPos = p.spherePos.xyz + normalize(sphereDist) * (p.sphereRadius + 0.01);
-        newVel = float3(0.0);
+        particle_out[index].pos.xyz = p.spherePos.xyz + normalize(sphereDist) * (p.sphereRadius + 0.01);
+        particle_out[index].vel = 0.0;
     }
-    particle_out[index].pos = float4(newPos, 1.0);
-    particle_out[index].vel = float4(newVel, 0.0);
     if (push.calculateNormals == 1) {
-        var normal = float3(0.0);
+        float3 normal = 0.0;
         if (y > 0) {
             if (x > 0) normal += corner(at(index - 1) - pos, at(index - w - 1) - pos, at(index - w) - pos);
             if (x < w - 1) normal += corner(at(index - w) - pos, at(index - w + 1) - pos, at(index + 1) - pos);

@@ -123,10 +123,11 @@ fn expr(p: &Prog, e: &Expr, size: &mut usize) -> bool {
 }
 
 /// Does parameter `k` of this C function get the bytes of a str in place, without a copy and a zero byte?
-/// Only for the C of standard modules (named `fdg_...`), where a str is followed by its length as a long:
-/// that C reads n bytes and keeps no pointer. Elsewhere C gets a copy that ends in a zero byte.
+/// Only for C functions declared in a standard module, where a str is followed by its length: a long or u64 named
+/// n, len, key_n and so on (tests/std_private.sh checks the names). That C reads n bytes and keeps no pointer.
+/// Elsewhere, so in every program, C gets a copy that ends in a zero byte, whatever the parameters are called.
 pub fn in_place(x: &Ext, k: usize) -> bool {
-    x.sym.starts_with("fdg_") && x.params[k] == Ty::Str && x.params.get(k + 1) == Some(&Ty::Long)
+    x.sized.get(k) == Some(&true) && x.params[k] == Ty::Str && matches!(x.params.get(k + 1), Some(Ty::Long | Ty::U64))
 }
 
 /// Is C function `sym` defined in this C text by `private`, so that callers may use it by its name?
@@ -156,7 +157,7 @@ mod tests {
     }
     #[test]
     fn knows_libm() {
-        let x = |s: &str, p: Vec<Ty>, r: Ty| Ext { sym: s.into(), params: p, ret: r };
+        let x = |s: &str, p: Vec<Ty>, r: Ty| Ext { sym: s.into(), params: p, ret: r, sized: vec![] };
         assert!(libm(&x("tan", vec![Ty::Float], Ty::Float)));
         assert!(!libm(&x("sin", vec![Ty::Float], Ty::Float)));
         assert!(!libm(&x("cosf", vec![Ty::F32], Ty::F32)));

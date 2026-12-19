@@ -47,9 +47,7 @@ pub fn ssao(
         let offset = offset.xy() / offset.w * 0.5 + 0.5;
         let sample_depth = -positions.sample(*smp, offset).w;
         let range_check = smoothstep(0.0, 1.0, RADIUS / (frag_pos.z - sample_depth).abs());
-        if sample_depth >= sample_pos.z + BIAS {
-            occlusion += range_check;
-        }
+        occlusion += if sample_depth >= sample_pos.z + BIAS { 1.0 } else { 0.0 } * range_check;
     }
     *out = Vec4::new(1.0 - occlusion / 64.0, 0.0, 0.0, 1.0);
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run by tests/agents.sh: agents.py FLEDGE"""
-import json, os, re, subprocess, sys, tempfile, time
+import json, os, re, subprocess, sys, tempfile, time, traceback
 
 fledge = sys.argv[1]
 bad = 0
@@ -83,7 +83,7 @@ def write(folder, files):
     for name, text in files.items():
         p = os.path.join(folder, name)
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w", newline="\n") as f:
+        with open(p, "w", newline="\n", encoding="utf-8") as f:
             f.write(text)
 
 
@@ -180,6 +180,88 @@ def commands(d):
         fail("--max", r)
 
 
+IFACE = {
+    "kinds.fdg": """\
+struct Circle {
+	r: f64
+}
+
+struct Rect {
+	w: f64
+}
+
+fn +(a: Rect, b: Rect) -> Rect {
+	return Rect { w: a.w+b.w }
+}
+
+fn pi() -> f64 {
+	return 3.0
+}
+""",
+    "draw.fdg": """\
+use kinds
+
+interface Shape {
+	fn area(s: Self) -> f64
+	fn name(s: Self) -> str {
+		return "shape"
+	}
+}
+
+impl Shape for kinds.Circle {
+	fn area(c: kinds.Circle) -> f64 {
+		return kinds.pi()*c.r
+	}
+}
+
+impl Shape for kinds.Rect {
+	fn area(c: kinds.Rect) -> f64 {
+		return c.w
+	}
+}
+
+fn total[T: Shape](items: [T]) -> f64 {
+	return sum(items, x => area(x))
+}
+""",
+    "main.fdg": """\
+use draw
+use kinds
+
+test "dynamic" {
+	let all: [draw.Shape] = [kinds.Circle { r: 1.0 }, kinds.Rect { w: 2.0 }]
+	assert draw.total(all)==5.0
+}
+
+test "static" {
+	assert draw.area(kinds.Rect { w: 2.0 })==2.0
+}
+
+test "plus" {
+	let r = kinds.Rect { w: 2.0 }+kinds.Rect { w: 1.0 }
+	assert r.w==3.0
+}
+""",
+}
+
+
+def interfaces(d):
+    """A change behind an interface or an operator reaches the tests that run it, and only these."""
+    write(d, IFACE)
+    tests = lambda n: sorted(names(run(d, "query", "tests", n)["tests"]))
+    same("tests through an interface", tests("pi"), ["dynamic"])
+    same("tests of a function of an impl", tests("draw.fdg:17"), ["dynamic", "static"])
+    same("tests of an operator", tests("+"), ["plus"])
+    same("verify of a change behind an interface", run(d, "verify", "--changed", "pi", "main.fdg")["tests"]["selected"], 1)
+    u = run(d, "query", "uses", "Shape")
+    same("uses of an interface", (u["kind"], [x["at"] for x in u["uses"] if x.get("file", "draw.fdg") == "draw.fdg"]), ("interface", ["4", "5", "10", "16", "22"]))
+    if not any(x.startswith("interface Shape {") for x in run(d, "api", "draw")["api"]):
+        fail("api lacks the interface")
+    # a leading _ hides nothing; only internal/ does
+    write(d, {"under.fdg": "fn _helper() -> int {\n\treturn 1\n}\n"})
+    same("a name with _ in api", run(d, "api", "under.fdg")["api"], ["fn _helper() -> int"])
+
+
 def broken(d):
     write(d, {"a.fdg": "fn f() -> int {\n\treturn 1\n}\n\nfn main() {\n\tlet mut x = f();\n\tprint(x + 1)\n}\n\ntest \"f\" {\n\tprint(\"no newline\")\n\tassert f()==2\n}\n"})
     before = open(f"{d}/a.fdg").read()
@@ -200,10 +282,14 @@ def broken(d):
         fail("timeout", v)
 
 
+servers = []
+
+
 class Mcp:
     def __init__(self, folder, *args):
         self.p = subprocess.Popen([fledge, "mcp", "--root", folder, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
         self.n = 0
+        servers.append(self.p)
 
     def raw(self, line):
         self.p.stdin.write(line+"\n")
@@ -346,9 +432,18 @@ with tempfile.TemporaryDirectory() as t:
     os.makedirs(f"{t}/b", exist_ok=True)
     write(f"{t}/out", {"out.fdg": 'fn leak() -> str {\n\treturn "s3cret"\n}\n'})
     write(f"{t}/p", {"notes.txt": "s3cret"})
-    commands(f"{t}/p")
-    broken(f"{t}/b")
-    mcp(f"{t}/p", f"{t}/out")
+    try:
+        commands(f"{t}/p")
+        broken(f"{t}/b")
+        interfaces(f"{t}/i")
+        mcp(f"{t}/p", f"{t}/out")
+    except Exception:
+        fail(traceback.format_exc())
+    finally:
+        # Windows removes no folder that a process still works in
+        for p in servers:
+            p.kill()
+            p.wait()
     # without flags a bad root or argument ends it at once
     r = subprocess.run([fledge, "mcp", "--root", f"{t}/nosuch"], stdin=subprocess.DEVNULL, capture_output=True)
     if r.returncode != 2:

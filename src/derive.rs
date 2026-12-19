@@ -237,6 +237,7 @@ impl<'a> Gen<'a> {
             Ty::Enum(i, _) => self.p.enums[*i].name.clone(),
             Ty::Fn(..) => "a function value".into(),
             Ty::Ptr => "a ptr".into(),
+            Ty::Obj => "an objc.id".into(),
             Ty::Handle(..) => "a task, channel, mutex or atomic".into(),
             t => crate::check::type_name(t).to_string(),
         }
@@ -295,7 +296,7 @@ impl<'a> Gen<'a> {
             }
             Kind::Write => {
                 let w = self.wr(t, "x", "indent");
-                let _ = write!(self.out, "\nfn {name}(x: {tn}, indent: int) -> str {{\n    let out: [str] = []\n    {w}\n    return join(out, \"\")\n}}\n");
+                let _ = write!(self.out, "\nfn {name}(x: {tn}, indent: int) -> str {{\n    let out = json.writer()\n    {w}\n    return json.written(out)\n}}\n");
             }
             Kind::Snap | Kind::Any => {}
         }
@@ -336,7 +337,7 @@ impl<'a> Gen<'a> {
                 tys.iter().all(|f| self.check_in(f, seen))
             }
             Ty::I128 | Ty::U128 if self.binary => true,
-            Ty::Fn(..) | Ty::Ptr | Ty::Handle(..) => {
+            Ty::Fn(..) | Ty::Ptr | Ty::Obj | Ty::Handle(..) => {
                 self.fail(format!("{} cannot store {}", self.what(), self.shown(t)));
                 false
             }
@@ -490,11 +491,11 @@ impl<'a> Gen<'a> {
     /// A statement that writes `x`, a `t`, to `out` at the depth `ind`.
     fn wr(&mut self, t: &Ty, x: &str, ind: &str) -> String {
         match t {
-            Ty::Float => format!("push(out, json.num({x}))"),
-            Ty::F32 => format!("push(out, json.num(f64({x})))"),
-            Ty::Str => format!("push(out, json.quote({x}))"),
+            Ty::Float => format!("json.put_num(out, {x})"),
+            Ty::F32 => format!("json.put_num(out, f64({x}))"),
+            Ty::Str => format!("json.put_str(out, {x})"),
             t if self.is_value(t) => format!("json.put({x}, out, {ind})"),
-            Ty::Enum(..) if t.is_plain_enum() => format!("push(out, json.quote(str({x})))"),
+            Ty::Enum(..) if t.is_plain_enum() => format!("json.put_str(out, str({x}))"),
             Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(..) => {
                 let f = format!("w_{}", mangle(t));
                 if self.done.insert(f.clone()) {
@@ -502,7 +503,8 @@ impl<'a> Gen<'a> {
                 }
                 format!("{f}({x}, out, {ind})")
             }
-            _ => format!("push(out, str({x}))"),
+            Ty::U64 | Ty::Bool => format!("json.raw(out, str({x}))"),
+            _ => format!("json.put_int(out, long({x}))"),
         }
     }
     fn writer(&mut self, f: &str, t: &Ty) {
@@ -511,52 +513,52 @@ impl<'a> Gen<'a> {
         match t {
             Ty::Arr(x) => {
                 let w = self.wr(x, "x[i]", "json.deeper(indent)");
-                let _ = write!(b, "    if len(x) == 0 {{\n        push(out, \"[]\")\n        return\n    }}\n    push(out, \"[\")\n    for i in 0..len(x) {{\n        json.item(out, indent, i)\n        {w}\n    }}\n    json.close(out, indent, \"]\")\n");
+                let _ = write!(b, "    if len(x) == 0 {{\n        json.raw(out, \"[]\")\n        return\n    }}\n    json.raw(out, \"[\")\n    for i in 0..len(x) {{\n        json.item(out, indent, i)\n        {w}\n    }}\n    json.close(out, indent, ']')\n");
             }
             Ty::Map(k, v) => {
                 let key = if **k == Ty::Str { "ks[i]" } else { "str(ks[i])" };
                 let w = self.wr(v, "x[ks[i]]", "json.deeper(indent)");
-                let _ = write!(b, "    let ks = keys(x)\n    if len(ks) == 0 {{\n        push(out, \"{{}}\")\n        return\n    }}\n    push(out, \"{{\")\n    for i in 0..len(ks) {{\n        json.field(out, indent, i, {key})\n        {w}\n    }}\n    json.close(out, indent, \"}}\")\n");
+                let _ = write!(b, "    let ks = keys(x)\n    if len(ks) == 0 {{\n        json.raw(out, \"{{}}\")\n        return\n    }}\n    json.raw(out, \"{{\")\n    for i in 0..len(ks) {{\n        json.field(out, indent, i, {key})\n        {w}\n    }}\n    json.close(out, indent, '}}')\n");
             }
             Ty::Struct(i) => {
                 let s = &self.p.structs[*i];
                 let fields: Vec<(String, Ty)> = s.fields.iter().map(|f| f.0.clone()).zip(s.tys.iter().cloned()).collect();
                 if fields.is_empty() {
-                    b.push_str("    push(out, \"{}\")\n");
+                    b.push_str("    json.raw(out, \"{}\")\n");
                 } else {
-                    b.push_str("    push(out, \"{\")\n");
+                    b.push_str("    json.raw(out, \"{\")\n");
                     for (k, (n, ft)) in fields.iter().enumerate() {
                         let w = self.wr(ft, &format!("x.{n}"), "json.deeper(indent)");
-                        let _ = write!(b, "    json.field(out, indent, {k}, \"{n}\")\n    {w}\n");
+                        let _ = write!(b, "    json.key(out, indent, {k}, \",\\\"{n}\\\":\")\n    {w}\n");
                     }
-                    b.push_str("    json.close(out, indent, \"}\")\n");
+                    b.push_str("    json.close(out, indent, '}')\n");
                 }
             }
             Ty::Enum(..) if self.opt(t).is_some() => {
                 let w = self.wr(&self.opt(t).unwrap(), "v", "indent");
-                let _ = write!(b, "    if let v = x {{\n        {w}\n    }} else {{\n        push(out, \"null\")\n    }}\n");
+                let _ = write!(b, "    if let v = x {{\n        {w}\n    }} else {{\n        json.raw(out, \"null\")\n    }}\n");
             }
             Ty::Enum(i, _) => {
                 let variants: Vec<(String, Vec<Ty>)> = self.p.enums[*i].variants.iter().map(|v| (v.name.clone(), v.tys.clone())).collect();
                 let _ = writeln!(b, "    match x {{");
                 for (n, tys) in &variants {
                     if tys.is_empty() {
-                        let _ = writeln!(b, "        {n} => push(out, \"\\\"{n}\\\"\")");
+                        let _ = writeln!(b, "        {n} => json.raw(out, \"\\\"{n}\\\"\")");
                         continue;
                     }
                     let names: Vec<String> = (0..tys.len()).map(|k| format!("a{k}")).collect();
-                    let _ = write!(b, "        {n}({}) => {{\n            push(out, \"{{\")\n            json.field(out, indent, 0, \"{n}\")\n            let d = json.deeper(indent)\n            push(out, \"[\")\n", names.join(", "));
+                    let _ = write!(b, "        {n}({}) => {{\n            json.raw(out, \"{{\")\n            json.field(out, indent, 0, \"{n}\")\n            let d = json.deeper(indent)\n            json.raw(out, \"[\")\n", names.join(", "));
                     for (k, vt) in tys.iter().enumerate() {
                         let w = self.wr(vt, &format!("a{k}"), "json.deeper(d)");
                         let _ = write!(b, "            json.item(out, d, {k})\n            {w}\n");
                     }
-                    let _ = write!(b, "            json.close(out, d, \"]\")\n            json.close(out, indent, \"}}\")\n        }}\n");
+                    let _ = write!(b, "            json.close(out, d, ']')\n            json.close(out, indent, '}}')\n        }}\n");
                 }
                 b.push_str("    }\n");
             }
             _ => return, // a type that did not check: its error is reported elsewhere
         }
-        let _ = write!(self.out, "\nfn {f}(x: {tn}, out: [str], indent: int) {{\n{b}}}\n");
+        let _ = write!(self.out, "\nfn {f}(x: {tn}, out: ptr, indent: int) {{\n{b}}}\n");
     }
 
     /// The value and the error of a `T?` (error None) or `T!E`, which the checker made as enums.
@@ -598,7 +600,7 @@ impl<'a> Gen<'a> {
                 let tys: Vec<Ty> = e.variants.iter().flat_map(|v| v.tys.iter().map(|t| t.val())).collect();
                 tys.iter().all(|f| self.snap_ok(f, seen))
             }
-            Ty::Void | Ty::Fn(..) | Ty::Ptr | Ty::Handle(..) | Ty::Param(..) | Ty::Err => {
+            Ty::Void | Ty::Fn(..) | Ty::Ptr | Ty::Obj | Ty::Handle(..) | Ty::Param(..) | Ty::Err => {
                 let what = match t {
                     Ty::Fn(..) => "a function".to_string(),
                     Ty::Handle(..) => "a task, channel, mutex or atomic".to_string(),
@@ -886,7 +888,7 @@ impl<'a> Gen<'a> {
                 let tys: Vec<Ty> = e.variants.iter().flat_map(|v| v.tys.iter().cloned()).collect();
                 tys.iter().all(|f| self.drawable(f, seen))
             }
-            Ty::Fn(..) | Ty::Ptr | Ty::Handle(..) | Ty::Void | Ty::Param(..) => {
+            Ty::Fn(..) | Ty::Ptr | Ty::Obj | Ty::Handle(..) | Ty::Void | Ty::Param(..) => {
                 let what = match t {
                     Ty::Fn(..) => "function value".to_string(),
                     Ty::Handle(..) => "task, channel, mutex or atomic".to_string(),

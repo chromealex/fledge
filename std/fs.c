@@ -24,6 +24,23 @@ static int fs_rename(const char *from, const char *to) {
     return -1;
 }
 #define rename fs_rename
+// Whether path, which has no separator at its end, is a link: a symbolic link, a junction, a mounted volume, and every
+// reparse point of a kind not known here. Known ones that hold their own contents are no links: files of OneDrive
+// and the like (cloud), deduplicated and compressed files.
+static int fs_win_link(const char *path) {
+    DWORD a = GetFileAttributesA(path);
+    if (a == INVALID_FILE_ATTRIBUTES) {
+        DWORD e = GetLastError();
+        return e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND && e != ERROR_INVALID_NAME;
+    }
+    if (!(a & FILE_ATTRIBUTE_REPARSE_POINT)) return 0;
+    WIN32_FIND_DATAA d;
+    HANDLE h = FindFirstFileA(path, &d);
+    if (h == INVALID_HANDLE_VALUE) return 1;
+    FindClose(h);
+    DWORD t = d.dwReserved0;
+    return !((t & 0xffff0fff) == 0x9000001a || t == 0x80000021 || t == 0x80000013 || t == 0x80000017);
+}
 #endif
 #ifndef O_BINARY
 #define O_BINARY 0
@@ -56,6 +73,21 @@ static int fs_add(const char *s, size_t n) {
     fs_len += n;
     fs_buf[fs_len] = 0;
     return 0;
+}
+
+// A copy of path without separators at its end: "link/" names what the link leads to, but fs.remove is about the link.
+static char *fs_bare(const char *path) {
+    size_t n = strlen(path), least = 1;
+    char *p = malloc(n + 1);
+    if (!p) return NULL;
+    memcpy(p, path, n + 1);
+#ifdef _WIN32
+    if (n > 2 && p[1] == ':') least = 3; // C:/
+    while (n > least && (p[n - 1] == '/' || p[n - 1] == '\\')) p[--n] = 0;
+#else
+    while (n > least && p[n - 1] == '/') p[--n] = 0;
+#endif
+    return p;
 }
 
 static int fs_cmp(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
@@ -192,6 +224,9 @@ static int fs_walk(const char *dir, size_t dl, int top) {
         {
             struct stat st;
             folder = !lstat(p, &st) && S_ISDIR(st.st_mode);
+#ifdef _WIN32
+            if (folder && fs_win_link(p)) folder = 0;
+#endif
         }
         es[n].name = p;
         es[n].len = prefix + nl;
@@ -303,8 +338,18 @@ int32_t fdg_fs_mkdir(const char *path) {
     char *p = malloc(n + 1);
     if (!p) return (int32_t)fs_fail();
     memcpy(p, path, n + 1);
-    for (size_t i = 1; i <= n; i++) {
-        if (p[i] == '/' || p[i] == 0) {
+    size_t i = 1;
+#ifdef _WIN32
+    for (char *q = p; *q; q++) if (*q == '\\') *q = '/';
+    if (n > 1 && p[1] == ':') i = 3; // C:/ is there
+    else if (p[0] == '/' && p[1] == '/') { // //server/share/ too
+        for (i = 2; i < n && p[i] != '/'; i++) {}
+        for (i++; i < n && p[i] != '/'; i++) {}
+        i++;
+    }
+#endif
+    for (; i <= n; i++) {
+        if ((p[i] == '/' || p[i] == 0) && p[i - 1] != '/') {
             char c = p[i];
             p[i] = 0;
             struct stat st;
@@ -320,7 +365,21 @@ int32_t fdg_fs_mkdir(const char *path) {
     return 0;
 }
 
-int32_t fdg_fs_unlink(const char *path) { tn_cap_path(path, 3); return unlink(path) ? (int32_t)fs_fail() : 0; }
+// Removes a file or a link, also a link to a folder; what it leads to stays.
+int32_t fdg_fs_unlink(const char *path) {
+    char *p = fs_bare(path);
+    if (!p) return (int32_t)fs_fail();
+    tn_cap_path(p, 3);
+#ifdef _WIN32
+    DWORD a = GetFileAttributesA(p);
+    int bad = a != INVALID_FILE_ATTRIBUTES && a & FILE_ATTRIBUTE_DIRECTORY && fs_win_link(p) ? rmdir(p) : unlink(p);
+#else
+    int bad = unlink(p);
+#endif
+    if (bad) fs_fail();
+    free(p);
+    return bad ? -1 : 0;
+}
 int32_t fdg_fs_rmdir(const char *path) { tn_cap_path(path, 3); return rmdir(path) ? (int32_t)fs_fail() : 0; }
 // Writes n bytes of text to path, replacing the file (append 0) or adding to its end (append 1); creates it.
 int32_t fdg_fs_write(const char *path, const char *text, int64_t n, int32_t append) {
@@ -341,11 +400,31 @@ int32_t fdg_fs_write(const char *path, const char *text, int64_t n, int32_t appe
     return 0;
 }
 int32_t fdg_fs_rename(const char *from, const char *to) { tn_cap_path(from, 3); tn_cap_path(to, 3); return rename(from, to) ? (int32_t)fs_fail() : 0; }
-// Is path a symbolic link? Folders are removed and copied without following links.
+// Is path a link? Folders are removed without following links. -1 when its last part is `.` or `..`, which would lead
+// through a link and cannot be removed anyway.
 int32_t fdg_fs_is_link(const char *path) {
-    tn_cap_path(path, 2);
+    char *p = fs_bare(path);
+    if (!p) return (int32_t)fs_fail();
+    size_t n = strlen(p), i = n;
+    while (i && p[i - 1] != '/'
+#ifdef _WIN32
+           && p[i - 1] != '\\' && p[i - 1] != ':'
+#endif
+    ) i--;
+    if (!strcmp(p + i, ".") || !strcmp(p + i, "..")) {
+        free(p);
+        errno = EINVAL;
+        return (int32_t)fs_fail();
+    }
+    tn_cap_path(p, 2);
+#ifdef _WIN32
+    int link = fs_win_link(p);
+#else
     struct stat st;
-    return lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
+    int link = lstat(p, &st) == 0 && S_ISLNK(st.st_mode);
+#endif
+    free(p);
+    return link;
 }
 
 int32_t fdg_fs_copy(const char *from, const char *to) {

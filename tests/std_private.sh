@@ -10,6 +10,30 @@ cd "$dir" || exit 1
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
 
+# ---- texts that C reads ----
+# C of a module gets a text in place, without a zero byte at its end, when the next parameter is its length: a long
+# or u64 named n, m, len, pn or something_n (src/check.rs; only in std, never in programs). Any other number after a text has to be listed here: the
+# C function then gets a copy with the zero byte.
+python3 - "$here"/../std/*.fdg <<'EOF' || bad=1
+import re, sys
+zero = {"llm._piece openai", "objc._new_class extra", "webgpu.vertex_attribute offset",
+        "webgpu.render_bundle_encoder_set_index_buffer_all offset", "webgpu.render_pass_encoder_set_index_buffer_all offset"}
+seen, bad = set(), 0
+for f in sys.argv[1:]:
+    m = f.split("/")[-1][:-4]
+    for name, params in re.findall(r"^extern fn (\w+)\((.*?)\)", open(f, encoding="utf-8").read(), re.M):
+        ps = [tuple(x.strip() for x in p.split(":", 1)) for p in params.split(",") if ":" in p]
+        for (_, t), (n, u) in zip(ps, ps[1:]):
+            if t != "str" or u not in ("long", "u64") or re.fullmatch(r"n|m|len|pn|\w+_n", n):
+                continue
+            seen.add(f"{m}.{name} {n}")
+for x in sorted(seen - zero):
+    bad = print("FAIL", x, "comes after a text: name it n if it is the length of the text, or list it in tests/std_private.sh") or 1
+for x in sorted(zero - seen):
+    bad = print("FAIL", x, "is listed in tests/std_private.sh, but there is no such parameter") or 1
+sys.exit(bad)
+EOF
+
 # ---- compile time ----
 # private NAME TEXT: `check` of the program on standard input has one error, FDG0029, with TEXT in it
 private() {
