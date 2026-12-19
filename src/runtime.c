@@ -6237,6 +6237,7 @@ typedef struct tn_co {
     int catching;
     tn_span *views;
     int nviews, capviews;
+    tn_side *sides;
 } tn_co;
 #define TN_SWAP(a, b) do { __typeof__(a) t_ = (a); (a) = (b); (b) = t_; } while (0)
 static void tn_co_swap(tn_co *c) {
@@ -6245,6 +6246,7 @@ static void tn_co_swap(tn_co *c) {
     TN_SWAP(c->catching, tn_catching);
     sigjmp_buf j; memcpy(j, c->jmp, sizeof j); memcpy(c->jmp, tn_jmp, sizeof j); memcpy(tn_jmp, j, sizeof j);
     TN_SWAP(c->views, tn_views); TN_SWAP(c->nviews, tn_nviews); TN_SWAP(c->capviews, tn_capviews);
+    TN_SWAP(c->sides, tn_sides);
 }
 #undef TN_SWAP
 static void tn_co_body(tn_co *c) {
