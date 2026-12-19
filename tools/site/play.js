@@ -47,6 +47,16 @@ function start() {
 		} else if (data.kind === "out") collected.out += data.text;
 		else if (data.kind === "err") collected.err += data.text;
 		else if (data.kind === "done") finish(data.exit, data.ms);
+		else if (data.kind === "full") {
+			// how much fits differs between browsers, and between two runs; the next try gets a new worker
+			worker.terminate();
+			worker = null;
+			loaded = false;
+			append(collected.out);
+			append(collected.err.replace(/wasm trap: .*\n?$/, ""), true);
+			append("The stack of this browser is too small for this program: an expression, an `else if` chain or nested code is too long for it. Split it into variables and functions, or run it with the installed compiler.\n", true);
+			done("Stopped: the browser's stack is full", "failed");
+		}
 		else if (data.kind === "fail") {
 			append(data.text + "\n", true);
 			done(`Failed: ${data.text}`, "failed");

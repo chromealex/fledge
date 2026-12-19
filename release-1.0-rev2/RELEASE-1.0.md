@@ -109,6 +109,7 @@ Every stage requires implementation, tests, commit and handoff documenting archi
 - [ ] Loop regrouping: a general release pass with exact rounding, bit-identical results, checked by differential fuzzing (claude/loop-blocking).
 - [ ] Every hand-written asm function has a plain reference version, and tests compare their results (claude/asm-reference).
 - [ ] Compression and image benchmarks also on files that nobody tuned for, with small inputs and fresh processes (claude/asm-reference).
+- [ ] The playground of the final commit in Safari's engine, once, on a Mac where Playwright already has its WebKit (CI tests only Chromium): `bash tests/site.sh`. Its last lines must name WebKit, not `SKIP play in WebKit`.
 - [ ] Compile-time contract checks for simple cases: a certain violation is a compile error, a proven check is removed, everything else stays checked at run time (claude/static-contracts).
 - [ ] Own gzip/deflate decompressor: fuzzed against zlib, measured on ARM (claude/inflate).
 - [ ] Privacy through `internal/` folders; a leading `_` has no meaning (claude/merge-rev2).

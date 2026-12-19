@@ -542,6 +542,7 @@ class Site:
 <li><strong>Mode:</strong> the interpreter (bytecode VM and closures) of <code>fledge run --interpret</code>, with the same checker, error JSON and runtime as the <code>fledge</code> command. It is slower than <code>fledge run</code>, which compiles to machine code with Cranelift, and than <code>fledge build --release</code>.</li>
 <li><strong>Run</strong> calls <code>main</code>, <strong>Test</strong> runs the <code>test</code> blocks, <strong>Check</strong> prints what <code>fledge check</code> prints, <strong>Format</strong> is <code>fledge fmt</code>.</li>
 <li><strong>Not available in the browser:</strong> the modules {missing} (they need sockets, processes, threads, terminals, devices or native libraries); <code>extern fn</code> and <code>link</code> (no C here); <code>spawn</code> (one thread; <code>parallel</code> runs its parts one after the other).</li>
+<li><strong>Shorter code:</strong> a chain such as <code>a+b+c</code> may have 50 links here, an <code>if</code> 85 <code>else if</code>, and code may be nested 50 levels deep, because a browser gives the checker little stack. The installed compiler takes 10,000 links and 200 levels.</li>
 <li>No files (<code>fs</code> finds no folders), no network, no environment variables, no standard input. Output appears when the program ends or fills the buffer.</li>
 <li>A program that loops forever: press <strong>Stop</strong>. The code you write is kept in this tab only (sessionStorage).</li>
 </ul>

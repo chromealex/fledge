@@ -5,8 +5,20 @@
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
-/// The highest expression: the parser gives an error for more.
-pub const MAX: usize = 10_000;
+/// The highest expression: the parser gives an error for more. The playground of the website has only the stack that a
+/// browser gives to WebAssembly: in WebKit, `a&&a&&...` fails from 70 links on, `(a+(a+...` from 82 levels on and
+/// `else if` from 173 on (more in the next run, less on a phone), in Chromium `a&&a&&...` from 440 on. The page turns
+/// what still fails into a message (tools/site/play.js).
+pub const MAX: usize = if cfg!(target_arch = "wasm32") { 50 } else { 10_000 };
+/// The longest chain of `else if`.
+pub const ELSE: usize = if cfg!(target_arch = "wasm32") { 85 } else { 10_000 };
+/// The deepest nesting of brackets, blocks and types.
+pub const NEST: usize = if cfg!(target_arch = "wasm32") { 50 } else { 200 };
+/// What an error says about a limit: "more than 10000 links".
+pub fn more(than: usize, what: &str) -> String {
+    let here = if cfg!(target_arch = "wasm32") { format!(", the limit of this playground; the installed compiler takes {}", if what == "levels" { 200 } else { 10_000 }) } else { String::new() };
+    format!("more than {than} {what}{here}")
+}
 /// For clang, which stops at 256 brackets inside of each other; gcc has no limit and does not know the flag.
 pub const BRACKETS: &str = "-fbracket-depth=65536";
 /// Up to this height every walk fits into 512 KB, the stack of a thread of a host program on macOS.

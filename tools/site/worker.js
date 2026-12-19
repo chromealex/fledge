@@ -20,6 +20,7 @@ async function compile(url) {
 
 onmessage = async ({ data }) => {
 	const { mode, code, url } = data;
+	let errors = "";
 	try {
 		if (!module) {
 			module = await compile(url);
@@ -30,9 +31,14 @@ onmessage = async ({ data }) => {
 			wasm: module,
 			stdin: code,
 			stdout: text => postMessage({ kind: "out", text }),
-			stderr: text => postMessage({ kind: "err", text }),
+			stderr: text => {
+				errors = (errors + text).slice(-300);
+				postMessage({ kind: "err", text });
+			},
 		});
-		postMessage({ kind: "done", exit, ms: performance.now() - t });
+		// src/wasm_glue.mjs tells a trap this way; the words are those of V8, JavaScriptCore and SpiderMonkey
+		const full = exit === 134 && /wasm trap: .*(call stack size exceeded|too much recursion)/i.test(errors);
+		postMessage({ kind: full ? "full" : "done", exit, ms: performance.now() - t });
 	} catch (e) {
 		postMessage({ kind: "fail", text: String(e && e.message || e) });
 	}

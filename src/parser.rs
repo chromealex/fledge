@@ -130,7 +130,7 @@ pub fn show_params(ps: &[TParam]) -> String {
 /// Later steps walk an expression recursively; a deeper one could overflow the stack.
 fn tall(e: &Expr) -> R<()> {
     if !crate::deep::fits(e.height) {
-        return Err(Diag::new("FDG0002", e.sp, "this expression is too long; split it with a variable"));
+        return Err(Diag::new("FDG0002", e.sp, format!("this expression is too long ({}); split it with a variable", crate::deep::more(crate::deep::MAX, "links"))));
     }
     Ok(())
 }
@@ -1180,8 +1180,9 @@ impl Parser {
     /// gives a file with many of them a large stack.
     fn else_if(&mut self) -> R<Stmt> {
         self.chain += 1;
-        if !crate::deep::fits(self.chain) {
-            return Err(Diag::new("FDG0002", self.cur().sp, "too many `else if` in a row; use `match`, or a map from the value to a function"));
+        crate::deep::fits(self.chain); // a large stack for the later steps
+        if self.chain > crate::deep::ELSE {
+            return Err(Diag::new("FDG0002", self.cur().sp, format!("too many `else if` in a row ({}); use `match`, or a map from the value to a function", crate::deep::more(crate::deep::ELSE, "links"))));
         }
         let s = self.stmt()?;
         self.chain -= 1;
@@ -1189,8 +1190,8 @@ impl Parser {
     }
     fn deeper(&mut self) -> R<()> {
         self.nest += 1;
-        if self.nest > 200 {
-            return Err(Diag::new("FDG0002", self.cur().sp, "code is nested too deeply (more than 200 levels); move the inner part into a variable or a function of its own"));
+        if self.nest > crate::deep::NEST {
+            return Err(Diag::new("FDG0002", self.cur().sp, format!("code is nested too deeply ({}); move the inner part into a variable or a function of its own", crate::deep::more(crate::deep::NEST, "levels"))));
         }
         Ok(())
     }

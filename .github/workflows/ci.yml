@@ -404,6 +404,12 @@ jobs:
         if: matrix.name == 'wasm'
         with:
           node-version: 22
+      - name: the playground
+        if: matrix.name == 'wasm'
+        run: |
+          rustup target add wasm32-wasip1
+          bash tools/play/build.sh "$RUNNER_TEMP/play"
+          echo "FLEDGE_PLAY_WASM=$RUNNER_TEMP/play/fledge-play.wasm" >> "$GITHUB_ENV"
       - name: wasm tests
         if: matrix.name == 'wasm'
         run: |
@@ -411,6 +417,7 @@ jobs:
           # tests/js.sh also draws with WebGL2 and WebGPU, in the Chrome of the runner, and fails without it here
           npm install --prefix "$RUNNER_TEMP/pw" --ignore-scripts --no-audit --no-fund playwright-core@1.66.0-alpha-2026-11-18
           PLAYWRIGHT_CORE="$RUNNER_TEMP/pw/node_modules/playwright-core" CHROMIUM=$(command -v google-chrome) FLEDGE_TEST_BROWSER=1 bash tests/js.sh
+          PLAYWRIGHT_CORE="$RUNNER_TEMP/pw/node_modules/playwright-core" CHROMIUM=$(command -v google-chrome) bash tests/site.sh
           bash tests/mobile_lib.sh
 
   # main has every job: one that was skipped, or that GitHub never made, is an error here. A red job is red itself, and
