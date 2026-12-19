@@ -1,4 +1,5 @@
 // Logs 200,000 messages with a field to a file (a quarter left out by the level); prints the number of lines.
+use fs
 use log
 
 fn main() {
@@ -12,5 +13,7 @@ fn main() {
 			log.with(log.Info, "request done", {"n": str(i)})
 		}
 	}
-	print(len(split(read_file(path), "\n"))-1)
+	var n = 0
+	for line in fs.lines(path)? { n += 1 }
+	print(n)
 }

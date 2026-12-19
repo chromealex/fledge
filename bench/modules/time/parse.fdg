@@ -3,14 +3,9 @@ use fs
 use time
 
 fn main() {
-	let lines = fs.lines(args()[0]+"/times.txt")?
 	var sum: long = 0
-	while true {
-		if let line = fs.next(lines) {
-			sum += time.parse(line, "%Y-%m-%dT%H:%M:%S%z")?/1000
-		} else {
-			break
-		}
+	for line in fs.lines(args()[0]+"/times.txt")? {
+		sum += time.parse(line, "%Y-%m-%dT%H:%M:%S%z")?/1000
 	}
 	print(sum)
 }
