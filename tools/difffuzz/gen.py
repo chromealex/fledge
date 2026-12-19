@@ -162,6 +162,49 @@ def lib_file(r, name):
             "print(sum(lu) + long(lu[0]) + long(lu[0]))"]
     return "\n".join(src) + "\n", main
 
+def named_write(lines, py, ind):
+    """The same lines as Fledge or as Python: a line is a text or (head, head in Python, lines); ⟦x≔1⟧ is the body of a
+    struct literal; `#py ` and `#fl ` start a line for one of the two."""
+    out = []
+    for l in lines:
+        if isinstance(l, tuple):
+            out += ["\t"*ind+l[1 if py else 0]]+named_write(l[2], py, ind+1)+([] if py else ["\t"*ind+"}"])
+            continue
+        if l[:4] in ("#py ", "#fl "):
+            if py == (l[:4] == "#py "):
+                out.append("\t"*ind+l[4:])
+            continue
+        if py:
+            l = re.sub(r"^(let|var) (\w+)(: [^=]*)? =", r"\2 =", l).replace("⟦", "(").replace("⟧", ")").replace("≔", "=")
+            l = re.sub(r"(\w+) => ", r"lambda \1: ", re.sub(r"\[(\d*)\.\.(\d*)\]", r"[\1:\2]", l))
+        else:
+            l = l.replace("⟦", "{ ").replace("⟧", " }").replace("≔", ": ")
+        out.append("\t"*ind+l)
+    return out
+
+
+def walk_world(vt, kt, K):
+    """What walk_stmt's lines call, in Python."""
+    class V:
+        def __init__(self, n, s):
+            self.n, self.s = n, s
+
+    def text(i):
+        return f"value {i}"
+    key = {"str": lambda i: f"key {i}", "int": lambda i: i*7919-100}
+    ident = {"str": lambda k: int(k.split(" ")[1]), "int": lambda k: (k+100)//7919}
+    num = {"int": lambda v: v, "str": lambda v: len(v)*7+int(v.split(" ")[1]) % 1000, "arr": lambda v: len(v)*7+v[0]+v[-1], "rec": lambda v: v.n+len(v.s)}[vt]
+    new = {"int": lambda i: i, "str": text, "arr": lambda i: [i, 2], "rec": lambda i: V(i, text(i))}[vt]
+
+    def total(m):
+        s = len(m)
+        for k, v in m.items():
+            s = (s*31+ident[kt](k)*7+num(v)) % 1000003
+        return s
+    return {"walk_text": text, "WalkV": V, "walk_key_"+kt: key[kt], "walk_num_"+vt: num, "walk_new_"+K: new, "walk_sum_"+K: total, "WalkB_"+K: type("B", (), {"__init__": lambda s, m, o: s.__dict__.update(m=m, o=o)}),
+            "walk_fill_"+K: lambda n, back: {key[kt](j): new(j) for j in (range(n-1, -1, -1) if back else range(n))}, "keys": list, "has": lambda m, k: k in m, "remove": lambda m, k: m.pop(k, None), "copy": dict,
+            "push": lambda a, x: a.append(x), "map": lambda a, f: [f(x) for x in a], "true": True, "false": False}
+
 
 class Gen:
     def __init__(self, seed, modules=True):
@@ -948,7 +991,7 @@ class Gen:
         if c == 37 and self.modules:
             return self.module_stmt()
         if c == 38:
-            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt, self.grow_stmt, self.grow_stmt, self.parts_stmt, self.mixed_stmt, self.replace_stmt, self.replace_stmt, self.inner_stmt, self.move_stmt, self.move_stmt, self.texts_stmt, self.texts_stmt, self.nest_stmt, self.nest_stmt, self.many_stmt, self.many_stmt, self.edges_stmt, self.limits_stmt, self.fill_stmt, self.fill_stmt, self.hold_stmt, self.hold_stmt])()
+            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt, self.grow_stmt, self.grow_stmt, self.parts_stmt, self.mixed_stmt, self.replace_stmt, self.replace_stmt, self.inner_stmt, self.move_stmt, self.move_stmt, self.texts_stmt, self.texts_stmt, self.nest_stmt, self.nest_stmt, self.many_stmt, self.many_stmt, self.edges_stmt, self.limits_stmt, self.fill_stmt, self.fill_stmt, self.hold_stmt, self.hold_stmt, self.walk_stmt, self.walk_stmt])()
         return self.decl()
 
     def decl(self, t=None):
@@ -2771,6 +2814,120 @@ class Gen:
         self.extra += [f"fn {h}(k: int) -> int {{"]+["\t"+l for l in before+loop]+["\tlet waste = map(range(0, 300), i => fill_text(i+k))", "\tvar t: long = 0", f"\tfor s in 0..{slots} {{ t += fill_sum_{k}({read})*(s+1) }}",
                        f"\treturn match t == ({big}) && len(waste) == 300 {{ true => 0, false => 1 }}", "}"]
         self.host(h, ri(1, 3), 0)
+
+    def walk_stmt(self):
+        """Walks over the keys of a map whose body does anything to the map: keys removed, put back and added until the table
+        grows, values replaced and changed in place, another map under the name, walks inside of walks, copies. Keys are
+        made anew, so equal texts have different addresses. Python runs the same lines on dicts, which keep the same order."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        ri, pick, chance = self.r.randint, self.pick, self.chance
+        kt, vt = pick(["str", "str", "int"]), pick(["int", "int", "str", "arr", "rec"])
+        ty = {"int": "int", "str": "str", "arr": "[int]", "rec": "WalkV"}[vt]
+        K, V = f"{kt}_{vt}", vt
+        mt = f"{{{kt}: {ty}}}"
+        text = 'fn walk_text(i: int) -> str { return "value "+str(i) }'
+        if text not in self.extra:
+            self.extra += [text, "struct WalkV {", "\tn: int", "\ts: str", "}", 'fn walk_key_str(i: int) -> str { return "key "+str(i) }', "fn walk_key_int(i: int) -> int { return i*7919-100 }",
+                           'fn walk_id_str(k: str) -> int { return int(split(k, " ")[1]) }', "fn walk_id_int(k: int) -> int { return (k+100)/7919 }",
+                           "fn walk_num_int(v: int) -> int { return v }", "fn walk_num_str(v: str) -> int { return len(v)*7+int(split(v, \" \")[1])%1000 }", "fn walk_num_arr(v: [int]) -> int { return len(v)*7+v[0]+v[len(v)-1] }", "fn walk_num_rec(v: WalkV) -> int { return v.n+len(v.s) }"]
+        new = {"int": "E", "str": "walk_text(E)", "arr": "[E, 2]", "rec": "WalkV ⟦n≔E, s≔walk_text(E)⟧"}[vt]
+        if f"struct WalkB_{K} {{" not in self.extra:
+            self.extra += [f"struct WalkB_{K} {{", f"\tm: {mt}", f"\to: {mt}", "}", f"fn walk_new_{K}(i: int) -> {ty} {{ return {new.replace('E', 'i').replace('⟦', '{ ').replace('⟧', ' }').replace('≔', ': ')} }}",
+                           f"fn walk_fill_{K}(n: int, back: bool) -> {mt} {{", f"\tlet m: {mt} = {{}}", "\tfor i in 0..n {", "\t\tlet j = match back { true => n-1-i, false => i }", f"\t\tm[walk_key_{kt}(j)] = walk_new_{K}(j)", "\t}", "\treturn m", "}",
+                           f"fn walk_sum_{K}(m: {mt}) -> int {{", "\tvar s = len(m)", f"\tfor k in keys(m) {{ s = (s*31+walk_id_{kt}(k)*7+walk_num_{V}(m[k]))%1000003 }}", "\treturn s", "}"]
+        key = lambda x: f"walk_key_{kt}({x})"
+        const = lambda: f'"key {ri(0, 12)}"' if kt == "str" else str(ri(0, 12)*7919-100)
+        num = lambda x: f"walk_num_{V}({x})"
+        val = lambda x: new.replace("E", f"({x})") if chance(0.6) else f"walk_new_{K}({x})"
+        field, size = chance(0.35), pick([3, 5, 7, 8, 9, 15, 16, 17, 30, 60, 130])
+        M, O = ("b.m", "b.o") if field else ("m", "o")
+        swaps = chance(0.3)
+        fns = []
+        ids = self.name("walk")
+
+        def inplace(m, k):
+            return {"int": pick([f"{m}[{k}] += c", f"{m}[{k}] = {m}[{k}]*2%1000"]), "str": f'{m}[{k}] += " x"', "arr": pick([f"push({m}[{k}], c)", f"{m}[{k}][0] += 1"]), "rec": pick([f"{m}[{k}].n += 3", f"{m}[{k}].s = walk_text(c)"])}[vt]
+
+        def other():
+            return pick([key("c+1"), key("c-1" if kt == "int" else "c+2"), key(f"c*5%{size}"), key(f"(c+{ri(1, 9)})%{size}"), const()])
+
+        def one(m, k, depth):
+            """(lines) something done with map m in the round of key k"""
+            v, j = self.name("v"), self.name("j")
+            safe = lambda b: (f"if has({m}, {k}) {{", None, b)
+            c = pick(["read", "read", "change", "change", "replace", "remove", "remove other", "put back", "grow", "add", "nested", "call", "closure", "copy", "swap", "walk other", "next", "empty"])
+            if c == "read":
+                return [safe([f"s = (s*31+{num(f'{m}[{k}]')})%1000003"])]
+            if c == "change":
+                return [safe([inplace(m, k), f"s = (s*31+{num(f'{m}[{k}]')})%1000003"])]
+            if c == "replace":
+                return [f"{m}[{k}] = {val('c+s%50')}"]
+            if c == "remove":
+                return [(f"if c%{ri(1, 4)} == 0 {{", None, [f"remove({m}, {k})"])]
+            if c == "remove other":
+                return [f"remove({m}, {other()})"]
+            if c == "put back":
+                return [safe([f"let {v} = {m}[{k}]", f"remove({m}, {k})", f"{m}[{k}] = {v}", f"s = (s*31+{num(f'{m}[{k}]')})%1000003"])]
+            if c == "grow":
+                g = pick([1, 2, 9, 40])
+                return [(f"if len({m}) < 300 {{", None, [(f"for {j} in 0..{g} {{", f"for {j} in range({g}):", [f"{m}[{key(f'1000+c*{g}+{j}')}] = {val(f'c+{j}')}"])])]
+            if c == "add":
+                return [f"{m}[{other()}] = {val('c')}"]
+            if c == "nested" and depth < 1:
+                return [(f"if len({m}) < 70 {{", None, [(f"for {j} in keys({m}) {{", None, one(m, j, 1)+(one(m, k, 1) if chance(0.5) else [])+[(f"if has({m}, {j}) {{", None, [f"s = (s*31+{num(f'{m}[{j}]')})%1000003"])])])]
+            if c == "walk other" and depth < 1:
+                n = O if m == M else M
+                return [(f"for {j} in keys({n}) {{", None, one(n, j, 1)+[(f"if has({m}, {j}) {{", None, [f"s = (s*31+{num(f'{m}[{j}]')})%1000003"])])]
+            if c == "call" and fns:
+                return [f"{pick(fns)}({m}, {k}, c)"]
+            if c == "closure" and not (swaps and not field):
+                return [safe([f"let {v} = map([1, 2, 3], x => x+{num(f'{m}[{k}]')})", f"s = (s*31+{v}[2])%1000003"])]
+            if c == "copy":
+                return [(f"if len(all) < 6 {{", None, [f"let {v} = copy({m})"]+[one(pick([m, v]), k, 2)[0]]+[f"push(all, walk_sum_{K}({v}))", f"{v}[{key('c+500')}] = {val('c')}", f"remove({v}, {k})", f"push(all, walk_sum_{K}({v}))"])]
+            if c == "swap" and swaps and m in (M, O) and not inside[0]:
+                return [pick([f"{m} = walk_fill_{K}({pick([size, ri(1, 20)])}, {pick(['true', 'false'])})", f"{m} = copy({m})", f"let {v} = {M}\n{M} = {O}\n{O} = {v}"])]
+            if c == "next" and not inside[0]:
+                return [(f"if c%{ri(3, 6)} == 2 {{", None, ["continue"])]
+            if c == "empty" and chance(0.3):
+                return [(f"if c == {ri(1, size)} {{", None, [(f"for {j} in keys({m}) {{", None, [f"remove({m}, {j})"])])]
+            return [safe([f"s = (s*31+{num(f'{m}[{k}]')})%1000003"])]
+
+        def heads(v):
+            out = []
+            for l in v:
+                if isinstance(l, tuple):
+                    out.append((l[0], l[1] or re.sub(r" \{$", ":", l[0]), heads(l[2])))
+                else:
+                    out += l.split("\n")
+            return out
+        src, py, inside = [], [], [True]
+        for _ in range(ri(0, 2)):
+            f = self.name("touch")
+            body = heads(["var s = 1", "let all: [int] = []"]+[x for _ in range(ri(1, 2)) for x in one("a", "k", 1) if not (isinstance(x, tuple) and x[2] == ["continue"])])
+            src += [f"fn {f}(a: {mt}, k: {kt}, c: int) {{"]+named_write(body, False, 1)+["}"]
+            py += [f"def {f}(a, k, c):"]+named_write(body, True, 1)
+            fns.append(f)
+        inside[0] = False
+        main = [f"let b = WalkB_{K} ⟦m≔walk_fill_{K}({size}, false), o≔walk_fill_{K}({pick([size, 4])}, {pick(['true', 'false'])})⟧"] if field else [f"{'var' if swaps else 'let'} m = walk_fill_{K}({size}, {pick(['true', 'false'])})", f"{'var' if swaps else 'let'} o = walk_fill_{K}({pick([size, 4])}, true)"]
+        main += ["var s = i", "var c = 0", "let all: [int] = []"]
+        for _ in range(pick([1, 2, 3])):
+            m = pick([M, M, O])
+            k = self.name("k")
+            body = [x for _ in range(ri(1, 4)) for x in one(m, k, 0)]
+            main += [(f"for {k} in keys({m}) {{", None, ["c += 1"]+body)]
+            if chance(0.4):
+                main += [f"push(all, walk_sum_{K}(copy({m})))"]
+            if chance(0.2):  # an empty table with room, and its copy
+                e = self.name("e")
+                main += [f"let {e} = copy({m})", (f"for {k}x in keys({e}) {{", None, [f"remove({e}, {k}x)"]), f"let {e}c = copy({e})", f"{e}c[{key('3')}] = {val('4')}", f"push(all, walk_sum_{K}({e}c)+len({e}))"]
+        main += [f"var t = (s*31+walk_sum_{K}({M}))%1000003", f"t = (t*31+walk_sum_{K}({O}))%1000003", ("for x in all {", None, ["t = (t*31+x)%1000003"])]
+        main = heads(main)
+        world = walk_world(vt, kt, K)
+        exec("\n".join(py+["def it(i):"]+named_write(main, True, 1)+["\treturn t"]), world)
+        right = [world["it"](i) for i in range(2)]
+        self.extra += src+[f"fn {ids}(i: int) -> int {{"]+named_write(main, False, 1)+[f"\tlet right = {right}", "\treturn match t == right[i] { true => 0, false => 1 }", "}"]
+        self.host(ids, 2, 0)
 
     def texts_stmt(self):
         """Texts of the lengths at which the runtime changes how it keeps them, made in a round (read from a file, built
