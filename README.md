@@ -241,7 +241,7 @@ They are measured in the same runs as the table above, interleaved with it, so F
 - Go 1.27 (`go build`), Swift 6.2 (`swiftc -O`), Zig 0.17 (`-O ReleaseSafe`).
 - Times are whole processes, as for every other column: JVM and .NET start-up, class loading and JIT warm-up
   count. That is what an agent waits for when it runs a program once. In one JVM after warm-up, fib(42) takes
-  STEADY_FIB s and matmul STEADY_MM s (bench/run.py measures 0.688 s and 0.188 s from the command line).
+  0.64 s and matmul 0.12 s (bench/run.py measures 0.688 s and 0.188 s from the command line).
 - Safety: Fledge, Swift and Zig ReleaseSafe check array bounds and integer overflow; Rust, C#, Java, Kotlin and
   Go check bounds but let integers wrap; C checks neither. "Zig fast" is ReleaseFast, which drops both checks.
 - Sizes: C# is its .dll (it needs the .NET runtime, about 70 MB), Java its .jar and Kotlin its .jar with the
