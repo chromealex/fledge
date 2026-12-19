@@ -619,22 +619,48 @@ fn main() {
 
 fledge fix: no
 
+## FDG0030 index always out of range
+
+The index or slice is outside in every run that gets there. Correct it, or the check before it. `fledge test` leaves it to the run.
+
+```wrong
+fn third(f: [int]) -> int {
+	if len(f)!=3 {
+		return 0
+	}
+	return f[3]
+}
+```
+
+```right
+fn third(f: [int]) -> int {
+	if len(f)!=3 {
+		return 0
+	}
+	return f[2]
+}
+```
+
+fledge fix: no
+
 ## FDG1001 index out of range
 
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.
 
 ```wrong
+fn show(xs: [int], i: int) {
+	print(xs[i])
+}
 fn main() {
-	let xs = [1, 2]
-	print(xs[2])
+	show([1, 2], 2)
 }
 ```
 
 ```right
 fn main() {
 	let xs = [1, 2]
-	if 2<len(xs) {
-		print(xs[2])
+	for i in 0..len(xs) {
+		print(xs[i])
 	}
 }
 ```
@@ -734,7 +760,7 @@ fledge fix: no
 ```wrong
 fn main() {
 	let s = "abc"
-	print(s[2..1])
+	print(s[2..len(args())])
 }
 ```
 
@@ -1343,6 +1369,27 @@ fn Flush() {
 
 fledge fix: no
 
+## FDG1033 bad memory access
+
+C code the program calls used a wrong pointer; without any it is a bug in Fledge: report it. It ends the whole program, servers and tests too: run servers under something that restarts them.
+
+```wrong
+use c
+extern fn strlen(s: ptr) -> long
+fn main() {
+	print(strlen(c.null()))
+}
+```
+
+```right
+extern fn strlen(s: str) -> long
+fn main() {
+	print(strlen("ab"))
+}
+```
+
+fledge fix: no
+
 ## FDG2001 a file hides a standard module
 
 A file of the program has the name of a standard module, so `use NAME` loads the file. Rename it if you meant the module.
@@ -1459,6 +1506,28 @@ fn main() {
 		total += 1000000
 	}
 	print(total)
+}
+```
+
+fledge fix: yes
+
+## FDG2006 last round past the end
+
+The last round goes past the end, as `a[i+1]` in `0..len(a)`. End it earlier. Not found: `while`, reads behind an `if`.
+
+```wrong
+fn f(a: [int]) {
+	for i in 0..len(a)+1 {
+		print(a[i])
+	}
+}
+```
+
+```right
+fn f(a: [int]) {
+	for i in 0..len(a) {
+		print(a[i])
+	}
 }
 ```
 

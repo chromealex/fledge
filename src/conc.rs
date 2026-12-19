@@ -109,6 +109,19 @@ fn describe(p: &mut Prog) {
     }
 }
 
+/// Parallel code, inline functions and copied structs look different after the passes of `prepare`: `certain` must see
+/// what `run` sees, else it misses what they change and refuses correct programs.
+pub fn lowers(p: &Prog) -> bool {
+    p.structs.iter().any(|s| s.by_value)
+        || crate::modules::parallel(p.funcs.iter().collect(), p.funcs.len() >= 1000, |f| {
+            let mut any = false;
+            each_stmt(&f.body, &mut |s| any |= matches!(s.k, SK::Conc(_)));
+            each_expr(&f.body, &mut |e| any |= matches!(e.k, EK::Closure(LAMBDA, _) | EK::Call(_, _, _, Callee::Builtin(B::Conc))));
+            any
+        })
+        .contains(&true)
+}
+
 pub fn lower(p: &mut Prog) {
     describe(p);
     // which functions have anything to lower, and whether there is a `spawn`; on all cores for a large program

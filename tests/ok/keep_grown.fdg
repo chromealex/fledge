@@ -1,0 +1,116 @@
+// Texts in buffers of their own, kept by a loop around them, whatever their length (src/runtime.c, tn_young_big).
+fn letters(n: int, r: int) -> str {
+	var s = ""
+	for i in 0..n { s += chr(97+(i+r)%26) }
+	return s
+}
+
+// a long value first, then a short one in the same variable
+fn shorter(r: int) -> str {
+	let long = letters(9000, r)
+	var s = ""
+	for k in 0..3 {
+		s = slice(long, 0, 9000-k*4490)
+		s += str(r)
+	}
+	return s
+}
+
+test "grown texts" {
+	let sizes = [2000, 2030, 2039, 2040, 2100, 3000, 3624, 3999, 4000, 4001, 4100, 9000]
+	for n in sizes {
+		var list: [str] = []
+		var names: {int: str} = {}
+		var keys: {str: int} = {}
+		for r in 0..20 {
+			let a = letters(n, r)
+			push(list, a)
+			let b = letters(n, r+1)
+			names[r] = b
+			let c = letters(n, r+2)
+			keys[c] = r
+		}
+		for r in 0..20 {
+			assert list[r]==letters(n, r)
+			assert names[r]==letters(n, r+1)
+			assert keys[letters(n, r+2)]==r
+		}
+	}
+}
+
+test "shortened texts" {
+	var list: [str] = []
+	for r in 0..20 {
+		let s = shorter(r)
+		push(list, s)
+	}
+	for r in 0..20 { assert list[r]==letters(20, r)+str(r) }
+}
+
+fn rep(i: int, n: int) -> str {
+	var s = chr(97+i)
+	while len(s)<n { s += s }
+	return slice(s, 0, n)
+}
+
+// The inner loop makes the text longer and keeps it in a list older than both loops: its buffer belongs to the outer
+// round, not to the inner one.
+test "texts that an inner loop grows" {
+	for step in [100, 255, 256, 700, 2500, 5000, 70000] {
+		var all: [str] = []
+		var some: [str] = []
+		var names: {str: int} = {}
+		for r in 0..6 {
+			var s = ""
+			var mid: [str] = []
+			for i in 0..8 {
+				s += rep(r+i, step)
+				push(all, s)
+				push(mid, str(i)+" of "+str(r))
+				if i%3==2 { names[s] = i }
+			}
+			push(some, s+mid[7])
+		}
+		for r in 0..6 {
+			var s = ""
+			for i in 0..8 {
+				s += rep(r+i, step)
+				assert all[r*8+i]==s
+				if i%3==2 { assert names[s]==i }
+			}
+			assert some[r]==s+"7 of "+str(r)
+		}
+	}
+}
+test "three loops, and a text cleared and built again" {
+	var all: [str] = []
+	for a in 0..3 {
+		var s = ""
+		for b in 0..3 {
+			for c in 0..3 {
+				s += rep(a+b+c, 1500)
+				push(all, s)
+			}
+			if b==1 {
+				s = ""
+				push(all, s)
+			}
+		}
+	}
+	var k = 0
+	for a in 0..3 {
+		var s = ""
+		for b in 0..3 {
+			for c in 0..3 {
+				s += rep(a+b+c, 1500)
+				assert all[k]==s
+				k += 1
+			}
+			if b==1 {
+				s = ""
+				assert all[k]==""
+				k += 1
+			}
+		}
+	}
+}

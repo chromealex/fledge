@@ -305,7 +305,7 @@ ls -A "$FLEDGE_HOME/pkg" | grep -q '^\.fledge' && fail "left over: $(ls -A "$FLE
 echo 'ran: 15. what comes from a host: no paths of this machine, no endless answers, no token for another host, redirects'
 if command -v python3 > /dev/null; then
     mkdir -p "$dir/www/packages"; cat > "$dir/serve.py" << 'E'
-import http.server, sys
+import http.server, socketserver, sys
 root, log = sys.argv[1], sys.argv[2]
 class H(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a): super().__init__(*a, directory=root)
@@ -325,11 +325,14 @@ class H(http.server.SimpleHTTPRequestHandler):
         if self.path == "/cut":
             self.send_response(200); self.send_header("Content-Length", "1000"); self.end_headers(); self.wfile.write(b'{"files":{}}'); return
         super().do_GET()
-s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
-open(sys.argv[3], "w").write(str(s.server_port)); s.serve_forever()
+class S(socketserver.ThreadingTCPServer): # HTTPServer asks DNS for the name of this machine first, which can take long
+    daemon_threads = True
+s = S(("127.0.0.1", 0), H)
+open(sys.argv[3], "w").write(str(s.server_address[1])); s.serve_forever()
 E
-    python3 -I "$dir/serve.py" "$dir/www" "$dir/posts" "$dir/port" > /dev/null 2>&1 & server=$!
+    python3 -I "$dir/serve.py" "$dir/www" "$dir/posts" "$dir/port" > "$dir/serve.log" 2>&1 & server=$!
     for _ in $(seq 100); do [ -s "$dir/port" ] && break; sleep 0.1; done
+    [ -s "$dir/port" ] || { echo "FAIL the web server of this test did not start in 10 s: $(tail -5 "$dir/serve.log")"; exit 1; }
     web="http://127.0.0.1:$(cat "$dir/port")"; export FLEDGE_INDEX="$web/"
     w() { printf '{"name":"w","versions":[%s]}' "$(ver 1.0.0 "$1" "sha256-$H0" "")" > "$dir/www/packages/w.json"; app a15; }
     w "\"dl\":\"$file/payload\""; no "a local dl from a host" FDG0027 "files of this machine" "$fledge" add w

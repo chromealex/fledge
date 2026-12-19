@@ -6,6 +6,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
 sys.path.insert(0, os.path.join(ROOT, "bench"))
+import builds  # noqa: E402
 import marks  # noqa: E402
 import native  # noqa: E402
 
@@ -14,7 +15,7 @@ IS_MAC = sys.platform == "darwin"
 INTERPRETERS = ["fledge run", "fledge interp", "python", "node", "bun", "php", "ruby", "lua", "luajit"]
 
 def sh(c, **k):
-    r = subprocess.run(c, capture_output=True, text=True, **k)
+    r = builds.run(c, capture_output=True, text=True, **k)
     if r.returncode:
         sys.exit(f"failed: {' '.join(c)}\n{r.stdout}{r.stderr}")
     return r.stdout
