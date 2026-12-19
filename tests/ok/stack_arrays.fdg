@@ -1,0 +1,108 @@
+// Small arrays of numbers that stay in the function live on the stack in release builds (src/stack.rs).
+fn digits(n: long) -> int {
+	let seen = array(10, false)
+	var x = n
+	while x>0 {
+		seen[int(x%10)] = true
+		x /= 10
+	}
+	var c = 0
+	for s in seen {
+		if s {
+			c += 1
+		}
+	}
+	return c
+}
+
+fn fresh_each_round(n: int) -> int {
+	var t = 0
+	for i in 0..n {
+		let a = array(4, i)
+		let b = [i, 1, 2]
+		a[i%4] += 100
+		b[2] *= i
+		t += a[0]+a[3]+b[0]+b[2]+len(a)*len(b)
+	}
+	return t
+}
+
+fn kinds() -> str {
+	let a = range(3, 9)
+	let b: [u8] = [250, 5, 7]
+	let c: [f32] = [0.5, 1.5]
+	let d = array(3, i128(7))
+	b[1] = b[0]&15
+	c[0] += c[1]
+	d[2] *= 1_000_000_007
+	var s = ""
+	for x in a {
+		s += str(x)
+	}
+	return s+" "+str(b[1])+" "+str(c[0])+" "+str(d[2]*d[2])
+}
+
+fn at(i: int) -> int {
+	let a = [10, 20, 30]
+	return a[i]
+}
+
+// goes elsewhere: stays on the heap
+fn escapes() -> [int] {
+	let a = [1, 2, 3]
+	let b = a
+	b[0] = 5
+	return a
+}
+
+fn kept() -> [[int]] {
+	var all: [[int]] = []
+	for i in 0..3 {
+		let a = array(2, i)
+		push(all, a)
+	}
+	return all
+}
+
+fn grows() -> int {
+	let a = [1, 2]
+	push(a, 3)
+	return len(a)+int(sum(a))
+}
+
+// each level has its own
+fn depth(n: int) -> int {
+	let a = [n, n+1]
+	if n==0 {
+		return 0
+	}
+	let d = depth(n-1)
+	return d+a[1]-a[0]
+}
+
+fn swap() -> int {
+	var a = [1, 2]
+	var b = [3, 4]
+	let t = a
+	a = b
+	b = t
+	return a[0]*10+b[0]
+}
+
+test "small arrays" {
+	assert(digits(1223334444)==4)
+	assert(fresh_each_round(10)==845)
+	assert(kinds()=="345678 10 2.0 49000000686000002401")
+	assert(at(1)==20)
+	assert(escapes()[0]==5)
+	let k = kept()
+	assert(k[0][1]+k[1][1]*10+k[2][0]*100==210)
+	assert(grows()==9)
+	assert(depth(20_000)==20_000)
+	assert(swap()==31)
+}
+
+fn main() {
+	let xs = map([0, 1, 2], i => at(i))
+	print(sum(xs))
+}

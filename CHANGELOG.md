@@ -117,6 +117,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   for rare cases is in the program only when it can run, and local names are left out (fib on macOS: 206 to 34 KB).
 - Big arrays and texts grow in place on macOS, without a copy and without twice the memory for a moment.
 - `fledge run` and `fledge build` compile only the functions that the program can reach.
+- Small local arrays of numbers with a constant length (`array(8, 0.0)`, `[1, 2, 3]`, `range(0, 16)`) that stay in
+  their function live on the stack in release builds, without bounds checks for constant indices, and loops over
+  several of them use vector instructions (mandelbrot with eight points at a time: 2.7x faster).
 - Loops in `parallel` bodies read the length and address of a captured array once; int variables that are never
   negative are found in loops too, so more overflow checks go away and divisions by constants are cheaper.
 - Release builds compile their C in parallel units and cache object files; rebuilding after a small change is quick.

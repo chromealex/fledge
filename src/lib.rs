@@ -41,6 +41,7 @@ pub mod pkg;
 pub mod prop;
 pub mod shader;
 pub mod sign;
+pub mod stack;
 pub mod stdlib;
 pub mod values;
 pub mod winmd;

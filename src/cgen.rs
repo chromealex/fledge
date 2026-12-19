@@ -4,7 +4,7 @@ use crate::ast::*;
 use crate::cache;
 use crate::fast::{appended, chain, growing, only_reads, scalar, unroll, Facts, Sure};
 use crate::own::{self, Keep};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 pub struct C<'a> {
@@ -21,6 +21,8 @@ pub struct C<'a> {
     /// of the current function: types of its variables, and the ones that hold a growing text
     pub locals: &'a [Ty],
     pub grow: HashSet<usize>,
+    /// arrays of the current function that live on the stack, with their lengths (src/stack.rs)
+    stack: HashMap<usize, i64>,
     /// arrays whose length and address are in locals l{n} and d{n}, see `read_heads`
     pub heads: Vec<(String, usize)>,
     sure: Sure,
@@ -154,6 +156,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         part: false,
         locals: &[],
         grow: HashSet::new(),
+        stack: HashMap::new(),
         heads: vec![],
         next: (0, String::new()),
         sure: Sure::new(),
@@ -716,6 +719,13 @@ impl<'a> C<'a> {
                 let t = self.dty(t);
                 let _ = writeln!(self.o, "{t} v{k};");
             }
+            self.stack = crate::stack::arrays(self.p, i);
+            let mut here: Vec<_> = self.stack.iter().map(|(k, n)| (*k, *n)).collect();
+            here.sort();
+            for (k, n) in here {
+                let Ty::Arr(t) = &f.locals[k] else { unreachable!() };
+                let _ = writeln!(self.o, "{} s{k}[{n}]; tn_arr a{k};", self.item_ty(t));
+            }
             self.locals = &f.locals;
             self.grow.clear();
             growing(&f.body, false, &mut self.grow);
@@ -1129,6 +1139,26 @@ impl<'a> C<'a> {
         }
         match &s.k {
             SK::Conc(_) => unreachable!("lowered by conc.rs"),
+            SK::Let(_, _, _, _, _, e, id) if self.stack.contains_key(id) => {
+                let (n, Ty::Arr(t)) = (self.stack[id], &e.ty) else { unreachable!() };
+                match &e.k {
+                    EK::Array(v) => {
+                        let v: Vec<String> = v.iter().map(|x| self.value(x, t, None)).collect();
+                        v.iter().enumerate().for_each(|(k, x)| self.line(format!("s{id}[{k}] = {x};")));
+                    }
+                    EK::Call(_, _, a, Callee::Builtin(B::Range)) => {
+                        let from = self.expr(&a[0]);
+                        self.line(format!("for (int k = 0; k < {n}; k++) s{id}[k] = {from} + k;"));
+                    }
+                    EK::Call(_, _, a, _) => {
+                        let v = self.value(&a[1], t, None);
+                        let v = self.tmp(t, v);
+                        self.line(format!("for (int k = 0; k < {n}; k++) s{id}[k] = {v};"));
+                    }
+                    _ => unreachable!(),
+                }
+                self.line(format!("memset(&a{id}, 0, sizeof a{id}); a{id}.len = a{id}.cap = {n}; a{id}.p = (void *)s{id}; v{id} = &a{id};"));
+            }
             SK::Let(_, _, _, _, _, e, id) => {
                 let v = self.expr(e);
                 self.line(format!("v{id} = {v};"));
