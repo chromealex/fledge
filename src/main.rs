@@ -1076,9 +1076,24 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     Ok(())
 }
 
-/// `asan`: the whole program and the runtime in one unit, compiled with AddressSanitizer (`build --lib --asan`).
+/// The object files, all there and marked as just used, so that no build running beside this one removes them
+/// before they are linked (see prune). One that such a build took while the others were compiled is made again.
 #[allow(clippy::too_many_arguments)]
 fn objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Option<&str>, time: bool, lib: Option<(&fledge::export::Lib, &str)>, asan: bool, dbg: Option<(&fledge::debuginfo::Debug, bool)>, cross: Option<&cross::Target>) -> Result<Objects, String> {
+    let mut o = compile_objects(p, dir, native, keep, time, lib, asan, dbg, cross)?;
+    for _ in 0..3 {
+        // all of them, without stopping at the first that is gone
+        if o.objs.iter().filter(|x| !touch(x)).count() == 0 {
+            break;
+        }
+        o = compile_objects(p, dir, native, None, time, lib, asan, dbg, cross)?;
+    }
+    Ok(o)
+}
+
+/// `asan`: the whole program and the runtime in one unit, compiled with AddressSanitizer (`build --lib --asan`).
+#[allow(clippy::too_many_arguments)]
+fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Option<&str>, time: bool, lib: Option<(&fledge::export::Lib, &str)>, asan: bool, dbg: Option<(&fledge::debuginfo::Debug, bool)>, cross: Option<&cross::Target>) -> Result<Objects, String> {
     let t = Instant::now();
     let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut std_c = String::new();
@@ -1497,7 +1512,8 @@ fn touch(p: &std::path::Path) -> bool {
 }
 
 /// Keeps the cache at most 2000 files, or more for a program of many units: removes those used least recently,
-/// never those of the build that just ended (`live` files), which are the newest.
+/// never those of the build that just ended (`live` files), which are the newest, nor any used in the last ten
+/// minutes: another build may have compiled them and not linked yet.
 fn prune(d: &std::path::Path, live: usize) {
     let keep = 1500.max(live + 500);
     let Ok(rd) = std::fs::read_dir(d) else { return };
@@ -1522,8 +1538,12 @@ fn prune(d: &std::path::Path, live: usize) {
         return;
     }
     files.sort();
-    for (_, p) in &files[..files.len() - keep] {
-        let _ = std::fs::remove_file(p);
+    let recent = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+    for (_, p) in files[..files.len() - keep].iter().filter(|f| f.0 < recent) {
+        // another build may have taken it since the list was made
+        if p.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < recent) {
+            let _ = std::fs::remove_file(p);
+        }
     }
 }
 
