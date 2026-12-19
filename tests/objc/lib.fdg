@@ -35,5 +35,10 @@ fn grown(stop: bool) -> long {
 		msg_each(list, objc.sel("enumerateObjectsUsingBlock:"), objc.take(each_block(f)))
 		t += len(d.nums)
 	}
+	// data of other kinds behind and in the place of what ended
+	let names: [str] = []
+	for i in 0..200 {
+		push(names, $"name {i}")
+	}
 	return t
 }

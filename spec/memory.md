@@ -61,8 +61,9 @@ takes one lists it in its arena and releases it when the region ends. So the rul
 - a callback from C runs in an arena of its own, so what it stores does not end with the code below it; it takes a
   reference of its object arguments when it may store something.
   Large data that it makes for an older array or map goes into a table instead of a region (tn_loose_add in
-  src/runtime.c). It is freed when a loop replaces the array or map, or when the thread or library call ends that the
-  array or map belongs to; otherwise it stays until the program ends.
+  src/runtime.c), which frees it when a loop replaces the array or map and when their region ends. Blocks of up to
+  4 KB that an array outgrows in a callback stay until the program ends, like all that callbacks store.
+  A debug library frees such large data at the next call, without keeping it for FDG1031.
 
 ## Why no reference counts
 

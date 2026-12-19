@@ -5,6 +5,7 @@ use objc
 extern fn msg_tick(o: objc.id, s: ptr, i: long) = "objc_msgSend"
 extern fn msg_ptr(o: objc.id, s: ptr) -> ptr = "objc_msgSend"
 extern fn msg_with(o: objc.id, s: ptr, b: objc.id) -> ptr = "objc_msgSend"
+extern fn each_block(f: fn(objc.id, long, ptr)) -> ptr = "fdg_objc_block"
 extern fn tick_block(f: fn(objc.id, long)) -> ptr = "fdg_objc_block"
 
 struct Data {
@@ -291,6 +292,42 @@ test "a stored block grows data whose maker has returned" {
 		assert work(100)>0
 	}
 	check(d, 10001)
+}
+
+// tasks: their memory is given back when they end. The place of an array that a callback grew is used again before.
+struct Place {
+	a: long
+	b: long
+	name: str
+}
+fn in_task(n: int) -> long {
+	let d = empty()
+	let f: fn(objc.id, long, ptr) = (o, i, stop) => either(d, i)
+	let list = objc.new("NSMutableArray")
+	objc.send1(list, "addObject:", objc.nsstr("x"))
+	objc.send1(list, "addObject:", objc.nsstr("y"))
+	var t = long(0)
+	let places: [Place] = []
+	for r in 0..n {
+		d.nums = []
+		d.seen = {}
+		msg_with(list, objc.sel("enumerateObjectsUsingBlock:"), objc.take(each_block(f)))
+		t += len(d.nums)+len(d.seen)
+		push(places, Place { a: r, b: -1, name: $"place {r}" })
+	}
+	for r in 0..n {
+		t += places[r].a+len(places[r].name)
+	}
+	return t
+}
+test "arrays and maps of tasks that callbacks grew" {
+	for k in 0..40 {
+		let a = spawn in_task(20)
+		let b = spawn in_task(3)
+		assert wait(a)==long(20)*7500+190+150
+		assert wait(b)==long(3)*7500+3+21
+	}
+	assert work(1000)>0
 }
 
 fn main() {
