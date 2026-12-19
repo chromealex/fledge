@@ -23,10 +23,6 @@ written for this, with the mistakes of `bench/zero/repair`.
 Left out, because Rattle has no packages and no procedural macros: logscope (serde, regex, csv, rusqlite, rayon), the
 rayon and crossbeam rows, and the programs of `bench/modules`.
 
-The token table of `bench/threads` does not count in o200k_base: it uses the rough count of `bench/modules/common.py`.
-A Rattle column there has to use that count too (psum 323, pmap 298, ptree 378, pipe 337, as Rust), not the numbers
-that `bench.py tokens` prints for those four.
-
 ## Mistakes
 
 `mutations.py` puts the mistakes of `bench/zero/repair` into `logstat.rs`: 23 of 29 exist there, and the others say why

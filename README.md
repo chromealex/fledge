@@ -244,6 +244,8 @@ Size of the source code in tokens, without comments, Fledge as `fledge fmt` writ
 | words | 🟢 **233** | 303 | 🔴 889 | 410 | – | – |
 | **total** | 🟢 **2174** | 2549 | 🔴 3875 | 3072 | – | – |
 
+[Rattle](https://github.com/anthropics/rattle) takes ordinary Rust files, so its tokens and lines for these programs would equal Rust's; not compiled with Rattle yet (`bench/rattle`).
+
 Ten small programs do not describe a language; treat these numbers as a first look.
 
 ## Fledge vs Zero
