@@ -266,6 +266,20 @@ int main(int argc, char **argv) {
     printf("many: %lld\n", ends);
     for (int i = 0; i < N; i++) fledge_co_free(many[i]);
 
+    /* loops with large data that wait in the middle, mixed with each other and with calls; two end early */
+    ends = 0;
+    for (int i = 0; i < 8; i++) { a[0] = fledge_int(i); many[i] = fledge_co_new(prog, "rounds", a, 1, &err); }
+    for (int round = 0; round < 4; round++) {
+        for (int i = 7; i >= 0; i--) {
+            if (!many[i]) continue;
+            if (round == 2 && i % 4 == 1) { fledge_co_free(many[i]); many[i] = 0; continue; }
+            if (fledge_co_resume(many[i], fledge_none(), &o, &err) == 0) ends += o.i;
+            if (i == 3) { a[0] = fledge_int(2000); call("hog", a, 1, "hog"); }
+        }
+    }
+    printf("rounds: %lld\n", ends);
+    for (int i = 0; i < 8; i++) if (many[i]) fledge_co_free(many[i]);
+
     /* limits, also in machine code: time, interrupt from another thread, memory */
     fledge_set_time(prog, 20000);
     call("spin", a, 0, "time");

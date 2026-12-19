@@ -21,7 +21,8 @@ Memory is given back by regions, never one value at a time:
   - a str variable set in such a loop keeps one buffer, which the next value overwrites as long as nothing has
     read the old one.
 - **Large data.** Items of arrays and tables of maps of more than 4 KB come from `malloc` or `mmap`. They are
-  listed in their region and freed with it.
+  listed in their region and freed with it. The region is always that of the array or map they belong to. Builds
+  with `--emit-c` and `-fsanitize=address` stop with a message where that is not so; tests/memory.sh makes them.
 
 - **Replaced values.** A store in such a loop that replaces a text, array, map, struct or enum in older data
   (`w.labels[i] = ...`, `w.focus = Ent { ... }`, `m[k] = ...`, `w.ents = []`) frees the old value with its parts

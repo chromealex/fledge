@@ -80,6 +80,14 @@ fi
 # a debug library with AddressSanitizer: reading an expired str is a report of ASan
 if [ -z "$win" ] && [ -n "$cxx" ] && echo 'int main(void) { return 0; }' > "$dir/a.c" && $cc -fsanitize=address "$dir/a.c" -o "$dir/a" 2> /dev/null; then
     mkdir -p "$dir/asan"
+    if "$fledge" build --lib static --asan large.fdg -o "$dir/asan/liblarge.a" > "$dir/log" 2>&1; then
+        link="$dir/asan/liblarge.a $(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["link"]))' "$dir/log")"
+        $cc -fsanitize=address -I"$dir/asan" large.c $link -pthread -o "$dir/asan/large" > "$dir/log" 2>&1 || fail "asan: large.c does not build: $(head -c 1500 "$dir/log")"
+        out=$(ASAN_OPTIONS=detect_leaks=0 "$dir/asan/large" 2> "$dir/err")
+        [ "$out" = 0 ] || fail "asan: large.c: $out $(grep -v '^{' "$dir/err" | head -c 800)"
+    else
+        fail "build --lib static --asan large.fdg: $(head -c 800 "$dir/log")"
+    fi
     if "$fledge" build --lib static --asan geo.fdg -o "$dir/asan/libgeo.a" > "$dir/log" 2>&1; then
         link="$dir/asan/libgeo.a $(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["link"]))' "$dir/log")"
         $cxx -std=c++11 -fsanitize=address -I"$dir/asan" stale.cpp $link -pthread -o "$dir/asan/stale" > "$dir/log" 2>&1 || fail "asan: stale.cpp does not build: $(head -c 1500 "$dir/log")"
