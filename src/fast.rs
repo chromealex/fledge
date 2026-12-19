@@ -270,7 +270,6 @@ impl Look<'_> {
             B::Min | B::Max if a.len() == 2 => (true, false, Some(1)),
             B::Sqrt => (true, false, Some(16)),
             B::Floor => (true, false, Some(4)),
-            B::Fma => (true, false, Some(4)),
             B::Int | B::Long | B::Float | B::F32 | B::U64 | B::I128 | B::U128 => {
                 let x = &a[0];
                 let large = match b {
@@ -304,7 +303,7 @@ impl Look<'_> {
             B::Conc => return self.conc(a),
             B::Globals => (true, false, Some(1)),
         };
-        let makes = !matches!(b, B::Globals | B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Fma | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::Contract | B::Line | B::CallLine | B::WriteFile | B::FileExists | B::Snap)
+        let makes = !matches!(b, B::Globals | B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::Contract | B::Line | B::CallLine | B::WriteFile | B::FileExists | B::Snap)
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse);
         // own.rs makes pushes into older arrays safe, not inserts

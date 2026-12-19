@@ -145,8 +145,6 @@ pub enum B {
     /// threads (spec/concurrency.md): the first argument is the operation (an int literal, see src/conc.rs), the
     /// others are ints and addresses. Calls tn_conc of the runtime; its result is a long or an address.
     Conc,
-    /// fused multiply-add of three f64 or three f32, rounded once; made by src/fma.rs, not a name the program can call
-    Fma,
 }
 pub const BUILTINS: &[(&str, B, usize)] = &[
     ("print", B::Print, 1), ("str", B::Str, 1), ("len", B::Len, 1), ("push", B::Push, 2),
@@ -721,7 +719,7 @@ impl Expr {
             EK::Call(_, _, a, Callee::Builtin(b)) => {
                 matches!(
                     b,
-                    B::Str | B::Len | B::Array | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Sqrt | B::Floor | B::Fma | B::Slice | B::Chr
+                    B::Str | B::Len | B::Array | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Sqrt | B::Floor | B::Slice | B::Chr
                         | B::Abs | B::Min | B::Max | B::Split | B::Join | B::Find | B::Has | B::Get | B::Keys
                         | B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum | B::Range | B::Unique | B::Contains
                         | B::Replace | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith | B::Copy | B::Hash
