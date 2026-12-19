@@ -88,3 +88,10 @@ fn frame(l: Level, f: int) -> str {
 	sort(order)
 	return "level "+str(l.number)+" frame "+str(f)+" first "+str(order[0])+" log "+str(len(l.log))
 }
+
+// Each frame the next entity gives way to a new one. Without this, only those that never meet a 3 of the grid are left after
+// 100000 frames, and a frame has ever less to do.
+fn renew(l: Level, f: int) {
+	let id = f%len(l.ents)
+	l.ents[id] = born(id, l.number)
+}

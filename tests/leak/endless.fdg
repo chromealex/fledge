@@ -9,6 +9,7 @@ fn main() {
 	var f = 0
 	while true {
 		f += 1
+		world.renew(l, f)
 		let shown = world.frame(l, f)
 		assert contains(shown, "frame "+str(f))
 		if f%20==0 { time.sleep(10) }
