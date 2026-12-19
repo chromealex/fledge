@@ -82,9 +82,9 @@ What may change in 1.x even when stable:
 | `unicode` | stable | |
 | `url` | stable | |
 | `vector` | experimental | shares its types with shaders |
-| `vk` | experimental | Vulkan 1.0-1.3 bindings generated from vk.xml (tools/vkgen.py) |
+| `vk` | experimental | Vulkan 1.0-1.3 bindings generated from vk.xml (tools/vkgen.py); window surfaces and swapchain |
 | `webgl` | experimental | WebGL2 bindings generated from WebIDL (tools/webidl.py) |
 | `webgpu` | experimental | WebGPU bindings generated from WebIDL (tools/webidl.py) |
 | `websocket` | experimental | |
-| `window` | experimental | |
+| `window` | experimental | `open_gpu` and `native` (Vulkan surfaces) newest |
 | `zip` | stable | |
