@@ -477,8 +477,9 @@ impl Analysis {
             What::Decl(..) | What::Local(..) => code(format!("{word}: {}", self.name(&p.ty))),
             What::Field(st, i) => {
                 let s = &self.prog.structs[*st];
+                let field = s.fields.get(*i)?; // none: the program has errors and names a field that is not there
                 let t = if p.ty == Ty::Void { s.tys.get(*i).cloned().unwrap_or_default() } else { p.ty.clone() };
-                code(format!("{}.{}: {}", s.name.trim_start_matches(|c: char| c.is_ascii_digit() || c == '_'), s.fields[*i].0, self.name(&t)))
+                code(format!("{}.{}: {}", s.name.trim_start_matches(|c: char| c.is_ascii_digit() || c == '_'), field.0, self.name(&t)))
             }
             What::Builtin(b) => code(format!("{b}(...) -> {}", self.name(&p.ty))) + "\n\nbuilt-in function",
             What::Call(_) | What::Variant(..) | What::Item(..) => {

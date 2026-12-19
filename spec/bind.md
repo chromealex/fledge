@@ -1,12 +1,12 @@
 # COM and Win32 bindings (EXPERIMENTAL)
 
-`fledge bind` writes Fledge bindings for Windows APIs from Microsoft's metadata, Windows.Win32.winmd of
-win32metadata (the source of windows-rs). Nothing in the language changes: the bindings are a Fledge file of
+`fledge bind` writes Fledge bindings for Windows APIs from Microsoft's metadata, Windows.Win32.winmd as
+Microsoft's crate windows-bindgen carries it (the source of windows-rs). Nothing in the language changes: the bindings are a Fledge file of
 structs, constants and wrapper functions, and a C file of one small function per COM method or DLL function.
 Runtime support is the standard module `com` (`fledge spec com`).
 
 ```sh
-bash tools/winmd.sh                    # downloads the metadata once (6.7 MB), prints its path
+bash tools/winmd.sh                    # downloads the metadata once (9 MB), prints its path
 fledge bind gfx.fdg --winmd PATH ID3D12Device D3D12CreateDevice "D3D12_*"
 ```
 
@@ -14,8 +14,14 @@ Names are COM interfaces, structs, enums, DLL functions and constants, or prefix
 adds what they use: structs of their parameters and fields, enums (as constants), the interfaces they take
 (type, iid, base casts; their methods only when the interface is named too). `--impl IFoo` lets Fledge
 implement IFoo. Example: examples/d3d12 (triangle and compute on Direct3D 12, `bind.sh` regenerates).
-Generated files may be committed (as examples/d3d12 and tests/com do): win32metadata is MIT licensed, and
-every generated file names its source in its first lines.
+Generated files may be committed (as examples/d3d12 and tests/com do).
+
+Licence: tools/winmd.sh takes the metadata from windows-bindgen 0.66.0 on crates.io, which is MIT OR Apache-2.0,
+copyright Microsoft Corporation (text: vendor/windows-bindgen). Files generated from it say so in their first
+lines; keep those lines, and the licence text with them, when you pass the files on. From any other .winmd the
+generator names only the file: its licence is for you to check. The NuGet package
+Microsoft.Windows.SDK.Win32Metadata has newer metadata, but under the Windows SDK licence terms, which you
+must accept; Fledge does not use it.
 
 ## Mapping
 
