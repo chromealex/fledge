@@ -406,6 +406,12 @@ CreateThread stand in for pthreads):
   slot array, and own.rs regions of the owner free them together. Loan arenas grow in chunks of 1 MB, which
   are kept for the next parallel code. src/fast.rs counts what a part stores into its slots as stored by the
   function that made the slot array, so a loop around parallel code still frees each round.
+- Function values for other threads are copied with what they captured, because the function that made them may return
+  first. Only a closure itself knows what it holds, so in a program that gives one away each closure carries a
+  descriptor of its values behind the address of its code (`describe` in src/conc.rs, `tn_cp_fn` in src/runtime.c).
+  Data that a function reaches in two ways is copied once. `spawn` copies into the memory of the task; servers and
+  timers get memory that their last user frees (`tn_hand`, `tn_fn_keep`, `tn_fn_drop`). A `sqlite.Db` or
+  `postgres.Db` stays one for all and must live as long as the server.
 - Values that cross threads are deep copies, strings too (the arena that made one may be freed first);
   handles are shared. There are no reference counts: a copy is the price of the rule.
 - Tasks and channels are not freed (they are small); their memory is the arena of the task, freed after `wait`.
@@ -440,8 +446,14 @@ fn main() {
 ```
 
 The handler is a function value (spec/functions.md) of type `fn(http.Request) -> http.Response`: a function
-by name, as `handle` above, or an inline one, `r => http.text(200, greeting)`. Its captured values are read by
-all threads of the server at once; arrays and maps among them are shared, so a handler must not change them.
+by name, as `handle` above, or an inline one, `r => http.text(200, greeting)`. The server gets a copy of the function
+with all that it captured, once, when it starts; all its threads read that copy, until the server stops. So a handler
+cannot change what it captured, and later changes of that data are not seen: both are FDG0012. What the threads share
+and change lies in a `mutex`, an `atomic` or a database. Frozen values and handles are not copied. Timers of `jobs`,
+`websocket` handlers and `spawn f()` of a function value `f` work the same way.
+Function values given to C code of the program, to `objc` blocks or to the `vk` debug callback are not copied: C may
+call them on the same thread, where changing captured data is right. They need the `ffi` permission, and the program
+must keep them and what they captured alive, and not let C call them from another thread while that data is in use.
 
 ### Threads of the HTTP server
 
@@ -495,6 +507,7 @@ C code of a module uses these functions of the runtime (end of src/runtime.c):
 | `tn_thread_init()` | once on each new thread: signal stack, so endless recursion is FDG1009 |
 | `tn_guarded(f, arg)` | runs `f(arg)`; a runtime error inside returns its JSON instead of ending the program |
 | `tn_mark()`, `tn_release(m)` | memory of one call |
+| `tn_fn_keep(f)`, `tn_fn_drop(f)` | one more, one less user of a function value (`HANDS` in src/conc.rs names the C functions that get a copy) |
 | `tn_module_text`, `tn_module_struct`, `tn_module_map`, `tn_module_map_set`, `tn_module_map_entry`, `tn_module_map_free` | make, read and free Fledge values |
 
 Fields of a struct are placed as `Layout::new` in src/ast.rs says: fields of 8 bytes in the order written,

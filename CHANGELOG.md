@@ -125,6 +125,10 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   could differ between `run` and `build --release`.
 - Jobs of a `graph` that change an array under another name (`let w = [pos]`, a function that returns its argument)
   run in order with the other jobs that use it; a job that uses a global variable is FDG0012.
+- A function value given to another thread (`spawn f()`, `http` and `websocket` handlers, `jobs`) takes a copy of what
+  it captured with it. Before, it used the memory of the function that made it, also after that had returned.
+  A change that the copy would hide is FDG0012: the function changes captured data or a global variable, or the data
+  of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`.
 
 ### Upgrading from 0.5
 

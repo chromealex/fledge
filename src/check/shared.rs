@@ -11,6 +11,7 @@
 use super::conc::{visit, visit_expr, Node};
 use super::global::global_of;
 use crate::ast::*;
+use crate::conc::HANDS;
 use crate::diag::{Diag, Span};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -30,8 +31,8 @@ enum Org {
     /// from C code of the program, or captured by function values that cannot be followed
     Unknown,
 }
-/// Off for now: only what the jobs of graphs change is used. On, the same analysis refuses changes of shared data
-/// in all parallel code; that comes with the standard modules made ready for it.
+/// Off for now: what the jobs of graphs change is used, and function values for other threads are checked. On, the
+/// same analysis refuses changes of shared data in all parallel code; that comes with the standard modules made ready for it.
 const ALL: bool = false;
 
 type TyId = usize;
@@ -54,8 +55,8 @@ struct Sum {
     calls: BTreeMap<Obj, Vec<Objs>>,
     /// function values of the caller that are called in parallel code, and which arguments may be data from outside
     par: BTreeMap<Obj, Vec<bool>>,
-    /// function values of the caller that go to another thread
-    hands: BTreeSet<Obj>,
+    /// function values of the caller that go to another thread; true: for longer than a task
+    hands: BTreeSet<(Obj, bool)>,
     /// data that a function value on another thread reads from now on, and that function, for the message
     gave: BTreeMap<Obj, String>,
 }
@@ -72,9 +73,6 @@ struct Unit<'a> {
 }
 
 const ELSE: &str = "globals belong to the main thread: pass the value as an argument, or keep it in a `mutex` or `atomic`";
-/// The C functions of the standard modules that run a function value on another thread. (`extern fn` of a program is
-/// outside the rule: the compiler cannot know which thread C calls from.)
-const HANDS: &[&str] = &["fdg_http_serve", "fdg_http_start", "fdg_jobs_add", "fdg_websocket_serve", "fdg_websocket_start"];
 
 /// A `job(g, f)`: the function it is in, its place, and the captured locals whose data f changes (-1: any).
 type Job = (usize, Span, BTreeSet<i64>);
@@ -356,9 +354,9 @@ impl<'a> Walk<'a, '_> {
             let fs = self.map(*f, &mut m);
             self.in_parallel(&fs, outside, sp);
         }
-        for x in &s.hands {
+        for (x, stays) in &s.hands {
             let fs = self.map(*x, &mut m);
-            self.hand(&fs, sp);
+            self.hand(&fs, sp, *stays);
         }
         for (x, by) in &s.gave {
             let to = self.map(*x, &mut m);
@@ -491,17 +489,29 @@ impl<'a> Walk<'a, '_> {
         }
     }
     /// The function values `fs` go to another thread: none may change what it captured, or use a global.
-    fn hand(&mut self, fs: &Objs, sp: Span) {
+    /// It gets a copy (src/conc.rs), so a change would be lost. `stays`: it is called later, maybe again and again;
+    /// then changes of that data here are refused too.
+    fn hand(&mut self, fs: &Objs, sp: Span, stays: bool) {
         for f in fs {
             if matches!(f.0, Org::Param(_)) {
-                self.out.hands.insert(*f);
+                self.out.hands.insert((*f, stays));
                 continue;
             }
             // what it captured, it reads there
             let held = self.out.held.get(f).cloned().unwrap_or_default();
-            let all: Objs = self.reach(&held).into_iter().filter(|x| !matches!(self.tys.all[x.1], Ty::Fn(..))).collect();
+            let mut all = Objs::new();
+            let mut todo: Vec<Obj> = held.into_iter().collect();
+            while let Some(x) = todo.pop() {
+                // a database stays one for all threads
+                if !self.is_database(x.1) && all.insert(x) {
+                    todo.extend(self.inside(&[x].into()));
+                }
+            }
+            all.retain(|x| !matches!(self.tys.all[x.1], Ty::Fn(..)));
             let who = self.codes_of(*f).first().map_or("this function".into(), |u| quoted(&self.units[*u].name));
-            self.give(&all, sp, &who);
+            if stays {
+                self.give(&all, sp, &who);
+            }
             if self.errs.is_none() {
                 continue;
             }
@@ -509,10 +519,11 @@ impl<'a> Walk<'a, '_> {
                 let (sums, units) = (self.sums, self.units);
                 let who = quoted(&units[u].name);
                 if let Some(m) = self.used_global(u) {
-                    self.error(Diag::new("FDG0012", sp, format!("{m} and runs on another thread here; {ELSE}")));
+                    self.add(Diag::new("FDG0012", sp, format!("{m} and runs on another thread here; {ELSE}")));
                 }
                 let caps = &units[u].caps;
-                let hit = sums[u].writes.iter().find(|(x, _)| matches!(x.0, Org::Unknown) || matches!(x.0, Org::Param(k) if k < caps.len()));
+                let func = units[u].func;
+                let hit = sums[u].writes.iter().find(|(x, _)| matches!(x.0, Org::Unknown) || matches!(x.0, Org::Param(k) if k < caps.len() && !self.in_database(func, caps[k].0, x.1)));
                 if let Some((x, (at, by))) = hit {
                     let what = match x.0 {
                         Org::Param(k) => format!("`{}`, which it captured,", caps[k].1),
@@ -520,12 +531,29 @@ impl<'a> Walk<'a, '_> {
                     };
                     let by = by.as_ref().map_or(String::new(), |b| format!(" through {}", quoted(b)));
                     let line = at.line;
-                    self.error(Diag::new("FDG0012", sp, format!("{who} changes {what}{by} (line {line}), and it runs on another thread here, while other code may use the same data; pass the data as an argument, or keep it in a `mutex` or `atomic`")));
+                    self.add(Diag::new("FDG0012", sp, format!("{who} changes {what}{by} (line {line}), but it runs on another thread here, with a copy of its own: no other code would see the change; keep the data in a `mutex` or `atomic`, or send it through a channel")));
                 }
             }
         }
     }
 
+    /// All types of the data that a value of type t reaches.
+    fn types_in(&mut self, t: TyId) -> BTreeSet<TyId> {
+        let (mut all, mut todo) = (BTreeSet::from([t]), vec![t]);
+        while let Some(t) = todo.pop() {
+            todo.extend(self.tys.parts(t).into_iter().filter(|t| all.insert(*t)));
+        }
+        all
+    }
+    fn is_database(&self, t: TyId) -> bool {
+        matches!(&self.tys.all[t], Ty::Struct(s) if self.p.is_database(&self.p.structs[*s]))
+    }
+    /// Is data of type t in the variable id part of a database, which stays one for all threads?
+    fn in_database(&mut self, func: usize, id: usize, t: TyId) -> bool {
+        let Some(v) = self.tys.id(&self.p.funcs[func].locals[id]) else { return false };
+        let all = self.types_in(v);
+        all.into_iter().any(|d| self.is_database(d) && self.types_in(d).contains(&t))
+    }
     fn give(&mut self, s: &Objs, sp: Span, by: &str) {
         for x in s.iter().filter(|x| !matches!(x.0, Org::Lock(_))) {
             self.out.gave.entry(*x).or_insert_with(|| by.to_string());
@@ -542,8 +570,8 @@ impl<'a> Walk<'a, '_> {
             let Some(c) = changes.iter().find(|c| c.x == g.x && (c.sp.s > g.sp.s || again(c))) else { continue };
             let what = self.named(g.x).map_or("data".into(), |n| format!("data of `{n}`"));
             let who = c.by.as_ref().map_or("this".to_string(), |b| quoted(b));
-            let m = format!("{who} changes {what}, which {} may read on another thread at the same time (given to it at line {}); give that function a copy (let c = copy(x) before it) or `freeze(x)`, pass the data as an argument, or keep it in a `mutex` or `atomic`", g.by.as_deref().unwrap_or("a function"), g.sp.line);
-            self.error(Diag::new("FDG0012", c.sp, m));
+            let m = format!("{who} changes {what}, but {} got a copy of it at line {} and runs on another thread: it does not see the change; change the data before that line, or keep it in a `mutex` or `atomic`", g.by.as_deref().unwrap_or("a function"), g.sp.line);
+            self.add(Diag::new("FDG0012", c.sp, m));
         }
     }
     fn looped(&mut self, at: usize, b: &'a [Stmt]) {
@@ -787,7 +815,7 @@ impl<'a> Walk<'a, '_> {
                 for x in a {
                     let v = self.expr(x);
                     if HANDS.contains(&ext.sym.as_str()) && matches!(x.ty, Ty::Fn(..)) {
-                        self.hand(&v, x.sp);
+                        self.hand(&v, x.sp, true);
                     }
                 }
                 if ext.sym.starts_with("fdg_") {
@@ -869,7 +897,7 @@ impl<'a> Walk<'a, '_> {
                 EK::CallFn(f, v) => {
                     let f = self.expr(f);
                     self.exprs(v); // copied
-                    self.hand(&f, e.sp);
+                    self.hand(&f, e.sp, false);
                 }
                 EK::Call(_, _, v, _) => {
                     self.exprs(v); // copied
@@ -921,11 +949,11 @@ struct Map<'c> {
 
 /// Is there anything to look at: parallel code, or a function value that goes to another thread?
 fn needed(p: &Prog) -> bool {
-    let mut found = ALL && p.funcs.iter().any(|f| f.ext.as_ref().is_some_and(|e| HANDS.contains(&e.sym.as_str())));
+    let mut found = p.funcs.iter().any(|f| f.ext.as_ref().is_some_and(|e| HANDS.contains(&e.sym.as_str())));
     for f in p.funcs.iter().filter(|f| f.ext.is_none()) {
         visit(&f.body, &mut |n| match n {
             Node::S(Stmt { k: SK::Conc(c), .. }) if ALL && !matches!(**c, Conc::Lock { .. }) => found = true,
-            Node::E(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Conc)), .. }) if matches!(a[0].k, EK::Int(op::JOB)) || ALL && matches!(a[0].k, EK::Int(op::SPAWN)) && matches!(a[1].k, EK::CallFn(..)) => found = true,
+            Node::E(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Conc)), .. }) if matches!(a[0].k, EK::Int(op::JOB)) || matches!(a[0].k, EK::Int(op::SPAWN)) && matches!(a[1].k, EK::CallFn(..)) => found = true,
             _ => {}
         });
     }
