@@ -34,6 +34,7 @@ What may change in 1.x even when stable:
 | `values` | experimental | which structs are kept as values; results never depend on it |
 | `wasm` | experimental | `--target wasm32-wasi` and `wasm32-browser`, the JS glue |
 | `interop` | experimental | JavaScript from Fledge and back: `link "x.js"`, `@export fn` with `--target wasm32-browser` |
+| `mobile` | experimental | `--target` for iOS and Android, libraries for apps (`--lib`, `--jni`, the browser) |
 | `hot` | experimental | `fledge watch --hot`, `run --hot` and `fledge_reload`: what can be replaced while a program runs |
 | `packages` | experimental | `fledge add`, `remove`, `update`, `fetch`, `vendor`, `hash`, `publish`, `yank`, `search`; fledge.toml and fledge.lock |
 | `permissions` | experimental | `allow` lines, `--allow`, `fledge_allow`, capability names; FDG0018 and FDG1027 |
@@ -42,6 +43,7 @@ What may change in 1.x even when stable:
 | `contracts` | experimental | `requires`, `ensures`, `invariant`, `--no-contracts`, `--contracts=all`; FDG1028 |
 | `debugging` | experimental | `build -g`, `--trace`, `fledge dap`, lldb formatters |
 | `interfaces` | experimental | operators of your types (`fn +(a: Fixed, b: Fixed)`), `interface` and `impl`; on branch claude/interfaces for the owner's decision |
+| `bind` | experimental | `fledge bind`: Win32/COM bindings from Windows metadata, and what they look like |
 
 ## Standard modules
 
@@ -51,6 +53,7 @@ What may change in 1.x even when stable:
 | `c` | stable | `extern fn`, `link`, pointer helpers |
 | `cli` | stable | |
 | `collections` | stable | |
+| `com` | experimental | COM objects and C memory for `fledge bind` bindings; IUnknown calls work everywhere |
 | `config` | stable | |
 | `crypto` | stable | |
 | `csv` | experimental | no `csv.read` into structs yet |

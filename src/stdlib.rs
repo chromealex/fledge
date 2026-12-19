@@ -21,6 +21,7 @@ pub const MODULES: &[Module] = &[
     module!("c"),
     module!("cli"),
     module!("collections"),
+    module!("com"),
     module!("config"),
     module!("crypto"),
     module!("csv"),
@@ -71,6 +72,7 @@ macro_rules! topic {
 
 /// Topic pages of the language for `fledge spec NAME`, spec/NAME.md.
 pub const TOPICS: &[(&str, &str)] = &[
+    topic!("bind"),
     topic!("codes"),
     topic!("concurrency"),
     topic!("conditional"),
@@ -87,6 +89,7 @@ pub const TOPICS: &[(&str, &str)] = &[
     topic!("interfaces"),
     topic!("interop"),
     topic!("memory"),
+    topic!("mobile"),
     topic!("numbers"),
     topic!("packages"),
     topic!("permissions"),
@@ -115,7 +118,7 @@ pub fn code_entry(code: &str) -> Option<String> {
     if code.len() != 7 || !code.starts_with("FDG") || !code[3..].bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let codes = TOPICS[0].1;
+    let codes = TOPICS.iter().find(|t| t.0 == "codes")?.1;
     let head = format!("\n## {code}");
     let at = codes.find(&head)? + 1;
     let rest = &codes[at..];

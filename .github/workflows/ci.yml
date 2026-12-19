@@ -64,6 +64,10 @@ jobs:
           name: dist-${{ matrix.name }}
           path: dist/*
           retention-days: 3
+      # what the Direct3D 12 example measured on the WARP adapter (tests/com.sh, also part of tests/run.sh)
+      - name: COM and Direct3D 12 on WARP (Windows)
+        if: always() && runner.os == 'Windows'
+        run: bash tests/com.sh target/release/fledge
       - name: details of failed shell tests
         if: failure() && runner.os == 'Windows'
         run: |

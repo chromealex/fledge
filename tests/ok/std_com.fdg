@@ -1,0 +1,76 @@
+use com
+
+test "numbers in C memory" {
+	let m = com.mark()
+	let p = com.scratch(64)
+	com.put_i8(p, 0, -5)
+	com.put_u16(p, 2, 65535)
+	com.put_u32(p, 4, 4294967295)
+	com.put_i64(p, 8, -2)
+	com.put_f32(p, 16, 1.5)
+	com.put_f64(p, 24, 2.25)
+	com.put_u64(p, 32, u64(-1))
+	com.put_ptr(p, 40, com.offset(p, 3))
+	assert com.get_i8(p, 0) == -5
+	assert com.get_u8(p, 0) == 251
+	assert com.get_u16(p, 2) == 65535
+	assert com.get_u32(p, 4) == 4294967295
+	assert com.get_i32(p, 4) == -1
+	assert com.get_i64(p, 8) == -2
+	assert com.get_f32(p, 16) == 1.5
+	assert com.get_f64(p, 24) == 2.25
+	assert com.get_u64(p, 32) == u64(-1)
+	assert com.get_u8(com.get_ptr(p, 40), 0) == 255
+	com.reset(m)
+	// memory after a reset is given out again, zeroed
+	let q = com.scratch(64)
+	assert com.get_i64(q, 8) == 0
+	com.reset(m)
+}
+
+test "texts" {
+	let m = com.mark()
+	assert com.text(com.cstr("héllo")) == "héllo"
+	assert com.text16(com.wide("héllo €𝄞")) == "héllo €𝄞"
+	assert com.get_u16(com.wide("A"), 0) == 65
+	let p = com.scratch(16)
+	com.put_text16(p, 4, "abcdef")
+	assert com.text16n(p, 4) == "abc"
+	assert com.text(com.null()) == "" && com.text16(com.null()) == ""
+	com.reset(m)
+	let b = com.alloc(4)
+	com.write(b, [1, 2, 3])
+	assert com.bytes(b, 3)[2] == 3
+	com.free(b)
+}
+
+test "GUIDs" {
+	let g = com.guid("{6102DEE4-AF59-4B09-B999-B44D73F09B24}")
+	assert com.guid_text(g) == "6102dee4-af59-4b09-b999-b44d73f09b24"
+	let p = com.scratch(16)
+	com.put_guid(p, 0, g)
+	assert com.get_u32(p, 0) == 0x6102DEE4
+	assert com.get_u8(p, 8) == 0xB9
+	assert com.guid_text(com.get_guid(p, 0)) == com.guid_text(g)
+}
+
+test "HRESULT errors" {
+	let e = com.error(-2005270523, "Present", "DXGI_ERROR_DEVICE_REMOVED")
+	assert e == "Present: 0x887A0005 DXGI_ERROR_DEVICE_REMOVED"
+	assert com.code(e) == -2005270523
+	assert com.error(1, "x", "") == "x: 0x00000001"
+	assert com.code("no code") == 0
+	assert com.failed(-1) && !com.failed(1)
+}
+
+test "scope and counts" {
+	let s = com.scope()
+	assert com.is_null(com.own(s, com.null()))
+	assert com.release_all(s) == 1 && com.release_all(s) == 0
+	assert com.live() == 0
+	assert !com.has("no-such-library.dll", "f")
+}
+
+fn main() {
+	print(com.guid_text(com.guid("6102DEE4-AF59-4B09-B999-B44D73F09B24")))
+}

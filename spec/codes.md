@@ -1036,6 +1036,35 @@ id(s);
 
 fledge fix: no
 
+## FDG1032 DLL function missing
+
+A function of `fledge bind` bindings is not in its DLL on this Windows; the first call stops. Check `com.has(dll, name)`.
+
+```wrong
+use gfx
+fn main() {
+	gfx.D3D12GetInterface()
+}
+// file: gfx.fdg
+fn D3D12GetInterface() {
+}
+```
+
+```right
+use com
+use gfx
+fn main() {
+	if com.has("d3d12.dll", "D3D12GetInterface") {
+		gfx.D3D12GetInterface()
+	}
+}
+// file: gfx.fdg
+fn D3D12GetInterface() {
+}
+```
+
+fledge fix: no
+
 ## FDG2001 a file hides a standard module
 
 A file of the program has the name of a standard module, so `use NAME` loads the file. Rename it if you meant the module.

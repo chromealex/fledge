@@ -33,7 +33,7 @@ test "total adds prices" {
 - **Sized numbers.** `int` has 32 bits and stops on overflow instead of giving a wrong result; `long`, `u64`, `i128` and `u128` are there for more, and arrays and structs can store `u8` to `f32`.
 - **Two backends.** Cranelift for instant runs and tests, C through clang or gcc for optimised builds.
 - **Programs of several files.** `fledge outline` prints the headers of a file, so an agent can use it without reading all of it.
-- **Standard modules and C.** `use NAME` gives a module built into the compiler, `fledge spec NAME` its page. `extern fn` calls C libraries directly (`fledge spec c`); see std/README.md for adding a module.
+- **Standard modules and C.** `use NAME` gives a module built into the compiler, `fledge spec NAME` its page. `extern fn` calls C libraries directly (`fledge spec c`); see std/README.md for adding a module. Windows COM APIs (Direct3D 12, DXGI) through bindings that `fledge bind` writes from Microsoft's metadata (spec/bind.md, examples/d3d12; experimental).
 - **Tests are part of the language.** A failed `assert` reports both values.
 
 ## Install
