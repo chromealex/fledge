@@ -10,6 +10,8 @@ pub enum Stage {
     Vertex,
     Fragment,
     Compute,
+    /// a mesh shader: a workgroup writes vertices and triangles
+    Mesh,
 }
 #[derive(Clone, PartialEq, Debug)]
 pub enum PKind {
@@ -24,6 +26,11 @@ pub enum PKind {
     Sampler,
     /// `@workgroup(n) name: [T]`: n items shared by the invocations of a workgroup
     Workgroup(u32),
+    /// an acceleration structure of ray tracing (a buffer in Metal)
+    Accel,
+    /// `@vertices(n) name: [V]` and `@triangles(n) name: [uvec3]`: the outputs of a mesh shader, at most n
+    MeshVerts(u32),
+    MeshTris(u32),
 }
 #[derive(Clone, Debug)]
 pub struct Param {
@@ -79,7 +86,8 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
     for a in &p.attrs {
         let ok = match a.name.as_str() {
             "vertex" | "fragment" => a.args.is_empty() && p.funcs.iter().any(|f| f.sp == a.on),
-            "compute" => p.funcs.iter().any(|f| f.sp == a.on),
+            "compute" | "mesh" => p.funcs.iter().any(|f| f.sp == a.on),
+            "vertices" | "triangles" => entry_params.contains(&(a.on.s, a.on.e)) && a.args.len() == 1,
             "location" | "builtin" => a.args.len() == 1 && (fields.contains(&(a.on.s, a.on.e)) || entry_params.contains(&(a.on.s, a.on.e))),
             "workgroup" => entry_params.contains(&(a.on.s, a.on.e)),
             "format" => entry_params.contains(&(a.on.s, a.on.e)) && a.args.len() == 1 && lower::FORMATS.iter().any(|f| f.0 == a.args[0]),
@@ -87,11 +95,12 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
         };
         if !ok {
             let m = match a.name.as_str() {
-                "vertex" | "fragment" | "compute" => format!("@{} stands before a function: @{} fn name(...)", a.name, a.name),
+                "vertex" | "fragment" | "compute" | "mesh" => format!("@{} stands before a function: @{} fn name(...)", a.name, a.name),
+                "vertices" | "triangles" => format!("@{}(n) stands before an output array of a mesh shader: @vertices(64) verts: [VOut], @triangles(124) tris: [uvec3]", a.name),
                 "location" | "builtin" => format!("@{}(...) stands before a field of a struct or a parameter of an entry point", a.name),
                 "workgroup" => "@workgroup(n) stands before an array parameter of a compute shader: @workgroup(256) tile: [float]".into(),
                 "format" => format!("@format(f) stands before an image2d parameter of an entry point; f is one of {}", lower::FORMATS.iter().map(|f| f.0).collect::<Vec<_>>().join(", ")),
-                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @location(n), @builtin(name), @workgroup(n) and @format(f)"),
+                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @mesh(x, y, z), @location(n), @builtin(name), @workgroup(n), @format(f), @vertices(n) and @triangles(n)"),
             };
             out.push(Err(Diag::new("FDG0015", a.sp, m)));
         }
@@ -101,13 +110,14 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
         let stage = match sa.name.as_str() {
             "vertex" => Stage::Vertex,
             "fragment" => Stage::Fragment,
+            "mesh" => Stage::Mesh,
             _ => Stage::Compute,
         };
         let mut wg = [1, 1, 1];
-        if stage == Stage::Compute {
+        if matches!(stage, Stage::Compute | Stage::Mesh) {
             let n: Vec<Option<u32>> = sa.args.iter().map(|x| x.parse().ok().filter(|n| *n > 0)).collect();
             if n.is_empty() || n.len() > 3 || n.iter().any(|x| x.is_none()) {
-                let d = Diag::new("FDG0015", sa.sp, "@compute needs the workgroup size: @compute(64), or @compute(8, 8) for 2D");
+                let d = Diag::new("FDG0015", sa.sp, format!("@{0} needs the workgroup size: @{0}(64), or @{0}(8, 8) for 2D", sa.name));
                 out.push(Err(if sa.args.is_empty() { d.fix(sa.sp.e, sa.sp.e, "(64)") } else { d }));
                 continue;
             }
@@ -119,6 +129,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             Stage::Vertex => "vertex",
             Stage::Fragment => "fragment",
             Stage::Compute => "compute",
+            Stage::Mesh => "mesh",
         };
         let mut params = vec![];
         let (mut binding, mut bufs, mut texs, mut smps) = (0, 0, 0, 0);
@@ -133,7 +144,31 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                 break;
             }
             let fmt = fmt.unwrap_or_else(|| "rgba32float".into());
+            let mesh_out = attrs_on(p, *sp).find(|a| a.name == "vertices" || a.name == "triangles");
             let kind = match io_attr(p, *sp) {
+                _ if mesh_out.is_some() => {
+                    let a = mesh_out.unwrap();
+                    let n = a.args.first().and_then(|x| x.parse::<u32>().ok()).filter(|n| (1..=256).contains(n));
+                    let verts = a.name == "vertices";
+                    let ok = match &g {
+                        G::Buf(t) if verts => matches!(&**t, G::St(s) if structs[s].iter().enumerate().all(|(k, _)| has_io(p, s, k)) && (0..structs[s].len()).any(|k| is_position(p, s, k))),
+                        G::Buf(t) => **t == G::V(S::U, 3),
+                        _ => false,
+                    };
+                    match n {
+                        Some(n) if ok && stage == Stage::Mesh => {
+                            if verts {
+                                PKind::MeshVerts(n)
+                            } else {
+                                PKind::MeshTris(n)
+                            }
+                        }
+                        _ => {
+                            bad = Some(e15(a.sp, "a mesh shader (@mesh) writes @vertices(n) verts: [V], V a struct with @builtin(position) pos: vec4 and @location fields, and @triangles(n) tris: [uvec3]; n from 1 to 256".into()));
+                            break;
+                        }
+                    }
+                }
                 _ if shared.is_some() => {
                     let a = shared.unwrap();
                     let n = a.args.first().and_then(|x| x.parse::<u32>().ok()).filter(|n| (1..=65536).contains(n));
@@ -162,7 +197,8 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                         bad = Some(Err(if right.is_empty() { d } else { d.fix(a.s, a.e, format!("@builtin({right})")) }));
                         break;
                     };
-                    if at != st {
+                    // a mesh shader runs in workgroups, as a compute shader
+                    if at != st && !(st == "mesh" && at == "compute" && !b.starts_with("subgroup")) {
                         bad = Some(e15(*sp, format!("`{b}` is an input of a {at} shader, not of a {st} shader")));
                         break;
                     }
@@ -179,7 +215,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                     PKind::Builtin(b)
                 }
                 Some(PKind::Location(n)) => {
-                    if stage == Stage::Compute || !matches!(g, G::V(S::F | S::I | S::U, _)) {
+                    if matches!(stage, Stage::Compute | Stage::Mesh) || !matches!(g, G::V(S::F | S::I | S::U, _)) {
                         bad = Some(e15(*sp, "@location is for numbers and vectors that a vertex or fragment shader gets".into()));
                         break;
                     }
@@ -190,6 +226,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                     g if g.is_tex() => PKind::Texture,
                     G::Img => PKind::Image,
                     G::Smp | G::SmpCmp => PKind::Sampler,
+                    G::Accel => PKind::Accel,
                     G::St(n) if structs[n].len() == structs[n].iter().enumerate().filter(|(k, _)| has_io(p, n, *k)).count() && !structs[n].is_empty() => {
                         if stage != Stage::Fragment {
                             bad = Some(e15(*sp, "a struct of @location fields is the input of a fragment shader; a vertex shader takes @location parameters".into()));
@@ -209,7 +246,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                 },
             };
             let (b, m) = match kind {
-                PKind::Uniform | PKind::Storage => {
+                PKind::Uniform | PKind::Storage | PKind::Accel => {
                     bufs += 1;
                     (binding, bufs - 1)
                 }
@@ -233,8 +270,15 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             continue;
         }
         let ret = f.ret.as_ref().map_or(G::Void, |t| lower::g_in(t, structs, lowered));
+        let outs = params.iter().filter(|x| matches!(x.kind, PKind::MeshVerts(_))).count() * 10 + params.iter().filter(|x| matches!(x.kind, PKind::MeshTris(_))).count();
+        if stage == Stage::Mesh && outs != 11 {
+            out.push(Err(Diag::new("FDG0015", f.sp, "a mesh shader has one @vertices(n) verts: [V] and one @triangles(n) tris: [uvec3] parameter")));
+            continue;
+        }
         let ret_ok = match (stage, &ret) {
             (Stage::Compute, G::Void) => Ok(()),
+            (Stage::Mesh, G::Void) => Ok(()),
+            (Stage::Mesh, _) => Err("a mesh shader returns nothing; it writes its @vertices and @triangles".to_string()),
             (Stage::Compute, _) => Err("a compute shader returns nothing; it writes to buffers or images".to_string()),
             (Stage::Vertex, G::V(S::F, 4)) => Ok(()),
             (Stage::Vertex, G::St(n)) if (0..structs[n].len()).all(|k| has_io(p, n, k)) && (0..structs[n].len()).any(|k| is_position(p, n, k)) => Ok(()),
@@ -264,6 +308,58 @@ fn has_io(p: &Prog, s: &str, k: usize) -> bool {
 fn is_position(p: &Prog, s: &str, k: usize) -> bool {
     field_io(p, s, k) == Some(PKind::Builtin("position".into()))
 }
+
+/// Ray queries in MSL: the query type, its start, and its hits as the ray_hit of the prelude (kinds as in WGSL:
+/// 0 none, 1 triangle, 2 generated, 3 a box of a candidate).
+const MSL_RQ: &str = "typedef intersection_query<triangle_data, instancing> fledge_rq;
+
+static void fledge_rq_init(thread fledge_rq& q, instance_acceleration_structure a, float3 o, float3 d, float tmin, float tmax, uint flags, uint mask) {
+    intersection_params p;
+    if (flags & 1u) p.force_opacity(forced_opacity::opaque);
+    if (flags & 2u) p.force_opacity(forced_opacity::non_opaque);
+    if (flags & 4u) p.accept_any_intersection(true);
+    if (flags & 16u) p.set_triangle_cull_mode(triangle_cull_mode::back);
+    if (flags & 32u) p.set_triangle_cull_mode(triangle_cull_mode::front);
+    if (flags & 64u) p.set_opacity_cull_mode(opacity_cull_mode::opaque);
+    if (flags & 128u) p.set_opacity_cull_mode(opacity_cull_mode::non_opaque);
+    q.reset(ray(o, d, tmin, tmax), a, mask, p);
+}
+
+static ray_hit fledge_rq_committed(thread fledge_rq& q) {
+    ray_hit h;
+    intersection_type k = q.get_committed_intersection_type();
+    h.kind = k == intersection_type::none ? 0u : k == intersection_type::triangle ? 1u : 2u;
+    h.t = q.get_committed_distance();
+    h.instance_custom_index = q.get_committed_user_instance_id();
+    h.instance_index = q.get_committed_instance_id();
+    h.geometry_index = q.get_committed_geometry_id();
+    h.primitive_index = q.get_committed_primitive_id();
+    h.barycentrics = q.get_committed_triangle_barycentric_coord();
+    h.front_face = q.is_committed_triangle_front_facing();
+    return h;
+}
+
+static ray_hit fledge_rq_candidate(thread fledge_rq& q) {
+    ray_hit h;
+    intersection_type k = q.get_candidate_intersection_type();
+    h.kind = k == intersection_type::triangle ? 1u : k == intersection_type::bounding_box ? 3u : 0u;
+    h.t = q.get_candidate_triangle_distance();
+    h.instance_custom_index = q.get_candidate_user_instance_id();
+    h.instance_index = q.get_candidate_instance_id();
+    h.geometry_index = q.get_candidate_geometry_id();
+    h.primitive_index = q.get_candidate_primitive_id();
+    h.barycentrics = q.get_candidate_triangle_barycentric_coord();
+    h.front_face = q.is_candidate_triangle_front_facing();
+    return h;
+}
+
+";
+/// Ray queries in WGSL (naga's wgpu_ray_query, for SPIR-V and HLSL): the hit as the ray_hit of the prelude.
+const WGSL_RQ: &str = "fn fledge_hit(h: RayIntersection) -> ray_hit {
+    return ray_hit(h.kind, h.t, h.instance_custom_data, h.instance_index, h.geometry_index, h.primitive_index, h.barycentrics, h.front_face);
+}
+
+";
 
 const MSL_WORDS: &[&str] = &[
     // functions of metal_stdlib that a program may define as its own (an overload would be ambiguous)
@@ -305,6 +401,10 @@ struct E<'a> {
     atomic: HashSet<String>,
     /// MSL: write the helper of atomic_cas
     cas: bool,
+    /// outputs of the mesh shader being written: name, and true for the vertices
+    mesh: HashMap<String, bool>,
+    /// the name of the entry point being written
+    cur: String,
 }
 
 pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
@@ -316,7 +416,17 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
     if es.is_empty() {
         return Err("this file has no shader: mark an entry point with @vertex, @fragment or @compute(64)".into());
     }
-    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), rename: HashMap::new(), fnames: HashMap::new(), locals: vec![], ret: Ty::Void, atomic: HashSet::new(), cas: false };
+    // GLSL ES: an f16 is a float, so it cannot be in a buffer that the other targets share
+    if let Target::Glsl(_) = t {
+        for en in &es {
+            for x in &en.params {
+                if matches!(x.kind, PKind::Uniform | PKind::Storage) && has_half(&x.g, &structs) {
+                    return Err(format!("FDG0023: `{}` of entry point `{}` holds an f16: GLSL ES has no 16-bit floats in buffers (use float there, or --target msl, spirv or hlsl)", x.name, p.funcs[en.func].name));
+                }
+            }
+        }
+    }
+    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), rename: HashMap::new(), fnames: HashMap::new(), locals: vec![], ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new() };
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
         if buf.contains(&s.name) {
@@ -373,11 +483,49 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
             }
         }
     }
+    // ray queries: their hit is a struct of the prelude
+    let mut rq = es.iter().any(|en| en.params.iter().any(|x| x.kind == PKind::Accel));
+    for &f in &order {
+        for s in &p.funcs[f].body {
+            lower::walk_stmt(s, &mut |x| {
+                if let EK::Call(n, ..) = &x.k {
+                    rq |= n.starts_with("shader_rq_");
+                }
+            }, &mut |_| {});
+        }
+    }
+    if rq {
+        if let Some(i) = p.structs.iter().position(|s| s.name == "ray_hit") {
+            add_ty(p, &Ty::Struct(i), &mut sseen, &mut sorder);
+        }
+    }
+    let mesh = es.iter().any(|en| en.stage == Stage::Mesh);
     if t == Target::Msl {
-        e.out.push_str("#include <metal_stdlib>\nusing namespace metal;\n\n");
+        e.out.push_str("#include <metal_stdlib>\n");
+        if rq {
+            e.out.push_str("#include <metal_raytracing>\n");
+        }
+        e.out.push_str("using namespace metal;\n");
+        if rq {
+            e.out.push_str("using namespace raytracing;\n");
+        }
+        e.out.push('\n');
+    } else {
+        if rq {
+            e.out.push_str("enable wgpu_ray_query;\n");
+        }
+        if mesh {
+            e.out.push_str("enable wgpu_mesh_shader;\n");
+        }
+        if rq || mesh {
+            e.out.push('\n');
+        }
     }
     for &s in &sorder {
         e.structure(s);
+    }
+    if rq {
+        e.out.push_str(if t == Target::Msl { MSL_RQ } else { WGSL_RQ });
     }
     for &f in &order {
         e.fnames.insert(f, fname(p, f, t));
@@ -387,6 +535,10 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
             Some(en) => e.entry(en),
             None => e.func(f),
         }
+    }
+    // WGSL: f16 needs `enable f16;`
+    if t != Target::Msl && uses_f16(&e.out) {
+        e.out.insert_str(0, "enable f16;\n\n");
     }
     if e.cas {
         let at = e.out.find("using namespace metal;\n\n").map_or(0, |i| i + "using namespace metal;\n\n".len());
@@ -479,6 +631,10 @@ impl E<'_> {
                     (S::L, false) => "i64",
                     (S::Q, true) => "ulong",
                     (S::Q, false) => "u64",
+                    (S::H, true) => "half",
+                    // GLSL ES has no f16: a float there
+                    (S::H, false) if matches!(self.t, Target::Glsl(_)) => "f32",
+                    (S::H, false) => "f16",
                 };
                 match (n, m) {
                     (1, _) => sc.into(),
@@ -504,6 +660,10 @@ impl E<'_> {
             G::Smp | G::SmpCmp if m => "sampler".into(),
             G::Smp => "sampler".into(),
             G::SmpCmp => "sampler_comparison".into(),
+            G::Accel if m => "instance_acceleration_structure".into(),
+            G::Accel => "acceleration_structure".into(),
+            G::RayQ if m => "fledge_rq".into(),
+            G::RayQ => "ray_query".into(),
             G::St(n) => match self.p.structs.iter().position(|s| &s.name == n) {
                 Some(i) => self.sname(i),
                 None => n.clone(),
@@ -530,7 +690,9 @@ impl E<'_> {
             Ty::Int | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 => I1,
             Ty::Long | Ty::U32 => U1,
             // in GPU code an i128 is an i64 (lower.rs)
-            Ty::Float | Ty::F32 => F1,
+            Ty::F32 => F1,
+            // and an f64 an f16
+            Ty::Float => H1,
             Ty::I128 => G::V(S::L, 1),
             Ty::U64 => G::V(S::Q, 1),
             Ty::Bool => B1,
@@ -561,6 +723,8 @@ impl E<'_> {
             if self.msl() {
                 let t = if packed && g == G::V(S::F, 3) {
                     "packed_float3".into()
+                } else if packed && g == G::V(S::H, 3) {
+                    "packed_half3".into()
                 } else {
                     self.g(&g)
                 };
@@ -620,6 +784,7 @@ impl E<'_> {
         self.ret = f.ret_ty.clone();
         self.rename.clear();
         let name = self.fnames[&en.func].clone();
+        self.cur = name.clone();
         let m = self.msl();
         let mut ps = vec![];
         let mut pre = vec![];
@@ -651,6 +816,12 @@ impl E<'_> {
             let t = &f.locals[i];
             let id = self.id(&x.name);
             match &x.kind {
+                // naga writes a second SV_GroupIndex for the local index of a mesh shader: take it from the local id
+                PKind::Builtin(b) if !m && en.stage == Stage::Mesh && b == "local_invocation_index" => {
+                    ps.push(format!("@builtin(local_invocation_id) {id}_lid: vec3<u32>"));
+                    let (wx, wy) = (en.wg[0], en.wg[1]);
+                    pre.push(format!("let {id} = {}({id}_lid.x + {id}_lid.y * {wx}u + {id}_lid.z * {}u);", self.g(&x.g), wx * wy));
+                }
                 PKind::Builtin(b) => {
                     let (native, attr) = match b.as_str() {
                         "vertex_index" => (U1, "vertex_id"),
@@ -684,6 +855,20 @@ impl E<'_> {
                 PKind::StageIn => {
                     ps.push(if m { format!("{} {id} [[stage_in]]", self.ty(t)) } else { format!("{id}: {}", self.ty(t)) });
                 }
+                PKind::MeshVerts(_) | PKind::MeshTris(_) => {
+                    self.mesh.insert(x.name.clone(), matches!(x.kind, PKind::MeshVerts(_)));
+                    // one output: Metal's mesh<V, void, NV, NP, triangle>, WGSL a workgroup struct of naga's builtins
+                    if matches!(x.kind, PKind::MeshVerts(_)) {
+                        let (nv, np) = mesh_sizes(en);
+                        let G::Buf(v) = &x.g else { unreachable!() };
+                        let vt = self.g(v);
+                        if m {
+                            ps.push(format!("mesh<{vt}, void, {nv}, {np}, topology::triangle> fledge_mesh"));
+                        } else {
+                            let _ = writeln!(self.out, "struct {name}_prim {{\n    @builtin(triangle_indices) idx: vec3<u32>,\n}}\n\nstruct {name}_out {{\n    @builtin(vertices) vertices: array<{vt}, {nv}>,\n    @builtin(primitives) primitives: array<{name}_prim, {np}>,\n    @builtin(vertex_count) vertex_count: u32,\n    @builtin(primitive_count) primitive_count: u32,\n}}\n\nvar<workgroup> {name}_mesh: {name}_out;");
+                        }
+                    }
+                }
                 PKind::Workgroup(n) => {
                     let G::Buf(el) = &x.g else { unreachable!() };
                     let el = self.item(el, &x.name);
@@ -700,6 +885,7 @@ impl E<'_> {
                     self.rename.insert(x.name.clone(), glob.clone());
                     let (b, mi) = (x.binding, x.metal);
                     let text = match (k, m) {
+                        (PKind::Accel, true) => format!("instance_acceleration_structure {glob} [[buffer({mi})]]"),
                         (PKind::Uniform, true) => format!("constant {}& {glob} [[buffer({mi})]]", self.g(&x.g)),
                         (PKind::Storage, true) => {
                             let G::Buf(el) = &x.g else { unreachable!() };
@@ -735,10 +921,11 @@ impl E<'_> {
         if m {
             let (kw, r) = match en.stage {
                 Stage::Compute => ("kernel", "void".to_string()),
+                Stage::Mesh => ("[[mesh]]", "void".to_string()),
                 Stage::Vertex => ("vertex", self.ty(ret)),
                 Stage::Fragment => ("fragment", if *ret == Ty::Void { "void".into() } else { self.ty(ret) }),
             };
-            if en.stage == Stage::Compute {
+            if matches!(en.stage, Stage::Compute | Stage::Mesh) {
                 let _ = writeln!(self.out, "// workgroup size {} {} {}", en.wg[0], en.wg[1], en.wg[2]);
             }
             let _ = writeln!(self.out, "{kw} {r} {name}({}) {{", ps.join(", "));
@@ -748,6 +935,7 @@ impl E<'_> {
             }
             let head = match en.stage {
                 Stage::Compute => format!("@compute @workgroup_size({}, {}, {})", en.wg[0], en.wg[1], en.wg[2]),
+                Stage::Mesh => format!("@mesh({name}_mesh) @workgroup_size({}, {}, {})", en.wg[0], en.wg[1], en.wg[2]),
                 Stage::Vertex => "@vertex".into(),
                 Stage::Fragment => "@fragment".into(),
             };
@@ -767,6 +955,7 @@ impl E<'_> {
         self.out.push_str("}\n\n");
         self.rename.clear();
         self.atomic.clear();
+        self.mesh.clear();
     }
 
     /// The type of an item of the array `name`: atomic if atomics use it.
@@ -862,6 +1051,48 @@ impl E<'_> {
                     let _ = writeln!(self.out, "var {i}: array<{el}, {k}>;");
                     self.ind(d);
                     let _ = writeln!(self.out, "for (var {j} = 0; {j} < {k}; {j}++) {{ {i}[{j}] = {}; }}", strip(&x));
+                }
+            }
+            SK::Let(n, _, _, _, _, v, _) if matches!(&v.k, EK::Call(c, ..) if c == "shader_rq_new") => {
+                // a ray query: declared, then started
+                let EK::Call(_, _, a, _) = &v.k else { unreachable!() };
+                let a: Vec<String> = a.iter().map(|x| strip(&self.ex(x)).to_string()).collect();
+                let q = self.id(n);
+                self.ind(d);
+                if m {
+                    let _ = writeln!(self.out, "fledge_rq {q};");
+                    self.ind(d);
+                    let _ = writeln!(self.out, "fledge_rq_init({q}, {});", a.join(", "));
+                } else {
+                    let _ = writeln!(self.out, "var {q}: ray_query;");
+                    self.ind(d);
+                    let _ = writeln!(self.out, "rayQueryInitialize(&{q}, {}, RayDesc({}, {}, {}, {}, {}, {}));", a[0], a[5], a[6], a[3], a[4], a[1], a[2]);
+                }
+            }
+            SK::Assign(pl, None, v) if matches!(&pl.k, EK::Index(a, _) if matches!(&a.k, EK::Var(x, _) if self.mesh.contains_key(x))) => {
+                // an output of a mesh shader
+                let EK::Index(a, i) = &pl.k else { unreachable!() };
+                let EK::Var(n, _) = &a.k else { unreachable!() };
+                let verts = self.mesh[n];
+                let (i, v) = (self.ex(i), self.ex(v));
+                let (i, v) = (strip(&i).to_string(), strip(&v).to_string());
+                self.ind(d);
+                let name = self.cur.clone();
+                match (verts, m) {
+                    (true, true) => {
+                        let _ = writeln!(self.out, "fledge_mesh.set_vertex({i}, {v});");
+                    }
+                    (false, true) => {
+                        self.tmp += 1;
+                        let (t, j) = (format!("tri{}", self.tmp), format!("at{}", self.tmp));
+                        let _ = writeln!(self.out, "{{ uint3 {t} = {v}; uint {j} = 3u * uint({i}); fledge_mesh.set_index({j}, {t}.x); fledge_mesh.set_index({j} + 1u, {t}.y); fledge_mesh.set_index({j} + 2u, {t}.z); }}");
+                    }
+                    (true, false) => {
+                        let _ = writeln!(self.out, "{name}_mesh.vertices[{i}] = {v};");
+                    }
+                    (false, false) => {
+                        let _ = writeln!(self.out, "{name}_mesh.primitives[{i}].idx = {v};");
+                    }
                 }
             }
             SK::Let(n, _, _, _, _, v, id) => {
@@ -1014,6 +1245,18 @@ impl E<'_> {
                 let (i, v) = (self.ex(&args[1]), self.ex(&args[2]));
                 format!("{pad}{base}[{}] = {};\n", strip(&i), strip(&v))
             }
+            "rq" if parts[1] == "ok" => format!("{pad}{};\n", if self.msl() { format!("{}.commit_triangle_intersection()", self.ex(&args[0])) } else { format!("rayQueryConfirmIntersection(&{})", self.ex(&args[0])) }),
+            "rq" if parts[1] == "end" => format!("{pad}{};\n", if self.msl() { format!("{}.abort()", self.ex(&args[0])) } else { format!("rayQueryTerminate(&{})", self.ex(&args[0])) }),
+            "x" if parts[1] == "meshn" => {
+                let (nv, np) = (self.ex(&args[0]), self.ex(&args[1]));
+                let (nv, np) = (strip(&nv).to_string(), strip(&np).to_string());
+                if self.msl() {
+                    format!("{pad}fledge_mesh.set_primitive_count(uint({np}));\n")
+                } else {
+                    let n = self.cur.clone();
+                    format!("{pad}{n}_mesh.vertex_count = u32({nv});\n{pad}{n}_mesh.primitive_count = u32({np});\n")
+                }
+            }
             "x" if parts[1] == "discard" => format!("{pad}{};\n", if self.msl() { "discard_fragment()" } else { "discard" }),
             "x" if parts[1].starts_with("at") && parts[1] != "atget" && parts[1] != "atcas" => {
                 // the result is not used: the operation alone
@@ -1049,6 +1292,19 @@ impl E<'_> {
         }
     }
 
+    /// A float literal of kind `k`: f32 or f16.
+    fn lit_k(&self, v: f64, k: S) -> String {
+        if k != S::H || matches!(self.t, Target::Glsl(_)) {
+            return self.lit_f(v);
+        }
+        let h = round_f16(v);
+        let mut s = if h.is_finite() { format!("{:?}", h as f32) } else { format!("{}65504.0", if h < 0.0 { "-" } else { "" }) };
+        if !s.contains('.') && !s.contains('e') {
+            s.push_str(".0");
+        }
+        s.push('h');
+        s
+    }
     fn lit_f(&self, v: f64) -> String {
         let v32 = v as f32;
         let mut s = if v32.is_finite() { format!("{v32:?}") } else if v32.is_nan() { "(0.0 / 0.0)".into() } else { format!("{}1e39", if v32 < 0.0 { "-" } else { "" }) };
@@ -1083,7 +1339,8 @@ impl E<'_> {
                 }
             }
             EK::Float(v) => {
-                let s = self.lit_f(*v);
+                // an f64 of GPU code is an f16 (lower.rs)
+                let s = if e.ty == Ty::Float { self.lit_k(*v, S::H) } else { self.lit_f(*v) };
                 if s.starts_with('-') {
                     format!("({s})")
                 } else {
@@ -1129,6 +1386,9 @@ impl E<'_> {
                     if let Ty::Struct(i) = x.ty {
                         if self.packed.contains(&i) && self.gty(&self.p.structs[i].tys[*k]) == G::V(S::F, 3) {
                             return format!("float3({s})");
+                        }
+                        if self.packed.contains(&i) && self.gty(&self.p.structs[i].tys[*k]) == G::V(S::H, 3) {
+                            return format!("half3({s})");
                         }
                     }
                 }
@@ -1206,7 +1466,7 @@ impl E<'_> {
             }
             "neg" => format!("(-{})", a[0]),
             // wrapping, rounding and reading of the CPU: the GPU does them by itself
-            "u32" | "copy" | "i64" | "rd" | "wr" => a[0].clone(),
+            "u32" | "copy" | "i64" | "rd" | "wr" | "hr" => a[0].clone(),
             "cvt" => format!("{}({})", self.g(&res), st(&a[0])),
             "new" => {
                 let t = self.g(&res);
@@ -1229,11 +1489,25 @@ impl E<'_> {
                     .into_iter()
                     .zip(&tys)
                     .zip(args)
-                    .map(|((c, g), x)| if g.kind() == Some(k) { c } else if let (EK::Int(v), S::F) = (&x.k, k) { self.lit_f(*v as f64) } else { c })
+                    .map(|((c, g), x)| match (&x.k, k) {
+                        _ if g.kind() == Some(k) => c,
+                        (EK::Int(v), S::F | S::H) => self.lit_k(*v as f64, k),
+                        (EK::Float(v), S::H) => self.lit_k(*v, k),
+                        _ => c,
+                    })
                     .collect();
                 format!("{t}({})", conv.join(", "))
             }
             "swz" => format!("{}.{}", a[0], parts[2]),
+            "rq" => match (parts[1], m) {
+                ("next", true) => format!("{}.next()", a[0]),
+                ("next", false) => format!("rayQueryProceed(&{})", a[0]),
+                ("cand", true) => format!("fledge_rq_candidate({})", a[0]),
+                ("cand", false) => format!("fledge_hit(rayQueryGetCandidateIntersection(&{}))", a[0]),
+                ("hit", true) => format!("fledge_rq_committed({})", a[0]),
+                ("hit", false) => format!("fledge_hit(rayQueryGetCommittedIntersection(&{}))", a[0]),
+                _ => format!("/*{r}*/"),
+            },
             "at" => format!("{}[{}]", a[0], st(&a[1])),
             "fn" => {
                 let f = parts[1];
@@ -1252,8 +1526,8 @@ impl E<'_> {
                     ("inversesqrt", true) => format!("rsqrt({j})"),
                     // pow of a negative base is undefined in WGSL, GLSL and HLSL; Metal's powr is that pow, and faster
                     ("pow", true) => format!("powr({j})"),
-                    ("radians", _) => format!("({} * {})", a[0], self.lit_f(std::f64::consts::PI / 180.0)),
-                    ("degrees", _) => format!("({} * {})", a[0], self.lit_f(180.0 / std::f64::consts::PI)),
+                    ("radians", _) => format!("({} * {})", a[0], self.lit_k(std::f64::consts::PI / 180.0, wide.kind().unwrap_or(S::F))),
+                    ("degrees", _) => format!("({} * {})", a[0], self.lit_k(180.0 / std::f64::consts::PI, wide.kind().unwrap_or(S::F))),
                     ("length", _) if tys[0].is_scalar() => format!("abs({j})"),
                     ("distance", _) if tys[0].is_scalar() => format!("abs({} - {})", a[0], a[1]),
                     ("normalize", _) if tys[0].is_scalar() => format!("sign({j})"),
@@ -1361,6 +1635,34 @@ impl E<'_> {
             _ => format!("/*{r}*/"),
         }
     }
+}
+
+/// Most vertices and triangles of a mesh shader: the sizes of its @vertices and @triangles.
+fn mesh_sizes(en: &Entry) -> (u32, u32) {
+    let mut r = (0, 0);
+    for x in &en.params {
+        match x.kind {
+            PKind::MeshVerts(n) => r.0 = n,
+            PKind::MeshTris(n) => r.1 = n,
+            _ => {}
+        }
+    }
+    r
+}
+
+/// Does `g` hold an f16, also in a field of a struct?
+fn has_half(g: &G, structs: &HashMap<String, Vec<(String, G)>>) -> bool {
+    match g {
+        G::V(S::H, _) => true,
+        G::Buf(t) => has_half(t, structs),
+        G::St(n) => structs.get(n).is_some_and(|fs| fs.iter().any(|f| has_half(&f.1, structs))),
+        _ => false,
+    }
+}
+
+/// Does this WGSL use f16: the type, or a literal such as 0.5h?
+pub fn uses_f16(w: &str) -> bool {
+    w.split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '.').any(|x| x == "f16" || (x.len() > 1 && x.ends_with('h') && x[..x.len() - 1].bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b'e')))
 }
 
 /// `x` without the outer parentheses that `ex` puts around operators.

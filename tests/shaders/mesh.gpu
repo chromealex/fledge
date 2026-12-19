@@ -1,0 +1,3 @@
+mesh quads shade 16 16 3 1 1
+buf rects f32 -0.75 -0.75 -0.25 0.25 0 -0.5 0.75 0 -0.5 0.5 0.5 0.75
+compare target tol=1e-5

@@ -22,6 +22,8 @@ pub enum S {
     L,
     /// u64: u64 on the CPU too; scalars only
     Q,
+    /// f16 (and half2..4): an f64 on the CPU, rounded to f16 after each operation
+    H,
 }
 
 /// Type as the shader part sees it.
@@ -47,6 +49,10 @@ pub enum G {
     Smp,
     /// a comparison sampler (less-equal)
     SmpCmp,
+    /// an acceleration structure of ray tracing: a resource of an entry point
+    Accel,
+    /// a ray query: a local of the function that makes it
+    RayQ,
     Void,
     /// not a GPU type, or not known
     Other,
@@ -56,6 +62,7 @@ pub const F1: G = G::V(S::F, 1);
 pub const I1: G = G::V(S::I, 1);
 pub const U1: G = G::V(S::U, 1);
 pub const B1: G = G::V(S::B, 1);
+pub const H1: G = G::V(S::H, 1);
 
 impl S {
     pub fn scalar(self) -> &'static str {
@@ -66,6 +73,7 @@ impl S {
             S::B => "bool",
             S::L => "i64",
             S::Q => "u64",
+            S::H => "f16",
         }
     }
     fn prefix(self) -> &'static str {
@@ -76,11 +84,16 @@ impl S {
             S::B => "b",
             S::L => "l",
             S::Q => "q",
+            S::H => "h",
         }
     }
     /// 64 bits: i64 or u64
     pub fn wide(self) -> bool {
         matches!(self, S::L | S::Q)
+    }
+    /// a float: f32 or f16
+    pub fn float(self) -> bool {
+        matches!(self, S::F | S::H)
     }
 }
 
@@ -89,6 +102,7 @@ impl G {
     pub fn name(&self) -> String {
         match self {
             G::V(s, 1) => s.scalar().into(),
+            G::V(S::H, n) => format!("half{n}"),
             G::V(s, n) => format!("{}vec{n}", s.prefix()),
             G::M(n) => format!("mat{n}"),
             G::St(n) => n.clone(),
@@ -102,6 +116,8 @@ impl G {
             G::Img => "image2d".into(),
             G::Smp => "sampler".into(),
             G::SmpCmp => "sampler_cmp".into(),
+            G::Accel => "acceleration_structure".into(),
+            G::RayQ => "ray_query".into(),
             G::Void => "nothing".into(),
             G::Other => "?".into(),
         }
@@ -115,6 +131,10 @@ impl G {
             "bool" => B1,
             "long" | "i64" => G::V(S::L, 1),
             "u64" => G::V(S::Q, 1),
+            "f16" => G::V(S::H, 1),
+            "half2" => G::V(S::H, 2),
+            "half3" => G::V(S::H, 3),
+            "half4" => G::V(S::H, 4),
             "texture2d" => G::Tex,
             "texturecube" => G::Cube,
             "texture2d_array" => G::TexArr,
@@ -124,6 +144,8 @@ impl G {
             "image2d" => G::Img,
             "sampler" => G::Smp,
             "sampler_cmp" => G::SmpCmp,
+            "acceleration_structure" => G::Accel,
+            "ray_query" => G::RayQ,
             _ => {
                 let (s, rest) = match n.as_bytes().first()? {
                     b'v' => (S::F, n),
@@ -147,7 +169,7 @@ impl G {
     }
     /// A texture, image or sampler: a resource of an entry point.
     pub fn is_res(&self) -> bool {
-        self.is_tex() || matches!(self, G::Img | G::Smp | G::SmpCmp)
+        self.is_tex() || matches!(self, G::Img | G::Smp | G::SmpCmp | G::Accel)
     }
     pub fn lanes(&self) -> u8 {
         match self {
@@ -183,14 +205,22 @@ impl G {
 
 pub const VEC_NAMES: &[&str] = &[
     "vec2", "vec3", "vec4", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4", "mat2", "mat3", "mat4", "texture2d", "texturecube", "image2d", "sampler",
-    "texture2d_array", "texture3d", "depth2d", "depth2d_array", "sampler_cmp",
+    "texture2d_array", "texture3d", "depth2d", "depth2d_array", "sampler_cmp", "f16", "half2", "half3", "half4",
+    "acceleration_structure", "ray_query",
 ];
-/// Structs of the prelude for the arguments of indirect dispatches and draws, in the layout that Metal, Vulkan,
-/// Direct3D 12 and WebGPU share.
+/// Structs of the prelude: the arguments of indirect dispatches and draws, in the layout that Metal, Vulkan,
+/// Direct3D 12 and WebGPU share, and a hit of a ray query.
 pub const INDIRECT: &[(&str, &[(&str, &str)])] = &[
     ("dispatch_args", &[("x", "u32"), ("y", "u32"), ("z", "u32")]),
     ("draw_args", &[("vertex_count", "u32"), ("instance_count", "u32"), ("first_vertex", "u32"), ("first_instance", "u32")]),
     ("draw_indexed_args", &[("index_count", "u32"), ("instance_count", "u32"), ("first_index", "u32"), ("base_vertex", "int"), ("first_instance", "u32")]),
+    (
+        "ray_hit",
+        &[
+            ("kind", "u32"), ("t", "float"), ("instance_custom_index", "u32"), ("instance_index", "u32"), ("geometry_index", "u32"),
+            ("primitive_index", "u32"), ("barycentrics", "vec2"), ("front_face", "bool"),
+        ],
+    ),
 ];
 
 /// A name of the prelude, which every file sees.
@@ -258,10 +288,13 @@ impl Target {
 
 /// Shader code of the checked program `p` for `t`: text, or the bytes of SPIR-V. `entry`: only this entry
 /// point (GLSL has one per text; without it, the texts of all follow each other).
+/// An error of FDG0023 starts with `FDG0023: `.
 pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, String> {
     match t {
         Target::Glsl(v) => {
-            let w = emit::emit(p, Target::Wgsl)?;
+            // the WGSL for GLSL ES: an f16 is a float there
+            let w = emit::emit(p, Target::Glsl(v))?;
+            lacks(&w, "GLSL ES", "--target msl, spirv or hlsl")?;
             let structs = emit::struct_map(p, true);
             let mut es = vec![];
             for e in emit::entries(p, &structs, true).into_iter().flatten() {
@@ -278,6 +311,7 @@ pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, Stri
         Target::Msl => Ok(emit::emit(p, Target::Msl)?.into_bytes()),
         Target::Wgsl => {
             let w = emit::emit(p, Target::Wgsl)?;
+            lacks(&w, "WGSL (WebGPU)", "--target msl, spirv or hlsl")?;
             naga_out::validate(&w)?;
             Ok(w.into_bytes())
         }
@@ -286,4 +320,36 @@ pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, Stri
     }
 }
 
+/// FDG0023 if the WGSL `w` written for the target `name` uses what that target lacks: ray queries, mesh shaders.
+fn lacks(w: &str, name: &str, other: &str) -> Result<(), String> {
+    if w.contains("enable wgpu_ray_query;") {
+        return Err(format!("FDG0023: {name} has no ray queries (acceleration_structure, ray_query); use {other}"));
+    }
+    if w.contains("enable wgpu_mesh_shader;") {
+        return Err(format!("FDG0023: {name} has no mesh shaders (@mesh); use {other}"));
+    }
+    Ok(())
+}
+
 pub mod naga_out;
+
+/// `v` rounded to the nearest f16 (ties to even), as an f64: what the GPU keeps of an f16 literal, and what the
+/// prelude's `shader_hr` does on the CPU.
+pub fn round_f16(v: f64) -> f64 {
+    let m = v.abs();
+    if m.is_nan() {
+        return v;
+    }
+    if m >= 65520.0 {
+        return v.signum() * f64::INFINITY;
+    }
+    let q = if m < 6.103515625e-05 { 5.960464477539063e-08 } else { 2f64.powi(m.log2().floor() as i32 - 10) };
+    // log2 may be off by one next to a power of two
+    let q = if m >= q * 2048.0 { q * 2.0 } else if m < q * 1024.0 && m >= 6.103515625e-05 { q * 0.5 } else { q };
+    let x = v / q;
+    let mut r = (x + 0.5).floor();
+    if r - x == 0.5 && (r * 0.5).floor() * 2.0 != r {
+        r -= 1.0;
+    }
+    r * q
+}

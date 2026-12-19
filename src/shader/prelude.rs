@@ -12,6 +12,8 @@ fn ft(g: &G) -> String {
     match g {
         G::V(S::U, 1) => "long".into(),
         G::V(S::L, 1) => "i128".into(),
+        // an f16 is an f64 on the CPU, rounded by shader_hr
+        G::V(S::H, 1) => "f64".into(),
         g => g.name(),
     }
 }
@@ -42,7 +44,21 @@ fn build(g: &G, parts: &[String]) -> String {
 fn conv(e: &str, from: S, to: S, more: &mut Vec<String>) -> String {
     const M64: &str = "18446744073709551615";
     match (from, to) {
-        (S::F, S::F) | (S::I, S::I) | (S::U, S::U) | (S::B, S::B) | (S::L, S::L) | (S::Q, S::Q) => e.into(),
+        (S::F, S::F) | (S::I, S::I) | (S::U, S::U) | (S::B, S::B) | (S::L, S::L) | (S::Q, S::Q) | (S::H, S::H) => e.into(),
+        // f16: an f64 rounded by shader_hr
+        (S::F | S::I | S::U | S::L | S::Q, S::H) => {
+            more.push("shader_hr".into());
+            format!("shader_hr(f64({e}))")
+        }
+        (S::H, S::F) => format!("f32({e})"),
+        (S::H, S::I) => format!("int({e})"),
+        (S::H, S::U) => {
+            more.push("shader_cvt_u32_float".into());
+            format!("shader_cvt_u32_float(f32({e}))")
+        }
+        (S::H, S::L) => format!("i128(long({e}))"),
+        (S::H, S::Q) => format!("u64(long({e}))"),
+        (S::H, S::B) => format!("{e} != 0.0"),
         // i64 is an i128 on the CPU, u64 a u64
         (S::I | S::U, S::L) => format!("i128({e})"),
         (S::F, S::L) => format!("i128(long({e}))"),
@@ -92,6 +108,10 @@ pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)
         }
     }
     for n in 2..=4 {
+        let fs: Vec<String> = L[..n].iter().map(|l| format!("{l}: f64")).collect();
+        let _ = writeln!(out, "struct half{n} {{ {} }}", fs.join(", "));
+    }
+    for n in 2..=4 {
         let fs: Vec<String> = L[..n].iter().map(|l| format!("{l}: vec{n}")).collect();
         let _ = writeln!(out, "struct mat{n} {{ {} }}", fs.join(", "));
     }
@@ -101,6 +121,8 @@ pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)
         let fs: Vec<String> = fs.iter().map(|(f, t)| format!("{f}: {t}")).collect();
         let _ = writeln!(out, "struct {n} {{ {} }}", fs.join(", "));
     }
+    // ray tracing on the CPU: the triangles, three corners each, and a query that walks them in order
+    out.push_str("struct acceleration_structure { v: [vec3] }\nstruct ray_query { a: acceleration_structure, o: vec3, d: vec3, tmin: float, tmax: float, flags: long, mask: long, i: int, done: bool, cand: ray_hit, hit: ray_hit }\n");
     let mut todo: Vec<String> = need.iter().cloned().collect();
     let mut done = BTreeSet::new();
     while let Some(n) = todo.pop() {
@@ -155,7 +177,7 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
             let body = match (to.kind().unwrap(), from.kind().unwrap()) {
                 (S::U, S::F) => "return long(a) & 4294967295".to_string(),
                 (S::U, S::I | S::U) => "return long(a) & 4294967295".into(),
-                (S::F, S::B) => "if a { return 1.0 }\n    return 0.0".into(),
+                (S::F | S::H, S::B) => "if a { return 1.0 }\n    return 0.0".into(),
                 (_, S::B) => "if a { return 1 }\n    return 0".into(),
                 (t, f) => format!("return {}", conv("a", f, t, more)),
             };
@@ -177,11 +199,17 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
                 (G::V(..), G::V(..)) => {
                     let n = r.lanes() as usize;
                     let wrap = r.kind() == Some(S::U) && matches!(op, Op::Add | Op::Sub | Op::Mul);
+                    let half = r.kind() == Some(S::H);
+                    if half {
+                        more.push("shader_hr".into());
+                    }
                     let ls: Vec<String> = (0..n)
                         .map(|i| {
                             let x = format!("{} {sym} {}", lane("a", a, i), lane("b", b, i));
                             if wrap {
                                 format!("({x}) & 4294967295")
+                            } else if half {
+                                format!("shader_hr({x})")
                             } else {
                                 x
                             }
@@ -352,6 +380,7 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
         }
         "fn" => builtin(name, parts[1], &tys(&parts[2..]), more),
         "mk" => match parts[1] {
+            "acceleration" => "fn shader_mk_acceleration_structure(v: [vec3]) -> acceleration_structure {\n    return acceleration_structure { v: v }\n}".into(),
             "texturecube" => "fn shader_mk_texturecube(size: int, levels: int, data: [float]) -> texturecube {\n    return texturecube { size: size, levels: levels, data: data }\n}".into(),
             "image2d" => "fn shader_mk_image2d(w: int, h: int) -> image2d {\n    return image2d { w: w, h: h, data: array(w * h * 4, 0.0) }\n}".into(),
             "texture2d" if parts.get(2) == Some(&"array") => "fn shader_mk_texture2d_array(w: int, h: int, n: int, data: [float]) -> texture2d_array {\n    return texture2d_array { w: w, h: h, n: n, data: data }\n}".into(),
@@ -363,6 +392,20 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
             _ => "fn shader_mk_sampler(linear: bool, repeat: bool) -> sampler {\n    return sampler { linear: linear, repeat: repeat }\n}".into(),
         },
         "x" => intrinsic(name, parts[1], &tys(&parts[2..]), more),
+        "rq" => {
+            if parts[1] == "next" {
+                more.push("shader_rq_tri".into());
+            }
+            match parts[1] {
+                "new" => RQ_NEW.into(),
+                "tri" => RQ_TRI.into(),
+                "next" => RQ_NEXT.into(),
+                "cand" => "fn shader_rq_cand(q: ray_query) -> ray_hit {\n    return q.cand\n}".into(),
+                "hit" => "fn shader_rq_hit(q: ray_query) -> ray_hit {\n    return q.hit\n}".into(),
+                "ok" => "fn shader_rq_ok(q: ray_query) {\n    q.hit = q.cand\n    if q.flags & 4 != 0 {\n        q.done = true\n    }\n}".into(),
+                _ => "fn shader_rq_end(q: ray_query) {\n    q.done = true\n}".into(),
+            }
+        }
         "cubelevel" => {
             more.push("shader_fn_mix_vec4_vec4_float".into());
             format!("{CUBE_LEVEL}")
@@ -540,6 +583,85 @@ fn format_of(f: &str) -> (S, &'static str, usize) {
 }
 
 /// A float rounded to the nearest f16, ties to even, as a GPU stores it.
+/// A ray query of the CPU: no hit yet.
+const RQ_NEW: &str = "fn shader_rq_new(a: acceleration_structure, o: vec3, d: vec3, tmin: float, tmax: float, flags: long, mask: long) -> ray_query {
+    let none = ray_hit { kind: 0, t: 0.0, instance_custom_index: 0, instance_index: 0, geometry_index: 0, primitive_index: 0, barycentrics: vec2 { x: 0.0, y: 0.0 }, front_face: false }
+    return ray_query { a: a, o: o, d: d, tmin: tmin, tmax: tmax, flags: flags, mask: mask, i: 0, done: false, cand: none, hit: none }
+}";
+/// Triangle k against the ray, Moller-Trumbore: a hit of kind 1 between tmin and the nearest hit so far, else kind 0.
+/// Front facing: clockwise as seen from the ray's origin, as in Vulkan, Direct3D and Metal.
+const RQ_TRI: &str = "fn shader_rq_tri(q: ray_query, k: int) -> ray_hit {
+    let a = q.a.v[k * 3]
+    let b = q.a.v[k * 3 + 1]
+    let c = q.a.v[k * 3 + 2]
+    let none = ray_hit { kind: 0, t: 0.0, instance_custom_index: 0, instance_index: 0, geometry_index: 0, primitive_index: 0, barycentrics: vec2 { x: 0.0, y: 0.0 }, front_face: false }
+    let e1x = b.x - a.x
+    let e1y = b.y - a.y
+    let e1z = b.z - a.z
+    let e2x = c.x - a.x
+    let e2y = c.y - a.y
+    let e2z = c.z - a.z
+    let px = q.d.y * e2z - q.d.z * e2y
+    let py = q.d.z * e2x - q.d.x * e2z
+    let pz = q.d.x * e2y - q.d.y * e2x
+    let det = e1x * px + e1y * py + e1z * pz
+    if abs(det) < 0.000000000001 {
+        return none
+    }
+    let inv = 1.0 / det
+    let sx = q.o.x - a.x
+    let sy = q.o.y - a.y
+    let sz = q.o.z - a.z
+    let u = (sx * px + sy * py + sz * pz) * inv
+    if u < 0.0 || u > 1.0 {
+        return none
+    }
+    let qx = sy * e1z - sz * e1y
+    let qy = sz * e1x - sx * e1z
+    let qz = sx * e1y - sy * e1x
+    let v = (q.d.x * qx + q.d.y * qy + q.d.z * qz) * inv
+    if v < 0.0 || u + v > 1.0 {
+        return none
+    }
+    let t = (e2x * qx + e2y * qy + e2z * qz) * inv
+    var limit = q.tmax
+    if q.hit.kind != 0 {
+        limit = q.hit.t
+    }
+    if t < q.tmin || t > limit {
+        return none
+    }
+    return ray_hit { kind: 1, t: t, instance_custom_index: 0, instance_index: 0, geometry_index: 0, primitive_index: k, barycentrics: vec2 { x: u, y: v }, front_face: det < 0.0 }
+}";
+/// The next candidate of a query on the CPU. The triangles are opaque: a hit is committed at once, unless the flags
+/// make it not opaque (2); then it is a candidate for ray_confirm. Flags 4 (first hit), 16 and 32 (cull back and
+/// front faces), 64 and 128 (cull opaque and not opaque) as in Vulkan; the instance mask is 255.
+const RQ_NEXT: &str = "fn shader_rq_next(q: ray_query) -> bool {
+    if q.done || q.mask & 255 == 0 {
+        return false
+    }
+    let n = len(q.a.v) / 3
+    while q.i < n {
+        let k = q.i
+        q.i += 1
+        let h = shader_rq_tri(q, k)
+        let opaque = q.flags & 2 == 0
+        let culled = (h.front_face && q.flags & 32 != 0) || (!h.front_face && q.flags & 16 != 0) || (opaque && q.flags & 64 != 0) || (!opaque && q.flags & 128 != 0)
+        if h.kind == 1 && !culled {
+            if !opaque {
+                q.cand = h
+                return true
+            }
+            q.hit = h
+            if q.flags & 4 != 0 {
+                q.done = true
+                return false
+            }
+        }
+    }
+    q.done = true
+    return false
+}";
 const HALF: &str = "fn shader_h(a: float) -> float {
     return f32(shader_hr(f64(a)))
 }";
@@ -739,7 +861,7 @@ fn intrinsic(name: &str, op: &str, ts: &[G], more: &mut Vec<String>) -> String {
         format!("fn {name}({}){}", ps.join(", "), if *r == G::Void { String::new() } else { format!(" -> {}", ft(r)) })
     };
     let zero = |s: S| match s {
-        S::F => "0.0",
+        S::F | S::H => "0.0",
         _ => "0",
     };
     // a vector: the scalar function of the same name on each lane
@@ -759,6 +881,9 @@ fn intrinsic(name: &str, op: &str, ts: &[G], more: &mut Vec<String>) -> String {
     match op {
         "barrier" | "sbarrier" | "discard" => format!("fn {name}() {{
 }}"),
+        // the counts of a mesh shader: on the CPU the test reads the arrays it wrote
+        "meshn" => format!("{} {{
+}}", sig(&G::Void)),
         // one invocation has no neighbours: the change across pixels is 0
         d if lower::DERIV.contains(&d) => {
             let t = &ts[0];
@@ -1054,6 +1179,7 @@ fn builtin(name: &str, f: &str, ts: &[G], more: &mut Vec<String>) -> String {
             .map(|i| {
                 let a: Vec<String> = ts.iter().enumerate().map(|(k, t)| lane(["a", "b", "c"][k], t, i)).collect();
                 match f {
+                    "sqrt" if sc[0] == H1 => call(f, &sc, &a, more),
                     "sqrt" | "floor" | "abs" | "min" | "max" => format!("{f}({})", a.join(", ")),
                     _ => call(f, &sc, &a, more),
                 }
@@ -1062,6 +1188,12 @@ fn builtin(name: &str, f: &str, ts: &[G], more: &mut Vec<String>) -> String {
         let r = if f == "select" { ts[0].clone() } else { wide.with(ts[0].kind().unwrap()) };
         return format!("{} {{\n    return {}\n}}", head(&r), build(&r, &ls));
     }
+    if FROM_C.contains(&f) && ts[0] == H1 {
+        // an f16 is an f64 on the CPU: sin of C, rounded
+        more.push("shader_hr".into());
+        let a: Vec<&str> = ["a", "b", "c"][..ts.len()].to_vec();
+        return format!("extern fn {name}_c({}) -> f64 = \"{f}\"\nfn {name}({}) -> f64 {{\n    return shader_hr({name}_c({}))\n}}", ps.join(", "), ps.join(", "), a.join(", "));
+    }
     if FROM_C.contains(&f) {
         // a float is an f32, so sinf of C
         return format!("extern fn {name}({}) -> float = \"{f}f\"", ps.join(", "));
@@ -1069,13 +1201,19 @@ fn builtin(name: &str, f: &str, ts: &[G], more: &mut Vec<String>) -> String {
     let t = &ts[0];
     let n = t.lanes() as usize;
     let vn = t.name();
+    // the scalar of the lanes: float or f16
+    let sn = G::V(t.kind().unwrap_or(S::F), 1).name();
+    let half = t.kind() == Some(S::H);
+    if half {
+        more.push("shader_hr".into());
+    }
     let body: String = match f {
         "inversesqrt" => "return 1.0 / sqrt(a)".into(),
         "fract" => "return a - floor(a)".into(),
         "radians" => "return a * 0.017453292519943295".into(),
         "degrees" => "return a * 57.29577951308232".into(),
         "saturate" => "return min(max(a, 0.0), 1.0)".into(),
-        "sign" if *t == F1 => "if a > 0.0 {\n        return 1.0\n    }\n    if a < 0.0 {\n        return -1.0\n    }\n    return 0.0".into(),
+        "sign" if *t == F1 || *t == H1 => "if a > 0.0 {\n        return 1.0\n    }\n    if a < 0.0 {\n        return -1.0\n    }\n    return 0.0".into(),
         "sign" => "if a > 0 {\n        return 1\n    }\n    if a < 0 {\n        return -1\n    }\n    return 0".into(),
         "step" => "if b < a {\n        return 0.0\n    }\n    return 1.0".into(),
         "mix" => "return a + (b - a) * c".into(),
@@ -1090,25 +1228,28 @@ fn builtin(name: &str, f: &str, ts: &[G], more: &mut Vec<String>) -> String {
             more.push(format!("shader_sub_{vn}_{vn}"));
             format!("return {}", call("length", &[t.clone()], &[format!("shader_sub_{vn}_{vn}(a, b)")], more))
         }
-        "normalize" if t.is_scalar() => "return shader_fn_sign_float(a)".to_string() + &{
-            more.push("shader_fn_sign_float".into());
-            String::new()
-        },
-        "normalize" => {
-            more.push(format!("shader_mul_{vn}_float"));
-            format!("return shader_mul_{vn}_float(a, 1.0 / {})", call("length", &[t.clone()], &["a".into()], more))
+        "normalize" if t.is_scalar() => {
+            more.push(format!("shader_fn_sign_{sn}"));
+            format!("return shader_fn_sign_{sn}(a)")
         }
-        "cross" => "return vec3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }".into(),
+        "normalize" => {
+            more.push(format!("shader_mul_{vn}_{sn}"));
+            format!("return shader_mul_{vn}_{sn}(a, 1.0 / {})", call("length", &[t.clone()], &["a".into()], more))
+        }
+        "cross" => {
+            let ls = ["a.y * b.z - a.z * b.y", "a.z * b.x - a.x * b.z", "a.x * b.y - a.y * b.x"].map(|x| if half { format!("shader_hr({x})") } else { x.to_string() });
+            format!("return {}", build(t, &ls))
+        }
         "reflect" => {
             more.push(format!("shader_sub_{vn}_{vn}"));
-            more.push(format!("shader_mul_{vn}_float"));
-            format!("return shader_sub_{vn}_{vn}(a, shader_mul_{vn}_float(b, 2.0 * {}))", call("dot", &[t.clone(), t.clone()], &["b".into(), "a".into()], more))
+            more.push(format!("shader_mul_{vn}_{sn}"));
+            format!("return shader_sub_{vn}_{vn}(a, shader_mul_{vn}_{sn}(b, 2.0 * {}))", call("dot", &[t.clone(), t.clone()], &["b".into(), "a".into()], more))
         }
         "refract" => {
             more.push(format!("shader_sub_{vn}_{vn}"));
-            more.push(format!("shader_mul_{vn}_float"));
+            more.push(format!("shader_mul_{vn}_{sn}"));
             let d = call("dot", &[t.clone(), t.clone()], &["b".into(), "a".into()], more);
-            format!("let d = {d}\n    let k = 1.0 - c * c * (1.0 - d * d)\n    if k < 0.0 {{\n        return shader_mul_{vn}_float(a, 0.0)\n    }}\n    return shader_sub_{vn}_{vn}(shader_mul_{vn}_float(a, c), shader_mul_{vn}_float(b, c * d + sqrt(k)))")
+            format!("let d = {d}\n    let k = 1.0 - c * c * (1.0 - d * d)\n    if k < 0.0 {{\n        return shader_mul_{vn}_{sn}(a, 0.0)\n    }}\n    return shader_sub_{vn}_{vn}(shader_mul_{vn}_{sn}(a, c), shader_mul_{vn}_{sn}(b, c * d + sqrt(k)))")
         }
         "faceforward" => {
             more.push(format!("shader_neg_{vn}"));
@@ -1126,8 +1267,17 @@ fn builtin(name: &str, f: &str, ts: &[G], more: &mut Vec<String>) -> String {
         _ => panic!("shader prelude: no function {name}"),
     };
     let r = match f {
-        "dot" | "length" | "distance" | "determinant" => F1,
+        "dot" | "length" | "distance" | "determinant" => G::V(t.kind().unwrap_or(S::F), 1),
         _ => t.clone(),
+    };
+    // an f16 result is rounded as the GPU keeps it
+    let body = if r == H1 {
+        body.lines().map(|l| match l.trim_start().strip_prefix("return ") {
+            Some(x) => format!("{}return shader_hr({x})", &l[..l.len() - l.trim_start().len()]),
+            None => l.to_string(),
+        }).collect::<Vec<_>>().join("\n")
+    } else {
+        body
     };
     format!("{} {{\n    {body}\n}}", head(&r))
 }

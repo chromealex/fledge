@@ -29,8 +29,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAX_TOKENS, MAX_BYTES = 120, 560
 # wrong examples that are only compiled: running them would harm the machine
 NOT_RUN = {"FDG1021": "would start threads until the system has no more"}
-# codes that only a build for another target gives: the command that shows them
-BUILD = {"FDG0017": ["build", "--target", "wasm32-wasi"]}
+# codes that only a build or a shader for another target gives: the command that shows them
+BUILD = {"FDG0017": ["build", "--target", "wasm32-wasi"], "FDG0023": ["shader", "--target", "wgsl"]}
 
 bad = False
 

@@ -11,6 +11,11 @@ pub fn size_align(g: &G, structs: &HashMap<String, Vec<(String, G)>>) -> Result<
     Ok(match g {
         G::V(S::B, _) => return Err("a bool cannot be in a GPU buffer; use an int, 0 or 1".into()),
         G::V(S::L | S::Q, 1) => (8, 8),
+        // f16: as WGSL's vec3<f16>, size 6 and alignment 8 (packed_half3 in Metal)
+        G::V(S::H, 1) => (2, 2),
+        G::V(S::H, 2) => (4, 4),
+        G::V(S::H, 3) => (6, 8),
+        G::V(S::H, _) => (8, 8),
         G::V(_, 1) => (4, 4),
         G::V(_, 2) => (8, 8),
         G::V(_, 3) => (12, 16),
@@ -58,6 +63,15 @@ pub fn buffer_structs(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, low
     out
 }
 
+/// Fields that fill a gap of `bytes`: floats, and an f16 for 2 bytes; named from `_pad{first}`.
+fn pads(bytes: u32, first: u32) -> Vec<String> {
+    let mut v: Vec<String> = (0..bytes / 4).map(|i| format!("_pad{}: float", first + i)).collect();
+    if bytes % 4 == 2 {
+        v.insert(0, format!("_pad{}: f16", first + bytes / 4));
+    }
+    v
+}
+
 pub fn check(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Diag> {
     let mut errs = vec![];
     let used = buffer_structs(p, structs, false);
@@ -80,8 +94,8 @@ pub fn check(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Diag>
             };
             biggest = biggest.max(align);
             if off % align != 0 {
-                let n = (align - off % align) / 4;
-                let fill: Vec<String> = (0..n).map(|i| format!("_pad{}: float", pad + i)).collect();
+                let fill = pads(align - off % align, pad);
+                let n = fill.len() as u32;
                 let at = sp.s;
                 let d = Diag::new("FDG0014", *sp, format!("`{name}` would start at byte {off}, but a {} starts at a multiple of {align} on the GPU, which would leave a gap of {} bytes; add the gap as fields before it", g.name(), align - off % align));
                 errs.push(d.fix(at, at, format!("{}, ", fill.join(", "))));
@@ -91,8 +105,7 @@ pub fn check(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Diag>
             off += size;
         }
         if !bad && off % biggest != 0 {
-            let n = (biggest - off % biggest) / 4;
-            let fill: Vec<String> = (0..n).map(|i| format!("_pad{}: float", pad + i)).collect();
+            let fill = pads(biggest - off % biggest, pad);
             let last = s.fields.last().map_or(s.sp, |f| f.1);
             let d = Diag::new("FDG0014", s.sp, format!("`{}` is {off} bytes, but in a GPU buffer its size is a multiple of {biggest}; add {} bytes of fields at the end", s.name, biggest - off % biggest));
             // after the type of the last field

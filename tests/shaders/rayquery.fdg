@@ -1,0 +1,57 @@
+// Ray queries: inline ray tracing against an acceleration structure, in any shader. Metal, Vulkan (SPIR-V) and
+// Direct3D 12 (HLSL, DXR 1.1) have them; WGSL and GLSL ES do not. On the CPU a query walks the triangles of an
+// acceleration_structure([vec3]) in order.
+// not in WGSL: ray queries
+// not in GLSL ES: trace
+// the nearest hit; flags 2 makes the triangles not opaque, so they come as candidates to confirm
+fn first_hit(scene: acceleration_structure, o: vec3, d: vec3, flags: u32) -> ray_hit {
+	var q = ray_query(scene, o, d, 0.0, 100.0, flags, 255)
+	while ray_proceed(q) {
+		let c = ray_candidate(q)
+		if c.kind==1&&c.t<50.0 {
+			ray_confirm(q)
+		}
+	}
+	return ray_committed(q)
+}
+
+@compute(64)
+fn trace(@builtin(global_invocation_id) id: uvec3, scene: acceleration_structure, out: [float]) {
+	let i = int(id.x)
+	let o = vec3(float(i%8)*0.25+0.075-1.0, float((i/8)%8)*0.25+0.15-1.0, -2.0)
+	let h = first_hit(scene, o, vec3(0.0, 0.0, 1.0), u32(i/32)*2)
+	out[i*6] = float(h.kind)
+	out[i*6+1] = h.t
+	out[i*6+2] = float(h.primitive_index)
+	out[i*6+3] = h.barycentrics.x
+	out[i*6+4] = h.barycentrics.y
+	out[i*6+5] = select(0.0, 1.0, h.front_face)
+}
+
+fn scene() -> acceleration_structure {
+	return acceleration_structure([vec3(-1.2, -1.2, 0.0), vec3(1.2, -1.2, 0.0), vec3(-1.2, 1.2, 0.0), vec3(1.2, 1.2, 1.0), vec3(-1.2, 1.2, 1.0), vec3(1.2, -1.2, 1.0), vec3(-0.3, -0.3, 0.5), vec3(0.3, -0.3, 0.5), vec3(0.0, 0.3, 0.5)])
+}
+
+fn main() {
+	let out: [float] = array(384, 0.0)
+	let s = scene()
+	for i in 0..64 {
+		trace(uvec3(i, 0, 0), s, out)
+	}
+	for v in out {
+		print(v)
+	}
+}
+
+test "the nearest triangle" {
+	let s = scene()
+	let h = first_hit(s, vec3(-0.5, -0.5, -2.0), vec3(0.0, 0.0, 1.0), 0)
+	assert h.kind==1
+	assert h.t==2.0
+	assert h.primitive_index==0
+	let far = first_hit(s, vec3(0.5, 0.5, -2.0), vec3(0.0, 0.0, 1.0), 2)
+	assert far.t==3.0
+	assert far.primitive_index==1
+	let none = first_hit(s, vec3(5.0, 5.0, -2.0), vec3(0.0, 0.0, 1.0), 0)
+	assert none.kind==0
+}
