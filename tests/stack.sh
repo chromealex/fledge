@@ -82,6 +82,44 @@ done
 } > frozen.fdg
 "$fledge" test frozen.fdg > out 2>&1
 [ "$(grep -o FDG1029 out | wc -l | tr -d ' ') $(grep -o FDG1009 out | wc -l | tr -d ' ')" = "4 4" ] || fail "frozen values and overflows: $(head -c 600 out)"
+# an error inside freeze gives its lock free: the next freeze once waited forever
+cat > deep_freeze.fdg <<'FLEDGE'
+enum List {
+	End
+	Item(int, List)
+}
+
+fn chain(n: int) -> List {
+	var all = List.End
+	for i in 0..n {
+		all = List.Item(i, all)
+	}
+	return all
+}
+
+test "too deep" {
+	let x = freeze(chain(3000000))
+}
+
+test "the next one" {
+	let xs = freeze([1, 2, 3])
+	assert xs[2] == 3
+}
+
+test "too deep again" {
+	let x = freeze(chain(3000000))
+}
+
+test "the last one" {
+	let xs = freeze([1, 2, 3])
+	assert xs[2] == 3
+}
+FLEDGE
+"$fledge" test deep_freeze.fdg > out 2>&1 & pid=$!
+for _ in $(seq 600); do kill -0 $pid 2> /dev/null || break; sleep 0.1; done
+kill -9 $pid 2> /dev/null && fail "a freeze after one that failed waits forever"
+wait $pid 2> /dev/null
+[ "$(grep -o FDG1009 out | wc -l | tr -d ' ')" = 2 ] && grep -q '"passed":2,"failed":2' out || fail "freeze of values that are too deep: $(head -c 600 out)"
 # overflows again and again on threads that go on after one: tasks (which reuse a thread), parts of loops and of
 # `parallel`, jobs; http handlers: tests/net.sh. Windows gives the guard page of a stack only once by itself
 {

@@ -33,6 +33,7 @@ extern "C" {
     fn tn_set_traps(t: *const u8);
     fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char);
     fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char;
+    fn tn_test_report(text: *const *const u8, n: *const i64);
     fn tn_add_traps(t: *const u8) -> i64;
     fn tn_snap_stats(out: *mut i64);
     fn tn_snap_set_mode(m: i64);
@@ -602,29 +603,46 @@ fn main() {
             let cover = (cover || lcov.is_some()).then(|| fledge::cover::Cover::new(&files, &mut prog));
             // each test: its number in prog.funcs, and what it gives: an error or null
             let report = |run: &mut dyn FnMut(usize) -> *const std::ffi::c_char| {
-                let (mut pass, mut fail, mut items) = (0, 0, vec![]);
-                for (i, f) in prog.funcs.iter().enumerate().filter(|f| f.1.is_test && !files.all[files.at(f.1.sp.s)].std) {
+                let (mut pass, mut fail, mut items) = (0, 0, String::new());
+                let mut ends = vec![]; // where each item ends
+                let tests: Vec<_> = prog.funcs.iter().enumerate().filter(|f| f.1.is_test && !files.all[files.at(f.1.sp.s)].std).collect();
+                for (n, (i, f)) in tests.iter().copied().enumerate() {
                     // the file of a test is named when it is not the main file
                     let k = files.at(f.sp.s);
                     let from = if k > 0 { format!(",\"file\":{}", esc(&files.all[k].shown)) } else { String::new() };
+                    let comma = if items.is_empty() { "" } else { "," };
+                    // a bad memory access ends the process at once: this is the report then (tn_bad in runtime.c)
+                    let parts = [
+                        format!("{{\"ok\":false,\"passed\":{pass},\"failed\":{},\"not_run\":{},\"tests\":[", fail + 1, tests.len() - n - 1),
+                        std::mem::take(&mut items),
+                        format!("{comma}{{\"name\":{}{from},\"ok\":false,\"error\":", esc(&f.name)),
+                        "}]}\n".into(),
+                    ];
+                    unsafe { tn_test_report(parts.each_ref().map(|p| p.as_ptr()).as_ptr(), parts.each_ref().map(|p| p.len() as i64).as_ptr()) };
                     // a test that draws values with `prop` runs many times (src/prop.rs)
                     let r = fledge::prop::test(&mut || run(i), popts, list_all);
                     let extra = r.extra;
+                    unsafe { tn_test_report(std::ptr::null(), std::ptr::null()) };
+                    [_, items, _, _] = parts;
+                    let before = items.len();
                     match r.err {
                         None => {
                             pass += 1;
                             if list_all {
-                                items.push(format!("{{\"name\":{}{from},\"ok\":true{extra}}}", esc(&f.name)));
+                                items += &format!("{comma}{{\"name\":{}{from},\"ok\":true{extra}}}", esc(&f.name));
                             }
                         }
                         Some(e) => {
                             fail += 1;
-                            items.push(format!("{{\"name\":{}{from},\"ok\":false,\"error\":{e}{extra}}}", esc(&f.name)));
+                            items += &format!("{comma}{{\"name\":{}{from},\"ok\":false,\"error\":{e}{extra}}}", esc(&f.name));
                         }
+                    }
+                    if items.len() > before {
+                        ends.push(items.len());
                     }
                 }
                 // only the tests that fail are listed, unless --all
-                let list = if items.is_empty() { String::new() } else { format!(",\"tests\":[{}]", items.join(",")) };
+                let list = if items.is_empty() { String::new() } else { format!(",\"tests\":[{items}]") };
                 let mut snaps = [0i64; 2];
                 unsafe { tn_snap_stats(snaps.as_mut_ptr()) };
                 let snaps = if snaps == [0, 0] { String::new() } else { format!(",\"snapshots\":{{\"written\":{},\"updated\":{}}}", snaps[0], snaps[1]) };
@@ -634,7 +652,12 @@ fn main() {
                     std::fs::write(o, c.lcov(&files)).unwrap_or_else(|e| die(format!("cannot write {o}: {e}")));
                 }
                 match cover.as_ref().filter(|_| cover_text) {
-                    Some(c) => println!("{pass} passed, {fail} failed{}\n{}", items.iter().map(|i| format!("\n{i}")).collect::<String>(), c.text(&files).trim_end()),
+                    Some(c) => {
+                        // one line for each item
+                        let mut from = 0;
+                        let lines: String = ends.iter().map(|&to| format!("\n{}", items[std::mem::replace(&mut from, to)..to].trim_start_matches(','))).collect();
+                        println!("{pass} passed, {fail} failed{lines}\n{}", c.text(&files).trim_end())
+                    }
                     None => println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail}{skipped}{snaps}{list}{covered}}}", fail == 0),
                 }
                 fail
@@ -1208,8 +1231,9 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
         if cc.to_string_lossy().contains("clang") || String::from_utf8_lossy(&version).contains("clang") {
             flags.push("-fno-eliminate-unused-debug-types".into());
         }
-    } else {
-        // nothing unwinds through Fledge code
+    } else if !(cfg!(windows) && lib.is_some()) {
+        // Nothing unwinds through Fledge code. But in a library for Windows the system must find its way from a fault to
+        // the crash handler of the host (SetUnhandledExceptionFilter, __try), and needs the tables for that
         flags.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
     }
     flags.extend(fledge::UNALIGNED.iter().map(|a| a.to_string()));
@@ -1458,6 +1482,9 @@ fn build_lib(p: &ast::Prog, file: &str, dir: &std::path::Path, out: Option<&str>
     };
     if !win && cross.is_none() {
         libs.extend(["-lm".to_string(), "-lpthread".to_string()]);
+    }
+    if win && cross.is_none() {
+        libs.push("-lws2_32".into()); // Winsock for http and websocket, as in STACK
     }
     if cfg!(target_os = "linux") && o.rt_a.is_some() {
         libs.push("-ldl".into());

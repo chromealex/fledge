@@ -765,13 +765,13 @@ impl Files {
         let (mut prog, mut errs, mut needs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs, needs) };
         // `json.read(T, text)` has the type T! only once the made file names it, so errors may come from that;
         // check again with the made file. Its readers can show that more are needed: `json.write(json.read(..)?)`.
-        let mut all = vec![];
+        // Every round names all that it needs, with the numbers that its types have in that round.
+        let mut made = HashSet::new();
         for _ in 0..8 {
-            if needs.is_empty() {
+            if needs.iter().filter(|n| made.insert(n.func.clone())).count() == 0 {
                 break;
             }
-            all.extend(needs);
-            (prog, errs, needs) = self.derive(&prog, &all)?;
+            (prog, errs, needs) = self.derive(&prog, &needs)?;
         }
         // warnings of the checker, once each, and not in the standard modules
         let mut warns: Vec<Diag> = errs.extract_if(.., |d| d.code.starts_with("FDG2")).filter(|d| !self.all[self.at(d.span.s)].std).collect();
