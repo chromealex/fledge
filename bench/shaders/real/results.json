@@ -203,6 +203,28 @@
 "fledge": 0.8242,
 "fledge via SPIR-V": 0.8215
 }
+],
+[
+"scan 16M",
+{
+"original": 0.1915,
+"fledge": 0.2039,
+"fledge via SPIR-V": 0.1987,
+"slang": 0.2062,
+"slang via SPIR-V": 0.2077,
+"rust-gpu": 0.2035
+}
+],
+[
+"scan 4M",
+{
+"original": 0.0708,
+"fledge": 0.0592,
+"fledge via SPIR-V": 0.0591,
+"slang": 0.0633,
+"slang via SPIR-V": 0.0586,
+"rust-gpu": 0.0655
+}
 ]
 ],
 "comp": [
@@ -306,6 +328,17 @@
 "fledge": 19.930999987991527,
 "fledge via SPIR-V": 19.16754199191928,
 "original": 16.546832979656756
+}
+],
+[
+"scan",
+{
+"fledge": 5.024165991926566,
+"fledge via SPIR-V": 5.589625012362376,
+"original": 4.893333010841161,
+"slang": 122.73666600231081,
+"slang via SPIR-V": 127.47958401450887,
+"rust-gpu": 520.254582981579
 }
 ]
 ],
