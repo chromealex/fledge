@@ -45,6 +45,8 @@ ENV = clean_env()
 
 
 MAX_OUT = 4 << 20
+# use_sigaltstack=0: when a thread ends ASan unmaps its signal stack, but it is the one of runtime.c, from malloc
+ASAN_OPTIONS = "detect_leaks=0:use_sigaltstack=0:abort_on_error=0:detect_stack_use_after_return=0"
 
 
 def sh(cmd, env=None, timeout=None, cwd=None):
@@ -107,8 +109,9 @@ def same(a, b):
 
 
 class Runner:
-    def __init__(self, fledge, work):
+    def __init__(self, fledge, work, asan_fledge=None):
         self.f = fledge
+        self.asan_f = asan_fledge  # a compiler whose C (runtime, vm.c) has ASan, see campaign.sh
         self.w = work
 
     def run(self, src, modes, asan=False):
@@ -176,6 +179,10 @@ class Runner:
             a = self.asan(p)
             if a is not None:
                 res["asan"] = a
+            if self.asan_f:
+                o = outcome(*sh([self.asan_f, "run", "--interpret", p], env=dict(ENV, ASAN_OPTIONS=ASAN_OPTIONS), timeout=120))
+                if o[0] != "timeout":
+                    res["vmasan"] = o
         return res, None
 
     def asan(self, p):
@@ -192,8 +199,7 @@ class Runner:
                            c, "-o", b, "-lm", "-pthread"] + libs, timeout=300)
         if rc != 0:
             return None
-        # use_sigaltstack=0: when a thread ends ASan unmaps its signal stack, but it is the one of runtime.c, from malloc
-        env = dict(ENV, ASAN_OPTIONS="detect_leaks=0:use_sigaltstack=0:abort_on_error=0:detect_stack_use_after_return=0",
+        env = dict(ENV, ASAN_OPTIONS=ASAN_OPTIONS,
                    UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1")
         return outcome(*sh([b], env=env, timeout=120))
 
@@ -356,7 +362,7 @@ def mutate_seed(r, seeds):
 def worker(k, args, deadline, seeds_start):
     os.nice(10)
     work = tempfile.mkdtemp(prefix=f"dfz{k}-")
-    r = Runner(args.fledge, work)
+    r = Runner(args.fledge, work, args.asan_fledge)
     stats = {"worker": k, "programs": 0, "rejected": 0, "findings": 0, "asan": 0, "reducing": 0.0, "start": time.time()}
     clock.start()
     last = time.time()
@@ -434,7 +440,7 @@ def save(args, seed, src, res, bad, r):
         small = reduce.reduce(src, r, bad, seconds=900)
         with open(os.path.join(d, "small.fdg"), "w") as fh:
             fh.write(small)
-        res2, _ = r.run(small, sorted(set(["jit"] + [m for m in bad if m in MODES])), "asan" in bad)
+        res2, _ = r.run(small, sorted(set(["jit"] + [m for m in bad if m in MODES])), "asan" in bad or "vmasan" in bad)
         if res2:
             with open(os.path.join(d, "small.txt"), "w") as fh:
                 fh.write(show(res2))
@@ -452,13 +458,15 @@ def main():
     ap.add_argument("--no-modules", action="store_true")
     ap.add_argument("--seed-files", default="tests/ok/*.fdg",
                     help="globs, comma-separated, from the repository root: programs that every 4th run mutates; empty for none")
+    ap.add_argument("--asan-fledge", help="a fledge whose C was built with ASan: runs the programs of --asan-every in the VM too")
     ap.add_argument("--one")
     args = ap.parse_args()
     args.fledge = os.path.abspath(args.fledge)
+    args.asan_fledge = args.asan_fledge and os.path.abspath(args.asan_fledge)
     os.makedirs(args.out, exist_ok=True)
     if args.one:
         work = tempfile.mkdtemp(prefix="dfz-one-")
-        res, rej = Runner(args.fledge, work).run(open(args.one).read(), MODES, True)
+        res, rej = Runner(args.fledge, work, args.asan_fledge).run(open(args.one).read(), MODES, True)
         print(rej if res is None else show(res))
         print("differs:", differs(res) if res else "rejected")
         shutil.rmtree(work, ignore_errors=True)
