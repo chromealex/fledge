@@ -217,7 +217,7 @@ def main():
             src, lines = mutate(F_ORIG, m["fdg"])
             j, out = f_check(src)
             errs = j.get("errors", [])
-            f = {"compile_error": not j.get("ok"), "errors": len(errs), "warnings": len(j.get("warnings", [])),
+            f = {"compile_error": not j.get("ok"), "errors": j.get("errors_total", len(errs)), "warnings": j.get("warnings_total", len(j.get("warnings", []))),
                  "tokens": tokens(out), "fixes_offered": sum(1 for e in errs + j.get("warnings", []) if e.get("fix"))}
             first = (errs or j.get("warnings") or [{}])[0]
             # "at" is "LINE:COL-END" (spec/tools.md)

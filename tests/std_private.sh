@@ -56,17 +56,22 @@ for f in "$here"/../std/*.fdg; do
     grep -oE '^extern fn [A-Za-z_0-9]+' "$f" | awk '{print $3}' > "$names"
     got=$(grep -c . "$names")
     [ "$got" = "$want" ] || { fail "$m: wrote ${got:-no} names of its $want C functions (is the disk full?)"; continue; }
-    { echo "use $m"; echo "fn main() {"; while read -r n; do echo "	let f_$n = $m.$n"; done < "$names"; echo "}"; } > all.fdg
-    "$fledge" check all.fdg | python3 -c '
-import json, sys
-m, spec = sys.argv[1], open(sys.argv[2], encoding="utf-8").read()
+    python3 - "$fledge" "$m" "$here/../spec/modules/$m.md" <<'X' || bad=1
+import json, subprocess, sys
+fledge, m, spec = sys.argv[1], sys.argv[2], open(sys.argv[3], encoding="utf-8").read()
 names = open(m + ".names").read().split()
-got = {int(e["at"].split(":")[0]) - 3 for e in json.load(sys.stdin).get("errors", []) if e["code"] == "FDG0029"}
-for i, n in enumerate(names):
-    public = not n.startswith("_") and (m + "." + n + "(" in spec or "`" + n + "(" in spec)
-    if (i in got) == public:
-        print("FAIL", m + "." + n, "is", "private but documented" if public else "open")
-        sys.exit(1)' "$m" "$here/../spec/modules/$m.md" || bad=1
+for at in range(0, len(names), 40):  # `check` shows the first 50 errors
+    part = names[at:at + 40]
+    with open("all.fdg", "w") as f:
+        f.write(f"use {m}\nfn main() {{\n" + "".join(f"\tlet f_{n} = {m}.{n}\n" for n in part) + "}\n")
+    out = json.loads(subprocess.run([fledge, "check", "all.fdg"], capture_output=True, text=True).stdout)
+    got = {int(e["at"].split(":")[0]) - 3 for e in out.get("errors", []) if e["code"] == "FDG0029"}
+    for i, n in enumerate(part):
+        public = not n.startswith("_") and (m + "." + n + "(" in spec or "`" + n + "(" in spec)
+        if (i in got) == public:
+            print("FAIL", m + "." + n, "is", "private but documented" if public else "open")
+            sys.exit(1)
+X
 done
 private "a call" '`zip.mkdir` is only for the code of the standard module `zip`' <<'FLEDGE'
 use zip
