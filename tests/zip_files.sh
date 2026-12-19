@@ -103,6 +103,9 @@ z unpack theirs.zip got; [ "$out" = 8 ] || fail "unpack an archive of zipfile: $
 z pack ours.zip src; [ "$out" = 8 ] || fail "pack: $out"
 "$py" t.py unpack ours.zip py > log 2>&1 || fail "zipfile cannot unpack it: $(tail -1 log)"; same src py "an archive of Fledge, by zipfile" files
 z list ours.zip; [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 8 ] || fail "list: $out"
+"$fledge" run z.fdg pack run.zip src > log 2>&1; "$py" t.py unpack run.zip run > log2 2>&1; same src run "pack with run ($(head -c 300 log))" files
+"$fledge" build --release z.fdg -o zr > log 2>&1 || fail "build --release: $(cat log)"
+./zr pack release.zip src > log 2>&1; "$py" t.py unpack release.zip release > log2 2>&1; same src release "pack in a release build ($(head -c 300 log))" files
 f="src/中文/文件.bin"
 z gzip "$f" a.gz; "$py" t.py gunzip a.gz a > log 2>&1 && cmp "$f" a || fail "gzip of Fledge, by Python: $out $(tail -1 log)"
 "$py" t.py gzip "$f" b.gz; z gunzip b.gz b; cmp "$f" b || fail "gzip of Python, by Fledge: $out"

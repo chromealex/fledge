@@ -153,11 +153,24 @@ void fdg_zip_stream_free(zp_stream *s) {
     free(s);
 }
 
-// A malloc copy of data, for libzip's zip_source_buffer, which frees it.
+// A copy of data for libzip's zip_source_buffer, which reads it up to zip_close; fdg_zip_drop frees all copies after that.
+// libzip does not free them itself: on Windows its DLL may use another C library, with a heap of its own.
+typedef union zp_kept { union zp_kept *next; max_align_t a; } zp_kept;
+static _Thread_local zp_kept *zp_copies;
 void *fdg_zip_copy(const char *data, int64_t n) {
-    void *p = malloc(n > 0 ? (size_t)n : 1);
-    if (p && n > 0) memcpy(p, data, (size_t)n);
-    return p;
+    zp_kept *k = malloc(sizeof *k + (n > 0 ? (size_t)n : 1));
+    if (!k) return 0;
+    k->next = zp_copies;
+    zp_copies = k;
+    if (n > 0) memcpy(k + 1, data, (size_t)n);
+    return k + 1;
+}
+void fdg_zip_drop(void) {
+    while (zp_copies) {
+        zp_kept *next = zp_copies->next;
+        free(zp_copies);
+        zp_copies = next;
+    }
 }
 
 _Bool fdg_zip_is_null(const void *p) { return p == 0; }
