@@ -20,6 +20,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clock  # noqa: E402
 import run  # noqa: E402
 
 MODES = ["jit", "vm", "tree", "fast", "release", "noasm"]
@@ -118,6 +119,7 @@ def main():
     r = random.Random(a.seed)
     work = tempfile.mkdtemp(prefix="pubfz-")
     t0 = time.time()
+    clock.start()
     n = found = 0
     checked = set()
     try:
@@ -153,7 +155,7 @@ def main():
                     open(os.path.join(d, f"case{k}.in"), "wb").write(stdin)
             with open(os.path.join(a.out, "stats.jsonl"), "a") as fh:
                 fh.write(json.dumps({"worker": "public", "programs": n, "findings": found, "start": t0,
-                                     "now": time.time(), "seconds": time.time() - t0}) + "\n")
+                                     "now": time.time(), "seconds": clock.active()}) + "\n")
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print(f"public: {n} runs, {found} findings")

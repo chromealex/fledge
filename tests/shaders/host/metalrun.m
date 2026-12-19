@@ -5,6 +5,8 @@
 //   metalrun FILE.metal render VS FS W H OUT  RES...      draw 3 vertices into a W x H rgba32float target, write OUT;
 //                                                        VS may be NAME@OTHER.metal; OUT may be OUT0,OUT1,... for
 //                                                        several targets
+//   metalrun FILE.metal mesh MS FS W H OUT GX GY GZ  RES...  the same with the mesh shader MS, GX*GY*GZ workgroups
+//                                                        (their size from the "// workgroup size" line)
 //
 // RES, in parameter order (Metal counts buffers, textures and samplers apart, as the compiler does), or at the
 // index KIND@N gives (buf@2:PATH):
@@ -20,9 +22,12 @@
 //   smpcmp:linear|nearest  a comparison sampler, less-equal (1 where the reference <= the depth)
 //   cube:SIZE:LEVELS:PATH  an rgba32float cube texture: for each level the faces +x, -x, +y, -y, +z, -z
 //   smp:linear|nearest[:repeat]  a sampler, clamp-to-edge or repeat; it also filters between mip levels
+//   accel:PATH        an instance acceleration structure (a buffer index): one instance, identity transform, mask
+//                     0xff, user id 0, of the opaque triangles of PATH (9 floats per triangle)
 // Options before FILE: --then ENTRY@N also dispatches the kernel ENTRY after the first one, with the
 // threadgroup counts that buffer N holds (an indirect dispatch: 3 uint32); --repeat N runs N times and prints the median GPU time in ms (GPU timestamps);
-// --r32 makes the render targets r32float (for a fragment shader that writes one float).
+// --r32 makes the render targets r32float (for a fragment shader that writes one float); --instances N draws N
+// instances of the 3 vertices.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <stdio.h>
@@ -43,16 +48,28 @@ static id<MTLFunction> fn(id<MTLLibrary> lib, NSString *name) {
     }
     return f;
 }
+// Builds an acceleration structure and waits for it.
+static void buildAccel(id<MTLDevice> dev, id<MTLAccelerationStructure> as, MTLAccelerationStructureDescriptor *d, MTLAccelerationStructureSizes sz) {
+    id<MTLBuffer> scratch = [dev newBufferWithLength:sz.buildScratchBufferSize ?: 16 options:MTLResourceStorageModePrivate];
+    id<MTLCommandQueue> q = [dev newCommandQueue];
+    id<MTLCommandBuffer> cb = [q commandBuffer];
+    id<MTLAccelerationStructureCommandEncoder> e = [cb accelerationStructureCommandEncoder];
+    [e buildAccelerationStructure:as descriptor:d scratchBuffer:scratch scratchBufferOffset:0];
+    [e endEncoding];
+    [cb commit];
+    [cb waitUntilCompleted];
+}
 static int cmp(const void *a, const void *b) { double x = *(double *)a, y = *(double *)b; return x < y ? -1 : x > y; }
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        int repeat = 1, a = 1, r32 = 0;
+        int repeat = 1, a = 1, r32 = 0, instances = 1;
         const char *then = NULL;
         for (;;) {
             if (argc > a + 1 && !strcmp(argv[a], "--repeat")) { repeat = atoi(argv[a + 1]); a += 2; }
             else if (argc > a + 1 && !strcmp(argv[a], "--then")) { then = argv[a + 1]; a += 2; }
             else if (argc > a && !strcmp(argv[a], "--r32")) { r32 = 1; a += 1; }
+            else if (argc > a + 1 && !strcmp(argv[a], "--instances")) { instances = atoi(argv[a + 1]); a += 2; }
             else break;
         }
         if (argc - a < 3) { fprintf(stderr, "usage: see metalrun.m\n"); return 2; }
@@ -64,8 +81,11 @@ int main(int argc, char **argv) {
         id<MTLLibrary> lib = [dev newLibraryWithSource:src options:opt error:&err];
         if (!lib) { fprintf(stderr, "metalrun: %s\n", err.localizedDescription.UTF8String); return 1; }
         const char *mode = argv[a + 1];
-        int render = !strcmp(mode, "render");
-        int r0 = render ? a + 7 : a + 6;
+        int mesh = !strcmp(mode, "mesh");
+        int render = !strcmp(mode, "render") || mesh;
+        int r0 = mesh ? a + 10 : render ? a + 7 : a + 6;
+        // acceleration structures that an instance structure uses: resident during the run
+        NSMutableArray *primAS = [NSMutableArray array];
         NSMutableArray *bufs = [NSMutableArray array], *texs = [NSMutableArray array], *smps = [NSMutableArray array];
         NSMutableArray *bufOut = [NSMutableArray array], *imgOut = [NSMutableArray array];
         // the explicit index of each resource of each kind, by its place in its list (-1: none). Not by object:
@@ -83,7 +103,40 @@ int main(int argc, char **argv) {
                 memmove(amp, colon, strlen(colon) + 1);
             }
             NSUInteger before = bufs.count + texs.count + smps.count;
-            if (!strncmp(r, "buf:", 4)) {
+            if (!strncmp(r, "accel:", 6)) {
+                if (!dev.supportsRaytracing) { printf("SKIP: this GPU has no ray tracing\n"); return 77; }
+                NSData *d = readAll(r + 6);
+                id<MTLBuffer> vb = [dev newBufferWithBytes:d.bytes length:d.length options:MTLResourceStorageModeShared];
+                MTLAccelerationStructureTriangleGeometryDescriptor *g = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
+                g.vertexBuffer = vb;
+                g.vertexStride = 12;
+                g.vertexFormat = MTLAttributeFormatFloat3;
+                g.triangleCount = d.length / 36;
+                g.opaque = YES;
+                MTLPrimitiveAccelerationStructureDescriptor *pd = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
+                pd.geometryDescriptors = @[ g ];
+                MTLAccelerationStructureSizes sz = [dev accelerationStructureSizesWithDescriptor:pd];
+                id<MTLAccelerationStructure> prim = [dev newAccelerationStructureWithSize:sz.accelerationStructureSize];
+                buildAccel(dev, prim, pd, sz);
+                MTLAccelerationStructureUserIDInstanceDescriptor inst;
+                memset(&inst, 0, sizeof inst);
+                for (int c = 0; c < 4; c++)
+                    for (int k = 0; k < 3; k++) inst.transformationMatrix.columns[c].elements[k] = c == k ? 1 : 0;
+                inst.mask = 0xff;
+                inst.accelerationStructureIndex = 0;
+                inst.userID = 0;
+                id<MTLBuffer> ib = [dev newBufferWithBytes:&inst length:sizeof inst options:MTLResourceStorageModeShared];
+                MTLInstanceAccelerationStructureDescriptor *idd = [MTLInstanceAccelerationStructureDescriptor descriptor];
+                idd.instancedAccelerationStructures = @[ prim ];
+                idd.instanceCount = 1;
+                idd.instanceDescriptorBuffer = ib;
+                idd.instanceDescriptorType = MTLAccelerationStructureInstanceDescriptorTypeUserID;
+                MTLAccelerationStructureSizes isz = [dev accelerationStructureSizesWithDescriptor:idd];
+                id<MTLAccelerationStructure> top = [dev newAccelerationStructureWithSize:isz.accelerationStructureSize];
+                buildAccel(dev, top, idd, isz);
+                [primAS addObject:prim];
+                [bufs addObject:top];
+            } else if (!strncmp(r, "buf:", 4)) {
                 NSData *d = readAll(r + 4);
                 id<MTLBuffer> b = [dev newBufferWithBytes:d.bytes length:d.length options:MTLResourceStorageModeShared];
                 [bufs addObject:b];
@@ -173,7 +226,7 @@ int main(int argc, char **argv) {
                 [smps addObject:[dev newSamplerStateWithDescriptor:sd]];
             } else { fprintf(stderr, "metalrun: unknown resource %s\n", r); return 2; }
             if (bufs.count + texs.count + smps.count > before)
-                [(r[0] == 'b' ? bidx : r[0] == 's' ? sidx : tidx) addObject:@(idx)];
+                [(r[0] == 'b' || r[0] == 'a' && r[1] == 'c' ? bidx : r[0] == 's' ? sidx : tidx) addObject:@(idx)];
         }
         // the index of each resource: given, or its place among those of its kind
         NSUInteger (^place)(NSArray *, NSUInteger) = ^NSUInteger(NSArray *list, NSUInteger i) {
@@ -224,6 +277,30 @@ int main(int argc, char **argv) {
                 sscanf(src.UTF8String + line.location, "// workgroup size %d %d %d", &x, &y, &z);
                 tg = MTLSizeMake(x, y, z);
             }
+        } else if (mesh) {
+            if (![dev supportsFamily:MTLGPUFamilyMetal3]) { printf("SKIP: this GPU has no mesh shaders\n"); return 77; }
+            W = atoi(argv[a + 4]); H = atoi(argv[a + 5]);
+            grid = MTLSizeMake(atoi(argv[a + 7]), atoi(argv[a + 8]), atoi(argv[a + 9]));
+            NSRange k = [src rangeOfString:[NSString stringWithFormat:@"[[mesh]] void %s(", argv[a + 2]]];
+            NSRange line = [src rangeOfString:@"// workgroup size " options:NSBackwardsSearch range:NSMakeRange(0, k.location)];
+            if (k.location != NSNotFound && line.location != NSNotFound) {
+                int x, y, z;
+                sscanf(src.UTF8String + line.location, "// workgroup size %d %d %d", &x, &y, &z);
+                tg = MTLSizeMake(x, y, z);
+            }
+            MTLMeshRenderPipelineDescriptor *md = [MTLMeshRenderPipelineDescriptor new];
+            md.meshFunction = fn(lib, [NSString stringWithUTF8String:argv[a + 2]]);
+            md.fragmentFunction = fn(lib, [NSString stringWithUTF8String:argv[a + 3]]);
+            if (!md.meshFunction || !md.fragmentFunction) { fprintf(stderr, "metalrun: no mesh or fragment function\n"); return 2; }
+            targetPaths = [[NSString stringWithUTF8String:argv[a + 6]] componentsSeparatedByString:@","];
+            MTLPixelFormat tf = r32 ? MTLPixelFormatR32Float : MTLPixelFormatRGBA32Float;
+            for (NSUInteger c = 0; c < targetPaths.count; c++) md.colorAttachments[c].pixelFormat = tf;
+            rps = [dev newRenderPipelineStateWithMeshDescriptor:md options:MTLPipelineOptionNone reflection:nil error:&err];
+            if (!rps) { fprintf(stderr, "metalrun: %s\n", err.localizedDescription.UTF8String); return 1; }
+            MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:tf width:W height:H mipmapped:NO];
+            td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+            td.storageMode = MTLStorageModeShared;
+            for (NSUInteger c = 0; c < targetPaths.count; c++) [targets addObject:[dev newTextureWithDescriptor:td]];
         } else {
             W = atoi(argv[a + 4]); H = atoi(argv[a + 5]);
             MTLRenderPipelineDescriptor *rd = [MTLRenderPipelineDescriptor new];
@@ -255,7 +332,11 @@ int main(int argc, char **argv) {
             if (!render) {
                 id<MTLComputeCommandEncoder> e = [cb computeCommandEncoder];
                 [e setComputePipelineState:cps];
-                for (NSUInteger i = 0; i < bufs.count; i++) [e setBuffer:bufs[i] offset:0 atIndex:place(bufs, i)];
+                for (id<MTLAccelerationStructure> p in primAS) [e useResource:p usage:MTLResourceUsageRead];
+                for (NSUInteger i = 0; i < bufs.count; i++) {
+                    if ([bufs[i] conformsToProtocol:@protocol(MTLAccelerationStructure)]) [e setAccelerationStructure:bufs[i] atBufferIndex:place(bufs, i)];
+                    else [e setBuffer:bufs[i] offset:0 atIndex:place(bufs, i)];
+                }
                 for (NSUInteger i = 0; i < texs.count; i++) [e setTexture:texs[i] atIndex:place(texs, i)];
                 for (NSUInteger i = 0; i < smps.count; i++) [e setSamplerState:smps[i] atIndex:place(smps, i)];
                 [e dispatchThreads:grid threadsPerThreadgroup:tg];
@@ -274,10 +355,19 @@ int main(int argc, char **argv) {
                 }
                 id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:pd];
                 [e setRenderPipelineState:rps];
-                for (NSUInteger i = 0; i < bufs.count; i++) [e setFragmentBuffer:bufs[i] offset:0 atIndex:place(bufs, i)];
+                for (id<MTLAccelerationStructure> p in primAS) [e useResource:p usage:MTLResourceUsageRead stages:MTLRenderStageFragment | (mesh ? MTLRenderStageMesh : 0)];
+                for (NSUInteger i = 0; i < bufs.count; i++) {
+                    if ([bufs[i] conformsToProtocol:@protocol(MTLAccelerationStructure)]) {
+                        [e setFragmentAccelerationStructure:bufs[i] atBufferIndex:place(bufs, i)];
+                        continue;
+                    }
+                    [e setFragmentBuffer:bufs[i] offset:0 atIndex:place(bufs, i)];
+                    if (mesh) [e setMeshBuffer:bufs[i] offset:0 atIndex:place(bufs, i)];
+                }
                 for (NSUInteger i = 0; i < texs.count; i++) [e setFragmentTexture:texs[i] atIndex:place(texs, i)];
                 for (NSUInteger i = 0; i < smps.count; i++) [e setFragmentSamplerState:smps[i] atIndex:place(smps, i)];
-                [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+                if (mesh) [e drawMeshThreadgroups:grid threadsPerObjectThreadgroup:MTLSizeMake(1, 1, 1) threadsPerMeshThreadgroup:tg];
+                else [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3 instanceCount:instances];
                 [e endEncoding];
             }
             [cb commit];
