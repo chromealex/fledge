@@ -1,0 +1,4 @@
+"{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\", \"params\": {\"processId\": null, \"rootUri\": null, \"capabilities\": {}}}"
+"{\"jsonrpc\": \"2.0\", \"method\": \"textDocument/didOpen\", \"params\": {\"textDocument\": {\"uri\": \"file:///hover.fdg\", \"languageId\": \"fledge\", \"version\": 1, \"text\": \"struct P {\\n}\\nfn main() {\\n\\tlet ps = array(10, P { n: 0 })\\n\\tps[1].n = 2\\n}\\n\"}}}"
+"{\"jsonrpc\": \"2.0\", \"id\": 2, \"method\": \"textDocument/hover\", \"params\": {\"textDocument\": {\"uri\": \"file:///hover.fdg\"}, \"position\": {\"line\": 3, \"character\": 24}}}"
+"{\"jsonrpc\": \"2.0\", \"id\": 3, \"method\": \"textDocument/hover\", \"params\": {\"textDocument\": {\"uri\": \"file:///hover.fdg\"}, \"position\": {\"line\": 4, \"character\": 7}}}"

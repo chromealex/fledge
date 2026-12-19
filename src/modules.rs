@@ -384,10 +384,16 @@ impl Files {
         let k = self.pkgs.as_ref()?;
         let (first, rest) = p.split_once('/').map_or((p, None), |x| (x.0, Some(x.1)));
         let id = match owner {
-            None => k.root.get(first)?,
-            Some(o) => k.pkgs.get(o)?.2.get(first)?,
+            None => k.root.get(first),
+            Some(o) => k.pkgs.get(o)?.2.get(first),
         };
-        Some(format!("@{id}/{}", rest.unwrap_or(&k.pkgs.get(id)?.1)))
+        match id.map(|id| (id, k.pkgs.get(id))) {
+            Some((id, Some(pk))) => Some(format!("@{id}/{}", rest.unwrap_or(&pk.1))),
+            // a package that cannot be used (see `missing`) is no standard module of the same name either
+            Some((_, None)) => Some(format!("@?/{p}")),
+            None if owner.is_none() && k.missing.contains_key(first) => Some(format!("@?/{p}")),
+            None => None,
+        }
     }
     fn text(&self, path: &str) -> std::io::Result<String> {
         if let Some(m) = self.standard(path) {
@@ -558,7 +564,7 @@ impl Files {
                 h.errs.push(Diag::new("FDG0004", sp, format!("another file above is already called `{name}`; rename this one: use {p} as NAME")));
                 return;
             }
-            let k = self.key(p, h.std, owner(&h.path));
+            let k = self.key(p, h.std, h.owner.as_deref());
             if !h.std && !self.visible(&h.path, &k) {
                 // `head` says so; not whether there is such a file, nor what stands beside it
             } else if !k.starts_with("./") && !self.exists(&k) {
@@ -608,7 +614,7 @@ impl Files {
         Diag::new("FDG0029", sp, m)
     }
     fn no_file(&self, p: &str, k: &str, sp: Span) -> Diag {
-        if let Some(id) = owner(k) {
+        if let Some(id) = owner(k).filter(|id| *id != "?") {
             return Diag::new("FDG0005", sp, format!("the package `{id}` has no file {}.fdg", &k[id.len() + 2..]));
         }
         let first = p.split('/').next().unwrap_or(p);
@@ -788,7 +794,10 @@ impl Files {
             if let Some(c) = name.strip_suffix(".c").filter(|_| !f.std) {
                 let dir = Path::new(&f.shown).parent().unwrap_or(Path::new(""));
                 let full = dir.join(format!("{c}.c"));
+                // the C files of a package are in the package: others are not part of its hash
+                let home = owner(&f.path).and_then(|id| self.pkgs.as_ref()?.pkgs.get(id)).and_then(|k| std::fs::canonicalize(&k.0).ok());
                 match std::fs::canonicalize(&full) {
+                    Ok(full) if home.as_ref().is_some_and(|h| !full.starts_with(h)) => errs.push(Diag::new("FDG0009", *sp, format!("`{name}` is outside the package; a package links only its own C files"))),
                     Ok(full) if full.is_file() => {
                         let full = full.to_string_lossy().into_owned();
                         // Windows: \\?\C:\... is a path that C compilers do not take

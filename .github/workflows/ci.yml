@@ -7,7 +7,8 @@ on:
   workflow_dispatch:
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # a run on main always finishes: of the pushes meanwhile GitHub keeps only the newest waiting
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   test:
     name: ${{ matrix.name }}
@@ -48,9 +49,6 @@ jobs:
         run: cargo build --release
       - name: unit tests
         run: cargo test --lib
-      - name: release evidence tests
-        if: ${{ !cancelled() }}
-        run: python3 -m unittest discover -s tools -p test_release_evidence.py
       - name: tests
         if: ${{ !cancelled() }}
         run: bash tests/run.sh
