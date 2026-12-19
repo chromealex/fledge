@@ -457,6 +457,96 @@ pub(super) fn visit_expr<'a>(e: &'a Expr, f: &mut dyn FnMut(Node<'a>)) {
     }
 }
 
+/// What the parts of the parallel code in b store in items (part_stores): of each `parallel for` by the local id of its
+/// variable, of each `parallel { }` by the place of its first line.
+pub(crate) fn all_part_stores(p: &Prog, b: &[Stmt]) -> (HashMap<usize, u8>, HashMap<usize, u8>) {
+    let (mut loops, mut blocks) = (HashMap::new(), HashMap::new());
+    visit(b, &mut |n| {
+        let Node::S(s) = n else { return };
+        let SK::Conc(c) = &s.k else { return };
+        let k = || part_stores(p, &|f| visit_stmt(s, f));
+        match &**c {
+            Conc::For { id, .. } => _ = loops.insert(*id, k()),
+            Conc::Block { lines, .. } if !lines.is_empty() => _ = blocks.insert(lines[0].sp.s, k()),
+            _ => {}
+        }
+    });
+    (loops, blocks)
+}
+/// Does a part of parallel code store memory that it makes in an item of `parallel for x in items`, its own or that of a
+/// loop inside it: bit 0 in compiled code, bit 1 in the interpreter, which has value structs on the heap too? Such
+/// memory must outlive the part. No other way leads to data from outside, except slots, which src/conc.rs sees. It goes
+/// by the types that the items lead to, in the code (`walk` visits it) and all functions that it names; arrays, maps and
+/// structs made there count only when they are stored.
+fn part_stores<'a>(p: &'a Prog, walk: &dyn Fn(&mut dyn FnMut(Node<'a>))) -> u8 {
+    let mut todo: Vec<Ty> = vec![];
+    let mut stores: Vec<(&Expr, bool)> = vec![]; // the place or the array, and whether that grows
+    let (mut seen, mut calls) = (HashSet::new(), vec![None]);
+    while let Some(f) = calls.pop() {
+        let (mut made, mut other) = (HashSet::new(), HashSet::new());
+        let mut here: Vec<(&Expr, bool)> = vec![];
+        let mut look = |n: Node<'a>| match n {
+            Node::S(Stmt { k: SK::Let(.., e, id), .. }) if crate::fast::fresh(e) => _ = made.insert(*id),
+            Node::S(Stmt { k: SK::Assign(Expr { k: EK::Var(_, v), .. }, _, r), .. }) => {
+                if !crate::fast::fresh(r) {
+                    other.insert(*v);
+                }
+            }
+            Node::S(Stmt { k: SK::Assign(l, ..), .. }) => here.push((l, false)),
+            Node::S(Stmt { k: SK::Conc(c), .. }) => {
+                if let Conc::For { b, each: true, .. } = &**c {
+                    if let Ty::Arr(t) = &b.ty {
+                        todo.push((**t).clone());
+                    }
+                }
+            }
+            Node::E(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Push | B::Insert)), .. }) => here.extend(a.first().map(|x| (x, true))),
+            Node::E(Expr { k: EK::Call(_, _, _, Callee::User(f)) | EK::Func(f) | EK::Closure(f, _), .. }) if *f < p.funcs.len() && seen.insert(*f) => calls.push(Some(*f)),
+            _ => {}
+        };
+        match f {
+            None => walk(&mut look),
+            Some(f) => visit(&p.funcs[f].body, &mut look),
+        }
+        // `xs[i] = v` and `push(xs, v)` of an array made in this function change only that
+        let own = |e: &Expr| matches!(e.k, EK::Var(_, v) if made.contains(&v) && !other.contains(&v));
+        stores.extend(here.into_iter().filter(|(e, grows)| !if *grows { own(e) } else { matches!(&e.k, EK::Index(x, _) | EK::Field(x, ..) if own(x)) }));
+    }
+    let mut of: Vec<Ty> = vec![];
+    while let Some(t) = todo.pop() {
+        if !matches!(t, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) || of.contains(&t) {
+            continue;
+        }
+        of.push(t.clone());
+        match &t {
+            Ty::Arr(x) | Ty::Map(_, x) => todo.push((**x).clone()),
+            Ty::Struct(s) => todo.extend(p.structs[*s].tys.iter().cloned()),
+            Ty::Enum(e, _) => todo.extend(p.enums[*e].variants.iter().flat_map(|v| v.tys.iter().cloned())),
+            _ => {}
+        }
+    }
+    let mut keeps = 0;
+    for (l, grows) in stores {
+        if grows {
+            keeps |= if of.contains(&l.ty) { 3 } else { 0 };
+            continue;
+        }
+        let (mut at, mut hit, mut inner) = (l, false, false);
+        while let EK::Field(x, ..) | EK::Index(x, _) = &at.k {
+            hit |= of.contains(&x.ty);
+            inner |= p.is_value(&x.ty); // a field of a value struct in the item
+            if of.contains(&x.ty) && matches!(x.ty, Ty::Map(..)) {
+                keeps = 3; // a new key makes the map grow
+            }
+            at = x;
+        }
+        if hit && (inner || !crate::conc::bits(&l.ty)) {
+            keeps |= 2 | !(crate::conc::bits(&l.ty) || p.is_value(&l.ty)) as u8;
+        }
+    }
+    keeps
+}
+
 /// The local a place is in: `x`, `x[i]`, `x.f`.
 fn root(e: &Expr) -> Option<usize> {
     match &e.k {
