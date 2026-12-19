@@ -144,7 +144,7 @@ cannot reach memory through a made-up number.
 
 C functions. `fledge_extern(c, "fn set_pos(id: int, x: f64, z: f64)", set_pos)` lets Fledge call a C function
 directly, with the types of `extern fn` (`fledge spec c`) and host structs by address: no fledge_values in between.
-`python3 tools/fledge_bind.py api.h` writes `fledge_bind_api(c)` with `fledge_type` and `fledge_extern` for each
+`python3 fledge_bind.py api.h` (in the release archive, or tools/ of a checkout) writes `fledge_bind_api(c)` with `fledge_type` and `fledge_extern` for each
 struct and function of a C header, and lists what it leaves out.
 
 Calls back. A host function may call `fledge_call`; the inner call has the same limits.

@@ -1,11 +1,11 @@
 #!/bin/bash
 # Packs a built compiler into a release archive: fledge-TARGET.tar.gz (fledge-TARGET.zip on Windows) and its .sha256.
 # The binary carries the runtime, the C of the standard modules and the spec pages, so the archive holds only
-# the binary, LICENSE, THIRD-PARTY-NOTICES, README.md and CHANGELOG.md, in a folder fledge-TARGET.
+# the binary, LICENSE, THIRD-PARTY-NOTICES, README.md, CHANGELOG.md and skills/fledge, in a folder fledge-TARGET.
 # Usage: tools/dist.sh [BINARY] [OUT_DIR] [TARGET]
 #        tools/dist.sh --embed [LIBRARY] [OUT_DIR] [TARGET]
 # --embed packs fledge-embed-TARGET instead, to run Fledge inside a C or C++ program (EXPERIMENTAL): libfledge.a without
-# debug data, fledge.h, host.c (a full example), EMBED.txt with the link line of the system, and the licences.
+# debug data, fledge.h, host.c (a full example), fledge_bind.py, EMBED.txt with the link line of the system, and the licences.
 #   BINARY   default target/release/fledge (fledge.exe on Windows)
 #   LIBRARY  default target/release/libfledge.a
 #   OUT_DIR  default dist
@@ -37,7 +37,7 @@ if [ -n "$embed" ]; then
     esac
     strip -S "$stage/$name/$exe" # symbols stay: the linker needs them
     chmod 644 "$stage/$name/$exe"
-    cp "$root/include/fledge.h" "$root/examples/embed/host.c" "$stage/$name/"
+    cp "$root/include/fledge.h" "$root/examples/embed/host.c" "$root/tools/fledge_bind.py" "$stage/$name/"
     cat > "$stage/$name/EMBED.txt" <<EOF
 Fledge $(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1) inside a C or C++ program, for $target
 
@@ -55,6 +55,7 @@ EOF
 else
     chmod 755 "$stage/$name/$exe"
     cp "$root/README.md" "$stage/$name/"
+    mkdir "$stage/$name/skills" && cp -R "$root/skills/fledge" "$stage/$name/skills/" # README.md tells agents to copy it
     [ -f "$root/CHANGELOG.md" ] && cp "$root/CHANGELOG.md" "$stage/$name/"
 fi
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'; }
