@@ -1,6 +1,6 @@
 """RFC 9112 framing and request smuggling against tests/net/server.fdg. Usage: conformance.py PORT TIMEOUT_PORT
 PORT: a server with the default limits; TIMEOUT_PORT: header and body timeout 1 s, idle 2 s, max body 1000."""
-import re, socket, sys, time
+import re, select, socket, sys, time
 
 PORT, TPORT = int(sys.argv[1]), int(sys.argv[2])
 bad = []
@@ -9,15 +9,23 @@ def talk(data, port=PORT, wait=0.5, chunks=None, pause=0.05):
     """Sends data (or the chunks one by one), then reads until the server closes or is quiet for `wait` s.
     Gives the bytes and whether the server closed the connection."""
     s = socket.create_connection(("127.0.0.1", port), timeout=5)
+    out, closed = b"", False
     try:
         for part in (chunks or [data]):
             s.sendall(part)
-            if chunks:
-                time.sleep(pause)
+            # between chunks it also reads: a server that has answered an error closes 2 s later, and what the client
+            # sends after that is answered with a reset, which on Windows throws away an answer that was not read yet
+            end = time.time() + pause
+            while chunks and not closed and (left := end - time.time()) > 0:
+                if select.select([s], [], [], left)[0]:
+                    d = s.recv(65536)
+                    out += d
+                    closed = not d
+            if closed:
+                break
     except OSError:
         pass
     s.settimeout(wait)
-    out, closed = b"", False
     try:
         while True:
             d = s.recv(65536)
