@@ -53,18 +53,13 @@ jobs:
       - name: C libraries for the tests
         run: |
           case "$RUNNER_OS" in
-            Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang gcc-11 clang-14 nasm libvulkan-dev mesa-vulkan-drivers libsdl2-2.0-0 xvfb xauth gdb ;; # libsodium: tests/registry.sh and tests/data/crypto_test.fdg; clang with its ASan/UBSan runtime: tests/memory.sh; Vulkan loader, headers and lavapipe, SDL2 and Xvfb for the window: tests/vk.sh; nasm: tests/bench_asm.sh; gdb: tests/debug.sh; gcc-11 and clang-14: tests/old_cc.sh
+            Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang nasm libvulkan-dev mesa-vulkan-drivers libsdl2-2.0-0 xvfb xauth gdb ;; # libsodium: tests/registry.sh and tests/data/crypto_test.fdg; clang with its ASan/UBSan runtime: tests/memory.sh; Vulkan loader, headers and lavapipe, SDL2 and Xvfb for the window: tests/vk.sh; nasm: tests/bench_asm.sh; gdb: tests/debug.sh
             macOS) echo "zlib comes with the macOS SDK" ;;
             Windows) echo "zlib is not installed on Windows: no test links it"; which gcc; gcc --version ;;
           esac
       - name: build
         id: build
         run: cargo build --release
-      # Fledge itself with the oldest C compilers that README.md names (what it builds: tests/old_cc.sh). release.yml
-      # builds with GCC 11
-      - name: the C with GCC 11 and clang 14 (Linux)
-        if: matrix.name == 'linux-x86-64'
-        run: for cc in gcc-11 clang-14; do CC=$cc cargo check --target-dir target/$cc && rm -r target/$cc || exit 1; done
       - name: unit tests
         if: env.PART == '' || env.PART == 'language'
         run: cargo test --lib
@@ -112,6 +107,36 @@ jobs:
           # only the tests that failed: the whole suite again would take longer than the job has
           for s in $(cat "$RUNNER_TEMP/failed"); do echo "=== $s"; t=; timeout --version > /dev/null 2>&1 && t="timeout -k 10 240"; $t bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
           true
+
+  # The oldest C compilers and glibc that README.md names. release.yml builds on this Ubuntu too
+  oldest-linux:
+    name: oldest Linux
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev gcc-11 clang-14
+      # -w in build.rs hides a function that is not declared, which GCC 11 takes for one that gives an int
+      - name: every function is declared
+        run: |
+          bad=0
+          for f in src/runtime.c std/*.c std/lib/*.c; do
+            case $f in */objc.c | */com.c) continue ;; esac # macOS, Windows
+            gcc-11 -Ivendor -fsyntax-only -Werror=implicit-function-declaration $f || bad=1
+          done
+          exit $bad
+      - name: build with clang 14
+        run: CC=clang-14 cargo check --target-dir target/clang && rm -r target/clang
+      - name: build with GCC 11
+        run: CC=gcc-11 cargo build --release
+      - name: programs built with both
+        run: bash tests/old_cc.sh
+      - name: glibc 2.34
+        run: |
+          bash tools/dist.sh target/release/fledge dist x86_64-unknown-linux-gnu
+          bash tools/oldest_linux.sh dist/fledge-x86_64-unknown-linux-gnu.tar.gz
 
   # Objective-C and Metal on an Intel Mac (x86-64 has its own calling convention): tests/objc.sh. Its Metal part
   # says SKIP when the runner has no GPU.
