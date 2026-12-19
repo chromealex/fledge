@@ -358,7 +358,7 @@ impl Scan {
             EK::Index(m, _) if matches!(m.ty, Ty::Map(..)) => false, // a call
             EK::Bin(_, l, r) => l.ty != Ty::Str && self.expr(l) && self.expr(r),
             EK::Index(l, r) => self.expr(l) && self.expr(r),
-            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::F32 | B::Sqrt | B::Floor)) => a.iter().all(|x| self.expr(x)),
+            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::F32 | B::Sqrt | B::Floor | B::Fma)) => a.iter().all(|x| self.expr(x)),
             EK::Variant(_, _, a) => a.is_empty(), // others allocate
             EK::Match(m) => self.matching(m),
             EK::Call(..) | EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Generic(..) => false,
@@ -2769,6 +2769,7 @@ impl<'a> G<'_, 'a> {
             }
             B::Int | B::Long | B::U64 | B::Float => a[0],
             B::Sqrt => self.b.ins().sqrt(a[0]),
+            B::Fma => self.b.ins().fma(a[0], a[1], a[2]),
             B::Floor => self.b.ins().floor(a[0]),
             B::Slice => {
                 let l = self.int(ln as i64);

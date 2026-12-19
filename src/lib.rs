@@ -15,6 +15,7 @@ pub mod diag;
 pub mod embed;
 pub mod explain;
 pub mod fast;
+pub mod fma;
 pub mod fmt;
 pub mod foreign;
 pub mod hot;

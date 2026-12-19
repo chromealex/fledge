@@ -766,6 +766,11 @@ impl Files {
                 if sound { self.explain(d, f) } else { None }
             }));
         }
+        // `@fma` and `--fast-math`: fused multiply-adds, on the checked code (src/fma.rs)
+        errs.extend(crate::fma::check(&prog));
+        if errs.is_empty() {
+            crate::fma::contract(&mut prog);
+        }
         errs.sort_by_key(|e| e.span.s);
         (prog, errs, needs)
     }

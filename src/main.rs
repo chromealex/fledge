@@ -91,6 +91,8 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
                                   set target.os and target.arch (spec/conditional.md)
   fledge build -g FILE            debug build for lldb and gdb (C, no optimisation); with --release: optimised
   fledge run --trace FILE         runtime errors list the calls that led to them (also test, build)
+  --fast-math                     (run, test, build) EXPERIMENTAL: a * b + c of floats is one fused multiply-add
+                                  in every function, as @fma does for one (spec/numbers.md)
   fledge outline [--all] FILE...  print constants, types and function headers, without bodies;
                                   --all: also of the files that FILE uses
   fledge outline --calls NAME FILE  where a function, type or constant is used, as JSON
@@ -177,7 +179,7 @@ fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString>
     while i < args.len() && words < 2 {
         if ["-o", "--emit-c", "--allow", "--feature", "--target-os", "--target-arch"].iter().any(|f| args[i] == *f) {
             i += 1;
-        } else if !["--release", "--native", "--time", "--help", "--interpret", "--hot", "--no-contracts", "--contracts=all", "--trace", "-g"].iter().any(|f| args[i] == *f) {
+        } else if !["--release", "--native", "--time", "--help", "--interpret", "--hot", "--no-contracts", "--contracts=all", "--trace", "-g", "--fast-math"].iter().any(|f| args[i] == *f) {
             if words == 0 && args[i] != "run" {
                 if !is_script(&args[i]) {
                     return vec![];
@@ -344,6 +346,10 @@ fn main() {
     let debug = flag("-g");
     if flag("--trace") || debug {
         fledge::TRACE.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    if flag("--fast-math") {
+        // fused multiply-adds in every function (src/fma.rs); before the program is read
+        fledge::fma::ALL.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     let interpret = flag("--interpret");
     let hot = flag("--hot");

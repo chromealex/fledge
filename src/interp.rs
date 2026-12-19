@@ -2068,6 +2068,9 @@ impl<'a> C<'a> {
             B::Sqrt if ty == Ty::F32 => one!(|x| fv((fl(x) as f32).sqrt() as f64)),
             B::Sqrt => one!(|x| fv(fl(x).sqrt())),
             B::Floor => one!(|x| fv(fl(x).floor())),
+            // rounded once, as fma() of C: the same bits as the compiled code
+            B::Fma if ty == Ty::F32 => three!(|a, b, c| fv((fl(a) as f32).mul_add(fl(b) as f32, fl(c) as f32) as f64)),
+            B::Fma => three!(|a, b, c| fv(fl(a).mul_add(fl(b), fl(c)))),
             B::Slice => {
                 // a[i..] has no end
                 let open = args.len() == 2;

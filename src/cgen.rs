@@ -1933,6 +1933,9 @@ impl<'a> C<'a> {
             B::Sqrt if *ty == Ty::F32 => format!("sqrtf({})", a[0]),
             B::Floor if *ty == Ty::F32 => format!("floorf({})", a[0]),
             B::Sqrt => format!("sqrt({})", a[0]),
+            // fma of <math.h>: one instruction on ARM64 and with FMA on x86-64, a correctly rounded call elsewhere
+            B::Fma if *ty == Ty::F32 => format!("fmaf({}, {}, {})", a[0], a[1], a[2]),
+            B::Fma => format!("fma({}, {}, {})", a[0], a[1], a[2]),
             B::Floor => format!("floor({})", a[0]),
             B::Slice => {
                 let end = a.get(2).map_or("INT64_MAX".into(), |x| format!("(int64_t){x}")); // a[i..]
