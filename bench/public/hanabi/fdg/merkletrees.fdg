@@ -1,0 +1,77 @@
+// hanabi1224/Programming-Language-Benchmarks merkletrees: build perfect binary trees, compute the hash of each node
+// as the sum of its children's (a leaf's hash is its value), check that all hashes are set; the same steps as
+// algorithm/merkletrees/1.go, with one struct for leaves and inner nodes.
+
+const MIN_DEPTH = 4
+
+struct Node {
+	value: long
+	hash: long?
+	left: Node?
+	right: Node?
+}
+
+fn make(depth: int) -> Node {
+	if depth<=0 {
+		return Node { value: 1, hash: none, left: none, right: none }
+	}
+	return Node { value: 0, hash: none, left: make(depth-1), right: make(depth-1) }
+}
+
+fn cal_hash(n: Node) {
+	if let h = n.hash {
+		return
+	}
+	if let l = n.left {
+		if let r = n.right {
+			cal_hash(l)
+			cal_hash(r)
+			n.hash = get_hash(l)+get_hash(r)
+		}
+	} else {
+		n.hash = n.value
+	}
+}
+
+fn get_hash(n: Node) -> long {
+	return n.hash??-1
+}
+
+fn check(n: Node) -> bool {
+	if let h = n.hash {
+		if let l = n.left {
+			if let r = n.right {
+				return check(l)&&check(r)
+			}
+		}
+		return true
+	}
+	return false
+}
+
+fn main() {
+	var max_depth = 5
+	if len(args())>0 {
+		max_depth = int(args()[0])
+	}
+	max_depth = max(max_depth, MIN_DEPTH+2)
+	let stretch_depth = max_depth+1
+	let stretch = make(stretch_depth)
+	cal_hash(stretch)
+	print($"stretch tree of depth {stretch_depth}\t root hash: {get_hash(stretch)} check: {check(stretch)}")
+	let long_lived = make(max_depth)
+	var depth = MIN_DEPTH
+	while depth<=max_depth {
+		let iterations = 1<<(max_depth-depth+MIN_DEPTH)
+		var total: long = 0
+		for i in 0..iterations {
+			let t = make(depth)
+			cal_hash(t)
+			total += get_hash(t)
+		}
+		print($"{iterations}\t trees of depth {depth}\t root hash sum: {total}")
+		depth += 2
+	}
+	cal_hash(long_lived)
+	print($"long lived tree of depth {max_depth}\t root hash: {get_hash(long_lived)} check: {check(long_lived)}")
+}

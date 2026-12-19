@@ -1,0 +1,16 @@
+<!-- In place of the site's Include/csharpcore/program.csproj, which is not in the source archive: a Release
+     console program with unsafe code allowed, as the published C# programs need. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Optimize>true</Optimize>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CS8981;CS0618;SYSLIB0011</NoWarn>
+    <AssemblyName>program</AssemblyName>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+</Project>

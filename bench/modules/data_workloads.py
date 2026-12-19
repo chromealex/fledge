@@ -17,18 +17,19 @@ import os, platform, re, shutil, statistics, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 from marks import LEGEND, TOL, mark_row  # noqa: E402
+import langs  # noqa: E402  C#, Java, Kotlin, Go, Swift, Zig: built by bench/langs.py
 import native  # noqa: E402
 
 FLEDGE = os.path.realpath(os.path.join(HERE, "..", "..", "target", "release", "fledge"))
 # "fledge --release no-asm": the same release program with FLEDGE_NO_ASM=1, so without the hand-written vector code
 # (src/runtime.c "simd"); only for modules that use it (main(..., asm=True)).
 NOASM = "fledge --release no-asm"
-COMPILED = ["fledge --release", NOASM, "fledge", "rust", "c"]
+COMPILED = ["fledge --release", NOASM, "fledge", "rust", "c", *langs.COLS]
 # --min: the best run instead of the median, for a busy machine
 STAT, STAT_NAME = (min, "best") if "--min" in sys.argv[1:] else (statistics.median, "median")
 INTERP = ["fledge interp", "fledge run", "python", "php", "node", "lua", "luajit", "ruby"]
 SOURCE = {"fledge --release": "fdg", NOASM: "fdg", "fledge": "fdg", "fledge interp": "fdg", "fledge run": "fdg", "rust": "rs", "c": "c",
-          "python": "py", "php": "php", "node": "js", "lua": "lua", "luajit": "lua", "ruby": "rb"}
+          **{c: langs.EXT[c] for c in langs.COLS}, "python": "py", "php": "php", "node": "js", "lua": "lua", "luajit": "lua", "ruby": "rb"}
 TOOL = {"python": [sys.executable, "-I"], "php": ["php"], "node": ["node", "--no-warnings"], "lua": ["lua"],
         "luajit": ["luajit"], "ruby": ["ruby"]}
 BREW = ["/opt/homebrew/opt/libpq/lib/pkgconfig", "/opt/homebrew/opt/libzip/lib/pkgconfig", "/opt/homebrew/opt/libsodium/lib/pkgconfig",
@@ -107,14 +108,24 @@ def noise(v):
     return (q[2] - q[0]) / m if m else 0
 
 
-def workload(d, tmp, data, rust, w, runs, asm=False):
+def workload(d, tmp, data, rust, w, runs, asm=False, lang_opts=None):
     cmds, size, src = {}, {}, {}
     p = os.path.join(d, w)
+    have = langs.available()
     for col in COMPILED + INTERP:
         f = f"{p}.{SOURCE[col]}"
         if not os.path.exists(f) or (col in TOOL and not shutil.which(TOOL[col][0])):
             continue
-        if col == "fledge --release" or col == "fledge":
+        if col in langs.COLS:
+            if col not in have:
+                continue
+            try:  # lang_opts: extra arguments of langs.build, such as the C libraries of Zig
+                b = langs.build(col, f, os.path.join(tmp, f"{w}-{col.replace(' ', '').replace('#', 'sharp')}"), **(lang_opts or {}))
+            except RuntimeError as e:
+                print(f"{w}: {col} not built: {str(e)[-500:]}", file=sys.stderr)
+                continue
+            cmds[col], size[col] = [*b.cmd, data], b.size
+        elif col == "fledge --release" or col == "fledge":
             x = os.path.join(tmp, f"{w}-{col.replace(' ', '').replace('-', '')}")
             sh([FLEDGE, "build", *(["--release"] if col == "fledge --release" else []), f, "-o", x])
             cmds[col], size[col] = [x, data], os.path.getsize(x)
@@ -179,11 +190,13 @@ def tables(module, rows, runs, notes):
     one("memory", "Compiled: peak memory, MB", " MB", COMPILED, lambda r, c: r["mb"].get(c), g3)
     one("interp-memory", "Interpreters: peak memory, MB", " MB", INTERP, lambda r, c: r["mb"].get(c), g3)
     one("size", "Compiled: size of the program, KB", " KB", COMPILED, lambda r, c: r["size"][c] / 1024 if c in r["size"] else None, lambda v: f"{v:.0f}")
-    langs = ["fledge --release", "rust", "c", "python", "php", "node", "lua", "ruby"]
+    # C# and C# AOT share one source
+    names = ["fledge --release", "rust", "c", *[c for c in langs.COLS if c != "C# AOT"], "python", "php", "node", "lua", "ruby"]
     name = lambda c: "fledge" if c == "fledge --release" else c
     tok = lambda r, c: r["src"][c][1] if c in r["src"] else None
     lin = lambda r, c: r["src"][c][0] if c in r["src"] else None
-    for kind, cols in (("Compiled", langs[:3]), ("Interpreters", ["fledge --release"] + langs[3:])):
+    ncomp = 3 + len(langs.COLS) - 1
+    for kind, cols in (("Compiled", names[:ncomp]), ("Interpreters", ["fledge --release"] + names[ncomp:])):
         k = "compiled" if kind == "Compiled" else "interp"
         one(f"{k}-tokens", f"{kind}: source tokens", "", cols, tok, str, label=name)
         one(f"{k}-lines", f"{kind}: source lines", "", cols, lin, str, label=name)
@@ -197,7 +210,7 @@ def machine():
     return f"{platform.machine()} {platform.system()}"
 
 
-def main(folder, module, notes="", asm=False):
+def main(folder, module, notes="", asm=False, lang_opts=None):
     args = sys.argv[1:]
     runs = int(next((a for a in args if a.isdigit()), 5))
     tmp = tempfile.mkdtemp()
@@ -212,7 +225,7 @@ def main(folder, module, notes="", asm=False):
         if shutil.which("cargo") and os.path.exists(os.path.join(folder, "rust", "Cargo.toml")):
             sh(["cargo", "build", "--release", "-q", "--target-dir", rust], cwd=os.path.join(folder, "rust"), env=env_pkg())
         for w in sorted({f[:-4] for f in os.listdir(folder) if f.endswith(".fdg")}):
-            rows.append(workload(folder, tmp, data, rust, w, runs, asm))
+            rows.append(workload(folder, tmp, data, rust, w, runs, asm, lang_opts))
     finally:
         if os.path.exists(os.path.join(folder, "stop.py")):
             subprocess.run([sys.executable, os.path.join(folder, "stop.py"), data])

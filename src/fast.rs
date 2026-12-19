@@ -352,8 +352,9 @@ impl Look<'_> {
                 for (f, caps) in cls {
                     self.calls.push(f);
                     i = i.and((self.known)(f));
+                    // what a part stores is in memory that goes to the arena of this thread, the one of the round
                     let older = |k: &usize| caps.get(*k).and_then(var).is_none_or(|v| !self.own.contains(&v));
-                    i.keeps |= !self.free && self.stores.get(f).is_some_and(|s| s.iter().any(older));
+                    i.keeps |= self.stores.get(f).is_some_and(|s| s.iter().any(older));
                 }
                 // parts on other threads leave their memory to this one
                 i.makes = true;
@@ -370,8 +371,9 @@ impl Look<'_> {
         i
     }
 }
-/// The captured values that the function of parallel code f stores into, by their index in the closure.
-fn cap_stores(f: &Func) -> Vec<usize> {
+/// The captured values that the function of parallel code f stores into something that points to memory, by their index
+/// in the closure.
+fn cap_stores(f: &Func, values: &Vals) -> Vec<usize> {
     if !f.name.ends_with(" parallel for") && !f.name.ends_with(" parallel line") {
         return vec![];
     }
@@ -384,27 +386,27 @@ fn cap_stores(f: &Func) -> Vec<usize> {
             _ => None,
         }
     }
-    fn walk(b: &[Stmt], f: &Func, v: &mut Vec<usize>) {
+    fn walk(b: &[Stmt], f: &Func, v: &mut Vec<usize>, values: &Vals) {
         for s in b {
             match &s.k {
                 SK::Assign(l, _, _) => {
-                    if let Some(off) = root(l, f).filter(|_| !scalar(&l.ty) || matches!(l.k, EK::Index(ref x, _) if matches!(x.ty, Ty::Map(..)))) {
+                    if let Some(off) = root(l, f).filter(|_| !plain(&l.ty, values) || matches!(l.k, EK::Index(ref x, _) if matches!(x.ty, Ty::Map(..)))) {
                         if let Some(k) = f.env.off.iter().position(|o| *o == off) {
                             v.push(k);
                         }
                     }
                 }
                 SK::If(_, x, y) => {
-                    walk(x, f, v);
-                    walk(y, f, v);
+                    walk(x, f, v, values);
+                    walk(y, f, v, values);
                 }
-                SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => walk(x, f, v),
-                SK::Match(m) => m.arms.iter().for_each(|a| walk(&a.body, f, v)),
+                SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => walk(x, f, v, values),
+                SK::Match(m) => m.arms.iter().for_each(|a| walk(&a.body, f, v, values)),
                 _ => {}
             }
         }
     }
-    walk(&f.body, f, &mut v);
+    walk(&f.body, f, &mut v, values);
     v
 }
 /// A block that ends in the stop of a false contract.
@@ -440,7 +442,7 @@ impl Facts {
         let n = p.funcs.len();
         let mut calls = vec![vec![]; n];
         let mut funcs: Vec<Info> = vec![];
-        let stores: Vec<Vec<usize>> = p.funcs.iter().map(cap_stores).collect();
+        let stores: Vec<Vec<usize>> = p.funcs.iter().map(|f| cap_stores(f, &values)).collect();
         for (i, f) in p.funcs.iter().enumerate() {
             let (mut own, mut bad) = (HashSet::new(), HashSet::new());
             own_data(&f.body, &mut own, &mut bad);
