@@ -1,0 +1,68 @@
+// The Metal demo in a window: an AppKit app with an MTKView whose delegate is a class written here.
+//   fledge shader shaders.fdg --target msl -o shaders.metal
+//   fledge run triangle.fdg            (close the window to quit; `--frames 120` quits after 120 frames)
+use objc
+use apple
+use c
+use gpu
+
+struct State {
+	g: gpu.Gpu
+	frames: int
+	limit: int
+	app: ptr
+	squares: f32
+}
+
+fn draw(st: State, view: ptr) {
+	let pool = objc.pool()
+	let pass = apple.currentRenderPassDescriptor(view)
+	let drawable = apple.currentDrawable(view)
+	if !c.is_null(pass)&&!c.is_null(drawable) {
+		let cb = apple.commandBuffer(st.g.queue)
+		gpu.encode_triangle(st.g, cb, pass)
+		apple.presentDrawable(cb, drawable)
+		apple.commit(cb)
+	}
+	objc.drain(pool)
+	st.frames += 1
+	if st.limit>0&&st.frames>=st.limit {
+		print($"{st.frames} frames, squares[9] = {st.squares}")
+		apple.terminate(st.app, c.null())
+	}
+}
+
+fn main() {
+	let pool = objc.pool()
+	let g = gpu.open("shaders.metal")?
+	let a = args()
+	var limit = 0
+	if len(a)==2&&a[0]=="--frames" {
+		limit = int(a[1])
+	}
+	let app = apple.NSApplication_sharedApplication()
+	apple.setActivationPolicy(app, apple.NSApplicationActivationPolicyRegular)
+	let st = State { g: g, frames: 0, limit: limit, app: app, squares: gpu.compute_squares(g, 10, 1)[9] }
+
+	// the delegate of the view: a class of our own whose methods are the functions below
+	let k = objc.subclass("NSObject", "FledgeDemoDelegate", ["MTKViewDelegate", "NSApplicationDelegate"])?
+	apple.MTKViewDelegate_drawInMTKView(k, (self, view) => draw(st, view))
+	apple.MTKViewDelegate_mtkView_drawableSizeWillChange(k, (self, view, w, h) => print($"size {w} x {h}"))
+	apple.NSApplicationDelegate_applicationShouldTerminateAfterLastWindowClosed(k, (self, sender) => true)
+	objc.register(k)
+	let delegate = objc.new("FledgeDemoDelegate")
+
+	let rect = apple.CGRect { origin: apple.CGPoint { x: 200.0, y: 200.0 }, size: apple.CGSize { width: 640.0, height: 480.0 } }
+	let style = apple.NSWindowStyleMaskTitled|apple.NSWindowStyleMaskClosable|apple.NSWindowStyleMaskResizable
+	let win = apple.initWithContentRect_styleMask_backing_defer(objc.send(objc.cls("NSWindow"), "alloc"), rect, style, apple.NSBackingStoreBuffered, false)
+	apple.setTitle(win, objc.nsstr("Fledge + Metal"))
+	let view = apple.initWithFrame_device(objc.send(objc.cls("MTKView"), "alloc"), rect, g.device)
+	apple.setColorPixelFormat(view, apple.MTLPixelFormatBGRA8Unorm)
+	apple.setDelegate(view, delegate)
+	apple.setContentView(win, view)
+	apple.makeKeyAndOrderFront(win, c.null())
+	apple.setDelegate(app, delegate)
+	apple.activateIgnoringOtherApps(app, true)
+	apple.run(app)
+	objc.drain(pool)
+}

@@ -1,4 +1,6 @@
 // A cube texture with mip levels, sample_level, and gather of a texture2d.
+// GLSL ES combines a texture with its sampler, so t with two samplers is not there:
+// not in GLSL ES: look
 @compute(16)
 fn look(@builtin(global_invocation_id) id: uvec3, env: texturecube, smp: sampler, t: texture2d, near: sampler, out: [vec4]) {
 	let i = int(id.x)

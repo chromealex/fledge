@@ -33,8 +33,9 @@ test "total adds prices" {
 - **Sized numbers.** `int` has 32 bits and stops on overflow instead of giving a wrong result; `long`, `u64`, `i128` and `u128` are there for more, and arrays and structs can store `u8` to `f32`.
 - **Two backends.** Cranelift for instant runs and tests, C through clang or gcc for optimised builds.
 - **Programs of several files.** `fledge outline` prints the headers of a file, so an agent can use it without reading all of it.
-- **Standard modules and C.** `use NAME` gives a module built into the compiler, `fledge spec NAME` its page. `extern fn` calls C libraries directly (`fledge spec c`); see std/README.md for adding a module.
+- **Standard modules and C.** `use NAME` gives a module built into the compiler, `fledge spec NAME` its page. `extern fn` calls C libraries directly (`fledge spec c`); see std/README.md for adding a module. Windows COM APIs (Direct3D 12, DXGI) through bindings that `fledge bind` writes from Microsoft's metadata (spec/bind.md, examples/d3d12; experimental).
 - **Tests are part of the language.** A failed `assert` reports both values.
+- **A skill for agents.** skills/fledge/SKILL.md follows the Agent Skills format: copy the folder into your agent's skills to give it the loop of check, fix and test, and the rules for Fledge code.
 
 ## Install
 
@@ -206,16 +207,16 @@ Size of the built program in KB, same builds:
 
 | | Fledge release | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt | Zero |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fib(42) | 181 | 164 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.7** | 🟢 **32.7** | 52.6 |
-| sieve, 50M | 164 | 164 | 🔴 460 | 🟢 **32.7** | 35.4 | 🟢 **32.8** | 🟢 **32.9** | – |
-| matrix multiply, 800x800 | 180 | 164 | 🔴 460 | 🟢 **32.7** | 35.3 | 🟢 **32.9** | 🟢 **32.9** | – |
-| n-body, 5M steps | 180 | 164 | 🔴 460 | 🟢 **32.6** | 35.2 | 49 | 49 | – |
-| collatz, 5M | 164 | 164 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.8** | 🟢 **32.7** | 52.5 |
-| words | 181 | 164 | 🔴 479 | 🟢 **33** | 39 | – | – | – |
-| trees | 184 | 164 | 🔴 460 | 🟢 **32.8** | 35.4 | – | – | – |
-| sort | 197 | 164 | 🔴 480 | 🟢 **32.9** | 37.5 | – | – | – |
-| text | 181 | 164 | 🔴 477 | 🟢 **32.9** | 37.7 | – | – | – |
-| pipeline | 180 | 164 | 🔴 460 | 🟢 **32.7** | 35.4 | – | – | – |
+| fib(42) | 52 | 51 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.7** | 🟢 **32.7** | 52.6 |
+| sieve, 50M | 52 | 52 | 🔴 460 | 🟢 **32.7** | 35.4 | 🟢 **32.8** | 🟢 **32.9** | – |
+| matrix multiply, 800x800 | 52 | 52 | 🔴 460 | 🟢 **32.7** | 35.3 | 🟢 **32.9** | 🟢 **32.9** | – |
+| n-body, 5M steps | 52 | 52 | 🔴 460 | 🟢 **32.6** | 35.2 | 49 | 49 | – |
+| collatz, 5M | 51 | 51 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.8** | 🟢 **32.7** | 52.5 |
+| words | 69 | 71 | 🔴 479 | 🟢 **33** | 39 | – | – | – |
+| trees | 72 | 53 | 🔴 460 | 🟢 **32.8** | 35.4 | – | – | – |
+| sort | 70 | 70 | 🔴 480 | 🟢 **32.9** | 37.5 | – | – | – |
+| text | 69 | 70 | 🔴 477 | 🟢 **32.9** | 37.7 | – | – | – |
+| pipeline | 53 | 52 | 🔴 460 | 🟢 **32.7** | 35.4 | – | – | – |
 
 n-body was 0.166 s in release builds before two changes: struct literals of one array literal now share one block, and a loop keeps the fields it changes of one struct in C locals, after checking that no other variable holds the same struct (see src/cache.rs).
 Fledge fast (`fledge build` without `--release`) has no unrolling or vector instructions, so matmul and fib stay behind there.
@@ -242,6 +243,8 @@ Size of the source code in tokens, without comments, Fledge as `fledge fmt` writ
 | trees | 🟢 **193** | 221 | 🔴 317 | 267 | – | – |
 | words | 🟢 **233** | 303 | 🔴 889 | 410 | – | – |
 | **total** | 🟢 **2174** | 2549 | 🔴 3875 | 3072 | – | – |
+
+[Rattle](https://github.com/anthropics/rattle) takes ordinary Rust files, so its tokens and lines for these programs would equal Rust's; not compiled with Rattle yet (`bench/rattle`).
 
 Ten small programs do not describe a language; treat these numbers as a first look.
 

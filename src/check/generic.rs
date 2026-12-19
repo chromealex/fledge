@@ -108,11 +108,11 @@ impl<'a> Checker<'a> {
                 self.err("FDG0004", p.sp, format!("`{}` is a type; name type parameters T, U, K, V", p.name));
             }
             for (c, sp) in &p.cons {
-                if CONS.iter().any(|x| x.0 == c) {
+                if CONS.iter().any(|x| x.0 == c) || super::iface::find(self.files, &self.ifs.list, self.at, c).is_some() {
                     continue;
                 }
                 let all: Vec<String> = CONS.iter().map(|x| format!("{} ({})", x.0, x.2)).collect();
-                let mut d = Diag::new("FDG0005", *sp, format!("unknown constraint `{c}`; there are {}", all.join(", ")));
+                let mut d = Diag::new("FDG0005", *sp, format!("unknown constraint `{c}`; there are {}, and the interfaces of the program", all.join(", ")));
                 let low = c.to_lowercase();
                 if let Some(x) = nearest(&low, CONS.iter().map(|x| x.0)).filter(|x| misspelt(&low, x)) {
                     d = d.fix(sp.s, sp.e, x);
@@ -123,7 +123,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Run `f` in the file `home` with the type parameters `env`.
-    fn within<R>(&mut self, home: usize, env: Vec<(String, Ty)>, f: impl FnOnce(&mut Self) -> R) -> R {
+    pub(super) fn within<R>(&mut self, home: usize, env: Vec<(String, Ty)>, f: impl FnOnce(&mut Self) -> R) -> R {
         let (at, old) = (self.at, std::mem::replace(&mut self.tenv, env));
         self.enter_file(home);
         let r = f(self);
@@ -229,12 +229,30 @@ impl<'a> Checker<'a> {
                 self.errs.push(d);
                 return false;
             }
+            for &i in &p.ifs {
+                if !self.implements(t, i) {
+                    let iname = self.iface_name(i);
+                    let mut m = format!("`{}` of `{n}` must implement {iname}; {} does not", p.name, self.name(t));
+                    let mut d = Diag::new("FDG0016", sp, String::new());
+                    if let Ty::Param(k, _) = t {
+                        let want = TParam { ifs: vec![i], cons: vec![(iname.clone(), sp)], ..TParam::default() };
+                        let (at, text) = self.add_cons(*k, &want);
+                        m += &format!("; add the constraint: {}", text.trim_start_matches([':', ' ']));
+                        d = d.fix(at, at, text);
+                    } else {
+                        m += &format!(": add impl {iname} for {} {{ ... }}", self.name(t));
+                    }
+                    d.msg = m;
+                    self.errs.push(d);
+                    return false;
+                }
+            }
         }
         true
     }
     /// Where and what to write so that the type parameter `i` of the function being checked gets the constraints
     /// of `want`.
-    fn add_cons(&self, i: usize, want: &TParam) -> (usize, String) {
+    pub(super) fn add_cons(&self, i: usize, want: &TParam) -> (usize, String) {
         let p = &self.tps[i];
         let new: Vec<&str> = want.cons.iter().map(|c| c.0.as_str()).filter(|c| !p.cons.iter().any(|x| x.0 == *c)).collect();
         match p.cons.last() {
@@ -250,7 +268,7 @@ impl<'a> Checker<'a> {
         if have & b == b {
             return true;
         }
-        let want = TParam { name: String::new(), sp, cons: vec![(c.into(), sp)] };
+        let want = TParam { name: String::new(), sp, cons: vec![(c.into(), sp)], ifs: vec![] };
         let (at, text) = self.add_cons(i, &want);
         let p = &self.tps[i];
         let m = format!("{what} needs `{}` to be {c} ({desc}); add the constraint: {}{}", p.name, p.name, if p.cons.is_empty() { text.clone() } else { format!(": ... {}", text.trim_start()) });
@@ -301,12 +319,16 @@ impl<'a> Checker<'a> {
         let home = self.files.at(s.sp.s);
         let idx = self.structs.len();
         let shown: Vec<String> = args.iter().map(|t| self.name(t)).collect();
-        self.structs.push((format!("{}[{}]", s.name, shown.join(", ")), vec![]));
+        self.structs.push((format!("{}[{}]", s.name, shown.join(", ")), vec![], s.by_value));
         self.homes.0.push(home);
         self.sinst.push(Inst { t, args: args.clone(), idx, ps: vec![], ret: Ty::Void, depth: 0 });
         self.sdepth += 1;
-        let fields = self.within(home, Self::env(tps, &args), |c| s.fields.iter().map(|(n, _, te)| (n.clone(), c.stored(te))).collect());
+        let fields: Vec<(String, Ty)> = self.within(home, Self::env(tps, &args), |c| s.fields.iter().map(|(n, _, te)| (n.clone(), c.stored(te))).collect());
         self.sdepth -= 1;
+        if s.by_value {
+            let name = self.structs[idx].0.clone();
+            self.value_fields(&name, &fields, &vec![sp; fields.len()]);
+        }
         self.structs[idx].1 = fields;
         Ty::Struct(idx)
     }
@@ -316,7 +338,7 @@ impl<'a> Checker<'a> {
         let tys: Vec<Ty> = args.iter().map(|t| self.stored(t)).collect();
         if let Some(k) = handle_kind(n).filter(|_| !self.gstructs.contains_key(n)) {
             // task[T], chan[T], mutex[T]: spec/concurrency.md
-            if tys.len() != 1 || k == ATOMIC {
+            if tys.len() != 1 || matches!(k, ATOMIC | ATOMICS | GRAPH) {
                 self.err("FDG0016", sp, format!("`{n}` takes one type: {n}[int]"));
                 return Ty::Err;
             }
@@ -533,44 +555,73 @@ impl<'a> Checker<'a> {
 
     /// After the functions of the program: check each generic for itself, then the instances, which may make
     /// more of them; add them to the program.
+    /// Runs `f` and then undoes what it made: instances, enums of `T?`, warnings, needs and the state of the
+    /// function being checked. Gives the errors it found. The same as running `f` on a clone of the checker,
+    /// without copying all of it (which made checking a program with many generics quadratic).
+    fn aside(&mut self, f: impl FnOnce(&mut Self)) -> Vec<Diag> {
+        use std::mem::take;
+        let lens = (self.structs.len(), self.homes.0.len(), self.homes.1.len(), self.enums.len(), self.wraps.len(), self.finst.len(), self.sinst.len(), self.needs.len(), self.warns.len());
+        let errs = take(&mut self.errs);
+        let at = self.at;
+        let state = (take(&mut self.locals), take(&mut self.unwrapped), take(&mut self.ranges), take(&mut self.narrowed), take(&mut self.scopes), take(&mut self.tenv), take(&mut self.tps), self.ret.clone());
+        let flags = (self.loops, self.in_main, self.top, self.funs, self.fence, self.depth, self.sdepth, self.grow, self.f32_at);
+        f(self);
+        let new = std::mem::replace(&mut self.errs, errs);
+        self.structs.truncate(lens.0);
+        self.homes.0.truncate(lens.1);
+        self.homes.1.truncate(lens.2);
+        self.enums.truncate(lens.3);
+        self.wraps.truncate(lens.4);
+        self.finst.truncate(lens.5);
+        self.sinst.truncate(lens.6);
+        self.needs.truncate(lens.7);
+        self.warns.truncate(lens.8);
+        (self.locals, self.unwrapped, self.ranges, self.narrowed, self.scopes, self.tenv, self.tps, self.ret) = state;
+        (self.loops, self.in_main, self.top, self.funs, self.fence, self.depth, self.sdepth, self.grow, self.f32_at) = flags;
+        self.enter_file(at);
+        new
+    }
+
     pub(super) fn generics(&mut self, p: &mut Prog, nstructs: usize) {
         let g = self.gen.clone();
         // each generic function, with its type parameters as types of their own (Ty::Param)
         let mut bad = HashSet::new();
         for (t, (tps, f)) in g.funcs.iter().enumerate() {
-            let mut c = self.clone();
-            c.errs = vec![];
-            c.enter(f.sp);
-            c.tps = tps.clone();
-            c.tenv = tps.iter().enumerate().map(|(i, p)| (p.name.clone(), Ty::Param(i, bits(p)))).collect();
-            let mut f = f.clone();
-            let ps: Vec<Ty> = f.params.iter().map(|x| c.ty(&x.2)).collect();
-            f.ret_ty = f.ret.as_ref().map_or(Ty::Void, |r| c.ty(r));
-            f.nparams = ps.len();
-            f.locals = ps;
-            c.func(&mut f);
-            if !c.errs.is_empty() {
+            let mut errs = self.aside(|c| {
+                c.enter(f.sp);
+                c.tps = tps.clone();
+                c.tenv = tps.iter().enumerate().map(|(i, p)| (p.name.clone(), Ty::Param(i, bits(p)))).collect();
+                let mut f = f.clone();
+                let ps: Vec<Ty> = f.params.iter().map(|x| c.ty(&x.2)).collect();
+                f.ret_ty = f.ret.as_ref().map_or(Ty::Void, |r| c.ty(r));
+                f.nparams = ps.len();
+                f.locals = ps;
+                c.func(&mut f);
+            });
+            if !errs.is_empty() {
                 bad.insert(t);
             }
-            self.errs.append(&mut c.errs);
-            if let (Some(u), Some(mine)) = (&mut self.used, c.used) {
-                u.extend(mine.into_iter().skip(u.len()));
-            }
+            self.errs.append(&mut errs);
         }
         for (tps, s) in g.structs.iter() {
-            let mut c = self.clone();
-            c.errs = vec![];
-            c.enter(s.sp);
-            c.tps = tps.clone();
-            c.tenv = tps.iter().enumerate().map(|(i, p)| (p.name.clone(), Ty::Param(i, bits(p)))).collect();
-            let mut seen = HashSet::new();
-            for (n, sp, te) in &s.fields {
-                c.stored(te);
-                if !seen.insert(n) {
-                    c.err("FDG0004", *sp, format!("field `{n}` is already defined"));
+            // uses of names in the fields count in the instances only
+            let used = self.used.as_ref().map(|u| u.len());
+            let mut errs = self.aside(|c| {
+                c.enter(s.sp);
+                c.tps = tps.clone();
+                c.tenv = tps.iter().enumerate().map(|(i, p)| (p.name.clone(), Ty::Param(i, bits(p)))).collect();
+                let mut seen = HashSet::new();
+                for (n, sp, te) in &s.fields {
+                    c.stored(te);
+                    if !seen.insert(n) {
+                        c.err("FDG0004", *sp, format!("field `{n}` is already defined"));
+                    }
                 }
+            });
+            if let (Some(u), Some(n)) = (&mut self.used, used) {
+                u.truncate(n);
             }
-            self.errs.append(&mut c.errs);
+            self.errs.append(&mut errs);
         }
         // the instances of generic functions, which may need more instances
         let mut k = 0;
@@ -607,8 +658,8 @@ impl<'a> Checker<'a> {
             let si = self.sinst.iter().find(|x| x.idx == i).unwrap();
             let s = &g.structs[si.t].1;
             let tys: Vec<Ty> = self.structs[i].1.iter().map(|f| f.1.clone()).collect();
-            let at = Layout::new(&tys, 0);
-            p.structs.push(Struct { name: format!("{}__{i}", s.name), sp: s.sp, fields: s.fields.clone(), tys, at, value: false, vat: Layout::default() });
+            let at = if s.c { Layout::c(&tys) } else { Layout::new(&tys, 0) };
+            p.structs.push(Struct { name: format!("{}__{i}", s.name), sp: s.sp, fields: s.fields.clone(), tys, at, value: false, vat: Layout::default(), by_value: s.by_value, c: s.c });
         }
     }
 }

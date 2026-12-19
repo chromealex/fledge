@@ -225,7 +225,9 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
                             }
                             _ => {
                                 let m = "unknown escape; allowed: \\n \\t \\r \\0 \\\" \\\\. A @\"...\" string, as for a regex or a path, has no escapes";
-                                let d = Diag::new("FDG0001", Span { s: i, e: i + 2, line }, m);
+                                // the escape is the backslash and the whole character after it
+                                let e = i + 1 + src[i + 1..].chars().next().map_or(0, char::len_utf8);
+                                let d = Diag::new("FDG0001", Span { s: i, e, line }, m);
                                 return Err(match end(b, q).and_then(|e| verbatim(&src[s..e], q - s, dollar).map(|t| (e, t))) {
                                     Some((e, t)) => d.fix(s, e, t),
                                     None => d.fix(i, i, "\\"),

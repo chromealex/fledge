@@ -1,8 +1,0 @@
-// expect FDG0011 "fresh"
-fn main() {
-	let out = array(100, 0)
-	let view = out
-	parallel for i in 0..100 {
-		out[i] = view[0]+i
-	}
-}

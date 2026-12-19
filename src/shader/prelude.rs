@@ -11,6 +11,7 @@ const L: [&str; 4] = ["x", "y", "z", "w"];
 fn ft(g: &G) -> String {
     match g {
         G::V(S::U, 1) => "long".into(),
+        G::V(S::L, 1) => "i128".into(),
         g => g.name(),
     }
 }
@@ -22,25 +23,47 @@ fn lane(e: &str, g: &G, i: usize) -> String {
         format!("{e}.{}", L[i])
     }
 }
-fn lit(g: &G) -> String {
-    let n = g.lanes() as usize;
-    match g {
-        G::M(_) => format!("mat{n} {{ {} }}", (0..n).map(|i| format!("{}: {{{i}}}", L[i])).collect::<Vec<_>>().join(", ")),
-        _ => format!("{} {{ {} }}", g.name(), (0..n).map(|i| format!("{}: {{{i}}}", L[i])).collect::<Vec<_>>().join(", ")),
-    }
-}
 /// A struct literal of `g` with these lanes or columns.
 fn build(g: &G, parts: &[String]) -> String {
-    let mut s = lit(g);
-    for (i, p) in parts.iter().enumerate() {
-        s = s.replace(&format!("{{{i}}}"), p);
+    let mut s = g.name();
+    s.push_str(" { ");
+    for i in 0..g.lanes() as usize {
+        if i > 0 {
+            s.push_str(", ");
+        }
+        s.push_str(L[i]);
+        s.push_str(": ");
+        match parts.get(i) {
+            Some(p) => s.push_str(p),
+            None => s.push_str(&format!("{{{i}}}")),
+        }
     }
+    s.push_str(" }");
     s
 }
 /// `e`, a scalar of kind `from`, as kind `to`.
 fn conv(e: &str, from: S, to: S, more: &mut Vec<String>) -> String {
+    const M64: &str = "18446744073709551615";
     match (from, to) {
-        (S::F, S::F) | (S::I, S::I) | (S::U, S::U) | (S::B, S::B) => e.into(),
+        (S::F, S::F) | (S::I, S::I) | (S::U, S::U) | (S::B, S::B) | (S::L, S::L) | (S::Q, S::Q) => e.into(),
+        // i64 is an i128 on the CPU, u64 a u64
+        (S::I | S::U, S::L) => format!("i128({e})"),
+        (S::F, S::L) => format!("i128(long({e}))"),
+        (S::Q, S::L) => format!("((i128({e}) ^ 9223372036854775808) - 9223372036854775808)"),
+        (S::L | S::Q, S::I) => format!("int(((i128({e}) + 2147483648) & 4294967295) - 2147483648)"),
+        (S::L, S::U) => format!("long(i128({e}) & 4294967295)"),
+        (S::Q, S::U) => format!("long({e} & 4294967295)"),
+        (S::L | S::Q, S::F) => format!("f32({e})"),
+        (S::L, S::Q) => format!("u64(i128({e}) & {M64})"),
+        (S::I, S::Q) => format!("u64(i128({e}) & {M64})"),
+        (S::U, S::Q) => format!("u64({e})"),
+        (S::F, S::Q) => format!("u64(long({e}))"),
+        (S::L | S::Q, S::B) => format!("{e} != 0"),
+        (S::B, S::L | S::Q) => {
+            let n = format!("shader_cvt_{}_bool", G::V(to, 1).name());
+            more.push(n.clone());
+            format!("{n}({e})")
+        }
         (S::I | S::U, S::F) => format!("float({e})"),
         (S::F, S::I) => format!("int({e})"),
         (S::U, S::I) => format!("int(((({e}) + 2147483648) & 4294967295) - 2147483648)"),
@@ -63,7 +86,9 @@ fn conv(e: &str, from: S, to: S, more: &mut Vec<String>) -> String {
 }
 
 /// Source of the prelude: all types, and the functions in `need` with those they call.
-pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)>>) -> String {
+/// Without `bodies` (only the GPU backends follow) each function is only declared, with an empty body that the
+/// checker skips, and the functions that the bodies call are left out.
+pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)>>, bodies: bool) -> String {
     let mut out = String::new();
     for (p, t) in [("", "float"), ("i", "int"), ("u", "u32"), ("b", "bool")] {
         for n in 2..=4 {
@@ -76,6 +101,11 @@ pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)
         let _ = writeln!(out, "struct mat{n} {{ {} }}", fs.join(", "));
     }
     out.push_str("struct texture2d { w: int, h: int, data: [float] }\nstruct texturecube { size: int, levels: int, data: [float] }\nstruct image2d { w: int, h: int, data: [float] }\nstruct sampler { linear: bool, repeat: bool }\n");
+    out.push_str("struct texture2d_array { w: int, h: int, n: int, data: [float] }\nstruct texture3d { w: int, h: int, d: int, data: [float] }\nstruct depth2d { w: int, h: int, data: [float] }\nstruct depth2d_array { w: int, h: int, n: int, data: [float] }\nstruct sampler_cmp { linear: bool }\n");
+    for (n, fs) in INDIRECT {
+        let fs: Vec<String> = fs.iter().map(|(f, t)| format!("{f}: {t}")).collect();
+        let _ = writeln!(out, "struct {n} {{ {} }}", fs.join(", "));
+    }
     let mut todo: Vec<String> = need.iter().cloned().collect();
     let mut done = BTreeSet::new();
     while let Some(n) = todo.pop() {
@@ -83,15 +113,38 @@ pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)
             continue;
         }
         let mut more = vec![];
-        out.push_str(&func(&n, &mut more, structs));
+        let f = func(&n, &mut more, structs);
+        match f.find('{') {
+            // the signature: all up to the `{` of the body (types have no braces)
+            Some(i) if !bodies => {
+                out.push_str(&f[..i]);
+                out.push_str("{}");
+            }
+            // with the body, or an `extern fn` of C, which has none
+            _ => {
+                out.push_str(&f);
+                todo.extend(more);
+            }
+        }
         out.push('\n');
-        todo.extend(more);
     }
     out
 }
 
+/// The types named by `parts`; a type may have a `_` in its name (texture2d_array).
 fn tys(parts: &[&str]) -> Vec<G> {
-    parts.iter().map(|p| G::builtin(p).unwrap_or_else(|| panic!("shader prelude: no type {p}"))).collect()
+    let mut out = vec![];
+    let mut i = 0;
+    while i < parts.len() {
+        if let Some(g) = parts.get(i + 1).and_then(|q| G::builtin(&format!("{}_{q}", parts[i]))) {
+            out.push(g);
+            i += 2;
+            continue;
+        }
+        out.push(G::builtin(parts[i]).unwrap_or_else(|| panic!("shader prelude: no type {}", parts[i])));
+        i += 1;
+    }
+    out
 }
 
 fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(String, G)>>) -> String {
@@ -106,13 +159,18 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
         format!("fn {name}({}){}", ps.join(", "), if *r == G::Void { String::new() } else { format!(" -> {}", ft(r)) })
     };
     let args = |n: usize| -> Vec<String> { (0..n).map(|i| ["a", "b", "c", "d"].get(i).map_or(format!("a{i}"), |s| s.to_string())).collect() };
+    if parts[0] == "tex" {
+        if let Some(t) = tex_more(name, &parts, more) {
+            return t;
+        }
+    }
     match parts[0] {
         "u32" => "fn shader_u32(a: long) -> long { return a & 4294967295 }".into(),
         "cvt" => {
             let (to, from) = (G::builtin(parts[1]).unwrap(), G::builtin(parts[2]).unwrap());
             let body = match (to.kind().unwrap(), from.kind().unwrap()) {
                 (S::U, S::F) => "return long(a) & 4294967295".to_string(),
-                (S::U, _) => "return long(a) & 4294967295".into(),
+                (S::U, S::I | S::U) => "return long(a) & 4294967295".into(),
                 (S::F, S::B) => "if a { return 1.0 }\n    return 0.0".into(),
                 (_, S::B) => "if a { return 1 }\n    return 0".into(),
                 (t, f) => format!("return {}", conv("a", f, t, more)),
@@ -310,15 +368,39 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
         }
         "fn" => builtin(name, parts[1], &tys(&parts[2..]), more),
         "mk" => match parts[1] {
-            "texture2d" => "fn shader_mk_texture2d(w: int, h: int, data: [float]) -> texture2d {\n    return texture2d { w: w, h: h, data: data }\n}".into(),
             "texturecube" => "fn shader_mk_texturecube(size: int, levels: int, data: [float]) -> texturecube {\n    return texturecube { size: size, levels: levels, data: data }\n}".into(),
             "image2d" => "fn shader_mk_image2d(w: int, h: int) -> image2d {\n    return image2d { w: w, h: h, data: array(w * h * 4, 0.0) }\n}".into(),
+            "texture2d" if parts.get(2) == Some(&"array") => "fn shader_mk_texture2d_array(w: int, h: int, n: int, data: [float]) -> texture2d_array {\n    return texture2d_array { w: w, h: h, n: n, data: data }\n}".into(),
+            "texture2d" => "fn shader_mk_texture2d(w: int, h: int, data: [float]) -> texture2d {\n    return texture2d { w: w, h: h, data: data }\n}".into(),
+            "texture3d" => "fn shader_mk_texture3d(w: int, h: int, d: int, data: [float]) -> texture3d {\n    return texture3d { w: w, h: h, d: d, data: data }\n}".into(),
+            "depth2d" if parts.get(2) == Some(&"array") => "fn shader_mk_depth2d_array(w: int, h: int, n: int, data: [float]) -> depth2d_array {\n    return depth2d_array { w: w, h: h, n: n, data: data }\n}".into(),
+            "depth2d" => "fn shader_mk_depth2d(w: int, h: int, data: [float]) -> depth2d {\n    return depth2d { w: w, h: h, data: data }\n}".into(),
+            "sampler" if parts.get(2) == Some(&"cmp") => "fn shader_mk_sampler_cmp(linear: bool) -> sampler_cmp {\n    return sampler_cmp { linear: linear }\n}".into(),
             _ => "fn shader_mk_sampler(linear: bool, repeat: bool) -> sampler {\n    return sampler { linear: linear, repeat: repeat }\n}".into(),
         },
         "x" => intrinsic(name, parts[1], &tys(&parts[2..]), more),
         "cubelevel" => {
             more.push("shader_fn_mix_vec4_vec4_float".into());
             format!("{CUBE_LEVEL}")
+        }
+        "hr" => HALF_R.into(),
+        "i64" => "fn shader_i64(a: i128) -> i128 {\n    return ((a + 9223372036854775808) & 18446744073709551615) - 9223372036854775808\n}".into(),
+        "rd" => "fn shader_rd_i64(a: long) -> i128 {\n    return i128(a)\n}".into(),
+        "wr" => "fn shader_wr_i64(a: i128) -> long {\n    return long(a)\n}".into(),
+        "px" => "fn shader_px(d: [float], i: int) -> vec4 {\n    return vec4 { x: d[i], y: d[i + 1], z: d[i + 2], w: d[i + 3] }\n}".into(),
+        "wrap" => "fn shader_wrap(x: int, n: int, rep: bool) -> int {\n    if rep {\n        return (x % n + n) % n\n    }\n    return min(max(x, 0), n - 1)\n}".into(),
+        "le" => "fn shader_le(r: float, d: float) -> float {\n    if r <= d {\n        return 1.0\n    }\n    return 0.0\n}".into(),
+        "h" => {
+            more.push("shader_hr".into());
+            HALF.into()
+        }
+        "s2d" => {
+            more.extend(["shader_px", "shader_wrap", "shader_fn_mix_vec4_vec4_float"].map(String::from));
+            S2D.into()
+        }
+        "c2d" => {
+            more.push("shader_le".into());
+            C2D.into()
         }
         "tex" if parts[2] == "texturecube" => {
             more.push("shader_x_lod_texturecube_sampler_vec3_float".into());
@@ -377,6 +459,222 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
         _ => panic!("shader prelude: unknown function {name}"),
     }
 }
+
+/// Functions of the texture types that came after texture2d and texturecube: `parts` of `name` are tex,
+/// the function, then the type (with a `_` in some names) and the format of an image.
+fn tex_more(name: &str, parts: &[&str], more: &mut Vec<String>) -> Option<String> {
+    let f = parts[1];
+    let rest = parts[2..].join("_");
+    let (t, fmt) = match G::builtin(&rest) {
+        Some(t) => (t, "rgba32float"),
+        None => (G::builtin(parts[2])?, *parts.get(3)?),
+    };
+    let tn = t.name();
+    Some(match (f, &t) {
+        ("sample", G::TexArr) => {
+            more.push("shader_s2d".into());
+            format!("fn {name}(t: {tn}, s: sampler, uv: vec2, l: int) -> vec4 {{\n    let k = min(max(l, 0), t.n - 1)\n    return shader_s2d(t.data, k * t.w * t.h * 4, t.w, t.h, s, uv)\n}}")
+        }
+        ("sample", G::Tex3) => {
+            more.push("shader_px".into());
+            more.push("shader_wrap".into());
+            more.push("shader_fn_mix_vec4_vec4_float".into());
+            S3D.replace("NAME", name)
+        }
+        ("cmp", G::Depth) => {
+            more.push("shader_c2d".into());
+            format!("fn {name}(t: {tn}, s: sampler_cmp, uv: vec2, r: float) -> float {{\n    return shader_c2d(t.data, 0, t.w, t.h, s.linear, uv, r)\n}}")
+        }
+        ("cmp", G::DepthArr) => {
+            more.push("shader_c2d".into());
+            format!("fn {name}(t: {tn}, s: sampler_cmp, uv: vec2, l: int, r: float) -> float {{\n    let k = min(max(l, 0), t.n - 1)\n    return shader_c2d(t.data, k * t.w * t.h, t.w, t.h, s.linear, uv, r)\n}}")
+        }
+        ("load", G::TexArr) => {
+            more.push("shader_px".into());
+            format!("fn {name}(t: {tn}, c: ivec2, l: int) -> vec4 {{\n    let x = min(max(c.x, 0), t.w - 1)\n    let y = min(max(c.y, 0), t.h - 1)\n    let k = min(max(l, 0), t.n - 1)\n    return shader_px(t.data, ((k * t.h + y) * t.w + x) * 4)\n}}")
+        }
+        ("load", G::Tex3) => {
+            more.push("shader_px".into());
+            format!("fn {name}(t: {tn}, c: ivec3) -> vec4 {{\n    let x = min(max(c.x, 0), t.w - 1)\n    let y = min(max(c.y, 0), t.h - 1)\n    let z = min(max(c.z, 0), t.d - 1)\n    return shader_px(t.data, ((z * t.h + y) * t.w + x) * 4)\n}}")
+        }
+        ("load", G::Depth) => format!("fn {name}(t: {tn}, c: ivec2) -> float {{\n    let x = min(max(c.x, 0), t.w - 1)\n    let y = min(max(c.y, 0), t.h - 1)\n    return t.data[y * t.w + x]\n}}"),
+        ("load", G::DepthArr) => format!("fn {name}(t: {tn}, c: ivec2, l: int) -> float {{\n    let x = min(max(c.x, 0), t.w - 1)\n    let y = min(max(c.y, 0), t.h - 1)\n    let k = min(max(l, 0), t.n - 1)\n    return t.data[(k * t.h + y) * t.w + x]\n}}"),
+        ("size", G::Tex3) => format!("fn {name}(t: {tn}) -> ivec3 {{\n    return ivec3 {{ x: t.w, y: t.h, z: t.d }}\n}}"),
+        ("size", G::TexArr | G::Depth | G::DepthArr) => format!("fn {name}(t: {tn}) -> ivec2 {{\n    return ivec2 {{ x: t.w, y: t.h }}\n}}"),
+        ("layers", _) => format!("fn {name}(t: {tn}) -> int {{\n    return t.n\n}}"),
+        ("store", G::Img) if fmt != "rgba32float" => {
+            let (k, q, n) = format_of(fmt);
+            if q == "h" {
+                more.push("shader_h".into());
+                more.push("shader_hr".into());
+            }
+            let vt = G::V(k, 4).name();
+            let ls: Vec<String> = (0..4)
+                .map(|i| {
+                    let x = if k == S::F { format!("v.{}", L[i]) } else { format!("float(v.{})", L[i]) };
+                    let x = match q {
+                        "h" => format!("shader_h({x})"),
+                        "unorm8" => format!("floor(min(max({x}, 0.0), 1.0) * 255.0 + 0.5) / 255.0"),
+                        "snorm8" => format!("floor(min(max({x}, -1.0), 1.0) * 127.0 + 0.5) / 127.0"),
+                        _ => x,
+                    };
+                    if i < n {
+                        x
+                    } else if i == 3 {
+                        "1.0".into()
+                    } else {
+                        "0.0".into()
+                    }
+                })
+                .collect();
+            format!(
+                "fn {name}(t: image2d, c: ivec2, v: {vt}) {{\n    if c.x < 0 || c.y < 0 || c.x >= t.w || c.y >= t.h {{\n        return\n    }}\n    let i = (c.y * t.w + c.x) * 4\n    t.data[i] = {}\n    t.data[i + 1] = {}\n    t.data[i + 2] = {}\n    t.data[i + 3] = {}\n}}",
+                ls[0], ls[1], ls[2], ls[3]
+            )
+        }
+        ("load", G::Img) if fmt != "rgba32float" => {
+            let (k, _, _) = format_of(fmt);
+            let vt = G::V(k, 4);
+            let ls: Vec<String> = (0..4).map(|i| conv(&format!("t.data[i + {i}]"), S::F, k, more)).collect();
+            format!("fn {name}(t: image2d, c: ivec2) -> {} {{\n    let x = min(max(c.x, 0), t.w - 1)\n    let y = min(max(c.y, 0), t.h - 1)\n    let i = (y * t.w + x) * 4\n    return {}\n}}", vt.name(), build(&vt, &ls))
+        }
+        _ => return None,
+    })
+}
+
+/// Kind of the lanes of an image format, how a value is rounded when stored (f32, h: f16, unorm8, snorm8), and
+/// how many lanes it keeps.
+fn format_of(f: &str) -> (S, &'static str, usize) {
+    let k = lower::FORMATS.iter().find(|x| x.0 == f).map_or(S::F, |x| x.1);
+    let n = if f.starts_with("rgba") { 4 } else if f.starts_with("rg") { 2 } else { 1 };
+    let q = if f.contains("16float") {
+        "h"
+    } else if f.contains("8unorm") {
+        "unorm8"
+    } else if f.contains("8snorm") {
+        "snorm8"
+    } else {
+        "f32"
+    };
+    (k, q, n)
+}
+
+/// A float rounded to the nearest f16, ties to even, as a GPU stores it.
+const HALF: &str = "fn shader_h(a: float) -> float {
+    return f32(shader_hr(f64(a)))
+}";
+/// The f16 nearest to `x`, ties to even, as an f64.
+const HALF_R: &str = "fn shader_hr(x: f64) -> f64 {
+    let ax = abs(x)
+    if ax != ax || ax == 0.0 {
+        return x
+    }
+    if ax >= 65520.0 {
+        if x > 0.0 {
+            return 1.0e300 * 1.0e300
+        }
+        return -1.0e300 * 1.0e300
+    }
+    var q = 5.960464477539063e-8
+    var p = 6.103515625e-5
+    while p * 2.0 <= ax {
+        p = p * 2.0
+    }
+    if ax >= 6.103515625e-5 {
+        q = p / 1024.0
+    }
+    let y = x / q
+    let fl = floor(y)
+    let d = y - fl
+    var r = fl
+    if d > 0.5 {
+        r = fl + 1.0
+    } else if d == 0.5 && fl - 2.0 * floor(fl / 2.0) != 0.0 {
+        r = fl + 1.0
+    }
+    return r * q
+}";
+
+/// A linear or nearest sample of the 2D image of `w` by `h` pixels that starts at `base` in `d`.
+const S2D: &str = "fn shader_s2d(d: [float], base: int, w: int, h: int, s: sampler, uv: vec2) -> vec4 {
+    if !s.linear {
+        let x = shader_wrap(int(floor(uv.x * float(w))), w, s.repeat)
+        let y = shader_wrap(int(floor(uv.y * float(h))), h, s.repeat)
+        return shader_px(d, base + (y * w + x) * 4)
+    }
+    let fx = uv.x * float(w) - 0.5
+    let fy = uv.y * float(h) - 0.5
+    let ax = fx - floor(fx)
+    let ay = fy - floor(fy)
+    let x0 = shader_wrap(int(floor(fx)), w, s.repeat)
+    let x1 = shader_wrap(int(floor(fx)) + 1, w, s.repeat)
+    let y0 = shader_wrap(int(floor(fy)), h, s.repeat)
+    let y1 = shader_wrap(int(floor(fy)) + 1, h, s.repeat)
+    let a = shader_px(d, base + (y0 * w + x0) * 4)
+    let b = shader_px(d, base + (y0 * w + x1) * 4)
+    let c = shader_px(d, base + (y1 * w + x0) * 4)
+    let e = shader_px(d, base + (y1 * w + x1) * 4)
+    return shader_fn_mix_vec4_vec4_float(shader_fn_mix_vec4_vec4_float(a, b, ax), shader_fn_mix_vec4_vec4_float(c, e, ax), ay)
+}";
+
+/// A trilinear or nearest sample of a texture3d.
+const S3D: &str = "fn NAME(t: texture3d, s: sampler, p: vec3) -> vec4 {
+    if !s.linear {
+        let x = shader_wrap(int(floor(p.x * float(t.w))), t.w, s.repeat)
+        let y = shader_wrap(int(floor(p.y * float(t.h))), t.h, s.repeat)
+        let z = shader_wrap(int(floor(p.z * float(t.d))), t.d, s.repeat)
+        return shader_px(t.data, ((z * t.h + y) * t.w + x) * 4)
+    }
+    let fx = p.x * float(t.w) - 0.5
+    let fy = p.y * float(t.h) - 0.5
+    let fz = p.z * float(t.d) - 0.5
+    let ax = fx - floor(fx)
+    let ay = fy - floor(fy)
+    let az = fz - floor(fz)
+    let x0 = shader_wrap(int(floor(fx)), t.w, s.repeat)
+    let x1 = shader_wrap(int(floor(fx)) + 1, t.w, s.repeat)
+    let y0 = shader_wrap(int(floor(fy)), t.h, s.repeat)
+    let y1 = shader_wrap(int(floor(fy)) + 1, t.h, s.repeat)
+    let z0 = shader_wrap(int(floor(fz)), t.d, s.repeat)
+    let z1 = shader_wrap(int(floor(fz)) + 1, t.d, s.repeat)
+    let w = t.w
+    let hw = t.h * t.w
+    let c000 = shader_px(t.data, (z0 * hw + y0 * w + x0) * 4)
+    let c100 = shader_px(t.data, (z0 * hw + y0 * w + x1) * 4)
+    let c010 = shader_px(t.data, (z0 * hw + y1 * w + x0) * 4)
+    let c110 = shader_px(t.data, (z0 * hw + y1 * w + x1) * 4)
+    let c001 = shader_px(t.data, (z1 * hw + y0 * w + x0) * 4)
+    let c101 = shader_px(t.data, (z1 * hw + y0 * w + x1) * 4)
+    let c011 = shader_px(t.data, (z1 * hw + y1 * w + x0) * 4)
+    let c111 = shader_px(t.data, (z1 * hw + y1 * w + x1) * 4)
+    let lo = shader_fn_mix_vec4_vec4_float(shader_fn_mix_vec4_vec4_float(c000, c100, ax), shader_fn_mix_vec4_vec4_float(c010, c110, ax), ay)
+    let hi = shader_fn_mix_vec4_vec4_float(shader_fn_mix_vec4_vec4_float(c001, c101, ax), shader_fn_mix_vec4_vec4_float(c011, c111, ax), ay)
+    return shader_fn_mix_vec4_vec4_float(lo, hi, az)
+}";
+
+/// A depth comparison (less-equal: 1.0 where r <= the depth) of the nearest pixel, or of the 4 nearest mixed.
+const C2D: &str = "fn shader_c2d(d: [float], base: int, w: int, h: int, lin: bool, uv: vec2, r: float) -> float {
+    if !lin {
+        let x = min(max(int(floor(uv.x * float(w))), 0), w - 1)
+        let y = min(max(int(floor(uv.y * float(h))), 0), h - 1)
+        return shader_le(r, d[base + y * w + x])
+    }
+    let fx = uv.x * float(w) - 0.5
+    let fy = uv.y * float(h) - 0.5
+    let ax = fx - floor(fx)
+    let ay = fy - floor(fy)
+    let x0 = min(max(int(floor(fx)), 0), w - 1)
+    let x1 = min(max(int(floor(fx)) + 1, 0), w - 1)
+    let y0 = min(max(int(floor(fy)), 0), h - 1)
+    let y1 = min(max(int(floor(fy)) + 1, 0), h - 1)
+    let a = shader_le(r, d[base + y0 * w + x0])
+    let b = shader_le(r, d[base + y0 * w + x1])
+    let c = shader_le(r, d[base + y1 * w + x0])
+    let e = shader_le(r, d[base + y1 * w + x1])
+    let top = a + (b - a) * ax
+    let bot = c + (e - c) * ax
+    return top + (bot - top) * ay
+}";
 
 /// One mip level of a cube texture: the face of the direction, then a linear or nearest sample in it.
 const CUBE_LEVEL: &str = "fn shader_cubelevel(t: texturecube, s: sampler, d: vec3, level: int) -> vec4 {
@@ -455,7 +753,7 @@ const CUBE_LEVEL: &str = "fn shader_cubelevel(t: texturecube, s: sampler, d: vec
 /// The CPU side of the functions of the GPU (lower::INTR). An invocation runs alone there: a barrier does
 /// nothing and a subgroup is that one invocation.
 fn intrinsic(name: &str, op: &str, ts: &[G], more: &mut Vec<String>) -> String {
-    let names = ["a", "b", "c", "d"];
+    let names = ["a", "b", "c", "d", "e"];
     let sig = |r: &G| {
         let ps: Vec<String> = ts.iter().enumerate().map(|(i, g)| format!("{}: {}", names[i], ft(g))).collect();
         format!("fn {name}({}){}", ps.join(", "), if *r == G::Void { String::new() } else { format!(" -> {}", ft(r)) })
@@ -475,9 +773,34 @@ fn intrinsic(name: &str, op: &str, ts: &[G], more: &mut Vec<String>) -> String {
     return {}
 }}", sig(&r), build(&r, &ls))
     };
+    if op.starts_with("at") && !ts.is_empty() {
+        return atomic(name, op, &ts[0]);
+    }
     match op {
-        "barrier" | "sbarrier" => format!("fn {name}() {{
+        "barrier" | "sbarrier" | "discard" => format!("fn {name}() {{
 }}"),
+        // one invocation has no neighbours: the change across pixels is 0
+        d if lower::DERIV.contains(&d) => {
+            let t = &ts[0];
+            let z = if t.is_scalar() { "0.0".to_string() } else { build(t, &vec!["0.0".to_string(); t.lanes() as usize]) };
+            format!("{} {{
+    return {z}
+}}", sig(t))
+        }
+        "lod" if ts[0] == G::TexArr => {
+            let s = format!("shader_tex_sample_{}", ts[0].name());
+            more.push(s.clone());
+            format!("{} {{
+    return {s}(a, b, c, d)
+}}", sig(&G::V(S::F, 4)))
+        }
+        "lod" if ts[0] == G::Tex3 => {
+            let s = format!("shader_tex_sample_{}", ts[0].name());
+            more.push(s.clone());
+            format!("{} {{
+    return {s}(a, b, c)
+}}", sig(&G::V(S::F, 4)))
+        }
         "sgexcl" => {
             let t = &ts[0];
             let z = zero(t.kind().unwrap()).to_string();
@@ -624,6 +947,28 @@ fn intrinsic(name: &str, op: &str, ts: &[G], more: &mut Vec<String>) -> String {
     return shader_tex_sample_texture2d(a, b, c)
 }}", sig(&G::V(S::F, 4)))
         }
+    }
+}
+
+/// An atomic operation `op` (lower::ATOMICS) on item `b` of the array `a` of `t`, on the CPU, where an
+/// invocation runs alone.
+fn atomic(name: &str, op: &str, t: &G) -> String {
+    let (arr, v) = (format!("[{}]", t.name()), ft(t));
+    let u = *t == U1;
+    let wrap = |e: &str| if u { format!("({e}) & 4294967295") } else { e.to_string() };
+    let new = |e: String| format!("fn {name}(a: {arr}, b: int, c: {v}) -> {v} {{\n    let n = {e}\n    a[b] = n\n    return n\n}}");
+    match op {
+        "atadd" => new(wrap("a[b] + c")),
+        "atsub" => new(wrap("a[b] - c")),
+        "atmin" => new("min(a[b], c)".into()),
+        "atmax" => new("max(a[b], c)".into()),
+        "atand" => new("a[b] & c".into()),
+        "ator" => new("a[b] | c".into()),
+        "atxor" => new("a[b] ^ c".into()),
+        "atxchg" => format!("fn {name}(a: {arr}, b: int, c: {v}) -> {v} {{\n    let o = a[b]\n    a[b] = c\n    return o\n}}"),
+        "atcas" => format!("fn {name}(a: {arr}, b: int, c: {v}, d: {v}) -> bool {{\n    if a[b] == c {{\n        a[b] = d\n        return true\n    }}\n    return false\n}}"),
+        "atget" => format!("fn {name}(a: {arr}, b: int) -> {v} {{\n    return a[b]\n}}"),
+        _ => format!("fn {name}(a: {arr}, b: int, c: {v}) {{\n    a[b] = c\n}}"),
     }
 }
 

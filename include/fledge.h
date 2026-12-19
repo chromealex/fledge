@@ -1,6 +1,7 @@
 /* libfledge: run Fledge code inside a C program. See spec/embedding.md.
  * Build: cargo build --release, then link target/release/libfledge.a (and -lm; on Linux also -lpthread -ldl).
- * Programs run in the Fledge interpreter. One call runs at a time; calls from several threads wait for each other. */
+ * Programs run in the Fledge interpreter, or as machine code (fledge_context_jit). One call runs at a time; calls
+ * from several threads wait for each other, and a host function may call into Fledge again on its thread. */
 #ifndef FLEDGE_H
 #define FLEDGE_H
 #include <stdint.h>
@@ -10,12 +11,18 @@ extern "C" {
 #endif
 
 typedef struct fledge_program fledge_program;
+typedef struct fledge_context fledge_context;
 
-enum { FLEDGE_NONE, FLEDGE_INT, FLEDGE_FLOAT, FLEDGE_BOOL, FLEDGE_STR, FLEDGE_ERROR };
+enum { FLEDGE_NONE, FLEDGE_INT, FLEDGE_FLOAT, FLEDGE_BOOL, FLEDGE_STR, FLEDGE_ERROR, FLEDGE_STRUCT, FLEDGE_ARRAY, FLEDGE_HANDLE };
 
-/* A value. int and long are FLEDGE_INT in i, f64 is f, bool is i (0 or 1).
- * A str is s with len bytes (len -1: up to the first 0 byte). A str that Fledge gives stays valid until the
- * next fledge_call on the same program. A host function gives FLEDGE_ERROR with a message in s to fail. */
+/* A value. int and long are FLEDGE_INT in i, f64 and f32 are f, bool is i (0 or 1).
+ * A str is s with len bytes (len -1: up to the first 0 byte). A host function gives FLEDGE_ERROR with a message in
+ * s to fail. EXPERIMENTAL: a host struct (fledge_type) is FLEDGE_STRUCT with its address in s; an array is
+ * FLEDGE_ARRAY with len items at s: numbers and bools as C stores them, structs one after the other (i 0) or as
+ * an array of their addresses (i 1), texts as const char * (i 1); a handle is FLEDGE_HANDLE with its id in i.
+ * What the host gives is used in place: Fledge reads and writes the host's own structs and arrays.
+ * What Fledge gives as a result is a copy that stays valid until the next call on the same program; what it gives
+ * to a host function is its own memory, valid during that host function. */
 typedef struct fledge_value {
     int32_t kind;
     int64_t i;
@@ -29,6 +36,12 @@ static inline fledge_value fledge_float(double f) { fledge_value v = {FLEDGE_FLO
 static inline fledge_value fledge_bool(int b) { fledge_value v = {FLEDGE_BOOL, b != 0, 0, 0, 0}; return v; }
 static inline fledge_value fledge_str(const char *s) { fledge_value v = {FLEDGE_STR, 0, 0, s, -1}; return v; }
 static inline fledge_value fledge_error(const char *message) { fledge_value v = {FLEDGE_ERROR, 0, 0, message, -1}; return v; }
+static inline fledge_value fledge_none(void) { fledge_value v = {FLEDGE_NONE, 0, 0, 0, 0}; return v; }
+static inline fledge_value fledge_struct(void *p) { fledge_value v = {FLEDGE_STRUCT, 0, 0, (const char *)p, 0}; return v; }
+/* n items at p, one after the other (numbers, bools or structs) */
+static inline fledge_value fledge_array(void *p, int64_t n) { fledge_value v = {FLEDGE_ARRAY, 0, 0, (const char *)p, n}; return v; }
+/* n structs or texts by their addresses */
+static inline fledge_value fledge_array_ptrs(void *const *p, int64_t n) { fledge_value v = {FLEDGE_ARRAY, 1, 0, (const char *)p, n}; return v; }
 
 /* A function of the host that Fledge code can call. */
 typedef fledge_value (*fledge_host_fn)(void *user, const fledge_value *args, int32_t n);
@@ -37,10 +50,6 @@ typedef fledge_value (*fledge_host_fn)(void *user, const fledge_value *args, int
  * "fn clamp(x: int, lo: int, hi: int) -> int"; it takes and gives int, long, f64, bool and str.
  * Gives 0, or 1 when the header is not one. */
 int32_t fledge_host(const char *header, fledge_host_fn f, void *user);
-/* EXPERIMENTAL (spec/permissions.md): what the programs compiled after this may do, such as
- * "net:api.example.com,read:./data", "all", or "none" (the start). Gives 0, or 1 and JSON in *error (free with
- * fledge_free_error; error may be NULL) when the list is not one. */
-int32_t fledge_allow(const char *caps, char **error);
 
 /* Compile source. Gives the program, or NULL and the errors as JSON in *error (as `fledge check` prints
  * them; free with fledge_free_error). error may be NULL. */
@@ -63,6 +72,77 @@ void fledge_set_stack(fledge_program *p, uint64_t bytes);
 
 void fledge_free(fledge_program *p);
 void fledge_free_error(char *error);
+
+/* EXPERIMENTAL: limits and sandboxing (spec/embedding.md). 0 means no limit; each limit counts per call. */
+
+/* Bytes of memory that a call may hold; more stops it with FDG1023, and all it made is freed. */
+void fledge_set_memory(fledge_program *p, uint64_t bytes);
+/* Steps that a call may take: each call of a function and each round of a loop is one. More stops it with
+ * FDG1024, at the same place in every run with the same values. */
+void fledge_set_steps(fledge_program *p, uint64_t steps);
+/* Microseconds that a call may run; longer stops it with FDG1025. */
+void fledge_set_time(fledge_program *p, uint64_t microseconds);
+/* Steps that the last call took; 0 when it counted none. Calls count steps only with a limit of steps or time,
+ * or after fledge_set_interruptible: else they run at full speed. */
+uint64_t fledge_steps(fledge_program *p);
+/* Whether fledge_interrupt can stop the calls of p (0 at first); they then count steps. */
+void fledge_set_interruptible(fledge_program *p, int32_t on);
+/* From any thread: stop the call of p that runs now with FDG1026. Does nothing when none runs, or when the call
+ * counts no steps. */
+void fledge_interrupt(fledge_program *p);
+
+/* A context: host functions and capabilities of the programs compiled in it. A NULL context is the default one,
+ * which fledge_host and fledge_compile use. Programs keep working after their context is freed. */
+fledge_context *fledge_context_new(void);
+void fledge_context_free(fledge_context *c);
+int32_t fledge_context_host(fledge_context *c, const char *header, fledge_host_fn f, void *user);
+fledge_program *fledge_context_compile(fledge_context *c, const char *source, char **error);
+/* What the programs compiled in c (NULL: the default context) after this may do, such as
+ * "net:api.example.com,read:./data", "all", or "none" (the start); spec/permissions.md has the names. Gives 0, or 1
+ * and JSON in *error (free with fledge_free_error; error may be NULL) when the list is not one. */
+int32_t fledge_allow(fledge_context *c, const char *caps, char **error);
+
+/* EXPERIMENTAL: host types, C functions, machine code and coroutines (spec/embedding.md). */
+
+/* A struct of the host for programs compiled in c from now on, such as "struct Unit { x: f32, z: f32, hp: int }",
+ * with numbers and bools as fields. Fledge places the fields as C does, so the host's own struct is the value.
+ * Gives its size, to compare with sizeof, or -1 when decl is not such a struct. */
+int64_t fledge_type(fledge_context *c, const char *decl);
+/* A handle type: Fledge sees struct NAME { handle: long }; dtor (may be NULL) gets the pointer of each handle of the
+ * type when it ends. Gives 0, or 1 for a bad name. */
+typedef void (*fledge_dtor)(void *p);
+int32_t fledge_handle_type(fledge_context *c, const char *name, fledge_dtor dtor);
+/* A handle for p that lives until fledge_handle_free; _temp: until the outermost call that runs now returns. */
+fledge_value fledge_handle(const char *type, void *p);
+fledge_value fledge_handle_temp(const char *type, void *p);
+/* The pointer of a live handle of that type, else NULL (a freed or forged one). */
+void *fledge_handle_get(fledge_value v, const char *type);
+/* End a handle now: its destructor runs. */
+void fledge_handle_free(fledge_value v);
+/* A C function of the host that Fledge calls directly, with the types of an `extern fn` (spec/modules/c.md), such
+ * as "fn set_pos(id: int, x: f64, z: f64)"; a host struct is passed as its address. Gives 0, or 1 for a bad header. */
+int32_t fledge_extern(fledge_context *c, const char *header, const void *f);
+/* Programs compiled in c from now on run as machine code (1) or in the interpreter (0, at first). Machine code
+ * keeps the limits of memory and time, fledge_interrupt and capabilities, but not the limit of steps, and deep
+ * recursion is not caught. Gives 0, or 1 when
+ * this system cannot make machine code. FLEDGE_EMBED_JIT=1 in the environment turns it on for new contexts. */
+int32_t fledge_context_jit(fledge_context *c, int32_t on);
+/* 1 when p runs as machine code. */
+int32_t fledge_is_jit(fledge_program *p);
+
+/* A coroutine: a call that can stop in a host function and go on later, on a stack of its own. */
+typedef struct fledge_co fledge_co;
+/* A coroutine that will call name with n values; texts are copied, host structs and arrays must stay. */
+fledge_co *fledge_co_new(fledge_program *p, const char *name, const fledge_value *args, int32_t n, char **error);
+/* Run it until it yields (2, the value of fledge_yield in *result) or ends (0, the value of the function);
+ * 101 for a runtime error, 1 when it has ended before. in is what fledge_yield gives inside. */
+int32_t fledge_co_resume(fledge_co *co, fledge_value in, fledge_value *result, char **error);
+/* In a host function called by a coroutine: stop it, give v to fledge_co_resume; gives the next resume's in. */
+fledge_value fledge_yield(fledge_value v);
+/* 0 not started, 1 waits, 2 runs, 3 ended. */
+int32_t fledge_co_status(fledge_co *co);
+/* Free it; one that waits ends first with a runtime error in its fledge_yield. */
+void fledge_co_free(fledge_co *co);
 
 #ifdef __cplusplus
 }

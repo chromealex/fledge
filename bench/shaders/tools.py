@@ -1,9 +1,9 @@
 """Where Slang and rust-gpu live for the shader benchmarks, and how a rust-gpu shader crate is built.
 
 Slang: the official release slang-2026.24.1-macos-aarch64.tar.gz (sha256 checked against the release's digest), unpacked
-into $SLANG_DIR (default /Volumes/KINGSTON/fledge-build/tools/slang). rust-gpu: spirv-builder 0.11.0 (crates.io, tag
+into $SLANG_DIR (default $SHADER_TOOLS/slang). rust-gpu: spirv-builder 0.11.0 (crates.io, tag
 v0.11.0 of github.com/Rust-GPU/rust-gpu) with the nightly it pins, nightly-2026-08-15, in $RUSTUP_HOME / $CARGO_HOME
-(default under /Volumes/KINGSTON/fledge-build/tools); rust-gpu/builder is built once, then `builder CRATE OUT.spv`
+(default in $SHADER_TOOLS, which is ~/.cache/fledge-shader-tools when not set); rust-gpu/builder is built once, then `builder CRATE OUT.spv`
 compiles one shader crate (rust-gpu/shaders/NAME, source src/NAME.rs).
 """
 import os
@@ -12,12 +12,12 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TOOLS = os.environ.get("SHADER_TOOLS", "/Volumes/KINGSTON/fledge-build/tools")
+TOOLS = os.environ.get("SHADER_TOOLS", os.path.expanduser("~/.cache/fledge-shader-tools"))
 SLANGC = os.path.join(os.environ.get("SLANG_DIR", os.path.join(TOOLS, "slang")), "bin", "slangc")
 NIGHTLY = "nightly-2026-08-15"
 RUSTUP_HOME = os.environ.get("RUSTGPU_RUSTUP_HOME", os.path.join(TOOLS, "rustup"))
 CARGO_HOME = os.environ.get("RUSTGPU_CARGO_HOME", os.path.join(TOOLS, "cargo"))
-TARGET = os.environ.get("RUSTGPU_TARGET", "/Volumes/KINGSTON/fledge-build/shaders-slang/rustgpu")
+TARGET = os.environ.get("RUSTGPU_TARGET", os.path.join(HERE, "..", "..", "target", "rustgpu"))
 RUSTGPU = os.path.join(HERE, "rust-gpu")
 BUILDER = os.path.join(TARGET + "-builder", "release", "builder")
 

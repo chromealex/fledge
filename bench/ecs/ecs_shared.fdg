@@ -1,0 +1,72 @@
+// ECS-style update (spec/values.md): N entities (default 100k) with a Transform and a Velocity, each component in
+// its own array of plain (shared) structs, one heap box each; K frames (default 1000) of gravity, damping, motion and a bounce
+// on the floor, changed in place. Prints the count of bounces and the center of the positions.
+struct V3 {
+	x: f64
+	y: f64
+	z: f64
+}
+
+struct Transform {
+	pos: V3
+	scale: f64
+}
+
+struct Velocity {
+	lin: V3
+	damp: f64
+}
+
+fn update(tr: [Transform], vel: [Velocity], dt: f64) -> int {
+	var bounces = 0
+	for i in 0..len(tr) {
+		vel[i].lin.y -= 9.81*dt
+		let d = vel[i].damp
+		vel[i].lin.x *= d
+		vel[i].lin.z *= d
+		tr[i].pos.x += vel[i].lin.x*dt
+		tr[i].pos.y += vel[i].lin.y*dt
+		tr[i].pos.z += vel[i].lin.z*dt
+		if tr[i].pos.y<0.0 {
+			tr[i].pos.y = -tr[i].pos.y
+			vel[i].lin.y = -vel[i].lin.y*0.9
+			bounces += 1
+		}
+	}
+	return bounces
+}
+
+fn main() {
+	let a = args()
+	var n = 100000
+	var k = 1000
+	if len(a)>1 {
+		n = int(a[0])
+		k = int(a[1])
+	}
+	let tr: [Transform] = []
+	let vel: [Velocity] = []
+	var s: long = 42
+	for i in 0..n {
+		s = (s*1103515245+12345)%2147483648
+		let x = f64(s%20000)/100.0-100.0
+		s = (s*1103515245+12345)%2147483648
+		let y = f64(s%10000)/100.0
+		s = (s*1103515245+12345)%2147483648
+		let vx = f64(s%2000)/100.0-10.0
+		push(tr, Transform { pos: V3 { x: x, y: y, z: 0.0 }, scale: 1.0 })
+		push(vel, Velocity { lin: V3 { x: vx, y: 0.0, z: vx*0.5 }, damp: 0.999+f64(i%7)/10000.0 })
+	}
+	var bounces = 0
+	for f in 0..k {
+		bounces += update(tr, vel, 0.01)
+	}
+	var cx = 0.0
+	var cy = 0.0
+	for t in tr {
+		cx += t.pos.x
+		cy += t.pos.y
+	}
+	// in millionths: the same on every compiler, also one that fuses multiply and add
+	print($"{bounces} {long(cx / f64(n) * 1000000.0)} {long(cy / f64(n) * 1000000.0)}")
+}

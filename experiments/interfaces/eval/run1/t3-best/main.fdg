@@ -1,0 +1,53 @@
+interface Scored {
+	fn score(x: Self) -> int
+}
+
+struct Player {
+	name: str
+	points: int
+}
+
+struct Team {
+	players: [Player]
+}
+
+impl Scored for Player {
+	fn score(p: Player) -> int {
+		return p.points
+	}
+}
+
+impl Scored for Team {
+	fn score(t: Team) -> int {
+		var total = 0
+		for p in t.players {
+			total += p.points
+		}
+		return total
+	}
+}
+
+fn best[T: Scored](items: [T]) -> T {
+	var top = items[0]
+	var top_score = score(top)
+	for x in items {
+		let s = score(x)
+		if s>top_score {
+			top = x
+			top_score = s
+		}
+	}
+	return top
+}
+
+fn main() {
+	let ann = Player { name: "ann", points: 7 }
+	let bob = Player { name: "bob", points: 9 }
+	let cy = Player { name: "cy", points: 9 }
+	let dan = Player { name: "dan", points: 1 }
+	let eve = Player { name: "eve", points: 8 }
+	let p = best([ann, bob, cy])
+	print(p.name)
+	let t = best([Team { players: [ann, bob] }, Team { players: [cy, dan, eve] }])
+	print(score(t))
+}
