@@ -2,7 +2,7 @@
 // each must behave as the loop over the whole array did.
 fn first_long(s: str) -> str {
 	for w in split(s, " ") {
-		if len(w) > 3 {
+		if len(w)>3 {
 			return w
 		}
 	}
@@ -12,7 +12,7 @@ fn first_long(s: str) -> str {
 fn text(n: int) -> str {
 	var s = ""
 	for i in 0..n {
-		s += "w" + str(i) + ","
+		s += "w"+str(i)+","
 	}
 	return s
 }
@@ -22,33 +22,33 @@ test "pieces, empty ones and the last one" {
 	for p in split("a,,b,", ",") {
 		push(got, p)
 	}
-	assert len(got) == 4
-	assert got[0] == "a" && got[1] == "" && got[2] == "b" && got[3] == ""
+	assert len(got)==4
+	assert got[0]=="a"&&got[1]==""&&got[2]=="b"&&got[3]==""
 	var n = 0
 	for p in split("", ",") {
 		n += 1
-		assert p == ""
+		assert p==""
 	}
-	assert n == 1
+	assert n==1
 	for p in split("abc", "--") {
-		assert p == "abc"
+		assert p=="abc"
 	}
 }
 
 test "break, continue and return" {
 	var sum = 0
 	for p in split("1 2 x 3 4 5", " ") {
-		if p == "x" {
+		if p=="x" {
 			continue
 		}
-		if p == "5" {
+		if p=="5" {
 			break
 		}
 		sum += int(p)
 	}
-	assert sum == 10
-	assert first_long("a bb cccc ddddd") == "cccc"
-	assert first_long("a b") == ""
+	assert sum==10
+	assert first_long("a bb cccc ddddd")=="cccc"
+	assert first_long("a b")==""
 }
 
 test "pieces kept after the round, and rounds that free" {
@@ -57,51 +57,51 @@ test "pieces kept after the round, and rounds that free" {
 	var total = 0
 	for p in split(s, ",") {
 		total += len(p)
-		if len(p) == 5 && p[4] == '7' {
+		if len(p)==5&&p[4]=='7' {
 			kept[p] = len(kept)
 		}
 	}
-	assert total == 23890
-	assert len(kept) == 400
-	assert kept["w1007"] == 0
+	assert total==23890
+	assert len(kept)==400
+	assert kept["w1007"]==0
 	var last = ""
-	for line in split(trim(text(300) + "\n"), ",") {
+	for line in split(trim(text(300)+"\n"), ",") {
 		last = line
 	}
-	assert last == ""
+	assert last==""
 	var nested = 0
 	for a in split("x;y;z", ";") {
-		for b in split(a + "1:" + a + "2", ":") {
+		for b in split(a+"1:"+a+"2", ":") {
 			nested += len(b)
 		}
 	}
-	assert nested == 12
+	assert nested==12
 }
 
 test "long texts read from a file, trimmed and cased in their own buffer" {
 	let p = "/tmp/fledge-split-loop-test.txt"
 	var s = "  \n"
 	for i in 0..2000 {
-		s += "Line" + str(i) + "\n"
+		s += "Line"+str(i)+"\n"
 	}
-	write_file(p, s + "\n \t")
+	write_file(p, s+"\n \t")
 	var n = 0
 	var last = ""
 	for line in split(trim(read_file(p)), "\n") {
 		n += 1
 		last = line
 	}
-	assert n == 2000
-	assert last == "Line1999"
+	assert n==2000
+	assert last=="Line1999"
 	let up = upper(trim(read_file(p)))
-	assert len(up) == len(s) - 4
-	assert slice(up, 0, 6) == "LINE0\n"
+	assert len(up)==len(s)-4
+	assert slice(up, 0, 6)=="LINE0\n"
 	let low = lower(read_file(p))
-	assert slice(low, 3, 9) == "line0\n"
-	assert len(split(trim(read_file(p)), "\n")) == 2000
+	assert slice(low, 3, 9)=="line0\n"
+	assert len(split(trim(read_file(p)), "\n"))==2000
 	write_file(p, "x")
-	assert trim(read_file(p)) == "x"
-	assert upper(read_file(p)) == "X"
+	assert trim(read_file(p))=="x"
+	assert upper(read_file(p))=="X"
 }
 
 fn main() {

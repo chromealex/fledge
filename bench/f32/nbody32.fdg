@@ -12,28 +12,28 @@ struct Body {
 fn advance(bodies: [Body], dt: f32) {
 	for i in 0..len(bodies) {
 		let a = bodies[i]
-		for j in i + 1..len(bodies) {
+		for j in i+1..len(bodies) {
 			let b = bodies[j]
-			let dx = a.x - b.x
-			let dy = a.y - b.y
-			let dz = a.z - b.z
-			let d2 = dx * dx + dy * dy + dz * dz
-			let mag = dt / (d2 * sqrt(d2))
-			let mb = b.m * mag
-			let ma = a.m * mag
-			a.vx -= dx * mb
-			a.vy -= dy * mb
-			a.vz -= dz * mb
-			b.vx += dx * ma
-			b.vy += dy * ma
-			b.vz += dz * ma
+			let dx = a.x-b.x
+			let dy = a.y-b.y
+			let dz = a.z-b.z
+			let d2 = dx*dx+dy*dy+dz*dz
+			let mag = dt/(d2*sqrt(d2))
+			let mb = b.m*mag
+			let ma = a.m*mag
+			a.vx -= dx*mb
+			a.vy -= dy*mb
+			a.vz -= dz*mb
+			b.vx += dx*ma
+			b.vy += dy*ma
+			b.vz += dz*ma
 		}
 	}
 	for i in 0..len(bodies) {
 		let a = bodies[i]
-		a.x += dt * a.vx
-		a.y += dt * a.vy
-		a.z += dt * a.vz
+		a.x += dt*a.vx
+		a.y += dt*a.vy
+		a.z += dt*a.vz
 	}
 }
 
@@ -41,13 +41,13 @@ fn energy(bodies: [Body]) -> f32 {
 	var e: f32 = 0.0
 	for i in 0..len(bodies) {
 		let a = bodies[i]
-		e += 0.5 * a.m * (a.vx * a.vx + a.vy * a.vy + a.vz * a.vz)
-		for j in i + 1..len(bodies) {
+		e += 0.5*a.m*(a.vx*a.vx+a.vy*a.vy+a.vz*a.vz)
+		for j in i+1..len(bodies) {
 			let b = bodies[j]
-			let dx = a.x - b.x
-			let dy = a.y - b.y
-			let dz = a.z - b.z
-			e -= a.m * b.m / sqrt(dx * dx + dy * dy + dz * dz)
+			let dx = a.x-b.x
+			let dy = a.y-b.y
+			let dz = a.z-b.z
+			e -= a.m*b.m/sqrt(dx*dx+dy*dy+dz*dz)
 		}
 	}
 	return e
@@ -56,7 +56,7 @@ fn energy(bodies: [Body]) -> f32 {
 fn main() {
 	let a = args()
 	var steps = 5000000
-	if len(a) > 0 {
+	if len(a)>0 {
 		steps = int(a[0])
 	}
 	let bodies = [
@@ -69,5 +69,5 @@ fn main() {
 	for i in 0..steps {
 		advance(bodies, 0.01)
 	}
-	print(long(f64(energy(bodies)) * 1000000.0))
+	print(long(f64(energy(bodies))*1000000.0))
 }

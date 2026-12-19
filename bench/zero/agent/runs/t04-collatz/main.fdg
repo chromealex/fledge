@@ -1,11 +1,11 @@
 fn steps(start: int) -> int {
 	var n: long = start
 	var c = 0
-	while n != 1 {
-		if n % 2 == 0 {
-			n = n / 2
+	while n!=1 {
+		if n%2==0 {
+			n = n/2
 		} else {
-			n = 3 * n + 1
+			n = 3*n+1
 		}
 		c += 1
 	}
@@ -17,7 +17,7 @@ fn main() {
 	var bestSteps = 0
 	for i in 1..10000 {
 		let s = steps(i)
-		if s > bestSteps {
+		if s>bestSteps {
 			best = i
 			bestSteps = s
 		}

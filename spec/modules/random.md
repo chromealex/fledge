@@ -25,14 +25,14 @@ test "same seed, same values" {
 	random.seed(7)
 	let a = random.int(1, 6)
 	random.seed(7)
-	assert random.int(1, 6) == a
+	assert random.int(1, 6)==a
 }
 
 fn main() {
 	let names = ["ann", "bob", "eve"]
 	random.shuffle(names)
 	print(random.pick(names))
-	if random.f64() < 0.1 {
+	if random.f64()<0.1 {
 		print("rare")
 	}
 }

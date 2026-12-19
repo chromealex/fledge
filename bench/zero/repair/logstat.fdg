@@ -11,27 +11,27 @@ struct Stat {
 
 fn parse_num(text: str) -> int! {
 	if !is_int(text) {
-		fail("bad number: " + text)
+		fail("bad number: "+text)
 	}
 	return int(text)
 }
 
 fn add_line(stat: Stat, status: int, bytes: int, ms: int) {
 	stat.lines += 1
-	if status >= 500 {
+	if status>=500 {
 		stat.errors += 1
 	}
 	stat.bytes += bytes
-	if ms > stat.max_ms {
+	if ms>stat.max_ms {
 		stat.max_ms = ms
 	}
 }
 
 fn pct(sorted: [int], p: int) -> int {
-	if len(sorted) == 0 {
+	if len(sorted)==0 {
 		return 0
 	}
-	return sorted[(len(sorted) - 1) * p / 100]
+	return sorted[(len(sorted)-1)*p/100]
 }
 
 fn main() {
@@ -39,14 +39,14 @@ fn main() {
 	let times: [int] = []
 	for line in split(trim(LOG), "\n") {
 		let f = split(line, " ")
-		if len(f) != 3 {
+		if len(f)!=3 {
 			stat.bad += 1
 			continue
 		}
-		let status = parse_num(f[0]) ?? -1
-		let bytes = parse_num(f[1]) ?? -1
-		let ms = parse_num(f[2]) ?? -1
-		if status < 0 || bytes < 0 || ms < 0 {
+		let status = parse_num(f[0])??-1
+		let bytes = parse_num(f[1])??-1
+		let ms = parse_num(f[2])??-1
+		if status<0||bytes<0||ms<0 {
 			stat.bad += 1
 		} else {
 			add_line(stat, status, bytes, ms)

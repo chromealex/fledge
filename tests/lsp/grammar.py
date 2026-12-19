@@ -122,6 +122,7 @@ def want(text, needle, scope, nth=0, absent=False):
 
 src = '''#!/usr/bin/env fledge
 use net/http as web
+allow net:api.example.com, read:./data
 // a comment with "quotes"
 const MAX = 1_000
 struct P {
@@ -149,6 +150,7 @@ want(src, "#!/usr", "comment.line.shebang")
 want(src, "use", "keyword.other.use")
 want(src, "net/http", "entity.name.namespace")
 want(src, "web", "entity.name.namespace")
+want(src, "allow", "keyword.other.allow")
 want(src, "a comment", "comment.line.double-slash")
 want(src, "const", "storage.type")
 want(src, "MAX", "variable.other.constant")

@@ -7,12 +7,12 @@ struct Params {
 @compute(64)
 fn reduce(@builtin(global_invocation_id) id: uvec3, p: Params, data: [float], out: [float]) {
 	let i = int(id.x)
-	if i >= p.m {
+	if i>=p.m {
 		return
 	}
 	var sum = 0.0
 	var j = i
-	while j < p.n {
+	while j<p.n {
 		sum += data[j]
 		j += p.m
 	}

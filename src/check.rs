@@ -10,6 +10,11 @@ use std::sync::Arc;
 
 mod conc;
 mod generic;
+mod sums;
+pub mod global;
+mod reflect;
+mod cfg;
+use conc::{visit, visit_expr, Node};
 use generic::{Generics, Inst};
 
 #[derive(Clone)]
@@ -69,6 +74,10 @@ pub struct Checker<'a> {
     funs: usize,
     /// the functions of the standard module regex that take a pattern first
     regex: Vec<usize>,
+    /// functions with `requires` (src/contracts.rs), and generic ones by their index in `gen`: their calls tell
+    /// the runtime the line of the call
+    takes: HashSet<usize>,
+    gtakes: HashSet<usize>,
     /// the extern functions of the standard module math
     libm: Vec<usize>,
     /// inside a function value: the first local id of it; the variables before it are copies there
@@ -91,6 +100,14 @@ pub struct Checker<'a> {
     sdepth: usize,
     /// may new enums for `T?` and `T!E` be made now; not while functions are checked in parallel
     grow: bool,
+    /// module-level variables by name: their number in `Prog::globals`
+    globals: Names<usize>,
+    /// of each global: type (Err until known), whether it is a `var`
+    gtys: Vec<(Ty, bool)>,
+    /// the struct `GLOBALS`, if the program has globals
+    gstruct: Option<usize>,
+    /// checking the function that sets the globals, which may set a `let` too
+    initing: bool,
 }
 
 /// What a `T?` or `T!E` holds: the value (Void for `!E`), and the error (None for `T?`, Str for `T!`).
@@ -102,6 +119,21 @@ pub struct Wrap {
 }
 
 /// An expression made by the checker.
+/// Whether a function starts with `let at'line = ?call_line()` (src/contracts.rs).
+fn takes_line(f: &Func) -> bool {
+    matches!(f.body.first(), Some(Stmt { k: SK::Let(n, ..), .. }) if n == "at'line")
+}
+/// The last argument of a call that can carry the line of the call (`?line(n, x)`, see B::Line): a number, bool,
+/// str, array or map, so that every backend passes it as one value.
+fn line_arg(args: &mut [Expr], sp: Span) {
+    let ok = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Str | Ty::Arr(_) | Ty::Map(..));
+    if let Some(a) = args.iter_mut().rev().find(|a| ok(&a.ty)) {
+        let (ty, rg, asp) = (a.ty.clone(), a.rg, a.sp);
+        let x = std::mem::replace(a, made(EK::Bool(false), asp, Ty::Bool));
+        let n = made(EK::Int(sp.line as i128), sp, Ty::Long);
+        *a = Expr { rg, ..made(EK::Call("?line".into(), sp, vec![n, x], Callee::Builtin(B::Line)), asp, ty) };
+    }
+}
 fn made(k: EK, sp: Span, ty: Ty) -> Expr {
     Expr { k, sp, rg: ty.rg(), ty, paren: false, height: 1 }
 }
@@ -437,7 +469,9 @@ fn stops(b: &[Stmt], jumps: bool) -> bool {
         SK::Return(_) => true,
         SK::Break | SK::Continue => jumps,
         SK::Match(m) => m.arms.iter().all(|a| stops(&a.body, jumps)),
-        SK::Expr(e) => matches!(e.k, EK::Call(_, _, _, Callee::Builtin(B::Exit | B::Unhandled))), // never comes back
+        SK::Expr(e) => matches!(e.k, EK::Call(_, _, _, Callee::Builtin(B::Exit | B::Unhandled | B::Contract))), // never comes back
+        SK::If(Expr { k: EK::Bool(true), .. }, a, _) => stops(a, jumps),
+        SK::If(Expr { k: EK::Bool(false), .. }, _, b) => stops(b, jumps),
         SK::If(_, a, b) => stops(a, jumps) && stops(b, jumps),
         SK::While(Expr { k: EK::Bool(true), .. }, body) => !breaks(body),
         _ => false,
@@ -502,6 +536,8 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             file.std && file.path == "math" && f.ext.is_some()
         }).map(|(i, _)| i).collect(),
         fence: 0,
+        takes: p.funcs.iter().enumerate().filter(|(_, f)| takes_line(f)).map(|(i, _)| i).collect(),
+        gtakes: p.gfuncs.iter().enumerate().filter(|(_, f)| takes_line(&f.1)).map(|(i, _)| i).collect(),
         gen: Arc::new(Generics { funcs: std::mem::take(&mut p.gfuncs), structs: std::mem::take(&mut p.gstructs) }),
         gfuncs: Names::new(&links),
         gstructs: Names::new(&links),
@@ -515,6 +551,10 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         grow: true,
         warns: vec![],
         f32_at: None,
+        globals: Names::new(&links),
+        gtys: vec![],
+        gstruct: None,
+        initing: false,
     };
     let nstructs = p.structs.len();
     for (i, s) in p.structs.iter().enumerate() {
@@ -524,6 +564,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         }
         c.structs.push((s.name.clone(), vec![]));
     }
+    c.declare_globals(p);
     c.declare_generics();
     for (i, e) in p.enums.iter().enumerate() {
         c.define(&e.name, e.sp);
@@ -556,6 +597,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         p.structs.iter().for_each(|s| s.fields.iter().for_each(|f| add(s.sp, &f.2)));
         p.enums.iter().for_each(|e| e.variants.iter().for_each(|v| v.args.iter().for_each(|t| add(e.sp, t))));
         p.consts.iter().for_each(|k| k.ty.iter().for_each(|t| add(k.sp, t)));
+        p.globals.iter().for_each(|g| g.ty.iter().for_each(|t| add(g.sp, t)));
         for f in &p.funcs {
             f.params.iter().for_each(|x| add(f.sp, &x.2));
             f.ret.iter().for_each(|t| add(f.sp, t));
@@ -579,6 +621,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         c.enums[i].1 = e.variants.iter().map(|v| (v.name.clone(), v.tys.clone())).collect();
     }
     for (i, s) in p.structs.iter_mut().enumerate() {
+        if Some(i) == c.gstruct {
+            continue; // global::types, once functions have types
+        }
         c.enter(s.sp);
         for (n, sp, t) in &s.fields {
             let ty = c.stored(t);
@@ -632,6 +677,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         c.enter(p.consts[i].sp);
         c.constant(&mut p.consts[i]);
     }
+    c.global_types(p);
     // All signatures are known, so functions can be checked in any order. The results are joined in source order.
     // Instances of generics, and the enums of the `T?` in them, are made on the way, so then one after the other.
     let many = p.funcs.len() >= MIN_PARALLEL && c.gen.funcs.is_empty() && c.gen.structs.is_empty();
@@ -658,7 +704,11 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             c.func(f);
         }
     }
-    c.generics(p, nstructs);
+    c.generics(p, nstructs + c.gstruct.is_some() as usize);
+    if c.errs.is_empty() && c.gstruct.is_some() {
+        let e = global::order(p);
+        c.errs.extend(e);
+    }
     // what parallel code changes, once all functions have types
     if c.errs.is_empty() {
         c.errs.extend(conc::races(p));
@@ -776,21 +826,33 @@ impl<'a> Checker<'a> {
             ("json", "read") => Kind::Read,
             ("json", "write" | "pretty") => Kind::Write,
             ("config", "read") => Kind::Config,
+            ("reflect", "encode") => Kind::Encode,
+            ("reflect", "decode") => Kind::Decode,
+            ("prop", "any") => Kind::Any,
             _ => return None,
         };
-        let want = if kind == Kind::Write { 1 } else { 2 };
+        // the first argument is a value, not a type
+        let one = matches!(kind, Kind::Write | Kind::Encode);
+        let want = if one || kind == Kind::Any { 1 } else { 2 };
         if args.len() != want {
             for a in args.iter_mut() {
                 self.expr(a, None);
             }
-            let how = if kind == Kind::Write { format!("{n}(value)") } else if kind == Kind::Read { format!("{n}(Type, text)") } else { format!("{n}(Type, path)") };
+            let how = match kind {
+                Kind::Write | Kind::Encode => format!("{n}(value)"),
+                Kind::Read => format!("{n}(Type, text)"),
+                Kind::Decode => format!("{n}(Type, bytes)"),
+                Kind::Config => format!("{n}(Type, path)"),
+                Kind::Any => format!("{n}(Type)"),
+                Kind::Snap => unreachable!("not a module function"),
+            };
             self.err("FDG0006", sp, format!("`{n}` takes {want} argument(s), got {}: {how}", args.len()));
             return Some(Ty::Err);
         }
-        let ty = if kind == Kind::Write {
+        let ty = if one {
             self.expr(&mut args[0], None);
             let t = args[0].ty.clone();
-            let value = matches!(t, Ty::Enum(i, _) if self.homes.1[i] == file && self.enums[i].0 == "Value");
+            let value = kind == Kind::Write && matches!(t, Ty::Enum(i, _) if self.homes.1[i] == file && self.enums[i].0 == "Value");
             if value || has_err(&t) {
                 // the function of json.fdg; its argument is checked already
                 let (i, ps, ret) = self.funcs.get(n)?.clone();
@@ -804,7 +866,13 @@ impl<'a> Checker<'a> {
                 Some(t) => self.ty(&t),
                 None => {
                     self.expr(&mut args[0], None);
-                    self.err("FDG0006", args[0].sp, format!("the first argument of `{n}` is a type: {n}(User, {})", if kind == Kind::Read { "text" } else { "path" }));
+                    let rest = match kind {
+                        Kind::Read => ", text",
+                        Kind::Decode => ", bytes",
+                        Kind::Any => "",
+                        _ => ", path",
+                    };
+                    self.err("FDG0006", args[0].sp, format!("the first argument of `{n}` is a type: {n}(User{rest})"));
                     Ty::Err
                 }
             }
@@ -812,13 +880,15 @@ impl<'a> Checker<'a> {
         let made = self.files.derived.and_then(|d| self.funcs.of(d, &derive::func(kind, &ty)).cloned());
         match kind {
             Kind::Write => args.push(Expr { k: EK::Int(if f == "write" { -1 } else { 0 }), sp, ty: Ty::Err, paren: false, height: 0, rg: ANY }),
+            Kind::Encode => {}
             _ => {
                 args.remove(0);
             }
         }
         let Some((i, ps, ret)) = made else {
-            if kind != Kind::Write {
-                self.want(&mut args[0], &Ty::Str, &format!("argument 2 of `{n}`"));
+            if !one && kind != Kind::Any {
+                let t = if kind == Kind::Decode { Ty::Arr(Box::new(Ty::U8)) } else { Ty::Str };
+                self.want(&mut args[0], &t, &format!("argument 2 of `{n}`"));
             }
             if !has_err(&ty) {
                 self.needs.push(Need { kind, ty: ty.clone(), sp });
@@ -826,12 +896,18 @@ impl<'a> Checker<'a> {
             if kind == Kind::Write {
                 return Some(Ty::Str);
             }
+            if kind == Kind::Encode {
+                return Some(Ty::Arr(Box::new(Ty::U8)));
+            }
+            if kind == Kind::Any {
+                return Some(ty);
+            }
             // T! exists only once the made file names it; until then the call has no type
             let w = Wrap { val: ty, err: Some(Ty::Str) };
             return Some(self.wraps.iter().position(|x| x.as_ref() == Some(&w)).map_or(Ty::Err, |i| Ty::Enum(i, 0)));
         };
         *callee = Callee::User(i);
-        for (k, a) in args.iter_mut().enumerate().skip(if kind == Kind::Write { 1 } else { 0 }) {
+        for (k, a) in args.iter_mut().enumerate().skip(if one { 1 } else { 0 }) {
             self.want(a, &ps[k], &format!("argument {} of `{n}`", k + 1));
         }
         Some(ret)
@@ -876,7 +952,7 @@ impl<'a> Checker<'a> {
     /// The type of a variable, or of fields and items of one, before it is checked; nothing else.
     fn peek(&self, e: &Expr) -> Option<Ty> {
         match &e.k {
-            EK::Var(n, _) => self.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|l| l.name == *n).map(|l| self.locals[l.id].clone()),
+            EK::Var(n, _) => self.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|l| l.name == *n).map(|l| self.locals[l.id].clone()).or_else(|| self.globals.get(n).map(|i| self.gtys[*i].0.clone())),
             EK::Field(x, n, ..) => match self.peek(x)? {
                 Ty::Struct(s) => self.structs[s].1.iter().find(|f| f.0 == *n).map(|f| f.1.val()),
                 _ => None,
@@ -1014,6 +1090,7 @@ impl<'a> Checker<'a> {
             self.consts.enter(f);
             self.gfuncs.enter(f);
             self.gstructs.enter(f);
+            self.globals.enter(f);
         }
     }
     /// Go to the file of an item and report a name that it cannot have.
@@ -1469,6 +1546,7 @@ impl<'a> Checker<'a> {
         self.ret = f.ret_ty.clone();
         self.loops = 0;
         self.in_main = f.is_test || f.name == "main";
+        self.initing = f.name.starts_with("0init");
         self.fence = 0;
         for (i, (n, sp, _)) in f.params.iter().enumerate() {
             self.declare(n, *sp, f.locals[i].clone(), false, None);
@@ -1492,6 +1570,7 @@ impl<'a> Checker<'a> {
             }
         }
         self.block(&mut f.body);
+        sums::overflow(&f.body, &mut self.warns);
         // a function that returns `!` succeeds at its end
         if let (Some((en, Wrap { val: Ty::Void, .. })), false) = (self.wrap_of(&f.ret_ty), returns(&f.body)) {
             let sp = Span { s: f.sp.e, ..f.sp };
@@ -1779,6 +1858,12 @@ impl<'a> Checker<'a> {
                         return;
                     }
                 }
+                if let EK::Var(n, _) = &l.k {
+                    if !self.is_local(n) {
+                        let n = n.clone();
+                        self.global_assign(&n, l.sp);
+                    }
+                }
                 self.expr(l, None);
                 match &l.k {
                     EK::Var(n, _) => {
@@ -1834,7 +1919,15 @@ impl<'a> Checker<'a> {
                 }
             }
             SK::If(c, a, b) => {
+                let fixed = self.fixed(c);
                 self.want(c, &Ty::Bool, "a condition");
+                // a condition known before the program runs: the other branch is dropped unchecked (spec/conditional.md)
+                if fixed && c.ty == Ty::Bool {
+                    if let Ok(EK::Bool(v)) = fold(c) {
+                        c.k = EK::Bool(v);
+                        if v { b.clear() } else { a.clear() }
+                    }
+                }
                 // `if n < 2 { return n }`: n is at least 2 in the else branch and after the if
                 let (mut yes, mut no) = (vec![], vec![]);
                 self.facts(c, true, &mut yes);
@@ -2315,6 +2408,16 @@ impl<'a> Checker<'a> {
 
     fn want_assign(&mut self, l: &Expr, op: Option<Op>, r: &mut Expr) {
         if let Some(op) = op {
+            let signs = self.text(r.sp);
+            if (signs == "++" || signs == "--") && !l.ty.is_integer() && !l.ty.is_float() && l.ty != Ty::Err {
+                // `x++`: its 1 has the place of the two signs
+                self.err("FDG0006", r.sp, format!("`{signs}` works on numbers, not on {}", self.name(&l.ty)));
+                r.ty = l.ty.clone();
+                return;
+            }
+            if (signs == "++" || signs == "--") && l.ty.is_float() {
+                r.k = EK::Float(1.0);
+            }
             let ok = l.ty.is_integer() || l.ty.is_float() || l.ty == Ty::Err || (l.ty == Ty::Str && op == Op::Add);
             if let Ty::Param(..) = l.ty {
                 if !matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div) {
@@ -2449,6 +2552,21 @@ impl<'a> Checker<'a> {
                     let (k, t) = (c.k.clone(), c.ty.clone());
                     self.used(n, sp);
                     e.k = k;
+                    return t;
+                }
+            }
+        }
+        if let Some(t) = self.reflected(e) {
+            return t;
+        }
+        if let Some(t) = self.configured(e) {
+            return t;
+        }
+        if let EK::Var(n, _) = &e.k {
+            if !self.is_local(n) && self.globals.contains_key(n) {
+                let name = n.clone();
+                if let Some(t) = self.global_ref(e, &name) {
+                    self.used(&name, sp);
                     return t;
                 }
             }
@@ -2612,6 +2730,7 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
+            EK::Field(x, _, _, idx) if matches!(x.k, EK::Call(_, _, _, Callee::Builtin(B::Globals))) => self.gtys[*idx].0.clone(),
             EK::Field(x, n, nsp, idx) => {
                 self.expr(x, None);
                 match x.ty.clone() {
@@ -2826,6 +2945,28 @@ impl<'a> Checker<'a> {
                 if matches!(callee, Callee::Method) {
                     return self.method(n, *nsp, args, sp, hint);
                 }
+                // made by src/contracts.rs
+                if n == "?contract" {
+                    *callee = Callee::Builtin(B::Contract);
+                    let mut a = std::mem::take(args);
+                    let mut at = a.remove(1);
+                    self.want(&mut at, &Ty::Long, "the line");
+                    let m = self.contract_text(a, sp);
+                    *args = vec![m, at];
+                    return Ty::Void;
+                }
+                if n == "?contract_msg" {
+                    // the message alone, for the readers of json and config
+                    *callee = Callee::Builtin(B::Str);
+                    *n = "str".into();
+                    let m = self.contract_text(std::mem::take(args), sp);
+                    *args = vec![m];
+                    return Ty::Str;
+                }
+                if n == "?call_line" {
+                    *callee = Callee::Builtin(B::CallLine);
+                    return Ty::Long;
+                }
                 if matches!(callee, Callee::Unresolved) {
                     match self.coll_habit(n, args, sp) {
                         Some(Some(to)) => *n = to,
@@ -2857,6 +2998,9 @@ impl<'a> Checker<'a> {
                     if let Some(i) = i {
                         *callee = Callee::User(i);
                     }
+                    if self.gtakes.contains(&t) {
+                        line_arg(args, sp);
+                    }
                     return ty;
                 }
                 if let Some((i, ps, ret)) = self.funcs.get(n.as_str()).cloned() {
@@ -2881,6 +3025,9 @@ impl<'a> Checker<'a> {
                             Some(t) => self.want(a, t, &format!("argument {} of `{n}`", k + 1)),
                             None => self.expr(a, None),
                         }
+                    }
+                    if self.takes.contains(&i) {
+                        line_arg(args, sp);
                     }
                     if self.regex.contains(&i) {
                         if let Some(Expr { k: EK::Str(pat), sp: psp, .. }) = args.first() {
@@ -3337,6 +3484,46 @@ impl<'a> Checker<'a> {
         self.errs.push(Diag::new("FDG2002", Span { s: at, e: at + z - a, ..sp }, m).fix(sp.s, sp.e, out));
     }
 
+    /// The message of a false contract clause (src/contracts.rs): the text in `args[0]`, then `label = value` for
+    /// each label and value after it that a string can show; an array or map shows its length.
+    fn contract_text(&mut self, args: Vec<Expr>, sp: Span) -> Expr {
+        let mut it = args.into_iter();
+        let mut parts = vec![it.next().unwrap()];
+        let mut first = true;
+        let mut shown = HashSet::new();
+        while let (Some(label), Some(v)) = (it.next(), it.next()) {
+            let EK::Str(mut label) = label.k else { unreachable!() };
+            let mut probe = v.clone();
+            let errs = self.errs.len();
+            self.expr(&mut probe, None);
+            self.errs.truncate(errs);
+            // `v` is checked again inside the string
+            let v = match probe.ty {
+                Ty::Arr(_) | Ty::Map(..) => {
+                    label = format!("len({label})");
+                    let vsp = v.sp;
+                    made(EK::Call("len".into(), vsp, vec![v], Callee::Unresolved), vsp, Ty::Int)
+                }
+                Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Str => v,
+                Ty::Enum(_, k) if k > 0 => v,
+                _ => continue,
+            };
+            if !shown.insert(label.clone()) {
+                continue;
+            }
+            let quote = if probe.ty == Ty::Str { "\"" } else { "" };
+            let lead = if first { ": " } else { ", " };
+            first = false;
+            parts.push(made(EK::Str(format!("{lead}{label} = {quote}")), sp, Ty::Str));
+            parts.push(v);
+            if !quote.is_empty() {
+                parts.push(made(EK::Str(quote.into()), sp, Ty::Str));
+            }
+        }
+        let mut e = made(EK::Str(String::new()), sp, Ty::Str);
+        self.interpolate(&mut e, parts);
+        e
+    }
     /// A checked `$"a {x} b"`, as `"a " + str(x) + " b"`.
     fn interpolate(&mut self, e: &mut Expr, mut parts: Vec<Expr>) -> Ty {
         let mut ok = true;
@@ -3901,8 +4088,9 @@ impl<'a> Checker<'a> {
     fn builtin(&mut self, b: B, n: &str, nsp: Span, a: &mut [Expr], hint: Option<&Ty>) -> Ty {
         let arg = |k: usize| format!("argument {k} of `{n}`");
         match b {
-            B::Unhandled => unreachable!("made by the checker"),
+            B::Unhandled | B::Contract | B::Line | B::CallLine => unreachable!("made by the checker"),
             B::Snap => unreachable!("see snap"),
+            B::Globals => Ty::Struct(self.gstruct.unwrap()),
             B::Conc => self.conc_builtin(a, hint),
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);
@@ -4363,6 +4551,11 @@ impl<'a> Checker<'a> {
 fn type_of(e: &Expr) -> Option<TyEx> {
     match &e.k {
         EK::Var(n, _) => Some(TyEx::Name(n.clone(), e.sp)),
+        // a type of another file: shapes.Circle
+        EK::Field(x, n, _, _) if matches!(&x.k, EK::Var(..)) => {
+            let EK::Var(m, _) = &x.k else { return None };
+            Some(TyEx::Name(format!("{m}.{n}"), e.sp))
+        }
         EK::Array(a) if a.len() == 1 => Some(TyEx::Arr(Box::new(type_of(&a[0])?))),
         EK::Map(m) if m.len() == 1 => Some(TyEx::Map(Box::new(type_of(&m[0].0)?), m[0].0.sp, Box::new(type_of(&m[0].1)?))),
         _ => None,
@@ -4409,7 +4602,8 @@ fn not_const(e: &Expr) -> Option<Span> {
         EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => None,
         EK::Neg(x) | EK::Not(x) | EK::Inv(x) => not_const(x),
         EK::Bin(_, l, r) => not_const(l).or_else(|| not_const(r)),
-        EK::Field(x, ..) if matches!(x.k, EK::Var(..)) => None, // Shape.Empty
+        EK::Field(x, ..) if matches!(x.k, EK::Var(..)) => None, // Shape.Empty, target.os
+        _ if crate::cfg::feature_call(e).is_some() => None,
         _ => Some(e.sp),
     }
 }

@@ -8,8 +8,8 @@ struct Reader {
 }
 
 fn row(r: Reader) -> [str] {
-	r.short = r.i % 3 == 0
-	r.s = "line " + str(r.i)
+	r.short = r.i%3==0
+	r.s = "line "+str(r.i)
 	return split(r.s, " ")
 }
 
@@ -29,7 +29,7 @@ fn main() {
 	let r = Reader { s: "", i: 0, short: false }
 	var last: [str] = []
 	var n = 0
-	while n < 200000 {
+	while n<200000 {
 		last = next(r)
 		n += 1
 	}

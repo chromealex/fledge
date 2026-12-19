@@ -4,9 +4,9 @@ fn main() {
 	for r in 0..2000 {
 		let table: [str] = []
 		for i in 0..1000 {
-			push(table, "row " + str(r) + "." + str(i) + " " + upper("cell"))
+			push(table, "row "+str(r)+"."+str(i)+" "+upper("cell"))
 		}
-		push(summary, table[r % 1000])
+		push(summary, table[r%1000])
 	}
 	print(len(summary))
 	print(summary[1999])

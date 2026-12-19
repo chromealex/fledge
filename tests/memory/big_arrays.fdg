@@ -5,10 +5,10 @@ fn main() {
 	for r in 0..400 {
 		let wave = array(200000, 0.0)
 		for i in 0..len(wave) {
-			wave[i] = f64((i * r) % 1000) / 1000.0
+			wave[i] = f64((i*r)%1000)/1000.0
 		}
-		let loud = map(wave, x => x * 2.0)
-		total += loud[r * 7]
+		let loud = map(wave, x => x*2.0)
+		total += loud[r*7]
 		push(peaks, max(loud))
 	}
 	print(total)

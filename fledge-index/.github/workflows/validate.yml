@@ -1,0 +1,33 @@
+# Checks every pull request that changes the index: shape, names, no changed or removed versions, and the hash of
+# each new version by fetching its tag (tools/validate.fdg). Only reads; it has no write permission.
+name: validate
+on:
+  pull_request:
+    paths: ["packages/**", "tools/**", "schema/**", ".github/workflows/**"]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: The change
+        uses: actions/checkout@v4
+        with:
+          path: new
+          persist-credentials: false
+      - name: The base branch (its tools are the ones that run)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: old
+          persist-credentials: false
+      - name: Install Fledge
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/chromealex/fledge/main/install.sh | sh
+          echo "$HOME/.fledge/bin" >> "$GITHUB_PATH"
+      - name: Validate
+        env:
+          FLEDGE_HOME: ${{ runner.temp }}/fledge-home
+        # tools of the base branch, so a pull request cannot change the checks that judge it
+        run: fledge run old/tools/validate.fdg new old

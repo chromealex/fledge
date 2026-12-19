@@ -2,7 +2,7 @@
 fn main() {
 	let a = args()
 	var n = 100_000_000
-	if len(a) > 0 {
+	if len(a)>0 {
 		n = int(a[0])
 	}
 	let out = array(n, 0)

@@ -29,7 +29,7 @@ nightly toolchain and codegen backend), and fetching their binaries or toolchain
 
 Fledge generates the MSL a person would write, so it runs as fast as the hand-written shader. Going through
 SPIR-V makes `blur` take twice as long and `mandel` half again as long: naga puts a counter on every loop that it cannot prove ends
-(`force_loop_bounding`), and SPIRV-Cross keeps it; glslang does not. HLSL needs fewer tokens in `pbr` and
+(`force_loop_bounding`), and SPIRV-Cross keeps it; glslang does not. HLSL comes closest in `pbr` and
 `mandel` because a `cbuffer`'s fields are global names; WGSL needs the most, mostly for `vec3<f32>` and the
 `@group(0) @binding(n) var<...>` line of every resource.
 
@@ -68,11 +68,11 @@ Apple M3 Ultra, macOS 15.6, naga 31 (`naga-cli`), glslang 16.6, SPIRV-Cross from
 
 | | fledge | msl | wgsl | glsl | hlsl |
 |---|---:|---:|---:|---:|---:|
-| blur | 🟢 **211** | 257 | 🔴 283 | 260 | 259 |
-| mandel | 🟢 **210** | 237 | 🔴 277 | 244 | 219 |
-| pbr | 🟢 **690** | 🔴 758 | 🔴 771 | 692 | 🟢 **671** |
-| reduce | 🟢 **105** | 134 | 🔴 172 | 145 | 126 |
-| particles | 🟢 **167** | 204 | 🔴 227 | 191 | 180 |
+| blur | 🟢 **204** | 257 | 🔴 283 | 260 | 259 |
+| mandel | 🟢 **191** | 237 | 🔴 277 | 244 | 219 |
+| pbr | 🟢 **637** | 🔴 758 | 🔴 771 | 692 | 671 |
+| reduce | 🟢 **104** | 134 | 🔴 172 | 145 | 126 |
+| particles | 🟢 **163** | 204 | 🔴 227 | 191 | 180 |
 
 ### source, lines
 

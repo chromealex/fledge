@@ -149,7 +149,8 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 #define TN_LIKELY(x) __builtin_expect(!!(x), 1)
 #define TN_COLD __attribute__((noinline, cold))
 // Lengths have a type of their own, so that clang knows that storing an int in an array does not change them.
-#if defined(__clang__) && __clang_major__ >= 14
+// (not in debug builds, whose debuggers show a plain int better; the same in memory and in calls)
+#if defined(__clang__) && __clang_major__ >= 14 && !defined(TN_DEBUG)
 typedef _BitInt(32) tn_len;
 #else
 typedef int32_t tn_len;
@@ -405,28 +406,102 @@ static void tn_json_str(char *out, size_t cap, const char *s, int64_t n) {
 // line, and its file is looked up here when there is an error.
 TN_VAR const char *tn_files;
 TN void tn_set_files(const char *t) { tn_files = t; }
-static void tn_place(void) {
-    char *at = strstr(tn_err, "\"line\":"), *end; // quotes inside of texts have a backslash
-    if (!tn_files || !at) return;
-    long long line = strtoll(at + 7, &end, 10), first = 0;
+// The line in its file of a line of the program; *name: the file in quotes up to the end of its line, or null
+// for the main file (the first one).
+static long long tn_where(long long line, const char **name) {
+    *name = 0;
+    if (!tn_files) return line;
+    long long first = 0;
     // release builds give file k as (k + 1) << 24 plus the line in that file, see `ln` in cgen.rs
     long long file = line >> 24, i = 0, at_file = -1;
-    const char *name = 0;
+    const char *nm = 0;
     for (const char *p = tn_files; *p; i++) {
         char *q;
         long long n = strtoll(p, &q, 10);
         if (file ? i == file : n >= line) break;
-        first = n; name = q + 1; at_file = i;
+        first = n; nm = q + 1; at_file = i;
         p = strchr(q, '\n') + 1;
     }
+    if (!nm) return line;
     if (file) line = (line & 0xFFFFFF) + first;
+    if (at_file > 0) *name = nm;
+    return line - first;
+}
+// `key` ("line" or "clause_line") becomes the line in its file, after `fkey` with the name of a file but the main
+// one; with `at_form`, as "at":"LINE"
+static void tn_place_key(const char *key, const char *fkey, int at_form) {
+    char pat[24];
+    snprintf(pat, sizeof pat, "\"%s\":", key);
+    char *at = strstr(tn_err, pat), *end; // quotes inside of texts have a backslash
+    if (!at || (!tn_files && !at_form)) return;
+    long long line = strtoll(at + strlen(pat), &end, 10);
+    const char *name;
+    line = tn_where(line, &name);
     char rest[sizeof tn_err], new[sizeof tn_err];
     strcpy(rest, end);
-    if (!name) return;
-    // the main file (the first one) is not named: errors name only the other files of the program
-    int k = at_file == 0 ? snprintf(new, sizeof new, "\"line\":%lld%s", line - first, rest)
-                         : snprintf(new, sizeof new, "\"file\":%.*s,\"line\":%lld%s", (int)(strchr(name, '\n') - name), name, line - first, rest);
+    // the place is "at":"LINE" as in compile errors (spec/codes.md); the main file (the first one) is not named
+    int k = !at_form ? (!name ? snprintf(new, sizeof new, "%s%lld%s", pat, line, rest)
+                              : snprintf(new, sizeof new, "\"%s\":%.*s,%s%lld%s", fkey, (int)(strchr(name, '\n') - name), name, pat, line, rest))
+          : !name ? snprintf(new, sizeof new, "\"at\":\"%lld\"%s", line, rest)
+                  : snprintf(new, sizeof new, "\"%s\":%.*s,\"at\":\"%lld\"%s", fkey, (int)(strchr(name, '\n') - name), name, line, rest);
     if (k < (int)(sizeof tn_err - (size_t)(at - tn_err))) memcpy(at, new, (size_t)k + 1);
+}
+static void tn_place(void) {
+    tn_place_key("clause_line", "clause_file", 0);
+    tn_place_key("line", "file", 1);
+}
+
+// ---- stack traces (spec/debugging.md) ----
+// With --trace, and in debug builds, compiled code keeps the calls that run in tn_tr: the number of the
+// function and the line of the call it makes now. A runtime error then lists them, innermost first.
+#define TN_TRACE_MAX 1024
+TN_VAR const char *tn_trace_names; // names of the functions by number, each line one
+TN_VAR __thread int32_t tn_tr_n;
+TN_VAR __thread int64_t tn_tr[TN_TRACE_MAX][2];
+TN void tn_set_trace(const char *names) { tn_trace_names = names; }
+// at the start of a function: gives the depth to go back to when it returns
+TN int64_t tn_tr_enter(int64_t f) {
+    int32_t n = tn_tr_n;
+    if (n < TN_TRACE_MAX) { tn_tr[n][0] = f; tn_tr[n][1] = 0; }
+    tn_tr_n = n + 1;
+    return n;
+}
+TN void tn_tr_set(int64_t n) { tn_tr_n = (int32_t)n; }
+TN void tn_tr_leave(int64_t *n) { tn_tr_n = (int32_t)*n; } // for __attribute__((cleanup)) in C
+// before a call: its line, in the function that runs now
+TN void tn_tr_line(int64_t line) {
+    int32_t n = tn_tr_n - 1;
+    if (n >= 0 && n < TN_TRACE_MAX) tn_tr[n][1] = line;
+}
+// Adds "trace" to the error in tn_err, if calls are kept. Before tn_place, which reads the first "line".
+static void tn_add_trace(void) {
+    if (!tn_trace_names || tn_tr_n <= 0) return;
+    char *at = strstr(tn_err, "\"line\":"), *end = strrchr(tn_err, '}');
+    if (!end) return;
+    long long top = at ? strtoll(at + 7, 0, 10) : 0;
+    char t[sizeof tn_err];
+    size_t k = 0, room = sizeof tn_err - (size_t)(end - tn_err) - 8;
+    k += (size_t)snprintf(t, sizeof t, ",\"trace\":[");
+    int n = tn_tr_n < TN_TRACE_MAX ? tn_tr_n : TN_TRACE_MAX, shown = 0;
+    for (int i = n - 1; i >= 0; i--) {
+        const char *nm = tn_trace_names;
+        for (int64_t f = tn_tr[i][0]; f > 0 && nm; f--) { nm = strchr(nm, '\n'); if (nm) nm++; }
+        if (!nm) continue;
+        const char *file;
+        long long line = tn_where(i == n - 1 ? top : tn_tr[i][1], &file);
+        char one[400];
+        int w = snprintf(one, sizeof one, "%s{\"function\":\"%.*s\"", shown ? "," : "", (int)(strchr(nm, '\n') - nm), nm);
+        if (file) w += snprintf(one + w, sizeof one - (size_t)w, ",\"file\":%.*s", (int)(strchr(file, '\n') - file), file);
+        w += snprintf(one + w, sizeof one - (size_t)w, ",\"line\":%lld}", line);
+        if (k + (size_t)w + 2 >= room) break;
+        memcpy(t + k, one, (size_t)w);
+        k += (size_t)w;
+        shown++;
+    }
+    t[k++] = ']';
+    t[k] = 0;
+    strcpy(end, t);
+    strcat(end, "}");
 }
 
 // the error in tn_err, whose place is final (it may come from another thread, see tn_conc)
@@ -438,6 +513,7 @@ __attribute__((noreturn, noinline, cold)) static void tn_raise_placed(void) {
     exit(101);
 }
 __attribute__((noreturn, noinline, cold)) static void tn_raise(void) {
+    tn_add_trace();
     tn_place();
     tn_raise_placed();
 }
@@ -597,12 +673,26 @@ TN void tn_init(void) {
 
 static void tn_unlock_to(int n);
 static void tn_sides_clear(void);
+// Set while `fledge test` runs the many cases of a property test (src/prop.rs): their output goes nowhere.
+TN_VAR int tn_quiet_on;
+TN_VAR FILE *tn_null;
+TN void tn_quiet(int on) { tn_quiet_on = on; }
 TN const char *tn_try(void (*f)(void)) {
     tn_out = stderr; // keep stdout clean for the JSON report
+    if (tn_quiet_on) {
+#ifdef _WIN32
+        if (!tn_null) tn_null = fopen("NUL", "w");
+#else
+        if (!tn_null) tn_null = fopen("/dev/null", "w");
+#endif
+        if (tn_null) tn_out = tn_null;
+    }
     tn_catching = 1;
     const char *volatile r = 0;
+    tn_tr_n = 0;
     if (setjmp(tn_jmp) == 0) f(); else { r = tn_err; tn_unlock_to(0); tn_sides_clear(); }
     tn_catching = 0;
+    tn_tr_n = 0;
 #ifdef _WIN32
     if (r && strstr(r, "FDG1009")) _resetstkoflw(); // the guard page again, for the next overflow
 #endif
@@ -792,7 +882,15 @@ __attribute__((malloc)) TN void *tn_alloc(int64_t n) {
 // copied to, that older arena; at the start of the next round the side arena is emptied, and after the loop its
 // chunks go back to the spare list. The chain stays linked, so a `return` or a runtime error in the loop leaves a
 // normal stack of chunks behind. The compiler (src/own.rs) decides which loops and which stores do this.
-typedef struct tn_side { char *cur, *end; tn_chunk *chunk, *bottom; tn_bigrec *bigs; struct tn_side *up; } tn_side;
+// A keep loop that frees replaced values (spec/memory.md, "Replaced values") also keeps where the arena below
+// stood when the loop began (cur0, chunk0): what lies above was made by this run of the loop. `f` is 0 when the
+// loop frees nothing, TN_FREES_ON before the first free, else the lists of freed blocks.
+typedef struct { void **v; int32_t n, cap; } tn_fstack;
+#define TN_CLASSES (TN_SMALL / 8 + 1) // freed blocks by size, in steps of 8 bytes
+typedef struct tn_frees { tn_fstack free[TN_CLASSES]; void **pend; int64_t np, pcap; int16_t used[TN_CLASSES]; uint8_t listed[TN_CLASSES]; int32_t nused; struct tn_frees *next; } tn_frees;
+TN_VAR __thread tn_frees *tn_fspare; // lists of loops that ended, emptied, for the next loop: no calloc per loop
+#define TN_FREES_ON ((tn_frees *)1)
+typedef struct tn_side { char *cur, *end; tn_chunk *chunk, *bottom; tn_bigrec *bigs; char *cur0; tn_chunk *chunk0; tn_frees *f; int64_t np; struct tn_side *up; } tn_side;
 // the side arenas of this thread, innermost first (see tn_home)
 TN_VAR __thread tn_side *tn_sides;
 static void tn_sides_clear(void) { tn_sides = 0; }
@@ -805,6 +903,7 @@ TN void tn_ks_set(tn_side *s) { tn_ks = s; }
 TN void tn_side_enter(tn_side *s) {
     s->up = tn_sides; tn_sides = s;
     s->cur = tn_cur; s->end = tn_end; s->chunk = tn_now_chunk; s->bigs = tn_bigs;
+    s->cur0 = tn_cur; s->chunk0 = tn_now_chunk; s->f = 0; s->np = 0;
     tn_chunk *c = tn_spare;
     if (c) tn_spare = c->before;
     else {
@@ -829,6 +928,13 @@ TN void tn_side_exit(tn_side *s) {
         if (c == s->bottom) break;
     }
     tn_cur = s->cur; tn_end = s->end; tn_now_chunk = s->chunk; tn_bigs = s->bigs;
+    if (s->f > TN_FREES_ON) {
+        tn_frees *f = s->f;
+        for (int32_t i = 0; i < f->nused; i++) { f->free[f->used[i]].n = 0; f->listed[f->used[i]] = 0; }
+        f->nused = 0; f->np = 0;
+        f->next = tn_fspare;
+        tn_fspare = f;
+    }
     tn_sides = s->up;
 }
 // a `return` from inside keep loops, whose outermost one is s: their chunks stay as part of the current arena
@@ -872,25 +978,35 @@ TN_COLD static void *tn_alloc_in_slow(tn_side *s, int64_t n) {
     return p;
 }
 // tn_alloc in the arena below the side arena of s
+static void *tn_reuse(tn_side *s, int64_t n);
 __attribute__((malloc)) TN_INLINE void *tn_alloc_in(tn_side *s, int64_t n) {
     if (!s) return tn_alloc(n);
     n = (n + 7) & ~(int64_t)7;
+    if (__builtin_expect(s->f > TN_FREES_ON, 0)) { void *p = tn_reuse(s, n); if (p) return p; }
     if (TN_LIKELY(n <= s->end - s->cur)) { void *p = s->cur; s->cur += n; TN_UNPOISON(p, n); return p; }
     return tn_alloc_in_slow(s, n);
 }
-static tn_bigrec *tn_own_big(void *owner, int64_t size) {
-    tn_bigrec *r = tn_alloc(sizeof *r);
+// The functions with an `rs` take small blocks from the freed ones of keep loop rs (when it is not 0), which grows
+// data in the arena below it (spec/memory.md, "Replaced values").
+static tn_bigrec *tn_own_big_rs(void *owner, int64_t size, tn_side *rs) {
+    tn_bigrec *r = rs ? tn_reuse(rs, (sizeof *r + 7) & ~(size_t)7) : 0;
+    if (!r) r = tn_alloc(sizeof *r);
     r->next = tn_bigs; r->owner = owner; r->size = size;
     return tn_bigs = r;
 }
+static tn_bigrec *tn_own_big(void *owner, int64_t size) { return tn_own_big_rs(owner, size, 0); }
 // Data of arrays and of strings that still grow. `n` and `old` are sizes in bytes; panics when there is no memory.
-static void *tn_data(size_t n, int64_t line) {
-    if (n <= TN_SMALL) return tn_alloc((int64_t)n);
+static inline __attribute__((always_inline)) void *tn_data_rs(size_t n, int64_t line, tn_side *rs) {
+    if (n <= TN_SMALL) {
+        if (rs) { void *p = tn_reuse(rs, ((int64_t)n + 7) & ~(int64_t)7); if (p) return p; }
+        return tn_alloc((int64_t)n);
+    }
     void *p = n < TN_MAP ? malloc(n) : tn_big(n);
     if (!p) tn_panic(10, line, 0, 0);
     return p;
 }
-static void *tn_resize(void *p, size_t old, size_t n) {
+static void *tn_data(size_t n, int64_t line) { return tn_data_rs(n, line, 0); }
+static void *tn_resize_rs(void *p, size_t old, size_t n, tn_side *rs) {
     void *q;
     if (old >= TN_MAP && n >= TN_MAP) {
         if (tn_round(old) == tn_round(n)) return p;
@@ -912,11 +1028,12 @@ static void *tn_resize(void *p, size_t old, size_t n) {
         if (!q) tn_panic(10, 0, 0, 0);
         return q;
     }
-    q = tn_data(n, 0);
+    q = tn_data_rs(n, 0, rs);
     memcpy(q, p, old < n ? old : n);
     if (old > TN_SMALL) { if (old < TN_MAP) free(p); else tn_unmap(p, tn_round(old)); }
     return q;
 }
+static void *tn_resize(void *p, size_t old, size_t n) { return tn_resize_rs(p, old, n, 0); }
 // memory for a while
 static void *tn_tmp(size_t n) {
     void *p = n < TN_MAP ? malloc(n) : tn_big(n);
@@ -991,7 +1108,7 @@ TN tn_str *tn_concat_n(tn_str **v, int64_t n) {
 }
 // s += x for a variable. With `own` nothing else refers to the text of s: it came from this function, and the
 // variable was not used as a value since. Such a text has free space behind it, and its capacity stands before it.
-TN_COLD static tn_str *tn_append_slow(tn_str *s, int64_t own, tn_str *x) {
+TN_COLD static tn_str *tn_append_slow(tn_str *s, int64_t own, tn_str *x, tn_side *rs) {
     int64_t n = s->len, k = x->len, need = n + k;
     if (need > INT32_MAX) tn_panic(10, 0, 0, 0);
     int64_t cap = need < 16 ? 20 : own ? 2 * need : need + need / 8;
@@ -1003,15 +1120,15 @@ TN_COLD static tn_str *tn_append_slow(tn_str *s, int64_t own, tn_str *x) {
         int64_t *p = (int64_t *)s - 2;
         int self = x == s;
         rec = (tn_bigrec *)p[0];
-        b = tn_resize(p, (size_t)p[1] + 20, (size_t)cap + 20);
+        b = tn_resize_rs(p, (size_t)p[1] + 20, (size_t)cap + 20, rs);
         if (self) x = (tn_str *)(b + 2);
     } else {
-        b = tn_data((size_t)cap + 20, 0);
+        b = tn_data_rs((size_t)cap + 20, 0, rs);
         tn_cp((char *)b + 20, s->d, n);
     }
     if (cap + 20 > TN_SMALL) {
         if (rec) { rec->owner = b; rec->size = -(cap + 20); }
-        else rec = tn_own_big(b, -(cap + 20));
+        else rec = tn_own_big_rs(b, -(cap + 20), rs);
     }
     b[0] = (int64_t)rec;
     b[1] = cap;
@@ -1022,18 +1139,28 @@ TN_COLD static tn_str *tn_append_slow(tn_str *s, int64_t own, tn_str *x) {
 }
 TN tn_str *tn_append(tn_str *s, int64_t own, tn_str *x) {
     int64_t n = s->len, k = x->len;
-    if (!own || n + k > ((int64_t *)s)[-1]) return tn_append_slow(s, own, x);
+    if (!own || n + k > ((int64_t *)s)[-1]) return tn_append_slow(s, own, x, 0);
     tn_cp(s->d + n, x->d, k);
     s->len = (int32_t)(n + k);
     return s;
+}
+static int tn_young_in(const void *p, tn_side *s);
+static void tn_pend(tn_side *s, void *p, int64_t n);
+// In a loop that frees (a->f), the buffer that a str variable leaves behind is freed when this run made it: such a
+// variable gets its values only from tn_set_in and tn_append_in there, and stores copy texts (own.rs).
+static void tn_untext(tn_str *s, tn_str *r, tn_side *a) {
+    if (s == r || !a->f || !tn_young_in(s, a)) return;
+    int64_t *b = (int64_t *)s - 2;
+    if (!b[0] && b[1] + 20 <= TN_SMALL) tn_pend(a, b, b[1] + 20);
 }
 // s += x for a variable older than the loop round
 TN tn_str *tn_append_in(tn_str *s, int64_t own, tn_str *x, tn_side *a) {
     int64_t n = s->len, k = x->len;
     if (own && n + k <= ((int64_t *)s)[-1]) { tn_cp(s->d + n, x->d, k); s->len = (int32_t)(n + k); return s; }
     tn_use(a);
-    tn_str *r = tn_append_slow(s, own, x);
+    tn_str *r = tn_append_slow(s, own, x, a->f > TN_FREES_ON ? a : 0);
     tn_unuse(a);
+    tn_untext(s, r, a);
     return r;
 }
 // s = x for a str variable older than the loop round: x goes into the buffer of s while nothing else has seen it
@@ -1041,8 +1168,9 @@ TN tn_str *tn_set_in(tn_str *s, int64_t own, tn_str *x, tn_side *a) {
     int64_t k = x->len;
     if (own && k <= ((int64_t *)s)[-1]) { memmove(s->d, x->d, (size_t)k); s->len = (int32_t)k; return s; }
     tn_use(a);
-    tn_str *r = tn_append_slow((tn_str *)&tn_bytes[256], 0, x);
+    tn_str *r = tn_append_slow((tn_str *)&tn_bytes[256], 0, x, a->f > TN_FREES_ON ? a : 0);
     tn_unuse(a);
+    tn_untext(s, r, a);
     return r;
 }
 TN int64_t tn_streq(tn_str *a, tn_str *b) { return a->len == b->len && tn_same(a->d, b->d, a->len); }
@@ -1316,7 +1444,15 @@ TN tn_arr *tn_arr_new(int64_t n, int64_t size, int64_t line) {
     if (b > TN_SMALL) tn_own_big(a, size);
     return a;
 }
-TN tn_arr *tn_arr_new_in(tn_side *s, int64_t n, int64_t size, int64_t line) { tn_use(s); tn_arr *a = tn_arr_new(n, size, line); tn_unuse(s); return a; }
+TN tn_arr *tn_arr_new_in(tn_side *s, int64_t n, int64_t size, int64_t line) {
+    if (s && s->f && n >= 0 && n * size <= TN_SMALL) { // one block, maybe a freed one
+        tn_arr *a = tn_alloc_in(s, (int64_t)sizeof(tn_arr) + n * size);
+        a->len = a->cap = (int32_t)n;
+        a->p = n ? a + 1 : 0;
+        return a;
+    }
+    tn_use(s); tn_arr *a = tn_arr_new(n, size, line); tn_unuse(s); return a;
+}
 __attribute__((noinline)) static tn_arr *tn_arr_fill_with(int64_t n, const void *x, int64_t size, int64_t line) {
     tn_arr *a = tn_arr_new(n, size, line);
     if (n) memcpy(a->p, x, (size_t)size);
@@ -1360,16 +1496,31 @@ __attribute__((unused)) static inline int tn_counts_in(int64_t v, int64_t d, int
     int64_t n;
     return !__builtin_sub_overflow(b, a, &n) && tn_counts(v, d, n);
 }
-__attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) {
+static inline __attribute__((always_inline)) void tn_grow_rs(tn_arr *a, int64_t size, tn_side *rs) {
     int32_t old = a->cap, cap = old > INT32_MAX / 2 ? INT32_MAX : old ? old * 2 : 4;
     if (old == INT32_MAX) tn_panic(10, 0, 0, 0);
-    a->p = old ? tn_resize(a->p, (size_t)old * (size_t)size, (size_t)cap * (size_t)size) : tn_data((size_t)cap * (size_t)size, 0);
+    a->p = old ? tn_resize_rs(a->p, (size_t)old * (size_t)size, (size_t)cap * (size_t)size, rs) : tn_data_rs((size_t)cap * (size_t)size, 0, rs);
     a->cap = cap;
-    if ((int64_t)old * size <= TN_SMALL && (int64_t)cap * size > TN_SMALL) tn_own_big(a, size);
+    if ((int64_t)old * size <= TN_SMALL && (int64_t)cap * size > TN_SMALL) tn_own_big_rs(a, size, rs);
 }
+__attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) { tn_grow_rs(a, size, 0); }
 
 // push to an array older than the loop round
-TN void tn_grow_in(tn_arr *a, int64_t size, tn_side *s) { s = tn_home(a, s); tn_use(s); tn_grow(a, size); tn_unuse(s); }
+static int tn_young_in(const void *p, tn_side *s);
+static void tn_pend(tn_side *s, void *p, int64_t n);
+// In a loop that frees (s->f), new room comes from freed blocks, and the room left behind is freed.
+TN void tn_grow_in(tn_arr *a, int64_t size, tn_side *s) {
+    s = tn_home(a, s);
+    if (!s || !s->f) { tn_use(s); tn_grow(a, size); tn_unuse(s); return; }
+    void *p = a->p;
+    int64_t b = (int64_t)a->cap * size;
+    int one = p == (void *)(a + 1);
+    tn_use(s);
+    tn_grow_rs(a, size, s->f > TN_FREES_ON ? s : 0);
+    tn_unuse(s);
+    // a small array was one block with its header: the header keeps its first bytes
+    if (p && b <= TN_SMALL && tn_young_in(one ? (void *)a : p, s)) tn_pend(s, p, b);
+}
 
 // ---- program arguments, files, standard input, text to number, exit ----
 
@@ -1388,6 +1539,33 @@ __attribute__((noreturn, noinline, cold)) static void tn_fail(int code, int64_t 
 // An error that `main` or a test did not handle, with its message.
 __attribute__((noreturn, noinline, cold)) TN void tn_unhandled(tn_str *m, int64_t line) {
     tn_fail(18, line, "unhandled error: ", m, "");
+}
+
+// The line of the last call of a function with `requires` (spec/contracts.md): the caller sets it right before
+// the call, the function takes it at its start, so a stale line is never reported. Code of clif.rs stores and
+// loads it directly. Not per thread: two threads at once may report each other's line, nothing worse.
+#if defined(TN_UNIT) || defined(TN_ONE) || defined(TN_UNIT_RT)
+TN_VAR int64_t tn_call_line;
+#else
+int64_t tn_call_line;
+#endif
+TN void tn_call_at(int64_t line) { tn_call_line = line; }
+TN int64_t tn_call_take(void) { int64_t l = tn_call_line; tn_call_line = 0; return l; }
+
+// A `requires`, `ensures` or `invariant` clause is false (spec/contracts.md); `m` names it and the values.
+// `at`: for `requires`, the line of the call (0 if not known); then `line` is that of the clause.
+__attribute__((noreturn, noinline, cold)) TN void tn_contract(tn_str *m, int64_t line, int64_t at) {
+    TN_IN_PART();
+    char js[3200];
+    int64_t n = m->len;
+    if (n > 700) for (n = 700; n > 696 && (m->d[n] & 0xc0) == 0x80;) n--;
+    tn_json_str(js, sizeof js - 4, m->d, n);
+    if (n < m->len) strcat(js, "...");
+    if (at > 0)
+        snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1028\",\"message\":\"%s\",\"line\":%lld,\"clause_line\":%lld}", js, (long long)at, (long long)line);
+    else
+        snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1028\",\"message\":\"%s\",\"line\":%lld}", js, (long long)line);
+    tn_raise();
 }
 
 TN_VAR int tn_argc;
@@ -1409,6 +1587,19 @@ TN void tn_set_args(int argc, char **argv) {
     }
 #endif
     if (argc > 0) { tn_argc = argc - 1; tn_argv = argv + 1; }
+}
+// The module-level variables of the program (spec/globals.md): one block of `size` bytes, zero at first, that
+// lives as long as the program. Only the main thread uses it.
+TN_VAR void *tn_gl TN_INIT(0);
+TN void *tn_globals_new(int64_t size) {
+    if (!tn_gl) {
+        tn_gl = calloc(1, (size_t)(size > 0 ? size : 8));
+        if (!tn_gl) tn_panic(10, 0, 0, 0);
+    }
+    return tn_gl;
+}
+TN_INLINE void *tn_globals(int64_t size) {
+    return TN_LIKELY(tn_gl != 0) ? tn_gl : tn_globals_new(size);
 }
 TN tn_arr *tn_args(void) {
     tn_arr *a = tn_arr_new(tn_argc, sizeof(tn_str *), 0);
@@ -1468,6 +1659,7 @@ TN tn_str *tn_read_input(int64_t line) {
 }
 
 // path as a C string; the caller frees it
+TN void tn_cap_path(const char *path, int32_t write); // see capabilities, below
 static char *tn_path(tn_str *p, const char *what, int64_t line) {
     if (memchr(p->d, 0, (size_t)p->len)) tn_fail(14, line, what, p, ": the path contains a NUL byte");
     char *s = malloc((size_t)p->len + 1);
@@ -1516,6 +1708,7 @@ __attribute__((noreturn, noinline, cold)) static void tn_io_fail(const char *wha
 }
 TN tn_str *tn_read_file(tn_str *p, int64_t line) {
     char *s = tn_path(p, "cannot read ", line);
+    tn_cap_path(s, 0);
     int fd = tn_open(s, O_RDONLY | O_CLOEXEC, 0);
     free(s);
     int64_t size = -1;
@@ -1526,6 +1719,7 @@ TN tn_str *tn_read_file(tn_str *p, int64_t line) {
 }
 TN void tn_write_file(tn_str *p, tn_str *t, int64_t line) {
     char *s = tn_path(p, "cannot write ", line);
+    tn_cap_path(s, 1);
     int fd = tn_open(s, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
     free(s);
     if (fd < 0) tn_io_fail("cannot write ", p, line);
@@ -1538,6 +1732,7 @@ TN void tn_write_file(tn_str *p, tn_str *t, int64_t line) {
 }
 TN int64_t tn_file_exists(tn_str *p, int64_t line) {
     char *s = tn_path(p, "cannot check ", line);
+    tn_cap_path(s, 0);
     int r = tn_is_file(s);
     free(s);
     return r;
@@ -1549,6 +1744,10 @@ TN int64_t tn_file_exists(tn_str *p, int64_t line) {
 // changes, writes it again, so no state is kept but the counts for `fledge test`.
 TN_VAR int64_t tn_snap_n[2]; // written new, rewritten by --update
 TN void tn_snap_stats(int64_t *out) { out[0] = tn_snap_n[0]; out[1] = tn_snap_n[1]; }
+// `fledge test --update` (1) and `--ci` (2) set the mode here: on Windows a variable the compiler sets with
+// SetEnvironmentVariable is not seen by getenv of the C runtime, so FLEDGE_SNAP alone would not reach tn_snap
+TN_VAR int64_t tn_snap_forced;
+TN void tn_snap_set_mode(int64_t m) { tn_snap_forced = m; }
 typedef struct { char *d; size_t n, cap; } tn_sb;
 static char *tn_strndup(const char *s, size_t n) {
     char *r = malloc(n + 1);
@@ -1786,7 +1985,7 @@ TN void tn_snap(tn_str *name, tn_str *text, tn_str *at, int64_t line) {
     char *nm = tn_strndup(name->d, (size_t)name->len);
     for (char *p = nm; *p; p++) if (*p == '\n' || *p == '\r') *p = ' ';
     const char *m = getenv("FLEDGE_SNAP"), *ci = getenv("CI");
-    int mode = m && !strcmp(m, "update") ? 1 : (m && !strcmp(m, "ci")) || (!m && ci && *ci && strcmp(ci, "0") && strcmp(ci, "false")) ? 2 : 0;
+    int mode = tn_snap_forced ? (int)tn_snap_forced : m && !strcmp(m, "update") ? 1 : (m && !strcmp(m, "ci")) || (!m && ci && *ci && strcmp(ci, "0") && strcmp(ci, "false")) ? 2 : 0;
     tn_snap_e *es;
     int n = tn_snap_read(path, &es), k = 0;
     while (k < n && strcmp(es[k].name, nm)) k++;
@@ -2622,7 +2821,7 @@ static inline int64_t tn_probe(tn_map *m, int64_t k, int64_t s, uint32_t h) {
         }
     return ~(int64_t)i;
 }
-__attribute__((noinline)) static void tn_map_grow(tn_map *m, int64_t cap) {
+__attribute__((noinline)) static void tn_map_grow_rs(tn_map *m, int64_t cap, tn_side *rs) {
     if (m->n - m->len > m->n / 4) { // many removed entries: close the gaps instead
         uint32_t *to = malloc((size_t)m->n * 4);
         if (!to) tn_panic(10, 0, 0, 0);
@@ -2638,7 +2837,7 @@ __attribute__((noinline)) static void tn_map_grow(tn_map *m, int64_t cap) {
     }
     if (cap > (int64_t)1 << 30) tn_panic(10, 0, 0, 0);
     size_t size = (size_t)cap * sizeof(tn_ent), old = (size_t)m->cap * sizeof(tn_ent); // of the entries, and of the index
-    m->e = old ? tn_resize(m->e, old, size) : tn_data(size, 0);
+    m->e = old ? tn_resize_rs(m->e, old, size, rs) : tn_data_rs(size, 0, rs);
     if (m->dead) {
         m->dead = realloc(m->dead, (size_t)cap);
         if (m->dead) memset(m->dead + m->cap, 0, (size_t)(cap - m->cap));
@@ -2653,10 +2852,11 @@ __attribute__((noinline)) static void tn_map_grow(tn_map *m, int64_t cap) {
         idx[j] = x;
     }
     if (old) tn_tmp_free(m->idx, old);
-    else tn_own_big(m, 0);
+    else tn_own_big_rs(m, 0, rs);
     m->idx = idx;
     m->cap = cap;
 }
+static void tn_map_grow(tn_map *m, int64_t cap) { tn_map_grow_rs(m, cap, 0); }
 static void tn_map_free(tn_map *m) {
     if (!m->cap) return;
     tn_tmp_free(m->idx, (size_t)m->cap * 16);
@@ -2709,7 +2909,7 @@ TN void *tn_map_at(tn_map *m, int64_t k, int64_t s, int64_t line) {
     return p;
 }
 // like find, but adds a missing key; the caller stores the value at once
-TN void *tn_map_put(tn_map *m, int64_t k, int64_t s) {
+static inline __attribute__((always_inline)) void *tn_map_put_rs(tn_map *m, int64_t k, int64_t s, tn_side *rs) {
     uint32_t h = tn_hash(k, s);
     int64_t i = -1;
     if (m->cap) {
@@ -2717,7 +2917,7 @@ TN void *tn_map_put(tn_map *m, int64_t k, int64_t s) {
         if (i >= 0) return &m->e[(uint32_t)m->idx[i] - 1].val;
     }
     if (m->n == m->cap) {
-        tn_map_grow(m, m->cap ? m->cap * 2 : 8);
+        tn_map_grow_rs(m, m->cap ? m->cap * 2 : 8, rs);
         i = tn_probe(m, k, s, h);
     }
     tn_ent *e = &m->e[m->n++];
@@ -2726,6 +2926,7 @@ TN void *tn_map_put(tn_map *m, int64_t k, int64_t s) {
     e->key = k;
     return &e->val;
 }
+TN void *tn_map_put(tn_map *m, int64_t k, int64_t s) { return tn_map_put_rs(m, k, s, 0); }
 // the same for a map older than the loop round
 // A new str key is kept too, see tn_keep_str.
 TN void *tn_map_put_in(tn_map *m, int64_t k, int64_t s, tn_side *a) {
@@ -2741,6 +2942,169 @@ TN void *tn_map_put_in(tn_map *m, int64_t k, int64_t s, tn_side *a) {
     tn_unuse(a);
     return p;
 }
+// {} made for a map older than the round
+TN tn_map *tn_map_new_in(tn_side *s) {
+    tn_map *m = tn_alloc_in(s, sizeof(tn_map));
+    memset(m, 0, sizeof *m);
+    return m;
+}
+// ---- freeing replaced values in keep loops (spec/memory.md, "Replaced values"; src/own.rs) ----
+// A store into older data that replaces a value calls tn_drop_in with the shape of the old value (own::shape). What
+// this run of the loop made in the arena below its side arena (tn_young_in) is freed with its parts: the blocks wait
+// until the next round (values of this round may still use them) and are then reused by allocations in that arena
+// of the same size (tn_alloc_in, tn_data). Large array and map data is freed at once, its record taken out of the list.
+// whether p was made in the arena below s since the loop began; s is the current side arena
+static int tn_young_in(const void *p, tn_side *s) {
+    for (tn_chunk *c = s->chunk; c; c = c->before) {
+        int in = (const char *)p > (const char *)c && (const char *)p < c->end;
+        if (c == s->chunk0) return in && (const char *)p >= s->cur0;
+        if (in) return 1;
+    }
+    return 0;
+}
+// a block of n bytes that is free from the next round on
+static void tn_pend(tn_side *s, void *p, int64_t n) {
+    n = (n + 7) & ~(int64_t)7;
+    if (n < 8 || n > TN_SMALL || !s->f) return;
+    if (s->f == TN_FREES_ON) {
+        tn_frees *f = tn_fspare;
+        if (f) tn_fspare = f->next;
+        else if (!(f = calloc(1, sizeof(tn_frees)))) return;
+        s->f = f;
+    }
+    tn_frees *f = s->f;
+    if (f->np + 2 > f->pcap) {
+        int64_t cap = f->pcap ? f->pcap * 2 : 64;
+        void **v = realloc(f->pend, (size_t)cap * sizeof(void *));
+        if (!v) return; // the block stays unused
+        f->pend = v; f->pcap = cap;
+    }
+    f->pend[f->np++] = p;
+    f->pend[f->np++] = (void *)(intptr_t)(n >> 3);
+    s->np = 1;
+}
+static void *tn_reuse(tn_side *s, int64_t n) {
+    if (s->f <= TN_FREES_ON || n > TN_SMALL) return 0;
+    tn_fstack *l = &s->f->free[n >> 3];
+    if (!l->n) return 0;
+    void *p = l->v[--l->n];
+    TN_UNPOISON(p, n);
+    return p;
+}
+TN_COLD static void tn_side_round_slow(tn_side *s);
+TN_INLINE void tn_side_round(tn_side *s) { if (__builtin_expect(s->np != 0, 0)) tn_side_round_slow(s); }
+// tn_side_enter for a loop whose stores free what they replace
+TN void tn_side_enter_f(tn_side *s) { tn_side_enter(s); s->f = TN_FREES_ON; }
+// at the start of each round: what earlier rounds freed can be used again
+TN_COLD static void tn_side_round_slow(tn_side *s) {
+    tn_frees *f = s->f;
+    s->np = 0;
+    if (f <= TN_FREES_ON || !f->np) return;
+    for (int64_t i = 0; i < f->np; i += 2) {
+        tn_fstack *l = &f->free[(intptr_t)f->pend[i + 1]];
+        if (l->n == l->cap) {
+            int32_t cap = l->cap ? l->cap * 2 : 16;
+            void **v = realloc(l->v, (size_t)cap * sizeof(void *));
+            if (!v) continue;
+            l->v = v; l->cap = cap;
+        }
+        if (!f->listed[l - f->free]) { f->listed[l - f->free] = 1; f->used[f->nused++] = (int16_t)(l - f->free); }
+        l->v[l->n++] = f->pend[i];
+        TN_POISON(f->pend[i], (intptr_t)f->pend[i + 1] << 3); // values of this round may read it until now
+    }
+    f->np = 0;
+}
+// takes the record of the large data of an array or map made by this run out of the list and frees the data
+static int tn_unbig(tn_side *s, void *owner) {
+    for (tn_bigrec **q = &s->bigs; *q && tn_young_in(*q, s); q = &(*q)->next) {
+        tn_bigrec *r = *q;
+        if (r->owner != owner || r->size < 0 || r->size == TN_LOAN) continue;
+        *q = r->next;
+        tn_drop(r);
+        tn_pend(s, r, sizeof *r);
+        return 1;
+    }
+    return 0;
+}
+// frees p, a value of shape d[i] (own::shape), with its parts, when this run of the loop made it
+static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int depth) {
+    if (!i || !p || depth > 10000 || !tn_young_in(p, s)) return;
+    switch (d[i]) {
+    case 1: tn_pend(s, p, 4 + ((tn_str *)p)->len); return;
+    case 2: {
+        tn_arr *a = p;
+        int64_t size = d[i + 1], b = (int64_t)a->cap * size;
+        if (d[i + 2]) for (int32_t j = 0; j < a->len; j++) tn_drop_v(s, ((void **)a->p)[j], d, d[i + 2], depth + 1);
+        if (a->p == (void *)(a + 1)) { tn_pend(s, a, (int64_t)sizeof(tn_arr) + b); return; } // one block
+        if (b > TN_SMALL && !tn_unbig(s, a)) return;
+        if (a->p && b <= TN_SMALL && tn_young_in(a->p, s)) tn_pend(s, a->p, b);
+        tn_pend(s, a, sizeof(tn_arr));
+        return;
+    }
+    case 3: {
+        for (int32_t j = 0; j < d[i + 2]; j++) {
+            const int32_t *f = d + i + 3 + 2 * j;
+            tn_drop_v(s, *(void **)((char *)p + f[0]), d, f[1], depth + 1);
+        }
+        tn_pend(s, p, d[i + 1]);
+        return;
+    }
+    case 4: {
+        tn_map *m = p;
+        int64_t box = d[i + 3];
+        for (int64_t j = 0; j < m->n; j++) {
+            if (m->dead && m->dead[j]) continue;
+            if (d[i + 1]) tn_drop_v(s, (void *)m->e[j].key, (const int32_t[]){ 0, 1 }, 1, depth + 1);
+            void *v = (void *)m->e[j].val;
+            if (box) { if (tn_young_in(v, s)) tn_pend(s, v, box); }
+            else tn_drop_v(s, v, d, d[i + 2], depth + 1);
+        }
+        if (m->cap) {
+            tn_ent *e = m->e;
+            int64_t b = m->cap * (int64_t)sizeof(tn_ent);
+            if (!tn_unbig(s, m)) return;
+            if (b <= TN_SMALL && tn_young_in(e, s)) tn_pend(s, e, b);
+        }
+        tn_pend(s, m, sizeof(tn_map));
+        return;
+    }
+    case 5: {
+        int32_t tag = *(int32_t *)p;
+        if (tag < 0 || tag >= d[i + 1]) return;
+        const int32_t *v = d + d[i + 2 + tag];
+        for (int32_t j = 0; j < v[1]; j++) tn_drop_v(s, *(void **)((char *)p + v[2 + 2 * j]), d, v[3 + 2 * j], depth + 1);
+        tn_pend(s, p, v[0]);
+        return;
+    }
+    case 6: tn_pend(s, p, d[i + 1]); return;
+    }
+}
+// a store into older data replaces p, a value of shape d (own::shape)
+TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) { tn_drop_v(s, p, d, 1, 0); }
+// a str kept by a loop that frees: always a copy of its own (but literals, which are never freed)
+// (a text made before the loop began is never freed by it, so it needs no copy)
+TN tn_str *tn_keep_new(tn_str *x, tn_side *s) {
+    if (x->len <= 1 || tn_young(x, s) || tn_young_in(x, s) || (x->len > 4000 && tn_young_big(x, s))) return tn_keep_str_slow(x, s);
+    return x;
+}
+// m[k] = ... for a map older than the round, in a loop that frees: the old value is freed (d its shape, or 0), a
+// new str key is a copy of its own, and data that the map outgrows is freed
+TN void *tn_map_put_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int32_t *d) {
+    void *p = tn_map_find(m, k, s);
+    if (p) {
+        if (d) tn_drop_v(a, *(void **)p, d, 1, 0);
+        return p;
+    }
+    if (s == 1) k = (int64_t)tn_keep_new((tn_str *)k, a);
+    tn_ent *e = m->e;
+    int64_t b = m->cap * (int64_t)sizeof(tn_ent);
+    tn_use(a);
+    p = tn_map_put_rs(m, k, s, a->f > TN_FREES_ON ? a : 0);
+    tn_unuse(a);
+    if (e && e != m->e && b <= TN_SMALL && tn_young_in(e, a)) tn_pend(a, e, b);
+    return p;
+}
+
 TN void tn_map_del(tn_map *m, int64_t k, int64_t s) {
     if (!m->len) return;
     int64_t at = tn_probe(m, k, s, tn_hash(k, s));
@@ -3113,6 +3477,245 @@ TN int64_t tn_module_map_entry(void *mp, int64_t i, void **k, void **v) {
         if (m->dead && m->dead[at]) continue;
         if (i-- == 0) { *k = (void *)m->e[at].key; *v = (void *)m->e[at].val; return 1; }
     }
+    return 0;
+}
+
+// ---- capabilities (spec/permissions.md, EXPERIMENTAL): what the program may do outside itself ----
+// tn_caps_set gets the list of src/caps.rs, "net:api.x.com,read:./data,process"; without a call (or with null)
+// everything is allowed and the checks below cost one test of tn_caps_on. Kinds: r read, w write, n net, p process,
+// e env, f ffi, l llm, d device. Paths are made absolute with realpath when the list is set, so a later `cd`
+// changes nothing; paths to check are resolved the same way, which follows links and `..`.
+#ifndef _WIN32
+#include <strings.h>
+#endif
+typedef struct { char kind; char *arg; } tn_capent;
+TN_VAR int tn_caps_on TN_INIT(0);
+TN_VAR int tn_ncaps TN_INIT(0);
+TN_VAR tn_capent *tn_capv TN_INIT(0);
+TN_VAR char *tn_caps_given TN_INIT(0);
+// the llm module's next connection: allowed by `llm` without `net` (see fdg_llm_net in std/llm.c)
+TN_VAR __thread int tn_cap_llm_next TN_INIT(0);
+#define TN_CAP_PATH 4096
+#ifdef _WIN32
+#define strncasecmp _strnicmp
+#endif
+
+// Absolute form of path in out: realpath of the longest part that exists, then the rest, which must not hold `..`.
+// 0 when that cannot be known (a link that leads nowhere, a `..` below a missing folder): the check fails then.
+static int tn_cap_canon(const char *path, char *out) {
+    char abs[TN_CAP_PATH], rest[TN_CAP_PATH] = "", tmp[TN_CAP_PATH];
+#ifdef _WIN32
+    if (!_fullpath(out, path, TN_CAP_PATH)) return 0; // no links to follow; `..` is removed by the text
+    for (char *p = out; *p; p++) if (*p == '\\') *p = '/';
+    size_t n = strlen(out);
+    while (n > 3 && out[n - 1] == '/') out[--n] = 0;
+    (void)abs; (void)rest; (void)tmp;
+    return 1;
+#else
+    if (path[0] == '/') snprintf(abs, sizeof abs, "%s", path);
+    else {
+        if (!getcwd(tmp, sizeof tmp)) return 0;
+        if (snprintf(abs, sizeof abs, "%s/%s", tmp, path) >= (int)sizeof abs) return 0;
+    }
+    for (;;) {
+        size_t n = strlen(abs);
+        while (n > 1 && abs[n - 1] == '/') abs[--n] = 0;
+        if (realpath(abs, tmp)) {
+            if (*rest && snprintf(out, TN_CAP_PATH, "%s%s%s", tmp, strcmp(tmp, "/") ? "/" : "", rest) >= TN_CAP_PATH) return 0;
+            if (!*rest) snprintf(out, TN_CAP_PATH, "%s", tmp);
+            return 1;
+        }
+        struct stat st;
+        if (errno != ENOENT || !lstat(abs, &st)) return 0; // there, but cannot be resolved: a link to nowhere, no access
+        char *slash = strrchr(abs, '/');
+        if (!slash || slash == abs && !abs[1]) return 0;
+        const char *last = slash + 1;
+        if (!strcmp(last, "..")) return 0;
+        if (strcmp(last, ".") && *last) {
+            char r[TN_CAP_PATH];
+            if (snprintf(r, sizeof r, "%s%s%s", last, *rest ? "/" : "", rest) >= (int)sizeof r) return 0;
+            memcpy(rest, r, strlen(r) + 1);
+        }
+        if (slash == abs) { abs[1] = 0; } else *slash = 0;
+    }
+#endif
+}
+
+TN void tn_caps_set(const char *spec) {
+    for (int i = 0; i < tn_ncaps; i++) free(tn_capv[i].arg);
+    free(tn_capv); free(tn_caps_given);
+    tn_capv = 0; tn_ncaps = 0; tn_caps_given = 0;
+    tn_caps_on = spec != 0;
+    if (!spec) return;
+    tn_caps_given = strdup(spec);
+    size_t n = strlen(spec);
+    tn_capv = calloc(2 * n + 2, sizeof *tn_capv); // at most two entries (fs) per byte
+    if (!tn_caps_given || !tn_capv) { fprintf(stderr, "out of memory\n"); exit(101); }
+    for (const char *p = spec; *p;) {
+        const char *e = p;
+        int quoted = 0;
+        while (*e && (quoted || *e != ',')) { if (*e == '"') quoted = !quoted; e++; }
+        const char *colon = memchr(p, ':', (size_t)(e - p));
+        size_t nl = (size_t)((colon ? colon : e) - p);
+        char arg[TN_CAP_PATH] = "";
+        if (colon) {
+            const char *a = colon + 1, *z = e;
+            if (*a == '"' && z > a + 1 && z[-1] == '"') { a++; z--; }
+            snprintf(arg, sizeof arg, "%.*s", (int)(z - a), a);
+        }
+        char kinds[3] = {0};
+        if (nl == 2 && !strncmp(p, "fs", 2)) { kinds[0] = 'r'; kinds[1] = 'w'; }
+        else if (nl == 4 && !strncmp(p, "read", 4)) kinds[0] = 'r';
+        else if (nl == 5 && !strncmp(p, "write", 5)) kinds[0] = 'w';
+        else if (nl == 3 && !strncmp(p, "net", 3)) kinds[0] = 'n';
+        else if (nl == 7 && !strncmp(p, "process", 7)) kinds[0] = 'p';
+        else if (nl == 3 && !strncmp(p, "env", 3)) kinds[0] = 'e';
+        else if (nl == 3 && !strncmp(p, "ffi", 3)) kinds[0] = 'f';
+        else if (nl == 3 && !strncmp(p, "llm", 3)) kinds[0] = 'l';
+        else if (nl == 6 && !strncmp(p, "device", 6)) kinds[0] = 'd';
+        for (int k = 0; kinds[k]; k++) {
+            char full[TN_CAP_PATH];
+            const char *v = arg;
+            if ((kinds[k] == 'r' || kinds[k] == 'w') && *arg) {
+                // a folder that does not exist yet still limits: it is made absolute as far as it can be
+                if (!tn_cap_canon(arg, full)) snprintf(full, sizeof full, "\x01"); // matches nothing
+                v = full;
+            }
+            tn_capv[tn_ncaps].kind = kinds[k];
+            tn_capv[tn_ncaps++].arg = strdup(v);
+        }
+        p = *e ? e + 1 : e;
+    }
+}
+
+// FDG1027: what was not allowed, and what the program has.
+__attribute__((noreturn, noinline, cold)) static void tn_cap_deny(const char *what, const char *thing) {
+    TN_IN_PART();
+    char a[1200], b[1200];
+    tn_json_str(a, sizeof a, thing, (int64_t)strlen(thing));
+    const char *g = tn_caps_given && *tn_caps_given ? tn_caps_given : "nothing";
+    tn_json_str(b, sizeof b, g, (int64_t)strlen(g));
+    snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1027\",\"message\":\"not allowed: %s %s; this program may: %s. Add what it needs to its `allow` line, or grant it with fledge run --allow\"}", what, a, b);
+    tn_raise();
+}
+static int tn_cap_under(const char *p, const char *dir) {
+    size_t n = strlen(dir);
+    if (!*dir) return 1;
+#ifdef _WIN32
+    if (_strnicmp(p, dir, n)) return 0;
+#else
+    if (strncmp(p, dir, n)) return 0;
+#endif
+    return !p[n] || p[n] == '/' || (n && dir[n - 1] == '/');
+}
+// Stops the program unless it may read (how 0) or write (1) path. With 2 added the last part of the path is not
+// followed if it is a link: for acts on the name itself (remove, rename), not on what it leads to.
+TN void tn_cap_path(const char *path, int32_t how) {
+    if (TN_LIKELY(!tn_caps_on)) return;
+    char c[TN_CAP_PATH];
+    int write = how & 1, known;
+    const char *slash = how & 2 ? strrchr(path, '/') : 0;
+    const char *last = how & 2 ? (slash ? slash + 1 : path) : 0;
+    if (last && *last && strcmp(last, ".") && strcmp(last, "..")) {
+        char dir[TN_CAP_PATH];
+        snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - path) + (slash == path) : 1, slash ? path : ".");
+        known = tn_cap_canon(dir, c) && strlen(c) + strlen(last) + 2 < sizeof c;
+        if (known) { if (strcmp(c, "/")) strcat(c, "/"); strcat(c, last); }
+    } else known = tn_cap_canon(path, c);
+    for (int i = 0; known && i < tn_ncaps; i++)
+        if (tn_capv[i].kind == (write ? 'w' : 'r') && tn_cap_under(c, tn_capv[i].arg)) return;
+    tn_cap_deny(write ? "write" : "read", known ? c : path);
+}
+// Whether the program may connect to host:port, or (listen) serve on port. Port 0: any.
+TN int32_t tn_cap_net_ok(const char *host, int32_t port, int32_t listen) {
+    if (TN_LIKELY(!tn_caps_on)) return 1;
+    size_t hn = strlen(host);
+    for (int i = 0; i < tn_ncaps; i++) {
+        if (tn_capv[i].kind != 'n') continue;
+        const char *a = tn_capv[i].arg;
+        if (!*a) return 1;
+        // HOST, HOST:PORT, *.DOMAIN, *, *:PORT, [v6]:PORT
+        const char *colon = a[0] == '[' ? strchr(a, ']') : a;
+        colon = colon ? strrchr(colon, ':') : 0;
+        size_t an = colon ? (size_t)(colon - a) : strlen(a);
+        if (colon && atoi(colon + 1) != port) continue;
+        if (an == 1 && a[0] == '*') return 1;
+        if (listen) continue;
+        const char *h = host;
+        size_t n = hn;
+        if (n > 2 && h[0] == '[' && h[n - 1] == ']') { h++; n -= 2; }
+        const char *pa = a;
+        size_t pn = an;
+        if (pn > 2 && pa[0] == '[' && pa[pn - 1] == ']') { pa++; pn -= 2; }
+        if (pn > 2 && pa[0] == '*' && pa[1] == '.') {
+            if (n > pn - 1 && !strncasecmp(h + n - (pn - 1), pa + 1, pn - 1)) return 1;
+        } else if (pn == n && !strncasecmp(h, pa, n)) return 1;
+    }
+    return 0;
+}
+// Stops the program unless tn_cap_net_ok.
+TN void tn_cap_net(const char *host, int32_t port, int32_t listen) {
+    if (tn_cap_net_ok(host, port, listen)) return;
+    char t[600];
+    if (listen) snprintf(t, sizeof t, "port %d", (int)port);
+    else if (port) snprintf(t, sizeof t, "%s:%d", host, (int)port);
+    else snprintf(t, sizeof t, "%s", host);
+    tn_cap_deny(listen ? "serve on" : "connect to", t);
+}
+// The host and port of a URL, scheme://user@host:port/path; port is the default when it names none.
+static void tn_cap_split_url(const char *url, char *host, size_t hcap, int32_t *port) {
+    const char *s = strstr(url, "://");
+    s = s ? s + 3 : (url[0] == '/' && url[1] == '/') ? url + 2 : url;
+    const char *end = s + strcspn(s, "/?#");
+    const char *at = 0;
+    for (const char *q = s; q < end; q++) if (*q == '@') at = q;
+    if (at) s = at + 1;
+    const char *hend = end, *after = s;
+    if (*s == '[') { const char *b = memchr(s, ']', (size_t)(end - s)); if (b) { hend = b + 1; after = hend; } }
+    const char *colon = memchr(after, ':', (size_t)(end - after));
+    if (colon) { if (*s != '[') hend = colon; *port = atoi(colon + 1); }
+    snprintf(host, hcap, "%.*s", (int)(hend - s), s);
+}
+TN int32_t tn_cap_url_ok(const char *url, int32_t port) {
+    if (TN_LIKELY(!tn_caps_on)) return 1;
+    char host[512];
+    tn_cap_split_url(url, host, sizeof host, &port);
+    return tn_cap_net_ok(host, port, 0);
+}
+// Stops the program unless it may connect to the host of url.
+TN void tn_cap_url(const char *url, int32_t port) {
+    if (TN_LIKELY(!tn_caps_on)) return;
+    char host[512];
+    tn_cap_split_url(url, host, sizeof host, &port);
+    tn_cap_net(host, port, 0);
+}
+// Stops the program unless it may read or change the environment variable name.
+TN void tn_cap_env(const char *name) {
+    if (TN_LIKELY(!tn_caps_on)) return;
+    for (int i = 0; i < tn_ncaps; i++) {
+        if (tn_capv[i].kind != 'e') continue;
+        const char *a = tn_capv[i].arg;
+        size_t n = strlen(a);
+        if (!n || !strcmp(a, name) || (a[n - 1] == '*' && !strncmp(a, name, n - 1))) return;
+    }
+    tn_cap_deny("the environment variable", name);
+}
+// Stops the program unless it has capability kind ('p' process, 'd' device, 'f' ffi, 'l' llm); what names the act.
+TN void tn_cap_need(int32_t kind, const char *what) {
+    if (TN_LIKELY(!tn_caps_on)) return;
+    for (int i = 0; i < tn_ncaps; i++) if (tn_capv[i].kind == kind) return;
+    tn_cap_deny(what, kind == 'p' ? "(needs process)" : kind == 'd' ? "(needs device)" : kind == 'l' ? "(needs llm)" : "(needs ffi)");
+}
+// Whether the program has no limits; modules ask before work that only matters then.
+TN int32_t tn_caps_limited(void) { return tn_caps_on; }
+// The llm module calls this right before its request (fdg_llm_net); http then asks tn_cap_take_llm whether the
+// request is llm's: with `llm` the module may reach its provider without `net` (spec/permissions.md).
+TN void tn_cap_llm(void) { tn_cap_llm_next = 1; }
+TN int32_t tn_cap_take_llm(void) {
+    int was = tn_cap_llm_next;
+    tn_cap_llm_next = 0;
+    if (!was || !tn_caps_on) return 0;
+    for (int i = 0; i < tn_ncaps; i++) if (tn_capv[i].kind == 'l') return 1;
     return 0;
 }
 
@@ -3701,10 +4304,12 @@ static void tn_group_run(tn_group *g) {
 // parallel for: items lo to hi-1, nred sums; gives the sums as an array, or null
 static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int keeps) {
     int64_t n = hi - lo, threads = tn_cores();
-    if (n <= 0) return nred ? tn_arr_new(nred, 8, 0) : 0;
-    if (threads < 2 || n < 2 || (tn_in_part && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED))) {
+    // the sums start at 0: tn_arr_new does not clear, and an empty range must give 0, not what the memory held
+    int one = n <= 0 || threads < 2 || n < 2 || (tn_in_part && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED));
+    if (one) {
         tn_arr *acc = nred ? tn_arr_new(nred, 8, 0) : 0;
         if (acc) memset(acc->p, 0, (size_t)nred * 8);
+        if (n <= 0) return acc;
         tn_call_cl(cl, 3, lo, hi, (int64_t)acc);
         return acc;
     }

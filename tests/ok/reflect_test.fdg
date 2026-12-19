@@ -1,0 +1,133 @@
+// reflect (spec/modules/reflect.md): type ids, fields, binary and json of structs and enums
+use reflect
+use json
+
+struct Pos {
+	x: f64
+	y: f64
+}
+enum Kind { Player, Enemy, Prop }
+enum Shape { Dot, Circle(f64), Box(Pos, Pos), Named(str, [int]) }
+struct Entity {
+	id: long
+	name: str
+	pos: Pos
+	kind: Kind
+	shape: Shape
+	tags: [str]
+	stats: {str: int}
+	small: u8
+	tiny: i8
+	big: u128
+	parent: long?
+	ratio: f32
+	alive: bool
+}
+
+struct Item {
+	name: str
+	kind: Kind
+	shape: Shape
+	parent: long?
+}
+
+fn sample() -> Entity {
+	return Entity { id: 7, name: "orc", pos: Pos { x: 1.5, y: -2.0 }, kind: Enemy, shape: Box(Pos { x: 0.0, y: 0.0 }, Pos { x: 2.0, y: 3.0 }), tags: ["a", "bb"], stats: {"hp": 10, "mp": -3}, small: 250, tiny: -5, big: u128(1)<<100, parent: none, ratio: 0.5, alive: true }
+}
+
+test "names and fields" {
+	assert reflect.name(Pos)=="Pos"
+	assert join(reflect.fields(Pos), ",")=="x,y"
+	assert join(reflect.types(Pos), ",")=="f64,f64"
+	assert join(reflect.fields(Shape), ",")=="Dot,Circle,Box,Named"
+	assert reflect.types(Shape)[3]=="str, [int]"
+	assert len(reflect.fields(Entity))==13
+	assert reflect.types(Entity)[7]=="u8"
+}
+
+test "ids are constants that follow the layout" {
+	assert reflect.id(Pos)!=reflect.id(Entity)
+	assert reflect.id(Pos)==reflect.id(Pos)
+	let ids: {long: str} = {}
+	ids[reflect.id(Pos)] = "Pos"
+	ids[reflect.id(Shape)] = "Shape"
+	ids[reflect.id(Kind)] = "Kind"
+	assert len(ids)==3
+	assert ids[reflect.id(Shape)]=="Shape"
+}
+
+test "binary round trip of a struct" {
+	let e = sample()
+	let b = reflect.encode(e)
+	let d = reflect.decode(Entity, b)?
+	assert d.id==7&&d.name=="orc"&&d.pos.y==-2.0
+	assert d.kind==Enemy
+	assert d.small==250&&d.tiny==-5&&d.big==u128(1)<<100
+	assert d.parent==none&&d.ratio==0.5&&d.alive
+	assert join(d.tags, ",")=="a,bb"&&d.stats["mp"]==-3
+	match d.shape {
+		Box(a, z) => assert z.y==3.0&&a.x==0.0
+		_ => assert false
+	}
+	assert len(reflect.encode(d))==len(b)
+}
+
+test "binary of enums and arrays" {
+	let shapes = [Dot, Circle(2.5), Named("n", [1, 2, 3])]
+	let b = reflect.encode(shapes)
+	let back = reflect.decode([Shape], b)?
+	assert len(back)==3
+	match back[2] {
+		Named(n, xs) => assert n=="n"&&sum(xs)==6
+		_ => assert false
+	}
+	assert len(reflect.encode(Circle(2.5)))==12
+}
+
+test "bad data is an error" {
+	let b = reflect.encode(sample())
+	if let x = reflect.decode(Entity, b[..10]) {
+		assert false
+	} else e {
+		assert starts_with(e, "reflect: the data ends")
+	}
+	let more = copy(b)
+	push(more, 1)
+	if let x = reflect.decode(Entity, more) {
+		assert false
+	} else e {
+		assert contains(e, "left over")
+	}
+	let tag: [u8] = [9, 0, 0, 0]
+	if let x = reflect.decode(Shape, tag) {
+		assert false
+	} else e {
+		assert contains(e, "no variant 9 of Shape")
+	}
+}
+
+test "json of enums with values and optionals" {
+	let e = sample()
+	let text = json.write(Item { name: e.name, kind: e.kind, shape: e.shape, parent: e.parent })
+	assert contains(text, "\"shape\":{\"Box\":[{\"x\":0,\"y\":0},{\"x\":2,\"y\":3}]}")
+	assert contains(text, "\"parent\":null")
+	let d = json.read(Item, text)?
+	assert d.parent==none&&d.kind==Enemy
+	match d.shape {
+		Box(a, z) => assert z.x==2.0
+		_ => assert false
+	}
+	let s = json.read([Shape], "[\"Dot\", {\"Circle\": [1.5]}]")?
+	match s[1] {
+		Circle(r) => assert r==1.5
+		_ => assert false
+	}
+	assert json.write(Dot)=="\"Dot\""
+	let p: long? = 5
+	assert json.write(p)=="5"
+}
+
+fn main() {
+	let b = reflect.encode(sample())
+	print($"{reflect.name(Entity)} {len(b)} {len(reflect.fields(Entity))}")
+}

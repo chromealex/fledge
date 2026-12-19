@@ -18,7 +18,7 @@ extern fn _send(server: str, user: str, password: str, from: str, to: str, subje
 
 fn send(s: Server, m: Message) -> ! {
 	let e = _send(s.url, s.user, s.password, m.from, join(m.to, "\n"), m.subject, m.body, 30000)
-	if e != "" {
+	if e!="" {
 		fail(e)
 	}
 }

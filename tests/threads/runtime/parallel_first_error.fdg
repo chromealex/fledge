@@ -3,6 +3,6 @@ fn main() {
 	let xs = range(0, 1000)
 	let out = array(1000, 0)
 	parallel for i in 0..1000 {
-		out[i] = xs[i + 500]
+		out[i] = xs[i+500]
 	}
 }

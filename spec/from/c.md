@@ -30,4 +30,3 @@ C functions: `fledge spec c`.
 | `int f(int a) { return a }`, `struct S { int a; }` | `fn f(a: int) -> int { return a }`, `struct S { a: int }` | yes |
 | `let q = n > 0 ? 1 : 2` | `let q = match n > 0 { true => 1, false => 2 }` | yes |
 | `let q = (double)n` | `let q = f64(n)` | no |
-| `n++` | `n += 1` | no |

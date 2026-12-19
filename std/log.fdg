@@ -43,8 +43,8 @@ fn set_level(level: Level) {
 
 // Messages are added to the end of this file from now on, instead of going to stderr.
 fn to_file(path: str) -> ! {
-	if _to(path) != 0 {
-		fail("log: cannot open " + path + ": " + _why())
+	if _to(path)!=0 {
+		fail("log: cannot open "+path+": "+_why())
 	}
 }
 
@@ -71,21 +71,21 @@ fn _num(level: Level) -> int {
 }
 
 fn _log(level: int, text: str, fields: {str: str}) {
-	if _enabled(level) == 0 { return }
-	let name = trim(slice(_NAMES, level * 6, level * 6 + 5))
+	if _enabled(level)==0 { return }
+	let name = trim(slice(_NAMES, level*6, level*6+5))
 	var line = ""
-	if _is_json() != 0 {
-		line = "{\"time\":\"" + _time() + "\",\"level\":\"" + name + "\",\"msg\":" + json.quote(text)
-		for k in keys(fields) { line += "," + json.quote(k) + ":" + json.quote(fields[k]) }
+	if _is_json()!=0 {
+		line = "{\"time\":\""+_time()+"\",\"level\":\""+name+"\",\"msg\":"+json.quote(text)
+		for k in keys(fields) { line += ","+json.quote(k)+":"+json.quote(fields[k]) }
 		line += "}\n"
 	} else {
-		line = _time() + " " + upper(slice(_NAMES, level * 6, level * 6 + 5)) + " " + text
+		line = _time()+" "+upper(slice(_NAMES, level*6, level*6+5))+" "+text
 		for k in keys(fields) {
 			let v = fields[k]
-			if v == "" || contains(v, " ") || contains(v, "\"") || contains(v, "=") {
-				line += " " + k + "=" + json.quote(v)
+			if v==""||contains(v, " ")||contains(v, "\"")||contains(v, "=") {
+				line += " "+k+"="+json.quote(v)
 			} else {
-				line += " " + k + "=" + v
+				line += " "+k+"="+v
 			}
 		}
 		line += "\n"

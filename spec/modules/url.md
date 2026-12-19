@@ -26,11 +26,11 @@ use url
 
 fn main() {
 	let u = url.parse("https://Example.com:8080/a%20b/c?q=fledge+lang&page=2#top")?
-	print(u.host + " " + str(u.port) + " " + u.path)  // example.com 8080 /a%20b/c
+	print(u.host+" "+str(u.port)+" "+u.path)          // example.com 8080 /a%20b/c
 	let q = url.parse_query(u.query)?
 	print(q["q"])                                     // fledge lang
 	print(url.resolve("https://example.com/a/b", "../c")?) // https://example.com/c
 	print(url.encode("a b&c"))                        // a%20b%26c
-	print("/search?" + url.encode_query({"q": "x y", "n": "10"}))
+	print("/search?"+url.encode_query({"q": "x y", "n": "10"}))
 }
 ```
