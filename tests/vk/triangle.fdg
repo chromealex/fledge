@@ -83,7 +83,9 @@ fn instance(m: ptr, msgs: [str], cb: fn(int, long, ptr) -> bool) -> [ptr]! {
 	let data = vk.new_DebugUtilsMessengerCallbackDataEXT(m)
 	vk.DebugUtilsMessengerCallbackDataEXT_pMessage(data, vk.cstr(m, "hello from Fledge"))
 	vk.SubmitDebugUtilsMessageEXT(inst, vk.DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT, vk.DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT, data)
-	assert len(msgs)==1&&msgs[0]=="hello from Fledge"
+	if len(msgs)!=1||msgs[0]!="hello from Fledge" {
+		fail("debug messages, wanted only ours: "+join(msgs, " | ")) // the loader also reports drivers that do not open
+	}
 	pop(msgs)
 	print("debug messenger ok")
 	return [inst, vk.ptr_at(h, 0)]

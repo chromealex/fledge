@@ -16,10 +16,10 @@ if b.returncode != 0:
     print("FAIL gdb: build: " + b.stdout + b.stderr)
     sys.exit(1)
 cmds = ["break prog.fdg:%d" % main_line, "break shapes.fdg:%d" % area_line, "run" if win else "run > /dev/null", "info locals", "next", "print total", "print count", "print ratio", "continue", "print w", "print h", "bt", "kill"]
-args = ["gdb", "-batch", "-nx"]
-for c in cmds:
-    args += ["-ex", c]
-r = subprocess.run(args + [exe], capture_output=True, text=True, timeout=120)
+script = os.path.join(out, "cmds.gdb")  # a file: the gdb of MinGW is started by a program that splits arguments at spaces
+with open(script, "w") as f:
+    f.write("\n".join(cmds) + "\n")
+r = subprocess.run(["gdb", "-batch", "-nx", "-x", script, exe], capture_output=True, text=True, timeout=120)
 text = r.stdout + r.stderr
 bad = 0
 for pat in [r"prog\.fdg:%d" % main_line, r"\bcount = 42\b", r"\$\d+ = 49\b", r"\$\d+ = 42\b", r"\$\d+ = 2\.5\b", r"shapes\.fdg:%d" % area_line, r"\$\d+ = 2\b", r"\$\d+ = 3\b", r"area .* at .*shapes\.fdg:%d" % area_line, r"main .* at .*prog\.fdg:%d" % (main_line + 1)]:
