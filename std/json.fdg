@@ -11,6 +11,11 @@ extern fn _key(out: ptr, indent: int, i: int, key: str, n: long) = "fdg_json_key
 extern fn _end(out: ptr, indent: int, end: int) = "fdg_json_close"
 extern fn _len(out: ptr) -> long = "fdg_json_len"
 extern fn _take(out: ptr, to: [u8]) = "fdg_json_take"
+extern fn _plain(s: str, n: long, i: long) -> long = "fdg_json_plain"
+extern fn _closing(s: str, n: long, i: long) -> long = "fdg_json_closing"
+extern fn _unescape(s: str, n: long, i: long, end: long, to: [u8], room: long) -> long = "fdg_json_unescape"
+extern fn _number(s: str, n: long, i: long, out: [f64], room: long) -> long = "fdg_json_number"
+extern fn _whole(s: str, n: long, i: long, out: [long], room: long) -> long = "fdg_json_whole"
 
 enum Value { Null, Bool(bool), Num(f64), Str(str), Arr([Value]), Obj({str: Value}) }
 
@@ -25,10 +30,14 @@ struct Reader {
 	key: str
 	// for config: numbers and bools may also stand in strings, and errors name this instead of a place
 	from: str
+	// what the C functions fill: the text of a string with escapes, a number
+	buf: [u8]
+	num: [f64]
+	whole: [long]
 }
 
 fn reader(text: str) -> Reader {
-	return Reader { s: text, i: 0, n: len(text), err: "", depth: 0, first: false, key: "", from: "" }
+	return Reader { s: text, i: 0, n: len(text), err: "", depth: 0, first: false, key: "", from: "", buf: [], num: [0.0], whole: [0] }
 }
 
 // Stops reading: keeps the first error with its line and column.
@@ -160,18 +169,23 @@ fn string(r: Reader) -> str {
 		return ""
 	}
 	let s = r.s
+	let n = long(len(s))
 	let start = r.i+1
-	var i = start
-	while i<r.n {
-		let c = s[i]
-		if c=='"' {
-			r.i = i+1
-			return slice(s, start, i)
-		}
-		if c=='\\'||c<32 { break }
-		i += 1
+	var i = int(_plain(s, n, start))
+	if i<r.n&&s[i]=='"' {
+		r.i = i+1
+		return slice(s, start, i)
 	}
-	// escapes: collect the parts
+	let end = int(_closing(s, n, i))
+	if end>=0&&end<r.n {
+		if len(r.buf)<end-start { r.buf = array(max(end-start, 2*len(r.buf)+256), 0) }
+		let made = int(_unescape(s, n, start, end, r.buf, len(r.buf)))
+		if made>=0 {
+			r.i = end+1
+			return str(r.buf[..made])
+		}
+	}
+	// something is wrong: the slow way finds the place and makes the error
 	let parts: [str] = []
 	if start<i { push(parts, slice(s, start, i)) }
 	var from = i
@@ -312,6 +326,14 @@ fn _num(r: Reader) -> str {
 }
 
 fn number(r: Reader) -> f64 {
+	if r.from=="" {
+		space(r)
+		let end = _number(r.s, len(r.s), r.i, r.num, len(r.num))
+		if end>0 {
+			r.i = int(end)
+			return r.num[0]
+		}
+	}
 	let t = _num(r)
 	if !is_f64(t) {
 		_fail(r, "`"+t+"` is not a number")
@@ -321,6 +343,14 @@ fn number(r: Reader) -> f64 {
 }
 
 fn int_of(r: Reader) -> int {
+	if r.from=="" {
+		space(r)
+		let end = _whole(r.s, len(r.s), r.i, r.whole, len(r.whole))
+		if end>0&&r.whole[0]>=-2147483648&&r.whole[0]<=2147483647 {
+			r.i = int(end)
+			return int(r.whole[0])
+		}
+	}
 	let t = _num(r)
 	if !is_int(t) {
 		_fail(r, "`"+t+"` is not an int")
@@ -330,6 +360,14 @@ fn int_of(r: Reader) -> int {
 }
 
 fn long_of(r: Reader) -> long {
+	if r.from=="" {
+		space(r)
+		let end = _whole(r.s, len(r.s), r.i, r.whole, len(r.whole))
+		if end>0 {
+			r.i = int(end)
+			return r.whole[0]
+		}
+	}
 	let t = _num(r)
 	if !is_long(t) {
 		_fail(r, "`"+t+"` is not a long")

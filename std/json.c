@@ -182,3 +182,157 @@ void fdg_json_take(js_out *o, uint8_t *to) {
     }
     free(o);
 }
+
+// ---------- reading ----------
+// Quick ways for texts that are right. They say -1 for everything else, and json.fdg then goes the long way, which
+// also makes the errors.
+
+// The first byte of s from i on that ends or breaks a string: a quote, a backslash or one below 32; n if none does.
+int64_t fdg_json_plain(const char *s, int64_t n, int64_t i) {
+    for (; i + 8 <= n; i += 8) if (js_special(js_load(s + i))) break;
+    for (; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c < 32 || c == '"' || c == '\\') break;
+    }
+    return i;
+}
+// The closing quote of the string whose text is at i; -1 if there is none.
+int64_t fdg_json_closing(const char *s, int64_t n, int64_t i) {
+    while ((i = fdg_json_plain(s, n, i)) < n) {
+        if (s[i] == '"') return i;
+        if (s[i] != '\\') return -1;
+        i += 2;
+    }
+    return -1;
+}
+static int js_hex4(const char *p, const char *end) {
+    int v = 0;
+    if (end - p < 4) return -1;
+    for (int k = 0; k < 4; k++) {
+        int c = (unsigned char)p[k], d = c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1;
+        if (d < 0) return -1;
+        v = v * 16 + d;
+    }
+    return v;
+}
+// The text of s from i up to the closing quote at `end`, without its escapes, to `to`. It is never longer than
+// with them; -1 if room is less than that, or for a bad escape. Returns the length.
+int64_t fdg_json_unescape(const char *s, int64_t n, int64_t i, int64_t end, uint8_t *to, int64_t room) {
+    if (i < 0 || end > n || room < end - i) return -1;
+    uint8_t *o = to;
+    while (i < end) {
+        int64_t e = fdg_json_plain(s, end, i);
+        memcpy(o, s + i, (size_t)(e - i));
+        o += e - i;
+        if (e == end) break;
+        if (s[e] != '\\' || e + 1 >= end) return -1;
+        i = e + 2;
+        switch (s[e + 1]) {
+        case 'n': *o++ = '\n'; break;
+        case 't': *o++ = '\t'; break;
+        case 'r': *o++ = '\r'; break;
+        case 'b': *o++ = 8; break;
+        case 'f': *o++ = 12; break;
+        case '"': case '\\': case '/': *o++ = (uint8_t)s[e + 1]; break;
+        case 'u': {
+            int u = js_hex4(s + i, s + end);
+            if (u < 0) return -1;
+            i += 4;
+            if (u >= 0xD800 && u < 0xDC00 && i + 6 <= end && s[i] == '\\' && s[i + 1] == 'u') {
+                int low = js_hex4(s + i + 2, s + end);
+                if (low >= 0xDC00 && low < 0xE000) {
+                    u = 0x10000 + ((u - 0xD800) << 10) + (low - 0xDC00);
+                    i += 6;
+                }
+            }
+            if (u < 0x80) *o++ = (uint8_t)u;
+            else if (u < 0x800) { *o++ = (uint8_t)(0xC0 | u >> 6); *o++ = (uint8_t)(0x80 | (u & 63)); }
+            else if (u < 0x10000) { *o++ = (uint8_t)(0xE0 | u >> 12); *o++ = (uint8_t)(0x80 | (u >> 6 & 63)); *o++ = (uint8_t)(0x80 | (u & 63)); }
+            else { *o++ = (uint8_t)(0xF0 | u >> 18); *o++ = (uint8_t)(0x80 | (u >> 12 & 63)); *o++ = (uint8_t)(0x80 | (u >> 6 & 63)); *o++ = (uint8_t)(0x80 | (u & 63)); }
+            break;
+        }
+        default: return -1;
+        }
+    }
+    return o - to;
+}
+
+static inline int js_digit(char c) { return c >= '0' && c <= '9'; }
+// w * 10^e as the nearest double (ties to even), for w > 0 and -27 <= e <= 27: exact in 128 bits, rounded once.
+static double js_scale(uint64_t w, int e) {
+    uint64_t five = 1;
+    for (int k = e < 0 ? -e : e; k > 0; k--) five *= 5; // 5^27 < 2^63
+    unsigned __int128 x;
+    int two = e; // the value is x * 2^two, and a little more if rest
+    int rest = 0;
+    if (e < 0) {
+        int up = __builtin_clzll(w);
+        unsigned __int128 a = (unsigned __int128)(w << up) << 64;
+        x = a / five;
+        rest = x * five != a;
+        two -= up + 64;
+    } else x = (unsigned __int128)w * five;
+    uint64_t high = (uint64_t)(x >> 64);
+    int bits = high ? 128 - __builtin_clzll(high) : 64 - __builtin_clzll((uint64_t)x), drop = bits - 53;
+    uint64_t m;
+    if (drop > 0) { // below 2^-960 or above 2^190 is out of reach here: no subnormals, no infinity
+        unsigned __int128 one = 1, low = x & ((one << drop) - 1), half = one << (drop - 1);
+        m = (uint64_t)(x >> drop);
+        if (low > half || (low == half && (rest || (m & 1)))) m++;
+        two += drop;
+    } else m = (uint64_t)x;
+    uint64_t b = (uint64_t)(two + 1023) << 52;
+    double p;
+    memcpy(&p, &b, 8);
+    return (double)m * p;
+}
+// The number at i into *out; returns the place after it. -1 for what is not a number in JSON, and for numbers with
+// more than 19 digits or a large exponent.
+int64_t fdg_json_number(const char *s, int64_t n, int64_t i, double *out, int64_t room) {
+    static const double tens[] = { 1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22 };
+    if (room < 1 || i < 0 || i >= n) return -1;
+    int neg = s[i] == '-';
+    i += neg;
+    int64_t d = i, dot = 0;
+    uint64_t w = 0;
+    for (; i < n && js_digit(s[i]); i++) w = w * 10 + (uint64_t)(s[i] - '0');
+    int64_t digits = i - d;
+    if (digits == 0 || (s[d] == '0' && digits > 1)) return -1;
+    if (i < n && s[i] == '.') {
+        int64_t f = ++i;
+        for (; i < n && js_digit(s[i]); i++) w = w * 10 + (uint64_t)(s[i] - '0');
+        dot = i - f;
+        if (dot == 0) return -1;
+        digits += dot;
+    }
+    if (digits > 19) return -1; // w may have wrapped
+    int e = 0;
+    if (i < n && (s[i] | 32) == 'e') {
+        i++;
+        int down = i < n && s[i] == '-';
+        if (i < n && (s[i] == '-' || s[i] == '+')) i++;
+        int64_t f = i;
+        for (; i < n && js_digit(s[i]) && i - f < 4; i++) e = e * 10 + (s[i] - '0');
+        if (i == f || (i < n && js_digit(s[i]))) return -1;
+        if (down) e = -e;
+    }
+    e -= (int)dot;
+    double v;
+    if (w == 0) v = 0;
+    else if (w <= (uint64_t)1 << 53 && e >= -22 && e <= 22) v = e < 0 ? (double)w / tens[-e] : (double)w * tens[e];
+    else if (e >= -27 && e <= 27) v = js_scale(w, e);
+    else return -1;
+    *out = neg ? -v : v;
+    return i;
+}
+// The same for a whole number of at most 18 digits; -1 also when a fraction or an exponent follows.
+int64_t fdg_json_whole(const char *s, int64_t n, int64_t i, int64_t *out, int64_t room) {
+    if (room < 1 || i < 0 || i >= n) return -1;
+    int neg = s[i] == '-';
+    i += neg;
+    int64_t d = i, w = 0;
+    for (; i < n && js_digit(s[i]) && i - d < 19; i++) w = i - d < 18 ? w * 10 + (s[i] - '0') : w;
+    if (i == d || i - d > 18 || (s[d] == '0' && i - d > 1) || (i < n && (s[i] == '.' || (s[i] | 32) == 'e'))) return -1;
+    *out = neg ? -w : w;
+    return i;
+}

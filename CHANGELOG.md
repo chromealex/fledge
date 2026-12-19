@@ -69,6 +69,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   a rebuild after a change is about twice as fast. The first build of a program is as fast as before.
 - `regex`: groups by a bounded backtracker, search from an inner literal: captures 2x, replace 2.5x faster.
 - `json.write` and `json.pretty` build their text in blocks in C, with less memory than before.
+- `json.read` and `json.parse` check and convert each number once instead of three times, and look through texts
+  8 bytes at a time.
 - `terminal`: `progress` and `strip` in C: progress 5x, style 1.3x faster.
 - `math.sin` and `math.cos` are pure for the C compiler (computed once for equal calls): trig 1.4x faster in
   release builds, with the same bits in every mode.
