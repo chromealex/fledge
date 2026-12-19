@@ -9,26 +9,39 @@ def talk(data, port=PORT, wait=0.5, chunks=None, pause=0.05):
     """Sends data (or the chunks one by one), then reads until the server closes or is quiet for `wait` s.
     Gives the bytes and whether the server closed the connection."""
     s = socket.create_connection(("127.0.0.1", port), timeout=5)
+    out, closed = b"", False
+
+    def read(seconds):
+        """What comes in this time; it ends early when the server closes."""
+        nonlocal out, closed
+        end = time.monotonic() + seconds
+        while not closed and (left := end - time.monotonic()) > 0:
+            s.settimeout(left)
+            try:
+                d = s.recv(65536)
+                closed = not d
+                out += d
+            except socket.timeout:
+                break
+            except (ConnectionResetError, ConnectionAbortedError):
+                closed = True
+
     try:
         for part in (chunks or [data]):
+            s.settimeout(5)
             s.sendall(part)
+            # it reads between the parts: Windows drops an answer that nobody read when the connection is reset,
+            # and a server closes while a client goes on sending
             if chunks:
-                time.sleep(pause)
+                read(pause)
     except OSError:
         pass
-    s.settimeout(wait)
-    out, closed = b"", False
-    try:
-        while True:
-            d = s.recv(65536)
-            if not d:
-                closed = True
-                break
-            out += d
-    except socket.timeout:
-        pass
-    except ConnectionResetError:
-        closed = True
+    # silence for `wait` seconds is the end, however long the answer takes
+    while not closed:
+        n = len(out)
+        read(wait)
+        if len(out) == n:
+            break
     s.close()
     return out, closed
 
