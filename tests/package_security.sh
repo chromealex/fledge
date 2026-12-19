@@ -346,7 +346,7 @@ pkg shadow 1.0.0; fresh; app a17; ok "add as own" "$fledge" add "$dir/src/shadow
 printf 'use json\n\nfn main() {\n\tprint(1)\n}\n' > main.fdg; ok "a package called json" "$fledge" check main.fdg; fresh
 case $("$fledge" check main.fdg) in *FDG0005*"cannot be used yet"*) ;; *) fail "json of a package that is gone became the standard one: $("$fledge" check main.fdg)" ;; esac
 echo 'int twice(int x) { return 2 * x; }' > "$dir/src/outside.c"
-pkg clib 1.0.0; mkdir c; cp ../outside.c c/in.c
+pkg clib 1.0.0 $'capabilities = "ffi"\n'; mkdir c; cp ../outside.c c/in.c
 for l in ../outside.c "$dir/src/outside.c" c/in.c; do
     cd "$dir/src/clib" || exit 1
     printf 'link "%s"\n\nextern fn twice(x: i32) -> i32\n\nfn v() -> int {\n\treturn int(twice(3))\n}\n' "$l" > clib.fdg; git add -A; git commit -qm "$l"; git tag -f v1.0.0 > /dev/null
