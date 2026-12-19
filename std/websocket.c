@@ -72,6 +72,9 @@ static __attribute__((unused)) ssize_t nc_recv(int fd, void *p, size_t n) {
     if (k < 0) nc_errno();
     return k;
 }
+typedef int nc_quiet; // Windows has no SIGPIPE
+static __attribute__((unused)) void nc_quiet_on(nc_quiet *q) { *q = 0; }
+static __attribute__((unused)) void nc_quiet_off(nc_quiet *q) { (void)q; }
 static __attribute__((unused)) ssize_t nc_send(int fd, const void *p, size_t n) {
     int k = send((SOCKET)(intptr_t)fd, (const char *)p, n > INT_MAX ? INT_MAX : (int)n, 0);
     if (k < 0) nc_errno();
@@ -157,6 +160,29 @@ static __attribute__((unused)) ssize_t nc_send(int fd, const void *p, size_t n) 
     return send(fd, p, n, 0);
 #endif
 }
+// Around calls of libraries that may write to a connection: when the other side has closed it, the write fails, and
+// SIGPIPE does not end the program. Only for this thread: the setting of the process belongs to the program or its host.
+typedef struct { int on; sigset_t old; } nc_quiet;
+#ifdef __APPLE__ // the sockets have SO_NOSIGPIPE, those of libcurl too
+static __attribute__((unused)) void nc_quiet_on(nc_quiet *q) { q->on = 0; }
+static __attribute__((unused)) void nc_quiet_off(nc_quiet *q) { (void)q; }
+#else
+static __attribute__((unused)) void nc_quiet_on(nc_quiet *q) {
+    sigset_t s;
+    sigemptyset(&s); sigaddset(&s, SIGPIPE);
+    q->on = pthread_sigmask(SIG_BLOCK, &s, &q->old) == 0 && !sigismember(&q->old, SIGPIPE);
+}
+static __attribute__((unused)) void nc_quiet_off(nc_quiet *q) {
+    if (!q->on) return;
+    int e = errno;
+    sigset_t s;
+    sigemptyset(&s); sigaddset(&s, SIGPIPE);
+    struct timespec now = { 0, 0 };
+    while (sigtimedwait(&s, 0, &now) < 0 && errno == EINTR) {} // takes away the one that came meanwhile
+    pthread_sigmask(SIG_SETMASK, &q->old, 0);
+    errno = e;
+}
+#endif
 static __attribute__((unused)) void nc_timeout(int fd, int opt, int ms) { struct timeval t = { ms / 1000, (ms % 1000) * 1000 }; setsockopt(fd, SOL_SOCKET, opt, &t, sizeof t); }
 static __attribute__((unused)) const char *nc_error(void) { return strerror(errno); }
 static __attribute__((unused)) int nc_wake_open(int w[2]) { return pipe(w) == 0; }
@@ -466,7 +492,12 @@ static int w_frame(w_sock *s, int op, const unsigned char *p, size_t n) {
         ssize_t w = WSASend((SOCKET)(intptr_t)s->io.fd, v, 2, &sent, 0, 0, 0) == 0 ? (ssize_t)sent : -1;
 #else
         struct iovec v[2] = { { h, k }, { (void *)p, n } };
-        ssize_t w = writev(s->io.fd, v, 2);
+        struct msghdr m = { .msg_iov = v, .msg_iovlen = 2 };
+#ifdef MSG_NOSIGNAL
+        ssize_t w = sendmsg(s->io.fd, &m, MSG_NOSIGNAL);
+#else
+        ssize_t w = sendmsg(s->io.fd, &m, 0);
+#endif
 #endif
         if (w < 0) ok = 0;
         else if ((size_t)w < k) ok = w_write_all(&s->io, h + w, k - (size_t)w) && w_write_all(&s->io, p, n);
