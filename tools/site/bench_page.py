@@ -8,6 +8,7 @@ import math
 
 # Order and names of the tabs. There is a tab for each metric that bench/summary.json has, also for ones not named here.
 NAMES = {"cpu": ("CPU", "Run time"), "gpu": ("GPU", "GPU time"), "memory": ("Memory", "Peak memory"), "tokens": ("Tokens", "Source size"), "compile": ("Compile", "Compile time")}
+SAME_TAB = {"gpu_compile": "gpu", "compile_debug": "compile"}  # a further chart in the tab of another metric
 H, TOP, BOTTOM, AXIS, GAP, PAD = 330, 26, 110, 72, 28, 18  # plot height, space above, room for the test names, width of the y axis, space between suites and before the first test
 FIRST = 6  # languages switched on at first
 esc = html.escape
@@ -41,16 +42,29 @@ def ticks(vals):
     return True, low, high, [t for t in every if low <= t <= high]
 
 
-def chart(group, key, title, tests, link):
+def colours(group):
+    """Language -> its number, which gives colour and marker: the same one in every chart of the group. The GPU
+    charts have languages of their own, which count from 1 in the order they come (0 is Fledge)."""
+    num = {l["id"]: i for i, l in enumerate(group["languages"])}
+    own = {}
+    for m in group["metrics"].values():
+        for l in m.get("languages") or []:
+            if l["id"] not in num:
+                own.setdefault(l["id"], len(own) + 1)
+    return {**num, **own}
+
+
+def chart(group, key, heading, tests, link):
     """One chart with its legend and table; link(path) gives the address of a file on GitHub."""
     m = group["metrics"].get(key)
     gid = f'{group["id"]}-{key}'
-    head = f'<h3 id="{gid}">{esc(group["name"])}</h3>'
+    head = f'<h3 id="{gid}">{esc(heading)}</h3>'
     if not m:
         why = group.get(f"no_{key}")
         return f'<section class="chart">{head}<p class="note">{esc(why or "Not measured yet.")}</p></section>'
     ids, unit, series, base = m["tests"], m["unit"], m["series"], group["baseline"]
-    langs = [(i, l) for i, l in enumerate(m.get("languages") or group["languages"]) if l["id"] in series]
+    num = colours(group)
+    langs = [(num[l["id"]], l) for l in m.get("languages") or group["languages"] if l["id"] in series]
     suites = [[t for t in s["tests"] if t in ids] for s in m.get("suites") or group["suites"]]
     suite_of = {t: k for k, s in enumerate(suites) for t in s}
     log, lo, hi, tk = ticks([v for _, l in langs for v in series[l["id"]] if v])
@@ -104,7 +118,7 @@ def chart(group, key, title, tests, link):
 <svg class="yaxis" width="{AXIS}" height="{full}" aria-hidden="true">{axis}</svg><svg class="area" width="{w}" height="{full}" aria-hidden="true"><g class="grid">{grid}</g><line class="cross" y1="{TOP}" y2="{TOP + H}" visibility="hidden"/><g class="xaxis">{labels}</g>{lines}</svg>
 </div><div class="tip" hidden></div></div>
 <ul class="legend" aria-label="Languages, with the average relative to Fledge">{"".join(legend)}<li><button type="button" class="all" hidden>Show all</button></li></ul>
-<p class="src-line">{esc(" ".join([measured] + m["notes"]).strip())} Data and tables: {source}.</p>
+<p class="src-line">{esc(" ".join(x for x in [measured, m.get("same_tests") or ""] + m["notes"] if x))} Data and tables: {source}.</p>
 <details><summary>Table of the values</summary><div class="table"><table><thead><tr><th scope="col">Test</th>{"".join(f'<th scope="col" class="num">{esc(l["name"])}</th>' for _, l in langs)}</tr></thead><tbody>{rows}</tbody></table></div></details>
 <script type="application/json">{blob}</script>
 </section>"""
@@ -112,12 +126,19 @@ def chart(group, key, title, tests, link):
 
 def page(summary, link, tables):
     """The body of the page; tables: address of the page with all tables."""
-    found = {k: m for g in summary["groups"] for k, m in g["metrics"].items()}
+    found = {k: m for g in summary["groups"] for k, m in g["metrics"].items() if k not in SAME_TAB or SAME_TAB[k] not in g["metrics"]}
+    found = {SAME_TAB.get(k, k): m for k, m in found.items()}
     names = [(k, *NAMES.get(k, (k.capitalize(), found[k]["title"][0].upper() + found[k]["title"][1:]))) for k in [*(k for k in NAMES if k in found), *(k for k in found if k not in NAMES)]]
     tabs = "".join(f'<a id="tab-{k}" href="#{k}" aria-controls="{k}">{t}</a>' for k, t, _ in names)
     out = []
     for k, _, title in names:
-        charts = "\n".join(chart(g, k, title, summary["tests"], link) for g in summary["groups"])
+        charts = ""
+        for g in summary["groups"]:
+            here = [x for x in g["metrics"] if SAME_TAB.get(x, x) == k]
+            here.sort(key=lambda x: x in SAME_TAB)
+            for x in here or [k]:
+                t = g["metrics"][x]["title"] if len(here) > 1 else ""
+                charts += chart(g, x, g["name"] + (f": {t}" if t else ""), summary["tests"], link) + "\n"
         out.append(f'<section class="panel" id="{k}"><h2 id="h-{k}">{title}</h2>\n{charts}\n</section>')
     left = "".join(f"<li><strong>{esc(x['what'])}:</strong> {esc(x['why'])}</li>" for x in summary.get("left_out", []))
     return f"""<h1>Benchmarks</h1>

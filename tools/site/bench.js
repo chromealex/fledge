@@ -14,7 +14,7 @@ const go = (i, focus) => { history.replaceState(null, "", tabs[i].hash); pick(i,
 // also #compilers-memory, the heading of a chart
 const fromHash = () => {
 	const h = location.hash.slice(1);
-	const i = tabs.findIndex(t => h === t.hash.slice(1) || h.endsWith(`-${t.hash.slice(1)}`));
+	const i = panels.findIndex(p => h && (p.id === h || p.contains(document.getElementById(h))));
 	if (i >= 0 || !tabs.some(t => t.getAttribute("aria-selected") === "true")) pick(Math.max(i, 0));
 	if (i >= 0 && h.includes("-")) document.getElementById(h)?.scrollIntoView();
 };
