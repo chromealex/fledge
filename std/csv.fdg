@@ -202,6 +202,8 @@ fn line(fields: [str]) -> str {
 
 fn write(rows: [[str]]) -> str {
 	let n = len(rows)
+	if n==0 { return "" }
+	if n==1 { return line(rows[0]) }
 	let lines: [str] = array(n, "")
 	for i in 0..n {
 		lines[i] = line(rows[i])
