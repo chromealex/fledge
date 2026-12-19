@@ -183,6 +183,13 @@ class Runner:
                 o = outcome(*sh([self.asan_f, "run", "--interpret", p], env=dict(ENV, ASAN_OPTIONS=ASAN_OPTIONS), timeout=120))
                 if o[0] != "timeout":
                     res["vmasan"] = o
+        if re.search(r"\bparallel\b", src):
+            # whether a line of `parallel { }` after the one that fails still ran (and printed) is a matter of
+            # scheduling: with the same error at the same place, one output may be the start of the other
+            ref = res.get("jit")
+            for m, o in res.items():
+                if ref and len(o) == len(ref) == 4 and o[2] and (o[0], o[2], o[3]) == (ref[0], ref[2], ref[3]) and (o[1].startswith(ref[1]) or ref[1].startswith(o[1])):
+                    res[m] = ref
         return res, None
 
     def asan(self, p):
@@ -274,7 +281,7 @@ def differs(res):
         if ref[0] == "timeout" and all(o[0] == "timeout" for o in res.values()):
             return []
         # the same, where the system killed the ASan build (SIGKILL, no report) for its memory
-        if ref[0] == "timeout" and all(o[0] == "timeout" or (m == "asan" and o[:3] == ("crash", -9, None)) for m, o in res.items()):
+        if ref[0] == "timeout" and all(o[0] == "timeout" or (m in ("asan", "vmasan") and (o[:3] == ("crash", -9, None) or len(o) == 4)) for m, o in res.items()):
             return []
     return sorted(set(bad))
 

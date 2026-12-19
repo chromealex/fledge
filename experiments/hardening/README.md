@@ -8,7 +8,7 @@ modules with nothing new; every finding is fixed and kept as a test.
 | Fuzzer | What it does |
 |---|---|
 | `gen.py` + `run.py` | Random well-typed programs (ints with overflow checks, long/u64/i128/u128, f32/f64, strings with `$"..."`, `@"..."`, arrays, compact `[u8]`/`[i16]` arrays, maps, structs and value structs, enums, `T?`, `T!`, `T!E`, generics, lambdas and fn values, loops with break/continue, keep loops, big loops, `parallel for`, `parallel { }`, `spawn`/`wait`, channels, consts, shadowing, and calls into json, csv, regex, url, html, encoding, unicode, math, crypto, collections, random). Each runs in 7 modes: JIT, bytecode VM, closure interpreter (`FLEDGE_TREE=1`), `fledge build`, `build --release`, the release binary with `FLEDGE_NO_ASM=1`, and every 4th program the release C under ASan+UBSan. Output, exit code and runtime error code and line must agree. Failing programs are reduced (`reduce.py`). |
-| mode `vmasan` | Every 4th program also in the VM of a compiler whose C code (runtime.c, vm.c, std) has ASan; freed regions are poisoned there (build found by the memory-footprint agent). Not seen by it: loads and stores of the closure interpreter and of JIT code. |
+| mode `vmasan` | Every 4th program also in the VM of a compiler whose C code (runtime.c, vm.c, std) has ASan; freed regions are poisoned there (build found by the memory-footprint agent). Not seen by it: loads and stores of the closure interpreter and of JIT code, so it does not report finding 7, which only different output shows (control by the same agent). |
 | `parsefuzz.py` | Mutated sources (all .fdg of the repo and generated programs): `fledge check`, `fmt --check` and `outline` must never panic or hang. |
 | `decfuzz.py` | Mutated inputs for the decoders (json parse/read, csv, regex, url, base64/hex, html templates, unicode, toml/.env) through `decoders.fdg`, in the JIT, VM, interpreter, both builds, NO_ASM and ASan+UBSan. |
 | `run.py` seeds | Every 4th program is a test of tests/ok with a few numbers changed (asserts become prints), in the same modes. |
@@ -41,6 +41,7 @@ stops while a benchmark of the job slots runs); `tools/difffuzz/report.py OUT` p
 | 13 | run.py mode `meta` | in a program with vector types `b[0] += (-166)` on a `[u32]` or a u32 field stored the value wrapped at 32 bits, in every mode, instead of FDG1017 (the reading side was fixed before, see below) | shader/lower.rs `place`: outside GPU code such a place is left to the checker | tests/ok/fuzz.fdg, tests/shader_u32.sh |
 | 14 | lspfuzz | `fledge lsp` hover on a field of a struct that has none (while the file has errors) panicked in lsp.rs | no hover there | tests/fuzz/lsp/hover_no_field.jsonl |
 | 15 | run.py, then by hand | the rest of #11: the JIT still died with SIGILL in 3 to 30% of the runs of endless recursion in `parallel { }`, builds more rarely, and an `http.serve` program on macOS died at the second request whose handler recursed without end on the same thread. macOS counts a thread as on its signal stack until the handler returns, so after a jump out of the handler the next overflow has no stack for it. The fix of #11 relied on `longjmp` to reset that; it takes the new state from a word of the buffer that `setjmp` does not write | on macOS the handlers of stack overflows and of trap instructions always return, into `_longjmp` or `tn_panic`; a guard is set only after its buffer is filled | tests/stack.sh (JIT too, 12 runs each), tests/net/check.py |
+| 16 | replay of #15 under ASan and UBSan | the new handlers of #15 read the context of the signal through its type, which asks for 16-byte alignment while the kernel gives 8 (undefined behaviour; no wrong result seen). In ASan builds, where `_longjmp` is a function of ASan that uses the stack, they also overwrote live variables (SIGSEGV or no end) | runtime.c `tn_regs_of` (memcpy), and in ASan builds the stack pointer on the dead part of the stack | tests/stack.sh (sanitizer build of the parallel recursion, macOS) |
 | - | coordinator | u32 items/fields wrapped at 32 bits in every mode once a program used vector types (found by spec-freeze; all modes agreed, so a differential fuzzer could not see it) | cherry-picked 2ca7296 from claude/spec-freeze; run.py got mode `meta` (the same program plus a file of GPU code: output must not change) and gen.py second files mixing a kernel, vectors and sized ints | tests/ok/values.fdg |
 
 Memory (coordinator, 18 Dec): the owner saw a release binary of run.py at ~99 GB and an ASan one at ~360 GB around
@@ -52,16 +53,29 @@ address space for its arenas and an ASan build ~20 TB (`ps -o vsz`), while using
 
 Not findings (generator or harness, fixed there): output of spawned functions that print (order), endless
 recursion after reduction, strings that double every round (capped by `g_cut`, output capped at 4 MB),
-interpreters slower than 20 s on mutated seeds (retried with 120 s). In camp9 also: timeouts of time that passed while
-the fuzzers were stopped (all 4 decoder findings, the LSP hang and 8 of the 16 signatures of programs; each replays
-clean), endless recursion that a release build turns into a loop (SPEC.md allows it) or that goes deeper in the
-interpreters, and a release binary of the program before that was run when a build timed out. Now: time is counted only
-while the fuzzer runs (clock.py), slow modes are tried again with six times the time, FDG1009 in one mode needs the
-same output up to there, old binaries are deleted, and a reduction ends after 15 minutes.
-"AddressSanitizer: unable to unmmap" (4 times) was ASan itself: when a thread ends it unmaps the signal stack of the
-thread, which is memory that runtime.c got from malloc (now use_sigaltstack=0).
+interpreters slower than 20 s on mutated seeds (retried with 120 s). In camp9 also, each replayed:
+- All 4 decoder findings and the LSP hang: timeouts of time that passed while the fuzzers were stopped. The decoder
+  inputs ran 25 times each in all 7 modes with no difference.
+- Programs, timeouts: 324034b651, ca47390ab0, 878449477b, e59d47ac72 replay clean (the last two ran the release binary
+  of the program before when a build timed out). 9e1cbd9bea, c5ab6a2dad and ffedeb94a7 are slow in every replay: the
+  last one builds a tree of 2^32 nodes, and release gives the error of the ASan build (FDG1017) after a minute.
+- FDG1009: 4b94c456bb, 556f9190dd, 7542361717, a2940746f3. A release build turns endless recursion into a loop
+  (SPEC.md allows it) or a mode goes deeper.
+- "AddressSanitizer: unable to unmmap" (6a135c66d0, c5ab6a2dad): ASan itself. When a thread ends it unmaps the signal
+  stack of the thread, which is memory that runtime.c got from malloc (now use_sigaltstack=0).
+- The replay of ee9aef8050 (finding 15) showed finding 16, and one output in 14 without the line that a `parallel { }`
+  prints after the line that fails: scheduling decides whether that still runs.
+
+The harness now: time is counted only while the fuzzer runs (clock.py), slow modes are tried again with six times the
+time, FDG1009 in one mode needs the same output up to there, programs with `parallel` that fail with the same error at
+the same place may differ in how far the output got, an ASan run that ends where all other modes time out is no
+difference, old binaries are deleted, and a reduction ends after 15 minutes.
 
 ## Hours
+
+Core-hours up to camp5 and of the trials are wall-clock time, so too high by an unknown part. From camp6 on they are
+active time: steps of the statistics longer than 150 s (the Mac paused, or a reduction ran) are left out, which is a
+lower bound. Earlier reports gave the wall clock: for camp9 80.0 h instead of 29.6.
 
 | Date | Target | Core-hours | Programs / inputs | New findings |
 |---|---|---|---|---|
@@ -74,8 +88,12 @@ thread, which is memory that runtime.c got from malloc (now use_sigaltstack=0).
 | 2026-12-18 | front end, decoders (camp3) | 0.53 | 156 000 + 179 000 | none |
 | 2026-12-18 | public ports (trial, bench-public branch) | 0.08 | 64 | #7 |
 | 2026-12-18 | programs, front end (camp4, camp5) | lost | - | the build folders moved to the external disk at 12:07 and took the statistics along; not counted |
-| 2026-12-18 | programs (camp6) | 1.30 | 704 (166 with ASan) | none |
-| 2026-12-18 | front end (camp6) | 0.43 | 59 700 | #10 |
 | 2026-12-18 | lsp (trials) | 0.08 | 12 650 sessions, 231 000 requests | #8, #9 |
-| 2026-12-18 | programs (camp7, camp8 so far) | 1.59 + 2.07 | 743 + 1 168 (182 + 281 with ASan) | #11 |
-| 2026-12-18 | front end, decoders (camp7, camp8) | 0.58 + 0.50, 0.03 + 0.18 | 219 000; 918 000 | none new |
+| 2026-12-18 | programs (camp6, camp7, camp8) | 1.23 + 1.18 + 3.54 | 704 + 743 + 2 115 (862 with ASan) | #11 |
+| 2026-12-18 | front end (camp6, camp7, camp8) | 0.43 + 0.45 + 0.58 | 59 720 + 95 728 + 130 568 | #10 |
+| 2026-12-18 | decoders (camp7, camp8) | 36 600 + 1 548 900 | none |
+| 2026-12-18 | lsp (camp8) | 32 911 sessions | none |
+| 2026-12-18/19 | programs (camp9, 20 h) | 18.40 | 25 478 (6 183 with ASan) | #12, #13, #15 |
+| 2026-12-18/19 | decoders (camp9) | 3.72 | 19 929 600 | none |
+| 2026-12-18/19 | front end (camp9) | 4.10 | 1 440 629 | none |
+| 2026-12-18/19 | lsp (camp9) | 3.37 | 688 371 sessions | #14 |
