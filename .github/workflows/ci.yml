@@ -77,17 +77,16 @@ jobs:
           [ "$(~/.cargo/bin/naga --version)" = 31.0.1 ] || cargo install naga-cli --version 31.0.1 --locked
           echo "FLEDGE_TEST_VALIDATORS=1" >> "$GITHUB_ENV"
       # tests/vk.sh fails without a driver where this is set; Windows: Mesa's software driver, SDL2 and the headers from
-      # MSYS2, at the end of PATH, so that gcc stays the runner's own. The loader takes a driver from the registry and
-      # complains when the keys for layers are missing
+      # MSYS2. The loader takes a driver from the registry and complains when it finds no layer there
       - name: Vulkan
         if: runner.os == 'Linux' || env.PART == 'graphics'
         run: |
           echo "FLEDGE_TEST_VK=1" >> "$GITHUB_ENV"
           [ "$RUNNER_OS" = Windows ] || exit 0
-          /c/msys64/usr/bin/pacman -S --noconfirm --needed mingw-w64-x86_64-vulkan-headers mingw-w64-x86_64-mesa mingw-w64-x86_64-sdl2-compat | tail -3
+          /c/msys64/usr/bin/pacman -S --noconfirm --needed mingw-w64-x86_64-vulkan-headers mingw-w64-x86_64-mesa mingw-w64-x86_64-sdl2-compat mingw-w64-x86_64-vulkan-validation-layers | tail -3
           export MSYS2_ARG_CONV_EXCL='*'
           key='HKLM\SOFTWARE\Khronos\Vulkan'
-          for k in ExplicitLayers ImplicitLayers; do reg add "$key\\$k" /f; done
+          reg add "$key\\ExplicitLayers" /v 'C:\msys64\mingw64\bin\VkLayer_khronos_validation.json' /t REG_DWORD /d 0 /f
           reg add "$key\\Drivers" /v 'C:\msys64\mingw64\share\vulkan\icd.d\lvp_icd.x86_64.json' /t REG_DWORD /d 0 /f
       - name: tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -295,4 +294,9 @@ jobs:
           node-version: 22
       - name: wasm tests
         if: matrix.name == 'wasm'
-        run: bash tests/wasm.sh && bash tests/js.sh && bash tests/mobile_lib.sh
+        run: |
+          bash tests/wasm.sh
+          # tests/js.sh also draws with WebGL2 and WebGPU, in the Chrome of the runner, and fails without it here
+          npm install --prefix "$RUNNER_TEMP/pw" --ignore-scripts --no-audit --no-fund playwright-core@1.66.0-alpha-2026-11-18
+          PLAYWRIGHT_CORE="$RUNNER_TEMP/pw/node_modules/playwright-core" CHROMIUM=$(command -v google-chrome) FLEDGE_TEST_BROWSER=1 bash tests/js.sh
+          bash tests/mobile_lib.sh

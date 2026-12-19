@@ -22,7 +22,9 @@ const server = createServer(async (req, res) => {
 await new Promise(r => server.listen(0, "127.0.0.1", r));
 // generous times: the test machine may be busy with many builds at once
 const T = 180000;
-const launch = () => chromium.launch({ executablePath: chrome, headless: true, timeout: T, args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--use-angle=metal"] });
+// macOS: the GPU; elsewhere the software renderers of Chromium, for runners without one
+const gpu = process.platform === "darwin" ? ["--use-angle=metal"] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--use-webgpu-adapter=swiftshader", "--enable-features=Vulkan"];
+const launch = () => chromium.launch({ executablePath: chrome, headless: true, timeout: T, args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", ...gpu] });
 const browser = await launch().catch(launch);
 let code = 0;
 try {

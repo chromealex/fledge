@@ -10,6 +10,7 @@ fledge=$(cd "$(dirname "$fledge")" && pwd)/$(basename "$fledge")
 unset ANTHROPIC_BASE_URL OPENAI_BASE_URL
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
+lacks() { if [ -n "${FLEDGE_TEST_BROWSER:-}" ]; then fail "$1"; else echo "SKIP $1"; fi; } # =1 in the CI job wasm
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
 python3 tools/webidl.py --check || fail "generated bindings"
@@ -56,12 +57,12 @@ done
 pw=${PLAYWRIGHT_CORE:-$(ls -d "$HOME"/.npm/_npx/*/node_modules/playwright-core 2>/dev/null | head -1)}
 chrome=${CHROMIUM:-$(ls -d "$HOME"/Library/Caches/ms-playwright/chromium-*/chrome-mac*/*.app/Contents/MacOS/* "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | tail -1)}
 if [ -z "$pw" ] || [ -z "$chrome" ]; then
-	echo "SKIP js browser: no Playwright or Chromium (set PLAYWRIGHT_CORE and CHROMIUM)"
+	lacks "js browser: no Playwright or Chromium (set PLAYWRIGHT_CORE and CHROMIUM)"
 	exit $bad
 fi
 for p in $progs; do
 	node tests/js/browser.mjs "$pw" "$chrome" "$tmp/web" "$p" >"$tmp/got" 2>&1 || { fail "browser $p: $(head -c 1500 "$tmp/got")"; continue; }
-	if grep -q "^no WebGPU" "$tmp/got"; then echo "SKIP $p: $(head -1 "$tmp/got")"; continue; fi
+	if grep -q "^no WebGPU" "$tmp/got"; then lacks "$p: $(head -1 "$tmp/got")"; continue; fi
 	python3 - "$tmp/got" "$p" <<'X' || fail "pixels of $p: $(cat "$tmp/got")"
 import sys
 px = {}

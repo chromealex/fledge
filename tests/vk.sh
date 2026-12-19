@@ -18,6 +18,9 @@ lf() { tr -d '\r' < "$1" > "$1.lf" && mv "$1.lf" "$1"; } # without the \r of Win
 win=; exe=
 case "$(uname -s)" in MINGW* | MSYS*) win=1 exe=.exe; here=$(cygpath -m "$here") dir=$(cygpath -m "$dir"); export MSYS2_ARG_CONV_EXCL='*' ;; esac
 
+# Windows: Mesa's driver and SDL2 of MSYS2 need the libstdc++ of MSYS2, not the one of the compiler on PATH
+gpu() { if [ -n "$win" ]; then PATH=/c/msys64/mingw64/bin:$PATH "$@"; else "$@"; fi; }
+
 # Linux CI (or no /dev/dri): lavapipe only; other ICDs that fail to open a device warn through the loader, which
 # the triangle test counts as a validation message
 if [ "$(uname -s)" = Linux ] && { [ -n "$CI" ] || [ ! -e /dev/dri ]; } && [ -z "$VK_DRIVER_FILES$VK_ICD_FILENAMES" ]; then
@@ -45,14 +48,14 @@ out=$("$fledge" check "$here/triangle.fdg") || fail "check triangle: $out"
 out=$("$fledge" test "$here/shaders.fdg") || fail "test shaders: $out"
 "$fledge" shader "$here/shaders.fdg" --target spirv -o "$dir/shaders.spv" >/dev/null || fail "shader to SPIR-V"
 if command -v spirv-val >/dev/null; then spirv-val "$dir/shaders.spv" || fail "spirv-val"; else echo "SKIP spirv-val: not installed"; fi
-"$fledge" run "$here/triangle.fdg" "$dir/shaders.spv" >"$dir/run" 2>&1; lf "$dir/run"
+gpu "$fledge" run "$here/triangle.fdg" "$dir/shaders.spv" >"$dir/run" 2>&1; lf "$dir/run"
 grep -qE "^vk ok$|^SKIP" "$dir/run" || fail "run triangle: $(head -c 800 "$dir/run")"
 if grep -q "^SKIP" "$dir/run"; then
     lacks "vk triangle: $(sed -n 's/^SKIP:* //p' "$dir/run")"
 else
     grep -q "^validation:" "$dir/run" && fail "validation messages: $(grep validation: "$dir/run" | head -3)"
     "$fledge" build --release "$here/triangle.fdg" -o "$dir/tri$exe" >"$dir/log" 2>&1 || fail "build --release triangle: $(head -c 800 "$dir/log")"
-    "$dir/tri$exe" "$dir/shaders.spv" >"$dir/rel" 2>&1; lf "$dir/rel"
+    gpu "$dir/tri$exe" "$dir/shaders.spv" >"$dir/rel" 2>&1; lf "$dir/rel"
     cmp -s "$dir/run" "$dir/rel" || fail "release differs from run: $(diff "$dir/run" "$dir/rel" | head -6)"
 fi
 # Vulkan in a window
@@ -63,7 +66,7 @@ xvfb=0
 if [ "$(uname -s)" = Linux ] && [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ]; then
     command -v xvfb-run >/dev/null && xvfb=1 || xvfb=2
 fi
-wrap() { if [ $xvfb = 1 ]; then xvfb-run -a -s "-screen 0 1920x1080x24" "$@"; else "$@"; fi; }
+wrap() { if [ $xvfb = 1 ]; then xvfb-run -a -s "-screen 0 1920x1080x24" "$@"; else gpu "$@"; fi; }
 if [ $xvfb = 2 ]; then
     lacks "vk window: no display and no xvfb-run"
 else
