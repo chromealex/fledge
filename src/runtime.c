@@ -2223,9 +2223,11 @@ TN tn_str *tn_read_file(tn_str *p, int64_t line) {
     int fd = tn_open(s, O_RDONLY | O_CLOEXEC, 0);
     free(s);
     tn_str *r = fd < 0 ? 0 : tn_slurp(fd, line);
-    if (r) tn_own_big(r, -1); // freed with its region, with free()
     if (!r) tn_io_fail("cannot read ", p, line);
-    return r;
+    if (r->len > 4000) { tn_own_big(r, -1); return r; } // freed with its region, with free()
+    tn_str *q = tn_mk(r->d, r->len); // tn_keep_str looks for texts with a record only above this length
+    free(r);
+    return q;
 }
 TN void tn_write_file(tn_str *p, tn_str *t, int64_t line) {
     char *s = tn_path(p, "cannot write ", line);
