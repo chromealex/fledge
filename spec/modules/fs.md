@@ -14,6 +14,7 @@
 | `fs.rename(from, to)` | `!`: moves or renames |
 | `fs.write(path, s)`, `fs.append(path, s)` | `!`: replace or add to a file (made if missing); a failure is an error value |
 | `fs.temp_file()`, `fs.temp_dir()` | `str!`: path of a new empty file or folder in the temporary folder |
+| `fs.lines(path)`, `fs.next(l)`, `fs.stop(l)` | `fs.Lines!`; then each line without `\n` or `\r\n`, `str?`, none at the end or after an error (`l.err`); a file of any size in little memory |
 | `fs.join(a, b)` | `a/b`, with one `/`; `b` alone if it starts with `/` |
 | `fs.dir(p)`, `fs.base(p)`, `fs.ext(p)` | `a/b.txt` gives `a`, `b.txt`, `.txt`; a path without folder has dir `.` |
 

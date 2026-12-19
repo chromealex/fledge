@@ -34,6 +34,42 @@ test "temporary file" {
 	fs.remove(f)?
 }
 
+test "lines of a file one by one" {
+	let f = fs.temp_file()?
+	var parts: [str] = []
+	for i in 0..30000 {
+		push(parts, "line "+str(i)+"\r\n")
+	}
+	push(parts, "\nlast")
+	write_file(f, join(parts, ""))
+	let l = fs.lines(f)?
+	var n = 0
+	var last = ""
+	while true {
+		if let x = fs.next(l) {
+			if n<30000 { assert x=="line "+str(n) }
+			last = x
+			n += 1
+		} else {
+			break
+		}
+	}
+	assert n==30002
+	assert last=="last"
+	assert l.err==""
+	if let _ = fs.next(l) { assert false }
+	write_file(f, "a\n\nb\n")
+	let m = fs.lines(f)?
+	assert (fs.next(m)??"?")=="a"
+	assert (fs.next(m)??"?")==""
+	fs.stop(m)
+	if let _ = fs.next(m) { assert false }
+	write_file(f, "")
+	if let _ = fs.next(fs.lines(f)?) { assert false }
+	fs.remove(f)?
+	if let _ = fs.lines(f) { assert false } else e { assert contains(e, "cannot read") }
+}
+
 test "errors" {
 	if let x = fs.list("/no/such/dir") {
 		assert false
