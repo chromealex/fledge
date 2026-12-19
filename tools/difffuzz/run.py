@@ -363,6 +363,8 @@ def load_seeds(pattern):
         if re.search(r"^use (?!json|csv|regex|url|html|encoding|unicode|math|collections|vector|random\b)", src, re.M) \
                 or re.search(r"read_input|read_file|write_file|args\(\)|time\.|random\.(?!seed)|process\.|fs\.", src):
             continue
+        if re.search(r"^extern fn (malloc|mem)", src, re.M):  # with other numbers it writes past its own memory
+            continue
         if "random." in src and "random.seed" not in src:
             continue
         n = [0]
