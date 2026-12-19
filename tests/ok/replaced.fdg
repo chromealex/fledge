@@ -213,6 +213,120 @@ test "items replaced while the array is walked" {
 	assert seen==8*299
 }
 
+fn line(i: int) -> str {
+	return "line "+str(i)+" of some length"
+}
+
+test "a large array and a map of any size are read after they were replaced" {
+	let w = world()
+	for k in 0..8 { w.scores["k"+str(k)] = k }
+	for round in 0..60 {
+		let labels = w.labels
+		let scores = w.scores
+		let first = labels[0]
+		w.labels = []
+		w.scores = {}
+		for i in 0..700 { push(w.labels, line(round+i)) }
+		for i in 0..21 { w.scores["k"+str(i)] = round+i }
+		if round>0 {
+			assert len(labels)==700&&len(scores)==21
+			for i in 0..700 { assert labels[i]==line(round-1+i) }
+			for i in 0..21 { assert scores["k"+str(i)]==round-1+i }
+			assert first==line(round-1)
+		}
+	}
+}
+
+test "the parts of a replaced struct are read and replaced" {
+	let w = world()
+	for round in 0..60 {
+		let old = w.focus
+		let before = w.ents[3]
+		w.focus = Ent { name: line(round), hp: round, tags: [line(round+1)] }
+		for i in 0..700 { push(w.focus.tags, line(i)) }
+		w.ents[3] = Ent { name: line(round+2), hp: round, tags: [] }
+		old.name = line(round+3)
+		old.tags = [line(round+4)]
+		before.name = line(round+5)
+		w.ents[4] = Ent { name: line(round+6), hp: 1, tags: [line(round+7)] }
+		w.ents[5] = Ent { name: line(round+8), hp: 1, tags: [line(round+9)] }
+		assert old.name==line(round+3)&&old.tags[0]==line(round+4)&&before.name==line(round+5)
+		assert w.focus.name==line(round)&&w.focus.tags[700]==line(699)
+		assert w.ents[4].name==line(round+6)&&w.ents[4].tags[0]==line(round+7)
+		assert w.ents[5].name==line(round+8)&&w.ents[5].tags[0]==line(round+9)
+	}
+}
+
+test "items of a replaced array are replaced, and it grows" {
+	let w = world()
+	for round in 0..60 {
+		let old = w.labels
+		w.labels = [line(round), line(round+1)]
+		old[0] = line(round+2)
+		old[1] = line(round+3)
+		for i in 0..round*20 { push(old, line(i)) }
+		w.title = line(round+4)
+		w.ents[0] = Ent { name: line(round+5), hp: 0, tags: [line(round+6)] }
+		assert old[0]==line(round+2)&&old[1]==line(round+3)
+		if round>0 { assert old[len(old)-1]==line(round*20-1) }
+		assert w.labels[0]==line(round)&&w.labels[1]==line(round+1)&&w.title==line(round+4)
+		assert w.ents[0].name==line(round+5)&&w.ents[0].tags[0]==line(round+6)
+	}
+}
+
+test "an array is replaced while it is walked" {
+	let w = world()
+	var seen = 0
+	for round in 0..40 {
+		for i in 0..700 { push(w.labels, line(i)) }
+		for l in w.labels {
+			seen += len(l)
+			if len(w.labels)>600 { w.labels = [line(round)] }
+		}
+	}
+	assert w.labels[0]==line(39)
+	assert seen>40*700*20
+}
+
+fn until(w: World, stop: int) -> [str] {
+	for round in 0..50 {
+		let old = w.labels
+		let waste = map(range(0, 9), i => line(i*round))
+		w.labels = []
+		for i in 0..700 { push(w.labels, line(round+i)) }
+		if round==stop&&len(waste)==9 { return old }
+	}
+	return []
+}
+
+test "a replaced value is returned out of the loop" {
+	let w = world()
+	for stop in [1, 2, 30] {
+		let old = until(w, stop)
+		let waste = map(range(0, 2000), i => line(i))
+		assert len(old)==700&&len(waste)==2000
+		for i in 0..700 { assert old[i]==line(stop-1+i)&&w.labels[i]==line(stop+i) }
+	}
+}
+
+test "a value outside of the loop holds a replaced one for many rounds" {
+	let w = world()
+	var last = w.focus
+	var at = -1
+	var labels = w.labels
+	for round in 0..60 {
+		if round%7==3 {
+			last = w.focus
+			labels = w.labels
+			at = round-1
+		}
+		w.focus = Ent { name: line(round), hp: round, tags: [line(round+1)] }
+		w.labels = []
+		for i in 0..600 { push(w.labels, line(round+i)) }
+		if at>=0 { assert last.name==line(at)&&last.tags[0]==line(at+1)&&labels[599]==line(at+599) }
+	}
+}
+
 fn main() {
 	print("replaced")
 }
