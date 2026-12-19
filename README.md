@@ -99,6 +99,7 @@ Where the comparison is not like for like:
 - Only Fledge checks for int overflow here; Rust does so only in debug builds.
 - Fledge may use several cores (sort, pipeline); the others do as they are written. The column with one thread shows Fledge without that.
 - fib: Fledge puts small recursive functions into themselves a few times. Then the C compiler sees equal calls and computes them once, so this measures the optimiser more than the cost of a call.
+- matrix multiply, n-body: on ARM `clang -O3`, used for C and C++, joins a multiplication and an addition into one fused instruction (`-ffp-contract=on` is its default), which rounds once. Fledge and Rust round each operation; Fledge does so to print the same in every mode.
 - trees: C, C++ and Rust free every node by itself. Fledge frees everything a loop round made at once.
 - words and text: C reads and writes one buffer, the others make a text per word or cell.
 
