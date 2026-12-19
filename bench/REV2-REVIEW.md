@@ -75,7 +75,20 @@ Measured by win-core: main against rev2, minimum of 7 to 9, machine loaded, unof
 
 win-core also recommends the records made before the allocation (36cca8dc, 6a0d8ce0).
 
+## csv (win-data, first part)
+
+Measured by win-data: main, rev2 and claude/win-data 8f1b1eda, best of 5, load 35 to 44, unofficial. Each with its own bench
+source (ours reads the stream with the new `for r in q`). rev2's nine csv commits (1340024 to 9edd906) together.
+
+| row, seconds | main | rev2 | ours | next |
+|---|---:|---:|---:|---|
+| stream, release / run / interpreter | 0.179 / 0.287 / 0.696 | 0.178 / 0.301 / 🔴 1.142 | 0.205 / 0.263 / 0.599 | keep ours (3.4 MB of memory against 308); release time to be repeated |
+| write, the same | 0.124 / 0.332 / 0.477 | 🔴 0.183 / 0.490 / 0.706 | 0.123 / 0.230 / 0.417 | keep ours; its memory (Rust 31 MB, ours 159) is open |
+| parse, the same | 0.163 / 0.265 / 0.598 | 0.166 / 0.276 / 🔴 1.016 | 0.160 / 0.264 / 0.583 | keep ours |
+
+rev2 does not compile programs that use std/fs (std/fs.fdg:53, `array(n, "")` with a `long`).
+
 ## Still to come
 
-- csv, fs, sqlite, postgres, collections, http, log, time, cli and the rest of win-data; json, zip, crypto, encoding,
+- fs, sqlite, postgres, collections, http, log, time, cli and the rest of win-data; json, zip, crypto, encoding,
   config, unicode, random (win-crypto): from those agents.
