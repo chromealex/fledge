@@ -1,53 +1,104 @@
-# temporary: probe of tests/debug.sh on macOS and of three tests on Windows
+# Builds the compiler and runs the whole suite (tests/run.sh: tests/ok and every tests/*.sh) on Linux (x86-64, arm64), macOS (arm64) and Windows (x64).
 name: ci
 on:
   push:
-    branches: [claude/ci-main2]
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  probe:
-    name: ${{ matrix.os }}
+  test:
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45 # Windows: about 5 for the build and 20 for the tests
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - { name: linux-x86-64, os: ubuntu-latest }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+          - { name: macos-arm64, os: macos-latest }
+          - { name: windows-x64, os: windows-latest }
+    defaults:
+      run:
+        shell: bash # Git Bash on Windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        if: runner.os != 'Windows'
+      # Windows: the GNU toolchain of Rust and MinGW-w64 gcc (preinstalled on the runner), see README
+      - name: Rust for MinGW (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          rustup default stable-x86_64-pc-windows-gnu
+          # the tests call python3; Windows may only have `python` (or a stub of the Store under that name)
+          python3 --version || { mkdir -p ~/bin && printf '#!/bin/sh\nexec python "$@"\n' > ~/bin/python3 && cygpath -w ~/bin >> "$GITHUB_PATH"; }
+      - uses: Swatinem/rust-cache@v2
+      - name: C libraries for the tests
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev clang libvulkan-dev mesa-vulkan-drivers ;; # clang with its ASan/UBSan runtime: tests/memory.sh; Vulkan loader, headers and lavapipe: tests/vk.sh
+            macOS) echo "zlib comes with the macOS SDK" ;;
+            Windows) echo "zlib is not installed on Windows: no test links it"; which gcc; gcc --version ;;
+          esac
+      - name: build
+        run: cargo build --release
+      - name: tests
+        run: FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh
+      # the output of tests/vk.sh, which run.sh keeps quiet: a triangle and a compute shader on lavapipe
+      - name: vk on lavapipe (Linux)
+        if: runner.os == 'Linux' && always()
+        run: bash tests/vk.sh
+      # the archive of a release (tools/dist.sh), installed on a clean runner by the job install below
+      - name: pack
+        if: ${{ !cancelled() }}
+        run: |
+          exe=target/release/fledge; [ "$RUNNER_OS" = Windows ] && exe=$exe.exe
+          bash tools/dist.sh "$exe" dist
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: dist-${{ matrix.name }}
+          path: dist/*
+          retention-days: 3
+      - name: details of failed shell tests
+        if: failure()
+        timeout-minutes: 10
+        run: |
+          set +e +o pipefail
+          # only the tests that failed: the whole suite again would take longer than the job has
+          for s in $(cat "$RUNNER_TEMP/failed"); do echo "=== $s"; bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
+          true
+
+  # Install from scratch on clean runners (no Rust, no build): install.sh / install.ps1 with the archive the test job
+  # packed, then a hello-world project with run, test, build and build --release (tools/install_check.sh).
+  install:
+    name: install ${{ matrix.name }}
+    needs: test
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86-64, os: ubuntu-latest }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+          - { name: macos-arm64, os: macos-latest }
+          - { name: windows-x64, os: windows-latest }
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - if: runner.os == 'Windows'
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-${{ matrix.name }}
+          path: dist
+      - name: install and run hello world
         run: |
-          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
-          rustup default stable-x86_64-pc-windows-gnu
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release
-      - name: macos
-        if: runner.os == 'macOS'
-        run: |
-          set +e +o pipefail
-          xcodebuild -version; lldb --version; which lldb python3; python3 --version; xcrun -f lldb-dap
-          F=$PWD/target/release/fledge
-          for i in 1 2; do
-            D=$(mktemp -d); echo "=== debug $i"; time python3 tests/debug/lldb.py $F $D
-            echo "=== release $i"; time python3 tests/debug/lldb.py $F $D --release
-            echo "=== dap $i"; time python3 tests/debug/dap.py $F $D
-          done
-          echo "=== raw"; $F build -g --release tests/debug/prog.fdg -o $D/r
-          L=$(grep -n BREAK-MAIN tests/debug/prog.fdg | cut -d: -f1)
-          lldb -b -o "breakpoint set -f prog.fdg -l $L" -o "breakpoint list -v" -o "process launch -o /dev/null" -o bt -o "frame variable" -- $D/r 2>&1 | head -120
-          dwarfdump --debug-line $D/r.dSYM | grep -n "prog.fdg\|^0x.* 3[4-9] " | head -40
-          cd tests/debug; printf 'Content-Length: 91\r\n\r\n{"seq":1,"type":"request","command":"initialize","arguments":{"adapterID":"x","clientID":"y"}}' > $D/i
-          b='{"seq":1,"type":"request","command":"initialize","arguments":{"adapterID":"x","clientID":"y"}}'
-          (printf 'Content-Length: %d\r\n\r\n%s' ${#b} "$b"; sleep 5) | $(xcrun -f lldb-dap) 2>&1 | head -c 4000; echo
-          true
-      - name: windows
-        if: runner.os == 'Windows'
-        run: |
-          set +e +o pipefail
-          F=$PWD/target/release/fledge
-          for s in replaced zero_gaps lsp; do echo "=== $s"; bash tests/$s.sh $F; echo "rc $?"; done
-          python3 tools/tests_to_main.py tests/ok/std_encoding.fdg all.fdg
-          $F run all.fdg > a; $F build -g all.fdg -o all; ./all > b; echo "rc $?"; cmp a b && echo same
-          true
+          for a in dist/fledge-*.tar.gz dist/fledge-*.zip; do [ -f "$a" ] && break; done
+          bash tools/install_check.sh "$a"
