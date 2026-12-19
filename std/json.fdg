@@ -630,7 +630,7 @@ fn _line(out: [str], indent: int) {
 // Before item `i` of an array.
 fn item(out: [str], indent: int, i: int) {
 	if i>0 { push(out, ",") }
-	_line(out, deeper(indent))
+	if indent>=0 { _line(out, indent+1) }
 }
 
 // Before value `i` of an object: its key.
@@ -646,7 +646,7 @@ fn field(out: [str], indent: int, i: int, key: str) {
 
 // After the last item: `]` or `}`.
 fn close(out: [str], indent: int, end: str) {
-	_line(out, indent)
+	if indent>=0 { _line(out, indent) }
 	push(out, end)
 }
 
