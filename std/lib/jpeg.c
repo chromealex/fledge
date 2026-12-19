@@ -1,8 +1,9 @@
-// JPEG files for the standard module `image` (std/image.c): baseline, YCbCr, 4:2:0 at quality 90 and below and
-// 4:4:4 above, with the quantisation and Huffman tables, colour conversion and float DCT of stb_image_write, so the
-// files are the same as before up to rounding. The DCT works on four columns at a time (vectors of 4 floats) and
-// gives its coefficients transposed: the tables are transposed to match instead. Huffman codes go out 32 bits at
-// a time; nonzero coefficients are found from a bit mask. About 4 times as fast as stb's writer.
+// JPEG files for the standard module `image` (std/image.c). Adapted from stb_image_write.h 1.16 (Sean Barrett and
+// contributors, github.com/nothings/stb, public domain or MIT, vendor/stb/LICENSE.txt), which has it from Jon
+// Olick's JPEG writer: the file layout, the quantisation and Huffman tables, the colour conversion, the rounding
+// and the float DCT (AAN) are stb's. Written for Fledge: the DCT works on four columns at a time (vectors of 4
+// floats) and leaves its coefficients transposed, so the tables are transposed to match; Huffman codes go out 32
+// bits at a time; nonzero coefficients are found from a bit mask. Files are the same as stb's up to rounding.
 // Part of the runtime library only.
 #include <stdint.h>
 #include <stdlib.h>

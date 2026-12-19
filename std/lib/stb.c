@@ -18,6 +18,10 @@
 #define STBI_NEON
 #endif
 
+// zeroed memory: stb leaves parts of a picture unset when its file ends early, and old memory must not show there
+#define STBI_MALLOC(n) calloc(1, n)
+#define STBI_REALLOC(p, n) realloc(p, n)
+#define STBI_FREE(p) free(p)
 static char *fdg_png_inflate(const char *data, int len, int guess, int *out_len, int header);
 #define STBI_PNG_INFLATE fdg_png_inflate
 #define STB_IMAGE_IMPLEMENTATION
@@ -59,9 +63,19 @@ static char *fdg_png_inflate(const char *data, int len, int guess, int *out_len,
 
 /* JPEG straight into RGBA pixels made by the caller (w x h x 4 bytes), a row of MCUs at a time: the planes of the
    components hold three rows of MCUs, not the whole picture, and no second copy of the pixels is made. For
-   baseline files whose first scan has every component (nearly all photos), grey or YCbCr/RGB. Returns 1 when
+   baseline files whose first scan has every component (nearly all photos), grey or YCbCr/RGB. The loops over MCUs
+   and over rows follow stbi__parse_entropy_coded_data and load_jpeg_image of stb_image. Returns 1 when
    done, 0 on a broken file (stbi_failure_reason says why), -1 when the file needs stb's whole decoder. */
 #define FDG_JPEG_RING 3
+// Row j of MCUs from MCU `from` on becomes grey: no old contents of memory may show in a broken picture.
+static void fdg_jpeg_grey(stbi__jpeg *z, int j, int from) {
+    for (int k = 0; k < z->s->img_n; ++k) {
+        int rows = z->img_comp[k].v * 8, x = from * z->img_comp[k].h * 8, w2 = z->img_comp[k].w2;
+        stbi_uc *base = z->img_comp[k].data + (size_t)w2 * rows * (j % FDG_JPEG_RING);
+        for (int y = 0; y < rows; ++y) memset(base + (size_t)w2 * y + x, 128, (size_t)(w2 - x));
+    }
+}
+// Decodes row j of MCUs into the ring: 1 when done, 2 when the data ended early (the rest is grey), 0 on an error.
 static int fdg_jpeg_decode_row(stbi__jpeg *z, int j) {
     STBI_SIMD_ALIGN(short, data[64]);
     for (int i = 0; i < z->img_mcu_x; ++i) {
@@ -76,7 +90,10 @@ static int fdg_jpeg_decode_row(stbi__jpeg *z, int j) {
         }
         if (--z->todo <= 0) {
             if (z->code_bits < 24) stbi__grow_buffer_unsafe(z);
-            if (!STBI__RESTART(z->marker)) return 1;  // as stb: the rest stays as it is
+            if (!STBI__RESTART(z->marker)) {  // stb leaves the rest of the picture unset
+                fdg_jpeg_grey(z, j, i + 1);
+                return 2;
+            }
             stbi__jpeg_reset(z);
         }
     }
@@ -131,13 +148,18 @@ static int fdg_jpeg_stream(stbi__jpeg *z, unsigned char *out, int w, int h) {
         else if (r->hs == 2 && r->vs == 2) r->resample = z->resample_row_hv_2_kernel;
         else r->resample = stbi__resample_row_generic;
     }
-    int decoded = 0;
+    int decoded = 0, ended = 0;
     for (int y = 0; y < h; y++) {
         // the rows of MCUs that this row of pixels reads
         for (int k = 0; k < nc; k++) {
             int need = (line0[k] > line1[k] ? line0[k] : line1[k]) / (z->img_comp[k].v * 8);
             while (decoded <= need && decoded < z->img_mcu_y) {
-                if (!fdg_jpeg_decode_row(z, decoded)) { result = 0; goto done; }
+                if (ended) fdg_jpeg_grey(z, decoded, 0);
+                else {
+                    int got = fdg_jpeg_decode_row(z, decoded);
+                    if (!got) { result = 0; goto done; }
+                    ended = got == 2;
+                }
                 decoded++;
             }
         }
