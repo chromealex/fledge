@@ -122,6 +122,7 @@ static __attribute__((unused)) int nc_spawn(nc_thread *t, void *(*f)(void *), vo
 static __attribute__((unused)) void nc_join(nc_thread t) { WaitForSingleObject(t, INFINITE); CloseHandle(t); }
 #else
 #include <arpa/inet.h>
+#include <sched.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <netdb.h>
@@ -576,7 +577,7 @@ static int w_header(const char *h, size_t n, const char *name, char *out, size_t
 
 // ---- server ----
 typedef void *w_handler; // a Fledge function value fn(Socket): the code is the first word, and takes the closure
-typedef struct { int fd, port, stop, wake[2]; w_handler handler; nc_thread t; void *tls; } w_server;
+typedef struct { int fd, port, stop, counted, wake[2]; w_handler handler; nc_thread t; void *tls; } w_server;
 #define W_SERVERS 64
 static w_server *w_servers[W_SERVERS];
 typedef struct { w_handler handler; int fd; void *tls; } w_conn;
@@ -652,6 +653,8 @@ static void *w_connection(void *u) {
 }
 static void *w_accepting(void *u) {
     w_server *s = u;
+    tn_thread_init(); // counts as a thread that can go on: a connection may come at any time
+    __atomic_store_n(&s->counted, 1, __ATOMIC_RELEASE);
     w_block_signals();
     while (!__atomic_load_n(&s->stop, __ATOMIC_ACQUIRE)) {
         struct pollfd p[2] = { { 0 }, { 0 } };
@@ -714,6 +717,14 @@ static int64_t w_start(int32_t port, w_handler handler, const char *cert, const 
         if (id) { pthread_mutex_lock(&w_lock); w_servers[id] = 0; pthread_mutex_unlock(&w_lock); }
         nc_close(s->fd); nc_wake_close(s->wake); h_tls_context_free(s->tls); free(s);
         return 0;
+    }
+    // else a caller that waits next for what a handler sends would be told of a deadlock
+    while (!__atomic_load_n(&s->counted, __ATOMIC_ACQUIRE)) {
+#ifdef _WIN32
+        Sleep(0);
+#else
+        sched_yield();
+#endif
     }
     w_start_err[0] = 0;
     return id;

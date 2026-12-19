@@ -43,6 +43,7 @@ static struct {
     int64_t next_id, running; // running: the job that runs now, or 0
     int stop_running;         // it was cancelled while it ran
     int started;
+    int counts;               // the scheduler counts as a thread that can go on (tn_thread_init)
 } j = { .lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER, .next_id = 1 };
 
 #ifdef _WIN32
@@ -106,6 +107,8 @@ static void *j_loop(void *u) {
     pthread_sigmask(SIG_BLOCK, &all, 0);
 #endif
     pthread_mutex_lock(&j.lock);
+    j.counts = 1;
+    pthread_cond_broadcast(&j.changed);
     for (;;) {
         if (!j.n) { pthread_cond_wait(&j.changed, &j.lock); continue; }
         int64_t now = j_now();
@@ -172,6 +175,8 @@ int64_t fdg_jobs_add(double after, double every, void *task) {
 #endif
         j.started = 1;
     }
+    // else a caller that waits next for what a job sends would be told of a deadlock
+    while (!j.counts) pthread_cond_wait(&j.changed, &j.lock);
     x->id = j.next_id++;
     if (!j_insert(x)) { pthread_mutex_unlock(&j.lock); j_free(x); return 0; }
     if (j.heap[0] == x) pthread_cond_broadcast(&j.changed); // the scheduler waits for an earlier time now

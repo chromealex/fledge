@@ -123,6 +123,7 @@ static __attribute__((unused)) int nc_spawn(nc_thread *t, void *(*f)(void *), vo
 static __attribute__((unused)) void nc_join(nc_thread t) { WaitForSingleObject(t, INFINITE); CloseHandle(t); }
 #else
 #include <arpa/inet.h>
+#include <sched.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <netdb.h>
@@ -968,7 +969,7 @@ typedef struct {
 } h_worker;
 struct h_server {
     int fd, port, threads, wake[2];
-    int stop; // read and written with __atomic
+    int stop, counted; // read and written with __atomic; counted: threads after tn_thread_init
     h_handler handler;
     h_worker *w;
     size_t max_body;
@@ -1587,10 +1588,18 @@ static int h_wsapoll(h_worker *w) {
     return m;
 }
 #endif
+static void h_yield(void) {
+#ifdef _WIN32
+    Sleep(0);
+#else
+    sched_yield();
+#endif
+}
 static void *h_work(void *u) {
     h_worker *w = u;
     h_server *s = w->srv;
     tn_thread_init();
+    __atomic_add_fetch(&s->counted, 1, __ATOMIC_RELEASE);
     nc_block_signals();
     w->now = h_ms();
     int64_t swept = w->now;
@@ -1742,6 +1751,8 @@ static int64_t h_start(int32_t port, h_handler handler, void *o) {
         h_free_server(s);
         return 0;
     }
+    // else a caller that waits next for what a handler sends would be told of a deadlock
+    while (__atomic_load_n(&s->counted, __ATOMIC_ACQUIRE) < s->threads) h_yield();
     h_start_err[0] = 0;
     return id;
 }
