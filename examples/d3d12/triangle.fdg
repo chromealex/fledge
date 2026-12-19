@@ -56,7 +56,8 @@ fn begin(g: Gpu, pso: d3d.ID3D12PipelineState?) -> ! {
 	return
 }
 
-// HLSL to bytecode with the compiler of Windows (d3dcompiler_47.dll)
+// HLSL to bytecode with the compiler of Windows (d3dcompiler_47.dll, FXC): enough for these simple shaders. Others need DXC,
+// with the options in the first lines of the HLSL (spec/shaders.md)
 fn compile(src: str, entry: str, target: str) -> d3d.ID3DBlob! {
 	let errs = com.scratch(8)
 	if let code = d3d.D3DCompile(com.cstr(src), u64(len(src)), "shaders.hlsl", none, none, entry, target, d3d.D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, errs) {

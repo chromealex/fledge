@@ -59,7 +59,7 @@ test "the center is in the set" {
 - These types and functions work in every Fledge program, also without shaders, as the CPU vector math of a game.
   For now the scalar ones (`fract`, `saturate`, `u32(x)`, ...) only once the program uses a vector type.
 - `f16` is a 16-bit float: `half` in MSL, `f16` in WGSL (`enable f16;`), Float16 with 16-bit storage in SPIR-V,
-  `half` with shader model 6.2 in HLSL (`dxc -enable-16bit-types`). On the CPU it is a `float` (f64) rounded to the
+  `half` with shader model 6.2 in HLSL (`dxc -HV 2018 -enable-16bit-types`). On the CPU it is a `float` (f64) rounded to the
   nearest f16 (ties to even) after each operation, as the GPU rounds. A float literal next to an f16 is one; `f16(x)`,
   `float(h)`, `int(h)` convert; f16 and f32 do not mix without a conversion (FDG0006). In buffers, uniforms and
   `[f16]` arrays they are stored as 16 bits.
@@ -225,7 +225,8 @@ There are no object (task, amplification) shaders yet.
 | mip levels, bias, gradients | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
 | `frag_depth` | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
 
-HLSL is for DXC: shader model 6.0, or 6.2 with f16 and 6.5 with ray queries and mesh shaders; not for FXC (5.1 and older).
+HLSL is for DXC: shader model 6.0, or 6.2 with f16 and 6.5 with ray queries and mesh shaders; not promised for FXC
+(`D3DCompile`, 5.1 and older), which takes simple shaders, as examples/d3d12 does with 5.0.
 Its language is HLSL 2018, where a bool vector may be the condition of `?:`, so `-HV 2018` is needed. The first lines of the
 text give the options for each entry point, `// main: dxc -HV 2018 -T cs_6_0 -E main`; one with the name of an HLSL
 intrinsic (`lit`) gets a `_`. The right side of `&&` and `||` still runs only when it decides. tests/shaders/dxc.sh compiles

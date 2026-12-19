@@ -208,6 +208,12 @@ Other things must be written differently but can be: lane-wise comparisons (150 
 written parameters (28), helper functions that read or write a buffer (about 24: only an entry point takes buffers, so
 their accesses move there), push constants (15, a uniform buffer in Fledge).
 
+For Direct3D: AIVERSE has no DXC step. Its Direct3D backend (engine/gfx/d3d/GfxDirect3D.cpp) gives HLSL text to FXC
+(`D3DCompile`) at run time, as `vs_4_0`/`ps_4_0` for Direct3D 11 and `vs_3_0`/`ps_3_0` for Direct3D 9, with the entry points
+`vs_main` and `ps_main`. Fledge's HLSL is for DXC and shader model 6.0 and up, so ported shaders need a Direct3D 12 backend
+and DXC with the options in the first lines of the HLSL. `-HV 2018` is one of them: without it DXC reads HLSL 2021 and refuses
+some shaders.
+
 As a check by hand, 12 covered blocks drawn at random and 5 with the new features were ported, with the code around them that
 a fragment of a shader needs (two long ones only in part). All 17 compile for every target (Metal's compiler, spirv-val,
 naga); they were not run against the originals. Ten went through without surprises. The others needed vertex inputs as
