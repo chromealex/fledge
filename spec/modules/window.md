@@ -9,7 +9,7 @@ struct Window { width: int, height: int, pixels: [u8] }
 
 | Call | Result |
 |---|---|
-| `open(title, width, height)`, `close(w)` | `Window!`; the picture scales with the window |
+| `open(title, width, height)`, `close(w)` | `Window!`; the picture scales with the window. Use a window only on the thread that opened it; another one stops the program (FDG1008) |
 | `offscreen(width, height)` | `Window!` without screen or SDL2, for tests |
 | `open_gpu(title, width, height, hidden)` | `Window!` drawn by Vulkan (EXPERIMENTAL): pixels not shown |
 | `native(w)`, `pixel_width(w)`, `pixel_height(w)`, `resized(w)` | `Native { kind, display, handle }` for `vk.create_surface`; drawable size; resized in the last frame |
