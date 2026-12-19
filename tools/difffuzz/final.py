@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The fuzzing that decides about a release: 24 active hours on every core, on one frozen commit, with nothing new.
 
-    final.py prepare --commit HASH [--out target/final]     build the commit (about 10 minutes), check the machine
-    final.py run [--out target/final] [--hours 24]          start; ends by itself, on a quiet Mac after about 27 hours
-    final.py status [--out target/final]                    active hours and findings so far, also after the end
+    final.py prepare --commit HASH [--out findings/final]     build the commit (about 10 minutes), check the machine
+    final.py run [--out findings/final] [--hours 24]          start; ends by itself, on a quiet Mac after about 27 hours
+    final.py status [--out findings/final]                    active hours and findings so far, also after the end
 
 16 cores: 9 for programs (each 4th also under ASan, UBSan and in the VM of a compiler with ASan, each 4th with
 threads also under ThreadSanitizer), 1 for aliases in parallel code (racefuzz.py), 1 each for decoders, front end,
@@ -270,7 +270,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=["prepare", "run", "status"])
     ap.add_argument("--commit", default="HEAD")
-    ap.add_argument("--out", default=os.path.join(ROOT, "target", "final"))
+    ap.add_argument("--out", default=os.path.join(ROOT, "findings", "final"))
     ap.add_argument("--hours", type=float, default=24.0)
     ap.add_argument("--stall", type=float, default=1200, help="seconds without one more input after which a worker raises an alarm")
     a = ap.parse_args()

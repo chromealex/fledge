@@ -3,21 +3,22 @@
 #   3 workers of the differential program fuzzer (run.py), and one core that takes turns between the front-end
 #   fuzzer (parsefuzz.py), the decoder fuzzer (decfuzz.py), the fuzzer of `fledge lsp` (lspfuzz.py), edits of
 #   running programs (hotfuzz.py) and, once bench/public/tests.txt exists, the fuzzer of the public benchmark ports (public.py), half an hour each.
-# Usage: tools/difffuzz/campaign.sh [HOURS=8] [OUT=target/fuzz-campaign]
+# Usage: tools/difffuzz/campaign.sh [HOURS=8] [OUT=findings/campaign]
+# OUT lies outside of target, so that emptying a build folder never takes findings along.
 # HOURS are active hours: time in which a benchmark stopped the fuzzers is added at the end.
 # Then: tools/difffuzz/report.py OUT   (hours, programs and findings per target)
 # Findings: OUT/diff/findings/*/ (small.fdg is the reduced program), OUT/front/findings, OUT/dec/findings,
 # OUT/lsp/findings, OUT/hot/findings, OUT/public/findings.
 cd "$(dirname "$0")/../.." || exit 1
 hours=${1:-8}
-out=${2:-target/fuzz-campaign}
-mkdir -p "$out"
+out=${2:-findings/campaign}
+mkdir -p "$out" && out=$(cd "$out" && pwd) || exit 1
 unset ANTHROPIC_BASE_URL OPENAI_BASE_URL ANTHROPIC_API_KEY OPENAI_API_KEY
 # FLEDGE_JOB: a wrapper for heavy commands on a shared machine (it takes a slot)
 [ -x target/release/fledge ] || $FLEDGE_JOB nice -n 10 cargo build --release -j 4 || exit 1
 # a copy of the compiler, so that rebuilding during the campaign does not disturb it
 cp target/release/fledge "$out/fledge" || exit 1
-f=$(pwd)/$out/fledge
+f=$out/fledge
 # the same compiler with ASan in its C code (runtime.c, vm.c, std): the VM runs some programs under it. FLEDGE_ASAN
 # names one; on macOS arm64 it is built here. --target keeps the flags from proc macros.
 if [ -z "$FLEDGE_ASAN" ] && [ "$(uname -sm)" = "Darwin arm64" ]; then
@@ -25,7 +26,7 @@ if [ -z "$FLEDGE_ASAN" ] && [ "$(uname -sm)" = "Darwin arm64" ]; then
     CFLAGS_aarch64_apple_darwin="-fsanitize=address -fno-omit-frame-pointer" \
         CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-Clink-arg=$rt -Clink-arg=-Wl,-rpath,$(dirname "$rt")" \
         $FLEDGE_JOB nice -n 10 cargo build --release -j 4 --target aarch64-apple-darwin --bin fledge --target-dir target/asan > "$out/asan-build.log" 2>&1 &&
-        cp target/asan/aarch64-apple-darwin/release/fledge "$out/fledge-asan" && FLEDGE_ASAN=$(pwd)/$out/fledge-asan
+        cp target/asan/aarch64-apple-darwin/release/fledge "$out/fledge-asan" && FLEDGE_ASAN=$out/fledge-asan
 fi
 # a fuzzer that fails, or a worker without progress for 30 minutes (FUZZ_STALL seconds; no benchmark meanwhile), is an alarm: a line in
 # OUT/alarms, and exit code 1 at the end
