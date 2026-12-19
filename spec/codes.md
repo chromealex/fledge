@@ -516,28 +516,6 @@ fn main() {
 
 fledge fix: no
 
-## FDG0029 internal code
-
-`use` of a file in an `internal` folder from outside the module or package that holds the folder (spec/packages.md). Use what it offers, or move the code out of `internal`.
-
-Also for what a standard module keeps for itself: its undocumented C functions, and functions and fields with a C pointer (`ptr`). `fledge spec NAME` shows its functions.
-
-```wrong
-use shapes/internal/round
-
-fn main() {
-	print(round.half(3.0))
-}
-```
-
-```right
-fn half(x: f64) -> f64 {
-	return x/2.0
-}
-
-fn main() {
-	print(half(3.0))
-}
 ## FDG0025 package command failed
 
 The package, version or index could not be had, or versions do not fit together; the message names who asks for what.
@@ -582,6 +560,32 @@ geom = { git = "http://a.example/geom", version = "1.0.0" }
 ```right
 [dependencies]
 geom = { git = "../geom", version = "1.0.0" }
+```
+
+fledge fix: no
+
+## FDG0029 internal code
+
+`use` of a file in an `internal` folder from outside the module or package that holds the folder (spec/packages.md). Use what it offers, or move the code out of `internal`.
+
+Also for what a standard module keeps for itself: its undocumented C functions, and functions and fields with a C pointer (`ptr`). `fledge spec NAME` shows its functions.
+
+```wrong
+use shapes/internal/round
+
+fn main() {
+	print(round.half(3.0))
+}
+```
+
+```right
+fn half(x: f64) -> f64 {
+	return x/2.0
+}
+
+fn main() {
+	print(half(3.0))
+}
 ```
 
 fledge fix: no
