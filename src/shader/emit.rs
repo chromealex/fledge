@@ -848,14 +848,14 @@ impl E<'_> {
                     Some(PKind::Builtin(b)) if b == "frag_depth" => " [[depth(any)]]".into(),
                     Some(PKind::Builtin(b)) if b == "front_facing" => " [[front_facing]]".into(),
                     Some(PKind::Location(n)) if fo => format!(" [[color({n})]]"),
-                    Some(PKind::Location(n)) => format!(" [[user(locn{n})]]{}", if g.kind() != Some(S::F) { " [[flat]]" } else { "" }),
+                    Some(PKind::Location(n)) => format!(" [[user(locn{n})]]{}", if !matches!(g.kind(), Some(S::F | S::H)) { " [[flat]]" } else { "" }),
                     _ => String::new(),
                 };
                 fs.push(format!("    {t} {fname}{a};"));
             } else {
                 let a = match &io {
                     Some(PKind::Builtin(b)) => format!("@builtin({b}) "),
-                    Some(PKind::Location(n)) => format!("@location({n}) {}", if g.kind() != Some(S::F) { "@interpolate(flat) " } else { "" }),
+                    Some(PKind::Location(n)) => format!("@location({n}) {}", if !matches!(g.kind(), Some(S::F | S::H)) { "@interpolate(flat) " } else { "" }),
                     _ => String::new(),
                 };
                 fs.push(format!("    {a}{fname}: {},", self.g(&g)));
@@ -966,7 +966,7 @@ impl E<'_> {
                         inputs.push(format!("    {} {id} [[{a}]];", self.g(&x.g)));
                         pre.push(format!("{} {id} = in_.{id};", self.g(&x.g)));
                     } else {
-                        let flat = if en.stage == Stage::Fragment && x.g.kind() != Some(S::F) { "@interpolate(flat) " } else { "" };
+                        let flat = if en.stage == Stage::Fragment && !matches!(x.g.kind(), Some(S::F | S::H)) { "@interpolate(flat) " } else { "" };
                         ps.push(format!("@location({n}) {flat}{id}: {}", self.g(&x.g)));
                     }
                 }

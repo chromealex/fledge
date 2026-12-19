@@ -1,0 +1,34 @@
+// An f16 value between the stages is interpolated like a float; only integers are flat.
+// not in GLSL ES: vs fs
+struct VOut {
+	@builtin(position) pos: vec4
+	@location(0) col: half4
+	@location(1) tag: f16
+	@location(2) which: int
+}
+
+@vertex
+fn vs(@builtin(vertex_index) i: int) -> VOut {
+	let c = vec2(float(i*2&2), float(i&2))
+	return VOut { pos: vec4(c*2.0-1.0, 0.0, 1.0), col: half4(vec4(c, 1.0-c.x, 0.25)), tag: f16(c.x), which: 3 }
+}
+
+@fragment
+fn fs(v: VOut) -> vec4 {
+	let c = v.col*v.col.wwww
+	return vec4(vec3(c.xyz), float(v.tag)*float(v.which))
+}
+
+fn main() {
+	for y in 0..16 {
+		for x in 0..16 {
+			let u = (float(x)+0.5)/16.0
+			let w = (15.5-float(y))/16.0
+			let c = fs(VOut { pos: vec4(0.0), col: half4(vec4(u, w, 1.0-u, 0.25)), tag: f16(u), which: 3 })
+			print(c.x)
+			print(c.y)
+			print(c.z)
+			print(c.w)
+		}
+	}
+}
