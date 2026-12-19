@@ -67,7 +67,6 @@ jobs:
     env: &test-env
       # the part of tests/parts that the job runs; none: all of them
       PART: ${{ fromJSON('{"macos-x86-64":"language","macos-x86-64-std":"std","windows-x64":"language","windows-x64-std":"std","windows-x64-graphics":"graphics"}')[matrix.name] }}
-      TEST_LIMIT: 600 # seconds for one test script
     defaults: &test-defaults
       run:
         shell: bash # Git Bash on Windows
@@ -159,20 +158,25 @@ jobs:
     defaults: *test-defaults
     steps: *test-steps
 
-  # The oldest C compilers and glibc that README.md names. release.yml builds on this Ubuntu too
+  # The oldest C compilers and glibc that README.md names, and the whole suite with the binary as release.yml builds and
+  # tests it: the same Ubuntu, packages and profile dist. What is red here would stop a release.
   oldest-linux:
-    name: oldest Linux
+    name: oldest Linux ${{ matrix.name }}
     needs: plan
     if: needs.plan.outputs.oldest-linux != '[]'
     concurrency:
-      group: oldest-linux-${{ needs.plan.outputs.group }}
-    runs-on: ubuntu-22.04
-    timeout-minutes: 40
+      group: oldest-linux-${{ matrix.name }}-${{ needs.plan.outputs.group }}
+    runs-on: ${{ matrix.name == 'arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(needs.plan.outputs.oldest-linux) }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsqlite3-dev gcc-11 clang-14
+      - run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev libsqlite3-dev clang # as in release.yml: GCC 11, clang 14
       # -w in build.rs hides a function that is not declared, which GCC 11 takes for one that gives an int
       - name: every function is declared
         run: |
@@ -184,14 +188,17 @@ jobs:
           exit $bad
       - name: build with clang 14
         run: CC=clang-14 cargo check --target-dir target/clang && rm -r target/clang
-      - name: build with GCC 11
-        run: CC=gcc-11 cargo build --release
-      - name: programs built with both
-        run: bash tests/old_cc.sh
+      - name: build with GCC 11 (profile dist)
+        id: build
+        run: CC=gcc-11 cargo build --profile dist
       - name: glibc 2.34
         run: |
-          bash tools/dist.sh target/release/fledge dist x86_64-unknown-linux-gnu
-          bash tools/oldest_linux.sh dist/fledge-x86_64-unknown-linux-gnu.tar.gz
+          a=$(uname -m)-unknown-linux-gnu
+          bash tools/dist.sh target/dist/fledge dist $a
+          bash tools/oldest_linux.sh dist/fledge-$a.tar.gz
+      - name: tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash tests/run.sh target/dist/fledge
 
   # Objective-C and Metal on an Intel Mac (x86-64 has its own calling convention): tests/objc.sh, and the
   # shader samples on its GPU, which is a virtual one without mesh shaders and ray tracing.
