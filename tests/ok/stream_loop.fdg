@@ -26,8 +26,8 @@ fn next(c: Count) -> int? {
 		push(c.log, "none")
 		return none
 	}
-	if c.at==50 {
-		c.err = "broken at 50"
+	if c.at==5000 {
+		c.err = "broken at 5000"
 		return none
 	}
 	c.at += 1
@@ -86,12 +86,24 @@ test "a named stream stays open" {
 	assert join(d.log, " ")=="stop"
 }
 
+var shared = count(4)
+
+test "a module-level stream stays open" {
+	for x in shared {
+		if x==2 { break }
+	}
+	var n = 0
+	for x in shared { n += x }
+	assert n==7
+	assert join(shared.log, " ")=="none"
+}
+
 test "an error in next" {
-	let c = count(90)
+	let c = count(9000)
 	var n = 0
 	for x in run(c) { n += 1 }
-	assert n==50
-	assert c.err=="broken at 50"
+	assert n==5000
+	assert c.err=="broken at 5000"
 	assert join(c.log, " ")=="stop"
 }
 

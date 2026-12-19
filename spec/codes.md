@@ -137,6 +137,7 @@ fledge fix: no
 ## FDG0006 wrong type
 
 A value of the wrong type, or a wrong number of arguments. Convert with `int(x)`, `f64(x)`, `str(x)`; `fledge outline FILE` shows function headers.
+A `for` over a struct needs `fn next(q: Q) -> T?` in the module of the struct: `fledge spec streams`.
 
 ```wrong
 fn main() {

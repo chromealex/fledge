@@ -7,7 +7,7 @@ fledge=$(realpath "${1:-target/release/fledge}")
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
-want=$'a\nstop at 2\nstop at 2\n4.0\nstop at 3\n3'
+want=$'a\nstop at 2\nstop at 2\n4.0\n3' # the last loop is over a parameter, which it does not stop
 f=tests/stream/use_pages.fdg
 "$fledge" build $f -o "$tmp/fast" >/dev/null || fail "build $f"
 "$fledge" build --release $f -o "$tmp/release" >/dev/null || fail "build --release $f"

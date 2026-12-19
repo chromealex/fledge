@@ -220,6 +220,46 @@ for want in ["twice", "P", "shapes", "len", "let", "p", "k"]:
         fail(f"completion has no {want}: {labels[:30]}")
 diagnostics(uri(main), version[0])
 
+t0 = main_src
+# a loop over a stream: its variable and the stream, and nothing of the calls the loop makes itself
+main_src = """struct Count { at: int, end: int }
+
+fn next(c: Count) -> str? {
+\tif c.at>=c.end { return none }
+\tc.at += 1
+\treturn str(c.at)
+}
+
+fn count(n: int) -> Count { return Count { at: 0, end: n } }
+
+fn main() {
+\tfor item in count(3) {
+\t\tprint(item)
+\t}
+}
+"""
+t = main_src.replace("\t\tprint(item)\n", "\t\tprint(item)\n\t\tit\n")
+labels = complete(t, "\t\tit\n", 4)
+if "item" not in labels or any(x.startswith("for ") for x in labels):
+    fail(f"completion in a stream loop: {labels[:30]}")
+labels = complete(main_src, "\t\tprint(item)", 2)
+if "item" not in labels or "for q" in labels:
+    fail(f"completion in a stream loop: {labels[:30]}")
+if diagnostics(uri(main), version[0]):
+    fail("a stream loop is not clean")
+for needle, k, nth in (("item in", 0, 0), ("(item)", 1, 0)):
+    h = hover(needle, k, nth)
+    if "item: str" not in h:
+        fail(f"hover on the variable of a stream loop: {h!r}")
+h = hover("count(3", 1)
+if "fn count(n: int) -> Count" not in h:
+    fail(f"hover on the stream: {h!r}")
+r = definition("(item)", 1)
+if not r or r["range"]["start"] != pos(main_src, "item in"):
+    fail(f"definition of a stream loop's variable: {r}")
+main_src = t0
+version[0] = 9
+
 # an error with a fix: diagnostics, a code action, and fix-all
 bad_src = main_src.replace("let k = twice(p.x)", "let k = twise(p.x)")
 notify("textDocument/didChange", {"textDocument": {"uri": uri(main), "version": 10}, "contentChanges": [{"text": bad_src}]})
