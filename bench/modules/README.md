@@ -1197,27 +1197,46 @@ Fledge's interpreter calls the same C code.
 below are from before that, at quality 90: Fledge, stb and Pillow halved the colour resolution there (4:2:0) and so had
 less to do than Rust and GD, which did not. The jpeg-write rows do not compare equal work until they are measured again.
 
-The PNG files differ: Fledge 29.8 MB (zlib at level 2 gives 27.8 MB), Pillow 24.8 MB, the image crate (fast mode)
+The PNG files differ: Fledge 25.6 MB as RGB (29.8 MB with alpha; zlib at level 2 gives 27.8 MB), Pillow 24.8 MB, the image crate (fast mode)
 31.9 MB, plain stb 36 MB. C has no `resize`: stb_image_resize2 is not vendored.
 
-Fledge's PNG encoder by kind of picture. Sizes are multiples of stb's writer with zlib at level 2, which Fledge used
-before; "plain stb" is stb's writer with its own deflate, Pillow is as it comes. Times are CPU time of the encoder
-alone in ms, best of 7, Apple M3 Ultra, 2026-12-19, other programs running. "Runs only" is the encoder without its
-search for repeated parts. These are the pictures it was tuned on. Every file was decoded with Python's zlib and gave
-the same pixels.
+Size of PNG files by kind of picture, as multiples of stb's writer with zlib at level 2, which Fledge used before; all
+encoders at their defaults. These are the pictures Fledge's encoder was tuned on. Every file of Fledge was decoded with
+Python's zlib and with libpng and gave the same pixels. Times follow: those of 2026-12-19 were taken while another
+program used the processor, and are left out.
 
-| Picture | size: Fledge | runs only | plain stb | Pillow | ms: Fledge | runs only | zlib 2 |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| 8 Kodak photos, 768 x 512 | 0.97-1.14 | 0.97-1.14 | 1.26-1.34 | 0.90-0.98 | 2.5-4.5 | 2.3-2.4 | 20-24 |
-| 7 desktop pictures of macOS | 0.71-0.90 | 0.71-0.90 | 1.24-1.37 | 0.87-0.95 | 23-56 | 23-57 | 130-539 |
-| this benchmark's picture, read from the JPEG | 1.07 | 1.07 | 1.36 | 0.94 | 78 | 74 | 713 |
-| the same before JPEG: stripes and noise | 1.15 | 1.32 | 1.38 | 0.85 | 261 | 76 | 528 |
-| photo with sensor noise, made, 1600 x 1200 | 0.98 | 1.26 | 1.41 | 0.97 | 44 | 11 | 83 |
-| page of text, 1600 x 2200 | 1.00 | 2.27 | 1.12 | 0.80 | 13 | 15 | 29 |
-| user interface, 2880 x 1800, dark and light | 0.90-0.91 | 1.24-1.30 | 1.17-1.19 | 0.77 | 22-23 | 20 | 48-49 |
-| sprites with soft edges, 1600 x 1200 | 0.92 | 1.62 | 0.99 | 0.76 | 17 | 8.8 | 34 |
-| smooth gradients | 0.83-0.97 | 1.71-2.73 | 1.01-1.26 | 0.65-0.75 | 5.8-11 | 6.4-10 | 14-19 |
-| one small tile repeated | 0.82-0.92 | 22-51 | 1.33-1.44 | 0.93-1.00 | 5.8-8.9 | 10-25 | 15-29 |
+Everyone writes RGB for opaque pictures, as one would who knows that they are opaque. This is the comparison that
+counts. Fledge finds that out by itself; with alpha its files were up to 1.9 times as large (photos 1.1 to 1.2 times).
+Fledge's files are smaller than those of stb and Rust in every row. Pillow and GD use zlib at level 6 and search
+longer: one of them is smaller in every row but two, by 1 to 7% on the Kodak photos.
+
+| Picture | Fledge | plain stb | Pillow | Rust `image` | PHP GD | smallest |
+|---|---:|---:|---:|---:|---:|---|
+| 8 Kodak photos, 768 x 512 | 0.84-1.00 | 1.12-1.20 | 0.81-0.95 | 0.87-1.12 | 0.80-0.97 | PHP GD 5 of 8, Pillow 3 of 8 |
+| 7 desktop pictures of macOS | 0.60-0.78 | 1.07-1.21 | 0.76-0.83 | 0.75-0.85 | 0.72-0.78 | Fledge 7 of 7 |
+| this benchmark's picture, read from the JPEG | 0.92 | 1.21 | 0.89 | 1.10 | 0.92 | Pillow |
+| the same before JPEG: stripes and noise | 1.14 | 1.29 | 0.85 | 1.35 | 1.03 | Pillow |
+| photo with sensor noise, made, 1600 x 1200 | 0.87 | 1.30 | 0.90 | 1.21 | 0.88 | Fledge |
+| page of text, 1600 x 2200 | 0.89 | 0.98 | 0.79 | 2.62 | 0.82 | Pillow |
+| user interface, 2880 x 1800, dark and light | 0.78-0.79 | 0.99-1.00 | 0.74 | 1.40-1.45 | 0.75-0.76 | Pillow 2 of 2 |
+| smooth gradients | 0.51-0.71 | 0.81-0.97 | 0.45-0.55 | 3.29-5.39 | 0.37-0.58 | PHP GD 1 of 2, Pillow 1 of 2 |
+| one small tile repeated | 0.68-0.77 | 0.99-1.11 | 0.81-0.85 | 22.11-45.13 | 0.68-0.76 | PHP GD 2 of 2 |
+| sprites with soft edges (transparent), 1600 x 1200 | 0.92 | 0.99 | 0.76 | 2.25 | 0.79 | Pillow |
+
+The same RGBA pixels given to everyone (GD keeps alpha). Fledge alone leaves out the alpha of opaque pictures here:
+
+| Picture | Fledge | plain stb | Pillow | Rust `image` | PHP GD | smallest |
+|---|---:|---:|---:|---:|---:|---|
+| 8 Kodak photos, 768 x 512 | 0.84-1.00 | 1.26-1.34 | 0.90-0.98 | 0.99-1.23 | 0.90-1.08 | Fledge 6 of 8, Pillow 2 of 8 |
+| 7 desktop pictures of macOS | 0.60-0.78 | 1.24-1.37 | 0.87-0.95 | 0.88-1.02 | 0.83-0.89 | Fledge 7 of 7 |
+| this benchmark's picture, read from the JPEG | 0.92 | 1.36 | 0.94 | 1.21 | 1.03 | Fledge |
+| the same before JPEG: stripes and noise | 1.14 | 1.38 | 0.85 | 1.48 | 1.06 | Pillow |
+| photo with sensor noise, made, 1600 x 1200 | 0.87 | 1.41 | 0.97 | 1.36 | 0.92 | Fledge |
+| page of text, 1600 x 2200 | 0.89 | 1.12 | 0.80 | 2.80 | 0.92 | Pillow |
+| user interface, 2880 x 1800, dark and light | 0.78-0.79 | 1.17-1.19 | 0.77 | 1.52-1.58 | 0.83-0.84 | Pillow 2 of 2 |
+| smooth gradients | 0.51-0.71 | 1.01-1.26 | 0.65-0.75 | 3.45-5.40 | 0.47-0.73 | PHP GD 1 of 2, Fledge 1 of 2 |
+| one small tile repeated | 0.68-0.77 | 1.33-1.44 | 0.93-1.00 | 24.20-60.17 | 0.81-0.89 | Fledge 2 of 2 |
+| sprites with soft edges (transparent), 1600 x 1200 | 0.92 | 0.99 | 0.76 | 2.25 | 0.79 | Pillow |
 
 Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust) and interpreters (bench/modules/interpreters.py: `fledge run --interpret`, `fledge run` (JIT) for reference, Python 3.10 (Pillow), PHP 8.6, Node.js 22, Bun, Lua 5.5, LuaJIT 2.1, Ruby 4.0). Apple M3 Ultra, macOS 15.6, rustc 1.99.1, Apple clang 17, 2026-12-18, load 18-20 (other agents); best of 5 runs (`bench.py 5 --min`), re-measured after all merges.
 
