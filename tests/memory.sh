@@ -134,6 +134,55 @@ region "fledge: after growth, the record" "$pick//"
 region "fledge: at the end of a task, part or message, the record" "$pick//; $blind"
 region "fledge: at a release, the record" "$pick/if (!m->cap) a = 0;/; $blind"
 
+# the table by which keep loops find long texts (tn_text_put)
+$cc -O1 $san -w -Isrc -Ivendor tests/memory_c/texts.c -o "$tmp/texts" $link -lm -pthread 2> "$tmp/texts.log" || fail "cc texts.c: $(head -c 300 "$tmp/texts.log")"
+out=$(ASAN_OPTIONS=detect_leaks=0 "$tmp/texts" 2>&1); [ "$out" = "texts table: passed" ] || fail "texts.c: $(head -c 400 <<< "$out")"
+
+# that table stays small in a loop that runs for ever and gives long texts to other threads, which free them
+cat > "$tmp/endless.fdg" <<'F'
+fn long_text(i: int) -> str {
+	var s = "text "+str(i)+" "
+	while len(s)<70000 { s += s }
+	return s
+}
+
+fn eat(c: chan[str], done: chan[int]) {
+	var n = 0
+	for s in c { n += len(s)/70000 }
+	send(done, n)
+}
+
+fn size(s: str) -> int { return len(s) }
+
+fn main() {
+	let rounds = int(args()[0])
+	let c: chan[str] = channel(4)
+	let done: chan[int] = channel(1)
+	spawn eat(c, done)
+	let m = mutex("")
+	var kept = ["", "", "", ""]
+	var n = 0
+	for i in 0..rounds {
+		let s = long_text(i)
+		send(c, s)
+		let t = spawn size(s)
+		parallel {
+			let a = long_text(i+1)
+			let b = long_text(i+2)
+		}
+		lock m as x { x = a }
+		kept[i%4] = str(i)
+		if len(b)>0&&wait(t)==len(s) { n += 1 }
+	}
+	close(c)
+	if let k = receive(done) { print(str(n+k-2*rounds)) }
+}
+F
+"$fledge" build --release "$tmp/endless.fdg" -o "$tmp/endless" --emit-c "$tmp/endless.c" > /dev/null 2>&1 || fail "build endless.fdg"
+sed 's/f_main(); tn_flush();/f_main(); tn_flush(); printf("%lld\\n", (long long)tn_texts.cap);/' "$tmp/endless.c" > "$tmp/endless_x.c"
+$cc -O1 -fwrapv -w "$tmp/endless_x.c" -o "$tmp/endless_x" $link -lm -pthread 2> "$tmp/endless.log" || fail "cc endless: $(head -c 300 "$tmp/endless.log")"
+for n in 100 400 1600; do out=$("$tmp/endless_x" $n 2>&1 | tr '\n' ' '); [ "$out" = "0 64 " ] || fail "endless, $n rounds: wanted 0 wrong and 64 slots, got $out"; done
+
 # programs that make hundreds of MB of garbage (1.3 GB for big_arrays) and keep little: the bound is 100 MB (the system allocator keeps some freed blocks)
 for f in tests/memory/*.fdg; do
     n=$(basename "$f" .fdg)
