@@ -92,6 +92,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   the generator's authors advise for doubles. `random.int`, `bits`, `pick` and `shuffle` are unchanged.
 - `config`: quoted texts without escapes are read in one piece; `config.parse_env` of 200,000 variables took
   650 MB, now about 30. `unicode.codes` makes its array once, in the right size.
+  (bench/modules/README.md). Pictures without transparency are written as RGB, without alpha: photos are about 14%
+  smaller, and `read` gives the same pixels as before.
 - `image.read` and `audio.read` read from pipes too (`/dev/stdin`, a named pipe), with the same results as from a file.
 
 ### Tools

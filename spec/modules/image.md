@@ -3,7 +3,8 @@
 Read, write, scale, cut and combine pictures. Decoding and encoding come from stb_image (vendored); PNG files are
 written by Fledge's own encoder, which looks for repeated parts only where a short trial finds them: 4 to 10 times as
 fast as zlib at level 2 on photos, about 2 times on text and user interfaces. Files were at most 1.15 times as
-large in our tests, often smaller.
+large in our tests, often smaller. A picture without transparency is written as RGB, without alpha; reading it gives
+the same RGBA pixels.
 
 ```
 struct Image { width: int, height: int, pixels: [u8] }
