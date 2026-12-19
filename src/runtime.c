@@ -43,6 +43,7 @@
 #include <windows.h>
 #include <io.h>
 #include <direct.h>
+#include <wchar.h>
 #include <shellapi.h>
 #undef far // macros of old Windows that clash with names in C code
 #undef near
@@ -2336,13 +2337,23 @@ static char *tn_path(tn_str *p, const char *what, int64_t line) {
     return s;
 }
 #ifdef _WIN32
-// Paths are UTF-8 in Fledge; Windows takes them as UTF-16. Returns 0 with errno set when the path is not UTF-8.
-static wchar_t *tn_wide(const char *s) {
+// Paths are UTF-8 in Fledge; Windows takes them as UTF-16, and one of 248 characters or more only in full and after \\?\
+// Returns 0 with errno set when the path is not UTF-8. The caller frees it. Also for the C files of std.
+TN wchar_t *tn_wide(const char *s) {
     int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, 0, 0);
     wchar_t *w = n > 0 ? malloc((size_t)n * sizeof *w) : 0;
-    if (w) MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n);
-    else errno = n > 0 ? ENOMEM : EINVAL;
-    return w;
+    if (!w) { errno = n > 0 ? ENOMEM : EINVAL; return 0; }
+    MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n);
+    DWORD k = GetFullPathNameW(w, 0, 0, 0);
+    if (k < 240 || !wcsncmp(w, L"\\\\?\\", 4)) return w; // room for a short name in the folder too
+    wchar_t *f = malloc(((size_t)k + 8) * sizeof *f), *p = f + 8;
+    DWORD got = f ? GetFullPathNameW(w, k, p, 0) : 0;
+    if (got == 0 || got >= k || !wcsncmp(p, L"\\\\.\\", 4) || !wcsncmp(p, L"\\\\?\\", 4)) { free(f); return w; }
+    free(w);
+    if (p[0] == '\\' && p[1] == '\\') { p -= 6; wmemcpy(p, L"\\\\?\\UNC", 7); } // \\server\share
+    else { p -= 4; wmemcpy(p, L"\\\\?\\", 4); }
+    wmemmove(f, p, wcslen(p) + 1);
+    return f;
 }
 // The errors of Linux: a directory is EISDIR, not EACCES; no file has a name that is not UTF-8.
 // /dev/null is NUL, so that programs that use it work on every system.
@@ -2360,10 +2371,15 @@ static int tn_open(const char *s, int flags, int mode) {
 static int tn_is_file(const char *s) {
     if (!strcmp(s, "/dev/null")) return 1;
     wchar_t *w = tn_wide(s);
-    struct _stat64 st;
-    int r = w ? _wstat64(w, &st) : -1;
+    DWORD a = w ? GetFileAttributesW(w) : INVALID_FILE_ATTRIBUTES;
+    if (a != INVALID_FILE_ATTRIBUTES && a & FILE_ATTRIBUTE_REPARSE_POINT) { // a link: what it leads to
+        HANDLE h = CreateFileW(w, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
+        BY_HANDLE_FILE_INFORMATION i;
+        a = h != INVALID_HANDLE_VALUE && GetFileInformationByHandle(h, &i) ? i.dwFileAttributes : INVALID_FILE_ATTRIBUTES;
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    }
     free(w);
-    return r == 0 && !(st.st_mode & _S_IFDIR);
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
 }
 #else
 #define tn_open open
@@ -5432,9 +5448,10 @@ static void tn_group_run(tn_group *g) {
 // parallel for: items lo to hi-1, nred sums; gives the sums as an array, or null
 static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int keeps) {
     int64_t n = hi - lo, threads = tn_cores();
-    // bits above the first: a slot array is also read under another name (src/conc.rs), so one thread runs it
-    int serial = keeps >> 1;
-    keeps &= 1;
+    // bit 0: a part keeps memory that it made; bit 1: it does in the interpreter, which has value structs on the heap;
+    // bits above: a slot array is also read under another name (src/conc.rs), so one thread runs it
+    int serial = keeps >> 2;
+    keeps = (tn_conc_hook ? keeps >> 1 : keeps) & 1;
     // the sums start at 0: tn_arr_new does not clear, and an empty range must give 0, not what the memory held
     int one = n <= 0 || serial || threads < 2 || n < 2 || (tn_in_part && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED) && !__atomic_load_n(&tn_graph_wait, __ATOMIC_RELAXED));
     if (one) {
@@ -5483,7 +5500,7 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
     } else {
         tn_group g;
         memset(&g, 0, sizeof g);
-        g.lines = 1; g.keeps = keeps; g.each = each; g.parts = n; g.nest = tn_nest;
+        g.lines = 1; g.keeps = (tn_conc_hook ? keeps >> 1 : keeps) & 1; g.each = each; g.parts = n; g.nest = tn_nest;
         sigjmp_buf j, *volatile before = tn_guard;
         void *volatile sides = tn_sides_now();
         if (sigsetjmp(j, 0) == 0) { tn_guard = &j; tn_group_run(&g); }

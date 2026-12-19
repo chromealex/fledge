@@ -192,9 +192,83 @@ for both: `ATOMIC_ADD/MIN/MAX`, `OUT(T)`, bit casts, and exact 64-bit integers e
 lines, engine/fx 3.2k, engine/view 1.8k, engine/spatial 1.6k, libraries 0.7k, animation 0.6k, gfx 0.5k, fluid
 0.4k, VIVID 0.4k.
 
-Update, December 2026 (branch claude/shaders-aiverse): all 1,040 blocks use only features that Fledge has a
-compiling sample for (`python3 tools/coverage.py REPO REV FLEDGE`, by the same regular expressions). The blocks
-themselves were not ported. The table below is the state before that work.
+Update, December 2026, by `python3 tools/coverage.py REPO REV FLEDGE`:
+**1,034 of the 1,039 blocks use only features that Fledge shaders have** (AIVERSE dd994f3cd2; the count differs a little from
+commit to commit). The counts are regular expressions on the text: "covered" means that nothing a block names is missing, not
+that the block is ported. The check by ports is below.
+The table further down, the first survey, was not complete: a second look at the grammar of the blocks found more, and most
+of that is there now: an automatic mip level (111 blocks), arrays in uniform blocks (55, `[T; N]` and `@uniform(n)`) and in
+storage structs (12), a depth written by a fragment shader (10), samples with gradients or a bias (9), tables of textures (7,
+EXPERIMENTAL).
+
+| Missing | Blocks |
+|---|---:|
+| pointers in buffers (`buffer_reference`, MSL pointers in structs) | 3 |
+| draws encoded on the GPU (Metal) | 2 |
+
+Other things must be written differently but can be: lane-wise comparisons (150 blocks), `isnan` and `isfinite` (81),
+written parameters (28), helper functions that read or write a buffer (at least 17: only an entry point takes buffers, so
+their accesses move there), push constants (15, a uniform buffer in Fledge).
+
+Pointers in buffers and draws encoded on the GPU stay out of 1.0. What to do with the five blocks that use them (the general
+rewrites: spec/shaders.md, "What GPU code cannot do"):
+
+| Block | What to do | Change in the engine |
+|---|---|---|
+| engine/render/RtDeform.cpp (GLSL) | port the variant with one buffer and offsets that the same source already has (`AIVERSE_DEFORM_STORAGE_SOURCE`); its Metal twin works the same way | none in the shader interface: that variant's bindings |
+| engine/render/RtGeometryShaders.h (two blocks: GLSL, MSL) | one shared buffer with offsets, as tests/shaders/bigbuffer.fdg | put the vertices and indices of all ray-traced meshes into one buffer, and their offsets into the instance records in place of the addresses; today each mesh has its own buffers |
+| engine/gfx/metal/GfxMetal.mm, per-draw materials (MSL) | write `draw_indexed_args`, as tests/shaders/culldraws.fdg; find the material by first_instance and its textures in a texture table | put the material records of all draws into one buffer and their textures into one table, in place of buffers bound for each draw. Today the block is off unless `AIVERSE_GPU_ENCODED_ICB=1`, with at most 256 draws |
+| engine/gfx/metal/GfxMetal.mm, `encode_runs` (MSL) | keep it in MSL, beside the Fledge shaders: [Together with hand-written MSL](../../spec/shaders.md#together-with-hand-written-msl) | none. With `draw_indexed_args` the CPU would encode a call for each draw on Metal, up to 65,536, which this block is there to avoid |
+
+This is from reading the code; nothing was run inside AIVERSE.
+
+For Direct3D: AIVERSE has no DXC step. Its Direct3D backend (engine/gfx/d3d/GfxDirect3D.cpp) gives HLSL text to FXC
+(`D3DCompile`) at run time, as `vs_4_0`/`ps_4_0` for Direct3D 11 and `vs_3_0`/`ps_3_0` for Direct3D 9, with the entry points
+`vs_main` and `ps_main`. Fledge's HLSL is for DXC and shader model 6.0 and up, so ported shaders need a Direct3D 12 backend
+and DXC with the options in the first lines of the HLSL. `-HV 2018` is one of them: without it DXC reads HLSL 2021 and refuses
+some shaders.
+
+**Proof by ports.** 62 covered blocks were drawn at random before anyone looked at them, none was swapped, and all 62 are
+ported in full, with the code around them that a fragment of a shader needs. `python3 tools/ports.py` has the numbers of the
+blocks and the seeds, validates the ports, and prints this (the ports stay outside this repository, as AIVERSE is not public):
+
+| | Blocks |
+|---|---:|
+| drawn (12, then 50 to have 60; two of the 12 had a changed comment and are counted too) | 62 |
+| ported; Metal's compiler, spirv-val, naga (WGSL) and glslang (GLSL ES, HLSL) accept the port; HLSL is checked with glslang only | 62 |
+| of these run beside the original on Metal with the same input | 23 |
+| of these with code written in place, because a helper of the original reads an array | 6 |
+| blocks that needed a missing feature | 0 |
+
+DXC is not installed on the Mac where the ports are, and the ports do not leave it. So every built-in function, type and statement
+that they use is also in a sample of `tests/shaders`, and Windows CI compiles all samples with DXC. Of the 23 blocks run beside
+their originals, 13 are compute and 10 draw a picture. Every kind of feature is among them: atomics, workgroup memory and
+barriers, image writes, integer bits, derivatives, discard, instances, f16, shadow samplers, samples with gradients, depth output.
+The inputs are made for the comparison and are not scenes of the engine. Most values are equal to the bit; the largest difference
+is 4e-5 of the value, and 5e-4 in one picture of a volume.
+
+**Tables of textures** (EXPERIMENTAL) came after the draw, so none of their 7 blocks is among the 62. Two of them were chosen and
+ported whole, with the code they call: the occlusion test in a table of 4 depth levels (181), the only one of the 7 that does not use
+the engine's material lookup, and the nearest hit of a ray with that lookup's alpha test (418). Beside the originals on Metal all
+values are equal to the bit: for 181 a first pass and a retest after the camera moved (1,000 draws, 320 of them with packed
+instances), for 418 16,384 rays in a scene of 24 instances with 12 textures of different sizes. The whole material lookup, which six
+blocks use, is also compared, through a kernel made for the test: 98,304 values, the largest difference 2e-7 of the value. In 418
+the vertices come from shared buffers with offsets, as in the table above, and not through addresses. Both are valid as MSL
+and SPIR-V; the HLSL of 181 is checked with glslang, that of 418 with nothing, as glslang does not know ray queries. Tables were not
+run on D3D12, and WGSL and GLSL ES have none. The other five blocks are not ported. Together with the draw: 1,034 of 1,039 blocks use only features that exist (text search); 64 ported, 64 valid, 25 compared with the original.
+
+The ports found faults in the compiler, all fixed with tests: names that are reserved words of a target, a variable with
+the name of a function, `inversesqrt` and `faceforward` in WGSL, a u32 index of an
+atomic, and an f16 between the stages, which MSL did not interpolate (found by the comparison with an original). What a port writes differently: vertex
+inputs are parameters instead of a struct, `select` or `if` stand for `?:` and `switch`, an interpolated float for a flat
+one, and a new value of an atomic minus the addend for its old one.
+
+**For 1.1: helpers that take buffers.** Only entry points take arrays (spec/shaders.md), so code that reads one moves
+from the helper into the entry point. That concerns 6 of the 62 ports: three read buffers, two an array of a uniform, one
+keeps a local array. Four only put the code in another place. Two repeat it: in one 109 of 452 lines are copies, in the other 10 of 258.
+A text search over all blocks finds at least 17 with a helper that takes a buffer.
+
+The table below is the state before that work.
 
 | Feature (blocks that use it) | Count | Fledge shaders today (integration) | shaders-real branch |
 |---|---:|---|---|
