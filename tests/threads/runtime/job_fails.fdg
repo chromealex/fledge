@@ -1,6 +1,6 @@
 // expect FDG1008 "line 12"
 fn check(xs: [int], k: int) {
-	assert xs[0] < k
+	assert xs[0]<k
 }
 fn main() {
 	let xs = [5]

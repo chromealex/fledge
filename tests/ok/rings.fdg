@@ -5,34 +5,34 @@ fn fill_and_drain(cap: int) {
 	var want = 0
 	for round in 0..5 {
 		for i in 0..cap {
-			assert len(r) == i
+			assert len(r)==i
 			assert ring_push(r, next)
 			next += 1
 		}
-		assert len(r) == cap
+		assert len(r)==cap
 		assert !ring_push(r, -1)
 		assert !ring_push(r, -2)
 		for i in 0..cap {
-			assert (ring_pop(r) ?? -3) == want
+			assert (ring_pop(r)??-3)==want
 			want += 1
 		}
-		assert ring_pop(r) == none
-		assert len(r) == 0
+		assert ring_pop(r)==none
+		assert len(r)==0
 	}
 	// one in, one out, so that the start moves through all cells
 	assert ring_push(r, next)
 	for k in 0..10 {
 		next += 1
-		if cap > 1 {
+		if cap>1 {
 			assert ring_push(r, next)
-			assert (ring_pop(r) ?? -3) == next-1
+			assert (ring_pop(r)??-3)==next-1
 		} else {
 			assert !ring_push(r, next)
-			assert (ring_pop(r) ?? -3) == next-1
+			assert (ring_pop(r)??-3)==next-1
 			assert ring_push(r, next)
 		}
 	}
-	assert len(r) == 1
+	assert len(r)==1
 }
 
 test "a ring refuses when full and goes around" {
@@ -46,18 +46,18 @@ test "blocks of a small ring" {
 		let r: ring[int] = ring(cap)
 		let out = array(5, 0)
 		for round in 0..4 {
-			assert ring_write(r, [7, 8, 9, 10]) == cap
-			assert ring_write(r, [1]) == 0
-			assert ring_read(r, out) == cap
-			assert out[0] == 7 && out[cap-1] == 6+cap
-			assert ring_read(r, out) == 0
+			assert ring_write(r, [7, 8, 9, 10])==cap
+			assert ring_write(r, [1])==0
+			assert ring_read(r, out)==cap
+			assert out[0]==7&&out[cap-1]==6+cap
+			assert ring_read(r, out)==0
 		}
 	}
 }
 
 fn produce(r: ring[int], from: int, n: int) {
 	var i = 0
-	while i < n {
+	while i<n {
 		if ring_push(r, from+i) {
 			i += 1
 		}
@@ -67,7 +67,7 @@ fn produce(r: ring[int], from: int, n: int) {
 // takes values until all threads together have n; gives its sum
 fn consume(r: ring[int], got: atomic, n: long) -> long {
 	var sum: long = 0
-	while atomic_get(got) < n {
+	while atomic_get(got)<n {
 		if let x = ring_pop(r) {
 			sum += long(x)
 			atomic_add(got, 1)
@@ -87,8 +87,8 @@ test "several producers and consumers" {
 		wait(p1)
 		wait(p2)
 		let sum = wait(c1)+wait(c2)
-		assert sum == 499500
-		assert atomic_get(got) == 1000
-		assert len(r) == 0
+		assert sum==499500
+		assert atomic_get(got)==1000
+		assert len(r)==0
 	}
 }

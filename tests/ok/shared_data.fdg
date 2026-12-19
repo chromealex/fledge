@@ -27,15 +27,15 @@ fn big_table() -> Table {
 			push(row, r*k)
 		}
 		push(rows, row)
-		index["r" + str(r)] = r
+		index["r"+str(r)] = r
 	}
 	return Table { name: "big", rows: rows, index: index }
 }
 
 test "frozen values are read by many tasks" {
 	let t = freeze(big_table())
-	assert t.name == "big"
-	assert t.index["r7"] == 7
+	assert t.name=="big"
+	assert t.index["r7"]==7
 	let ts: [task[long]] = []
 	for r in 0..8 {
 		push(ts, spawn row_sum(t, r))
@@ -44,15 +44,15 @@ test "frozen values are read by many tasks" {
 	for x in ts {
 		all += wait(x)
 	}
-	assert all == long(28*1225)
+	assert all==long(28*1225)
 	let words = freeze(["a", "bb", "ccc"])
-	assert len(words) == 3 && words[2] == "ccc"
+	assert len(words)==3&&words[2]=="ccc"
 	let n = freeze(42)
-	assert n == 42
+	assert n==42
 	// a copy can change
 	let c = copy(t.rows[1])
 	c[0] = 99
-	assert c[0] == 99 && t.rows[1][0] == 0
+	assert c[0]==99&&t.rows[1][0]==0
 }
 
 fn hist(a: atomics, xs: [int]) {
@@ -63,21 +63,21 @@ fn hist(a: atomics, xs: [int]) {
 
 test "atomic arrays" {
 	let a = atomics(10)
-	assert len(a) == 10
+	assert len(a)==10
 	hist(a, range(0, 100000))
 	for k in 0..10 {
-		assert atomic_get(a, k) == 10000
+		assert atomic_get(a, k)==10000
 	}
 	atomic_set(a, 3, 7)
 	assert atomic_cas(a, 3, 7, 8)
 	assert !atomic_cas(a, 3, 7, 9)
-	assert atomic_get(a, 3) == 8
-	assert atomic_add(a, 3, -8) == 0
+	assert atomic_get(a, 3)==8
+	assert atomic_add(a, 3, -8)==0
 }
 
 fn produce(r: ring[f32], n: int) {
 	var i = 0
-	while i < n {
+	while i<n {
 		if ring_push(r, f32(i)) {
 			i += 1
 		}
@@ -86,20 +86,20 @@ fn produce(r: ring[f32], n: int) {
 
 test "rings of plain values" {
 	let r: ring[f32] = ring(64)
-	assert len(r) == 0
+	assert len(r)==0
 	assert ring_push(r, 1.5)
-	assert len(r) == 1
+	assert len(r)==1
 	if let x = ring_pop(r) {
-		assert x == 1.5
+		assert x==1.5
 	} else {
 		assert false
 	}
-	assert ring_pop(r) == none
+	assert ring_pop(r)==none
 	let t = spawn produce(r, 10000)
 	let buf = array(256, f32(0))
 	var got = 0
 	var total = 0.0
-	while got < 10000 {
+	while got<10000 {
 		let k = ring_read(r, buf)
 		for i in 0..k {
 			total += f64(buf[i])
@@ -107,17 +107,17 @@ test "rings of plain values" {
 		got += k
 	}
 	wait(t)
-	assert got == 10000
-	assert total == 49995000.0
+	assert got==10000
+	assert total==49995000.0
 	let full: ring[int] = ring(3)
-	assert ring_write(full, [1, 2, 3, 4, 5]) == 3
+	assert ring_write(full, [1, 2, 3, 4, 5])==3
 	let out = array(5, 0)
-	assert ring_read(full, out) == 3
-	assert out[0] == 1 && out[2] == 3 && out[3] == 0
+	assert ring_read(full, out)==3
+	assert out[0]==1&&out[2]==3&&out[3]==0
 	let ps: ring[P] = ring(4)
 	assert ring_push(ps, P { x: 1.0, y: 2.0 })
 	if let p = ring_pop(ps) {
-		assert p.y == 2.0
+		assert p.y==2.0
 	} else {
 		assert false
 	}
@@ -141,18 +141,18 @@ test "moves into channels" {
 	var rounds = 0
 	for b in c {
 		total += b[99999]
-		assert len(b) == 100000
+		assert len(b)==100000
 		rounds += 1
 	}
-	assert rounds == 20
-	assert total == 190.0
+	assert rounds==20
+	assert total==190.0
 	// a send of an array that is used later copies it
 	let d: chan[[int]] = channel(1)
 	let xs = range(0, 5000)
 	send(d, xs)
 	xs[0] = 7
 	if let ys = receive(d) {
-		assert ys[0] == 0 && xs[0] == 7
+		assert ys[0]==0&&xs[0]==7
 	}
 }
 

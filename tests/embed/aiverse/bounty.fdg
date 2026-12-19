@@ -35,14 +35,14 @@ fn place_bounty(owner: int, x: f64, z: f64, radius: int, reward: int, tick: int,
 }
 
 fn on_damage(source: int, unit: int, us: [Unit]) {
-	if source > 0 && unit > 0 {
+	if source>0&&unit>0 {
 		us[unit].last_hit = source
 	}
 }
 
 fn unhire(id: int, us: [Unit]) {
 	for u in us {
-		if u.hired == id {
+		if u.hired==id {
 			u.hired = 0
 		}
 	}
@@ -53,12 +53,12 @@ fn on_unit_died(unit: int, st: Stats, flags: [Flag], us: [Unit]) {
 	let killer = e.last_hit
 	e.last_hit = 0
 	e.hired = 0
-	if killer == 0 || !us[killer].alive {
+	if killer==0||!us[killer].alive {
 		return
 	}
 	let ko = us[killer].owner
 	for f in flags {
-		if f.live && f.owner == ko && e.owner != ko && dist2(f.x, f.z, e.x, e.z) <= f64(f.r*f.r) {
+		if f.live&&f.owner==ko&&e.owner!=ko&&dist2(f.x, f.z, e.x, e.z)<=f64(f.r*f.r) {
 			buff(killer, "damage", 0.0, 1.15)
 			message(ko, "A hero claimed the bounty", e.x, e.z)
 			st.paid += 1
@@ -74,21 +74,21 @@ fn every_second(tick: int, st: Stats, flags: [Flag], us: [Unit]) {
 		if !f.live {
 			continue
 		}
-		if tick >= f.until {
+		if tick>=f.until {
 			f.live = false
 			st.expired += 1
 			give(f.owner, "gold", f.reward/2)
 			unhire(f.id, us)
 			continue
 		}
-		var n = count(us, u => u.hired == f.id)
-		if n < VOLUNTEERS {
+		var n = count(us, u => u.hired==f.id)
+		if n<VOLUNTEERS {
 			for h in units_near(f.owner, f.x, f.z, RECRUIT) {
-				if n >= VOLUNTEERS {
+				if n>=VOLUNTEERS {
 					break
 				}
 				let t = type_of(h)
-				if us[h].hired == 0 && t != "peasant" && t != "fire" {
+				if us[h].hired==0&&t!="peasant"&&t!="fire" {
 					us[h].hired = f.id
 					order(h, "attack", f.x, f.z)
 					n += 1
@@ -99,6 +99,6 @@ fn every_second(tick: int, st: Stats, flags: [Flag], us: [Unit]) {
 }
 
 fn every_minute(st: Stats, us: [Unit]) {
-	let lh = count(us, u => u.last_hit != 0)
+	let lh = count(us, u => u.last_hit!=0)
 	log($"bounty: placed={st.placed} paid={st.paid} expired={st.expired} tracked={lh}")
 }

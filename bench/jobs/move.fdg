@@ -4,7 +4,7 @@ fn produce(c: chan[[f64]], rounds: int, n: int) {
 	for k in 0..rounds {
 		let buf = array(n, 0.0)
 		buf[0] = f64(k)
-		buf[n - 1] = 1.0
+		buf[n-1] = 1.0
 		send(c, buf)
 	}
 	close(c)
@@ -15,7 +15,7 @@ fn main() {
 	spawn produce(c, 400, 1000000)
 	var total = 0.0
 	for b in c {
-		total += b[0] + b[len(b) - 1]
+		total += b[0]+b[len(b)-1]
 	}
 	print(int(total))
 }

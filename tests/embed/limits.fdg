@@ -48,15 +48,15 @@ fn spin() -> long {
 }
 
 fn fib(n: int) -> int {
-	if n < 2 {
+	if n<2 {
 		return n
 	}
-	return fib(n - 1) + fib(n - 2)
+	return fib(n-1)+fib(n-2)
 }
 
 // recursion without loops: only calls take steps
 fn forever(n: long) -> long {
-	return forever(n + 1) + 1
+	return forever(n+1)+1
 }
 
 // what it says, and where a step limit stops it, must be the same in every run
@@ -64,8 +64,8 @@ fn walk() -> long {
 	var sum: long = 0
 	var i = 0
 	while true {
-		sum += long(i * 7 % 13)
-		if i % 100 == 0 {
+		sum += long(i*7%13)
+		if i%100==0 {
 			note($"at {i} sum {sum}")
 		}
 		i += 1
@@ -74,24 +74,24 @@ fn walk() -> long {
 }
 
 fn deep(n: int) -> int {
-	if n == 0 {
+	if n==0 {
 		return 0
 	}
-	return 1 + deep(n - 1)
+	return 1+deep(n-1)
 }
 
 // a runtime error deep down in calls with many values, arrays and texts on the way
 fn down(a: int, b: int, c: str, d: f64) -> int {
-	if a == 0 {
+	if a==0 {
 		let xs = [1, 2, 3]
 		return xs[b]
 	}
-	let parts = [a, b, a + b, len(c)]
-	return down(a - 1, b, c + "x" + str(a) + "y", d + 1.0) + parts[0]
+	let parts = [a, b, a+b, len(c)]
+	return down(a-1, b, c+"x"+str(a)+"y", d+1.0)+parts[0]
 }
 
 fn level() -> int {
-	return setting() * 10
+	return setting()*10
 }
 
 fn small() -> int {

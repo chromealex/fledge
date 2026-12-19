@@ -34,7 +34,7 @@ fn update(n: int, dt: f64) {
 		let dx = target_x(id)-x
 		let dz = target_z(id)-z
 		let d = sqrt(dx*dx+dz*dz)
-		if d > 0.01 {
+		if d>0.01 {
 			let step = min(d, 3.0*dt)
 			set_pos(id, x+dx/d*step, z+dz/d*step)
 		}
@@ -47,7 +47,7 @@ fn update_view(us: [Unit], dt: f32) {
 		let dx = u.tx-u.x
 		let dz = u.tz-u.z
 		let d = sqrt(dx*dx+dz*dz)
-		if d > 0.01 {
+		if d>0.01 {
 			let step = min(d, 3.0*dt)
 			u.x += dx/d*step
 			u.z += dz/d*step
@@ -57,11 +57,11 @@ fn update_view(us: [Unit], dt: f32) {
 
 // 4. string events from the host
 fn on_event(kind: str, unit: int, amount: int) -> int {
-	if kind == "damage" {
+	if kind=="damage" {
 		return amount
-	} else if kind == "unit_died" {
+	} else if kind=="unit_died" {
 		return log_len("unit "+str(unit)+" died")
-	} else if kind == "spawn" {
+	} else if kind=="spawn" {
 		return 1
 	}
 	return 0
@@ -73,16 +73,16 @@ fn diffuse(f: [int], g: [int]) {
 	let n = w*w
 	for i in 0..n {
 		var s = f[i]*4
-		if i >= 1 {
+		if i>=1 {
 			s += f[i-1]
 		}
-		if i+1 < n {
+		if i+1<n {
 			s += f[i+1]
 		}
-		if i >= w {
+		if i>=w {
 			s += f[i-w]
 		}
-		if i+w < n {
+		if i+w<n {
 			s += f[i+w]
 		}
 		g[i] = s/8

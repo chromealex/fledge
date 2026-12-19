@@ -25,7 +25,7 @@ fn total_hp(us: [Unit]) -> long {
 fn hurt(id: int, dmg: int) -> int {
 	let u = unit(id)
 	u.hp -= dmg
-	if u.hp <= 0 {
+	if u.hp<=0 {
 		u.alive = false
 	}
 	return u.hp
@@ -65,7 +65,7 @@ fn make_unit(x: f32) -> Unit {
 }
 
 fn strongest(us: [Unit]) -> [Unit] {
-	return filter(us, u => u.hp > 50)
+	return filter(us, u => u.hp>50)
 }
 
 fn tags(n: int) -> [str] {
@@ -79,7 +79,7 @@ fn tags(n: int) -> [str] {
 fn longest(words: [str]) -> str {
 	var best = ""
 	for w in words {
-		if len(w) > len(best) {
+		if len(w)>len(best) {
 			best = w
 		}
 	}
@@ -90,9 +90,9 @@ fn nearest(us: [Unit], i: int) -> int {
 	var best = -1
 	var d = f32(1e30)
 	for j in 0..len(us) {
-		if j != i && us[j].alive {
+		if j!=i&&us[j].alive {
 			let e = dist2(us[i], us[j])
-			if e < d {
+			if e<d {
 				d = e
 				best = j
 			}
@@ -110,7 +110,7 @@ fn visit(i: int) -> long {
 }
 
 fn callback_sum(n: int) -> long {
-	return each("visit", n) + 1
+	return each("visit", n)+1
 }
 
 fn boom(i: int) -> long {
@@ -123,16 +123,16 @@ fn callback_fails() -> long {
 }
 
 fn deeper(n: int) -> long {
-	if n == 0 {
+	if n==0 {
 		return 1
 	}
-	return each("deeper", n-1) + 1
+	return each("deeper", n-1)+1
 }
 
 fn textures() -> int {
 	let t = load_texture("grass")
 	let r = load_texture("rock")
-	return texture_size(t) + texture_size(r)
+	return texture_size(t)+texture_size(r)
 }
 
 fn keep_texture(name: str) -> Texture {
@@ -179,7 +179,7 @@ fn ping(n: int) -> int {
 // limits: a loop without end, and one that holds memory
 fn spin() -> int {
 	var i = 0
-	while i >= 0 {
+	while i>=0 {
 		i = (i+1)%1000
 	}
 	return i
