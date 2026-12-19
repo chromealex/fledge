@@ -12,15 +12,9 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
-libs="-lm -lpthread"
+. "$root/tests/lib/embed.sh"
 hosts=/etc/hosts
-[ "$(uname)" = Linux ] && libs="$libs -ldl"
-case "$(uname -s)" in
-MINGW* | MSYS*)
-    libs="$libs -lws2_32 -luserenv -lntdll -lbcrypt -lsynchronization -ladvapi32 -lshell32" # what Rust's std needs
-    hosts=C:/Windows/System32/drivers/etc/hosts
-    root=$(cygpath -m "$root") lib=$(cygpath -m "$lib") ;;
-esac
+case "$(uname -s)" in MINGW* | MSYS*) hosts=C:/Windows/System32/drivers/etc/hosts ;; esac
 for t in limits sandbox; do
     cc -O2 -Wall -Wno-unused-parameter -I"$root/include" "$root/tests/embed/$t.c" "$lib" $libs -o "$dir/$t" || { echo "FAIL build $t"; exit 1; }
 done
@@ -65,7 +59,7 @@ reloaded host function: ok 10
 errors leak: no
 crash: FDG1001'
 for tree in "" 1; do
-    out=$(FLEDGE_TREE=$tree "$dir/limits" "$root/tests/embed" 2>&1 | tr -d '\r')
+    out=$(FLEDGE_TREE=$tree "$dir/limits" "$root/tests/embed" 2>&1 | host_out)
     [ "$out" = "$want_limits" ] || { fail "limits${tree:+ (tree)}"; diff <(echo "$want_limits") <(echo "$out"); }
 done
 
@@ -74,7 +68,7 @@ first=
 for steps in 1 2 777 54321; do
     for run in 1 2 3; do
         for tree in "" 1; do
-            FLEDGE_TREE=$tree "$dir/limits" "$root/tests/embed" det $steps 2>&1 | tr -d '\r' > "$dir/det"
+            FLEDGE_TREE=$tree "$dir/limits" "$root/tests/embed" det $steps 2>&1 | host_out > "$dir/det"
             [ -z "$first" ] && first=$(cat "$dir/det")
             [ $run = 1 ] && [ -z "$tree" ] && cp "$dir/det" "$dir/det.$steps"
             cmp -s "$dir/det" "$dir/det.$steps" || { fail "det $steps run $run${tree:+ (tree)} differs"; diff "$dir/det.$steps" "$dir/det" | head -5; }
@@ -162,7 +156,7 @@ file written: no
 environment changed: no'
 want_sandbox=${want_sandbox//\/etc\/hosts/$hosts}
 for tree in "" 1; do
-    out=$(cd "$dir" && FLEDGE_TREE=$tree "$dir/sandbox" "$root/tests/embed" < /dev/null 2>&1 | tr -d '\r')
+    out=$(cd "$dir" && FLEDGE_TREE=$tree "$dir/sandbox" "$root/tests/embed" < /dev/null 2>&1 | host_out)
     [ "$out" = "$want_sandbox" ] || { fail "sandbox${tree:+ (tree)}"; diff <(echo "$want_sandbox") <(echo "$out"); }
 done
 exit $bad

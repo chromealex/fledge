@@ -2,15 +2,13 @@
 # Embedding for game scripts (spec/embedding.md): tests/embed/script.c with script.fdg must print script.out, in the
 # interpreter and as machine code; tools/fledge_bind.py must make bindings that compile and work.
 # Usage: tests/embed_script.sh [path to fledge]; libfledge.a is next to it.
-case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP embed_script: coroutines and machine code are tested on Unix"; exit 0 ;; esac
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 root=$(cd "$(dirname "$0")/.." && pwd)
 lib=$(dirname "$fledge")/libfledge.a
 [ -f "$lib" ] || { echo "FAIL no $lib"; exit 1; }
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-libs="-lm -lpthread"
-[ "$(uname)" = Linux ] && libs="$libs -ldl"
+. "$root/tests/lib/embed.sh"
 # run a command for at most $1 seconds: a hang fails the test instead of holding a job slot
 limit() {
     local secs=$1; shift
@@ -23,7 +21,7 @@ limit() {
 bad=0
 cc -O2 -Wall -Wno-unused-parameter -I"$root/include" "$root/tests/embed/script.c" "$lib" $libs -o "$dir/script" || { echo "FAIL build"; exit 1; }
 for jit in 0 1; do
-    limit 60 "$dir/script" "$root/tests/embed" $jit > "$dir/out" 2>&1
+    limit 60 "$dir/script" "$root/tests/embed" $jit > "$dir/raw" 2>&1; host_out < "$dir/raw" > "$dir/out" # not a pipe: the sleep of limit would hold it open
     sed "s/^machine code: .*/machine code: $jit/" "$root/tests/embed/script.out" > "$dir/want"
     diff -q "$dir/want" "$dir/out" > /dev/null || { echo "FAIL script (jit $jit)"; diff "$dir/want" "$dir/out" | head -8 | sed "s/^/FAIL | /"; bad=1; }
 done
@@ -34,7 +32,7 @@ if command -v clang > /dev/null && command -v python3 > /dev/null; then
     grep -q '"skipped": \["struct Matrix: field m has type float\[16\]", "fmt: variadic"\]' "$dir/bind.json" || { echo "FAIL bind skipped list"; cat "$dir/bind.json"; bad=1; }
     for jit in 0 1; do
         cc -O2 -Wall -Wno-unused-parameter -I"$root/include" -I"$dir" "$dir/bind.c" "$dir/bind_api_bind.c" "$lib" $libs -o "$dir/bind" || { echo "FAIL build bind"; bad=1; break; }
-        out=$(limit 30 "$dir/bind" $jit 2>&1)
+        limit 30 "$dir/bind" $jit > "$dir/raw" 2>&1; out=$(host_out < "$dir/raw")
         want='bound: 0
 moved: 3.5 2.0 | 11.5 4.0
 names: hero orc
