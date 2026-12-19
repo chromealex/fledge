@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real shaders: well-known shaders of open projects against their Fledge ports (bench/shaders/real/README.md).
 
-Usage: bench/shaders/real/bench.py [runs] [--only a,b] [--sizes 1080p] [--no-gpu] [--cols slang,rust-gpu] [--test] [--sources] [--errors]
+Usage: bench/shaders/real/bench.py [runs] [--only a,b] [--sizes 1080p] [--no-gpu] [--cols slang,rust-gpu] [--test] [--sources] [--errors] [--keep]
 
 macOS with Metal; needs naga, glslangValidator, spirv-cross, node with gpt-tokenizer (as bench/shaders).
 
@@ -12,7 +12,7 @@ Resources are bound by the names the MSL gives them. GPU time: Metal's GPU times
 one dispatch or draw, the median of `REPEAT`, then the best of the runs (other agents load the CPU, not the GPU).
 The output of every version is compared with the original's.
 """
-import array, json, os, re, shutil, subprocess, sys, tempfile, time
+import array, atexit, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 
 import numpy as np
 
@@ -43,6 +43,13 @@ ERRORS = "--errors" in ARGS
 GPU = GPU and not SOURCES
 REPEAT = 2 if TEST else 30
 TMP = tempfile.mkdtemp(prefix="realshaders-")
+# up to 900 MB of inputs and pictures: removed at the end, also after an error, Ctrl-C or `kill`; --keep leaves it
+if "--keep" in ARGS:
+    print(f"kept: {TMP}", file=sys.stderr)
+else:
+    atexit.register(shutil.rmtree, TMP, ignore_errors=True)
+    for _sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(_sig, lambda n, _: sys.exit(128 + n))
 COLS = ["fledge", "fledge via SPIR-V", "original", "hlsl", "slang", "slang via SPIR-V", "rust-gpu"]
 # a test run on a machine without slangc or the rust-gpu builder (tools.py) leaves their columns out and says so
 MISSING = []
@@ -435,7 +442,6 @@ def main():
         nlines.append((s["name"], {c: lines(f) for c, f in files.items()}))
     if TEST or ONLY_COLS:
         print(f"real shaders: {len(gpu)} agree with their originals")
-        shutil.rmtree(TMP, ignore_errors=True)
         return
     # rows of earlier calls (--only) are kept in results.json; the tables are in the order of SHADERS
     store = os.path.join(HERE, "results.json")
