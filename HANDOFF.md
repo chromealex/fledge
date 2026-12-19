@@ -190,6 +190,8 @@ Each agent reports back; the coordinator relays stage reports to the owner.
   - For 1.0 stay the two faults it found: the panic on an unclosed `${` in a backtick string, and a loop round that is not
     freed when a helper fills a struct made in it (841 MB against 21).
 - Deferred to 1.1: plugins / vtables (1.0 keeps interface layout opaque). AIVERSE porting: after 1.0.
+- AIVERSE shaders (the owner, 19 Dec): texture tables in 1.0 as experimental; no pointers in GPU buffers and no Metal-only
+  draw encoding. The five places that use them are listed with their rewrites in experiments/aiverse/README.md.
 - Not doing: hand-written curve25519 for the Ed25519 row; third-party decoders without the owner's yes.
 
 ## Waiting on the owner
