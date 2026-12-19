@@ -1,0 +1,106 @@
+// OpenGL ES 3.0 for gl.fdg, with the names of the standard module webgl: tests/scene.sh copies gl.fdg with `webgl`
+// replaced by `gles`. The object `gl` is not used; objects are ptr that hold their number. gles.c opens EGL.
+link "gles.c"
+
+const ALWAYS = 519
+const ARRAY_BUFFER = 34962
+const BLEND = 3042
+const CLAMP_TO_EDGE = 33071
+const COLOR_ATTACHMENT0 = 36064
+const COLOR_BUFFER_BIT = 16384
+const COMPARE_REF_TO_TEXTURE = 34894
+const DEPTH_ATTACHMENT = 36096
+const DEPTH_BUFFER_BIT = 256
+const DEPTH_COMPONENT24 = 33190
+const DEPTH_COMPONENT32F = 36012
+const DEPTH_TEST = 2929
+const ELEMENT_ARRAY_BUFFER = 34963
+const FLOAT = 5126
+const FRAGMENT_SHADER = 35632
+const FRAMEBUFFER = 36160
+const FRAMEBUFFER_COMPLETE = 36053
+const LEQUAL = 515
+const LESS = 513
+const LINK_STATUS = 35714
+const LINEAR = 9729
+const LINEAR_MIPMAP_LINEAR = 9987
+const NEAREST = 9728
+const ONE = 1
+const ONE_MINUS_SRC_ALPHA = 771
+const RGBA = 6408
+const RGBA16F = 34842
+const RGBA8 = 32856
+const SRC_ALPHA = 770
+const STATIC_DRAW = 35044
+const TEXTURE0 = 33984
+const TEXTURE_2D = 3553
+const TEXTURE_COMPARE_FUNC = 34893
+const TEXTURE_COMPARE_MODE = 34892
+const TEXTURE_MAG_FILTER = 10240
+const TEXTURE_MIN_FILTER = 10241
+const TEXTURE_WRAP_S = 10242
+const TEXTURE_WRAP_T = 10243
+const TRIANGLES = 4
+const UNIFORM_BUFFER = 35345
+const UNSIGNED_BYTE = 5121
+const UNSIGNED_SHORT = 5123
+const VERTEX_SHADER = 35633
+const ZERO = 0
+
+// makes a context of OpenGL ES 3.0 without a window; "" or what went wrong
+extern fn open() -> str = "fdg_es_open"
+extern fn renderer() -> str = "fdg_es_renderer"
+extern fn active_texture(gl: ptr, texture: int) = "fdg_es_active_texture"
+extern fn attach_shader(gl: ptr, program: ptr, shader: ptr) = "fdg_es_attach_shader"
+extern fn bind_buffer(gl: ptr, target: int, buffer: ptr) = "fdg_es_bind_buffer"
+extern fn bind_buffer_base(gl: ptr, target: int, index: int, buffer: ptr) = "fdg_es_bind_buffer_base"
+extern fn bind_buffer_range(gl: ptr, target: int, index: int, buffer: ptr, offset: long, size: long) = "fdg_es_bind_buffer_range"
+extern fn bind_framebuffer(gl: ptr, target: int, framebuffer: ptr) = "fdg_es_bind_framebuffer"
+extern fn bind_texture(gl: ptr, target: int, texture: ptr) = "fdg_es_bind_texture"
+extern fn bind_vertex_array(gl: ptr, array: ptr) = "fdg_es_bind_vertex_array"
+extern fn blend_func_separate(gl: ptr, src_rgb: int, dst_rgb: int, src_alpha: int, dst_alpha: int) = "fdg_es_blend_func_separate"
+fn buffer_data_f32(gl: ptr, target: int, src_data: [f32], usage: int) {
+	_data_f32(target, long(len(src_data)*4), src_data, usage)
+}
+extern fn _data_f32(target: int, size: long, src_data: [f32], usage: int) = "fdg_es_buffer_data"
+fn buffer_data_u16(gl: ptr, target: int, src_data: [u16], usage: int) {
+	_data_u16(target, long(len(src_data)*2), src_data, usage)
+}
+extern fn _data_u16(target: int, size: long, src_data: [u16], usage: int) = "fdg_es_buffer_data"
+extern fn check_framebuffer_status(gl: ptr, target: int) -> int = "fdg_es_check_framebuffer_status"
+extern fn clear(gl: ptr, mask: int) = "fdg_es_clear"
+extern fn clear_color(gl: ptr, red: f64, green: f64, blue: f64, alpha: f64) = "fdg_es_clear_color"
+extern fn compile_shader(gl: ptr, shader: ptr) = "fdg_es_compile_shader"
+extern fn create_buffer(gl: ptr) -> ptr = "fdg_es_create_buffer"
+extern fn create_framebuffer(gl: ptr) -> ptr = "fdg_es_create_framebuffer"
+extern fn create_program(gl: ptr) -> ptr = "fdg_es_create_program"
+extern fn create_shader(gl: ptr, type_: int) -> ptr = "fdg_es_create_shader"
+extern fn create_texture(gl: ptr) -> ptr = "fdg_es_create_texture"
+extern fn create_vertex_array(gl: ptr) -> ptr = "fdg_es_create_vertex_array"
+extern fn depth_func(gl: ptr, func: int) = "fdg_es_depth_func"
+extern fn depth_mask(gl: ptr, flag: bool) = "fdg_es_depth_mask"
+extern fn disable(gl: ptr, cap: int) = "fdg_es_disable"
+extern fn draw_arrays(gl: ptr, mode: int, first: int, count: int) = "fdg_es_draw_arrays"
+extern fn draw_elements_instanced(gl: ptr, mode: int, count: int, type_: int, offset: long, instance_count: int) = "fdg_es_draw_elements_instanced"
+extern fn enable(gl: ptr, cap: int) = "fdg_es_enable"
+extern fn enable_vertex_attrib_array(gl: ptr, index: int) = "fdg_es_enable_vertex_attrib_array"
+extern fn framebuffer_texture_2d(gl: ptr, target: int, attachment: int, textarget: int, texture: ptr, level: int) = "fdg_es_framebuffer_texture_2d"
+extern fn get_error(gl: ptr) -> int = "fdg_es_get_error"
+extern fn get_program_info_log(gl: ptr, program: ptr) -> str = "fdg_es_get_program_info_log"
+// js.to_bool of what get_program_parameter gives
+extern fn to_bool(p: ptr) -> bool = "fdg_es_to_bool"
+extern fn get_program_parameter(gl: ptr, program: ptr, pname: int) -> ptr = "fdg_es_get_program_parameter"
+extern fn get_shader_info_log(gl: ptr, shader: ptr) -> str = "fdg_es_get_shader_info_log"
+extern fn get_uniform_block_index(gl: ptr, program: ptr, uniform_block_name: str) -> int = "fdg_es_get_uniform_block_index"
+extern fn get_uniform_location(gl: ptr, program: ptr, name: str) -> ptr = "fdg_es_get_uniform_location"
+extern fn link_program(gl: ptr, program: ptr) = "fdg_es_link_program"
+extern fn read_pixels(gl: ptr, x: int, y: int, width: int, height: int, format: int, type_: int, dst_data: [u8]) = "fdg_es_read_pixels"
+extern fn tex_parameteri(gl: ptr, target: int, pname: int, param: int) = "fdg_es_tex_parameteri"
+extern fn shader_source(gl: ptr, shader: ptr, source: str) = "fdg_es_shader_source"
+extern fn tex_storage_2d(gl: ptr, target: int, levels: int, internalformat: int, width: int, height: int) = "fdg_es_tex_storage_2d"
+extern fn tex_sub_image_2d(gl: ptr, target: int, level: int, xoffset: int, yoffset: int, width: int, height: int, format: int, type_: int, pixels: [u8]) = "fdg_es_tex_sub_image_2d"
+extern fn uniform1i(gl: ptr, location: ptr, x: int) = "fdg_es_uniform1i"
+extern fn uniform_block_binding(gl: ptr, program: ptr, uniform_block_index: int, uniform_block_binding: int) = "fdg_es_uniform_block_binding"
+extern fn use_program(gl: ptr, program: ptr) = "fdg_es_use_program"
+extern fn vertex_attrib_pointer(gl: ptr, index: int, size: int, type_: int, normalized: bool, stride: int, offset: long) = "fdg_es_vertex_attrib_pointer"
+extern fn viewport(gl: ptr, x: int, y: int, width: int, height: int) = "fdg_es_viewport"

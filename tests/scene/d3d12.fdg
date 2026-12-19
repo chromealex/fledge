@@ -1,0 +1,410 @@
+// The test scene on Direct3D 12 (the WARP adapter, on every Windows): fledge run d3d12.fdg DXIL DIR   writes
+// DIR/VARIANT.png for each variant. DXIL is a folder with ENTRY.dxil of each entry point, from `fledge shader --target hlsl`
+// and DXC. triangle.fdg, with the device functions, and d3d.fdg are from examples/d3d12 (tests/scene.sh copies them here).
+use com
+use d3d
+use image
+use scene
+use triangle
+
+// root parameters: Frame or the vec4 of post_fs (b0), Object (b1), the textures t1 to t4, and the samplers as naga
+// wants them: all in one heap, seen as samplers (space0) and comparison samplers (space1), and a buffer (t0, space255)
+// that has the place in the heap of the sampler of binding i at item i
+const FRAME = 0
+const OBJECT = 1
+const TEXTURES = 2
+const SAMPLERS = 3
+const COMPARE = 4
+const SAMPLER_INDEX = 5
+const SAMPLER_HEAP = 2048
+
+struct Pipes {
+	shadow: d3d.ID3D12PipelineState
+	solid: d3d.ID3D12PipelineState
+	glass: d3d.ID3D12PipelineState
+	post: d3d.ID3D12PipelineState
+}
+
+fn table(kind: int, first: int, count: int, space: int) -> d3d.D3D12_ROOT_PARAMETER {
+	let r = d3d.new_D3D12_DESCRIPTOR_RANGE()
+	r.RangeType = kind
+	r.NumDescriptors = count
+	r.BaseShaderRegister = first
+	r.RegisterSpace = space
+	let t = d3d.new_D3D12_ROOT_DESCRIPTOR_TABLE()
+	t.pDescriptorRanges = [r]
+	let p = d3d.new_D3D12_ROOT_PARAMETER()
+	p.ParameterType = d3d.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE
+	p.Anonymous = d3d.D3D12_ROOT_PARAMETER_Anonymous_DescriptorTable(t)
+	return p
+}
+
+fn root(kind: int, register: int, space: int) -> d3d.D3D12_ROOT_PARAMETER {
+	let p = d3d.new_D3D12_ROOT_PARAMETER()
+	p.ParameterType = kind
+	p.Anonymous = d3d.D3D12_ROOT_PARAMETER_Anonymous_Descriptor(d3d.D3D12_ROOT_DESCRIPTOR { ShaderRegister: register, RegisterSpace: space })
+	return p
+}
+
+fn raw_bytes(s: str) -> [u8] {
+	let b: [u8] = []
+	for x in s {
+		push(b, x)
+	}
+	return b
+}
+
+fn code(dir: str, entry: str) -> d3d.D3D12_SHADER_BYTECODE {
+	let b = raw_bytes(read_file($"{dir}/{entry}.dxil"))
+	let p = com.scratch(long(len(b)))
+	com.write(p, b)
+	return d3d.D3D12_SHADER_BYTECODE { pShaderBytecode: p, BytecodeLength: u64(len(b)) }
+}
+
+// fs "" is a pass without colors; compare 0 one without depth
+fn pipeline(g: triangle.Gpu, rs: d3d.ID3D12RootSignature, dir: str, vs: str, fs: str, color: int, compare: int, write: bool, blend: bool, s: com.Scope) -> d3d.ID3D12PipelineState! {
+	let pd = triangle.pipeline_defaults()
+	pd.pRootSignature = rs
+	pd.VS = code(dir, vs)
+	if fs!="" {
+		pd.PS = code(dir, fs)
+		pd.RTVFormats[0] = color
+	} else {
+		pd.NumRenderTargets = 0
+	}
+	if vs!="post_vs" {
+		let elements: [d3d.D3D12_INPUT_ELEMENT_DESC] = []
+		for i in 0..3 {
+			let e = d3d.new_D3D12_INPUT_ELEMENT_DESC()
+			e.SemanticName = "LOC"
+			e.SemanticIndex = i
+			e.Format = match i { 2 => d3d.DXGI_FORMAT_R32G32_FLOAT, _ => d3d.DXGI_FORMAT_R32G32B32_FLOAT }
+			e.AlignedByteOffset = i*12
+			push(elements, e)
+		}
+		pd.InputLayout.pInputElementDescs = elements
+	}
+	if compare!=0 {
+		pd.DepthStencilState.DepthEnable = 1
+		pd.DepthStencilState.DepthFunc = compare
+		pd.DepthStencilState.DepthWriteMask = match write { true => d3d.D3D12_DEPTH_WRITE_MASK_ALL, false => d3d.D3D12_DEPTH_WRITE_MASK_ZERO }
+		pd.DSVFormat = d3d.DXGI_FORMAT_D32_FLOAT
+	}
+	if blend {
+		let t = pd.BlendState.RenderTarget[0]
+		t.BlendEnable = 1
+		t.SrcBlend = d3d.D3D12_BLEND_SRC_ALPHA
+		t.DestBlend = d3d.D3D12_BLEND_INV_SRC_ALPHA
+	}
+	let p = d3d.ID3D12Device_CreateGraphicsPipelineState(g.dev, pd, d3d.ID3D12PipelineState_kind())?
+	com.own(s, p.raw)
+	return p
+}
+
+// a buffer that the processor writes and the GPU reads
+fn upload_buffer(g: triangle.Gpu, data: [u8], s: com.Scope) -> d3d.ID3D12Resource! {
+	let b = triangle.buffer(g.dev, d3d.D3D12_HEAP_TYPE_UPLOAD, u64(len(data)), d3d.D3D12_RESOURCE_FLAG_NONE, d3d.D3D12_RESOURCE_STATE_GENERIC_READ)?
+	com.own(s, b.raw)
+	let p = d3d.ID3D12Resource_Map(b, 0, none)?
+	com.write(p, data)
+	d3d.ID3D12Resource_Unmap(b, 0, none)
+	return b
+}
+
+fn floats(g: triangle.Gpu, data: [f32], s: com.Scope) -> d3d.ID3D12Resource! {
+	let b = triangle.buffer(g.dev, d3d.D3D12_HEAP_TYPE_UPLOAD, u64(len(data)*4), d3d.D3D12_RESOURCE_FLAG_NONE, d3d.D3D12_RESOURCE_STATE_GENERIC_READ)?
+	com.own(s, b.raw)
+	let p = d3d.ID3D12Resource_Map(b, 0, none)?
+	for i in 0..len(data) {
+		com.put_f32(p, long(i*4), data[i])
+	}
+	d3d.ID3D12Resource_Unmap(b, 0, none)
+	return b
+}
+
+fn texture(g: triangle.Gpu, format: int, w: int, h: int, levels: int, flags: int, state: int, s: com.Scope) -> d3d.ID3D12Resource! {
+	let hp = d3d.new_D3D12_HEAP_PROPERTIES()
+	hp.Type = d3d.D3D12_HEAP_TYPE_DEFAULT
+	let td = d3d.new_D3D12_RESOURCE_DESC()
+	td.Dimension = d3d.D3D12_RESOURCE_DIMENSION_TEXTURE2D
+	td.Width = u64(w)
+	td.Height = h
+	td.DepthOrArraySize = 1
+	td.MipLevels = levels
+	td.Format = format
+	td.SampleDesc.Count = 1
+	td.Flags = flags
+	let t = d3d.ID3D12Device_CreateCommittedResource(g.dev, hp, d3d.D3D12_HEAP_FLAG_NONE, td, state, none, d3d.ID3D12Resource_kind())?
+	com.own(s, t.raw)
+	return t
+}
+
+// the level of an RGBA8 texture, for a copy
+fn of_texture(t: d3d.ID3D12Resource, level: int) -> d3d.D3D12_TEXTURE_COPY_LOCATION {
+	let l = d3d.new_D3D12_TEXTURE_COPY_LOCATION()
+	l.pResource = t
+	l.Type = d3d.D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX
+	l.Anonymous = d3d.D3D12_TEXTURE_COPY_LOCATION_Anonymous_SubresourceIndex(level)
+	return l
+}
+
+fn of_buffer(b: d3d.ID3D12Resource, at: int, w: int, h: int, pitch: int) -> d3d.D3D12_TEXTURE_COPY_LOCATION {
+	let fp = d3d.new_D3D12_PLACED_SUBRESOURCE_FOOTPRINT()
+	fp.Offset = u64(at)
+	fp.Footprint.Format = d3d.DXGI_FORMAT_R8G8B8A8_UNORM
+	fp.Footprint.Width = w
+	fp.Footprint.Height = h
+	fp.Footprint.Depth = 1
+	fp.Footprint.RowPitch = pitch
+	let l = d3d.new_D3D12_TEXTURE_COPY_LOCATION()
+	l.pResource = b
+	l.Type = d3d.D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT
+	l.Anonymous = d3d.D3D12_TEXTURE_COPY_LOCATION_Anonymous_PlacedFootprint(fp)
+	return l
+}
+
+// a texture with its mip levels; copies want rows at multiples of 256 bytes and levels at multiples of 512
+fn upload(g: triangle.Gpu, levels: [[u8]], s: com.Scope) -> d3d.ID3D12Resource! {
+	let t = texture(g, d3d.DXGI_FORMAT_R8G8B8A8_UNORM, scene.TEXTURE, scene.TEXTURE, len(levels), d3d.D3D12_RESOURCE_FLAG_NONE, d3d.D3D12_RESOURCE_STATE_COPY_DEST, s)?
+	let data: [u8] = []
+	let starts: [int] = []
+	for i in 0..len(levels) {
+		while len(data)%512!=0 {
+			push(data, 0)
+		}
+		push(starts, len(data))
+		let row = (scene.TEXTURE>>i)*4
+		for k in 0..len(levels[i]) {
+			push(data, levels[i][k])
+			if k%row==row-1 {
+				while len(data)%256!=0 {
+					push(data, 0)
+				}
+			}
+		}
+	}
+	let b = upload_buffer(g, data, s)?
+	for i in 0..len(levels) {
+		let n = scene.TEXTURE>>i
+		d3d.ID3D12GraphicsCommandList_CopyTextureRegion(g.list, of_texture(t, i), 0, 0, 0, of_buffer(b, starts[i], n, n, max(n*4, 256)), none)
+	}
+	d3d.ID3D12GraphicsCommandList_ResourceBarrier(g.list, [triangle.barrier(t, d3d.D3D12_RESOURCE_STATE_COPY_DEST, d3d.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)])
+	return t
+}
+
+fn heap(g: triangle.Gpu, kind: int, count: int, s: com.Scope) -> d3d.ID3D12DescriptorHeap! {
+	let hd = d3d.new_D3D12_DESCRIPTOR_HEAP_DESC()
+	hd.Type = kind
+	hd.NumDescriptors = count
+	if kind==d3d.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV||kind==d3d.D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER {
+		hd.Flags = d3d.D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE
+	}
+	let h = d3d.ID3D12Device_CreateDescriptorHeap(g.dev, hd, d3d.ID3D12DescriptorHeap_kind())?
+	com.own(s, h.raw)
+	return h
+}
+
+fn cpu(g: triangle.Gpu, h: d3d.ID3D12DescriptorHeap, kind: int, i: int) -> d3d.D3D12_CPU_DESCRIPTOR_HANDLE {
+	let at = d3d.ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(h)
+	return d3d.D3D12_CPU_DESCRIPTOR_HANDLE { ptr_: at.ptr_+u64(d3d.ID3D12Device_GetDescriptorHandleIncrementSize(g.dev, kind))*u64(i) }
+}
+
+fn gpu(g: triangle.Gpu, h: d3d.ID3D12DescriptorHeap, kind: int, i: int) -> d3d.D3D12_GPU_DESCRIPTOR_HANDLE {
+	let at = d3d.ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart(h)
+	return d3d.D3D12_GPU_DESCRIPTOR_HANDLE { ptr_: at.ptr_+u64(d3d.ID3D12Device_GetDescriptorHandleIncrementSize(g.dev, kind))*u64(i) }
+}
+
+// the depth buffer of the shadow map is read as a texture of one float
+fn depth_texture_view(g: triangle.Gpu, t: d3d.ID3D12Resource, at: d3d.D3D12_CPU_DESCRIPTOR_HANDLE) {
+	let v = d3d.new_D3D12_SHADER_RESOURCE_VIEW_DESC()
+	v.Format = d3d.DXGI_FORMAT_R32_FLOAT
+	v.ViewDimension = d3d.D3D12_SRV_DIMENSION_TEXTURE2D
+	v.Shader4ComponentMapping = 0x1688 // red, green, blue, alpha as they are
+	let l = d3d.new_D3D12_TEX2D_SRV()
+	l.MipLevels = 1
+	v.Anonymous = d3d.D3D12_SHADER_RESOURCE_VIEW_DESC_Anonymous_Texture2D(l)
+	d3d.ID3D12Device_CreateShaderResourceView(g.dev, t, v, at)
+}
+
+fn depth_view(g: triangle.Gpu, t: d3d.ID3D12Resource, at: d3d.D3D12_CPU_DESCRIPTOR_HANDLE) {
+	let v = d3d.new_D3D12_DEPTH_STENCIL_VIEW_DESC()
+	v.Format = d3d.DXGI_FORMAT_D32_FLOAT
+	v.ViewDimension = d3d.D3D12_DSV_DIMENSION_TEXTURE2D
+	d3d.ID3D12Device_CreateDepthStencilView(g.dev, t, v, at)
+}
+
+fn view_size(l: d3d.ID3D12GraphicsCommandList, w: int, h: int) {
+	d3d.ID3D12GraphicsCommandList_RSSetViewports(l, [d3d.D3D12_VIEWPORT { TopLeftX: 0.0, TopLeftY: 0.0, Width: f32(w), Height: f32(h), MinDepth: 0.0, MaxDepth: 1.0 }])
+	d3d.ID3D12GraphicsCommandList_RSSetScissorRects(l, [d3d.RECT { left: 0, top: 0, right: w, bottom: h }])
+}
+
+// the picture as RGBA, row by row from the top; n counts the frames, for the fence
+fn draw(g: triangle.Gpu, dir: str, sc: scene.Scene, n: int) -> [u8]! {
+	let s = com.scope()
+	let m = com.mark()
+	let SRV = d3d.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV
+	let RTV = d3d.D3D12_DESCRIPTOR_HEAP_TYPE_RTV
+	let DSV = d3d.D3D12_DESCRIPTOR_HEAP_TYPE_DSV
+	let SMP = d3d.D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER
+	let params = [
+		root(d3d.D3D12_ROOT_PARAMETER_TYPE_CBV, 0, 0),
+		root(d3d.D3D12_ROOT_PARAMETER_TYPE_CBV, 1, 0),
+		table(d3d.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 4, 0),
+		table(d3d.D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 0, SAMPLER_HEAP, 0),
+		table(d3d.D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 0, SAMPLER_HEAP, 1),
+		root(d3d.D3D12_ROOT_PARAMETER_TYPE_SRV, 0, 255),
+	]
+	let rs = triangle.root_signature(g.dev, params, d3d.D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT)?
+	com.own(s, rs.raw)
+	let HDR = d3d.DXGI_FORMAT_R16G16B16A16_FLOAT
+	let how = match sc.depth_test { true => d3d.D3D12_COMPARISON_FUNC_LESS, false => d3d.D3D12_COMPARISON_FUNC_ALWAYS }
+	let p = Pipes {
+		shadow: pipeline(g, rs, dir, "shadow_vs", "", 0, d3d.D3D12_COMPARISON_FUNC_LESS, true, false, s)?
+		solid: pipeline(g, rs, dir, "scene_vs", "scene_fs", HDR, how, true, false, s)?
+		glass: pipeline(g, rs, dir, "scene_vs", "scene_fs", HDR, how, false, sc.blend, s)?
+		post: pipeline(g, rs, dir, "post_vs", "post_fs", d3d.DXGI_FORMAT_R8G8B8A8_UNORM, 0, false, false, s)?
+	}
+
+	triangle.begin(g, none)?
+	let l = g.list
+	let textures = [upload(g, sc.textures[0], s)?, upload(g, sc.textures[1], s)?]
+	let vertices = floats(g, sc.vertices, s)?
+	let frame = floats(g, sc.frame, s)?
+	let objects = floats(g, sc.objects, s)?
+	let post = floats(g, sc.post, s)?
+	let raw: [u8] = []
+	for i in sc.indices {
+		push(raw, int(i)&255)
+		push(raw, int(i)>>8)
+	}
+	let indices = upload_buffer(g, raw, s)?
+	// binding 5 of scene_fs is the comparison sampler, at 1 in the heap; the others are at 0
+	let places: [u8] = array(6*4, 0)
+	places[5*4] = 1
+	let sampler_index = upload_buffer(g, places, s)?
+
+	let PS = d3d.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
+	let RT = d3d.D3D12_RESOURCE_STATE_RENDER_TARGET
+	let DW = d3d.D3D12_RESOURCE_STATE_DEPTH_WRITE
+	let map = texture(g, d3d.DXGI_FORMAT_R32_TYPELESS, scene.SHADOW, scene.SHADOW, 1, d3d.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL, DW, s)?
+	let depth = texture(g, d3d.DXGI_FORMAT_D32_FLOAT, scene.WIDTH, scene.HEIGHT, 1, d3d.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL, DW, s)?
+	let hdr = texture(g, HDR, scene.WIDTH, scene.HEIGHT, 1, d3d.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, RT, s)?
+	let out = texture(g, d3d.DXGI_FORMAT_R8G8B8A8_UNORM, scene.WIDTH, scene.HEIGHT, 1, d3d.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, RT, s)?
+
+	let dsvs = heap(g, DSV, 2, s)?
+	depth_view(g, map, cpu(g, dsvs, DSV, 0))
+	depth_view(g, depth, cpu(g, dsvs, DSV, 1))
+	let rtvs = heap(g, RTV, 2, s)?
+	d3d.ID3D12Device_CreateRenderTargetView(g.dev, hdr, none, cpu(g, rtvs, RTV, 0))
+	d3d.ID3D12Device_CreateRenderTargetView(g.dev, out, none, cpu(g, rtvs, RTV, 1))
+	// t1 to t4 of: the scene with texture 0, the scene with texture 1, tone mapping
+	let srvs = heap(g, SRV, 12, s)?
+	for i in 0..2 {
+		d3d.ID3D12Device_CreateShaderResourceView(g.dev, textures[i], none, cpu(g, srvs, SRV, i*4+1))
+		depth_texture_view(g, map, cpu(g, srvs, SRV, i*4+3))
+	}
+	d3d.ID3D12Device_CreateShaderResourceView(g.dev, hdr, none, cpu(g, srvs, SRV, 8))
+	let samplers = heap(g, SMP, SAMPLER_HEAP, s)?
+	let sd = d3d.new_D3D12_SAMPLER_DESC()
+	sd.Filter = d3d.D3D12_FILTER_MIN_MAG_MIP_LINEAR
+	sd.AddressU = d3d.D3D12_TEXTURE_ADDRESS_MODE_WRAP
+	sd.AddressV = d3d.D3D12_TEXTURE_ADDRESS_MODE_WRAP
+	sd.AddressW = d3d.D3D12_TEXTURE_ADDRESS_MODE_WRAP
+	sd.ComparisonFunc = d3d.D3D12_COMPARISON_FUNC_NEVER
+	sd.MaxLOD = 1000.0
+	d3d.ID3D12Device_CreateSampler(g.dev, sd, cpu(g, samplers, SMP, 0))
+	sd.Filter = d3d.D3D12_FILTER_COMPARISON_MIN_MAG_MIP_POINT
+	sd.AddressU = d3d.D3D12_TEXTURE_ADDRESS_MODE_CLAMP
+	sd.AddressV = d3d.D3D12_TEXTURE_ADDRESS_MODE_CLAMP
+	sd.AddressW = d3d.D3D12_TEXTURE_ADDRESS_MODE_CLAMP
+	sd.ComparisonFunc = d3d.D3D12_COMPARISON_FUNC_LESS_EQUAL
+	d3d.ID3D12Device_CreateSampler(g.dev, sd, cpu(g, samplers, SMP, 1))
+
+	d3d.ID3D12GraphicsCommandList_SetGraphicsRootSignature(l, rs)
+	d3d.ID3D12GraphicsCommandList_SetDescriptorHeaps(l, [srvs, samplers])
+	d3d.ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(l, SAMPLERS, gpu(g, samplers, SMP, 0))
+	d3d.ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(l, COMPARE, gpu(g, samplers, SMP, 0))
+	d3d.ID3D12GraphicsCommandList_SetGraphicsRootShaderResourceView(l, SAMPLER_INDEX, d3d.ID3D12Resource_GetGPUVirtualAddress(sampler_index))
+	d3d.ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(l, FRAME, d3d.ID3D12Resource_GetGPUVirtualAddress(frame))
+	d3d.ID3D12GraphicsCommandList_IASetPrimitiveTopology(l, d3d.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST)
+	let vb = d3d.new_D3D12_VERTEX_BUFFER_VIEW()
+	vb.BufferLocation = d3d.ID3D12Resource_GetGPUVirtualAddress(vertices)
+	vb.SizeInBytes = len(sc.vertices)*4
+	vb.StrideInBytes = scene.VERTEX*4
+	d3d.ID3D12GraphicsCommandList_IASetVertexBuffers(l, 0, [vb])
+	let ib = d3d.new_D3D12_INDEX_BUFFER_VIEW()
+	ib.BufferLocation = d3d.ID3D12Resource_GetGPUVirtualAddress(indices)
+	ib.SizeInBytes = len(raw)
+	ib.Format = d3d.DXGI_FORMAT_R16_UINT
+	d3d.ID3D12GraphicsCommandList_IASetIndexBuffer(l, ib)
+	let object = d3d.ID3D12Resource_GetGPUVirtualAddress(objects)
+	let solid = len(sc.draws)-sc.glass
+
+	// the shadow map
+	view_size(l, scene.SHADOW, scene.SHADOW)
+	d3d.ID3D12GraphicsCommandList_OMSetRenderTargets(l, 0, none, 0, cpu(g, dsvs, DSV, 0))
+	d3d.ID3D12GraphicsCommandList_ClearDepthStencilView(l, cpu(g, dsvs, DSV, 0), d3d.D3D12_CLEAR_FLAG_DEPTH, 1.0, 0, [])
+	d3d.ID3D12GraphicsCommandList_SetPipelineState(l, p.shadow)
+	if sc.shadows {
+		for i in 0..solid {
+			let d = sc.draws[i]
+			d3d.ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(l, OBJECT, object+u64(i*scene.OBJECT))
+			d3d.ID3D12GraphicsCommandList_DrawIndexedInstanced(l, d.count, d.instances, d.first, 0, 0)
+		}
+	}
+	d3d.ID3D12GraphicsCommandList_ResourceBarrier(l, [triangle.barrier(map, DW, PS)])
+
+	// the scene
+	view_size(l, scene.WIDTH, scene.HEIGHT)
+	d3d.ID3D12GraphicsCommandList_OMSetRenderTargets(l, 1, cpu(g, rtvs, RTV, 0), 0, cpu(g, dsvs, DSV, 1))
+	let sky = scene.sky()
+	d3d.ID3D12GraphicsCommandList_ClearRenderTargetView(l, cpu(g, rtvs, RTV, 0), [f32(sky[0]), f32(sky[1]), f32(sky[2]), 1.0], [])
+	d3d.ID3D12GraphicsCommandList_ClearDepthStencilView(l, cpu(g, dsvs, DSV, 1), d3d.D3D12_CLEAR_FLAG_DEPTH, 1.0, 0, [])
+	d3d.ID3D12GraphicsCommandList_SetPipelineState(l, p.solid)
+	for i in 0..len(sc.draws) {
+		let d = sc.draws[i]
+		if i==solid {
+			d3d.ID3D12GraphicsCommandList_SetPipelineState(l, p.glass)
+		}
+		d3d.ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(l, TEXTURES, gpu(g, srvs, SRV, d.texture*4))
+		d3d.ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(l, OBJECT, object+u64(i*scene.OBJECT))
+		d3d.ID3D12GraphicsCommandList_DrawIndexedInstanced(l, d.count, d.instances, d.first, 0, 0)
+	}
+	d3d.ID3D12GraphicsCommandList_ResourceBarrier(l, [triangle.barrier(hdr, RT, PS)])
+
+	// tone mapping
+	d3d.ID3D12GraphicsCommandList_OMSetRenderTargets(l, 1, cpu(g, rtvs, RTV, 1), 0, none)
+	d3d.ID3D12GraphicsCommandList_SetPipelineState(l, p.post)
+	d3d.ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(l, TEXTURES, gpu(g, srvs, SRV, 8))
+	d3d.ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(l, FRAME, d3d.ID3D12Resource_GetGPUVirtualAddress(post))
+	d3d.ID3D12GraphicsCommandList_DrawInstanced(l, 3, 1, 0, 0)
+	d3d.ID3D12GraphicsCommandList_ResourceBarrier(l, [triangle.barrier(out, RT, d3d.D3D12_RESOURCE_STATE_COPY_SOURCE)])
+
+	let pitch = scene.WIDTH*4 // a multiple of 256, as copies need
+	let back = triangle.buffer(g.dev, d3d.D3D12_HEAP_TYPE_READBACK, u64(pitch*scene.HEIGHT), d3d.D3D12_RESOURCE_FLAG_NONE, d3d.D3D12_RESOURCE_STATE_COPY_DEST)?
+	com.own(s, back.raw)
+	d3d.ID3D12GraphicsCommandList_CopyTextureRegion(l, of_buffer(back, 0, scene.WIDTH, scene.HEIGHT, pitch), 0, 0, 0, of_texture(out, 0), none)
+	triangle.submit(g, u64(n))?
+	let px = triangle.read_back(back, pitch*scene.HEIGHT)?
+	com.release_all(s)
+	com.reset(m)
+	return px
+}
+
+fn run(dir: str, to: str) -> ! {
+	let g = triangle.open_gpu()?
+	let names = scene.variants()
+	for i in 0..len(names) {
+		image.write($"{to}/{names[i]}.png", image.Image { width: scene.WIDTH, height: scene.HEIGHT, pixels: draw(g, dir, scene.make(names[i]), i+1)? })?
+	}
+	triangle.close_gpu(g)
+}
+
+fn main() {
+	if let _ = run(args()[0], args()[1]) {
+		print($"drawn, live references {com.live()}")
+	} else e {
+		print("error: "+e)
+		exit(1)
+	}
+}

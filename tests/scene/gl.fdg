@@ -1,0 +1,216 @@
+// The test scene in WebGL 2 and OpenGL ES 3.0: web_gl.fdg draws with this file as it is; for android.fdg
+// tests/scene.sh puts gles.fdg, which has the same functions over EGL, in the place of the module webgl.
+use js
+use scene
+use webgl
+
+// a pass without colors needs a fragment shader all the same
+const NOTHING = "#version 300 es\nprecision mediump float;\nvoid main() {}\n"
+
+struct Programs {
+	shadow: ptr
+	scene: ptr
+	post: ptr
+}
+
+fn fail_if(bad: bool, what: str) {
+	if bad {
+		print("error: "+what)
+		exit(1)
+	}
+}
+
+// the GLSL ES of one entry point, out of the text of all of them
+fn entry(glsl: str, name: str) -> str {
+	for part in split(glsl, "#version ") {
+		if contains(part, $"// fledge entry {name} ") {
+			return "#version "+part
+		}
+	}
+	fail_if(true, "no entry "+name)
+	return ""
+}
+
+fn program(gl: ptr, vs: str, fs: str) -> ptr {
+	let p = webgl.create_program(gl)
+	var log = ""
+	for kind in [webgl.VERTEX_SHADER, webgl.FRAGMENT_SHADER] {
+		let s = webgl.create_shader(gl, kind)
+		let src = match kind==webgl.VERTEX_SHADER { true => vs, false => fs }
+		webgl.shader_source(gl, s, src)
+		webgl.compile_shader(gl, s)
+		log += webgl.get_shader_info_log(gl, s)
+		webgl.attach_shader(gl, p, s)
+	}
+	webgl.link_program(gl, p)
+	log += webgl.get_program_info_log(gl, p)
+	fail_if(!js.to_bool(webgl.get_program_parameter(gl, p, webgl.LINK_STATUS)), "program: "+log)
+	webgl.use_program(gl, p)
+	// the lines at the top of each text name the bindings; a texture goes to the unit of its binding
+	for line in split(vs+"\n"+fs, "\n") {
+		let w = split(line, " ")
+		if starts_with(line, "// buffer binding ") {
+			let name = w[len(w)-1]
+			webgl.uniform_block_binding(gl, p, webgl.get_uniform_block_index(gl, p, name), int(w[3]))
+		}
+		if starts_with(line, "// texture binding ") {
+			webgl.uniform1i(gl, webgl.get_uniform_location(gl, p, w[len(w)-1]), int(w[3]))
+		}
+	}
+	return p
+}
+
+fn no_error(gl: ptr, what: str) {
+	let e = webgl.get_error(gl)
+	fail_if(e!=0, $"GL error {e} after {what}")
+}
+
+fn programs(gl: ptr, glsl: str) -> Programs {
+	return Programs {
+		shadow: program(gl, entry(glsl, "shadow_vs"), NOTHING)
+		scene: program(gl, entry(glsl, "scene_vs"), entry(glsl, "scene_fs"))
+		post: program(gl, entry(glsl, "post_vs"), entry(glsl, "post_fs"))
+	}
+}
+
+fn uniforms(gl: ptr, data: [f32]) -> ptr {
+	let b = webgl.create_buffer(gl)
+	webgl.bind_buffer(gl, webgl.UNIFORM_BUFFER, b)
+	webgl.buffer_data_f32(gl, webgl.UNIFORM_BUFFER, data, webgl.STATIC_DRAW)
+	return b
+}
+
+fn texture(gl: ptr, format: int, w: int, h: int, levels: int) -> ptr {
+	let t = webgl.create_texture(gl)
+	webgl.bind_texture(gl, webgl.TEXTURE_2D, t)
+	webgl.tex_storage_2d(gl, webgl.TEXTURE_2D, levels, format, w, h)
+	return t
+}
+
+fn upload(gl: ptr, levels: [[u8]]) -> ptr {
+	let t = texture(gl, webgl.RGBA8, scene.TEXTURE, scene.TEXTURE, len(levels))
+	sampled(gl, webgl.LINEAR_MIPMAP_LINEAR, webgl.LINEAR)
+	for i in 0..len(levels) {
+		let n = scene.TEXTURE>>i
+		webgl.tex_sub_image_2d(gl, webgl.TEXTURE_2D, i, 0, 0, n, n, webgl.RGBA, webgl.UNSIGNED_BYTE, levels[i])
+	}
+	return t
+}
+
+// How the bound texture is sampled, set on the texture: the OpenGL ES of the Android emulator (API 30) ignores sampler
+// objects, and reads zeros. Every texture here has one sampler in the shaders, so nothing is lost.
+fn sampled(gl: ptr, min: int, mag: int) {
+	webgl.tex_parameteri(gl, webgl.TEXTURE_2D, webgl.TEXTURE_MIN_FILTER, min)
+	webgl.tex_parameteri(gl, webgl.TEXTURE_2D, webgl.TEXTURE_MAG_FILTER, mag)
+}
+
+// a framebuffer with these textures; a null ptr for none
+fn framebuffer(gl: ptr, color: [ptr], depth: [ptr], what: str) -> ptr {
+	let f = webgl.create_framebuffer(gl)
+	webgl.bind_framebuffer(gl, webgl.FRAMEBUFFER, f)
+	for t in color {
+		webgl.framebuffer_texture_2d(gl, webgl.FRAMEBUFFER, webgl.COLOR_ATTACHMENT0, webgl.TEXTURE_2D, t, 0)
+	}
+	for t in depth {
+		webgl.framebuffer_texture_2d(gl, webgl.FRAMEBUFFER, webgl.DEPTH_ATTACHMENT, webgl.TEXTURE_2D, t, 0)
+	}
+	fail_if(webgl.check_framebuffer_status(gl, webgl.FRAMEBUFFER)!=webgl.FRAMEBUFFER_COMPLETE, what+" cannot be a render target here")
+	return f
+}
+
+fn bind(gl: ptr, unit: int, t: ptr) {
+	webgl.active_texture(gl, webgl.TEXTURE0+unit)
+	webgl.bind_texture(gl, webgl.TEXTURE_2D, t)
+}
+
+fn draw_object(gl: ptr, s: scene.Scene, objects: ptr, i: int) {
+	let d = s.draws[i]
+	webgl.bind_buffer_range(gl, webgl.UNIFORM_BUFFER, 1, objects, long(i*scene.OBJECT), long(scene.OBJECT))
+	webgl.draw_elements_instanced(gl, webgl.TRIANGLES, d.count, webgl.UNSIGNED_SHORT, long(d.first*2), d.instances)
+}
+
+// the picture as RGBA, row by row from the top: row 0 of a framebuffer is the top, as in the other APIs (spec/shaders.md)
+fn draw(gl: ptr, p: Programs, s: scene.Scene) -> [u8] {
+	webgl.bind_vertex_array(gl, webgl.create_vertex_array(gl))
+	webgl.bind_buffer(gl, webgl.ARRAY_BUFFER, webgl.create_buffer(gl))
+	webgl.buffer_data_f32(gl, webgl.ARRAY_BUFFER, s.vertices, webgl.STATIC_DRAW)
+	webgl.bind_buffer(gl, webgl.ELEMENT_ARRAY_BUFFER, webgl.create_buffer(gl))
+	webgl.buffer_data_u16(gl, webgl.ELEMENT_ARRAY_BUFFER, s.indices, webgl.STATIC_DRAW)
+	let sizes = [3, 3, 2]
+	for i in 0..3 {
+		webgl.enable_vertex_attrib_array(gl, i)
+		webgl.vertex_attrib_pointer(gl, i, sizes[i], webgl.FLOAT, false, scene.VERTEX*4, long(i*12))
+	}
+	let frame = uniforms(gl, s.frame)
+	let objects = uniforms(gl, s.objects)
+	let post = uniforms(gl, s.post)
+	let textures = [upload(gl, s.textures[0]), upload(gl, s.textures[1])]
+	// not DEPTH_COMPONENT32F: the Android emulator (API 30) reads such a texture with its columns in other places
+	let map = texture(gl, webgl.DEPTH_COMPONENT24, scene.SHADOW, scene.SHADOW, 1)
+	sampled(gl, webgl.NEAREST, webgl.NEAREST)
+	webgl.tex_parameteri(gl, webgl.TEXTURE_2D, webgl.TEXTURE_COMPARE_MODE, webgl.COMPARE_REF_TO_TEXTURE)
+	webgl.tex_parameteri(gl, webgl.TEXTURE_2D, webgl.TEXTURE_COMPARE_FUNC, webgl.LEQUAL)
+	webgl.tex_parameteri(gl, webgl.TEXTURE_2D, webgl.TEXTURE_WRAP_S, webgl.CLAMP_TO_EDGE)
+	webgl.tex_parameteri(gl, webgl.TEXTURE_2D, webgl.TEXTURE_WRAP_T, webgl.CLAMP_TO_EDGE)
+	let hdr = texture(gl, webgl.RGBA16F, scene.WIDTH, scene.HEIGHT, 1)
+	sampled(gl, webgl.LINEAR, webgl.LINEAR)
+	let depth = texture(gl, webgl.DEPTH_COMPONENT32F, scene.WIDTH, scene.HEIGHT, 1)
+	let out = texture(gl, webgl.RGBA8, scene.WIDTH, scene.HEIGHT, 1)
+	let solid = len(s.draws)-s.glass
+	no_error(gl, "making the buffers and textures")
+
+	// the shadow map
+	webgl.bind_buffer_base(gl, webgl.UNIFORM_BUFFER, 0, frame)
+	let none_: [ptr] = []
+	let to_map = framebuffer(gl, none_, [map], "a depth texture")
+	webgl.viewport(gl, 0, 0, scene.SHADOW, scene.SHADOW)
+	webgl.enable(gl, webgl.DEPTH_TEST)
+	webgl.disable(gl, webgl.BLEND)
+	webgl.depth_func(gl, webgl.LESS)
+	webgl.depth_mask(gl, true)
+	webgl.clear(gl, webgl.DEPTH_BUFFER_BIT)
+	webgl.use_program(gl, p.shadow)
+	if s.shadows {
+		for i in 0..solid {
+			draw_object(gl, s, objects, i)
+		}
+	}
+	no_error(gl, "the shadow map")
+
+	// the scene
+	let to_hdr = framebuffer(gl, [hdr], [depth], "RGBA16F")
+	webgl.viewport(gl, 0, 0, scene.WIDTH, scene.HEIGHT)
+	let sky = scene.sky()
+	webgl.clear_color(gl, sky[0], sky[1], sky[2], 1.0)
+	webgl.clear(gl, webgl.COLOR_BUFFER_BIT|webgl.DEPTH_BUFFER_BIT)
+	webgl.use_program(gl, p.scene)
+	if !s.depth_test {
+		webgl.depth_func(gl, webgl.ALWAYS)
+	}
+	bind(gl, 4, map)
+	for i in 0..len(s.draws) {
+		if i==solid {
+			webgl.depth_mask(gl, false)
+			if s.blend {
+				webgl.enable(gl, webgl.BLEND)
+				webgl.blend_func_separate(gl, webgl.SRC_ALPHA, webgl.ONE_MINUS_SRC_ALPHA, webgl.ONE, webgl.ZERO)
+			}
+		}
+		bind(gl, 2, textures[s.draws[i].texture])
+		draw_object(gl, s, objects, i)
+	}
+	no_error(gl, "the scene")
+
+	// tone mapping
+	let to_out = framebuffer(gl, [out], none_, "RGBA8")
+	webgl.disable(gl, webgl.BLEND)
+	webgl.disable(gl, webgl.DEPTH_TEST)
+	webgl.use_program(gl, p.post)
+	webgl.bind_buffer_base(gl, webgl.UNIFORM_BUFFER, 0, post)
+	bind(gl, 1, hdr)
+	webgl.draw_arrays(gl, webgl.TRIANGLES, 0, 3)
+	let px: [u8] = array(scene.WIDTH*scene.HEIGHT*4, 0)
+	webgl.read_pixels(gl, 0, 0, scene.WIDTH, scene.HEIGHT, webgl.RGBA, webgl.UNSIGNED_BYTE, px)
+	no_error(gl, "tone mapping")
+	return px
+}
