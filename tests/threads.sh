@@ -1,8 +1,9 @@
 #!/bin/bash
 # Tests of spec/concurrency.md beyond tests/run.sh: the thread tests of tests/ok with 1, 2, 8 and 128 threads and
 # again and again (an order of threads that fails shows up sooner or later), the same C with every malloc filled
-# with digits (memory read before it is written), many types sent between threads (tests/threads_desc.py), the
-# errors of tests/threads/check and tests/threads/runtime, and with --tsan ThreadSanitizer on the C of each.
+# with digits (memory read before it is written), many types sent between threads (tests/threads_desc.py), which
+# values stay on their thread (tests/threads_ptr.py), the errors of tests/threads/check and tests/threads/runtime, and with
+# --tsan ThreadSanitizer on the C of each.
 # Usage: tests/threads.sh [path to fledge] [--tsan]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 here=$(cd "$(dirname "$0")" && pwd)
@@ -92,6 +93,8 @@ END
     for i in 1 2 3 4 5; do TSAN_OPTIONS=halt_on_error=1 limit 60 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan first parallel: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
 fi
 
+out=$(python3 "$here/threads_ptr.py" "$fledge") || fail "threads_ptr: $(echo "$out" | head -20 | cut -c1-400)"
+
 # types of many shapes between threads, in the modes that read the layout texts from the data of the program
 python3 "$here/threads_desc.py" "$dir/desc.fdg"
 for mode in run "run --interpret"; do
@@ -121,6 +124,7 @@ for f in "$here"/threads/check/*.fdg; do
     fi
 done
 
+# (60 s: a busy Mac needs seconds to start a program for the first time)
 # runtime/: `// expect CODE ["text"]` is the runtime error (exit 101), `// expect exit N` an exit code. A text
 # `line N` is also found as the place of the error, "at":"N".
 for f in "$here"/threads/runtime/*.fdg; do
@@ -131,11 +135,11 @@ for f in "$here"/threads/runtime/*.fdg; do
     alt=$(echo "$text" | sed -n 's/^line \([0-9]*\)$/"at":"\1"}/p')
     for mode in run interpret build; do
         case $mode in
-            run) limit 20 "$fledge" run "$f" >"$dir/out" 2>&1; st=$? ;;
-            interpret) limit 20 "$fledge" run --interpret "$f" >"$dir/out" 2>&1; st=$? ;;
+            run) limit 60 "$fledge" run "$f" >"$dir/out" 2>&1; st=$? ;;
+            interpret) limit 60 "$fledge" run --interpret "$f" >"$dir/out" 2>&1; st=$? ;;
             build)
                 "$fledge" build "$f" -o "$dir/p" >/dev/null 2>&1 || { fail "build $f"; continue; }
-                limit 20 "$dir/p" >"$dir/out" 2>&1; st=$? ;;
+                limit 60 "$dir/p" >"$dir/out" 2>&1; st=$? ;;
         esac
         if [ "$code" = exit ]; then
             want=$(echo "$head" | awk '{print $4}')
