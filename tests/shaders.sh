@@ -30,7 +30,8 @@ fi
 for f in "$here"/*.fdg; do
     n=$(basename "$f" .fdg)
     out=$("$fledge" check "$f") || fail "check $n: $out"
-    out=$("$fledge" test "$f") || fail "test $n: $out"
+    # a sample without tests only runs: `fledge test` refuses it (FDG0031)
+    ! grep -q '^test ' "$f" || out=$("$fledge" test "$f") || fail "test $n: $out"
     "$fledge" run "$f" >"$dir/$n.run" 2>&1 || fail "run $n: $(head -c 400 "$dir/$n.run")"
     "$fledge" run --interpret "$f" >"$dir/$n.int" 2>&1 || fail "run --interpret $n: $(head -c 400 "$dir/$n.int")"
     cmp -s "$dir/$n.run" "$dir/$n.int" || fail "run --interpret $n: output differs from run: $(diff "$dir/$n.run" "$dir/$n.int" | head -4)"
