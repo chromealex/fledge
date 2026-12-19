@@ -21,7 +21,7 @@ fn main() {
         "jpeg-write" => {
             let mut out = Vec::new();
             let rgb = image::DynamicImage::ImageRgba8(img).to_rgb8(); // JPEG has no alpha
-            JpegEncoder::new_with_quality(&mut out, 90).encode_image(&rgb).unwrap();
+            JpegEncoder::new_with_quality(&mut out, 91).encode_image(&rgb).unwrap();
             println!("{}", !out.is_empty());
         }
         _ => println!("{}x{}", img.width(), img.height()),

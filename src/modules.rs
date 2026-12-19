@@ -544,7 +544,9 @@ impl Files {
 
     /// One line at the top of a file. `next` is the start of the line that follows.
     fn use_line(&self, line: &str, sp: Span, next: usize, h: &mut Head) {
-        if let Some((p, n)) = plain_use(line) {
+        // the made file of json and reflect names files of packages by their path, `use @geom/shapes as _f1`; nobody else can
+        let made = || line.strip_prefix("use @").filter(|_| h.std).and_then(|r| r.split_once(" as ")).map(|(p, n)| (&line[4..5 + p.len()], Some(n)));
+        if let Some((p, n)) = plain_use(line).or_else(made) {
             let name = n.unwrap_or(last(p));
             if !is_name(name) {
                 let d = Diag::new("FDG0002", sp, format!("`{name}` cannot be a name here; give another one: use {p} as NAME"));
@@ -642,6 +644,13 @@ impl Files {
         d
     }
 
+    /// The package that file number `i` is of: its id, its name, the capabilities it declares, as names and as bits.
+    pub fn package_of(&self, i: usize) -> Option<(String, String, Vec<String>, u8)> {
+        let id = owner(&self.all[i].path)?;
+        let k = self.pkgs.as_ref()?;
+        let (list, bits) = k.caps.get(id).cloned().unwrap_or_default();
+        Some((id.to_string(), k.pkgs.get(id).map_or(id, |p| p.1.as_str()).to_string(), list, bits))
+    }
     /// Number of the file that has this place.
     pub fn at(&self, offset: usize) -> usize {
         self.all.partition_point(|f| f.base <= offset) - 1
@@ -751,7 +760,8 @@ impl Files {
         if !errs.is_empty() {
             return Err(errs);
         }
-        let mut errs = crate::caps::check(self, &prog, &self.caps);
+        let mut errs = crate::caps::undeclared(self, &prog);
+        errs.extend(crate::caps::check(self, &prog, &self.caps));
         errs.extend(self.native(&mut prog));
         if !errs.is_empty() {
             return Err(errs);
@@ -888,11 +898,12 @@ impl Files {
         let mut t = std::time::Instant::now();
         let parts = parallel(self.all.iter().collect(), !one && self.src.len() > 100_000, |f| self.parse(f));
         phase("parse", &mut t);
-        let mut prog = Prog { files: self.table(), ..Prog::default() };
+        let std = self.all.iter().filter(|f| f.std).map(|f| (f.path.clone(), f.base, f.end)).collect();
+        let mut prog = Prog { files: self.table(), std, ..Prog::default() };
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls } = p;
+            let Prog { consts, funcs, structs, enums, links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls } = p;
             prog.globals.extend(globals);
             prog.contracts.extend(contracts);
             prog.ifaces.extend(ifaces);

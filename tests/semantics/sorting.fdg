@@ -1,0 +1,44 @@
+// spec/numbers.md: sorting of NaN and signed zeros, order of maps, hash, and vectors, whose lanes are rounded one by one.
+struct R {
+	k: f64
+	n: int
+}
+fn show(a: [f64]) { print(join(map(a, x => str(x)), " ")) }
+fn main() {
+	let nan = 0.0/f64(len(args()))
+	let a = [0.0, -0.0, 0.0, -0.0, nan, 1.0, -nan, -1.0]
+	sort(a)
+	show(a)
+	let big = map(range(0, 5000), i => f64(i*7919%101)*0.0*(if_neg(i)))
+	sort(big)
+	var flips = 0
+	for i in 1..len(big) { if 1.0/big[i]!=1.0/big[i-1] { flips += 1 } }
+	print(flips)
+	let rs = [R { k: 0.0, n: 1 }, R { k: -0.0, n: 2 }, R { k: nan, n: 3 }, R { k: -1.0, n: 4 }, R { k: 0.0, n: 5 }, R { k: nan, n: 6 }, R { k: -2.0, n: 7 }]
+	sort_by(rs, r => r.k)
+	print(join(map(rs, r => str(r.n)), " "))
+	let f: [f32] = [0.0, -0.0, f32(nan), -1.0, 0.0]
+	sort(f)
+	print(join(map(f, x => str(x)), " "))
+	let m: {int: int} = {}
+	for i in 0..5 { m[i*37%11] = i }
+	print(join(map(keys(m), k => str(k)), " "))
+	print(hash("abc"))
+	print(hash(7))
+	let u = unique([3, 1, 3, 2, 1])
+	print(join(map(u, k => str(k)), " "))
+	let v = vec4(0.1, 0.2, 0.3, 0.4)
+	let w = vec4(1.1, -2.2, 3.3, 1e-30)
+	print(dot(v, w))
+	print(length(v*w+v))
+	print(normalize(w).y)
+	print((v/w).w)
+	let q = mat4(v, w, v*w, w-v)*v
+	print(q.x)
+	print(q.w)
+	print(cross(vec3(1.1, 2.2, 3.3), vec3(0.3, 0.2, 0.1)).x)
+}
+fn if_neg(i: int) -> f64 {
+	if i%3==0 { return -1.0 }
+	return 1.0
+}

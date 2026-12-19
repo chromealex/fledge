@@ -96,6 +96,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - `fledge FILE` runs a file, so `#!/usr/bin/env fledge` scripts work.
 - Packages from git (experimental): `fledge add`, `remove`, `update`, `fetch`, `vendor`, `hash`, `publish`, `yank`,
   `search`; fledge.toml and fledge.lock (spec/packages.md).
+  Their checks are much stricter than in earlier versions, with the codes FDG0025 to FDG0027: update before you use packages.
+  A package names in `capabilities` what its code does outside itself (files, network, programs, C); code that does
+  more does not compile (FDG0028).
 - Debugging (experimental): `fledge build -g` for lldb and gdb with formatters for Fledge values, `--trace` lists
   the calls that led to a runtime error, `fledge dap` and a VS Code debugger (spec/debugging.md).
 
@@ -107,6 +110,19 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   freed with their region (spec/memory.md).
 - A value replaced in long-lived data (`m[k] = v` in a loop) is freed when the loop made it.
 - Vector code (NEON, SSE2, AVX2) for text search, base64, hex and regex prefilters; `FLEDGE_NO_ASM=1` turns it off.
+- Built programs drop runtime code they do not use (`-dead_strip`, `--gc-sections`): hello world and fib are about
+  52 KB instead of 180 KB, a program with regex 105 KB instead of 216 KB.
+- Release builds keep the runtime as a clang precompiled header in the build cache, with the compiler's version:
+  a rebuild after a change is about twice as fast.
+- regex: groups by a bounded backtracker and search from an inner literal (captures 2x, replace 2.5x faster).
+- terminal: `progress` and `strip` in C (progress 5x faster); `math.sin` and `math.cos` are computed once for
+  equal calls in release builds (trig 1.4x faster), with the same bits in every mode.
+- Calls of C functions with `str` parameters copy each text once (`fledge run`: 23 -> 9 ns a call); `link` of a
+  library in a usual place no longer runs pkg-config (70 ms less start-up).
+- image: PNG is read with the system's zlib (2x faster), JPEG decoding uses NEON on ARM64 (1.3x faster), and PNG is
+  written by Fledge's own encoder, 5 times as fast as before. **PNG files are larger**: by 7% for a
+  4000 x 3000 picture with noise (29.8 MB instead of 27.8), by 32% for one with repeated patterns (29.3 instead of
+  22.2), the same kind of trade as the default of Rust's `image` crate.
 - Many smaller gains in the fast backend, the runtime (strings, sorting, hashing) and the interpreter.
 
 ### Platforms
@@ -123,6 +139,18 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Image decoding on Linux x86-64 read the size too early.
 - Many fixes found by the differential fuzzer (JIT, release C, bytecode interpreter must agree) and by the http and
   websocket fuzzers under ASan and UBSan.
+- Programs that send some struct types through `spawn`, channels or a `mutex` no longer end with a false FDG1009 in
+  `run` and `build`: the runtime read the layout of the type past its end.
+- An f32 `const` rounds after each operation, as the same expression does at run time: `16777216.0+1.0+1.0` is
+  16777216.0 in both.
+- `encoding.f64_bits`, `f32_bits`, `f64_le` and the like, and `reflect`, write every NaN with the same bytes; the sign
+  could differ between `run` and `build --release`.
+- Jobs of a `graph` that change an array under another name (`let w = [pos]`, a function that returns its argument)
+  run in order with the other jobs that use it; a job that uses a global variable is FDG0012.
+- A function value given to another thread (`spawn f()`, `http` and `websocket` handlers, `jobs`) takes a copy of what
+  it captured with it. Before, it used the memory of the function that made it, also after that had returned.
+  A change that the copy would hide is FDG0012: the function changes captured data or a global variable, or the data
+  of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`.
 
 ### Upgrading from 0.5
 
