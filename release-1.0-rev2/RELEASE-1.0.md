@@ -61,7 +61,9 @@
 - [ ] **Program and source size** (bench/LOSSES.md: 100 size rows), with the same rules.
 - [ ] **Full Metal**: Objective-C interop on x86-64 macOS too, automatic ownership (no manual retain/release),
       selector calls as fast as Objective-C.
-- [ ] **All AIVERSE shaders**: 1040/1040 blocks (f16, ray queries, mesh shaders).
+- [ ] **All AIVERSE shaders**: 1040/1040 blocks (f16, ray queries, mesh shaders; also automatic mip level, arrays in
+      uniform and storage structs, fragment depth, gradients and bias, texture tables, pointers in buffers, GPU-encoded
+      draws). On 19 Dec about 847 are covered.
 
 ## Explicitly after 1.0
 

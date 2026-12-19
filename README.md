@@ -352,6 +352,8 @@ runtime, C's are the smallest (33 KB); Swift's (50 to 58 KB) and Fledge's (51 to
 C# (2,164) and Fledge (2,174) are within 3% of each other; Swift, Go, Java, Rust and Zig need more. The build time of minidb: Fledge checks and builds faster
 than all of them; Go's optimised build (527 ms) is close, and Rust and Go are faster after a change in one file.
 
+[Rattle](https://github.com/anthropics/rattle) takes ordinary Rust files, so its tokens and lines for these programs would equal Rust's; not compiled with Rattle yet (`bench/rattle`).
+
 Ten small programs do not describe a language; treat these numbers as a first look.
 
 ## Fledge vs Zero
