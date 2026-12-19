@@ -116,14 +116,19 @@ int32_t fdg_window_text(unsigned char *px, int32_t w, int32_t h, int32_t x, int3
 }
 
 // ---- windows ----
-typedef struct {
+/* The record of a window stays (about 100 bytes) when the window is closed, so that a closed window can still
+   be asked safely, whoever has its pointer; all records are in a list. What is large, the keys, is freed. */
+typedef struct fdg_window_t {
+    struct fdg_window_t *next;
     void *win, *ren, *tex;
     int32_t w, h, closed, mx, my, wheel, gpu, resized;
     void *metal_view;
     uint32_t buttons, clicked;
-    unsigned char down[512], pressed[512];
+    unsigned char *down, *pressed;  // 512 keys each in one block; fdg_window_no_keys once closed
     double last;
 } fdg_window_t;
+static unsigned char fdg_window_no_keys[512];
+static fdg_window_t *fdg_window_all;
 
 typedef struct {
     int (*Init)(uint32_t);
@@ -219,14 +224,30 @@ static int fdg_window_load(void) {
 // the runtime's checks of capabilities (spec/permissions.md); each stops the program when it is not allowed
 void tn_cap_need(int32_t kind, const char *what);
 
+static fdg_window_t *fdg_window_new(int32_t w, int32_t h) {
+    fdg_window_t *x = calloc(1, sizeof *x);
+    unsigned char *keys = calloc(2, 512);
+    if (!x || !keys) { free(x); free(keys); strcpy(fdg_window_err, "out of memory"); return 0; }
+    x->w = w; x->h = h; x->last = fdg_window_now();
+    x->down = keys; x->pressed = keys + 512;
+    return x;
+}
+static void fdg_window_drop(fdg_window_t *x) { free(x->down); free(x); }  // one that did not open
+static fdg_window_t *fdg_window_keep(fdg_window_t *x) {
+    x->next = __atomic_load_n(&fdg_window_all, __ATOMIC_RELAXED);
+    while (!__atomic_compare_exchange_n(&fdg_window_all, &x->next, x, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {}
+    fdg_window_err[0] = 0;
+    return x;
+}
+
 // A window of w x h pixels, or an offscreen one (real false). NULL when it cannot open, see fdg_window_error.
 void *fdg_window_open(const char *title, int32_t w, int32_t h, _Bool real) {
     if (w <= 0 || h <= 0) { strcpy(fdg_window_err, "width and height must be above 0"); return 0; }
-    fdg_window_t *x = calloc(1, sizeof *x);
-    x->w = w; x->h = h; x->last = fdg_window_now();
-    if (!real) { fdg_window_err[0] = 0; return x; }
+    fdg_window_t *x = fdg_window_new(w, h);
+    if (!x) return 0;
+    if (!real) return fdg_window_keep(x);
     tn_cap_need('d', "open a window");
-    if (!fdg_window_load()) { free(x); return 0; }
+    if (!fdg_window_load()) { fdg_window_drop(x); return 0; }
     // centred (0x2FFF0000), shown (0x4) and resizable (0x20); the picture scales with the window
     x->win = fdg_window_sdl.CreateWindow(title, 0x2FFF0000, 0x2FFF0000, w, h, 0x4 | 0x20);
     if (x->win) x->ren = fdg_window_sdl.CreateRenderer(x->win, -1, 0x2 | 0x4); // accelerated, vsync
@@ -238,12 +259,11 @@ void *fdg_window_open(const char *title, int32_t w, int32_t h, _Bool real) {
         strncat(fdg_window_err, fdg_window_sdl.GetError(), 200);
         if (x->ren) fdg_window_sdl.DestroyRenderer(x->ren);
         if (x->win) fdg_window_sdl.DestroyWindow(x->win);
-        free(x);
+        fdg_window_drop(x);
         return 0;
     }
     fdg_window_sdl.RenderSetLogicalSize(x->ren, w, h);
-    fdg_window_err[0] = 0;
-    return x;
+    return fdg_window_keep(x);
 }
 
 // A window for a GPU API (Vulkan, Metal): no renderer of SDL, its pixels are not shown; resizable; hidden when
@@ -251,12 +271,13 @@ void *fdg_window_open(const char *title, int32_t w, int32_t h, _Bool real) {
 void *fdg_window_open_gpu(const char *title, int32_t w, int32_t h, _Bool hidden) {
     if (w <= 0 || h <= 0) { strcpy(fdg_window_err, "width and height must be above 0"); return 0; }
     if (!fdg_window_load()) return 0;
-    fdg_window_t *x = calloc(1, sizeof *x);
-    x->w = w; x->h = h; x->last = fdg_window_now(); x->gpu = 1;
+    fdg_window_t *x = fdg_window_new(w, h);
+    if (!x) return 0;
+    x->gpu = 1;
     uint32_t flags = 0x20 | (hidden ? 0x8 : 0x4); // resizable, hidden or shown
 #ifdef __APPLE__
     flags |= 0x20000000; // SDL_WINDOW_METAL
-    if (!fdg_window_sdl.Metal_CreateView) { strcpy(fdg_window_err, "SDL2 is older than 2.0.12: no SDL_Metal_CreateView"); free(x); return 0; }
+    if (!fdg_window_sdl.Metal_CreateView) { strcpy(fdg_window_err, "SDL2 is older than 2.0.12: no SDL_Metal_CreateView"); fdg_window_drop(x); return 0; }
 #endif
     x->win = fdg_window_sdl.CreateWindow(title, 0x2FFF0000, 0x2FFF0000, w, h, flags);
 #ifdef __APPLE__
@@ -268,11 +289,10 @@ void *fdg_window_open_gpu(const char *title, int32_t w, int32_t h, _Bool hidden)
     if (!x->win) {
         strcpy(fdg_window_err, "SDL2 cannot open a window: ");
         strncat(fdg_window_err, fdg_window_sdl.GetError(), 200);
-        free(x);
+        fdg_window_drop(x);
         return 0;
     }
-    fdg_window_err[0] = 0;
-    return x;
+    return fdg_window_keep(x);
 }
 
 // Native handles of a GPU window for a Vulkan surface. what 0: the kind, 1 "metal" (CAMetalLayer), 2 "xlib",
@@ -352,7 +372,8 @@ _Bool fdg_window_button(fdg_window_t *x, int32_t b, int32_t what) {
 int64_t fdg_window_bytes(fdg_window_t *x) { return (int64_t)x->w * x->h * 4; }
 // Shows the pixels (fdg_window_bytes of them), reads input, and waits for the next frame (vsync, or 1/60 s). False once the window is closed.
 _Bool fdg_window_frame(fdg_window_t *x, const unsigned char *px) {
-    memset(x->pressed, 0, sizeof x->pressed);
+    if (x->closed == 2) return 0;
+    memset(x->pressed, 0, 512);
     x->clicked = 0;
     x->wheel = 0;
     x->resized = 0;
@@ -411,16 +432,20 @@ void fdg_window_close(fdg_window_t *x) {
         fdg_window_sdl.DestroyWindow(x->win);
         x->win = 0;
     }
+    free(x->down);
+    x->down = x->pressed = fdg_window_no_keys;
+    x->buttons = x->clicked = 0;
     x->closed = 2;
 }
 // For tests of input offscreen: key k goes down (1) or up (0); a button the same; and the mouse moves.
 void fdg_window_feed_key(fdg_window_t *x, const char *k, _Bool down) {
     int c = fdg_window_scancode(k);
-    if (c < 0) return;
+    if (c < 0 || x->closed == 2) return;
     if (down && !x->down[c]) x->pressed[c] = 1;
     x->down[c] = down;
 }
 void fdg_window_feed_mouse(fdg_window_t *x, int32_t mx, int32_t my, int32_t button, _Bool down) {
+    if (x->closed == 2) return;
     x->mx = mx; x->my = my;
     if (button >= 1 && button < 32) {
         if (down) { x->buttons |= 1u << button; x->clicked |= 1u << button; }

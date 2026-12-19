@@ -108,6 +108,32 @@ test "input offscreen: keys, mouse, and frames" {
 	assert !window.frame(w)
 }
 
+struct Screen {
+	w: window.Window
+}
+
+test "a closed window has no input, under every name" {
+	for i in 0..1000 {
+		let w = window.offscreen(4, 4)?
+		let same = w
+		let screen = Screen { w: w }
+		let list = copy([w])
+		window.send_key(w, "a", true)
+		window.close(w)
+		window.close(same)
+		window.close(list[0])
+		for c in [w, same, screen.w, list[0]] {
+			window.send_key(c, "a", true)
+			window.send_mouse(c, 3, 2, 1, true)
+			assert !window.down(c, "a")&&!window.pressed(c, "a")&&window.mouse_x(c)==0&&!window.clicked(c, 1)
+			assert !window.frame(c)&&!window.resized(c)
+			assert window.pixel_width(c)==4&&window.native(c).kind==""
+		}
+		window.rect(screen.w, 0, 0, 4, 4, 0xFFFFFF)
+		assert at(w, 3, 3)==0xFFFFFF&&w.width==4
+	}
+}
+
 test "an offscreen window has no native surface; its pixel size is its size" {
 	let w = window.offscreen(8, 6)?
 	let n = window.native(w)
