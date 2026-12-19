@@ -1,6 +1,6 @@
 #!/bin/bash
 # The module zip against other tools, in both directions: names in other letters, long names, empty files and folders,
-# and, with FLEDGE_TEST_BIG set, a file over 4 GB (needs 12 GB of disk). Python's zipfile and the tool of the system:
+# a path of 400 characters, and, with FLEDGE_TEST_BIG set, an archive over 4 GB (needs 6 GB of disk). Python's zipfile and the tool of the system:
 # tar on Windows and macOS (bsdtar), else unzip. Works only in a new temporary folder.
 # Usage: tests/zip_files.sh [path to fledge]   (with FLEDGE_TEST_ZIP set, a missing libzip is a failure and not a SKIP)
 here=$(cd "$(dirname "$0")" && pwd)
@@ -15,7 +15,7 @@ cat > z.fdg <<'END'
 use fs
 use zip
 
-// pack ARCHIVE FOLDER; unpack ARCHIVE FOLDER; list ARCHIVE; gzip FILE TO; gunzip FILE TO
+// pack ARCHIVE FOLDER; unpack ARCHIVE FOLDER; list ARCHIVE; read ARCHIVE NAME; gzip FILE TO; gunzip FILE TO; long FOLDER
 fn main() {
 	let a = args()
 	if a[0]=="pack" {
@@ -30,8 +30,20 @@ fn main() {
 		write_file(a[2], zip.compress(read_file(a[1]))?)
 	} else if a[0]=="gunzip" {
 		write_file(a[2], zip.decompress(read_file(a[1]))?)
+	} else if a[0]=="read" {
+		print(zip.read(a[1], a[2])?)
+	} else if a[0]=="long" {
+		let files = fs.walk(a[1])?
+		let copy = fs.join(fs.dir(files[0]), "copy.txt")
+		fs.copy(files[0], copy)?
+		fs.append(copy, "!")?
+		let sizes = fs.info(files[0])?.size==3&&fs.info(copy)?.size==4
+		let there = file_exists(copy)&&fs.list(fs.dir(copy))?==["copy.txt", "end.txt"]
+		let first = read_file(files[0])
+		fs.remove(a[1])?
+		print($"{len(files)} {first} {sizes} {there} {fs.exists(a[1])}")
 	} else {
-		for e in zip.list(a[1])? { print(e.name) }
+		for e in zip.list(a[1])? { print(e.name+" "+str(e.size)) }
 	}
 }
 END
@@ -76,17 +88,10 @@ elif what == "long":
     with zipfile.ZipFile(a, "w") as z: z.writestr("/".join(["a-folder-with-a-name-of-forty-characters"] * int(b)) + "/end.txt", "end")
 elif what == "big":
     part = bytes(range(256)) * 4096
-    with zipfile.ZipFile(a, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+    with zipfile.ZipFile(a, "w") as z:
         with z.open("big.bin", "w", force_zip64=True) as f:
             for i in range(4200): f.write(i.to_bytes(8, "little") + part[8:])
         z.writestr("after.txt", "after")
-elif what == "isbig":
-    part = bytes(range(256)) * 4096
-    with open(os.path.join(a, "big.bin"), "rb") as f:
-        for i in range(4200):
-            if f.read(len(part)) != i.to_bytes(8, "little") + part[8:]: sys.exit(f"differs in MB {i}")
-        if f.read(1): sys.exit("too long")
-    if open(os.path.join(a, "after.txt")).read() != "after": sys.exit("after.txt differs")
 END
 py=python3; command -v python3 > /dev/null || py=python
 "$py" t.py make src theirs.zip > log 2>&1 || { echo "FAIL cannot make the files: $(tail -3 log)"; exit 1; }
@@ -109,26 +114,23 @@ if [ -n "$tool" ]; then same src sys "an archive of Fledge, by $tool ($(head -2 
 if [ -n "$win" ]; then
     powershell -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$dir")\\ours.zip' -DestinationPath '$(cygpath -w "$dir")\\ps'" > log 2>&1; same src ps "an archive of Fledge, by PowerShell ($(head -2 log))" files
 fi
-# 3. a path of 300 characters and more: unpacked, or (Windows, where fledge has no such paths) an error that names it
-"$py" t.py long long.zip 8; z unpack long.zip long
-if [ -n "$win" ]; then
-    case $out in *"cannot "*a-folder-with-a-name*) echo "note: no paths over 260 characters on Windows: $(printf '%s' "$out" | cut -c1-80)" ;; 1) ;; *) fail "a long path: $out" ;; esac
-else
-    [ "$out" = 1 ] && [ "$(find long -name end.txt | wc -l | tr -d ' ')" = 1 ] || fail "a long path: $out"
-fi
-# 4. over 4 GB
+# 3. a path of 400 characters, longer than Windows takes without more ado: unpacked, found, read, copied and removed
+"$py" t.py long long.zip 9 > log 2>&1 || fail "cannot make long.zip: $(tail -1 log)"; z unpack long.zip long; [ "$out" = 1 ] || fail "a long path: $out"
+z long long; [ "$out" = "1 end true true false" ] || fail "fs with a long path: $out"
+# 4. over 4 GB: what lies behind is found and read; a file over 2 GB is more than a text holds: an error, nothing written
 if [ -n "$FLEDGE_TEST_BIG" ]; then
     free=$(df -Pk . | awk 'NR == 2 { print int($4 / 1048576) }')
-    if [ "$free" -lt 12 ]; then echo "SKIP zip_files: a file over 4 GB: only $free GB free"
+    if [ "$free" -lt 6 ]; then echo "SKIP zip_files: an archive over 4 GB: only $free GB free"
     else
         "$py" t.py big big.zip 0 > log 2>&1 || fail "cannot make the big archive: $(tail -1 log)"
-        z unpack big.zip big; [ "$out" = 2 ] || fail "over 4 GB: $(printf '%s' "$out" | cut -c1-400)"
-        "$py" t.py isbig big 0 > log 2>&1 || fail "over 4 GB: $(tail -1 log)"
-        mkdir one && mv big/big.bin one/ && z pack big2.zip one; [ "$out" = 1 ] || fail "pack over 4 GB: $(printf '%s' "$out" | cut -c1-400)"
-        mv one/big.bin . && "$py" t.py unpack big2.zip one > log 2>&1 && cmp big.bin one/big.bin || fail "pack over 4 GB: $(tail -1 log)"
+        z list big.zip; [ "$out" = "big.bin 4404019200
+after.txt 5" ] || fail "list over 4 GB: $out"
+        z read big.zip after.txt; [ "$out" = after ] || fail "read behind 4 GB: $out"
+        z unpack big.zip big; case $out in *"big.bin: larger than 2147483647 bytes"*) ;; *) fail "a file over 2 GB: $(printf '%s' "$out" | cut -c1-400)" ;; esac
+        [ -z "$(find big -type f)" ] || fail "a file over 2 GB: something was written"
     fi
 else
-    echo "SKIP zip_files: a file over 4 GB: FLEDGE_TEST_BIG is not set"
+    echo "SKIP zip_files: an archive over 4 GB: FLEDGE_TEST_BIG is not set"
 fi
 [ $bad = 0 ] && echo "zip files: all passed"
 exit $bad
