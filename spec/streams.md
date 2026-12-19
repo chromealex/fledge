@@ -41,6 +41,25 @@ fn main() {
   calls `stop(q)` once when it ends: after the last item, `break`, `return` or a `?` that leaves the function.
   A variable, field or array item (`for r in q`) is yours: the loop never calls `stop`, so after a `break` the next
   loop or `next(q)` goes on with the item that follows. Call `stop(q)` yourself if you leave it early.
+- A function call always counts as made by the loop, also when the function returns a stream that exists already:
+
+```
+use fs
+
+struct Job { input: fs.Lines }
+
+fn input(j: Job) -> fs.Lines { return j.input }
+
+fn main() {
+	write_file("in.txt", "head\nrow 1\nrow 2\n")
+	let j = Job { input: fs.lines("in.txt")? }
+	for line in j.input { break }        // a field: stays open, "head" is read
+	for line in input(j) { break }       // a call: the loop stops it after "row 1"
+	print(fs.next(j.input)??"closed")    // closed
+}
+```
+
+Loop over the field or a variable (`let q = input(j)`) to keep it open.
 - The program's end by a runtime error calls no `stop`.
 - **Errors.** `next` returns a `T?`, so an error looks like the end; the streams of the standard library keep it in
   `q.err`. To see it, name the value: `let q = ...`, loop, then check `q.err`. A `next` that returns a `T!` is FDG0006.
