@@ -87,6 +87,7 @@ if [ "$(uname)" = Darwin ] && xcrun --sdk iphonesimulator --show-sdk-path >/dev/
 		got=$(xcrun simctl spawn "$FLEDGE_SIM" "$tmp/host-sim" 2>&1)
 		[ "$got" = "$want" ] && echo "ran the iOS library in the simulator" || fail "ios library in the simulator: $got"
 	fi
+	[ -n "$FLEDGE_SIM" ] || echo "SKIP mobile_lib runs on iOS: no simulator given (FLEDGE_SIM)"
 	# Swift: `import geo` through the module map
 	printf 'import geo\nlet g = "swift".withCString { String(cString: greet(fl_cstr($0)).ptr) }\nprint(add(2, 3), g)\n' >"$tmp/main.swift"
 	if xcrun -sdk iphonesimulator swiftc -target $arch-apple-ios13.0-simulator -I "$s/Headers" "$tmp/main.swift" "$s/libgeo.a" -o "$tmp/swift-sim" 2>"$tmp/err"; then
@@ -105,7 +106,7 @@ fi
 
 # ---- Android: .so per ABI with JNI functions and the Java class
 out=$("$fledge" build --target android --lib shared --jni com.example.Geo "$tmp/geo.fdg" -o "$tmp/android" 2>&1)
-if [[ "$out" == *"no Android NDK"* ]]; then
+if [[ "$out" == *"no Android NDK found"* && -z "$ANDROID_NDK_HOME" ]]; then
 	echo "SKIP mobile_lib android: no Android NDK (ANDROID_NDK_HOME)"
 else
 	[[ "$out" == *'"ok":true'* ]] || fail "android: $(head -c 600 <<<"$out")"
@@ -125,6 +126,7 @@ else
 	grep -q 'public static native int add(int a, int b);' "$j" || fail "Geo.java: $(cat "$j")"
 	grep -q 'public static native void scale(float\[\] xs, float k);' "$j" || fail "Geo.java scale: $(grep scale "$j")"
 	grep -q 'public static native String greet(String name);' "$j" || fail "Geo.java greet"
+	command -v javac >/dev/null || echo "SKIP mobile_lib Geo.java: no javac"
 	command -v javac >/dev/null && { javac -d "$tmp/classes" "$j" 2>"$tmp/err" || fail "javac Geo.java: $(cat "$tmp/err")"; }
 	n=$((n + 1))
 	# a C host on the device, next to the library
@@ -138,12 +140,14 @@ else
 		got=$(adb shell "cd /data/local/tmp && chmod 755 host-android && LD_LIBRARY_PATH=. ./host-android" 2>&1 | tr -d '\r')
 		adb shell rm -f /data/local/tmp/libgeo.so /data/local/tmp/host-android >/dev/null 2>&1
 		[ "$got" = "$want" ] && echo "ran the Android library on $abi" || fail "android library on $abi: $got"
+	else
+		echo "SKIP mobile_lib runs on Android: FLEDGE_ADB=1 is not set, or adb sees no device"
 	fi
 fi
 
 # ---- the browser: a module whose exports JavaScript calls
 out=$("$fledge" build --target wasm32-browser --lib shared "$tmp/geo.fdg" -o "$tmp/web/geo.wasm" 2>&1)
-if [[ "$out" == *"no wasi-sdk"* ]]; then
+if [[ "$out" == *"no wasi-sdk found"* && -z "$WASI_SDK_PATH" ]]; then
 	echo "SKIP mobile_lib web: no wasi-sdk"
 else
 	[[ "$out" == *'"ok":true'* ]] || fail "web: $(head -c 600 <<<"$out")"
@@ -161,6 +165,8 @@ console.log(`error: ${g.error() ? "yes" : "no"}`);
 EOF
 		got=$(cd "$tmp/web" && node t.mjs 2>&1)
 		[ "$got" = "$want" ] && echo "ran the web library in node" || fail "web library in node: $got"
+	elif [ -f "$tmp/web/geo.mjs" ]; then
+		echo "SKIP mobile_lib web run: no node"
 	fi
 fi
 
