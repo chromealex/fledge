@@ -1,0 +1,59 @@
+// file b
+struct R {
+	y: str
+	x: int
+}
+
+enum K {
+	One
+	Two(str)
+}
+
+interface Named {
+	fn name(s: Self) -> str
+}
+
+impl Named for R {
+	fn name(r: R) -> str {
+		return "b-R"+str(r.x)
+	}
+}
+
+impl Named for K {
+	fn name(k: K) -> str {
+		return "b-K"
+	}
+}
+
+fn +(p: R, q: R) -> R {
+	return made(p.x-q.x)
+}
+
+fn ==(p: R, q: R) -> bool {
+	return p.x%7 == q.x%7
+}
+
+fn <(p: R, q: R) -> bool {
+	return p.x>q.x
+}
+
+fn [](r: R, i: int) -> int {
+	return r.x*7+i
+}
+
+fn made(x: int) -> R {
+	return R { y: "t", x: x }
+}
+
+fn tell[T: Named](n: T) -> str {
+	return "b:"+name(n)
+}
+
+struct Box[T] {
+	r: R
+	v: T
+}
+
+fn box[T](v: T) -> Box[T] {
+	return Box { r: made(7), v: v }
+}

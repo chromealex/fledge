@@ -4,9 +4,9 @@
 
 | Call | Result |
 |---|---|
-| `json.read(T, text)` | `T!`: a `T` from JSON text; T is a struct, array, map, number, str, bool, enum, `T?` or `json.Value` |
+| `json.read(T, text)` | `T!`: a `T` from JSON text; T is a struct (also `Box[int]`), array, map, number, str, bool, enum or `json.Value`; a `T?` only inside of these |
 | `json.parse(text)` | `Value!`: the value of the text |
-| `json.write(x)` | x as JSON in one line, without spaces; x of any type that `read` takes |
+| `json.write(x)` | x as JSON in one line, without spaces; x of any type that `read` takes, or a `T?` |
 | `json.pretty(x)` | the same with two spaces of indent, one item per line |
 | `json.get(v, key)` | the value under `key` of an object, else `Null` |
 | `json.at(v, i)` | item `i` of an array, else `Null` |

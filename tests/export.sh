@@ -182,6 +182,9 @@ err '@export fn f() {\n}\n' 'build --release --lib static --prefix fl_x' '--pref
 err '@export fn f() {\n}\n' 'build --release --prefix g_' '--prefix and --asan work only with build --lib'
 err '@c struct Q {\n\tname: str\n}\n' check '"code":"FDG0019","message":"a @c struct is laid out as in C, but field `name` of struct Q is str'
 err 'struct In {\n\tn: int\n}\nfn bump(i: In) {\n\ti.n = 2\n}\n@c struct Q {\n\ti: In\n}\n' check 'field `i` of struct Q is In (a struct whose fields are changed somewhere is no value)'
+printf '@c struct Q {\n\tx: int\n}\n@export fn one(q: Q) -> int {\n\treturn q.x\n}\n' > qa.fdg
+printf '@c struct Q {\n\ty: f64\n}\n@export fn two(q: Q) -> int {\n\treturn 2\n}\n' > qb.fdg
+err 'use qa\nuse qb\nfn main() {\n}\n' check 'exported functions use two types named `Q`, of two files'
 err '@c fn f() {\n}\n' check '@c stands before a struct'
 err '@c(x) struct Q {\n\tn: int\n}\n' check '@c stands before a struct, without arguments'
 err '@export fn f() {\n}\n' 'build --release --lib dll' '--lib takes static or shared'

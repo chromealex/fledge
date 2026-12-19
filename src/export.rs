@@ -132,6 +132,20 @@ pub fn check(p: &Prog) -> Vec<Diag> {
             errs.push(e(format!("the result cannot cross to C: {m}")));
         }
     }
+    // C has one set of names for the types of all files
+    let (mut ss, mut es) = (vec![false; p.structs.len()], vec![false; p.enums.len()]);
+    for (f, _) in exports(p) {
+        let f = &p.funcs[f];
+        f.locals[..f.nparams].iter().chain([&f.ret_ty]).for_each(|t| crate::values::reach(p, t, &mut ss, &mut es));
+    }
+    let ss = p.structs.iter().zip(ss).filter(|s| s.1).map(|s| (&s.0.name, s.0.sp));
+    let es = p.enums.iter().zip(es).filter(|e| e.1 && !e.0.name.contains(['?', '!'])).map(|e| (&e.0.name, e.0.sp));
+    let mut seen = std::collections::HashSet::new();
+    for (n, sp) in ss.chain(es).map(|t| (plain_name(t.0), t.1)) {
+        if !seen.insert(n.clone()) {
+            errs.push(Diag::new("FDG0019", sp, format!("exported functions use two types named `{n}`, of two files; C has one name for both: rename one of them")));
+        }
+    }
     errs
 }
 
