@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [6c2629e36a09f653fafe8add365e9a420aeb7ece, f1dc1d3f1d59f9688a1b2c3c9512dafadc22cf15]
+        ref: [6c2629e36a09f653fafe8add365e9a420aeb7ece, 0275a0d1ea2cda03097306ebb09c61f47ff73bf8]
     defaults: {run: {shell: bash}}
     steps:
       - uses: actions/checkout@v4
@@ -18,7 +18,7 @@ jobs:
           cargo build --release
       - run: |
           libs="-lm -lpthread -lws2_32 -luserenv -lntdll -lbcrypt -lsynchronization -ladvapi32 -lshell32"
-          cc -g -O2 -Wno-unused-parameter -Iinclude tests/embed/script.c target/release/libfledge.a $libs -o script.exe || exit 1
+          cc -g -O2 '-Dalarm(s)=(void)(s)' -Wno-unused-parameter -Iinclude tests/embed/script.c target/release/libfledge.a $libs -o script.exe || exit 1
           for jit in 0 1; do
               bad=0
               sed "s/^machine code: .*/machine code: $jit/" tests/embed/script.out | tr -d '\r' > want.txt
