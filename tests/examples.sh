@@ -8,6 +8,7 @@ fledge=${1:-target/release/fledge}
 skip() {
     case "$1" in
     tools/vk_head.fdg) echo "the start of std/vk.fdg, tools/vkgen.py writes the rest" ;;
+    tools/site/examples/7_compile_error.fdg) echo "shows a compile error and its fix on /play" ;;
     bench/embed/game.fdg) echo "calls functions that its host program registers" ;;
     esac
 }

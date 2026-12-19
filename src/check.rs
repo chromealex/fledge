@@ -799,16 +799,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         let e = global::order(p);
         c.errs.extend(e);
     }
-    // what parallel code changes, once all functions have types
-    if c.errs.is_empty() {
-        c.errs.extend(conc::races(p));
-    }
-    crate::modules::phase("races", &mut t);
-    // what each job may change, for the runtime that orders jobs (src/conc.rs)
-    if c.errs.is_empty() {
-        conc::jobs(p);
-    }
-    // the enums of all `T?` and `T!E`
+    // the enums of all `T?` and `T!E`; the checks below look into their values
     for i in mine..c.wraps.len() {
         let w = c.wraps[i].clone().unwrap();
         let (names, tys): ([&str; 2], [Vec<Ty>; 2]) = match &w.err {
@@ -818,6 +809,15 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         let sp = Span::default();
         let variants = names.iter().zip(tys).map(|(n, tys)| Variant { name: n.to_string(), sp, args: vec![], at: Layout::new(&tys, 4), vat: Layout::default(), tys }).collect();
         p.enums.push(Enum { name: c.enums[i].0.clone(), sp, variants, names: names.join(" "), value: false, vat: Layout::default() });
+    }
+    // what parallel code changes, once all functions have types
+    if c.errs.is_empty() {
+        c.errs.extend(conc::races(p));
+    }
+    crate::modules::phase("races", &mut t);
+    // what each job may change, for the runtime that orders jobs (src/conc.rs)
+    if c.errs.is_empty() {
+        conc::jobs(p);
     }
     if c.errs.is_empty() {
         c.errs.extend(shared::races(p));
@@ -1059,8 +1059,7 @@ impl<'a> Checker<'a> {
         let file = &self.files.all[self.files.at(sp.s)];
         let path = std::path::Path::new(&file.shown);
         let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
-        let dir = std::fs::canonicalize(dir).map_or_else(|_| dir.to_string_lossy().into_owned(), |d| d.to_string_lossy().into_owned());
-        let dir = dir.strip_prefix(r"\\?\").map(String::from).unwrap_or(dir);
+        let dir = std::fs::canonicalize(dir).map_or_else(|_| dir.to_string_lossy().into_owned(), crate::modules::plain_path);
         let stem = path.file_stem().map_or("main".into(), |s| s.to_string_lossy().into_owned());
         let at = format!("{kind}{dir}/__snapshots__/{stem}.snap");
         args.push(made(EK::Str(at), sp, Ty::Str));

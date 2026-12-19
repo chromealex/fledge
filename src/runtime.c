@@ -59,6 +59,10 @@ struct rlimit { unsigned long long rlim_cur, rlim_max; };
 #define RLIM_INFINITY (~0ULL)
 static inline int getrlimit(int r, struct rlimit *l) { (void)r; (void)l; return -1; }
 #define sigjmp_buf jmp_buf
+#ifndef _REENTRANT // one thread: the libc of Rust (tools/play) has no locks for files
+#define flockfile(f) ((void)(f))
+#define funlockfile(f) ((void)(f))
+#endif
 #define sigsetjmp(b, mask) setjmp(b)
 #define siglongjmp longjmp
 #else
@@ -99,7 +103,99 @@ static inline __attribute__((always_inline, unused)) float tn_max_f32(float x, f
 // setjmp that does not unwind: longjmp then works across JIT code, which has no unwind tables, and from the
 // exception handler.
 #undef setjmp
+#if defined(__x86_64__)
+// Own code, since longjmp of the C library ends a process that has Control Flow Guard (.NET has) when the target is in
+// a library without its tables, as ours are: STATUS_STACK_BUFFER_OVERRUN. The same record as _JUMP_BUFFER; its first
+// field, unused without unwinding, holds the shadow stack pointer (0: the thread has none), and longjmp drops what is above it.
+#undef longjmp
+#ifdef __clang__
+#define TN_JMP_FN static __attribute__((naked, noinline, unused))
+#else
+#define TN_JMP_FN static __attribute__((naked, noinline, noipa, unused))
+#endif
+TN_JMP_FN __attribute__((returns_twice)) int tn_setjmp(jmp_buf b) {
+    __asm__("xorl %edx, %edx\n\t"
+            ".byte 0xf3, 0x48, 0x0f, 0x1e, 0xca\n\t" // rdsspq %rdx; does nothing on a processor without shadow stacks
+            "movq %rdx, (%rcx)\n\t"
+            "movq %rbx, 8(%rcx)\n\t"
+            "leaq 8(%rsp), %rdx\n\t" // rsp after the return
+            "movq %rdx, 16(%rcx)\n\t"
+            "movq %rbp, 24(%rcx)\n\t"
+            "movq %rsi, 32(%rcx)\n\t"
+            "movq %rdi, 40(%rcx)\n\t"
+            "movq %r12, 48(%rcx)\n\t"
+            "movq %r13, 56(%rcx)\n\t"
+            "movq %r14, 64(%rcx)\n\t"
+            "movq %r15, 72(%rcx)\n\t"
+            "movq (%rsp), %rdx\n\t"
+            "movq %rdx, 80(%rcx)\n\t"
+            "stmxcsr 88(%rcx)\n\t"
+            "fnstcw 92(%rcx)\n\t"
+            "movups %xmm6, 96(%rcx)\n\t"
+            "movups %xmm7, 112(%rcx)\n\t"
+            "movups %xmm8, 128(%rcx)\n\t"
+            "movups %xmm9, 144(%rcx)\n\t"
+            "movups %xmm10, 160(%rcx)\n\t"
+            "movups %xmm11, 176(%rcx)\n\t"
+            "movups %xmm12, 192(%rcx)\n\t"
+            "movups %xmm13, 208(%rcx)\n\t"
+            "movups %xmm14, 224(%rcx)\n\t"
+            "movups %xmm15, 240(%rcx)\n\t"
+            "xorl %eax, %eax\n\t"
+            "ret");
+}
+TN_JMP_FN __attribute__((noreturn)) void tn_longjmp(jmp_buf b, int v) {
+    __asm__("movl %edx, %eax\n\t"
+            "movq (%rcx), %r8\n\t"
+            "testq %r8, %r8\n\t"
+            "jz 2f\n\t"
+            "xorl %edx, %edx\n\t"
+            ".byte 0xf3, 0x48, 0x0f, 0x1e, 0xca\n\t" // rdsspq %rdx
+            "testq %rdx, %rdx\n\t"
+            "jz 2f\n\t"
+            "addq $8, %r8\n\t" // and the return address of tn_setjmp
+            "subq %rdx, %r8\n\t"
+            "jbe 2f\n\t"
+            "shrq $3, %r8\n"
+            "1:\n\t"
+            "movl $255, %edx\n\t" // incsspq takes at most 255 entries
+            "cmpq %rdx, %r8\n\t"
+            "cmovbq %r8, %rdx\n\t"
+            ".byte 0xf3, 0x48, 0x0f, 0xae, 0xea\n\t" // incsspq %rdx
+            "subq %rdx, %r8\n\t"
+            "jnz 1b\n"
+            "2:\n\t"
+            "movq 8(%rcx), %rbx\n\t"
+            "movq 24(%rcx), %rbp\n\t"
+            "movq 32(%rcx), %rsi\n\t"
+            "movq 40(%rcx), %rdi\n\t"
+            "movq 48(%rcx), %r12\n\t"
+            "movq 56(%rcx), %r13\n\t"
+            "movq 64(%rcx), %r14\n\t"
+            "movq 72(%rcx), %r15\n\t"
+            "ldmxcsr 88(%rcx)\n\t"
+            "fnclex\n\t"
+            "fldcw 92(%rcx)\n\t"
+            "movups 96(%rcx), %xmm6\n\t"
+            "movups 112(%rcx), %xmm7\n\t"
+            "movups 128(%rcx), %xmm8\n\t"
+            "movups 144(%rcx), %xmm9\n\t"
+            "movups 160(%rcx), %xmm10\n\t"
+            "movups 176(%rcx), %xmm11\n\t"
+            "movups 192(%rcx), %xmm12\n\t"
+            "movups 208(%rcx), %xmm13\n\t"
+            "movups 224(%rcx), %xmm14\n\t"
+            "movups 240(%rcx), %xmm15\n\t"
+            "movq 80(%rcx), %rdx\n\t"
+            "movq 16(%rcx), %rsp\n\t"
+            "jmpq *%rdx");
+}
+_Static_assert(sizeof(jmp_buf) >= 256, "tn_setjmp writes 256 bytes");
+#define setjmp(b) tn_setjmp(b)
+#define longjmp(b, v) tn_longjmp((b), (v))
+#else
 #define setjmp(b) _setjmp((b), NULL)
+#endif
 #define sigjmp_buf jmp_buf
 #define sigsetjmp(b, mask) setjmp(b)
 #define siglongjmp longjmp
@@ -6737,6 +6833,7 @@ static int tn_foreign(const void *p) {
     return 0;
 }
 
+#ifndef __wasi__ // the playground has no embed.rs: no signals, no second stack
 // Machine code of an embedded program stops with an illegal instruction at the places in its trap table; the
 // handler turns them into runtime errors as tn_init's does, and leaves other ones to the handler of the host.
 #ifdef _WIN32
@@ -6890,4 +6987,5 @@ TN void tn_co_free(tn_co *c) {
     free(c->views);
     free(c);
 }
+#endif // __wasi__
 #endif

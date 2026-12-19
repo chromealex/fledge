@@ -17,6 +17,9 @@ import csv, html, json, os, platform, re, shutil, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
+sys.path.insert(0, os.path.join(ROOT, "bench"))
+import builds  # noqa: E402
+import native  # noqa: E402
 UP = os.path.join(HERE, "upstream")
 PUB = os.path.join(UP, "repo", "public")
 SRC = os.path.join(UP, "src")
@@ -401,6 +404,7 @@ def launcher():
 
 
 def timed(cmd, n, stdin):
+    native.check_all(cmd)
     with open(stdin, "rb") if stdin else open(os.devnull, "rb") as f:
         r = subprocess.run([LAUNCH, LAUNCH + ".out", *cmd, str(n) if n else "0"], stdin=f, stdout=subprocess.DEVNULL,
                            stderr=subprocess.PIPE)

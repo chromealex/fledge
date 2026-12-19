@@ -19,7 +19,8 @@
 #   UNTUNED_DATA, UNTUNED_CORPORA: see bench/untuned/bench.py.
 #
 # Exit code 0: all steps done, bench/final.json written and the files ready to commit; 1: some steps failed, the others
-# are done; 4: disk full while building; 3: wrong commit or changed sources; 5: the machine is not quiet. Nothing is committed here.
+# are done; 2: wrong arguments, or a tool is
+# missing or an x86-64 program on an ARM64 Mac; 4: disk full while building; 3: wrong commit or changed sources; 5: the machine is not quiet. Nothing is committed here.
 set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd); cd "$root" || exit 1
 # the native programs of Homebrew before x86-64 ones of /usr/local, rustup's compiler before all
@@ -44,7 +45,7 @@ workloads=$(for f in bench/parallel/results/*.json; do basename "$f" .json; done
 programs=$("$py" -c 'import sys; sys.path.insert(0, "bench"); from summary import PROGRAMS, PARALLEL; print(*PROGRAMS, *PARALLEL)')
 untuned="gz-pack gz-unpack png-read png-write jpeg-read jpeg-write json csv regex"
 suites="clbg plb2 kostya hanabi awfy"
-tasks=$(for s in $suites; do (cd "bench/public/$s" && "$py" -I -c 'import sys; s = sys.argv[1]; sys.argv = ["x"]; sys.path[:0] = [".", ".."]; import bench; print(*[f"public:{s}:{t}" for t in bench.TASKS])' "$s"); done | tr ' ' '\n' | grep -v '^public:kostya:bf-mandel$')  # 45 minutes: see its README.md
+tasks=$(for s in $suites; do (cd "bench/public/$s" && "$py" -I -c 'import sys; s = sys.argv[1]; sys.argv = ["x"]; sys.path[:0] = [".", ".."]; import bench; print(*[f"public:{s}:{t}" for t in bench.TASKS])' "$s"); done)
 # first what README.md shows, then the rest
 steps="core scripting $(for w in $workloads; do echo "parallel:$w"; done) $(for p in $programs; do echo "compile:$p"; done) shaders real-shaders
 flagship jobs scale $(for m in $modules; do echo "modules:$m"; done) threads values interfaces generics f32 embed parallel:http $tasks public:techempower $(for u in $untuned; do echo "untuned:$u"; done)"
@@ -91,7 +92,9 @@ measure() {
         scale) table "$py" bench/scale/run.py 10k 100k 1M --runs 3 && merge ;;
         embed) table "$py" bench/embed/run.py 5 && merge ;;
         public:techempower) (cd bench/public/techempower && "$py" -I bench.py measure 3; s=$?; bash tools/pg.sh stop; exit $s) ;;
-        public:*) local suite=${step#*:}; (cd "bench/public/${suite%%:*}" && "$py" -I bench.py measure 5 "${suite#*:}") ;;
+        public:*)  # bf-mandel takes 12 minutes with one run of each
+            local suite=${step#*:} n=5; [ "$step" = public:kostya:bf-mandel ] && n=1
+            (cd "bench/public/${suite%%:*}" && "$py" -I bench.py measure $n "${suite#*:}") ;;
         untuned:*) "$py" bench/untuned/bench.py "${step#*:}" 5 --md="$out/untuned-${step#*:}.md" ;;
     esac
 }
@@ -139,6 +142,7 @@ fi
 
 same_commit
 echo "final: $out (to go on after an interruption: --out $out)"
+"$py" bench/native.py > "$out/tools.md"; e=$?; cat "$out/tools.md"; [ $e = 0 ] || exit 2
 "$py" bench/reproduce.py versions --allow-mismatch > "$out/versions.md"
 "$py" bench/reproduce.py machine > "$out/machine.md"
 done_() { awk -F'\t' -v s="$1" '$1 == s { r = $2 } END { exit r != "ok" }' "$out/steps.tsv" 2>/dev/null; }
@@ -161,7 +165,7 @@ free() { df -k "$1" | awk 'END { print int($4 / 1024 / 1024) }'; }  # GB
 if [ -s "$out/to-build" ]; then
     echo "final: building with $(free "$out") GB free at $out, $(free /) GB on the system's disk"
     set -m  # a process group of its own, so that all of it can be stopped
-    xargs -P "${BUILDS:-4}" -I '{}' ${SLOT:-} bash bench/final.sh "$commit" --out "$out" --build '{}' < "$out/to-build" &
+    xargs -P "${BUILDS:-4}" -I '{}' ${SLOT:-} bash bench/final.sh "$full" --out "$out" --build '{}' < "$out/to-build" &
     builders=$!; set +m
     trap 'kill -TERM -- -$builders 2>/dev/null; exit 130' INT TERM
     low=999
@@ -183,7 +187,7 @@ for s in $steps; do
     want "$s" || continue
     done_ "$s" && continue
     same_commit
-    ${JOB:-} bash bench/final.sh "$commit" --out "$out" --step "$s" 2>> "$out/logs/job.log" || { e=$?; tail -1 "$out/logs/job.log" >&2; exit $e; }
+    ${JOB:-} bash bench/final.sh "$full" --out "$out" --step "$s" 2>> "$out/logs/job.log" || { e=$?; tail -1 "$out/logs/job.log" >&2; exit $e; }
 done
 
 left=; for s in $steps; do want "$s" && ! done_ "$s" && left="$left $s"; done
@@ -210,7 +214,7 @@ with open("bench/final.json", "w", encoding="utf-8", newline="\n") as f:
     f.write(json.dumps(d, indent=1, ensure_ascii=False) + "\n")
 P
 "$py" bench/charts.py && "$py" bench/losses.py > "$out/losses.md" && cat "$out/losses.md" > bench/LOSSES.md || left="$left charts"
-"$py" bench/typed.py --since HEAD > "$out/typed.txt" || left="$left typed-numbers"
+"$py" bench/typed.py --since HEAD --versions > "$out/typed.txt" || left="$left typed-numbers"
 bash tests/bench.sh || left="$left tests/bench.sh"
 awk -F'\t' '{ m += $5 } END { print "final: " m " minutes of measuring so far" }' "$out/steps.tsv"
 [ -s "$out/builds/inside.tsv" ] && echo "final: built during a measurement, $(cut -f1 "$out/builds/inside.tsv" | sort | uniq -c | tr -s ' \n' ' ')($out/builds/inside.tsv)"
