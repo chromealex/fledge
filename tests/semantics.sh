@@ -42,7 +42,7 @@ for f in "$here"/*.fdg; do
         for threads in 1 8; do
             FLEDGE_THREADS=$threads show "$mode" >"$dir/out"
             tr -d '\r' <"$here/$name.out" | cmp -s - "$dir/out" ||
-                fail "$name, $mode, $threads threads: $(tr -d '\r' <"$here/$name.out" | diff - "$dir/out" | head -8)"
+                fail "$name, $mode, $threads threads (- wanted, + got): $(tr -d '\r' <"$here/$name.out" | diff -U0 - "$dir/out" | grep '^[-+][^-+]' | awk '{ n[substr($0, 1, 1)]++ } n[substr($0, 1, 1)] <= 4')"
         done
     done
 done
