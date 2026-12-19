@@ -11,7 +11,7 @@ struct Consts {
 const RCAS_LIMIT = 0.1875
 
 fn rcp_med(a: float) -> float {
-	let b = bitcast_float(u32(0x7ef19fff)-bitcast_u32(a))
+	let b = bitcast_float(0x7ef19fff-bitcast_u32(a))
 	return b*(-b*a+2.0)
 }
 
@@ -36,8 +36,8 @@ fn rcas_filter(src: texture2d, p: ivec2, sharpness: float) -> vec3 {
 }
 
 fn rcas_pixel(src: texture2d, p: uvec2, c: Consts) -> vec4 {
-	var col = rcas_filter(src, ivec2(int(p.x), int(p.y)), bitcast_float(c.con0.x))
-	if c.smp.x==u32(1) {
+	var col = rcas_filter(src, ivec2(p), bitcast_float(c.con0.x))
+	if c.smp.x==1 {
 		col *= col
 	}
 	return vec4(col, 1.0)
@@ -46,12 +46,12 @@ fn rcas_pixel(src: texture2d, p: uvec2, c: Consts) -> vec4 {
 @compute(64)
 fn rcas(@builtin(local_invocation_id) lid: uvec3, @builtin(workgroup_id) gid: uvec3, c: Consts, src: texture2d, dst: image2d) {
 	let a = lid.x
-	var p = uvec2(((a>>u32(1))&u32(7))+(gid.x<<u32(4)), (((a>>u32(3))&u32(6))|(a&u32(1)))+(gid.y<<u32(4)))
-	store(dst, ivec2(int(p.x), int(p.y)), rcas_pixel(src, p, c))
-	p.x += u32(8)
-	store(dst, ivec2(int(p.x), int(p.y)), rcas_pixel(src, p, c))
-	p.y += u32(8)
-	store(dst, ivec2(int(p.x), int(p.y)), rcas_pixel(src, p, c))
-	p.x -= u32(8)
-	store(dst, ivec2(int(p.x), int(p.y)), rcas_pixel(src, p, c))
+	var p = uvec2(((a>>1)&7)+(gid.x<<4), (((a>>3)&6)|(a&1))+(gid.y<<4))
+	store(dst, ivec2(p), rcas_pixel(src, p, c))
+	p.x += 8
+	store(dst, ivec2(p), rcas_pixel(src, p, c))
+	p.y += 8
+	store(dst, ivec2(p), rcas_pixel(src, p, c))
+	p.x -= 8
+	store(dst, ivec2(p), rcas_pixel(src, p, c))
 }

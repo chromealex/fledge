@@ -55,7 +55,9 @@ for f in tests/ok/*.fdg; do
 done
 
 # debuggers
-if command -v lldb >/dev/null && [ "$(uname -s)" = Darwin ]; then
+if [ "$(uname -s)" != Darwin ]; then
+    echo "SKIP lldb tests: macOS only"
+elif command -v lldb >/dev/null; then
     python3 tests/debug/lldb.py "$fledge" "$dir" || bad=1
     python3 tests/debug/lldb.py "$fledge" "$dir" --release || bad=1
     if xcrun -f lldb-dap >/dev/null 2>&1 || command -v lldb-dap >/dev/null; then
@@ -64,12 +66,14 @@ if command -v lldb >/dev/null && [ "$(uname -s)" = Darwin ]; then
         echo "SKIP dap test: no lldb-dap"
     fi
 else
-    echo "SKIP lldb tests: no lldb (macOS)"
+    echo "SKIP lldb tests: no lldb"
 fi
-if command -v gdb >/dev/null && [ "$(uname -s)" = Linux ]; then
+if [ "$(uname -s)" != Linux ]; then
+    echo "SKIP gdb test: Linux only"
+elif command -v gdb >/dev/null; then
     python3 tests/debug/gdb.py "$fledge" "$dir" || bad=1
 else
-    echo "SKIP gdb test: no gdb (Linux)"
+    echo "SKIP gdb test: no gdb"
 fi
 [ $bad = 0 ] && echo "debug tests passed"
 exit $bad

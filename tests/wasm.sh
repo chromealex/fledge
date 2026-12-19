@@ -9,11 +9,12 @@ fledge=$(cd "$(dirname "$fledge")" && pwd)/$(basename "$fledge")
 if ! command -v wasmtime >/dev/null; then echo "SKIP wasm: no wasmtime"; exit 0; fi
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 printf 'fn main() {\n\tprint("hi")\n}\n' >"$tmp/hi.fdg"
-if "$fledge" build --target wasm32-wasi "$tmp/hi.fdg" -o "$tmp/hi.wasm" 2>&1 | grep -q "no wasi-sdk found"; then echo "SKIP wasm: no wasi-sdk"; exit 0; fi
+if "$fledge" build --target wasm32-wasi "$tmp/hi.fdg" -o "$tmp/hi.wasm" 2>&1 | grep -q "no wasi-sdk found" && [ -z "$WASI_SDK_PATH" ]; then echo "SKIP wasm: no wasi-sdk"; exit 0; fi
 unset ANTHROPIC_BASE_URL OPENAI_BASE_URL
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
 node=$(command -v node)
+[ -n "$node" ] || echo "SKIP wasm32-browser: no node"
 
 # What wasm32 lacks. A file that the compiler refuses with FDG0017 is fine when the compiler names one of these and the
 # source uses it; any other refusal is a failure. The files left out are listed at the end.

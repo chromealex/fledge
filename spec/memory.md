@@ -21,7 +21,8 @@ Memory is given back by regions, never one value at a time:
   - a str variable set in such a loop keeps one buffer, which the next value overwrites as long as nothing has
     read the old one.
 - **Large data.** Items of arrays and tables of maps of more than 4 KB come from `malloc` or `mmap`. They are
-  listed in their region and freed with it.
+  listed in their region and freed with it. The region is always that of the array or map they belong to. Builds
+  with `--emit-c` and `-fsanitize=address` stop with a message where that is not so; tests/memory.sh makes them.
 
 - **Replaced values.** A store in such a loop that replaces a text, array, map, struct or enum in older data
   (`w.labels[i] = ...`, `w.focus = Ent { ... }`, `m[k] = ...`, `w.ents = []`) frees the old value with its parts
@@ -35,7 +36,8 @@ Memory is given back by regions, never one value at a time:
     function never frees values of that type;
   - "made by this run" is checked by address against the arena below the loop, so values made before the loop
     began, or by an earlier call, are never freed;
-  - what a round read stays valid until the round ends; values of the round are gone then, and functions it
+  - what a round read stays valid until the round ends, also a value it replaced: that is freed at the start of the
+    next round, with the parts it has then; values of the round are gone then, and functions it
     called cannot keep anything (a call that stores into older data makes the loop an ordinary one).
   Texts of more than 4 KB and items of old arrays and maps that are not overwritten (`pop`, `remove`) are not
   freed this way.
@@ -76,6 +78,9 @@ that made it, or with the arena that a keep loop stored it into. No type needs a
 
 - A value stored into a long-lived container stays as long as the container when the store is not in a keep loop
   (see "Replaced values"), or when the loop also stores a value of its type read from older data.
+- Values that a loop inside another such loop replaces in data older than both are freed at the next round of the
+  outer loop: until then memory grows with the rounds of the inner one. A loop in a function of its own frees them in
+  each of its rounds.
 - Texts of more than 64 KB come from `malloc` and are freed only at exit.
 - The interpreter (`--interpret`) frees loop rounds and functions, but has no keep loops yet: it asks
   `Facts::cleans` only. Its hook is `own::plan`, as in the backends; with keep loops it needs `Keep::drops` and

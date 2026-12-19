@@ -1,12 +1,12 @@
 # Reproducing the benchmark tables
 
-`bench/reproduce.sh` measures the tables of README.md and bench/*/README.md again on your machine, with the same
+`bench/reproduce.sh` measures the tables of bench/README.md and bench/*/README.md again on your machine, with the same
 harnesses, and redraws their marks and charts. It never changes the committed tables unless you pass `--write`.
 
 ```
 cargo build --release
 bench/reproduce.sh --quick                 # 1 run of two small tables (modules random and time): checks the setup
-bench/reproduce.sh --only core             # README.md: run time, memory, size, build time
+bench/reproduce.sh --only core             # bench/README.md: run time, memory, size, build time
 bench/reproduce.sh --only modules:json+csv # some module tables; --only modules is all of them
 bench/reproduce.sh                         # everything (hours); --write puts the results into the repository
 ```
@@ -30,11 +30,11 @@ On a shared machine put each group into the bench queue on its own: `job --bench
 
    | group | command | repetitions | tables |
    |---|---|---|---|
-   | core | `bench/run.py 5 --min` | best of 5, build times median of 5 | README.md: run time, memory, size, build time; on macOS also CPU energy |
-   | scripting | `bench/run.py 5 --scripting` | median of 5 | README.md: run from source |
+   | core | `bench/run.py 5 --min` | best of 5, build times median of 5 | bench/README.md: run time, memory, size, build time; on macOS also CPU energy |
+   | scripting | `bench/run.py 5 --scripting` | median of 5 | bench/README.md: run from source |
    | modules | `bench/modules/run.py NAME 5 --min`, one module at a time | best of 5 | bench/modules/README.md |
    | threads | `bench/run.py --threads 5` | median of 5 | bench/threads/README.md |
-   | flagship | `bench/flagship/bench.py 5`, then `tables.py` | best of 5 | bench/flagship/README.md, README.md |
+   | flagship | `bench/flagship/bench.py 5`, then `tables.py` | best of 5 | bench/flagship/README.md, bench/README.md |
    | shaders | `bench/shaders/bench.py 5` (macOS) | 5 | bench/shaders/README.md |
    | parallel | `bench/parallel/bench.py build / measure W --runs 3 / tables`, if present | 3 per thread count | bench/parallel/README.md |
    | generics, f32 | `bench/generics/run.py 5`, `bench/f32/run.py --runs 5` | 5 | their READMEs |
@@ -65,7 +65,7 @@ On a shared machine put each group into the bench queue on its own: `job --bench
 4. **Tables and charts.** Each harness's tables go to `tables/GROUP.md` (logs to `logs/`), with marks
    (bench/marks.py) and charts (bench/charts.py, into `charts/`). Then bench/reproduce.py puts the new numbers into
    copies of the READMEs (`readme/`, with `readme.diff`): a table gets the numbers of the generated table with the
-   same chart name (README.md's names of bench/run.py's tables are mapped: `run-time` is `run-time-m3`, fib is
+   same chart name (bench/README.md's names of bench/run.py's tables are mapped: `run-time` is `run-time-m3`, fib is
    `fib(42)`, `fledge` is Fledge fast...). Cells it has no new number for keep the old one, such as the Zero
    column. The chart caption then names this machine and the date; the prose around a table is not changed, so
    correct its dates and loads by hand. Marks and charts are drawn again.

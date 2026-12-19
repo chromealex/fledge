@@ -2,6 +2,7 @@
 # The http server against raw requests (tests/net/check.py), in all modes. Local only.
 # Usage: tests/net.sh [path to fledge]
 here=$(realpath "$(dirname "$0")")
+. "$here/lib/skip.sh"
 fledge=$(realpath "${1:-$here/../target/release/fledge}")
 dir=$(mktemp -d)
 bad=0
@@ -20,8 +21,8 @@ win=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) win=1 ;; esac
 # Windows: a folder that native programs and Git Bash name the same way (C:/...), so that no path is translated
 [ -n "$win" ] && dir=$(cygpath -m "$dir")
 for f in "${files[@]}"; do
-    if grep -q '^use sqlite' "$f" && "$fledge" test "$f" 2>&1 | grep -q 'FDG0009\|was not found'; then
-        echo "SKIP $f: no libsqlite3"
+    if grep -q '^use sqlite' "$f" && lib_missing "$("$fledge" test "$f" 2>&1)"; then
+        echo "SKIP $f: no C library $lib"
         continue
     fi
     "$fledge" test "$f" > "$dir/log" 2>/dev/null || { echo "FAIL test $f: $(cat "$dir/log")"; bad=1; }
@@ -61,7 +62,11 @@ else
 fi
 # HTTPS and wss:// with a self-signed certificate, against curl, openssl s_client and the modules themselves
 ossl=/opt/homebrew/opt/openssl@3/bin/openssl; [ -x $ossl ] || ossl=openssl
-if "$ossl" version 2>/dev/null | grep -q '^OpenSSL [34]' && "$fledge" run "$here/net/tls.fdg" serve 0 0 /no /no 2>&1 | grep -qv 'not found'; then
+if ! "$ossl" version 2>/dev/null | grep -q '^OpenSSL [34]'; then
+    echo "SKIP tls: no OpenSSL 3 or 4"
+elif [ -n "$win" ] && "$fledge" run "$here/net/tls.fdg" serve 0 0 /no /no 2>&1 | grep -q 'OpenSSL 3 was not found'; then
+    echo "SKIP tls: Git Bash has the program openssl, but libssl-3-x64.dll is not on PATH"
+else
     MSYS_NO_PATHCONV=1 "$ossl" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$dir/key.pem" -out "$dir/cert.pem" -days 2 \
         -subj /CN=localhost -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" 2> /dev/null
     "$fledge" build --release "$here/net/tls.fdg" -o "$dir/tls" > /dev/null || { echo "FAIL build tls"; bad=1; }
@@ -87,8 +92,6 @@ if "$ossl" version 2>/dev/null | grep -q '^OpenSSL [34]' && "$fledge" run "$here
     [ "$(SSL_CERT_FILE="$dir/cert.pem" "$fledge" run "$here/net/tls.fdg" client $p $p2 2>&1)" = "$want" ] || { echo "FAIL tls client: $(SSL_CERT_FILE="$dir/cert.pem" "$fledge" run "$here/net/tls.fdg" client $p $p2 2>&1)"; bad=1; }
     "$fledge" run "$here/net/tls.fdg" client $p $p2 2>&1 | grep -qi 'certificate' || { echo "FAIL an unknown certificate was trusted"; bad=1; }
     kill $pid; wait $pid 2>/dev/null; pid=
-else
-    echo "SKIP tls: no OpenSSL 3 or 4"
 fi
 # mail to a local SMTP server
 p=$(port)

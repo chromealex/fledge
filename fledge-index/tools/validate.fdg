@@ -164,7 +164,7 @@ fn shape(c: Check, file: str, v: json.Value) -> bool {
 		ok = false
 	}
 	let git = text(v, "git")
-	if !starts_with(git, "https://")&&!(c.local&&starts_with(git, "/")) {
+	if !starts_with(git, "https://")&&!(c.local&&(starts_with(git, "/")||len(git)>2&&git[1]==':')) {
 		bad(c, file, ver+": git must be an https:// URL of a public repository")
 		ok = false
 	}

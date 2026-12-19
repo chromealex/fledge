@@ -14,8 +14,9 @@ ConstantBuffer<Bloom> u;
 float4 bloom_up(float2 uv: TEXCOORD0): SV_Target {
     uint2 dim;
     input.GetDimensions(dim.x, dim.y);
-    let x = u.scale.x / float(dim.x);
-    let y = u.scale.y / float(dim.y);
+    let fragSize = u.scale / dim;
+    let x = fragSize.x;
+    let y = fragSize.y;
     let a = input.Sample(s, float2(uv.x - x, uv.y + y)).rgb;
     let b = input.Sample(s, float2(uv.x, uv.y + y)).rgb;
     let c = input.Sample(s, float2(uv.x + x, uv.y + y)).rgb;

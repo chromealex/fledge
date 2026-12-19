@@ -302,9 +302,7 @@ shader(
     original={"lang": "wgsl", "file": f"{ORIG}/taa.wgsl", "entry": "taa"},
     alias={"original": {"texture:0": "view_target", "texture:1": "history", "texture:2": "motion_vectors", "texture:3": "depth",
                         "sampler:4": "nearest", "sampler:5": "linear"}},
-    # the last step divides by 1 - the brightest channel, which makes rounding a thousand times larger at 30 and
-    # more: compared as color / (1 + brightest), the space the shader works in
-    out="target0", tonemapped=True, tol=1e-3, frac=0.001,
+    out="target0", tol=1e-3, frac=0.001,
 )
 
 

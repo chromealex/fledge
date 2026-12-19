@@ -31,7 +31,7 @@ float4 deferred(float2 uv: TEXCOORD0): SV_Target {
         }
     }
     // no ambient light
-    var color = float3(0.0);
+    var color = albedo.rgb * 0.0;
     for (int i = 0; i < 6; i++) {
         let toLight = lights[i].position.xyz - fragPos;
         let dist = length(toLight);
