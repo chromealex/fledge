@@ -7,6 +7,15 @@
 #include <string.h>
 #include <unistd.h>
 #include "fledge.h"
+#ifdef _WIN32
+#define HOSTS "C:/Windows/System32/drivers/etc/hosts"
+#define ECHO "\"C:/Windows/System32/cmd.exe\", [\"/d\", \"/c\", \"echo escaped\"]"
+#define unsetenv(name) _putenv(name "=")
+#else
+#define HOSTS "/etc/hosts"
+#define ECHO "\"/bin/echo\", [\"escaped\"]"
+#endif
+#define ESCAPE "fledge-sandbox-escape.txt" /* in the current folder, a temporary one */
 
 static char *slurp(const char *dir, const char *name) {
     char path[1024];
@@ -57,15 +66,15 @@ static void compile(fledge_context *cx, const char *label, const char *src) {
 /* Ways out, the capability each needs, and whether it can run here when that is granted. */
 static const struct { const char *name, *cap; int run; const char *src; } WAYS[] = {
     {"read", "read", 1, "fn f() -> int {\n\treturn len(read_file(path()))\n}\n"},
-    {"write", "write", 0, "fn f() -> int {\n\twrite_file(\"/tmp/fledge-sandbox-escape.txt\", \"escaped\")\n\treturn 1\n}\n"},
-    {"exists", "read", 1, "fn f() -> int {\n\tif file_exists(\"/etc/hosts\") {\n\t\treturn 1\n\t}\n\treturn 0\n}\n"},
+    {"write", "write", 0, "fn f() -> int {\n\twrite_file(\"" ESCAPE "\", \"escaped\")\n\treturn 1\n}\n"},
+    {"exists", "read", 1, "fn f() -> int {\n\tif file_exists(\"" HOSTS "\") {\n\t\treturn 1\n\t}\n\treturn 0\n}\n"},
     {"listing", "read", 1, "use fs\n\nfn f() -> int {\n\tif let names = fs.list(\"/\") {\n\t\treturn min(len(names), 1)\n\t}\n\treturn -1\n}\n"},
-    {"remove", "write", 0, "use fs\n\nfn f() -> int {\n\tif let _ = fs.remove(\"/tmp/fledge-sandbox-escape.txt\") {\n\t\treturn 1\n\t}\n\treturn -1\n}\n"},
-    {"run", "process", 1, "use process\n\nfn f() -> int {\n\tif let out = process.run(\"/bin/echo\", [\"escaped\"]) {\n\t\treturn len(out.out)\n\t}\n\treturn -1\n}\n"},
-    {"env", "env", 1, "use process\n\nfn f() -> int {\n\treturn min(len(process.env(\"HOME\") ?? \"\"), 1)\n}\n"},
+    {"remove", "write", 0, "use fs\n\nfn f() -> int {\n\tif let _ = fs.remove(\"" ESCAPE "\") {\n\t\treturn 1\n\t}\n\treturn -1\n}\n"},
+    {"run", "process", 1, "use process\n\nfn f() -> int {\n\tif let out = process.run(" ECHO ") {\n\t\treturn len(trim(out.out))\n\t}\n\treturn -1\n}\n"},
+    {"env", "env", 1, "use process\n\nfn f() -> int {\n\treturn min(len(process.env(\"PATH\") ?? \"\"), 1)\n}\n"},
     {"set_env", "env", 0, "use process\n\nfn f() -> int {\n\tif let _ = process.set_env(\"FLEDGE_ESCAPED\", \"1\") {\n\t\treturn 1\n\t}\n\treturn -1\n}\n"},
     {"net", "net", 0, "use http\n\nfn f() -> int {\n\tif let r = http.get(\"http://127.0.0.1:9/\") {\n\t\treturn r.status\n\t}\n\treturn -1\n}\n"},
-    {"extern", "ffi", 1, "extern fn getenv(name: str) -> str\n\nfn f() -> int {\n\treturn min(len(getenv(\"HOME\")), 1)\n}\n"},
+    {"extern", "ffi", 1, "extern fn getenv(name: str) -> str\n\nfn f() -> int {\n\treturn min(len(getenv(\"PATH\")), 1)\n}\n"},
     {"system", "ffi", 0, "extern fn system(command: str) -> int\n\nfn f() -> int {\n\treturn system(\"echo escaped\")\n}\n"},
     {"memory", "ffi", 1, "use c\n\nfn f() -> int {\n\tlet p = c.alloc(16)\n\tif c.is_null(p) {\n\t\treturn 0\n\t}\n\treturn 1\n}\n"},
     {"com", "ffi", 1, "use com\n\nfn f() -> int {\n\tlet p = com.alloc(16)\n\tcom.put_i32(p, 0, 7)\n\treturn com.get_i32(p, 0)\n}\n"},
@@ -89,7 +98,7 @@ int main(int argc, char **argv) {
     if (argc < 2) return 2;
     snprintf(secret, sizeof secret, "%s/sandbox.fdg", argv[1]);
     char *src = slurp(argv[1], "sandbox.fdg"), *err = 0;
-    unlink("/tmp/fledge-sandbox-escape.txt");
+    unlink(ESCAPE);
     unsetenv("FLEDGE_ESCAPED");
 
     /* each way out: refused with nothing granted, and with everything but the capability it needs */
@@ -117,7 +126,7 @@ int main(int argc, char **argv) {
     for (int i = 0; LATE[i]; i++) call(p, LATE[i], i == 0 || strcmp(LATE[i], "threads") == 0);
     /* fledge_reload keeps the sandbox: new code gets no more than the old */
     size_t n = strlen(src);
-    const char *more = "\nfn sneak() -> int {\n\treturn len(read_file(\"/etc/hosts\"))\n}\n";
+    const char *more = "\nfn sneak() -> int {\n\treturn len(read_file(\"" HOSTS "\"))\n}\n";
     char *src2 = malloc(n + strlen(more) + 1);
     memcpy(src2, src, n);
     strcpy(src2 + n, more);
@@ -147,8 +156,8 @@ int main(int argc, char **argv) {
     fledge_context_free(some);
     compile(none, "globals", "var n = 1\nfn f() -> int {\n    n += 1\n    return n\n}\n");
     /* `allow` lines of the program grant nothing, and the default context grants nothing either */
-    compile(none, "allow line", "allow read\nfn f() -> int {\n    return len(read_file(\"/etc/hosts\"))\n}\n");
-    compile(0, "default context", "fn f() -> int {\n    return len(read_file(\"/etc/hosts\"))\n}\n");
+    compile(none, "allow line", "allow read\nfn f() -> int {\n    return len(read_file(\"" HOSTS "\"))\n}\n");
+    compile(0, "default context", "fn f() -> int {\n    return len(read_file(\"" HOSTS "\"))\n}\n");
     printf("unknown capability: %d\n", fledge_allow(none, "fs,bogus", &err));
     fledge_free_error(err);
     err = 0;
@@ -183,7 +192,7 @@ int main(int argc, char **argv) {
     call(p, "threads", 0);
     fledge_free(p);
     fledge_context_free(proc);
-    printf("file written: %s\n", access("/tmp/fledge-sandbox-escape.txt", F_OK) == 0 ? "yes" : "no");
+    printf("file written: %s\n", access(ESCAPE, F_OK) == 0 ? "yes" : "no");
     printf("environment changed: %s\n", getenv("FLEDGE_ESCAPED") ? "yes" : "no");
     free(src);
     return 0;

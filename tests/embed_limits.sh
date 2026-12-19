@@ -3,7 +3,6 @@
 # against libfledge.a and checks what they print, with bytecode and with the tree interpreter (FLEDGE_TREE=1).
 # A step limit must stop a call at the same place with the same output in every run.
 # Usage: tests/embed_limits.sh [path to fledge]; libfledge.a is next to it.
-case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP embed_limits: the tests use pthreads, getrusage and setenv"; exit 0 ;; esac
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 root=$(cd "$(dirname "$0")/.." && pwd)
 lib=$(dirname "$fledge")/libfledge.a
@@ -14,7 +13,14 @@ trap 'rm -rf "$dir"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
 libs="-lm -lpthread"
+hosts=/etc/hosts
 [ "$(uname)" = Linux ] && libs="$libs -ldl"
+case "$(uname -s)" in
+MINGW* | MSYS*)
+    libs="$libs -lws2_32 -luserenv -lntdll -lbcrypt -lsynchronization -ladvapi32 -lshell32" # what Rust's std needs
+    hosts=C:/Windows/System32/drivers/etc/hosts
+    root=$(cygpath -m "$root") lib=$(cygpath -m "$lib") ;;
+esac
 for t in limits sandbox; do
     cc -O2 -Wall -Wno-unused-parameter -I"$root/include" "$root/tests/embed/$t.c" "$lib" $libs -o "$dir/$t" || { echo "FAIL build $t"; exit 1; }
 done
@@ -59,7 +65,7 @@ reloaded host function: ok 10
 errors leak: no
 crash: FDG1001'
 for tree in "" 1; do
-    out=$(FLEDGE_TREE=$tree "$dir/limits" "$root/tests/embed" 2>&1)
+    out=$(FLEDGE_TREE=$tree "$dir/limits" "$root/tests/embed" 2>&1 | tr -d '\r')
     [ "$out" = "$want_limits" ] || { fail "limits${tree:+ (tree)}"; diff <(echo "$want_limits") <(echo "$out"); }
 done
 
@@ -68,7 +74,7 @@ first=
 for steps in 1 2 777 54321; do
     for run in 1 2 3; do
         for tree in "" 1; do
-            FLEDGE_TREE=$tree "$dir/limits" "$root/tests/embed" det $steps > "$dir/det" 2>&1
+            FLEDGE_TREE=$tree "$dir/limits" "$root/tests/embed" det $steps 2>&1 | tr -d '\r' > "$dir/det"
             [ -z "$first" ] && first=$(cat "$dir/det")
             [ $run = 1 ] && [ -z "$tree" ] && cp "$dir/det" "$dir/det.$steps"
             cmp -s "$dir/det" "$dir/det.$steps" || { fail "det $steps run $run${tree:+ (tree)} differs"; diff "$dir/det.$steps" "$dir/det" | head -5; }
@@ -141,7 +147,7 @@ unknown capability: 1
 read granted: the whole file
 exists granted: ok 1
 listing granted: ok 1
-run granted: ok 8
+run granted: ok 7
 env granted: ok 1
 extern granted: ok 1
 memory granted: ok 1
@@ -154,8 +160,9 @@ stdin: ok 0
 threads: FDG1027
 file written: no
 environment changed: no'
+want_sandbox=${want_sandbox//\/etc\/hosts/$hosts}
 for tree in "" 1; do
-    out=$(cd "$dir" && FLEDGE_TREE=$tree "$dir/sandbox" "$root/tests/embed" < /dev/null 2>&1)
+    out=$(cd "$dir" && FLEDGE_TREE=$tree "$dir/sandbox" "$root/tests/embed" < /dev/null 2>&1 | tr -d '\r')
     [ "$out" = "$want_sandbox" ] || { fail "sandbox${tree:+ (tree)}"; diff <(echo "$want_sandbox") <(echo "$out"); }
 done
 exit $bad

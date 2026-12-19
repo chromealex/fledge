@@ -5,8 +5,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/resource.h>
 #include <time.h>
+#ifdef _WIN32
+#define PSAPI_VERSION 2 /* GetProcessMemoryInfo is in kernel32 */
+#include <windows.h>
+#include <psapi.h>
+#else
+#include <sys/resource.h>
+#endif
 #include "fledge.h"
 
 static char *slurp(const char *dir, const char *name) {
@@ -65,12 +71,18 @@ static double now(void) {
     return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
 }
 static long max_rss_mb(void) {
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS m;
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof m)) { printf("no memory numbers\n"); exit(1); }
+    return (long)(m.PeakWorkingSetSize >> 20);
+#else
     struct rusage u;
     getrusage(RUSAGE_SELF, &u);
 #ifdef __APPLE__
     return u.ru_maxrss >> 20; /* bytes */
 #else
     return u.ru_maxrss >> 10; /* KB */
+#endif
 #endif
 }
 
