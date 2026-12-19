@@ -948,7 +948,7 @@ class Gen:
         if c == 37 and self.modules:
             return self.module_stmt()
         if c == 38:
-            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt])()
+            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt])()
         return self.decl()
 
     def decl(self, t=None):
@@ -1716,6 +1716,47 @@ class Gen:
             self.emit("} else e {")
             self.emit("\tprint(e)")
             self.emit("}")
+
+    def table_stmt(self):
+        """Functions in an array, a map or structs that call each other out of it, so that the data holds itself; called
+        here, and from another thread, which gets a copy."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        h, n = self.name("tab"), self.r.randint(1, 4)
+        where = self.pick(["array", "map", "struct"])
+        decl, put, get = {
+            "array": ("[fn(int) -> int] = []", "push({h}, {f})", "tab_call({h}[{k}], {x})"),
+            "map": ("{{str: fn(int) -> int}} = {{}}", '{h}["{k}"] = {f}', 'tab_call({h}[str({k})], {x})'),
+            "struct": ("[TabEntry] = []", 'push({h}, TabEntry {{ name: "{k}", run: {f} }})', "{h}[{k}].run({x})"),
+        }[where]
+        if where != "struct" and "fn tab_call(f: fn(int) -> int, x: int) -> int {" not in self.extra:
+            self.extra += ["fn tab_call(f: fn(int) -> int, x: int) -> int {", "\treturn f(x)", "}"]
+        if where == "struct" and "struct TabEntry {" not in self.extra:
+            self.extra += ["struct TabEntry {", "\tname: str", "\trun: fn(int) -> int", "}"]
+        a = self.name("cap")
+        body = [f"let {a} = [{', '.join(str(self.r.randint(0, 99)) for _ in range(self.r.randint(1, 5)))}]", f"let {h}: " + decl.format()]
+        for k in range(n + 1):
+            # entry 0 calls nothing, and all the others get there when n is used up
+            calls = "+".join(get.format(h=h, k=f"{self.r.randint(1, n)}*min(1, max(0, n-{d}))", x=f"n-{d}") for d in [self.r.randint(1, 3)] for _ in range(self.r.randint(1, 2)))
+            f = f"n => ({calls})%1000+{self.r.randint(0, 9)}" if k else f"n => {a}[0]+n"
+            if where != "struct":
+                f = "(" + f + ")"
+            body.append(put.format(h=h, k=k, f=f))
+        top = get.format(h=h, k=self.r.randint(1, n) if where != "map" else str(self.r.randint(1, n)), x="n")
+        depth = self.r.randint(0, 9)
+        if self.chance(0.5):  # it outlives the function that made it
+            self.extra += [f"fn {h}make() -> fn(int) -> int {{"] + ["\t" + b for b in body] + [f"\treturn n => {top}+len({h})", "}"]
+            self.emit(f"let {h}f = {h}make()")
+        else:
+            for b in body:
+                self.emit(b)
+            self.emit(f"let {h}f: fn(int) -> int = n => {top}+len({h})")
+        self.emit(f"print({h}f({depth}))")
+        if self.chance(0.6):
+            self.emit(f"let {h}g: fn() -> int = () => {h}f({depth})")
+            self.emit(f"let {h}t = spawn {h}g()")
+            self.emit(f"print(len(join(map(range(0, {self.r.randint(100, 2000)}), i => str(i)), \"\")))")
+            self.emit(f"print(wait({h}t))")
 
     def lend_ops(self):
         """Changes of a [str] at the place P in round r: lines of Fledge, and the same for a list of Python."""
