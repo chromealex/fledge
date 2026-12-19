@@ -482,7 +482,19 @@ fn skip(r: Reader) {
 		}
 		return
 	}
-	value(r)
+	if c=='"' {
+		string(r)
+		return
+	}
+	if c=='t'||c=='f' {
+		bool_of(r)
+		return
+	}
+	if c=='n' {
+		if !null(r) { _expected(r, "a value") }
+		return
+	}
+	number(r)
 }
 
 // ---------- writing ----------
