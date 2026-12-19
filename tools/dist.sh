@@ -50,7 +50,7 @@ Build the example in this folder:
 $note
 The guide: \`fledge spec embedding\`, or
 https://github.com/chromealex/fledge/blob/main/spec/embedding.md
-A program with this library also contains the work of others: keep THIRD-PARTY-NOTICES with it, all parts.
+A program with this library contains Fledge and the work of others: keep LICENSE and THIRD-PARTY-NOTICES with it, all parts.
 EOF
 else
     chmod 755 "$stage/$name/$exe"
