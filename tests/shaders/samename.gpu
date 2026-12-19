@@ -1,0 +1,5 @@
+compute run 8 1 1
+# a, lift k, the Params of tint.fdg: lift k pad
+buf p f32 1.5 1.5 1.5 1.5 0 0.125 0 0.25 1 4 2 0
+buf out f32 zeros 64
+compare out

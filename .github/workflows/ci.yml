@@ -1,7 +1,7 @@
 # Builds the compiler and runs the whole suite (tests/run.sh: tests/ok and every tests/*.sh) on Linux (x86-64, arm64), macOS (arm64) and Windows (x64).
 # Windows is slow, so each part of tests/parts is a job of its own there. Every job builds the compiler itself: with the
 # cache that takes about 3 minutes, and waiting for a common build would take longer. Intel Macs run the parts language
-# and std: their GPU is a virtual one, which draws nothing in the Metal tests.
+# and std, and the Metal tests in a job of their own.
 #
 # GitHub has few macOS machines, so a branch gets the macOS and iOS jobs only when asked: with [macos] in the message
 # of the last commit of a push, or `gh workflow run ci.yml --ref BRANCH`, where -f systems=linux (windows, macos) takes
@@ -214,8 +214,8 @@ jobs:
           bash tools/dist.sh target/release/fledge dist x86_64-unknown-linux-gnu
           bash tools/oldest_linux.sh dist/fledge-x86_64-unknown-linux-gnu.tar.gz
 
-  # Objective-C and Metal on an Intel Mac (x86-64 has its own calling convention): tests/objc.sh. Its Metal part
-  # says SKIP when the runner has no GPU.
+  # Objective-C and Metal on an Intel Mac (x86-64 has its own calling convention): tests/objc.sh, and the
+  # shader samples on its GPU, which is a virtual one without mesh shaders and ray tracing.
   objc-macos-x86-64:
     name: objc macos-x86-64
     needs: plan
@@ -223,7 +223,7 @@ jobs:
     concurrency:
       group: objc-macos-x86-64-${{ needs.plan.outputs.group }}
     runs-on: macos-15-intel # macos-13, the older Intel image, is retired
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -236,6 +236,10 @@ jobs:
           [ "$(uname -m)" = x86_64 ]
           system_profiler SPDisplaysDataType | grep "Chipset Model"
           bash tests/objc.sh
+      - name: shaders on the GPU
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: bash tests/shaders.sh
       - name: processes left over
         if: always()
         timeout-minutes: 1

@@ -136,7 +136,7 @@ pub const FUNCS: &[(&str, usize, Fk)] = &[
 ];
 /// Texture functions: sample(t, s, uv), load(t, xy), store(img, xy, color), size(t); arrays take a layer
 /// after the coordinates.
-pub const TEX: &[(&str, usize)] = &[("sample", 3), ("load", 2), ("store", 3), ("size", 1), ("layers", 1), ("sample_compare", 4), ("sample_level", 4)];
+pub const TEX: &[(&str, usize)] = &[("sample", 3), ("load", 2), ("store", 3), ("size", 1), ("layers", 1), ("sample_compare", 4), ("sample_level", 4), ("sample_bias", 4), ("sample_grad", 5)];
 
 /// Arguments after the texture, and result, of `f` on a texture of type `t`; `fmt`: the format of an image2d.
 pub fn tex_sig(f: &str, t: &G, fmt: &str) -> Option<(Vec<G>, G)> {
@@ -151,6 +151,14 @@ pub fn tex_sig(f: &str, t: &G, fmt: &str) -> Option<(Vec<G>, G)> {
         ("sample_level", G::Cube) => (vec![G::Smp, v3, F1], v4),
         ("sample_level", G::TexArr) => (vec![G::Smp, v2, I1, F1], v4),
         ("sample_level", G::Tex3) => (vec![G::Smp, v3, F1], v4),
+        ("sample_bias", t) => {
+            let (mut a, r) = tex_sig("sample", t, fmt)?;
+            a.push(F1);
+            (a, r)
+        }
+        ("sample_grad", G::Tex) => (vec![G::Smp, v2.clone(), v2.clone(), v2], v4),
+        ("sample_grad", G::TexArr) => (vec![G::Smp, v2.clone(), I1, v2.clone(), v2], v4),
+        ("sample_grad", G::Tex3) => (vec![G::Smp, v3.clone(), v3.clone(), v3], v4),
         ("sample_compare", G::Depth) => (vec![G::SmpCmp, v2, F1], F1),
         ("sample_compare", G::DepthArr) => (vec![G::SmpCmp, v2, I1, F1], F1),
         ("load", G::Tex) => (vec![i2], v4),
@@ -312,7 +320,8 @@ pub struct Lower<'a> {
     funcs: HashMap<(usize, String), (Vec<G>, G, bool)>,
     /// file of each function
     file: usize,
-    consts: HashMap<String, G>,
+    /// by file and name
+    consts: HashMap<(usize, String), G>,
     scopes: Vec<HashMap<String, G>>,
     params: HashSet<String>,
     gpu: bool,
@@ -332,6 +341,17 @@ pub struct Lower<'a> {
     mesh_attrs: HashSet<(usize, usize)>,
     /// the outputs of the mesh shader being lowered, which it writes item by item and never reads
     mesh_out: HashSet<String>,
+    /// the n of `@uniform(n)` parameters, by the place of the parameter
+    uniform_attrs: HashMap<(usize, usize), u32>,
+    /// the `@uniform(n)` arrays of the entry point being lowered, which it only reads
+    uniform_arr: HashSet<String>,
+    /// the lengths of the tables of textures, `[texture2d; N]`, by the span of the parameter
+    table_len: HashMap<(usize, usize), u32>,
+    /// items of tables that the function being lowered reads, and those that are the texture of a built-in
+    table_seen: Vec<Span>,
+    table_used: HashSet<(usize, usize)>,
+    /// type of the index of the `a[i]` lowered last: an atomic's helper takes an int
+    index_ty: G,
     ret: G,
     /// goes before the statement being lowered, see `once`
     pre: Vec<Stmt>,
@@ -352,12 +372,17 @@ pub fn g_in(t: &TyEx, structs: &HashMap<String, Vec<(String, G)>>, lowered: bool
     match t {
         TyEx::Name(n, _) => {
             // a struct of another file: shapes.Circle
-            let n = n.rsplit('.').next().unwrap();
+            // (`lower` writes the key of a struct whose name several files have)
+            let n = if structs.contains_key(n) { n } else { n.rsplit('.').next().unwrap() };
             G::builtin(n).or_else(|| structs.contains_key(n).then(|| G::St(n.to_string()))).unwrap_or(G::Other)
         }
         TyEx::Arr(t) => G::Buf(Box::new(g_store(t, structs))),
         _ => G::Other,
     }
+}
+/// Is this `[texture2d]`, the type of a table of textures without its length?
+pub fn is_table(t: &TyEx) -> bool {
+    matches!(t, TyEx::Arr(t) if matches!(&**t, TyEx::Name(n, _) if n == "texture2d"))
 }
 /// The type of an item of an array or a field of a struct: lowering does not rename those.
 pub fn g_store(t: &TyEx, structs: &HashMap<String, Vec<(String, G)>>) -> G {
@@ -390,6 +415,18 @@ pub fn rename_ty(t: &mut TyEx, gpu: bool) {
     }
 }
 
+/// `if len(xs) != n { stop }`: on the CPU the array of a `@uniform(n)` parameter or of a field `[T; n]` has n items, as the buffer of the
+/// GPU must have. The first statements of the entry point; the GPU code leaves them out (emit.rs `entry`).
+fn length_check(of: Expr, shown: &str, n: u32, what: &str, sp: Span) -> Stmt {
+    let ex = |k| crate::parser::ex(k, sp);
+    let call = |f: &str, a| ex(EK::Call(f.into(), sp, a, Callee::Unresolved));
+    let len = || call("len", vec![of.clone()]);
+    let msg = format!("{what} needs an array of exactly {n} items");
+    let stop = call("?contract", vec![ex(EK::Str(msg)), ex(EK::Int(0)), ex(EK::Str(format!("len({shown})"))), len()]);
+    let cond = ex(EK::Bin(Op::Ne, Box::new(len()), Box::new(ex(EK::Int(n as i128)))));
+    Stmt { k: SK::If(cond, vec![Stmt { k: SK::Expr(stop), sp }], vec![]), sp }
+}
+
 /// Lowers `p` in place. Gives the errors found. `uses(file, name)`: the file that `file` calls `name`;
 /// `label(file)`: a short name of a file, for the keys of structs whose name is in more than one file.
 pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>, label: &dyn Fn(usize) -> String, bodies: bool) -> Vec<Diag> {
@@ -411,6 +448,12 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         img_fmt: HashMap::new(),
         mesh_attrs: p.attrs.iter().filter(|a| a.name == "vertices" || a.name == "triangles").map(|a| (a.on.s, a.on.e)).collect(),
         mesh_out: HashSet::new(),
+        uniform_attrs: p.attrs.iter().filter(|a| a.name == "uniform").filter_map(|a| emit::uniform_len(a).map(|n| ((a.on.s, a.on.e), n))).collect(),
+        uniform_arr: HashSet::new(),
+        table_len: HashMap::new(),
+        table_seen: vec![],
+        table_used: HashSet::new(),
+        index_ty: G::Other,
         ret: G::Void,
         pre: vec![],
         need: BTreeSet::new(),
@@ -428,13 +471,18 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
     }
     for s in &p.structs {
         let f = file_of(s.sp.s);
-        let key = if files_of[s.name.as_str()].len() == 1 { s.name.clone() } else { format!("{}.{}", label(f), s.name) };
+        let mut key = if files_of[s.name.as_str()].len() == 1 { s.name.clone() } else { format!("{}.{}", label(f), s.name) };
+        // a/x.fdg and b/x.fdg
+        while l.structs.contains_key(&key) && l.skeys.get(&(f, s.name.clone())) != Some(&key) {
+            key = format!("{key}_");
+        }
         l.skeys.insert((f, s.name.clone()), key.clone());
         l.structs.insert(key, vec![]);
     }
+    l.errs.extend(super::layout::resolve_lengths(p, file_of));
     for s in &p.structs {
         l.file = file_of(s.sp.s);
-        let fs: Vec<(String, G)> = s.fields.iter().map(|f| (f.0.clone(), l.g(&f.2))).collect();
+        let fs: Vec<(String, G)> = s.fields.iter().map(|f| (f.0.clone(), super::layout::fixed(p, f.1, l.g(&f.2)))).collect();
         let key = l.skeys[&(l.file, s.name.clone())].clone();
         l.structs.insert(key, fs);
     }
@@ -462,15 +510,53 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
             (None, EK::Bool(_)) => B1,
             _ => G::Other,
         };
-        l.consts.insert(c.name.clone(), g);
+        l.consts.insert((file_of(c.sp.s), c.name.clone()), g);
     }
     let gpu = l.reachable(p, file_of);
+    // the checks of entry points and layouts know a struct by its key: for them it is the name
+    let keyed = l.key_names(p, file_of);
+    let mut entries = vec![];
     for e in crate::shader::emit::entries(p, &l.structs, false) {
-        if let Err(d) = e {
-            l.errs.push(d);
+        match e {
+            Ok(e) => entries.push(e),
+            Err(d) => l.errs.push(d),
         }
     }
+    l.errs.extend(super::uniformity::check(p, &entries, file_of, uses));
     l.errs.extend(super::layout::check(p, &l.structs));
+    // a length means nothing in a struct that no shader of the program reads; a file without shaders may be checked alone
+    if !entries.is_empty() {
+        let used = super::layout::buffer_structs(p, &l.structs, false);
+        for a in p.attrs.iter().filter(|a| a.name == FIXED) {
+            let table = p.funcs.iter().any(|f| f.params.iter().any(|x| x.1 == a.on));
+            if !table && !p.structs.iter().any(|s| used.contains(&s.name) && s.fields.iter().any(|f| f.1 == a.on)) {
+                l.err("FDG0014", a.sp, "[T; N] is for a struct in a buffer of a shader, and no entry point takes this one; write [T]");
+            }
+        }
+    }
+    // `[T; N]` of a parameter is a table of textures of an entry point
+    for f in &p.funcs {
+        for x in &f.params {
+            if let Some(a) = p.attrs.iter().find(|a| a.name == FIXED && a.on == x.1) {
+                // a wrong length is reported already
+                let Ok(n) = a.args[0].parse() else { continue };
+                if !l.entries.contains(&f.sp.s) {
+                    l.err("FDG0014", a.sp, "a table of textures, [texture2d; N], is a parameter of an entry point only; read the texture there, or write [texture2d] for code of the CPU");
+                } else if n > 4096 {
+                    l.err("FDG0014", a.sp, "a table of textures has at most 4096 of them");
+                } else {
+                    l.table_len.insert((x.1.s, x.1.e), n);
+                }
+            }
+        }
+    }
+    let (names, types) = keyed;
+    for (i, n) in names {
+        p.structs[i].name = n;
+    }
+    for (i, k, t) in types {
+        *(if k == usize::MAX { p.funcs[i].ret.as_mut().unwrap() } else { &mut p.funcs[i].params[k].2 }) = t;
+    }
     for (i, f) in p.funcs.iter_mut().enumerate() {
         l.file = file_of(f.sp.s);
         l.func(f, gpu.contains(&i));
@@ -505,7 +591,53 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
     l.errs
 }
 
+/// Functions by file and name.
+pub type Index<'a> = HashMap<(usize, &'a str), usize>;
+pub fn index<'a>(p: &'a Prog, file_of: &dyn Fn(usize) -> usize) -> Index<'a> {
+    p.funcs.iter().enumerate().filter(|f| !f.1.is_test).map(|(i, f)| ((file_of(f.sp.s), f.name.as_str()), i)).collect()
+}
+/// The function that `file` calls `n`: `area`, or `shapes.area` of a file it uses.
+pub fn find(idx: &Index, uses: &dyn Fn(usize, &str) -> Option<usize>, file: usize, n: &str) -> Option<usize> {
+    match n.split_once('.') {
+        Some((m, x)) => idx.get(&(uses(file, m)?, x)).copied(),
+        None => idx.get(&(file, n)).copied(),
+    }
+}
+
 impl Lower<'_> {
+    /// Gives the structs whose name several files have their key as the name, also in the types of entry points.
+    /// Returns the old names and types: struct and name; function, parameter (or usize::MAX for the result) and type.
+    #[allow(clippy::type_complexity)]
+    fn key_names(&mut self, p: &mut Prog, file_of: &dyn Fn(usize) -> usize) -> (Vec<(usize, String)>, Vec<(usize, usize, TyEx)>) {
+        let (mut names, mut types) = (vec![], vec![]);
+        for (i, s) in p.structs.iter_mut().enumerate() {
+            let key = &self.skeys[&(file_of(s.sp.s), s.name.clone())];
+            if *key != s.name {
+                names.push((i, std::mem::replace(&mut s.name, key.clone())));
+            }
+        }
+        if names.is_empty() {
+            return (names, types);
+        }
+        for (i, f) in p.funcs.iter_mut().enumerate().filter(|(_, f)| self.entries.contains(&f.sp.s)) {
+            self.file = file_of(f.sp.s);
+            let ret = f.ret.as_mut().map(|t| (usize::MAX, t));
+            for (k, t) in f.params.iter_mut().map(|x| &mut x.2).enumerate().chain(ret) {
+                let old = t.clone();
+                let mut at = &mut *t;
+                while let TyEx::Arr(x) = at {
+                    at = x;
+                }
+                if let TyEx::Name(n, _) = at {
+                    if let Some(key) = self.skey(n).filter(|k| k != n) {
+                        *n = key;
+                        types.push((i, k, old));
+                    }
+                }
+            }
+        }
+        (names, types)
+    }
     /// The key in `structs` of the struct `n` as the current file writes it: `Body`, or `shapes.Body` of a
     /// file it uses.
     fn skey(&self, n: &str) -> Option<String> {
@@ -568,10 +700,12 @@ impl Lower<'_> {
 
     /// Functions that run on the GPU: the entry points and all they call. Reports recursion.
     fn reachable(&mut self, p: &Prog, file_of: &dyn Fn(usize) -> usize) -> HashSet<usize> {
-        let idx: HashMap<(usize, &str), usize> = p.funcs.iter().enumerate().filter(|f| !f.1.is_test).map(|(i, f)| ((file_of(f.sp.s), f.name.as_str()), i)).collect();
+        let idx = index(p, file_of);
+        let uses = self.uses;
         let mut out = HashSet::new();
         let entries: Vec<usize> = p.funcs.iter().enumerate().filter(|(_, f)| p.attrs.iter().any(|a| a.on == f.sp && STAGES.contains(&a.name.as_str()))).map(|x| x.0).collect();
-        fn visit(p: &Prog, i: usize, idx: &HashMap<(usize, &str), usize>, file_of: &dyn Fn(usize) -> usize, stack: &mut Vec<usize>, out: &mut HashSet<usize>, errs: &mut Vec<Diag>) {
+        #[allow(clippy::too_many_arguments)]
+        fn visit(p: &Prog, i: usize, idx: &Index, uses: &dyn Fn(usize, &str) -> Option<usize>, file_of: &dyn Fn(usize) -> usize, stack: &mut Vec<usize>, out: &mut HashSet<usize>, errs: &mut Vec<Diag>) {
             stack.push(i);
             out.insert(i);
             let mut calls = vec![];
@@ -579,7 +713,7 @@ impl Lower<'_> {
             for s in &p.funcs[i].body {
                 walk_stmt(s, &mut |e| {
                     if let EK::Call(n, sp, ..) = &e.k {
-                        if let Some(&j) = idx.get(&(file, n.as_str())) {
+                        if let Some(j) = find(idx, uses, file, n) {
                             calls.push((j, *sp));
                         }
                     }
@@ -589,13 +723,13 @@ impl Lower<'_> {
                 if stack.contains(&j) {
                     errs.push(Diag::new("FDG0013", sp, format!("`{}` calls itself through this call; a GPU has no recursion: use a loop", p.funcs[j].name)));
                 } else if !out.contains(&j) {
-                    visit(p, j, idx, file_of, stack, out, errs);
+                    visit(p, j, idx, uses, file_of, stack, out, errs);
                 }
             }
             stack.pop();
         }
         for e in entries {
-            visit(p, e, &idx, file_of, &mut vec![], &mut out, &mut self.errs);
+            visit(p, e, &idx, uses, file_of, &mut vec![], &mut out, &mut self.errs);
         }
         out
     }
@@ -612,14 +746,57 @@ impl Lower<'_> {
         self.stage = if entry { self.stages.get(&f.sp.s).copied() } else { None };
         self.img_fmt.clear();
         self.mesh_out.clear();
+        self.uniform_arr.clear();
+        let mut checks = vec![];
         for i in 0..f.params.len() {
             if entry && self.mesh_attrs.contains(&(f.params[i].1.s, f.params[i].1.e)) {
                 self.mesh_out.insert(f.params[i].0.clone());
             }
+            if let (true, Some(n)) = (entry && matches!(f.params[i].2, TyEx::Arr(_)), self.uniform_attrs.get(&(f.params[i].1.s, f.params[i].1.e)).copied()) {
+                let name = f.params[i].0.clone();
+                let sp = f.params[i].1;
+                checks.push(length_check(mk(EK::Var(name.clone(), 0), sp), &name, n, &format!("@uniform({n}) {name}"), sp));
+                self.uniform_arr.insert(name);
+            }
             if gpu && matches!(&f.params[i].2, TyEx::Name(n, _) if n == "ray_query") {
                 self.err("FDG0013", f.params[i].1, "a ray_query stays in the function that makes it; pass the acceleration_structure and make the query there");
             }
-            let g = self.ty(&mut f.params[i].2, entry);
+            let table = self.table_len.get(&(f.params[i].1.s, f.params[i].1.e)).copied().filter(|_| entry);
+            let g = match table {
+                Some(n) => {
+                    let (name, sp) = (f.params[i].0.clone(), f.params[i].1);
+                    checks.push(length_check(mk(EK::Var(name.clone(), 0), sp), &name, n, &format!("{name}, a table of {n} textures,"), sp));
+                    G::Arr(Box::new(G::Tex), n)
+                }
+                None => self.ty(&mut f.params[i].2, entry),
+            };
+            // the arrays of fixed length in a uniform; in a storage buffer, those of the first item
+            if entry {
+                let name = &f.params[i].0;
+                let sp = f.params[i].1;
+                let path = |of: Expr, path: &[String]| path.iter().fold(of, |e, f| mk(EK::Field(Box::new(e), f.clone(), sp, 0), sp));
+                let var = mk(EK::Var(name.clone(), 0), sp);
+                let (st, first) = match &g {
+                    G::St(_) => (&g, None),
+                    G::Buf(t) => (&**t, Some(mk(EK::Index(Box::new(var.clone()), Box::new(mk(EK::Int(0), sp))), sp))),
+                    _ => (&g, None),
+                };
+                for (p, n) in super::layout::lengths(st, &self.structs) {
+                    let (of, shown) = match &first {
+                        Some(x) => (path(x.clone(), &p), format!("{name}[0].{}", p.join("."))),
+                        None => (path(var.clone(), &p), format!("{name}.{}", p.join("."))),
+                    };
+                    let c = length_check(of, &shown, n, &format!("{shown}, a field of {n} items,"), sp);
+                    checks.push(match &first {
+                        // an empty buffer has no item
+                        Some(_) => {
+                            let len = mk(EK::Call("len".into(), sp, vec![var.clone()], Callee::Unresolved), sp);
+                            Stmt { k: SK::If(mk(EK::Bin(Op::Gt, Box::new(len), Box::new(mk(EK::Int(0), sp))), sp), vec![c], vec![]), sp }
+                        }
+                        None => c,
+                    });
+                }
+            }
             if let Some(fm) = self.formats.get(&(f.params[i].1.s, f.params[i].1.e)) {
                 self.img_fmt.insert(f.params[i].0.clone(), fm.clone());
             }
@@ -637,8 +814,16 @@ impl Lower<'_> {
             self.err("FDG0013", f.sp, "a ray_query stays in the function that makes it; return its hit, ray_committed(q)");
         }
         let mut body = std::mem::take(&mut f.body);
+        self.table_seen.clear();
+        self.table_used.clear();
         self.block(&mut body);
-        f.body = body;
+        for sp in std::mem::take(&mut self.table_seen) {
+            if !self.table_used.contains(&(sp.s, sp.e)) {
+                self.err("FDG0013", sp, "a texture of a table is read where it is taken: sample(textures[i], s, uv), load(textures[i], p) or size(textures[i]); keep the index, not the texture");
+            }
+        }
+        checks.append(&mut body);
+        f.body = checks;
     }
 
     /// The type of a written type; makes a u32 variable a long, and reports types the GPU lacks.
@@ -647,9 +832,8 @@ impl Lower<'_> {
         if self.gpu {
             let bad = match (&g, &*t) {
                 (G::Other, _) => Some("this type"),
-                (G::Buf(i), _) if !buf || !matches!(**i, G::V(..) | G::M(_) | G::St(_)) => Some("an array, except a parameter of an entry point,"),
-                (G::St(k), _) if k.contains('.') => Some("a struct whose name a struct of another file has too (rename one)"),
-                (G::Buf(i), _) if matches!(&**i, G::St(k) if k.contains('.')) => Some("a struct whose name a struct of another file has too (rename one)"),
+                (G::Buf(i), _) if !buf || !matches!(**i, G::V(..) | G::M(_) | G::St(_)) => Some("an array, except a parameter of an entry point (write the code that reads it there, or pass the items, as f(xs[i])),"),
+                (G::St(_), _) if !buf && !super::layout::lengths(&g, &self.structs).is_empty() => Some("a struct with an array of fixed length, except as a parameter of an entry point (use its fields there, as p.items[i]),"),
                 _ => None,
             };
             if let Some(m) = bad {
@@ -690,7 +874,11 @@ impl Lower<'_> {
                 return g.clone();
             }
         }
-        self.consts.get(n).cloned().unwrap_or(G::Other)
+        let at = match n.split_once('.') {
+            Some((m, x)) => (self.uses)(self.file, m).map(|f| (f, x)),
+            None => Some((self.file, n)),
+        };
+        at.and_then(|(f, x)| self.consts.get(&(f, x.to_string()))).cloned().unwrap_or(G::Other)
     }
 
     fn block(&mut self, b: &mut Vec<Stmt>) {
@@ -750,8 +938,14 @@ impl Lower<'_> {
 
     /// A zero of the type `g`, lowered; None for nothing.
     fn zero_of(&mut self, g: &G, sp: Span) -> Option<Expr> {
+        let mut e = self.zero_raw(g, sp)?;
+        self.ex(&mut e);
+        Some(e)
+    }
+    /// The same, not lowered yet.
+    fn zero_raw(&self, g: &G, sp: Span) -> Option<Expr> {
         let num = |s: S| if s.float() { mk(EK::Float(0.0), sp) } else { mk(EK::Int(0), sp) };
-        let mut e = match g {
+        Some(match g {
             G::V(S::B, 1) => mk(EK::Bool(false), sp),
             G::V(s, 1) => num(*s),
             G::V(k, _) if *k != S::B => {
@@ -765,14 +959,12 @@ impl Lower<'_> {
                 let fs = self.structs.get(k).cloned().unwrap_or_default();
                 let mut inits = vec![];
                 for (i, (f, t)) in fs.iter().enumerate() {
-                    inits.push(Init { name: f.clone(), sp, idx: i, val: self.zero_of(t, sp)? });
+                    inits.push(Init { name: f.clone(), sp, idx: i, val: self.zero_raw(t, sp)? });
                 }
                 mk(EK::Struct(k.rsplit('.').next().unwrap().to_string(), inits), sp)
             }
             _ => return None,
-        };
-        self.ex(&mut e);
-        Some(e)
+        })
     }
 
     fn stmt(&mut self, s: &mut Stmt) {
@@ -815,6 +1007,9 @@ impl Lower<'_> {
                 if g == G::RayQ && !matches!(&v.k, EK::Call(n, ..) if n == "shader_rq_new") {
                     self.err("FDG0013", v.sp, "a ray_query is made in a let or var of its own: var q = ray_query(scene, origin, dir, tmin, tmax, flags, mask)");
                 }
+                if self.gpu && (matches!(g, G::Arr(..)) || !super::layout::lengths(&g, &self.structs).is_empty()) {
+                    self.err("FDG0013", v.sp, "on the GPU an array of fixed length stays in its buffer: use it there, as p.items[i]");
+                }
                 if self.gpu && (matches!(g, G::Buf(_)) || g.is_res()) && !private_array(v) {
                     self.err("FDG0013", v.sp, "on the GPU, a buffer or texture is used by the name of its parameter only");
                 }
@@ -825,6 +1020,9 @@ impl Lower<'_> {
             SK::Assign(place, op, val) => {
                 let tv = self.ex(val);
                 if let Some(r) = root(place) {
+                    if self.uniform_arr.contains(r) && !matches!(place.k, EK::Var(..)) {
+                        self.err("FDG0007", place.sp, format!("`{r}` is a @uniform(n) array, which a shader only reads; without @uniform it is a storage buffer, which it can write"));
+                    }
                     if self.mesh_out.contains(r) {
                         let whole = matches!(&place.k, EK::Index(a, _) if matches!(a.k, EK::Var(..)));
                         if !whole || op.is_some() {
@@ -1035,9 +1233,10 @@ impl Lower<'_> {
             }
             EK::Index(a, i) => {
                 let t = self.ex(a);
-                self.ex(i);
+                let ti = self.ex(i);
+                lane_index(i, &ti, &t);
                 match t {
-                    G::Buf(t) => Place::Plain(if *t == U1 && !self.gpu { G::Other } else { *t }),
+                    G::Buf(t) | G::Arr(t, _) => Place::Plain(if *t == U1 && !self.gpu { G::Other } else { *t }),
                     t @ (G::V(_, 2..) | G::M(_)) if lit_index(i, t.lanes()).is_some() => {
                         let k = lit_index(i, t.lanes()).unwrap();
                         let EK::Index(a, _) = take(e).k else { unreachable!() };
@@ -1054,7 +1253,11 @@ impl Lower<'_> {
     }
 
     fn field_ty(&self, s: &str, f: &str) -> G {
-        self.structs.get(s).and_then(|fs| fs.iter().find(|x| x.0 == f)).map_or(G::Other, |x| x.1.clone())
+        match self.structs.get(s).and_then(|fs| fs.iter().find(|x| x.0 == f)) {
+            // outside GPU code [T; N] is an ordinary array
+            Some((_, G::Arr(t, _))) if !self.gpu => G::Buf(t.clone()),
+            x => x.map_or(G::Other, |x| x.1.clone()),
+        }
     }
     fn bad_lane(&mut self, t: &G, name: &str, sp: Span) {
         let lanes = &"xyzw"[..t.lanes() as usize];
@@ -1217,17 +1420,26 @@ impl Lower<'_> {
                     }
                 }
                 let t = self.ex(a);
-                self.ex(i);
+                let ti = self.ex(i);
+                lane_index(i, &ti, &t);
+                self.index_ty = ti;
                 match t {
+                    G::Arr(t, _) if self.gpu && *t == G::Tex => {
+                        if !matches!(self.index_ty, I1 | U1) {
+                            self.err("FDG0006", sp, "the index of a table of textures is an int or a u32");
+                        }
+                        self.table_seen.push(sp);
+                        *t
+                    }
                     // an i64 item is a long on the CPU: read it as the i128 of GPU code
-                    G::Buf(t) if self.gpu && *t == G::V(S::L, 1) => {
+                    G::Buf(t) | G::Arr(t, _) if self.gpu && *t == G::V(S::L, 1) => {
                         let x = take(e);
                         *e = self.call("shader_rd_i64".into(), sp, vec![x]);
                         *t
                     }
                     // outside GPU code an item of a [u32] is a long, as in all Fledge code (tests/ok/sizes.fdg)
                     G::Buf(t) if !self.gpu && *t == U1 => G::Other,
-                    G::Buf(t) => *t,
+                    G::Buf(t) | G::Arr(t, _) => *t,
                     // v[1] is v.y, m[3] the field of the column
                     G::V(_, 2..) | G::M(_) if lit_index(i, t.lanes()).is_some() => {
                         let k = lit_index(i, t.lanes()).unwrap();
@@ -1356,7 +1568,9 @@ impl Lower<'_> {
                 G::Other
             }
             EK::Match(m) => {
-                self.no_gpu(sp, "`match`");
+                if self.gpu {
+                    self.err("FDG0013", sp, "`match` cannot run on the GPU, and this function runs there (spec/shaders.md); write select(if_false, if_true, condition), which computes both values, or set a `var` in an `if`");
+                }
                 self.matching(m);
                 G::Other
             }
@@ -1394,7 +1608,14 @@ impl Lower<'_> {
         let sp = e.sp;
         let EK::Call(name, nsp, args, _) = &mut e.k else { unreachable!() };
         let (name, nsp) = (name.clone(), *nsp);
-        let mut ts: Vec<G> = args.iter_mut().map(|a| self.ex(a)).collect();
+        let mut at = G::Other;
+        let mut ts: Vec<G> = Vec::with_capacity(args.len());
+        for a in args.iter_mut() {
+            ts.push(self.ex(a));
+            if ts.len() == 1 {
+                at = std::mem::replace(&mut self.index_ty, G::Other);
+            }
+        }
         if let Some((r, ext)) = self.func_of(&name) {
             if ext {
                 self.no_gpu(nsp, "a C function");
@@ -1525,9 +1746,13 @@ impl Lower<'_> {
                     if *g == G::Smp && args.len() == 1 {
                         args.push(mk(EK::Bool(false), sp));
                     }
+                    if *g == G::Tex && args.len() == 4 {
+                        rewrite(self, "shader_mk_texture2dmip".into(), args);
+                        return G::Tex;
+                    }
                     if args.len() != n {
                         self.err("FDG0006", sp, match g {
-                            G::Tex => "texture2d(width, height, rgba) takes the size and 4 floats per pixel, row by row",
+                            G::Tex => "texture2d(width, height, rgba) takes the size and 4 floats per pixel, row by row; texture2d(width, height, levels, rgba) also the mip levels, one after the other, each half the size",
                             G::Cube => "texturecube(size, levels, rgba) takes the size of a face, the number of mip levels, and 4 floats per pixel: for each level the faces +x, -x, +y, -y, +z, -z, row by row",
                             G::TexArr => "texture2d_array(width, height, layers, rgba) takes the size, the number of layers and 4 floats per pixel: layer by layer, row by row",
                             G::Tex3 => "texture3d(width, height, depth, rgba) takes the size and 4 floats per pixel: slice by slice, row by row",
@@ -1621,7 +1846,14 @@ impl Lower<'_> {
                 }
                 let mut args = args;
                 let EK::Index(b, i) = args.remove(0).k else { unreachable!() };
-                args.insert(0, *i);
+                if matches!(&b.k, EK::Var(r, _) if self.uniform_arr.contains(r)) {
+                    self.err("FDG0007", b.sp, "atomics need a storage buffer: drop the @uniform(n) of this array");
+                }
+                let mut i = *i;
+                if at == U1 {
+                    u32_to_int(&mut i);
+                }
+                args.insert(0, i);
                 args.insert(0, *b);
                 rewrite(self, format!("shader_x_{short}_{}", t.name()), args);
                 return match name.as_str() {
@@ -1693,6 +1925,9 @@ impl Lower<'_> {
             }
             return r;
         }
+        if ts.first() == Some(&G::Tex) && (name == "sample" || TEX.iter().any(|f| f.0 == name)) {
+            self.table_used.insert((args[0].sp.s, args[0].sp.e));
+        }
         // sample(t, s, uv, ivec2(dx, dy)): a constant offset in texels, as MSL and WGSL take it
         if name == "sample" && args.len() == 4 && ts.first() == Some(&G::Tex) {
             if ts[1..3] != [G::Smp, G::V(S::F, 2)] || ts[3] != G::V(S::I, 2) || const_offset(&args[3]).is_none() {
@@ -1701,6 +1936,11 @@ impl Lower<'_> {
             }
             rewrite(self, "shader_tex_sampleoff_texture2d".into(), args);
             return G::V(S::F, 4);
+        }
+        // the length of [T; N] is known
+        if let ("len", true, [G::Arr(_, n)]) = (name.as_str(), self.gpu, &ts[..]) {
+            *e = mk(EK::Int(*n as i128), sp);
+            return I1;
         }
         if TEX.iter().any(|f| f.0 == name) && ts.first().is_some_and(|t| t.is_tex() || *t == G::Img) {
             let fmt = match (&ts[0], &args[0].k) {
@@ -1733,6 +1973,8 @@ impl Lower<'_> {
             let helper = match name.as_str() {
                 "sample_level" => format!("shader_x_lod_{}", ts.iter().map(|t| t.name()).collect::<Vec<_>>().join("_")),
                 "sample_compare" => format!("shader_tex_cmp_{}", ts[0].name()),
+                "sample_bias" => format!("shader_tex_bias_{}", ts[0].name()),
+                "sample_grad" => format!("shader_tex_grad_{}", ts[0].name()),
                 _ if ts[0] == G::Img && fmt != "rgba32float" => format!("shader_tex_{name}_image2d_{fmt}"),
                 _ => format!("shader_tex_{name}_{}", ts[0].name()),
             };
@@ -1742,9 +1984,16 @@ impl Lower<'_> {
         // in GPU code, array(N, v) with a literal N is an array of the invocation: a local of N items
         if self.gpu && name == "array" && args.len() == 2 && matches!(args[0].k, EK::Int(n) if (1..=4096).contains(&n)) && matches!(ts[1], G::V(S::F | S::I | S::U | S::H, _)) {
             let t = ts[1].clone();
+            let mut args = args;
             if t.is_value() {
                 rewrite(self, format!("shader_fill_{}", t.name()), args);
             } else if let EK::Call(_, _, a, _) = &mut e.k {
+                // a float of GPU code is an f32, also in array(48, 0.0)
+                if t == F1 && matches!(args[1].k, EK::Float(_)) {
+                    let sp = args[1].sp;
+                    let x = take(&mut args[1]);
+                    args[1] = mk(EK::Call("f32".into(), sp, vec![x], Callee::Unresolved), sp);
+                }
                 *a = args;
             }
             return G::Buf(Box::new(t));
@@ -1829,9 +2078,6 @@ impl Lower<'_> {
             n if n.starts_with("dpdx") || n.starts_with("dpdy") || n.starts_with("fwidth") => {
                 if !matches!(ts[0], G::V(S::F, _)) {
                     return fail(self, format!("{name} takes a float or a float vector"));
-                }
-                if self.stage.is_some_and(|s| s != "fragment") {
-                    return fail(self, format!("{name} works in a fragment shader only: the GPU takes it from the pixels next to this one"));
                 }
                 Some(ts[0].clone())
             }
@@ -1985,6 +2231,19 @@ fn item(t: &G) -> G {
 }
 
 /// `array(N, v)` with a literal N, after lowering: an array of one invocation in GPU code.
+/// A u32 index of a lane, or of a column, as an int: buffers take both, the functions behind v[i] an int.
+fn lane_index(i: &mut Expr, ti: &G, of: &G) {
+    if *ti == U1 && matches!(of, G::V(_, 2..) | G::M(_)) {
+        u32_to_int(i);
+    }
+}
+
+fn u32_to_int(i: &mut Expr) {
+    let sp = i.sp;
+    let x = take(i);
+    *i = mk(EK::Call("int".into(), sp, vec![x], Callee::Unresolved), sp);
+}
+
 pub fn private_array(v: &Expr) -> bool {
     match &v.k {
         EK::Call(n, _, a, _) if n == "array" || n.starts_with("shader_fill_") => a.len() == 2 && matches!(a[0].k, EK::Int(_)),

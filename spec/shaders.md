@@ -60,7 +60,7 @@ test "the center is in the set" {
 - These types and functions work in every Fledge program, also without shaders, as the CPU vector math of a game.
   For now the scalar ones (`fract`, `saturate`, `u32(x)`, ...) only once the program uses a vector type.
 - `f16` is a 16-bit float: `half` in MSL, `f16` in WGSL (`enable f16;`), Float16 with 16-bit storage in SPIR-V,
-  `half` with shader model 6.2 in HLSL (`dxc -enable-16bit-types`). On the CPU it is a `float` (f64) rounded to the
+  `half` with shader model 6.2 in HLSL (`dxc -HV 2018 -enable-16bit-types`). On the CPU it is a `float` (f64) rounded to the
   nearest f16 (ties to even) after each operation, as the GPU rounds. A float literal next to an f16 is one; `f16(x)`,
   `float(h)`, `int(h)` convert; f16 and f32 do not mix without a conversion (FDG0006). In buffers, uniforms and
   `[f16]` arrays they are stored as 16 bits.
@@ -76,7 +76,7 @@ Also for int and u32: `abs sign min max clamp`. A scalar argument is spread over
 Matrices: `transpose determinant`. `select(if_false, if_true, cond)`. Conversions: `int(x)`, `float(x)`, `u32(x)`.
 On the GPU `pow(x, y)` with x below 0 is undefined, as in WGSL (MSL uses `powr`).
 
-Textures: `sample(t, s, uv)` (level 0, uv from 0 to 1; `sample(t, s, uv, ivec2(dx, dy))` moves uv by a constant
+Textures: `sample(t, s, uv)` (uv from 0 to 1; the mip level: see below; `sample(t, s, uv, ivec2(dx, dy))` moves uv by a constant
 offset in texels, literals from -8 to 7), `load(t, ivec2)` (a pixel; outside is undefined on the GPU,
 the edge pixel on the CPU), `store(img, ivec2, vec4)`, `size(t)` as an ivec2. `sample_level(t, s, uv, level)` reads a
 mip level (a float; between two levels it mixes them); `sample(cube, s, dir)` and `sample_level(cube, s, dir, level)`
@@ -84,8 +84,20 @@ read a texturecube in the direction `dir`. `gather(t, s, uv, c)` gives lane `c` 
 linear sample at uv would mix, in the order of WGSL's textureGather. On the CPU,
 `texture2d(w, h, rgba)` makes a texture from 4 floats per pixel, row by row, `texturecube(size, levels, rgba)` a cube
 (for each level the faces +x, -x, +y, -y, +z, -z), `image2d(w, h)` an image of zeros, `sampler(true)` a linear and
-`sampler(false)` a nearest sampler; they clamp to the edge, `sampler(linear, true)` repeats the texture. A texture2d of the CPU has one level, and the CPU does not
+`sampler(false)` a nearest sampler; they clamp to the edge, `sampler(linear, true)` repeats the texture.
+`texture2d(w, h, levels, rgba)` has mip levels, one after the other, each half the size (EXPERIMENTAL). The CPU does not
 filter across the edges of the faces of a cube; the GPU does, and weighs pixels and levels with fewer bits.
+
+Mip levels (EXPERIMENTAL). In a fragment shader, and the functions it calls, `sample` takes the level from how far uv moves to
+the neighbouring pixels, as `texture()` in GLSL, `.Sample` in HLSL and `.sample` in Metal do. In the other stages, which
+have no neighbours, it reads level 0; on the CPU too. `sample_level` gives the level in any stage;
+`sample_grad(t, s, uv, dx, dy)` takes it from the gradients dx and dy of uv, in any stage (not for cubes);
+`sample_bias(t, s, uv, b)` adds b to the automatic level, in a fragment shader only. With a texture2d_array the layer comes after
+uv. `sample_compare` and `gather` read level 0.
+
+Every pixel of a 2 x 2 block must reach `sample`, `sample_bias`, `dpdx`, `dpdy` and `fwidth`: in an `if` or a loop that depends on
+the pixel, or after an early `return` that does, they are an error (FDG0013), by the uniformity rule of WGSL, on all targets.
+Take the sample or the derivative before it, or use `sample_level` or `sample_grad`. A condition on a uniform is fine.
 
 More textures: `sample(arr, s, uv, layer)`, `sample_level(arr, s, uv, layer, level)`, `load(arr, ivec2, layer)`,
 `layers(arr)` for a texture2d_array (layer an int; on the CPU it clamps); `sample(t3, s, uvw)`, `load(t3, ivec3)`,
@@ -145,14 +157,22 @@ The names are those of WGSL. Parameters, in this order of binding:
   `front_facing` (bool).
 - `@location(n) x: T`: a vertex attribute, or a fragment input.
 - A struct whose fields all have `@location` or `@builtin`: the input of a fragment shader, which the vertex shader returns.
-- `[T]`: a storage buffer; read-only on the GPU if the entry point never writes to it. Only entry points take arrays.
+- `[T]`: a storage buffer; read-only on the GPU if the entry point never writes to it. Only entry points take arrays:
+  a function that they call gets items, `area(tris[i])`, so code that walks a buffer stands in the entry point.
 - textures, images and samplers; `@format(f)` before an image2d gives its storage format.
+- `@uniform(n) lights: [Light]`: a uniform buffer of exactly n items, read-only (EXPERIMENTAL). An item is a multiple of 16
+  bytes: vec4, ivec4, uvec4, mat3, mat4, or a struct, whose error adds the padding (FDG0014). At most 65536 bytes; WebGL2
+  and Vulkan promise only 16384. On the CPU the call stops if the array does not have n items.
 - Anything else: a uniform buffer (a struct, vector, matrix or number).
+
+An index outside a buffer, a uniform array or a `@workgroup` array stops the program on the CPU and is undefined on the GPU:
+Fledge adds no clamping on any target (a browser clamps the WGSL itself).
 
 Bindings follow the parameter order: in WGSL, SPIR-V and HLSL every resource counts (`@group(0) @binding(i)`,
 descriptor set 0); in Metal buffers, textures and samplers count apart (`[[buffer(i)]]`, `[[texture(i)]]`, `[[sampler(i)]]`).
 A vertex shader returns a vec4, the position, or a struct with `@builtin(position) pos: vec4` and `@location(n)`
-fields; a fragment shader a vec4 (color 0) or a struct of `@location(n)` fields. A compute shader returns nothing.
+fields; a fragment shader a vec4 (color 0) or a struct of `@location(n)` fields, and maybe `@builtin(frag_depth) depth: float`,
+the depth from 0 to 1 that the depth test uses (EXPERIMENTAL). A compute shader returns nothing.
 
 ```
 struct VOut {
@@ -196,15 +216,37 @@ It writes whole items, `verts[i] = v` and `tris[i] = uvec3(a, b, c)`, never read
 `mesh_counts(vertices, triangles)` once. The fragment shader takes V. On the CPU the outputs are plain arrays.
 There are no object (task, amplification) shaders yet.
 
-## How these three were checked
+## Tables of textures (EXPERIMENTAL)
 
-| | MSL | SPIR-V | HLSL | WGSL |
-|---|---|---|---|---|
-| `f16` | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | naga, not run |
-| ray queries | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | FDG0023 |
-| mesh shaders | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | FDG0023 |
+`textures: [texture2d; N]` in an entry point is a table of N textures, N up to 4096 and a number or a constant of the file. They
+may differ in size and mip levels. `textures[i]` stands only as the first argument of a texture function, as
+`sample(textures[m.albedo], s, uv)`, `load` or `size`: keep the index, not the texture. `len(textures)` is N.
 
-HLSL is for DXC: shader model 6.0, or 6.2 with f16 and 6.5 with ray queries and mesh shaders; not for FXC (5.1 and older).
+- i may differ from one pixel or invocation to the next. Where Fledge cannot see that it does not, HLSL gets
+  `NonUniformResourceIndex` and SPIR-V `NonUniform`; Metal needs no mark.
+- An index past the end or below 0 reads the last texture on every GPU (`min(uint(i), N-1)`), never a foreign descriptor. On
+  the CPU it stops the program (FDG1001).
+- The host puts a texture in every slot: one that is empty is undefined on every GPU. Put a 1 x 1 texture into unused slots.
+- Metal: an argument buffer, `array<texture2d<float>, N>`, at the next `[[buffer]]` index; write each texture's `gpuResourceID` (8
+  bytes) and call `useResource`. Vulkan: set 1, one binding with N descriptors, feature
+  shaderSampledImageArrayNonUniformIndexing. D3D12: N registers in space1. The binding in set 1 and the first register of a table
+  are the sum of the lengths of the tables before it. WGSL and GLSL ES have no such tables (FDG0023): use a `texture2d_array`.
+- On the CPU it is an array of exactly N textures.
+
+## How the EXPERIMENTAL parts were checked
+
+| | MSL | SPIR-V | HLSL | WGSL | GLSL ES |
+|---|---|---|---|---|---|
+| `f16` | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | naga, not run | glslang, not run |
+| ray queries | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | FDG0023 | FDG0023 |
+| mesh shaders | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | FDG0023 | FDG0023 |
+| `@uniform(n)`, `[T; N]` | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | naga, not run | run as WebGL2 |
+| mip levels, bias, gradients | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
+| tables of textures | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | FDG0023 | FDG0023 |
+| `frag_depth` | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
+
+HLSL is for DXC: shader model 6.0, or 6.2 with f16 and 6.5 with ray queries and mesh shaders; not promised for FXC
+(`D3DCompile`, 5.1 and older), which takes simple shaders, as examples/d3d12 does with 5.0.
 Its language is HLSL 2018, where a bool vector may be the condition of `?:`, so `-HV 2018` is needed. The first lines of the
 text give the options for each entry point, `// main: dxc -HV 2018 -T cs_6_0 -E main`; one with the name of an HLSL
 intrinsic (`lit`) gets a `_`. The right side of `&&` and `||` still runs only when it decides. tests/shaders/dxc.sh compiles
@@ -217,6 +259,16 @@ arrays other than the buffers of entry points and `array(N, x)`, `T?`, `T!`, enu
 inline functions, `for x in items`, `assert`, `print` or other built-ins with effects, `extern fn`, or recursion
 (FDG0013). Parameters, also their fields, are read-only there (FDG0007). Integers wrap on the GPU but stop the
 program on the CPU (FDG1017); `round` of a half rounds away from zero on the CPU and in MSL, to even in WGSL.
+
+Two things that one target has and others don't are written another way, which works on all of them:
+
+- Pointers in buffers (`buffer_reference` in GLSL, `device T*` in a struct in Metal): put what they point to into one buffer
+  of `[u32]` and keep offsets, `words[mesh.vertices+i*mesh.stride]`, with `bitcast_float` for floats (tests/shaders/bigbuffer.fdg).
+  The host puts the data into one buffer; a device limits how large a binding is (Vulkan promises 128 MB).
+- Draws encoded on the GPU (Metal's indirect command buffers): a compute shader writes `[draw_indexed_args]`, with an
+  instance_count of 0 for a draw that must not run (tests/shaders/culldraws.fdg). Only the arguments come from the GPU: a
+  draw finds its own data with first_instance, and Metal has no call that runs many such draws, so there the CPU still
+  encodes one call for each.
 
 ## Buffer layout
 
@@ -241,6 +293,24 @@ needed: `{ a: float, v: vec3 }` becomes `{ a: float, _pad0: float, _pad1: float,
 In MSL a vec3 field of such a struct is a `packed_float3` (a half3 a `packed_half3`), so all targets agree.
 A gap of 2 bytes gets `_padN: f16`.
 
+An array in a struct has a fixed length (EXPERIMENTAL), N a number or a constant of the file:
+
+```
+struct Frame {
+	planes: [vec4; 6]
+	bones: [mat4; 64]
+	info: ivec4
+}
+```
+
+- In a struct of a uniform buffer an item is a multiple of 16 bytes: a vec4, ivec4, uvec4, mat3, mat4 or a struct. So
+  `[float; 8]` is written `[vec4; 2]`. In a struct used only in storage buffers `[int; 3]` and `[vec2; 4]` work too; a
+  vec3 item does not. No arrays of arrays. What follows the array starts right after it on every target.
+- On the CPU the field is an ordinary array, `Frame { planes: array(6, vec4(0.0)), ... }`. A call of the entry point stops if
+  it does not have N items (in a storage buffer it looks at the first struct only).
+- In GPU code such a struct stays in its parameter: use `f.bones[i]` and `len(f.planes)`, pass items to functions. It cannot be
+  a local, an argument or a result. `[T; N]` stands nowhere else but in tables of textures (below): not in a struct that no shader reads.
+
 ## GLSL ES and WebGL2
 
 `--target glsl` writes GLSL ES 3.00 (WebGL2, OpenGL ES 3.0) for an entry point that fits it, else 3.10 (compute
@@ -251,8 +321,28 @@ each starting with its `#version` line and a line `// fledge entry NAME STAGE VE
 texture and a sampler (GLSL has no separate samplers), `// buffer binding B (p): NAME_block_0Fragment` a uniform or
 storage block. It is translated from the WGSL by naga, with wgpu's conventions: clip space y up and z from 0 to 1
 as in the other targets (gl_Position is flipped and remapped), so row 0 of a framebuffer is the top of the
-image and derivatives have the same sign everywhere. GLSL ES cannot load from a depth texture, nor have 64-bit
+image and derivatives have the same sign everywhere. GLSL ES cannot load from a depth texture (if the
+shader only loads, declare it `texture2d` and take `.x`: valid on every target), nor have 64-bit
 integers (an error says so); WGSL has no 64-bit integers either.
+
+## Together with hand-written MSL
+
+A program may keep some shaders in Metal's language beside those of Fledge, such as one that encodes draws on the GPU
+(tests/shaders/handmsl shows both ways below, and runs them):
+
+- Compile each text to a library of its own. A pipeline may take its vertex function from one and its fragment function from
+  the other; they can also use the same buffers one after the other. Fledge code cannot call an MSL function, nor contain MSL.
+- Names: an entry point, a struct and its fields keep their names; one that MSL reserves gets a `_` (`kernel_`),
+  a function with the name of a struct a `_fn`. Where files have a name in common, as `main.fdg` and `tint.fdg` a `go`,
+  entry points and functions of other files get their file's name before it (`tint_go`), structs a number (`S1_Params`).
+  In a single library the two texts must not define the same name twice.
+- Indices: in the order of the parameters, counted from 0 for buffers (also uniforms), textures and samplers apart,
+  and anew for each entry point. `@builtin` and `@location` parameters and `@workgroup` arrays take none of these.
+- Structs in buffers: "Buffer layout" above, with the fields in the same order. A `vec3` field is a `packed_float3`, but an item
+  of a `[vec3]` a `float3` (16 bytes); the others are `float2`, `float4`, `int`, `uint`, `long`, `float4x4` and so on.
+- From the vertex to the fragment shader: `@location(n)` is `[[user(locnN)]]`, with the number for N (`[[user(locn0)]]`), and
+  `@builtin(position)` is `[[position]]`.
+- The workgroup size is not in the MSL code but in the comment above a kernel, `// workgroup size 64 1 1`: the host passes it.
 
 ## Errors
 

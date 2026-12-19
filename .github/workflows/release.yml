@@ -42,8 +42,6 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -125,8 +123,6 @@ jobs:
         shell: bash
     env:
       PART: ${{ matrix.part }}
-      # a virtual GPU only: tests/shaders.sh skips its GPU runs (they pass on arm64 in CI)
-      FLEDGE_TEST_NO_GPU: ${{ matrix.target == 'x86_64-apple-darwin' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

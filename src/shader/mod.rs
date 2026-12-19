@@ -8,6 +8,7 @@ pub mod emit;
 pub mod layout;
 pub mod lower;
 pub mod prelude;
+pub mod uniformity;
 
 use crate::ast::*;
 
@@ -36,6 +37,8 @@ pub enum G {
     St(String),
     /// an array: a storage buffer in an entry point
     Buf(Box<G>),
+    /// `[T; N]`, a field of a struct in a buffer
+    Arr(Box<G>, u32),
     Tex,
     /// a cube texture: six square faces, with mip levels
     Cube,
@@ -107,6 +110,7 @@ impl G {
             G::M(n) => format!("mat{n}"),
             G::St(n) => n.clone(),
             G::Buf(t) => format!("[{}]", t.name()),
+            G::Arr(t, n) => format!("[{}; {n}]", t.name()),
             G::Tex => "texture2d".into(),
             G::Cube => "texturecube".into(),
             G::TexArr => "texture2d_array".into(),
@@ -300,10 +304,14 @@ fn compile_all(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, Stri
             lacks(&w, "GLSL ES", "--target msl, spirv or hlsl")?;
             let structs = emit::struct_map(p, true);
             let mut es = vec![];
-            for e in emit::entries(p, &structs, true).into_iter().flatten() {
-                let name = emit::out_name(p, e.func);
-                if entry.is_none_or(|n| n == p.funcs[e.func].name || n == name) {
-                    es.push((name, e.stage));
+            let all: Vec<_> = emit::entries(p, &structs, true).into_iter().flatten().collect();
+            let names = emit::entry_names(p, &all);
+            // the name in the target says which one; a name that it cannot have, the one in the program
+            let exact = all.iter().any(|e| entry == Some(&names[&e.func]));
+            for e in &all {
+                let name = &names[&e.func];
+                if entry.is_none_or(|n| if exact { n == name } else { n == p.funcs[e.func].name }) {
+                    es.push((name.clone(), e.stage));
                 }
             }
             if es.is_empty() {
@@ -330,6 +338,9 @@ fn lacks(w: &str, name: &str, other: &str) -> Result<(), String> {
     }
     if w.contains("enable wgpu_mesh_shader;") {
         return Err(format!("FDG0023: {name} has no mesh shaders (@mesh); use {other}"));
+    }
+    if w.contains("enable wgpu_binding_array;") {
+        return Err(format!("FDG0023: {name} has no tables of textures ([texture2d; N]); use {other}, or a texture2d_array"));
     }
     Ok(())
 }
