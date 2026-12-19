@@ -1328,3 +1328,7 @@ test "a condition with an error" {
 	assert tries(101, log)??-5==7
 	assert join(map(log, x => str(x)), " ")=="99 100 101"
 }
+
+fn main() {
+	print("ok")
+}
