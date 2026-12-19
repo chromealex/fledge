@@ -17,7 +17,8 @@ for line in open(spec):
     if not w or w[0].startswith("#"):
         continue
     if w[0] == "render":
-        run = w
+        run = [x for x in w if "=" not in x]
+        draw = dict(x.split("=") for x in w if "=" in x)
     elif w[0] == "compare":
         compares.append(w[1:])
     else:
@@ -69,7 +70,7 @@ for text in (vs, fs):
         names["textures"].append([int(m[1]), int(m[2]) if m[2] else -1, m[3]])
     for m in re.finditer(r"^// buffer binding (\d+) \(\w+\): (\w+)$", text, re.M):
         names["blocks"].append([int(m[1]), m[2]])
-job = {"vs": vs, "fs": fs, "w": W, "h": H, "binds": binds, "names": names}
+job = {"instances": int(draw.get("instances", 1)), "targets": int(draw.get("targets", 1)), "vs": vs, "fs": fs, "w": W, "h": H, "binds": binds, "names": names}
 page = os.path.join(work, f"{name}.webgl.html")
 open(page, "w").write("""<html><body><pre id=o>not run</pre><script>
 const job = JOB;
@@ -120,18 +121,23 @@ try {
   });
   const fb = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-  const target = gl.createTexture();
   // a unit of its own, so that the textures of the shader stay bound
   gl.activeTexture(gl.TEXTURE0 + 15);
-  gl.bindTexture(gl.TEXTURE_2D, target);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, job.w, job.h, 0, gl.RGBA, gl.FLOAT, null);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+  const at = [];
+  for (let k = 0; k < job.targets; k++) {
+    const target = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, target);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, job.w, job.h, 0, gl.RGBA, gl.FLOAT, null);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + k, gl.TEXTURE_2D, target, 0);
+    at.push(gl.COLOR_ATTACHMENT0 + k);
+  }
+  gl.drawBuffers(at);
   gl.viewport(0, 0, job.w, job.h);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
-  const px = new Float32Array(job.w * job.h * 4);
-  gl.readPixels(0, 0, job.w, job.h, gl.RGBA, gl.FLOAT, px);
+  gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, job.instances);
+  const n = job.w * job.h * 4, px = new Float32Array(n * job.targets);
+  at.forEach((a, k) => { gl.readBuffer(a); gl.readPixels(0, 0, job.w, job.h, gl.RGBA, gl.FLOAT, px, n * k); });
   const e = gl.getError();
   if (e) throw 'GL error ' + e;
   out.textContent = 'OK ' + gl.getParameter(gl.RENDERER) + '\\n' + Array.from(px).join(' ');

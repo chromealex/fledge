@@ -24,7 +24,7 @@ from marks import mark_row  # noqa: E402
 import scene  # noqa: E402
 from shaders import SHADERS, PORTS, ORIG, UP  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "bench", "shaders"))
-from tools import SLANGC, buffer_sizes, rustgpu_build, rustgpu_cmd, slang_layouts, slang_repack  # noqa: E402
+from tools import BUILDER, SLANGC, buffer_sizes, rustgpu_build, rustgpu_cmd, slang_layouts, slang_repack  # noqa: E402
 
 FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
 ARGS = sys.argv[1:]
@@ -42,6 +42,13 @@ GPU = GPU and not SOURCES
 REPEAT = 2 if TEST else 30
 TMP = tempfile.mkdtemp(prefix="realshaders-")
 COLS = ["fledge", "fledge via SPIR-V", "original", "hlsl", "slang", "slang via SPIR-V", "rust-gpu"]
+# a test run on a machine without slangc or the rust-gpu builder (tools.py) leaves their columns out and says so
+MISSING = []
+if TEST:
+    MISSING = [c for c, f in (("slang", SLANGC), ("slang via SPIR-V", SLANGC), ("rust-gpu", BUILDER)) if not os.path.exists(f)]
+    if MISSING:
+        print(f"not tested, no tool for them in $SHADER_TOOLS: {', '.join(MISSING)}")
+        ONLY_COLS = [c for c in ONLY_COLS or COLS if c not in MISSING]
 STAGE = {"comp": "comp", "frag": "frag", "vert": "vert"}
 
 
@@ -349,8 +356,9 @@ def main():
     sh(["clang", "-fobjc-arc", "-O2", os.path.join(ROOT, "tests", "shaders", "host", "metalrun.m"), "-framework", "Metal",
         "-framework", "Foundation", "-o", METALRUN])
     sh([FLEDGE, "shader", os.path.join(PORTS, "fullscreen.fdg"), "--target", "msl", "-o", os.path.join(TMP, "fullscreen.metal")])
-    sh([SLANGC, os.path.join(PORTS, "fullscreen.slang"), "-target", "metal", "-line-directive-mode", "none", "-o",
-        os.path.join(TMP, "fullscreen.slang.metal")])
+    if "slang" not in MISSING:
+        sh([SLANGC, os.path.join(PORTS, "fullscreen.slang"), "-target", "metal", "-line-directive-mode", "none", "-o",
+            os.path.join(TMP, "fullscreen.slang.metal")])
     gpu, comp, toks, nlines, notes = [], [], [], [], []
     loads = []
     for s in SHADERS:

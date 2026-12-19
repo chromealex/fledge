@@ -488,6 +488,82 @@ fn main() {}
 
 fledge fix: no
 
+## FDG0023 shader feature the target lacks
+
+`fledge shader` for a target without the feature: ray queries and mesh shaders in WGSL and GLSL ES, 64-bit integers there, f16 in a GLSL ES buffer. Use `--target msl`, `spirv` or `hlsl`, or a smaller type.
+
+```wrong
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+	let x: long = 5
+	out[0] = float(x)
+}
+
+fn main() {
+}
+```
+
+```right
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+	let x = 5
+	out[0] = float(x)
+}
+
+fn main() {
+}
+```
+
+fledge fix: no
+
+## FDG0025 package command failed
+
+The package, version or index could not be had, or versions do not fit together; the message names who asks for what.
+
+```wrong
+[dependencies]
+geom = { git = "../geom", version = "2.0.0" }
+```
+
+```right
+[dependencies]
+geom = { git = "../geom", version = "1.1.0" }
+```
+
+fledge fix: no
+
+## FDG0026 package contents differ
+
+A package is not what fledge.lock recorded: a tag moved, or files were changed. A released version never changes: ask its author for a new one.
+
+```wrong
+[dependencies]
+geom = { git = "../geom", version = "1.0.0" }
+```
+
+```right
+[dependencies]
+geom = { git = "../geom", version = "1.1.0" }
+```
+
+fledge fix: no
+
+## FDG0027 package data refused
+
+A name, address, hash, path or size in fledge.toml, fledge.lock, an index or a package breaks the rules of spec/packages.md.
+
+```wrong
+[dependencies]
+geom = { git = "http://a.example/geom", version = "1.0.0" }
+```
+
+```right
+[dependencies]
+geom = { git = "../geom", version = "1.0.0" }
+```
+
+fledge fix: no
+
 ## FDG1001 index out of range
 
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.
