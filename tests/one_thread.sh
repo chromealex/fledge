@@ -217,7 +217,7 @@ cd ..
 cat > err.fdg <<'E'
 fn main() {
 	let a = [1, 2, 3]
-	print(a[len(args())+3])
+	print(a[int("3")])
 }
 E
 for n in "" 'extern fn puts(s: ptr) -> int'; do
