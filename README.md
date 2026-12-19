@@ -461,9 +461,6 @@ Fourteen well-known open-source shaders (Sascha Willems' Vulkan samples, the Khr
 | pbr | 🟢 **0.0572** | 🟢 **0.057** | 🟢 **0.0576** | 🟢 **0.0567** | 🔴 0.0584 | 🟢 **0.0574** | 🟢 **0.0564** | 🟢 **0.057** | 🟢 **0.0567** |
 | reduce | 0.159 | 0.161 | 🔴 0.163 | 🟢 **0.153** | 🟢 **0.152** | 🔴 0.163 | 🔴 0.162 | 0.16 | 🔴 0.167 |
 | particles | 0.374 | 0.374 | 0.375 | 0.377 | 0.373 | 0.375 | 0.372 | 0.372 | 0.378 |
-| nbody | measuring | measuring | measuring | measuring | measuring | measuring | measuring | measuring | measuring |
-| cloth | measuring | measuring | measuring | measuring | measuring | – | measuring | measuring | measuring |
-| scan | measuring | measuring | measuring | measuring | measuring | – | measuring | measuring | measuring |
 
 ### compile time, ms
 
@@ -476,9 +473,6 @@ Fourteen well-known open-source shaders (Sascha Willems' Vulkan samples, the Khr
 | pbr | 6.0 | 🟢 **5.7** | 29.9 | 🟢 **5.8** | 123.6 | 40.3 | 133.7 | 136.4 | 🔴 481.5 |
 | reduce | 5.2 | 🟢 **4.8** | 27.5 | 5.6 | 61.8 | 19.8 | 114.4 | 117.1 | 🔴 453.2 |
 | particles | 5.3 | 🟢 **4.7** | 26.3 | 5.5 | 61.0 | 20.1 | 115.4 | 118.5 | 🔴 828.3 |
-| nbody | measuring | measuring | measuring | measuring | measuring | measuring | measuring | measuring | measuring |
-| cloth | measuring | measuring | measuring | measuring | measuring | – | measuring | measuring | measuring |
-| scan | measuring | measuring | measuring | measuring | measuring | – | measuring | measuring | measuring |
 
 ### source, tokens (o200k_base)
 
