@@ -24,8 +24,8 @@ fn refused(m: impl std::fmt::Display) -> String {
 }
 /// The code of an error and its message. Errors without one are those of a command that could not do its work.
 pub fn split_code(e: &str) -> (&'static str, String) {
-    let first = ["FDG0026", "FDG0027"].into_iter().filter_map(|c| Some((e.find(&format!("{c}: "))?, c))).min();
-    let m = e.replace("FDG0026: ", "").replace("FDG0027: ", "");
+    let first = ["FDG0026", "FDG0027", "FDG0028"].into_iter().filter_map(|c| Some((e.find(&format!("{c}: "))?, c))).min();
+    let m = e.replace("FDG0026: ", "").replace("FDG0027: ", "").replace("FDG0028: ", "");
     (first.map_or("FDG0025", |x| x.1), m)
 }
 
@@ -1035,6 +1035,24 @@ pub struct Manifest {
     pub caps: Vec<String>,
 }
 
+/// The `capabilities` of a package: names of caps.rs, without values (`net`, not `net:HOST`: nothing would check it).
+fn cap_names(list: &[String], from: &str) -> R<Vec<String>> {
+    for c in list {
+        if !crate::caps::NAMES.iter().any(|n| n.0 == c) {
+            let all: Vec<&str> = crate::caps::NAMES.iter().map(|n| n.0).collect();
+            return Err(refused(format!("{from}: capabilities: {c:?} is no capability name; there are {}", all.join(", "))));
+        }
+    }
+    let mut v = list.to_vec();
+    v.sort();
+    v.dedup();
+    Ok(v)
+}
+/// What these names give, as bits of caps.rs.
+fn cap_bits(list: &[String]) -> u8 {
+    crate::caps::NAMES.iter().filter(|n| list.iter().any(|c| c == n.0)).fold(0, |a, n| a | n.1)
+}
+
 pub fn parse_manifest(text: &str, file: &str) -> R<Manifest> {
     let t = Toml::parse(text, file)?;
     let name = t.get("package", "name").map(String::from);
@@ -1042,7 +1060,8 @@ pub fn parse_manifest(text: &str, file: &str) -> R<Manifest> {
         Some(v) => Some(V::parse(v).ok_or_else(|| format!("{file}: version `{v}` is not MAJOR.MINOR.PATCH"))?),
         None => None,
     };
-    let caps = t.get("package", "capabilities").map(|c| c.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default();
+    let caps: Vec<String> = t.get("package", "capabilities").map(|c| c.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default();
+    let caps = cap_names(&caps, file)?;
     let mut deps = vec![];
     for (k, v) in t.section("dependencies").into_iter().flatten() {
         if !is_name(k) {
@@ -1395,7 +1414,8 @@ impl<'a> Resolver<'a> {
                 if !valid_hash(&hash) {
                     return Err(refused(format!("index entry {name} {v}: its hash {hash:?} is no SHA-256")));
                 }
-                let caps = ver.get("capabilities").arr().iter().filter_map(|c| c.str().map(String::from)).collect();
+                let caps: Vec<String> = ver.get("capabilities").arr().iter().map(|c| c.str().unwrap_or("?").to_string()).collect();
+                let caps = cap_names(&caps, &format!("index entry {name} {v}"))?;
                 let rev = s("rev");
                 let from = index_place(&self.index)?;
                 if let Some(g) = s("git") {
@@ -1757,6 +1777,8 @@ pub struct Packages {
     pub root: HashMap<String, String>,
     /// id -> (folder, package name, its names in `use` -> id)
     pub pkgs: HashMap<String, (PathBuf, String, HashMap<String, String>)>,
+    /// id -> what its fledge.toml declares in `capabilities`, as written there and as bits of caps.rs
+    pub caps: HashMap<String, (Vec<String>, u8)>,
     /// dependencies of fledge.toml that the lock lacks or that are not fetched, with the reason
     pub missing: HashMap<String, String>,
 }
@@ -1806,6 +1828,9 @@ impl Packages {
                 }
             }
             if verified {
+                // what cannot be read declares nothing
+                let caps = own_caps(&dir).unwrap_or_default();
+                p.caps.insert(l.id.clone(), (caps.clone(), cap_bits(&caps)));
                 p.pkgs.insert(l.id.clone(), (dir, l.name.clone(), l.deps.iter().cloned().collect()));
             }
         }
@@ -1949,6 +1974,20 @@ fn new_caps(new: &Lock, old: Option<&Lock>) -> Vec<String> {
 }
 
 /// Resolve, fetch everything, check hashes, write fledge.lock. Returns the lock and the fetched names.
+/// The capabilities that the fledge.toml of a package in `dir` declares; without one, none.
+fn own_caps(dir: &Path) -> R<Vec<String>> {
+    match std::fs::read_to_string(dir.join("fledge.toml")) {
+        Ok(t) => Ok(parse_manifest(&t, &dir.join("fledge.toml").to_string_lossy())?.caps),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(e) => Err(format!("{}: {e}", dir.join("fledge.toml").display())),
+    }
+}
+/// What all packages may do and who brings it: `net: http2, mailer`.
+fn tree_caps(l: &Lock) -> Vec<String> {
+    let of = |c: &str| l.pkgs.iter().filter(|p| p.caps.iter().any(|x| x == c)).map(|p| p.id.as_str()).collect::<Vec<_>>().join(", ");
+    crate::caps::NAMES.iter().map(|n| (n.0, of(n.0))).filter(|x| !x.1.is_empty()).map(|(c, who)| format!("{c}: {who}")).collect()
+}
+
 fn lock_and_fetch(ctx: &mut Ctx, p: &Project, deps: &[Dep], how: How) -> R<(Lock, Vec<String>)> {
     let old = old_lock(&p.root)?;
     if ctx.offline && !old.as_ref().is_some_and(|l| fits(l, deps)) {
@@ -1977,7 +2016,13 @@ fn lock_and_fetch(ctx: &mut Ctx, p: &Project, deps: &[Dep], how: How) -> R<(Lock
     let mut fetched = vec![];
     for i in 0..lock.pkgs.len() {
         let mut pk = lock.pkgs[i].clone();
-        let (_, got) = ctx.ensure(&mut pk, &p.root)?;
+        let (dir, got) = ctx.ensure(&mut pk, &p.root)?;
+        // the package itself says what it does; an index or a lock that says something else hides it
+        let says = own_caps(&dir)?;
+        if cap_bits(&says) != cap_bits(&pk.caps) {
+            let list = |c: &[String]| if c.is_empty() { "none".to_string() } else { c.join(", ") };
+            return Err(refused(format!("{}: its fledge.toml declares the capabilities {}, the index or fledge.lock says {}", pk.name, list(&says), list(&pk.caps))));
+        }
         if got {
             fetched.push(format!("{} {}", pk.name, pk.version.map_or_else(|| pk.rev.clone().unwrap_or_default(), |v| v.to_string())));
         }
@@ -2118,6 +2163,7 @@ fn add(ctx: &mut Ctx, args: &[String], alias: Option<String>) -> R<()> {
     let caps = new_caps(&lock, had.as_ref());
     if !caps.is_empty() {
         f.push(("new_capabilities", strs(&caps)));
+        f.push(("all_capabilities", strs(&tree_caps(&lock))));
     }
     ok(&f);
     Ok(())
@@ -2181,6 +2227,7 @@ fn update(ctx: &mut Ctx, args: &[String]) -> R<()> {
     let caps = new_caps(&lock, had.as_ref());
     if !caps.is_empty() {
         f.push(("new_capabilities", strs(&caps)));
+        f.push(("all_capabilities", strs(&tree_caps(&lock))));
     }
     ok(&f);
     Ok(())
@@ -2296,6 +2343,27 @@ fn call_api(method: &str, url: &str, body: &J) -> R<J> {
     Ok(j)
 }
 
+/// The package compiles, and all its files use only what `capabilities` declares: else it would not compile for those
+/// who use it. Another file that does not compile (an example with packages of its own) is only a warning.
+fn own_uses(ctx: &mut Ctx, p: &Project, name: &str, files: &[(String, Vec<u8>)]) -> R<()> {
+    for (f, _) in files.iter().filter(|f| f.0.ends_with(".fdg")) {
+        let path = p.root.join(f).to_string_lossy().into_owned();
+        let mut src = crate::modules::Files::read(&path, HashMap::new())?;
+        let errs = match src.front() {
+            Ok(prog) => crate::caps::undeclared_own(&src, &prog, name, &p.m.caps, cap_bits(&p.m.caps)),
+            Err(e) => e,
+        };
+        if let Some(e) = errs.first() {
+            let m = format!("{}: {f}:{}: {}", e.code, e.span.line, e.msg);
+            if e.code == "FDG0028" || *f == format!("{name}.fdg") {
+                return Err(m);
+            }
+            ctx.warnings.push(format!("not checked, it does not compile: {m}"));
+        }
+    }
+    Ok(())
+}
+
 fn publish(ctx: &mut Ctx, dry: bool) -> R<()> {
     let p = project(false)?;
     let name = p.m.name.clone().ok_or("fledge.toml has no [package] name")?;
@@ -2309,6 +2377,7 @@ fn publish(ctx: &mut Ctx, dry: bool) -> R<()> {
     // in a git repository only what git has: no ignored files, which may hold secrets
     let tracked: Option<HashSet<String>> = project_git(&p.root, &["ls-files", "-z"]).ok().map(|t| t.split('\0').map(String::from).collect());
     let files: Vec<_> = files.into_iter().filter(|f| f.0 != "fledge.lock" && tracked.as_ref().is_none_or(|t| t.contains(&f.0))).collect();
+    own_uses(ctx, &p, &name, &files)?;
     let h = tree_hash(&files);
     let api = if dry { None } else { api(ctx, &p.index)? };
     let Some(api) = api else {

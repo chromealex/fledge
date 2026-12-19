@@ -199,11 +199,15 @@ There are no object (task, amplification) shaders yet.
 
 | | MSL | SPIR-V | HLSL | WGSL |
 |---|---|---|---|---|
-| `f16` | run on an Apple M3, equal to the CPU | spirv-val, not run | not validated yet | naga, not run |
-| ray queries | run on an Apple M3, equal to the CPU | spirv-val, not run | not validated yet | FDG0023 |
-| mesh shaders | run on an Apple M3, equal to the CPU | spirv-val, not run | not validated yet | FDG0023 |
+| `f16` | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | naga, not run |
+| ray queries | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | FDG0023 |
+| mesh shaders | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | FDG0023 |
 
-tests/shaders/dxc.sh compiles the HLSL with DXC on Windows.
+HLSL is for DXC: shader model 6.0, or 6.2 with f16 and 6.5 with ray queries and mesh shaders; not for FXC (5.1 and older).
+Its language is HLSL 2018, where a bool vector may be the condition of `?:`, so `-HV 2018` is needed. The first lines of the
+text give the options for each entry point, `// main: dxc -HV 2018 -T cs_6_0 -E main`; one with the name of an HLSL
+intrinsic (`lit`) gets a `_`. The right side of `&&` and `||` still runs only when it decides. tests/shaders/dxc.sh compiles
+the HLSL with DXC on Windows.
 
 ## What GPU code cannot do
 
