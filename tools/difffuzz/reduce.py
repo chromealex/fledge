@@ -36,7 +36,7 @@ def blocks(lines):
 def keeps(src, runner, modes, want):
     """Whether src still fails the same way: the same modes differ, with the same signature."""
     from run import differs, signature
-    res, _ = runner.run(src, sorted(set(["jit"] + [m for m in modes if m not in ("asan", "vmasan", "check")])), "asan" in modes or "vmasan" in modes)
+    res, _ = runner.run(src, sorted(set(["jit"] + [m for m in modes if m not in ("asan", "vmasan", "tsan", "check")])), "asan" in modes or "vmasan" in modes, "tsan" in modes)
     if res is None:
         return False
     bad = differs(res)
@@ -85,7 +85,7 @@ def reduce(src, runner, modes, budget=1500, sig=None, seconds=None):
     end = clock.active() + seconds if seconds else float("inf")
     if sig is None:
         from run import differs, signature
-        res, _ = runner.run(src, sorted(set(["jit"] + [m for m in modes if m not in ("asan", "vmasan", "check")])), "asan" in modes or "vmasan" in modes)
+        res, _ = runner.run(src, sorted(set(["jit"] + [m for m in modes if m not in ("asan", "vmasan", "tsan", "check")])), "asan" in modes or "vmasan" in modes, "tsan" in modes)
         sig = signature(res, differs(res))
     want = sig
     lines = src.split("\n")

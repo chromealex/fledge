@@ -67,6 +67,9 @@ Building Fledge from source needs Rust and a C compiler. Running programs (`chec
 `build` uses the C compiler of the system to link and, with `--release`, to optimise. Tested on Linux x86-64 and arm64, macOS arm64
 and Windows x64 (CI: .github/workflows/ci.yml).
 
+macOS: the `fledge` binaries need macOS 11.0 or later, on Apple silicon and Intel. Tested on macOS 15; macOS 11 to 14 are
+supported by design but untested. Which macOS the programs you build need: `fledge spec tools`.
+
 Windows: Fledge uses MinGW-w64 gcc (MSYS2, winlibs, or the one on GitHub runners) for C, and Rust's GNU toolchain:
 `rustup default stable-x86_64-pc-windows-gnu`, with gcc (binutils 2.38 or newer, 2022) on PATH. Builds write NAME.exe. The tests run in Git Bash.
 Differences: `/dev/null` means NUL; arguments and paths are UTF-8 (Windows cannot pass bytes that are not).

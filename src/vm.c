@@ -42,6 +42,7 @@ struct fvm_env {
 
 void tn_panic(int64_t code, int64_t line, int64_t a, int64_t b);
 void *tn_mark(void);
+void tn_objc_pool(void); // the autorelease pool of a region, after tn_mark (spec/modules/objc.md)
 void tn_release(void *m);
 void *tn_append(void *s, int64_t own, void *x);
 void *tn_alloc(int64_t n);

@@ -3,7 +3,8 @@
 Read, write, scale, cut and combine pictures. Decoding and encoding come from stb_image (vendored); PNG files are
 written by Fledge's own encoder, which looks for repeated parts only where a short trial finds them: 4 to 10 times as
 fast as zlib at level 2 on photos, about 2 times on text and user interfaces. Files were at most 1.15 times as
-large in our tests, often smaller.
+large in our tests, often smaller. A picture without transparency is written as RGB, without alpha; reading it gives
+the same RGBA pixels.
 
 ```
 struct Image { width: int, height: int, pixels: [u8] }
@@ -14,7 +15,7 @@ Colours as one number are `0xRRGGBBAA` longs.
 
 | Call | Result |
 |---|---|
-| `read(path)` | `Image!`: PNG, JPEG, BMP, GIF (first frame), TGA, PSD, HDR, PNM; always 4 channels |
+| `read(path)` | `Image!`: PNG, JPEG, BMP, GIF (first frame), TGA, PSD, HDR, PNM; always 4 channels. A pipe works too (`/dev/stdin`, up to 2 GB): it is read into memory first |
 | `decode(data)` | `Image!` from the bytes of such a file |
 | `write(path, img)` | `!`: PNG, JPEG (quality 90), BMP or TGA, by the ending of path |
 | `encode(img, format, quality)` | `[u8]!`: format "png", "jpg", "bmp" or "tga"; quality 1 to 100 for JPEG |

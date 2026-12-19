@@ -295,6 +295,7 @@ kill $pid 2>/dev/null; wait $pid 2>/dev/null; pid=
 
 # embedding: nothing is allowed until the host grants it
 lib=$(dirname "$fledge")/libfledge.a
+[ -f "$lib" ] || echo "SKIP permissions of embedded programs: no $lib"
 if [ -f "$lib" ]; then
     libs="-lm"
     [ "$(uname)" = Linux ] && libs="$libs -lpthread -ldl"

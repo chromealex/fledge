@@ -28,6 +28,25 @@ static fledge_program *prog;
 // keep stores into an array of its caller now: the loop of the running `run` must not free each round
 #define KEEPS "struct P {\n\tx: int\n}\nfn step(t: int) -> int {\n\treturn t + 1\n}\nfn keep(xs: [int], v: int) -> int {\n\tpush(xs, v)\n\treturn v\n}\n" RUN
 
+// a function of the source and one of a module with the same name: the host calls its own, also when a reload adds it
+// after the other, and when the module goes
+#define MODULE "use math\nfn go() -> int {\n\tif math.is_nan(0.5) {\n\t\treturn 0\n\t}\n\treturn 1\n}\n"
+#define OWN "fn is_nan(a: int) -> int {\n\treturn a + 2\n}\n"
+// two closures of one function have one name: one that did not change keeps its place, the other takes a new one;
+// a test needs none
+#define PICK "fn pick(k: int) -> int {\n\tlet fs: [fn(int) -> int] = [x => x + 1%03d, x => x + %d]\n\tlet f = fs[k]\n\treturn f(k)\n}\ntest \"t\" {\n\tassert(pick(0) > 0)\n}\n"
+
+static void call(const char *what, const char *fn, fledge_value a, int n) {
+    fledge_value r;
+    char *err = NULL;
+    if (fledge_call(prog, fn, &a, n, &r, &err) != 0) {
+        printf("%s: %s\n", what, err);
+        fledge_free_error(err);
+    } else {
+        printf("%s: %lld\n", what, (long long)r.i);
+    }
+}
+
 static void reload(const char *what, const char *src) {
     char *err = NULL;
     int r = fledge_reload(prog, src, &err);
@@ -65,6 +84,37 @@ int main(void) {
     printf("twice: %lld\n", (long long)r.i);
     fledge_call(prog, "run", (fledge_value[]){fledge_int(2)}, 1, &r, &err);
     printf("run again: %lld\n", (long long)r.i);
+    fledge_free(prog);
+
+    prog = fledge_compile(MODULE, &err);
+    call("module only", "go", fledge_int(0), 0);
+    reload("own is_nan", MODULE OWN);
+    call("own is_nan", "is_nan", fledge_int(40), 1);
+    reload("no module", OWN);
+    call("still own", "is_nan", fledge_int(40), 1);
+    reload("no is_nan", "fn go() -> int {\n\treturn 1\n}\n");
+    call("gone", "is_nan", fledge_int(40), 1);
+    fledge_free(prog);
+
+    char src[1000];
+    snprintf(src, sizeof src, PICK, 0, 7);
+    prog = fledge_compile(src, &err);
+    int n = 0;
+    for (;; n++) {
+        snprintf(src, sizeof src, PICK, 0, n < 2000 ? 7 : n - 1990);
+        if (fledge_reload(prog, src, &err) != 0) {
+            break;
+        }
+        fledge_value a, b;
+        if (fledge_call(prog, "pick", (fledge_value[]){fledge_int(0)}, 1, &a, NULL) || fledge_call(prog, "pick", (fledge_value[]){fledge_int(1)}, 1, &b, NULL) ||
+            a.i != 1000 || b.i != (n < 2000 ? 8 : n - 1989)) {
+            printf("reload %d: pick gives %lld and %lld\n", n, (long long)a.i, (long long)b.i);
+            break;
+        }
+    }
+    printf("reloads: %d, then %s\n", n, err);
+    fledge_free_error(err);
+    call("runs on", "pick", fledge_int(1), 1);
     fledge_free(prog);
     return 0;
 }

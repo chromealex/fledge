@@ -39,6 +39,64 @@ Fields and types whose names begin with `_` are left out or refused. Names shoul
 The file is plain text to commit: a line `--- name`, the text, an empty line; a line of the text that starts with
 `---` or `\` gets a `\` in front. Snapshots that no call uses any more stay; delete them by hand.
 
+## Choosing tests
+
+`fledge test --filter TEXT FILE` runs the tests with TEXT in their name; `--in shapes.fdg` those of the file
+shapes.fdg (in any folder; `lib/shapes.fdg` names it more exactly). Both may be given several times: a test must fit one
+TEXT and one file. Other tests are not compiled, and counted: `{"ok":true,"passed":2,"failed":0,"skipped":40}`.
+When none fits, the command fails (FDG0000, exit code 2).
+`fledge test --list FILE` runs nothing and prints `{"ok":true,"tests":[{"name":"adds","at":"12"},...]}`, with
+`file` for tests that are not in the main file. It follows `--filter` and `--in` too.
+
+## Coverage (experimental)
+
+`fledge test --coverage FILE` also says which lines ran:
+
+```json
+"coverage":{"lines":22,"hit":17,"files":[{"file":"main.fdg","lines":14,"hit":12,"missed":["16","40-42"],"partly":["20"]}]}
+```
+
+`lines` are lines on which a statement or a value of a `match` begins. `missed` ran never; `partly` ran, but
+not all that is on them (`if x { return 1 }` when x was never true). `--coverage=text` prints a table instead of the JSON;
+`--lcov OUT` writes the file OUT in the LCOV format (`DA` lines and `FN` functions), for editors, genhtml and CI
+services. It works with `--interpret`, `--filter` and property tests, and also when tests fail: what ran until then counts.
+
+- Counts are exact with `parallel`, `spawn` and generic functions (all instances together); a `parallel for` counts once
+  where it stands, its body once per round.
+- Not counted: tests themselves, standard modules, shaders (they run on the GPU), C code (`extern fn`, `link`), start
+  values of globals, an inline function `x => ...` apart from its line, and what an `if` on `target.os` or `feature()`
+  leaves out. A function that nothing calls counts as missed.
+- Programs run slower with it, as each statement counts; without it nothing changes.
+
+## init
+
+`fledge init [DIR]` starts a program in this folder, or in DIR, which it makes if needed: `fledge.toml`, `main.fdg`
+with a function, a test and `main`, `.gitignore`, and `AGENTS.md` with short rules for coding agents. It never changes a file: when `fledge.toml` or `main.fdg` is there,
+it writes nothing and fails; a `.gitignore` or `AGENTS.md` that is there stays (`"kept"`).
+
+## doctor
+
+`fledge doctor` looks at what Fledge can use here, and changes, writes and downloads nothing:
+`{"ok":true,"checks":[{"name":"c-compiler","status":"ok","found":"/usr/bin/cc (...)"},...]}`. `status` is `ok`; `missing`:
+something does not work, and `fix` says what to do (then `"ok":false`, exit code 1); or `optional`: needed only for what
+`fix` names. It looks at the compiler and PATH, the C compilers, the macOS SDK and Metal compiler, wasi-sdk, lldb-dap, git,
+the cache, and the fledge.toml and fledge.lock of this folder. The home folder is shown as `~`, of `FLEDGE_*` variables only
+the names, and credentials in URLs as `***`. `--text` prints lines for people.
+
+## Shell completion
+
+`fledge completion bash|zsh|fish|powershell` prints a script made from `fledge --help`:
+
+```sh
+source <(fledge completion bash)      # in ~/.bashrc; zsh: the same with zsh, in ~/.zshrc after compinit
+fledge completion fish | source       # in ~/.config/fish/config.fish
+fledge completion powershell | Out-String | Invoke-Expression   # in $PROFILE
+```
+
+## lint
+
+`fledge lint FILE...`: spec/lint.md.
+
 ## explain
 
 `fledge explain FDG0005` (or `0005`, `5`, several codes) prints the entry of a code, written for an agent: what it
@@ -142,15 +200,22 @@ The Lua programs are those of the branch claude/bench-scripting.
   and warnings to all files of the program and repeats until nothing changes.
 - `fledge build FILE [-o OUT]`: a native program from the JIT's code generator, quick to make.
   `--release`: optimised through C (clang or gcc); `--native` for this processor only; `--emit-c C` (or
-  `FLEDGE_EMIT_C=C`) also keeps the generated C. Object files are cached (`FLEDGE_CACHE=DIR`, or `off`).
+  `FLEDGE_EMIT_C=C`) also keeps the generated C, which gives the same last bits of floats without further flags (clang, gcc); with MinGW gcc, add `-Wa,-muse-unaligned-vector-move`. Object files are cached (`FLEDGE_CACHE=DIR`, or `off`).
 - `fledge shader FILE --target msl|wgsl|spirv|hlsl [-o OUT]`: see `fledge spec shaders`.
 - `fledge outline [--all] FILE...`: headers without bodies; `fledge outline --calls NAME FILE`: uses, as JSON.
+- `fledge context`, `query`, `api`, `impact`, `verify`, `mcp`, `fix --preview`, `spec --json`: `fledge spec agents`.
+- `fledge test --only FILE:LINE,... FILE`: only the tests that start on these lines; the others count as `skipped`.
 - `fledge spec [NAME]`, `fledge explain FDGxxxx`: the pages of the spec and of error codes.
 - `fledge fix --migrate-float FILE...`: `float` meant f64 before 1.0; rewrites it to `f64` (spec/numbers.md).
 - `--time` before FILE prints how long each step took, on standard error.
 
 Exit codes: 0 success; 1 compile errors or failed tests; 2 wrong usage, or the command failed (FDG0000: missing
 file, no `main`, no C compiler); 101 runtime error; a program's own `exit(code)`.
+
+macOS versions: `fledge` itself needs macOS 11.0 or later (tested on 15; 11 to 14 are supported by design but untested).
+A program from `build`, with or without `--release`, on Apple silicon or Intel, needs the macOS major version it was
+built on: built on macOS 15.6 it needs 15.0. To give it to people with an older one, set the version when you build:
+`MACOSX_DEPLOYMENT_TARGET=11.0 fledge build --release FILE`. Libraries of `link` lines may need a newer one.
 
 Environment: `FLEDGE_THREADS` (threads for parallel work, 1: none), `FLEDGE_NO_ASM=1` (no hand-written vector
 code), `FLEDGE_CACHE`, `FLEDGE_EMIT_C`; `FLEDGE_TREE`, `FLEDGE_DUMP` for the interpreter (above).

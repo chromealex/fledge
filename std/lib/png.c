@@ -326,13 +326,13 @@ static inline uint32_t *fdg_png_slot(uint32_t *tab, int hbits, const uint8_t *p,
 // The best match at d[i], its length (0: none) and distance; remembers the place.
 static inline size_t fdg_png_find(const uint8_t *d, size_t i, size_t n, size_t row, size_t back, uint32_t pos, uint32_t *tab, int hbits, int step, uint32_t *dist) {
     uint32_t *slot = fdg_png_slot(tab, hbits, d + i, step), at = pos + (uint32_t)i, v = fdg_png_r32(d + i);
-    uint32_t far[4] = { at - slot[0], at - slot[1], (uint32_t)row, 1 };
+    uint32_t dists[4] = { at - slot[0], at - slot[1], (uint32_t)row, 1 };
     slot[1] = slot[0];
     slot[0] = at;
     int best = 7;
     size_t len = 0;
     for (int c = 0; c < (step == 1 ? 4 : 3) && len < 64; c++) {
-        uint32_t f = far[c];
+        uint32_t f = dists[c];
         if (f - 1 >= FDG_PNG_WINDOW || f > back + i || fdg_png_r32(d + i - f) != v) continue;
         size_t k = 4 + fdg_png_same(d + i + 4, d + i + 4 - f, n - i - 4);
         int s = fdg_png_score(k, f);
@@ -343,7 +343,7 @@ static inline size_t fdg_png_find(const uint8_t *d, size_t i, size_t n, size_t r
 typedef struct { uint32_t count[286], dcount[30]; uint64_t extra; size_t t; } fdg_png_tokens;  // extra: the extra bits of all matches
 /* The tokens of d[0..n), rows of `row` bytes that start with a filter byte: a byte, or length << 16 | distance.
    `back` bytes before d may be used; pos is the place of d in the whole stream, plus the window, so that the
-   zeros of an empty table are too far away. step: 4 looks at pixels, 1 at bytes. Stops after `looks` searches;
+   zeros of an empty table are too far away. step: 3 or 4 looks at pixels of so many bytes, 1 at bytes. Stops after `looks` searches;
    returns the bytes done. */
 static inline __attribute__((always_inline)) size_t fdg_png_lz_step(const uint8_t *d, size_t n, size_t row, size_t back, uint32_t pos, uint32_t *tab, int hbits, const int step, int64_t looks, uint32_t *tok, const uint8_t *lsym, fdg_png_tokens *r) {
     size_t t = 0, lit = 0, i = 1, next = row;  // lit: bytes before it are in tokens; next: start of the next row
@@ -367,7 +367,7 @@ static inline __attribute__((always_inline)) size_t fdg_png_lz_step(const uint8_
         while (s > lit && s + back > dist && d[s - 1] == *(d + s - 1 - dist)) { s--; k++; }
         for (; lit < s; lit++) { tok[t++] = d[lit]; r->count[d[lit]]++; }
         lit = s + k;
-        for (size_t q = i + 4; q < lit && q < i + 64 && q + 8 <= n; q += 4) {
+        for (size_t by = step == 1 ? 4 : step, q = i + by; q < lit && q < i + 64 && q + 8 <= n; q += by) {
             uint32_t *slot = fdg_png_slot(tab, hbits, d + q, step);
             slot[1] = slot[0];
             slot[0] = pos + (uint32_t)q;
@@ -386,7 +386,7 @@ static inline __attribute__((always_inline)) size_t fdg_png_lz_step(const uint8_
         if (step > 1) {  // to the start of the next pixel
             while (i >= next) next += row;
             size_t in = i - (next - row);
-            i = in == 0 ? i + 1 : i + ((1 - in) & 3);
+            i = in == 0 ? i + 1 : i + (size_t)(step - 1) - (in + (size_t)step - 2) % (size_t)step;
             if (i >= next) { i = next + 1; next += row; }
         }
     }
@@ -399,7 +399,8 @@ static inline __attribute__((always_inline)) size_t fdg_png_lz_step(const uint8_
     return n;
 }
 static size_t fdg_png_lz(const uint8_t *d, size_t n, size_t row, size_t back, uint32_t pos, uint32_t *tab, int hbits, int step, int64_t looks, uint32_t *tok, const uint8_t *lsym, fdg_png_tokens *r) {
-    return step == 1 ? fdg_png_lz_step(d, n, row, back, pos, tab, hbits, 1, looks, tok, lsym, r) : fdg_png_lz_step(d, n, row, back, pos, tab, hbits, 4, looks, tok, lsym, r);
+    if (step == 1) return fdg_png_lz_step(d, n, row, back, pos, tab, hbits, 1, looks, tok, lsym, r);
+    return step == 3 ? fdg_png_lz_step(d, n, row, back, pos, tab, hbits, 3, looks, tok, lsym, r) : fdg_png_lz_step(d, n, row, back, pos, tab, hbits, 4, looks, tok, lsym, r);
 }
 // The same with runs only: 16-bit tokens (fdg_png_scan), and the bit of each distance counted as extra.
 static void fdg_png_runs(const uint8_t *d, size_t n, uint16_t *tok, const uint8_t *lsym, fdg_png_tokens *r) {
@@ -509,7 +510,7 @@ static void fdg_png_chunk(fdg_png_out *o, const char *type, const uint8_t *d, si
     fdg_png_be32(o, fdg_png_crc(0, o->p + at, n + 4));
 }
 
-// Filters one row of n bytes (4 per pixel) with filter f into out; prev: the row above (zeros for the first).
+// Filters one row of n bytes (bpp per pixel) with filter f into out; prev: the row above (zeros for the first).
 // Returns the sum of the filtered bytes read as signed, without sign: the smaller, the better they compress.
 // The sums run in 32 bits (vector lanes of 64 bits would be slow), 16 MB at a time so that they cannot overflow.
 static inline int16_t fdg_png_paeth(int16_t a, int16_t b, int16_t c) {
@@ -527,24 +528,24 @@ static inline int16_t fdg_png_paeth(int16_t a, int16_t b, int16_t c) {
         for (size_t i = i0; i < e; i++) { uint8_t v = (uint8_t)(value); out[i] = v; sum += (uint32_t)abs((int8_t)v); } \
         s += sum; \
     }
-static uint64_t fdg_png_filter(int f, const uint8_t *x, const uint8_t *prev, size_t n, uint8_t *out) {
+static uint64_t fdg_png_filter(int f, const uint8_t *x, const uint8_t *prev, size_t n, size_t bpp, uint8_t *out) {
     uint64_t s = 0;
-    size_t m = n < 4 ? n : 4;  // the first pixel has none to its left
+    size_t m = n < bpp ? n : bpp;  // the first pixel has none to its left
     switch (f) {
     case 0: FDG_PNG_ROW(0, x[i]) break;
     case 1:
         for (size_t i = 0; i < m; i++) { out[i] = x[i]; s += (uint32_t)abs((int8_t)x[i]); }
-        FDG_PNG_ROW(4, x[i] - x[i - 4])
+        FDG_PNG_ROW(bpp, x[i] - x[i - bpp])
         break;
     case 2: FDG_PNG_ROW(0, x[i] - prev[i]) break;
     case 3:
         for (size_t i = 0; i < m; i++) { out[i] = (uint8_t)(x[i] - (prev[i] >> 1)); s += (uint32_t)abs((int8_t)out[i]); }
-        FDG_PNG_ROW(4, x[i] - ((x[i - 4] + prev[i]) >> 1))
+        FDG_PNG_ROW(bpp, x[i] - ((x[i - bpp] + prev[i]) >> 1))
         break;
     default:
         for (size_t i = 0; i < m; i++) { out[i] = (uint8_t)(x[i] - prev[i]); s += (uint32_t)abs((int8_t)out[i]); }
         // Paeth without branches, so that the compiler can use vectors; 16-bit lanes hold every difference
-        FDG_PNG_ROW(4, x[i] - fdg_png_paeth(x[i - 4], prev[i], prev[i - 4]))
+        FDG_PNG_ROW(bpp, x[i] - fdg_png_paeth(x[i - bpp], prev[i], prev[i - bpp]))
         break;
     }
     return s;
@@ -563,27 +564,42 @@ static double fdg_png_bits(const fdg_png_tokens *r) {
     return bits;
 }
 
-// Filters rows y0 to y1 into d, each with the filter that leaves the smallest numbers (sum of absolute values, as
-// signed bytes).
-static void fdg_png_rows(const uint8_t *px, size_t row, int y0, int y1, const uint8_t *zero, uint8_t *tmp, uint8_t *d) {
-    for (int y = y0; y < y1; y++, d += row + 1) {
-        const uint8_t *x = px + row * (size_t)y, *prev = y ? x - row : zero;
+// The rows of a group, `rows` of them from x on, the one above at prev: filtered into d, each with the filter that
+// leaves the smallest numbers (sum of absolute values, as signed bytes).
+static void fdg_png_rows(const uint8_t *x, const uint8_t *prev, size_t row, size_t bpp, int rows, uint8_t *tmp, uint8_t *d) {
+    for (; rows > 0; rows--, prev = x, x += row, d += row + 1) {
         int best = 0;
         uint64_t bestc = UINT64_MAX;
         for (int k = 0; k < 5; k++) {
-            uint64_t c = fdg_png_filter(k, x, prev, row, tmp + row * (size_t)k);
+            uint64_t c = fdg_png_filter(k, x, prev, row, bpp, tmp + row * (size_t)k);
             if (c < bestc) { bestc = c; best = k; }
         }
         d[0] = (uint8_t)best;
         memcpy(d + 1, tmp + row * (size_t)best, row);
     }
 }
-static void fdg_png_raw(const uint8_t *px, size_t row, int y0, int y1, uint8_t *d) {
-    for (int y = y0; y < y1; y++, d += row + 1) { d[0] = 0; memcpy(d + 1, px + row * (size_t)y, row); }
+static void fdg_png_raw(const uint8_t *x, size_t row, int rows, uint8_t *d) {
+    for (; rows > 0; rows--, x += row, d += row + 1) { d[0] = 0; memcpy(d + 1, x, row); }
+}
+// whether all n pixels have alpha 255
+static int fdg_png_opaque(const uint8_t *px, size_t n) {
+    while (n) {
+        size_t k = n < 4096 ? n : 4096;
+        uint8_t a = 255;
+        for (size_t i = 0; i < k; i++) a &= px[i * 4 + 3];
+        if (a != 255) return 0;
+        px += k * 4; n -= k;
+    }
+    return 1;
+}
+// n RGBA pixels as RGB; one byte after them is written too
+static void fdg_png_rgb(const uint8_t *px, size_t n, uint8_t *to) {
+    for (size_t i = 0; i < n; i++) memcpy(to + i * 3, px + i * 4, 4);
 }
 
 /* A PNG file of w x h RGBA pixels into o (o->bad on failure). Rows are filtered and compressed a group at a
    time, each group a deflate block of about 128 KB, so that no filtered copy of the whole image is made.
+   Pictures without transparency are written without alpha, as RGB: smaller, and fewer bytes to compress.
    There are four ways to code a group: filtered rows with runs only, with matches of pixels or with matches of
    bytes, and rows as they are with matches of pixels. Matches make pictures with repeated parts much smaller,
    and cost time for nothing on photos. So:
@@ -597,12 +613,12 @@ static void fdg_png_raw(const uint8_t *px, size_t row, int y0, int y1, uint8_t *
 enum { FDG_PNG_RUNS, FDG_PNG_PIXELS, FDG_PNG_RAW, FDG_PNG_BYTES };
 static const int fdg_png_looks[4] = { 0, 6000, 3000, 2000 };  // searches in a trial
 static const double fdg_png_worth[4] = { 1, 0.96, 0.96, 0.75 };  // size over that of the best way before it
-static int fdg_png_trial(const uint8_t *df, const uint8_t *dr, size_t n, size_t row, uint32_t pos, uint32_t *tab, int hbits, uint16_t *tok, uint32_t *lz, const uint8_t *lsym) {
+static int fdg_png_trial(const uint8_t *df, const uint8_t *dr, size_t n, size_t row, int bpp, uint32_t pos, uint32_t *tab, int hbits, uint16_t *tok, uint32_t *lz, const uint8_t *lsym) {
     fdg_png_tokens r;
     int way = FDG_PNG_RUNS;
     double best = 1;  // size over that with runs
     for (int k = 1; k < 4; k++) {
-        size_t part = fdg_png_lz(k == FDG_PNG_RAW ? dr : df, n, row, 0, pos, tab, hbits, k == FDG_PNG_BYTES ? 1 : 4, fdg_png_looks[k], lz, lsym, &r);
+        size_t part = fdg_png_lz(k == FDG_PNG_RAW ? dr : df, n, row, 0, pos, tab, hbits, k == FDG_PNG_BYTES ? 1 : bpp, fdg_png_looks[k], lz, lsym, &r);
         double cost = fdg_png_bits(&r);
         fdg_png_runs(df, part, tok, lsym, &r);
         cost /= fdg_png_bits(&r) + 1;
@@ -611,16 +627,18 @@ static int fdg_png_trial(const uint8_t *df, const uint8_t *dr, size_t n, size_t 
     return way;
 }
 static void fdg_png_write(fdg_png_out *o, const uint8_t *px, int w, int h) {
-    size_t row = (size_t)w * 4, per = (1 << 17) / (row + 1);
+    int opaque = fdg_png_opaque(px, (size_t)w * (size_t)h), bpp = opaque ? 3 : 4;
+    size_t row = (size_t)w * (size_t)bpp, per = (1 << 17) / (row + 1);
     if (per < 1) per = 1;
     if (per > (size_t)h) per = (size_t)h;
     size_t group = (row + 1) * per;
     int hbits = 7;  // the table has room for two places of each of 1 << hbits hashes
     while (hbits < 14 && (size_t)1 << hbits < group / 8) hbits++;
     uint8_t *f = malloc(FDG_PNG_WINDOW + group), *raw = malloc(FDG_PNG_WINDOW + group), *zero = calloc(row, 1), *tmp = malloc(row * 5);
+    uint8_t *rgb = opaque ? calloc(per + 1, row + 1) : 0;  // the row above the group, then its rows
     uint16_t *tok = malloc(group * sizeof *tok);
     uint32_t *lz = malloc(group * sizeof *lz), *tab = calloc((size_t)4 << hbits, sizeof *tab);  // the second half for trials
-    if (!f || !raw || !zero || !tmp || !tok || !lz || !tab) { o->bad = 1; goto done; }
+    if (!f || !raw || !zero || !tmp || !tok || !lz || !tab || (opaque && !rgb)) { o->bad = 1; goto done; }
     uint8_t lsym[259];
     for (int s = 0, r = 3; r <= 258; r++) {
         while (s < 28 && r >= fdg_png_lbase[s + 1]) s++;
@@ -628,7 +646,7 @@ static void fdg_png_write(fdg_png_out *o, const uint8_t *px, int w, int h) {
     }
     static const uint8_t sig[8] = { 137, 'P', 'N', 'G', 13, 10, 26, 10 };
     fdg_png_bytes(o, sig, 8);
-    uint8_t ihdr[13] = { (uint8_t)(w >> 24), (uint8_t)(w >> 16), (uint8_t)(w >> 8), (uint8_t)w, (uint8_t)(h >> 24), (uint8_t)(h >> 16), (uint8_t)(h >> 8), (uint8_t)h, 8, 6, 0, 0, 0 };
+    uint8_t ihdr[13] = { (uint8_t)(w >> 24), (uint8_t)(w >> 16), (uint8_t)(w >> 8), (uint8_t)w, (uint8_t)(h >> 24), (uint8_t)(h >> 16), (uint8_t)(h >> 8), (uint8_t)h, 8, opaque ? 2 : 6, 0, 0, 0 };
     fdg_png_chunk(o, "IHDR", ihdr, 13);
     size_t at = o->n;  // the IDAT chunk: its length is set at the end
     fdg_png_bytes(o, "\0\0\0\0IDAT\x78\x01", 10);
@@ -642,30 +660,36 @@ static void fdg_png_write(fdg_png_out *o, const uint8_t *px, int w, int h) {
         uint8_t *df = f + FDG_PNG_WINDOW, *dr = raw + FDG_PNG_WINDOW, *d;
         fdg_png_tokens r;
         fdg_png_codeset cs;
+        const uint8_t *x = px + (size_t)w * 4 * (size_t)y0, *prev = y0 ? x - row : zero;
+        if (opaque) {
+            if (y0) memcpy(rgb, rgb + row * per, row);
+            fdg_png_rgb(x, (size_t)w * (size_t)(y1 - y0), rgb + row);
+            x = rgb + row; prev = rgb;
+        }
         for (int again = 0;; again = 1) {
             int trial = left <= 0 || again;
             if (trial) {
-                if (!have_f) fdg_png_rows(px, row, y0, y1, zero, tmp, df);
-                if (!have_raw) fdg_png_raw(px, row, y0, y1, dr);
+                if (!have_f) fdg_png_rows(x, prev, row, (size_t)bpp, y1 - y0, tmp, df);
+                if (!have_raw) fdg_png_raw(x, row, y1 - y0, dr);
                 have_f = have_raw = 1;
                 int was = way;
-                way = fdg_png_trial(df, dr, n, row + 1, pos, tab + ((size_t)2 << hbits), hbits, tok, lz, lsym);
+                way = fdg_png_trial(df, dr, n, row + 1, bpp, pos, tab + ((size_t)2 << hbits), hbits, tok, lz, lsym);
                 // only the buffer of the last way holds the bytes before this group
                 if ((way == FDG_PNG_RAW) != (was == FDG_PNG_RAW)) back = 0;
                 left = every = way != FDG_PNG_RUNS || again ? FDG_PNG_TRIAL : every < 128 ? every * 2 : 128;
                 usual = 0;
             }
-            if (way == FDG_PNG_RAW) { if (!have_raw) fdg_png_raw(px, row, y0, y1, dr); have_raw = 1; d = dr; }
-            else { if (!have_f) fdg_png_rows(px, row, y0, y1, zero, tmp, df); have_f = 1; d = df; }
+            if (way == FDG_PNG_RAW) { if (!have_raw) fdg_png_raw(x, row, y1 - y0, dr); have_raw = 1; d = dr; }
+            else { if (!have_f) fdg_png_rows(x, prev, row, (size_t)bpp, y1 - y0, tmp, df); have_f = 1; d = df; }
             if (way == FDG_PNG_RUNS) fdg_png_runs(d, n, tok, lsym, &r);
-            else fdg_png_lz(d, n, row + 1, back, pos, tab, hbits, way == FDG_PNG_BYTES ? 1 : 4, INT64_MAX, lz, lsym, &r);
+            else fdg_png_lz(d, n, row + 1, back, pos, tab, hbits, way == FDG_PNG_BYTES ? 1 : bpp, INT64_MAX, lz, lsym, &r);
             t = r.t;
             uint64_t size = fdg_png_codeset_make(&cs, r.count, r.dcount) + r.extra;
             // the check takes time, also for filters when rows are coded as they are: while matches win clearly, at
             // every fourth group
             if (way != FDG_PNG_RUNS && (trial || close || g % 4 == 0)) {
                 fdg_png_codeset cr;
-                if (!have_f) fdg_png_rows(px, row, y0, y1, zero, tmp, df);
+                if (!have_f) fdg_png_rows(x, prev, row, (size_t)bpp, y1 - y0, tmp, df);
                 have_f = 1;
                 fdg_png_runs(df, n, tok, lsym, &r);
                 uint64_t runs = fdg_png_codeset_make(&cr, r.count, r.dcount) + r.extra;
@@ -705,7 +729,7 @@ static void fdg_png_write(fdg_png_out *o, const uint8_t *px, int w, int h) {
     fdg_png_be32(o, fdg_png_crc(0, o->p + at + 4, n + 4));
     fdg_png_chunk(o, "IEND", 0, 0);
 done:
-    free(f); free(raw); free(zero); free(tmp); free(tok); free(lz); free(tab);
+    free(f); free(raw); free(rgb); free(zero); free(tmp); free(tok); free(lz); free(tab);
 }
 
 /* The bytes of a PNG file of w x h RGBA pixels (malloc'd, *len of them), or NULL when memory runs out. */

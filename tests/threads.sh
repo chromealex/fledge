@@ -7,6 +7,7 @@
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 here=$(cd "$(dirname "$0")" && pwd)
 tsan=0; [ "$2" = --tsan ] && tsan=1
+[ $tsan = 1 ] || echo "SKIP ThreadSanitizer: only with --tsan"
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
@@ -15,6 +16,7 @@ fail() { echo "FAIL $*"; bad=1; }
 limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; st=$?; [ $st = 142 ] && st=124; return $st; }
 
 fill=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *) command -v clang >/dev/null && fill=1 ;; esac
+[ -n "$fill" ] || echo "SKIP threads with filled malloc: no clang, or Windows"
 cat >"$dir/fill.h" <<'END'
 #define _GNU_SOURCE
 #include <stdlib.h>
@@ -23,7 +25,7 @@ static void *fill_malloc(size_t n) { void *p = (malloc)(n); if (p) memset(p, '7'
 #define malloc(n) fill_malloc(n)
 END
 
-for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,rings,job_graphs,job_aliases,function_values}.fdg "$here"/memory/parallel_rounds.fdg; do
+for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,rings,job_graphs,job_aliases,function_values,function_values_cycles}.fdg "$here"/memory/parallel_rounds.fdg; do
     for n in 1 2 8 128; do
         for mode in "" --interpret; do
             out=$(FLEDGE_THREADS=$n limit 120 "$fledge" test $mode "$f") || fail "test $mode $f ($n threads): $(echo "$out" | head -c 600)"
@@ -50,6 +52,15 @@ for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,ri
     fi
 done
 
+# handlers in an array that call each other: the check follows each once and not along every way (that takes years)
+python3 - >"$dir/handlers.fdg" <<'END'
+print("struct Route {\n\trun: fn(int) -> int\n}\n\nfn go(rs: [Route], i: int, n: int) -> int {\n\tif n<=0 { return i }")
+print("\tlet f = rs[i%len(rs)].run\n\treturn f(n-1)\n}\n\nfn main() {\n\tlet rs: [Route] = []")
+for i in range(400): print(f"\tpush(rs, Route {{ run: n => go(rs, {i+1}, n) }})")
+print("\tlet f: fn() -> int = () => go(rs, 0, 20)\n\tassert wait(spawn f())==go(rs, 0, 20)\n}")
+END
+limit 60 "$fledge" run "$dir/handlers.fdg" >"$dir/out" 2>&1 || fail "400 handlers that call each other ($st): $(head -c 400 "$dir/out")"
+
 # types of many shapes between threads, in the modes that read the layout texts from the data of the program
 python3 "$here/threads_desc.py" "$dir/desc.fdg"
 for mode in run "run --interpret"; do
@@ -61,6 +72,7 @@ for mode in "" --release; do
 done
 
 # check/: the first line says `// expect CODE ["text"] [fix]`; `// after: LINE` is a line that `fledge fix` writes
+cp -R "$here/threads/check/lib" "$dir/" # modules that some of them use
 for f in "$here"/threads/check/*.fdg; do
     [ -f "$f" ] || continue # a file that moved while the loop ran
     head=$(head -1 "$f" </dev/null)

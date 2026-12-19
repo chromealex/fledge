@@ -42,6 +42,8 @@ pub struct File {
     /// `allow` lines at its top: the list after `allow`, and where that list is
     allow: Vec<(String, Span)>,
 }
+/// The name of `main` of a file that is not the main file.
+pub const OTHER_MAIN: &str = "other main";
 /// The function that `objc.sel("literal")` calls: a name no program can write.
 pub const SEL_LITERAL: &str = "objc sel literal";
 
@@ -151,7 +153,7 @@ fn is_name(s: &str) -> bool {
     s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') && !KEYWORDS.contains(&s)
 }
 fn is_path(s: &str) -> bool {
-    s.split('/').all(|p| p.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') && p.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')))
+    s.split('/').all(|p| !(cfg!(windows) && crate::pkg::is_device(p)) && p.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') && p.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')))
 }
 fn last(path: &str) -> &str {
     path.rsplit('/').next().unwrap()
@@ -651,6 +653,13 @@ impl Files {
         let (list, bits) = k.caps.get(id).cloned().unwrap_or_default();
         Some((id.to_string(), k.pkgs.get(id).map_or(id, |p| p.1.as_str()).to_string(), list, bits))
     }
+    /// A contract clause that certainly fails when `prog`, made from these files, runs: src/refute.rs.
+    pub fn refuted(&self, prog: &Prog) -> Option<Diag> {
+        if self.contracts == 0 {
+            return None;
+        }
+        crate::refute::refute(prog, &|s| !self.all[self.at(s.s)].std)
+    }
     /// Number of the file that has this place.
     pub fn at(&self, offset: usize) -> usize {
         self.all.partition_point(|f| f.base <= offset) - 1
@@ -662,11 +671,11 @@ impl Files {
         }
         self.all.iter().map(|f| format!("{} {}\n", f.line, crate::diag::esc(&f.shown))).collect()
     }
-    fn tokens(&self, f: &File) -> Result<Vec<Tok>, Diag> {
+    pub(crate) fn tokens(&self, f: &File) -> Result<Vec<Tok>, Diag> {
         lexer::lex_from(&self.src[..f.end], f.head.0, f.head.1)
     }
 
-    fn parse(&self, f: &File) -> (Prog, Vec<Diag>, bool) {
+    pub(crate) fn parse(&self, f: &File) -> (Prog, Vec<Diag>, bool) {
         let mut errs = f.errs.clone();
         let mut t = match self.tokens(f) {
             Ok(t) => t,
@@ -728,6 +737,9 @@ impl Files {
             return Err(errs);
         }
         self.other_mains(&mut prog);
+        let home = |(i, f): (usize, &File)| if i == 0 { "".into() } else if f.std { format!("std:{}", f.path).into() } else { f.path.as_str().into() };
+        let paths: Vec<std::sync::Arc<str>> = self.all.iter().enumerate().map(home).collect();
+        prog.homes = prog.funcs.iter().map(|f| paths[self.at(f.sp.s)].clone()).collect();
         Ok(prog)
     }
     /// `main` of a file other than the main file is an ordinary function. After conc::lower, which makes every
@@ -735,7 +747,7 @@ impl Files {
     fn other_mains(&self, prog: &mut Prog) {
         for f in &mut prog.funcs {
             if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
-                f.name = "other main".into();
+                f.name = OTHER_MAIN.into();
             }
         }
     }
@@ -796,19 +808,36 @@ impl Files {
             });
         }
     }
+    /// The file that `link "NAME"` in `f` means. In a package it is one of the package's own, so part of its hash:
+    /// told from the name alone before the disk is looked at, and once more after links are followed. Every line of
+    /// the language that names a file goes through here, or is a `use`, whose paths are checked by `is_path`.
+    fn linked(&self, f: &File, name: &str) -> Result<PathBuf, String> {
+        let dir = Path::new(&f.shown).parent().unwrap_or(Path::new(""));
+        let what = if name.ends_with(".js") { "JavaScript" } else { "C" };
+        let outside = || format!("`{name}` is outside the package; a package links only its own {what} files");
+        let id = owner(&f.path);
+        if let Some((_, here)) = id.and_then(|_| f.path.split_once('/')) {
+            crate::pkg::inside(here, name).ok_or_else(outside)?;
+        }
+        let full = dir.join(name);
+        let missing = || format!("there is no {what} file {}; paths start in the folder of this file", full.display());
+        let real = std::fs::canonicalize(&full).ok().filter(|p| p.is_file()).ok_or_else(missing)?;
+        if let Some(id) = id {
+            let home = self.pkgs.as_ref().and_then(|k| k.pkgs.get(id)).and_then(|k| std::fs::canonicalize(&k.0).ok());
+            if !home.is_some_and(|h| real.starts_with(h)) {
+                return Err(outside());
+            }
+        }
+        Ok(real)
+    }
     /// What the program needs from C: the libraries and C files of its `link` lines, and its standard modules.
     fn native(&self, p: &mut Prog) -> Vec<Diag> {
         let mut errs = vec![];
         for (name, sp) in &p.links {
             let f = &self.all[self.at(sp.s)];
-            if let Some(c) = name.strip_suffix(".c").filter(|_| !f.std) {
-                let dir = Path::new(&f.shown).parent().unwrap_or(Path::new(""));
-                let full = dir.join(format!("{c}.c"));
-                // the C files of a package are in the package: others are not part of its hash
-                let home = owner(&f.path).and_then(|id| self.pkgs.as_ref()?.pkgs.get(id)).and_then(|k| std::fs::canonicalize(&k.0).ok());
-                match std::fs::canonicalize(&full) {
-                    Ok(full) if home.as_ref().is_some_and(|h| !full.starts_with(h)) => errs.push(Diag::new("FDG0009", *sp, format!("`{name}` is outside the package; a package links only its own C files"))),
-                    Ok(full) if full.is_file() => {
+            if !f.std && name.ends_with(".c") {
+                match self.linked(f, name) {
+                    Ok(full) => {
                         let full = full.to_string_lossy().into_owned();
                         // Windows: \\?\C:\... is a path that C compilers do not take
                         let full = full.strip_prefix(r"\\?\").map(String::from).unwrap_or(full);
@@ -816,23 +845,22 @@ impl Files {
                             p.native.cfiles.push(full);
                         }
                     }
-                    _ => errs.push(Diag::new("FDG0009", *sp, format!("there is no C file {}; paths start in the folder of this file", full.display()))),
+                    Err(e) => errs.push(Diag::new("FDG0009", *sp, e)),
                 }
             } else if let Some(stem) = name.strip_suffix(".js") {
                 // JavaScript for the browser target: its exported functions are what `extern fn` imports
                 let text = if f.std {
-                    crate::stdlib::STD_JS.iter().find(|m| m.0 == stem).map(|m| (format!("fledge-{stem}.mjs"), m.1.to_string()))
+                    crate::stdlib::STD_JS.iter().find(|m| m.0 == stem).map(|m| (format!("fledge-{stem}.mjs"), m.1.to_string())).ok_or_else(|| format!("there is no JavaScript file {name}"))
                 } else {
-                    let dir = Path::new(&f.shown).parent().unwrap_or(Path::new(""));
-                    std::fs::read_to_string(dir.join(name)).ok().map(|t| (name.rsplit('/').next().unwrap_or(name).to_string(), t))
+                    self.linked(f, name).and_then(|full| std::fs::read_to_string(full).map_err(|e| format!("cannot read {name}: {e}"))).map(|t| (name.rsplit('/').next().unwrap_or(name).to_string(), t))
                 };
                 match text {
-                    Some((n, t)) if !p.native.js.iter().any(|x| x.0 == n) => {
+                    Ok((n, t)) if !p.native.js.iter().any(|x| x.0 == n) => {
                         p.native.js_syms.extend(js_exports(&t));
                         p.native.js.push((n, t));
                     }
-                    Some(_) => {}
-                    None => errs.push(Diag::new("FDG0009", *sp, format!("there is no JavaScript file {name}; paths start in the folder of this file"))),
+                    Ok(_) => {}
+                    Err(e) => errs.push(Diag::new("FDG0009", *sp, e)),
                 }
             } else if name.is_empty() || name.starts_with('-') || !name.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-.+".contains(&c)) {
                 errs.push(Diag::new("FDG0009", *sp, format!("`{name}` is no library name; write the name without `lib` and ending, as for -l: link \"z\" for libz")));
@@ -903,7 +931,7 @@ impl Files {
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls } = p;
+            let Prog { consts, funcs, structs, enums, links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls, homes: _ } = p;
             prog.globals.extend(globals);
             prog.contracts.extend(contracts);
             prog.ifaces.extend(ifaces);

@@ -89,6 +89,16 @@ test "env values" {
 	assert m["EMPTY"]==""&&m["SPACED"]=="value with spaces"
 }
 
+test "quoted texts with and without escapes" {
+	let m = config.parse_env("A=\"\"\nB=\"x\"\nC=\"two\nlines\" # note\nD=\"a\\tb\"\nE=\"\\\"q\\\"\"\nF=''\nG='it\\n'\nexport H=\"h # h\"\ne=1")?
+	assert m["A"]==""&&m["B"]=="x"&&m["C"]=="two\nlines"&&m["D"]=="a\tb"&&m["E"]=="\"q\""
+	assert m["F"]==""&&m["G"]=="it\\n"&&m["H"]=="h # h"&&m["e"]=="1"
+	assert len(config.parse_env("A=\"no end")??{})==0
+	let v = config.parse_toml("a = \"\"\nb = \"plain\"\nc = \"t\\tu\"\nd = 'raw \\ back'\ne = ''")?
+	assert json.write(v)=="{\"a\":\"\",\"b\":\"plain\",\"c\":\"t\\tu\",\"d\":\"raw \\\\ back\",\"e\":\"\"}"
+	assert json.write(config.parse_toml("a = \"open\nb = 1")??json.Value.Null)=="null"
+}
+
 test "errors" {
 	if let v = config.parse_toml("a = 1\n[t]\nb = [1, 2") {
 		assert false

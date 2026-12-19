@@ -41,8 +41,23 @@ Memory is given back by regions, never one value at a time:
   freed this way.
 
 A loop that stores anything else into older data (a young array held in a variable, a call to a function that
-keeps what it gets) frees nothing per round, as before. What it made stays until an enclosing region ends, or
+keeps what it gets, a `parallel for` whose slots get texts, arrays or structs) frees nothing per round, as before. What it made stays until an enclosing region ends, or
 until the program ends.
+
+## Objective-C objects
+
+An `objc.id` (spec/modules/objc.md) is a pointer to an object with a reference count of its own. The region that
+takes one lists it in its arena and releases it when the region ends. So the rules above decide its life:
+
+- results of methods of the families alloc, new, copy, mutableCopy and init are given to the region (+1); for others
+  the region takes a reference (+0), as under ARC;
+- an object stored into older data by a keep loop gets a reference of the older arena, given back when the loop
+  overwrites the place;
+- a function or loop round that frees what it made and takes objects has an autorelease pool, drained at its end
+  after its objects; a loop or function that frees nothing has none, and objects stay as long as other data does;
+- a copy for another thread has a reference of that thread's region;
+- a callback from C runs in an arena of its own, so what it stores does not end with the code below it; it takes a
+  reference of its object arguments when it may store something.
 
 ## Why no reference counts
 

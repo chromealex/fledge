@@ -18,7 +18,7 @@ Header names are in lower case. `url` is the whole URL for the client and `/item
 | `http.request(method, url)` | a `Request` to fill in: `r.headers["authorization"] = "Bearer " + key` |
 | `http.send(r)` | `Response!`; an error only when there is no answer, any status is a Response |
 | `http.open(r)` | `Stream!` with `status` and `headers`; the body comes in parts |
-| `http.read(stream)` | `str!`: the next part, "" at the end; for long answers and server-sent events |
+| `http.read(stream)` | `str!`: the next part, "" at the end; for long answers (see below) and server-sent events |
 | `http.close(stream)` | ends it |
 | `http.serve(port, handler)` | `!`; answers with `fn handler(r: Request) -> Response` until the program ends |
 | `http.start(port, handler)` | `Server!` and returns; port 0 takes a free one: `server.port` |
@@ -32,6 +32,16 @@ Header names are in lower case. `url` is the whole URL for the client and `/item
 `Options`: `header_timeout` (10 s per head), `body_timeout` (30 s of silence), `idle_timeout` (60 s), `max_body`
 (64 MB, else 413), `threads` (0: one per core), `cert`, `key`. A late request gets 408. TLS 1.2/1.3 needs OpenSSL 3
 (`brew install openssl@3`, `apt install libssl3`, Windows: spec/modules/README.md); the client trusts the system's CAs or `SSL_CERT_FILE`.
+
+A loop over `http.read` that uses each part and lets it go, such as `fs.append(path, part)?`, needs some tens
+of MB, however long the answer. For now it keeps all of them until it ends when it calls a function value
+(a callback) with the part, or when it splits parts into lines under `--interpret`.
+
+Several tasks may use one `Stream`: each part goes to one of them, and after `http.close` the others get "".
+
+A loop over `http.read` that uses each part and lets it go, such as `fs.append(path, part)?`, needs some tens
+of MB, however long the answer. For now it keeps all of them until it ends when it calls a function value
+(a callback) with the part, or when it splits parts into lines under `--interpret`.
 
 A runtime error in a handler gives 500 and a line on stderr; the server goes on. It sets `Content-Length`, `Date`
 and `Connection`. Unclear framing (RFC 9112: bare LF, obs-fold, Content-Length with Transfer-Encoding, no Host)

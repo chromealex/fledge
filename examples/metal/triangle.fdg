@@ -3,37 +3,34 @@
 //   fledge run triangle.fdg            (close the window to quit; `--frames 120` quits after 120 frames)
 use objc
 use apple
-use c
 use gpu
 
 struct State {
 	g: gpu.Gpu
 	frames: int
 	limit: int
-	app: ptr
+	app: objc.id
 	squares: f32
 }
 
-fn draw(st: State, view: ptr) {
-	let pool = objc.pool()
+// One frame. The objects it takes are released when it returns, and so are those autoreleased for it.
+fn draw(st: State, view: objc.id) {
 	let pass = apple.currentRenderPassDescriptor(view)
 	let drawable = apple.currentDrawable(view)
-	if !c.is_null(pass)&&!c.is_null(drawable) {
+	if !objc.is_nil(pass)&&!objc.is_nil(drawable) {
 		let cb = apple.commandBuffer(st.g.queue)
 		gpu.encode_triangle(st.g, cb, pass)
 		apple.presentDrawable(cb, drawable)
 		apple.commit(cb)
 	}
-	objc.drain(pool)
 	st.frames += 1
 	if st.limit>0&&st.frames>=st.limit {
 		print($"{st.frames} frames, squares[9] = {st.squares}")
-		apple.terminate(st.app, c.null())
+		apple.terminate(st.app, objc.nil())
 	}
 }
 
 fn main() {
-	let pool = objc.pool()
 	let g = gpu.open("shaders.metal")?
 	let a = args()
 	var limit = 0
@@ -55,14 +52,14 @@ fn main() {
 	let rect = apple.CGRect { origin: apple.CGPoint { x: 200.0, y: 200.0 }, size: apple.CGSize { width: 640.0, height: 480.0 } }
 	let style = apple.NSWindowStyleMaskTitled|apple.NSWindowStyleMaskClosable|apple.NSWindowStyleMaskResizable
 	let win = apple.initWithContentRect_styleMask_backing_defer(objc.send(objc.cls("NSWindow"), "alloc"), rect, style, apple.NSBackingStoreBuffered, false)
+	apple.setReleasedWhenClosed(win, false) // the window belongs to `win` (as under ARC)
 	apple.setTitle(win, objc.nsstr("Fledge + Metal"))
 	let view = apple.initWithFrame_device(objc.send(objc.cls("MTKView"), "alloc"), rect, g.device)
 	apple.setColorPixelFormat(view, apple.MTLPixelFormatBGRA8Unorm)
 	apple.setDelegate(view, delegate)
 	apple.setContentView(win, view)
-	apple.makeKeyAndOrderFront(win, c.null())
+	apple.makeKeyAndOrderFront(win, objc.nil())
 	apple.setDelegate(app, delegate)
 	apple.activateIgnoringOtherApps(app, true)
 	apple.run(app)
-	objc.drain(pool)
 }

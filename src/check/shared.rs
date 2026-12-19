@@ -22,6 +22,8 @@ enum Org {
     /// what parameter k can reach; for an inline function its captured values come first
     Param(usize),
     Global(usize),
+    /// holds all that was ever assigned to the global itself; only for `shared_globals`
+    Root(usize),
     /// made by the expression at this address of the syntax tree
     Site(usize),
     /// the value of a `lock`: values that go in and out are copied
@@ -72,7 +74,7 @@ struct Unit<'a> {
     ret: Ty,
 }
 
-const ELSE: &str = "globals belong to the main thread: pass the value as an argument, or keep it in a `mutex` or `atomic`";
+const ELSE: &str = "globals belong to the main thread, except a `let` whose data nothing changes: pass the value as an argument, or keep it in a `mutex` or `atomic`";
 
 /// A `job(g, f)`: the function it is in, its place, and the captured locals whose data f changes (-1: any).
 type Job = (usize, Span, BTreeSet<i64>);
@@ -82,6 +84,8 @@ struct Types<'a> {
     all: Vec<Ty>,
     ids: HashMap<String, TyId>,
     parts: Vec<Option<Vec<TyId>>>,
+    /// see `Walk::shared_globals`; known in the last round
+    shared: BTreeSet<usize>,
 }
 impl Types<'_> {
     /// The number of a type whose data can have two names, else None.
@@ -141,6 +145,27 @@ struct Event {
     by: Option<String>,
 }
 
+/// The units that one call leads to, through the function values that it calls. These may call each other or
+/// themselves, also in long chains and along very many ways. So each unit is looked at with all that its arguments were
+/// so far, again only when they grow, and the whole call again while a result grew that was already used.
+#[derive(Default)]
+struct Follow {
+    seen: BTreeMap<usize, Seen>,
+    depth: usize,
+    round: usize,
+    again: bool,
+    /// too deep: these are looked at when the call itself is done
+    late: BTreeSet<usize>,
+}
+struct Seen {
+    args: Vec<Objs>,
+    ret: Objs,
+    used: bool,
+    /// the round in which it was last looked at with all these arguments
+    round: usize,
+}
+const DEEP: usize = 50;
+
 struct Walk<'a, 'b> {
     p: &'a Prog,
     tys: &'b mut Types<'a>,
@@ -152,6 +177,7 @@ struct Walk<'a, 'b> {
     env: BTreeMap<usize, Objs>,
     out: Sum,
     bodies: Vec<Body>,
+    follow: Follow,
     /// the loops around the current place
     loops: Vec<usize>,
     changes: Vec<Event>,
@@ -310,15 +336,122 @@ impl<'a> Walk<'a, '_> {
     fn from_outside(&self, x: Obj) -> bool {
         self.bodies.iter().any(|b| !self.made.get(&b.at).is_some_and(|m| m.contains(&x.0)))
     }
-    /// The global that unit u uses, with the function that does it, for a message.
-    fn used_global(&self, u: usize) -> Option<String> {
-        let (g, by) = self.sums[u].globals.iter().next()?;
+    /// The globals whose data has another name too: it is stored in other data, captured or returned, or what was
+    /// assigned to them is also kept elsewhere. The others change only through their own name.
+    fn shared_globals(&mut self) -> BTreeSet<usize> {
+        let mut shared = BTreeSet::new();
+        let sums = self.sums;
+        for s in sums {
+            for y in s.held.values().flatten().chain(&s.ret) {
+                if let Org::Global(h) = y.0 {
+                    shared.insert(h);
+                }
+            }
+            // what each global, and each place that callers know, keeps of the data made here
+            self.out = s.clone();
+            let mut keeps: BTreeMap<Org, Objs> = BTreeMap::new();
+            for (x, v) in &s.held {
+                let by = match x.0 {
+                    Org::Site(_) => continue,
+                    Org::Global(g) | Org::Root(g) => Org::Root(g),
+                    o => o,
+                };
+                let v = self.reach(v);
+                keeps.entry(by).or_default().extend(v);
+            }
+            let mut first: BTreeMap<Obj, Org> = BTreeMap::new();
+            for (by, v) in &keeps {
+                for x in v {
+                    let other = *first.entry(*x).or_insert(*by);
+                    for o in [*by, other] {
+                        if let (Org::Root(g), true) = (o, other != *by || !matches!(x.0, Org::Site(_))) {
+                            shared.insert(g);
+                        }
+                    }
+                }
+            }
+        }
+        shared
+    }
+    /// A `let` outside functions whose data nothing in the program changes: every thread may read it. Shared globals may
+    /// hold the same data, so a change of any of them in one of its types counts.
+    fn constant(&mut self, g: usize) -> bool {
+        if self.p.globals[g].mutable {
+            return false;
+        }
+        let Some(t) = self.p.structs.iter().find(|s| s.name == GLOBALS).map(|s| s.tys[g].clone()) else { return false };
+        let Some(t) = self.tys.id(&t) else { return true };
+        let all = self.types_in(t);
+        let shared = &self.tys.shared;
+        let mine = |o: Org| match o {
+            Org::Global(h) => h == g || shared.contains(&g) && shared.contains(&h),
+            Org::Param(_) => false, // known by its name where the function is called
+            _ => shared.contains(&g),
+        };
+        !self.sums.iter().flat_map(|s| s.writes.keys()).any(|x| mine(x.0) && all.contains(&x.1))
+    }
+    /// The global that unit u uses and another thread may not, with the function that does it, for a message.
+    fn used_global(&mut self, u: usize) -> Option<String> {
+        let sums = self.sums;
+        let (g, by) = sums[u].globals.iter().find(|(g, _)| !self.constant(**g))?;
         let by = by.as_ref().filter(|b| !b.ends_with(" lambda")).map_or(String::new(), |b| format!(" in `{b}`"));
         Some(format!("{} uses the global `{}`{by}", quoted(&self.units[u].name), self.p.globals[*g].name))
     }
 
     /// The call at `sp` of unit u with these arguments (captured values first).
     fn call(&mut self, u: usize, args: &[Objs], site: usize, sp: Span) -> Objs {
+        if self.follow.depth > 0 {
+            return self.follow(u, args, site, sp);
+        }
+        // most functions call no function value
+        if self.sums[u].calls.is_empty() {
+            return self.call_once(u, args, site, sp);
+        }
+        loop {
+            self.follow.again = false;
+            self.follow.round += 1;
+            self.follow(u, args, site, sp);
+            while let Some(v) = self.follow.late.pop_first() {
+                self.follow(v, &[], site, sp);
+            }
+            if !self.follow.again {
+                let r = self.follow.seen.remove(&u).unwrap().ret;
+                self.follow = Follow::default();
+                return r;
+            }
+        }
+    }
+    fn follow(&mut self, u: usize, args: &[Objs], site: usize, sp: Span) -> Objs {
+        let f = &mut self.follow;
+        let n = self.units[u].params.len().max(args.len());
+        let s = f.seen.entry(u).or_insert_with(|| Seen { args: vec![Objs::new(); n], ret: Objs::new(), used: false, round: 0 });
+        let mut more = s.round != f.round;
+        for (had, a) in s.args.iter_mut().zip(args) {
+            let before = had.len();
+            had.extend(a);
+            more |= had.len() > before;
+        }
+        if !more || f.depth >= DEEP {
+            if more {
+                s.round = 0;
+                f.late.insert(u);
+            }
+            s.used = true;
+            return s.ret.clone();
+        }
+        s.round = f.round;
+        f.depth += 1;
+        let args = s.args.clone();
+        let r = self.call_once(u, &args, site, sp);
+        let f = &mut self.follow;
+        f.depth -= 1;
+        let s = f.seen.get_mut(&u).unwrap();
+        let before = s.ret.len();
+        s.ret.extend(r);
+        f.again |= s.used && s.ret.len() > before;
+        s.ret.clone()
+    }
+    fn call_once(&mut self, u: usize, args: &[Objs], site: usize, sp: Span) -> Objs {
         let sums = self.sums;
         let s = &sums[u];
         let units = self.units;
@@ -338,9 +471,18 @@ impl<'a> Walk<'a, '_> {
                 m.given.entry(k).or_default().extend(r);
             }
         }
+        let init = name.starts_with("0init");
         for (x, v) in &s.held {
+            // all data made by the called function is one object here; that of the globals it sets is not
+            if init && matches!(x.0, Org::Root(_) | Org::Global(_)) {
+                continue;
+            }
             let to = self.map(*x, &mut m);
             let v = self.map_all(v, &mut m);
+            if matches!(x.0, Org::Root(_)) {
+                self.out.held.entry(*x).or_default().extend(v);
+                continue;
+            }
             self.store(&to, &v);
         }
         for x in s.writes.keys() {
@@ -393,7 +535,7 @@ impl<'a> Walk<'a, '_> {
                 self.note(x.0);
                 [x].into()
             }
-            Org::Global(_) | Org::Unknown => [x].into(),
+            Org::Global(_) | Org::Root(_) | Org::Unknown => [x].into(),
         }
     }
     /// A call of one of the function values `fs`.
@@ -674,6 +816,9 @@ impl<'a> Walk<'a, '_> {
                 let to = [(Org::Global(g), t)].into();
                 let deep = self.inside(&v);
                 self.store(&to, &deep);
+                if !v.is_empty() {
+                    self.out.held.entry((Org::Root(g), t)).or_default().extend(v);
+                }
             }
             return;
         }
@@ -1021,7 +1166,7 @@ fn find(p: &Prog) -> (Vec<Diag>, Vec<Job>) {
             units.push(Unit { func: i, name: format!("{} lambda", f.name), stmts: &[], expr: Some(body), params, caps, ret });
         });
     }
-    let mut tys = Types { p, all: vec![], ids: HashMap::new(), parts: vec![] };
+    let mut tys = Types { p, all: vec![], ids: HashMap::new(), parts: vec![], shared: BTreeSet::new() };
     let mut by_type: HashMap<TyId, Vec<usize>> = HashMap::new();
     for (t, u) in values {
         let Some(t) = tys.id(&t) else { continue };
@@ -1045,6 +1190,11 @@ fn find(p: &Prog) -> (Vec<Diag>, Vec<Job>) {
             break;
         }
     }
+    if !p.globals.is_empty() && !units.is_empty() {
+        let mut w = Walk { p, tys: &mut tys, units: &units, lambdas: &lambdas, sums: &sums, by_type: &by_type, unit: 0, env: BTreeMap::new(), out: Sum::default(), bodies: vec![], follow: Follow::default(), made: BTreeMap::new(), via: BTreeMap::new(), jobs: &jobs, loops: vec![], changes: vec![], gives: vec![], errs: None };
+        let shared = w.shared_globals();
+        tys.shared = shared;
+    }
     let mut errs = vec![];
     for u in 0..units.len() {
         walk(p, &mut tys, &units, &lambdas, &sums, &by_type, &jobs, u, Some(&mut errs));
@@ -1060,7 +1210,7 @@ fn walk<'a>(p: &'a Prog, tys: &mut Types<'a>, units: &[Unit<'a>], lambdas: &Hash
     if p.funcs[u.func].ext.is_some() {
         return Sum::default();
     }
-    let mut w = Walk { p, tys, units, lambdas, sums, by_type, unit, env: BTreeMap::new(), out: sums[unit].clone(), bodies: vec![], made: BTreeMap::new(), via: BTreeMap::new(), jobs, loops: vec![], changes: vec![], gives: vec![], errs: None };
+    let mut w = Walk { p, tys, units, lambdas, sums, by_type, unit, env: BTreeMap::new(), out: sums[unit].clone(), bodies: vec![], follow: Follow::default(), made: BTreeMap::new(), via: BTreeMap::new(), jobs, loops: vec![], changes: vec![], gives: vec![], errs: None };
     for (k, id) in u.params.iter().enumerate() {
         let v = w.obj(Org::Param(k), &p.funcs[u.func].locals[*id]);
         w.bind(*id, v);

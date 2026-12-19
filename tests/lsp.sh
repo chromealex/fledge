@@ -16,7 +16,9 @@ if command -v node >/dev/null && [ -d "$repo/editors/vscode/node_modules/vscode-
     mkdir -p "$dir/js"
     node "$repo/editors/vscode/test/protocol.js" "$fledge" "$dir/js" || bad=1
 else
-    echo "SKIP vscode-jsonrpc test: no node or no editors/vscode/node_modules"
+    echo "SKIP vscode-jsonrpc test: no node, or no editors/vscode/node_modules (npm ci --ignore-scripts there)"
+    # CI installs it for one job
+    [ -z "$FLEDGE_TEST_JSONRPC" ] || { echo "FAIL the vscode-jsonrpc test was left out, and FLEDGE_TEST_JSONRPC is set"; bad=1; }
 fi
 [ $bad = 0 ] && echo "lsp tests passed"
 exit $bad
