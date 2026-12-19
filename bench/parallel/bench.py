@@ -144,7 +144,7 @@ def recipe(col, w, t=None):
     if col == "Java":
         d = exe + ".classes"
         return [[os.path.join(JAVA, "javac"), "-proc:none", "-d", d, src]], \
-            [os.path.join(JAVA, "java"), f"-XX:ActiveProcessorCount={tc}", "-Xss64m", "-cp", d, w.capitalize()]
+            [os.path.join(JAVA, "java"), *jvm_threads(t), "-Xss64m", "-cp", d, w.capitalize()]
     if col == "Kotlin":
         lib = kotlin_libs()
         jar = exe + ".jar"
@@ -190,11 +190,28 @@ CLBG_LANG = {"C": "gcc", "C++": "gpp", "Rust": "rust", "Go": "go", "Java": "java
              "Node.js": "node", "Bun": "node", "Python": "python3", "PHP": "php", "Lua": "lua"}
 # programs whose number of threads cannot be set from outside (they ask the OS for the cores): measured at 28 only
 # (each was read for how it picks its threads: Swift's Dispatch and cooperative pool, PHP's /proc/cpuinfo that
-# macOS lacks, a thread per tree depth, std::thread::hardware_concurrency, tokio_threadpool, or no threads at all)
+# macOS lacks, GOMAXPROCS(4) or Pool(4) written in the program, a thread per tree depth, std::thread::hardware_concurrency, tokio_threadpool, or no threads at all)
 FIXED = {(t, "swift") for t in CLBG} | {(t, "php") for t in CLBG} | {(t, "lua") for t in CLBG} | {
-    ("binarytrees", "gcc"), ("binarytrees", "gpp"), ("binarytrees", "node"), ("regexredux", "gpp"),
-    ("regexredux", "node"), ("knucleotide", "rust"), ("knucleotide", "csharpcore"), ("knucleotide", "python3"),
+    ("mandelbrot", "go"), ("spectralnorm", "go"), ("fannkuchredux", "go"), ("mandelbrot", "gcc"), ("spectralnorm", "gpp"),
+    ("mandelbrot", "python3"), ("spectralnorm", "python3"), ("binarytrees", "gcc"), ("binarytrees", "gpp"), ("binarytrees", "node"), ("regexredux", "gpp"),
+    ("regexredux", "node"), ("knucleotide", "rust"), ("knucleotide", "python3"),
     ("knucleotide", "node")}
+
+
+# our own programs on Swift's cooperative pool, which always has a thread per core: fork-join cannot be limited
+OWN_FIXED = {("ptree", "Swift"), ("psort", "Swift"), ("utree", "Swift")}
+
+
+def fixed(w, col):
+    """the number of threads of this column cannot be set: it is measured and shown at 28 only"""
+    return (w, CLBG_LANG.get(col)) in FIXED if w in CLBG else (w, col) in OWN_FIXED
+
+
+def jvm_threads(t):
+    """a parallel stream runs on the common pool and on its caller: with one processor the pool still gets a worker,
+    which makes two threads, so a run with 1 thread needs an empty pool"""
+    return [f"-XX:ActiveProcessorCount={t or 28}"] + (
+        ["-Djava.util.concurrent.ForkJoinPool.common.parallelism=0"] if t == 1 else [])
 
 
 def clbg_recipe(col, task, t=None):
@@ -222,7 +239,9 @@ def clbg_recipe(col, task, t=None):
     if col == "Bun":
         cmd = ["bun", "--preload", os.path.join(HERE, "cpus.cjs"), *[x for x in cmd[1:] if not x.startswith("--")]]
     if col == "Java":
-        cmd = [cmd[0], f"-XX:ActiveProcessorCount={t or 28}", *cmd[1:]]
+        cmd = [cmd[0], *jvm_threads(t), *cmd[1:]]
+    if col == "PHP":  # as in recipe(): the tracing JIT kills forked children with SIGILL now and then
+        cmd = [x.replace("jit=tracing", "jit=function") for x in cmd]
     return builds, cmd, src
 
 
@@ -363,7 +382,7 @@ def measure(w, table, runs, threads, only):
         best = {}
         for _ in range(runs):  # versions interleaved, best of runs
             for col in built:
-                if w in CLBG and (w, CLBG_LANG.get(col)) in FIXED and t != 28:
+                if fixed(w, col) and t != 28:
                     continue
                 cmd = clbg_recipe(col, w, t)[1] if (w in CLBG and col == "Java") else built[col][0]
                 if col in ("Java", "Kotlin") and w not in CLBG:
@@ -393,7 +412,11 @@ def measure(w, table, runs, threads, only):
             r[col].pop("differs", None)
         r[col]["src"] = os.path.relpath(built[col][1], ROOT)
     meta["load_after"] = round(os.getloadavg()[0], 1)
-    res.setdefault("meta", {})[table] = meta
+    if only or threads != THREADS:  # a partial re-run keeps the date and load of the full one and is noted
+        old = res.setdefault("meta", {}).setdefault(table, meta)
+        old.setdefault("again", []).append(f"{', '.join(built)} at {', '.join(map(str, threads))}: {meta['date']}, load {meta['load_before']}")
+    else:
+        res.setdefault("meta", {})[table] = meta
     json.dump(res, open(path, "w"), indent=1)
 
 
@@ -434,6 +457,11 @@ def tables():
     import curves
     res = {w: json.load(open(os.path.join(HERE, "results", f"{w}.json")))
            for w in WORKLOADS if os.path.exists(os.path.join(HERE, "results", f"{w}.json"))}
+    for w, r in res.items():  # older runs also have these programs at other limits, which they ignored
+        for table in ("compiled", "scripting"):
+            for col, v in r.get(table, {}).items():
+                if fixed(w, col):
+                    v["s"], v["mb"] = ({k: x for k, x in v[f].items() if k == "28"} for f in ("s", "mb"))
     parts = []
     summary = {}
     for table, cols in (("compiled", COMPILED), ("scripting", SCRIPTING)):
@@ -477,12 +505,15 @@ def tables():
                          THREADS, caption(m and [m]), higher=h)
             diff = [c for c in cols if c in v and v[c].get("differs")]
             note = f" Output differs (left out): {', '.join(diff)}." if diff else ""
-            fixed = [c for c in cols if c in v and w in CLBG and (w, CLBG_LANG.get(c)) in FIXED]
-            if fixed:
-                note += f" No way to set the threads from outside (28 threads only): {', '.join(fixed)}."
+            stuck = [c for c in cols if c in v and fixed(w, c)]
+            if stuck:
+                note += (f" Ignores the thread limit (one thread or a number of its own), so only shown in the last row: "
+                         f"{', '.join(stuck)}.")
             failed = [c for c in cols if c in v and not v[c]["s"]]
             if failed:
                 note += f" Failed or timed out: {', '.join(failed)}."
+            if m.get("again"):
+                note += f" Measured again: {'; '.join(m['again'])}."
             parts.append(f"#### {w} {size_label(w, table)}\n\n{(OWN.get(w) or {}).get('what', CLBG_WHAT.get(w, ''))}. "
                          f"Load {m.get('load_before')}–{m.get('load_after')}, {m.get('date')}.{note}\n\n"
                          f"![speedup](../charts/{img}.svg)\n\n" + md_table(rows, cols, num, higher=h) + "\n")
