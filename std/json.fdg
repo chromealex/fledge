@@ -462,6 +462,26 @@ fn value(r: Reader) -> Value {
 
 // Reads past the next value without keeping it.
 fn skip(r: Reader) {
+	space(r)
+	if r.i>=r.n {
+		_expected(r, "a value")
+		return
+	}
+	let c = r.s[r.i]
+	if c=='{' {
+		open(r, '{')
+		while next_key(r) {
+			skip(r)
+		}
+		return
+	}
+	if c=='[' {
+		open(r, '[')
+		while next_item(r) {
+			skip(r)
+		}
+		return
+	}
 	value(r)
 }
 
