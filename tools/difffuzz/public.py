@@ -51,17 +51,17 @@ def run_modes(f, root, src, args, stdin, work):
 
     def go(cmd, env=None):
         with open(inp, "rb") as i:
-            return run.outcome(*sh_in(cmd, i, env))
+            return run.outcome(*sh_in(cmd, i, env or run.fault_env()))
     bf, br = os.path.join(work, "bf"), os.path.join(work, "br")
     res["jit"] = go([f, "run", p] + argv)
     res["vm"] = go([f, "run", "--interpret", p] + argv)
-    res["tree"] = go([f, "run", "--interpret", p] + argv, dict(run.ENV, FLEDGE_TREE="1"))
+    res["tree"] = go([f, "run", "--interpret", p] + argv, dict(run.fault_env(), FLEDGE_TREE="1"))
     rc, out, err = run.sh([f, "build", p, "-o", bf], timeout=120)
     res["fast"] = go([bf] + argv) if rc == 0 else ("build failed", (out + err)[-600:])
     rc, out, err = run.sh([f, "build", "--release", p, "-o", br], timeout=300)
     if rc == 0:
         res["release"] = go([br] + argv)
-        res["noasm"] = go([br] + argv, dict(run.ENV, FLEDGE_NO_ASM="1"))
+        res["noasm"] = go([br] + argv, dict(run.fault_env(), FLEDGE_NO_ASM="1"))
     else:
         res["release"] = res["noasm"] = ("build failed", (out + err)[-600:])
     return res

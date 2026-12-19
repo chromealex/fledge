@@ -15,7 +15,7 @@ FLEDGE_CACHE=off "$fledge" build --release --emit-c "$dir/d.c" "$h" -o "$dir/rel
 cc=$(command -v clang || command -v cc)
 asan=1
 "$cc" -O1 -g -fwrapv -fno-math-errno -w -fsanitize=address,undefined -fno-sanitize-recover=all "$dir/d.c" -o "$dir/asan" -lm -pthread 2> "$dir/log" ||
-    { echo "no ASan here ($(head -c 200 "$dir/log")): sanitizer runs skipped"; asan=; }
+    { echo "SKIP sanitizer runs: no ASan here ($(head -c 200 "$dir/log" | tr '\n' ' '))"; asan=; }
 for f in "$here"/fuzz/dec/*.in; do
     "$fledge" run "$h" < "$f" > "$dir/jit" 2>&1
     "$fledge" run --interpret "$h" < "$f" > "$dir/vm" 2>&1
