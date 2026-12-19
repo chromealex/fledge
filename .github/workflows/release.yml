@@ -35,7 +35,7 @@ jobs:
           - { target: aarch64-apple-darwin, os: macos-latest }
           # parts: the suite takes too long in one piece here, the job test below runs it
           - { target: x86_64-apple-darwin, os: macos-15-intel, parts: true }
-          # the oldest supported Ubuntu, so the binary needs glibc 2.34 only
+          # an old Ubuntu, so that the binary needs glibc 2.34 at most, as README.md says: install-oldest-linux below
           - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
           - { target: x86_64-pc-windows-gnu, os: windows-latest, parts: true }
@@ -179,9 +179,36 @@ jobs:
       - name: install and run hello world
         run: bash tools/install_check.sh dist/fledge-${{ matrix.target }}.${{ matrix.ext }}
 
+  # the oldest Linux that README.md promises: glibc 2.34, with its own gcc 11
+  install-oldest-linux:
+    if: inputs.check_release == ''
+    needs: build
+    name: install ${{ matrix.target }} with glibc 2.34
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: fledge-${{ matrix.target }}
+          path: dist
+      - name: install and run hello world
+        run: |
+          docker run --rm -v "$PWD:/w:ro" -w /w almalinux:9 bash -euc '
+            ldd --version | head -1 | grep "2\.34"
+            dnf install -y -q gcc tar gzip diffutils python3 > /dev/null
+            gcc --version | head -1
+            bash tools/install_check.sh dist/fledge-${{ matrix.target }}.tar.gz'
+
   draft:
     if: inputs.check_release == '' && (github.ref_type == 'tag' || inputs.draft)
-    needs: [install, test]
+    needs: [install, install-oldest-linux, test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
