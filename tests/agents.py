@@ -257,6 +257,9 @@ def interfaces(d):
     same("uses of an interface", (u["kind"], [x["at"] for x in u["uses"] if x.get("file", "draw.fdg") == "draw.fdg"]), ("interface", ["4", "5", "10", "16", "22"]))
     if not any(x.startswith("interface Shape {") for x in run(d, "api", "draw")["api"]):
         fail("api lacks the interface")
+    # a leading _ hides nothing; only internal/ does
+    write(d, {"under.fdg": "fn _helper() -> int {\n\treturn 1\n}\n"})
+    same("a name with _ in api", run(d, "api", "under.fdg")["api"], ["fn _helper() -> int"])
 
 
 def broken(d):
