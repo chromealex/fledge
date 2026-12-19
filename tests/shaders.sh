@@ -485,6 +485,23 @@ out=$("$fledge" check "$dir/same.fdg") || fail "uniformity: $out"
 for t in msl wgsl spirv hlsl webgl2; do
     "$fledge" shader "$dir/same.fdg" --target $t -o "$dir/same.out" >"$dir/log" 2>&1 || fail "uniformity $t: $(head -c 400 "$dir/log")"
 done
+# in a compute or a vertex shader `sample` reads level 0, and may stand anywhere
+cat >"$dir/zero.fdg" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, t: texture2d, s: sampler, out: [float]) {
+    if id.x%2==0 {
+        out[id.x] = sample(t, s, vec2(float(id.x), 0.5)).x
+    }
+}
+@vertex
+fn vs(@location(0) p: vec2, t: texture2d, s: sampler) -> vec4 {
+    return sample(t, s, p)
+}
+F
+"$fledge" shader "$dir/zero.fdg" --target msl -o "$dir/zero.metal" >"$dir/log" || fail "sample in compute: $(cat "$dir/log")"
+[ "$(grep -c 'level(0.0f)' "$dir/zero.metal")" = 2 ] || fail "sample in compute and vertex shaders is not level 0 in MSL"
+"$fledge" shader "$dir/zero.fdg" --target wgsl -o "$dir/zero.wgsl" >"$dir/log" || fail "sample in compute: $(cat "$dir/log")"
+[ "$(grep -c 'textureSampleLevel(.*0.0)' "$dir/zero.wgsl")" = 2 ] || fail "sample in compute and vertex shaders is not level 0 in WGSL"
 # discard() in a shader that returns a struct: the CPU returns zeros of every field
 cat >"$dir/drop.fdg" <<'F'
 struct Out {
