@@ -1,5 +1,7 @@
 # Stability in 1.x
 
+The rules around this list (semver, deprecation, editions, codes, patch releases) are `fledge spec compatibility`.
+
 **Stable** means: a program that `fledge check` accepts and that runs on 1.0 is accepted and gives the same
 output on every 1.x release. Changing it needs 2.0. **Experimental** may change in a 1.x release; the
 change is listed in the CHANGELOG, with a `fledge fix` rewrite where one is possible.
@@ -11,21 +13,26 @@ What may change in 1.x even when stable:
 - Error message texts and fixes. Codes keep their meaning; a code is never reused. JSON output may gain fields.
 - Speed, memory use, binary size, what runs on several cores, and when memory is freed.
 - Bugs: where the compiler or a mode differs from this spec, the spec wins.
-- Names a module page does not list are internal, even without `_` (helpers that derived code calls, the
-  `extern fn` declarations of sqlite, crypto, postgres, zip): do not use them.
+- Public names in std that no `fledge spec` page documents (helpers that derived code calls, the `extern fn`
+  declarations of sqlite, crypto, postgres, zip): they can be used, but may change or disappear in any release.
+  Anything under an `internal/` folder is never covered.
 
 ## Language and tools
 
 | Part | Status | Note |
 |---|---|---|
 | `SPEC.md` | stable | the whole core: syntax, types, statements, built-ins, operators, error codes |
+| `compatibility` | stable | the rules of 1.x: versions, deprecation, editions, error codes, `@export` binaries |
+| `licenses` | stable | what a built program has to carry; the list grows with the modules |
 | `errors` | stable | `T?`, `T!`, `?`, `??`, `fail`, `if let` |
 | `functions` | stable | function values and inline functions |
 | `strings` | stable | `"..."`, `$"..."`, `@"..."` |
 | `numbers` | stable | integer and float types, conversions, printing |
 | `generics` | stable | `fn f[T: ord]`, `struct Pair[A, B]` |
-| `tools` | stable | `check fix fmt test run build outline spec explain`, `--release`, `--interpret`, exit codes; `eval`, `repl`, `watch`, `--time`, `--emit-c` and `FLEDGE_*` variables are experimental |
+| `tools` | stable | `check fix fmt test run build outline spec explain`, `--release`, `--interpret`, exit codes; `eval`, `repl`, `watch`, `init`, `doctor`, `completion`, `test --filter --in --list --coverage --lcov`, `--time`, `--emit-c` and `FLEDGE_*` variables are experimental |
+| `lint` | experimental | the rules and codes FDG21xx of `fledge lint`, `// skip` |
 | `concurrency` | experimental | `parallel`, `spawn`, channels, `mutex`, `atomic`, `freeze`, rings, job graphs; the no-data-race rule stays |
+| `agents` | experimental | `context`, `query`, `api`, `impact`, `verify`, `mcp`, `fix --preview`, `spec --json`; their JSON may gain fields |
 | `shaders` | experimental | GPU functions, vector and matrix types, targets |
 | `editors` | experimental | `fledge lsp`, the VS Code extension and the TextMate grammar |
 | `embedding` | experimental | libfledge C API (include/fledge.h) |
@@ -40,9 +47,9 @@ What may change in 1.x even when stable:
 | `permissions` | experimental | `allow` lines, `--allow`, `fledge_allow`, capability names; FDG0018 and FDG1027 |
 | `globals` | experimental | module-level `var` and `let`, set before `main` and each test |
 | `conditional` | experimental | `target.os`, `target.arch`, `feature("x")`, top-level `if`, `--feature` |
-| `contracts` | experimental | `requires`, `ensures`, `invariant`, `--no-contracts`, `--contracts=all`; FDG1028 |
+| `contracts` | experimental | `requires`, `ensures`, `invariant`, `--no-contracts`, `--contracts=all`; FDG0024, FDG1028 |
 | `debugging` | experimental | `build -g`, `--trace`, `fledge dap`, lldb formatters |
-| `interfaces` | experimental | operators of your types (`fn +(a: Fixed, b: Fixed)`), `interface` and `impl`; waits for the owner's decision |
+| `interfaces` | experimental | operators of your types (`fn +(a: Fixed, b: Fixed)`), `interface` and `impl`; all types of an interface are known when the program is compiled, plugins are planned for 1.1 |
 | `bind` | experimental | `fledge bind`: Win32/COM bindings from Windows metadata, and what they look like |
 
 ## Standard modules
@@ -54,7 +61,6 @@ What may change in 1.x even when stable:
 | `cli` | stable | |
 | `collections` | stable | |
 | `com` | experimental | COM objects and C memory for `fledge bind` bindings; IUnknown calls work everywhere |
-| `objc` | experimental | Objective-C on macOS and iOS: classes, messages, blocks, classes of your own |
 | `config` | stable | |
 | `crypto` | stable | |
 | `csv` | experimental | no `csv.read` into structs yet |
@@ -63,6 +69,7 @@ What may change in 1.x even when stable:
 | `html` | stable | |
 | `http` | stable | |
 | `image` | stable | |
+| `inflate` | experimental | gzip, zlib and deflate in pieces and with a limit |
 | `jobs` | stable | |
 | `js` | experimental | JavaScript objects, only with `--target wasm32-browser` |
 | `json` | stable | |
@@ -70,11 +77,12 @@ What may change in 1.x even when stable:
 | `log` | stable | |
 | `mail` | experimental | sending only |
 | `math` | stable | |
+| `objc` | experimental | Objective-C on macOS and iOS: the type `objc.id` and its ownership, messages, blocks, classes of your own |
 | `postgres` | experimental | |
 | `process` | stable | `process.shell` needs `/bin/sh` |
 | `prop` | experimental | property tests: `prop.any(T)`, shrinking, `fledge test --seed`, `--cases`; `gen_` names are internal |
 | `random` | stable | the sequence of a seed may change |
-| `reflect` | experimental | type ids, field lists, binary encode and decode (claude/lang-infra) |
+| `reflect` | experimental | type ids, field lists, binary encode and decode |
 | `regex` | stable | |
 | `sqlite` | stable | |
 | `terminal` | stable | |

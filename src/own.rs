@@ -186,7 +186,7 @@ fn frees(p: &Prog, w: &Walk, k: &mut Keep) {
 /// Can a store into `p` free the value it replaces?
 fn replaced(prog: &Prog, p: &Expr, op: Option<Op>, text: bool) -> bool {
     let boxed = matches!(&p.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..))) && (prog.is_value(&p.ty) || p.ty.is_128());
-    let heap = boxed || matches!(p.ty, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) && !prog.is_value(&p.ty);
+    let heap = boxed || matches!(p.ty, Ty::Str | Ty::Obj | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) && !prog.is_value(&p.ty);
     heap && !text && match p.k {
         EK::Var(..) => op.is_none() && p.ty != Ty::Str,
         _ => op.is_none() || p.ty == Ty::Str,
@@ -194,7 +194,7 @@ fn replaced(prog: &Prog, p: &Expr, op: Option<Op>, text: bool) -> bool {
 }
 
 /// Adds the types of values read from older data that a stored value holds: such a value then has two places.
-/// Texts are copied (`Keep::reuse`), so they never count.
+/// Texts are copied (`Keep::reuse`) and objects get a reference of their own, so they never count.
 fn aliases(e: &Expr, shared: &mut HashSet<String>) {
     match &e.k {
         EK::Struct(_, v) => v.iter().for_each(|i| aliases(&i.val, shared)),
@@ -203,7 +203,8 @@ fn aliases(e: &Expr, shared: &mut HashSet<String>) {
             aliases(a, shared);
             aliases(b, shared)
         }),
-        _ if e.ty != Ty::Str && !scalar(&e.ty) => {
+        // texts are copied and objects get a reference of their own (tn_keep_obj): neither is shared
+        _ if e.ty != Ty::Str && e.ty != Ty::Obj && !scalar(&e.ty) => {
             shared.insert(format!("{:?}", e.ty));
         }
         _ => {}
@@ -217,6 +218,7 @@ const STRUCT: i32 = 3;
 const MAP: i32 = 4;
 const ENUM: i32 = 5;
 const BOX: i32 = 6;
+const OBJ: i32 = 7;
 
 /// What `tn_drop_in` of the runtime frees of a value of type `t`, and where the pointers in it are: a list of
 /// numbers that starts with 0, then the shape of `t` at index 1; a part of the value refers to its own shape by
@@ -228,6 +230,7 @@ const BOX: i32 = 6;
 /// - enum with values: ENUM, number of variants, index of each variant: size, number of pointer values, offset
 ///   and shape of each
 /// - box of a map value: BOX, size
+/// - objc.id: OBJ (the reference that the loop kept is given back)
 /// Types in `shared` are never freed, nor what they hold.
 pub fn shape(p: &Prog, t: &Ty, shared: &HashSet<String>) -> Vec<i32> {
     let mut s = Shape { p, shared, v: vec![0], at: HashMap::new() };
@@ -257,7 +260,7 @@ impl Shape<'_> {
     /// Is a `t` a pointer to memory that a keep loop may have made?
     fn heap(&self, t: &Ty) -> bool {
         match t {
-            Ty::Str | Ty::Arr(_) | Ty::Map(..) => true,
+            Ty::Str | Ty::Obj | Ty::Arr(_) | Ty::Map(..) => true,
             Ty::Struct(_) => !self.p.is_value(t),
             Ty::Enum(_, 0) => !self.p.is_value(t),
             _ => false,
@@ -285,6 +288,7 @@ impl Shape<'_> {
         self.at.insert(key, i);
         match t {
             Ty::Str => self.v.push(STR),
+            Ty::Obj => self.v.push(OBJ),
             Ty::Arr(x) => {
                 self.v.extend([ARR, self.size(x) as i32, 0]);
                 let c = self.node(x);
@@ -421,7 +425,8 @@ impl<'a> Walk<'a> {
     }
     /// Is a value stored from keep loop `l` safe in the arena below it?
     fn keepable(&self, e: &Expr, l: *const Stmt) -> bool {
-        if scalar(&e.ty) || e.ty == Ty::Str {
+        // a str is copied, an objc.id gets a reference of the older arena (tn_keep_obj)
+        if scalar(&e.ty) || e.ty == Ty::Str || e.ty == Ty::Obj {
             return true;
         }
         match &e.k {

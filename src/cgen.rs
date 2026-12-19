@@ -2,7 +2,7 @@
 //! evaluation order stays left to right, and lets clang/gcc -O3 optimise it.
 use crate::ast::*;
 use crate::cache;
-use crate::fast::{appended, chain, growing, only_reads, scalar, unroll, Facts, Sure};
+use crate::fast::{self, appended, chain, growing, only_reads, scalar, unroll, Facts, Sure};
 use crate::own::{self, Keep};
 use std::collections::HashSet;
 use std::fmt::Write;
@@ -46,6 +46,8 @@ pub struct C<'a> {
     keep: Keep,
     /// for the next struct, array or enum literal: the saved arena (`&sv{n}`) it is made in
     keep_to: Option<usize>,
+    /// the keep loops around the current statement, outermost first
+    sides: Vec<usize>,
     /// C names of the functions
     names: &'a [String],
     /// of the current function: 1 + number of its file, and the line before that file; see `ln`
@@ -180,6 +182,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         caching: false,
         keep: Keep::default(),
         keep_to: None,
+        sides: vec![],
         names: &names,
         base: (0, 0),
         starts: &starts,
@@ -443,7 +446,7 @@ fn c_ty(t: &Ty) -> &'static str {
 /// the same C function other types (objc_msgSend of Objective-C, see spec/modules/objc.md).
 fn c_ident(x: &Ext) -> String {
     let mut n = format!("x_{}", x.sym);
-    if !(x.sym.starts_with("objc_msgSend") || x.sym == "fdg_objc_block") {
+    if !(x.sym.starts_with("objc_msgSend") || x.sym.starts_with("fdg_objc_msg_") || x.sym == "fdg_objc_block") {
         return n; // one signature (check.rs)
     }
     for t in x.params.iter().chain([&x.ret]) {
@@ -637,7 +640,11 @@ impl<'a> C<'a> {
             // libm's functions, which clang knows by their names: see inline.rs
             let pasted = x.sym.starts_with("fdg_") && crate::inline::defines(runtime, &x.sym) || crate::inline::libm(x);
             let id = c_ident(x);
-            if pasted && syms.insert(id.clone()) {
+            if pasted && x.sym.starts_with("fdg_objc_msg_") && syms.insert(id.clone()) {
+                // std/objc.c defines these without a signature: each `extern fn` gives them its own
+                let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
+                h.add(vec![id.clone()], format!("#define {id} (({} (*)({}))(void *){})\n", c_ty(&x.ret), ps.join(", "), x.sym));
+            } else if pasted && syms.insert(id.clone()) {
                 h.add(vec![id.clone()], format!("#define {id} {}\n", x.sym));
             } else if p.native.js_syms.contains(&x.sym) && syms.insert(id.clone()) {
                 // a function of JavaScript (spec/interop.md): a wasm import that the glue gives; texts and arrays go as
@@ -746,6 +753,15 @@ impl<'a> C<'a> {
             self.tidy = self.facts.tidy[i].then_some(&f.ret_ty);
             if self.tidy.is_some() {
                 self.line("char *mark = tn_mark();".into());
+                // a function that takes Objective-C objects: an autorelease pool that its region pops (spec/modules/objc.md)
+                if self.facts.objc(i) {
+                    self.line("tn_objc_pool();".into());
+                }
+            }
+            match self.facts.back(i).clone() {
+                fast::Back::Takes(v) => v.iter().for_each(|k| self.line(format!("tn_objc_take(v{k}, 0);"))),
+                fast::Back::Frees => self.line("tn_cb_frees(v0);".into()),
+                fast::Back::No => {}
             }
             self.block(&f.body);
             if self.tidy == Some(&Ty::Void) {
@@ -784,7 +800,7 @@ impl<'a> C<'a> {
             Ty::Float => "double".into(),
             Ty::Bool => "uint8_t".into(),
             Ty::Str => "tn_str *".into(),
-            Ty::Ptr => "void *".into(),
+            Ty::Ptr | Ty::Obj => "void *".into(),
             Ty::Void => "void".into(),
             Ty::Arr(_) => "tn_arr *".into(),
             Ty::Map(..) => "tn_map *".into(),
@@ -1067,15 +1083,30 @@ impl<'a> C<'a> {
             Some(k) => {
                 let f = if self.keep.reuse.contains(&k) { "_f" } else { "" };
                 self.line(format!("tn_side sv{k}; tn_side_enter{f}(&sv{k});"));
+                self.sides.push(k);
                 format!("tn_side_exit(&sv{k});")
             }
             None => String::new(),
         };
         self.line(format!("char *m{n} = tn_mark();"));
+        // a loop that takes Objective-C objects: an autorelease pool per round, which the next release pops
+        let pool = if self.facts.objc_body(cond, body) { " tn_objc_pool();" } else { "" };
         match side {
-            Some(k) if self.keep.reuse.contains(&k) => (format!("tn_release(m{n}); tn_side_round(&sv{k});"), exit),
-            _ => (format!("tn_release(m{n});"), exit),
+            Some(k) if self.keep.reuse.contains(&k) => (format!("tn_release(m{n}); tn_side_round(&sv{k});{pool}"), exit),
+            _ => (format!("tn_release(m{n});{pool}"), exit),
         }
+    }
+    /// What comes right before a `return`
+    fn leaving(&self) -> String {
+        let side = self.sides.first().map_or(String::new(), |k| format!("tn_side_drop(&sv{k}); "));
+        format!("{side}{}", if self.tidy.is_some() { "tn_release(mark); " } else { "" })
+    }
+    /// After a loop, with the second string of `cleaner`
+    fn leave(&mut self, exit: String) {
+        if !exit.is_empty() {
+            self.sides.pop();
+        }
+        self.line(exit);
     }
     /// The value of a store, kept when the store goes into older data
     fn value(&mut self, e: &Expr, ty: &Ty, keep: Option<usize>) -> String {
@@ -1086,6 +1117,8 @@ impl<'a> C<'a> {
     }
     fn keep_str(&mut self, v: String, ty: &Ty, keep: Option<usize>) -> String {
         match keep {
+            // an object gets a reference of the older arena (spec/modules/objc.md)
+            Some(t) if *ty == Ty::Obj => self.tmp(&Ty::Obj, format!("tn_keep_obj({v}, &sv{t})")),
             Some(t) if *ty == Ty::Str => {
                 let f = if self.keep.frees(t) { "tn_keep_new" } else { "tn_keep_str" };
                 self.tmp(&Ty::Str, format!("{f}({v}, &sv{t})"))
@@ -1119,6 +1152,9 @@ impl<'a> C<'a> {
         }
         let v = self.stored(e, ty);
         self.keep_to = None;
+        if e.ty == Ty::Obj {
+            return self.keep_str(v, &e.ty, Some(t));
+        }
         if e.ty != Ty::Str {
             return v;
         }
@@ -1304,7 +1340,7 @@ impl<'a> C<'a> {
                 self.line(format!("if (!{c}) break;"));
                 self.body(b);
                 self.line(free);
-                self.line(exit);
+                self.leave(exit);
                 self.heads.truncate(heads);
             }
             SK::For(_, _, a, b, body, id) => {
@@ -1350,7 +1386,7 @@ impl<'a> C<'a> {
                 if let Some((p, k)) = plan {
                     self.line(self.store_kept(p.a, k));
                 }
-                self.line(exit);
+                self.leave(exit);
                 self.heads.truncate(heads);
             }
             SK::Each(_, _, a, body, id) => {
@@ -1381,21 +1417,24 @@ impl<'a> C<'a> {
                 self.line(format!("for (int64_t i{x} = 0; i{x} < {len}; i{x}++) {{ {free}\nv{id} = {item};"));
                 self.body(body);
                 self.line(free);
-                self.line(exit);
+                self.leave(exit);
                 self.heads.truncate(heads);
             }
             SK::Return(e) => match e {
                 Some(e) => {
                     let v = self.expr(e);
-                    if self.tidy.is_some() {
+                    if self.tidy.is_some() || !self.sides.is_empty() {
                         let v = self.tmp(&e.ty, v);
-                        self.line(format!("tn_release(mark); return {v};"));
+                        let end = self.leaving();
+                        self.line(format!("{end}return {v};"));
                     } else {
                         self.line(format!("return {v};"));
                     }
                 }
-                None if self.tidy.is_some() => self.line("{ tn_release(mark); return; }".into()),
-                None => self.line("return;".into()),
+                None => {
+                    let end = self.leaving();
+                    self.line(format!("{{ {end}return; }}"));
+                }
             },
             SK::Break if self.in_switch => {
                 let l = self.loops.last_mut().unwrap();

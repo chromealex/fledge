@@ -77,6 +77,7 @@ export -f one fail
 export fledge cc san leak_opt link="${libs[*]}" # bash does not export arrays
 printf '%s\n' "${files[@]}" | xargs -P "${MEMORY_JOBS:-4}" -I{} bash -c 'one "$1"' _ {}
 
+[ "$(uname)" = Darwin ] && ! command -v leaks >/dev/null && echo "SKIP memory leaks: no leaks (Xcode command line tools)"
 # peak memory in MB of a program
 peak() {
     python3 - "$@" <<'EOF'
@@ -92,7 +93,9 @@ for f in tests/memory/*.fdg; do
     for mode in --release ""; do
         [ $short = 1 ] && [ -z "$mode" ] && continue
         "$fledge" build $mode "$f" -o "$tmp/$n.flat" >/dev/null 2>&1 || { fail "build $mode $f"; continue; }
-        mb=$(peak "$tmp/$n.flat")
+        # parallel_rounds: with every thread of the machine the allocator's caches alone vary between 55 and 110 MB. Two
+        # threads need 65 to 75 MB, and 600 MB when the rounds are not freed
+        mb=$([ "$n" = parallel_rounds ] && export FLEDGE_THREADS=2; peak "$tmp/$n.flat")
         echo "$n ${mode:-fast}: $mb MB"
         [ "$mb" -le 100 ] || fail "$f ${mode:-fast}: peak memory $mb MB, more than 100 MB"
     done

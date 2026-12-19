@@ -1,6 +1,6 @@
 # Packages (EXPERIMENTAL)
 
-Status: experimental, on branch claude/packages for the owner's decision. Formats and commands may change before
+Status: experimental. Formats and commands may change before
 they are marked stable. Nothing here is hosted yet: the default index (below) is planned, not live.
 
 A package is a git repository with a `fledge.toml` and a file named after the package at its top: `use geom` loads
@@ -254,6 +254,8 @@ What fledge does not protect against: a package that is harmful within what it d
 fledge does not check what it includes; an author whose account is taken over (hashes pin content, they do not say
 who made it; there are no signatures yet); bugs in git, curl or a C compiler; another program of your user that
 changes the cache between check and compile; names that no rule finds similar. Look at `new_capabilities` of `fledge add` and `update`, and at the code.
+
+tests/package_security.sh tries each of these with local repositories and a local index.
 
 ## Not yet
 

@@ -110,7 +110,7 @@ mkdir -p "$prefix/bin" "$prefix/share/doc/fledge" || die "cannot create $prefix 
 cp "$dir/fledge" "$prefix/bin/.fledge.new"
 chmod 755 "$prefix/bin/.fledge.new"
 mv -f "$prefix/bin/.fledge.new" "$prefix/bin/fledge"
-for f in LICENSE README.md CHANGELOG.md; do
+for f in LICENSE THIRD-PARTY-NOTICES README.md CHANGELOG.md; do
     [ -f "$dir/$f" ] && cp "$dir/$f" "$prefix/share/doc/fledge/"
 done
 say "Installed $("$prefix/bin/fledge" --version) to $prefix/bin/fledge"

@@ -1,0 +1,70 @@
+{
+ "compiled": {
+  "measured": "Apple M3 Ultra, macOS 15.6, 18 December 2026, load 14-31, best of 5",
+  "time_s": {
+   "fib": {"Fledge release": 0.393, "Fledge release, 1 thread": 0.39, "Fledge fast": 0.992, "Rust": 0.744, "C": 0.702, "C++": 0.703, "ASM ARM": 0.946, "ASM ARM opt": 0.558, "Zero": 1.64, "C#": 0.753, "C# AOT": 1.14, "Java": 0.688, "Kotlin": 0.71, "Go": 0.816, "Swift": 0.93, "Zig": 0.936, "Zig fast": 0.744},
+   "sieve": {"Fledge release": 0.157, "Fledge release, 1 thread": 0.157, "Fledge fast": 0.188, "Rust": 0.172, "C": 0.164, "C++": 0.168, "ASM ARM": 0.169, "ASM ARM opt": 0.118, "C#": 0.201, "C# AOT": 0.174, "Java": 0.207, "Kotlin": 0.198, "Go": 0.152, "Swift": 0.184, "Zig": 0.153, "Zig fast": 0.156},
+   "matmul": {"Fledge release": 0.0792, "Fledge release, 1 thread": 0.078, "Fledge fast": 0.298, "Rust": 0.0793, "C": 0.0775, "C++": 0.0796, "ASM ARM": 0.157, "ASM ARM opt": 0.0333, "C#": 0.357, "C# AOT": 0.191, "Java": 0.188, "Kotlin": 0.202, "Go": 0.158, "Swift": 0.0803, "Zig": 0.157, "Zig fast": 0.157},
+   "nbody": {"Fledge release": 0.123, "Fledge release, 1 thread": 0.124, "Fledge fast": 0.21, "Rust": 0.132, "C": 0.126, "C++": 0.127, "ASM ARM": 0.206, "ASM ARM opt": 0.119, "C#": 0.4, "C# AOT": 0.213, "Java": 0.262, "Kotlin": 0.269, "Go": 0.191, "Swift": 0.203, "Zig": 0.127, "Zig fast": 0.127},
+   "collatz": {"Fledge release": 0.659, "Fledge release, 1 thread": 0.65, "Fledge fast": 0.9, "Rust": 0.662, "C": 0.653, "C++": 0.659, "ASM ARM": 0.89, "ASM ARM opt": 0.425, "Zero": 3.68, "C#": 0.88, "C# AOT": 1.06, "Java": 0.955, "Kotlin": 0.855, "Go": 0.897, "Swift": 1.02, "Zig": 1.05, "Zig fast": 0.663},
+   "words": {"Fledge release": 0.17, "Fledge release, 1 thread": 0.172, "Fledge fast": 0.228, "Rust": 0.272, "C": 0.0882, "C++": 0.204, "C#": 0.731, "C# AOT": 0.709, "Java": 0.425, "Kotlin": 0.442, "Go": 0.283, "Swift": 0.69, "Zig": 0.193, "Zig fast": 0.158},
+   "trees": {"Fledge release": 0.0293, "Fledge release, 1 thread": 0.0286, "Fledge fast": 0.0703, "Rust": 0.186, "C": 0.348, "C++": 0.335, "C#": 0.151, "C# AOT": 0.0836, "Java": 0.0861, "Kotlin": 0.0971, "Go": 0.0997, "Swift": 0.589, "Zig": 0.0524, "Zig fast": 0.047},
+   "sort": {"Fledge release": 0.0582, "Fledge release, 1 thread": 0.0876, "Fledge fast": 0.0822, "Rust": 0.294, "C": 0.368, "C++": 0.237, "C#": 0.942, "C# AOT": 0.894, "Java": 0.93, "Kotlin": 0.923, "Go": 0.938, "Swift": 0.212, "Zig": 0.543, "Zig fast": 0.595},
+   "text": {"Fledge release": 0.105, "Fledge release, 1 thread": 0.105, "Fledge fast": 0.166, "Rust": 0.174, "C": 0.142, "C++": 0.264, "C#": 0.391, "C# AOT": 0.345, "Java": 0.444, "Kotlin": 0.409, "Go": 0.277, "Swift": 1.14, "Zig": 0.132, "Zig fast": 0.0899},
+   "pipeline": {"Fledge release": 0.0135, "Fledge release, 1 thread": 0.0597, "Fledge fast": 0.121, "Rust": 0.0492, "C": 0.0474, "C++": 0.0705, "C#": 0.208, "C# AOT": 0.868, "Java": 0.117, "Kotlin": 0.545, "Go": 0.0795, "Swift": 0.0974, "Zig": 0.0797, "Zig fast": 0.0745}
+  },
+  "memory_mb": {
+   "fib": {"Fledge release": 1.19, "Fledge release, 1 thread": 1.19, "Fledge fast": 1.19, "Rust": 1.38, "C": 1.16, "C++": 1.17, "ASM ARM": 1.12, "ASM ARM opt": 1.16, "Zero": 1.14, "C#": 36.1, "C# AOT": 6.38, "Java": 39.6, "Kotlin": 41.5, "Go": 3.95, "Swift": 1.52, "Zig": 1.5, "Zig fast": 1.31},
+   "sieve": {"Fledge release": 48.9, "Fledge release, 1 thread": 48.9, "Fledge fast": 48.9, "Rust": 49.1, "C": 48.8, "C++": 48.9, "ASM ARM": 48.8, "ASM ARM opt": 48.8, "C#": 82.6, "C# AOT": 53.6, "Java": 88, "Kotlin": 89.2, "Go": 52.7, "Swift": 49.2, "Zig": 49.2, "Zig fast": 49},
+   "matmul": {"Fledge release": 15.9, "Fledge release, 1 thread": 15.9, "Fledge fast": 15.9, "Rust": 16.1, "C": 15.9, "C++": 15.9, "ASM ARM": 15.9, "ASM ARM opt": 15.9, "C#": 52.2, "C# AOT": 21, "Java": 57.2, "Kotlin": 61.8, "Go": 19.7, "Swift": 16.2, "Zig": 16.2, "Zig fast": 16},
+   "nbody": {"Fledge release": 1.23, "Fledge release, 1 thread": 1.23, "Fledge fast": 1.25, "Rust": 1.39, "C": 1.16, "C++": 1.17, "ASM ARM": 1.14, "ASM ARM opt": 1.17, "C#": 35.9, "C# AOT": 6.52, "Java": 41.1, "Kotlin": 43.2, "Go": 3.92, "Swift": 1.52, "Zig": 1.5, "Zig fast": 1.36},
+   "collatz": {"Fledge release": 1.19, "Fledge release, 1 thread": 1.19, "Fledge fast": 1.19, "Rust": 1.39, "C": 1.16, "C++": 1.17, "ASM ARM": 1.16, "ASM ARM opt": 1.16, "Zero": 1.14, "C#": 36.3, "C# AOT": 6.05, "Java": 40.3, "Kotlin": 41.7, "Go": 3.91, "Swift": 1.52, "Zig": 1.52, "Zig fast": 1.33},
+   "words": {"Fledge release": 110, "Fledge release, 1 thread": 110, "Fledge fast": 110, "Rust": 179, "C": 25, "C++": 175, "C#": 225, "C# AOT": 191, "Java": 557, "Kotlin": 557, "Go": 195, "Swift": 305, "Zig": 110, "Zig fast": 91.7},
+   "trees": {"Fledge release": 9.23, "Fledge release, 1 thread": 9.23, "Fledge fast": 9.23, "Rust": 8.95, "C": 11.4, "C++": 13.2, "C#": 56.3, "C# AOT": 22.9, "Java": 178, "Kotlin": 180, "Go": 16.5, "Swift": 19.3, "Zig": 3.52, "Zig fast": 3.39},
+   "sort": {"Fledge release": 83.2, "Fledge release, 1 thread": 82.5, "Fledge fast": 98.4, "Rust": 71.1, "C": 24.1, "C++": 94.3, "C#": 176, "C# AOT": 131, "Java": 190, "Kotlin": 196, "Go": 75.6, "Swift": 56.5, "Zig": 53, "Zig fast": 44.9},
+   "text": {"Fledge release": 105, "Fledge release, 1 thread": 105, "Fledge fast": 157, "Rust": 81.1, "C": 39, "C++": 110, "C#": 282, "C# AOT": 247, "Java": 555, "Kotlin": 592, "Go": 125, "Swift": 130, "Zig": 61.2, "Zig fast": 58.9},
+   "pipeline": {"Fledge release": 21.1, "Fledge release, 1 thread": 20.3, "Fledge fast": 57.8, "Rust": 20.5, "C": 20.2, "C++": 20.3, "C#": 55.9, "C# AOT": 44.5, "Java": 62.2, "Kotlin": 775, "Go": 23.9, "Swift": 20.6, "Zig": 20.6, "Zig fast": 20.4}
+  },
+  "size_kb": {
+   "fib": {"Fledge release": 52, "Fledge fast": 51, "Rust": 460, "C": 32.7, "C++": 35.2, "ASM ARM": 32.7, "ASM ARM opt": 32.7, "Zero": 52.6, "C#": 4.5, "C# AOT": 1210, "Java": 0.793, "Kotlin": 5740, "Go": 2360, "Swift": 49.5, "Zig": 516, "Zig fast": 388},
+   "sieve": {"Fledge release": 52, "Fledge fast": 52, "Rust": 460, "C": 32.7, "C++": 35.4, "ASM ARM": 32.8, "ASM ARM opt": 32.9, "C#": 4.5, "C# AOT": 1210, "Java": 0.838, "Kotlin": 5740, "Go": 2360, "Swift": 49.8, "Zig": 516, "Zig fast": 388},
+   "matmul": {"Fledge release": 52, "Fledge fast": 52, "Rust": 460, "C": 32.7, "C++": 35.3, "ASM ARM": 32.9, "ASM ARM opt": 32.9, "C#": 5, "C# AOT": 1220, "Java": 0.973, "Kotlin": 5740, "Go": 2360, "Swift": 50.5, "Zig": 517, "Zig fast": 388},
+   "nbody": {"Fledge release": 52, "Fledge fast": 52, "Rust": 460, "C": 32.6, "C++": 35.2, "ASM ARM": 49, "ASM ARM opt": 49, "C#": 6, "C# AOT": 1220, "Java": 2.28, "Kotlin": 5740, "Go": 2360, "Swift": 52.4, "Zig": 516, "Zig fast": 388},
+   "collatz": {"Fledge release": 51, "Fledge fast": 51, "Rust": 460, "C": 32.7, "C++": 35.2, "ASM ARM": 32.8, "ASM ARM opt": 32.7, "Zero": 52.5, "C#": 4.5, "C# AOT": 1210, "Java": 0.853, "Kotlin": 5740, "Go": 2360, "Swift": 49.5, "Zig": 516, "Zig fast": 388},
+   "words": {"Fledge release": 69, "Fledge fast": 71, "Rust": 479, "C": 33, "C++": 39, "C#": 6.5, "C# AOT": 1580, "Java": 2.01, "Kotlin": 5750, "Go": 2380, "Swift": 57.9, "Zig": 535, "Zig fast": 405},
+   "trees": {"Fledge release": 72, "Fledge fast": 53, "Rust": 460, "C": 32.8, "C++": 35.4, "C#": 7, "C# AOT": 1210, "Java": 1.96, "Kotlin": 5740, "Go": 2370, "Swift": 51.5, "Zig": 517, "Zig fast": 388},
+   "sort": {"Fledge release": 70, "Fledge fast": 70, "Rust": 480, "C": 32.9, "C++": 37.5, "C#": 8, "C# AOT": 1260, "Java": 2.41, "Kotlin": 5750, "Go": 2370, "Swift": 54.1, "Zig": 551, "Zig fast": 421},
+   "text": {"Fledge release": 69, "Fledge fast": 70, "Rust": 477, "C": 32.9, "C++": 37.7, "C#": 5.5, "C# AOT": 1220, "Java": 1.54, "Kotlin": 5740, "Go": 2410, "Swift": 56.1, "Zig": 518, "Zig fast": 389},
+   "pipeline": {"Fledge release": 53, "Fledge fast": 52, "Rust": 460, "C": 32.7, "C++": 35.4, "C#": 5.5, "C# AOT": 1240, "Java": 1.39, "Kotlin": 5740, "Go": 2360, "Swift": 50.3, "Zig": 516, "Zig fast": 388}
+  }
+ },
+ "scripting": {
+  "measured": "Apple M3 Ultra, macOS 15.6, 18 December 2026, load 8-11, median of 5",
+  "time_s": {
+   "fib": {"Fledge run": 0.986, "Fledge interp": 4.53, "Node.js": 1.69, "Bun": 1.11, "Deno": 1.87, "PHP": 8.08, "PHP JIT": 5.37, "Python": 16, "PyPy": 5.45, "Ruby YJIT": 3.09, "Lua 5.5": 13.2, "LuaJIT": 1.28},
+   "sieve": {"Fledge run": 0.184, "Fledge interp": 0.616, "Node.js": 0.271, "Bun": 0.2, "Deno": 0.227, "PHP": 1.63, "PHP JIT": 1, "Python": 8.09, "PyPy": 0.287, "Ruby YJIT": 4.12, "Lua 5.5": 1.45, "LuaJIT": 0.476},
+   "matmul": {"Fledge run": 0.295, "Fledge interp": 3.45, "Node.js": 0.571, "Bun": 0.383, "Deno": 0.492, "PHP": 6.16, "PHP JIT": 5.19, "Python": 60.7, "PyPy": 0.86, "Ruby YJIT": 11.4, "Lua 5.5": 18.4, "LuaJIT": 0.667},
+   "nbody": {"Fledge run": 0.207, "Fledge interp": 1.92, "Node.js": 0.326, "Bun": 0.318, "Deno": 0.334, "PHP": 6.84, "PHP JIT": 2.58, "Python": 12.4, "PyPy": 1.55, "Ruby YJIT": 10.9, "Lua 5.5": 11.4, "LuaJIT": 0.437},
+   "collatz": {"Fledge run": 0.876, "Fledge interp": 4.63, "Node.js": 9.69, "Bun": 2.05, "Deno": 2.71, "PHP": 5.3, "PHP JIT": 3.35, "Python": 74.9, "PyPy": 1.62, "Ruby YJIT": 2.91, "Lua 5.5": 23.5, "LuaJIT": 3.03},
+   "words": {"Fledge run": 0.236, "Fledge interp": 0.41, "Node.js": 0.83, "Bun": 0.469, "Deno": 0.726, "PHP": 0.641, "PHP JIT": 0.409, "Python": 1.75, "PyPy": 0.612, "Ruby YJIT": 3.29, "Lua 5.5": 1.64, "LuaJIT": 0.717},
+   "trees": {"Fledge run": 0.0775, "Fledge interp": 0.217, "Node.js": 0.172, "Bun": 0.173, "Deno": 0.141, "PHP": 0.805, "PHP JIT": 0.648, "Python": 2.07, "PyPy": 0.501, "Ruby YJIT": 0.859, "Lua 5.5": 2.32, "LuaJIT": 0.636},
+   "sort": {"Fledge run": 0.0834, "Fledge interp": 0.135, "Node.js": 1.77, "Bun": 1.59, "Deno": 1.67, "PHP": 3.87, "PHP JIT": 3.35, "Python": 3.72, "PyPy": 2.49, "Ruby YJIT": 6.37, "Lua 5.5": 5.13, "LuaJIT": 2.81},
+   "text": {"Fledge run": 0.139, "Fledge interp": 0.226, "Node.js": 0.633, "Bun": 0.529, "Deno": 0.558, "PHP": 0.331, "PHP JIT": 0.282, "Python": 0.765, "PyPy": 0.293, "Ruby YJIT": 0.936, "Lua 5.5": 2.26, "LuaJIT": 1.87},
+   "pipeline": {"Fledge run": 0.121, "Fledge interp": 0.727, "Node.js": 3.56, "Bun": 0.566, "Deno": 1.99, "PHP": 5.17, "PHP JIT": 4.95, "Python": 2.53, "PyPy": 0.355, "Ruby YJIT": 4.06, "Lua 5.5": 2.07, "LuaJIT": 0.202},
+   "hello": {"Fledge run": 0.00367, "Fledge interp": 0.00342, "Node.js": 0.0509, "Bun": 0.00724, "Deno": 0.0125, "PHP": 0.0482, "PHP JIT": 0.0484, "Python": 0.0148, "PyPy": 0.0309, "Ruby YJIT": 0.0343, "Lua 5.5": 0.00246, "LuaJIT": 0.00231}
+  },
+  "memory_mb": {
+   "fib": {"Fledge run": 5.7, "Fledge interp": 4.22, "Node.js": 35.8, "Bun": 22.8, "Deno": 35.9, "PHP": 25.4, "PHP JIT": 26.4, "Python": 10.2, "PyPy": 85.2, "Ruby YJIT": 16, "Lua 5.5": 1.47, "LuaJIT": 1.67},
+   "sieve": {"Fledge run": 53.6, "Fledge interp": 52, "Node.js": 84.4, "Bun": 72.6, "Deno": 86, "PHP": 73.1, "PHP JIT": 74, "Python": 57.9, "PyPy": 85.7, "Ruby YJIT": 398, "Lua 5.5": 1020, "LuaJIT": 514},
+   "matmul": {"Fledge run": 20.8, "Fledge interp": 19, "Node.js": 53.9, "Bun": 54.1, "Deno": 56.3, "PHP": 57.4, "PHP JIT": 58.1, "Python": 84, "PyPy": 53, "Ruby YJIT": 31, "Lua 5.5": 46.1, "LuaJIT": 26},
+   "nbody": {"Fledge run": 6.11, "Fledge interp": 4.52, "Node.js": 40.2, "Bun": 26.7, "Deno": 41, "PHP": 25.8, "PHP JIT": 26.7, "Python": 10.8, "PyPy": 40.3, "Ruby YJIT": 16.2, "Lua 5.5": 1.48, "LuaJIT": 1.7},
+   "collatz": {"Fledge run": 5.86, "Fledge interp": 4.22, "Node.js": 36.6, "Bun": 24.5, "Deno": 37.4, "PHP": 25.3, "PHP JIT": 26.4, "Python": 10.2, "PyPy": 37.8, "Ruby YJIT": 16, "Lua 5.5": 1.47, "LuaJIT": 1.59},
+   "words": {"Fledge run": 115, "Fledge interp": 204, "Node.js": 413, "Bun": 625, "Deno": 365, "PHP": 359, "PHP JIT": 339, "Python": 359, "PyPy": 464, "Ruby YJIT": 355, "Lua 5.5": 75.8, "LuaJIT": 68.4},
+   "trees": {"Fledge run": 14, "Fledge interp": 12.5, "Node.js": 79.3, "Bun": 149, "Deno": 132, "PHP": 70.6, "PHP JIT": 71.5, "Python": 40.4, "PyPy": 194, "Ruby YJIT": 40.2, "Lua 5.5": 115, "LuaJIT": 183},
+   "sort": {"Fledge run": 105, "Fledge interp": 103, "Node.js": 184, "Bun": 210, "Deno": 238, "PHP": 242, "PHP JIT": 243, "Python": 279, "PyPy": 330, "Ruby YJIT": 200, "Lua 5.5": 211, "LuaJIT": 213},
+   "text": {"Fledge run": 162, "Fledge interp": 259, "Node.js": 425, "Bun": 400, "Deno": 426, "PHP": 177, "PHP JIT": 171, "Python": 262, "PyPy": 315, "Ruby YJIT": 250, "Lua 5.5": 271, "LuaJIT": 267},
+   "pipeline": {"Fledge run": 62.4, "Fledge interp": 60.8, "Node.js": 598, "Bun": 577, "Deno": 688, "PHP": 525, "PHP JIT": 526, "Python": 209, "PyPy": 76.5, "Ruby YJIT": 167, "Lua 5.5": 120, "LuaJIT": 65.7},
+   "hello": {"Fledge run": 5.3, "Fledge interp": 4.12, "Node.js": 33.1, "Bun": 17.4, "Deno": 29.7, "PHP": 25.3, "PHP JIT": 26, "Python": 10.2, "PyPy": 35.1, "Ruby YJIT": 15.3, "Lua 5.5": 1.41, "LuaJIT": 1.39}
+  }
+ }
+}

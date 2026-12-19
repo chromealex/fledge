@@ -1,12 +1,13 @@
 #!/bin/bash
 # Keeps the fuzzers of tools/difffuzz running on at most 4 cores, at low priority:
 #   3 workers of the differential program fuzzer (run.py), and one core that takes turns between the front-end
-#   fuzzer (parsefuzz.py), the decoder fuzzer (decfuzz.py), the fuzzer of `fledge lsp` (lspfuzz.py) and, once
-#   bench/public/tests.txt exists, the fuzzer of the public benchmark ports (public.py), half an hour each.
+#   fuzzer (parsefuzz.py), the decoder fuzzer (decfuzz.py), the fuzzer of `fledge lsp` (lspfuzz.py), edits of
+#   running programs (hotfuzz.py) and, once bench/public/tests.txt exists, the fuzzer of the public benchmark ports (public.py), half an hour each.
 # Usage: tools/difffuzz/campaign.sh [HOURS=8] [OUT=target/fuzz-campaign]
+# HOURS are active hours: time in which a benchmark stopped the fuzzers is added at the end.
 # Then: tools/difffuzz/report.py OUT   (hours, programs and findings per target)
 # Findings: OUT/diff/findings/*/ (small.fdg is the reduced program), OUT/front/findings, OUT/dec/findings,
-# OUT/lsp/findings, OUT/public/findings.
+# OUT/lsp/findings, OUT/hot/findings, OUT/public/findings.
 cd "$(dirname "$0")/../.." || exit 1
 hours=${1:-8}
 out=${2:-target/fuzz-campaign}
@@ -29,18 +30,23 @@ fi
 # a fuzzer that fails, or a worker without progress for 30 minutes (FUZZ_STALL seconds; no benchmark meanwhile), is an alarm: a line in
 # OUT/alarms, and exit code 1 at the end
 alarm() { echo "ALARM $(date '+%d %b %H:%M'): $*" | tee -a "$out/alarms" >&2; }
+began=$(date +%s)
 end=$(($(date +%s) + $(python3 -c "print(int($hours * 3600))")))
-nice -n 10 python3 tools/difffuzz/run.py --jobs 3 --hours "$hours" --seed "$(date +%s)000" --out "$out/diff" --fledge "$f" ${FLEDGE_ASAN:+--asan-fledge "$FLEDGE_ASAN"} >> "$out/diff.log" 2>&1 &
+nice -n 10 python3 tools/difffuzz/run.py --jobs 3 --active --hours "$hours" --seed "$(date +%s)000" --out "$out/diff" --fledge "$f" ${FLEDGE_ASAN:+--asan-fledge "$FLEDGE_ASAN"} >> "$out/diff.log" 2>&1 &
 diff=$!
-# a benchmark of shared job slots (a directory $JOB_ROOT/bench while it runs) runs alone: the fuzzers stop while it
-# runs and go on after it
-jobs_root=${JOB_ROOT:-/tmp/fledge-jobs}
+# a benchmark of shared job slots runs alone: quiet.py stops the fuzzers while it runs, and they go on after it.
+# OUT/pauses.jsonl: when, and the CPU time that they used meanwhile
+python3 tools/difffuzz/quiet.py --root $$ --log "$out/pauses.jsonl" >> "$out/quiet.log" 2>&1 &
+quiet=$!
 tree() { local p; for p in $(pgrep -P "$1"); do echo "$p"; tree "$p"; done; }
 (
-    stopped=0
     ran=0
+    last=$(date +%s)
     while kill -0 $$ 2>/dev/null; do
-        [ $stopped = 0 ] && ran=$((ran + 5)) || ran=0
+        sleep 5
+        # a longer step than that: this was stopped for a benchmark, or the machine slept
+        now=$(date +%s); [ $((now - last)) -lt 20 ] && ran=$((ran + now - last)) || ran=0; last=$now
+        kill -0 $quiet 2>/dev/null || { alarm "quiet.py ended: benchmarks do not stop the fuzzers any more, see quiet.log"; exit; }
         if [ $ran -ge ${FUZZ_STALL:-1800} ]; then
             ran=0
             late=$(python3 -c "
@@ -52,32 +58,38 @@ for l in open('$out/diff/stats.jsonl'):
 print(*[k for k in range(3) if time.time() - last.get(k, 0) > ${FUZZ_STALL:-1800}])" 2>&1)
             [ -n "$late" ] && kill -0 $diff 2>/dev/null && alarm "workers of run.py without progress: $late"
         fi
-        if [ -d "$jobs_root/bench" ] && [ $stopped = 0 ]; then
-            kill -STOP $(tree $$ | grep -vxF -f <(echo $BASHPID; tree $BASHPID)) 2>/dev/null; stopped=1
-        elif [ ! -d "$jobs_root/bench" ] && [ $stopped = 1 ]; then
-            kill -CONT $(tree $$) 2>/dev/null; stopped=0
-        fi
-        sleep 5
     done
 ) &
 pause=$!
-trap 'kill $diff $pause 2>/dev/null; kill -CONT $(tree $$) 2>/dev/null; pkill -P $$ 2>/dev/null; exit 0' INT TERM
+end_all() {
+    kill $pause $quiet 2>/dev/null; wait $quiet 2>/dev/null
+    local all; all=$(tree $$)
+    kill -CONT $all 2>/dev/null; kill $all 2>/dev/null
+    exit 0
+}
+trap end_all INT TERM
 turn=0
-while [ "$(date +%s)" -lt "$end" ]; do
-    left=$(( (end - $(date +%s)) ))
+# in the background with `wait`: bash ends at once when it is asked to, not after the half hour
+paused() { python3 -c "
+import json, os
+f = '$out/pauses.jsonl'
+print(int(sum(json.loads(l)['seconds'] for l in open(f) if json.loads(l)['began'] > $began) if os.path.exists(f) else 0))"; }
+while left=$((end + $(paused) - $(date +%s))); [ "$left" -gt 0 ]; do
     h=$(python3 -c "print(min(0.5, $left / 3600))")
-    kinds=3; [ -f bench/public/tests.txt ] && kinds=4
-    if [ $((turn % kinds)) = 3 ]; then
-        nice -n 10 python3 tools/difffuzz/public.py --hours "$h" --seed "$(date +%s)" --out "$out/public" --fledge "$f" >> "$out/public.log" 2>&1 || alarm "public failed with exit code $?: see public.log"
+    kinds=4; [ -f bench/public/tests.txt ] && kinds=5
+    if [ $((turn % kinds)) = 4 ]; then
+        nice -n 10 python3 tools/difffuzz/public.py --active --hours "$h" --seed "$(date +%s)" --out "$out/public" --fledge "$f" >> "$out/public.log" 2>&1 & wait $! || alarm "public failed with exit code $?: see public.log"
+    elif [ $((turn % kinds)) = 3 ]; then
+        nice -n 10 python3 tools/difffuzz/hotfuzz.py --active --hours "$h" --seed "$(date +%s)" --out "$out/hot" --fledge "$f" >> "$out/hot.log" 2>&1 & wait $! || alarm "hot failed with exit code $?: see hot.log"
     elif [ $((turn % kinds)) = 2 ]; then
-        nice -n 10 python3 tools/difffuzz/lspfuzz.py --hours "$h" --seed "$(date +%s)" --out "$out/lsp" --fledge "$f" >> "$out/lsp.log" 2>&1 || alarm "lsp failed with exit code $?: see lsp.log"
+        nice -n 10 python3 tools/difffuzz/lspfuzz.py --active --hours "$h" --seed "$(date +%s)" --out "$out/lsp" --fledge "$f" >> "$out/lsp.log" 2>&1 & wait $! || alarm "lsp failed with exit code $?: see lsp.log"
     elif [ $((turn % kinds)) = 0 ]; then
-        nice -n 10 python3 tools/difffuzz/parsefuzz.py --hours "$h" --seed "$(date +%s)" --out "$out/front" --fledge "$f" >> "$out/front.log" 2>&1 || alarm "front failed with exit code $?: see front.log"
+        nice -n 10 python3 tools/difffuzz/parsefuzz.py --active --hours "$h" --seed "$(date +%s)" --out "$out/front" --fledge "$f" >> "$out/front.log" 2>&1 & wait $! || alarm "front failed with exit code $?: see front.log"
     else
-        nice -n 10 python3 tools/difffuzz/decfuzz.py --hours "$h" --seed "$(date +%s)" --out "$out/dec" --fledge "$f" >> "$out/dec.log" 2>&1 || alarm "dec failed with exit code $?: see dec.log"
+        nice -n 10 python3 tools/difffuzz/decfuzz.py --active --hours "$h" --seed "$(date +%s)" --out "$out/dec" --fledge "$f" >> "$out/dec.log" 2>&1 & wait $! || alarm "dec failed with exit code $?: see dec.log"
     fi
     turn=$((turn + 1))
 done
 wait $diff || alarm "run.py failed with exit code $?: see diff.log"
-kill $pause 2>/dev/null
+kill $pause $quiet 2>/dev/null
 [ ! -s "$out/alarms" ]

@@ -1,0 +1,166 @@
+// A loop around `parallel for` whose parts store texts, arrays or structs into their slots: what they stored is used
+// after the round, so a round does not free it (tests/memory.sh runs this with an address check).
+struct Item {
+	name: str
+	tags: [str]
+}
+
+value struct Point {
+	x: f64
+	n: int
+}
+
+fn text(i: int) -> str {
+	return "text number "+str(i)+" that is long enough"
+}
+
+fn texts() {
+	let out = array(100, "")
+	for r in 0..5 {
+		parallel for i in 0..100 { out[i] = text(i+r) }
+	}
+	for i in 0..100 { assert out[i]==text(i+4) }
+}
+
+fn some_slots() {
+	let out = array(100, "")
+	var n = 0
+	for r in 0..10 {
+		let junk = text(r)
+		n += len(junk)
+		parallel for i in 0..100 {
+			if i%10==r { out[i] = text(i) }
+		}
+	}
+	for i in 0..100 { assert out[i]==text(i) }
+	assert n==330
+}
+
+fn structs() {
+	let out = array(100, Item { name: "", tags: [] })
+	var r = 0
+	while r<5 {
+		parallel for i in 0..100 {
+			let tags = [text(i)]
+			push(tags, text(r))
+			out[i] = Item { name: text(i), tags }
+		}
+		r++
+	}
+	for i in 0..100 { assert out[i].name==text(i)&&out[i].tags[0]==text(i)&&out[i].tags[1]==text(4) }
+}
+
+fn values() {
+	let out = array(100, Point { x: 0.0, n: 0 })
+	let sums = array(100, 0)
+	for r in 0..50 {
+		let names = map(range(0, 100), i => text(i))
+		parallel for i in 0..100 {
+			out[i] = Point { x: out[i].x+0.5, n: len(names[i]) }
+			sums[i] += len(text(r))
+		}
+	}
+	for i in 0..100 { assert out[i].x==25.0&&out[i].n==len(text(i)) }
+	assert sum(sums)==(10*33+40*34)*100
+}
+
+fn nested() {
+	let out = array(50, "")
+	for a in 0..3 {
+		for b in 0..3 {
+			parallel for i in 0..50 { out[i] = text(i)+str(a*b) }
+		}
+		let junk = text(a)
+	}
+	for i in 0..50 { assert out[i]==text(i)+"4" }
+}
+
+fn until(n: int) -> [str] {
+	let out = array(100, "")
+	for r in 0..9 {
+		parallel for i in 0..100 {
+			if i%2==0&&r<2 { continue }
+			out[i] = text(i+r)
+		}
+		let junk = text(r)
+		if r==n { return out }
+		if len(junk)<n { break }
+	}
+	return out
+}
+
+fn left_early() {
+	let a = until(4)
+	let junk = map(range(0, 200), i => text(i*3))
+	for i in 0..100 { assert a[i]==text(i+4) }
+	assert len(junk)==200
+}
+
+fn kinds() {
+	let rows: [[str]] = array(60, [])
+	let maybe: [str?] = array(60, none)
+	let maps: [{str: str}] = array(60, {})
+	let added = array(60, "")
+	for r in [0, 1, 2, 3, 4] {
+		parallel for i in 0..60 {
+			rows[i] = [text(i), text(r)]
+			maybe[i] = text(i+r)
+			maps[i] = { "a": text(i-r) }
+			added[i] += text(i)
+		}
+		let junk = map(range(0, 50), i => text(i*7+r))
+	}
+	for i in 0..60 {
+		assert rows[i][0]==text(i)&&rows[i][1]==text(4)
+		assert maybe[i]??""==text(i+4)&&maps[i]["a"]==text(i-4)
+		assert added[i]==text(i)+text(i)+text(i)+text(i)+text(i)
+	}
+}
+
+fn in_arms() {
+	let out = array(100, "")
+	let n = array(100, 0)
+	for r in 0..5 {
+		parallel for i in 0..100 {
+			let k = match i%2 {
+				0 => {
+					out[i] = text(i)
+					continue
+				}
+				_ => 1
+			}
+			n[i] = k
+		}
+	}
+	let junk = map(range(0, 200), i => text(i*3))
+	for i in 0..50 { assert out[i*2]==text(i*2) }
+	assert sum(n)==50&&len(junk)==200
+}
+
+fn in_parts() {
+	let all: [[str]] = array(8, [])
+	parallel for k in 0..8 {
+		let out = array(50, "")
+		for r in 0..5 {
+			parallel for i in 0..50 { out[i] = text(i+r+k) }
+			let junk = map(range(0, 20), i => text(i*7+r))
+		}
+		all[k] = out
+	}
+	for k in 0..8 {
+		for i in 0..50 { assert all[k][i]==text(i+4+k) }
+	}
+}
+
+fn main() {
+	texts()
+	some_slots()
+	structs()
+	values()
+	nested()
+	left_early()
+	kinds()
+	in_parts()
+	in_arms()
+	print("ok")
+}

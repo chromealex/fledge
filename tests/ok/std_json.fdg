@@ -1,4 +1,5 @@
 use json
+use random
 
 enum Color { Red, Green }
 
@@ -62,6 +63,116 @@ test "strings and escapes" {
 test "pretty" {
 	let v = parsed("{\"a\":[1,{\"b\":null}],\"c\":{}}")
 	assert json.pretty(v)=="{\n  \"a\": [\n    1,\n    {\n      \"b\": null\n    }\n  ],\n  \"c\": {}\n}"
+}
+
+test "written texts are as json.quote says, at every length and place" {
+	var plain = ""
+	for n in 0..40 {
+		assert json.write(plain)==json.quote(plain)
+		for at in 0..n {
+			for c in [0, 1, 9, 10, 13, 31, 32, 33, 34, 35, 91, 92, 93, 127, 128, 160, 220, 255] {
+				let s = plain[..at]+chr(c)+plain[at+1..]
+				assert json.write(s)==json.quote(s)
+			}
+		}
+		plain += chr(97+n%26)
+	}
+	// longer than the pieces and blocks of the writer
+	for n in [1023, 1024, 1025, 3000, 300000] {
+		let quotes: [u8] = array(n, 34)
+		let letters: [u8] = array(n, 65)
+		let s = str(letters)+str(quotes)+"\n"+str(letters)
+		assert json.write([s, "", s])=="["+json.quote(s)+",\"\","+json.quote(s)+"]"
+	}
+}
+
+test "whole numbers" {
+	assert json.write([long(0), -1, 9223372036854775807, -9223372036854775807-1, 10, -100])=="[0,-1,9223372036854775807,-9223372036854775808,10,-100]"
+	assert json.write([-2147483647-1, 2147483647])=="[-2147483648,2147483647]"
+	let small: [i8] = [-128, 127]
+	assert json.write(small)=="[-128,127]"
+	assert json.write([0.0, -2.0, 1e14, 1e15, 0.1, 1.0/0.0])=="[0,-2,100000000000000,"+json.num(1e15)+",0.1,null]"
+}
+
+struct Deep { next: Deep?, n: int }
+
+test "pretty indents by the depth" {
+	var d = Deep { next: none, n: 0 }
+	for i in 1..30 { d = Deep { next: d, n: i } }
+	let t = json.pretty(d)
+	for i in 0..30 {
+		let pad = join(array(i+1, "  "), "")
+		assert contains(t, "\n"+pad+"\"n\": "+str(29-i)+"\n")
+	}
+	assert json.write(json.read(Deep, t)?)==json.write(d)
+}
+
+// json.parse of the text of a number gives the same f64 as f64() of it, also the sign of 0
+fn same_number(t: str) {
+	match parsed(t) {
+		json.Num(x) => assert x==f64(t)&&1.0/x==1.0/f64(t)
+		_ => assert false
+	}
+}
+
+test "numbers are the nearest f64" {
+	for t in ["0", "-0", "0.0", "-0.0e5", "5e-324", "2.2250738585072014e-308", "1.7976931348623157e308", "9007199254740993", "9007199254740992", "9007199254740991", "9007199254740993e1", "18014398509481985", "0.1", "0.30000000000000004", "123456789012345678", "1234567890123456789", "9999999999999999999", "12345678901234567890", "1e22", "1e23", "8.5e22", "9007199254740993e-27", "9999999999999999999e27", "9999999999999999999e-27", "1e28", "1e-28", "1E+5", "1e0005", "1e00005", "0.0000000000000000000000001", "179.99999999999997", "-73.98765432109876"] { same_number(t) }
+	random.seed(7)
+	for i in 0..20000 {
+		let x = f64(random.int(1, 2147483647))*random.f64()
+		same_number(str(x))
+		same_number(str(random.bits()>>random.int(0, 60))+"e"+str(random.int(-30, 30)))
+		same_number("-"+str(random.int(0, 999999))+"."+str(random.bits()>>random.int(1, 60)))
+	}
+	// half way between two numbers, and one step to each side
+	for i in 0..2000 {
+		let m = (u64(1)<<53)+(random.bits()>>12)
+		let half = m*2+1
+		for k in 0..3 { same_number(str(half+u64(k)-1)) }
+	}
+}
+
+test "whole numbers at the ends of their range" {
+	assert json.read([int], "[2147483647,-2147483648,-0,0]")?[0]==2147483647
+	assert json.read([long], "[999999999999999999,1000000000000000000,-9223372036854775808]")?[2]==-9223372036854775807-1
+	for t in ["2147483648", "-2147483649", "01", "1.0", "1e3", "-", "", "x"] {
+		if let x = json.read(int, t) { assert false }
+	}
+	if let x = json.read(int, "2147483648") { assert false } else e { assert e=="json: `2147483648` is not an int at line 1, column 11" }
+	if let x = json.read(int, "1.5") { assert false } else e { assert e=="json: `1.5` is not an int at line 1, column 4" }
+	for t in ["1.", "1.e3", "1e", "1e+", "-", ".5", "+1", "00", "0x1", "1e999"] {
+		if let x = json.parse(t) { assert false }
+	}
+}
+
+test "strings read back, with escapes at every place" {
+	var plain = ""
+	for n in 0..40 {
+		for at in 0..n {
+			for c in [0, 8, 9, 12, 31, 34, 92, 127, 200] {
+				let s = plain[..at]+chr(c)+plain[at+1..]
+				assert json.read(str, json.write(s))?==s
+				// the end of the text in the middle of it
+				if let x = json.read(str, slice(json.write(s), 0, at+1)) { assert false }
+			}
+		}
+		plain += chr(97+n%26)
+	}
+	assert json.read([str], "[\"\\u00e9\\ud83d\\ude00\",\"\\ud83d x\",\"\\/\\b\"]")?[0]=="é😀"
+	assert json.read(str, "\"\\ud83d\\u0041\"")?==json.utf8(0xD83D)+"A"
+	assert error_of("\"abc\\u12\"")=="json: bad \\u escape at line 1, column 7"
+	assert error_of("\"\\\"")=="json: string without its closing quote at line 1, column 4"
+}
+
+test "a reader whose fields were changed stays inside its arrays" {
+	let r = json.reader("[\"a\\nbc\", 12]")
+	r.num = []
+	r.whole = []
+	assert json.write(json.value(r))=="[\"a\\nbc\",12]"
+	let q = json.reader("12 \"a\\nb\"")
+	q.n = 1000
+	q.i = 2
+	assert json.string(q)=="a\nb"
 }
 
 test "keys keep their order" {

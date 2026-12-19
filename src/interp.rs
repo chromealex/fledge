@@ -122,6 +122,7 @@ extern "C" {
     fn tn_sort_keys(a: P, size: i64, keys: P, kind: i64);
     fn tn_mark() -> P;
     fn tn_release(m: P);
+    fn tn_objc_pool();
     fn tn_sorter_new(a: P, size: i64) -> P;
     fn tn_sorter_next(q: P, yes: i64) -> i64;
     fn tn_init();
@@ -1070,9 +1071,13 @@ impl<'a> C<'a> {
         let body = self.block(&f.body);
         let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
         let body: S = if self.facts.tidy[i] {
-            // frees what the call made when it returns
+            // frees what the call made when it returns, and pops its autorelease pool (spec/modules/objc.md)
+            let pool = self.facts.objc(i);
             Box::new(move |m| {
                 let mark = unsafe { tn_mark() };
+                if pool {
+                    unsafe { tn_objc_pool() };
+                }
                 let r = body(m);
                 unsafe { tn_release(mark) };
                 r
@@ -1217,6 +1222,7 @@ impl<'a> C<'a> {
                 let ln = s.sp.line as i64;
                 let before = self.leaves;
                 let clean = self.cleans(Some(c), body);
+                let pool = clean && self.facts.objc_body(Some(c), body);
                 let (c, body) = (self.expr(c), self.block(body));
                 let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
                 Box::new(move |m| {
@@ -1225,6 +1231,9 @@ impl<'a> C<'a> {
                         m.tick(ln);
                         if clean {
                             unsafe { tn_release(mark) };
+                            if pool {
+                                unsafe { tn_objc_pool() };
+                            }
                         }
                         match body(m) {
                             Flow::Return => return Flow::Return,
@@ -1242,6 +1251,7 @@ impl<'a> C<'a> {
                 let ln = s.sp.line as i64;
                 let before = self.leaves;
                 let clean = self.cleans(None, body);
+                let pool = clean && self.facts.objc_body(None, body);
                 let unsigned = from.ty == Ty::U64;
                 let (a, z, body, id) = (self.expr(from), self.expr(z), self.block(body), *id);
                 let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
@@ -1254,6 +1264,9 @@ impl<'a> C<'a> {
                         m.put(id, i);
                         if clean {
                             unsafe { tn_release(mark) };
+                            if pool {
+                                unsafe { tn_objc_pool() };
+                            }
                         }
                         match body(m) {
                             Flow::Return => return Flow::Return,
@@ -1272,6 +1285,7 @@ impl<'a> C<'a> {
                 let ln = s.sp.line as i64;
                 let before = self.leaves;
                 let clean = self.cleans(None, body);
+                let pool = clean && self.facts.objc_body(None, body);
                 let t = match &a.ty {
                     Ty::Arr(t) => Some((**t).clone()),
                     _ => None,
@@ -1294,6 +1308,9 @@ impl<'a> C<'a> {
                         };
                         if clean {
                             unsafe { tn_release(mark) };
+                            if pool {
+                                unsafe { tn_objc_pool() };
+                            }
                         }
                         // after the release: the copy belongs to this round
                         if let Some(pl) = &pl {
@@ -2681,7 +2698,7 @@ pub fn run(p: &Prog, prog_args: &[CString], time: bool, hot: Option<&str>) {
     load(p);
     on_big_stack(|| {
         let t = std::time::Instant::now();
-        let prog = Program::with_room(p, false, p.funcs.len() + if hot.is_some() { crate::hot::ROOM } else { 0 });
+        let prog = Program::with_room(p, false, p.funcs.len() + if hot.is_some() { crate::hot::room().0 } else { 0 });
         if time {
             eprintln!("codegen: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
         }
@@ -2794,11 +2811,13 @@ fn load(p: &Prog) {
     }
 }
 
-/// Integer and float parameters the interpreter passes: 8 of each, in registers, and on x86-64 the 7th and 8th
-/// integer on the stack, where C finds them as long as there are at most 8 floats.
+/// Integer and float parameters that go in registers, and 8-byte words on the stack for the rest, in order (the
+/// bindings of tools/objc_bindgen.py pass structs to x86-64 that way). Apple's arm64 packs smaller parameters on
+/// the stack, so only 8-byte ones may go there (see call_c).
 /// Windows: 8 parameters in all, by position (see win_call).
-const INT_REGS: usize = 8;
+const INT_REGS: usize = if cfg!(target_arch = "x86_64") { 6 } else { 8 };
 const FLOAT_REGS: usize = 8;
+const STACK_WORDS: usize = 16;
 
 /// Make ready the C functions of the program, before Program::new.
 pub fn prepare(p: &Prog) -> Result<(), String> {
@@ -2812,8 +2831,9 @@ pub fn prepare(p: &Prog) -> Result<(), String> {
         if cfg!(windows) && x.params.len() > 8 {
             return Err(format!("the interpreter calls C functions with at most 8 parameters on Windows; `extern fn {}` has more", f.name));
         }
-        if floats > FLOAT_REGS || x.params.len() - floats > INT_REGS {
-            return Err(format!("the interpreter calls C functions with at most {INT_REGS} integer and {FLOAT_REGS} float parameters; `extern fn {}` has more", f.name));
+        let ints = x.params.len() - floats;
+        if floats.saturating_sub(FLOAT_REGS) + ints.saturating_sub(INT_REGS) > STACK_WORDS {
+            return Err(format!("the interpreter calls C functions with at most {STACK_WORDS} parameters besides those in registers; `extern fn {}` has more", f.name));
         }
     }
     Ok(())
@@ -2827,10 +2847,36 @@ fn symbol(sym: &str) -> usize {
     crate::native::lookup(sym).map_or(0, |p| p as usize)
 }
 
-// Integer and float parameters go in separate registers, in order, on x86-64 and arm64; a function that takes
-// fewer ignores the rest. So two types of call do for every signature.
-type CallI = unsafe extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, f64, f64, f64, f64, f64, f64, f64, f64) -> i64;
-type CallF = unsafe extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, f64, f64, f64, f64, f64, f64, f64, f64) -> f64;
+// Integer and float parameters go in separate registers, in order, on x86-64 and arm64, the rest on the stack; a
+// function that takes fewer ignores what it does not read. So four types of call do for every signature: two
+// results, with and without words on the stack.
+type W = i64;
+type D = f64;
+#[cfg(target_arch = "x86_64")]
+macro_rules! c_fn {
+    ($r:ty $(, $s:ty)*) => { unsafe extern "C" fn(W, W, W, W, W, W, D, D, D, D, D, D, D, D $(, $s)*) -> $r };
+}
+#[cfg(not(target_arch = "x86_64"))]
+macro_rules! c_fn {
+    ($r:ty $(, $s:ty)*) => { unsafe extern "C" fn(W, W, W, W, W, W, W, W, D, D, D, D, D, D, D, D $(, $s)*) -> $r };
+}
+/// Call C function `addr` with integers i, floats f and the first `n` words of s on the stack.
+unsafe fn c_fn<R>(addr: usize, i: &[i64; 8], f: &[f64; 8], s: &[i64; STACK_WORDS], n: usize) -> R {
+    macro_rules! go {
+        ($t:ty $(, $s:expr)*) => {{
+            let c: $t = std::mem::transmute(addr);
+            #[cfg(target_arch = "x86_64")]
+            let r = c(i[0], i[1], i[2], i[3], i[4], i[5], f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7] $(, $s)*);
+            #[cfg(not(target_arch = "x86_64"))]
+            let r = c(i[0], i[1], i[2], i[3], i[4], i[5], i[6], i[7], f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7] $(, $s)*);
+            r
+        }};
+    }
+    if n == 0 {
+        return go!(c_fn!(R));
+    }
+    go!(c_fn!(R, W, W, W, W, W, W, W, W, W, W, W, W, W, W, W, W), s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8], s[9], s[10], s[11], s[12], s[13], s[14], s[15])
+}
 
 /// Windows x64 passes the first four parameters in rcx, rdx, r8, r9 or xmm0 to xmm3 by position and type, and the
 /// rest on the stack, where an int and a float look the same. So one type of call for each mix of the first four.
@@ -2921,21 +2967,35 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
     }
     let (mut i, mut f) = ([0i64; 8], [0f64; 8]);
     let (mut ni, mut nf) = (0, 0);
+    let (mut stack, mut ns) = ([0i64; STACK_WORDS], 0);
     // Windows: parameters by position, and which of the first four are floats
     let (mut pos, mut floats) = ([0u64; 8], 0u8);
     let mut bufs = [[0u8; 64]; 8];
+    let mut big = vec![]; // short texts beyond the 8th parameter
     for (k, t) in x.params.iter().enumerate() {
-        let v = args[k];
+        let (v, before) = (args[k], ns);
         if matches!(t, Ty::Float | Ty::F32) && k < 4 {
             floats |= 1 << k;
         }
         match t {
-            Ty::Float => (f[nf], nf) = (fl(v), nf + 1),
-            Ty::F32 => (f[nf], nf) = (as_f32(fl(v)), nf + 1),
+            Ty::Float | Ty::F32 => {
+                let d = if *t == Ty::F32 { as_f32(fl(v)) } else { fl(v) };
+                if nf < FLOAT_REGS {
+                    (f[nf], nf) = (d, nf + 1);
+                } else {
+                    (stack[ns], ns) = (d.to_bits() as i64, ns + 1);
+                }
+            }
             _ => {
-                i[ni] = match t {
+                let word = match t {
                     Ty::Str if crate::inline::in_place(x, k) => ptr(v) as i64 + 4, // the bytes after the length
-                    Ty::Str => unsafe { tn_cstr_at(ptr(v), bufs[ni].as_mut_ptr(), k as i64) as i64 }, // large: buffer k
+                    Ty::Str => unsafe {
+                        let room = if k < 8 { bufs[k].as_mut_ptr() } else {
+                            big.push(Box::new([0u8; 64]));
+                            big.last_mut().unwrap().as_mut_ptr()
+                        };
+                        tn_cstr_at(ptr(v), room, k as i64) as i64
+                    }, // large: buffer k
                     Ty::Arr(_) => unsafe { data(v) as i64 },
                     Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => {
                         fit(t, v, line);
@@ -2943,10 +3003,17 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
                     }
                     _ => v as i64,
                 };
-                ni += 1;
+                if ni < if cfg!(windows) { 8 } else { INT_REGS } {
+                    (i[ni], ni) = (word, ni + 1);
+                } else {
+                    (stack[ns], ns) = (word, ns + 1);
+                }
             }
         }
-        if k < 8 {
+        if cfg!(all(target_arch = "aarch64", target_vendor = "apple")) && ns > before && t.size() < 8 {
+            crate::die(format!("`fledge run --interpret` cannot call `{}`: a parameter of less than 8 bytes goes on the stack; use `fledge run` or `fledge build`", x.sym));
+        }
+        if k < 8 && cfg!(windows) {
             pos[k] = if matches!(t, Ty::Float | Ty::F32) { f[nf - 1].to_bits() } else { i[ni - 1] as u64 };
         }
     }
@@ -2959,12 +3026,10 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
     let _ = (pos, floats);
     unsafe {
         if matches!(x.ret, Ty::Float | Ty::F32) {
-            let c: CallF = std::mem::transmute(addr);
-            let r = if cfg!(windows) { f[0] } else { c(i[0], i[1], i[2], i[3], i[4], i[5], i[6], i[7], f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]) };
+            let r = if cfg!(windows) { f[0] } else { c_fn::<f64>(addr, &i, &f, &stack, ns) };
             fv(if x.ret == Ty::F32 { f32::from_bits(r.to_bits() as u32) as f64 } else { r })
         } else {
-            let c: CallI = std::mem::transmute(addr);
-            let r = if cfg!(windows) { i[0] } else { c(i[0], i[1], i[2], i[3], i[4], i[5], i[6], i[7], f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]) };
+            let r = if cfg!(windows) { i[0] } else { c_fn::<i64>(addr, &i, &f, &stack, ns) };
             match x.ret {
                 Ty::Void => 0,
                 Ty::Int => r as i32 as V,
@@ -2975,7 +3040,7 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
                 Ty::U32 => r as u32 as V,
                 Ty::Bool => (r as u8 != 0) as V,
                 Ty::Str => tn_from_cstr(r as usize as P) as usize as V,
-                Ty::U64 | Ty::Ptr => r as u64 as V,
+                Ty::U64 | Ty::Ptr | Ty::Obj => r as u64 as V,
                 _ => r as V,
             }
         }

@@ -27,10 +27,18 @@ Decisions since the last update (the owner, 19 Dec):
   data or globals handed to another thread, an HTTP handler or a job; an index that is always out of range.
 - D3D12 bindings are made from Microsoft's windows-bindgen 0.66.0 (MIT or Apache-2.0), not from the Windows SDK package.
   The three WebGL/WebGPU IDL files stay, with their licence texts.
-- Rattle goes into the tables: tokens, lines and mistakes found, never times, checked in a Linux VM under Rosetta.
+- Rattle: the note under the README's token tables (its counts would equal Rust's) is all that 1.0 has. The Linux VM and
+  the table of mistakes found come after the release (see Deferred).
+- A warning for loops that read past the end of their array (`a[i+1]` in the last round) goes into 1.0. `main` stays as
+  it is: no rule that it must declare failure.
 - The agent skill (PR 1) is in main.
 
-Corrections: AIVERSE shader coverage is about 847 of 1,040 blocks, not all of them. Missing: automatic mip level,
+Corrections: AIVERSE's shaders, counted on 19 Dec: 1,039 blocks; 1,027 use only features Fledge has, by a text search and
+not by compiling them; 17 are ported (2 in part), compile and validate as MSL, SPIR-V and WGSL, none is compared with its
+original yet. 7 blocks need texture tables, 5 are left out by the owner. For 1.0 (the owner,
+19 Dec) a random sample of 60 ports is the proof, about ten of them compared with the originals; the rest comes when AIVERSE
+moves to Fledge, after 1.0.
+The older list of gaps (18 Dec, about 847 of 1,040): Missing: automatic mip level,
 arrays in uniform and storage structs, fragment depth, gradients and bias, texture tables, pointers in buffers, GPU-encoded
 draws. They are being added (claude/shaders-aiverse). Published GPU times and token counts of the real shaders come from
 older ports and are being measured again.
@@ -170,7 +178,35 @@ Each agent reports back; the coordinator relays stage reports to the owner.
 - fs.write/fs.append naming. No memory caps or watchdogs.
 - Deferred (the owner, 19 Dec): a stable C ABI (experimental in 1.0) and task cancellation to 1.1; the AIVERSE demo and
   the AI benchmark to 1.x. The losing table rows stay in 1.0. Estimate on 19 Dec, before this cut: 1.0 on 28-31 Dec.
+- Deferred until after the release (the owner, 19 Dec): Rattle in a Linux VM under Rosetta, for tokens, lines and
+  mistakes found, never times. Everything is ready: `bench/rattle/vm/vm.sh`; the downloaded files stay in
+  /Volumes/KINGSTON/fledge-build/rattle (don't delete them).
+- Planned for 1.1 (the owner, 19 Dec): a compiler written in Fledge. Nothing starts before 1.0; all agents stay on 1.0.
+  Open: whether 1.1 needs all of it or the front end and the C backend first (decide after 1.0). Plan and figures (days are guesses, the rest is in experiments/selfhost/REPORT.md on claude/selfhost-probe,
+  which also has a trial port of the lexer and the expression parser; don't merge that branch):
+  - First a subset that compiles itself (6-9k Rust lines, 2-4 days, 2-3 agents), built so that it grows into the next step:
+    lexer, parser and tree whole, "not supported yet" instead of shortcuts, output compared with the Rust compiler.
+  - Then the front end and the C backend (24-31k lines, 6-12 days). JIT, VM and language server still need the Rust front
+    end, so each language change is made twice until they move too. Everything: about 50k lines plus a JIT, 14-28 days.
+  - Trial: same results as Rust on all 462 .fdg files; lexer 18 ms against 25 (busy machine). Release builds would hardly
+    change; `check` could take 1.5-2.5 times as long unless the checker is designed to run on all cores.
+  - In the way: no nested patterns or conditions in `match`, no `T?!E`, no struct map keys, `starts_with` without an offset,
+    module tables not readable inside `parallel`.
+  - For 1.0 stay the two faults it found: the panic on an unclosed `${` in a backtick string, and a loop round that is not
+    freed when a helper fills a struct made in it (841 MB against 21).
 - Deferred to 1.1: plugins / vtables (1.0 keeps interface layout opaque). AIVERSE porting: after 1.0.
+- Deferred to 1.1 (the owner, 19 Dec): a mark that a C library may be used from several threads. In 1.0 a value that holds
+  an object of a user's own C library stays in one task (otherwise a compile error, FDG0012); the others talk to that task
+  through a channel. The mark must be able to come later without breaking programs.
+- Deferred to 1.1 (the owner, 19 Dec): string interning, only where it pays, not for all texts of the language. To try:
+  identifiers and module keys in the compiler, equal literals stored once, JSON keys and CSV headers while parsing.
+  Measure each on its own after 1.0 (time and memory) and keep only those with a visible gain.
+- Deferred to 1.1, with the AIVERSE move (the owner, 19 Dec): fixed-point numbers as types of a standard module, built on
+  value structs and operators, not as a new primitive. Q16.16 and Q32.32; literals such as `1.5fx`, converted at compile time
+  without going through a float; sqrt, sin and atan2 with the same result on every platform (lockstep, replays); mixing with
+  floats without an explicit conversion is a compile error. Which operations: decide from what AIVERSE really needs.
+- AIVERSE shaders (the owner, 19 Dec): texture tables in 1.0 as experimental; no pointers in GPU buffers and no Metal-only
+  draw encoding. The five places that use them are listed with their rewrites in experiments/aiverse/README.md.
 - Not doing: hand-written curve25519 for the Ed25519 row; third-party decoders without the owner's yes.
 
 ## Waiting on the owner

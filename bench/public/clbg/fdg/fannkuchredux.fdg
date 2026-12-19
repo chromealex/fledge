@@ -1,0 +1,119 @@
+// The Computer Language Benchmarks Game: fannkuch-redux
+// https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/fannkuchredux.html
+// Fledge port of the Rust program #4: the permutations are cut into blocks, which run in parallel; each block
+// starts from the permutation of its first index and counts flips with the same steps as the plain programs.
+
+const NUM_BLOCKS = 24
+
+struct Result {
+	checksum: int
+	maxflips: int
+}
+
+fn block(n: int, fact: [int], initial: int, size: int) -> Result {
+	let count = array(16, 0)
+	let temp = array(16, 0)
+	let current = range(0, 16)
+	// the permutation with index `initial`
+	var idx = initial
+	var i = n-1
+	while i>0 {
+		let d = idx/fact[i]
+		idx = idx%fact[i]
+		count[i] = d
+		for j in 0..16 {
+			temp[j] = current[j]
+		}
+		for j in 0..i+1 {
+			if j+d<=i {
+				current[j] = temp[j+d]
+			} else {
+				current[j] = temp[j+d-i-1]
+			}
+		}
+		i -= 1
+	}
+	let last = min(initial+size, fact[n])-1
+	var index = initial
+	var checksum = 0
+	var maxflips = 0
+	while true {
+		if current[0]>0 {
+			for j in 0..16 {
+				temp[j] = current[j]
+			}
+			var flips = 1
+			var first = current[0]
+			while temp[first]!=0 {
+				let next = temp[first]
+				temp[first] = first
+				if first>2 {
+					// reverse temp[1..first]
+					var lo = 1
+					var hi = first-1
+					while lo<hi {
+						let t = temp[lo]
+						temp[lo] = temp[hi]
+						temp[hi] = t
+						lo += 1
+						hi -= 1
+					}
+				}
+				first = next
+				flips += 1
+			}
+			if index%2==0 {
+				checksum += flips
+			} else {
+				checksum -= flips
+			}
+			maxflips = max(maxflips, flips)
+		}
+		if index>=last {
+			break
+		}
+		index += 1
+		// the next permutation
+		var first = current[1]
+		current[1] = current[0]
+		current[0] = first
+		var k = 1
+		while count[k]>=k {
+			count[k] = 0
+			k += 1
+			let next_first = current[1]
+			current[0] = next_first
+			for j in 1..k {
+				current[j] = current[j+1]
+			}
+			current[k] = first
+			first = next_first
+		}
+		count[k] += 1
+	}
+	return Result { checksum: checksum, maxflips: maxflips }
+}
+
+fn main() {
+	let n = int(args()[0])
+	let fact = array(16, 1)
+	for i in 1..n+1 {
+		fact[i] = fact[i-1]*i
+	}
+	let total = fact[n]
+	var blocks = 1
+	var size = total
+	if total>=NUM_BLOCKS {
+		size = total/NUM_BLOCKS
+		blocks = NUM_BLOCKS
+		if total%NUM_BLOCKS!=0 {
+			blocks += 1
+		}
+	}
+	let results = array(blocks, Result { checksum: 0, maxflips: 0 })
+	parallel for b in 0..blocks {
+		results[b] = block(n, fact, b*size, size)
+	}
+	print(sum(results, r => r.checksum))
+	print($"Pfannkuchen({n}) = {max(map(results, r => r.maxflips))}")
+}
