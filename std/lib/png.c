@@ -914,7 +914,7 @@ static int fdg_png_body(fdg_png_src *s, int w, int h, int ct, uint8_t *out, cons
     for (int i = 0; i < 256; i++) pal[i][3] = 255;
     fdg_png_zs z;
     memset(&z, 0, sizeof z);
-    int ok = 0, zinit = 0, y = 0, end = 0;
+    int ok = 0, zinit = 0, y = 0, end = 0, begun = 0;  // begun: image data was there
     size_t have = 0;  // bytes of the current row (filter byte first) inflated so far
     *why = "corrupt PNG";
     if (!raw || (ct != 6 && !rows) || !zero || !in) { *why = "out of memory"; goto done; }
@@ -933,6 +933,7 @@ static int fdg_png_body(fdg_png_src *s, int w, int h, int ct, uint8_t *out, cons
                 npal = (int)len / 3;
                 for (int i = 0; i < npal; i++) { pal[i][0] = p[i * 3]; pal[i][1] = p[i * 3 + 1]; pal[i][2] = p[i * 3 + 2]; }
             } else if (memcmp(ck + 4, "tRNS", 4) == 0 && len <= 256) {
+                if (ct == 2 && begun) { *why = "corrupt PNG: tRNS after the image data"; goto done; }  // rows went another way
                 uint8_t t[256];
                 if (fdg_png_get(s, t, len) != len) goto done;
                 if (ct == 3) for (uint32_t i = 0; i < len; i++) pal[i][3] = t[i];
@@ -950,6 +951,7 @@ static int fdg_png_body(fdg_png_src *s, int w, int h, int ct, uint8_t *out, cons
             continue;
         }
         if (ct == 3 && npal == 0) { *why = "corrupt PNG: no palette"; goto done; }
+        begun = 1;
         for (uint32_t left = len; left && y < h;) {
             size_t k = left < (1 << 16) ? left : (1 << 16);
             if (fdg_png_get(s, in, k) != k) goto done;

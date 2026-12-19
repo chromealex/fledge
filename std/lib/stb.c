@@ -79,13 +79,14 @@ static void fdg_jpeg_grey(stbi__jpeg *z, int j, int from) {
    give a code and the number after it in one look. The next bit is the highest of `bits`; n of them count, and
    those below are the coming ones too, or 0. After a marker or the end of the data come zeros, as in stb. */
 #define FDG_JPEG_LOOK 10
+typedef uint32_t fdg_jpeg_look[1 << FDG_JPEG_LOOK];  // with its length in the type, so that UBSan checks an index
 typedef struct {
     uint64_t bits;
     int n, marker;
     const stbi_uc *p, *end;
     stbi__context *s;
     stbi_uc *buf;  // of a file
-    uint32_t dc[4][1 << FDG_JPEG_LOOK], ac[4][1 << FDG_JPEG_LOOK];
+    fdg_jpeg_look dc[4], ac[4];
 } fdg_jpeg_bits;
 // An entry: bits to take, 1 << 7 when the number follows that code (its length in bits 12 to 15), zeros before it
 // in bits 8 to 11, the number from bit 16 on. 0: look at the longer codes.
@@ -94,16 +95,18 @@ static int fdg_jpeg_number(uint64_t bits, int len) {  // the number of len bits 
     int v = (int)(bits >> (64 - len));
     return v < 1 << (len - 1) ? v - (1 << len) + 1 : v;
 }
-static void fdg_jpeg_table(uint32_t *t, const stbi__huffman *h, int ac) {
-    memset(t, 0, sizeof *t << FDG_JPEG_LOOK);
+static void fdg_jpeg_table(fdg_jpeg_look *t, const stbi__huffman *h, int ac) {
+    memset(*t, 0, sizeof *t);
     for (int i = 0; i < 256 && h->size[i] && h->size[i] <= FDG_JPEG_LOOK; i++) {
         int len = h->size[i], size = h->values[i] & 15, first = h->code[i] << (FDG_JPEG_LOOK - len);
         uint32_t run = ac ? (uint32_t)(h->values[i] >> 4) : 0;
         if (!ac && h->values[i] > 15) continue;  // an error, found by fdg_jpeg_code
-        for (int c = first; c < first + (1 << (FDG_JPEG_LOOK - len)); c++)
+        int end = first + (1 << (FDG_JPEG_LOOK - len));
+        if (end > 1 << FDG_JPEG_LOOK) return;  // stbi__build_huffman refuses such codes before
+        for (int c = first; c < end; c++)
             if (size && len + size <= FDG_JPEG_LOOK)
-                t[c] = (uint32_t)(len + size) | run << 8 | (uint32_t)fdg_jpeg_number((uint64_t)c << (64 - FDG_JPEG_LOOK + len), size) << 16;
-            else t[c] = (uint32_t)len | FDG_JPEG_CODE | run << 8 | (uint32_t)size << 12;
+                (*t)[c] = (uint32_t)(len + size) | run << 8 | (uint32_t)fdg_jpeg_number((uint64_t)c << (64 - FDG_JPEG_LOOK + len), size) << 16;
+            else (*t)[c] = (uint32_t)len | FDG_JPEG_CODE | run << 8 | (uint32_t)size << 12;
     }
 }
 static void fdg_jpeg_fill_slow(fdg_jpeg_bits *b) {
@@ -153,8 +156,8 @@ static int fdg_jpeg_code(fdg_jpeg_bits *b, const stbi__huffman *h) {
 // The coefficients of a block, as stbi__jpeg_decode_block: 0 on an error.
 static inline int fdg_jpeg_block(stbi__jpeg *z, fdg_jpeg_bits *b, short *data, int n) {
     const stbi__uint16 *dequant = z->dequant[z->img_comp[n].tq];
-    const uint32_t *ac = b->ac[z->img_comp[n].ha];
-    if (b->n < 32) fdg_jpeg_fill(b);  // a code and its number are at most 31 bits
+    const fdg_jpeg_look *ac = &b->ac[z->img_comp[n].ha];
+    if (b->n < 32) fdg_jpeg_fill(b);  // a code and its number are at most 31 bits: n never goes below 0
     uint32_t e = b->dc[z->img_comp[n].hd][b->bits >> (64 - FDG_JPEG_LOOK)];
     int diff = 0, size = 0;
     if (e && !(e & FDG_JPEG_CODE)) { b->bits <<= e & 127; b->n -= e & 127; diff = (int32_t)e >> 16; }
@@ -175,7 +178,7 @@ static inline int fdg_jpeg_block(stbi__jpeg *z, fdg_jpeg_bits *b, short *data, i
     int k = 1, left = b->n;
     do {
         if (left < 32) { b->bits = bits; b->n = left; fdg_jpeg_fill(b); bits = b->bits; left = b->n; }
-        e = ac[bits >> (64 - FDG_JPEG_LOOK)];
+        e = (*ac)[bits >> (64 - FDG_JPEG_LOOK)];
         int v;
         if (e && !(e & FDG_JPEG_CODE)) {
             bits <<= e & 127; left -= e & 127;
@@ -270,8 +273,8 @@ static int fdg_jpeg_stream(stbi__jpeg *z, unsigned char *out, int w, int h) {
     b->p = s->img_buffer; b->end = s->img_buffer_end; b->s = s;
     b->buf = s->read_from_callbacks ? (stbi_uc *)(b + 1) : 0;
     for (int k = 0; k < nc; k++) {
-        fdg_jpeg_table(b->dc[z->img_comp[k].hd], z->huff_dc + z->img_comp[k].hd, 0);
-        fdg_jpeg_table(b->ac[z->img_comp[k].ha], z->huff_ac + z->img_comp[k].ha, 1);
+        fdg_jpeg_table(&b->dc[z->img_comp[k].hd], z->huff_dc + z->img_comp[k].hd, 0);
+        fdg_jpeg_table(&b->ac[z->img_comp[k].ha], z->huff_ac + z->img_comp[k].ha, 1);
     }
     int is_rgb = nc == 3 && (z->rgb == 3 || (z->app14_color_transform == 0 && !z->jfif));
     stbi__resample res[3];
