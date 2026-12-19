@@ -191,8 +191,6 @@ Measured on Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19; GPU time: bes
 | taa 4K | 0.824 | 0.822 | 0.836 | – | measuring | measuring | measuring |
 | scan 4M | 🟢 **0.0592** | 🟢 **0.0591** | 🔴 0.0708 | – | 0.0633 | 🟢 **0.0586** | 0.0655 |
 | scan 16M | 🔴 0.204 | 0.199 | 🟢 **0.192** | – | 🔴 0.206 | 🔴 0.208 | 🔴 0.203 |
-| nbody | measuring | measuring | measuring | measuring | measuring | measuring | measuring |
-| cloth | measuring | measuring | measuring | – | measuring | measuring | measuring |
 
 ### compile time, ms
 
@@ -213,8 +211,6 @@ Measured on Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19; GPU time: bes
 | tonemap | 13.9 | 🔴 14.5 | 🟢 **12.2** | – | measuring | measuring | measuring |
 | taa | 🔴 19.9 | 19.2 | 🟢 **16.5** | – | measuring | measuring | measuring |
 | scan | 🟢 **5.0** | 5.6 | 🟢 **4.9** | – | 122.7 | 127.5 | 🔴 520.3 |
-| nbody | measuring | measuring | measuring | measuring | measuring | measuring | measuring |
-| cloth | measuring | measuring | measuring | – | measuring | measuring | measuring |
 
 ### source, tokens (o200k_base)
 
