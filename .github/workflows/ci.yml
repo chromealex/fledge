@@ -82,12 +82,12 @@ jobs:
       # one scene on the graphics API of this system (tests/scene.sh): lavapipe, WARP, or the GPU of the Mac. Without it the
       # step fails; the pictures are kept for a look
       - name: scene (Vulkan, Direct3D 12 or Metal)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (env.PART == '' || env.PART == 'graphics') && steps.build.outcome == 'success' }}
         run: |
           case "$RUNNER_OS" in Linux) api=vulkan ;; Windows) api=d3d12 ;; macOS) api=metal ;; esac
           SCENE_NEED=$api SCENE_OUT=scene-out bash tests/scene.sh target/release/fledge $api
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (env.PART == '' || env.PART == 'graphics') && steps.build.outcome == 'success' }}
         with:
           name: scene-${{ matrix.name }}
           path: scene-out
