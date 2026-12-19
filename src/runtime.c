@@ -43,6 +43,7 @@
 #include <windows.h>
 #include <io.h>
 #include <direct.h>
+#include <wchar.h>
 #include <shellapi.h>
 #undef far // macros of old Windows that clash with names in C code
 #undef near
