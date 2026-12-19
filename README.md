@@ -35,6 +35,7 @@ test "total adds prices" {
 - **Programs of several files.** `fledge outline` prints the headers of a file, so an agent can use it without reading all of it.
 - **Standard modules and C.** `use NAME` gives a module built into the compiler, `fledge spec NAME` its page. `extern fn` calls C libraries directly (`fledge spec c`); see std/README.md for adding a module.
 - **Tests are part of the language.** A failed `assert` reports both values.
+- **A skill for agents.** skills/fledge/SKILL.md follows the Agent Skills format: copy the folder into your agent's skills to give it the loop of check, fix and test, and the rules for Fledge code.
 
 ## Install
 
