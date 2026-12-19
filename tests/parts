@@ -9,5 +9,5 @@ std: audio collections counters data dec_fuzz embed embed_aiverse embed_limits e
 std: index_repo inflate install io llm memory net notices package_capabilities package_security old_cc packages permissions permissions_paths pipes
 std: regex_engine registry release_evidence script stack std std_errors std_private std_shadow std_text terminal
 std: rounds threads zip_files
-graphics: asm_ref bench bench_asm cap_text com debug determinism devtools examples front_fuzz fuzz macos_min migrate mobile mobile_lib objc
+graphics: asm_ref bench bench_asm cap_text com debug determinism devtools examples front_fuzz fuzz growth macos_min migrate mobile mobile_lib objc
 graphics: scale shader_u32 shaders site vk wasm win_align zero_gaps
