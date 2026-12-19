@@ -1,6 +1,9 @@
 // C side of the standard module `image` (std/image.fdg). Pixels are RGBA, 4 bytes each, rows top to bottom.
 // Decoding and encoding come from the vendored stb libraries (std/lib/stb.c); PNG files are read and written by
 // std/lib/png.c, JPEG files written by std/lib/jpeg.c; resizing is here.
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
 #include <math.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -201,6 +204,10 @@ void *fdg_image_encode(const unsigned char *px, int32_t w, int32_t h, int32_t fo
 // every source pixel counts, so downscaling does not alias. Weights are 14-bit fixed point.
 typedef struct { int32_t *first, *count; int16_t *w; int taps; } fdg_image_kernel;
 
+static void fdg_image_oom(void) {
+    fprintf(stderr, "{\"ok\":false,\"error\":{\"code\":\"FDG1010\",\"message\":\"out of memory\"}}\n");
+    exit(101);
+}
 static fdg_image_kernel fdg_image_weights(int src, int dst) {
     fdg_image_kernel k;
     double scale = (double)src / dst, support = scale > 1 ? scale : 1;
@@ -209,6 +216,7 @@ static fdg_image_kernel fdg_image_weights(int src, int dst) {
     k.count = malloc(sizeof(int32_t) * dst);
     k.w = calloc((size_t)dst * k.taps, sizeof(int16_t));
     double *tmp = malloc(sizeof(double) * k.taps);
+    if (!k.first || !k.count || !k.w || !tmp) fdg_image_oom();
     for (int i = 0; i < dst; i++) {
         double center = (i + 0.5) * scale, total = 0;
         int a = (int)floor(center - support), b = (int)ceil(center + support);
@@ -241,38 +249,68 @@ static inline unsigned char fdg_image_clamp(int32_t v) {
     return v < 0 ? 0 : v > 255 ? 255 : (unsigned char)v;
 }
 
+// One row of the source, scaled to the new width.
+static void fdg_image_resize_row(const unsigned char *row, unsigned char *out, int dw, const fdg_image_kernel *k) {
+    for (int x = 0; x < dw; x++, out += 4) {
+        const int16_t *w = k->w + (size_t)x * k->taps;
+        const unsigned char *p = row + (size_t)k->first[x] * 4;
+        int j = 0, n = k->count[x];
+#ifdef __ARM_NEON
+        int32x4_t s = vdupq_n_s32(0);
+        for (; j + 4 <= n; j += 4, p += 16) {
+            uint8x16_t v = vld1q_u8(p);
+            int16x8_t a = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(v))), b = vreinterpretq_s16_u16(vmovl_u8(vget_high_u8(v)));
+            int16x4_t f = vld1_s16(w + j);
+            s = vmlal_lane_s16(s, vget_low_s16(a), f, 0);
+            s = vmlal_lane_s16(s, vget_high_s16(a), f, 1);
+            s = vmlal_lane_s16(s, vget_low_s16(b), f, 2);
+            s = vmlal_lane_s16(s, vget_high_s16(b), f, 3);
+        }
+        for (; j < n; j++, p += 4) {
+            uint32_t v;
+            memcpy(&v, p, 4);
+            s = vmlal_n_s16(s, vget_low_s16(vreinterpretq_s16_u16(vmovl_u8(vcreate_u8(v)))), w[j]);
+        }
+        uint16x4_t h = vqrshrun_n_s32(s, 14);  // as fdg_image_clamp
+        uint32_t o = vget_lane_u32(vreinterpret_u32_u8(vqmovn_u16(vcombine_u16(h, h))), 0);
+        memcpy(out, &o, 4);
+#else
+        int32_t r = 0, g = 0, b = 0, a = 0;
+        for (; j < n; j++, p += 4) { r += p[0] * w[j]; g += p[1] * w[j]; b += p[2] * w[j]; a += p[3] * w[j]; }
+        out[0] = fdg_image_clamp(r); out[1] = fdg_image_clamp(g); out[2] = fdg_image_clamp(b); out[3] = fdg_image_clamp(a);
+#endif
+    }
+}
+// Rows are scaled to the new width first. Only those that the next output row needs are kept, in a ring.
 void fdg_image_resize(const unsigned char *src, int32_t sw, int32_t sh, unsigned char *dst, int32_t dw, int32_t dh) {
     if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
     fdg_image_kernel kx = fdg_image_weights(sw, dw), ky = fdg_image_weights(sh, dh);
-    unsigned char *mid = malloc((size_t)dw * sh * 4); // horizontal pass first: rows of the source, new width
-    for (int y = 0; y < sh; y++) {
-        const unsigned char *row = src + (size_t)y * sw * 4;
-        unsigned char *out = mid + (size_t)y * dw * 4;
-        for (int x = 0; x < dw; x++) {
-            int32_t r = 0, g = 0, b = 0, a = 0;
-            const int16_t *w = kx.w + (size_t)x * kx.taps;
-            const unsigned char *p = row + (size_t)kx.first[x] * 4;
-            for (int j = 0; j < kx.count[x]; j++, p += 4) {
-                r += p[0] * w[j]; g += p[1] * w[j]; b += p[2] * w[j]; a += p[3] * w[j];
-            }
-            out[x * 4] = fdg_image_clamp(r); out[x * 4 + 1] = fdg_image_clamp(g);
-            out[x * 4 + 2] = fdg_image_clamp(b); out[x * 4 + 3] = fdg_image_clamp(a);
-        }
-    }
-    int32_t *acc = malloc(sizeof(int32_t) * (size_t)dw * 4);
+    size_t line = (size_t)dw * 4;
+    unsigned char *ring = malloc(line * ky.taps);
+    const unsigned char **rows = malloc(sizeof *rows * ky.taps);
+    if (!ring || !rows) fdg_image_oom();
+    int have = 0;  // rows of the source before this one are scaled
     for (int y = 0; y < dh; y++) {
-        memset(acc, 0, sizeof(int32_t) * (size_t)dw * 4);
         const int16_t *w = ky.w + (size_t)y * ky.taps;
-        for (int j = 0; j < ky.count[y]; j++) {
-            const unsigned char *p = mid + (size_t)(ky.first[y] + j) * dw * 4;
-            int32_t wj = w[j];
-            for (int i = 0; i < dw * 4; i++) acc[i] += p[i] * wj;
+        int first = ky.first[y], n = ky.count[y];
+        if (have < first) have = first;
+        for (; have < first + n; have++) fdg_image_resize_row(src + (size_t)have * sw * 4, ring + line * (have % ky.taps), dw, &kx);
+        for (int j = 0; j < n; j++) rows[j] = ring + line * ((first + j) % ky.taps);
+        unsigned char *out = dst + (size_t)y * line;
+        for (size_t i = 0; i < line; i += 64) {  // 16 pixels at a time through all rows
+            int m = line - i < 64 ? (int)(line - i) : 64;
+            int32_t acc[64] = { 0 };
+            for (int j = 0; j < n; j++) {
+                const unsigned char *p = rows[j] + i;
+                int16_t f = w[j];
+                if (m == 64) for (int k = 0; k < 64; k++) acc[k] += p[k] * f;
+                else for (int k = 0; k < m; k++) acc[k] += p[k] * f;
+            }
+            for (int k = 0; k < m; k++) out[i + k] = fdg_image_clamp(acc[k]);
         }
-        unsigned char *out = dst + (size_t)y * dw * 4;
-        for (int i = 0; i < dw * 4; i++) out[i] = fdg_image_clamp(acc[i]);
     }
-    free(acc);
-    free(mid);
+    free(rows);
+    free(ring);
     fdg_image_kernel_free(kx);
     fdg_image_kernel_free(ky);
 }

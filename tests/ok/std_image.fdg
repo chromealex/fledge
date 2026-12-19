@@ -177,6 +177,24 @@ test "resize averages what it covers" {
 	assert big.width==5&&image.get(big, 4, 6)==0x204060FF
 }
 
+test "resized pictures keep their pixels" {
+	// checksums of the first version of this filter, which had no vector code and kept the whole middle picture
+	var sums: [long] = []
+	for size in [[1, 1], [7, 50], [40, 27], [61, 33], [100, 5], [130, 90]] {
+		let b = image.resize(made(4, 61, 33), size[0], size[1])
+		assert len(b.pixels)==size[0]*size[1]*4
+		var s: long = 0
+		for v in b.pixels {
+			s = (s*31+v)&0xFFFFFFFFFF
+		}
+		push(sums, s)
+	}
+	let old: [long] = [3911490, 493439615254, 399933154686, 746462286226, 634926831243, 178537640734]
+	for i in 0..len(old) {
+		assert sums[i]==old[i]
+	}
+}
+
 test "crop, gray and paste" {
 	let a = image.new(10, 10, 0xFF0000FF)
 	image.set(a, 9, 9, 0x00FF00FF)
