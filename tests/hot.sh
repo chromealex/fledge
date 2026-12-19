@@ -118,6 +118,80 @@ for mode in jit interpret; do
     kill $watcher 2>/dev/null
     wait $watcher 2>/dev/null
     watcher=
+    # a change is taken whenever the file was saved: while the program is compiled for the first time or by a reload,
+    # with the size and time of the old file, or under another name. The many functions make compiling take a while.
+    python3 - <<'PY' > big.fdg
+for i in range(4000):
+    print(f"fn f{i}(a: int) -> int {{\n\tlet b = map(range(0, a%5), i => i*{i%90})\n\treturn int(sum(b))+{i%90}\n}}\n")
+print("fn all(a: int) -> int { return " + "+".join(f"f{i}(a)" for i in range(0, 4000, 40)) + " }")
+PY
+    printf 'use time\nuse big\nuse part\n\nfn main() {\n\tvar rounds = 0\n\tlet a = big.all(0)\n\twhile !file_exists("stop") {\n\t\trounds += 1\n\t\twrite_file("state", $"{rounds} {part.step()+a-a}")\n\t\ttime.sleep(5)\n\t}\n}\n' > w.fdg
+    part() { printf 'fn step() -> int {\n\treturn %s\n}\n' "$1"; }
+    for wait in 0.02 0.1 0.2 0.4; do
+        rm -f state out err stop
+        part 1 > part.fdg
+        "$fledge" run --hot $flag w.fdg > out 2> err &
+        watcher=$!
+        sleep $wait
+        part 2 > part.fdg
+        until_ '[ "$t" = 2 ]' || fail "$mode: a change $wait s after the start is lost: $(cat err)"
+        touch stop
+        wait $watcher
+        watcher=
+    done
+    rm -f state out err stop
+    part 1 > part.fdg
+    "$fledge" run --hot $flag w.fdg > out 2> err &
+    watcher=$!
+    until_ '[ "$t" = 1 ]'
+    for wait in 0.05 0.15 0.3; do
+        part 3 > part.fdg
+        sleep $wait
+        part 4 > part.fdg
+        until_ '[ "$t" = 4 ]' || fail "$mode: a change $wait s after another one is lost: $(cat err)"
+    done
+    cp -p part.fdg before
+    part 5 > part.fdg
+    touch -r before part.fdg
+    until_ '[ "$t" = 5 ]' || fail "$mode: a change with the size and time of the old file is lost: $(cat err)"
+    part 6 > new
+    touch -r before new
+    mv new part.fdg
+    until_ '[ "$t" = 6 ]' || fail "$mode: a file that took the place of the old one is not seen: $(cat err)"
+    # a file that an editor empties, or writes in two parts, is taken when it is whole: no error, no restart
+    lines=$(wc -l < err)
+    : > part.fdg
+    sleep 0.3
+    part 7 > part.fdg
+    until_ '[ "$t" = 7 ]'
+    cp w.fdg whole
+    : > w.fdg
+    sleep 0.3
+    sed 's/a-a/a-a+1/' whole > w.fdg
+    sleep 0.5
+    part 8 > part.fdg
+    until_ '[ "$t" = 8 ] || [ "$t" = 9 ]'
+    cp whole w.fdg
+    sed -n "$((lines + 1)),\$p" err | grep -q '"restart"\|"rejected"' && fail "$mode: a half-written file was taken: $(cat err)"
+    mv part.fdg away
+    sleep 0.3
+    part 10 > part.fdg
+    until_ '[ "$t" = 10 ]' || fail "$mode: a file that was gone for a moment is not seen: $(cat err)"
+    grep -q '"rejected"' err && fail "$mode: a file that was gone for a moment counts as missing: $(cat err)"
+    touch stop
+    wait $watcher
+    watcher=
+    # fledge watch --hot: a fix saved while the program with the error is still compiled starts a new run
+    printf 'use big\n\nfn main() {\n\tprint(nosuch)\n\tprint(big.all(0))\n}\n' > e.fdg
+    "$fledge" watch --hot $flag e.fdg > out 2> err &
+    watcher=$!
+    sleep 0.15
+    sed 's/nosuch/"fixed"/' e.fdg > e2 && mv e2 e.fdg
+    for _ in $(seq 100); do grep -q fixed out && break; sleep 0.1; done
+    grep -q '^fixed' out || fail "$mode: a fix saved while an error is compiled is lost: $(cat out err)"
+    kill $watcher 2>/dev/null
+    wait $watcher 2>/dev/null
+    watcher=
     # no room left: the program goes on with the code it has, and says so at every change that does not fit
     for room in 2,256 4096,2; do
         [ $mode = interpret ] && [ $room = 4096,2 ] && continue # reloads are limited for machine code only

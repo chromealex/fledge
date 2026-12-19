@@ -17,7 +17,7 @@ use cranelift_object::{ObjectBuilder, ObjectModule};
 use diag::esc;
 use modules::Files;
 use std::collections::HashMap;
-use std::process::exit;
+use fledge::exit;
 use std::time::Instant;
 
 const RUNTIME_C: &str = include_str!("runtime.c");
@@ -533,7 +533,11 @@ fn main() {
         return;
     }
 
+    if hot {
+        fledge::hot::compiling();
+    }
     let mut files = read(file, &HashMap::new());
+    let hot = hot.then(|| (file, fledge::hot::texts(&files)));
     // spec/contracts.md: a release build keeps only `requires` unless asked for all
     files.contracts = if no_contracts { 0 } else if release && !all_contracts { 1 } else { 2 };
     // the shader backends need only the signatures of the prelude (src/shader/prelude.rs)
@@ -589,9 +593,9 @@ fn main() {
             }
             exit(0) // freeing the program would take longer
         }
-        "run" if interpret => interp::run(&prog, &prog_args, time, hot.then_some(file)),
+        "run" if interpret => interp::run(&prog, &prog_args, time, hot),
         "run" => {
-            run_jit(&prog, &prog_args, time, hot.then_some(file));
+            run_jit(&prog, &prog_args, time, hot);
             exit(0) // freeing the program and its code would take longer
         }
         "test" => {
@@ -871,12 +875,12 @@ extern "C" {
 /// `fledge run`: compile `prog` in memory and run its main; `prog_args` go to the program. With `hot`, the main
 /// file, functions are replaced when the files of the program change (`--hot`, src/hot.rs): calls go through a
 /// table of code addresses, and each reload compiles the program into a module of its own.
-pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, hot: Option<&str>) {
+pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, hot: Option<(&str, fledge::hot::Texts)>) {
     use std::sync::atomic::{AtomicPtr, Ordering};
     let i = need_main(prog);
     let t = Instant::now();
     // lives as long as the process: code of other threads may still call through it
-    let table: &'static [AtomicPtr<u8>] = match hot {
+    let table: &'static [AtomicPtr<u8>] = match &hot {
         Some(_) => Box::leak((0..prog.funcs.len() + fledge::hot::room().0).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect()),
         None => &[],
     };
@@ -887,7 +891,7 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, ho
             }
         }
     };
-    let (m, c) = jit(prog, false, hot.map(|_| table.as_ptr() as usize));
+    let (m, c) = jit(prog, false, hot.as_ref().map(|_| table.as_ptr() as usize));
     unsafe { tn_set_traps(m.get_finalized_data(c.traps).0) };
     fill(&m, &c, &mut (0..table.len().min(c.ids.len())));
     if time {
@@ -901,10 +905,11 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, ho
     let t = Instant::now();
     std::thread::scope(|s| {
         let (stop, stopped) = std::sync::mpsc::channel::<()>();
-        if let Some(file) = hot {
+        if let Some((file, seen)) = hot {
+            fledge::hot::started();
             let cur = prog.clone();
             s.spawn(move || {
-                fledge::hot::watch(file, cur, table.len(), true, stopped, &mut |plan| {
+                fledge::hot::watch(file, seen, cur, table.len(), true, stopped, &mut |plan| {
                     let (m, c) = jit(&plan.prog, false, Some(table.as_ptr() as usize));
                     // without room for its traps errors of the new code would have no line; hot::watch counts the reloads
                     assert!(unsafe { tn_add_traps(m.get_finalized_data(c.traps).0) } != 0);
