@@ -2007,7 +2007,7 @@ impl<'a> C<'a> {
                             let a = x(m);
                             unsafe {
                                 for k in 0..len(a) as usize {
-                                    let at = data(a).add(k * 8) as *mut P;
+                                    let at = (data(a) as *mut P).add(k);
                                     *at = copy_plan(&pl, *at);
                                 }
                             }
