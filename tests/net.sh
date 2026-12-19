@@ -46,6 +46,9 @@ for mode in run debug release; do
     grep -q '"code":"FDG1009"' "$dir/err" || { echo "FAIL $mode: no FDG1009 for /deep"; bad=1; }
     kill $pid; wait $pid 2>/dev/null; pid=
 done
+# the threads of servers: `main` may wait for a handler, and a thread that ends gives its memory back
+for f in wait threads; do "$fledge" build --release "$here/net/$f.fdg" -o "$dir/$f" > "$dir/log" || { echo "FAIL build $f: $(cat "$dir/log")"; bad=1; }; done
+python3 "$here/net/threads.py" "$dir/wait" "$dir/threads" || { echo "FAIL threads of servers"; bad=1; }
 # websocket server against Node's WebSocket client, when Node 22 or newer is there
 if command -v node > /dev/null && node -e 'process.exit(typeof WebSocket === "function" ? 0 : 1)'; then
     p=$(port)

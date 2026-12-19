@@ -19,7 +19,10 @@ static void *keep(void *p) { if (!p) abort(); if (nkept == 4096) abort(); kept[n
 static void drop_all(void) { while (nkept) free(kept[--nkept]); }
 char *tn_mark(void) { return 0; }
 void tn_release(char *m) { (void)m; }
+void tn_thread_new(void) {}
+void tn_thread_lost(void) {}
 void tn_thread_init(void) {}
+void tn_thread_end(void) {}
 void tn_fn_keep(void *f) { (void)f; }
 void tn_fn_drop(void *f) { (void)f; }
 const char *tn_guarded(void (*f)(void *), void *arg) { f(arg); return 0; }
