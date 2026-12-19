@@ -43,6 +43,8 @@ pub struct Checker<'a> {
     pub errs: Vec<Diag>,
     /// variables of a T? or T! that an error already showed used as a T, in this function: later uses add nothing
     unwrapped: Vec<usize>,
+    /// the structs that Prog::is_shared names
+    shared_types: Vec<usize>,
     /// FDG2xxx, which do not stop the program; `front` takes them out of the errors
     pub warns: Vec<Diag>,
     /// the type of the `let` being checked, when it is written `float` or `f32`: a fix of FDG2003 makes it f64
@@ -374,6 +376,7 @@ pub const TYPE_NAMES: &[(&str, Ty)] = &[
     ("bool", Ty::Bool),
     ("str", Ty::Str),
     ("ptr", Ty::Ptr),
+    ("objc.id", Ty::Obj),
     ("i8", Ty::I8),
     ("i16", Ty::I16),
     ("u8", Ty::U8),
@@ -509,6 +512,13 @@ const MIN_PARALLEL: usize = 300;
 
 /// `uses`: gets all places where functions, types and constants are used, as in `Checker::used`.
 pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Vec<Diag>, Vec<Need>) {
+    for f in &mut p.funcs {
+        if let Some(x) = &mut f.ext {
+            let module = files.all.get(files.at(f.sp.s)).is_some_and(|m| m.std);
+            let length = |n: &str| matches!(n, "n" | "m" | "len" | "pn") || n.ends_with("_n");
+            x.sized = (0..f.params.len()).map(|k| module && f.params.get(k + 1).is_some_and(|p| length(&p.0))).collect();
+        }
+    }
     let mut t = std::time::Instant::now();
     let links = links(files);
     iface::resolve_cons(files, p);
@@ -520,6 +530,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         used: uses.as_ref().map(|_| vec![]),
         errs: vec![],
         unwrapped: vec![],
+        shared_types: vec![],
         structs: vec![],
         snames: Names::new(&links),
         enums: vec![],
@@ -577,6 +588,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             c.err("FDG0004", s.sp, format!("type `{}` is already defined", s.name));
         }
         c.structs.push((s.name.clone(), vec![], s.by_value));
+        if p.is_shared(s) {
+            c.shared_types.push(i);
+        }
     }
     c.declare_globals(p);
     c.declare_generics();
@@ -785,16 +799,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         let e = global::order(p);
         c.errs.extend(e);
     }
-    // what parallel code changes, once all functions have types
-    if c.errs.is_empty() {
-        c.errs.extend(conc::races(p));
-    }
-    crate::modules::phase("races", &mut t);
-    // what each job may change, for the runtime that orders jobs (src/conc.rs)
-    if c.errs.is_empty() {
-        conc::jobs(p);
-    }
-    // the enums of all `T?` and `T!E`
+    // the enums of all `T?` and `T!E`; the checks below look into their values
     for i in mine..c.wraps.len() {
         let w = c.wraps[i].clone().unwrap();
         let (names, tys): ([&str; 2], [Vec<Ty>; 2]) = match &w.err {
@@ -804,6 +809,15 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         let sp = Span::default();
         let variants = names.iter().zip(tys).map(|(n, tys)| Variant { name: n.to_string(), sp, args: vec![], at: Layout::new(&tys, 4), vat: Layout::default(), tys }).collect();
         p.enums.push(Enum { name: c.enums[i].0.clone(), sp, variants, names: names.join(" "), value: false, vat: Layout::default() });
+    }
+    // what parallel code changes, once all functions have types
+    if c.errs.is_empty() {
+        c.errs.extend(conc::races(p));
+    }
+    crate::modules::phase("races", &mut t);
+    // what each job may change, for the runtime that orders jobs (src/conc.rs)
+    if c.errs.is_empty() {
+        conc::jobs(p);
     }
     if c.errs.is_empty() {
         c.errs.extend(shared::races(p));
@@ -961,7 +975,11 @@ impl<'a> Checker<'a> {
                 }
             }
         };
-        let made = self.files.derived.and_then(|d| self.funcs.of(d, &derive::func(kind, &ty)).cloned());
+        let func = derive::func(kind, &self.key(&ty));
+        let made = self.files.derived.and_then(|d| self.funcs.of(d, &func).cloned());
+        if !has_err(&ty) {
+            self.needs.push(Need { kind, ty: ty.clone(), func, sp });
+        }
         match kind {
             Kind::Write => args.push(Expr { k: EK::Int(if f == "write" { -1 } else { 0 }), sp, ty: Ty::Err, paren: false, height: 0, rg: ANY }),
             Kind::Encode => {}
@@ -973,9 +991,6 @@ impl<'a> Checker<'a> {
             if !one && kind != Kind::Any {
                 let t = if kind == Kind::Decode { Ty::Arr(Box::new(Ty::U8)) } else { Ty::Str };
                 self.want(&mut args[0], &t, &format!("argument 2 of `{n}`"));
-            }
-            if !has_err(&ty) {
-                self.needs.push(Need { kind, ty: ty.clone(), sp });
             }
             if kind == Kind::Write {
                 return Some(Ty::Str);
@@ -996,6 +1011,25 @@ impl<'a> Checker<'a> {
         }
         Some(ret)
     }
+    /// A name for a type that is the same each time the program is checked: of an instance of a generic struct and
+    /// of a `T?` or `T!E` not the number, which depends on what else the program has, but what it is made of.
+    /// Declared structs, enums and generics keep their numbers, also two of one name in two files.
+    fn key(&self, t: &Ty) -> String {
+        match t {
+            Ty::Arr(t) => format!("A{}", self.key(t)),
+            Ty::Map(k, v) => format!("M{}_{}", self.key(k), self.key(v)),
+            Ty::Struct(i) => match self.sinst.iter().find(|x| x.idx == *i) {
+                Some(x) => format!("G{}_{}", x.t, x.args.iter().map(|t| self.key(t)).collect::<Vec<_>>().join("_")),
+                None => derive::mangle(t),
+            },
+            Ty::Enum(i, _) => match self.wraps.get(*i) {
+                Some(Some(Wrap { val, err: None })) => format!("O{}", self.key(val)),
+                Some(Some(Wrap { val, err: Some(e) })) => format!("R{}_{}", self.key(val), self.key(e)),
+                _ => derive::mangle(t),
+            },
+            t => derive::mangle(t),
+        }
+    }
     /// `snap(name, x)` becomes `snap(name, text, file)`: the text of x, which derive.rs writes for types other than
     /// str, and the snapshot file next to the source, with `=` before it for a str as it is and `~` for a text
     /// in Fledge's form, which the runtime lays out in lines.
@@ -1012,22 +1046,20 @@ impl<'a> Checker<'a> {
         let kind = if t == Ty::Str {
             '='
         } else {
-            let found = self.files.derived.and_then(|d| self.funcs.of(d, &derive::func(Kind::Snap, &t)).cloned());
-            match found {
-                Some((i, _, _)) => {
-                    let x = std::mem::replace(&mut args[1], made(EK::Bool(false), sp, Ty::Bool));
-                    let xsp = x.sp;
-                    args[1] = made(EK::Call(derive::func(Kind::Snap, &t), xsp, vec![x], Callee::User(i)), xsp, Ty::Str);
-                }
-                None => self.needs.push(Need { kind: Kind::Snap, ty: t.clone(), sp }),
+            let func = derive::func(Kind::Snap, &self.key(&t));
+            let found = self.files.derived.and_then(|d| self.funcs.of(d, &func).cloned());
+            self.needs.push(Need { kind: Kind::Snap, ty: t, func: func.clone(), sp });
+            if let Some((i, _, _)) = found {
+                let x = std::mem::replace(&mut args[1], made(EK::Bool(false), sp, Ty::Bool));
+                let xsp = x.sp;
+                args[1] = made(EK::Call(func, xsp, vec![x], Callee::User(i)), xsp, Ty::Str);
             }
             '~'
         };
         let file = &self.files.all[self.files.at(sp.s)];
         let path = std::path::Path::new(&file.shown);
         let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
-        let dir = std::fs::canonicalize(dir).map_or_else(|_| dir.to_string_lossy().into_owned(), |d| d.to_string_lossy().into_owned());
-        let dir = dir.strip_prefix(r"\\?\").map(String::from).unwrap_or(dir);
+        let dir = std::fs::canonicalize(dir).map_or_else(|_| dir.to_string_lossy().into_owned(), crate::modules::plain_path);
         let stem = path.file_stem().map_or("main".into(), |s| s.to_string_lossy().into_owned());
         let at = format!("{kind}{dir}/__snapshots__/{stem}.snap");
         args.push(made(EK::Str(at), sp, Ty::Str));
@@ -1313,7 +1345,7 @@ impl<'a> Checker<'a> {
     }
     fn name(&self, t: &Ty) -> String {
         match t {
-            Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32 | Ty::Float | Ty::Bool | Ty::Str | Ty::Ptr => {
+            Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32 | Ty::Float | Ty::Bool | Ty::Str | Ty::Ptr | Ty::Obj => {
                 type_name(t).into()
             }
             Ty::Void => "nothing".into(),
@@ -1517,7 +1549,7 @@ impl<'a> Checker<'a> {
 
     fn c_type(&mut self, t: &TyEx, ret: bool, at: Span) -> Ty {
         let ty = self.stored(t);
-        let plain = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Ptr | Ty::Bool) || t.small();
+        let plain = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Ptr | Ty::Obj | Ty::Bool) || t.small();
         // the C code of a standard module knows the runtime: a struct is the address of its fields
         let std = self.files.all[self.at].std;
         let ok = match &ty {
@@ -1526,6 +1558,8 @@ impl<'a> Checker<'a> {
             Ty::Struct(_) => std || crate::interp::EMBEDDED.load(std::sync::atomic::Ordering::Relaxed),
             // a function value: C gets its address and calls it as spec/functions.md says
             Ty::Fn(..) => !ret,
+            // an object that a region owns comes only from the objc module, which records it (spec/modules/objc.md)
+            Ty::Obj => !ret || std,
             Ty::Arr(x) => !ret && (plain(x) || **x == Ty::Err),
             t => plain(t) || *t == Ty::Str,
         };
@@ -1538,7 +1572,7 @@ impl<'a> Checker<'a> {
                 TyEx::Name(_, sp) | TyEx::Map(_, sp, _) | TyEx::Opt(_, sp) | TyEx::Res(_, _, sp) => *sp,
                 _ => at,
             };
-            let what = if ret { "an `extern fn` returns a number, bool, str or ptr" } else { "C takes numbers, bool, str, ptr, function values, and arrays of numbers or ptr" };
+            let what = if ret && ty == Ty::Obj { "an `extern fn` returns ptr; objc.own(p) or objc.take(p) makes it an objc.id that is released for you, so" } else if ret { "an `extern fn` returns a number, bool, str or ptr" } else { "C takes numbers, bool, str, ptr, function values, and arrays of numbers or ptr" };
             self.err("FDG0006", sp, format!("{what}, not {}", self.name(&ty)));
             return Ty::Err;
         }
@@ -1564,7 +1598,7 @@ impl<'a> Checker<'a> {
         }
         // objc_msgSend and its kin have no signature of their own: each call casts them to the types of the
         // method (spec/modules/objc.md); fdg_objc_block takes any function value
-        let any = x.sym.starts_with("objc_msgSend") || x.sym == "fdg_objc_block";
+        let any = x.sym.starts_with("objc_msgSend") || x.sym.starts_with("fdg_objc_msg_") || x.sym == "fdg_objc_block";
         match seen.get(&x.sym) {
             Some((old, _)) if *old != sig && !any => {
                 let m = format!("C function `{}` is declared elsewhere with other types; C has one signature per function", x.sym);
@@ -2133,9 +2167,10 @@ impl<'a> Checker<'a> {
             }
             SK::If(c, a, b) => {
                 let fixed = self.fixed(c);
+                let errs = self.errs.len();
                 self.want(c, &Ty::Bool, "a condition");
                 // a condition known before the program runs: the other branch is dropped unchecked (spec/conditional.md)
-                if fixed && c.ty == Ty::Bool {
+                if fixed && c.ty == Ty::Bool && self.errs.len() == errs && !uses_err(c) {
                     if let Ok(EK::Bool(v)) = fold(c) {
                         c.k = EK::Bool(v);
                         if v { b.clear() } else { a.clear() }
@@ -3788,7 +3823,7 @@ impl<'a> Checker<'a> {
                 ok &= self.need(&p.ty.clone(), "eq", "a value in a string", p.sp);
                 continue;
             }
-            if matches!(p.ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Fn(..) | Ty::Ptr) {
+            if matches!(p.ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Fn(..) | Ty::Ptr | Ty::Obj) {
                 let mut m = format!("only int, f64, bool, str and enums without values go into a string, found {}", self.name(&p.ty));
                 if p.ty == Ty::Arr(Box::new(Ty::Str)) {
                     m += "; join(items, \", \") makes one str";
@@ -4365,7 +4400,7 @@ impl<'a> Checker<'a> {
                     return if b == B::Print { Ty::Void } else { Ty::Str };
                 }
                 let bytes = b == B::Str && matches!(&a[0].ty, Ty::Arr(t) if **t == Ty::U8);
-                if !bytes && matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Ptr | Ty::Fn(..)) {
+                if !bytes && matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Ptr | Ty::Obj | Ty::Fn(..)) {
                     let also = if b == B::Str { " (or [u8], for its bytes)" } else { "" };
                     let hint = if a[0].ty == Ty::Ptr { "; `c.text(p)` reads a C text, `c.is_null(p)` checks for null".to_string() } else { self.advice(&a[0].ty).to_string() };
                     let m = format!("`{n}` takes int, f64, bool or str{also}, found {}{hint}", self.name(&a[0].ty));

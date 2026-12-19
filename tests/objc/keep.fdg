@@ -1,0 +1,147 @@
+// objc.id in long-lived data and in callbacks (spec/modules/objc.md): what `fledge run --interpret` does not do, which
+// has no keep loops (spec/memory.md) and gives no function values to C. Run by tests/objc.sh on macOS.
+use objc
+use c
+
+extern fn init_weak(slot: ptr, o: objc.id) -> ptr = "objc_initWeak"
+extern fn load_weak(slot: ptr) -> ptr = "objc_loadWeakRetained"
+extern fn msg_block(o: objc.id, s: ptr, b: objc.id) = "objc_msgSend"
+extern fn msg_sel(o: objc.id, s: ptr, a: ptr) -> ptr = "objc_msgSend"
+extern fn each_block(f: fn(objc.id, long, ptr)) -> ptr = "fdg_objc_block"
+
+struct Holder {
+	cur: objc.id
+	n: int
+	text: str
+}
+fn alive(slot: ptr) -> bool {
+	return !objc.is_nil(objc.own(load_weak(slot)))
+}
+
+test "a long-lived field releases the object it replaces" {
+	let h = Holder { cur: objc.nil(), n: 0, text: "" }
+	let first = c.alloc(8)
+	for i in 0..1000 {
+		h.cur = objc.new("NSMutableArray")
+		if i==0 {
+			init_weak(first, h.cur)
+		}
+		h.n += 1
+	}
+	assert !alive(first)
+	assert objc.retain_count(h.cur)==1&&h.n==1000
+	c.free(first)
+}
+
+struct Seen {
+	last: objc.id
+	text: str
+	n: int
+}
+// an array of n strings, whose items the callback gets; everything made here is gone when it returns
+fn visit(n: int, f: fn(objc.id, long, ptr)) {
+	let a = objc.new("NSMutableArray")
+	for i in 0..n {
+		objc.send1(a, "addObject:", objc.nsstr($"item number {i} of an array"))
+	}
+	msg_block(a, objc.sel("enumerateObjectsUsingBlock:"), objc.take(each_block(f)))
+}
+fn work(n: int) -> long {
+	var k = long(0)
+	for i in 0..n {
+		k += len($"text {i} over the memory of regions that ended")
+	}
+	return k
+}
+
+fn see(s: Seen, o: objc.id) {
+	s.last = o
+	s.text = $"seen {objc.text(o)}"
+	s.n += 1
+}
+
+test "a callback keeps an object it was lent, and a text it made" {
+	let s = Seen { last: objc.nil(), text: "", n: 0 }
+	visit(50, (o, i, stop) => see(s, o))
+	assert work(10000)>0
+	assert s.n==50
+	assert objc.text(s.last)=="item number 49 of an array"
+	assert s.text=="seen item number 49 of an array"
+}
+
+fn count(s: Seen, o: objc.id, slot: ptr) {
+	let copy = objc.send(o, "mutableCopy")
+	if s.n==0 {
+		init_weak(slot, copy)
+	} else {
+		assert !alive(slot)
+	}
+	s.n += 1
+}
+test "a callback that keeps nothing releases what it took" {
+	let s = Seen { last: objc.nil(), text: "", n: 0 }
+	let slot = c.alloc(8)
+	visit(50, (o, i, stop) => count(s, o, slot))
+	assert s.n==50&&!alive(slot)
+	c.free(slot)
+}
+
+fn ask(o: objc.id, first: ptr) -> bool {
+	let r = objc.send(o, "give")
+	init_weak(first, r)
+	return objc.is_a(r, "NSMutableArray")
+}
+test "an object that a method gives back is autoreleased" {
+	let k = objc.subclass("NSObject", "FledgeGiver", [])?
+	objc.method(k, "give", "@@:", objc.block1_id(self => objc.new("NSMutableArray")))
+	objc.register(k)
+	let o = objc.new("FledgeGiver")
+	let first = c.alloc(8)
+	assert ask(o, first)
+	assert !alive(first)
+	c.free(first)
+}
+
+struct Log {
+	last: str
+	all: [str]
+}
+// a loop inside a callback that keeps texts of the code outside
+fn copy_all(from: [str], to: [str], i: int) {
+	for t in from {
+		let k = "copy "+str(i)+" of "+t
+		if len(k)>3 {
+			push(to, t)
+		}
+	}
+}
+fn note(log: Log, names: [str], n: int) {
+	log.last = "made in call "+str(n)+" of the callback"
+	copy_all(names, log.all, n)
+}
+
+test "loops keep texts across callbacks, in both directions" {
+	let log = Log { last: "", all: [] }
+	let seen: [str] = []
+	let names: [str] = []
+	for i in 0..30 {
+		push(names, "name number "+str(i)+" of the list")
+	}
+	let one = objc.send1(objc.cls("NSArray"), "arrayWithObject:", objc.nsstr("x"))
+	let b = objc.take(each_block((o, i, stop) => note(log, names, len(seen))))
+	for r in 0..50 {
+		let junk = "round "+str(r)+" "+str(r*r)
+		msg_block(one, objc.sel("enumerateObjectsUsingBlock:"), b)
+		if len(junk)>3 {
+			push(seen, log.last)
+		}
+	}
+	assert len(log.all)==1500
+	assert log.all[1499]=="name number 29 of the list"
+	for r in 0..50 {
+		assert seen[r]=="made in call "+str(r)+" of the callback"
+	}
+}
+
+fn main() {
+}

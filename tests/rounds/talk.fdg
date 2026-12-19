@@ -1,0 +1,41 @@
+// A connection that stays open: the handler reads a message as JSON and answers, in a loop of its own.
+// rounds: 1000, grows: the called functions store into data of the round
+use json
+use websocket
+
+struct Item {
+	id: int
+	name: str
+	tags: [str]
+}
+
+fn talk(ws: websocket.Socket) {
+	while true {
+		if let m = websocket.receive(ws) {
+			if let it = json.read(Item, m) {
+				push(it.tags, "more")
+				if let _ = websocket.send(ws, json.write(it)) {} else {
+					return
+				}
+			} else {
+				return
+			}
+		} else {
+			return
+		}
+	}
+}
+
+fn main() {
+	let n = int(args()[0])
+	let s = websocket.start(0, talk)?
+	let c = websocket.connect("ws://127.0.0.1:"+str(s.port)+"/")?
+	let name = join(array(500, "0123456789"), "")
+	let text = json.write(Item { id: 1, name: name, tags: ["a", "b"] })
+	for _ in 0..n {
+		websocket.send(c, text)?
+		let m = websocket.receive(c)?
+		assert len(m)==len(text)+7
+	}
+	websocket.close(c)
+}

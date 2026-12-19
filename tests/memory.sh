@@ -5,15 +5,17 @@
 #    same as `fledge run`;
 # 2. leak check of the plain release builds: `leaks --atExit` on macOS, LeakSanitizer in the ASan build on Linux;
 # 3. the programs in tests/memory loop millions of times making garbage: their peak memory must stay below a bound.
-# Usage: tests/memory.sh [path to fledge] [--quick]   (--quick: skip the benchmarks)
+# Usage: tests/memory.sh [path to fledge] [--quick | --short]
+#   --quick: without the benchmarks; --short: only a fixed set of tests/ok, the files of tests/ok and tests/memory that
+#   differ from origin/main, those of std modules that differ from it, and tests/memory as release builds
 cd "$(dirname "$0")/.." || exit 1
 fledge=${1:-target/release/fledge}
-quick=0; [ "$2" = --quick ] && quick=1
+quick=0; short=0
+case "$2" in --quick) quick=1 ;; --short) quick=1; short=1 ;; esac
 # MinGW gcc has no AddressSanitizer, and clang's on Windows is for MSVC programs: Linux and macOS check this
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP tests/memory.sh: no ASan for MinGW programs"; exit 0 ;; esac
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-bad=0
-fail() { echo "FAIL $*"; bad=1; }
+export tmp=$(mktemp -d); trap 'pkill -KILL -f "^$tmp/" 2> /dev/null; rm -rf "$tmp"' EXIT # `leaks` leaves programs, see tests/objc.sh
+fail() { echo "FAIL $*"; touch "$tmp/failed"; }
 cc=${CC:-clang}
 command -v "$cc" >/dev/null || cc=gcc
 san="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
@@ -31,7 +33,15 @@ done
 [ "$(uname)" = Linux ] && libs+=(-ldl)
 
 files=()
+# is a file of tests/ok in the short set?
+changed=$(git diff --name-only origin/main -- std tests src/runtime.c 2>/dev/null; git ls-files --others --exclude-standard tests 2>/dev/null)
+in_short() {
+    n=$(basename "$1" .fdg)
+    case $n in keep_* | links_* | split_loop | large_data | parallel_slots_loop | replaced | value_loop_region | value_return_region | memory | regressions | enums | maps | optional | thread_values | csv_test) return 0 ;; esac
+    grep -qxF "tests/ok/$n.fdg" <<< "$changed" || { [[ $n == std_* ]] && grep -qE "^std/${n#std_}\.(c|fdg)$" <<< "$changed"; }
+}
 for f in tests/ok/*.fdg; do
+    [ $short = 1 ] && ! in_short "$f" && continue
     grep -q '^link \|extern fn' "$f" && continue # needs C files of its own; tests/ffi.sh covers it
     python3 tools/tests_to_main.py "$f" "$tmp/$(basename "$f")"
     files+=("$tmp/$(basename "$f")")
@@ -44,24 +54,30 @@ if [ $quick = 0 ]; then
     done
 fi
 
-for f in "${files[@]}"; do
+one() {
+    f=$1
     n=$(basename "$f" .fdg)
-    "$fledge" run "$f" >"$tmp/$n.want" 2>&1 || { fail "run $f: $(head -c 300 "$tmp/$n.want")"; continue; }
-    "$fledge" build --release "$f" -o "$tmp/$n" --emit-c "$tmp/$n.c" >"$tmp/log" 2>&1 || { fail "build $f: $(head -c 300 "$tmp/log")"; continue; }
-    $cc -O1 -g $san -fwrapv -fno-math-errno -ffp-contract=off -w "$tmp/$n.c" -o "$tmp/$n.asan" "${libs[@]}" -lm -pthread 2>"$tmp/log" || { fail "cc $f: $(head -c 300 "$tmp/log")"; continue; }
+    [ "$(dirname "$f")" = "$tmp" ] || n=$(dirname "$f" | tr / _)_$n # bench/words and tests/ok/words.fdg run at the same time
+    "$fledge" run "$f" >"$tmp/$n.want" 2>&1 || { fail "run $f: $(head -c 300 "$tmp/$n.want")"; return; }
+    "$fledge" build --release "$f" -o "$tmp/$n" --emit-c "$tmp/$n.c" >"$tmp/$n.log" 2>&1 || { fail "build $f: $(head -c 300 "$tmp/$n.log")"; return; }
+    $cc -O1 -g $san -fwrapv -fno-math-errno -ffp-contract=off -w "$tmp/$n.c" -o "$tmp/$n.asan" $link -lm -pthread 2>"$tmp/$n.log" || { fail "cc $f: $(head -c 300 "$tmp/$n.log")"; return; }
     ASAN_OPTIONS=$leak_opt:abort_on_error=0 UBSAN_OPTIONS=print_stacktrace=1 "$tmp/$n.asan" >"$tmp/$n.got" 2>"$tmp/$n.err" ||
-        { fail "asan $f: $(head -c 1500 "$tmp/$n.err")"; continue; }
+        { fail "asan $f: exit $?, stderr: $(head -c 1500 "$tmp/$n.err")"; echo "  the end of its output: $(tail -c 600 "$tmp/$n.got")"; return; }
     cmp -s "$tmp/$n.want" "$tmp/$n.got" || fail "asan $f: output differs from run"
     if [ "$(uname)" = Darwin ] && command -v leaks >/dev/null; then
         # leaks itself sometimes fails under load and gives no verdict: then once more (a real leak always has one)
         for _ in 1 2; do
-            leaks --atExit -- "$tmp/$n" >"$tmp/leaks" 2>&1
-            grep -q "leaks for" "$tmp/leaks" && break
+            leaks --atExit -- "$tmp/$n" >"$tmp/$n.leaks" 2>&1
+            grep -q "leaks for" "$tmp/$n.leaks" && break
         done
-        grep -q " 0 leaks for 0 total leaked bytes" "$tmp/leaks" || { fail "leaks $f: $(grep -E 'leaks for' "$tmp/leaks" | head -1), full output:"; head -60 "$tmp/leaks"; }
+        grep -q " 0 leaks for 0 total leaked bytes" "$tmp/$n.leaks" || { fail "leaks $f: $(grep -E 'leaks for' "$tmp/$n.leaks" | head -1), full output:"; head -60 "$tmp/$n.leaks"; }
     fi
-done
+}
+export -f one fail
+export fledge cc san leak_opt link="${libs[*]}" # bash does not export arrays
+printf '%s\n' "${files[@]}" | xargs -P "${MEMORY_JOBS:-4}" -I{} bash -c 'one "$1"' _ {}
 
+[ "$(uname)" = Darwin ] && ! command -v leaks >/dev/null && echo "SKIP memory leaks: no leaks (Xcode command line tools)"
 # peak memory in MB of a program
 peak() {
     python3 - "$@" <<'EOF'
@@ -71,15 +87,114 @@ _, _, r = os.wait4(p.pid, 0)
 print(int(r.ru_maxrss / (1 << 20 if sys.platform == "darwin" else 1 << 10)))
 EOF
 }
+# The checks of spec/memory.md ("the region is always that of the array or map") must stop a program where it is not so:
+# the generated C with the choice of the region taken out or turned round, and each check alone.
+cat > "$tmp/regions.fdg" <<'F'
+fn rows() -> [{str: int}] {
+	return [{}, {}]
+}
+
+fn young() -> int {
+	var n = 0
+	for r in 0..3 {
+		let a = rows()[0]
+		for i in 0..2 { a[str(i)] = i }
+		n += len(a)
+	}
+	return n
+}
+
+fn older() -> int {
+	let by: {str: int} = {}
+	var n = 0
+	for r in 0..900 {
+		let key = "item "+str(r)
+		by[key+"!"] = r
+		n += len(key)
+	}
+	return len(by)+n
+}
+
+fn main() {
+	let t = spawn young()
+	print(wait(t)+older())
+}
+F
+"$fledge" build --release "$tmp/regions.fdg" -o "$tmp/regions" --emit-c "$tmp/regions.c" > /dev/null 2>&1 || fail "build regions.fdg"
+region() { # wanted message or number, sed script for the C
+    sed "$2" "$tmp/regions.c" > "$tmp/regions_x.c"
+    [ -z "$2" ] || ! cmp -s "$tmp/regions.c" "$tmp/regions_x.c" || fail "regions: the change '$2' does not fit the C any more"
+    $cc -O1 $san -fwrapv -w "$tmp/regions_x.c" -o "$tmp/regions_x" $link -lm -pthread 2> "$tmp/regions.log" || { fail "cc regions: $(head -c 300 "$tmp/regions.log")"; return; }
+    got=$(ASAN_OPTIONS=detect_leaks=0:abort_on_error=0 "$tmp/regions_x" 2>&1)
+    grep -qF "$1" <<< "$got" || fail "regions: wanted '$1' with '$2', got: $(head -c 300 <<< "$got")"
+}
+pick='s/if (!m->cap) a = tn_home(m, a);'; blind='s/define TN_RECORD(r) tn_record_check(r)/define TN_RECORD(r) ((void)(r))/'
+region 7996 ""
+region "fledge: after growth, the record" "$pick//"
+region "fledge: at the end of a task, part or message, the record" "$pick//; $blind"
+region "fledge: at a release, the record" "$pick/if (!m->cap) a = 0;/; $blind"
+
+# the table by which keep loops find long texts (tn_text_put)
+$cc -O1 $san -w -Isrc -Ivendor tests/memory_c/texts.c -o "$tmp/texts" $link -lm -pthread 2> "$tmp/texts.log" || fail "cc texts.c: $(head -c 300 "$tmp/texts.log")"
+out=$(ASAN_OPTIONS=detect_leaks=0 "$tmp/texts" 2>&1); [ "$out" = "texts table: passed" ] || fail "texts.c: $(head -c 400 <<< "$out")"
+
+# that table stays small in a loop that runs for ever and gives long texts to other threads, which free them
+cat > "$tmp/endless.fdg" <<'F'
+fn long_text(i: int) -> str {
+	var s = "text "+str(i)+" "
+	while len(s)<70000 { s += s }
+	return s
+}
+
+fn eat(c: chan[str], done: chan[int]) {
+	var n = 0
+	for s in c { n += len(s)/70000 }
+	send(done, n)
+}
+
+fn size(s: str) -> int { return len(s) }
+
+fn main() {
+	let rounds = int(args()[0])
+	let c: chan[str] = channel(4)
+	let done: chan[int] = channel(1)
+	spawn eat(c, done)
+	let m = mutex("")
+	var kept = ["", "", "", ""]
+	var n = 0
+	for i in 0..rounds {
+		let s = long_text(i)
+		send(c, s)
+		let t = spawn size(s)
+		parallel {
+			let a = long_text(i+1)
+			let b = long_text(i+2)
+		}
+		lock m as x { x = a }
+		kept[i%4] = str(i)
+		if len(b)>0&&wait(t)==len(s) { n += 1 }
+	}
+	close(c)
+	if let k = receive(done) { print(str(n+k-2*rounds)) }
+}
+F
+"$fledge" build --release "$tmp/endless.fdg" -o "$tmp/endless" --emit-c "$tmp/endless.c" > /dev/null 2>&1 || fail "build endless.fdg"
+sed 's/f_main(); tn_flush();/f_main(); tn_flush(); printf("%lld\\n", (long long)tn_texts.cap);/' "$tmp/endless.c" > "$tmp/endless_x.c"
+$cc -O1 -fwrapv -w "$tmp/endless_x.c" -o "$tmp/endless_x" $link -lm -pthread 2> "$tmp/endless.log" || fail "cc endless: $(head -c 300 "$tmp/endless.log")"
+for n in 100 400 1600; do out=$("$tmp/endless_x" $n 2>&1 | tr '\n' ' '); [ "$out" = "0 64 " ] || fail "endless, $n rounds: wanted 0 wrong and 64 slots, got $out"; done
+
 # programs that make hundreds of MB of garbage (1.3 GB for big_arrays) and keep little: the bound is 100 MB (the system allocator keeps some freed blocks)
 for f in tests/memory/*.fdg; do
     n=$(basename "$f" .fdg)
     for mode in --release ""; do
+        [ $short = 1 ] && [ -z "$mode" ] && continue
         "$fledge" build $mode "$f" -o "$tmp/$n.flat" >/dev/null 2>&1 || { fail "build $mode $f"; continue; }
-        mb=$(peak "$tmp/$n.flat")
+        # parallel_rounds: with every thread of the machine the allocator's caches alone vary between 55 and 110 MB. Two
+        # threads need 65 to 75 MB, and 600 MB when the rounds are not freed
+        mb=$([ "$n" = parallel_rounds ] && export FLEDGE_THREADS=2; peak "$tmp/$n.flat")
         echo "$n ${mode:-fast}: $mb MB"
         [ "$mb" -le 100 ] || fail "$f ${mode:-fast}: peak memory $mb MB, more than 100 MB"
     done
 done
-[ $bad = 0 ] && echo "memory tests passed"
-exit $bad
+[ -e "$tmp/failed" ] && exit 1
+echo "memory tests passed"

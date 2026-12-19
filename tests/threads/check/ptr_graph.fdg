@@ -1,0 +1,26 @@
+// expect FDG0012 "a ptr, which cannot go to another thread"
+link "c"
+
+extern fn malloc(n: long) -> ptr
+extern fn free(p: ptr)
+
+struct Box {
+	p: ptr
+	n: int
+}
+
+fn make() -> Box {
+	return Box { p: malloc(64), n: 1 }
+}
+
+fn drop(b: Box) -> int {
+	free(b.p)
+	return b.n
+}
+
+fn main() {
+	let b = make()
+	let g = graph()
+	job(g, () => print(drop(b)))
+	run(g)
+}

@@ -1,0 +1,156 @@
+// plb2 bedcov: total overlap of two sets of intervals with an implicit interval tree
+// (https://github.com/attractivechaos/plb2), the same steps as src/c/bedcov.c; the intervals are sorted with the
+// built-in sort_by, as the Rust, Go and most other versions use their library sort.
+
+struct Intv {
+	st: long
+	en: long
+	max: long
+	data: long
+}
+
+struct Rng {
+	x: u64
+}
+
+fn splitmix32(r: Rng) -> long {
+	r.x = (r.x+0x9e3779b9)&0xffffffff
+	var z = r.x
+	z = ((z^(z>>16))*0x21f0aaad)&0xffffffff
+	z = ((z^(z>>15))*0x735a2d97)&0xffffffff
+	return long(z^(z>>15))
+}
+
+fn gen(n: int, r: Rng, bit_st: int, bit_len: int) -> [Intv] {
+	let mask_st = (long(1)<<bit_st)-1
+	let mask_len = (long(1)<<bit_len)-1
+	let a: [Intv] = []
+	for i in 0..n {
+		let st = splitmix32(r)&mask_st
+		let en = st+(splitmix32(r)&mask_len)
+		push(a, Intv { st: st, en: en, max: 0, data: i })
+	}
+	return a
+}
+
+// sorts a and sets max of every node; gives the level of the root
+fn index(a: [Intv]) -> int {
+	let n = len(a)
+	if n==0 {
+		return -1
+	}
+	sort_by(a, x => x.st)
+	var last_i = 0
+	var last: long = 0
+	var i = 0
+	while i<n {
+		last_i = i
+		a[i].max = a[i].en
+		last = a[i].en
+		i += 2
+	}
+	var k = 1
+	while 1<<k<=n {
+		let x = 1<<(k-1)
+		let i0 = (x<<1)-1
+		let step = x<<2
+		var j = i0
+		while j<n {
+			let el = a[j-x].max
+			var er = last
+			if j+x<n {
+				er = a[j+x].max
+			}
+			a[j].max = max(a[j].en, max(el, er))
+			j += step
+		}
+		if (last_i>>k)&1!=0 {
+			last_i -= x
+		} else {
+			last_i += x
+		}
+		if last_i<n&&a[last_i].max>last {
+			last = a[last_i].max
+		}
+		k += 1
+	}
+	return k-1
+}
+
+struct Cell {
+	x: int
+	k: int
+	w: int
+}
+
+// the intervals of a that overlap [st, en), in b (emptied first)
+fn overlap(a: [Intv], max_level: int, st: long, en: long, b: [Intv]) {
+	let n = len(a)
+	while len(b)>0 {
+		pop(b)
+	}
+	let stack: [Cell] = [Cell { x: (1<<max_level)-1, k: max_level, w: 0 }]
+	while len(stack)>0 {
+		let z = pop(stack)
+		if z.k<=3 {
+			let i0 = z.x>>z.k<<z.k
+			let i1 = min(i0+(1<<(z.k+1))-1, n)
+			var i = i0
+			while i<i1&&a[i].st<en {
+				if st<a[i].en {
+					push(b, a[i])
+				}
+				i += 1
+			}
+		} else if z.w==0 {
+			let y = z.x-(1<<(z.k-1))
+			push(stack, Cell { x: z.x, k: z.k, w: 1 })
+			if y>=n||a[y].max>st {
+				push(stack, Cell { x: y, k: z.k-1, w: 0 })
+			}
+		} else if z.x<n&&a[z.x].st<en {
+			if st<a[z.x].en {
+				push(b, a[z.x])
+			}
+			push(stack, Cell { x: z.x+(1<<(z.k-1)), k: z.k-1, w: 0 })
+		}
+	}
+}
+
+fn main() {
+	var n = 1000000
+	if len(args())>0 {
+		n = int(args()[0])
+	}
+	let r = Rng { x: 11 }
+	let a1 = gen(n, r, 28, 14)
+	let a2 = gen(n, r, 28, 14)
+	let max_level = index(a1)
+	let b: [Intv] = []
+	var total: long = 0
+	for q in a2 {
+		let st0 = q.st
+		let en0 = q.en
+		overlap(a1, max_level, st0, en0, b)
+		if len(b)==0 {
+			continue
+		}
+		var cov_st = max(b[0].st, st0)
+		var cov_en = min(b[0].en, en0)
+		var cov: long = 0
+		for i in 1..len(b) {
+			let st1 = max(b[i].st, st0)
+			let en1 = min(b[i].en, en0)
+			if st1>cov_en {
+				cov += cov_en-cov_st
+				cov_st = st1
+				cov_en = en1
+			} else {
+				cov_en = max(cov_en, en1)
+			}
+		}
+		cov += cov_en-cov_st
+		total += cov
+	}
+	print(total)
+}

@@ -26,10 +26,10 @@ BUGS = [
     # x < 3 is x <= 3 in release builds
     ("src/cgen.rs", '            _ => {\n                let o = match op {\n                    Op::Eq => "==", Op::Ne => "!=", Op::Lt => "<",',
      '            _ => {\n                let o = match op {\n                    Op::Lt if r.trim_matches([\'(\', \')\']) == "3" => "<=",\n                    Op::Eq => "==", Op::Ne => "!=", Op::Lt => "<",'),
-    # str(77) reads memory that is not there, in every mode; str(-7) reads freed memory, which only ASan sees
+    # str(77) reads memory that is not there, in every mode; str of -9 to -1 reads freed memory, which only ASan sees
     ("src/runtime.c", "static int tn_fmt_int(char *b, int64_t x) {\n", '''static int tn_fmt_int(char *b, int64_t x) {
     if (x == 77) (void)*(volatile char *)0x1234560;
-    if (x == -7) { char *volatile t = malloc(40); free(t); (void)*(volatile char *)t; }
+    if (x < 0 && x > -10) { char *volatile t = malloc(40); free(t); (void)*(volatile char *)t; }
 '''),
     # a data race without any effect
     ("src/runtime.c", "static char *tn_part_guarded(tn_group *g, int64_t p) {\n", '''static char *tn_part_guarded(tn_group *g, int64_t p) {
@@ -45,6 +45,9 @@ BUGS = [
     # a bug of old that the front-end fuzzer once could not find: the fix for a template with an unclosed ${
     ("src/lexer.rs", "let z = r.find('}').unwrap_or(r.len());", "let z = r.find('}').unwrap_or(r.len() - 1);"),
     ("src/lsp.rs", "        let word = &src[p.sp.s..p.sp.e];\n", '        let word = &src[p.sp.s..p.sp.e];\n        if word.len() == 11 { panic!("planted") }\n'),
+    # an edit that makes a function store into older data goes on without a restart
+    ("src/hot.rs", "        if a.keeps != b.keeps {\n", "        if a.keeps && !b.keeps {\n"),
+    ("src/hot.rs", "        if strict && (a.pure", "        if strict && !b.keeps && (a.pure"),
 ]
 # what is looked for: name, fuzzer, regular expression in a finding (the signature for programs). It must fit only the
 # planted bug: a real one found meanwhile proves nothing
@@ -59,6 +62,7 @@ WANT = [
     ("panic of the lexer", "front", r"^planted$"),
     ("panic in the fix for an unclosed template", "front", r"byte range starts at 2 but ends at 1|not a char boundary"),
     ("panic of the language server", "lsp", r"^planted$"),
+    ("an edit that should restart the program", "hot", r"SELFCHECK failed|FDG1009|FDG1033"),
 ]
 
 
@@ -93,7 +97,7 @@ def main():
     env = dict(os.environ, FLEDGE_CACHE=os.path.join(a.out, "cache"))
     procs = []
     for kind, cmd in {"diff": ["run.py", "--jobs", "4", "--no-reduce", "--asan-every", "3", "--tsan-every", "3"] + (["--asan-fledge", asan] if os.path.exists(asan) else []),
-                      "race": ["racefuzz.py"], "dec": ["decfuzz.py"], "front": ["parsefuzz.py"], "lsp": ["lspfuzz.py"]}.items():
+                      "race": ["racefuzz.py"], "dec": ["decfuzz.py"], "front": ["parsefuzz.py"], "lsp": ["lspfuzz.py"], "hot": ["hotfuzz.py"]}.items():
         os.makedirs(os.path.join(run, kind))
         with open(os.path.join(run, kind + ".log"), "w") as log:
             procs.append((kind, subprocess.Popen([sys.executable, os.path.join(HERE, cmd[0])] + cmd[1:] + ["--hours", "10", "--fledge", fledge, "--out", os.path.join(run, kind)],

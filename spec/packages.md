@@ -1,6 +1,6 @@
 # Packages (EXPERIMENTAL)
 
-Status: experimental, on branch claude/packages for the owner's decision. Formats and commands may change before
+Status: experimental. Formats and commands may change before
 they are marked stable. Nothing here is hosted yet: the default index (below) is planned, not live.
 
 A package is a git repository with a `fledge.toml` and a file named after the package at its top: `use geom` loads
@@ -231,7 +231,7 @@ What is refused:
   index), a changed file in the cache or in deps/, a hash that does not fit. Only a pin of a tag or branch that is no
   version moves, and only with `fledge update`. A changed cache is fetched again; deps/ is never overwritten by `fetch`.
 - FDG0027, data refused. Addresses: only `https`, `ssh`, `file` and paths (`http` only to this machine itself), no
-  password in them, no control characters, spaces or quotes, no `-` first. Hashes: exactly `sha256-` and 64 lower-case
+  password in them, no control characters, spaces or quotes, no `-` first, no network share (`//host/dir`). Hashes: exactly `sha256-` and 64 lower-case
   digits, `rev` exactly a full commit; a missing one is an error. Names: the rule above, and no Windows device (`con`,
   `nul`, `com1`). Files: no links, submodules, special files, `..`, `.git`, `\`, `:`, names that differ only in case,
   names that Windows changes; at most 20,000 files, 256 MiB, paths of 200 bytes and 32 folders; fledge.toml 1 MiB,
@@ -241,18 +241,21 @@ What is refused:
   a name that looks like a standard module or a dependency you have (`js0n`, `vect0rs`); `--as NAME` says it is meant.
 - Folders: fledge writes only in its cache and in deps/, never through a link, and `remove` deletes only folders that
   the lock names. Files are made under another name and moved, so an interrupted or second command leaves no half.
-- git gets its repository by name, no prompts, hooks or templates. curl gets no redirect to another protocol. A
+- git gets its repository by name, no prompts, hooks or templates; your own git settings apply (ssh, proxy, credentials). curl gets no redirect to another protocol. A
   registry token goes only to the host of the index, over https or to this machine, and follows no redirect.
 - `publish` takes only files that git tracks, so an ignored `.env` stays at home.
 - A package that uses a capability it does not declare does not compile (FDG0028, above).
-- `link "x.c"` in a package names only C files of that package (FDG0009).
+- `link "x.c"` and `link "x.js"` in a package name only files of that package (FDG0009); no other line of a package
+  names a file, except `use`. Not checked: what its C files `#include`, also outside the package and its hash.
 - Offline (`--offline`, and `check`, `run`, `test`, `build` always): no network at all; what is missing is an error.
 
 What fledge does not protect against: a package that is harmful within what it declares, above all with `ffi` or
-`process`: capabilities are a check of declared intent, not a sandbox for C code; or an author whose account is
-taken over (hashes pin content, they do not say who made it; there are no signatures yet); bugs in git, curl or a
-C compiler; another program of your user that changes the cache between check and compile; names that no rule
-finds similar. Look at `new_capabilities` of `fledge add` and `update`, and at the code.
+`process`: capabilities are a check of declared intent, not a sandbox. C code has all your rights, which is why
+fledge does not check what it includes; an author whose account is taken over (hashes pin content, they do not say
+who made it; there are no signatures yet); bugs in git, curl or a C compiler; another program of your user that
+changes the cache between check and compile; names that no rule finds similar. Look at `new_capabilities` of `fledge add` and `update`, and at the code.
+
+tests/package_security.sh tries each of these with local repositories and a local index.
 
 ## Not yet
 

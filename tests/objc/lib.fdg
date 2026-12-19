@@ -1,0 +1,8 @@
+// A library function that leaves an object in its region until the next call (tests/objc.sh builds it with lib.c)
+use objc
+
+@export
+fn turn(i: int) -> str {
+	let o = objc.new("NSObject")
+	return "round "+str(i)+" "+str(objc.retain_count(o))
+}

@@ -2,7 +2,8 @@
 
 `@export` marks a function that C and C++ call. `fledge build --release --lib static|shared` makes a library
 of the program and a header for it. The program needs no `main`; a `main` it has is not exported.
-This is how a C or C++ program moves code to Fledge piece by piece. Everything here may still change.
+This is how a C or C++ program moves code to Fledge piece by piece. The C interface is experimental in 1.0 and
+planned to be stable in 1.1: until then names, layouts and the header may change in any 1.x release.
 
 ```
 // physics.fdg
@@ -78,7 +79,12 @@ A runtime error (FDG1xxx) ends only the call. A function with a status gives 101
 fields, a NULL `ptr`). `physics_error()` is then the error as JSON, as `fledge run` prints it, and stays until
 the next call on the thread; after a call that worked it is NULL. `physics_on_error(handler, ctx)` gets every
 runtime error of every thread. `exit` inside the library is FDG1016, not the end of the host. Endless recursion
-crashes the host as in C: the library installs no signal handlers and does not touch stdout buffering.
+crashes the host as in C, and so does a bad memory access in C code that Fledge calls: the library installs no signal
+handlers and does not touch stdout buffering. For isolation, run Fledge in a process of its own.
+
+The library leaves a failed call by a jump that unwinds nothing, and only over its own frames: a call that a callback makes
+ends in that call. An exception of the host must not leave a callback. On Windows x64 the jump also works in a process with
+Control Flow Guard, such as .NET, and it takes the skipped entries off a shadow stack.
 
 ## Memory
 

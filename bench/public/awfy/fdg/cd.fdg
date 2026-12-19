@@ -1,0 +1,916 @@
+// Are We Fast Yet: CD (benchmarks/Python/cd.py, Java cd/*.java), the collision detection of aircraft from
+// CDx (Kalibera et al.), with a red/black tree and a voxel map.
+// Run: cd.fdg [iterations [inner-iterations]]; the inner iterations are the number of aircraft, and only 2, 10,
+// 100, 200, 250, 500 and 1000 have a known result; prints "CD: ok" when every run was right.
+//
+// Porting notes (Fledge has no classes, globals or identity of structs):
+// - RedBlackTree is generic; the `compareTo` of its keys is a function kept in the tree;
+// - `x is y` of tree nodes compares their `id`, unique per node (handed out by the tree); a missing node where
+//   the originals would dereference null stops the program;
+// - the tree's functions are named `tree_...`, because `get` and `remove` are built-ins of Fledge;
+// - the methods of Vector2D and Vector3D have a `_2d` or `_3d` suffix, and the constants horizontal and
+//   vertical are functions.
+
+use som
+use math
+
+const MIN_X = 0.0
+const MIN_Y = 0.0
+const MAX_X = 1000.0
+const MAX_Y = 1000.0
+const MIN_Z = 0.0
+const MAX_Z = 10.0
+const PROXIMITY_RADIUS = 1.0
+const GOOD_VOXEL_SIZE = PROXIMITY_RADIUS*2.0
+
+fn benchmark_of(num_aircraft: int) -> int {
+	let num_frames = 200
+	let simulator = simulator(num_aircraft)
+	let detector = collision_detector()
+	var actual_collisions = 0
+	for i in 0..num_frames {
+		let time = f64(i)/10.0
+		let collisions = handle_new_frame(detector, simulate(simulator, time))
+		actual_collisions += som.size(collisions)
+	}
+	return actual_collisions
+}
+
+fn inner_benchmark_loop(inner_iterations: int) -> bool {
+	return verify_result_of(benchmark_of(inner_iterations), inner_iterations)
+}
+
+fn verify_result_of(actual_collisions: int, num_aircraft: int) -> bool {
+	if num_aircraft==1000 {
+		return actual_collisions==14484
+	}
+	if num_aircraft==500 {
+		return actual_collisions==14484
+	}
+	if num_aircraft==250 {
+		return actual_collisions==10830
+	}
+	if num_aircraft==200 {
+		return actual_collisions==8655
+	}
+	if num_aircraft==100 {
+		return actual_collisions==4305
+	}
+	if num_aircraft==10 {
+		return actual_collisions==390
+	}
+	if num_aircraft==2 {
+		return actual_collisions==42
+	}
+	print("No verification result for "+str(num_aircraft)+" found")
+	print("Result is: "+str(actual_collisions))
+	return false
+}
+
+fn benchmark() -> int {
+	// should never be reached: inner_benchmark_loop is overridden
+	print("CD: should never be reached")
+	exit(1)
+}
+
+fn verify_result(result: int) -> bool {
+	// should never be reached
+	print("CD: should never be reached")
+	exit(1)
+}
+
+fn compare_numbers(a: f64, b: f64) -> int {
+	if a==b {
+		return 0
+	}
+	if a<b {
+		return -1
+	}
+	if a>b {
+		return 1
+	}
+	// We say that NaN is smaller than non-NaN.
+	if a==a {
+		return 1
+	}
+	return -1
+}
+
+// ------------------------------- Vector2D, Vector3D -------------------------------
+
+struct Vector2D {
+	x: f64
+	y: f64
+}
+
+fn plus_2d(a: Vector2D, other: Vector2D) -> Vector2D {
+	return Vector2D { x: a.x+other.x, y: a.y+other.y }
+}
+
+fn minus_2d(a: Vector2D, other: Vector2D) -> Vector2D {
+	return Vector2D { x: a.x-other.x, y: a.y-other.y }
+}
+
+fn compare_to_2d(a: Vector2D, other: Vector2D) -> int {
+	let result = compare_numbers(a.x, other.x)
+	if result!=0 {
+		return result
+	}
+	return compare_numbers(a.y, other.y)
+}
+
+struct Vector3D {
+	x: f64
+	y: f64
+	z: f64
+}
+
+fn plus_3d(a: Vector3D, other: Vector3D) -> Vector3D {
+	return Vector3D { x: a.x+other.x, y: a.y+other.y, z: a.z+other.z }
+}
+
+fn minus_3d(a: Vector3D, other: Vector3D) -> Vector3D {
+	return Vector3D { x: a.x-other.x, y: a.y-other.y, z: a.z-other.z }
+}
+
+fn dot(a: Vector3D, other: Vector3D) -> f64 {
+	return a.x*other.x+a.y*other.y+a.z*other.z
+}
+
+fn squared_magnitude(a: Vector3D) -> f64 {
+	return dot(a, a)
+}
+
+fn magnitude(a: Vector3D) -> f64 {
+	return sqrt(squared_magnitude(a))
+}
+
+fn times(a: Vector3D, amount: f64) -> Vector3D {
+	return Vector3D { x: a.x*amount, y: a.y*amount, z: a.z*amount }
+}
+
+fn horizontal() -> Vector2D {
+	return Vector2D { x: GOOD_VOXEL_SIZE, y: 0.0 }
+}
+
+fn vertical() -> Vector2D {
+	return Vector2D { x: 0.0, y: GOOD_VOXEL_SIZE }
+}
+
+// ---------------------------------- RedBlackTree ----------------------------------
+
+enum Color {
+	Red
+	Black
+}
+
+struct Node[K, V] {
+	id: int
+	key: K
+	value: V
+	left: Node[K, V]?
+	right: Node[K, V]?
+	parent: Node[K, V]?
+	color: Color
+}
+
+// `a is b`
+fn is_node[K, V](a: Node[K, V]?, b: Node[K, V]?) -> bool {
+	if let x = a {
+		if let y = b {
+			return x.id==y.id
+		}
+		return false
+	}
+	return b==none
+}
+
+// a node the algorithm knows to be there
+fn deref[K, V](n: Node[K, V]?) -> Node[K, V] {
+	if let x = n {
+		return x
+	}
+	print("CD: missing tree node")
+	exit(1)
+}
+
+fn tree_minimum[K, V](x: Node[K, V]) -> Node[K, V] {
+	var current = x
+	while current.left!=none {
+		current = deref(current.left)
+	}
+	return current
+}
+
+fn successor[K, V](node: Node[K, V]) -> Node[K, V]? {
+	var x = node
+	if let right = x.right {
+		return tree_minimum(right)
+	}
+	var y = x.parent
+	while y!=none&&is_node(x, deref(y).right) {
+		x = deref(y)
+		y = deref(y).parent
+	}
+	return y
+}
+
+struct Entry[K, V] {
+	key: K
+	value: V
+}
+
+struct InsertResult[K, V] {
+	is_new_entry: bool
+	new_node: Node[K, V]?
+	old_value: V?
+}
+
+struct RedBlackTree[K, V] {
+	root: Node[K, V]?
+	compare_to: fn(K, K) -> int
+	next_id: int // ids of the nodes, for their identity
+}
+
+fn red_black_tree[K, V](compare_to: fn(K, K) -> int) -> RedBlackTree[K, V] {
+	return RedBlackTree { root: none, compare_to: compare_to, next_id: 0 }
+}
+
+fn tree_put[K, V](t: RedBlackTree[K, V], key: K, value: V) -> V? {
+	let insertion_result = tree_insert(t, key, value)
+	if !insertion_result.is_new_entry {
+		return insertion_result.old_value
+	}
+	var x = deref(insertion_result.new_node)
+	while !is_node(x, t.root)&&deref(x.parent).color==Red {
+		if is_node(x.parent, deref(deref(x.parent).parent).left) {
+			let y = deref(deref(x.parent).parent).right
+			if y!=none&&deref(y).color==Red {
+				// Case 1
+				deref(x.parent).color = Black
+				deref(y).color = Black
+				deref(deref(x.parent).parent).color = Red
+				x = deref(deref(x.parent).parent)
+			} else {
+				if is_node(x, deref(x.parent).right) {
+					// Case 2
+					x = deref(x.parent)
+					left_rotate(t, x)
+				}
+				// Case 3
+				deref(x.parent).color = Black
+				deref(deref(x.parent).parent).color = Red
+				right_rotate(t, deref(deref(x.parent).parent))
+			}
+		} else {
+			// Same as "then" clause with "right" and "left" exchanged.
+			let y = deref(deref(x.parent).parent).left
+			if y!=none&&deref(y).color==Red {
+				// Case 1
+				deref(x.parent).color = Black
+				deref(y).color = Black
+				deref(deref(x.parent).parent).color = Red
+				x = deref(deref(x.parent).parent)
+			} else {
+				if is_node(x, deref(x.parent).left) {
+					// Case 2
+					x = deref(x.parent)
+					right_rotate(t, x)
+				}
+				// Case 3
+				deref(x.parent).color = Black
+				deref(deref(x.parent).parent).color = Red
+				left_rotate(t, deref(deref(x.parent).parent))
+			}
+		}
+	}
+	deref(t.root).color = Black
+	return none
+}
+
+fn tree_remove[K, V](t: RedBlackTree[K, V], key: K) -> V? {
+	let found = find_node(t, key)
+	if found==none {
+		return none
+	}
+	let z = deref(found)
+	// y is the node to be unlinked from the tree.
+	var y = z
+	if z.left!=none&&z.right!=none {
+		y = deref(successor(z))
+	}
+	// y is guaranteed to be non-null at this point.
+	var x = y.right
+	if y.left!=none {
+		x = y.left
+	}
+	// x is the child of y which might potentially replace y in the tree. X might be null at this point.
+	var x_parent = y.parent
+	if let xn = x {
+		xn.parent = y.parent
+		x_parent = xn.parent
+	}
+	if y.parent==none {
+		t.root = x
+	} else {
+		if is_node(y, deref(y.parent).left) {
+			deref(y.parent).left = x
+		} else {
+			deref(y.parent).right = x
+		}
+	}
+	if !is_node(y, z) {
+		if y.color==Black {
+			remove_fixup(t, x, x_parent)
+		}
+		y.parent = z.parent
+		y.color = z.color
+		y.left = z.left
+		y.right = z.right
+		if let zl = z.left {
+			zl.parent = y
+		}
+		if let zr = z.right {
+			zr.parent = y
+		}
+		if let zp = z.parent {
+			if is_node(zp.left, z) {
+				zp.left = y
+			} else {
+				zp.right = y
+			}
+		} else {
+			t.root = y
+		}
+	} else if y.color==Black {
+		remove_fixup(t, x, x_parent)
+	}
+	return z.value
+}
+
+fn tree_get[K, V](t: RedBlackTree[K, V], key: K) -> V? {
+	if let node = find_node(t, key) {
+		return node.value
+	}
+	return none
+}
+
+fn tree_for_each[K, V](t: RedBlackTree[K, V], f: fn(Entry[K, V])) {
+	if let root = t.root {
+		var current: Node[K, V]? = tree_minimum(root)
+		while current!=none {
+			let c = deref(current)
+			f(Entry { key: c.key, value: c.value })
+			current = successor(c)
+		}
+	}
+}
+
+fn find_node[K, V](t: RedBlackTree[K, V], key: K) -> Node[K, V]? {
+	var current = t.root
+	while current!=none {
+		let c = deref(current)
+		let comparison_result = t.compare_to(key, c.key)
+		if comparison_result==0 {
+			return c
+		}
+		if comparison_result<0 {
+			current = c.left
+		} else {
+			current = c.right
+		}
+	}
+	return none
+}
+
+fn tree_insert[K, V](t: RedBlackTree[K, V], key: K, value: V) -> InsertResult[K, V] {
+	var y: Node[K, V]? = none
+	var x = t.root
+	while x!=none {
+		let xn = deref(x)
+		y = xn
+		let comparison_result = t.compare_to(key, xn.key)
+		if comparison_result<0 {
+			x = xn.left
+		} else if comparison_result>0 {
+			x = xn.right
+		} else {
+			let old_value = xn.value
+			xn.value = value
+			return InsertResult { is_new_entry: false, new_node: none, old_value: old_value }
+		}
+	}
+	t.next_id += 1
+	let z = Node { id: t.next_id, key: key, value: value, left: none, right: none, parent: none, color: Red }
+	z.parent = y
+	if let yn = y {
+		if t.compare_to(key, yn.key)<0 {
+			yn.left = z
+		} else {
+			yn.right = z
+		}
+	} else {
+		t.root = z
+	}
+	return InsertResult { is_new_entry: true, new_node: z, old_value: none }
+}
+
+fn left_rotate[K, V](t: RedBlackTree[K, V], x: Node[K, V]) -> Node[K, V] {
+	let y = deref(x.right)
+	// Turn y's left subtree into x's right subtree.
+	x.right = y.left
+	if let yl = y.left {
+		yl.parent = x
+	}
+	// Link x's parent to y.
+	y.parent = x.parent
+	if let xp = x.parent {
+		if is_node(x, xp.left) {
+			xp.left = y
+		} else {
+			xp.right = y
+		}
+	} else {
+		t.root = y
+	}
+	// Put x on y's left.
+	y.left = x
+	x.parent = y
+	return y
+}
+
+fn right_rotate[K, V](t: RedBlackTree[K, V], y: Node[K, V]) -> Node[K, V] {
+	let x = deref(y.left)
+	// Turn x's right subtree into y's left subtree.
+	y.left = x.right
+	if let xr = x.right {
+		xr.parent = y
+	}
+	// Link y's parent to x;
+	x.parent = y.parent
+	if let yp = y.parent {
+		if is_node(y, yp.left) {
+			yp.left = x
+		} else {
+			yp.right = x
+		}
+	} else {
+		t.root = x
+	}
+	x.right = y
+	y.parent = x
+	return x
+}
+
+fn remove_fixup[K, V](t: RedBlackTree[K, V], x_start: Node[K, V]?, x_parent_start: Node[K, V]?) {
+	var x = x_start
+	var x_parent = x_parent_start
+	while !is_node(x, t.root)&&(x==none||deref(x).color==Black) {
+		if is_node(x, deref(x_parent).left) {
+			// Note: the text points out that w cannot be null. The reason is not obvious from simply looking at
+			// the code; it comes about from the properties of the red-black tree.
+			var w = deref(deref(x_parent).right)
+			if w.color==Red {
+				// Case 1
+				w.color = Black
+				deref(x_parent).color = Red
+				left_rotate(t, deref(x_parent))
+				w = deref(deref(x_parent).right)
+			}
+			if (w.left==none||deref(w.left).color==Black)&&(w.right==none||deref(w.right).color==Black) {
+				// Case 2
+				w.color = Red
+				x = x_parent
+				x_parent = deref(x).parent
+			} else {
+				if w.right==none||deref(w.right).color==Black {
+					// Case 3
+					deref(w.left).color = Black
+					w.color = Red
+					right_rotate(t, w)
+					w = deref(deref(x_parent).right)
+				}
+				// Case 4
+				w.color = deref(x_parent).color
+				deref(x_parent).color = Black
+				if let wr = w.right {
+					wr.color = Black
+				}
+				left_rotate(t, deref(x_parent))
+				x = t.root
+				x_parent = deref(x).parent
+			}
+		} else {
+			// Same as "then" clause with "right" and "left" exchanged.
+			var w = deref(deref(x_parent).left)
+			if w.color==Red {
+				// Case 1
+				w.color = Black
+				deref(x_parent).color = Red
+				right_rotate(t, deref(x_parent))
+				w = deref(deref(x_parent).left)
+			}
+			if (w.right==none||deref(w.right).color==Black)&&(w.left==none||deref(w.left).color==Black) {
+				// Case 2
+				w.color = Red
+				x = x_parent
+				x_parent = deref(x).parent
+			} else {
+				if w.left==none||deref(w.left).color==Black {
+					// Case 3
+					deref(w.right).color = Black
+					w.color = Red
+					left_rotate(t, w)
+					w = deref(deref(x_parent).left)
+				}
+				// Case 4
+				w.color = deref(x_parent).color
+				deref(x_parent).color = Black
+				if let wl = w.left {
+					wl.color = Black
+				}
+				right_rotate(t, deref(x_parent))
+				x = t.root
+				x_parent = deref(x).parent
+			}
+		}
+	}
+	if let xn = x {
+		xn.color = Black
+	}
+}
+
+// ------------------------------------ CallSign ------------------------------------
+
+struct CallSign {
+	value: int
+}
+
+fn compare_to_call_sign(a: CallSign, other: CallSign) -> int {
+	if a.value==other.value {
+		return 0
+	}
+	if a.value<other.value {
+		return -1
+	}
+	return 1
+}
+
+struct Collision {
+	aircraft_a: CallSign
+	aircraft_b: CallSign
+	position: Vector3D
+}
+
+// ------------------------------- CollisionDetector -------------------------------
+
+struct CollisionDetector {
+	state: RedBlackTree[CallSign, Vector3D]
+}
+
+fn collision_detector() -> CollisionDetector {
+	return CollisionDetector { state: red_black_tree[CallSign, Vector3D](compare_to_call_sign) }
+}
+
+fn handle_new_frame(d: CollisionDetector, frame: som.Vector[Aircraft]) -> som.Vector[Collision] {
+	let motions = som.vector[Motion](0)
+	let seen = red_black_tree[CallSign, bool](compare_to_call_sign)
+	som.for_each(frame, aircraft => add_motion(d, seen, motions, aircraft))
+	// Remove aircraft that are no longer present.
+	let to_remove = som.vector[CallSign](0)
+	tree_for_each(d.state, e => add_for_removal(seen, to_remove, e))
+	let state = d.state
+	som.for_each(to_remove, k => tree_remove(state, k))
+	let all_reduced = reduce_collision_set(motions)
+	let collisions = som.vector[Collision](0)
+	som.for_each(all_reduced, reduced => find_collisions(reduced, collisions))
+	return collisions
+}
+
+fn add_motion(
+	d: CollisionDetector,
+	seen: RedBlackTree[CallSign, bool],
+	motions: som.Vector[Motion],
+	aircraft: Aircraft
+) {
+	let old_position = tree_put(d.state, aircraft.call_sign, aircraft.position)
+	let new_position = aircraft.position
+	tree_put(seen, aircraft.call_sign, true)
+	// Treat newly introduced aircraft (old_position is none) as if they were stationary.
+	som.append(
+		motions,
+		Motion { call_sign: aircraft.call_sign, pos_one: old_position??new_position, pos_two: new_position }
+	)
+}
+
+fn add_for_removal(seen: RedBlackTree[CallSign, bool], to_remove: som.Vector[CallSign], e: Entry[CallSign, Vector3D]) {
+	if tree_get(seen, e.key)==none {
+		som.append(to_remove, e.key)
+	}
+}
+
+fn find_collisions(reduced: som.Vector[Motion], collisions: som.Vector[Collision]) {
+	for i in 0..som.size(reduced) {
+		let motion1 = motion_at(reduced, i)
+		for j in i+1..som.size(reduced) {
+			let motion2 = motion_at(reduced, j)
+			if let collision = find_intersection(motion1, motion2) {
+				som.append(
+					collisions,
+					Collision { aircraft_a: motion1.call_sign, aircraft_b: motion2.call_sign, position: collision }
+				)
+			}
+		}
+	}
+}
+
+fn motion_at(v: som.Vector[Motion], i: int) -> Motion {
+	if let m = som.at(v, i) {
+		return m
+	}
+	print("CD: missing motion")
+	exit(1)
+}
+
+fn is_in_voxel(voxel: Vector2D, motion: Motion) -> bool {
+	if voxel.x>MAX_X||voxel.x<MIN_X||voxel.y>MAX_Y||voxel.y<MIN_Y {
+		return false
+	}
+	let init = motion.pos_one
+	let fin = motion.pos_two
+	let v_s = GOOD_VOXEL_SIZE
+	let r = PROXIMITY_RADIUS/2.0
+	let v_x = voxel.x
+	let x0 = init.x
+	let xv = fin.x-init.x
+	let v_y = voxel.y
+	let y0 = init.y
+	let yv = fin.y-init.y
+	var low_x = 0.0
+	var high_x = 0.0
+	if xv==0.0 {
+		low_x = if_negative(v_x-r-x0)
+		high_x = if_negative(v_x+v_s+r-x0)
+	} else {
+		low_x = (v_x-r-x0)/xv
+		high_x = (v_x+v_s+r-x0)/xv
+	}
+	if xv<0.0 {
+		let tmp = low_x
+		low_x = high_x
+		high_x = tmp
+	}
+	var low_y = 0.0
+	var high_y = 0.0
+	if yv==0.0 {
+		low_y = if_negative(v_y-r-y0)
+		high_y = if_negative(v_y+v_s+r-y0)
+	} else {
+		low_y = (v_y-r-y0)/yv
+		high_y = (v_y+v_s+r-y0)/yv
+	}
+	if yv<0.0 {
+		let tmp = low_y
+		low_y = high_y
+		high_y = tmp
+	}
+	// no motion in x, no motion in y, no motion in x or y or both
+	return ((xv==0.0&&v_x<=x0+r&&x0-r<=v_x+v_s)||(low_x<=1.0&&1.0<=high_x) ||
+		(low_x<=0.0&&0.0<=high_x)||(0.0<=low_x&&high_x<=1.0)) &&
+		((yv==0.0&&v_y<=y0+r&&y0-r<=v_y+v_s)||((low_y<=1.0&&1.0<=high_y) ||
+		(low_y<=0.0&&0.0<=high_y)||(0.0<=low_y&&high_y<=1.0))) &&
+		(xv==0.0||yv==0.0||(low_y<=high_x&&high_x<=high_y)||(low_y<=low_x&&low_x<=high_y) ||
+		(low_x<=low_y&&high_y<=high_x))
+}
+
+// `-inf if d < 0.0 else inf` of the originals
+fn if_negative(d: f64) -> f64 {
+	if d<0.0 {
+		return -math.INF
+	}
+	return math.INF
+}
+
+fn put_into_map(voxel_map: RedBlackTree[Vector2D, som.Vector[Motion]], voxel: Vector2D, motion: Motion) {
+	let array = tree_get(voxel_map, voxel)??new_voxel_entry(voxel_map, voxel)
+	som.append(array, motion)
+}
+
+fn new_voxel_entry(voxel_map: RedBlackTree[Vector2D, som.Vector[Motion]], voxel: Vector2D) -> som.Vector[Motion] {
+	let array = som.vector[Motion](0)
+	tree_put(voxel_map, voxel, array)
+	return array
+}
+
+fn recurse(
+	voxel_map: RedBlackTree[Vector2D, som.Vector[Motion]],
+	seen: RedBlackTree[Vector2D, bool],
+	next_voxel: Vector2D,
+	motion: Motion
+) {
+	if !is_in_voxel(next_voxel, motion) {
+		return
+	}
+	if tree_put(seen, next_voxel, true)!=none {
+		return
+	}
+	put_into_map(voxel_map, next_voxel, motion)
+	recurse(voxel_map, seen, minus_2d(next_voxel, horizontal()), motion)
+	recurse(voxel_map, seen, plus_2d(next_voxel, horizontal()), motion)
+	recurse(voxel_map, seen, minus_2d(next_voxel, vertical()), motion)
+	recurse(voxel_map, seen, plus_2d(next_voxel, vertical()), motion)
+	recurse(voxel_map, seen, minus_2d(minus_2d(next_voxel, horizontal()), vertical()), motion)
+	recurse(voxel_map, seen, plus_2d(minus_2d(next_voxel, horizontal()), vertical()), motion)
+	recurse(voxel_map, seen, minus_2d(plus_2d(next_voxel, horizontal()), vertical()), motion)
+	recurse(voxel_map, seen, plus_2d(plus_2d(next_voxel, horizontal()), vertical()), motion)
+}
+
+fn reduce_collision_set(motions: som.Vector[Motion]) -> som.Vector[som.Vector[Motion]] {
+	let voxel_map = red_black_tree[Vector2D, som.Vector[Motion]](compare_to_2d)
+	som.for_each(motions, motion => draw_motion_on_voxel_map(voxel_map, motion))
+	let result = som.vector[som.Vector[Motion]](0)
+	tree_for_each(voxel_map, e => add_if_several(result, e))
+	return result
+}
+
+fn add_if_several(result: som.Vector[som.Vector[Motion]], e: Entry[Vector2D, som.Vector[Motion]]) {
+	if som.size(e.value)>1 {
+		som.append(result, e.value)
+	}
+}
+
+fn voxel_hash(position: Vector3D) -> Vector2D {
+	let x_div = int(position.x/GOOD_VOXEL_SIZE)
+	let y_div = int(position.y/GOOD_VOXEL_SIZE)
+	var x = GOOD_VOXEL_SIZE*f64(x_div)
+	var y = GOOD_VOXEL_SIZE*f64(y_div)
+	if position.x<0.0 {
+		x -= GOOD_VOXEL_SIZE
+	}
+	if position.y<0.0 {
+		y -= GOOD_VOXEL_SIZE
+	}
+	return Vector2D { x: x, y: y }
+}
+
+fn draw_motion_on_voxel_map(voxel_map: RedBlackTree[Vector2D, som.Vector[Motion]], motion: Motion) {
+	let seen = red_black_tree[Vector2D, bool](compare_to_2d)
+	recurse(voxel_map, seen, voxel_hash(motion.pos_one), motion)
+}
+
+// ------------------------------------- Motion -------------------------------------
+
+struct Motion {
+	call_sign: CallSign
+	pos_one: Vector3D
+	pos_two: Vector3D
+}
+
+fn delta(m: Motion) -> Vector3D {
+	return minus_3d(m.pos_two, m.pos_one)
+}
+
+fn find_intersection(m: Motion, other: Motion) -> Vector3D? {
+	let init1 = m.pos_one
+	let init2 = other.pos_one
+	let vec1 = delta(m)
+	let vec2 = delta(other)
+	let radius = PROXIMITY_RADIUS
+	// this test is not geometrical 3-d intersection test, it takes the fact that the aircraft move into account;
+	// so it is more like a 4d test (it assumes that both of the aircraft have a constant speed over the tested
+	// interval)
+	// we thus have two points, each of them moving on its line segment at constant speed; we are looking for
+	// times when the distance between these two points is smaller than r
+	// vec1 is vector of aircraft 1, vec2 is vector of aircraft 2
+	// a = (V2 - V1)^T * (V2 - V1)
+	let a = squared_magnitude(minus_3d(vec2, vec1))
+	if a!=0.0 {
+		// we are first looking for instances of time when the planes are exactly r from each other at least one
+		// plane is moving; if the planes are moving in parallel, they do not have constant speed
+		// if the planes are moving in parallel, then
+		//   if the faster starts behind the slower, we can have 2, 1, or 0 solutions
+		//   if the faster plane starts in front of the slower, we can have 0 or 1 solutions
+		// if the planes are not moving in parallel, then
+		// point P1 = I1 + vV1
+		// point P2 = I2 + vV2
+		//   - looking for v, such that dist(P1,P2) = || P1 - P2 || = r
+		// it follows that || P1 - P2 || = sqrt( < P1-P2, P1-P2 > )
+		//   0 = -r^2 + < P1 - P2, P1 - P2 >
+		//  from properties of dot product
+		//   0 = -r^2 + <I1-I2,I1-I2> + v * 2<I1-I2, V1-V2> + v^2 *<V1-V2,V1-V2>
+		//   so we calculate a, b, c - and solve the quadratic equation
+		//   0 = c + bv + av^2
+		// b = 2 * <I1-I2, V1-V2>
+		let b = 2.0*dot(minus_3d(init1, init2), minus_3d(vec1, vec2))
+		// c = -r^2 + (I2 - I1)^T * (I2 - I1)
+		let c = -radius*radius+squared_magnitude(minus_3d(init2, init1))
+		let discr = b*b-4.0*a*c
+		if discr<0.0 {
+			return none
+		}
+		let v1 = (-b-sqrt(discr))/(2.0*a)
+		let v2 = (-b+sqrt(discr))/(2.0*a)
+		if v1<=v2&&((v1<=1.0&&1.0<=v2)||(v1<=0.0&&0.0<=v2)||(0.0<=v1&&v2<=1.0)) {
+			// Pick a good "time" at which to report the collision.
+			var v = 0.0
+			if v1<=0.0 {
+				// The collision started before this frame. Report it at the start of the frame.
+				v = 0.0
+			} else {
+				// The collision started during this frame. Report it at that moment.
+				v = v1
+			}
+			let result1 = plus_3d(init1, times(vec1, v))
+			let result2 = plus_3d(init2, times(vec2, v))
+			let result = times(plus_3d(result1, result2), 0.5)
+			if result.x>=MIN_X &&
+				result.x<=MAX_X &&
+				result.y>=MIN_Y &&
+				result.y<=MAX_Y &&
+				result.z>=MIN_Z &&
+				result.z<=MAX_Z {
+				return result
+			}
+		}
+		return none
+	}
+	// the planes have the same speeds and are moving in parallel (or they are not moving at all)
+	// they thus have the same distance all the time; we calculate it from the initial point
+	// dist = || i2 - i1 || = sqrt(  ( i2 - i1 )^T * ( i2 - i1 ) )
+	let dist = magnitude(minus_3d(init2, init1))
+	if dist<=radius {
+		return times(plus_3d(init1, init2), 0.5)
+	}
+	return none
+}
+
+// ------------------------------- Aircraft, Simulator -------------------------------
+
+struct Aircraft {
+	call_sign: CallSign
+	position: Vector3D
+}
+
+struct Simulator {
+	aircraft: som.Vector[CallSign]
+}
+
+fn simulator(num_aircraft: int) -> Simulator {
+	let s = Simulator { aircraft: som.vector[CallSign](0) }
+	for i in 0..num_aircraft {
+		som.append(s.aircraft, CallSign { value: i })
+	}
+	return s
+}
+
+fn simulate(s: Simulator, time: f64) -> som.Vector[Aircraft] {
+	let frame = som.vector[Aircraft](0)
+	var i = 0
+	while i<som.size(s.aircraft) {
+		som.append(
+			frame,
+			Aircraft {
+				call_sign: call_sign_at(s, i),
+				position: Vector3D { x: time, y: math.cos(time)*2.0+f64(i)*3.0, z: 10.0 }
+			}
+		)
+		som.append(
+			frame,
+			Aircraft {
+				call_sign: call_sign_at(s, i+1),
+				position: Vector3D { x: time, y: math.sin(time)*2.0+f64(i)*3.0, z: 10.0 }
+			}
+		)
+		i += 2
+	}
+	return frame
+}
+
+fn call_sign_at(s: Simulator, i: int) -> CallSign {
+	if let c = som.at(s.aircraft, i) {
+		return c
+	}
+	print("CD: missing call sign")
+	exit(1)
+}
+
+// the suite's harness (run.py): `iterations` runs of `inner_benchmark_loop(inner)`, each must verify
+fn main() {
+	let a = args()
+	let iterations = if_arg(a, 0, 1)
+	let inner = if_arg(a, 1, 1)
+	for i in 0..iterations {
+		if !inner_benchmark_loop(inner) {
+			print("CD: Benchmark failed with incorrect result")
+			exit(1)
+		}
+	}
+	print("CD: ok")
+}
+
+fn if_arg(a: [str], i: int, default: int) -> int {
+	if len(a)>i {
+		return int(a[i])
+	}
+	return default
+}

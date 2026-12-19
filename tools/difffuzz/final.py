@@ -5,12 +5,13 @@
     final.py run [--out target/final] [--hours 24]          start; ends by itself, on a quiet Mac after about 27 hours
     final.py status [--out target/final]                    active hours and findings so far, also after the end
 
-16 cores: 10 for programs (each 4th also under ASan, UBSan and in the VM of a compiler with ASan, each 4th with
-threads also under ThreadSanitizer), 1 for aliases in parallel code (racefuzz.py), 1 each for decoders, front end and
-`fledge lsp`, and 2 that reduce and replay findings, so that the others go on. Only time in which a fuzzer really ran
+16 cores: 9 for programs (each 4th also under ASan, UBSan and in the VM of a compiler with ASan, each 4th with
+threads also under ThreadSanitizer), 1 for aliases in parallel code (racefuzz.py), 1 each for decoders, front end,
+`fledge lsp` and edits of running programs (hotfuzz.py), and 2 that reduce and replay findings, so that the others go on. Only time in which a fuzzer really ran
 counts (clock.py), for each of the 14 until it has its hours. A process that dies is started again with what is left.
 Every minute OUT/watch.jsonl gets the memory and the disk; below 6 GB (internal disk) or 10 GB (where OUT is) the run
-stops. No benchmarks or other heavy work may run meanwhile; nothing stops the fuzzers for them.
+stops. Benchmarks of the shared job slots stop the fuzzers (quiet.py; OUT/pauses.jsonl) and make the run longer; other
+heavy work should not run meanwhile.
 """
 import argparse
 import glob
@@ -23,12 +24,14 @@ import subprocess
 import sys
 import time
 
+import quiet
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-PROGRAMS, REDUCERS = 10, 2
-KINDS = ["race", "dec", "front", "lsp"]
-TOOL = {"race": "racefuzz.py", "dec": "decfuzz.py", "front": "parsefuzz.py", "lsp": "lspfuzz.py"}
-WHAT = {"diff": "programs", "race": "aliases in parallel code", "dec": "decoder inputs", "front": "front-end inputs", "lsp": "lsp sessions"}
+PROGRAMS, REDUCERS = 9, 2
+KINDS = ["race", "dec", "front", "lsp", "hot"]
+TOOL = {"race": "racefuzz.py", "dec": "decfuzz.py", "front": "parsefuzz.py", "lsp": "lspfuzz.py", "hot": "hotfuzz.py"}
+WHAT = {"diff": "programs", "race": "aliases in parallel code", "dec": "decoder inputs", "front": "front-end inputs", "lsp": "lsp sessions", "hot": "edits of running programs"}
 
 
 def out_of(*cmd):
@@ -197,12 +200,22 @@ def run(a):
     names = ["diff"] + KINDS
     procs = {n: start(n, command(n)) for n in names if left(n, PROGRAMS if n == "diff" else 1) > 0.002}
     reducers = {f"reduce{i}": start(f"reduce{i}", command(f"reduce{i}")) for i in range(REDUCERS)}
+    pauser = start("quiet", [os.path.join(HERE, "quiet.py"), "--root", str(os.getpid()), "--log", os.path.join(a.out, "pauses.jsonl")])
     stop = []
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: stop.append("asked to stop"))
-    last, moved, warned = 0.0, {}, set()
+    last, moved, warned, turn = 0.0, {}, set(), time.time()
     while procs and not stop:
         time.sleep(2)
+        if pauser.poll() is not None:
+            alarm(f"quiet ended (exit {pauser.returncode}), starting again")
+            time.sleep(5)
+            pauser = start("quiet", pauser.args[1:])
+        step, turn = time.time() - turn, time.time()
+        # stopped for a benchmark: not a worker without progress. After a long step too: this process waited for its own
+        # `ps`, which was stopped as well, or the machine slept
+        if quiet.held() or step > 15:
+            moved = {k: (c, t + step) for k, (c, t) in moved.items()}
         for n, p in list(procs.items()):
             if p.poll() is None:
                 continue
@@ -245,6 +258,8 @@ def run(a):
             pass
         while not stop and any(p.poll() is None for p in reducers.values()):  # the last reductions
             time.sleep(1)
+    pauser.terminate()  # lets go on what it stopped
+    pauser.wait()
     for p in list(procs.values()) + list(reducers.values()):
         if p.poll() is None:
             os.killpg(p.pid, signal.SIGTERM)  # groups that this run made

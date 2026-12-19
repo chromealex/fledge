@@ -58,6 +58,7 @@ Names a page does not list are internal. How a module is made: std/README.md.
 | Module | For |
 |---|---|
 | `image` | reading, scaling and writing PNG and JPEG |
+| `inflate` | decompressing gzip, zlib and deflate, in pieces and with a limit |
 | `window` | window, keyboard, mouse, 2D drawing |
 | `audio` | playing and recording |
 | `vector` | vectors and matrices for graphics and games |

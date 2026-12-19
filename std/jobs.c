@@ -27,6 +27,8 @@
 
 char *tn_mark(void);
 void tn_release(char *m);
+void tn_thread_new(void);
+void tn_thread_lost(void);
 void tn_thread_init(void);
 const char *tn_guarded(void (*f)(void *), void *arg);
 
@@ -43,7 +45,6 @@ static struct {
     int64_t next_id, running; // running: the job that runs now, or 0
     int stop_running;         // it was cancelled while it ran
     int started;
-    int counts;               // the scheduler counts as a thread that can go on (tn_thread_init)
 } j = { .lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER, .next_id = 1 };
 
 #ifdef _WIN32
@@ -107,8 +108,6 @@ static void *j_loop(void *u) {
     pthread_sigmask(SIG_BLOCK, &all, 0);
 #endif
     pthread_mutex_lock(&j.lock);
-    j.counts = 1;
-    pthread_cond_broadcast(&j.changed);
     for (;;) {
         if (!j.n) { pthread_cond_wait(&j.changed, &j.lock); continue; }
         int64_t now = j_now();
@@ -160,9 +159,10 @@ int64_t fdg_jobs_add(double after, double every, void *task) {
     x->due = j_now() + (after > 0 ? (int64_t)(after * 1e9) : 0);
     pthread_mutex_lock(&j.lock);
     if (!j.started) {
+        tn_thread_new();
 #ifdef _WIN32
         HANDLE t = CreateThread(0, (size_t)8 << 20, j_loop_win, 0, STACK_SIZE_PARAM_IS_A_RESERVATION, 0);
-        if (!t) { pthread_mutex_unlock(&j.lock); j_free(x); return 0; }
+        if (!t) { tn_thread_lost(); pthread_mutex_unlock(&j.lock); j_free(x); return 0; }
         CloseHandle(t);
 #else
         pthread_t t;
@@ -170,13 +170,11 @@ int64_t fdg_jobs_add(double after, double every, void *task) {
         pthread_attr_init(&at);
         pthread_attr_setstacksize(&at, (size_t)8 << 20);
         pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-        if (pthread_create(&t, &at, j_loop, 0) != 0) { pthread_mutex_unlock(&j.lock); j_free(x); return 0; }
+        if (pthread_create(&t, &at, j_loop, 0) != 0) { tn_thread_lost(); pthread_mutex_unlock(&j.lock); j_free(x); return 0; }
         pthread_attr_destroy(&at);
 #endif
         j.started = 1;
     }
-    // else a caller that waits next for what a job sends would be told of a deadlock
-    while (!j.counts) pthread_cond_wait(&j.changed, &j.lock);
     x->id = j.next_id++;
     if (!j_insert(x)) { pthread_mutex_unlock(&j.lock); j_free(x); return 0; }
     if (j.heap[0] == x) pthread_cond_broadcast(&j.changed); // the scheduler waits for an earlier time now

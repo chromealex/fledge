@@ -34,8 +34,14 @@ pub struct Keep {
     /// literal, and so is every new str key of a map (`tn_map_put_drop`). A text kept by another loop is copied
     /// when it is younger than that loop (`tn_keep_str`), so it never shares a text this loop may free.
     pub reuse: HashSet<usize>,
+    /// loops inside keep loops of `reuse` whose rounds also begin with `tn_side_round` of those (see `inner`)
+    pub inner: HashMap<*const Stmt, Vec<usize>>,
 }
 impl Keep {
+    /// The keep loops around loop `s` that free replaced values at the start of its rounds too
+    pub fn of_round(&self, s: &Stmt) -> &[usize] {
+        self.inner.get(&(s as *const Stmt)).map_or(&[], |v| v.as_slice())
+    }
     pub fn of_loop(&self, s: &Stmt) -> Option<usize> {
         self.loops.get(&(s as *const Stmt)).copied()
     }
@@ -137,8 +143,133 @@ pub fn plan(p: &Prog, facts: &Facts, f: &Func) -> Keep {
             }
         }
     }
-    frees(p, &w, &mut k);
+    let shared = frees(p, &w, &mut k);
+    inner(p, f, &w, &shared, &mut k);
     k
+}
+
+/// What may hold data at a place inside a keep loop and is not older than its round
+enum Holder<'a> {
+    /// a loop: what comes before it in the list is outside
+    Loop(*const Stmt),
+    /// a variable, or a value that a statement around the place still uses
+    Of(&'a Ty),
+    /// a statement that is not looked into
+    Any,
+}
+
+/// A keep loop K frees what its rounds replaced at the start of its next round. A loop L inside K that replaces
+/// values in each round would collect them until then (`for level { for frame { w.grid = [] .. } }`). So the rounds of
+/// L free them too, when nothing can hold such a value there: what L's rounds made or read is gone, data older than
+/// K is as at a round of K, and no variable of K's round around L, and no value that a statement between K and L still
+/// uses (the array of a `for x in`), has a type in which one of the types that K frees can be. Anything that this
+/// does not know counts as holding.
+fn inner(p: &Prog, f: &Func, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
+    // per keep loop: the types it frees; and the loops inside it that replace something
+    let mut frees: HashMap<usize, HashSet<String>> = HashMap::new();
+    let mut want: HashMap<*const Stmt, Vec<usize>> = HashMap::new();
+    for site in w.sites.iter().filter(|s| k.drops.contains_key(&s.stmt)) {
+        let t = k.stores[&site.stmt];
+        let Some((l, _)) = site.place else { continue };
+        let mut s = Shape { p, shared, v: vec![0], at: HashMap::new() };
+        s.node(p.place(l));
+        frees.entry(t).or_default().extend(s.at.into_keys());
+        let after = site.around.iter().skip_while(|l| k.loops.get(*l) != Some(&t)).skip(1);
+        for l in after {
+            let v = want.entry(*l).or_default();
+            if !v.contains(&t) {
+                v.push(t);
+            }
+        }
+    }
+    if want.is_empty() {
+        return;
+    }
+    fn walk<'a>(b: &'a [Stmt], f: &'a Func, at: &mut Vec<Holder<'a>>, see: &mut dyn FnMut(*const Stmt, &[Holder])) {
+        let n = at.len();
+        for s in b {
+            let m = at.len();
+            let of = |v: usize| f.locals.get(v).map_or(Holder::Any, Holder::Of);
+            match &s.k {
+                SK::If(..) => {}
+                SK::While(..) | SK::For(..) | SK::Each(..) => {
+                    // an array that L itself goes through is held by L's own rounds
+                    if let SK::Each(_, _, a, ..) = &s.k {
+                        at.push(Holder::Of(&a.ty));
+                    }
+                    see(s, at);
+                    at.push(Holder::Loop(s));
+                    at.extend(declares(s).into_iter().map(of));
+                }
+                SK::Match(m) => {
+                    at.push(Holder::Of(&m.on.ty));
+                    at.extend(declares(s).into_iter().map(of));
+                }
+                // a block in the middle of a statement
+                SK::Let(..) | SK::Assign(..) | SK::Expr(_) | SK::Assert(_) | SK::Return(_) | SK::Break | SK::Continue | SK::Conc(_) => at.push(Holder::Any),
+            }
+            blocks(s).into_iter().for_each(|b| walk(b, f, at, see));
+            at.truncate(m);
+            if let SK::Let(_, _, _, change, _, e, id) = &s.k {
+                // a text that was made for this variable is no text of older data
+                if *change || !new_text(e) {
+                    at.push(of(*id));
+                }
+            }
+        }
+        at.truncate(n);
+    }
+    let loops: HashMap<*const Stmt, usize> = k.loops.clone();
+    let mut out = HashMap::new();
+    walk(&f.body, f, &mut vec![], &mut |l, at| {
+        let Some(ts) = want.get(&l) else { return };
+        let ok = |t: &usize| {
+            let inside = at.iter().rev().take_while(|h| !matches!(h, Holder::Loop(s) if loops.get(s) == Some(t)));
+            inside.into_iter().all(|h| match h {
+                Holder::Loop(_) => true,
+                Holder::Of(ty) => !holds(p, ty, &frees[t], &mut HashSet::new()),
+                Holder::Any => false,
+            })
+        };
+        let v: Vec<usize> = ts.iter().copied().filter(ok).collect();
+        if !v.is_empty() {
+            out.insert(l, v);
+        }
+    });
+    k.inner = out;
+}
+/// A text that the expression makes, or a literal. `str(x)` of a text is x itself, so only numbers count there.
+fn new_text(e: &Expr) -> bool {
+    e.ty == Ty::Str
+        && match &e.k {
+            EK::Str(_) | EK::Bin(Op::Add, ..) => true,
+            EK::Call(_, _, a, Callee::Builtin(B::Str)) => matches!(a[0].ty, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::Bool),
+            _ => false,
+        }
+}
+/// Can a value of type `t` hold or be one of the types `of` (as Shape::at names them)?
+fn holds(p: &Prog, t: &Ty, of: &HashSet<String>, seen: &mut HashSet<String>) -> bool {
+    match t {
+        Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::Bool | Ty::Void => return false,
+        Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32 => return false,
+        // what is behind these is not known
+        Ty::Ptr | Ty::Fn(..) | Ty::Param(..) | Ty::Handle(..) | Ty::Err => return true,
+        Ty::Str | Ty::Obj | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(..) => {}
+    }
+    let name = format!("{t:?}");
+    if of.contains(&name) {
+        return true;
+    }
+    if !seen.insert(name) {
+        return false;
+    }
+    match t {
+        Ty::Arr(x) => holds(p, x, of, seen),
+        Ty::Map(k, x) => holds(p, k, of, seen) || holds(p, x, of, seen),
+        Ty::Struct(s) => p.structs[*s].tys.iter().any(|x| holds(p, x, of, seen)),
+        Ty::Enum(e, _) => p.enums[*e].variants.iter().any(|v| v.tys.iter().any(|x| holds(p, x, of, seen))),
+        _ => false,
+    }
 }
 
 /// Which stores free the value they replace, and which keep loops reuse that memory (spec/memory.md, "Replaced
@@ -150,7 +281,7 @@ pub fn plan(p: &Prog, facts: &Facts, f: &Func) -> Keep {
 /// store of the function shares; the memory is reused from the next round on. The runtime checks "made since
 /// the loop began" by address (tn_young_in), so values made before, also in an earlier run of the same loop,
 /// are never freed.
-fn frees(p: &Prog, w: &Walk, k: &mut Keep) {
+fn frees(p: &Prog, w: &Walk, k: &mut Keep) -> HashSet<String> {
     let mut shared = HashSet::new();
     for site in w.sites.iter().filter(|s| k.stores.contains_key(&s.stmt) || s.push.is_some_and(|e| k.pushes.contains_key(&e))) {
         aliases(site.value, &mut shared);
@@ -181,12 +312,13 @@ fn frees(p: &Prog, w: &Walk, k: &mut Keep) {
             k.drops.insert(site.stmt, sh);
         }
     }
+    shared
 }
 
 /// Can a store into `p` free the value it replaces?
 fn replaced(prog: &Prog, p: &Expr, op: Option<Op>, text: bool) -> bool {
     let boxed = matches!(&p.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..))) && (prog.is_value(&p.ty) || p.ty.is_128());
-    let heap = boxed || matches!(p.ty, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) && !prog.is_value(&p.ty);
+    let heap = boxed || matches!(p.ty, Ty::Str | Ty::Obj | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) && !prog.is_value(&p.ty);
     heap && !text && match p.k {
         EK::Var(..) => op.is_none() && p.ty != Ty::Str,
         _ => op.is_none() || p.ty == Ty::Str,
@@ -194,7 +326,7 @@ fn replaced(prog: &Prog, p: &Expr, op: Option<Op>, text: bool) -> bool {
 }
 
 /// Adds the types of values read from older data that a stored value holds: such a value then has two places.
-/// Texts are copied (`Keep::reuse`), so they never count.
+/// Texts are copied (`Keep::reuse`) and objects get a reference of their own, so they never count.
 fn aliases(e: &Expr, shared: &mut HashSet<String>) {
     match &e.k {
         EK::Struct(_, v) => v.iter().for_each(|i| aliases(&i.val, shared)),
@@ -203,7 +335,8 @@ fn aliases(e: &Expr, shared: &mut HashSet<String>) {
             aliases(a, shared);
             aliases(b, shared)
         }),
-        _ if e.ty != Ty::Str && !scalar(&e.ty) => {
+        // texts are copied and objects get a reference of their own (tn_keep_obj): neither is shared
+        _ if e.ty != Ty::Str && e.ty != Ty::Obj && !scalar(&e.ty) => {
             shared.insert(format!("{:?}", e.ty));
         }
         _ => {}
@@ -217,6 +350,7 @@ const STRUCT: i32 = 3;
 const MAP: i32 = 4;
 const ENUM: i32 = 5;
 const BOX: i32 = 6;
+const OBJ: i32 = 7;
 
 /// What `tn_drop_in` of the runtime frees of a value of type `t`, and where the pointers in it are: a list of
 /// numbers that starts with 0, then the shape of `t` at index 1; a part of the value refers to its own shape by
@@ -228,6 +362,7 @@ const BOX: i32 = 6;
 /// - enum with values: ENUM, number of variants, index of each variant: size, number of pointer values, offset
 ///   and shape of each
 /// - box of a map value: BOX, size
+/// - objc.id: OBJ (the reference that the loop kept is given back)
 /// Types in `shared` are never freed, nor what they hold.
 pub fn shape(p: &Prog, t: &Ty, shared: &HashSet<String>) -> Vec<i32> {
     let mut s = Shape { p, shared, v: vec![0], at: HashMap::new() };
@@ -257,7 +392,7 @@ impl Shape<'_> {
     /// Is a `t` a pointer to memory that a keep loop may have made?
     fn heap(&self, t: &Ty) -> bool {
         match t {
-            Ty::Str | Ty::Arr(_) | Ty::Map(..) => true,
+            Ty::Str | Ty::Obj | Ty::Arr(_) | Ty::Map(..) => true,
             Ty::Struct(_) => !self.p.is_value(t),
             Ty::Enum(_, 0) => !self.p.is_value(t),
             _ => false,
@@ -285,6 +420,7 @@ impl Shape<'_> {
         self.at.insert(key, i);
         match t {
             Ty::Str => self.v.push(STR),
+            Ty::Obj => self.v.push(OBJ),
             Ty::Arr(x) => {
                 self.v.extend([ARR, self.size(x) as i32, 0]);
                 let c = self.node(x);
@@ -421,7 +557,8 @@ impl<'a> Walk<'a> {
     }
     /// Is a value stored from keep loop `l` safe in the arena below it?
     fn keepable(&self, e: &Expr, l: *const Stmt) -> bool {
-        if scalar(&e.ty) || e.ty == Ty::Str {
+        // a str is copied, an objc.id gets a reference of the older arena (tn_keep_obj)
+        if scalar(&e.ty) || e.ty == Ty::Str || e.ty == Ty::Obj {
             return true;
         }
         match &e.k {

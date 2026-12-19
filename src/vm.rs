@@ -36,6 +36,7 @@ fn kind(t: &Ty) -> u8 {
         Ty::F32 => KF32,
         Ty::Long => KI64,
         Ty::I128 | Ty::U128 => K128,
+        t if t.is_pointer() && cfg!(target_pointer_width = "32") => KU32, // wasm32 (the playground)
         _ => KU64,
     }
 }
@@ -154,7 +155,8 @@ enum I {
     /// statement number u32 of the tree interpreter, and where `break` and `continue` in it go
     St(u32, u32, u32),
     Mark(R),
-    Rel(R),
+    /// frees what a loop round made; true: the next round takes Objective-C objects and gets an autorelease pool
+    Rel(R, bool),
     /// d = a * b + register c, long or int that cannot overflow
     MulAddL(R, R, R, R),
     MulLK(R, R, i32),
@@ -281,7 +283,7 @@ pub(super) fn compile(c: &mut C, i: usize) -> Option<Box<Code>> {
     }
     let mut code = Box::new(b.code);
     code.ins = lower(&code.ops);
-    code.c = CCode { ops: code.ins.as_ptr(), lines: code.lines.as_ptr(), consts: code.consts.as_ptr(), frame: code.frame as u64, tidy: code.tidy as u64, rust: &*code };
+    code.c = CCode { ops: code.ins.as_ptr(), lines: code.lines.as_ptr(), consts: code.consts.as_ptr(), frame: code.frame as u64, tidy: code.tidy as u64 + (code.tidy && c.facts.objc(i)) as u64, rust: &*code };
     if std::env::var_os("FLEDGE_DUMP").is_some() {
         eprintln!("fn {} ({} registers, {} bytes an instruction)", p.funcs[i].name, code.frame, std::mem::size_of::<I>());
         for (k, op) in code.ops.iter().enumerate() {
@@ -928,10 +930,11 @@ impl<'c, 'a> Bc<'c, 'a> {
             }
             SK::While(c, body) => {
                 let clean = self.c.cleans(Some(c), body);
+                let pool = clean && self.c.facts.objc_body(Some(c), body);
                 let mark = self.mark(clean);
                 let j = self.emit(I::J(NONE));
                 let start = self.here();
-                self.release(mark);
+                self.release(mark, pool);
                 self.loops.push(Loop { breaks: vec![], conts: vec![] });
                 self.block(body);
                 let l = self.loops.pop().unwrap();
@@ -943,6 +946,7 @@ impl<'c, 'a> Bc<'c, 'a> {
             }
             SK::For(_, _, from, z, body, id) => {
                 let clean = self.c.cleans(None, body);
+                let pool = clean && self.c.facts.objc_body(None, body);
                 // the loop variable cannot change in the body, so it is the counter
                 let i = *id as R;
                 self.ex(from, Some(i));
@@ -958,7 +962,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                 let mark = self.mark(clean);
                 let skip = self.emit(I::JGe(i, end, NONE));
                 let start = self.here();
-                self.release(mark);
+                self.release(mark, pool);
                 self.loops.push(Loop { breaks: vec![], conts: vec![] });
                 self.block(body);
                 let l = self.loops.pop().unwrap();
@@ -971,6 +975,7 @@ impl<'c, 'a> Bc<'c, 'a> {
             // over value structs: the tree interpreter copies each item
             SK::Each(_, _, a, body, id) if !matches!(&a.ty, Ty::Arr(t) if matches!(**t, Ty::Struct(s) if self.c.p.structs[s].by_value)) => {
                 let clean = self.c.cleans(None, body);
+                let pool = clean && self.c.facts.objc_body(None, body);
                 let k = match &a.ty {
                     Ty::Arr(t) => kind(t),
                     _ => KSTR,
@@ -983,7 +988,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                 let mark = self.mark(clean);
                 let start = self.here();
                 let next = self.emit(I::Next(*id as R, x, i, k, NONE));
-                self.release(mark);
+                self.release(mark, pool);
                 self.loops.push(Loop { breaks: vec![], conts: vec![] });
                 self.block(body);
                 let mut l = self.loops.pop().unwrap();
@@ -1016,9 +1021,9 @@ impl<'c, 'a> Bc<'c, 'a> {
             r
         })
     }
-    fn release(&mut self, mark: Option<R>) {
+    fn release(&mut self, mark: Option<R>, pool: bool) {
         if let Some(r) = mark {
-            self.emit(I::Rel(r));
+            self.emit(I::Rel(r, pool));
         }
     }
     /// After the loop: `break` goes here, `continue` to `cont`.
@@ -1038,7 +1043,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                 self.patch(at, cont);
             }
         }
-        self.release(mark);
+        self.release(mark, false);
     }
 
     fn assign(&mut self, s: &Stmt, l: &Expr, op: Option<Op>, r: &Expr) {
@@ -1476,7 +1481,7 @@ fn lower(ops: &[I]) -> Vec<Ins> {
             I::Ex(a, x) => jmp(o::EX, a, 0, x),
             I::St(x, brk, cont) => Ins { op: o::ST, a: 0, b: cont as u16, c: (cont >> 16) as u16, i: brk as i32, t: x, k: 0 },
             I::Mark(a) => abc(o::MARK, a, 0, 0),
-            I::Rel(a) => abc(o::REL, a, 0, 0),
+            I::Rel(a, pool) => abc(o::REL, a, pool as R, 0),
         })
         .collect();
     // a jump back takes a step when steps are counted (vm_loop.h): opcode + 128 marks it

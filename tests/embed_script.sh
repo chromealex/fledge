@@ -42,6 +42,33 @@ nearest: 1
 first hp: 70'
         [ "$out" = "$want" ] || { echo "FAIL bind (jit $jit)"; diff <(echo "$want") <(echo "$out"); bad=1; }
     done
+else
+    echo "SKIP embed_script bindings from a C header: no clang or no python3"
 fi
+# machine code may start an http server, whose handler is a copy of the function value; threads stay refused
+cat > "$dir/serve.c" <<'C'
+#include <stdio.h>
+#include "fledge.h"
+static const char *src = "use http\nfn serve(word: str) -> int {\n\tif let s = http.start(0, r => http.text(200, word)) {\n"
+    "\t\tif let r = http.get($\"http://127.0.0.1:{s.port}/\") {\n\t\t\tprint($\"{r.status} {r.body}\")\n\t\t}\n\t}\n\treturn 0\n}\n"
+    "fn work(n: int) -> int {\n\treturn n+1\n}\nfn thread() -> int {\n\tlet t = spawn work(1)\n\treturn wait(t)\n}\n";
+int main(void) {
+    char *err = 0;
+    fledge_value v = fledge_none(), word = fledge_str("from the handler");
+    fledge_context *c = fledge_context_new();
+    if (fledge_context_jit(c, 1) || fledge_allow(c, "all", 0)) return 2;
+    fledge_program *p = fledge_context_compile(c, src, &err);
+    if (!p) { puts(err); return 3; }
+    if (fledge_call(p, "serve", &word, 1, &v, &err)) puts(err);
+    if (fledge_call(p, "thread", 0, 0, &v, &err)) puts(err);
+    return 0;
+}
+C
+cc -O2 -I"$root/include" "$dir/serve.c" "$lib" $libs -o "$dir/serve" || { echo "FAIL build serve"; bad=1; }
+out=$(limit 30 "$dir/serve" 2>&1)
+case "$out" in
+"200 from the handler"*'"code":"FDG1027"'*'`spawn` and `parallel` do not run'*) ;;
+*) echo "FAIL server in machine code: $out"; bad=1 ;;
+esac
 [ $bad = 0 ] && echo "embed_script: ok"
 exit $bad

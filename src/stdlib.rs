@@ -30,6 +30,7 @@ pub const MODULES: &[Module] = &[
     module!("html"),
     module!("http"),
     module!("image"),
+    module!("inflate"),
     module!("jobs"),
     module!("js"),
     module!("json"),
@@ -58,6 +59,26 @@ pub const MODULES: &[Module] = &[
     module!("zip"),
 ];
 
+/// Standard modules that cannot work in wasm32, and what they lack there. build.rs and tools/site.py read
+/// this list too.
+pub const WASM_MISSING: &[(&str, &str)] = &[
+    ("audio", "audio devices"),
+    ("crypto", "libsodium"),
+    ("http", "sockets"),
+    ("image", "the vendored stb library"),
+    ("jobs", "threads and signals"),
+    ("llm", "sockets (http)"),
+    ("mail", "sockets (http)"),
+    ("postgres", "sockets and libpq"),
+    ("process", "processes and signals"),
+    ("sqlite", "libsqlite3"),
+    ("terminal", "a terminal (termios)"),
+    ("vk", "a Vulkan driver"),
+    ("websocket", "sockets"),
+    ("window", "windows and a GPU"),
+    ("zip", "libz and libzip"),
+];
+
 /// JavaScript of standard modules for `--target wasm32-browser` (spec/interop.md): `link "NAME.js"` in std/NAME.fdg.
 pub const STD_JS: &[(&str, &str)] = &[("js", include_str!("../std/js.js")), ("webgl", include_str!("../std/webgl.js")), ("webgpu", include_str!("../std/webgpu.js"))];
 
@@ -73,8 +94,10 @@ macro_rules! topic {
 
 /// Topic pages of the language for `fledge spec NAME`, spec/NAME.md.
 pub const TOPICS: &[(&str, &str)] = &[
+    topic!("agents"),
     topic!("bind"),
     topic!("codes"),
+    topic!("compatibility"),
     topic!("concurrency"),
     topic!("conditional"),
     topic!("contracts"),
@@ -87,8 +110,10 @@ pub const TOPICS: &[(&str, &str)] = &[
     topic!("generics"),
     topic!("globals"),
     topic!("hot"),
+    topic!("lint"),
     topic!("interfaces"),
     topic!("interop"),
+    topic!("licenses"),
     topic!("memory"),
     topic!("mobile"),
     topic!("numbers"),
@@ -101,6 +126,25 @@ pub const TOPICS: &[(&str, &str)] = &[
     topic!("values"),
     topic!("wasm"),
 ];
+
+/// `fledge spec from-LANG`: moving to Fledge from another language (spec/from/*.md). The first name is the one listed.
+pub const FROM: &[(&[&str], &str)] = &[
+    (&["python", "py"], include_str!("../spec/from/python.md")),
+    (&["js", "javascript", "ts", "typescript"], include_str!("../spec/from/javascript.md")),
+    (&["rust", "rs"], include_str!("../spec/from/rust.md")),
+    (&["go", "golang"], include_str!("../spec/from/go.md")),
+    (&["csharp", "cs", "c#"], include_str!("../spec/from/csharp.md")),
+    (&["java", "kotlin", "kt"], include_str!("../spec/from/java.md")),
+    (&["c", "cpp", "c++"], include_str!("../spec/from/c.md")),
+    (&["lua"], include_str!("../spec/from/lua.md")),
+    (&["php"], include_str!("../spec/from/php.md")),
+    (&["swift"], include_str!("../spec/from/swift.md")),
+    (&["ruby", "rb"], include_str!("../spec/from/ruby.md")),
+];
+pub fn from_page(lang: &str) -> Option<&'static str> {
+    let l = lang.to_ascii_lowercase();
+    FROM.iter().find(|f| f.0.contains(&l.as_str())).map(|f| f.1)
+}
 
 /// The page `fledge spec NAME` prints: a topic, a standard module, or the entry of an error code (`FDG1003`).
 pub fn page(name: &str) -> Option<String> {

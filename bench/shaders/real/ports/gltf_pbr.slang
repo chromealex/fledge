@@ -74,7 +74,7 @@ float3 diffuseLight(float3 n) {
 }
 
 float3 iblRadianceGGX(float3 n, float3 v, float roughness) {
-    let lod = roughness * float(p.mipCount - 1);
+    let lod = roughness * (p.mipCount - 1);
     let r = normalize(reflect(-v, n));
     if (p.useUniformEnv == 1) {
         return p.uniformEnvColor * p.envIntensity;
@@ -134,8 +134,8 @@ float4 gltf_pbr(float2 uv: TEXCOORD0): SV_Target {
     let roughness = saturate(mr.r);
     let metallic = saturate(mr.g);
     let alpha = roughness * roughness;
-    let f0 = float3(0.04);
-    let f90 = float3(1.0);
+    float3 f0 = 0.04;
+    float3 f90 = 1.0;
     let v = normalize(p.camera - position);
     let n = normalize(normals.Sample(smp, uv).xyz);
     let nDotV = clampedDot(n, v);
@@ -152,16 +152,18 @@ float4 gltf_pbr(float2 uv: TEXCOORD0): SV_Target {
         let light = lights[i];
         let toLight = light.type != LightType.Directional ? light.position - position : -light.direction;
         let l = normalize(toLight);
-        let hLen = length(l + v);
-        let h = hLen > 1e-5 ? (l + v) / hLen : n;
+        var h = l + v;
+        let hLen = length(h);
+        h = select(hLen > 1e-5, h / hLen, n);
         let nDotL = clampedDot(n, l);
         let nDotH = clampedDot(n, h);
         let vDotH = clampedDot(v, h);
         let dielectricFresnel = fSchlick(f0, f90, vDotH);
-        let metalFresnel = fSchlick(base, float3(1.0), vDotH);
+        let metalFresnel = fSchlick(base, 1.0, vDotH);
+        let lDiffuse = lightIntensity(light, toLight) * nDotL * (base / PI);
+        // computed again, as the renderer does
         let intensity = lightIntensity(light, toLight);
-        let lDiffuse = intensity * nDotL * (base / PI);
-        let lSpecular = intensity * nDotL * vGGX(nDotL, nDotV, alpha) * dGGX(nDotH, alpha);
+        let lSpecular = intensity * nDotL * (vGGX(nDotL, nDotV, alpha) * dGGX(nDotH, alpha));
         let lDielectric = lerp(lDiffuse, lSpecular, dielectricFresnel);
         color += lerp(lDielectric, metalFresnel * lSpecular, metallic);
     }

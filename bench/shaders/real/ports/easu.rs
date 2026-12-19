@@ -51,8 +51,8 @@ impl Quad {
 
 // accumulates one tap: off is from the resolve position to the tap
 fn tap(acc: &mut Vec4, off: Vec2, dir: Vec2, len: Vec2, lob: f32, clp: f32, c: Vec3) {
-    let v = Vec2::new(off.dot(dir), off.dot(dir.perp())) * len;
-    let d2 = v.dot(v).min(clp);
+    let v = Vec2::new(off.x * dir.x + off.y * dir.y, off.x * -dir.y + off.y * dir.x) * len;
+    let d2 = (v.x * v.x + v.y * v.y).min(clp);
     let wb = 2.0 / 5.0 * d2 - 1.0;
     let wa = lob * d2 - 1.0;
     let wb = 25.0 / 16.0 * (wb * wb) - (25.0 / 16.0 - 1.0);
@@ -67,7 +67,8 @@ fn edge(acc: &mut Vec3, w: f32, la: f32, lb: f32, lc: f32, ld: f32, le: f32) {
     let len_x = (dir_x.abs() * rcp_lo((ld - lc).abs().max((lc - lb).abs()))).clamp(0.0, 1.0);
     let dir_y = le - la;
     let len_y = (dir_y.abs() * rcp_lo((le - lc).abs().max((lc - la).abs()))).clamp(0.0, 1.0);
-    *acc += Vec3::new(dir_x, dir_y, len_x * len_x + len_y * len_y) * w;
+    *acc += Vec3::new(dir_x, dir_y, len_x * len_x) * w;
+    acc.z += len_y * len_y * w;
 }
 
 fn easu_filter(src: &Image2d, smp: Sampler, ip: UVec2, c: &Consts) -> Vec3 {
@@ -94,18 +95,16 @@ fn easu_filter(src: &Image2d, smp: Sampler, ip: UVec2, c: &Consts) -> Vec3 {
     edge(&mut e, (1.0 - pp.x) * pp.y, fl, il, jl, kl, nl);
     edge(&mut e, pp.x * pp.y, gl, jl, kl, ll, ol);
     let mut dir = e.xy();
-    let mut dir_r = dir.dot(dir);
+    let mut dir_r = dir.x * dir.x + dir.y * dir.y;
     let zro = dir_r < 1.0 / 32768.0;
     dir_r = rsq_lo(dir_r);
-    if zro {
-        dir_r = 1.0;
-        dir.x = 1.0;
-    }
+    dir_r = if zro { 1.0 } else { dir_r };
+    dir.x = if zro { 1.0 } else { dir.x };
     dir *= dir_r;
     let len = e.z * 0.5;
     let len = len * len;
-    let stretch = dir.dot(dir) * rcp_lo(dir.x.abs().max(dir.y.abs()));
-    let len2 = Vec2::new(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len);
+    let stretch = (dir.x * dir.x + dir.y * dir.y) * rcp_lo(dir.x.abs().max(dir.y.abs()));
+    let len2 = Vec2::new(1.0 + (stretch - 1.0) * len, 1.0 + -0.5 * len);
     let lob = 0.5 + (1.0 / 4.0 - 0.04 - 0.5) * len;
     let clp = rcp_lo(lob);
     // the 4 nearest taps clamp the result

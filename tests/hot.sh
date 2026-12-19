@@ -26,7 +26,16 @@ keeps: 2 {"ok":false,"restart":{"what":"fn","name":"keep","why":"now stores into
 v2: 0
 run: 307010
 twice: 42
-run again: 200004'
+run again: 200004
+module only: 1
+own is_nan: 0
+own is_nan: 42
+no module: 0
+still own: 42
+no is_nan: 0
+gone: {"ok":false,"errors":[{"code":"FDG0005","message":"there is no function `is_nan`"}]}
+reloads: 3024, then {"ok":false,"restart":{"what":"program","name":"","why":"no room for more new functions in this run; it goes on with the code it has: start it again to take the change"}}
+runs on: 1034'
     [ "$out" = "$want" ] || { fail "embedded reload:"; diff <(echo "$want") <(echo "$out"); }
 else
     fail "build tests/hot/host.c"
@@ -55,8 +64,10 @@ logged() { # waits up to 10 s for line $2 of the log to contain $1
 for mode in jit interpret; do
     flag=; [ $mode = interpret ] && flag=--interpret
     rm -f stop state out err
+    # two files with functions of one name: each stays itself
+    printf 'fn step(t: long) -> long {\n\treturn t\n}\n' > same.fdg
     printf 'fn step(t: long) -> long {\n\treturn t + 1\n}\n' > lib.fdg
-    printf 'use time\nuse lib\n\nstruct S {\n\ta: int\n}\n\nfn main() {\n\tvar total: long = 0\n\tvar rounds = 0\n\tlet s = S { a: 0 }\n\twhile !file_exists("stop") {\n\t\ttotal = lib.step(total)\n\t\trounds += 1\n\t\ts.a += 1\n\t\twrite_file("state", $"{rounds} {total}")\n\t\ttime.sleep(5)\n\t}\n\tprint($"done {s.a}")\n}\n' > w.fdg
+    printf 'use time\nuse lib\nuse same\n\nstruct S {\n\ta: int\n}\n\nfn main() {\n\tvar total: long = 0\n\tvar rounds = 0\n\tlet s = S { a: 0 }\n\twhile !file_exists("stop") {\n\t\ttotal = same.step(lib.step(total))\n\t\trounds += 1\n\t\ts.a += 1\n\t\twrite_file("state", $"{rounds} {total}")\n\t\ttime.sleep(5)\n\t}\n\tprint($"done {s.a}")\n}\n' > w.fdg
     "$fledge" watch --hot $flag w.fdg > out 2> err &
     watcher=$!
     until_ '[ "$r" -ge 3 ]' || continue
@@ -77,13 +88,134 @@ for mode in jit interpret; do
     sed 's/S { a: 0 }/S { a: 0, b: 1 }/; s/^struct S {$/struct S {\
 	b: int/' w.fdg > w2 && mv w2 w.fdg
     logged '{"hot":"restart","reason":{"what":"struct","name":"S"' 4
-    logged '{"watch":"run","exit":75,"files":2}' 5
+    logged '{"watch":"run","exit":75,"files":3}' 5
     until_ '[ $((t % 1000000)) = 0 ] && [ "$r" -ge 1 ]'
     touch stop
-    logged '{"watch":"run","exit":0,"files":2}' 6
+    logged '{"watch":"run","exit":0,"files":3}' 6
     [ "$(head -c 5 out)" = "done " ] || fail "$mode: output $(cat out)"
     kill $watcher 2>/dev/null
     wait $watcher 2>/dev/null
     watcher=
+    # generic functions and structs with the same names in two files: an edit of one reaches all its copies,
+    # also the one that the running loop itself calls, whose name has a space
+    rm -f state out err stop
+    printf 'struct P {\n\tx: int\n}\n\nfn pick[T](v: T, k: int) -> int {\n\treturn k + 1\n}\n' > same.fdg
+    printf 'struct P {\n\ty: int\n}\n\nfn pick[T](v: T, k: int) -> int {\n\treturn k * 10\n}\n' > lib.fdg
+    printf 'use time\nuse lib\nuse same\n\nfn round() -> int {\n\tlet fs: [fn(int) -> int] = [x => x + 100, x => x + 200]\n\tlet a = fs[0]\n\tlet b = fs[1]\n\treturn lib.pick(same.P { x: 1 }, 1) * lib.pick(lib.P { y: 1 }, 1) + same.pick(lib.P { y: 1 }, 1) + a(0) * b(0)\n}\n\nfn main() {\n\tvar rounds = 0\n\twhile !file_exists("stop") {\n\t\trounds += 1\n\t\tlet m: {str: int} = {}\n\t\twrite_file("state", $"{rounds} {round() + lib.pick(m, 1) * 1000000}")\n\t\ttime.sleep(5)\n\t}\n}\n' > w.fdg
+    "$fledge" watch --hot $flag w.fdg > out 2> err &
+    watcher=$!
+    if until_ '[ "$t" = 10020102 ]'; then
+        sed 's/10/30/' lib.fdg > l2 && mv l2 lib.fdg
+        until_ '[ "$t" = 30020902 ]'
+        sed 's/k + 1/k + 2/' same.fdg > l2 && mv l2 same.fdg
+        until_ '[ "$t" = 30020903 ]'
+        sed 's/x + 100/x + 300/' w.fdg > l2 && mv l2 w.fdg
+        until_ '[ "$t" = 30060903 ]'
+        grep -q '"hot":"reloaded"' err && ! grep -q 'restart\|rejected' err || fail "$mode: same names: $(cat err)"
+    fi
+    touch stop
+    logged '"exit":0' 4
+    kill $watcher 2>/dev/null
+    wait $watcher 2>/dev/null
+    watcher=
+    # a change is taken whenever the file was saved: while the program is compiled for the first time or by a reload,
+    # with the size and time of the old file, or under another name. The many functions make compiling take a while.
+    python3 - <<'PY' > big.fdg
+for i in range(4000):
+    print(f"fn f{i}(a: int) -> int {{\n\tlet b = map(range(0, a%5), i => i*{i%90})\n\treturn int(sum(b))+{i%90}\n}}\n")
+print("fn all(a: int) -> int { return " + "+".join(f"f{i}(a)" for i in range(0, 4000, 40)) + " }")
+PY
+    printf 'use time\nuse big\nuse part\n\nfn main() {\n\tvar rounds = 0\n\tlet a = big.all(0)\n\twhile !file_exists("stop") {\n\t\trounds += 1\n\t\twrite_file("state", $"{rounds} {part.step()+a-a}")\n\t\ttime.sleep(5)\n\t}\n}\n' > w.fdg
+    part() { printf 'fn step() -> int {\n\treturn %s\n}\n' "$1"; }
+    for wait in 0.02 0.1 0.2 0.4; do
+        rm -f state out err stop
+        part 1 > part.fdg
+        "$fledge" run --hot $flag w.fdg > out 2> err &
+        watcher=$!
+        sleep $wait
+        part 2 > part.fdg
+        until_ '[ "$t" = 2 ]' || fail "$mode: a change $wait s after the start is lost: $(cat err)"
+        touch stop
+        wait $watcher
+        watcher=
+    done
+    rm -f state out err stop
+    part 1 > part.fdg
+    "$fledge" run --hot $flag w.fdg > out 2> err &
+    watcher=$!
+    until_ '[ "$t" = 1 ]'
+    for wait in 0.05 0.15 0.3; do
+        part 3 > part.fdg
+        sleep $wait
+        part 4 > part.fdg
+        until_ '[ "$t" = 4 ]' || fail "$mode: a change $wait s after another one is lost: $(cat err)"
+    done
+    cp -p part.fdg before
+    part 5 > part.fdg
+    touch -r before part.fdg
+    until_ '[ "$t" = 5 ]' || fail "$mode: a change with the size and time of the old file is lost: $(cat err)"
+    part 6 > new
+    touch -r before new
+    mv new part.fdg
+    until_ '[ "$t" = 6 ]' || fail "$mode: a file that took the place of the old one is not seen: $(cat err)"
+    # a file that an editor empties, or writes in two parts, is taken when it is whole: no error, no restart
+    lines=$(wc -l < err)
+    : > part.fdg
+    sleep 0.3
+    part 7 > part.fdg
+    until_ '[ "$t" = 7 ]'
+    cp w.fdg whole
+    : > w.fdg
+    sleep 0.3
+    sed 's/a-a/a-a+1/' whole > w.fdg
+    sleep 0.5
+    part 8 > part.fdg
+    until_ '[ "$t" = 8 ] || [ "$t" = 9 ]'
+    cp whole w.fdg
+    sed -n "$((lines + 1)),\$p" err | grep -q '"restart"\|"rejected"' && fail "$mode: a half-written file was taken: $(cat err)"
+    mv part.fdg away
+    sleep 0.3
+    part 10 > part.fdg
+    until_ '[ "$t" = 10 ]' || fail "$mode: a file that was gone for a moment is not seen: $(cat err)"
+    grep -q '"rejected"' err && fail "$mode: a file that was gone for a moment counts as missing: $(cat err)"
+    touch stop
+    wait $watcher
+    watcher=
+    # fledge watch --hot: a fix saved while the program with the error is still compiled starts a new run
+    printf 'use big\n\nfn main() {\n\tprint(nosuch)\n\tprint(big.all(0))\n}\n' > e.fdg
+    "$fledge" watch --hot $flag e.fdg > out 2> err &
+    watcher=$!
+    sleep 0.15
+    sed 's/nosuch/"fixed"/' e.fdg > e2 && mv e2 e.fdg
+    for _ in $(seq 100); do grep -q fixed out && break; sleep 0.1; done
+    grep -q '^fixed' out || fail "$mode: a fix saved while an error is compiled is lost: $(cat out err)"
+    kill $watcher 2>/dev/null
+    wait $watcher 2>/dev/null
+    watcher=
+    # no room left: the program goes on with the code it has, and says so at every change that does not fit
+    for room in 2,256 4096,2; do
+        [ $mode = interpret ] && [ $room = 4096,2 ] && continue # reloads are limited for machine code only
+        rm -f state out err stop
+        printf 'use time\n\nfn step() -> int {\n\tlet f: fn(int) -> int = x => x + 0\n\treturn f(0)\n}\n\nfn main() {\n\tvar rounds = 0\n\twhile !file_exists("stop") {\n\t\trounds += 1\n\t\twrite_file("state", $"{rounds} {step()}")\n\t\ttime.sleep(5)\n\t}\n}\n' > w.fdg
+        FLEDGE_HOT_ROOM=$room "$fledge" watch --hot $flag w.fdg > out 2> err &
+        watcher=$!
+        until_ '[ "$t" = 0 ]'
+        for n in 1 2; do
+            sed "s/x + .*/x + $n/" w.fdg > w2 && mv w2 w.fdg
+            until_ "[ \"\$t\" = $n ]"
+        done
+        for n in 3 4; do
+            sed "s/x + .*/x + $n/" w.fdg > w2 && mv w2 w.fdg
+            logged '{"hot":"full","reason":{"what":"program","name":"","why":"no room for more new ' $n
+            r0=$r
+            until_ "[ \$r -gt $((r0 + 3)) ]"
+            [ "$t" = 2 ] || fail "$mode, room $room: step gives $t after the room was used up"
+        done
+        touch stop
+        logged '"exit":0' 5
+        kill $watcher 2>/dev/null
+        wait $watcher 2>/dev/null
+        watcher=
+    done
 done
 exit $bad

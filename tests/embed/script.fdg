@@ -192,3 +192,58 @@ fn hog(n: int) -> int {
 	}
 	return len(xs)
 }
+
+// large arrays and maps in loops that wait in the middle
+fn fresh_rows() -> [[str]] {
+	return [["first"], []]
+}
+
+fn rounds(n: int) -> int {
+	var sum = 0
+	for r in 0..3 {
+		let a = fresh_rows()[r%2]
+		let m: {str: int} = [{"z": 0}, {}][r%2]
+		for i in 0..1000 {
+			push(a, "item "+str(i+n))
+			m["k"+str(i%20)] = i
+			if i==700 {
+				wait(1)
+			}
+		}
+		if a[len(a)-1]=="item "+str(999+n) {
+			sum += len(a)+len(m)
+		}
+	}
+	return sum
+}
+
+fn grown(n: int) -> str {
+	var s = ""
+	for i in 0..400 { s += "part "+str(n+i) }
+	return s
+}
+
+// long texts made before the wait and kept after it, also when another thread goes on with the loop
+fn texts(n: int) -> int {
+	var all: [str] = []
+	for r in 0..3 {
+		let a = grown(n+r)
+		var s = ""
+		for i in 0..4 {
+			s += grown(n+r+i)
+			if i==1 { wait(1) }
+			push(all, s)
+		}
+		push(all, a)
+	}
+	var good = 0
+	for r in 0..3 {
+		var s = ""
+		for i in 0..4 {
+			s += grown(n+r+i)
+			if all[r*5+i]==s { good += 1 }
+		}
+		if all[r*5+4]==grown(n+r) { good += 1 }
+	}
+	return good
+}

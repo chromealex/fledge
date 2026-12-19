@@ -109,6 +109,19 @@ fn describe(p: &mut Prog) {
     }
 }
 
+/// Parallel code, inline functions and copied structs look different after the passes of `prepare`: `certain` must see
+/// what `run` sees, else it misses what they change and refuses correct programs.
+pub fn lowers(p: &Prog) -> bool {
+    p.structs.iter().any(|s| s.by_value)
+        || crate::modules::parallel(p.funcs.iter().collect(), p.funcs.len() >= 1000, |f| {
+            let mut any = false;
+            each_stmt(&f.body, &mut |s| any |= matches!(s.k, SK::Conc(_)));
+            each_expr(&f.body, &mut |e| any |= matches!(e.k, EK::Closure(LAMBDA, _) | EK::Call(_, _, _, Callee::Builtin(B::Conc))));
+            any
+        })
+        .contains(&true)
+}
+
 pub fn lower(p: &mut Prog) {
     describe(p);
     // which functions have anything to lower, and whether there is a `spawn`; on all cores for a large program
@@ -219,7 +232,7 @@ fn let_(id: usize, e: Expr, mutable: bool) -> Stmt {
 }
 /// A value that holds no memory of a thread: copied as its bytes, and kept by a part as it is.
 fn bits(t: &Ty) -> bool {
-    !matches!(t, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Fn(..))
+    !matches!(t, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Fn(..) | Ty::Obj)
 }
 
 /// Bytes of `t` in compiled code, where value structs and enums are in place (spec/values.md; values::decide
@@ -299,6 +312,7 @@ impl<'a> Desc<'a> {
                 let all: Vec<String> = vs.iter().map(|(z, tys, off)| if tys.is_empty() { "0 0".into() } else { self.fields(*z, tys, off) }).collect();
                 format!("e {} {}", vs.len(), all.join(" "))
             }
+            Ty::Obj => "q".into(), // the same object, with a reference of the other thread
             Ty::Fn(..) if self.fns => "f".into(),
             Ty::Handle(..) | Ty::Ptr | Ty::Fn(..) => "h".into(),
             _ => format!("n {}", t.size()),
@@ -906,35 +920,57 @@ fn root(e: &Expr) -> Option<usize> {
 }
 
 /// Puts `unlock` before each way out of a lock block: `return` (its value first held in a local made by
-/// `hold`), and `break` and `continue` of loops outside of it.
+/// `hold`), also the one that `?` makes inside an expression, and `break` and `continue` of loops outside of it.
 fn leave(b: &mut Vec<Stmt>, depth: usize, unlock: &dyn Fn() -> Stmt, hold: &mut dyn FnMut(Expr) -> (Stmt, Expr)) {
-    for s in std::mem::take(b) {
+    for mut s in std::mem::take(b) {
         let sp = s.sp;
+        match &mut s.k {
+            SK::Let(.., e, _) | SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) => leave_expr(e, depth, unlock, hold),
+            SK::Assign(l, _, r) => {
+                leave_expr(l, depth, unlock, hold);
+                leave_expr(r, depth, unlock, hold);
+            }
+            SK::If(c, x, y) => {
+                leave_expr(c, depth, unlock, hold);
+                leave(x, depth, unlock, hold);
+                leave(y, depth, unlock, hold);
+            }
+            SK::While(c, x) | SK::Each(_, _, c, x, _) => {
+                leave_expr(c, depth, unlock, hold);
+                leave(x, depth + 1, unlock, hold);
+            }
+            SK::For(_, _, i, n, x, _) => {
+                leave_expr(i, depth, unlock, hold);
+                leave_expr(n, depth, unlock, hold);
+                leave(x, depth + 1, unlock, hold);
+            }
+            SK::Match(m) => leave_match(m, depth, unlock, hold),
+            SK::Conc(_) | SK::Return(None) | SK::Break | SK::Continue => {}
+        }
         match s.k {
             SK::Return(Some(e)) => {
                 let (h, v) = hold(e);
                 b.extend([h, unlock(), stmt(SK::Return(Some(v)), sp)]);
             }
-            SK::Return(None) => b.extend([unlock(), stmt(SK::Return(None), sp)]),
+            SK::Return(None) => b.extend([unlock(), s]),
             SK::Break | SK::Continue if depth == 0 => b.extend([unlock(), s]),
-            mut k => {
-                match &mut k {
-                    SK::If(_, x, y) => {
-                        leave(x, depth, unlock, hold);
-                        leave(y, depth, unlock, hold);
-                    }
-                    SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => leave(x, depth + 1, unlock, hold),
-                    SK::Match(m) => m.arms.iter_mut().for_each(|a| leave(&mut a.body, depth, unlock, hold)),
-                    SK::Let(.., e, _) | SK::Assign(_, _, e) | SK::Expr(e) => {
-                        if let EK::Match(m) = &mut e.k {
-                            m.arms.iter_mut().for_each(|a| leave(&mut a.body, depth, unlock, hold));
-                        }
-                    }
-                    _ => {}
-                }
-                b.push(stmt(k, sp));
-            }
+            _ => b.push(s),
         }
+    }
+}
+fn leave_match(m: &mut Match, depth: usize, unlock: &dyn Fn() -> Stmt, hold: &mut dyn FnMut(Expr) -> (Stmt, Expr)) {
+    leave_expr(&mut m.on, depth, unlock, hold);
+    for a in &mut m.arms {
+        leave(&mut a.body, depth, unlock, hold);
+        if let Some(v) = &mut a.value {
+            leave_expr(v, depth, unlock, hold);
+        }
+    }
+}
+fn leave_expr(e: &mut Expr, depth: usize, unlock: &dyn Fn() -> Stmt, hold: &mut dyn FnMut(Expr) -> (Stmt, Expr)) {
+    match &mut e.k {
+        EK::Match(m) => leave_match(m, depth, unlock, hold),
+        _ => kids(e).into_iter().for_each(|x| leave_expr(x, depth, unlock, hold)),
     }
 }
 

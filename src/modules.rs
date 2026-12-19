@@ -42,6 +42,8 @@ pub struct File {
     /// `allow` lines at its top: the list after `allow`, and where that list is
     allow: Vec<(String, Span)>,
 }
+/// The name of `main` of a file that is not the main file.
+pub const OTHER_MAIN: &str = "other main";
 /// The function that `objc.sel("literal")` calls: a name no program can write.
 pub const SEL_LITERAL: &str = "objc sel literal";
 
@@ -151,7 +153,7 @@ fn is_name(s: &str) -> bool {
     s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') && !KEYWORDS.contains(&s)
 }
 fn is_path(s: &str) -> bool {
-    s.split('/').all(|p| p.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') && p.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')))
+    s.split('/').all(|p| !(cfg!(windows) && crate::pkg::is_device(p)) && p.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') && p.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')))
 }
 fn last(path: &str) -> &str {
     path.rsplit('/').next().unwrap()
@@ -344,6 +346,13 @@ impl Files {
             None => self.local(path),
         }
     }
+    /// Where the files should be that a `use` did not find.
+    pub fn absent(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.all.iter().flat_map(|f| &f.uses).filter(|u| u.file.is_none()).map(|u| self.shown(&u.path)).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
     fn local(&self, path: &str) -> String {
         let p = match path.strip_prefix('@').and_then(|p| p.split_once('/')) {
             Some((id, sub)) => match self.pkgs.as_ref().and_then(|k| k.pkgs.get(id)) {
@@ -374,7 +383,7 @@ impl Files {
             // a file that is missing there is missing: the program's file of that path is none of the package
             return self.dep(owner, p).unwrap_or_else(|| if crate::stdlib::get(p).is_some() { p.to_string() } else { format!("@{id}/{p}") });
         }
-        if Path::new(&self.local(p)).is_file() {
+        if self.is_file(&self.local(p)) {
             return if crate::stdlib::get(p).is_some() { format!("./{p}") } else { p.to_string() };
         }
         self.dep(None, p).unwrap_or_else(|| p.to_string())
@@ -405,11 +414,15 @@ impl Files {
             None => std::fs::read_to_string(f),
         }
     }
+    /// A file on disk, or one whose text was given (the playground has no disk).
+    fn is_file(&self, shown: &str) -> bool {
+        self.changed.contains_key(shown) || Path::new(shown).is_file()
+    }
     fn exists(&self, path: &str) -> bool {
         if owner(path).is_some() {
             return Path::new(&self.local(path)).is_file();
         }
-        is_path(path) && (Path::new(&self.local(path)).is_file() || crate::stdlib::get(path).is_some())
+        is_path(path) && (self.is_file(&self.local(path)) || crate::stdlib::get(path).is_some())
     }
 
     fn add(&mut self, path: String, shown: String, text: String, mut h: Head) {
@@ -651,6 +664,16 @@ impl Files {
         let (list, bits) = k.caps.get(id).cloned().unwrap_or_default();
         Some((id.to_string(), k.pkgs.get(id).map_or(id, |p| p.1.as_str()).to_string(), list, bits))
     }
+    /// What certainly goes wrong when `prog`, made from these files, runs: indexes that are always out of range
+    /// (src/bounds.rs), or else a contract clause that always fails (src/refute.rs).
+    /// Loops that go past the end in their last round (FDG2006) go to the warnings.
+    pub fn certain(&mut self, prog: &Prog) -> Vec<Diag> {
+        let home = |s: Span| Some(&self.all[self.at(s.s)]).filter(|f| !f.std).map(|f| f.line);
+        let (errs, warns) = crate::bounds::out_of_range(prog, &home);
+        let errs = if errs.is_empty() && self.contracts != 0 { crate::refute::refute(prog, &|s| home(s).is_some()).into_iter().collect() } else { errs };
+        self.warns.extend(warns);
+        errs
+    }
     /// Number of the file that has this place.
     pub fn at(&self, offset: usize) -> usize {
         self.all.partition_point(|f| f.base <= offset) - 1
@@ -662,11 +685,11 @@ impl Files {
         }
         self.all.iter().map(|f| format!("{} {}\n", f.line, crate::diag::esc(&f.shown))).collect()
     }
-    fn tokens(&self, f: &File) -> Result<Vec<Tok>, Diag> {
+    pub(crate) fn tokens(&self, f: &File) -> Result<Vec<Tok>, Diag> {
         lexer::lex_from(&self.src[..f.end], f.head.0, f.head.1)
     }
 
-    fn parse(&self, f: &File) -> (Prog, Vec<Diag>, bool) {
+    pub(crate) fn parse(&self, f: &File) -> (Prog, Vec<Diag>, bool) {
         let mut errs = f.errs.clone();
         let mut t = match self.tokens(f) {
             Ok(t) => t,
@@ -703,7 +726,7 @@ impl Files {
     pub fn checked(&mut self) -> Result<Prog, Vec<Diag>> {
         let mut prog = self.check_all()?;
         // the errors of `@export` and `@c` (src/export.rs) depend on which structs are values
-        if !self.gpu && prog.attrs.iter().any(|a| a.name == "export" || a.name == "c") {
+        if !self.gpu && (prog.attrs.iter().any(|a| a.name == "export" || a.name == "c") || crate::conc::lowers(&prog)) {
             return self.prepare(prog);
         }
         self.other_mains(&mut prog);
@@ -728,6 +751,9 @@ impl Files {
             return Err(errs);
         }
         self.other_mains(&mut prog);
+        let home = |(i, f): (usize, &File)| if i == 0 { "".into() } else if f.std { format!("std:{}", f.path).into() } else { f.path.as_str().into() };
+        let paths: Vec<std::sync::Arc<str>> = self.all.iter().enumerate().map(home).collect();
+        prog.homes = prog.funcs.iter().map(|f| paths[self.at(f.sp.s)].clone()).collect();
         Ok(prog)
     }
     /// `main` of a file other than the main file is an ordinary function. After conc::lower, which makes every
@@ -735,7 +761,7 @@ impl Files {
     fn other_mains(&self, prog: &mut Prog) {
         for f in &mut prog.funcs {
             if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
-                f.name = "other main".into();
+                f.name = OTHER_MAIN.into();
             }
         }
     }
@@ -744,13 +770,13 @@ impl Files {
         let (mut prog, mut errs, mut needs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs, needs) };
         // `json.read(T, text)` has the type T! only once the made file names it, so errors may come from that;
         // check again with the made file. Its readers can show that more are needed: `json.write(json.read(..)?)`.
-        let mut all = vec![];
+        // Every round names all that it needs, with the numbers that its types have in that round.
+        let mut made = HashSet::new();
         for _ in 0..8 {
-            if needs.is_empty() {
+            if needs.iter().filter(|n| made.insert(n.func.clone())).count() == 0 {
                 break;
             }
-            all.extend(needs);
-            (prog, errs, needs) = self.derive(&prog, &all)?;
+            (prog, errs, needs) = self.derive(&prog, &needs)?;
         }
         // warnings of the checker, once each, and not in the standard modules
         let mut warns: Vec<Diag> = errs.extract_if(.., |d| d.code.starts_with("FDG2")).filter(|d| !self.all[self.at(d.span.s)].std).collect();
@@ -796,43 +822,57 @@ impl Files {
             });
         }
     }
+    /// The file that `link "NAME"` in `f` means. In a package it is one of the package's own, so part of its hash:
+    /// told from the name alone before the disk is looked at, and once more after links are followed. Every line of
+    /// the language that names a file goes through here, or is a `use`, whose paths are checked by `is_path`.
+    fn linked(&self, f: &File, name: &str) -> Result<PathBuf, String> {
+        let dir = Path::new(&f.shown).parent().unwrap_or(Path::new(""));
+        let what = if name.ends_with(".js") { "JavaScript" } else { "C" };
+        let outside = || format!("`{name}` is outside the package; a package links only its own {what} files");
+        let id = owner(&f.path);
+        if let Some((_, here)) = id.and_then(|_| f.path.split_once('/')) {
+            crate::pkg::inside(here, name).ok_or_else(outside)?;
+        }
+        let full = dir.join(name);
+        let missing = || format!("there is no {what} file {}; paths start in the folder of this file", full.display());
+        let real = std::fs::canonicalize(&full).ok().filter(|p| p.is_file()).ok_or_else(missing)?;
+        if let Some(id) = id {
+            let home = self.pkgs.as_ref().and_then(|k| k.pkgs.get(id)).and_then(|k| std::fs::canonicalize(&k.0).ok());
+            if !home.is_some_and(|h| real.starts_with(h)) {
+                return Err(outside());
+            }
+        }
+        Ok(real)
+    }
     /// What the program needs from C: the libraries and C files of its `link` lines, and its standard modules.
     fn native(&self, p: &mut Prog) -> Vec<Diag> {
         let mut errs = vec![];
         for (name, sp) in &p.links {
             let f = &self.all[self.at(sp.s)];
-            if let Some(c) = name.strip_suffix(".c").filter(|_| !f.std) {
-                let dir = Path::new(&f.shown).parent().unwrap_or(Path::new(""));
-                let full = dir.join(format!("{c}.c"));
-                // the C files of a package are in the package: others are not part of its hash
-                let home = owner(&f.path).and_then(|id| self.pkgs.as_ref()?.pkgs.get(id)).and_then(|k| std::fs::canonicalize(&k.0).ok());
-                match std::fs::canonicalize(&full) {
-                    Ok(full) if home.as_ref().is_some_and(|h| !full.starts_with(h)) => errs.push(Diag::new("FDG0009", *sp, format!("`{name}` is outside the package; a package links only its own C files"))),
-                    Ok(full) if full.is_file() => {
-                        let full = full.to_string_lossy().into_owned();
-                        // Windows: \\?\C:\... is a path that C compilers do not take
-                        let full = full.strip_prefix(r"\\?\").map(String::from).unwrap_or(full);
+            if !f.std && name.ends_with(".c") {
+                match self.linked(f, name) {
+                    Ok(full) => {
+                        let full = plain_path(full); // C compilers do not take \\?\C:\...
                         if !p.native.cfiles.contains(&full) {
                             p.native.cfiles.push(full);
                         }
                     }
-                    _ => errs.push(Diag::new("FDG0009", *sp, format!("there is no C file {}; paths start in the folder of this file", full.display()))),
+                    Err(e) => errs.push(Diag::new("FDG0009", *sp, e)),
                 }
             } else if let Some(stem) = name.strip_suffix(".js") {
                 // JavaScript for the browser target: its exported functions are what `extern fn` imports
                 let text = if f.std {
-                    crate::stdlib::STD_JS.iter().find(|m| m.0 == stem).map(|m| (format!("fledge-{stem}.mjs"), m.1.to_string()))
+                    crate::stdlib::STD_JS.iter().find(|m| m.0 == stem).map(|m| (format!("fledge-{stem}.mjs"), m.1.to_string())).ok_or_else(|| format!("there is no JavaScript file {name}"))
                 } else {
-                    let dir = Path::new(&f.shown).parent().unwrap_or(Path::new(""));
-                    std::fs::read_to_string(dir.join(name)).ok().map(|t| (name.rsplit('/').next().unwrap_or(name).to_string(), t))
+                    self.linked(f, name).and_then(|full| std::fs::read_to_string(full).map_err(|e| format!("cannot read {name}: {e}"))).map(|t| (name.rsplit('/').next().unwrap_or(name).to_string(), t))
                 };
                 match text {
-                    Some((n, t)) if !p.native.js.iter().any(|x| x.0 == n) => {
+                    Ok((n, t)) if !p.native.js.iter().any(|x| x.0 == n) => {
                         p.native.js_syms.extend(js_exports(&t));
                         p.native.js.push((n, t));
                     }
-                    Some(_) => {}
-                    None => errs.push(Diag::new("FDG0009", *sp, format!("there is no JavaScript file {name}; paths start in the folder of this file"))),
+                    Ok(_) => {}
+                    Err(e) => errs.push(Diag::new("FDG0009", *sp, e)),
                 }
             } else if name.is_empty() || name.starts_with('-') || !name.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-.+".contains(&c)) {
                 errs.push(Diag::new("FDG0009", *sp, format!("`{name}` is no library name; write the name without `lib` and ending, as for -l: link \"z\" for libz")));
@@ -903,7 +943,7 @@ impl Files {
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls } = p;
+            let Prog { consts, funcs, structs, enums, links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls, homes: _ } = p;
             prog.globals.extend(globals);
             prog.contracts.extend(contracts);
             prog.ifaces.extend(ifaces);
@@ -1121,4 +1161,23 @@ pub fn js_exports(text: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// A full path as other programs and the runtime take it: canonicalize on Windows gives \\?\C:\x and \\?\UNC\host\x.
+pub fn plain_path(full: PathBuf) -> String {
+    let s = full.to_string_lossy().into_owned();
+    match s.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => s.strip_prefix(r"\\?\").map(String::from).unwrap_or(s),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn plain_paths() {
+        for (full, plain) in [(r"\\?\C:\a\b.c", r"C:\a\b.c"), (r"\\?\UNC\host\share\b.c", r"\\host\share\b.c"), (r"C:\a", r"C:\a"), ("/a/b", "/a/b")] {
+            assert_eq!(super::plain_path(full.into()), plain);
+        }
+    }
 }

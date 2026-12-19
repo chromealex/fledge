@@ -7,6 +7,7 @@ also in a small version that a fresh process handles once. All languages read th
 ```
 python3 bench/untuned/bench.py gz-pack 5 --min          # gz-unpack, png-read, png-write, jpeg-read, jpeg-write,
 python3 bench/untuned/bench.py json 5 --only=nested     # json, csv, regex
+python3 bench/untuned/bench.py png-level 5              # PNG size and write time side by side, other levels too
 python3 bench/untuned/bench.py size                     # sizes of gzip, PNG and JPEG, each read back and compared
 ```
 
@@ -37,5 +38,8 @@ and a smaller file for the first three at a lower PSNR. `bench.py size` stops wh
 
 The PNG writer was tuned on six generated kinds of pictures (interface, photo, diagram, sprites, gradient, tiles), on
 every third Kodak picture (01, 04, .. 22) and on pictures of its author's that are not here. Five generated kinds
-(`held_out.h`: scan, dither, heatmap, night, terminal) and the other 16 Kodak pictures were kept back until it was
-finished (commit c522784c); the tables show both groups apart.
+(`held_out.h`: scan, dither, heatmap, night, terminal) and the other 16 Kodak pictures were kept back until c522784c;
+the tables show both groups apart. The results led to the next version (adc90f41, RGB for opaque pictures), so for that
+one only a third group is unseen: photos that come with macOS, read from `$UNTUNED_PHOTOS`. They are Apple's, not here.
+Opaque pictures are written twice: from the same RGBA data by all, and with RGB data for the others, which is what
+counts. Fledge's pictures are always RGBA, so it gets that both times, and writes RGB when nothing is transparent.
