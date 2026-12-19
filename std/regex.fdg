@@ -39,12 +39,13 @@ fn _positions(p: str, s: str, mode: int) -> [long] {
 }
 
 fn _match(p: str, s: str, pos: [long], at: int, groups: int) -> Match {
-	let gs = array(groups, "")
+	var gs: [str] = []
 	for g in 0..groups {
 		let a = pos[at+2*g]
-		let b = pos[at+2*g+1]
-		if a>=0&&b>a {
-			gs[g] = slice(s, int(a), int(b))
+		if a<0 {
+			push(gs, "")
+		} else {
+			push(gs, slice(s, int(a), int(pos[at+2*g+1])))
 		}
 	}
 	return Match { start: int(pos[at]), end: int(pos[at+1]), text: gs[0], groups: gs, _pattern: p }
@@ -165,12 +166,7 @@ fn replace(p: str, s: str, to: str) -> str {
 	if len(pos)==0 { return s }
 	var per = 2
 	if groups { per = 2*_groups(p, len(p)) }
-	let t = _To { text: [], group: [] }
-	if groups {
-		let parsed = _to(p, to)
-		t.text = parsed.text
-		t.group = parsed.group
-	}
+	let t = _to(p, to)
 	var parts: [str] = []
 	var from = 0
 	var at = 0

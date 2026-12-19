@@ -145,7 +145,7 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
     // a function the new program lacks stays as it runs, numbered as it is
     new.funcs = funcs.into_iter().enumerate().map(|(i, f)| f.unwrap_or_else(|| old.funcs[i].clone())).collect();
     // what running code knows of the functions it calls must stay true
-    let (fo, fnew) = (Facts::new(old), Facts::new(&new));
+    let (fo, fnew) = (Facts::heap(old), Facts::heap(&new));
     for &i in &kept {
         let ((a, ta), (b, tb)) = (fo.info(i), fnew.info(i));
         if a.keeps != b.keeps {

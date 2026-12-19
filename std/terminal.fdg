@@ -11,6 +11,8 @@ extern fn write(s: str) = "fdg_terminal_write"
 extern fn set_color(on: bool) = "fdg_terminal_set_color"
 // the next key: "a", "A", "enter", "up", "ctrl+c", ...; "" when none came within ms (ms < 0: wait); "eof" at the end
 extern fn key(ms: int) -> str = "fdg_terminal_key"
+extern fn _strip(s: str, n: long) -> str = "fdg_terminal_strip"
+extern fn _progress(done: long, total: long, width: int) -> str = "fdg_terminal_progress"
 
 // whether stdout is a terminal, not a file or a pipe
 fn is_terminal() -> bool {
@@ -34,7 +36,7 @@ fn _wrap(s: str, code: str) -> str {
 	if !_color_on() {
 		return s
 	}
-	return $"{chr(27)}[{code}m{s}{chr(27)}[0m"
+	return chr(27)+"["+code+"m"+s+chr(27)+"[0m"
 }
 
 fn _code(name: str) -> int {
@@ -79,7 +81,7 @@ fn background(s: str, name: str) -> str {
 
 // s in any colour, 0 to 255 each
 fn rgb(s: str, r: int, g: int, b: int) -> str {
-	return _wrap(s, $"38;2;{r};{g};{b}")
+	return _wrap(s, "38;2;"+str(r)+";"+str(g)+";"+str(b))
 }
 
 fn bold(s: str) -> str {
@@ -96,12 +98,14 @@ fn underline(s: str) -> str {
 
 // s without escape codes, for measuring
 fn strip(s: str) -> str {
-	let first = find(s, chr(27)+"[")
-	if first<0 {
+	if find(s, chr(27)+"[")<0 {
 		return s
 	}
+	if find(s, "\0")<0 {
+		return _strip(s, len(s))
+	}
 	var out: [str] = []
-	var i = first
+	var i = 0
 	var start = 0
 	while i<len(s) {
 		if s[i]==27&&i+1<len(s)&&s[i+1]=='[' {
@@ -132,7 +136,7 @@ fn clear_line() {
 
 // puts the cursor at column x and row y, both from 0
 fn move(x: int, y: int) {
-	write($"{chr(27)}[{y+1};{x+1}H")
+	write(chr(27)+"["+str(y+1)+";"+str(x+1)+"H")
 }
 
 fn cursor(visible: bool) {
@@ -145,28 +149,5 @@ fn cursor(visible: bool) {
 
 // a bar such as "[=====     ]  50%"; width counts the cells between the brackets
 fn progress(done: long, total: long, width: int) -> str {
-	var part = 0.0
-	if total>0 {
-		part = min(max(f64(done)/f64(total), 0.0), 1.0)
-	}
-	let full = int(part*f64(width))
-	let pct = str(int(part*100.0))
-	let pad = slice("  ", 0, max(0, 3-len(pct)))
-	// Build homogeneous runs by doubling, avoiding one array entry per cell.
-	let filled = max(0, min(full, width))
-	let empty = max(0, width)-filled
-	return $"[{_run("=", filled)}{_run(" ", empty)}] {pad}{pct}%"
-}
-
-// Repeated text in logarithmically many concatenations.
-fn _run(cell: str, count: int) -> str {
-	var n = count
-	var block = cell
-	var out = ""
-	while n>0 {
-		if n%2==1 { out = out+block }
-		n = n/2
-		if n>0 { block = block+block }
-	}
-	return out
+	return _progress(done, total, width)
 }

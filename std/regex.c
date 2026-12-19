@@ -5,10 +5,12 @@
 // in the text (times the size of the pattern). A search runs in up to three passes:
 //   1. a lazy DFA runs forward and finds where the leftmost-first match ends,
 //   2. a lazy DFA of the reversed pattern runs back from there and finds where it starts,
-//   3. only when the pattern has groups, a Pike VM runs over just that match to find them.
+//   3. only when the pattern has groups, a bounded backtracker (or, for long matches, a Pike VM) runs over
+//      just that match to find them.
 // The DFAs build their states while they run and keep them in a cache of bounded size. If the cache fills up
 // too fast, the search falls back to the Pike VM, which is slower but still linear.
 // Literal prefixes are found with memchr and a vector memmem; a pattern that is only a literal does not run the DFA at all.
+// A pattern with a literal inside (\w+@example\.com) is searched from that literal: see rx_search_inner.
 //
 // Syntax (RE2's, without Unicode classes): . [abc] [^a-z] [[:alpha:]] \d \w \s \D \W \S \b \B ^ $ \A \z
 // * + ? {n} {n,} {n,m} and lazy *? +? ?? {n,m}?, (x) (?:x) (?P<name>x) (?<name>x), flags (?i) (?m) (?s) (?i:x),
@@ -748,12 +750,24 @@ static int rx_first(rx_node *n, uint8_t *set) {
     return 0;
 }
 
+// Whether some class in the tree contains code point cp.
+static int rx_reads(rx_node *n, uint32_t cp) {
+    if (n->kind == RX_N_CLASS) {
+        for (int i = 0; i < n->nr; i++) if (n->r[i].lo <= cp && cp <= n->r[i].hi) return 1;
+        return 0;
+    }
+    for (int i = 0; i < n->nk; i++) if (rx_reads(n->kids[i], cp)) return 1;
+    return 0;
+}
+
 // ---------- lazy DFA ----------
 #ifndef RX_DFA_MEM
 #define RX_DFA_MEM (8u << 20) // bytes of states per DFA; when full the cache is cleared
 #endif
 enum { RX_S_START = 1, RX_S_NL = 2, RX_S_WORD = 4, RX_S_MATCH = 8 };
 #define RX_EOT 256
+// next[c] is 0 while unknown; a pointer to a special state has its lowest bit set, so that the fast loops
+// need not load the state to see whether they must stop (rx_next_of gives the plain pointer).
 typedef struct rx_state {
     struct rx_state *next[257];
     uint32_t hash;
@@ -776,8 +790,11 @@ typedef struct {
     // (vector code, see tn_sets3_fast in src/runtime.c)
     int pre; uint8_t byte; const uint8_t *lit; int litn; uint8_t table[256];
     uint8_t sets3[3][256], tab3[6][16];
+    long stop;                      // forward runs: where the last run stopped (no threads left, or the end)
 } rx_dfa;
 
+#define RX_STOP(t) (((uintptr_t)(t) & 1) | !(t)) // unknown or special
+static inline struct rx_state *rx_next_of(struct rx_state *s, int c) { return (struct rx_state *)((uintptr_t)s->next[c] & ~(uintptr_t)1); }
 static int rx_isword(int c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 static int rx_ctx(int prev) { // flags for a position after byte prev (or RX_EOT: at the start)
     return prev == RX_EOT ? RX_S_START : (prev == '\n' ? RX_S_NL : 0) | (rx_isword(prev) ? RX_S_WORD : 0);
@@ -899,7 +916,7 @@ static rx_state *rx_step(rx_dfa *d, rx_state *s, int c) {
     }
     int flags = (matched ? RX_S_MATCH : 0) | (c == RX_EOT ? 0 : rx_ctx(c));
     rx_state *t = rx_intern(d, d->list, n, flags);
-    if (t) s->next[c] = t;
+    if (t) s->next[c] = t->special ? (rx_state *)((uintptr_t)t | 1) : t;
     return t;
 }
 static rx_state *rx_start(rx_dfa *d, int unanchored, int prev) {
@@ -995,7 +1012,7 @@ static long rx_dfa_run(rx_dfa *d, const uint8_t *text, long n, long from, long t
                 long j = rx_skip(d, text, i, to);
                 if (j > i) {
                     // the state after the byte before j: still idle, with the right flags
-                    rx_state *t = s->next[text[j - 1]];
+                    rx_state *t = rx_next_of(s, text[j - 1]);
                     if (!t && !(t = rx_step(d, s, text[j - 1]))) {
                         if (++resets > 3 && i - since < 100 * (long)d->count) return -2;
                         since = i;
@@ -1007,17 +1024,16 @@ static long rx_dfa_run(rx_dfa *d, const uint8_t *text, long n, long from, long t
                 }
             }
             // the fast loop: known transitions to ordinary states
-            rx_state *t = 0;
+            rx_state *t;
             while (i + 2 <= to) {
                 t = s->next[text[i]];
-                if (!t || t->special) break;
+                if (RX_STOP(t)) break;
                 rx_state *u = t->next[text[i + 1]];
-                if (!u || u->special) { s = t; i++; t = u; break; }
+                if (RX_STOP(u)) { s = t; i++; break; }
                 s = u; i += 2;
-                t = 0;
             }
             if (i >= to) break;
-            t = s->next[text[i]];
+            t = rx_next_of(s, text[i]);
             if (!t && !(t = rx_step(d, s, text[i]))) {
                 if (++resets > 3 && i - since < 100 * (long)d->count) return -2;
                 since = i;
@@ -1025,12 +1041,13 @@ static long rx_dfa_run(rx_dfa *d, const uint8_t *text, long n, long from, long t
                 continue;
             }
             if (t->flags & RX_S_MATCH) last = i;
-            if (!t->n) return last;
+            if (!t->n) { d->stop = i; return last; }
             s = t;
             i++;
         }
+        d->stop = to;
         int c = to < n ? text[to] : RX_EOT;
-        rx_state *t = s->next[c];
+        rx_state *t = rx_next_of(s, c);
         if (!t) t = rx_step(d, s, c);
         if (!t) { rx_dfa_clear(d); return -2; }
         if (t->flags & RX_S_MATCH) last = to;
@@ -1040,12 +1057,12 @@ static long rx_dfa_run(rx_dfa *d, const uint8_t *text, long n, long from, long t
         rx_state *t;
         while (i > to) {
             t = s->next[text[i - 1]];
-            if (!t || t->special) break;
+            if (RX_STOP(t)) break;
             s = t; i--;
         }
         if (i <= to) break;
         int c = text[i - 1];
-        t = s->next[c];
+        t = rx_next_of(s, c);
         if (!t && !(t = rx_step(d, s, c))) {
             if (++resets > 3 && since - i < 100 * (long)d->count) return -2;
             since = i;
@@ -1058,7 +1075,7 @@ static long rx_dfa_run(rx_dfa *d, const uint8_t *text, long n, long from, long t
         i--;
     }
     int c = to > 0 ? text[to - 1] : RX_EOT;
-    rx_state *t = s->next[c];
+    rx_state *t = rx_next_of(s, c);
     if (!t) t = rx_step(d, s, c);
     if (!t) { rx_dfa_clear(d); return -2; }
     if (t->flags & RX_S_MATCH) last = to;
@@ -1177,6 +1194,94 @@ static int rx_pike_run(rx_pike *vmp, const uint8_t *text, long n, long from, lon
     return matched;
 }
 
+// ---------- bounded backtracker ----------
+// For the groups of a match that the DFAs already found, when the match is short: a depth-first search in
+// priority order (so the first MATCH it reaches is the leftmost-first one) that marks each (pc, position) it
+// visits and never visits one twice, as RE2's BitState. Linear in pattern size times match length, and much
+// cheaper per byte than the Pike VM, which copies the groups of every thread.
+#ifndef RX_BT_BITS
+#define RX_BT_BITS (256u * 1024u) // at most this many (pc, position) pairs, else the Pike VM runs
+#endif
+typedef struct { int pc; int slot; long pos; } rx_bt_job; // slot >= 0: put back pos into that slot
+typedef struct {
+    uint64_t *seen; size_t seencap;
+    rx_bt_job *stack; size_t stackcap;
+    long *caps;
+} rx_bt;
+
+static void rx_bt_free(rx_bt *bt) { free(bt->seen); free(bt->stack); free(bt->caps); }
+
+// Leftmost-first match anchored at from, in text[from..to) (bytes after to count only for assertions).
+// Returns 1 found, 0 not found, -1 when it cannot run (too long, no memory): the caller runs the Pike VM.
+static int rx_bt_run(rx_bt *bt, rx_prog *pg, int nslots, const uint8_t *text, long n, long from, long to, long *out) {
+    size_t len = (size_t)(to - from) + 1;
+    if (len > RX_BT_BITS / (size_t)pg->n) return -1;
+    size_t words = ((size_t)pg->n * len + 63) / 64;
+    if (words > bt->seencap) {
+        uint64_t *v = realloc(bt->seen, words * sizeof *v);
+        if (!v) return -1;
+        bt->seen = v; bt->seencap = words;
+    }
+    if (!bt->caps && !(bt->caps = malloc(sizeof(long) * (size_t)nslots))) return -1;
+    if (!bt->stack) {
+        bt->stackcap = 64;
+        if (!(bt->stack = malloc(sizeof *bt->stack * bt->stackcap))) return -1;
+    }
+    memset(bt->seen, 0, words * sizeof *bt->seen);
+    uint64_t *seen = bt->seen;
+    long *caps = bt->caps;
+    for (int k = 0; k < nslots; k++) caps[k] = -1;
+    size_t sp = 0;
+    bt->stack[sp++] = (rx_bt_job){pg->start, -1, from};
+#define RX_BT_PUSH(PC, SLOT, POS) do { \
+        if (sp == bt->stackcap) { \
+            rx_bt_job *ns = realloc(bt->stack, sizeof *ns * bt->stackcap * 2); \
+            if (!ns) return -1; \
+            bt->stack = ns; bt->stackcap *= 2; \
+        } \
+        bt->stack[sp++] = (rx_bt_job){PC, SLOT, POS}; \
+    } while (0)
+    while (sp) {
+        rx_bt_job j = bt->stack[--sp];
+        if (j.slot >= 0) { caps[j.slot] = j.pos; continue; }
+        int pc = j.pc;
+        long pos = j.pos;
+        for (;;) {
+            size_t bit = (size_t)pc * len + (size_t)(pos - from);
+            if (seen[bit >> 6] >> (bit & 63) & 1) break;
+            seen[bit >> 6] |= (uint64_t)1 << (bit & 63);
+            rx_inst *in = &pg->in[pc];
+            switch (in->op) {
+            case RX_OP_BYTE:
+                if (pos >= to || text[pos] < in->lo || text[pos] > in->hi) goto fail;
+                pc = in->x; pos++;
+                continue;
+            case RX_OP_SET:
+                if (pos >= to || !rx_accepts(pg, in, text[pos])) goto fail;
+                pc = in->x; pos++;
+                continue;
+            case RX_OP_JMP: pc = in->x; continue;
+            case RX_OP_SPLIT: RX_BT_PUSH(in->y, -1, pos); pc = in->x; continue;
+            case RX_OP_SAVE:
+                if (in->y < nslots) { RX_BT_PUSH(0, in->y, caps[in->y]); caps[in->y] = pos; }
+                pc = in->x;
+                continue;
+            case RX_OP_ASSERT:
+                if (!rx_assert_ok(in->y, rx_ctx(pos > 0 ? text[pos - 1] : RX_EOT), pos < n ? text[pos] : RX_EOT)) goto fail;
+                pc = in->x;
+                continue;
+            default: // MATCH
+                memcpy(out, caps, sizeof(long) * (size_t)nslots);
+                out[1] = pos;
+                return 1;
+            }
+        }
+    fail:;
+    }
+#undef RX_BT_PUSH
+    return 0;
+}
+
 // ---------- compiled patterns ----------
 typedef struct rx_re {
     char *pattern; size_t plen;
@@ -1188,6 +1293,11 @@ typedef struct rx_re {
     uint8_t lit[64]; int litn; int literal; // literal: the whole pattern is lit
     long *caps;
     rx_pike pike2, pikeall; // for the whole match only, and for all groups
+    rx_bt bt;               // for all groups of a short match
+    // An inner literal (see rx_search_inner): every match is P lit S, where P cannot read the first byte of lit.
+    uint8_t ilit[64]; int ilitn; int ifails;
+    rx_prog prev;           // P reversed
+    rx_dfa dprev;
 } rx_re;
 
 static void rx_prog_free(rx_prog *p) { free(p->in); free(p->sets); }
@@ -1200,6 +1310,8 @@ static void rx_re_free(rx_re *re) {
     rx_prog_free(&re->fwd); rx_prog_free(&re->rev);
     free(re->caps);
     rx_pike_free(&re->pike2); rx_pike_free(&re->pikeall);
+    rx_bt_free(&re->bt);
+    if (re->ilitn) { rx_dfa_free(&re->dprev); rx_prog_free(&re->prev); }
     free(re);
 }
 
@@ -1262,8 +1374,29 @@ static rx_re *rx_compile_pattern(const char *pat, size_t plen, const char **err)
                     rx_sets3_tables((const uint8_t (*)[256])re->dfwd.sets3, re->dfwd.tab3);
                 }
             }
+            // an inner literal, when there is no good prefilter: the first literal of at least 3 bytes after the
+            // first item of the top-level sequence, whose first byte (ASCII) the items before it cannot read
+            if (!re->literal && (re->dfwd.pre == 0 || re->dfwd.pre == 3) && root->kind == RX_N_CAT) {
+                for (int k = 1; k < root->nk && !re->ilitn; k++) {
+                    rx_node rest = {0};
+                    rest.kind = RX_N_CAT; rest.kids = root->kids + k; rest.nk = root->nk - k;
+                    int complete, m = rx_prefix(&rest, re->ilit, (int)sizeof re->ilit, &complete);
+                    if (m < 3 || re->ilit[0] >= 0x80) continue;
+                    rx_node pre = {0};
+                    pre.kind = RX_N_CAT; pre.kids = root->kids; pre.nk = k;
+                    if (rx_reads(&pre, re->ilit[0])) continue;
+                    rx_comp r = {&re->prev, 1, 0};
+                    rx_frag g = rx_compile(&r, &pre);
+                    int rm = rx_emit(&r, RX_OP_MATCH, 0, 0, 0, 0);
+                    if (r.err) { rx_prog_free(&re->prev); memset(&re->prev, 0, sizeof re->prev); continue; }
+                    rx_patch(&re->prev, g.holes, rm);
+                    re->prev.start = re->prev.ustart = g.start;
+                    rx_dfa_init(&re->dprev, &re->prev, 1);
+                    re->ilitn = m;
+                }
+            }
             re->caps = malloc(sizeof(long) * 2 * (size_t)re->ngroups);
-            if (!rx_pike_init(&re->pike2, &re->fwd, 2) || (re->ngroups > 1 && !rx_pike_init(&re->pikeall, &re->fwd, 2 * re->ngroups)) || !re->caps) {
+            if (!rx_pike_init(&re->pike2, &re->fwd, 2) || !rx_pike_init(&re->pikeall, &re->fwd, 2 * re->ngroups) || !re->caps) {
                 ps.err = "out of memory";
                 rx_re_free(re);
                 re = 0;
@@ -1290,6 +1423,7 @@ done:
 // Finds the leftmost-first match in text[start..n). Fills caps with 2 positions per group (-1 for groups that
 // did not take part) when want_groups, else only caps[0], caps[1]. Returns 1 if found.
 static int rx_search1(rx_re *re, const uint8_t *text, long n, long start, int want_groups, long *caps);
+static int rx_search_inner(rx_re *re, const uint8_t *text, long n, long start, int want_groups, long *caps);
 static int rx_search(rx_re *re, const uint8_t *text, long n, long start, int want_groups, long *caps) {
     // An empty match inside a UTF-8 character is not reported; the search goes on at the next character.
     // (Only empty matches can be there: every class reads whole characters.)
@@ -1301,6 +1435,40 @@ static int rx_search(rx_re *re, const uint8_t *text, long n, long start, int wan
         while (start < n && (text[start] & 0xC0) == 0x80) start++;
     }
 }
+// The groups of the match text[s..e) into caps.
+static int rx_groups_of(rx_re *re, const uint8_t *text, long n, long s, long e, int want_groups, long *caps) {
+    if (want_groups && re->ngroups > 1) {
+        int r = rx_bt_run(&re->bt, &re->fwd, 2 * re->ngroups, text, n, s, e, caps);
+        return r >= 0 ? r : rx_pike_run(&re->pikeall, text, n, s, e, 1, caps);
+    }
+    caps[0] = s; caps[1] = e;
+    return 1;
+}
+// Search by the inner literal, as the "reverse inner" search of Rust's regex crate: find the literal with memmem
+// at q, run P reversed back from q to find the leftmost start x, then the whole pattern forward from x. This
+// gives the leftmost-first match because P cannot read the first byte of the literal: so the first time the
+// literal occurs at or after the start of a match is where that match's P ends, and every earlier occurrence
+// lies before the match starts. Returns -1 when it gives up (DFA cache, or it would scan text again and again);
+// the caller then searches the usual way.
+static int rx_search_inner(rx_re *re, const uint8_t *text, long n, long start, int want_groups, long *caps) {
+    long low = start, from = start, stop = -1;
+    for (;;) {
+        const uint8_t *p = rx_memmem(text + from, (size_t)(n - from), re->ilit, (size_t)re->ilitn);
+        if (!p) return 0;
+        long q = p - text;
+        if (q < stop) { re->ifails++; return -1; } // the last forward run passed here: quadratic
+        long x = rx_dfa_run(&re->dprev, text, n, q, low, -1, 0);
+        if (x == -2) return -1;
+        if (x >= 0) {
+            long e = rx_dfa_run(&re->dfwd, text, n, x, n, 1, 0);
+            if (e == -2) return -1;
+            if (e >= 0) return rx_groups_of(re, text, n, x, e, want_groups, caps);
+            stop = re->dfwd.stop;
+        }
+        low = q + 1;
+        from = q + 1;
+    }
+}
 static int rx_search1(rx_re *re, const uint8_t *text, long n, long start, int want_groups, long *caps) {
     if (start > n) return 0;
     if (re->literal) {
@@ -1310,13 +1478,20 @@ static int rx_search1(rx_re *re, const uint8_t *text, long n, long start, int wa
         caps[0] = p - text; caps[1] = caps[0] + re->litn;
         return 1;
     }
-    rx_pike *vm = want_groups && re->ngroups > 1 ? &re->pikeall : &re->pike2;
+    rx_pike *vm = want_groups ? &re->pikeall : &re->pike2;
+    if (re->ilitn && re->ifails < 8) {
+        int r = rx_search_inner(re, text, n, start, want_groups, caps);
+        if (r >= 0) return r;
+    }
     long e = rx_dfa_run(&re->dfwd, text, n, start, n, 1, 1);
     if (e == -1) return 0;
     if (e == -2) return rx_pike_run(vm, text, n, start, n, 0, caps);
     long s = rx_dfa_run(&re->drev, text, n, e, start, -1, 0);
     if (s < 0) return rx_pike_run(vm, text, n, start, n, 0, caps);
-    if (want_groups && re->ngroups > 1) return rx_pike_run(vm, text, n, s, e, 1, caps);
+    if (want_groups && re->ngroups > 1) {
+        int r = rx_bt_run(&re->bt, &re->fwd, 2 * re->ngroups, text, n, s, e, caps);
+        return r >= 0 ? r : rx_pike_run(vm, text, n, s, e, 1, caps);
+    }
     caps[0] = s; caps[1] = e;
     return 1;
 }
@@ -1382,23 +1557,14 @@ static _Thread_local size_t rx_outn, rx_outcap;
 
 static int rx_keep(const long *caps, int k) {
     if (k < 0 || (size_t)k > SIZE_MAX / sizeof *rx_out - rx_outn) return 0;
-    size_t need = rx_outn + (size_t)k;
-    if (need > rx_outcap) {
+    if (rx_outn + (size_t)k > rx_outcap) {
         size_t cap = rx_outcap ? rx_outcap : 256;
-        while (cap < need) {
-            if (cap > SIZE_MAX / sizeof *rx_out / 2) { cap = need; break; }
-            cap *= 2;
-        }
+        while (cap < rx_outn + (size_t)k) cap = cap > SIZE_MAX / sizeof *rx_out / 2 ? rx_outn + (size_t)k : cap * 2;
         int64_t *o = realloc(rx_out, sizeof *o * cap);
         if (!o) return 0;
         rx_out = o; rx_outcap = cap;
     }
-    if (sizeof(long) == sizeof(int64_t)) {
-        memcpy(rx_out + rx_outn, caps, (size_t)k * sizeof(int64_t));
-        rx_outn += (size_t)k;
-    } else {
-        for (int i = 0; i < k; i++) rx_out[rx_outn++] = caps[i];
-    }
+    for (int i = 0; i < k; i++) rx_out[rx_outn++] = caps[i];
     return 1;
 }
 
@@ -1434,18 +1600,9 @@ int64_t fdg_regex_run(const char *p, int64_t plen, const char *s, int64_t n, int
     rx_outn = 0;
     int groups = mode == 0 || mode == 2;
     int k = groups ? 2 * re->ngroups : 2;
-    // A non-nullable pattern cannot produce an empty match inside UTF-8.
-    // For boolean queries the forward DFA alone establishes existence.
-    if (mode == 1 && !re->nullable && !re->literal) {
-        long end = rx_dfa_run(&re->dfwd, (const uint8_t *)s, (long)n, 0, (long)n, 1, 1);
-        if (end >= 0) return 1;
-        if (end == -1) return 0;
-        // DFA budget exhausted: retain the ordinary Pike fallback.
-    }
     long pos = 0, last = -1;
     int64_t found = 0;
     while (rx_next(re, (const uint8_t *)s, (long)n, &pos, &last, groups, re->caps)) {
-        if (mode == 1) return 1; // boolean search does not consume positions
         if (!rx_keep(re->caps, k)) return -2;
         found++;
         if (mode < 2) break;

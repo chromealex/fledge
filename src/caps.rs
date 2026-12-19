@@ -39,6 +39,7 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("audio", "write", WRITE),
     ("audio", "play record", DEVICE),
     ("c", "*", FFI),
+    ("com", "*", FFI),
     ("config", "reader", READ),
     ("collections", "*", 0),
     ("csv", "open", READ),
@@ -52,17 +53,21 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("image", "write", WRITE),
     ("json", "*", 0),
     ("llm", "ask chat stream run", LLM),
+    ("js", "*", FFI),
     ("log", "to_file", WRITE),
     ("mail", "send", NET),
+    ("objc", "*", FFI),
     ("postgres", "open", NET),
     ("process", "run pipe shell", PROCESS),
     ("process", "env set_env unset_env", ENV),
     ("process", "cd", READ),
     ("sqlite", "open", READ | WRITE),
     ("vk", "*", FFI),
+    ("webgl", "*", FFI),
+    ("webgpu", "*", FFI),
     ("websocket", "serve start connect", NET),
     ("websocket", "start_tls serve_tls", NET | READ),
-    ("window", "open", DEVICE),
+    ("window", "open open_gpu", DEVICE),
     ("window", "offscreen", 0),
     ("zip", "list read read_all", READ),
     ("zip", "extract", READ | WRITE),
@@ -78,6 +83,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("audio", "_error _null _frames _channels _rate _take _tone _noise _mix _gain playing stop _sleep", 0),
     ("c", "*", FFI),
     ("cli", "_eprint", 0),
+    ("com", "*", FFI),
     ("crypto", "sodium_init sodium_bin2hex sodium_bin2base64 sodium_memcmp randombytes_buf crypto_hash_sha256 \
         crypto_hash_sha512 crypto_generichash crypto_auth_hmacsha256_statebytes \
         crypto_auth_hmacsha256_init crypto_auth_hmacsha256_update crypto_auth_hmacsha256_final \
@@ -100,6 +106,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("image", "_write", WRITE),
     ("image", "_decode _encode _buf_w _buf_h _buf_len _buf_take _resize _gray _paste _crop _fill _is_null \
         _error", 0),
+    ("js", "*", FFI),
     ("jobs", "_add _cancel wait count", 0),
     ("llm", "_getenv", ENV),
     ("llm", "_net", LLM),
@@ -109,6 +116,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("mail", "_send", NET),
     ("math", "sin cos tan asin acos atan atan2 pow exp log log2 log10 ceil trunc round hypot sinf cosf tanf \
         asinf acosf atanf atan2f powf expf logf log2f log10f ceilf truncf roundf hypotf", 0),
+    ("objc", "*", FFI),
     ("postgres", "PQconnectdb PQreset", NET),
     ("postgres", "PQstatus PQfinish PQerrorMessage PQexec PQprepare PQexecPrepared PQresultStatus \
         PQresultErrorMessage PQclear PQntuples PQnfields PQfname PQftype PQgetvalue PQgetisnull \
@@ -134,11 +142,13 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("time", "now monotonic sleep make duration _offset _split _format _parse", 0),
     ("unicode", "_len _width _change _part is_letter is_digit is_space", 0),
     ("vk", "*", FFI),
+    ("webgl", "*", FFI),
+    ("webgpu", "*", FFI),
     ("websocket", "_connect _serve _start", NET),
     ("websocket", "_receive _send _close _is_open _start_error _port _stop", 0),
-    ("window", "_open", DEVICE),
+    ("window", "_open _open_gpu", DEVICE),
     ("window", "_null _bytes _frame _close _key _mouse _button _feed_key _feed_mouse _clear _pixel _rect _line _circle \
-        _text _error time", 0),
+        _text _error _native_kind _native_ptr _pixel_size _resized time", 0),
     ("zip", "zip_open _is_link", READ),
     ("zip", "mkdir", WRITE),
     ("zip", "zlibVersion deflateInit2_ deflate deflateEnd inflateInit2_ inflate inflateEnd _zsize _stream \
@@ -149,7 +159,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
 ];
 
 /// The C functions that a program may call itself, because they are documented. All others are for the code of
-/// their module, which checks what it gives them. `c` and `vk` are C interfaces as a whole.
+/// their module, which checks what it gives them. The modules in `raw` are C interfaces as a whole.
 const C_PUBLIC: &[(&str, &str)] = &[
     ("audio", "playing stop"),
     ("jobs", "wait count"),
@@ -163,7 +173,7 @@ const C_PUBLIC: &[(&str, &str)] = &[
 ];
 /// Whether a program works with the C pointers of this standard module itself.
 fn raw(module: &str) -> bool {
-    matches!(module, "c" | "vk")
+    matches!(module, "c" | "com" | "js" | "objc" | "vk" | "webgl" | "webgpu")
 }
 /// Whether a value of type `t` holds a C pointer. `wrapped`: what an enum made for `T?` or `T!` holds.
 fn holds_ptr(t: &Ty, wrapped: &dyn Fn(usize) -> Vec<Ty>) -> bool {
@@ -183,8 +193,9 @@ pub fn own_function(module: &str, name: &str, c: bool, types: &[Ty], wrapped: &d
     !raw(module) && (c && !public() || types.iter().any(|t| holds_ptr(t, wrapped)))
 }
 /// The same for a field of type `t` of a struct of a standard module.
-pub fn own_field(module: &str, t: &Ty, wrapped: &dyn Fn(usize) -> Vec<Ty>) -> bool {
-    !raw(module) && holds_ptr(t, wrapped)
+pub fn own_field(module: &str, owner: &str, t: &Ty, wrapped: &dyn Fn(usize) -> Vec<Ty>) -> bool {
+    // window.native gives these, for the module of a GPU API
+    !raw(module) && (module, owner) != ("window", "Native") && holds_ptr(t, wrapped)
 }
 
 /// What function `name` of standard module `module` needs, when a table names it: the C functions with `c`.
@@ -266,6 +277,23 @@ pub struct Use {
     pub sp: Span,
     /// the file it is in: an index of `Files::all`
     pub file: usize,
+}
+
+/// Numbers of what an embedded program may not do, for tn_panic (FDG1027): what needs `process` but is no file,
+/// host or program that the runtime checks, and threads, which an embedded program never has.
+pub const NO_PROCESS: i64 = 0;
+pub const NO_THREADS: i64 = 1;
+/// Built-ins and C functions of the standard modules that an embedded program with the capabilities `have` may not
+/// call: the rest is refused by `check` below when it compiles, or checked in the runtime.
+pub fn embed_denies(b: B, have: u8) -> Option<i64> {
+    match b {
+        B::ReadInput | B::Args if have & PROCESS == 0 => Some(NO_PROCESS),
+        B::Conc => Some(NO_THREADS),
+        _ => None,
+    }
+}
+pub fn embed_denies_c(module: &str, sym: &str, have: u8) -> bool {
+    have & PROCESS == 0 && (matches!(module, "jobs" | "terminal") || matches!(sym, "fdg_time_sleep" | "fdg_audio_sleep"))
 }
 
 /// The shortest name that gives all of `bits`, for messages and fixes.
@@ -367,6 +395,8 @@ pub struct Policy {
     pub cli: Option<Vec<Item>>,
     /// an embedded program: only what the host grants counts, also when there is none
     pub host: Option<Vec<Item>>,
+    /// an embedded program: where the declarations that the host added begin (embed.rs); its C functions are its own
+    pub host_at: Option<usize>,
 }
 impl Policy {
     /// Whether anything is restricted at all.
@@ -470,6 +500,10 @@ pub fn check(files: &Files, p: &Prog, pol: &Policy) -> Vec<Diag> {
         errs.push(d);
     };
     for u in uses(files, p) {
+        // the C functions that the host declared (embed.rs)
+        if u.file == 0 && pol.host_at.is_some_and(|at| u.sp.s >= at) {
+            continue;
+        }
         need(u.bits, &u.what, u.sp, &mut errs);
     }
     errs

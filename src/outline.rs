@@ -95,7 +95,8 @@ pub fn outline(src: &str) -> Result<String, Diag> {
                 // struct Pair[A, B] { ... }
                 let body = if p(k + 2, "[") { close(k + 2) } else { k + 2 };
                 k = close(body);
-                text = Some(format!("{word} {} {}", tidy(src, &t[start + 1..body]), members(src, &t[body..k])));
+                let pre = if start > 0 && id(start - 1) == "value" && !t[start].nl { "value " } else { "" };
+                text = Some(format!("{pre}{word} {} {}", tidy(src, &t[start + 1..body]), members(src, &t[body..k])));
             }
             _ => k = if p(k, "(") || p(k, "[") || p(k, "{") { close(k) } else { k + 1 },
         }

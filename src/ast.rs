@@ -64,17 +64,48 @@ pub mod op {
     pub const UNLOCK: i128 = 18;
     /// whether `parallel { }` runs as plain code here, being nested deeper than the runtime splits
     pub const DEEP: i128 = 19;
+    /// freeze(x): a deep copy in read-only memory, which threads share without copies
+    pub const FREEZE: i128 = 20;
+    /// atomics(n) and the operations on item i of it (the atomic_ names with an index)
+    pub const ATOMICS_NEW: i128 = 21;
+    pub const ATOMICS_ADD: i128 = 22;
+    pub const ATOMICS_GET: i128 = 23;
+    pub const ATOMICS_SET: i128 = 24;
+    pub const ATOMICS_CAS: i128 = 25;
+    /// len of atomics or of a ring
+    pub const LEN: i128 = 26;
+    pub const RING_NEW: i128 = 27;
+    pub const RING_PUSH: i128 = 28;
+    pub const RING_POP: i128 = 29;
+    pub const RING_READ: i128 = 30;
+    pub const RING_WRITE: i128 = 31;
+    pub const GRAPH_NEW: i128 = 32;
+    pub const JOB: i128 = 33;
+    pub const RUN: i128 = 34;
+    /// send of a value that the sender does not use any more: arrays of plain items give their data (src/conc.rs)
+    pub const SEND_MOVE: i128 = 35;
+    /// two arrays with the same data (slots of `parallel for` into arrays that are not fresh)
+    pub const SAME: i128 = 36;
     /// built-ins of the program, by name, and how many arguments they take
     pub const NAMES: &[(&str, i128, usize)] = &[
         ("wait", WAIT, 1), ("channel", CHAN_NEW, 1), ("send", SEND, 2), ("receive", RECV, 1), ("close", CLOSE, 1),
         ("atomic", ATOMIC_NEW, 1), ("atomic_add", ATOMIC_ADD, 2), ("atomic_get", ATOMIC_GET, 1), ("atomic_set", ATOMIC_SET, 2),
         ("atomic_cas", ATOMIC_CAS, 3), ("mutex", MUTEX_NEW, 1),
+        ("freeze", FREEZE, 1), ("atomics", ATOMICS_NEW, 1), ("ring", RING_NEW, 1), ("ring_push", RING_PUSH, 2),
+        ("ring_pop", RING_POP, 1), ("ring_read", RING_READ, 2), ("ring_write", RING_WRITE, 2), ("graph", GRAPH_NEW, 0),
+        ("job", JOB, 2), ("run", RUN, 1),
     ];
 }
 pub const TASK: u8 = 0;
 pub const CHAN: u8 = 1;
 pub const MUTEX: u8 = 2;
 pub const ATOMIC: u8 = 3;
+/// atomics: an array of atomic longs
+pub const ATOMICS: u8 = 4;
+/// ring[T]: a fixed queue of plain values that never allocates or locks
+pub const RING: u8 = 5;
+/// graph: jobs that run together, each after those it depends on
+pub const GRAPH: u8 = 6;
 
 /// Constraints of type parameters, see spec/generics.md: name, bits it gives, the types that have it.
 pub const EQ: u8 = 1;
@@ -88,11 +119,13 @@ pub const CONS: &[(&str, u8, &str)] = &[
     ("key", KEY | EQ, "int, long, u64, str and enums without values"),
 ];
 /// A type parameter of a generic function or struct: name, span, and its constraints as written.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct TParam {
     pub name: String,
     pub sp: Span,
     pub cons: Vec<(String, Span)>,
+    /// the interfaces among `cons` (indices in Prog::ifaces), found by the checker
+    pub ifs: Vec<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -368,6 +401,10 @@ pub struct Native {
     pub cfiles: Vec<String>,
     /// standard modules used, whose C code is in the runtime
     pub std: Vec<String>,
+    /// JavaScript modules of `link "x.js"` (spec/interop.md): the name the glue imports them by, and their text
+    pub js: Vec<(String, String)>,
+    /// `extern fn` symbols that those modules export: wasm imports that the generated glue gives
+    pub js_syms: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -381,6 +418,10 @@ pub struct Struct {
     pub value: bool,
     /// where the fields are in compiled code, which stores value structs in place; else the same as `at`
     pub vat: Layout,
+    /// written `value struct`: a copy is made where it is stored, and only `var`s and items change (spec/values.md)
+    pub by_value: bool,
+    /// `@c struct`: fields in the order written, placed as C places them (spec/export.md)
+    pub c: bool,
 }
 #[derive(Clone, Debug)]
 pub struct Enum {
@@ -437,11 +478,21 @@ impl Layout {
         }
         l
     }
+    /// Fields of these types as C places them in a struct, in this order (`@c struct`).
+    pub fn c(tys: &[Ty]) -> Layout {
+        Layout::placed(&tys.iter().map(|t| (t.size(), t.size().min(8))).collect::<Vec<_>>(), 0, true)
+    }
     /// Places fields of these sizes and alignments behind the first `start` bytes: the most aligned first, so that
     /// C, which keeps the order, places them the same way. The size is rounded up to the alignment, as sizeof.
     pub fn sized(f: &[(i64, i64)], start: i64) -> Layout {
+        Layout::placed(f, start, false)
+    }
+    /// As `sized`, or with `c` in the order given, as C places the fields of a struct.
+    pub fn placed(f: &[(i64, i64)], start: i64, c: bool) -> Layout {
         let mut order: Vec<usize> = (0..f.len()).collect();
-        order.sort_by_key(|i| -f[*i].1);
+        if !c {
+            order.sort_by_key(|i| -f[*i].1);
+        }
         let mut l = Layout { off: vec![0; f.len()], order, size: start, align: 1 };
         for i in l.order.clone() {
             let (size, align) = f[i];
@@ -496,6 +547,9 @@ pub struct Prog {
     pub globals: Vec<Global>,
     /// `requires`, `ensures` and struct `invariant` clauses; src/contracts.rs turns them into code before checking
     pub contracts: Vec<Clause>,
+    /// `interface` and `impl` items (spec/interfaces.md); src/iface.rs adds what they need before checking
+    pub ifaces: Vec<Iface>,
+    pub impls: Vec<Impl>,
 }
 pub const REQUIRES: u8 = 0;
 pub const ENSURES: u8 = 1;
@@ -511,6 +565,48 @@ pub struct Clause {
 }
 /// The name of the struct of module-level variables; a digit at the start keeps it apart from user names.
 pub const GLOBALS: &str = "0globals";
+/// `interface Shape { fn area(s: Self) -> f64 ... }`. Members are signatures, with a body for a default.
+#[derive(Clone, Debug)]
+pub struct Iface {
+    pub name: String,
+    pub sp: Span,
+    pub members: Vec<Member>,
+    /// filled in by src/iface.rs: the enum that holds a value of the interface (none while nothing implements
+    /// it), and the impls of it, in Prog::impls
+    pub en: Option<usize>,
+    pub impls: Vec<usize>,
+}
+#[derive(Clone, Debug)]
+pub struct Member {
+    /// the signature, and the default body if there is one; never in Prog::funcs
+    pub f: Func,
+    pub default: bool,
+    /// src/iface.rs: the default as a generic function over Self (in Prog::gfuncs), and the function that
+    /// dispatches on a value of the interface (in Prog::funcs) when one can
+    pub generic: Option<usize>,
+    pub dispatch: Option<usize>,
+}
+/// `impl Shape for Circle { ... }`: the interface as written, its span, the type, and the span of `impl`.
+#[derive(Clone, Debug)]
+pub struct Impl {
+    pub iface: String,
+    pub isp: Span,
+    pub ty: TyEx,
+    pub sp: Span,
+    /// the functions written in it, moved to Prog::funcs by src/iface.rs, which also sets `of` (the interface)
+    /// and `variant` (in the interface's enum)
+    pub funcs: Vec<Func>,
+    pub fns: Vec<usize>,
+    pub of: Option<usize>,
+    pub variant: usize,
+}
+/// Is this the name of an operator function, `fn +(a: Fixed, b: Fixed) -> Fixed`?
+pub fn is_op_name(n: &str) -> bool {
+    n.starts_with(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+}
+/// Operator names a program can define, and those made from `==` and `<`.
+pub const OPS: &[&str] = &["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", "==", "<", "~", "[]", "[]="];
+pub const MADE_OPS: &[&str] = &["!=", ">", "<=", ">="];
 /// `@name` or `@name(a, b)` before a function, a parameter or a field. `on`: the span of that name.
 #[derive(Clone, Debug)]
 pub struct Attr {

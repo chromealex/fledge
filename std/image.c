@@ -1,5 +1,6 @@
 // C side of the standard module `image` (std/image.fdg). Pixels are RGBA, 4 bytes each, rows top to bottom.
-// Decoding and encoding come from the vendored stb libraries (std/lib/stb.c); resizing is here.
+// Decoding and encoding come from the vendored stb libraries (std/lib/stb.c), PNG files are written by
+// std/lib/png.c; resizing is here.
 #include <math.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -14,7 +15,8 @@ unsigned char *stbi_load_from_memory(const unsigned char *buffer, int len, int *
 const char *stbi_failure_reason(void);
 void stbi_image_free(void *p);
 typedef void fdg_image_out(void *context, void *data, int size);
-unsigned char *stbi_write_png_to_mem(const unsigned char *pixels, int stride_bytes, int x, int y, int n, int *out_len);
+// std/lib/png.c
+unsigned char *fdg_png_encode(const unsigned char *px, int w, int h, int64_t *len);
 int stbi_write_jpg_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data, int quality);
 int stbi_write_bmp_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data);
 int stbi_write_tga_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data);
@@ -83,14 +85,7 @@ void *fdg_image_encode(const unsigned char *px, int32_t w, int32_t h, int32_t fo
     if (!b) { fdg_image_fail("encode", "out of memory"); return 0; }
     int ok = 0;
     if (w > 0 && h > 0 && w <= INT32_MAX / 4) {
-        if (format == 1) {
-            int len = 0;
-            // stb already owns a complete PNG buffer. Transfer it directly
-            // instead of copying through the output callback and freeing it.
-            b->p = stbi_write_png_to_mem(px, w * 4, w, h, 4, &len);
-            ok = b->p != NULL && len > 0;
-            if (ok) b->len = b->cap = len;
-        }
+        if (format == 1) { b->p = fdg_png_encode(px, w, h, &b->len); b->cap = b->len; ok = b->p != 0; }
         else if (format == 2) ok = stbi_write_jpg_to_func(fdg_image_append, b, w, h, 4, px, quality);
         else if (format == 3) ok = stbi_write_bmp_to_func(fdg_image_append, b, w, h, 4, px);
         else if (format == 4) ok = stbi_write_tga_to_func(fdg_image_append, b, w, h, 4, px);

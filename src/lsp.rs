@@ -611,7 +611,8 @@ impl Analysis {
         // `x.` : the items of a file, the fields of a struct or the variants of an enum
         let head = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
         if let Some(h) = head.strip_suffix('.') {
-            let st = h.rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(0, |i| i + 1);
+            // after the last character that is not part of a name (it may take several bytes)
+            let st = h.char_indices().rev().find(|(_, c)| !(c.is_ascii_alphanumeric() || *c == '_')).map_or(0, |(i, c)| i + c.len_utf8());
             let x = &h[st..];
             if let Some(u) = self.files.all[0].uses.iter().find(|u| u.name == x) {
                 if let Some(k) = u.file {
@@ -635,7 +636,7 @@ impl Analysis {
             if let Some(Ty::Struct(i)) = decl.map(|p| &p.ty) {
                 let st = &self.prog.structs[*i];
                 let home = &self.files.all[self.files.at(st.sp.s)];
-                let own = |k: usize| home.std && st.tys.get(k).is_some_and(|t| crate::caps::own_field(&home.path, t, &|i| self.wrapped(i)));
+                let own = |k: usize| home.std && st.tys.get(k).is_some_and(|t| crate::caps::own_field(&home.path, &st.name, t, &|i| self.wrapped(i)));
                 for (k, f) in st.fields.iter().enumerate().filter(|f| !own(f.0)) {
                     out.push(item(&f.0, 5, self.name(&st.tys.get(k).cloned().unwrap_or_default())));
                 }

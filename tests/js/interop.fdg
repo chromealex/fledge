@@ -1,0 +1,83 @@
+// JavaScript interop (spec/interop.md): imports of interop.js, exports for driver.mjs, the std module js.
+use js
+
+link "interop.js"
+
+extern fn add(a: int, b: int) -> int = "t_add"
+extern fn upper(s: str) -> str = "t_upper"
+extern fn sum_f32(a: [f32]) -> f64 = "t_sum"
+extern fn fill(a: [int]) = "t_fill"
+extern fn big(x: long) -> long = "t_big"
+extern fn flip(b: bool) -> bool = "t_not"
+extern fn make() -> ptr = "t_make"
+extern fn field(o: ptr) -> str = "t_field"
+extern fn twice(f: fn(int) -> int, x: int) -> int = "t_twice"
+extern fn greet(f: fn(str) -> str) -> str = "t_greet"
+extern fn store(f: fn(int)) = "t_store"
+extern fn objects(a: [ptr]) -> int = "t_objects"
+
+@export
+fn square(x: int) -> int {
+	return x*x
+}
+
+@export
+fn shout(s: str) -> str {
+	return s+"!"
+}
+
+@export
+fn total(a: [f64]) -> f64 {
+	var t = 0.0
+	for x in a {
+		t += x
+	}
+	return t
+}
+
+@export(fledge_len)
+fn length_of(s: str) -> int {
+	return len(s)
+}
+
+@export
+fn name_of(o: ptr) -> str {
+	return js.get_str(o, "name")
+}
+
+fn main() {
+	print(add(2, 3))
+	print(upper("héllo"))
+	let f: [f32] = [1.5, 2.5]
+	print(sum_f32(f))
+	let a: [int] = array(4, 0)
+	fill(a)
+	print($"{a[0]} {a[1]} {a[2]} {a[3]}")
+	print(big(1<<40))
+	print(flip(true))
+	let o = make()
+	print(field(o))
+	js.release(o)
+	print(objects([js.from_num(1.0), c_null(), js.from_str("x")]))
+	let k = 10
+	print(twice(x => x+k, 1))
+	print(greet(s => s+" from Fledge"))
+	store(n => print($"stored callback got {n}"))
+	let arr = js.parse("[1, 2, 3]")
+	print(js.length(arr))
+	print(js.stringify(arr))
+	let m = js.global("Math")
+	print(js.to_num(js.call(m, "max", [js.from_num(3.0), js.from_num(7.0)])))
+	let p = js.call1(js.global("Promise"), "resolve", js.from_num(42.0))
+	js.then(p, v => print($"promise gave {js.to_num(v)}"), e => print("rejected"))
+	let bad = js.call1(js.global("Promise"), "reject", js.from_str("no"))
+	js.then(bad, v => print("resolved"), e => print($"rejected with {js.to_str(e)}"))
+	let cb = js.callback(args => print($"callback got {js.length(args)} arguments, the first {js.to_num(js.at(args, 0))}"))
+	js.apply(cb, [js.from_num(5.0), js.from_num(6.0)])
+	print(js.type_of(cb))
+	print("main done")
+}
+
+fn c_null() -> ptr {
+	return js.global("no such global")
+}

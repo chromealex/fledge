@@ -100,7 +100,8 @@ int32_t fdg_window_text(unsigned char *px, int32_t w, int32_t h, int32_t x, int3
 // ---- windows ----
 typedef struct {
     void *win, *ren, *tex;
-    int32_t w, h, closed, mx, my, wheel;
+    int32_t w, h, closed, mx, my, wheel, gpu, resized;
+    void *metal_view;
     uint32_t buttons, clicked;
     unsigned char down[512], pressed[512];
     double last;
@@ -122,6 +123,15 @@ typedef struct {
     void (*DestroyRenderer)(void *);
     void (*DestroyWindow)(void *);
     void (*Delay)(uint32_t);
+    // optional, may be missing in old SDL2 builds: native handles and drawable size for GPU windows
+    void *(*Metal_CreateView)(void *);
+    void (*Metal_DestroyView)(void *);
+    void *(*Metal_GetLayer)(void *);
+    void (*Metal_GetDrawableSize)(void *, int *, int *);
+    void (*GetWindowSizeInPixels)(void *, int *, int *);
+    void (*GetWindowSize)(void *, int *, int *);
+    int (*GetWindowWMInfo)(void *, void *);
+    void (*GetVersion)(void *);
 } fdg_window_sdl_t;
 static fdg_window_sdl_t fdg_window_sdl;
 static _Thread_local char fdg_window_err[300];
@@ -175,6 +185,9 @@ static int fdg_window_load(void) {
             return 0;
         }
     }
+    const char *opt[] = { "SDL_Metal_CreateView", "SDL_Metal_DestroyView", "SDL_Metal_GetLayer", "SDL_Metal_GetDrawableSize",
+        "SDL_GetWindowSizeInPixels", "SDL_GetWindowSize", "SDL_GetWindowWMInfo", "SDL_GetVersion" };
+    for (size_t i = 0; i < sizeof opt / sizeof *opt; i++) f[sizeof syms / sizeof *syms + i] = dlsym(lib, opt[i]);
     if (fdg_window_sdl.Init(0x20) != 0) { // SDL_INIT_VIDEO
         strcpy(fdg_window_err, "SDL2 cannot start video: ");
         strncat(fdg_window_err, fdg_window_sdl.GetError(), 200);
@@ -215,6 +228,77 @@ void *fdg_window_open(const char *title, int32_t w, int32_t h, _Bool real) {
     return x;
 }
 
+// A window for a GPU API (Vulkan, Metal): no renderer of SDL, its pixels are not shown; resizable; hidden when
+// asked (tests). On macOS it carries a CAMetalLayer (SDL_Metal_CreateView).
+void *fdg_window_open_gpu(const char *title, int32_t w, int32_t h, _Bool hidden) {
+    if (w <= 0 || h <= 0) { strcpy(fdg_window_err, "width and height must be above 0"); return 0; }
+    if (!fdg_window_load()) return 0;
+    fdg_window_t *x = calloc(1, sizeof *x);
+    x->w = w; x->h = h; x->last = fdg_window_now(); x->gpu = 1;
+    uint32_t flags = 0x20 | (hidden ? 0x8 : 0x4); // resizable, hidden or shown
+#ifdef __APPLE__
+    flags |= 0x20000000; // SDL_WINDOW_METAL
+    if (!fdg_window_sdl.Metal_CreateView) { strcpy(fdg_window_err, "SDL2 is older than 2.0.12: no SDL_Metal_CreateView"); free(x); return 0; }
+#endif
+    x->win = fdg_window_sdl.CreateWindow(title, 0x2FFF0000, 0x2FFF0000, w, h, flags);
+#ifdef __APPLE__
+    if (x->win) {
+        x->metal_view = fdg_window_sdl.Metal_CreateView(x->win);
+        if (!x->metal_view) { fdg_window_sdl.DestroyWindow(x->win); x->win = 0; }
+    }
+#endif
+    if (!x->win) {
+        strcpy(fdg_window_err, "SDL2 cannot open a window: ");
+        strncat(fdg_window_err, fdg_window_sdl.GetError(), 200);
+        free(x);
+        return 0;
+    }
+    fdg_window_err[0] = 0;
+    return x;
+}
+
+// Native handles of a GPU window for a Vulkan surface. what 0: the kind, 1 "metal" (CAMetalLayer), 2 "xlib",
+// 3 "wayland", 4 "win32", 0 none; what 1: the display (xlib, wayland) or HINSTANCE (win32); what 2: the layer,
+// X11 Window, wl_surface or HWND.
+static int64_t fdg_window_native_info(fdg_window_t *x, int32_t what) {
+    if (!x || !x->win) return 0;
+#ifdef __APPLE__
+    if (x->metal_view) return what == 0 ? 1 : what == 2 ? (int64_t)(intptr_t)fdg_window_sdl.Metal_GetLayer(x->metal_view) : 0;
+#endif
+    if (!fdg_window_sdl.GetWindowWMInfo || !fdg_window_sdl.GetVersion) return 0;
+    // SDL_SysWMinfo: SDL_version (3 bytes), subsystem (int at 4), a union of pointers at 8
+    union { unsigned char b[128]; int32_t i[32]; void *p[16]; } info;
+    memset(&info, 0, sizeof info);
+    fdg_window_sdl.GetVersion(info.b);
+    if (!fdg_window_sdl.GetWindowWMInfo(x->win, &info)) return 0;
+    int kind = 0;
+    void *a = info.p[1], *b = info.p[2];
+    switch (info.i[1]) {
+    case 2: kind = 2; break;                  // SDL_SYSWM_X11: Display *, Window
+    case 6: kind = 3; break;                  // SDL_SYSWM_WAYLAND: wl_display *, wl_surface *
+    case 1: kind = 4; b = info.p[1]; a = info.p[3]; break; // SDL_SYSWM_WINDOWS: HWND, HDC, HINSTANCE
+    }
+    return what == 0 ? kind : what == 1 ? (int64_t)(intptr_t)a : what == 2 ? (int64_t)(intptr_t)b : 0;
+}
+int32_t fdg_window_native_kind(fdg_window_t *x) { return (int32_t)fdg_window_native_info(x, 0); }
+void *fdg_window_native_ptr(fdg_window_t *x, int32_t what) { return (void *)(intptr_t)fdg_window_native_info(x, what); }
+
+// The size of the drawable in pixels (what 0 width, 1 height): above the window size on HiDPI screens.
+int32_t fdg_window_pixel_size(fdg_window_t *x, int32_t what) {
+    int w = x->w, h = x->h;
+    if (x->win) {
+#ifdef __APPLE__
+        if (x->metal_view && fdg_window_sdl.Metal_GetDrawableSize) fdg_window_sdl.Metal_GetDrawableSize(x->win, &w, &h);
+        else
+#endif
+        if (fdg_window_sdl.GetWindowSizeInPixels) fdg_window_sdl.GetWindowSizeInPixels(x->win, &w, &h);
+        else if (fdg_window_sdl.GetWindowSize) fdg_window_sdl.GetWindowSize(x->win, &w, &h);
+    }
+    return what ? h : w;
+}
+// whether the window changed size during the last frame()
+_Bool fdg_window_resized(fdg_window_t *x) { return x->resized != 0; }
+
 static int fdg_window_scancode(const char *k) {
     size_t n = strlen(k);
     if (n == 1 && k[0] >= 'a' && k[0] <= 'z') return 4 + k[0] - 'a';
@@ -253,16 +337,22 @@ _Bool fdg_window_frame(fdg_window_t *x, const unsigned char *px) {
     memset(x->pressed, 0, sizeof x->pressed);
     x->clicked = 0;
     x->wheel = 0;
+    x->resized = 0;
     if (x->closed) return 0;
     if (!x->win) return 1;
-    fdg_window_sdl.UpdateTexture(x->tex, 0, px, x->w * 4);
-    fdg_window_sdl.RenderClear(x->ren);
-    fdg_window_sdl.RenderCopy(x->ren, x->tex, 0, 0);
-    fdg_window_sdl.RenderPresent(x->ren);
+    if (!x->gpu) {
+        fdg_window_sdl.UpdateTexture(x->tex, 0, px, x->w * 4);
+        fdg_window_sdl.RenderClear(x->ren);
+        fdg_window_sdl.RenderCopy(x->ren, x->tex, 0, 0);
+        fdg_window_sdl.RenderPresent(x->ren);
+    }
     union { uint32_t type; unsigned char b[64]; int32_t i[16]; } e; // SDL_Event, 56 bytes
     while (fdg_window_sdl.PollEvent(&e)) {
         switch (e.type) {
         case 0x100: x->closed = 1; break; // SDL_QUIT
+        case 0x200:                       // SDL_WINDOWEVENT: event at byte 12; RESIZED 5, SIZE_CHANGED 6
+            if (e.b[12] == 5 || e.b[12] == 6) x->resized = 1;
+            break;
         case 0x300: case 0x301: {          // SDL_KEYDOWN, SDL_KEYUP: keysym.scancode at byte 16, repeat at 13
             int32_t sc = e.i[4];
             if (sc >= 0 && sc < 512) {
@@ -284,7 +374,8 @@ _Bool fdg_window_frame(fdg_window_t *x, const unsigned char *px) {
         case 0x403: x->wheel += e.i[5]; break; // SDL_MOUSEWHEEL: y at byte 20
         }
     }
-    // without vsync, keep to about 60 frames a second
+    // without vsync, keep to about 60 frames a second; a GPU window is paced by its presents
+    if (x->gpu) { x->last = fdg_window_now(); return !x->closed; }
     double now = fdg_window_now(), wait = 1.0 / 60 - (now - x->last);
     if (wait > 0.002) fdg_window_sdl.Delay((uint32_t)(wait * 1000));
     x->last = fdg_window_now();
@@ -294,8 +385,11 @@ _Bool fdg_window_frame(fdg_window_t *x, const unsigned char *px) {
 void fdg_window_close(fdg_window_t *x) {
     if (!x || x->closed == 2) return;
     if (x->win) {
-        fdg_window_sdl.DestroyTexture(x->tex);
-        fdg_window_sdl.DestroyRenderer(x->ren);
+        if (x->tex) fdg_window_sdl.DestroyTexture(x->tex);
+        if (x->ren) fdg_window_sdl.DestroyRenderer(x->ren);
+#ifdef __APPLE__
+        if (x->metal_view && fdg_window_sdl.Metal_DestroyView) fdg_window_sdl.Metal_DestroyView(x->metal_view);
+#endif
         fdg_window_sdl.DestroyWindow(x->win);
         x->win = 0;
     }

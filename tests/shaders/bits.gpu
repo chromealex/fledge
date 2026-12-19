@@ -1,0 +1,4 @@
+compute bits 128 1 1
+buf xs f32 py [0.0 if i == 5 else 3.0e-38 if i == 6 else i * 0.375 - 11.0 for i in range(128)]
+buf out u32 zeros 768
+compare out tol=0

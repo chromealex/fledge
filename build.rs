@@ -4,6 +4,7 @@ fn main() {
     commit();
     println!("cargo:rerun-if-changed=src/runtime.c");
     println!("cargo:rerun-if-changed=src/vm.c");
+    println!("cargo:rerun-if-changed=src/vm_loop.h");
     println!("cargo:rerun-if-changed=std");
     // Without this cc-rs targets the version of the installed SDK (say macOS 26), while rustc targets 11.0,
     // so the runtime would claim to need a newer macOS than the compiler that links it.
@@ -44,7 +45,7 @@ fn main() {
     // The runtime unit of release builds, ready made; flags as in build_release in main.rs.
     let mut b = cc::Build::new();
     b.file("src/runtime.c").define("TN_UNIT_RT", None).opt_level(3).pic(true).warnings(false);
-    for f in ["-fno-common", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-w"] {
+    for f in ["-fno-common", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections", "-w"] {
         b.flag_if_supported(f);
     }
     let objs = b.compile_intermediates();
@@ -52,6 +53,11 @@ fn main() {
     println!("cargo:rustc-link-lib=m");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rustc-link-lib=dl"); // dlopen for `link` in `fledge run`
+    }
+    // Chained fixups (macOS 11+, which every arm64 Mac runs): dyld starts `fledge` about 0.1 ms sooner, which
+    // counts for short commands such as `fledge shader` or `fledge check`.
+    if std::env::var("TARGET").as_deref() == Ok("aarch64-apple-darwin") {
+        println!("cargo:rustc-link-arg-bins=-Wl,-fixup_chains");
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rustc-link-lib=shell32"); // CommandLineToArgvW
