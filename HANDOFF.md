@@ -33,7 +33,13 @@ Decisions since the last update (the owner, 19 Dec):
   it is: no rule that it must declare failure.
 - The agent skill (PR 1) is in main.
 
-Corrections: AIVERSE shader coverage is about 847 of 1,040 blocks, not all of them. Missing: automatic mip level,
+Corrections: AIVERSE's shaders, counted on 19 Dec: 1,034 of 1,039 blocks use only features that exist (text search); 64 ported, 64 valid, 25 compared with the original
+on Metal. 62 of the ported blocks were drawn at random; 2 were chosen for texture tables, which came later, are EXPERIMENTAL
+and have not been run on D3D12. HLSL is checked with glslang only, and for one block (a ray query) not at all. The other 5
+blocks are left out by the owner. For 1.0 (the owner,
+19 Dec) a random sample of 60 ports is the proof, about ten of them compared with the originals; the rest comes when AIVERSE
+moves to Fledge, after 1.0.
+The older list of gaps (18 Dec, about 847 of 1,040): Missing: automatic mip level,
 arrays in uniform and storage structs, fragment depth, gradients and bias, texture tables, pointers in buffers, GPU-encoded
 draws. They are being added (claude/shaders-aiverse). Published GPU times and token counts of the real shaders come from
 older ports and are being measured again.
@@ -176,8 +182,8 @@ Each agent reports back; the coordinator relays stage reports to the owner.
 - Deferred until after the release (the owner, 19 Dec): Rattle in a Linux VM under Rosetta, for tokens, lines and
   mistakes found, never times. Everything is ready: `bench/rattle/vm/vm.sh`; the downloaded files stay in
   /Volumes/KINGSTON/fledge-build/rattle (don't delete them).
-- Deferred until after the release (the owner, 19 Dec): a compiler written in Fledge. Nothing starts before 1.0; all agents
-  stay on 1.0. Plan and figures (days are guesses, the rest is in experiments/selfhost/REPORT.md on claude/selfhost-probe,
+- Planned for 1.1 (the owner, 19 Dec): a compiler written in Fledge. Nothing starts before 1.0; all agents stay on 1.0.
+  Open: whether 1.1 needs all of it or the front end and the C backend first (decide after 1.0). Plan and figures (days are guesses, the rest is in experiments/selfhost/REPORT.md on claude/selfhost-probe,
   which also has a trial port of the lexer and the expression parser; don't merge that branch):
   - First a subset that compiles itself (6-9k Rust lines, 2-4 days, 2-3 agents), built so that it grows into the next step:
     lexer, parser and tree whole, "not supported yet" instead of shortcuts, output compared with the Rust compiler.
@@ -193,6 +199,13 @@ Each agent reports back; the coordinator relays stage reports to the owner.
 - Deferred to 1.1 (the owner, 19 Dec): a mark that a C library may be used from several threads. In 1.0 a value that holds
   an object of a user's own C library stays in one task (otherwise a compile error, FDG0012); the others talk to that task
   through a channel. The mark must be able to come later without breaking programs.
+- Deferred to 1.1 (the owner, 19 Dec): string interning, only where it pays, not for all texts of the language. To try:
+  identifiers and module keys in the compiler, equal literals stored once, JSON keys and CSV headers while parsing.
+  Measure each on its own after 1.0 (time and memory) and keep only those with a visible gain.
+- Deferred to 1.1, with the AIVERSE move (the owner, 19 Dec): fixed-point numbers as types of a standard module, built on
+  value structs and operators, not as a new primitive. Q16.16 and Q32.32; literals such as `1.5fx`, converted at compile time
+  without going through a float; sqrt, sin and atan2 with the same result on every platform (lockstep, replays); mixing with
+  floats without an explicit conversion is a compile error. Which operations: decide from what AIVERSE really needs.
 - AIVERSE shaders (the owner, 19 Dec): texture tables in 1.0 as experimental; no pointers in GPU buffers and no Metal-only
   draw encoding. The five places that use them are listed with their rewrites in experiments/aiverse/README.md.
 - Not doing: hand-written curve25519 for the Ed25519 row; third-party decoders without the owner's yes.

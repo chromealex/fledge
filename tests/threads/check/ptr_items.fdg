@@ -1,0 +1,25 @@
+// expect FDG0012 "holds a ptr (Box.p)"
+link "c"
+
+extern fn malloc(n: long) -> ptr
+extern fn free(p: ptr)
+
+struct Box {
+	p: ptr
+	n: int
+}
+
+fn make() -> Box {
+	return Box { p: malloc(64), n: 1 }
+}
+
+fn drop(b: Box) -> int {
+	free(b.p)
+	return b.n
+}
+
+fn main() {
+	let all = [make(), make()]
+	parallel for b in all { drop(b) }
+	parallel for i in 0..2 { drop(all[i]) }
+}

@@ -7,6 +7,7 @@ import os, platform, re, statistics, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from marks import mark_row  # noqa: E402
+import builds  # noqa: E402
 import native  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -18,7 +19,7 @@ STAT, STAT_NAME = (min, "min") if "--min" in sys.argv[1:] else (statistics.media
 
 def sh(cmd, cwd=None, env=None):
     """run a build command; stop with its output if it fails"""
-    r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, env=env)
+    r = builds.run(cmd, capture_output=True, text=True, cwd=cwd, env=env)
     if r.returncode:
         sys.exit(f"{' '.join(cmd)}\n{r.stdout}{r.stderr}")
     return r.stdout.strip()

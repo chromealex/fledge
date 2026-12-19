@@ -2,9 +2,11 @@
 //! program that runs, keeping its data. `plan` decides whether that is safe and numbers the new program like
 //! the running one, so that a function keeps its index: running code calls functions by index (interp.rs,
 //! vm.c), and function values hold one.
-//! - Functions with the same name keep their index. New ones get the next free indices. Removed ones stay (frames
-//!   or function values may still use them). Functions the compiler made (inline functions used as values,
-//!   `parallel` bodies; their names have a space) are never matched: values made before keep the old code.
+//! - Functions with the same file and name keep their index. New ones get the next free indices. Removed ones stay
+//!   (frames or function values may still use them). Functions the compiler made (inline functions used as values,
+//!   `parallel` bodies; their names have a space) keep the index of one with the same code; with other code they are
+//!   new, and values made before keep the old code. No index is ever given back, so one run takes ROOM new functions;
+//!   then it goes on with the code it has. Tests, which do not run here, take the places of tests.
 //! - Structs and enums must keep their layout; new ones may be added after the old ones. A function that
 //!   exists in both must keep its parameter and result types, and C functions and libraries must stay.
 //! - Code compiled for the old program relies on what it knew of the functions it calls (src/fast.rs): a loop
@@ -27,6 +29,8 @@ pub struct Plan {
     pub changed: Vec<String>,
     pub added: Vec<String>,
     pub removed: Vec<String>,
+    /// the index of each removed function
+    pub gone: Vec<usize>,
 }
 
 impl Plan {
@@ -37,14 +41,25 @@ impl Plan {
     }
 }
 
+/// The reason when a running program can take no more `what`.
+fn full(what: &str) -> (String, bool) {
+    (why("program", "", &format!("no room for more new {what} in this run; it goes on with the code it has: start it again to take the change")), false)
+}
+
 /// The reason to restart: `{"what":"struct","name":"P","why":"..."}`
 fn why(what: &str, name: &str, why: &str) -> String {
     format!("{{\"what\":{},\"name\":{},\"why\":{}}}", esc(what), esc(name), esc(why))
 }
 
-/// Can a function be matched by its name?
+/// Can a function be matched by its name? Names the compiler makes have a space; the types of a copy of a generic
+/// function may have some too: `first[{str: int}]`, but `first[{str: int}] lambda` is made.
 fn named(f: &Func) -> bool {
-    !f.is_test && !f.name.contains(' ')
+    let mut open = 0;
+    let made = f.name.chars().any(|c| {
+        open += matches!(c, '[' | '(' | '{') as i32 - matches!(c, ']' | ')' | '}') as i32;
+        c == ' ' && open == 0
+    });
+    !f.is_test && (!made || f.name == crate::modules::OTHER_MAIN)
 }
 
 /// The text of `x` without places in the source, so that moved code counts as the same.
@@ -74,18 +89,49 @@ fn signature(f: &Func) -> String {
     format!("{:?} {:?} {:?}", &f.locals[..f.nparams.min(f.locals.len())], f.ret_ty, f.ext.as_ref().map(|x| (&x.sym, &x.params, &x.ret)))
 }
 
-/// Function names that occur once among those matched by name, with their index.
-fn names(p: &Prog) -> HashMap<String, usize> {
-    let mut seen: HashMap<String, Option<usize>> = HashMap::new();
-    for (i, f) in p.funcs.iter().enumerate().filter(|f| named(f.1)) {
-        seen.entry(f.name.clone()).and_modify(|x| *x = None).or_insert(Some(i));
+/// A function is the same one when its file and its name are.
+type Key = (std::sync::Arc<str>, String);
+fn key(p: &Prog, i: usize) -> Key {
+    (p.homes.get(i).cloned().unwrap_or_default(), p.funcs[i].name.clone())
+}
+/// The functions that occur once among those matched by file and name, with their index.
+fn names(p: &Prog) -> HashMap<Key, usize> {
+    let mut seen: HashMap<Key, Option<usize>> = HashMap::new();
+    for (i, _) in p.funcs.iter().enumerate().filter(|f| named(f.1)) {
+        seen.entry(key(p, i)).and_modify(|x| *x = None).or_insert(Some(i));
     }
     seen.into_iter().filter_map(|(n, i)| Some((n, i?))).collect()
 }
 
-/// How to go from the running program `old` to `new`, or why that needs a restart. `room`: how many functions
-/// the running program has room for. `strict`: the running code is machine code, which relies on more facts.
-pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan, String> {
+/// What function `i` does, as a number that is the same for two functions of one file with the same name and code,
+/// so that an inline function that did not change keeps its place. `at`: the running index of each matched function.
+fn same(p: &Prog, i: usize, at: &[Option<usize>], ids: &mut HashMap<String, usize>) -> usize {
+    const MADE: usize = 1 << (usize::BITS - 2); // above every index
+    if let Some(k) = at[i] {
+        return k;
+    }
+    let f = &p.funcs[i];
+    if named(f) {
+        // new: no running function calls it
+        let n = MADE + ids.len();
+        return *ids.entry(format!("new {i}")).or_insert(n);
+    }
+    let mut body = f.body.clone();
+    crate::lift::each_expr(&mut body, &mut |e| match &mut e.k {
+        EK::Call(_, _, _, Callee::User(k)) | EK::Func(k) => *k = same(p, *k, at, ids),
+        EK::Closure(k, _) if *k != LAMBDA => *k = same(p, *k, at, ids),
+        _ => {}
+    });
+    let code = format!("{:?} {} {:?} {:?} {:?} {}", p.homes.get(i), f.nparams, f.locals, f.ret_ty, f.env, fingerprint(&body));
+    let n = MADE + ids.len();
+    *ids.entry(format!("{} {code}", f.name)).or_insert(n)
+}
+
+/// How to go from the running program `old` to `new`, or why not: the reason as JSON, and whether a restart helps at
+/// once; else there is no room left, and the program goes on with the code it has. `room`: how many functions the
+/// running program has room for. `strict`: the running code is machine code, which relies on more facts.
+pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan, (String, bool)> {
+    let why = |what, name: &str, text: &str| (why(what, name, text), true);
     for (i, s) in old.structs.iter().enumerate() {
         match new.structs.get(i) {
             Some(n) if n.name == s.name && struct_shape(n) == struct_shape(s) => {}
@@ -107,27 +153,36 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
     // the index of each new function in the running program
     let mut next = old.funcs.len();
     let mut at = vec![0; new.funcs.len()];
+    let matched: Vec<Option<usize>> = (0..new.funcs.len()).map(|j| Some(key(&new, j)).filter(|k| now.contains_key(k)).and_then(|k| was.get(&k).copied())).collect();
+    // the running functions that the compiler made, by what they do; the first ones are taken first
+    let (mut ids, mut made): (_, HashMap<usize, Vec<usize>>) = Default::default();
+    let itself: Vec<Option<usize>> = (0..old.funcs.len()).map(|i| Some(i).filter(|_| named(&old.funcs[i]) || old.funcs[i].is_test)).collect();
+    for i in (0..old.funcs.len()).rev().filter(|&i| itself[i].is_none()) {
+        made.entry(same(old, i, &itself, &mut ids)).or_default().push(i);
+    }
     let (mut added, mut kept) = (vec![], vec![]);
+    let mut tests = (0..old.funcs.len()).filter(|&i| old.funcs[i].is_test);
     for (j, f) in new.funcs.iter().enumerate() {
-        match (now.get(&f.name), was.get(&f.name)) {
-            (Some(_), Some(&i)) => {
+        let like = if named(f) || f.is_test { None } else { made.get_mut(&same(&new, j, &matched, &mut ids)).and_then(Vec::pop) };
+        match matched[j].or(like) {
+            Some(i) => {
                 if signature(&old.funcs[i]) != signature(f) {
                     return Err(why("fn", &f.name, "its parameter or result types changed, or it is an extern fn that changed"));
                 }
                 at[j] = i;
                 kept.push(i);
             }
-            _ => {
+            None => {
                 if named(f) {
                     added.push(f.name.clone());
                 }
-                at[j] = next;
-                next += 1;
+                at[j] = if f.is_test { tests.next().unwrap_or(next) } else { next };
+                next += (at[j] == next) as usize;
             }
         }
     }
     if next > room {
-        return Err(why("fn", "", "more new functions than the running program has room for"));
+        return Err(full("functions"));
     }
     // renumber the calls, function names and function values of the new code
     for f in new.funcs.iter_mut() {
@@ -137,6 +192,11 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
             _ => {}
         });
     }
+    let mut homes: Vec<_> = (0..next).map(|i| old.homes.get(i).cloned().unwrap_or_default()).collect();
+    for (j, h) in new.homes.iter().enumerate() {
+        homes[at[j]] = h.clone();
+    }
+    new.homes = homes;
     let mut funcs: Vec<Option<Func>> = (0..next).map(|_| None).collect();
     for (j, f) in std::mem::take(&mut new.funcs).into_iter().enumerate() {
         funcs[at[j]] = Some(f);
@@ -157,13 +217,19 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
         }
     }
     let changed = kept.iter().filter(|&&i| fingerprint(&old.funcs[i].body) != fingerprint(&new.funcs[i].body)).map(|&i| new.funcs[i].name.clone()).collect();
-    let mut removed: Vec<String> = was.iter().filter(|(n, _)| !now.contains_key(*n)).map(|(n, _)| n.clone()).collect();
+    let gone: Vec<usize> = was.iter().filter(|(n, _)| !now.contains_key(*n)).map(|(_, &i)| i).collect();
+    let mut removed: Vec<String> = gone.iter().map(|&i| old.funcs[i].name.clone()).collect();
     removed.sort();
-    Ok(Plan { prog: new, install, changed, added, removed })
+    Ok(Plan { prog: new, install, changed, added, removed, gone })
 }
 
-/// Room for functions that reloads add, in the table of a program that runs with `--hot`.
-pub const ROOM: usize = 4096;
+/// Room for functions that reloads add, in the table of a program that runs with `--hot`, and for reloads of machine
+/// code (TN_MORE_TRAPS in src/runtime.c). FLEDGE_HOT_ROOM=FUNCTIONS,RELOADS gives less, for tests/hot.sh.
+pub fn room() -> (usize, usize) {
+    let v = std::env::var("FLEDGE_HOT_ROOM").unwrap_or_default();
+    let mut n = v.split(',').map(|n| n.parse::<usize>().unwrap_or(usize::MAX));
+    (n.next().unwrap_or(usize::MAX).min(4096), n.next().unwrap_or(usize::MAX).min(256))
+}
 /// Exit code of a program run with `--hot` that must restart; `fledge watch --hot` starts it again.
 pub const RESTART: i32 = 75;
 
@@ -190,7 +256,7 @@ pub fn reload(file: &str, cur: &Prog, room: usize, strict: bool) -> Result<Plan,
     if let Err(e) = crate::interp::prepare(&new) {
         return Err((format!("{{\"hot\":\"restart\",\"reason\":{}}}", why("link", "", &e)), true));
     }
-    plan(cur, new, room, strict).map_err(|r| (format!("{{\"hot\":\"restart\",\"reason\":{r}}}"), true))
+    plan(cur, new, room, strict).map_err(|(r, restart)| (format!("{{\"hot\":\"{}\",\"reason\":{r}}}", if restart { "restart" } else { "full" }), restart))
 }
 
 extern "C" {
@@ -203,6 +269,7 @@ extern "C" {
 /// restart, ends the process with exit code RESTART, also while the program runs.
 pub fn watch(file: &str, mut cur: Prog, room: usize, strict: bool, stop: std::sync::mpsc::Receiver<()>, install: &mut dyn FnMut(&Plan)) {
     let mut before = stamp(file);
+    let mut left = if strict { self::room().1 } else { usize::MAX };
     while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = stop.recv_timeout(std::time::Duration::from_millis(100)) {
         let now = stamp(file);
         if now == before {
@@ -210,8 +277,11 @@ pub fn watch(file: &str, mut cur: Prog, room: usize, strict: bool, stop: std::sy
         }
         before = now;
         let t = std::time::Instant::now();
-        match reload(file, &cur, room, strict) {
+        let plan = reload(file, &cur, room, strict);
+        let plan = if plan.is_ok() && left == 0 { Err((format!("{{\"hot\":\"full\",\"reason\":{}}}", full("reloads").0), false)) } else { plan };
+        match plan {
             Ok(plan) => {
+                left -= 1;
                 install(&plan);
                 crate::set_files(&plan.prog);
                 let ms = t.elapsed().as_secs_f64() * 1e3;

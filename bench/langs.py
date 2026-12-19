@@ -24,6 +24,8 @@ Package.swift), Zig with main.zig. Java and Kotlin libraries are .jar files from
 """
 import glob, os, shutil, subprocess, time
 
+import builds
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 COLS = ["C#", "C# AOT", "Java", "Kotlin", "Go", "Swift", "Zig"]
 JAVA_HOME = os.environ.get("JAVA_HOME_25", "/opt/homebrew/opt/openjdk@25")
@@ -56,7 +58,7 @@ def source(lang, base):
 
 
 def sh(cmd, cwd=None):
-    r = subprocess.run(cmd, cwd=cwd, env=ENV, capture_output=True, text=True)
+    r = builds.run(cmd, cwd=cwd, env=ENV, capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(f"{' '.join(cmd)}\n{r.stdout[-3000:]}{r.stderr[-3000:]}")
     return r.stdout
@@ -118,7 +120,7 @@ def build(lang, src, out, zig_libs=(), swift_flags=(), zig_flags=(), zig_c=()):
         exe = os.path.join(out, name)
         cache = os.path.join(out, "gocache")
         if os.path.isdir(src):
-            subprocess.run(["go", "build", "-trimpath", "-o", exe, "."], cwd=src, check=True, capture_output=True,
+            builds.run(["go", "build", "-trimpath", "-o", exe, "."], cwd=src, check=True, capture_output=True,
                            env={**ENV, "GOFLAGS": "-mod=mod"})
         else:
             # in the file's folder, so that a go.mod there (third-party packages) is used

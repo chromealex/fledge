@@ -1,0 +1,88 @@
+// Instead of pointers in buffers: all meshes lie in one buffer of words, and the record of an instance has offsets
+// into it, where another engine keeps two addresses. Each ray hit (instance, triangle, barycentrics) reads the
+// normal and the color of its triangle, as a ray tracer does after the hit.
+struct Instance {
+	vertices: u32 // the first word of its vertices: x y z, normal x y z, color as rgba8
+	indices: u32 // the first word of its indices
+	triangles: u32
+	stride: u32 // words of one vertex
+}
+
+struct Hit {
+	instance: u32
+	triangle: u32
+	u: float
+	v: float
+}
+
+@compute(4)
+fn shade(@builtin(global_invocation_id) id: uvec3, words: [u32], instances: [Instance], hits: [Hit], count: u32, out: [vec4]) {
+	let i = int(id.x)
+	let h = hits[i]
+	// a row or a triangle that is not there must not be read
+	if h.instance>=count {
+		out[i] = vec4(-1.0)
+		return
+	}
+	let m = instances[h.instance]
+	if h.triangle>=m.triangles {
+		out[i] = vec4(-2.0)
+		return
+	}
+	let w = vec3(1.0-h.u-h.v, h.u, h.v)
+	var n = vec3(0.0)
+	var red = 0.0
+	for k in 0..3 {
+		let at = m.vertices+words[m.indices+h.triangle*u32(3)+u32(k)]*m.stride
+		n = n+vec3(bitcast_float(words[at+u32(3)]), bitcast_float(words[at+u32(4)]), bitcast_float(words[at+u32(5)]))*w[k]
+		red += float(words[at+u32(6)]&u32(255))/255.0*w[k]
+	}
+	out[i] = vec4(normalize(n), red)
+}
+
+fn vertex(words: [u32], n: vec3, red: int, pad: int) {
+	for _ in 0..3 {
+		push(words, u32(0))
+	}
+	for k in 0..3 {
+		push(words, bitcast_u32(n[k]))
+	}
+	push(words, u32(red))
+	for _ in 0..pad {
+		push(words, u32(0))
+	}
+}
+
+fn main() {
+	let words: [u32] = []
+	// mesh 0: a triangle, 7 words a vertex
+	vertex(words, vec3(0.0, 0.0, 1.0), 255, 0)
+	vertex(words, vec3(0.0, 1.0, 0.0), 0, 0)
+	vertex(words, vec3(1.0, 0.0, 0.0), 51, 0)
+	for x in [0, 1, 2] {
+		push(words, u32(x))
+	}
+	// mesh 1: two triangles of four vertices, 9 words a vertex
+	let first = len(words)
+	vertex(words, vec3(0.0, 0.0, -1.0), 0, 2)
+	vertex(words, vec3(0.0, -1.0, 0.0), 102, 2)
+	vertex(words, vec3(-1.0, 0.0, 0.0), 204, 2)
+	vertex(words, vec3(0.0, 0.0, 1.0), 255, 2)
+	let index = len(words)
+	for x in [0, 1, 2, 2, 1, 3] {
+		push(words, u32(x))
+	}
+	let instances = [Instance { vertices: u32(0), indices: u32(21), triangles: u32(1), stride: u32(7) }, Instance { vertices: u32(first), indices: u32(index), triangles: u32(2), stride: u32(9) }]
+	let hits = [
+		Hit { instance: u32(0), triangle: u32(0), u: 0.25, v: 0.25 },
+		Hit { instance: u32(1), triangle: u32(0), u: 0.5, v: 0.25 },
+		Hit { instance: u32(1), triangle: u32(1), u: 0.125, v: 0.5 },
+		Hit { instance: u32(0), triangle: u32(1), u: 0.0, v: 0.0 }]
+	let out = array(4, vec4(0.0))
+	for i in 0..4 {
+		shade(uvec3(i, 0, 0), words, instances, hits, u32(2), out)
+	}
+	for v in out {
+		print($"{v.x}\n{v.y}\n{v.z}\n{v.w}")
+	}
+}

@@ -929,7 +929,7 @@ impl Walk<'_> {
 pub fn diagnose(path: &str, changed: &HashMap<String, String>) -> Vec<(Diag, bool)> {
     let Ok(mut files) = Files::read(path, changed.clone()) else { return vec![] };
     let errs = match files.front() {
-        Ok(prog) => files.refuted(&prog).into_iter().collect(),
+        Ok(prog) => files.certain(&prog),
         Err(e) => e,
     };
     let base = files.all[0].base;

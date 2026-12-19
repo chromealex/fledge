@@ -13,6 +13,8 @@ ROOT = os.path.normpath(os.path.join(PUBLIC, "..", ".."))
 FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
 BREW = "/opt/homebrew/opt"
 sys.path.insert(0, os.path.join(ROOT, "bench"))
+import builds  # noqa: E402
+import native  # noqa: E402
 from marks import mark_row  # noqa: E402
 
 
@@ -65,7 +67,7 @@ def prepare(suite):
             if not c.has(t):
                 continue
             ok = True
-            for b in c.build(t):
+            for b in [] if builds.sealed(suite.OUT) else c.build(t):
                 r = sh(b, timeout=1800)
                 if r.returncode:
                     print(f"build failed: {t} {col}: {r.stderr.decode(errors='replace')[-400:]}")
@@ -133,6 +135,7 @@ int main(int argc, char **argv) {
 
 def timed(out, cmd, args, stdin):
     """(seconds, KB, output) of one run, or None if it failed"""
+    native.check_all(cmd)
     launch = os.path.join(out, "launch")
     if not os.path.exists(launch):
         open(launch + ".c", "w").write(LAUNCH_C)
@@ -148,6 +151,7 @@ def timed(out, cmd, args, stdin):
 
 
 SLOW = 30.0  # seconds: slower runs are not repeated
+LONG = 3.0  # slower ones are repeated twice
 
 
 def measure(suite, runs=5, tasks=None):
@@ -158,7 +162,7 @@ def measure(suite, runs=5, tasks=None):
         if t not in cmds:
             continue
         r = {"date": time.strftime("%Y-%m-%d %H:%M"), "load_before": round(os.getloadavg()[0], 1), "compiled": {}, "interp": {},
-             "under_load": bool(os.environ.get("UNDER_LOAD"))}
+             "native": True, "under_load": bool(os.environ.get("UNDER_LOAD"))}
         # a run counts only if its output is right: the same as the reference program's at that size
         norm = getattr(suite, "normalize", lambda t, b: b)
         ref = cmds[t][next(c for c in suite.REFERENCE if c in cmds[t])]
@@ -171,6 +175,10 @@ def measure(suite, runs=5, tasks=None):
         for col, cmd in cmds[t].items():
             kind = suite.COLUMNS[col].kind
             key, size = ("interp", "interp") if kind == "interp" else ("compiled", "full")
+            old = res.get(t, {}).get(key, {}).get(col)
+            if old and (t, col) in getattr(suite, "KEEP", ()):
+                r[key][col] = old
+                continue
             best, n = None, 0
             for _ in range(runs):
                 x = timed(suite.OUT, cmd, suite.TASKS[t][size], suite.TASKS[t].get("stdin"))
@@ -180,8 +188,8 @@ def measure(suite, runs=5, tasks=None):
                     break
                 n += 1
                 best = x[:2] if best is None else (min(best[0], x[0]), min(best[1], x[1]))
-                if best[0] > SLOW:
-                    break  # a run this long is measured once (noted in the README)
+                if best[0] > SLOW or best[0] > LONG and n >= 3:
+                    break  # a run this long is measured once, or three times (noted in the README)
             if best:
                 r[key][col] = {"s": round(best[0], 4), "mb": round(best[1] / 1024, 1), "runs": n}
             print(t, col, best, n, flush=True)
@@ -206,6 +214,10 @@ def table(rows, cols, what):
         cells = [f"{v[c][what]:.3g}" if c in v else "–" for c in have]
         out.append(f"| {name} | " + " | ".join(mark_row(cells)) + " |")
     return "\n".join(out)
+
+
+ROSETTA = ("**The Ruby column is not right, its times are too slow.** It was measured on 18 December 2026 with an x86-64 Ruby 3.4.2, which this Mac translates "
+           "with Rosetta; all other languages ran as ARM64 programs. It will be measured again before 1.0.\n\n")
 
 
 def tables(suite, title):
@@ -240,7 +252,9 @@ def tables(suite, title):
         for what, unit, name in (("s", " s", "run time, seconds"), ("mb", " MB", "peak memory, MB")):
             chart = f"public-{suite.NAME}-{key}-{'time' if what == 's' else 'memory'}"
             kind = "compiled" if key == "compiled" else "interpreters"
-            parts.append(f"### {kind}: {name}\n\n<!-- chart: {chart} unit=\"{unit}\" title=\"{title}, {kind}: {name}\" caption=\"{cap}\" -->\n\n" + table(rows, cols, what) + "\n")
+            # results from before native.py stopped such programs
+            warn = ROSETTA if any("Ruby" in v and not res[t].get("native") for t in order for v in [res[t][key]]) else ""
+            parts.append(f"### {kind}: {name}\n\n{warn}<!-- chart: {chart} unit=\"{unit}\" title=\"{title}, {kind}: {name}\" caption=\"{cap}\" -->\n\n" + table(rows, cols, what) + "\n")
             counts = {"win": [], "tie": [], "loss": []}
             for t in order:
                 v = res[t][key]
@@ -270,6 +284,9 @@ def main(suite, title):
     a = sys.argv[1:]
     if a and a[0] == "verify":
         sys.exit(0 if verify(suite, ("small",) if "--small" in a else ("small", "full", "interp")) else 1)
+    elif a and a[0] == "build":
+        prepare(suite)
+        builds.seal(suite.OUT)
     elif a and a[0] == "measure":
         measure(suite, int(next((x for x in a[1:] if x.isdigit()), 5)), [x for x in a[1:] if x in suite.TASKS] or None)
     elif a and a[0] == "tables":

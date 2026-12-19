@@ -1,0 +1,49 @@
+// Requests that grow arrays and maps in loops and leave the loops early: right answers, and what a request made is
+// gone after it.
+use http
+
+struct Box {
+	items: [str]
+	by: {str: int}
+}
+
+fn text(i: int) -> str {
+	return "text number "+str(i)+" that is long enough"
+}
+
+fn fresh() -> [Box] {
+	return [Box { items: [], by: {} }, Box { items: [text(0)], by: { "z": 1 } }]
+}
+
+fn answer(n: int) -> int {
+	let all: [str] = []
+	for r in 0..3 {
+		let b = fresh()[r%2]
+		for i in 0..n {
+			push(b.items, text(i))
+			push(all, text(i))
+			b.by[str(i%50)] = i
+			if r==2&&i==n/2 { return len(all)+len(b.items)+len(b.by) }
+		}
+	}
+	return 0
+}
+
+fn load(port: int, k: int) -> int {
+	var bad = 0
+	for i in 0..60 {
+		let r = http.get("http://127.0.0.1:"+str(port)+"/")
+		if (r??http.text(0, "")).body!="2452" { bad++ }
+	}
+	return bad
+}
+
+test "large data in handlers" {
+	let s = http.start(0, r => http.text(200, str(answer(800))))?
+	let ts = map(range(0, 16), k => spawn load(s.port, k))
+	assert sum(map(ts, t => wait(t)))==0
+	http.stop(s)
+}
+
+fn main() {
+}

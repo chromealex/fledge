@@ -103,6 +103,8 @@ them, and `tests/public.sh` runs every Fledge port with a small size in all four
 
 ### interpreters: run time, seconds
 
+**The Ruby column is not right, its times are too slow.** It was measured on 18 December 2026 with an x86-64 Ruby 3.4.2, which this Mac translates with Rosetta; all other languages ran as ARM64 programs. It will be measured again before 1.0.
+
 <!-- chart: public-awfy-interp-time unit=" s" title="Are We Fast Yet, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 13-20, best of 5, measured under load" -->
 ![Are We Fast Yet, interpreters: run time, seconds](../../charts/public-awfy-interp-time.svg)
 
@@ -124,6 +126,8 @@ them, and `tests/public.sh` runs every Fledge port with a small size in all four
 | Towers 1 x 600 | 0.419 | 0.0476 | 0.0892 | 🟢 **0.042** | 🔴 1.84 | 0.163 | 0.421 | 0.687 | 🟢 **0.0428** |
 
 ### interpreters: peak memory, MB
+
+**The Ruby column is not right, its times are too slow.** It was measured on 18 December 2026 with an x86-64 Ruby 3.4.2, which this Mac translates with Rosetta; all other languages ran as ARM64 programs. It will be measured again before 1.0.
 
 <!-- chart: public-awfy-interp-memory unit=" MB" title="Are We Fast Yet, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 13-20, best of 5, measured under load" -->
 ![Are We Fast Yet, interpreters: peak memory, MB](../../charts/public-awfy-interp-memory.svg)

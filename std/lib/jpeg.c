@@ -11,6 +11,12 @@
 
 typedef float fdg_jv __attribute__((vector_size(16)));
 typedef int32_t fdg_ji __attribute__((vector_size(16)));
+// four floats of a (0 to 3) and b (4 to 7)
+#ifdef __clang__
+#define FDG_MIX(a, b, i, j, k, l) __builtin_shufflevector(a, b, i, j, k, l)
+#else // GCC has that one from 12 on; Ubuntu 22.04 comes with 11
+#define FDG_MIX(a, b, i, j, k, l) __builtin_shuffle(a, b, (fdg_ji){ i, j, k, l })
+#endif
 
 typedef struct { uint8_t *p; size_t n, cap; uint64_t bits; int nb; int bad; } fdg_jo;
 
@@ -119,12 +125,12 @@ static inline void fdg_j_dct(fdg_jv *d) {
 }
 // 4 x 4 transpose of a, b, c, d
 static inline void fdg_j_t4(fdg_jv *a, fdg_jv *b, fdg_jv *c, fdg_jv *d) {
-    fdg_jv t0 = __builtin_shufflevector(*a, *b, 0, 4, 1, 5), t1 = __builtin_shufflevector(*a, *b, 2, 6, 3, 7);
-    fdg_jv t2 = __builtin_shufflevector(*c, *d, 0, 4, 1, 5), t3 = __builtin_shufflevector(*c, *d, 2, 6, 3, 7);
-    *a = __builtin_shufflevector(t0, t2, 0, 1, 4, 5);
-    *b = __builtin_shufflevector(t0, t2, 2, 3, 6, 7);
-    *c = __builtin_shufflevector(t1, t3, 0, 1, 4, 5);
-    *d = __builtin_shufflevector(t1, t3, 2, 3, 6, 7);
+    fdg_jv t0 = FDG_MIX(*a, *b, 0, 4, 1, 5), t1 = FDG_MIX(*a, *b, 2, 6, 3, 7);
+    fdg_jv t2 = FDG_MIX(*c, *d, 0, 4, 1, 5), t3 = FDG_MIX(*c, *d, 2, 6, 3, 7);
+    *a = FDG_MIX(t0, t2, 0, 1, 4, 5);
+    *b = FDG_MIX(t0, t2, 2, 3, 6, 7);
+    *c = FDG_MIX(t1, t3, 0, 1, 4, 5);
+    *d = FDG_MIX(t1, t3, 2, 3, 6, 7);
 }
 
 typedef struct {

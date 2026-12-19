@@ -16,11 +16,12 @@ modules with nothing new; every finding is fixed and kept as a test.
 | `lspfuzz.py` | Sessions of `fledge lsp`: mutated sources opened and changed, hover, definition, completion, symbols, formatting and code actions at any position (past line ends, inside characters of several bytes), broken JSON-RPC among them; no panic, death or hang. |
 | `public.py` | The ports of bench/public (tests.txt) with smaller sizes and cut or changed standard input, in 6 modes (with the expected output at the suite sizes). Waits for bench/public on main; tried on the claude/bench-public branch. |
 | `racefuzz.py` | Arrays with a second name (21 ways: through an array, struct, map, closure, match ...), changed on several threads under that name, also by the jobs of a graph; programs that `fledge check` accepts run under ThreadSanitizer. `--all` tries each way alone. Not in campaign.sh yet: the checker has known holes (being closed by the semantics work, src/check/shared.rs), so it reports at once. |
+| `hotfuzz.py` | Programs that write a new version of themselves while they run under `--hot`: another body for a function that gets data from before a loop and from its round. All data must be there after the reload, or the program restarts. |
 | tests/fuzz.sh (earlier) | http request parser and websocket frames under ASan+UBSan. |
 
-Keep them running: `tools/difffuzz/campaign.sh HOURS [OUT]` (3 cores for programs, 1 core taking turns between
-front end, decoders, `fledge lsp` and, once bench/public exists, the public benchmark ports; `nice -n 10`; all of it
-stops while a benchmark of the job slots runs); `tools/difffuzz/report.py OUT` prints the table below for a run.
+Keep them running: `tools/difffuzz/campaign.sh HOURS [OUT]` (active hours: pauses for benchmarks do not count; 3 cores for programs, 1 core taking turns between
+front end, decoders, `fledge lsp`, edits of running programs and, once bench/public exists, the public benchmark ports; `nice -n 10`; all of it
+stops while a benchmark of the job slots runs, see `quiet.py` and OUT/pauses.jsonl); `tools/difffuzz/report.py OUT` prints the table below for a run.
 
 ## Findings and fixes
 
@@ -45,7 +46,9 @@ stops while a benchmark of the job slots runs); `tools/difffuzz/report.py OUT` p
 | 17 | selfhost work by hand; missed by parsefuzz | `fledge check` panicked on a template of JavaScript with an unclosed `${` (nothing or a character of several bytes after it), and the fix for `` `a${x` `` lost the x | lexer.rs `template`: without a `}` the value is the rest of the text. parsefuzz now makes templates and cuts them; it finds the old bug within two minutes, and plant.py checks that | tests/front_fuzz.sh, tests/fuzz/front/template_open*.in |
 | 18 | run.py (functions given to timers) | `receive` in `main` right after the first `jobs.after` stopped with FDG1020 "deadlock", although the timer would have sent: the scheduler thread counted as one that can go on only once it ran | the fix of 8f23a107, made for websocket servers at the same time, covers it: threads of modules count before they start | tests/net/wait.fdg for servers, tests/net/ok/wait_for_timer.fdg for timers |
 | 19 | CI (Windows, tests/net/check.py) | a server on Windows ended without a message at a later stack overflow of one of its threads: Windows takes the guard page away with each overflow, and only `fledge test` set it again | `tn_stack_again` in runtime.c (claude/win-guard-page) | tests/stack.sh; tests/net/check.py asks 40 times (written for the same fault on macOS) |
-| 20 | CI (Linux, tests/modules.sh) | the compiler overflowed its stack on functions in an array, a map or structs that call each other out of it, in a program that gives a function value to a thread: the new check of shared data (src/check/shared.rs) followed them without end | open | open; `gen.py` makes such tables now and finds it at once |
+| 20 | CI (Linux, tests/modules.sh) | the compiler overflowed its stack on functions in an array, a map or structs that call each other out of it, in a program that gives a function value to a thread: the new check of shared data (src/check/shared.rs) followed them without end | 67c62253 follows each once | tests/ok/function_values_table.fdg; `gen.py` makes such tables: 37 of 60 crashed the compiler before, 0 of 200 after |
+| 21 | run.py (ThreadSanitizer) | a data race in the first search for a text when several threads do it at once: each finds out what the processor can and notes it, always the same | `tn_simd_level` is read and written atomically | tests/threads.sh "search": 12 of 20 runs raced before, 0 of 20 after |
+| 22 | semantics, by reading (run.py had missed it) | texts, arrays, maps and structs that `parallel for` stores into slots made before an outer loop were freed after the round | 63f89645 | `gen.py` `keep_stmt` (stores into older data, reached in 14 ways, read after the loop): 18 of 80 programs fail before, 0 of 80 after |
 | - | coordinator | u32 items/fields wrapped at 32 bits in every mode once a program used vector types (found by spec-freeze; all modes agreed, so a differential fuzzer could not see it) | cherry-picked 2ca7296 from claude/spec-freeze; run.py got mode `meta` (the same program plus a file of GPU code: output must not change) and gen.py second files mixing a kernel, vectors and sized ints | tests/ok/values.fdg |
 
 Memory (coordinator, 18 Dec): the owner saw a release binary of run.py at ~99 GB and an ASan one at ~360 GB around
@@ -103,7 +106,7 @@ each fuzzer, and fails when one is not found.
 
 It decides about 1.0: 24 active hours on each of 14 cores, on the frozen commit, with nothing new. Two more cores reduce
 and replay findings, so that the others go on. The expected length is 24 active hours per counting core, about 27 hours on
-the clock of a quiet Mac. No benchmark and no other agent runs meanwhile. Only time in which a fuzzer really ran counts (`clock.py`).
+the clock of a quiet Mac. No other agent runs meanwhile; a benchmark of the job slots stops all of it (`quiet.py`) and only makes it longer. Only time in which a fuzzer really ran counts (`clock.py`).
 
 In a clean worktree at the frozen commit:
 

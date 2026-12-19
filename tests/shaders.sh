@@ -18,7 +18,6 @@ xcrun -f metal >/dev/null 2>&1 && metal=1
 # a Chromium for WebGL2: FLEDGE_BROWSER, or the headless shell that Playwright keeps
 browser=${FLEDGE_BROWSER:-$(ls "$HOME"/Library/Caches/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell 2>/dev/null | tail -1)}
 [ $metal = 1 ] || echo "SKIP Metal compiler and GPU runs: no xcrun metal"
-[ -n "${FLEDGE_TEST_NO_GPU:-}" ] && echo "SKIP GPU runs: FLEDGE_TEST_NO_GPU is set"
 [ -n "$naga" ] || echo "SKIP WGSL check: no naga"
 [ -n "$browser" ] || echo "SKIP WebGL2: no headless Chromium (FLEDGE_BROWSER)"
 have spirv-val || echo "SKIP SPIR-V check: no spirv-val"
@@ -85,15 +84,33 @@ for f in "$here"/*.fdg; do
         done >"$dir/glsl.log"
         [ -s "$dir/glsl.log" ] && fail "$(cat "$dir/glsl.log")"
     fi
-    # FLEDGE_TEST_NO_GPU=1: no GPU runs (Intel macOS runners have only a virtual GPU, whose float results differ)
-    if [ $metal = 1 ] && [ -f "$here/$n.gpu" ] && [ -z "${FLEDGE_TEST_NO_GPU:-}" ]; then
+    if [ $metal = 1 ] && [ -f "$here/$n.gpu" ]; then
         python3 "$here/gpu.py" "$fledge" "$dir/metalrun" "$f" "$dir" || fail "gpu $n"
     fi
     # render samples also draw with WebGL2 in a headless Chromium, if there is one
-    if [ -n "$browser" ] && grep -q '^render' "$here/$n.gpu" 2>/dev/null; then
+    # (a sample that GLSL ES refuses is checked above to be refused)
+    if [ -n "$browser" ] && grep -q '^render' "$here/$n.gpu" 2>/dev/null && ! grep -q "^// not in GLSL ES: .*" "$f"; then
         python3 "$here/webgl.py" "$fledge" "$browser" "$f" "$dir" || fail "webgl $n"
     fi
 done
+
+# Every reserved word of the targets (tests/shaders/words.txt) as a name, for the validators that are installed
+if python3 -c "" 2>/dev/null; then
+    targets=
+    [ $metal = 1 ] && targets="$targets msl"
+    [ -n "$naga" ] && targets="$targets wgsl"
+    have spirv-val && targets="$targets spirv"
+    have glslangValidator && targets="$targets hlsl glsl"
+    if [ -n "$targets" ]; then
+        out=$(PATH="$PATH:$HOME/.cargo/bin" python3 "$here/words.py" "$fledge" "$dir" $targets 2>&1) || fail "reserved words: $(echo "$out" | head -c 1200)"
+        echo "$out" | tail -1
+    fi
+fi
+
+# Fledge shaders together with hand-written MSL
+if [ $metal = 1 ] && [ -z "${FLEDGE_TEST_NO_GPU:-}" ]; then
+    bash "$here/handmsl/run.sh" "$fledge" "$dir/metalrun" "$dir" || fail "handmsl"
+fi
 
 # The ports of real shaders (bench/shaders/real): they check, are formatted, and give valid code for every target;
 # on macOS with numpy, glslang, naga and SPIRV-Cross each runs on Metal at a small size and agrees with its original.
@@ -109,11 +126,16 @@ for f in "$real"/ports/*.fdg; do
     [ -n "$naga" ] && { "$naga" "$dir/$n.wgsl" >"$dir/log" 2>&1 || fail "naga $n: $(head -c 600 "$dir/log")"; }
     if have spirv-val; then spirv-val "$dir/$n.spv" >"$dir/log" 2>&1 || fail "spirv-val $n: $(head -c 600 "$dir/log")"; fi
 done
-if [ $metal = 1 ] && [ -n "$naga" ] && have glslangValidator && have spirv-cross && python3 -c "import numpy" 2>/dev/null; then
-    FLEDGE_BIN=$fledge python3 "$real/bench.py" --test >"$dir/real.log" 2>&1 || fail "real shaders on the GPU: $(tail -c 800 "$dir/real.log")"
-    grep -a '^not tested' "$dir/real.log" | sed 's/^/SKIP real shaders: /'
+lacks=
+[ $metal = 1 ] || lacks="$lacks, Metal"
+[ -n "$naga" ] || lacks="$lacks, naga"
+for t in glslangValidator spirv-cross; do have $t || lacks="$lacks, $t"; done
+python3 -c 'import importlib.util as u, sys; sys.exit(not u.find_spec("numpy"))' || lacks="$lacks, numpy"
+if [ -n "$lacks" ]; then
+    echo "SKIP real shaders against their originals: no ${lacks#, }"
 else
-    echo "SKIP real shaders on the GPU: needs Metal, naga, glslangValidator, spirv-cross and numpy"
+    FLEDGE_BIN=$fledge python3 "$real/bench.py" --test >"$dir/real.log" 2>&1 || fail "real shaders on the GPU: $(tail -c 800 "$dir/real.log")"
+    grep '^SKIP' "$dir/real.log"
 fi
 
 # Two files with a struct of the same name: swizzles of their fields find the struct of their own file
@@ -126,7 +148,7 @@ for mode in "" --release; do
     cmp -s "$dir/tw.out" "$tw/want.txt" || fail "twofiles build $mode: $(head -c 600 "$dir/log" "$dir/tw.out")"
 done
 "$fledge" test "$tw/main.fdg" | grep -q '"ok":true,"passed":2' || fail "twofiles test: $("$fledge" test "$tw/main.fdg" | head -c 600)"
-# on the GPU such a struct would be ambiguous
+# on the GPU too, each file has its own (tests/shaders/samename.fdg runs one)
 mkdir -p "$dir/gpu2"
 cp "$tw/other.fdg" "$dir/gpu2/"
 cat >"$dir/gpu2/main.fdg" <<'F'
@@ -134,6 +156,7 @@ use other
 
 struct Body {
     pos: vec3
+    mass: float
 }
 
 @compute(64)
@@ -146,7 +169,91 @@ fn main() {
 }
 F
 out=$("$fledge" check "$dir/gpu2/main.fdg")
-case $out in *'"FDG0013"'*"another file has too"*) ;; *) fail "twofiles gpu: $out" ;; esac
+[ "$out" = '{"ok":true}' ] || fail "twofiles gpu: $out"
+
+# entry points of one name in two files: each is there, and --entry picks by the name in the target
+for e in run tint_run; do
+    out=$("$fledge" shader "$here/samename.fdg" --target glsl --entry "$e")
+    [ "$(grep -c '^// fledge entry ' <<<"$out")" = 1 ] && grep -q "^// fledge entry $e compute" <<<"$out" || fail "samename --entry $e: $(head -c 400 <<<"$out")"
+done
+for t in msl wgsl hlsl; do
+    out=$("$fledge" shader "$here/samename.fdg" --target $t)
+    for w in go tint_go gloss_go same tint_same gloss_same run tint_run gloss_run; do grep -q "[ *]$w(" <<<"$out" || fail "samename $t: no $w"; done
+done
+# what a function of another file does is checked too: the GPU runs it
+cat >"$dir/gpu2/far.fdg" <<'F'
+fn deep(n: int) -> int {
+    if n<1 {
+        return 0
+    }
+    return deep(n-1)+1
+}
+
+fn slope(x: float) -> float {
+    return dpdx(x)
+}
+F
+for v in 'out: [int]|out[0] = far.deep(3)|no recursion' 'out: [float]|out[0] = far.slope(0.5)|works in a fragment shader only'; do
+    IFS='|' read -r ps body want _ <<<"$v"
+    printf 'use far\n\n@compute(8)\nfn k(@builtin(global_invocation_id) id: uvec3, %s) {\n\t%s\n}\n' "$ps" "$body" >"$dir/gpu2/near.fdg"
+    out=$("$fledge" check "$dir/gpu2/near.fdg")
+    case $out in *'"FDG0013"'*"$want"*) ;; *) fail "a function of another file: $out" ;; esac
+done
+
+# Tables of textures. An index that may differ within a draw or dispatch is marked as such for Vulkan and D3D12, also
+# one made from the id of the workgroup; none is past the end; one from a uniform buffer needs no mark.
+cat >"$dir/table.fdg" <<'F'
+@compute(8)
+fn mixed(@builtin(workgroup_id) wg: uvec3, textures: [texture2d; 7], out: [vec4]) {
+    out[int(wg.x)] = load(textures[int(wg.x)], ivec2(0))
+}
+F
+out=$("$fledge" shader "$dir/table.fdg" --target hlsl); grep -q 'NonUniformResourceIndex(min(uint(' <<<"$out" || fail "table, workgroup id, HLSL: $out"
+out=$("$fledge" shader "$dir/table.fdg" --target msl); grep -q 'textures.t\[min(uint(.*), 6u)\]' <<<"$out" || fail "table, MSL: $out"
+sed 's/@builtin(workgroup_id) wg: uvec3/p: ivec4/; s/wg\.x/p.x/g' "$dir/table.fdg" >"$dir/table1.fdg"
+out=$("$fledge" shader "$dir/table1.fdg" --target hlsl); case $out in *NonUniformResourceIndex*) fail "table, uniform index: marked" ;; *'min(uint('*', 6u)'*) ;; *) fail "table, uniform index: $out" ;; esac
+if have spirv-dis; then
+    for v in table:1 table1:0; do
+        "$fledge" shader "$dir/${v%:*}.fdg" --target spirv -o "$dir/table.spv" >/dev/null
+        got=$(spirv-dis "$dir/table.spv" | grep -c 'OpDecorate .* NonUniform$')
+        [ "$got" -gt 0 ] && got=1
+        [ "$got" = "${v#*:}" ] || fail "${v%:*}, SPIR-V: NonUniform $got"
+    done
+fi
+if have glslangValidator; then
+    for v in tables:look:comp tablefrag:fs:frag; do
+        IFS=: read -r n e st <<<"$v"
+        # glslang does not know the mark
+        sed 's/NonUniformResourceIndex//' "$dir/$n.hlsl" >"$dir/$n.g.hlsl"
+        glslangValidator -D -V -S $st -e $e "$dir/$n.g.hlsl" -o "$dir/$n.x.spv" >"$dir/log" 2>&1 || fail "glslang $n: $(head -c 600 "$dir/log")"
+    done
+fi
+for t in wgsl:WGSL glsl:'GLSL ES'; do
+    case $("$fledge" shader "$dir/table.fdg" --target ${t%%:*}) in *'"FDG0023"'*"${t#*:}"*"no tables of textures"*) ;; *) fail "table: ${t%%:*} takes it" ;; esac
+done
+# on the CPU an index past the end stops the program, as everywhere; so does a table with too few textures
+for v in '0|3|ok' '3|3|FDG1001' '0-1|3|FDG1001' '0|2|exactly 3 items'; do
+    IFS='|' read -r i n want <<<"$v"
+    cat >"$dir/table2.fdg" <<F
+@compute(1)
+fn k(@builtin(global_invocation_id) id: uvec3, textures: [texture2d; 3], which: [int], out: [vec4]) {
+    out[0] = load(textures[which[0]], ivec2(0))
+}
+
+fn main() {
+    let out = array(1, vec4(0.0))
+    let textures: [texture2d] = []
+    for i in 0..$n {
+        push(textures, texture2d(1, 1, [1.0, 2.0, 3.0, 4.0]))
+    }
+    k(uvec3(0), textures, [$i+len(args())], out)
+    print("ok")
+}
+F
+    for mode in "" --interpret; do
+        case $("$fledge" run $mode "$dir/table2.fdg" 2>&1) in *"$want"*) ;; *) fail "table on the CPU, index $i of $n $mode: $("$fledge" run $mode "$dir/table2.fdg" 2>&1)" ;; esac
+    done
+done
 
 # Errors: code, a part of the message, then the program. A fix is applied with `fledge fix` and must check.
 expect() {
@@ -252,7 +359,7 @@ fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
     discard()
 }
 F
-expect FDG0006 "dpdx works in a fragment shader only" <<'F'
+expect FDG0013 "dpdx works in a fragment shader only" <<'F'
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
     out[0] = dpdx(out[1])
@@ -368,6 +475,373 @@ fn v(@builtin(vertex_index) i: int) -> float {
     return 1.0
 }
 F
+expect FDG0014 "is a multiple of 16 bytes, but a float is 4" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, @uniform(8) xs: [float], out: [float]) {
+    out[0] = xs[0]
+}
+F
+expect FDG0014 "holds at most 65536" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, @uniform(5000) xs: [vec4], out: [float]) {
+    out[0] = xs[0].x
+}
+F
+expect FDG0007 "which a shader only reads" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, @uniform(8) xs: [vec4], out: [float]) {
+    xs[0] = vec4(1.0)
+}
+F
+expect FDG0015 "before an array parameter of an entry point" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, @uniform(8) x: vec4, out: [float]) {
+    out[0] = x.x
+}
+F
+expect FDG0014 "its size is a multiple of 16" <<'F'
+struct L {
+    v: vec2
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, @uniform(8) ls: [L], out: [float]) {
+    out[0] = ls[0].v.x
+}
+F
+expect FDG0013 "only some pixels get here" <<'F'
+@fragment
+fn fs(@builtin(position) p: vec4, t: texture2d, s: sampler) -> vec4 {
+    if p.x<8.0 {
+        return sample(t, s, p.xy/16.0)
+    }
+    return vec4(0.0)
+}
+F
+expect FDG0013 "only some pixels get here" <<'F'
+@fragment
+fn fs(@builtin(position) p: vec4, t: texture2d, s: sampler) -> vec4 {
+    if p.x<8.0 {
+        return vec4(0.0)
+    }
+    return sample(t, s, p.xy/16.0)
+}
+F
+expect FDG0013 '`look` uses `sample`, which' <<'F'
+fn look(t: texture2d, s: sampler, uv: vec2) -> vec4 {
+    return sample(t, s, uv)
+}
+@fragment
+fn fs(@builtin(position) p: vec4, t: texture2d, s: sampler) -> vec4 {
+    var c = vec4(0.0)
+    for i in 0..int(p.x) {
+        c += look(t, s, p.xy/16.0)
+    }
+    return c
+}
+F
+expect FDG0013 "compares neighbouring pixels" <<'F'
+@fragment
+fn fs(@builtin(position) p: vec4, t: texture2d, s: sampler) -> vec4 {
+    var d = 0.0
+    if sample_level(t, s, p.xy, 0.0).x>0.5&&dpdx(p.x*p.x)>0.5 {
+        d = 1.0
+    }
+    return vec4(d)
+}
+F
+expect FDG0013 "runs in a fragment shader" <<'F'
+fn look(t: texture2d, s: sampler, uv: vec2) -> vec4 {
+    return sample(t, s, uv)
+}
+@fragment
+fn fs(@builtin(position) p: vec4, t: texture2d, s: sampler) -> vec4 {
+    return look(t, s, p.xy)
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, t: texture2d, s: sampler, out: [float]) {
+    out[0] = look(t, s, vec2(0.5)).x
+}
+F
+# the same for all pixels: a uniform condition, a loop of a fixed length, after a loop, in a helper
+cat >"$dir/same.fdg" <<'F'
+struct P {
+    on: int
+    n: int
+}
+fn look(t: texture2d, s: sampler, uv: vec2, k: int) -> vec4 {
+    if k>2 {
+        return vec4(0.0)
+    }
+    return sample(t, s, uv)
+}
+@fragment
+fn fs(@builtin(position) p: vec4, t: texture2d, s: sampler, u: P) -> vec4 {
+    var c = vec4(0.0)
+    var m = 0
+    while m<u.n {
+        if u.on==m {
+            c += sample(t, s, p.xy/16.0)
+        }
+        c += look(t, s, p.xy, m)
+        m += 1
+    }
+    for i in 0..4 {
+        if p.x<float(i) {
+            c += sample_level(t, s, p.xy, 0.0)
+            break
+        }
+    }
+    if p.y<4.0 {
+        c.x = 1.0
+    }
+    return c+sample_bias(t, s, p.xy/16.0, 1.0)*dpdx(c.x)
+}
+F
+out=$("$fledge" check "$dir/same.fdg") || fail "uniformity: $out"
+for t in msl wgsl spirv hlsl webgl2; do
+    "$fledge" shader "$dir/same.fdg" --target $t -o "$dir/same.out" >"$dir/log" 2>&1 || fail "uniformity $t: $(head -c 400 "$dir/log")"
+done
+# in a compute or a vertex shader `sample` reads level 0, and may stand anywhere
+cat >"$dir/zero.fdg" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, t: texture2d, s: sampler, out: [float]) {
+    if id.x%2==0 {
+        out[id.x] = sample(t, s, vec2(float(id.x), 0.5)).x
+    }
+}
+@vertex
+fn vs(@location(0) p: vec2, t: texture2d, s: sampler) -> vec4 {
+    return sample(t, s, p)
+}
+F
+"$fledge" shader "$dir/zero.fdg" --target msl -o "$dir/zero.metal" >"$dir/log" || fail "sample in compute: $(cat "$dir/log")"
+[ "$(grep -c 'level(0.0f)' "$dir/zero.metal")" = 2 ] || fail "sample in compute and vertex shaders is not level 0 in MSL"
+"$fledge" shader "$dir/zero.fdg" --target wgsl -o "$dir/zero.wgsl" >"$dir/log" || fail "sample in compute: $(cat "$dir/log")"
+[ "$(grep -c 'textureSampleLevel(.*0.0)' "$dir/zero.wgsl")" = 2 ] || fail "sample in compute and vertex shaders is not level 0 in WGSL"
+# discard() in a shader that returns a struct: the CPU returns zeros of every field
+cat >"$dir/drop.fdg" <<'F'
+struct Out {
+    @location(0) color: vec4
+    @location(1) id: uvec4
+    @builtin(frag_depth) depth: float
+}
+@fragment
+fn fs(@location(0) q: vec2) -> Out {
+    if dot(q, q)>1.0 {
+        discard()
+    }
+    return Out { color: vec4(q, 0.0, 1.0), id: uvec4(1), depth: q.x }
+}
+fn main() {
+    print(fs(vec2(2.0, 0.0)).id.x)
+    print(fs(vec2(0.5, 0.0)).id.x)
+}
+F
+[ "$("$fledge" run "$dir/drop.fdg" 2>&1 | tr '\n' ' ')" = "0 1 " ] || fail "discard in a struct: $("$fledge" run "$dir/drop.fdg" 2>&1 | head -c 400)"
+for t in msl wgsl spirv hlsl; do
+    "$fledge" shader "$dir/drop.fdg" --target $t -o "$dir/drop.out" >"$dir/log" 2>&1 || fail "discard $t: $(head -c 400 "$dir/log")"
+done
+expect FDG0014 'write [vec4; N/4]' <<'F'
+struct P {
+    xs: [float; 8]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = p.xs[0]
+}
+F
+expect FDG0014 'write [vec4; N]' <<'F'
+struct P {
+    xs: [vec3; 8]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = p.xs[0].x
+}
+F
+expect FDG0014 'the length of [T; N] is from 1' <<'F'
+struct P {
+    xs: [vec4; 0]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = p.xs[0].x
+}
+F
+expect FDG0014 'a constant of this file' <<'F'
+const K = 2.5
+struct P {
+    xs: [vec4; K]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = p.xs[0].x
+}
+F
+expect FDG0014 'holds at most 65536' <<'F'
+struct P {
+    xs: [vec4; 4097]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = p.xs[0].x
+}
+F
+expect FDG0014 'an array of arrays' <<'F'
+struct Q {
+    ys: [vec4; 2]
+}
+struct P {
+    xs: [Q; 2]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = p.xs[0].ys[0].x
+}
+F
+expect FDG0014 'no entry point takes this one' <<'F'
+struct Q {
+    ys: [vec4; 2]
+}
+struct P {
+    xs: [vec4; 2]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = p.xs[0].x
+}
+F
+expect FDG0002 'is the type of a field of a shader struct only' <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, xs: [float; 4], out: [float]) {
+    out[0] = xs[0]
+}
+F
+expect FDG0014 'a parameter of an entry point only' <<'F'
+fn f(ts: [texture2d; 4]) -> vec4 {
+    return load(ts[0], ivec2(0))
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, ts: [texture2d; 4], out: [vec4]) {
+    out[0] = load(ts[1], ivec2(0))
+}
+F
+expect FDG0013 'keep the index, not the texture' <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, ts: [texture2d; 4], out: [vec4]) {
+    let t = ts[int(id.x)]
+    out[0] = load(t, ivec2(0))
+}
+F
+expect FDG0013 'keep the index, not the texture' <<'F'
+fn f(t: texture2d) -> vec4 {
+    return load(t, ivec2(0))
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, ts: [texture2d; 4], out: [vec4]) {
+    out[0] = f(ts[int(id.x)])
+}
+F
+expect FDG0014 'at most 4096' <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, ts: [texture2d; 5000], out: [vec4]) {
+    out[0] = load(ts[0], ivec2(0))
+}
+F
+expect FDG0013 'stays in its buffer' <<'F'
+struct P {
+    xs: [vec4; 2]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    let a = p.xs
+    out[0] = a[0].x
+}
+F
+expect FDG0013 'a struct with an array of fixed length' <<'F'
+struct P {
+    xs: [vec4; 2]
+}
+fn f(p: P) -> float {
+    return p.xs[0].x
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = f(p)
+}
+F
+expect FDG0007 'read-only' <<'F'
+struct P {
+    xs: [vec4; 2]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    p.xs[0] = vec4(1.0)
+    out[0] = 1.0
+}
+F
+# the offsets of the fields of tests/shaders/fixed.fdg in SPIR-V: those that its .gpu file writes for Metal and D3D12
+if have spirv-dis; then
+    "$fledge" shader "$here/fixed.fdg" --target spirv -o "$dir/fixed.spv" >/dev/null
+    got=$(spirv-dis "$dir/fixed.spv" | awk '/OpMemberDecorate .* Offset/ { s[$2] = s[$2] " " $NF } END { for (i in s) print s[i] }' | sort)
+    for want in " 0 96 352 448 452 456 460 464 560 572 576 624 656 664 668" " 0 12 16" " 0 12 16 28" " 0 16"; do
+        grep -qx "$want" <<<"$got" || fail "offsets of [T; N]: no$want in $got"
+    done
+fi
+# [T; N] on the CPU: exactly N items, in a uniform and in the first item of a storage buffer; fmt and outline keep it
+cat >"$dir/fixed.fdg" <<'F'
+const N = 4
+struct P {
+	xs: [vec4; N]
+}
+
+struct Cell {
+	ids: [int; 2]
+}
+
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, cells: [Cell], out: [float]) {
+	out[0] = p.xs[0].x+float(cells[0].ids[1])
+}
+
+fn main() {
+	let out: [float] = array(1, 0.0)
+	let good = P { xs: array(N, vec4(1.0)) }
+	k(uvec3(0, 0, 0), good, [Cell { ids: [1, 2] }], out)
+	print(out[0])
+	k(uvec3(0, 0, 0), A, [Cell { ids: B }], out)
+}
+F
+"$fledge" fmt --check "$dir/fixed.fdg" >/dev/null || fail "fmt changes [T; N]"
+# a length that the compiler cannot know stops the program; one that it knows is an error already (FDG0024)
+for v in 'P { xs: array(3+len(args()), vec4(1.0)) }|[1, 2]|len(p.xs) = 3' 'P { xs: array(5+len(args()), vec4(1.0)) }|[1, 2]|len(p.xs) = 5' 'good|[1, 2, 3]|len(cells[0].ids) = 3'; do
+    IFS='|' read -r a b want <<<"$v"
+    sed "s/A, \[Cell/$a, [Cell/; s/ids: B/ids: $b/" "$dir/fixed.fdg" >"$dir/len.fdg"
+    for mode in "" --interpret; do
+        out=$("$fledge" run $mode "$dir/len.fdg" 2>&1) && fail "[T; N] took $v $mode"
+        case $out in 3.0*"$want"*) ;; *) fail "[T; N] length $mode: $out" ;; esac
+    done
+done
+sed "s/A, \[Cell/P { xs: array(3, vec4(1.0)) }, [Cell/; s/ids: B/ids: [1, 2]/" "$dir/fixed.fdg" >"$dir/len.fdg"
+out=$("$fledge" check "$dir/len.fdg") && fail "[T; N] took a known wrong length"
+case $out in *FDG0024*"exactly 4 items"*) ;; *) fail "[T; N] known length: $out" ;; esac
+# the array of a @uniform(n) has exactly n items on the CPU too, shorter or longer
+for k in 2 5; do
+    cat >"$dir/len.fdg" <<F
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, @uniform(4) xs: [vec4], out: [float]) {
+    out[0] = xs[0].x
+}
+
+fn main() {
+    k(uvec3(0, 0, 0), array($k+len(args()), vec4(1.0)), array(1, 0.0))
+}
+F
+    for mode in "" --interpret; do
+        out=$("$fledge" run $mode "$dir/len.fdg" 2>&1) && fail "@uniform(4) took $k items $mode"
+        case $out in *"exactly 4 items"*"len(xs) = $k"*) ;; *) fail "@uniform length $mode: $out" ;; esac
+    done
+done
 expect FDG0014 "starts at a multiple of 16" <<'F'
 struct P {
     a: float

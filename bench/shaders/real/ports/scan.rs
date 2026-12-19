@@ -40,23 +40,32 @@ pub fn scan(
     // each invocation scans its 4 UVec4s within the subgroup
     let mut t_scan = [UVec4::ZERO; VEC4_SPT];
     let mut i = s_offset + dev_offset;
-    for k in 0..VEC4_SPT {
-        if block < last || i < info.vec_size {
-            let mut t = scan_in[i as usize];
-            t.y += t.x;
-            t.z += t.y;
-            t.w += t.z;
-            t_scan[k] = t;
+    if block < last {
+        for k in 0..VEC4_SPT {
+            t_scan[k] = scan_in[i as usize];
+            t_scan[k].y += t_scan[k].x;
+            t_scan[k].z += t_scan[k].y;
+            t_scan[k].w += t_scan[k].z;
+            i += lane_count;
         }
-        i += lane_count;
+    }
+    if block == last {
+        for k in 0..VEC4_SPT {
+            if i < info.vec_size {
+                t_scan[k] = scan_in[i as usize];
+                t_scan[k].y += t_scan[k].x;
+                t_scan[k].z += t_scan[k].y;
+                t_scan[k].w += t_scan[k].z;
+            }
+            i += lane_count;
+        }
     }
     let mut prev = 0;
     let lane_mask = lane_count - 1;
     let circular_shift = (laneid + lane_mask) & lane_mask;
     for k in 0..VEC4_SPT {
         let t = subgroup_shuffle(subgroup_inclusive_i_add(t_scan[k].w), circular_shift);
-        let add = if laneid != 0 { prev + t } else { prev };
-        t_scan[k] += UVec4::splat(add);
+        t_scan[k] += UVec4::splat(if laneid != 0 { t } else { 0 } + prev);
         prev += unsafe { subgroup_broadcast(t, 0) };
     }
     if laneid == 0 {
@@ -82,8 +91,12 @@ pub fn scan(
         if j != lane_count {
             let rshift = j >> lane_log;
             let i1 = threadid + rshift;
-            if (i1 & (j - 1)) >= rshift && i1 < spine_size && ((i1 + 1) & (rshift - 1)) != 0 {
-                wg_reduce[i1 as usize] += wg_reduce[(((i1 >> offset1) << offset1) - 1) as usize];
+            if (i1 & (j - 1)) >= rshift {
+                let pred1 = i1 < spine_size;
+                let t1 = if pred1 { wg_reduce[(((i1 >> offset1) << offset1) - 1) as usize] } else { 0 };
+                if pred1 && ((i1 + 1) & (rshift - 1)) != 0 {
+                    wg_reduce[i1 as usize] += t1;
+                }
             }
         } else {
             offset0 += 1;
@@ -94,18 +107,21 @@ pub fn scan(
     workgroup_memory_barrier_with_group_sync();
 
     // add the blocks before and the subgroups before
-    let mut before = 0;
-    if block != 0 {
-        before += reduction[(block - 1) as usize];
-    }
-    if sid != 0 {
-        before += wg_reduce[(sid - 1) as usize];
-    }
+    let before_block = if block != 0 { reduction[(block - 1) as usize] } else { 0 };
+    let before = before_block + if sid != 0 { wg_reduce[(sid - 1) as usize] } else { 0 };
     let mut i = s_offset + dev_offset;
-    for k in 0..VEC4_SPT {
-        if block < last || i < info.vec_size {
+    if block < last {
+        for k in 0..VEC4_SPT {
             scan_out[i as usize] = t_scan[k] + UVec4::splat(before);
+            i += lane_count;
         }
-        i += lane_count;
+    }
+    if block == last {
+        for k in 0..VEC4_SPT {
+            if i < info.vec_size {
+                scan_out[i as usize] = t_scan[k] + UVec4::splat(before);
+            }
+            i += lane_count;
+        }
     }
 }

@@ -97,7 +97,7 @@ def tokens():
         b = count_text(BUILD_FILE.format(name).strip())[0]
         state = "accepted, output right" if accepted(name, res) else "not checked by Rattle's compiler yet"
         print(f"| {name} | {t} | {l} | {b} | {state} |")
-    print(f"| **total of the ten in README.md** | {total[0]} | {total[1]} | | |")
+    print(f"| **total of the ten in bench/README.md** | {total[0]} | {total[1]} | | |")
     base = os.path.join(HERE, "proved", "fib")
     parts = []
     for rel in ("src/main.rt", "specs/Lib.antt", "proofs/Invariants.antt", "proofs/Lib.antt"):

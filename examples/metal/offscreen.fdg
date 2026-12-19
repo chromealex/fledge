@@ -10,9 +10,9 @@ fn pixel(px: [u8], w: int, x: int, y: int) -> [int] {
 test "the triangle is drawn" {
 	let g = gpu.open("shaders.metal")?
 	let px = gpu.render_offscreen(g, 64, 64)
-	// a corner keeps the clear color (0.1, 0.1, 0.2)
+	// a corner keeps the clear color (0.1, 0.1, 0.2); 0.1 is 25.5 of 255, and GPUs round it up or down
 	let corner = pixel(px, 64, 1, 1)
-	assert corner[0]==26&&corner[1]==26&&corner[2]==51&&corner[3]==255
+	assert (corner[0]==25||corner[0]==26)&&corner[1]==corner[0]&&corner[2]==51&&corner[3]==255
 	// the middle is inside: all three colors mixed
 	let m = pixel(px, 64, 32, 36)
 	assert m[0]>40&&m[1]>40&&m[2]>40&&m[3]==255

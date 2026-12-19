@@ -78,7 +78,7 @@ impl Checker<'_> {
                 };
                 let bad = args.iter().map(|x| (x.sp, x.ty.clone())).chain([(a[1].sp, a[1].ty.clone())]).find_map(|(sp, t)| self.stays(&t).map(|w| (sp, w)));
                 if let Some((sp, what)) = bad {
-                    self.err("FDG0012", sp, format!("{what} cannot go to another thread: a task gets copies of its values"));
+                    self.err("FDG0012", sp, format!("{what} cannot go to another thread: a task gets copies of its values{}", way(what)));
                     return Ty::Err;
                 }
                 if args.iter().any(|x| matches!(x.k, EK::Fun(..))) {
@@ -108,7 +108,7 @@ impl Checker<'_> {
                 };
                 self.want(&mut a[2], &t, "the value sent");
                 if let Some(what) = self.stays(&t) {
-                    self.err("FDG0012", a[2].sp, format!("{what} cannot go to another thread: a channel sends copies"));
+                    self.err("FDG0012", a[2].sp, format!("{what} cannot go to another thread: a channel sends copies{}", way(what)));
                 }
                 Ty::Void
             }
@@ -157,7 +157,7 @@ impl Checker<'_> {
                     }
                     t if self.stays(t).is_some() => {
                         let what = self.stays(t).unwrap();
-                        self.err("FDG0012", a[1].sp, format!("{what} cannot go to another thread: a mutex holds a value that tasks share"));
+                        self.err("FDG0012", a[1].sp, format!("{what} cannot go to another thread: a mutex holds a value that tasks share{}", way(what)));
                         Ty::Err
                     }
                     t => Ty::Handle(MUTEX, Box::new(t.clone())),
@@ -171,7 +171,7 @@ impl Checker<'_> {
                     return Ty::Err;
                 }
                 if let Some(what) = self.stays(&t) {
-                    self.err("FDG0012", a[1].sp, format!("{what} cannot be frozen: threads share a frozen value"));
+                    self.err("FDG0012", a[1].sp, format!("{what} cannot be frozen: threads share a frozen value{}", way(what)));
                     return Ty::Err;
                 }
                 t
@@ -276,6 +276,7 @@ impl Checker<'_> {
                 Ty::Handle(GRAPH, _) => Some("a job graph"),
                 Ty::Arr(x) => go(c, x, seen),
                 Ty::Map(k, v) => go(c, k, seen).or_else(|| go(c, v, seen)),
+                Ty::Struct(i) if c.shared_types.contains(i) => None,
                 Ty::Struct(i) => c.structs.get(*i)?.1.iter().find_map(|f| go(c, &f.1, seen)),
                 Ty::Enum(i, 0) => c.enums.get(*i)?.1.iter().flat_map(|v| v.1.iter()).find_map(|t| go(c, t, seen)),
                 _ => None,
@@ -753,6 +754,9 @@ pub(super) fn races(p: &Prog) -> Vec<Diag> {
                 }
                 Conc::Block { lines, .. } => {
                     for ln in lines {
+                        if let (Some((name, at)), Some(what)) = (&ln.name, ptr_in(p, &ln.e.ty, &mut vec![])) {
+                            errs.push(Diag::new("FDG0012", *at, format!("`{name}` holds {what}, which cannot go to another thread: a line of `parallel {{ }}` may run on one, and its value is used here{WAY}")));
+                        }
                         let inside = |v: usize| v >= ln.start && v < ln.end;
                         let one = [Stmt { k: SK::Expr(ln.e.clone()), sp: ln.sp }];
                         par_body(p, &fx, &one, &inside, None, l, &ch, &bv, &mut errs);
@@ -841,6 +845,9 @@ fn par_body(p: &Prog, fx: &FnFx, body: &[Stmt], inside: &dyn Fn(usize) -> bool, 
         }
         l.of[r].iter().copied().find(|b| !inside(*b))
     };
+    if let Some((name, sp, what)) = ptr_uses(p, &f.locals, body, &|v| !inside(v)).into_iter().next() {
+        errs.push(Diag::new("FDG0012", sp, format!("`{name}` holds {what}, which cannot go to another thread: the parts of parallel code run on several{WAY}")));
+    }
     let mut slots: Vec<(usize, Span)> = vec![];
     let mut sums: Vec<(usize, Span)> = vec![];
     let mut seen: Vec<usize> = vec![];
@@ -1131,6 +1138,65 @@ fn captured(cl: &Expr) -> Option<(Vec<usize>, std::ops::Range<usize>, &Expr)> {
     });
     Some((caps, own, body))
 }
+/// What to do instead, for messages about a ptr; "" for other values.
+fn way(what: &str) -> &'static str {
+    if what == "a ptr" { WAY } else { "" }
+}
+pub(super) const WAY: &str = "; let one task own the C object, and the others send it requests through a channel (fledge spec c)";
+
+/// Where in a value of type t a ptr is: "a ptr" or "a ptr (Box.p)". A C library may not allow calls from several
+/// threads, and nothing counts who still uses its object, so a ptr stays on its thread. None for the types whose C side
+/// is made for several threads (`Prog::is_database`, `Prog::is_shared`): a mark for such types of programs can be added there.
+pub(super) fn ptr_in(p: &Prog, t: &Ty, seen: &mut Vec<Ty>) -> Option<String> {
+    if seen.contains(t) {
+        return None;
+    }
+    seen.push(t.clone());
+    match t {
+        Ty::Ptr => Some("a ptr".into()),
+        Ty::Arr(x) => ptr_in(p, x, seen),
+        Ty::Map(k, v) => ptr_in(p, k, seen).or_else(|| ptr_in(p, v, seen)),
+        Ty::Struct(i) => {
+            let s = p.structs.get(*i)?;
+            if p.is_database(s) || p.is_shared(s) {
+                return None;
+            }
+            s.tys.iter().zip(&s.fields).find_map(|(t, f)| {
+                let at = ptr_in(p, t, seen)?;
+                Some(if at == "a ptr" { format!("a ptr ({}.{})", s.name, f.0) } else { at })
+            })
+        }
+        Ty::Enum(i, 0) => p.enums.get(*i)?.variants.iter().flat_map(|v| v.tys.iter()).find_map(|t| ptr_in(p, t, seen)),
+        _ => None,
+    }
+}
+/// The variables that b uses and `outside` names, whose value carries a ptr there: name, place, and what it holds.
+/// `w.width` of a struct with a ptr in another field carries none.
+pub(super) fn ptr_uses(p: &Prog, locals: &[Ty], b: &[Stmt], outside: &dyn Fn(usize) -> bool) -> Vec<(String, Span, String)> {
+    let mut fine: Vec<Span> = vec![];
+    let mut all = vec![];
+    visit(b, &mut |n| {
+        let Node::E(e) = n else { return };
+        match &e.k {
+            EK::Field(..) | EK::Index(..) if ptr_in(p, &e.ty, &mut vec![]).is_none() => {
+                let mut x = e;
+                while let EK::Field(y, ..) | EK::Index(y, _) = &x.k {
+                    x = y;
+                }
+                fine.push(x.sp);
+            }
+            EK::Var(name, v) if outside(*v) => {
+                if let Some(what) = locals.get(*v).and_then(|t| ptr_in(p, t, &mut vec![])) {
+                    all.push((name.clone(), e.sp, what));
+                }
+            }
+            _ => {}
+        }
+    });
+    all.retain(|x| !fine.contains(&x.1));
+    all
+}
+
 /// What in a value of type t cannot go to another thread (as Checker::stays, from the program).
 fn stays_in(p: &Prog, t: &Ty, seen: &mut Vec<Ty>) -> Option<&'static str> {
     if seen.contains(t) {
@@ -1143,6 +1209,7 @@ fn stays_in(p: &Prog, t: &Ty, seen: &mut Vec<Ty>) -> Option<&'static str> {
         Ty::Handle(GRAPH, _) => Some("a job graph"),
         Ty::Arr(x) => stays_in(p, x, seen),
         Ty::Map(k, v) => stays_in(p, k, seen).or_else(|| stays_in(p, v, seen)),
+        Ty::Struct(i) if p.structs.get(*i).is_some_and(|s| p.is_shared(s)) => None,
         Ty::Struct(i) => p.structs.get(*i)?.tys.iter().find_map(|t| stays_in(p, t, seen)),
         Ty::Enum(i, 0) => p.enums.get(*i)?.variants.iter().flat_map(|v| v.tys.iter()).find_map(|t| stays_in(p, t, seen)),
         _ => None,
@@ -1160,7 +1227,7 @@ fn job_values(p: &Prog, f: &Func, cl: &Expr, sp: Span, errs: &mut Vec<Diag>) {
     };
     for c in caps {
         if let Some(what) = f.locals.get(c).and_then(|t| stays_in(p, t, &mut vec![])) {
-            errs.push(Diag::new("FDG0012", sp, format!("the job uses {what}, which cannot go to another thread: jobs run on the threads of the pool")));
+            errs.push(Diag::new("FDG0012", sp, format!("the job uses {what}, which cannot go to another thread: jobs run on the threads of the pool{}", way(what))));
             return;
         }
     }

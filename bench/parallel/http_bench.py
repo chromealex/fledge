@@ -13,6 +13,7 @@ FLEDGE_BIN to use another fledge binary than target/release/fledge.
 import json, os, re, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.request
 
 import bench
+import builds
 
 HERE = os.path.join(bench.HERE, "http")
 OUT = bench.OUT
@@ -79,7 +80,7 @@ def build(cols):
             print(f"http {col}: n/a ({NA.get(col, 'no server')})", flush=True)
             continue
         ok = True
-        for b in r[0]:
+        for b in [] if builds.sealed(OUT) else r[0]:
             try:
                 p = subprocess.run(b, capture_output=True, text=True, cwd=bench.HERE)
                 fail = (p.stdout + p.stderr)[-1500:] if p.returncode else None

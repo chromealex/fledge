@@ -414,6 +414,8 @@ pub struct Native {
     pub js_syms: Vec<String>,
 }
 
+/// The name of the attribute that holds the N of a field `[T; N]` (a program cannot write it).
+pub const FIXED: &str = "?fixed";
 #[derive(Clone, Debug)]
 pub struct Struct {
     pub name: String,
@@ -530,6 +532,9 @@ pub struct Global {
 }
 #[derive(Clone, Debug, Default)]
 pub struct Prog {
+    /// the file of each function, for hot reload, as functions of two files may have the same name: empty for the main
+    /// file, `std:NAME` for a standard module, else its path
+    pub homes: Vec<std::sync::Arc<str>>,
     /// the checker replaces every use by the value, so backends ignore these
     pub consts: Vec<Const>,
     pub funcs: Vec<Func>,
@@ -722,9 +727,13 @@ impl Prog {
     pub fn std_at(&self, sp: Span) -> Option<&str> {
         self.std.iter().find(|m| m.1 <= sp.s && sp.s < m.2).map(|m| m.0.as_str())
     }
-    /// `sqlite.Db` or `postgres.Db`: one for all threads, also when a function value that uses it is copied.
+    /// `postgres.Db`: one for all threads, also when a function value that uses it is copied.
     pub fn is_database(&self, s: &Struct) -> bool {
-        s.name == "Db" && matches!(self.std_at(s.sp), Some("sqlite" | "postgres"))
+        s.name == "Db" && self.std_at(s.sp) == Some("postgres")
+    }
+    /// A type with a `ptr` whose C side is made for several threads, so a copy of it may go to another one.
+    pub fn is_shared(&self, s: &Struct) -> bool {
+        matches!((self.std_at(s.sp), s.name.as_str()), (Some("sqlite"), "Db" | "Rows"))
     }
     /// The enum of `t` when it is a value enum (spec/values.md).
     pub fn venum(&self, t: &Ty) -> Option<usize> {

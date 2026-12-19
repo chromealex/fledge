@@ -8,14 +8,17 @@ Usage: gpu.py FLEDGE METALRUN NAME.fdg WORKDIR
 NAME.gpu says what to run, one item per line, resources in parameter order:
   compute ENTRY GX GY GZ          or   render VS FS W H   or   mesh MS FS W H GX GY GZ
                                   render may end with instances=N (N instances of the 3 vertices) and targets=N
-                                  (N render targets: compare target, target1, ...)
+                                  (N render targets: compare target, target1, ...) and
+                                  depth=1 (a depth buffer that keeps the nearest)
   buf NAME i32|u32|f32|f16|i64|u64 VALUES     VALUES: numbers (i32:5 for another type), `zeros N`, or `py EXPR` (a list; x, y, i are free names)
   tex NAME W H VALUES             rgba32float, 4 values per pixel, row by row
+  mip NAME W H LEVELS VALUES      the same with mip levels, one after the other, each half the size
   cube NAME SIZE LEVELS VALUES    rgba32float cube: for each level the faces +x, -x, +y, -y, +z, -z, row by row
   arr NAME W H N VALUES           rgba32float texture2d_array, layer by layer
   tex3 NAME W H D VALUES          rgba32float texture3d, slice by slice
   depth NAME W H VALUES           depth32float texture, one value per pixel
   deptharr NAME W H N VALUES      depth32float texture2d_array
+  table NAME N                    a table [texture2d; N]: the next N textures (tex, mip) are in it
   img NAME W H [FMT]              a writable image, rgba32float or FMT (read back as 4 floats per pixel)
   smpcmp linear|nearest           a comparison sampler (less-equal)
   accel NAME VALUES               an acceleration structure of the triangles VALUES (9 floats each); a GPU without
@@ -25,6 +28,8 @@ NAME.gpu says what to run, one item per line, resources in parameter order:
   compare NAME [tol=T] [frac=F]   NAME: a buf, an img, or `target` (the image a render makes); the CPU run
                                   prints the same floats, one per line. F: share of values that may differ.
                                   Several compare lines: the CPU prints the values of each in turn.
+  virtual OLD NEW                 on the virtual GPU of an Intel macOS guest, and only there (its name is asked),
+                                  both sides run the source with NEW for OLD, and a line says so
 """
 import math, os, re, struct, subprocess, sys
 
@@ -33,6 +38,18 @@ dxc = sys.argv[5] if len(sys.argv) > 5 else None
 name = os.path.splitext(os.path.basename(src))[0]
 spec = os.path.splitext(src)[0] + ".gpu"
 metal = os.path.join(work, name + (".hlsl" if dxc else ".metal"))
+swaps = [w[1:] for w in map(str.split, open(spec)) if w[:1] == ["virtual"]]
+gpu = subprocess.run([metalrun, "--name"], capture_output=True, text=True).stdout.strip() if swaps and not dxc else ""
+if gpu == "Apple Paravirtual device" and os.uname().machine == "x86_64":
+    text = open(src).read()
+    for old, new in swaps:
+        if text.count(old) != 1:
+            sys.exit(f"{name}: `{old}` of the line virtual stands {text.count(old)} times in the source")
+        text = text.replace(old, new)
+        print(f"{name}: on {gpu} (x86-64) both sides run `{new}` for `{old}`, see {name}.gpu")
+    src = os.path.join(work, name + ".virtual.fdg")
+    with open(src, "w") as f:
+        f.write(text)
 r = subprocess.run([fledge, "shader", src, "--target", "hlsl" if dxc else "msl", "-o", metal], capture_output=True, text=True)
 if r.returncode:
     sys.exit(f"{name}: fledge shader: {r.stdout}{r.stderr}")
@@ -49,7 +66,7 @@ def values(words):
 run, res, compares, outs, then, draw = None, [], [], {}, None, {}
 for line in open(spec):
     w = line.split()
-    if not w or w[0].startswith("#"):
+    if not w or w[0].startswith("#") or w[0] == "virtual":
         continue
     if w[0] in ("compute", "render", "mesh"):
         run = [x for x in w if "=" not in x]
@@ -74,6 +91,11 @@ for line in open(spec):
         vs = values(w[4:])
         open(path, "wb").write(struct.pack(f"<{len(vs)}f", *vs))
         res.append(f"tex:{w[2]}:{w[3]}:{path}")
+    elif w[0] == "mip":
+        path = os.path.join(work, f"{name}.{w[1]}.bin")
+        vs = values(w[5:])
+        open(path, "wb").write(struct.pack(f"<{len(vs)}f", *vs))
+        res.append(f"mip:{w[2]}:{w[3]}:{w[4]}:{path}")
     elif w[0] == "cube":
         path = os.path.join(work, f"{name}.{w[1]}.bin")
         vs = values(w[4:])
@@ -97,13 +119,15 @@ for line in open(spec):
         vs = values(w[2:])
         open(path, "wb").write(struct.pack(f"<{len(vs)}f", *vs))
         res.append(f"accel:{path}")
+    elif w[0] == "table":
+        res.append("table:" + w[2])
     elif w[0] == "smpcmp":
         res.append("smpcmp:" + w[1])
     elif w[0] == "smp":
         res.append("smp:" + w[1])
     elif w[0] == "compare":
         compares.append(w[1:])
-args = [metalrun] + (["--then", then] if then else []) + (["--instances", draw["instances"]] if "instances" in draw else []) + [metal] + run
+args = [metalrun] + (["--then", then] if then else []) + (["--instances", draw["instances"]] if "instances" in draw else []) + (["--depth"] if "depth" in draw else []) + [metal] + run
 if run[0] in ("render", "mesh"):
     names = ["target"] + [f"target{k}" for k in range(1, int(draw.get("targets", 1)))]
     targets = [os.path.join(work, f"{name}.{n}.out") for n in names]
@@ -142,7 +166,7 @@ if dxc:
 if r.returncode == 77 and dxc:
     sys.exit(0)
 if r.returncode == 77:
-    print(f"{name}: {r.stdout.strip()}")
+    print(f"SKIP shaders {name} on Metal: {r.stdout.strip().removeprefix('SKIP: ')}")
     sys.exit(0)
 if r.returncode:
     sys.exit(f"{name}: metalrun: {r.stderr}")
