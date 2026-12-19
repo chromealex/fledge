@@ -181,38 +181,28 @@ fn parse(text: str) -> [[str]]! {
 }
 
 fn _quote(f: str) -> str {
-	var quoted = false
 	for c in f {
-		if c=='"' { return "\""+replace(f, "\"", "\"\"")+"\"" }
-		if c==','||c=='\n'||c=='\r' { quoted = true }
+		if c==','||c=='"'||c=='\n'||c=='\r' {
+			return "\""+replace(f, "\"", "\"\"")+"\""
+		}
 	}
-	if quoted { return "\""+f+"\"" }
 	return f
 }
 
 // One line of text for a row, with its line break.
 fn line(fields: [str]) -> str {
-	let n = len(fields)
-	if n==0 { return "\n" }
-	if n==1 {
-		let f = fields[0]
-		if f=="" { return "\"\"\n" }
-		return _quote(f)+"\n"
-	}
-	let parts: [str] = array(n, "")
-	for i in 0..n {
-		parts[i] = _quote(fields[i])
+	if len(fields)==1&&fields[0]=="" { return "\"\"\n" }
+	var parts: [str] = []
+	for f in fields {
+		push(parts, _quote(f))
 	}
 	return join(parts, ",")+"\n"
 }
 
 fn write(rows: [[str]]) -> str {
-	let n = len(rows)
-	if n==0 { return "" }
-	if n==1 { return line(rows[0]) }
-	let lines: [str] = array(n, "")
-	for i in 0..n {
-		lines[i] = line(rows[i])
+	var lines: [str] = []
+	for r in rows {
+		push(lines, line(r))
 	}
 	return join(lines, "")
 }
