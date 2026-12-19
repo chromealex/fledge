@@ -3645,6 +3645,17 @@ static void tn_arena_small(tn_arena *a) { tn_arena_sized(a, 1024); }
 typedef struct { int n; int **ent; int *buf; int *ent0[8]; int buf0[48]; } tn_desc; // ent0, buf0: short ones need no malloc
 // set by the interpreter, which runs parallel code on machines of its own
 TN_VAR void (*tn_conc_hook)(void *cl, int64_t n, int64_t a, int64_t b, int64_t c);
+// The number at *p, before e, after spaces; *p moves past it. Not strtol: texts of the program have no zero byte at
+// their end, and what follows one in memory may be a digit.
+static int64_t tn_next_num(const char **p, const char *e) {
+    const char *q = *p;
+    while (q < e && *q == ' ') q++;
+    int neg = q < e && *q == '-';
+    int64_t v = 0;
+    for (q += neg; q < e && *q >= '0' && *q <= '9'; q++) v = v * 10 + (*q - '0');
+    *p = q;
+    return neg ? -v : v;
+}
 static void tn_desc_of(tn_desc *d, const tn_str *s) {
     int cnt = 1;
     for (int i = 0; i < s->len; i++) cnt += s->d[i] == '|';
@@ -3661,7 +3672,7 @@ static void tn_desc_of(tn_desc *d, const tn_str *s) {
         if (*p == '|') { d->ent[k++] = d->buf + j; p++; }
         else if (*p == ' ') p++;
         else if (*p >= 'a' && *p <= 'z') d->buf[j++] = *p++;
-        else { char *q; d->buf[j++] = (int)strtol(p, &q, 10); p = q > p ? q : p + 1; }
+        else { const char *q = p; d->buf[j++] = (int)tn_next_num(&q, e); p = q > p ? q : p + 1; }
     }
     d->n = k;
 }
@@ -4245,7 +4256,7 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
     // the line of the source of line `bad` of the block
     const char *s = at->d, *e = at->d + at->len;
     long long ln = 0;
-    for (int64_t k = 0; k <= bad && s < e; k++) { char *q; ln = strtoll(s, &q, 10); s = q; }
+    for (int64_t k = 0; k <= bad && s < e; k++) ln = tn_next_num(&s, e);
     char note[96];
     snprintf(note, sizeof note, " (in line %lld, the first line of `parallel` that failed)", tn_line_of(ln));
     tn_reraise(err, note);

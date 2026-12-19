@@ -1,7 +1,8 @@
 #!/bin/bash
-# Tests of spec/concurrency.md beyond tests/run.sh: the thread tests of tests/ok with 1 and 8 threads and again
-# and again (an order of threads that fails shows up sooner or later), the errors of tests/threads/check and
-# tests/threads/runtime, and with --tsan ThreadSanitizer on the C of each.
+# Tests of spec/concurrency.md beyond tests/run.sh: the thread tests of tests/ok with 1, 2, 8 and 128 threads and
+# again and again (an order of threads that fails shows up sooner or later), the same C with every malloc filled
+# with digits (memory read before it is written), many types sent between threads (tests/threads_desc.py), the
+# errors of tests/threads/check and tests/threads/runtime, and with --tsan ThreadSanitizer on the C of each.
 # Usage: tests/threads.sh [path to fledge] [--tsan]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,8 +14,17 @@ fail() { echo "FAIL $*"; bad=1; }
 # runs a command for at most $1 seconds (124 when it took longer); macOS has no `timeout`
 limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; st=$?; [ $st = 142 ] && st=124; return $st; }
 
+fill=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *) command -v clang >/dev/null && fill=1 ;; esac
+cat >"$dir/fill.h" <<'END'
+#define _GNU_SOURCE
+#include <stdlib.h>
+#include <string.h>
+static void *fill_malloc(size_t n) { void *p = (malloc)(n); if (p) memset(p, '7', n); return p; }
+#define malloc(n) fill_malloc(n)
+END
+
 for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values}.fdg "$here"/memory/parallel_rounds.fdg; do
-    for n in 1 8; do
+    for n in 1 2 8 128; do
         for mode in "" --interpret; do
             out=$(FLEDGE_THREADS=$n limit 120 "$fledge" test $mode "$f") || fail "test $mode $f ($n threads): $(echo "$out" | head -c 600)"
         done
@@ -24,6 +34,13 @@ for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values}.fdg "$here"/m
         "$fledge" build $mode "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 || { fail "build $mode $f: $(head -c 600 "$dir/log")"; continue; }
         for i in 1 2 3 4 5; do limit 60 "$dir/all" >"$dir/out" 2>&1 || fail "run $mode $f: $(tail -5 "$dir/out")"; done
     done
+    # every malloc filled with '7': macOS gives zeroed memory, which hides reads of memory nobody wrote
+    if [ -n "$fill" ]; then
+        "$fledge" build --release --emit-c "$dir/all.c" "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
+        cat "$dir/fill.h" "$dir/all.c" >"$dir/filled.c" && clang -O1 -w "$dir/filled.c" -o "$dir/filled" -lm -lpthread >"$dir/log" 2>&1 ||
+            { fail "filled malloc build $f: $(head -c 600 "$dir/log")"; continue; }
+        limit 120 "$dir/filled" >"$dir/out" 2>&1 || fail "filled malloc $f: $(tail -5 "$dir/out")"
+    fi
     if [ $tsan = 1 ]; then
         # ThreadSanitizer on the generated C: no report may appear
         "$fledge" build --release --emit-c "$dir/all.c" "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
@@ -31,6 +48,16 @@ for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values}.fdg "$here"/m
             { fail "tsan build $f: $(head -c 600 "$dir/log")"; continue; }
         TSAN_OPTIONS=halt_on_error=1 limit 300 "$dir/tsan" >"$dir/out" 2>&1 || fail "tsan $f: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"
     fi
+done
+
+# types of many shapes between threads, in the modes that read the layout texts from the data of the program
+python3 "$here/threads_desc.py" "$dir/desc.fdg"
+for mode in run "run --interpret"; do
+    limit 120 "$fledge" $mode "$dir/desc.fdg" >"$dir/out" 2>&1 || fail "threads_desc $mode: $(tail -1 "$dir/out" | head -c 300)"
+done
+for mode in "" --release; do
+    "$fledge" build $mode "$dir/desc.fdg" -o "$dir/desc" >"$dir/log" 2>&1 || { fail "threads_desc build $mode: $(head -c 300 "$dir/log")"; continue; }
+    limit 120 "$dir/desc" >"$dir/out" 2>&1 || fail "threads_desc build $mode: $(tail -1 "$dir/out" | head -c 300)"
 done
 
 # check/: the first line says `// expect CODE ["text"] [fix]`; `// after: LINE` is a line that `fledge fix` writes

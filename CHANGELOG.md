@@ -99,6 +99,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Image decoding on Linux x86-64 read the size too early.
 - Many fixes found by the differential fuzzer (JIT, release C, bytecode interpreter must agree) and by the http and
   websocket fuzzers under ASan and UBSan.
+- Programs that send some struct types through `spawn`, channels or a `mutex` no longer end with a false FDG1009 in
+  `run` and `build`: the runtime read the layout of the type past its end.
+  16777216.0 in both.
 
 ### Upgrading from 0.5
 
