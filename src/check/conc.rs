@@ -294,7 +294,10 @@ impl Checker<'_> {
                         Ty::Arr(t) => t.val(),
                         Ty::Err => Ty::Err,
                         t => {
-                            let m = format!("`parallel for` loops over a range or an array, found {}", self.name(t));
+                            let mut m = format!("`parallel for` loops over a range or an array, found {}", self.name(t));
+                            if matches!(t, Ty::Struct(_)) {
+                                m += "; a value with a `next` is read in order: use `for`, or push what it gives to an array first";
+                            }
                             self.err(if *t == Ty::Str { "FDG0012" } else { "FDG0006" }, b.sp, m);
                             Ty::Err
                         }

@@ -26,8 +26,8 @@ enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
   one transaction: one `begin` and `commit` around 100,000 inserts instead of 100,000 commits.
 - Errors carry SQLite's message and the SQL: `sqlite: UNIQUE constraint failed: users.name in: insert ...`.
 - Text with zero bytes in it should be stored as Blob.
-- `rows` keeps the whole result in memory; `query` and `next` keep one row: loop with
-  `while true { if let r = sqlite.next(q) { ... } else { break } }`.
+- `rows` keeps the whole result in memory; a loop over `query` keeps one row:
+  `for r in sqlite.query(db, sql, [])? { ... }`. To see an error in it, name the query and check `q.err` after.
 
 ```
 use sqlite

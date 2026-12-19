@@ -14,6 +14,7 @@ Static types, `{ }` blocks, no classes, exceptions, tuples, default or keyword a
 | class, method, `return a, b` | `struct P { x: f64, y: f64 }`, `fn norm(p: P) -> f64 { return p.x }` |
 | `a ** b`, `round(x)` | `use math`, `math.pow(x, 2.0)`, `math.round(x)` |
 | `len(s)`, `s[i]` | bytes: `len(s)`, `s[0]` is an int |
+| generators, `for line in open(p)` | `use fs`, `for line in fs.lines(path)? { show(len(line)) }`; your own: fledge spec streams |
 | threads | `let t = spawn work(5)`, `wait(t)`; `parallel for i in 0..n { show(i) }` |
 
 `a // b` is `a` and a comment: integer `/` already rounds toward zero. `xs[-1]` stops: `xs[len(xs) - 1]`.

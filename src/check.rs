@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 mod conc;
 mod generic;
+mod stream;
 mod sums;
 pub mod global;
 mod reflect;
@@ -2193,8 +2194,16 @@ impl<'a> Checker<'a> {
                     *a = Expr { k: EK::Call(f, x.sp, vec![x], Callee::Unresolved), ..made(EK::Known, a.sp, Ty::Err) };
                 }
                 self.expr(a, None);
+                if matches!(a.ty, Ty::Struct(_)) {
+                    if let Some(k) = self.stream(n, *nsp, a, body) {
+                        s.k = k;
+                        return;
+                    }
+                }
                 let t = match &a.ty {
                     Ty::Arr(t) => (**t).clone(),
+                    // `stream` gave the error
+                    Ty::Struct(_) => Ty::Err,
                     Ty::Handle(CHAN, t) => (**t).clone(),
                     Ty::Str => Ty::Int,
                     Ty::Err => Ty::Err,
