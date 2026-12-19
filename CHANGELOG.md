@@ -81,6 +81,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   repeated parts. Photos are written 4 to 10 times as fast as with zlib at level 2, text and user interfaces 2 times,
   and a noisy picture with stripes 2 times. Files were at most 1.15 times as large in our tests, often smaller
   (bench/modules/README.md).
+- `image.read` and `audio.read` read from pipes too (`/dev/stdin`, a named pipe), with the same results as from a file.
 
 ### Tools
 
@@ -156,6 +157,13 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - A function value given to another thread (`spawn f()`, `http` and `websocket` handlers, `jobs`) takes a copy of what
   it captured with it. Before, it used the memory of the function that made it, also after that had returned.
   A change that the copy would hide is FDG0012: the function changes captured data or a global variable, or the data
+  of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`.
+- An `http.Stream`, a `websocket.Socket` and the file of `log` may be used and closed by several tasks at once.
+- `main` may wait on a channel for what a `websocket` or `http` handler will send: with `websocket` this was FDG1020
+  (deadlock) until somebody connected.
+- Threads that end (of each `websocket` connection, of an `http` server that stops, of tasks) give back all their
+  memory; a `websocket` server grew by about 17 KB per connection.
+- Windows: the same source gives the same `.exe`, without the time of the build.
   of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`. A module-level `let` that nothing in
   the program changes may be read.
 

@@ -14,7 +14,7 @@ Colours as one number are `0xRRGGBBAA` longs.
 
 | Call | Result |
 |---|---|
-| `read(path)` | `Image!`: PNG, JPEG, BMP, GIF (first frame), TGA, PSD, HDR, PNM; always 4 channels |
+| `read(path)` | `Image!`: PNG, JPEG, BMP, GIF (first frame), TGA, PSD, HDR, PNM; always 4 channels. A pipe works too (`/dev/stdin`, up to 2 GB): it is read into memory first |
 | `decode(data)` | `Image!` from the bytes of such a file |
 | `write(path, img)` | `!`: PNG, JPEG (quality 90), BMP or TGA, by the ending of path |
 | `encode(img, format, quality)` | `[u8]!`: format "png", "jpg", "bmp" or "tga"; quality 1 to 100 for JPEG |
