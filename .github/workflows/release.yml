@@ -104,6 +104,19 @@ jobs:
           name: fledge-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
+      # not in the archive: the library for C hosts and the runtime, which tests/hot.sh, embed*.sh, win_align.sh link or read.
+      # Its name must not begin with fledge-, as the job draft takes those
+      - name: libraries for the job test
+        if: matrix.parts
+        run: |
+          mkdir -p testlibs/build && cp target/${{ matrix.target }}/dist/libfledge.a testlibs/
+          cp "$(find target/${{ matrix.target }}/dist/build -name libfledgert.a -exec ls -t {} + | head -1)" testlibs/build/
+      - uses: actions/upload-artifact@v4
+        if: matrix.parts
+        with:
+          name: testlibs-${{ matrix.target }}
+          path: testlibs
+          if-no-files-found: error
 
   # the whole suite on the slow machines, its parts (tests/parts) side by side, against the binary in the archive
   test:
@@ -138,6 +151,10 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then python3 -m zipfile -e fledge-${{ matrix.target }}.zip .; else tar -xzf fledge-${{ matrix.target }}.tar.gz; fi
           mv fledge-${{ matrix.target }}/fledge* ../target/release/
           cd .. && rm -r dist && target/release/fledge --version
+      - uses: actions/download-artifact@v4
+        with:
+          name: testlibs-${{ matrix.target }}
+          path: target/release
       - name: tests
         timeout-minutes: 50
         run: bash tests/run.sh 2>&1 | tee tests.log
