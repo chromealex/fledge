@@ -86,6 +86,8 @@ pub mod op {
     pub const SEND_MOVE: i128 = 35;
     /// two arrays with the same data (slots of `parallel for` into arrays that are not fresh)
     pub const SAME: i128 = 36;
+    /// a copy of a function value, with all that it captured, for C code that calls it on other threads
+    pub const HAND: i128 = 37;
     /// built-ins of the program, by name, and how many arguments they take
     pub const NAMES: &[(&str, i128, usize)] = &[
         ("wait", WAIT, 1), ("channel", CHAN_NEW, 1), ("send", SEND, 2), ("receive", RECV, 1), ("close", CLOSE, 1),
@@ -534,6 +536,8 @@ pub struct Prog {
     pub native: Native,
     /// for runtime errors: first line and name of each file, see `tn_set_files`; empty for a single file
     pub files: String,
+    /// the standard modules in it: name, and where the text of each starts and ends
+    pub std: Vec<(String, usize, usize)>,
     /// generic functions and structs as written; the checker adds an instance per list of type arguments to
     /// `funcs` and `structs`, and backends ignore these
     pub gfuncs: Vec<(Vec<TParam>, Func)>,
@@ -709,6 +713,14 @@ impl Ty {
 }
 
 impl Prog {
+    /// The standard module that has this place, if any.
+    pub fn std_at(&self, sp: Span) -> Option<&str> {
+        self.std.iter().find(|m| m.1 <= sp.s && sp.s < m.2).map(|m| m.0.as_str())
+    }
+    /// `sqlite.Db` or `postgres.Db`: one for all threads, also when a function value that uses it is copied.
+    pub fn is_database(&self, s: &Struct) -> bool {
+        s.name == "Db" && matches!(self.std_at(s.sp), Some("sqlite" | "postgres"))
+    }
     /// The enum of `t` when it is a value enum (spec/values.md).
     pub fn venum(&self, t: &Ty) -> Option<usize> {
         match t {

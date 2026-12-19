@@ -564,6 +564,25 @@ geom = { git = "../geom", version = "1.0.0" }
 
 fledge fix: no
 
+## FDG0028 capability not declared
+
+A package uses files, the network, C and so on (names: `fledge spec permissions`) without saying so. Its author adds the name to `capabilities` of its fledge.toml.
+
+```wrong
+[package]
+name = "geom"
+version = "1.0.0"
+```
+
+```right
+[package]
+name = "geom"
+version = "1.0.0"
+capabilities = "read"
+```
+
+fledge fix: no
+
 ## FDG0029 internal code
 
 `use` of a file in an `internal` folder from outside the module or package that holds the folder (spec/packages.md). Use what it offers, or move the code out of `internal`.

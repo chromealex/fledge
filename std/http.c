@@ -968,7 +968,7 @@ typedef struct {
 } h_worker;
 struct h_server {
     int fd, port, threads, wake[2];
-    volatile int stop;
+    int stop; // read and written with __atomic
     h_handler handler;
     h_worker *w;
     size_t max_body;
@@ -1594,7 +1594,7 @@ static void *h_work(void *u) {
     nc_block_signals();
     w->now = h_ms();
     int64_t swept = w->now;
-    while (!s->stop) {
+    while (!__atomic_load_n(&s->stop, __ATOMIC_ACQUIRE)) {
 #ifdef _WIN32
         int n = h_wsapoll(w);
         void **got = w->who; // after h_wsapoll, which may move it
@@ -1614,7 +1614,7 @@ static void *h_work(void *u) {
         for (int i = 0; i < n; i++) got[i] = ev[i].data.ptr;
 #endif
         w->now = h_ms();
-        for (int i = 0; i < n && !s->stop; i++) {
+        for (int i = 0; i < n && !__atomic_load_n(&s->stop, __ATOMIC_ACQUIRE); i++) {
             void *u2 = got[i];
             if (u2 == (void *)w) { h_accept(w); continue; }
             if (u2 == (void *)s || !u2) continue; // woken to stop, or a connection closed before in this batch
@@ -1666,7 +1666,7 @@ static int64_t h_opt_ms(void *o, int off, int64_t dflt) {
     return t > 0 ? (int64_t)(t * 1000 + 0.5) : dflt;
 }
 // Starts a server on port (0: a free one) with its threads. The server's number, or 0 and h_start_err.
-int64_t fdg_http_start(int32_t port, h_handler handler, void *o) {
+static int64_t h_start(int32_t port, h_handler handler, void *o) {
     tn_cap_net("*", port, 1);
     snprintf(h_start_err, sizeof h_start_err, "cannot serve on port %d", port);
     if (port < 0 || port > 65535) return 0;
@@ -1733,7 +1733,7 @@ int64_t fdg_http_start(int32_t port, h_handler handler, void *o) {
     }
     if (started < s->threads) {
         snprintf(h_start_err, sizeof h_start_err, "cannot serve on port %d: no threads", port);
-        s->stop = 1;
+        __atomic_store_n(&s->stop, 1, __ATOMIC_RELEASE);
         nc_wake(s->wake);
         for (int i = 0; i < started; i++) nc_join(s->w[i].t);
         pthread_mutex_lock(&h_servers_lock);
@@ -1743,6 +1743,14 @@ int64_t fdg_http_start(int32_t port, h_handler handler, void *o) {
         return 0;
     }
     h_start_err[0] = 0;
+    return id;
+}
+// A function value that crosses to the threads here is a copy in memory of its own (src/conc.rs), freed by its
+// last user.
+void tn_fn_drop(void *f);
+int64_t fdg_http_start(int32_t port, h_handler handler, void *o) {
+    int64_t id = h_start(port, handler, o);
+    if (!id) tn_fn_drop(handler);
     return id;
 }
 static h_server *h_find(int64_t id) {
@@ -1759,9 +1767,10 @@ void fdg_http_stop(int64_t id) {
     if (s) h_servers[id] = 0;
     pthread_mutex_unlock(&h_servers_lock);
     if (!s) return;
-    s->stop = 1;
+    __atomic_store_n(&s->stop, 1, __ATOMIC_RELEASE);
     nc_wake(s->wake);
     for (int i = 0; i < s->threads; i++) nc_join(s->w[i].t);
+    tn_fn_drop(s->handler);
     h_free_server(s);
 }
 // http.serve: runs until the program ends. Gives why it could not start.

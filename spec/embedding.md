@@ -38,6 +38,8 @@ A program can be called again after an error.
 
 Only functions that take and give these types can be called (not f32). A function without a result gives `FLEDGE_NONE`.
 A text that Fledge gives stays valid until the next call on the same program. It always ends with a 0 byte.
+`fledge_call_owned` (EXPERIMENTAL) gives a text that stays yours until `fledge_free_string(r.s, r.len)`.
+A negative number of values, values without an address and a text with a bad length are refused with 1 (FDG0006).
 All memory that a call makes is freed when it returns. Fledge has no global variables, so nothing is lost.
 
 ## Host functions
