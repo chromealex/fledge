@@ -7,16 +7,6 @@ before 2.0. Features marked experimental may still change in 1.x.
 
 The first stable release. Everything below is new since 0.5; earlier versions are summarised at the end.
 
-### Language
-
-- `for r in q` loops over any struct whose module has `next(q) -> T?`: `sqlite.query`, `postgres.query`,
-  `csv.open`, `fs.lines`, `regex.scan` and your own (`fledge spec streams`). Each gives its rows in constant memory, and
-  `err(q)` tells an error in the middle from the end.
-- Breaking: the field `err` of a `csv.Reader` is now the function `csv.err(r)`, so that a loop over the rows frees
-  each row; its text starts with `csv: `. `fledge fix` rewrites `r.err`. The line it
-  names counts from the start of the file, also after the first MB.
-- Fixed: a `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
-
 ### Install
 
 - Prebuilt archives for macOS (arm64, x64), Linux (x64, arm64; glibc 2.34 or newer) and Windows x64 (10 or newer), each with a
@@ -28,6 +18,13 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 
 ### Language
 
+- `for r in q` loops over any struct whose module has `next(q) -> T?`: `sqlite.query`, `postgres.query`,
+  `csv.open`, `fs.lines`, `regex.scan` and your own (`fledge spec streams`). Each gives its rows in constant memory, and
+  `err(q)` tells an error in the middle from the end.
+- Breaking: the field `err` of a `csv.Reader` is now the function `csv.err(r)`, so that a loop over the rows frees
+  each row; its text starts with `csv: `. `fledge fix` rewrites `r.err`. The line it
+  names counts from the start of the file, also after the first MB.
+- Fixed: a `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
 - Optional values `T?` and results `T!` / `T!E`: `none`, `if let`, `??`, `?`, `fail`; an unhandled error is FDG1018.
 - Breaking: a leading `_` in a name means nothing, everything in a file is public. Code in a folder `internal` is
   private to its module or package (FDG0029, `fledge spec packages`): move what `_` kept private there. The C functions and
