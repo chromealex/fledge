@@ -1037,8 +1037,9 @@ impl Files {
                     let w = p.trim_start_matches("./");
                     let d = Diag::new("FDG0005", t[k].sp, format!("`{m}` is not known in this file; write `use {w}` at its top"));
                     let (at, after) = f.room;
-                    // a standard module needs no `use` line (SPEC.md, Several files); a file of the program does
-                    let std = self.standard(p).is_some();
+                    // a standard module needs no `use` line (SPEC.md, Several files); a file of the program does, and so
+                    // does a module of C pointers, as `use c` asks for the ffi capability (spec/permissions.md)
+                    let std = self.standard(p).is_some() && !crate::caps::raw(w);
                     add.push((i, p.to_string(), (!std).then(|| d.fix(at, at, if after { format!("\nuse {w}") } else { format!("use {w}\n") }))));
                 }
             }
