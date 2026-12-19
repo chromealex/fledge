@@ -80,7 +80,7 @@ GPU shaders, vectors and matrices (`vec3`, `mat4`, `@compute(64) fn`): `fledge s
 Sets, deques, heaps, sorted maps, counters and LRU caches: `use collections`, `fledge spec collections`; built-ins such as `len(s)` and `push(d, x)` work on them.
 Property tests (EXPERIMENTAL): `use prop`, then `let xs = prop.any([int])` in a `test`, which then runs 100 times and shrinks a failing case: `fledge spec prop`.
 
-- Names beginning with `_`, also fields, are private to their file.
+- Code is public, also names beginning with `_`. Files under `shapes/internal/` are only for shapes.fdg and the files in shapes/ (FDG0029): `fledge spec packages`.
 - Commands take the main file; `fix` and `test` then cover all files.
 - `fledge outline shapes.fdg` prints its headers: read this instead of the file. `fledge outline --calls shapes.area main.fdg` lists all uses.
 

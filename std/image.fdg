@@ -23,6 +23,11 @@ extern fn _fill(px: [u8], n: long, rgba: long) = "fdg_image_fill"
 extern fn _is_null(p: ptr) -> bool = "fdg_image_null"
 extern fn _error() -> str = "fdg_image_error"
 
+// Whether there are pixels for this size; every function that gives pixels to C asserts it.
+fn _fits(width: int, height: int, pixels: [u8]) -> bool {
+	return width>=0&&height>=0&&long(width)*long(height)<=long(len(pixels)/4)
+}
+
 fn _take(b: ptr) -> Image! {
 	if _is_null(b) {
 		fail(_error())
@@ -66,6 +71,7 @@ fn write(path: str, img: Image) -> ! {
 	if _format(path)==0 {
 		fail(path+": unknown format; end the name in .png, .jpg, .bmp or .tga")
 	}
+	assert _fits(img.width, img.height, img.pixels)
 	if !_write(path, img.pixels, img.width, img.height, _format(path), 90) {
 		fail(_error())
 	}
@@ -76,6 +82,7 @@ fn encode(img: Image, format: str, quality: int) -> [u8]! {
 	if _format(format)==0 {
 		fail("unknown format "+format+"; use png, jpg, bmp or tga")
 	}
+	assert _fits(img.width, img.height, img.pixels)
 	let b = _encode(img.pixels, img.width, img.height, _format(format), quality)
 	if _is_null(b) {
 		fail(_error())
@@ -96,6 +103,8 @@ fn new(width: int, height: int, rgba: long) -> Image {
 
 // a scaled copy; shrinking averages all pixels it covers
 fn resize(img: Image, width: int, height: int) -> Image {
+	assert _fits(img.width, img.height, img.pixels)
+	assert width>=0&&height>=0
 	let px: [u8] = array(width*height*4, 0)
 	_resize(img.pixels, img.width, img.height, px, width, height)
 	return Image { width: width, height: height, pixels: px }
@@ -103,6 +112,7 @@ fn resize(img: Image, width: int, height: int) -> Image {
 
 // a copy of the part from (x, y) with this size, cut to the image
 fn crop(img: Image, x: int, y: int, width: int, height: int) -> Image {
+	assert _fits(img.width, img.height, img.pixels)
 	let x0 = min(max(x, 0), img.width)
 	let y0 = min(max(y, 0), img.height)
 	let w = max(min(width-(x0-x), img.width-x0), 0)
@@ -121,6 +131,8 @@ fn gray(img: Image) -> Image {
 
 // draws src onto img at (x, y), blending by the alpha of src
 fn paste(img: Image, src: Image, x: int, y: int) {
+	assert _fits(img.width, img.height, img.pixels)
+	assert _fits(src.width, src.height, src.pixels)
 	_paste(img.pixels, img.width, img.height, src.pixels, src.width, src.height, x, y)
 }
 

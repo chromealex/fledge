@@ -524,7 +524,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         snames: Names::new(&links),
         enums: vec![],
         enames: Names::new(&links),
-        variants: Variants::new(&links, p.enums.iter().map(|e| !e.name.starts_with('_')).collect()),
+        variants: Variants::new(&links),
         funcs: Names::new(&links),
         consts: Names::new(&links),
         locals: vec![],
@@ -697,6 +697,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             c.err("FDG0004", f.sp, "`main` takes no parameters and returns nothing");
         }
     }
+    c.hide_own(p);
     c.interfaces(p, sigs);
     for k in &p.consts {
         c.define(&k.name, k.sp);
@@ -1179,6 +1180,37 @@ impl<'a> Checker<'a> {
         self.enter(sp);
         self.no_file_name(n, sp);
     }
+    /// What the standard modules keep for themselves is not found from other files: `caps::own_function`.
+    fn hide_own(&mut self, p: &Prog) {
+        let mut own = vec![];
+        for f in &p.funcs {
+            let k = self.files.at(f.sp.s);
+            let file = &self.files.all[k];
+            if file.std && !f.is_test {
+                let types: Vec<Ty> = f.locals[..f.nparams].iter().cloned().chain([f.ret_ty.clone()]).collect();
+                if crate::caps::own_function(&file.path, &f.name, f.ext.is_some(), &types, &|i| self.wrapped(i)) {
+                    own.push((k, f.name.clone()));
+                }
+            }
+        }
+        let seeing = self.files.all.iter().map(|f| f.std).collect();
+        self.funcs.hide(own, seeing);
+    }
+    /// What an enum that was made for a `T?` or `T!E` holds; nothing for others.
+    fn wrapped(&self, en: usize) -> Vec<Ty> {
+        self.wraps.get(en).and_then(|w| w.as_ref()).map_or(vec![], |w| std::iter::once(w.val.clone()).chain(w.err.clone()).collect())
+    }
+    /// Field `k` of struct `s` is only for the standard module that has the struct: an error at `sp`.
+    fn own_field(&mut self, s: usize, k: usize, sp: Span) -> bool {
+        let home = &self.files.all[self.homes.0[s]];
+        let (n, t) = &self.structs[s].1[k];
+        if !home.std || self.files.all[self.at].std || !crate::caps::own_field(&home.path, &self.structs[s].0, t, &|i| self.wrapped(i)) {
+            return false;
+        }
+        let m = format!("field `{n}` holds a C pointer and is only for the code of the standard module `{0}`; use the functions of `{0}` (fledge spec {0})", home.path);
+        self.err("FDG0029", sp, m);
+        true
+    }
     /// A function of the program, generic or not, has this name.
     fn has_fn(&self, n: &str) -> bool {
         self.funcs.contains_key(n) || self.gfuncs.contains_key(n) || self.imethods.contains_key(n)
@@ -1187,6 +1219,9 @@ impl<'a> Checker<'a> {
         self.files.all[self.at].uses.iter().any(|u| u.name == n)
     }
     fn no_file_name(&mut self, n: &str, sp: Span) {
+        if sp.s == sp.e {
+            return; // made by the compiler: the functions of vectors (shader/prelude.rs)
+        }
         if let Some(u) = self.files.all[self.at].uses.iter().find(|u| u.name == n) {
             let m = format!("`{n}` is the name of a file here; pick another name, or rename the file: use {} as NAME", u.path.trim_start_matches("./"));
             self.err("FDG0004", sp, m);
@@ -2949,17 +2984,15 @@ impl<'a> Checker<'a> {
                 self.expr(x, None);
                 match x.ty.clone() {
                     Ty::Struct(s) => {
-                        let home = self.homes.0[s];
-                        let hidden = |f: &str| f.starts_with('_') && home != self.at;
                         if let Some(i) = self.structs[s].1.iter().position(|f| f.0 == *n) {
                             *idx = i;
-                            let ty = self.structs[s].1[i].1.val();
-                            if hidden(n) {
-                                self.err("FDG0005", *nsp, format!("the field `{n}` is private to {}, because its name begins with `_`", self.files.all[home].shown));
+                            if self.own_field(s, i, *nsp) {
+                                return Ty::Err;
                             }
+                            let ty = self.structs[s].1[i].1.val();
                             return ty;
                         }
-                        let fs: Vec<&str> = self.structs[s].1.iter().map(|f| f.0.as_str()).filter(|f| !hidden(f)).collect();
+                        let fs: Vec<&str> = self.structs[s].1.iter().map(|f| f.0.as_str()).collect();
                         let mut d = Diag::new("FDG0005", *nsp, format!("{} has no field `{n}`; fields: {}", self.name(&x.ty), fs.join(", ")));
                         if let Some(x) = nearest(n, fs.into_iter()).filter(|x| misspelt(n, x)) {
                             d = d.fix(nsp.s, nsp.e, x);
@@ -3115,20 +3148,13 @@ impl<'a> Checker<'a> {
                 };
                 self.used(n, sp);
                 let fields = self.structs[si].1.clone();
-                let home = self.homes.0[si];
-                if home != self.at && fields.iter().any(|f| f.0.starts_with('_')) {
-                    self.err("FDG0005", sp, format!("{n} has private fields; only functions of {} can create it", self.files.all[home].shown));
-                    for i in inits.iter_mut() {
-                        self.expr(&mut i.val, None);
-                    }
-                    return Ty::Struct(si);
-                }
                 let mut seen = vec![false; fields.len()];
                 let mut typo = false;
                 for (x, i) in inits.iter_mut().enumerate() {
                     match fields.iter().position(|f| f.0 == i.name) {
                         Some(k) => {
                             i.idx = k;
+                            self.own_field(si, k, i.sp);
                             if std::mem::replace(&mut seen[k], true) {
                                 self.err("FDG0004", i.sp, format!("field `{}` is set twice", i.name));
                             }
@@ -3569,9 +3595,6 @@ impl<'a> Checker<'a> {
                 self.expr(&mut args[0], None);
                 let Ty::Struct(s) = args[0].ty else { return None };
                 let k = self.structs[s].1.iter().position(|f| f.0 == *n && matches!(f.1, Ty::Fn(..)))?;
-                if n.starts_with('_') && self.homes.0[s] != self.at {
-                    return None;
-                }
                 let x = args.remove(0);
                 let (sp, ty) = (x.sp.to(*nsp), self.structs[s].1[k].1.clone());
                 Expr { k: EK::Field(Box::new(x), n.clone(), *nsp, k), sp, ty, paren: false, height: 1, rg: ANY }
@@ -4254,6 +4277,9 @@ impl<'a> Checker<'a> {
                 _ if matches!(op, Op::Rem | Op::BitAnd | Op::BitOr | Op::BitXor | Op::Shl | Op::Shr) => d, // integers only
                 (Ty::Int | Ty::Long, Ty::Float | Ty::F32) => self.conv(d, l, &r.ty),
                 (Ty::Float | Ty::F32, Ty::Int | Ty::Long) => self.conv(d, r, &l.ty),
+                // the place wants an f32: f32(...) around the f64 side is all it takes, f64(...) would only move the error
+                (Ty::F32, Ty::Float) if f32_hint.is_some() => self.conv(d, r, &Ty::F32),
+                (Ty::Float, Ty::F32) if f32_hint.is_some() => self.conv(d, l, &Ty::F32),
                 // without loss: the f32 side as an f64
                 (Ty::F32, Ty::Float) => self.conv(d, l, &Ty::Float),
                 (Ty::Float, Ty::F32) => self.conv(d, r, &Ty::Float),

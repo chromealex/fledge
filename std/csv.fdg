@@ -26,7 +26,7 @@ extern fn _read(f: ptr) -> long = "fdg_csv_read"
 extern fn _piece() -> str = "fdg_csv_piece"
 
 fn reader(text: str) -> Reader {
-	return Reader { s: text, i: 0, n: len(text), err: "", _f: _open(""), _more: false, _short: false }
+	return Reader { s: text, i: 0, n: len(text), err: "", _f: _null(), _more: false, _short: false }
 }
 
 fn open(path: str) -> Reader! {
@@ -35,24 +35,36 @@ fn open(path: str) -> Reader! {
 	return Reader { s: "", i: 0, n: 0, err: "", _f: f, _more: true, _short: false }
 }
 
+extern fn _null() -> ptr = "fdg_csv_null"
 extern fn _is_null(p: ptr) -> bool = "fdg_csv_is_null"
 
 // Adds the next piece of the file to what is left of s.
 fn _fill(r: Reader) {
+	if _is_null(r._f) {
+		r._more = false
+		return
+	}
 	let k = _read(r._f)
 	if k<=0 {
 		r._more = false
+		r._f = _null() // _read has closed the file
 		if k==-1 { r.err = "zero byte in the file" }
 		if k==-2 { r.err = "cannot read the file: "+_oserror() }
 		return
 	}
-	r.s = slice(r.s, r.i, r.n)+_piece()
+	if r.i==r.n {
+		r.s = _piece()
+	} else {
+		r.s = slice(r.s, r.i, r.n)+_piece()
+	}
 	r.i = 0
 	r.n = len(r.s)
 }
 
 fn next(r: Reader) -> [str]? {
 	while true {
+		if r.i==r.n&&r._more { _fill(r) }
+		if r.err!="" { return none }
 		let at = r.i
 		r._short = false
 		let f = row(r)
@@ -86,7 +98,7 @@ fn row(r: Reader) -> [str] {
 			// quoted: "" is a quote; commas and line breaks are text
 			i += 1
 			var from = i
-			var parts: [str] = []
+			var parts: [str]? = none
 			while true {
 				while i<n&&s[i]!='"' {
 					i += 1
@@ -101,16 +113,24 @@ fn row(r: Reader) -> [str] {
 					return []
 				}
 				if i+1<n&&s[i+1]=='"' {
-					push(parts, slice(s, from, i+1))
+					if let p = parts {
+						push(p, slice(s, from, i+1))
+					} else {
+						parts = [slice(s, from, i+1)]
+					}
 					i += 2
 					from = i
 				} else {
-					push(parts, slice(s, from, i))
+					if let p = parts {
+						if from<i { push(p, slice(s, from, i)) }
+						push(fields, join(p, ""))
+					} else {
+						if from==i { push(fields, "") } else { push(fields, slice(s, from, i)) }
+					}
 					i += 1
 					break
 				}
 			}
-			if len(parts)==1 { push(fields, parts[0]) } else { push(fields, join(parts, "")) }
 			if i<n&&s[i]!=','&&s[i]!='\n'&&!(s[i]=='\r'&&i+1<n&&s[i+1]=='\n')&&!(s[i]=='\r'&&i+1==n) {
 				r.err = "text after a closing quote in line "+str(_line(s, i))
 				r.i = n
@@ -123,7 +143,7 @@ fn row(r: Reader) -> [str] {
 			}
 			var end = i
 			if end>from&&s[end-1]=='\r'&&(i==n||s[i]=='\n') { end -= 1 }
-			push(fields, slice(s, from, end))
+			if from==end { push(fields, "") } else { push(fields, slice(s, from, end)) }
 		}
 		if i>=n {
 			r._short = true

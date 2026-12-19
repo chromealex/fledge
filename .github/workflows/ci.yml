@@ -1,8 +1,11 @@
 # Builds the compiler and runs the whole suite (tests/run.sh: tests/ok and every tests/*.sh) on Linux (x86-64, arm64), macOS (arm64) and Windows (x64).
+#
+# GitHub has few macOS machines, so the macOS and iOS jobs always run on main, and on a branch only when asked:
+# with [macos] in the message of the last commit of a push, or `gh workflow run ci.yml --ref BRANCH`.
 name: ci
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main, rev2, "claude/**"]
   pull_request:
   workflow_dispatch:
 concurrency:
@@ -12,16 +15,14 @@ concurrency:
 jobs:
   test:
     name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm","macos-arm64":"macos-latest","windows-x64":"windows-latest"}')[matrix.name] }}
+    timeout-minutes: 45 # Windows: about 5 for the build and 20 for the tests
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: linux-x86-64, os: ubuntu-latest }
-          - { name: linux-arm64, os: ubuntu-24.04-arm }
-          - { name: macos-arm64, os: macos-latest }
-          - { name: windows-x64, os: windows-latest }
+        name: [linux-x86-64, linux-arm64, macos-arm64, windows-x64]
+        exclude:
+          - name: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')) && 'none' || 'macos-arm64' }}
     defaults:
       run:
         shell: bash # Git Bash on Windows
@@ -47,8 +48,11 @@ jobs:
           esac
       - name: build
         run: cargo build --release
+      - name: unit tests
+        run: cargo test --lib
       - name: tests
-        run: bash tests/run.sh
+        if: ${{ !cancelled() }}
+        run: FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh
       # the HLSL of the shader samples through the DXC of the Windows SDK, f16, ray queries and mesh shaders on WARP
       - name: HLSL with DXC and WARP (Windows)
         if: runner.os == 'Windows' && !cancelled()
@@ -74,10 +78,12 @@ jobs:
         if: always() && runner.os == 'Windows'
         run: bash tests/com.sh target/release/fledge
       - name: details of failed shell tests
-        if: failure() && runner.os == 'Windows'
+        if: failure()
+        timeout-minutes: 10
         run: |
           set +e +o pipefail
-          for s in tests/*.sh; do [ $s = tests/run.sh ] || bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
+          # only the tests that failed: the whole suite again would take longer than the job has
+          for s in $(cat "$RUNNER_TEMP/failed"); do echo "=== $s"; bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
           true
 
   # Objective-C and Metal on an Intel Mac (x86-64 has its own calling convention): tests/objc.sh. Its Metal part
@@ -103,16 +109,14 @@ jobs:
     name: install ${{ matrix.name }}
     needs: test
     if: ${{ !cancelled() }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm","macos-arm64":"macos-latest","windows-x64":"windows-latest"}')[matrix.name] }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: linux-x86-64, os: ubuntu-latest }
-          - { name: linux-arm64, os: ubuntu-24.04-arm }
-          - { name: macos-arm64, os: macos-latest }
-          - { name: windows-x64, os: windows-latest }
+        name: [linux-x86-64, linux-arm64, macos-arm64, windows-x64]
+        exclude:
+          - name: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')) && 'none' || 'macos-arm64' }}
     defaults:
       run:
         shell: bash
@@ -131,15 +135,14 @@ jobs:
   # runner can: an iOS simulator on macOS, an Android emulator (x86_64, KVM) on Linux, wasm in wasmtime and node.
   mobile:
     name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.name == 'ios-simulator' && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: ios-simulator, os: macos-latest }
-          - { name: android-emulator, os: ubuntu-latest }
-          - { name: wasm, os: ubuntu-latest }
+        name: [ios-simulator, android-emulator, wasm]
+        exclude:
+          - name: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')) && 'none' || 'ios-simulator' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

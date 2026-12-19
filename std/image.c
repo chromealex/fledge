@@ -82,8 +82,9 @@ static void fdg_image_append(void *ctx, void *data, int size) {
 // format: 1 PNG, 2 JPEG, 3 BMP, 4 TGA. NULL when encoding fails.
 void *fdg_image_encode(const unsigned char *px, int32_t w, int32_t h, int32_t format, int32_t quality) {
     fdg_image_buf *b = calloc(1, sizeof *b);
+    if (!b) { fdg_image_fail("encode", "out of memory"); return 0; }
     int ok = 0;
-    if (w > 0 && h > 0) {
+    if (w > 0 && h > 0 && w <= INT32_MAX / 4) {
         if (format == 1) { b->p = fdg_png_encode(px, w, h, &b->len); b->cap = b->len; ok = b->p != 0; }
         else if (format == 2) ok = stbi_write_jpg_to_func(fdg_image_append, b, w, h, 4, px, quality);
         else if (format == 3) ok = stbi_write_bmp_to_func(fdg_image_append, b, w, h, 4, px);
@@ -184,14 +185,15 @@ void fdg_image_gray(unsigned char *px, int64_t n) {
 
 // Draws src at (x, y) on dst, blending by the alpha of src; parts outside dst are left out.
 void fdg_image_paste(unsigned char *dst, int32_t dw, int32_t dh, const unsigned char *src, int32_t sw, int32_t sh, int32_t x, int32_t y) {
-    int x0 = x < 0 ? -x : 0, y0 = y < 0 ? -y : 0;
-    int x1 = sw, y1 = sh;
-    if ((int64_t)x + x1 > dw) x1 = dw - x;
-    if ((int64_t)y + y1 > dh) y1 = dh - y;
-    for (int sy = y0; sy < y1; sy++) {
-        const unsigned char *s = src + ((size_t)sy * sw + x0) * 4;
-        unsigned char *d = dst + ((size_t)(sy + y) * dw + x0 + x) * 4;
-        for (int sx = x0; sx < x1; sx++, s += 4, d += 4) {
+    // 64 bits: -x and x + sw may not fit in 32
+    int64_t x0 = x < 0 ? -(int64_t)x : 0, y0 = y < 0 ? -(int64_t)y : 0, x1 = sw, y1 = sh;
+    if (x + x1 > dw) x1 = (int64_t)dw - x;
+    if (y + y1 > dh) y1 = (int64_t)dh - y;
+    if (x0 >= x1) return;
+    for (int64_t sy = y0; sy < y1; sy++) {
+        const unsigned char *s = src + (sy * sw + x0) * 4;
+        unsigned char *d = dst + ((sy + y) * dw + x0 + x) * 4;
+        for (int64_t sx = x0; sx < x1; sx++, s += 4, d += 4) {
             unsigned a = s[3];
             if (a == 255) { memcpy(d, s, 4); continue; }
             if (a == 0) continue;
