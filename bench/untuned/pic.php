@@ -15,6 +15,17 @@ function write($img, $kind) {
 }
 if (str_starts_with($mode, "save-")) {
     file_put_contents($n, write($img, substr($mode, 5)));
+} elseif ($mode === "level") {
+    imagesavealpha($img, false);
+    for ($i = 0; $i < (int)$n; $i++) {
+        $start = hrtime(true);
+        ob_start();
+        imagepng($img, null, (int)$argv[4]);
+        $out = ob_get_clean();
+        $t[] = hrtime(true) - $start;
+    }
+    sort($t);
+    echo strlen($out), " ", $t[intdiv(count($t), 2)] / 1e6, "\n";
 } elseif ($mode === "read") {
     for ($i = 1; $i < (int)$n; $i++) {
         $img = $load();
