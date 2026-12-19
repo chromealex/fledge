@@ -42,7 +42,7 @@ jobs:
       - name: C libraries for the tests
         run: |
           case "$RUNNER_OS" in
-            Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev clang libvulkan-dev mesa-vulkan-drivers libsdl2-2.0-0 xvfb xauth ;; # clang with its ASan/UBSan runtime: tests/memory.sh; Vulkan loader, headers and lavapipe, SDL2 and Xvfb for the window: tests/vk.sh
+            Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev clang nasm libvulkan-dev mesa-vulkan-drivers libsdl2-2.0-0 xvfb xauth ;; # clang with its ASan/UBSan runtime: tests/memory.sh; Vulkan loader, headers and lavapipe, SDL2 and Xvfb for the window: tests/vk.sh; nasm: tests/bench_asm.sh
             macOS) echo "zlib comes with the macOS SDK" ;;
             Windows) echo "zlib is not installed on Windows: no test links it"; which gcc; gcc --version ;;
           esac
@@ -61,6 +61,10 @@ jobs:
       - name: vk on lavapipe (Linux)
         if: runner.os == 'Linux' && always()
         run: bash tests/vk.sh
+      # the output of tests/asm_ref.sh: which vector code this processor ran against its plain version
+      - name: vector code
+        if: ${{ !cancelled() }}
+        run: bash tests/asm_ref.sh
       # the archive of a release (tools/dist.sh), installed on a clean runner by the job install below
       - name: pack
         if: ${{ !cancelled() }}
