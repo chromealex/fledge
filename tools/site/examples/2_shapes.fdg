@@ -3,8 +3,8 @@ enum Shape { Circle(f64), Rect(f64, f64), Dot }
 
 fn area(s: Shape) -> f64 {
 	return match s {
-		Circle(r) => 3.14159 * r * r
-		Rect(w, h) => w * h
+		Circle(r) => 3.14159*r*r
+		Rect(w, h) => w*h
 		Dot => 0.0
 	}
 }

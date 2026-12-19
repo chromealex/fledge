@@ -3,7 +3,7 @@ fn main() {
 	let text = "the quick brown fox jumps over the lazy dog the end"
 	let counts: {str: int} = {}
 	for w in split(text, " ") {
-		counts[w] = get(counts, w, 0) + 1
+		counts[w] = get(counts, w, 0)+1
 	}
 	let words = keys(counts)
 	sort_by(words, w => -counts[w])
