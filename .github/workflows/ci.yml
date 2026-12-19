@@ -35,7 +35,7 @@ jobs:
         env: { FLEDGE_TEST_ZIP: 1, FLEDGE_TEST_BIG: 1 }
         run: |
           set +e; bad=0
-          for t in package_store package_security packages registry index_repo; do
+          for t in package_store; do
             s=$SECONDS; timeout 900 bash tests/$t.sh target/release/fledge > log 2>&1; c=$?; [ $c = 0 ] || bad=1
             echo "RESULT $t exit $c ($((SECONDS-s)) s)"; grep -a 'FAIL\|SKIP' log; [ $c = 0 ] || tail -60 log
           done

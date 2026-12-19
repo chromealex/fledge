@@ -120,14 +120,25 @@ m=$(ls -d "$FLEDGE_HOME"/git/*[0-9a-f] | head -1)
 for f in "$FLEDGE_HOME/pkg/.fledge-stage-1-0" "$FLEDGE_HOME/pkg/.fledge-old-x-1-0" "$m.tmp1"; do mkdir -p "$f.new" "$f"; echo x > "$f/file"; touch -t 202001010000 "$f"; done
 mkdir -p "$FLEDGE_HOME/pkg/other"; touch -t 202001010000 "$FLEDGE_HOME/pkg/other"
 again() { mv "$(ls -d "$FLEDGE_HOME"/pkg/*[0-9a-f] | grep -E '/[0-9a-f]{32}$')" "$dir/again$1"; "$fledge" fetch > "$dir/out" 2>&1 || fail "fetch $1: $(cat "$dir/out")"; }
-if [ -z "$win" ]; then # another process is at the store: nothing of it is touched
-    python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"r+"); fcntl.flock(f,fcntl.LOCK_SH); open(sys.argv[2],"w").close(); time.sleep(60)' "$FLEDGE_HOME/pkg/.lock" "$dir/held" & p=$!
-    for _ in $(seq 100); do [ -e "$dir/held" ] && break; sleep 0.1; done; [ -e "$dir/held" ] || fail "cannot hold the lock"
-    again held; [ -e "$FLEDGE_HOME/pkg/.fledge-stage-1-0/file" ] && [ -e "$FLEDGE_HOME/pkg/.fledge-old-x-1-0/file" ] || fail "cleaned up although another process holds the store"
-    kill $p; wait $p 2> /dev/null
-else
-    echo "SKIP package_store: no cleaning while another process holds the store (the test holds it with flock)"
-fi
+# another process is at the store: nothing of it is touched
+cat > "$dir/hold.py" <<'END'
+import os, sys, time
+f = open(sys.argv[1], "r+")
+if os.name == "nt":
+    import ctypes, msvcrt
+    k = ctypes.WinDLL("kernel32")
+    k.LockFileEx.argtypes = [ctypes.c_void_p] + [ctypes.c_uint32] * 4 + [ctypes.c_void_p]
+    assert k.LockFileEx(msvcrt.get_osfhandle(f.fileno()), 0, 0, 0xFFFFFFFF, 0xFFFFFFFF, ctypes.create_string_buffer(32))  # shared
+else:
+    import fcntl
+    fcntl.flock(f, fcntl.LOCK_SH)
+open(sys.argv[2], "w").close()
+time.sleep(60)
+END
+python3 "$dir/hold.py" "$FLEDGE_HOME/pkg/.lock" "$dir/held" & p=$!
+for _ in $(seq 100); do [ -e "$dir/held" ] && break; sleep 0.1; done; [ -e "$dir/held" ] || fail "cannot hold the lock"
+again held; [ -e "$FLEDGE_HOME/pkg/.fledge-stage-1-0/file" ] && [ -e "$FLEDGE_HOME/pkg/.fledge-old-x-1-0/file" ] || fail "cleaned up although another process holds the store"
+kill $p; wait $p 2> /dev/null
 again free
 for f in "$FLEDGE_HOME/pkg/.fledge-stage-1-0" "$FLEDGE_HOME/pkg/.fledge-old-x-1-0" "$m.tmp1"; do
     [ ! -e "$f" ] || fail "still there after an hour: $f"; [ -d "$f.new" ] || fail "too early: $f.new"
