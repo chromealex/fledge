@@ -13,7 +13,6 @@ import hashlib
 import json
 import os
 import random
-import subprocess
 import sys
 import tempfile
 import time
@@ -21,6 +20,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+import clock  # noqa: E402
 import gen  # noqa: E402
 
 TOKENS = ["{", "}", "(", ")", "[", "]", "$\"", "@\"", "$@\"", "\"", "'", "\\", "{{", "}}", "=>", "->", "..", "?", "??", "!",
@@ -100,11 +100,8 @@ def mutate(r, data, pool):
 
 
 def run(cmd, env, timeout=10):
-    try:
-        p = subprocess.run(cmd, capture_output=True, timeout=timeout, env=env)
-        return p.returncode, p.stdout + p.stderr
-    except subprocess.TimeoutExpired:
-        return "timeout", b""
+    rc, out, err = clock.run(cmd, timeout=timeout, env=env)
+    return rc, b"" if rc == "timeout" else out + err
 
 
 def bad(rc, out, ok):
@@ -134,6 +131,7 @@ def main():
         env.pop(k, None)
     work = tempfile.mkdtemp(prefix="pfz-")
     p = os.path.join(work, "m.fdg")
+    clock.start()
     deadline = time.time() + args.hours * 3600
     stats = {"inputs": 0, "findings": 0, "start": time.time()}
     last = time.time()
@@ -164,10 +162,10 @@ def main():
                 stats["findings"] += 1
         if time.time() - last > 60:
             with open(os.path.join(args.out, "stats.jsonl"), "a") as fh:
-                fh.write(json.dumps(dict(stats, now=time.time(), seconds=time.time() - stats["start"])) + "\n")
+                fh.write(json.dumps(dict(stats, now=time.time(), seconds=clock.active())) + "\n")
             last = time.time()
     with open(os.path.join(args.out, "stats.jsonl"), "a") as fh:
-        fh.write(json.dumps(dict(stats, now=time.time(), seconds=time.time() - stats["start"])) + "\n")
+        fh.write(json.dumps(dict(stats, now=time.time(), seconds=clock.active())) + "\n")
 
 
 if __name__ == "__main__":

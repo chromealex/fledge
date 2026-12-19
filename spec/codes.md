@@ -516,6 +516,54 @@ fn main() {
 
 fledge fix: no
 
+## FDG0025 package command failed
+
+The package, version or index could not be had, or versions do not fit together; the message names who asks for what.
+
+```wrong
+[dependencies]
+geom = { git = "../geom", version = "2.0.0" }
+```
+
+```right
+[dependencies]
+geom = { git = "../geom", version = "1.1.0" }
+```
+
+fledge fix: no
+
+## FDG0026 package contents differ
+
+A package is not what fledge.lock recorded: a tag moved, or files were changed. A released version never changes: ask its author for a new one.
+
+```wrong
+[dependencies]
+geom = { git = "../geom", version = "1.0.0" }
+```
+
+```right
+[dependencies]
+geom = { git = "../geom", version = "1.1.0" }
+```
+
+fledge fix: no
+
+## FDG0027 package data refused
+
+A name, address, hash, path or size in fledge.toml, fledge.lock, an index or a package breaks the rules of spec/packages.md.
+
+```wrong
+[dependencies]
+geom = { git = "http://a.example/geom", version = "1.0.0" }
+```
+
+```right
+[dependencies]
+geom = { git = "../geom", version = "1.0.0" }
+```
+
+fledge fix: no
+
 ## FDG1001 index out of range
 
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.

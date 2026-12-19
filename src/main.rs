@@ -305,7 +305,8 @@ fn main() {
             return;
         }
         if let Err(e) = fledge::pkg::cli(&cmd, &rest) {
-            println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", esc(&e));
+            let (code, e) = fledge::pkg::split_code(&e);
+            println!("{{\"ok\":false,\"errors\":[{{\"code\":\"{code}\",\"message\":{}}}]}}", esc(&e));
             exit(1);
         }
         return;
