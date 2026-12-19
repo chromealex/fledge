@@ -62,7 +62,7 @@ for rel in pages:
 
 # the label "Experimental in 1.0": on a page, in the navigation and on the start page exactly when spec/stability.md
 # says experimental; the start page of the docs links to that list
-state = dict(re.findall(r"^\| `(\w+)` \| (\w+) \|", open(os.path.join(root, "spec/stability.md"), encoding="utf-8").read(), re.M))
+state = dict(re.findall(r"^\| `(\w+)` \| (stable|experimental) \|", open(os.path.join(root, "spec/stability.md"), encoding="utf-8").read(), re.M))
 start = open(os.path.join(site, "docs/index.html"), encoding="utf-8").read()
 if not re.search(r'<main.*href="stability\.html"', start, re.S):
     bad.append("docs/index.html: no link to stability.html")
