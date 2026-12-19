@@ -194,6 +194,14 @@ wrong '	let v = vec2(1.0, 2.0)
 	if k > 1 {
 		print(v[k])
 	}' 3 'the index is 2 or more here, but `v` has 2 lanes, 0 to 1'
+wrong '	var v = vec3(1.0, 2.0, 3.0)
+	v[5] = 2.0
+	print(v.x)' 2 'the index is 5 here, but `v` has 3 lanes, 0 to 2'
+wrong '	var v = vec3(1.0, 2.0, 3.0)
+	if k == 3 {
+		v[k] += 2.0
+	}
+	print(v.x)' 3 'the index is 3 here, but `v` has 3 lanes, 0 to 2'
 # slices
 wrong '	if len(s) == 3 {
 		print(s[1..4])

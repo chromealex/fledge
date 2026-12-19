@@ -472,14 +472,14 @@ fn prepare(p: &Prog, home: &dyn Fn(Span) -> Option<usize>) -> Option<Pre> {
 #[derive(Clone, Copy)]
 enum Special {
     No,
-    /// reads `v[i]` of a vector or matrix with this many (src/shader/lower.rs)
+    /// reads or sets `v[i]` of a vector or matrix with this many (src/shader/lower.rs)
     Lanes(i64),
     /// checks the invariant of its argument and gives it back (src/contracts.rs)
     Same,
 }
 fn special(f: &str) -> Special {
     match f.bytes().last() {
-        Some(n @ b'2'..=b'4') if f.contains("shader_at_") => Special::Lanes((n - b'0') as i64),
+        Some(n @ b'2'..=b'4') if f.contains("shader_at_") || f.contains("shader_put_") => Special::Lanes((n - b'0') as i64),
         Some(b'v') if f.ends_with("'inv") => Special::Same,
         _ => Special::No,
     }
@@ -1236,13 +1236,19 @@ impl Walk<'_> {
                 self.builtin(*b, a, &v, e)
             }
             EK::Call(_, _, a, Callee::User(f)) => {
-                let v = self.evs(a);
-                if let (Special::Lanes(n), [x, i], [_, at]) = (self.special[*f], &a[..], &v[..]) {
+                // the index is `"\0\1\2"[i]`, see in_lanes in src/shader/lower.rs
+                let v = if let (Special::Lanes(n), [x, Expr { k: EK::Index(_, i), sp, .. }, set @ ..]) = (self.special[*f], &a[..]) {
+                    let mut v = vec![self.ev(x), self.ev(i)];
                     if num(&i.ty) {
                         let l = self.konst(n);
-                        self.index(*at, l, e.sp, x, true);
+                        self.index(v[1], l, *sp, x, true);
+                        self.pend.extend([(ZERO, v[1], 0), (v[1], l, -1)]);
                     }
-                }
+                    v.extend(self.evs(set));
+                    v
+                } else {
+                    self.evs(a)
+                };
                 self.kill(self.eff[*f]);
                 if matches!(self.special[*f], Special::Same) && v.len() == 1 {
                     return v[0];

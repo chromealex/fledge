@@ -333,6 +333,8 @@ pub struct Lower<'a> {
     /// the outputs of the mesh shader being lowered, which it writes item by item and never reads
     mesh_out: HashSet<String>,
     ret: G,
+    /// goes before the statement being lowered, see `once`
+    pre: Vec<Stmt>,
     pub need: BTreeSet<String>,
     pub errs: Vec<Diag>,
 }
@@ -410,6 +412,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         mesh_attrs: p.attrs.iter().filter(|a| a.name == "vertices" || a.name == "triangles").map(|a| (a.on.s, a.on.e)).collect(),
         mesh_out: HashSet::new(),
         ret: G::Void,
+        pre: vec![],
         need: BTreeSet::new(),
         errs: vec![],
     };
@@ -690,12 +693,45 @@ impl Lower<'_> {
         self.consts.get(n).cloned().unwrap_or(G::Other)
     }
 
-    fn block(&mut self, b: &mut [Stmt]) {
+    fn block(&mut self, b: &mut Vec<Stmt>) {
         self.scopes.push(HashMap::new());
-        for s in b.iter_mut() {
-            self.stmt(s);
+        let mut i = 0;
+        while i < b.len() {
+            self.stmt(&mut b[i]);
+            let pre = std::mem::take(&mut self.pre);
+            let n = pre.len();
+            b.splice(i..i, pre);
+            i += n + 1;
         }
         self.scopes.pop();
+    }
+    /// `place op= x` becomes `place = place op x`: calls in the indexes of the place run only once, before it.
+    fn once(&mut self, place: &mut Expr) {
+        fn calls(e: &Expr) -> bool {
+            let mut yes = match &e.k {
+                EK::Call(n, ..) => !n.starts_with("shader_"),
+                EK::CallFn(..) | EK::Match(_) => true,
+                _ => false,
+            };
+            crate::fast::parts(e, &mut |x| yes = yes || calls(x));
+            yes
+        }
+        match &mut place.k {
+            EK::Field(x, ..) => return self.once(x),
+            EK::Index(a, i) => {
+                self.once(a);
+                if calls(i) {
+                    self.before(i);
+                }
+            }
+            EK::Call(..) | EK::CallFn(..) => self.before(place),
+            _ => {}
+        }
+    }
+    fn before(&mut self, e: &mut Expr) {
+        let (n, sp) = (format!("once_{}_{}", e.sp.s, self.pre.len()), e.sp);
+        let x = std::mem::replace(e, mk(EK::Var(n.clone(), 0), sp));
+        self.pre.push(Stmt { k: SK::Let(n, sp, sp, false, None, x, 0), sp });
     }
 
     fn call(&mut self, name: String, sp: Span, args: Vec<Expr>) -> Expr {
@@ -812,6 +848,7 @@ impl Lower<'_> {
                     Place::Plain(t) => {
                         if let Some(o) = *op {
                             if t.is_value() || tv.is_value() || t == U1 || t == H1 || (self.gpu && t == G::V(S::L, 1)) {
+                                self.once(place);
                                 let (e, _) = self.bin(o, place.clone(), t.clone(), take(val), tv, val.sp);
                                 *val = e;
                                 *op = None;
@@ -842,6 +879,9 @@ impl Lower<'_> {
                         }
                     }
                     Place::Swz(bt, lanes) => {
+                        if op.is_some() {
+                            self.once(place);
+                        }
                         let EK::Field(base, ..) = take(place).k else { unreachable!() };
                         let lt = bt.with(bt.kind().unwrap());
                         let lt = G::V(lt.kind().unwrap(), lanes.len() as u8);
@@ -856,6 +896,9 @@ impl Lower<'_> {
                         s.k = SK::Expr(c);
                     }
                     Place::At(bt) => {
+                        if op.is_some() {
+                            self.once(place);
+                        }
                         let EK::Index(base, i) = take(place).k else { unreachable!() };
                         let i = Box::new(in_lanes(*i, bt.lanes(), s.sp));
                         let it = match &bt {
