@@ -3,10 +3,10 @@
 # (rustup target add wasm32-wasip1) and wasi-sdk (WASI_SDK_PATH, spec/wasm.md).
 # Usage: tools/play/build.sh OUT_DIR
 set -eo pipefail
-cd "$(dirname "$0")"
 out=${1:?usage: tools/play/build.sh OUT_DIR}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+cd "$(dirname "$0")"
 : "${WASI_SDK_PATH:?set WASI_SDK_PATH to the folder of wasi-sdk}"
 export WASI_SDK_PATH
 # 8 MB of stack below the data, as native builds have, so that deep recursion works and an overflow traps
