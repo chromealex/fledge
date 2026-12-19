@@ -349,11 +349,11 @@ Every table, with its own README:
 <!-- real shaders -->
 ### Real shaders
 
-Fourteen well-known open-source shaders (Sascha Willems' Vulkan samples, the Khronos glTF renderer, AMD FidelityFX CAS and FSR 1, Bevy's bloom, tonemapping and TAA, a GPU prefix sum) ported to Fledge and run on Metal against the originals, which reach Metal through SPIR-V and SPIRV-Cross. Every port's output matches its original's. Sources, licences, method and all tables: [bench/shaders/real](bench/shaders/real/README.md).
+Fourteen well-known open-source shaders (Sascha Willems' Vulkan samples, the Khronos glTF renderer, AMD FidelityFX CAS and FSR 1, Bevy's bloom, tonemapping and TAA, a GPU prefix sum) ported to Fledge and run on Metal against the originals, which reach Metal through SPIR-V and SPIRV-Cross. Every port's output matches its original's. The tables hold the 11 render shaders; the 3 compute shaders are not measured yet. GPU time mostly ties, but Fledge loses `easu` (cause not known yet). Passes under 0.2 ms vary between runs. Sources, licences, method and all tables: [bench/shaders/real](bench/shaders/real/README.md).
 
 #### real shaders: GPU time at 4K (compute: the larger size), ms
 
-<!-- chart: real-shaders-gpu-time-big unit=" ms" title="real shaders: GPU time at 4K (compute: the larger size), ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19" -->
+<!-- chart: real-shaders-gpu-time-big unit=" ms" title="real shaders: GPU time at 4K (compute: the larger size), ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 23" -->
 ![real shaders: GPU time at 4K (compute: the larger size), ms](bench/charts/real-shaders-gpu-time-big.svg)
 
 | | fledge | fledge via SPIR-V | original | hlsl |
@@ -363,16 +363,16 @@ Fourteen well-known open-source shaders (Sascha Willems' Vulkan samples, the Khr
 | shadow 4K | 0.784 | 0.784 | 0.784 | – |
 | gltf_pbr 4K | 0.785 | 0.792 | 0.794 | – |
 | cas 4K | 0.346 | 0.348 | 0.348 | 0.343 |
-| easu 4K | 🔴 0.735 | 🔴 0.747 | 🟢 **0.606** | – |
+| easu 4K | 🔴 0.727 | 🔴 0.719 | 🟢 **0.632** | – |
 | rcas 4K | 0.354 | 0.361 | 0.358 | – |
-| bloom_down 4K | 🟢 **0.229** | 🔴 0.245 | 🟢 **0.233** | – |
-| bloom_up 4K | 0.485 | 0.49 | 0.484 | – |
+| bloom_down 4K | 🔴 0.24 | 🟢 **0.224** | 0.231 | – |
+| bloom_up 4K | 0.489 | 0.49 | 0.49 | – |
 | tonemap 4K | 0.286 | 0.286 | 0.286 | – |
 | taa 4K | 0.824 | 0.822 | 0.836 | – |
 
 #### real shaders: compile time, ms
 
-<!-- chart: real-shaders-compile-time-main unit=" ms" title="real shaders: compile time, ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19" -->
+<!-- chart: real-shaders-compile-time-main unit=" ms" title="real shaders: compile time, ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 23" -->
 ![real shaders: compile time, ms](bench/charts/real-shaders-compile-time-main.svg)
 
 | | fledge | fledge via SPIR-V | original | hlsl |
@@ -382,16 +382,16 @@ Fourteen well-known open-source shaders (Sascha Willems' Vulkan samples, the Khr
 | shadow | 🟢 **13.4** | 14.8 | 🔴 74.2 | – |
 | gltf_pbr | 🟢 **15.8** | 16.5 | 🔴 72.8 | – |
 | cas | 🟢 **13.0** | 13.5 | 78.9 | 🔴 118.8 |
-| easu | 🟢 **13.8** | 15.2 | 🔴 83.8 | – |
+| easu | 🟢 **10.8** | 11.6 | 🔴 75.2 | – |
 | rcas | 🟢 **18.0** | 19.4 | 🔴 86.7 | – |
-| bloom_down | 17.8 | 🔴 20.5 | 🟢 **16.7** | – |
-| bloom_up | 🔴 22.5 | 🟢 **21.6** | 🟢 **21.0** | – |
+| bloom_down | 🔴 17.1 | 🔴 16.6 | 🟢 **15.5** | – |
+| bloom_up | 🔴 17.6 | 🟢 **17.0** | 🟢 **16.7** | – |
 | tonemap | 13.9 | 🔴 14.5 | 🟢 **12.2** | – |
 | taa | 🔴 19.9 | 19.2 | 🟢 **16.5** | – |
 
 #### real shaders: source, tokens (o200k_base)
 
-<!-- chart: real-shaders-tokens-main unit="" title="real shaders: source, tokens (o200k_base)" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19" -->
+<!-- chart: real-shaders-tokens-main unit="" title="real shaders: source, tokens (o200k_base)" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 23" -->
 ![real shaders: source, tokens (o200k_base)](bench/charts/real-shaders-tokens-main.svg)
 
 | | fledge | original | hlsl |
@@ -403,7 +403,7 @@ Fourteen well-known open-source shaders (Sascha Willems' Vulkan samples, the Khr
 | cas | 🟢 **690** | 🔴 4965 | 🔴 4873 |
 | easu | 🟢 **2354** | 🔴 3516 | – |
 | rcas | 🟢 **717** | 🔴 2078 | – |
-| bloom_down | 🟢 **837** | 🔴 1072 | – |
+| bloom_down | 🟢 **736** | 🔴 1072 | – |
 | bloom_up | 🟢 **333** | 🔴 500 | – |
 | tonemap | 🟢 **1036** | 🔴 1423 | – |
 | taa | 🟢 **1835** | 🔴 2169 | – |

@@ -65,8 +65,8 @@ Not measured again: the old 2-core Xeon table (left out here), source tokens of 
 | 47 | 1.40x | bench/shaders/README.md: compile time, ms | reduce | 8.8 | 6.3 | wgsl | 27.8 |
 | 48 | 1.39x | bench/modules/README.md: math: Interpreters: run time, seconds (fledge run includes compiling to machine code) | explog | 0.0944 (fledge run) | 0.0678 | luajit | 12.2 |
 | 49 | 1.39x | bench/modules/README.md: zip: Interpreters: run time, seconds | compress | 0.489 (fledge run) | 0.352 | python | 18 |
-| 50 | 1.35x | bench/modules/README.md: image, interpreters: run time, seconds | png-read | 0.22 (fledge interp) | 0.163 | php | 18.4 |
-| 51 | 1.34x | bench/shaders/real/README.md: Results: GPU time, ms | easu 1080p | 0.259 | 0.193 | original | 14 |
+| 50 | 1.36x | bench/shaders/real/README.md: Results: GPU time, ms | easu 1080p | 0.249 | 0.183 | original | 14 |
+| 51 | 1.35x | bench/modules/README.md: image, interpreters: run time, seconds | png-read | 0.22 (fledge interp) | 0.163 | php | 18.4 |
 | 52 | 1.34x | README.md: Fledge vs Zero 0.3.4: build time | fib(42) | 59 | 44 | Fledge fast | 24 |
 | 53 | 1.33x | bench/modules/README.md: c, interpreters: time per call, nanoseconds (10M and 5M calls, less start-up) | add | 1.2 (fledge run) | 0.9 | luajit | 9.1 |
 | 54 | 1.32x | bench/modules/README.md: llm: Interpreters: run time, seconds | stream, 200,000 pieces | 0.079 (fledge run) | 0.06 | bun | 15 |
@@ -74,34 +74,34 @@ Not measured again: the old 2-core Xeon table (left out here), source tokens of 
 | 56 | 1.30x | README.md: Fledge vs Zero 0.3.4: build time | collatz, 5M | 56 | 43 | Fledge fast | 24 |
 | 57 | 1.30x | bench/modules/README.md: postgres: Interpreters: run time, seconds | query | 0.147 (fledge run) | 0.113 | php | 12 |
 | 58 | 1.29x | bench/modules/README.md: csv: Interpreters: run time, seconds (fledge run includes compiling to machine code) | write | 0.335 (fledge run) | 0.259 | php | 14.5 |
-| 59 | 1.28x | bench/shaders/real/README.md: Results: GPU time, ms | bloom_down 1080p | 0.0984 | 0.077 | original | 14 |
-| 60 | 1.27x | bench/modules/README.md: postgres: Compiled: run time, seconds | query | 0.0639 | 0.0503 | c | 12 |
-| 61 | 1.27x | bench/modules/README.md: http: Server, compiled: latency under load, ms | hello p99 | 1.04 | 0.82 | rust | 17 |
-| 62 | 1.25x | bench/shaders/real/README.md: Results: GPU time, ms | bloom_up 1080p | 0.18 | 0.144 | original | 14 |
-| 63 | 1.22x | bench/modules/README.md: window: run time, seconds | shapes, 1000 frames | 0.28 | 0.23 | c | 31.4 |
-| 64 | 1.22x | bench/modules/README.md: window: time per frame, ms | shapes | 0.28 | 0.23 | c | 31.4 |
-| 65 | 1.21x | README.md: Benchmark index: Real shaders | easu 4K | 0.735 | 0.606 | original | 14 |
-| 66 | 1.21x | bench/shaders/real/README.md: Results: GPU time, ms | easu 4K | 0.735 | 0.606 | original | 14 |
-| 67 | 1.21x | README.md: Benchmark index: Real shaders | taa | 19.9 | 16.5 | original | 14 |
-| 68 | 1.21x | bench/shaders/real/README.md: Results: compile time, ms | taa | 19.9 | 16.5 | original | 14 |
-| 69 | 1.19x | bench/modules/README.md: encoding: Interpreters: run time, seconds (fledge run includes compiling to machine code) | hex | 0.0352 (fledge interp) | 0.0295 | bun | 13.8 |
-| 70 | 1.19x | bench/modules/README.md: points (value structs): Compiled: run time, seconds | 1000k points x 50 | 0.0921 | 0.0773 | rust | 31.8 |
-| 71 | 1.18x | bench/modules/README.md: image, interpreters: run time, seconds | jpeg-read | 0.107 (fledge interp) | 0.0903 | python | 18.4 |
-| 72 | 1.18x | bench/modules/README.md: regex: Interpreters: run time, seconds (fledge run includes compiling to machine code) | replace | 0.219 (fledge run) | 0.185 | php | 13.6 |
-| 73 | 1.18x | bench/modules/README.md: encoding: Interpreters: run time, seconds (fledge run includes compiling to machine code) | base64 | 0.0355 (fledge interp) | 0.03 | bun | 13.8 |
-| 74 | 1.18x | bench/generics/README.md: Build time of the benchmark, milliseconds | check only | 5.32 | 4.5 | Fledge, hand-written | 24 |
-| 75 | 1.18x | bench/modules/README.md: regex: Compiled: run time, seconds | ips | 0.12 | 0.102 | rust | 13.6 |
-| 76 | 1.15x | bench/modules/README.md: crypto: Compiled: run time, seconds | hash | 0.925 | 0.803 | rust | 11 |
-| 77 | 1.15x | bench/modules/README.md: regex: Compiled: run time, seconds | ignorecase | 0.0473 | 0.0412 | rust | 13.6 |
-| 78 | 1.14x | README.md: Benchmark index: Real shaders | tonemap | 13.9 | 12.2 | original | 14 |
-| 79 | 1.14x | bench/shaders/real/README.md: Results: compile time, ms | tonemap | 13.9 | 12.2 | original | 14 |
-| 80 | 1.14x | bench/modules/README.md: collections: Compiled: run time, seconds | counter | 0.0357 | 0.0314 | c++ | 9.3 |
-| 81 | 1.14x | bench/modules/README.md: mail: Compiled: run time, seconds | 2,000 messages | 0.292 | 0.257 | fledge | 12 |
-| 82 | 1.14x | bench/modules/README.md: llm: Interpreters: run time, seconds | 2,000 requests | 0.134 (fledge interp) | 0.118 | bun | 15 |
-| 83 | 1.13x | bench/modules/README.md: crypto: Interpreters: run time, seconds | encrypt | 0.361 (fledge interp) | 0.32 | php | 11 |
-| 84 | 1.13x | bench/modules/README.md: crypto: Compiled: run time, seconds | encrypt | 0.284 | 0.252 | c | 11 |
-| 85 | 1.12x | bench/modules/README.md: mail: Compiled: run time, seconds | 200 messages | 0.038 | 0.034 | rust | 12 |
-| 86 | 1.11x | bench/modules/README.md: math: Compiled: run time, seconds | explog | 0.0906 | 0.0815 | rust | 12.2 |
+| 59 | 1.27x | bench/modules/README.md: postgres: Compiled: run time, seconds | query | 0.0639 | 0.0503 | c | 12 |
+| 60 | 1.27x | bench/modules/README.md: http: Server, compiled: latency under load, ms | hello p99 | 1.04 | 0.82 | rust | 17 |
+| 61 | 1.22x | bench/modules/README.md: window: run time, seconds | shapes, 1000 frames | 0.28 | 0.23 | c | 31.4 |
+| 62 | 1.22x | bench/modules/README.md: window: time per frame, ms | shapes | 0.28 | 0.23 | c | 31.4 |
+| 63 | 1.21x | README.md: Benchmark index: Real shaders | taa | 19.9 | 16.5 | original | 14 |
+| 64 | 1.21x | bench/shaders/real/README.md: Results: compile time, ms | taa | 19.9 | 16.5 | original | 14 |
+| 65 | 1.19x | bench/modules/README.md: encoding: Interpreters: run time, seconds (fledge run includes compiling to machine code) | hex | 0.0352 (fledge interp) | 0.0295 | bun | 13.8 |
+| 66 | 1.19x | bench/modules/README.md: points (value structs): Compiled: run time, seconds | 1000k points x 50 | 0.0921 | 0.0773 | rust | 31.8 |
+| 67 | 1.18x | bench/modules/README.md: image, interpreters: run time, seconds | jpeg-read | 0.107 (fledge interp) | 0.0903 | python | 18.4 |
+| 68 | 1.18x | bench/modules/README.md: regex: Interpreters: run time, seconds (fledge run includes compiling to machine code) | replace | 0.219 (fledge run) | 0.185 | php | 13.6 |
+| 69 | 1.18x | bench/modules/README.md: encoding: Interpreters: run time, seconds (fledge run includes compiling to machine code) | base64 | 0.0355 (fledge interp) | 0.03 | bun | 13.8 |
+| 70 | 1.18x | bench/generics/README.md: Build time of the benchmark, milliseconds | check only | 5.32 | 4.5 | Fledge, hand-written | 24 |
+| 71 | 1.18x | bench/modules/README.md: regex: Compiled: run time, seconds | ips | 0.12 | 0.102 | rust | 13.6 |
+| 72 | 1.15x | bench/modules/README.md: crypto: Compiled: run time, seconds | hash | 0.925 | 0.803 | rust | 11 |
+| 73 | 1.15x | README.md: Benchmark index: Real shaders | easu 4K | 0.727 | 0.632 | original | 14 |
+| 74 | 1.15x | bench/shaders/real/README.md: Results: GPU time, ms | easu 4K | 0.727 | 0.632 | original | 14 |
+| 75 | 1.15x | bench/modules/README.md: regex: Compiled: run time, seconds | ignorecase | 0.0473 | 0.0412 | rust | 13.6 |
+| 76 | 1.14x | README.md: Benchmark index: Real shaders | tonemap | 13.9 | 12.2 | original | 14 |
+| 77 | 1.14x | bench/shaders/real/README.md: Results: compile time, ms | tonemap | 13.9 | 12.2 | original | 14 |
+| 78 | 1.14x | bench/modules/README.md: collections: Compiled: run time, seconds | counter | 0.0357 | 0.0314 | c++ | 9.3 |
+| 79 | 1.14x | bench/modules/README.md: mail: Compiled: run time, seconds | 2,000 messages | 0.292 | 0.257 | fledge | 12 |
+| 80 | 1.14x | bench/modules/README.md: llm: Interpreters: run time, seconds | 2,000 requests | 0.134 (fledge interp) | 0.118 | bun | 15 |
+| 81 | 1.13x | bench/modules/README.md: crypto: Interpreters: run time, seconds | encrypt | 0.361 (fledge interp) | 0.32 | php | 11 |
+| 82 | 1.13x | bench/modules/README.md: crypto: Compiled: run time, seconds | encrypt | 0.284 | 0.252 | c | 11 |
+| 83 | 1.12x | bench/modules/README.md: mail: Compiled: run time, seconds | 200 messages | 0.038 | 0.034 | rust | 12 |
+| 84 | 1.11x | bench/modules/README.md: math: Compiled: run time, seconds | explog | 0.0906 | 0.0815 | rust | 12.2 |
+| 85 | 1.10x | README.md: Benchmark index: Real shaders | bloom_down | 17.1 | 15.5 | original | 14 |
+| 86 | 1.10x | bench/shaders/real/README.md: Results: compile time, ms | bloom_down | 17.1 | 15.5 | original | 14 |
 | 87 | 1.10x | bench/modules/README.md: zip: Compiled: run time, seconds | archive | 0.133 | 0.121 | c | 18 |
 | 88 | 1.10x | bench/modules/README.md: random: Compiled: run time, seconds | floats | 0.0531 | 0.0484 | rust | 11.4 |
 | 89 | 1.10x | bench/modules/README.md: crypto: Compiled: run time, seconds | password | 1.26 | 1.15 | rust | 11 |
@@ -110,15 +110,15 @@ Not measured again: the old 2-core Xeon table (left out here), source tokens of 
 | 92 | 1.08x | bench/modules/README.md: audio: run time, seconds | mix, 48000 | 0.41 | 0.38 | rust | 20.6 |
 | 93 | 1.08x | bench/modules/README.md: collections: Interpreters: run time, seconds (fledge run includes compiling to machine code) | set | 0.0927 (fledge run) | 0.0862 | luajit | 9.3 |
 | 94 | 1.07x | bench/modules/README.md: image: run time, seconds | jpeg-write | 0.224 | 0.209 | rust image | 17.2 |
-| 95 | 1.07x | README.md: Benchmark index: Real shaders | bloom_up | 22.5 | 21 | original | 14 |
-| 96 | 1.07x | bench/shaders/real/README.md: Results: compile time, ms | bloom_up | 22.5 | 21 | original | 14 |
+| 95 | 1.07x | README.md: Benchmark index: Real shaders | bloom_down 4K | 0.24 | 0.224 | fledge via SPIR-V | 14 |
+| 96 | 1.07x | bench/shaders/real/README.md: Results: GPU time, ms | bloom_down 4K | 0.24 | 0.224 | fledge via SPIR-V | 14 |
 | 97 | 1.07x | bench/modules/README.md: collections: Compiled: run time, seconds | heap | 0.127 | 0.119 | rust | 9.3 |
 | 98 | 1.07x | bench/modules/README.md: regex: Interpreters: run time, seconds (fledge run includes compiling to machine code) | ignorecase | 0.0529 (fledge run) | 0.0496 | bun | 13.6 |
-| 99 | 1.07x | README.md: Benchmark index: Real shaders | bloom_down | 17.8 | 16.7 | original | 14 |
-| 100 | 1.07x | bench/shaders/real/README.md: Results: compile time, ms | bloom_down | 17.8 | 16.7 | original | 14 |
-| 101 | 1.06x | bench/modules/README.md: postgres: Interpreters: run time, seconds | insert | 0.405 (fledge interp) | 0.381 | php | 12 |
-| 102 | 1.06x | README.md: GPU time, ms | reduce | 0.153 | 0.145 | glsl | ? |
-| 103 | 1.06x | bench/shaders/README.md: GPU time, ms | reduce | 0.153 | 0.145 | glsl | 27.8 |
+| 99 | 1.06x | bench/modules/README.md: postgres: Interpreters: run time, seconds | insert | 0.405 (fledge interp) | 0.381 | php | 12 |
+| 100 | 1.06x | README.md: GPU time, ms | reduce | 0.153 | 0.145 | glsl | ? |
+| 101 | 1.06x | bench/shaders/README.md: GPU time, ms | reduce | 0.153 | 0.145 | glsl | 27.8 |
+| 102 | 1.05x | README.md: Benchmark index: Real shaders | bloom_up | 17.6 | 16.7 | original | 14 |
+| 103 | 1.05x | bench/shaders/real/README.md: Results: compile time, ms | bloom_up | 17.6 | 16.7 | original | 14 |
 | 104 | 1.05x | bench/modules/README.md: sqlite: Compiled: run time, seconds | insert | 0.0752 | 0.0715 | rust | 14 |
 | 105 | 1.05x | bench/modules/README.md: vector: run time, seconds | transform, 1000k x 100 | 0.1 | 0.0953 | c | 15.1 |
 | 106 | 1.05x | bench/modules/README.md: c, compiled: time per call, nanoseconds (the loop included) | text | 5.64 | 5.38 | c | 9.1 |

@@ -95,16 +95,15 @@ tied, apart from `scan` at 4M, where Fledge took 0.050 ms against 0.070.
 - GPU time: in most rows all versions tie, within 3% or within the noise between runs. Fledge gives Metal the
   code a person would write, and the originals reach Metal through SPIRV-Cross, which also writes plain MSL.
   The rows that differ:
-  - `easu` lost in the table below: 21% at 4K, 34% at 1080p. The cause was the emitter, not the port. Metal kept
-    `easu_filter` as four real calls, because Fledge emitted plain functions. SPIRV-Cross marks every function
-    `always_inline`. Fledge now does too: every port compiles to one inlined function, as each original does.
-    The table has not been measured again since this fix.
-  - `bloom_down` and `bloom_up` lost at 1080p and tied at 4K. `bloom_down` computed its 13 tap offsets from the
-    texture size on every pixel. Bevy uses constant texel offsets, which Fledge now has
-    (`sample(t, s, uv, ivec2(dx, dy))`), so the port now does the same work as the original. `bloom_up` is the
-    same code as the original, apart from sampling level 0 explicitly where the original lets the GPU pick
-    the level. These rows have not been measured again either.
-- Compile time: `fledge shader` takes 13 to 23 ms, against 70 to 120 ms for glslang. The WGSL originals compile
+  - `easu` loses: it takes 15% longer than the original at 4K (0.727 against 0.632 ms) and 36% longer at 1080p. The cause is
+    not known. Metal kept `easu_filter` as four real calls, so the emitter now inlines every helper, but the gap
+    stayed. The optimized LLVM IR of both versions has the same number of texture gathers, multiplies,
+    divisions and selects, and the SPIR-V route of the port is just as slow.
+  - `bloom_down` and `bloom_up` tie. Their 1080p passes take 0.08 to 0.18 ms and jump between two speeds from run
+    to run. `bloom_up` was 25% slower than the original in one run and 22% faster in the next, with the same
+    port. Five more runs of each in the same session gave 0.143 for both, and 0.077 for both in `bloom_down`. So the 🟢 and 🔴
+    in these rows are noise, not wins or losses. Letting the GPU pick the mip level, as the originals do, made no difference.
+- Compile time: `fledge shader` takes 11 to 20 ms, against 73 to 87 ms for glslang on GLSL. The WGSL originals compile
   in about the same time as the Fledge ports, because naga parses WGSL about as fast as Fledge parses and
   checks its own source.
 - Source size: each port needs fewer tokens than its original, from 15% fewer (`taa`) to 86% fewer (`cas`). The
@@ -120,7 +119,7 @@ To port these shaders, the compiler gained: workgroup arrays (`@workgroup(n)`), 
 tests in `tests/shaders`. Three fixes in code generation:
 
 - MSL helper functions are `always_inline`, as SPIRV-Cross emits them. Before this, Metal kept a large helper
-  that is called several times (`easu_filter`) as real calls.
+  that is called several times (`easu_filter`) as real calls. It did not make `easu` measurably faster.
 
 - naga no longer adds a loop counter to every loop, a bounds check to every access, or zeroing of workgroup
   memory. For `nbody` this took the SPIR-V route from 7.3 ms to 5.1 ms.
@@ -139,11 +138,11 @@ Still missing (the ports work around them; listed in QUEUE.md):
 
 <!-- results -->
 
-Measured on Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19; GPU time: best of 3 runs of the median of 30 dispatches or draws; compile time: best of 10.
+Measured on Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 23; GPU time: best of 3 runs of the median of 30 dispatches or draws; compile time: best of 10.
 
 ### GPU time, ms
 
-<!-- chart: real-shaders-gpu-time unit=" ms" title="GPU time, ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19" -->
+<!-- chart: real-shaders-gpu-time unit=" ms" title="GPU time, ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 23" -->
 ![GPU time, ms](../../charts/real-shaders-gpu-time.svg)
 
 | | fledge | fledge via SPIR-V | original | hlsl |
@@ -158,14 +157,14 @@ Measured on Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19; GPU time: bes
 | gltf_pbr 4K | 0.785 | 0.792 | 0.794 | – |
 | cas 1080p | 0.0988 | 0.0973 | 0.0965 | 0.0987 |
 | cas 4K | 0.346 | 0.348 | 0.348 | 0.343 |
-| easu 1080p | 🔴 0.259 | 0.236 | 🟢 **0.193** | – |
-| easu 4K | 🔴 0.735 | 🔴 0.747 | 🟢 **0.606** | – |
+| easu 1080p | 0.249 | 🔴 0.27 | 🟢 **0.183** | – |
+| easu 4K | 🔴 0.727 | 🔴 0.719 | 🟢 **0.632** | – |
 | rcas 1080p | 🔴 0.0998 | 🟢 **0.0966** | 🟢 **0.0962** | – |
 | rcas 4K | 0.354 | 0.361 | 0.358 | – |
-| bloom_down 1080p | 🔴 0.0984 | 0.0908 | 🟢 **0.077** | – |
-| bloom_down 4K | 🟢 **0.229** | 🔴 0.245 | 🟢 **0.233** | – |
-| bloom_up 1080p | 🔴 0.18 | 🔴 0.182 | 🟢 **0.144** | – |
-| bloom_up 4K | 0.485 | 0.49 | 0.484 | – |
+| bloom_down 1080p | 🟢 **0.0765** | 🟢 **0.077** | 🔴 0.0817 | – |
+| bloom_down 4K | 🔴 0.24 | 🟢 **0.224** | 0.231 | – |
+| bloom_up 1080p | 🟢 **0.142** | 🔴 0.179 | 🔴 0.181 | – |
+| bloom_up 4K | 0.489 | 0.49 | 0.49 | – |
 | tonemap 1080p | 0.0902 | 0.0895 | 0.0895 | – |
 | tonemap 4K | 0.286 | 0.286 | 0.286 | – |
 | taa 1080p | 0.226 | 0.225 | 0.229 | – |
@@ -173,7 +172,7 @@ Measured on Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19; GPU time: bes
 
 ### compile time, ms
 
-<!-- chart: real-shaders-compile-time unit=" ms" title="compile time, ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19" -->
+<!-- chart: real-shaders-compile-time unit=" ms" title="compile time, ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 23" -->
 ![compile time, ms](../../charts/real-shaders-compile-time.svg)
 
 | | fledge | fledge via SPIR-V | original | hlsl |
@@ -183,16 +182,16 @@ Measured on Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19; GPU time: bes
 | shadow | 🟢 **13.4** | 14.8 | 🔴 74.2 | – |
 | gltf_pbr | 🟢 **15.8** | 16.5 | 🔴 72.8 | – |
 | cas | 🟢 **13.0** | 13.5 | 78.9 | 🔴 118.8 |
-| easu | 🟢 **13.8** | 15.2 | 🔴 83.8 | – |
+| easu | 🟢 **10.8** | 11.6 | 🔴 75.2 | – |
 | rcas | 🟢 **18.0** | 19.4 | 🔴 86.7 | – |
-| bloom_down | 17.8 | 🔴 20.5 | 🟢 **16.7** | – |
-| bloom_up | 🔴 22.5 | 🟢 **21.6** | 🟢 **21.0** | – |
+| bloom_down | 🔴 17.1 | 🔴 16.6 | 🟢 **15.5** | – |
+| bloom_up | 🔴 17.6 | 🟢 **17.0** | 🟢 **16.7** | – |
 | tonemap | 13.9 | 🔴 14.5 | 🟢 **12.2** | – |
 | taa | 🔴 19.9 | 19.2 | 🟢 **16.5** | – |
 
 ### source, tokens (o200k_base)
 
-<!-- chart: real-shaders-tokens unit="" title="source, tokens (o200k_base)" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19" -->
+<!-- chart: real-shaders-tokens unit="" title="source, tokens (o200k_base)" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 23" -->
 ![source, tokens (o200k_base)](../../charts/real-shaders-tokens.svg)
 
 | | fledge | original | hlsl |
@@ -204,14 +203,14 @@ Measured on Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19; GPU time: bes
 | cas | 🟢 **690** | 🔴 4965 | 🔴 4873 |
 | easu | 🟢 **2354** | 🔴 3516 | – |
 | rcas | 🟢 **717** | 🔴 2078 | – |
-| bloom_down | 🟢 **837** | 🔴 1072 | – |
+| bloom_down | 🟢 **736** | 🔴 1072 | – |
 | bloom_up | 🟢 **333** | 🔴 500 | – |
 | tonemap | 🟢 **1036** | 🔴 1423 | – |
 | taa | 🟢 **1835** | 🔴 2169 | – |
 
 ### source, lines
 
-<!-- chart: real-shaders-lines unit="" title="source, lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19" -->
+<!-- chart: real-shaders-lines unit="" title="source, lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 23" -->
 ![source, lines](../../charts/real-shaders-lines.svg)
 
 | | fledge | original | hlsl |
@@ -223,7 +222,7 @@ Measured on Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19; GPU time: bes
 | cas | 🟢 **49** | 🔴 245 | 🔴 241 |
 | easu | 🟢 **138** | 🔴 186 | – |
 | rcas | 🟢 **46** | 🔴 111 | – |
-| bloom_down | 🟢 **49** | 🔴 72 | – |
+| bloom_down | 🟢 **47** | 🔴 72 | – |
 | bloom_up | 🟢 **24** | 🔴 31 | – |
 | tonemap | 🟢 **84** | 🔴 115 | – |
 | taa | 🟢 **121** | 🔴 137 | – |

@@ -39,7 +39,8 @@ part = [
     "Fourteen well-known open-source shaders (Sascha Willems' Vulkan samples, the Khronos glTF renderer, AMD "
     "FidelityFX CAS and FSR 1, Bevy's bloom, tonemapping and TAA, a GPU prefix sum) ported to Fledge and run on "
     "Metal against the originals, which reach Metal through SPIR-V and SPIRV-Cross. Every port's output matches "
-    "its original's. Sources, licences, method and all tables: [bench/shaders/real](bench/shaders/real/README.md).\n",
+    "its original's. The tables hold the 11 render shaders; the 3 compute shaders are not measured yet. GPU "
+    "time mostly ties, but Fledge loses `easu` (cause not known yet). Passes under 0.2 ms vary between runs. Sources, licences, method and all tables: [bench/shaders/real](bench/shaders/real/README.md).\n",
     table("real shaders: GPU time at 4K (compute: the larger size), ms", "real-shaders-gpu-time-big", " ms",
           list(big.values()), cols, "{:.3g}"),
     table("real shaders: compile time, ms", "real-shaders-compile-time-main", " ms", d["comp"], cols, "{:.1f}"),
