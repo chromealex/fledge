@@ -841,9 +841,7 @@ impl Files {
             if !f.std && name.ends_with(".c") {
                 match self.linked(f, name) {
                     Ok(full) => {
-                        let full = full.to_string_lossy().into_owned();
-                        // Windows: \\?\C:\... is a path that C compilers do not take
-                        let full = full.strip_prefix(r"\\?\").map(String::from).unwrap_or(full);
+                        let full = plain_path(full); // C compilers do not take \\?\C:\...
                         if !p.native.cfiles.contains(&full) {
                             p.native.cfiles.push(full);
                         }
@@ -1152,4 +1150,23 @@ pub fn js_exports(text: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// A full path as other programs and the runtime take it: canonicalize on Windows gives \\?\C:\x and \\?\UNC\host\x.
+pub fn plain_path(full: PathBuf) -> String {
+    let s = full.to_string_lossy().into_owned();
+    match s.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => s.strip_prefix(r"\\?\").map(String::from).unwrap_or(s),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn plain_paths() {
+        for (full, plain) in [(r"\\?\C:\a\b.c", r"C:\a\b.c"), (r"\\?\UNC\host\share\b.c", r"\\host\share\b.c"), (r"C:\a", r"C:\a"), ("/a/b", "/a/b")] {
+            assert_eq!(super::plain_path(full.into()), plain);
+        }
+    }
 }
