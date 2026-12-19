@@ -20,8 +20,10 @@ pub struct Info {
     pub keeps: bool,
     /// may change the length of an array that existed before
     pub resizes: bool,
+    /// takes Objective-C objects (objc.id), which may come autoreleased: its region gets an autorelease pool
+    pub objc: bool,
 }
-const NOTHING: Info = Info { pure: true, fails: false, cost: Some(0), makes: false, keeps: false, resizes: false };
+const NOTHING: Info = Info { pure: true, fails: false, cost: Some(0), makes: false, keeps: false, resizes: false, objc: false };
 impl Info {
     fn and(self, o: Info) -> Info {
         Info {
@@ -31,6 +33,7 @@ impl Info {
             makes: self.makes || o.makes,
             keeps: self.keeps || o.keeps,
             resizes: self.resizes || o.resizes,
+            objc: self.objc || o.objc,
         }
     }
 }
@@ -163,6 +166,16 @@ pub struct Facts {
     pub tidy: Vec<bool>,
     /// which structs are values (spec/values.md)
     values: Vals,
+    back: Vec<Back>,
+}
+/// A function value as a callback of Objective-C (spec/modules/objc.md), which lends it its objects.
+#[derive(Clone, PartialEq)]
+pub enum Back {
+    No,
+    /// it may keep what it gets: the region takes a reference to these parameters first (tn_objc_take)
+    Takes(Vec<usize>),
+    /// it gives an object and keeps nothing: what it made is freed when it returns to C (tn_cb_frees)
+    Frees,
 }
 /// Looks at one function body; `calls` collects the functions it calls.
 struct Look<'a> {
@@ -256,7 +269,7 @@ impl Look<'_> {
                 Info { fails: i.fails || matches!(&e.ty, Ty::Arr(t) if t.small()), ..i }
             }
             // what a function value does is not known here
-            EK::Call(..) | EK::CallFn(..) => Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true },
+            EK::Call(..) | EK::CallFn(..) => Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true, objc: false },
             EK::Closure(_, a) if a.is_empty() => NOTHING,
             EK::Closure(..) => made(20),
             EK::Cap(..) => cost(2),
@@ -312,7 +325,7 @@ impl Look<'_> {
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse)
             && !(b == B::Copy && plain(&a[0].ty, self.values));
         // own.rs makes pushes into older arrays safe, not inserts
-        Info { pure, fails, cost, makes, keeps: (b == B::Push && !self.free || b == B::Insert) && !mine, resizes: matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine }
+        Info { pure, fails, cost, makes, keeps: (b == B::Push && !self.free || b == B::Insert) && !mine, resizes: matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine, objc: false }
     }
 }
 impl Look<'_> {
@@ -321,7 +334,7 @@ impl Look<'_> {
     /// they give.
     fn conc(&mut self, a: &[Expr]) -> Info {
         let EK::Int(o) = a[0].k else { unreachable!() };
-        let mut i = Info { pure: false, fails: true, cost: None, makes: false, keeps: false, resizes: false };
+        let mut i = Info { pure: false, fails: true, cost: None, makes: false, keeps: false, resizes: false, objc: false };
         match o {
             op::PAR_FOR | op::PAR_LINES => {
                 let mut cls = vec![];
@@ -349,7 +362,7 @@ impl Look<'_> {
             op::WAIT | op::RECV | op::RECV_ARR | op::LOCK | op::NEW_SLOT | op::FREEZE | op::RING_POP => i.makes = true,
             op::ATOMIC_ADD | op::ATOMIC_GET | op::ATOMIC_SET | op::ATOMIC_CAS | op::DEEP | op::LEN => i.fails = false,
             // a job keeps its function and what it holds; running the graph runs functions that are not known here
-            op::JOB | op::RUN => i = Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true },
+            op::JOB | op::RUN => i = Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true, objc: false },
             // ring_read writes the items of its array
             op::RING_READ => i.resizes = false,
             _ => {}
@@ -439,10 +452,11 @@ impl Facts {
                 Some(x) => {
                     let texts = x.ret == Ty::Str || (0..x.params.len()).any(|k| x.params[k] == Ty::Str && !crate::inline::in_place(x, k));
                     let fails = texts || x.params.iter().any(|t| t.small() && *t != Ty::F32);
+                    // an objc.id result is recorded in the region of the call, which releases it (spec/modules/objc.md)
                     // a function value given to C or JavaScript may be called after the call returns (an event handler):
                     // it and what it holds must stay, so callers keep what they made; servers and timers get a copy
                     let keeps = x.params.iter().any(|t| matches!(t, Ty::Fn(..))) && !crate::conc::HANDS.contains(&x.sym.as_str());
-                    Info { pure: false, fails, cost: None, makes: texts, keeps, resizes: false }
+                    Info { pure: false, fails, cost: None, makes: texts || x.ret == Ty::Obj, keeps, resizes: false, objc: x.ret == Ty::Obj }
                 }
                 None => l.block(&f.body),
             });
@@ -472,27 +486,31 @@ impl Facts {
             }
         }
         let mut tidy = vec![false; n];
-        for what in 0..5 {
-            if what == 3 {
+        for what in 0..6 {
+            if what == 4 {
                 for (i, f) in p.funcs.iter().enumerate() {
-                    tidy[i] = plain(&f.ret_ty, &values) && !funcs[i].keeps && stores[i].is_empty() && f.name != "main" && !f.is_test && f.ext.is_none() && !ends_in_call(&f.body);
+                    // `return f(x)` stays a jump, so that recursion needs no stack; a function that takes Objective-C
+                    // objects and is not recursive releases them first
+                    let jumps = ends_in_call(&f.body) && !(funcs[i].objc && open[i] == 0);
+                    tidy[i] = plain(&f.ret_ty, &values) && !funcs[i].keeps && stores[i].is_empty() && f.name != "main" && !f.is_test && f.ext.is_none() && !jumps;
                 }
             }
             // a tidy function that makes something is not a reason for its callers to clean up
-            let bad = |i: &Info| [!i.pure, i.fails, i.keeps, i.makes, i.resizes][what];
+            let bad = |i: &Info| [i.objc, !i.pure, i.fails, i.keeps, i.makes, i.resizes][what];
             let mut todo: Vec<usize> = (0..n).filter(|i| bad(&funcs[*i])).collect();
             while let Some(f) = todo.pop() {
-                if what == 3 && tidy[f] {
+                if what == 4 && tidy[f] {
                     continue;
                 }
                 for c in &callers[f] {
                     let i = &mut funcs[*c];
                     if !bad(i) {
                         match what {
-                            0 => i.pure = false,
-                            1 => i.fails = true,
-                            2 => i.keeps = true,
-                            3 => i.makes = true,
+                            0 => i.objc = true,
+                            1 => i.pure = false,
+                            2 => i.fails = true,
+                            3 => i.keeps = true,
+                            4 => i.makes = true,
                             _ => i.resizes = true,
                         }
                         todo.push(*c);
@@ -504,7 +522,32 @@ impl Facts {
             tidy[i] &= funcs[i].makes;
             funcs[i].makes &= !tidy[i];
         }
-        Facts { funcs, stores, tidy, values }
+        // callbacks: function values that get or give Objective-C objects
+        let mut called = vec![false; n];
+        fn marks(b: &[Stmt], called: &mut Vec<bool>) {
+            fn go(e: &Expr, called: &mut Vec<bool>) {
+                if let EK::Closure(f, _) = &e.k {
+                    if let Some(c) = called.get_mut(*f) {
+                        *c = true;
+                    }
+                }
+                parts(e, &mut |x| go(x, called));
+            }
+            for s in b {
+                exprs(s).iter().for_each(|e| go(e.0, called));
+                blocks(s).into_iter().for_each(|b| marks(b, called));
+            }
+        }
+        p.funcs.iter().for_each(|f| marks(&f.body, &mut called));
+        let mut back = vec![Back::No; n];
+        for (i, f) in p.funcs.iter().enumerate().filter(|(i, _)| called[*i]) {
+            if funcs[i].keeps || !stores[i].is_empty() {
+                back[i] = Back::Takes(f.locals[..f.nparams].iter().enumerate().filter(|(_, t)| **t == Ty::Obj).map(|(k, _)| k).collect());
+            } else if f.ret_ty == Ty::Obj && f.name.ends_with(" lambda") {
+                back[i] = Back::Frees;
+            }
+        }
+        Facts { funcs, stores, tidy, values, back }
     }
     /// What is known about function `i`, and whether it frees what it made when it returns (hot reload, src/hot.rs).
     pub fn info(&self, i: usize) -> (Info, bool) {
@@ -513,6 +556,21 @@ impl Facts {
     /// Does the function make texts, arrays and so on itself or in functions that leave them behind?
     pub fn makes(&self, i: usize) -> bool {
         self.tidy[i] || self.funcs[i].makes
+    }
+    /// Does function `i` take Objective-C objects, itself or in functions it calls? Then a tidy one gets an
+    /// autorelease pool that its region pops (spec/modules/objc.md).
+    pub fn objc(&self, i: usize) -> bool {
+        self.funcs[i].objc
+    }
+    /// What function `i` does at its start because C may call it as a callback.
+    pub fn back(&self, i: usize) -> &Back {
+        &self.back[i]
+    }
+    /// The same for a loop body that frees its rounds: a pool per round.
+    pub fn objc_body(&self, cond: Option<&Expr>, body: &[Stmt]) -> bool {
+        let mut l = Look { own: HashSet::new(), calls: vec![], known: &|f| self.funcs[f], free: false, caps_mine: false, caught: HashSet::new(), stores: &self.stores, values: &self.values };
+        let i = l.block(body);
+        cond.map_or(i, |c| i.and(l.expr(c))).objc
     }
     /// True when a loop can free at the start of every round what the round before made. A `return` in the loop
     /// may still give such a thing back, because it ends the loop first.

@@ -52,7 +52,11 @@ cd "$dir/t" || exit 1
 ./diff "$seed" "$seconds" || fail "seed $seed"
 if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] && arch -x86_64 /usr/bin/true 2>/dev/null; then
     # SSE2 and AVX2 under Rosetta, which runs AVX2 but hides it from CPUID; it has no SHA-NI (CI tests that)
-    if clang -arch x86_64 -O2 -fwrapv -fno-math-errno -ffp-contract=off -w shim.c diff.c -o diff_x86 -lm 2> log; then
+    # in the kept C the runtime's functions are static: the shim reaches the two it calls under other names
+    printf '\nchar *shim_room(int64_t n) { return tn_module_room(n); }\nvoid shim_room_end(char *p, int64_t k) { tn_module_room_end(p, k); }\n' >> diff.c
+    x86="clang -arch x86_64 -O2 -fwrapv -fno-math-errno -ffp-contract=off -w"
+    if $x86 -Dtn_module_room=shim_room -Dtn_module_room_end=shim_room_end -c shim.c -o shim_x86.o 2> log &&
+        $x86 shim_x86.o diff.c -o diff_x86 -lm 2> log; then
         ASM_LEVEL=2 arch -x86_64 ./diff_x86 "$seed" "$seconds" || fail "x86-64, seed $seed"
     else
         fail "x86-64 build: $(head -c 800 log)"

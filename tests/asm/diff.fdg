@@ -26,6 +26,11 @@ extern fn sh_png_filter(f: int, x: [u8], up: [u8], n: int, pp: int, out: [u8]) -
 extern fn sh_stbw_filter(f: int, x: [u8], up: [u8], n: int, pp: int, out: [u8]) -> long
 extern fn sh_idct(level: int, d: [i16], stride: int, out: [u8]) -> int
 extern fn sh_ycbcr(level: int, y: [u8], cb: [u8], cr: [u8], n: int, pp: int, out: [u8]) -> long
+extern fn sh_resize_row(row: [u8], sw: int, dw: int, first: [int], count: [int], w: [i16], taps: int, pp: int, out: [u8]) -> long
+extern fn sh_inflate_crc(level: int, c: long, p: [u8], n: int, pp: int) -> long
+extern fn sh_inflate_adler(a: long, p: [u8], n: int, pp: int) -> long
+extern fn sh_inflate_near(old: [u8], dist: int, size: int, pp: int, out: [u8]) -> long
+extern fn sh_inflate_move(b: [u8], n: int, to: int, from: int, pp: int, out: [u8]) -> long
 extern fn sh_upsample(level: int, near: [u8], far: [u8], n: int, pp: int, out: [u8]) -> long
 
 struct Rnd {
@@ -577,6 +582,106 @@ fn test_stb(r: Rnd, rounds: int) {
 	}
 }
 
+fn test_inflate(r: Rnd) {
+	let sizes = lengths(r)
+	for n in [5535, 5536, 5537, 5552, 5600, 11072, 70001] {
+		push(sizes, n)
+	}
+	for n in sizes {
+		for k in 0..3 {
+			let p = bytes(r, n, [2, 0, 4][k])
+			let at = spot(r, k)
+			var c: long = 0
+			var a: long = 1
+			if k>0 {
+				c = long(below(r, 65536))<<16|long(below(r, 65536))
+				a = long(below(r, 65521))<<16|long(below(r, 65521))
+			} else if n%2==1 {
+				a = 65520<<16|65520
+			}
+			let want = ref.crc32(c, p)
+			for level in 0..3 {
+				if level==2&&(n<16||sh_has(8)!=1) {
+					continue
+				}
+				let got = sh_inflate_crc(level, c, p, n, at)
+				if got!=want {
+					differ($"inflate crc32 from {c}", level, at, p, str(got), str(want))
+				}
+			}
+			let wa = ref.adler32(a, p)
+			let ga = sh_inflate_adler(a, p, n, at)
+			if ga!=wa {
+				differ($"inflate adler32 from {a}", 0, at, p, str(ga), str(wa))
+			}
+		}
+	}
+	// every distance that fi_copy_near takes with every length of a match
+	let out: [u8] = array(300, 0)
+	for dist in 1..16 {
+		for size in 3..259 {
+			let old = bytes(r, dist, 0)
+			let at = spot(r, size)
+			let want = ref.matched(old, dist, size)
+			if sh_inflate_near(old, dist, size, at, out)!=0||!same(out, want, dist+size) {
+				differ($"inflate match, distance {dist}, {size} bytes", 1, at, old, str(ref.hex(out[..dist+size])), str(ref.hex(want)))
+			}
+		}
+	}
+	for gap in -20..21 {
+		let b = bytes(r, 36, 0)
+		let to = max(gap, 0)
+		let from = max(0-gap, 0)
+		let at = spot(r, gap+20)
+		let want = ref.moved16(b, to, from)
+		if sh_inflate_move(b, 36, to, from, at, out)!=0||!same(out, want, 36) {
+			differ($"inflate move16 from {from} to {to}", 1, at, b, str(ref.hex(out[..36])), str(ref.hex(want)))
+		}
+	}
+}
+
+// weights as image.resize makes them (none negative, 16384 together), and hard ones whose sums still fit in 32 bits
+fn test_resize(r: Rnd, rounds: int) {
+	for k in 0..rounds {
+		let most = match k%8==0 { true => 70, false => 18 }
+		let taps = 1+below(r, most)
+		let sw = 1+below(r, 90)
+		let dw = 1+below(r, 40)
+		let row = bytes(r, sw*4, k%5)
+		let first: [int] = []
+		let count: [int] = []
+		let w: [i16] = []
+		for x in 0..dw {
+			// often up to the last pixel of the row, sometimes none at all
+			let n = match below(r, 20)==0 { true => 0, false => 1+below(r, min(taps, sw)) }
+			push(count, n)
+			let from = match below(r, 3)==0 { true => sw-n, false => below(r, sw-n+1) }
+			push(first, from)
+			let hard = k%2==1&&n<=8
+			var left = 16384
+			for j in 0..taps {
+				if hard {
+					push(w, [-32768, 32767, -1, 0, 1, 16384, -16384, below(r, 65536)-32768][below(r, 8)])
+				} else if j<n {
+					let part = below(r, left+1)
+					let v = match j==n-1 { true => left, false => part/(1+below(r, 2)*(n-1)) }
+					left -= v
+					push(w, v)
+				} else {
+					push(w, below(r, 65536)-32768) // not part of the sum
+				}
+			}
+		}
+		let want = ref.resize_row(row, first, count, w, taps)
+		let got: [u8] = array(dw*4, 0)
+		for p in [0, 1+below(r, 15), 16] {
+			if sh_resize_row(row, sw, dw, first, count, w, taps, p, got)!=0||!same(got, want, dw*4) {
+				differ($"image resize_row, {sw} to {dw} pixels, taps {taps}, first {join(map(first, v => str(v)), ",")}, count {join(map(count, v => str(v)), ",")}, weights {join(map(w, v => str(v)), ",")}", 1, p, row, str(ref.hex(got)), str(ref.hex(want)))
+			}
+		}
+	}
+}
+
 fn round(r: Rnd, top: int) {
 	test_memmem(r, top)
 	test_sets3(r, top)
@@ -595,6 +700,12 @@ fn round(r: Rnd, top: int) {
 	if sh_has(5)==1 {
 		test_stbw(r)
 	}
+	if sh_has(7)==1 {
+		test_inflate(r)
+	}
+	if sh_has(6)==1 {
+		test_resize(r, 400)
+	}
 	test_stb(r, 4000)
 }
 
@@ -603,8 +714,8 @@ fn main() {
 	let r = Rnd { s: u64(long(a[0]))*u64(2654435761)+u64(1) }
 	let end = time.now()+long(a[1])*1000
 	let top = sh_level()
-	let what = ["sha256", "SHA instructions", "jpeg", "png", "stb vectors", "stb_image_write"]
-	let here = filter(range(0, 6), i => sh_has(i)==1)
+	let what = ["sha256", "SHA instructions", "jpeg", "png", "stb vectors", "stb_image_write", "resize", "inflate", "carry-less products"]
+	let here = filter(range(0, 9), i => sh_has(i)==1)
 	print($"{sh_arch()}, level {top}; memmem, sets3, base64, hex, utf8, stb, "+join(map(here, i => what[i]), ", "))
 	var n = 1
 	round(r, top)

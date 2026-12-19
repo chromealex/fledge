@@ -26,6 +26,9 @@ if [ -z "$FLEDGE_ASAN" ] && [ "$(uname -sm)" = "Darwin arm64" ]; then
         $FLEDGE_JOB nice -n 10 cargo build --release -j 4 --target aarch64-apple-darwin --bin fledge --target-dir target/asan > "$out/asan-build.log" 2>&1 &&
         cp target/asan/aarch64-apple-darwin/release/fledge "$out/fledge-asan" && FLEDGE_ASAN=$(pwd)/$out/fledge-asan
 fi
+# a fuzzer that fails, or a worker without progress for 30 minutes (FUZZ_STALL seconds; no benchmark meanwhile), is an alarm: a line in
+# OUT/alarms, and exit code 1 at the end
+alarm() { echo "ALARM $(date '+%d %b %H:%M'): $*" | tee -a "$out/alarms" >&2; }
 end=$(($(date +%s) + $(python3 -c "print(int($hours * 3600))")))
 nice -n 10 python3 tools/difffuzz/run.py --jobs 3 --hours "$hours" --seed "$(date +%s)000" --out "$out/diff" --fledge "$f" ${FLEDGE_ASAN:+--asan-fledge "$FLEDGE_ASAN"} >> "$out/diff.log" 2>&1 &
 diff=$!
@@ -35,7 +38,20 @@ jobs_root=${JOB_ROOT:-/tmp/fledge-jobs}
 tree() { local p; for p in $(pgrep -P "$1"); do echo "$p"; tree "$p"; done; }
 (
     stopped=0
+    ran=0
     while kill -0 $$ 2>/dev/null; do
+        [ $stopped = 0 ] && ran=$((ran + 5)) || ran=0
+        if [ $ran -ge ${FUZZ_STALL:-1800} ]; then
+            ran=0
+            late=$(python3 -c "
+import json, time
+last = {}
+for l in open('$out/diff/stats.jsonl'):
+    s = json.loads(l)
+    last[s['worker']] = s['now']
+print(*[k for k in range(3) if time.time() - last.get(k, 0) > ${FUZZ_STALL:-1800}])" 2>&1)
+            [ -n "$late" ] && kill -0 $diff 2>/dev/null && alarm "workers of run.py without progress: $late"
+        fi
         if [ -d "$jobs_root/bench" ] && [ $stopped = 0 ]; then
             kill -STOP $(tree $$ | grep -vxF -f <(echo $BASHPID; tree $BASHPID)) 2>/dev/null; stopped=1
         elif [ ! -d "$jobs_root/bench" ] && [ $stopped = 1 ]; then
@@ -52,15 +68,16 @@ while [ "$(date +%s)" -lt "$end" ]; do
     h=$(python3 -c "print(min(0.5, $left / 3600))")
     kinds=3; [ -f bench/public/tests.txt ] && kinds=4
     if [ $((turn % kinds)) = 3 ]; then
-        nice -n 10 python3 tools/difffuzz/public.py --hours "$h" --seed "$(date +%s)" --out "$out/public" --fledge "$f" >> "$out/public.log" 2>&1
+        nice -n 10 python3 tools/difffuzz/public.py --hours "$h" --seed "$(date +%s)" --out "$out/public" --fledge "$f" >> "$out/public.log" 2>&1 || alarm "public failed with exit code $?: see public.log"
     elif [ $((turn % kinds)) = 2 ]; then
-        nice -n 10 python3 tools/difffuzz/lspfuzz.py --hours "$h" --seed "$(date +%s)" --out "$out/lsp" --fledge "$f" >> "$out/lsp.log" 2>&1
+        nice -n 10 python3 tools/difffuzz/lspfuzz.py --hours "$h" --seed "$(date +%s)" --out "$out/lsp" --fledge "$f" >> "$out/lsp.log" 2>&1 || alarm "lsp failed with exit code $?: see lsp.log"
     elif [ $((turn % kinds)) = 0 ]; then
-        nice -n 10 python3 tools/difffuzz/parsefuzz.py --hours "$h" --seed "$(date +%s)" --out "$out/front" --fledge "$f" >> "$out/front.log" 2>&1
+        nice -n 10 python3 tools/difffuzz/parsefuzz.py --hours "$h" --seed "$(date +%s)" --out "$out/front" --fledge "$f" >> "$out/front.log" 2>&1 || alarm "front failed with exit code $?: see front.log"
     else
-        nice -n 10 python3 tools/difffuzz/decfuzz.py --hours "$h" --seed "$(date +%s)" --out "$out/dec" --fledge "$f" >> "$out/dec.log" 2>&1
+        nice -n 10 python3 tools/difffuzz/decfuzz.py --hours "$h" --seed "$(date +%s)" --out "$out/dec" --fledge "$f" >> "$out/dec.log" 2>&1 || alarm "dec failed with exit code $?: see dec.log"
     fi
     turn=$((turn + 1))
 done
-wait $diff
+wait $diff || alarm "run.py failed with exit code $?: see diff.log"
 kill $pause 2>/dev/null
+[ ! -s "$out/alarms" ]

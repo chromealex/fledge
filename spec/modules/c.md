@@ -14,7 +14,7 @@ An `extern fn` has no body. Its C function comes from libc, libm, the `link` lib
 |---|---|
 | `int long u64 f64 bool` | `int32_t int64_t uint64_t double bool` |
 | `i8 u8 i16 u16 u32 f32` | the same; a value out of range stops (FDG1017) |
-| `str` parameter | `const char *` to a copy with a zero byte at the end |
+| `str` parameter | `const char *` to a copy with a zero byte at the end, always. C that stops at the first zero byte sees less of a text that has one inside: pass `len(s)` too |
 | `str` result | `const char *`, copied; NULL gives "" |
 | `[T]` parameter | `T *` to the items; C may change them, not the length; pass `len(a)` |
 | `ptr` | `void *`: a pointer or handle, only passed around and stored |

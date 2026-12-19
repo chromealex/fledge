@@ -145,7 +145,12 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
             }
             let txt = src[s..i].replace('_', "");
             if fl {
-                T::Float(txt.parse().unwrap())
+                let v: f64 = txt.parse().unwrap();
+                if v.is_infinite() {
+                    let m = format!("{txt} is too large for f64, which holds up to 1.8e308; write `1.0/0.0` (math.INF) for infinity");
+                    return Err(Diag::new("FDG0006", sp, m));
+                }
+                T::Float(v)
             } else {
                 T::Int(txt.parse().map_err(|_| Diag::new("FDG0001", sp, "this number is too large for every type"))?)
             }
@@ -198,7 +203,7 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
                             return Err(braces(i, z, inner, line));
                         }
                         if !inner.trim().is_empty() && !inner.trim_start().starts_with(':') {
-                            let mut t = lex_from(&src[..z], i + 1, line).map_err(|_| braces(i, z, inner, line))?;
+                            let mut t = lex_from(&src[..z], i + 1, line).map_err(|d| if d.code == "FDG0006" { d } else { braces(i, z, inner, line) })?;
                             t.pop(); // the end
                             t.iter_mut().for_each(|t| t.nl = false);
                             out.extend(t);
@@ -374,7 +379,7 @@ fn template(body: &str) -> String {
         k += c.len_utf8();
         match c {
             '$' if r[1..].starts_with('{') => {
-                let z = r.find('}').unwrap_or(r.len() - 1);
+                let z = r.find('}').unwrap_or(r.len()); // none: the rest of the text
                 out += &format!("{{{}}}", r[2..z].trim());
                 k += z;
             }

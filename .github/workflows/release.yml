@@ -75,6 +75,8 @@ jobs:
           "$exe" --version
           "$exe" --version | grep -q "^fledge $VERSION (${GITHUB_SHA::10})"
           "$exe" test tests/ok/$(ls tests/ok | head -1)
+          # the oldest macOS it runs on is the one README.md promises
+          if [ "$RUNNER_OS" = macOS ]; then bash tools/macos_min.sh "$exe"; fi
       # the whole suite against the binary that ships (profile dist differs from the release profile CI tests)
       - name: tests
         timeout-minutes: 50

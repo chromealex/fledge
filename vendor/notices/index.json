@@ -1,0 +1,110 @@
+{
+  "intro": "THIRD-PARTY NOTICES OF FLEDGE\n\nFledge itself is under the MIT licence, see LICENSE. This file lists the work of others in it, with the licences it\nis used under. Made by tools/notices.py; do not edit.\n\n1. Part of the standard modules: also in the programs you build, when they use the module\n   (`fledge spec licenses` says which module needs what)\n2. Part of the fledge binary only\n3. Rust crates in the fledge binary\n4. Rust crates used only while fledge is built",
+  "parts": [
+    {
+      "title": "1. Part of the standard modules, and of programs that use them",
+      "about": "A program carries only the entries of the modules it uses.",
+      "entries": [
+        {
+          "name": "stb_image, stb_image_write",
+          "source": "https://github.com/nothings/stb",
+          "licence": "MIT or public domain, as you choose",
+          "where": "module `image`, and `window`, which uses it; vendor/stb, with small changes",
+          "modules": ["image", "window"],
+          "files": ["vendor/stb", "std/lib/stb.c"],
+          "text": "vendor/stb/LICENSE.txt"
+        },
+        {
+          "name": "miniaudio",
+          "source": "https://github.com/mackron/miniaudio",
+          "licence": "public domain or MIT-0 (MIT No Attribution), as you choose",
+          "where": "module `audio`; vendor/miniaudio, with a small change in a part Fledge does not build",
+          "modules": ["audio"],
+          "files": ["vendor/miniaudio", "std/lib/miniaudio.c"],
+          "text": "vendor/miniaudio/LICENSE.txt"
+        },
+        {
+          "name": "Unicode Character Database",
+          "source": "https://www.unicode.org/ucd/",
+          "licence": "Unicode-3.0",
+          "where": "module `unicode`: the tables in std/unicode.c are made from this data (tools/gen_unicode.py)",
+          "modules": ["unicode"],
+          "files": ["std/unicode.c"],
+          "text": "vendor/notices/unicode.txt"
+        },
+        {
+          "name": "Vulkan API registry (vk.xml)",
+          "source": "https://github.com/KhronosGroup/Vulkan-Headers",
+          "licence": "MIT (vk.xml is Apache-2.0 OR MIT)",
+          "where": "module `vk`: std/vk.fdg and std/vk.c are generated from it (tools/vkgen.py)",
+          "modules": ["vk"],
+          "files": ["std/vk.fdg", "std/vk.c"],
+          "text": "vendor/notices/vulkan.txt"
+        },
+        {
+          "name": "WebGL specifications (WebIDL)",
+          "source": "https://registry.khronos.org/webgl/specs/latest/",
+          "licence": "MIT-style licence of the Khronos Group",
+          "where": "module `webgl`: std/webgl.fdg and std/webgl.js are generated from vendor/webidl/webgl1.idl and webgl2.idl (tools/webidl.py)",
+          "modules": ["webgl"],
+          "files": ["vendor/webidl/webgl1.idl", "vendor/webidl/webgl2.idl", "std/webgl.fdg", "std/webgl.js"],
+          "text_from": "vendor/webidl/webgl1.idl"
+        },
+        {
+          "name": "WebGPU specification (WebIDL)",
+          "source": "https://gpuweb.github.io/gpuweb/",
+          "licence": "W3C Software and Document License",
+          "where": "module `webgpu`: std/webgpu.fdg and std/webgpu.js are generated from vendor/webidl/webgpu.idl (tools/webidl.py)",
+          "modules": ["webgpu"],
+          "files": ["vendor/webidl/webgpu.idl", "vendor/webidl/LICENSE.w3c", "std/webgpu.fdg", "std/webgpu.js"],
+          "text": "vendor/webidl/LICENSE.w3c"
+        },
+        {
+          "name": "Windows metadata (Windows.Win32.winmd, from the crate windows-bindgen)",
+          "source": "https://github.com/microsoft/windows-rs",
+          "licence": "MIT (the crate is MIT OR Apache-2.0)",
+          "where": "not in Fledge: bindings that `fledge bind` writes from this file, such as examples/d3d12/d3d.fdg, are made from it",
+          "modules": ["fledge bind"],
+          "files": ["vendor/windows-bindgen", "src/bind.rs"],
+          "text": "vendor/windows-bindgen/license-mit"
+        },
+        {
+          "name": "Published methods",
+          "source": "see below",
+          "licence": "no notice asked for",
+          "where": "module `random`: xoshiro256** and splitmix64 by David Blackman and Sebastiano Vigna (public domain, CC0); module `time`: calendar algorithms by Howard Hinnant (public domain); module `encoding`: the AVX2 base64 method of the paper by Wojciech Muła and Daniel Lemire",
+          "files": []
+        }
+      ]
+    },
+    {
+      "title": "2. Part of the fledge binary only",
+      "about": "Not in the programs that fledge builds; those link the C library of the machine they are built on.",
+      "entries": [
+        {
+          "name": "Rust standard library",
+          "source": "https://github.com/rust-lang/rust",
+          "licence": "MIT (Apache-2.0 OR MIT); the crates inside it as listed",
+          "where": "every Rust program carries it",
+          "files": [],
+          "text": "vendor/notices/rust-std.txt"
+        },
+        {
+          "name": "mingw-w64 runtime (Windows archive only)",
+          "source": "https://www.mingw-w64.org",
+          "licence": "ZPL-2.1, MIT and BSD parts; libgcc under the GPL with the GCC Runtime Library Exception, which asks for no notice",
+          "where": "start-up code and thread library linked into fledge.exe; a program you build on Windows gets them from your own MinGW",
+          "files": [],
+          "text": "vendor/notices/mingw-w64.txt"
+        }
+      ]
+    }
+  ],
+  "same_text": {
+    "cranelift-assembler-x64": "cranelift-codegen",
+    "cranelift-bitset": "cranelift-codegen",
+    "wasmtime-internal-core": "cranelift-codegen",
+    "wasmtime-internal-jit-icache-coherence": "cranelift-codegen",
+    "spirv": "codespan-reporting"
+  }
+}

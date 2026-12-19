@@ -41,6 +41,8 @@ if [ -n "$lua" ] && [ -d "$aiverse" ]; then
         "$lua" "$src/${name}_lua.lua" "$aiverse/${t#*:}" "$src/$name.txt" > "$dir/$name.lua.out" 2>&1
         diff -q "$src/$name.out" "$dir/$name.lua.out" > /dev/null || { echo "FAIL $name: the port differs from the Lua script"; diff "$src/$name.out" "$dir/$name.lua.out" | head -8 | sed "s/^/FAIL | /"; bad=1; }
     done
+else
+    echo "SKIP original Lua scripts: no lua or no AIVERSE sources"
 fi
 [ $bad = 0 ] && echo "embed_aiverse: ok"
 exit $bad
