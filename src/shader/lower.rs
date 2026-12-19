@@ -530,7 +530,7 @@ impl Lower<'_> {
     /// `e` of type `have` where a `want` goes: a float literal where an f16 goes is rounded as the GPU keeps it;
     /// an f32 for an f16, or the other way round, is an error (FDG0006). Gives the type `e` has then.
     fn fit_half(&mut self, e: &mut Expr, have: &G, want: &G) -> G {
-        let lit = |e: &mut Expr| -> Option<&mut f64> {
+        fn lit(e: &mut Expr) -> Option<&mut f64> {
             match &mut e.k {
                 EK::Float(v) => Some(v),
                 EK::Neg(x) => match &mut x.k {
@@ -539,7 +539,7 @@ impl Lower<'_> {
                 },
                 _ => None,
             }
-        };
+        }
         match (have, want) {
             (h, w) if *h == F1 && *w == H1 => {
                 if let Some(v) = lit(e) {

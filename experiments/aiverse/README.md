@@ -192,6 +192,10 @@ for both: `ATOMIC_ADD/MIN/MAX`, `OUT(T)`, bit casts, and exact 64-bit integers e
 lines, engine/fx 3.2k, engine/view 1.8k, engine/spatial 1.6k, libraries 0.7k, animation 0.6k, gfx 0.5k, fluid
 0.4k, VIVID 0.4k.
 
+Update, December 2026 (branch claude/shaders-aiverse): all 1,040 blocks use only features that Fledge has a
+compiling sample for (`python3 tools/coverage.py REPO REV FLEDGE`, by the same regular expressions). The blocks
+themselves were not ported. The table below is the state before that work.
+
 | Feature (blocks that use it) | Count | Fledge shaders today (integration) | shaders-real branch |
 |---|---:|---|---|
 | compute | 348 | yes | yes |

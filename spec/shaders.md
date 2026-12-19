@@ -60,9 +60,9 @@ test "the center is in the set" {
   For now the scalar ones (`fract`, `saturate`, `u32(x)`, ...) only once the program uses a vector type.
 - `f16` is a 16-bit float: `half` in MSL, `f16` in WGSL (`enable f16;`), Float16 with 16-bit storage in SPIR-V,
   `half` with shader model 6.2 in HLSL (`dxc -enable-16bit-types`). On the CPU it is a `float` (f64) rounded to the
-  nearest f16 (ties to even) after each operation, so both agree. A float literal next to an f16 is one; `f16(x)`,
+  nearest f16 (ties to even) after each operation, as the GPU rounds. A float literal next to an f16 is one; `f16(x)`,
   `float(h)`, `int(h)` convert; f16 and f32 do not mix without a conversion (FDG0006). In buffers, uniforms and
-  `[f16]` arrays they are stored as 16 bits; the host writes them with Python's `struct` format `e` or the like.
+  `[f16]` arrays they are stored as 16 bits.
   GLSL ES has no f16: there an f16 is a highp float (not mediump, so results stay those of the other targets), and
   an f16 in a uniform or storage buffer is FDG0023. `rgba16float` images and `@format` also store f16.
 
@@ -182,7 +182,8 @@ a query (flags as Vulkan's: 1 opaque, 2 not opaque, 4 accept the first hit, 16 a
 front_face }` (kind 0 none, 1 triangle, 2 generated, 3 box); `ray_confirm(q)` commits the candidate and
 `ray_terminate(q)` ends the query. A ray_query is a local of one function. On the CPU
 `acceleration_structure(vertices: [vec3])` makes a scene of triangles of 3 vertices each, and a query walks them in
-order (a triangle is front-facing when its vertices go clockwise as seen from the origin, as in Metal).
+order (a triangle is front-facing when its vertices go clockwise as seen from the origin with x right, y up and
+z forward: the left-handed view of Metal and DXR).
 
 ## Mesh shaders (EXPERIMENTAL)
 
@@ -192,6 +193,16 @@ outputs: `@vertices(N) verts: [V]`, V a struct like the output of a vertex shade
 It writes whole items, `verts[i] = v` and `tris[i] = uvec3(a, b, c)`, never reads them, and calls
 `mesh_counts(vertices, triangles)` once. The fragment shader takes V. On the CPU the outputs are plain arrays.
 There are no object (task, amplification) shaders yet.
+
+## How these three were checked
+
+| | MSL | SPIR-V | HLSL | WGSL |
+|---|---|---|---|---|
+| `f16` | run on an Apple M3, equal to the CPU | spirv-val, not run | not validated yet | naga, not run |
+| ray queries | run on an Apple M3, equal to the CPU | spirv-val, not run | not validated yet | FDG0023 |
+| mesh shaders | run on an Apple M3, equal to the CPU | spirv-val, not run | not validated yet | FDG0023 |
+
+tests/shaders/dxc.sh compiles the HLSL with DXC on Windows.
 
 ## What GPU code cannot do
 

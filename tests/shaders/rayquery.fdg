@@ -1,6 +1,6 @@
 // Ray queries: inline ray tracing against an acceleration structure, in any shader. Metal, Vulkan (SPIR-V) and
 // Direct3D 12 (HLSL, DXR 1.1) have them; WGSL and GLSL ES do not. On the CPU a query walks the triangles of an
-// acceleration_structure([vec3]) in order.
+// acceleration_structure([vec3]) in order. Triangles 0 and 2 show their back to the rays, triangle 1 its front.
 // not in WGSL: ray queries
 // not in GLSL ES: trace
 // the nearest hit; flags 2 makes the triangles not opaque, so they come as candidates to confirm
@@ -29,7 +29,7 @@ fn trace(@builtin(global_invocation_id) id: uvec3, scene: acceleration_structure
 }
 
 fn scene() -> acceleration_structure {
-	return acceleration_structure([vec3(-1.2, -1.2, 0.0), vec3(1.2, -1.2, 0.0), vec3(-1.2, 1.2, 0.0), vec3(1.2, 1.2, 1.0), vec3(-1.2, 1.2, 1.0), vec3(1.2, -1.2, 1.0), vec3(-0.3, -0.3, 0.5), vec3(0.3, -0.3, 0.5), vec3(0.0, 0.3, 0.5)])
+	return acceleration_structure([vec3(-1.2, -1.2, 0.0), vec3(1.2, -1.2, 0.0), vec3(-1.2, 1.2, 0.0), vec3(1.2, 1.2, 1.0), vec3(1.2, -1.2, 1.0), vec3(-1.2, 1.2, 1.0), vec3(-0.4, -0.4, 0.5), vec3(0.4, -0.4, 0.5), vec3(0.0, 0.4, 0.5)])
 }
 
 fn main() {
@@ -52,6 +52,9 @@ test "the nearest triangle" {
 	let far = first_hit(s, vec3(0.5, 0.5, -2.0), vec3(0.0, 0.0, 1.0), 2)
 	assert far.t==3.0
 	assert far.primitive_index==1
+	// front: the vertices go clockwise with x right, y up and z forward, as Metal and Direct3D have it
+	assert !h.front_face
+	assert far.front_face
 	let none = first_hit(s, vec3(5.0, 5.0, -2.0), vec3(0.0, 0.0, 1.0), 0)
 	assert none.kind==0
 }

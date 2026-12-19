@@ -53,7 +53,8 @@ for f in "$here"/*.fdg; do
         spirv-val "$dir/$n.spv" >"$dir/log" 2>&1 || fail "spirv-val $n: $(head -c 600 "$dir/log")"
     fi
     # glslang's HLSL front end has no int64_t, RayQuery or mesh shaders, which the samples `// not in WGSL` use; DXC takes them
-    if have glslangValidator && [ $nowgsl = 0 ]; then
+    # nor the Load<half> of a 16-bit buffer (tests/shaders/dxc.sh checks those on Windows)
+    if have glslangValidator && [ $nowgsl = 0 ] && ! grep -q 'Load<half' "$dir/$n.hlsl"; then
         # every entry point, with its stage
         awk '/^@(vertex|fragment|compute)/ { s = $1; getline; sub(/\(.*/, "", $2); print s, $2 }' "$f" | while read -r s e; do
             case $s in @vertex) st=vert ;; @fragment) st=frag ;; *) st=comp ;; esac

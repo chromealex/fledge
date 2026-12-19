@@ -1069,31 +1069,9 @@ impl E<'_> {
                     let _ = writeln!(self.out, "rayQueryInitialize(&{q}, {}, RayDesc({}, {}, {}, {}, {}, {}));", a[0], a[5], a[6], a[3], a[4], a[1], a[2]);
                 }
             }
-            SK::Assign(pl, None, v) if matches!(&pl.k, EK::Index(a, _) if matches!(&a.k, EK::Var(x, _) if self.mesh.contains_key(x))) => {
-                // an output of a mesh shader
-                let EK::Index(a, i) = &pl.k else { unreachable!() };
-                let EK::Var(n, _) = &a.k else { unreachable!() };
-                let verts = self.mesh[n];
-                let (i, v) = (self.ex(i), self.ex(v));
-                let (i, v) = (strip(&i).to_string(), strip(&v).to_string());
-                self.ind(d);
-                let name = self.cur.clone();
-                match (verts, m) {
-                    (true, true) => {
-                        let _ = writeln!(self.out, "fledge_mesh.set_vertex({i}, {v});");
-                    }
-                    (false, true) => {
-                        self.tmp += 1;
-                        let (t, j) = (format!("tri{}", self.tmp), format!("at{}", self.tmp));
-                        let _ = writeln!(self.out, "{{ uint3 {t} = {v}; uint {j} = 3u * uint({i}); fledge_mesh.set_index({j}, {t}.x); fledge_mesh.set_index({j} + 1u, {t}.y); fledge_mesh.set_index({j} + 2u, {t}.z); }}");
-                    }
-                    (true, false) => {
-                        let _ = writeln!(self.out, "{name}_mesh.vertices[{i}] = {v};");
-                    }
-                    (false, false) => {
-                        let _ = writeln!(self.out, "{name}_mesh.primitives[{i}].idx = {v};");
-                    }
-                }
+            SK::Assign(pl, None, v) if self.mesh_item(pl).is_some() => {
+                let t = self.mesh_write(pl, v, d);
+                self.out.push_str(&t);
             }
             SK::Let(n, _, _, _, _, v, id) => {
                 let t = self.locals[*id].clone();
@@ -1235,6 +1213,7 @@ impl E<'_> {
                     s
                 }
             }
+            "assign" if self.mesh_item(&args[0]).is_some() => self.mesh_write(&args[0], &args[1], d),
             "assign" => {
                 let base = self.place(&args[0]);
                 let v = self.ex(&args[1]);
@@ -1289,6 +1268,34 @@ impl E<'_> {
                 format!("{}[{}]", self.place(a), strip(&i))
             }
             _ => self.ex(e),
+        }
+    }
+
+    /// `e` as an item of an output of the mesh shader: true for a vertex, false for a triangle.
+    fn mesh_item(&self, e: &Expr) -> Option<bool> {
+        let EK::Index(a, _) = &e.k else { return None };
+        let EK::Var(n, _) = &a.k else { return None };
+        self.mesh.get(n).copied()
+    }
+    /// The statement that writes `v` to the item `pl` of an output of a mesh shader.
+    fn mesh_write(&mut self, pl: &Expr, v: &Expr, d: usize) -> String {
+        let EK::Index(_, i) = &pl.k else { unreachable!() };
+        let (i, v) = (self.ex(i), self.ex(v));
+        let (i, v) = (strip(&i), strip(&v));
+        let (pad, name) = ("    ".repeat(d), &self.cur);
+        match (self.mesh_item(pl) == Some(true), self.msl()) {
+            (true, true) => format!("{pad}fledge_mesh.set_vertex({i}, {v});\n"),
+            (true, false) => format!("{pad}{name}_mesh.vertices[{i}] = {v};\n"),
+            (false, false) => format!("{pad}{name}_mesh.primitives[{i}].idx = {v};\n"),
+            (false, true) => {
+                self.tmp += 1;
+                let (t, j) = (format!("t_{}", self.tmp), format!("i_{}", self.tmp));
+                let mut s = format!("{pad}uint3 {t} = {v};\n{pad}uint {j} = 3u * uint({i});\n");
+                for (k, l) in ["x", "y", "z"].iter().enumerate() {
+                    let _ = writeln!(s, "{pad}fledge_mesh.set_index({j} + {k}u, {t}.{l});");
+                }
+                s
+            }
         }
     }
 

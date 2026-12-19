@@ -2,6 +2,8 @@
 """Runs the shaders of NAME.fdg on the GPU through Metal and compares with `fledge run NAME.fdg` on the CPU.
 
 Usage: gpu.py FLEDGE METALRUN NAME.fdg WORKDIR
+       gpu.py FLEDGE D3D12RUN NAME.fdg WORKDIR DXC     on Windows: the HLSL, through DXC, on WARP (host/d3d12run.cpp);
+                                                       compute and mesh samples with buf and accel only
 
 NAME.gpu says what to run, one item per line, resources in parameter order:
   compute ENTRY GX GY GZ          or   render VS FS W H   or   mesh MS FS W H GX GY GZ
@@ -24,13 +26,14 @@ NAME.gpu says what to run, one item per line, resources in parameter order:
                                   prints the same floats, one per line. F: share of values that may differ.
                                   Several compare lines: the CPU prints the values of each in turn.
 """
-import math, os, struct, subprocess, sys
+import math, os, re, struct, subprocess, sys
 
 fledge, metalrun, src, work = sys.argv[1:5]
+dxc = sys.argv[5] if len(sys.argv) > 5 else None
 name = os.path.splitext(os.path.basename(src))[0]
 spec = os.path.splitext(src)[0] + ".gpu"
-metal = os.path.join(work, name + ".metal")
-r = subprocess.run([fledge, "shader", src, "--target", "msl", "-o", metal], capture_output=True, text=True)
+metal = os.path.join(work, name + (".hlsl" if dxc else ".metal"))
+r = subprocess.run([fledge, "shader", src, "--target", "hlsl" if dxc else "msl", "-o", metal], capture_output=True, text=True)
 if r.returncode:
     sys.exit(f"{name}: fledge shader: {r.stdout}{r.stderr}")
 
@@ -109,7 +112,33 @@ if run[0] in ("render", "mesh"):
     args.insert(at, ",".join(targets))
     for n, t in zip(names, targets):
         outs[n] = (t, "f")
+if dxc:
+    # registers: the binding of a resource is its place; its class comes from the HLSL
+    hlsl = open(metal).read()
+    entries = run[1:3] if run[0] == "mesh" else run[1:2]
+    kinds = {"t": "srv", "u": "uav", "b": "cbv"}
+    for k, x in enumerate(res):
+        kind, path = x.split(":", 1)
+        reg = re.search(r"%s_\w+ : register\(([tub])%d\)" % (entries[0], k), hlsl)
+        if not reg:
+            sys.exit(f"{name}: no register {k} in the HLSL")
+        res[k] = f"{'accel' if kind == 'accel' else kinds[reg[1]]}@{k}:{path}"
+    dxil = []
+    for e, profile in zip(entries, ["ms_6_5", "ps_6_5"] if run[0] == "mesh" else ["cs_6_5"]):
+        dxil.append(os.path.join(work, f"{name}.{e}.dxil"))
+        r = subprocess.run([dxc, "-nologo", "-T", profile, "-E", e, "-enable-16bit-types", "-Fo", dxil[-1], metal], capture_output=True, text=True)
+        if r.returncode:
+            sys.exit(f"{name}: dxc {e}: {r.stdout}{r.stderr}")
+    if run[0] == "mesh":
+        args = [metalrun, "mesh"] + dxil + run[3:5] + [outs["target"][0]] + run[5:]
+    else:
+        wg = re.search(r"numthreads\((\d+), (\d+), (\d+)\)\]\s*void %s\(" % entries[0], hlsl)
+        args = [metalrun, "compute"] + dxil + [str(-(-int(g) // int(w))) for g, w in zip(run[2:5], wg.groups())]
 r = subprocess.run(args + res, capture_output=True, text=True)
+if dxc:
+    print(f"{name}: {r.stdout.strip()}" + (" (compiled, not run)" if r.returncode == 77 else ""))
+if r.returncode == 77 and dxc:
+    sys.exit(0)
 if r.returncode == 77:
     print(f"{name}: {r.stdout.strip()}")
     sys.exit(0)

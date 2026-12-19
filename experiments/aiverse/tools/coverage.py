@@ -4,6 +4,7 @@ shader.py) has a Fledge shader test that compiles for Metal.
 Usage: python3 tools/coverage.py REPO REV FLEDGE [-v]
   REPO: an AIVERSE checkout (only read, with git), REV: a revision such as origin/main,
   FLEDGE: the fledge binary. Run it from the root of the Fledge repository (it reads tests/shaders).
+A covered block is not a ported block: it only uses features that Fledge has a compiling sample for.
 Prints `covered N/TOTAL`, then each missing feature with its number of blocks; -v also lists the blocks.
 """
 import collections, os, re, subprocess, sys

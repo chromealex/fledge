@@ -631,7 +631,7 @@ const RQ_TRI: &str = "fn shader_rq_tri(q: ray_query, k: int) -> ray_hit {
     if t < q.tmin || t > limit {
         return none
     }
-    return ray_hit { kind: 1, t: t, instance_custom_index: 0, instance_index: 0, geometry_index: 0, primitive_index: k, barycentrics: vec2 { x: u, y: v }, front_face: det < 0.0 }
+    return ray_hit { kind: 1, t: t, instance_custom_index: 0, instance_index: 0, geometry_index: 0, primitive_index: k, barycentrics: vec2 { x: u, y: v }, front_face: det > 0.0 }
 }";
 /// The next candidate of a query on the CPU. The triangles are opaque: a hit is committed at once, unless the flags
 /// make it not opaque (2); then it is a candidate for ray_confirm. Flags 4 (first hit), 16 and 32 (cull back and
