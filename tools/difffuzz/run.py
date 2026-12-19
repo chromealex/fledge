@@ -148,7 +148,7 @@ class Runner:
             return {"check": ("crash", rc, (out + err).decode("utf-8", "replace")[-600:])}, None
         modes = [m for m in MODES if m in modes]  # release builds what noasm runs
         # timers and servers call from C, which the interpreters cannot be called from
-        calls = re.search(r"\b(jobs\.(after|every)|http\.start)\(", src)
+        calls = re.search(r"\b(jobs\.(after|every)|(http|websocket)\.start)\(", src)
         if calls:
             modes = [m for m in modes if m not in ("vm", "tree")]
         res = {}

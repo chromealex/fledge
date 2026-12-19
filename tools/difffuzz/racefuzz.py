@@ -5,8 +5,9 @@
 
 Each program gives one array another name in some way (through an array, a struct, a call, a closure, a match ...),
 outside the parallel code, inside it or in a function that it calls, and changes the array through that name on
-several threads. The release C of every accepted program runs under ThreadSanitizer: a report is a finding. That the
-checker rejects a program is none. --all tries each single way once (a few minutes), then stops; otherwise ways are
+several threads: in both kinds of `parallel`, in spawned calls, or in two jobs of a graph, which the runtime has to run
+one after the other as they change the same data. The release C of every accepted program runs under ThreadSanitizer: a report is a finding. That the
+checker rejects a program for sharing data is none; a program refused for another reason tests nothing and is one. --all tries each single way once (a few minutes), then stops; otherwise ways are
 chained at random. Findings: OUT/findings/<ways>.fdg with the report; statistics: OUT/stats.jsonl.
 """
 import argparse
@@ -14,6 +15,7 @@ import itertools
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -76,9 +78,9 @@ WAYS = {
     "for": "for {y} in [{x}] {{|}}",
 }
 WRITES = {"item": "{x}[0] += 1", "call": "bump({x})", "push": "push({x}, 1)", "sort": "sort({x})", "pop": "if len({x}) > 1 {{\n\tlet p = pop({x})\n}}",
-          "lambda": "let f = () => bump({x})\nf()", "read": "if {x}[0] < 0 {{\n\tprint(1)\n}}"}
+          "lambda": "let f: fn() = () => bump({x})\nf()", "read": "if {x}[0] < 0 {{\n\tprint(1)\n}}"}
 PLACES = ["outside", "inside", "callee"]
-THREADS = ["for", "lines", "spawn"]
+THREADS = ["for", "lines", "spawn", "graph"]
 
 
 def build(ways, write, place, threads):
@@ -104,6 +106,8 @@ def build(ways, write, place, threads):
         fns.append(["fn work(x: [int]) -> int {"] + ["\tfor i in 0..200 {"] + ["\t\t" + l for l in body("x")] + ["\t}", "\treturn 0", "}"])
         if threads == "lines":
             return ["parallel {", f"\tlet r1 = work({x})", f"\tlet r2 = work({x})", "}"]
+        if threads == "graph":  # the compiler has to see that both jobs change the same data, also under two names
+            return ["let g = graph()", f"job(g, () => work({x}))", "job(g, () => work(xs))", "for n in 0..3 {", "\trun(g)", "}"]
         return [f"let t1 = spawn work({x})", f"let t2 = spawn work({x})", "print(wait(t1)+wait(t2))"]
 
     fns = []
@@ -125,7 +129,9 @@ def judge(fledge, src, work):
         fh.write(src)
     rc, out, err = clock.run([fledge, "check", p], timeout=20, env=ENV)
     if rc != 0:
-        return "rejected", out.decode("utf-8", "replace")
+        out = (out + err).decode("utf-8", "replace")
+        # refused for another reason than shared data: such a program tests nothing
+        return "rejected" if re.search(r'"code":"FDG001[12]"', out) and '"code":"FDG000' not in out else "broken", out
     rc, out, err = clock.run([fledge, "build", "--release", "--emit-c", c, p, "-o", b], timeout=120, env=ENV)
     if rc != 0:
         return "broken", (out + err).decode("utf-8", "replace")
