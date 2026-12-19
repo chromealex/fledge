@@ -799,16 +799,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         let e = global::order(p);
         c.errs.extend(e);
     }
-    // what parallel code changes, once all functions have types
-    if c.errs.is_empty() {
-        c.errs.extend(conc::races(p));
-    }
-    crate::modules::phase("races", &mut t);
-    // what each job may change, for the runtime that orders jobs (src/conc.rs)
-    if c.errs.is_empty() {
-        conc::jobs(p);
-    }
-    // the enums of all `T?` and `T!E`
+    // the enums of all `T?` and `T!E`; the checks below look into their values
     for i in mine..c.wraps.len() {
         let w = c.wraps[i].clone().unwrap();
         let (names, tys): ([&str; 2], [Vec<Ty>; 2]) = match &w.err {
@@ -818,6 +809,15 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         let sp = Span::default();
         let variants = names.iter().zip(tys).map(|(n, tys)| Variant { name: n.to_string(), sp, args: vec![], at: Layout::new(&tys, 4), vat: Layout::default(), tys }).collect();
         p.enums.push(Enum { name: c.enums[i].0.clone(), sp, variants, names: names.join(" "), value: false, vat: Layout::default() });
+    }
+    // what parallel code changes, once all functions have types
+    if c.errs.is_empty() {
+        c.errs.extend(conc::races(p));
+    }
+    crate::modules::phase("races", &mut t);
+    // what each job may change, for the runtime that orders jobs (src/conc.rs)
+    if c.errs.is_empty() {
+        conc::jobs(p);
     }
     if c.errs.is_empty() {
         c.errs.extend(shared::races(p));

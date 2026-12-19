@@ -1,8 +1,9 @@
 #!/bin/bash
 # Tests of spec/concurrency.md beyond tests/run.sh: the thread tests of tests/ok with 1, 2, 8 and 128 threads and
 # again and again (an order of threads that fails shows up sooner or later), the same C with every malloc filled
-# with digits (memory read before it is written), many types sent between threads (tests/threads_desc.py), the
-# errors of tests/threads/check and tests/threads/runtime, and with --tsan ThreadSanitizer on the C of each.
+# with digits (memory read before it is written), many types sent between threads (tests/threads_desc.py), which
+# values stay on their thread (tests/threads_ptr.py), the errors of tests/threads/check and tests/threads/runtime, and with
+# --tsan ThreadSanitizer on the C of each.
 # Usage: tests/threads.sh [path to fledge] [--tsan]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 here=$(cd "$(dirname "$0")" && pwd)
@@ -91,6 +92,8 @@ END
     for i in 1 2 3 4 5; do TSAN_OPTIONS=halt_on_error=1 limit 120 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan first parallel: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
 fi
 
+out=$(python3 "$here/threads_ptr.py" "$fledge") || fail "threads_ptr: $(echo "$out" | head -20 | cut -c1-400)"
+
 # types of many shapes between threads, in the modes that read the layout texts from the data of the program
 python3 "$here/threads_desc.py" "$dir/desc.fdg"
 for mode in run "run --interpret"; do
@@ -120,6 +123,7 @@ for f in "$here"/threads/check/*.fdg; do
     fi
 done
 
+# (60 s: a busy Mac needs seconds to start a program for the first time)
 # runtime/: `// expect CODE ["text"]` is the runtime error (exit 101), `// expect exit N` an exit code. A text
 # `line N` is also found as the place of the error, "at":"N".
 for f in "$here"/threads/runtime/*.fdg; do
