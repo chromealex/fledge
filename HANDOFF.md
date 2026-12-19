@@ -32,7 +32,7 @@ go through main. csv, json, zip and fs are tuned again only after rev2 is merged
 | win-media | image (with vendor/stb), audio, window, terminal |
 | win-core | program size, runtime start-up variants, generics, threads, math, vector, points, C calls |
 | memory-footprint | memory model in src/own.rs and src/runtime.c, string representation |
-| final-tuning | main tables, shader tables, `@fma` |
+| final-tuning | main tables, shader tables |
 | script-embedding | src/embed.rs, the embedding API and its limits |
 | merge-rev2, then to be assigned | package integrity checks (src/pkg.rs), profiler, release evidence tools |
 | hardening | tools/difffuzz and fixes for what it finds, in any module |
@@ -73,7 +73,7 @@ Worktrees are in `~/Projects/fledge-wt/<name>` (older ones) or `/Volumes/KINGSTO
 |---|---|---|
 | merge-batch3 | batch 3 above | ~3–4 h |
 | hardening | 24h differential fuzz (`tools/difffuzz`), 11 bugs fixed so far (4845ef9) | campaign camp9 runs until ~11:30 MSK 19 Dec; open: JIT SIGILL ~1/16 on endless recursion in `parallel` |
-| final-tuning | speed rows of the main tables + shaders; FMA opt-in (`@fma`, `--fast-math`); dyld start-up fix | rows 1–4 ~6–8 h, 5–7 another 6–8 h |
+| final-tuning | speed rows of the main tables + shaders; dyld start-up fix | rows 1–4 ~6–8 h, 5–7 another 6–8 h |
 | win-core | memory + size of the main tables, generics, threads, flagship, math/vector/points/c; base runtime size; std JIT compile cache; bench/jobs ring + hist | plan pending |
 | win-media | image, audio, window, terminal (44 rows) | first results ~2–3 h |
 | win-crypto | json, zip, crypto, encoding, zip, json, config, unicode, random (82 rows); HW SHA-256 | ~3 h for crypto |
@@ -129,7 +129,9 @@ Each agent reports back; the coordinator relays stage reports to the owner.
 - Value structs: all 5 recommendations (`value struct`, copy on assignment, FDG0007/FDG2004, loop variable
   error, flat fields FDG0022). Interfaces: all 5 (explicit impl, closed set, f(x) calls, operator overloading,
   bounds).
-- FMA: opt-in only (`@fma`, `--fast-math`); default exact; separate "matmul (@fma)" row.
+- FMA: no flag in 1.0 (the owner, 19 Dec; this replaces the opt-in decision of 18 Dec). Rounding stays exact. The code
+  stays on claude/fma.
+- PNG writing: adaptive compression, stronger for patterned images if it costs little time (the owner, 19 Dec).
 - fs.write/fs.append naming. No memory caps or watchdogs.
 - Deferred to 1.1: plugins / vtables (1.0 keeps interface layout opaque). AIVERSE porting: after 1.0.
 - Not doing: hand-written curve25519 for the Ed25519 row; third-party decoders without the owner's yes.
