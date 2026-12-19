@@ -39,7 +39,7 @@ has "$("$fledge" init .)" '"kept":[".gitignore","AGENTS.md"]' "init with .gitign
 # ---- doctor: reads only, shows no values
 before=$(find . -type f -exec cksum {} + | sort)
 out=$(FLEDGE_SECRET=topsecret FLEDGE_CACHE="$tmp/nocache" "$fledge" doctor) || fail "doctor: $out"
-echo "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and all(c["status"] in ("ok","optional") and ("found" in c)!=("fix" in c) for c in d["checks"])' || fail "doctor: JSON: $out"
+echo "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and all(c["status"] in ("ok","optional","old") and ("found" in c)==(c["status"]!="optional") and ("fix" in c)==(c["status"]!="ok") for c in d["checks"])' || fail "doctor: JSON: $out"
 has "$out" 'FLEDGE_SECRET' "doctor names variables"
 hasnt "$out" topsecret "doctor values"
 [ ! -e "$tmp/nocache" ] || fail "doctor made the cache folder"
@@ -58,6 +58,18 @@ if [ -z "$win" ]; then
     out=$(PATH="$tmp/none" "$fledge" doctor); [ $? = 1 ] || fail "doctor without PATH"
     has "$out" '"name":"c-compiler","status":"missing","fix"' "doctor without a compiler"
 fi
+if [ "$(uname)" = Linux ]; then # a compiler that is too old is a warning: both what is there and what to do
+    mkdir "$tmp/old" "$tmp/new"
+    printf '#!/bin/sh\necho "cc (Ubuntu 9.4.0-1ubuntu1~20.04.2) 9.4.0"\n' > "$tmp/old/cc"
+    printf '#!/bin/sh\necho "Ubuntu clang version 14.0.0-1ubuntu1"\n' > "$tmp/new/cc"
+    chmod +x "$tmp/old/cc" "$tmp/new/cc"
+    rm fledge.toml
+    out=$(PATH="$tmp/old:/bin:/usr/bin" "$fledge" doctor) || fail "doctor with an old compiler: exit code: $out"
+    has "$out" '"name":"c-compiler","status":"old","found":"' "doctor with an old compiler"
+    has "$out" 'GCC 11 and clang 14' "doctor with an old compiler"
+    has "$(PATH="$tmp/old:/bin:/usr/bin" "$fledge" doctor --text)" 'GCC 11 and clang 14' "doctor --text with an old compiler"
+    has "$(PATH="$tmp/new:/bin:/usr/bin" "$fledge" doctor)" '"name":"c-compiler","status":"ok"' "doctor with the oldest supported clang"
+fi
 
 # ---- choosing tests
 cp "$data"/*.fdg "$tmp/"; cd "$tmp" || exit 1
@@ -66,7 +78,16 @@ has "$("$fledge" test --filter work cover.fdg)" '"passed":1,"failed":0,"skipped"
 has "$("$fledge" test --in coverlib.fdg cover.fdg)" '"passed":1,"failed":0,"skipped":4}' "--in"
 has "$("$fledge" test --interpret --filter work --filter big cover.fdg)" '"passed":2,"failed":0,"skipped":3}' "two filters"
 "$fledge" test --in lib.fdg cover.fdg >/dev/null; [ $? = 2 ] || fail "--in with a part of a name"
-"$fledge" test --filter nosuch cover.fdg >/dev/null; [ $? = 2 ] || fail "--filter without a test"
+out=$("$fledge" test --filter nosuch cover.fdg); [ $? = 2 ] || fail "--filter that fits no test: exit code"
+has "$out" '"code":"FDG0031"' "--filter that fits no test"
+printf 'fn main() {\n\tprint(1)\n}\n' > untested.fdg
+# a program without tests was not tested: an error that says so, in every mode; its list is just empty
+for m in "" --interpret --all --coverage --coverage=text "--filter x"; do
+    out=$("$fledge" test $m untested.fdg); [ $? = 2 ] || fail "test $m of a file without tests: exit code"
+    has "$out" '{"ok":false,"passed":0,"failed":0,"errors":[{"code":"FDG0031"' "test $m of a file without tests"
+done
+has "$("$fledge" test untested.fdg)" 'fledge run untested.fdg' "test of a file without tests: what to do"
+[ "$("$fledge" test --list untested.fdg)" = '{"ok":true,"tests":[]}' ] || fail "--list of a file without tests"
 
 # ---- coverage: the same exact counts in both modes, with threads, generics and tests that stop
 for m in "" --interpret; do

@@ -17,6 +17,8 @@ enum Is {
     Missing,
     /// only for what `fix` says
     Optional,
+    /// found, but older than what Fledge supports; it may work
+    Old,
 }
 struct Check {
     name: &'static str,
@@ -83,14 +85,26 @@ fn tool(names: &[&str]) -> Option<String> {
     names.iter().find_map(|n| which(n).and_then(|p| Some(format!("{} ({})", p.display(), says(&p, &["--version"])?))))
 }
 
+/// Is this first line of `cc --version` of a GCC before 11 or a clang before 14, the oldest ones that are tested on
+/// Linux (README.md)? Apple's clang has numbers of its own.
+fn old(line: &str) -> bool {
+    let major = |s: &str| s.trim_start().split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse::<u32>().ok());
+    if let Some((who, v)) = line.split_once("clang version ") {
+        return !who.contains("Apple") && major(v).is_some_and(|n| n < 14);
+    }
+    // cc (Ubuntu 9.4.0-1ubuntu1~20.04) 9.4.0; gcc (GCC) 8.5.0 20210514 (Red Hat 8.5.0-4)
+    line.split_once(" (").and_then(|(_, r)| r.split_once(") ")).and_then(|(_, v)| major(v)).is_some_and(|n| n < 11)
+}
+
 fn checks(h: &Host) -> Vec<Check> {
     let mut v = vec![];
-    let mut add = |name, found: Option<String>, none: Is, fix: &str| {
+    fn push(v: &mut Vec<Check>, name: &'static str, found: Option<String>, none: Is, fix: &str) {
         v.push(match found {
             Some(found) => Check { name, is: Is::Ok, found, fix: String::new() },
             None => Check { name, is: none, found: String::new(), fix: fix.into() },
         })
-    };
+    }
+    let mut add = |name, found: Option<String>, none: Is, fix: &str| push(&mut v, name, found, none, fix);
     let commit = option_env!("FLEDGE_COMMIT").filter(|c| !c.is_empty()).map_or(String::new(), |c| format!(" ({c})"));
     let me = std::env::current_exe().ok().and_then(|p| std::fs::canonicalize(p).ok());
     let mut about = format!("fledge {}{commit}, {}-{}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
@@ -114,6 +128,18 @@ fn checks(h: &Host) -> Vec<Check> {
     add("c-compiler", ours(crate::CCS), Is::Missing, &format!("`fledge build` needs a C compiler: {get}; run and test work without"));
     let best: &[&str] = if cfg!(windows) { crate::CCS } else { &["clang", "gcc", "cc"] };
     add("release-compiler", ours(best), Is::Missing, &format!("`fledge build --release` needs clang or gcc: {get}"));
+    if cfg!(target_os = "linux") {
+        for c in v.iter_mut().filter(|c| c.name.ends_with("-compiler") && c.is == Is::Ok) {
+            // `found` is PATH (first line of --version)
+            let Some((path, line)) = c.found.split_once(" (") else { continue };
+            if old(line.strip_suffix(')').unwrap_or(line)) {
+                let name = Path::new(path).file_name().unwrap_or_default().to_string_lossy();
+                c.fix = format!("older than GCC 11 and clang 14, the oldest that Fledge supports: install a newer gcc or clang with your package manager, so that `{name}` is the newer one");
+                c.is = Is::Old;
+            }
+        }
+    }
+    let mut add = |name, found: Option<String>, none: Is, fix: &str| push(&mut v, name, found, none, fix);
     if mac {
         add("macos-sdk", xcode.as_ref().and_then(|_| says(Path::new("/usr/bin/xcrun"), &["--show-sdk-path"])), Is::Missing, "run `xcode-select --install`");
         add("metal", xcode.as_ref().and_then(|_| says(Path::new("/usr/bin/xcrun"), &["-f", "metal"])), Is::Optional, "only to compile the output of `fledge shader --target msl` ahead of time: install Xcode");
@@ -181,15 +207,16 @@ pub fn cli(args: &[String], h: &Host) -> i32 {
         Is::Ok => "ok",
         Is::Missing => "missing",
         Is::Optional => "optional",
+        Is::Old => "old",
     };
     if text {
         for c in &all {
-            println!("{:<9} {:<17} {}", word(c), c.name, mask(if c.is == Is::Ok { &c.found } else { &c.fix }));
+            println!("{:<9} {:<17} {}", word(c), c.name, mask(&if c.is == Is::Old { format!("{}: {}", c.found, c.fix) } else { format!("{}{}", c.found, c.fix) }));
         }
     } else {
         let one = |c: &Check| {
-            let (k, t) = if c.is == Is::Ok { ("found", &c.found) } else { ("fix", &c.fix) };
-            format!("{{\"name\":\"{}\",\"status\":\"{}\",\"{k}\":{}}}", c.name, word(c), esc(&mask(t)))
+            let part = |k: &str, t: &str| if t.is_empty() { String::new() } else { format!(",\"{k}\":{}", esc(&mask(t))) };
+            format!("{{\"name\":\"{}\",\"status\":\"{}\"{}{}}}", c.name, word(c), part("found", &c.found), part("fix", &c.fix))
         };
         println!("{{\"ok\":{ok},\"checks\":[{}]}}", all.iter().map(one).collect::<Vec<_>>().join(","));
     }
@@ -198,7 +225,16 @@ pub fn cli(args: &[String], h: &Host) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::mask;
+    use super::{mask, old};
+    #[test]
+    fn old_compilers() {
+        for l in ["cc (Ubuntu 9.4.0-1ubuntu1~20.04.2) 9.4.0", "gcc (GCC) 8.5.0 20210514 (Red Hat 8.5.0-4)", "gcc (Debian 10.2.1-6) 10.2.1 20210110", "Debian clang version 11.0.1-2", "clang version 13.0.0 (https://github.com/llvm/llvm-project 24c8eaec9467)"] {
+            assert!(old(l), "{l}");
+        }
+        for l in ["cc (Ubuntu 11.4.0-1ubuntu1~22.04) 11.4.0", "gcc (GCC) 11.3.1 20220421 (Red Hat 11.3.1-2)", "gcc (Debian 12.2.0-14) 12.2.0", "Ubuntu clang version 14.0.0-1ubuntu1", "clang version 18.1.8", "Apple clang version 13.0.0 (clang-1300.0.29.3)", "some other compiler 3.1", ""] {
+            assert!(!old(l), "{l}");
+        }
+    }
     #[test]
     fn secrets() {
         assert_eq!(mask("at https://ann:hunter2@git.example/x.git, or"), "at https://***@git.example/x.git, or");
