@@ -17,6 +17,8 @@ spec/concurrency.md.
 - A task takes nothing and returns nothing. What it needs and what it finds goes to files or a database:
   Fledge has no global variables, so tasks share nothing with the rest of the program.
 - A runtime error in a task is written to stderr as JSON with `"job"`; an `every` job runs again next time.
+  A bad memory access (FDG1033, from C code) ends the whole program, as nothing in memory is sure after it: run
+  programs with jobs under something that restarts them (systemd, launchd, a container).
 - The program ends when `main` returns, also with jobs waiting. End `main` with `jobs.wait()` or `http.serve`.
 
 ```

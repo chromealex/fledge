@@ -472,6 +472,8 @@ listed in the request's memory and freed with it (spec/memory.md).
 - A runtime error in a handler (index out of range, failed assert, int overflow, endless recursion) ends only
   that call. The server answers 500, writes the error as JSON to stderr with the request line, and goes on.
   The same for a job: the error is written, and an `every` job runs again at its next time.
+- A bad memory access (FDG1033, from C code) ends the whole program at once, with exit code 101: other answers could be
+  wrong after it. Run servers and programs with jobs under something that restarts them (systemd, launchd, a container).
 - `exit(code)` in a handler ends the whole program.
 - Calls over the network can fail and return `T!` (spec/errors.md): `let r = http.get(url)?`.
 - `parallel` inside a handler or a job uses the shared pool; the handler thread works on its own loop while it waits.

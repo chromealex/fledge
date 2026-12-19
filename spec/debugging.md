@@ -14,6 +14,12 @@ fledge run --trace prog.fdg        // also run --interpret, test, build and buil
 Without `--trace` compiled code keeps no calls and runs at full speed; with it each call costs a few
 instructions more. Debug builds (`-g`) keep them always. At most 1024 calls deep are kept.
 
+A bad memory access is FDG1033, with the address and, where calls are kept, the function that ran and the line of its
+last call. It comes from C code that the program calls (`extern fn`); in a program without any it is a bug in Fledge.
+It ends the process at once with exit code 101, also in handlers, jobs and tasks, as no memory can be trusted any more;
+nothing is cleaned up (on Windows, output that was not written yet is lost). `fledge test` prints its report up to that
+test, with `"not_run"`, the number of tests after it. A full stack is another error, FDG1009.
+
 ## Debug builds
 
 `fledge build -g FILE` builds through C without optimisation, for lldb and gdb:
