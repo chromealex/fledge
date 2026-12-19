@@ -60,15 +60,22 @@ static int fs_add(const char *s, size_t n) {
 
 static int fs_cmp(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
+// The next entry of d, or null at the end (errno 0) or for an error (errno).
+static struct dirent *fs_next(DIR *d) {
+    errno = 0;
+    return readdir(d);
+}
+
 // The names in dir, sorted, without . and ..; fdg_fs_text() gives them with '/' in between (no name has one).
 int64_t fdg_fs_list(const char *dir) {
     tn_cap_path(dir, 0);
     DIR *d = opendir(dir);
     if (!d) return fs_fail();
     char *local[64], **names = local;
+    int bad;
     size_t n = 0, cap = sizeof local / sizeof local[0];
     struct dirent *e;
-    while ((e = readdir(d))) {
+    while ((e = fs_next(d))) {
         if (e->d_name[0] == '.' &&
             (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
         if (n == cap) {
@@ -84,23 +91,24 @@ int64_t fdg_fs_list(const char *dir) {
         if (!name) goto list_oom;
         names[n++] = name;
     }
+    bad = errno; // part of a folder is not given as all of it
     closedir(d);
-    if (n) qsort(names, n, sizeof *names, fs_cmp); // names is null when the folder is empty
-    fs_len = 0;
-    fs_add("", 0);
-    for (size_t i = 0; i < n; i++) {
-        if (i) fs_add("/", 1);
-        fs_add(names[i], strlen(names[i]));
-        free(names[i]);
+    if (!bad) {
+        qsort(names, n, sizeof *names, fs_cmp);
+        fs_len = 0;
+        if (fs_add("", 0)) bad = ENOMEM;
+        for (size_t i = 0; i < n && !bad; i++)
+            if ((i && fs_add("/", 1)) || fs_add(names[i], strlen(names[i]))) bad = ENOMEM;
     }
-    if (names != local) free(names);
-    return (int64_t)n;
+    goto list_end;
 list_oom:
     closedir(d);
+    bad = ENOMEM;
+list_end:
     for (size_t i = 0; i < n; ++i) free(names[i]);
     if (names != local) free(names);
-    errno = ENOMEM;
-    return fs_fail();
+    errno = bad;
+    return bad ? fs_fail() : (int64_t)n;
 }
 
 // The paths of all files below dir, at any depth, sorted per folder; links are not followed. Each is
@@ -157,7 +165,7 @@ static int fs_walk(const char *dir, size_t dl, int top) {
     size_t n = 0, cap = sizeof local / sizeof local[0];
     size_t prefix = dl + (dl && dir[dl - 1] != '/');
     struct dirent *e;
-    while ((e = readdir(d))) {
+    while ((e = fs_next(d))) {
         if (e->d_name[0] == '.' &&
             (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
         if (n == cap) {
@@ -189,6 +197,13 @@ static int fs_walk(const char *dir, size_t dl, int top) {
         es[n].len = prefix + nl;
         es[n++].folder = folder;
     }
+    if (errno) { // part of a folder is not given as all of it
+        int bad = errno;
+        closedir(d);
+        if (es != local) free(es);
+        errno = bad;
+        return -1;
+    }
     closedir(d);
     d = NULL;
     if (n <= 16) {
@@ -208,7 +223,12 @@ static int fs_walk(const char *dir, size_t dl, int top) {
     }
     for (size_t i = 0; i < n; i++) {
         if (es[i].folder) {
-            if (fs_walk(es[i].name, es[i].len, 0) < 0) goto oom;
+            if (fs_walk(es[i].name, es[i].len, 0) < 0) { // errno says why
+                int bad = errno;
+                if (es != local) free(es);
+                errno = bad;
+                return -1;
+            }
             continue;
         }
         if (fs_count == fs_room) {

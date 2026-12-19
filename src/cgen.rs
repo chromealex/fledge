@@ -137,6 +137,19 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
     emit_with(p, runtime, std, one, None, false, None)
 }
 
+/// The top of a program in one file of C (`--emit-c`). People compile it with flags of their own: a * b + c must have
+/// two roundings there too, as with the -ffp-contract=off of our builds.
+const ONE_FILE: &str = "#define TN_ONE
+#if defined(__clang__)
+#pragma STDC FP_CONTRACT OFF
+#elif defined(__GNUC__)
+#pragma GCC optimize(\"fp-contract=off\") // gcc ignores the standard one
+#if defined(_WIN32) && !defined(__OPTIMIZE__)
+#define TN_NO_AVX2 // 32-byte values on a stack aligned to 16 crash (gcc bug 54412); our builds have UNALIGNED
+#endif
+#endif
+";
+
 /// The same, for a debug build when `dbg` is given.
 /// With `trace`, runtime errors list the calls that led to them.
 /// `lib`: a library for C hosts (src/export.rs): no `main`, and a unit with the exported functions.
@@ -175,7 +188,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     };
     let c = new_c();
     // the C of standard modules that units may inline, see inline.rs
-    let head = if one { c.front("#define TN_ONE\n", &format!("{runtime}\n{}", crate::inline::private(std))) } else { c.front("#define TN_UNIT\n", &format!("{runtime}\n{}", crate::inline::copies(p))) };
+    let head = if one { c.front(ONE_FILE, &format!("{runtime}\n{}", crate::inline::private(std))) } else { c.front("#define TN_UNIT\n", &format!("{runtime}\n{}", crate::inline::copies(p))) };
     let needs = Needs::new(&head);
     // the part before the program's own types, the same in every unit of the program: a precompiled header
     let shared_head = if one { 0 } else { head.start.len() };

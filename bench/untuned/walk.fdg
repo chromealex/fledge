@@ -1,0 +1,45 @@
+// walk FILE N: parses a JSON text of any shape N times and goes through it; prints how many objects, arrays, strings,
+// numbers, booleans and nulls it has and the bytes of all keys and strings.
+use json
+
+struct Sum {
+	n: [int]
+	bytes: long
+}
+
+fn walk(v: json.Value, s: Sum) {
+	match v {
+		json.Obj(m) => {
+			s.n[0]++
+			for k in keys(m) {
+				s.bytes += len(k)
+				walk(m[k], s)
+			}
+		}
+		json.Arr(a) => {
+			s.n[1]++
+			for x in a {
+				walk(x, s)
+			}
+		}
+		json.Str(t) => {
+			s.n[2]++
+			s.bytes += len(t)
+		}
+		json.Num(_) => s.n[3]++
+		json.Bool(_) => s.n[4]++
+		json.Null => s.n[5]++
+	}
+}
+
+fn main() {
+	let a = args()
+	let text = read_file(a[0])
+	var out = ""
+	for _ in 0..int(a[1]) {
+		let s = Sum { n: array(6, 0), bytes: 0 }
+		walk(json.parse(text)?, s)
+		out = join(map(s.n, x => str(x)), " ")+" "+str(s.bytes)
+	}
+	print(out)
+}

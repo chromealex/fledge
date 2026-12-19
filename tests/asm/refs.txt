@@ -1,0 +1,45 @@
+# Every function of std/ and src/ with assembly, intrinsics or vector types, and the function of ref.fdg that does the
+# same plainly. tests/asm_ref.sh fails when the sources have one that is not here, when the reference does not
+# exist, or when diff.fdg does not call it.
+# file  function  reference   (or)   file  function  exempt: why no plain version makes sense
+src/runtime.c tn_memmem_v memmem
+src/runtime.c tn_sets3_v sets3
+src/runtime.c tn_sets3_avx2 sets3
+src/runtime.c tn_shufti sets3
+src/runtime.c tn_has_avx2 exempt: asks the processor what it has; computes nothing
+src/runtime.c tn_pause exempt: a hint to the core that this thread waits; no result
+src/vm.c fvm_exec exempt: empty assembly that keeps the compiler from merging jumps
+src/vm_loop.h FVM_NAME exempt: the same, where the interpreter loop is a file of its own
+std/encoding.c en_base64_v base64
+std/encoding.c en_base64_avx2 base64
+std/encoding.c en_from_base64_v from_base64
+std/encoding.c en_from_base64_avx2 from_base64
+std/encoding.c en_in_avx2 from_base64
+std/encoding.c en_hex_v hex
+std/encoding.c en_hexdig_sse2 hex
+std/encoding.c en_from_hex_v from_hex
+std/encoding.c en_digits_v from_hex
+std/encoding.c en_digits_sse2 from_hex
+std/crypto.c cr_sha256_arm sha256
+std/crypto.c cr_sha256_x86 sha256
+std/lib/jpeg.c fdg_j_dct dct
+std/lib/jpeg.c fdg_j_t4 jpeg_block
+std/lib/jpeg.c fdg_j_block jpeg_block
+std/lib/png.c fdg_png_crc crc32
+vendor/stb/stb_image.h stbi__idct_simd idct
+vendor/stb/stb_image.h stbi__YCbCr_to_RGB_simd ycbcr
+vendor/stb/stb_image.h stbi__resample_row_hv_2_simd upsample
+vendor/stb/stb_image.h stbi__cpuid3 exempt: asks the processor what it has; computes nothing
+vendor/stb/stb_image.h stbi__sse2_available exempt: asks the processor what it has; computes nothing
+vendor/stb/stb_image_write.h fdg_png_subtract png_filter
+vendor/stb/stb_image_write.h fdg_png_average png_filter
+vendor/stb/stb_image_write.h fdg_png_paeth8 png_filter
+vendor/stb/stb_image_write.h fdg_png_abs16 png_filter
+vendor/stb/stb_image_write.h fdg_png_paeth16 png_filter
+vendor/stb/stb_image_write.h fdg_png_paeth png_filter
+vendor/stb/stb_image_write.h fdg_png_score png_cost
+std/objc.c fdg_objc_invoke exempt: passes the registers of a call on to objc_msgSend or a function value; computes nothing
+std/objc.c fdg_objc_msg_regs exempt: passes the registers of a call on to objc_msgSend or a function value; computes nothing
+std/objc.c fdg_objc_msg_mem exempt: passes the registers of a call on to objc_msgSend or a function value; computes nothing
+std/objc.c fdg_objc_msg_stret exempt: passes the registers of a call on to objc_msgSend or a function value; computes nothing
+vendor/miniaudio/miniaudio.h * exempt: third-party code as its author ships it, with scalar versions of its own; Fledge calls only its public functions
