@@ -12,6 +12,19 @@ Three cases:
   Zig build parts of their standard library. C, C++, Java, Kotlin and Rust keep no such cache: the two cases are the same.
 - **After a change of one line**: one more line in the program, which prints; caches and outputs of the last build are there.
 
+**Check only** looks for errors and makes no program; it starts like a new program.
+
+The commands, without paths (`bench/compile.py` has them in full):
+
+- Fledge: `fledge build --release`, debug `fledge build`, check `fledge check`.
+- C, C++: `clang -O3`, debug `-O0`, check `-fsyntax-only`.
+- Rust: `rustc -Copt-level=3 -Ccodegen-units=1` or `cargo build --release`; debug without these options; check `rustc --emit=metadata` or `cargo check`.
+- Zig: `zig build-exe -O ReleaseSafe` (Zig fast: `ReleaseFast`), debug `-O Debug`, check `-fno-emit-bin`.
+- Go: `go build`, debug `-gcflags='-N -l'`, check `go vet`, which looks for more than type errors.
+- Swift: `swiftc -O`, debug `-Onone`, check `-typecheck`.
+- C#: `dotnet publish` or `dotnet build` with `-c Release` (C# AOT: `PublishAot=true`), debug `-c Debug`, check `-p:ProduceOnlyReferenceAssembly=true`.
+- Java: `javac`, check `-XDshould-stop.ifNoError=FLOW`. Kotlin: `kotlinc`, which has no check-only mode.
+
 What a build includes:
 
 - Fledge: checking, C code, clang and the linker, in one command. `--release --native` for the parallel programs, like C and C++.
@@ -21,7 +34,6 @@ What a build includes:
   the build server. Each parallel project holds only the one program here.
 - Java and Kotlin have one kind of build, so their numbers are the same in the debug tables.
 - Zig: the parallel programs are built with ReleaseFast, so they stand under "Zig fast"; the debug build is the same for both.
-- Go: the debug build is `-gcflags='-N -l'`.
 
 Downloads are not counted. Every compiler has its own cache folders for the measurement. The languages take turns, and the
 output of every program is compared.

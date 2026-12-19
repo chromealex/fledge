@@ -1,0 +1,36 @@
+// As frame_replace.fdg, with the store in the loop itself.
+// rounds: 20000, grows: the called functions store into data of the round
+use json
+
+struct Item {
+	id: int
+	name: str
+	tags: [str]
+}
+
+struct Game {
+	items: [Item]
+	think: fn(Item, int) -> int
+}
+
+fn frame(g: Game, f: int) -> int {
+	let it = g.items[f%10]
+	let t = json.write(it)
+	if let back = json.read(Item, t) {
+		push(back.tags, "frame "+str(f))
+		return len(back.tags)+len(t)
+	}
+	return 0
+}
+
+fn main() {
+	let name = join(array(100, "0123456789"), "")
+	let items = map(range(0, 10), i => Item { id: i, name: name, tags: [] })
+	let g = Game { items: items, think: (x, f) => len(x.tags)+f%3 }
+	var t: long = 0
+	for f in 0..int(args()[0]) {
+		g.items[f%10].name = "item "+str(f)+name
+		t += frame(g, f)
+	}
+	assert t>0
+}

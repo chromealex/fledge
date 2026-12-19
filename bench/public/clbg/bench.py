@@ -97,7 +97,7 @@ def c_flags(make):
             keep += ["-Xclang", "-fopenmp", f"-I{BREW}/libomp/include"]
             libs += [f"-L{BREW}/libomp/lib", "-lomp"]
         elif w == "-IInclude":
-            keep.append("-I" + os.path.join(UP, "include"))
+            keep.append("-I" + os.path.join(HERE, "include"))
         elif w.startswith("-I/usr/include/apr"):
             keep.append(f"-I{BREW}/apr/libexec/include/apr-1")
         elif w.startswith("-l"):
@@ -306,8 +306,8 @@ def prepare(tasks):
         for col, mode in FLEDGE_COLS.items():
             exe = os.path.join(OUT, f"{task}.fledge-{mode}")
             flags = ["--release", "--native"] if mode == "release" else []
-            r = sh([FLEDGE, "build", *flags, os.path.join(HERE, "fdg", task + ".fdg"), "-o", exe])
-            if r.returncode:
+            r = None if builds.sealed(OUT) else sh([FLEDGE, "build", *flags, os.path.join(HERE, "fdg", task + ".fdg"), "-o", exe])
+            if r and r.returncode:
                 sys.exit(r.stdout.decode() + r.stderr.decode())
             c[col] = [exe]
         for col, mode in INTERP_FLEDGE.items():
@@ -318,7 +318,7 @@ def prepare(tasks):
                 continue
             src = os.path.join(PROGS, task, p["file"])
             out = os.path.join(OUT, f"{task}.{lang}-{p['id']}")
-            for b in build(task, lang, p["id"], src, out, p["make"]) or []:
+            for b in [] if builds.sealed(OUT) else build(task, lang, p["id"], src, out, p["make"]) or []:
                 r = sh(b, timeout=900)
                 if r.returncode:
                     sys.exit(f"{b}: {r.stderr.decode(errors='replace')[-800:]}")
@@ -441,8 +441,8 @@ def measure(tasks, runs, only=None):
                         break
                     n += 1
                     best = x if best is None else (min(best[0], x[0]), min(best[1], x[1]))
-                    if best[0] > 30.0:
-                        break  # a run this long is measured once (noted in the README)
+                    if best[0] > 30.0 or best[0] > 3.0 and n >= 3:
+                        break  # a run this long is measured once, or three times (noted in the README)
                 if best:
                     r[key][col] = {"s": round(best[0], 4), "mb": round(best[1] / 1024, 1), "runs": n}
                 print(task, key, col, best, flush=True)
