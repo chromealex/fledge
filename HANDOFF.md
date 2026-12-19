@@ -1,251 +1,161 @@
-# Fledge 1.0: handoff (19 Dec 2026, 11:40 MSK)
+# Fledge 1.0: handoff (19 Dec 2026, 23:45 MSK)
 
-The state of the 1.0 effort, for whoever picks it up: what's in main, what's running, the plan and dates, the
-owner's decisions, what waits on the owner, the rules, and how to resume. The detailed task list is
-`RELEASE-1.0.md`; the work queue and code assignments are `~/Projects/fledge-wt/QUEUE.md`.
+The state of the 1.0 effort, for whoever picks it up: what is in main, what is open and when it lands, the known limits,
+the owner's decisions, what waits on the owner, the rules, and how to resume. Older states of this file are in git.
 
-## Update, 19 Dec 11:40 MSK: everything goes into main (wins over anything below)
+- The plan: `release-1.0-rev2/` (RELEASE-1.0.md, ROADMAP-1.0.md, ACCEPTANCE.json). Where it contradicts this file, the
+  owner's decisions here win.
+- The work queue, with one line for each branch that waits: `~/Projects/fledge-wt/QUEUE.md` on the owner's Mac.
+- **Estimate for 1.0: 2 to 6 January.** The biggest risk is the memory work. Before the release: a freeze, 24 hours of
+  random tests without a finding on the final commit, final benchmarks, signing, a readiness report.
 
-The owner, 19 Dec 11:32 MSK: merge the branches into main and do everything in main. So:
+## Now: everything goes into main
 
-- **Landing:** every agent keeps its own worktree, and puts each finished step into main with
-  `~/Projects/fledge-wt/land`: one landing at a time, rebase or merge onto origin/main, build, `fast-tests` (tests/ok in
-  three modes and the quick shell tests, about 4 minutes), then a push, never forced. Nobody pushes to main another way.
-  Full runs on branches are over.
-- **After landing:** the hardening agent runs the whole tests/run.sh on main all the time, watches CI there and sends
-  each failure to whoever caused it. final-tuning watches main's speed. If main breaks, the repair comes before new work:
-  `/tmp/fledge-land/BROKEN` says what, `land --fix` lands the repair. `/tmp/fledge-land/log` lists the landings.
-- **Order:** merge batch 3 with the fix for small optional values in channels, the package checks, rev2
-  (claude/merge-rev2), and every other finished branch as it gets ready.
-- **Still only with the owner's written go-ahead:** tagging v1.0.0, publishing, signing for release, downloads.
-- **1.0 is expected on 28-31 Dec.** Before it: a 24 h fuzz without findings on the final commit, final benchmarks on a
-  quiet machine, a readiness report.
+The owner, 19 Dec 23:19 MSK: merge everything into main. Finished and tested branches land tonight and in the morning;
+tonight's measurements are put off until 20 Dec 09:00. Nothing lands that is known to give wrong results or to be worse
+than main, and main keeps building. Small branches go together in batch 4 and batch 5.
 
-Decisions since the last update (the owner, 19 Dec):
+## In main since the morning of 19 Dec
 
-- Compile errors in 1.0: a package that uses a capability it does not declare; a function that changes shared captured
-  data or globals handed to another thread, an HTTP handler or a job; an index that is always out of range.
-- D3D12 bindings are made from Microsoft's windows-bindgen 0.66.0 (MIT or Apache-2.0), not from the Windows SDK package.
-  The three WebGL/WebGPU IDL files stay, with their licence texts.
-- Rattle: the note under the README's token tables (its counts would equal Rust's) is all that 1.0 has. The Linux VM and
-  the table of mistakes found come after the release (see Deferred).
-- A warning for loops that read past the end of their array (`a[i+1]` in the last round) goes into 1.0. `main` stays as
-  it is: no rule that it must declare failure.
-- The agent skill (PR 1) is in main.
+`/tmp/fledge-land/log` on the Mac lists every landing (78 on this day). The main ones:
 
-Corrections: AIVERSE's shaders, counted on 19 Dec: 1,034 of 1,039 blocks use only features that exist (text search); 64 ported, 64 valid, 25 compared with the original
-on Metal. 62 of the ported blocks were drawn at random; 2 were chosen for texture tables, which came later, are EXPERIMENTAL
-and have not been run on D3D12. HLSL is checked with glslang only, and for one block (a ray query) not at all. The other 5
-blocks are left out by the owner. For 1.0 (the owner,
-19 Dec) a random sample of 60 ports is the proof, about ten of them compared with the originals; the rest comes when AIVERSE
-moves to Fledge, after 1.0.
-The older list of gaps (18 Dec, about 847 of 1,040): Missing: automatic mip level,
-arrays in uniform and storage structs, fragment depth, gradients and bias, texture tables, pointers in buffers, GPU-encoded
-draws. They are being added (claude/shaders-aiverse). Published GPU times and token counts of the real shaders come from
-older ports and are being measured again.
+- Merge batch 3 (21 branches) and rev2, the owner's second line of work; `internal/` folders; `for r in q` streaming loops.
+- Compile errors: a package that uses a capability it does not declare (FDG0028), changeable data shared with another
+  thread (FDG0012), an index that is always out of range (FDG0030). Values with C pointers stay on their thread.
+- Texts: two repairs for texts that were lost in loops (small files, `+=`), and repairs for faults that random tests found.
+- `parallel for`, first step: what a part stores through its own item stays (6c2629e3). It is not the complete rule.
+- AIVERSE shaders and texture tables (experimental); Metal tests on Intel and Apple Macs; bindings from windows-bindgen.
+- Windows: zip works, file names in any letters, paths over 260 characters.
+- Builds with GCC 11, clang 14 and glibc 2.34; clear time limits and SKIP lines in tests; CI in parts.
+- The website with docs, playground and all benchmark tables: https://chromealex.github.io/fledge/
 
-## Update, 19 Dec 10:20 MSK (older)
+## Open for 1.0
 
-- All agents stopped on 18 Dec in the evening on a usage limit and were resumed on 19 Dec at 10:05, so the ETAs below
-  are about 16 hours out of date. The 22 Dec target is off; a new date follows once batch 3 is in main and the fuzz
-  findings are triaged.
-- **Plan:** release-1.0-rev2/ (RELEASE-1.0.md and ROADMAP-1.0.md) is the plan for 1.0. Where it contradicts an older
-  document, the owner's decisions in this file win.
-- **rev2** (origin/rev2, the owner's second line of work, about 335 commits) is merged into main after merge batch 3
-  and a full test run, by `claude/merge-rev2` only. Its HANDOFF-PERF notes say that tests and measurements were
-  deferred, so no losing row counts as closed until it is measured. The review goes into bench/REV2-REVIEW.md.
-- **Streaming loops:** the owner chose `for r in q { ... }` over any value whose module has `next(q) -> T?`
-  (claude/win-data).
-- **Fuzzing:** campaign camp9 found 10 cases (4 in programs, 6 in the language server); being triaged.
-- **CI on main:** Linux passes; macOS fails tests/debug.sh; the Windows job was cancelled (claude/ci-main2).
-- **Correction:** the cause of the FSR EASU loss is not known. Inlining helpers did not fix it (4K: 0.727 vs 0.632 ms).
-
-### Who owns what, once rev2 is in main
-
-The owner handed the rev2 work to this team on 19 Dec (07:05 UTC). Nobody pushes to a module they don't own; changes
-go through main. csv, json, zip and fs are tuned again only after rev2 is merged, on top of its versions.
-
-| owner | modules |
+| What | When |
 |---|---|
-| win-data | csv, fs, sqlite, postgres, collections, regex, log, time, cli, http, mail, websocket, llm, jobs, process; `for r in q` |
-| win-crypto | json, zip, crypto, encoding, config, unicode, random |
-| win-media | image (with vendor/stb), audio, window, terminal |
-| win-core | program size, runtime start-up variants, generics, threads, math, vector, points, C calls |
-| memory-footprint | memory model in src/own.rs and src/runtime.c, string representation |
-| final-tuning | main tables, shader tables |
-| script-embedding | src/embed.rs, the embedding API and its limits |
-| merge-rev2, then to be assigned | package integrity checks (src/pkg.rs), profiler, release evidence tools |
-| hardening | tools/difffuzz and fixes for what it finds, in any module |
+| Batch 4: csv and fs streams, `q.err` becomes `csv.err(q)`, hot reload, sound, profiler, package checks and more | night to 20 Dec |
+| Batch 5: stability pages, log saving in CI, steady clock for benchmarks, write errors and more | night to 20 Dec |
+| Branch claude/project-thread-rr80bp (what the AIVERSE ports needed) | reviewed parts tonight, read-only globals next |
+| SQLite with several tasks; a repair in the runtime for errors in tasks; crypto with clang 14 on ARM Linux | night to 20 Dec |
+| All systems in CI, long `else if` chains and playground limits, smaller and faster builds, Objective-C callbacks | 20 Dec |
+| Speed measurements, README with the compile time chart | 20 Dec |
+| Own deflate: in or out, after its measurement | 20 Dec, evening |
+| PNG writer: the second and last measurement decides; if it fails, after 1.0 | 20 Dec, evening |
+| HTTP: an early answer (408, 413) reaches a client that is still sending | 20 Dec |
+| Third trial run of the release (release.yml by hand, makes no release) | after the Linux and Windows repairs |
+| Complete sharing check, then the memory growth of the `parallel for` repair | 21 Dec |
+| Memory: new values that calls give back (first step) | 21 Dec |
+| Memory: functions that store into the data of their parameters (second step) | 22 or 23 Dec |
+| Memory: loops that call function values, replacing inside a called function, the rest | until 28 Dec, new dates after the second step |
+| `array(n, x)`: each place gets its own value | 22 Dec |
+| `checked` / `unchecked` | 22 Dec |
+| Handles in servers that run for long | 22 Dec |
+| `postgres` frees its pools | before the freeze |
+| Objects kept by Objective-C callbacks | 23 Dec, else 1.1 |
+| Intel Mac: texture tables fail on CI's virtual GPU; one part of the tests fails and hangs, the test is not known yet | before the freeze |
+| `std` moves to internal/, then the freeze, 24 h of random tests, bench/final.sh, evidence, signing | after all of the above |
 
-src/check.rs, src/cgen.rs, src/clif.rs, src/runtime.c and src/lsp.rs are shared: small separate commits, through main.
+The second trial release (19 Dec) failed on both Linux systems. Causes: crypto with clang 14 on ARM (repaired, not yet in
+main), hot reload reading a half-written file (repaired in batch 4), and Ubuntu 22.04's zlib 1.2.11, which crashes while
+our test makes its data (no fault of Fledge). The finished Windows archive is being tested for the first time.
 
-## Main
+## Known limits of 1.0
 
-`main` at the commit that adds this file. The last code merges:
+- Memory in frames that the system calls (iOS, MTKView): lists, maps and texts replaced there live until the program
+  ends. The way around is `pop`. First memory item of 1.1.
+- A loop that stores a value in a second place and replaces it later may grow. Loops under `--interpret` need not be flat.
+- An object of a user's own C library stays in one task (FDG0012); other tasks talk to it through a channel.
+- Until the complete sharing check is in main: inside `parallel for`, store only directly through the loop's own item.
+- Release builds of chains with thousands of links take seconds. The playground will allow 85 `else if`, 50 links in other
+  chains and 50 levels of nesting.
+- Shaders: no pointers in GPU buffers, no Metal-only draw encoding, no helper functions that take buffers.
+- Only the macOS binaries are signed.
 
-| commit | what |
-|---|---|
-| c9d67d9 | merge batch 2: tokens-2 syntax, packages + registry, permissions, globals and conditional compilation, contracts, reflect + prop tests, Vulkan module, debugger (build -g, DAP), freeing replaced values in long-lived data, Windows networking and LSP, installers and release workflow, CI fixes (explain, snapshot, CRLF, postgres), fs.write/fs.append. Full `tests/run.sh` passed. |
-| bccb8e2 | tn_par_for empty-range fix |
-| 4dea278 | FDG0017, FDG1022 entries, `hot` topic, on top of: editor, aiverse-gap, spec-freeze, docs-from, snapshot, explain, wasm, hot-reload, bench-zero |
-| 2cfd6bd, 5c666ad | RELEASE-1.0.md: site, compatibility, reproducible benchmarks, macOS signing; then every table, memory, size, full Metal and AIVERSE shaders back in 1.0 |
+## Stable and experimental
 
-Main's CI was red on explain/snapshot/lsp (Windows); the ci-main and lsp-windows fixes are in c9d67d9. Check the
-first CI run on c9d67d9 or later before trusting it.
+`spec/stability.md` is the list (the owner agreed on 19 Dec; the page came with batch 5). Stable: the core of the language,
+errors, functions, strings, numbers, generics, values, globals, the tools and most standard modules. Threads (`parallel`,
+`spawn`, channels, `mutex`, `atomic`) are stable only if the complete sharing check is in main before the freeze;
+otherwise experimental until 1.1. Experimental: `freeze`, rings, atomic arrays, job graphs, value structs, interfaces,
+contracts, the C interface, packages and permissions, conditional code, shaders, `checked`/`unchecked`, and the modules
+marked so in the list.
+`tests/stability.py` keeps the marks of the pages the same. When threads become stable: set the row `concurrency` to stable,
+take out its row of what may change, the mark in spec/concurrency.md and "(*experimental*)" in README.md.
 
-## Merge batch 3 (running)
+## The owner's decisions of 19 Dec
 
-Branch `claude/merge-batch3`, worktree `/Volumes/KINGSTON/fledge-wt/merge-batch3`, from c9d67d9. Order:
-hardening → mutable-value-structs → interfaces → compiler-scale → final-tuning (6873cb8) → c-export (98c8168) →
-shaders-gles → shaders-real → js-interop → mobile-web (rename its src/bind.rs to src/bind_c.rs) → com-interop →
-objc-interop → vk-window → embed-limits + script-embedding → ecs-concurrency (bf1b101) → bench-langs,
-bench-public, bench-parallel, shaders-slang (7c6c704). **memory-footprint is excluded** (it conflicts with main's
-long-lived memory; its owner is merging main first). ETA ~3–4 h from 16:45 MSK. When it reports: check that
-origin/main is an ancestor, check that the full run passed on the head (or only docs changed after), then
-fast-forward main (`git push origin origin/claude/merge-batch3:refs/heads/main`) and push the same to
-`claude/project-thread-40oem9`.
+- `array(n, x)`: what is written new inside is made for each place; a name inside stays shared; a bare `array(2, row)` is a
+  compile error that shows both ways.
+- `checked`/`unchecked`: all of it in 1.0. Memory in frames that the system calls: 1.1.
+- The goal for agents: no mistakes at all.
+- Token goal: fewer than any language. First place in every benchmark table, honest wins only; a tie within 3% counts;
+  rows that can't be won get a note with numbers. Memory below C and Rust.
+- README has only the two summary charts (compiled, interpreted) with CPU, GPU, memory, tokens and compile time;
+  everything else is on the bench page.
+- The four ideas taken from Rattle are in 1.0. Rattle itself in a Linux VM: after the release (`bench/rattle/vm/vm.sh`;
+  keep /Volumes/KINGSTON/fledge-build/rattle).
+- Compile errors for undeclared capabilities, shared changeable data and indexes always out of range; a warning for loops
+  that read past the end.
+- `@fma` is not in 1.0; rounding stays exact. Loop regrouping for matrix products is in 1.0.
+- Privacy works through `internal/` folders as in Go; a leading `_` means nothing.
+- PNG writing: adaptive compression. The AIVERSE demo and the AI benchmark: 1.x.
+- The live registry (fledge-index) changes only with a new yes of the owner.
+- From 18 Dec and still valid: value structs and interfaces as recommended, `fs.write`/`fs.append`, no memory caps or
+  watchdogs, tag only after the random tests, AIVERSE moves to Fledge after 1.0.
 
-## Agents running (each on its own branch `claude/<name>`)
+## Plan for 1.1
 
-Worktrees are in `~/Projects/fledge-wt/<name>` (older ones) or `/Volumes/KINGSTON/fledge-wt/<name>` (new ones).
+1. Memory in frames that the system calls, then what is left of the memory steps.
+2. A compiler written in Fledge. Nothing starts before 1.0. First a part that compiles itself (2 to 4 days), then the front
+   end and the C backend (6 to 12 days); these are guesses. Figures and a trial port: claude/selfhost-probe (don't merge it).
+3. Fixed-point numbers as types of a standard module (Q16.16 and Q32.32, the same results on every platform).
+4. String interning where it pays: identifiers in the compiler, equal literals, JSON keys, CSV headers. Measure each.
+5. A mark that a C library may be used from several threads.
+6. Plugins and vtables.
+7. Task cancellation, a stable C interface, the rest of contract invariants, shader helpers that take buffers,
+   `fill(rows[i])` in parallel, texts that grow in struct fields.
+   Invariants are then checked at every change of a struct; that needs a pass after type checking (spec/contracts.md says
+   what 1.0 checks).
+8. In the JIT, no overflow check on an index `i*n+j` where n*n fits in an int and i and j are below n. Not built. At most
+   about -50% cycles for matmul32 in `fledge run`, next to nothing in release builds. It removes a safety check, so it
+   needs a fuzzer of its own (QUEUE.md, 19 Dec).
 
-| name | what | status / ETA |
-|---|---|---|
-| merge-batch3 | batch 3 above | ~3–4 h |
-| hardening | 24h differential fuzz (`tools/difffuzz`), 11 bugs fixed so far (4845ef9) | campaign camp9 runs until ~11:30 MSK 19 Dec; open: JIT SIGILL ~1/16 on endless recursion in `parallel` |
-| final-tuning | speed rows of the main tables + shaders; dyld start-up fix | rows 1–4 ~6–8 h, 5–7 another 6–8 h |
-| win-core | memory + size of the main tables, generics, threads, flagship, math/vector/points/c; base runtime size; std JIT compile cache; bench/jobs ring + hist | plan pending |
-| win-media | image, audio, window, terminal (44 rows) | first results ~2–3 h |
-| win-crypto | json, zip, crypto, encoding, zip, json, config, unicode, random (82 rows); HW SHA-256 | ~3 h for crypto |
-| win-data | csv, fs, sqlite, postgres, csv, collections, regex, log, time, cli, http, mail, websocket, llm, jobs, process, fs (121 rows); streaming APIs approved: sqlite/postgres query+next+stop, regex scan+next+count, fs.lines, csv refill in C | first memory rows ~4–6 h |
-| memory-footprint | runtime-wide memory: merging main and unifying its keep calls with main's Keep::drops (keep fix 48be1fc for the config leak), then zero-copy string views, RSS floor ~1.3 MB, interpreter memory | merge ~2–3 h |
-| metal-full | ObjC on x86-64 (Rosetta + macos-13 CI), automatic ownership (`objc.id`, experimental), fast selectors | ~5–6 h |
-| objc-interop | per-call-site selector cache (7.2 ns → ≤ 2.5 ns) | running |
-| shaders-aiverse | AIVERSE shaders 980 → 1040: f16 (45), ray query (14), mesh (1) | ~10–12 h |
-| shaders-real | EASU inline fix + bloom texel offsets done (b5fd8ce); waiting for its bench (pid 46803) to update tables | bench queued |
-| shaders-slang | Slang/rust-gpu columns done (7c6c704); 10 real shaders' timings queued | bench queued |
-| bench-langs, bench-parallel, bench-public | language/parallel/public tables; waiting for bench turns | bench queued |
-| site | GitHub Pages: /docs (generated, search), /play (wasm interpreter, client-only), landing; enables Pages | ~4–5 h |
-| release-extras | COMPATIBILITY.md, bench/reproduce.sh, tools/sign_macos.sh (dry-run only) | ~2–3 h |
-| script-embedding | Lua replacement; hang fixed; full run in progress | push when it passes |
-| shader-speed, js-interop, interfaces, compiler-scale, c-export, com-interop, ecs-concurrency, mutable-value-structs | done, in batch 3; some have bench follow-ups queued | — |
+## AIVERSE ports
 
-Each agent reports back; the coordinator relays stage reports to the owner.
-
-## Machine
-
-- Shared helpers in `~/Projects/fledge-wt/`: `job` (12 slots; `job --bench` runs alone), `RULES.md`,
-  `AGENT-BRIEF.md`, `WIN-BRIEF.md` (rules for the win-every-table work), `QUEUE.md`.
-- Job state: `/tmp/fledge-jobs` (`slot.N`, `bench/`, `bwait.*`, `lastbench`). Benches drain: once one has waited
-  10 min since the last bench ended, new jobs stop starting until it runs (`JOB_DRAIN`, default 600 s). About one
-  bench per 15–20 min; ~20 queued.
-- Build targets: `/Volumes/KINGSTON/fledge-build/<worktree>/target` (symlinked). All new worktrees and builds go
-  on KINGSTON. Free space: KINGSTON ~25 GB, internal ~32 GB. Remove the worktree and build dir of a branch once it
-  is merged and pushed.
-- Fuzz campaign: in `~/Projects/fledge-wt/hardening`, `bash tools/difffuzz/campaign.sh 20 target/camp9`
-  (20 hours, output in target/camp9). It pauses while benches run. `br`/`ba` processes are its release and ASan
-  builds; their huge "memory" in Activity Monitor is reserved address space (~390 GB, ASan ~20 TB), not use.
-- Logs and scratch: `/private/tmp/claude-501/s/418310965371/scratchpad/<agent>/`.
-
-## Plan and dates (MSK)
-
-- Tonight: batch 3 into main; AIVERSE shaders; full Metal; memory-footprint merged; first table wins; benches
-  overnight.
-- 19 Dec ~11:30: fuzz campaign ends, triage.
-- 20–21 Dec: memory rows (streaming, views, RSS floor), size rows (runtime trim), remaining speed rows.
-- 21–22 Dec: all tables re-measured on a quiet machine, final LOSSES.md with "can't win" notes, release
-  workflow, draft release, macOS sign + notarize, readiness report.
-- **1.0 target: 22 Dec (±1 day).** Tag and publish only after the owner's written go-ahead.
-
-## The owner's decisions (18 Dec)
-
-- Everything goes into main after the full test run; release 1.0 after the full 24h fuzz; tag after fuzzing.
-- 1.0 includes: AIVERSE blockers (C API, debugger, script embedding, ECS), Vulkan to a window, interfaces, value
-  structs, memory, multithreaded benchmarks, Slang/rust-gpu in the shader comparison, iOS/Android/Web, D3D12,
-  Metal; site + playground on GitHub Pages; compatibility policy; reproducible benchmarks; macOS signing only.
-- 13:43 UTC: first place in every table, memory below C/Rust, size, full Metal, all AIVERSE shaders are 1.0, so the
-  19 Dec release is off. Honest wins only; a tie within tolerance counts; rows that can't be won honestly get a
-  note with numbers.
-- Value structs: all 5 recommendations (`value struct`, copy on assignment, FDG0007/FDG2004, loop variable
-  error, flat fields FDG0022). Interfaces: all 5 (explicit impl, closed set, f(x) calls, operator overloading,
-  bounds).
-- FMA: no flag in 1.0 (the owner, 19 Dec; this replaces the opt-in decision of 18 Dec). Rounding stays exact. The code
-  stays on claude/fma.
-- Privacy works through `internal/` folders, as in Go (the owner, 19 Dec): a leading `_` means nothing, since `_field`
-  can cost 2 tokens where `field` costs 1; code under internal/ is visible only inside its module or package. Built in
-  claude/merge-rev2. The compatibility promise covers public, documented names, never internal/.
-- Loop regrouping (unroll-and-jam, exact rounding, a general pass) is in 1.0 (the owner, 19 Dec): claude/loop-blocking.
-- PNG writing: adaptive compression, stronger for patterned images if it costs little time (the owner, 19 Dec).
-- fs.write/fs.append naming. No memory caps or watchdogs.
-- Deferred (the owner, 19 Dec): a stable C ABI (experimental in 1.0) and task cancellation to 1.1; the AIVERSE demo and
-  the AI benchmark to 1.x. The losing table rows stay in 1.0. Estimate on 19 Dec, before this cut: 1.0 on 28-31 Dec.
-- Deferred until after the release (the owner, 19 Dec): Rattle in a Linux VM under Rosetta, for tokens, lines and
-  mistakes found, never times. Everything is ready: `bench/rattle/vm/vm.sh`; the downloaded files stay in
-  /Volumes/KINGSTON/fledge-build/rattle (don't delete them).
-- Planned for 1.1 (the owner, 19 Dec): a compiler written in Fledge. Nothing starts before 1.0; all agents stay on 1.0.
-  Open: whether 1.1 needs all of it or the front end and the C backend first (decide after 1.0). Plan and figures (days are guesses, the rest is in experiments/selfhost/REPORT.md on claude/selfhost-probe,
-  which also has a trial port of the lexer and the expression parser; don't merge that branch):
-  - First a subset that compiles itself (6-9k Rust lines, 2-4 days, 2-3 agents), built so that it grows into the next step:
-    lexer, parser and tree whole, "not supported yet" instead of shortcuts, output compared with the Rust compiler.
-  - Then the front end and the C backend (24-31k lines, 6-12 days). JIT, VM and language server still need the Rust front
-    end, so each language change is made twice until they move too. Everything: about 50k lines plus a JIT, 14-28 days.
-  - Trial: same results as Rust on all 462 .fdg files; lexer 18 ms against 25 (busy machine). Release builds would hardly
-    change; `check` could take 1.5-2.5 times as long unless the checker is designed to run on all cores.
-  - In the way: no nested patterns or conditions in `match`, no `T?!E`, no struct map keys, `starts_with` without an offset,
-    module tables not readable inside `parallel`.
-  - For 1.0 stay the two faults it found: the panic on an unclosed `${` in a backtick string, and a loop round that is not
-    freed when a helper fills a struct made in it (841 MB against 21).
-- What is stable and what is experimental in 1.0 (the owner, 19 Dec) is one list, spec/stability.md; tests/stability.py keeps
-  the marks of the pages the same. Threads are experimental until the complete check of shared data is in main. If it gets there
-  before the freeze they become stable: set the row `concurrency` to stable, take out its row of what may change (with "the goal is") and the mark
-  in spec/concurrency.md (the test names them), and "(*experimental*)" in README.md. Otherwise they become stable in 1.1.
-- Deferred to 1.1: plugins / vtables (1.0 keeps interface layout opaque). AIVERSE porting: after 1.0.
-- Deferred to 1.1 (the owner, 19 Dec): a mark that a C library may be used from several threads. In 1.0 a value that holds
-  an object of a user's own C library stays in one task (otherwise a compile error, FDG0012); the others talk to that task
-  through a channel. The mark must be able to come later without breaking programs.
-- Deferred to 1.1 (19 Dec): invariants checked at every change of a struct: in locals, globals, structs, arrays and maps,
-  and after name resolution. It needs a pass after type checking, with its cost measured. What 1.0 checks: spec/contracts.md.
-- Deferred to 1.1 (19 Dec): in the JIT, no overflow check on a 2-D index `i*n+j` where n*n fits in an int and i and j are
-  below n. Not built. The most it can give, measured with all overflow checks of the program off: matmul32 in `fledge run`
-  about -50% cycles, a minimal program 2.12 to 1.07 Gcycles. Release builds and most other programs gain nothing. It removes
-  a safety check, so it needs a fuzzer of its own (notes in QUEUE.md of 19 Dec).
-- Deferred to 1.1 (the owner, 19 Dec): string interning, only where it pays, not for all texts of the language. To try:
-  identifiers and module keys in the compiler, equal literals stored once, JSON keys and CSV headers while parsing.
-  Measure each on its own after 1.0 (time and memory) and keep only those with a visible gain.
-- Deferred to 1.1, with the AIVERSE move (the owner, 19 Dec): fixed-point numbers as types of a standard module, built on
-  value structs and operators, not as a new primitive. Q16.16 and Q32.32; literals such as `1.5fx`, converted at compile time
-  without going through a float; sqrt, sin and atan2 with the same result on every platform (lockstep, replays); mixing with
-  floats without an explicit conversion is a compile error. Which operations: decide from what AIVERSE really needs.
-- AIVERSE shaders (the owner, 19 Dec): texture tables in 1.0 as experimental; no pointers in GPU buffers and no Metal-only
-  draw encoding. The five places that use them are listed with their rewrites in experiments/aiverse/README.md.
-- Not doing: hand-written curve25519 for the Ed25519 row; third-party decoders without the owner's yes.
+- Methods of the engine, about 2,300 lines: the output is the same as that of the C++ originals on random input, in every
+  mode. Nine mistakes by agents, none of which compiled and gave a wrong result; the second batch (about 875 lines) had no
+  compile errors. One compiler fault found: two exported types of one name; its repair is on the branch above.
+- Shaders: 1,034 of 1,039 blocks use only features Fledge has, 5 are left out by decision. 64 are ported and valid, 25
+  compared with the originals on Metal.
+- The engine's repository is read-only, and its code never goes into this repository.
 
 ## Waiting on the owner
 
-1. `xcrun notarytool store-credentials fledge-notary --apple-id <Apple ID> --team-id 2CGDESX4ZX` on this Mac
-   (app-specific password; never in chat). Without it macOS binaries are signed but not notarized.
-2. D3D12: whether WARP in CI is enough, or a Windows PC with a GPU is available; phones: whether emulators are enough.
-3. The `objc.id` name (metal-full) and other experimental additions listed in agents' reports (`@export`,
-   `link "x.js"`, `@c struct`, `--prefix`, `--asan`, freeze/atomics/ring/job graph).
+1. On the Mac: `xcrun notarytool store-credentials fledge-notary --apple-id <Apple ID> --team-id 2CGDESX4ZX` (an
+   app-specific password, never in chat). Without it macOS binaries are signed but not notarized.
+2. Whether WARP and phone emulators are enough, or a Windows PC with a GPU is available.
+3. Our own ChaCha20 (default: no), and an update of the checks in fledge-index.
 4. The written go-ahead to tag v1.0.0 and publish, after the readiness report.
 
-## Standing rules
+## Rules
 
-- Into main only with `fledge-wt/land`; never force-push main. No PR unless asked.
+- Into main only with `~/Projects/fledge-wt/land`; never force-push main. No PR unless asked.
 - Destructive or irreversible steps, downloads, tagging and publishing need the owner's explicit yes.
-- AIVERSE repo is read-only. Leave Bunker Wars (`/tmp/bw-*`, `~/Projects/bunker-wars`), npm/gradle/nuget caches,
-  simulators and the owner's other processes alone.
-- Tests run with `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL` unset; never call real LLM providers.
-- Never git stash. No model identifiers in commits. Commit trailers:
-  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` and the Claude-Session line.
-- Error codes: next free runtime code FDG1033; record new ones in QUEUE.md.
+- The repository is public: details of security faults stay out of commits, tests and messages until the repair is in main.
+- Builds and worktrees go to /Volumes/KINGSTON. Leave Bunker Wars, the caches of npm, gradle and nuget, the simulators and
+  the owner's other programs alone.
+- Tests run with `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL` unset; never call a real LLM provider.
+- Never git stash. No model identifiers in commits. Corpora kept back for testing stay closed to tuning.
+- Signing: never export the key or print secrets; nothing is signed or sent to Apple before release day.
 
 ## Resuming
 
-- To restart an agent: give it `AGENT-BRIEF.md`, `RULES.md` (and `WIN-BRIEF.md` for table work), its worktree and
-  branch from the table above, and the last state from its branch log and QUEUE.md.
-- A full test run: `job bash tests/run.sh` in a worktree (with the two env vars unset).
-- A bench: `job --bench python3 bench/<table>/bench.py 5 --min`, then `bench/readme.py`, `bench/marks.py`,
-  `bench/charts.py`, `bench/losses.py > bench/LOSSES.md`.
-- Release: see RELEASE-1.0.md "Release itself" (release.yml builds the draft; macOS archives are re-signed and
-  notarized on this Mac with tools/sign_macos.sh and uploaded with `gh release upload --clobber`).
+- `RULES.md` and `AGENT-BRIEF.md` in `~/Projects/fledge-wt/` are for every agent, `WIN-BRIEF.md` for work on the tables.
+  Worktrees: `git worktree list`; the state of a branch is in its log and in QUEUE.md.
+- `land` puts a branch into main: merge, build, fast tests, push. `land-order` there is the order of the queue.
+- `job CMD` runs something heavy in a slot, `job --bench CMD` a measurement alone. All tests: `job bash tests/run.sh`.
+- Final benchmarks: `bench/final.sh`, 8 to 9 hours, from a commit with the steady clock, 20 GB free on KINGSTON.
+- Final random tests: `python3 tools/difffuzz/final.py prepare --commit HASH`, then
+  `caffeinate -is python3 tools/difffuzz/final.py run`.
+- Release: RELEASE-1.0.md, "Release itself". release.yml makes a draft; macOS archives are signed and notarized on the Mac
+  with tools/sign_macos.sh.
