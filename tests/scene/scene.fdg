@@ -1,0 +1,276 @@
+// The test scene (tests/scene.sh): its meshes, textures, camera, light and draws, as plain data for the host
+// program of each graphics API. All of it is computed here; nothing is loaded.
+
+const WIDTH = 640
+const HEIGHT = 360
+const SHADOW = 1024
+const TEXTURE = 256
+// floats of a vertex: position, normal, uv
+const VERTEX = 8
+// bytes from one Object to the next: the alignment of a uniform buffer offset that every API takes
+const OBJECT = 256
+
+// the color behind everything, before tone mapping
+fn sky() -> [f64] {
+	return [0.35, 0.55, 0.85]
+}
+
+struct Draw {
+	// indices
+	first: int
+	count: int
+	instances: int
+	texture: int
+}
+
+struct Scene {
+	vertices: [f32]
+	indices: [u16]
+	// uniform buffers, as floats: Frame, the Objects (OBJECT bytes apart, one per draw), the vec4 of post_fs
+	frame: [f32]
+	objects: [f32]
+	post: [f32]
+	// RGBA8, level by level from the largest
+	textures: [[[u8]]]
+	// object k belongs to draw k; the last `glass` draws are transparent: blended, no depth written, no shadow
+	draws: [Draw]
+	glass: int
+	// what a host must do; false in the variants that break the scene on purpose
+	shadows: bool
+	blend: bool
+	depth_test: bool
+}
+
+fn variants() -> [str] {
+	return ["scene", "noshadow", "noblend", "nodepth", "nomips", "oneinstance", "notone"]
+}
+
+fn put(to: [f32], v: vec4) {
+	push(to, v.x)
+	push(to, v.y)
+	push(to, v.z)
+	push(to, v.w)
+}
+
+// column by column, as the shaders read it
+fn put_mat(to: [f32], m: mat4) {
+	for c in 0..4 {
+		put(to, m[c])
+	}
+}
+
+// right-handed view space, depth 0 (near) to 1 (far), y up
+fn look_at(eye: vec3, at: vec3) -> mat4 {
+	let f = normalize(at-eye)
+	let s = normalize(cross(f, vec3(0.0, 1.0, 0.0)))
+	let u = cross(s, f)
+	return mat4(vec4(s.x, u.x, -f.x, 0.0), vec4(s.y, u.y, -f.y, 0.0), vec4(s.z, u.z, -f.z, 0.0), vec4(-dot(s, eye), -dot(u, eye), dot(f, eye), 1.0))
+}
+
+fn perspective(tan_half: f32, aspect: f32, near: f32, far: f32) -> mat4 {
+	let k = far/(near-far)
+	return mat4(vec4(1.0/(tan_half*aspect), 0.0, 0.0, 0.0), vec4(0.0, 1.0/tan_half, 0.0, 0.0), vec4(0.0, 0.0, k, -1.0), vec4(0.0, 0.0, near*k, 0.0))
+}
+
+fn orthographic(half: f32, near: f32, far: f32) -> mat4 {
+	let k = 1.0/(near-far)
+	return mat4(vec4(1.0/half, 0.0, 0.0, 0.0), vec4(0.0, 1.0/half, 0.0, 0.0), vec4(0.0, 0.0, k, 0.0), vec4(0.0, 0.0, near*k, 1.0))
+}
+
+fn eye() -> vec3 {
+	return vec3(0.0, 3.4, 10.0)
+}
+
+fn camera() -> mat4 {
+	return perspective(0.42, f32(WIDTH)/f32(HEIGHT), 0.5, 80.0)*look_at(eye(), vec3(0.0, 1.1, 0.0))
+}
+
+// towards the light
+fn light() -> vec3 {
+	return normalize(vec3(-1.0, 1.0, 0.25))
+}
+
+// scale, then a turn around y, then a move
+fn place(at: vec3, scale: vec3, turn: f32) -> mat4 {
+	let c = cos(turn)
+	let s = sin(turn)
+	return mat4(vec4(c*scale.x, 0.0, -s*scale.x, 0.0), vec4(0.0, scale.y, 0.0, 0.0), vec4(s*scale.z, 0.0, c*scale.z, 0.0), vec4(at.x, at.y, at.z, 1.0))
+}
+
+fn vertex(to: [f32], p: vec3, n: vec3, u: f32, v: f32) {
+	put(to, vec4(p.x, p.y, p.z, n.x))
+	put(to, vec4(n.y, n.z, u, v))
+}
+
+// a square of side 2 around a center, with the uv from 0 to `uv`
+fn quad(vs: [f32], is: [u16], center: vec3, a: vec3, b: vec3, uv: f32) {
+	let first = len(vs)/VERTEX
+	let n = cross(a, b)
+	vertex(vs, center-a-b, n, 0.0, uv)
+	vertex(vs, center+a-b, n, uv, uv)
+	vertex(vs, center+a+b, n, uv, 0.0)
+	vertex(vs, center-a+b, n, 0.0, 0.0)
+	for k in [0, 1, 2, 0, 2, 3] {
+		push(is, first+k)
+	}
+}
+
+// from -1 to 1 on each axis
+fn cube(vs: [f32], is: [u16]) {
+	let x = vec3(1.0, 0.0, 0.0)
+	let y = vec3(0.0, 1.0, 0.0)
+	let z = vec3(0.0, 0.0, 1.0)
+	quad(vs, is, z, x, y, 1.0)
+	quad(vs, is, -z, -x, y, 1.0)
+	quad(vs, is, x, -z, y, 1.0)
+	quad(vs, is, -x, z, y, 1.0)
+	quad(vs, is, y, x, -z, 1.0)
+	quad(vs, is, -y, x, z, 1.0)
+}
+
+// radius 1
+fn sphere(vs: [f32], is: [u16], around: int, rows: int) {
+	let first = len(vs)/VERTEX
+	for r in 0..rows+1 {
+		let a = f32(3.1415927)*f32(r)/f32(rows)
+		for k in 0..around+1 {
+			let b = f32(6.2831855)*f32(k)/f32(around)
+			let p = vec3(sin(a)*cos(b), cos(a), sin(a)*sin(b))
+			vertex(vs, p, p, f32(k)/f32(around), f32(r)/f32(rows))
+		}
+	}
+	for r in 0..rows {
+		for k in 0..around {
+			let i = first+r*(around+1)+k
+			for j in [i, i+1, i+around+1, i+1, i+around+2, i+around+1] {
+				push(is, j)
+			}
+		}
+	}
+}
+
+// a texture and its mip levels, each the mean of 2 x 2 pixels of the one before
+fn with_mips(top: [u8], levels: int) -> [[u8]] {
+	let all = [top]
+	var n = TEXTURE
+	while len(all)<levels {
+		let big = all[len(all)-1]
+		let half = n/2
+		let small: [u8] = []
+		for y in 0..half {
+			for x in 0..half {
+				for c in 0..4 {
+					let i = (y*2*n+x*2)*4+c
+					push(small, (int(big[i])+int(big[i+4])+int(big[i+n*4])+int(big[i+n*4+4])+2)/4)
+				}
+			}
+		}
+		push(all, small)
+		n = half
+	}
+	return all
+}
+
+fn checkers() -> [u8] {
+	let px: [u8] = []
+	for y in 0..TEXTURE {
+		for x in 0..TEXTURE {
+			let v = match (x/32+y/32)%2==0 { true => 235, false => 25 }
+			for b in [v, v, v, 255] {
+				push(px, b)
+			}
+		}
+	}
+	return px
+}
+
+fn bricks() -> [u8] {
+	let px: [u8] = []
+	for y in 0..TEXTURE {
+		for x in 0..TEXTURE {
+			let row = y/32
+			let along = x+row%2*32
+			// each brick a little lighter or darker
+			let tone = (along/64%4*7+row*5)%4*14
+			let joint = y%32<4||along%64<4
+			let color = match joint { true => [190, 185, 175, 255], false => [150+tone, 70+tone, 50+tone, 255] }
+			for b in color {
+				push(px, b)
+			}
+		}
+	}
+	return px
+}
+
+// look: strength of the texture, light of its own, gloss
+fn add(s: Scene, d: Draw, model: mat4, color: vec4, step: vec4, look: vec3) {
+	put_mat(s.objects, model)
+	put(s.objects, color)
+	put(s.objects, step)
+	put(s.objects, vec4(look.x, look.y, look.z, f32(TEXTURE)))
+	while len(s.objects)%(OBJECT/4)!=0 {
+		push(s.objects, 0.0)
+	}
+	push(s.draws, d)
+}
+
+const COLUMNS = 5
+
+// `variant` is one of variants(): the scene, or the scene with one thing broken on purpose
+fn make(variant: str) -> Scene {
+	let levels = match variant=="nomips" { true => 1, false => 9 }
+	let s = Scene {
+		vertices: []
+		indices: []
+		frame: []
+		objects: []
+		post: []
+		textures: [with_mips(checkers(), levels), with_mips(bricks(), levels)]
+		draws: []
+		glass: 1
+		shadows: variant!="noshadow"
+		blend: variant!="noblend"
+		depth_test: variant!="nodepth"
+	}
+	let still = vec4(0.0, 0.0, 0.0, 0.0)
+	quad(s.vertices, s.indices, vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0), 15.0)
+	let floor = Draw { first: 0, count: len(s.indices), instances: 1, texture: 0 }
+	cube(s.vertices, s.indices)
+	let box = Draw { first: floor.count, count: len(s.indices)-floor.count, instances: 1, texture: 0 }
+	let before = len(s.indices)
+	sphere(s.vertices, s.indices, 48, 24)
+	let ball = Draw { first: before, count: len(s.indices)-before, instances: 1, texture: 0 }
+	let brick = Draw { first: box.first, count: box.count, instances: 1, texture: 1 }
+	let many = match variant=="oneinstance" { true => 1, false => COLUMNS }
+	let columns = Draw { first: box.first, count: box.count, instances: many, texture: 1 }
+
+	add(s, floor, place(vec3(0.0, 0.0, -20.0), vec3(30.0, 1.0, 30.0), 0.0), vec4(0.9, 0.9, 0.85, 1.0), still, vec3(1.0, 0.0, 0.0))
+	add(s, box, place(vec3(-2.3, 0.9, -0.5), vec3(0.9, 0.9, 0.9), 0.5), vec4(0.85, 0.12, 0.08, 1.0), still, vec3(0.0, 0.0, 0.2))
+	add(s, ball, place(vec3(0.6, 1.0, -0.3), vec3(1.0, 1.0, 1.0), 0.0), vec4(0.9, 0.65, 0.15, 1.0), still, vec3(0.0, 0.0, 2.5))
+	add(s, columns, place(vec3(-6.0, 1.5, -8.0), vec3(0.35, 1.5, 0.35), 0.0), vec4(0.95, 0.15, 0.3, 1.0), vec4(2.0, 0.0, 0.0, 0.2), vec3(0.3, 0.0, 0.0))
+	add(s, brick, place(vec3(3.3, 1.4, -2.0), vec3(1.3, 1.4, 0.15), 0.0), vec4(1.0, 1.0, 1.0, 1.0), still, vec3(1.0, 0.0, 0.0))
+	// after the wall that hides it: only the depth test keeps it out of the picture
+	add(s, box, place(vec3(3.3, 1.2, -4.5), vec3(0.6, 0.6, 0.6), 0.0), vec4(1.0, 0.0, 1.0, 1.0), still, vec3(0.0, 2.0, 0.0))
+	// a bar whose light of its own grows from left to right, past what 8 bits hold
+	add(s, box, place(vec3(0.0, 0.25, 4.2), vec3(0.9, 0.25, 0.1), 0.0), vec4(0.3, 0.3, 0.3, 1.0), still, vec3(0.0, 4.0, 0.0))
+	// a glass panel in front of the red box
+	add(s, box, place(vec3(-1.5, 1.0, 2.6), vec3(0.8, 1.0, 0.04), 0.0), vec4(0.1, 0.35, 0.9, 0.4), still, vec3(0.0, 0.0, 0.5))
+
+	put_mat(s.frame, camera())
+	let l = light()
+	let middle = vec3(0.0, 0.0, -3.0)
+	put_mat(s.frame, orthographic(13.0, 1.0, 60.0)*look_at(l*30.0+middle, middle))
+	put(s.frame, vec4(l.x, l.y, l.z, 0.0))
+	let e = eye()
+	put(s.frame, vec4(e.x, e.y, e.z, 1.0))
+	put(s.frame, vec4(1.0/f32(SHADOW), 0.0015, 0.0, 0.0))
+	let tone: f32 = match variant=="notone" { true => 0.0, false => 1.0 }
+	put(s.post, vec4(tone, 0.0, 0.0, 0.0))
+	return s
+}
+
+// the pixel where the camera sees a point of the world: x, y
+fn pixel(p: vec3) -> [int] {
+	let c = camera()*vec4(p.x, p.y, p.z, 1.0)
+	return [int((c.x/c.w*0.5+0.5)*f32(WIDTH)), int((0.5-c.y/c.w*0.5)*f32(HEIGHT))]
+}

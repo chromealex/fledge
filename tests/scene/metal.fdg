@@ -1,0 +1,259 @@
+// The test scene on Metal: fledge run metal.fdg SHADERS.metal DIR   writes DIR/VARIANT.png for each variant.
+// mtl.fdg, the bindings, comes from tools/objc_bindgen.py with the options in metal.args (tests/scene.sh).
+use c
+use image
+use mtl
+use objc
+use scene
+
+extern fn floats(to: ptr, from: [f32], n: long) -> ptr = "memcpy"
+extern fn shorts(to: ptr, from: [u16], n: long) -> ptr = "memcpy"
+
+// vertex buffer index of the vertices: 0 and 1 are Frame and Object
+const VERTICES = 2
+
+struct Gpu {
+	device: objc.id
+	queue: objc.id
+	shadow: objc.id
+	opaque: objc.id
+	glass: objc.id
+	post: objc.id
+	// textures of the scene: linear, with mip levels, repeating
+	smp: objc.id
+	// shadow map: 1 where the reference is at most the depth
+	cmp: objc.id
+	// how a texture is stored that the processor writes or reads: an Intel Mac has the GPU's memory apart, so a
+	// texture cannot be shared there, and the picture must be copied back (synchronizeResource)
+	unified: bool
+}
+
+fn vertex_layout() -> objc.id {
+	let d = mtl.MTLVertexDescriptor_vertexDescriptor()
+	let offsets = [0, 12, 24]
+	let formats = [mtl.MTLVertexFormatFloat3, mtl.MTLVertexFormatFloat3, mtl.MTLVertexFormatFloat2]
+	for i in 0..3 {
+		let a = mtl.MTLVertexAttributeDescriptorArray_objectAtIndexedSubscript(mtl.attributes(d), i)
+		mtl.setFormat(a, formats[i])
+		mtl.setOffset(a, offsets[i])
+		mtl.setBufferIndex(a, VERTICES)
+	}
+	mtl.setStride(mtl.MTLVertexBufferLayoutDescriptorArray_objectAtIndexedSubscript(mtl.layouts(d), VERTICES), scene.VERTEX*4)
+	return d
+}
+
+// fs "" is a pass without colors
+fn pipeline(dev: objc.id, lib: objc.id, vs: str, fs: str, color: int, depth: bool, blend: bool) -> objc.id! {
+	let d = objc.new("MTLRenderPipelineDescriptor")
+	mtl.setVertexFunction(d, mtl.newFunctionWithName(lib, objc.nsstr(vs)))
+	if vs!="post_vs" {
+		mtl.setVertexDescriptor(d, vertex_layout())
+	}
+	if fs!="" {
+		mtl.setFragmentFunction(d, mtl.newFunctionWithName(lib, objc.nsstr(fs)))
+		let ca = mtl.objectAtIndexedSubscript(mtl.colorAttachments(d), 0)
+		mtl.setPixelFormat(ca, color)
+		if blend {
+			mtl.setBlendingEnabled(ca, true)
+			mtl.setSourceRGBBlendFactor(ca, mtl.MTLBlendFactorSourceAlpha)
+			mtl.setDestinationRGBBlendFactor(ca, mtl.MTLBlendFactorOneMinusSourceAlpha)
+		}
+	}
+	if depth {
+		mtl.setDepthAttachmentPixelFormat(d, mtl.MTLPixelFormatDepth32Float)
+	}
+	let e = c.alloc(8)
+	let p = mtl.newRenderPipelineStateWithDescriptor_error(dev, d, e)
+	if objc.is_nil(p) {
+		fail($"pipeline {vs} {fs}: {objc.describe(objc.borrow(c.ptr_at(e, 0)))}")
+	}
+	c.free(e)
+	return p
+}
+
+fn open(dev: objc.id, msl: str) -> Gpu! {
+	let e = c.alloc(8)
+	let lib = mtl.newLibraryWithSource_options_error(dev, objc.nsstr(msl), objc.nil(), e)
+	if objc.is_nil(lib) {
+		fail("MSL: "+objc.describe(objc.borrow(c.ptr_at(e, 0))))
+	}
+	c.free(e)
+	let sd = objc.new("MTLSamplerDescriptor")
+	mtl.setMinFilter(sd, mtl.MTLSamplerMinMagFilterLinear)
+	mtl.setMagFilter(sd, mtl.MTLSamplerMinMagFilterLinear)
+	mtl.setMipFilter(sd, mtl.MTLSamplerMipFilterLinear)
+	mtl.setSAddressMode(sd, mtl.MTLSamplerAddressModeRepeat)
+	mtl.setTAddressMode(sd, mtl.MTLSamplerAddressModeRepeat)
+	let cd = objc.new("MTLSamplerDescriptor")
+	mtl.setCompareFunction(cd, mtl.MTLCompareFunctionLessEqual)
+	let hdr = mtl.MTLPixelFormatRGBA16Float
+	return Gpu {
+		device: dev
+		queue: mtl.newCommandQueue(dev)
+		shadow: pipeline(dev, lib, "shadow_vs", "", 0, true, false)?
+		opaque: pipeline(dev, lib, "scene_vs", "scene_fs", hdr, true, false)?
+		glass: pipeline(dev, lib, "scene_vs", "scene_fs", hdr, true, true)?
+		post: pipeline(dev, lib, "post_vs", "post_fs", mtl.MTLPixelFormatRGBA8Unorm, false, false)?
+		smp: mtl.newSamplerStateWithDescriptor(dev, sd)
+		cmp: mtl.newSamplerStateWithDescriptor(dev, cd)
+		unified: mtl.hasUnifiedMemory(dev)
+	}
+}
+
+fn buffer(g: Gpu, data: [f32]) -> objc.id {
+	let b = mtl.newBufferWithLength_options(g.device, long(len(data)*4), mtl.MTLResourceStorageModeShared)
+	floats(mtl.contents(b), data, long(len(data)*4))
+	return b
+}
+
+fn texture(g: Gpu, format: int, w: int, h: int, levels: int, usage: int, storage: int) -> objc.id {
+	let d = mtl.MTLTextureDescriptor_texture2DDescriptorWithPixelFormat_width_height_mipmapped(format, w, h, false)
+	mtl.setMipmapLevelCount(d, levels)
+	mtl.setUsage(d, usage)
+	mtl.setStorageMode(d, storage)
+	return mtl.newTextureWithDescriptor(g.device, d)
+}
+
+fn reachable(g: Gpu) -> int {
+	return match g.unified { true => mtl.MTLStorageModeShared, false => mtl.MTLStorageModeManaged }
+}
+
+fn region(w: int, h: int) -> mtl.MTLRegion {
+	return mtl.MTLRegion { origin: mtl.MTLOrigin { x: 0, y: 0, z: 0 }, size: mtl.MTLSize { width: w, height: h, depth: 1 } }
+}
+
+// a texture with its mip levels
+fn upload(g: Gpu, levels: [[u8]]) -> objc.id {
+	let t = texture(g, mtl.MTLPixelFormatRGBA8Unorm, scene.TEXTURE, scene.TEXTURE, len(levels), mtl.MTLTextureUsageShaderRead, reachable(g))
+	for i in 0..len(levels) {
+		let n = scene.TEXTURE>>i
+		let p = c.alloc(long(len(levels[i])))
+		c.write(p, levels[i])
+		mtl.replaceRegion_mipmapLevel_withBytes_bytesPerRow(t, region(n, n), i, p, long(n*4))
+		c.free(p)
+	}
+	return t
+}
+
+fn pass(color: objc.id, depth: objc.id) -> objc.id {
+	let p = mtl.MTLRenderPassDescriptor_renderPassDescriptor()
+	if !objc.is_nil(color) {
+		let ca = mtl.objectAtIndexedSubscript(mtl.colorAttachments(p), 0)
+		mtl.setTexture(ca, color)
+		mtl.setLoadAction(ca, mtl.MTLLoadActionClear)
+		mtl.setClearColor(ca, mtl.MTLClearColor { red: scene.sky()[0], green: scene.sky()[1], blue: scene.sky()[2], alpha: 1.0 })
+		mtl.setStoreAction(ca, mtl.MTLStoreActionStore)
+	}
+	if !objc.is_nil(depth) {
+		let da = mtl.depthAttachment(p)
+		mtl.setTexture(da, depth)
+		mtl.setLoadAction(da, mtl.MTLLoadActionClear)
+		mtl.setClearDepth(da, 1.0)
+		mtl.setStoreAction(da, mtl.MTLStoreActionStore)
+	}
+	return p
+}
+
+fn depth_state(g: Gpu, compare: bool, write: bool) -> objc.id {
+	let d = objc.new("MTLDepthStencilDescriptor")
+	let f = match compare { true => mtl.MTLCompareFunctionLess, false => mtl.MTLCompareFunctionAlways }
+	mtl.setDepthCompareFunction(d, f)
+	mtl.setDepthWriteEnabled(d, write)
+	return mtl.newDepthStencilStateWithDescriptor(g.device, d)
+}
+
+// the picture as RGBA, row by row from the top
+fn draw(g: Gpu, s: scene.Scene) -> [u8] {
+	let both = mtl.MTLTextureUsageRenderTarget|mtl.MTLTextureUsageShaderRead
+	let gpu_only = mtl.MTLStorageModePrivate
+	let map = texture(g, mtl.MTLPixelFormatDepth32Float, scene.SHADOW, scene.SHADOW, 1, both, gpu_only)
+	let hdr = texture(g, mtl.MTLPixelFormatRGBA16Float, scene.WIDTH, scene.HEIGHT, 1, both, gpu_only)
+	let depth = texture(g, mtl.MTLPixelFormatDepth32Float, scene.WIDTH, scene.HEIGHT, 1, mtl.MTLTextureUsageRenderTarget, gpu_only)
+	let out = texture(g, mtl.MTLPixelFormatRGBA8Unorm, scene.WIDTH, scene.HEIGHT, 1, both, reachable(g))
+	let textures = [upload(g, s.textures[0]), upload(g, s.textures[1])]
+	let vertices = buffer(g, s.vertices)
+	let frame = buffer(g, s.frame)
+	let objects = buffer(g, s.objects)
+	let post = buffer(g, s.post)
+	let indices = mtl.newBufferWithLength_options(g.device, long(len(s.indices)*2), mtl.MTLResourceStorageModeShared)
+	shorts(mtl.contents(indices), s.indices, long(len(s.indices)*2))
+	let cb = mtl.commandBuffer(g.queue)
+
+	for shadows in [true, false] {
+		let target = match shadows { true => pass(objc.nil(), map), false => pass(hdr, depth) }
+		let enc = mtl.renderCommandEncoderWithDescriptor(cb, target)
+		let pipe = match shadows { true => g.shadow, false => g.opaque }
+		mtl.setRenderPipelineState(enc, pipe)
+		mtl.setDepthStencilState(enc, depth_state(g, shadows||s.depth_test, true))
+		mtl.setVertexBuffer_offset_atIndex(enc, vertices, 0, VERTICES)
+		mtl.setVertexBuffer_offset_atIndex(enc, frame, 0, 0)
+		if !shadows {
+			mtl.setFragmentBuffer_offset_atIndex(enc, frame, 0, 0)
+			mtl.setFragmentTexture_atIndex(enc, map, 1)
+			mtl.setFragmentSamplerState_atIndex(enc, g.smp, 0)
+			mtl.setFragmentSamplerState_atIndex(enc, g.cmp, 1)
+		}
+		let solid = len(s.draws)-s.glass
+		let n = match shadows { true => solid, false => len(s.draws) }
+		for i in 0..n {
+			if shadows&&!s.shadows {
+				break
+			}
+			let d = s.draws[i]
+			if i==solid {
+				if s.blend {
+					mtl.setRenderPipelineState(enc, g.glass)
+				}
+				mtl.setDepthStencilState(enc, depth_state(g, s.depth_test, false))
+			}
+			let at = long(i*scene.OBJECT)
+			mtl.setVertexBuffer_offset_atIndex(enc, objects, at, 1)
+			if !shadows {
+				mtl.setFragmentBuffer_offset_atIndex(enc, objects, at, 1)
+				mtl.setFragmentTexture_atIndex(enc, textures[d.texture], 0)
+			}
+			mtl.drawIndexedPrimitives_indexCount_indexType_indexBuffer_indexBufferOffset_instanceCount(enc, mtl.MTLPrimitiveTypeTriangle, d.count, mtl.MTLIndexTypeUInt16, indices, d.first*2, d.instances)
+		}
+		mtl.endEncoding(enc)
+	}
+
+	let enc = mtl.renderCommandEncoderWithDescriptor(cb, pass(out, objc.nil()))
+	mtl.setRenderPipelineState(enc, g.post)
+	mtl.setFragmentBuffer_offset_atIndex(enc, post, 0, 0)
+	mtl.setFragmentTexture_atIndex(enc, hdr, 0)
+	mtl.setFragmentSamplerState_atIndex(enc, g.smp, 0)
+	mtl.drawPrimitives_vertexStart_vertexCount(enc, mtl.MTLPrimitiveTypeTriangle, 0, 3)
+	mtl.endEncoding(enc)
+	if !g.unified {
+		let blit = mtl.blitCommandEncoder(cb)
+		mtl.synchronizeResource(blit, out)
+		mtl.endEncoding(blit)
+	}
+	mtl.commit(cb)
+	mtl.waitUntilCompleted(cb)
+	if !objc.is_nil(mtl.error(cb)) {
+		print("command buffer: "+objc.describe(mtl.error(cb)))
+		exit(1)
+	}
+	let n = scene.WIDTH*scene.HEIGHT*4
+	let p = c.alloc(long(n))
+	mtl.getBytes_bytesPerRow_fromRegion_mipmapLevel(out, p, long(scene.WIDTH*4), region(scene.WIDTH, scene.HEIGHT), 0)
+	let px = c.bytes(p, n)
+	c.free(p)
+	return px
+}
+
+fn main() {
+	let a = args()
+	let dev = mtl.MTLCreateSystemDefaultDevice()
+	if objc.is_nil(dev) {
+		print("SKIP: no Metal device")
+		return
+	}
+	print($"device: {objc.text(mtl.name(dev))}, unified memory {mtl.hasUnifiedMemory(dev)}")
+	let g = open(dev, read_file(a[0]))?
+	for v in scene.variants() {
+		image.write($"{a[1]}/{v}.png", image.Image { width: scene.WIDTH, height: scene.HEIGHT, pixels: draw(g, scene.make(v)) })?
+	}
+	print("drawn")
+}

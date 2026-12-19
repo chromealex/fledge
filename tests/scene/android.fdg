@@ -1,0 +1,22 @@
+// The test scene on OpenGL ES 3.0 through EGL, without a window: android SHADERS.glsl   prints each variant
+// for unpack.fdg. Made for the Android emulator; FLEDGE_GLES_DIR runs it on ANGLE elsewhere (gles.c).
+use c
+use encoding
+use gl
+use gles
+use scene
+
+fn main() {
+	let a = args()
+	let wrong = gles.open()
+	if wrong!="" {
+		print("error: "+wrong)
+		exit(1)
+	}
+	print("device: "+gles.renderer())
+	let p = gl.programs(c.null(), read_file(a[0]))
+	for v in scene.variants() {
+		print($"picture {v} {encoding.base64(str(gl.draw(c.null(), p, scene.make(v))))}")
+	}
+	print("drawn")
+}

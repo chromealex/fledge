@@ -1,0 +1,20 @@
+// The pictures of the test scene from programs without `use image` (wasm32, Android), which print them:
+// fledge run unpack.fdg OUTPUT DIR   writes DIR/VARIANT.png for each line `picture VARIANT BASE64`.
+use encoding
+use image
+use scene
+
+fn main() {
+	let a = args()
+	for line in split(read_file(a[0]), "\n") {
+		let w = split(line, " ")
+		if w[0]=="picture" {
+			let raw = encoding.from_base64(w[2])?
+			let px: [u8] = []
+			for b in raw {
+				push(px, b)
+			}
+			image.write($"{a[1]}/{w[1]}.png", image.Image { width: scene.WIDTH, height: scene.HEIGHT, pixels: px })?
+		}
+	}
+}
