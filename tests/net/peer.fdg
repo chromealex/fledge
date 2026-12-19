@@ -1,0 +1,71 @@
+// For tests/net/peer.py.
+use http
+use process
+use websocket
+
+fn flood(ws: websocket.Socket, part: str) -> int {
+	for i in 0..20000 {
+		if let _ = websocket.send(ws, part) {} else { return i }
+	}
+	return -1
+}
+
+fn hear(ws: websocket.Socket) {
+	while true {
+		if let _ = websocket.receive(ws) {} else { return }
+	}
+}
+
+// several tasks send while one receives
+fn talk(ws: websocket.Socket) {
+	let part = join(array(2000, "0123456789"), "")
+	var ts: [task[int]] = []
+	for _ in 0..4 { push(ts, spawn flood(ws, part)) }
+	let h = spawn hear(ws)
+	for t in ts { assert wait(t)>=0 }
+	wait(h)
+}
+
+fn child(shell: str, code: str) -> str {
+	if let o = process.run(shell, ["-c", code]) { return trim(o.out) }
+	return "cannot start "+shell
+}
+
+fn main() {
+	let a = args()
+	let part = join(array(2000, "0123456789"), "")
+	if a[0]=="serve" {
+		// the sends come from a task of their own, as when a server tells all its clients something
+		websocket.start(int(a[1]), talk)?
+		http.serve(int(a[2]), r => http.text(200, join(array(500, part), "")))?
+	}
+	if a[0]=="serve_tls" {
+		websocket.start_tls(int(a[1]), a[3], a[4], talk)?
+		http.serve_tls(int(a[2]), a[3], a[4], r => http.text(200, join(array(500, part), "")))?
+	}
+	if a[0]=="client" {
+		for _ in 0..20 { talk(websocket.connect(a[1])?) }
+		print("still here")
+	}
+	if a[0]=="post" {
+		let big = join(array(1000, part), "")
+		for _ in 0..20 {
+			if let _ = http.post(a[1], big, "text/plain") {}
+		}
+		print("still here")
+	}
+	if a[0]=="children" {
+		// a child has the signals of a program started from a shell, also one started in a handler or a task
+		let server = http.start(0, r => http.text(200, child(a[1], a[2])))?
+		if let _ = http.get(a[3]) {}
+		print(child(a[1], a[2]))
+		print(wait(spawn child(a[1], a[2])))
+		print(http.get("http://127.0.0.1:"+str(server.port)+"/")?.body)
+		http.stop(server)
+	}
+	if a[0]=="output" {
+		// nobody reads the output: the program ends, as without http
+		if let _ = http.get(a[1]) {}
+		for _ in 0..100000 { print(part) }
+	}
+}
