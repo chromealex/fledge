@@ -26,6 +26,7 @@ extern "C" {
     fn tn_embed_set_traps(t: *const u8) -> *const u8;
     fn tn_catch(f: extern "C" fn()) -> *const c_char;
     fn tn_panic(code: i64, line: i64, a: i64, b: i64) -> !;
+    fn tn_conc(op: i64, a: i64, b: i64, c: i64, d: i64) -> i64;
 }
 
 /// Functions that stop the call: k of caps.rs, NO_PROCESS or NO_THREADS. Machine code calls them in place of
@@ -34,6 +35,15 @@ macro_rules! denied {
     ($($k:literal),*) => { [$({ extern "C" fn d() { unsafe { tn_panic(27, 0, $k, 0) } } d as extern "C" fn() }),*] };
 }
 const DENIED: [extern "C" fn(); 2] = denied!(0, 1);
+/// tn_conc for embedded programs: only the copy of a handler for http.start and the like, which starts no thread
+extern "C" fn conc(op: i64, a: i64, b: i64, c: i64, d: i64) -> i64 {
+    unsafe {
+        match op as i128 == crate::ast::op::HAND {
+            true => tn_conc(op, a, b, c, d),
+            false => tn_panic(27, 0, crate::caps::NO_THREADS, 0),
+        }
+    }
+}
 extern "C" {
     static fdg_random_s: u64;
     static tn_call_line: i64;
@@ -103,7 +113,10 @@ impl Jit {
             let sym = match bi {
                 B::ReadInput => "tn_read_input",
                 B::Args => "tn_args",
-                B::Conc => "tn_conc",
+                B::Conc => {
+                    b.symbol("tn_conc", conc as *const u8);
+                    continue;
+                }
                 _ => continue,
             };
             b.symbol(sym, DENIED[*cap as usize] as *const u8);

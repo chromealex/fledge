@@ -96,7 +96,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         crypto_secretbox_xchacha20poly1305_easy crypto_secretbox_xchacha20poly1305_open_easy", 0),
     ("csv", "_open", READ),
     ("csv", "_oserror _read _piece _null _is_null", 0),
-    ("encoding", "_base64 _hex _from_base64 _from_hex _take _put _cget _is_utf8 _f32_bits _f64_bits _f32_from \
+    ("encoding", "_base64 _hex _from_base64 _from_hex _bad _put _cget _is_utf8 _f32_bits _f64_bits _f32_from \
         _f64_from", 0),
     ("fs", "_list _walk_all _stat _kind _is_link", READ),
     ("fs", "_mkdir _unlink _rmdir _rename _write _temp", WRITE),
@@ -112,7 +112,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("jobs", "_add _cancel wait count", 0),
     ("llm", "_getenv", ENV),
     ("llm", "_net", LLM),
-    ("llm", "_get _text _count_l _valid _quote _piece", 0),
+    ("llm", "_get _text _count_l _valid _quote _piece _buf _add _whole _drop", 0),
     ("log", "_to", WRITE),
     ("log", "_enabled _set_level _set_json _is_json _why _time _line", 0),
     ("mail", "_send", NET),
@@ -139,10 +139,11 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         sqlite3_column_count sqlite3_column_type sqlite3_column_int64 sqlite3_column_double \
         sqlite3_column_text sqlite3_column_blob sqlite3_column_bytes sqlite3_column_name \
         sqlite3_changes64 sqlite3_last_insert_rowid sqlite3_libversion free _null _is_null _transient \
-        _dup _blank _copy _allow _limited sqlite3_limit", 0),
+        _dup _blank _copy _allow _limited sqlite3_limit _cache_new _cache_get _cache_put _cache_take _cache_pop \
+        _cache_free", 0),
     ("terminal", "_isatty _color_on _size _raw _strip _progress write set_color key", 0),
     ("time", "now monotonic sleep make duration _offset _split _format _parse", 0),
-    ("unicode", "_len _width _change _part is_letter is_digit is_space", 0),
+    ("unicode", "_len _width _change is_letter is_digit is_space", 0),
     ("vk", "*", FFI),
     ("webgl", "*", FFI),
     ("webgpu", "*", FFI),

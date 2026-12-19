@@ -233,7 +233,11 @@ TN __attribute__((noinline)) int tn_simd_init(void) {
 #if defined(TN_NEON)
         l = 1;
 #elif defined(TN_X86)
+#ifndef TN_NO_AVX2 // set at the top of the C that --emit-c writes
         l = tn_has_avx2() ? 2 : 1;
+#else
+        l = 1;
+#endif
 #endif
     }
     tn_simd_level = l;
@@ -604,9 +608,21 @@ __attribute__((noreturn, noinline, cold)) static void tn_frozen_fault(void) {
     snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1029\",\"message\":\"a frozen value was changed: a value made by freeze() can only be read; change a copy: copy(x)\",\"line\":0}");
     tn_raise();
 }
+// After a jump out of a stack overflow. Windows took the guard page of the stack away; without a new one the next
+// overflow of the thread would end the process without any error.
+#ifdef _WIN32
+TN_VAR __thread int tn_over; // one for all C units of a release build
+// it fails when this frame is itself too close to the end of the stack: then the next place further out tries again
+static void tn_stack_again(void) { if (tn_over && _resetstkoflw()) tn_over = 0; }
+#else
+#define tn_stack_again() ((void)0)
+#endif
 #ifndef __wasi__ // wasm has no signals: a stack overflow there is a trap of the engine
 static void tn_segv(int s) {
     (void)s;
+#ifdef _WIN32
+    tn_over = 1;
+#endif
     TN_IN_PART();
     if (tn_guard) { memcpy(tn_err, TN_R009, sizeof TN_R009); siglongjmp(*tn_guard, 1); }
     if (tn_catching) { memcpy(tn_err, TN_R009, sizeof TN_R009); siglongjmp(tn_jmp, 1); }
@@ -817,9 +833,7 @@ TN const char *tn_try(void (*f)(void)) {
     if (sigsetjmp(tn_jmp, 1) == 0) f(); else { r = tn_err; tn_unlock_to(0); } // the mask too: a stack overflow jumps out of the SIGSEGV handler
     tn_catching = 0;
     tn_tr_n = 0;
-#ifdef _WIN32
-    if (r && strstr(r, "FDG1009")) _resetstkoflw(); // the guard page again, for the next overflow
-#endif
+    tn_stack_again();
     fflush(stderr);
     return r;
 }
@@ -837,7 +851,7 @@ TN const char *tn_catch(void (*f)(void)) {
     if (was) memcpy(outer, tn_jmp, sizeof outer);
     tn_catching = 1;
     const char *volatile r = 0;
-    if (sigsetjmp(tn_jmp, 0) == 0) f(); else { r = tn_err; if (!was) tn_unlock_to(0); }
+    if (sigsetjmp(tn_jmp, 0) == 0) f(); else { tn_stack_again(); r = tn_err; if (!was) tn_unlock_to(0); }
     tn_catching = was;
     tn_tr_n = calls;
     if (was) memcpy(tn_jmp, outer, sizeof outer);
@@ -1426,7 +1440,34 @@ TN char *tn_cstr_at(tn_str *s, char *b, int64_t k) {
     if (TN_LIKELY(s->len < 64)) { tn_cp(b, s->d, s->len); b[s->len] = 0; return b; }
     return tn_cstr_big(s, k);
 }
+// A text that C of a standard module writes for Fledge in place: tn_module_room(n) gives room for n bytes and a
+// zero byte in the current arena, tn_module_room_end(p, k) sets the length to k <= n. When the extern fn returns p,
+// Fledge gets that text itself instead of a copy (tn_from_cstr), also with zero bytes in it.
+TN_VAR __thread tn_str *tn_ctext; // shared by the units of a release build
+TN char *tn_module_room(int64_t n) {
+    tn_str *r = tn_text(n + 1);
+    r->len = (tn_len)n;
+    r->d[n] = 0;
+    tn_ctext = r;
+    return r->d;
+}
+// The same without handing the text to tn_from_cstr: for C that builds a text it gives back inside a struct.
+TN char *tn_module_room_quiet(int64_t n) {
+    tn_str *r = tn_text(n + 1);
+    r->len = (tn_len)n;
+    r->d[n] = 0;
+    return r->d;
+}
+TN void tn_module_room_end(char *p, int64_t k) {
+    tn_str *r = (tn_str *)(p - offsetof(tn_str, d));
+    r->len = (tn_len)k;
+    p[k] = 0;
+}
 TN tn_str *tn_from_cstr(const char *p) {
+    tn_str *c = tn_ctext;
+    tn_ctext = 0;
+    if (c && p == c->d && c->len > 1) return c;
+    if (c && p == c->d) return tn_mk(p, c->len);
     if (!p || !p[0]) return (tn_str *)&tn_bytes[256];
     if (!p[1]) return (tn_str *)&tn_bytes[(uint8_t)p[0]];
     return tn_mk(p, (int64_t)strlen(p));
@@ -2481,7 +2522,7 @@ static void tn_part_run(int p) {
             q->f(q->ctx, i, e - i < q->grain ? e : i + q->grain, &q->acc[p], q->lo[p]);
             if (q->mode & TN_PAR_FIRST && q->acc[p]) { cut = 1; break; }
         }
-    } else { cut = 1; bad = 1; }
+    } else { tn_stack_again(); cut = 1; bad = 1; }
     tn_part = 0;
     pthread_mutex_lock(&q->lock);
     q->ready[p] = 1;
@@ -2605,7 +2646,7 @@ __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t siz
     if (!cost || mode & TN_PAR_FIRST) { // the first items, on this thread
         int64_t step = cost ? 200000 / cost + 1 : 1, start = tn_now(), t;
         jmp_buf j;
-            if (setjmp(j)) { tn_part = 0; return 0; }
+            if (setjmp(j)) { tn_stack_again(); tn_part = 0; return 0; }
         tn_part = &j;
         do {
             int64_t to = n - at < step ? n : at + step;
@@ -3590,13 +3631,21 @@ TN int64_t tn_sorter_next(tn_sorter *q, int64_t yes) {
 // These are compiled on their own for `fledge run`, so they reach the runtime only through the functions below.
 // A module runs Fledge functions on threads of its own (http.serve, jobs): see spec/concurrency.md.
 
-// Prepares a thread that the module made for calls of Fledge code: a stack for the signal handler, so that
-// endless recursion there is FDG1009 and not a crash.
+// A module calls tn_thread_new before it starts a thread that runs Fledge code, tn_thread_init first on that thread
+// and tn_thread_end last (also instead of both, when the thread could not start: tn_thread_lost).
 TN_VAR int64_t tn_awake;
-TN void tn_thread_init(void) {
-    // a thread of a module counts as one that can always go on, see tn_awake
+// A thread of a module counts as one that can always go on, see tn_awake; counted before it runs, so that `main` may
+// wait for what it will send.
+TN void tn_thread_new(void) {
     __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
     __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED);
+}
+static void tn_awake_less(void);
+TN void tn_thread_lost(void) { tn_awake_less(); }
+// the stack of the signal handler of this thread, held here, where LeakSanitizer sees it
+static __thread void *tn_alt_stack;
+// Prepares the thread: a stack for the signal handler, so that endless recursion there is FDG1009 and not a crash.
+TN void tn_thread_init(void) {
 #ifdef _WIN32
     ULONG g = 65536;
     SetThreadStackGuarantee(&g);
@@ -3605,6 +3654,7 @@ TN void tn_thread_init(void) {
     ss.ss_size = 65536;
     ss.ss_sp = malloc(ss.ss_size);
     if (ss.ss_sp) sigaltstack(&ss, 0);
+    tn_alt_stack = ss.ss_sp;
 #endif
 }
 // Runs f(arg), which calls Fledge code. A runtime error there ends only this call, and the result is the error as
@@ -3612,7 +3662,7 @@ TN void tn_thread_init(void) {
 // thread. The memory the call makes stays until the caller gives it back with tn_release.
 TN const char *tn_guarded(void (*f)(void *), void *arg) {
     sigjmp_buf j, *volatile before = tn_guard;
-    if (sigsetjmp(j, 0)) { tn_guard = before; return tn_err; }
+    if (sigsetjmp(j, 0)) { tn_guard = before; tn_stack_again(); return tn_err; }
     tn_guard = &j;
     f(arg);
     tn_guard = before;
@@ -3915,6 +3965,24 @@ static void tn_arena_free(tn_arena *a) {
     for (tn_bigrec *r = a->bigs, *n; r; r = n) { n = r->next; tn_drop(r); } // the records lie in the chunks
     for (tn_chunk *c = a->chunk, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
     memset(a, 0, sizeof *a);
+}
+// Frees what a thread that ends still holds for later: its arena, the chunks and lists kept for the next loop, and the
+// copies of large texts for C.
+static __attribute__((unused)) void tn_thread_memory(void) {
+    tn_arena a;
+    tn_arena_get(&a);
+    tn_arena_free(&a);
+    tn_arena_set(&a);
+    for (tn_chunk *c = tn_spare, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
+    tn_spare = 0;
+    for (tn_frees *f = tn_fspare, *n; f; f = n) {
+        n = f->next;
+        for (int i = 0; i < TN_CLASSES; i++) free(f->free[i].v);
+        free(f->pend);
+        free(f);
+    }
+    tn_fspare = 0;
+    for (int i = 0; i < TN_CSTR_SLOTS; i++) { free(tn_cstr_ring[i].p); tn_cstr_ring[i].p = 0; tn_cstr_ring[i].cap = 0; }
 }
 // an empty arena for a message: its first chunk is small
 static void tn_arena_sized(tn_arena *a, size_t size) {
@@ -4246,11 +4314,8 @@ static void *tn_own_thread(void) {
     SetThreadStackGuarantee(&g);
     return 0;
 }
-static void tn_own_thread_end(void *alt) { (void)alt; }
+static void tn_own_thread_end(void *alt) { (void)alt; tn_thread_memory(); }
 #else
-// the stack of the signal handler of this thread: workers of the pool keep it until the program ends, so it is
-// held here, where LeakSanitizer sees it
-static __thread void *tn_alt_stack;
 static int tn_thread(void *(*f)(void *), void *arg) {
     pthread_attr_t at;
     pthread_t t;
@@ -4276,8 +4341,13 @@ static void tn_own_thread_end(void *alt) {
     sigaltstack(&ss, 0);
     tn_alt_stack = 0;
     free(alt);
+    tn_thread_memory();
 }
 #endif
+TN void tn_thread_end(void) {
+    tn_own_thread_end(tn_alt_stack);
+    tn_awake_less();
+}
 
 // Mutexes that this thread holds, so that an error gives them free.
 typedef struct tn_mx { pthread_mutex_t mu; int held; void *owner; tn_waiter *w; int64_t v[2]; tn_arena *a; } tn_mx;
@@ -4300,6 +4370,7 @@ static char *tn_run_guarded(void *cl, int n, int64_t a, int64_t b, int64_t c) {
     // then has to use the guard before this one, not a jump buffer with what an earlier call left there
     if (sigsetjmp(j, 0)) {
         tn_guard = before;
+        tn_stack_again();
         tn_unlock_to(held);
         char *e = strdup(tn_err);
         if (!e) tn_panic(10, 0, 0, 0);
@@ -4612,7 +4683,7 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
         g.lines = 1; g.keeps = keeps; g.each = each; g.parts = n; g.nest = tn_nest;
         sigjmp_buf j, *volatile before = tn_guard;
         if (sigsetjmp(j, 0) == 0) { tn_guard = &j; tn_group_run(&g); }
-        else { err = strdup(tn_err); bad = *(volatile int64_t *)&g.stop; } // g changed after sigsetjmp
+        else { tn_stack_again(); err = strdup(tn_err); bad = *(volatile int64_t *)&g.stop; } // g changed after sigsetjmp
         tn_guard = before;
     }
     if (!err) return;

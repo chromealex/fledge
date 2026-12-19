@@ -7,6 +7,7 @@
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 here=$(cd "$(dirname "$0")" && pwd)
 tsan=0; [ "$2" = --tsan ] && tsan=1
+[ $tsan = 1 ] || echo "SKIP ThreadSanitizer: only with --tsan"
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
@@ -61,6 +62,7 @@ for mode in "" --release; do
 done
 
 # check/: the first line says `// expect CODE ["text"] [fix]`; `// after: LINE` is a line that `fledge fix` writes
+cp -R "$here/threads/check/lib" "$dir/" # modules that some of them use
 for f in "$here"/threads/check/*.fdg; do
     [ -f "$f" ] || continue # a file that moved while the loop ran
     head=$(head -1 "$f" </dev/null)

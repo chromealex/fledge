@@ -17,6 +17,12 @@ metal=0
 xcrun -f metal >/dev/null 2>&1 && metal=1
 # a Chromium for WebGL2: FLEDGE_BROWSER, or the headless shell that Playwright keeps
 browser=${FLEDGE_BROWSER:-$(ls "$HOME"/Library/Caches/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell 2>/dev/null | tail -1)}
+[ $metal = 1 ] || echo "SKIP Metal compiler and GPU runs: no xcrun metal"
+[ -n "${FLEDGE_TEST_NO_GPU:-}" ] && echo "SKIP GPU runs: FLEDGE_TEST_NO_GPU is set"
+[ -n "$naga" ] || echo "SKIP WGSL check: no naga"
+[ -n "$browser" ] || echo "SKIP WebGL2: no headless Chromium (FLEDGE_BROWSER)"
+have spirv-val || echo "SKIP SPIR-V check: no spirv-val"
+have glslangValidator || echo "SKIP HLSL and GLSL ES checks: no glslangValidator"
 if [ $metal = 1 ]; then
     clang -fobjc-arc -O2 "$here/host/metalrun.m" -framework Metal -framework Foundation -o "$dir/metalrun" || fail "metalrun does not build"
 fi
@@ -104,7 +110,10 @@ for f in "$real"/ports/*.fdg; do
     if have spirv-val; then spirv-val "$dir/$n.spv" >"$dir/log" 2>&1 || fail "spirv-val $n: $(head -c 600 "$dir/log")"; fi
 done
 if [ $metal = 1 ] && [ -n "$naga" ] && have glslangValidator && have spirv-cross && python3 -c "import numpy" 2>/dev/null; then
-    python3 "$real/bench.py" --test >"$dir/real.log" 2>&1 || fail "real shaders on the GPU: $(tail -c 800 "$dir/real.log")"
+    FLEDGE_BIN=$fledge python3 "$real/bench.py" --test >"$dir/real.log" 2>&1 || fail "real shaders on the GPU: $(tail -c 800 "$dir/real.log")"
+    grep -a '^not tested' "$dir/real.log" | sed 's/^/SKIP real shaders: /'
+else
+    echo "SKIP real shaders on the GPU: needs Metal, naga, glslangValidator, spirv-cross and numpy"
 fi
 
 # Two files with a struct of the same name: swizzles of their fields find the struct of their own file
