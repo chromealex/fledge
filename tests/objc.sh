@@ -71,7 +71,11 @@ fi
 # the Metal demo: shaders from Fledge, a render pass and a compute pass checked by pixels and numbers
 if "$fledge" shader "$here/../examples/metal/shaders.fdg" --target msl -o "$dir/shaders.metal" > "$dir/log" 2>&1; then
     out=$(cd "$dir" && "$fledge" test "$here/../examples/metal/shaders.fdg") || fail "shaders on the CPU: $out"
-    if system_profiler SPDisplaysDataType 2>/dev/null | grep -q Metal; then
+    # asks Metal itself, without Fledge: system_profiler does not name it on virtual arm64 Macs, which have it
+    printf '%s\n' '#import <Metal/Metal.h>' 'int main(void) { return MTLCreateSystemDefaultDevice() ? 0 : 3; }' > "$dir/has.m"
+    clang "$dir/has.m" -framework Metal -framework Foundation -o "$dir/has" || fail "has.m does not build"
+    "$dir/has"; has=$?
+    if [ $has != 3 ]; then
         out=$(cd "$dir" && "$fledge" test "$here/../examples/metal/offscreen.fdg") || fail "metal offscreen: $out"
         cp "$here/../examples/metal/gpu.fdg" "$here/../examples/metal/apple.fdg" "$dir/"
         python3 "$here/../tools/tests_to_main.py" "$here/../examples/metal/offscreen.fdg" "$dir/offscreen.fdg"
