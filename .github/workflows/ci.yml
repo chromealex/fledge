@@ -102,11 +102,6 @@ jobs:
         if: matrix.name == 'linux-x86-64'
         working-directory: editors/vscode
         run: npm ci --ignore-scripts --omit=dev && echo "FLEDGE_TEST_JSONRPC=1" >> "$GITHUB_ENV"
-      - name: conformance twenty times, the first one as it was before (this branch only)
-        if: matrix.name == 'windows-x64-std' && !cancelled() && steps.build.outcome == 'success'
-        run: |
-          out=$(bash tests/net/twenty/many.sh target/release/fledge.exe 20 5 tests/net/twenty/conformance_before.py tests/net/conformance.py); echo "$out"
-          tail -n +1 <<<"$out" | grep -q 'net/conformance.py: 20 of 20 passed'
       - name: tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh
