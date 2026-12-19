@@ -21,8 +21,8 @@ json.Reader: s i n err depth first from buf num whole
 postgres.Db: conns slots tx closed
 reflect.Reader: b i n err
 regex.Match: pattern
-sqlite.Db: h cache
-sqlite.Rows: db sql st n done
+sqlite.Db: d gen
+sqlite.Rows: db sql r gen n
 websocket.Socket: id
 websocket.Server: id
 window.Window: h
