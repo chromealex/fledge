@@ -45,6 +45,34 @@ test "mix adds at an offset and stops at the end" {
 	assert audio.seconds(both)==0.5&&both.samples[1]==1.0&&both.samples[20000]==0.0
 }
 
+fn sound(channels: int, samples: [f32]) -> audio.Sound {
+	return audio.Sound { rate: audio.RATE, channels: channels, samples: samples }
+}
+
+test "stereo into mono is the average, mono into stereo goes to both sides" {
+	let high: f32 = 3.4e38
+	let mono = sound(1, array(6, 0.0))
+	// different sides, opposite ones, one side only, both at the limits of f32
+	audio.mix(mono, sound(2, [0.5, 0.25, 1.0, -1.0, 0.0, 1.0, 1.0, 1.0, high, high, -high, -high]), 0.0, 1.0)
+	let averages: [f32] = [0.375, 0.0, 0.5, 1.0, high, -high]
+	for i in 0..6 { assert mono.samples[i]==averages[i] }
+	// the gain belongs to the same step: the sum passes f32, the result does not
+	let quiet = sound(1, [0.0])
+	audio.mix(quiet, sound(2, [high, high]), 0.0, 0.5)
+	assert quiet.samples[0]==high*0.5
+	// rounded to f32 once, at the end
+	let last = sound(1, [0.0])
+	audio.mix(last, sound(2, [1.0, 1.0000001]), 0.0, 3.0)
+	assert last.samples[0]==f32((1.0+f64(f32(1.0000001)))*3.0/2.0)
+	let wide = sound(2, array(4, 0.0))
+	audio.mix(wide, sound(1, [0.5, -1.0]), 0.0, 1.0)
+	let sides: [f32] = [0.5, 0.5, -1.0, -1.0]
+	for i in 0..4 { assert wide.samples[i]==sides[i] }
+	let three = sound(1, [0.0])
+	audio.mix(three, sound(3, [0.75, 0.25, 0.5]), 0.0, 1.0)
+	assert three.samples[0]==0.5
+}
+
 test "WAV files keep the sound to 16 bits" {
 	let s = audio.tone(1000.0, 0.2, "sine")
 	audio.write("/tmp/fledge_std_audio_test.wav", s)?

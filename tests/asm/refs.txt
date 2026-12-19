@@ -30,6 +30,7 @@ std/lib/jpeg.c fdg_j_t4 jpeg_block
 std/lib/jpeg.c fdg_j_block jpeg_block
 std/lib/png.c fdg_png_crc crc32
 std/image.c fdg_image_resize_row resize_row
+std/audio.c fdg_audio_mix mixed
 std/inflate.c fi_crc_bytes crc32
 std/inflate.c fi_crc_fold crc32
 std/inflate.c fi_adler adler32
