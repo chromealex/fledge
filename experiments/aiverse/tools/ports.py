@@ -25,6 +25,10 @@ SEED = 60
 IN_PLACE = {110: 'buffers', 172: 'buffers', 943: 'buffers', 614: 'an array of a uniform', 831: 'an array of a uniform', 586: 'a local array'}
 OWNER = {720: 'one shared buffer with offsets', 727: 'one shared buffer with offsets (also block 728)',
          123: 'draw arguments written by a shader'}
+# Texture tables came after the draw. Chosen, not drawn: the one block of the 7 without the engine's material lookup, and one
+# of the six with it. WGSL and GLSL ES have no tables, so fledge refuses those targets (FDG0023). glslang knows no ray
+# queries, so the HLSL of 418 is only checked with dxc.
+TABLES = {181: 'occlusion test in a table of depth levels', 418: 'nearest hit of a ray, with the alpha test of a material'}
 STAGES = {'compute': 'comp', 'vertex': 'vert', 'fragment': 'frag', 'mesh': 'mesh'}
 
 if len(sys.argv) < 3:
@@ -49,6 +53,9 @@ TOOLS = {'msl': ['metal'], 'spirv': ['spirv-val'], 'wgsl': ['naga'], 'hlsl': ['d
 TOOL = {t: next((x for x in c if there(x)), None) for t, c in TOOLS.items()}
 
 
+unchecked = set()
+
+
 def validate(src):
     """what is wrong for each target, {} if nothing"""
     ok, out = call(fledge, 'check', src)
@@ -69,8 +76,12 @@ def validate(src):
                 stage = dict(entries)[m[1]]
                 if TOOL[t] == 'dxc':
                     ok, out = call('dxc', *m[2].split(), '-E', m[3], p, '-Fo', p + '.o')
+                elif 'RayQuery' in open(p).read():
+                    unchecked.add(os.path.basename(src))
                 else:
-                    ok, out = call(TOOL[t], '-D', '-V', '-S', stage, '-e', m[3], p, '-o', p + '.spv')
+                    # glslang does not know the mark of an index that differs between invocations
+                    open(p + '.g', 'w').write(open(p).read().replace('NonUniformResourceIndex', ''))
+                    ok, out = call(TOOL[t], '-D', '-V', '-S', stage, '-e', m[3], p + '.g', '-o', p + '.spv')
                 if not ok:
                     break
         if not ok:
@@ -137,6 +148,17 @@ for n, what in OWNER.items():
     bad = validate(src) if os.path.exists(src) else {'port': 'none'}
     print(f'left out by decision, block {n}: {what}:', 'valid on every target' if not bad else bad)
 print('left out by decision, block 124: stays in MSL')
+for n, what in TABLES.items():
+    src = os.path.join(ports, f'b{n}.fdg')
+    bad = validate(src) if os.path.exists(src) else {'port': 'none'}
+    refused = [t for t in ('wgsl', 'glsl') if 'FDG0023' in bad.get(t, '')]
+    bad = {t: out[:300] for t, out in bad.items() if t not in refused}
+    if bad or len(refused) != 2:
+        wrong.append(n)
+        print(f'table of textures, block {n}: {what}:', bad or 'WGSL or GLSL ES was not refused')
+    else:
+        print(f'table of textures, block {n}: {what}: valid as MSL and SPIR-V,',
+              'HLSL not checked (ray query, no dxc)' if f'b{n}.fdg' in unchecked else 'HLSL', '; no WGSL and GLSL ES (FDG0023)')
 if len(sys.argv) > 3:
     p = subprocess.run([sys.executable, os.path.join(os.path.dirname(ports), 'compare.py'), fledge, os.path.abspath(sys.argv[3])], capture_output=True, text=True)
     print('run beside the originals on Metal:')
