@@ -16,7 +16,7 @@ are no run times: it runs only on x86-64 Linux, and the Mac of our tables would 
 - **A proved version is a separate note.** It also says that the answer is right, which no other program in the tables
   does, so its tokens can't be compared with theirs. `proved/fib` is a draft whose proof is still open.
 
-Programs: the ten of the main README (collatz, fib, matmul, nbody, pipeline, sieve, sort, text, trees, words), the
+Programs: the ten of bench/README.md (collatz, fib, matmul, nbody, pipeline, sieve, sort, text, trees, words), the
 four of `bench/threads` that use only the standard library (psum, pmap, ptree, pipe with `mpsc`), and `logstat.rs`,
 written for this, with the mistakes of `bench/zero/repair`.
 

@@ -18,6 +18,7 @@ check() { # check NAME WHAT: runs $dir/p
     got=$("$dir/p" 2>&1) || { echo "FAIL bench_asm $1 $2: exit code $?"; bad=1; }
     [ "$got" = "$want" ] || { echo "FAIL bench_asm $1 $2: '$got', Fledge prints '$want'"; bad=1; }
 }
+[ "$system" = Linux-x86_64 ] && ! command -v nasm > /dev/null && echo "SKIP bench_asm: no nasm"
 for c in bench/*/*.c; do
     p=${c%.c}
     name=$(basename "$p")

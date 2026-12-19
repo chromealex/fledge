@@ -2748,7 +2748,7 @@ pub fn run(p: &Prog, prog_args: &[CString], time: bool, hot: Option<&str>) {
     load(p);
     on_big_stack(|| {
         let t = std::time::Instant::now();
-        let prog = Program::with_room(p, false, p.funcs.len() + if hot.is_some() { crate::hot::ROOM } else { 0 });
+        let prog = Program::with_room(p, false, p.funcs.len() + if hot.is_some() { crate::hot::room().0 } else { 0 });
         if time {
             eprintln!("codegen: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
         }

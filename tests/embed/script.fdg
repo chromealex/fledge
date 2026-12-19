@@ -192,3 +192,27 @@ fn hog(n: int) -> int {
 	}
 	return len(xs)
 }
+
+// large arrays and maps in loops that wait in the middle
+fn fresh_rows() -> [[str]] {
+	return [["first"], []]
+}
+
+fn rounds(n: int) -> int {
+	var sum = 0
+	for r in 0..3 {
+		let a = fresh_rows()[r%2]
+		let m: {str: int} = [{"z": 0}, {}][r%2]
+		for i in 0..1000 {
+			push(a, "item "+str(i+n))
+			m["k"+str(i%20)] = i
+			if i==700 {
+				wait(1)
+			}
+		}
+		if a[len(a)-1]=="item "+str(999+n) {
+			sum += len(a)+len(m)
+		}
+	}
+	return sum
+}

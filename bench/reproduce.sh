@@ -1,10 +1,12 @@
 #!/bin/bash
-# Measures the benchmark tables of README.md and bench/*/README.md again on this machine, with the same harnesses,
+# Measures the benchmark tables of bench/README.md and bench/*/README.md again on this machine, with the same harnesses,
 # and redraws their marks and charts. See bench/REPRODUCE.md.
 #
 # Usage: bench/reproduce.sh [--quick] [--only GROUPS] [--runs N] [--out DIR] [--write] [--allow-mismatch]
-#   GROUPS   comma-separated, default all: core scripting modules[:NAME+NAME] threads flagship shaders parallel
-#            generics f32 variance
+#   GROUPS   comma-separated, default all: core scripting modules[:NAME+NAME] threads flagship shaders real-shaders
+#            parallel generics f32 embed jobs values interfaces scale untuned[:GROUP+GROUP] public[:SUITE+SUITE] variance.
+#            The columns of C#, Java, Kotlin, Go, Swift and Zig (bench/langs.py) come with core, flagship and modules.
+#   What cannot be measured by everybody is left out, and the summary says what and why.
 #   --runs N repetitions of every harness (default: each group's own, below)
 #   --quick  1 repetition of two small tables (modules:random+time), no variance; checks the pipeline
 #   --out    where everything goes (default target/reproduce/DATE-TIME); the committed tables are not touched
@@ -33,12 +35,13 @@ if [ -n "$quick" ]; then
     [ "$groups" = all ] && groups=modules:random+time
     runs=${runs:-1}
 fi
-[ "$groups" = all ] && groups=core,scripting,modules,threads,flagship,shaders,parallel,generics,f32,variance
+[ "$groups" = all ] && groups=core,scripting,modules,threads,flagship,shaders,real-shaders,parallel,generics,f32,embed,jobs,values,interfaces,scale,untuned,public,variance
 fledge=$root/target/release/fledge
 [ -x "$fledge" ] || { echo "reproduce: build first: cargo build --release" >&2; exit 2; }
 out=${out:-$root/target/reproduce/$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$out/tables" "$out/logs" "$out/charts" "$out/readme"
 out=$(cd "$out" && pwd)
+export BENCH_REPO=$root   # for inputs taken from the history of the repository
 unset ANTHROPIC_BASE_URL OPENAI_BASE_URL   # the llm benchmark uses its local mock only
 export PATH=$HOME/.cargo/bin:$PATH
 summary=$out/SUMMARY.md
@@ -90,6 +93,7 @@ step() {  # step NAME COMMAND...: runs in the copy, stdout is the table, stderr 
     printf '| %s | `%s` | %.1f | %s |\n' "$name" "$*" "$(awk "BEGIN { print ($SECONDS - $t0) / 60 }")" "$res" >> "$summary"
     echo "   $res, $((SECONDS - t0)) s" >&2
 }
+skipped() { echo "| $1 | | | skipped: $2 |" >> "$summary"; echo "== $1: skipped, $2" >&2; }
 IFS=, read -ra gs <<< "$groups"
 for g in "${gs[@]}"; do
     case $g in
@@ -108,7 +112,7 @@ for g in "${gs[@]}"; do
             step flagship-tables "$py" bench/flagship/tables.py ;;
         shaders)
             if [ "$(uname -s)" = Darwin ]; then step shaders "$py" bench/shaders/bench.py "${runs:-5}"
-            else echo "| shaders | | | skipped: needs macOS and Metal |" >> "$summary"; fi ;;
+            else skipped shaders "needs macOS and Metal"; fi ;;
         parallel)
             if [ -f "$tree/bench/parallel/bench.py" ]; then
                 step parallel-build "$py" bench/parallel/bench.py build
@@ -117,14 +121,56 @@ for g in "${gs[@]}"; do
                 done
                 step parallel-tables "$py" bench/parallel/bench.py tables
             else
-                echo "| parallel | | | skipped: no bench/parallel in this checkout |" >> "$summary"
+                skipped parallel "no bench/parallel in this checkout"
             fi ;;
         generics) step generics "$py" bench/generics/run.py "${runs:-5}" ;;
         f32) step f32 "$py" bench/f32/run.py --runs "${runs:-5}" ;;
+        real-shaders)
+            if [ "$(uname -s)" = Darwin ]; then
+                step real-shaders "$py" bench/shaders/real/bench.py "${runs:-3}"
+                step real-shaders-tables "$py" bench/shaders/real/readme.py
+            else skipped real-shaders "needs macOS and Metal"; fi ;;
+        embed) step embed "$py" bench/embed/run.py "${runs:-5}" ;;
+        jobs) step jobs "$py" bench/jobs/bench.py "${runs:-5}" --min ;;
+        values)
+            step points "$py" bench/points/bench.py "${runs:-5}" --min
+            step ecs "$py" bench/ecs/bench.py "${runs:-5}" --min ;;
+        interfaces) step interfaces "$py" bench/interfaces/run.py "${runs:-5}" ;;
+        scale) step scale "$py" bench/scale/run.py --fledge --others --runs "${runs:-3}" ;;
+        untuned | untuned:*)
+            names=${g#untuned}; names=${names#:}
+            IFS=+ read -ra ms <<< "${names:-gz-pack+gz-unpack+png-read+png-write+png-level+jpeg-read+jpeg-write+json+csv+regex+size}"
+            for m in "${ms[@]}"; do step "untuned-$m" "$py" bench/untuned/bench.py "$m" "${runs:-5}" --min; done ;;
+        public | public:*)
+            names=${g#public}; names=${names#:}
+            IFS=+ read -ra ms <<< "${names:-clbg+plb2+kostya+hanabi+awfy+techempower}"
+            for m in "${ms[@]}"; do
+                [ -f "$tree/bench/public/$m/bench.py" ] || { skipped "public-$m" "no bench.py in bench/public/$m"; continue; }
+                if [ "$m" = techempower ] && ! { command -v wrk && command -v cargo; } > /dev/null; then skipped public-techempower "needs wrk, cargo and PostgreSQL"; continue; fi
+                step "public-$m" "$py" -I "bench/public/$m/bench.py" measure "${runs:-5}"
+                step "public-$m-tables" "$py" -I "bench/public/$m/bench.py" tables
+            done ;;
         variance) step variance "$py" bench/reproduce.py variance "$out/variance.md" --sessions 3 --runs "${runs:-10}" ;;
         *) echo "reproduce: unknown group $g" >&2; exit 2 ;;
     esac
 done
+
+# what no group measures, by name
+cat >> "$summary" <<'EOF'
+
+## Left out
+
+| what | why |
+|---|---|
+| bench/ai | needs a paid model service; only a design so far, without results |
+| bench/public/multipl-e | new answers need a paid model service; the published ones are in the repository |
+| AIVERSE (experiments/aiverse) | the engine is not public |
+| bench/zero | needs the Zero compiler; with it: `python3 bench/zero/bench.py` |
+| bench/rattle | needs x86-64 Linux and a separate download; it has no run times |
+| bench/public/rosetta, bench/tokens.cjs | token counts, the same on every machine |
+EOF
+missing=$("$py" "$root/bench/reproduce.py" langs-missing)
+[ -z "$missing" ] || echo "| columns $missing | not installed here |" >> "$summary"
 
 # 4. marks and charts of the new tables, the numbers put into copies of the READMEs, their marks and charts again
 { echo; echo "## Tables merged into the READMEs (copies in readme/)"; echo; echo '```'; } >> "$summary"
@@ -142,7 +188,7 @@ while IFS= read -r -d '' f; do
     (cd "$tree" && "$py" bench/marks.py "$rel" && "$py" bench/charts.py "$rel") >> "$out/logs/charts.log" 2>&1
     mkdir -p "$out/readme/$(dirname "$rel")"
     cp "$f" "$out/readme/$rel"
-done < <(find "$tree/README.md" "$tree/bench" -maxdepth 2 -name README.md -print0)
+done < <(find "$tree/README.md" "$tree/bench" -maxdepth 3 -name README.md -print0)
 for f in "$tree"/bench/charts/*.svg; do   # the charts that changed
     cmp -s "$f" "$root/bench/charts/$(basename "$f")" || cp "$f" "$out/charts/"
 done
