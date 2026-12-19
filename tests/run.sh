@@ -34,6 +34,7 @@ for f in tests/ok/*.fdg; do
 done
 for s in tests/*.sh; do
     [ "$s" = tests/run.sh ] || bash "$s" "$fledge" >"$tmp/log" 2>&1 || { [ -n "$FAILED_LIST" ] && echo "$s" >>"$FAILED_LIST"; fail "$s: $(grep -m 12 FAIL "$tmp/log" || tail -5 "$tmp/log")"; [ "$s" = tests/memory.sh ] && cat "$tmp/log"; }
+    [ "$s" = tests/run.sh ] || grep '^SKIP\|^ran: ' "$tmp/log" | sed "s#^#${s##*/}: #"
 done
 [ $bad = 0 ] && echo "all tests passed"
 exit $bad

@@ -4,10 +4,12 @@
 # Usage: tests/registry.sh [path to fledge]
 here=$(realpath "$(dirname "$0")")
 fledge=$(realpath "${1:-$here/../target/release/fledge}")
-case $(uname -s) in MINGW* | MSYS*) echo "SKIP registry: http server not ported to Windows"; exit 0;; esac
+# Windows: native programs and Git Bash name a folder the same way (C:/...), so that no path is translated
+win=; case $(uname -s) in MINGW* | MSYS*) win=1; export MSYS2_ARG_CONV_EXCL='*' MSYS2_ENV_CONV_EXCL='*';; esac
 command -v curl > /dev/null || { echo "SKIP registry: no curl"; exit 0; }
 dir=$(mktemp -d)
 dir=$(cd "$dir" && pwd -P)
+[ -n "$win" ] && { dir=$(cygpath -m "$dir"); here=$(cygpath -m "$here"); }
 pid=
 trap '[ -n "$pid" ] && { kill $pid; wait $pid; } 2> /dev/null; rm -rf "$dir"' EXIT
 unset ANTHROPIC_BASE_URL OPENAI_BASE_URL FLEDGE_TOKEN FLEDGE_OFFLINE
