@@ -38,7 +38,7 @@ fn main() {
 		fs.copy(files[0], copy)?
 		fs.append(copy, "!")?
 		let sizes = fs.info(files[0])?.size==3&&fs.info(copy)?.size==4
-		let there = file_exists(copy)&&fs.list(fs.dir(copy))?==["copy.txt", "end.txt"]
+		let there = file_exists(copy)&&join(fs.list(fs.dir(copy))?, " ")=="copy.txt end.txt"
 		let first = read_file(files[0])
 		fs.remove(a[1])?
 		print($"{len(files)} {first} {sizes} {there} {fs.exists(a[1])}")

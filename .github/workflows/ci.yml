@@ -37,8 +37,9 @@ jobs:
         env: { FLEDGE_TEST_ZIP: 1, FLEDGE_TEST_BIG: 1 }
         run: |
           set +e; bad=0
-          for t in zip_files fs_links std_private permissions_paths permissions package_security snapshot io std data; do
+          for t in zip_files fs_links permissions_paths; do
             s=$SECONDS; timeout 900 bash tests/$t.sh target/release/fledge > log 2>&1; c=$?; [ $c = 0 ] || bad=1
             echo "RESULT $t exit $c ($((SECONDS-s)) s)"; grep -a 'FAIL\|SKIP' log; [ $c = 0 ] || tail -60 log
           done
+          s=$SECONDS; PART=ok bash tests/run.sh > log 2>&1; c=$?; [ $c = 0 ] || { bad=1; tail -60 log; }; echo "RESULT ok exit $c ($((SECONDS-s)) s)"; grep -a 'FAIL\|std_paths' log
           exit $bad
