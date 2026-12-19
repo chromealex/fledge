@@ -5,9 +5,9 @@
     final.py run [--out target/final] [--hours 24]          start; ends by itself, on a quiet Mac after about 27 hours
     final.py status [--out target/final]                    active hours and findings so far, also after the end
 
-16 cores: 10 for programs (each 4th also under ASan, UBSan and in the VM of a compiler with ASan, each 4th with
-threads also under ThreadSanitizer), 1 for aliases in parallel code (racefuzz.py), 1 each for decoders, front end and
-`fledge lsp`, and 2 that reduce and replay findings, so that the others go on. Only time in which a fuzzer really ran
+16 cores: 9 for programs (each 4th also under ASan, UBSan and in the VM of a compiler with ASan, each 4th with
+threads also under ThreadSanitizer), 1 for aliases in parallel code (racefuzz.py), 1 each for decoders, front end,
+`fledge lsp` and edits of running programs (hotfuzz.py), and 2 that reduce and replay findings, so that the others go on. Only time in which a fuzzer really ran
 counts (clock.py), for each of the 14 until it has its hours. A process that dies is started again with what is left.
 Every minute OUT/watch.jsonl gets the memory and the disk; below 6 GB (internal disk) or 10 GB (where OUT is) the run
 stops. Benchmarks of the shared job slots stop the fuzzers (quiet.py; OUT/pauses.jsonl) and make the run longer; other
@@ -28,10 +28,10 @@ import quiet
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-PROGRAMS, REDUCERS = 10, 2
-KINDS = ["race", "dec", "front", "lsp"]
-TOOL = {"race": "racefuzz.py", "dec": "decfuzz.py", "front": "parsefuzz.py", "lsp": "lspfuzz.py"}
-WHAT = {"diff": "programs", "race": "aliases in parallel code", "dec": "decoder inputs", "front": "front-end inputs", "lsp": "lsp sessions"}
+PROGRAMS, REDUCERS = 9, 2
+KINDS = ["race", "dec", "front", "lsp", "hot"]
+TOOL = {"race": "racefuzz.py", "dec": "decfuzz.py", "front": "parsefuzz.py", "lsp": "lspfuzz.py", "hot": "hotfuzz.py"}
+WHAT = {"diff": "programs", "race": "aliases in parallel code", "dec": "decoder inputs", "front": "front-end inputs", "lsp": "lsp sessions", "hot": "edits of running programs"}
 
 
 def out_of(*cmd):

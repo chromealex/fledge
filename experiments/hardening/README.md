@@ -16,10 +16,11 @@ modules with nothing new; every finding is fixed and kept as a test.
 | `lspfuzz.py` | Sessions of `fledge lsp`: mutated sources opened and changed, hover, definition, completion, symbols, formatting and code actions at any position (past line ends, inside characters of several bytes), broken JSON-RPC among them; no panic, death or hang. |
 | `public.py` | The ports of bench/public (tests.txt) with smaller sizes and cut or changed standard input, in 6 modes (with the expected output at the suite sizes). Waits for bench/public on main; tried on the claude/bench-public branch. |
 | `racefuzz.py` | Arrays with a second name (21 ways: through an array, struct, map, closure, match ...), changed on several threads under that name, also by the jobs of a graph; programs that `fledge check` accepts run under ThreadSanitizer. `--all` tries each way alone. Not in campaign.sh yet: the checker has known holes (being closed by the semantics work, src/check/shared.rs), so it reports at once. |
+| `hotfuzz.py` | Programs that write a new version of themselves while they run under `--hot`: another body for a function that gets data from before a loop and from its round. All data must be there after the reload, or the program restarts. |
 | tests/fuzz.sh (earlier) | http request parser and websocket frames under ASan+UBSan. |
 
 Keep them running: `tools/difffuzz/campaign.sh HOURS [OUT]` (active hours: pauses for benchmarks do not count; 3 cores for programs, 1 core taking turns between
-front end, decoders, `fledge lsp` and, once bench/public exists, the public benchmark ports; `nice -n 10`; all of it
+front end, decoders, `fledge lsp`, edits of running programs and, once bench/public exists, the public benchmark ports; `nice -n 10`; all of it
 stops while a benchmark of the job slots runs, see `quiet.py` and OUT/pauses.jsonl); `tools/difffuzz/report.py OUT` prints the table below for a run.
 
 ## Findings and fixes
