@@ -24,6 +24,7 @@ have spirv-val || echo "SKIP SPIR-V check: no spirv-val"
 have glslangValidator || echo "SKIP HLSL and GLSL ES checks: no glslangValidator"
 if [ $metal = 1 ]; then
     clang -fobjc-arc -O2 "$here/host/metalrun.m" -framework Metal -framework Foundation -o "$dir/metalrun" || fail "metalrun does not build"
+    echo "GPU: $("$dir/metalrun" --device)"
 fi
 
 for f in "$here"/*.fdg; do
