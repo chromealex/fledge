@@ -31,6 +31,7 @@ static void some_free(void *p) { free(more(p, -1)); }
 #undef calloc
 #undef free
 
+static int waiting(void) { return chan->tail / 2 > chan->head; } // values in the channel: the tail counts in twos
 static tn_str *text(const char *s) {
     size_t n = strlen(s);
     tn_str *t = (malloc)(sizeof *t + n + 8);
@@ -42,6 +43,7 @@ static tn_str *nested, *closure; // an array of such arrays; a function value th
 static tn_arr *value;            // one item of that type
 static tn_chan *chan;
 static tn_mx *mx;
+static tn_str *big;             // more than TN_SMALL
 static void run_send(void *cl) { (void)cl; tn_send(chan, value, nested, 1, 0); }
 static void run_mutex(void *cl) { (void)cl; tn_mutex(value, nested); }
 static void run_lock(void *cl) { (void)cl; tn_lock(mx, nested, 1); }
@@ -55,11 +57,21 @@ static void run_result(void *cl) { (void)cl; fn_value v = { (void *)gives, text(
 static void part(void *cl, int64_t a, int64_t b, tn_arr *sums) { (void)cl; (void)b; ((int64_t *)sums->p)[0]++; if (a == 0) tn_panic(2, 1, 0, 0); }
 static void run_sums(void *cl) { (void)cl; void *f[2] = { (void *)part, 0 }; tn_par_for(0, 64, f, 3, 0); }
 
-static int bad;
+static int bad, loops; // loops: 1, each try in a loop of its own; 2, all of them in one; 3, both
 static void fail(const char *name, const char *what, const char *more) { printf("FAIL %s: %s %s\n", name, what, more ? more : ""); bad = 1; }
+// f in a loop that frees each round (src/own.rs), which an error in f leaves; the round has a text with a block of its own
+static void in_loop(void *cl) {
+    tn_side s;
+    tn_side_enter_f(&s);
+    tn_str *t = tn_append(text(""), 0, big);
+    ((void (**)(void *))cl)[1](cl);
+    if (t->len != big->len || t->d[t->len - 1] != 'x') fail("a loop", "the text of the round is not there any more", 0);
+    tn_side_exit(&s);
+}
 // runs f; `want` stands in the error, null: it may end well
 static int try(const char *name, void (*f)(void *), const char *want) {
-    void *cl[2] = { (void *)f, 0 };
+    void *cl[2] = { (void *)(loops & 1 ? in_loop : f), (void *)f };
+    tn_side *sides = tn_sides;
     char *mark = tn_mark(), *in = tn_cur;
     char *e = tn_run_guarded(cl, 0, 0, 0, 0);
     left = -1;
@@ -70,6 +82,7 @@ static int try(const char *name, void (*f)(void *), const char *want) {
         while (c && (in < (char *)c || in > c->end)) c = c->before;
         if (!c) fail(name, "the thread is in other memory after the error", 0);
     }
+    if (tn_sides != sides) fail(name, "the thread is in another loop after the error", 0);
     if (tn_copies) fail(name, "a copy still runs", 0);
     free(e);
     tn_unlock_to(0);
@@ -83,8 +96,6 @@ static tn_arr *chain(int depth) {
     return a;
 }
 
-static int waiting(void) { return chan->tail / 2 > chan->head; } // values in the channel: the tail counts in twos
-
 int main(int argc, char **argv) {
     int deep = argc > 1 && !strcmp(argv[1], "deep");
     tn_init();
@@ -93,31 +104,40 @@ int main(int argc, char **argv) {
     closure = text("f 24 1 16 1|a 8 1");
     chan = tn_chan_new(1, 0);
     value = chain(deep ? 1000000 : 60);
-    if (deep) {
-        long before = 0;
-        for (int i = 0; i < 30 && !bad; i++) {
-            try("send", run_send, "FDG1009");
-            try("mutex", run_mutex, "FDG1009");
-            try("spawn", run_spawn, "FDG1009");
-            try("a function for C", run_hand, "FDG1009");
-            if (i < 3) try("the result of a task", run_result, "FDG1009");
-            if (i == 4) before = (large >> 20);
-        }
-        if ((large >> 20) - before > 16) { printf("FAIL the errors keep memory: %ld MB, then %ld MB\n", before, (large >> 20)); bad = 1; }
-    } else {
-        static const struct { const char *name; void (*f)(void *); } all[] = { { "send", run_send }, { "receive", run_receive }, { "mutex", run_mutex },
-            { "lock", run_lock }, { "a function for C", run_hand } };
-        mx = tn_mutex(value, nested);
-        for (size_t k = 0; k < sizeof all / sizeof *all; k++)
-            for (int n = 0; n < 40 && !bad; n++) {
-                if (all[k].f == run_send && waiting()) run_receive(0);
-                if (all[k].f == run_receive && !waiting()) run_send(0);
-                left = n;
-                if (!try(all[k].name, all[k].f, 0)) break;
-                if (n == 39) fail(all[k].name, "never ends well", 0);
+    big = text("");
+    big = (realloc)(big, sizeof *big + 100008);
+    big->len = 100000; memset(big->d, 'x', 100000);
+    for (loops = 0; loops < 4 && !bad; loops++) {
+        tn_side s;
+        if (loops & 2) tn_side_enter_f(&s);
+        if (deep) {
+            long before = 0;
+            for (int i = 0; i < 30 && !bad; i++) {
+                try("send", run_send, "FDG1009");
+                try("mutex", run_mutex, "FDG1009");
+                try("spawn", run_spawn, "FDG1009");
+                try("a function for C", run_hand, "FDG1009");
+                if (i < 3) try("the result of a task", run_result, "FDG1009");
+                if (i == 4) before = (large >> 20);
             }
+            if ((large >> 20) - before > 16) { printf("FAIL the errors keep memory: %ld MB, then %ld MB\n", before, (large >> 20)); bad = 1; }
+        } else {
+            static const struct { const char *name; void (*f)(void *); } all[] = { { "send", run_send }, { "receive", run_receive }, { "mutex", run_mutex },
+                { "lock", run_lock }, { "a function for C", run_hand } };
+            mx = tn_mutex(value, nested);
+            for (size_t k = 0; k < sizeof all / sizeof *all; k++)
+                for (int n = 0; n < 40 && !bad; n++) {
+                    if (all[k].f == run_send && waiting()) run_receive(0);
+                    if (all[k].f == run_receive && !waiting()) run_send(0);
+                    left = n;
+                    if (!try(all[k].name, all[k].f, 0)) break;
+                    if (n == 39) fail(all[k].name, "never ends well", 0);
+                }
+        }
+        for (int i = 0; i < 20 && !bad; i++) try("the sums of a parallel for", run_sums, "FDG1002");
+        if (loops & 2 && !bad) tn_side_exit(&s);
+        if (bad) printf("FAIL with loops %d\n", loops);
     }
-    for (int i = 0; i < 20 && !bad; i++) try("the sums of a parallel for", run_sums, "FDG1002");
     if (!bad) puts("copies: passed");
     return bad;
 }
