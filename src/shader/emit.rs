@@ -600,7 +600,8 @@ impl E<'_> {
         let ps: Vec<String> = f.params.iter().enumerate().map(|(i, x)| self.decl(&x.0, &f.locals[i])).collect();
         let name = self.fnames[&fi].clone();
         if self.msl() {
-            let _ = writeln!(self.out, "{} {name}({}) {{", if f.ret_ty == Ty::Void { "void".into() } else { self.ty(&f.ret_ty) }, ps.join(", "));
+            // as SPIRV-Cross does: Metal's compiler keeps a big helper called four times as calls otherwise
+            let _ = writeln!(self.out, "inline __attribute__((always_inline)) {} {name}({}) {{", if f.ret_ty == Ty::Void { "void".into() } else { self.ty(&f.ret_ty) }, ps.join(", "));
         } else {
             let r = if f.ret_ty == Ty::Void { String::new() } else { format!(" -> {}", self.ty(&f.ret_ty)) };
             let _ = writeln!(self.out, "fn {name}({}){r} {{", ps.join(", "));
@@ -1343,6 +1344,8 @@ impl E<'_> {
                     ("sample", false) if arr => format!("textureSampleLevel({}, {}, {}, {}, 0.0)", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
                     ("sample", true) => format!("{}.sample({}, {}, level(0.0f))", a[0], st(&a[1]), st(&a[2])),
                     ("sample", false) => format!("textureSampleLevel({}, {}, {}, 0.0)", a[0], st(&a[1]), st(&a[2])),
+                    ("sampleoff", true) => format!("{}.sample({}, {}, level(0.0f), {})", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
+                    ("sampleoff", false) => format!("textureSampleLevel({}, {}, {}, 0.0, {})", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
                     ("cmp", true) if arr => format!("{}.sample_compare({}, {}, uint({}), {}, level(0))", a[0], st(&a[1]), st(&a[2]), st(&a[3]), st(&a[4])),
                     ("cmp", false) if arr => format!("textureSampleCompareLevel({}, {}, {}, {}, {})", a[0], st(&a[1]), st(&a[2]), st(&a[3]), st(&a[4])),
                     ("cmp", true) => format!("{}.sample_compare({}, {}, {}, level(0))", a[0], st(&a[1]), st(&a[2]), st(&a[3])),

@@ -88,6 +88,24 @@ for f in "$here"/*.fdg; do
     fi
 done
 
+# The ports of real shaders (bench/shaders/real): they check, are formatted, and give valid code for every target;
+# on macOS with numpy, glslang, naga and SPIRV-Cross each runs on Metal at a small size and agrees with its original.
+real="$here/../../bench/shaders/real"
+for f in "$real"/ports/*.fdg; do
+    n=real_$(basename "$f" .fdg)
+    out=$("$fledge" check "$f") || fail "check $n: $out"
+    cp "$f" "$dir/$n.fdg"; "$fledge" fmt "$dir/$n.fdg" >/dev/null; cmp -s "$f" "$dir/$n.fdg" || fail "fmt $n: not formatted"
+    for t in msl:metal wgsl:wgsl spirv:spv hlsl:hlsl; do
+        out=$("$fledge" shader "$f" --target "${t%%:*}" -o "$dir/$n.${t##*:}") || fail "shader $n ${t%%:*}: $(echo "$out" | head -c 600)"
+    done
+    [ $metal = 1 ] && { xcrun metal -c "$dir/$n.metal" -o "$dir/$n.air" 2>"$dir/log" || fail "xcrun metal $n: $(head -c 600 "$dir/log")"; }
+    [ -n "$naga" ] && { "$naga" "$dir/$n.wgsl" >"$dir/log" 2>&1 || fail "naga $n: $(head -c 600 "$dir/log")"; }
+    if have spirv-val; then spirv-val "$dir/$n.spv" >"$dir/log" 2>&1 || fail "spirv-val $n: $(head -c 600 "$dir/log")"; fi
+done
+if [ $metal = 1 ] && [ -n "$naga" ] && have glslangValidator && have spirv-cross && python3 -c "import numpy" 2>/dev/null; then
+    python3 "$real/bench.py" --test >"$dir/real.log" 2>&1 || fail "real shaders on the GPU: $(tail -c 800 "$dir/real.log")"
+fi
+
 # Two files with a struct of the same name: swizzles of their fields find the struct of their own file
 tw="$here/twofiles"
 for mode in run "run --interpret"; do
@@ -251,6 +269,40 @@ struct P {
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
     p.a = 2.0
+}
+F
+expect FDG0015 "@workgroup(n) stands before an array parameter of a compute shader" <<'F'
+@fragment
+fn f(@location(0) uv: vec2, @workgroup(8) t: [float]) -> vec4 {
+	return vec4(t[0])
+}
+F
+expect FDG0015 "@workgroup(n) stands before an array parameter of a compute shader" <<'F'
+@compute(8)
+fn f(@workgroup(8) t: float) {
+}
+F
+expect FDG0013 "an image2d is a parameter of an entry point only" <<'F'
+fn put(img: image2d, p: ivec2) {
+	store(img, p, vec4(1.0))
+}
+
+@compute(8)
+fn f(@builtin(global_invocation_id) id: uvec3, img: image2d) {
+	put(img, ivec2(int(id.x), 0))
+}
+F
+expect FDG0006 "the offset is ivec2(dx, dy) of integer literals from -8 to 7" <<'F'
+@fragment
+fn f(@location(0) uv: vec2, t: texture2d, s: sampler) -> vec4 {
+	let k = 1
+	return sample(t, s, uv, ivec2(k, 0))
+}
+F
+expect FDG0006 "the offset is ivec2(dx, dy) of integer literals from -8 to 7" <<'F'
+@fragment
+fn f(@location(0) uv: vec2, t: texture2d, s: sampler) -> vec4 {
+	return sample(t, s, uv, ivec2(8, 0))
 }
 F
 expect FDG0015 "workgroup size" <<'F'

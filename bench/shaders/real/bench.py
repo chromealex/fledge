@@ -29,7 +29,9 @@ RUNS = int(next((a for a in ARGS if a.isdigit()), 3))
 ONLY = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--only"), None)
 SIZES = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--sizes"), None)
 GPU = "--no-gpu" not in ARGS
-REPEAT = 30
+# --test: every version once at a small size (each shader's `test` size), outputs compared, nothing written
+TEST = "--test" in ARGS
+REPEAT = 2 if TEST else 30
 TMP = tempfile.mkdtemp(prefix="realshaders-")
 COLS = ["fledge", "fledge via SPIR-V", "original", "hlsl"]
 STAGE = {"comp": "comp", "frag": "frag", "vert": "vert"}
@@ -209,7 +211,7 @@ def compare(s, got, want):
         a, b = a.reshape(-1, 4)[:, s["lanes"]], b.reshape(-1, 4)[:, s["lanes"]]
     if a.shape != b.shape:
         return f"{a.size} values, not {b.size}"
-    if s.get("as") == "u32":
+    if s.get("as_") == "u32":
         a, b = a.view(np.uint32).astype(np.float64), b.view(np.uint32).astype(np.float64)
     bad = ~(np.abs(a - b) <= s.get("tol", 1e-4) * np.maximum(1.0, np.abs(b)))
     n = int(bad.sum())
@@ -305,35 +307,41 @@ def main():
             continue
         msl, cc = build(s)
         cols = [c for c in COLS if c in msl]
-        for label, size in s["sizes"]:
+        for label, size in [("test", s.get("test", (192, 108)))] if TEST else s["sizes"]:
             if not GPU or (SIZES and label not in SIZES):
                 continue
             args = write_inputs(s, size)
-            times, ref = {}, None
+            times = {}
             loads.append(os.getloadavg()[0])
-            for col in ["original"] + [c for c in cols if c != "original"]:
-                best = None
-                for _ in range(RUNS):
+            # round by round: every version once a round, each round starting at the next one and every other round
+            # backwards, so that no version always runs first or after the same neighbour
+            order, outs = ["original"] + [c for c in cols if c != "original"], {}
+            for r in range(1 if TEST else RUNS):
+                k = r % len(order)
+                now = order[k:] + order[:k]
+                for col in now[::-1] if r % 2 else now:
                     ms, files = run(s, col, msl, size, args, REPEAT)
-                    best = ms if best is None else min(best, ms)
-                out = files[s["out"]]
-                if col == "original":
-                    ref = os.path.join(TMP, "ref.out")
-                    shutil.copyfile(out, ref)
-                else:
-                    bad = compare(s, out, ref)
-                    if bad:
-                        if os.environ.get("KEEP"):
-                            shutil.copyfile(out, os.path.join(os.environ["KEEP"], f"{s['name']}.{col.replace(' ', '_')}.out"))
-                            shutil.copyfile(ref, os.path.join(os.environ["KEEP"], f"{s['name']}.ref.out"))
-                            print(f"{s['name']} {label}, {col}: {bad}", file=sys.stderr)
-                            continue
-                        sys.exit(f"{s['name']} {label}, {col}: the output differs from the original's: {bad}")
-                times[col] = best
+                    times[col] = min(ms, times.get(col, ms))
+                    if col not in outs:
+                        outs[col] = os.path.join(TMP, f"out.{len(outs)}")
+                        shutil.copyfile(files[s["out"]], outs[col])
+            ref, times = outs["original"], {c: times[c] for c in order}
+            for col in order[1:]:
+                bad = compare(s, outs[col], ref)
+                if bad:
+                    if os.environ.get("KEEP"):
+                        shutil.copyfile(outs[col], os.path.join(os.environ["KEEP"], f"{s['name']}.{col.replace(' ', '_')}.out"))
+                        shutil.copyfile(ref, os.path.join(os.environ["KEEP"], f"{s['name']}.ref.out"))
+                        print(f"{s['name']} {label}, {col}: {bad}", file=sys.stderr)
+                        del times[col]
+                        continue
+                    sys.exit(f"{s['name']} {label}, {col}: the output differs from the original's: {bad}")
             gpu.append((f"{s['name']} {label}", times))
             print(f"{s['name']} {label}: " + ", ".join(f"{c} {t:.3f}" for c, t in times.items()), file=sys.stderr, flush=True)
             shutil.rmtree(os.path.join(TMP, "in"), ignore_errors=True)
             shutil.rmtree(os.path.join(TMP, "run"), ignore_errors=True)
+        if TEST:
+            continue
         comp.append((s["name"], {c: best_wall(cmd) for c, cmd in cc.items()}))
         files = {"fledge": os.path.join(PORTS, f"{s['name']}.fdg")}
         for col in ("original", "hlsl"):
@@ -342,20 +350,37 @@ def main():
         counts = json.loads(sh(["node", os.path.join(ROOT, "bench", "shaders", "tokens.cjs"), *files.values()]))
         toks.append((s["name"], {c: counts[f] for c, f in files.items()}))
         nlines.append((s["name"], {c: lines(f) for c, f in files.items()}))
+    if TEST:
+        print(f"real shaders: {len(gpu)} agree with their originals")
+        shutil.rmtree(TMP, ignore_errors=True)
+        return
+    # rows of earlier calls (--only) are kept in results.json; the tables are in the order of SHADERS
+    store = os.path.join(HERE, "results.json")
+    old = json.load(open(store)) if os.path.exists(store) else {}
+    for key, rows in [("gpu", gpu), ("comp", comp), ("toks", toks), ("lines", nlines)]:
+        d = dict(old.get(key, []))
+        if key == "gpu":
+            names = {n.rsplit(" ", 1)[0] for n, _ in rows}
+            d = {k: v for k, v in d.items() if k.rsplit(" ", 1)[0] not in names}
+        d.update(dict(rows))
+        order = [x["name"] for x in SHADERS]
+        old[key] = sorted(d.items(), key=lambda kv: (order.index(kv[0].split(" ")[0]), kv[0]))
+    old.setdefault("loads", [])
+    old["loads"] = sorted(set(old["loads"] + [round(x) for x in loads]))
+    json.dump(old, open(store, "w"), indent=0)
+    loads = old["loads"]
     load = f"load {min(loads):.0f} to {max(loads):.0f}" if loads else f"load {os.getloadavg()[0]:.0f}"
     cap = f"{machine()}, {time.strftime('%Y-%m-%d')}, {load}"
     src_cols = ["fledge", "original", "hlsl"]
     md = [f"Measured on {cap}; GPU time: best of {RUNS} runs of the median of {REPEAT} dispatches or draws; compile time: best of 10.\n"]
-    if gpu:
-        md.append(table("GPU time, ms", "real-shaders-gpu-time", " ms", gpu, COLS, "{:.3g}", cap))
-    md.append(table("compile time, ms", "real-shaders-compile-time", " ms", comp, COLS, "{:.1f}", cap))
-    md.append(table("source, tokens (o200k_base)", "real-shaders-tokens", "", toks, src_cols, "{:.0f}", cap))
-    md.append(table("source, lines", "real-shaders-lines", "", nlines, src_cols, "{:.0f}", cap))
+    md.append(table("GPU time, ms", "real-shaders-gpu-time", " ms", old["gpu"], COLS, "{:.3g}", cap))
+    md.append(table("compile time, ms", "real-shaders-compile-time", " ms", old["comp"], COLS, "{:.1f}", cap))
+    md.append(table("source, tokens (o200k_base)", "real-shaders-tokens", "", old["toks"], src_cols, "{:.0f}", cap))
+    md.append(table("source, lines", "real-shaders-lines", "", old["lines"], src_cols, "{:.0f}", cap))
     out = os.path.join(HERE, "results.md")
     open(out, "w").write("\n".join(md))
     print("\n".join(md))
     shutil.rmtree(TMP, ignore_errors=True)
-
 
 if __name__ == "__main__":
     main()

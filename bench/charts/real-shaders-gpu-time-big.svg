@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 976" width="700" height="976" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12">
+<style>text{fill:#7d8590}.t{fill:#7d8590;font-weight:600}.ax{stroke:#7d8590;stroke-opacity:.35}</style>
+<text class="t" x="0" y="18" font-size="15">real shaders: GPU time at 4K (compute: the larger size), ms</text>
+<text class="m" x="0" y="36">lower is better · bars relative to the best of each row (1x)</text>
+<rect x="0" y="50" width="12" height="12" rx="2" fill="#f76707"/><text x="18" y="60">fledge</text>
+<rect x="175" y="50" width="12" height="12" rx="2" fill="#f76707"/><text x="193" y="60">fledge via SPIR-V</text>
+<rect x="350" y="50" width="12" height="12" rx="2" fill="#6d9886"/><text x="368" y="60">original</text>
+<rect x="525" y="50" width="12" height="12" rx="2" fill="#a68a64"/><text x="543" y="60">hlsl</text>
+<line class="ax" x1="170.0" y1="64" x2="170.0" y2="934"/><text class="m" x="170.0" y="948" text-anchor="middle">0x</text>
+<line class="ax" x1="552.5" y1="64" x2="552.5" y2="934"/><text class="m" x="552.5" y="948" text-anchor="middle">1x</text>
+<text x="160" y="105.0" text-anchor="end" font-weight="600">deferred 4K</text>
+<rect x="170" y="68" width="386.3" height="13" rx="2" fill="#f76707"/><text x="561.3" y="79" font-weight="600">0.614 ms</text>
+<rect x="170" y="84" width="382.5" height="13" rx="2" fill="#f76707"/><text x="557.5" y="95" font-weight="600">0.608 ms</text>
+<rect x="170" y="100" width="383.8" height="13" rx="2" fill="#6d9886"/><text x="558.8" y="111" font-weight="600">0.61 ms</text>
+<rect x="170" y="116" width="385.0" height="13" rx="2" fill="#a68a64"/><text x="560.0" y="127" font-weight="600">0.612 ms</text>
+<text x="160" y="183.0" text-anchor="end" font-weight="600">ssao 4K</text>
+<rect x="170" y="146" width="383.8" height="13" rx="2" fill="#f76707"/><text x="558.8" y="157" font-weight="600">6.09 ms</text>
+<rect x="170" y="162" width="382.5" height="13" rx="2" fill="#f76707"/><text x="557.5" y="173" font-weight="600">6.07 ms</text>
+<rect x="170" y="178" width="383.1" height="13" rx="2" fill="#6d9886"/><text x="558.1" y="189" font-weight="600">6.08 ms</text>
+<text x="160" y="261.0" text-anchor="end" font-weight="600">shadow 4K</text>
+<rect x="170" y="224" width="382.5" height="13" rx="2" fill="#f76707"/><text x="557.5" y="235" font-weight="600">0.784 ms</text>
+<rect x="170" y="240" width="382.5" height="13" rx="2" fill="#f76707"/><text x="557.5" y="251" font-weight="600">0.784 ms</text>
+<rect x="170" y="256" width="382.5" height="13" rx="2" fill="#6d9886"/><text x="557.5" y="267" font-weight="600">0.784 ms</text>
+<text x="160" y="339.0" text-anchor="end" font-weight="600">gltf_pbr 4K</text>
+<rect x="170" y="302" width="382.5" height="13" rx="2" fill="#f76707"/><text x="557.5" y="313" font-weight="600">0.785 ms</text>
+<rect x="170" y="318" width="385.9" height="13" rx="2" fill="#f76707"/><text x="560.9" y="329" font-weight="600">0.792 ms</text>
+<rect x="170" y="334" width="386.9" height="13" rx="2" fill="#6d9886"/><text x="561.9" y="345" font-weight="600">0.794 ms</text>
+<text x="160" y="417.0" text-anchor="end" font-weight="600">cas 4K</text>
+<rect x="170" y="380" width="385.8" height="13" rx="2" fill="#f76707"/><text x="560.8" y="391" font-weight="600">0.346 ms</text>
+<rect x="170" y="396" width="388.1" height="13" rx="2" fill="#f76707"/><text x="563.1" y="407" font-weight="600">0.348 ms</text>
+<rect x="170" y="412" width="388.1" height="13" rx="2" fill="#6d9886"/><text x="563.1" y="423" font-weight="600">0.348 ms</text>
+<rect x="170" y="428" width="382.5" height="13" rx="2" fill="#a68a64"/><text x="557.5" y="439" font-weight="600">0.343 ms</text>
+<text x="160" y="495.0" text-anchor="end" font-weight="600">easu 4K</text>
+<rect x="170" y="458" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="469">0.727 ms</text>
+<rect x="170" y="474" width="435.2" height="13" rx="2" fill="#f76707"/><text x="610.2" y="485">0.719 ms</text>
+<rect x="170" y="490" width="382.5" height="13" rx="2" fill="#6d9886"/><text x="557.5" y="501" font-weight="600">0.632 ms</text>
+<text x="160" y="573.0" text-anchor="end" font-weight="600">rcas 4K</text>
+<rect x="170" y="536" width="382.5" height="13" rx="2" fill="#f76707"/><text x="557.5" y="547" font-weight="600">0.354 ms</text>
+<rect x="170" y="552" width="390.1" height="13" rx="2" fill="#f76707"/><text x="565.1" y="563" font-weight="600">0.361 ms</text>
+<rect x="170" y="568" width="386.8" height="13" rx="2" fill="#6d9886"/><text x="561.8" y="579" font-weight="600">0.358 ms</text>
+<text x="160" y="651.0" text-anchor="end" font-weight="600">bloom_down 4K</text>
+<rect x="170" y="614" width="409.8" height="13" rx="2" fill="#f76707"/><text x="584.8" y="625">0.24 ms</text>
+<rect x="170" y="630" width="382.5" height="13" rx="2" fill="#f76707"/><text x="557.5" y="641" font-weight="600">0.224 ms</text>
+<rect x="170" y="646" width="394.5" height="13" rx="2" fill="#6d9886"/><text x="569.5" y="657">0.231 ms</text>
+<text x="160" y="729.0" text-anchor="end" font-weight="600">bloom_up 4K</text>
+<rect x="170" y="692" width="382.5" height="13" rx="2" fill="#f76707"/><text x="557.5" y="703" font-weight="600">0.489 ms</text>
+<rect x="170" y="708" width="383.3" height="13" rx="2" fill="#f76707"/><text x="558.3" y="719" font-weight="600">0.49 ms</text>
+<rect x="170" y="724" width="383.3" height="13" rx="2" fill="#6d9886"/><text x="558.3" y="735" font-weight="600">0.49 ms</text>
+<text x="160" y="807.0" text-anchor="end" font-weight="600">tonemap 4K</text>
+<rect x="170" y="770" width="382.5" height="13" rx="2" fill="#f76707"/><text x="557.5" y="781" font-weight="600">0.286 ms</text>
+<rect x="170" y="786" width="382.5" height="13" rx="2" fill="#f76707"/><text x="557.5" y="797" font-weight="600">0.286 ms</text>
+<rect x="170" y="802" width="382.5" height="13" rx="2" fill="#6d9886"/><text x="557.5" y="813" font-weight="600">0.286 ms</text>
+<text x="160" y="885.0" text-anchor="end" font-weight="600">taa 4K</text>
+<rect x="170" y="848" width="383.4" height="13" rx="2" fill="#f76707"/><text x="558.4" y="859" font-weight="600">0.824 ms</text>
+<rect x="170" y="864" width="382.5" height="13" rx="2" fill="#f76707"/><text x="557.5" y="875" font-weight="600">0.822 ms</text>
+<rect x="170" y="880" width="389.0" height="13" rx="2" fill="#6d9886"/><text x="564.0" y="891" font-weight="600">0.836 ms</text>
+<text class="m" x="700" y="970" text-anchor="end" font-size="10">Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 23</text>
+</svg>
