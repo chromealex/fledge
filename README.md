@@ -106,6 +106,8 @@ Programs built with `fledge build --release`, against other compiled languages.
  </picture>
 </a>
 
+On the same 10 tests Zig fast takes 0.87 of Zig's time.
+
 <details><summary><b>GPU</b>: GPU time of shaders</summary>
 
 <a href="bench/README.md">
@@ -131,6 +133,8 @@ The languages are shader languages here. Every version gives the same output. On
   <img alt="Compilers, peak memory, 17 tests. Average, Fledge = 1: C 0.77x, Zig fast 0.81x, Rust 0.88x, Zig 1.01x, C++ 1.02x, Swift 1.46x, Go 1.61x, C# 4.87x, Java 6.67x, Kotlin 8.93x." src="bench/charts/summary-compilers-memory.svg">
  </picture>
 </a>
+
+On the same 10 tests Zig fast takes 0.92 of Zig's memory.
 
 </details>
 
@@ -159,6 +163,8 @@ Programs run from source with `fledge run` (compiled in memory) and `fledge run 
   <img alt="Interpreters, run time, 18 tests. Average, Fledge run = 1: Fledge interp 2.80x, Bun 2.87x, LuaJIT 3.38x, PyPy 4.29x, Node.js 5.01x, PHP 7.66x, PHP JIT 8.46x, Ruby 15x, Lua 16x, Python 18x." src="bench/charts/summary-interpreters-cpu.svg">
  </picture>
 </a>
+
+On the same 11 tests PyPy takes 0.17 of Python's time, PHP JIT takes 0.73 of PHP's time.
 
 <details><summary><b>Memory</b>: peak memory</summary>
 

@@ -83,7 +83,8 @@
       "asm-opt": {"ratio": 0.775, "tests": 5}
      },
      "notes": ["Time from start to end of the process."],
-     "source": ["bench/programs.json", "bench/parallel/results"]
+     "source": ["bench/programs.json", "bench/parallel/results"],
+     "same_tests": "On the same 10 tests Zig fast takes 0.87 of Zig's time."
     },
     "gpu": {
      "title": "GPU time of shaders",
@@ -180,7 +181,8 @@
       "asm-opt": {"ratio": 0.99, "tests": 5}
      },
      "notes": [],
-     "source": ["bench/programs.json", "bench/parallel/results"]
+     "source": ["bench/programs.json", "bench/parallel/results"],
+     "same_tests": "On the same 10 tests Zig fast takes 0.92 of Zig's memory."
     },
     "tokens": {
      "title": "size of the source",
@@ -295,7 +297,8 @@
       "php-jit": {"ratio": 8.456, "tests": 11}
      },
      "notes": ["Time from start to end of the process, with checking and compiling."],
-     "source": ["bench/programs.json", "bench/parallel/results"]
+     "source": ["bench/programs.json", "bench/parallel/results"],
+     "same_tests": "On the same 11 tests PyPy takes 0.17 of Python's time, PHP JIT takes 0.73 of PHP's time."
     },
     "memory": {
      "title": "peak memory",
@@ -333,7 +336,8 @@
       "php-jit": {"ratio": 3.317, "tests": 11}
      },
      "notes": ["Python and PHP start processes for the parallel programs, which were not measured together, so they have no points there."],
-     "source": ["bench/programs.json", "bench/parallel/results"]
+     "source": ["bench/programs.json", "bench/parallel/results"],
+     "same_tests": ""
     },
     "tokens": {
      "title": "size of the source",

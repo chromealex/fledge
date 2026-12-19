@@ -237,6 +237,19 @@ def in_readme(m, langs):
     return out
 
 
+def same_tests(m, langs, show, what):
+    """a sentence for the modes whose average stands beside their usual mode's, but over fewer tests; "" without any"""
+    parts = {}
+    for o in langs:
+        if o[5] or o[0] not in show or o[0] not in m["series"]:
+            continue
+        l = next(l for l in langs if l[5] and l[3] == o[3])
+        if m["average"][o[0]]["tests"] != m["average"][l[0]]["tests"]:
+            a = average(m["series"][o[0]], m["series"][l[0]])
+            parts.setdefault(a["tests"], []).append(f"{o[1]} takes {a['ratio']:.2f} of {l[1]}'s {what}")
+    return " ".join(f"On the same {n} tests {', '.join(p)}." for n, p in parts.items())
+
+
 def build():
     compilers, t1 = programs_group("compilers", "Compilers", "compiled", COMPILERS,
                                    ["ten programs", "parallel programs, 28 threads"], PROGRAMS)
@@ -250,6 +263,8 @@ def build():
         show = in_readme(grp["metrics"]["cpu"], langs)
         for l in grp["languages"]:
             l["readme"] = l["id"] in show
+        for name, what in (("cpu", "time"), ("memory", "memory")):
+            grp["metrics"][name]["same_tests"] = same_tests(grp["metrics"][name], langs, show, what)
     for l in g["languages"]:
         l["readme"] = l["usual"]
     return {"format": 1, "tolerance": TOL, "groups": [compilers, interpreters], "tests": {**t1, **t2, **t3},
@@ -529,15 +544,21 @@ def picture(g, name, m):
             f'  <img alt="{html.escape(alt)}" src="{f["light", False]}">\n </picture>\n</a>\n')
 
 
+def under(m, notes):
+    """the text under a chart"""
+    text = " ".join([*(m["notes"] if notes else []), *([m["same_tests"]] if m.get("same_tests") else [])])
+    return f"\n{text}\n" if text else ""
+
+
 def main_readme(data):
     """the only writer of charts into README.md: the CPU chart of each group, the others folded under it"""
     out = []
     for g in data["groups"]:
-        out.append(f"### {g['name']}\n\n{INTRO[g['id']]}\n\n" + picture(g, "cpu", g["metrics"]["cpu"]))
+        out.append(f"### {g['name']}\n\n{INTRO[g['id']]}\n\n" + picture(g, "cpu", g["metrics"]["cpu"]) + under(g["metrics"]["cpu"], False))
         for name in ("gpu", "memory", "tokens"):
             if name in g["metrics"]:
                 m = g["metrics"][name]
-                notes = "\n" + " ".join(m["notes"]) + "\n" if name == "gpu" else ""
+                notes = under(m, name == "gpu")
                 out.append(f"<details><summary><b>{LABEL[name]}</b>: {m['title']}</summary>\n\n{picture(g, name, m)}{notes}\n</details>\n")
         if g.get("no_gpu"):
             out.append(f"No GPU chart: {g['no_gpu'][0].lower()}{g['no_gpu'][1:]}\n")

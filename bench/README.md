@@ -76,6 +76,7 @@ Not in the summary:
 | `groups[].metrics` | `cpu` (s), `gpu` (ms), `memory` (MB), `tokens`; without `gpu`, the group has `no_gpu`, the reason |
 | `metrics.*.tests`, `series` | ids of the tests in x order; for each language one value per test, `null` where there is none |
 | `metrics.*.average` | per language: `ratio` (the geometric mean, above 1 = more than Fledge) and `tests`, how many it covers |
+| `metrics.cpu.same_tests`, `metrics.memory.same_tests` | a sentence comparing two modes of one language over the same tests, where one has fewer; or empty |
 | `metrics.*.unit`, `scale`, `better`, `title`, `axis`, `notes`, `source` | texts for the chart; the files the values come from |
 | `metrics.gpu.languages`, `suites` | the GPU has its own languages and suites, in place of the group's |
 | `tests` | per test: `name`, `what` it does, `source` (the Fledge program) |
