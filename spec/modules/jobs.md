@@ -13,7 +13,7 @@ spec/concurrency.md.
 | `jobs.count()` | jobs waiting or running |
 
 - `seconds` is an f64: `jobs.every(0.5, tick)`. An `every` job keeps its times: a run that was missed because
-  another task took long is skipped, not made up.
+  another task took long is skipped, not made up. Time while the system sleeps does not count, except on Windows.
 - A task takes nothing and returns nothing. It runs with a copy of what it captured, made when the job is added. What
   it finds goes into an `atomic` or a `mutex`, to files or a database; a task that changes captured arrays, maps or
   structs, or a global variable, is FDG0012.
