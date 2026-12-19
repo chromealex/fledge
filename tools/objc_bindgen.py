@@ -4,7 +4,7 @@
     python3 tools/objc_bindgen.py -f Metal -p MTL [-f MetalKit -p MTK] [--only MTLDevice,MTLBuffer] -o mtl.fdg
 
 clang dumps the declarations whose names contain a prefix (-Xclang -ast-dump=json -ast-dump-filter=PREFIX); a small
-Objective-C probe, compiled and run once, gives the layout of every struct (@encode, sizeof) and the value of every
+Objective-C probe, compiled for arm64 and for x86-64 but not run, gives the layout of every struct (@encode, sizeof) and the value of every
 enum constant. The output is one Fledge file that uses the standard module `objc`:
 
 - each method of the chosen classes and protocols becomes `fn selector_parts(o: objc.id, ...)` over an `extern fn` of
@@ -209,6 +209,21 @@ class Probe:
         self.consts = {c: val["C_" + c] for c in consts if "C_" + c in val}
 
 
+def same_on_intel(arm, intel):
+    """Stops when a struct or constant of the bindings is another one on x86-64. BOOL is a C bool on arm64 and a signed
+    char there: both take one byte and hold 0 or 1, so that difference does not count."""
+    bad = []
+    for kind, p, q in [("struct", arm.structs, intel.structs), ("constant", arm.consts, intel.consts)]:
+        for n in sorted(set(p) | set(q)):
+            x, y = p.get(n), q.get(n)
+            if kind == "struct" and x and y:  # the encoding is {Name=fields}
+                x = (x[0], re.sub(r"=.*", lambda m: m[0].replace("B", "c"), x[1]))
+            if x != y:
+                bad.append(f"  {kind} {n}: arm64 {p.get(n, 'has none')}, x86-64 {q.get(n, 'has none')}")
+    if bad:
+        sys.exit("objc_bindgen: not the same on arm64 and x86-64, and one file can't serve both:\n" + "\n".join(bad))
+
+
 def parse_enc(e, i=0):
     """Leaves of an @encode of a struct: [(type, None)] in order, nested structs flattened."""
     leaves = []
@@ -318,6 +333,9 @@ def main():
         if e and e not in g.used_enums:
             probe_consts += g.consts.get(e, [])
     pr = Probe(a.framework, sorted(g.used_structs), probe_consts, sdk_flags)
+    if a.sdk != "iphoneos":  # Macs and the simulator also run on Intel, and the bindings are one file for both
+        intel = [f.replace("arm64-", "x86_64-") for f in sdk_flags]
+        same_on_intel(pr, Probe(a.framework, sorted(g.used_structs), probe_consts, intel))
     layout = {}
     for s in sorted(g.used_structs):
         if s not in pr.structs:
