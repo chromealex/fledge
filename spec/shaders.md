@@ -228,10 +228,20 @@ may differ in size and mip levels. `textures[i]` stands only as the first argume
   the CPU it stops the program (FDG1001).
 - The host puts a texture in every slot: one that is empty is undefined on every GPU. Put a 1 x 1 texture into unused slots.
 - Metal: an argument buffer, `array<texture2d<float>, N>`, at the next `[[buffer]]` index; write each texture's `gpuResourceID` (8
-  bytes) and call `useResource`. Vulkan: set 1, one binding with N descriptors, feature
-  shaderSampledImageArrayNonUniformIndexing. D3D12: N registers in space1. The binding in set 1 and the first register of a table
+  bytes) and call `useResource`. Vulkan: set 1, one binding with N descriptors. D3D12: N registers in space1. The binding in set 1 and the first register of a table
   are the sum of the lengths of the tables before it. WGSL and GLSL ES have no such tables (FDG0023): use a `texture2d_array`.
 - On the CPU it is an array of exactly N textures.
+
+Not every GPU has them, and one that has not may give no error: ask it before you make the pipeline, as `texture_table` in
+examples/metal/gpu.fdg does.
+
+| | What the GPU must have | Ask |
+|---|---|---|
+| Metal | argument buffers of tier 2, macOS 13 or iOS 16; on tier 1 a table filled with IDs reads 0 | `argumentBuffersSupport` of the MTLDevice is 1 (`MTLArgumentBuffersTier2`) |
+| Vulkan | descriptor indexing (1.2, or VK_EXT_descriptor_indexing) | features `shaderSampledImageArrayDynamicIndexing` and `shaderSampledImageArrayNonUniformIndexing`; turn both on. N within `maxPerStageDescriptorSampledImages` |
+| D3D12 | resource binding tier 1 up to 128 textures in a stage, tier 2 for more; shader model 6.0 | `ResourceBindingTier` of D3D12_FEATURE_D3D12_OPTIONS |
+
+Apple silicon Macs have tier 2 (seen on an M3); the virtual GPU of Intel Macs on GitHub's CI has tier 1.
 
 ## How the EXPERIMENTAL parts were checked
 

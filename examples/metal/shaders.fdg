@@ -41,6 +41,12 @@ fn squares(@builtin(global_invocation_id) id: uvec3, p: Params, out: [float]) {
 	out[i] = float(i*i*p.scale)
 }
 
+// out[i] = the first pixel of texture i of a table (GPUs with argument buffers of tier 2)
+@compute(4)
+fn pick(@builtin(global_invocation_id) id: uvec3, textures: [texture2d; 4], out: [float]) {
+	out[id.x] = load(textures[id.x], ivec2(0)).x
+}
+
 test "squares on the CPU" {
 	let out: [float] = array(4, 0.0)
 	for i in 0..4 {
