@@ -231,7 +231,7 @@ pub fn everywhere(n: &str) -> bool {
 /// Does this program use shaders or vector types, so that it needs `lower::lower`? Looks at the types written
 /// and at the names called, which is cheap.
 pub fn wanted(p: &Prog) -> bool {
-    if !p.attrs.is_empty() {
+    if p.attrs.iter().any(|a| a.name != "export") {
         return true;
     }
     fn ty(t: &TyEx) -> bool {

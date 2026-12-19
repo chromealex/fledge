@@ -1,0 +1,17 @@
+{
+ "collatz": "3732423\n",
+ "fib": "267914296\n",
+ "matmul": "3071990400\n",
+ "nbody": "-169083133\n",
+ "pipeline": "28901443500\n",
+ "sieve": "3001134\n",
+ "sort": "11246276\n643101224\n",
+ "text": "19557123\n494572385\n11503329\nITEM2264=260;ITEM1753=135;ITEM4806=734;ITEM735=619;ITEM1532=\n",
+ "trees": "65536 trees of depth 4: 2031616\n4096 trees of depth 8: 2093056\n256 trees of depth 12: 2096896\n16 trees of depth 16: 2097136\n131071\n",
+ "words": "23973\na 20085\nwlh 1108\nysd 1044\nqmc 1043\nsxo 1020\nuel 1016\ngze 987\ncfd 977\nkpf 959\nmwb 946\n",
+ "psum_std": "3249531153\n",
+ "pmap_std": "666616665000\n",
+ "ptree_std": "20971510\n",
+ "pipe_mpsc": "2147478355874227\n",
+ "logstat": "lines 11\nbad 1\nerrors 2\nbytes 9024\nmax_ms 1200\np50 48\np90 950\n"
+}

@@ -75,7 +75,8 @@ Also for int and u32: `abs sign min max clamp`. A scalar argument is spread over
 Matrices: `transpose determinant`. `select(if_false, if_true, cond)`. Conversions: `int(x)`, `float(x)`, `u32(x)`.
 On the GPU `pow(x, y)` with x below 0 is undefined, as in WGSL (MSL uses `powr`).
 
-Textures: `sample(t, s, uv)` (level 0, uv from 0 to 1), `load(t, ivec2)` (a pixel; outside is undefined on the GPU,
+Textures: `sample(t, s, uv)` (level 0, uv from 0 to 1; `sample(t, s, uv, ivec2(dx, dy))` moves uv by a constant
+offset in texels, literals from -8 to 7), `load(t, ivec2)` (a pixel; outside is undefined on the GPU,
 the edge pixel on the CPU), `store(img, ivec2, vec4)`, `size(t)` as an ivec2. `sample_level(t, s, uv, level)` reads a
 mip level (a float; between two levels it mixes them); `sample(cube, s, dir)` and `sample_level(cube, s, dir, level)`
 read a texturecube in the direction `dir`. `gather(t, s, uv, c)` gives lane `c` (a literal 0 to 3) of the 4 pixels a

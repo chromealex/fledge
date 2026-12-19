@@ -89,6 +89,8 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             "compute" | "mesh" => p.funcs.iter().any(|f| f.sp == a.on),
             "vertices" | "triangles" => entry_params.contains(&(a.on.s, a.on.e)) && a.args.len() == 1,
             "location" | "builtin" => a.args.len() == 1 && (fields.contains(&(a.on.s, a.on.e)) || entry_params.contains(&(a.on.s, a.on.e))),
+            "export" => true, // src/export.rs checks it
+            "c" => a.args.is_empty() && (p.structs.iter().any(|s| s.sp == a.on) || p.gstructs.iter().any(|s| s.1.sp == a.on)),
             "workgroup" => entry_params.contains(&(a.on.s, a.on.e)),
             "format" => entry_params.contains(&(a.on.s, a.on.e)) && a.args.len() == 1 && lower::FORMATS.iter().any(|f| f.0 == a.args[0]),
             _ => false,
@@ -96,11 +98,13 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
         if !ok {
             let m = match a.name.as_str() {
                 "vertex" | "fragment" | "compute" | "mesh" => format!("@{} stands before a function: @{} fn name(...)", a.name, a.name),
+                "export" => "@export stands before a function: @export fn name(...), or @export(name) fn name(...)".to_string(),
                 "vertices" | "triangles" => format!("@{}(n) stands before an output array of a mesh shader: @vertices(64) verts: [VOut], @triangles(124) tris: [uvec3]", a.name),
                 "location" | "builtin" => format!("@{}(...) stands before a field of a struct or a parameter of an entry point", a.name),
+                "c" => "@c stands before a struct, without arguments: @c struct Name { ... }".into(),
                 "workgroup" => "@workgroup(n) stands before an array parameter of a compute shader: @workgroup(256) tile: [float]".into(),
                 "format" => format!("@format(f) stands before an image2d parameter of an entry point; f is one of {}", lower::FORMATS.iter().map(|f| f.0).collect::<Vec<_>>().join(", ")),
-                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @mesh(x, y, z), @location(n), @builtin(name), @workgroup(n), @format(f), @vertices(n) and @triangles(n)"),
+                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @mesh(x, y, z), @location(n), @builtin(name), @workgroup(n), @format(f), @vertices(n), @triangles(n), @export and @c"),
             };
             out.push(Err(Diag::new("FDG0015", a.sp, m)));
         }
@@ -297,7 +301,8 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
 }
 
 fn field_span(p: &Prog, s: &str, k: usize) -> Option<Span> {
-    p.structs.iter().find(|x| x.name == s).map(|x| x.fields[k].1)
+    // with two structs of a name (FDG0004) the first may have fewer fields
+    p.structs.iter().find(|x| x.name == s).and_then(|x| x.fields.get(k)).map(|f| f.1)
 }
 fn field_io(p: &Prog, s: &str, k: usize) -> Option<PKind> {
     field_span(p, s, k).and_then(|sp| io_attr(p, sp))
@@ -753,20 +758,21 @@ impl E<'_> {
     }
 
     fn func(&mut self, fi: usize) {
-        let f = &self.p.funcs[fi];
+        let p = self.p;
+        let f = &p.funcs[fi];
         self.locals = f.locals.clone();
         self.ret = f.ret_ty.clone();
         self.rename.clear();
         let ps: Vec<String> = f.params.iter().enumerate().map(|(i, x)| self.decl(&x.0, &f.locals[i])).collect();
         let name = self.fnames[&fi].clone();
         if self.msl() {
-            let _ = writeln!(self.out, "{} {name}({}) {{", if f.ret_ty == Ty::Void { "void".into() } else { self.ty(&f.ret_ty) }, ps.join(", "));
+            // as SPIRV-Cross does: Metal's compiler keeps a big helper called four times as calls otherwise
+            let _ = writeln!(self.out, "inline __attribute__((always_inline)) {} {name}({}) {{", if f.ret_ty == Ty::Void { "void".into() } else { self.ty(&f.ret_ty) }, ps.join(", "));
         } else {
             let r = if f.ret_ty == Ty::Void { String::new() } else { format!(" -> {}", self.ty(&f.ret_ty)) };
             let _ = writeln!(self.out, "fn {name}({}){r} {{", ps.join(", "));
         }
-        let body = f.body.clone();
-        self.block(&body, 1);
+        self.block(&f.body, 1);
         self.out.push_str("}\n\n");
     }
     /// `T name` or `name: T`
@@ -779,7 +785,8 @@ impl E<'_> {
     }
 
     fn entry(&mut self, en: &Entry) {
-        let f = &self.p.funcs[en.func];
+        let p = self.p;
+        let f = &p.funcs[en.func];
         self.locals = f.locals.clone();
         self.ret = f.ret_ty.clone();
         self.rename.clear();
@@ -950,8 +957,7 @@ impl E<'_> {
         for l in pre {
             let _ = writeln!(self.out, "    {l}");
         }
-        let body = f.body.clone();
-        self.block(&body, 1);
+        self.block(&f.body, 1);
         self.out.push_str("}\n\n");
         self.rename.clear();
         self.atomic.clear();
@@ -1620,6 +1626,8 @@ impl E<'_> {
                     ("sample", false) if arr => format!("textureSampleLevel({}, {}, {}, {}, 0.0)", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
                     ("sample", true) => format!("{}.sample({}, {}, level(0.0f))", a[0], st(&a[1]), st(&a[2])),
                     ("sample", false) => format!("textureSampleLevel({}, {}, {}, 0.0)", a[0], st(&a[1]), st(&a[2])),
+                    ("sampleoff", true) => format!("{}.sample({}, {}, level(0.0f), {})", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
+                    ("sampleoff", false) => format!("textureSampleLevel({}, {}, {}, 0.0, {})", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
                     ("cmp", true) if arr => format!("{}.sample_compare({}, {}, uint({}), {}, level(0))", a[0], st(&a[1]), st(&a[2]), st(&a[3]), st(&a[4])),
                     ("cmp", false) if arr => format!("textureSampleCompareLevel({}, {}, {}, {}, {})", a[0], st(&a[1]), st(&a[2]), st(&a[3]), st(&a[4])),
                     ("cmp", true) => format!("{}.sample_compare({}, {}, {}, level(0))", a[0], st(&a[1]), st(&a[2]), st(&a[3])),

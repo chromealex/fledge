@@ -390,7 +390,7 @@ pub fn rename_ty(t: &mut TyEx, gpu: bool) {
 
 /// Lowers `p` in place. Gives the errors found. `uses(file, name)`: the file that `file` calls `name`;
 /// `label(file)`: a short name of a file, for the keys of structs whose name is in more than one file.
-pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>, label: &dyn Fn(usize) -> String) -> Vec<Diag> {
+pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>, label: &dyn Fn(usize) -> String, bodies: bool) -> Vec<Diag> {
     let mut l = Lower {
         structs: HashMap::new(),
         skeys: HashMap::new(),
@@ -482,7 +482,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
             rename_half(t);
         }
     }
-    let src = super::prelude::source(&l.need, &l.structs);
+    let src = super::prelude::source(&l.need, &l.structs, bodies);
     match crate::lexer::lex_from(&src, 0, 1) {
         Ok(mut t) => {
             // the prelude belongs to the main file, which starts at 0 (names.rs lets all files see it)
@@ -1060,6 +1060,10 @@ impl Lower<'_> {
             _ => (ta, tb),
         };
         let vector = |t: &G| matches!(t, G::V(_, 2..) | G::M(_));
+        // an operator of a struct (spec/interfaces.md) is a function that the checker finds; its type is not known here
+        if matches!(ta, G::St(_)) || matches!(tb, G::St(_)) {
+            return (mk(EK::Bin(op, Box::new(a), Box::new(b)), sp), if op.is_cmp() { B1 } else { G::Other });
+        }
         if self.in_fun > 0 && !matches!(op, Op::And | Op::Or) && ((ta == G::Other && vector(&tb)) || (tb == G::Other && vector(&ta))) {
             let t = if vector(&ta) { &ta } else { &tb };
             self.err("FDG0006", sp, format!("an operator on a {} with a parameter of an inline function: its type is not known here; call a function with typed parameters, as in fn plus(v: {}) -> {}", t.name(), t.name(), t.name()));
@@ -1145,6 +1149,9 @@ impl Lower<'_> {
             }
             EK::Neg(a) => {
                 let t = self.ex(a);
+                if matches!(t, G::St(_)) {
+                    return G::Other;
+                }
                 if t.is_value() {
                     let x = take(a);
                     *e = self.call(format!("shader_neg_{}", t.name()), sp, vec![x]);
@@ -1641,6 +1648,15 @@ impl Lower<'_> {
             }
             return r;
         }
+        // sample(t, s, uv, ivec2(dx, dy)): a constant offset in texels, as MSL and WGSL take it
+        if name == "sample" && args.len() == 4 && ts.first() == Some(&G::Tex) {
+            if ts[1..3] != [G::Smp, G::V(S::F, 2)] || ts[3] != G::V(S::I, 2) || const_offset(&args[3]).is_none() {
+                self.err("FDG0006", sp, "sample(texture2d, sampler, vec2, offset): the offset is ivec2(dx, dy) of integer literals from -8 to 7");
+                return G::Other;
+            }
+            rewrite(self, "shader_tex_sampleoff_texture2d".into(), args);
+            return G::V(S::F, 4);
+        }
         if TEX.iter().any(|f| f.0 == name) && ts.first().is_some_and(|t| t.is_tex() || *t == G::Img) {
             let fmt = match (&ts[0], &args[0].k) {
                 (G::Img, EK::Var(v, _)) => self.img_fmt.get(v).cloned().unwrap_or_else(|| "rgba32float".into()),
@@ -1890,6 +1906,25 @@ fn lit_index(i: &Expr, n: u8) -> Option<usize> {
         _ => None,
     }
 }
+/// The offset of `sample`, after lowering: ivec2(dx, dy) of integer literals from -8 to 7.
+fn const_offset(e: &Expr) -> Option<(i128, i128)> {
+    let lit = |e: &Expr| match &e.k {
+        EK::Int(k) => Some(*k),
+        EK::Neg(x) => match x.k {
+            EK::Int(k) => Some(-k),
+            _ => None,
+        },
+        _ => None,
+    };
+    let EK::Call(n, _, a, _) = &e.k else { return None };
+    let (x, y) = match a.len() {
+        2 if n == "shader_new_ivec2_int_int" => (lit(&a[0])?, lit(&a[1])?),
+        1 if n == "shader_new_ivec2_int" => (lit(&a[0])?, lit(&a[0])?),
+        _ => return None,
+    };
+    ((-8..=7).contains(&x) && (-8..=7).contains(&y)).then_some((x, y))
+}
+
 /// The type of an item of a vector, or of a column of a matrix.
 fn item(t: &G) -> G {
     match t {

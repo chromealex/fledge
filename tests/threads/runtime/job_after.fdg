@@ -1,0 +1,10 @@
+// expect FDG1030 "cannot wait for job 3"
+fn hi() {
+	print("hi")
+}
+fn main() {
+	let g = graph()
+	job(g, hi)
+	job(g, hi, [3])
+	run(g)
+}

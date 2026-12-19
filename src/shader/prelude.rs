@@ -25,19 +25,22 @@ fn lane(e: &str, g: &G, i: usize) -> String {
         format!("{e}.{}", L[i])
     }
 }
-fn lit(g: &G) -> String {
-    let n = g.lanes() as usize;
-    match g {
-        G::M(_) => format!("mat{n} {{ {} }}", (0..n).map(|i| format!("{}: {{{i}}}", L[i])).collect::<Vec<_>>().join(", ")),
-        _ => format!("{} {{ {} }}", g.name(), (0..n).map(|i| format!("{}: {{{i}}}", L[i])).collect::<Vec<_>>().join(", ")),
-    }
-}
 /// A struct literal of `g` with these lanes or columns.
 fn build(g: &G, parts: &[String]) -> String {
-    let mut s = lit(g);
-    for (i, p) in parts.iter().enumerate() {
-        s = s.replace(&format!("{{{i}}}"), p);
+    let mut s = g.name();
+    s.push_str(" { ");
+    for i in 0..g.lanes() as usize {
+        if i > 0 {
+            s.push_str(", ");
+        }
+        s.push_str(L[i]);
+        s.push_str(": ");
+        match parts.get(i) {
+            Some(p) => s.push_str(p),
+            None => s.push_str(&format!("{{{i}}}")),
+        }
     }
+    s.push_str(" }");
     s
 }
 /// `e`, a scalar of kind `from`, as kind `to`.
@@ -99,7 +102,9 @@ fn conv(e: &str, from: S, to: S, more: &mut Vec<String>) -> String {
 }
 
 /// Source of the prelude: all types, and the functions in `need` with those they call.
-pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)>>) -> String {
+/// Without `bodies` (only the GPU backends follow) each function is only declared, with an empty body that the
+/// checker skips, and the functions that the bodies call are left out.
+pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)>>, bodies: bool) -> String {
     let mut out = String::new();
     for (p, t) in [("", "float"), ("i", "int"), ("u", "u32"), ("b", "bool")] {
         for n in 2..=4 {
@@ -130,9 +135,20 @@ pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)
             continue;
         }
         let mut more = vec![];
-        out.push_str(&func(&n, &mut more, structs));
+        let f = func(&n, &mut more, structs);
+        match f.find('{') {
+            // the signature: all up to the `{` of the body (types have no braces)
+            Some(i) if !bodies => {
+                out.push_str(&f[..i]);
+                out.push_str("{}");
+            }
+            // with the body, or an `extern fn` of C, which has none
+            _ => {
+                out.push_str(&f);
+                todo.extend(more);
+            }
+        }
         out.push('\n');
-        todo.extend(more);
     }
     out
 }
@@ -439,6 +455,10 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
                 "load" => format!("fn {name}(t: {t}, c: ivec2) -> vec4 {{\n    let x = min(max(c.x, 0), t.w - 1)\n    let y = min(max(c.y, 0), t.h - 1)\n    let i = (y * t.w + x) * 4\n    return vec4 {{ x: t.data[i], y: t.data[i + 1], z: t.data[i + 2], w: t.data[i + 3] }}\n}}"),
                 "store" => format!("fn {name}(t: {t}, c: ivec2, v: vec4) {{\n    if c.x < 0 || c.y < 0 || c.x >= t.w || c.y >= t.h {{\n        return\n    }}\n    let i = (c.y * t.w + c.x) * 4\n    t.data[i] = v.x\n    t.data[i + 1] = v.y\n    t.data[i + 2] = v.z\n    t.data[i + 3] = v.w\n}}"),
                 "size" => format!("fn {name}(t: {t}) -> ivec2 {{\n    return ivec2 {{ x: t.w, y: t.h }}\n}}"),
+                "sampleoff" => {
+                    more.push("shader_tex_sample_texture2d".into());
+                    format!("fn {name}(t: texture2d, s: sampler, uv: vec2, o: ivec2) -> vec4 {{\n    return shader_tex_sample_texture2d(t, s, vec2 {{ x: uv.x + float(o.x) / float(t.w), y: uv.y + float(o.y) / float(t.h) }})\n}}")
+                }
                 _ => {
                     more.push("shader_tex_load_texture2d".into());
                     more.push("shader_fn_mix_vec4_vec4_float".into());

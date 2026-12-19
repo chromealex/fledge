@@ -598,7 +598,8 @@ impl Analysis {
         // `x.` : the items of a file, the fields of a struct or the variants of an enum
         let head = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
         if let Some(h) = head.strip_suffix('.') {
-            let st = h.rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(0, |i| i + 1);
+            // after the last character that is not part of a name (it may take several bytes)
+            let st = h.char_indices().rev().find(|(_, c)| !(c.is_ascii_alphanumeric() || *c == '_')).map_or(0, |(i, c)| i + c.len_utf8());
             let x = &h[st..];
             if let Some(u) = self.files.all[0].uses.iter().find(|u| u.name == x) {
                 if let Some(k) = u.file {
