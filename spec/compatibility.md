@@ -32,6 +32,9 @@ that no page documents can be used, but may change or disappear in any release, 
 
 A stable enum of a module does not gain variants in 1.x, unless its page says it may (then a `match` needs `_`).
 
+After `random.seed(n)` the values are the same in every build mode and on every platform of one Fledge version.
+Another minor version may give other values; a patch release does not change them.
+
 ## Error codes
 
 FDG codes are never reused and never renumbered. A code keeps its meaning: a mistake that gives FDG0005 on 1.0
