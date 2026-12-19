@@ -28,15 +28,23 @@ extern fn _param(a: ptr, i: long, s: str, n: long) = "fdg_postgres_param"
 extern fn _params_free(a: ptr, n: long) = "fdg_postgres_params_free"
 extern fn _one(sql: str) -> bool = "fdg_postgres_one"
 extern fn _allow(info: str) = "fdg_postgres_allow"
+extern fn _slots(n: long) -> ptr = "fdg_postgres_slots"
+extern fn _take(s: ptr) -> long = "fdg_postgres_take"
+extern fn _give(s: ptr, i: long) = "fdg_postgres_give"
+extern fn _prepared(s: ptr, i: long, h: long) -> bool = "fdg_postgres_prepared"
+extern fn _mark(s: ptr, i: long, h: long) = "fdg_postgres_mark"
+extern fn _forget(s: ptr, i: long) = "fdg_postgres_forget"
 
 // A value of a column or a `$1` parameter.
 enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
 
-// A pool of connections to one server. Statements are prepared once per connection and SQL text.
+// A pool of connections to one server. Threads may share a Db (an http handler's captured db): each call takes
+// a free connection, waiting while all are in use (spec/modules/postgres.md). Statements are prepared once per
+// connection and SQL text; their names come from the hash of the text, so nothing made during a call is kept.
 struct Db {
 	url: str
 	_conns: [ptr]
-	_prepared: [{str: str}]
+	_slots: ptr
 	_tx: int
 	_closed: bool
 }
@@ -47,16 +55,24 @@ const _OK = 0
 // Connects to the server of url, such as "postgres://user:pass@localhost:5432/shop" or
 // "host=/tmp dbname=shop"; the pool keeps up to 8 connections.
 fn open(url: str) -> Db! {
-	let conns: [ptr] = []
-	let prepared: [{str: str}] = []
-	let db = Db { url: url, _conns: conns, _prepared: prepared, _tx: -1, _closed: false }
-	_new_conn(db)?
+	let conns: [ptr] = array(_MAX, _null())
+	let db = Db { url: url, _conns: conns, _slots: _slots(_MAX), _tx: -1, _closed: false }
+	_ready(db, 0)?
 	return db
 }
 
-fn _new_conn(db: Db) -> int! {
+// Connection i, connected and healthy: made on first use, reset when broken.
+fn _ready(db: Db, i: int) -> ! {
+	var c = db._conns[i]
+	if !_is_null(c) {
+		if PQstatus(c)==_OK { return }
+		PQreset(c)
+		_forget(db._slots, long(i))
+		if PQstatus(c)==_OK { return }
+		fail("postgres: no connection to the server works: "+trim(PQerrorMessage(c)))
+	}
 	_allow(db.url)
-	let c = PQconnectdb(db.url)
+	c = PQconnectdb(db.url)
 	if _is_null(c) { fail("postgres: out of memory") }
 	if PQstatus(c)!=_OK {
 		let m = trim(PQerrorMessage(c))
@@ -65,33 +81,17 @@ fn _new_conn(db: Db) -> int! {
 	}
 	// no NOTICE lines on standard error
 	PQclear(PQexec(c, "SET client_min_messages TO warning"))
-	push(db._conns, c)
-	let names: {str: str} = {}
-	push(db._prepared, names)
-	return len(db._conns)-1
-}
-
-// A healthy connection: the one of the open transaction, else the first that works; broken ones are reset.
-fn _conn(db: Db) -> int! {
-	if db._closed { fail("postgres: the pool of "+db.url+" is closed") }
-	if db._tx>=0 { return db._tx }
-	for i in 0..len(db._conns) {
-		if PQstatus(db._conns[i])==_OK { return i }
-		PQreset(db._conns[i])
-		db._prepared[i] = {}
-		if PQstatus(db._conns[i])==_OK { return i }
-	}
-	if len(db._conns)<_MAX { return _new_conn(db)? }
-	fail("postgres: no connection to the server works: "+trim(PQerrorMessage(db._conns[0])))
+	db._conns[i] = c
 }
 
 // Closes all connections; db cannot be used after this.
 fn close(db: Db) {
-	for c in db._conns {
-		PQfinish(c)
+	for i in 0..len(db._conns) {
+		if !_is_null(db._conns[i]) {
+			PQfinish(db._conns[i])
+			db._conns[i] = _null()
+		}
 	}
-	db._conns = []
-	db._prepared = []
 	db._closed = true
 }
 
@@ -120,20 +120,30 @@ fn _digit(c: int) -> int {
 	return c-'0'
 }
 
-// Runs sql with values and gives the result; the caller clears it.
+// Runs sql with values and gives the result; the caller clears it. Uses the connection of the open transaction,
+// else takes a free one for the call.
 fn _exec(db: Db, sql: str, values: [Value]) -> ptr! {
-	let i = _conn(db)?
+	if db._closed { fail("postgres: the pool of "+db.url+" is closed") }
+	if db._tx>=0 { return _exec_on(db, db._tx, sql, values) }
+	let i = int(_take(db._slots))
+	let r = _exec_on(db, i, sql, values)
+	_give(db._slots, long(i))
+	return r
+}
+
+fn _exec_on(db: Db, i: int, sql: str, values: [Value]) -> ptr! {
+	_ready(db, i)?
 	let c = db._conns[i]
 	if len(values)==0&&!_one(sql) {
 		return _check(PQexec(c, sql), sql)?
 	}
-	let names = db._prepared[i]
-	if !has(names, sql) {
-		let name = "fdg"+str(len(names)+1)
+	let h = hash(sql)
+	let name = "fdg"+str(h)
+	if !_prepared(db._slots, long(i), h) {
 		let r = PQprepare(c, name, sql, 0, _null())
 		_check(r, sql)?
 		PQclear(r)
-		names[sql] = name
+		_mark(db._slots, long(i), h)
 	}
 	let n = long(len(values))
 	let a = _params(n)
@@ -146,7 +156,7 @@ fn _exec(db: Db, sql: str, values: [Value]) -> ptr! {
 			Blob(s) => _set(a, k, _hex(s))
 		}
 	}
-	let r = PQexecPrepared(c, names[sql], len(values), a, _null(), _null(), 0)
+	let r = PQexecPrepared(c, name, len(values), a, _null(), _null(), 0)
 	_params_free(a, n)
 	return _check(r, sql)?
 }
@@ -225,24 +235,33 @@ fn columns(db: Db, sql: str) -> [str]! {
 }
 
 // Starts a transaction on one connection of the pool, which all calls use until commit or rollback.
+// A transaction belongs to the Db, not to a thread: threads that share a Db should not use transactions.
 fn begin(db: Db) -> ! {
-	let i = _conn(db)?
+	if db._closed { fail("postgres: the pool of "+db.url+" is closed") }
+	let i = int(_take(db._slots))
 	db._tx = i
 	if let _ = run(db, "BEGIN", []) { } else e {
-		db._tx = -1
+		_end(db)
 		fail(e)
 	}
 }
 
+fn _end(db: Db) {
+	let i = db._tx
+	if i<0 { return }
+	db._tx = -1
+	_give(db._slots, long(i))
+}
+
 fn commit(db: Db) -> ! {
 	let r = run(db, "COMMIT", [])
-	db._tx = -1
+	_end(db)
 	r?
 }
 
 fn rollback(db: Db) -> ! {
 	let r = run(db, "ROLLBACK", [])
-	db._tx = -1
+	_end(db)
 	r?
 }
 

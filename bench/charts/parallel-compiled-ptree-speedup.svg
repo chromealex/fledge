@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" width="640" height="380" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12">
+<style>text{fill:#7d8590}.t{fill:#7d8590;font-weight:600}.ax{stroke:#7d8590;stroke-opacity:.35}</style>
+<text class="t" x="50" y="22" font-size="14">ptree: speedup over 1 thread (compiled)</text>
+<line class="ax" x1="50.0" y1="40" x2="50.0" y2="330"/>
+<text x="50.0" y="346" text-anchor="middle">1</text>
+<line class="ax" x1="98.9" y1="40" x2="98.9" y2="330"/>
+<text x="98.9" y="346" text-anchor="middle">4</text>
+<line class="ax" x1="164.1" y1="40" x2="164.1" y2="330"/>
+<text x="164.1" y="346" text-anchor="middle">8</text>
+<line class="ax" x1="294.4" y1="40" x2="294.4" y2="330"/>
+<text x="294.4" y="346" text-anchor="middle">16</text>
+<line class="ax" x1="490.0" y1="40" x2="490.0" y2="330"/>
+<text x="490.0" y="346" text-anchor="middle">28</text>
+<line class="ax" x1="50" y1="330.0" x2="490" y2="330.0"/>
+<text x="44" y="334.0" text-anchor="end">0x</text>
+<line class="ax" x1="50" y1="260.2" x2="490" y2="260.2"/>
+<text x="44" y="264.2" text-anchor="end">2x</text>
+<line class="ax" x1="50" y1="190.4" x2="490" y2="190.4"/>
+<text x="44" y="194.4" text-anchor="end">4x</text>
+<line class="ax" x1="50" y1="120.6" x2="490" y2="120.6"/>
+<text x="44" y="124.6" text-anchor="end">6x</text>
+<line class="ax" x1="50" y1="50.8" x2="490" y2="50.8"/>
+<text x="44" y="54.8" text-anchor="end">8x</text>
+<text x="270.0" y="366" text-anchor="middle">threads</text>
+<line x1="50.0" y1="295.1" x2="169.1" y2="40.0" stroke="#7d8590" stroke-opacity=".5" stroke-dasharray="4 4"/>
+<polyline points="50.0,295.1 98.9,224.7 164.1,155.5 294.4,113.3 490.0,167.3" fill="none" stroke="#f76707" stroke-width="3"/>
+<circle cx="50.0" cy="295.1" r="2.5" fill="#f76707"/>
+<circle cx="98.9" cy="224.7" r="2.5" fill="#f76707"/>
+<circle cx="164.1" cy="155.5" r="2.5" fill="#f76707"/>
+<circle cx="294.4" cy="113.3" r="2.5" fill="#f76707"/>
+<circle cx="490.0" cy="167.3" r="2.5" fill="#f76707"/>
+<polyline points="50.0,295.1 98.9,221.7 164.1,137.9 294.4,40.0 490.0,91.6" fill="none" stroke="#ffc078" stroke-width="3"/>
+<circle cx="50.0" cy="295.1" r="2.5" fill="#ffc078"/>
+<circle cx="98.9" cy="221.7" r="2.5" fill="#ffc078"/>
+<circle cx="164.1" cy="137.9" r="2.5" fill="#ffc078"/>
+<circle cx="294.4" cy="40.0" r="2.5" fill="#ffc078"/>
+<circle cx="490.0" cy="91.6" r="2.5" fill="#ffc078"/>
+<polyline points="50.0,295.1 98.9,272.6 164.1,269.7 294.4,272.9 490.0,303.0" fill="none" stroke="#6c86c4" stroke-width="1.6"/>
+<circle cx="50.0" cy="295.1" r="2.5" fill="#6c86c4"/>
+<circle cx="98.9" cy="272.6" r="2.5" fill="#6c86c4"/>
+<circle cx="164.1" cy="269.7" r="2.5" fill="#6c86c4"/>
+<circle cx="294.4" cy="272.9" r="2.5" fill="#6c86c4"/>
+<circle cx="490.0" cy="303.0" r="2.5" fill="#6c86c4"/>
+<polyline points="50.0,295.1 98.9,282.6 164.1,280.0 294.4,274.4 490.0,273.0" fill="none" stroke="#5f9e8f" stroke-width="1.6"/>
+<circle cx="50.0" cy="295.1" r="2.5" fill="#5f9e8f"/>
+<circle cx="98.9" cy="282.6" r="2.5" fill="#5f9e8f"/>
+<circle cx="164.1" cy="280.0" r="2.5" fill="#5f9e8f"/>
+<circle cx="294.4" cy="274.4" r="2.5" fill="#5f9e8f"/>
+<circle cx="490.0" cy="273.0" r="2.5" fill="#5f9e8f"/>
+<polyline points="50.0,295.1 98.9,277.2 164.1,270.2 294.4,263.6 490.0,265.4" fill="none" stroke="#9c7b6b" stroke-width="1.6"/>
+<circle cx="50.0" cy="295.1" r="2.5" fill="#9c7b6b"/>
+<circle cx="98.9" cy="277.2" r="2.5" fill="#9c7b6b"/>
+<circle cx="164.1" cy="270.2" r="2.5" fill="#9c7b6b"/>
+<circle cx="294.4" cy="263.6" r="2.5" fill="#9c7b6b"/>
+<circle cx="490.0" cy="265.4" r="2.5" fill="#9c7b6b"/>
+<polyline points="50.0,295.1 98.9,227.3 164.1,193.8 294.4,167.8 490.0,171.1" fill="none" stroke="#6aa6c0" stroke-width="1.6"/>
+<circle cx="50.0" cy="295.1" r="2.5" fill="#6aa6c0"/>
+<circle cx="98.9" cy="227.3" r="2.5" fill="#6aa6c0"/>
+<circle cx="164.1" cy="193.8" r="2.5" fill="#6aa6c0"/>
+<circle cx="294.4" cy="167.8" r="2.5" fill="#6aa6c0"/>
+<circle cx="490.0" cy="171.1" r="2.5" fill="#6aa6c0"/>
+<polyline points="50.0,295.1 98.9,284.4 164.1,273.2 294.4,265.2 490.0,269.4" fill="none" stroke="#d07fb0" stroke-width="1.6"/>
+<circle cx="50.0" cy="295.1" r="2.5" fill="#d07fb0"/>
+<circle cx="98.9" cy="284.4" r="2.5" fill="#d07fb0"/>
+<circle cx="164.1" cy="273.2" r="2.5" fill="#d07fb0"/>
+<circle cx="294.4" cy="265.2" r="2.5" fill="#d07fb0"/>
+<circle cx="490.0" cy="269.4" r="2.5" fill="#d07fb0"/>
+<polyline points="50.0,295.1 98.9,272.3 164.1,262.4 294.4,271.1 490.0,302.6" fill="none" stroke="#7a5cad" stroke-width="1.6"/>
+<circle cx="50.0" cy="295.1" r="2.5" fill="#7a5cad"/>
+<circle cx="98.9" cy="272.3" r="2.5" fill="#7a5cad"/>
+<circle cx="164.1" cy="262.4" r="2.5" fill="#7a5cad"/>
+<circle cx="294.4" cy="271.1" r="2.5" fill="#7a5cad"/>
+<circle cx="490.0" cy="302.6" r="2.5" fill="#7a5cad"/>
+<polyline points="50.0,295.1 98.9,325.1 164.1,326.5 294.4,327.4 490.0,327.7" fill="none" stroke="#8aa54a" stroke-width="1.6"/>
+<circle cx="50.0" cy="295.1" r="2.5" fill="#8aa54a"/>
+<circle cx="98.9" cy="325.1" r="2.5" fill="#8aa54a"/>
+<circle cx="164.1" cy="326.5" r="2.5" fill="#8aa54a"/>
+<circle cx="294.4" cy="327.4" r="2.5" fill="#8aa54a"/>
+<circle cx="490.0" cy="327.7" r="2.5" fill="#8aa54a"/>
+<text x="498" y="95.6" fill="#ffc078" style="fill:#ffc078">Fledge fast 6.8x</text>
+<text x="498" y="171.3" fill="#f76707" style="fill:#f76707">Fledge release 4.7x</text>
+<text x="498" y="184.3" fill="#6aa6c0" style="fill:#6aa6c0">Go 4.6x</text>
+<text x="498" y="269.4" fill="#9c7b6b" style="fill:#9c7b6b">Rust 1.9x</text>
+<text x="498" y="282.4" fill="#d07fb0" style="fill:#d07fb0">Kotlin 1.7x</text>
+<text x="498" y="295.4" fill="#5f9e8f" style="fill:#5f9e8f">C++ 1.6x</text>
+<text x="498" y="308.4" fill="#7a5cad" style="fill:#7a5cad">C# 0.8x</text>
+<text x="498" y="321.4" fill="#6c86c4" style="fill:#6c86c4">C 0.8x</text>
+<text x="498" y="334.4" fill="#8aa54a" style="fill:#8aa54a">Zig 0.1x</text>
+<text x="50" y="378" font-size="10">Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18, load 38-50, best of 3</text>
+</svg>
