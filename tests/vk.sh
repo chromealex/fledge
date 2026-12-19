@@ -4,7 +4,8 @@
 # triangle and a compute shader written in Fledge (SPIR-V from `fledge shader`), checked pixel by pixel, with
 # `fledge run` and `fledge build --release`. Then examples/vk/swapchain.fdg: a hidden window, its swapchain, 120 frames
 # (recreated half way, as on a resize), the last one read back and checked; under Xvfb on Linux when there is no
-# display. Without a Vulkan loader, device, SDL2 or display the GPU parts print SKIP.
+# display. Without a Vulkan loader, device, SDL2 or display the GPU parts print SKIP, or fail with FLEDGE_TEST_VK=1 (CI
+# on Linux and Windows).
 # Usage: tests/vk.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 here=$(cd "$(dirname "$0")/vk" && pwd)
@@ -12,6 +13,7 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
+lacks() { if [ -n "${FLEDGE_TEST_VK:-}" ]; then fail "$1"; else echo "SKIP $1"; fi; }
 lf() { tr -d '\r' < "$1" > "$1.lf" && mv "$1.lf" "$1"; } # without the \r of Windows
 win=; exe=
 case "$(uname -s)" in MINGW* | MSYS*) win=1 exe=.exe; here=$(cygpath -m "$here") dir=$(cygpath -m "$dir"); export MSYS2_ARG_CONV_EXCL='*' ;; esac
@@ -36,7 +38,7 @@ if [ -n "$inc" ]; then
     python3 -I "$here/layout.py" "$here/../../std/vk.fdg" >"$dir/layout.c" || fail "layout.py"
     cc $inc -fsyntax-only "$dir/layout.c" >"$dir/log" 2>&1 || fail "vk layouts differ from vulkan.h: $(grep error "$dir/log" | head -5)"
 else
-    echo "SKIP vk layouts: no vulkan/vulkan.h"
+    lacks "vk layouts: no vulkan/vulkan.h"
 fi
 
 out=$("$fledge" check "$here/triangle.fdg") || fail "check triangle: $out"
@@ -46,7 +48,7 @@ if command -v spirv-val >/dev/null; then spirv-val "$dir/shaders.spv" || fail "s
 "$fledge" run "$here/triangle.fdg" "$dir/shaders.spv" >"$dir/run" 2>&1; lf "$dir/run"
 grep -qE "^vk ok$|^SKIP" "$dir/run" || fail "run triangle: $(head -c 800 "$dir/run")"
 if grep -q "^SKIP" "$dir/run"; then
-    sed -n 's/^SKIP:* \(.*\)/SKIP vk triangle: \1/p' "$dir/run"
+    lacks "vk triangle: $(sed -n 's/^SKIP:* //p' "$dir/run")"
 else
     grep -q "^validation:" "$dir/run" && fail "validation messages: $(grep validation: "$dir/run" | head -3)"
     "$fledge" build --release "$here/triangle.fdg" -o "$dir/tri$exe" >"$dir/log" 2>&1 || fail "build --release triangle: $(head -c 800 "$dir/log")"
@@ -63,11 +65,11 @@ if [ "$(uname -s)" = Linux ] && [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ]; 
 fi
 wrap() { if [ $xvfb = 1 ]; then xvfb-run -a -s "-screen 0 1920x1080x24" "$@"; else "$@"; fi; }
 if [ $xvfb = 2 ]; then
-    echo "SKIP vk window: no display and no xvfb-run"
+    lacks "vk window: no display and no xvfb-run"
 else
     wrap "$fledge" run "$ex/swapchain.fdg" "$dir/win.spv" 120 >"$dir/win" 2>&1; lf "$dir/win"
     if grep -q "^SKIP" "$dir/win"; then
-        sed -n 's/^SKIP:* \(.*\)/SKIP vk window: \1/p' "$dir/win"
+        lacks "vk window: $(sed -n 's/^SKIP:* //p' "$dir/win")"
     elif grep -q "^window ok$" "$dir/win"; then
         "$fledge" build --release "$ex/swapchain.fdg" -o "$dir/win-rel$exe" >"$dir/log" 2>&1 || fail "build --release window: $(head -c 800 "$dir/log")"
         wrap "$dir/win-rel$exe" "$dir/win.spv" 120 >"$dir/win-rel.out" 2>&1; lf "$dir/win-rel.out"
