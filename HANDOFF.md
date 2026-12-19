@@ -1,0 +1,131 @@
+# Fledge 1.0: handoff (18 Dec 2026, 17:05 MSK)
+
+The state of the 1.0 effort, for whoever picks it up: what's in main, what's running, the plan and dates, the
+owner's decisions, what waits on the owner, the rules, and how to resume. The detailed task list is
+`RELEASE-1.0.md`; the work queue and code assignments are `~/Projects/fledge-wt/QUEUE.md`.
+
+## Main
+
+`main` at the commit that adds this file. The last code merges:
+
+| commit | what |
+|---|---|
+| c9d67d9 | merge batch 2: tokens-2 syntax, packages + registry, permissions, globals and conditional compilation, contracts, reflect + prop tests, Vulkan module, debugger (build -g, DAP), freeing replaced values in long-lived data, Windows networking and LSP, installers and release workflow, CI fixes (explain, snapshot, CRLF, postgres), fs.write/fs.append. Full `tests/run.sh` passed. |
+| bccb8e2 | tn_par_for empty-range fix |
+| 4dea278 | FDG0017, FDG1022 entries, `hot` topic, on top of: editor, aiverse-gap, spec-freeze, docs-from, snapshot, explain, wasm, hot-reload, bench-zero |
+| 2cfd6bd, 5c666ad | RELEASE-1.0.md: site, compatibility, reproducible benchmarks, macOS signing; then every table, memory, size, full Metal and AIVERSE shaders back in 1.0 |
+
+Main's CI was red on explain/snapshot/lsp (Windows); the ci-main and lsp-windows fixes are in c9d67d9. Check the
+first CI run on c9d67d9 or later before trusting it.
+
+## Merge batch 3 (running)
+
+Branch `claude/merge-batch3`, worktree `/Volumes/KINGSTON/fledge-wt/merge-batch3`, from c9d67d9. Order:
+hardening → mutable-value-structs → interfaces → compiler-scale → final-tuning (6873cb8) → c-export (98c8168) →
+shaders-gles → shaders-real → js-interop → mobile-web (rename its src/bind.rs to src/bind_c.rs) → com-interop →
+objc-interop → vk-window → embed-limits + script-embedding → ecs-concurrency (bf1b101) → bench-langs,
+bench-public, bench-parallel, shaders-slang (7c6c704). **memory-footprint is excluded** (it conflicts with main's
+long-lived memory; its owner is merging main first). ETA ~3–4 h from 16:45 MSK. When it reports: check that
+origin/main is an ancestor, check that the full run passed on the head (or only docs changed after), then
+fast-forward main (`git push origin origin/claude/merge-batch3:refs/heads/main`) and push the same to
+`claude/project-thread-40oem9`.
+
+## Agents running (each on its own branch `claude/<name>`)
+
+Worktrees are in `~/Projects/fledge-wt/<name>` (older ones) or `/Volumes/KINGSTON/fledge-wt/<name>` (new ones).
+
+| name | what | status / ETA |
+|---|---|---|
+| merge-batch3 | batch 3 above | ~3–4 h |
+| hardening | 24h differential fuzz (`tools/difffuzz`), 11 bugs fixed so far (4845ef9) | campaign camp9 runs until ~11:30 MSK 19 Dec; open: JIT SIGILL ~1/16 on endless recursion in `parallel` |
+| final-tuning | speed rows of the main tables + shaders; FMA opt-in (`@fma`, `--fast-math`); dyld start-up fix | rows 1–4 ~6–8 h, 5–7 another 6–8 h |
+| win-core | memory + size of the main tables, generics, threads, flagship, math/vector/points/c; base runtime size; std JIT compile cache; bench/jobs ring + hist | plan pending |
+| win-media | image, audio, window, terminal (44 rows) | first results ~2–3 h |
+| win-crypto | crypto, encoding, zip, json, config, unicode, random (82 rows); HW SHA-256 | ~3 h for crypto |
+| win-data | sqlite, postgres, csv, collections, regex, log, time, cli, http, mail, websocket, llm, jobs, process, fs (121 rows); streaming APIs approved: sqlite/postgres query+next+stop, regex scan+next+count, fs.lines, csv refill in C | first memory rows ~4–6 h |
+| memory-footprint | runtime-wide memory: merging main and unifying its keep calls with main's Keep::drops (keep fix 48be1fc for the config leak), then zero-copy string views, RSS floor ~1.3 MB, interpreter memory | merge ~2–3 h |
+| metal-full | ObjC on x86-64 (Rosetta + macos-13 CI), automatic ownership (`objc.id`, experimental), fast selectors | ~5–6 h |
+| objc-interop | per-call-site selector cache (7.2 ns → ≤ 2.5 ns) | running |
+| shaders-aiverse | AIVERSE shaders 980 → 1040: f16 (45), ray query (14), mesh (1) | ~10–12 h |
+| shaders-real | EASU inline fix + bloom texel offsets done (b5fd8ce); waiting for its bench (pid 46803) to update tables | bench queued |
+| shaders-slang | Slang/rust-gpu columns done (7c6c704); 10 real shaders' timings queued | bench queued |
+| bench-langs, bench-parallel, bench-public | language/parallel/public tables; waiting for bench turns | bench queued |
+| site | GitHub Pages: /docs (generated, search), /play (wasm interpreter, client-only), landing; enables Pages | ~4–5 h |
+| release-extras | COMPATIBILITY.md, bench/reproduce.sh, tools/sign_macos.sh (dry-run only) | ~2–3 h |
+| script-embedding | Lua replacement; hang fixed; full run in progress | push when it passes |
+| shader-speed, js-interop, interfaces, compiler-scale, c-export, com-interop, ecs-concurrency, mutable-value-structs | done, in batch 3; some have bench follow-ups queued | — |
+
+Each agent reports back; the coordinator relays stage reports to the owner.
+
+## Machine
+
+- Shared helpers in `~/Projects/fledge-wt/`: `job` (12 slots; `job --bench` runs alone), `RULES.md`,
+  `AGENT-BRIEF.md`, `WIN-BRIEF.md` (rules for the win-every-table work), `QUEUE.md`.
+- Job state: `/tmp/fledge-jobs` (`slot.N`, `bench/`, `bwait.*`, `lastbench`). Benches drain: once one has waited
+  10 min since the last bench ended, new jobs stop starting until it runs (`JOB_DRAIN`, default 600 s). About one
+  bench per 15–20 min; ~20 queued.
+- Build targets: `/Volumes/KINGSTON/fledge-build/<worktree>/target` (symlinked). All new worktrees and builds go
+  on KINGSTON. Free space: KINGSTON ~25 GB, internal ~32 GB. Remove the worktree and build dir of a branch once it
+  is merged and pushed.
+- Fuzz campaign: in `~/Projects/fledge-wt/hardening`, `bash tools/difffuzz/campaign.sh 20 target/camp9`
+  (20 hours, output in target/camp9). It pauses while benches run. `br`/`ba` processes are its release and ASan
+  builds; their huge "memory" in Activity Monitor is reserved address space (~390 GB, ASan ~20 TB), not use.
+- Logs and scratch: `/private/tmp/claude-501/s/418310965371/scratchpad/<agent>/`.
+
+## Plan and dates (MSK)
+
+- Tonight: batch 3 into main; AIVERSE shaders; full Metal; memory-footprint merged; first table wins; benches
+  overnight.
+- 19 Dec ~11:30: fuzz campaign ends, triage.
+- 20–21 Dec: memory rows (streaming, views, RSS floor), size rows (runtime trim), remaining speed rows.
+- 21–22 Dec: all tables re-measured on a quiet machine, final LOSSES.md with "can't win" notes, release
+  workflow, draft release, macOS sign + notarize, readiness report.
+- **1.0 target: 22 Dec (±1 day).** Tag and publish only after the owner's written go-ahead.
+
+## The owner's decisions (18 Dec)
+
+- Everything goes into main after the full test run; release 1.0 after the full 24h fuzz; tag after fuzzing.
+- 1.0 includes: AIVERSE blockers (C API, debugger, script embedding, ECS), Vulkan to a window, interfaces, value
+  structs, memory, multithreaded benchmarks, Slang/rust-gpu in the shader comparison, iOS/Android/Web, D3D12,
+  Metal; site + playground on GitHub Pages; compatibility policy; reproducible benchmarks; macOS signing only.
+- 13:43 UTC: first place in every table, memory below C/Rust, size, full Metal, all AIVERSE shaders are 1.0, so the
+  19 Dec release is off. Honest wins only; a tie within tolerance counts; rows that can't be won honestly get a
+  note with numbers.
+- Value structs: all 5 recommendations (`value struct`, copy on assignment, FDG0007/FDG2004, loop variable
+  error, flat fields FDG0022). Interfaces: all 5 (explicit impl, closed set, f(x) calls, operator overloading,
+  bounds).
+- FMA: opt-in only (`@fma`, `--fast-math`); default exact; separate "matmul (@fma)" row.
+- fs.write/fs.append naming. No memory caps or watchdogs.
+- Deferred to 1.1: plugins / vtables (1.0 keeps interface layout opaque). AIVERSE porting: after 1.0.
+- Not doing: hand-written curve25519 for the Ed25519 row; third-party decoders without the owner's yes.
+
+## Waiting on the owner
+
+1. `xcrun notarytool store-credentials fledge-notary --apple-id <Apple ID> --team-id 2CGDESX4ZX` on this Mac
+   (app-specific password; never in chat). Without it macOS binaries are signed but not notarized.
+2. Whether to keep the three IDL files the js-interop agent downloaded (Khronos webgl1/webgl2, W3C webgpu; see
+   vendor/README.md) and the generated `webgl`/`webgpu` modules.
+3. The `objc.id` name (metal-full) and other experimental additions listed in agents' reports (`@export`,
+   `link "x.js"`, `@c struct`, `--prefix`, `--asan`, freeze/atomics/ring/job graph).
+4. The written go-ahead to tag v1.0.0 and publish, after the readiness report.
+
+## Standing rules
+
+- Push only to `claude/*` branches and main; never force-push main. No PR unless asked.
+- Destructive or irreversible steps, downloads, tagging and publishing need the owner's explicit yes.
+- AIVERSE repo is read-only. Leave Bunker Wars (`/tmp/bw-*`, `~/Projects/bunker-wars`), npm/gradle/nuget caches,
+  simulators and the owner's other processes alone.
+- Tests run with `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL` unset; never call real LLM providers.
+- Never git stash. No model identifiers in commits. Commit trailers:
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` and the Claude-Session line.
+- Error codes: next free runtime code FDG1033; record new ones in QUEUE.md.
+
+## Resuming
+
+- To restart an agent: give it `AGENT-BRIEF.md`, `RULES.md` (and `WIN-BRIEF.md` for table work), its worktree and
+  branch from the table above, and the last state from its branch log and QUEUE.md.
+- A full test run: `job bash tests/run.sh` in a worktree (with the two env vars unset).
+- A bench: `job --bench python3 bench/<table>/bench.py 5 --min`, then `bench/readme.py`, `bench/marks.py`,
+  `bench/charts.py`, `bench/losses.py > bench/LOSSES.md`.
+- Release: see RELEASE-1.0.md "Release itself" (release.yml builds the draft; macOS archives are re-signed and
+  notarized on this Mac with tools/sign_macos.sh and uploaded with `gh release upload --clobber`).
