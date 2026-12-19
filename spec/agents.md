@@ -44,6 +44,9 @@ always with `file`. `partial` lists programs with errors, in which uses may be m
 `--max` bytes (20000) loses the ends of its longest lists and texts; `omitted` says how many entries or bytes.
 Invisible characters (direction marks, zero width) are shown as `<U+202E>`.
 
+Functions of one name in several `impl`s are told apart by line (`shapes.fdg:21`). A call with a known type is a use of that
+`impl`'s function; one through an interface is a use of the interface's function, which in turn uses those of the `impl`s.
+
 Uses come from the checker, not from a text search. Not seen: calls from C, and a test that depends on a file.
 Each program runs its tests in a process of its own, for at most `--timeout` seconds (120).
 

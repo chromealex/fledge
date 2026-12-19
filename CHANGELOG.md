@@ -103,6 +103,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   (editors/textmate); see spec/editors.md.
 - Shorter output for agents: `fledge test` lists only failing tests (`--all` lists every one), errors name their
   file only when it is not the main file, repeated errors are folded.
+- Questions about a program, answered in short JSON (experimental, `fledge spec agents`): `fledge context`, `query`, `api`,
+  `impact`, `verify`, `fix --preview`, `spec --json`; `fledge mcp` serves them to agents, reading only unless allowed more.
+- `fledge fix` no longer changes files of fetched packages.
 - `fledge run --interpret` and `test --interpret`: a bytecode interpreter that makes no machine code; also for
   `eval`, `repl` and `watch`.
 - `fledge eval`, `fledge repl` and `fledge watch`.

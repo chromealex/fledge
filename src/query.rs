@@ -235,7 +235,7 @@ fn extent(t: &[Tok], k: usize, kind: &str) -> (usize, usize, usize) {
     while from > 0 && p(t, line(from - 1), "@") {
         from = line(from - 1);
     }
-    let block = matches!(kind, "fn" | "test" | "struct" | "enum");
+    let block = matches!(kind, "fn" | "test" | "struct" | "enum" | "interface");
     let mut j = k + 1;
     while j < t.len() && t[j].t != T::Eof {
         if block && p(t, j, "{") && !p(t, j - 1, "->") {
@@ -300,6 +300,11 @@ impl Graph {
             items.push((x.sp, "struct", plain(x.sp)));
             items.extend(x.fields.iter().map(|f| (f.1, "field", format!("{}.{}", plain(x.sp), f.0))));
         }
+        // before the enums: an interface is one too, inside the compiler
+        for x in &prog.ifaces {
+            items.push((x.sp, "interface", plain(x.sp)));
+            items.extend(x.members.iter().map(|m| (m.f.sp, "fn", plain(m.f.sp))));
+        }
         for e in prog.enums.iter().filter(|e| !e.name.is_empty()) {
             items.push((e.sp, "enum", plain(e.sp)));
             items.extend(e.variants.iter().map(|v| (v.sp, "variant", format!("{}.{}", plain(e.sp), v.name))));
@@ -309,7 +314,8 @@ impl Graph {
         items.retain(|x| x.0.e > x.0.s && !x.2.is_empty());
         items.sort_by_key(|x| x.0.s);
         items.dedup_by_key(|x| x.0.s);
-        let mut ids: HashMap<(usize, String), usize> = HashMap::new();
+        // several: functions of one name for different types
+        let mut ids: HashMap<(usize, String), Vec<usize>> = HashMap::new();
         for (sp, kind, name) in items {
             let k = files.at(sp.s);
             let (file, new) = map[k];
@@ -336,15 +342,45 @@ impl Graph {
                 }
             };
             if kind != "test" {
-                ids.insert((k, name), id);
+                ids.entry((k, name)).or_default().push(id);
             }
         }
         let members = crate::lsp::member_uses(files, &prog);
+        let last = |n: &str| n.rsplit('.').next().unwrap().to_string();
+        let mut named = vec![];
+        for (n, sp, i) in prog.impls.iter().filter_map(|x| Some((&x.iface, x.isp, x.of?))) {
+            named.push((sp, files.at(prog.ifaces[i].sp.s), last(n)));
+        }
+        for t in prog.gfuncs.iter().flat_map(|g| &g.0).chain(prog.gstructs.iter().flat_map(|g| &g.0)) {
+            for (n, sp) in &t.cons {
+                if let Some(i) = t.ifs.iter().map(|i| &prog.ifaces[*i]).find(|i| i.name == last(n)) {
+                    named.push((*sp, files.at(i.sp.s), last(n)));
+                }
+            }
+        }
+        // the exact function where the checker knows it, else every one of the name
+        let mut found: Vec<(Span, usize)> = vec![];
+        for (sp, f) in crate::lsp::call_targets(&prog) {
+            if f.e == f.s || f.e > files.src.len() {
+                continue;
+            }
+            let k = files.at(f.s);
+            let (defs, at) = (&self.files[map[k].0].defs, f.s - files.all[k].base);
+            if let Ok(i) = defs.binary_search_by_key(&at, |d| self.defs[*d].at) {
+                found.push((sp, defs[i]));
+            }
+        }
+        let known: HashSet<(usize, usize)> = found.iter().map(|c| (c.0.s, c.0.e)).collect();
+        for (sp, home, name) in used.into_iter().chain(members).chain(named) {
+            let Some(to) = ids.get(&(home, name)) else { continue };
+            if self.defs[to[0]].kind != "fn" || !known.contains(&(sp.s, sp.e)) {
+                found.extend(to.iter().map(|d| (sp, *d)));
+            }
+        }
         let mut seen: HashSet<(usize, usize)> = HashSet::new();
-        for (sp, home, name) in used.into_iter().chain(members) {
+        for (sp, to) in found {
             let k = files.at(sp.s);
             let (file, new) = map[k];
-            let Some(&to) = ids.get(&(home, name)) else { continue };
             if !new || files.all[k].std || Some(k) == files.derived || !seen.insert((sp.s, to)) {
                 continue;
             }
@@ -424,7 +460,8 @@ impl Graph {
         if let Some((f, l)) = name.rsplit_once(':') {
             if let Ok(l) = l.parse::<usize>() {
                 let Some(&file) = self.by_name.get(&norm(f)) else { return vec![] };
-                return self.on(file, l, l).into_iter().collect();
+                // the innermost: a function of an interface, not the interface
+                return self.on(file, l, l).into_iter().max_by_key(|d| self.defs[*d].from).into_iter().collect();
             }
         }
         let path = name.trim_start_matches("./");
@@ -967,8 +1004,7 @@ pub fn fixes(read: &dyn Fn(&HashMap<String, String>) -> Files) -> (usize, HashMa
         fixes.sort_by_key(|f| (f.s, f.e));
         let mut fixes = fixes.into_iter().peekable();
         let before = n;
-        // packages stay as they were fetched
-        for part in files.all.iter().filter(|f| !f.std && !f.path.starts_with('@')) {
+        for part in files.all.iter().filter(|f| !f.std) {
             let src = &files.src;
             let mut end = part.base;
             let mut res = String::new();
