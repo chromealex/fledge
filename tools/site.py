@@ -564,8 +564,9 @@ class Site:
         tagline = re.search(r"^# Fledge\n+(.+)$", readme, re.M).group(1).strip()
         sample = re.search(r"```\n(struct Item.*?)```", readme, re.S)
         sample = sample.group(1) if sample else ""
-        points = re.findall(r"^- \*\*(.+?)\*\* (.+)$", readme, re.M)[:7]
-        pts = "".join(f"<li><strong>{esc(a)}</strong> {Md(self.linker('index.html', '')).inline(b)}</li>" for a, b in points)
+        # the first points of "What it has", each with its wrapped lines
+        points = [(a, " ".join(b.split())) for a, b in re.findall(r"^- \*\*(.+?)\*\*(.+(?:\n  .+)*)$", readme, re.M)][:7]
+        pts = "".join(f"<li><strong>{esc(a)}</strong>{'' if b[0] in ',:.' else ' '}{Md(self.linker('index.html', '')).inline(b)}</li>" for a, b in points)
         inst = "".join(f'<div class="install"><h3>{esc(t)}</h3><pre><code>{esc(c)}</code></pre></div>' for t, c in self.install())
         early = f"""<p class="note"><strong>No version is released yet</strong>, so the installers below have nothing to download until 1.0 is out. Until then build Fledge from source (Rust and a C compiler):</p>
 <pre><code>git clone {REPO}

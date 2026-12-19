@@ -104,12 +104,19 @@ assert len(cases) == len(want), [e["name"] for e in ex]
 print(json.dumps(cases))
 X
 node tests/site/play.mjs "$pw" "$chrome" "$tmp/www" "$tmp/cases.json" >"$tmp/got" 2>&1 || fail "play in Chromium: $(head -c 1500 "$tmp/got")"
-python3 - "$tmp/got" <<'X' || bad=1
-import json, sys
+python3 - "$tmp/got" "$tmp" "$fledge" <<'X' || bad=1
+import json, subprocess, sys
+ex = {e["name"]: e for e in json.load(open(f"{sys.argv[2]}/www/play/examples.json"))}
+def readme(r):  # what this fledge prints; a file without main runs its tests
+    if r["mode"] == "test":
+        return '"passed": 1' in r["out"] and '"failed": 0' in r["out"] and r["exit"] == 0
+    open(f"{sys.argv[2]}/main.fdg", "w").write(ex["From the README"]["code"])
+    w = subprocess.run([sys.argv[3], "run", "--interpret", f"{sys.argv[2]}/main.fdg"], capture_output=True, text=True)
+    return w.stdout and (r["out"], r["exit"]) == (w.stdout, w.returncode)
 got = [json.loads(l) for l in open(sys.argv[1]) if l.startswith("{")]
 want = {
     "Hello, world": lambda r: r["out"] == "Hello, world!\n" and r["exit"] == 0,
-    "From the README": lambda r: '"passed": 1' in r["out"] and '"failed": 0' in r["out"] and r["exit"] == 0,
+    "From the README": readme,
     "Count words with a map": lambda r: r["out"].startswith("the: 3\n") and r["exit"] == 0,
 }
 bad = 0
