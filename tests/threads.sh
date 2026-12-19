@@ -3,6 +3,8 @@
 # and again (an order of threads that fails shows up sooner or later), the errors of tests/threads/check and
 # tests/threads/runtime, and with --tsan ThreadSanitizer on the C of each.
 # Usage: tests/threads.sh [path to fledge] [--tsan]
+#        tests/threads.sh PATH --stress N: only tests/ok/channel_stress.fdg and rings.fdg, N times each with all cores,
+#        on two cores and (Linux: taskset) on one; a lost wake-up shows as a hang
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 here=$(cd "$(dirname "$0")" && pwd)
 tsan=0; [ "$2" = --tsan ] && tsan=1
@@ -13,7 +15,23 @@ fail() { echo "FAIL $*"; bad=1; }
 # runs a command for at most $1 seconds (124 when it took longer); macOS has no `timeout`
 limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; st=$?; [ $st = 142 ] && st=124; return $st; }
 
-for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,rings,job_graphs}.fdg "$here"/memory/parallel_rounds.fdg; do
+if [ "$2" = --stress ]; then
+    for f in "$here"/ok/{channel_stress,rings}.fdg; do
+        python3 "$here/../tools/tests_to_main.py" "$f" "$dir/all.fdg"
+        "$fledge" build --release "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 || { fail "build $f: $(head -c 600 "$dir/log")"; continue; }
+        for on in "" 0,1 0; do
+            [ -n "$on" ] && { command -v taskset >/dev/null || continue; }
+            start=$(date +%s)
+            for i in $(seq "${3:-20}"); do
+                limit 60 ${on:+taskset -c $on} "$dir/all" >"$dir/out" 2>&1 || { fail "stress $(basename "$f") cores=${on:-all} run $i: exit $? $(tail -5 "$dir/out")"; break; }
+            done
+            echo "$(basename "$f") cores=${on:-all}: $i runs, $(($(date +%s) - start)) s"
+        done
+    done
+    exit $bad
+fi
+
+for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,rings,job_graphs,channel_stress}.fdg "$here"/memory/parallel_rounds.fdg; do
     for n in 1 8; do
         for mode in "" --interpret; do
             out=$(FLEDGE_THREADS=$n limit 120 "$fledge" test $mode "$f") || fail "test $mode $f ($n threads): $(echo "$out" | head -c 600)"

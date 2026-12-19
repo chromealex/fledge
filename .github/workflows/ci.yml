@@ -52,6 +52,10 @@ jobs:
       - name: vk on lavapipe (Linux)
         if: runner.os == 'Linux' && always()
         run: bash tests/vk.sh
+      # channels: lost wake-ups are rare, and the memory order of a CPU matters; also pinned to two cores and to one
+      - name: channel stress (Linux)
+        if: runner.os == 'Linux' && !cancelled()
+        run: bash tests/threads.sh "$PWD/target/release/fledge" --stress 60
       # the archive of a release (tools/dist.sh), installed on a clean runner by the job install below
       - name: pack
         if: ${{ !cancelled() }}
