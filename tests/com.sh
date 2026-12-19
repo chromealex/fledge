@@ -15,7 +15,7 @@ win=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) win=1 ;; esac
 
 # the bindings in the repository are what fledge bind writes now
 winmd=${FLEDGE_WINMD:-}
-if [ -z "$winmd" ] && { [ -n "$CI" ] || [ -f "$HOME/.cache/fledge-winmd/71.0.52-preview/Windows.Win32.winmd" ]; }; then
+if [ -z "$winmd" ] && { [ -n "$CI" ] || [ -f "$HOME/.cache/fledge-winmd/windows-bindgen-0.66.0/Windows.Win32.winmd" ]; }; then
 	winmd=$(bash "$here/../tools/winmd.sh") || fail "tools/winmd.sh"
 fi
 if [ -n "$winmd" ]; then
