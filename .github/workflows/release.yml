@@ -199,12 +199,7 @@ jobs:
           name: fledge-${{ matrix.target }}
           path: dist
       - name: install and run hello world
-        run: |
-          docker run --rm -v "$PWD:/w:ro" -w /w almalinux:9 bash -euc '
-            ldd --version | head -1 | grep "2\.34"
-            dnf install -y -q gcc tar gzip diffutils python3 > /dev/null
-            gcc --version | head -1
-            bash tools/install_check.sh dist/fledge-${{ matrix.target }}.tar.gz'
+        run: bash tools/oldest_linux.sh dist/fledge-${{ matrix.target }}.tar.gz
 
   draft:
     if: inputs.check_release == '' && (github.ref_type == 'tag' || inputs.draft)
