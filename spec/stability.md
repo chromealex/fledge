@@ -32,7 +32,6 @@ What may change in 1.x even when stable:
 | `tools` | stable | `check fix fmt test run build outline spec explain`, `--release`, `--interpret`, exit codes; `eval`, `repl`, `watch`, `init`, `doctor`, `completion`, `test --filter --in --list --coverage --lcov`, `--time`, `--emit-c` and `FLEDGE_*` variables are experimental |
 | `lint` | experimental | the rules and codes FDG21xx of `fledge lint`, `// skip` |
 | `profile` | experimental | `fledge profile`, its JSON, `fledge_set_profiling` and `fledge_profile_*` |
-| `agents` | experimental | `context`, `query`, `api`, `impact`, `verify`, `mcp`, `fix --preview`, `spec --json`; their JSON may gain fields |
 | `concurrency` | experimental | `parallel`, `spawn`, channels, `mutex`, `atomic`, `freeze`, rings, job graphs; the no-data-race rule stays |
 | `agents` | experimental | `context`, `query`, `api`, `impact`, `verify`, `mcp`, `fix --preview`, `spec --json`; their JSON may gain fields |
 | `shaders` | experimental | GPU functions, vector and matrix types, targets |
@@ -51,7 +50,7 @@ What may change in 1.x even when stable:
 | `conditional` | experimental | `target.os`, `target.arch`, `feature("x")`, top-level `if`, `--feature` |
 | `contracts` | experimental | `requires`, `ensures`, `invariant`, `--no-contracts`, `--contracts=all`; FDG0024, FDG1028 |
 | `debugging` | experimental | `build -g`, `--trace`, `fledge dap`, lldb formatters |
-| `interfaces` | experimental | operators of your types (`fn +(a: Fixed, b: Fixed)`), `interface` and `impl`; waits for the owner's decision |
+| `interfaces` | experimental | operators of your types (`fn +(a: Fixed, b: Fixed)`), `interface` and `impl`; all types of an interface are known when the program is compiled, plugins are planned for 1.1 |
 | `bind` | experimental | `fledge bind`: Win32/COM bindings from Windows metadata, and what they look like |
 
 ## Standard modules
@@ -63,7 +62,6 @@ What may change in 1.x even when stable:
 | `cli` | stable | |
 | `collections` | stable | |
 | `com` | experimental | COM objects and C memory for `fledge bind` bindings; IUnknown calls work everywhere |
-| `objc` | experimental | Objective-C on macOS and iOS: classes, messages, blocks, classes of your own |
 | `config` | stable | |
 | `crypto` | stable | |
 | `csv` | experimental | no `csv.read` into structs yet |
@@ -80,12 +78,12 @@ What may change in 1.x even when stable:
 | `log` | stable | |
 | `mail` | experimental | sending only |
 | `math` | stable | |
-| `objc` | experimental | Objective-C on macOS: the type `objc.id` and its ownership, blocks, classes |
+| `objc` | experimental | Objective-C on macOS and iOS: the type `objc.id` and its ownership, messages, blocks, classes of your own |
 | `postgres` | experimental | |
 | `process` | stable | `process.shell` needs `/bin/sh` |
 | `prop` | experimental | property tests: `prop.any(T)`, shrinking, `fledge test --seed`, `--cases`; `gen_` names are internal |
 | `random` | stable | the sequence of a seed may change |
-| `reflect` | experimental | type ids, field lists, binary encode and decode (claude/lang-infra) |
+| `reflect` | experimental | type ids, field lists, binary encode and decode |
 | `regex` | stable | |
 | `sqlite` | stable | |
 | `terminal` | stable | |

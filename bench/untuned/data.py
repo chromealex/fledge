@@ -29,7 +29,8 @@ def words(n):
 
 def repo(*paths):
     """the files of this repository under paths, one after another"""
-    top = subprocess.run(["git", "-C", HERE, "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip()
+    # bench/reproduce.sh runs a copy of bench/ outside the repository and says where that is
+    top = os.environ.get("BENCH_REPO") or subprocess.run(["git", "-C", HERE, "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip()
     names = subprocess.run(["git", "-C", top, "ls-tree", "-r", "--name-only", COMMIT, *paths], capture_output=True, text=True, check=True).stdout.split("\n")
     return b"".join(subprocess.run(["git", "-C", top, "show", f"{COMMIT}:{n}"], capture_output=True, check=True).stdout
                     for n in names if n.endswith((".c", ".rs", ".fdg", ".md")))

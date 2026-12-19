@@ -1407,6 +1407,8 @@ impl E<'_> {
                 }
                 s
             }
+            // the check that a lane exists (in_lanes in lower.rs) is for the CPU
+            EK::Index(a, i) if matches!(a.k, EK::Str(_)) => self.ex(i),
             EK::Index(a, i) => {
                 let at = matches!(&a.k, EK::Var(v, _) if self.atomic.contains(v));
                 let (a, i) = (self.ex(a), self.ex(i));
