@@ -1,6 +1,6 @@
 # Values: what is shared, what is copied, in which order
 
-Stable: shared or copied, order, loops. EXPERIMENTAL: `value struct` (below), which waits for the owner's decision.
+Stable: shared or copied, order, loops. EXPERIMENTAL: `value struct` (below).
 
 Tests: sharing.fdg, copies.fdg and order.fdg in tests/semantics, with the same output in every mode
 (tests/semantics.sh).
