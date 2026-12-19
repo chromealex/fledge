@@ -1,0 +1,150 @@
+// One http.Stream or websocket.Socket in several tasks: each part or message goes to one of them, and the connection may
+// be closed while others use it. The same for the file of `log`.
+use fs
+use http
+use log
+use websocket
+
+const SIZE = 3000000
+
+fn big() -> http.Response {
+	let part: [str] = array(SIZE/10, "0123456789")
+	return http.text(200, join(part, ""))
+}
+
+// What this task read; closes the stream after `limit` parts
+fn read_parts(s: http.Stream, limit: int) -> long {
+	var n: long = 0
+	for _ in 0..limit {
+		if let part = http.read(s) {
+			if part=="" { return n }
+			n += long(len(part))
+		} else { return n }
+	}
+	http.close(s)
+	return n
+}
+
+test "a stream read by several tasks" {
+	let server = http.start(0, r => big())?
+	let url = "http://127.0.0.1:"+str(server.port)+"/"
+	for round in 0..20 {
+		let s = http.open(http.request("GET", url))?
+		var ts: [task[long]] = []
+		for _ in 0..4 { push(ts, spawn read_parts(s, 1000000)) }
+		var n: long = 0
+		for t in ts { n += wait(t) }
+		assert n==long(SIZE)
+		http.close(s)
+	}
+	// closed while others read; the next stream takes its place
+	for round in 0..40 {
+		let s = http.open(http.request("GET", url))?
+		var ts: [task[long]] = []
+		for k in 0..4 { push(ts, spawn read_parts(s, 1+k*round)) }
+		for t in ts { assert wait(t)<=long(SIZE) }
+		http.close(s)
+		let next = http.open(http.request("GET", url))?
+		http.close(s)
+		assert http.read(s)?==""
+		assert http.read(next)?!=""
+		http.close(next)
+	}
+	http.stop(server)
+}
+
+fn echo(ws: websocket.Socket) {
+	while true {
+		if let m = websocket.receive(ws) {
+			if m=="close" {
+				websocket.close(ws)
+				return
+			}
+			if let _ = websocket.send(ws, m) {} else { return }
+		} else { return }
+	}
+}
+
+fn say(ws: websocket.Socket, n: int) -> int {
+	for i in 0..n {
+		if let _ = websocket.send(ws, "m"+str(i)) {} else { return i }
+	}
+	return n
+}
+
+fn hear(ws: websocket.Socket, n: int) -> int {
+	for i in 0..n {
+		if let m = websocket.receive(ws) { assert starts_with(m, "m") } else { return i }
+	}
+	return n
+}
+
+fn end(ws: websocket.Socket, after: int) {
+	say(ws, after)
+	websocket.close(ws)
+}
+
+test "a socket used by several tasks" {
+	let server = websocket.start(0, ws => echo(ws))?
+	let url = "ws://127.0.0.1:"+str(server.port)+"/"
+	for round in 0..10 {
+		let ws = websocket.connect(url)?
+		let a = spawn hear(ws, 100)
+		let b = spawn hear(ws, 100)
+		let c = spawn say(ws, 120)
+		assert say(ws, 80)==80
+		assert wait(a)+wait(b)+wait(c)==320
+		websocket.close(ws)
+		assert !websocket.is_open(ws)
+	}
+	// closed here or by the server while other tasks send and wait
+	for round in 0..40 {
+		let ws = websocket.connect(url)?
+		let a = spawn hear(ws, 1000000)
+		let b = spawn say(ws, 200)
+		let c = spawn say(ws, 200)
+		if round%2==0 {
+			wait(spawn end(ws, round))
+		} else if let _ = websocket.send(ws, "close") {}
+		wait(a)
+		assert wait(b)+wait(c)<=400
+		websocket.close(ws)
+		let next = websocket.connect(url)?
+		websocket.close(ws)
+		assert websocket.is_open(next)
+		websocket.close(next)
+	}
+	websocket.stop(server)
+}
+
+fn write_lines(n: int) {
+	for i in 0..n { log.info("line "+str(i)) }
+}
+
+test "the log goes to another file while tasks write" {
+	let dir = fs.temp_dir()?
+	var files: [str] = []
+	for k in 0..10 { push(files, dir+"/"+str(k)) }
+	log.to_file(files[0])?
+	let a = spawn write_lines(500)
+	let b = spawn write_lines(500)
+	for round in 1..200 { log.to_file(files[round%10])? }
+	wait(a)
+	wait(b)
+	log.to_stderr()
+	var lines = 0
+	for f in files {
+		for line in split(trim(read_file(f)), "\n") {
+			if line!="" {
+				assert contains(line, "line ")
+				lines++
+			}
+		}
+		fs.remove(f)?
+	}
+	fs.remove(dir)?
+	assert lines==1000
+}
+
+fn main() {
+}

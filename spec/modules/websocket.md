@@ -17,6 +17,8 @@ function of yours for each connection, on a thread of its own, as long as the co
 | `websocket.is_open(ws)` | bool |
 | `websocket.close(ws)` | closes a connection made with `connect`; a handler closes by returning |
 
+- Several tasks may use one socket, for example one that receives and one that sends: each message goes to one of them
+  whole. After `websocket.close`, or when the handler has returned, the others get the error "closed".
 - Pings are answered, messages in parts are joined. A message may have up to 16 MB.
 - A runtime error in a handler closes its connection (code 1011) and is written to stderr; the server goes on.
 - Each connection is a thread: fine for some thousands of open sockets. Handlers share nothing, so a chat

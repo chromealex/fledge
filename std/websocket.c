@@ -345,12 +345,14 @@ static void w_io_init(w_io *io, int fd, void *ssl) {
 typedef struct {
     w_io io;
     int client, closed;      // client: frames we send are masked
-    pthread_mutex_t send_lock;
+    pthread_mutex_t send_lock, receive_lock;
+    int users, dropped;      // under w_lock: calls that use it now; it has ended, so the last one frees it
     unsigned char *buf;      // bytes read but not used yet
     size_t n, cap;
 } w_sock;
 #define W_SOCKS 65536
-static w_sock *w_socks[W_SOCKS];
+// The id of a socket is its place and the number of its life (47 bits), so an old id never means a newer socket.
+static struct { w_sock *s; int64_t life; } w_socks[W_SOCKS];
 static int64_t w_next = 1;
 static pthread_mutex_t w_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -359,33 +361,49 @@ static int64_t w_add(w_io *io, int client) {
     if (!s) return 0;
     s->io = *io; s->client = client;
     pthread_mutex_init(&s->send_lock, 0);
+    pthread_mutex_init(&s->receive_lock, 0);
     int64_t id = 0;
     pthread_mutex_lock(&w_lock);
     for (int64_t k = 0; k < W_SOCKS - 1 && !id; k++) {
         int64_t i = (w_next + k) % (W_SOCKS - 1) + 1;
-        if (!w_socks[i]) { w_socks[i] = s; id = i; w_next = i + 1; }
+        if (!w_socks[i].s) { w_socks[i].s = s; id = ++w_socks[i].life * W_SOCKS + i; w_next = i + 1; }
     }
     pthread_mutex_unlock(&w_lock);
     if (!id) { free(s); return 0; }
     return id;
 }
+// the socket of an id for one call, which w_put ends; 0 when it has ended
 static w_sock *w_get(int64_t id) {
+    int64_t i = id % W_SOCKS;
+    if (id <= 0) return 0;
     pthread_mutex_lock(&w_lock);
-    w_sock *s = id > 0 && id < W_SOCKS ? w_socks[id] : 0;
+    w_sock *s = w_socks[i].s;
+    if (s && (w_socks[i].life != id / W_SOCKS || s->dropped)) s = 0;
+    if (s) s->users++;
     pthread_mutex_unlock(&w_lock);
     return s;
 }
-static void w_drop(int64_t id) {
+static void w_put(int64_t id, w_sock *s) {
     pthread_mutex_lock(&w_lock);
-    w_sock *s = id > 0 && id < W_SOCKS ? w_socks[id] : 0;
-    if (s) w_socks[id] = 0;
+    int last = !--s->users && s->dropped;
+    if (last) w_socks[id % W_SOCKS].s = 0;
     pthread_mutex_unlock(&w_lock);
-    if (!s) return;
+    if (!last) return;
     w_io_close(&s->io, 1);
     pthread_mutex_destroy(&s->send_lock);
+    pthread_mutex_destroy(&s->receive_lock);
     free(s->buf);
     free(s);
 }
+// Ends the socket, which this call has from w_get: other calls that wait for it wake up.
+static void w_drop(w_sock *s) {
+    pthread_mutex_lock(&w_lock);
+    s->dropped = 1;
+    if (s->users > 1) shutdown(s->io.fd, 2); // SHUT_RDWR, SD_BOTH
+    pthread_mutex_unlock(&w_lock);
+}
+static int w_closed(w_sock *s) { return __atomic_load_n(&s->closed, __ATOMIC_RELAXED); }
+static void w_set_closed(w_sock *s) { __atomic_store_n(&s->closed, 1, __ATOMIC_RELAXED); }
 
 // Makes sure that s->buf holds n bytes. 0 when the connection ended first.
 static int w_fill(w_sock *s, size_t n) {
@@ -468,14 +486,13 @@ static void *w_msg(const void *data, size_t n, const char *error) {
     return m;
 }
 // The next message, text or binary; error "closed" when the other side closed it.
-void *fdg_websocket_receive(int64_t id) {
-    w_sock *s = w_get(id);
-    if (!s || s->closed) return w_msg(0, 0, "closed");
+static void *w_receive(w_sock *s) {
+    if (w_closed(s)) return w_msg(0, 0, "closed");
     unsigned char *msg = 0;
     size_t len = 0;
     int started = 0;
     for (;;) {
-        if (!w_fill(s, 2)) { s->closed = 1; free(msg); return w_msg(0, 0, "closed"); }
+        if (!w_fill(s, 2)) { w_set_closed(s); free(msg); return w_msg(0, 0, "closed"); }
         int fin = s->buf[0] & 0x80, op = s->buf[0] & 15, masked = s->buf[1] & 0x80;
         uint64_t n = s->buf[1] & 127;
         size_t head = 2;
@@ -484,7 +501,7 @@ void *fdg_websocket_receive(int64_t id) {
         if (s->buf[0] & 0x70 || masked != (s->client ? 0 : 0x80) || n > W_MAX_MESSAGE || len + n > W_MAX_MESSAGE ||
             (op >= 8 && (n > 125 || !fin))) {
             w_frame(s, 8, (const unsigned char *)"\x03\xea", 2); // 1002: protocol error
-            s->closed = 1;
+            w_set_closed(s);
             free(msg);
             return w_msg(0, 0, "protocol error");
         }
@@ -496,13 +513,13 @@ void *fdg_websocket_receive(int64_t id) {
         if (op == 10) { w_used(s, head + mk + (size_t)n); continue; }
         if (op == 8) {
             w_frame(s, 8, p, n >= 2 ? 2 : 0); // answer the close with its code
-            s->closed = 1;
+            w_set_closed(s);
             free(msg);
             return w_msg(0, 0, "closed");
         }
         if ((op == 0) != started || (op != 0 && op != 1 && op != 2)) {
             w_frame(s, 8, (const unsigned char *)"\x03\xea", 2);
-            s->closed = 1;
+            w_set_closed(s);
             free(msg);
             return w_msg(0, 0, "protocol error");
         }
@@ -519,20 +536,32 @@ void *fdg_websocket_receive(int64_t id) {
             return r;
         }
     }
-    s->closed = 1;
+    w_set_closed(s);
     free(msg);
     return w_msg(0, 0, "closed");
+}
+void *fdg_websocket_receive(int64_t id) {
+    w_sock *s = w_get(id);
+    if (!s) return w_msg(0, 0, "closed");
+    pthread_mutex_lock(&s->receive_lock);
+    void *m = w_receive(s);
+    pthread_mutex_unlock(&s->receive_lock);
+    w_put(id, s);
+    return m;
 }
 // Sends a text (binary 0) or binary message. "" or why not.
 const char *fdg_websocket_send(int64_t id, const unsigned char *p, int32_t n, _Bool binary) {
     w_sock *s = w_get(id);
-    if (!s || s->closed) return "closed";
-    return w_frame(s, binary ? 2 : 1, p, (size_t)n) ? "" : "closed";
+    if (!s) return "closed";
+    int ok = !w_closed(s) && w_frame(s, binary ? 2 : 1, p, (size_t)n);
+    w_put(id, s);
+    return ok ? "" : "closed";
 }
 void fdg_websocket_close(int64_t id) {
     w_sock *s = w_get(id);
-    if (s && !s->closed) { w_frame(s, 8, (const unsigned char *)"\x03\xe8", 2); s->closed = 1; }
-    if (s && s->client) {
+    if (!s) return;
+    if (!w_closed(s)) { w_frame(s, 8, (const unsigned char *)"\x03\xe8", 2); w_set_closed(s); }
+    if (s->client) {
         // wait a moment for the server's close, so that it does not see a reset
         nc_timeout(s->io.fd, SO_RCVTIMEO, 1000);
         if (!s->io.ssl) shutdown(s->io.fd, SHUT_WR);
@@ -540,9 +569,16 @@ void fdg_websocket_close(int64_t id) {
         int64_t end = w_ms() + 1000;
         while (w_ms() < end && w_recv(&s->io, b, sizeof b, 1000) > 0) {}
     }
-    w_drop(id);
+    w_drop(s);
+    w_put(id, s);
 }
-_Bool fdg_websocket_is_open(int64_t id) { w_sock *s = w_get(id); return s && !s->closed; }
+_Bool fdg_websocket_is_open(int64_t id) {
+    w_sock *s = w_get(id);
+    if (!s) return 0;
+    _Bool open = !w_closed(s);
+    w_put(id, s);
+    return open;
+}
 
 // Reads an HTTP head (up to the empty line) from fd into b. Its length, or 0.
 static size_t w_head(w_io *io, char *b, size_t cap, size_t *got, int timeout_ms) {
@@ -638,13 +674,14 @@ static void *w_serve_one(void *u) {
     const char *err = tn_guarded(w_call_handler, &call);
     if (err) fprintf(stderr, "{\"ok\":false,\"runtime_error\":%s,\"websocket\":true}\n", err);
     tn_release(mark);
-    if (!s->closed) { w_frame(s, 8, (const unsigned char *)(err ? "\x03\xf3" : "\x03\xe8"), 2); s->closed = 1; } // 1011 or 1000
+    if (!w_closed(s)) { w_frame(s, 8, (const unsigned char *)(err ? "\x03\xf3" : "\x03\xe8"), 2); w_set_closed(s); } // 1011 or 1000
     if (!s->io.ssl) shutdown(s->io.fd, SHUT_WR);
     nc_timeout(s->io.fd, SO_RCVTIMEO, 1000);
     char b[256];
     int64_t end = w_ms() + 1000;
     while (w_ms() < end && w_recv(&s->io, b, sizeof b, 1000) > 0) {}
-    w_drop(id);
+    w_drop(s);
+    w_put(id, s);
     return 0;
 }
 static void *w_connection(void *u) {
@@ -861,5 +898,6 @@ void *fdg_websocket_connect(const char *url, int32_t timeout_ms) {
         s->buf = malloc(got - hl);
         if (s->buf) { memcpy(s->buf, head + hl, got - hl); s->n = s->cap = got - hl; }
     }
+    w_put(id, s);
     return w_conn_result(id, "");
 }
