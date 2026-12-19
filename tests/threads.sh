@@ -16,7 +16,7 @@ fail() { echo "FAIL $*"; bad=1; }
 limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; st=$?; [ $st = 142 ] && st=124; return $st; }
 
 fill=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *) command -v clang >/dev/null && fill=1 ;; esac
-[ -n "$fill" ] || echo "SKIP threads with filled malloc: no clang, or Windows"
+[ -n "$fill" ] || case "$(uname -s)" in MINGW* | MSYS*) echo "SKIP threads with filled malloc: built with clang; the C of Windows is for MinGW gcc" ;; *) echo "SKIP threads with filled malloc: no clang" ;; esac
 cat >"$dir/fill.h" <<'END'
 #define _GNU_SOURCE
 #include <stdlib.h>
