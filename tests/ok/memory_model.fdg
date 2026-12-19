@@ -172,3 +172,7 @@ test "a lock sees the whole block before it" {
 test "wait and receive see what the task did" {
 	assert late(300)==0
 }
+
+fn main() {
+	print("done")
+}
