@@ -33,7 +33,10 @@ Decisions since the last update (the owner, 19 Dec):
   it is: no rule that it must declare failure.
 - The agent skill (PR 1) is in main.
 
-Corrections: AIVERSE shader coverage is about 847 of 1,040 blocks, not all of them. Missing: automatic mip level,
+Corrections: AIVERSE's shaders, counted on 19 Dec: 1,039 blocks; 1,027 use only features Fledge has, by a text search and
+not by compiling them; 17 are ported (2 in part), compile and validate as MSL, SPIR-V and WGSL, none is compared with its
+original yet. 7 blocks need texture tables, 5 are left out by the owner. A random sample of 60 ports is being made.
+The older list of gaps (18 Dec, about 847 of 1,040): Missing: automatic mip level,
 arrays in uniform and storage structs, fragment depth, gradients and bias, texture tables, pointers in buffers, GPU-encoded
 draws. They are being added (claude/shaders-aiverse). Published GPU times and token counts of the real shaders come from
 older ports and are being measured again.
