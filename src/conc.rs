@@ -52,6 +52,9 @@ pub fn lower(p: &mut Prog) {
         }
         p.funcs[i].body = body;
     }
+    for f in &mut p.funcs {
+        moves(f);
+    }
     // handles are addresses for the backends
     let many = p.funcs.len() >= 1000;
     crate::modules::parallel(p.funcs.chunks_mut(64).collect(), many, |part| {
@@ -100,6 +103,11 @@ fn conc(o: i128, args: Vec<Expr>, sp: Span, ty: Ty) -> Expr {
     let mut a = vec![int(o, sp)];
     a.extend(args);
     ex(EK::Call("conc".into(), sp, a, Callee::Builtin(B::Conc)), sp, ty)
+}
+/// an int of a long that fits
+fn narrow(e: Expr) -> Expr {
+    let sp = e.sp;
+    ex(EK::Call("int".into(), sp, vec![e], Callee::Builtin(B::Int)), sp, Ty::Int)
 }
 fn long(e: Expr) -> Expr {
     if e.ty == Ty::Long {
@@ -314,6 +322,15 @@ impl Low<'_> {
             return self.matching(m);
         }
         kids(e).into_iter().for_each(|x| self.expr(x));
+        // len of atomics or of a ring
+        if let EK::Call(_, _, a, Callee::Builtin(B::Len)) = &mut e.k {
+            if let Ty::Handle(k, _) = a[0].ty {
+                let sp = e.sp;
+                let h = a.pop().unwrap();
+                *e = narrow(conc(op::LEN, vec![h, int(k as i128, sp)], sp, Ty::Long));
+            }
+            return;
+        }
         let EK::Call(_, _, a, Callee::Builtin(B::Conc)) = &mut e.k else { return };
         let EK::Int(o) = a[0].k else { unreachable!() };
         let (sp, line) = (e.sp, int(e.sp.line as i128, e.sp));
@@ -363,8 +380,105 @@ impl Low<'_> {
                 let one = ex(EK::Array(vec![x]), sp, Ty::Arr(Box::new(t.clone())));
                 conc(o, vec![one, text(Desc::of(self.p, &t), sp)], sp, e.ty.clone())
             }
+            op::FREEZE => {
+                let t = e.ty.clone();
+                let arr = Ty::Arr(Box::new(t.clone()));
+                let one = ex(EK::Array(vec![a.pop().unwrap()]), sp, arr.clone());
+                item(conc(o, vec![one, text(Desc::of(self.p, &t), sp)], sp, arr), &t)
+            }
+            op::ATOMICS_NEW => {
+                a.push(line);
+                conc(o, a, sp, e.ty.clone())
+            }
+            op::ATOMICS_ADD | op::ATOMICS_GET | op::ATOMICS_SET | op::ATOMICS_CAS => {
+                // the index in the low 32 bits, the line above them
+                let i = a.remove(1);
+                let low = ex(EK::Bin(Op::BitAnd, Box::new(long(i)), Box::new(ex(EK::Int(0xFFFF_FFFF), sp, Ty::Long))), sp, Ty::Long);
+                let at = ex(EK::Bin(Op::BitOr, Box::new(low), Box::new(ex(EK::Int((sp.line as i128) << 32), sp, Ty::Long))), sp, Ty::Long);
+                a.insert(1, at);
+                conc(o, a, sp, e.ty.clone())
+            }
+            op::RING_NEW => {
+                let t = inner(&e.ty);
+                // the bytes of an item in place, or (the interpreter) in a box of its own
+                conc(o, vec![a.pop().unwrap(), text(Desc::of(self.p, &t), sp), line], sp, e.ty.clone())
+            }
+            op::RING_PUSH => {
+                let t = inner(&a[0].ty);
+                let x = a.pop().unwrap();
+                let one = ex(EK::Array(vec![x]), sp, Ty::Arr(Box::new(t)));
+                conc(o, vec![a.pop().unwrap(), one], sp, Ty::Bool)
+            }
+            op::RING_POP => {
+                let Ty::Enum(w, 0) = e.ty else { unreachable!() };
+                let v0 = &self.p.enums[w].variants[0];
+                let desc = Desc::both(self.p, |d| {
+                    let some = if d.heap { &v0.at } else { &v0.vat };
+                    format!("o {} {} 0", some.size, some.off[0])
+                });
+                conc(o, vec![a.pop().unwrap(), text(desc, sp)], sp, e.ty.clone())
+            }
+            op::RING_READ | op::RING_WRITE => narrow(conc(o, a, sp, Ty::Long)),
+            op::JOB => self.job(a, sp),
+            op::RUN => {
+                a.push(line);
+                conc(o, a, sp, Ty::Void)
+            }
             _ => conc(o, a, sp, e.ty.clone()),
         };
+    }
+
+    /// `job(g, f, after)`: the closure of f and a text for the runtime, "line keeps offsets...;descriptor" (see
+    /// tn_job_add in src/runtime.c). check::conc::jobs added the locals that f may change and whether it grows them.
+    fn job(&mut self, mut a: Vec<Expr>, sp: Span) -> Expr {
+        let info = match a.last() {
+            Some(Expr { k: EK::Str(s), .. }) if a.len() == 4 => {
+                let s = s.clone();
+                a.pop();
+                s
+            }
+            _ => "-1:1".into(),
+        };
+        let after = if a.len() == 3 { a.pop().unwrap() } else { ex(EK::Int(0), sp, Ty::Long) };
+        let cl = a.pop().unwrap();
+        let g = a.pop().unwrap();
+        let (env, caps) = match &cl.k {
+            EK::Closure(f, caps) => (self.p.funcs[*f].env.clone(), caps.clone()),
+            _ => (Layout::new(&[], 8), vec![]),
+        };
+        let tys: Vec<Ty> = caps.iter().map(|c| c.ty.clone()).collect();
+        let desc = Desc::both(self.p, |d| {
+            d.ents.push(String::new());
+            let f = d.env(env.size, &tys, &env.off);
+            d.ents[0] = format!("r {f}");
+            d.ents.join("|")
+        });
+        // data that can only hold plain values gets no memory of the job from stores into it; the interpreter keeps
+        // value structs on the heap
+        let p = &*self.p;
+        let flat = |t: &Ty, heap: bool| matches!(t, Ty::Arr(x) if bits(x) || !heap && p.is_value(x));
+        let (mut kc, mut ki) = (false, false);
+        let mut offs: Vec<String> = vec![];
+        for w in info.split_whitespace() {
+            let (id, grows) = w.split_once(':').unwrap_or((w, "1"));
+            let (id, grows) = (id.parse::<i64>().unwrap_or(-1), grows == "1");
+            let at = caps.iter().position(|c| matches!(c.k, EK::Var(_, v) if v as i64 == id));
+            match at {
+                Some(k) => {
+                    offs.push(env.off[k].to_string());
+                    kc |= grows || !flat(&tys[k], false);
+                    ki |= grows || !flat(&tys[k], true);
+                }
+                None => {
+                    offs.push("-1".into());
+                    kc = true;
+                    ki = true;
+                }
+            }
+        }
+        let keeps = kc as u8 | (ki as u8) << 1;
+        let t = format!("{} {keeps} {};{desc}", sp.line, offs.join(" "));
+        narrow(conc(op::JOB, vec![g, cl, text(t, sp), after], sp, Ty::Long))
     }
 
     /// `spawn f(x, y)`: a function of the closure and an array for the result, which calls f with the values
@@ -544,8 +658,36 @@ impl Low<'_> {
             let slot = ex(EK::Index(Box::new(var(acc, &at, sp)), Box::new(int(k as i128, sp))), sp, st.clone());
             part.push(stmt(SK::Assign(slot, None, var(*r, &st, sp)), sp));
         }
+        // slots into arrays that other names of the body may share (check::conc::shared_slots): one thread when
+        // they are the same
+        let mut slot_arrs: Vec<usize> = vec![];
+        let mut used: Vec<usize> = vec![];
+        each_stmt(&part, &mut |s| {
+            if let SK::Assign(Expr { k: EK::Index(a, _), .. }, _, _) = &s.k {
+                if let EK::Var(_, v) = a.k {
+                    if !decl.contains(&v) && !slot_arrs.contains(&v) {
+                        slot_arrs.push(v);
+                    }
+                }
+            }
+        });
+        each_expr(&part, &mut |e| {
+            if let EK::Var(_, v) = e.k {
+                if !decl.contains(&v) && !used.contains(&v) {
+                    used.push(v);
+                }
+            }
+        });
+        let mut flags = int(sums.len() as i128 | (keeps as i128) << 8, sp);
+        for &o in &slot_arrs {
+            let t = self.ty(o);
+            for &u in used.iter().filter(|u| **u != o && self.ty(**u) == t) {
+                let same = conc(op::SAME, vec![var(o, &t, sp), var(u, &t, sp)], sp, Ty::Long);
+                let bit = ex(EK::Bin(Op::Mul, Box::new(same), Box::new(ex(EK::Int(512), sp, Ty::Long))), sp, Ty::Long);
+                flags = ex(EK::Bin(Op::Add, Box::new(long(flags)), Box::new(bit)), sp, Ty::Long);
+            }
+        }
         let cl = self.outline(part, &[lo, hi, acc], "parallel for");
-        let flags = int(sums.len() as i128 | (keeps as i128) << 8, sp);
         let call = conc(op::PAR_FOR, vec![from, to, cl, flags], sp, if sums.is_empty() { Ty::Void } else { at.clone() });
         if sums.is_empty() {
             out.push(stmt(SK::Expr(call), sp));
@@ -923,6 +1065,73 @@ fn each_stmt(b: &[Stmt], f: &mut dyn FnMut(&Stmt)) {
             SK::Let(.., e, _) | SK::Assign(_, _, e) | SK::Expr(e) | SK::Return(Some(e)) => {
                 if let EK::Match(m) = &e.k {
                     m.arms.iter().for_each(|a| each_stmt(&a.body, f));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `send(c, x)` of an array x that was made in this block, only had items read or written, was measured or pushed
+/// to, and is not used after the send: nothing else can see x any more, so the runtime may give its data to the
+/// receiver instead of copying it (SEND_MOVE). Sends in other places copy.
+fn moves(f: &mut Func) {
+    let mut sends: Vec<(usize, *const Stmt)> = vec![];
+    find_moves(&f.body, f, &mut sends);
+    if sends.is_empty() {
+        return;
+    }
+    let mut body = std::mem::take(&mut f.body);
+    fn mark(b: &mut [Stmt], sends: &[(usize, *const Stmt)]) {
+        for s in b.iter_mut() {
+            if sends.iter().any(|x| std::ptr::eq(x.1, s)) {
+                if let SK::Expr(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Conc)), .. }) = &mut s.k {
+                    a[0].k = EK::Int(op::SEND_MOVE);
+                }
+            }
+            match &mut s.k {
+                SK::If(_, x, y) => {
+                    mark(x, sends);
+                    mark(y, sends);
+                }
+                SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => mark(x, sends),
+                SK::Match(m) => m.arms.iter_mut().for_each(|a| mark(&mut a.body, sends)),
+                _ => {}
+            }
+        }
+    }
+    mark(&mut body, &sends);
+    f.body = body;
+}
+fn find_moves(b: &[Stmt], f: &Func, out: &mut Vec<(usize, *const Stmt)>) {
+    for (j, s) in b.iter().enumerate() {
+        match &s.k {
+            SK::If(_, x, y) => {
+                find_moves(x, f, out);
+                find_moves(y, f, out);
+            }
+            SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => find_moves(x, f, out),
+            SK::Match(m) => m.arms.iter().for_each(|a| find_moves(&a.body, f, out)),
+            SK::Expr(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Conc)), .. }) if matches!(a[0].k, EK::Int(op::SEND)) => {
+                let EK::Array(v) = &a[2].k else { continue };
+                let [Expr { k: EK::Var(_, x), .. }] = &v[..] else { continue };
+                let x = *x;
+                if x < f.nparams || !matches!(f.locals.get(x), Some(Ty::Arr(_))) {
+                    continue;
+                }
+                let Some(i) = b[..j].iter().position(|s| matches!(&s.k, SK::Let(.., e, id) if *id == x && crate::fast::fresh(e) && !matches!(e.k, EK::Call(_, _, _, Callee::Builtin(B::Conc))))) else { continue };
+                // every use of x in the function, and the safe ones between the let and the send
+                let (mut all, mut safe) = (0, 0);
+                each_expr(&f.body, &mut |e| all += matches!(e.k, EK::Var(_, v) if v == x) as usize);
+                let mut assigned = false;
+                each_stmt(&f.body, &mut |s| assigned |= matches!(&s.k, SK::Assign(Expr { k: EK::Var(_, v), .. }, ..) if *v == x));
+                each_expr(&b[i + 1..j], &mut |e| match &e.k {
+                    EK::Index(a, _) if matches!(a.k, EK::Var(_, v) if v == x) => safe += 1,
+                    EK::Call(_, _, a, Callee::Builtin(B::Len | B::Push)) if matches!(a[0].k, EK::Var(_, v) if v == x) => safe += 1,
+                    _ => {}
+                });
+                if !assigned && all == safe + 1 {
+                    out.push((x, s as *const Stmt));
                 }
             }
             _ => {}

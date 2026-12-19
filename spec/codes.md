@@ -1105,6 +1105,58 @@ fn main() {
 
 fledge fix: no
 
+## FDG1029 a frozen value was changed
+
+A value made by `freeze` is read-only; a store or `push` into it stops the program. Change a copy.
+
+```wrong
+fn main() {
+	let xs = freeze([1, 2, 3])
+	xs[0] = 5
+	print(xs[0])
+}
+```
+
+```right
+fn main() {
+	let xs = freeze([1, 2, 3])
+	let c = copy(xs)
+	c[0] = 5
+	print(c[0])
+}
+```
+
+fledge fix: no
+
+## FDG1030 a job graph used wrongly
+
+`job(g, f, after)` names a job not added before it, or the graph is running.
+
+```wrong
+fn hi() {
+	print("hi")
+}
+fn main() {
+	let g = graph()
+	job(g, hi, [3])
+	run(g)
+}
+```
+
+```right
+fn hi() {
+	print("hi")
+}
+fn main() {
+	let g = graph()
+	let a = job(g, hi)
+	job(g, hi, [a])
+	run(g)
+}
+```
+
+fledge fix: no
+
 ## FDG1031 a library result used after it expired
 
 A str, array or function value from a library call lives until the call after next on that thread. A debug library (`fledge build --lib`) stops a call that gets an older one. Copy it, or call `X_keep()`.

@@ -64,17 +64,48 @@ pub mod op {
     pub const UNLOCK: i128 = 18;
     /// whether `parallel { }` runs as plain code here, being nested deeper than the runtime splits
     pub const DEEP: i128 = 19;
+    /// freeze(x): a deep copy in read-only memory, which threads share without copies
+    pub const FREEZE: i128 = 20;
+    /// atomics(n) and the operations on item i of it (the atomic_ names with an index)
+    pub const ATOMICS_NEW: i128 = 21;
+    pub const ATOMICS_ADD: i128 = 22;
+    pub const ATOMICS_GET: i128 = 23;
+    pub const ATOMICS_SET: i128 = 24;
+    pub const ATOMICS_CAS: i128 = 25;
+    /// len of atomics or of a ring
+    pub const LEN: i128 = 26;
+    pub const RING_NEW: i128 = 27;
+    pub const RING_PUSH: i128 = 28;
+    pub const RING_POP: i128 = 29;
+    pub const RING_READ: i128 = 30;
+    pub const RING_WRITE: i128 = 31;
+    pub const GRAPH_NEW: i128 = 32;
+    pub const JOB: i128 = 33;
+    pub const RUN: i128 = 34;
+    /// send of a value that the sender does not use any more: arrays of plain items give their data (src/conc.rs)
+    pub const SEND_MOVE: i128 = 35;
+    /// two arrays with the same data (slots of `parallel for` into arrays that are not fresh)
+    pub const SAME: i128 = 36;
     /// built-ins of the program, by name, and how many arguments they take
     pub const NAMES: &[(&str, i128, usize)] = &[
         ("wait", WAIT, 1), ("channel", CHAN_NEW, 1), ("send", SEND, 2), ("receive", RECV, 1), ("close", CLOSE, 1),
         ("atomic", ATOMIC_NEW, 1), ("atomic_add", ATOMIC_ADD, 2), ("atomic_get", ATOMIC_GET, 1), ("atomic_set", ATOMIC_SET, 2),
         ("atomic_cas", ATOMIC_CAS, 3), ("mutex", MUTEX_NEW, 1),
+        ("freeze", FREEZE, 1), ("atomics", ATOMICS_NEW, 1), ("ring", RING_NEW, 1), ("ring_push", RING_PUSH, 2),
+        ("ring_pop", RING_POP, 1), ("ring_read", RING_READ, 2), ("ring_write", RING_WRITE, 2), ("graph", GRAPH_NEW, 0),
+        ("job", JOB, 2), ("run", RUN, 1),
     ];
 }
 pub const TASK: u8 = 0;
 pub const CHAN: u8 = 1;
 pub const MUTEX: u8 = 2;
 pub const ATOMIC: u8 = 3;
+/// atomics: an array of atomic longs
+pub const ATOMICS: u8 = 4;
+/// ring[T]: a fixed queue of plain values that never allocates or locks
+pub const RING: u8 = 5;
+/// graph: jobs that run together, each after those it depends on
+pub const GRAPH: u8 = 6;
 
 /// Constraints of type parameters, see spec/generics.md: name, bits it gives, the types that have it.
 pub const EQ: u8 = 1;

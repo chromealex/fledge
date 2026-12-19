@@ -1,0 +1,46 @@
+// A frame of an ECS: 64 systems over 100k entities, 16 components of f64 each. System s changes component s%16
+// and reads two others; systems that touch the same component run in the order added, the others at the same
+// time, and each splits its entities with `parallel for`. 200 frames; prints a checksum.
+fn system(w: [f64], a: [f64], b: [f64], k: f64) {
+	parallel for i in 0..len(w) {
+		w[i] = w[i]*0.99 + a[i]*0.01*k - b[i]*0.005 + 0.001
+	}
+}
+
+fn main() {
+	let n = 100000
+	let comps: [[f64]] = []
+	for c in 0..16 {
+		let xs = array(n, 0.0)
+		for i in 0..n {
+			xs[i] = f64((i*(c + 1))%1000)/1000.0
+		}
+		push(comps, xs)
+	}
+	let g = graph()
+	for s in 0..64 {
+		var a = (s*7 + 3)%16
+		var b = (s*5 + 11)%16
+		if a == s%16 {
+			a = (a + 1)%16
+		}
+		if b == s%16 {
+			b = (b + 2)%16
+		}
+		let w = comps[s%16]
+		let ca = comps[a]
+		let cb = comps[b]
+		let k = 1.0 + f64(s)/64.0
+		job(g, () => system(w, ca, cb, k))
+	}
+	for frame in 0..200 {
+		run(g)
+	}
+	var total = 0.0
+	for c in comps {
+		for x in c {
+			total += x
+		}
+	}
+	print(int(total*1000.0))
+}

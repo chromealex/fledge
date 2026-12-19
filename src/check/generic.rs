@@ -338,7 +338,7 @@ impl<'a> Checker<'a> {
         let tys: Vec<Ty> = args.iter().map(|t| self.stored(t)).collect();
         if let Some(k) = handle_kind(n).filter(|_| !self.gstructs.contains_key(n)) {
             // task[T], chan[T], mutex[T]: spec/concurrency.md
-            if tys.len() != 1 || k == ATOMIC {
+            if tys.len() != 1 || matches!(k, ATOMIC | ATOMICS | GRAPH) {
                 self.err("FDG0016", sp, format!("`{n}` takes one type: {n}[int]"));
                 return Ty::Err;
             }

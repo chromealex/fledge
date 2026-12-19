@@ -1,0 +1,6 @@
+// expect FDG0012 "cannot be frozen"
+fn main() {
+	let fs: [fn(int) -> int] = [x => x+1]
+	let g = freeze(fs)
+	print(len(g))
+}
