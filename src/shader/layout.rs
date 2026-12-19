@@ -51,7 +51,7 @@ pub fn buffer_structs(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, low
         for x in &e.params {
             match (&x.kind, &x.g) {
                 (emit::PKind::Uniform, G::St(n)) => add(n, structs, &mut out),
-                (emit::PKind::Storage, G::Buf(t)) => {
+                (emit::PKind::Storage | emit::PKind::UniformArr(_), G::Buf(t)) => {
                     if let G::St(n) = &**t {
                         add(n, structs, &mut out)
                     }
@@ -75,8 +75,15 @@ fn pads(bytes: u32, first: u32) -> Vec<String> {
 pub fn check(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Diag> {
     let mut errs = vec![];
     let used = buffer_structs(p, structs, false);
-    // a struct inside another one: std140 rounds its size up to 16
-    let inner: HashSet<&String> = used.iter().flat_map(|n| structs[n].iter()).filter_map(|f| if let G::St(m) = &f.1 { Some(m) } else { None }).collect();
+    // a struct inside another one, or an item of a uniform array: std140 rounds its size up to 16
+    let mut inner: HashSet<String> = used.iter().flat_map(|n| structs[n].iter()).filter_map(|f| if let G::St(m) = &f.1 { Some(m.clone()) } else { None }).collect();
+    for x in emit::entries(p, structs, false).into_iter().flatten().flat_map(|e| e.params) {
+        if let (emit::PKind::UniformArr(_), G::Buf(t)) = (&x.kind, &x.g) {
+            if let G::St(m) = &**t {
+                inner.insert(m.clone());
+            }
+        }
+    }
     for s in p.structs.iter().filter(|s| used.contains(&s.name)) {
         let mut off: u32 = 0;
         let mut biggest = if inner.contains(&s.name) { 16 } else { 4 };

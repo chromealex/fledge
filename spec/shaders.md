@@ -75,7 +75,7 @@ Also for int and u32: `abs sign min max clamp`. A scalar argument is spread over
 Matrices: `transpose determinant`. `select(if_false, if_true, cond)`. Conversions: `int(x)`, `float(x)`, `u32(x)`.
 On the GPU `pow(x, y)` with x below 0 is undefined, as in WGSL (MSL uses `powr`).
 
-Textures: `sample(t, s, uv)` (level 0, uv from 0 to 1; `sample(t, s, uv, ivec2(dx, dy))` moves uv by a constant
+Textures: `sample(t, s, uv)` (uv from 0 to 1; the mip level: see below; `sample(t, s, uv, ivec2(dx, dy))` moves uv by a constant
 offset in texels, literals from -8 to 7), `load(t, ivec2)` (a pixel; outside is undefined on the GPU,
 the edge pixel on the CPU), `store(img, ivec2, vec4)`, `size(t)` as an ivec2. `sample_level(t, s, uv, level)` reads a
 mip level (a float; between two levels it mixes them); `sample(cube, s, dir)` and `sample_level(cube, s, dir, level)`
@@ -83,8 +83,20 @@ read a texturecube in the direction `dir`. `gather(t, s, uv, c)` gives lane `c` 
 linear sample at uv would mix, in the order of WGSL's textureGather. On the CPU,
 `texture2d(w, h, rgba)` makes a texture from 4 floats per pixel, row by row, `texturecube(size, levels, rgba)` a cube
 (for each level the faces +x, -x, +y, -y, +z, -z), `image2d(w, h)` an image of zeros, `sampler(true)` a linear and
-`sampler(false)` a nearest sampler; they clamp to the edge, `sampler(linear, true)` repeats the texture. A texture2d of the CPU has one level, and the CPU does not
+`sampler(false)` a nearest sampler; they clamp to the edge, `sampler(linear, true)` repeats the texture.
+`texture2d(w, h, levels, rgba)` has mip levels, one after the other, each half the size (EXPERIMENTAL). The CPU does not
 filter across the edges of the faces of a cube; the GPU does, and weighs pixels and levels with fewer bits.
+
+Mip levels (EXPERIMENTAL). In a fragment shader, and the functions it calls, `sample` takes the level from how far uv moves to
+the neighbouring pixels, as `texture()` in GLSL, `.Sample` in HLSL and `.sample` in Metal do. In the other stages, which
+have no neighbours, it reads level 0; on the CPU too. `sample_level` gives the level in any stage;
+`sample_grad(t, s, uv, dx, dy)` takes it from the gradients dx and dy of uv, in any stage (not for cubes);
+`sample_bias(t, s, uv, b)` adds b to the automatic level, in a fragment shader only. With a texture2d_array the layer comes after
+uv. `sample_compare` and `gather` read level 0.
+
+Every pixel of a 2 x 2 block must reach `sample`, `sample_bias`, `dpdx`, `dpdy` and `fwidth`: in an `if` or a loop that depends on
+the pixel, or after an early `return` that does, they are an error (FDG0013), by the uniformity rule of WGSL, on all targets.
+Take the sample or the derivative before it, or use `sample_level` or `sample_grad`. A condition on a uniform is fine.
 
 More textures: `sample(arr, s, uv, layer)`, `sample_level(arr, s, uv, layer, level)`, `load(arr, ivec2, layer)`,
 `layers(arr)` for a texture2d_array (layer an int; on the CPU it clamps); `sample(t3, s, uvw)`, `load(t3, ivec3)`,
@@ -146,12 +158,19 @@ The names are those of WGSL. Parameters, in this order of binding:
 - A struct whose fields all have `@location` or `@builtin`: the input of a fragment shader, which the vertex shader returns.
 - `[T]`: a storage buffer; read-only on the GPU if the entry point never writes to it. Only entry points take arrays.
 - textures, images and samplers; `@format(f)` before an image2d gives its storage format.
+- `@uniform(n) lights: [Light]`: a uniform buffer of exactly n items, read-only (EXPERIMENTAL). An item is a multiple of 16
+  bytes: vec4, ivec4, uvec4, mat3, mat4, or a struct, whose error adds the padding (FDG0014). At most 65536 bytes; WebGL2
+  and Vulkan promise only 16384. On the CPU the call stops if the array does not have n items.
 - Anything else: a uniform buffer (a struct, vector, matrix or number).
+
+An index outside a buffer, a uniform array or a `@workgroup` array stops the program on the CPU and is undefined on the GPU:
+Fledge adds no clamping on any target (a browser clamps the WGSL itself).
 
 Bindings follow the parameter order: in WGSL, SPIR-V and HLSL every resource counts (`@group(0) @binding(i)`,
 descriptor set 0); in Metal buffers, textures and samplers count apart (`[[buffer(i)]]`, `[[texture(i)]]`, `[[sampler(i)]]`).
 A vertex shader returns a vec4, the position, or a struct with `@builtin(position) pos: vec4` and `@location(n)`
-fields; a fragment shader a vec4 (color 0) or a struct of `@location(n)` fields. A compute shader returns nothing.
+fields; a fragment shader a vec4 (color 0) or a struct of `@location(n)` fields, and maybe `@builtin(frag_depth) depth: float`,
+the depth from 0 to 1 that the depth test uses (EXPERIMENTAL). A compute shader returns nothing.
 
 ```
 struct VOut {

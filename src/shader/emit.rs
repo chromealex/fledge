@@ -26,6 +26,8 @@ pub enum PKind {
     Sampler,
     /// `@workgroup(n) name: [T]`: n items shared by the invocations of a workgroup
     Workgroup(u32),
+    /// `@uniform(n)`: a uniform buffer of n items
+    UniformArr(u32),
     /// an acceleration structure of ray tracing (a buffer in Metal)
     Accel,
     /// `@vertices(n) name: [V]` and `@triangles(n) name: [uvec3]`: the outputs of a mesh shader, at most n
@@ -91,7 +93,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             "location" | "builtin" => a.args.len() == 1 && (fields.contains(&(a.on.s, a.on.e)) || entry_params.contains(&(a.on.s, a.on.e))),
             "export" => true, // src/export.rs checks it
             "c" => a.args.is_empty() && (p.structs.iter().any(|s| s.sp == a.on) || p.gstructs.iter().any(|s| s.1.sp == a.on)),
-            "workgroup" => entry_params.contains(&(a.on.s, a.on.e)),
+            "workgroup" | "uniform" => entry_params.contains(&(a.on.s, a.on.e)),
             "format" => entry_params.contains(&(a.on.s, a.on.e)) && a.args.len() == 1 && lower::FORMATS.iter().any(|f| f.0 == a.args[0]),
             _ => false,
         };
@@ -103,8 +105,9 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                 "location" | "builtin" => format!("@{}(...) stands before a field of a struct or a parameter of an entry point", a.name),
                 "c" => "@c stands before a struct, without arguments: @c struct Name { ... }".into(),
                 "workgroup" => "@workgroup(n) stands before an array parameter of a compute shader: @workgroup(256) tile: [float]".into(),
+                "uniform" => UNIFORM_USE.into(),
                 "format" => format!("@format(f) stands before an image2d parameter of an entry point; f is one of {}", lower::FORMATS.iter().map(|f| f.0).collect::<Vec<_>>().join(", ")),
-                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @mesh(x, y, z), @location(n), @builtin(name), @workgroup(n), @format(f), @vertices(n), @triangles(n), @export and @c"),
+                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @mesh(x, y, z), @location(n), @builtin(name), @workgroup(n), @uniform(n), @format(f), @vertices(n), @triangles(n), @export and @c"),
             };
             out.push(Err(Diag::new("FDG0015", a.sp, m)));
         }
@@ -169,6 +172,29 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                         }
                         _ => {
                             bad = Some(e15(a.sp, "a mesh shader (@mesh) writes @vertices(n) verts: [V], V a struct with @builtin(position) pos: vec4 and @location fields, and @triangles(n) tris: [uvec3]; n from 1 to 256".into()));
+                            break;
+                        }
+                    }
+                }
+                _ if attrs_on(p, *sp).any(|a| a.name == "uniform") => {
+                    let a = attrs_on(p, *sp).find(|a| a.name == "uniform").unwrap();
+                    match (uniform_len(a), &g) {
+                        (Some(n), G::Buf(el)) if io_attr(p, *sp).is_none() && shared.is_none() => {
+                            // std140 and WGSL: the items of an array in a uniform buffer start at multiples of 16
+                            match layout::size_align(el, structs) {
+                                Err(m) => bad = Some(Err(Diag::new("FDG0014", *sp, format!("`{name}`: {m}")))),
+                                // a struct gets its own message, with the padding to add (layout::check)
+                                Ok((size, _)) if size % 16 != 0 && !matches!(**el, G::St(_)) => bad = Some(Err(Diag::new("FDG0014", *sp, format!("an item of @uniform(n) is a multiple of 16 bytes, but a {} is {size}; use [vec4] and take the lanes apart, or drop @uniform({n}) for a storage buffer", el.name())))),
+                                Ok((size, _)) if size as u64 * n as u64 > 65536 => bad = Some(Err(Diag::new("FDG0014", a.sp, format!("`{name}` is {} bytes, but a uniform buffer holds at most 65536; drop @uniform({n}) for a storage buffer", size as u64 * n as u64)))),
+                                _ => {}
+                            }
+                            if bad.is_some() {
+                                break;
+                            }
+                            PKind::UniformArr(n)
+                        }
+                        _ => {
+                            bad = Some(e15(a.sp, UNIFORM_USE.into()));
                             break;
                         }
                     }
@@ -250,7 +276,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                 },
             };
             let (b, m) = match kind {
-                PKind::Uniform | PKind::Storage | PKind::Accel => {
+                PKind::Uniform | PKind::UniformArr(_) | PKind::Storage | PKind::Accel => {
                     bufs += 1;
                     (binding, bufs - 1)
                 }
@@ -288,8 +314,13 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             (Stage::Vertex, G::St(n)) if (0..structs[n].len()).all(|k| has_io(p, n, k)) && (0..structs[n].len()).any(|k| is_position(p, n, k)) => Ok(()),
             (Stage::Vertex, _) => Err("a vertex shader returns a vec4, the position, or a struct with a field @builtin(position) pos: vec4 and @location(n) fields".into()),
             (Stage::Fragment, G::V(S::F, 4) | G::Void) => Ok(()),
-            (Stage::Fragment, G::St(n)) if (0..structs[n].len()).all(|k| matches!(field_io(p, n, k), Some(PKind::Location(_)))) => Ok(()),
-            (Stage::Fragment, _) => Err("a fragment shader returns a vec4, the color, or a struct of @location(n) fields, one per target".into()),
+            (Stage::Fragment, G::St(n))
+                if structs[n].iter().enumerate().all(|(k, f)| match field_io(p, n, k) {
+                    Some(PKind::Location(_)) => true,
+                    Some(PKind::Builtin(b)) => b == "frag_depth" && f.1 == F1,
+                    _ => false,
+                }) => Ok(()),
+            (Stage::Fragment, _) => Err("a fragment shader returns a vec4, the color, or a struct of @location(n) fields, one per target, and maybe a @builtin(frag_depth) depth: float".into()),
         };
         if let Err(m) = ret_ok {
             out.push(Err(Diag::new("FDG0015", f.sp, m)));
@@ -298,6 +329,13 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
         out.push(Ok(Entry { func: fi, stage, wg, params }));
     }
     out
+}
+
+const UNIFORM_USE: &str = "@uniform(n) stands before an array parameter of an entry point, n the number of items: @uniform(8) lights: [Light]";
+
+/// The n of `@uniform(n)`.
+pub fn uniform_len(a: &Attr) -> Option<u32> {
+    a.args.first().filter(|_| a.args.len() == 1).and_then(|x| x.parse::<u32>().ok()).filter(|n| (1..=65536).contains(n))
 }
 
 fn field_span(p: &Prog, s: &str, k: usize) -> Option<Span> {
@@ -396,6 +434,9 @@ struct E<'a> {
     packed: HashSet<usize>,
     /// role of stage structs: true for the output of a fragment shader
     frag_out: HashSet<usize>,
+    /// the functions that fragment shaders run, and whether the current one is among them
+    frag: HashSet<usize>,
+    auto: bool,
     /// resources of the entry being written: Fledge name to global name
     rename: HashMap<String, String>,
     /// function names in the output
@@ -425,13 +466,13 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
     if let Target::Glsl(_) = t {
         for en in &es {
             for x in &en.params {
-                if matches!(x.kind, PKind::Uniform | PKind::Storage) && has_half(&x.g, &structs) {
+                if matches!(x.kind, PKind::Uniform | PKind::UniformArr(_) | PKind::Storage) && has_half(&x.g, &structs) {
                     return Err(format!("FDG0023: `{}` of entry point `{}` holds an f16: GLSL ES has no 16-bit floats in buffers (use float there, or --target msl, spirv or hlsl)", x.name, p.funcs[en.func].name));
                 }
             }
         }
     }
-    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), rename: HashMap::new(), fnames: HashMap::new(), locals: vec![], ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new() };
+    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), fnames: HashMap::new(), locals: vec![], ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new() };
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
         if buf.contains(&s.name) {
@@ -458,6 +499,9 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
     }
     for en in &es {
         visit(p, en.func, &mut seen, &mut order);
+    }
+    for en in es.iter().filter(|en| en.stage == Stage::Fragment) {
+        visit(p, en.func, &mut e.frag, &mut vec![]);
     }
     // structs used, inner ones first
     let mut sorder = vec![];
@@ -536,6 +580,7 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
         e.fnames.insert(f, fname(p, f, t));
     }
     for &f in &order {
+        e.auto = e.frag.contains(&f);
         match es.iter().find(|x| x.func == f) {
             Some(en) => e.entry(en),
             None => e.func(f),
@@ -735,6 +780,7 @@ impl E<'_> {
                 };
                 let a = match &io {
                     Some(PKind::Builtin(b)) if b == "position" => " [[position]]".to_string(),
+                    Some(PKind::Builtin(b)) if b == "frag_depth" => " [[depth(any)]]".into(),
                     Some(PKind::Builtin(b)) if b == "front_facing" => " [[front_facing]]".into(),
                     Some(PKind::Location(n)) if fo => format!(" [[color({n})]]"),
                     Some(PKind::Location(n)) => format!(" [[user(locn{n})]]{}", if g.kind() != Some(S::F) { " [[flat]]" } else { "" }),
@@ -903,6 +949,14 @@ impl E<'_> {
                         (PKind::Texture, true) => format!("{} {glob} [[texture({mi})]]", self.g(&x.g)),
                         (PKind::Sampler, true) => format!("sampler {glob} [[sampler({mi})]]"),
                         (PKind::Uniform, false) => format!("@group(0) @binding({b}) var<uniform> {glob}: {};", self.g(&x.g)),
+                        (PKind::UniformArr(_), true) => {
+                            let G::Buf(el) = &x.g else { unreachable!() };
+                            format!("constant {}* {glob} [[buffer({mi})]]", self.g(el))
+                        }
+                        (PKind::UniformArr(n), false) => {
+                            let G::Buf(el) = &x.g else { unreachable!() };
+                            format!("@group(0) @binding({b}) var<uniform> {glob}: array<{}, {n}>;", self.g(el))
+                        }
                         (PKind::Storage, false) => {
                             let G::Buf(el) = &x.g else { unreachable!() };
                             let acc = if written.contains(&x.name) { "read_write" } else { "read" };
@@ -957,7 +1011,9 @@ impl E<'_> {
         for l in pre {
             let _ = writeln!(self.out, "    {l}");
         }
-        self.block(&f.body, 1);
+        // without the checks of the lengths of @uniform(n) arrays, which lowering puts first for the CPU
+        let checks = en.params.iter().filter(|x| matches!(x.kind, PKind::UniformArr(_))).count();
+        self.block(&f.body[checks..], 1);
         self.out.push_str("}\n\n");
         self.rename.clear();
         self.atomic.clear();
@@ -1621,11 +1677,24 @@ impl E<'_> {
             "tex" => {
                 let t = &tys[0];
                 let arr = matches!(t, G::TexArr | G::DepthArr);
+                let j = a.iter().map(st).collect::<Vec<_>>().join(", ");
                 match (parts[1], m) {
+                    // a fragment shader takes the level from the neighbouring pixels (uniformity.rs), other stages level 0
+                    ("sample", true) if self.auto && arr => format!("{}.sample({}, {}, uint({}))", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
+                    ("sample", true) if self.auto => format!("{}.sample({}, {})", a[0], st(&a[1]), st(&a[2])),
+                    ("sample", false) if self.auto => format!("textureSample({j})"),
+                    ("bias", true) if arr => format!("{}.sample({}, {}, uint({}), bias({}))", a[0], st(&a[1]), st(&a[2]), st(&a[3]), st(&a[4])),
+                    ("bias", true) => format!("{}.sample({}, {}, bias({}))", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
+                    ("bias", false) => format!("textureSampleBias({j})"),
+                    ("grad", true) if arr => format!("{}.sample({}, {}, uint({}), gradient2d({}, {}))", a[0], st(&a[1]), st(&a[2]), st(&a[3]), st(&a[4]), st(&a[5])),
+                    ("grad", true) => format!("{}.sample({}, {}, gradient{}d({}, {}))", a[0], st(&a[1]), st(&a[2]), if *t == G::Tex3 { 3 } else { 2 }, st(&a[3]), st(&a[4])),
+                    ("grad", false) => format!("textureSampleGrad({j})"),
                     ("sample", true) if arr => format!("{}.sample({}, {}, uint({}), level(0.0f))", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
                     ("sample", false) if arr => format!("textureSampleLevel({}, {}, {}, {}, 0.0)", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
                     ("sample", true) => format!("{}.sample({}, {}, level(0.0f))", a[0], st(&a[1]), st(&a[2])),
                     ("sample", false) => format!("textureSampleLevel({}, {}, {}, 0.0)", a[0], st(&a[1]), st(&a[2])),
+                    ("sampleoff", true) if self.auto => format!("{}.sample({}, {}, {})", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
+                    ("sampleoff", false) if self.auto => format!("textureSample({j})"),
                     ("sampleoff", true) => format!("{}.sample({}, {}, level(0.0f), {})", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
                     ("sampleoff", false) => format!("textureSampleLevel({}, {}, {}, 0.0, {})", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
                     ("cmp", true) if arr => format!("{}.sample_compare({}, {}, uint({}), {}, level(0))", a[0], st(&a[1]), st(&a[2]), st(&a[3]), st(&a[4])),
