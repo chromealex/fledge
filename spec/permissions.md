@@ -65,5 +65,7 @@ their own `allow` lines grant nothing there. `read_input`, `args`, the terminal,
 ## Limits
 
 The checks guard what Fledge code does through the language and its standard modules. They do not limit C code
-(`ffi`) or other programs (`process`). A path is checked, then opened: a link changed in between by another
-program is not seen. On Windows links are not followed and names compare without case.
+(`ffi`) or other programs (`process`). A path is checked, then opened: on every system, a link changed in between
+by another program is not seen. On Windows paths are resolved the same way, with junctions, short names and
+`\\?\` names; names compare without case. With limits, names that mean something else there are refused: `a:b`,
+`C:x`, devices such as `NUL`, and names that end in a dot or a space.

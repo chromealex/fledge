@@ -3452,10 +3452,12 @@ TN tn_map *tn_map_new_in(tn_side *s) {
     return m;
 }
 // ---- freeing replaced values in keep loops (spec/memory.md, "Replaced values"; src/own.rs) ----
-// A store into older data that replaces a value calls tn_drop_in with the shape of the old value (own::shape). What
-// this run of the loop made in the arena below its side arena (tn_young_in) is freed with its parts: the blocks wait
-// until the next round (values of this round may still use them) and are then reused by allocations in that arena
-// of the same size (tn_alloc_in, tn_data). Large array and map data is freed at once, its record taken out of the list.
+// A store into older data that replaces a value calls tn_drop_in with the shape of the old value (own::shape). It
+// only notes the value: this round may still read it, and store into it. At the start of the next round, when nothing
+// refers to it any more, what this run of the loop made in the arena below its side arena (tn_young_in) is freed with
+// the parts that the value has then: its blocks are reused by allocations in that arena of the same size (tn_alloc_in,
+// tn_data), large array and map data is freed and its record taken out of the list. When the loop ends before that,
+// the value stays in its region.
 // whether p was made in the arena below s since the loop began; s is the current side arena
 static int tn_young_in(const void *p, tn_side *s) {
     for (tn_chunk *c = s->chunk; c; c = c->before) {
@@ -3465,10 +3467,11 @@ static int tn_young_in(const void *p, tn_side *s) {
     }
     return 0;
 }
-// a block of n bytes that is free from the next round on
-static void tn_pend(tn_side *s, void *p, int64_t n) {
-    n = (n + 7) & ~(int64_t)7;
-    if (n < 8 || n > TN_SMALL || !s->f) return;
+// Notes p for the start of the next round: a block of 4 * what bytes, or with bit 0 of `what` set a value whose shape
+// is at what - 1 (shapes are static int32_t data, so bit 0 of their address is free)
+#define TN_NOTE_VALUE 1
+static void tn_note(tn_side *s, void *p, intptr_t what) {
+    if (!s->f) return;
     if (s->f == TN_FREES_ON) {
         tn_frees *f = tn_fspare;
         if (f) tn_fspare = f->next;
@@ -3483,9 +3486,15 @@ static void tn_pend(tn_side *s, void *p, int64_t n) {
         f->pend = v; f->pcap = cap;
     }
     f->pend[f->np++] = p;
-    f->pend[f->np++] = (void *)(intptr_t)(n >> 3);
+    f->pend[f->np++] = (void *)what;
     s->np = 1;
 }
+// a block of n bytes that is free from the next round on
+static void tn_pend(tn_side *s, void *p, int64_t n) {
+    n = (n + 7) & ~(int64_t)7;
+    if (n >= 8 && n <= TN_SMALL) tn_note(s, p, (intptr_t)(n >> 3) << 1);
+}
+static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int depth);
 static void *tn_reuse(tn_side *s, int64_t n) {
     if (s->f <= TN_FREES_ON || n > TN_SMALL) return 0;
     tn_fstack *l = &s->f->free[n >> 3];
@@ -3503,8 +3512,10 @@ TN_COLD TN_FAR_S void tn_side_round_slow(tn_side *s) {
     tn_frees *f = s->f;
     s->np = 0;
     if (f <= TN_FREES_ON || !f->np) return;
-    for (int64_t i = 0; i < f->np; i += 2) {
-        tn_fstack *l = &f->free[(intptr_t)f->pend[i + 1]];
+    for (int64_t i = 0; i < f->np; i += 2) { // a value appends its blocks
+        intptr_t what = (intptr_t)f->pend[i + 1];
+        if (what & TN_NOTE_VALUE) { tn_drop_v(s, f->pend[i], (const int32_t *)(what - TN_NOTE_VALUE), 1, 0); continue; }
+        tn_fstack *l = &f->free[what >> 1];
         if (l->n == l->cap) {
             int32_t cap = l->cap ? l->cap * 2 : 16;
             void **v = realloc(l->v, (size_t)cap * sizeof(void *));
@@ -3513,9 +3524,9 @@ TN_COLD TN_FAR_S void tn_side_round_slow(tn_side *s) {
         }
         if (!f->listed[l - f->free]) { f->listed[l - f->free] = 1; f->used[f->nused++] = (int16_t)(l - f->free); }
         l->v[l->n++] = f->pend[i];
-        TN_POISON(f->pend[i], (intptr_t)f->pend[i + 1] << 3); // values of this round may read it until now
+        TN_POISON(f->pend[i], what << 2); // values of this round may read it until now
     }
-    f->np = 0;
+    f->np = 0; s->np = 0;
 }
 // takes the record of the large data of an array or map made by this run out of the list and frees the data
 static int tn_unbig(tn_side *s, void *owner) {
@@ -3680,7 +3691,11 @@ TN void *tn_keep_obj(void *o, tn_side *s) { (void)s; return o; }
 static void tn_objc_unrec(tn_side *s, void *o) { (void)s, (void)o; }
 #endif
 // a store into older data replaces p, a value of shape d (own::shape)
-TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) { tn_drop_v(s, p, d, 1, 0); }
+TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) {
+    if (!p || (d[1] != 7 && !tn_young_in(p, s))) return;
+    if (d[1] == 1) tn_pend(s, p, 4 + ((tn_str *)p)->len); // a text never changes: no walk for its one block
+    else tn_note(s, p, (intptr_t)d + TN_NOTE_VALUE);
+}
 // a str kept by a loop that frees: always a copy of its own (but literals, which are never freed)
 // (a text made before the loop began is never freed by it, so it needs no copy)
 TN tn_str *tn_keep_new(tn_str *x, tn_side *s) {
@@ -3692,7 +3707,7 @@ TN tn_str *tn_keep_new(tn_str *x, tn_side *s) {
 TN void *tn_map_put_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int32_t *d) {
     void *p = tn_map_find(m, k, s);
     if (p) {
-        if (d) tn_drop_v(a, *(void **)p, d, 1, 0);
+        if (d) tn_drop_in(a, *(void **)p, d);
         return p;
     }
     if (s == 1) k = (int64_t)tn_keep_new((tn_str *)k, a);
@@ -4126,16 +4141,140 @@ TN_VAR __thread int tn_cap_llm_next TN_INIT(0);
 
 // Absolute form of path in out: realpath of the longest part that exists, then the rest, which must not hold `..`.
 // 0 when that cannot be known (a link that leads nowhere, a `..` below a missing folder): the check fails then.
-static int tn_cap_canon(const char *path, char *out) {
-    char abs[TN_CAP_PATH], rest[TN_CAP_PATH] = "", tmp[TN_CAP_PATH];
 #ifdef _WIN32
-    if (!_fullpath(out, path, TN_CAP_PATH)) return 0; // no links to follow; `..` is removed by the text
-    for (char *p = out; *p; p++) if (*p == '\\') *p = '/';
-    size_t n = strlen(out);
-    while (n > 3 && out[n - 1] == '/') out[--n] = 0;
-    (void)abs; (void)rest; (void)tmp;
+// The same on Windows: the system gives the final path of the longest part that exists, without links and junctions, with
+// long names and the case on the disk. `..` goes first, by the text, as Windows does when it opens a path.
+typedef struct { wchar_t in[TN_CAP_PATH + 8], abs[TN_CAP_PATH + 8], rest[TN_CAP_PATH + 8], tmp[2 * TN_CAP_PATH + 16]; } tn_capbuf;
+// cap-win-text: start (tests/cap_text.sh compiles these lines by themselves, on every system)
+// The text of a Windows path, checked without the system. dir: the path with `\`, without `\\?\`; with `name` it is split
+// for acts on the name itself, and last is that name, or "" when the path has none (`a\`, `..`, `C:\`). Returns 0 for what
+// is refused: streams (`a:b`), `C:x`, names that end in a dot or a blank or have characters no file name has, devices
+// (NUL, COM1.txt), `\\.\` and `\\?\` names that are no files, and shares without a name. dir and last have room for cap bytes.
+static int tn_cap_win_name(const char *p, size_t n) {
+    static const char dev[][8] = {"NUL", "CON", "PRN", "AUX", "CONIN$", "CONOUT$", "CLOCK$"};
+    if (n == 0 || p[n - 1] == '.' || p[n - 1] == ' ') return 0;
+    for (size_t i = 0; i < n; i++) if ((unsigned char)p[i] < 32 || strchr("<>:\"|?*", p[i])) return 0;
+    size_t b = 0;
+    while (b < n && p[b] != '.') b++;
+    while (b && p[b - 1] == ' ') b--;
+    char u[8] = "";
+    if (b >= sizeof u) return 1;
+    for (size_t i = 0; i < b; i++) u[i] = (char)(p[i] >= 'a' && p[i] <= 'z' ? p[i] - 32 : p[i]);
+    for (size_t i = 0; i < sizeof dev / sizeof *dev; i++) if (!strcmp(u, dev[i])) return 0;
+    if (strncmp(u, "COM", 3) && strncmp(u, "LPT", 3)) return 1;
+    if (b == 4 && u[3] >= '0' && u[3] <= '9') return 0;
+    return !(b == 5 && u[3] == '\xc2' && (u[4] == '\xb9' || u[4] == '\xb2' || u[4] == '\xb3')); // COM with a raised 1, 2 or 3
+}
+static int tn_cap_win_text(const char *path, int name, char *dir, char *last, size_t cap) {
+    size_t n = strlen(path), root = 0, i;
+    *last = 0;
+    if (n + 2 > cap) return 0;
+    if (!n) { strcpy(dir, "."); return 1; }
+    for (i = 0; i <= n; i++) dir[i] = (char)(path[i] == '/' ? '\\' : path[i]);
+    int exact = dir[0] == '\\' && (dir[1] == '\\' || dir[1] == '?') && (dir[2] == '?' || dir[2] == '.') && dir[3] == '\\';
+    if (exact) {
+        int unc = (dir[4] | 32) == 'u' && (dir[5] | 32) == 'n' && (dir[6] | 32) == 'c' && dir[7] == '\\';
+        size_t from = unc ? 6 : 4;
+        if (unc) dir[6] = '\\';
+        memmove(dir, dir + from, n + 1 - from);
+        if (!unc && (!dir[0] || dir[1] != ':')) return 0;
+    }
+    if (dir[0] && dir[1] == ':') {
+        if (!((dir[0] | 32) >= 'a' && (dir[0] | 32) <= 'z') || dir[2] != '\\') return 0;
+        root = 3;
+    } else if (dir[0] == '\\' && dir[1] == '\\') {
+        int parts = 0;
+        for (root = 2; parts < 2; parts++) { // host and share
+            for (i = root; dir[i] && dir[i] != '\\'; i++) {}
+            if (!tn_cap_win_name(dir + root, i - root)) return 0;
+            root = i + (dir[i] == '\\');
+            if (!dir[i] && !parts) return 0;
+        }
+    } else if (dir[0] == '\\') root = 1;
+    size_t at = root, end = root; // of the last part
+    for (i = root; dir[i];) {
+        if (dir[i] == '\\') { i++; at = end = i; continue; }
+        for (at = i; dir[i] && dir[i] != '\\'; i++) {}
+        end = i;
+        int dots = end - at == 1 && dir[at] == '.' || end - at == 2 && dir[at] == '.' && dir[at + 1] == '.';
+        if (dots ? exact : !tn_cap_win_name(dir + at, end - at)) return 0;
+        if (dots && !dir[i]) end = at; // no name
+    }
+    if (!name || end == at) return 1;
+    strcpy(last, dir + at);
+    if (at) dir[at] = 0; else strcpy(dir, ".");
     return 1;
+}
+// cap-win-text: end
+static int tn_cap_text(const wchar_t *w, char *out) {
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, w, -1, out, TN_CAP_PATH, 0, 0) <= 0) return 0;
+    for (char *p = out; *p; p++) if (*p == '\\') *p = '/';
+    return 1;
+}
+static int tn_cap_canon_in(tn_capbuf *b, const char *path, char *out) {
+    wchar_t *abs = b->abs;
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, b->in, TN_CAP_PATH) <= 0) return 0;
+    DWORD n = GetFullPathNameW(b->in, TN_CAP_PATH, abs, 0);
+    if (!n || n >= TN_CAP_PATH) return 0;
+    int unc = abs[0] == '\\' && abs[1] == '\\';
+    if (unc && (abs[2] == '.' || abs[2] == '?')) return 0; // a device
+    b->rest[0] = 0;
+    for (;;) {
+        size_t k = wcslen(abs), root = 3;
+        if (unc) { // \\host\share
+            const wchar_t *q = wcschr(abs + 2, '\\');
+            if (!q || !q[1]) return 0;
+            for (q++; *q && *q != '\\'; q++) {}
+            root = (size_t)(q - abs);
+        }
+        while (k > root && abs[k - 1] == '\\') abs[--k] = 0;
+        // with the prefix the length of a path has no limit: a part that is there is not taken for a missing one
+        swprintf(b->tmp, TN_CAP_PATH + 16, unc ? L"\\\\?\\UNC%ls" : L"\\\\?\\%ls", unc ? abs + 1 : abs);
+        HANDLE h = CreateFileW(b->tmp, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
+        if (h != INVALID_HANDLE_VALUE) {
+            n = GetFinalPathNameByHandleW(h, b->tmp, TN_CAP_PATH, 0);
+            CloseHandle(h);
+            if (!n || n >= TN_CAP_PATH) return 0;
+            // \\?\C:\x or \\?\UNC\host\share\x; other volumes have no such name
+            int share = !wcsncmp(b->tmp, L"\\\\?\\UNC\\", 8);
+            if (wcsncmp(b->tmp, L"\\\\?\\", 4) || (!share && b->tmp[5] != ':')) return 0;
+            wchar_t *from = b->tmp + (share ? 6 : 4);
+            if (share) *from = '\\';
+            memmove(b->tmp, from, (wcslen(from) + 1) * sizeof *from);
+            break;
+        }
+        DWORD e = GetLastError();
+        if (e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND && e != ERROR_INVALID_NAME) return 0;
+        if (GetFileAttributesW(b->tmp) != INVALID_FILE_ATTRIBUTES) return 0; // a link that leads nowhere
+        if (k <= root) { // no such drive
+            if (unc) return 0;
+            wcscpy(b->tmp, abs);
+            break;
+        }
+        size_t i = k;
+        while (i > root && abs[i - 1] != '\\') i--;
+        size_t r = wcslen(b->rest), m = k - i;
+        if (m + 1 + r >= TN_CAP_PATH) return 0;
+        memmove(b->rest + m + (r != 0), b->rest, (r + 1) * sizeof *abs);
+        memcpy(b->rest, abs + i, m * sizeof *abs);
+        if (r) b->rest[m] = '\\';
+        abs[i] = 0;
+    }
+    size_t k = wcslen(b->tmp);
+    while (k && b->tmp[k - 1] == '\\' && (b->rest[0] || k > 3)) b->tmp[--k] = 0;
+    if (b->rest[0]) { b->tmp[k++] = '\\'; wcscpy(b->tmp + k, b->rest); }
+    return tn_cap_text(b->tmp, out);
+}
+#endif
+static int tn_cap_canon(const char *path, char *out) {
+#ifdef _WIN32
+    tn_capbuf *b = malloc(sizeof *b);
+    char dir[TN_CAP_PATH], last[TN_CAP_PATH];
+    int ok = b && tn_cap_win_text(path, 0, dir, last, sizeof dir) && tn_cap_canon_in(b, dir, out);
+    free(b);
+    return ok;
 #else
+    char abs[TN_CAP_PATH], rest[TN_CAP_PATH] = "", tmp[TN_CAP_PATH];
     if (path[0] == '/') snprintf(abs, sizeof abs, "%s", path);
     else {
         if (!getcwd(tmp, sizeof tmp)) return 0;
@@ -4238,13 +4377,20 @@ TN void tn_cap_path(const char *path, int32_t how) {
     if (TN_LIKELY(!tn_caps_on)) return;
     char c[TN_CAP_PATH];
     int write = how & 1, known;
+    char dir[TN_CAP_PATH];
+#ifdef _WIN32
+    char last[TN_CAP_PATH];
+    if (!tn_cap_win_text(path, how & 2, dir, last, sizeof dir)) tn_cap_deny(write ? "write" : "read", path);
+    int split = *last != 0;
+#else
     const char *slash = how & 2 ? strrchr(path, '/') : 0;
     const char *last = how & 2 ? (slash ? slash + 1 : path) : 0;
-    if (last && *last && strcmp(last, ".") && strcmp(last, "..")) {
-        char dir[TN_CAP_PATH];
-        snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - path) + (slash == path) : 1, slash ? path : ".");
+    int split = last && *last && strcmp(last, ".") && strcmp(last, "..");
+    if (split) snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - path) + (slash == path) : 1, slash ? path : ".");
+#endif
+    if (split) {
         known = tn_cap_canon(dir, c) && strlen(c) + strlen(last) + 2 < sizeof c;
-        if (known) { if (strcmp(c, "/")) strcat(c, "/"); strcat(c, last); }
+        if (known) { if (!*c || c[strlen(c) - 1] != '/') strcat(c, "/"); strcat(c, last); }
     } else known = tn_cap_canon(path, c);
     for (int i = 0; known && i < tn_ncaps; i++)
         if (tn_capv[i].kind == (write ? 'w' : 'r') && tn_cap_under(c, tn_capv[i].arg)) return;
