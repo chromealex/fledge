@@ -619,7 +619,48 @@ def bench_readme(data):
         if cap:
             rest = re.sub(r'caption="[^"]*"', lambda _: f'caption="{cap}"', rest, count=1)
         text = head + re.sub(r"(?:^\|.*\n)+", lambda _: new, rest, count=1, flags=re.M)
+    text = between(text, "flagship", flagship())
     write(path, between(text, "left out", "".join(f"- {l['what']}: {l['why']}.\n" for l in data["left_out"])))
+
+
+def flagship():
+    """bench/README.md between <!-- flagship --> marks: what bench/flagship shows, from its results.json and repair.json"""
+    d, rep = load("flagship/results.json"), load("flagship/repair.json")
+    s, mb, size, src = d["run"]["time_s"], d["run"]["memory_mb"], d["size"], d["source"]
+    b = d["build"]["build_s"]
+    times = [v["Rust"] / v["Fledge"] for v in b.values()]
+    both = [x for x in rep if "fdg" in x and "rs" in x]
+    fixers = {k: sum(x["rs"].get(k) == "fixed" for x in both) for k in ("cargo fix", "clippy --fix", "machine-applicable", "any suggestion")}
+    cc = [x for x in both if x["fdg"]["detected"] == x["rs"]["detected"] == "compile error"]
+    text = statistics.median(x["fdg"]["tokens"] for x in cc) / statistics.median(x["rs"]["tokens"] for x in cc)
+    tok, mem = src["Fledge"]["tokens"] / src["Rust"]["tokens"], mb["Fledge release"] / mb["Rust"]
+    share = lambda r, less, more: f"{abs(1 - r) * 100:.0f}% {less if r < 1 else more}"
+    run = ("runs faster" if s["Fledge release"] < s["Rust"] * (1 - TOL) else "runs as fast" if s["Fledge release"] <= s["Rust"] * (1 + TOL) else "runs slower") + " than Rust"
+    rows = [("run, all cores", s["Fledge release"], s["Rust"]), ("run, 1 thread", s["Fledge release, 1 thread"], s["Rust, 1 thread"]),
+            ("check", *(b["check only"][c] for c in ("Fledge", "Rust")))]
+    rows += [(k, b[k]["Fledge"], b[k]["Rust"]) for k in ("release build, clean", "release build after a change of one function")]
+    lines = "\n".join(f"| {n} | " + " | ".join(mark_row([f"{x:.3g}", f"{y:.3g}"])) + " |" for n, x, y in rows)
+    load_ = max(d["run"]["load"][1], d["build"]["load"][1])
+    return f"""
+Flagship: `bench/flagship` is logscope, one realistic program of about 750 lines written the usual way in Fledge
+and in Rust (serde, regex, csv, rusqlite, rayon). It reads 290 MB of JSON-lines access logs, 77 MB of CSV
+application logs and a SQLite table of users, and prints a JSON report (routes with latency percentiles, hours,
+sessions, top users joined with their plans, timeouts, failed logins, slow queries); both print the same report
+byte for byte. On all cores Fledge {run}. Rust takes {min(times):.2g} to {max(times):.2g} times as long to check and build it; Fledge's
+program is {size["Rust"]["as built"] / size["Fledge release"]["as built"]:.1f} times smaller and its source has {share(tok, "fewer", "more")} tokens. Fledge needs {mem:.1f} times the memory of Rust
+({mb["Fledge release"] / 1000:.1f} GB against {mb["Rust"] / 1000:.1f} GB; see the open problems there). Of {len(both)} typical agent mistakes put into both, one
+`fledge fix` repairs {sum(x["fdg"].get("fledge fix") == "fixed" for x in both)}, one `cargo fix` {fixers["cargo fix"]}, and any of four Rust fix tools {sum(any(x["rs"].get(k) == "fixed" for k in fixers) for x in both)}; Fledge's messages are
+{share(text, "shorter", "longer")} in tokens at the median. Apple M3 Ultra, best of {d["runs"]}, load up to {load_:.0f}, {d["date"]}, {d["rustc"].split(" (")[0]} with
+`lto = "thin"`, `codegen-units = 1`. Seconds; details in [bench/flagship](flagship/README.md):
+
+<!-- chart: flagship-summary unit=" s" title="logscope (bench/flagship): Fledge and Rust" caption="M3 Ultra, {d["date"]}, load up to {load_:.0f}, best of {d["runs"]}" -->
+![logscope (bench/flagship): Fledge and Rust](charts/flagship-summary.svg)
+
+| | Fledge | Rust |
+|---|---:|---:|
+{lines}
+
+"""
 
 
 def compile_table():

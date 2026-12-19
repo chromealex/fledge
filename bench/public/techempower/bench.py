@@ -17,6 +17,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 OUT = os.path.join(ROOT, "target", "public-techempower")
 FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
 sys.path.insert(0, os.path.join(ROOT, "bench"))
+import builds as built  # noqa: E402
 from marks import mark_row  # noqa: E402
 
 # test -> (path, connections, pipeline depth); the suite: 15 s per level, concurrency 16..512, queries 1..20,
@@ -54,6 +55,11 @@ def db_url():
     return sh([os.path.join(HERE, "tools", "pg.sh"), "start"]).strip()
 
 
+def make(cmd, **kw):
+    """builds, unless bench/final.sh has built all of it before"""
+    return "" if built.sealed(OUT) else sh(cmd, **kw)
+
+
 def cargo(name, bins):
     """a copy of programs/<name> under target/, built; gives its target/release folder"""
     d = os.path.join(OUT, name)
@@ -67,10 +73,10 @@ def builds():
     out = {}
     for col, flags in (("Fledge release", ["--release", "--native"]), ("Fledge fast", [])):
         b = os.path.join(OUT, "server-" + ("release" if flags else "fast"))
-        sh([FLEDGE, "build", *flags, os.path.join(HERE, "fdg", "server.fdg"), "-o", b])
+        make([FLEDGE, "build", *flags, os.path.join(HERE, "fdg", "server.fdg"), "-o", b])
         out[col] = [([b, "{port}", "{db}"], None, "queries", set(TESTS))]
     d, bins = cargo("axum", ["axum", "axum-pg"])
-    sh(["cargo", "build", "--release", "-q", *bins], cwd=d, env=dict(os.environ, RUSTFLAGS="-C target-cpu=native"))
+    make(["cargo", "build", "--release", "-q", *bins], cwd=d, env=dict(os.environ, RUSTFLAGS="-C target-cpu=native"))
     rel = os.path.join(d, "target", "release")
     out["axum (Rust)"] = [
         ([os.path.join(rel, "axum")], 8000, "q", {"json", "plaintext"}),
@@ -260,6 +266,9 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if a and a[0] == "verify":
         sys.exit(0 if verify() else 1)
+    elif a and a[0] == "build":
+        builds()
+        built.seal(OUT)
     elif a and a[0] == "measure":
         measure(int(a[1]) if len(a) > 1 else 5)
     elif a and a[0] == "may":

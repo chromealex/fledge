@@ -22,6 +22,8 @@ if "--threads" in sys.argv:  # bench/run.py --threads [runs] [--rust-only]
     sys.exit(subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "threads", "bench.py"),
                              *[a for a in sys.argv[1:] if a != "--threads"]]).returncode)
 
+import builds
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLEDGE = os.path.join(HERE, "..", "target", "release", "fledge")
 NATIVE = "--native" in sys.argv
@@ -249,7 +251,8 @@ for b in [] if BUILD_ONLY else PICK or BENCH:
         if lang in ASM_SRC and not ({"ASM x86": ASM_X86}.get(lang, ASM_ARM) and os.path.exists(src + ASM_SRC[lang])):
             continue
         for c in cmds(src, x)[lang]:
-            sh(c)
+            if (r := builds.run(c, capture_output=True, text=True)).returncode:
+                sys.exit(f"{' '.join(c)}\n{r.stdout}{r.stderr}")
         exe[lang] = x
     lsize = {}
     for lang in LANGS:

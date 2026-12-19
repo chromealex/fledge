@@ -139,17 +139,20 @@ Run time in seconds:
 | n-body, 5M steps | 🔴 0.40 | 0.33 | 🟢 **0.27** | 0.35 | 0.35 | 0.30 |
 | collatz, 5M | 🟢 **1.01** | 🔴 1.40 | 1.06 | 🟢 **0.99** | 🟢 **1.02** | 🟢 **1.01** |
 
+<!-- flagship -->
+
 Flagship: `bench/flagship` is logscope, one realistic program of about 750 lines written the usual way in Fledge
 and in Rust (serde, regex, csv, rusqlite, rayon). It reads 290 MB of JSON-lines access logs, 77 MB of CSV
 application logs and a SQLite table of users, and prints a JSON report (routes with latency percentiles, hours,
 sessions, top users joined with their plans, timeouts, failed logins, slow queries); both print the same report
-byte for byte. Fledge runs faster and builds 4 to 14 times faster, with a binary 3.8x smaller and 8% fewer tokens of source,
-but it needs 2.5x the memory of Rust (2.0 GB against 0.8 GB; see the open problems there). Of 39 typical agent
-mistakes put into both, one `fledge fix` repairs 17, one `cargo fix` 9, and the best of four Rust fix tools 17;
-Fledge's messages are 30% smaller. Apple M3 Ultra, macOS 15.6, best of 5 under load ~26, 18 December 2026,
-rustc 1.99.1 with `lto = "thin"`, `codegen-units = 1`. Seconds; details in [bench/flagship](flagship/README.md):
+byte for byte. On all cores Fledge runs faster than Rust. Rust takes 4.5 to 14 times as long to check and build it; Fledge's
+program is 3.8 times smaller and its source has 6% fewer tokens. Fledge needs 2.5 times the memory of Rust
+(2.0 GB against 0.8 GB; see the open problems there). Of 39 typical agent mistakes put into both, one
+`fledge fix` repairs 17, one `cargo fix` 9, and any of four Rust fix tools 17; Fledge's messages are
+30% shorter in tokens at the median. Apple M3 Ultra, best of 5, load up to 30, 2026-12-18, rustc 1.99.1 with
+`lto = "thin"`, `codegen-units = 1`. Seconds; details in [bench/flagship](flagship/README.md):
 
-<!-- chart: flagship-summary unit=" s" title="logscope (bench/flagship): Fledge and Rust" caption="M3 Ultra, macOS 15.6, 2026-12-18, load ~26, best of 5" -->
+<!-- chart: flagship-summary unit=" s" title="logscope (bench/flagship): Fledge and Rust" caption="M3 Ultra, 2026-12-18, load up to 30, best of 5" -->
 ![logscope (bench/flagship): Fledge and Rust](charts/flagship-summary.svg)
 
 | | Fledge | Rust |
@@ -159,6 +162,8 @@ rustc 1.99.1 with `lto = "thin"`, `codegen-units = 1`. Seconds; details in [benc
 | check | 🟢 **0.0161** | 🔴 0.176 |
 | release build, clean | 🟢 **0.916** | 🔴 9.95 |
 | release build after a change of one function | 🟢 **0.36** | 🔴 5.18 |
+
+<!-- /flagship -->
 
 Build time of a larger program: `bench/big` is minidb, a small in-memory database (tables of structs, CSV loading,
 hash indexes, a lexer and parser for a query language, joins, grouping, sorting, a text report) of about 3,000 lines

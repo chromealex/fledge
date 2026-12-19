@@ -30,7 +30,7 @@ unbuffered). Outputs are compared before timing; primes is compared without comm
 
 ## Results
 
-Everything at the suite's sizes; runs over 30 s are measured once.
+Everything at the suite's sizes; runs over 30 s are measured once, from the next measurement on runs over 3 s three times.
 
 <!-- results -->
 

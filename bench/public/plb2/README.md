@@ -25,7 +25,7 @@ same JavaScript file), Python 3.10 and PyPy 3 (the same Python file), PHP 8.6 wi
 only), Ruby 3.4 with YJIT (x86-64, under Rosetta 2), Lua 5.5 and LuaJIT (bedcov needs LuaJIT's `bit` library).
 
 Every program runs with no arguments, at the suite's sizes, because not all of them read a size from the command line.
-Runs over 30 s are measured once. Outputs are compared before timing (`bench.py verify`); the matmul result is compared
+Runs over 30 s are measured once, from the next measurement on runs over 3 s three times. Outputs are compared before timing (`bench.py verify`); the matmul result is compared
 to 6 decimals, as the programs print different digits. Left out: the suite's Rust bedcov, which prints 8195479573
 where C and all others print 8195494005.
 
