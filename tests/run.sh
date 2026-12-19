@@ -23,6 +23,7 @@ check_parts() {
     done
     for n in $(sed -n 's/^\([a-z]*\):.*/\1/p' tests/parts | sort -u); do # on Windows each part is a job
         grep -q "windows-x64[a-z-]*\":\"$n\"" .github/workflows/ci.yml || { echo "FAIL no Windows job of ci.yml runs part $n of tests/parts"; b=1; }
+        grep -q "^        part: \[.*\b$n\b" .github/workflows/release.yml || { echo "FAIL no job of release.yml runs part $n of tests/parts"; b=1; }
     done
     return $b
 }
