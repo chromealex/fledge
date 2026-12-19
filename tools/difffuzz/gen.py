@@ -2842,7 +2842,7 @@ class Gen:
         val = lambda x: new.replace("E", f"({x})") if chance(0.6) else f"walk_new_{K}({x})"
         field, size = chance(0.35), pick([3, 5, 7, 8, 9, 15, 16, 17, 30, 60, 130])
         M, O = ("b.m", "b.o") if field else ("m", "o")
-        swaps = chance(0.3)
+        swaps = chance(0.5)
         fns = []
         ids = self.name("walk")
 
@@ -2856,7 +2856,7 @@ class Gen:
             """(lines) something done with map m in the round of key k"""
             v, j = self.name("v"), self.name("j")
             safe = lambda b: (f"if has({m}, {k}) {{", None, b)
-            c = pick(["read", "read", "change", "change", "replace", "remove", "remove other", "put back", "grow", "add", "nested", "call", "closure", "copy", "swap", "walk other", "next", "empty"])
+            c = pick(["read", "read", "change", "change", "replace", "remove", "remove other", "put back", "grow", "add", "nested", "call", "closure", "copy", "swap", "swap", "swap", "walk other", "next", "empty"])
             if c == "read":
                 return [safe([f"s = (s*31+{num(f'{m}[{k}]')})%1000003"])]
             if c == "change":
@@ -2886,7 +2886,7 @@ class Gen:
             if c == "copy":
                 return [(f"if len(all) < 6 {{", None, [f"let {v} = copy({m})"]+[one(pick([m, v]), k, 2)[0]]+[f"push(all, walk_sum_{K}({v}))", f"{v}[{key('c+500')}] = {val('c')}", f"remove({v}, {k})", f"push(all, walk_sum_{K}({v}))"])]
             if c == "swap" and swaps and m in (M, O) and not inside[0]:
-                return [pick([f"{m} = walk_fill_{K}({pick([size, ri(1, 20)])}, {pick(['true', 'false'])})", f"{m} = copy({m})", f"let {v} = {M}\n{M} = {O}\n{O} = {v}"])]
+                return [pick([f"{m} = walk_fill_{K}({size}, {pick(['true', 'false'])})", f"{m} = walk_fill_{K}({pick([size, ri(1, 20)])}, {pick(['true', 'false'])})", f"{m} = copy({m})", f"let {v} = {M}\n{M} = {O}\n{O} = {v}"]), (f"if has({m}, {k}) {{", None, [f"s = (s*31+{num(f'{m}[{k}]')})%1000003"])]
             if c == "next" and not inside[0]:
                 return [(f"if c%{ri(3, 6)} == 2 {{", None, ["continue"])]
             if c == "empty" and chance(0.3):
