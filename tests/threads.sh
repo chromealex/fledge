@@ -23,7 +23,8 @@ if [ "$2" = --stress ]; then
         for on in "" 0,1 0; do
             [ -n "$on" ] && { command -v taskset >/dev/null || continue; }
             start=$(date +%s)
-            for i in $(seq "${3:-20}"); do
+            n=${3:-20}; [ "$on" = 0 ] && case "$f" in *rings*) n=3 ;; esac # a full or empty ring spins: slow on one core
+            for i in $(seq "$n"); do
                 limit 60 ${on:+taskset -c $on} "$dir/all" >"$dir/out" 2>&1 || { fail "stress $(basename "$f") cores=${on:-all} run $i: exit $? $(tail -5 "$dir/out")"; break; }
             done
             echo "$(basename "$f") cores=${on:-all}: $i runs, $(($(date +%s) - start)) s"
