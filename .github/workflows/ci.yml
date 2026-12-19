@@ -61,6 +61,19 @@ jobs:
       - name: vk on lavapipe (Linux)
         if: runner.os == 'Linux' && always()
         run: bash tests/vk.sh
+      # one scene on the graphics API of this system (tests/scene.sh): lavapipe, WARP, or the GPU of the Mac. Without it the
+      # step fails; the pictures are kept for a look
+      - name: scene (Vulkan, Direct3D 12 or Metal)
+        if: ${{ !cancelled() }}
+        run: |
+          case "$RUNNER_OS" in Linux) api=vulkan ;; Windows) api=d3d12 ;; macOS) api=metal ;; esac
+          SCENE_NEED=$api SCENE_OUT=scene-out bash tests/scene.sh target/release/fledge $api
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: scene-${{ matrix.name }}
+          path: scene-out
+          retention-days: 3
       # the output of tests/asm_ref.sh: which vector code this processor ran against its plain version
       - name: vector code
         if: ${{ !cancelled() }}
@@ -237,7 +250,7 @@ jobs:
           target: default
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: FLEDGE_ADB=1 bash tests/mobile.sh && FLEDGE_ADB=1 bash tests/mobile_lib.sh
+          script: FLEDGE_ADB=1 bash tests/mobile.sh && FLEDGE_ADB=1 bash tests/mobile_lib.sh && FLEDGE_ADB=1 SCENE_NEED=gles SCENE_OUT=scene-out bash tests/scene.sh target/release/fledge gles
       - name: wasm
         if: matrix.name == 'wasm'
         run: |
@@ -254,3 +267,17 @@ jobs:
       - name: wasm tests
         if: matrix.name == 'wasm'
         run: bash tests/wasm.sh && bash tests/mobile_lib.sh
+      # one scene on WebGL 2 and WebGPU in the Chrome of the runner, drawn by SwiftShader
+      - name: scene in a browser
+        if: matrix.name == 'wasm' && !cancelled()
+        env:
+          SCENE_NEED: webgl2 webgpu
+          SCENE_OUT: scene-out
+          FLEDGE_BROWSER_ARGS: --use-angle=swiftshader --enable-unsafe-swiftshader --enable-unsafe-webgpu --use-webgpu-adapter=swiftshader
+        run: bash tests/scene.sh target/release/fledge webgl2 webgpu
+      - uses: actions/upload-artifact@v4
+        if: matrix.name != 'ios-simulator' && !cancelled()
+        with:
+          name: scene-${{ matrix.name }}
+          path: scene-out
+          retention-days: 3

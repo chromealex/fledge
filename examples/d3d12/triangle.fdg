@@ -112,23 +112,9 @@ fn barrier(r: d3d.ID3D12Resource, before: int, after: int) -> d3d.D3D12_RESOURCE
 	return b
 }
 
-// the triangle into a W x H RGBA8 texture, read back as bytes
-fn draw(g: Gpu, src: str) -> [u8]! {
-	// the objects made here, released together at the end
-	let s = com.scope()
-	let vs = compile(src, "vs", "vs_5_0")?
-	com.own(s, vs.raw)
-	let ps = compile(src, "ps", "ps_5_0")?
-	com.own(s, ps.raw)
-	let empty: [d3d.D3D12_ROOT_PARAMETER] = []
-	let rs = root_signature(g.dev, empty, d3d.D3D12_ROOT_SIGNATURE_FLAG_NONE)?
-	com.own(s, rs.raw)
-
+// the defaults of d3dx12.h: triangles into one target, no blending, no depth test, but every enum valid
+fn pipeline_defaults() -> d3d.D3D12_GRAPHICS_PIPELINE_STATE_DESC {
 	let pd = d3d.new_D3D12_GRAPHICS_PIPELINE_STATE_DESC()
-	pd.pRootSignature = rs
-	pd.VS = bytecode(vs)
-	pd.PS = bytecode(ps)
-	// the defaults of d3dx12.h: no blending, no depth test, but every enum valid
 	for rt in pd.BlendState.RenderTarget {
 		rt.SrcBlend = d3d.D3D12_BLEND_ONE
 		rt.DestBlend = d3d.D3D12_BLEND_ZERO
@@ -156,8 +142,27 @@ fn draw(g: Gpu, src: str) -> [u8]! {
 	pd.RasterizerState.DepthClipEnable = 1
 	pd.PrimitiveTopologyType = d3d.D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE
 	pd.NumRenderTargets = 1
-	pd.RTVFormats[0] = d3d.DXGI_FORMAT_R8G8B8A8_UNORM
 	pd.SampleDesc.Count = 1
+	return pd
+}
+
+// the triangle into a W x H RGBA8 texture, read back as bytes
+fn draw(g: Gpu, src: str) -> [u8]! {
+	// the objects made here, released together at the end
+	let s = com.scope()
+	let vs = compile(src, "vs", "vs_5_0")?
+	com.own(s, vs.raw)
+	let ps = compile(src, "ps", "ps_5_0")?
+	com.own(s, ps.raw)
+	let empty: [d3d.D3D12_ROOT_PARAMETER] = []
+	let rs = root_signature(g.dev, empty, d3d.D3D12_ROOT_SIGNATURE_FLAG_NONE)?
+	com.own(s, rs.raw)
+
+	let pd = pipeline_defaults()
+	pd.pRootSignature = rs
+	pd.VS = bytecode(vs)
+	pd.PS = bytecode(ps)
+	pd.RTVFormats[0] = d3d.DXGI_FORMAT_R8G8B8A8_UNORM
 	let pso = d3d.ID3D12Device_CreateGraphicsPipelineState(g.dev, pd, d3d.ID3D12PipelineState_kind())?
 	com.own(s, pso.raw)
 

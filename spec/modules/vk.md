@@ -22,7 +22,7 @@ Names drop `vk`/`Vk`/`VK_`: `vk.CreateBuffer`, `vk.FORMAT_R8G8B8A8_UNORM`, `vk.S
 | `set_debug_callback(info, f)` | a messenger calls `f(severity, types, data) -> bool`; make f in a function that outlives the messenger |
 
 pNext chains: `S_pNext(a, b)`. An out handle: `let h = vk.alloc(m, 8)`, then `vk.ptr_at(h, 0)`.
-SPIR-V: `fledge shader f.fdg --target spirv` (y points up, as in WGSL). Example: tests/vk/triangle.fdg (offscreen draw + compute).
+SPIR-V: `fledge shader f.fdg --target spirv` (y points up in the source, as in WGSL, and the SPIR-V flips it: give a viewport of positive height). Example: tests/vk/triangle.fdg (offscreen draw + compute).
 A window: `window.open_gpu`, `create_surface` (Metal, Xlib, Wayland, Win32); swapchain: examples/vk/swapchain.fdg.
 
 ```

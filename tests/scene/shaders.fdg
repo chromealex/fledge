@@ -1,0 +1,106 @@
+// The shaders of the test scene (tests/scene.sh), the same for every graphics API.
+// No storage buffers and no compute, so that WebGL2 and OpenGL ES 3.0 can draw it too.
+
+// 176 bytes
+struct Frame {
+	view_proj: mat4
+	light_proj: mat4
+	// towards the light
+	light: vec4
+	eye: vec4
+	// width of a shadow texel, depth bias, 0, 0
+	shadow: vec4
+}
+
+// one per draw: 112 bytes
+struct Object {
+	model: mat4
+	color: vec4
+	// from one instance to the next: xyz the position, w the change of the color
+	step: vec4
+	// strength of the texture, light of its own, gloss, 0
+	look: vec4
+}
+
+struct V {
+	@builtin(position) pos: vec4
+	@location(0) world: vec3
+	@location(1) normal: vec3
+	@location(2) uv: vec2
+	@location(3) color: vec4
+}
+
+struct Screen {
+	@builtin(position) pos: vec4
+	@location(0) uv: vec2
+}
+
+fn world_pos(o: Object, p: vec3, i: int) -> vec3 {
+	return (o.model*vec4(p, 1.0)).xyz+o.step.xyz*float(i)
+}
+
+// the shadow map: depth only
+@vertex
+fn shadow_vs(@builtin(instance_index) i: int, @location(0) p: vec3, @location(1) n: vec3, @location(2) uv: vec2, frame: Frame, o: Object) -> vec4 {
+	return frame.light_proj*vec4(world_pos(o, p, i), 1.0)
+}
+
+@vertex
+fn scene_vs(@builtin(instance_index) i: int, @location(0) p: vec3, @location(1) n: vec3, @location(2) uv: vec2, frame: Frame, o: Object) -> V {
+	let w = world_pos(o, p, i)
+	let k = o.step.w*float(i)
+	return V {
+		pos: frame.view_proj*vec4(w, 1.0)
+		world: w
+		normal: (o.model*vec4(n, 0.0)).xyz
+		uv: uv
+		color: o.color+vec4(-k, k, 0.0, 0.0)
+	}
+}
+
+// the mip level that the hardware would take, from the size of a pixel in texels
+fn mip_level(uv: vec2, texels: float) -> float {
+	let dx = dpdx(uv)*texels
+	let dy = dpdy(uv)*texels
+	return 0.5*log2(max(max(dot(dx, dx), dot(dy, dy)), 1.0))
+}
+
+@fragment
+fn scene_fs(v: V, frame: Frame, o: Object, tex: texture2d, smp: sampler, shadow_map: depth2d, cmp: sampler_cmp) -> vec4 {
+	let t = sample_level(tex, smp, v.uv, mip_level(v.uv, o.look.w)).rgb
+	let base = v.color.rgb*mix(vec3(1.0), t, o.look.x)
+	let n = normalize(v.normal)
+	let l = frame.light.xyz
+	// how much of 3 x 3 texels of the shadow map sees the light
+	let c = frame.light_proj*vec4(v.world+n*0.03, 1.0)
+	let at = vec2(c.x, -c.y)*0.5+0.5
+	var lit = 0.0
+	for x in -1..2 {
+		for y in -1..2 {
+			lit += sample_compare(shadow_map, cmp, at+vec2(float(x), float(y))*frame.shadow.x, c.z-frame.shadow.y)
+		}
+	}
+	// nothing is in the way outside the shadow map
+	lit = select(lit/9.0, 1.0, max(abs(c.x), abs(c.y))>0.99)
+	let h = normalize(l+normalize(frame.eye.xyz-v.world))
+	let shine = pow(max(dot(n, h), 0.0), 48.0)*o.look.z*lit
+	let sky = 0.22+0.1*n.y
+	// the light of its own grows along u, from the color to 8 times that
+	let own = v.color.rgb*o.look.y*(1.0+7.0*v.uv.x)
+	return vec4(base*(sky+1.1*lit*max(dot(n, l), 0.0))+vec3(shine)+own, v.color.a)
+}
+
+// one triangle over the whole target
+@vertex
+fn post_vs(@builtin(vertex_index) i: int) -> Screen {
+	let uv = vec2(float((i<<1)&2), float(i&2))
+	return Screen { pos: vec4(uv.x*2.0-1.0, 1.0-uv.y*2.0, 0.0, 1.0), uv: uv }
+}
+
+// tone mapping (the ACES fit of K. Narkowicz) and gamma; post.x = 0 leaves the colors as they are
+@fragment
+fn post_fs(s: Screen, post: vec4, hdr: texture2d, smp: sampler) -> vec4 {
+	let c = sample_level(hdr, smp, s.uv, 0.0).rgb
+	let mapped = clamp(c*(2.51*c+0.03)/(c*(2.43*c+0.59)+0.14), 0.0, 1.0)
+	return vec4(select(clamp(c, 0.0, 1.0), pow(mapped, vec3(1.0/2.2)), post.x>0.5), 1.0)
+}

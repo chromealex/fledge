@@ -1,0 +1,172 @@
+// Checks the pictures of the test scene that one graphics API drew: fledge run check.fdg DIR REFERENCE.png
+// DIR/scene.png must agree with the reference and pass every check; each broken variant must fail the check that is
+// about what it breaks, so that no check can pass by luck.
+use image
+use scene
+
+// two pictures agree when at most 1 pixel in SHARE differs by more than NEAR in a channel
+const NEAR = 12
+const SHARE = 400
+
+// red, green, blue: the mean of 3 x 3 pixels around the place where the camera sees p
+fn color(img: image.Image, p: vec3) -> [int] {
+	let at = scene.pixel(p)
+	let sum = [0, 0, 0]
+	for y in at[1]-1..at[1]+2 {
+		for x in at[0]-1..at[0]+2 {
+			for c in 0..3 {
+				sum[c] += int(img.pixels[(y*img.width+x)*4+c])
+			}
+		}
+	}
+	return [sum[0]/9, sum[1]/9, sum[2]/9]
+}
+
+fn rgb(c: [int]) -> str {
+	return $"{c[0]},{c[1]},{c[2]}"
+}
+
+// what is wrong with the shadow: two black squares of the floor, one behind the sphere and one in the light
+fn shadow(img: image.Image) -> str {
+	let dark = color(img, vec3(1.75, 0.0, 0.25))[1]
+	let lit = color(img, vec3(2.75, 0.0, 0.25))[1]
+	if dark>lit-30 {
+		return $"in the shadow {dark}, in the light {lit}"
+	}
+	return ""
+}
+
+// a white and a black square of the floor, seen through the glass: both show, both blue
+fn glass(img: image.Image) -> str {
+	let white = color(img, vec3(-1.25, 0.0, 1.75))
+	let black = color(img, vec3(-1.75, 0.0, 1.75))
+	if white[1]-black[1]<30||white[2]-white[0]<10||black[2]-black[0]<40 {
+		return $"white square {rgb(white)}, black square {rgb(black)}"
+	}
+	return ""
+}
+
+// the magenta box behind the wall is drawn after it and must not show
+fn hidden(img: image.Image) -> str {
+	var n = 0
+	for i in 0..img.width*img.height {
+		if img.pixels[i*4]>200&&img.pixels[i*4+1]<120&&img.pixels[i*4+2]>200 {
+			n += 1
+		}
+	}
+	if n>0 {
+		return $"{n} pixels of the hidden box"
+	}
+	return ""
+}
+
+// the far floor is an even grey: its squares are smaller than a pixel there
+fn mips(img: image.Image) -> str {
+	let y = scene.pixel(vec3(0.0, 0.0, -42.0))[1]
+	var low = 255
+	var high = 0
+	for x in 20..140 {
+		let v = int(img.pixels[(y*img.width+x)*4+1])
+		low = min(low, v)
+		high = max(high, v)
+	}
+	if high-low>12 {
+		return $"far floor from {low} to {high}"
+	}
+	return ""
+}
+
+// five columns, each greener than the one before
+fn instances(img: image.Image) -> str {
+	var before = -1000
+	for i in 0..scene.COLUMNS {
+		let c = color(img, vec3(-6.05+2.0*f32(i), 2.7, -7.65))
+		let green = c[1]-c[0]
+		// the sky is blue, no column is
+		if c[2]>max(c[0], c[1])||green<before+10 {
+			return $"column {i}: {rgb(c)}"
+		}
+		before = green
+	}
+	return ""
+}
+
+// the bar is brighter than 8 bits hold; tone mapping keeps its left end darker than its right end
+fn tone(img: image.Image) -> str {
+	let left = color(img, vec3(-0.8, 0.25, 4.3))[1]
+	let right = color(img, vec3(0.8, 0.25, 4.3))[1]
+	if left<200||right-left<8 {
+		return $"bar from {left} to {right}"
+	}
+	return ""
+}
+
+// how many pixels differ by more than NEAR, and the largest difference
+fn compare(a: image.Image, b: image.Image) -> [int] {
+	var n = 0
+	var most = 0
+	for i in 0..a.width*a.height {
+		var d = 0
+		for c in 0..4 {
+			d = max(d, abs(int(a.pixels[i*4+c])-int(b.pixels[i*4+c])))
+		}
+		most = max(most, d)
+		if d>NEAR {
+			n += 1
+		}
+	}
+	return [n, most]
+}
+
+struct Check {
+	name: str
+	// the variant that breaks it
+	broken: str
+	run: fn(image.Image) -> str
+}
+
+fn main() {
+	let a = args()
+	let want = image.read(a[1])?
+	let total = scene.WIDTH*scene.HEIGHT
+	let checks = [
+		Check { name: "shadow", broken: "noshadow", run: shadow },
+		Check { name: "glass", broken: "noblend", run: glass },
+		Check { name: "hidden", broken: "nodepth", run: hidden },
+		Check { name: "mips", broken: "nomips", run: mips },
+		Check { name: "instances", broken: "oneinstance", run: instances },
+		Check { name: "tone", broken: "notone", run: tone },
+	]
+	var bad = 0
+	for v in scene.variants() {
+		let img = image.read($"{a[0]}/{v}.png")?
+		if img.width!=scene.WIDTH||img.height!=scene.HEIGHT {
+			print($"FAIL {v}: {img.width} x {img.height} pixels")
+			exit(1)
+		}
+		let d = compare(img, want)
+		let same = d[0]*SHARE<=total
+		print($"{v}: {d[0]} of {total} pixels differ from the reference by more than {NEAR}, the largest difference is {d[1]}")
+		if same!=(v=="scene") {
+			print($"FAIL {v}: agrees with the reference: {same}")
+			bad += 1
+		}
+		for k in checks {
+			let wrong = k.run(img)
+			if v==k.broken {
+				print($"  {k.name} is broken on purpose: {wrong}")
+				if wrong=="" {
+					print($"FAIL {v}: the check {k.name} passes")
+					bad += 1
+				}
+			} else if wrong!=""&&v=="scene" {
+				print($"FAIL {v}: {k.name}: {wrong}")
+				bad += 1
+			}
+		}
+	}
+	if bad>0 {
+		exit(1)
+	}
+	print("scene ok")
+}

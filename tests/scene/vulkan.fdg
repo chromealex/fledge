@@ -1,0 +1,516 @@
+// The test scene on Vulkan: fledge run vulkan.fdg SHADERS.spv DIR   writes DIR/VARIANT.png for each variant.
+// triangle.fdg, with the device and buffer functions, is tests/vk/triangle.fdg (tests/scene.sh copies it here).
+use image
+use scene
+use triangle
+use vk
+
+const DEPTH = vk.FORMAT_D32_SFLOAT
+const HDR = vk.FORMAT_R16G16B16A16_SFLOAT
+
+// what to destroy after a frame, last first
+struct Trash {
+	items: [fn()]
+}
+
+struct Target {
+	pass: ptr
+	frame: ptr
+	w: int
+	h: int
+}
+
+// what both scene passes bind: 0 Frame, 1 Object, 2 texture, 3 sampler, 4 shadow map, 5 comparison sampler
+struct Layout {
+	set: ptr
+	pipe: ptr
+}
+
+fn bytes_of(a: [f32], g: triangle.Gpu, usage: long, t: Trash) -> ptr! {
+	let b = triangle.host_buffer(g, long(len(a)*4), usage)?
+	for i in 0..len(a) {
+		vk.set_f32_at(b[2], i, a[i])
+	}
+	drop_buffer(g, b, t)
+	return b[0]
+}
+
+fn drop_buffer(g: triangle.Gpu, b: [ptr], t: Trash) {
+	push(t.items, () => vk.FreeMemory(g.dev, b[1], vk.null()))
+	push(t.items, () => vk.DestroyBuffer(g.dev, b[0], vk.null()))
+}
+
+// image, view
+fn texture(g: triangle.Gpu, format: int, w: int, h: int, levels: int, usage: long, t: Trash) -> [ptr]! {
+	let m = g.m
+	let out = vk.alloc(m, 8)
+	let ii = vk.new_ImageCreateInfo(m)
+	vk.ImageCreateInfo_imageType(ii, vk.IMAGE_TYPE_2D)
+	vk.ImageCreateInfo_format(ii, format)
+	let ext = vk.ImageCreateInfo_extent(ii)
+	vk.Extent3D_width(ext, w)
+	vk.Extent3D_height(ext, h)
+	vk.Extent3D_depth(ext, 1)
+	vk.ImageCreateInfo_mipLevels(ii, levels)
+	vk.ImageCreateInfo_arrayLayers(ii, 1)
+	vk.ImageCreateInfo_samples(ii, vk.SAMPLE_COUNT_1_BIT)
+	vk.ImageCreateInfo_usage(ii, usage)
+	vk.check(vk.CreateImage(g.dev, ii, vk.null(), out))?
+	let img = vk.ptr_at(out, 0)
+	let req = vk.new_MemoryRequirements(m)
+	vk.GetImageMemoryRequirements(g.dev, img, req)
+	let mem = triangle.memory(g, req, 0)?
+	vk.check(vk.BindImageMemory(g.dev, img, mem, 0))?
+	let vi = vk.new_ImageViewCreateInfo(m)
+	vk.ImageViewCreateInfo_image(vi, img)
+	vk.ImageViewCreateInfo_viewType(vi, vk.IMAGE_VIEW_TYPE_2D)
+	vk.ImageViewCreateInfo_format(vi, format)
+	range(vk.ImageViewCreateInfo_subresourceRange(vi), format, levels)
+	vk.check(vk.CreateImageView(g.dev, vi, vk.null(), out))?
+	let view = vk.ptr_at(out, 0)
+	push(t.items, () => vk.FreeMemory(g.dev, mem, vk.null()))
+	push(t.items, () => vk.DestroyImage(g.dev, img, vk.null()))
+	push(t.items, () => vk.DestroyImageView(g.dev, view, vk.null()))
+	return [img, view]
+}
+
+fn range(r: ptr, format: int, levels: int) {
+	let aspect = match format==DEPTH { true => vk.IMAGE_ASPECT_DEPTH_BIT, false => vk.IMAGE_ASPECT_COLOR_BIT }
+	vk.ImageSubresourceRange_aspectMask(r, aspect)
+	vk.ImageSubresourceRange_levelCount(r, levels)
+	vk.ImageSubresourceRange_layerCount(r, 1)
+}
+
+fn barrier(g: triangle.Gpu, cb: ptr, img: ptr, levels: int, from: int, to: int) {
+	let b = vk.new_ImageMemoryBarrier(g.m)
+	vk.ImageMemoryBarrier_srcAccessMask(b, vk.ACCESS_MEMORY_WRITE_BIT)
+	vk.ImageMemoryBarrier_dstAccessMask(b, vk.ACCESS_MEMORY_READ_BIT|vk.ACCESS_MEMORY_WRITE_BIT)
+	vk.ImageMemoryBarrier_oldLayout(b, from)
+	vk.ImageMemoryBarrier_newLayout(b, to)
+	vk.ImageMemoryBarrier_srcQueueFamilyIndex(b, vk.QUEUE_FAMILY_IGNORED)
+	vk.ImageMemoryBarrier_dstQueueFamilyIndex(b, vk.QUEUE_FAMILY_IGNORED)
+	vk.ImageMemoryBarrier_image(b, img)
+	range(vk.ImageMemoryBarrier_subresourceRange(b), vk.FORMAT_R8G8B8A8_UNORM, levels)
+	vk.CmdPipelineBarrier(cb, vk.PIPELINE_STAGE_ALL_COMMANDS_BIT, vk.PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, vk.null(), 0, vk.null(), 1, b)
+}
+
+// level `level` of an RGBA8 image, w x h, in a buffer from `at`
+fn region(g: triangle.Gpu, w: int, h: int, level: int, at: int) -> ptr {
+	let r = vk.new_BufferImageCopy(g.m)
+	vk.BufferImageCopy_bufferOffset(r, at)
+	let layers = vk.BufferImageCopy_imageSubresource(r)
+	vk.ImageSubresourceLayers_aspectMask(layers, vk.IMAGE_ASPECT_COLOR_BIT)
+	vk.ImageSubresourceLayers_mipLevel(layers, level)
+	vk.ImageSubresourceLayers_layerCount(layers, 1)
+	vk.Extent3D_width(vk.BufferImageCopy_imageExtent(r), w)
+	vk.Extent3D_height(vk.BufferImageCopy_imageExtent(r), h)
+	vk.Extent3D_depth(vk.BufferImageCopy_imageExtent(r), 1)
+	return r
+}
+
+// a texture with its mip levels, as a view
+fn upload(g: triangle.Gpu, cb: ptr, levels: [[u8]], t: Trash) -> ptr! {
+	let img = texture(g, vk.FORMAT_R8G8B8A8_UNORM, scene.TEXTURE, scene.TEXTURE, len(levels), vk.IMAGE_USAGE_TRANSFER_DST_BIT|vk.IMAGE_USAGE_SAMPLED_BIT, t)?
+	barrier(g, cb, img[0], len(levels), vk.IMAGE_LAYOUT_UNDEFINED, vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+	for i in 0..len(levels) {
+		let b = triangle.host_buffer(g, long(len(levels[i])), vk.BUFFER_USAGE_TRANSFER_SRC_BIT)?
+		drop_buffer(g, b, t)
+		vk.write(b[2], 0, levels[i])
+		let n = scene.TEXTURE>>i
+		vk.CmdCopyBufferToImage(cb, b[0], img[0], vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, region(g, n, n, i, 0))
+	}
+	barrier(g, cb, img[0], len(levels), vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+	return img[1]
+}
+
+// a render pass that clears its images, stores them and leaves them in these layouts, with its framebuffer
+fn target(g: triangle.Gpu, w: int, h: int, views: [ptr], formats: [int], after: [int], t: Trash) -> Target! {
+	let m = g.m
+	let out = vk.alloc(m, 8)
+	let atts = vk.array_AttachmentDescription(m, len(views))
+	let sub = vk.new_SubpassDescription(m)
+	vk.SubpassDescription_pipelineBindPoint(sub, vk.PIPELINE_BIND_POINT_GRAPHICS)
+	for i in 0..len(views) {
+		let a = vk.at_AttachmentDescription(atts, i)
+		vk.AttachmentDescription_format(a, formats[i])
+		vk.AttachmentDescription_samples(a, vk.SAMPLE_COUNT_1_BIT)
+		vk.AttachmentDescription_loadOp(a, vk.ATTACHMENT_LOAD_OP_CLEAR)
+		vk.AttachmentDescription_storeOp(a, vk.ATTACHMENT_STORE_OP_STORE)
+		vk.AttachmentDescription_stencilLoadOp(a, vk.ATTACHMENT_LOAD_OP_DONT_CARE)
+		vk.AttachmentDescription_stencilStoreOp(a, vk.ATTACHMENT_STORE_OP_DONT_CARE)
+		vk.AttachmentDescription_initialLayout(a, vk.IMAGE_LAYOUT_UNDEFINED)
+		vk.AttachmentDescription_finalLayout(a, after[i])
+		let ref = vk.new_AttachmentReference(m)
+		vk.AttachmentReference_attachment(ref, i)
+		if formats[i]==DEPTH {
+			vk.AttachmentReference_layout(ref, vk.IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
+			vk.SubpassDescription_pDepthStencilAttachment(sub, ref)
+		} else {
+			vk.AttachmentReference_layout(ref, vk.IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+			vk.SubpassDescription_colorAttachmentCount(sub, 1)
+			vk.SubpassDescription_pColorAttachments(sub, ref)
+		}
+	}
+	// what comes later reads what this pass wrote
+	let dep = vk.new_SubpassDependency(m)
+	vk.SubpassDependency_dstSubpass(dep, vk.SUBPASS_EXTERNAL)
+	vk.SubpassDependency_srcStageMask(dep, vk.PIPELINE_STAGE_ALL_COMMANDS_BIT)
+	vk.SubpassDependency_dstStageMask(dep, vk.PIPELINE_STAGE_ALL_COMMANDS_BIT)
+	vk.SubpassDependency_srcAccessMask(dep, vk.ACCESS_MEMORY_WRITE_BIT)
+	vk.SubpassDependency_dstAccessMask(dep, vk.ACCESS_MEMORY_READ_BIT|vk.ACCESS_MEMORY_WRITE_BIT)
+	let rp = vk.new_RenderPassCreateInfo(m)
+	vk.RenderPassCreateInfo_attachmentCount(rp, len(views))
+	vk.RenderPassCreateInfo_pAttachments(rp, atts)
+	vk.RenderPassCreateInfo_subpassCount(rp, 1)
+	vk.RenderPassCreateInfo_pSubpasses(rp, sub)
+	vk.RenderPassCreateInfo_dependencyCount(rp, 1)
+	vk.RenderPassCreateInfo_pDependencies(rp, dep)
+	vk.check(vk.CreateRenderPass(g.dev, rp, vk.null(), out))?
+	let pass = vk.ptr_at(out, 0)
+	push(t.items, () => vk.DestroyRenderPass(g.dev, pass, vk.null()))
+	let fi = vk.new_FramebufferCreateInfo(m)
+	vk.FramebufferCreateInfo_renderPass(fi, pass)
+	vk.FramebufferCreateInfo_attachmentCount(fi, len(views))
+	vk.FramebufferCreateInfo_pAttachments(fi, vk.ptrs(m, views))
+	vk.FramebufferCreateInfo_width(fi, w)
+	vk.FramebufferCreateInfo_height(fi, h)
+	vk.FramebufferCreateInfo_layers(fi, 1)
+	vk.check(vk.CreateFramebuffer(g.dev, fi, vk.null(), out))?
+	let frame = vk.ptr_at(out, 0)
+	push(t.items, () => vk.DestroyFramebuffer(g.dev, frame, vk.null()))
+	return Target { pass: pass, frame: frame, w: w, h: h }
+}
+
+// the descriptors of these types at bindings 0, 1, ...
+fn layout(g: triangle.Gpu, types: [int], t: Trash) -> Layout! {
+	let m = g.m
+	let out = vk.alloc(m, 8)
+	let bs = vk.array_DescriptorSetLayoutBinding(m, len(types))
+	for i in 0..len(types) {
+		let b = vk.at_DescriptorSetLayoutBinding(bs, i)
+		vk.DescriptorSetLayoutBinding_binding(b, i)
+		vk.DescriptorSetLayoutBinding_descriptorType(b, types[i])
+		vk.DescriptorSetLayoutBinding_descriptorCount(b, 1)
+		vk.DescriptorSetLayoutBinding_stageFlags(b, vk.SHADER_STAGE_VERTEX_BIT|vk.SHADER_STAGE_FRAGMENT_BIT)
+	}
+	let di = vk.new_DescriptorSetLayoutCreateInfo(m)
+	vk.DescriptorSetLayoutCreateInfo_bindingCount(di, len(types))
+	vk.DescriptorSetLayoutCreateInfo_pBindings(di, bs)
+	vk.check(vk.CreateDescriptorSetLayout(g.dev, di, vk.null(), out))?
+	let set = vk.ptr_at(out, 0)
+	push(t.items, () => vk.DestroyDescriptorSetLayout(g.dev, set, vk.null()))
+	let pi = vk.new_PipelineLayoutCreateInfo(m)
+	vk.PipelineLayoutCreateInfo_setLayoutCount(pi, 1)
+	vk.PipelineLayoutCreateInfo_pSetLayouts(pi, vk.ptrs(m, [set]))
+	vk.check(vk.CreatePipelineLayout(g.dev, pi, vk.null(), out))?
+	let pipe = vk.ptr_at(out, 0)
+	push(t.items, () => vk.DestroyPipelineLayout(g.dev, pipe, vk.null()))
+	return Layout { set: set, pipe: pipe }
+}
+
+// a descriptor set: item i is a buffer, a view or a sampler, as types[i] says
+fn descriptors(g: triangle.Gpu, l: Layout, types: [int], items: [ptr], depth_at: int, t: Trash) -> ptr! {
+	let m = g.m
+	let out = vk.alloc(m, 8)
+	let sizes = vk.array_DescriptorPoolSize(m, len(types))
+	for i in 0..len(types) {
+		vk.DescriptorPoolSize_type(vk.at_DescriptorPoolSize(sizes, i), types[i])
+		vk.DescriptorPoolSize_descriptorCount(vk.at_DescriptorPoolSize(sizes, i), 1)
+	}
+	let pi = vk.new_DescriptorPoolCreateInfo(m)
+	vk.DescriptorPoolCreateInfo_maxSets(pi, 1)
+	vk.DescriptorPoolCreateInfo_poolSizeCount(pi, len(types))
+	vk.DescriptorPoolCreateInfo_pPoolSizes(pi, sizes)
+	vk.check(vk.CreateDescriptorPool(g.dev, pi, vk.null(), out))?
+	let pool = vk.ptr_at(out, 0)
+	push(t.items, () => vk.DestroyDescriptorPool(g.dev, pool, vk.null()))
+	let ai = vk.new_DescriptorSetAllocateInfo(m)
+	vk.DescriptorSetAllocateInfo_descriptorPool(ai, pool)
+	vk.DescriptorSetAllocateInfo_descriptorSetCount(ai, 1)
+	vk.DescriptorSetAllocateInfo_pSetLayouts(ai, vk.ptrs(m, [l.set]))
+	vk.check(vk.AllocateDescriptorSets(g.dev, ai, out))?
+	let set = vk.ptr_at(out, 0)
+	for i in 0..len(types) {
+		let w = vk.new_WriteDescriptorSet(m)
+		vk.WriteDescriptorSet_dstSet(w, set)
+		vk.WriteDescriptorSet_dstBinding(w, i)
+		vk.WriteDescriptorSet_descriptorCount(w, 1)
+		vk.WriteDescriptorSet_descriptorType(w, types[i])
+		let ii = vk.new_DescriptorImageInfo(m)
+		if types[i]==vk.DESCRIPTOR_TYPE_SAMPLER {
+			vk.DescriptorImageInfo_sampler(ii, items[i])
+			vk.WriteDescriptorSet_pImageInfo(w, ii)
+		} else if types[i]==vk.DESCRIPTOR_TYPE_SAMPLED_IMAGE {
+			vk.DescriptorImageInfo_imageView(ii, items[i])
+			let how = match i==depth_at { true => vk.IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, false => vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }
+			vk.DescriptorImageInfo_imageLayout(ii, how)
+			vk.WriteDescriptorSet_pImageInfo(w, ii)
+		} else {
+			let b = vk.new_DescriptorBufferInfo(m)
+			vk.DescriptorBufferInfo_buffer(b, items[i])
+			let one = match types[i]==vk.DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC { true => long(scene.OBJECT), false => vk.WHOLE_SIZE }
+			vk.DescriptorBufferInfo_range(b, one)
+			vk.WriteDescriptorSet_pBufferInfo(w, b)
+		}
+		vk.UpdateDescriptorSets(g.dev, 1, w, 0, vk.null())
+	}
+	return set
+}
+
+fn sampler(g: triangle.Gpu, compare: bool, t: Trash) -> ptr! {
+	let si = vk.new_SamplerCreateInfo(g.m)
+	if compare {
+		vk.SamplerCreateInfo_compareEnable(si, true)
+		vk.SamplerCreateInfo_compareOp(si, vk.COMPARE_OP_LESS_OR_EQUAL)
+		for set in [vk.SamplerCreateInfo_addressModeU, vk.SamplerCreateInfo_addressModeV, vk.SamplerCreateInfo_addressModeW] {
+			set(si, vk.SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+		}
+	} else {
+		vk.SamplerCreateInfo_magFilter(si, vk.FILTER_LINEAR)
+		vk.SamplerCreateInfo_minFilter(si, vk.FILTER_LINEAR)
+		vk.SamplerCreateInfo_mipmapMode(si, vk.SAMPLER_MIPMAP_MODE_LINEAR)
+		vk.SamplerCreateInfo_maxLod(si, 16.0)
+	}
+	let out = vk.alloc(g.m, 8)
+	vk.check(vk.CreateSampler(g.dev, si, vk.null(), out))?
+	let s = vk.ptr_at(out, 0)
+	push(t.items, () => vk.DestroySampler(g.dev, s, vk.null()))
+	return s
+}
+
+// entry points vs and fs ("" for depth only) for a target; depth: "no", "test" or "always", with writes or without
+fn pipeline(g: triangle.Gpu, module: ptr, vs: str, fs: str, l: Layout, to: Target, depth: str, write: bool, blend: bool, t: Trash) -> ptr! {
+	let m = g.m
+	let gp = vk.new_GraphicsPipelineCreateInfo(m)
+	let stages = vk.array_PipelineShaderStageCreateInfo(m, 2)
+	vk.copy_mem(vk.at_PipelineShaderStageCreateInfo(stages, 0), triangle.stage(m, vk.SHADER_STAGE_VERTEX_BIT, module, vs), vk.SIZE_PipelineShaderStageCreateInfo)
+	var count = 1
+	if fs!="" {
+		vk.copy_mem(vk.at_PipelineShaderStageCreateInfo(stages, 1), triangle.stage(m, vk.SHADER_STAGE_FRAGMENT_BIT, module, fs), vk.SIZE_PipelineShaderStageCreateInfo)
+		count = 2
+	}
+	vk.GraphicsPipelineCreateInfo_stageCount(gp, count)
+	vk.GraphicsPipelineCreateInfo_pStages(gp, stages)
+	let vi = vk.new_PipelineVertexInputStateCreateInfo(m)
+	if vs!="post_vs" {
+		let b = vk.new_VertexInputBindingDescription(m)
+		vk.VertexInputBindingDescription_stride(b, scene.VERTEX*4)
+		let offsets = [0, 12, 24]
+		let attrs = vk.array_VertexInputAttributeDescription(m, 3)
+		for i in 0..3 {
+			let a = vk.at_VertexInputAttributeDescription(attrs, i)
+			vk.VertexInputAttributeDescription_location(a, i)
+			let f = match i { 2 => vk.FORMAT_R32G32_SFLOAT, _ => vk.FORMAT_R32G32B32_SFLOAT }
+			vk.VertexInputAttributeDescription_format(a, f)
+			vk.VertexInputAttributeDescription_offset(a, offsets[i])
+		}
+		vk.PipelineVertexInputStateCreateInfo_vertexBindingDescriptionCount(vi, 1)
+		vk.PipelineVertexInputStateCreateInfo_pVertexBindingDescriptions(vi, b)
+		vk.PipelineVertexInputStateCreateInfo_vertexAttributeDescriptionCount(vi, 3)
+		vk.PipelineVertexInputStateCreateInfo_pVertexAttributeDescriptions(vi, attrs)
+	}
+	vk.GraphicsPipelineCreateInfo_pVertexInputState(gp, vi)
+	let ia = vk.new_PipelineInputAssemblyStateCreateInfo(m)
+	vk.PipelineInputAssemblyStateCreateInfo_topology(ia, vk.PRIMITIVE_TOPOLOGY_TRIANGLE_LIST)
+	vk.GraphicsPipelineCreateInfo_pInputAssemblyState(gp, ia)
+	// y points up in the shaders and the SPIR-V flips it: a plain viewport puts it at the top
+	let viewport = vk.new_Viewport(m)
+	vk.Viewport_width(viewport, f32(to.w))
+	vk.Viewport_height(viewport, f32(to.h))
+	vk.Viewport_maxDepth(viewport, 1.0)
+	let scissor = vk.new_Rect2D(m)
+	vk.Extent2D_width(vk.Rect2D_extent(scissor), to.w)
+	vk.Extent2D_height(vk.Rect2D_extent(scissor), to.h)
+	let vp = vk.new_PipelineViewportStateCreateInfo(m)
+	vk.PipelineViewportStateCreateInfo_viewportCount(vp, 1)
+	vk.PipelineViewportStateCreateInfo_pViewports(vp, viewport)
+	vk.PipelineViewportStateCreateInfo_scissorCount(vp, 1)
+	vk.PipelineViewportStateCreateInfo_pScissors(vp, scissor)
+	vk.GraphicsPipelineCreateInfo_pViewportState(gp, vp)
+	let rs = vk.new_PipelineRasterizationStateCreateInfo(m)
+	vk.PipelineRasterizationStateCreateInfo_lineWidth(rs, 1.0)
+	vk.GraphicsPipelineCreateInfo_pRasterizationState(gp, rs)
+	let ms = vk.new_PipelineMultisampleStateCreateInfo(m)
+	vk.PipelineMultisampleStateCreateInfo_rasterizationSamples(ms, vk.SAMPLE_COUNT_1_BIT)
+	vk.GraphicsPipelineCreateInfo_pMultisampleState(gp, ms)
+	if depth!="no" {
+		let ds = vk.new_PipelineDepthStencilStateCreateInfo(m)
+		vk.PipelineDepthStencilStateCreateInfo_depthTestEnable(ds, true)
+		vk.PipelineDepthStencilStateCreateInfo_depthWriteEnable(ds, write)
+		let op = match depth { "always" => vk.COMPARE_OP_ALWAYS, _ => vk.COMPARE_OP_LESS }
+		vk.PipelineDepthStencilStateCreateInfo_depthCompareOp(ds, op)
+		vk.GraphicsPipelineCreateInfo_pDepthStencilState(gp, ds)
+	}
+	if fs!="" {
+		let a = vk.new_PipelineColorBlendAttachmentState(m)
+		vk.PipelineColorBlendAttachmentState_colorWriteMask(a, vk.COLOR_COMPONENT_R_BIT|vk.COLOR_COMPONENT_G_BIT|vk.COLOR_COMPONENT_B_BIT|vk.COLOR_COMPONENT_A_BIT)
+		vk.PipelineColorBlendAttachmentState_blendEnable(a, blend)
+		vk.PipelineColorBlendAttachmentState_srcColorBlendFactor(a, vk.BLEND_FACTOR_SRC_ALPHA)
+		vk.PipelineColorBlendAttachmentState_dstColorBlendFactor(a, vk.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+		vk.PipelineColorBlendAttachmentState_srcAlphaBlendFactor(a, vk.BLEND_FACTOR_ONE)
+		let cs = vk.new_PipelineColorBlendStateCreateInfo(m)
+		vk.PipelineColorBlendStateCreateInfo_attachmentCount(cs, 1)
+		vk.PipelineColorBlendStateCreateInfo_pAttachments(cs, a)
+		vk.GraphicsPipelineCreateInfo_pColorBlendState(gp, cs)
+	}
+	vk.GraphicsPipelineCreateInfo_layout(gp, l.pipe)
+	vk.GraphicsPipelineCreateInfo_renderPass(gp, to.pass)
+	let out = vk.alloc(m, 8)
+	vk.check(vk.CreateGraphicsPipelines(g.dev, vk.null(), 1, gp, vk.null(), out))?
+	let p = vk.ptr_at(out, 0)
+	push(t.items, () => vk.DestroyPipeline(g.dev, p, vk.null()))
+	return p
+}
+
+fn begin_pass(g: triangle.Gpu, cb: ptr, to: Target, colors: bool) {
+	let clears = vk.array_ClearValue(g.m, 2)
+	var depth_at = 0
+	if colors {
+		let rgba = vk.ClearColorValue_float32(vk.ClearValue_color(vk.at_ClearValue(clears, 0)))
+		for i in 0..3 {
+			vk.set_f32_at(rgba, i, f32(scene.sky()[i]))
+		}
+		vk.set_f32_at(rgba, 3, 1.0)
+		depth_at = 1
+	}
+	vk.ClearDepthStencilValue_depth(vk.ClearValue_depthStencil(vk.at_ClearValue(clears, depth_at)), 1.0)
+	let bi = vk.new_RenderPassBeginInfo(g.m)
+	vk.RenderPassBeginInfo_renderPass(bi, to.pass)
+	vk.RenderPassBeginInfo_framebuffer(bi, to.frame)
+	vk.Extent2D_width(vk.Rect2D_extent(vk.RenderPassBeginInfo_renderArea(bi)), to.w)
+	vk.Extent2D_height(vk.Rect2D_extent(vk.RenderPassBeginInfo_renderArea(bi)), to.h)
+	vk.RenderPassBeginInfo_clearValueCount(bi, 2)
+	vk.RenderPassBeginInfo_pClearValues(bi, clears)
+	vk.CmdBeginRenderPass(cb, bi, vk.SUBPASS_CONTENTS_INLINE)
+}
+
+// the picture as RGBA, row by row from the top
+fn draw(g: triangle.Gpu, module: ptr, s: scene.Scene) -> [u8]! {
+	let t = Trash { items: [] }
+	let cb = triangle.begin(g)?
+	let textures = [upload(g, cb, s.textures[0], t)?, upload(g, cb, s.textures[1], t)?]
+	let vertices = bytes_of(s.vertices, g, vk.BUFFER_USAGE_VERTEX_BUFFER_BIT, t)?
+	let frame = bytes_of(s.frame, g, vk.BUFFER_USAGE_UNIFORM_BUFFER_BIT, t)?
+	let objects = bytes_of(s.objects, g, vk.BUFFER_USAGE_UNIFORM_BUFFER_BIT, t)?
+	let post = bytes_of(s.post, g, vk.BUFFER_USAGE_UNIFORM_BUFFER_BIT, t)?
+	let ib = triangle.host_buffer(g, long(len(s.indices)*2), vk.BUFFER_USAGE_INDEX_BUFFER_BIT)?
+	drop_buffer(g, ib, t)
+	let raw: [u8] = []
+	for i in s.indices {
+		push(raw, int(i)&255)
+		push(raw, int(i)>>8)
+	}
+	vk.write(ib[2], 0, raw)
+
+	let sampled = vk.IMAGE_USAGE_SAMPLED_BIT
+	let map = texture(g, DEPTH, scene.SHADOW, scene.SHADOW, 1, vk.IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|sampled, t)?
+	let hdr = texture(g, HDR, scene.WIDTH, scene.HEIGHT, 1, vk.IMAGE_USAGE_COLOR_ATTACHMENT_BIT|sampled, t)?
+	let depth = texture(g, DEPTH, scene.WIDTH, scene.HEIGHT, 1, vk.IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, t)?
+	let out = texture(g, vk.FORMAT_R8G8B8A8_UNORM, scene.WIDTH, scene.HEIGHT, 1, vk.IMAGE_USAGE_COLOR_ATTACHMENT_BIT|vk.IMAGE_USAGE_TRANSFER_SRC_BIT, t)?
+	let to_map = target(g, scene.SHADOW, scene.SHADOW, [map[1]], [DEPTH], [vk.IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL], t)?
+	let to_hdr = target(g, scene.WIDTH, scene.HEIGHT, [hdr[1], depth[1]], [HDR, DEPTH], [vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, vk.IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL], t)?
+	let to_out = target(g, scene.WIDTH, scene.HEIGHT, [out[1]], [vk.FORMAT_R8G8B8A8_UNORM], [vk.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL], t)?
+
+	let smp = sampler(g, false, t)?
+	let cmp = sampler(g, true, t)?
+	let vertex_types = [vk.DESCRIPTOR_TYPE_UNIFORM_BUFFER, vk.DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC]
+	let scene_types = [vk.DESCRIPTOR_TYPE_UNIFORM_BUFFER, vk.DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, vk.DESCRIPTOR_TYPE_SAMPLED_IMAGE, vk.DESCRIPTOR_TYPE_SAMPLER, vk.DESCRIPTOR_TYPE_SAMPLED_IMAGE, vk.DESCRIPTOR_TYPE_SAMPLER]
+	let post_types = [vk.DESCRIPTOR_TYPE_UNIFORM_BUFFER, vk.DESCRIPTOR_TYPE_SAMPLED_IMAGE, vk.DESCRIPTOR_TYPE_SAMPLER]
+	let shadow_layout = layout(g, vertex_types, t)?
+	let scene_layout = layout(g, scene_types, t)?
+	let post_layout = layout(g, post_types, t)?
+	let shadow_set = descriptors(g, shadow_layout, vertex_types, [frame, objects], -1, t)?
+	let sets: [ptr] = []
+	for view in textures {
+		push(sets, descriptors(g, scene_layout, scene_types, [frame, objects, view, smp, map[1], cmp], 4, t)?)
+	}
+	let post_set = descriptors(g, post_layout, post_types, [post, hdr[1], smp], -1, t)?
+
+	let how = match s.depth_test { true => "test", false => "always" }
+	let shadow_pipe = pipeline(g, module, "shadow_vs", "", shadow_layout, to_map, "test", true, false, t)?
+	let solid_pipe = pipeline(g, module, "scene_vs", "scene_fs", scene_layout, to_hdr, how, true, false, t)?
+	let glass_pipe = pipeline(g, module, "scene_vs", "scene_fs", scene_layout, to_hdr, how, false, s.blend, t)?
+	let post_pipe = pipeline(g, module, "post_vs", "post_fs", post_layout, to_out, "no", false, false, t)?
+
+	let solid = len(s.draws)-s.glass
+	vk.CmdBindVertexBuffers(cb, 0, 1, vk.ptrs(g.m, [vertices]), vk.alloc(g.m, 8))
+	vk.CmdBindIndexBuffer(cb, ib[0], 0, vk.INDEX_TYPE_UINT16)
+	begin_pass(g, cb, to_map, false)
+	vk.CmdBindPipeline(cb, vk.PIPELINE_BIND_POINT_GRAPHICS, shadow_pipe)
+	if s.shadows {
+		for i in 0..solid {
+			let d = s.draws[i]
+			vk.CmdBindDescriptorSets(cb, vk.PIPELINE_BIND_POINT_GRAPHICS, shadow_layout.pipe, 0, 1, vk.ptrs(g.m, [shadow_set]), 1, vk.u32s(g.m, [long(i*scene.OBJECT)]))
+			vk.CmdDrawIndexed(cb, d.count, d.instances, d.first, 0, 0)
+		}
+	}
+	vk.CmdEndRenderPass(cb)
+	begin_pass(g, cb, to_hdr, true)
+	vk.CmdBindPipeline(cb, vk.PIPELINE_BIND_POINT_GRAPHICS, solid_pipe)
+	for i in 0..len(s.draws) {
+		let d = s.draws[i]
+		if i==solid {
+			vk.CmdBindPipeline(cb, vk.PIPELINE_BIND_POINT_GRAPHICS, glass_pipe)
+		}
+		vk.CmdBindDescriptorSets(cb, vk.PIPELINE_BIND_POINT_GRAPHICS, scene_layout.pipe, 0, 1, vk.ptrs(g.m, [sets[d.texture]]), 1, vk.u32s(g.m, [long(i*scene.OBJECT)]))
+		vk.CmdDrawIndexed(cb, d.count, d.instances, d.first, 0, 0)
+	}
+	vk.CmdEndRenderPass(cb)
+	begin_pass(g, cb, to_out, true)
+	vk.CmdBindPipeline(cb, vk.PIPELINE_BIND_POINT_GRAPHICS, post_pipe)
+	vk.CmdBindDescriptorSets(cb, vk.PIPELINE_BIND_POINT_GRAPHICS, post_layout.pipe, 0, 1, vk.ptrs(g.m, [post_set]), 0, vk.null())
+	vk.CmdDraw(cb, 3, 1, 0, 0)
+	vk.CmdEndRenderPass(cb)
+
+	let n = scene.WIDTH*scene.HEIGHT*4
+	let back = triangle.host_buffer(g, long(n), vk.BUFFER_USAGE_TRANSFER_DST_BIT)?
+	drop_buffer(g, back, t)
+	vk.CmdCopyImageToBuffer(cb, out[0], vk.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, back[0], 1, region(g, scene.WIDTH, scene.HEIGHT, 0, 0))
+	triangle.finish(g, cb)?
+	let px = vk.read(back[2], 0, n)
+	while len(t.items)>0 {
+		let f = pop(t.items)
+		f()
+	}
+	return px
+}
+
+fn run(spirv: str, dir: str) -> ! {
+	let m = vk.arena()
+	let msgs: [str] = []
+	let note: fn(int, long, ptr) -> bool = (a, b, d) => triangle.note(msgs, a, d)
+	let inst = triangle.instance(m, msgs, note)?
+	let g = triangle.device(m, inst[0])?
+	let module = triangle.shader(g, spirv)?
+	for v in scene.variants() {
+		image.write($"{dir}/{v}.png", image.Image { width: scene.WIDTH, height: scene.HEIGHT, pixels: draw(g, module, scene.make(v))? })?
+	}
+	vk.DestroyShaderModule(g.dev, module, vk.null())
+	vk.DestroyCommandPool(g.dev, g.pool, vk.null())
+	vk.DestroyDevice(g.dev, vk.null())
+	for s in msgs {
+		print("validation: "+s)
+	}
+	if !vk.is_null(inst[1]) {
+		vk.DestroyDebugUtilsMessengerEXT(inst[0], inst[1], vk.null())
+	}
+	vk.DestroyInstance(inst[0], vk.null())
+	vk.drop(m)
+}
+
+fn main() {
+	if !vk.open() {
+		print("SKIP: no Vulkan loader")
+		return
+	}
+	if let _ = run(read_file(args()[0]), args()[1]) {
+		print("drawn")
+	} else e {
+		if e=="no Vulkan device"||e=="ERROR_INCOMPATIBLE_DRIVER"||e=="ERROR_INITIALIZATION_FAILED" {
+			print("SKIP: "+e)
+			return
+		}
+		print("vk error: "+e)
+		exit(1)
+	}
+}
