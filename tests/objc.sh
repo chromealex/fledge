@@ -66,6 +66,21 @@ for mode in "" --release; do
         [ "$n" = $([ $c = map ] && echo 20000000 || echo 80000000) ] && [ "${peak:-9999}" -lt 150 ] || fail "objc/grow_memory $mode $c: $out MB"
     done
 done
+# frames that change long-lived data in the ways of spec/memory.md that keep memory flat: 200 MB and more if they did not
+for mode in "" --release; do
+    "$fledge" build $mode "$here/objc/frames.fdg" -o "$dir/frames" > "$dir/log" 2>&1 || { fail "build $mode objc/frames: $(cat "$dir/log")"; continue; }
+    while read -r c n want; do
+        out=$( { /usr/bin/time -l "$dir/frames" $c $n; } 2>&1 | awk 'NR==1{o=$0} /maximum resident/{printf "%d %s", $1/1048576, o}')
+        read -r peak got <<< "$out"
+        [ "$got" = "$want" ] && [ "${peak:-9999}" -lt 60 ] || fail "objc/frames $mode $c: wanted $want and less than 60 MB, got $out"
+    done <<'F'
+grow 60000 60000 60000 0
+pop_500 60000 60000 500 0
+pop_5000 60000 60000 5000 0
+title 60000 60000 0 11
+local 60000 300000000 0 0
+F
+done
 "$fledge" spec objc | grep -q '^# objc: Objective-C' || fail "spec objc"
 
 # the bindings generator: the file of the demo comes out again, and it compiles

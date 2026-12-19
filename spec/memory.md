@@ -46,6 +46,34 @@ A loop that stores anything else into older data (a young array held in a variab
 keeps what it gets, a `parallel for` whose slots get texts, arrays or structs) frees nothing per round, as before. What it made stays until an enclosing region ends, or
 until the program ends.
 
+This matters for functions that a loop calls each frame, and for callbacks from C alike. `g.items = []` in such a
+function leaves the old array behind at every call: 4 KB for 500 ints, about 0.8 GB an hour at 60 frames a second. So
+does a loop that replaces the array itself but also calls a function that stores into older data, and a local array
+that grows in a function it was passed to.
+A function or callback that stores into older data also keeps what it makes for itself.
+
+These ways keep memory flat (tests/memory/frame_calls.fdg):
+- empty an array of numbers with `pop` and fill it again: it keeps its room (texts in it still add up);
+- let an array of the program grow in place;
+- replace values in the loop itself, when it calls nothing that stores into older data;
+- make what is only for the frame in a function that stores nothing, and grow a local array in the function that made it:
+
+```
+struct Game {
+	title: str
+}
+fn total(n: int) -> int { // stores nothing, so its array is freed when it returns
+	let xs: [int] = []
+	for i in 0..n {
+		push(xs, i)
+	}
+	return len(xs)
+}
+fn frame(g: Game) { // a callback that made the array here would keep it: 40 KB a frame
+	g.title = $"total {total(5000)}"
+}
+```
+
 ## Objective-C objects
 
 An `objc.id` (spec/modules/objc.md) is a pointer to an object with a reference count of its own. The region that
@@ -62,7 +90,8 @@ takes one lists it in its arena and releases it when the region ends. So the rul
   reference of its object arguments when it may store something.
   Large data that it makes for an older array or map goes into a table instead of a region (tn_loose_add in
   src/runtime.c), which frees it when a loop replaces the array or map and when their region ends. Blocks of up to
-  4 KB that an array outgrows in a callback stay until the program ends, like all that callbacks store.
+  4 KB that an array outgrows in a callback stay until the program ends, like all that callbacks store; see the ways
+  that keep memory flat under "Replaced values".
   A debug library frees such large data at the next call, without keeping it for FDG1031.
 
 ## Why no reference counts

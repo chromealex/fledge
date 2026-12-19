@@ -1,0 +1,78 @@
+// Frames that are callbacks of Objective-C and change long-lived data in the ways that keep memory flat (tests/objc.sh,
+// spec/memory.md). Usage: CASE ROUNDS
+use objc
+
+extern fn msg_tick(o: objc.id, s: ptr, i: long) = "objc_msgSend"
+extern fn msg_local(o: objc.id, s: ptr, i: long) -> int = "objc_msgSend"
+extern fn tick_block(f: fn(objc.id, long)) -> ptr = "fdg_objc_block"
+extern fn local_block(f: fn(objc.id, long) -> int) -> ptr = "fdg_objc_block"
+
+struct Game {
+	items: [int]
+	title: str
+	frames: long
+}
+fn fill(a: [int], n: int) {
+	for i in 0..n {
+		push(a, i)
+	}
+}
+fn empty(a: [int]) {
+	while len(a)>0 {
+		pop(a)
+	}
+}
+fn own_loop() -> int {
+	let a: [int] = []
+	for i in 0..5000 {
+		push(a, i)
+	}
+	return len(a)
+}
+// a frame that changes the game
+fn frame(g: Game, what: str, i: long) {
+	g.frames += 1
+	if what=="grow" {
+		push(g.items, int(i))
+	} else if what=="pop_500" {
+		empty(g.items)
+		fill(g.items, 500)
+	} else if what=="pop_5000" {
+		empty(g.items)
+		fill(g.items, 5000)
+	} else if what=="title" {
+		g.title = $"frame {i}"
+	}
+}
+fn frames(o: objc.id, s: ptr, n: int) {
+	for r in 0..n {
+		msg_tick(o, s, r)
+	}
+}
+fn locals(g: Game, o: objc.id, s: ptr, n: int) {
+	for r in 0..n {
+		g.frames += msg_local(o, s, r)
+	}
+}
+fn main() {
+	let what = args()[0]
+	let n = int(args()[1])
+	let g = Game { items: [], title: "", frames: 0 }
+	let f: fn(objc.id, long) = (o, i) => frame(g, what, i)
+	let h: fn(objc.id, long) -> int = (o, i) => own_loop()
+	match objc.subclass("NSObject", "FledgeFrames", []) {
+		ok(k) => {
+			objc.method(k, "tick:", "v@:q", objc.take(tick_block(f)))
+			objc.method(k, "local:", "i@:q", objc.take(local_block(h)))
+			objc.register(k)
+			let o = objc.new("FledgeFrames")
+			if what=="local" {
+				locals(g, o, objc.sel("local:"), n)
+			} else {
+				frames(o, objc.sel("tick:"), n)
+			}
+		}
+		err(e) => print(e)
+	}
+	print($"{g.frames} {len(g.items)} {len(g.title)}")
+}
