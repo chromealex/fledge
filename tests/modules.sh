@@ -25,7 +25,7 @@ want='{"ok":true,"passed":3,"failed":0,"tests":[{"name":"constants of other file
 [ "$("$fledge" test main.fdg)" = '{"ok":true,"passed":3,"failed":0}' ] || fail "test shop, short"
 "$fledge" test shapes.fdg | grep -q '"ok":true,"passed":3' || fail "test shapes"
 (cd data && "$fledge" test --all store.fdg) | grep -q '"ok":true,"passed":3.*"file":"../shapes.fdg"' || fail "test store"
-[ "$(cd data && "$fledge" test money.fdg)" = '{"ok":true,"passed":0,"failed":0}' ] || fail "test money"
+(cd data && "$fledge" test money.fdg) | grep -q '^{"ok":false,"passed":0,"failed":0,"errors":\[{"code":"FDG0031"' || fail "test money, which has no test"
 [ "$("$fledge" run data/money.fdg)" = "1 coins" ] || fail "run money"
 "$fledge" build main.fdg -o shapes.fdg | grep -q 'would overwrite shapes.fdg' || fail "overwrite"
 

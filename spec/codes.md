@@ -643,6 +643,24 @@ fn third(f: [int]) -> int {
 
 fledge fix: no
 
+## FDG0031 no tests to run
+
+`fledge test` found no `test` in the file and the files it uses, or none that fits `--filter` and `--in`. Nothing was run. Exit code 2. `fledge run` runs `main`.
+
+```wrong
+fn double(x: int) -> int { return x*2 }
+```
+
+```right
+fn double(x: int) -> int { return x*2 }
+
+test "double" {
+	assert double(2)==4
+}
+```
+
+fledge fix: no
+
 ## FDG1001 index out of range
 
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.
