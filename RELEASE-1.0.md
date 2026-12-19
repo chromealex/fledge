@@ -90,6 +90,10 @@
 Tagging v1.0.0 and publishing the GitHub release need the owner's approval; everything up to that is prepared on
 branches and merged into the integration branch.
 
+- [ ] A complete rehearsal, `gh workflow run release.yml --ref main -f draft=false`, is green on the frozen commit. It
+  publishes nothing. One more after each group of big landings; not daily, because the Mac jobs are scarce. CI tests
+  the binary of a release only on the oldest Linux, the rehearsal tests it on every system.
+
 ### macOS signing and notarization (release day, on the owner's Mac)
 
 CI (release.yml) builds every archive **unsigned** and makes a draft release. The two macOS archives are then
