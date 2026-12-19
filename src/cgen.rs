@@ -46,6 +46,8 @@ pub struct C<'a> {
     keep: Keep,
     /// for the next struct, array or enum literal: the saved arena (`&sv{n}`) it is made in
     keep_to: Option<usize>,
+    /// the keep loops around the current statement, outermost first
+    sides: Vec<usize>,
     /// C names of the functions
     names: &'a [String],
     /// of the current function: 1 + number of its file, and the line before that file; see `ln`
@@ -180,6 +182,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         caching: false,
         keep: Keep::default(),
         keep_to: None,
+        sides: vec![],
         names: &names,
         base: (0, 0),
         starts: &starts,
@@ -1067,6 +1070,7 @@ impl<'a> C<'a> {
             Some(k) => {
                 let f = if self.keep.reuse.contains(&k) { "_f" } else { "" };
                 self.line(format!("tn_side sv{k}; tn_side_enter{f}(&sv{k});"));
+                self.sides.push(k);
                 format!("tn_side_exit(&sv{k});")
             }
             None => String::new(),
@@ -1076,6 +1080,18 @@ impl<'a> C<'a> {
             Some(k) if self.keep.reuse.contains(&k) => (format!("tn_release(m{n}); tn_side_round(&sv{k});"), exit),
             _ => (format!("tn_release(m{n});"), exit),
         }
+    }
+    /// What comes right before a `return`
+    fn leaving(&self) -> String {
+        let side = self.sides.first().map_or(String::new(), |k| format!("tn_side_drop(&sv{k}); "));
+        format!("{side}{}", if self.tidy.is_some() { "tn_release(mark); " } else { "" })
+    }
+    /// After a loop, with the second string of `cleaner`
+    fn leave(&mut self, exit: String) {
+        if !exit.is_empty() {
+            self.sides.pop();
+        }
+        self.line(exit);
     }
     /// The value of a store, kept when the store goes into older data
     fn value(&mut self, e: &Expr, ty: &Ty, keep: Option<usize>) -> String {
@@ -1304,7 +1320,7 @@ impl<'a> C<'a> {
                 self.line(format!("if (!{c}) break;"));
                 self.body(b);
                 self.line(free);
-                self.line(exit);
+                self.leave(exit);
                 self.heads.truncate(heads);
             }
             SK::For(_, _, a, b, body, id) => {
@@ -1350,7 +1366,7 @@ impl<'a> C<'a> {
                 if let Some((p, k)) = plan {
                     self.line(self.store_kept(p.a, k));
                 }
-                self.line(exit);
+                self.leave(exit);
                 self.heads.truncate(heads);
             }
             SK::Each(_, _, a, body, id) => {
@@ -1381,21 +1397,24 @@ impl<'a> C<'a> {
                 self.line(format!("for (int64_t i{x} = 0; i{x} < {len}; i{x}++) {{ {free}\nv{id} = {item};"));
                 self.body(body);
                 self.line(free);
-                self.line(exit);
+                self.leave(exit);
                 self.heads.truncate(heads);
             }
             SK::Return(e) => match e {
                 Some(e) => {
                     let v = self.expr(e);
-                    if self.tidy.is_some() {
+                    if self.tidy.is_some() || !self.sides.is_empty() {
                         let v = self.tmp(&e.ty, v);
-                        self.line(format!("tn_release(mark); return {v};"));
+                        let end = self.leaving();
+                        self.line(format!("{end}return {v};"));
                     } else {
                         self.line(format!("return {v};"));
                     }
                 }
-                None if self.tidy.is_some() => self.line("{ tn_release(mark); return; }".into()),
-                None => self.line("return;".into()),
+                None => {
+                    let end = self.leaving();
+                    self.line(format!("{{ {end}return; }}"));
+                }
             },
             SK::Break if self.in_switch => {
                 let l = self.loops.last_mut().unwrap();
