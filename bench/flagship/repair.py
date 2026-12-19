@@ -32,7 +32,7 @@ from mutations import M
 
 TMP = tempfile.mkdtemp(prefix="flagship-repair-")
 atexit.register(shutil.rmtree, TMP, ignore_errors=True)
-for s in signal.SIGTERM, signal.SIGHUP:
+for s in {signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM)}:  # Windows has no SIGHUP
     signal.signal(s, lambda n, _: sys.exit(128 + n))  # so that the folder goes also after a kill
 FDIR = os.path.join(TMP, "fdg")
 RDIR = os.path.join(TMP, "rs")
