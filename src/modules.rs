@@ -644,6 +644,13 @@ impl Files {
         d
     }
 
+    /// The package that file number `i` is of: its id, its name, the capabilities it declares, as names and as bits.
+    pub fn package_of(&self, i: usize) -> Option<(String, String, Vec<String>, u8)> {
+        let id = owner(&self.all[i].path)?;
+        let k = self.pkgs.as_ref()?;
+        let (list, bits) = k.caps.get(id).cloned().unwrap_or_default();
+        Some((id.to_string(), k.pkgs.get(id).map_or(id, |p| p.1.as_str()).to_string(), list, bits))
+    }
     /// Number of the file that has this place.
     pub fn at(&self, offset: usize) -> usize {
         self.all.partition_point(|f| f.base <= offset) - 1
@@ -753,7 +760,8 @@ impl Files {
         if !errs.is_empty() {
             return Err(errs);
         }
-        let mut errs = crate::caps::check(self, &prog, &self.caps);
+        let mut errs = crate::caps::undeclared(self, &prog);
+        errs.extend(crate::caps::check(self, &prog, &self.caps));
         errs.extend(self.native(&mut prog));
         if !errs.is_empty() {
             return Err(errs);
