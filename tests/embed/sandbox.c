@@ -9,7 +9,8 @@
 #include "fledge.h"
 #ifdef _WIN32
 #define HOSTS "C:/Windows/System32/drivers/etc/hosts"
-#define ECHO "\"C:/Windows/System32/cmd.exe\", [\"/d\", \"/c\", \"echo escaped\"]"
+/* with \ in the path: cmd reads the /c of /cmd.exe as its switch */
+#define ECHO "\"C:\\\\Windows\\\\System32\\\\cmd.exe\", [\"/d\", \"/c\", \"echo escaped\"]"
 #define unsetenv(name) _putenv(name "=")
 #else
 #define HOSTS "/etc/hosts"

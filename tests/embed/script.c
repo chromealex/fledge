@@ -9,6 +9,9 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef _WIN32
+#define alarm(seconds) (void)(seconds) /* Windows has none: tests/embed_script.sh stops a run that hangs */
+#endif
 #include "fledge.h"
 
 typedef struct { float x, z; int32_t hp; uint8_t team; bool alive; } Unit;
