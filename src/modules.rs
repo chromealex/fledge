@@ -564,7 +564,7 @@ impl Files {
                 h.errs.push(Diag::new("FDG0004", sp, format!("another file above is already called `{name}`; rename this one: use {p} as NAME")));
                 return;
             }
-            let k = self.key(p, h.std, h.owner.as_deref());
+            let k = self.key(p, h.std, owner(&h.path));
             if !h.std && !self.visible(&h.path, &k) {
                 // `head` says so; not whether there is such a file, nor what stands beside it
             } else if !k.starts_with("./") && !self.exists(&k) {
