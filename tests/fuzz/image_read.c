@@ -11,6 +11,9 @@
 #include <math.h>
 #include <time.h>
 #include <zlib.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 static unsigned char old = 0xA5;
 static void *fz_malloc(size_t n) { void *p = malloc(n); if (p) memset(p, old, n < 1 << 20 ? n : 1 << 20); return p; }
 #if defined(__SANITIZE_ADDRESS__) || (defined(__has_feature) && __has_feature(address_sanitizer))
@@ -56,13 +59,16 @@ static int decode(const uint8_t *data, size_t n, unsigned char fill, unsigned ch
 }
 #ifndef _WIN32
 static int decode_file(const uint8_t *data, size_t n, unsigned char *out, size_t len) {
-    FILE *f = fmemopen((void *)data, n, "rb");
-    if (!f) return -2;
+    // a real file: fmemopen refuses to go past the end, which stb does when a segment claims too much
+    static FILE *f;
+    if (!f && !(f = tmpfile())) stop("no temporary file");
+    rewind(f);
+    if (fwrite(data, 1, n, f) != n || fflush(f) != 0 || ftruncate(fileno(f), (off_t)n) != 0) stop("cannot write the temporary file");
+    rewind(f);
     int w = 0, h = 0, c = 0, r = -2;
     const char *why;
     if (fdg_image_is_png(data, (int64_t)n)) { if (fdg_png_head_file(f, &w, &h, &c) && (size_t)w * h * 4 == len) r = fdg_png_body_file(f, w, h, c, out, &why); }
     else if (stbi_info_from_file(f, &w, &h, &c) && (size_t)w * h * 4 == len) r = fdg_jpeg_into_file(f, out, w, h);
-    fclose(f);
     return r;
 }
 #endif
