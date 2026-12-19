@@ -328,7 +328,7 @@ impl Parser {
                 return Err(Diag::new("FDG0002", self.cur().sp, "an `extern fn` has no body: its code is in C"));
             }
             let ext = Some(Ext { sym, ..Ext::default() });
-            p.funcs.push(Func { name, sp, params, ret, body: vec![], is_test: false, ext, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
+            p.funcs.push(Func { name, sp, params, ret, body: vec![], is_test: false, ext, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default(), has: 0 });
             if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
                 return Err(self.junk());
             }
@@ -346,7 +346,7 @@ impl Parser {
             self.canonical(&tps);
             self.clauses(sp, &mut p.contracts)?;
             let body = self.block()?;
-            let f = Func { name, sp, params, ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() };
+            let f = Func { name, sp, params, ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default(), has: 0 };
             match tps {
                 Some((tps, ..)) => p.gfuncs.push((tps, f)),
                 None => p.funcs.push(f),
@@ -419,7 +419,7 @@ impl Parser {
                 return Err(Diag::new("FDG0002", t.sp, m));
             };
             let body = self.block()?;
-            p.funcs.push(Func { name, sp: t.sp, params: vec![], ret: None, body, is_test: true, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
+            p.funcs.push(Func { name, sp: t.sp, params: vec![], ret: None, body, is_test: true, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default(), has: 0 });
         } else if self.at_const() {
             self.bump();
             let (name, sp) = self.ident("a constant name")?;
@@ -687,7 +687,7 @@ impl Parser {
             } else if !self.semicolons("\n") && !self.at("}") && !self.cur().nl {
                 return Err(self.junk());
             }
-            out.push((Func { name, sp, params, ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() }, has));
+            out.push((Func { name, sp, params, ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default(), has: 0 }, has));
         }
         self.bump();
         self.semicolons("");

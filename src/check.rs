@@ -75,6 +75,8 @@ pub struct Checker<'a> {
     wraps: Vec<Option<Wrap>>,
     /// in `main` or a test, where an error that `?` finds stops the program
     in_main: bool,
+    /// for Func::has of this function
+    has: u8,
     /// the next expression is the whole value of a `let`, `=`, `return` or call statement
     top: bool,
     /// inside so many inline functions, where `?` cannot return
@@ -548,6 +550,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         needs: vec![],
         wraps: vec![None; p.enums.len()],
         in_main: false,
+        has: 0,
         top: false,
         funs: 0,
         regex: p.funcs.iter().enumerate().filter(|(_, f)| {
@@ -1765,6 +1768,7 @@ impl<'a> Checker<'a> {
         self.scopes = vec![vec![]];
         self.ret = f.ret_ty.clone();
         self.loops = 0;
+        self.has = has::KNOWN;
         self.in_main = f.is_test || f.name == "main";
         self.initing = f.name.starts_with("0init");
         self.fence = 0;
@@ -1799,6 +1803,7 @@ impl<'a> Checker<'a> {
         if f.ret_ty != Ty::Void && !returns(&f.body) {
             self.err("FDG0008", f.sp, format!("`{}` can end without returning {}", f.name, self.name(&f.ret_ty)));
         }
+        f.has = self.has;
         f.locals = self.locals.clone();
         let vars: Vec<bool> = self.locals.iter().map(|t| self.by_value(t)).collect();
         if vars.contains(&true) {
@@ -2058,7 +2063,10 @@ impl<'a> Checker<'a> {
             }
         }
         match &mut s.k {
-            SK::Conc(c) => self.conc_stmt(c, s.sp),
+            SK::Conc(c) => {
+                self.has |= has::CONC;
+                self.conc_stmt(c, s.sp)
+            }
             SK::Let(n, nsp, kw, mutable, t, e, id) => {
                 self.top = true;
                 let ty = match t {
@@ -2105,6 +2113,10 @@ impl<'a> Checker<'a> {
                     }
                 }
                 self.expr(l, None);
+                // also a global variable, which is a field now
+                if !matches!(l.k, EK::Var(..)) {
+                    self.has |= has::STORE;
+                }
                 match &l.k {
                     EK::Var(n, _) => {
                         let hit = self.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|l| l.name == *n);
@@ -2141,6 +2153,7 @@ impl<'a> Checker<'a> {
                 // `t.pos.x = 1.0` for a vector field, made a call by shader/lower.rs
                 if let EK::Call(n, _, a, _) = &e.k {
                     if ["shader_assign_", "shader_set_", "shader_put_"].iter().any(|p| n.starts_with(p)) && matches!(a[0].k, EK::Field(..)) {
+                        self.has |= has::STORE;
                         let x = a[0].clone();
                         self.value_root(&x);
                     }
@@ -2235,7 +2248,10 @@ impl<'a> Checker<'a> {
                 self.expr(a, None);
                 let t = match &a.ty {
                     Ty::Arr(t) => (**t).clone(),
-                    Ty::Handle(CHAN, t) => (**t).clone(),
+                    Ty::Handle(CHAN, t) => {
+                        self.has |= has::CONC;
+                        (**t).clone()
+                    }
                     Ty::Str => Ty::Int,
                     Ty::Err => Ty::Err,
                     t => {
@@ -2997,6 +3013,7 @@ impl<'a> Checker<'a> {
             }
             EK::Bin(op, l, r) => self.bin(*op, l, r, sp, hint),
             EK::Index(a, i) => {
+                self.has |= has::INDEX;
                 self.expr(a, None);
                 if let Some(t) = self.user_index(a, i) {
                     return t;
@@ -3224,6 +3241,7 @@ impl<'a> Checker<'a> {
                 }
                 // made by src/contracts.rs
                 if n == "?contract" {
+                    self.has |= has::CONTRACT;
                     *callee = Callee::Builtin(B::Contract);
                     let mut a = std::mem::take(args);
                     let mut at = a.remove(1);
@@ -3693,6 +3711,7 @@ impl<'a> Checker<'a> {
     fn lambda_done(&mut self, e: &mut Expr, start: usize) {
         let int = |v: usize| Expr { k: EK::Int(v as i128), sp: e.sp, ty: Ty::Int, paren: false, height: 0, rg: ANY };
         let fun = Expr { k: std::mem::replace(&mut e.k, EK::Known), ..e.clone() };
+        self.has |= has::INLINE;
         e.k = EK::Closure(LAMBDA, vec![fun, int(start), int(self.locals.len())]);
     }
     /// The function `name` as a value: an inline function that calls it.
@@ -4249,6 +4268,7 @@ impl<'a> Checker<'a> {
         }
         let at = item(self, a.clone(), "_index", Ty::Int);
         a.height = a.height.max(at.height) + 1;
+        self.has |= has::INDEX;
         e.k = EK::Index(Box::new(a), Box::new(at));
         Some(t.val())
     }
@@ -4510,6 +4530,7 @@ impl<'a> Checker<'a> {
                 t
             }
             B::Slice => {
+                self.has |= has::INDEX;
                 self.expr(&mut a[0], None);
                 for x in a[1..].iter_mut() {
                     self.index(x);

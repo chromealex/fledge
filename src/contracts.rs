@@ -452,7 +452,7 @@ impl Lower<'_> {
 
 /// A function of one parameter, the struct, at the place of the struct.
 fn func(name: String, sp: Span, ty: TyEx, ret: Option<TyEx>, body: Vec<Stmt>) -> Func {
-    Func { name, sp, params: vec![(IT.into(), sp, ty)], ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() }
+    Func { name, sp, params: vec![(IT.into(), sp, ty)], ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default(), has: 0 }
 }
 
 /// Whether `b` assigns to a field of the variable `n` or of another name of it, as in `n.x = 1` or `n.a.b += 2`.

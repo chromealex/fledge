@@ -388,6 +388,28 @@ pub struct Func {
     pub ret_ty: Ty,
     /// of a function made from an inline function: where its captured values are, behind the address of the code
     pub env: Layout,
+    /// what its body has, see `has`; 0: not known
+    pub has: u8,
+}
+/// For `Func::has`. The checker sets them, so that later passes look only into the functions that have such code.
+pub mod has {
+    pub const KNOWN: u8 = 1;
+    /// an index or a slice, also of a vector
+    pub const INDEX: u8 = 2;
+    /// a clause of a contract
+    pub const CONTRACT: u8 = 4;
+    /// an inline function, which src/lift.rs makes a function of its own
+    pub const INLINE: u8 = 8;
+    /// parallel code, for src/conc.rs
+    pub const CONC: u8 = 16;
+    /// an assignment to a field or an item, or a call that changes a vector in place
+    pub const STORE: u8 = 32;
+}
+impl Func {
+    /// May its body have one of these (`has`)?
+    pub fn may(&self, what: u8) -> bool {
+        self.ext.is_none() && (self.has & has::KNOWN == 0 || self.has & what != 0)
+    }
 }
 /// A C function: its symbol, and the types C sees, filled in by the checker. Parameters of the Fledge function
 /// have their `val()`; a `[T]` gives C the address of the items, a `str` a copy that ends in a zero byte.
