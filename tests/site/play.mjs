@@ -69,6 +69,17 @@ try {
 		console.log(JSON.stringify({ name: "bench", mode: "tabs", exit: ok ? 0 : 1, out: ok ? "" : JSON.stringify({ byLink, byKey, off, tip, all }), state: "done" }));
 		if (!ok) code = 1;
 	}
+	// on a phone no page is wider than the screen
+	const phone = await browser.newPage({ viewport: { width: 375, height: 800 } });
+	const wide = [];
+	for (const u of ["index.html", "docs/index.html", "docs/spec.html", "docs/packages.html", "docs/concurrency.html", "docs/stability.html", "docs/modules/http.html", "docs/codes/index.html", "play/index.html", "bench/index.html", "benchmarks/index.html"]) {
+		if (!existsSync(join(dir, u))) continue;
+		await phone.goto(`http://127.0.0.1:${server.address().port}/${u}`, { timeout: T });
+		const w = await phone.evaluate(() => document.documentElement.scrollWidth);
+		if (w > 375) wide.push(`${u} ${w}`);
+	}
+	console.log(JSON.stringify({ name: "phone", mode: "width", exit: wide.length ? 1 : 0, out: wide.join(", "), state: "done" }));
+	if (wide.length) code = 1;
 	if (logs.length) {
 		console.log(JSON.stringify({ logs }));
 		code = 1;
