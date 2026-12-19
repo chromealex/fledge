@@ -193,6 +193,9 @@ Each agent reports back; the coordinator relays stage reports to the owner.
 - Deferred to 1.1 (the owner, 19 Dec): a mark that a C library may be used from several threads. In 1.0 a value that holds
   an object of a user's own C library stays in one task (otherwise a compile error, FDG0012); the others talk to that task
   through a channel. The mark must be able to come later without breaking programs.
+- Deferred to 1.1 (the owner, 19 Dec): string interning, only where it pays, not for all texts of the language. To try:
+  identifiers and module keys in the compiler, equal literals stored once, JSON keys and CSV headers while parsing.
+  Measure each on its own after 1.0 (time and memory) and keep only those with a visible gain.
 - AIVERSE shaders (the owner, 19 Dec): texture tables in 1.0 as experimental; no pointers in GPU buffers and no Metal-only
   draw encoding. The five places that use them are listed with their rewrites in experiments/aiverse/README.md.
 - Not doing: hand-written curve25519 for the Ed25519 row; third-party decoders without the owner's yes.
