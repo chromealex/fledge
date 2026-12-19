@@ -1,6 +1,7 @@
 // The http module against a server of its own on a free local port: no internet needed.
 use http
 use time
+use zip
 
 fn handle(r: http.Request) -> http.Response {
 	if r.path=="/echo" {
@@ -14,6 +15,14 @@ fn handle(r: http.Request) -> http.Response {
 		let n = int(http.query(r, "n"))
 		let parts = array(n/10, "0123456789")
 		return http.text(200, join(parts, ""))
+	}
+	if r.path=="/packed" {
+		let h = {"content-encoding": "gzip"}
+		return http.Response { status: 200, headers: h, body: zip.compress(numbers(int(http.query(r, "n"))))??"" }
+	}
+	if r.path=="/moved" {
+		let h = {"location": "/big?n=100000"}
+		return http.Response { status: 302, headers: h, body: join(array(20000, "moved"), "") }
 	}
 	if r.path=="/bytes" {
 		return http.Response { status: 200, headers: {"content-type": "application/octet-stream"}, body: "a"+chr(0)+"b"+chr(255) }
@@ -29,6 +38,17 @@ fn handle(r: http.Request) -> http.Response {
 		return http.json(201, "{\"ok\":true}")
 	}
 	return http.text(404, "no page "+r.path)
+}
+
+// n numbers that do not compress well
+fn numbers(n: int) -> str {
+	var x: long = 1
+	let parts: [str] = []
+	for i in 0..n {
+		x = x*48271%2147483647
+		push(parts, str(x))
+	}
+	return join(parts, " ")
 }
 
 fn base(s: http.Server) -> str {
@@ -82,6 +102,17 @@ test "large bodies both ways" {
 	let big = http.get(base(s)+"/big?n=3000000")?
 	assert len(big.body)==3000000
 	assert slice(big.body, 2999990, 3000000)=="0123456789"
+	// around the size from which a body is written into its text at once
+	for n in [65530, 65540, 100000] {
+		let b = http.get(base(s)+"/big?n="+str(n))?.body
+		assert len(b)==n
+		assert slice(b, n-10, n)=="0123456789"
+		assert !contains(b, chr(0))
+	}
+	// compressed: Content-Length is not the length of the body; small and large
+	for n in [10, 100000] { assert http.get(base(s)+"/packed?n="+str(n))?.body==numbers(n) }
+	// the body of a redirect is not part of the answer
+	assert len(http.get(base(s)+"/moved")?.body)==100000
 	let r = http.request("POST", base(s)+"/echo")
 	r.body = join(array(200000, "abcde"), "")
 	let e = http.send(r)?
