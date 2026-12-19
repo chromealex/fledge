@@ -1,0 +1,21 @@
+// expect FDG0012 "uses the global `table`"
+var kept = [0]
+
+fn make() -> [int] {
+	let a = [1, 2, 3]
+	kept = a
+	return a
+}
+
+let table = make()
+
+fn at(k: int) -> int {
+	return table[k]
+}
+
+fn main() {
+	let f: fn(int) -> int = k => at(k)
+	let t = spawn f(1)
+	push(kept, 4)
+	print(wait(t))
+}
