@@ -96,6 +96,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   from Windows metadata.
 - Debugging (experimental): `fledge build -g` for lldb and gdb with formatters for Fledge values, `--trace` lists
   the calls that led to a runtime error, `fledge dap` and a VS Code debugger (spec/debugging.md).
+- A bad memory access, as C code can make, is FDG1033 with its address, no longer a "stack overflow" (FDG1009). It ends
+  the whole program at once, also a server, jobs and `fledge test`: run servers under something that restarts them.
 
 ### Speed, memory and size
 
@@ -159,6 +161,8 @@ Measurements are in README.md and bench/*/README.md.
   A change that the copy would hide is FDG0012: the function changes captured data or a global variable, or the data
   of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`. A module-level `let` that nothing in
   the program changes may be read.
+- A value with a `ptr` in it stays on its thread everywhere: parallel code and function values for `spawn`, servers and
+  timers refuse it too (FDG0012). One task owns the C object, the others ask it through a channel (`fledge spec c`).
 - An `http.Stream`, a `websocket.Socket` and the file of `log` may be used and closed by several tasks at once.
 - One `sqlite.Db` serves all threads: transactions of tasks and handlers never mix, one left open is rolled back, and
   `sqlite.last_id` is that of the task. A `Db` may go through channels and into tasks.

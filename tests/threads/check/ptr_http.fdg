@@ -1,0 +1,25 @@
+// expect FDG0012 "captured `b`"
+use http
+link "c"
+
+extern fn malloc(n: long) -> ptr
+extern fn free(p: ptr)
+
+struct Box {
+	p: ptr
+	n: int
+}
+
+fn make() -> Box {
+	return Box { p: malloc(64), n: 1 }
+}
+
+fn drop(b: Box) -> int {
+	free(b.p)
+	return b.n
+}
+
+fn main() {
+	let b = make()
+	if let s = http.start(0, r => http.text(200, str(drop(b)))) { http.stop(s) }
+}

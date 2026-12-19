@@ -3,7 +3,9 @@
  * Programs run in the Fledge interpreter, or as machine code (fledge_context_jit). One call runs at a time; calls
  * from several threads wait for each other, and a host function may call into Fledge again on its thread.
  * This C interface is experimental in Fledge 1.0 and planned to be stable in 1.1: until then names, layouts and behaviour
- * may change in any 1.x release (COMPATIBILITY.md). */
+ * may change in any 1.x release (COMPATIBILITY.md).
+ * A bad memory access, in C code that Fledge calls or by a bug in Fledge, ends the process like any native crash:
+ * libfledge installs no handler for it. For isolation, run Fledge in a process of its own. */
 #ifndef FLEDGE_H
 #define FLEDGE_H
 #include <stdint.h>
