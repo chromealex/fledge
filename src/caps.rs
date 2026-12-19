@@ -143,7 +143,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         _cache_free", 0),
     ("terminal", "_isatty _color_on _size _raw _strip _progress write set_color key", 0),
     ("time", "now monotonic sleep make duration _offset _split _format _parse", 0),
-    ("unicode", "_len _width _change _part is_letter is_digit is_space", 0),
+    ("unicode", "_len _width _change is_letter is_digit is_space", 0),
     ("vk", "*", FFI),
     ("webgl", "*", FFI),
     ("webgpu", "*", FFI),
