@@ -124,6 +124,22 @@ static void *one_step(void *p) {
     return 0;
 }
 
+/* one of the threads of the host that call at the same time: calls in calls, and a coroutine in between */
+static void *caller(void *p) {
+    struct step *s = p;
+    char *err = 0;
+    for (int i = 0; i < 40; i++) {
+        fledge_value a[2] = { fledge_int(i % 9 + 1), fledge_int(7) }, r;
+        fledge_co *co = i % 4 ? 0 : fledge_co_new(prog, "deep", a, 2, &err);
+        struct step in = { co, 0 };
+        if (co) one_step(&in);
+        if (fledge_call(prog, "down", a, 1, &r, &err)) { printf("down: %s\n", err); return 0; }
+        s->got += r.i;
+        if (co) { one_step(&in); one_step(&in); s->got += in.got; fledge_co_free(co); }
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     alarm(60); /* a limit that does not stop a call must fail the test, not hang it */
     if (argc < 3) return 2;
@@ -317,6 +333,13 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 8; i++) fledge_co_free(many[i]);
     a[0] = fledge_int(4);
     printf("calls in calls: %lld %lld\n", ends, (long long)call("down", a, 1, "down").i);
+
+    pthread_t callers[6];
+    struct step sums[6] = {0};
+    for (int i = 0; i < 6; i++) pthread_create(&callers[i], 0, caller, &sums[i]);
+    ends = 0;
+    for (int i = 0; i < 6; i++) { pthread_join(callers[i], 0); ends += sums[i].got; }
+    printf("six threads: %lld\n", ends);
 
     /* sorts that wait in the middle, until all have ended; every other step on a thread */
     ends = 0;

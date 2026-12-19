@@ -51,6 +51,7 @@ many: 500500
 rounds: 18384
 texts: 120
 calls in calls: 2920 30
+six threads: 10296
 sorts: 188
 crash 0: 101 FDG1001
 crash 1: 101 FDG1001
