@@ -1683,12 +1683,21 @@ static tn_str *tn_keep_str_slow(tn_str *x, tn_side *s) {
     return r;
 }
 // x itself, or a copy in the arena below the side arena of s when x is younger
-// a long text outside the chunks is young when a record of the side arena lists it
-TN_COLD TN_TINY TN_FAR_S int tn_young_big(tn_str *x, tn_side *s) {
-    for (tn_bigrec *r = tn_bigs; r && tn_young(r, s); r = r->next)
-        if (r->size < 0 && r->size > TN_POOL && (char *)x >= (char *)r->owner && (char *)x <= (char *)r->owner + 16) return 1;
+// A text outside the chunks is young when a record younger than s leads to it. Its length says nothing: a buffer that
+// `+=` filled half, or room for a whole answer whose body is empty, is a block of its own too. The records are those of
+// the current arena, and, when s is not the innermost loop, those that the loops inside it added to the arena below
+// them (`s += x` of a variable of the outer round): these come into the list of the current arena only at their end.
+static int tn_text_of(const tn_bigrec *r, const tn_str *x, tn_side *s) {
+    for (; r && tn_young(r, s); r = r->next)
+        if (r->size < 0 && r->size > TN_POOL && (const char *)x >= (const char *)r->owner && (const char *)x <= (const char *)r->owner + 16) return 1;
     return 0;
 }
+TN_COLD TN_TINY TN_FAR_S int tn_young_big(const tn_str *x, tn_side *s) {
+    if (tn_text_of(tn_bigs, x, s)) return 1;
+    for (tn_side *d = tn_sides; d && d != s; d = d->up) if (tn_text_of(d->bigs, x, s)) return 1;
+    return 0;
+}
+#define TN_YOUNG_BIG(x, s) ((tn_bigs || tn_sides != (s)) && tn_young_big(x, s))
 #ifdef TN_ASAN
 // A text that a keep loop takes for older than its round has to be in memory that is known to be older. Builds with
 // -fsanitize=address stop when it is in none. Parts of `parallel` also keep texts of the thread that started them.
@@ -1714,7 +1723,7 @@ static tn_str *tn_old_check(tn_str *x) {
 TN_INLINE tn_str *tn_keep_str(tn_str *x, tn_side *s) {
     // most young texts are in the first chunk of the side arena
     if ((char *)x > (char *)s->bottom && (char *)x < s->bottom->end) return tn_keep_str_slow(x, s);
-    return tn_young(x, s) || (x->len > 4000 && tn_young_big(x, s)) || (tn_loans && tn_young_lent(x, s)) ? tn_keep_str_slow(x, s) : TN_OLD(x);
+    return tn_young(x, s) || TN_YOUNG_BIG(x, s) || (tn_loans && tn_young_lent(x, s)) ? tn_keep_str_slow(x, s) : TN_OLD(x);
 }
 TN tn_str *tn_concat(tn_str *a, tn_str *b) {
     tn_str *r = tn_text((int64_t)a->len + b->len);
@@ -2389,9 +2398,11 @@ TN tn_str *tn_read_file(tn_str *p, int64_t line) {
     int fd = tn_open(s, O_RDONLY | O_CLOEXEC, 0);
     free(s);
     tn_str *r = fd < 0 ? 0 : tn_slurp(fd, line);
-    if (r) tn_own_big(r, -1); // freed with its region, with free()
     if (!r) tn_io_fail("cannot read ", p, line);
-    return r;
+    if (r->len > 4000) { tn_own_big(r, -1); return r; } // freed with its region, with free()
+    tn_str *q = tn_mk(r->d, r->len); // without a record: there may be many small files
+    free(r);
+    return q;
 }
 TN void tn_write_file(tn_str *p, tn_str *t, int64_t line) {
     char *s = tn_path(p, "cannot write ", line);
@@ -3909,7 +3920,7 @@ TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) {
 // a str kept by a loop that frees: always a copy of its own (but literals, which are never freed)
 // (a text made before the loop began is never freed by it, so it needs no copy)
 TN tn_str *tn_keep_new(tn_str *x, tn_side *s) {
-    if (x->len <= 1 || tn_young(x, s) || tn_young_in(x, s) || (x->len > 4000 && tn_young_big(x, s)) || (tn_loans && tn_young_lent(x, s))) return tn_keep_str_slow(x, s);
+    if (x->len <= 1 || tn_young(x, s) || tn_young_in(x, s) || TN_YOUNG_BIG(x, s) || (tn_loans && tn_young_lent(x, s))) return tn_keep_str_slow(x, s);
     return TN_OLD(x);
 }
 // m[k] = ... for a map older than the round, in a loop that frees: the old value is freed (d its shape, or 0), a
