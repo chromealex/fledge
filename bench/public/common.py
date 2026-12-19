@@ -132,17 +132,19 @@ int main(int argc, char **argv) {
 
 
 def timed(out, cmd, args, stdin):
+    """(seconds, KB, output) of one run, or None if it failed"""
     launch = os.path.join(out, "launch")
     if not os.path.exists(launch):
         open(launch + ".c", "w").write(LAUNCH_C)
         subprocess.run(["cc", "-O2", launch + ".c", "-o", launch], check=True)
     with open(stdin, "rb") if stdin else open(os.devnull, "rb") as f:
-        r = subprocess.run([launch, launch + ".out", *cmd, *[str(a) for a in args]], stdin=f,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        with open(launch + ".stdout", "wb") as o:
+            r = subprocess.run([launch, launch + ".out", *cmd, *[str(a) for a in args]], stdin=f,
+                               stdout=o, stderr=subprocess.PIPE)
     if r.returncode:
         return None
     t, kb = open(launch + ".out").read().split()
-    return float(t), int(kb)
+    return float(t), int(kb), open(launch + ".stdout", "rb").read()
 
 
 SLOW = 30.0  # seconds: slower runs are not repeated
@@ -155,18 +157,29 @@ def measure(suite, runs=5, tasks=None):
     for t in tasks or list(suite.TASKS):
         if t not in cmds:
             continue
-        r = {"date": time.strftime("%Y-%m-%d %H:%M"), "load_before": round(os.getloadavg()[0], 1), "compiled": {}, "interp": {}}
+        r = {"date": time.strftime("%Y-%m-%d %H:%M"), "load_before": round(os.getloadavg()[0], 1), "compiled": {}, "interp": {},
+             "under_load": bool(os.environ.get("UNDER_LOAD"))}
+        # a run counts only if its output is right: the same as the reference program's at that size
+        norm = getattr(suite, "normalize", lambda t, b: b)
+        ref = cmds[t][next(c for c in suite.REFERENCE if c in cmds[t])]
+        want = {}
+        for size in ("full", "interp"):
+            got, err = run(ref, suite.TASKS[t][size], suite.TASKS[t].get("stdin"))
+            if got is None:
+                sys.exit(f"{t}: the reference program failed at {size}: {err[-300:]}")
+            want[size] = norm(t, got)
         for col, cmd in cmds[t].items():
             kind = suite.COLUMNS[col].kind
             key, size = ("interp", "interp") if kind == "interp" else ("compiled", "full")
             best, n = None, 0
             for _ in range(runs):
                 x = timed(suite.OUT, cmd, suite.TASKS[t][size], suite.TASKS[t].get("stdin"))
-                if x is None:
+                if x is None or norm(t, x[2]) != want[size]:
+                    print(f"DROPPED {t} {col}: " + ("failed" if x is None else "wrong output"), flush=True)
                     best = None
                     break
                 n += 1
-                best = x if best is None else (min(best[0], x[0]), min(best[1], x[1]))
+                best = x[:2] if best is None else (min(best[0], x[0]), min(best[1], x[1]))
                 if best[0] > SLOW:
                     break  # a run this long is measured once (noted in the README)
             if best:
@@ -201,7 +214,9 @@ def tables(suite, title):
     order = [t for t in suite.TASKS if t in res]
     loads = [res[t]["load_before"] for t in order] + [res[t]["load_after"] for t in order]
     dates = sorted(res[t]["date"] for t in order)
-    cap = f"M3 Ultra, macOS {platform.mac_ver()[0]}, {dates[0][:10]}, load {min(loads):.0f}-{max(loads):.0f}, best of 5"
+    loaded = any(res[t].get("under_load") for t in order)
+    cap = f"M3 Ultra, macOS {platform.mac_ver()[0]}, {dates[0][:10]}, load {min(loads):.0f}-{max(loads):.0f}, best of 5" + \
+        (", measured under load" if loaded else "")
     compiled = [c for c, x in suite.COLUMNS.items() if x.kind != "interp"]
     interp = [c for c, x in suite.COLUMNS.items() if x.kind == "interp"]
     if getattr(suite, "COLLAPSE", False):
@@ -237,7 +252,9 @@ def tables(suite, title):
             summary[f"{key} {what}"] = counts
     json.dump(summary, open(os.path.join(suite.HERE, "summary.json"), "w"), indent=1)
     loads_txt = "\n".join(f"| {t} | {res[t]['date']} | {res[t]['load_before']} | {res[t]['load_after']} |" for t in order)
-    text = "\n".join(parts) + "\n### System load during the runs\n\n| task | started | load before | load after |\n|---|---|---:|---:|\n" + loads_txt + "\n"
+    note = ("**Measured under load** (other jobs ran on the machine; load average in the last table): to be re-measured "
+            "on an idle machine.\n\n") if loaded else ""
+    text = note + "\n".join(parts) + "\n### System load during the runs\n\n| task | started | load before | load after |\n|---|---|---:|---:|\n" + loads_txt + "\n"
     readme = os.path.join(suite.HERE, "README.md")
     r = open(readme).read()
     a, b = r.index("<!-- results -->") + len("<!-- results -->"), r.index("<!-- /results -->")

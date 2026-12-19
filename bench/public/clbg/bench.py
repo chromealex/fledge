@@ -395,7 +395,7 @@ def launcher():
     src = os.path.join(ROOT, "bench", "run.py")
     code = open(src).read()
     c = code[code.index('open(LAUNCH + ".c", "w").write("""') + 34:code.index('}""")') + 1]
-    open(LAUNCH + ".c", "w").write(c.replace("\\\\n", "\\n"))
+    open(LAUNCH + ".c", "w").write(c.replace("\\\\n", "\\n").replace("execv(", "execvp("))  # interpreters by name
     subprocess.run(["cc", "-O2", LAUNCH + ".c", "-o", LAUNCH], check=True)
 
 
@@ -413,7 +413,7 @@ def load():
     return os.getloadavg()[0]
 
 
-def measure(tasks, runs):
+def measure(tasks, runs, only=None):
     launcher()
     cmds = prepare(tasks)
     path = os.path.join(HERE, "results.json")
@@ -422,8 +422,12 @@ def measure(tasks, runs):
         cfg = TASKS[task]
         before = load()
         r = {"date": time.strftime("%Y-%m-%d %H:%M"), "load_before": round(before, 1), "compiled": {}, "interp": {}}
+        if only and task in res:  # keep the other kind's numbers and their date and load
+            r = dict(res[task], **{only: {}, only + "_date": r["date"], only + "_load": [r["load_before"]]})
         for size, cols, inp, key in (("full", COMPILED_COLS, cfg.get("input"), "compiled"),
                                      ("interp", INTERP_COLS, cfg.get("interp_input"), "interp")):
+            if only and key != only:
+                continue
             stdin = input_file(inp)
             for col in cols:
                 if not cmds[task].get(col):
@@ -441,7 +445,10 @@ def measure(tasks, runs):
                 if best:
                     r[key][col] = {"s": round(best[0], 4), "mb": round(best[1] / 1024, 1), "runs": n}
                 print(task, key, col, best, flush=True)
-        r["load_after"] = round(load(), 1)
+        if only and task in res:
+            r[only + "_load"].append(round(load(), 1))
+        else:
+            r["load_after"] = round(load(), 1)
         res[task] = r
         json.dump(res, open(path, "w"), indent=1)
 
@@ -480,7 +487,10 @@ def tables():
     parts = []
     for key, cols, lab, title, fl in (("compiled", COMPILED_COLS, label, "compiled", "Fledge release"),
                                       ("interp", INTERP_COLS, ilabel, "interpreters", "Fledge interp")):
-        rows = [(lab[t], res[t][key]) for t in order]
+        rows = [(lab[t], res[t][key]) for t in order if res[t][key]]
+        if not rows:
+            parts.append(f"### {title}\n\nNot measured yet.\n")
+            continue
         for what, unit, name in (("s", " s", "run time, seconds"), ("mb", " MB", "peak memory, MB")):
             chart = f"public-clbg-{key}-{'time' if what == 's' else 'memory'}"
             parts.append(f"### {title}: {name}\n\n<!-- chart: {chart} unit=\"{unit}\" title=\"Benchmarks Game, {title}: {name}\" caption=\"{cap}\" -->\n\n" + table(rows, cols, what) + "\n")
@@ -495,6 +505,8 @@ def tables():
             summary[f"{key} {what}"] = counts
     json.dump(summary, open(os.path.join(HERE, "summary.json"), "w"), indent=1)
     loads_txt = "\n".join(f"| {t} | {res[t]['date']} | {res[t]['load_before']} | {res[t]['load_after']} |" for t in order)
+    loads_txt += "".join(f"\n| {t}, interpreters | {res[t]['interp_date']} | {res[t]['interp_load'][0]} | {res[t]['interp_load'][1]} |"
+                         for t in order if "interp_date" in res[t])
     text = "\n".join(parts) + "\n### System load during the runs\n\n| task | started | load before | load after |\n|---|---|---:|---:|\n" + loads_txt + "\n"
     readme = os.path.join(HERE, "README.md")
     r = open(readme).read()
@@ -516,7 +528,7 @@ if __name__ == "__main__":
         sys.exit(0 if verify([x for x in a[1:] if x in TASKS] or list(TASKS), "--small" in a) else 1)
     elif a and a[0] == "measure":
         runs = int(next((x for x in a[1:] if x.isdigit()), 5))
-        measure([x for x in a[1:] if x in TASKS] or list(TASKS), runs)
+        measure([x for x in a[1:] if x in TASKS] or list(TASKS), runs, next((x for x in a[1:] if x in ("compiled", "interp")), None))
     elif a and a[0] == "tables":
         tables()
     else:

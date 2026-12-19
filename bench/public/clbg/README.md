@@ -95,6 +95,59 @@ of each other count as a tie.
 
 <!-- results -->
 
-Not measured yet: the machine is being used for the full benchmark run (see QUEUE.md).
+### compiled: run time, seconds
+
+<!-- chart: public-clbg-compiled-time unit=" s" title="Benchmarks Game, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 8-17, best of 5" -->
+![Benchmarks Game, compiled: run time, seconds](../../charts/public-clbg-compiled-time.svg)
+
+| | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | C# | Swift |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| nbody 50000000 | 1.9 | 2.07 | 1.63 | 1.42 | 🟢 **1.35** | 1.66 | 2.09 | 🔴 2.33 | 1.74 |
+| fannkuchredux 12 | 1.54 | 1.95 | 1.46 | 1.92 | 🟢 **0.805** | 4.19 | 1.27 | 0.911 | 🔴 24.2 |
+| spectralnorm 5500 | 0.084 | 0.153 | 0.0747 | 🔴 1.15 | 🟢 **0.0503** | 0.205 | 0.198 | 0.104 | 0.873 |
+| binarytrees 21 | 0.793 | 0.963 | 9.18 | 0.551 | 🟢 **0.203** | 2.15 | 0.615 | 8.3 | 🔴 100 |
+| mandelbrot 16000 | 0.682 | 0.761 | 🔴 11 | 0.207 | 🟢 **0.113** | 1.45 | 0.458 | 0.31 | 0.119 |
+| fasta 25000000 | 2.78 | 🔴 3.31 | 🟢 **0.573** | 0.731 | 🟢 **0.558** | 1.11 | 2.32 | 0.6 | 0.795 |
+| knucleotide fasta 25000000 | 1.3 | 1.8 | 1.09 | – | 🟢 **0.448** | 0.655 | 1.23 | 1.89 | 🔴 2.54 |
+| revcomp fasta 100000000 | 2.01 | 2.79 | 0.299 | 🔴 22 | 🟢 **0.243** | 0.49 | 1.07 | 0.56 | 0.487 |
+| pidigits 10000 | 🟢 **0.302** | 🟢 **0.302** | 🟢 **0.302** | 0.451 | 0.473 | 0.795 | 4.41 | 🔴 4.77 | – |
+| regexredux fasta 5000000 | 0.76 | 0.829 | 🟢 **0.46** | 1.3 | 0.479 | 7.7 | 2.1 | 0.701 | 🔴 9.18 |
+
+### compiled: peak memory, MB
+
+<!-- chart: public-clbg-compiled-memory unit=" MB" title="Benchmarks Game, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 8-17, best of 5" -->
+![Benchmarks Game, compiled: peak memory, MB](../../charts/public-clbg-compiled-memory.svg)
+
+| | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | C# | Swift |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| nbody 50000000 | 🟢 **1.2** | 🟢 **1.2** | 🟢 **1.2** | 🟢 **1.2** | 1.4 | 4 | 🔴 42.7 | 35.7 | 2.5 |
+| fannkuchredux 12 | 2.5 | 2.6 | 2.5 | 3.1 | 2.8 | 4.1 | 🔴 43.2 | 38.2 | 🟢 **1.5** |
+| spectralnorm 5500 | 4.6 | 4.6 | 2.6 | 🟢 **1.6** | 3.4 | 5.3 | 🔴 47.3 | 38 | 2.9 |
+| binarytrees 21 | 🔴 9.96e+03 | 8.42e+03 | 🟢 **136** | 1.39e+03 | 749 | 484 | 3.52e+03 | 1.38e+03 | 359 |
+| mandelbrot 16000 | 63.9 | 64 | 🟢 **1.2** | 33.2 | 33.6 | 35.6 | 🔴 75 | 🔴 73.8 | 33.7 |
+| fasta 25000000 | 🟢 **1.3** | 🟢 **1.3** | 1.5 | 2.5 | 2.1 | 12.6 | 🔴 39.6 | 36.3 | 21.3 |
+| knucleotide fasta 25000000 | 389 | 389 | 160 | – | 🟢 **143** | 277 | 424 | 187 | 🔴 451 |
+| revcomp fasta 100000000 | 🔴 2.42e+03 | 🔴 2.42e+03 | 🟢 **516** | 1.94e+03 | 🟢 **520** | 1.8e+03 | 2e+03 | 944 | 1.55e+03 |
+| pidigits 10000 | 2.3 | 🟢 **2.1** | 2.3 | 2.6 | 2.6 | 10.7 | 🔴 418 | 50.2 | – |
+| regexredux fasta 5000000 | 995 | 979 | 🟢 **168** | 380 | 202 | 410 | 970 | 656 | 🔴 1.66e+03 |
+
+### interpreters
+
+Not measured yet.
+
+### System load during the runs
+
+| task | started | load before | load after |
+|---|---|---:|---:|
+| nbody | 2026-12-18 19:24 | 🔴 10.5 | 🟢 **9.9** |
+| fannkuchredux | 2026-12-18 19:25 | 10.3 | 10.1 |
+| spectralnorm | 2026-12-18 20:32 | 🔴 11.9 | 🟢 **11.2** |
+| binarytrees | 2026-12-18 20:33 | 🟢 **11.0** | 🔴 15.5 |
+| mandelbrot | 2026-12-18 20:36 | 🟢 **14.9** | 🔴 17.1 |
+| fasta | 2026-12-18 20:38 | 🔴 16.3 | 🟢 **11.4** |
+| knucleotide | 2026-12-18 20:39 | 🟢 **11.2** | 🔴 14.1 |
+| revcomp | 2026-12-18 20:40 | 🔴 13.7 | 🟢 **9.1** |
+| pidigits | 2026-12-18 20:43 | 🔴 9.1 | 🟢 **8.2** |
+| regexredux | 2026-12-18 20:44 | 🟢 **8.2** | 🔴 12.0 |
 
 <!-- /results -->

@@ -75,7 +75,7 @@ COLUMNS = {
     "Bun": Column(lambda t: ["bun", src("javascript", t, "js")], None, lambda t: shutil.which("bun") and os.path.exists(src("javascript", t, "js")), "interp"),
     "Python": Column(lambda t: ["python3", src("python", t, "py")], None, has("python", "py"), "interp"),
     "PyPy": Column(lambda t: ["pypy3", src("python", t, "py")], None, lambda t: shutil.which("pypy3") and os.path.exists(src("python", t, "py")), "interp"),
-    "PHP": Column(lambda t: ["php", "-n", "-dopcache.enable_cli=1", "-dopcache.jit=tracing", "-dopcache.jit_buffer_size=64M", src("php", t, "php")], None, has("php", "php"), "interp"),
+    "PHP": Column(lambda t: ["php", "-n", "-dmemory_limit=-1", "-dopcache.enable_cli=1", "-dopcache.jit=tracing", "-dopcache.jit_buffer_size=64M", src("php", t, "php")], None, has("php", "php"), "interp"),
     "Ruby": Column(lambda t: ["ruby", "--yjit", src("ruby", t, "rb")], None, has("ruby", "rb"), "interp"),
     # Lua programs that use LuaJIT's bit library run only on LuaJIT
     "Lua": Column(lambda t: ["lua", src("lua", t, "lua")], None, lambda t: os.path.exists(src("lua", t, "lua")) and 'require("bit")' not in open(src("lua", t, "lua")).read(), "interp"),

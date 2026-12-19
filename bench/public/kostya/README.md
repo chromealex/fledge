@@ -34,6 +34,58 @@ Everything at the suite's sizes; runs over 30 s are measured once.
 
 <!-- results -->
 
-Not measured yet.
+**Measured under load** (other jobs ran on the machine; load average in the last table): to be re-measured on an idle machine.
+
+### compiled: run time, seconds
+
+<!-- chart: public-kostya-compiled-time unit=" s" title="kostya/benchmarks, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 21-57, best of 5, measured under load" -->
+![kostya/benchmarks, compiled: run time, seconds](../../charts/public-kostya-compiled-time.svg)
+
+| | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | C# | Swift |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| brainfuck bench.b | 🟢 **0.911** | 1.52 | 1.05 | 1.01 | 0.969 | 1.09 | 1.06 | 1.33 | 🔴 1.86 |
+| brainfuck mandel.b | 9.8 | 17.8 | 🔴 21.4 | 9.87 | 13.9 | 11.8 | 17.7 | 🟢 **8.54** | 19.7 |
+| primes 5M, prefix 32338 | 🟢 **0.0635** | 0.0933 | – | 🟢 **0.0616** | 0.163 | 0.0849 | 🔴 0.35 | – | – |
+
+### compiled: peak memory, MB
+
+<!-- chart: public-kostya-compiled-memory unit=" MB" title="kostya/benchmarks, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 21-57, best of 5, measured under load" -->
+![kostya/benchmarks, compiled: peak memory, MB](../../charts/public-kostya-compiled-memory.svg)
+
+| | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | C# | Swift |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| brainfuck bench.b | 1.3 | 1.3 | 🟢 **1.2** | 1.3 | 1.3 | 4.4 | 🔴 45.1 | 42 | 2.5 |
+| brainfuck mandel.b | 1.7 | 1.7 | 🟢 **1.5** | 2 | 1.7 | 5.9 | 🔴 52.5 | 44.3 | 2.6 |
+| primes 5M, prefix 32338 | 126 | 126 | – | 🟢 **70.2** | 73.8 | 82.4 | 🔴 170 | – | – |
+
+### interpreters: run time, seconds
+
+<!-- chart: public-kostya-interp-time unit=" s" title="kostya/benchmarks, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 21-57, best of 5, measured under load" -->
+![kostya/benchmarks, interpreters: run time, seconds](../../charts/public-kostya-interp-time.svg)
+
+| | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | Ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| brainfuck bench.b | 21.5 | 🟢 **1.29** | 2.57 | 2.44 | 🔴 103 | 10.2 | 21.8 |
+| brainfuck mandel.b | 226 | 🟢 **16.2** | 28.7 | 31.7 | 🔴 1.86e+03 | 52.5 | 236 |
+| primes 5M, prefix 32338 | 0.445 | 🟢 **0.0955** | 0.505 | 0.269 | 🔴 4.89 | 0.756 | 2.2 |
+
+### interpreters: peak memory, MB
+
+<!-- chart: public-kostya-interp-memory unit=" MB" title="kostya/benchmarks, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 21-57, best of 5, measured under load" -->
+![kostya/benchmarks, interpreters: peak memory, MB](../../charts/public-kostya-interp-memory.svg)
+
+| | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | Ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| brainfuck bench.b | 🟢 **5.8** | 9.4 | 38.9 | 36.9 | 11.8 | 🔴 91.7 | 19.7 |
+| brainfuck mandel.b | 🟢 **6.3** | 8.4 | 46.1 | 37.5 | 14.1 | 🔴 94 | 22 |
+| primes 5M, prefix 32338 | 🟢 **136** | 🟢 **132** | 193 | 🟢 **136** | 247 | 🔴 303 | 205 |
+
+### System load during the runs
+
+| task | started | load before | load after |
+|---|---|---:|---:|
+| bf-bench | 2026-12-18 16:32 | 21.2 | 20.9 |
+| bf-mandel | 2026-12-18 16:51 | 🟢 **22.5** | 🔴 57.4 |
+| primes | 2026-12-18 17:50 | 🟢 **48.7** | 🔴 57.4 |
 
 <!-- /results -->

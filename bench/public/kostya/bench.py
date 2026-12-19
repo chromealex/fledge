@@ -4,7 +4,7 @@ in fdg/, the suite's programs in programs/ (unchanged, with the suite's notify l
 
 Usage: bench.py verify [--small] | measure [RUNS] [TASK...] | tables
 """
-import os, shutil, sys
+import os, shutil, socket, sys, threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -117,9 +117,26 @@ COLUMNS = {
     "Bun": Column(lambda t: ["bun", script(t, "bf.js", "primes.js")], None, lambda t: shutil.which("bun") is not None, "interp"),
     "Python": Column(lambda t: ["python3", script(t, "bf3.py", "primes.py")], None, None, "interp"),
     "PyPy": Column(lambda t: ["pypy3", script(t, "bf3.py", "primes.py")], None, lambda t: shutil.which("pypy3") is not None, "interp"),
-    "PHP": Column(lambda t: ["php", "-n", "-dopcache.enable_cli=1", "-dopcache.jit=tracing", "-dopcache.jit_buffer_size=64M", script(t, "bf.php", "")], None, bf_only, "interp"),
+    "PHP": Column(lambda t: ["php", "-n", "-ddisplay_errors=stderr", "-dmemory_limit=-1", "-dopcache.enable_cli=1", "-dopcache.jit=tracing", "-dopcache.jit_buffer_size=64M", script(t, "bf.php", "")], None, bf_only, "interp"),
     "Ruby": Column(lambda t: ["ruby", "--yjit", script(t, "bf.rb", "primes.rb")], None, None, "interp"),
 }
 
+
+def listen():
+    """the suite's programs report their start and stop to its harness (xtime.rb) on port 9001, and bf.php ends
+    without running when nobody listens: accept and read the messages, as xtime.rb does"""
+    srv = socket.create_server(("127.0.0.1", 9001), backlog=64)
+
+    def serve():
+        while True:
+            c, _ = srv.accept()
+            with c:
+                while c.recv(4096):
+                    pass
+    threading.Thread(target=serve, daemon=True).start()
+
+
 if __name__ == "__main__":
+    if set(sys.argv[1:2]) & {"verify", "measure"}:
+        listen()
     common.main(sys.modules[__name__], "kostya/benchmarks")

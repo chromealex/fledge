@@ -48,6 +48,63 @@ where C and all others print 8195494005.
 
 <!-- results -->
 
-Not measured yet.
+**Measured under load** (other jobs ran on the machine; load average in the last table): to be re-measured on an idle machine.
+
+### compiled: run time, seconds
+
+<!-- chart: public-plb2-compiled-time unit=" s" title="plb2, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 18-90, best of 5, measured under load" -->
+![plb2, compiled: run time, seconds](../../charts/public-plb2-compiled-time.svg)
+
+| | Fledge release | Fledge fast | C | Rust | Go | Java | C# | Swift |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| nqueen 15 | 2.19 | 2.51 | 🟢 **2.17** | 🟢 **2.11** | 2.4 | 2.43 | 2.73 | 🔴 3.78 |
+| matmul 1500 | 0.573 | 1.46 | 🟢 **0.5** | 🟢 **0.496** | 0.989 | 1.84 | 🔴 4.04 | 0.642 |
+| sudoku 200 x 20 | 2.41 | 3.43 | 🟢 **1.7** | 1.93 | 2.38 | 2.7 | 🔴 3.63 | 1.91 |
+| bedcov 1,000,000 | 1.51 | 🔴 1.83 | 🟢 **0.7** | – | 0.814 | 🔴 1.83 | 1.27 | 1.16 |
+
+### compiled: peak memory, MB
+
+<!-- chart: public-plb2-compiled-memory unit=" MB" title="plb2, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 18-90, best of 5, measured under load" -->
+![plb2, compiled: peak memory, MB](../../charts/public-plb2-compiled-memory.svg)
+
+| | Fledge release | Fledge fast | C | Rust | Go | Java | C# | Swift |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| nqueen 15 | 🟢 **1.2** | 🟢 **1.2** | 🟢 **1.2** | 1.4 | 3.9 | 🔴 36.1 | 🔴 35.7 | 1.5 |
+| matmul 1500 | 54.9 | 55 | 🟢 **52.8** | 🟢 **54.4** | 56.7 | 🔴 122 | 87.6 | 🟢 **53** |
+| sudoku 200 x 20 | 1.3 | 1.3 | 🟢 **1.2** | 1.3 | 4.6 | 🔴 65.9 | 45.2 | 3.2 |
+| bedcov 1,000,000 | 427 | 427 | 🟢 **62.3** | – | 66.3 | 🔴 834 | 105 | 78.5 |
+
+### interpreters: run time, seconds
+
+<!-- chart: public-plb2-interp-time unit=" s" title="plb2, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 18-90, best of 5, measured under load" -->
+![plb2, interpreters: run time, seconds](../../charts/public-plb2-interp-time.svg)
+
+| | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | PHP | Ruby | Lua | LuaJIT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| nqueen 15 | 73.8 | 🟢 **2.57** | 4.83 | 3.82 | 🔴 318 | 7.76 | 5.24 | 163 | – | 4.55 |
+| matmul 1500 | 26.1 | 🟢 **2.25** | 3.1 | 3.14 | 🔴 281 | 4.99 | – | 97.7 | 62.9 | 2.43 |
+| sudoku 200 x 20 | 26.4 | 3.49 | 3.77 | 🟢 **3** | 🔴 87 | 7.7 | – | 24.4 | 32.7 | 4.58 |
+| bedcov 1,000,000 | 9.05 | 🟢 **1.95** | 2.17 | 🟢 **1.93** | 🔴 52.3 | 5.44 | – | 9.27 | – | 10.4 |
+
+### interpreters: peak memory, MB
+
+<!-- chart: public-plb2-interp-memory unit=" MB" title="plb2, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 18-90, best of 5, measured under load" -->
+![plb2, interpreters: peak memory, MB](../../charts/public-plb2-interp-memory.svg)
+
+| | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | PHP | Ruby | Lua | LuaJIT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| nqueen 15 | 5 | 6.5 | 36.1 | 26.2 | 9.3 | 🔴 38.7 | 26.5 | 17.4 | – | 🟢 **1.7** |
+| matmul 1500 | 🟢 **58.8** | 61.3 | 94.2 | 82.7 | 🔴 272 | 92.3 | – | 71.3 | 85.4 | 72.4 |
+| sudoku 200 x 20 | 5.1 | 7.6 | 56.1 | 38.8 | 11.5 | 🔴 86.8 | – | 21.6 | 5.6 | 🟢 **3.1** |
+| bedcov 1,000,000 | 🔴 1.06e+03 | 434 | 🟢 **314** | 332 | 478 | 502 | – | 379 | – | 576 |
+
+### System load during the runs
+
+| task | started | load before | load after |
+|---|---|---:|---:|
+| nqueen | 2026-12-18 14:22 | 🟢 **17.5** | 🔴 52.8 |
+| matmul | 2026-12-18 14:55 | 🟢 **25.2** | 🔴 89.6 |
+| sudoku | 2026-12-18 15:10 | 🔴 89.0 | 🟢 **50.7** |
+| bedcov | 2026-12-18 16:11 | 🟢 **19.6** | 🔴 25.4 |
 
 <!-- /results -->
