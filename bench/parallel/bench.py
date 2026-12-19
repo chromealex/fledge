@@ -615,6 +615,10 @@ if __name__ == "__main__":
     elif a[0] == "build":
         for w in ws or WORKLOADS:
             if w == "http":
+                if "http" in ws:  # only when asked for: its servers need wrk's machine and more tools
+                    import http_bench
+                    for table in ("compiled", "scripting"):
+                        http_bench.build(columns(table, only))
                 continue
             for table in ("compiled", "scripting"):
                 prepare(w, columns(table, only))

@@ -2,7 +2,7 @@
 # Measures the benchmark tables of bench/README.md and bench/*/README.md again on this machine, with the same harnesses,
 # and redraws their marks and charts. See bench/REPRODUCE.md.
 #
-# Usage: bench/reproduce.sh [--quick] [--only GROUPS] [--runs N] [--out DIR] [--write] [--allow-mismatch]
+# Usage: bench/reproduce.sh [--quick] [--only GROUPS] [--runs N] [--out DIR] [--write] [--save] [--allow-mismatch]
 #   GROUPS   comma-separated, default all: core scripting modules[:NAME+NAME] threads flagship shaders real-shaders
 #            parallel generics f32 embed jobs values interfaces scale untuned[:GROUP+GROUP] public[:SUITE+SUITE] variance.
 #            The columns of C#, Java, Kotlin, Go, Swift and Zig (bench/langs.py) come with core, flagship and modules.
@@ -11,13 +11,14 @@
 #   --quick  1 repetition of two small tables (modules:random+time), no variance; checks the pipeline
 #   --out    where everything goes (default target/reproduce/DATE-TIME); the committed tables are not touched
 #   --write  afterwards copy the changed READMEs, charts and the variance into the repository
+#   --save   also bench/*.json, the numbers behind the summary charts (bench/final.sh uses it, with --write)
 #   --allow-mismatch  measure even if rustc or clang differ from the versions the tables used
 # Build first: cargo build --release. On a shared machine run it through the bench queue, one group per call:
 #   job --bench bench/reproduce.sh --only core
 set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 py=${PYTHON:-$(command -v python3.15 || command -v python3)}
-groups=all runs= out= write= allow= quick=
+groups=all runs= out= write= allow= quick= save=
 while [ $# -gt 0 ]; do
     case $1 in
         --quick) quick=1 ;;
@@ -25,6 +26,7 @@ while [ $# -gt 0 ]; do
         --runs) runs=$2; shift ;;
         --out) out=$2; shift ;;
         --write) write=1 ;;
+        --save) save=--save ;;
         --allow-mismatch) allow=--allow-mismatch ;;
         -h | --help) sed -n '2,/^set -uo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
         *) echo "reproduce: unknown argument $1" >&2; exit 2 ;;
@@ -97,8 +99,8 @@ skipped() { echo "| $1 | | | skipped: $2 |" >> "$summary"; echo "== $1: skipped,
 IFS=, read -ra gs <<< "$groups"
 for g in "${gs[@]}"; do
     case $g in
-        core) step core "$py" bench/run.py "${runs:-5}" --min ;;
-        scripting) step scripting "$py" bench/run.py "${runs:-5}" --scripting ;;
+        core) step core "$py" bench/run.py "${runs:-5}" --min $save ;;
+        scripting) step scripting "$py" bench/run.py "${runs:-5}" --scripting $save ;;
         modules | modules:*)
             names=${g#modules}; names=${names#:}
             [ -n "$names" ] || names=$(cd "$tree/bench/modules" && ls -d */ | tr -d / | while read -r m; do [ -f "$m/bench.py" ] && echo "$m"; done | tr '\n' +)
@@ -198,6 +200,11 @@ done
 if [ -n "$write" ]; then
     for r in "${changed[@]+"${changed[@]}"}"; do cp "$out/readme/$r" "$root/$r"; echo "wrote $r"; done
     cp "$out"/charts/*.svg "$root/bench/charts/" 2>/dev/null && echo "wrote bench/charts/*.svg"
+    if [ -n "$save" ]; then
+        (cd "$root" && git ls-files 'bench/*.json') | while IFS= read -r f; do
+            cmp -s "$tree/$f" "$root/$f" || { cp "$tree/$f" "$root/$f"; echo "wrote $f"; }
+        done
+    fi
     if [ -s "$out/variance.md" ]; then
         "$py" - "$root/bench/REPRODUCE.md" "$out/variance.md" <<'EOF'
 import re, sys
