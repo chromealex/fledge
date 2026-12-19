@@ -1,0 +1,26 @@
+// The server of tests/net/late.py: late.fdg PORT [CERT KEY], one thread, at most 1000 bytes of body.
+// GET /stop stops it; it prints how long http.stop took, in ms.
+use http
+use time
+
+fn answer(all: chan[str], r: http.Request) -> http.Response {
+	if r.path=="/stop" { send(all, "stop") }
+	return http.text(200, "ok")
+}
+
+fn main() {
+	let a = args()
+	let all: chan[str] = channel(1)
+	let o = http.options()
+	o.threads = 1
+	o.max_body = 1000
+	if len(a)>1 {
+		o.cert = a[1]
+		o.key = a[2]
+	}
+	let s = http.start_with(int(a[0]), o, r => answer(all, r))?
+	receive(all)
+	let start = time.monotonic()
+	http.stop(s)
+	print((time.monotonic()-start)/1_000_000)
+}
