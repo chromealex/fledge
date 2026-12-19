@@ -72,7 +72,7 @@ struct Unit<'a> {
     ret: Ty,
 }
 
-const ELSE: &str = "globals belong to the main thread: pass the value as an argument, or keep it in a `mutex` or `atomic`";
+const ELSE: &str = "globals belong to the main thread, except a `let` whose data nothing changes: pass the value as an argument, or keep it in a `mutex` or `atomic`";
 
 /// A `job(g, f)`: the function it is in, its place, and the captured locals whose data f changes (-1: any).
 type Job = (usize, Span, BTreeSet<i64>);
@@ -310,9 +310,21 @@ impl<'a> Walk<'a, '_> {
     fn from_outside(&self, x: Obj) -> bool {
         self.bodies.iter().any(|b| !self.made.get(&b.at).is_some_and(|m| m.contains(&x.0)))
     }
-    /// The global that unit u uses, with the function that does it, for a message.
-    fn used_global(&self, u: usize) -> Option<String> {
-        let (g, by) = self.sums[u].globals.iter().next()?;
+    /// A `let` outside functions whose data nothing in the program changes: every thread may read it. Two globals may
+    /// hold the same data, so a change of any global's data of one of its types counts.
+    fn constant(&mut self, g: usize) -> bool {
+        if self.p.globals[g].mutable {
+            return false;
+        }
+        let Some(t) = self.p.structs.iter().find(|s| s.name == GLOBALS).map(|s| s.tys[g].clone()) else { return false };
+        let Some(t) = self.tys.id(&t) else { return true };
+        let all = self.types_in(t);
+        !self.sums.iter().flat_map(|s| s.writes.keys()).any(|x| !matches!(x.0, Org::Param(_)) && all.contains(&x.1))
+    }
+    /// The global that unit u uses and another thread may not, with the function that does it, for a message.
+    fn used_global(&mut self, u: usize) -> Option<String> {
+        let sums = self.sums;
+        let (g, by) = sums[u].globals.iter().find(|(g, _)| !self.constant(**g))?;
         let by = by.as_ref().filter(|b| !b.ends_with(" lambda")).map_or(String::new(), |b| format!(" in `{b}`"));
         Some(format!("{} uses the global `{}`{by}", quoted(&self.units[u].name), self.p.globals[*g].name))
     }

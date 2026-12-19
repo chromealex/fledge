@@ -7,6 +7,10 @@ before 2.0. Features marked experimental may still change in 1.x.
 
 The first stable release. Everything below is new since 0.5; earlier versions are summarised at the end.
 
+### Language
+
+- Fixed: a `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
+
 ### Install
 
 - Prebuilt archives for macOS (arm64, x64), Linux (x64, arm64; glibc 2.34 or newer) and Windows x64 (10 or newer), each with a
@@ -135,6 +139,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 ### Fixes
 
 - Release builds call sin and cos by their own names, so results match `fledge run` on macOS.
+- `audio.mix` gave different last bits in `run` and `build --release` on ARM64: the C of the standard modules was built
+  with fused multiply-add in one and without it in the other. Now `a * b + c` has two roundings everywhere.
 - The http server no longer stalls on a large upload after a large answer.
 - Image decoding on Linux x86-64 read the size too early.
 - Many fixes found by the differential fuzzer (JIT, release C, bytecode interpreter must agree) and by the http and
@@ -151,6 +157,13 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   it captured with it. Before, it used the memory of the function that made it, also after that had returned.
   A change that the copy would hide is FDG0012: the function changes captured data or a global variable, or the data
   of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`.
+- `main` may wait on a channel for what a `websocket` or `http` handler will send: with `websocket` this was FDG1020
+  (deadlock) until somebody connected.
+- Threads that end (of each `websocket` connection, of an `http` server that stops, of tasks) give back all their
+  memory; a `websocket` server grew by about 17 KB per connection.
+- Windows: the same source gives the same `.exe`, without the time of the build.
+  of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`. A module-level `let` that nothing in
+  the program changes may be read.
 
 ### Upgrading from 0.5
 
