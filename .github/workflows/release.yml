@@ -67,6 +67,12 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$v" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $v"; exit 1
           fi
+      - name: the website is ready for the release
+        run: |
+          # the tag of a final version (no -rc.1 or the like) needs PREVIEW = False (RELEASE-1.0.md, release day)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [[ "$GITHUB_REF_NAME" != *-* ]] && ! grep -q '^PREVIEW = False' tools/site.py; then
+            echo "::error::tools/site.py still has PREVIEW = True: the website would call $GITHUB_REF_NAME unreleased"; exit 1
+          fi
       - name: build (profile dist, fat LTO)
         run: FLEDGE_COMMIT=${GITHUB_SHA::10} cargo build --profile dist --target ${{ matrix.target }}
       - name: smoke test
