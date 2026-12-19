@@ -117,6 +117,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Image decoding on Linux x86-64 read the size too early.
 - Many fixes found by the differential fuzzer (JIT, release C, bytecode interpreter must agree) and by the http and
   websocket fuzzers under ASan and UBSan.
+- Jobs of a `graph` that change an array under another name (`let w = [pos]`, a function that returns its argument)
+  run in order with the other jobs that use it; a job that uses a global variable is FDG0012.
 
 ### Upgrading from 0.5
 

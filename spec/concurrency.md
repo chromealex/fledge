@@ -277,7 +277,7 @@ fn main() {
 | `run(g)` | runs every job once and returns when all have ended |
 
 - **The order is that of adding, where it matters.** The compiler knows which captured values a job may change
-  (as for `parallel`); before each run the runtime lists the arrays, maps and structs that each job can reach.
+  (also under another name, `let w = [pos]`, and in functions it calls); before each run the runtime lists the arrays, maps and structs that each job can reach.
   Two jobs that reach the same one, one of them changing it, run in the order they were added; others run at
   the same time. So `run(g)` gives the results of running the jobs one after the other in the order added,
   whatever the number of threads. `after` adds an order where no data is shared (output, files).
@@ -289,6 +289,8 @@ fn main() {
 - A runtime error in a job skips the jobs that wait for it; the others finish; `run` then reports the error of
   the first failing job (in the order added). A job that waits for another job through a channel may wait
   forever: order such jobs with `after`.
+- A job may not use global variables, also not through the functions it calls (FDG0012): they belong to the main
+  thread. Give it the data in an array or struct that it captures.
 - A job captures its values when it is added, like any inline function: arrays, maps and structs are shared,
   numbers are copied. Give a job values that change between runs in an array (`dt[0]`) or an atomic.
 - `job` and `run` are not allowed in `parallel` code, and a graph cannot go to another thread (FDG0012). Graphs

@@ -13,7 +13,7 @@ fail() { echo "FAIL $*"; bad=1; }
 # runs a command for at most $1 seconds (124 when it took longer); macOS has no `timeout`
 limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; st=$?; [ $st = 142 ] && st=124; return $st; }
 
-for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,rings,job_graphs}.fdg "$here"/memory/parallel_rounds.fdg; do
+for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,rings,job_graphs,job_aliases}.fdg "$here"/memory/parallel_rounds.fdg; do
     for n in 1 8; do
         for mode in "" --interpret; do
             out=$(FLEDGE_THREADS=$n limit 120 "$fledge" test $mode "$f") || fail "test $mode $f ($n threads): $(echo "$out" | head -c 600)"
