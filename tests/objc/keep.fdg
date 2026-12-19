@@ -102,5 +102,46 @@ test "an object that a method gives back is autoreleased" {
 	c.free(first)
 }
 
+struct Log {
+	last: str
+	all: [str]
+}
+// a loop inside a callback that keeps texts of the code outside
+fn copy_all(from: [str], to: [str], i: int) {
+	for t in from {
+		let k = "copy "+str(i)+" of "+t
+		if len(k)>3 {
+			push(to, t)
+		}
+	}
+}
+fn note(log: Log, names: [str], n: int) {
+	log.last = "made in call "+str(n)+" of the callback"
+	copy_all(names, log.all, n)
+}
+
+test "loops keep texts across callbacks, in both directions" {
+	let log = Log { last: "", all: [] }
+	let seen: [str] = []
+	let names: [str] = []
+	for i in 0..30 {
+		push(names, "name number "+str(i)+" of the list")
+	}
+	let one = objc.send1(objc.cls("NSArray"), "arrayWithObject:", objc.nsstr("x"))
+	let b = objc.take(each_block((o, i, stop) => note(log, names, len(seen))))
+	for r in 0..50 {
+		let junk = "round "+str(r)+" "+str(r*r)
+		msg_block(one, objc.sel("enumerateObjectsUsingBlock:"), b)
+		if len(junk)>3 {
+			push(seen, log.last)
+		}
+	}
+	assert len(log.all)==1500
+	assert log.all[1499]=="name number 29 of the list"
+	for r in 0..50 {
+		assert seen[r]=="made in call "+str(r)+" of the callback"
+	}
+}
+
 fn main() {
 }

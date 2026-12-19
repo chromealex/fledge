@@ -1367,6 +1367,7 @@ TN_COLD static int tn_young_big(tn_str *x, tn_side *s) {
 // A text that a keep loop takes for older than its round has to be in memory that is known to be older. Builds with
 // -fsanitize=address stop when it is in none. Parts of `parallel` also keep texts of the thread that started them.
 extern const void *__sanitizer_get_allocated_begin(const void *p) __attribute__((weak)); // not in old compilers
+static int tn_elsewhere(const void *x);
 static tn_str *tn_old_check(tn_str *x) {
     if (tn_loaning || tn_in_part || tn_part) return x;
     tn_arena a = { tn_cur, tn_end, tn_now_chunk, tn_bigs, tn_loans };
@@ -1376,6 +1377,7 @@ static tn_str *tn_old_check(tn_str *x) {
         if (tn_arena_has(&a, x)) return x;
     }
     if (!__sanitizer_get_allocated_begin || !__sanitizer_get_allocated_begin(x)) return x; // not from malloc: a literal
+    if (tn_elsewhere(x)) return x;
     fprintf(stderr, "fledge: a loop keeps a text that is in no region of this thread\n");
     abort();
 }
@@ -4779,6 +4781,7 @@ static void *tn_own_thread(void) {
 static void tn_own_thread_end(void *alt) {
     stack_t ss; memset(&ss, 0, sizeof ss);
     ss.ss_flags = SS_DISABLE;
+    ss.ss_size = 65536; // macOS refuses 0 here too
     sigaltstack(tn_alt_before.ss_sp && !(tn_alt_before.ss_flags & SS_DISABLE) ? &tn_alt_before : &ss, 0);
     tn_alt_stack = 0;
     free(alt);
@@ -6170,14 +6173,26 @@ TN_VAR __thread uint64_t tn_lib_by_gen;
 TN_VAR __thread const char *tn_lib_by; // the exported function whose call made the current arena
 TN_VAR __thread const char *tn_lib_fn; // the exported function being entered (set by its wrapper)
 TN_VAR const char *tn_lib_prefix;      // of the functions of the library, as "geo_"
-typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; char *base; uint64_t gen; const char *by; } tn_lib_arena;
+typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; char *base; uint64_t gen; const char *by; struct tn_lent *loans; } tn_lib_arena;
 TN_VAR __thread tn_lib_arena tn_lib_other; // the arena of the call before
 static void tn_lib_swap(void) {
     tn_lib_arena a = tn_lib_other;
-    tn_lib_other = (tn_lib_arena){ tn_cur, tn_end, tn_now_chunk, tn_bigs, tn_lib_base, tn_lib_by_gen, tn_lib_by };
+    tn_lib_other = (tn_lib_arena){ tn_cur, tn_end, tn_now_chunk, tn_bigs, tn_lib_base, tn_lib_by_gen, tn_lib_by, tn_loans };
     tn_cur = a.cur; tn_end = a.end; tn_now_chunk = a.chunk; tn_bigs = a.bigs; tn_lib_base = a.base;
-    tn_lib_by_gen = a.gen; tn_lib_by = a.by;
+    tn_lib_by_gen = a.gen; tn_lib_by = a.by; tn_loans = a.loans;
 }
+#ifdef TN_ASAN
+// for tn_old_check: is x in an arena of this thread that is set aside, or in one of a callback (those are never freed)?
+static int tn_elsewhere(const void *x) {
+    tn_arena a = { tn_lib_other.cur, tn_lib_other.end, tn_lib_other.chunk, tn_lib_other.bigs, tn_lib_other.loans };
+    int in = tn_arena_has(&a, x);
+    for (tn_cb *c = tn_cb_top; c && !in; c = c->next) in = tn_arena_has(&c->before, x);
+    pthread_mutex_lock(&tn_cb_mu);
+    for (tn_cb *c = tn_cb_spare; c && !in; c = c->next) in = tn_arena_has(&c->own, x);
+    pthread_mutex_unlock(&tn_cb_mu);
+    return in;
+}
+#endif
 // Debug libraries (tn_lib_check): the memory of an arena that expires is not reused at once. Its chunks, the
 // unused end of the chunk its base is in, and its large blocks go to a queue of graves: the bytes used are
 // poisoned (0xDB), from TN_LIB_PROTECT bytes on their whole pages are made unreadable with mprotect instead (a
@@ -6571,6 +6586,7 @@ typedef struct tn_co {
     tn_span *views;
     int nviews, capviews;
     tn_side *sides;
+    tn_lent *loans;
 } tn_co;
 #define TN_SWAP(a, b) do { __typeof__(a) t_ = (a); (a) = (b); (b) = t_; } while (0)
 static void tn_co_swap(tn_co *c) {
@@ -6579,7 +6595,7 @@ static void tn_co_swap(tn_co *c) {
     TN_SWAP(c->catching, tn_catching);
     sigjmp_buf j; memcpy(j, c->jmp, sizeof j); memcpy(c->jmp, tn_jmp, sizeof j); memcpy(tn_jmp, j, sizeof j);
     TN_SWAP(c->views, tn_views); TN_SWAP(c->nviews, tn_nviews); TN_SWAP(c->capviews, tn_capviews);
-    TN_SWAP(c->sides, tn_sides);
+    TN_SWAP(c->sides, tn_sides); TN_SWAP(c->loans, tn_loans);
 }
 #undef TN_SWAP
 static void tn_co_body(tn_co *c) {
