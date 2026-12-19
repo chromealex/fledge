@@ -145,7 +145,8 @@ fn draw(gl: ptr, p: Programs, s: scene.Scene) -> [u8] {
 	let objects = uniforms(gl, s.objects)
 	let post = uniforms(gl, s.post)
 	let textures = [upload(gl, s.textures[0]), upload(gl, s.textures[1])]
-	let map = texture(gl, webgl.DEPTH_COMPONENT32F, scene.SHADOW, scene.SHADOW, 1)
+	// not DEPTH_COMPONENT32F: the Android emulator (API 30) reads such a texture with its columns in other places
+	let map = texture(gl, webgl.DEPTH_COMPONENT24, scene.SHADOW, scene.SHADOW, 1)
 	sampled(gl, webgl.NEAREST, webgl.NEAREST)
 	webgl.tex_parameteri(gl, webgl.TEXTURE_2D, webgl.TEXTURE_COMPARE_MODE, webgl.COMPARE_REF_TO_TEXTURE)
 	webgl.tex_parameteri(gl, webgl.TEXTURE_2D, webgl.TEXTURE_COMPARE_FUNC, webgl.LEQUAL)
