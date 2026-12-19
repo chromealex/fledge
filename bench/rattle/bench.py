@@ -95,7 +95,8 @@ def tokens():
         if name in SMALL:
             total = [total[0] + t, total[1] + l]
         b = count_text(BUILD_FILE.format(name).strip())[0]
-        print(f"| {name} | {t} | {l} | {b} | {'accepted, output right' if accepted(name, res) else 'NOT COMPILED'} |")
+        state = "accepted, output right" if accepted(name, res) else "not checked by Rattle's compiler yet"
+        print(f"| {name} | {t} | {l} | {b} | {state} |")
     print(f"| **total of the ten in README.md** | {total[0]} | {total[1]} | | |")
     base = os.path.join(HERE, "proved", "fib")
     parts = []
@@ -103,7 +104,7 @@ def tokens():
         text = "\n".join(x for x in open(os.path.join(base, rel)).read().split("\n") if x.strip() and not x.startswith("--"))
         t, l = count_text(text, "rt" if rel.endswith(".rt") else "txt", raw=not rel.endswith(".rt"))
         parts.append(f"{rel} {t} / {l}")
-    print("\nproved/fib (a draft with an open proof, NOT COMPILED), tokens / lines: " + ", ".join(parts))
+    print("\nproved/fib (a draft with an open proof, not checked by Rattle's compiler yet), tokens / lines: " + ", ".join(parts))
 
 
 def rustc(src, folder, name):

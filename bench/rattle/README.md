@@ -1,6 +1,6 @@
 # Rattle beside our tables
 
-**Status: NOT COMPILED. Rattle's compiler has not read any of these files yet.** No number from here belongs in
+**Status: not checked by Rattle's compiler yet. It has not read any of these files.** No number from here belongs in
 another README, table or chart until `results.json` exists and says that the program was accepted and its output right.
 
 [Rattle](https://github.com/anthropics/rattle) (Anthropic, Apache-2.0, a research preview) is a language with Rust's
@@ -37,6 +37,8 @@ not. `control.json`, if present, is what **rustc** says about the same files. It
     python3 bench/rattle/bench.py tokens     # works without Rattle
     python3 bench/rattle/bench.py control    # rustc on this machine: expected.json, control.json
     bash bench/rattle/vm/vm.sh               # the steps in the Linux VM
+
+The VM scripts are EXPERIMENTAL: they have not run yet, and their paths are those of one Mac.
 
 `rattle build --unproved` is enough for tokens and mistakes: it skips only the proofs. `vm.sh prove` is needed to say
 "proved safe". The compiler has no release, so the VM builds it from commit 3237c149.
