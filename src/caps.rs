@@ -108,6 +108,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("image", "_write", WRITE),
     ("image", "_decode _encode _buf_w _buf_h _buf_len _buf_take _resize _gray _paste _crop _fill _is_null \
         _error", 0),
+    ("inflate", "_new _free _is_null _guess _all _step _copy _used _made _status _text", 0),
     ("js", "*", FFI),
     ("jobs", "_add _cancel wait count", 0),
     ("llm", "_getenv", ENV),
