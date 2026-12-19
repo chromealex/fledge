@@ -1579,6 +1579,8 @@ impl<'a> C<'a> {
         }
     }
     fn cmp(&mut self, op: Op, t: &Ty, l: &str, r: &str) -> String {
+        // the value of a float literal in C
+        let lit = |x: &str| x.trim_matches(['(', ')']).trim_end_matches('f').parse::<f64>().ok();
         let v = match (op, t) {
             (Op::Eq, Ty::Str) => format!("(uint8_t)tn_streq({l}, {r})"),
             (Op::Ne, Ty::Str) => format!("(uint8_t)!tn_streq({l}, {r})"),
@@ -1587,6 +1589,11 @@ impl<'a> C<'a> {
                     Op::Lt => "<", Op::Le => "<=", Op::Gt => ">", _ => ">=",
                 };
                 format!("(uint8_t)(tn_strcmp({l}, {r}) {o} 0)")
+            }
+            // a side that may be a constant zero needs tn_lt, see there
+            (Op::Lt | Op::Gt, Ty::Float | Ty::F32) if ![l, r].iter().any(|x| lit(x).is_some_and(|v| v != 0.0)) => {
+                let (x, y) = if op == Op::Lt { (l, r) } else { (r, l) };
+                format!("(uint8_t)tn_lt_{}({x}, {y})", if *t == Ty::F32 { "f32" } else { "f64" })
             }
             _ => {
                 let o = match op {
@@ -2258,8 +2265,14 @@ impl<'a> C<'a> {
             },
             // like the Cranelift backend: the first value unless the second is really smaller or larger
             B::Min | B::Max => {
-                let (x, y) = (self.atom(ty, &a[0]), self.atom(ty, &a[1]));
-                format!("{y} {} {x} ? {y} : {x}", if b == B::Min { "<" } else { ">" })
+                let n = if b == B::Min { "min" } else { "max" };
+                match ty {
+                    Ty::Float | Ty::F32 => format!("tn_{n}_{}({}, {})", if *ty == Ty::F32 { "f32" } else { "f64" }, a[0], a[1]),
+                    _ => {
+                        let (x, y) = (self.atom(ty, &a[0]), self.atom(ty, &a[1]));
+                        format!("{y} {} {x} ? {y} : {x}", if b == B::Min { "<" } else { ">" })
+                    }
+                }
             }
             B::Sort => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
