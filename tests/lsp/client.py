@@ -227,6 +227,11 @@ for text, line, want in [(both, "under.", ["_S", "_make"]), (both, "print(u.)", 
     labels = complete(text.replace("\tprint(u._a)\n", f"\tprint(u._a)\n\t{line}\n"), f"\t{line}\n", len(line.rstrip(")")) + 1)
     if sorted(labels) != want:
         fail(f"completion after {line}: {labels}")
+std = main_src.replace("use shapes\n", "use shapes\nuse window\n").replace("\tprint(p.y)\n", "\tlet w = window.offscreen(2, 2)?\n\tprint(w.width)\n")
+for line, want, never in [("window.", "open", "_open"), ("print(w.)", "width", "_h")]:
+    labels = complete(std.replace("\tprint(w.width)\n", f"\tprint(w.width)\n\t{line}\n"), f"\t{line}\n", len(line.rstrip(")")) + 1)
+    if want not in labels or never in labels:
+        fail(f"completion after {line}: {labels}")
 if "secret" in complete(inner, "\tprint(u._a)", 1):
     fail("completion offers `secret` of an internal file")
 t = main_src

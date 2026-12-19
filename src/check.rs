@@ -662,6 +662,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             c.err("FDG0004", f.sp, "`main` takes no parameters and returns nothing");
         }
     }
+    c.hide_own(p);
     for k in &p.consts {
         c.define(&k.name, k.sp);
         if c.consts.insert(k.name.clone(), None).is_some() {
@@ -1092,6 +1093,37 @@ impl<'a> Checker<'a> {
     fn define(&mut self, n: &str, sp: Span) {
         self.enter(sp);
         self.no_file_name(n, sp);
+    }
+    /// What the standard modules keep for themselves is not found from other files: `caps::own_function`.
+    fn hide_own(&mut self, p: &Prog) {
+        let mut own = vec![];
+        for f in &p.funcs {
+            let k = self.files.at(f.sp.s);
+            let file = &self.files.all[k];
+            if file.std && !f.is_test {
+                let types: Vec<Ty> = f.locals[..f.nparams].iter().cloned().chain([f.ret_ty.clone()]).collect();
+                if crate::caps::own_function(&file.path, &f.name, f.ext.is_some(), &types, &|i| self.wrapped(i)) {
+                    own.push((k, f.name.clone()));
+                }
+            }
+        }
+        let seeing = self.files.all.iter().map(|f| f.std).collect();
+        self.funcs.hide(own, seeing);
+    }
+    /// What an enum that was made for a `T?` or `T!E` holds; nothing for others.
+    fn wrapped(&self, en: usize) -> Vec<Ty> {
+        self.wraps.get(en).and_then(|w| w.as_ref()).map_or(vec![], |w| std::iter::once(w.val.clone()).chain(w.err.clone()).collect())
+    }
+    /// Field `k` of struct `s` is only for the standard module that has the struct: an error at `sp`.
+    fn own_field(&mut self, s: usize, k: usize, sp: Span) -> bool {
+        let home = &self.files.all[self.homes.0[s]];
+        let (n, t) = &self.structs[s].1[k];
+        if !home.std || self.files.all[self.at].std || !crate::caps::own_field(&home.path, t, &|i| self.wrapped(i)) {
+            return false;
+        }
+        let m = format!("field `{n}` holds a C pointer and is only for the code of the standard module `{0}`; use the functions of `{0}` (fledge spec {0})", home.path);
+        self.err("FDG0029", sp, m);
+        true
     }
     /// A function of the program, generic or not, has this name.
     fn has_fn(&self, n: &str) -> bool {
@@ -2732,6 +2764,9 @@ impl<'a> Checker<'a> {
                     Ty::Struct(s) => {
                         if let Some(i) = self.structs[s].1.iter().position(|f| f.0 == *n) {
                             *idx = i;
+                            if self.own_field(s, i, *nsp) {
+                                return Ty::Err;
+                            }
                             let ty = self.structs[s].1[i].1.val();
                             return ty;
                         }
@@ -2897,6 +2932,7 @@ impl<'a> Checker<'a> {
                     match fields.iter().position(|f| f.0 == i.name) {
                         Some(k) => {
                             i.idx = k;
+                            self.own_field(si, k, i.sp);
                             if std::mem::replace(&mut seen[k], true) {
                                 self.err("FDG0004", i.sp, format!("field `{}` is set twice", i.name));
                             }

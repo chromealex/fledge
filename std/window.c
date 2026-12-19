@@ -247,7 +247,8 @@ _Bool fdg_window_button(fdg_window_t *x, int32_t b, int32_t what) {
     return b >= 1 && b <= 31 && ((what ? x->clicked : x->buttons) >> b & 1);
 }
 
-// Shows the pixels, reads input, and waits for the next frame (vsync, or 1/60 s). False once the window is closed.
+int64_t fdg_window_bytes(fdg_window_t *x) { return (int64_t)x->w * x->h * 4; }
+// Shows the pixels (fdg_window_bytes of them), reads input, and waits for the next frame (vsync, or 1/60 s). False once the window is closed.
 _Bool fdg_window_frame(fdg_window_t *x, const unsigned char *px) {
     memset(x->pressed, 0, sizeof x->pressed);
     x->clicked = 0;

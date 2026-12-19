@@ -34,6 +34,10 @@ pub fn links(files: &Files) -> Links {
 pub struct Names<V> {
     all: Arc<Vec<HashMap<String, V>>>,
     links: Links,
+    /// for each file, names that others do not find (see `hide`)
+    own: Arc<Vec<HashMap<String, ()>>>,
+    /// files that find these too: the standard modules
+    all_seeing: Arc<Vec<bool>>,
     /// the current file
     at: usize,
     /// all visible names, once somebody asks
@@ -41,11 +45,22 @@ pub struct Names<V> {
 }
 impl<V> Names<V> {
     pub fn new(links: &Links) -> Names<V> {
-        Names { all: Arc::new(links.iter().map(|_| HashMap::default()).collect()), links: links.clone(), at: 0, seen: OnceLock::new() }
+        Names { all: Arc::new(links.iter().map(|_| HashMap::default()).collect()), links: links.clone(), own: Arc::default(), all_seeing: Arc::default(), at: 0, seen: OnceLock::new() }
     }
     pub fn enter(&mut self, file: usize) {
         self.at = file;
         self.seen.take();
+    }
+    /// From now on only the files with `seeing` find these names of other files, by file and name.
+    pub fn hide(&mut self, names: Vec<(usize, String)>, seeing: Vec<bool>) {
+        let mut own: Vec<HashMap<String, ()>> = self.links.iter().map(|_| HashMap::default()).collect();
+        names.into_iter().for_each(|(f, n)| _ = own[f].insert(n, ()));
+        (self.own, self.all_seeing) = (Arc::new(own), Arc::new(seeing));
+        self.seen.take();
+    }
+    /// Whether the current file does not find `n` of `file` because of `hide`.
+    fn hidden(&self, file: usize, n: &str) -> bool {
+        file != self.at && self.own.get(file).is_some_and(|o| o.contains_key(n)) && !self.all_seeing[self.at]
     }
     /// The file that has `n` if it is anywhere, and its name there.
     pub fn place<'n>(&self, n: &'n str) -> Option<(usize, &'n str)> {
@@ -56,6 +71,9 @@ impl<V> Names<V> {
     }
     pub fn get(&self, n: &str) -> Option<&V> {
         let (f, n) = self.place(n)?;
+        if self.hidden(f, n) {
+            return None;
+        }
         // the vector types and their functions (src/shader/prelude.rs) are in the main file, for all files
         self.all[f].get(n).or_else(|| if f > 0 && crate::shader::everywhere(n) { self.all[0].get(n) } else { None })
     }
@@ -64,7 +82,7 @@ impl<V> Names<V> {
     }
     pub fn keys(&self) -> std::slice::Iter<'_, String> {
         let all = || {
-            let used = self.links[self.at].iter().flat_map(|(m, f)| self.all[*f].keys().map(move |n| format!("{m}.{n}")));
+            let used = self.links[self.at].iter().flat_map(|(m, f)| self.all[*f].keys().filter(|n| !self.hidden(*f, n)).map(move |n| format!("{m}.{n}")));
             self.all[self.at].keys().cloned().chain(used).collect()
         };
         self.seen.get_or_init(all).iter()

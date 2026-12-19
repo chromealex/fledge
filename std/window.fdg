@@ -11,6 +11,8 @@ struct Window {
 
 extern fn _open(title: str, w: int, h: int, real: bool) -> ptr = "fdg_window_open"
 extern fn _null(p: ptr) -> bool = "fdg_image_null"
+// how many bytes of pixels the window was opened with
+extern fn _bytes(h: ptr) -> long = "fdg_window_bytes"
 extern fn _frame(h: ptr, px: [u8]) -> bool = "fdg_window_frame"
 extern fn _close(h: ptr) = "fdg_window_close"
 extern fn _key(h: ptr, k: str, what: int) -> bool = "fdg_window_key"
@@ -50,6 +52,7 @@ fn offscreen(width: int, height: int) -> Window! {
 
 // shows the pixels, reads keys and mouse, waits for the next frame; false once the window is closed
 fn frame(w: Window) -> bool {
+	assert long(len(w.pixels))>=_bytes(w._h)
 	return _frame(w._h, w.pixels)
 }
 
@@ -63,29 +66,35 @@ fn rgb(r: int, g: int, b: int) -> int {
 }
 
 fn clear(w: Window, color: int) {
+	assert _img._fits(w.width, w.height, w.pixels)
 	_clear(w.pixels, w.width, w.height, color)
 }
 
 fn pixel(w: Window, x: int, y: int, color: int) {
+	assert _img._fits(w.width, w.height, w.pixels)
 	_pixel(w.pixels, w.width, w.height, x, y, color)
 }
 
 // a filled rectangle
 fn rect(w: Window, x: int, y: int, width: int, height: int, color: int) {
+	assert _img._fits(w.width, w.height, w.pixels)
 	_rect(w.pixels, w.width, w.height, x, y, width, height, color)
 }
 
 fn line(w: Window, x0: int, y0: int, x1: int, y1: int, color: int) {
+	assert _img._fits(w.width, w.height, w.pixels)
 	_line(w.pixels, w.width, w.height, x0, y0, x1, y1, color)
 }
 
 // a filled circle
 fn circle(w: Window, x: int, y: int, radius: int, color: int) {
+	assert _img._fits(w.width, w.height, w.pixels)
 	_circle(w.pixels, w.width, w.height, x, y, radius, color)
 }
 
 // ASCII text with its top left at (x, y), 6 x 8 pixels a letter times size; returns the width
 fn text(w: Window, x: int, y: int, s: str, size: int, color: int) -> int {
+	assert _img._fits(w.width, w.height, w.pixels)
 	return _text(w.pixels, w.width, w.height, x, y, s, size, color)
 }
 

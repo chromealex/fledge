@@ -40,9 +40,14 @@ extern fn _is_null(p: ptr) -> bool = "fdg_csv_is_null"
 
 // Adds the next piece of the file to what is left of s.
 fn _fill(r: Reader) {
+	if _is_null(r._f) {
+		r._more = false
+		return
+	}
 	let k = _read(r._f)
 	if k<=0 {
 		r._more = false
+		r._f = _null() // _read has closed the file
 		if k==-1 { r.err = "zero byte in the file" }
 		if k==-2 { r.err = "cannot read the file: "+_oserror() }
 		return

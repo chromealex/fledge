@@ -835,6 +835,12 @@ impl Files {
         }
         let Some(u) = f.uses.iter().find(|u| u.name == m) else { return Some(d) };
         let file = &self.all[u.file?]; // a missing file has its own error
+        let n = &t[(m.len() + 1).min(t.len())..];
+        let n = &n[..word(n)];
+        if file.std && !f.std && defines_kind(&self.src[file.base..file.end], n, &["fn"]) {
+            // src/caps.rs, own_function
+            d = Diag::new("FDG0029", d.span, format!("`{m}.{n}` is only for the code of the standard module `{0}`; `fledge spec {0}` shows its functions", file.path));
+        }
         if d.msg.starts_with("unknown") && d.msg.ends_with('`') {
             d.msg += &format!("; `fledge outline {}` shows what there is", file.shown);
         }
