@@ -6,13 +6,36 @@ use crate::lexer::{lex_from, Tok, T};
 use crate::modules::Files;
 use std::collections::BTreeMap;
 
+/// A header of `outline`.
+pub struct Item {
+    /// where its first token (`fn`, `struct`, ...) is in the text
+    pub at: usize,
+    /// the comment lines above it, each with its line break
+    pub doc: String,
+    pub text: String,
+}
+
+/// The tokens of a file; `#!` and `#include` lines, which would stop the lexer, are skipped.
+pub fn tokens(src: &str) -> Result<Vec<Tok>, Diag> {
+    lex_from(&clean(src).unwrap_or_else(|| src.into()), 0, 1)
+}
+fn clean(src: &str) -> Option<String> {
+    let blank = |l: &str| if l.starts_with('#') { " ".repeat(l.trim_end_matches('\n').len()) + if l.ends_with('\n') { "\n" } else { "" } } else { l.into() };
+    (src.contains("\n#") || src.starts_with('#')).then(|| src.split_inclusive('\n').map(blank).collect())
+}
+
 /// The headers of a source text. Works on tokens, so the file need not be complete.
 pub fn outline(src: &str) -> Result<String, Diag> {
+    let (top, items) = items(src)?;
+    Ok(items.iter().fold(top, |s, i| s + &i.doc + &i.text + "\n"))
+}
+
+/// The same in parts: the first line of a script with the comment on the whole file, and the headers.
+pub fn items(src: &str) -> Result<(String, Vec<Item>), Diag> {
     // `#!/usr/bin/env fledge` stays, so that the outline shows how the file is run
     let bang = if src.starts_with("#!") { src.lines().next().unwrap_or("").to_string() + "\n" } else { String::new() };
-    // `#include` and the like would stop the lexer; blank such lines
-    let clean: String = src.split_inclusive('\n').map(|l| if l.starts_with('#') { " ".repeat(l.len() - 1) + "\n" } else { l.into() }).collect();
-    let src = if src.contains("\n#") || src.starts_with('#') { clean.as_str() } else { src };
+    let clean = clean(src);
+    let src = clean.as_deref().unwrap_or(src);
     let t = lex_from(src, 0, 1)?;
     let p = |k: usize, s: &str| matches!(t.get(k), Some(Tok { t: T::P(q) | T::Kw(q), .. }) if *q == s);
     let id = |k: usize| match t.get(k) {
@@ -41,6 +64,7 @@ pub fn outline(src: &str) -> Result<String, Diag> {
     if !first.is_empty() && !comment_above(src, t[0].sp.s).starts_with(first[0]) {
         out += &(first.join("\n") + "\n");
     }
+    let mut all = vec![];
     let mut k = 0;
     while t[k].t != T::Eof {
         let start = k;
@@ -102,21 +126,19 @@ pub fn outline(src: &str) -> Result<String, Diag> {
             _ => k = if p(k, "(") || p(k, "[") || p(k, "{") { close(k) } else { k + 1 },
         }
         if let Some(text) = text.filter(|_| !private) {
-            out += &comment_above(src, t[start].sp.s);
-            out += &text;
-            out.push('\n');
+            all.push(Item { at: t[start].sp.s, doc: comment_above(src, t[start].sp.s), text });
         }
     }
-    Ok(out)
+    Ok((out, all))
 }
 
 /// Does a statement go on after this token?
-fn continues(t: &Tok) -> bool {
+pub fn continues(t: &Tok) -> bool {
     matches!(t.t, T::P(p) if !matches!(p, ")" | "]" | "}"))
 }
 
 /// The text of some tokens on one line.
-fn tidy(src: &str, t: &[Tok]) -> String {
+pub fn tidy(src: &str, t: &[Tok]) -> String {
     let mut s = String::new();
     for (k, x) in t.iter().enumerate() {
         if k > 0 {
@@ -176,7 +198,7 @@ fn members(src: &str, t: &[Tok], fields: bool) -> String {
 }
 
 /// The comment lines directly above the line of this place.
-fn comment_above(src: &str, at: usize) -> String {
+pub fn comment_above(src: &str, at: usize) -> String {
     let line = src[..at].rfind('\n').map_or(0, |i| i + 1);
     if !src[line..at].trim().is_empty() {
         return String::new();

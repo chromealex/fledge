@@ -82,7 +82,7 @@ Property tests (EXPERIMENTAL): `use prop`, then `let xs = prop.any([int])` in a 
 
 - Names beginning with `_`, also fields, are private to their file.
 - Commands take the main file; `fix` and `test` then cover all files.
-- `fledge outline shapes.fdg` prints its headers: read this instead of the file. `fledge outline --calls shapes.area main.fdg` lists all uses.
+- `fledge outline shapes.fdg` prints its headers: read this instead of the file. `fledge outline --calls shapes.area main.fdg` lists all uses. `fledge spec agents`: more such questions, and `fledge verify`.
 
 ## Types
 
