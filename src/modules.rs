@@ -662,11 +662,11 @@ impl Files {
         }
         self.all.iter().map(|f| format!("{} {}\n", f.line, crate::diag::esc(&f.shown))).collect()
     }
-    fn tokens(&self, f: &File) -> Result<Vec<Tok>, Diag> {
+    pub(crate) fn tokens(&self, f: &File) -> Result<Vec<Tok>, Diag> {
         lexer::lex_from(&self.src[..f.end], f.head.0, f.head.1)
     }
 
-    fn parse(&self, f: &File) -> (Prog, Vec<Diag>, bool) {
+    pub(crate) fn parse(&self, f: &File) -> (Prog, Vec<Diag>, bool) {
         let mut errs = f.errs.clone();
         let mut t = match self.tokens(f) {
             Ok(t) => t,

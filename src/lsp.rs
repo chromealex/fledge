@@ -685,6 +685,27 @@ impl Analysis {
     }
 }
 
+/// Where fields and variants are used: place, file of the type and `Type.member` (src/query.rs).
+pub fn member_uses(files: &Files, p: &Prog) -> Vec<(Span, usize, String)> {
+    let mut pts = vec![];
+    for (k, f) in p.funcs.iter().chain(p.gfuncs.iter().map(|g| &g.1)).enumerate() {
+        Walk { k, f, pts: &mut pts, prog: p }.stmts(&f.body);
+    }
+    let base = |n: &str| n.split('[').next().unwrap_or(n).to_string();
+    let of = |pt: Pt| match pt.what {
+        What::Field(st, i) => {
+            let s = p.structs.get(st)?;
+            Some((pt.sp, files.at(s.sp.s), format!("{}.{}", base(&s.name), s.fields.get(i)?.0)))
+        }
+        What::Variant(en, v) => {
+            let e = p.enums.get(en)?;
+            Some((pt.sp, files.at(e.sp.s), format!("{}.{}", base(&e.name), e.variants.get(v)?.name)))
+        }
+        _ => None,
+    };
+    pts.into_iter().filter(|pt| pt.sp.e > pt.sp.s && pt.sp.e <= files.src.len()).filter_map(of).collect()
+}
+
 /// The name of a type as a program shows it.
 pub fn ty_name(p: &Prog, t: &Ty) -> String {
     let name = |t: &Ty| ty_name(p, t);

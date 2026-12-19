@@ -17,6 +17,7 @@ fledge watch file.fdg test  # run again whenever a file of the program changes
 fledge run --interpret file.fdg  # no machine code: an interpreter; also for test, eval, repl, watch
 fledge build file.fdg -o app     # a native program; --release: optimised through C (needs clang or gcc)
 fledge spec errors               # a page: a topic of this file, a module (json) or a code (FDG0005)
+fledge lint file.fdg             # unused names, results and loops that cannot be meant: `fledge spec lint`
 fledge explain FDG0005           # a code: meaning, wrong and right example; `fledge check F | fledge explain`
 ```
 
@@ -82,7 +83,7 @@ Property tests (EXPERIMENTAL): `use prop`, then `let xs = prop.any([int])` in a 
 
 - Code is public, also names beginning with `_`. Files under `shapes/internal/` are only for shapes.fdg and the files in shapes/ (FDG0029): `fledge spec packages`.
 - Commands take the main file; `fix` and `test` then cover all files.
-- `fledge outline shapes.fdg` prints its headers: read this instead of the file. `fledge outline --calls shapes.area main.fdg` lists all uses.
+- `fledge outline shapes.fdg` prints its headers: read this instead of the file. `fledge outline --calls shapes.area main.fdg` lists all uses. `fledge spec agents`: more such questions, and `fledge verify`.
 
 ## Types
 

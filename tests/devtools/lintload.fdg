@@ -1,0 +1,11 @@
+// loading it prints: a global whose start value calls a function
+var ready = hello()
+
+fn hello() -> int {
+	print("loaded")
+	return 1
+}
+
+test "ready" {
+	assert ready==1
+}
