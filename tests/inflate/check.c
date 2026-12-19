@@ -9,6 +9,7 @@
 // Inputs and outputs end where a page without access begins, at every alignment; with ASan they are malloc blocks of
 // their exact size.
 #include INFLATE_C
+#include <limits.h>
 #include <stdio.h>
 #include <time.h>
 #ifndef NO_ZLIB
@@ -417,7 +418,7 @@ static size_t synth(uint8_t *b, size_t cap) {
         int ty = R(8);
         if (ty == 0) {
             put(0, 2);
-            wn = (wn + 7) & ~7ul;
+            wn = (wn + 7) & ~(size_t)7;
             int n = R(50);
             put(n, 16);
             put(~n & 0xffff, 16);
@@ -741,7 +742,7 @@ int main(int c, char **v) {
     if (c == 3 && !strcmp(v[1], "cases")) return run_cases(v[2]);
 #ifndef NO_ZLIB
     if (c == 2 && !strcmp(v[1], "sums")) return run_sums();
-    if (c == 4 && !strcmp(v[1], "fuzz")) return run_fuzz(atof(v[2]), 1L << 60, v[3]);
+    if (c == 4 && !strcmp(v[1], "fuzz")) return run_fuzz(atof(v[2]), LONG_MAX, v[3]);
     if (c == 5 && !strcmp(v[1], "corpus")) {
         corpus = v[2];
         return run_fuzz(1e9, atol(v[3]), v[4]);
