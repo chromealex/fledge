@@ -18,7 +18,12 @@
 #include <unistd.h>
 #endif
 
+// encoding.c makes its results in texts of the runtime; those functions aren't called here
+#define tn_module_room sh_module_room
+#define tn_module_room_end sh_module_room_end
 #include "part_encoding.c"
+char *sh_module_room(int64_t n) { (void)n; abort(); }
+void sh_module_room_end(char *p, int64_t k) { (void)p; (void)k; abort(); }
 #if __has_include("part_crypto.c")
 #include "part_crypto.c"
 #define HAS_CRYPTO 1
@@ -244,10 +249,10 @@ int64_t sh_adler32(int64_t a, const uint8_t *p, int32_t n, int32_t pp) {
     return 0;
 #endif
 }
-int64_t sh_png_filter(int32_t f, const uint8_t *x, const uint8_t *up, int32_t n, int32_t pp, uint8_t *out) {
+int64_t sh_png_filter(int32_t f, const uint8_t *x, const uint8_t *up, int32_t n, int32_t bpp, int32_t pp, uint8_t *out) {
 #ifdef HAS_PNG
     uint8_t *o = place(2, 0, n, pp);
-    int64_t r = (int64_t)shf_png_filter(f, place(0, x, n, pp), place(1, up, n, pp), n, o);
+    int64_t r = (int64_t)shf_png_filter(f, place(0, x, n, pp), place(1, up, n, pp), n, (size_t)bpp, o);
     return give(r, o, n, pp, out, n);
 #else
     return 0;
