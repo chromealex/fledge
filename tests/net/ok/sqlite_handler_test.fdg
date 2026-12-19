@@ -36,5 +36,50 @@ test "a database in a handler" {
 	sqlite.close(db)
 }
 
+// Moves 1 from account 1 to account 2; /crash ends in an index error and /open just returns, both inside the transaction
+fn move(db: sqlite.Db, path: str) -> int! {
+	sqlite.begin(db)?
+	let n = sqlite.as_int(sqlite.rows(db, "SELECT n FROM accounts WHERE id = 1", [])?[0][0])
+	sqlite.run(db, "UPDATE accounts SET n = ? WHERE id = 1", [sqlite.Int(n-1)])?
+	if path=="/open" { return 0 }
+	let parts = split(path, "/")
+	let last = match path=="/crash" { true => parts[len(parts)], false => parts[1] }
+	sqlite.run(db, "UPDATE accounts SET n = n+1 WHERE id = 2", [])?
+	sqlite.commit(db)?
+	return len(last)
+}
+
+fn moved(db: sqlite.Db, path: str) -> http.Response {
+	if let n = move(db, path) { return http.text(200, str(n)) } else e { return http.text(503, e) }
+}
+
+fn clients(port: int, n: int) -> int {
+	var ok = 0
+	for i in 0..n {
+		let path = ["/move", "/crash", "/open", "/move"][i%4]
+		if let r = http.get("http://127.0.0.1:"+str(port)+path) {
+			let want = match path=="/crash" { true => 500, false => 200 }
+			if r.status==want { ok++ }
+		}
+	}
+	return ok
+}
+
+test "handlers at the same time, some of which fail inside a transaction" {
+	let db = sqlite.open(":memory:")?
+	sqlite.run(db, "CREATE TABLE accounts (id INT, n INT); INSERT INTO accounts VALUES (1, 1000), (2, 1000)", [])?
+	let s = http.start(0, r => moved(db, r.path))?
+	var tasks: [task[int]] = []
+	for _ in 0..8 { push(tasks, spawn clients(s.port, 40)) }
+	var ok = 0
+	for t in tasks { ok += wait(t) }
+	assert ok==320
+	http.stop(s)
+	let all = sqlite.rows(db, "SELECT n FROM accounts ORDER BY id", [])?
+	assert sqlite.as_int(all[0][0])==840
+	assert sqlite.as_int(all[1][0])==1160
+	sqlite.close(db)
+}
+
 fn main() {
 }
