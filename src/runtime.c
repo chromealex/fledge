@@ -5806,6 +5806,7 @@ static int tn_foreign(const void *p) {
     return 0;
 }
 
+#ifndef __wasi__ // the playground has no embed.rs: no signals, no second stack
 // Machine code of an embedded program stops with an illegal instruction at the places in its trap table; the
 // handler turns them into runtime errors as tn_init's does, and leaves other ones to the handler of the host.
 #ifdef _WIN32
@@ -5956,4 +5957,5 @@ TN void tn_co_free(tn_co *c) {
     free(c->views);
     free(c);
 }
+#endif // __wasi__
 #endif

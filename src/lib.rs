@@ -1,5 +1,6 @@
 //! Fledge as a library: the front end, the interpreter and the C embedding API (see spec/embedding.md and
 //! include/fledge.h), and the Cranelift JIT (clif.rs) that `fledge run` and embedded programs use.
+// The playground (tools/play, wasm32) has no machine code: neither the JIT nor the embedding API.
 pub mod ast;
 pub mod bind;
 pub mod cache;
@@ -7,6 +8,7 @@ pub mod caps;
 pub mod cfg;
 pub mod cgen;
 pub mod check;
+#[cfg(not(target_family = "wasm"))]
 pub mod clif;
 pub mod conc;
 pub mod contracts;
@@ -14,8 +16,11 @@ pub mod derive;
 pub mod debuginfo;
 pub mod dap;
 pub mod diag;
+#[cfg(not(target_family = "wasm"))]
 pub mod embed;
+#[cfg(not(target_family = "wasm"))]
 pub mod embed_co;
+#[cfg(not(target_family = "wasm"))]
 pub mod embed_jit;
 pub mod explain;
 pub mod export;
@@ -25,6 +30,7 @@ pub mod foreign;
 pub mod hot;
 pub mod iface;
 pub mod inline;
+#[cfg(not(target_family = "wasm"))]
 pub mod jit;
 pub mod interp;
 pub mod lexer;
