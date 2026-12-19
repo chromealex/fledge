@@ -791,12 +791,12 @@ impl Files {
     /// the literal, as clang's selector references do: literals are made once and never freed in every backend.
     fn selector_refs(&self, p: &mut Prog) {
         let find = |p: &Prog, n: &str| {
-            p.funcs.iter().position(|f| f.name == n && {
+            p.funcs.iter().position(|f| f.name.trim_start_matches('_') == n && {
                 let x = &self.all[self.at(f.sp.s)];
-                x.std && x.path == "objc"
+                x.std && crate::stdlib::module_of(&x.path) == "objc"
             })
         };
-        let (Some(sel), Some(lit)) = (find(p, "sel"), find(p, "_sel_lit")) else { return };
+        let (Some(sel), Some(lit)) = (find(p, "sel"), find(p, "sel_lit")) else { return };
         p.funcs[lit].name = SEL_LITERAL.into(); // the backends keep the selector of each name (clif.rs, cgen.rs)
         for f in &mut p.funcs {
             crate::conc::each_expr_mut(&mut f.body, &mut |e| {
