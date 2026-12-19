@@ -131,6 +131,8 @@ Each agent reports back; the coordinator relays stage reports to the owner.
   bounds).
 - FMA: no flag in 1.0 (the owner, 19 Dec; this replaces the opt-in decision of 18 Dec). Rounding stays exact. The code
   stays on claude/fma.
+- No privacy for names starting with `_` (the owner, 19 Dec): `_field` can cost 2 tokens where `field` costs 1. It
+  arrives with the rev2 merge. The compatibility promise covers documented names only.
 - PNG writing: adaptive compression, stronger for patterned images if it costs little time (the owner, 19 Dec).
 - fs.write/fs.append naming. No memory caps or watchdogs.
 - Deferred to 1.1: plugins / vtables (1.0 keeps interface layout opaque). AIVERSE porting: after 1.0.
