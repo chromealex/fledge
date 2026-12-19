@@ -39,7 +39,7 @@ printf '@call "%s\\VC\\Auxiliary\\Build\\vcvars64.bat" >nul\r\n@cd /d "%s"\r\n@c
     "$vs" "$(cygpath -w "$dir")" "$(cygpath -wa tests/shaders/host/d3d12run.cpp)" >"$dir/build.bat"
 cmd //c "$(cygpath -w "$dir/build.bat")" >"$dir/log" 2>&1 || fail "d3d12run does not build: $(head -c 3000 "$dir/log")"
 if [ -f "$dir/d3d12run.exe" ]; then
-    for s in half rayquery mesh logic uniforms; do
+    for s in half rayquery mesh logic uniforms fixed; do
         python3 tests/shaders/gpu.py "$fledge" "$dir/d3d12run.exe" tests/shaders/$s.fdg "$dir" "$dxc" || fail "d3d12 $s"
     done
 fi

@@ -10,6 +10,9 @@ pub struct Parser {
     /// attributes read, not yet given to the name that follows
     attrs: Vec<Attr>,
     done_attrs: Vec<Attr>,
+    /// the type of a struct field comes next, which may be `[T; N]`; its N, once read
+    in_field: bool,
+    fixed: Option<(String, Span)>,
     /// > 0 inside ( ) or [ ], where line breaks are ignored
     depth: usize,
     /// struct literals are not allowed directly in if/while/for headers
@@ -143,7 +146,7 @@ impl Parser {
                 }
             }
         }
-        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None, ifaces }
+        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], in_field: false, fixed: None, depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None, ifaces }
     }
     fn cur(&self) -> &Tok {
         &self.t[self.i]
@@ -382,7 +385,13 @@ impl Parser {
                     self.attach(*s);
                 }
                 self.expect(":", "and a type after the field name")?;
+                self.in_field = self.at("[");
                 let ty = self.ty()?;
+                self.in_field = false;
+                // the N of `[T; N]` goes with the field as an attribute that no program can write (shader/layout.rs)
+                if let Some((n, sp)) = self.fixed.take() {
+                    self.done_attrs.extend(names.iter().map(|x| Attr { name: FIXED.into(), args: vec![n.clone()], sp, on: x.1 }));
+                }
                 for (n, s) in names {
                     fields.push((n, s, ty.clone()));
                 }
@@ -991,6 +1000,23 @@ impl Parser {
         }
         Ok(None)
     }
+    /// The `; N` of `[T; N]`, an array of fixed length: only a field of a struct that a shader reads has one.
+    fn length(&mut self, in_field: bool) -> R<()> {
+        let st = self.bump().sp;
+        let t = self.bump();
+        let n = match t.t {
+            T::Int(v) => v.to_string(),
+            T::Id(s) => s,
+            x => return Err(Diag::new("FDG0002", t.sp, format!("the length in [T; N] is a number or a constant, found {}", show(&x)))),
+        };
+        if in_field {
+            self.fixed = Some((n, t.sp));
+        } else {
+            let d = Diag::new("FDG0002", st.to(t.sp), "[T; N] is the type of a field of a shader struct only (spec/shaders.md); other arrays are written [T]");
+            self.errs.push(d.fix(st.s, t.sp.e, ""));
+        }
+        Ok(())
+    }
     fn base_ty(&mut self) -> R<TyEx> {
         if self.eat("{") {
             let sp = self.cur().sp;
@@ -1001,6 +1027,7 @@ impl Parser {
             self.expect("}", "after the value type of a map")?;
             return Ok(TyEx::Map(Box::new(k), sp, Box::new(v)));
         }
+        let in_field = std::mem::take(&mut self.in_field);
         if self.eat("[") {
             if self.at("]") {
                 // Go's []int
@@ -1015,6 +1042,9 @@ impl Parser {
             self.deeper()?;
             let t = self.ty()?;
             self.nest -= 1;
+            if self.at(";") {
+                self.length(in_field)?;
+            }
             self.expect("]", "after the element type")?;
             return Ok(TyEx::Arr(Box::new(t)));
         }

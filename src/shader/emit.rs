@@ -91,6 +91,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             "compute" | "mesh" => p.funcs.iter().any(|f| f.sp == a.on),
             "vertices" | "triangles" => entry_params.contains(&(a.on.s, a.on.e)) && a.args.len() == 1,
             "location" | "builtin" => a.args.len() == 1 && (fields.contains(&(a.on.s, a.on.e)) || entry_params.contains(&(a.on.s, a.on.e))),
+            FIXED => true,    // layout.rs checks it
             "export" => true, // src/export.rs checks it
             "c" => a.args.is_empty() && (p.structs.iter().any(|s| s.sp == a.on) || p.gstructs.iter().any(|s| s.1.sp == a.on)),
             "workgroup" | "uniform" => entry_params.contains(&(a.on.s, a.on.e)),
@@ -181,7 +182,8 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                     match (uniform_len(a), &g) {
                         (Some(n), G::Buf(el)) if io_attr(p, *sp).is_none() && shared.is_none() => {
                             // std140 and WGSL: the items of an array in a uniform buffer start at multiples of 16
-                            match layout::size_align(el, structs) {
+                            let nested = if layout::lengths(el, structs).is_empty() { layout::size_align(el, structs) } else { Err("an array of arrays cannot be in a GPU buffer; make it one array and compute the index, as i*W+j".into()) };
+                            match nested {
                                 Err(m) => bad = Some(Err(Diag::new("FDG0014", *sp, format!("`{name}`: {m}")))),
                                 // a struct gets its own message, with the padding to add (layout::check)
                                 Ok((size, _)) if size % 16 != 0 && !matches!(**el, G::St(_)) => bad = Some(Err(Diag::new("FDG0014", *sp, format!("an item of @uniform(n) is a multiple of 16 bytes, but a {} is {size}; use [vec4] and take the lanes apart, or drop @uniform({n}) for a storage buffer", el.name())))),
@@ -618,7 +620,7 @@ pub fn struct_map(p: &Prog, lowered: bool) -> HashMap<String, Vec<(String, G)>> 
     let mut m: HashMap<String, Vec<(String, G)>> = p.structs.iter().map(|s| (s.name.clone(), vec![])).collect();
     let mut seen: HashMap<String, Vec<(String, G)>> = HashMap::new();
     for s in &p.structs {
-        let f: Vec<(String, G)> = s.fields.iter().map(|f| (f.0.clone(), if lowered { lower::g_store(&f.2, &m) } else { lower::g_in(&f.2, &m, false) })).collect();
+        let f: Vec<(String, G)> = s.fields.iter().map(|f| (f.0.clone(), if lowered { lower::g_store(&f.2, &m) } else { lower::g_in(&f.2, &m, false) })).zip(&s.fields).map(|((n, g), f)| (n, layout::fixed(p, f.1, g))).collect();
         match seen.get(&s.name) {
             Some(old) if *old != f => {
                 m.insert(s.name.clone(), vec![]);
@@ -769,6 +771,11 @@ impl E<'_> {
             // a long field is an i64: a u32 field is a u32 there
             let g = if s.tys[k] == Ty::Long { G::V(S::L, 1) } else { self.gty(&s.tys[k]) };
             let io = io_attr(self.p, f.1);
+            if let G::Arr(t, n) = layout::fixed(self.p, f.1, g.clone()) {
+                let (t, name) = (self.g(&t), self.fid(&f.0));
+                fs.push(if self.msl() { format!("    {t} {name}[{n}];") } else { format!("    {name}: array<{t}, {n}>,") });
+                continue;
+            }
             let fname = self.fid(&f.0);
             if self.msl() {
                 let t = if packed && g == G::V(S::F, 3) {
@@ -1011,8 +1018,17 @@ impl E<'_> {
         for l in pre {
             let _ = writeln!(self.out, "    {l}");
         }
-        // without the checks of the lengths of @uniform(n) arrays, which lowering puts first for the CPU
-        let checks = en.params.iter().filter(|x| matches!(x.kind, PKind::UniformArr(_))).count();
+        // without the checks of the lengths of fixed arrays, which lowering puts first for the CPU
+        let structs = struct_map(p, true);
+        let checks: usize = en
+            .params
+            .iter()
+            .map(|x| match (&x.kind, &x.g) {
+                (PKind::UniformArr(_), _) => 1,
+                (_, G::Buf(t)) => layout::lengths(t, &structs).len(),
+                (_, g) => layout::lengths(g, &structs).len(),
+            })
+            .sum();
         self.block(&f.body[checks..], 1);
         self.out.push_str("}\n\n");
         self.rename.clear();
@@ -1738,7 +1754,7 @@ fn mesh_sizes(en: &Entry) -> (u32, u32) {
 fn has_half(g: &G, structs: &HashMap<String, Vec<(String, G)>>) -> bool {
     match g {
         G::V(S::H, _) => true,
-        G::Buf(t) => has_half(t, structs),
+        G::Buf(t) | G::Arr(t, _) => has_half(t, structs),
         G::St(n) => structs.get(n).is_some_and(|fs| fs.iter().any(|f| has_half(&f.1, structs))),
         _ => false,
     }

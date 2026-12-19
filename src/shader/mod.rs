@@ -37,6 +37,8 @@ pub enum G {
     St(String),
     /// an array: a storage buffer in an entry point
     Buf(Box<G>),
+    /// `[T; N]`, a field of a struct in a buffer
+    Arr(Box<G>, u32),
     Tex,
     /// a cube texture: six square faces, with mip levels
     Cube,
@@ -108,6 +110,7 @@ impl G {
             G::M(n) => format!("mat{n}"),
             G::St(n) => n.clone(),
             G::Buf(t) => format!("[{}]", t.name()),
+            G::Arr(t, n) => format!("[{}; {n}]", t.name()),
             G::Tex => "texture2d".into(),
             G::Cube => "texturecube".into(),
             G::TexArr => "texture2d_array".into(),

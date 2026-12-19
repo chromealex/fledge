@@ -409,6 +409,8 @@ pub struct Native {
     pub js_syms: Vec<String>,
 }
 
+/// The name of the attribute that holds the N of a field `[T; N]` (a program cannot write it).
+pub const FIXED: &str = "?fixed";
 #[derive(Clone, Debug)]
 pub struct Struct {
     pub name: String,

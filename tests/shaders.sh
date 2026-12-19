@@ -485,6 +485,178 @@ out=$("$fledge" check "$dir/same.fdg") || fail "uniformity: $out"
 for t in msl wgsl spirv hlsl webgl2; do
     "$fledge" shader "$dir/same.fdg" --target $t -o "$dir/same.out" >"$dir/log" 2>&1 || fail "uniformity $t: $(head -c 400 "$dir/log")"
 done
+# discard() in a shader that returns a struct: the CPU returns zeros of every field
+cat >"$dir/drop.fdg" <<'F'
+struct Out {
+    @location(0) color: vec4
+    @location(1) id: uvec4
+    @builtin(frag_depth) depth: float
+}
+@fragment
+fn fs(@location(0) q: vec2) -> Out {
+    if dot(q, q)>1.0 {
+        discard()
+    }
+    return Out { color: vec4(q, 0.0, 1.0), id: uvec4(1), depth: q.x }
+}
+fn main() {
+    print(fs(vec2(2.0, 0.0)).id.x)
+    print(fs(vec2(0.5, 0.0)).id.x)
+}
+F
+[ "$("$fledge" run "$dir/drop.fdg" 2>&1 | tr '\n' ' ')" = "0 1 " ] || fail "discard in a struct: $("$fledge" run "$dir/drop.fdg" 2>&1 | head -c 400)"
+for t in msl wgsl spirv hlsl; do
+    "$fledge" shader "$dir/drop.fdg" --target $t -o "$dir/drop.out" >"$dir/log" 2>&1 || fail "discard $t: $(head -c 400 "$dir/log")"
+done
+expect FDG0014 'write [vec4; N/4]' <<'F'
+struct P {
+    xs: [float; 8]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = p.xs[0]
+}
+F
+expect FDG0014 'write [vec4; N]' <<'F'
+struct P {
+    xs: [vec3; 8]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = p.xs[0].x
+}
+F
+expect FDG0014 'the length of [T; N] is from 1' <<'F'
+struct P {
+    xs: [vec4; 0]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = p.xs[0].x
+}
+F
+expect FDG0014 'a constant of this file' <<'F'
+const K = 2.5
+struct P {
+    xs: [vec4; K]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = p.xs[0].x
+}
+F
+expect FDG0014 'holds at most 65536' <<'F'
+struct P {
+    xs: [vec4; 4097]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = p.xs[0].x
+}
+F
+expect FDG0014 'an array of arrays' <<'F'
+struct Q {
+    ys: [vec4; 2]
+}
+struct P {
+    xs: [Q; 2]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = p.xs[0].ys[0].x
+}
+F
+expect FDG0014 'no entry point takes this one' <<'F'
+struct Q {
+    ys: [vec4; 2]
+}
+struct P {
+    xs: [vec4; 2]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = p.xs[0].x
+}
+F
+expect FDG0002 'is the type of a field of a shader struct only' <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, xs: [float; 4], out: [float]) {
+    out[0] = xs[0]
+}
+F
+expect FDG0013 'stays in its buffer' <<'F'
+struct P {
+    xs: [vec4; 2]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    let a = p.xs
+    out[0] = a[0].x
+}
+F
+expect FDG0013 'a struct with an array of fixed length' <<'F'
+struct P {
+    xs: [vec4; 2]
+}
+fn f(p: P) -> float {
+    return p.xs[0].x
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = f(p)
+}
+F
+expect FDG0007 'read-only' <<'F'
+struct P {
+    xs: [vec4; 2]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    p.xs[0] = vec4(1.0)
+    out[0] = 1.0
+}
+F
+# the offsets of the fields of tests/shaders/fixed.fdg in SPIR-V: those that its .gpu file writes for Metal and D3D12
+if have spirv-dis; then
+    "$fledge" shader "$here/fixed.fdg" --target spirv -o "$dir/fixed.spv" >/dev/null
+    got=$(spirv-dis "$dir/fixed.spv" | awk '/OpMemberDecorate .* Offset/ { s[$2] = s[$2] " " $NF } END { for (i in s) print s[i] }' | sort)
+    for want in " 0 96 352 448 452 456 460 464 560 572 576 624 656 664 668" " 0 12 16" " 0 12 16 28" " 0 16"; do
+        grep -qx "$want" <<<"$got" || fail "offsets of [T; N]: no$want in $got"
+    done
+fi
+# [T; N] on the CPU: exactly N items, in a uniform and in the first item of a storage buffer; fmt and outline keep it
+cat >"$dir/fixed.fdg" <<'F'
+const N = 4
+struct P {
+	xs: [vec4; N]
+}
+
+struct Cell {
+	ids: [int; 2]
+}
+
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, cells: [Cell], out: [float]) {
+	out[0] = p.xs[0].x+float(cells[0].ids[1])
+}
+
+fn main() {
+	let out: [float] = array(1, 0.0)
+	let good = P { xs: array(N, vec4(1.0)) }
+	k(uvec3(0, 0, 0), good, [Cell { ids: [1, 2] }], out)
+	print(out[0])
+	k(uvec3(0, 0, 0), A, [Cell { ids: B }], out)
+}
+F
+"$fledge" fmt --check "$dir/fixed.fdg" >/dev/null || fail "fmt changes [T; N]"
+for v in 'P { xs: array(3, vec4(1.0)) }|[1, 2]|len(p.xs) = 3' 'P { xs: array(5, vec4(1.0)) }|[1, 2]|len(p.xs) = 5' 'good|[1, 2, 3]|len(cells[0].ids) = 3'; do
+    IFS='|' read -r a b want <<<"$v"
+    sed "s/A, \[Cell/$a, [Cell/; s/ids: B/ids: $b/" "$dir/fixed.fdg" >"$dir/len.fdg"
+    for mode in "" --interpret; do
+        out=$("$fledge" run $mode "$dir/len.fdg" 2>&1) && fail "[T; N] took $v $mode"
+        case $out in 3.0*"$want"*) ;; *) fail "[T; N] length $mode: $out" ;; esac
+    done
+done
 # the array of a @uniform(n) has exactly n items on the CPU too, shorter or longer
 for k in 2 5; do
     cat >"$dir/len.fdg" <<F

@@ -214,13 +214,16 @@ It writes whole items, `verts[i] = v` and `tris[i] = uvec3(a, b, c)`, never read
 `mesh_counts(vertices, triangles)` once. The fragment shader takes V. On the CPU the outputs are plain arrays.
 There are no object (task, amplification) shaders yet.
 
-## How these three were checked
+## How the EXPERIMENTAL parts were checked
 
-| | MSL | SPIR-V | HLSL | WGSL |
-|---|---|---|---|---|
-| `f16` | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | naga, not run |
-| ray queries | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | FDG0023 |
-| mesh shaders | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | FDG0023 |
+| | MSL | SPIR-V | HLSL | WGSL | GLSL ES |
+|---|---|---|---|---|---|
+| `f16` | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | naga, not run | glslang, not run |
+| ray queries | run on an Apple M3, equal to the CPU | spirv-val, not run | not validated yet | FDG0023 | FDG0023 |
+| mesh shaders | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | FDG0023 | FDG0023 |
+| `@uniform(n)`, `[T; N]` | run on an Apple M3, equal to the CPU | spirv-val, not run | not validated yet | naga, not run | run as WebGL2 |
+| mip levels, bias, gradients | run on an Apple M3, equal to the CPU | spirv-val, not run | not validated yet | naga, not run | run as WebGL2 |
+| `frag_depth` | run on an Apple M3, equal to the CPU | spirv-val, not run | not validated yet | naga, not run | run as WebGL2 |
 
 HLSL is for DXC: shader model 6.0, or 6.2 with f16 and 6.5 with ray queries and mesh shaders; not for FXC (5.1 and older).
 Its language is HLSL 2018, where a bool vector may be the condition of `?:`, so `-HV 2018` is needed. The first lines of the
@@ -258,6 +261,24 @@ is a multiple of its largest alignment (16 for a struct inside another one).
 needed: `{ a: float, v: vec3 }` becomes `{ a: float, _pad0: float, _pad1: float, _pad2: float, v: vec3 }`.
 In MSL a vec3 field of such a struct is a `packed_float3` (a half3 a `packed_half3`), so all targets agree.
 A gap of 2 bytes gets `_padN: f16`.
+
+An array in a struct has a fixed length (EXPERIMENTAL), N a number or a constant of the file:
+
+```
+struct Frame {
+	planes: [vec4; 6]
+	bones: [mat4; 64]
+	info: ivec4
+}
+```
+
+- In a struct of a uniform buffer an item is a multiple of 16 bytes: a vec4, ivec4, uvec4, mat3, mat4 or a struct. So
+  `[float; 8]` is written `[vec4; 2]`. In a struct used only in storage buffers `[int; 3]` and `[vec2; 4]` work too; a
+  vec3 item does not. No arrays of arrays. What follows the array starts right after it on every target.
+- On the CPU the field is an ordinary array, `Frame { planes: array(6, vec4(0.0)), ... }`. A call of the entry point stops if
+  it does not have N items (in a storage buffer it looks at the first struct only).
+- In GPU code such a struct stays in its parameter: use `f.bones[i]` and `len(f.planes)`, pass items to functions. It cannot be
+  a local, an argument or a result. `[T; N]` stands nowhere else: not as a parameter, and in no struct that no shader reads.
 
 ## GLSL ES and WebGL2
 
