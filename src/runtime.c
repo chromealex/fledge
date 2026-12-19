@@ -264,7 +264,11 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 #elif defined(TN_UNIT)
 #define TN static __attribute__((unused))
 // the body is only there to be read: such a function is never compiled here
+#ifdef __clang__
 #define TN_FAR extern inline __attribute__((gnu_inline, noinline, visibility("hidden")))
+#else // gcc takes only one of gnu_inline and noinline, so there each unit has its own copy
+#define TN_FAR static __attribute__((unused, noinline))
+#endif
 #define TN_FAR_S TN_FAR
 #define TN_INLINE TN __attribute__((always_inline)) inline
 #define TN_VAR extern __attribute__((visibility("hidden")))

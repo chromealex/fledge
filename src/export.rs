@@ -510,7 +510,7 @@ impl Gen<'_> {
         if *r == K::Void {
             let _ = writeln!(o, "\t\t{call};\n\t\ttn_lib_ok();");
         } else {
-            let _ = writeln!(o, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();\n\t\tr = {};", self.cout(r, "x"));
+            let _ = writeln!(o, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();\n\t\tr = {};{GIVEN}", self.cout(r, "x"));
         }
         o.push_str("\t\ttn_lib_leave(&fr);\n\t} else tn_lib_failed(&fr);\n");
         o.push_str(if *r == K::Void { "}\n" } else { "\treturn r;\n}\n" });
@@ -531,6 +531,11 @@ fn par_cty(g: &mut Gen, x: &Par) -> String {
         Par::Opt(k, _) => format!("const {}*", decl(&g.cty(k), "")),
     }
 }
+
+/// After the result of a wrapper is set: C code outside reads the memory it points to. `r` is volatile because of
+/// setjmp, and gcc 15 does not see that a pointer stored in a volatile struct leaves the function: it took the copy of a
+/// text into memory of tn_alloc, which is new, for one that nobody reads, and left it out.
+const GIVEN: &str = " __asm__ volatile(\"\" : : \"r\"(&r) : \"memory\");";
 
 /// The structs and enums that the exported functions reach through their parameters and results.
 fn reached(p: &Prog) -> (Vec<usize>, Vec<usize>) {
@@ -702,7 +707,7 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
                 let _ = writeln!(w, "\t\t{call};\n\t\ttn_lib_ok();");
             }
             Ret::Plain(k) => {
-                let _ = writeln!(w, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();\n\t\tr = {};", g.cout(k, "x"));
+                let _ = writeln!(w, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();\n\t\tr = {};{GIVEN}", g.cout(k, "x"));
             }
             Ret::Opt(k, e) | Ret::Res(k, e, _) => {
                 let value = p.enums[*e].value;
