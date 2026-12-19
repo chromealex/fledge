@@ -27,7 +27,10 @@ Decisions since the last update (the owner, 19 Dec):
   data or globals handed to another thread, an HTTP handler or a job; an index that is always out of range.
 - D3D12 bindings are made from Microsoft's windows-bindgen 0.66.0 (MIT or Apache-2.0), not from the Windows SDK package.
   The three WebGL/WebGPU IDL files stay, with their licence texts.
-- Rattle goes into the tables: tokens, lines and mistakes found, never times, checked in a Linux VM under Rosetta.
+- Rattle: the note under the README's token tables (its counts would equal Rust's) is all that 1.0 has. The Linux VM and
+  the table of mistakes found come after the release (see Deferred).
+- A warning for loops that read past the end of their array (`a[i+1]` in the last round) goes into 1.0. `main` stays as
+  it is: no rule that it must declare failure.
 - The agent skill (PR 1) is in main.
 
 Corrections: AIVERSE shader coverage is about 847 of 1,040 blocks, not all of them. Missing: automatic mip level,
@@ -170,6 +173,9 @@ Each agent reports back; the coordinator relays stage reports to the owner.
 - fs.write/fs.append naming. No memory caps or watchdogs.
 - Deferred (the owner, 19 Dec): a stable C ABI (experimental in 1.0) and task cancellation to 1.1; the AIVERSE demo and
   the AI benchmark to 1.x. The losing table rows stay in 1.0. Estimate on 19 Dec, before this cut: 1.0 on 28-31 Dec.
+- Deferred until after the release (the owner, 19 Dec): Rattle in a Linux VM under Rosetta, for tokens, lines and
+  mistakes found, never times. Everything is ready: `bench/rattle/vm/vm.sh`; the downloaded files stay in
+  /Volumes/KINGSTON/fledge-build/rattle (don't delete them).
 - Deferred to 1.1: plugins / vtables (1.0 keeps interface layout opaque). AIVERSE porting: after 1.0.
 - Not doing: hand-written curve25519 for the Ed25519 row; third-party decoders without the owner's yes.
 
