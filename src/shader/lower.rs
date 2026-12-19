@@ -819,7 +819,7 @@ impl Lower<'_> {
         self.block(&mut body);
         for sp in std::mem::take(&mut self.table_seen) {
             if !self.table_used.contains(&(sp.s, sp.e)) {
-                self.err("FDG0013", sp, "a texture of a table is read where it is taken: sample(textures[i], s, uv), load(textures[i], p, 0) or size(textures[i]); keep the index, not the texture");
+                self.err("FDG0013", sp, "a texture of a table is read where it is taken: sample(textures[i], s, uv), load(textures[i], p) or size(textures[i]); keep the index, not the texture");
             }
         }
         checks.append(&mut body);

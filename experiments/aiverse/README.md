@@ -193,16 +193,16 @@ lines, engine/fx 3.2k, engine/view 1.8k, engine/spatial 1.6k, libraries 0.7k, an
 0.4k, VIVID 0.4k.
 
 Update, December 2026, by `python3 tools/coverage.py REPO REV FLEDGE`:
-**1,027 of the 1,039 blocks use only features that Fledge shaders have** (AIVERSE dd994f3cd2; the count differs a little from
+**1,034 of the 1,039 blocks use only features that Fledge shaders have** (AIVERSE dd994f3cd2; the count differs a little from
 commit to commit). The counts are regular expressions on the text: "covered" means that nothing a block names is missing, not
 that the block is ported. The check by ports is below.
 The table further down, the first survey, was not complete: a second look at the grammar of the blocks found more, and most
 of that is there now: an automatic mip level (111 blocks), arrays in uniform blocks (55, `[T; N]` and `@uniform(n)`) and in
-storage structs (12), a depth written by a fragment shader (10), samples with gradients or a bias (9).
+storage structs (12), a depth written by a fragment shader (10), samples with gradients or a bias (9), tables of textures (7,
+EXPERIMENTAL).
 
 | Missing | Blocks |
 |---|---:|
-| table of textures (bindless) | 7 |
 | pointers in buffers (`buffer_reference`, MSL pointers in structs) | 3 |
 | draws encoded on the GPU (Metal) | 2 |
 
@@ -246,6 +246,12 @@ their originals, 13 are compute and 10 draw a picture. Every kind of feature is 
 barriers, image writes, integer bits, derivatives, discard, instances, f16, shadow samplers, samples with gradients, depth output.
 The inputs are made for the comparison and are not scenes of the engine. Most values are equal to the bit; the largest difference
 is 4e-5 of the value, and 5e-4 in one picture of a volume.
+
+**Tables of textures** came after the draw, so none of their 7 blocks is among the 62; 6 of them share one material lookup. That
+lookup is ported (up to 4 textures of a material, 12 textures of different sizes in the table, 4,096 lookups) and run beside the
+original on Metal through a kernel made for the test: 98,304 values, the largest difference 2e-7 of the value. The 7 blocks
+themselves are not ported: the ray-traced ones also read vertices through the pointers of the table above. Only an entry point takes
+a table, so the lookup moves into it.
 
 The ports found faults in the compiler, all fixed with tests: names that are reserved words of a target, a variable with
 the name of a function, `inversesqrt` and `faceforward` in WGSL, a u32 index of an

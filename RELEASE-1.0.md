@@ -69,8 +69,9 @@
   encoded on the GPU; rewrites are documented). Proof: 60 blocks drawn at random before anybody looks at them are ported,
   compile and validate; about ten are also drawn and compared with the original. The rest is ported when AIVERSE moves to
   Fledge, after 1.0.
-  On 19 Dec 1,027 of 1,039 blocks use only features that are there; all 62 drawn blocks are ported and validated (HLSL with
-  glslang only), 23 of them compared with the originals; texture tables (7 blocks) are missing (experiments/aiverse/README.md).
+  On 19 Dec 1,034 of 1,039 blocks use only features that are there; all 62 drawn blocks are ported and validated (HLSL with
+  glslang only), 23 of them compared with the originals. Texture tables (7 blocks) came after the draw and are experimental: their
+  common material lookup is compared with the original, the blocks are not ported (experiments/aiverse/README.md).
 
 ## Explicitly after 1.0
 

@@ -108,6 +108,7 @@ PROOF = {
     '64-bit int': ['wide'],
     'discard': ['fragment'],
     'derivatives': ['fragment'],
+    'table of textures': ['tables', 'tablefrag'],
     'instancing': ['instanced'],
     'indirect args': ['indirect'],
     'array field in a uniform block': ['uniforms', 'fixed'],

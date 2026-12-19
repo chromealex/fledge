@@ -12,9 +12,9 @@ fn look(@builtin(global_invocation_id) id: uvec3, @builtin(workgroup_id) wg: uve
 	let uv = (vec2(id.xy)+0.5)/vec2(8.0, 4.0)
 	let size = size(textures[k])
 	out[i*4] = sample_level(textures[k], s, uv, 0.0)
-	out[i*4+1] = load(textures[k], ivec2(i%size.x, i%size.y), 0)
-	out[i*4+2] = sample_level(textures[int(wg.y*2+wg.x)], s, uv, 0.0)+load(others[i&1], ivec2(0), 0)
-	out[i*4+3] = vec4(float(size.x), float(size.y), load(textures[4], ivec2(0), 0).x, float(len(textures)))
+	out[i*4+1] = load(textures[k], ivec2(i%size.x, i%size.y))
+	out[i*4+2] = sample_level(textures[int(wg.y*2+wg.x)], s, uv, 0.0)+load(others[i&1], ivec2(0))
+	out[i*4+3] = vec4(float(size.x), float(size.y), load(textures[4], ivec2(0)).x, float(len(textures)))
 }
 
 // w*h pixels of their own for the texture k
@@ -35,8 +35,11 @@ fn main() {
 	let which: [int] = []
 	for i in 0..32 {
 		// 5 and more, and what is below 0, are the last texture
-		let k = (i*7+3)%11-3
-		push(which, if k<0||k>4 { 4 } else { k })
+		var k = (i*7+3)%11-3
+		if k<0||k>4 {
+			k = 4
+		}
+		push(which, k)
 	}
 	let out = array(128, vec4(0.0))
 	for y in 0..4 {

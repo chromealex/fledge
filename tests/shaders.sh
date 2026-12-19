@@ -206,7 +206,7 @@ done
 cat >"$dir/table.fdg" <<'F'
 @compute(8)
 fn mixed(@builtin(workgroup_id) wg: uvec3, textures: [texture2d; 7], out: [vec4]) {
-    out[int(wg.x)] = load(textures[int(wg.x)], ivec2(0), 0)
+    out[int(wg.x)] = load(textures[int(wg.x)], ivec2(0))
 }
 F
 out=$("$fledge" shader "$dir/table.fdg" --target hlsl); grep -q 'NonUniformResourceIndex(min(uint(' <<<"$out" || fail "table, workgroup id, HLSL: $out"
@@ -224,7 +224,9 @@ fi
 if have glslangValidator; then
     for v in tables:look:comp tablefrag:fs:frag; do
         IFS=: read -r n e st <<<"$v"
-        glslangValidator -D -V -S $st -e $e "$dir/$n.hlsl" -o "$dir/$n.x.spv" >"$dir/log" 2>&1 || fail "glslang $n: $(head -c 600 "$dir/log")"
+        # glslang does not know the mark
+        sed 's/NonUniformResourceIndex//' "$dir/$n.hlsl" >"$dir/$n.g.hlsl"
+        glslangValidator -D -V -S $st -e $e "$dir/$n.g.hlsl" -o "$dir/$n.x.spv" >"$dir/log" 2>&1 || fail "glslang $n: $(head -c 600 "$dir/log")"
     done
 fi
 for t in wgsl:WGSL glsl:'GLSL ES'; do
@@ -236,7 +238,7 @@ for v in '0|3|ok' '3|3|FDG1001' '0-1|3|FDG1001' '0|2|exactly 3 items'; do
     cat >"$dir/table2.fdg" <<F
 @compute(1)
 fn k(@builtin(global_invocation_id) id: uvec3, textures: [texture2d; 3], which: [int], out: [vec4]) {
-    out[0] = load(textures[which[0]], ivec2(0), 0)
+    out[0] = load(textures[which[0]], ivec2(0))
 }
 
 fn main() {
@@ -718,23 +720,23 @@ fn k(@builtin(global_invocation_id) id: uvec3, xs: [float; 4], out: [float]) {
 F
 expect FDG0014 'a parameter of an entry point only' <<'F'
 fn f(ts: [texture2d; 4]) -> vec4 {
-    return load(ts[0], ivec2(0), 0)
+    return load(ts[0], ivec2(0))
 }
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, ts: [texture2d; 4], out: [vec4]) {
-    out[0] = load(ts[1], ivec2(0), 0)
+    out[0] = load(ts[1], ivec2(0))
 }
 F
 expect FDG0013 'keep the index, not the texture' <<'F'
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, ts: [texture2d; 4], out: [vec4]) {
     let t = ts[int(id.x)]
-    out[0] = load(t, ivec2(0), 0)
+    out[0] = load(t, ivec2(0))
 }
 F
 expect FDG0013 'keep the index, not the texture' <<'F'
 fn f(t: texture2d) -> vec4 {
-    return load(t, ivec2(0), 0)
+    return load(t, ivec2(0))
 }
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, ts: [texture2d; 4], out: [vec4]) {
@@ -744,7 +746,7 @@ F
 expect FDG0014 'at most 4096' <<'F'
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, ts: [texture2d; 5000], out: [vec4]) {
-    out[0] = load(ts[0], ivec2(0), 0)
+    out[0] = load(ts[0], ivec2(0))
 }
 F
 expect FDG0013 'stays in its buffer' <<'F'
