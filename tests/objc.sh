@@ -45,7 +45,9 @@ fi
 # the Metal demo: shaders from Fledge, a render pass and a compute pass checked by pixels and numbers
 if "$fledge" shader "$here/../examples/metal/shaders.fdg" --target msl -o "$dir/shaders.metal" > "$dir/log" 2>&1; then
     out=$(cd "$dir" && "$fledge" test "$here/../examples/metal/shaders.fdg") || fail "shaders on the CPU: $out"
-    if system_profiler SPDisplaysDataType 2>/dev/null | grep -q Metal; then
+    if [ -n "${FLEDGE_TEST_NO_GPU:-}" ]; then
+        echo "SKIP metal: FLEDGE_TEST_NO_GPU is set" # a virtual GPU, as of the Intel runners of GitHub
+    elif system_profiler SPDisplaysDataType 2>/dev/null | grep -q Metal; then
         out=$(cd "$dir" && "$fledge" test "$here/../examples/metal/offscreen.fdg") || fail "metal offscreen: $out"
         cp "$here/../examples/metal/gpu.fdg" "$here/../examples/metal/apple.fdg" "$dir/"
         python3 "$here/../tools/tests_to_main.py" "$here/../examples/metal/offscreen.fdg" "$dir/offscreen.fdg"
