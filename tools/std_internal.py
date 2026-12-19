@@ -14,11 +14,13 @@ KEEP = {"prop": "gen_"}
 RENAME = {
     "cli": {"_find": "_find_option"},
     "llm": {"_get": "_get_text", "_int": "_small_int"},
+    "json": {"_len": "_out_len"},
     "log": {"_log": "_put_line"},
     "regex": {"_match": "_make_match"},
     "unicode": {"_len": "_count_clusters"},
     "url": {"_lower": "_lower_ascii"},
     "window": {"_img": "_pictures"},
+    "zip": {"_long": "_to_long"},
 }
 ITEM = re.compile(r"^(?:@\w+.*\n)*(?:extern )?(fn|value struct|struct|enum|const|let|var) (\w+)", re.M)
 WORD = re.compile(r"[A-Za-z_]\w*")
@@ -186,7 +188,7 @@ def main():
                     continue
                 if not inside:  # its own private functions are in core now
                     for p in own:
-                        t = re.sub(rf"(?<![A-Za-z0-9_])(?<!(?<!\.)\.){p}(?![A-Za-z0-9_])", f"core.{p}", t)
+                        t = re.sub(rf"(?<![A-Za-z0-9_])(?<!(?<!\.)\.){p}(?![A-Za-z0-9_]|: )", f"core.{p}", t)  # not a field of that name
                 body.append((n, t))
             text = "\n\n".join(t for _, t in body)
             for other in parts:  # `_img._fits` of another module
