@@ -116,12 +116,11 @@ fn row(r: Reader) -> [str] {
 					i += 2
 					from = i
 				} else {
-					let tail = slice(s, from, i)
 					if let p = parts {
-						push(p, tail)
+						if from<i { push(p, slice(s, from, i)) }
 						push(fields, join(p, ""))
 					} else {
-						push(fields, tail)
+						if from==i { push(fields, "") } else { push(fields, slice(s, from, i)) }
 					}
 					i += 1
 					break
