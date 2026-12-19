@@ -1,6 +1,6 @@
 // Reads the wall clock and the monotonic clock 10 million times each.
 #include <stdio.h>
-#include <time.h>
+#include "../../clock.h"
 
 int main(void) {
     long long last = 0;
@@ -9,7 +9,7 @@ int main(void) {
         struct timespec t;
         clock_gettime(CLOCK_REALTIME, &t);
         recent += (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000 > 1600000000000LL;
-        clock_gettime(CLOCK_MONOTONIC, &t);
+        clock_gettime(STEADY, &t);
         long long m = (long long)t.tv_sec * 1000000000 + t.tv_nsec;
         ok += m >= last;
         last = m;

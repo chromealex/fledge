@@ -3073,17 +3073,26 @@ static int64_t tn_par_go(void) {
     pthread_mutex_unlock(&tn_pool.lock);
     return ok;
 }
+// The monotonic clock in nanoseconds, the only one of the runtime and of the standard modules. It never goes back;
+// spec/modules/time.md says what it does while the system sleeps. Only for differences: a condition variable waits
+// on the realtime clock, so a wait takes the time that is left and adds it to that clock.
+TN int64_t tn_monotonic(void) {
 #ifdef _WIN32
-static int64_t tn_now(void) {
     static LARGE_INTEGER f;
     LARGE_INTEGER c;
     if (!f.QuadPart) QueryPerformanceFrequency(&f);
     QueryPerformanceCounter(&c);
-    return (int64_t)((double)c.QuadPart * 1e9 / (double)f.QuadPart);
-}
+    return (int64_t)(c.QuadPart / f.QuadPart * 1000000000 + c.QuadPart % f.QuadPart * 1000000000 / f.QuadPart);
+#elif defined __APPLE__
+    // CLOCK_MONOTONIC goes back there when the system corrects the wall clock (seen: 89 ms). This one does not follow
+    // corrections, and stands still during sleep, as CLOCK_MONOTONIC does on Linux.
+    return (int64_t)clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
 #else
-static int64_t tn_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000LL + t.tv_nsec; }
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
 #endif
+}
 // Runs n items in parallel if that pays. `cost` is about the time of one item in quarters of a nanosecond, or 0
 // when it is not known; then the first items are timed. After 1, tn_pool.acc[] holds the results of the parts.
 __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t size, int64_t n, int64_t cost, int64_t mode) {
@@ -3092,7 +3101,7 @@ __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t siz
     if (tn_part || tn_guard || tn_threads() < 2) return 0;
     int64_t at = 0, acc = 0, rest = worth; // rest: time that is left
     if (!cost || mode & TN_PAR_FIRST) { // the first items, on this thread
-        int64_t step = cost ? 200000 / cost + 1 : 1, start = tn_now(), t;
+        int64_t step = cost ? 200000 / cost + 1 : 1, start = tn_monotonic(), t;
         jmp_buf j;
         void *volatile sides = tn_sides_now();
         if (setjmp(j)) { tn_stack_again(); tn_part = 0; tn_sides_back(sides); return 0; }
@@ -3102,7 +3111,7 @@ __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t siz
             f(ctx, at, to, &acc, 0);
             at = to;
             step *= 2;
-            t = tn_now() - start;
+            t = tn_monotonic() - start;
         } while (!cost && at < n && t < 50000);
         tn_part = 0;
         if (!cost) cost = t * 4 / at + 1;
