@@ -22,6 +22,8 @@
 # are done; 4: disk full while building; 3: wrong commit or changed sources; 5: the machine is not quiet. Nothing is committed here.
 set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd); cd "$root" || exit 1
+# the native programs of Homebrew before x86-64 ones of /usr/local, rustup's compiler before all
+[ "$(uname -sm)" = "Darwin arm64" ] && PATH=$HOME/.cargo/bin:/opt/homebrew/bin:$PATH && export PATH
 py=$(command -v python3.15 || command -v python3)
 commit= out= only= list= step= prepare=
 while [ $# -gt 0 ]; do
@@ -65,7 +67,18 @@ table() { "$@" > "$out/tables/$name.md"; }  # a harness that prints its tables
 merge() {  # into the page of these tables, then its marks and charts
     "$py" bench/reproduce.py merge "$root" "$out/tables/$name.md" && "$py" bench/marks.py "bench/$name/README.md" && "$py" bench/charts.py "bench/$name/README.md"
 }
-reproduce() { rm -rf "${out:?}/$name"; bench/reproduce.sh --only "$1" --out "$out/$name" "${@:2}" && ! grep -q 'FAILED' "$out/$name/SUMMARY.md"; }
+reproduce() {
+    rm -rf "${out:?}/$name"
+    PYTHON=$py bench/reproduce.sh --only "$1" --out "$out/$name" "${@:2}" && ! grep -q 'FAILED' "$out/$name/SUMMARY.md"
+}
+# audio, image, window, f32, untuned and the real shaders need numpy and Pillow: the first Python that has them runs these
+with_numpy() {
+    local p
+    for p in ${PYTHON_NUMPY:-} $(type -ap python3 python3.15 python3.14 python3.13 python3.12 python3.11 python3.10); do
+        "$p" -c 'import numpy, PIL' 2>/dev/null && echo "$p" && return
+    done
+    echo "final: no python3 with numpy and Pillow: set PYTHON_NUMPY" >&2; echo "$py"
+}
 
 measure() {
     case $step in
@@ -96,6 +109,7 @@ build() {  # one harness, with one repetition; the same folders as in measure, s
     esac
 }
 
+case ${prepare:-$step} in modules:audio | modules:image | modules:window | f32 | untuned* | real-shaders) py=$(with_numpy) ;; esac
 export BENCH_BUILDS=$out/builds GOCACHE=$out/cache/go FLEDGE_CACHE=$out/cache/fledge
 mkdir -p "$out/tmp" "$out/cache"
 case ${prepare:-$step} in modules:fs | modules:sqlite | modules:postgres | "") ;; *) export TMPDIR=$out/tmp ;; esac
