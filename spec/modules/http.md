@@ -35,7 +35,9 @@ Header names are in lower case. `url` is the whole URL for the client and `/item
 
 Several tasks may use one `Stream`: each part goes to one of them, and after `http.close` the others get "".
 
-A runtime error in a handler gives 500 and a line on stderr; the server goes on. It sets `Content-Length`, `Date`
+A runtime error in a handler gives 500 and a line on stderr; the server goes on. Only a bad memory
+access (FDG1033, from C code) ends the program, as nothing in memory is sure after it: run servers under something that
+restarts them (systemd, launchd, a container). The server sets `Content-Length`, `Date`
 and `Connection`. Unclear framing (RFC 9112: bare LF, obs-fold, Content-Length with Transfer-Encoding, no Host)
 gets 400 and a close. Repeated headers are joined with ", ".
 
