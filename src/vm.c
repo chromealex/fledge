@@ -119,3 +119,23 @@ __attribute__((noinline, cold)) static void fail(int64_t code, int64_t line, int
 #define FVM_NAME fvm_exec_counted
 #define FVM_COUNTED 1
 #include "vm_loop.h"
+
+// ---- for src/profile.c: the calls that run on a thread, read from outside while it is stopped
+const void *fvm_thread(void) { return &vm_fr; }
+int fprof_get(uint64_t a, void *v, size_t n);
+// Innermost first, two numbers each: the code that makes a call, and the function it calls.
+int64_t fvm_frames(const void *vm, uint64_t *out, int64_t cap, int64_t *cut) {
+    const vm_frames *t = vm;
+    const frame *f = t->frames;
+    int64_t n = 0;
+    // frames may be on their way to a larger array now: every read is checked
+    for (size_t i = t->top; f && i-- > 0;) {
+        frame x;
+        uint32_t callee;
+        if (n + 2 > cap) { *cut = 1; break; }
+        if (!fprof_get((uint64_t)(uintptr_t)&f[i], &x, sizeof x) || !fprof_get((uint64_t)(uintptr_t)&x.ip->t, &callee, sizeof callee)) break;
+        out[n++] = (uint64_t)(uintptr_t)x.c;
+        out[n++] = callee;
+    }
+    return n;
+}

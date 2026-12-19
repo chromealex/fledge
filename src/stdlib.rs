@@ -96,6 +96,7 @@ pub const TOPICS: &[(&str, &str)] = &[
     topic!("numbers"),
     topic!("packages"),
     topic!("permissions"),
+    topic!("profile"),
     topic!("shaders"),
     topic!("stability"),
     topic!("strings"),

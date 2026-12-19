@@ -4,6 +4,7 @@
  * from several threads wait for each other, and a host function may call into Fledge again on its thread. */
 #ifndef FLEDGE_H
 #define FLEDGE_H
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -90,6 +91,14 @@ void fledge_set_interruptible(fledge_program *p, int32_t on);
 /* From any thread: stop the call of p that runs now with FDG1026. Does nothing when none runs, or when the call
  * counts no steps. */
 void fledge_interrupt(fledge_program *p);
+
+/* EXPERIMENTAL: where calls of p spend their time (spec/profile.md): on (1) starts with an empty profile, off (0)
+ * keeps it. Costs nothing when off. Gives 1 when it cannot: for machine code, or on this system. */
+int32_t fledge_set_profiling(fledge_program *p, int32_t on);
+/* The profile: one line per stack, "main;work;add 1200000" with nanoseconds; or the file of speedscope.app. Gives the
+ * bytes it needs with the final 0, or 0 when there is none; copies only when capacity is enough. */
+size_t fledge_profile_folded(fledge_program *p, char *out, size_t capacity);
+size_t fledge_profile_speedscope(fledge_program *p, char *out, size_t capacity);
 
 /* A context: host functions and capabilities of the programs compiled in it. A NULL context is the default one,
  * which fledge_host and fledge_compile use. Programs keep working after their context is freed. */

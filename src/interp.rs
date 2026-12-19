@@ -2581,6 +2581,10 @@ impl Program {
         self.codes[i].store(code, Ordering::Release);
         self.funcs[i].store(at, Ordering::Release);
     }
+    /// The number of each function by its bytecode, as vm.c names it (src/profile.rs).
+    pub fn numbers(&self) -> HashMap<u64, usize> {
+        self.codes.iter().enumerate().map(|(i, c)| (c.load(Ordering::Acquire) as u64, i)).filter(|(c, _)| *c != 0).collect()
+    }
     /// How many functions the table has room for.
     pub fn room(&self) -> usize {
         self.funcs.len()
