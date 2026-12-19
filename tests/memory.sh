@@ -50,7 +50,7 @@ for f in "${files[@]}"; do
     "$fledge" build --release "$f" -o "$tmp/$n" --emit-c "$tmp/$n.c" >"$tmp/log" 2>&1 || { fail "build $f: $(head -c 300 "$tmp/log")"; continue; }
     $cc -O1 -g $san -fwrapv -fno-math-errno -w "$tmp/$n.c" -o "$tmp/$n.asan" "${libs[@]}" -lm -pthread 2>"$tmp/log" || { fail "cc $f: $(head -c 300 "$tmp/log")"; continue; }
     ASAN_OPTIONS=$leak_opt:abort_on_error=0 UBSAN_OPTIONS=print_stacktrace=1 "$tmp/$n.asan" >"$tmp/$n.got" 2>"$tmp/$n.err" ||
-        { fail "asan $f: $(head -c 1500 "$tmp/$n.err")"; continue; }
+        { fail "asan $f: exit $?, stderr: $(head -c 1500 "$tmp/$n.err")"; echo "  the end of its output: $(tail -c 600 "$tmp/$n.got")"; continue; }
     cmp -s "$tmp/$n.want" "$tmp/$n.got" || fail "asan $f: output differs from run"
     if [ "$(uname)" = Darwin ] && command -v leaks >/dev/null; then
         # leaks itself sometimes fails under load and gives no verdict: then once more (a real leak always has one)
