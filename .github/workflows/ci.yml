@@ -46,8 +46,8 @@ jobs:
           esac
       - name: build
         run: cargo build --release
-      - name: package unit tests
-        run: cargo test --lib rev2_package_safety_tests
+      - name: unit tests
+        run: cargo test --lib
       - name: release evidence tests
         if: ${{ !cancelled() }}
         run: python3 -m unittest discover -s tools -p test_release_evidence.py
