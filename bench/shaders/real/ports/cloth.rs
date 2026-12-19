@@ -1,7 +1,7 @@
 // Cloth (Sascha Willems, Vulkan examples, computecloth/cloth.comp; MIT): a grid of particles joined by springs to
 // their 8 neighbours, gravity and damping, one Verlet-like step, a sphere to collide with, and the normals.
 #![no_std]
-use spirv_std::glam::{IVec2, UVec3, Vec3, Vec4, Vec4Swizzles};
+use spirv_std::glam::{UVec2, UVec3, Vec3, Vec4, Vec4Swizzles};
 use spirv_std::spirv;
 
 #[repr(C)]
@@ -24,7 +24,7 @@ pub struct Params {
     sphere_radius: f32,
     sphere_pos: Vec4,
     gravity: Vec4,
-    particle_count: IVec2,
+    particle_count: UVec2,
 }
 
 // the push constant of the sample
@@ -52,12 +52,12 @@ pub fn cloth(
     #[spirv(uniform, descriptor_set = 0, binding = 3)] push: &Push,
 ) {
     let (w, h) = (p.particle_count.x, p.particle_count.y);
-    let (x, y) = (id.x as i32, id.y as i32);
+    let (x, y) = (id.x, id.y);
     let index = y * w + x;
     if index > w * h {
         return;
     }
-    let at = |i: i32| particle_in[i as usize].pos.xyz();
+    let at = |i: u32| particle_in[i as usize].pos.xyz();
     let pos = at(index);
     let vel = particle_in[index as usize].vel.xyz();
     // gravity, then the springs to the neighbours
@@ -89,17 +89,15 @@ pub fn cloth(
     force += -p.damping * vel;
     // integrate
     let f = force * (1.0 / p.particle_mass);
-    let mut new_pos = pos + vel * p.delta_t + 0.5 * f * p.delta_t * p.delta_t;
-    let mut new_vel = vel + f * p.delta_t;
-    // out of the sphere, and still
-    let sphere_dist = new_pos - p.sphere_pos.xyz();
-    if sphere_dist.length() < p.sphere_radius + 0.01 {
-        new_pos = p.sphere_pos.xyz() + sphere_dist.normalize() * (p.sphere_radius + 0.01);
-        new_vel = Vec3::ZERO;
-    }
     let out = &mut particle_out[index as usize];
-    out.pos = new_pos.extend(1.0);
-    out.vel = new_vel.extend(0.0);
+    out.pos = (pos + vel * p.delta_t + 0.5 * f * p.delta_t * p.delta_t).extend(1.0);
+    out.vel = (vel + f * p.delta_t).extend(0.0);
+    // out of the sphere, and still
+    let sphere_dist = out.pos.xyz() - p.sphere_pos.xyz();
+    if sphere_dist.length() < p.sphere_radius + 0.01 {
+        out.pos = (p.sphere_pos.xyz() + sphere_dist.normalize() * (p.sphere_radius + 0.01)).extend(out.pos.w);
+        out.vel = Vec4::ZERO;
+    }
     if push.calculate_normals == 1 {
         let mut normal = Vec3::ZERO;
         if y > 0 {

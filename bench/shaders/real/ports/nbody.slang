@@ -41,12 +41,10 @@ void nbody(uint3 gid: SV_DispatchThreadID, uint3 lid: SV_GroupThreadID) {
         }
         GroupMemoryBarrierWithGroupSync();
     }
-    var vel = particles[index].vel;
-    vel.xyz += p.deltaT * acceleration;
+    particles[index].vel.xyz += p.deltaT * acceleration;
     // the position in the color gradient
-    vel.w += 0.1 * p.deltaT;
-    if (vel.w > 1.0) {
-        vel.w -= 1.0;
+    particles[index].vel.w += 0.1 * p.deltaT;
+    if (particles[index].vel.w > 1.0) {
+        particles[index].vel.w -= 1.0;
     }
-    particles[index].vel = vel;
 }

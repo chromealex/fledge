@@ -77,9 +77,11 @@ person would write them in each language. Versions and install: [bench/shaders](
 
 Every version is checked against `original`: relative 1e-4 for the compute shaders and FidelityFX, 1e-3 for the
 lighting passes, with at most 0.1-0.2% of the values allowed to differ (fast math), and exactly for `scan`.
-`taa` is compared in the tonemapped space it works in (color / (1 + brightest channel)): its last step magnifies
-rounding about a thousand times in very bright pixels, and there, at 4K, 0.116% of the raw values of the Slang
-(through SPIR-V) and rust-gpu versions differ by more than 1e-3, up to 2-3%. GPU
+The tolerance is |a - b| <= tol * max(1, |original|): absolute for small values, relative for large ones, the
+same for every column, Fledge included. The largest absolute and relative error of each version is in the table
+after the GPU times. A version that breaks the tolerance is marked † there, and its time is not ranked. At 4K that
+is `taa` in Slang through SPIR-V and in rust-gpu: its last step, color / (1 - brightest channel), magnifies
+rounding about a thousand times in very bright pixels. GPU
 time comes from Metal's GPU timestamps around a command buffer that holds one dispatch or draw. Each run takes the
 median of 30 such buffers, and the table reports the best of the runs, because other agents load the CPU.
 
@@ -99,11 +101,10 @@ Hand-written MSL does not exist upstream for any of these shaders. No HLSL colum
 
 ## What the numbers say
 
-The tables below hold measured rows only: the timings of `nbody` and `cloth` are still missing. "measuring" marks
-single cells that wait for the shared benchmark queue: `taa` at 4K in Slang and rust-gpu, and the Slang and
-rust-gpu compile times of 7 render shaders. The timings were taken before two changes, inlined MSL helpers in
-Fledge and constant texel offsets in the Fledge and Slang ports of `bloom_down`; the whole table will be measured
-again. Tokens and lines are of the current sources.
+**The GPU and compile times below were taken before the ports were corrected to do exactly their original's math,
+and before Fledge inlined its MSL helpers; they will be measured again.** The errors, tokens and lines are of the
+current sources. A dash (–) in a Slang or rust-gpu column means not measured yet, and so do missing rows (`nbody`
+and `cloth`); in the `hlsl` column it means that there is no version to measure.
 
 - GPU time: in most rows all versions tie, within 3% or within the noise between runs. Fledge gives Metal the
   code a person would write, and the originals reach Metal through SPIRV-Cross, which also writes plain MSL.

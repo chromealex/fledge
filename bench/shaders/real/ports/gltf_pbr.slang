@@ -152,16 +152,18 @@ float4 gltf_pbr(float2 uv: TEXCOORD0): SV_Target {
         let light = lights[i];
         let toLight = light.type != LightType.Directional ? light.position - position : -light.direction;
         let l = normalize(toLight);
-        let hLen = length(l + v);
-        let h = hLen > 1e-5 ? (l + v) / hLen : n;
+        var h = l + v;
+        let hLen = length(h);
+        h = select(hLen > 1e-5, h / hLen, n);
         let nDotL = clampedDot(n, l);
         let nDotH = clampedDot(n, h);
         let vDotH = clampedDot(v, h);
         let dielectricFresnel = fSchlick(f0, f90, vDotH);
         let metalFresnel = fSchlick(base, float3(1.0), vDotH);
+        let lDiffuse = lightIntensity(light, toLight) * nDotL * (base / PI);
+        // computed again, as the renderer does
         let intensity = lightIntensity(light, toLight);
-        let lDiffuse = intensity * nDotL * (base / PI);
-        let lSpecular = intensity * nDotL * vGGX(nDotL, nDotV, alpha) * dGGX(nDotH, alpha);
+        let lSpecular = intensity * nDotL * float3(vGGX(nDotL, nDotV, alpha) * dGGX(nDotH, alpha));
         let lDielectric = lerp(lDiffuse, lSpecular, dielectricFresnel);
         color += lerp(lDielectric, metalFresnel * lSpecular, metallic);
     }

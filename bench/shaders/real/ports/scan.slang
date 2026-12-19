@@ -39,21 +39,33 @@ void scan(uint3 tid: SV_GroupThreadID, uint3 wgid: SV_GroupID) {
     var i = s_offset + dev_offset;
     for (uint k = 0; k < VEC4_SPT; k++) {
         t_scan[k] = uint4(0);
-        if (block < last || i < info.vec_size) {
-            var t = scan_in[i];
-            t.y += t.x;
-            t.z += t.y;
-            t.w += t.z;
-            t_scan[k] = t;
+    }
+    if (block < last) {
+        for (uint k = 0; k < VEC4_SPT; k++) {
+            t_scan[k] = scan_in[i];
+            t_scan[k].y += t_scan[k].x;
+            t_scan[k].z += t_scan[k].y;
+            t_scan[k].w += t_scan[k].z;
+            i += lane_count;
         }
-        i += lane_count;
+    }
+    if (block == last) {
+        for (uint k = 0; k < VEC4_SPT; k++) {
+            if (i < info.vec_size) {
+                t_scan[k] = scan_in[i];
+                t_scan[k].y += t_scan[k].x;
+                t_scan[k].z += t_scan[k].y;
+                t_scan[k].w += t_scan[k].z;
+            }
+            i += lane_count;
+        }
     }
     uint prev = 0;
     let lane_mask = lane_count - 1;
     let circular_shift = (laneid + lane_mask) & lane_mask;
     for (uint k = 0; k < VEC4_SPT; k++) {
         let t = WaveShuffle(inclusive_add(t_scan[k].w), circular_shift);
-        t_scan[k] += prev + (laneid != 0 ? t : 0);
+        t_scan[k] += select(laneid != 0, t, 0) + prev;
         prev += WaveReadLaneAt(t, 0);
     }
     if (laneid == 0) {
@@ -70,7 +82,7 @@ void scan(uint3 tid: SV_GroupThreadID, uint3 wgid: SV_GroupID) {
     for (uint j = lane_count; j <= aligned_size; j <<= lane_log) {
         let i0 = ((threadid + offset0) << offset1) - offset0;
         let pred0 = i0 < spine_size;
-        let t0 = inclusive_add(pred0 ? wg_reduce[i0] : 0);
+        let t0 = inclusive_add(select(pred0, wg_reduce[i0], 0));
         if (pred0) {
             wg_reduce[i0] = t0;
         }
@@ -78,8 +90,12 @@ void scan(uint3 tid: SV_GroupThreadID, uint3 wgid: SV_GroupID) {
         if (j != lane_count) {
             let rshift = j >> lane_log;
             let i1 = threadid + rshift;
-            if ((i1 & (j - 1)) >= rshift && i1 < spine_size && ((i1 + 1) & (rshift - 1)) != 0) {
-                wg_reduce[i1] += wg_reduce[((i1 >> offset1) << offset1) - 1];
+            if ((i1 & (j - 1)) >= rshift) {
+                let pred1 = i1 < spine_size;
+                let t1 = select(pred1, wg_reduce[((i1 >> offset1) << offset1) - 1], 0);
+                if (pred1 && ((i1 + 1) & (rshift - 1)) != 0) {
+                    wg_reduce[i1] += t1;
+                }
             }
         } else {
             offset0++;
@@ -89,18 +105,20 @@ void scan(uint3 tid: SV_GroupThreadID, uint3 wgid: SV_GroupID) {
     GroupMemoryBarrierWithGroupSync();
 
     // add the blocks before and the waves before
-    uint before = 0;
-    if (block != 0) {
-        before += reduction[block - 1];
-    }
-    if (sid != 0) {
-        before += wg_reduce[sid - 1];
-    }
+    let before = select(block != 0, reduction[block - 1], 0) + select(sid != 0, wg_reduce[sid - 1], 0);
     i = s_offset + dev_offset;
-    for (uint k = 0; k < VEC4_SPT; k++) {
-        if (block < last || i < info.vec_size) {
+    if (block < last) {
+        for (uint k = 0; k < VEC4_SPT; k++) {
             scan_out[i] = t_scan[k] + before;
+            i += lane_count;
         }
-        i += lane_count;
+    }
+    if (block == last) {
+        for (uint k = 0; k < VEC4_SPT; k++) {
+            if (i < info.vec_size) {
+                scan_out[i] = t_scan[k] + before;
+            }
+            i += lane_count;
+        }
     }
 }

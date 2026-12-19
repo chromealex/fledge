@@ -98,15 +98,13 @@ fn easu_filter(src: &Image2d, smp: Sampler, ip: UVec2, c: &Consts) -> Vec3 {
     let mut dir_r = dir.x * dir.x + dir.y * dir.y;
     let zro = dir_r < 1.0 / 32768.0;
     dir_r = rsq_lo(dir_r);
-    if zro {
-        dir_r = 1.0;
-        dir.x = 1.0;
-    }
+    dir_r = if zro { 1.0 } else { dir_r };
+    dir.x = if zro { 1.0 } else { dir.x };
     dir *= dir_r;
     let len = e.z * 0.5;
     let len = len * len;
     let stretch = (dir.x * dir.x + dir.y * dir.y) * rcp_lo(dir.x.abs().max(dir.y.abs()));
-    let len2 = Vec2::new(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len);
+    let len2 = Vec2::new(1.0 + (stretch - 1.0) * len, 1.0 + -0.5 * len);
     let lob = 0.5 + (1.0 / 4.0 - 0.04 - 0.5) * len;
     let clp = rcp_lo(lob);
     // the 4 nearest taps clamp the result

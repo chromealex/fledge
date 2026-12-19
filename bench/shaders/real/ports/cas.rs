@@ -37,8 +37,8 @@ fn cas_filter(src: &Image2d, ip: IVec2, peak: f32) -> Vec4 {
     let f = at(1, 0);
     let h = at(0, 1);
     // soft minimum and maximum
-    let mn = d.min(e).min(f).min(b).min(h);
-    let mx = d.max(e).max(f).max(b).max(h);
+    let mn = d.min(e.min(f)).min(b.min(h));
+    let mx = d.max(e.max(f)).max(b.max(h));
     let rcp_m = Vec3::new(rcp_lo(mx.x), rcp_lo(mx.y), rcp_lo(mx.z));
     let amp = (mn.min(1.0 - mx) * rcp_m).clamp(Vec3::ZERO, Vec3::ONE);
     // shaping the amount of sharpening; the filter uses the green weight

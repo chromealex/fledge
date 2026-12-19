@@ -49,7 +49,8 @@ float4 shadow(float2 uv: TEXCOORD0): SV_Target {
     let coord = mul(mul(bias, light.lightSpace), float4(pos, 1.0));
     let shade = filterPCF(coord / coord.w);
     let n = normalize(normal);
-    let l = normalize(light.lightPos.xyz - pos);
+    // twice: the sample normalizes it in the vertex shader and again per pixel
+    let l = normalize(normalize(light.lightPos.xyz - pos));
     let diffuse = max(dot(n, l), AMBIENT) * color;
     return float4(diffuse * shade, 1.0);
 }

@@ -92,15 +92,13 @@ float3 easuFilter(uint2 ip) {
     var dirR = dir.x * dir.x + dir.y * dir.y;
     let zro = dirR < 1.0 / 32768.0;
     dirR = rsqLo(dirR);
-    if (zro) {
-        dirR = 1.0;
-        dir.x = 1.0;
-    }
+    dirR = select(zro, 1.0, dirR);
+    dir.x = select(zro, 1.0, dir.x);
     dir *= dirR;
     len = len * 0.5;
     len *= len;
     let stretch = (dir.x * dir.x + dir.y * dir.y) * rcpLo(max(abs(dir.x), abs(dir.y)));
-    let len2 = float2(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len);
+    let len2 = float2(1.0 + (stretch - 1.0) * len, 1.0 + -0.5 * len);
     let lob = 0.5 + (1.0 / 4.0 - 0.04 - 0.5) * len;
     let clp = rcpLo(lob);
     // the 4 nearest taps clamp the result
