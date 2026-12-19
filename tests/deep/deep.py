@@ -38,6 +38,7 @@ chains = {
     "text": lambda n: (body(f"\tlet a = \"x\"\n\tprint(len({'a+' * n}a))"), str(n + 1)),
     "and": lambda n: (body(f"\tlet a = true\n\tprint({'a&&' * n}a)"), "true"),
     "fields": lambda n: ("struct N {\n\tnext: [N]\n\tv: int\n}\n" + body(f"\tvar a = N {{ next: [], v: 7 }}\n\tpush(a.next, a)\n\tprint(a{'.next[0]' * n}.v)"), "7"),
+    "else if let": lambda n: ("fn same(a: int, b: int) -> int? {\n\tif a==b { return a }\n\treturn none\n}\n" + body("\tlet a = " + str(n) + "\n\tif let v = same(a, 0) {\n\t\tprint(v)\n\t}" + "".join(f" else if let v = same(a, {i}) {{\n\t\tprint(v)\n\t}}" for i in range(1, n + 1))), str(n)),
     "else if": lambda n: (body("\tlet a = " + str(n) + "\n\tif a==0 {\n\t\tprint(0)\n\t}" + "".join(f" else if a=={i} {{\n\t\tprint({i})\n\t}}" for i in range(1, n + 1))), str(n)),
 }
 for name, make in chains.items():
@@ -59,6 +60,7 @@ for name, make in chains.items():
 deep = {
     "sum": lambda n: body(f"\tlet a = 1\n\tprint({'a+' * n}a)"),
     "else if": lambda n: body("\tlet a = 1\n\tif a==2 {\n\t}" + " else if a==3 {\n\t}" * n),
+    "else if let": lambda n: "fn none_of(a: int) -> int? {\n\tif a==0 { return a }\n\treturn none\n}\n" + body("\tlet a = 1\n\tif a==2 {\n\t}" + " else if let v = none_of(a) {\n\t\tprint(v)\n\t}" * n),
     "fields": lambda n: body(f"\tlet a = 1\n\tprint(a{'.b' * n})"),
     "brackets": lambda n: body(f"\tprint({'(' * n}1{')' * n})"),
     "open brackets": lambda n: body("\tprint(" + "(" * n),
@@ -94,13 +96,13 @@ for name, make in deep.items():
 
 # ---- the limits, from both sides: the same numbers on every system ----
 CHAIN, NEST = 10_000, 200
-links = {"fields": (deep["fields"], CHAIN), "sum": (deep["sum"], CHAIN), "else if": (deep["else if"], CHAIN)}
+links = {"fields": (deep["fields"], CHAIN), "sum": (deep["sum"], CHAIN), "else if": (deep["else if"], CHAIN), "else if let": (deep["else if let"], CHAIN)}
 for name, (make, most) in links.items():
     for n, good in ((most, True), (most + 1, False)):
         put("e.fdg", make(n))
         for cmd in (["check"], ["run"], ["run", "--interpret"], ["build", "-o", "out"], ["lint"]):
             code, out, err = run([*cmd, "e.fdg"])
-            told = "too long; split it" in out or "too many `else if`" in out
+            told = f"too long (more than {CHAIN} links); split it" in out or f"too many `else if` in a row (more than {CHAIN} links)" in out
             if code not in (0, 1) or told == good or not good and "FDG0002" not in out:
                 fail(name, "of", n, " ".join(cmd) + ":", code, out[:200], err[:200])
 for name, make in chains.items():

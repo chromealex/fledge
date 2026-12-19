@@ -1824,9 +1824,9 @@ impl<'a> Checker<'a> {
         self.scopes.pop();
     }
 
-    /// The branch after `else`. `else if` needs no scope of its own: a name is looked for in each scope around it.
+    /// The branch after `else`. `else if` and `else if let` need no scope of their own: a name is looked for in each scope around it.
     fn other(&mut self, b: &mut [Stmt]) {
-        let [s @ Stmt { k: SK::If(..), .. }] = b else { return self.block(b) };
+        let [s @ Stmt { k: SK::If(..) | SK::Match(_), .. }] = b else { return self.block(b) };
         self.narrowed.push(vec![]);
         self.stmt(s);
         let old = self.narrowed.pop().unwrap();
@@ -2472,7 +2472,13 @@ impl<'a> Checker<'a> {
                 let v = a.value.take().unwrap();
                 a.body.push(Stmt { sp: v.sp, k: SK::Expr(v) });
             }
-            self.block(&mut a.body);
+            if !value && self.scopes.last().is_some_and(|s| s.is_empty()) {
+                self.scopes.pop();
+                self.other(&mut a.body);
+                self.scopes.push(vec![]);
+            } else {
+                self.block(&mut a.body);
+            }
             if let Some(v) = &mut a.value {
                 match out.clone() {
                     Some(t) if hint.is_some() => self.want(v, &t, "the value of this arm"),
