@@ -42,7 +42,7 @@ What may change in 1.x even when stable:
 | `conditional` | experimental | `target.os`, `target.arch`, `feature("x")`, top-level `if`, `--feature` |
 | `contracts` | experimental | `requires`, `ensures`, `invariant`, `--no-contracts`, `--contracts=all`; FDG1028 |
 | `debugging` | experimental | `build -g`, `--trace`, `fledge dap`, lldb formatters |
-| `interfaces` | experimental | operators of your types (`fn +(a: Fixed, b: Fixed)`), `interface` and `impl`; on branch claude/interfaces for the owner's decision |
+| `interfaces` | experimental | operators of your types (`fn +(a: Fixed, b: Fixed)`), `interface` and `impl`; waits for the owner's decision |
 | `bind` | experimental | `fledge bind`: Win32/COM bindings from Windows metadata, and what they look like |
 
 ## Standard modules

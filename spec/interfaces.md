@@ -1,6 +1,6 @@
 # Operators and interfaces
 
-EXPERIMENTAL: on branch claude/interfaces, for the owner's decision. Fledge still has no methods: every
+EXPERIMENTAL, until the owner decides. Fledge still has no methods: every
 function is called as `f(x, ...)`. An operator is a function named by the operator; an interface is a list of
 functions that a type provides.
 

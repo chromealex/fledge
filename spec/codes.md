@@ -1004,7 +1004,7 @@ fn main() {
 ```right
 fn main() {
 	var i = 0
-	while i < 1000 {
+	while i<1000 {
 		i += 1
 	}
 }
@@ -1028,7 +1028,7 @@ fn main() {
 ```right
 fn main() {
 	var i = 0
-	while i < 1000 {
+	while i<1000 {
 		i += 1
 	}
 }
@@ -1052,7 +1052,7 @@ fn main() {
 ```right
 fn main() {
 	var i = 0
-	while i < 1000 {
+	while i<1000 {
 		i += 1
 	}
 }
