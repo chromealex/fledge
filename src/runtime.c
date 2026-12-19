@@ -5813,6 +5813,7 @@ static char *tn_task_keeps(tn_task *t, tn_desc *d, const tn_arr *out) {
         if (!e) tn_panic(10, 0, 0, 0);
         return e;
     }
+    TN_CATCHES();
     tn_guard = &j;
     tn_arena_small(&r);
     tn_arena_set(&r);
