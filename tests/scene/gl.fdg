@@ -89,6 +89,7 @@ fn texture(gl: ptr, format: int, w: int, h: int, levels: int) -> ptr {
 
 fn upload(gl: ptr, levels: [[u8]]) -> ptr {
 	let t = texture(gl, webgl.RGBA8, scene.TEXTURE, scene.TEXTURE, len(levels))
+	sampled(gl, webgl.LINEAR_MIPMAP_LINEAR, webgl.LINEAR)
 	for i in 0..len(levels) {
 		let n = scene.TEXTURE>>i
 		webgl.tex_sub_image_2d(gl, webgl.TEXTURE_2D, i, 0, 0, n, n, webgl.RGBA, webgl.UNSIGNED_BYTE, levels[i])
@@ -96,20 +97,11 @@ fn upload(gl: ptr, levels: [[u8]]) -> ptr {
 	return t
 }
 
-fn sampler(gl: ptr, compare: bool) -> ptr {
-	let s = webgl.create_sampler(gl)
-	if compare {
-		webgl.sampler_parameteri(gl, s, webgl.TEXTURE_COMPARE_MODE, webgl.COMPARE_REF_TO_TEXTURE)
-		webgl.sampler_parameteri(gl, s, webgl.TEXTURE_COMPARE_FUNC, webgl.LEQUAL)
-		webgl.sampler_parameteri(gl, s, webgl.TEXTURE_MIN_FILTER, webgl.NEAREST)
-		webgl.sampler_parameteri(gl, s, webgl.TEXTURE_MAG_FILTER, webgl.NEAREST)
-		webgl.sampler_parameteri(gl, s, webgl.TEXTURE_WRAP_S, webgl.CLAMP_TO_EDGE)
-		webgl.sampler_parameteri(gl, s, webgl.TEXTURE_WRAP_T, webgl.CLAMP_TO_EDGE)
-	} else {
-		webgl.sampler_parameteri(gl, s, webgl.TEXTURE_MIN_FILTER, webgl.LINEAR_MIPMAP_LINEAR)
-		webgl.sampler_parameteri(gl, s, webgl.TEXTURE_MAG_FILTER, webgl.LINEAR)
-	}
-	return s
+// How the bound texture is sampled, set on the texture: the OpenGL ES of the Android emulator (API 30) ignores sampler
+// objects, and reads zeros. Every texture here has one sampler in the shaders, so nothing is lost.
+fn sampled(gl: ptr, min: int, mag: int) {
+	webgl.tex_parameteri(gl, webgl.TEXTURE_2D, webgl.TEXTURE_MIN_FILTER, min)
+	webgl.tex_parameteri(gl, webgl.TEXTURE_2D, webgl.TEXTURE_MAG_FILTER, mag)
 }
 
 // a framebuffer with these textures; a null ptr for none
@@ -126,10 +118,9 @@ fn framebuffer(gl: ptr, color: [ptr], depth: [ptr], what: str) -> ptr {
 	return f
 }
 
-fn bind(gl: ptr, unit: int, t: ptr, s: ptr) {
+fn bind(gl: ptr, unit: int, t: ptr) {
 	webgl.active_texture(gl, webgl.TEXTURE0+unit)
 	webgl.bind_texture(gl, webgl.TEXTURE_2D, t)
-	webgl.bind_sampler(gl, unit, s)
 }
 
 fn draw_object(gl: ptr, s: scene.Scene, objects: ptr, i: int) {
@@ -153,11 +144,15 @@ fn draw(gl: ptr, p: Programs, s: scene.Scene) -> [u8] {
 	let frame = uniforms(gl, s.frame)
 	let objects = uniforms(gl, s.objects)
 	let post = uniforms(gl, s.post)
-	let smp = sampler(gl, false)
-	let cmp = sampler(gl, true)
 	let textures = [upload(gl, s.textures[0]), upload(gl, s.textures[1])]
 	let map = texture(gl, webgl.DEPTH_COMPONENT32F, scene.SHADOW, scene.SHADOW, 1)
+	sampled(gl, webgl.NEAREST, webgl.NEAREST)
+	webgl.tex_parameteri(gl, webgl.TEXTURE_2D, webgl.TEXTURE_COMPARE_MODE, webgl.COMPARE_REF_TO_TEXTURE)
+	webgl.tex_parameteri(gl, webgl.TEXTURE_2D, webgl.TEXTURE_COMPARE_FUNC, webgl.LEQUAL)
+	webgl.tex_parameteri(gl, webgl.TEXTURE_2D, webgl.TEXTURE_WRAP_S, webgl.CLAMP_TO_EDGE)
+	webgl.tex_parameteri(gl, webgl.TEXTURE_2D, webgl.TEXTURE_WRAP_T, webgl.CLAMP_TO_EDGE)
 	let hdr = texture(gl, webgl.RGBA16F, scene.WIDTH, scene.HEIGHT, 1)
+	sampled(gl, webgl.LINEAR, webgl.LINEAR)
 	let depth = texture(gl, webgl.DEPTH_COMPONENT32F, scene.WIDTH, scene.HEIGHT, 1)
 	let out = texture(gl, webgl.RGBA8, scene.WIDTH, scene.HEIGHT, 1)
 	let solid = len(s.draws)-s.glass
@@ -191,7 +186,7 @@ fn draw(gl: ptr, p: Programs, s: scene.Scene) -> [u8] {
 	if !s.depth_test {
 		webgl.depth_func(gl, webgl.ALWAYS)
 	}
-	bind(gl, 4, map, cmp)
+	bind(gl, 4, map)
 	for i in 0..len(s.draws) {
 		if i==solid {
 			webgl.depth_mask(gl, false)
@@ -200,7 +195,7 @@ fn draw(gl: ptr, p: Programs, s: scene.Scene) -> [u8] {
 				webgl.blend_func_separate(gl, webgl.SRC_ALPHA, webgl.ONE_MINUS_SRC_ALPHA, webgl.ONE, webgl.ZERO)
 			}
 		}
-		bind(gl, 2, textures[s.draws[i].texture], smp)
+		bind(gl, 2, textures[s.draws[i].texture])
 		draw_object(gl, s, objects, i)
 	}
 	no_error(gl, "the scene")
@@ -211,7 +206,7 @@ fn draw(gl: ptr, p: Programs, s: scene.Scene) -> [u8] {
 	webgl.disable(gl, webgl.DEPTH_TEST)
 	webgl.use_program(gl, p.post)
 	webgl.bind_buffer_base(gl, webgl.UNIFORM_BUFFER, 0, post)
-	bind(gl, 1, hdr, smp)
+	bind(gl, 1, hdr)
 	webgl.draw_arrays(gl, webgl.TRIANGLES, 0, 3)
 	let px: [u8] = array(scene.WIDTH*scene.HEIGHT*4, 0)
 	webgl.read_pixels(gl, 0, 0, scene.WIDTH, scene.HEIGHT, webgl.RGBA, webgl.UNSIGNED_BYTE, px)

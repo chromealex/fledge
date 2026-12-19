@@ -18,11 +18,11 @@ typedef void *p;
 #define GL(X)                                                                                                         \
     X(void, glActiveTexture, (u)) X(void, glAttachShader, (u, u)) X(void, glBindBuffer, (u, u))                        \
     X(void, glBindBufferBase, (u, u, u)) X(void, glBindBufferRange, (u, u, u, intptr_t, intptr_t))                     \
-    X(void, glBindFramebuffer, (u, u)) X(void, glBindSampler, (u, u)) X(void, glBindTexture, (u, u))                   \
+    X(void, glBindFramebuffer, (u, u)) X(void, glBindTexture, (u, u))                   \
     X(void, glBindVertexArray, (u)) X(void, glBlendFuncSeparate, (u, u, u, u))                                         \
     X(void, glBufferData, (u, intptr_t, const void *, u)) X(u, glCheckFramebufferStatus, (u)) X(void, glClear, (u))    \
     X(void, glClearColor, (float, float, float, float)) X(void, glCompileShader, (u)) X(void, glGenBuffers, (int, u *)) \
-    X(void, glGenFramebuffers, (int, u *)) X(u, glCreateProgram, (void)) X(void, glGenSamplers, (int, u *))            \
+    X(void, glGenFramebuffers, (int, u *)) X(u, glCreateProgram, (void))            \
     X(u, glCreateShader, (u)) X(void, glGenTextures, (int, u *)) X(void, glGenVertexArrays, (int, u *))                \
     X(void, glDepthFunc, (u)) X(void, glDepthMask, (unsigned char)) X(void, glDisable, (u))                            \
     X(void, glDrawArrays, (u, int, int)) X(void, glDrawElementsInstanced, (u, int, u, const void *, int))              \
@@ -30,7 +30,7 @@ typedef void *p;
     X(u, glGetError, (void)) X(const char *, glGetString, (u)) X(void, glGetProgramInfoLog, (u, int, int *, char *)) X(void, glGetProgramiv, (u, u, int *))   \
     X(void, glGetShaderInfoLog, (u, int, int *, char *)) X(u, glGetUniformBlockIndex, (u, const char *))               \
     X(int, glGetUniformLocation, (u, const char *)) X(void, glLinkProgram, (u))                                        \
-    X(void, glReadPixels, (int, int, int, int, u, u, void *)) X(void, glSamplerParameteri, (u, u, int))                \
+    X(void, glReadPixels, (int, int, int, int, u, u, void *)) X(void, glTexParameteri, (u, u, int))                \
     X(void, glShaderSource, (u, int, const char *const *, const int *)) X(void, glTexStorage2D, (u, int, u, int, int)) \
     X(void, glTexSubImage2D, (u, int, int, int, int, int, u, u, const void *)) X(void, glUniform1i, (int, int))        \
     X(void, glUniformBlockBinding, (u, u, u)) X(void, glUseProgram, (u))                                               \
@@ -85,7 +85,6 @@ const char *fdg_es_renderer(void) {
 #define MAKE(name, gen) p fdg_es_create_##name(p gl) { u x = 0; gen(1, &x); return OBJ(x); }
 MAKE(buffer, glGenBuffers)
 MAKE(framebuffer, glGenFramebuffers)
-MAKE(sampler, glGenSamplers)
 MAKE(texture, glGenTextures)
 MAKE(vertex_array, glGenVertexArrays)
 p fdg_es_create_program(p gl) { return OBJ(glCreateProgram()); }
@@ -97,7 +96,6 @@ void fdg_es_bind_buffer(p gl, int t, p b) { glBindBuffer(t, ID(b)); }
 void fdg_es_bind_buffer_base(p gl, int t, int i, p b) { glBindBufferBase(t, i, ID(b)); }
 void fdg_es_bind_buffer_range(p gl, int t, int i, p b, int64_t at, int64_t n) { glBindBufferRange(t, i, ID(b), at, n); }
 void fdg_es_bind_framebuffer(p gl, int t, p f) { glBindFramebuffer(t, ID(f)); }
-void fdg_es_bind_sampler(p gl, int i, p s) { glBindSampler(i, ID(s)); }
 void fdg_es_bind_texture(p gl, int t, p x) { glBindTexture(t, ID(x)); }
 void fdg_es_bind_vertex_array(p gl, p a) { glBindVertexArray(ID(a)); }
 void fdg_es_blend_func_separate(p gl, int a, int b, int c, int d) { glBlendFuncSeparate(a, b, c, d); }
@@ -123,7 +121,7 @@ int fdg_es_get_uniform_block_index(p gl, p prog, const char *name) { return glGe
 p fdg_es_get_uniform_location(p gl, p prog, const char *name) { return OBJ((intptr_t)glGetUniformLocation(ID(prog), name)); }
 void fdg_es_link_program(p gl, p prog) { glLinkProgram(ID(prog)); }
 void fdg_es_read_pixels(p gl, int x, int y, int w, int h, int format, int type, void *to) { glReadPixels(x, y, w, h, format, type, to); }
-void fdg_es_sampler_parameteri(p gl, p s, int name, int v) { glSamplerParameteri(ID(s), name, v); }
+void fdg_es_tex_parameteri(p gl, int t, int name, int v) { glTexParameteri(t, name, v); }
 void fdg_es_shader_source(p gl, p s, const char *src) { glShaderSource(ID(s), 1, &src, 0); }
 void fdg_es_tex_storage_2d(p gl, int t, int levels, int format, int w, int h) { glTexStorage2D(t, levels, format, w, h); }
 void fdg_es_tex_sub_image_2d(p gl, int t, int level, int x, int y, int w, int h, int format, int type, const void *px) { glTexSubImage2D(t, level, x, y, w, h, format, type, px); }
