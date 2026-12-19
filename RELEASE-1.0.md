@@ -1,5 +1,9 @@
 # Fledge 1.0: release criteria
 
+> **The plan in force is [release-1.0-rev2/](release-1.0-rev2/RELEASE-1.0.md)** (Revision 2, confirmed by the owner on
+> 19 Dec). It contains everything below plus 24 acceptance stages. This file becomes a pointer to it once merge batch 3
+> and rev2 are in main; until then, tick boxes there, not here.
+
 1.0 ships when every box below is checked. A row in a benchmark table that Fledge still loses does not block
 1.0; a regression (something that got slower, bigger or wrong compared with the previous merge) does.
 
@@ -51,20 +55,26 @@
 - [ ] **Reproducible benchmarks**: `bench/reproduce.sh` regenerates the tables and charts on any machine (claude/release-extras).
 - [ ] **Signed and notarized macOS binaries** (Developer ID, hardened runtime). Windows stays unsigned (the owner, 18 Dec).
 
+## Also in 1.0 (owner, 18 Dec, 13:43 UTC): tag waits for these
+
+- [ ] **First place in every benchmark table** (bench/LOSSES.md: 99 speed rows). Honest wins only: no benchmark-specific
+      code, no weaker checks; a tie inside the tolerance counts. A row that can't be won honestly (hardware limit, hand
+      asm) is reported with the reason, not faked.
+- [ ] **Memory below C and Rust everywhere** (bench/LOSSES.md: 130 peak-memory rows): streaming APIs for csv, sqlite
+      and regex (row and match iterators), zero-copy strings, smaller runtime.
+- [ ] **Program and source size** (bench/LOSSES.md: 100 size rows), with the same rules.
+- [ ] **Full Metal**: Objective-C interop on x86-64 macOS too, automatic ownership (no manual retain/release),
+      selector calls as fast as Objective-C.
+- [ ] **All AIVERSE shaders**: 1040/1040 blocks (f16, ray queries, mesh shaders).
+
 ## Explicitly after 1.0
 
 - **1.1: plugins.** Interface values dispatched through vtables, so plugins and dynamic libraries can add
   implementations (the owner, 18 Dec). 1.0 dispatches over the program's closed set and keeps the layout of
   interface values opaque, so 1.1 adds vtables without breaking source code.
 - **After 1.0: porting AIVERSE** to Fledge (the owner, 18 Dec). Estimates are in experiments/aiverse/README.md.
-- **1.1 and later: every table.** Fledge first in every benchmark row (bench/LOSSES.md lists the rows it still
-  loses), and peak memory below C and Rust everywhere, which needs streaming APIs (a sqlite row iterator, a regex
-  find iterator, zero-copy string views). The owner chose to release 1.0 without them (18 Dec).
-- Benchmark rows Fledge still loses (bench/LOSSES.md, final-tuning list in fledge-wt/QUEUE.md); the final-tuning,
-  memory-footprint and public-benchmark work continues in 1.x.
 - Token-saving syntax proposals (claude/tokens): each needs the owner's decision; additive ones can land in 1.x,
   anything breaking waits for 2.0.
-- Peak memory below C and Rust in every table (claude/memory-footprint) beyond what lands before the release.
 - Official submissions to public benchmarks (TechEmpower, Benchmarks Game).
 - Package registry / remote dependencies, editors other than VS Code (beyond the TextMate grammar).
 - Windows code signing (no certificate).
