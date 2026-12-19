@@ -487,16 +487,12 @@
      "note": "file: the seed, the list of the 60 blocks and their results",
      "decision": [
       {
-       "file": "HANDOFF.md",
-       "text": "no pointers in GPU buffers and no Metal-only\n  draw encoding. The five places that use them are listed with their rewrites"
+       "file": "RELEASE-1.0.md",
+       "text": "every feature they need exists, except five places left out (pointers in GPU buffers, draws\n  encoded on the GPU; rewrites are documented)"
       },
       {
        "file": "RELEASE-1.0.md",
        "text": "Proof: 60 blocks drawn at random before anybody looks at them are ported,\n  compile and validate; about ten are also drawn and compared with the original"
-      },
-      {
-       "file": "HANDOFF.md",
-       "text": "For 1.0 (the owner,\n19 Dec) a random sample of 60 ports is the proof"
       }
      ]
     },
