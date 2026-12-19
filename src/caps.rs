@@ -33,7 +33,7 @@ pub const NAMES: &[(&str, u8, bool)] = &[
 ];
 
 /// The capabilities that public functions of standard modules need: module, functions, capabilities.
-/// Functions not named here need none. A module whose functions all need it has "*".
+/// For others it is what their calls need (C_TABLE below). A module whose functions all need it has "*".
 const TABLE: &[(&str, &str, u8)] = &[
     ("audio", "read", READ),
     ("audio", "write", WRITE),
@@ -41,15 +41,19 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("c", "*", FFI),
     ("com", "*", FFI),
     ("config", "reader", READ),
+    ("collections", "*", 0),
     ("csv", "open", READ),
     ("fs", "list walk info exists is_dir", READ),
     ("fs", "make_dir remove rename temp_file temp_dir", WRITE),
     ("fs", "copy", READ | WRITE),
+    ("html", "*", 0),
     ("http", "serve serve_with start start_with send open get post", NET),
     ("http", "start_tls serve_tls", NET | READ),
     ("image", "read", READ),
     ("image", "write", WRITE),
+    ("json", "*", 0),
     ("llm", "ask chat stream run", LLM),
+    ("js", "*", FFI),
     ("log", "to_file", WRITE),
     ("mail", "send", NET),
     ("objc", "*", FFI),
@@ -58,18 +62,224 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("process", "env set_env unset_env", ENV),
     ("process", "cd", READ),
     ("sqlite", "open", READ | WRITE),
+    ("url", "*", 0),
+    ("vector", "*", 0),
+    ("vk", "*", FFI),
+    ("webgl", "*", FFI),
+    ("webgpu", "*", FFI),
     ("websocket", "serve start connect", NET),
     ("websocket", "start_tls serve_tls", NET | READ),
-    ("vk", "*", FFI),
     ("window", "open open_gpu", DEVICE),
+    ("window", "offscreen", 0),
     ("zip", "list read read_all", READ),
     ("zip", "extract", READ | WRITE),
     ("zip", "write", WRITE),
 ];
 
-/// What function `name` of standard module `module` needs.
-pub fn needs(module: &str, name: &str) -> u8 {
-    TABLE.iter().filter(|t| t.0 == module && (t.1 == "*" || t.1.split(' ').any(|n| n == name))).fold(0, |a, t| a | t.2)
+/// The C functions of every standard module and the capabilities they need: module, functions, capabilities.
+/// Each one is named here, also those that need none: a test below fails when one is missing.
+const C_TABLE: &[(&str, &str, u8)] = &[
+    ("audio", "_load", READ),
+    ("audio", "_write_wav", WRITE),
+    ("audio", "_play _record", DEVICE),
+    ("audio", "_error _null _frames _channels _rate _take _tone _noise _mix _gain playing stop _sleep", 0),
+    ("c", "*", FFI),
+    ("cli", "_eprint", 0),
+    ("com", "*", FFI),
+    ("crypto", "sodium_init sodium_bin2hex sodium_bin2base64 sodium_memcmp randombytes_buf crypto_hash_sha256 \
+        crypto_hash_sha512 crypto_generichash crypto_auth_hmacsha256_statebytes \
+        crypto_auth_hmacsha256_init crypto_auth_hmacsha256_update crypto_auth_hmacsha256_final \
+        crypto_auth_hmacsha512_statebytes crypto_auth_hmacsha512_init crypto_auth_hmacsha512_update \
+        crypto_auth_hmacsha512_final crypto_pwhash_argon2id_str crypto_pwhash_argon2id_str_verify \
+        crypto_pwhash_argon2id_opslimit_interactive crypto_pwhash_argon2id_memlimit_interactive \
+        crypto_sign_ed25519_keypair crypto_sign_ed25519_detached crypto_sign_ed25519_verify_detached \
+        crypto_secretbox_xchacha20poly1305_easy crypto_secretbox_xchacha20poly1305_open_easy", 0),
+    ("csv", "_open", READ),
+    ("csv", "_oserror _read _piece _null _is_null", 0),
+    ("encoding", "_base64 _hex _from_base64 _from_hex _take _put _cget _is_utf8 _f32_bits _f64_bits _f32_from \
+        _f64_from", 0),
+    ("fs", "_list _walk_all _stat _kind _is_link", READ),
+    ("fs", "_mkdir _unlink _rmdir _rename _write _temp", WRITE),
+    ("fs", "_copy", READ | WRITE),
+    ("fs", "_text _item _error", 0),
+    ("http", "_send _open _serve _start", NET),
+    ("http", "_read _stream_error _close _start_error _port _stop", 0),
+    ("image", "_load", READ),
+    ("image", "_write", WRITE),
+    ("image", "_decode _encode _buf_w _buf_h _buf_len _buf_take _resize _gray _paste _crop _fill _is_null \
+        _error", 0),
+    ("js", "*", FFI),
+    ("jobs", "_add _cancel wait count", 0),
+    ("llm", "_getenv", ENV),
+    ("llm", "_net", LLM),
+    ("llm", "_get _text _count_l _valid _quote _piece", 0),
+    ("log", "_to", WRITE),
+    ("log", "_enabled _set_level _set_json _is_json _why _time _line", 0),
+    ("mail", "_send", NET),
+    ("math", "sin cos tan asin acos atan atan2 pow exp log log2 log10 ceil trunc round hypot sinf cosf tanf \
+        asinf acosf atanf atan2f powf expf logf log2f log10f ceilf truncf roundf hypotf", 0),
+    ("objc", "*", FFI),
+    ("postgres", "PQconnectdb PQreset", NET),
+    ("postgres", "PQstatus PQfinish PQerrorMessage PQexec PQprepare PQexecPrepared PQresultStatus \
+        PQresultErrorMessage PQclear PQntuples PQnfields PQfname PQftype PQgetvalue PQgetisnull \
+        PQcmdTuples PQlibVersion _null _is_null _params _param _params_free _one _allow \
+        _slots _take _give _prepared _mark _forget", 0),
+    ("process", "_cd", READ),
+    ("process", "_run", PROCESS),
+    ("process", "_has_env _env _set_env _unset_env", ENV),
+    ("process", "_out _err _why pid cwd", 0),
+    ("prop", "_draw _note _cases _reject _int _long _f64 gen_int gen_long gen_u64 gen_f64 gen_f32 gen_index \
+        gen_in _more", 0),
+    ("random", "seed bits f64 _int _shuffle _index", 0),
+    ("reflect", "_f64_bits _f64_from _f32_bits _f32_from", 0),
+    ("regex", "_error _groups _group _run _take", 0),
+    ("sqlite", "sqlite3_open_v2", READ | WRITE),
+    ("sqlite", "sqlite3_close_v2 sqlite3_errmsg sqlite3_busy_timeout sqlite3_exec sqlite3_prepare_v2 \
+        sqlite3_finalize sqlite3_reset sqlite3_clear_bindings sqlite3_step sqlite3_bind_parameter_count \
+        sqlite3_bind_null sqlite3_bind_int64 sqlite3_bind_double sqlite3_bind_text sqlite3_bind_blob \
+        sqlite3_column_count sqlite3_column_type sqlite3_column_int64 sqlite3_column_double \
+        sqlite3_column_text sqlite3_column_blob sqlite3_column_bytes sqlite3_column_name \
+        sqlite3_changes64 sqlite3_last_insert_rowid sqlite3_libversion free _null _is_null _transient \
+        _dup _blank _copy _allow _limited sqlite3_limit", 0),
+    ("terminal", "_isatty _color_on _size _raw _strip _progress write set_color key", 0),
+    ("time", "now monotonic sleep make duration _offset _split _format _parse", 0),
+    ("unicode", "_len _width _change _part is_letter is_digit is_space", 0),
+    ("vk", "*", FFI),
+    ("webgl", "*", FFI),
+    ("webgpu", "*", FFI),
+    ("websocket", "_connect _serve _start", NET),
+    ("websocket", "_receive _send _close _is_open _start_error _port _stop", 0),
+    ("window", "_open _open_gpu", DEVICE),
+    ("window", "_null _bytes _frame _close _key _mouse _button _feed_key _feed_mouse _clear _pixel _rect _line _circle \
+        _text _error _native_kind _native_ptr _pixel_size _resized time", 0),
+    ("zip", "zip_open _is_link", READ),
+    ("zip", "mkdir", WRITE),
+    ("zip", "zlibVersion deflateInit2_ deflate deflateEnd inflateInit2_ inflate inflateEnd _zsize _stream \
+        _room _fed _out_len _out_copy _msg _stream_free _copy _is_null zip_close zip_discard \
+        zip_strerror zip_error_init_with_code zip_error_strerror zip_error_fini zip_get_num_entries \
+        zip_get_name zip_name_locate zip_stat_index zip_fopen_index zip_fread zip_fclose \
+        zip_source_buffer zip_source_free zip_file_add _allow", 0),
+];
+
+/// The C functions that a program may call itself, because they are documented. All others are for the code of
+/// their module, which checks what it gives them. The modules in `raw` are C interfaces as a whole.
+const C_PUBLIC: &[(&str, &str)] = &[
+    ("audio", "playing stop"),
+    ("jobs", "wait count"),
+    ("math", "*"),
+    ("process", "pid cwd"),
+    ("random", "seed bits f64"),
+    ("terminal", "write set_color key"),
+    ("time", "now monotonic sleep make duration"),
+    ("unicode", "is_letter is_digit is_space"),
+    ("window", "time"),
+];
+/// Whether a program works with the C pointers of this standard module itself.
+fn raw(module: &str) -> bool {
+    matches!(module, "c" | "com" | "js" | "objc" | "vk" | "webgl" | "webgpu")
+}
+/// Whether a value of type `t` holds a C pointer. `wrapped`: what an enum made for `T?` or `T!` holds.
+fn holds_ptr(t: &Ty, wrapped: &dyn Fn(usize) -> Vec<Ty>) -> bool {
+    match t {
+        Ty::Ptr => true,
+        Ty::Arr(x) => holds_ptr(x, wrapped),
+        Ty::Map(k, v) => holds_ptr(k, wrapped) || holds_ptr(v, wrapped),
+        Ty::Fn(a, r) => a.iter().any(|x| holds_ptr(x, wrapped)) || holds_ptr(r, wrapped),
+        Ty::Enum(i, _) => wrapped(*i).iter().any(|x| holds_ptr(x, wrapped)),
+        _ => false,
+    }
+}
+/// Whether a function of a standard module is only for the standard modules: C functions that are not documented,
+/// and functions that take or give C pointers. `types`: its parameters and its result.
+pub fn own_function(module: &str, name: &str, c: bool, types: &[Ty], wrapped: &dyn Fn(usize) -> Vec<Ty>) -> bool {
+    let public = || C_PUBLIC.iter().any(|t| t.0 == module && (t.1 == "*" || t.1.split(' ').any(|n| n == name)));
+    !raw(module) && (c && !public() || types.iter().any(|t| holds_ptr(t, wrapped)))
+}
+/// The same for a field of type `t` of a struct of a standard module.
+pub fn own_field(module: &str, owner: &str, t: &Ty, wrapped: &dyn Fn(usize) -> Vec<Ty>) -> bool {
+    // window.native gives these, for the module of a GPU API
+    !raw(module) && (module, owner) != ("window", "Native") && holds_ptr(t, wrapped)
+}
+
+/// What function `name` of standard module `module` needs, when a table names it: the C functions with `c`.
+fn listed(module: &str, name: &str, c: bool) -> Option<u8> {
+    let of = |t: &&(&str, &str, u8)| t.0 == module && (t.1 == "*" || t.1.split_whitespace().any(|n| n == name));
+    if c { C_TABLE } else { TABLE }.iter().filter(of).map(|t| t.2).reduce(|a, b| a | b)
+}
+
+/// The name in the source: without the file, or the types of an instance.
+fn plain(name: &str) -> &str {
+    let n = name.split('[').next().unwrap_or(name);
+    n.rsplit('.').next().unwrap_or(n)
+}
+
+/// What each function of the program needs, for those of the standard modules: as a table above says, else all
+/// that its calls need. 0 for functions of the program itself.
+/// Without `table`, the one of public functions does not count (for the test below).
+fn std_needs(files: &Files, p: &Prog, table: bool) -> Vec<u8> {
+    let mut out = vec![0; p.funcs.len()];
+    let mut open = vec![];
+    for (k, f) in p.funcs.iter().enumerate() {
+        let file = &files.all[files.at(f.sp.s)];
+        if !file.std {
+            continue;
+        }
+        let name = plain(&f.name);
+        let known = if table { listed(&file.path, name, false) } else { None };
+        if let Some(bits) = known.or_else(|| f.ext.as_ref().and_then(|_| listed(&file.path, name, true))) {
+            out[k] = bits;
+            continue;
+        }
+        let mut calls = vec![];
+        let mut on = |e: &Expr| match target(e) {
+            Some(Target::User(i, ..)) => calls.push(i),
+            Some(Target::Builtin(bits, ..)) => out[k] |= bits,
+            None => {}
+        };
+        f.body.iter().for_each(|s| each_stmt_expr(s, &mut on));
+        open.push((k, calls));
+    }
+    loop {
+        let mut more = false;
+        for (k, calls) in &open {
+            let bits = calls.iter().fold(out[*k], |a, i| a | out[*i]);
+            more |= bits != out[*k];
+            out[*k] = bits;
+        }
+        if !more {
+            return out;
+        }
+    }
+}
+
+/// What an expression uses: a function, with its place and the first argument of a call, or a built-in that
+/// needs a capability.
+enum Target<'a> {
+    User(usize, Span, Option<&'a Expr>),
+    Builtin(u8, &'static str, Span),
+}
+fn target(e: &Expr) -> Option<Target<'_>> {
+    match &e.k {
+        EK::Call(_, sp, args, Callee::User(i)) => Some(Target::User(*i, *sp, args.first())),
+        EK::Closure(i, _) | EK::Func(i) if *i != LAMBDA => Some(Target::User(*i, e.sp, None)),
+        EK::Call(_, sp, _, Callee::Builtin(b)) => match b {
+            B::ReadFile => Some(Target::Builtin(READ, "read_file", *sp)),
+            B::FileExists => Some(Target::Builtin(READ, "file_exists", *sp)),
+            B::WriteFile => Some(Target::Builtin(WRITE, "write_file", *sp)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// A use of something that needs a capability, outside the standard modules.
+pub struct Use {
+    pub bits: u8,
+    /// for messages: "`fs.list`"
+    pub what: String,
+    pub sp: Span,
+    /// the file it is in: an index of `Files::all`
+    pub file: usize,
 }
 
 /// Numbers of what an embedded program may not do, for tn_panic (FDG1027): what needs `process` but is no file,
@@ -220,6 +430,47 @@ impl Policy {
     }
 }
 
+/// Every use of something that needs a capability, in the order of the source: in functions, tests, instances of
+/// generics, initialisers of module-level variables and contracts, which are all code of functions by now.
+pub fn uses(files: &Files, p: &Prog) -> Vec<Use> {
+    let needs = std_needs(files, p, true);
+    let mut out = vec![];
+    // by the place of the use: the initialisers of all files are in one function
+    let mut add = |bits: u8, sp: Span, what: &dyn Fn() -> String| {
+        let file = files.at(sp.s);
+        if bits != 0 && !files.all[file].std {
+            out.push(Use { bits, what: what(), sp, file });
+        }
+    };
+    for (path, sp) in &p.links {
+        add(FFI, *sp, &|| format!("`link \"{path}\"`"));
+    }
+    for f in &p.funcs {
+        if f.ext.is_some() {
+            add(FFI, f.sp, &|| format!("`extern fn {}`", f.name));
+            continue;
+        }
+        let mut on = |e: &Expr| match target(e) {
+            Some(Target::Builtin(bits, n, sp)) => add(bits, sp, &|| format!("`{n}`")),
+            Some(Target::User(i, sp, first)) if needs[i] != 0 => {
+                let g = &p.funcs[i];
+                let m = files.all[files.at(g.sp.s)].path.as_str();
+                // an in-memory database touches no file
+                if m == "sqlite" && matches!(first.map(|a| &a.k), Some(EK::Str(s)) if s == ":memory:" || s.is_empty()) {
+                    return;
+                }
+                // what the compiler makes, such as the reader of config.read(T, path), has the name in the source
+                add(needs[i], sp, &|| if m == crate::derive::PATH { format!("`{}`", files.src.get(sp.s..sp.e).unwrap_or(&g.name)) } else { format!("`{m}.{}`", plain(&g.name)) });
+            }
+            _ => {}
+        };
+        f.body.iter().for_each(|s| each_stmt_expr(s, &mut on));
+    }
+    out.sort_by_key(|u| (u.sp.s, u.bits));
+    out.dedup_by(|a, b| (a.sp.s, a.bits, &a.what) == (b.sp.s, b.bits, &b.what));
+    out
+}
+
 /// Uses of what the program lacks, as FDG0018 errors with a fix for the first use of each capability.
 pub fn check(files: &Files, p: &Prog, pol: &Policy) -> Vec<Diag> {
     let have = pol.bits();
@@ -251,66 +502,12 @@ pub fn check(files: &Files, p: &Prog, pol: &Policy) -> Vec<Diag> {
         }
         errs.push(d);
     };
-    // what needs a capability: bits, what it is, where; in the order of the source
-    let mut uses: Vec<(u8, String, Span)> = vec![];
-    for (path, sp) in &p.links {
-        if !files.all[files.at(sp.s)].std {
-            uses.push((FFI, format!("`link \"{path}\"`"), *sp));
-        }
-    }
-    for f in p.funcs.iter() {
-        let k = files.at(f.sp.s);
-        if files.all[k].std {
+    for u in uses(files, p) {
+        // the C functions that the host declared (embed.rs)
+        if u.file == 0 && pol.host_at.is_some_and(|at| u.sp.s >= at) {
             continue;
         }
-        if f.ext.is_some() {
-            if pol.host_at.is_some_and(|at| f.sp.s >= at) {
-                continue;
-            }
-            uses.push((FFI, format!("`extern fn {}`", f.name), f.sp));
-            continue;
-        }
-        let mut on = |e: &Expr| {
-            let target = match &e.k {
-                EK::Call(_, sp, args, Callee::User(i)) => Some((*i, *sp, args.first())),
-                EK::Closure(i, _) | EK::Func(i) if *i != LAMBDA => Some((*i, e.sp, None)),
-                EK::Call(_, sp, _, Callee::Builtin(b)) => {
-                    let (bits, n) = match b {
-                        B::ReadFile => (READ, "read_file"),
-                        B::FileExists => (READ, "file_exists"),
-                        B::WriteFile => (WRITE, "write_file"),
-                        _ => (0, ""),
-                    };
-                    if bits != 0 {
-                        uses.push((bits, format!("`{n}`"), *sp));
-                    }
-                    None
-                }
-                _ => None,
-            };
-            if let Some((i, sp, first)) = target {
-                let g = &p.funcs[i];
-                let m = &files.all[files.at(g.sp.s)];
-                if m.std {
-                    let name = g.name.rsplit('.').next().unwrap_or(&g.name);
-                    let mut bits = needs(&m.path, name);
-                    // an in-memory database touches no file
-                    if m.path == "sqlite" && matches!(first.map(|a| &a.k), Some(EK::Str(s)) if s == ":memory:" || s.is_empty()) {
-                        bits = 0;
-                    }
-                    if bits != 0 {
-                        uses.push((bits, format!("`{}.{name}`", m.path), sp));
-                    }
-                }
-            }
-        };
-        for s in &f.body {
-            each_stmt_expr(s, &mut on);
-        }
-    }
-    uses.sort_by_key(|u| u.2.s);
-    for (bits, what, sp) in uses {
-        need(bits, &what, sp, &mut errs);
+        need(u.bits, &u.what, u.sp, &mut errs);
     }
     errs
 }
@@ -387,5 +584,69 @@ fn each_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
         }),
         EK::Match(m) => each_match(m, f),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stdlib::MODULES;
+
+    fn names(t: &[(&'static str, &'static str, u8)], module: &str) -> Vec<&'static str> {
+        t.iter().filter(|t| t.0 == module).flat_map(|t| t.1.split_whitespace()).collect()
+    }
+    #[test]
+    fn every_module_and_c_function_has_an_entry() {
+        for m in MODULES {
+            let c: Vec<&str> = m.src.lines().filter_map(|l| l.strip_prefix("extern fn ")?.split('(').next()).collect();
+            let known = names(C_TABLE, m.name);
+            assert!(!known.is_empty() || !names(TABLE, m.name).is_empty(), "std module {} has no entry in src/caps.rs", m.name);
+            for f in &c {
+                assert!(listed(m.name, f, true).is_some(), "C function {f} of std/{}.fdg has no entry in C_TABLE of src/caps.rs", m.name);
+            }
+            for f in known.iter().filter(|f| **f != "*") {
+                assert!(c.contains(f), "C_TABLE of src/caps.rs names {f}, which std/{}.fdg does not have", m.name);
+                assert!(known.iter().filter(|g| *g == f).count() == 1, "C_TABLE of src/caps.rs names {f} of {} twice", m.name);
+            }
+        }
+        for (module, names) in C_PUBLIC {
+            let m = MODULES.iter().find(|m| m.name == *module).unwrap();
+            for f in names.split(' ').filter(|f| *f != "*") {
+                assert!(listed(module, f, true).is_some(), "C_PUBLIC of src/caps.rs names {module}.{f}, which does not exist");
+                assert!(m.spec.contains(&format!("{f}(")), "spec/modules/{module}.md does not say what {f} does");
+            }
+        }
+        for t in TABLE.iter().chain(C_TABLE) {
+            assert!(MODULES.iter().any(|m| m.name == t.0), "src/caps.rs names a module {} that does not exist", t.0);
+        }
+    }
+    /// The table of public functions says at least what their calls need.
+    #[test]
+    fn public_functions_name_what_they_call() {
+        let dir = std::env::temp_dir().join(format!("fledge-caps-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let main = dir.join("main.fdg");
+        let uses: String = MODULES.iter().map(|m| format!("use {}\n", m.name)).collect();
+        std::fs::write(&main, uses + "fn main() {\n}\n").unwrap();
+        let mut files = Files::read(main.to_str().unwrap(), Default::default()).unwrap();
+        let p = files.front().unwrap_or_else(|e| panic!("{e:?}"));
+        std::fs::remove_dir_all(&dir).unwrap();
+        let calls = std_needs(&files, &p, false);
+        let (mut seen, mut wrong) = (0, vec![]);
+        for (f, bits) in p.funcs.iter().zip(calls) {
+            let m = files.all[files.at(f.sp.s)].path.as_str();
+            let Some(says) = listed(m, plain(&f.name), false) else { continue };
+            seen += 1;
+            // `llm` covers all that the module does; only a window on the screen needs a device
+            // `fs.remove` of a folder lists it, where the runtime checks `read`; `zip.write` opens its file to write
+            let bits = if matches!((m, f.name.as_str()), ("fs", "remove") | ("zip", "write")) { bits & !READ } else { bits };
+            if says & LLM == 0 && (m, f.name.as_str()) != ("window", "offscreen") {
+                if bits & !says != 0 {
+                    wrong.push(format!("{m}.{} calls what needs `{}`", f.name, name_of(bits & !says)));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+        assert!(seen > 50);
     }
 }

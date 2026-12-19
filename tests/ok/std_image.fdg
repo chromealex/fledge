@@ -39,6 +39,74 @@ test "PNG keeps every pixel; JPEG comes close" {
 	assert image.get(bmp, 5, 5)==0xFF0000FF
 }
 
+// A picture of one kind: 0 smooth, 1 one colour, 2 a repeated tile, 3 text-like rows, 4 noise; alpha varies.
+fn made(kind: int, w: int, h: int) -> image.Image {
+	let img = image.new(w, h, 0xF0F0F0FF)
+	var seed: long = 12345
+	for y in 0..h {
+		for x in 0..w {
+			seed = (seed*1664525+1013904223)&0xFFFFFFFF
+			let noise = seed>>8
+			var c: long = 0xF0F0F0FF
+			if kind==0 {
+				c = long(x*255/w)<<24|long(y*255/h)<<16|0x40FF
+			} else if kind==2 {
+				c = long((x%7)*(y%5)*9)<<24|long((x%7)*30)<<16|long(y%5)<<8|long(255-x%7)
+			} else if kind==3&&y%12<8&&(x/3*(y/12+3)+y%12)%5<2 {
+				c = 0x101010FF
+			} else if kind==4 {
+				c = noise<<8|(noise&255)
+			}
+			image.set(img, x, y, c)
+		}
+	}
+	return img
+}
+
+test "PNG keeps every pixel of pictures of all kinds and sizes" {
+	for kind in 0..5 {
+		for size in [1, 2, 5, 33, 300] {
+			let a = made(kind, size, size*2/3+1)
+			let b = image.decode(image.encode(a, "png", 0)?)?
+			assert b.width==a.width&&b.height==a.height
+			for i in 0..len(a.pixels) {
+				assert b.pixels[i]==a.pixels[i]
+			}
+		}
+	}
+}
+
+test "PNG files of repeated patterns are small" {
+	assert len(image.encode(made(1, 300, 200), "png", 0)?)<1000
+	assert len(image.encode(made(2, 300, 200), "png", 0)?)<3000
+}
+
+test "damaged pictures give an error or a picture, never a crash" {
+	let a = made(0, 60, 40)
+	for format in ["png", "jpg"] {
+		let whole = image.encode(a, format, 90)?
+		for cut in [0, 1, 8, 20, 40, 60, len(whole)/2, len(whole)-13] {
+			var part: [u8] = []
+			for i in 0..cut {
+				push(part, whole[i])
+			}
+			if let img = image.decode(part) {
+				assert len(img.pixels)==img.width*img.height*4
+			}
+		}
+		for at in 33..len(whole) {
+			if at%17==0 {
+				let old = whole[at]
+				whole[at] = old^0x55
+				if let img = image.decode(whole) {
+					assert len(img.pixels)==img.width*img.height*4
+				}
+				whole[at] = old
+			}
+		}
+	}
+}
+
 test "files: write and read again" {
 	let a = image.new(3, 2, 0x0A0B0CFF)
 	image.write("/tmp/fledge_std_image_test.png", a)?
