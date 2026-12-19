@@ -112,5 +112,6 @@ Every stage requires implementation, tests, commit and handoff documenting archi
 - [ ] Privacy through `internal/` folders; a leading `_` has no meaning (claude/merge-rev2).
 - [ ] A package that uses a capability it does not declare is a compile error (claude/package-security).
 - [ ] Every execution mode gives the same floating-point bits, the C runtime included (claude/asm-reference, claude/semantics).
+- [ ] No data races through function values: a function that changes captured data or globals cannot go to another thread, an HTTP handler or a job; compile error (claude/semantics).
 - [ ] PNG writing picks stronger compression for patterned images, if it costs little time (claude/win-media).
 - Moved to 1.1 (the owner, 19 Dec): cancelling running tasks in threads.
