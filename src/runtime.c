@@ -682,7 +682,7 @@ TN_STOP TN_FAR void tn_panic(int64_t code, int64_t line, int64_t a, int64_t b) {
     tn_raise();
 }
 // the most common ones, short to call
-TN_STOP TN_FAR void tn_over(int64_t line) { tn_panic(217, line, 0, 0); }
+TN_STOP TN_FAR void tn_int_over(int64_t line) { tn_panic(217, line, 0, 0); }
 
 TN_STOP TN_FAR void tn_assert_cmp(int64_t line, tn_str *l, tn_str *r) {
     TN_IN_PART();
