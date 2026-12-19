@@ -1,0 +1,124 @@
+// Every function on numbers and vectors, once with a float and once with a vec3, and all bits ones with a u32.
+fn inverseSqrt(x: float) -> float {
+	return x*3.0
+}
+
+fn faceForward(x: float) -> float {
+	return x*5.0
+}
+
+fn reverseBits(x: float) -> float {
+	return x*7.0
+}
+
+@compute(1)
+fn funcs(@builtin(global_invocation_id) id: uvec3, xs: [vec4], out: [float]) {
+	let i = int(id.x)
+	let a = xs[i].xyz
+	let b = xs[i].yzw
+	let p = abs(a)+0.25
+	let q = abs(b)+0.125
+	let at = i*84
+	out[at+0] = sin(a.x)
+	out[at+1] = dot(sin(a), vec3(1.0, 0.5, 0.25))
+	out[at+2] = cos(a.x)
+	out[at+3] = dot(cos(a), vec3(1.0, 0.5, 0.25))
+	out[at+4] = tan(a.x)
+	out[at+5] = dot(tan(a), vec3(1.0, 0.5, 0.25))
+	out[at+6] = atan(a.x)
+	out[at+7] = dot(atan(a), vec3(1.0, 0.5, 0.25))
+	out[at+8] = sinh(a.x)
+	out[at+9] = dot(sinh(a), vec3(1.0, 0.5, 0.25))
+	out[at+10] = cosh(a.x)
+	out[at+11] = dot(cosh(a), vec3(1.0, 0.5, 0.25))
+	out[at+12] = tanh(a.x)
+	out[at+13] = dot(tanh(a), vec3(1.0, 0.5, 0.25))
+	out[at+14] = exp(a.x)
+	out[at+15] = dot(exp(a), vec3(1.0, 0.5, 0.25))
+	out[at+16] = exp2(a.x)
+	out[at+17] = dot(exp2(a), vec3(1.0, 0.5, 0.25))
+	out[at+18] = floor(a.x)
+	out[at+19] = dot(floor(a), vec3(1.0, 0.5, 0.25))
+	out[at+20] = ceil(a.x)
+	out[at+21] = dot(ceil(a), vec3(1.0, 0.5, 0.25))
+	out[at+22] = fract(a.x)
+	out[at+23] = dot(fract(a), vec3(1.0, 0.5, 0.25))
+	out[at+24] = round(a.x)
+	out[at+25] = dot(round(a), vec3(1.0, 0.5, 0.25))
+	out[at+26] = trunc(a.x)
+	out[at+27] = dot(trunc(a), vec3(1.0, 0.5, 0.25))
+	out[at+28] = radians(a.x)
+	out[at+29] = dot(radians(a), vec3(1.0, 0.5, 0.25))
+	out[at+30] = degrees(a.x)
+	out[at+31] = dot(degrees(a), vec3(1.0, 0.5, 0.25))
+	out[at+32] = saturate(a.x)
+	out[at+33] = dot(saturate(a), vec3(1.0, 0.5, 0.25))
+	out[at+34] = abs(a.x)
+	out[at+35] = dot(abs(a), vec3(1.0, 0.5, 0.25))
+	out[at+36] = sign(a.x)
+	out[at+37] = dot(sign(a), vec3(1.0, 0.5, 0.25))
+	out[at+38] = log(p.x)
+	out[at+39] = dot(log(p), vec3(1.0, 0.5, 0.25))
+	out[at+40] = log2(p.x)
+	out[at+41] = dot(log2(p), vec3(1.0, 0.5, 0.25))
+	out[at+42] = sqrt(p.x)
+	out[at+43] = dot(sqrt(p), vec3(1.0, 0.5, 0.25))
+	out[at+44] = inversesqrt(p.x)
+	out[at+45] = dot(inversesqrt(p), vec3(1.0, 0.5, 0.25))
+	out[at+46] = asin(fract(a.x))
+	out[at+47] = dot(asin(fract(a)), vec3(1.0, 0.5, 0.25))
+	out[at+48] = acos(fract(a.x))
+	out[at+49] = dot(acos(fract(a)), vec3(1.0, 0.5, 0.25))
+	out[at+50] = pow(p.x, b.x)
+	out[at+51] = dot(pow(p, b), vec3(1.0, 0.5, 0.25))
+	out[at+52] = atan2(a.x, q.x)
+	out[at+53] = dot(atan2(a, q), vec3(1.0, 0.5, 0.25))
+	out[at+54] = step(a.x, b.x)
+	out[at+55] = dot(step(a, b), vec3(1.0, 0.5, 0.25))
+	out[at+56] = min(a.x, b.x)
+	out[at+57] = dot(min(a, b), vec3(1.0, 0.5, 0.25))
+	out[at+58] = max(a.x, b.x)
+	out[at+59] = dot(max(a, b), vec3(1.0, 0.5, 0.25))
+	out[at+60] = mix(a.x, b.x, 0.3)
+	out[at+61] = dot(mix(a, b, 0.3), vec3(1.0, 0.5, 0.25))
+	out[at+62] = smoothstep(-1.0, 1.5, a.x)
+	out[at+63] = dot(smoothstep(-1.0, 1.5, a), vec3(1.0, 0.5, 0.25))
+	out[at+64] = fma(a.x, b.x, a.y)
+	out[at+65] = dot(fma(a, b, a.yzx), vec3(1.0, 0.5, 0.25))
+	out[at+66] = clamp(a.x, -0.5, 0.5)
+	out[at+67] = dot(clamp(a, -0.5, 0.5), vec3(1.0, 0.5, 0.25))
+	out[at+68] = select(a.x, b.x, a.y<b.y)
+	out[at+69] = dot(select(a, b, a.y<b.y), vec3(1.0, 0.5, 0.25))
+	out[at+70] = dot(a, b)
+	out[at+71] = dot(normalize(p), vec3(1.0, 0.5, 0.25))
+	out[at+72] = length(a)
+	out[at+73] = dot(cross(a, b), vec3(1.0, 0.5, 0.25))
+	out[at+74] = distance(a, b)
+	out[at+75] = dot(reflect(a, normalize(q)), vec3(1.0, 0.5, 0.25))
+	out[at+76] = determinant(mat3(a, b, p))
+	out[at+77] = dot(refract(normalize(a+2.0), normalize(q), 0.7), vec3(1.0, 0.5, 0.25))
+	out[at+78] = length(a.x)+distance(a.x, b.x)
+	out[at+79] = dot(faceforward(p, a, b), vec3(1.0, 0.5, 0.25))
+	out[at+80] = transpose(mat3(a, b, p))[0].y
+	out[at+81] = dot(transpose(mat3(a, b, p))*q, vec3(1.0, 0.5, 0.25))
+	out[at+82] = inverseSqrt(a.x)+faceForward(a.x)+reverseBits(a.x)
+	out[at+83] = dot(vec3(float(reverse_bits(u32(i))>>24), float(count_ones(i)), float(count_leading_zeros(u32(i)))), vec3(1.0, 0.5, 0.25))
+}
+
+fn main() {
+	let out: [float] = array(672, 0.0)
+	let xs = [vec4(0.75, -1.5, 0.3, 2.0), vec4(-1.056, -1.587, -0.416, -1.38), vec4(-1.734, -0.394, 1.672, 1.202), vec4(1.061, -1.112, 0.147, -0.893), vec4(-1.309, -1.575, -1.142, 1.71), vec4(1.316, 1.227, 1.202, -1.226), vec4(-0.761, 0.508, 0.928, 1.419), vec4(1.52, -1.653, 0.423, 0.687)]
+	for i in 0..8 {
+		funcs(uvec3(i, 0, 0), xs, out)
+	}
+	for x in out {
+		print(x)
+	}
+}
+
+test "the values of a few" {
+	let out: [float] = array(84, 0.0)
+	funcs(uvec3(0), [vec4(0.75, -1.5, 0.0, 2.0)], out)
+	assert abs(out[20]-1.0)<0.0001
+	assert abs(out[44]-1.0)<0.0001
+}

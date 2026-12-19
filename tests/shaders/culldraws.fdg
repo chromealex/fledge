@@ -1,0 +1,59 @@
+// Instead of commands that the GPU encodes (Metal's indirect command buffers): a compute shader writes the arguments
+// of indirect draws. In `kept` every draw stays at its place and one that must not run has an instance_count of 0;
+// `list` has only the others, in their order, and `count` their number, for APIs that read the count from a buffer.
+// first_instance names the record of a draw: the vertex shader finds its transform and material with it.
+fn runs(d: draw_indexed_args, indices: u32, records: u32) -> bool {
+	return d.index_count>u32(0)&&d.instance_count>u32(0)&&d.first_index<=indices&&d.index_count<=indices-d.first_index&&d.base_vertex>=0&&d.first_instance<records
+}
+
+// one group of 8 lanes, a draw each: a lane finds its place in the list from the flags of the lanes before it
+@compute(8)
+fn cull(@builtin(local_invocation_id) id: uvec3, draws: [draw_indexed_args], limits: uvec4, kept: [draw_indexed_args], list: [draw_indexed_args], count: [u32], @workgroup(8) live: [int]) {
+	let i = int(id.x)
+	var d = draws[i]
+	let run = runs(d, limits.x, limits.y)
+	if !run {
+		d.instance_count = u32(0)
+	}
+	kept[i] = d
+	live[i] = select(0, 1, run)
+	barrier()
+	var at = 0
+	for k in 0..i {
+		at += live[k]
+	}
+	if run {
+		list[at] = d
+	}
+	if i==7 {
+		count[0] = u32(at+live[7])
+	}
+}
+
+fn draw(n: int, instances: int, first: int, base: int, row: int) -> draw_indexed_args {
+	return draw_indexed_args { index_count: u32(n), instance_count: u32(instances), first_index: u32(first), base_vertex: base, first_instance: u32(row) }
+}
+
+fn show(ds: [draw_indexed_args]) {
+	for d in ds {
+		print($"{d.index_count}\n{d.instance_count}\n{d.first_index}\n{d.base_vertex}\n{d.first_instance}")
+	}
+}
+
+// on the CPU an invocation runs alone, so a plain loop gives what the group must give
+fn main() {
+	let draws = [draw(36, 1, 0, 0, 0), draw(0, 1, 0, 0, 1), draw(6, 1, 36, 8, 2), draw(6, 1, 40, 0, 3), draw(6, 1, 30, -1, 4), draw(6, 2, 30, 4, 5), draw(3, 1, 0, 0, 9), draw(42, 1, 0, 2, 7)]
+	let list = array(8, draw(0, 0, 0, 0, 0))
+	var n = 0
+	for i in 0..8 {
+		if runs(draws[i], u32(42), u32(8)) {
+			list[n] = draws[i]
+			n += 1
+		} else {
+			draws[i].instance_count = u32(0)
+		}
+	}
+	show(draws)
+	show(list)
+	print(n)
+}

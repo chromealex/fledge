@@ -723,7 +723,15 @@ impl Files {
             return self.prepare(prog);
         }
         self.other_mains(&mut prog);
+        if !prog.attrs.is_empty() {
+            self.homes(&mut prog); // for the names in shaders
+        }
         Ok(prog)
+    }
+    fn homes(&self, prog: &mut Prog) {
+        let home = |(i, f): (usize, &File)| if i == 0 { "".into() } else if f.std { format!("std:{}", f.path).into() } else { f.path.as_str().into() };
+        let paths: Vec<std::sync::Arc<str>> = self.all.iter().enumerate().map(home).collect();
+        prog.homes = prog.funcs.iter().map(|f| paths[self.at(f.sp.s)].clone()).collect();
     }
     /// The passes for the CPU backends.
     fn prepare(&self, mut prog: Prog) -> Result<Prog, Vec<Diag>> {
@@ -744,9 +752,7 @@ impl Files {
             return Err(errs);
         }
         self.other_mains(&mut prog);
-        let home = |(i, f): (usize, &File)| if i == 0 { "".into() } else if f.std { format!("std:{}", f.path).into() } else { f.path.as_str().into() };
-        let paths: Vec<std::sync::Arc<str>> = self.all.iter().enumerate().map(home).collect();
-        prog.homes = prog.funcs.iter().map(|f| paths[self.at(f.sp.s)].clone()).collect();
+        self.homes(&mut prog);
         Ok(prog)
     }
     /// `main` of a file other than the main file is an ordinary function. After conc::lower, which makes every

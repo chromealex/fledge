@@ -1,0 +1,61 @@
+// Names that WGSL, Metal, HLSL or GLSL reserve, as functions, structs, fields, parameters and variables, and one name
+// for a function, a struct and a variable. words.py does the same with every reserved word.
+struct complex {
+	unorm: float
+	matrix: float
+}
+
+fn unorm(quad: float) -> float {
+	let snorm = quad*2.0
+	return snorm+1.0
+}
+
+fn matrix(mutable: complex) -> float {
+	return mutable.unorm*10.0+mutable.matrix
+}
+
+fn quad(atomic: float, NAN: float) -> float {
+	var constexpr = atomic
+	constexpr += NAN
+	return constexpr
+}
+
+fn export(M_PI_F: float) -> float {
+	return unorm(M_PI_F)+0.5
+}
+
+struct ray {
+	x: float
+}
+
+// a function with the name of a struct
+fn ray(x: float) -> ray {
+	return ray { x: x }
+}
+
+// a parameter and a variable with the name of a function and of a struct
+fn twice(quad: float) -> float {
+	let ray = ray(quad)
+	let export = export(ray.x)
+	let twice = export(export)-export
+	return twice+ray.x
+}
+
+@compute(4)
+fn nullptr(@builtin(global_invocation_id) id: uvec3, explicit: [float], typeid: [vec4]) {
+	let try = float(id.x)
+	let quad = quad(try, 3.0)
+	let protected = complex { unorm: try, matrix: explicit[id.x] }
+	typeid[id.x] = vec4(unorm(try), matrix(protected), quad, twice(try))
+}
+
+fn main() {
+	let xs: [float] = [1.0, 2.0, 3.0, 4.0]
+	let out = array(4, vec4(0.0))
+	for i in 0..4 {
+		nullptr(uvec3(i, 0, 0), xs, out)
+	}
+	for v in out {
+		print($"{v.x}\n{v.y}\n{v.z}\n{v.w}")
+	}
+}

@@ -7,7 +7,9 @@ fn module(wgsl: &str) -> Result<(naga::Module, naga::valid::ModuleInfo), String>
             | naga::valid::Capabilities::SHADER_INT64
             | naga::valid::Capabilities::SHADER_FLOAT16
             | naga::valid::Capabilities::RAY_QUERY
-            | naga::valid::Capabilities::MESH_SHADER,
+            | naga::valid::Capabilities::MESH_SHADER
+            | naga::valid::Capabilities::TEXTURE_AND_SAMPLER_BINDING_ARRAY
+            | naga::valid::Capabilities::TEXTURE_AND_SAMPLER_BINDING_ARRAY_NON_UNIFORM_INDEXING,
     );
     v.subgroup_stages(naga::valid::ShaderStages::COMPUTE | naga::valid::ShaderStages::FRAGMENT);
     v.subgroup_operations(naga::valid::SubgroupOperationSet::all());
