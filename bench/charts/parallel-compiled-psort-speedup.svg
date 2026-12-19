@@ -59,12 +59,6 @@
 <circle cx="164.1" cy="216.7" r="2.5" fill="#6aa6c0"/>
 <circle cx="294.4" cy="138.9" r="2.5" fill="#6aa6c0"/>
 <circle cx="490.0" cy="112.8" r="2.5" fill="#6aa6c0"/>
-<polyline points="50.0,312.8 98.9,271.7 164.1,251.7 294.4,189.1 490.0,209.3" fill="none" stroke="#c99a2e" stroke-width="1.6"/>
-<circle cx="50.0" cy="312.8" r="2.5" fill="#c99a2e"/>
-<circle cx="98.9" cy="271.7" r="2.5" fill="#c99a2e"/>
-<circle cx="164.1" cy="251.7" r="2.5" fill="#c99a2e"/>
-<circle cx="294.4" cy="189.1" r="2.5" fill="#c99a2e"/>
-<circle cx="490.0" cy="209.3" r="2.5" fill="#c99a2e"/>
 <polyline points="50.0,312.8 98.9,280.9 164.1,264.8 294.4,256.7 490.0,264.0" fill="none" stroke="#d07fb0" stroke-width="1.6"/>
 <circle cx="50.0" cy="312.8" r="2.5" fill="#d07fb0"/>
 <circle cx="98.9" cy="280.9" r="2.5" fill="#d07fb0"/>
@@ -87,8 +81,7 @@
 <text x="498" y="116.8" fill="#6aa6c0" style="fill:#6aa6c0">Go 12.6x</text>
 <text x="498" y="133.0" fill="#7a5cad" style="fill:#7a5cad">C# 11.7x</text>
 <text x="498" y="208.1" fill="#9c7b6b" style="fill:#9c7b6b">Rust 7.3x</text>
-<text x="498" y="221.1" fill="#c99a2e" style="fill:#c99a2e">Java 7.0x</text>
-<text x="498" y="234.1" fill="#8aa54a" style="fill:#8aa54a">Zig 6.7x</text>
+<text x="498" y="221.1" fill="#8aa54a" style="fill:#8aa54a">Zig 6.7x</text>
 <text x="498" y="268.0" fill="#d07fb0" style="fill:#d07fb0">Kotlin 3.8x</text>
 <text x="498" y="281.0" fill="#6c86c4" style="fill:#6c86c4">C 3.5x</text>
 <text x="498" y="299.3" fill="#ffc078" style="fill:#ffc078">Fledge fast 2.0x</text>

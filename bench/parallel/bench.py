@@ -470,6 +470,11 @@ def tables():
             for col, v in r.get(table, {}).items():
                 if fixed(w, col):
                     v["s"], v["mb"] = ({k: x for k, x in v[f].items() if k == "28"} for f in ("s", "mb"))
+                # the first runs of Java at 1 thread used two threads (see jvm_threads): left out until run again
+                if w in OWN and col == "Java" and not any(x.startswith("Java at 1:") for x in r["meta"][table].get("again", [])):
+                    v["s"].pop("1", None)
+                    v["mb"].pop("1", None)
+                    r["meta"][table]["no_java_1"] = True
     parts = []
     summary = {}
     for table, cols in (("compiled", COMPILED), ("scripting", SCRIPTING)):
@@ -517,6 +522,8 @@ def tables():
             if stuck:
                 note += (f" Ignores the thread limit (one thread or a number of its own), so only shown in the last row: "
                          f"{', '.join(stuck)}.")
+            if m.get("no_java_1"):
+                note += " Java at 1 thread is left out until it is measured again: its first run used two threads."
             failed = [c for c in cols if c in v and not v[c]["s"]]
             if failed:
                 note += f" Failed or timed out: {', '.join(failed)}."
@@ -546,9 +553,26 @@ def tables():
     # the tables are already marked with marks.mark_row (also the higher-is-better ones, which bench/marks.py run
     # over the file would not recognise); charts.py draws the bars
     subprocess.run([sys.executable, os.path.join(ROOT, "bench", "charts.py"), readme], check=True)
+    main_readme(res)
     json.dump(summary, open(os.path.join(HERE, "results", "losses.json"), "w"), indent=1)
     for k, v in summary.items():
         print(k, len(v), "losses:\n  " + "\n  ".join(v))
+
+
+def main_readme(res):
+    """the short table in the README of the repository: compiled languages with the limit at 28 threads"""
+    cols = [c for c in COMPILED if c != "Fledge fast"]
+    rows = []
+    for w in WORKLOADS:
+        v = res.get(w, {}).get("compiled", {})
+        if v and w != "http":
+            rows.append((w, {c: v[c]["s"].get("28") for c in cols if c in v and not v[c].get("differs")}))
+    path = os.path.join(ROOT, "README.md")
+    r = open(path).read()
+    a, b = "<!-- parallel -->", "<!-- /parallel -->"
+    if a in r:
+        i, j = r.index(a) + len(a), r.index(b)
+        open(path, "w").write(r[:i] + "\n\n" + md_table(rows, cols, num) + "\n\n" + r[j:])
 
 
 CLBG_WHAT = {"mandelbrot": "Benchmarks Game mandelbrot, published programs", "spectralnorm": "Benchmarks Game spectral-norm",

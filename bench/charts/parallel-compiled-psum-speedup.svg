@@ -59,12 +59,6 @@
 <circle cx="164.1" cy="209.7" r="2.5" fill="#6aa6c0"/>
 <circle cx="294.4" cy="105.1" r="2.5" fill="#6aa6c0"/>
 <circle cx="490.0" cy="54.5" r="2.5" fill="#6aa6c0"/>
-<polyline points="50.0,314.8 98.9,300.8 164.1,275.4 294.4,247.7 490.0,249.5" fill="none" stroke="#c99a2e" stroke-width="1.6"/>
-<circle cx="50.0" cy="314.8" r="2.5" fill="#c99a2e"/>
-<circle cx="98.9" cy="300.8" r="2.5" fill="#c99a2e"/>
-<circle cx="164.1" cy="275.4" r="2.5" fill="#c99a2e"/>
-<circle cx="294.4" cy="247.7" r="2.5" fill="#c99a2e"/>
-<circle cx="490.0" cy="249.5" r="2.5" fill="#c99a2e"/>
 <polyline points="50.0,314.8 98.9,272.1 164.1,222.5 294.4,160.0 490.0,138.3" fill="none" stroke="#d07fb0" stroke-width="1.6"/>
 <circle cx="50.0" cy="314.8" r="2.5" fill="#d07fb0"/>
 <circle cx="98.9" cy="272.1" r="2.5" fill="#d07fb0"/>
@@ -99,6 +93,5 @@
 <text x="498" y="135.0" fill="#9c7b6b" style="fill:#9c7b6b">Rust 18.0x</text>
 <text x="498" y="148.0" fill="#7a5cad" style="fill:#7a5cad">C# 16.6x</text>
 <text x="498" y="161.0" fill="#d07fb0" style="fill:#d07fb0">Kotlin 12.6x</text>
-<text x="498" y="253.5" fill="#c99a2e" style="fill:#c99a2e">Java 5.3x</text>
 <text x="50" y="378" font-size="10">Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18, load 20-22, best of 3</text>
 </svg>

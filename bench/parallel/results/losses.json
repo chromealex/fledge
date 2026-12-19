@@ -1,14 +1,12 @@
 {
  "compiled": [
-  "psum @1: Fledge release 2.8 vs Java 2.2",
   "pmap @1: Fledge release 0.0976 vs C 0.073",
   "pmap @28: Fledge release 0.104 vs Zig 0.0338",
-  "pipe @1: Fledge release 1.23 vs Java 0.179",
+  "pipe @1: Fledge release 1.23 vs Kotlin 0.249",
   "pipe @28: Fledge release 28.2 vs Rust 0.607",
   "ptree @1: Fledge release 0.2 vs Zig 0.167",
   "wcount @1: Fledge release 3.78 vs C 2.55",
   "wcount @28: Fledge release 2.16 vs Swift 1.04",
-  "utree @1: Fledge release 3.33 vs Java 2.34",
   "utree @28: Fledge release 0.181 vs Rust 0.165",
   "mandelbrot @1: Fledge release 11.7 vs Rust 2.31",
   "mandelbrot @28: Fledge release 0.629 vs Rust 0.121",

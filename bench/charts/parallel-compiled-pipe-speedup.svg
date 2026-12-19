@@ -59,12 +59,6 @@
 <circle cx="164.1" cy="289.4" r="2.5" fill="#6aa6c0"/>
 <circle cx="294.4" cy="295.5" r="2.5" fill="#6aa6c0"/>
 <circle cx="490.0" cy="299.5" r="2.5" fill="#6aa6c0"/>
-<polyline points="50.0,257.5 98.9,291.5 164.1,301.6 294.4,309.9 490.0,314.4" fill="none" stroke="#c99a2e" stroke-width="1.6"/>
-<circle cx="50.0" cy="257.5" r="2.5" fill="#c99a2e"/>
-<circle cx="98.9" cy="291.5" r="2.5" fill="#c99a2e"/>
-<circle cx="164.1" cy="301.6" r="2.5" fill="#c99a2e"/>
-<circle cx="294.4" cy="309.9" r="2.5" fill="#c99a2e"/>
-<circle cx="490.0" cy="314.4" r="2.5" fill="#c99a2e"/>
 <polyline points="50.0,257.5 98.9,300.3 164.1,305.1 294.4,310.4 490.0,312.3" fill="none" stroke="#d07fb0" stroke-width="1.6"/>
 <circle cx="50.0" cy="257.5" r="2.5" fill="#d07fb0"/>
 <circle cx="98.9" cy="300.3" r="2.5" fill="#d07fb0"/>
@@ -94,11 +88,10 @@
 <text x="498" y="293.6" fill="#7a5cad" style="fill:#7a5cad">C# 0.6x</text>
 <text x="498" y="306.6" fill="#6aa6c0" style="fill:#6aa6c0">Go 0.4x</text>
 <text x="498" y="319.6" fill="#d07fb0" style="fill:#d07fb0">Kotlin 0.2x</text>
-<text x="498" y="332.6" fill="#c99a2e" style="fill:#c99a2e">Java 0.2x</text>
-<text x="498" y="345.6" fill="#5f9e8f" style="fill:#5f9e8f">C++ 0.1x</text>
-<text x="498" y="358.6" fill="#ffc078" style="fill:#ffc078">Fledge fast 0.1x</text>
-<text x="498" y="371.6" fill="#f76707" style="fill:#f76707">Fledge release 0.0x</text>
-<text x="498" y="384.6" fill="#8aa54a" style="fill:#8aa54a">Zig 0.0x</text>
-<text x="498" y="397.6" fill="#6c86c4" style="fill:#6c86c4">C 0.0x</text>
+<text x="498" y="332.6" fill="#5f9e8f" style="fill:#5f9e8f">C++ 0.1x</text>
+<text x="498" y="345.6" fill="#ffc078" style="fill:#ffc078">Fledge fast 0.1x</text>
+<text x="498" y="358.6" fill="#f76707" style="fill:#f76707">Fledge release 0.0x</text>
+<text x="498" y="371.6" fill="#8aa54a" style="fill:#8aa54a">Zig 0.0x</text>
+<text x="498" y="384.6" fill="#6c86c4" style="fill:#6c86c4">C 0.0x</text>
 <text x="50" y="378" font-size="10">Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18, load 13-18, best of 3</text>
 </svg>

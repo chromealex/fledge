@@ -59,12 +59,6 @@
 <circle cx="164.1" cy="148.4" r="2.5" fill="#6aa6c0"/>
 <circle cx="294.4" cy="171.7" r="2.5" fill="#6aa6c0"/>
 <circle cx="490.0" cy="211.9" r="2.5" fill="#6aa6c0"/>
-<polyline points="50.0,258.1 98.9,143.2 164.1,81.5 294.4,57.2 490.0,102.7" fill="none" stroke="#c99a2e" stroke-width="1.6"/>
-<circle cx="50.0" cy="258.1" r="2.5" fill="#c99a2e"/>
-<circle cx="98.9" cy="143.2" r="2.5" fill="#c99a2e"/>
-<circle cx="164.1" cy="81.5" r="2.5" fill="#c99a2e"/>
-<circle cx="294.4" cy="57.2" r="2.5" fill="#c99a2e"/>
-<circle cx="490.0" cy="102.7" r="2.5" fill="#c99a2e"/>
 <polyline points="50.0,258.1 98.9,138.1 164.1,88.1 294.4,90.1 490.0,143.5" fill="none" stroke="#d07fb0" stroke-width="1.6"/>
 <circle cx="50.0" cy="258.1" r="2.5" fill="#d07fb0"/>
 <circle cx="98.9" cy="138.1" r="2.5" fill="#d07fb0"/>
@@ -90,7 +84,6 @@
 <circle cx="294.4" cy="109.9" r="2.5" fill="#8aa54a"/>
 <circle cx="490.0" cy="144.0" r="2.5" fill="#8aa54a"/>
 <text x="498" y="68.5" fill="#c4473a" style="fill:#c4473a">Swift 3.7x</text>
-<text x="498" y="106.7" fill="#c99a2e" style="fill:#c99a2e">Java 3.2x</text>
 <text x="498" y="140.7" fill="#ffc078" style="fill:#ffc078">Fledge fast 2.7x</text>
 <text x="498" y="153.7" fill="#d07fb0" style="fill:#d07fb0">Kotlin 2.6x</text>
 <text x="498" y="166.7" fill="#8aa54a" style="fill:#8aa54a">Zig 2.6x</text>
