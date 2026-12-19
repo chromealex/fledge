@@ -1,9 +1,10 @@
 # Embedding Fledge in C
 
 libfledge runs Fledge code inside another program. The header is `include/fledge.h`.
-`cargo build --release` makes `target/release/libfledge.a` (and a shared library next to it).
-Link the static library with `-lm`; on Linux also with `-lpthread -ldl`.
-`examples/embed/host.c` is a full example, and `bash examples/embed/build.sh` builds it.
+A release has it ready in `fledge-embed-TARGET.tar.gz` (Windows: `.zip`): `libfledge.a`, `fledge.h`, the full example
+`host.c`, and `EMBED.txt` with the command that builds it on that system, system libraries included.
+From a checkout, `cargo build --release` makes `target/release/libfledge.a` (and a shared library next to it), and
+`bash examples/embed/build.sh` builds `examples/embed/host.c`.
 
 ## Compile and call
 
