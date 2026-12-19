@@ -5,7 +5,7 @@ Compiled: Fledge (stb_image, its own resize and PNG encoder), C (stb_image and s
 PHP (GD); Node.js, Lua and Ruby have no image library of their own. Pixels are RGBA, in GD truecolor.
 
 gen.fdg writes the inputs. Workloads: `png-read`, `jpeg-read`, and three that read the JPEG first: `resize` (to
-1000 x 750 and 2000 x 1500, triangle filter), `png-write` and `jpeg-write` (quality 90, to memory).
+1000 x 750 and 2000 x 1500, triangle filter), `png-write` and `jpeg-write` (quality 91, 4:4:4, to memory).
 """
 import os, shutil, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
