@@ -33,6 +33,35 @@ def blocks(lines):
     return out
 
 
+def endless(lines, a, b, gone=True):
+    """Whether a program may run on without end once lines a to b are gone (or changed): they change what the condition of
+    a `while` around them looks at, leave such a loop, or end a function that calls itself. Such a program fills the
+    memory of the Mac until its time is over. Functions that call each other in a ring are not seen."""
+    ind = lambda l: len(l) - len(l.lstrip("\t"))
+    part = "\n".join(lines[a:b])
+    top = ind(lines[a])
+    for i in range(a if gone else a + 1, 0, -1):
+        l = lines[i - 1]
+        if not l.strip() or ind(l) >= top and i - 1 != a:
+            continue
+        top = min(top, ind(l))
+        s = l.strip()
+        if m := re.match(r"while (.*)\{", s):
+            names = set(re.findall(r"[A-Za-z_]\w*", m[1])) - {"true", "false", "len"}
+            if i - 1 == a or re.search(r"\b(break|return|fail|exit)\b", part) or any(re.search(rf"\b{n}\b[\w.\[\]]*\s*(\+\+|--|[-+*/%&|^<>]*=(?!=))|\({n}\b|\b{n}\.\w+\(", part) for n in names):
+                return True
+        if (m := re.match(r"for .* in (\w+) \{", s)) and re.search(rf"\b(push|insert)\({m[1]}\b|\b{m[1]} \+=", "\n".join(lines[i - 1:b])):
+            return True  # goes over an array that it makes longer
+        if m := re.match(r"(?:@\w+ )*fn (\w+)", s):
+            j = next((j for j in range(i, len(lines)) if lines[j].startswith(l[:ind(l)] + "}")), len(lines))
+            body = "\n".join([s.split("{", 1)[-1]] + lines[i:j])
+            if re.search(rf"\b{m[1]}\(", body) and (re.search(r"\b(return|if|match)\b", part) or not gone and re.search(rf"\b{m[1]}\(", part)):
+                return True
+            if ind(l) == 0:
+                break
+    return False
+
+
 def keeps(src, runner, modes, want):
     """Whether src still fails the same way: the same modes differ, with the same signature."""
     from run import differs, signature
@@ -100,7 +129,7 @@ def reduce(src, runner, modes, budget=1500, sig=None, seconds=None):
                 break
             if b > len(lines):
                 continue
-            if lines[a].startswith("fn main()"):
+            if lines[a].startswith("fn main()") or endless(lines, a, b):
                 continue
             new = lines[:a] + lines[b:]
             tries += 1
@@ -112,7 +141,7 @@ def reduce(src, runner, modes, budget=1500, sig=None, seconds=None):
     i = len(lines) - 1
     while i >= 0 and tries < budget and clock.active() < end:
         s = lines[i].strip()
-        if s and not s.startswith("}") and not s.endswith("{") and not s.startswith("fn main"):
+        if s and not s.startswith("}") and not s.endswith("{") and not s.startswith("fn main") and not endless(lines, i, i + 1):
             new = lines[:i] + lines[i + 1:]
             tries += 1
             if keeps("\n".join(new), runner, modes, want):
@@ -121,7 +150,7 @@ def reduce(src, runner, modes, budget=1500, sig=None, seconds=None):
     # then expressions: (a op b) to a or b
     i = 0
     while i < len(lines) and tries < budget and clock.active() < end:
-        for alt in simpler(lines[i])[:40]:
+        for alt in [] if endless(lines, i, i + 1, False) else simpler(lines[i])[:40]:
             if tries >= budget or clock.active() >= end:
                 break
             new = lines[:i] + [alt] + lines[i + 1:]
