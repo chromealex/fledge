@@ -84,7 +84,20 @@ printf 'allow ffi\nextern fn strlen(s: str) -> long\nfn main() {\n\tprint(strlen
 want_codes "ffi declared" ok ffi.fdg
 "$fledge" run ffi.fdg --allow none | grep -q true || fail "arguments after the file are the program's"
 
-[ -n "$win" ] && { echo "SKIP run-time checks: links and the servers below are POSIX-only here"; exit $bad; }
+lib=$(dirname "$fledge")/libfledge.a
+# Windows: native programs and Git Bash name a folder the same way (C:/...), so that no argument is translated
+[ -n "$win" ] && { dir=$(cygpath -m "$dir"); here=$(cygpath -m "$here"); lib=$(cygpath -m "$lib"); export MSYS2_ARG_CONV_EXCL='*'; }
+# link TARGET NAME: a symbolic link. Windows makes them for administrators or in developer mode only; tests/permissions_paths.sh
+# tries junctions, which every user can make. Without links `links` is empty.
+links=1
+link() {
+    rm -f "$2"
+    if [ -z "$win" ]; then ln -s "$1" "$2"; return; fi
+    local kind=; [ -d "$(dirname "$2")/$1" ] && kind=/D
+    cmd /d /c mklink $kind "${2//\//\\}" "${1//\//\\}" > /dev/null 2>&1
+}
+# out FILE: without the \r of Windows
+out() { tr -d '\r' < "$1" > "$1.lf"; mv "$1.lf" "$1"; }
 
 # ---- run time, in all four modes ----
 # modes FILE [--allow LIST] -- ARGS: output and exit code of each mode in o.MODE
@@ -97,6 +110,7 @@ modes() {
     "$fledge" run --interpret "${allow[@]}" "$f" "$@" > o.interpret 2>&1; echo $? >> o.interpret
     "$fledge" build "${allow[@]}" "$f" -o bin_fast > /dev/null && ./bin_fast "$@" > o.build 2>&1; echo $? >> o.build
     "$fledge" build --release "${allow[@]}" "$f" -o bin_release > /dev/null && ./bin_release "$@" > o.release 2>&1; echo $? >> o.release
+    for m in run interpret build release; do out o.$m; done
 }
 # expect NAME PATTERN: every mode printed a line matching PATTERN (a grep -E pattern; the exit code is the last line)
 expect() {
@@ -109,9 +123,8 @@ mkdir -p data other
 echo inside > data/a.txt
 echo secret > secret.txt
 echo other > other/o.txt
-ln -s ../secret.txt data/link
-ln -s ../other data/ldir
-ln -s ../escaped.txt data/dangle
+link ../secret.txt data/link && link ../other data/ldir && link ../escaped.txt data/dangle ||
+    { [ -n "$win" ] && links= && echo "SKIP permissions through symbolic links: this user may not make them"; }
 
 cat > read.fdg <<'EOF'
 allow read:./data
@@ -123,8 +136,8 @@ modes read.fdg -- data/a.txt; expect "read inside" '^inside$'
 modes read.fdg -- secret.txt; expect "read outside" "$denied"
 modes read.fdg -- data/../secret.txt; expect "read with .." "$denied"
 modes read.fdg -- "$dir/secret.txt"; expect "read by absolute path" "$denied"
-modes read.fdg -- data/link; expect "read through a link to a file outside" "$denied"
-modes read.fdg -- data/ldir/o.txt; expect "read through a link to a folder outside" "$denied"
+[ -n "$links" ] && { modes read.fdg -- data/link; expect "read through a link to a file outside" "$denied"; }
+[ -n "$links" ] && { modes read.fdg -- data/ldir/o.txt; expect "read through a link to a folder outside" "$denied"; }
 modes read.fdg --allow read:./other -- other/o.txt; expect "--allow adds" '^other$'
 modes read.fdg --allow all -- secret.txt; expect "--allow all" '^secret$'
 
@@ -138,7 +151,7 @@ EOF
 modes write.fdg -- data/new.txt; expect "write inside" '^wrote$'
 modes write.fdg -- out.txt; expect "write outside" "$denied"
 modes write.fdg -- data/../out.txt; expect "write with .." "$denied"
-modes write.fdg -- data/dangle; expect "write through a link that leads nowhere" "$denied"
+[ -n "$links" ] && { modes write.fdg -- data/dangle; expect "write through a link that leads nowhere" "$denied"; }
 [ -e escaped.txt ] && fail "a link that leads nowhere made a file outside"
 modes write.fdg -- data/nothere/../../out.txt; expect "write with .. below a missing folder" "$denied"
 [ -e out.txt ] && fail "a write outside happened"
@@ -167,13 +180,15 @@ modes fsops.fdg -- copy secret.txt data/c.txt; expect "copy from outside" "$deni
 modes fsops.fdg -- list .; expect "list outside" "$denied"
 modes fsops.fdg -- list data; expect "list inside" '^done$'
 modes fsops.fdg -- temp; expect "temporary file outside" "$denied"
-ln -s data/a.txt inlink
+if [ -n "$links" ]; then
+link data/a.txt inlink
 modes fsops.fdg -- remove inlink; expect "remove a link outside that leads inside" "$denied"
 [ -L inlink ] || fail "a link outside was removed"
-for m in 1 2 3 4; do ln -sf ../secret.txt data/out$m; done
-"$fledge" run fsops.fdg remove data/out1 > o 2>&1; grep -q '^done$' o || fail "remove a link inside that leads outside: $(cat o)"
+for m in 1 2 3 4; do link ../secret.txt data/out$m; done
+"$fledge" run fsops.fdg remove data/out1 > o 2>&1; out o; grep -q '^done$' o || fail "remove a link inside that leads outside: $(cat o)"
 [ -e data/out1 ] && fail "the link inside was not removed"
 [ -e secret.txt ] || fail "removing a link removed what it led to"
+fi
 
 cat > env.fdg <<'EOF'
 use process
@@ -269,11 +284,11 @@ fn main() {
 }
 EOF
 for m in "" --release; do
-    rm -f o srv
-    "$fledge" build $m serve.fdg -o srv > o && ./srv > o 2>&1
+    rm -f o srv srv.exe
+    "$fledge" build $m serve.fdg -o srv > o && ./srv > o 2>&1; out o
     grep -q "$denied" o || fail "serve without net:*: $(cat o)"
-    rm -f o srv
-    "$fledge" build $m serve.fdg --allow 'net:*:0' -o srv > o && ./srv > o 2>&1
+    rm -f o srv srv.exe
+    "$fledge" build $m serve.fdg --allow 'net:*:0' -o srv > o && ./srv > o 2>&1; out o
     grep -q '^started$' o || fail "serve with net:*:0: $(cat o)"
 done
 kill $pid 2>/dev/null; wait $pid 2>/dev/null; pid=
@@ -299,11 +314,11 @@ want_codes "llm needs llm, not only net" FDG0018 ask2.fdg
 kill $pid 2>/dev/null; wait $pid 2>/dev/null; pid=
 
 # embedding: nothing is allowed until the host grants it
-lib=$(dirname "$fledge")/libfledge.a
 [ -f "$lib" ] || echo "SKIP permissions of embedded programs: no $lib"
 if [ -f "$lib" ]; then
     libs="-lm"
     [ "$(uname)" = Linux ] && libs="$libs -lpthread -ldl"
+    [ -n "$win" ] && libs="$libs -lws2_32 -luserenv -lntdll -lbcrypt -lsynchronization -ladvapi32 -lshell32" # what Rust's std needs
     cat > host.c <<'EOF'
 #include <stdio.h>
 #include "fledge.h"
@@ -333,7 +348,7 @@ int main(void) {
 }
 EOF
     cc -I"$here/../include" host.c "$lib" $libs -o host 2> log || fail "build the host: $(head -5 log)"
-    ./host > o 2>&1
+    ./host > o 2>&1; out o
     grep -q '^default: .*FDG0018' o || fail "embedded programs get nothing by default: $(cat o)"
     grep -q '^inside: 0 inside$' o || fail "embedded, granted: $(cat o)"
     grep -q '^outside: 101 .*FDG1027' o || fail "embedded, outside the grant: $(cat o)"
