@@ -5332,7 +5332,8 @@ static void tn_dl_found(tn_waiter *self) {
     if (!victim) return; // a task ended and nobody can be told
     int other = !self || victim->mu != self->mu;
     if (other) pthread_mutex_lock(victim->mu);
-    victim->dead = victim->woken = 1;
+    victim->dead = 1;
+    __atomic_store_n(&victim->woken, 1, __ATOMIC_RELAXED);
     __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
     pthread_cond_signal(&victim->cv);
     if (other) pthread_mutex_unlock(victim->mu);
@@ -5366,7 +5367,7 @@ static void tn_wake(tn_waiter **l, int all) {
     while (*l) {
         tn_waiter *w = *l;
         *l = w->next;
-        w->woken = 1;
+        __atomic_store_n(&w->woken, 1, __ATOMIC_RELAXED); // tn_tasks_over looks at it
         __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
         pthread_cond_signal(&w->cv);
         if (!all) break;
@@ -5981,6 +5982,24 @@ static void tn_join_all(int64_t line) {
     }
     pthread_mutex_unlock(&tn_tk_mu);
     if (bad) tn_task_error(bad);
+}
+
+// After an error that ended a test or the initial values of a library: waits until its tasks are over, so that what
+// they read can be set again or freed. Nothing is reported; the error comes first. A task that sleeps is over when all
+// that are left sleep: nobody can wake them. 0 when a task still runs after 10 seconds.
+TN int tn_tasks_over(void) {
+    for (int64_t until = tn_now() + 10000000000LL;; sched_yield()) {
+        int runs = 0, asleep = 0;
+        pthread_mutex_lock(&tn_tk_mu);
+        for (tn_task *t = tn_tasks; t; t = t->all) runs += !t->state;
+        pthread_mutex_lock(&tn_dl_mu);
+        for (tn_waiter *w = tn_sleepers; w; w = w->all) asleep += w->role == 1 && !__atomic_load_n(&w->woken, __ATOMIC_RELAXED);
+        pthread_mutex_unlock(&tn_dl_mu);
+        int over = runs <= asleep;
+        if (over) for (tn_task *t = tn_tasks; t; t = t->all) t->told = 1;
+        pthread_mutex_unlock(&tn_tk_mu);
+        if (over || tn_now() > until) return over;
+    }
 }
 
 // Channels: a bounded queue for any number of threads (D. Vyukov's), each value with the arena of its copy (none for
@@ -7145,6 +7164,7 @@ TN_VAR void (*tn_lib_handler)(void *, const char *);
 TN_VAR void *tn_lib_handler_ctx;
 TN_VAR const char *tn_lib_files;
 TN_VAR const char *tn_lib_caps;        // the program's `allow` lines (spec/permissions.md), or null
+TN_VAR void (*tn_lib_globals)(void);  // sets the `let` globals of the library (src/export.rs), or null
 TN void tn_lib_init(void) {
     int z = 0;
     if (__atomic_load_n(&tn_lib_state, __ATOMIC_ACQUIRE) == 2) return;
@@ -7155,6 +7175,41 @@ TN void tn_lib_init(void) {
         __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED); // host threads may print at the same time
         __atomic_store_n(&tn_lib_state, 2, __ATOMIC_RELEASE);
     } else while (__atomic_load_n(&tn_lib_state, __ATOMIC_ACQUIRE) != 2) sched_yield();
+}
+// The `let` globals of a library, which it only reads (check/global.rs, constant), are set by the first call that
+// needs them, inside its error guard: an error in an initial value is that call's error, and the next call tries
+// again. Their values go into chunks of their own, which no arena of a thread lists, so they stay until the
+// process ends. An initial value that reaches the library again through C would wait for itself: an error.
+TN_VAR int tn_lib_gstate; // 0 not set, 1 being set, 2 set
+TN_VAR __thread int tn_lib_gmine;
+#define TN_LIB_LOOP "{\"code\":\"FDG1020\",\"message\":\"deadlock: the initial value of a global of the library calls the library again\"}"
+static void tn_lib_gset(void *x) { (void)x; tn_lib_globals(); }
+TN void tn_lib_globals_ready(void) {
+    if (!tn_lib_globals || __atomic_load_n(&tn_lib_gstate, __ATOMIC_ACQUIRE) == 2) return;
+    if (tn_lib_gmine) { memcpy(tn_err, TN_LIB_LOOP, sizeof TN_LIB_LOOP); tn_raise(); }
+    for (;;) {
+        int z = 0;
+        if (__atomic_compare_exchange_n(&tn_lib_gstate, &z, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) break;
+        if (z == 2) return;
+        sched_yield(); // another thread sets them; if it fails, this one tries
+    }
+    tn_arena own, mine = {0};
+    tn_arena_get(&own);
+    tn_arena_set(&mine);
+    int held = tn_held_n;
+    tn_lib_gmine = 1;
+    const char *err = tn_guarded(tn_lib_gset, 0);
+    tn_lib_gmine = 0;
+    tn_arena_get(&mine);
+    tn_arena_set(&own);
+    if (err) {
+        // tasks of an initial value may still read the globals set before it, and the next call sets them again
+        tn_unlock_to(held);
+        if (tn_tasks_over()) tn_arena_free(&mine);
+        __atomic_store_n(&tn_lib_gstate, 0, __ATOMIC_RELEASE);
+        tn_raise_placed();
+    }
+    __atomic_store_n(&tn_lib_gstate, 2, __ATOMIC_RELEASE);
 }
 // A call from the host, or (top = 0) of a function value that C got: that one frees nothing, as the function value
 // itself is memory of an earlier call.

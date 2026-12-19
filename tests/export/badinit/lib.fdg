@@ -1,0 +1,16 @@
+// A global whose initial value stops with an error: each call gives that error to the host, which goes on.
+fn make() -> int {
+	var a: [int] = []
+	for i in 0..3 {
+		if i>5 {
+			push(a, i)
+		}
+	}
+	return a[1]
+}
+
+let BAD = make()
+
+@export fn get() -> int {
+	return BAD
+}
