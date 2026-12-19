@@ -6,7 +6,7 @@
    "id": "compilers",
    "name": "Compilers",
    "baseline": "fledge",
-   "old": "* pipe was measured before batch 3, the changes of 19 December to Fledge; it is being measured again.",
+   "old": "* pipe was measured before the latest changes to channels; it is being measured again.",
    "languages": [
     {"id": "fledge", "name": "Fledge", "mode": "fledge build --release", "usual": true, "readme": true},
     {"id": "c", "name": "C", "mode": "-O3, the faster of clang and gcc", "usual": true, "readme": true},
@@ -277,6 +277,60 @@
      },
      "notes": ["Without comments and blank lines."],
      "source": ["bench/tokens.json"]
+    },
+    "compile": {
+     "title": "time to build one program",
+     "axis": "time of one call of the compiler",
+     "unit": "ms",
+     "scale": "log",
+     "better": "lower",
+     "tests": ["check", "debug", "optimised", "changed"],
+     "series": {
+      "fledge": [10.6, 63.3, 418.0, 398.0],
+      "c": [56.8, 122.0, 200.0, 123.0],
+      "cpp": [368.0, 591.0, 1010.0, 608.0],
+      "rust": [120.0, 287.0, 686.0, 204.0],
+      "zig": [285.0, 4330.0, 19400.0, 11500.0],
+      "go": [117.0, 371.0, 527.0, 390.0],
+      "swift": [782.0, 1580.0, 9820.0, 5160.0],
+      "csharp": [751.0, 682.0, 965.0, 832.0],
+      "java": [674.0, 727.0, 1640.0, 1170.0],
+      "kotlin": [null, 7850.0, 12500.0, 4980.0]
+     },
+     "average": {
+      "fledge": {"ratio": 1.0, "tests": 4},
+      "c": {"ratio": 1.112, "tests": 4},
+      "cpp": {"ratio": 5.881, "tests": 4},
+      "rust": {"ratio": 2.563, "tests": 4},
+      "zig": {"ratio": 39.629, "tests": 4},
+      "go": {"ratio": 3.005, "tests": 4},
+      "swift": {"ratio": 27.366, "tests": 4},
+      "csharp": {"ratio": 7.791, "tests": 4},
+      "java": {"ratio": 9.58, "tests": 4},
+      "kotlin": {"ratio": 35.935, "tests": 3}
+     },
+     "notes": ["One program of about 3,000 lines, written in every language; the programs of the other charts are still to be measured. The average is over the kinds of build.", "Others are faster at an optimised build: Fledge takes 418 ms, C 200.", "Others are faster at an optimised build after a change in one file: Fledge takes 398 ms, C 123 and Rust 204."],
+     "source": ["bench/README.md"],
+     "languages": [
+      {"id": "fledge", "name": "Fledge", "mode": "fledge build --release", "usual": true, "readme": true},
+      {"id": "c", "name": "C", "mode": "-O3, the faster of clang and gcc", "usual": true, "readme": true},
+      {"id": "cpp", "name": "C++", "mode": "clang++ -O3", "usual": true, "readme": true},
+      {"id": "rust", "name": "Rust", "mode": "rustc -O3", "usual": true, "readme": true},
+      {"id": "zig", "name": "Zig", "mode": "ReleaseSafe, which keeps the checks", "usual": true, "readme": true},
+      {"id": "go", "name": "Go", "mode": "go build", "usual": true, "readme": true},
+      {"id": "swift", "name": "Swift", "mode": "swiftc -O", "usual": true, "readme": true},
+      {"id": "csharp", "name": "C#", "mode": ".NET with its JIT", "usual": true, "readme": true},
+      {"id": "java", "name": "Java", "mode": "OpenJDK", "usual": true, "readme": true},
+      {"id": "kotlin", "name": "Kotlin", "mode": "on the JVM", "usual": true, "readme": true}
+     ],
+     "suites": [
+      {
+       "id": "big",
+       "name": "one program, 3,000 lines",
+       "measured": "M3 Ultra, macOS 15.6, 18 December 2026, load ~23, median of 5",
+       "tests": ["check", "debug", "optimised", "changed"]
+      }
+     ]
     }
    }
   },
@@ -284,7 +338,7 @@
    "id": "interpreters",
    "name": "Interpreters",
    "baseline": "fledge",
-   "old": "* pipe was measured before batch 3, the changes of 19 December to Fledge; it is being measured again.",
+   "old": "* pipe was measured before the latest changes to channels; it is being measured again.",
    "languages": [
     {"id": "fledge", "name": "Fledge run", "mode": "fledge run, compiled in memory", "usual": true, "readme": true},
     {"id": "fledge-interp", "name": "Fledge interp", "mode": "fledge run --interpret", "usual": true, "readme": true},
@@ -457,7 +511,11 @@
   "reduce": {"name": "reduce", "what": "reduce, small shader", "source": "bench/shaders/src/reduce.fdg"},
   "blur": {"name": "blur", "what": "blur, small shader", "source": "bench/shaders/src/blur.fdg"},
   "mandel": {"name": "mandel", "what": "mandel, small shader", "source": "bench/shaders/src/mandel.fdg"},
-  "particles": {"name": "particles", "what": "particles, small shader", "source": "bench/shaders/src/particles.fdg"}
+  "particles": {"name": "particles", "what": "particles, small shader", "source": "bench/shaders/src/particles.fdg"},
+  "check": {"name": "check", "what": "looking for errors only", "source": "bench/big"},
+  "debug": {"name": "debug", "what": "a build without optimisation", "source": "bench/big"},
+  "optimised": {"name": "optimised", "what": "an optimised build", "source": "bench/big"},
+  "changed": {"name": "changed", "what": "an optimised build after a change in one file", "source": "bench/big"}
  },
  "left_out": [
   {"what": "bench/modules", "why": "most languages use a library there, often written in C, and few tests have every language"},

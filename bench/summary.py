@@ -86,7 +86,7 @@ PROGRAMS = ["fib", "sieve", "matmul", "nbody", "collatz", "words", "trees", "sor
 PARALLEL = ["psum", "pmap", "pipe", "ptree", "psort", "wcount", "utree"]
 # tests whose numbers of Fledge are older than a change that matters to them: (date of the change, the note under the
 # charts), which goes away once the test is measured after that date
-OLD = {"pipe": ("2026-12-19 13:00", "* pipe was measured before batch 3, the changes of 19 December to Fledge; it is being measured again.")}
+OLD = {"pipe": ("2026-12-19 13:00", "* pipe was measured before the latest changes to channels; it is being measured again.")}
 # the languages of bench/compile.py
 COMPILE = ["fledge", "c", "cpp", "rust", "zig", "go", "swift", "csharp", "java", "kotlin", "zig-fast", "csharp-aot"]
 # bench/parallel builds its Zig programs with ReleaseFast
@@ -285,6 +285,34 @@ def compile_metrics(cpu):
     return out
 
 
+BUILDS = [("check", "check only", "looking for errors only"), ("debug", "debug build", "a build without optimisation"),
+          ("optimised", "optimised build", "an optimised build"),
+          ("changed", "optimised build after a change in one file", "an optimised build after a change in one file")]
+
+
+def big_build():
+    """build times of one program, bench/big, from the two tables of bench/README.md, with its kinds of build as tests:
+    what README.md shows until bench/compile.json has all programs"""
+    text = open(os.path.join(HERE, "README.md"), encoding="utf-8").read()
+    rows = {}
+    for chart in "langs-build-time-m3", "build-time-m3":
+        cols, table = table_after(text, chart)
+        for r in table:
+            rows.setdefault(r[0], {}).update(zip(cols, map(number, r[1:])))
+    langs = [l for l in COMPILERS if l[5]]
+    tests = [b[0] for b in BUILDS]
+    vals = {l[0]: {t: rows[row].get(l[1]) for t, row, _ in BUILDS} for l in langs}
+    f = vals["fledge"]
+    quick = {t: sorted((vals[l[0]][t], l[1]) for l in langs if vals[l[0]][t] and vals[l[0]][t] < f[t] and not ties(vals[l[0]][t], f[t], TOL, False)) for t in tests}
+    notes = ["One program of about 3,000 lines, written in every language; the programs of the other charts are still to be measured. The average is over the kinds of build."]
+    notes += [f"Others are faster at {what}: Fledge takes {f[t]:.0f} ms, {names(f'{n} {v:.0f}' for v, n in quick[t])}." for t, _, what in BUILDS if quick[t]]
+    m = metric(langs, vals, tests, "ms", "time to build one program", "time of one call of the compiler", ["bench/README.md"], notes)
+    m["languages"] = [{"id": l[0], "name": l[1], "mode": l[4], "usual": l[5], "readme": True} for l in langs]
+    cap = re.search(r'caption="([^"]*)"', text[text.index("<!-- chart: build-time-m3 "):]).group(1)
+    m["suites"] = [{"id": "big", "name": "one program, 3,000 lines", "measured": cap, "tests": tests}]
+    return m, {t: {"name": t, "what": what, "source": "bench/big"} for t, _, what in BUILDS}
+
+
 def same_tests(m, langs, show, what):
     """a sentence for the modes whose average stands beside their usual mode's, but over fewer tests; "" without any"""
     parts = {}
@@ -321,10 +349,13 @@ def build():
         compilers["metrics"][name] = m
     if built:
         interpreters["no_compile"] = "These programs run from source, so checking and compiling are part of the run time, and hello shows the start."
+    t4 = {}
+    if not built:
+        compilers["metrics"]["compile"], t4 = big_build()
     for m in (g, g2):
         for l in m["languages"]:
             l["readme"] = l["usual"]
-    return {"format": 1, "tolerance": TOL, "groups": [compilers, interpreters], "tests": {**t1, **t2, **t3},
+    return {"format": 1, "tolerance": TOL, "groups": [compilers, interpreters], "tests": {**t1, **t2, **t3, **t4},
             "left_out": LEFT_OUT if len(g["suites"]) > 1 else [REAL if "shaders/real" in l["what"] else l for l in LEFT_OUT]}
 
 
@@ -667,12 +698,20 @@ def standing(g, name, best, unit, better_word):
         text = f"Fledge {best} {over}" + (f", level with {names(level)}" if level else "")
         text += f"; next is {worse[0]} with {ratio_of[worse[0]]:.2f} times {unit}." if worse else "."
     if lost:
-        text += f" Another language is {better_word} in {len(lost)} of them: {', '.join(lost)}."
+        text += f" Another language is {better_word} in {len(lost)} of them."
     return text
 
 
-def lower(text):
-    return text if text.startswith("Fledge") else text[0].lower() + text[1:]
+def interpreted(g):
+    """how fledge run --interpret stands against Bun and LuaJIT, on the programs both have"""
+    s = g["metrics"]["cpu"]["series"]
+    out = []
+    for lang, name in ("bun", "Bun"), ("luajit", "LuaJIT"):
+        both = [(x, y) for x, y in zip(s["fledge-interp"], s[lang]) if x and y]
+        a, b = (average([p[i] for p in both], [f for f, v, w in zip(s["fledge"], s["fledge-interp"], s[lang]) if v and w])["ratio"] for i in (0, 1))
+        how = "level with" if ties(a, b, TOL, False) else "ahead of" if a < b else "behind"
+        out.append(f"{how} {name} ({a:.2f} against {b:.2f} over {len(both)})")
+    return f"That is `fledge run`, which compiles in memory; `fledge run --interpret` is {' and '.join(out)}."
 
 
 def numbers(data):
@@ -693,13 +732,19 @@ def numbers(data):
     avg = src("bench/summary.json")
     change = "optimised build after a change in one file"
     ms = lambda row, lang: f"{number(built[row][lang]):.0f}"
+    cols, rows = table_after(open(os.path.join(HERE, "jobs", "README.md"), encoding="utf-8").read(), "jobs-run-time")
+    ecs = dict(zip(cols, next(r for r in rows if r[0] == "ecs")[1:]))
+    sec = lambda col, digits=1: f"{number(ecs[col]):.{digits}f}"
     out = [
         f"- **Run time, compiled.** {standing(c, 'cpu', 'is the fastest', 'its time', 'faster')} ({avg})",
-        f"- **Run time, run from source.** {standing(i, 'cpu', 'is the fastest', 'its time', 'faster')} ({avg})",
+        f"- **Run time, run from source.** {standing(i, 'cpu', 'is the fastest', 'its time', 'faster')} {interpreted(i)} ({avg})",
         f"- **Tokens**, which an agent reads and writes. {standing(c, 'tokens', 'has the shortest source', 'its tokens', 'shorter')}"
         + (f" Over the ten single programs alone, {names(level)} {'is' if len(level) == 1 else 'are'} level with Fledge or shorter." if level else "")
-        + f" Against languages that run from source: {lower(standing(i, 'tokens', 'has the shortest source', 'its tokens', 'shorter'))} ({avg})",
+        + f" ({avg})",
+        f"- **Tokens, against languages that run from source.** {standing(i, 'tokens', 'has the shortest source', 'its tokens', 'shorter')} ({avg})",
         f"- **Memory.** {standing(c, 'memory', 'needs the least memory', 'its memory', 'better')} ({avg})",
+        f"- **Parallel ECS.** 64 systems over 100,000 entities on an M3 Ultra: {sec('fledge --release', 2)} s on 28 cores, {sec('fledge --release, 1 thread')} s on one thread."
+        f" On 28 cores Rust with rayon takes {sec('rust rayon')} s, C++ with a task graph written by hand {sec('c++ threads', 2)} s. ({src('bench/jobs/README.md')})",
         f"- **Checking.** `fledge check` takes {f['Fledge'] * 1000:.0f} ms for a program of about 750 lines, `cargo check` {f['Rust'] * 1000:.0f} ms for the"
         f" same program in Rust ({src('bench/flagship/README.md')}). A generated program of a million lines takes {million} s ({src('bench/scale/README.md')}).",
         f"- **Building.** A program of 3,000 lines: debug build {ms('debug build', 'Fledge')} ms, in C {ms('debug build', 'C')}, in Rust {ms('debug build', 'Rust')};"
@@ -709,6 +754,16 @@ def numbers(data):
         f" Fledge compiles one to Metal code in {min(gc):.0f} to {max(gc):.0f} ms. ({src('bench/shaders/README.md')})",
     ]
     return "\n".join(out) + "\n"
+
+
+def goal(data):
+    """how far the goal is, next to it in README.md"""
+    cols, rows = table_after(open(os.path.join(HERE, "README.md"), encoding="utf-8").read(), "build-time-m3")
+    b = dict(zip(cols, next(r for r in rows if r[0] == "optimised build")[1:]))
+    a = data["groups"][0]["metrics"]["cpu"]["average"]
+    return (f"Today{', in preliminary numbers' if not final() else ''}: on average C++ takes {a['cpp']['ratio']:.2f} times Fledge's run time, C {a['c']['ratio']:.2f}, Rust {a['rust']['ratio']:.2f} and"
+            f" Go {a['go']['ratio']:.2f}. Compiling is not there yet: an optimised build of 3,000 lines takes {number(b['Fledge']):.0f} ms, in C {number(b['C']):.0f} ms and in Rust {number(b['Rust']):.0f} ms."
+            " More in [Benchmarks](#benchmarks).\n")
 
 
 def when():
@@ -736,7 +791,8 @@ def main_readme(data):
     path = os.path.join(ROOT, "README.md")
     with open(path, encoding="utf-8") as f:
         text = between(f.read(), "summary", "\n" + when() + "\n\n" + "\n".join(out) + "\n")
-    write(path, between(text, "numbers", "\n" + numbers(data) + "\n"))
+    text = between(text, "numbers", "\n" + numbers(data) + "\n")
+    write(path, between(text, "goal", goal(data)))
 
 
 def main():
@@ -745,7 +801,7 @@ def main():
     write(os.path.join(HERE, "summary.json"), dump(data) + "\n")
     draw(data)
     bench_readme(data)
-    if "compile" in data["groups"][0]["metrics"]:
+    if "compile_debug" in data["groups"][0]["metrics"]:
         compile_table()
     charts.charts_in(os.path.join(HERE, "README.md"))
     main_readme(data)
