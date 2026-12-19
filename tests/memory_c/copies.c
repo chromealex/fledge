@@ -31,7 +31,6 @@ static void some_free(void *p) { free(more(p, -1)); }
 #undef calloc
 #undef free
 
-static int waiting(void) { return chan->tail / 2 > chan->head; } // values in the channel: the tail counts in twos
 static tn_str *text(const char *s) {
     size_t n = strlen(s);
     tn_str *t = (malloc)(sizeof *t + n + 8);
@@ -42,6 +41,7 @@ static tn_str *text(const char *s) {
 static tn_str *nested, *closure; // an array of such arrays; a function value that holds one
 static tn_arr *value;            // one item of that type
 static tn_chan *chan;
+static int waiting(void) { return chan->tail / 2 > chan->head; } // values in the channel: the tail counts in twos
 static tn_mx *mx;
 static tn_str *big;             // more than TN_SMALL
 static void run_send(void *cl) { (void)cl; tn_send(chan, value, nested, 1, 0); }
