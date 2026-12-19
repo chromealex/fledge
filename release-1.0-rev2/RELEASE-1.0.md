@@ -101,3 +101,13 @@ All original requirements remain in force. The 24-stage roadmap in this director
 - [ ] Release artifacts verified on clean machines, signed/notarized macOS, checksums, docs, compatibility policy, final readiness report and owner approval.
 
 Every stage requires implementation, tests, commit and handoff documenting architecture/API, changed files, results, limitations and next steps. Independent stages may run concurrently. Merge only after green full tests; never force-push main. Experimental features must be explicitly marked. No benchmark-specific shortcuts or weakened checks.
+
+## Added on 19 December (the owner's decisions)
+
+- [ ] Loop regrouping: a general release pass with exact rounding, bit-identical results, checked by differential fuzzing (claude/loop-blocking).
+- [ ] Every hand-written asm function has a plain reference version, and tests compare their results (claude/asm-reference).
+- [ ] Compression and image benchmarks also on files that nobody tuned for, with small inputs and fresh processes (claude/asm-reference).
+- [ ] Compile-time contract checks for simple cases: a certain violation is a compile error, a proven check is removed, everything else stays checked at run time (claude/static-contracts).
+- [ ] Own gzip/deflate decompressor: fuzzed against zlib, measured on ARM (claude/inflate).
+- [ ] Privacy through `internal/` folders; a leading `_` has no meaning (claude/merge-rev2).
+- [ ] PNG writing picks stronger compression for patterned images, if it costs little time (claude/win-media).
