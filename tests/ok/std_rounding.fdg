@@ -1,0 +1,50 @@
+// C code of the standard modules rounds after every operation, as Fledge code does: the runtime library (run, build)
+// and release builds give the same bits, on every machine. tests/run.sh compares what each mode prints.
+use audio
+use encoding
+use image
+
+fn mixed() -> long {
+	let a = audio.noise(0.2, 3)
+	audio.mix(a, audio.noise(0.2, 5), 0.0, 0.3)
+	var h: long = 7
+	for x in a.samples {
+		h = h*1000003+long(encoding.f32_bits(f64(x)))
+	}
+	return h
+}
+
+test "audio.mix multiplies and adds in two roundings" {
+	assert mixed()==4122281451884972690
+}
+
+// resized and encoded pictures
+fn pictures() -> long! {
+	let img = image.new(61, 47, 0x000000FF)
+	var x: long = 5
+	for i in 0..len(img.pixels) {
+		x = x*6364136223846793005+1442695040888963407
+		img.pixels[i] = int(x>>40&255)
+	}
+	var h: long = 1
+	for w in 1..40 {
+		for p in image.resize(img, w, w).pixels {
+			h = h*1000003+p
+		}
+	}
+	for q in [50, 90, 95] {
+		for c in image.encode(img, "jpg", q)? {
+			h = h*1000003+c
+		}
+	}
+	return h
+}
+
+test "pictures encode" {
+	assert pictures()?!=0
+}
+
+fn main() {
+	print(mixed())
+	print(pictures()?)
+}
