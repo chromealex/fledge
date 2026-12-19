@@ -13,17 +13,68 @@
 
 // capabilities (spec/permissions.md): the checks stop the program when something is not allowed
 void tn_cap_path(const char *path, int32_t how);
-// for zip_open and mkdir, which zip.fdg calls directly: may the program read (0) or write (1) path?
+// for zip_open and mkdir: may the program read (0) or write (1) path?
 void fdg_zip_allow(const char *path, int32_t how) { tn_cap_path(path, how); }
+#ifdef _WIN32
+static wchar_t *zp_wide(const char *s) { // 0 if s is no UTF-8
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, 0, 0);
+    wchar_t *w = n > 0 ? malloc((size_t)n * sizeof *w) : 0;
+    if (w) MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n);
+    return w;
+}
+#endif
 // whether path is a link; on Windows every reparse point: symbolic links, junctions, mounted volumes, unknown kinds
 _Bool fdg_zip_is_link(const char *path) {
 #ifdef _WIN32
-    DWORD a = GetFileAttributesA(path);
-    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT);
+    wchar_t *w = zp_wide(path);
+    DWORD a = w ? GetFileAttributesW(w) : INVALID_FILE_ATTRIBUTES, e = w ? GetLastError() : ERROR_INVALID_NAME;
+    free(w);
+    if (a != INVALID_FILE_ATTRIBUTES) return (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+    return e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND; // what cannot be looked at may be one
 #else
     struct stat st;
     return lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
 #endif
+}
+// 0 if the folder was made
+int32_t fdg_zip_mkdir(const char *path) {
+#ifdef _WIN32
+    wchar_t *w = zp_wide(path);
+    int32_t r = w && CreateDirectoryW(w, 0) ? 0 : -1;
+    free(w);
+    return r;
+#else
+    return mkdir(path, 0755);
+#endif
+}
+// Windows: a name that no file can have there, or a part that ends in a dot or a space, which Windows drops, or that is
+// the name of a device
+_Bool fdg_zip_odd(const char *name) {
+#ifdef _WIN32
+    static const char *const devices[] = {"con", "prn", "aux", "nul", "conin$", "conout$", "com", "lpt"};
+    for (const char *p = name; *p; p++)
+        if ((unsigned char)*p < 32 || strchr("<>\"|?*", *p)) return 1;
+    for (const char *p = name; *p;) {
+        size_t n = strcspn(p, "/");
+        if (n && (p[n - 1] == ' ' || (p[n - 1] == '.' && n > 1))) return 1; // "." itself is fine
+        size_t stem = 0;
+        while (stem < n && p[stem] != '.') stem++;
+        while (stem && p[stem - 1] == ' ') stem--;
+        for (int i = 0; i < 8; i++) {
+            size_t d = strlen(devices[i]);
+            if (stem >= d && _strnicmp(p, devices[i], d) == 0) {
+                if (i < 6 ? stem == d : stem == d + 1 && p[d] >= '0' && p[d] <= '9') return 1;
+                // COM and LPT with a superscript 1, 2 or 3
+                if (i >= 6 && stem == d + 2 && (unsigned char)p[d] == 0xC2 && strchr("\xB9\xB2\xB3", p[d + 1])) return 1;
+            }
+        }
+        p += n;
+        if (*p) p++;
+    }
+#else
+    (void)name;
+#endif
+    return 0;
 }
 
 // The public layout of zlib's z_stream (zlib.h), the same on every LP64 system.

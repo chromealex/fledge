@@ -3,10 +3,11 @@
 # in; the files behind a link stay. On Windows the links are junctions, and symbolic links where the user may make them
 # (a mounted volume is the same kind of reparse point as a junction). Also: make_dir with whole paths, and zip.extract
 # with links in the target folder and in the archive. Works only in a new temporary folder.
+# With FLEDGE_TEST_ZIP set, a missing libzip is a failure and not a SKIP.
 # Usage: tests/fs_links.sh [path to fledge]
 here=$(cd "$(dirname "$0")" && pwd)
 fledge=${1:-$here/../target/release/fledge}
-win=; case $(uname -s) in MINGW* | MSYS*) win=1; export MSYS2_ARG_CONV_EXCL='*' ;; esac
+win=; case $(uname -s) in MINGW* | MSYS*) win=1; export MSYS2_ARG_CONV_EXCL='*'; PATH=$PATH:/c/msys64/mingw64/bin ;; esac # libzip of MSYS2
 dir=$(mktemp -d) && [ -d "$dir" ] || { echo "FAIL no temporary folder"; exit 1; }
 trap 'rm -rf "$dir"' EXIT
 d=$dir; [ -n "$win" ] && d=$(cygpath -m "$dir")
@@ -37,9 +38,10 @@ fn main() {
 }
 END
 run() { out=$("$fledge" run "$d/t.fdg" "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
-# a link of kind $1 at $3 to the folder $2
+# a link of kind $1 at $3 to the folder $2; kind file: to the file $2
 link() {
     if [ -z "$win" ]; then ln -s "$2" "$3"; return; fi
+    if [ "$1" = file ]; then cmd /d /c mklink "$(cygpath -w "$3")" "$(cygpath -w "$2")" > /dev/null 2>&1; return; fi
     cmd /d /c mklink "$1" "$(cygpath -w "$3")" "$(cygpath -w "$2")" > /dev/null 2>&1
 }
 fresh() { mkdir -p "$dir/keep/sub" "$dir/top/in"; echo x > "$dir/keep/sub/file"; echo y > "$dir/keep/other"; echo z > "$dir/top/in/own"; }
@@ -54,6 +56,13 @@ import stat, sys, zipfile
 d = sys.argv[1]
 with zipfile.ZipFile(d + "/plain.zip", "w") as z:
     z.writestr("link/new", "evil")
+with zipfile.ZipFile(d + "/letters.zip", "w") as z:
+    z.writestr("\u043f\u0430\u043f\u043a\u0430 \u00e9/new", "evil")
+for i, n in enumerate(["x./new", "x /new", "nul", "a/COM1.txt", "con .txt", "a/.. /b", "a?b", "a\x01b"]):
+    with zipfile.ZipFile(d + f"/odd{i}.zip", "w") as z:
+        z.writestr(n, "evil")
+with zipfile.ZipFile(d + "/file.zip", "w") as z:
+    z.writestr("link", "evil")
 with zipfile.ZipFile(d + "/linked.zip", "w") as z:
     i = zipfile.ZipInfo("link")
     i.create_system = 3
@@ -62,6 +71,12 @@ with zipfile.ZipFile(d + "/linked.zip", "w") as z:
     z.writestr("link/new", "evil")
 END
 unzip_() { out=$("$fledge" run "$d/z.fdg" "$d/$1" "$2" 2>&1 | tr -d '\r'); }
+# without links the archive is unpacked: only then do the refusals below mean something
+zip=1; unzip_ plain.zip "$d/free"
+case $out in
+*FDG0009*) zip=; echo "SKIP fs_links: zip.extract, libzip or zlib is missing"; [ -z "$FLEDGE_TEST_ZIP" ] || fail "FLEDGE_TEST_ZIP is set, but: $out" ;;
+*) [ "$out" = 1 ] && [ "$(cat "$dir/free/link/new")" = evil ] || fail "zip.extract into a free folder: $out" ;;
+esac
 
 kinds=/J; [ -n "$win" ] && kinds="/J /D"
 for k in $kinds; do
@@ -90,17 +105,38 @@ for k in $kinds; do
         done
     done
     fresh; link $k "$dir/keep" "$dir/top/link"
-    unzip_ plain.zip "$d/top"
-    case $out in
-    *"goes through the link"*) ;;
-    *FDG0009*) echo "SKIP fs_links: zip.extract, a C library is missing" ;;
-    *) fail "$k zip.extract into a folder with a link: $out" ;;
-    esac
+    if [ -n "$zip" ]; then
+        unzip_ plain.zip "$d/top"; case $out in *"goes through the link"*) ;; *) fail "$k zip.extract into a folder with a link: $out" ;; esac
+    fi
     stays "$k zip.extract into a folder with a link"
     run remove "$d/top" removed "$k at the end"; stays "$k at the end"
 done
-fresh; unzip_ linked.zip "$d/unpacked"; stays "zip.extract of an archive with a link"
-[ ! -L "$dir/unpacked/link" ] || fail "zip.extract made the link of the archive"
+if [ -n "$zip" ]; then
+    fresh; unzip_ linked.zip "$d/unpacked"; stays "zip.extract of an archive with a link"
+    [ ! -L "$dir/unpacked/link" ] || fail "zip.extract made the link of the archive"
+fi
+if [ -n "$zip" ]; then # a name in other letters: unpacked where there is no link, refused where there is one
+    unzip_ letters.zip "$d/free"; [ "$out" = 1 ] && [ "$(cat "$dir/free/папка é/new")" = evil ] || fail "zip.extract of a name in other letters: $out"
+    fresh; link /J "$dir/keep" "$dir/top/папка é" && [ -f "$dir/top/папка é/sub/file" ] || fail "cannot make a link in other letters"
+    unzip_ letters.zip "$d/top"; case $out in *"goes through the link"*) ;; *) fail "zip.extract through a link in other letters: $out" ;; esac
+    stays "zip.extract through a link in other letters"; run remove "$d/top" removed "a link in other letters"; stays "a link in other letters"
+    if [ -n "$win" ]; then
+        for i in 0 1 2 3 4 5 6 7; do unzip_ odd$i.zip "$d/odd$i"; case $out in *"unsafe name"*) ;; *) fail "zip.extract of odd name $i: $out" ;; esac; [ ! -e "$dir/odd$i" ] || fail "odd name $i: something was made"; done
+    fi
+fi
+# links to files
+fresh
+if link file "$dir/keep/other" "$dir/top/link" && [ "$(cat "$dir/top/link")" = y ]; then
+    if [ -n "$zip" ]; then
+        unzip_ file.zip "$d/top"; case $out in *"goes through the link"*) ;; *) fail "zip.extract onto a link to a file: $out" ;; esac
+        stays "zip.extract onto a link to a file"
+    fi
+    run remove "$d/top/link" removed "a link to a file"; stays "a link to a file"; gone "a link to a file" "$dir/top/link"
+    link file "$dir/keep/other" "$dir/top/link"; run remove "$d/top" removed "a folder with a link to a file"; stays "a folder with a link to a file"
+else
+    echo "SKIP fs_links: links to files, which this user may not make"
+fi
+fresh
 run remove "$d/top/in/." refused "a folder, with . at its end"; [ -f "$dir/top/in/own" ] || fail "remove of top/in/.: the file is gone"
 run remove "$d/top/in//" removed "a folder, with // at its end"; gone "top/in//" "$dir/top/in"
 run make "$d/new/a/b" true make_dir; run make "$d/new/a/b/" true "make_dir again"
