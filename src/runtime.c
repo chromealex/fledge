@@ -3621,13 +3621,21 @@ TN int64_t tn_sorter_next(tn_sorter *q, int64_t yes) {
 // These are compiled on their own for `fledge run`, so they reach the runtime only through the functions below.
 // A module runs Fledge functions on threads of its own (http.serve, jobs): see spec/concurrency.md.
 
-// Prepares a thread that the module made for calls of Fledge code: a stack for the signal handler, so that
-// endless recursion there is FDG1009 and not a crash.
+// A module calls tn_thread_new before it starts a thread that runs Fledge code, tn_thread_init first on that thread
+// and tn_thread_end last (also instead of both, when the thread could not start: tn_thread_lost).
 TN_VAR int64_t tn_awake;
-TN void tn_thread_init(void) {
-    // a thread of a module counts as one that can always go on, see tn_awake
+// A thread of a module counts as one that can always go on, see tn_awake; counted before it runs, so that `main` may
+// wait for what it will send.
+TN void tn_thread_new(void) {
     __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
     __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED);
+}
+static void tn_awake_less(void);
+TN void tn_thread_lost(void) { tn_awake_less(); }
+// the stack of the signal handler of this thread, held here, where LeakSanitizer sees it
+static __thread void *tn_alt_stack;
+// Prepares the thread: a stack for the signal handler, so that endless recursion there is FDG1009 and not a crash.
+TN void tn_thread_init(void) {
 #ifdef _WIN32
     ULONG g = 65536;
     SetThreadStackGuarantee(&g);
@@ -3636,6 +3644,7 @@ TN void tn_thread_init(void) {
     ss.ss_size = 65536;
     ss.ss_sp = malloc(ss.ss_size);
     if (ss.ss_sp) sigaltstack(&ss, 0);
+    tn_alt_stack = ss.ss_sp;
 #endif
 }
 // Runs f(arg), which calls Fledge code. A runtime error there ends only this call, and the result is the error as
@@ -3946,6 +3955,24 @@ static void tn_arena_free(tn_arena *a) {
     for (tn_bigrec *r = a->bigs, *n; r; r = n) { n = r->next; tn_drop(r); } // the records lie in the chunks
     for (tn_chunk *c = a->chunk, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
     memset(a, 0, sizeof *a);
+}
+// Frees what a thread that ends still holds for later: its arena, the chunks and lists kept for the next loop, and the
+// copies of large texts for C.
+static __attribute__((unused)) void tn_thread_memory(void) {
+    tn_arena a;
+    tn_arena_get(&a);
+    tn_arena_free(&a);
+    tn_arena_set(&a);
+    for (tn_chunk *c = tn_spare, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
+    tn_spare = 0;
+    for (tn_frees *f = tn_fspare, *n; f; f = n) {
+        n = f->next;
+        for (int i = 0; i < TN_CLASSES; i++) free(f->free[i].v);
+        free(f->pend);
+        free(f);
+    }
+    tn_fspare = 0;
+    for (int i = 0; i < TN_CSTR_SLOTS; i++) { free(tn_cstr_ring[i].p); tn_cstr_ring[i].p = 0; tn_cstr_ring[i].cap = 0; }
 }
 // an empty arena for a message: its first chunk is small
 static void tn_arena_sized(tn_arena *a, size_t size) {
@@ -4277,11 +4304,8 @@ static void *tn_own_thread(void) {
     SetThreadStackGuarantee(&g);
     return 0;
 }
-static void tn_own_thread_end(void *alt) { (void)alt; }
+static void tn_own_thread_end(void *alt) { (void)alt; tn_thread_memory(); }
 #else
-// the stack of the signal handler of this thread: workers of the pool keep it until the program ends, so it is
-// held here, where LeakSanitizer sees it
-static __thread void *tn_alt_stack;
 static int tn_thread(void *(*f)(void *), void *arg) {
     pthread_attr_t at;
     pthread_t t;
@@ -4307,8 +4331,13 @@ static void tn_own_thread_end(void *alt) {
     sigaltstack(&ss, 0);
     tn_alt_stack = 0;
     free(alt);
+    tn_thread_memory();
 }
 #endif
+TN void tn_thread_end(void) {
+    tn_own_thread_end(tn_alt_stack);
+    tn_awake_less();
+}
 
 // Mutexes that this thread holds, so that an error gives them free.
 typedef struct tn_mx { pthread_mutex_t mu; int held; void *owner; tn_waiter *w; int64_t v[2]; tn_arena *a; } tn_mx;

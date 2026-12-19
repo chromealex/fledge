@@ -19,7 +19,10 @@ static void *keep(void *p) { if (!p) abort(); if (nkept == 4096) abort(); kept[n
 static void drop_all(void) { while (nkept) free(kept[--nkept]); }
 char *tn_mark(void) { return 0; }
 void tn_release(char *m) { (void)m; }
+void tn_thread_new(void) {}
+void tn_thread_lost(void) {}
 void tn_thread_init(void) {}
+void tn_thread_end(void) {}
 void tn_fn_keep(void *f) { (void)f; }
 void tn_fn_drop(void *f) { (void)f; }
 const char *tn_guarded(void (*f)(void *), void *arg) { f(arg); return 0; }
@@ -106,7 +109,10 @@ static void run(const unsigned char *d, size_t n) {
         drop_all();
         if (en) break; // closed, or a protocol error
     }
-    w_drop(id);
+    w_sock *s = w_get(id);
+    if (!s) abort();
+    w_drop(s);
+    w_put(id, s);
     // what the server sent back: whole unmasked frames
     unsigned char back[65536];
     ssize_t k = read(sv[0], back, sizeof back);
