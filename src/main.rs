@@ -388,6 +388,7 @@ fn main() {
         Some(args.remove(i))
     };
     let out = value("-o");
+    let mut pick = Pick::default();
     // `fledge verify` runs only some tests: `--only FILE:LINE,...`
     pick.only = value("--only").map(|v| v.split(',').map(String::from).collect());
     if let Some(h) = value("--host-allow") {
@@ -406,7 +407,6 @@ fn main() {
     let (os, arch) = (value("--target-os"), value("--target-arch"));
     fledge::cfg::set(features, os, arch);
     let lcov = if is_test { value("--lcov") } else { None };
-    let mut pick = Pick::default();
     if is_test {
         pick.names = std::iter::from_fn(|| value("--filter")).collect();
         pick.files = std::iter::from_fn(|| value("--in")).collect();
