@@ -344,6 +344,8 @@ pub struct Lower<'a> {
     uniform_attrs: HashMap<(usize, usize), u32>,
     /// the `@uniform(n)` arrays of the entry point being lowered, which it only reads
     uniform_arr: HashSet<String>,
+    /// type of the index of the `a[i]` lowered last: an atomic's helper takes an int
+    index_ty: G,
     ret: G,
     pub need: BTreeSet<String>,
     pub errs: Vec<Diag>,
@@ -435,6 +437,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         mesh_out: HashSet::new(),
         uniform_attrs: p.attrs.iter().filter(|a| a.name == "uniform").filter_map(|a| emit::uniform_len(a).map(|n| ((a.on.s, a.on.e), n))).collect(),
         uniform_arr: HashSet::new(),
+        index_ty: G::Other,
         ret: G::Void,
         need: BTreeSet::new(),
         errs: vec![],
@@ -720,7 +723,7 @@ impl Lower<'_> {
         if self.gpu {
             let bad = match (&g, &*t) {
                 (G::Other, _) => Some("this type"),
-                (G::Buf(i), _) if !buf || !matches!(**i, G::V(..) | G::M(_) | G::St(_)) => Some("an array, except a parameter of an entry point,"),
+                (G::Buf(i), _) if !buf || !matches!(**i, G::V(..) | G::M(_) | G::St(_)) => Some("an array, except a parameter of an entry point (write the code that reads it there, or pass the items, as f(xs[i])),"),
                 (G::St(_), _) if !buf && !super::layout::lengths(&g, &self.structs).is_empty() => Some("a struct with an array of fixed length, except as a parameter of an entry point (use its fields there, as p.items[i]),"),
                 (G::St(k), _) if k.contains('.') => Some("a struct whose name a struct of another file has too (rename one)"),
                 (G::Buf(i), _) if matches!(&**i, G::St(k) if k.contains('.')) => Some("a struct whose name a struct of another file has too (rename one)"),
@@ -1267,6 +1270,7 @@ impl Lower<'_> {
                 let t = self.ex(a);
                 let ti = self.ex(i);
                 lane_index(i, &ti, &t);
+                self.index_ty = ti;
                 match t {
                     // an i64 item is a long on the CPU: read it as the i128 of GPU code
                     G::Buf(t) | G::Arr(t, _) if self.gpu && *t == G::V(S::L, 1) => {
@@ -1445,7 +1449,14 @@ impl Lower<'_> {
         let sp = e.sp;
         let EK::Call(name, nsp, args, _) = &mut e.k else { unreachable!() };
         let (name, nsp) = (name.clone(), *nsp);
-        let mut ts: Vec<G> = args.iter_mut().map(|a| self.ex(a)).collect();
+        let mut at = G::Other;
+        let mut ts: Vec<G> = Vec::with_capacity(args.len());
+        for a in args.iter_mut() {
+            ts.push(self.ex(a));
+            if ts.len() == 1 {
+                at = std::mem::replace(&mut self.index_ty, G::Other);
+            }
+        }
         if let Some((r, ext)) = self.func_of(&name) {
             if ext {
                 self.no_gpu(nsp, "a C function");
@@ -1679,7 +1690,11 @@ impl Lower<'_> {
                 if matches!(&b.k, EK::Var(r, _) if self.uniform_arr.contains(r)) {
                     self.err("FDG0007", b.sp, "atomics need a storage buffer: drop the @uniform(n) of this array");
                 }
-                args.insert(0, *i);
+                let mut i = *i;
+                if at == U1 {
+                    u32_to_int(&mut i);
+                }
+                args.insert(0, i);
                 args.insert(0, *b);
                 rewrite(self, format!("shader_x_{short}_{}", t.name()), args);
                 return match name.as_str() {
@@ -2051,10 +2066,14 @@ fn item(t: &G) -> G {
 /// A u32 index of a lane, or of a column, as an int: buffers take both, the functions behind v[i] an int.
 fn lane_index(i: &mut Expr, ti: &G, of: &G) {
     if *ti == U1 && matches!(of, G::V(_, 2..) | G::M(_)) {
-        let sp = i.sp;
-        let x = take(i);
-        *i = mk(EK::Call("int".into(), sp, vec![x], Callee::Unresolved), sp);
+        u32_to_int(i);
     }
+}
+
+fn u32_to_int(i: &mut Expr) {
+    let sp = i.sp;
+    let x = take(i);
+    *i = mk(EK::Call("int".into(), sp, vec![x], Callee::Unresolved), sp);
 }
 
 pub fn private_array(v: &Expr) -> bool {

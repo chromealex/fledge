@@ -156,7 +156,8 @@ The names are those of WGSL. Parameters, in this order of binding:
   `front_facing` (bool).
 - `@location(n) x: T`: a vertex attribute, or a fragment input.
 - A struct whose fields all have `@location` or `@builtin`: the input of a fragment shader, which the vertex shader returns.
-- `[T]`: a storage buffer; read-only on the GPU if the entry point never writes to it. Only entry points take arrays.
+- `[T]`: a storage buffer; read-only on the GPU if the entry point never writes to it. Only entry points take arrays:
+  a function that they call gets items, `area(tris[i])`, so code that walks a buffer stands in the entry point.
 - textures, images and samplers; `@format(f)` before an image2d gives its storage format.
 - `@uniform(n) lights: [Light]`: a uniform buffer of exactly n items, read-only (EXPERIMENTAL). An item is a multiple of 16
   bytes: vec4, ivec4, uvec4, mat3, mat4, or a struct, whose error adds the padding (FDG0014). At most 65536 bytes; WebGL2
@@ -301,7 +302,8 @@ each starting with its `#version` line and a line `// fledge entry NAME STAGE VE
 texture and a sampler (GLSL has no separate samplers), `// buffer binding B (p): NAME_block_0Fragment` a uniform or
 storage block. It is translated from the WGSL by naga, with wgpu's conventions: clip space y up and z from 0 to 1
 as in the other targets (gl_Position is flipped and remapped), so row 0 of a framebuffer is the top of the
-image and derivatives have the same sign everywhere. GLSL ES cannot load from a depth texture, nor have 64-bit
+image and derivatives have the same sign everywhere. GLSL ES cannot load from a depth texture (if the
+shader only loads, declare it `texture2d` and take `.x`: valid on every target), nor have 64-bit
 integers (an error says so); WGSL has no 64-bit integers either.
 
 ## Together with hand-written MSL
@@ -311,8 +313,8 @@ A program may keep some shaders in Metal's language beside those of Fledge, such
 
 - Compile each text to a library of its own. A pipeline may take its vertex function from one and its fragment function from
   the other; they can also use the same buffers one after the other. Fledge code cannot call an MSL function, nor contain MSL.
-- Names: an entry point, a struct and its fields keep their names; one that MSL reserves gets a `_` (`kernel_`). In a
-  single library the two texts must not define the same name twice.
+- Names: an entry point, a struct and its fields keep their names; one that MSL reserves gets a `_` (`kernel_`),
+  a function with the name of a struct a `_fn`. In a single library the two texts must not define the same name twice.
 - Indices: in the order of the parameters, counted from 0 for buffers (also uniforms), textures and samplers apart,
   and anew for each entry point. `@builtin` and `@location` parameters and `@workgroup` arrays take none of these.
 - Structs in buffers: "Buffer layout" above, with the fields in the same order. A `vec3` field is a `packed_float3`, but an item
