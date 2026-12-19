@@ -2,6 +2,7 @@
 //! include/fledge.h), and the Cranelift JIT (clif.rs) that `fledge run` and embedded programs use.
 pub mod ast;
 pub mod bind;
+pub mod bounds;
 pub mod cache;
 pub mod caps;
 pub mod caught;

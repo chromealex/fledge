@@ -1,11 +1,9 @@
 # Concurrency: parallel, spawn, channels
 
-**Status: experimental (`fledge spec stability`). Built in every mode; tests in tests/ok/{parallel,tasks,channels,shared}.fdg.**
-EXPERIMENTAL within it, for the owner's decision: `freeze`, rings, job graphs and slots into shared arrays
-(tests/ok/shared_data.fdg, tests/ok/job_graphs.fdg, bench/jobs).
-This page joins two designs into one: the language part (`parallel`, `spawn`, channels, locks; branch
-claude/threads) and the threads of modules (`http.serve`, `jobs`; branch claude/modules-net, last section).
-Both rest on the same rule.
+EXPERIMENTAL: may change in a 1.x release (`fledge spec stability`). Works in every mode; tests in
+tests/ok/{parallel,tasks,channels,shared,shared_data,job_graphs}.fdg.
+The language part (`parallel`, `spawn`, channels, locks) and the threads of modules (`http.serve`, `jobs`; last
+section) rest on the same rule.
 
 ## The rule
 
@@ -173,6 +171,29 @@ fn visit(m: mutex[Stats], hits: atomic, page: str) {
 - Locking m again inside its own block, or two tasks taking two mutexes in opposite order, is a deadlock
   (FDG1020 below). Parallel code inside `lock m` that locks m waits forever for now: the thread that holds m
   waits for the parts, and is not counted as waiting.
+
+## Order: what one thread sees of another
+
+"A before B" means: everything the thread did up to A (data, files, C memory behind a `ptr`) is seen by the thread
+that does B, and by what it starts later. The same in every mode (tests/ok/memory_model.fdg):
+
+- Everything before `spawn f(x)` is before the first line of f. The end of the task, also by an error, is before the
+  return of each `wait(t)` for it, and before the end of `main`.
+- Everything before `parallel` is before each of its parts, and the end of each part that ran is before the line after it. The
+  parts have no order among themselves.
+- `send(c, x)` is before the `receive` that takes x, and `close(c)` before a `receive` that gives `none`. Values
+  leave a channel in the order in which they went in.
+- The end of a `lock m` block is before the start of the next one for the same m. Which waiting thread is next is open.
+- Operations on `atomic` and `atomics` are sequentially consistent: all threads see one order of all of them, in which
+  those of each thread keep their order. An atomic operation is before each one that reads what it wrote, so data written before
+  `atomic_set(ready, 1)` is there for a thread whose `atomic_get(ready)` gives 1. There are no weaker orders to choose.
+  `atomic_add` and `atomic_cas` are one step each.
+- A push into a ring is before the pop that takes the value. A job of a graph is before the jobs that wait for it, and the
+  end of every job before the return of `run(g)`.
+- What comes before `jobs.after(...)` or `http.start(...)` is before the function that they run.
+
+Anything else has no order: `sleep`, the clock and `print` give none. Prints of two tasks may come in any order, each line
+whole; `len(r)` of a ring is the value of some moment and may have changed when it is used.
 
 ## Sharing without copies: freeze (EXPERIMENTAL)
 
@@ -349,7 +370,7 @@ The built-ins are one `B::Conc` whose first argument is the operation (`ast::op`
   function by `array`, `[]`, `map`, `copy`, ... and before the loop only indexed, measured or pushed to), and
   `total += e` for an outside `long` or `u64` (all sums of a loop have one type). In the body, slot arrays and
   sums are not read otherwise, but for `out[i]` itself. `break`, `return` and `?` are FDG0012.
-- EXPERIMENTAL (owner decision): `out[i] = v` also into an array that is not fresh (a parameter, a capture of a
+- EXPERIMENTAL: `out[i] = v` also into an array that is not fresh (a parameter, a capture of a
   job) when its items are plain (numbers, bool, value structs of these) and the body reads no other data that
   could hold `out` (an array of arrays, a struct, a map, a function value). Other names of out's type may be
   `out` itself: before the loop src/conc.rs compares them (op SAME), and the loop runs on one thread when two
@@ -420,7 +441,7 @@ CreateThread stand in for pthreads):
 tests/threads/check and runtime, `--tsan` for ThreadSanitizer on the C of `--release --emit-c`).
 **Benchmarks**: bench/threads/.
 
-## Threads of modules (from claude/modules-net)
+## Threads of modules
 
 Servers and jobs follow the rule above without any new syntax.
 

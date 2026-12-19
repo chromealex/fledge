@@ -517,7 +517,7 @@ fn main() {
             std::fs::write(f, src).unwrap_or_else(|e| die(format!("cannot write {f}: {e}")));
         }
         let mut files = read(file, &changed);
-        let r = files.front();
+        let r = files.front().map(|p| files.certain(&p)).and_then(|e| if e.is_empty() { Ok(()) } else { Err(e) });
         let mut fixed = format!("\"fixed\":{n}");
         if files.all.len() > 1 && n > 0 {
             let mut names: Vec<String> = changed.keys().map(|f| esc(f)).collect();
@@ -545,10 +545,13 @@ fn main() {
         println!("{}", diag::report(&files, &e));
         exit(1)
     });
-    // tests may break a contract on purpose, so `test` reports it at run time only
-    if let (true, Some(e)) = (matches!(cmd, "check" | "run" | "build"), files.refuted(&prog)) {
-        println!("{}", diag::report(&files, &[e]));
-        exit(1)
+    // tests may do this on purpose, so `test` leaves it to the run
+    if matches!(cmd, "check" | "run" | "build") {
+        let errs = files.certain(&prog);
+        if !errs.is_empty() {
+            println!("{}", diag::report(&files, &errs));
+            exit(1)
+        }
     }
     tick("check", t0);
     let warns = diag::warnings(&files);

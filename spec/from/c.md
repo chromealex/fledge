@@ -1,6 +1,6 @@
 # From C and C++ to Fledge
 
-No pointers, manual memory, headers, macros or classes; a bad index or int overflow stops the program.
+No pointers, manual memory, headers, macros or classes; a bad index or int overflow stops the program, and an index that is always bad does not compile (FDG0030).
 
 | C / C++ | Fledge |
 |---|---|

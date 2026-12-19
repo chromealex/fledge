@@ -1,6 +1,6 @@
 # Packages (EXPERIMENTAL)
 
-Status: experimental, on branch claude/packages for the owner's decision. Formats and commands may change before
+Status: experimental. Formats and commands may change before
 they are marked stable. Nothing here is hosted yet: the default index (below) is planned, not live.
 
 A package is a git repository with a `fledge.toml` and a file named after the package at its top: `use geom` loads
