@@ -47,6 +47,9 @@ pub fn isa(pic: bool, native: bool) -> cranelift::codegen::isa::OwnedTargetIsa {
     f.set("enable_multi_ret_implicit_sret", "true").unwrap(); // a value struct comes back as many values (spec/values.md)
     f.set("use_colocated_libcalls", "false").unwrap();
     f.set("unwind_info", "false").unwrap(); // nothing unwinds through Fledge code
+    if crate::profile::on() {
+        f.set("preserve_frame_pointers", "true").unwrap(); // `fledge profile` reads the stack
+    }
     if cfg!(windows) {
         // Windows commits the stack one guard page at a time, so frames of more than 4 KiB must touch each page
         f.set("enable_probestack", "true").unwrap();

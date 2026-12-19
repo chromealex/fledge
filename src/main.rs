@@ -97,6 +97,8 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
   fledge watch FILE [run|test|check] [ARGS]  run again whenever a file of the program changes
   fledge watch --hot FILE [ARGS]  EXPERIMENTAL: put changed functions into the running program
   fledge lint [--fix] [--skip CODES] FILE...  find code that runs but is surely not meant (spec/lint.md)
+  fledge profile FILE [ARGS]      run the program and tell where its time goes (spec/profile.md); --text: as a table;
+                       -o OUT.json for speedscope.app, -o OUT folded stacks; --seconds N stops it then
   fledge init [DIR]               start a program: fledge.toml, main.fdg with a test, .gitignore, AGENTS.md
   fledge doctor [--text]          what this machine has for Fledge, what is missing and how to get it; changes nothing
   fledge completion SHELL         a script that completes commands; SHELL: bash, zsh, fish, powershell
@@ -337,6 +339,10 @@ fn main() {
     }
     if args.len() > 2 && args[0] == "fix" && args[1] == "--migrate-float" {
         return migrate_float(&args[2..]);
+    }
+    if args.first().is_some_and(|a| a == "profile") {
+        // runs as `fledge run`, with what src/profile.rs turns on
+        fledge::profile::options(&mut args).unwrap_or_else(|e| die(e));
     }
     let prog_args = split_prog_args(&mut args);
     let mut args: Vec<String> = args.into_iter().map(|a| a.to_string_lossy().into_owned()).collect();
@@ -595,6 +601,9 @@ fn main() {
         }
         "run" if interpret => interp::run(&prog, &prog_args, time, hot),
         "run" => {
+            if fledge::profile::on() {
+                fledge::profile::program(&files, &prog);
+            }
             run_jit(&prog, &prog_args, time, hot);
             exit(0) // freeing the program and its code would take longer
         }
@@ -923,8 +932,12 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, ho
             set_files(prog);
             fledge::set_trace(prog);
             tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
+            if fledge::profile::on() {
+                fledge::profile::start(&|i| c.ids[i].map(|id| m.get_finalized_function(id) as u64));
+            }
             f();
             tn_flush();
+            fledge::profile::report();
         }
         drop(stop);
     });

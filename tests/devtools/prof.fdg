@@ -1,0 +1,36 @@
+use proflib
+
+fn heavy(n: int) -> f64 {
+	var s = 0.0
+	for i in 1..n {
+		s += sqrt(f64(i))*1.5/f64(i+1)
+	}
+	return s
+}
+
+fn light(n: int) -> f64 {
+	return heavy(n/8)
+}
+
+fn fib(n: int) -> int {
+	if n<2 {
+		return n
+	}
+	return fib(n-1)+fib(n-2)
+}
+
+fn main() {
+	let n = 160000000
+	print(heavy(n)>0.0)
+	print(light(n)>0.0)
+	print(fib(37))
+	print(len(proflib.texts(600000)))
+	var t = array(8, 0.0)
+	parallel for i in 0..8 {
+		t[i] = heavy(n/8)
+	}
+	print(t[7]>0.0)
+	if len(args())>0 {
+		exit(3)
+	}
+}

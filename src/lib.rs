@@ -50,6 +50,7 @@ pub mod outline;
 pub mod own;
 pub mod parser;
 pub mod pkg;
+pub mod profile;
 pub mod prop;
 pub mod query;
 pub mod refute;

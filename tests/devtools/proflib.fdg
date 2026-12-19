@@ -1,0 +1,13 @@
+// sorting calls back from C code: below is under texts
+fn below(a: str, b: str) -> bool {
+	return a<b
+}
+
+fn texts(n: int) -> [str] {
+	var v: [str] = []
+	for i in 0..n {
+		push(v, str((i*101)%n))
+	}
+	sort_by(v, x => -len(x))
+	return v
+}
