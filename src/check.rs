@@ -43,6 +43,8 @@ pub struct Checker<'a> {
     pub errs: Vec<Diag>,
     /// variables of a T? or T! that an error already showed used as a T, in this function: later uses add nothing
     unwrapped: Vec<usize>,
+    /// the structs that Prog::is_shared names
+    shared_types: Vec<usize>,
     /// FDG2xxx, which do not stop the program; `front` takes them out of the errors
     pub warns: Vec<Diag>,
     /// the type of the `let` being checked, when it is written `float` or `f32`: a fix of FDG2003 makes it f64
@@ -528,6 +530,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         used: uses.as_ref().map(|_| vec![]),
         errs: vec![],
         unwrapped: vec![],
+        shared_types: vec![],
         structs: vec![],
         snames: Names::new(&links),
         enums: vec![],
@@ -585,6 +588,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             c.err("FDG0004", s.sp, format!("type `{}` is already defined", s.name));
         }
         c.structs.push((s.name.clone(), vec![], s.by_value));
+        if p.is_shared(s) {
+            c.shared_types.push(i);
+        }
     }
     c.declare_globals(p);
     c.declare_generics();
@@ -969,7 +975,11 @@ impl<'a> Checker<'a> {
                 }
             }
         };
-        let made = self.files.derived.and_then(|d| self.funcs.of(d, &derive::func(kind, &ty)).cloned());
+        let func = derive::func(kind, &self.key(&ty));
+        let made = self.files.derived.and_then(|d| self.funcs.of(d, &func).cloned());
+        if !has_err(&ty) {
+            self.needs.push(Need { kind, ty: ty.clone(), func, sp });
+        }
         match kind {
             Kind::Write => args.push(Expr { k: EK::Int(if f == "write" { -1 } else { 0 }), sp, ty: Ty::Err, paren: false, height: 0, rg: ANY }),
             Kind::Encode => {}
@@ -981,9 +991,6 @@ impl<'a> Checker<'a> {
             if !one && kind != Kind::Any {
                 let t = if kind == Kind::Decode { Ty::Arr(Box::new(Ty::U8)) } else { Ty::Str };
                 self.want(&mut args[0], &t, &format!("argument 2 of `{n}`"));
-            }
-            if !has_err(&ty) {
-                self.needs.push(Need { kind, ty: ty.clone(), sp });
             }
             if kind == Kind::Write {
                 return Some(Ty::Str);
@@ -1004,6 +1011,25 @@ impl<'a> Checker<'a> {
         }
         Some(ret)
     }
+    /// A name for a type that is the same each time the program is checked: of an instance of a generic struct and
+    /// of a `T?` or `T!E` not the number, which depends on what else the program has, but what it is made of.
+    /// Declared structs, enums and generics keep their numbers, also two of one name in two files.
+    fn key(&self, t: &Ty) -> String {
+        match t {
+            Ty::Arr(t) => format!("A{}", self.key(t)),
+            Ty::Map(k, v) => format!("M{}_{}", self.key(k), self.key(v)),
+            Ty::Struct(i) => match self.sinst.iter().find(|x| x.idx == *i) {
+                Some(x) => format!("G{}_{}", x.t, x.args.iter().map(|t| self.key(t)).collect::<Vec<_>>().join("_")),
+                None => derive::mangle(t),
+            },
+            Ty::Enum(i, _) => match self.wraps.get(*i) {
+                Some(Some(Wrap { val, err: None })) => format!("O{}", self.key(val)),
+                Some(Some(Wrap { val, err: Some(e) })) => format!("R{}_{}", self.key(val), self.key(e)),
+                _ => derive::mangle(t),
+            },
+            t => derive::mangle(t),
+        }
+    }
     /// `snap(name, x)` becomes `snap(name, text, file)`: the text of x, which derive.rs writes for types other than
     /// str, and the snapshot file next to the source, with `=` before it for a str as it is and `~` for a text
     /// in Fledge's form, which the runtime lays out in lines.
@@ -1020,22 +1046,20 @@ impl<'a> Checker<'a> {
         let kind = if t == Ty::Str {
             '='
         } else {
-            let found = self.files.derived.and_then(|d| self.funcs.of(d, &derive::func(Kind::Snap, &t)).cloned());
-            match found {
-                Some((i, _, _)) => {
-                    let x = std::mem::replace(&mut args[1], made(EK::Bool(false), sp, Ty::Bool));
-                    let xsp = x.sp;
-                    args[1] = made(EK::Call(derive::func(Kind::Snap, &t), xsp, vec![x], Callee::User(i)), xsp, Ty::Str);
-                }
-                None => self.needs.push(Need { kind: Kind::Snap, ty: t.clone(), sp }),
+            let func = derive::func(Kind::Snap, &self.key(&t));
+            let found = self.files.derived.and_then(|d| self.funcs.of(d, &func).cloned());
+            self.needs.push(Need { kind: Kind::Snap, ty: t, func: func.clone(), sp });
+            if let Some((i, _, _)) = found {
+                let x = std::mem::replace(&mut args[1], made(EK::Bool(false), sp, Ty::Bool));
+                let xsp = x.sp;
+                args[1] = made(EK::Call(func, xsp, vec![x], Callee::User(i)), xsp, Ty::Str);
             }
             '~'
         };
         let file = &self.files.all[self.files.at(sp.s)];
         let path = std::path::Path::new(&file.shown);
         let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
-        let dir = std::fs::canonicalize(dir).map_or_else(|_| dir.to_string_lossy().into_owned(), |d| d.to_string_lossy().into_owned());
-        let dir = dir.strip_prefix(r"\\?\").map(String::from).unwrap_or(dir);
+        let dir = std::fs::canonicalize(dir).map_or_else(|_| dir.to_string_lossy().into_owned(), crate::modules::plain_path);
         let stem = path.file_stem().map_or("main".into(), |s| s.to_string_lossy().into_owned());
         let at = format!("{kind}{dir}/__snapshots__/{stem}.snap");
         args.push(made(EK::Str(at), sp, Ty::Str));
@@ -2143,9 +2167,10 @@ impl<'a> Checker<'a> {
             }
             SK::If(c, a, b) => {
                 let fixed = self.fixed(c);
+                let errs = self.errs.len();
                 self.want(c, &Ty::Bool, "a condition");
                 // a condition known before the program runs: the other branch is dropped unchecked (spec/conditional.md)
-                if fixed && c.ty == Ty::Bool {
+                if fixed && c.ty == Ty::Bool && self.errs.len() == errs && !uses_err(c) {
                     if let Ok(EK::Bool(v)) = fold(c) {
                         c.k = EK::Bool(v);
                         if v { b.clear() } else { a.clear() }

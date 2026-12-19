@@ -4,7 +4,7 @@
     python3 tools/objc_bindgen.py -f Metal -p MTL [-f MetalKit -p MTK] [--only MTLDevice,MTLBuffer] -o mtl.fdg
 
 clang dumps the declarations whose names contain a prefix (-Xclang -ast-dump=json -ast-dump-filter=PREFIX); a small
-Objective-C probe, compiled and run once, gives the layout of every struct (@encode, sizeof) and the value of every
+Objective-C probe, compiled for arm64 and for x86-64 but not run, gives the layout of every struct (@encode, sizeof) and the value of every
 enum constant. The output is one Fledge file that uses the standard module `objc`:
 
 - each method of the chosen classes and protocols becomes `fn selector_parts(o: objc.id, ...)` over an `extern fn` of
@@ -178,23 +178,20 @@ class Gen:
 
 
 class Probe:
-    """Struct layouts and enum values, from the compiler itself."""
+    """Struct layouts and enum values, from the compiler itself. It only compiles, and they are read from the assembly:
+    a program for arm64 does not run on an Intel Mac, and one for Intel has other encodings (BOOL)."""
 
     def __init__(self, frameworks, structs, consts, sdk_flags):
         lines = ["#import <Foundation/Foundation.h>"] + [f"#import <{fw}/{fw}.h>" for fw in frameworks]
-        lines += ["#include <stdio.h>", "int main(void) {"]
         for s in structs:
-            lines.append(f'  printf("S %s %zu %s\\n", "{s}", sizeof({s}), @encode({s}));')
+            lines.append(f"const long long probe_S_{s} = sizeof({s}); const char probe_E_{s}[] = @encode({s});")
         for c in consts:
-            lines.append(f'  printf("C %s %lld\\n", "{c}", (long long){c});')
-        lines += ["  return 0;", "}"]
+            lines.append(f"const long long probe_C_{c} = (long long){c};")
         d = tempfile.mkdtemp()
-        src, exe = os.path.join(d, "probe.m"), os.path.join(d, "probe")
+        src, asm = os.path.join(d, "probe.m"), os.path.join(d, "probe.s")
         open(src, "w").write("\n".join(lines))
-        fws = sum((["-framework", fw] for fw in frameworks), [])
         for _ in range(5):
-            r = subprocess.run(["clang", "-w", "-ferror-limit=0", *sdk_flags, src, "-o", exe, "-framework", "Foundation",
-                                *fws], capture_output=True, text=True)
+            r = subprocess.run(["clang", "-w", "-ferror-limit=0", *sdk_flags, "-S", src, "-o", asm], capture_output=True, text=True)
             if r.returncode == 0:
                 break
             # drop the constants clang rejects (unavailable on this platform), and try again
@@ -205,14 +202,26 @@ class Probe:
             open(src, "w").write("\n".join(lines))
         else:
             sys.exit(f"probe failed: {r.stderr[:3000]}")
-        out = subprocess.run([exe], capture_output=True, text=True).stdout
-        self.structs, self.consts = {}, {}
-        for l in out.splitlines():
-            p = l.split(" ")
-            if p[0] == "S":
-                self.structs[p[1]] = (int(p[2]), p[3])
-            elif p[0] == "C":
-                self.consts[p[1]] = int(p[2])
+        out = open(asm).read()
+        val = {m[1]: int(m[2]) for m in re.finditer(r"^_probe_([SC]_\w+):.*\n\s*\.quad\s+(-?\d+)", out, re.M)}
+        enc = {m[1]: m[2] for m in re.finditer(r'^_probe_E_(\w+):.*\n\s*\.asciz\s+"([^"]*)"', out, re.M)}
+        self.structs = {s: (val["S_" + s], enc[s]) for s in structs if "S_" + s in val}
+        self.consts = {c: val["C_" + c] for c in consts if "C_" + c in val}
+
+
+def same_on_intel(arm, intel):
+    """Stops when a struct or constant of the bindings is another one on x86-64. BOOL is a C bool on arm64 and a signed
+    char there: both take one byte and hold 0 or 1, so that difference does not count."""
+    bad = []
+    for kind, p, q in [("struct", arm.structs, intel.structs), ("constant", arm.consts, intel.consts)]:
+        for n in sorted(set(p) | set(q)):
+            x, y = p.get(n), q.get(n)
+            if kind == "struct" and x and y:  # the encoding is {Name=fields}
+                x = (x[0], re.sub(r"=.*", lambda m: m[0].replace("B", "c"), x[1]))
+            if x != y:
+                bad.append(f"  {kind} {n}: arm64 {p.get(n, 'has none')}, x86-64 {q.get(n, 'has none')}")
+    if bad:
+        sys.exit("objc_bindgen: not the same on arm64 and x86-64, and one file can't serve both:\n" + "\n".join(bad))
 
 
 def parse_enc(e, i=0):
@@ -324,6 +333,9 @@ def main():
         if e and e not in g.used_enums:
             probe_consts += g.consts.get(e, [])
     pr = Probe(a.framework, sorted(g.used_structs), probe_consts, sdk_flags)
+    if a.sdk != "iphoneos":  # Macs and the simulator also run on Intel, and the bindings are one file for both
+        intel = [f.replace("arm64-", "x86_64-") for f in sdk_flags]
+        same_on_intel(pr, Probe(a.framework, sorted(g.used_structs), probe_consts, intel))
     layout = {}
     for s in sorted(g.used_structs):
         if s not in pr.structs:

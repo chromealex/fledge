@@ -163,7 +163,9 @@ pub fn serve(args: &[String]) -> i32 {
             return Err(err("FDG0000", format!("unknown argument {a}; see fledge mcp --help")));
         }
         let full = std::fs::canonicalize(&root).map_err(|e| err("FDG0000", format!("--root {root}: {e}")))?;
-        std::env::set_current_dir(&full).map_err(|e| err("FDG0000", format!("--root {root}: {e}")))?;
+        // the tests get this folder, and the runtime takes \\?\C:\x for a device, which no capability allows
+        let dir = if cfg!(windows) { crate::modules::plain_path(full.clone()).into() } else { full.clone() };
+        std::env::set_current_dir(dir).map_err(|e| err("FDG0000", format!("--root {root}: {e}")))?;
         let _ = query::ROOT.set(full);
         Ok((rights, max))
     })();

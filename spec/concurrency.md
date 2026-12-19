@@ -8,7 +8,9 @@ section) rest on the same rule.
 ## The rule
 
 Two threads never change the same data, and one thread never sees data that another changes.
-The compiler makes sure of it; there is nothing to remember:
+The compiler makes sure of most of it. Not checked yet (the check comes before 1.0): a change in parallel code of an
+array, map or struct that has a second name there, such as a field, an item or a captured value; a function value that
+changes captured data and goes to another thread. Until then, do not write such code.
 
 - **Values that go to another thread are copied**: arguments of `spawn`, the result of `wait`, values sent on a
   channel, values put into or taken out of a lock. Slots and sums of `parallel` are not copied: parts write
@@ -17,10 +19,14 @@ The compiler makes sure of it; there is nothing to remember:
   map or struct from outside, except the slot of its own item (`out[i] = ...`) and a sum (`total += ...`).
 - **The only data shared on purpose** are channels, atomic counters and values in a `mutex`, and each has
   safe operations only; also frozen values, which nothing can change, and rings and atomic arrays (below).
+- **C objects stay on their thread.** A value with a `ptr` in it cannot go to another thread in any of these ways
+  (FDG0012): nothing knows whether the C library allows that, or who still uses the object. One task owns the object and
+  the others send it requests through a channel; `fledge spec c` has the example. `sqlite.Db` and `postgres.Db` are made
+  for threads and may be shared. A mark for other such C libraries may come in 1.1.
 
-So there are no data races, and `parallel` gives the same results as the same code without it.
-There are no global variables, and inline functions copy what they capture (spec/functions.md), which is what
-makes this cheap to check. `parallel`, `spawn` and `lock` are contextual words; the new built-ins (`wait`, `send`, `receive`, `close`, ...) can be
+So code within this rule has no data races, and `parallel` gives the same results as the same code without it.
+Global variables belong to the main thread (spec/globals.md), and inline functions copy what they capture
+(spec/functions.md), which is what makes this cheap to check. `parallel`, `spawn` and `lock` are contextual words; the new built-ins (`wait`, `send`, `receive`, `close`, ...) can be
 replaced by functions of yours, as other built-ins can.
 
 ## parallel for: the same work on many items
@@ -507,6 +513,8 @@ listed in the request's memory and freed with it (spec/memory.md).
 - A runtime error in a handler (index out of range, failed assert, int overflow, endless recursion) ends only
   that call. The server answers 500, writes the error as JSON to stderr with the request line, and goes on.
   The same for a job: the error is written, and an `every` job runs again at its next time.
+- A bad memory access (FDG1033, from C code) ends the whole program at once, with exit code 101: other answers could be
+  wrong after it. Run servers and programs with jobs under something that restarts them (systemd, launchd, a container).
 - `exit(code)` in a handler ends the whole program.
 - Calls over the network can fail and return `T!` (spec/errors.md): `let r = http.get(url)?`.
 - `parallel` inside a handler or a job uses the shared pool; the handler thread works on its own loop while it waits.

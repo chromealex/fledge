@@ -89,8 +89,11 @@ fn main() {
     let mut b = new();
     unaligned(&mut b);
     b.file("src/runtime.c").define("TN_UNIT_RT", None).opt_level(3).pic(true).warnings(false);
-    for f in ["-fno-common", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections", "-w"] {
+    for f in ["-fno-common", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-ffunction-sections", "-fdata-sections", "-w"] {
         b.flag_if_supported(f);
+    }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") { // there libraries need them, see main.rs
+        b.flag_if_supported("-fno-unwind-tables").flag_if_supported("-fno-asynchronous-unwind-tables");
     }
     let objs = b.compile_intermediates();
     std::fs::copy(&objs[0], std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("rt.o")).unwrap();

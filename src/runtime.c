@@ -75,6 +75,9 @@ static inline int getrlimit(int r, struct rlimit *l) { (void)r; (void)l; return 
 #ifdef __APPLE__
 #include <sys/sysctl.h>
 #endif
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
 #ifdef __APPLE__
 // without the signal mask: setjmp and longjmp of macOS save and set it with calls of the system, and for all threads
 #undef setjmp
@@ -100,7 +103,99 @@ static inline __attribute__((always_inline, unused)) float tn_max_f32(float x, f
 // setjmp that does not unwind: longjmp then works across JIT code, which has no unwind tables, and from the
 // exception handler.
 #undef setjmp
+#if defined(__x86_64__)
+// Own code, since longjmp of the C library ends a process that has Control Flow Guard (.NET has) when the target is in
+// a library without its tables, as ours are: STATUS_STACK_BUFFER_OVERRUN. The same record as _JUMP_BUFFER; its first
+// field, unused without unwinding, holds the shadow stack pointer (0: the thread has none), and longjmp drops what is above it.
+#undef longjmp
+#ifdef __clang__
+#define TN_JMP_FN static __attribute__((naked, noinline, unused))
+#else
+#define TN_JMP_FN static __attribute__((naked, noinline, noipa, unused))
+#endif
+TN_JMP_FN __attribute__((returns_twice)) int tn_setjmp(jmp_buf b) {
+    __asm__("xorl %edx, %edx\n\t"
+            ".byte 0xf3, 0x48, 0x0f, 0x1e, 0xca\n\t" // rdsspq %rdx; does nothing on a processor without shadow stacks
+            "movq %rdx, (%rcx)\n\t"
+            "movq %rbx, 8(%rcx)\n\t"
+            "leaq 8(%rsp), %rdx\n\t" // rsp after the return
+            "movq %rdx, 16(%rcx)\n\t"
+            "movq %rbp, 24(%rcx)\n\t"
+            "movq %rsi, 32(%rcx)\n\t"
+            "movq %rdi, 40(%rcx)\n\t"
+            "movq %r12, 48(%rcx)\n\t"
+            "movq %r13, 56(%rcx)\n\t"
+            "movq %r14, 64(%rcx)\n\t"
+            "movq %r15, 72(%rcx)\n\t"
+            "movq (%rsp), %rdx\n\t"
+            "movq %rdx, 80(%rcx)\n\t"
+            "stmxcsr 88(%rcx)\n\t"
+            "fnstcw 92(%rcx)\n\t"
+            "movups %xmm6, 96(%rcx)\n\t"
+            "movups %xmm7, 112(%rcx)\n\t"
+            "movups %xmm8, 128(%rcx)\n\t"
+            "movups %xmm9, 144(%rcx)\n\t"
+            "movups %xmm10, 160(%rcx)\n\t"
+            "movups %xmm11, 176(%rcx)\n\t"
+            "movups %xmm12, 192(%rcx)\n\t"
+            "movups %xmm13, 208(%rcx)\n\t"
+            "movups %xmm14, 224(%rcx)\n\t"
+            "movups %xmm15, 240(%rcx)\n\t"
+            "xorl %eax, %eax\n\t"
+            "ret");
+}
+TN_JMP_FN __attribute__((noreturn)) void tn_longjmp(jmp_buf b, int v) {
+    __asm__("movl %edx, %eax\n\t"
+            "movq (%rcx), %r8\n\t"
+            "testq %r8, %r8\n\t"
+            "jz 2f\n\t"
+            "xorl %edx, %edx\n\t"
+            ".byte 0xf3, 0x48, 0x0f, 0x1e, 0xca\n\t" // rdsspq %rdx
+            "testq %rdx, %rdx\n\t"
+            "jz 2f\n\t"
+            "addq $8, %r8\n\t" // and the return address of tn_setjmp
+            "subq %rdx, %r8\n\t"
+            "jbe 2f\n\t"
+            "shrq $3, %r8\n"
+            "1:\n\t"
+            "movl $255, %edx\n\t" // incsspq takes at most 255 entries
+            "cmpq %rdx, %r8\n\t"
+            "cmovbq %r8, %rdx\n\t"
+            ".byte 0xf3, 0x48, 0x0f, 0xae, 0xea\n\t" // incsspq %rdx
+            "subq %rdx, %r8\n\t"
+            "jnz 1b\n"
+            "2:\n\t"
+            "movq 8(%rcx), %rbx\n\t"
+            "movq 24(%rcx), %rbp\n\t"
+            "movq 32(%rcx), %rsi\n\t"
+            "movq 40(%rcx), %rdi\n\t"
+            "movq 48(%rcx), %r12\n\t"
+            "movq 56(%rcx), %r13\n\t"
+            "movq 64(%rcx), %r14\n\t"
+            "movq 72(%rcx), %r15\n\t"
+            "ldmxcsr 88(%rcx)\n\t"
+            "fnclex\n\t"
+            "fldcw 92(%rcx)\n\t"
+            "movups 96(%rcx), %xmm6\n\t"
+            "movups 112(%rcx), %xmm7\n\t"
+            "movups 128(%rcx), %xmm8\n\t"
+            "movups 144(%rcx), %xmm9\n\t"
+            "movups 160(%rcx), %xmm10\n\t"
+            "movups 176(%rcx), %xmm11\n\t"
+            "movups 192(%rcx), %xmm12\n\t"
+            "movups 208(%rcx), %xmm13\n\t"
+            "movups 224(%rcx), %xmm14\n\t"
+            "movups 240(%rcx), %xmm15\n\t"
+            "movq 80(%rcx), %rdx\n\t"
+            "movq 16(%rcx), %rsp\n\t"
+            "jmpq *%rdx");
+}
+_Static_assert(sizeof(jmp_buf) >= 256, "tn_setjmp writes 256 bytes");
+#define setjmp(b) tn_setjmp(b)
+#define longjmp(b, v) tn_longjmp((b), (v))
+#else
 #define setjmp(b) _setjmp((b), NULL)
+#endif
 #define sigjmp_buf jmp_buf
 #define sigsetjmp(b, mask) setjmp(b)
 #define siglongjmp longjmp
@@ -410,6 +505,20 @@ TN_VAR __thread int tn_in_part;     // inside so many parts of `parallel`
 #define TN_IN_PART() do { if (tn_part) longjmp(*tn_part, 1); } while (0)
 // Set while a thread of a module runs a Fledge function, see tn_guarded: a runtime error ends only that call.
 TN_VAR __thread sigjmp_buf *tn_guard; // without the signal mask: macOS restores it for all threads
+// One piece of work: a call of a handler, a timer, a task, a part of `parallel`, a job; else main (or what a thread of
+// foreign code runs). The modules sqlite and postgres keep here which connection it has, so that its transactions are its
+// own; `end` gets that when the work is over, also after a runtime error.
+typedef struct { void *v[2]; void (*end[2])(void *); } tn_doing;
+TN_VAR __thread tn_doing *tn_doing_now;
+TN_VAR __thread tn_doing tn_main_doing;
+TN void **tn_work_slot(int32_t which, void (*end)(void *)) {
+    tn_doing *w = tn_doing_now ? tn_doing_now : &tn_main_doing;
+    w->end[which] = end;
+    return &w->v[which];
+}
+// After a jump back, use it only through a volatile pointer set before sigsetjmp: a compiler that saw the record become
+// known to others only later takes it for still empty there, and the work would keep its connection.
+static void tn_work_end(tn_doing *w) { for (int i = 0; i < 2; i++) if (w->v[i]) w->end[i](w->v[i]); }
 TN_VAR FILE *tn_out;
 static FILE *tn_o(void) { return tn_out ? tn_out : stdout; }
 
@@ -624,9 +733,146 @@ static void tn_stack_again(void) { if (tn_over && _resetstkoflw()) tn_over = 0; 
 #else
 #define tn_stack_again() ((void)0)
 #endif
-#ifndef __wasi__ // wasm has no signals: a stack overflow there is a trap of the engine
-static void tn_segv(int s) {
-    (void)s;
+#ifdef __wasi__ // wasm has no signals: a stack overflow there is a trap of the engine
+#define tn_stack_note() ((void)0)
+#else
+// ---- faults: a stack overflow (FDG1009) or any other bad memory access (FDG1033) ----
+// The handlers of both run the code below: no stdio, no malloc, no locks.
+#if !defined(__APPLE__) && !defined(_WIN32)
+// the stack of this thread, for the handler: pthread_getattr_np may not be called there. 0: not known
+TN_VAR __thread uintptr_t tn_stack_lo, tn_stack_hi;
+static void tn_stack_note(void) {
+    uintptr_t here = (uintptr_t)__builtin_frame_address(0);
+    if (syscall(SYS_gettid) == getpid()) { // asking for the stack of the main thread would read /proc/self/maps
+        struct rlimit r;
+        if (getrlimit(RLIMIT_STACK, &r) != 0 || r.rlim_cur == RLIM_INFINITY || r.rlim_cur >= here) return;
+        tn_stack_lo = here - (uintptr_t)r.rlim_cur;
+        tn_stack_hi = here + ((uintptr_t)1 << 20);
+        return;
+    }
+    pthread_attr_t at;
+    void *lo;
+    size_t n;
+    if (pthread_getattr_np(pthread_self(), &at) != 0) return;
+    if (pthread_attr_getstack(&at, &lo, &n) == 0) { tn_stack_lo = (uintptr_t)lo; tn_stack_hi = (uintptr_t)lo + n; }
+    pthread_attr_destroy(&at);
+}
+#else
+#define tn_stack_note() ((void)0)
+#endif
+// Whether a fault at address `at` is the end of the stack of this thread, whose stack pointer was sp (0: not known).
+// The guard lies below the stack; a large frame may step over its start. Above it, an access that faults is at
+// stack that was never given. On a stack that is not the one of the thread, the address must be near sp.
+// Limits: a frame of more than 1 MB that steps over all of this counts as a bad access, and a bad access less than
+// 1 MB below the stack as an overflow. A SIGSEGV sent by another program, and SIGBUS for a mapped file that became
+// shorter, count as bad accesses too.
+static int tn_is_overflow(uintptr_t at, uintptr_t sp) {
+    const uintptr_t gap = (uintptr_t)1 << 20;
+    uintptr_t lo, hi;
+#ifdef __APPLE__
+    hi = (uintptr_t)pthread_get_stackaddr_np(pthread_self());
+    lo = hi - pthread_get_stacksize_np(pthread_self());
+#elif defined(_WIN32)
+    hi = (uintptr_t)__readgsqword(0x08);   // NT_TIB.StackBase
+    lo = (uintptr_t)__readgsqword(0x1478); // TEB.DeallocationStack
+#else
+    lo = tn_stack_lo; hi = tn_stack_hi;
+    if (!hi && !sp) return 1;
+#endif
+    if (hi && (!sp || (sp + gap >= lo && sp <= hi))) return at + gap >= lo && at < (hi - lo < gap ? hi : lo + gap);
+    return at + gap >= sp && at < sp + gap;
+}
+static size_t tn_cat(char *o, size_t k, size_t cap, const char *s, char end) {
+    while (*s && *s != end && k + 1 < cap) o[k++] = *s++;
+    o[k] = 0;
+    return k;
+}
+// `fledge test`: the report when a bad access ends the tests, see tn_bad. before: up to the list of tests; list: the
+// tests so far; test: the one that runs, up to its error; after: the end. Set before each test.
+static const char *tn_rep[4];
+static size_t tn_rep_n[4];
+TN void tn_test_report(const char *const *text, const int64_t *n) {
+    for (int i = 0; i < 4; i++) { tn_rep[i] = text ? text[i] : 0; tn_rep_n[i] = text ? (size_t)n[i] : 0; }
+}
+static void tn_write(int to, const char *s, size_t n) {
+    for (size_t k = 0; k < n;) {
+        ssize_t w = write(to, s + k, (unsigned)(n - k < 1 << 20 ? n - k : 1 << 20));
+        if (w <= 0) return;
+        k += (size_t)w;
+    }
+}
+#ifndef _WIN32
+// what the program has printed and stdio not yet written; only for a moment before the end of the process
+static void tn_write_printed(void) {
+#ifdef __APPLE__
+    size_t n = stdout->_bf._base == (unsigned char *)tn_buf ? (size_t)(stdout->_p - stdout->_bf._base) : 0;
+#else
+    size_t n = __fpending(stdout);
+#endif
+    if (n <= sizeof tn_buf) tn_write(1, tn_buf, n);
+}
+#endif
+__attribute__((noreturn)) static void tn_leave(int code) {
+#ifdef _WIN32
+    TerminateProcess(GetCurrentProcess(), (UINT)code); // not even the DLLs get a last call
+#endif
+    _exit(code);
+}
+#define TN_BAD_HEAD "{\"code\":\"FDG1033\",\"message\":\"bad memory access: a bug in Fledge or in C code the program calls\""
+// A bad access ends the process, also in tests, http handlers, jobs and tasks, where other errors end only the call:
+// no memory can be trusted any more. So nothing is freed, flushed or run here; only texts that were ready are written.
+// A pipe that is full and that nobody reads holds it up, as any program that writes to it.
+__attribute__((noreturn)) static void tn_bad(uintptr_t at, int known) {
+    static int taken;
+    static __thread int again;
+    static const char few[] = "{\"ok\":false,\"runtime_error\":" TN_BAD_HEAD "}}\n";
+    if (again) { tn_write(2, few, sizeof few - 1); tn_leave(101); } // a second one while the code below ran
+    again = 1;
+    while (__atomic_exchange_n(&taken, 1, __ATOMIC_ACQ_REL)) { // another thread is at it, and ends this one too
+#ifdef _WIN32
+        Sleep(1000);
+#else
+        sleep(1);
+#endif
+    }
+    char o[900], *p;
+    const size_t cap = sizeof o - 8;
+    size_t k = tn_cat(o, 0, cap, TN_BAD_HEAD, 0);
+    char h[24];
+    if (known) {
+        p = h + sizeof h - 1;
+        *p = 0;
+        do { *--p = "0123456789abcdef"[at & 15]; at >>= 4; } while (at);
+        k = tn_cat(o, k, cap, ",\"address\":\"0x", 0);
+        k = tn_cat(o, k, cap, p, 0);
+        k = tn_cat(o, k, cap, "\"", 0);
+    }
+    // where calls are kept (debug builds, --trace): the function. Not its line: calls of C functions do not note theirs
+    if (tn_trace_names && tn_tr_n > 0 && tn_tr_n <= TN_TRACE_MAX) {
+        const char *nm = tn_trace_names;
+        for (int64_t f = tn_tr[tn_tr_n - 1][0]; f > 0 && *nm; nm++) f -= *nm == '\n';
+        if (*nm) {
+            k = tn_cat(o, k, cap, ",\"function\":\"", 0);
+            k = tn_cat(o, k, cap / 2, nm, '\n');
+            k = tn_cat(o, k, cap, "\"", 0);
+        }
+    }
+    k = tn_cat(o, k, cap, "}", 0);
+    if (tn_rep[0]) {
+        for (int i = 0; i < 3; i++) tn_write(1, tn_rep[i], tn_rep_n[i]);
+        tn_write(1, o, k);
+        tn_write(1, tn_rep[3], tn_rep_n[3]);
+        tn_leave(1);
+    }
+    k = tn_cat(o, k, sizeof o, "}\n", 0);
+    tn_write(2, "{\"ok\":false,\"runtime_error\":", 28);
+    tn_write(2, o, k);
+#ifndef _WIN32 // there the buffer of stdout is out of reach, and fflush could wait for a lock without end
+    tn_write_printed();
+#endif
+    tn_leave(101);
+}
+static void tn_overflow(void) {
 #ifdef _WIN32
     tn_over = 1;
 #endif
@@ -636,15 +882,11 @@ static void tn_segv(int s) {
     // stdio is not safe here, so write what the program has printed so far by hand
 #ifdef _WIN32
     fflush(stdout); // stdout cannot be read from outside on Windows; a deadlock is possible but unlikely
-    size_t n = 0, k = 0;
-#elif defined(__APPLE__)
-    size_t n = stdout->_bf._base == (unsigned char *)tn_buf ? (size_t)(stdout->_p - stdout->_bf._base) : 0, k = 0;
 #else
-    size_t n = __fpending(stdout), k = 0;
+    tn_write_printed();
 #endif
-    while (k < n) { ssize_t w = write(1, tn_buf + k, n - k); if (w <= 0) break; k += (size_t)w; }
     static const char m[] = "{\"ok\":false,\"runtime_error\":" TN_R009 "}\n";
-    ssize_t r = write(2, m, sizeof m - 1); (void)r;
+    tn_write(2, m, sizeof m - 1);
     _exit(101);
 }
 #endif
@@ -686,8 +928,10 @@ static void tn_segv_return(int s, siginfo_t *i, void *u) {
         tn_return_to(u, (void (*)(void))tn_frozen_fault, 0, 0, tn_sp_of(u) - 128);
         return;
     }
+    (void)s;
+    if (!tn_is_overflow((uintptr_t)i->si_addr, tn_sp_of(u))) tn_bad((uintptr_t)i->si_addr, 1);
     jmp_buf *to = tn_part ? tn_part : tn_guard ? (jmp_buf *)tn_guard : tn_catching ? (jmp_buf *)&tn_jmp : 0;
-    if (!to) tn_segv(s);
+    if (!to) tn_overflow();
     if (!tn_part) memcpy(tn_err, TN_R009, sizeof TN_R009);
     // _longjmp needs no stack; the one of the thread is full
     uintptr_t sp = (uintptr_t)to;
@@ -747,12 +991,18 @@ static int tn_trap_at(char *pc, void *u) {
     return 0;
 }
 #ifdef _WIN32
-// The first handler of every exception: illegal instructions of the trap table, and stack overflows.
+// The first handler of every exception: illegal instructions of the trap table, stack overflows, bad accesses.
 static LONG CALLBACK tn_exception(EXCEPTION_POINTERS *e) {
     DWORD c = e->ExceptionRecord->ExceptionCode;
     if (c == EXCEPTION_ILLEGAL_INSTRUCTION) tn_trap_at((char *)e->ContextRecord->Rip, 0);
-    else if (c == EXCEPTION_ACCESS_VIOLATION && e->ExceptionRecord->NumberParameters >= 2 && tn_frozen((void *)e->ExceptionRecord->ExceptionInformation[1])) tn_frozen_fault();
-    else if (c == EXCEPTION_STACK_OVERFLOW || c == EXCEPTION_ACCESS_VIOLATION) tn_segv(0);
+    else if (c == EXCEPTION_STACK_OVERFLOW) tn_overflow();
+    else if (c == EXCEPTION_ACCESS_VIOLATION) {
+        // -1: the processor does not say the address (one that no pointer can have)
+        uintptr_t at = e->ExceptionRecord->NumberParameters >= 2 ? (uintptr_t)e->ExceptionRecord->ExceptionInformation[1] : (uintptr_t)-1;
+        if (tn_frozen((void *)at)) tn_frozen_fault();
+        if (at != (uintptr_t)-1 && tn_is_overflow(at, (uintptr_t)e->ContextRecord->Rsp)) tn_overflow(); // the guard page was used up before
+        tn_bad(at, at != (uintptr_t)-1);
+    }
     return EXCEPTION_CONTINUE_SEARCH;
 }
 TN void tn_init(void) {
@@ -791,11 +1041,21 @@ static void tn_ill(int s, siginfo_t *i, void *u) {
     signal(s, SIG_DFL); // not ours: happens again and kills the program
 }
 #ifndef __APPLE__ // there tn_segv_return
-// a write into a frozen value, else a stack overflow
+// a write into a frozen value, a stack overflow, or a bad access
 static void tn_segv_info(int s, siginfo_t *i, void *u) {
-    (void)u;
+    (void)s;
     if (tn_frozen(i->si_addr)) tn_frozen_fault();
-    tn_segv(s);
+#if defined(__linux__) && defined(__x86_64__)
+    uintptr_t sp = (uintptr_t)((ucontext_t *)u)->uc_mcontext.gregs[REG_RSP];
+#elif defined(__linux__) && defined(__aarch64__)
+    uintptr_t sp = (uintptr_t)((ucontext_t *)u)->uc_mcontext.sp;
+#else
+    uintptr_t sp = 0;
+    (void)u;
+#endif
+    int known = i->si_code > 0 && i->si_code != 0x80; // SI_KERNEL: an address that no pointer can have, not told
+    if (known && tn_is_overflow((uintptr_t)i->si_addr, sp)) tn_overflow();
+    tn_bad((uintptr_t)i->si_addr, known);
 }
 #endif
 TN void tn_init(void) {
@@ -805,6 +1065,7 @@ TN void tn_init(void) {
     stack_t ss; memset(&ss, 0, sizeof ss);
     ss.ss_sp = alt; ss.ss_size = sizeof alt;
     sigaltstack(&ss, 0);
+    tn_stack_note();
     struct sigaction sa; memset(&sa, 0, sizeof sa);
     sa.sa_flags = SA_ONSTACK | SA_NODEFER | SA_SIGINFO; // NODEFER: a test may overflow after another did
 #ifdef __APPLE__
@@ -1488,8 +1749,10 @@ TN tn_str *tn_chr(int64_t c, int64_t line) { if (c < 0 || c > 255) tn_panic(7, l
 // the arena, so that a loop that passes megabytes to C does not keep a copy of each. tn_cstr_reset starts a call.
 #define TN_CSTR_BIG 65536
 #define TN_CSTR_SLOTS 16
-static _Thread_local struct { char *p; size_t cap; } tn_cstr_ring[TN_CSTR_SLOTS];
-static _Thread_local unsigned tn_cstr_next;
+// One for all C units of a split build: tn_thread_memory frees them when a thread of a module ends.
+typedef struct { char *p; size_t cap; } tn_cstr_slot;
+TN_VAR _Thread_local tn_cstr_slot tn_cstr_ring[TN_CSTR_SLOTS];
+TN_VAR _Thread_local unsigned tn_cstr_next;
 TN void tn_cstr_reset(void) { tn_cstr_next = 0; }
 TN char *tn_cstr(tn_str *s) {
     char *p;
@@ -2056,9 +2319,11 @@ TN tn_str *tn_read_file(tn_str *p, int64_t line) {
     int fd = tn_open(s, O_RDONLY | O_CLOEXEC, 0);
     free(s);
     tn_str *r = fd < 0 ? 0 : tn_slurp(fd, line);
-    if (r) tn_own_big(r, -1); // freed with its region, with free()
     if (!r) tn_io_fail("cannot read ", p, line);
-    return r;
+    if (r->len > 4000) { tn_own_big(r, -1); return r; } // freed with its region, with free()
+    tn_str *q = tn_mk(r->d, r->len); // tn_keep_str looks for texts with a record only above this length
+    free(r);
+    return q;
 }
 TN void tn_write_file(tn_str *p, tn_str *t, int64_t line) {
     char *s = tn_path(p, "cannot write ", line);
@@ -2583,7 +2848,8 @@ TN_VAR struct {
 } tn_pool TN_INIT({ .lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .ended = PTHREAD_COND_INITIALIZER });
 
 static int tn_threads(void) {
-    if (!tn_pool.threads) {
+    int known = __atomic_load_n(&tn_pool.threads, __ATOMIC_ACQUIRE);
+    if (!known) { // several threads may get here at once, all with the same numbers
         const char *e = getenv("FLEDGE_THREADS");
 #ifdef __linux__
         cpu_set_t set;
@@ -2604,15 +2870,16 @@ static int tn_threads(void) {
         long c = sysconf(_SC_NPROCESSORS_ONLN);
         int n = e ? atoi(e) : c > 0 ? (int)c : 1;
 #endif
-        tn_pool.threads = n < 1 ? 1 : n > 16 ? 16 : n;
-        tn_all_threads = n < 1 ? 1 : n > 256 ? 256 : n;
+        __atomic_store_n(&tn_all_threads, n < 1 ? 1 : n > 256 ? 256 : n, __ATOMIC_RELAXED);
+        known = n < 1 ? 1 : n > 16 ? 16 : n;
+        __atomic_store_n(&tn_pool.threads, known, __ATOMIC_RELEASE); // last: who sees it uses tn_all_threads too
     }
-    return tn_pool.threads;
+    return known;
 }
 // threads for `parallel`, which has no limit of 16 parts
 static int tn_cores(void) {
     tn_threads();
-    return tn_all_threads;
+    return __atomic_load_n(&tn_all_threads, __ATOMIC_RELAXED);
 }
 static void tn_part_run(int p) {
     __typeof__(tn_pool) *q = &tn_pool;
@@ -2645,6 +2912,7 @@ static void *tn_helper(void *alt) {
     stack_t ss; memset(&ss, 0, sizeof ss);
     ss.ss_sp = alt; ss.ss_size = 65536;
     sigaltstack(&ss, 0);
+    tn_stack_note();
 #endif
     uint64_t seen = 0;
     pthread_mutex_lock(&tn_pool.lock);
@@ -3222,6 +3490,7 @@ static void tn_region_fault(const char *when) {
     fprintf(stderr, "fledge: %s, the record of a large buffer is not in the region of its array or map\n", when);
     abort();
 }
+static int tn_outside_cb(const void *p);
 // r was just noted; with tn_use the chunks of later arenas are in s->chunk of a side arena
 static void tn_record_check(const tn_bigrec *r) {
     if (!r->owner || r->size < 0) return;
@@ -3231,6 +3500,7 @@ static void tn_record_check(const tn_bigrec *r) {
         if (tn_home(p, &none) != tn_home(r, &none)) tn_region_fault("after growth");
         return;
     }
+    if (tn_outside_cb(p)) return; // the arena of a callback is never freed, so the record there outlives the array
     for (tn_side *sd = tn_sides; sd; sd = sd->up)
         for (tn_chunk *c = sd->chunk; c; c = c->before)
             if (p > (char *)c && p < c->end) tn_region_fault("after growth");
@@ -3917,6 +4187,7 @@ TN void tn_thread_init(void) {
     ss.ss_sp = malloc(ss.ss_size);
     if (ss.ss_sp) sigaltstack(&ss, &tn_alt_before);
     tn_alt_stack = ss.ss_sp;
+    tn_stack_note();
 #endif
 }
 // Runs f(arg), which calls Fledge code. A runtime error there ends only this call, and the result is the error as
@@ -3925,10 +4196,14 @@ TN void tn_thread_init(void) {
 TN const char *tn_guarded(void (*f)(void *), void *arg) {
     sigjmp_buf j, *volatile before = tn_guard;
     void *volatile sides = tn_sides_now();
-    if (sigsetjmp(j, 0)) { tn_guard = before; tn_stack_again(); tn_sides_back(sides); return tn_err; }
+    tn_doing w = {{0}, {0}}, *volatile outer = tn_doing_now, *volatile mine = &w;
+    if (sigsetjmp(j, 0)) { tn_guard = before; tn_stack_again(); tn_sides_back(sides); tn_doing_now = outer; tn_work_end(mine); return tn_err; }
     tn_guard = &j;
+    tn_doing_now = &w;
     f(arg);
     tn_guard = before;
+    tn_doing_now = outer;
+    tn_work_end(&w);
     return 0;
 }
 // A str with the n bytes at s, a zeroed struct of n bytes, a {str: str} map and its entries.
@@ -4349,7 +4624,7 @@ static void tn_chunk_free(tn_chunk *c) {
     TN_UNPOISON(c, n);
     if (n == (size_t)1 << 20) {
         pthread_mutex_lock(&tn_gspare_mu);
-        int keep = __atomic_load_n(&tn_gspare_n, __ATOMIC_RELAXED) < 64 + 16 * tn_all_threads; // the loans of the next parallel code
+        int keep = __atomic_load_n(&tn_gspare_n, __ATOMIC_RELAXED) < 64 + 16 * __atomic_load_n(&tn_all_threads, __ATOMIC_RELAXED); // the loans of the next parallel code
         if (keep) { c->before = tn_gspare; tn_gspare = c; __atomic_add_fetch(&tn_gspare_n, 1, __ATOMIC_RELAXED); }
         pthread_mutex_unlock(&tn_gspare_mu);
         if (keep) return;
@@ -4813,6 +5088,7 @@ static void tn_unlock_to(int n) {
 // Runs closure cl with n values; gives 0, or the error (malloc'd JSON) when it stopped with one.
 static char *tn_run_guarded(void *cl, int n, int64_t a, int64_t b, int64_t c) {
     sigjmp_buf j, *volatile before = tn_guard;
+    tn_doing w = {{0}, {0}}, *volatile outer = tn_doing_now, *volatile mine = &w;
     volatile int held = tn_held_n;
     void *volatile sides = tn_sides_now();
     // tn_guard is set only once j is filled in: the stack may end inside sigsetjmp, and the handler of the overflow
@@ -4823,12 +5099,17 @@ static char *tn_run_guarded(void *cl, int n, int64_t a, int64_t b, int64_t c) {
         tn_unlock_to(held);
         tn_sides_back(sides);
         char *e = strdup(tn_err);
+        tn_doing_now = outer;
+        tn_work_end(mine);
         if (!e) tn_panic(10, 0, 0, 0);
         return e;
     }
     tn_guard = &j;
+    tn_doing_now = &w;
     tn_call_cl(cl, n, a, b, c);
     tn_guard = before;
+    tn_doing_now = outer;
+    tn_work_end(&w);
     return 0;
 }
 
@@ -5607,7 +5888,21 @@ static tn_arr *tn_freeze(tn_arr *x, const tn_str *desc) {
         pthread_once(&tn_fz_once, tn_fz_reserve);
         if (!tn_fz_lo) tn_panic(10, 0, 0, 0);
 #endif
+        // an error (the value is too deep, no memory) must give the lock free, and then goes on to who catches it
+        sigjmp_buf j, *before = tn_guard;
+        jmp_buf *part = tn_part;
+        void *sides = tn_sides_now();
         pthread_mutex_lock(&tn_fz_mu);
+        if (sigsetjmp(j, 0)) {
+            tn_guard = before; tn_part = part;
+            tn_stack_again();
+            tn_sides_back(sides);
+            pthread_mutex_unlock(&tn_fz_mu);
+            tn_desc_done(&d);
+            TN_IN_PART();
+            tn_raise_placed();
+        }
+        tn_guard = &j; tn_part = 0;
         char *start = tn_fz_cur = tn_fz_top;
         tn_fz_item(&d, 0, r->p, x->p);
         char *top = (char *)tn_up((size_t)tn_fz_cur, tn_page_size());
@@ -5621,6 +5916,7 @@ static tn_arr *tn_freeze(tn_arr *x, const tn_str *desc) {
         }
         tn_fz_top = top;
         if (tn_fz_end < top) tn_fz_end = top;
+        tn_guard = before; tn_part = part;
         pthread_mutex_unlock(&tn_fz_mu);
     }
     tn_desc_done(&d);
@@ -6186,11 +6482,16 @@ static void tn_lib_swap(void) {
     tn_lib_by_gen = a.gen; tn_lib_by = a.by; tn_loans = a.loans;
 }
 #ifdef TN_ASAN
+// is p in an arena that a callback of Objective-C set aside?
+static int tn_outside_cb(const void *p) {
+    int in = 0;
+    for (tn_cb *c = tn_cb_top; c && !in; c = c->next) in = tn_arena_has(&c->before, p);
+    return in;
+}
 // for tn_old_check: is x in an arena of this thread that is set aside, or in one of a callback (those are never freed)?
 static int tn_elsewhere(const void *x) {
     tn_arena a = { tn_lib_other.cur, tn_lib_other.end, tn_lib_other.chunk, tn_lib_other.bigs, tn_lib_other.loans };
-    int in = tn_arena_has(&a, x);
-    for (tn_cb *c = tn_cb_top; c && !in; c = c->next) in = tn_arena_has(&c->before, x);
+    int in = tn_arena_has(&a, x) || tn_outside_cb(x);
     pthread_mutex_lock(&tn_cb_mu);
     for (tn_cb *c = tn_cb_spare; c && !in; c = c->next) in = tn_arena_has(&c->own, x);
     pthread_mutex_unlock(&tn_cb_mu);

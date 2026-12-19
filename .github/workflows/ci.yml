@@ -114,7 +114,7 @@ jobs:
     name: objc macos-x86-64
     if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]') }}
     runs-on: macos-15-intel # macos-13, the older Intel image, is retired
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -122,9 +122,15 @@ jobs:
       - name: build
         run: cargo build --release
       - name: objc and Metal
+        timeout-minutes: 8
         run: |
           [ "$(uname -m)" = x86_64 ]
+          system_profiler SPDisplaysDataType | grep "Chipset Model"
           bash tests/objc.sh
+      - name: processes left over
+        if: always()
+        timeout-minutes: 1
+        run: ps -axo pid,ppid,stat,etime,command | grep -v "/System/\|/usr/libexec/\|/usr/sbin/"
 
   # ThreadSanitizer on the C of the thread tests (tests/threads.sh --tsan): no data race may be reported
   tsan:

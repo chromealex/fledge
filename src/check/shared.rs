@@ -8,7 +8,7 @@
 //! function it calls; all are computed again until nothing changes (objects only get added, and there are finitely
 //! many). Where the analysis cannot tell two things apart it takes them for one: it may refuse a program that has
 //! no race. Value structs are not shared: each name, item and field has one of its own (spec/values.md).
-use super::conc::{visit, visit_expr, Node};
+use super::conc::{ptr_in, ptr_uses, visit, visit_expr, Node, WAY};
 use super::global::global_of;
 use crate::ast::*;
 use crate::conc::HANDS;
@@ -380,6 +380,9 @@ impl<'a> Walk<'a, '_> {
             return false;
         }
         let Some(t) = self.p.structs.iter().find(|s| s.name == GLOBALS).map(|s| s.tys[g].clone()) else { return false };
+        if ptr_in(self.p, &t, &mut vec![]).is_some() {
+            return false;
+        }
         let Some(t) = self.tys.id(&t) else { return true };
         let all = self.types_in(t);
         let shared = &self.tys.shared;
@@ -396,6 +399,46 @@ impl<'a> Walk<'a, '_> {
         let (g, by) = sums[u].globals.iter().find(|(g, _)| !self.constant(**g))?;
         let by = by.as_ref().filter(|b| !b.ends_with(" lambda")).map_or(String::new(), |b| format!(" in `{b}`"));
         Some(format!("{} uses the global `{}`{by}", quoted(&self.units[u].name), self.p.globals[*g].name))
+    }
+
+    /// A captured variable of unit u, or of a function value that it captured, through which it uses a ptr: its name and
+    /// what it holds.
+    fn captured_ptr(&mut self, u: usize, seen: &mut Vec<usize>) -> Option<(String, String)> {
+        if seen.contains(&u) {
+            return None;
+        }
+        seen.push(u);
+        let (units, p) = (self.units, self.p);
+        let body = units[u].expr?;
+        let locals = &p.funcs[units[u].func].locals;
+        let caps = &units[u].caps;
+        let one = [Stmt { k: SK::Expr(body.clone()), sp: body.sp }];
+        if let Some((name, _, what)) = ptr_uses(p, locals, &one, &|v| caps.iter().any(|c| c.0 == v)).into_iter().next() {
+            return Some((name, what));
+        }
+        for (id, _) in caps {
+            let Some(t) = self.tys.id(&locals[*id]) else { continue };
+            for t in self.types_in(t) {
+                for w in self.by_type.get(&t).cloned().unwrap_or_default() {
+                    if let Some(x) = self.captured_ptr(w, seen) {
+                        return Some(x);
+                    }
+                }
+            }
+        }
+        None
+    }
+    /// The function value f, which is from outside of the parallel code around, runs in it.
+    fn no_ptr(&mut self, f: Obj, sp: Span) {
+        if self.errs.is_none() || !self.from_outside(f) {
+            return;
+        }
+        for u in self.codes_of(f) {
+            if let Some((name, what)) = self.captured_ptr(u, &mut vec![]) {
+                let who = quoted(&self.units[u].name);
+                self.add(Diag::new("FDG0012", sp, format!("{who} captured `{name}`, which holds {what} and cannot go to another thread, but it is called in parallel code here{WAY}")));
+            }
+        }
     }
 
     /// The call at `sp` of unit u with these arguments (captured values first).
@@ -558,6 +601,9 @@ impl<'a> Walk<'a, '_> {
                 r.extend(self.tys.id(&ret).map(|t| (Org::Given(k), t)));
                 continue;
             }
+            if !self.bodies.is_empty() {
+                self.no_ptr(*f, sp);
+            }
             let known = self.out.codes.get(f).cloned();
             let units: Vec<usize> = match &known {
                 Some(c) => c.iter().copied().collect(),
@@ -604,6 +650,7 @@ impl<'a> Walk<'a, '_> {
             if self.errs.is_none() {
                 continue;
             }
+            self.no_ptr(*f, sp);
             for u in self.codes_of(*f) {
                 let (sums, units) = (self.sums, self.units);
                 if let Some(m) = self.used_global(u) {
@@ -660,6 +707,9 @@ impl<'a> Walk<'a, '_> {
             for u in self.codes_of(*f) {
                 let (sums, units) = (self.sums, self.units);
                 let who = quoted(&units[u].name);
+                if let Some((name, what)) = self.captured_ptr(u, &mut vec![]) {
+                    self.add(Diag::new("FDG0012", sp, format!("{who} captured `{name}`, which holds {what} and cannot go to another thread, but it runs on one here{WAY}")));
+                }
                 if let Some(m) = self.used_global(u) {
                     self.add(Diag::new("FDG0012", sp, format!("{m} and runs on another thread here; {ELSE}")));
                 }
@@ -1095,9 +1145,14 @@ struct Map<'c> {
 /// Is there anything to look at: parallel code, or a function value that goes to another thread?
 fn needed(p: &Prog) -> bool {
     let mut found = p.funcs.iter().any(|f| f.ext.as_ref().is_some_and(|e| HANDS.contains(&e.sym.as_str())));
+    // a function value may carry a ptr into parallel code
+    let mut ptrs = false;
+    for f in p.funcs.iter().filter(|f| f.ext.is_none() && f.locals.iter().any(|t| ptr_in(p, t, &mut vec![]).is_some())) {
+        visit(&f.body, &mut |n| ptrs |= matches!(n, Node::E(Expr { k: EK::Closure(LAMBDA, _), .. })));
+    }
     for f in p.funcs.iter().filter(|f| f.ext.is_none()) {
         visit(&f.body, &mut |n| match n {
-            Node::S(Stmt { k: SK::Conc(c), .. }) if ALL && !matches!(**c, Conc::Lock { .. }) => found = true,
+            Node::S(Stmt { k: SK::Conc(c), .. }) if (ALL || ptrs) && !matches!(**c, Conc::Lock { .. }) => found = true,
             Node::E(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Conc)), .. }) if matches!(a[0].k, EK::Int(op::JOB)) || matches!(a[0].k, EK::Int(op::SPAWN)) && matches!(a[1].k, EK::CallFn(..)) => found = true,
             _ => {}
         });

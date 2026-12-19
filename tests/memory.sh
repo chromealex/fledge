@@ -14,7 +14,7 @@ quick=0; short=0
 case "$2" in --quick) quick=1 ;; --short) quick=1; short=1 ;; esac
 # MinGW gcc has no AddressSanitizer, and clang's on Windows is for MSVC programs: Linux and macOS check this
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP tests/memory.sh: no ASan for MinGW programs"; exit 0 ;; esac
-export tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+export tmp=$(mktemp -d); trap 'pkill -KILL -f "^$tmp/" 2> /dev/null; rm -rf "$tmp"' EXIT # `leaks` leaves programs, see tests/objc.sh
 fail() { echo "FAIL $*"; touch "$tmp/failed"; }
 cc=${CC:-clang}
 command -v "$cc" >/dev/null || cc=gcc
@@ -37,7 +37,7 @@ files=()
 changed=$(git diff --name-only origin/main -- std tests src/runtime.c 2>/dev/null; git ls-files --others --exclude-standard tests 2>/dev/null)
 in_short() {
     n=$(basename "$1" .fdg)
-    case $n in keep_* | links_* | split_loop | replaced | value_loop_region | value_return_region | memory | regressions | enums | maps | optional | thread_values | csv_test) return 0 ;; esac
+    case $n in keep_* | links_* | split_loop | large_data | parallel_slots_loop | replaced | value_loop_region | value_return_region | memory | regressions | enums | maps | optional | thread_values | csv_test) return 0 ;; esac
     grep -qxF "tests/ok/$n.fdg" <<< "$changed" || { [[ $n == std_* ]] && grep -qE "^std/${n#std_}\.(c|fdg)$" <<< "$changed"; }
 }
 for f in tests/ok/*.fdg; do
@@ -87,6 +87,53 @@ _, _, r = os.wait4(p.pid, 0)
 print(int(r.ru_maxrss / (1 << 20 if sys.platform == "darwin" else 1 << 10)))
 EOF
 }
+# The checks of spec/memory.md ("the region is always that of the array or map") must stop a program where it is not so:
+# the generated C with the choice of the region taken out or turned round, and each check alone.
+cat > "$tmp/regions.fdg" <<'F'
+fn rows() -> [{str: int}] {
+	return [{}, {}]
+}
+
+fn young() -> int {
+	var n = 0
+	for r in 0..3 {
+		let a = rows()[0]
+		for i in 0..2 { a[str(i)] = i }
+		n += len(a)
+	}
+	return n
+}
+
+fn older() -> int {
+	let by: {str: int} = {}
+	var n = 0
+	for r in 0..900 {
+		let key = "item "+str(r)
+		by[key+"!"] = r
+		n += len(key)
+	}
+	return len(by)+n
+}
+
+fn main() {
+	let t = spawn young()
+	print(wait(t)+older())
+}
+F
+"$fledge" build --release "$tmp/regions.fdg" -o "$tmp/regions" --emit-c "$tmp/regions.c" > /dev/null 2>&1 || fail "build regions.fdg"
+region() { # wanted message or number, sed script for the C
+    sed "$2" "$tmp/regions.c" > "$tmp/regions_x.c"
+    [ -z "$2" ] || ! cmp -s "$tmp/regions.c" "$tmp/regions_x.c" || fail "regions: the change '$2' does not fit the C any more"
+    $cc -O1 $san -fwrapv -w "$tmp/regions_x.c" -o "$tmp/regions_x" $link -lm -pthread 2> "$tmp/regions.log" || { fail "cc regions: $(head -c 300 "$tmp/regions.log")"; return; }
+    got=$(ASAN_OPTIONS=detect_leaks=0:abort_on_error=0 "$tmp/regions_x" 2>&1)
+    grep -qF "$1" <<< "$got" || fail "regions: wanted '$1' with '$2', got: $(head -c 300 <<< "$got")"
+}
+pick='s/if (!m->cap) a = tn_home(m, a);'; blind='s/define TN_RECORD(r) tn_record_check(r)/define TN_RECORD(r) ((void)(r))/'
+region 7996 ""
+region "fledge: after growth, the record" "$pick//"
+region "fledge: at the end of a task, part or message, the record" "$pick//; $blind"
+region "fledge: at a release, the record" "$pick/if (!m->cap) a = 0;/; $blind"
+
 # programs that make hundreds of MB of garbage (1.3 GB for big_arrays) and keep little: the bound is 100 MB (the system allocator keeps some freed blocks)
 for f in tests/memory/*.fdg; do
     n=$(basename "$f" .fdg)

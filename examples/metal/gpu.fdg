@@ -72,12 +72,20 @@ fn encode_triangle(g: Gpu, cb: objc.id, pass: objc.id) {
 fn render_offscreen(g: Gpu, w: int, h: int) -> [u8] {
 	let td = apple.MTLTextureDescriptor_texture2DDescriptorWithPixelFormat_width_height_mipmapped(apple.MTLPixelFormatBGRA8Unorm, w, h, false)
 	apple.setUsage(td, apple.MTLTextureUsageRenderTarget|apple.MTLTextureUsageShaderRead)
-	apple.setStorageMode(td, apple.MTLStorageModeShared)
+	// a GPU with its own memory has no shared textures: there the pixels are copied back before they are read
+	let unified = apple.hasUnifiedMemory(g.device)
+	let mode = match unified { true => apple.MTLStorageModeShared, false => apple.MTLStorageModeManaged }
+	apple.setStorageMode(td, mode)
 	let tex = apple.newTextureWithDescriptor(g.device, td)
 	let pass = apple.MTLRenderPassDescriptor_renderPassDescriptor()
 	apple.setTexture(apple.objectAtIndexedSubscript(apple.colorAttachments(pass), 0), tex)
 	let cb = apple.commandBuffer(g.queue)
 	encode_triangle(g, cb, pass)
+	if !unified {
+		let blit = apple.blitCommandEncoder(cb)
+		apple.synchronizeResource(blit, tex)
+		apple.endEncoding(blit)
+	}
 	apple.commit(cb)
 	apple.waitUntilCompleted(cb)
 	let n = w*h*4

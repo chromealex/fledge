@@ -20,7 +20,7 @@ build() {
     rm -f "$d/p$exe"
     (cd "$d" && FLEDGE_CACHE=off "$fledge" build "$@" p.fdg -o "p$exe" >log 2>&1) || fail "build $* $name: $(head -c 400 "$d/log")"
 }
-for f in "$here"/ok/{parallel,thread_values,generics,lambdas,values,maps,strings,errors,std_collections}.fdg "$here"/semantics/order.fdg; do
+for f in "$here"/ok/{parallel,thread_values,generics,lambdas,values,maps,strings,errors,std_collections,json_generics}.fdg "$here"/semantics/order.fdg; do
     name=${f##*/}
     case $f in */ok/*) python3 "$here/../tools/tests_to_main.py" "$f" "$a/p.fdg" ;; *) cp "$f" "$a/p.fdg" ;; esac
     cp "$a/p.fdg" "$b/p.fdg"
