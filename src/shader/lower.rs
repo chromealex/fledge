@@ -92,7 +92,7 @@ pub fn walk_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
 }
 
 /// Shader attributes and where they may stand.
-pub const STAGES: &[&str] = &["vertex", "fragment", "compute"];
+pub const STAGES: &[&str] = &["vertex", "fragment", "compute", "mesh"];
 pub const BUILTINS_IN: &[(&str, &str)] = &[
     ("vertex_index", "vertex"),
     ("instance_index", "vertex"),
@@ -200,6 +200,8 @@ pub const FORMATS: &[(&str, S)] = &[
     ("rgba32float", S::F), ("rgba16float", S::F), ("rgba8unorm", S::F), ("rgba8snorm", S::F), ("r32float", S::F),
     ("rg32float", S::F), ("r32uint", S::U), ("r32sint", S::I), ("rgba32uint", S::U), ("rgba32sint", S::I),
 ];
+/// Functions of a ray query: Fledge name, short name in the prelude (`shader_rq_SHORT`), and result.
+pub const RAYQ: &[(&str, &str)] = &[("ray_proceed", "next"), ("ray_candidate", "cand"), ("ray_committed", "hit"), ("ray_confirm", "ok"), ("ray_terminate", "end")];
 /// Derivatives: only in fragment shaders.
 pub const DERIV: &[&str] = &["ddx", "ddy", "fw", "ddxf", "ddyf", "ddxc", "ddyc", "fwf", "fwc"];
 /// Fledge built-ins that also run on the GPU.
@@ -219,7 +221,7 @@ fn op_name(op: Op) -> Option<&'static str> {
 /// The type of `a op b` for vectors and matrices.
 pub fn vec_op(op: Op, a: &G, b: &G) -> Result<G, String> {
     let bad = || Err(format!("`{}` does not work on {} and {}", op_sym(op), a.name(), b.name()));
-    if op == Op::Rem && (a.kind() == Some(S::F) || b.kind() == Some(S::F)) {
+    if op == Op::Rem && (a.kind().is_some_and(S::float) || b.kind().is_some_and(S::float)) {
         return Err("`%` works on integers only; for floats write x - y * floor(x / y)".into());
     }
     match (a, b) {
@@ -326,6 +328,10 @@ pub struct Lower<'a> {
     formats: HashMap<(usize, usize), String>,
     /// format of each image2d parameter of the function being lowered, by name
     img_fmt: HashMap<String, String>,
+    /// `@vertices(n)` and `@triangles(n)` parameters of entry points, by the place of the parameter
+    mesh_attrs: HashSet<(usize, usize)>,
+    /// the outputs of the mesh shader being lowered, which it writes item by item and never reads
+    mesh_out: HashSet<String>,
     ret: G,
     pub need: BTreeSet<String>,
     pub errs: Vec<Diag>,
@@ -337,6 +343,7 @@ pub fn g_in(t: &TyEx, structs: &HashMap<String, Vec<(String, G)>>, lowered: bool
         match n.as_str() {
             "long" => return U1,
             "i128" => return G::V(S::L, 1),
+            "f64" => return H1,
             _ => {}
         }
     }
@@ -352,11 +359,25 @@ pub fn g_in(t: &TyEx, structs: &HashMap<String, Vec<(String, G)>>, lowered: bool
 }
 /// The type of an item of an array or a field of a struct: lowering does not rename those.
 pub fn g_store(t: &TyEx, structs: &HashMap<String, Vec<(String, G)>>) -> G {
-    g_in(t, structs, false)
+    match t {
+        // f16 is an f64 on the CPU, also in fields and arrays
+        TyEx::Name(n, _) if n == "f64" => H1,
+        TyEx::Arr(x) if matches!(&**x, TyEx::Name(n, _) if n == "f64") => G::Buf(Box::new(H1)),
+        _ => g_in(t, structs, false),
+    }
+}
+/// f16 is an f64 on the CPU: renames it in a written type, also in arrays.
+pub fn rename_half(t: &mut TyEx) {
+    match t {
+        TyEx::Name(n, _) if n == "f16" => *n = "f64".into(),
+        TyEx::Arr(x) | TyEx::Opt(x, _) => rename_half(x),
+        _ => {}
+    }
 }
 /// Renames the types that the CPU keeps in another type: u32 as long, and in GPU code long (i64) as i128,
 /// so that a long of the CPU stays a u32 of the GPU.
 pub fn rename_ty(t: &mut TyEx, gpu: bool) {
+    rename_half(t);
     if let TyEx::Name(n, sp) = t {
         let to = match n.as_str() {
             "u32" => "long",
@@ -386,6 +407,8 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         stage: None,
         formats: p.attrs.iter().filter(|a| a.name == "format").map(|a| ((a.on.s, a.on.e), a.args.first().cloned().unwrap_or_default())).collect(),
         img_fmt: HashMap::new(),
+        mesh_attrs: p.attrs.iter().filter(|a| a.name == "vertices" || a.name == "triangles").map(|a| (a.on.s, a.on.e)).collect(),
+        mesh_out: HashSet::new(),
         ret: G::Void,
         need: BTreeSet::new(),
         errs: vec![],
@@ -449,6 +472,16 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         l.file = file_of(f.sp.s);
         l.func(f, gpu.contains(&i));
     }
+    for s in &mut p.structs {
+        for f in &mut s.fields {
+            rename_half(&mut f.2);
+        }
+    }
+    for c in &mut p.consts {
+        if let Some(t) = &mut c.ty {
+            rename_half(t);
+        }
+    }
     let src = super::prelude::source(&l.need, &l.structs, bodies);
     match crate::lexer::lex_from(&src, 0, 1) {
         Ok(mut t) => {
@@ -493,6 +526,35 @@ impl Lower<'_> {
     }
     fn err(&mut self, code: &'static str, sp: Span, m: impl Into<String>) {
         self.errs.push(Diag::new(code, sp, m));
+    }
+    /// `e` of type `have` where a `want` goes: a float literal where an f16 goes is rounded as the GPU keeps it;
+    /// an f32 for an f16, or the other way round, is an error (FDG0006). Gives the type `e` has then.
+    fn fit_half(&mut self, e: &mut Expr, have: &G, want: &G) -> G {
+        fn lit(e: &mut Expr) -> Option<&mut f64> {
+            match &mut e.k {
+                EK::Float(v) => Some(v),
+                EK::Neg(x) => match &mut x.k {
+                    EK::Float(v) => Some(v),
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
+        match (have, want) {
+            (h, w) if *h == F1 && *w == H1 => {
+                if let Some(v) = lit(e) {
+                    *v = round_f16(*v);
+                    return H1;
+                }
+                self.err("FDG0006", e.sp, "this is a float (f32), not an f16; convert it: f16(x)");
+                G::Other
+            }
+            (h, w) if *h == H1 && *w == F1 => {
+                self.err("FDG0006", e.sp, "this is an f16, not a float (f32); convert it: float(x)");
+                G::Other
+            }
+            _ => have.clone(),
+        }
     }
     /// Something a GPU cannot do, in a function that runs there.
     fn no_gpu(&mut self, sp: Span, what: &str) {
@@ -546,7 +608,14 @@ impl Lower<'_> {
         let entry = gpu && self.entries.contains(&f.sp.s);
         self.stage = if entry { self.stages.get(&f.sp.s).copied() } else { None };
         self.img_fmt.clear();
+        self.mesh_out.clear();
         for i in 0..f.params.len() {
+            if entry && self.mesh_attrs.contains(&(f.params[i].1.s, f.params[i].1.e)) {
+                self.mesh_out.insert(f.params[i].0.clone());
+            }
+            if gpu && matches!(&f.params[i].2, TyEx::Name(n, _) if n == "ray_query") {
+                self.err("FDG0013", f.params[i].1, "a ray_query stays in the function that makes it; pass the acceleration_structure and make the query there");
+            }
             let g = self.ty(&mut f.params[i].2, entry);
             if let Some(fm) = self.formats.get(&(f.params[i].1.s, f.params[i].1.e)) {
                 self.img_fmt.insert(f.params[i].0.clone(), fm.clone());
@@ -561,6 +630,9 @@ impl Lower<'_> {
             Some(t) => self.ty(t, false),
             None => G::Void,
         };
+        if gpu && self.ret == G::RayQ {
+            self.err("FDG0013", f.sp, "a ray_query stays in the function that makes it; return its hit, ray_committed(q)");
+        }
         let mut body = std::mem::take(&mut f.body);
         self.block(&mut body);
         f.body = body;
@@ -642,7 +714,7 @@ impl Lower<'_> {
 
     /// A zero of the type `g`, lowered; None for nothing.
     fn zero_of(&mut self, g: &G, sp: Span) -> Option<Expr> {
-        let num = |s: S| if s == S::F { mk(EK::Float(0.0), sp) } else { mk(EK::Int(0), sp) };
+        let num = |s: S| if s.float() { mk(EK::Float(0.0), sp) } else { mk(EK::Int(0), sp) };
         let mut e = match g {
             G::V(S::B, 1) => mk(EK::Bool(false), sp),
             G::V(s, 1) => num(*s),
@@ -686,10 +758,11 @@ impl Lower<'_> {
         }
         match &mut s.k {
             SK::Let(name, _, _, _, t, v, _) => {
-                let tv = self.ex(v);
+                let mut tv = self.ex(v);
                 let g = match t {
                     Some(t) => {
                         let g = self.ty(t, false);
+                        tv = self.fit_half(v, &tv, &g);
                         if (g.is_value() || tv.is_value()) && tv != G::Other && g != tv && !(tv == I1 && g == U1) {
                             self.err("FDG0006", v.sp, format!("this is a {}, not a {}", tv.name(), g.name()));
                         }
@@ -703,6 +776,9 @@ impl Lower<'_> {
                         tv
                     }
                 };
+                if g == G::RayQ && !matches!(&v.k, EK::Call(n, ..) if n == "shader_rq_new") {
+                    self.err("FDG0013", v.sp, "a ray_query is made in a let or var of its own: var q = ray_query(scene, origin, dir, tmin, tmax, flags, mask)");
+                }
                 if self.gpu && (matches!(g, G::Buf(_)) || g.is_res()) && !private_array(v) {
                     self.err("FDG0013", v.sp, "on the GPU, a buffer or texture is used by the name of its parameter only");
                 }
@@ -712,6 +788,17 @@ impl Lower<'_> {
             }
             SK::Assign(place, op, val) => {
                 let tv = self.ex(val);
+                if let Some(r) = root(place) {
+                    if self.mesh_out.contains(r) {
+                        let whole = matches!(&place.k, EK::Index(a, _) if matches!(a.k, EK::Var(..)));
+                        if !whole || op.is_some() {
+                            self.err("FDG0013", place.sp, format!("an output of a mesh shader is written item by item: {r}[i] = value, all of it at once"));
+                        }
+                    }
+                    if self.look(r) == G::RayQ {
+                        self.err("FDG0013", place.sp, "a ray_query cannot be assigned; make a new one with ray_query(...)");
+                    }
+                }
                 if !matches!(place.k, EK::Var(..)) {
                     if let Some(r) = root(place) {
                         let t = self.look(r);
@@ -724,12 +811,13 @@ impl Lower<'_> {
                 match self.place(place) {
                     Place::Plain(t) => {
                         if let Some(o) = *op {
-                            if t.is_value() || tv.is_value() || t == U1 || (self.gpu && t == G::V(S::L, 1)) {
+                            if t.is_value() || tv.is_value() || t == U1 || t == H1 || (self.gpu && t == G::V(S::L, 1)) {
                                 let (e, _) = self.bin(o, place.clone(), t.clone(), take(val), tv, val.sp);
                                 *val = e;
                                 *op = None;
                             }
                         } else {
+                            let tv = self.fit_half(val, &tv, &t);
                             if (t.is_value() || tv.is_value()) && t != tv && t != G::Other && tv != G::Other {
                                 self.err("FDG0006", val.sp, format!("this is a {}, not a {}", tv.name(), t.name()));
                             }
@@ -815,6 +903,7 @@ impl Lower<'_> {
             SK::Return(Some(e)) => {
                 let t = self.ex(e);
                 let r = self.ret.clone();
+                let t = self.fit_half(e, &t, &r);
                 if (t.is_value() || r.is_value()) && t != r && t != G::Other && r != G::Other {
                     self.err("FDG0006", e.sp, format!("this is a {}, but the function returns {}", t.name(), r.name()));
                 }
@@ -930,6 +1019,24 @@ impl Lower<'_> {
     /// `a op b` for typed, lowered operands.
     fn bin(&mut self, op: Op, a: Expr, ta: G, b: Expr, tb: G, sp: Span) -> (Expr, G) {
         let lit = |e: &Expr| matches!(e.k, EK::Int(_));
+        let flit = |e: &Expr| matches!(e.k, EK::Float(_)) || matches!(&e.k, EK::Neg(x) if matches!(x.k, EK::Float(_)));
+        let (mut a, mut b) = (a, b);
+        // a float literal next to an f16 or halfN is an f16; else f16 and f32 do not mix
+        let (ta, tb) = match (ta.kind(), tb.kind()) {
+            (Some(S::H), Some(S::F)) if flit(&b) && tb.is_scalar() => {
+                let t = self.fit_half(&mut b, &F1, &H1);
+                (ta, t)
+            }
+            (Some(S::F), Some(S::H)) if flit(&a) && ta.is_scalar() => {
+                let t = self.fit_half(&mut a, &F1, &H1);
+                (t, tb)
+            }
+            (Some(S::H), Some(S::F)) | (Some(S::F), Some(S::H)) if !matches!(op, Op::And | Op::Or) => {
+                self.err("FDG0006", sp, format!("`{}` mixes {} and {}; convert one, as float(x), vec3(v), f16(x) or half3(v)", op_sym(op), ta.name(), tb.name()));
+                return (mk(EK::Known, sp), G::Other);
+            }
+            _ => (ta, tb),
+        };
         // an integer literal takes the integer kind of the other side
         let (ta, tb) = match (&ta, &tb) {
             (G::V(k @ (S::U | S::L | S::Q), _), G::V(S::I, 1)) if lit(&b) => (ta.clone(), G::V(*k, 1)),
@@ -937,7 +1044,6 @@ impl Lower<'_> {
             _ => (ta, tb),
         };
         // in GPU code an int or u32 next to a 64-bit integer becomes one; the amount of a shift stays
-        let (mut a, mut b) = (a, b);
         let (ta, tb) = match (&ta, &tb) {
             (G::V(k @ (S::L | S::Q), 1), G::V(n @ (S::I | S::U), 1)) if self.gpu && !matches!(op, Op::Shl | Op::Shr) => {
                 let to = G::V(*k, 1);
@@ -976,6 +1082,10 @@ impl Lower<'_> {
             let e = mk(EK::Bin(op, Box::new(a), Box::new(b)), sp);
             if t == U1 && matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Shl) {
                 return (self.call("shader_u32".into(), sp, vec![e]), t);
+            }
+            // an f16 is an f64 on the CPU: rounded after each operation, as the GPU does
+            if t == H1 && matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem) {
+                return (self.call("shader_hr".into(), sp, vec![e]), t);
             }
             // an i64 of GPU code is an i128 on the CPU: it stops where a long would overflow
             if t == G::V(S::L, 1) && self.gpu && matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Shl) {
@@ -1055,6 +1165,12 @@ impl Lower<'_> {
             EK::Inv(a) | EK::Widen(a) => self.ex(a),
             EK::Call(..) => self.call_ex(e),
             EK::Index(a, i) => {
+                if let EK::Var(n, _) = &a.k {
+                    if self.mesh_out.contains(n) {
+                        let n = n.clone();
+                        self.err("FDG0013", sp, format!("`{n}` is an output of a mesh shader: it is written, not read"));
+                    }
+                }
                 let t = self.ex(a);
                 self.ex(i);
                 match t {
@@ -1118,13 +1234,13 @@ impl Lower<'_> {
                     }
                     G::St(s) => {
                         let s = s.clone();
-                        // the same for a u32 field
-                        let f = Some(self.field_ty(&s, name)).filter(|t| *t != U1 || self.gpu).unwrap_or(G::Other);
+                        // the same for a u32 field outside GPU code
+                        let f = self.field_ty(&s, name);
                         if self.gpu && f == G::V(S::L, 1) {
                             let x = take(e);
                             *e = self.call("shader_rd_i64".into(), sp, vec![x]);
                         }
-                        f
+                        Some(f).filter(|t| *t != U1 || self.gpu).unwrap_or(G::Other)
                     }
                     _ => G::Other,
                 }
@@ -1147,6 +1263,11 @@ impl Lower<'_> {
                 let fields = if let G::St(k) = &g { self.structs.get(k).cloned().unwrap_or_default() } else { vec![] };
                 for x in inits.iter_mut() {
                     let t = self.ex(&mut x.val);
+                    // a float literal for an f16 field
+                    let t = match fields.iter().find(|f| f.0 == x.name) {
+                        Some(f) if f.1 == H1 || t == H1 => self.fit_half(&mut x.val, &t, &f.1.clone()),
+                        _ => t,
+                    };
                     self.copy(&mut x.val, &t);
                     // an i64 field is a long on the CPU
                     if self.gpu && t == G::V(S::L, 1) && fields.iter().any(|f| f.0 == x.name && f.1 == t) {
@@ -1233,6 +1354,15 @@ impl Lower<'_> {
             if ext {
                 self.no_gpu(nsp, "a C function");
             }
+            // f16 parameters take float literals, rounded; not f32 values
+            if let Some(ps) = self.funcs.get(&(self.file, name.clone())).map(|f| f.0.clone()) {
+                for (k, a) in args.iter_mut().enumerate() {
+                    if let (Some(t), Some(w)) = (ts.get(k), ps.get(k)) {
+                        let t = t.clone();
+                        self.fit_half(a, &t, w);
+                    }
+                }
+            }
             return r;
         }
         let lit = |e: &Expr| matches!(e.k, EK::Int(_));
@@ -1240,10 +1370,82 @@ impl Lower<'_> {
         let mut rewrite = |l: &mut Self, helper: String, args: Vec<Expr>| {
             *e = l.call(helper, sp, args);
         };
+        // ray queries: ray_query(scene, origin, dir, tmin, tmax, flags, mask), then the functions of RAYQ
+        if name == "ray_query" {
+            let want = [G::Accel, G::V(S::F, 3), G::V(S::F, 3), F1, F1, U1, U1];
+            for (k, a) in args.iter().enumerate() {
+                if k >= 5 && lit(a) && k < ts.len() {
+                    ts[k] = U1;
+                }
+            }
+            if ts[..] != want[..] {
+                self.err("FDG0006", sp, format!("ray_query takes (acceleration_structure, origin: vec3, dir: vec3, tmin: float, tmax: float, flags: u32, mask: u32), not ({})", ts.iter().map(|t| t.name()).collect::<Vec<_>>().join(", ")));
+                return G::Other;
+            }
+            rewrite(self, "shader_rq_new".into(), args);
+            return G::RayQ;
+        }
+        if let Some(&(_, short)) = RAYQ.iter().find(|f| f.0 == name) {
+            if args.len() != 1 || ts[0] != G::RayQ || !matches!(args[0].k, EK::Var(..)) {
+                self.err("FDG0006", sp, format!("{name}(q) takes a ray_query variable"));
+                return G::Other;
+            }
+            rewrite(self, format!("shader_rq_{short}"), args);
+            return match short {
+                "next" => B1,
+                "cand" | "hit" => G::St("ray_hit".into()),
+                _ => G::Void,
+            };
+        }
+        if name == "acceleration_structure" {
+            self.no_gpu(nsp, "making an acceleration_structure");
+            if args.len() != 1 || ts[0] != G::Buf(Box::new(G::V(S::F, 3))) {
+                self.err("FDG0006", sp, "acceleration_structure(vertices) takes a [vec3], three corners per triangle (on the CPU)");
+                return G::Other;
+            }
+            rewrite(self, "shader_mk_acceleration_structure".into(), args);
+            return G::Accel;
+        }
+        if name == "mesh_counts" {
+            if self.stage != Some("mesh") {
+                self.err("FDG0013", sp, "mesh_counts(vertices, triangles) stands in the body of a mesh shader only (a @mesh function)");
+                return G::Other;
+            }
+            if args.len() != 2 || !ts.iter().all(|t| matches!(t, G::V(S::I | S::U, 1))) {
+                self.err("FDG0006", sp, "mesh_counts(vertices, triangles) takes two numbers (int or u32): how many vertices and triangles the workgroup writes");
+                return G::Other;
+            }
+            let names: Vec<String> = ts.iter().zip(&args).map(|(t, a)| if lit(a) { "u32".to_string() } else { t.name() }).collect();
+            rewrite(self, format!("shader_x_meshn_{}", names.join("_")), args);
+            return G::Void;
+        }
         let wide_arg = ts.len() == 1 && ts[0].kind().is_some_and(S::wide) && ts[0].is_scalar();
-        let conv = name == "u32" || (self.gpu && (matches!(name.as_str(), "long" | "i64" | "u64") || (wide_arg && matches!(name.as_str(), "int" | "float"))));
+        let half_arg = ts.len() == 1 && ts[0] == H1;
+        let conv = name == "u32"
+            || name == "f16"
+            || (half_arg && matches!(name.as_str(), "int" | "float" | "f32" | "long" | "i64" | "u64"))
+            || (self.gpu && (matches!(name.as_str(), "long" | "i64" | "u64") || (wide_arg && matches!(name.as_str(), "int" | "float"))));
         if let Some(g) = G::builtin(&name).filter(|g| !g.is_scalar() || conv) {
             match &g {
+                // f16(x): the nearest f16; float(h), int(h) of an f16
+                G::V(S::H, 1) => {
+                    if args.len() != 1 || !matches!(ts[0], G::V(S::F | S::I | S::U | S::L | S::Q | S::H, 1)) {
+                        self.err("FDG0006", sp, "f16(x) takes one number");
+                        return H1;
+                    }
+                    if let EK::Float(v) = args[0].k {
+                        let lit = mk(EK::Float(round_f16(v)), args[0].sp);
+                        rewrite(self, "shader_hr".into(), vec![lit]);
+                        return H1;
+                    }
+                    rewrite(self, format!("shader_cvt_f16_{}", ts[0].name()), args);
+                    return H1;
+                }
+                G::V(S::I | S::F | S::L | S::Q, 1) if half_arg => {
+                    let g = g.clone();
+                    rewrite(self, format!("shader_cvt_{}_f16", g.name()), args);
+                    return g;
+                }
                 // int(x) and float(x) of a 64-bit integer: the low 32 bits, or the nearest float
                 G::V(S::I | S::F, 1) if wide_arg => {
                     let g = g.clone();
@@ -1251,7 +1453,7 @@ impl Lower<'_> {
                     return g;
                 }
                 G::V(S::L | S::Q, 1) => {
-                    if args.len() != 1 || !matches!(ts[0], G::V(S::F | S::I | S::U | S::L | S::Q, 1)) {
+                    if args.len() != 1 || !matches!(ts[0], G::V(S::F | S::I | S::U | S::L | S::Q | S::H, 1)) {
                         self.err("FDG0006", sp, format!("{name}(x) takes one number"));
                         return g.clone();
                     }
@@ -1318,9 +1520,14 @@ impl Lower<'_> {
                         self.err("FDG0006", sp, m);
                         return g;
                     }
-                    for (t, a) in ts.iter_mut().zip(&args) {
+                    let mut args = args;
+                    for (t, a) in ts.iter_mut().zip(args.iter_mut()) {
                         if lit(a) && *s == S::U {
                             *t = U1;
+                        }
+                        // half3(0.5, 1.0, 0.0): f16 literals
+                        if *s == S::H && *t == F1 && matches!(a.k, EK::Float(_)) {
+                            *t = self.fit_half(a, &F1, &H1);
                         }
                     }
                     let names: Vec<String> = ts.iter().map(|t| t.name()).collect();
@@ -1423,8 +1630,14 @@ impl Lower<'_> {
                 Some(r) => r,
                 None => return G::Other,
             };
+            let mut args = args;
+            for (t, a) in ts.iter().zip(args.iter_mut()) {
+                if *t == H1 && matches!(a.k, EK::Float(_)) {
+                    self.fit_half(a, &F1, &H1);
+                }
+            }
             // Fledge's own built-ins do these
-            let plain = ts.iter().all(|t| t.is_scalar()) && matches!(name.as_str(), "abs" | "min" | "max" | "sqrt" | "floor");
+            let plain = ts.iter().all(|t| t.is_scalar()) && matches!(name.as_str(), "abs" | "min" | "max" | "sqrt" | "floor") && !(name == "sqrt" && ts[0] == H1);
             if plain {
                 if let EK::Call(_, _, a, _) = &mut e.k {
                     *a = args;
@@ -1482,7 +1695,7 @@ impl Lower<'_> {
             return r;
         }
         // in GPU code, array(N, v) with a literal N is an array of the invocation: a local of N items
-        if self.gpu && name == "array" && args.len() == 2 && matches!(args[0].k, EK::Int(n) if (1..=4096).contains(&n)) && matches!(ts[1], G::V(S::F | S::I | S::U, _)) {
+        if self.gpu && name == "array" && args.len() == 2 && matches!(args[0].k, EK::Int(n) if (1..=4096).contains(&n)) && matches!(ts[1], G::V(S::F | S::I | S::U | S::H, _)) {
             let t = ts[1].clone();
             if t.is_value() {
                 rewrite(self, format!("shader_fill_{}", t.name()), args);
@@ -1537,7 +1750,7 @@ impl Lower<'_> {
         match name {
             "barrier" | "storage_barrier" => Some(G::Void),
             "subgroup_shuffle" | "subgroup_broadcast" => {
-                if !matches!(ts[0], G::V(S::F | S::I | S::U, _)) || !matches!(ts[1], G::V(S::I | S::U, 1)) {
+                if !matches!(ts[0], G::V(S::F | S::I | S::U | S::H, _)) || !matches!(ts[1], G::V(S::I | S::U, 1)) {
                     return fail(self, format!("{name}(value, lane): a number or vector, and the lane as an int or u32"));
                 }
                 if lit(1) {
@@ -1546,7 +1759,7 @@ impl Lower<'_> {
                 Some(ts[0].clone())
             }
             n if n.starts_with("subgroup_") => {
-                if !matches!(ts[0], G::V(S::F | S::I | S::U, _)) {
+                if !matches!(ts[0], G::V(S::F | S::I | S::U | S::H, _)) {
                     return fail(self, format!("{name} takes a number or a vector of numbers"));
                 }
                 Some(ts[0].clone())
@@ -1620,8 +1833,12 @@ impl Lower<'_> {
                     if !matches!(t, G::V(..)) || (t.lanes() != 1 && t.lanes() != wide.lanes()) {
                         return fail(self, format!("{name} takes numbers or vectors of one size"));
                     }
+                    // a float literal next to an f16: an f16 (call_inner rounds it)
+                    if kind == S::H && *t == F1 && matches!(a.k, EK::Float(_)) {
+                        *t = H1;
+                    }
                     if let EK::Int(v) = a.k {
-                        if kind == S::F || k == Fk::Float {
+                        if kind.float() || k == Fk::Float {
                             let d = Diag::new("FDG0006", a.sp, format!("{name} takes floats: write {v}.0")).fix(a.sp.s, a.sp.e, format!("{v}.0"));
                             self.errs.push(d);
                             return None;
@@ -1632,7 +1849,7 @@ impl Lower<'_> {
                     }
                 }
                 let s = ts[0].kind().unwrap();
-                if ts.iter().any(|t| t.kind() != Some(s)) || s == S::B || (k == Fk::Float && s != S::F) || (name == "abs" && s == S::U) {
+                if ts.iter().any(|t| t.kind() != Some(s)) || s == S::B || (k == Fk::Float && !s.float()) || (name == "abs" && s == S::U) {
                     let all: Vec<String> = ts.iter().map(|t| t.name()).collect();
                     return fail(self, format!("{name} does not take ({})", all.join(", ")));
                 }
@@ -1643,17 +1860,26 @@ impl Lower<'_> {
             }
             Fk::Reduce | Fk::Geo => {
                 let v = ts[0].clone();
+                let kind = v.kind().unwrap_or(S::B);
+                if kind == S::H {
+                    for (t, a) in ts.iter_mut().zip(args) {
+                        if *t == F1 && matches!(a.k, EK::Float(_)) {
+                            *t = H1;
+                        }
+                    }
+                }
+                let one = G::V(kind, 1);
                 let ok = match name {
-                    "length" | "normalize" => matches!(v, G::V(S::F, _)),
-                    "cross" => v == G::V(S::F, 3) && ts[1] == v,
-                    "refract" => v.is_vec() && v.kind() == Some(S::F) && ts[1] == v && ts[2] == F1,
-                    _ => v.kind() == Some(S::F) && ts.iter().all(|t| *t == v),
+                    "length" | "normalize" => matches!(v, G::V(S::F | S::H, _)),
+                    "cross" => v.lanes() == 3 && kind.float() && ts[1] == v,
+                    "refract" => v.is_vec() && kind.float() && ts[1] == v && ts[2] == one,
+                    _ => kind.float() && ts.iter().all(|t| *t == v),
                 };
                 if !ok {
                     let all: Vec<String> = ts.iter().map(|t| t.name()).collect();
                     return fail(self, format!("{name} does not take ({})", all.join(", ")));
                 }
-                Some(if k == Fk::Reduce { F1 } else { v })
+                Some(if k == Fk::Reduce { one } else { v })
             }
             Fk::Mat => match &ts[0] {
                 G::M(_) if name == "transpose" => Some(ts[0].clone()),

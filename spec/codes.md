@@ -488,6 +488,34 @@ fn main() {}
 
 fledge fix: no
 
+## FDG0023 shader feature the target lacks
+
+`fledge shader` for a target without the feature: ray queries and mesh shaders in WGSL and GLSL ES, 64-bit integers there, f16 in a GLSL ES buffer. Use `--target msl`, `spirv` or `hlsl`, or a smaller type.
+
+```wrong
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+	let x: long = 5
+	out[0] = float(x)
+}
+
+fn main() {
+}
+```
+
+```right
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+	let x = 5
+	out[0] = float(x)
+}
+
+fn main() {
+}
+```
+
+fledge fix: no
+
 ## FDG1001 index out of range
 
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.
