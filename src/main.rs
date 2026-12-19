@@ -1396,6 +1396,9 @@ fn build_lib(p: &ast::Prog, file: &str, dir: &std::path::Path, out: Option<&str>
     if !win && cross.is_none() {
         libs.extend(["-lm".to_string(), "-lpthread".to_string()]);
     }
+    if win && cross.is_none() {
+        libs.push("-lws2_32".into()); // Winsock for http and websocket, as in STACK
+    }
     if cfg!(target_os = "linux") && o.rt_a.is_some() {
         libs.push("-ldl".into());
     }
