@@ -7,6 +7,10 @@ before 2.0. Features marked experimental may still change in 1.x.
 
 The first stable release. Everything below is new since 0.5; earlier versions are summarised at the end.
 
+### Language
+
+- Fixed: a `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
+
 ### Install
 
 - Prebuilt archives for macOS (arm64, x64), Linux (x64, arm64; glibc 2.34 or newer) and Windows x64 (10 or newer), each with a
