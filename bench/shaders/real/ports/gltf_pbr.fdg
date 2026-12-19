@@ -117,7 +117,7 @@ fn light_intensity(light: Light, to_light: vec3) -> vec3 {
 }
 
 @fragment
-fn gltf_pbr(@location(0) uv: vec2, lights: [Light], p: Params, lambertian: texturecube, ggx: texturecube, lut: texture2d, positions: texture2d, normals: texture2d, base_colors: texture2d, metal_rough: texture2d, smp: sampler) -> vec4 {
+fn gltf_pbr(@location(0) uv: vec2, @uniform(5) lights: [Light], p: Params, lambertian: texturecube, ggx: texturecube, lut: texture2d, positions: texture2d, normals: texture2d, base_colors: texture2d, metal_rough: texture2d, smp: sampler) -> vec4 {
 	let position = sample(positions, smp, uv).xyz
 	let base = sample(base_colors, smp, uv).rgb
 	let mr = sample(metal_rough, smp, uv)
