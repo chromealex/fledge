@@ -1,7 +1,8 @@
 // C side of the standard module `crypto` (std/crypto.fdg): SHA-256 and BLAKE2b, the two hashes that read large
 // data. SHA-256 uses the SHA instructions of the processor when it has them (ARMv8 SHA2, x86 SHA-NI), with
 // portable C otherwise; BLAKE2b is portable C (RFC 7693). Both give the same bytes as libsodium, which does
-// everything else of the module; tests/crypto_hash.sh checks them against it and the published test vectors.
+// everything else of the module; tests/data/crypto_test.fdg checks them against it and
+// the published test vectors.
 #include <stdint.h>
 #include <string.h>
 #if defined(__aarch64__) && defined(__linux__)
@@ -20,6 +21,14 @@
 #else
 #define CR_ARM_SHA __attribute__((target("+crypto")))
 #endif
+#endif
+
+// FLEDGE_NO_ASM=1 turns the instructions off (src/runtime.c, "simd")
+#if defined(TN_SIMD_H)
+#define cr_simd tn_simd
+#else
+int tn_simd_get(void);
+#define cr_simd tn_simd_get
 #endif
 
 static const uint32_t cr_k256[64] = {
@@ -119,6 +128,7 @@ static int cr_sha_level(void) {
 	unsigned a, b, c, d;
 	if (__get_cpuid(1, &a, &b, &c, &d) && (c & (1u << 19)) && (c & (1u << 9)) && __get_cpuid_count(7, 0, &a, &b, &c, &d) && (b & (1u << 29))) l = 2;
 #endif
+	if (!cr_simd()) l = 0;
 	cr_level = l;
 	return l;
 }

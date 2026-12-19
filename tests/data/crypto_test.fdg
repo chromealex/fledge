@@ -16,7 +16,7 @@ test "SHA-2 and BLAKE2b of known inputs" {
 	assert crypto.sha256("a"+chr(0)+"b")=="59b271ae1bbcb1d31d41929817f4b16fb439eb4f31520b5ad1d5ce98920a7138"
 }
 
-test "SHA-256 and BLAKE2b as libsodium at every length up to 9 blocks" {
+test "SHA-256 and BLAKE2b as libsodium at every length up to 600 bytes" {
 	var s = ""
 	for n in 0..600 {
 		let a: [u8] = array(32, 0)
