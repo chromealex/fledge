@@ -56,6 +56,8 @@ clean), endless recursion that a release build turns into a loop (SPEC.md allows
 interpreters, and a release binary of the program before that was run when a build timed out. Now: time is counted only
 while the fuzzer runs (clock.py), slow modes are tried again with six times the time, FDG1009 in one mode needs the
 same output up to there, old binaries are deleted, and a reduction ends after 15 minutes.
+"AddressSanitizer: unable to unmmap" (4 times) was ASan itself: when a thread ends it unmaps the signal stack of the
+thread, which is memory that runtime.c got from malloc (now use_sigaltstack=0).
 
 ## Hours
 

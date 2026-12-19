@@ -192,7 +192,8 @@ class Runner:
                            c, "-o", b, "-lm", "-pthread"] + libs, timeout=300)
         if rc != 0:
             return None
-        env = dict(ENV, ASAN_OPTIONS="detect_leaks=0:abort_on_error=0:detect_stack_use_after_return=0",
+        # use_sigaltstack=0: when a thread ends ASan unmaps its signal stack, but it is the one of runtime.c, from malloc
+        env = dict(ENV, ASAN_OPTIONS="detect_leaks=0:use_sigaltstack=0:abort_on_error=0:detect_stack_use_after_return=0",
                    UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1")
         return outcome(*sh([b], env=env, timeout=120))
 
