@@ -98,6 +98,8 @@ uint64_t n = fledge_steps(p);    // steps the last call took; 0 when it counted 
   programs made of calls and tight loops (fib, collatz), about 1% over the ten interpreter benchmarks.
   A memory limit costs nothing measurable (bench/embed/limits.py).
 
+`fledge_set_profiling` measures where the calls of a program spend their time: `fledge spec profile`.
+
 ## Contexts and capabilities (EXPERIMENTAL)
 
 A context holds host functions and capabilities. Programs compiled in it get them; each has its own limits.

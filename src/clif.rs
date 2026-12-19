@@ -488,6 +488,15 @@ fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut Fu
         let l = lines[..lines.partition_point(|l| l.start <= t.offset)].last()?;
         (code > 1).then(|| (t.offset, l.loc.as_abs().bits() & 0xFF_FFFF | code << 24))
     };
+    if crate::profile::on() {
+        crate::profile::made(crate::profile::Made {
+            i,
+            size: buf.data().len(),
+            frame: buf.frame_layout().map_or(0, |l| l.frame_to_fp_offset),
+            lines: lines.iter().map(|l| (l.start, l.loc.as_abs().bits())).collect(),
+            rets: buf.call_sites().map(|c| c.ret_addr).collect(),
+        });
+    }
     let id = FuncId::from_u32(0); // only used for relocations against a label, which we never create
     Code {
         bytes: buf.data().to_vec(),
@@ -1420,6 +1429,9 @@ impl<'a> G<'_, 'a> {
         }
     }
     fn stmt(&mut self, s: &'a Stmt) {
+        if crate::profile::on() {
+            self.b.set_srcloc(SourceLoc::new(s.sp.line as u32));
+        }
         match &s.k {
             SK::Conc(_) => unreachable!("lowered by conc.rs"),
             SK::Let(_, _, _, _, _, e, id) => {
