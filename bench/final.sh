@@ -165,7 +165,7 @@ free() { df -k "$1" | awk 'END { print int($4 / 1024 / 1024) }'; }  # GB
 if [ -s "$out/to-build" ]; then
     echo "final: building with $(free "$out") GB free at $out, $(free /) GB on the system's disk"
     set -m  # a process group of its own, so that all of it can be stopped
-    xargs -P "${BUILDS:-4}" -I '{}' ${SLOT:-} bash bench/final.sh "$commit" --out "$out" --build '{}' < "$out/to-build" &
+    xargs -P "${BUILDS:-4}" -I '{}' ${SLOT:-} bash bench/final.sh "$full" --out "$out" --build '{}' < "$out/to-build" &
     builders=$!; set +m
     trap 'kill -TERM -- -$builders 2>/dev/null; exit 130' INT TERM
     low=999
@@ -187,7 +187,7 @@ for s in $steps; do
     want "$s" || continue
     done_ "$s" && continue
     same_commit
-    ${JOB:-} bash bench/final.sh "$commit" --out "$out" --step "$s" 2>> "$out/logs/job.log" || { e=$?; tail -1 "$out/logs/job.log" >&2; exit $e; }
+    ${JOB:-} bash bench/final.sh "$full" --out "$out" --step "$s" 2>> "$out/logs/job.log" || { e=$?; tail -1 "$out/logs/job.log" >&2; exit $e; }
 done
 
 left=; for s in $steps; do want "$s" && ! done_ "$s" && left="$left $s"; done
