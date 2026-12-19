@@ -120,3 +120,22 @@ __attribute__((noinline, cold)) static void fail(int64_t code, int64_t line, int
 #define FVM_NAME fvm_exec_counted
 #define FVM_COUNTED 1
 #include "vm_loop.h"
+
+#ifdef __wasi__
+// wasm32 (the playground): Rust does not unwind there, so a `match` inside an expression leaves with longjmp
+// (fn caught in interp.rs).
+#include <setjmp.h>
+typedef struct fvm_leave_to { jmp_buf b; struct fvm_leave_to *up; } fvm_leave_to;
+static fvm_leave_to *fvm_leaves;
+// Runs f(a); 1 if it left by fvm_leave.
+int32_t fvm_try(void (*f)(void *), void *a) {
+    fvm_leave_to l;
+    l.up = fvm_leaves;
+    fvm_leaves = &l;
+    int32_t left = 1;
+    if (setjmp(l.b) == 0) { f(a); left = 0; }
+    fvm_leaves = l.up;
+    return left;
+}
+_Noreturn void fvm_leave(void) { longjmp(fvm_leaves->b, 1); }
+#endif
