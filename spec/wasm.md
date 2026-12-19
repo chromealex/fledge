@@ -43,4 +43,6 @@ signals), `terminal`, `audio`, `window`, `image`, `zip`, `sqlite`, `postgres`, `
 All other modules work: `fs` (in given folders), `json`, `csv`, `regex`, `time`, `random`, `math`, `cli`,
 `log`, `config`, `encoding`, `unicode`, `url`, `html`, `collections`, `vector`, `c`.
 
+JavaScript from Fledge and Fledge from JavaScript (`link "x.js"`, `@export fn`, `use js`, `use webgl`, `use webgpu`): spec/interop.md (`fledge spec interop`).
+
 tests/wasm.sh runs the files of tests/ok with wasmtime and node and lists what it leaves out.

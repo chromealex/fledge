@@ -1,6 +1,6 @@
 """Benchmark of the `image` module: reading, scaling and writing a 4000 x 3000 picture.
 
-Compiled: Fledge (stb_image, its own resize, zlib for PNG), C (stb_image and stb_image_write as they come), Rust
+Compiled: Fledge (stb_image, its own resize and PNG encoder), C (stb_image and stb_image_write as they come), Rust
 (the image crate). Interpreters (bench/modules/interpreters.py): Fledge's interpreter and JIT, Python (Pillow) and
 PHP (GD); Node.js, Lua and Ruby have no image library of their own. Pixels are RGBA, in GD truecolor.
 

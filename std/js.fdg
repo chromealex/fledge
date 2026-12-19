@@ -1,0 +1,75 @@
+// Standard module `js`: JavaScript objects from Fledge, for `fledge build --target wasm32-browser`. Page: fledge spec js
+// A `ptr` here is a handle of a JavaScript value; 0 (c.null) is null and undefined. Give handles back with release.
+
+link "js.js"
+
+// handle i of JavaScript is let go; a second handle of the same value
+extern fn release(p: ptr) = "fledge_js_release"
+extern fn keep(p: ptr) -> ptr = "fledge_js_keep"
+
+// globalThis[name]: js.global("document"), js.global("console")
+extern fn global(name: str) -> ptr = "fdg_js_global"
+// o[key], as a handle, number, text or bool
+extern fn get(o: ptr, key: str) -> ptr = "fdg_js_get"
+extern fn get_num(o: ptr, key: str) -> f64 = "fdg_js_get_num"
+extern fn get_str(o: ptr, key: str) -> str = "fdg_js_get_str"
+extern fn get_bool(o: ptr, key: str) -> bool = "fdg_js_get_bool"
+// o[key] = v
+extern fn set(o: ptr, key: str, v: ptr) = "fdg_js_set"
+extern fn set_num(o: ptr, key: str, v: f64) = "fdg_js_set_num"
+extern fn set_str(o: ptr, key: str, v: str) = "fdg_js_set_str"
+extern fn set_bool(o: ptr, key: str, v: bool) = "fdg_js_set_bool"
+// o.method(...args); new ctor(...args)
+extern fn call(o: ptr, method: str, args: [ptr]) -> ptr = "fdg_js_call"
+extern fn construct(ctor: ptr, args: [ptr]) -> ptr = "fdg_js_new"
+// f(...args) for a function value of JavaScript
+extern fn apply(f: ptr, args: [ptr]) -> ptr = "fdg_js_apply"
+// a JavaScript value of a number, text or bool, and back
+extern fn from_num(x: f64) -> ptr = "fdg_js_num"
+extern fn from_str(s: str) -> ptr = "fdg_js_str"
+extern fn from_bool(b: bool) -> ptr = "fdg_js_bool"
+extern fn to_num(p: ptr) -> f64 = "fdg_js_to_num"
+extern fn to_str(p: ptr) -> str = "fdg_js_to_str"
+extern fn to_bool(p: ptr) -> bool = "fdg_js_to_bool"
+// typeof p, and whether p is an instance of the global class name
+extern fn type_of(p: ptr) -> str = "fdg_js_typeof"
+extern fn instance_of(p: ptr, class: str) -> bool = "fdg_js_is"
+// p.length; item i of an array; a new empty array and object
+extern fn length(p: ptr) -> int = "fdg_js_length"
+extern fn at(p: ptr, i: int) -> ptr = "fdg_js_at"
+extern fn new_array() -> ptr = "fdg_js_array"
+extern fn new_object() -> ptr = "fdg_js_object"
+// a JavaScript array of the values of handles
+extern fn list(items: [ptr]) -> ptr = "fdg_js_list"
+// JSON.parse(s) and JSON.stringify(p)
+extern fn parse(s: str) -> ptr = "fdg_js_parse"
+extern fn stringify(p: ptr) -> str = "fdg_js_stringify"
+// a JavaScript function of source text: js.func("a, b", "return a + b")
+extern fn func(params: str, body: str) -> ptr = "fdg_js_func"
+// a JavaScript function that calls f with a handle of its arguments (an array), let go when f returns
+extern fn callback(f: fn(ptr)) -> ptr = "fdg_js_callback"
+// p.then(ok, err) for a promise; the handles that ok and err get are let go when they return
+extern fn then(p: ptr, ok: fn(ptr), err: fn(ptr)) = "fdg_js_then"
+// f(time in ms) on every frame of the page (requestAnimationFrame) while f returns true
+extern fn frames(f: fn(f64) -> bool) = "fdg_js_frames"
+// f() after ms milliseconds (setTimeout)
+extern fn later(ms: f64, f: fn()) = "fdg_js_later"
+// console.log(s)
+extern fn log(s: str) = "fdg_js_log"
+// typed arrays: copies of Fledge arrays, and copies back into them (as many items as fit)
+extern fn f32s(a: [f32]) -> ptr = "fdg_js_f32s"
+extern fn f64s(a: [f64]) -> ptr = "fdg_js_f64s"
+extern fn i32s(a: [int]) -> ptr = "fdg_js_i32s"
+extern fn u16s(a: [u16]) -> ptr = "fdg_js_u16s"
+extern fn u8s(a: [u8]) -> ptr = "fdg_js_u8s"
+extern fn read_f32s(p: ptr, into: [f32]) -> int = "fdg_js_read"
+extern fn read_u8s(p: ptr, into: [u8]) -> int = "fdg_js_read_u8"
+
+// o.method() and o.method(a) without building an array
+fn call0(o: ptr, method: str) -> ptr {
+	let none: [ptr] = []
+	return call(o, method, none)
+}
+fn call1(o: ptr, method: str, a: ptr) -> ptr {
+	return call(o, method, [a])
+}

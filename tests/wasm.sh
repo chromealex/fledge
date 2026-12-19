@@ -16,7 +16,7 @@ fail() { echo "FAIL $*"; bad=1; }
 node=$(command -v node)
 
 # Files that need what wasm32 lacks. The build must fail with FDG0017, which names the module.
-unsupported="channels ffi shared tasks thread_values std_audio std_image std_llm std_process std_terminal std_window"
+unsupported="channels ffi rings shared shared_data tasks thread_values std_audio std_image std_llm std_process std_terminal std_window"
 # Files that build but differ, with the reason. Each line: name, then why.
 differs="
 io reads /dev/null, which WASI has not

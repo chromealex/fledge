@@ -1,0 +1,211 @@
+// Structs and enums of numbers that a loop stores into older data while it also makes texts. Compiled code keeps
+// them inline; the interpreter makes them in memory that the loop may free at the next round, so it must not
+// free there.
+struct P {
+	x: float
+	y: float
+}
+
+struct Box {
+	a: P
+	b: P
+}
+
+struct Holder {
+	p: P
+	box: Box
+	all: [P]
+}
+
+value struct At {
+	x: float
+	y: float
+}
+
+value struct V {
+	x: int
+	p: At
+}
+
+enum Shape {
+	Empty
+	Dot(P)
+	Line(P, P)
+}
+
+fn zero() -> P {
+	return P { x: 0.0, y: 0.0 }
+}
+
+var g_last = P { x: 0.0, y: 0.0 }
+var g_items = array(4, P { x: 0.0, y: 0.0 })
+
+// makes memory of its own, which it frees when it returns
+fn at(i: int) -> P {
+	let a = array(8, i)
+	let s = "at "+str(i)
+	return P { x: float(len(s)), y: float(a[7]) }
+}
+
+fn put(h: Holder, i: int) {
+	let s = "put "+str(i)
+	h.p = P { x: float(i), y: float(len(s)) }
+}
+
+fn show(p: P) -> str {
+	return str(p.x)+","+str(p.y)
+}
+
+fn rows(a: [P]) -> str {
+	return join(map(a, p => show(p)), " ")
+}
+
+// overwrites what was freed too early
+fn churn() -> int {
+	var n = 0
+	for i in 0..20 {
+		let a = array(64, -1)
+		n += len("churn "+str(i))-a[i]
+	}
+	return n
+}
+
+test "array items" {
+	let a = array(4, zero())
+	var n = 0
+	for i in 0..4 {
+		n += len("item "+str(i))
+		a[i] = P { x: float(i), y: 1.0 }
+	}
+	assert churn()>0
+	assert rows(a)=="0.0,1.0 1.0,1.0 2.0,1.0 3.0,1.0"
+	var j = 0
+	while j<4 {
+		n += len("while "+str(j))
+		a[j] = P { x: float(j), y: 2.0 }
+		j += 1
+	}
+	assert churn()>0
+	assert rows(a)=="0.0,2.0 1.0,2.0 2.0,2.0 3.0,2.0"
+	j = 0
+	for w in ["a", "b", "c", "d"] {
+		n += len(w+str(j))
+		a[j] = P { x: float(j), y: 3.0 }
+		j += 1
+	}
+	assert churn()>0
+	assert rows(a)=="0.0,3.0 1.0,3.0 2.0,3.0 3.0,3.0"
+	assert n==60
+}
+
+test "pushed items, arrays in arrays" {
+	var a: [P] = []
+	let grid = [array(2, zero()), array(2, zero())]
+	for i in 0..4 {
+		let s = "push "+str(i)
+		push(a, P { x: float(i), y: float(len(s)) })
+		grid[i/2][i%2] = P { x: float(i), y: 4.0 }
+	}
+	assert churn()>0
+	assert rows(a)=="0.0,6.0 1.0,6.0 2.0,6.0 3.0,6.0"
+	assert rows(grid[0])+" "+rows(grid[1])=="0.0,4.0 1.0,4.0 2.0,4.0 3.0,4.0"
+}
+
+test "fields and nested structs" {
+	let h = Holder { p: zero(), box: Box { a: zero(), b: zero() }, all: array(4, zero()) }
+	for i in 0..4 {
+		let s = "field "+str(i)
+		h.p = P { x: float(i), y: float(len(s)) }
+		h.box = Box { a: P { x: float(i), y: 5.0 }, b: at(i) }
+		h.all[i] = h.box.a
+	}
+	assert churn()>0
+	assert show(h.p)=="3.0,7.0"
+	assert show(h.box.a)+" "+show(h.box.b)=="3.0,5.0 4.0,3.0"
+	assert rows(h.all)=="0.0,5.0 1.0,5.0 2.0,5.0 3.0,5.0"
+}
+
+test "maps" {
+	var m: {int: P} = {}
+	var t: {str: Box} = {}
+	for i in 0..4 {
+		m[i] = zero()
+	}
+	for i in 0..4 {
+		let s = "key "+str(i%2)
+		m[i] = P { x: float(i), y: 6.0 }
+		t[s] = Box { a: at(i), b: P { x: float(i), y: 7.0 } }
+	}
+	assert churn()>0
+	assert show(m[0])+" "+show(m[3])=="0.0,6.0 3.0,6.0"
+	assert show(t["key 0"].b)+" "+show(t["key 1"].a)=="2.0,7.0 4.0,3.0"
+}
+
+test "globals" {
+	for i in 0..4 {
+		let s = "global "+str(i)
+		g_last = P { x: float(i), y: float(len(s)) }
+		g_items[i] = at(i)
+	}
+	assert churn()>0
+	assert show(g_last)=="3.0,8.0"
+	assert rows(g_items)=="4.0,0.0 4.0,1.0 4.0,2.0 4.0,3.0"
+}
+
+test "function results, and a function that stores" {
+	let a = array(4, zero())
+	let h = Holder { p: zero(), box: Box { a: zero(), b: zero() }, all: [] }
+	var last = zero()
+	for i in 0..4 {
+		let s = "result "+str(i)
+		a[i] = at(i)
+		last = at(i+len(s))
+		put(h, i)
+	}
+	assert churn()>0
+	assert rows(a)=="4.0,0.0 4.0,1.0 4.0,2.0 4.0,3.0"
+	assert show(last)=="5.0,11.0"
+	assert show(h.p)=="3.0,5.0"
+}
+
+test "enums with structs" {
+	let a = array(4, Empty)
+	for i in 0..4 {
+		let s = "enum "+str(i)
+		a[i] = match i%2==0 { true => Dot(P { x: float(i), y: float(len(s)) }), false => Line(at(i), P { x: float(i), y: 8.0 }) }
+	}
+	assert churn()>0
+	var out: [str] = []
+	for s in a {
+		match s {
+			Empty => push(out, "empty")
+			Dot(p) => push(out, show(p))
+			Line(p, q) => push(out, show(p)+"-"+show(q))
+		}
+	}
+	assert join(out, " ")=="0.0,6.0 4.0,1.0-1.0,8.0 2.0,6.0 4.0,3.0-3.0,8.0"
+}
+
+fn spot(i: int) -> At {
+	let a = array(8, i)
+	return At { x: float(len("spot "+str(i))), y: float(a[7]) }
+}
+
+test "value structs changed in place" {
+	var a = array(4, V { x: 0, p: spot(0) })
+	var v = V { x: 0, p: spot(0) }
+	for i in 0..4 {
+		let s = "value "+str(i)
+		a[i] = V { x: len(s), p: spot(i) }
+		a[i].p = At { x: float(i), y: 9.0 }
+		v.p = spot(i)
+		v.x += a[i].x
+	}
+	assert churn()>0
+	assert join(map(a, v => $"{v.x}:{v.p.x},{v.p.y}"), " ")=="7:0.0,9.0 7:1.0,9.0 7:2.0,9.0 7:3.0,9.0"
+	assert $"{v.x}:{v.p.x},{v.p.y}"=="28:6.0,3.0"
+}
+
+fn main() {
+	print(churn()>0)
+}

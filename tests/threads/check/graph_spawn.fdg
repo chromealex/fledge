@@ -1,0 +1,9 @@
+// expect FDG0012 "a job graph"
+fn go(g: graph) {
+	run(g)
+}
+fn main() {
+	let g = graph()
+	let t = spawn go(g)
+	wait(t)
+}
