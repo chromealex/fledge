@@ -17,6 +17,7 @@ Coming from another language: `fledge spec from-python` (also `from-rust`, `from
 
 1. Write the code and its `test` blocks in the same file. Tests are part of the language.
 2. `fledge check FILE`. Errors are JSON: `code`, `message`, `at` (`"line:col-col"`) and often a `fix`.
+   At most 50 are shown; `errors_total` counts all. `"fix_omitted":true`: a fix too long to show, which `fledge fix` applies.
 3. `fledge fix FILE` applies every ready fix in all files of the program (`--preview` only shows the edits). Run it before you edit by hand;
    it also rewrites habits from other languages (`let mut`, `;`, `i32`, a missing `return`).
 4. For a code you do not understand: `fledge check FILE | fledge explain` gives each code's meaning and a fixed example.

@@ -40,7 +40,8 @@ Every answer has `ok`. Exit codes: 0; 1 when `ok` is false or the name is unknow
 | `spec --json` | `pages:[{page title tokens}]`; `page sections:[{section text}]`; `page section text` |
 
 `kind` is fn, test, struct, enum, const, var, field or variant. Errors and failed tests look as in `fledge spec tools`,
-always with `file`. `partial` lists programs with errors, in which uses may be missing. An answer longer than
+always with `file`; `verify` and `fix --preview` also give `errors_total` and `warnings_total` when there are more than 50
+of a program, and `fix_omitted` and `source_from` in an error mean the same as there. `partial` lists programs with errors, in which uses may be missing. An answer longer than
 `--max` bytes (20000) loses the ends of its longest lists and texts; `omitted` says how many entries or bytes.
 Invisible characters (direction marks, zero width) are shown as `<U+202E>`.
 

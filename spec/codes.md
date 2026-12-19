@@ -3,6 +3,8 @@
 `fledge explain FDG0005` prints one entry. FDG0xxx: compile errors (`fledge check`), FDG1xxx: runtime errors
 (exit code 101, or a failed test), FDG2xxx: warnings (the program still runs). Every error is JSON with
 `code`, `message`, its place `at` (`"12:5-9"`: line 12, columns 5 to 9; spec/tools.md), and a `fix` where one is obvious: `fledge fix FILE` applies it.
+At most 50 errors and 50 warnings are shown; `errors_total` and `warnings_total` then count all. A long line is shown in part, from column `source_from` on.
+`"fix_omitted":true` stands for a fix too long to show; `fledge fix` applies that one too.
 An entry shows what the code means, a wrong example that gives it, the fixed one, and whether `fledge fix` repairs it.
 tests/explain.sh runs every example; an entry stays at most 120 tokens.
 

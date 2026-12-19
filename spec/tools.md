@@ -17,8 +17,8 @@ An error without a fix that repeats one before it is not shown again; its line g
 Errors come in the order of the file. At most 50 are shown, and at most 50 warnings, counted on their own (the
 same for `more_lines`); then `errors_total` or `warnings_total` says how many there are in all. Of a line longer than
 160 characters `source` has only the part around the place, with `…` where it is cut, and `source_from` is the column
-of the first character shown. A fix of more than 2,000 characters is left out. `fledge fix` and the language server
-work with all errors and whole fixes.
+of the first character shown. Instead of a fix of more than 2,000 characters there is `"fix_omitted":true`.
+`fledge fix` and the language server work with all errors and whole fixes.
 `fledge test` lists only the failing tests; `fledge test --all` lists the passing ones too.
 Rust code reads `at` with `fledge::diag::parse_at`.
 A test that draws values with `prop` (EXPERIMENTAL, `fledge spec prop`) runs 100 times; when it fails, its entry

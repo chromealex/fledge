@@ -105,4 +105,20 @@ put("c.fdg", "fn f(a: int) -> int {\n\treturn a\n}\n\nfn main() {\n\tlet a = 1\n
 code, out, _ = run("check", "c.fdg")
 j = json.loads(out)
 ok("a chain of wrong calls", code == 1 and len(j["errors"]) == 50 and j["errors_total"] == 5000 and len(out) < 100_000, len(out), j.get("errors_total"))
+long = [e for e in j["errors"] if "fix_omitted" in e]
+ok("a fix too long to show", long and all("fix" not in e and e["fix_omitted"] is True for e in long) and any("fix" in e for e in j["errors"]), [list(e) for e in j["errors"]][:3])
+
+# ---- `fledge mcp` passes the fields on ----
+put("m.fdg", "fn main() {\n" + unused + body + "}\n")
+ask = lambda **m: json.dumps({"jsonrpc": "2.0", **m}) + "\n"
+talk = ask(id=1, method="initialize", params={"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
+for k, (tool, file) in enumerate((("verify", "m.fdg"), ("verify", "c.fdg"), ("verify", "w.fdg"), ("fix", "m.fdg"))):
+    talk += ask(id=10 + k, method="tools/call", params={"name": tool, "arguments": {"path": file}})
+code, out, err = run("mcp", text=talk)
+got = {m["id"]: m for m in map(json.loads, out.splitlines()) if "id" in m}
+said = [json.loads(got[10 + k]["result"]["content"][0]["text"]) for k in range(4)]
+ok("mcp verify: the number of errors", said[0].get("errors_total") == 120 and said[1].get("errors_total") == 5000, out[:600], err)
+ok("mcp verify: long lines and fixes", any("source_from" in e for e in said[1]["errors"]) and any("fix_omitted" in e for e in said[1]["errors"]), said[1])
+ok("mcp verify: the number of warnings", said[2].get("warnings_total") == 120, said[2])
+ok("mcp fix: errors that are left", said[3].get("errors_total") == 120, said[3])
 sys.exit(bad != 0)

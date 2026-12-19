@@ -172,9 +172,11 @@ fn list(files: &Files, ds: &[Diag], map: &dyn Fn(usize) -> usize, what: &str) ->
         let (src, file) = (&files.src[f.base..f.end], if k > 0 { format!(",\"file\":{}", esc(&f.shown)) } else { String::new() });
         let map = |l: usize| if k == 0 { map(l) } else { l };
         let range = |s: usize, e: usize| range(src, s - f.base, e - f.base, &map);
-        let fix = d.fix.as_ref().filter(|f| f.text.len() <= LONG).map_or(String::new(), |f| {
-            format!(",\"fix\":{{{},\"replace_with\":{}}}", range(f.s, f.e), esc(&f.text))
-        });
+        let fix = match &d.fix {
+            None => String::new(),
+            Some(f) if f.text.len() > LONG => ",\"fix_omitted\":true".into(),
+            Some(f) => format!(",\"fix\":{{{},\"replace_with\":{}}}", range(f.s, f.e), esc(&f.text)),
+        };
         let more = if more.is_empty() { String::new() } else { format!(",\"more_lines\":{more:?}") };
         let (text, from) = quote(src, d.span.s - f.base, d.span.e.max(d.span.s) - f.base);
         let from = if from > 0 { format!(",\"source_from\":{from}") } else { String::new() };
