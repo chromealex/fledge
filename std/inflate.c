@@ -104,25 +104,51 @@ static inline uint64_t fi_load64(const uint8_t *p) {
 
 // ---- checksums
 
-static const uint32_t fi_crc4[16] = { 0, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4, 0x4db26158,
-    0x5005713c, 0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4, 0xa00ae278, 0xbdbdf21c };
-
 // c: the inner value, without the two complements
-static uint32_t fi_crc_bytes(uint32_t c, const uint8_t *p, size_t n) {
 #if FI_PMULL && defined(__ARM_FEATURE_CRC32)
+static uint32_t fi_crc_bytes(uint32_t c, const uint8_t *p, size_t n) {
     for (; n >= 8; n -= 8, p += 8) c = __crc32d(c, fi_load64(p));
     while (n--) c = __crc32b(c, *p++);
-#else
-    while (n--) {
-        c ^= *p++;
-        c = c >> 4 ^ fi_crc4[c & 15];
-        c = c >> 4 ^ fi_crc4[c & 15];
-    }
-#endif
     return c;
 }
+#else
+static const uint32_t fi_crc4[16] = { 0, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4, 0x4db26158,
+    0x5005713c, 0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4, 0xa00ae278, 0xbdbdf21c };
+// [k][b]: byte b with k bytes after it; made by the first thread that needs it, as fi_fixed_lt is
+static uint32_t fi_crc8[8][256];
+static int fi_crc_ready;
 
-// CRC-32 by folding 128 bytes at a time with carry-less products (Gopal et al., Intel 2009). The constants are
+static uint32_t fi_crc_bytes(uint32_t c, const uint8_t *p, size_t n) {
+    int made = __atomic_load_n(&fi_crc_ready, __ATOMIC_ACQUIRE);
+    if (made == 0 && __atomic_compare_exchange_n(&fi_crc_ready, &made, 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE)) {
+        for (uint32_t b = 0; b < 256; b++) {
+            uint32_t v = b >> 4 ^ fi_crc4[b & 15];
+            fi_crc8[0][b] = v >> 4 ^ fi_crc4[v & 15];
+        }
+        for (int k = 1; k < 8; k++)
+            for (uint32_t b = 0; b < 256; b++) fi_crc8[k][b] = fi_crc8[k - 1][b] >> 8 ^ fi_crc8[0][fi_crc8[k - 1][b] & 255];
+        made = 2;
+        __atomic_store_n(&fi_crc_ready, 2, __ATOMIC_RELEASE);
+    }
+    if (made != 2) { // another thread is at it
+        while (n--) {
+            c ^= *p++;
+            c = c >> 4 ^ fi_crc4[c & 15];
+            c = c >> 4 ^ fi_crc4[c & 15];
+        }
+        return c;
+    }
+    for (; n >= 8; n -= 8, p += 8) {
+        uint64_t v = fi_load64(p) ^ c;
+        c = fi_crc8[7][v & 255] ^ fi_crc8[6][v >> 8 & 255] ^ fi_crc8[5][v >> 16 & 255] ^ fi_crc8[4][v >> 24 & 255]
+            ^ fi_crc8[3][v >> 32 & 255] ^ fi_crc8[2][v >> 40 & 255] ^ fi_crc8[1][v >> 48 & 255] ^ fi_crc8[0][v >> 56];
+    }
+    while (n--) c = c >> 8 ^ fi_crc8[0][(c ^ *p++) & 255];
+    return c;
+}
+#endif
+
+// CRC-32 by folding 128 bytes at a time, or 16 of short data, with carry-less products (Gopal et al., Intel 2009). The constants are
 // x^(1024+32), x^(1024-32), x^(128+32), x^(128-32) mod P, reflected.
 #if FI_PMULL
 #if defined(__linux__) && !defined(__ARM_FEATURE_AES)
@@ -137,12 +163,16 @@ static uint32_t fi_crc_fold(uint32_t c, const uint8_t *p, size_t n) {
 #endif
 #define FI_FOLD(a, b) FI_XOR3(vreinterpretq_u64_p128(vmull_p64(vgetq_lane_u64(a, 0), vgetq_lane_u64(k, 0))), \
     vreinterpretq_u64_p128(vmull_high_p64(vreinterpretq_p64_u64(a), vreinterpretq_p64_u64(k))), b)
-    for (int i = 0; i < 8; i++) v[i] = vreinterpretq_u64_u8(vld1q_u8(p + 16 * i));
+    int lanes = n < 128 ? 1 : 8;
+    for (int i = 0; i < lanes; i++) v[i] = vreinterpretq_u64_u8(vld1q_u8(p + 16 * i));
     v[0] = veorq_u64(v[0], vsetq_lane_u64(c, vdupq_n_u64(0), 0));
-    for (p += 128, n -= 128; n >= 128; p += 128, n -= 128)
-        for (int i = 0; i < 8; i++) v[i] = FI_FOLD(v[i], vreinterpretq_u64_u8(vld1q_u8(p + 16 * i)));
+    p += 16 * lanes;
+    n -= (size_t)(16 * lanes);
+    if (lanes == 8)
+        for (; n >= 128; p += 128, n -= 128)
+            for (int i = 0; i < 8; i++) v[i] = FI_FOLD(v[i], vreinterpretq_u64_u8(vld1q_u8(p + 16 * i)));
     k = (uint64x2_t){ 0x1751997d0, 0x0ccaa009e };
-    for (int i = 1; i < 8; i++) v[0] = FI_FOLD(v[0], v[i]);
+    for (int i = 1; i < lanes; i++) v[0] = FI_FOLD(v[0], v[i]);
     for (; n >= 16; p += 16, n -= 16) v[0] = FI_FOLD(v[0], vreinterpretq_u64_u8(vld1q_u8(p)));
     uint8_t b[16];
     vst1q_u8(b, vreinterpretq_u8_u64(v[0]));
@@ -162,12 +192,16 @@ __attribute__((target("pclmul,sse2")))
 static uint32_t fi_crc_fold(uint32_t c, const uint8_t *p, size_t n) {
     __m128i k = _mm_set_epi64x(0x14a7fe880, 0x1e88ef372), v[8];
 #define FI_FOLD(a, b) _mm_xor_si128(_mm_xor_si128(_mm_clmulepi64_si128(a, k, 0x00), _mm_clmulepi64_si128(a, k, 0x11)), b)
-    for (int i = 0; i < 8; i++) v[i] = _mm_loadu_si128((const __m128i *)(p + 16 * i));
+    int lanes = n < 128 ? 1 : 8;
+    for (int i = 0; i < lanes; i++) v[i] = _mm_loadu_si128((const __m128i *)(p + 16 * i));
     v[0] = _mm_xor_si128(v[0], _mm_cvtsi32_si128((int)c));
-    for (p += 128, n -= 128; n >= 128; p += 128, n -= 128)
-        for (int i = 0; i < 8; i++) v[i] = FI_FOLD(v[i], _mm_loadu_si128((const __m128i *)(p + 16 * i)));
+    p += 16 * lanes;
+    n -= (size_t)(16 * lanes);
+    if (lanes == 8)
+        for (; n >= 128; p += 128, n -= 128)
+            for (int i = 0; i < 8; i++) v[i] = FI_FOLD(v[i], _mm_loadu_si128((const __m128i *)(p + 16 * i)));
     k = _mm_set_epi64x(0x0ccaa009e, 0x1751997d0);
-    for (int i = 1; i < 8; i++) v[0] = FI_FOLD(v[0], v[i]);
+    for (int i = 1; i < lanes; i++) v[0] = FI_FOLD(v[0], v[i]);
     for (; n >= 16; p += 16, n -= 16) v[0] = FI_FOLD(v[0], _mm_loadu_si128((const __m128i *)p));
     uint8_t b[16];
     _mm_storeu_si128((__m128i *)b, v[0]);
@@ -177,9 +211,14 @@ static uint32_t fi_crc_fold(uint32_t c, const uint8_t *p, size_t n) {
 static int fi_can_fold(void) { return __builtin_cpu_supports("pclmul"); }
 #endif
 
+#if FI_PMULL && defined(__ARM_FEATURE_CRC32)
+#define FI_CRC_MIN 128 // below, the instruction for 8 bytes is as fast
+#else
+#define FI_CRC_MIN 16
+#endif
 static uint32_t fi_crc(uint32_t crc, const uint8_t *p, size_t n) {
 #if FI_PMULL || FI_CLMUL
-    if (n >= 128 && fi_can_fold()) return ~fi_crc_fold(~crc, p, n);
+    if (n >= FI_CRC_MIN && fi_can_fold()) return ~fi_crc_fold(~crc, p, n);
 #endif
     return ~fi_crc_bytes(~crc, p, n);
 }

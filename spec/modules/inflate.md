@@ -31,13 +31,13 @@ fn main() {
 
 	let s = inflate.open(inflate.Auto, 0)?
 	inflate.feed(s, read_file("log.gz"), true)
-	var lines = 0
+	var size = 0
 	while true {
 		let part = inflate.next(s)?
 		if part=="" { break }
-		lines += count(part, c => c=='\n')
+		size += len(part)
 	}
 	inflate.close(s)
-	print(lines)
+	print(size)
 }
 ```

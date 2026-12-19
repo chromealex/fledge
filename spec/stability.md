@@ -63,6 +63,7 @@ What may change in 1.x even when stable:
 | `html` | stable | |
 | `http` | stable | |
 | `image` | stable | |
+| `inflate` | experimental | gzip, zlib and deflate in pieces and with a limit |
 | `jobs` | stable | |
 | `js` | experimental | JavaScript objects, only with `--target wasm32-browser` |
 | `json` | stable | |

@@ -92,11 +92,15 @@ test "streams" {
 	}
 	let bomb = pieces(zeros(500), inflate.Deflate, 0, 777)?
 	assert len(bomb)==1032001
-	assert count(bomb, c => c!=0)==0
+	let want: [u8] = array(1032001, 0)
+	assert bomb==str(want)
 	if let d = pieces(hex(GZIP)[..20], inflate.Gzip, 0, 3) { assert d=="" } else e {
 		assert e=="inflate: the data ends too early"
 	}
 	let s = inflate.open(inflate.Gzip, 0)?
 	inflate.close(s)
 	if let d = inflate.next(s) { assert d=="" } else e { assert e=="inflate: the stream is closed" }
+}
+
+fn main() {
 }
