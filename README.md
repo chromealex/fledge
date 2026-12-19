@@ -380,7 +380,7 @@ Fourteen well-known open-source shaders (Sascha Willems' Vulkan samples, the Khr
 
 #### real shaders: GPU time at 4K (compute: the larger size), ms
 
-<!-- chart: real-shaders-gpu-time-big unit=" ms" title="real shaders: GPU time at 4K (compute: the larger size), ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 10 to 19" -->
+<!-- chart: real-shaders-gpu-time-big unit=" ms" title="real shaders: GPU time at 4K (compute: the larger size), ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19" -->
 ![real shaders: GPU time at 4K (compute: the larger size), ms](bench/charts/real-shaders-gpu-time-big.svg)
 
 | | fledge | fledge via SPIR-V | original | hlsl | slang | slang via SPIR-V | rust-gpu |
@@ -389,20 +389,20 @@ Fourteen well-known open-source shaders (Sascha Willems' Vulkan samples, the Khr
 | ssao 4K | 🟢 **6.1** | 🟢 **6.09** | 🟢 **6.11** | – | 🟢 **6.1** | 🟢 **6.09** | 🔴 6.67 |
 | shadow 4K | 🔴 0.802 | 🟢 **0.794** | 🟢 **0.796** | – | 🟢 **0.783** | 🟢 **0.775** | 🔴 0.803 |
 | gltf_pbr 4K | 🟢 **0.815** | 🟢 **0.807** | 🟢 **0.808** | – | 🔴 0.858 | 🟢 **0.816** | 🔴 0.842 |
-| cas 4K | 0.346 | 0.348 | 0.348 | 0.343 | measuring | measuring | measuring |
-| easu 4K | 🔴 0.735 | 🔴 0.747 | 🟢 **0.606** | – | measuring | measuring | measuring |
-| rcas 4K | 0.354 | 0.361 | 0.358 | – | measuring | measuring | measuring |
-| bloom_down 4K | 🟢 **0.229** | 🔴 0.245 | 🟢 **0.233** | – | measuring | measuring | measuring |
-| bloom_up 4K | 0.485 | 0.49 | 0.484 | – | measuring | measuring | measuring |
-| tonemap 4K | 0.286 | 0.286 | 0.286 | – | measuring | measuring | measuring |
+| cas 4K | 🟢 **0.373** | 🟢 **0.373** | 🟢 **0.371** | 🟢 **0.373** | 🔴 0.381 | 🟢 **0.372** | 🟢 **0.365** |
+| easu 4K | 🔴 0.744 | 🔴 0.754 | 0.605 | – | 🟢 **0.471** | 0.719 | 0.728 |
+| rcas 4K | 🟢 **0.368** | 🟢 **0.368** | 🟢 **0.365** | – | 🔴 0.378 | 🟢 **0.368** | 🟢 **0.368** |
+| bloom_down 4K | 0.233 | 0.235 | 0.234 | – | 0.231 | 0.237 | 0.233 |
+| bloom_up 4K | 0.488 | 0.49 | 0.485 | – | 0.489 | 0.489 | 0.49 |
+| tonemap 4K | 0.292 | 0.29 | 0.29 | – | 0.292 | 0.29 | 0.291 |
 | taa 4K | 0.824 | 0.822 | 0.836 | – | measuring | measuring | measuring |
+| scan 16M | 🔴 0.204 | 0.199 | 🟢 **0.192** | – | 🔴 0.206 | 🔴 0.208 | 🔴 0.203 |
 | nbody | measuring | measuring | measuring | measuring | measuring | measuring | measuring |
 | cloth | measuring | measuring | measuring | – | measuring | measuring | measuring |
-| scan | measuring | measuring | measuring | – | measuring | measuring | measuring |
 
 #### real shaders: compile time, ms
 
-<!-- chart: real-shaders-compile-time-main unit=" ms" title="real shaders: compile time, ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 10 to 19" -->
+<!-- chart: real-shaders-compile-time-main unit=" ms" title="real shaders: compile time, ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19" -->
 ![real shaders: compile time, ms](bench/charts/real-shaders-compile-time-main.svg)
 
 | | fledge | fledge via SPIR-V | original | hlsl | slang | slang via SPIR-V | rust-gpu |
@@ -418,31 +418,31 @@ Fourteen well-known open-source shaders (Sascha Willems' Vulkan samples, the Khr
 | bloom_up | 🔴 22.5 | 🟢 **21.6** | 🟢 **21.0** | – | measuring | measuring | measuring |
 | tonemap | 13.9 | 🔴 14.5 | 🟢 **12.2** | – | measuring | measuring | measuring |
 | taa | 🔴 19.9 | 19.2 | 🟢 **16.5** | – | measuring | measuring | measuring |
+| scan | 🟢 **5.0** | 5.6 | 🟢 **4.9** | – | 122.7 | 127.5 | 🔴 520.3 |
 | nbody | measuring | measuring | measuring | measuring | measuring | measuring | measuring |
 | cloth | measuring | measuring | measuring | – | measuring | measuring | measuring |
-| scan | measuring | measuring | measuring | – | measuring | measuring | measuring |
 
 #### real shaders: source, tokens (o200k_base)
 
-<!-- chart: real-shaders-tokens-main unit="" title="real shaders: source, tokens (o200k_base)" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 10 to 19" -->
+<!-- chart: real-shaders-tokens-main unit="" title="real shaders: source, tokens (o200k_base)" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19" -->
 ![real shaders: source, tokens (o200k_base)](bench/charts/real-shaders-tokens-main.svg)
 
 | | fledge | original | hlsl | slang | rust-gpu |
 |---|---:|---:|---:|---:|---:|
-| deferred | 🟢 **409** | 513 | 533 | 🟢 **407** | 🔴 583 |
-| ssao | 🟢 **415** | 565 | – | 443 | 🔴 696 |
-| shadow | 529 | 636 | – | 🟢 **504** | 🔴 734 |
-| gltf_pbr | 1835 | 🔴 3319 | – | 🟢 **1676** | 2288 |
-| cas | 690 | 🔴 4965 | 🔴 4873 | 🟢 **641** | 772 |
-| easu | 2354 | 🔴 3516 | – | 2263 | 🟢 **2187** |
-| rcas | 717 | 🔴 2078 | – | 🟢 **632** | 756 |
-| bloom_down | 837 | 🔴 1072 | – | 🟢 **681** | 803 |
-| bloom_up | 🟢 **333** | 🔴 500 | – | 🟢 **341** | 412 |
-| tonemap | 1036 | 🔴 1423 | – | 🟢 **959** | 1205 |
-| taa | 1835 | 🔴 2169 | – | 🟢 **1780** | 🟢 **1772** |
-| nbody | 🟢 **380** | 402 | 487 | 🟢 **376** | 🔴 521 |
-| cloth | 1101 | 🔴 1238 | – | 🟢 **987** | 1191 |
-| scan | 933 | 🔴 1329 | – | 🟢 **896** | 1087 |
+| deferred | 🟢 **400** | 513 | 533 | 🟢 **407** | 🔴 583 |
+| ssao | 🟢 **403** | 565 | – | 443 | 🔴 696 |
+| shadow | 523 | 636 | – | 🟢 **504** | 🔴 734 |
+| gltf_pbr | 1774 | 🔴 3319 | – | 🟢 **1676** | 2288 |
+| cas | 669 | 🔴 4965 | 🔴 4873 | 🟢 **641** | 772 |
+| easu | 2280 | 🔴 3516 | – | 2263 | 🟢 **2187** |
+| rcas | 692 | 🔴 2078 | – | 🟢 **632** | 756 |
+| bloom_down | 706 | 🔴 1072 | – | 🟢 **637** | 803 |
+| bloom_up | 🟢 **310** | 🔴 500 | – | 341 | 412 |
+| tonemap | 1005 | 🔴 1423 | – | 🟢 **959** | 1205 |
+| taa | 🟢 **1743** | 🔴 2169 | – | 🟢 **1780** | 🟢 **1772** |
+| nbody | 🟢 **371** | 402 | 487 | 🟢 **376** | 🔴 521 |
+| cloth | 🟢 **1010** | 🔴 1238 | – | 🟢 **987** | 1191 |
+| scan | 🟢 **912** | 🔴 1329 | – | 🟢 **896** | 1087 |
 
 <!-- /real shaders -->
 

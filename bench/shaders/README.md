@@ -44,13 +44,12 @@ plain safe Rust where rust-gpu allows it (slices for buffers, so indexing is bou
 Fledge generates the MSL a person would write, so it runs as fast as the hand-written shader, and so do all the
 other routes except WGSL: naga puts a counter on every WGSL loop that it cannot prove ends
 (`force_loop_bounding`), and SPIRV-Cross keeps it, so `blur` takes twice as long and `mandel` 40% longer.
-`fledge via SPIR-V` no longer pays it (Fledge's loops are bounded). Slang's own Metal output is 20% slower in
+`fledge via SPIR-V` turns that counter off. Slang's own Metal output is 20% slower in
 `blur` than its SPIR-V road; rust-gpu matches the hand-written MSL in GPU time, its bounds checks included.
 Fledge needs the fewest tokens in every shader; Slang and HLSL come closest, as a `cbuffer`'s or a constant
 buffer's fields are global names; WGSL needs many, mostly for `vec3<f32>` and the `@group(0) @binding(n) var<...>` line of every resource; Rust
 needs the most, for the `#[spirv(...)]` attribute of every resource, `#[repr(C)]` structs, `use` lines and casts
-to `usize` for indexing. Compile time: Fledge and naga take about 5 ms, slangc about 120 ms per target (most of
-it starting up), and rust-gpu about 0.5 s (cargo, rustc and the backend for one crate; 0.8 s in `particles`).
+to `usize` for indexing. Compile time: Fledge and naga take about 5 ms, slangc about 120 ms per target, and rust-gpu about 0.5 s (cargo, rustc and the backend for one crate; 0.8 s in `particles`).
 
 Apple M3 Ultra, macOS 15.6, naga 31.0.1 (`naga-cli`), glslang 16.6, SPIRV-Cross from Homebrew, slangc 2026.24.1,
 rust-gpu 0.11.0 on nightly-2026-08-15, 2026-12-18, load 11 to 26 (alone in the benchmark queue), 5 runs

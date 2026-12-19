@@ -414,8 +414,8 @@ def main():
             names = {n.rsplit(" ", 1)[0] for n, _ in rows}
             d = {k: v for k, v in d.items() if k.rsplit(" ", 1)[0] not in names}
         d.update(dict(rows))
-        order = [x["name"] for x in SHADERS]
-        old[key] = sorted(d.items(), key=lambda kv: (order.index(kv[0].split(" ")[0]), kv[0]))
+        order = [f"{x['name']} {label}" for x in SHADERS for label, _ in x["sizes"]] if key == "gpu" else [x["name"] for x in SHADERS]
+        old[key] = sorted(d.items(), key=lambda kv: order.index(kv[0]))
     old.setdefault("loads", [])
     old["loads"] = sorted(set(old["loads"] + [round(x) for x in loads]))
     json.dump(old, open(store, "w"), indent=0)

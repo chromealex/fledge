@@ -76,8 +76,14 @@
 <rect x="170" y="1350" width="66.3" height="13" rx="2" fill="#f76707"/><text x="241.3" y="1361">19.9 ms</text>
 <rect x="170" y="1366" width="64.0" height="13" rx="2" fill="#f76707"/><text x="239.0" y="1377">19.2 ms</text>
 <rect x="170" y="1382" width="55.0" height="13" rx="2" fill="#6d9886"/><text x="230.0" y="1393" font-weight="600">16.5 ms</text>
-<text x="160" y="1537.0" text-anchor="end" font-weight="600">nbody</text>
-<text x="160" y="1663.0" text-anchor="end" font-weight="600">cloth</text>
-<text x="160" y="1789.0" text-anchor="end" font-weight="600">scan</text>
-<text class="m" x="700" y="1898" text-anchor="end" font-size="10">Apple M3 Ultra, macOS 15.6, 2026-12-18, load 10 to 19</text>
+<text x="160" y="1537.0" text-anchor="end" font-weight="600">scan</text>
+<rect x="170" y="1476" width="56.1" height="13" rx="2" fill="#f76707"/><text x="231.1" y="1487" font-weight="600">5 ms</text>
+<rect x="170" y="1492" width="62.9" height="13" rx="2" fill="#f76707"/><text x="237.9" y="1503">5.6 ms</text>
+<rect x="170" y="1508" width="55.0" height="13" rx="2" fill="#6d9886"/><text x="230.0" y="1519" font-weight="600">4.9 ms</text>
+<rect x="170" y="1540" width="440.0" height="13" rx="2" fill="#7b8cde"/><text x="615.0" y="1551">123 ms</text>
+<rect x="170" y="1556" width="440.0" height="13" rx="2" fill="#8e9aaf"/><text x="615.0" y="1567">128 ms</text>
+<rect x="170" y="1572" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="1583">520 ms</text>
+<text x="160" y="1663.0" text-anchor="end" font-weight="600">nbody</text>
+<text x="160" y="1789.0" text-anchor="end" font-weight="600">cloth</text>
+<text class="m" x="700" y="1898" text-anchor="end" font-size="10">Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19</text>
 </svg>

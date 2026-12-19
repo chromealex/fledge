@@ -93,107 +93,146 @@
 [
 "cas 1080p",
 {
-"original": 0.0965,
-"fledge": 0.0988,
-"fledge via SPIR-V": 0.0973,
-"hlsl": 0.0987
+"original": 0.089,
+"fledge": 0.099,
+"fledge via SPIR-V": 0.099,
+"hlsl": 0.089,
+"slang": 0.106,
+"slang via SPIR-V": 0.099,
+"rust-gpu": 0.075
 }
 ],
 [
 "cas 4K",
 {
-"original": 0.3477,
-"fledge": 0.3458,
-"fledge via SPIR-V": 0.3483,
-"hlsl": 0.3428
+"original": 0.371,
+"fledge": 0.373,
+"fledge via SPIR-V": 0.373,
+"hlsl": 0.373,
+"slang": 0.381,
+"slang via SPIR-V": 0.372,
+"rust-gpu": 0.365
 }
 ],
 [
 "easu 1080p",
 {
-"original": 0.1928,
-"fledge": 0.2588,
-"fledge via SPIR-V": 0.2359
+"original": 0.216,
+"fledge": 0.269,
+"fledge via SPIR-V": 0.279,
+"slang": 0.128,
+"slang via SPIR-V": 0.259,
+"rust-gpu": 0.275
 }
 ],
 [
 "easu 4K",
 {
-"original": 0.606,
-"fledge": 0.7348,
-"fledge via SPIR-V": 0.7474
+"original": 0.605,
+"fledge": 0.744,
+"fledge via SPIR-V": 0.754,
+"slang": 0.471,
+"slang via SPIR-V": 0.719,
+"rust-gpu": 0.728
 }
 ],
 [
 "rcas 1080p",
 {
-"original": 0.0962,
-"fledge": 0.0998,
-"fledge via SPIR-V": 0.0966
+"original": 0.099,
+"fledge": 0.1,
+"fledge via SPIR-V": 0.1,
+"slang": 0.103,
+"slang via SPIR-V": 0.098,
+"rust-gpu": 0.098
 }
 ],
 [
 "rcas 4K",
 {
-"original": 0.3577,
-"fledge": 0.3545,
-"fledge via SPIR-V": 0.3608
+"original": 0.365,
+"fledge": 0.368,
+"fledge via SPIR-V": 0.368,
+"slang": 0.378,
+"slang via SPIR-V": 0.368,
+"rust-gpu": 0.368
 }
 ],
 [
 "bloom_down 1080p",
 {
 "original": 0.077,
-"fledge": 0.0984,
-"fledge via SPIR-V": 0.0908
+"fledge": 0.079,
+"fledge via SPIR-V": 0.078,
+"slang": 0.08,
+"slang via SPIR-V": 0.081,
+"rust-gpu": 0.08
 }
 ],
 [
 "bloom_down 4K",
 {
-"original": 0.2331,
-"fledge": 0.2286,
-"fledge via SPIR-V": 0.2448
+"original": 0.234,
+"fledge": 0.233,
+"fledge via SPIR-V": 0.235,
+"slang": 0.231,
+"slang via SPIR-V": 0.237,
+"rust-gpu": 0.233
 }
 ],
 [
 "bloom_up 1080p",
 {
-"original": 0.1437,
-"fledge": 0.1796,
-"fledge via SPIR-V": 0.1824
+"original": 0.143,
+"fledge": 0.143,
+"fledge via SPIR-V": 0.144,
+"slang": 0.166,
+"slang via SPIR-V": 0.143,
+"rust-gpu": 0.156
 }
 ],
 [
 "bloom_up 4K",
 {
-"original": 0.4839,
-"fledge": 0.4851,
-"fledge via SPIR-V": 0.4897
+"original": 0.485,
+"fledge": 0.488,
+"fledge via SPIR-V": 0.49,
+"slang": 0.489,
+"slang via SPIR-V": 0.489,
+"rust-gpu": 0.49
 }
 ],
 [
 "tonemap 1080p",
 {
-"original": 0.0895,
-"fledge": 0.0902,
-"fledge via SPIR-V": 0.0895
+"original": 0.089,
+"fledge": 0.088,
+"fledge via SPIR-V": 0.089,
+"slang": 0.09,
+"slang via SPIR-V": 0.08,
+"rust-gpu": 0.089
 }
 ],
 [
 "tonemap 4K",
 {
-"original": 0.2861,
-"fledge": 0.2861,
-"fledge via SPIR-V": 0.2865
+"original": 0.29,
+"fledge": 0.292,
+"fledge via SPIR-V": 0.29,
+"slang": 0.292,
+"slang via SPIR-V": 0.29,
+"rust-gpu": 0.291
 }
 ],
 [
 "taa 1080p",
 {
-"original": 0.2293,
-"fledge": 0.2258,
-"fledge via SPIR-V": 0.2245
+"original": 0.237,
+"fledge": 0.238,
+"fledge via SPIR-V": 0.244,
+"slang": 0.238,
+"slang via SPIR-V": 0.233,
+"rust-gpu": 0.237
 }
 ],
 [
@@ -205,17 +244,6 @@
 }
 ],
 [
-"scan 16M",
-{
-"original": 0.1915,
-"fledge": 0.2039,
-"fledge via SPIR-V": 0.1987,
-"slang": 0.2062,
-"slang via SPIR-V": 0.2077,
-"rust-gpu": 0.2035
-}
-],
-[
 "scan 4M",
 {
 "original": 0.0708,
@@ -224,6 +252,17 @@
 "slang": 0.0633,
 "slang via SPIR-V": 0.0586,
 "rust-gpu": 0.0655
+}
+],
+[
+"scan 16M",
+{
+"original": 0.1915,
+"fledge": 0.2039,
+"fledge via SPIR-V": 0.1987,
+"slang": 0.2062,
+"slang via SPIR-V": 0.2077,
+"rust-gpu": 0.2035
 }
 ]
 ],
@@ -346,7 +385,7 @@
 [
 "deferred",
 {
-"fledge": 409,
+"fledge": 400,
 "slang": 407,
 "rust-gpu": 583,
 "original": 513,
@@ -356,7 +395,7 @@
 [
 "ssao",
 {
-"fledge": 415,
+"fledge": 403,
 "slang": 443,
 "rust-gpu": 696,
 "original": 565
@@ -365,7 +404,7 @@
 [
 "shadow",
 {
-"fledge": 529,
+"fledge": 523,
 "slang": 504,
 "rust-gpu": 734,
 "original": 636
@@ -374,7 +413,7 @@
 [
 "gltf_pbr",
 {
-"fledge": 1835,
+"fledge": 1774,
 "slang": 1676,
 "rust-gpu": 2288,
 "original": 3319
@@ -383,7 +422,7 @@
 [
 "cas",
 {
-"fledge": 690,
+"fledge": 669,
 "slang": 641,
 "rust-gpu": 772,
 "original": 4965,
@@ -393,7 +432,7 @@
 [
 "easu",
 {
-"fledge": 2354,
+"fledge": 2280,
 "slang": 2263,
 "rust-gpu": 2187,
 "original": 3516
@@ -402,7 +441,7 @@
 [
 "rcas",
 {
-"fledge": 717,
+"fledge": 692,
 "slang": 632,
 "rust-gpu": 756,
 "original": 2078
@@ -411,8 +450,8 @@
 [
 "bloom_down",
 {
-"fledge": 837,
-"slang": 681,
+"fledge": 706,
+"slang": 637,
 "rust-gpu": 803,
 "original": 1072
 }
@@ -420,7 +459,7 @@
 [
 "bloom_up",
 {
-"fledge": 333,
+"fledge": 310,
 "slang": 341,
 "rust-gpu": 412,
 "original": 500
@@ -429,7 +468,7 @@
 [
 "tonemap",
 {
-"fledge": 1036,
+"fledge": 1005,
 "slang": 959,
 "rust-gpu": 1205,
 "original": 1423
@@ -438,7 +477,7 @@
 [
 "taa",
 {
-"fledge": 1835,
+"fledge": 1743,
 "slang": 1780,
 "rust-gpu": 1772,
 "original": 2169
@@ -447,7 +486,7 @@
 [
 "nbody",
 {
-"fledge": 380,
+"fledge": 371,
 "slang": 376,
 "rust-gpu": 521,
 "original": 402,
@@ -457,7 +496,7 @@
 [
 "cloth",
 {
-"fledge": 1101,
+"fledge": 1010,
 "slang": 987,
 "rust-gpu": 1191,
 "original": 1238
@@ -466,7 +505,7 @@
 [
 "scan",
 {
-"fledge": 933,
+"fledge": 912,
 "slang": 896,
 "rust-gpu": 1087,
 "original": 1329
@@ -542,8 +581,8 @@
 [
 "bloom_down",
 {
-"fledge": 49,
-"slang": 48,
+"fledge": 47,
+"slang": 43,
 "rust-gpu": 46,
 "original": 72
 }
