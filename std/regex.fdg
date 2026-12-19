@@ -13,6 +13,8 @@ extern fn _groups(p: str, pn: long) -> int = "fdg_regex_groups"
 extern fn _group(p: str, pn: long, name: str) -> int = "fdg_regex_group"
 extern fn _run(p: str, pn: long, s: str, n: long, mode: int) -> long = "fdg_regex_run"
 extern fn _take(out: [long]) = "fdg_regex_take"
+extern fn _count(p: str, pn: long, s: str, n: long) -> long = "fdg_regex_count"
+extern fn _step(p: str, pn: long, s: str, n: long, st: [long]) -> int = "fdg_regex_step"
 
 // Stops the program when the pattern is not valid: a mistake in the program, as an index out of range.
 // `fledge check` reports literal patterns before; check others with `error`.
@@ -73,6 +75,35 @@ fn find_all(p: str, s: str) -> [Match] {
 		at += 2*g
 	}
 	return all
+}
+
+// How many matches s has: the same as len(find_all(p, s)), without making them.
+fn count(p: str, s: str) -> long {
+	let found = _count(p, len(p), s, len(s))
+	_stop(p, found)
+	return found
+}
+
+// The matches of a text one by one, from next: the matches of find_all, made only when they are asked for.
+struct Scan {
+	_p: str
+	_s: str
+	_st: [long]
+	_g: int
+}
+
+fn scan(p: str, s: str) -> Scan {
+	let g = _groups(p, len(p))
+	if g==0 { _stop(p, -1) }
+	let st = array(2+2*g, long(0))
+	st[1] = -1
+	return Scan { _p: p, _s: s, _st: st, _g: g }
+}
+
+// The next match of a scan, or none after the last.
+fn next(sc: Scan) -> Match? {
+	if _step(sc._p, len(sc._p), sc._s, len(sc._s), sc._st)<=0 { return none }
+	return _match(sc._p, sc._s, sc._st, 2, sc._g)
 }
 
 fn split(p: str, s: str) -> [str] {
