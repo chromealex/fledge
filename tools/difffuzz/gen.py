@@ -948,7 +948,7 @@ class Gen:
         if c == 37 and self.modules:
             return self.module_stmt()
         if c == 38:
-            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt, self.grow_stmt, self.grow_stmt, self.parts_stmt, self.mixed_stmt, self.replace_stmt, self.replace_stmt, self.inner_stmt, self.move_stmt, self.move_stmt, self.texts_stmt, self.texts_stmt, self.nest_stmt, self.nest_stmt, self.edges_stmt, self.limits_stmt])()
+            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt, self.grow_stmt, self.grow_stmt, self.parts_stmt, self.mixed_stmt, self.replace_stmt, self.replace_stmt, self.inner_stmt, self.move_stmt, self.move_stmt, self.texts_stmt, self.texts_stmt, self.nest_stmt, self.nest_stmt, self.many_stmt, self.many_stmt, self.edges_stmt, self.limits_stmt])()
         return self.decl()
 
     def decl(self, t=None):
@@ -2862,6 +2862,52 @@ class Gen:
             c, n = pick(["\u00e4", "\u20ac", "x", "\U0001F600"]), pick([155, 160, 180, 496, 498, 500, 696, 700, 2000]) + ri(-3, 1)
             self.emit("let long_text = " + f"\"{'y' * ri(0, 3)}\"+join(array({max(1, n // len(c.encode()))}, \"{c}\"), \"\")")
             self.emit(pick(['let none_in: {str: int} = {"a": 1}\n\tprint(none_in[long_text])', 'assert(long_text == "")', "print(read_file(long_text))", "print(int(long_text))"]))
+
+    def many_stmt(self):
+        """Many texts with a block of their own in one round (around 32, 64, 128 ... of them), some of them kept; blocks that
+        are freed and whose addresses come again; texts that grow step by step up to some MB; rounds left by an error."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        ri, pick, chance = self.r.randint, self.pick, self.chance
+        if "fn mn_text(n: int, k: int) -> str {" not in self.extra:
+            self.extra += ["struct MnHold {", "\ts: str", "\tl: [str]", "}", "fn mn_byte(i: int, k: int) -> int { return 97+(i*7+i/26+k)%26 }",
+                           "fn mn_text(n: int, k: int) -> str {", '\tvar s = ""', "\tfor i in 0..n { s += chr(mn_byte(i, k)) }", "\treturn s", "}",
+                           "fn mn_bad(s: str, n: int, k: int) -> int {", "\tif len(s) != n { return 1 }", "\tvar i = 0", "\twhile i < n {", "\t\tif s[i] != mn_byte(i, k) { return 1 }", "\t\ti += n > 20000 && i > 5000 && i < n-5000 ? 97 : 1".replace("n > 20000 && i > 5000 && i < n-5000 ? 97 : 1", "mn_step(i, n)"), "\t}", "\treturn 0", "}",
+                           "fn mn_step(i: int, n: int) -> int {", "\tif n > 20000 && i > 5000 && i < n-5000 { return 97 }", "\treturn 1", "}"]
+        h = self.name("mn")
+        rounds, size = pick([2, 5, 12]), pick([2030, 2100, 3990, 4090, 5000])
+        count = max(1, pick([32, 64, 64, 128, 128, 256]) + ri(-3, 4))
+        every = pick([1, 2, 7, 31, count])
+        pre, body, post = [f"let hold = map(range(0, {count + 1}), i => MnHold {{ s: \"\", l: [] }})", "let all: [str] = []", "let ids: [int] = []"], [], []
+        long_ = f"mn_text({size}+i%5, r*100+i)"
+        kind = ri(0, 3)
+        if kind == 0:  # all alive to the end of the round, some kept behind it
+            body += ["var now: [str] = []", f"for i in 0..{count} {{", f"\tlet s = {long_}", "\tpush(now, s)", f"\tif i%{every} == 0 {{", "\t\tpush(all, s)", "\t\tpush(ids, r*100+i)", "\t}"] + (["\thold[i].s = s"] if chance(0.6) else []) + ["}",
+                     f"for i in 0..{count} {{ bad += mn_bad(now[i], {size}+i%5, r*100+i) }}"]
+            if "\thold[i].s = s" in body:
+                post.append(f"for i in 0..{count} {{ bad += mn_bad(hold[i].s, {size}+i%5, {rounds - 1}*100+i) }}")
+        elif kind == 1:  # one variable: each block is freed, the next may get its address
+            body += ['var s = ""', f"for i in 0..{count} {{", f"\ts = {long_}", f"\tif i%{every} == 0 {{", "\t\tpush(all, s)", "\t\tpush(ids, r*100+i)", "\t}", f"\thold[i%{pick([1, 3, 40])}%{count}].s = s", "}", f"bad += mn_bad(s, {size}+{count - 1}%5, r*100+{count - 1})"]
+        elif kind == 2:  # grows step by step, kept now and then
+            step, top = pick([700, 1900, 4001, 30000]), pick([20000, 300000, 2200000])
+            rounds = 2 if top > 300000 else rounds
+            step = max(step, top // 60)
+            body += ['var s = ""', "var part = \"\"", f"while len(s) < {top} {{", "\tpart = \"\"", f"\tfor i in len(s)..len(s)+{step} {{ part += chr(mn_byte(i, r)) }}", "\ts += part", f"\tif len(s)/{step}%{pick([2, 5, 11])} == 0 {{", "\t\tpush(hold[r].l, s)", "\t}", "}", "hold[r].s = s"]
+            post += [f"for r in 0..{rounds} {{", f"\tbad += mn_bad(hold[r].s, len(hold[r].s), r)", f"\tif len(hold[r].s) < {top} {{ bad++ }}", "\tfor t in hold[r].l { bad += mn_bad(t, len(t), r) }", "}"]
+        else:  # the round ends with an error, caught outside of the loop
+            stop = ri(0, count - 1)
+            self.extra += [f"fn {h}try(r: int, all: [str], ids: [int]) -> int! {{", "\tvar now: [str] = []", f"\tfor i in 0..{count} {{", f"\t\tlet s = {long_}", "\t\tpush(now, s)", f"\t\tif i%{every} == 0 {{", "\t\t\tpush(all, s)", "\t\t\tpush(ids, r*100+i)", "\t\t}", f"\t\tif i == {stop} && r%2 == 1 {{ fail(s[0..9]) }}", "\t}",
+                           f"\tvar bad = 0", f"\tfor i in 0..{count} {{ bad += mn_bad(now[i], {size}+i%5, r*100+i) }}", "\treturn bad", "}"]
+            body += [f"match {h}try(r, all, ids) {{", "\tok(b) => { bad += b }", f"\terr(e) => {{ if r%2 != 1 || len(e) != 9 {{ bad++ }} }}", "}"]
+        if kind != 2:
+            post.append(f"for i in 0..len(all) {{ bad += mn_bad(all[i], {size}+ids[i]%100%5, ids[i]) }}")
+        count_ok = count <= 100 or kind == 2
+        lines = [f"fn {h}(q: int) -> int {{", "\tvar bad = q-q"] + ["\t" + l for l in pre] + [f"\tfor r in 0..{rounds} {{"] + ["\t\t" + l for l in body] + ["\t}", "\tlet waste = map(range(0, 60), i => mn_text(i*80, i))"] + ["\t" + l for l in post] + ["\treturn bad+len(waste)-60", "}"]
+        if not count_ok:  # more than 100 in a round: the numbers of rounds lie further apart
+            lines = [l.replace("r*100", "r*1000").replace(f"{rounds - 1}*100+", f"{rounds - 1}*1000+").replace("%100%5", "%1000%5") for l in lines]
+            self.extra = [l.replace("r*100+", "r*1000+") if h + "try" in "".join(self.extra[max(0, j - 20):j + 1]) else l for j, l in enumerate(self.extra)]
+        self.extra += lines
+        self.host(h, ri(1, 3), 0)
 
     def edges_stmt(self):
         """Arrays and maps whose size crosses each limit of the runtime: 4096 bytes (blocks of their own), 64 KB and 128 KB
