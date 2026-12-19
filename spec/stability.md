@@ -13,8 +13,9 @@ What may change in 1.x even when stable:
 - Error message texts and fixes. Codes keep their meaning; a code is never reused. JSON output may gain fields.
 - Speed, memory use, binary size, what runs on several cores, and when memory is freed.
 - Bugs: where the compiler or a mode differs from this spec, the spec wins.
-- Names in std that no `fledge spec` page documents (helpers that derived code calls, the `extern fn` declarations
-  of sqlite, crypto, postgres, zip): they can be used, but may change or disappear in any release.
+- Public names in std that no `fledge spec` page documents (helpers that derived code calls, the `extern fn`
+  declarations of sqlite, crypto, postgres, zip): they can be used, but may change or disappear in any release.
+  Anything under an `internal/` folder is never covered.
 
 ## Language and tools
 
