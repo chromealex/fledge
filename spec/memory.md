@@ -23,6 +23,20 @@ Memory is given back by regions, never one value at a time:
 - **Large data.** Items of arrays and tables of maps of more than 4 KB come from `malloc` or `mmap`. They are
   listed in their region and freed with it.
 
+- **Calls that store into their arguments.** A function whose only stores into data it did not make are of such
+  values (texts, numbers, literals) is called from a keep loop like a store: the loop gives it the arena of the
+  oldest data it passes (`tn_ks`), and the function puts what it stores into that data there. So
+  `for line in lines { add(totals, parse(line)) }` frees each parsed line.
+- **Long temporaries.** A text read by `read_file` (or trimmed, replaced, upper- or lower-cased from one) that only
+  one `split`, `trim`, `replace`, `upper` or `lower` sees is freed right after that call. Files of 2 MB and more are
+  read into pages of their own, which go back to the system when they are freed.
+- **Split loops.** `for x in split(s, sep)` makes each piece in its round, without the array of all pieces; a
+  piece that the round stores into older data is kept like any value made in the round.
+- **Returns from keep loops.** A `return` inside keep loops ends their arenas when the value is a number, a
+  plain value, a text (copied below them first), `[]` or `{}` (made below them) or data from outside them. A
+  loop with a `return` of an array or struct made in a round is no keep loop.
+- **Results of standard C.** `encoding` writes its results in place in a Fledge text, and the libsodium
+  functions of `crypto` read their texts in place: no copies of large data.
 - **Replaced values.** A store in such a loop that replaces a text, array, map, struct or enum in older data
   (`w.labels[i] = ...`, `w.focus = Ent { ... }`, `m[k] = ...`, `w.ents = []`) frees the old value with its parts
   when this run of the loop made it, and the memory is used again from the next round on. Memory then stays flat
@@ -36,12 +50,13 @@ Memory is given back by regions, never one value at a time:
   - "made by this run" is checked by address against the arena below the loop, so values made before the loop
     began, or by an earlier call, are never freed;
   - what a round read stays valid until the round ends; values of the round are gone then, and functions it
-    called cannot keep anything (a call that stores into older data makes the loop an ordinary one).
+    called keep nothing of it: a loop that calls a function storing into older data (`Keep::calls`) frees no
+    replaced values.
   Texts of more than 4 KB and items of old arrays and maps that are not overwritten (`pop`, `remove`) are not
   freed this way.
 
 A loop that stores anything else into older data (a young array held in a variable, a call to a function that
-keeps what it gets) frees nothing per round, as before. What it made stays until an enclosing region ends, or
+keeps what it gets in other ways) frees nothing per round, as before. What it made stays until an enclosing region ends, or
 until the program ends.
 
 ## Why no reference counts
@@ -68,9 +83,11 @@ that made it, or with the arena that a keep loop stored it into. No type needs a
 
 ## For the compiler
 
-`src/own.rs` finds the keep loops and the target arena of each store. The backends ask `Keep` at three places:
+`src/own.rs` finds the keep loops and the target arena of each store. The backends ask `Keep` at four places:
 the loop (`tn_side_enter`, a release per round, `tn_side_exit`), each store into older data (`tn_keep_str`,
-`tn_set_in`, `tn_append_in`, `tn_map_put_in`, `*_in` allocations of literals) and each push (`tn_grow_in`).
+`tn_set_in`, `tn_append_in`, `tn_map_put_in`, `*_in` allocations of literals), each push (`tn_grow_in`), and each
+call of a function of `Facts::pkeep` (`tn_ks = side` before it; the function takes it first, and
+`own::Target::Outer` stands for it).
 Loops that free replaced values (`Keep::reuse`) enter with `tn_side_enter_f`, call `tn_side_round` at the start of
 each round, call `tn_drop_in` with the shape of the old value (`own::shape`) before a store of `Keep::drops`, and
 keep texts with `tn_keep_new`, map values with `tn_map_put_drop`. Threads that share data will need counts or a shared arena only at these points.

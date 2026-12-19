@@ -10,7 +10,7 @@ Baseline for 1.0: every table measured again on 18 December 2026 after all featu
 where the runner has --min, else median of 5 (scripting, generics, f32, shaders, jobs, llm, mail, websocket).
 Not measured again: the old 2-core Xeon table (left out here), source tokens of the module tables.
 
-329 rows in all. Three lists: speed (run time, throughput, latency, build time), memory, size.
+322 rows in all. Three lists: speed (run time, throughput, latency, build time), memory, size.
 
 ## Speed: run time, throughput, latency, build time (99 rows)
 
@@ -116,140 +116,133 @@ Not measured again: the old 2-core Xeon table (left out here), source tokens of 
 | 98 | 1.04x | bench/modules/README.md: zip: Compiled: run time, seconds | decompress | 0.034 | 0.0328 | fledge | 16 |
 | 99 | 1.03x | README.md: Run time, Apple M3 Ultra | n-body, 5M steps | 0.121 | 0.117 | ASM ARM opt | 10 |
 
-## Peak memory (130 rows)
+## Peak memory (123 rows)
 
 | # | gap | table | row | Fledge | best | best is | load |
 |---:|---:|---|---|---:|---:|---|---:|
-| 1 | 180.88x | bench/modules/README.md: csv: Compiled: peak memory, MB | stream | 307.5 | 1.7 | rust | 14.5 |
-| 2 | 78.59x | bench/modules/README.md: postgres: Compiled: peak memory, MB | lookup | 323 | 4.11 | rust | 12 |
-| 3 | 67.85x | bench/modules/README.md: time: Compiled: peak memory, MB | parse | 88.2 | 1.3 | c | 14.6 |
-| 4 | 32.32x | bench/modules/README.md: sqlite: Compiled: peak memory, MB | query | 138 | 4.27 | c | 14 |
-| 5 | 29.13x | bench/modules/README.md: csv: Interpreters: peak memory, MB | stream | 317.5 (fledge run) | 10.9 | python | 14.5 |
-| 6 | 28.00x | bench/modules/README.md: http: Client, compiled: download throughput, MB/s | peak memory, MB | 140 | 5 | c | 15 |
-| 7 | 25.60x | bench/modules/README.md: cli: Compiled: peak memory, MB | parse | 89.6 | 3.5 | rust | 8.6 |
-| 8 | 18.04x | bench/modules/README.md: config: Compiled: peak memory, MB | env | 653.2 | 36.2 | rust | 9.4 |
-| 9 | 17.47x | bench/modules/README.md: cli: Compiled: peak memory, MB | help | 55.9 | 3.2 | rust | 8.6 |
-| 10 | 9.86x | bench/modules/README.md: sqlite: Interpreters: peak memory, MB | query | 144 (fledge interp) | 14.6 | python | 14 |
-| 11 | 8.27x | bench/modules/README.md: llm: Compiled: peak memory, MB | stream, 200,000 pieces | 105.9 | 12.8 | rust | 15 |
-| 12 | 6.96x | bench/modules/README.md: cli: Interpreters: peak memory, MB | parse | 97.4 (fledge interp) | 14 | python | 8.6 |
-| 13 | 6.55x | bench/modules/README.md: time: Interpreters: peak memory, MB | parse | 92.3 (fledge interp) | 14.1 | python | 14.6 |
-| 14 | 6.53x | bench/modules/README.md: sqlite: Compiled: peak memory, MB | insert | 30.7 | 4.7 | c | 14 |
-| 15 | 5.74x | bench/modules/README.md: time: Interpreters: peak memory, MB | format | 10.9 (fledge run) | 1.9 | luajit | 14.6 |
-| 16 | 5.63x | bench/modules/README.md: llm: Compiled: peak memory, MB | 2,000 requests | 19.7 | 3.5 | rust | 15 |
-| 17 | 5.12x | bench/modules/README.md: csv: Compiled: peak memory, MB | write | 158.8 | 31 | rust | 14.5 |
-| 18 | 5.12x | bench/modules/README.md: sqlite: Compiled: peak memory, MB | lookup | 21.9 | 4.28 | c | 14 |
-| 19 | 4.92x | bench/threads/README.md: Peak memory, MB | ptree | 139.2 | 28.3 | rust std::thread | 34.7 |
-| 20 | 4.88x | bench/modules/README.md: zip: Compiled: peak memory, MB | archive | 60 | 12.3 | c | 16 |
-| 21 | 4.71x | bench/modules/README.md: unicode: Compiled: peak memory, MB | count | 82.4 | 17.5 | rust | 15.6 |
-| 22 | 4.58x | bench/modules/README.md: fs: Compiled: peak memory, MB | walk | 5.5 | 1.2 | c | 17.1 |
-| 23 | 4.42x | README.md: Peak memory, Apple M3 Ultra | words | 110 | 24.9 | C | 10 |
-| 24 | 4.16x | bench/modules/README.md: mail: Compiled: peak memory, MB | 200 messages | 7.9 | 1.9 | rust | 12 |
-| 25 | 4.12x | bench/modules/README.md: cli: Interpreters: peak memory, MB | help | 67.1 (fledge run) | 16.3 | ruby | 8.6 |
-| 26 | 3.99x | bench/modules/README.md: csv: Interpreters: peak memory, MB | write | 182.2 (fledge run) | 45.7 | ruby | 14.5 |
-| 27 | 3.86x | bench/modules/README.md: mail: Compiled: peak memory, MB | 2,000 messages | 8.5 | 2.2 | rust | 12 |
-| 28 | 3.82x | bench/modules/README.md: postgres: Compiled: peak memory, MB | query | 46.2 | 12.1 | c | 12 |
-| 29 | 3.71x | bench/modules/README.md: math: Interpreters: peak memory, MB | trig | 5.2 (fledge interp) | 1.4 | lua | 12.2 |
-| 30 | 3.58x | bench/modules/README.md: llm: Interpreters: peak memory, MB | stream, 200,000 pieces | 112.4 (fledge interp) | 31.4 | python | 15 |
-| 31 | 3.53x | bench/modules/README.md: math: Interpreters: peak memory, MB | explog | 5.3 (fledge interp) | 1.5 | lua | 12.2 |
-| 32 | 3.47x | bench/modules/README.md: collections: Interpreters: peak memory, MB | counter | 13.2 (fledge interp) | 3.8 | luajit | 9.3 |
-| 33 | 3.47x | bench/modules/README.md: random: Interpreters: peak memory, MB | ints | 5.2 (fledge interp) | 1.5 | lua | 11.4 |
-| 34 | 3.46x | README.md: Peak memory, Apple M3 Ultra | sort | 83.4 | 24.1 | C | 10 |
-| 35 | 3.44x | bench/modules/README.md: terminal, interpreters: peak memory, MB | progress | 5.5 (fledge interp) | 1.6 | luajit | 22.4 |
-| 36 | 3.27x | bench/modules/README.md: zip: Compiled: peak memory, MB | decompress | 122 | 37.3 | c | 16 |
-| 37 | 3.24x | bench/modules/README.md: terminal, interpreters: peak memory, MB | style | 5.5 (fledge interp) | 1.7 | luajit | 22.4 |
-| 38 | 3.05x | README.md: Peak memory, run from source | nbody | 4.52 (Fledge interp) | 1.48 | Lua 5.5 | 8 |
-| 39 | 2.96x | README.md: Peak memory, run from source | hello world | 4.12 (Fledge interp) | 1.39 | LuaJIT | 8 |
-| 40 | 2.94x | bench/modules/README.md: c, interpreters: peak memory, MB | add | 5 (fledge interp) | 1.7 | luajit | 9.1 |
-| 41 | 2.93x | bench/modules/README.md: random: Interpreters: peak memory, MB | floats | 4.4 (fledge interp) | 1.5 | lua | 11.4 |
-| 42 | 2.92x | bench/modules/README.md: log: Interpreters: peak memory, MB | jsonl | 44.6 (fledge interp) | 15.3 | python | 11.7 |
-| 43 | 2.88x | bench/modules/README.md: c, interpreters: peak memory, MB | text | 4.9 (fledge interp) | 1.7 | luajit | 9.1 |
-| 44 | 2.87x | README.md: Peak memory, run from source | fib | 4.22 (Fledge interp) | 1.47 | Lua 5.5 | 8 |
-| 45 | 2.87x | README.md: Peak memory, run from source | collatz | 4.22 (Fledge interp) | 1.47 | Lua 5.5 | 8 |
-| 46 | 2.78x | bench/flagship/README.md: logscope peak memory | 1 thread | 1983 | 713 | Rust | 26 |
-| 47 | 2.67x | README.md: Peak memory, Apple M3 Ultra | text | 104 | 39 | C | 10 |
-| 48 | 2.63x | bench/modules/README.md: log: Compiled: peak memory, MB | text | 20 | 7.6 | rust | 11.7 |
-| 49 | 2.60x | bench/modules/README.md: sqlite: Interpreters: peak memory, MB | insert | 38.5 (fledge interp) | 14.8 | python | 14 |
-| 50 | 2.55x | bench/modules/README.md: collections: Compiled: peak memory, MB | deque | 65.2 | 25.6 | c++ | 9.3 |
-| 51 | 2.54x | bench/modules/README.md: log: Compiled: peak memory, MB | jsonl | 39.9 | 15.7 | rust | 11.7 |
-| 52 | 2.53x | bench/modules/README.md: collections: Compiled: peak memory, MB | sorted_map | 21.8 | 8.6 | rust | 9.3 |
-| 53 | 2.51x | bench/flagship/README.md: logscope peak memory | all cores | 2000 | 797 | Rust | 26 |
-| 54 | 2.46x | bench/modules/README.md: crypto: Compiled: peak memory, MB | encrypt | 166 | 67.4 | c | 11 |
-| 55 | 2.46x | bench/modules/README.md: audio: peak memory, MB | tones | 3.2 | 1.3 | c | 20.6 |
-| 56 | 2.27x | bench/modules/README.md: json: Compiled: peak memory, MB | write | 77.5 | 34.1 | rust | 13.8 |
-| 57 | 2.27x | bench/modules/README.md: fs: Compiled: peak memory, MB | copy | 6.8 | 3 | rust | 17.1 |
-| 58 | 2.21x | bench/modules/README.md: unicode: Interpreters: peak memory, MB | count | 86 (fledge interp) | 38.9 | php | 15.6 |
-| 59 | 2.11x | bench/modules/README.md: regex: Compiled: peak memory, MB | ips | 206.9 | 98 | c | 14.9 |
-| 60 | 2.10x | bench/modules/README.md: zip: Compiled: peak memory, MB | compress | 146 | 69.5 | c | 16 |
-| 61 | 2.07x | bench/modules/README.md: process: Interpreters: peak memory, MB | spawn | 5.8 (fledge interp) | 2.8 | lua, luajit | 10.1 |
-| 62 | 2.05x | bench/modules/README.md: vector: peak memory, MB | particles | 11.9 | 5.8 | c | 15.1 |
-| 63 | 2.01x | bench/modules/README.md: regex: Interpreters: peak memory, MB | ips | 211.1 (fledge interp) | 105 | lua | 14.9 |
-| 64 | 1.99x | bench/modules/README.md: zip: Interpreters: peak memory, MB | decompress | 126 (fledge interp) | 63.4 | ruby | 16 |
-| 65 | 1.98x | bench/modules/README.md: encoding: Compiled: peak memory, MB | numbers | 92.8 | 46.9 | c | 13.8 |
-| 66 | 1.98x | bench/modules/README.md: crypto: Compiled: peak memory, MB | hash | 129 | 65.3 | c | 11 |
-| 67 | 1.90x | bench/modules/README.md: postgres: Compiled: peak memory, MB | insert | 7.62 | 4.02 | c | 12 |
-| 68 | 1.88x | bench/modules/README.md: unicode: Compiled: peak memory, MB | nfc | 67.8 | 36 | rust | 15.6 |
-| 69 | 1.86x | bench/modules/README.md: collections: Compiled: peak memory, MB | counter | 7.8 | 4.2 | rust | 9.3 |
-| 70 | 1.85x | bench/modules/README.md: sqlite: Interpreters: peak memory, MB | lookup | 26.7 (fledge interp) | 14.4 | python | 14 |
-| 71 | 1.79x | bench/modules/README.md: image, interpreters: peak memory, MB | resize | 151.4 (fledge interp) | 84.6 | php | 18.4 |
-| 72 | 1.77x | bench/modules/README.md: crypto: Interpreters: peak memory, MB | encrypt | 161 (fledge run) | 91.2 | php | 11 |
-| 73 | 1.74x | bench/modules/README.md: encoding: Compiled: peak memory, MB | hex | 225.3 | 129.2 | c | 13.8 |
-| 74 | 1.74x | bench/modules/README.md: image: peak memory, MB | jpeg-write | 120 | 69 | c stb | 17.2 |
-| 75 | 1.73x | bench/modules/README.md: crypto: Interpreters: peak memory, MB | hash | 133 (fledge interp) | 76.7 | python | 11 |
-| 76 | 1.72x | bench/modules/README.md: image: peak memory, MB | jpeg-read | 110 | 64 | c stb | 17.2 |
-| 77 | 1.70x | bench/modules/README.md: image: peak memory, MB | png-read | 160 | 94 | rust image | 17.2 |
-| 78 | 1.69x | bench/modules/README.md: encoding: Compiled: peak memory, MB | base64 | 182.7 | 107.9 | c | 13.8 |
-| 79 | 1.69x | bench/modules/README.md: regex: Compiled: peak memory, MB | replace | 318.1 | 188.3 | c | 14.9 |
-| 80 | 1.68x | bench/modules/README.md: regex: Interpreters: peak memory, MB | replace | 322.2 (fledge interp) | 191.3 | lua | 14.9 |
-| 81 | 1.68x | README.md: Peak memory, run from source | words | 115 (Fledge run) | 68.4 | LuaJIT | 8 |
-| 82 | 1.66x | bench/modules/README.md: unicode: Interpreters: peak memory, MB | case | 90.3 (fledge run) | 54.3 | php | 15.6 |
-| 83 | 1.66x | bench/modules/README.md: encoding: Interpreters: peak memory, MB | hex | 229.2 (fledge interp) | 138.1 | python | 13.8 |
-| 84 | 1.65x | bench/modules/README.md: unicode: Compiled: peak memory, MB | case | 81.5 | 49.5 | rust | 15.6 |
-| 85 | 1.64x | bench/modules/README.md: config: Interpreters: peak memory, MB | toml | 72.5 (fledge interp) | 44.2 | python | 9.4 |
-| 86 | 1.63x | bench/modules/README.md: image, interpreters: peak memory, MB | jpeg-read | 113.9 (fledge interp) | 69.7 | php | 18.4 |
-| 87 | 1.62x | bench/modules/README.md: log: Interpreters: peak memory, MB | text | 24.8 (fledge interp) | 15.3 | python | 11.7 |
-| 88 | 1.60x | bench/modules/README.md: encoding: Interpreters: peak memory, MB | numbers | 97.4 (fledge interp) | 60.9 | ruby | 13.8 |
-| 89 | 1.59x | bench/modules/README.md: encoding: Interpreters: peak memory, MB | base64 | 186.5 (fledge interp) | 117.1 | python | 13.8 |
-| 90 | 1.58x | bench/threads/README.md: Peak memory, MB | psum | 1.9 | 1.2 | fledge --release, 1 thread | 34.7 |
-| 91 | 1.56x | bench/modules/README.md: http: Client, interpreters: download throughput, MB/s | peak memory, MB | 142 (fledge interp) | 91 | php | 15 |
-| 92 | 1.51x | bench/modules/README.md: image, interpreters: peak memory, MB | png-read | 163.8 (fledge interp) | 108.6 | python | 18.4 |
-| 93 | 1.49x | bench/modules/README.md: zip: Interpreters: peak memory, MB | archive | 71.2 (fledge run) | 47.7 | python | 16 |
-| 94 | 1.48x | bench/modules/README.md: collections: Compiled: peak memory, MB | set | 17.2 | 11.6 | rust | 9.3 |
-| 95 | 1.47x | bench/modules/README.md: postgres: Interpreters: peak memory, MB | query | 53.1 (fledge interp) | 36.1 | php | 12 |
-| 96 | 1.46x | bench/modules/README.md: zip: Interpreters: peak memory, MB | compress | 150 (fledge interp) | 103 | ruby | 16 |
-| 97 | 1.45x | bench/modules/README.md: image, interpreters: peak memory, MB | jpeg-write | 123.4 (fledge interp) | 85 | php | 18.4 |
-| 98 | 1.42x | bench/modules/README.md: llm: Interpreters: peak memory, MB | 2,000 requests | 27.8 (fledge interp) | 19.6 | python | 15 |
-| 99 | 1.42x | bench/modules/README.md: http: Client, interpreters: download throughput, MB/s | 10 x 64 MB | 3732 (fledge interp) | 5287 | bun | 17 |
-| 100 | 1.40x | bench/modules/README.md: image, interpreters: peak memory, MB | png-write | 167.1 (fledge interp) | 119.3 | python | 18.4 |
-| 101 | 1.39x | bench/modules/README.md: collections: Interpreters: peak memory, MB | set | 21.9 (fledge interp) | 15.8 | luajit | 9.3 |
-| 102 | 1.36x | bench/modules/README.md: unicode: Interpreters: peak memory, MB | nfc | 71.5 (fledge interp) | 52.7 | ruby | 15.6 |
-| 103 | 1.34x | bench/modules/README.md: window: peak memory, MB | shapes | 6.3 | 4.7 | c | 31.4 |
-| 104 | 1.33x | bench/modules/README.md: regex: Compiled: peak memory, MB | captures | 130.1 | 98 | c | 14.9 |
-| 105 | 1.30x | bench/modules/README.md: image: peak memory, MB | png-write | 164 | 126 | rust image | 17.2 |
-| 106 | 1.29x | README.md: Peak memory, Apple M3 Ultra | trees | 9.23 | 7.16 | C | 10 |
-| 107 | 1.28x | bench/modules/README.md: json: Compiled: peak memory, MB | read | 33.4 | 26 | rust | 13.8 |
-| 108 | 1.28x | bench/modules/README.md: regex: Interpreters: peak memory, MB | captures | 134.2 (fledge interp) | 105 | lua | 14.9 |
-| 109 | 1.23x | bench/modules/README.md: process: Interpreters: peak memory, MB | capture | 60.4 (fledge interp) | 49.3 | php | 10.1 |
-| 110 | 1.21x | bench/modules/README.md: regex: Compiled: peak memory, MB | ignorecase | 119 | 98 | c | 14.9 |
-| 111 | 1.19x | bench/modules/README.md: collections: Compiled: peak memory, MB | heap | 6.3 | 5.3 | rust | 9.3 |
-| 112 | 1.19x | bench/modules/README.md: json: Interpreters: peak memory, MB | parse | 73.2 (fledge interp) | 61.6 | bun | 13.8 |
-| 113 | 1.18x | bench/modules/README.md: websocket: Compiled: peak memory, MB | 2,000 round trips of 100 KB | 6.5 | 5.5 | rust | 15 |
-| 114 | 1.17x | bench/modules/README.md: vector: peak memory, MB | transform | 14.8 | 12.6 | c | 15.1 |
-| 115 | 1.15x | bench/modules/README.md: window: peak memory, MB | sprites | 5.4 | 4.7 | c | 31.4 |
-| 116 | 1.10x | README.md: Peak memory, Apple M3 Ultra | n-body, 5M steps | 1.23 | 1.12 | C | 10 |
-| 117 | 1.09x | bench/modules/README.md: c, compiled: peak memory, MB | add | 1.2 | 1.1 | c | 9.1 |
-| 118 | 1.09x | bench/modules/README.md: c, compiled: peak memory, MB | text | 1.2 | 1.1 | c | 9.1 |
-| 119 | 1.09x | bench/modules/README.md: random: Compiled: peak memory, MB | floats | 1.2 | 1.1 | c | 11.4 |
-| 120 | 1.09x | bench/modules/README.md: random: Compiled: peak memory, MB | ints | 1.2 | 1.1 | c | 11.4 |
-| 121 | 1.09x | bench/modules/README.md: terminal: peak memory, MB | style | 1.2 | 1.1 | c | 13.5 |
-| 122 | 1.09x | bench/modules/README.md: terminal: peak memory, MB | progress | 1.2 | 1.1 | c | 13.5 |
-| 123 | 1.08x | bench/modules/README.md: points (value structs): Compiled: peak memory, MB | points | 34.3 | 31.7 | c, c++ | 31.8 |
-| 124 | 1.07x | bench/modules/README.md: crypto: Compiled: peak memory, MB | sign | 1.47 | 1.38 | c | 11 |
-| 125 | 1.06x | README.md: Peak memory, Apple M3 Ultra | fib(42) | 1.19 | 1.12 | C | 10 |
-| 126 | 1.06x | bench/modules/README.md: config: Interpreters: peak memory, MB | env | 43.6 (fledge interp) | 41.3 | luajit | 9.4 |
-| 127 | 1.04x | README.md: Peak memory, Apple M3 Ultra | pipeline | 21.1 | 20.2 | C | 10 |
-| 128 | 1.04x | README.md: Peak memory, Apple M3 Ultra | collatz, 5M | 1.19 | 1.14 | Zero | 10 |
-| 129 | 1.04x | bench/modules/README.md: websocket: Compiled: peak memory, MB | 20,000 round trips of 100 B | 2.4 | 2.3 | fledge | 15 |
-| 130 | 1.04x | bench/modules/README.md: regex: Interpreters: peak memory, MB | ignorecase | 123.1 (fledge interp) | 118.3 | ruby | 14.9 |
+| 1 | 78.59x | bench/modules/README.md: postgres: Compiled: peak memory, MB | lookup | 323 | 4.11 | rust | 12 |
+| 2 | 30.65x | bench/modules/README.md: csv: Compiled: peak memory, MB | stream | 52.1 | 1.7 | rust | 14.5 |
+| 3 | 29.13x | bench/modules/README.md: csv: Interpreters: peak memory, MB | stream | 317.5 (fledge run) | 10.9 | python | 14.5 |
+| 4 | 19.31x | bench/modules/README.md: time: Compiled: peak memory, MB | parse | 25.1 | 1.3 | c | 14.6 |
+| 5 | 16.00x | bench/modules/README.md: http: Client, compiled: download throughput, MB/s | peak memory, MB | 80 | 5 | c | 15 |
+| 6 | 9.86x | bench/modules/README.md: sqlite: Interpreters: peak memory, MB | query | 144 (fledge interp) | 14.6 | python | 14 |
+| 7 | 8.27x | bench/modules/README.md: llm: Compiled: peak memory, MB | stream, 200,000 pieces | 105.9 | 12.8 | rust | 15 |
+| 8 | 7.78x | bench/modules/README.md: sqlite: Compiled: peak memory, MB | query | 33.2 | 4.27 | c | 14 |
+| 9 | 6.96x | bench/modules/README.md: cli: Interpreters: peak memory, MB | parse | 97.4 (fledge interp) | 14 | python | 8.6 |
+| 10 | 6.55x | bench/modules/README.md: time: Interpreters: peak memory, MB | parse | 92.3 (fledge interp) | 14.1 | python | 14.6 |
+| 11 | 5.74x | bench/modules/README.md: time: Interpreters: peak memory, MB | format | 10.9 (fledge run) | 1.9 | luajit | 14.6 |
+| 12 | 5.63x | bench/modules/README.md: llm: Compiled: peak memory, MB | 2,000 requests | 19.7 | 3.5 | rust | 15 |
+| 13 | 5.12x | bench/modules/README.md: csv: Compiled: peak memory, MB | write | 158.7 | 31 | rust | 14.5 |
+| 14 | 4.92x | bench/threads/README.md: Peak memory, MB | ptree | 139.2 | 28.3 | rust std::thread | 34.7 |
+| 15 | 4.69x | bench/modules/README.md: unicode: Compiled: peak memory, MB | count | 82 | 17.5 | rust | 15.6 |
+| 16 | 4.58x | bench/modules/README.md: fs: Compiled: peak memory, MB | walk | 5.5 | 1.2 | c | 17.1 |
+| 17 | 4.42x | README.md: Peak memory, Apple M3 Ultra | words | 110 | 24.9 | C | 10 |
+| 18 | 4.16x | bench/modules/README.md: mail: Compiled: peak memory, MB | 200 messages | 7.9 | 1.9 | rust | 12 |
+| 19 | 4.12x | bench/modules/README.md: cli: Interpreters: peak memory, MB | help | 67.1 (fledge run) | 16.3 | ruby | 8.6 |
+| 20 | 3.99x | bench/modules/README.md: zip: Compiled: peak memory, MB | archive | 61.4 | 15.4 | c | 16 |
+| 21 | 3.99x | bench/modules/README.md: csv: Interpreters: peak memory, MB | write | 182.2 (fledge run) | 45.7 | ruby | 14.5 |
+| 22 | 3.86x | bench/modules/README.md: mail: Compiled: peak memory, MB | 2,000 messages | 8.5 | 2.2 | rust | 12 |
+| 23 | 3.82x | bench/modules/README.md: postgres: Compiled: peak memory, MB | query | 46.2 | 12.1 | c | 12 |
+| 24 | 3.71x | bench/modules/README.md: math: Interpreters: peak memory, MB | trig | 5.2 (fledge interp) | 1.4 | lua | 12.2 |
+| 25 | 3.70x | bench/modules/README.md: zip: Compiled: peak memory, MB | decompress | 138 | 37.3 | c | 16 |
+| 26 | 3.58x | bench/modules/README.md: llm: Interpreters: peak memory, MB | stream, 200,000 pieces | 112.4 (fledge interp) | 31.4 | python | 15 |
+| 27 | 3.53x | bench/modules/README.md: math: Interpreters: peak memory, MB | explog | 5.3 (fledge interp) | 1.5 | lua | 12.2 |
+| 28 | 3.47x | bench/modules/README.md: collections: Interpreters: peak memory, MB | counter | 13.2 (fledge interp) | 3.8 | luajit | 9.3 |
+| 29 | 3.47x | bench/modules/README.md: random: Interpreters: peak memory, MB | ints | 5.2 (fledge interp) | 1.5 | lua | 11.4 |
+| 30 | 3.46x | README.md: Peak memory, Apple M3 Ultra | sort | 83.4 | 24.1 | C | 10 |
+| 31 | 3.44x | bench/modules/README.md: terminal, interpreters: peak memory, MB | progress | 5.5 (fledge interp) | 1.6 | luajit | 22.4 |
+| 32 | 3.24x | bench/modules/README.md: terminal, interpreters: peak memory, MB | style | 5.5 (fledge interp) | 1.7 | luajit | 22.4 |
+| 33 | 3.05x | README.md: Peak memory, run from source | nbody | 4.52 (Fledge interp) | 1.48 | Lua 5.5 | 8 |
+| 34 | 2.96x | README.md: Peak memory, run from source | hello world | 4.12 (Fledge interp) | 1.39 | LuaJIT | 8 |
+| 35 | 2.94x | bench/modules/README.md: c, interpreters: peak memory, MB | add | 5 (fledge interp) | 1.7 | luajit | 9.1 |
+| 36 | 2.93x | bench/modules/README.md: random: Interpreters: peak memory, MB | floats | 4.4 (fledge interp) | 1.5 | lua | 11.4 |
+| 37 | 2.92x | bench/modules/README.md: log: Interpreters: peak memory, MB | jsonl | 44.6 (fledge interp) | 15.3 | python | 11.7 |
+| 38 | 2.88x | bench/modules/README.md: c, interpreters: peak memory, MB | text | 4.9 (fledge interp) | 1.7 | luajit | 9.1 |
+| 39 | 2.87x | README.md: Peak memory, run from source | fib | 4.22 (Fledge interp) | 1.47 | Lua 5.5 | 8 |
+| 40 | 2.87x | README.md: Peak memory, run from source | collatz | 4.22 (Fledge interp) | 1.47 | Lua 5.5 | 8 |
+| 41 | 2.67x | README.md: Peak memory, Apple M3 Ultra | text | 104 | 39 | C | 10 |
+| 42 | 2.60x | bench/modules/README.md: sqlite: Interpreters: peak memory, MB | insert | 38.5 (fledge interp) | 14.8 | python | 14 |
+| 43 | 2.55x | bench/modules/README.md: collections: Compiled: peak memory, MB | deque | 65.2 | 25.6 | c++ | 9.3 |
+| 44 | 2.51x | bench/modules/README.md: log: Compiled: peak memory, MB | text | 19.1 | 7.6 | rust | 11.7 |
+| 45 | 2.49x | bench/modules/README.md: log: Compiled: peak memory, MB | jsonl | 39.1 | 15.7 | rust | 11.7 |
+| 46 | 2.48x | bench/modules/README.md: collections: Compiled: peak memory, MB | sorted_map | 21.3 | 8.6 | rust | 9.3 |
+| 47 | 2.46x | bench/modules/README.md: audio: peak memory, MB | tones | 3.2 | 1.3 | c | 20.6 |
+| 48 | 2.31x | bench/modules/README.md: cli: Compiled: peak memory, MB | help | 7.4 | 3.2 | rust | 8.6 |
+| 49 | 2.27x | bench/modules/README.md: fs: Compiled: peak memory, MB | copy | 6.8 | 3 | rust | 17.1 |
+| 50 | 2.21x | bench/modules/README.md: unicode: Interpreters: peak memory, MB | count | 86 (fledge interp) | 38.9 | php | 15.6 |
+| 51 | 2.11x | bench/modules/README.md: regex: Compiled: peak memory, MB | ips | 206.9 | 98 | c | 14.9 |
+| 52 | 2.10x | bench/modules/README.md: zip: Compiled: peak memory, MB | compress | 146 | 69.5 | c | 16 |
+| 53 | 2.07x | bench/modules/README.md: process: Interpreters: peak memory, MB | spawn | 5.8 (fledge interp) | 2.8 | lua, luajit | 10.1 |
+| 54 | 2.05x | bench/modules/README.md: vector: peak memory, MB | particles | 11.9 | 5.8 | c | 15.1 |
+| 55 | 2.01x | bench/modules/README.md: regex: Interpreters: peak memory, MB | ips | 211.1 (fledge interp) | 105 | lua | 14.9 |
+| 56 | 1.99x | bench/modules/README.md: zip: Interpreters: peak memory, MB | decompress | 126 (fledge interp) | 63.4 | ruby | 16 |
+| 57 | 1.98x | bench/modules/README.md: encoding: Compiled: peak memory, MB | numbers | 92.8 | 46.9 | c | 13.8 |
+| 58 | 1.92x | bench/modules/README.md: json: Compiled: peak memory, MB | write | 65.6 | 34.1 | rust | 13.8 |
+| 59 | 1.90x | bench/modules/README.md: postgres: Compiled: peak memory, MB | insert | 7.62 | 4.02 | c | 12 |
+| 60 | 1.86x | bench/modules/README.md: collections: Compiled: peak memory, MB | counter | 7.8 | 4.2 | rust | 9.3 |
+| 61 | 1.85x | bench/modules/README.md: sqlite: Interpreters: peak memory, MB | lookup | 26.7 (fledge interp) | 14.4 | python | 14 |
+| 62 | 1.79x | bench/modules/README.md: image, interpreters: peak memory, MB | resize | 151.4 (fledge interp) | 84.6 | php | 18.4 |
+| 63 | 1.77x | bench/modules/README.md: crypto: Interpreters: peak memory, MB | encrypt | 161 (fledge run) | 91.2 | php | 11 |
+| 64 | 1.74x | bench/modules/README.md: image: peak memory, MB | jpeg-write | 120 | 69 | c stb | 17.2 |
+| 65 | 1.73x | bench/modules/README.md: crypto: Interpreters: peak memory, MB | hash | 133 (fledge interp) | 76.7 | python | 11 |
+| 66 | 1.72x | bench/modules/README.md: image: peak memory, MB | jpeg-read | 110 | 64 | c stb | 17.2 |
+| 67 | 1.70x | bench/modules/README.md: image: peak memory, MB | png-read | 160 | 94 | rust image | 17.2 |
+| 68 | 1.69x | bench/modules/README.md: regex: Compiled: peak memory, MB | replace | 318.1 | 188.3 | c | 14.9 |
+| 69 | 1.68x | bench/modules/README.md: regex: Interpreters: peak memory, MB | replace | 322.2 (fledge interp) | 191.3 | lua | 14.9 |
+| 70 | 1.68x | README.md: Peak memory, run from source | words | 115 (Fledge run) | 68.4 | LuaJIT | 8 |
+| 71 | 1.66x | bench/modules/README.md: unicode: Interpreters: peak memory, MB | case | 90.3 (fledge run) | 54.3 | php | 15.6 |
+| 72 | 1.66x | bench/modules/README.md: encoding: Interpreters: peak memory, MB | hex | 229.2 (fledge interp) | 138.1 | python | 13.8 |
+| 73 | 1.64x | bench/modules/README.md: config: Interpreters: peak memory, MB | toml | 72.5 (fledge interp) | 44.2 | python | 9.4 |
+| 74 | 1.63x | bench/modules/README.md: image, interpreters: peak memory, MB | jpeg-read | 113.9 (fledge interp) | 69.7 | php | 18.4 |
+| 75 | 1.62x | bench/modules/README.md: log: Interpreters: peak memory, MB | text | 24.8 (fledge interp) | 15.3 | python | 11.7 |
+| 76 | 1.60x | bench/modules/README.md: encoding: Interpreters: peak memory, MB | numbers | 97.4 (fledge interp) | 60.9 | ruby | 13.8 |
+| 77 | 1.59x | bench/modules/README.md: encoding: Interpreters: peak memory, MB | base64 | 186.5 (fledge interp) | 117.1 | python | 13.8 |
+| 78 | 1.58x | bench/threads/README.md: Peak memory, MB | psum | 1.9 | 1.2 | fledge --release, 1 thread | 34.7 |
+| 79 | 1.56x | bench/modules/README.md: http: Client, interpreters: download throughput, MB/s | peak memory, MB | 142 (fledge interp) | 91 | php | 15 |
+| 80 | 1.51x | bench/modules/README.md: image, interpreters: peak memory, MB | png-read | 163.8 (fledge interp) | 108.6 | python | 18.4 |
+| 81 | 1.49x | bench/modules/README.md: zip: Interpreters: peak memory, MB | archive | 71.2 (fledge run) | 47.7 | python | 16 |
+| 82 | 1.48x | bench/modules/README.md: collections: Compiled: peak memory, MB | set | 17.2 | 11.6 | rust | 9.3 |
+| 83 | 1.47x | bench/modules/README.md: postgres: Interpreters: peak memory, MB | query | 53.1 (fledge interp) | 36.1 | php | 12 |
+| 84 | 1.46x | bench/modules/README.md: zip: Interpreters: peak memory, MB | compress | 150 (fledge interp) | 103 | ruby | 16 |
+| 85 | 1.45x | bench/modules/README.md: image, interpreters: peak memory, MB | jpeg-write | 123.4 (fledge interp) | 85 | php | 18.4 |
+| 86 | 1.42x | bench/modules/README.md: llm: Interpreters: peak memory, MB | 2,000 requests | 27.8 (fledge interp) | 19.6 | python | 15 |
+| 87 | 1.42x | bench/modules/README.md: http: Client, interpreters: download throughput, MB/s | 10 x 64 MB | 3732 (fledge interp) | 5287 | bun | 17 |
+| 88 | 1.40x | bench/modules/README.md: image, interpreters: peak memory, MB | png-write | 167.1 (fledge interp) | 119.3 | python | 18.4 |
+| 89 | 1.39x | bench/modules/README.md: collections: Interpreters: peak memory, MB | set | 21.9 (fledge interp) | 15.8 | luajit | 9.3 |
+| 90 | 1.36x | bench/modules/README.md: unicode: Interpreters: peak memory, MB | nfc | 71.5 (fledge interp) | 52.7 | ruby | 15.6 |
+| 91 | 1.34x | bench/modules/README.md: window: peak memory, MB | shapes | 6.3 | 4.7 | c | 31.4 |
+| 92 | 1.33x | bench/modules/README.md: regex: Compiled: peak memory, MB | captures | 130.1 | 98 | c | 14.9 |
+| 93 | 1.30x | bench/modules/README.md: image: peak memory, MB | png-write | 164 | 126 | rust image | 17.2 |
+| 94 | 1.29x | README.md: Peak memory, Apple M3 Ultra | trees | 9.23 | 7.16 | C | 10 |
+| 95 | 1.28x | bench/modules/README.md: regex: Interpreters: peak memory, MB | captures | 134.2 (fledge interp) | 105 | lua | 14.9 |
+| 96 | 1.23x | bench/modules/README.md: process: Interpreters: peak memory, MB | capture | 60.4 (fledge interp) | 49.3 | php | 10.1 |
+| 97 | 1.21x | bench/modules/README.md: regex: Compiled: peak memory, MB | ignorecase | 119 | 98 | c | 14.9 |
+| 98 | 1.19x | bench/modules/README.md: json: Compiled: peak memory, MB | read | 30.9 | 26 | rust | 13.8 |
+| 99 | 1.19x | bench/modules/README.md: json: Interpreters: peak memory, MB | parse | 73.2 (fledge interp) | 61.6 | bun | 13.8 |
+| 100 | 1.18x | bench/modules/README.md: websocket: Compiled: peak memory, MB | 2,000 round trips of 100 KB | 6.5 | 5.5 | rust | 15 |
+| 101 | 1.17x | bench/modules/README.md: vector: peak memory, MB | transform | 14.8 | 12.6 | c | 15.1 |
+| 102 | 1.15x | bench/modules/README.md: window: peak memory, MB | sprites | 5.4 | 4.7 | c | 31.4 |
+| 103 | 1.11x | bench/flagship/README.md: logscope peak memory | 1 thread | 790 | 713 | Rust | 26 |
+| 104 | 1.10x | README.md: Peak memory, Apple M3 Ultra | n-body, 5M steps | 1.23 | 1.12 | C | 10 |
+| 105 | 1.09x | bench/modules/README.md: collections: Compiled: peak memory, MB | heap | 5.8 | 5.3 | rust | 9.3 |
+| 106 | 1.09x | bench/modules/README.md: c, compiled: peak memory, MB | add | 1.2 | 1.1 | c | 9.1 |
+| 107 | 1.09x | bench/modules/README.md: c, compiled: peak memory, MB | text | 1.2 | 1.1 | c | 9.1 |
+| 108 | 1.09x | bench/modules/README.md: random: Compiled: peak memory, MB | floats | 1.2 | 1.1 | c | 11.4 |
+| 109 | 1.09x | bench/modules/README.md: random: Compiled: peak memory, MB | ints | 1.2 | 1.1 | c | 11.4 |
+| 110 | 1.09x | bench/modules/README.md: terminal: peak memory, MB | style | 1.2 | 1.1 | c | 13.5 |
+| 111 | 1.09x | bench/modules/README.md: terminal: peak memory, MB | progress | 1.2 | 1.1 | c | 13.5 |
+| 112 | 1.09x | bench/modules/README.md: crypto: Compiled: peak memory, MB | sign | 1.5 | 1.38 | c | 11 |
+| 113 | 1.08x | bench/modules/README.md: points (value structs): Compiled: peak memory, MB | points | 34.3 | 31.7 | c, c++ | 31.8 |
+| 114 | 1.08x | bench/modules/README.md: crypto: Compiled: peak memory, MB | encrypt | 72.6 | 67.4 | c | 11 |
+| 115 | 1.06x | README.md: Peak memory, Apple M3 Ultra | fib(42) | 1.19 | 1.12 | C | 10 |
+| 116 | 1.06x | bench/modules/README.md: cli: Compiled: peak memory, MB | parse | 3.7 | 3.5 | rust | 8.6 |
+| 117 | 1.06x | bench/modules/README.md: config: Interpreters: peak memory, MB | env | 43.6 (fledge interp) | 41.3 | luajit | 9.4 |
+| 118 | 1.04x | README.md: Peak memory, Apple M3 Ultra | pipeline | 21.1 | 20.2 | C | 10 |
+| 119 | 1.04x | README.md: Peak memory, Apple M3 Ultra | collatz, 5M | 1.19 | 1.14 | Zero | 10 |
+| 120 | 1.04x | bench/modules/README.md: websocket: Compiled: peak memory, MB | 20,000 round trips of 100 B | 2.4 | 2.3 | fledge | 15 |
+| 121 | 1.04x | bench/modules/README.md: sqlite: Compiled: peak memory, MB | insert | 4.9 | 4.7 | c | 14 |
+| 122 | 1.04x | bench/modules/README.md: regex: Interpreters: peak memory, MB | ignorecase | 123.1 (fledge interp) | 118.3 | ruby | 14.9 |
+| 123 | 1.04x | bench/modules/README.md: process: Compiled: peak memory, MB | spawn | 2.7 | 2.6 | rust | 10.1 |
 
 ## Size of the program or source (100 rows)
 

@@ -373,6 +373,8 @@ pub struct Ext {
     pub sym: String,
     pub params: Vec<Ty>,
     pub ret: Ty,
+    /// declared in a standard module (src/check.rs sets it)
+    pub std: bool,
 }
 /// What `link` lines and standard modules need from C, for the backends.
 #[derive(Clone, Debug, Default)]

@@ -124,6 +124,15 @@ pub(crate) fn fresh(e: &Expr) -> bool {
         _ => false,
     }
 }
+/// A text that nothing else can know: one just read from a file, or made from such a text by a function that
+/// returns a new text or the one it got
+pub fn fresh_text(e: &Expr) -> bool {
+    match &e.k {
+        EK::Call(_, _, _, Callee::Builtin(B::ReadFile)) => true,
+        EK::Call(_, _, a, Callee::Builtin(B::Trim | B::Replace | B::Upper | B::Lower)) => fresh_text(&a[0]),
+        _ => false,
+    }
+}
 pub(crate) fn var(e: &Expr) -> Option<usize> {
     if let EK::Var(_, id) = e.k { Some(id) } else { None }
 }
@@ -162,7 +171,11 @@ pub struct Facts {
     /// functions that free what they made when they return
     pub tidy: Vec<bool>,
     /// which structs are values (spec/values.md)
-    values: Vals,
+    pub values: Vals,
+    /// functions that keep only by storing into the data of their parameters (and of what they reach), with values
+    /// that can be put into any older arena. A keep loop may call them: the call gets the arena of the round's
+    /// older data through `tn_ks`, and their stores go there (src/own.rs).
+    pub pkeep: Vec<bool>,
 }
 /// Looks at one function body; `calls` collects the functions it calls.
 struct Look<'a> {
@@ -484,7 +497,42 @@ impl Facts {
             tidy[i] &= funcs[i].makes;
             funcs[i].makes &= !tidy[i];
         }
-        Facts { funcs, stores, tidy, values }
+        let mut f = Facts { funcs, stores, tidy, values, pkeep: vec![false; n] };
+        f.pkeep = f.param_keepers(p);
+        f
+    }
+    /// The functions that keep only through stores into their parameters' data (see `pkeep`): the largest set
+    /// where each one, with the calls of the others allowed, keeps nothing else, and stores only values that
+    /// `own::dyn_ok` accepts.
+    fn param_keepers(&self, p: &Prog) -> Vec<bool> {
+        let n = p.funcs.len();
+        let mut pk: Vec<bool> = (0..n)
+            .map(|i| {
+                let f = &p.funcs[i];
+                self.funcs[i].keeps && f.ext.is_none() && !f.is_test && f.name != "main" && self.stores[i].is_empty() && !f.name.ends_with(" parallel for") && !f.name.ends_with(" parallel line") && crate::own::dyn_ok(f, &self.values)
+            })
+            .collect();
+        loop {
+            let mut changed = false;
+            for i in 0..n {
+                if !pk[i] {
+                    continue;
+                }
+                let f = &p.funcs[i];
+                let (mut own, mut bad) = (HashSet::new(), HashSet::new());
+                own_data(&f.body, &mut own, &mut bad);
+                own.retain(|v| !bad.contains(v));
+                let known = |g: usize| if pk[g] { Info { keeps: false, ..self.funcs[g] } } else { self.funcs[g] };
+                let mut l = Look { own, calls: vec![], known: &known, free: true, caps_mine: false, stores: &self.stores, values: &self.values };
+                if l.block(&f.body).keeps {
+                    pk[i] = false;
+                    changed = true;
+                }
+            }
+            if !changed {
+                return pk;
+            }
+        }
     }
     /// What is known about function `i`, and whether it frees what it made when it returns (hot reload, src/hot.rs).
     pub fn info(&self, i: usize) -> (Info, bool) {
@@ -513,7 +561,8 @@ impl Facts {
         let (mut own, mut bad) = (HashSet::new(), HashSet::new());
         own_data(body, &mut own, &mut bad);
         own.retain(|v| !bad.contains(v));
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: true, caps_mine: false, stores: &self.stores, values: &self.values };
+        let known = |f: usize| if self.pkeep[f] { Info { keeps: false, ..self.funcs[f] } } else { self.funcs[f] };
+        let mut l = Look { own, calls: vec![], known: &known, free: true, caps_mine: false, stores: &self.stores, values: &self.values };
         let i = l.block(body);
         let i = cond.map_or(i, |c| i.and(l.expr(c)));
         (i.makes, i.keeps)
