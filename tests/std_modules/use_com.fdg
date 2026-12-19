@@ -1,0 +1,13 @@
+use com
+
+fn main() {
+	let g = com.guid("6102dee4-af59-4b09-b999-b44d73f09b24")
+	assert com.guid_text(g)=="6102dee4-af59-4b09-b999-b44d73f09b24"
+	let p = com.alloc(16)
+	com.put_i32(p, 4, 7)
+	assert com.get_i32(p, 4)==7
+	com.free(p)
+	// true on Windows only
+	assert com.has("kernel32.dll", "Sleep")==(target.os=="windows")
+	print("ok")
+}

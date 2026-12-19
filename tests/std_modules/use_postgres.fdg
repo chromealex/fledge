@@ -1,0 +1,8 @@
+use postgres
+
+fn main() {
+	// libpq is there and answers; tests/data.sh works with a server
+	assert postgres.version()>90000
+	if let _ = postgres.open("host=127.0.0.1 port=1 user=x connect_timeout=2") { fail("opened") } else e { assert len(e)>0 }
+	print("ok")
+}

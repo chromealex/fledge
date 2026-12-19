@@ -1,0 +1,9 @@
+use mail
+
+fn main() {
+	// nothing listens there: an error value, from libcurl
+	let server = mail.Server { url: "smtp://127.0.0.1:1", user: "", password: "" }
+	let letter = mail.Message { from: "a@example.com", to: ["b@example.com"], subject: "s", body: "b" }
+	if let _ = mail.send(server, letter) { fail("sent") } else e { assert contains(lower(e), "connect") }
+	print("ok")
+}

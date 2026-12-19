@@ -1,0 +1,9 @@
+use time
+
+fn main() {
+	assert time.format(time.make(2026, 1, 1, 0, 0, 0), "%Y-%m-%d")=="2026-01-01"&&time.local(time.now()).year>2024
+	let t = time.monotonic()
+	time.sleep(5)
+	assert time.monotonic()>t
+	print("ok")
+}

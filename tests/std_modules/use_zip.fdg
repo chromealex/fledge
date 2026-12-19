@@ -1,0 +1,10 @@
+use zip
+
+fn main() {
+	assert zip.decompress(zip.compress("abc")?)?=="abc"
+	// archives are libzip
+	let path = args()[0]+"/a.zip"
+	zip.write(path, [zip.File { name: "a/b.txt", data: "tea" }])?
+	assert zip.read(path, "a/b.txt")?=="tea"
+	print("ok")
+}

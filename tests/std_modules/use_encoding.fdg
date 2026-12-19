@@ -1,0 +1,6 @@
+use encoding
+
+fn main() {
+	assert encoding.hex("hi")=="6869"&&encoding.base64("hi")=="aGk="
+	print("ok")
+}

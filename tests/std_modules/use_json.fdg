@@ -1,0 +1,12 @@
+use json
+
+struct P {
+	x: int
+	names: [str]
+}
+
+fn main() {
+	let p = json.read(P, "{\"x\": 2, \"names\": [\"a\"]}")?
+	assert json.write(p)=="{\"x\":2,\"names\":[\"a\"]}"
+	print("ok")
+}

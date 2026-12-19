@@ -1,0 +1,13 @@
+use c
+
+extern fn length(s: str) -> long = "strlen"
+
+fn main() {
+	let p = c.alloc(8)
+	let two: [u8] = [65, 66]
+	c.write(p, two)
+	assert c.bytes(p, 2)[1]==66&&c.text(p)=="AB"&&length("four")==4
+	c.free(p)
+	assert c.is_null(c.null())
+	print("ok")
+}

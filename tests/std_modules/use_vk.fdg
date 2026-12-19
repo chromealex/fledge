@@ -1,0 +1,11 @@
+use vk
+
+fn main() {
+	// without a Vulkan loader or driver `open` is false: that is an answer too. tests/vk.sh draws
+	if vk.open() {
+		let m = vk.arena()
+		assert !vk.is_null(vk.new_InstanceCreateInfo(m))
+		vk.drop(m)
+	}
+	print("ok")
+}

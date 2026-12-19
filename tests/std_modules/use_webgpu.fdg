@@ -1,0 +1,6 @@
+use webgpu
+
+fn main() {
+	webgpu.gpu()
+	print("ok")
+}

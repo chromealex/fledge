@@ -1,0 +1,9 @@
+use jobs
+
+fn main() {
+	let path = args()[0]+"/job"
+	jobs.after(0.01, () => write_file(path, "ran"))
+	jobs.wait()
+	assert read_file(path)=="ran"
+	print("ok")
+}

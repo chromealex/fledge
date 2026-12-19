@@ -1,0 +1,13 @@
+use reflect
+
+struct Pos {
+	x: int
+	y: int
+}
+
+fn main() {
+	assert reflect.name(Pos)=="Pos"&&join(reflect.fields(Pos), ",")=="x,y"
+	let p = reflect.decode(Pos, reflect.encode(Pos { x: 1, y: 2 }))?
+	assert p.y==2
+	print("ok")
+}

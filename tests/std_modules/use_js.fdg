@@ -1,0 +1,6 @@
+use js
+
+fn main() {
+	js.global("document")
+	print("ok")
+}

@@ -1,0 +1,6 @@
+use csv
+
+fn main() {
+	assert csv.parse("a,b\n1,\"x, y\"\n")?[1][1]=="x, y"
+	print("ok")
+}

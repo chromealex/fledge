@@ -1,0 +1,6 @@
+use llm
+
+fn main() {
+	assert llm.field("{\"items\": [{\"name\": \"ann\"}]}", "items.0.name")=="ann"&&llm.is_json("[1]")
+	print("ok")
+}

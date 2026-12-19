@@ -1,0 +1,10 @@
+use image
+
+fn main() {
+	let a = image.new(8, 4, 0xFF0000FF)
+	let path = args()[0]+"/a.png"
+	image.write(path, a)?
+	let b = image.read(path)?
+	assert b.width==8&&b.height==4&&image.get(b, 1, 1)==image.get(a, 1, 1)
+	print("ok")
+}

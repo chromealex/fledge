@@ -1,0 +1,8 @@
+use prop
+
+fn main() {
+	prop.cases(5)
+	let n = prop.int(2, 4)
+	assert n>=2&&n<=4
+	print("ok")
+}

@@ -1,0 +1,14 @@
+use config
+
+struct Settings {
+	name: str
+	pool: int
+}
+
+fn main() {
+	let path = args()[0]+"/a.toml"
+	write_file(path, "name = \"shop\"\npool = 4\n")
+	let s = config.read(Settings, path)?
+	assert s.name=="shop"&&s.pool==4
+	print("ok")
+}

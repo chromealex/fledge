@@ -1,0 +1,6 @@
+use unicode
+
+fn main() {
+	assert unicode.upper("añ")=="AÑ"&&unicode.width("日本")==4
+	print("ok")
+}

@@ -1,0 +1,10 @@
+use window
+
+fn main() {
+	// drawn without a screen; tests/vk.sh opens a window
+	let w = window.offscreen(32, 16)?
+	window.clear(w, window.rgb(255, 0, 0))
+	assert window.frame(w)&&len(w.pixels)==32*16*4
+	window.close(w)
+	print("ok")
+}
