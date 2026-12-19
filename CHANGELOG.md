@@ -34,6 +34,12 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Programs of several files with `use`; a program file that hides a standard module warns (FDG2001).
 - Shorter code: `x++` and `x--`, grouped names `a, b: long`, field shorthand `P { x, y }`; `fledge fmt` writes
   binary operators without blanks (`x=a+b*2`).
+- An index or slice that is out of range in every run that gets to it is a compile error (FDG0030): `f[3]` after
+  `if len(f) != 3 { return }`. The message names the length and the line that it comes from.
+- FDG2006 warns when the last round of a loop goes past the end: `a[i+1]` in `for i in 0..len(a)`.
+- Changed: an index without a lane, as `v[i]` with i = 3 on a vec3, stops the program on the CPU (FDG1001). It used to
+  read or set the last lane.
+- Fixed: a call in the place of `+=` on a vector or matrix, as `v[next()] += x`, ran twice.
 - FDG2005 warns when a loop with literal bounds takes an `int` sum past 32 bits (fix: `: long`).
 - Experimental: threads with `parallel`, `spawn`, channels, `mutex`, `atomic`, `freeze`, rings and job graphs, in every mode
   (spec/concurrency.md); operators of your own types, `interface` and `impl` (spec/interfaces.md).
