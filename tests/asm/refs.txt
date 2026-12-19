@@ -8,6 +8,7 @@ src/runtime.c tn_sets3_avx2 sets3
 src/runtime.c tn_shufti sets3
 src/runtime.c tn_has_avx2 exempt: asks the processor what it has; computes nothing
 src/runtime.c tn_pause exempt: a hint to the core that this thread waits; no result
+src/runtime.c tn_sp exempt: reads the stack pointer; computes nothing
 src/runtime.c tn_ar_at exempt: no instruction; keeps the address of the arena in one register
 src/vm.c fvm_exec exempt: empty assembly that keeps the compiler from merging jumps
 src/vm_loop.h FVM_NAME exempt: the same, where the interpreter loop is a file of its own

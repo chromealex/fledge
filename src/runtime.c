@@ -5619,7 +5619,9 @@ static void tn_group_run(tn_group *g) {
         tn_loans = l;
     }
     free(g->loans);
-    if (g->err) tn_reraise(g->err, 0);
+    if (!g->err) return;
+    if (g->accs) { free(g->accs[0].p); free(g->accs); } // the sums of tn_par_for: a host goes on after an error
+    tn_reraise(g->err, 0);
 }
 // parallel for: items lo to hi-1, nred sums; gives the sums as an array, or null
 static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int keeps) {
@@ -5647,7 +5649,7 @@ static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int ke
         if (!sums || !g.accs) tn_panic(10, 0, 0, 0);
         for (int64_t p = 0; p < g.parts; p++) { g.accs[p].len = g.accs[p].cap = (int32_t)nred; g.accs[p].p = sums + p * nred; }
     }
-    tn_group_run(&g); // what it raises leaves sums behind: an error ends the program or the test
+    tn_group_run(&g); // frees the sums when it raises
     tn_arr *r = 0;
     if (nred) {
         r = tn_arr_new(nred, 8, 0);
