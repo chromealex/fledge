@@ -33,6 +33,8 @@ Header names are in lower case. `url` is the whole URL for the client and `/item
 (64 MB, else 413), `threads` (0: one per core), `cert`, `key`. A late request gets 408. TLS 1.2/1.3 needs OpenSSL 3
 (`brew install openssl@3`, `apt install libssl3`, Windows: spec/modules/README.md); the client trusts the system's CAs or `SSL_CERT_FILE`.
 
+Several tasks may use one `Stream`: each part goes to one of them, and after `http.close` the others get "".
+
 A runtime error in a handler gives 500 and a line on stderr; the server goes on. It sets `Content-Length`, `Date`
 and `Connection`. Unclear framing (RFC 9112: bare LF, obs-fold, Content-Length with Transfer-Encoding, no Host)
 gets 400 and a close. Repeated headers are joined with ", ".
