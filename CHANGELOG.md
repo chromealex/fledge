@@ -72,13 +72,15 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - `link "z"` and other libraries in usual places no longer run pkg-config before `fledge run`: 70 ms less start-up.
 - `image`: PNG reading inflates with the system's zlib (2x faster), JPEG decoding uses stb's NEON code on ARM64
   (1.3x faster). PNG and JPEG files are decoded straight into the pixels of the image, without a second copy, and
-  JPEG files are written about 2 times as fast. `resize` makes the same pixels 3 times as fast on ARM64, faster on x86-64 too, and no longer
+  JPEG files are written about 2 times as fast. The coded data of JPEG files is read by Fledge's own decoder, with the
+  same pixels: whole files 1.5 times as fast. A damaged file may now give an error instead of a picture, or the reverse. `resize` makes the same pixels 3 times as fast on ARM64, faster on x86-64 too, and no longer
   keeps a copy of the whole picture.
 - `image`: PNG files are written by Fledge's own encoder. Short trials on the picture decide whether it looks for
   repeated parts. Photos are written 4 to 10 times as fast as with zlib at level 2, text and user interfaces 2 times,
   and a noisy picture with stripes 2 times. Files were at most 1.15 times as large in our tests, often smaller
   (bench/modules/README.md). Pictures without transparency are written as RGB, without alpha: photos are about 14%
   smaller, and `read` gives the same pixels as before.
+- `audio`: square, saw and triangle tones are made 3 times as fast, with the same samples.
 - `image.read` and `audio.read` read from pipes too (`/dev/stdin`, a named pipe), with the same results as from a file.
 
 ### Tools

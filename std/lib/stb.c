@@ -75,26 +75,158 @@ static void fdg_jpeg_grey(stbi__jpeg *z, int j, int from) {
         for (int y = 0; y < rows; ++y) memset(base + (size_t)w2 * y + x, 128, (size_t)(w2 - x));
     }
 }
+/* The coded data of a scan, instead of stb's bits: a buffer of 64 bits that takes 8 bytes at a time, and tables that
+   give a code and the number after it in one look. The next bit is the highest of `bits`; n of them count, and
+   those below are the coming ones too, or 0. After a marker or the end of the data come zeros, as in stb. */
+#define FDG_JPEG_LOOK 10
+typedef struct {
+    uint64_t bits;
+    int n, marker;
+    const stbi_uc *p, *end;
+    stbi__context *s;
+    stbi_uc *buf;  // of a file
+    uint32_t dc[4][1 << FDG_JPEG_LOOK], ac[4][1 << FDG_JPEG_LOOK];
+} fdg_jpeg_bits;
+// An entry: bits to take, 1 << 7 when the number follows that code (its length in bits 12 to 15), zeros before it
+// in bits 8 to 11, the number from bit 16 on. 0: look at the longer codes.
+#define FDG_JPEG_CODE (1 << 7)
+static int fdg_jpeg_number(uint64_t bits, int len) {  // the number of len bits (1 to 15) at the top of bits
+    int v = (int)(bits >> (64 - len));
+    return v < 1 << (len - 1) ? v - (1 << len) + 1 : v;
+}
+static void fdg_jpeg_table(uint32_t *t, const stbi__huffman *h, int ac) {
+    memset(t, 0, sizeof *t << FDG_JPEG_LOOK);
+    for (int i = 0; i < 256 && h->size[i] && h->size[i] <= FDG_JPEG_LOOK; i++) {
+        int len = h->size[i], size = h->values[i] & 15, first = h->code[i] << (FDG_JPEG_LOOK - len);
+        uint32_t run = ac ? (uint32_t)(h->values[i] >> 4) : 0;
+        if (!ac && h->values[i] > 15) continue;  // an error, found by fdg_jpeg_code
+        for (int c = first; c < first + (1 << (FDG_JPEG_LOOK - len)); c++)
+            if (size && len + size <= FDG_JPEG_LOOK)
+                t[c] = (uint32_t)(len + size) | run << 8 | (uint32_t)fdg_jpeg_number((uint64_t)c << (64 - FDG_JPEG_LOOK + len), size) << 16;
+            else t[c] = (uint32_t)len | FDG_JPEG_CODE | run << 8 | (uint32_t)size << 12;
+    }
+}
+static void fdg_jpeg_fill_slow(fdg_jpeg_bits *b) {
+    while (b->n <= 56) {
+        int c = 0;
+        for (int second = 0;; second = 1) {
+            if (b->marker != STBI__MARKER_none) { c = 0; break; }
+            if (b->p == b->end) {
+                int got = b->buf && b->s->read_from_callbacks ? b->s->io.read(b->s->io_user_data, (char *)b->buf, 1 << 16) : 0;
+                if (got <= 0) { b->buf = 0; c = 0; break; }
+                b->p = b->buf; b->end = b->buf + got;
+            }
+            c = *b->p++;
+            if (!second) { if (c != 0xff) break; }
+            else if (c == 0) { c = 0xff; break; }
+            else if (c != 0xff) b->marker = c;
+        }
+        b->bits |= (uint64_t)c << (56 - b->n);
+        b->n += 8;
+    }
+}
+// at least 56 bits
+static inline void fdg_jpeg_fill(fdg_jpeg_bits *b) {
+    if (b->end - b->p >= 8 && b->marker == STBI__MARKER_none) {
+        uint64_t v;
+        memcpy(&v, b->p, 8);
+        if (!((~v - 0x0101010101010101ull) & v & 0x8080808080808080ull)) {  // no byte 0xff
+            b->bits |= __builtin_bswap64(v) >> b->n;
+            b->p += (63 - b->n) >> 3;
+            b->n |= 56;
+            return;
+        }
+    }
+    fdg_jpeg_fill_slow(b);
+}
+// a code longer than the tables: its symbol, or -1
+static int fdg_jpeg_code(fdg_jpeg_bits *b, const stbi__huffman *h) {
+    unsigned top = (unsigned)(b->bits >> 48);
+    int len = 1;
+    while (len <= 16 && top >= h->maxcode[len]) len++;
+    if (len > 16) return -1;
+    int c = (int)(b->bits >> (64 - len)) + h->delta[len];
+    if (c < 0 || c >= 256) return -1;
+    b->bits <<= len; b->n -= len;
+    return h->values[c];
+}
+// The coefficients of a block, as stbi__jpeg_decode_block: 0 on an error.
+static inline int fdg_jpeg_block(stbi__jpeg *z, fdg_jpeg_bits *b, short *data, int n) {
+    const stbi__uint16 *dequant = z->dequant[z->img_comp[n].tq];
+    const uint32_t *ac = b->ac[z->img_comp[n].ha];
+    if (b->n < 32) fdg_jpeg_fill(b);  // a code and its number are at most 31 bits
+    uint32_t e = b->dc[z->img_comp[n].hd][b->bits >> (64 - FDG_JPEG_LOOK)];
+    int diff = 0, size = 0;
+    if (e && !(e & FDG_JPEG_CODE)) { b->bits <<= e & 127; b->n -= e & 127; diff = (int32_t)e >> 16; }
+    else {
+        if (e) { b->bits <<= e & 127; b->n -= e & 127; size = (int)(e >> 12 & 15); }
+        else {
+            size = fdg_jpeg_code(b, z->huff_dc + z->img_comp[n].hd);
+            if (size < 0 || size > 15) return stbi__err("bad huffman code", "Corrupt JPEG");
+        }
+        if (size) { diff = fdg_jpeg_number(b->bits, size); b->bits <<= size; b->n -= size; }
+    }
+    memset(data, 0, 64 * sizeof *data);
+    if (!stbi__addints_valid(z->img_comp[n].dc_pred, diff)) return stbi__err("bad delta", "Corrupt JPEG");
+    int dc = z->img_comp[n].dc_pred += diff;
+    if (!stbi__mul2shorts_valid(dc, dequant[0])) return stbi__err("can't merge dc and ac", "Corrupt JPEG");
+    data[0] = (short)(dc * dequant[0]);
+    uint64_t bits = b->bits;
+    int k = 1, left = b->n;
+    do {
+        if (left < 32) { b->bits = bits; b->n = left; fdg_jpeg_fill(b); bits = b->bits; left = b->n; }
+        e = ac[bits >> (64 - FDG_JPEG_LOOK)];
+        int v;
+        if (e && !(e & FDG_JPEG_CODE)) {
+            bits <<= e & 127; left -= e & 127;
+            k += e >> 8 & 15;
+            v = (int32_t)e >> 16;
+        } else {
+            int run;
+            if (e) { bits <<= e & 127; left -= e & 127; run = (int)(e >> 8 & 15); size = (int)(e >> 12 & 15); }
+            else {
+                b->bits = bits; b->n = left;
+                int rs = fdg_jpeg_code(b, z->huff_ac + z->img_comp[n].ha);
+                if (rs < 0) return stbi__err("bad huffman code", "Corrupt JPEG");
+                bits = b->bits; left = b->n;
+                run = rs >> 4; size = rs & 15;
+            }
+            if (!size) {
+                if (run != 15) break;  // the rest of the block is 0
+                k += 16;
+                continue;
+            }
+            v = fdg_jpeg_number(bits, size);
+            bits <<= size; left -= size;
+            k += run;
+        }
+        unsigned zig = stbi__jpeg_dezigzag[k++];  // 15 more entries than 64, for broken files
+        data[zig] = (short)(v * dequant[zig]);
+    } while (k < 64);
+    b->bits = bits; b->n = left;
+    return 1;
+}
 // Decodes row j of MCUs into the ring: 1 when done, 2 when the data ended early (the rest is grey), 0 on an error.
-static int fdg_jpeg_decode_row(stbi__jpeg *z, int j) {
+static int fdg_jpeg_decode_row(stbi__jpeg *z, fdg_jpeg_bits *b, int j) {
     STBI_SIMD_ALIGN(short, data[64]);
     for (int i = 0; i < z->img_mcu_x; ++i) {
         for (int k = 0; k < z->scan_n; ++k) {
-            int n = z->order[k], ha = z->img_comp[n].ha, rows = z->img_comp[n].v * 8;
+            int n = z->order[k], rows = z->img_comp[n].v * 8;
             stbi_uc *base = z->img_comp[n].data + (size_t)z->img_comp[n].w2 * rows * (j % FDG_JPEG_RING);
             for (int y = 0; y < z->img_comp[n].v; ++y)
                 for (int x = 0; x < z->img_comp[n].h; ++x) {
-                    if (!stbi__jpeg_decode_block(z, data, z->huff_dc + z->img_comp[n].hd, z->huff_ac + ha, z->fast_ac[ha], n, z->dequant[z->img_comp[n].tq])) return 0;
+                    if (!fdg_jpeg_block(z, b, data, n)) return 0;
                     z->idct_block_kernel(base + (size_t)z->img_comp[n].w2 * y * 8 + (i * z->img_comp[n].h + x) * 8, z->img_comp[n].w2, data);
                 }
         }
         if (--z->todo <= 0) {
-            if (z->code_bits < 24) stbi__grow_buffer_unsafe(z);
-            if (!STBI__RESTART(z->marker)) {  // stb leaves the rest of the picture unset
+            if (b->n <= 56) fdg_jpeg_fill_slow(b);  // up to the marker
+            if (!STBI__RESTART(b->marker)) {  // stb leaves the rest of the picture unset
                 fdg_jpeg_grey(z, j, i + 1);
                 return 2;
             }
             stbi__jpeg_reset(z);
+            b->bits = 0; b->n = 0; b->marker = STBI__MARKER_none;
         }
     }
     return 1;
@@ -110,6 +242,7 @@ static int fdg_jpeg_stream(stbi__jpeg *z, unsigned char *out, int w, int h) {
     stbi__context *s = z->s;
     if (!stbi__decode_jpeg_header(z, STBI__SCAN_load)) { stbi__cleanup_jpeg(z); return 0; }
     int nc = s->img_n, result = -1;
+    fdg_jpeg_bits *b = NULL;
     if ((int)s->img_x != w || (int)s->img_y != h || z->progressive || (nc != 1 && nc != 3)) goto done;
     if (nc == 1 && (z->img_comp[0].h != 1 || z->img_comp[0].v != 1)) goto done;
     // the planes of the whole picture are not needed: rings of three rows of MCUs instead (never touched, so
@@ -131,6 +264,15 @@ static int fdg_jpeg_stream(stbi__jpeg *z, unsigned char *out, int w, int h) {
     if (!stbi__process_scan_header(z)) { result = 0; goto done; }
     if (z->scan_n != nc) goto done;
     stbi__jpeg_reset(z);
+    b = (fdg_jpeg_bits *)stbi__malloc(sizeof *b + (s->read_from_callbacks ? 1 << 16 : 0));
+    if (!b) { result = stbi__err("outofmem", "Out of memory"); goto done; }
+    b->bits = 0; b->n = 0; b->marker = STBI__MARKER_none;
+    b->p = s->img_buffer; b->end = s->img_buffer_end; b->s = s;
+    b->buf = s->read_from_callbacks ? (stbi_uc *)(b + 1) : 0;
+    for (int k = 0; k < nc; k++) {
+        fdg_jpeg_table(b->dc[z->img_comp[k].hd], z->huff_dc + z->img_comp[k].hd, 0);
+        fdg_jpeg_table(b->ac[z->img_comp[k].ha], z->huff_ac + z->img_comp[k].ha, 1);
+    }
     int is_rgb = nc == 3 && (z->rgb == 3 || (z->app14_color_transform == 0 && !z->jfif));
     stbi__resample res[3];
     int line0[3], line1[3];
@@ -156,7 +298,7 @@ static int fdg_jpeg_stream(stbi__jpeg *z, unsigned char *out, int w, int h) {
             while (decoded <= need && decoded < z->img_mcu_y) {
                 if (ended) fdg_jpeg_grey(z, decoded, 0);
                 else {
-                    int got = fdg_jpeg_decode_row(z, decoded);
+                    int got = fdg_jpeg_decode_row(z, b, decoded);
                     if (!got) { result = 0; goto done; }
                     ended = got == 2;
                 }
@@ -183,6 +325,7 @@ static int fdg_jpeg_stream(stbi__jpeg *z, unsigned char *out, int w, int h) {
     }
     result = 1;
 done:
+    STBI_FREE(b);
     stbi__cleanup_jpeg(z);
     return result;
 }
