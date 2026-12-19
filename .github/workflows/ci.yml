@@ -104,7 +104,13 @@ jobs:
         run: npm ci --ignore-scripts --omit=dev && echo "FLEDGE_TEST_JSONRPC=1" >> "$GITHUB_ENV"
       - name: tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh
+        run: FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh 2>&1 | tee tests.log
+      # the log as a file too: a runner that hangs later never uploads the logs of its steps (seen on Intel Macs)
+      - uses: actions/upload-artifact@v4
+        if: failure() && steps.build.outcome == 'success'
+        with:
+          name: tests-log-${{ matrix.name }}
+          path: tests.log
       # the HLSL of the shader samples through the DXC of the Windows SDK, f16, ray queries and mesh shaders on WARP
       - name: HLSL with DXC and WARP (Windows)
         if: env.PART == 'graphics' && !cancelled()
@@ -139,7 +145,7 @@ jobs:
         run: |
           set +e +o pipefail
           # only the tests that failed: the whole suite again would take longer than the job has
-          for s in $(cat "$RUNNER_TEMP/failed"); do echo "=== $s"; t=; timeout --version > /dev/null 2>&1 && t="timeout -k 10 240"; $t bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
+          for s in $(cat "$RUNNER_TEMP/failed"); do echo "=== $s"; t="perl -e alarm(240);exec(@ARGV)"; timeout --version > /dev/null 2>&1 && t="timeout -k 10 240"; $t bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
           true
 
   # The same on macOS. A job of its own, so that `install` on the other systems does not wait for a Mac
