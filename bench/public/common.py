@@ -13,6 +13,7 @@ ROOT = os.path.normpath(os.path.join(PUBLIC, "..", ".."))
 FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
 BREW = "/opt/homebrew/opt"
 sys.path.insert(0, os.path.join(ROOT, "bench"))
+import builds  # noqa: E402
 from marks import mark_row  # noqa: E402
 
 
@@ -65,7 +66,7 @@ def prepare(suite):
             if not c.has(t):
                 continue
             ok = True
-            for b in c.build(t):
+            for b in [] if builds.sealed(suite.OUT) else c.build(t):
                 r = sh(b, timeout=1800)
                 if r.returncode:
                     print(f"build failed: {t} {col}: {r.stderr.decode(errors='replace')[-400:]}")
@@ -148,6 +149,7 @@ def timed(out, cmd, args, stdin):
 
 
 SLOW = 30.0  # seconds: slower runs are not repeated
+LONG = 3.0  # slower ones are repeated twice
 
 
 def measure(suite, runs=5, tasks=None):
@@ -180,8 +182,8 @@ def measure(suite, runs=5, tasks=None):
                     break
                 n += 1
                 best = x[:2] if best is None else (min(best[0], x[0]), min(best[1], x[1]))
-                if best[0] > SLOW:
-                    break  # a run this long is measured once (noted in the README)
+                if best[0] > SLOW or best[0] > LONG and n >= 3:
+                    break  # a run this long is measured once, or three times (noted in the README)
             if best:
                 r[key][col] = {"s": round(best[0], 4), "mb": round(best[1] / 1024, 1), "runs": n}
             print(t, col, best, n, flush=True)
@@ -270,6 +272,9 @@ def main(suite, title):
     a = sys.argv[1:]
     if a and a[0] == "verify":
         sys.exit(0 if verify(suite, ("small",) if "--small" in a else ("small", "full", "interp")) else 1)
+    elif a and a[0] == "build":
+        prepare(suite)
+        builds.seal(suite.OUT)
     elif a and a[0] == "measure":
         measure(suite, int(next((x for x in a[1:] if x.isdigit()), 5)), [x for x in a[1:] if x in suite.TASKS] or None)
     elif a and a[0] == "tables":

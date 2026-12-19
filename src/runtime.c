@@ -2919,7 +2919,8 @@ static int tn_threads(void) {
 #ifdef TN_ONE_THREAD
     return 1;
 #endif
-    if (!tn_pool.threads) {
+    int known = __atomic_load_n(&tn_pool.threads, __ATOMIC_ACQUIRE);
+    if (!known) { // several threads may get here at once, all with the same numbers
         const char *e = getenv("FLEDGE_THREADS");
 #ifdef __linux__
         cpu_set_t set;
@@ -2940,15 +2941,16 @@ static int tn_threads(void) {
         long c = sysconf(_SC_NPROCESSORS_ONLN);
         int n = e ? atoi(e) : c > 0 ? (int)c : 1;
 #endif
-        tn_pool.threads = n < 1 ? 1 : n > 16 ? 16 : n;
-        tn_all_threads = n < 1 ? 1 : n > 256 ? 256 : n;
+        __atomic_store_n(&tn_all_threads, n < 1 ? 1 : n > 256 ? 256 : n, __ATOMIC_RELAXED);
+        known = n < 1 ? 1 : n > 16 ? 16 : n;
+        __atomic_store_n(&tn_pool.threads, known, __ATOMIC_RELEASE); // last: who sees it uses tn_all_threads too
     }
-    return tn_pool.threads;
+    return known;
 }
 // threads for `parallel`, which has no limit of 16 parts
 static int tn_cores(void) {
     tn_threads();
-    return tn_all_threads;
+    return __atomic_load_n(&tn_all_threads, __ATOMIC_RELAXED);
 }
 static void tn_part_run(int p) {
     __typeof__(tn_pool) *q = &tn_pool;
@@ -4699,7 +4701,7 @@ static void tn_chunk_free(tn_chunk *c) {
     TN_UNPOISON(c, n);
     if (n == (size_t)1 << 20) {
         pthread_mutex_lock(&tn_gspare_mu);
-        int keep = __atomic_load_n(&tn_gspare_n, __ATOMIC_RELAXED) < 64 + 16 * tn_all_threads; // the loans of the next parallel code
+        int keep = __atomic_load_n(&tn_gspare_n, __ATOMIC_RELAXED) < 64 + 16 * __atomic_load_n(&tn_all_threads, __ATOMIC_RELAXED); // the loans of the next parallel code
         if (keep) { c->before = tn_gspare; tn_gspare = c; __atomic_add_fetch(&tn_gspare_n, 1, __ATOMIC_RELAXED); }
         pthread_mutex_unlock(&tn_gspare_mu);
         if (keep) return;

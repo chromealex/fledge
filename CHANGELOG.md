@@ -186,6 +186,8 @@ Measurements are in README.md and bench/*/README.md.
   A change that the copy would hide is FDG0012: the function changes captured data or a global variable, or the data
   of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`. A module-level `let` that nothing in
   the program changes may be read.
+- A value with a `ptr` in it stays on its thread everywhere: parallel code and function values for `spawn`, servers and
+  timers refuse it too (FDG0012). One task owns the C object, the others ask it through a channel (`fledge spec c`).
 - An `http.Stream`, a `websocket.Socket` and the file of `log` may be used and closed by several tasks at once.
 - One `sqlite.Db` serves all threads: transactions of tasks and handlers never mix, one left open is rolled back, and
   `sqlite.last_id` is that of the task. A `Db` may go through channels and into tasks.
