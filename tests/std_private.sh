@@ -50,10 +50,12 @@ sys.exit(not ok)' "$2" || fail "$1: $("$fledge" check p.fdg | head -c 600)"
 for f in "$here"/../std/*.fdg; do
     m=$(basename "$f" .fdg)
     case $m in c | com | js | objc | vk | webgl | webgpu | math) continue ;; esac
-    names=$m.names # a file for each module: a step that does not write it cannot leave the names of the module before
+    want=$(grep -cE '^extern fn [A-Za-z_0-9]+' "$f")
+    [ "$want" = 0 ] && continue
+    names=$m.names # a file for each module, counted: with a full disk the list of the module before could stay, or an empty one
     grep -oE '^extern fn [A-Za-z_0-9]+' "$f" | awk '{print $3}' > "$names"
-    [ -f "$names" ] || { fail "$m: no list of its C functions"; continue; }
-    [ -s "$names" ] || continue
+    got=$(grep -c . "$names")
+    [ "$got" = "$want" ] || { fail "$m: wrote ${got:-no} names of its $want C functions (is the disk full?)"; continue; }
     { echo "use $m"; echo "fn main() {"; while read -r n; do echo "	let f_$n = $m.$n"; done < "$names"; echo "}"; } > all.fdg
     "$fledge" check all.fdg | python3 -c '
 import json, sys
