@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run by tests/agents.sh: agents.py FLEDGE"""
-import json, os, re, subprocess, sys, tempfile, time
+import json, os, re, subprocess, sys, tempfile, time, traceback
 
 fledge = sys.argv[1]
 bad = 0
@@ -83,7 +83,7 @@ def write(folder, files):
     for name, text in files.items():
         p = os.path.join(folder, name)
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w", newline="\n") as f:
+        with open(p, "w", newline="\n", encoding="utf-8") as f:
             f.write(text)
 
 
@@ -282,10 +282,14 @@ def broken(d):
         fail("timeout", v)
 
 
+servers = []
+
+
 class Mcp:
     def __init__(self, folder, *args):
         self.p = subprocess.Popen([fledge, "mcp", "--root", folder, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
         self.n = 0
+        servers.append(self.p)
 
     def raw(self, line):
         self.p.stdin.write(line+"\n")
@@ -428,10 +432,18 @@ with tempfile.TemporaryDirectory() as t:
     os.makedirs(f"{t}/b", exist_ok=True)
     write(f"{t}/out", {"out.fdg": 'fn leak() -> str {\n\treturn "s3cret"\n}\n'})
     write(f"{t}/p", {"notes.txt": "s3cret"})
-    commands(f"{t}/p")
-    broken(f"{t}/b")
-    interfaces(f"{t}/i")
-    mcp(f"{t}/p", f"{t}/out")
+    try:
+        commands(f"{t}/p")
+        broken(f"{t}/b")
+        interfaces(f"{t}/i")
+        mcp(f"{t}/p", f"{t}/out")
+    except Exception:
+        fail(traceback.format_exc())
+    finally:
+        # Windows removes no folder that a process still works in
+        for p in servers:
+            p.kill()
+            p.wait()
     # without flags a bad root or argument ends it at once
     r = subprocess.run([fledge, "mcp", "--root", f"{t}/nosuch"], stdin=subprocess.DEVNULL, capture_output=True)
     if r.returncode != 2:
