@@ -10,8 +10,12 @@ bad=0
 fail() { echo "FAIL $*"; bad=1; }
 cd "$dir" || exit 1
 
+# Windows has only the runtime with threads (build.rs): there every program gets that one
+case "$OSTYPE" in msys*|cygwin*|win32*) win=1 ;; *) win= ;; esac
+
 # want "one thread"|threads NAME, the program in NAME.fdg: the runtime it gets, and the output of `fledge run`
 want() {
+    [ -n "$win" ] && set -- threads "$2" "$3"
     "$fledge" build --release --time "$2.fdg" -o prog 2> time.txt > log.txt || { fail "$2 does not build: $(head -c 600 log.txt)"; return; }
     got=$(sed -n 's/^runtime: //p' time.txt | tail -1)
     [ "$got" = "$1" ] || fail "$2: built for $got, wanted $1"
