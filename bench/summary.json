@@ -238,11 +238,11 @@
     {"id": "php", "name": "PHP", "mode": "with opcache, no JIT", "usual": true, "readme": true},
     {"id": "ruby", "name": "Ruby", "mode": "with YJIT", "usual": true, "readme": true},
     {"id": "lua", "name": "Lua", "mode": "PUC Lua", "usual": true, "readme": true},
-    {"id": "luajit", "name": "LuaJIT", "mode": "Lua 5.1 with a JIT", "usual": false, "readme": false},
+    {"id": "luajit", "name": "LuaJIT", "mode": "Lua 5.1 with a JIT", "usual": false, "readme": true},
     {"id": "bun", "name": "Bun", "mode": "JavaScript", "usual": false, "readme": true},
     {"id": "deno", "name": "Deno", "mode": "JavaScript", "usual": false, "readme": false},
-    {"id": "pypy", "name": "PyPy", "mode": "Python with a JIT", "usual": false, "readme": false},
-    {"id": "php-jit", "name": "PHP JIT", "mode": "opcache.jit=tracing", "usual": false, "readme": false}
+    {"id": "pypy", "name": "PyPy", "mode": "Python with a JIT", "usual": false, "readme": true},
+    {"id": "php-jit", "name": "PHP JIT", "mode": "opcache.jit=tracing", "usual": false, "readme": true}
    ],
    "suites": [
     {

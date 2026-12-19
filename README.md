@@ -97,7 +97,7 @@ lower is better. The number beside a language is its average against Fledge = 1:
 
 Programs built with `fledge build --release`, against other compiled languages.
 
-<a href="https://chromealex.github.io/fledge/bench">
+<a href="bench/README.md">
  <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-cpu-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-cpu-narrow.svg">
@@ -108,7 +108,7 @@ Programs built with `fledge build --release`, against other compiled languages.
 
 <details><summary><b>GPU</b>: GPU time of shaders</summary>
 
-<a href="https://chromealex.github.io/fledge/bench">
+<a href="bench/README.md">
  <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-gpu-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-gpu-narrow.svg">
@@ -123,7 +123,7 @@ The languages are shader languages here. Every version gives the same output. On
 
 <details><summary><b>Memory</b>: peak memory</summary>
 
-<a href="https://chromealex.github.io/fledge/bench">
+<a href="bench/README.md">
  <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-memory-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-memory-narrow.svg">
@@ -136,7 +136,7 @@ The languages are shader languages here. Every version gives the same output. On
 
 <details><summary><b>Tokens</b>: size of the source</summary>
 
-<a href="https://chromealex.github.io/fledge/bench">
+<a href="bench/README.md">
  <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-tokens-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-tokens-narrow.svg">
@@ -151,23 +151,23 @@ The languages are shader languages here. Every version gives the same output. On
 
 Programs run from source with `fledge run` (compiled in memory) and `fledge run --interpret`.
 
-<a href="https://chromealex.github.io/fledge/bench">
+<a href="bench/README.md">
  <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-cpu-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="bench/charts/summary-interpreters-cpu-narrow.svg">
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-cpu-dark.svg">
-  <img alt="Interpreters, run time, 18 tests. Average, Fledge run = 1: Fledge interp 2.80x, Bun 2.87x, Node.js 5.01x, PHP 7.66x, Ruby 15x, Lua 16x, Python 18x." src="bench/charts/summary-interpreters-cpu.svg">
+  <img alt="Interpreters, run time, 18 tests. Average, Fledge run = 1: Fledge interp 2.80x, Bun 2.87x, LuaJIT 3.38x, PyPy 4.29x, Node.js 5.01x, PHP 7.66x, PHP JIT 8.46x, Ruby 15x, Lua 16x, Python 18x." src="bench/charts/summary-interpreters-cpu.svg">
  </picture>
 </a>
 
 <details><summary><b>Memory</b>: peak memory</summary>
 
-<a href="https://chromealex.github.io/fledge/bench">
+<a href="bench/README.md">
  <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-memory-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="bench/charts/summary-interpreters-memory-narrow.svg">
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-memory-dark.svg">
-  <img alt="Interpreters, peak memory, 18 tests. Average, Fledge run = 1: Fledge interp 0.99x, Lua 1.18x, Python 2.21x, Ruby 2.65x, PHP 3.29x, Bun 4.79x, Node.js 5.51x." src="bench/charts/summary-interpreters-memory.svg">
+  <img alt="Interpreters, peak memory, 18 tests. Average, Fledge run = 1: Fledge interp 0.99x, LuaJIT 1.06x, Lua 1.18x, Python 2.21x, Ruby 2.65x, PHP 3.29x, PHP JIT 3.32x, PyPy 4.20x, Bun 4.79x, Node.js 5.51x." src="bench/charts/summary-interpreters-memory.svg">
  </picture>
 </a>
 
@@ -175,12 +175,12 @@ Programs run from source with `fledge run` (compiled in memory) and `fledge run 
 
 <details><summary><b>Tokens</b>: size of the source</summary>
 
-<a href="https://chromealex.github.io/fledge/bench">
+<a href="bench/README.md">
  <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-tokens-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="bench/charts/summary-interpreters-tokens-narrow.svg">
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-tokens-dark.svg">
-  <img alt="Interpreters, size of the source, 18 tests. Average, Fledge run = 1: Ruby 0.79x, Python 0.92x, Fledge interp 1.00x, Lua 1.06x, Node.js 1.36x, Bun 1.36x, PHP 1.62x." src="bench/charts/summary-interpreters-tokens.svg">
+  <img alt="Interpreters, size of the source, 18 tests. Average, Fledge run = 1: PyPy 0.78x, Ruby 0.79x, Python 0.92x, Fledge interp 1.00x, Lua 1.06x, LuaJIT 1.06x, PHP JIT 1.18x, Node.js 1.36x, Bun 1.36x, PHP 1.62x." src="bench/charts/summary-interpreters-tokens.svg">
  </picture>
 </a>
 
@@ -190,8 +190,7 @@ No GPU chart: these languages have no programs for the GPU, so there is nothing 
 
 <!-- /summary -->
 
-All tables, the method, and the rows where Fledge loses: [bench](bench/README.md). The charts with switches for every
-language: [chromealex.github.io/fledge/bench](https://chromealex.github.io/fledge/bench).
+All tables, the method, and the rows where Fledge loses: [bench](bench/README.md).
 
 ## Status
 

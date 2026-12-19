@@ -31,7 +31,7 @@ All measurements of Fledge, with the programs, the method and the rows that Fled
 ## Summary charts
 
 The main README shows two groups, compilers and interpreters, each with one chart for CPU, memory and tokens, and for the
-compilers the GPU. The same charts with switches for the languages: <https://chromealex.github.io/fledge/bench>.
+compilers the GPU.
 
 - **Tests.** Every program that the languages of a group have in the same form: the ten programs of this page (and
   `hello`, the start-up, for the interpreters) and the seven parallel programs of [parallel](parallel/README.md), with
@@ -45,9 +45,11 @@ compilers the GPU. The same charts with switches for the languages: <https://chr
 - **Average.** The number beside each language is the geometric mean of its value divided by Fledge's, over the
   tests that both have; the number of these tests is in brackets. Two values within 3% count as equal.
   Two languages with different numbers of tests are compared on different programs: look at the lines too.
-- **Languages.** The README shows each language once, in its usual mode, and one more line: of the other modes (another
-  engine, other build options) the one with the best average time on the ten programs. The page shows all of them.
-  Assembly and Zero have only some of the programs, so they are on the page only.
+- **Languages.** The README shows each language in its usual mode, and also in its fastest other mode (another engine,
+  other build options) if that one beats the usual mode by more than 3% on average over the tests both have. C# AOT is
+  1.7% faster than C# with its JIT, which counts as equal, so it is not shown; Deno is slower than Bun. Fledge is shown with `run` and
+  `run --interpret` beside the interpreters. summary.json has the other modes too. Assembly and Zero have only some of
+  the programs and are not in the README's charts. A line ends where a language has no parallel programs.
 - **How the two groups of programs were measured** differs: 5 runs against 3, and another load of the machine. The charts say so below,
   and no line is drawn from one group to the other.
 

@@ -15,8 +15,8 @@ Rules (also in bench/README.md):
 - Order of the tests: each suite from Fledge's fastest to its slowest program, the same for every metric of a group.
 - Average of a language: geometric mean of value / Fledge's value over the tests both have; values within the
   tolerance of bench/marks.py count as equal.
-- README.md shows one line per language, in its usual mode, and of the other modes (another engine, other build
-  options) the one with the best average run time over the first suite. summary.json has all of them.
+- README.md shows each language in its usual mode, and also in its fastest other mode (another engine, other build
+  options) if that beats the usual one by more than the tolerance, on average over the tests both have. summary.json has all.
 """
 import html, json, math, os, re
 
@@ -25,7 +25,7 @@ from marks import TOL, mark_row, ties
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 CHARTS = os.path.join(HERE, "charts")
-PAGE = "https://chromealex.github.io/fledge/bench"
+LINK = "bench/README.md"  # where the charts of README.md lead; https://chromealex.github.io/fledge/bench once that page is there
 
 # id, name, columns in programs.json and bench/parallel, extension of the source, mode, usual mode of its language
 COMPILERS = [
@@ -220,15 +220,21 @@ def table_after(text, chart):
     return cells[0][1:], cells[2:]
 
 
-def in_readme(m):
-    """README.md's languages: the usual modes, and of the other modes measured on the whole first suite the one with
-    the best average run time"""
-    first = len(m["suites"][0]["tests"])
-    mean = lambda k: average(m["series"][k][:first], m["series"]["fledge"][:first])["ratio"]
-    out = [l["id"] for l in m["languages"] if l["usual"] and l["id"] in m["series"]]
-    rest = [l["id"] for l in m["languages"] if not l["usual"] and not l["id"].startswith("fledge") and l["id"] in m["series"]
-            and None not in m["series"][l["id"]][:first]]
-    return out + ([min(rest, key=mean)] if rest else [])
+def in_readme(m, langs):
+    """README.md's lines: each language in its usual mode, and also in its fastest other mode if that beats the usual one
+    by more than the tolerance, on average over the tests both have. Modes of one language have sources with the same extension."""
+    out, series = [], m["series"]
+    for l in langs:
+        if not l[5]:
+            continue
+        out.append(l[0])
+        if l[3] == "fdg":  # Fledge: run and interp, both usual
+            continue
+        other = {o[0]: average(series[o[0]], series[l[0]])["ratio"] for o in langs if o[3] == l[3] and not o[5]}
+        best = min(other, key=other.get, default=None)
+        if best and other[best] < 1 and not ties(other[best], 1, TOL, False):
+            out.append(best)
+    return out
 
 
 def build():
@@ -240,8 +246,8 @@ def build():
     c = compilers["metrics"]
     compilers["metrics"] = {"cpu": c["cpu"], "gpu": g, "memory": c["memory"], "tokens": c["tokens"]}
     interpreters["no_gpu"] = "These languages have no programs for the GPU, so there is nothing to compare."
-    for grp in (compilers, interpreters):
-        show = in_readme({**grp["metrics"]["cpu"], "languages": grp["languages"], "suites": grp["suites"]})
+    for grp, langs in (compilers, COMPILERS), (interpreters, INTERPRETERS):
+        show = in_readme(grp["metrics"]["cpu"], langs)
         for l in grp["languages"]:
             l["readme"] = l["id"] in show
     for l in g["languages"]:
@@ -276,7 +282,7 @@ STYLE = {
     "node": ("#5c8a44", "#8fbf77", "square", ""), "bun": ("#5c8a44", "#8fbf77", "square-open", "6 3"),
     "python": ("#a08410", "#d6bb4a", "up", ""), "php": ("#6670ad", "#9ba5de", "diamond", ""),
     "ruby": ("#b04a52", "#e0858c", "down", ""), "lua": ("#3c5196", "#8094dc", "circle", ""),
-    "luajit": ("#3c5196", "#8094dc", "circle-open", "6 3"), "pypy": ("#a08410", "#d6bb4a", "up-open", "6 3"),
+    "luajit": ("#3c5196", "#8094dc", "circle-open", "6 3"), "pypy": ("#a08410", "#d6bb4a", "up-open", "6 3"), "php-jit": ("#6670ad", "#9ba5de", "diamond-open", "6 3"),
     "glsl": ("#4a69b0", "#86a0e0", "circle", ""), "hlsl": ("#7a5cad", "#ae93e0", "circle-open", "6 3"),
     "wgsl": ("#2f8573", "#63b3a1", "square", ""), "msl": ("#59636e", "#9198a1", "cross", "6 3"),
     "slang": ("#b8558f", "#e08bbb", "diamond", ""), "rust-gpu": ("#8a6350", "#c29a86", "up", ""),
@@ -516,7 +522,7 @@ def picture(g, name, m):
     base = next(l["name"] for l in m.get("languages", g["languages"]) if l["id"] == "fledge")
     alt = f"{g['name']}, {m['title']}, {len(m['tests'])} tests. Average, {base} = 1: {avg}."
     # <a> on its own line: then GitHub's markdown keeps all of it as one block
-    return (f'<a href="{PAGE}">\n <picture>\n'
+    return (f'<a href="{LINK}">\n <picture>\n'
             f'  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="{f["dark", True]}">\n'
             f'  <source media="(max-width: 600px)" srcset="{f["light", True]}">\n'
             f'  <source media="(prefers-color-scheme: dark)" srcset="{f["dark", False]}">\n'
