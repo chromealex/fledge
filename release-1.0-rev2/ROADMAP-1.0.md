@@ -80,7 +80,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 ## 13. AIVERSE shaders (P0)
 
-- [ ] Acceptance: 1040/1040 blocks; f16, ray query and mesh.
+- [ ] Acceptance: all 1,040 blocks (1,028 on 19 Dec, see experiments/aiverse/README.md); f16, ray query and mesh.
 - Workstream: `shaders-aiverse`
 - Evidence: pending (implementation, tests, commit, handoff).
 
