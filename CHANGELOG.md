@@ -85,7 +85,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - `fledge shader`: GPU code (MSL, WGSL, SPIR-V, HLSL) from `@vertex`, `@fragment` and `@compute` functions.
 - Changed: `fledge check` refuses some shaders that it used to pass, because the GPU ran them wrongly or not at all (FDG0013):
   - In functions of other files, which `check` did not follow: recursion; types and built-ins that a GPU lacks, as `str`,
-    `print` and `len`; `sample`, `dpdx` and the like outside fragment shaders. There `long` was 32 bits wide, now 64.
+    `print` and `len`; `dpdx` and the like outside fragment shaders. There `long` was 32 bits wide, now 64.
   - `sample`, which now takes the mip level from the neighbouring pixels in a fragment shader, where only some pixels
     get to it, or in a function that other stages call too: use `sample_level`.
 - Fixed: an `f16` from a vertex to a fragment shader was not interpolated on Metal.
