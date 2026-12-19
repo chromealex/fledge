@@ -29,6 +29,13 @@ for f in tests/ok/*.fdg; do
     echo "$dir/$n.fdg $n 1"
 done > "$dir/list"
 for f in tests/net/server.fdg tests/net/tls.fdg tests/net/ws_server.fdg tests/net/send_mail.fdg; do echo "$f $(basename "$f" .fdg) 0"; done >> "$dir/list"
+# sqlite with http: the C of several modules in one file
+if printf '#include <sqlite3.h>\nint main(void) { return 0; }\n' | cc -x c - -o "$dir/t" -lsqlite3 2> /dev/null; then
+    python3 tools/tests_to_main.py tests/net/ok/sqlite_handler_test.fdg "$dir/sqlite_http.fdg"
+    echo "$dir/sqlite_http.fdg sqlite_http 0" >> "$dir/list"
+else
+    echo "SKIP sqlite: no libsqlite3-dev"
+fi
 [ "$(wc -l < "$dir/list")" -gt 60 ] || { cc=list fail "only $(wc -l < "$dir/list") programs"; }
 for cc in ${OLD_CC:-gcc-11 clang-14}; do
     real=$(command -v "$cc") || { echo "SKIP $cc: not installed"; continue; }

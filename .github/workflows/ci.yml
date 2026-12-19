@@ -117,7 +117,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev gcc-11 clang-14
+      - run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsqlite3-dev gcc-11 clang-14
       # -w in build.rs hides a function that is not declared, which GCC 11 takes for one that gives an int
       - name: every function is declared
         run: |
