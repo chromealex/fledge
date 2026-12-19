@@ -12,8 +12,9 @@ static int bad = 0;
 static void is(const char *what, int64_t got, int64_t want) {
     if (got != want) { printf("FAIL %s: %lld, want %lld\n", what, (long long)got, (long long)want); bad = 1; }
 }
+static void *s; // a pool stays until the program ends (std/postgres.fdg), so it is no leak
 int main(void) {
-    void *s = fdg_postgres_slots(2);
+    s = fdg_postgres_slots(2);
     const char *a = "delete from a", *b = "delete from b";
     is("the hash is weak", PG_HASH(a) == PG_HASH(b), 1);
     int64_t na = fdg_postgres_number(s, 0);
