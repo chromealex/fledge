@@ -1,0 +1,54 @@
+// utree: an irregular tree of tasks; a parallel for over the children while depth < n - 8, plain recursion below.
+const M32: u64 = 0xFFFFFFFF
+
+struct Count {
+	nodes: long
+	sum: long
+}
+
+fn fmix32(x: u64) -> u64 {
+	var h = x&M32
+	h ^= h>>16
+	h = (h*0x85EBCA6B)&M32
+	h ^= h>>13
+	h = (h*0xC2B2AE35)&M32
+	h ^= h>>16
+	return h
+}
+
+fn node(id: u64, depth: int, n: int) -> Count {
+	let h = fmix32(id)
+	var w = h
+	for r in 0..100 {
+		w = fmix32(w+u64(r))
+	}
+	var nodes: long = 1
+	var total = long(w)
+	let kids = int(h%5)
+	if depth<n {
+		if depth<n-8 {
+			parallel for c in 0..kids {
+				let k = node((h+u64(c)+1)&M32, depth+1, n)
+				nodes += k.nodes
+				total += k.sum
+			}
+		} else {
+			for c in 0..kids {
+				let k = node((h+u64(c)+1)&M32, depth+1, n)
+				nodes += k.nodes
+				total += k.sum
+			}
+		}
+	}
+	return Count { nodes: nodes, sum: total }
+}
+
+fn main() {
+	let a = args()
+	var n = 22
+	if len(a)>0 {
+		n = int(a[0])
+	}
+	let c = node(1, 0, n)
+	print($"nodes {c.nodes} sum {c.sum}")
+}
