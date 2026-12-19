@@ -1,0 +1,49 @@
+#!/bin/bash
+# Programs of tests/rounds whose loops run for ever in real use (servers, frames): peak memory after N and after 4 N
+# rounds. The line `// rounds: N, flat` says that it stays the same; `// rounds: N, grows: why` is growth that is known
+# (spec/memory.md, "Limits"). Both are checked, so a repair has to change the line.
+# Usage: tests/rounds.sh [path to fledge] [name...]
+here=$(realpath "$(dirname "$0")")
+fledge=$(realpath "${1:-$here/../target/release/fledge}")
+shift
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP tests/rounds.sh: no peak memory on Windows"; exit 0 ;; esac
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+bad=0
+peak() {
+    python3 - "$@" <<'EOF'
+import http.client, json, os, subprocess, sys, time
+web = os.path.basename(sys.argv[1]) == "web" # a server, which writes its port to a file; here are its clients
+port = sys.argv[1] + ".port"
+p = subprocess.Popen(sys.argv[1:] + [port] * web, stdin=subprocess.PIPE if web else None, stdout=subprocess.DEVNULL)
+if web:
+    for _ in range(600):
+        if os.path.exists(port) and open(port).read().endswith("\n"): break
+        time.sleep(0.05)
+    c = http.client.HTTPConnection("127.0.0.1", int(open(port).read()))
+    os.remove(port)
+    for i in range(int(sys.argv[2])):
+        c.request("POST", "/", json.dumps({"id": i, "name": "0123456789" * 500, "tags": ["a", "b"]}))
+        r = c.getresponse()
+        if r.status != 200 or len(r.read()) < 5000: sys.exit("web: wrong answer")
+    c.close()
+    p.stdin.close()
+_, status, r = os.wait4(p.pid, 0)
+print(r.ru_maxrss // (1024 if sys.platform == "darwin" else 1) if status == 0 else "failed")
+EOF
+}
+for f in "$here"/rounds/*.fdg; do
+    n=$(basename "$f" .fdg)
+    [ $# = 0 ] || [[ " $* " == *" $n "* ]] || continue
+    want=$(sed -n 's|^// rounds: [0-9]*, \([a-z]*\).*|\1|p' "$f")
+    count=$(sed -n 's|^// rounds: \([0-9]*\),.*|\1|p' "$f")
+    "$fledge" build --release "$f" -o "$dir/$n" > "$dir/log" 2>&1 || { echo "FAIL build $n: $(cat "$dir/log")"; bad=1; continue; }
+    a=$(peak "$dir/$n" "$count") b=$(peak "$dir/$n" $((4 * count)))
+    if [ "$a" = failed ] || [ "$b" = failed ]; then echo "FAIL $n does not run"; bad=1; continue; fi
+    # KB; the allocator and the threads of a server vary by some MB
+    [ $((b - a)) -gt 10000 ] && is=grows || is=flat
+    echo "$n: $((a / 1024)) MB after $count rounds, $((b / 1024)) MB after $((4 * count)): $is"
+    [ "$is" = "$want" ] || { echo "FAIL $n: $is, but the program says $want"; bad=1; }
+done
+[ $bad = 0 ] && echo "rounds ok"
+exit $bad

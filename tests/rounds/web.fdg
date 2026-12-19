@@ -1,0 +1,47 @@
+// A server whose handler is a function value: JSON in and out, and sessions that all requests share.
+// The client is tests/rounds.sh: it sends 5 KB as JSON per round.
+// rounds: 1000, flat
+use http
+use json
+
+struct Item {
+	id: int
+	name: str
+	tags: [str]
+}
+
+struct Session {
+	hits: int
+	last: [str]
+}
+
+fn handle(r: http.Request, all: mutex[{str: Session}]) -> http.Response {
+	if let it = json.read(Item, r.body) {
+		let key = "session "+str(it.id%100)
+		push(it.tags, key)
+		lock all as m {
+			if !has(m, key) {
+				m[key] = Session { hits: 0, last: [] }
+			}
+			m[key].hits += 1
+			m[key].last = it.tags
+		}
+		return http.json(200, json.write(it))
+	} else e {
+		return http.text(400, e)
+	}
+}
+
+fn main() {
+	let n = int(args()[0])
+	let sessions: {str: Session} = {}
+	let all = mutex(sessions)
+	let s = http.start(0, r => handle(r, all))?
+	write_file(args()[1], str(s.port)+"\n")
+	// the clients say that they are done
+	let _ = read_input()
+	http.stop(s)
+	lock all as m {
+		assert len(m)==min(n, 100)
+	}
+}
