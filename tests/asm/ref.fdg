@@ -379,13 +379,13 @@ fn opaque(rgb: [u8]) -> [u8] {
 }
 
 // each sample of src times gain added to the samples of one frame of dst, from its frame `at` on
-fn mixed(dst: [f32], channels: int, src: [f32], at: int, gain: f32) -> [f32] {
+fn mixed(dst: [f32], channels: int, src: [f32], from: int, at: int, gain: f32) -> [f32] {
 	let out: [f32] = []
 	for v in dst { push(out, v) }
-	for f in 0..len(src) {
+	for f in 0..len(src)/from {
 		if at+f>=0&&(at+f)*channels<len(dst) {
 			for c in 0..channels {
-				let add: f32 = src[f]*gain
+				let add: f32 = src[f*from+min(c, from-1)]*gain
 				out[(at+f)*channels+c] = out[(at+f)*channels+c]+add
 			}
 		}

@@ -24,7 +24,7 @@ extern fn sh_crc32(level: int, c: long, p: [u8], n: int, pp: int) -> long
 extern fn sh_adler32(a: long, p: [u8], n: int, pp: int) -> long
 extern fn sh_png_filter(f: int, x: [u8], up: [u8], n: int, bpp: int, pp: int, out: [u8]) -> long
 extern fn sh_png_unfilter(f: int, x: [u8], up: [u8], w: int, bpp: int, pp: int, out: [u8]) -> long
-extern fn sh_mix(dst: [f32], frames: int, channels: int, src: [f32], n: int, at: int, gain: f32, pp: int, out: [f32]) -> long
+extern fn sh_mix(dst: [f32], frames: int, channels: int, src: [f32], n: int, from: int, at: int, gain: f32, pp: int, out: [f32]) -> long
 extern fn sh_stbw_filter(f: int, x: [u8], up: [u8], n: int, pp: int, out: [u8]) -> long
 extern fn sh_idct(level: int, d: [i16], stride: int, out: [u8]) -> int
 extern fn sh_ycbcr(level: int, y: [u8], cb: [u8], cr: [u8], n: int, pp: int, out: [u8]) -> long
@@ -472,30 +472,46 @@ fn test_unfilter(r: Rnd) {
 fn samples(r: Rnd, n: int) -> [f32] {
 	let out: [f32] = []
 	for _ in 0..n {
-		push(out, float(below(r, 2000001)-1000000)/1000000.0)
+		// now and then a number with a rule of its own: 0, -0, denormal, infinite
+		let special = below(r, 60)
+		if special==0 {
+			push(out, 0.0)
+		} else if special==1 {
+			push(out, -0.0)
+		} else if special==2 {
+			push(out, 1.0e-42)
+		} else if special==3 {
+			let big: f32 = float(below(r, 2)*2-1)*3.0e38
+			push(out, big*10.0)
+		} else {
+			push(out, float(below(r, 2000001)-1000000)/1000000.0)
+		}
 	}
 	return out
 }
 
-// one channel mixed into one and two, often past an end of dst
+// one to three channels mixed into one to three, often past an end of dst
 fn test_mix(r: Rnd, rounds: int) {
 	for _ in 0..rounds {
-		let channels = 1+below(r, 2)
+		let channels = 1+below(r, 3)
+		let from = 1+below(r, 3)
 		let frames = 1+below(r, 120)
 		let dst = samples(r, frames*channels)
-		let src = samples(r, 1+below(r, 120))
-		let at = below(r, frames+len(src)+4)-len(src)-2
+		let count = 1+below(r, 120)
+		let src = samples(r, count*from)
+		let at = below(r, frames+count+4)-count-2
 		let gain: f32 = float(below(r, 4001)-2000)/1000.0
-		let want = ref.mixed(dst, channels, src, at, gain)
+		let want = ref.mixed(dst, channels, src, from, at, gain)
 		let got: [f32] = array(frames*channels, 0.0)
 		// floats lie at a multiple of 4 bytes
 		let place = [0, 4, 8, 12, 16][below(r, 5)]
-		if sh_mix(dst, frames, channels, src, len(src), at, gain, place, got)!=0 {
+		if sh_mix(dst, frames, channels, src, count, from, at, gain, place, got)!=0 {
 			differ("audio mix", 0, place, [], "not here", "a result")
 		}
 		for i in 0..len(want) {
-			if sh_f32_bits(got[i])!=sh_f32_bits(want[i]) {
-				differ($"audio mix, sample {i} of {frames} frames of {channels}, {len(src)} samples from frame {at} on, gain {gain}", 0, place, [], str(got[i]), str(want[i]))
+			// any two NaNs are equal here: their bits differ between processors
+			if sh_f32_bits(got[i])!=sh_f32_bits(want[i])&&(got[i]==got[i]||want[i]==want[i]) {
+				differ($"audio mix, sample {i} of {frames} frames of {channels}, {count} frames of {from} from frame {at} on, gain {gain}", 0, place, [], str(got[i]), str(want[i]))
 			}
 		}
 	}

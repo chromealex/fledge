@@ -12,7 +12,7 @@ const RATE = 44100                                          // sounds made here 
 | `tone(freq, seconds, shape)` | shape "sine", "square", "saw" or "triangle", amplitude 1 |
 | `noise(seconds, seed)` | white noise, the same for a seed |
 | `silence(seconds)` | |
-| `mix(s, src, at, gain)` | adds src times gain into s from `at` seconds; mono fills all channels |
+| `mix(s, src, at, gain)` | adds src times gain into s from `at` seconds; mono fills all channels, of a stereo src a mono s takes the left one |
 | `gain(s, g)` | multiplies s by g |
 | `concat(a, b)` | new sound, a then b |
 | `frames(s)`, `seconds(s)` | length |
