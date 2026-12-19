@@ -1,12 +1,13 @@
-"""The /bench page of the website: two line charts (compilers, interpreters) with tabs for cpu, gpu, memory and
-tokens. Every number comes from bench/summary.json when the site is built. The SVG is made here, so the page also
+"""The /bench page of the website: two line charts (compilers, interpreters) with a tab for each metric (cpu, gpu,
+memory, tokens, compile). Every number comes from bench/summary.json when the site is built. The SVG is made here, so the page also
 works without JavaScript (all charts below each other, all lines shown, tables); tools/site/bench.js adds the tabs,
 switching lines on and off, and the tooltip."""
 import html
 import json
 import math
 
-TABS = [("cpu", "CPU", "Run time"), ("gpu", "GPU", "GPU time"), ("memory", "Memory", "Peak memory"), ("tokens", "Tokens", "Source size")]
+# Order and names of the tabs. There is a tab for each metric that bench/summary.json has, also for ones not named here.
+NAMES = {"cpu": ("CPU", "Run time"), "gpu": ("GPU", "GPU time"), "memory": ("Memory", "Peak memory"), "tokens": ("Tokens", "Source size"), "compile": ("Compile", "Compile time")}
 H, TOP, BOTTOM, AXIS, GAP, PAD = 330, 26, 110, 72, 28, 18  # plot height, space above, room for the test names, width of the y axis, space between suites and before the first test
 FIRST = 6  # languages switched on at first
 esc = html.escape
@@ -46,7 +47,7 @@ def chart(group, key, title, tests, link):
     gid = f'{group["id"]}-{key}'
     head = f'<h3 id="{gid}">{esc(group["name"])}</h3>'
     if not m:
-        why = group.get("no_gpu") if key == "gpu" else None
+        why = group.get(f"no_{key}")
         return f'<section class="chart">{head}<p class="note">{esc(why or "Not measured yet.")}</p></section>'
     ids, unit, series, base = m["tests"], m["unit"], m["series"], group["baseline"]
     langs = [(i, l) for i, l in enumerate(m.get("languages") or group["languages"]) if l["id"] in series]
@@ -111,9 +112,11 @@ def chart(group, key, title, tests, link):
 
 def page(summary, link, tables):
     """The body of the page; tables: address of the page with all tables."""
-    tabs = "".join(f'<a id="tab-{k}" href="#{k}" aria-controls="{k}">{t}</a>' for k, t, _ in TABS)
+    found = {k: m for g in summary["groups"] for k, m in g["metrics"].items()}
+    names = [(k, *NAMES.get(k, (k.capitalize(), found[k]["title"][0].upper() + found[k]["title"][1:]))) for k in [*(k for k in NAMES if k in found), *(k for k in found if k not in NAMES)]]
+    tabs = "".join(f'<a id="tab-{k}" href="#{k}" aria-controls="{k}">{t}</a>' for k, t, _ in names)
     out = []
-    for k, _, title in TABS:
+    for k, _, title in names:
         charts = "\n".join(chart(g, k, title, summary["tests"], link) for g in summary["groups"])
         out.append(f'<section class="panel" id="{k}"><h2 id="h-{k}">{title}</h2>\n{charts}\n</section>')
     left = "".join(f"<li><strong>{esc(x['what'])}:</strong> {esc(x['why'])}</li>" for x in summary.get("left_out", []))

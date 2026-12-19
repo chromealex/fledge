@@ -64,7 +64,7 @@ try {
 		const tip = await page.locator("#tokens .tip").first().textContent();
 		const plain = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
 		await plain.goto(at, { timeout: T });
-		const all = (await Promise.all(["cpu", "gpu", "memory", "tokens"].map(i => plain.locator(`#${i}`).isVisible()))).every(Boolean);
+		const all = (await Promise.all((await plain.locator(".panel").all()).map(x => x.isVisible()))).every(Boolean);
 		const ok = byLink === "memory" && byKey === "tokens #tokens" && !off && tip.includes("Fledge") && all;
 		console.log(JSON.stringify({ name: "bench", mode: "tabs", exit: ok ? 0 : 1, out: ok ? "" : JSON.stringify({ byLink, byKey, off, tip, all }), state: "done" }));
 		if (!ok) code = 1;
