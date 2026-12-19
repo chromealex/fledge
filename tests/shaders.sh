@@ -90,7 +90,8 @@ for f in "$here"/*.fdg; do
         python3 "$here/gpu.py" "$fledge" "$dir/metalrun" "$f" "$dir" || fail "gpu $n"
     fi
     # render samples also draw with WebGL2 in a headless Chromium, if there is one
-    if [ -n "$browser" ] && grep -q '^render' "$here/$n.gpu" 2>/dev/null; then
+    # (a sample that GLSL ES refuses is checked above to be refused)
+    if [ -n "$browser" ] && grep -q '^render' "$here/$n.gpu" 2>/dev/null && ! grep -q "^// not in GLSL ES: .*" "$f"; then
         python3 "$here/webgl.py" "$fledge" "$browser" "$f" "$dir" || fail "webgl $n"
     fi
 done
