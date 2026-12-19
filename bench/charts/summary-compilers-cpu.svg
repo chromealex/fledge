@@ -233,7 +233,13 @@
 <line x1="682" y1="308" x2="706" y2="308" stroke="#bf4338" stroke-width="1.5" stroke-dasharray="6 3"/><path d="M690.2 308.0H697.8M694.0 304.2V311.8" stroke="#bf4338" stroke-width="2.2" fill="none"/><text x="713" y="312" fill="#1f2328">Swift</text><text x="860" y="312" text-anchor="end"><tspan fill="#1f2328">2.03x</tspan> (17)</text>
 <line x1="682" y1="333" x2="706" y2="333" stroke="#b8558f" stroke-width="1.5" stroke-dasharray="6 3"/><path d="M691.0 330.0L697.0 336.0M691.0 336.0L697.0 330.0" stroke="#b8558f" stroke-width="2.2" fill="none"/><text x="713" y="337" fill="#1f2328">Kotlin</text><text x="860" y="337" text-anchor="end"><tspan fill="#1f2328">2.53x</tspan> (17)</text>
 <line x1="682" y1="358" x2="706" y2="358" stroke="#7a5cad" stroke-width="1.5" stroke-dasharray="6 3"/><circle cx="694.0" cy="358.0" r="3.8" fill="#ffffff" stroke="#7a5cad" stroke-width="1.6"/><text x="713" y="362" fill="#1f2328">C#</text><text x="860" y="362" text-anchor="end"><tspan fill="#1f2328">2.66x</tspan> (17)</text>
+<text x="546.9" y="283.8" text-anchor="middle" font-size="14" font-weight="700" fill="#1f2328">*</text>
+<text x="480.1" y="299.2" text-anchor="middle" font-size="14" font-weight="700" fill="#1f2328">*</text>
 <text x="647.3" y="68.6" text-anchor="middle" font-size="14" font-weight="700" fill="#1f2328">*</text>
+<text x="446.6" y="335.8" text-anchor="middle" font-size="14" font-weight="700" fill="#1f2328">*</text>
+<text x="513.5" y="283.9" text-anchor="middle" font-size="14" font-weight="700" fill="#1f2328">*</text>
+<text x="613.8" y="174.4" text-anchor="middle" font-size="14" font-weight="700" fill="#1f2328">*</text>
+<text x="580.4" y="276.4" text-anchor="middle" font-size="14" font-weight="700" fill="#1f2328">*</text>
 <text x="0" y="495" font-size="10">ten programs: Apple M3 Ultra, macOS 15.6, 18 December 2026, load 14-31, best of 5</text>
 <text x="0" y="508" font-size="10">parallel programs, 28 threads: Apple M3 Ultra, macOS 15.6, 2026-12-18, load 10-50, best of 3</text>
 </svg>

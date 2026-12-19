@@ -36,7 +36,7 @@ In Python, mandel.b takes 31 minutes, so it is not measured again with the other
 
 <!-- results -->
 
-**Measured under load** (other jobs ran on the machine; load average in the last table): to be re-measured on an idle machine.
+**Measured under load** (other jobs ran on the machine; load average in the last table): to be re-measured on an idle machine. Single runs can be wrong by 50 to 120 ms: [the clock of macOS](../../README.md#the-clock-of-macos).
 
 ### compiled: run time, seconds
 

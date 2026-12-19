@@ -91,7 +91,7 @@ Compiled table: official n (nbody 50,000,000, fannkuch-redux 12, spectral-norm 5
 16,000, fasta 25,000,000; k-nucleotide reads fasta 25,000,000, reverse-complement fasta 100,000,000, regex-redux fasta
 5,000,000; pidigits 10,000). Interpreters table: smaller sizes of the site, so that every interpreter ends in seconds.
 Wall time and peak resident memory of the whole process, best of 5. 🟢 best in row, 🔴 worst in row; values within 3%
-of each other count as a tie.
+of each other count as a tie. Single runs can be wrong by 50 to 120 ms: [the clock of macOS](../../README.md#the-clock-of-macos).
 
 <!-- results -->
 

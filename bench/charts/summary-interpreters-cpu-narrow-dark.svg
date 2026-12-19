@@ -217,7 +217,13 @@
 <line x1="193.0" y1="495" x2="217.0" y2="495" stroke="#e0858c" stroke-width="1.5"/><polygon points="205.0,499.2 209.2,491.6 200.8,491.6" fill="#e0858c" stroke="#0d1117" stroke-width="1"/><text x="224.0" y="499" fill="#f0f6fc">Ruby</text><text x="372" y="499" text-anchor="end"><tspan fill="#f0f6fc">15x</tspan> (11)</text>
 <line x1="193.0" y1="514" x2="217.0" y2="514" stroke="#8094dc" stroke-width="1.5"/><circle cx="205.0" cy="514.0" r="3.8" fill="#8094dc" stroke="#0d1117" stroke-width="1"/><text x="224.0" y="518" fill="#f0f6fc">Lua</text><text x="372" y="518" text-anchor="end"><tspan fill="#f0f6fc">16x</tspan> (11)</text>
 <line x1="193.0" y1="533" x2="217.0" y2="533" stroke="#d6bb4a" stroke-width="1.5"/><polygon points="205.0,528.8 209.2,536.4 200.8,536.4" fill="#d6bb4a" stroke="#0d1117" stroke-width="1"/><text x="224.0" y="537" fill="#f0f6fc">Python</text><text x="372" y="537" text-anchor="end"><tspan fill="#f0f6fc">18x</tspan> (18)</text>
+<text x="302.3" y="296.2" text-anchor="middle" font-size="14" font-weight="700" fill="#f0f6fc">*</text>
+<text x="285.1" y="297.6" text-anchor="middle" font-size="14" font-weight="700" fill="#f0f6fc">*</text>
 <text x="371.4" y="156.6" text-anchor="middle" font-size="14" font-weight="700" fill="#f0f6fc">*</text>
+<text x="336.8" y="275.4" text-anchor="middle" font-size="14" font-weight="700" fill="#f0f6fc">*</text>
+<text x="319.6" y="282.2" text-anchor="middle" font-size="14" font-weight="700" fill="#f0f6fc">*</text>
+<text x="354.1" y="183.1" text-anchor="middle" font-size="14" font-weight="700" fill="#f0f6fc">*</text>
+<text x="267.8" y="303.7" text-anchor="middle" font-size="14" font-weight="700" fill="#f0f6fc">*</text>
 <text x="0" y="601" font-size="10">ten programs and hello: M3 Ultra, 18 December 2026, load 8-11, median of 5</text>
 <text x="0" y="614" font-size="10">parallel: M3 Ultra, 2026-12-18, load 13-38, best of 3</text>
 </svg>

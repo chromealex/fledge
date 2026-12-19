@@ -84,9 +84,17 @@ WHAT = {
 }
 PROGRAMS = ["fib", "sieve", "matmul", "nbody", "collatz", "words", "trees", "sort", "text", "pipeline"]
 PARALLEL = ["psum", "pmap", "pipe", "ptree", "psort", "wcount", "utree"]
-# tests whose numbers of Fledge are older than a change that matters to them: (date of the change, the note under the
-# charts), which goes away once the test is measured after that date
-OLD = {"pipe": ("2026-12-19 13:00", "* pipe was measured before the latest changes to channels; it is being measured again.")}
+# Fledge's numbers of the parallel programs are stale while they are older than this change; the mark and the notes under
+# the charts go away once all are measured after that date
+CHANGED = "2026-12-19 13:00"
+OLD = "* Fledge was measured before the latest changes to channels and parallel loops; these programs are being measured again."
+STALE = ("Fledge's numbers of all {n} parallel programs are stale: they were measured on 18 December, before changes to channels and "
+         "parallel loops{pipe}, and are being measured again.")
+PIPE = " (pipe took about 4.2 to 4.7 s on 19 December on a busy Mac, which is not a value for the table)"
+# notes under the charts of the website (bench/summary.json) until the final run; README.md says the same above its charts
+PRELIMINARY = "Preliminary: measured while other programs were running; everything is measured again before 1.0."
+CLOCK = ("The ten programs: a single run can be wrong by 50 to 120 ms, because macOS corrected the time during the measurements and "
+         "the timer followed it. The final run uses another clock.")
 # the languages of bench/compile.py
 COMPILE = ["fledge", "c", "cpp", "rust", "zig", "go", "swift", "csharp", "java", "kotlin", "zig-fast", "csharp-aot"]
 # bench/parallel builds its Zig programs with ReleaseFast
@@ -138,7 +146,7 @@ def metric(langs, values, tests, unit, title, axis, source, notes=()):
     series = {l[0]: [values[l[0]].get(t) for t in tests] for l in langs if any(values[l[0]].get(t) is not None for t in tests)}
     avg = {k: average(s, series["fledge"]) for k, s in series.items()}
     return {"title": title, "axis": axis, "unit": unit, "scale": "log", "better": "lower", "tests": tests,
-            "series": series, "average": avg, "notes": list(notes), "source": source}
+            "series": series, "average": avg, "notes": [*([] if unit == "tokens" or final() else [PRELIMINARY]), *notes], "source": source}
 
 
 def programs_group(id, name, table, langs, suites, first):
@@ -172,13 +180,15 @@ def programs_group(id, name, table, langs, suites, first):
     tests = order[0] + order[1]
     start = "Time from start to end of the process" + ("." if table == "compiled" else ", with checking and compiling.")
     src = ["bench/programs.json", "bench/parallel/results"]
-    old = " ".join(note for t, (date, note) in OLD.items() if t in par and par[t]["meta"][table]["date"] < date)
-    return {"id": id, "name": name, "baseline": "fledge", **({"old": old} if old else {}),
+    old = [t for t in par if par[t]["meta"][table]["date"] < CHANGED]
+    stale = lambda pipe="": [STALE.format(n=len(old), pipe=pipe)] if old else []
+    clock = [] if final() else [CLOCK]
+    return {"id": id, "name": name, "baseline": "fledge", **({"old": OLD, "old_tests": old} if old else {}),
             "languages": [{"id": l[0], "name": l[1], "mode": l[4], "usual": l[5]} for l in langs],
             "suites": suites, "metrics": {
-                "cpu": metric(langs, cpu, tests, "s", "run time", "time from start to end" if table == "compiled" else "time from start to end, compiling included", src, [start]),
+                "cpu": metric(langs, cpu, tests, "s", "run time", "time from start to end" if table == "compiled" else "time from start to end, compiling included", src, [*stale(PIPE if table == "compiled" else ""), *clock, start]),
                 "memory": metric(langs, mem, tests, "MB", "peak memory", "most memory in use at one time", src,
-                                 [] if table == "compiled" else ["Python and PHP start processes for the parallel programs, which were not measured together, so they have no points there."]),
+                                 stale() if table == "compiled" else [*stale(), "Python and PHP start processes for the parallel programs, which were not measured together, so they have no points there."]),
                 "tokens": metric(langs, tok, tests, "tokens", "size of the source", "tokens (o200k_base) without comments", ["bench/tokens.json"],
                                  ["Without comments and blank lines."]),
             }}, {t: {"name": t, "what": WHAT[t], "source": f"bench/parallel/fledge/{t}.fdg" if t in par else f"bench/{t}/{t}.fdg"} for t in tests}
@@ -522,7 +532,7 @@ def chart(group, m, theme, narrow):
                  + f'<text x="{x + 31}" y="{y}" fill="{T["ink"]}"{" font-weight=" + chr(34) + "700" + chr(34) if main else ""}>{html.escape(l["name"])}</text>'
                  + f'<text x="{end:.0f}" y="{y}" text-anchor="end"><tspan fill="{T["ink"]}"{" font-weight=" + chr(34) + "700" + chr(34) if main else ""}>{ratio(a, main)}</tspan> ({a["tests"]})</text>')
     if group.get("old") and m["unit"] == "s":  # the mark that the note under the chart explains
-        for t in OLD:
+        for t in group["old_tests"]:
             v = m["series"]["fledge"][tests.index(t)]
             o.append(f'<text x="{X[t]:.1f}" y="{Y(v) - 8:.1f}" text-anchor="middle" font-size="14" font-weight="700" fill="{T["ink"]}">*</text>')
     y = H - 13 * len(suites) + 5
@@ -716,7 +726,7 @@ def picture(g, name, m):
 
 def under(m, notes, old=None):
     """the text under a chart"""
-    text = " ".join([*(m["notes"] if notes else []), *([m["same_tests"]] if m.get("same_tests") else []), *([old.replace("*", "\\*")] if old else [])])
+    text = " ".join([*(n for n in (m["notes"] if notes else []) if n != PRELIMINARY), *([m["same_tests"]] if m.get("same_tests") else []), *([old.replace("*", "\\*")] if old else [])])
     return f"\n{text}\n" if text else ""
 
 
@@ -828,7 +838,7 @@ def when():
     d = final()
     if d:
         return f"Measured on {d['date']} at commit {d['commit']} on a quiet {d['machine']}."
-    return "**All numbers here are preliminary.** They were measured on 18 December 2026 on an Apple M3 Ultra while other programs were running, and will be measured again before 1.0."
+    return "**All numbers here are preliminary.** They were measured on 18 December 2026 on an Apple M3 Ultra while other programs were running; single runs can be wrong by about 0.1 s ([why](bench/README.md#the-clock-of-macos)), which reaches the averages too. All will be measured again before 1.0."
 
 
 def main_readme(data):
