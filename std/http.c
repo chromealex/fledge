@@ -73,6 +73,9 @@ static __attribute__((unused)) ssize_t nc_recv(int fd, void *p, size_t n) {
     if (k < 0) nc_errno();
     return k;
 }
+typedef int nc_quiet; // Windows has no SIGPIPE
+static __attribute__((unused)) void nc_quiet_on(nc_quiet *q) { *q = 0; }
+static __attribute__((unused)) void nc_quiet_off(nc_quiet *q) { (void)q; }
 static __attribute__((unused)) ssize_t nc_send(int fd, const void *p, size_t n) {
     int k = send((SOCKET)(intptr_t)fd, (const char *)p, n > INT_MAX ? INT_MAX : (int)n, 0);
     if (k < 0) nc_errno();
@@ -158,6 +161,29 @@ static __attribute__((unused)) ssize_t nc_send(int fd, const void *p, size_t n) 
     return send(fd, p, n, 0);
 #endif
 }
+// Around calls of libraries that may write to a connection: when the other side has closed it, the write fails, and
+// SIGPIPE does not end the program. Only for this thread: the setting of the process belongs to the program or its host.
+typedef struct { int on; sigset_t old; } nc_quiet;
+#ifdef __APPLE__ // the sockets have SO_NOSIGPIPE, those of libcurl too
+static __attribute__((unused)) void nc_quiet_on(nc_quiet *q) { q->on = 0; }
+static __attribute__((unused)) void nc_quiet_off(nc_quiet *q) { (void)q; }
+#else
+static __attribute__((unused)) void nc_quiet_on(nc_quiet *q) {
+    sigset_t s;
+    sigemptyset(&s); sigaddset(&s, SIGPIPE);
+    q->on = pthread_sigmask(SIG_BLOCK, &s, &q->old) == 0 && !sigismember(&q->old, SIGPIPE);
+}
+static __attribute__((unused)) void nc_quiet_off(nc_quiet *q) {
+    if (!q->on) return;
+    int e = errno;
+    sigset_t s;
+    sigemptyset(&s); sigaddset(&s, SIGPIPE);
+    struct timespec now = { 0, 0 };
+    while (sigtimedwait(&s, 0, &now) < 0 && errno == EINTR) {} // takes away the one that came meanwhile
+    pthread_sigmask(SIG_SETMASK, &q->old, 0);
+    errno = e;
+}
+#endif
 static __attribute__((unused)) void nc_timeout(int fd, int opt, int ms) { struct timeval t = { ms / 1000, (ms % 1000) * 1000 }; setsockopt(fd, SOL_SOCKET, opt, &t, sizeof t); }
 static __attribute__((unused)) const char *nc_error(void) { return strerror(errno); }
 static __attribute__((unused)) int nc_wake_open(int w[2]) { return pipe(w) == 0; }
@@ -549,7 +575,10 @@ void *fdg_http_send(void *r) {
     c.easy = h_easy;
     c.llm = llm;
     if (!h_prepare(&c, r, 0)) { h_call_free(&c); return h_failed(c.err); }
+    nc_quiet q;
+    nc_quiet_on(&q);
     int res = curl.perform(h_easy);
+    nc_quiet_off(&q);
     h_check_denied(&c);
     void *out;
     if (res != 0) {
@@ -578,8 +607,18 @@ void *fdg_http_send(void *r) {
 #define H_STREAMS 256
 static struct { h_call *c; int64_t life; int users; } h_streams[H_STREAMS];
 static pthread_mutex_t h_streams_lock = PTHREAD_MUTEX_INITIALIZER;
+static void h_multi_end(h_call *c) { // it may still write: the goodbye of TLS
+    nc_quiet q;
+    nc_quiet_on(&q);
+    curl.multi_remove(c->multi, c->easy);
+    curl.cleanup(c->easy);
+    curl.multi_cleanup(c->multi);
+    nc_quiet_off(&q);
+}
 // Runs the transfer until there is body data, or it ended. 0 when it ended.
 static int h_pump(h_call *c) {
+    nc_quiet q;
+    nc_quiet_on(&q);
     if (c->paused && c->data.n == 0) { c->paused = 0; curl.pause(c->easy, 0); } // CURLPAUSE_CONT
     while (!c->done && c->data.n == 0 && !__atomic_load_n(&c->closed, __ATOMIC_RELAXED)) {
         int running = 0, left;
@@ -590,6 +629,7 @@ static int h_pump(h_call *c) {
         if (!running) c->done = 1;
         if (!c->done && c->data.n == 0) curl.multi_poll(c->multi, 0, 0, 1000, 0);
     }
+    nc_quiet_off(&q);
     return c->data.n > 0;
 }
 // struct _Opened { _id: long, status: int, headers: {str: str}, error: str }: _id 0, headers 8, error 16, status 24
@@ -622,9 +662,7 @@ static void h_stream_put(int64_t id) {
     else h_streams[i].c = 0;
     pthread_mutex_unlock(&h_streams_lock);
     if (!c) return;
-    curl.multi_remove(c->multi, c->easy);
-    curl.cleanup(c->easy);
-    curl.multi_cleanup(c->multi);
+    h_multi_end(c);
     pthread_mutex_destroy(&c->lock);
     h_call_free(c);
     free(c);
@@ -658,7 +696,7 @@ void *fdg_http_open(void *r) {
     for (int64_t i = 1; i < H_STREAMS && !id; i++) if (!h_streams[i].c) { h_streams[i].c = c; id = ++h_streams[i].life * H_STREAMS + i; }
     pthread_mutex_unlock(&h_streams_lock);
     if (!id) {
-        curl.multi_remove(c->multi, c->easy); curl.cleanup(c->easy); curl.multi_cleanup(c->multi); h_call_free(c); free(c);
+        h_multi_end(c); h_call_free(c); free(c);
         return h_stream_struct(0, 0, 0, "too many open streams: close them with http.close");
     }
     h_pump(c);
@@ -797,7 +835,10 @@ const char *fdg_http_mail_send(const char *server, const char *user, const char 
     curl.setopt(e, C_UPLOAD, 1L);
     curl.setopt(e, C_INFILESIZE_LARGE, (int64_t)src.n);
     curl.setopt(e, C_TIMEOUT_MS, (long)(timeout_ms > 0 ? timeout_ms : 30000));
+    nc_quiet q;
+    nc_quiet_on(&q);
     int res = curl.perform(e);
+    nc_quiet_off(&q);
     snprintf(err, sizeof err, "%s", res == 0 ? "" : eb[0] ? eb : curl.strerror(res));
     curl.slist_free_all(rcpt);
     free(m.p);
@@ -891,11 +932,6 @@ static void h_tls_open(void) {
     T_SYM(c, verify_string, "X509_verify_cert_error_string") T_SYM(c, err_get, "ERR_get_error") T_SYM(c, err_string, "ERR_error_string_n")
     T_SYM(c, err_clear, "ERR_clear_error")
 #undef T_SYM
-#if !defined(__APPLE__) && !defined(_WIN32)
-    // OpenSSL writes with write(), which raises SIGPIPE on a closed connection (macOS uses SO_NOSIGPIPE instead)
-    struct sigaction sa;
-    if (sigaction(SIGPIPE, 0, &sa) == 0 && sa.sa_handler == SIG_DFL) signal(SIGPIPE, SIG_IGN);
-#endif
 }
 // "" when OpenSSL is there, else why not
 const char *h_tls_error(void) {
@@ -973,8 +1009,21 @@ static int h_tls_result(SSL *s, int k) {
     if (e == TLS_ZERO_RETURN) return 0;
     return -1;
 }
-int h_tls_read(void *s, void *p, size_t n) { return h_tls_result(s, tls.read(s, p, n > (1u << 30) ? 1 << 30 : (int)n)); }
-int h_tls_write(void *s, const void *p, size_t n) { return h_tls_result(s, tls.write(s, p, n > (1u << 30) ? 1 << 30 : (int)n)); }
+// OpenSSL writes with write(), also while it reads (handshake, new keys)
+int h_tls_read(void *s, void *p, size_t n) {
+    nc_quiet q;
+    nc_quiet_on(&q);
+    int k = h_tls_result(s, tls.read(s, p, n > (1u << 30) ? 1 << 30 : (int)n));
+    nc_quiet_off(&q);
+    return k;
+}
+int h_tls_write(void *s, const void *p, size_t n) {
+    nc_quiet q;
+    nc_quiet_on(&q);
+    int k = h_tls_result(s, tls.write(s, p, n > (1u << 30) ? 1 << 30 : (int)n));
+    nc_quiet_off(&q);
+    return k;
+}
 // why the handshake of a client failed: the check of the certificate, or else OpenSSL's error
 void h_tls_failed(void *s, char *err, size_t n) {
     long v = tls.verify_result(s);
@@ -984,9 +1033,12 @@ void h_tls_failed(void *s, char *err, size_t n) {
 // a close_notify when `polite`, then frees it (the socket stays open)
 void h_tls_free(void *s, int polite) {
     if (!s) return;
+    nc_quiet q;
+    nc_quiet_on(&q);
     if (polite) tls.shutdown(s);
     tls.free_(s);
     tls.err_clear();
+    nc_quiet_off(&q);
 }
 
 // ================================ server ================================

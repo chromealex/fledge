@@ -25,6 +25,7 @@ struct Output {
 - A `command` without `/` is looked for in `PATH`. The arguments go to it as they are, without a shell: no quoting needed.
 - `run` fails only when the program cannot start: `process: cannot run gti: No such file or directory`.
   A program that fails by itself gives its `code` and `err`; check them.
+- It starts with the signals of a program that a shell starts: none is blocked, SIGPIPE has its default effect.
 - Output is text: it ends at the first zero byte, if any.
 
 ```
