@@ -544,7 +544,9 @@ impl Files {
 
     /// One line at the top of a file. `next` is the start of the line that follows.
     fn use_line(&self, line: &str, sp: Span, next: usize, h: &mut Head) {
-        if let Some((p, n)) = plain_use(line) {
+        // the made file of json and reflect names files of packages by their path, `use @geom/shapes as _f1`; nobody else can
+        let made = || line.strip_prefix("use @").filter(|_| h.std).and_then(|r| r.split_once(" as ")).map(|(p, n)| (&line[4..5 + p.len()], Some(n)));
+        if let Some((p, n)) = plain_use(line).or_else(made) {
             let name = n.unwrap_or(last(p));
             if !is_name(name) {
                 let d = Diag::new("FDG0002", sp, format!("`{name}` cannot be a name here; give another one: use {p} as NAME"));
