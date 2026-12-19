@@ -326,13 +326,13 @@ static inline uint32_t *fdg_png_slot(uint32_t *tab, int hbits, const uint8_t *p,
 // The best match at d[i], its length (0: none) and distance; remembers the place.
 static inline size_t fdg_png_find(const uint8_t *d, size_t i, size_t n, size_t row, size_t back, uint32_t pos, uint32_t *tab, int hbits, int step, uint32_t *dist) {
     uint32_t *slot = fdg_png_slot(tab, hbits, d + i, step), at = pos + (uint32_t)i, v = fdg_png_r32(d + i);
-    uint32_t far[4] = { at - slot[0], at - slot[1], (uint32_t)row, 1 };
+    uint32_t dists[4] = { at - slot[0], at - slot[1], (uint32_t)row, 1 };
     slot[1] = slot[0];
     slot[0] = at;
     int best = 7;
     size_t len = 0;
     for (int c = 0; c < (step == 1 ? 4 : 3) && len < 64; c++) {
-        uint32_t f = far[c];
+        uint32_t f = dists[c];
         if (f - 1 >= FDG_PNG_WINDOW || f > back + i || fdg_png_r32(d + i - f) != v) continue;
         size_t k = 4 + fdg_png_same(d + i + 4, d + i + 4 - f, n - i - 4);
         int s = fdg_png_score(k, f);
