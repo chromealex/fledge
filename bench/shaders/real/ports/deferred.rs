@@ -44,7 +44,7 @@ pub fn deferred(
         return;
     }
     // no ambient light
-    let mut color = Vec3::ZERO;
+    let mut color = albedo.xyz() * 0.0;
     for i in 0..6 {
         let light = &lights[i];
         let to_light = light.position.xyz() - frag_pos;

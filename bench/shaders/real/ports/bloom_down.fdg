@@ -51,6 +51,6 @@ fn sample_13_tap(t: texture2d, s: sampler, uv: vec2) -> vec3 {
 fn bloom_down(@location(0) uv: vec2, input: texture2d, s: sampler, u: Bloom) -> vec4 {
 	let sample_uv = u.viewport.xy+uv*u.viewport.zw
 	// above 0 against black boxes, below the largest float against NaN
-	let c = clamp(sample_13_tap(input, s, sample_uv), vec3(0.0001), vec3(3.4028235e37))
+	let c = clamp(sample_13_tap(input, s, sample_uv), 0.0001, 3.4028235e37)
 	return vec4(soft_threshold(u, c), 1.0)
 }

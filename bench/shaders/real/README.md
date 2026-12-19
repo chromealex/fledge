@@ -46,6 +46,7 @@ The ports are in `ports/`. All of the render ports use the same Fledge vertex sh
 ```
 cd bench/shaders && npm install --no-save gpt-tokenizer && python3 real/bench.py 3
 python3 real/bench.py --test     # every version once at a small size, outputs compared (part of tests/shaders.sh)
+python3 real/native.py           # the machine code of each port and its original, compared (nothing is timed)
 ```
 
 ## Method
@@ -72,16 +73,24 @@ The versions compared:
   SPIR-V, then the same SPIRV-Cross call to MSL. Slices are bounds-checked, as in Rust; SPIRV-Cross reads their
   lengths from a buffer of buffer sizes, which the host fills.
 
-The Slang and Rust ports follow the Fledge port (same algorithm, same resources in the same order), written as a
-person would write them in each language. Versions and install: [bench/shaders](../README.md).
+Whose text each column is: `original` and `hlsl` are the projects' own sources (`upstream/`, or `orig/` where one
+file had to be assembled from several or fed from a G-buffer; each says what was changed), and they are not
+shortened. The Fledge, Slang and Rust ports are ours, and all three follow one rule: the original's steps in the
+original's order, without casts and constructors that the language does not need, and with its own `saturate`,
+vector casts and scalar arguments where it has them. No expression is regrouped to save tokens. The originals
+carry their projects' style and macros, so a token count against them compares texts, not only languages.
+The three ports take the same resources in the same order. Versions and install: [bench/shaders](../README.md).
 
 Every version is checked against `original`: relative 1e-4 for the compute shaders and FidelityFX, 1e-3 for the
 lighting passes, with at most 0.1-0.2% of the values allowed to differ (fast math), and exactly for `scan`.
-`taa` is compared in the tonemapped space it works in (color / (1 + brightest channel)): its last step magnifies
-rounding about a thousand times in very bright pixels, and there, at 4K, 0.116% of the raw values of the Slang
-(through SPIR-V) and rust-gpu versions differ by more than 1e-3, up to 2-3%. GPU
-time comes from Metal's GPU timestamps around a command buffer that holds one dispatch or draw. Each run takes the
+The tolerance is |a - b| <= tol * max(1, |original|): absolute for small values, relative for large ones, the
+same for every column, Fledge included. The largest absolute and relative error of each version is in the table
+after the GPU times. A version that breaks the tolerance is marked † there, and its time is not ranked.
+Two cells break it: `taa` at 4K in Slang through SPIR-V and in rust-gpu, where 0.116% of the values are beyond
+1e-3 and 0.1% may be. Its last step, color / (1 - brightest channel), magnifies rounding about a thousand times in
+very bright pixels. GPU time comes from Metal's GPU timestamps around a command buffer that holds one dispatch or draw. Each run takes the
 median of 30 such buffers, and the table reports the best of the runs, because other agents load the CPU.
+The versions take turns: each round runs every version once, in an order that rotates and reverses.
 
 Compile time is the best of 10 wall-clock calls: `fledge shader` to MSL or to SPIR-V, `glslangValidator` (GLSL or
 HLSL to SPIR-V), `naga` (WGSL to SPIR-V), `slangc` (one call per target) and, for rust-gpu, the builder process
@@ -97,37 +106,53 @@ Hand-written MSL does not exist upstream for any of these shaders. No HLSL colum
 - `cloth`: through glslang and SPIRV-Cross, its two buffers alias one binding and its push constant is lost.
 - `shadow`, `gltf_pbr` and the Bevy shaders: the projects have no HLSL version.
 
+## The same math
+
+A port must compute what its original computes, step by step. On 2026-12-19 all 14 ports were compared with their
+originals line by line, and 10 were corrected, in both directions:
+
+- Work the original does and the port had saved: `cloth` and `nbody` store, read back and store again; `gltf_pbr`
+  computes the light's intensity twice; `shadow` normalizes the light's direction twice; `scan` reads before it
+  selects and has separate loops for full and partial blocks; `ssao` multiplies by 0 or 1 instead of branching.
+- Work the port had added or ordered differently: `easu` adds the two edge lengths one after the other; `bloom_up`
+  and `taa` convert and divide whole vectors; `deferred` starts from the ambient term.
+
+`native.py` checks it without a clock: it compiles both versions to the machine code of this GPU (applegpu_g15d)
+and compares the code. Bytes of code:
+
+| Shader | Fledge | Original | Why they differ |
+|---|---|---|---|
+| nbody | 946 | 946 | the same code, byte for byte |
+| rcas | 3106 | 3106 | same size, not the same bytes |
+| ssao | 1812 | 1812 | same size, not the same bytes |
+| easu | 11372 | 11370 | 2 bytes, not traced |
+| shadow | 1458 | 1460 | 2 bytes, not traced |
+| tonemap | 1528 | 1530 | 2 bytes, not traced |
+| bloom_down | 988 | 984 | 4 bytes, not traced |
+| cloth | 3072 | 3076 | 4 bytes, not traced |
+| cas | 1936 | 1944 | 8 bytes, not traced |
+| bloom_up | 794 | 806 | 12 bytes, not traced |
+| taa | 🟢 **2944** | 🔴 3064 | 84 bytes are the NaN-ordered `!=` that naga and SPIRV-Cross write; about 34 are `any` against `\ | \ | ` |
+| scan | 🟢 **2268** | 🔴 2724 | 440 bytes are naga's loop counters and zeroed workgroup memory |
+| deferred | 🟢 **1490** | 🔴 2034 | the lights are in a uniform block; as a storage buffer, like the port's, the original is 1498 |
+| gltf_pbr | 🟢 **2314** | 🔴 5160 | the same: 2312 with the lights in a storage buffer |
+
+So `deferred`, `gltf_pbr` and `scan` do not compare the languages alone: the buffer kind that Fledge requires for
+arrays, and what naga adds for safety, change the code that runs. Two more differences come from Fledge itself:
+`sample` always reads mip level 0 (the code size stays the same; the textures have one level except the cubes), and
+a fragment shader returns a vec4, where `ssao` writes one float.
+
+The Fledge ports were then written without needless casts; the machine code of all 14 stayed the same, byte for
+byte. The Slang and Rust ports got the same corrections.
+
 ## What the numbers say
 
-The tables below hold measured rows only: the timings of `nbody` and `cloth` are still missing. "not measured"
-marks single cells that were left out: `taa` at 4K in Slang and rust-gpu, and the Slang and
-rust-gpu compile times of 7 render shaders. The timings were taken before two changes, inlined MSL helpers in
-Fledge and constant texel offsets in the Fledge and Slang ports of `bloom_down`; the whole table will be measured
-again. Tokens and lines are of the current sources.
+The ports were corrected on 2026-12-19 to take exactly their original's steps, and then written without needless
+casts in all three languages. GPU and compile times of the earlier ports are not shown; the current ones are to be
+measured. Errors, tokens and lines are of the current sources.
 
-- GPU time: in most rows all versions tie, within 3% or within the noise between runs. Fledge gives Metal the
-  code a person would write, and the originals reach Metal through SPIRV-Cross, which also writes plain MSL.
-  The rows that differ:
-  - `easu` loses: it takes 23% longer than the original at 4K (0.744 against 0.605 ms) and 25% longer at 1080p. The cause is
-    not known. Metal kept `easu_filter` as four real calls, so the emitter now inlines every helper, but the gap
-    stayed in a run after that. The optimized LLVM IR of both versions has the same number of texture gathers, multiplies,
-    divisions and selects, and the SPIR-V route of the port is just as slow.
-  - `bloom_down` and `bloom_up` tie. Their 1080p passes take 0.08 to 0.18 ms and jump between two speeds from run
-    to run. `bloom_up` was 25% slower than the original in one run and 22% faster in the next, with the same
-    port. Five more runs of each in the same session gave 0.143 for both, and 0.077 for both in `bloom_down`. So the 🟢 and 🔴
-    in these rows are noise, not wins or losses. Letting the GPU pick the mip level, as the originals do, made no difference.
-- Slang and rust-gpu: Slang's own MSL is the fastest version of `easu`, 22% faster than the original at 4K and
-  37% faster than Fledge; it is 6% slower than the original in `gltf_pbr` at 4K.
-  Through SPIR-V, Slang is close to the others. rust-gpu is 9% slower than the original in `ssao` at 4K (cause not
-  checked), 4% in `gltf_pbr` and 20% in `easu`, and ties in most other 4K rows.
-  Both compile far slower: slangc 120 to 200 ms, rust-gpu 0.5 to 0.6 s (cargo and rustc for one crate).
-- Compile time: `fledge shader` takes 13 to 23 ms, against 70 to 120 ms for glslang. The WGSL originals compile
-  in about the same time as the Fledge ports, because naga parses WGSL about as fast as Fledge parses and
-  checks its own source.
-- Source size: each Fledge port needs fewer tokens than its original, from 8% fewer (`nbody`) to 87% fewer
-  (`cas`). The biggest savings come from the FidelityFX headers, which spell every type and operation as a macro
-  (`AF3`, `ASU1`, `AMax3F3`), and from glTF's chain of `#include`s. The Slang ports need fewer tokens than the
-  Fledge ports in 9 of 14 shaders, by up to 10% (`bloom_down`). rust-gpu needs more than Fledge except in `easu`.
+Source size: the Fledge port has fewer tokens than the Slang port in 8 of 14 shaders and more in 6; the largest
+gaps are 9% more (`bloom_down`) and 10% fewer (`bloom_up`). It has fewer than the Rust port in all 14, by 1% (`easu`) to 42% (`ssao`).
 
 ## What Fledge lacked, and what was added
 
@@ -138,8 +163,7 @@ To port these shaders, the compiler gained: workgroup arrays (`@workgroup(n)`), 
 tests in `tests/shaders`. Three fixes in code generation:
 
 - MSL helper functions are `always_inline`, as SPIRV-Cross emits them. Before this, Metal kept a large helper
-  that is called several times (`easu_filter`) as real calls. It did not make `easu` measurably faster.
-
+  that is called several times (`easu_filter`) as real calls.
 - naga no longer adds a loop counter to every loop, a bounds check to every access, or zeroing of workgroup
   memory. For `nbody` this took the SPIR-V route from 7.3 ms to 5.1 ms.
 - MSL `pow` is emitted as `powr`, which, like WGSL's `pow`, is undefined for a negative base. `pow` cost
@@ -149,7 +173,7 @@ Still missing (the ports work around them; listed in QUEUE.md):
 
 - arrays in a uniform buffer: `deferred` reads its lights from a storage buffer instead.
 - depth textures: `taa` reads its depth from a float texture.
-- `?:`, and `any` or `!=` on vectors.
+- `any` and `!=` on vectors.
 - push constants: the Vulkan originals' push constants become a uniform buffer.
 - a helper function cannot take an `image2d`. This is a WGSL limit, and it is now reported as FDG0013.
 
@@ -157,100 +181,91 @@ Still missing (the ports work around them; listed in QUEUE.md):
 
 <!-- results -->
 
-Measured on Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19; GPU time: best of 3 runs of the median of 30 dispatches or draws; compile time: best of 10.
+Measured on Apple M3 Ultra, macOS 15.6, 2026-12-19, load 33; GPU time: best of 3 runs of the median of 30 dispatches or draws; compile time: best of 10.
 
 ### GPU time, ms
 
-<!-- chart: real-shaders-gpu-time unit=" ms" title="GPU time, ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19" -->
-![GPU time, ms](../../charts/real-shaders-gpu-time.svg)
+Not measured yet for the current ports.
 
-| | fledge | fledge via SPIR-V | original | hlsl | slang | slang via SPIR-V | rust-gpu |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| deferred 1080p | 🟢 **0.167** | 🔴 0.186 | 🟢 **0.169** | 0.175 | 🟢 **0.165** | 0.172 | 🟢 **0.169** |
-| deferred 4K | 0.622 | 0.615 | 0.621 | 0.622 | 0.627 | 0.623 | 0.626 |
-| ssao 1080p | 🟢 **1.12** | 🟢 **1.13** | 🟢 **1.11** | – | 🟢 **1.13** | 🟢 **1.12** | 🔴 1.36 |
-| ssao 4K | 🟢 **6.1** | 🟢 **6.09** | 🟢 **6.11** | – | 🟢 **6.1** | 🟢 **6.09** | 🔴 6.67 |
-| shadow 1080p | 🔴 0.265 | 🟢 **0.258** | 🔴 0.263 | – | 🟢 **0.255** | 🟢 **0.259** | 🟢 **0.26** |
-| shadow 4K | 🔴 0.802 | 🟢 **0.794** | 🟢 **0.796** | – | 🟢 **0.783** | 🟢 **0.775** | 🔴 0.803 |
-| gltf_pbr 1080p | 🟢 **0.238** | 🟢 **0.237** | 0.245 | – | 🔴 0.265 | 0.245 | 🔴 0.266 |
-| gltf_pbr 4K | 🟢 **0.815** | 🟢 **0.807** | 🟢 **0.808** | – | 🔴 0.858 | 🟢 **0.816** | 🔴 0.842 |
-| cas 1080p | 0.099 | 0.099 | 0.089 | 0.089 | 🔴 0.106 | 0.099 | 🟢 **0.075** |
-| cas 4K | 🟢 **0.373** | 🟢 **0.373** | 🟢 **0.371** | 🟢 **0.373** | 🔴 0.381 | 🟢 **0.372** | 🟢 **0.365** |
-| easu 1080p | 0.269 | 🔴 0.279 | 0.216 | – | 🟢 **0.128** | 0.259 | 🔴 0.275 |
-| easu 4K | 🔴 0.744 | 🔴 0.754 | 0.605 | – | 🟢 **0.471** | 0.719 | 0.728 |
-| rcas 1080p | 🟢 **0.1** | 🟢 **0.1** | 🟢 **0.099** | – | 🔴 0.103 | 🟢 **0.098** | 🟢 **0.098** |
-| rcas 4K | 🟢 **0.368** | 🟢 **0.368** | 🟢 **0.365** | – | 🔴 0.378 | 🟢 **0.368** | 🟢 **0.368** |
-| bloom_down 1080p | 🟢 **0.079** | 🟢 **0.078** | 🟢 **0.077** | – | 🔴 0.08 | 🔴 0.081 | 🔴 0.08 |
-| bloom_down 4K | 0.233 | 0.235 | 0.234 | – | 0.231 | 0.237 | 0.233 |
-| bloom_up 1080p | 🟢 **0.143** | 🟢 **0.144** | 🟢 **0.143** | – | 🔴 0.166 | 🟢 **0.143** | 0.156 |
-| bloom_up 4K | 0.488 | 0.49 | 0.485 | – | 0.489 | 0.489 | 0.49 |
-| tonemap 1080p | 🔴 0.088 | 🔴 0.089 | 🔴 0.089 | – | 🔴 0.09 | 🟢 **0.08** | 🔴 0.089 |
-| tonemap 4K | 0.292 | 0.29 | 0.29 | – | 0.292 | 0.29 | 0.291 |
-| taa 1080p | 🟢 **0.238** | 🔴 0.244 | 🟢 **0.237** | – | 🟢 **0.238** | 🟢 **0.233** | 🟢 **0.237** |
-| taa 4K | 0.824 | 0.822 | 0.836 | – | not measured | not measured | not measured |
-| scan 4M | 🟢 **0.0592** | 🟢 **0.0591** | 🔴 0.0708 | – | 0.0633 | 🟢 **0.0586** | 0.0655 |
-| scan 16M | 🔴 0.204 | 0.199 | 🟢 **0.192** | – | 🔴 0.206 | 🔴 0.208 | 🔴 0.203 |
+### largest difference from the original
+
+Absolute / relative to max(1, |original|); a row that fails its tolerance also shows the share of values beyond it.
+
+| | fledge | fledge via SPIR-V | hlsl | slang | slang via SPIR-V | rust-gpu |
+|---|---:|---:|---:|---:|---:|---:|
+| deferred 1080p | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 6.4e-06 / 3.4e-06 |
+| deferred 4K | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 1.2e-05 / 5.2e-06 |
+| ssao 1080p | 1.2e-07 / 1.2e-07 | 0 / 0 | – | 0.016 / 0.016 | 1.2e-07 / 1.2e-07 | 0 / 0 |
+| ssao 4K | 1.2e-07 / 1.2e-07 | 0 / 0 | – | 8.8e-06 / 8.8e-06 | 1.2e-07 / 1.2e-07 | 7.7e-05 / 7.7e-05 |
+| shadow 1080p | 6e-08 / 6e-08 | 6e-08 / 6e-08 | – | 0.03 / 0.03 | 0.03 / 0.03 | 3e-07 / 3e-07 |
+| shadow 4K | 6e-08 / 6e-08 | 6e-08 / 6e-08 | – | 0.031 / 0.031 | 0.031 / 0.031 | 3e-07 / 3e-07 |
+| gltf_pbr 1080p | 0 / 0 | 0 / 0 | – | 0.00012 / 3.3e-07 | 0.00012 / 3.3e-07 | 0.039 / 0.00086 |
+| gltf_pbr 4K | 0 / 0 | 0 / 0 | – | 0.00049 / 3.7e-07 | 0.00049 / 3.7e-07 | 0.21 / 0.0015 |
+| cas 1080p | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| cas 4K | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| easu 1080p | 0 / 0 | 0 / 0 | – | 0 / 0 | 0 / 0 | 3e-07 / 3e-07 |
+| easu 4K | 0 / 0 | 0 / 0 | – | 0 / 0 | 0 / 0 | 3e-07 / 3e-07 |
+| rcas 1080p | 0 / 0 | 0 / 0 | – | 0 / 0 | 0 / 0 | 0 / 0 |
+| rcas 4K | 0 / 0 | 0 / 0 | – | 0 / 0 | 0 / 0 | 0 / 0 |
+| bloom_down 1080p | 0 / 0 | 0 / 0 | – | 2.9e-06 / 3.9e-07 | 2.9e-06 / 3.9e-07 | 2.9e-06 / 4e-07 |
+| bloom_down 4K | 0 / 0 | 0 / 0 | – | 2.9e-06 / 4e-07 | 2.9e-06 / 4e-07 | 2.9e-06 / 3.9e-07 |
+| bloom_up 1080p | 0 / 0 | 0 / 0 | – | 0 / 0 | 0 / 0 | 0 / 0 |
+| bloom_up 4K | 0 / 0 | 0 / 0 | – | 0 / 0 | 0 / 0 | 0 / 0 |
+| tonemap 1080p | 3.6e-07 / 3.6e-07 | 0 / 0 | – | 3.6e-07 / 3.6e-07 | 7.2e-07 / 7.2e-07 | 6e-07 / 6e-07 |
+| tonemap 4K | 3.6e-07 / 3.6e-07 | 0 / 0 | – | 3.6e-07 / 3.6e-07 | 7.7e-07 / 7.7e-07 | 6e-07 / 6e-07 |
+| taa 1080p | 0 / 0 | 0 / 0 | – | 0 / 0 | 1.6 / 0.026 | 2 / 0.034 |
+| taa 4K | 0 / 0 | 0 / 0 | – | 0 / 0 | 1.3 / 0.021 † 0.116% | 2 / 0.034 † 0.116% |
+| nbody 16K | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 7.2e-07 / 3.5e-07 |
+| nbody 64K | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 9.5e-07 / 4e-07 |
+| cloth 200x200 | 0 / 0 | 0 / 0 | – | 1.2e-07 / 1.2e-07 | 0 / 0 | 1.2e-07 / 1.2e-07 |
+| cloth 1000x1000 | 0 / 0 | 0 / 0 | – | 1.8e-07 / 1.8e-07 | 0 / 0 | 1.8e-07 / 1.8e-07 |
+| scan 4M | 0 / 0 | 0 / 0 | – | 0 / 0 | 0 / 0 | 0 / 0 |
+| scan 16M | 0 / 0 | 0 / 0 | – | 0 / 0 | 0 / 0 | 0 / 0 |
 
 ### compile time, ms
 
-<!-- chart: real-shaders-compile-time unit=" ms" title="compile time, ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19" -->
-![compile time, ms](../../charts/real-shaders-compile-time.svg)
-
-| | fledge | fledge via SPIR-V | original | hlsl | slang | slang via SPIR-V | rust-gpu |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| deferred | 🟢 **13.0** | 15.2 | 72.3 | 30.6 | 145.3 | 146.4 | 🔴 585.0 |
-| ssao | 🟢 **13.8** | 🟢 **13.9** | 71.3 | – | 140.7 | 142.5 | 🔴 498.6 |
-| shadow | 🟢 **14.5** | 🟢 **14.9** | 70.1 | – | 139.5 | 141.9 | 🔴 507.1 |
-| gltf_pbr | 18.7 | 🟢 **16.5** | 75.6 | – | 196.7 | 203.1 | 🔴 585.0 |
-| cas | 🟢 **13.0** | 13.5 | 78.9 | 🔴 118.8 | not measured | not measured | not measured |
-| easu | 🟢 **13.8** | 15.2 | 🔴 83.8 | – | not measured | not measured | not measured |
-| rcas | 🟢 **18.0** | 19.4 | 🔴 86.7 | – | not measured | not measured | not measured |
-| bloom_down | 17.8 | 🔴 20.5 | 🟢 **16.7** | – | not measured | not measured | not measured |
-| bloom_up | 🔴 22.5 | 🟢 **21.6** | 🟢 **21.0** | – | not measured | not measured | not measured |
-| tonemap | 13.9 | 🔴 14.5 | 🟢 **12.2** | – | not measured | not measured | not measured |
-| taa | 🔴 19.9 | 19.2 | 🟢 **16.5** | – | not measured | not measured | not measured |
-| scan | 🟢 **5.0** | 5.6 | 🟢 **4.9** | – | 122.7 | 127.5 | 🔴 520.3 |
+Not measured yet for the current ports.
 
 ### source, tokens (o200k_base)
 
-<!-- chart: real-shaders-tokens unit="" title="source, tokens (o200k_base)" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19" -->
+<!-- chart: real-shaders-tokens unit="" title="source, tokens (o200k_base)" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 33" -->
 ![source, tokens (o200k_base)](../../charts/real-shaders-tokens.svg)
 
 | | fledge | original | hlsl | slang | rust-gpu |
 |---|---:|---:|---:|---:|---:|
-| deferred | 🟢 **400** | 513 | 533 | 🟢 **407** | 🔴 583 |
-| ssao | 🟢 **403** | 565 | – | 443 | 🔴 696 |
-| shadow | 523 | 636 | – | 🟢 **504** | 🔴 734 |
-| gltf_pbr | 1774 | 🔴 3319 | – | 🟢 **1676** | 2288 |
-| cas | 669 | 🔴 4965 | 🔴 4873 | 🟢 **641** | 772 |
-| easu | 2280 | 🔴 3516 | – | 2263 | 🟢 **2187** |
-| rcas | 692 | 🔴 2078 | – | 🟢 **632** | 756 |
-| bloom_down | 706 | 🔴 1072 | – | 🟢 **637** | 803 |
-| bloom_up | 🟢 **310** | 🔴 500 | – | 341 | 412 |
-| tonemap | 1005 | 🔴 1423 | – | 🟢 **959** | 1205 |
-| taa | 🟢 **1743** | 🔴 2169 | – | 🟢 **1780** | 🟢 **1772** |
-| nbody | 🟢 **371** | 402 | 487 | 🟢 **376** | 🔴 521 |
-| cloth | 🟢 **1010** | 🔴 1238 | – | 🟢 **987** | 1191 |
-| scan | 🟢 **912** | 🔴 1329 | – | 🟢 **896** | 1087 |
+| deferred | 🟢 **401** | 513 | 533 | 🟢 **409** | 🔴 588 |
+| ssao | 🟢 **409** | 565 | – | 445 | 🔴 706 |
+| shadow | 🟢 **508** | 636 | – | 🟢 **507** | 🔴 736 |
+| gltf_pbr | 🟢 **1722** | 🔴 3319 | – | 🟢 **1681** | 2287 |
+| cas | 🟢 **615** | 🔴 4965 | 🔴 4873 | 636 | 751 |
+| easu | 🟢 **2221** | 🔴 3516 | – | 2294 | 🟢 **2245** |
+| rcas | 🟢 **624** | 🔴 2078 | – | 🟢 **629** | 756 |
+| bloom_down | 702 | 🔴 1072 | – | 🟢 **642** | 803 |
+| bloom_up | 🟢 **308** | 🔴 500 | – | 343 | 412 |
+| tonemap | 🟢 **978** | 🔴 1423 | – | 🟢 **954** | 1192 |
+| taa | 🟢 **1730** | 🔴 2169 | – | 🟢 **1780** | 🟢 **1765** |
+| nbody | 🟢 **371** | 402 | 487 | 🟢 **363** | 🔴 522 |
+| cloth | 🟢 **1008** | 🔴 1238 | – | 🟢 **978** | 1179 |
+| scan | 🟢 **989** | 🔴 1329 | – | 1069 | 1266 |
 
 ### source, lines
 
-<!-- chart: real-shaders-lines unit="" title="source, lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19" -->
+<!-- chart: real-shaders-lines unit="" title="source, lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 33" -->
 ![source, lines](../../charts/real-shaders-lines.svg)
 
 | | fledge | original | hlsl | slang | rust-gpu |
 |---|---:|---:|---:|---:|---:|
 | deferred | 🟢 **43** | 🔴 61 | 🔴 62 | 🟢 **43** | 57 |
-| ssao | 🟢 **29** | 44 | – | 37 | 🔴 47 |
-| shadow | 🟢 **41** | 🔴 66 | – | 47 | 53 |
-| gltf_pbr | 🟢 **142** | 🔴 286 | – | 🟢 **144** | 167 |
+| ssao | 🟢 **27** | 🔴 44 | – | 35 | 🔴 45 |
+| shadow | 🟢 **39** | 🔴 66 | – | 47 | 53 |
+| gltf_pbr | 🟢 **140** | 🔴 286 | – | 145 | 168 |
 | cas | 49 | 🔴 245 | 🔴 241 | 🟢 **45** | 56 |
-| easu | 138 | 🔴 186 | – | 🟢 **129** | 🟢 **130** |
+| easu | 143 | 🔴 186 | – | 🟢 **128** | 🟢 **129** |
 | rcas | 🟢 **46** | 🔴 111 | – | 50 | 58 |
 | bloom_down | 47 | 🔴 72 | – | 🟢 **43** | 46 |
-| bloom_up | 🟢 **24** | 🔴 31 | – | 27 | 27 |
+| bloom_up | 🟢 **24** | 🔴 31 | – | 28 | 27 |
 | tonemap | 84 | 🔴 115 | – | 🟢 **77** | 90 |
-| taa | 🟢 **121** | 🔴 137 | – | 128 | 🟢 **120** |
-| nbody | 48 | 🔴 56 | 54 | 🟢 **44** | 🔴 55 |
-| cloth | 100 | 🔴 112 | – | 🟢 **82** | 🔴 110 |
-| scan | 🟢 **94** | 🔴 123 | – | 🟢 **93** | 99 |
+| taa | 🟢 **120** | 🔴 137 | – | 128 | 🟢 **121** |
+| nbody | 47 | 🔴 56 | 54 | 🟢 **41** | 🔴 56 |
+| cloth | 98 | 🔴 112 | – | 🟢 **80** | 108 |
+| scan | 🟢 **99** | 🔴 123 | – | 108 | 115 |

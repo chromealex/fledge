@@ -40,10 +40,10 @@ fn corner(a: vec3, b: vec3, c: vec3) -> vec3 {
 
 @compute(10, 10)
 fn cloth(@builtin(global_invocation_id) id: uvec3, particle_in: [Particle], particle_out: [Particle], p: Params, push: Push) {
-	let w = p.particle_count.x
-	let h = p.particle_count.y
-	let x = int(id.x)
-	let y = int(id.y)
+	let w = u32(p.particle_count.x)
+	let h = u32(p.particle_count.y)
+	let x = id.x
+	let y = id.y
 	let index = y*w+x
 	if index>w*h {
 		return
@@ -79,17 +79,15 @@ fn cloth(@builtin(global_invocation_id) id: uvec3, particle_in: [Particle], part
 	force += -p.damping*vel
 	// integrate
 	let f = force*(1.0/p.particle_mass)
-	var new_pos = pos+vel*p.delta_t+0.5*f*p.delta_t*p.delta_t
-	var new_vel = vel+f*p.delta_t
+	particle_out[index].pos = vec4(pos+vel*p.delta_t+0.5*f*p.delta_t*p.delta_t, 1.0)
+	particle_out[index].vel = vec4(vel+f*p.delta_t, 0.0)
 	// out of the sphere, and still
-	let sphere_dist = new_pos-p.sphere_pos.xyz
+	let sphere_dist = particle_out[index].pos.xyz-p.sphere_pos.xyz
 	if length(sphere_dist)<p.sphere_radius+0.01 {
-		new_pos = p.sphere_pos.xyz+normalize(sphere_dist)*(p.sphere_radius+0.01)
-		new_vel = vec3(0.0)
+		particle_out[index].pos.xyz = p.sphere_pos.xyz+normalize(sphere_dist)*(p.sphere_radius+0.01)
+		particle_out[index].vel = vec4(0.0)
 	}
-	particle_out[index].pos = vec4(new_pos, 1.0)
-	particle_out[index].vel = vec4(new_vel, 0.0)
-	if push.calculate_normals==u32(1) {
+	if push.calculate_normals==1 {
 		var normal = vec3(0.0)
 		if y>0 {
 			if x>0 {
