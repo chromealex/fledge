@@ -1,4 +1,7 @@
 # Builds the compiler and runs the whole suite (tests/run.sh: tests/ok and every tests/*.sh) on Linux (x86-64, arm64), macOS (arm64) and Windows (x64).
+# Windows is slow, so each part of tests/parts is a job of its own there. Every job builds the compiler itself: with the
+# cache that takes about 3 minutes, and waiting for a common build would take longer. Intel Macs run the parts language
+# and std; their GPU is a virtual one, and a job hung after its last step when it had run the Metal tests too.
 #
 # GitHub has few macOS machines, so the macOS and iOS jobs always run on main, and on a branch only when asked:
 # with [macos] in the message of the last commit of a push, or `gh workflow run ci.yml --ref BRANCH`.
@@ -15,14 +18,21 @@ concurrency:
 jobs:
   test:
     name: ${{ matrix.name }}
-    runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm","macos-arm64":"macos-latest","windows-x64":"windows-latest"}')[matrix.name] }}
-    timeout-minutes: 45 # Windows: about 5 for the build and 20 for the tests
+    runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm","macos-arm64":"macos-latest","macos-x86-64":"macos-15-intel","macos-x86-64-std":"macos-15-intel"}')[matrix.name] || 'windows-latest' }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        name: [linux-x86-64, linux-arm64, macos-arm64, windows-x64]
+        name: [linux-x86-64, linux-arm64, macos-arm64, macos-x86-64, macos-x86-64-std, windows-x64, windows-x64-std, windows-x64-graphics]
+        mac: ["${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]') }}"]
         exclude:
-          - name: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')) && 'none' || 'macos-arm64' }}
+          - { name: macos-arm64, mac: "false" }
+          - { name: macos-x86-64, mac: "false" }
+          - { name: macos-x86-64-std, mac: "false" }
+    env:
+      # the part of tests/parts that the job runs; none: all of them
+      PART: ${{ fromJSON('{"macos-x86-64":"language","macos-x86-64-std":"std","windows-x64":"language","windows-x64-std":"std","windows-x64-graphics":"graphics"}')[matrix.name] }}
+      TEST_LIMIT: 600 # seconds for one test script
     defaults:
       run:
         shell: bash # Git Bash on Windows
@@ -47,8 +57,10 @@ jobs:
             Windows) echo "zlib is not installed on Windows: no test links it"; which gcc; gcc --version ;;
           esac
       - name: build
+        id: build
         run: cargo build --release
       - name: unit tests
+        if: env.PART == '' || env.PART == 'language'
         run: cargo test --lib
       # tests/lsp.sh also talks to `fledge lsp` with the JSON-RPC library of the VS Code extension, and fails without it here
       - name: JSON-RPC library of the VS Code extension
@@ -56,11 +68,11 @@ jobs:
         working-directory: editors/vscode
         run: npm ci --ignore-scripts --omit=dev && echo "FLEDGE_TEST_JSONRPC=1" >> "$GITHUB_ENV"
       - name: tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh
       # the HLSL of the shader samples through the DXC of the Windows SDK, f16, ray queries and mesh shaders on WARP
       - name: HLSL with DXC and WARP (Windows)
-        if: runner.os == 'Windows' && !cancelled()
+        if: env.PART == 'graphics' && !cancelled()
         run: bash tests/shaders/dxc.sh target/release/fledge.exe
       # the output of tests/vk.sh, which run.sh keeps quiet: a triangle and a compute shader on lavapipe
       - name: vk on lavapipe (Linux)
@@ -68,31 +80,31 @@ jobs:
         run: bash tests/vk.sh
       # the output of tests/asm_ref.sh: which vector code this processor ran against its plain version
       - name: vector code
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.PART != 'std' && matrix.name != 'windows-x64' && steps.build.outcome == 'success' }}
         run: bash tests/asm_ref.sh
       # the archive of a release (tools/dist.sh), installed on a clean runner by the job install below
       - name: pack
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (env.PART == '' || env.PART == 'language') && steps.build.outcome == 'success' }}
         run: |
           exe=target/release/fledge; [ "$RUNNER_OS" = Windows ] && exe=$exe.exe
           bash tools/dist.sh "$exe" dist
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (env.PART == '' || env.PART == 'language') && steps.build.outcome == 'success' }}
         with:
           name: dist-${{ matrix.name }}
           path: dist/*
           retention-days: 3
       # what the Direct3D 12 example measured on the WARP adapter (tests/com.sh, also part of tests/run.sh)
       - name: COM and Direct3D 12 on WARP (Windows)
-        if: always() && runner.os == 'Windows'
+        if: always() && env.PART == 'graphics'
         run: bash tests/com.sh target/release/fledge
       - name: details of failed shell tests
-        if: failure()
+        if: failure() && steps.build.outcome == 'success'
         timeout-minutes: 10
         run: |
           set +e +o pipefail
           # only the tests that failed: the whole suite again would take longer than the job has
-          for s in $(cat "$RUNNER_TEMP/failed"); do echo "=== $s"; bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
+          for s in $(cat "$RUNNER_TEMP/failed"); do echo "=== $s"; t=; timeout --version > /dev/null 2>&1 && t="timeout -k 10 240"; $t bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
           true
 
   # Objective-C and Metal on an Intel Mac (x86-64 has its own calling convention): tests/objc.sh. Its Metal part
