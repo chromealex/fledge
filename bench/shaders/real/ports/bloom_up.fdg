@@ -10,17 +10,17 @@ struct Bloom {
 @fragment
 fn bloom_up(@location(0) uv: vec2, input: texture2d, s: sampler, u: Bloom) -> vec4 {
 	let dim = size(input)
-	let x = u.scale.x / float(dim.x)
-	let y = u.scale.y / float(dim.y)
-	let a = sample(input, s, vec2(uv.x - x, uv.y + y)).rgb
-	let b = sample(input, s, vec2(uv.x, uv.y + y)).rgb
-	let c = sample(input, s, vec2(uv.x + x, uv.y + y)).rgb
-	let d = sample(input, s, vec2(uv.x - x, uv.y)).rgb
+	let x = u.scale.x/float(dim.x)
+	let y = u.scale.y/float(dim.y)
+	let a = sample(input, s, vec2(uv.x-x, uv.y+y)).rgb
+	let b = sample(input, s, vec2(uv.x, uv.y+y)).rgb
+	let c = sample(input, s, vec2(uv.x+x, uv.y+y)).rgb
+	let d = sample(input, s, vec2(uv.x-x, uv.y)).rgb
 	let e = sample(input, s, uv).rgb
-	let f = sample(input, s, vec2(uv.x + x, uv.y)).rgb
-	let g = sample(input, s, vec2(uv.x - x, uv.y - y)).rgb
-	let h = sample(input, s, vec2(uv.x, uv.y - y)).rgb
-	let i = sample(input, s, vec2(uv.x + x, uv.y - y)).rgb
-	let col = e * 0.25 + (b + d + f + h) * 0.125 + (a + c + g + i) * 0.0625
+	let f = sample(input, s, vec2(uv.x+x, uv.y)).rgb
+	let g = sample(input, s, vec2(uv.x-x, uv.y-y)).rgb
+	let h = sample(input, s, vec2(uv.x, uv.y-y)).rgb
+	let i = sample(input, s, vec2(uv.x+x, uv.y-y)).rgb
+	let col = e*0.25+(b+d+f+h)*0.125+(a+c+g+i)*0.0625
 	return vec4(col, 1.0)
 }

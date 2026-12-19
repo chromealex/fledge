@@ -3,17 +3,17 @@
 // `work` with the workgroup counts that `plan` wrote.
 @compute(1)
 fn plan(@builtin(global_invocation_id) id: uvec3, n: [u32], d: [dispatch_args], draws: [draw_indexed_args], plain: [draw_args]) {
-	let groups = (n[0] + u32(63)) / u32(64)
+	let groups = (n[0]+u32(63))/u32(64)
 	d[0] = dispatch_args { x: groups, y: u32(1), z: u32(1) }
-	draws[0] = draw_indexed_args { index_count: n[0] * u32(3), instance_count: u32(2), first_index: u32(6), base_vertex: -4, first_instance: u32(1) }
+	draws[0] = draw_indexed_args { index_count: n[0]*u32(3), instance_count: u32(2), first_index: u32(6), base_vertex: -4, first_instance: u32(1) }
 	plain[0] = draw_args { vertex_count: u32(3), instance_count: n[0], first_vertex: u32(0), first_instance: u32(5) }
 }
 
 @compute(64)
 fn work(@builtin(global_invocation_id) id: uvec3, n: [u32], d: [dispatch_args], draws: [draw_indexed_args], plain: [draw_args], out: [u32]) {
 	let i = id.x
-	if i < n[0] {
-		out[int(i)] = i * u32(2) + d[0].x * u32(1000)
+	if i<n[0] {
+		out[int(i)] = i*u32(2)+d[0].x*u32(1000)
 	}
 }
 
@@ -26,7 +26,7 @@ fn main() {
 	let out: [u32] = array(256, u32(0))
 	for g in 0..int(d[0].x) {
 		for k in 0..64 {
-			work(uvec3(g * 64 + k, 0, 0), n, d, draws, plain, out)
+			work(uvec3(g*64+k, 0, 0), n, d, draws, plain, out)
 		}
 	}
 	print($"{n[0]}\n{d[0].x}\n{d[0].y}\n{d[0].z}")

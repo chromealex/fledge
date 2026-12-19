@@ -10,48 +10,48 @@ struct Bloom {
 
 fn soft_threshold(u: Bloom, color: vec3) -> vec3 {
 	let brightness = max(color.r, max(color.g, color.b))
-	var softness = clamp(brightness - u.threshold.y, 0.0, u.threshold.z)
-	softness = softness * softness * u.threshold.w
-	let contribution = max(brightness - u.threshold.x, softness) / max(brightness, 0.00001)
-	return color * contribution
+	var softness = clamp(brightness-u.threshold.y, 0.0, u.threshold.z)
+	softness = softness*softness*u.threshold.w
+	let contribution = max(brightness-u.threshold.x, softness)/max(brightness, 0.00001)
+	return color*contribution
 }
 
 // 1 / (1 + luma / 4), the luma of Rec. 709
 fn karis_average(color: vec3) -> float {
-	return 1.0 / (1.0 + dot(color, vec3(0.2126, 0.7152, 0.0722)) / 4.0)
+	return 1.0/(1.0+dot(color, vec3(0.2126, 0.7152, 0.0722))/4.0)
 }
 
 fn karis(group: vec3) -> vec3 {
-	return group * karis_average(group)
+	return group*karis_average(group)
 }
 
 fn sample_13_tap(t: texture2d, s: sampler, uv: vec2) -> vec3 {
 	let dim = size(t)
-	let px = vec2(1.0 / float(dim.x), 1.0 / float(dim.y))
-	let a = sample(t, s, uv + vec2(-2.0, 2.0) * px).rgb
-	let b = sample(t, s, uv + vec2(0.0, 2.0) * px).rgb
-	let c = sample(t, s, uv + vec2(2.0, 2.0) * px).rgb
-	let d = sample(t, s, uv + vec2(-2.0, 0.0) * px).rgb
+	let px = vec2(1.0/float(dim.x), 1.0/float(dim.y))
+	let a = sample(t, s, uv+vec2(-2.0, 2.0)*px).rgb
+	let b = sample(t, s, uv+vec2(0.0, 2.0)*px).rgb
+	let c = sample(t, s, uv+vec2(2.0, 2.0)*px).rgb
+	let d = sample(t, s, uv+vec2(-2.0, 0.0)*px).rgb
 	let e = sample(t, s, uv).rgb
-	let f = sample(t, s, uv + vec2(2.0, 0.0) * px).rgb
-	let g = sample(t, s, uv + vec2(-2.0, -2.0) * px).rgb
-	let h = sample(t, s, uv + vec2(0.0, -2.0) * px).rgb
-	let i = sample(t, s, uv + vec2(2.0, -2.0) * px).rgb
-	let j = sample(t, s, uv + vec2(-1.0, 1.0) * px).rgb
-	let k = sample(t, s, uv + vec2(1.0, 1.0) * px).rgb
-	let l = sample(t, s, uv + vec2(-1.0, -1.0) * px).rgb
-	let m = sample(t, s, uv + vec2(1.0, -1.0) * px).rgb
-	let group0 = karis((a + b + d + e) * (0.125 / 4.0))
-	let group1 = karis((b + c + e + f) * (0.125 / 4.0))
-	let group2 = karis((d + e + g + h) * (0.125 / 4.0))
-	let group3 = karis((e + f + h + i) * (0.125 / 4.0))
-	let group4 = karis((j + k + l + m) * (0.5 / 4.0))
-	return group0 + group1 + group2 + group3 + group4
+	let f = sample(t, s, uv+vec2(2.0, 0.0)*px).rgb
+	let g = sample(t, s, uv+vec2(-2.0, -2.0)*px).rgb
+	let h = sample(t, s, uv+vec2(0.0, -2.0)*px).rgb
+	let i = sample(t, s, uv+vec2(2.0, -2.0)*px).rgb
+	let j = sample(t, s, uv+vec2(-1.0, 1.0)*px).rgb
+	let k = sample(t, s, uv+vec2(1.0, 1.0)*px).rgb
+	let l = sample(t, s, uv+vec2(-1.0, -1.0)*px).rgb
+	let m = sample(t, s, uv+vec2(1.0, -1.0)*px).rgb
+	let group0 = karis((a+b+d+e)*(0.125/4.0))
+	let group1 = karis((b+c+e+f)*(0.125/4.0))
+	let group2 = karis((d+e+g+h)*(0.125/4.0))
+	let group3 = karis((e+f+h+i)*(0.125/4.0))
+	let group4 = karis((j+k+l+m)*(0.5/4.0))
+	return group0+group1+group2+group3+group4
 }
 
 @fragment
 fn bloom_down(@location(0) uv: vec2, input: texture2d, s: sampler, u: Bloom) -> vec4 {
-	let sample_uv = u.viewport.xy + uv * u.viewport.zw
+	let sample_uv = u.viewport.xy+uv*u.viewport.zw
 	// above 0 against black boxes, below the largest float against NaN
 	let c = clamp(sample_13_tap(input, s, sample_uv), vec3(0.0001), vec3(3.4028235e37))
 	return vec4(soft_threshold(u, c), 1.0)

@@ -7,7 +7,7 @@ struct Light {
 @compute(64)
 fn shade(@builtin(global_invocation_id) id: uvec3, position: [vec4], lights: [Light], color: [vec4]) {
 	let i = int(id.x)
-	color[i] = position[i] + lights[i % 2].position * lights[i % 2].color
+	color[i] = position[i]+lights[i%2].position*lights[i%2].color
 }
 
 fn main() {
@@ -21,6 +21,6 @@ fn main() {
 		shade(uvec3(i, 0, 0), p, ls, c)
 	}
 	for v in c {
-		print(v.x + v.y + v.z + v.w)
+		print(v.x+v.y+v.z+v.w)
 	}
 }
