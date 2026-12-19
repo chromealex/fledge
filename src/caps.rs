@@ -43,7 +43,7 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("config", "reader", READ),
     ("collections", "*", 0),
     ("csv", "open", READ),
-    ("fs", "list walk info exists is_dir", READ),
+    ("fs", "list walk info exists is_dir lines", READ),
     ("fs", "make_dir remove rename temp_file temp_dir", WRITE),
     ("fs", "copy", READ | WRITE),
     ("html", "*", 0),
@@ -94,14 +94,14 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         crypto_pwhash_argon2id_opslimit_interactive crypto_pwhash_argon2id_memlimit_interactive \
         crypto_sign_ed25519_keypair crypto_sign_ed25519_detached crypto_sign_ed25519_verify_detached \
         crypto_secretbox_xchacha20poly1305_easy crypto_secretbox_xchacha20poly1305_open_easy", 0),
-    ("csv", "_open", READ),
-    ("csv", "_oserror _read _piece _null _is_null", 0),
+    ("csv", "_file", READ),
+    ("csv", "_oserror _row _field _where _system _close _none _is_null", 0),
     ("encoding", "_base64 _hex _from_base64 _from_hex _bad _put _cget _is_utf8 _f32_bits _f64_bits _f32_from \
         _f64_from", 0),
-    ("fs", "_list _walk_all _stat _kind _is_link", READ),
+    ("fs", "_list _walk_all _stat _kind _is_link _lines", READ),
     ("fs", "_mkdir _unlink _rmdir _rename _write _temp", WRITE),
     ("fs", "_copy", READ | WRITE),
-    ("fs", "_text _item _error", 0),
+    ("fs", "_text _item _error _last_errno _system _line _next_line _lines_close _null", 0),
     ("http", "_send _open _serve _start", NET),
     ("http", "_read _stream_error _close _start_error _port _stop", 0),
     ("image", "_load", READ),
@@ -126,7 +126,8 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("postgres", "PQstatus PQfinish PQerrorMessage PQexec PQprepare PQexecPrepared PQresultStatus \
         PQresultErrorMessage PQclear PQntuples PQnfields PQfname PQftype PQgetvalue PQgetisnull \
         PQcmdTuples PQlibVersion _null _is_null _params _param _params_free _one _allow \
-        _slots _take _give _prepared _mark _forget", 0),
+        _slots _take _give _find _number _mark _forget _hold _keep \
+        PQsendQuery PQsendQueryPrepared PQsetSingleRowMode PQgetResult", 0),
     ("process", "_cd", READ),
     ("process", "_run", PROCESS),
     ("process", "_has_env _env _set_env _unset_env", ENV),
@@ -135,14 +136,14 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         gen_in _more", 0),
     ("random", "seed bits f64 _int _shuffle _index", 0),
     ("reflect", "_f64_bits _f64_from _f32_bits _f32_from", 0),
-    ("regex", "_error _groups _group _run _take", 0),
+    ("regex", "_error _groups _group _run _take _count _step", 0),
     ("sqlite", "sqlite3_open_v2", READ | WRITE),
     ("sqlite", "sqlite3_close_v2 sqlite3_errmsg sqlite3_busy_timeout sqlite3_exec sqlite3_prepare_v2 \
         sqlite3_finalize sqlite3_reset sqlite3_clear_bindings sqlite3_step sqlite3_bind_parameter_count \
         sqlite3_bind_null sqlite3_bind_int64 sqlite3_bind_double sqlite3_bind_text sqlite3_bind_blob \
         sqlite3_column_count sqlite3_column_type sqlite3_column_int64 sqlite3_column_double \
         sqlite3_column_text sqlite3_column_blob sqlite3_column_bytes sqlite3_column_name \
-        sqlite3_changes64 sqlite3_last_insert_rowid sqlite3_libversion free _null _is_null _transient \
+        sqlite3_changes64 sqlite3_last_insert_rowid sqlite3_libversion free _null _is_null _transient _keep \
         _dup _blank _copy _allow _limited sqlite3_limit _cache_get _cache_put _cache_take _cache_pop \
         sqlite3_get_autocommit sqlite3_set_last_insert_rowid db_new db_gen db_free c_enter c_leave leave_row leave_insert cache_at changes row_other db_handle \
         db_cache db_row db_last rows_new rows_gen rows_st late", 0),

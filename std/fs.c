@@ -54,11 +54,16 @@ static _Thread_local char fs_err[256];
 static _Thread_local char *fs_buf;
 static _Thread_local size_t fs_len, fs_cap;
 
+static _Thread_local int fs_errno;
 static int64_t fs_fail(void) {
+    fs_errno = errno;
     snprintf(fs_err, sizeof fs_err, "%s", strerror(errno));
     return -1;
 }
 const char *fdg_fs_error(void) { return fs_err; }
+// the errno of the last failure, and the system's text of one
+int32_t fdg_fs_errno(void) { return fs_errno; }
+const char *fdg_fs_system(int32_t e) { return strerror(e); }
 
 static int fs_add(const char *s, size_t n) {
     if (fs_len + n + 2 > fs_cap) {
@@ -518,3 +523,70 @@ int32_t fdg_fs_temp(int32_t folder) {
     return 0;
 #endif
 }
+
+// ---------- lines of a file, one by one (fs.lines, fs.next) ----------
+typedef struct {
+    FILE *f;
+    char *b;
+    size_t cap, i, n;
+} fs_lines;
+
+void *fdg_fs_lines(const char *path) {
+    tn_cap_path(path, 0);
+    FILE *f = fopen(path, "rb");
+    if (!f) { fs_fail(); return 0; }
+    fs_lines *l = calloc(1, sizeof *l);
+    if (!l) { fclose(f); errno = ENOMEM; fs_fail(); return 0; }
+    l->f = f;
+    return l;
+}
+
+void fdg_fs_lines_close(void *p) {
+    fs_lines *l = p;
+    if (!l) return;
+    if (l->f) fclose(l->f);
+    free(l->b);
+    free(l);
+}
+
+static _Thread_local const char *fs_line;
+
+// The next line, without its "\n" or "\r\n", for fdg_fs_line: its length; -1 at the end, -2 for a read error,
+// -3 for a zero byte in the line.
+int64_t fdg_fs_next_line(void *p) {
+    fs_lines *l = p;
+    for (;;) {
+        char *nl = l->i < l->n ? memchr(l->b + l->i, '\n', l->n - l->i) : 0;
+        if (nl || (!l->f && l->i < l->n)) {
+            size_t end = nl ? (size_t)(nl - l->b) : l->n;
+            size_t from = l->i;
+            l->i = nl ? end + 1 : end;
+            if (end > from && l->b[end - 1] == '\r') end--;
+            l->b[end] = 0; // room: the '\n', or the byte kept free after n
+            if (memchr(l->b + from, 0, end - from)) return -3;
+            fs_line = l->b + from;
+            return (int64_t)(end - from);
+        }
+        if (!l->f) return -1;
+        if (l->i) { memmove(l->b, l->b + l->i, l->n - l->i); l->n -= l->i; l->i = 0; }
+        if (l->cap - l->n < 65536 + 1) {
+            size_t cap = l->cap ? l->cap * 2 : 65536 + 1;
+            while (cap - l->n < 65536 + 1) cap *= 2;
+            char *b = realloc(l->b, cap);
+            if (!b) { errno = ENOMEM; fs_fail(); return -2; }
+            l->b = b; l->cap = cap;
+        }
+        size_t got = fread(l->b + l->n, 1, l->cap - l->n - 1, l->f);
+        if (got == 0) {
+            int bad = ferror(l->f);
+            if (bad) fs_fail();
+            fclose(l->f);
+            l->f = 0;
+            if (bad) return -2;
+        }
+        l->n += got;
+    }
+}
+
+const char *fdg_fs_line(void) { return fs_line; }
+_Bool fdg_fs_null(void *p) { return p == 0; }

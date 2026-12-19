@@ -128,6 +128,7 @@ if a<b { ... } else if a==b { ... } else { ... }
 while cond { ... }
 for i in 0..n { ... }      // 0, 1, ..., n-1; i is read-only, and a long if n is
 for x in items { ... }     // items of an array, also those pushed meanwhile; or bytes of a str
+for r in q { ... }         // q: a struct whose module has `next(q) -> T?` (csv, sqlite, fs.lines, yours): `fledge spec streams`
 break
 continue
 return value               // always explicit

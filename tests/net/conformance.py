@@ -102,6 +102,12 @@ want("chunk larger than the limit", C + b"7fffffffffffffff\r\n", 413, closed=Tru
 want("chunk 0x", C + b"0x3\r\nabc\r\n0\r\n\r\n", 400, closed=True)
 want("chunk negative", C + b"-3\r\nabc\r\n0\r\n\r\n", 400, closed=True)
 want("chunk bare LF", C + b"3\nabc\n0\n\n", 400, closed=True)
+for name, line, status in [("spaces", b"3" + b" " * 4095, 200), ("too many spaces", b"3" + b" \t" * 2048, 400),
+                           ("extension", b"3;" + b"x" * 4094, 200), ("too long extension", b"3;" + b"x" * 4095, 400)]:
+    r = C + line + b"\r\nabc\r\n0\r\n\r\n"
+    want("chunk line, " + name, r, status)
+    for cut in (len(C) + 4096, len(C) + 4097, len(C) + 4098):
+        want(f"chunk line, {name}, in two parts", b"", status, chunks=[r[:cut], r[cut:]])
 want("chunk data too long", C + b"3\r\nabcX\r\n0\r\n\r\n", 400, closed=True)
 want("chunk extension bare LF", C + b"3;a=b\nc\r\nabc\r\n0\r\n\r\n", 400, closed=True)
 want("chunk extension", C + b"3 ;a=\"b c\"\r\nabc\r\n0;z\r\n\r\n", 200, body=b"POST /c 3")
@@ -160,6 +166,11 @@ s.close()
 # ---- limits and timeouts (the second server) ----
 want("body over max_body", b"POST / HTTP/1.1\r\n" + H + b"Content-Length: 1001\r\n\r\n", 413, port=TPORT, closed=True)
 want("chunks over max_body", b"POST / HTTP/1.1\r\n" + H + b"Transfer-Encoding: chunked\r\n\r\n3e9\r\n" + b"a" * 1001 + b"\r\n0\r\n\r\n", 413, port=TPORT, closed=True)
+r = b"POST / HTTP/1.1\r\n" + H + b"Transfer-Encoding: chunked\r\n\r\n"
+for n, status in ((650, 200), (680, 413)): # at most 2 * max_body + 64 KB on the wire: 67536 bytes
+    b = r + (b"1;" + b"x" * 95 + b"\r\na\r\n") * n + b"0\r\n\r\n"
+    want(f"{n} chunks with extensions", b, status, port=TPORT)
+    want(f"{n} chunks with extensions, in parts", b"", status, port=TPORT, chunks=[b[i:i + 9000] for i in range(0, len(b), 9000)], pause=0.02)
 t = time.time()
 want("slow head", b"", port=TPORT, chunks=[b"GET / HTTP/1.1\r\n"] + [b"X-%d: y\r\n" % i for i in range(20)], pause=0.2, wait=3, status=408, closed=True)
 if time.time() - t > 6:
