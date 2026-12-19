@@ -28,7 +28,7 @@ mk("missing_arg", "types", "an argument left out",
    [("pct(times, 90)", "pct(times)")],
    [("pct(times, count, 90)", "pct(times, 90)")])
 mk("no_return", "types", "the value at the end of a function not returned",
-   [("\treturn sorted[(len(sorted) - 1) * p / 100]", "\tsorted[(len(sorted) - 1) * p / 100]")],
+   [("\treturn sorted[(len(sorted)-1)*p/100]", "\tsorted[(len(sorted)-1)*p/100]")],
    [("    return sorted[(len - 1) * p / 100]", "    sorted[(len - 1) * p / 100]")])
 mk("missing_field", "types", "a field left out of a struct literal",
    [("bytes: 0, max_ms: 0 }", "bytes: 0 }")],
@@ -54,7 +54,7 @@ mk("undefined_var", "names", "a variable that was never defined",
 
 # --- habits from other languages
 mk("method_call", "habits", "a method call for the length",
-   [("if len(f) != 3 {", "if f.len() != 3 {")],
+   [("if len(f)!=3 {", "if f.len()!=3 {")],
    [("let n: usize = std.mem.len(text)", "let n: usize = text.len()")])
 mk("semicolons", "habits", "a semicolon at the end of a statement",
    [("\t\t\tstat.bad += 1\n\t\t} else {", "\t\t\tstat.bad += 1;\n\t\t} else {")],
@@ -65,23 +65,23 @@ mk("mutability", "habits", "Rust's let mut",
 mk("null", "habits", "null from Java or JavaScript",
    [("\t\treturn 0\n\t}\n\treturn sorted", "\t\treturn null\n\t}\n\treturn sorted")],
    [("        return 0\n    }\n    return sorted", "        return null\n    }\n    return sorted")])
-mk("increment", "habits", "x++ from C or Java",
-   [("\tstat.lines += 1\n", "\tstat.lines++\n")],
+mk("increment", "habits", "x++ from C or Java (correct Fledge, a habit in Zero)",
+   None,
    [("stat.lines = stat.lines + 1", "stat.lines++")])
 mk("compound_assign", "habits", "+= (correct Fledge, a habit in Zero)",
    None,
    [("stat.lines = stat.lines + 1", "stat.lines += 1")])
 mk("python_bool_ops", "habits", "or from Python",
-   [("status < 0 || bytes < 0 || ms < 0", "status < 0 or bytes < 0 or ms < 0")],
+   [("status<0||bytes<0||ms<0", "status<0 or bytes<0 or ms<0")],
    [("status < 0 || bytes < 0 || ms < 0", "status < 0 or bytes < 0 or ms < 0")])
 mk("js_strict_eq", "habits", "=== from JavaScript",
-   [("if len(sorted) == 0 {", "if len(sorted) === 0 {")],
+   [("if len(sorted)==0 {", "if len(sorted)===0 {")],
    [("if len == 0 {", "if len === 0 {")])
 mk("append", "habits", "append from Python",
    [("push(times, ms)", "times.append(ms)")],
    [("count = std.collections.push(times, count, ms)", "times.append(ms)")])
 mk("unwrap", "habits", "Rust's unwrap()",
-   [("let status = parse_num(f[0]) ?? -1", "let status = parse_num(f[0]).unwrap()")],
+   [("let status = parse_num(f[0])??-1", "let status = parse_num(f[0]).unwrap()")],
    [("let status: i32 = rescue parse_num(text, start, a) err -1", "let status: i32 = parse_num(text, start, a).unwrap()")])
 mk("untyped_empty", "habits", "a collection declared without its type",
    [("let times: [int] = []", "let times = []")],
@@ -89,11 +89,11 @@ mk("untyped_empty", "habits", "a collection declared without its type",
 
 # --- errors
 mk("unhandled_error", "errors", "a call that can fail, used without handling the error",
-   [("let status = parse_num(f[0]) ?? -1", "let status = parse_num(f[0])")],
+   [("let status = parse_num(f[0])??-1", "let status = parse_num(f[0])")],
    [("let status: i32 = rescue parse_num(text, start, a) err -1", "let status: i32 = parse_num(text, start, a)")],
-   at_f="status < 0")
+   at_f="status<0")
 mk("propagate", "errors", "an error passed up where it should be handled (a bad line ends the program)",
-   [("let status = parse_num(f[0]) ?? -1", "let status = parse_num(f[0])?")],
+   [("let status = parse_num(f[0])??-1", "let status = parse_num(f[0])?")],
    [("let status: i32 = rescue parse_num(text, start, a) err -1", "let status: i32 = check parse_num(text, start, a)")])
 mk("unchecked_write", "errors", "a write that can fail, without check (Zero only)",
    None,
@@ -104,7 +104,7 @@ mk("past_end", "logic", "off by one: one item past the end",
    [("parse_num(f[2])", "parse_num(f[3])")],
    [("parse_num(text, b + 1, stop)", "parse_num(text, b + 1, stop + 1)")])
 mk("wrong_comparison", "logic", "> where >= was meant (a silent logic error)",
-   [("if status >= 500 {", "if status > 500 {")],
+   [("if status>=500 {", "if status>500 {")],
    [("if status >= 500 {", "if status > 500 {")])
 
 # --- rules

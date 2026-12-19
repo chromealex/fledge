@@ -436,27 +436,28 @@ with a counter.
 logscope's mistake set cannot go into Zero, so its kinds ([mutations.py](zero/repair/mutations.py): wrong
 types, misspelt names, habits like `x++`, `or`, `===`, `null`, `let mut`, `;`, `.append`, `.unwrap()`, unhandled
 errors, off-by-one, wrong comparison, assignment to a parameter, shadowing) were put into logstat, a small log summary
-written in both ([logstat.fdg](zero/repair/logstat.fdg), [logstat.0](zero/repair/logstat.0)), 25 mistakes
-in both plus 4 Zero-only ones. Zero's readable `zero check` text is what its docs tell agents to read; its
+written in both ([logstat.fdg](zero/repair/logstat.fdg), [logstat.0](zero/repair/logstat.0)), 24 mistakes
+in both plus 5 Zero-only ones (`x++` was a mistake in both until Fledge got it as a statement; like `+=` it is now
+counted for Zero only). Zero's readable `zero check` text is what its docs tell agents to read; its
 `--json` adds ~400 tokens of fixed facts to every answer.
 
-<!-- chart: zero-repair unit="" title="Fledge vs Zero: 25 mistakes in both" caption="no LLM; one run of the fix tool" higher -->
-![Fledge vs Zero: 25 mistakes in both](charts/zero-repair.svg)
+<!-- chart: zero-repair unit="" title="Fledge vs Zero: 24 mistakes in both" caption="no LLM; one run of the fix tool" higher -->
+![Fledge vs Zero: 24 mistakes in both](charts/zero-repair.svg)
 
 <!-- higher is better -->
 | | Fledge | Zero |
 |---|---:|---:|
-| found by the compiler | 🔴 21 | 🟢 **22** |
-| first message points to the right line | 🟢 **22** | 🔴 21 |
+| found by the compiler | 21 | 21 |
+| first message points to the right line | 🟢 **21** | 🔴 20 |
 | fixed by one run of the fix tool | 🟢 **9** | 🔴 0 |
 
-<!-- chart: zero-error-tokens unit="" title="Compiler messages per mistake, tokens" caption="o200k_base; 21 mistakes that are compile errors in both" -->
+<!-- chart: zero-error-tokens unit="" title="Compiler messages per mistake, tokens" caption="o200k_base; 20 mistakes that are compile errors in both" -->
 ![Compiler messages per mistake, tokens](charts/zero-error-tokens.svg)
 
 | | Fledge JSON | Zero text | Zero JSON |
 |---|---:|---:|---:|
-| median | 83 | 🟢 **72** | 🔴 480 |
-| mean | 88 | 🟢 **78** | 🔴 515 |
+| median | 🟢 **73** | 🟢 **72** | 🔴 484 |
+| mean | 🟢 **80.4** | 🟢 **79.9** | 🔴 517 |
 
 Zero has `zero explain CODE` (as Fledge's `fledge explain`) and `zero fix --plan --json`, which names a repair kind
 (`guard-maybe-payload`, `make-binding-mutable`, `initialize-missing-field`, ...; median 165 tokens) but writes
@@ -464,8 +465,9 @@ nothing and gave no concrete edit for any of the mistakes. Zero caught a 32-bit 
 Fledge it stops with FDG1017 only when the sum passes 2^31 (not with this data), and FDG2005 now warns where a loop
 with literal bounds certainly passes it. A byte compared with a text and an unchecked write were Zero-only rows: in
 Fledge the first is FDG0006 with a fix, and a failed `write_file` stops the program (FDG1014). Unchecked write:
-Fledge now also has `fs.write` / `fs.append`, which return the failure as an error value. Fledge found 1 more
-mistake as a run-time error (index past the end; Zero read on silently and printed a wrong report).
+Fledge now also has `fs.write` / `fs.append`, which return the failure as an error value. An index past the end
+is a compile error in Fledge since FDG0030 (it is always out of range here); Zero reads on silently and prints a wrong
+report.
 
 **Agent accuracy** ([bench/zero/agent/](zero/agent/), [results.json](zero/agent/results.json)): ten
 small tasks that fit Zero's subset (FizzBuzz, a sieve, gcd, Collatz, reversing words, parsing numbers with errors,

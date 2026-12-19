@@ -6,7 +6,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 85,
+   "tokens": 75,
    "fixed": true
   },
   "zero": {
@@ -66,7 +66,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 123,
+   "tokens": 113,
    "fixed": false
   },
   "zero": {
@@ -95,7 +95,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 67,
+   "tokens": 62,
    "fixed": false
   },
   "zero": {
@@ -124,7 +124,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 90,
+   "tokens": 74,
    "fixed": true
   },
   "zero": {
@@ -153,7 +153,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 76,
+   "tokens": 71,
    "fixed": false
   },
   "zero": {
@@ -230,7 +230,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 86,
+   "tokens": 76,
    "fixed": true
   },
   "zero": {
@@ -259,7 +259,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 87,
+   "tokens": 77,
    "fixed": true
   },
   "zero": {
@@ -288,7 +288,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 53,
+   "tokens": 48,
    "fixed": false
   },
   "zero": {
@@ -317,7 +317,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 85,
+   "tokens": 73,
    "fixed": true
   },
   "zero": {
@@ -346,7 +346,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 82,
+   "tokens": 72,
    "fixed": true
   },
   "zero": {
@@ -375,7 +375,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 103,
+   "tokens": 93,
    "fixed": true
   },
   "zero": {
@@ -404,7 +404,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 121,
+   "tokens": 106,
    "fixed": false
   },
   "zero": {
@@ -429,13 +429,7 @@
  {
   "id": "increment",
   "kind": "habits",
-  "what": "x++ from C or Java",
-  "fdg": {
-   "result": "compile error",
-   "line_ok": true,
-   "tokens": 53,
-   "fixed": false
-  },
+  "what": "x++ from C or Java (correct Fledge, a habit in Zero)",
   "zero": {
    "result": "compile error",
    "line_ok": true,
@@ -485,7 +479,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 70,
+   "tokens": 62,
    "fixed": false
   },
   "zero": {
@@ -514,7 +508,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 57,
+   "tokens": 51,
    "fixed": false
   },
   "zero": {
@@ -543,7 +537,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 83,
+   "tokens": 73,
    "fixed": true
   },
   "zero": {
@@ -572,7 +566,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 119,
+   "tokens": 109,
    "fixed": true
   },
   "zero": {
@@ -603,7 +597,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 61,
+   "tokens": 56,
    "fixed": false
   },
   "zero": {
@@ -632,7 +626,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 206,
+   "tokens": 193,
    "fixed": false
   },
   "zero": {
@@ -702,9 +696,9 @@
   "kind": "logic",
   "what": "off by one: one item past the end",
   "fdg": {
-   "result": "run-time error",
+   "result": "compile error",
    "line_ok": true,
-   "tokens": 33,
+   "tokens": 74,
    "fixed": false
   },
   "zero": {
@@ -744,7 +738,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 70,
+   "tokens": 65,
    "fixed": false
   },
   "zero": {
@@ -773,7 +767,7 @@
   "fdg": {
    "result": "compile error",
    "line_ok": true,
-   "tokens": 63,
+   "tokens": 58,
    "fixed": false
   },
   "zero": {
