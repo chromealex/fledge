@@ -28,6 +28,8 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 ## 05. Concurrency safety (P0)
 
+**Task cancellation moved to 1.1 (the owner, 19 Dec).**
+
 - [ ] Acceptance: Document memory model; atomics, races, nested parallel, cancellation, errors; 1–128 threads.
 - Workstream: `ecs-concurrency`
 - Evidence: pending (implementation, tests, commit, handoff).
@@ -39,6 +41,8 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - Evidence: pending (implementation, tests, commit, handoff).
 
 ## 07. Native ABI (P0)
+
+**Experimental in 1.0, stable in 1.1 (the owner, 19 Dec).**
 
 - [ ] Acceptance: ARM64/x64 calling conventions, layout, callbacks, ownership, versioning and C++/Rust/Swift/C#.
 - Workstream: `c-export`
@@ -112,11 +116,15 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 ## 19. AI benchmark (P1)
 
+**Moved to 1.x (the owner, 19 Dec). Does not block 1.0.**
+
 - [ ] Acceptance: Matched tasks/model/budget across Fledge, Rust, Go, Python, TS, C++, Zig; tokens, first-pass, repairs, time, hallucinations, cost, regressions.
 - Workstream: `proposed: ai-benchmark`
 - Evidence: pending (implementation, tests, commit, handoff).
 
 ## 20. AIVERSE demo (P1)
+
+**Moved to 1.x (the owner, 19 Dec). Does not block 1.0.**
 
 - [ ] Acceptance: 1M entities, 10k scripts, jobs, SIMD, stable RSS, hot reload, C++, networking, serialization, graphics and debugger; no full port.
 - Workstream: `proposed: aiverse-acceptance`
