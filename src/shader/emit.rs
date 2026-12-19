@@ -593,7 +593,8 @@ impl E<'_> {
     }
 
     fn func(&mut self, fi: usize) {
-        let f = &self.p.funcs[fi];
+        let p = self.p;
+        let f = &p.funcs[fi];
         self.locals = f.locals.clone();
         self.ret = f.ret_ty.clone();
         self.rename.clear();
@@ -606,8 +607,7 @@ impl E<'_> {
             let r = if f.ret_ty == Ty::Void { String::new() } else { format!(" -> {}", self.ty(&f.ret_ty)) };
             let _ = writeln!(self.out, "fn {name}({}){r} {{", ps.join(", "));
         }
-        let body = f.body.clone();
-        self.block(&body, 1);
+        self.block(&f.body, 1);
         self.out.push_str("}\n\n");
     }
     /// `T name` or `name: T`
@@ -620,7 +620,8 @@ impl E<'_> {
     }
 
     fn entry(&mut self, en: &Entry) {
-        let f = &self.p.funcs[en.func];
+        let p = self.p;
+        let f = &p.funcs[en.func];
         self.locals = f.locals.clone();
         self.ret = f.ret_ty.clone();
         self.rename.clear();
@@ -767,8 +768,7 @@ impl E<'_> {
         for l in pre {
             let _ = writeln!(self.out, "    {l}");
         }
-        let body = f.body.clone();
-        self.block(&body, 1);
+        self.block(&f.body, 1);
         self.out.push_str("}\n\n");
         self.rename.clear();
         self.atomic.clear();

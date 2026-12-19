@@ -60,6 +60,9 @@ pub struct Files {
     /// which contracts are checked (spec/contracts.md): 0 none (`--no-contracts`), 1 only `requires` (release
     /// builds), 2 all
     pub contracts: u8,
+    /// Only the GPU backends follow (`fledge shader`): the functions of the shader prelude are declared without
+    /// bodies, which only the CPU runs, and are not checked.
+    pub gpu: bool,
 }
 
 /// The package a path belongs to: `@geom/shapes` is in `geom`.
@@ -269,7 +272,7 @@ impl Files {
         };
         let pkgs = crate::pkg::Packages::find(Path::new(main).parent().unwrap_or(Path::new("")));
         let (folder, path) = home(main, &text, pkgs.as_ref());
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2 };
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2, gpu: false };
         let path = path.map(|p| f.key(&p, false, None));
         let head = f.head(&text, false, None);
         if let Some(p) = &path {
@@ -620,8 +623,52 @@ impl Files {
         (prog, errs, ok)
     }
 
-    /// Parse and check everything.
+    /// Parse and check everything, and prepare the program for the CPU backends.
     pub fn front(&mut self) -> Result<Prog, Vec<Diag>> {
+        let prog = self.check_all()?;
+        self.prepare(prog)
+    }
+    /// Parse and check everything: what `fledge check` and the shader backends need, without the passes of the
+    /// CPU backends.
+    pub fn checked(&mut self) -> Result<Prog, Vec<Diag>> {
+        let mut prog = self.check_all()?;
+        // the errors of `@export` and `@c` (src/export.rs) depend on which structs are values
+        if !self.gpu && prog.attrs.iter().any(|a| a.name == "export" || a.name == "c") {
+            return self.prepare(prog);
+        }
+        self.other_mains(&mut prog);
+        Ok(prog)
+    }
+    /// The passes for the CPU backends.
+    fn prepare(&self, mut prog: Prog) -> Result<Prog, Vec<Diag>> {
+        let mut t = std::time::Instant::now();
+        crate::lift::lift(&mut prog);
+        crate::values::copies(&mut prog);
+        phase("lift", &mut t);
+        // values first: the copies of parallel code are made for the layouts of compiled code; then again for the
+        // functions that lowering made (the same answers)
+        crate::values::decide(&mut prog);
+        crate::conc::lower(&mut prog);
+        crate::values::decide(&mut prog);
+        phase("values and threads", &mut t);
+        // `@export fn` needs the value structs: arrays of them are C arrays
+        let errs = crate::export::check(&prog);
+        if !errs.is_empty() {
+            return Err(errs);
+        }
+        self.other_mains(&mut prog);
+        Ok(prog)
+    }
+    /// `main` of a file other than the main file is an ordinary function. After conc::lower, which makes every
+    /// `main` wait for its tasks.
+    fn other_mains(&self, prog: &mut Prog) {
+        for f in &mut prog.funcs {
+            if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
+                f.name = "other main".into();
+            }
+        }
+    }
+    fn check_all(&mut self) -> Result<Prog, Vec<Diag>> {
         let (p, errs, needs) = self.join(None);
         let (mut prog, mut errs, mut needs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs, needs) };
         // `json.read(T, text)` has the type T! only once the made file names it, so errors may come from that;
@@ -652,26 +699,6 @@ impl Files {
         for s in &mut prog.structs {
             if let i @ 1.. = self.at(s.sp.s) {
                 s.name = format!("{i}_{}", s.name);
-            }
-        }
-        let mut t = std::time::Instant::now();
-        crate::lift::lift(&mut prog);
-        crate::values::copies(&mut prog);
-        phase("lift", &mut t);
-        // values first: the copies of parallel code are made for the layouts of compiled code; then again for the
-        // functions that lowering made (the same answers)
-        crate::values::decide(&mut prog);
-        crate::conc::lower(&mut prog);
-        crate::values::decide(&mut prog);
-        phase("values and threads", &mut t);
-        // `@export fn` needs the value structs: arrays of them are C arrays
-        let errs = crate::export::check(&prog);
-        if !errs.is_empty() {
-            return Err(errs);
-        }
-        for f in &mut prog.funcs {
-            if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
-                f.name = "other main".into();
             }
         }
         Ok(prog)
@@ -785,7 +812,7 @@ impl Files {
         if crate::shader::wanted(&prog) {
             let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);
             let label = |f: usize| last(&self.all[f].path).to_string();
-            errs.extend(crate::shader::lower::lower(&mut prog, &|s| self.at(s), &uses, &label));
+            errs.extend(crate::shader::lower::lower(&mut prog, &|s| self.at(s), &uses, &label, !self.gpu));
         }
         // interfaces and operators become enums, functions and generic functions: src/iface.rs
         if !prog.ifaces.is_empty() || !prog.impls.is_empty() || prog.funcs.iter().any(|f| is_op_name(&f.name)) {

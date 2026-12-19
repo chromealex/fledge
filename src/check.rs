@@ -712,6 +712,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     // Instances of generics, and the enums of the `T?` in them, are made on the way, so then one after the other.
     crate::modules::phase("declarations", &mut t);
     let many = p.funcs.len() >= MIN_PARALLEL;
+    // a function of the shader prelude declared without body, for `fledge shader` (shader/prelude.rs)
+    let gpu = files.gpu;
+    let bodiless = |f: &Func| gpu && f.body.is_empty() && f.sp.e == 0 && f.name.starts_with("shader_");
     if many {
         // Each function is checked on all cores, on a copy of the checker as it is now. One that needs something
         // new (an instance of a generic, the enum of a `T?` in it) is checked again below, in order, on this
@@ -724,7 +727,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         // a function is changed while it is checked, so the worker keeps a copy to put back if it is checked again
         let parts = parallel_with(p.funcs.chunks_mut(50).enumerate().collect(), many, copy, |c, (k, part)| {
             let mut done = vec![];
-            for (j, f) in part.iter_mut().enumerate().filter(|f| f.1.ext.is_none()) {
+            for (j, f) in part.iter_mut().enumerate().filter(|f| f.1.ext.is_none() && !bodiless(f.1)) {
                 let old = f.clone();
                 c.enter(f.sp);
                 c.func(f);
@@ -768,7 +771,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             }
         }
     } else {
-        for f in p.funcs.iter_mut().filter(|f| f.ext.is_none()) {
+        for f in p.funcs.iter_mut().filter(|f| f.ext.is_none() && !bodiless(f)) {
             c.enter(f.sp);
             c.func(f);
         }
