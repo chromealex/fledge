@@ -857,6 +857,7 @@ impl Lower<'_> {
                     }
                     Place::At(bt) => {
                         let EK::Index(base, i) = take(place).k else { unreachable!() };
+                        let i = Box::new(in_lanes(*i, bt.lanes(), s.sp));
                         let it = match &bt {
                             G::M(n) => G::V(S::F, *n),
                             t => G::V(t.kind().unwrap(), 1),
@@ -1193,7 +1194,7 @@ impl Lower<'_> {
                     }
                     G::V(_, 2..) | G::M(_) => {
                         let EK::Index(a, i) = take(e).k else { unreachable!() };
-                        *e = self.call(format!("shader_at_{}", t.name()), sp, vec![*a, *i]);
+                        *e = self.call(format!("shader_at_{}", t.name()), sp, vec![*a, in_lanes(*i, t.lanes(), sp)]);
                         if let G::M(n) = t {
                             G::V(S::F, n)
                         } else {
@@ -1901,6 +1902,12 @@ impl Lower<'_> {
 const LANES: [&str; 4] = ["x", "y", "z", "w"];
 
 /// The index `i` if it is a literal below `n`.
+/// The index `i` of a vector or matrix with n lanes, checked as that of an array (FDG1001): byte i of "\0\1\2\3" is
+/// i. GPU code has no check, see EK::Index in emit.rs.
+fn in_lanes(i: Expr, n: u8, sp: Span) -> Expr {
+    let all = mk(EK::Str((0..n).map(char::from).collect()), sp);
+    mk(EK::Index(Box::new(all), Box::new(i)), sp)
+}
 fn lit_index(i: &Expr, n: u8) -> Option<usize> {
     match i.k {
         EK::Int(k) if (0..n as i128).contains(&k) => Some(k as usize),
