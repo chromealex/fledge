@@ -41,5 +41,13 @@ every third Kodak picture (01, 04, .. 22) and on pictures of its author's that a
 (`held_out.h`: scan, dither, heatmap, night, terminal) and the other 16 Kodak pictures were kept back until c522784c;
 the tables show both groups apart. The results led to the next version (adc90f41, RGB for opaque pictures), so for that
 one only a third group is unseen: photos that come with macOS, read from `$UNTUNED_PHOTOS`. They are Apple's, not here.
+
+| Pictures | May be used for tuning |
+|---|---|
+| generated: interface, photo, diagram, sprites, gradient, tiles | yes |
+| Kodak 01, 04, 07, 10, 13, 16, 19, 22 | yes |
+| generated: scan, dither, heatmap, night, terminal (`held_out.h`) | no, only to measure a finished version |
+| the other 16 Kodak pictures | no, only to measure a finished version |
+| the 31 photos of macOS | no, none of them, and those who tune are not told which they are |
 Opaque pictures are written twice: from the same RGBA data by all, and with RGB data for the others, which is what
 counts. Fledge's pictures are always RGBA, so it gets that both times, and writes RGB when nothing is transparent.

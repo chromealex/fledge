@@ -38,6 +38,9 @@ them, RGB output was made because of that, and its author measured it on them. T
 a rule set before the first measurement, and nobody who tunes has seen them. They are Apple's files, so they are not
 here; they come from HEIC files, so a lossy codec has smoothed them. Their single rows follow when the writer is final.
 
+For further tuning only the pictures in the tables "given to those who tuned" may be used: the six generated kinds
+and Kodak 01, 04, 07, 10, 13, 16, 19 and 22. None of the 31 photos of macOS, and not the tables "held back".
+
 ### gzip level 6, ours: bytes
 
 | | fledge --release | rust | c | python | php | node | ruby |
