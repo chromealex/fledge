@@ -46,7 +46,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_sorter_new", &[I, I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
     ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_cstr_at", &[I, I, I], Some(I)), ("tn_cstr_reset", &[], None), ("tn_from_cstr", &[I], Some(I)),
     ("tn_arr_slice", &[I, I, I, I, I], Some(I)), ("tn_insert", &[I, I, I, I], Some(I)), ("tn_remove_at", &[I, I, I], None),
-    ("tn_side_enter", &[I], None), ("tn_side_exit", &[I], None), ("tn_use", &[I], None), ("tn_unuse", &[I], None),
+    ("tn_side_enter", &[I], None), ("tn_side_exit", &[I], None), ("tn_side_drop", &[I], None), ("tn_use", &[I], None), ("tn_unuse", &[I], None),
     ("tn_keep_str", &[I, I], Some(I)), ("tn_append_in", &[I, I, I, I], Some(I)), ("tn_grow_in", &[I, I, I], None),
     ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None),
     ("tn_keep_new", &[I, I], Some(I)), ("tn_map_put_drop", &[I, I, I, I, I], Some(I)), ("tn_map_new_in", &[I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
@@ -479,7 +479,7 @@ fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> 
             ctx.clear();
             ctx.func.signature = sig(env.isa, p, &p.funcs[i]);
             let b = FunctionBuilder::new(&mut ctx.func, &mut fb);
-            let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: own::plan(p, &env.facts, &p.funcs[i]), svs: HashMap::new(), keep_to: None, pools: HashSet::new() };
+            let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: own::plan(p, &env.facts, &p.funcs[i]), svs: HashMap::new(), sides: vec![], keep_to: None, pools: HashSet::new() };
             g.func(&p.funcs[i], env.facts.tidy[i]);
             let plain = g.data.is_empty() && g.mark.is_none() && g.keep.loops.is_empty();
             g.b.finalize(env.isa.frontend_config());
@@ -516,7 +516,7 @@ fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut Fu
     ctx.clear();
     ctx.func.signature = sig(env.isa, p, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
-    let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f) }, svs: HashMap::new(), keep_to: None, pools: HashSet::new() };
+    let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f) }, svs: HashMap::new(), sides: vec![], keep_to: None, pools: HashSet::new() };
     if f.ext.is_some() {
         g.wrapper(i);
     } else {
@@ -678,6 +678,8 @@ struct G<'b, 'a> {
     /// loops that keep values in older data (own.rs), and the address of the saved arena of each
     keep: Keep,
     svs: HashMap<usize, Value>,
+    /// the saved arenas of the keep loops around the current statement, outermost first
+    sides: Vec<Value>,
     /// for the next struct, array or enum literal: the keep loop whose older arena it is made in
     keep_to: Option<usize>,
     /// marks of loops whose rounds get an autorelease pool (objc.id, spec/modules/objc.md)
@@ -910,10 +912,11 @@ impl<'a> G<'_, 'a> {
     /// The second value is the saved arena of a keep loop (own.rs), which `exit` leaves after the loop.
     fn cleaner(&mut self, s: &Stmt, cond: Option<&Expr>, body: &[Stmt]) -> (Option<Value>, Option<Value>) {
         if let Some(k) = self.keep.of_loop(s) {
-            let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 72, 3)); // a tn_side
+            let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 80, 3)); // a tn_side
             let sv = self.b.ins().stack_addr(I, slot, 0);
             self.rt(if self.keep.reuse.contains(&k) { "tn_side_enter_f" } else { "tn_side_enter" }, &[sv]);
             self.svs.insert(k, sv);
+            self.sides.push(sv);
             let m = self.rt("tn_mark", &[]);
             self.pool(m, cond, body);
             return (m, Some(sv));
@@ -956,8 +959,15 @@ impl<'a> G<'_, 'a> {
             self.rt("tn_drop_in", &[sv, old, d]);
         }
     }
+    /// Before a `return`: the side arenas of the loops around become part of the arena below.
+    fn leave_sides(&mut self) {
+        if let Some(&outer) = self.sides.first() {
+            self.rt("tn_side_drop", &[outer]);
+        }
+    }
     fn exit(&mut self, sv: Option<Value>) {
         if let Some(sv) = sv {
+            self.sides.pop();
             self.rt("tn_side_exit", &[sv]);
         }
     }
@@ -1744,11 +1754,13 @@ impl<'a> G<'_, 'a> {
                 match e {
                     Some(e) => {
                         let v = self.ev(e);
+                        self.leave_sides();
                         self.release(self.mark);
                         self.untrace();
                         self.b.ins().return_(&v);
                     }
                     None => {
+                        self.leave_sides();
                         self.release(self.mark);
                         self.untrace();
                         self.b.ins().return_(&[]);
