@@ -31,6 +31,15 @@
 #include "part_png_c.c" // without
 #define HAS_PNG 1
 #endif
+#if __has_include("part_inflate.c")
+#include "part_inflate.c"
+#define HAS_INFLATE 1
+#endif
+#if __has_include("part_image.c")
+#include <math.h>
+#include "part_image.c"
+#define HAS_RESIZE 1
+#endif
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
 #if defined(__aarch64__)
@@ -98,6 +107,15 @@ int32_t sh_has(int32_t part) {
 #endif
 #ifdef HAS_STBW
     case 5: return 1;
+#endif
+#ifdef HAS_RESIZE
+    case 6: return 1;
+#endif
+#ifdef HAS_INFLATE
+    case 7: return 1;
+#if FI_PMULL || FI_CLMUL
+    case 8: return fi_can_fold(); // carry-less products
+#endif
 #endif
     default: return 0;
     }
@@ -285,6 +303,63 @@ int64_t sh_upsample(int32_t level, const uint8_t *near_, const uint8_t *far_, in
 #endif
     stbi__resample_row_hv_2(o, a, b, n, 2);
     return give(0, o, (size_t)n * 2, pp, out, (size_t)n * 2);
+}
+
+// ---- std/image.c: a row of sw pixels scaled to dw; output pixel x adds count[x] pixels from first[x] on, times the
+// weights w[x * taps ..]. The weights end at the guard page.
+int64_t sh_resize_row(const uint8_t *row, int32_t sw, int32_t dw, const int32_t *first, const int32_t *count, const int16_t *w, int32_t taps, int32_t pp, uint8_t *out) {
+#ifdef HAS_RESIZE
+    uint8_t *o = place(2, 0, (size_t)dw * 4, pp), *r = place(0, row, (size_t)sw * 4, pp);
+    shf_image_kernel k = { (int32_t *)first, (int32_t *)count, (int16_t *)place(1, w, (size_t)dw * taps * 2, 16), taps };
+    shf_image_resize_row(r, o, dw, &k);
+    return give(0, o, (size_t)dw * 4, pp, out, (size_t)dw * 4);
+#else
+    return -1;
+#endif
+}
+
+// ---- std/inflate.c
+// level 0 without carry-less products, 1 as the module does it, 2 always with them (16 bytes at least)
+int64_t sh_inflate_crc(int32_t level, int64_t c, const uint8_t *p, int32_t n, int32_t pp) {
+#ifdef HAS_INFLATE
+    const uint8_t *d = place(0, p, n, pp);
+#if FI_PMULL || FI_CLMUL
+    if (level == 2) return (uint32_t)~fi_crc_fold(~(uint32_t)c, d, n);
+#endif
+    return level ? fi_crc((uint32_t)c, d, n) : (uint32_t)~fi_crc_bytes(~(uint32_t)c, d, n);
+#else
+    return 0;
+#endif
+}
+int64_t sh_inflate_adler(int64_t a, const uint8_t *p, int32_t n, int32_t pp) {
+#ifdef HAS_INFLATE
+    return fi_adler((uint32_t)a, place(0, p, n, pp), n);
+#else
+    return 0;
+#endif
+}
+// the `dist` bytes of old, then a match of len bytes at that distance, which may write 31 more; out gets both
+int64_t sh_inflate_near(const uint8_t *old, int32_t dist, int32_t len, int32_t pp, uint8_t *out) {
+#ifdef HAS_INFLATE
+    size_t room = (size_t)dist + len + 31;
+    uint8_t *o = place(2, 0, room, pp);
+    memcpy(o, old, dist);
+    fi_copy_near(o + dist, dist, len);
+    return give(0, o, room, pp, out, (size_t)dist + len);
+#else
+    return 0;
+#endif
+}
+// 16 bytes of the n bytes at b, from one place to another that may overlap it
+int64_t sh_inflate_move(const uint8_t *b, int32_t n, int32_t to, int32_t from, int32_t pp, uint8_t *out) {
+#ifdef HAS_INFLATE
+    uint8_t *o = place(2, 0, n, pp);
+    memcpy(o, b, n);
+    fi_move16(o + to, o + from);
+    return give(0, o, n, pp, out, n);
+#else
+    return 0;
+#endif
 }
 
 int64_t sh_f32_bits(float x) { uint32_t b; memcpy(&b, &x, 4); return b; }
