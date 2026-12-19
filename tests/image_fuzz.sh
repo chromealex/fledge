@@ -50,6 +50,7 @@ if [ -n "$IMAGE_PLANT" ]; then
     }
     plant stb.c 'b->end - b->p >= 8 &&' 'b->end - b->p >= 7 &&'
     plant stb.c 'if (b->p == b->end) {' 'if (b->p > b->end) {'
+    plant stb.c 'if (b->n <= 56) fdg_jpeg_fill_slow(b);  // the end may' '// the end may'
     plant stb.c 'for (int c = first; c < end; c++)' 'for (int c = first; c <= end; c++)'
     plant stb.c $'} while (k < 64);\n    b->bits' $'} while (k < 80);\n    b->bits'
     plant png.c 'calloc(row + 2, 1)' 'calloc(row + 1, 1)'

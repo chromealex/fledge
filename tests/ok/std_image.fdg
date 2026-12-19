@@ -1,5 +1,7 @@
 // Standard module image: new, get, set, encode, decode, resize, crop, gray, paste, errors.
 use image
+use encoding
+use fs
 
 fn sum(img: image.Image) -> long {
 	var s: long = 0
@@ -165,6 +167,34 @@ test "files: write and read again" {
 	image.write("/tmp/fledge_std_image_test.png", a)?
 	let b = image.read("/tmp/fledge_std_image_test.png")?
 	assert b.width==3&&b.height==2&&image.get(b, 2, 1)==0x0A0B0CFF
+}
+
+// found by tests/image_fuzz.sh: the last number is too large, and the data ends right after it
+fn ends_broken() -> str {
+	return join([
+		"ffd8ffe000104a46494600010100000100010000ffdb0084003525282f2821352f2b2f3c39353f50855750494950a3757b6185c1aacb",
+		"c8beaabab7d5f0ffffd5e2ffe6b7baffffffffffffffffffceffffffffffffffffffff01393c3c5046509d57579dffdcbadcffffffff",
+		"ffffffffffffffffffffffffffffffffffff68ffffffffffffffffffffffffffffffffffffffffffffffffffffffffc0001108000c00",
+		"1703012200021101031101ffc401a20000010501010101010100000000000000000102030405060708090a0b10000201030302040305",
+		"0504040000017d01020300041105122131410613516107227114328195a1082342b1c11552d1f02433627282090a161718191a252627",
+		"28292a3435363738393a434445464748494a535455565758595a636465666768696a737475767778797a838485868788898a92939495",
+		"969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3",
+		"f4f5f6f7f8f9fa0100030101010101010101010000000000000102030405060708090a0b110002010204040304070504040001027700",
+		"0102031104052131061241510761711322328108144291a1b1c109233352f0156272d10a162434e125f11718191a262728292a353637",
+		"38393a434445464748494a535455565758595a636465666768696a737475767778797a82838485868788898a92939495969798999aa2",
+		"a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae2e3e4e5e6e7e8e9eaf2f3f4f5f6f7f8f9faff",
+		"c4001511020000000000000000000000000000004337ffda000c03010002110311003f0066d1d3e4209fee353fae0d7e6627d7fc2aae",
+		"6802c7cc4f08e3d828e3f50ffdd97fef",
+		], "")
+}
+
+test "a damaged picture is the same from memory and from a file" {
+	let text = encoding.from_hex(ends_broken())?
+	let data: [u8] = []
+	for i in 0..len(text) { push(data, text[i]) }
+	let path = "/tmp/fledge_std_image_test.jpg"
+	fs.write(path, text)?
+	assert same(image.read(path)?, image.decode(data)?)
 }
 
 test "errors carry the reason" {

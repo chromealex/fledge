@@ -22,6 +22,7 @@ static void *fz_malloc(size_t n) { void *p = malloc(n); if (p) memset(p, old, n 
 #define FDG_JPEG_UNGUARD(p, n) __asan_unpoison_memory_region(p, n)
 #endif
 #define malloc(n) fz_malloc(n)
+#define FDG_JPEG_BUF 131  // at least the 128 bytes that stb reads ahead
 #include IMAGE_SRC(stb.c)
 // the vendored writer has functions of these names too; the library compiles the two apart
 #define fdg_png_score fz_png_score
@@ -33,7 +34,13 @@ static void *fz_malloc(size_t n) { void *p = malloc(n); if (p) memset(p, old, n 
 void tn_cap_path(const char *path, int32_t how) { (void)path; (void)how; }
 
 #define OUT_MAX (1 << 24)
-static void stop(const char *why) { fprintf(stderr, "FAIL: %s\n", why); abort(); }
+static const uint8_t *given; static size_t given_n;
+static void stop(const char *why) {  // with the input, so that it can be kept as a test
+    fprintf(stderr, "FAIL: %s\ninput of %zu bytes: ", why, given_n);
+    for (size_t i = 0; i < given_n; i++) fprintf(stderr, "%02x", given[i]);
+    fprintf(stderr, "\n");
+    abort();
+}
 static size_t size_max = OUT_MAX;
 static long done[3];  // refused, broken, pictures
 // 0 refused, 1 broken, 2 a picture in *out
@@ -76,6 +83,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t n) {
     if (!fdg_image_is_png(data, (int64_t)n) && !fdg_image_is_jpeg(data, (int64_t)n)) return 0;
     unsigned char *a, *b;
     size_t la = 0, lb = 0;
+    given = data; given_n = n;
     int ra = decode(data, n, 0xA5, &a, &la), rb = decode(data, n, 0x5A, &b, &lb);
     if (ra != rb || la != lb) stop("two decodes differ in their answer");
     if (ra == 2 && memcmp(a, b, la) != 0) stop("the picture shows old contents of memory");
@@ -153,7 +161,18 @@ static size_t mutate_jpeg(uint8_t *d, size_t n, size_t max) {
     case 4:  // a marker in the data
         if (scan + 2 < n) { size_t p = scan + rnd() % (n - scan - 1); d[p] = 0xFF; d[p + 1] = rnd() % 4 ? (uint8_t)(0xD0 + rnd() % 8) : (uint8_t)rnd(); return n; }
         break;
-    case 5: return scan + rnd() % (n - scan + 1);  // cut off in the data
+    case 5:  // cut off in the data
+        if (rnd() % 2) return scan + rnd() % (n - scan + 1);
+        // numbers too large for a block, close to the end
+        for (int j = 0; j < k; j++) {
+            uint8_t *t = d + at[j];
+            if (t[1] == 0xDB && len[j] > 5) t[5] = 255;
+            if (t[1] == 0xC4 && len[j] > 21 && t[4] < 16) t[21 + rnd() % (len[j] - 21)] = (uint8_t)(10 + rnd() % 6);
+        }
+        if (scan + 40 < n) n = scan + 1 + rnd() % 40;
+        // long codes are mostly ones, and no byte is 255: that would be a marker
+        for (size_t i = scan; i < n; i++) d[i] = rnd() % 3 ? (uint8_t)~(1 << rnd() % 8) : (uint8_t)rnd();
+        return n;
     case 6: {  // inside one segment: a Huffman or quantisation table, the scan header
         for (int t = 0; t < 8 && d[at[s] + 1] != 0xC4; t++) s = (int)(rnd() % (unsigned)k);
         if (len[s] > 4) for (int t = 1 + (int)(rnd() % 3); t; t--) d[at[s] + 4 + rnd() % (rnd() % 2 && len[s] > 21 ? 17 : len[s] - 4)] = rnd() % 2 ? (uint8_t)(rnd() % 20) : (uint8_t)rnd();
@@ -262,7 +281,7 @@ int main(int argc, char **argv) {
     double limit = argc > 1 ? atof(argv[1]) : 10;
     seed ^= argc > 2 ? strtoull(argv[2], 0, 10) * 0x9E3779B97F4A7C15ull : 0;
     static uint8_t in[200][1 << 16], d[1 << 18];
-    size_t len[200], k = 0;
+    size_t len[200] = { 0 }, k = 0;
     for (int i = 0; i < 60; i++) {
         int w = 1 + (int)(rnd() % 70), h = 1 + (int)(rnd() % 40);
         uint8_t *px = malloc((size_t)w * h * 4);
@@ -273,6 +292,23 @@ int main(int argc, char **argv) {
         if (e && n <= 1 << 16) { memcpy(in[k], e, (size_t)n); len[k++] = (size_t)n; }
         free(e); free(px);
     }
+    // found once: the last number of the data is too large for its block. What it does depends on where the data ends.
+    static const char found[] =
+        "ffd8ffe000104a46494600010100000100010000ffdb0084003525282f2821352f2b2f3c39353f50855750494950a3757b6185c1aacb"
+        "c8beaabab7d5f0ffffd5e2ffe6b7baffffffffffffffffffceffffffffffffffffffff01393c3c5046509d57579dffdcbadcffffffff"
+        "ffffffffffffffffffffffffffffffffffff68ffffffffffffffffffffffffffffffffffffffffffffffffffffffffc0001108000c00"
+        "1703012200021101031101ffc401a20000010501010101010100000000000000000102030405060708090a0b10000201030302040305"
+        "0504040000017d01020300041105122131410613516107227114328195a1082342b1c11552d1f02433627282090a161718191a252627"
+        "28292a3435363738393a434445464748494a535455565758595a636465666768696a737475767778797a838485868788898a92939495"
+        "969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3"
+        "f4f5f6f7f8f9fa0100030101010101010101010000000000000102030405060708090a0b110002010204040304070504040001027700"
+        "0102031104052131061241510761711322328108144291a1b1c109233352f0156272d10a162434e125f11718191a262728292a353637"
+        "38393a434445464748494a535455565758595a636465666768696a737475767778797a82838485868788898a92939495969798999aa2"
+        "a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae2e3e4e5e6e7e8e9eaf2f3f4f5f6f7f8f9faff"
+        "c4001511020000000000000000000000000000004337ffda000c03010002110311003f0066d1d3e4209fee353fae0d7e6627d7fc2aae"
+        "6802c7cc4f08e3d828e3f50ffdd97fef";
+    for (size_t i = 0; i + 1 < sizeof found; i += 2) { unsigned v = 0; sscanf(found + i, "%2x", &v); in[k][len[k]++] = (uint8_t)v; }
+    k++;
     for (int i = 3; i < argc && k < 200; i++) {
         FILE *f = fopen(argv[i], "rb");
         size_t n = f ? fread(in[k], 1, 1 << 16, f) : 0;

@@ -85,7 +85,9 @@ static void fdg_jpeg_grey(stbi__jpeg *z, int j, int from) {
 #define FDG_JPEG_GUARD(p, n)
 #define FDG_JPEG_UNGUARD(p, n)
 #endif
+#ifndef FDG_JPEG_BUF  // the fuzzer has a small one, so that it ends at many places
 #define FDG_JPEG_BUF (1 << 16)
+#endif
 typedef uint32_t fdg_jpeg_look[1 << FDG_JPEG_LOOK];  // with its length in the type, so that UBSan checks an index
 typedef struct {
     uint64_t bits;
@@ -246,6 +248,7 @@ static int fdg_jpeg_decode_row(stbi__jpeg *z, fdg_jpeg_bits *b, int j) {
                 for (int x = 0; x < z->img_comp[n].h; ++x) {
                     if (b->n < b->pad) memset(data, 0, sizeof data);
                     else if (!fdg_jpeg_block(z, b, data, n)) {
+                        if (b->n <= 56) fdg_jpeg_fill_slow(b);  // the end may lie just ahead, not seen yet
                         if (!b->pad || b->n - b->pad >= 16) return 0;
                         memset(data, 0, sizeof data);  // the data ended in this block, perhaps in the middle of a code
                         b->n = -1;
