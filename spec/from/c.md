@@ -8,7 +8,7 @@ No pointers, manual memory, headers, macros or classes; a bad index or int overf
 | `uint8_t`, `int16_t` in arrays | `[u8]`, `[i16]`; reading one gives an int |
 | `char*`, `std::string` | `str`, immutable bytes: `s[0]` is an int, `s[0..2]` a str |
 | `int a[n]`, `std::vector<int>` | `var a = array(n, 0)`; `push(xs, 4)` |
-| `std::vector<S> v(n)` (n default items) | `var v = array(n, S { ... })`, not `push` in a loop: `v[j]` exists before item j is set |
+| `std::vector<S> v(n)` (n default items; `v[j]` is set later, so not `push` in a loop) | `value struct V { x: f64 }`: `let vs = array(n, V { x: 0.0 })`; a plain struct: `let pts = map(range(0, n), i => Point { x: 0.0, y: 0.0 })`, as `array` would put one shared struct in every slot |
 | `std::map`, `unordered_map` | `{str: int}` (insertion order); sorted: `use collections` |
 | classes | `struct P { x: f64, y: f64 }`, `fn norm(p: P) -> f64 { return p.x }` |
 | `struct` by value, `std::vector<S>` of structs | `value struct V { x: f64, y: f64 }`: copied where stored; change items in place, `ps[0].x += 1.0` (spec/values.md) |
