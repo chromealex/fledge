@@ -190,7 +190,6 @@ Loops run 5 to 20 times slower than machine code.
 | pipeline | 🟢 **0.635** | 🟢 **0.631** | 🔴 2.19 | 1.54 |
 
 🟢 best in row, 🔴 worst in row. Times include checking. Lua 5.4 was not installed; Lua 5.5.1 was.
-The Lua programs are those of the branch claude/bench-scripting.
 
 ## All commands
 

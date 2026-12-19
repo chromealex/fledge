@@ -1,7 +1,9 @@
 /* libfledge: run Fledge code inside a C program. See spec/embedding.md.
  * Build: cargo build --release, then link target/release/libfledge.a (and -lm; on Linux also -lpthread -ldl).
  * Programs run in the Fledge interpreter, or as machine code (fledge_context_jit). One call runs at a time; calls
- * from several threads wait for each other, and a host function may call into Fledge again on its thread. */
+ * from several threads wait for each other, and a host function may call into Fledge again on its thread.
+ * This C interface is experimental in Fledge 1.0 and planned to be stable in 1.1: until then names, layouts and behaviour
+ * may change in any 1.x release (COMPATIBILITY.md). */
 #ifndef FLEDGE_H
 #define FLEDGE_H
 #include <stdint.h>
