@@ -90,6 +90,17 @@ fn launch(m: &mut J, dir: &std::path::Path, py: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// `pathFormat` is optional in the protocol, with "path" as its default, but the lldb-dap of Xcode 26.6 refuses an
+/// `initialize` without it.
+fn initialize(m: &mut J) {
+    let J::Obj(top) = m else { return };
+    if let Some((_, J::Obj(args))) = top.iter_mut().find(|x| x.0 == "arguments") {
+        if !args.iter().any(|x| x.0 == "pathFormat") {
+            args.push(("pathFormat".into(), s("path")));
+        }
+    }
+}
+
 /// `fledge dap`: serve over standard input and output until the editor or lldb-dap ends.
 pub fn serve() -> i32 {
     let Some(dap) = lldb_dap() else {
@@ -133,6 +144,9 @@ pub fn serve() -> i32 {
             Ok(m) => m,
             Err(_) => continue,
         };
+        if m.get("type").str() == Some("request") && m.get("command").str() == Some("initialize") {
+            initialize(&mut m);
+        }
         if m.get("type").str() == Some("request") && m.get("command").str() == Some("launch") {
             if let Err(e) = launch(&mut m, &dir, &py) {
                 let reply = obj(vec![

@@ -1123,6 +1123,7 @@ fn objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Option<&str
         // nothing unwinds through Fledge code
         flags.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
     }
+    flags.extend(fledge::UNALIGNED.iter().map(|a| a.to_string()));
     if native {
         flags.push("-march=native".into());
     }
