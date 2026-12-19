@@ -345,6 +345,11 @@ pub struct Lower<'a> {
     uniform_attrs: HashMap<(usize, usize), u32>,
     /// the `@uniform(n)` arrays of the entry point being lowered, which it only reads
     uniform_arr: HashSet<String>,
+    /// the lengths of the tables of textures, `[texture2d; N]`, by the span of the parameter
+    table_len: HashMap<(usize, usize), u32>,
+    /// items of tables that the function being lowered reads, and those that are the texture of a built-in
+    table_seen: Vec<Span>,
+    table_used: HashSet<(usize, usize)>,
     /// type of the index of the `a[i]` lowered last: an atomic's helper takes an int
     index_ty: G,
     ret: G,
@@ -374,6 +379,10 @@ pub fn g_in(t: &TyEx, structs: &HashMap<String, Vec<(String, G)>>, lowered: bool
         TyEx::Arr(t) => G::Buf(Box::new(g_store(t, structs))),
         _ => G::Other,
     }
+}
+/// Is this `[texture2d]`, the type of a table of textures without its length?
+pub fn is_table(t: &TyEx) -> bool {
+    matches!(t, TyEx::Arr(t) if matches!(&**t, TyEx::Name(n, _) if n == "texture2d"))
 }
 /// The type of an item of an array or a field of a struct: lowering does not rename those.
 pub fn g_store(t: &TyEx, structs: &HashMap<String, Vec<(String, G)>>) -> G {
@@ -441,6 +450,9 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         mesh_out: HashSet::new(),
         uniform_attrs: p.attrs.iter().filter(|a| a.name == "uniform").filter_map(|a| emit::uniform_len(a).map(|n| ((a.on.s, a.on.e), n))).collect(),
         uniform_arr: HashSet::new(),
+        table_len: HashMap::new(),
+        table_seen: vec![],
+        table_used: HashSet::new(),
         index_ty: G::Other,
         ret: G::Void,
         pre: vec![],
@@ -516,8 +528,25 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
     if !entries.is_empty() {
         let used = super::layout::buffer_structs(p, &l.structs, false);
         for a in p.attrs.iter().filter(|a| a.name == FIXED) {
-            if !p.structs.iter().any(|s| used.contains(&s.name) && s.fields.iter().any(|f| f.1 == a.on)) {
+            let table = p.funcs.iter().any(|f| f.params.iter().any(|x| x.1 == a.on));
+            if !table && !p.structs.iter().any(|s| used.contains(&s.name) && s.fields.iter().any(|f| f.1 == a.on)) {
                 l.err("FDG0014", a.sp, "[T; N] is for a struct in a buffer of a shader, and no entry point takes this one; write [T]");
+            }
+        }
+    }
+    // `[T; N]` of a parameter is a table of textures of an entry point
+    for f in &p.funcs {
+        for x in &f.params {
+            if let Some(a) = p.attrs.iter().find(|a| a.name == FIXED && a.on == x.1) {
+                // a wrong length is reported already
+                let Ok(n) = a.args[0].parse() else { continue };
+                if !l.entries.contains(&f.sp.s) {
+                    l.err("FDG0014", a.sp, "a table of textures, [texture2d; N], is a parameter of an entry point only; read the texture there, or write [texture2d] for code of the CPU");
+                } else if n > 4096 {
+                    l.err("FDG0014", a.sp, "a table of textures has at most 4096 of them");
+                } else {
+                    l.table_len.insert((x.1.s, x.1.e), n);
+                }
             }
         }
     }
@@ -732,7 +761,15 @@ impl Lower<'_> {
             if gpu && matches!(&f.params[i].2, TyEx::Name(n, _) if n == "ray_query") {
                 self.err("FDG0013", f.params[i].1, "a ray_query stays in the function that makes it; pass the acceleration_structure and make the query there");
             }
-            let g = self.ty(&mut f.params[i].2, entry);
+            let table = self.table_len.get(&(f.params[i].1.s, f.params[i].1.e)).copied().filter(|_| entry);
+            let g = match table {
+                Some(n) => {
+                    let (name, sp) = (f.params[i].0.clone(), f.params[i].1);
+                    checks.push(length_check(mk(EK::Var(name.clone(), 0), sp), &name, n, &format!("{name}, a table of {n} textures,"), sp));
+                    G::Arr(Box::new(G::Tex), n)
+                }
+                None => self.ty(&mut f.params[i].2, entry),
+            };
             // the arrays of fixed length in a uniform; in a storage buffer, those of the first item
             if entry {
                 let name = &f.params[i].0;
@@ -777,7 +814,14 @@ impl Lower<'_> {
             self.err("FDG0013", f.sp, "a ray_query stays in the function that makes it; return its hit, ray_committed(q)");
         }
         let mut body = std::mem::take(&mut f.body);
+        self.table_seen.clear();
+        self.table_used.clear();
         self.block(&mut body);
+        for sp in std::mem::take(&mut self.table_seen) {
+            if !self.table_used.contains(&(sp.s, sp.e)) {
+                self.err("FDG0013", sp, "a texture of a table is read where it is taken: sample(textures[i], s, uv), load(textures[i], p, 0) or size(textures[i]); keep the index, not the texture");
+            }
+        }
         checks.append(&mut body);
         f.body = checks;
     }
@@ -1380,6 +1424,13 @@ impl Lower<'_> {
                 lane_index(i, &ti, &t);
                 self.index_ty = ti;
                 match t {
+                    G::Arr(t, _) if self.gpu && *t == G::Tex => {
+                        if !matches!(self.index_ty, I1 | U1) {
+                            self.err("FDG0006", sp, "the index of a table of textures is an int or a u32");
+                        }
+                        self.table_seen.push(sp);
+                        *t
+                    }
                     // an i64 item is a long on the CPU: read it as the i128 of GPU code
                     G::Buf(t) | G::Arr(t, _) if self.gpu && *t == G::V(S::L, 1) => {
                         let x = take(e);
@@ -1873,6 +1924,9 @@ impl Lower<'_> {
                 rewrite(self, format!("shader_fn_{name}_{}", names.join("_")), args);
             }
             return r;
+        }
+        if ts.first() == Some(&G::Tex) && (name == "sample" || TEX.iter().any(|f| f.0 == name)) {
+            self.table_used.insert((args[0].sp.s, args[0].sp.e));
         }
         // sample(t, s, uv, ivec2(dx, dy)): a constant offset in texels, as MSL and WGSL take it
         if name == "sample" && args.len() == 4 && ts.first() == Some(&G::Tex) {

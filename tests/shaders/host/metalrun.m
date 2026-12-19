@@ -26,6 +26,8 @@
 //   smp:linear|nearest[:repeat]  a sampler, clamp-to-edge or repeat; it also filters between mip levels
 //   accel:PATH        an instance acceleration structure (a buffer index): one instance, identity transform, mask
 //                     0xff, user id 0, of the opaque triangles of PATH (9 floats per triangle)
+//   table:N           a table of N textures (a buffer index): the next N texture resources are in it, as an argument
+//                     buffer of array<texture2d<float>, N> holds them
 // Options before FILE: --then ENTRY@N also dispatches the kernel ENTRY after the first one, with the
 // threadgroup counts that buffer N holds (an indirect dispatch: 3 uint32); --repeat N runs N times and prints the median GPU time in ms (GPU timestamps);
 // --r32 makes the render targets r32float (for a fragment shader that writes one float); --instances N draws N
@@ -88,12 +90,14 @@ int main(int argc, char **argv) {
         int render = !strcmp(mode, "render") || mesh;
         int r0 = mesh ? a + 10 : render ? a + 7 : a + 6;
         // acceleration structures that an instance structure uses: resident during the run
-        NSMutableArray *primAS = [NSMutableArray array];
+        NSMutableArray *primAS = [NSMutableArray array], *inTable = [NSMutableArray array];
         NSMutableArray *bufs = [NSMutableArray array], *texs = [NSMutableArray array], *smps = [NSMutableArray array];
         NSMutableArray *bufOut = [NSMutableArray array], *imgOut = [NSMutableArray array];
         // the explicit index of each resource of each kind, by its place in its list (-1: none). Not by object:
         // Metal gives the same sampler state for the same descriptor.
         NSMutableArray *bidx = [NSMutableArray array], *tidx = [NSMutableArray array], *sidx = [NSMutableArray array];
+        id<MTLBuffer> table = nil;
+        int slot = 0, slots = 0;
         for (int i = r0; i < argc; i++) {
             char rb[4200];
             snprintf(rb, sizeof rb, "%s", argv[i]);
@@ -105,8 +109,13 @@ int main(int argc, char **argv) {
                 idx = strtol(amp + 1, NULL, 10);
                 memmove(amp, colon, strlen(colon) + 1);
             }
-            NSUInteger before = bufs.count + texs.count + smps.count;
-            if (!strncmp(r, "accel:", 6)) {
+            NSUInteger before = bufs.count + texs.count + smps.count, texsBefore = texs.count;
+            if (!strncmp(r, "table:", 6)) {
+                slots = atoi(r + 6);
+                slot = 0;
+                table = [dev newBufferWithLength:slots * sizeof(MTLResourceID) options:MTLResourceStorageModeShared];
+                [bufs addObject:table];
+            } else if (!strncmp(r, "accel:", 6)) {
                 if (!dev.supportsRaytracing) { printf("SKIP: this GPU has no ray tracing\n"); return 77; }
                 NSData *d = readAll(r + 6);
                 id<MTLBuffer> vb = [dev newBufferWithBytes:d.bytes length:d.length options:MTLResourceStorageModeShared];
@@ -248,8 +257,13 @@ int main(int argc, char **argv) {
                 sd.sAddressMode = sd.tAddressMode = sd.rAddressMode = strstr(r, ":repeat") ? MTLSamplerAddressModeRepeat : MTLSamplerAddressModeClampToEdge;
                 [smps addObject:[dev newSamplerStateWithDescriptor:sd]];
             } else { fprintf(stderr, "metalrun: unknown resource %s\n", r); return 2; }
+            if (slot < slots && texs.count > texsBefore) {
+                ((MTLResourceID *)table.contents)[slot++] = ((id<MTLTexture>)texs.lastObject).gpuResourceID;
+                [inTable addObject:texs.lastObject];
+                [texs removeLastObject];
+            }
             if (bufs.count + texs.count + smps.count > before)
-                [(r[0] == 'b' || r[0] == 'a' && r[1] == 'c' ? bidx : r[0] == 's' ? sidx : tidx) addObject:@(idx)];
+                [(r[0] == 'b' || !strncmp(r, "table", 5) || r[0] == 'a' && r[1] == 'c' ? bidx : r[0] == 's' ? sidx : tidx) addObject:@(idx)];
         }
         // the index of each resource: given, or its place among those of its kind
         NSUInteger (^place)(NSArray *, NSUInteger) = ^NSUInteger(NSArray *list, NSUInteger i) {
@@ -357,6 +371,7 @@ int main(int argc, char **argv) {
                 id<MTLComputeCommandEncoder> e = [cb computeCommandEncoder];
                 [e setComputePipelineState:cps];
                 for (id<MTLAccelerationStructure> p in primAS) [e useResource:p usage:MTLResourceUsageRead];
+                for (id<MTLTexture> p in inTable) [e useResource:p usage:MTLResourceUsageRead];
                 for (NSUInteger i = 0; i < bufs.count; i++) {
                     if ([bufs[i] conformsToProtocol:@protocol(MTLAccelerationStructure)]) [e setAccelerationStructure:bufs[i] atBufferIndex:place(bufs, i)];
                     else [e setBuffer:bufs[i] offset:0 atIndex:place(bufs, i)];
@@ -395,6 +410,7 @@ int main(int argc, char **argv) {
                 }
                 [e setRenderPipelineState:rps];
                 for (id<MTLAccelerationStructure> p in primAS) [e useResource:p usage:MTLResourceUsageRead stages:MTLRenderStageFragment | (mesh ? MTLRenderStageMesh : 0)];
+                for (id<MTLTexture> p in inTable) [e useResource:p usage:MTLResourceUsageRead stages:MTLRenderStageVertex | MTLRenderStageFragment];
                 for (NSUInteger i = 0; i < bufs.count; i++) {
                     if ([bufs[i] conformsToProtocol:@protocol(MTLAccelerationStructure)]) {
                         [e setFragmentAccelerationStructure:bufs[i] atBufferIndex:place(bufs, i)];

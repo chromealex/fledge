@@ -22,6 +22,8 @@ pub enum PKind {
     Uniform,
     Storage,
     Texture,
+    /// `[texture2d; N]`: a table of N textures (EXPERIMENTAL)
+    Table(u32),
     Image,
     Sampler,
     /// `@workgroup(n) name: [T]`: n items shared by the invocations of a workgroup
@@ -40,7 +42,7 @@ pub struct Param {
     pub g: G,
     pub kind: PKind,
     /// for resources: the binding in WGSL, SPIR-V and HLSL (all resources counted), and the index in Metal
-    /// (buffers, textures and samplers counted apart)
+    /// (buffers, textures and samplers counted apart). A table of textures is in group 1 of WGSL, counted apart
     pub binding: u32,
     pub metal: u32,
     /// format of an image2d: `@format(...)`, rgba32float without one
@@ -140,11 +142,12 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             Stage::Mesh => "mesh",
         };
         let mut params = vec![];
-        let (mut binding, mut bufs, mut texs, mut smps) = (0, 0, 0, 0);
+        let (mut binding, mut bufs, mut texs, mut smps, mut tables) = (0, 0, 0, 0, 0);
         let mut bad = None;
         for (k, (name, sp, t)) in f.params.iter().enumerate() {
             let g = lower::g_in(t, structs, lowered);
             let g = if lowered { known(p, &f.locals[k], g) } else { g };
+            let g = layout::fixed(p, *sp, g);
             let shared = attrs_on(p, *sp).find(|a| a.name == "workgroup");
             let fmt = attrs_on(p, *sp).find(|a| a.name == "format").and_then(|a| a.args.first().cloned());
             if fmt.is_some() && g != G::Img {
@@ -256,6 +259,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                 }
                 _ => match &g {
                     G::Buf(_) => PKind::Storage,
+                    G::Arr(_, n) if lower::is_table(t) => PKind::Table(*n),
                     g if g.is_tex() => PKind::Texture,
                     G::Img => PKind::Image,
                     G::Smp | G::SmpCmp => PKind::Sampler,
@@ -283,6 +287,12 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                     bufs += 1;
                     (binding, bufs - 1)
                 }
+                // the registers of HLSL: the next table starts after the N textures of this one
+                PKind::Table(n) => {
+                    bufs += 1;
+                    tables += n;
+                    (tables - n, bufs - 1)
+                }
                 PKind::Texture | PKind::Image => {
                     texs += 1;
                     (binding, texs - 1)
@@ -293,7 +303,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                 }
                 _ => (u32::MAX, u32::MAX),
             };
-            if b != u32::MAX {
+            if b != u32::MAX && !matches!(kind, PKind::Table(_)) {
                 binding += 1;
             }
             params.push(Param { name: name.clone(), g, kind, binding: b, metal: m, fmt });
@@ -501,6 +511,9 @@ struct E<'a> {
     cur: String,
     /// the module variables of WGSL written so far
     globs: HashSet<String>,
+    /// the tables of textures of the entry point being written, and the lengths of all that have their struct in MSL
+    tables: HashMap<String, u32>,
+    table_types: HashSet<u32>,
 }
 
 pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
@@ -522,7 +535,7 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
             }
         }
     }
-    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), fnames: HashMap::new(), locals: vec![], ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new() };
+    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), fnames: HashMap::new(), locals: vec![], ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new() };
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
         if buf.contains(&s.name) {
@@ -616,7 +629,11 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
         if mesh {
             e.out.push_str("enable wgpu_mesh_shader;\n");
         }
-        if rq || mesh {
+        let table = es.iter().any(|en| en.params.iter().any(|x| matches!(x.kind, PKind::Table(_))));
+        if table {
+            e.out.push_str("enable wgpu_binding_array;\n");
+        }
+        if rq || mesh || table {
             e.out.push('\n');
         }
     }
@@ -988,6 +1005,14 @@ impl E<'_> {
         }
         written.extend(atomic.iter().cloned());
         self.atomic = atomic;
+        self.tables = en.params.iter().filter_map(|x| if let PKind::Table(n) = x.kind { Some((x.name.clone(), n)) } else { None }).collect();
+        if m {
+            for n in en.params.iter().filter_map(|x| if let PKind::Table(n) = x.kind { Some(n) } else { None }) {
+                if self.table_types.insert(n) {
+                    let _ = writeln!(self.out, "struct fledge_textures_{n} {{\n    array<texture2d<float>, {n}> t;\n}};\n");
+                }
+            }
+        }
         for (i, x) in en.params.iter().enumerate() {
             let t = &f.locals[i];
             let id = self.id(&x.name);
@@ -1070,6 +1095,8 @@ impl E<'_> {
                         }
                         (PKind::Image, true) => format!("{} {glob} [[texture({mi})]]", self.image(&x.fmt, read.contains(&x.name))),
                         (PKind::Texture, true) => format!("{} {glob} [[texture({mi})]]", self.g(&x.g)),
+                        (PKind::Table(n), true) => format!("constant fledge_textures_{n}& {glob} [[buffer({mi})]]"),
+                        (PKind::Table(n), false) => format!("@group(1) @binding({b}) var {glob}: binding_array<texture_2d<f32>, {n}>;"),
                         (PKind::Sampler, true) => format!("sampler {glob} [[sampler({mi})]]"),
                         (PKind::Uniform, false) => format!("@group(0) @binding({b}) var<uniform> {glob}: {};", self.g(&x.g)),
                         (PKind::UniformArr(_), true) => {
@@ -1096,6 +1123,13 @@ impl E<'_> {
                     }
                 }
             }
+        }
+        // naga takes the id of the workgroup as one value of the whole dispatch, but an index made from it must be marked:
+        // what comes from a variable it marks
+        for x in en.params.iter().filter(|x| !m && !self.tables.is_empty() && x.kind == PKind::Builtin("workgroup_id".into())) {
+            let id = self.id(&x.name);
+            pre.push(format!("var {id}_each = {id};"));
+            self.rename.insert(x.name.clone(), format!("{id}_each"));
         }
         if m && !inputs.is_empty() {
             let _ = writeln!(self.out, "struct {name}_in {{\n{}\n}};\n", inputs.join("\n"));
@@ -1140,7 +1174,7 @@ impl E<'_> {
             .params
             .iter()
             .map(|x| match (&x.kind, &x.g) {
-                (PKind::UniformArr(_), _) => 1,
+                (PKind::UniformArr(_) | PKind::Table(_), _) => 1,
                 (_, G::Buf(t)) => layout::lengths(t, &structs).len(),
                 (_, g) => layout::lengths(g, &structs).len(),
             })
@@ -1597,6 +1631,19 @@ impl E<'_> {
             }
             // the check that a lane exists (in_lanes in lower.rs) is for the CPU
             EK::Index(a, i) if matches!(a.k, EK::Str(_)) => self.ex(i),
+            // past the end, or below 0: the last texture, never a foreign descriptor
+            EK::Index(a, i) if matches!(&a.k, EK::Var(v, _) if self.tables.contains_key(v)) => {
+                let EK::Var(v, _) = &a.k else { unreachable!() };
+                let last = self.tables[v] - 1;
+                let (a, t) = (self.ex(a), if m { ".t" } else { "" });
+                match &i.k {
+                    EK::Int(k) if (0..=last as i128).contains(k) => format!("{a}{t}[{k}]"),
+                    _ => {
+                        let i = self.ex(i);
+                        format!("{a}{t}[min({}({}), {last}u)]", if m { "uint" } else { "u32" }, strip(&i))
+                    }
+                }
+            }
             EK::Index(a, i) => {
                 let at = matches!(&a.k, EK::Var(v, _) if self.atomic.contains(v));
                 let (a, i) = (self.ex(a), self.ex(i));

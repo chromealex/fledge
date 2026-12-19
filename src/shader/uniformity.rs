@@ -77,7 +77,7 @@ pub fn check<'a>(p: &'a Prog, entries: &[emit::Entry], file_of: &'a dyn Fn(usize
             .params
             .iter()
             .map(|x| match &x.kind {
-                emit::PKind::Uniform | emit::PKind::UniformArr(_) | emit::PKind::Texture | emit::PKind::Sampler | emit::PKind::Accel => false,
+                emit::PKind::Uniform | emit::PKind::UniformArr(_) | emit::PKind::Texture | emit::PKind::Table(_) | emit::PKind::Sampler | emit::PKind::Accel => false,
                 emit::PKind::Storage => written.contains(&x.name),
                 _ => true,
             })

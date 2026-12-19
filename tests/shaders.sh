@@ -200,6 +200,59 @@ for v in 'out: [int]|out[0] = far.deep(3)|no recursion' 't: texture2d, s: sample
     case $out in *'"FDG0013"'*"$want"*) ;; *) fail "a function of another file: $out" ;; esac
 done
 
+# Tables of textures. An index that may differ within a draw or dispatch is marked as such for Vulkan and D3D12, also
+# one made from the id of the workgroup; none is past the end; one from a uniform buffer needs no mark.
+cat >"$dir/table.fdg" <<'F'
+@compute(8)
+fn mixed(@builtin(workgroup_id) wg: uvec3, textures: [texture2d; 7], out: [vec4]) {
+    out[int(wg.x)] = load(textures[int(wg.x)], ivec2(0), 0)
+}
+F
+out=$("$fledge" shader "$dir/table.fdg" --target hlsl); grep -q 'NonUniformResourceIndex(min(uint(' <<<"$out" || fail "table, workgroup id, HLSL: $out"
+out=$("$fledge" shader "$dir/table.fdg" --target msl); grep -q 'textures.t\[min(uint(.*), 6u)\]' <<<"$out" || fail "table, MSL: $out"
+sed 's/@builtin(workgroup_id) wg: uvec3/p: ivec4/; s/wg\.x/p.x/g' "$dir/table.fdg" >"$dir/table1.fdg"
+out=$("$fledge" shader "$dir/table1.fdg" --target hlsl); case $out in *NonUniformResourceIndex*) fail "table, uniform index: marked" ;; *'min(uint('*', 6u)'*) ;; *) fail "table, uniform index: $out" ;; esac
+if have spirv-dis; then
+    for v in table:1 table1:0; do
+        "$fledge" shader "$dir/${v%:*}.fdg" --target spirv -o "$dir/table.spv" >/dev/null
+        got=$(spirv-dis "$dir/table.spv" | grep -c 'OpDecorate .* NonUniform$')
+        [ "$got" -gt 0 ] && got=1
+        [ "$got" = "${v#*:}" ] || fail "${v%:*}, SPIR-V: NonUniform $got"
+    done
+fi
+if have glslangValidator; then
+    for v in tables:look:comp tablefrag:fs:frag; do
+        IFS=: read -r n e st <<<"$v"
+        glslangValidator -D -V -S $st -e $e "$dir/$n.hlsl" -o "$dir/$n.x.spv" >"$dir/log" 2>&1 || fail "glslang $n: $(head -c 600 "$dir/log")"
+    done
+fi
+for t in wgsl:WGSL glsl:'GLSL ES'; do
+    case $("$fledge" shader "$dir/table.fdg" --target ${t%%:*}) in *'"FDG0023"'*"${t#*:}"*"no tables of textures"*) ;; *) fail "table: ${t%%:*} takes it" ;; esac
+done
+# on the CPU an index past the end stops the program, as everywhere; so does a table with too few textures
+for v in '0|3|ok' '3|3|FDG1001' '0-1|3|FDG1001' '0|2|exactly 3 items'; do
+    IFS='|' read -r i n want <<<"$v"
+    cat >"$dir/table2.fdg" <<F
+@compute(1)
+fn k(@builtin(global_invocation_id) id: uvec3, textures: [texture2d; 3], which: [int], out: [vec4]) {
+    out[0] = load(textures[which[0]], ivec2(0), 0)
+}
+
+fn main() {
+    let out = array(1, vec4(0.0))
+    let textures: [texture2d] = []
+    for i in 0..$n {
+        push(textures, texture2d(1, 1, [1.0, 2.0, 3.0, 4.0]))
+    }
+    k(uvec3(0), textures, [$i+len(args())], out)
+    print("ok")
+}
+F
+    for mode in "" --interpret; do
+        case $("$fledge" run $mode "$dir/table2.fdg" 2>&1) in *"$want"*) ;; *) fail "table on the CPU, index $i of $n $mode: $("$fledge" run $mode "$dir/table2.fdg" 2>&1)" ;; esac
+    done
+done
+
 # Errors: code, a part of the message, then the program. A fix is applied with `fledge fix` and must check.
 expect() {
     local code=$1 part=$2
@@ -660,6 +713,37 @@ expect FDG0002 'is the type of a field of a shader struct only' <<'F'
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, xs: [float; 4], out: [float]) {
     out[0] = xs[0]
+}
+F
+expect FDG0014 'a parameter of an entry point only' <<'F'
+fn f(ts: [texture2d; 4]) -> vec4 {
+    return load(ts[0], ivec2(0), 0)
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, ts: [texture2d; 4], out: [vec4]) {
+    out[0] = load(ts[1], ivec2(0), 0)
+}
+F
+expect FDG0013 'keep the index, not the texture' <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, ts: [texture2d; 4], out: [vec4]) {
+    let t = ts[int(id.x)]
+    out[0] = load(t, ivec2(0), 0)
+}
+F
+expect FDG0013 'keep the index, not the texture' <<'F'
+fn f(t: texture2d) -> vec4 {
+    return load(t, ivec2(0), 0)
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, ts: [texture2d; 4], out: [vec4]) {
+    out[0] = f(ts[int(id.x)])
+}
+F
+expect FDG0014 'at most 4096' <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, ts: [texture2d; 5000], out: [vec4]) {
+    out[0] = load(ts[0], ivec2(0), 0)
 }
 F
 expect FDG0013 'stays in its buffer' <<'F'

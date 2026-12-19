@@ -12,6 +12,8 @@ pub struct Parser {
     done_attrs: Vec<Attr>,
     /// the type of a struct field comes next, which may be `[T; N]`; its N, once read
     in_field: bool,
+    /// the same for a parameter, where only a table of textures has one
+    in_param: bool,
     fixed: Option<(String, Span)>,
     /// > 0 inside ( ) or [ ], where line breaks are ignored
     depth: usize,
@@ -146,7 +148,7 @@ impl Parser {
                 }
             }
         }
-        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], in_field: false, fixed: None, depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None, ifaces }
+        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], in_field: false, in_param: false, fixed: None, depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None, ifaces }
     }
     fn cur(&self) -> &Tok {
         &self.t[self.i]
@@ -709,7 +711,13 @@ impl Parser {
                 self.attach(*s);
             }
             self.expect(":", "and a type after the parameter name")?;
+            self.in_param = self.at("[");
             let ty = self.ty()?;
+            self.in_param = false;
+            // a table of textures of an entry point, as for fields (shader/lower.rs checks it)
+            if let Some((n, sp)) = self.fixed.take() {
+                self.done_attrs.extend(names.iter().map(|x| Attr { name: FIXED.into(), args: vec![n.clone()], sp, on: x.1 }));
+            }
             for (n, s) in names {
                 params.push((n, s, ty.clone()));
             }
@@ -1000,7 +1008,8 @@ impl Parser {
         }
         Ok(None)
     }
-    /// The `; N` of `[T; N]`, an array of fixed length: only a field of a struct that a shader reads has one.
+    /// The `; N` of `[T; N]`, an array of fixed length: a field of a struct that a shader reads has one, and a
+    /// table of textures.
     fn length(&mut self, in_field: bool) -> R<()> {
         let st = self.bump().sp;
         let t = self.bump();
@@ -1012,7 +1021,7 @@ impl Parser {
         if in_field {
             self.fixed = Some((n, t.sp));
         } else {
-            let d = Diag::new("FDG0002", st.to(t.sp), "[T; N] is the type of a field of a shader struct only (spec/shaders.md); other arrays are written [T]");
+            let d = Diag::new("FDG0002", st.to(t.sp), "[T; N] is the type of a field of a shader struct only, or a table [texture2d; N] (spec/shaders.md); other arrays are written [T]");
             self.errs.push(d.fix(st.s, t.sp.e, ""));
         }
         Ok(())
@@ -1028,6 +1037,7 @@ impl Parser {
             return Ok(TyEx::Map(Box::new(k), sp, Box::new(v)));
         }
         let in_field = std::mem::take(&mut self.in_field);
+        let in_param = std::mem::take(&mut self.in_param);
         if self.eat("[") {
             if self.at("]") {
                 // Go's []int
@@ -1043,7 +1053,7 @@ impl Parser {
             let t = self.ty()?;
             self.nest -= 1;
             if self.at(";") {
-                self.length(in_field)?;
+                self.length(in_field || in_param && matches!(&t, TyEx::Name(n, _) if n == "texture2d"))?;
             }
             self.expect("]", "after the element type")?;
             return Ok(TyEx::Arr(Box::new(t)));

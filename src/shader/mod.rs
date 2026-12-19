@@ -336,6 +336,9 @@ fn lacks(w: &str, name: &str, other: &str) -> Result<(), String> {
     if w.contains("enable wgpu_mesh_shader;") {
         return Err(format!("FDG0023: {name} has no mesh shaders (@mesh); use {other}"));
     }
+    if w.contains("enable wgpu_binding_array;") {
+        return Err(format!("FDG0023: {name} has no tables of textures ([texture2d; N]); use {other}, or a texture2d_array"));
+    }
     Ok(())
 }
 

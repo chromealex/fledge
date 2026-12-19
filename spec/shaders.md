@@ -216,6 +216,23 @@ It writes whole items, `verts[i] = v` and `tris[i] = uvec3(a, b, c)`, never read
 `mesh_counts(vertices, triangles)` once. The fragment shader takes V. On the CPU the outputs are plain arrays.
 There are no object (task, amplification) shaders yet.
 
+## Tables of textures (EXPERIMENTAL)
+
+`textures: [texture2d; N]` in an entry point is a table of N textures, N up to 4096 and a number or a constant of the file. They
+may differ in size and mip levels. `textures[i]` stands only as the first argument of a texture function, as
+`sample(textures[m.albedo], s, uv)`, `load` or `size`: keep the index, not the texture. `len(textures)` is N.
+
+- i may differ from one pixel or invocation to the next. Where Fledge cannot see that it does not, HLSL gets
+  `NonUniformResourceIndex` and SPIR-V `NonUniform`; Metal needs no mark.
+- An index past the end or below 0 reads the last texture on every GPU (`min(uint(i), N-1)`), never a foreign descriptor. On
+  the CPU it stops the program (FDG1001).
+- The host puts a texture in every slot: one that is empty is undefined on every GPU. Put a 1 x 1 texture into unused slots.
+- Metal: an argument buffer, `array<texture2d<float>, N>`, at the next `[[buffer]]` index; write each texture's `gpuResourceID` (8
+  bytes) and call `useResource`. Vulkan: set 1, one binding with N descriptors, feature
+  shaderSampledImageArrayNonUniformIndexing. D3D12: N registers in space1. The binding in set 1 and the first register of a table
+  are the sum of the lengths of the tables before it. WGSL and GLSL ES have no such tables (FDG0023): use a `texture2d_array`.
+- On the CPU it is an array of exactly N textures.
+
 ## How the EXPERIMENTAL parts were checked
 
 | | MSL | SPIR-V | HLSL | WGSL | GLSL ES |
@@ -225,6 +242,7 @@ There are no object (task, amplification) shaders yet.
 | mesh shaders | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | FDG0023 | FDG0023 |
 | `@uniform(n)`, `[T; N]` | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | naga, not run | run as WebGL2 |
 | mip levels, bias, gradients | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
+| tables of textures | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | FDG0023 | FDG0023 |
 | `frag_depth` | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
 
 HLSL is for DXC: shader model 6.0, or 6.2 with f16 and 6.5 with ray queries and mesh shaders; not promised for FXC
@@ -291,7 +309,7 @@ struct Frame {
 - On the CPU the field is an ordinary array, `Frame { planes: array(6, vec4(0.0)), ... }`. A call of the entry point stops if
   it does not have N items (in a storage buffer it looks at the first struct only).
 - In GPU code such a struct stays in its parameter: use `f.bones[i]` and `len(f.planes)`, pass items to functions. It cannot be
-  a local, an argument or a result. `[T; N]` stands nowhere else: not as a parameter, and in no struct that no shader reads.
+  a local, an argument or a result. `[T; N]` stands nowhere else but in tables of textures (below): not in a struct that no shader reads.
 
 ## GLSL ES and WebGL2
 

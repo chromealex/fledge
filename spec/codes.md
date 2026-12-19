@@ -490,7 +490,7 @@ fledge fix: no
 
 ## FDG0023 shader feature the target lacks
 
-WGSL and GLSL ES have no ray queries, mesh shaders or 64-bit integers, GLSL ES buffers no f16. Use `--target msl`, `spirv` or `hlsl`, or a smaller type.
+WGSL and GLSL ES have no ray queries, mesh shaders, `[texture2d; N]` or 64-bit integers, GLSL ES buffers no f16. Use `--target msl`, `spirv` or `hlsl`, or a smaller type.
 
 ```wrong
 @compute(64)

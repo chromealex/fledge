@@ -18,6 +18,7 @@ NAME.gpu says what to run, one item per line, resources in parameter order:
   tex3 NAME W H D VALUES          rgba32float texture3d, slice by slice
   depth NAME W H VALUES           depth32float texture, one value per pixel
   deptharr NAME W H N VALUES      depth32float texture2d_array
+  table NAME N                    a table [texture2d; N]: the next N textures (tex, mip) are in it
   img NAME W H [FMT]              a writable image, rgba32float or FMT (read back as 4 floats per pixel)
   smpcmp linear|nearest           a comparison sampler (less-equal)
   accel NAME VALUES               an acceleration structure of the triangles VALUES (9 floats each); a GPU without
@@ -104,6 +105,8 @@ for line in open(spec):
         vs = values(w[2:])
         open(path, "wb").write(struct.pack(f"<{len(vs)}f", *vs))
         res.append(f"accel:{path}")
+    elif w[0] == "table":
+        res.append("table:" + w[2])
     elif w[0] == "smpcmp":
         res.append("smpcmp:" + w[1])
     elif w[0] == "smp":
