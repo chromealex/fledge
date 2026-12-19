@@ -343,6 +343,34 @@ int32_t fdg_objc_family(const char *s, int64_t n) {
     }
     return 0;
 }
+// Does method `sel` of o give an object or a class? A method without a result leaves anything in the register of the
+// result, so objc.send asks the runtime first. A method that o only forwards is known by its signature.
+_Bool fdg_objc_gives(void *o, void *sel) {
+#if FDG_OBJC
+    static void *(*method)(void *, void *), *(*class_of)(void *);
+    static const char *(*types)(void *);
+    static void *(*send)(void *, void *, void *);
+    static void *sig, *ret;
+    if (!__atomic_load_n(&ret, __ATOMIC_ACQUIRE)) {
+        void *(*reg)(const char *) = (void *(*)(const char *))fdg_objc_fn("sel_registerName");
+        class_of = (void *(*)(void *))fdg_objc_fn("object_getClass");
+        types = (const char *(*)(void *))fdg_objc_fn("method_getTypeEncoding");
+        method = (void *(*)(void *, void *))fdg_objc_fn("class_getInstanceMethod");
+        send = (void *(*)(void *, void *, void *))fdg_objc_fn("objc_msgSend");
+        sig = reg("methodSignatureForSelector:");
+        __atomic_store_n(&ret, reg("methodReturnType"), __ATOMIC_RELEASE);
+    }
+    if (!o) return 0;
+    void *m = method(class_of(o), sel);
+    const char *t = m ? types(m) : 0;
+    if (!m && method(class_of(o), sig)) t = (const char *)send(send(o, sig, sel), ret, 0);
+    while (t && *t && strchr("rnNoORVA", *t)) t++; // const, in, out, ...
+    return t && (*t == '@' || *t == '#');
+#else
+    (void)o, (void)sel;
+    return 0;
+#endif
+}
 // The address of an object as a number, as a key of a Fledge map.
 int64_t fdg_objc_key(void *o) { return (int64_t)(intptr_t)o; }
 

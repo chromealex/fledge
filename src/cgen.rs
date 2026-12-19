@@ -490,7 +490,11 @@ impl<'a> C<'a> {
             // libm's functions, which clang knows by their names: see inline.rs
             let pasted = x.sym.starts_with("fdg_") && crate::inline::defines(runtime, &x.sym) || crate::inline::libm(x);
             let id = c_ident(x);
-            if pasted && syms.insert(id.clone()) {
+            if pasted && x.sym.starts_with("fdg_objc_msg_") && syms.insert(id.clone()) {
+                // std/objc.c defines these without a signature: each `extern fn` gives them its own
+                let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
+                let _ = writeln!(o, "#define {id} (({} (*)({}))(void *){})", c_ty(&x.ret), ps.join(", "), x.sym);
+            } else if pasted && syms.insert(id.clone()) {
                 let _ = writeln!(o, "#define {id} {}", x.sym);
             } else if syms.insert(id.clone()) {
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();

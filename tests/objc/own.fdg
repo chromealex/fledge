@@ -49,6 +49,7 @@ test "a function releases the objects it made when it returns" {
 	assert !alive(slot)
 	assert autoreleased_here(slot)==1
 	assert !alive(slot)
+	c.free(slot)
 }
 
 test "an object that a function returns lives on" {
@@ -58,6 +59,7 @@ test "an object that a function returns lives on" {
 	assert objc.retain_count(a)==1
 	objc.send1(a, "addObject:", objc.nsstr("x"))
 	assert objc.describe(a)!=""
+	c.free(w)
 }
 
 test "each loop round releases its objects" {
@@ -76,6 +78,7 @@ test "each loop round releases its objects" {
 		n += len(objc.text(s))
 	}
 	assert !alive(first)&&n>0
+	c.free(first)
 }
 
 test "objects pushed into an older array stay" {
@@ -85,6 +88,7 @@ test "objects pushed into an older array stay" {
 	}
 	let w = weak(all[0])
 	assert alive(w)&&objc.text(all[99])=="text number 99 of the array, not tagged"
+	c.free(w)
 }
 
 test "struct results come back in registers or memory" {
@@ -146,6 +150,14 @@ test "an object sent to another thread has a reference there" {
 	}
 	let t = spawn describe_job(Job { name: "yy", o: s })
 	assert wait(t)==44
+}
+
+test "a message without a result gives nil" {
+	let a = objc.new("NSMutableArray")
+	for i in 0..200 {
+		assert objc.is_nil(objc.send1(a, "addObject:", objc.nsstr($"{i}")))
+	}
+	assert objc.is_nil(objc.send(a, "removeAllObjects"))
 }
 
 fn main() {

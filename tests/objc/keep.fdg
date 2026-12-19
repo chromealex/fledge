@@ -30,6 +30,7 @@ test "a long-lived field releases the object it replaces" {
 	}
 	assert !alive(first)
 	assert objc.retain_count(h.cur)==1&&h.n==1000
+	c.free(first)
 }
 
 struct Seen {
@@ -82,6 +83,7 @@ test "a callback that keeps nothing releases what it took" {
 	let slot = c.alloc(8)
 	visit(50, (o, i, stop) => count(s, o, slot))
 	assert s.n==50&&!alive(slot)
+	c.free(slot)
 }
 
 fn ask(o: objc.id, first: ptr) -> bool {
@@ -97,6 +99,7 @@ test "an object that a method gives back is autoreleased" {
 	let first = c.alloc(8)
 	assert ask(o, first)
 	assert !alive(first)
+	c.free(first)
 }
 
 fn main() {

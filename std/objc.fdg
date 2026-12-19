@@ -56,24 +56,31 @@ extern fn _send_bool(o: objc.id, s: ptr, a: objc.id) -> bool = "objc_msgSend"
 extern fn lend(o: objc.id) -> ptr = "objc_retain"
 extern fn _family(name: str, n: long) -> int = "fdg_objc_family"
 
+extern fn _gives(o: objc.id, s: ptr) -> bool = "fdg_objc_gives"
+
 // The objc.id of a message result by the rules of ARC: methods of the alloc, new, copy and mutableCopy families
-// give +1, init consumes its receiver and gives +1, the others +0.
-fn _result(name: str, r: ptr) -> objc.id {
+// give +1, init consumes its receiver and gives +1, the others +0. nil for a method that gives no object.
+fn _result(name: str, gives: bool, r: ptr) -> objc.id {
+	if !gives {
+		return nil()
+	}
 	return match _family(name, long(len(name)))==0 { true => take(r), false => own(r) }
 }
-// a message without arguments whose result is an object (or nothing): send(app, "run")
+// a message without arguments whose result is an object (or nothing, then nil): send(app, "run")
 fn send(o: objc.id, name: str) -> objc.id {
 	if _family(name, long(len(name)))==2 {
 		return own(_send(borrow(lend(o)), sel(name)))
 	}
-	return _result(name, _send(o, sel(name)))
+	let gives = _gives(o, sel(name))
+	return _result(name, gives, _send(o, sel(name)))
 }
 // a message with one object argument: send1(window, "setContentView:", view)
 fn send1(o: objc.id, name: str, a: objc.id) -> objc.id {
 	if _family(name, long(len(name)))==2 {
 		return own(_send_p(borrow(lend(o)), sel(name), a))
 	}
-	return _result(name, _send_p(o, sel(name), a))
+	let gives = _gives(o, sel(name))
+	return _result(name, gives, _send_p(o, sel(name), a))
 }
 // [[Name alloc] init]
 fn new(class_name: str) -> objc.id {
