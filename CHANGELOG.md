@@ -7,6 +7,10 @@ before 2.0. Features marked experimental may still change in 1.x.
 
 The first stable release. Everything below is new since 0.5; earlier versions are summarised at the end.
 
+### Language
+
+- Fixed: a `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
+
 ### Performance and size
 
 - Built programs drop runtime code they do not use (`-dead_strip`, `--gc-sections`): hello world and fib are about
