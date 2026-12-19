@@ -1609,6 +1609,8 @@ impl E<'_> {
                 let j = args.join(", ");
                 match (f, m) {
                     ("inversesqrt", true) => format!("rsqrt({j})"),
+                    ("inversesqrt", false) => format!("inverseSqrt({j})"),
+                    ("faceforward", false) => format!("faceForward({j})"),
                     // pow of a negative base is undefined in WGSL, GLSL and HLSL; Metal's powr is that pow, and faster
                     ("pow", true) => format!("powr({j})"),
                     ("radians", _) => format!("({} * {})", a[0], self.lit_k(std::f64::consts::PI / 180.0, wide.kind().unwrap_or(S::F))),
