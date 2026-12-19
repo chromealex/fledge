@@ -41,6 +41,7 @@ fn open(path: str) -> Reader! {
 }
 
 fn next(r: Reader) -> [str]? {
+	if r._more&&_is_null(r._f) { r._more = false }
 	if r._more {
 		let k = _row(r._f)
 		if k>0 {
