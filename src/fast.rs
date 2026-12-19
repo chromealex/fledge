@@ -405,9 +405,16 @@ fn divides(op: Op, r: &Expr) -> Info {
 
 impl Facts {
     pub fn new(p: &Prog) -> Facts {
+        Facts::with(p, Vals(p.structs.iter().map(|s| s.value).collect(), p.enums.iter().map(|e| e.value).collect()))
+    }
+    /// For the interpreter and its bytecode, which keep value structs and enums on the heap (spec/values.md): one
+    /// that is stored or returned is memory that a region must not free.
+    pub fn on_heap(p: &Prog) -> Facts {
+        Facts::with(p, Vals(vec![false; p.structs.len()], vec![false; p.enums.len()]))
+    }
+    fn with(p: &Prog, values: Vals) -> Facts {
         // every function by itself, then what the functions it calls add
         let n = p.funcs.len();
-        let values = Vals(p.structs.iter().map(|s| s.value).collect(), p.enums.iter().map(|e| e.value).collect());
         let mut calls = vec![vec![]; n];
         let mut funcs: Vec<Info> = vec![];
         let stores: Vec<Vec<usize>> = p.funcs.iter().map(cap_stores).collect();

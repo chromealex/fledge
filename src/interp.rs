@@ -2346,7 +2346,7 @@ impl Program {
             codes: (0..room.max(p.funcs.len())).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect(),
             all: UnsafeCell::new(vec![]),
         };
-        let mut c = C { p, facts: Facts::new(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0 };
+        let mut c = C { p, facts: Facts::on_heap(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0 };
         for i in 0..p.funcs.len() {
             let f = if p.funcs[i].is_test && !tests { Fun { nlocals: 0, body: Box::new(|_| Flow::Next), nparams: 0, code: None } } else { c.compiled(i) };
             unsafe { prog.put(i, f) };
@@ -2373,7 +2373,7 @@ impl Program {
     /// # Safety
     /// Not at the same time as another `install` or `set_native`.
     pub unsafe fn install(&self, p: &Prog, which: &[usize]) {
-        let mut c = C { p, facts: Facts::new(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0 };
+        let mut c = C { p, facts: Facts::on_heap(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0 };
         let made: Vec<(usize, Fun)> = which.iter().map(|&i| (i, c.compiled(i))).collect();
         for (i, f) in made {
             self.put(i, f);
