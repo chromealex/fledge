@@ -80,7 +80,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - `image`: PNG files are written by Fledge's own encoder. Short trials on the picture decide whether it looks for
   repeated parts. Photos are written 4 to 10 times as fast as with zlib at level 2, text and user interfaces 2 times,
   and a noisy picture with stripes 2 times. Files were at most 1.15 times as large in our tests, often smaller
-  (bench/modules/README.md).
+  (bench/modules/README.md). Pictures without transparency are written as RGB, without alpha: photos are about 14%
+  smaller, and `read` gives the same pixels as before.
 - `image.read` and `audio.read` read from pipes too (`/dev/stdin`, a named pipe), with the same results as from a file.
 
 ### Tools
@@ -159,6 +160,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   A change that the copy would hide is FDG0012: the function changes captured data or a global variable, or the data
   of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`.
 - An `http.Stream`, a `websocket.Socket` and the file of `log` may be used and closed by several tasks at once.
+- Function values that call each other through an array, a map or a struct compile again when the program also starts a
+  task with a function value, and other data of the same type no longer makes a global `let` unreadable for tasks.
 - `main` may wait on a channel for what a `websocket` or `http` handler will send: with `websocket` this was FDG1020
   (deadlock) until somebody connected.
 - Threads that end (of each `websocket` connection, of an `http` server that stops, of tasks) give back all their

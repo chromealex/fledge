@@ -948,7 +948,7 @@ class Gen:
         if c == 37 and self.modules:
             return self.module_stmt()
         if c == 38:
-            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt])()
+            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt])()
         return self.decl()
 
     def decl(self, t=None):
@@ -1716,6 +1716,89 @@ class Gen:
             self.emit("} else e {")
             self.emit("\tprint(e)")
             self.emit("}")
+
+    def table_stmt(self):
+        """Functions in an array, a map or structs that call each other out of it, so that the data holds itself; called
+        here, and from another thread, which gets a copy."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        h, n = self.name("tab"), self.r.randint(1, 4)
+        where = self.pick(["array", "map", "struct"])
+        decl, put, get = {
+            "array": ("[fn(int) -> int] = []", "push({h}, {f})", "tab_call({h}[{k}], {x})"),
+            "map": ("{{str: fn(int) -> int}} = {{}}", '{h}["{k}"] = {f}', 'tab_call({h}[str({k})], {x})'),
+            "struct": ("[TabEntry] = []", 'push({h}, TabEntry {{ name: "{k}", run: {f} }})', "{h}[{k}].run({x})"),
+        }[where]
+        if where != "struct" and "fn tab_call(f: fn(int) -> int, x: int) -> int {" not in self.extra:
+            self.extra += ["fn tab_call(f: fn(int) -> int, x: int) -> int {", "\treturn f(x)", "}"]
+        if where == "struct" and "struct TabEntry {" not in self.extra:
+            self.extra += ["struct TabEntry {", "\tname: str", "\trun: fn(int) -> int", "}"]
+        a = self.name("cap")
+        body = [f"let {a} = [{', '.join(str(self.r.randint(0, 99)) for _ in range(self.r.randint(1, 5)))}]", f"let {h}: " + decl.format()]
+        for k in range(n + 1):
+            # entry 0 calls nothing, and all the others get there when n is used up
+            calls = "+".join(get.format(h=h, k=f"{self.r.randint(1, n)}*min(1, max(0, n-{d}))", x=f"n-{d}") for d in [self.r.randint(1, 3)] for _ in range(self.r.randint(1, 2)))
+            f = f"n => ({calls})%1000+{self.r.randint(0, 9)}" if k else f"n => {a}[0]+n"
+            if where != "struct":
+                f = "(" + f + ")"
+            body.append(put.format(h=h, k=k, f=f))
+        top = get.format(h=h, k=self.r.randint(1, n) if where != "map" else str(self.r.randint(1, n)), x="n")
+        depth = self.r.randint(0, 9)
+        if self.chance(0.5):  # it outlives the function that made it
+            self.extra += [f"fn {h}make() -> fn(int) -> int {{"] + ["\t" + b for b in body] + [f"\treturn n => {top}+len({h})", "}"]
+            self.emit(f"let {h}f = {h}make()")
+        else:
+            for b in body:
+                self.emit(b)
+            self.emit(f"let {h}f: fn(int) -> int = n => {top}+len({h})")
+        self.emit(f"print({h}f({depth}))")
+        if self.chance(0.6):
+            self.emit(f"let {h}g: fn() -> int = () => {h}f({depth})")
+            self.emit(f"let {h}t = spawn {h}g()")
+            self.emit(f"print(len(join(map(range(0, {self.r.randint(100, 2000)}), i => str(i)), \"\")))")
+            self.emit(f"print(wait({h}t))")
+
+    def shared_stmt(self):
+        """One http.Stream or websocket.Socket used by several tasks, sometimes closed meanwhile. Printed is only what
+        does not depend on their order: how much all of them got together, when nobody closed it."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        h, tasks, ri = self.name("conn"), self.r.randint(2, 4), self.r.randint
+        if self.chance(0.5):
+            self.uses.add("http")
+            if "fn conn_read(s: http.Stream, most: int) -> int {" not in self.extra:
+                self.extra += ["fn conn_body(n: int) -> str {", "\tlet a: [str] = array(n, \"0123456789\")", "\treturn join(a, \"\")", "}",
+                               "fn conn_read(s: http.Stream, most: int) -> int {", "\tvar n = 0", "\tfor _ in 0..most {", "\t\tif let part = http.read(s) {",
+                               "\t\t\tif part == \"\" { return n }", "\t\t\tn += len(part)", "\t\t} else { return n }", "\t}", "\thttp.close(s)", "\treturn n", "}"]
+            size = self.pick([0, 1, 100, 5000, 60000])
+            self.extra += [f"fn {h}run() -> ! {{", f"\tlet server = http.start(0, r => http.text(200, conn_body({size})))?",
+                           "\tlet url = \"http://127.0.0.1:\"+str(server.port)+\"/\"", f"\tfor i in 0..{ri(1, 4)} {{", "\t\tlet s = http.open(http.request(\"GET\", url))?",
+                           "\t\tvar ts: [task[int]] = []", f"\t\tfor _ in 0..{tasks} {{ push(ts, spawn conn_read(s, 1000000)) }}", "\t\tvar n = 0",
+                           "\t\tfor t in ts { n += wait(t) }", "\t\tprint(n)", "\t\thttp.close(s)"]
+            if self.chance(0.7):
+                self.extra += ["\t\tlet cut = http.open(http.request(\"GET\", url))?", f"\t\tvar us: [task[int]] = []", f"\t\tfor k in 0..{tasks} {{ push(us, spawn conn_read(cut, 1+k*{ri(0, 9)})) }}",
+                               *(["\t\thttp.close(cut)"] if self.chance(0.5) else []), "\t\tlet next = http.open(http.request(\"GET\", url))?", "\t\tfor t in us { wait(t) }",
+                               "\t\thttp.close(cut)", "\t\tprint(conn_read(next, 1000000))"]
+            self.extra += ["\t}", "\thttp.stop(server)", "}"]
+        else:
+            self.uses.add("websocket")
+            if "fn conn_echo(ws: websocket.Socket) {" not in self.extra:
+                self.extra += ["fn conn_echo(ws: websocket.Socket) {", "\twhile true {", "\t\tif let m = websocket.receive(ws) {", "\t\t\tif let _ = websocket.send(ws, m+m) {} else { return }",
+                               "\t\t} else { return }", "\t}", "}",
+                               "fn conn_say(ws: websocket.Socket, n: int) -> int {", "\tfor i in 0..n {", "\t\tif let _ = websocket.send(ws, \"m\"+str(i%10)) {} else { return i }", "\t}", "\treturn n", "}",
+                               "fn conn_hear(ws: websocket.Socket, n: int) -> int {", "\tvar got = 0", "\tfor i in 0..n {", "\t\tif let m = websocket.receive(ws) { got += len(m) } else { return got }", "\t}", "\treturn got", "}"]
+            n = ri(1, 60)
+            self.extra += [f"fn {h}run() -> ! {{", "\tlet server = websocket.start(0, ws => conn_echo(ws))?", "\tlet url = \"ws://127.0.0.1:\"+str(server.port)+\"/\"",
+                           f"\tfor i in 0..{ri(1, 4)} {{", "\t\tlet ws = websocket.connect(url)?", "\t\tvar ts: [task[int]] = []", "\t\tvar us: [task[int]] = []",
+                           f"\t\tfor _ in 0..{tasks} {{", f"\t\t\tpush(ts, spawn conn_hear(ws, {n}))", f"\t\t\tpush(us, spawn conn_say(ws, {n}))", "\t\t}",
+                           "\t\tvar a = 0", "\t\tfor t in ts { a += wait(t) }", "\t\tfor t in us { a += wait(t) }", "\t\tprint(a)", "\t\twebsocket.close(ws)", "\t\tprint(websocket.is_open(ws))"]
+            if self.chance(0.7):
+                self.extra += ["\t\tlet cut = websocket.connect(url)?", f"\t\tlet x = spawn conn_hear(cut, 1000000)", f"\t\tlet y = spawn conn_say(cut, {ri(1, 200)})", f"\t\tconn_say(cut, {ri(0, 50)})",
+                               "\t\twebsocket.close(cut)", "\t\tlet next = websocket.connect(url)?", "\t\twait(x)", "\t\twait(y)", "\t\twebsocket.close(cut)", "\t\tprint(websocket.is_open(next))", "\t\twebsocket.close(next)"]
+            self.extra += ["\t}", "\twebsocket.stop(server)", "}"]
+        self.emit(f"if let _ = {h}run() {{}} else e {{")
+        self.emit("\tprint(e)")
+        self.emit("}")
 
     def lend_ops(self):
         """Changes of a [str] at the place P in round r: lines of Fledge, and the same for a list of Python."""
