@@ -24,7 +24,7 @@ from marks import mark_row  # noqa: E402
 import scene  # noqa: E402
 from shaders import SHADERS, PORTS, ORIG, UP  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "bench", "shaders"))
-from tools import SLANGC, buffer_sizes, rustgpu_build, rustgpu_cmd, slang_layouts, slang_repack  # noqa: E402
+from tools import RUSTUP_HOME, SLANGC, buffer_sizes, rustgpu_build, rustgpu_cmd, slang_layouts, slang_repack  # noqa: E402
 
 FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
 ARGS = sys.argv[1:]
@@ -36,6 +36,9 @@ GPU = "--no-gpu" not in ARGS
 ONLY_COLS = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--cols"), None)
 # --test: every version once at a small size (each shader's `test` size), outputs compared, nothing written
 TEST = "--test" in ARGS
+# the test compares Fledge with the originals also where Slang and rust-gpu are not installed; a benchmark needs them
+HAVE_SLANG = not TEST or os.path.exists(SLANGC)
+HAVE_RUSTGPU = not TEST or os.path.exists(RUSTUP_HOME)
 # --sources: only the tokens and lines of the sources (no GPU, no compile times), kept with the earlier rows
 SOURCES = "--sources" in ARGS
 GPU = GPU and not SOURCES
@@ -123,7 +126,7 @@ def build(s):
     # Slang (slangc's own MSL; and SPIR-V through SPIRV-Cross) and rust-gpu ports, where they exist; their resources
     # are declared in the order of the Fledge parameters, so they take the same binding numbers
     slang = os.path.join(PORTS, f"{name}.slang")
-    if os.path.exists(slang) and (not ONLY_COLS or {"slang", "slang via SPIR-V"} & set(ONLY_COLS)):
+    if os.path.exists(slang) and HAVE_SLANG and (not ONLY_COLS or {"slang", "slang via SPIR-V"} & set(ONLY_COLS)):
         cc["slang"] = [SLANGC, slang, "-target", "metal", "-line-directive-mode", "none", "-o", w + ".slang.metal"]
         sh(cc["slang"])
         out["slang"] = (w + ".slang.metal", s["entry"])
@@ -131,7 +134,7 @@ def build(s):
         sh(cc["slang via SPIR-V"])
         out["slang via SPIR-V"] = (spirv_cross(w + ".slang.spv", s["entry"], w + ".sspv.metal", True), None)
         SLANG[name] = (slang_layouts(slang, "spirv"), slang_layouts(slang, "metal"))
-    if os.path.exists(os.path.join(PORTS, f"{name}.rs")) and (not ONLY_COLS or "rust-gpu" in ONLY_COLS):
+    if os.path.exists(os.path.join(PORTS, f"{name}.rs")) and HAVE_RUSTGPU and (not ONLY_COLS or "rust-gpu" in ONLY_COLS):
         rustgpu_build(name, w + ".rust.spv")
         cc["rust-gpu"] = [["touch", os.path.join(PORTS, f"{name}.rs")], rustgpu_cmd(name, w + ".rust.spv")]
         out["rust-gpu"] = (spirv_cross(w + ".rust.spv", s["entry"], w + ".rust.metal", True), None)
@@ -349,8 +352,9 @@ def main():
     sh(["clang", "-fobjc-arc", "-O2", os.path.join(ROOT, "tests", "shaders", "host", "metalrun.m"), "-framework", "Metal",
         "-framework", "Foundation", "-o", METALRUN])
     sh([FLEDGE, "shader", os.path.join(PORTS, "fullscreen.fdg"), "--target", "msl", "-o", os.path.join(TMP, "fullscreen.metal")])
-    sh([SLANGC, os.path.join(PORTS, "fullscreen.slang"), "-target", "metal", "-line-directive-mode", "none", "-o",
-        os.path.join(TMP, "fullscreen.slang.metal")])
+    if HAVE_SLANG:
+        sh([SLANGC, os.path.join(PORTS, "fullscreen.slang"), "-target", "metal", "-line-directive-mode", "none", "-o",
+            os.path.join(TMP, "fullscreen.slang.metal")])
     gpu, comp, toks, nlines, notes = [], [], [], [], []
     loads = []
     for s in SHADERS:
