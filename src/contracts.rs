@@ -525,7 +525,7 @@ pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, de
         body.push(st(SK::Return(Some(var(IT, sp))), sp));
         let name = format!("{}'inv", s.name);
         let ty = TyEx::Name(s.name.clone(), sp);
-        made.push(Func { name: name.clone(), sp, params: vec![(IT.into(), sp, ty.clone())], ret: Some(ty), body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
+        made.push(Func { name: name.clone(), sp, params: vec![(IT.into(), sp, ty.clone())], ret: Some(ty), body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default(), has: 0 });
         // for the readers of json and config: the message, or "" when it holds
         let mut body = vec![];
         for c in &cs {
@@ -538,7 +538,7 @@ pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, de
         body.push(st(SK::Return(Some(ex(EK::Str(String::new()), sp))), sp));
         let ty = TyEx::Name(s.name.clone(), sp);
         let str_ty = TyEx::Name("str".into(), sp);
-        made.push(Func { name: format!("{}'broken", s.name), sp, params: vec![(IT.into(), sp, ty)], ret: Some(str_ty), body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
+        made.push(Func { name: format!("{}'broken", s.name), sp, params: vec![(IT.into(), sp, ty)], ret: Some(str_ty), body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default(), has: 0 });
         let clauses = cs.into_iter().cloned().collect();
         invs.insert((at(sp.s), s.name.clone()), Inv { name: s.name.clone(), check: name, fields, clauses });
     }

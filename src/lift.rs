@@ -5,6 +5,9 @@ use crate::ast::*;
 
 pub fn lift(p: &mut Prog) {
     for i in 0..p.funcs.len() {
+        if !p.funcs[i].may(has::INLINE) {
+            continue;
+        }
         let mut body = std::mem::take(&mut p.funcs[i].body);
         let mut made = vec![];
         let at = p.funcs.len();
@@ -12,6 +15,7 @@ pub fn lift(p: &mut Prog) {
             stmt(s, &mut |e| lambda(e, &p.funcs[i], at, &mut made), &mut |_| {});
         }
         p.funcs[i].body = body;
+        p.funcs[i].has &= !has::INLINE;
         p.funcs.extend(made);
     }
 }
@@ -68,6 +72,7 @@ fn lambda(e: &mut Expr, parent: &Func, at: usize, made: &mut Vec<Func>) {
         locals,
         ret_ty: (**ret).clone(),
         env,
+        has: parent.has & !has::INLINE,
     });
     e.k = EK::Closure(at + made.len() - 1, caps);
 }
