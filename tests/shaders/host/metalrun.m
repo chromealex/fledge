@@ -30,6 +30,7 @@
 //                     mask, user id, opaque (0: its triangles are candidates), number of triangles; then all triangles
 //   table:N           a table of N textures (a buffer index): the next N texture resources are in it, as an argument
 //                     buffer of array<texture2d<float>, N> holds them
+//   metalrun --device   prints what the GPU says it can do
 // Options before FILE: --then ENTRY@N also dispatches the kernel ENTRY after the first one, with the
 // threadgroup counts that buffer N holds (an indirect dispatch: 3 uint32); --repeat N runs N times and prints the median GPU time in ms (GPU timestamps);
 // --r32 makes the render targets r32float (for a fragment shader that writes one float); --instances N draws N
@@ -80,6 +81,16 @@ int main(int argc, char **argv) {
             else break;
         }
         if (argc == 2 && !strcmp(argv[1], "--name")) { puts(MTLCreateSystemDefaultDevice().name.UTF8String ?: ""); return 0; }
+        if (argc == 2 && !strcmp(argv[1], "--device")) {
+            id<MTLDevice> d = MTLCreateSystemDefaultDevice();
+            if (!d) { printf("no Metal device\n"); return 0; }
+            printf("%s, macOS %s, argument buffers of tier %d, families", d.name.UTF8String, NSProcessInfo.processInfo.operatingSystemVersionString.UTF8String,
+                   d.argumentBuffersSupport == MTLArgumentBuffersTier2 ? 2 : 1);
+            struct { const char *n; int f; } fs[] = {{"Apple5", 1005}, {"Apple7", 1007}, {"Apple9", 1009}, {"Mac2", 2002}, {"Common3", 3003}, {"Metal3", 5001}};
+            for (int k = 0; k < 6; k++) if ([d supportsFamily:(MTLGPUFamily)fs[k].f]) printf(" %s", fs[k].n);
+            printf(", ray tracing %d, unified memory %d\n", d.supportsRaytracing, d.hasUnifiedMemory);
+            return 0;
+        }
         if (argc - a < 3) { fprintf(stderr, "usage: see metalrun.m\n"); return 2; }
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
         // textures that the CPU fills or reads: a GPU with its own memory has no shared ones
@@ -101,8 +112,9 @@ int main(int argc, char **argv) {
         // the explicit index of each resource of each kind, by its place in its list (-1: none). Not by object:
         // Metal gives the same sampler state for the same descriptor.
         NSMutableArray *bidx = [NSMutableArray array], *tidx = [NSMutableArray array], *sidx = [NSMutableArray array];
-        id<MTLBuffer> table = nil;
-        int slot = 0, slots = 0;
+        // each table of textures: its place in bufs and its textures; filled when the function is there
+        NSMutableArray *tables = [NSMutableArray array];
+        int slots = 0;
         for (int i = r0; i < argc; i++) {
             char rb[4200];
             snprintf(rb, sizeof rb, "%s", argv[i]);
@@ -117,9 +129,8 @@ int main(int argc, char **argv) {
             NSUInteger before = bufs.count + texs.count + smps.count, texsBefore = texs.count;
             if (!strncmp(r, "table:", 6)) {
                 slots = atoi(r + 6);
-                slot = 0;
-                table = [dev newBufferWithLength:slots * sizeof(MTLResourceID) options:MTLResourceStorageModeShared];
-                [bufs addObject:table];
+                [tables addObject:@[ @(bufs.count), [NSMutableArray array] ]];
+                [bufs addObject:[dev newBufferWithLength:slots * sizeof(MTLResourceID) options:MTLResourceStorageModeShared]];
             } else if (!strncmp(r, "accel:", 6) || !strncmp(r, "accels:", 7)) {
                 if (!dev.supportsRaytracing) { printf("SKIP: this GPU has no ray tracing\n"); return 77; }
                 struct { float m[12]; uint32_t mask, user, opaque, triangles; } one = {{1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}, 0xff, 0, 1, 0}, *in = &one;
@@ -276,8 +287,9 @@ int main(int argc, char **argv) {
                 sd.sAddressMode = sd.tAddressMode = sd.rAddressMode = strstr(r, ":repeat") ? MTLSamplerAddressModeRepeat : MTLSamplerAddressModeClampToEdge;
                 [smps addObject:[dev newSamplerStateWithDescriptor:sd]];
             } else { fprintf(stderr, "metalrun: unknown resource %s\n", r); return 2; }
-            if (slot < slots && texs.count > texsBefore) {
-                ((MTLResourceID *)table.contents)[slot++] = ((id<MTLTexture>)texs.lastObject).gpuResourceID;
+            if (slots > 0 && texs.count > texsBefore) {
+                [tables.lastObject[1] addObject:texs.lastObject];
+                slots--;
                 [inTable addObject:texs.lastObject];
                 [texs removeLastObject];
             }
@@ -289,6 +301,25 @@ int main(int argc, char **argv) {
             NSArray *ix = list == bufs ? bidx : list == smps ? sidx : tidx;
             long n = i < ix.count ? [ix[i] longValue] : -1;
             return n >= 0 ? (NSUInteger)n : i;
+        };
+        // Tables of textures: with argument buffers of tier 2 the host writes the ids of the textures itself; tier 1 has a
+        // layout of its own, which only an encoder of the function knows. METALRUN_TABLES=encoder takes the encoder always.
+        const char *how = getenv("METALRUN_TABLES");
+        BOOL encoder = dev.argumentBuffersSupport < MTLArgumentBuffersTier2 || (how && !strcmp(how, "encoder"));
+        void (^fill)(id<MTLFunction>) = ^(id<MTLFunction> f) {
+            for (NSArray *t in tables) {
+                NSUInteger b = [t[0] unsignedIntegerValue];
+                NSArray<id<MTLTexture>> *ts = t[1];
+                if (!encoder) {
+                    for (NSUInteger k = 0; k < ts.count; k++) ((MTLResourceID *)[bufs[b] contents])[k] = ts[k].gpuResourceID;
+                    continue;
+                }
+                id<MTLArgumentEncoder> ae = [f newArgumentEncoderWithBufferIndex:place(bufs, b)];
+                id<MTLBuffer> ab = [dev newBufferWithLength:ae.encodedLength options:MTLResourceStorageModeShared];
+                [ae setArgumentBuffer:ab offset:0];
+                for (NSUInteger k = 0; k < ts.count; k++) [ae setTexture:ts[k] atIndex:k];
+                bufs[b] = ab;
+            }
         };
         id<MTLCommandQueue> q = [dev newCommandQueue];
         double *times = calloc(repeat, sizeof(double));
@@ -305,6 +336,7 @@ int main(int argc, char **argv) {
             if (!f) { fprintf(stderr, "metalrun: no kernel %s\n", argv[a + 2]); return 2; }
             cps = [dev newComputePipelineStateWithFunction:f error:&err];
             if (!cps) { fprintf(stderr, "metalrun: %s\n", err.localizedDescription.UTF8String); return 1; }
+            fill(f);
             grid = MTLSizeMake(atoi(argv[a + 3]), atoi(argv[a + 4]), atoi(argv[a + 5]));
             if (then) {
                 char e2[256];
@@ -348,6 +380,7 @@ int main(int argc, char **argv) {
             md.meshFunction = fn(lib, [NSString stringWithUTF8String:argv[a + 2]]);
             md.fragmentFunction = fn(lib, [NSString stringWithUTF8String:argv[a + 3]]);
             if (!md.meshFunction || !md.fragmentFunction) { fprintf(stderr, "metalrun: no mesh or fragment function\n"); return 2; }
+            fill(md.fragmentFunction);
             targetPaths = [[NSString stringWithUTF8String:argv[a + 6]] componentsSeparatedByString:@","];
             MTLPixelFormat tf = r32 ? MTLPixelFormatR32Float : MTLPixelFormatRGBA32Float;
             for (NSUInteger c = 0; c < targetPaths.count; c++) md.colorAttachments[c].pixelFormat = tf;
@@ -373,6 +406,7 @@ int main(int argc, char **argv) {
             rd.vertexFunction = fn(vlib, vs);
             rd.fragmentFunction = fn(lib, [NSString stringWithUTF8String:argv[a + 3]]);
             if (!rd.vertexFunction || !rd.fragmentFunction) { fprintf(stderr, "metalrun: no vertex or fragment function\n"); return 2; }
+            fill(rd.fragmentFunction);
             targetPaths = [[NSString stringWithUTF8String:argv[a + 6]] componentsSeparatedByString:@","];
             MTLPixelFormat tf = r32 ? MTLPixelFormatR32Float : MTLPixelFormatRGBA32Float;
             for (NSUInteger k = 0; k < targetPaths.count; k++) rd.colorAttachments[k].pixelFormat = tf;
