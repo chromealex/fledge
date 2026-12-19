@@ -3,7 +3,7 @@
 //! None of it may change what a program does, so most of this file finds out what code cannot do.
 use crate::ast::*;
 use crate::cgen::C;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// What is known about a function or an expression.
 #[derive(Clone, Copy)]
