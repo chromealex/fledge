@@ -67,7 +67,11 @@ extern "C" {
 /// The command itself failed: JSON on standard output, exit code 2.
 pub fn die(m: String) -> ! {
     println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", diag::esc(&m));
-    std::process::exit(2)
+    exit(2)
+}
+/// Ends the compiler; inside `fledge watch --hot` the code says whether the program had started (hot::compiling).
+pub fn exit(code: i32) -> ! {
+    std::process::exit(if hot::not_started() { hot::NOT_STARTED } else { code })
 }
 
 pub fn need_main(p: &ast::Prog) -> usize {
