@@ -19,10 +19,14 @@ changes captured data and goes to another thread. Until then, do not write such 
   map or struct from outside, except the slot of its own item (`out[i] = ...`) and a sum (`total += ...`).
 - **The only data shared on purpose** are channels, atomic counters and values in a `mutex`, and each has
   safe operations only; also frozen values, which nothing can change, and rings and atomic arrays (below).
+- **C objects stay on their thread.** A value with a `ptr` in it cannot go to another thread in any of these ways
+  (FDG0012): nothing knows whether the C library allows that, or who still uses the object. One task owns the object and
+  the others send it requests through a channel; `fledge spec c` has the example. `sqlite.Db` and `postgres.Db` are made
+  for threads and may be shared. A mark for other such C libraries may come in 1.1.
 
 So code within this rule has no data races, and `parallel` gives the same results as the same code without it.
-There are no global variables, and inline functions copy what they capture (spec/functions.md), which is what
-makes this cheap to check. `parallel`, `spawn` and `lock` are contextual words; the new built-ins (`wait`, `send`, `receive`, `close`, ...) can be
+Global variables belong to the main thread (spec/globals.md), and inline functions copy what they capture
+(spec/functions.md), which is what makes this cheap to check. `parallel`, `spawn` and `lock` are contextual words; the new built-ins (`wait`, `send`, `receive`, `close`, ...) can be
 replaced by functions of yours, as other built-ins can.
 
 ## parallel for: the same work on many items
