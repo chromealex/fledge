@@ -18,7 +18,6 @@ xcrun -f metal >/dev/null 2>&1 && metal=1
 # a Chromium for WebGL2: FLEDGE_BROWSER, or the headless shell that Playwright keeps
 browser=${FLEDGE_BROWSER:-$(ls "$HOME"/Library/Caches/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell 2>/dev/null | tail -1)}
 [ $metal = 1 ] || echo "SKIP Metal compiler and GPU runs: no xcrun metal"
-[ -n "${FLEDGE_TEST_NO_GPU:-}" ] && echo "SKIP GPU runs: FLEDGE_TEST_NO_GPU is set"
 [ -n "$naga" ] || echo "SKIP WGSL check: no naga"
 [ -n "$browser" ] || echo "SKIP WebGL2: no headless Chromium (FLEDGE_BROWSER)"
 have spirv-val || echo "SKIP SPIR-V check: no spirv-val"
@@ -85,8 +84,7 @@ for f in "$here"/*.fdg; do
         done >"$dir/glsl.log"
         [ -s "$dir/glsl.log" ] && fail "$(cat "$dir/glsl.log")"
     fi
-    # FLEDGE_TEST_NO_GPU=1: no GPU runs (Intel macOS runners have only a virtual GPU, whose float results differ)
-    if [ $metal = 1 ] && [ -f "$here/$n.gpu" ] && [ -z "${FLEDGE_TEST_NO_GPU:-}" ]; then
+    if [ $metal = 1 ] && [ -f "$here/$n.gpu" ]; then
         python3 "$here/gpu.py" "$fledge" "$dir/metalrun" "$f" "$dir" || fail "gpu $n"
     fi
     # render samples also draw with WebGL2 in a headless Chromium, if there is one

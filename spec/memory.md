@@ -43,7 +43,7 @@ Memory is given back by regions, never one value at a time:
   freed this way.
 
 A loop that stores anything else into older data (a young array held in a variable, a call to a function that
-keeps what it gets, a `parallel for` whose slots get texts, arrays or structs) frees nothing per round, as before. What it made stays until an enclosing region ends, or
+keeps what it gets, a `parallel for` whose slots or items get texts, arrays or structs) frees nothing per round, as before. What it made stays until an enclosing region ends, or
 until the program ends.
 
 ## Objective-C objects
