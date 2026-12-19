@@ -10,4 +10,4 @@ std: index_repo inflate install io llm memory net notices package_capabilities p
 std: regex_engine registry release_evidence script stack std std_errors std_private std_shadow std_text terminal
 std: threads
 graphics: asm_ref bench bench_asm cap_text com debug determinism devtools examples front_fuzz fuzz macos_min migrate mobile mobile_lib objc
-graphics: scale shader_u32 shaders vk wasm win_align zero_gaps
+graphics: scale shader_u32 shaders vk wasm win_align window_threads zero_gaps
