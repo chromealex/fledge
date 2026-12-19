@@ -163,7 +163,10 @@ pub fn serve(args: &[String]) -> i32 {
             return Err(err("FDG0000", format!("unknown argument {a}; see fledge mcp --help")));
         }
         let full = std::fs::canonicalize(&root).map_err(|e| err("FDG0000", format!("--root {root}: {e}")))?;
-        std::env::set_current_dir(&full).map_err(|e| err("FDG0000", format!("--root {root}: {e}")))?;
+        // without the \\?\ that Windows puts before a full name: the tests get this folder, and the runtime takes such names for
+        // devices, which no capability allows
+        let dir = full.to_str().and_then(|s| s.strip_prefix(r"\\?\")).filter(|s| s.as_bytes().get(1) == Some(&b':')).map_or(full.clone(), Into::into);
+        std::env::set_current_dir(&dir).map_err(|e| err("FDG0000", format!("--root {root}: {e}")))?;
         let _ = query::ROOT.set(full);
         Ok((rights, max))
     })();

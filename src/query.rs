@@ -52,7 +52,7 @@ fn norm(p: &str) -> String {
         }
     }
     let full: PathBuf = v.iter().collect();
-    let here = std::env::current_dir().ok().and_then(|d| full.strip_prefix(d).ok().map(Path::to_path_buf));
+    let here = std::env::current_dir().ok().and_then(|d| full.strip_prefix(d).ok().or_else(|| full.strip_prefix(ROOT.get()?).ok()).map(Path::to_path_buf));
     let p = here.unwrap_or(full).to_string_lossy().into_owned();
     if cfg!(windows) { p.replace('\\', "/") } else { p }
 }
