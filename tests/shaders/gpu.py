@@ -28,7 +28,8 @@ NAME.gpu says what to run, one item per line, resources in parameter order:
   compare NAME [tol=T] [frac=F]   NAME: a buf, an img, or `target` (the image a render makes); the CPU run
                                   prints the same floats, one per line. F: share of values that may differ.
                                   Several compare lines: the CPU prints the values of each in turn.
-  virtual OLD NEW                 on the virtual GPU of a macOS guest, both sides run the source with NEW for OLD
+  virtual OLD NEW                 on the virtual GPU of an Intel macOS guest, and only there (its name is asked),
+                                  both sides run the source with NEW for OLD, and a line says so
 """
 import math, os, re, struct, subprocess, sys
 
@@ -38,12 +39,14 @@ name = os.path.splitext(os.path.basename(src))[0]
 spec = os.path.splitext(src)[0] + ".gpu"
 metal = os.path.join(work, name + (".hlsl" if dxc else ".metal"))
 swaps = [w[1:] for w in map(str.split, open(spec)) if w[:1] == ["virtual"]]
-if swaps and not dxc and "Paravirtual" in subprocess.run([metalrun, "--name"], capture_output=True, text=True).stdout:
+gpu = subprocess.run([metalrun, "--name"], capture_output=True, text=True).stdout.strip() if swaps and not dxc else ""
+if gpu == "Apple Paravirtual device" and os.uname().machine == "x86_64":
     text = open(src).read()
     for old, new in swaps:
         if text.count(old) != 1:
             sys.exit(f"{name}: `{old}` of the line virtual stands {text.count(old)} times in the source")
         text = text.replace(old, new)
+        print(f"{name}: on {gpu} (x86-64) both sides run `{new}` for `{old}`, see {name}.gpu")
     src = os.path.join(work, name + ".virtual.fdg")
     with open(src, "w") as f:
         f.write(text)
