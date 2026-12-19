@@ -2861,6 +2861,15 @@ impl<'a> G<'_, 'a> {
                 let (n, s, l) = (self.wide(a[0]), self.int(self.size(t)), self.int(ln as i64));
                 self.rt("tn_arr_fill", &[n, x, s, l]).unwrap()
             }
+            // a bool is 1 or 0
+            B::Int | B::Long | B::U64 | B::Float | B::F32 if args[0].ty == Ty::Bool => {
+                let w = self.b.ins().uextend(if b == B::Int { types::I32 } else { I }, a[0]);
+                match b {
+                    B::Float => self.b.ins().fcvt_from_uint(F, w),
+                    B::F32 => self.b.ins().fcvt_from_uint(F4, w),
+                    _ => w,
+                }
+            }
             B::Int | B::Long if args[0].ty.is_float() => self.b.ins().fcvt_to_sint_sat(ct(ty), a[0]),
             B::U64 if args[0].ty.is_float() => self.b.ins().fcvt_to_uint_sat(I, a[0]),
             B::Float if args[0].ty == Ty::F32 => self.b.ins().fpromote(F, a[0]),

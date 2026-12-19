@@ -1,0 +1,24 @@
+// int(b), long(b), u64(b), f64(b), f32(b) of a bool are 1 or 0 (SPEC.md, Built-in functions); a standard module
+// works without `use`.
+fn flag(x: int) -> bool {
+	return x>2
+}
+
+fn main() {
+	var s = 0
+	var l: long = 0
+	var f = 0.0
+	var g: f32 = 0.0
+	var u = u64(0)
+	for i in 0..6 {
+		s += int(flag(i))
+		l += long(i%2==0)
+		f += f64(flag(i)&&i<5)
+		g += f32(i==3)
+		u += u64(!flag(i))
+	}
+	print($"{s} {l} {f} {g} {u} {int(true)} {int(false)} {str(int(1<2))}")
+	let bs = [true, false, true]
+	print(sum(map(bs, b => int(b))))
+	print(math.floor(math.PI)+math.sqrt(4.0))
+}
