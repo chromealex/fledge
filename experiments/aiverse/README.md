@@ -208,6 +208,18 @@ Other things must be written differently but can be: lane-wise comparisons (150 
 written parameters (28), helper functions that read or write a buffer (about 24: only an entry point takes buffers, so
 their accesses move there), push constants (15, a uniform buffer in Fledge).
 
+The last five blocks of the table (pointers, draws) stay out of 1.0. Read against their code, the rewrites of spec/shaders.md
+("What GPU code cannot do") mean for them:
+
+| Block | Rewrite | What it takes |
+|---|---|---|
+| engine/render/RtDeform.cpp (GLSL) | one buffer with offsets | nothing new: the same source has this variant already (`AIVERSE_DEFORM_STORAGE_SOURCE`), and its Metal twin works so |
+| engine/render/RtGeometryShaders.h (GLSL, MSL) | one buffer with offsets | the engine must put the vertices and indices of all ray-traced meshes into one buffer; today each mesh has its own, found by address |
+| engine/gfx/metal/GfxMetal.mm, per-draw materials (MSL) | `draw_indexed_args` | the same draws, but not the buffers it binds for each: materials must be looked up by first_instance, their textures in a table. Off unless `AIVERSE_GPU_ENCODED_ICB=1`, at most 256 draws |
+| engine/gfx/metal/GfxMetal.mm, `encode_runs` (MSL) | `draw_indexed_args` | the same draws in the same order, but Metal then needs a call of the CPU for each, up to 65,536, which this block is there to avoid. Better kept in MSL |
+
+This is from reading the code; nothing was run inside AIVERSE.
+
 For Direct3D: AIVERSE has no DXC step. Its Direct3D backend (engine/gfx/d3d/GfxDirect3D.cpp) gives HLSL text to FXC
 (`D3DCompile`) at run time, as `vs_4_0`/`ps_4_0` for Direct3D 11 and `vs_3_0`/`ps_3_0` for Direct3D 9, with the entry points
 `vs_main` and `ps_main`. Fledge's HLSL is for DXC and shader model 6.0 and up, so ported shaders need a Direct3D 12 backend

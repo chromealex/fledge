@@ -240,6 +240,16 @@ inline functions, `for x in items`, `assert`, `print` or other built-ins with ef
 (FDG0013). Parameters, also their fields, are read-only there (FDG0007). Integers wrap on the GPU but stop the
 program on the CPU (FDG1017); `round` of a half rounds away from zero on the CPU and in MSL, to even in WGSL.
 
+Two things that one target has and others don't are written another way, which works on all of them:
+
+- Pointers in buffers (`buffer_reference` in GLSL, `device T*` in a struct in Metal): put what they point to into one buffer
+  of `[u32]` and keep offsets, `words[mesh.vertices+i*mesh.stride]`, with `bitcast_float` for floats (tests/shaders/bigbuffer.fdg).
+  The host puts the data into one buffer; a device limits how large a binding is (Vulkan promises 128 MB).
+- Draws encoded on the GPU (Metal's indirect command buffers): a compute shader writes `[draw_indexed_args]`, with an
+  instance_count of 0 for a draw that must not run (tests/shaders/culldraws.fdg). Only the arguments come from the GPU: a
+  draw finds its own data with first_instance, and Metal has no call that runs many such draws, so there the CPU still
+  encodes one call for each.
+
 ## Buffer layout
 
 A struct in a buffer must have the same layout on every target, so that the CPU writes it once (FDG0014):
