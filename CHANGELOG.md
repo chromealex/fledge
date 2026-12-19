@@ -95,6 +95,12 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 
 ### Speed and memory
 
+- Release programs are smaller: one that starts no threads gets a runtime without thread-local state and locks, code
+  for rare cases is in the program only when it can run, and local names are left out (fib on macOS: 206 to 34 KB).
+- Big arrays and texts grow in place on macOS, without a copy and without twice the memory for a moment.
+- `fledge run` and `fledge build` compile only the functions that the program can reach.
+- Loops in `parallel` bodies read the length and address of a captured array once; int variables that are never
+  negative are found in loops too, so more overflow checks go away and divisions by constants are cheaper.
 - Release builds compile their C in parallel units and cache object files; rebuilding after a small change is quick.
 - Small functions of standard modules are inlined in all backends.
 - Loops that store into older data free what they do not keep, in both backends; long texts and file buffers are

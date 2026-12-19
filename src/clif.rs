@@ -13,7 +13,7 @@ use cranelift::frontend::Switch;
 use cranelift::prelude::*;
 use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module, ModuleDeclarations, ModuleReloc, ModuleRelocTarget};
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex};
 
 type Sig = (&'static str, &'static [Type], Option<Type>);
 const I: Type = types::I64;
@@ -189,7 +189,7 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>) 
     let call_line = m.declare_data("tn_call_line", Linkage::Import, true, false).unwrap();
     let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd, hot, call_line };
     env.inl = bodies(p, &env);
-    let codes = generate(p, &env);
+    let codes = generate(p, &env, tests);
 
     // The module is filled on one thread and in source order, so the output does not depend on timing.
     let mut lits: HashMap<Lit, DataId> = HashMap::new();
@@ -366,29 +366,77 @@ impl Scan {
     }
 }
 
-/// Compile all functions, on several threads when there are enough of them. The result is in source order.
-fn generate<'a>(p: &'a Prog, env: &Env) -> Vec<(usize, Code<'a>)> {
-    let todo: Vec<usize> = (0..env.ids.len()).filter(|i| env.ids[*i].is_some()).collect();
-    let next = AtomicUsize::new(0);
-    let work = || {
+/// Compile the functions, on several threads when there are enough of them. The result is in source order.
+fn generate<'a>(p: &'a Prog, env: &Env, tests: bool) -> Vec<(usize, Code<'a>)> {
+    // Only what the program can reach: most of a standard module is never called. A function that the code of
+    // another one names (a call, or the address of a function value) joins the queue when it is first seen.
+    // With --hot all of them: the next version of the program may call any.
+    let root = |i: &usize| env.ids[*i].is_some() && (env.hot.is_some() || p.funcs[*i].is_test && tests || p.funcs[*i].name == "main");
+    struct Queue {
+        seen: Vec<bool>,
+        todo: Vec<usize>,
+        busy: usize,
+        dead: bool,
+    }
+    let todo: Vec<usize> = (0..env.ids.len()).filter(root).collect();
+    let mut seen = vec![false; env.ids.len()];
+    todo.iter().for_each(|i| seen[*i] = true);
+    let (queue, more) = (Mutex::new(Queue { seen, todo, busy: 0, dead: false }), Condvar::new());
+    // works until nothing is left, or until enough waits for more threads
+    let work = |enough: usize| {
         let (mut ctx, mut fb) = (Context::new(), FunctionBuilderContext::new());
         let mut done = vec![];
-        while let Some(i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
-            done.push((*i, function(env, p, *i, &mut ctx, &mut fb)));
+        let mut q = queue.lock().unwrap();
+        while q.todo.len() < enough && !q.dead {
+            let Some(i) = q.todo.pop() else {
+                if q.busy == 0 {
+                    break;
+                }
+                q = more.wait(q).unwrap();
+                continue;
+            };
+            q.busy += 1;
+            drop(q);
+            let code = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| function(env, p, i, &mut ctx, &mut fb))).unwrap_or_else(|e| {
+                // the others must not wait for this one
+                queue.lock().unwrap().dead = true;
+                more.notify_all();
+                std::panic::resume_unwind(e)
+            });
+            let calls = code.relocs.iter().filter_map(|r| match r.name {
+                ModuleRelocTarget::User { namespace: 0, index } => env.by_id.get(&index).copied(),
+                _ => None,
+            });
+            let values = code.data.iter().filter_map(|l| if let Lit::Fn(f) = l { Some(*f) } else { None });
+            let next: Vec<usize> = calls.chain(values).collect();
+            done.push((i, code));
+            q = queue.lock().unwrap();
+            q.busy -= 1;
+            for f in next {
+                if !std::mem::replace(&mut q.seen[f], true) {
+                    q.todo.push(f);
+                }
+            }
+            if !q.todo.is_empty() || q.busy == 0 {
+                more.notify_all();
+            }
         }
         done
     };
-    let threads = if todo.len() < MIN_PARALLEL { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()) };
-    let mut codes = std::thread::scope(|s| {
-        // This thread works too. The stack is as large as the usual main one: nested expressions need it.
-        let spawn = |_| std::thread::Builder::new().stack_size(8 << 20).spawn_scoped(s, work).ok();
-        let others: Vec<_> = (1..threads).filter_map(spawn).collect();
-        let mut codes = work();
-        for t in others {
-            codes.extend(t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)));
-        }
-        codes
-    });
+    let mut codes = work(MIN_PARALLEL);
+    let left = queue.lock().unwrap().todo.len();
+    if left > 0 {
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(left);
+        std::thread::scope(|s| {
+            // This thread works too. The stack is as large as the usual main one: nested expressions need it.
+            let spawn = |_| std::thread::Builder::new().stack_size(8 << 20).spawn_scoped(s, || work(usize::MAX)).ok();
+            let others: Vec<_> = (1..threads).filter_map(spawn).collect();
+            codes.extend(work(usize::MAX));
+            for t in others {
+                codes.extend(t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)));
+            }
+        });
+    }
     codes.sort_unstable_by_key(|c| c.0);
     codes
 }

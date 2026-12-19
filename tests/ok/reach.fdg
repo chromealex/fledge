@@ -1,0 +1,54 @@
+// Functions reached only through values, generics, threads and tests: the JIT compiles what main reaches.
+struct Box {
+	v: int
+}
+
+fn far(x: int) -> int {
+	return x*2
+}
+
+fn deeper(x: int) -> int {
+	return far(x)+1
+}
+
+fn pick(k: int) -> fn(int) -> int {
+	if k==0 {
+		return far
+	}
+	return deeper
+}
+
+fn unused(x: int) -> int {
+	return x/0
+}
+
+fn id[T](x: T) -> T {
+	return x
+}
+
+fn only_test() -> int {
+	return 5
+}
+
+test "reach" {
+	assert(only_test()==5)
+	let g = pick(1)
+	assert(g(3)==7)
+}
+
+test "values reach functions" {
+	let fs = [pick(0), pick(1), x => id(x)-1]
+	var t = 0
+	for f in fs {
+		t += f(10)
+	}
+	assert(t==50)
+	let w = spawn deeper(4)
+	assert(wait(w)==9)
+	assert(sum(map([1, 2, 3], far))==12)
+	assert(id(Box { v: 3 }).v==3)
+}
+
+fn main() {
+	print("ok")
+}
