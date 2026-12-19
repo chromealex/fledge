@@ -71,8 +71,19 @@ static void put(prof_out *o, u64 x) { if (o->n < MAX) o->at[o->n++] = x; else o-
 
 #if defined(__x86_64__) && !defined(__APPLE__)
 #define SCAN 1 // C code here often has no frame pointers
+// Is the return address x behind a call that cannot go to C code: `call` with the start of a function here?
+static int inner(u64 x) {
+    const uint8_t *c = (const uint8_t *)(uintptr_t)(x - 5);
+    int32_t to;
+    if (x < lo + 5 || *c != 0xE8) return 0;
+    memcpy(&to, c + 1, 4);
+    const prof_fn *f = find(x + (u64)(int64_t)to);
+    return f && f->start == x + (u64)(int64_t)to;
+}
 // C code is at the top, with its stack from sp on. Which machine code called it? Look for a return address whose
 // frame, of known size, ends at a frame pointer that the chain from fp has; else the first that looks like a frame.
+// Calls that have ended leave such addresses too, in parts of the stack that C code has not written: most of them
+// are from calls between functions of machine code, and those cannot be the one.
 static u64 scan(pages *g, u64 sp, u64 fp, u64 *frame) {
     u64 chain[8], v[2], maybe = 0, at = 0;
     int nc = 0;
@@ -83,7 +94,7 @@ static u64 scan(pages *g, u64 sp, u64 fp, u64 *frame) {
     for (int i = 0; i < 8192; i++, sp += 8) {
         u64 w;
         if (!get(g, sp, &w, 1)) break;
-        if (w < lo || w > hi || !is_ret(w)) continue;
+        if (w < lo || w > hi || !is_ret(w) || inner(w)) continue;
         u64 f = sp + 8 + find(w - 1)->frame;
         for (int k = 0; k < nc; k++) if (chain[k] == f) { *frame = f; return w; }
         if (!maybe && get(g, f, v, 2) && v[1] > 4096 && (is_ret(v[1]) || v[0] > f)) { maybe = w; at = f; }
