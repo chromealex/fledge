@@ -6,7 +6,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: Integrate existing branches; full suite green on exact head.
 - Workstream: `merge-batch3`
-- State, 19 Dec: open. Done: every branch and rev2 are in main (0ace8ef5); the whole suite passed on this Mac on 3590bfbd (91 shell tests; 16 parts skipped, each named); Linux x64 and Linux arm64 are green on c6d64403 (run 50497222649). Missing: one finished green run for macOS arm64 and Windows x64.
+- State, 19 Dec: open. Done: every branch and rev2 are in main (0ace8ef5); the whole suite passed on this Mac on 3590bfbd (91 shell tests; 16 parts skipped, each named); Linux x64 and Linux arm64 are green on c6d64403 (run 50497222649). In the same run macOS arm64 failed in tests/hot.sh and package_security.sh, Windows x64 in net.sh and bench.sh. Repairs of hot.sh and net.sh are in main, not yet seen in CI; the one of bench.sh is on claude/readme-charts. Missing: package_security.sh, and a green run for both.
 
 ## 02. JIT crash fixes (P0)
 
@@ -24,7 +24,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: Sanitizers where supported; lifetime, FFI, closure and long-running leak tests.
 - Workstream: `memory-footprint`
-- State, 19 Dec: open. Done: tests/memory.sh with ASan, tests/ok/replaced.fdg, keep_lent.fdg and task_ends.fdg, tests/objc.sh, embed.sh and export.sh. Missing: the fuzz campaign on the repaired memory code; one ASan message in a larger objc test that is not explained; nested loops, and loops that free what calls stored; a leak test that runs for hours.
+- State, 19 Dec: open. Done: tests/memory.sh with ASan, tests/ok/replaced.fdg, keep_lent.fdg and task_ends.fdg, tests/objc.sh, embed.sh and export.sh. Missing: the fuzz campaign on the repaired memory code; one ASan message in a larger objc test that is not explained; nested loops, and loops that free what calls stored; the run of hours of the leak test (tests/leak/leak.py: a server, a game, tasks), which must find no growth: in runs of 1.6 minutes all three programs still grow.
 
 ## 05. Concurrency safety (P0)
 
@@ -32,7 +32,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: Document memory model; atomics, races, nested parallel, cancellation, errors; 1–128 threads.
 - Workstream: `ecs-concurrency`
-- State, 19 Dec: open. Done: tests/threads.sh with several thread counts, the CI job `thread sanitizer` (green in run 50497222649). Missing: the memory model in spec/concurrency.md; the check of data shared under a second name; one SQLite database for many threads, and the same rule for Postgres; the rule for C pointers; tasks, channels, mutexes and atomics are never freed; a run with 128 threads. Cancellation: moved to 1.1 by the owner.
+- State, 19 Dec: open. Done: tests/threads.sh with 1, 2, 8 and 128 threads in `fledge test` and the interpreter, the order between threads in spec/concurrency.md (tests/ok/memory_model.fdg), the CI job `thread sanitizer` (green in run 50497222649). Missing: the check of data shared under a second name; one SQLite database for many threads, and the same rule for Postgres; the rule for C pointers; tasks, channels, mutexes and atomics are never freed; release builds at those thread counts. Cancellation: moved to 1.1 by the owner.
 
 ## 06. Language semantics freeze (P0)
 
@@ -46,7 +46,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: ARM64/x64 calling conventions, layout, callbacks, ownership, versioning and C++/Rust/Swift/C#.
 - Workstream: `c-export`
-- State, 19 Dec: open. Done: layout, callbacks and ownership (tests/export.sh; on Linux x64 and arm64 in run 50497222649). Missing: hosts in Rust, Swift and C# (tests/export_langs.sh) and the sentence on versions in spec/export.md, both on claude/release-gaps. A stable interface: moved to 1.1 by the owner.
+- State, 19 Dec: open. Done: layout, callbacks and ownership (tests/export.sh; on Linux x64 and arm64 in run 50497222649), hosts in C++, Rust, Swift and C# (tests/export_langs.sh). Missing: a green CI run with export_langs.sh. A stable interface: moved to 1.1 by the owner.
 
 ## 08. Embedding and sandbox (P0)
 
@@ -100,19 +100,19 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: Program/source size tables and runtime trimming; reproducible measurements.
 - Workstream: `win-core / win-*`
-- State, 19 Dec: open. Missing: the trimmed runtime (claude/win-core-trial, waits to land: hello 54,216 to 34,088 bytes), the size tables after it, and the missing groups of bench/reproduce.sh (claude/release-gaps).
+- State, 19 Dec: open. Missing: the trimmed runtime (claude/win-core-trial, waits to land: hello 54,216 to 34,088 bytes), the size tables after it, measured on the release commit. bench/reproduce.sh has every group of benchmarks.
 
 ## 17. Compiler scalability (P1)
 
 - [ ] Acceptance: 100k/1M lines, incremental/parallel builds, cache invalidation, import graphs, generics and LSP latency.
 - Workstream: `compiler-scale`
-- State, 19 Dec: open. Done: tests/scale.sh, tests/build_cache.sh; preliminary numbers in bench/scale (1M lines: check 1.7 s, build after one change 5.5 s, hover 1.9 s). Missing: the run on the release commit, the comparison with C, Rust and Go, a test of unusual import graphs.
+- State, 19 Dec: open. Done: tests/scale.sh, tests/build_cache.sh; chains of thousands of `+` or `else if` work and deeper code is an error (tests/deep.sh); preliminary numbers in bench/scale (1M lines: check 1.7 s, build after one change 5.5 s, hover 1.9 s). Missing: the run on the release commit, the comparison with C, Rust and Go, a test of unusual import graphs.
 
 ## 18. AI-native tooling (P1)
 
-- [ ] Acceptance: context, query, api, impact, verify, fix preview, spec JSON, explain, MCP, AGENTS.md; inventory first.
+- [x] Acceptance: context, query, api, impact, verify, fix preview, spec JSON, explain, MCP, AGENTS.md; inventory first.
 - Workstream: `proposed: ai-tooling`
-- State, 19 Dec: open. Done: context, query, api, impact, verify, fix --preview, spec --json, explain, MCP, AGENTS.md (tests/agents.sh, explain.sh, spec.sh, devtools.sh; on Linux in run 50497222649). Missing: only the inventory, release-1.0-rev2/INVENTORY.md on claude/release-gaps.
+- State, 19 Dec: done. Done: context, query, api, impact, verify, fix --preview, spec --json, explain, MCP, AGENTS.md (tests/agents.sh, explain.sh, spec.sh, devtools.sh; on Linux in run 50497222649). The inventory is release-1.0-rev2/INVENTORY.md.
 
 ## 19. AI benchmark (P1)
 
@@ -134,7 +134,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: LSP/DAP, init, doctor, fmt check, lint, test filter, coverage, profiling, JSON reports and completion; inventory first.
 - Workstream: `editor / debugger; proposed: devtools`
-- State, 19 Dec: open. Done: init, doctor, lint, fmt --check, test filter, coverage, completion, LSP and DAP (tests/devtools.sh, lsp.sh, debug.sh, fmt.sh; on Linux in run 50497222649). Missing: the profiler (claude/dev-tools-profiler) and the inventory (claude/release-gaps).
+- State, 19 Dec: open. Done: init, doctor, lint, fmt --check, test filter, coverage, completion, LSP and DAP (tests/devtools.sh, lsp.sh, debug.sh, fmt.sh; on Linux in run 50497222649). The inventory is release-1.0-rev2/INVENTORY.md. Missing: the profiler (claude/dev-tools-profiler).
 
 ## 22. Documentation and site (P1)
 
@@ -146,7 +146,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: Clean runner install, five desktop archives, SHA256, macOS signing/notarization, reproduce.sh.
 - Workstream: `release-extras / release-eng`
-- State, 19 Dec: open. Done: release.yml builds five archives with SHA-256 and installs each on a clean runner. Missing: a green rehearsal on main (its four runs were on a branch, none green); a step that signs and notarizes the macOS programs, which needs the owner's Apple account; bench/reproduce.sh run whole.
+- State, 19 Dec: open. Done: release.yml builds five archives with SHA-256 and installs each on a clean runner. Missing: a green rehearsal on main (its four runs were on a branch, none green); signing and notarizing the macOS programs, which happens on the owner's Mac on release day and waits for the notarytool profile (only macOS programs are signed); bench/reproduce.sh run whole.
 
 ## 24. Final acceptance (P0)
 
