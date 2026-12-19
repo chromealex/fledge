@@ -235,17 +235,21 @@ blocks and the seeds, validates the ports, and prints this (the ports stay outsi
 | | Blocks |
 |---|---:|
 | drawn (12, then 50 to have 60; two of the 12 had a changed comment and are counted too) | 62 |
-| ported; Metal's compiler, spirv-val, naga (WGSL) and glslang (GLSL ES, HLSL) accept the port | 62 |
-| of these run beside the original on Metal with the same input | 16 |
+| ported; Metal's compiler, spirv-val, naga (WGSL) and glslang (GLSL ES, HLSL) accept the port; HLSL is checked with glslang only | 62 |
+| of these run beside the original on Metal with the same input | 23 |
 | of these with code written in place, because a helper of the original reads an array | 6 |
 | blocks that needed a missing feature | 0 |
 
-DXC is not installed on the Mac where the ports are; `tests/shaders` goes through DXC on Windows in CI. Of the 16 blocks run
-beside their originals, 10 are compute (splats, bounds, trees, culling, sculpting, ray and volume work) and 6 draw a picture.
-Most values are equal to the bit; the largest difference is 4e-5 of the value, and 5e-4 in one picture of a volume.
+DXC is not installed on the Mac where the ports are, and the ports do not leave it. So every built-in function, type and statement
+that they use is also in a sample of `tests/shaders`, and Windows CI compiles all samples with DXC. Of the 23 blocks run beside
+their originals, 13 are compute and 10 draw a picture. Every kind of feature is among them: atomics, workgroup memory and
+barriers, image writes, integer bits, derivatives, discard, instances, f16, shadow samplers, samples with gradients, depth output.
+The inputs are made for the comparison and are not scenes of the engine. Most values are equal to the bit; the largest difference
+is 4e-5 of the value, and 5e-4 in one picture of a volume.
 
 The ports found faults in the compiler, all fixed with tests: names that are reserved words of a target, a variable with
-the name of a function, `inversesqrt` and `faceforward` in WGSL, a u32 index of an atomic. What a port writes differently: vertex
+the name of a function, `inversesqrt` and `faceforward` in WGSL, a u32 index of an
+atomic, and an f16 between the stages, which MSL did not interpolate (found by the comparison with an original). What a port writes differently: vertex
 inputs are parameters instead of a struct, `select` or `if` stand for `?:` and `switch`, an interpolated float for a flat
 one, and a new value of an atomic minus the addend for its old one.
 

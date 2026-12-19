@@ -9,7 +9,7 @@ Blocks are numbered from 0 in the order in which coverage.py finds them at REVIS
 looked at them, none was swapped, and a block that is ported only in part does not count. SHADER_TOOLS may name a
 folder with validators (dxc). Exits with 1 if a drawn block has no valid port.
 """
-import os, random, re, shutil, subprocess, sys, tempfile
+import glob, hashlib, os, random, re, shutil, subprocess, sys, tempfile
 
 REVISION = 'dd994f3cd2'
 BLOCKS = 1039
@@ -30,10 +30,10 @@ STAGES = {'compute': 'comp', 'vertex': 'vert', 'fragment': 'frag', 'mesh': 'mesh
 if len(sys.argv) < 3:
     sys.exit(__doc__)
 fledge, ports = map(os.path.abspath, sys.argv[1:3])
+tmp = tempfile.mkdtemp()
 if os.environ.get('SHADER_TOOLS'):
     os.environ['PATH'] = os.environ['SHADER_TOOLS'] + os.pathsep + os.environ['PATH']
 os.environ['PATH'] += os.pathsep + os.path.expanduser('~/.cargo/bin')
-tmp = tempfile.mkdtemp()
 
 
 def call(*a):
@@ -105,7 +105,11 @@ drawn = FIRST + second
 assert len(set(drawn)) == len(drawn)
 print(f'AIVERSE {REVISION}: {BLOCKS} blocks, {BLOCKS - len(NOT_COVERED)} covered by text search on the day of the draw')
 print(f'drawn: {len(drawn)} ({len(FIRST)} first, {len(second)} with seed {SEED})')
-print('validators:', ', '.join(f'{t}: {x or "none"}' for t, x in TOOL.items()), '' if TOOL['hlsl'] == 'dxc' else '(dxc is not installed)')
+digest = hashlib.sha256()
+for p in sorted(glob.glob(os.path.join(ports, '*.fdg'))):
+    digest.update(os.path.basename(p).encode() + b'\0' + open(p, 'rb').read() + b'\0')
+print(f'SHA-256 over the names and texts of the ports: {digest.hexdigest()}')
+print('validators:', ', '.join(f'{t}: {x or "none"}' for t, x in TOOL.items()), '' if TOOL['hlsl'] == 'dxc' else '(HLSL is checked with glslang only: dxc is not installed)')
 good = {t: 0 for t in TOOLS}
 whole, wrong = [], []
 for n in drawn:
