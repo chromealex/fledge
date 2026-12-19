@@ -186,17 +186,18 @@ fix $'fn f(x: int) -> int requires x > 0, "x must be positive" {\n\treturn x\n}'
 fix $'fn main() {\n\tlet x = 1\n\tassert x > 0, "x must be positive"\n}' \
     $'fn main() {\n\tlet x = 1\n\tassert x > 0 // x must be positive\n}'
 
-# a struct of another file: its literals are checked too, and the error names that file
+# a struct of another file: its literals are checked too, and the error names that file. `len(args())` is 0, but
+# not known when compiling, where a certain failure is FDG0024 (tests/static_contracts.sh)
 mkdir mf
 printf 'struct Range {\n\tlo: int\n\thi: int\n\tinvariant lo <= hi\n}\n\nfn make(a: int, b: int) -> Range requires a <= b {\n\treturn Range { lo: a, hi: b }\n}\n' > mf/shapes.fdg
-printf 'use shapes\n\nfn main() {\n\tprint(shapes.make(1, 2).hi)\n\tlet r = shapes.Range { lo: 9, hi: 1 }\n\tprint(r.lo)\n}\n' > mf/main.fdg
+printf 'use shapes\n\nfn main() {\n\tprint(shapes.make(1, 2).hi)\n\tlet r = shapes.Range { lo: 9 - len(args()), hi: 1 }\n\tprint(r.lo)\n}\n' > mf/main.fdg
 want='{"ok":false,"runtime_error":{"code":"FDG1028","message":"invariant lo <= hi of Range failed: lo = 9, hi = 1","file":"mf/shapes.fdg","at":"4"}}'
 for m in "" --interpret; do
     out=$("$fledge" run $m mf/main.fdg 2>&1)
     [ "$out" = "2"$'\n'"$want" ] || fail "two files $m: $out"
 done
 # a false requires in another file: the line of the call in this one, the clause in that one
-printf 'use shapes\n\nfn main() {\n\tprint(shapes.make(3, 2).hi)\n}\n' > mf/main.fdg
+printf 'use shapes\n\nfn main() {\n\tprint(shapes.make(3 - len(args()), 2).hi)\n}\n' > mf/main.fdg
 want='{"ok":false,"runtime_error":{"code":"FDG1028","message":"requires a <= b of make failed: a = 3, b = 2","at":"4","clause_file":"mf/shapes.fdg","clause_line":7}}'
 "$fledge" build --release mf/main.fdg -o mrel >/dev/null || fail "build two files"
 for m in run interpret tree rel; do

@@ -516,6 +516,30 @@ fn main() {
 
 fledge fix: no
 
+## FDG0024 a contract always fails
+
+A `requires`, `ensures` or `invariant` is certainly false at a call that `main` certainly reaches (spec/contracts.md). Pass a value that the clause allows, or correct the clause.
+
+```wrong
+fn root(n: int) -> int requires n>=0 {
+	return n
+}
+fn main() {
+	print(root(-4))
+}
+```
+
+```right
+fn root(n: int) -> int requires n>=0 {
+	return n
+}
+fn main() {
+	print(root(4))
+}
+```
+
+fledge fix: no
+
 ## FDG0025 package command failed
 
 The package, version or index could not be had, or versions do not fit together; the message names who asks for what.
@@ -1210,7 +1234,7 @@ fn f(n: int) -> int requires n>0 {
 	return n
 }
 fn main() {
-	print(f(0))
+	print(f(len(args())))
 }
 ```
 

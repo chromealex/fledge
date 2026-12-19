@@ -539,6 +539,11 @@ fn main() {
         println!("{}", diag::report(&files, &e));
         exit(1)
     });
+    // tests may break a contract on purpose, so `test` reports it at run time only
+    if let (true, Some(e)) = (matches!(cmd, "check" | "run" | "build"), files.refuted(&prog)) {
+        println!("{}", diag::report(&files, &[e]));
+        exit(1)
+    }
     tick("check", t0);
     let warns = diag::warnings(&files);
     if !warns.is_empty() && matches!(cmd, "run" | "test") {

@@ -38,7 +38,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - FDG2005 warns when a loop with literal bounds takes an `int` sum past 32 bits (fix: `: long`).
 - Experimental (spec/stability.md): module-level `var` and `let` (spec/globals.md); conditional compilation with
   `target.os`, `target.arch`, `feature("x")` and a top-level `if` (spec/conditional.md); contracts `requires`,
-  `ensures` and `invariant` with FDG1028 (spec/contracts.md); capabilities: `allow net:HOST, read:./data` lines,
+  `ensures` and `invariant` with FDG1028, and FDG0024 when one certainly fails (spec/contracts.md); capabilities: `allow net:HOST, read:./data` lines,
   `--allow` and `fledge_allow`, FDG0018 and FDG1027 (spec/permissions.md).
 
 ### Standard modules
