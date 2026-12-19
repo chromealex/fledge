@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Benchmark of GPU shaders: Fledge against the same shaders written by hand in MSL, WGSL, GLSL and HLSL.
 
-Usage: bench/shaders/bench.py [runs]          (macOS with Metal; needs naga, glslangValidator, spirv-cross, node)
+Usage: bench/shaders/bench.py [runs] [--min]          (macOS with Metal; needs naga, glslangValidator, spirv-cross, node)
 
 Shaders (bench/shaders/src): blur (5 x 5 Gaussian, texture to image, 2048 x 2048), mandel (Mandelbrot, 256
 iterations, 2048 x 2048), pbr (a lit sphere in a fragment shader, 2048 x 2048), reduce (sum of 16M floats, each
@@ -14,7 +14,7 @@ import json, os, re, shutil, statistics, struct, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "modules"))
-from common import FLEDGE, RUNS, table, lines, machine
+from common import FLEDGE, RUNS, STAT, STAT_NAME, table, lines, machine
 
 SRC = os.path.join(HERE, "src")
 TMP = tempfile.mkdtemp()
@@ -194,7 +194,7 @@ for name in SHADERS:
                 bad = compare(name, got, ref)
                 if bad:
                     sys.exit(f"{name}, {col}: the output differs from MSL's: {bad}")
-    times = {col: statistics.median(ms[col]) for col in order}
+    times = {col: STAT(ms[col]) for col in order}
     gpu.append((name, times))
     w = os.path.join(TMP, name)
     st = SHADERS[name][1]
@@ -215,7 +215,7 @@ for name in SHADERS:
     print(f"{name}: done", file=sys.stderr, flush=True)
 
 src_cols = ["fledge", "msl", "wgsl", "glsl", "hlsl"]
-print(f"\n## shaders\n\n{machine()}; GPU time: median of {RUNS} runs of the median of {REPEAT} dispatches.")
+print(f"\n## shaders\n\n{machine()}; GPU time: {STAT_NAME} of {RUNS} runs of the median of {REPEAT} dispatches.")
 table("shaders: GPU time, ms", gpu, COLS, chart="shaders-gpu-time", unit=" ms")
 table("shaders: compile time, ms", compile_ms, COLS, "{:.1f}", chart="shaders-compile-time", unit=" ms")
 table("shaders: source, tokens (o200k_base)", toks, src_cols, "{:.0f}", chart="shaders-tokens")
