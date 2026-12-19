@@ -3,12 +3,12 @@ import io, sys
 from PIL import Image
 
 mode, path, n = sys.argv[1:4]
-img = Image.open(path).convert("RGBA")
+img = Image.open(path).convert("RGB" if mode.endswith("rgb") else "RGBA")
 
 
 def write(kind):
     out = io.BytesIO()
-    if kind == "png":
+    if kind != "jpeg":
         img.save(out, "PNG")
     else:
         img.convert("RGB").save(out, "JPEG", quality=91, subsampling=0)

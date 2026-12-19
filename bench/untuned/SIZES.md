@@ -1,14 +1,19 @@
 # Sizes: gzip, PNG and JPEG
 
-What `python3 bench/untuned/bench.py size` printed on 19 December 2026 (Apple M3 Ultra, macOS 15.6, main at c522784c with the PNG
-writer of c522784c). Sizes do not depend on the load of the machine. Every file was read back by another program:
-gzip and PNG gave the input again (PHP's GD keeps 7 bits of alpha), JPEG the PSNR in its tables. The inputs and the
-meaning of "held back" are in [README.md](README.md). 🟢 smallest, 🔴 largest, within 0.5% a tie.
+What `python3 bench/untuned/bench.py size` printed on 19 December 2026 (Apple M3 Ultra, macOS 15.6, main at e56ae89f,
+with the PNG writer of c522784c). Sizes do not depend on the load of the machine. Every file was read back by another
+program: gzip and PNG gave the input again (PHP's GD keeps 7 bits of alpha), JPEG the PSNR in its tables. The inputs
+and the meaning of "held back" are in [README.md](README.md). 🟢 smallest, 🔴 largest, within 0.5% a tie.
 
 Fledge, C, Python, Node.js and Ruby pack with zlib here, with the same settings, so their gzip sizes are equal. PHP's
-gzencode uses the same zlib with memory level 9 instead of 8; Rust's flate2 does not use zlib but a port to Rust. Over the 16 held-back Kodak pictures, Fledge's PNG files are 9% larger than Pillow's and 5%
-smaller than those of Rust's image crate (geometric mean); over the 8 pictures it was tuned on, 11% larger and 5%
-smaller. Fledge's writer before c522784c made smaller files of these photos, by 2% and 4%.
+gzencode uses the same zlib with memory level 9 instead of 8; Rust's flate2 does not use zlib but a port to Rust.
+
+Opaque pictures are there twice. In the first table all get the same RGBA data and their defaults; in the second the
+others get RGB, as somebody who knows that the picture is opaque would do. Only the second one has marks. This writer
+of Fledge's always writes RGBA, and loses: over the 16 held-back Kodak pictures (geometric mean) its files are 19%
+larger than Pillow's and PHP's and 8% larger than those of Rust's image crate, and 12% smaller than stb's. With RGBA
+for all it would be 9% and 7% larger and 5% and 22% smaller. Fledge's writer before c522784c made smaller files of
+the Kodak pictures, by 2% (held back) and 4% (tuned on).
 
 ### gzip level 6, ours: bytes
 
@@ -62,61 +67,120 @@ smaller. Fledge's writer before c522784c made smaller files of these photos, by 
 | x-ray (8,474,240 bytes) | 🔴 6045129 | 🟢 **5997526** | 🔴 6045129 | 🔴 6045129 | 🔴 6037785 | 🔴 6045129 | 🔴 6045129 |
 | xml (5,345,280 bytes) | 688009 | 🟢 **676297** | 688009 | 688009 | 🔴 694229 | 688009 | 688009 |
 
-### PNG, given to those who tuned: bytes
+### PNG, given to those who tuned, opaque, all given the same RGBA data: bytes
 
 | | fledge --release | rust | c | python | php |
 |---|---:|---:|---:|---:|---:|
-| diagram-large | 54796 | 🔴 124278 | 94899 | 🟢 **29386** | 30547 |
-| diagram-small | 638 | 🔴 963 | 764 | 🟢 **623** | 649 |
-| gradient-large | 68097 | 🔴 440513 | 102809 | 60839 | 🟢 **38524** |
-| gradient-small | 783 | 🔴 10986 | 840 | 659 | 🟢 **635** |
-| interface-large | 157328 | 🔴 724650 | 190063 | 🟢 **94806** | 97567 |
-| interface-small | 🟢 **381** | 🔴 693 | 636 | 476 | 510 |
-| photo-large | 3035604 | 4233907 | 🔴 4389870 | 3009827 | 🟢 **2865341** |
-| photo-small | 18130 | 21223 | 🔴 23408 | 🟢 **16421** | 16830 |
-| sprites-large | 525019 | 🔴 1288426 | 565769 | 🟢 **435319** | 453992 |
-| sprites-small | 1347 | 🔴 2892 | 1651 | 🟢 **1201** | 1337 |
-| tiles-large | 173963 | 🔴 4573134 | 272153 | 175873 | 🟢 **167575** |
-| tiles-small | 4746 | 🔴 22242 | 6039 | 🟢 **4278** | 5195 |
-| kodim01 | 924106 | 984819 | 🔴 1072170 | 🟢 **784228** | 853342 |
-| kodim04 | 770230 | 796132 | 🔴 1013706 | 🟢 **718328** | 🟢 **718739** |
-| kodim07 | 694431 | 710717 | 🔴 905168 | 645076 | 🟢 **641358** |
-| kodim10 | 730286 | 761655 | 🔴 944960 | 🟢 **661057** | 🟢 **659373** |
-| kodim13 | 1029100 | 1131657 | 🔴 1208823 | 🟢 **907335** | 992510 |
-| kodim16 | 729094 | 769433 | 🔴 890392 | 🟢 **616786** | 635351 |
-| kodim19 | 800054 | 844932 | 🔴 1034974 | 🟢 **733691** | 747086 |
-| kodim22 | 821586 | 859511 | 🔴 1109262 | 🟢 **791825** | 🟢 **789477** |
+| diagram-large | 54796 | 124278 | 94899 | 29386 | 30547 |
+| diagram-small | 638 | 963 | 764 | 623 | 649 |
+| gradient-large | 68097 | 440513 | 102809 | 60839 | 38524 |
+| gradient-small | 783 | 10986 | 840 | 659 | 635 |
+| interface-large | 157328 | 724650 | 190063 | 94806 | 97567 |
+| interface-small | 381 | 693 | 636 | 476 | 510 |
+| photo-large | 3035604 | 4233907 | 4389870 | 3009827 | 2865341 |
+| photo-small | 18130 | 21223 | 23408 | 16421 | 16830 |
+| tiles-large | 173963 | 4573134 | 272153 | 175873 | 167575 |
+| tiles-small | 4746 | 22242 | 6039 | 4278 | 5195 |
+| kodim01 | 924106 | 984819 | 1072170 | 784228 | 853342 |
+| kodim04 | 770230 | 796132 | 1013706 | 718328 | 718739 |
+| kodim07 | 694431 | 710717 | 905168 | 645076 | 641358 |
+| kodim10 | 730286 | 761655 | 944960 | 661057 | 659373 |
+| kodim13 | 1029100 | 1131657 | 1208823 | 907335 | 992510 |
+| kodim16 | 729094 | 769433 | 890392 | 616786 | 635351 |
+| kodim19 | 800054 | 844932 | 1034974 | 733691 | 747086 |
+| kodim22 | 821586 | 859511 | 1109262 | 791825 | 789477 |
 
-### PNG, held back from them: bytes
+### PNG, given to those who tuned, opaque, the others given RGB: bytes
+
+| | fledge --release | rust | c | python | php | Fledge against the best other |
+|---|---:|---:|---:|---:|---:|---:|
+| diagram-large | 54796 | 🔴 110654 | 75393 | 🟢 **25849** | 26389 | loses: +112% python |
+| diagram-small | 638 | 🔴 920 | 693 | 🟢 **591** | 624 | loses: +8% python |
+| gradient-large | 68097 | 🔴 439734 | 79363 | 45097 | 🟢 **30586** | loses: +123% php |
+| gradient-small | 783 | 🔴 8682 | 776 | 🟢 **629** | 640 | loses: +24% python |
+| interface-large | 157328 | 🔴 684968 | 170449 | 🟢 **87530** | 90380 | loses: +80% python |
+| interface-small | 🟢 **381** | 🔴 654 | 544 | 441 | 474 | wins: -14% python |
+| photo-large | 3035604 | 3752981 | 🔴 4061161 | 2803813 | 🟢 **2726054** | loses: +11% php |
+| photo-small | 18130 | 18446 | 🔴 21133 | 🟢 **15386** | 🟢 **15394** | loses: +18% python |
+| tiles-large | 173963 | 🔴 4178983 | 209242 | 161075 | 🟢 **143596** | loses: +21% php |
+| tiles-small | 4746 | 🔴 20317 | 5641 | 🟢 **4634** | 4736 | loses: +2% python |
+| kodim01 | 924106 | 889703 | 🔴 971604 | 🟢 **753927** | 783062 | loses: +23% python |
+| kodim04 | 770230 | 699837 | 🔴 902181 | 651228 | 🟢 **640879** | loses: +20% php |
+| kodim07 | 694431 | 620116 | 🔴 801162 | 581489 | 🟢 **573982** | loses: +21% php |
+| kodim10 | 730286 | 666854 | 🔴 850199 | 602278 | 🟢 **598510** | loses: +22% php |
+| kodim13 | 1029100 | 1034143 | 🔴 1077126 | 🟢 **872601** | 892771 | loses: +18% python |
+| kodim16 | 729094 | 674920 | 🔴 805399 | 🟢 **574998** | 581053 | loses: +27% python |
+| kodim19 | 800054 | 746127 | 🔴 925578 | 🟢 **675250** | 🟢 **674233** | loses: +19% php |
+| kodim22 | 821586 | 761773 | 🔴 979579 | 712917 | 🟢 **703575** | loses: +17% php |
+
+### PNG, given to those who tuned, with transparency: bytes
+
+| | fledge --release | rust | c | python | php | Fledge against the best other |
+|---|---:|---:|---:|---:|---:|---:|
+| sprites-large | 525019 | 🔴 1288426 | 565769 | 🟢 **435319** | 453992 | loses: +21% python |
+| sprites-small | 1347 | 🔴 2892 | 1651 | 🟢 **1201** | 1337 | loses: +12% python |
+
+### PNG, held back from them, opaque, all given the same RGBA data: bytes
 
 | | fledge --release | rust | c | python | php |
 |---|---:|---:|---:|---:|---:|
-| dither-large | 48996 | 🔴 2323206 | 117023 | 63338 | 🟢 **38469** |
-| dither-small | 645 | 🔴 12466 | 686 | 531 | 🟢 **520** |
-| heatmap-large | 124209 | 180807 | 🔴 185564 | 🟢 **99087** | 104571 |
-| heatmap-small | 770 | 🔴 1224 | 1011 | 🟢 **759** | 791 |
-| night-large | 🟢 **4309038** | 4685567 | 🔴 6694696 | 4634857 | 🟢 **4328429** |
-| night-small | 🟢 **20742** | 22519 | 🔴 32690 | 22208 | 20872 |
-| scan-large | 1620837 | 🔴 3974911 | 2582434 | 🟢 **1520063** | 1650796 |
-| scan-small | 🟢 **7858** | 🔴 19508 | 13223 | 8270 | 9245 |
-| terminal-large | 161738 | 🔴 885913 | 204060 | 🟢 **97578** | 100123 |
-| terminal-small | 546 | 🔴 1703 | 718 | 🟢 **481** | 510 |
-| kodim02 | 737167 | 758922 | 🔴 989453 | 🟢 **693048** | 🟢 **694541** |
-| kodim03 | 668808 | 687487 | 🔴 870666 | 🟢 **602602** | 612898 |
-| kodim05 | 944468 | 987093 | 🔴 1158837 | 🟢 **867878** | 899162 |
-| kodim06 | 819576 | 876820 | 🔴 966241 | 🟢 **694676** | 730262 |
-| kodim08 | 920399 | 962983 | 🔴 1121833 | 🟢 **836480** | 866419 |
-| kodim09 | 692670 | 762350 | 🔴 930797 | 🟢 **641917** | 🟢 **644139** |
-| kodim11 | 775814 | 822852 | 🔴 952604 | 🟢 **687252** | 703698 |
-| kodim12 | 703834 | 732226 | 🔴 910875 | 🟢 **635347** | 🟢 **634946** |
-| kodim14 | 884083 | 923129 | 🔴 1091289 | 🟢 **793306** | 815705 |
-| kodim15 | 716760 | 753260 | 🔴 957844 | 🟢 **684363** | 🟢 **687405** |
-| kodim17 | 759754 | 788831 | 🔴 974674 | 🟢 **689623** | 694049 |
-| kodim18 | 911622 | 958071 | 🔴 1179172 | 🟢 **866515** | 874100 |
-| kodim20 | 600410 | 660598 | 🔴 794877 | 🟢 **557396** | 565622 |
-| kodim21 | 810852 | 865678 | 🔴 1029797 | 🟢 **724588** | 756746 |
-| kodim23 | 666247 | 694360 | 🔴 925941 | 641463 | 🟢 **630032** |
-| kodim24 | 831809 | 853939 | 🔴 1035344 | 🟢 **768224** | 787137 |
+| dither-large | 48996 | 2323206 | 117023 | 63338 | 38469 |
+| dither-small | 645 | 12466 | 686 | 531 | 520 |
+| heatmap-large | 124209 | 180807 | 185564 | 99087 | 104571 |
+| heatmap-small | 770 | 1224 | 1011 | 759 | 791 |
+| night-large | 4309038 | 4685567 | 6694696 | 4634857 | 4328429 |
+| night-small | 20742 | 22519 | 32690 | 22208 | 20872 |
+| scan-large | 1620837 | 3974911 | 2582434 | 1520063 | 1650796 |
+| scan-small | 7858 | 19508 | 13223 | 8270 | 9245 |
+| terminal-large | 161738 | 885913 | 204060 | 97578 | 100123 |
+| terminal-small | 546 | 1703 | 718 | 481 | 510 |
+| kodim02 | 737167 | 758922 | 989453 | 693048 | 694541 |
+| kodim03 | 668808 | 687487 | 870666 | 602602 | 612898 |
+| kodim05 | 944468 | 987093 | 1158837 | 867878 | 899162 |
+| kodim06 | 819576 | 876820 | 966241 | 694676 | 730262 |
+| kodim08 | 920399 | 962983 | 1121833 | 836480 | 866419 |
+| kodim09 | 692670 | 762350 | 930797 | 641917 | 644139 |
+| kodim11 | 775814 | 822852 | 952604 | 687252 | 703698 |
+| kodim12 | 703834 | 732226 | 910875 | 635347 | 634946 |
+| kodim14 | 884083 | 923129 | 1091289 | 793306 | 815705 |
+| kodim15 | 716760 | 753260 | 957844 | 684363 | 687405 |
+| kodim17 | 759754 | 788831 | 974674 | 689623 | 694049 |
+| kodim18 | 911622 | 958071 | 1179172 | 866515 | 874100 |
+| kodim20 | 600410 | 660598 | 794877 | 557396 | 565622 |
+| kodim21 | 810852 | 865678 | 1029797 | 724588 | 756746 |
+| kodim23 | 666247 | 694360 | 925941 | 641463 | 630032 |
+| kodim24 | 831809 | 853939 | 1035344 | 768224 | 787137 |
+
+### PNG, held back from them, opaque, the others given RGB: bytes
+
+| | fledge --release | rust | c | python | php | Fledge against the best other |
+|---|---:|---:|---:|---:|---:|---:|
+| dither-large | 48996 | 🔴 1919891 | 78611 | 42349 | 🟢 **27156** | loses: +80% php |
+| dither-small | 645 | 🔴 10267 | 524 | 🟢 **458** | 475 | loses: +41% python |
+| heatmap-large | 124209 | 🔴 169011 | 165412 | 🟢 **89460** | 94696 | loses: +39% python |
+| heatmap-small | 770 | 🔴 1172 | 918 | 🟢 **722** | 749 | loses: +7% python |
+| night-large | 4309038 | 4204069 | 🔴 5730727 | 3870448 | 🟢 **3700374** | loses: +16% php |
+| night-small | 20742 | 20099 | 🔴 27508 | 18414 | 🟢 **17740** | loses: +17% php |
+| scan-large | 1620837 | 🔴 3513258 | 2502817 | 🟢 **1455457** | 1628578 | loses: +11% python |
+| scan-small | 🟢 **7858** | 🔴 17285 | 12844 | 8323 | 8872 | wins: -6% python |
+| terminal-large | 161738 | 🔴 832982 | 185339 | 🟢 **89788** | 91924 | loses: +80% python |
+| terminal-small | 546 | 🔴 1605 | 631 | 🟢 **455** | 483 | loses: +20% python |
+| kodim02 | 737167 | 663722 | 🔴 882502 | 629429 | 🟢 **621480** | loses: +19% php |
+| kodim03 | 668808 | 595581 | 🔴 770992 | 🟢 **551636** | 🟢 **549678** | loses: +22% php |
+| kodim05 | 944468 | 890226 | 🔴 1012908 | 🟢 **802262** | 810365 | loses: +18% python |
+| kodim06 | 819576 | 782730 | 🔴 875883 | 🟢 **655035** | 673735 | loses: +25% python |
+| kodim08 | 920399 | 867410 | 🔴 1000098 | 🟢 **773497** | 791699 | loses: +19% python |
+| kodim09 | 692670 | 665789 | 🔴 843190 | 🟢 **587092** | 🟢 **587852** | loses: +18% python |
+| kodim11 | 775814 | 731187 | 🔴 856701 | 🟢 **632921** | 643049 | loses: +23% python |
+| kodim12 | 703834 | 637131 | 🔴 816692 | 580778 | 🟢 **575315** | loses: +22% php |
+| kodim14 | 884083 | 826498 | 🔴 969524 | 🟢 **729338** | 742601 | loses: +21% python |
+| kodim15 | 716760 | 661040 | 🔴 853058 | 621734 | 🟢 **618388** | loses: +16% php |
+| kodim17 | 759754 | 692476 | 🔴 869927 | 🟢 **630911** | 🟢 **628371** | loses: +21% php |
+| kodim18 | 911622 | 858999 | 🔴 1035727 | 🟢 **785425** | 🟢 **782102** | loses: +17% php |
+| kodim20 | 600410 | 576681 | 🔴 709294 | 🟢 **511488** | 🟢 **511744** | loses: +17% python |
+| kodim21 | 810852 | 767648 | 🔴 920129 | 🟢 **677585** | 683237 | loses: +20% python |
+| kodim23 | 666247 | 598913 | 🔴 824064 | 576661 | 🟢 **562295** | loses: +18% php |
+| kodim24 | 831809 | 763453 | 🔴 908029 | 🟢 **705561** | 710944 | loses: +18% python |
 
 ### JPEG at quality 91, 4:4:4, given to those who tuned: bytes
 
