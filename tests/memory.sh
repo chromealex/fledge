@@ -48,7 +48,7 @@ for f in "${files[@]}"; do
     n=$(basename "$f" .fdg)
     "$fledge" run "$f" >"$tmp/$n.want" 2>&1 || { fail "run $f: $(head -c 300 "$tmp/$n.want")"; continue; }
     "$fledge" build --release "$f" -o "$tmp/$n" --emit-c "$tmp/$n.c" >"$tmp/log" 2>&1 || { fail "build $f: $(head -c 300 "$tmp/log")"; continue; }
-    $cc -O1 -g $san -fwrapv -fno-math-errno -w "$tmp/$n.c" -o "$tmp/$n.asan" "${libs[@]}" -lm -pthread 2>"$tmp/log" || { fail "cc $f: $(head -c 300 "$tmp/log")"; continue; }
+    $cc -O1 -g $san -fwrapv -fno-math-errno -ffp-contract=off -w "$tmp/$n.c" -o "$tmp/$n.asan" "${libs[@]}" -lm -pthread 2>"$tmp/log" || { fail "cc $f: $(head -c 300 "$tmp/log")"; continue; }
     ASAN_OPTIONS=$leak_opt:abort_on_error=0 UBSAN_OPTIONS=print_stacktrace=1 "$tmp/$n.asan" >"$tmp/$n.got" 2>"$tmp/$n.err" ||
         { fail "asan $f: exit $?, stderr: $(head -c 1500 "$tmp/$n.err")"; echo "  the end of its output: $(tail -c 600 "$tmp/$n.got")"; continue; }
     cmp -s "$tmp/$n.want" "$tmp/$n.got" || fail "asan $f: output differs from run"
