@@ -388,7 +388,7 @@ CreateThread stand in for pthreads):
 - *Tasks*: a thread each, from a cache of idle threads (1 s), with the stack size of main (the interpreter:
   256 MB) and its own alternate signal stack. The arguments are copied into the task's arena; the result is copied out at `wait`, and the task's
   memory is freed then. Errors are re-raised in the waiting thread with the line of `spawn`.
-- *Channels*: a ring of n slots, one mutex (first-fit on macOS), waiters that spin a little before they sleep. *Mutex*: a value and a pthread mutex.
+- *Channels*: a ring of n slots, each with a round number; send and receive take no lock. A thread that has to wait looks again for some 20 us (not on a single core), then sleeps. *Mutex*: a value and a pthread mutex.
   *Atomics*: a long with `__atomic` builtins.
 - *Deadlock*: an atomic count of threads that can go on (main, tasks, and module threads, which never count as
   waiting). Blocking in `wait`, `receive`, `send`, `lock` and JOIN_ALL lowers it; the thread that wakes
