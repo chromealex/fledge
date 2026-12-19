@@ -21,16 +21,16 @@ enum Shape { Ball, Box, Capsule }
 enum Problem { TooBig, Negative }
 
 @export fn add(a: int, b: int) -> int {
-	return a + b
+	return a+b
 }
 
 // names that the wrapper in C could use itself
 @export fn mul_long(r: long, x: long) -> long {
-	return r * x
+	return r*x
 }
 
 @export fn mix(a: u64, b: f64, c: f32, d: bool) -> f64 {
-	var r = f64(a) + b + f64(c)
+	var r = f64(a)+b+f64(c)
 	if d {
 		r = -r
 	}
@@ -58,14 +58,14 @@ enum Problem { TooBig, Negative }
 }
 
 @export fn vadd(a: Vec3, b: Vec3) -> Vec3 {
-	return Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+	return Vec3 { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
 }
 
 // items in C memory: changed in place
 @export fn scale_all(ps: [Vec3], k: f32) {
 	for i in 0..len(ps) {
 		let p = ps[i]
-		ps[i] = Vec3 { x: p.x * k, y: p.y * k, z: p.z * k }
+		ps[i] = Vec3 { x: p.x*k, y: p.y*k, z: p.z*k }
 	}
 }
 
@@ -75,7 +75,7 @@ enum Problem { TooBig, Negative }
 
 @export fn fill(xs: [int], v: int) {
 	for i in 0..len(xs) {
-		xs[i] = v + i
+		xs[i] = v+i
 	}
 }
 
@@ -106,7 +106,7 @@ enum Problem { TooBig, Negative }
 }
 
 @export fn greet(name: str) -> str {
-	return "hello, " + name + "!"
+	return "hello, "+name+"!"
 }
 
 @export fn words(s: str) -> [str] {
@@ -120,14 +120,14 @@ enum Problem { TooBig, Negative }
 @export fn evens(n: int) -> [int] {
 	let r: [int] = []
 	for i in 0..n {
-		push(r, i * 2)
+		push(r, i*2)
 	}
 	return r
 }
 
 @export fn find_word(ws: [str], w: str) -> int? {
 	for i in 0..len(ws) {
-		if ws[i] == w {
+		if ws[i]==w {
 			return i
 		}
 	}
@@ -136,45 +136,45 @@ enum Problem { TooBig, Negative }
 
 @export fn half_or(n: int?, d: int) -> int {
 	if let v = n {
-		return v / 2
+		return v/2
 	}
 	return d
 }
 
 @export fn name_or(s: str?) -> str {
-	return s ?? "nobody"
+	return s??"nobody"
 }
 
 @export fn parse_pos(s: str) -> int! {
 	if !is_int(s) {
-		fail("not a number: " + s)
+		fail("not a number: "+s)
 	}
 	let n = int(s)
-	if n < 0 {
-		fail("negative: " + s)
+	if n<0 {
+		fail("negative: "+s)
 	}
 	return n
 }
 
 @export fn checked(n: int) -> int!Problem {
-	if n < 0 {
+	if n<0 {
 		fail(Negative)
 	}
-	if n > 1000 {
+	if n>1000 {
 		fail(TooBig)
 	}
-	return n * 2
+	return n*2
 }
 
 @export fn must_even(n: int) -> ! {
-	if n % 2 != 0 {
+	if n%2!=0 {
 		fail("odd")
 	}
 }
 
 @export fn first_neg(xs: [f64]) -> Vec3? {
 	for x in xs {
-		if x < 0.0 {
+		if x<0.0 {
 			return Vec3 { x: f32(x), y: 0.0, z: 0.0 }
 		}
 	}
@@ -183,16 +183,16 @@ enum Problem { TooBig, Negative }
 
 @export fn heavier(a: Body, b: Body) -> Body {
 	var c = b
-	if a.mass > b.mass {
+	if a.mass>b.mass {
 		c = a
 	}
 	let r = Body { pos: c.pos, mass: c.mass, id: c.id, alive: c.alive, shape: c.shape }
-	r.mass = r.mass + 0.5
+	r.mass = r.mass+0.5
 	return r
 }
 
 @export fn total_mass(bs: [f64], b: Body) -> f64 {
-	return sum(bs) + b.mass
+	return sum(bs)+b.mass
 }
 
 // function values: C gives one to Fledge
@@ -201,7 +201,7 @@ enum Problem { TooBig, Negative }
 }
 
 @export fn apply_str(f: fn(str) -> str, s: str) -> str {
-	return "[" + f(s) + "]"
+	return "["+f(s)+"]"
 }
 
 @export fn each_vec(f: fn(Vec3, int), ps: [Vec3]) {
@@ -220,11 +220,11 @@ enum Problem { TooBig, Negative }
 
 // and Fledge gives one to C
 @export fn adder(n: int) -> fn(int) -> int {
-	return x => x + n
+	return x => x+n
 }
 
 @export fn tagger(tag: str) -> fn(str, f64) -> str {
-	return (s, v) => tag + ":" + s + "=" + str(v)
+	return (s, v) => tag+":"+s+"="+str(v)
 }
 
 fn tick(seen: [long]) -> long {
@@ -247,7 +247,7 @@ fn tick(seen: [long]) -> long {
 }
 
 @export fn checked_item(xs: [int], i: int) -> int! {
-	if i >= len(xs) {
+	if i>=len(xs) {
 		fail("out")
 	}
 	return xs[i]
@@ -258,21 +258,21 @@ fn tick(seen: [long]) -> long {
 }
 
 @export fn say(s: str) {
-	print("fledge says " + s)
+	print("fledge says "+s)
 }
 
 // work for threads: a loop that makes texts and arrays every round
 @export fn churn(n: int, seed: int) -> long {
 	var h: long = seed
 	for i in 0..n {
-		let parts = split(str(i) + "," + str(seed), ",")
-		h = h * 31 + long(len(parts[0])) + long(int(parts[1]))
+		let parts = split(str(i)+","+str(seed), ",")
+		h = h*31+long(len(parts[0]))+long(int(parts[1]))
 	}
 	return h
 }
 
 @export fn big_sum(n: int) -> long {
-	return sum(map(range(0, n), x => long(x) * 3))
+	return sum(map(range(0, n), x => long(x)*3))
 }
 
 @export fn ptr_echo(p: ptr) -> ptr {
@@ -280,5 +280,5 @@ fn tick(seen: [long]) -> long {
 }
 
 @export fn sizes(a: u64, b: long) -> u64 {
-	return a + u64(b)
+	return a+u64(b)
 }

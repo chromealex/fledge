@@ -8,26 +8,26 @@ struct VOut {
 
 @vertex
 fn vs(@builtin(vertex_index) i: int) -> VOut {
-	let uv = vec2(float((i << 1) & 2), float(i & 2))
-	return VOut { pos: vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), uv: uv }
+	let uv = vec2(float((i<<1)&2), float(i&2))
+	return VOut { pos: vec4(uv.x*2.0-1.0, 1.0-uv.y*2.0, 0.0, 1.0), uv: uv }
 }
 
 @fragment
 fn fs(v: VOut) -> vec4 {
-	if v.uv.x < 0.25 {
+	if v.uv.x<0.25 {
 		discard()
 	}
-	let d = vec2(dpdx(v.uv.x), dpdy(v.uv.y)) * 32.0
-	let w = fwidth(v.uv) * 32.0
-	return vec4(d.x, d.y, w.x + w.y, v.uv.y)
+	let d = vec2(dpdx(v.uv.x), dpdy(v.uv.y))*32.0
+	let w = fwidth(v.uv)*32.0
+	return vec4(d.x, d.y, w.x+w.y, v.uv.y)
 }
 
 fn main() {
 	for y in 0..32 {
 		for x in 0..32 {
-			let uv = vec2((float(x) + 0.5) / 32.0, (float(y) + 0.5) / 32.0)
+			let uv = vec2((float(x)+0.5)/32.0, (float(y)+0.5)/32.0)
 			let c = fs(VOut { pos: vec4(0.0), uv: uv })
-			if c.w == 0.0 {
+			if c.w==0.0 {
 				print("0.0\n0.0\n0.0\n0.0")
 			} else {
 				print($"1.0\n1.0\n2.0\n{c.w}")
@@ -38,7 +38,7 @@ fn main() {
 
 test "discard gives zeros on the CPU" {
 	let c = fs(VOut { pos: vec4(0.0), uv: vec2(0.1, 0.5) })
-	assert c.w == 0.0
+	assert c.w==0.0
 	let d = fs(VOut { pos: vec4(0.0), uv: vec2(0.5, 0.5) })
-	assert d.x == 0.0 && d.w == 0.5
+	assert d.x==0.0&&d.w==0.5
 }

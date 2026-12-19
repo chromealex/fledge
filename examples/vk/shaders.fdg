@@ -10,11 +10,11 @@ struct VOut {
 fn vs(@builtin(vertex_index) i: int) -> VOut {
 	var p = vec2(-0.8, 0.8)
 	var c = vec4(1.0, 0.0, 0.0, 1.0)
-	if i == 1 {
+	if i==1 {
 		p = vec2(0.8, 0.8)
 		c = vec4(0.0, 1.0, 0.0, 1.0)
 	}
-	if i == 2 {
+	if i==2 {
 		p = vec2(0.0, -0.8)
 		c = vec4(0.0, 0.0, 1.0, 1.0)
 	}

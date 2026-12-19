@@ -10,9 +10,9 @@ const AMBIENT = 0.1
 
 fn texture_proj(shadow_map: texture2d, smp: sampler, coord: vec4, off: vec2) -> float {
 	var shadow = 1.0
-	if coord.z > -1.0 && coord.z < 1.0 {
-		let dist = sample(shadow_map, smp, coord.xy + off).r
-		if coord.w > 0.0 && dist < coord.z {
+	if coord.z>-1.0&&coord.z<1.0 {
+		let dist = sample(shadow_map, smp, coord.xy+off).r
+		if coord.w>0.0&&dist<coord.z {
 			shadow = AMBIENT
 		}
 	}
@@ -21,15 +21,15 @@ fn texture_proj(shadow_map: texture2d, smp: sampler, coord: vec4, off: vec2) -> 
 
 fn filter_pcf(shadow_map: texture2d, smp: sampler, coord: vec4) -> float {
 	let dim = size(shadow_map)
-	let dx = 1.5 / float(dim.x)
-	let dy = 1.5 / float(dim.y)
+	let dx = 1.5/float(dim.x)
+	let dy = 1.5/float(dim.y)
 	var shadow = 0.0
 	for x in -1..2 {
 		for y in -1..2 {
-			shadow += texture_proj(shadow_map, smp, coord, vec2(dx * float(x), dy * float(y)))
+			shadow += texture_proj(shadow_map, smp, coord, vec2(dx*float(x), dy*float(y)))
 		}
 	}
-	return shadow / 9.0
+	return shadow/9.0
 }
 
 @fragment
@@ -39,10 +39,10 @@ fn shadow(@location(0) uv: vec2, light: Light, shadow_map: texture2d, positions:
 	let color = sample(albedos, near, uv).rgb
 	// from light space to texture coordinates
 	let bias = mat4(0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.5, 0.5, 0.0, 1.0)
-	let coord = bias * light.light_space * vec4(pos, 1.0)
-	let shade = filter_pcf(shadow_map, smp, coord / coord.w)
+	let coord = bias*light.light_space*vec4(pos, 1.0)
+	let shade = filter_pcf(shadow_map, smp, coord/coord.w)
 	let n = normalize(normal)
-	let l = normalize(light.light_pos.xyz - pos)
-	let diffuse = max(dot(n, l), AMBIENT) * color
-	return vec4(diffuse * shade, 1.0)
+	let l = normalize(light.light_pos.xyz-pos)
+	let diffuse = max(dot(n, l), AMBIENT)*color
+	return vec4(diffuse*shade, 1.0)
 }

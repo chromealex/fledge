@@ -18,13 +18,13 @@ fn deferred(@location(0) uv: vec2, position: texture2d, normals: texture2d, albe
 	let frag_pos = sample(position, smp, uv).rgb
 	let normal = sample(normals, smp, uv).rgb
 	let albedo = sample(albedos, smp, uv)
-	if view.debug > 0 {
+	if view.debug>0 {
 		var c = albedo.rgb
-		if view.debug == 1 {
+		if view.debug==1 {
 			c = frag_pos
-		} else if view.debug == 2 {
+		} else if view.debug==2 {
 			c = normal
-		} else if view.debug == 4 {
+		} else if view.debug==4 {
 			c = vec3(albedo.a)
 		}
 		return vec4(c, 1.0)
@@ -32,17 +32,17 @@ fn deferred(@location(0) uv: vec2, position: texture2d, normals: texture2d, albe
 	// no ambient light
 	var color = vec3(0.0)
 	for i in 0..6 {
-		let to_light = lights[i].position.xyz - frag_pos
+		let to_light = lights[i].position.xyz-frag_pos
 		let dist = length(to_light)
-		let v = normalize(view.view_pos.xyz - frag_pos)
+		let v = normalize(view.view_pos.xyz-frag_pos)
 		let l = normalize(to_light)
-		let atten = lights[i].radius / (pow(dist, 2.0) + 1.0)
+		let atten = lights[i].radius/(pow(dist, 2.0)+1.0)
 		let n = normalize(normal)
-		let diff = lights[i].color * albedo.rgb * max(0.0, dot(n, l)) * atten
+		let diff = lights[i].color*albedo.rgb*max(0.0, dot(n, l))*atten
 		// the specular strength is in the alpha of the albedo
 		let r = reflect(-l, n)
-		let spec = lights[i].color * albedo.a * pow(max(0.0, dot(r, v)), 16.0) * atten
-		color += diff + spec
+		let spec = lights[i].color*albedo.a*pow(max(0.0, dot(r, v)), 16.0)*atten
+		color += diff+spec
 	}
 	return vec4(color, 1.0)
 }

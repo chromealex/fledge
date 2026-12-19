@@ -47,7 +47,7 @@ fn draw(gl: ptr, vs: str, fs: str) {
 	webgl.clear_color(gl, 0.0, 0.0, 0.0, 1.0)
 	webgl.clear(gl, webgl.COLOR_BUFFER_BIT)
 	webgl.draw_arrays(gl, webgl.TRIANGLES, 0, 3)
-	let px: [u8] = array(W * W * 4, 0)
+	let px: [u8] = array(W*W*4, 0)
 	webgl.read_pixels(gl, 0, 0, W, W, webgl.RGBA, webgl.UNSIGNED_BYTE, px)
 	// `fledge shader --target webgl2` keeps the convention of the other targets (spec/shaders.md): row 0 is the
 	// top of the image, as in WebGPU, so the canvas shows it upside down unless a pass flips it

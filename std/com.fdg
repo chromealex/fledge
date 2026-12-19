@@ -129,11 +129,11 @@ fn guid_text(g: GUID) -> str {
 
 fn put_guid(p: ptr, off: long, g: GUID) {
 	put_u64(p, off, g.lo)
-	put_u64(p, off + 8, g.hi)
+	put_u64(p, off+8, g.hi)
 }
 
 fn get_guid(p: ptr, off: long) -> GUID {
-	return GUID { lo: get_u64(p, off), hi: get_u64(p, off + 8) }
+	return GUID { lo: get_u64(p, off), hi: get_u64(p, off+8) }
 }
 
 // references the program holds now: + each object a binding returned and each add_ref, - each release
@@ -152,9 +152,9 @@ fn query[T](p: ptr, kind: Kind[T]) -> T! {
 	let hr = _query(p, kind.iid.lo, kind.iid.hi, slot)
 	let q = get_ptr(slot, 0)
 	reset(m)
-	if hr < 0 {
+	if hr<0 {
 		var name = ""
-		if hr == -2147467262 {
+		if hr==-2147467262 {
 			name = "E_NOINTERFACE"
 		}
 		fail(error(hr, "QueryInterface", name))
@@ -164,19 +164,19 @@ fn query[T](p: ptr, kind: Kind[T]) -> T! {
 
 // whether an HRESULT means failure
 fn failed(hr: int) -> bool {
-	return hr < 0
+	return hr<0
 }
 
 // the text of a failed call: "what: 0x887A0005 DXGI_ERROR_DEVICE_REMOVED"; name may be ""
 fn error(hr: int, what: str, name: str) -> str {
 	let digits = "0123456789ABCDEF"
-	var x = long(hr) & 0xFFFFFFFF
+	var x = long(hr)&0xFFFFFFFF
 	var h = ""
 	for i in 0..8 {
-		h = chr(digits[int(x & 15)]) + h
-		x = x >> 4
+		h = chr(digits[int(x&15)])+h
+		x = x>>4
 	}
-	if name == "" {
+	if name=="" {
 		return $"{what}: 0x{h}"
 	}
 	return $"{what}: 0x{h} {name}"
@@ -185,23 +185,23 @@ fn error(hr: int, what: str, name: str) -> str {
 // the HRESULT of an error text that error() made; 0 when there is none
 fn code(err: str) -> int {
 	let i = find(err, ": 0x")
-	if i < 0 || len(err) < i + 12 {
+	if i<0||len(err)<i+12 {
 		return 0
 	}
 	var v: long = 0
-	for k in i + 4..i + 12 {
+	for k in i+4..i+12 {
 		let c = err[k]
 		var d = 0
-		if c >= '0' && c <= '9' {
-			d = c - '0'
-		} else if c >= 'A' && c <= 'F' {
-			d = c - 'A' + 10
-		} else if c >= 'a' && c <= 'f' {
-			d = c - 'a' + 10
+		if c>='0'&&c<='9' {
+			d = c-'0'
+		} else if c>='A'&&c<='F' {
+			d = c-'A'+10
+		} else if c>='a'&&c<='f' {
+			d = c-'a'+10
 		}
-		v = v * 16 + long(d)
+		v = v*16+long(d)
 	}
-	if v >= 0x80000000 {
+	if v>=0x80000000 {
 		v -= 0x100000000
 	}
 	return int(v)
@@ -226,7 +226,7 @@ fn own(s: Scope, p: ptr) -> ptr {
 // releases every object of s, the newest first; how many there were
 fn release_all(s: Scope) -> int {
 	let n = len(s.items)
-	while len(s.items) > 0 {
+	while len(s.items)>0 {
 		release(pop(s.items))
 	}
 	return n

@@ -1793,7 +1793,7 @@ pub fn main(args: &[String]) -> Result<String, String> {
     while fdg.contains("\n\n\n") {
         fdg = fdg.replace("\n\n\n", "\n\n");
     }
-    let fdg = format!("{}\n", fdg.trim_end());
+    let fdg = fledge::fmt::format(&format!("{}\n", fdg.trim_end()));
     let o = Out { fdg, c: o.c };
     let c_path = path.with_extension("c");
     std::fs::write(&out, &o.fdg).map_err(|e| format!("cannot write {out}: {e}"))?;

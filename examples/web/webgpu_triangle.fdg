@@ -37,13 +37,13 @@ fn render(device: ptr, code: str) {
 
 	// x, y, r, g, b of each corner
 	let data: [f32] = [-0.75, -0.75, 1.0, 0.0, 0.0, 0.75, -0.75, 0.0, 1.0, 0.0, 0.0, 0.75, 0.0, 0.0, 1.0]
-	let vbuf = webgpu.device_create_buffer(device, webgpu.buffer_descriptor(long(len(data) * 4), webgpu.BUFFER_USAGE_VERTEX | webgpu.BUFFER_USAGE_COPY_DST))
+	let vbuf = webgpu.device_create_buffer(device, webgpu.buffer_descriptor(long(len(data)*4), webgpu.BUFFER_USAGE_VERTEX|webgpu.BUFFER_USAGE_COPY_DST))
 	let queue = webgpu.device_queue(device)
 	webgpu.queue_write_buffer_f32(queue, vbuf, 0, data)
 
 	let size = js.parse($"[{W}, {W}]")
-	let tex = webgpu.device_create_texture(device, webgpu.texture_descriptor(size, "rgba8unorm", webgpu.TEXTURE_USAGE_RENDER_ATTACHMENT | webgpu.TEXTURE_USAGE_COPY_SRC))
-	let out = js.keep(webgpu.device_create_buffer(device, webgpu.buffer_descriptor(long(W * W * 4), webgpu.BUFFER_USAGE_MAP_READ | webgpu.BUFFER_USAGE_COPY_DST)))
+	let tex = webgpu.device_create_texture(device, webgpu.texture_descriptor(size, "rgba8unorm", webgpu.TEXTURE_USAGE_RENDER_ATTACHMENT|webgpu.TEXTURE_USAGE_COPY_SRC))
+	let out = js.keep(webgpu.device_create_buffer(device, webgpu.buffer_descriptor(long(W*W*4), webgpu.BUFFER_USAGE_MAP_READ|webgpu.BUFFER_USAGE_COPY_DST)))
 
 	let enc = webgpu.device_create_command_encoder(device)
 	let color = webgpu.render_pass_color_attachment(webgpu.texture_create_view(tex), "clear", "store")
@@ -54,7 +54,7 @@ fn render(device: ptr, code: str) {
 	webgpu.render_pass_encoder_draw(pass, 3)
 	webgpu.render_pass_encoder_end(pass)
 	let dst = webgpu.texel_copy_buffer_info(out)
-	js.set_num(dst, "bytesPerRow", f64(W * 4))
+	js.set_num(dst, "bytesPerRow", f64(W*4))
 	webgpu.command_encoder_copy_texture_to_buffer(enc, webgpu.texel_copy_texture_info(tex), dst, size)
 	webgpu.queue_submit(queue, [webgpu.command_encoder_finish(enc)])
 	js.then(webgpu.buffer_map_async(out, webgpu.MAP_MODE_READ), v => read(out), e => page.failed(e))
@@ -62,7 +62,7 @@ fn render(device: ptr, code: str) {
 
 fn read(out: ptr) {
 	let bytes = js.construct(js.global("Uint8Array"), [webgpu.buffer_get_mapped_range(out)])
-	let px: [u8] = array(W * W * 4, 0)
+	let px: [u8] = array(W*W*4, 0)
 	js.read_u8s(bytes, px)
 	page.report(px, W, W, false)
 }

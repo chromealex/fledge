@@ -32,6 +32,6 @@ fn main() {
 	let doc = js.global("document")
 	let el = js.call(doc, "getElementById", [js.from_str("out")])
 	js.set_str(el, "textContent", "hello from Fledge")
-	js.frames(fn(t: f64) -> bool { return t < 1000.0 })
+	js.frames(t => t<1000.0)
 }
 ```

@@ -35,7 +35,7 @@ fn open(msl: str) -> Gpu! {
 	let e = c.alloc(8)
 	let lib = apple.newLibraryWithSource_options_error(dev, objc.nsstr(src), c.null(), e)
 	if c.is_null(lib) {
-		fail("MSL: " + _error(e))
+		fail("MSL: "+_error(e))
 	}
 	// the render pipeline of the triangle
 	let d = objc.new("MTLRenderPipelineDescriptor")
@@ -45,13 +45,13 @@ fn open(msl: str) -> Gpu! {
 	let tri = apple.newRenderPipelineStateWithDescriptor_error(dev, d, e)
 	objc.release(d)
 	if c.is_null(tri) {
-		fail("render pipeline: " + _error(e))
+		fail("render pipeline: "+_error(e))
 	}
 	let f = apple.newFunctionWithName(lib, objc.nsstr("squares"))
 	let sq = apple.newComputePipelineStateWithFunction_error(dev, f, e)
 	objc.release(f)
 	if c.is_null(sq) {
-		fail("compute pipeline: " + _error(e))
+		fail("compute pipeline: "+_error(e))
 	}
 	c.free(e)
 	return Gpu { device: dev, queue: apple.newCommandQueue(dev), library: lib, triangle: tri, squares: sq }
@@ -73,7 +73,7 @@ fn encode_triangle(g: Gpu, cb: ptr, pass: ptr) {
 fn render_offscreen(g: Gpu, w: int, h: int) -> [u8] {
 	let pool = objc.pool()
 	let td = apple.MTLTextureDescriptor_texture2DDescriptorWithPixelFormat_width_height_mipmapped(apple.MTLPixelFormatBGRA8Unorm, w, h, false)
-	apple.setUsage(td, apple.MTLTextureUsageRenderTarget | apple.MTLTextureUsageShaderRead)
+	apple.setUsage(td, apple.MTLTextureUsageRenderTarget|apple.MTLTextureUsageShaderRead)
 	apple.setStorageMode(td, apple.MTLStorageModeShared)
 	let tex = apple.newTextureWithDescriptor(g.device, td)
 	let pass = apple.MTLRenderPassDescriptor_renderPassDescriptor()
@@ -82,8 +82,8 @@ fn render_offscreen(g: Gpu, w: int, h: int) -> [u8] {
 	encode_triangle(g, cb, pass)
 	apple.commit(cb)
 	apple.waitUntilCompleted(cb)
-	let px: [u8] = array(w * h * 4, 0)
-	_get_bytes(tex, objc.sel("getBytes:bytesPerRow:fromRegion:mipmapLevel:"), px, long(w * 4), [u64(0), 0, 0, u64(w), u64(h), 1], 0)
+	let px: [u8] = array(w*h*4, 0)
+	_get_bytes(tex, objc.sel("getBytes:bytesPerRow:fromRegion:mipmapLevel:"), px, long(w*4), [u64(0), 0, 0, u64(w), u64(h), 1], 0)
 	objc.release(tex)
 	objc.drain(pool)
 	return px
@@ -92,7 +92,7 @@ fn render_offscreen(g: Gpu, w: int, h: int) -> [u8] {
 // out[i] = i * i * scale for i < n, computed by the kernel `squares`.
 fn compute_squares(g: Gpu, n: int, scale: int) -> [f32] {
 	let pool = objc.pool()
-	let buf = apple.newBufferWithLength_options(g.device, long(n * 4), apple.MTLResourceStorageModeShared)
+	let buf = apple.newBufferWithLength_options(g.device, long(n*4), apple.MTLResourceStorageModeShared)
 	let cb = apple.commandBuffer(g.queue)
 	let enc = apple.computeCommandEncoder(cb)
 	apple.setComputePipelineState(enc, g.squares)
@@ -103,7 +103,7 @@ fn compute_squares(g: Gpu, n: int, scale: int) -> [f32] {
 	apple.commit(cb)
 	apple.waitUntilCompleted(cb)
 	let out: [f32] = array(n, f32(0.0))
-	_copy_f32(out, apple.contents(buf), long(n * 4))
+	_copy_f32(out, apple.contents(buf), long(n*4))
 	objc.release(buf)
 	objc.drain(pool)
 	return out

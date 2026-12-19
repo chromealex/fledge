@@ -18,12 +18,12 @@ extern fn objects(a: [ptr]) -> int = "t_objects"
 
 @export
 fn square(x: int) -> int {
-	return x * x
+	return x*x
 }
 
 @export
 fn shout(s: str) -> str {
-	return s + "!"
+	return s+"!"
 }
 
 @export
@@ -53,15 +53,15 @@ fn main() {
 	let a: [int] = array(4, 0)
 	fill(a)
 	print($"{a[0]} {a[1]} {a[2]} {a[3]}")
-	print(big(1 << 40))
+	print(big(1<<40))
 	print(flip(true))
 	let o = make()
 	print(field(o))
 	js.release(o)
 	print(objects([js.from_num(1.0), c_null(), js.from_str("x")]))
 	let k = 10
-	print(twice(x => x + k, 1))
-	print(greet(s => s + " from Fledge"))
+	print(twice(x => x+k, 1))
+	print(greet(s => s+" from Fledge"))
 	store(n => print($"stored callback got {n}"))
 	let arr = js.parse("[1, 2, 3]")
 	print(js.length(arr))

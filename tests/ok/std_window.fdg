@@ -82,9 +82,9 @@ test "input offscreen: keys, mouse, and frames" {
 test "an offscreen window has no native surface; its pixel size is its size" {
 	let w = window.offscreen(8, 6)?
 	let n = window.native(w)
-	assert n.kind == "" && window.pixel_width(w) == 8 && window.pixel_height(w) == 6
-	assert window.frame(w) && !window.resized(w)
-	assert (window.open_gpu("x", 0, 5, true) ?? w).width == 8
+	assert n.kind==""&&window.pixel_width(w)==8&&window.pixel_height(w)==6
+	assert window.frame(w)&&!window.resized(w)
+	assert (window.open_gpu("x", 0, 5, true)??w).width==8
 }
 
 test "a window of no size fails" {

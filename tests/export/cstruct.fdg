@@ -19,8 +19,8 @@
 	var total = 0.0
 	for i in 0..len(ps) {
 		let p = ps[i]
-		ps[i] = Particle { alive: !p.alive, x: p.x + dx, id: p.id * 10, w: p.w * 2.0, kind: p.kind + 1 }
-		total = total + p.x
+		ps[i] = Particle { alive: !p.alive, x: p.x+dx, id: p.id*10, w: p.w*2.0, kind: p.kind+1 }
+		total = total+p.x
 	}
 	return total
 }
@@ -30,7 +30,7 @@
 }
 
 @export fn pair_sum(q: Pair) -> long {
-	return long(q.a) + long(q.p.id) + long(q.b) + long(q.p.kind)
+	return long(q.a)+long(q.p.id)+long(q.b)+long(q.p.kind)
 }
 
 fn main() {

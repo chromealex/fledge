@@ -2881,7 +2881,7 @@ fn newRemoteTextureViewForDevice(o: ptr, device: ptr) -> ptr {
 
 // -[MTLTexture newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:] +1: release it
 fn newTextureViewWithPixelFormat_textureType_levels_slices_swizzle(o: ptr, pixelFormat: long, textureType: long, levelRange: NSRange, sliceRange: NSRange, swizzle: MTLTextureSwizzleChannels) -> ptr {
-	return _m78(o, objc.sel("newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:"), pixelFormat, textureType, long(levelRange.location), long(levelRange.length), long(sliceRange.location), long(sliceRange.length), (long(swizzle.red) & 255) | ((long(swizzle.green) & 255) << 8) | ((long(swizzle.blue) & 255) << 16) | ((long(swizzle.alpha) & 255) << 24))
+	return _m78(o, objc.sel("newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:"), pixelFormat, textureType, long(levelRange.location), long(levelRange.length), long(sliceRange.location), long(sliceRange.length), (long(swizzle.red)&255)|((long(swizzle.green)&255)<<8)|((long(swizzle.blue)&255)<<16)|((long(swizzle.alpha)&255)<<24))
 }
 
 // -[MTLTexture rootResource]
@@ -3023,7 +3023,7 @@ fn remoteStorageTexture(o: ptr) -> ptr {
 // -[MTLTexture swizzle]
 fn swizzle(o: ptr) -> MTLTextureSwizzleChannels {
 	let w = _m20(o, objc.sel("swizzle"))
-	return MTLTextureSwizzleChannels { red: int((w & 255)), green: int(((w >> 8) & 255)), blue: int(((w >> 16) & 255)), alpha: int(((w >> 24) & 255)) }
+	return MTLTextureSwizzleChannels { red: int((w&255)), green: int(((w>>8)&255)), blue: int(((w>>16)&255)), alpha: int(((w>>24)&255)) }
 }
 
 // -[MTLTexture sparseTextureTier]
@@ -3851,7 +3851,7 @@ fn setCompressionType(o: ptr, compressionType: long) {
 
 // -[MTLTextureDescriptor setSwizzle:]
 fn setSwizzle(o: ptr, swizzle: MTLTextureSwizzleChannels) {
-	_m36(o, objc.sel("setSwizzle:"), (long(swizzle.red) & 255) | ((long(swizzle.green) & 255) << 8) | ((long(swizzle.blue) & 255) << 16) | ((long(swizzle.alpha) & 255) << 24))
+	_m36(o, objc.sel("setSwizzle:"), (long(swizzle.red)&255)|((long(swizzle.green)&255)<<8)|((long(swizzle.blue)&255)<<16)|((long(swizzle.alpha)&255)<<24))
 }
 
 // -[MTLTextureDescriptor placementSparsePageSize]
