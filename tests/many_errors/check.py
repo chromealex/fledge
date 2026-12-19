@@ -90,8 +90,8 @@ ok("verify", j["errors_total"] == 120, j)
 
 # ---- a long line: the part around the place, and where it begins ----
 for before, after, what in ((300, 300, "in the middle"), (0, 400, "in front"), (400, 0, "at the end"), (20, 20, "a short line")):
-    text = "\tprint(" + "äb+" * before + "nope" + "+äb" * after + ")"
-    put("l.fdg", "fn main() {\n\tlet äb = 1\n" + text + "\n}\n")
+    text = "\tprint(" + '"ä"+' * before + "nope" + '+"ä"' * after + ")"
+    put("l.fdg", "fn main() {\n\tprint(1)\n" + text + "\n}\n")
     e = next(e for e in json.loads(run("check", "l.fdg")[1])["errors"] if "nope" in e["message"])
     col = int(re.match(r"3:(\d+)", e["at"])[1])
     q, start = e["source"], e.get("source_from", 2)
@@ -105,20 +105,25 @@ put("c.fdg", "fn f(a: int) -> int {\n\treturn a\n}\n\nfn main() {\n\tlet a = 1\n
 code, out, _ = run("check", "c.fdg")
 j = json.loads(out)
 ok("a chain of wrong calls", code == 1 and len(j["errors"]) == 50 and j["errors_total"] == 5000 and len(out) < 100_000, len(out), j.get("errors_total"))
-long = [e for e in j["errors"] if "fix_omitted" in e]
-ok("a fix too long to show", long and all("fix" not in e and e["fix_omitted"] is True for e in long) and any("fix" in e for e in j["errors"]), [list(e) for e in j["errors"]][:3])
+put("g.fdg", "fn main() {\n\tprint((" + '"ab"+' * 1000 + '"c").len())\n}\n')
+j = json.loads(run("check", "g.fdg")[1])
+ok("a fix too long to show", len(j["errors"]) == 1 and "fix" not in j["errors"][0] and j["errors"][0].get("fix_omitted") is True, j)
 
 # ---- `fledge mcp` passes the fields on ----
 put("m.fdg", "fn main() {\n" + unused + body + "}\n")
+put("n.fdg", "fn main() {\n\tlet n = 1\n" + '\tprint("n = {n}")\n' * 60 + "}\n")
 ask = lambda **m: json.dumps({"jsonrpc": "2.0", **m}) + "\n"
 talk = ask(id=1, method="initialize", params={"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
-for k, (tool, file) in enumerate((("verify", "m.fdg"), ("verify", "c.fdg"), ("verify", "w.fdg"), ("fix", "m.fdg"))):
+for k, (tool, file) in enumerate((("verify", "m.fdg"), ("verify", "c.fdg"), ("verify", "n.fdg"), ("fix", "m.fdg"), ("verify", "g.fdg"))):
     talk += ask(id=10 + k, method="tools/call", params={"name": tool, "arguments": {"path": file}})
 code, out, err = run("mcp", text=talk)
 got = {m["id"]: m for m in map(json.loads, out.splitlines()) if "id" in m}
-said = [json.loads(got[10 + k]["result"]["content"][0]["text"]) for k in range(4)]
+said = [json.loads(got[10 + k]["result"]["content"][0]["text"]) for k in range(5)]
 ok("mcp verify: the number of errors", said[0].get("errors_total") == 120 and said[1].get("errors_total") == 5000, out[:600], err)
-ok("mcp verify: long lines and fixes", any("source_from" in e for e in said[1]["errors"]) and any("fix_omitted" in e for e in said[1]["errors"]), said[1])
-ok("mcp verify: the number of warnings", said[2].get("warnings_total") == 120, said[2])
+ok("mcp verify: long lines and fixes", "source_from" in said[4]["errors"][0] and "fix_omitted" in said[4]["errors"][0], said[4])
+ok("mcp verify: the number of warnings", said[2].get("warnings_total") == 60, said[2])
 ok("mcp fix: errors that are left", said[3].get("errors_total") == 120, said[3])
+# ---- and `fledge fix` applies the long one ----
+j = json.loads(run("fix", "g.fdg")[1])
+ok("fix applies it", j["ok"] and j["fixed"] == 1 and run("run", "g.fdg")[1].strip() == "2001", str(j)[:300])
 sys.exit(bad != 0)

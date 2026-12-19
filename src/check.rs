@@ -65,6 +65,8 @@ pub struct Checker<'a> {
     ranges: Vec<Rg>,
     /// per block: ranges narrowed by an `if` that leaves the block, with their old values
     narrowed: Vec<Vec<(usize, Rg)>>,
+    /// the address of the expression that `bin` checks next, and whether it has only numbers (is_literal)
+    number: Option<(usize, bool)>,
     scopes: Vec<Vec<Local>>,
     ret: Ty,
     loops: usize,
@@ -542,6 +544,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         locals: vec![],
         ranges: vec![],
         narrowed: vec![],
+        number: None,
         scopes: vec![],
         ret: Ty::Void,
         loops: 0,
