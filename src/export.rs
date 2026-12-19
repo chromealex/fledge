@@ -817,6 +817,14 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
     if lib.debug {
         let _ = writeln!(c, "__attribute__((constructor)) static void fl_check(void) {{ tn_lib_check = 1; tn_lib_prefix = \"{pre}\"; }}");
     }
+    // the `let` globals that the library only reads (main.rs, no_globals): set once by tn_lib_init, file by file as
+    // before `main` (check/global.rs, order)
+    let mut inits: Vec<usize> = (0..p.funcs.len()).filter(|i| p.funcs[*i].name.starts_with("0init")).collect();
+    inits.sort_by_key(|i| std::cmp::Reverse(p.funcs[*i].name[5..].parse::<usize>().unwrap_or(0)));
+    if !inits.is_empty() {
+        let calls: String = inits.iter().map(|i| format!(" {}();", names[*i])).collect();
+        let _ = writeln!(c, "static void fl_globals(void) {{{calls} }}\n__attribute__((constructor)) static void fl_globals_set(void) {{ tn_lib_globals = fl_globals; }}");
+    }
     if !p.files.is_empty() {
         c.push_str("extern const char tn_prog_files[];\n__attribute__((constructor)) static void fl_files(void) { tn_lib_files = tn_prog_files; }\n");
     }

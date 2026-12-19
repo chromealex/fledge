@@ -1381,13 +1381,13 @@ struct LibHow {
     prefix: Option<String>,
 }
 
-/// A library has no module-level variables: they are set before `main`, which it does not have, and its calls free
-/// what they leave.
+/// A library has no module-level variables that change: they would be set before `main`, which it does not have, and
+/// its calls free what they leave. Globals it only reads are set once, at its first call (tn_lib_init).
 fn no_globals(p: &ast::Prog) -> Result<(), String> {
-    if p.globals.is_empty() {
-        return Ok(());
+    match (0..p.globals.len()).find(|g| !fledge::check::global::frozen(p, *g)) {
+        None => Ok(()),
+        Some(g) => Err(format!("a library may have `let` globals that it only reads, such as tables, which are set at its first call; `{}` is a `var`, is changed, is given to a function or holds shared data: keep such state in a struct that the host passes to each call", p.globals[g].name)),
     }
-    Err("a library cannot have module-level `var` or `let` yet: keep the state in a struct that the host passes to each call".into())
 }
 
 /// The name of a library: that of the main file, as a C name.

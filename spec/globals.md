@@ -19,10 +19,14 @@ fn tick() {
 - **Set once, in order.** Before `main` runs, and again before each test, the globals get their values: the files
   that the main file uses first, the main file last, each from top to bottom. A value may call functions; reading a
   global before it is set, also inside a called function, is FDG0020.
-- **Main thread only.** Code that runs on another thread (`parallel`, a `spawn`ed function and what it calls) cannot
-  use globals (FDG0012): copy the value into a local before `parallel`, or pass it to the task. A function value that
-  goes to another thread (a handler of `http`, a job, `spawn f()` of a variable) may read a `let` that nothing in the
-  program changes.
+- **Changed on the main thread only.** Code that runs on another thread (`parallel`, a `spawn`ed function and what it
+  calls) may read a `let` that the program only reads: a number, bool, str or value struct, or an array or map of them,
+  used by index, field, `len`, `for` and the built-ins that read, never changed or given to a function. Lookup tables
+  are such globals. Other globals there are FDG0012: copy the value into a local before `parallel`, or pass it to the
+  task. A function value that goes to another thread (a handler of `http`, a job, `spawn f()` of a variable) may read
+  a `let` that nothing in the program changes.
+- **Libraries** (`fledge build --lib`, spec/export.md) may have such `let` globals; they are set once, at the first
+  call, and stay until the process ends.
 - A local of the same name hides the global. A `const` is still the way for values known before the program runs.
 
 ## Memory

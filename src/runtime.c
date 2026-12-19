@@ -6688,6 +6688,7 @@ TN_VAR void (*tn_lib_handler)(void *, const char *);
 TN_VAR void *tn_lib_handler_ctx;
 TN_VAR const char *tn_lib_files;
 TN_VAR const char *tn_lib_caps;        // the program's `allow` lines (spec/permissions.md), or null
+TN_VAR void (*tn_lib_globals)(void);  // sets the `let` globals of the library (src/export.rs), or null
 TN void tn_lib_init(void) {
     int z = 0;
     if (__atomic_load_n(&tn_lib_state, __ATOMIC_ACQUIRE) == 2) return;
@@ -6696,6 +6697,16 @@ TN void tn_lib_init(void) {
         if (tn_lib_files) tn_set_files(tn_lib_files);
         if (tn_lib_caps) tn_caps_set(tn_lib_caps);
         __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED); // host threads may print at the same time
+        if (tn_lib_globals) {
+            // the globals of a library are only read (check/global.rs, frozen): their values go into chunks of their
+            // own, which no arena of a thread lists, so they stay until the process ends
+            tn_arena a;
+            tn_arena_get(&a);
+            tn_arena none = {0};
+            tn_arena_set(&none);
+            tn_lib_globals();
+            tn_arena_set(&a);
+        }
         __atomic_store_n(&tn_lib_state, 2, __ATOMIC_RELEASE);
     } else while (__atomic_load_n(&tn_lib_state, __ATOMIC_ACQUIRE) != 2) sched_yield();
 }

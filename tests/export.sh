@@ -171,6 +171,20 @@ for lk in "--release --lib static" "--lib static"; do
 done
 cd "$here/export" || exit 1
 
+# `let` globals that the library only reads (tables): set once at the first call, read by 8 host threads
+cd "$here/export/tables" || exit 1
+for lk in "--release --lib static" "--lib static"; do
+    if "$fledge" build $lk lib.fdg -o "$dir/libtables.a" > "$dir/log" 2>&1; then
+        link=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["link"]))' "$dir/log")
+        $cc $flags -I"$dir" host.c "$dir/libtables.a" $link -pthread -o "$dir/tables" > "$dir/log" 2>&1 || fail "tables ($lk): host does not build: $(head -c 1500 "$dir/log")"
+        [ -f "$dir/tables" ] || [ -f "$dir/tables.exe" ] && check "tables ($lk)" "$dir/tables" want.txt
+    else
+        fail "build tables ($lk): $(head -c 800 "$dir/log")"
+    fi
+    rm -f "$dir/tables" "$dir/tables.exe"
+done
+cd "$here/export" || exit 1
+
 # errors
 cd "$dir" || exit 1
 err() { # file text, command, expected part of the output
@@ -200,5 +214,6 @@ err '@c fn f() {\n}\n' check '@c stands before a struct'
 err '@c(x) struct Q {\n\tn: int\n}\n' check '@c stands before a struct, without arguments'
 err '@export fn f() {\n}\n' 'build --release --lib dll' '--lib takes static or shared'
 err 'fn main() {\n}\n' 'build --release --lib static' 'this program has no `@export fn`'
+err 'var n = 0\n@export fn f() -> int {\n\tn += 1\n\treturn n\n}\n' 'build --release --lib static' '`n` is a `var`, is changed'
 err '@export(e_init) fn f() {\n}\n' 'build --release --lib shared' 'also a function of the library itself'
 exit $bad

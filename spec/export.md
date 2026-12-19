@@ -70,6 +70,8 @@ Fledge libraries, static or shared, can be linked into one program.
   possible, as its items are not in place (spec/values.md); FDG0019 says so.
 - Function values for C take and give numbers, bool, str, ptr, such enums and structs. C calls one from Fledge as
   `f.fn(f.ctx, ...)`; Fledge calls one from C the same way, passing your `ctx` back.
+- Module-level `let` globals that the library only reads, such as lookup tables, are set at the first call and
+  read by every thread (spec/globals.md). Other globals are not possible: keep such state in a struct of the host.
 - Not possible: maps, enums with values, `i128`, nested arrays, `T?` parameters of arrays, generic functions (export a
   function with concrete types that calls one). FDG0019 names the reason.
 

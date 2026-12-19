@@ -214,6 +214,83 @@ fn reach(p: &Prog) -> Vec<HashSet<usize>> {
     }
 }
 
+/// The message for a global that other threads may not use.
+fn why(p: &Prog, g: usize) -> String {
+    let n = &p.globals[g].name;
+    if p.globals[g].mutable {
+        format!("other threads may read only a `let` global that nothing changes; `{n}` is a `var`: pass its value as an argument, or copy it into a local before `parallel` (`let x = {n}`)")
+    } else {
+        format!("other threads may read a `let` global only when the program just reads it (indexes, fields, `len`, `for`) and its items are numbers, bool, str or value structs; `{n}` is changed, given to a function or holds shared data: pass it as an argument")
+    }
+}
+
+/// A `let` global that every thread may read: it holds numbers, bool, str, value structs or plain enums, or an array or
+/// map of them, and the program only reads it: by index or field, with `len`, `for` and other built-ins that read.
+/// Then nothing can change it while parallel code runs, and what a read gives is a copy.
+pub fn frozen(p: &Prog, g: usize) -> bool {
+    if p.globals[g].mutable {
+        return false;
+    }
+    let Some(t) = p.structs.iter().find(|s| s.name == GLOBALS).and_then(|s| s.tys.get(g)) else { return false };
+    let plain = |t: &Ty| match t {
+        Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Str => true,
+        Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::Enum(_, 1 | 2 | 4) => true,
+        Ty::Struct(i) => p.structs[*i].by_value,
+        _ => false,
+    };
+    let ok = match t {
+        Ty::Arr(x) => plain(x),
+        Ty::Map(k, v) => plain(k) && plain(v),
+        t => plain(t),
+    };
+    if !ok {
+        return false;
+    }
+    let is = |e: &Expr| global_of(e) == Some(g);
+    let root = |mut e: &Expr| loop {
+        match &e.k {
+            _ if global_of(e).is_some() => return global_of(e),
+            EK::Index(x, _) | EK::Field(x, ..) => e = x,
+            _ => return None,
+        }
+    };
+    let (mut all, mut reads, mut changed) = (0, 0, false);
+    for f in &p.funcs {
+        let init = f.name.starts_with("0init");
+        visit(&f.body, &mut |n| match n {
+            Node::S(Stmt { k: SK::Assign(l, _, _), .. }) if root(l) == Some(g) => {
+                if init && is(l) {
+                    reads += 1; // the store of its value
+                } else {
+                    changed = true;
+                }
+            }
+            Node::S(Stmt { k: SK::Each(_, _, x, ..), .. }) if is(x) => reads += 1,
+            Node::S(Stmt { k: SK::Conc(c), .. }) => {
+                if let Conc::For { b, each: true, .. } = &**c {
+                    reads += is(b) as usize;
+                }
+            }
+            Node::E(e) => {
+                all += is(e) as usize;
+                match &e.k {
+                    EK::Index(x, _) | EK::Field(x, ..) if is(x) => reads += 1,
+                    EK::Call(_, _, a, Callee::Builtin(b)) if a.first().is_some_and(is) => {
+                        if matches!(b, B::Len | B::Find | B::Has | B::Get | B::Keys | B::Contains | B::Slice | B::Sum | B::Min | B::Max | B::Any | B::All | B::Count | B::Map | B::Filter | B::Copy | B::Unique | B::Join | B::Str | B::Print) {
+                            reads += 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        });
+    }
+    // a number, bool, str or value struct is copied where it is read; only an array or map can be changed through
+    // another name
+    !changed && (all == reads || !matches!(t, Ty::Arr(_) | Ty::Map(..)))
+}
+
 /// After checking: the order of initialisers, globals on other threads, and the calls of the setting functions at
 /// the start of `main` and of every test.
 pub fn order(p: &mut Prog) -> Vec<Diag> {
@@ -259,17 +336,19 @@ pub fn order(p: &mut Prog) -> Vec<Diag> {
                     Conc::Lock { .. } => {}
                 }
                 let mut g: Vec<usize> = o.0.into_iter().chain(o.1.iter().filter(|f| **f < r.len()).flat_map(|f| r[*f].iter().copied())).collect();
+                // a `let` that the program only reads may be read here too
+                g.retain(|k| !frozen(p, *k));
                 g.sort();
                 if let Some(k) = g.first() {
                     let n = &p.globals[*k].name;
-                    errs.push(Diag::new("FDG0012", *sp, format!("parallel code uses the global `{n}`; globals belong to the main thread: copy it into a local before `parallel` (`let x = {n}`)")));
+                    errs.push(Diag::new("FDG0012", *sp, format!("parallel code uses the global `{n}`; {}", why(p, *k))));
                 }
             }
             Node::E(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Conc)), sp, .. }) if matches!(a[0].k, EK::Int(op::SPAWN)) => {
                 if let EK::Call(name, _, _, Callee::User(f)) = &a[1].k {
-                    if let Some(k) = r[*f].iter().min() {
+                    if let Some(k) = r[*f].iter().filter(|k| !frozen(p, **k)).min() {
                         let gn = &p.globals[*k].name;
-                        errs.push(Diag::new("FDG0012", *sp, format!("`{name}` uses the global `{gn}`, and a task runs on another thread; globals belong to the main thread: pass the value as an argument")));
+                        errs.push(Diag::new("FDG0012", *sp, format!("`{name}` uses the global `{gn}`, and a task runs on another thread; {}", why(p, *k))));
                     }
                 }
             }
