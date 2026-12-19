@@ -266,7 +266,8 @@ def select(langs, tasks):
             else:
                 chosen.setdefault(task, {})[lang] = {"id": None, "skipped": tried}
                 print(f"{task} {lang}: NONE ({'; '.join(tried)})", flush=True)
-        json.dump(chosen, open(os.path.join(HERE, "programs.json"), "w"), indent=1)
+        text = json.dumps(chosen, indent=1).replace(ROOT + "/", "")  # no local paths in the reasons
+        open(os.path.join(HERE, "programs.json"), "w").write(text)
 
 
 # ---------------------------------------------------------------- building, checking, measuring

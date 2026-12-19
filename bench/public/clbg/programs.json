@@ -46,10 +46,10 @@
    "file": "nbody.csharp-3.csharp",
    "published_s": 6.676,
    "skipped": [
-    "#9: run:    at Net60_NBody_AVX_9_3b.Main(String[] args) in /Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/nbody.csharpcore-9.cs/Progra",
-    "#4: run:    at NBody_CPP2.Main(String[] args) in /Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/nbody.csharpcore-4.cs/Program.cs:line ",
-    "#7: run:    at NBody.Main(String[] args) in /Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/nbody.csharpcore-7.cs/Program.cs:line 35",
-    "#6: run:    at nbody.NBody.Main(String[] args) in /Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/nbody.csharpcore-6.cs/Program.cs:line"
+    "#9: run:    at Net60_NBody_AVX_9_3b.Main(String[] args) in target/public-clbg/nbody.csharpcore-9.cs/Progra",
+    "#4: run:    at NBody_CPP2.Main(String[] args) in target/public-clbg/nbody.csharpcore-4.cs/Program.cs:line ",
+    "#7: run:    at NBody.Main(String[] args) in target/public-clbg/nbody.csharpcore-7.cs/Program.cs:line 35",
+    "#6: run:    at nbody.NBody.Main(String[] args) in target/public-clbg/nbody.csharpcore-6.cs/Program.cs:line"
    ],
    "make": "cp nbody.csharpcore-3.csharpcore Program.cs\ncp Include/csharpcore/program.csproj .\n/opt/src/dotnet-sdk-9.0.100/dotnet build -r linux-x64 -c Release\t\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/nbody/tmp/Program.cs(20,26): warning CS8618: Non-nullable field 'bi' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/nbody/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/nbody/tmp/Program.cs(20,30): warning CS8618: Non-nullable field 'bj' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/nbody/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/nbody/tmp/Program.cs(20,26): warning CS8618: Non-nullable field 'bi' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/nbody/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/nbody/tmp/Program.cs(20,30): warning CS8618: Non-nullable field 'bj' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/nbody/tmp/program.csproj]",
    "run": "./bin/Release/net9.0/linux-x64/program 50000000"
@@ -207,7 +207,7 @@
    "file": "fannkuchredux.ruby",
    "published_s": 1437.741,
    "skipped": [
-    "#2: run: \tfrom /Users/aleksandrfeer/Projects/fledge-wt/bench-public/bench/public/clbg/upstream/src/fannkuchredux/fannkuchredux.ruby-2.ruby:174:in '<main>'"
+    "#2: run: \tfrom bench/public/clbg/upstream/src/fannkuchredux/fannkuchredux.ruby-2.ruby:174:in '<main>'"
    ],
    "make": "",
    "run": "/opt/src/ruby-3.4.0/bin/ruby --yjit -W0 fannkuchredux.ruby 12"
@@ -425,7 +425,7 @@
    "file": "binarytrees.ruby-4.ruby",
    "published_s": 47.092,
    "skipped": [
-    "#5: run: \tfrom /Users/aleksandrfeer/Projects/fledge-wt/bench-public/bench/public/clbg/upstream/src/binarytrees/binarytrees.ruby-5.ruby:135:in '<main>'"
+    "#5: run: \tfrom bench/public/clbg/upstream/src/binarytrees/binarytrees.ruby-5.ruby:135:in '<main>'"
    ],
    "make": "",
    "run": "/opt/src/ruby-3.4.0/bin/ruby --yjit -W0 binarytrees.ruby-4.ruby 21"
@@ -544,7 +544,7 @@
    "file": "mandelbrot.ruby-2.ruby",
    "published_s": 167.514,
    "skipped": [
-    "#5: run: \tfrom /Users/aleksandrfeer/Projects/fledge-wt/bench-public/bench/public/clbg/upstream/src/mandelbrot/mandelbrot.ruby-5.ruby:160:in '<main>'"
+    "#5: run: \tfrom bench/public/clbg/upstream/src/mandelbrot/mandelbrot.ruby-5.ruby:160:in '<main>'"
    ],
    "make": "",
    "run": "/opt/src/ruby-3.4.0/bin/ruby --yjit -W0 mandelbrot.ruby-2.ruby 16000"
@@ -704,7 +704,7 @@
    "file": "knucleotide.csharp-6.csharp",
    "published_s": 5.731,
    "skipped": [
-    "#1: build: Warning: '/Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/knucleotide.csharpcore-1.cs' looks like a file-based app but the fil"
+    "#1: build: Warning: 'target/public-clbg/knucleotide.csharpcore-1.cs' looks like a file-based app but the fil"
    ],
    "make": "cp knucleotide.csharpcore-6.csharpcore Program.cs\ncp Include/csharpcore/program.csproj .\n/opt/src/dotnet-sdk-9.0.100/dotnet build -r linux-x64 -c Release\t\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(57,45): warning CS8600: Converting null literal or possible null value to non-nullable type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(93,56): warning CS8600: Converting null literal or possible null value to non-nullable type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(104,30): warning CS8600: Converting null literal or possible null value to non-nullable type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(110,57): warning CS8604: Possible null reference argument for parameter 'buffer' in 'int BufferedStream.Read(byte[] buffer, int offset, int count)'. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(132,21): warning CS8604: Possible null reference argument for parameter 'buffer' in 'int BufferedStream.Read(byte[] buffer, int offset, int count)'. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(132,9): warning CA2022: Avoid inexact read with 'System.IO.BufferedStream.Read(byte[], int, int)' (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2022) [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(57,45): warning CS8600: Converting null literal or possible null value to non-nullable type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(93,56): warning CS8600: Converting null literal or possible null value to non-nullable type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(104,30): warning CS8600: Converting null literal or possible null value to non-nullable type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(110,57): warning CS8604: Possible null reference argument for parameter 'buffer' in 'int BufferedStream.Read(byte[] buffer, int offset, int count)'. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(132,21): warning CS8604: Possible null reference argument for parameter 'buffer' in 'int BufferedStream.Read(byte[] buffer, int offset, int count)'. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(132,9): warning CA2022: Avoid inexact read with 'System.IO.BufferedStream.Read(byte[], int, int)' (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2022) [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]",
    "run": "./bin/Release/net9.0/linux-x64/program 0 "
@@ -923,9 +923,9 @@
    "file": "pidigits.csharp-7.csharp",
    "published_s": 11.082,
    "skipped": [
-    "#6: run:    at Program.Main(String[] args) in /Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/pidigits.csharpcore-6.cs/Program.cs:line ",
-    "#5: run:    at PiDigits.Program.Main(String[] args) in /Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/pidigits.csharpcore-5.cs/Program",
-    "#4: run:    at pidigits.Main(String[] args) in /Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/pidigits.csharpcore-4.cs/Program.cs:line"
+    "#6: run:    at Program.Main(String[] args) in target/public-clbg/pidigits.csharpcore-6.cs/Program.cs:line ",
+    "#5: run:    at PiDigits.Program.Main(String[] args) in target/public-clbg/pidigits.csharpcore-5.cs/Program",
+    "#4: run:    at pidigits.Main(String[] args) in target/public-clbg/pidigits.csharpcore-4.cs/Program.cs:line"
    ],
    "make": "cp pidigits.csharpcore-7.csharpcore Program.cs\ncp Include/csharpcore/program.csproj .\n/opt/src/dotnet-sdk-9.0.100/dotnet build -r linux-x64 -c Release\t",
    "run": "./bin/Release/net9.0/linux-x64/program 10000"
@@ -1032,7 +1032,7 @@
    "file": "regexredux.csharp-5.csharp",
    "published_s": 1.895,
    "skipped": [
-    "#2: run:    at RegexRedux.Main(String[] args) in /Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/regexredux.csharpcore-2.cs/Program.cs:"
+    "#2: run:    at RegexRedux.Main(String[] args) in target/public-clbg/regexredux.csharpcore-2.cs/Program.cs:"
    ],
    "make": "cp regexredux.csharpcore-5.csharpcore Program.cs\ncp Include/csharpcore/program.csproj .\n/opt/src/dotnet-sdk-9.0.100/dotnet build -r linux-x64 -c Release\t\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/Program.cs(12,21): warning CS8981: The type name 'regexredux' only contains lower-cased ascii characters. Such names may become reserved for the language. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/Program.cs(12,21): warning CS8981: The type name 'regexredux' only contains lower-cased ascii characters. Such names may become reserved for the language. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/program.csproj]",
    "run": "./bin/Release/net9.0/linux-x64/program 0 "

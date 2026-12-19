@@ -7,8 +7,7 @@ without blank lines and whole-line comments, in every language.
 
 ## Source
 
-- Task pages fetched on 2026-12-18 with `fetch.sh` (`https://rosettacode.org/wiki/TASK?action=raw`) into
-  `upstream/` (not in git). Rosetta Code content is under the GNU Free Documentation License 1.3; none of it is
+- Task pages of 2026-12-18 at the revisions in `revisions.json`, fetched with `fetch.sh` into `upstream/` (not in git). Rosetta Code content is under the GNU Free Documentation License 1.3; none of it is
   copied here, only the token counts.
 - Each language column is the **median** over all solutions on the page for that language (pages often hold a
   short, a golfed and a long one; `results.json` also has the minimum and the number of solutions). Solutions
