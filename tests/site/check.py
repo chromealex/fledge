@@ -54,7 +54,7 @@ for rel, pg in pages.items():
 preview = re.search(r"^PREVIEW = True", open(os.path.join(root, "tools/site.py"), encoding="utf-8").read(), re.M)
 for rel in pages:
     text = open(os.path.join(site, rel), encoding="utf-8").read()
-    for w in ("1040/1040", "older Fledge", "numbers below are older") + (("shaders-gpu-time", "shaders-compile-time") if preview else ()):
+    for w in ("1040/1040", "older Fledge", "numbers below are older", "real-shaders-gpu-time", "real-shaders-compile-time"):
         if w in text:
             bad.append(f"{rel}: withdrawn numbers ({w})")
     if preview and 'class="preview"' not in text:

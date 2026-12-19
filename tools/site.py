@@ -451,12 +451,9 @@ class Site:
 
     def current_numbers(self, text):
         """The benchmark sections without the numbers that don't hold for this version: the table of an older Fledge
-        and, until the release, the shader tables, which are being measured again."""
+        and those of the real shaders, whose ports were corrected and are being measured again."""
         text = re.sub(r"\*\*The numbers below are older.*?(?=\nFlagship:)", "", text, flags=re.S)
-        if PREVIEW:
-            text = re.sub(r"<!-- real shaders -->.*?<!-- /real shaders -->\n*", "", text, flags=re.S)
-            text = re.sub(r"(\n## Shaders\n).*?(?=\n## |\Z)", r"\1\n`fledge shader` turns Fledge into Metal Shading Language or SPIR-V. "
-                          "The shader tables are being measured again and will be back here for 1.0.\n", text, flags=re.S)
+        text = re.sub(r"<!-- real shaders -->.*?<!-- /real shaders -->\n*", "", text, flags=re.S)
         return text
 
     def benchmarks(self):
