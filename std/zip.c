@@ -4,11 +4,24 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 // capabilities (spec/permissions.md): the checks stop the program when something is not allowed
 void tn_cap_path(const char *path, int32_t how);
 // for zip_open and mkdir, which zip.fdg calls directly: may the program read (0) or write (1) path?
 void fdg_zip_allow(const char *path, int32_t how) { tn_cap_path(path, how); }
+// whether path is a symbolic link (never on Windows)
+_Bool fdg_zip_is_link(const char *path) {
+#ifdef _WIN32
+    (void)path;
+    return 0;
+#else
+    struct stat st;
+    return lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
+#endif
+}
 
 // The public layout of zlib's z_stream (zlib.h), the same on every LP64 system.
 typedef struct {

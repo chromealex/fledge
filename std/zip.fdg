@@ -39,6 +39,7 @@ extern fn zip_source_free(s: ptr)
 extern fn zip_file_add(z: ptr, name: str, src: ptr, flags: u32) -> long
 extern fn mkdir(path: str, mode: int) -> int
 extern fn _allow(path: str, how: int) = "fdg_zip_allow"
+extern fn _is_link(path: str) -> bool = "fdg_zip_is_link"
 
 // A file in an archive: its name with `/` between folders, and its size before and after compression.
 struct Entry {
@@ -244,6 +245,16 @@ fn _safe(name: str) -> bool {
 	return true
 }
 
+// The first link below dir on the way to name, or "": a file written there would land elsewhere.
+fn _link(dir: str, name: str) -> str {
+	for i in 0..len(name)+1 {
+		if i==len(name)||name[i]=='/' {
+			if _is_link(dir+"/"+slice(name, 0, i)) { return slice(name, 0, i) }
+		}
+	}
+	return ""
+}
+
 fn _make_dirs(dir: str, name: str) {
 	for i in 0..len(name) {
 		if name[i]=='/' {
@@ -255,7 +266,8 @@ fn _make_dirs(dir: str, name: str) {
 }
 
 // Writes every file of the archive at path into the folder dir, making folders as needed. Returns how many
-// files there were. Names that would leave dir (absolute, `..`) are an error before anything is written.
+// files there were. Names that would leave dir (absolute, `..`, through a link in dir) are an error before
+// anything is written.
 fn extract(path: str, dir: str) -> int! {
 	let z = _open(path, 16)?
 	let n = zip_get_num_entries(z, 0)
@@ -264,6 +276,11 @@ fn extract(path: str, dir: str) -> int! {
 		if !_safe(name) {
 			zip_discard(z)
 			fail("zip: "+path+": unsafe name "+name)
+		}
+		let link = _link(dir, name)
+		if link!="" {
+			zip_discard(z)
+			fail("zip: "+path+": "+name+" goes through the link "+link+" in "+dir)
 		}
 	}
 	_allow(dir, 1)

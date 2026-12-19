@@ -139,7 +139,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("window", "_open", DEVICE),
     ("window", "_null _bytes _frame _close _key _mouse _button _feed_key _feed_mouse _clear _pixel _rect _line _circle \
         _text _error time", 0),
-    ("zip", "zip_open", READ),
+    ("zip", "zip_open _is_link", READ),
     ("zip", "mkdir", WRITE),
     ("zip", "zlibVersion deflateInit2_ deflate deflateEnd inflateInit2_ inflate inflateEnd _zsize _stream \
         _room _fed _out_len _out_copy _msg _stream_free _copy _is_null zip_close zip_discard \
