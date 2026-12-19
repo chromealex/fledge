@@ -24,7 +24,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: Sanitizers where supported; lifetime, FFI, closure and long-running leak tests.
 - Workstream: `memory-footprint`
-- State, 19 Dec: open. Done: tests/memory.sh with ASan, tests/ok/replaced.fdg, keep_lent.fdg and task_ends.fdg, tests/objc.sh, embed.sh and export.sh. Missing: the fuzz campaign on the repaired memory code; one ASan message in a larger objc test that is not explained; nested loops, and loops that free what calls stored; the run of hours of the leak test (tests/leak/leak.py: a server, a game, tasks), which must find no growth: in runs of 1.6 minutes all three programs still grow.
+- State, 19 Dec: open. Done: tests/memory.sh with ASan, tests/ok/replaced.fdg, keep_lent.fdg and task_ends.fdg, tests/objc.sh, embed.sh and export.sh. Missing: the fuzz campaign on the repaired memory code; one ASan message in a larger objc test that is not explained; nested loops, and loops that free what calls stored; the run of hours of the leak test (tests/leak/leak.py), which must find no growth in any of its four programs. Known growth of release builds in runs of 1.6 minutes, and the steps of the memory work it waits for: server 2.2 KB a round (step 1, planned for 21 Dec); game.fdg 2 MB a level (1 and 3, 24 Dec); endless.fdg, one level that never ends, 3.2 KB a frame (1, 1b, 3 and 4, 26 Dec; an object stored out of an event has no solution yet); tasks.fdg 23 KB a round (freeing of channels, tasks, mutexes and atomics, 22 Dec). A program leaves this list when leak.py finds no growth in it; leak.py itself makes no exception for them.
 
 ## 05. Concurrency safety (P0)
 
