@@ -564,6 +564,51 @@ geom = { git = "../geom", version = "1.0.0" }
 
 fledge fix: no
 
+## FDG0028 capability not declared
+
+A package uses files, the network, C and so on (names: `fledge spec permissions`) without saying so. Its author adds the name to `capabilities` of its fledge.toml.
+
+```wrong
+[package]
+name = "geom"
+version = "1.0.0"
+```
+
+```right
+[package]
+name = "geom"
+version = "1.0.0"
+capabilities = "read"
+```
+
+fledge fix: no
+
+## FDG0029 internal code
+
+`use` of a file in an `internal` folder from outside the module or package that holds the folder (spec/packages.md). Use what it offers, or move the code out of `internal`.
+
+Also for what a standard module keeps for itself: its undocumented C functions, and functions and fields with a C pointer (`ptr`). `fledge spec NAME` shows its functions.
+
+```wrong
+use shapes/internal/round
+
+fn main() {
+	print(round.half(3.0))
+}
+```
+
+```right
+fn half(x: f64) -> f64 {
+	return x/2.0
+}
+
+fn main() {
+	print(half(3.0))
+}
+```
+
+fledge fix: no
+
 ## FDG1001 index out of range
 
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.

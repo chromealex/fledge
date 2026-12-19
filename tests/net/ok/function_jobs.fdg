@@ -1,0 +1,135 @@
+// what timers, servers and sockets call later lives as long as they need it, see spec/concurrency.md
+use http
+use jobs
+use websocket
+
+fn noise() -> int {
+	return len(join(map(range(0, 3000), i => str(i*7919)), ""))
+}
+
+fn add(all: atomic, n: long) {
+	atomic_add(all, n)
+}
+
+fn later(k: int, all: atomic) {
+	let xs = array(1000, k)
+	let name = "job"+str(k)
+	jobs.after(0.02, () => add(all, sum(xs)+len(name)))
+}
+
+test "timers of a function that has returned" {
+	let all = atomic(0)
+	for k in 1..5 {
+		later(k, all)
+	}
+	assert noise()>0
+	jobs.wait()
+	assert atomic_get(all)==10016
+}
+
+test "timers of a task that has ended" {
+	let all = atomic(0)
+	for k in 1..5 {
+		let t = spawn later(k, all)
+		wait(t)
+	}
+	assert noise()>0
+	jobs.wait()
+	assert atomic_get(all)==10016
+}
+
+test "a repeated job, and one that is cancelled" {
+	let all = atomic(0)
+	let xs = array(1000, 1)
+	let j = jobs.every(0.002, () => add(all, sum(xs)))
+	let never = jobs.after(100.0, () => add(all, sum(xs)))
+	while atomic_get(all)<5000 {}
+	assert jobs.cancel(never)
+	jobs.cancel(j)
+	jobs.wait()
+	assert atomic_get(all)%1000==0
+}
+
+fn serve(k: int) -> http.Server! {
+	let pages = map(range(0, 1000), i => str(k))
+	return http.start(0, r => http.text(200, join(pages, "")))?
+}
+
+fn port(k: int) -> int {
+	if let s = serve(k) {
+		return s.port
+	}
+	return 0
+}
+
+test "servers" {
+	let a = serve(1)?
+	let b = serve(2)?
+	let t = spawn port(3)
+	let c = wait(t)
+	assert noise()>0
+	let got: [str] = []
+	for p in [a.port, b.port, c] {
+		let r = http.get("http://127.0.0.1:"+str(p)+"/")?
+		push(got, slice(r.body, 0, 3)+str(len(r.body)))
+	}
+	assert join(got, " ")=="1111000 2221000 3331000"
+	http.stop(a)
+	http.stop(b)
+}
+
+fn count_words(path: str, all: atomic) -> http.Response {
+	let words = split(path, "/")
+	jobs.after(0.1, () => add(all, len(join(words, ""))))
+	return http.text(200, "ok")
+}
+
+test "a timer of a request that is over" {
+	let all = atomic(0)
+	let s = http.start(0, r => count_words(r.path, all))?
+	for k in ["one/two/three", "four/five/six", "seven/eight/nine"] {
+		let r = http.get("http://127.0.0.1:"+str(s.port)+"/"+k)?
+		assert r.status==200
+	}
+	http.stop(s)
+	jobs.wait()
+	assert atomic_get(all)==36
+}
+
+fn answers(ws: websocket.Socket, words: [str]) {
+	while true {
+		if let m = websocket.receive(ws) {
+			if let _ = websocket.send(ws, m+" "+join(words, "")) {} else {
+				return
+			}
+		} else {
+			return
+		}
+	}
+}
+
+fn talk(k: int) -> websocket.Server! {
+	let words = array(1000, str(k))
+	return websocket.start(0, ws => answers(ws, words))?
+}
+
+test "a socket that stays open when its server stops" {
+	let a = talk(1)?
+	let b = talk(2)?
+	let c = websocket.connect("ws://127.0.0.1:"+str(a.port)+"/")?
+	let d = websocket.connect("ws://127.0.0.1:"+str(b.port)+"/")?
+	websocket.send(c, "x")?
+	assert len(websocket.receive(c)?)==1002
+	websocket.stop(a)
+	assert noise()>0
+	websocket.send(c, "y")?
+	websocket.send(d, "z")?
+	assert slice(websocket.receive(c)?, 0, 6)=="y 1111"
+	assert slice(websocket.receive(d)?, 0, 6)=="z 2222"
+	websocket.close(c)
+	websocket.close(d)
+	websocket.stop(b)
+}
+
+fn main() {
+}

@@ -4,11 +4,24 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 // capabilities (spec/permissions.md): the checks stop the program when something is not allowed
 void tn_cap_path(const char *path, int32_t how);
 // for zip_open and mkdir, which zip.fdg calls directly: may the program read (0) or write (1) path?
 void fdg_zip_allow(const char *path, int32_t how) { tn_cap_path(path, how); }
+// whether path is a symbolic link (never on Windows)
+_Bool fdg_zip_is_link(const char *path) {
+#ifdef _WIN32
+    (void)path;
+    return 0;
+#else
+    struct stat st;
+    return lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
+#endif
+}
 
 // The public layout of zlib's z_stream (zlib.h), the same on every LP64 system.
 typedef struct {
@@ -36,6 +49,7 @@ int32_t fdg_zip_zsize(void) { return (int32_t)sizeof(zp_zstream); }
 
 // A stream over a copy of data; out_guess: first size of the output buffer.
 void *fdg_zip_stream(const char *data, int64_t n, int64_t out_guess) {
+    if (n < 0 || (uint64_t)n > SIZE_MAX || (out_guess > 0 && (uint64_t)out_guess > SIZE_MAX)) return 0;
     zp_stream *s = calloc(1, sizeof *s);
     if (!s) return 0;
     s->in = malloc(n > 0 ? (size_t)n : 1);
@@ -53,7 +67,8 @@ void *fdg_zip_stream(const char *data, int64_t n, int64_t out_guess) {
 // Returns 0 if memory ran out.
 int32_t fdg_zip_room(zp_stream *s) {
     size_t used = (size_t)(s->z.next_out - s->out);
-    if (s->cap - used < 4096) {
+    if (used == s->cap) {
+        if (s->cap > SIZE_MAX / 2) return 0;
         size_t cap = s->cap * 2;
         unsigned char *o = realloc(s->out, cap);
         if (!o) return 0;

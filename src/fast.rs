@@ -437,8 +437,8 @@ impl Facts {
                     let texts = x.ret == Ty::Str || (0..x.params.len()).any(|k| x.params[k] == Ty::Str && !crate::inline::in_place(x, k));
                     let fails = texts || x.params.iter().any(|t| t.small() && *t != Ty::F32);
                     // a function value given to C or JavaScript may be called after the call returns (an event handler):
-                    // it and what it holds must stay, so callers keep what they made
-                    let keeps = x.params.iter().any(|t| matches!(t, Ty::Fn(..)));
+                    // it and what it holds must stay, so callers keep what they made; servers and timers get a copy
+                    let keeps = x.params.iter().any(|t| matches!(t, Ty::Fn(..))) && !crate::conc::HANDS.contains(&x.sym.as_str());
                     Info { pure: false, fails, cost: None, makes: texts, keeps, resizes: false }
                 }
                 None => l.block(&f.body),

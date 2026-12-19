@@ -57,6 +57,6 @@ err FDG0012 "a task runs on another thread" $'var n = 0\nfn work(i: int) -> int 
 err FDG0006 "needs a type" $'var a = []\nfn main() {}'
 err FDG0004 "already defined" $'fn hits() -> int {\n\treturn 1\n}\nvar hits = 2\nfn main() {}'
 printf 'use world\nfn main() {\n\tprint(world._secret)\n}\n' > p.fdg
-"$fledge" check p.fdg | grep -q FDG0005 || fail "a private global of another file"
+[ "$("$fledge" run p.fdg)" = 5 ] || fail "a global of another file whose name begins with _: $("$fledge" run p.fdg 2>&1)"
 [ $bad = 0 ] && echo "globals: ok"
 exit $bad

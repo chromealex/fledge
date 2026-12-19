@@ -17,6 +17,21 @@ test "colours wrap text in escape codes when they are on" {
 	assert terminal.bold("hi")=="hi"
 }
 
+test "every colour has its code" {
+	terminal.set_color(true)
+	let names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"]
+	for i in 0..8 {
+		assert terminal.color("x", names[i])==chr(ESC)+"["+str(30+i)+"mx"+chr(ESC)+"[0m"
+		assert terminal.background("x", names[i])==chr(ESC)+"["+str(40+i)+"mx"+chr(ESC)+"[0m"
+		if i>0 {
+			assert terminal.color("x", "bright "+names[i])==chr(ESC)+"["+str(90+i)+"mx"+chr(ESC)+"[0m"
+			assert terminal.background("x", "bright "+names[i])==chr(ESC)+"["+str(100+i)+"mx"+chr(ESC)+"[0m"
+		}
+	}
+	assert terminal.color("x", "gray")==chr(ESC)+"[90mx"+chr(ESC)+"[0m"
+	assert terminal.background("x", "gray")==chr(ESC)+"[100mx"+chr(ESC)+"[0m"
+}
+
 test "strip keeps text without codes" {
 	assert terminal.strip("plain")=="plain"
 	assert terminal.strip("")==""

@@ -18,7 +18,7 @@ struct Entry { name: str, size: long, packed: long }   // size before and after 
 struct File { name: str, data: str }                    // name with / between folders
 ```
 
-- `extract` refuses archives with absolute names or `..` parts before it writes anything.
+- `extract` refuses archives with absolute names, `..` parts or names that go through a link inside the folder, before it writes anything.
 
 ```
 use zip

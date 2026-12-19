@@ -1,4 +1,5 @@
 // The standard module zip: gzip with zlib, archives with libzip.
+use process
 use zip
 
 fn log(n: int) -> str {
@@ -49,6 +50,28 @@ test "archives" {
 	assert zip.extract(path, dir)?==3
 	assert read_file(dir+"/css/main.css")==text
 	assert read_file(dir+"/index.html")=="<h1>hi</h1>"
+}
+
+test "extract does not write through a link in the folder" {
+	if target.os!="windows" {
+		let top = "/tmp/fledge-zip-link-test"
+		process.run("rm", ["-rf", top])?
+		process.run("mkdir", ["-p", top+"/out/real", top+"/other"])?
+		process.run("ln", ["-s", "../other", top+"/out/sub"])?
+		process.run("ln", ["-s", "../other/b", top+"/out/b"])?
+		let path = top+"/a.zip"
+		for name in ["sub/a", "sub/deep/a", "b"] {
+			zip.write(path, [zip.File { name: "first", data: "x" }, zip.File { name: name, data: "x" }])?
+			if let _ = zip.extract(path, top+"/out") { assert false } else e { assert contains(e, "goes through the link") }
+			assert !file_exists(top+"/out/first")
+		}
+		assert len(split(trim(process.run("ls", [top+"/other"])?.out), "\n"))==1
+		zip.write(path, [zip.File { name: "real/a", data: "x" }])?
+		assert zip.extract(path, top+"/out")?==1
+		// the folder itself may be a link
+		process.run("ln", ["-s", "out", top+"/same"])?
+		assert zip.extract(path, top+"/same")?==1
+	}
 }
 
 test "names that leave the folder and missing archives are errors" {
