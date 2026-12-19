@@ -35,7 +35,7 @@ struct Hit {
 }
 
 // as in src/caps.rs
-let capability_names = ["fs", "read", "write", "net", "process", "env", "ffi", "llm", "device"]
+const CAPABILITIES = "fs, read, write, net, process, env, ffi, llm, device"
 
 fn data() -> str {
 	return process.env("FLEDGE_REGISTRY_DATA")??"registry-data"
@@ -231,8 +231,8 @@ fn publish(r: http.Request) -> http.Response {
 	match json.get(e, "capabilities") {
 		json.Arr(a) => {
 			for c in a {
-				if !contains(capability_names, text_of(c)) {
-					return err(400, "capabilities: names out of "+join(capability_names, ", "))
+				if !contains(split(CAPABILITIES, ", "), text_of(c)) {
+					return err(400, "capabilities: names out of "+CAPABILITIES)
 				}
 				push(caps, text_of(c))
 			}

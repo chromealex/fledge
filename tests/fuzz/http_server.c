@@ -26,10 +26,7 @@ void tn_release(char *m) { (void)m; }
 void tn_thread_new(void) {}
 void tn_thread_lost(void) {}
 void tn_thread_init(void) {}
-<<<<<<< HEAD
 void tn_thread_end(void) {}
-=======
->>>>>>> claude/semantics-wasm
 void tn_fn_keep(void *f) { (void)f; }
 void tn_fn_drop(void *f) { (void)f; }
 const char *tn_guarded(void (*f)(void *), void *arg) { f(arg); return 0; }
