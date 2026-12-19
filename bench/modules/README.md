@@ -1196,23 +1196,24 @@ Fledge's interpreter calls the same C code.
 The PNG files differ: Fledge 29.8 MB (zlib at level 2 gives 27.8 MB), Pillow 24.8 MB, the image crate (fast mode)
 31.9 MB, plain stb 36 MB. C has no `resize`: stb_image_resize2 is not vendored.
 
-Fledge's PNG encoder by kind of picture, against stb's writer with zlib at level 2 (what Fledge used before). CPU
-time of the encoder alone in ms, best of 7, Apple M3 Ultra, 2026-12-19, other programs running. These are the pictures
-it was tuned on. "Runs only" is the encoder without its search for repeated parts. Every file was decoded with
-Python's zlib and gave the same pixels.
+Fledge's PNG encoder by kind of picture. Sizes are multiples of stb's writer with zlib at level 2, which Fledge used
+before; "plain stb" is stb's writer with its own deflate, Pillow is as it comes. Times are CPU time of the encoder
+alone in ms, best of 7, Apple M3 Ultra, 2026-12-19, other programs running. "Runs only" is the encoder without its
+search for repeated parts. These are the pictures it was tuned on. Every file was decoded with Python's zlib and gave
+the same pixels.
 
-| Picture | size, times zlib | size, runs only | zlib, ms | runs only, ms | Fledge, ms |
-|---|---:|---:|---:|---:|---:|
-| 8 Kodak photos, 768 x 512 | 0.97-1.14 | 0.97-1.14 | 20-24 | 2.3-2.4 | 2.5-4.5 |
-| 7 desktop pictures of macOS | 0.71-0.90 | 0.71-0.90 | 130-539 | 23-57 | 23-56 |
-| this benchmark's picture, read from the JPEG | 1.07 | 1.07 | 713 | 74 | 78 |
-| the same before JPEG: stripes and noise | 1.15 | 1.32 | 528 | 76 | 261 |
-| photo with sensor noise, made, 1600 x 1200 | 0.98 | 1.26 | 83 | 11 | 44 |
-| page of text, 1600 x 2200 | 1.00 | 2.27 | 29 | 15 | 13 |
-| user interface, 2880 x 1800, dark and light | 0.90-0.91 | 1.24-1.30 | 48-49 | 20 | 22-23 |
-| sprites with soft edges, 1600 x 1200 | 0.92 | 1.62 | 34 | 8.8 | 17 |
-| smooth gradients | 0.83-0.97 | 1.71-2.73 | 14-19 | 6.4-10 | 5.8-11 |
-| one small tile repeated | 0.82-0.92 | 22-51 | 15-29 | 10-25 | 5.8-8.9 |
+| Picture | size: Fledge | runs only | plain stb | Pillow | ms: Fledge | runs only | zlib 2 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 8 Kodak photos, 768 x 512 | 0.97-1.14 | 0.97-1.14 | 1.26-1.34 | 0.90-0.98 | 2.5-4.5 | 2.3-2.4 | 20-24 |
+| 7 desktop pictures of macOS | 0.71-0.90 | 0.71-0.90 | 1.24-1.37 | 0.87-0.95 | 23-56 | 23-57 | 130-539 |
+| this benchmark's picture, read from the JPEG | 1.07 | 1.07 | 1.36 | 0.94 | 78 | 74 | 713 |
+| the same before JPEG: stripes and noise | 1.15 | 1.32 | 1.38 | 0.85 | 261 | 76 | 528 |
+| photo with sensor noise, made, 1600 x 1200 | 0.98 | 1.26 | 1.41 | 0.97 | 44 | 11 | 83 |
+| page of text, 1600 x 2200 | 1.00 | 2.27 | 1.12 | 0.80 | 13 | 15 | 29 |
+| user interface, 2880 x 1800, dark and light | 0.90-0.91 | 1.24-1.30 | 1.17-1.19 | 0.77 | 22-23 | 20 | 48-49 |
+| sprites with soft edges, 1600 x 1200 | 0.92 | 1.62 | 0.99 | 0.76 | 17 | 8.8 | 34 |
+| smooth gradients | 0.83-0.97 | 1.71-2.73 | 1.01-1.26 | 0.65-0.75 | 5.8-11 | 6.4-10 | 14-19 |
+| one small tile repeated | 0.82-0.92 | 22-51 | 1.33-1.44 | 0.93-1.00 | 5.8-8.9 | 10-25 | 15-29 |
 
 Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust) and interpreters (bench/modules/interpreters.py: `fledge run --interpret`, `fledge run` (JIT) for reference, Python 3.10 (Pillow), PHP 8.6, Node.js 22, Bun, Lua 5.5, LuaJIT 2.1, Ruby 4.0). Apple M3 Ultra, macOS 15.6, rustc 1.99.1, Apple clang 17, 2026-12-18, load 18-20 (other agents); best of 5 runs (`bench.py 5 --min`), re-measured after all merges.
 
