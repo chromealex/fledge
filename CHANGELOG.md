@@ -177,6 +177,11 @@ Measurements are in README.md and bench/*/README.md.
 - Threads that end (of each `websocket` connection, of an `http` server that stops, of tasks) give back all their
   memory; a `websocket` server grew by about 17 KB per connection.
 - Windows: the same source gives the same `.exe`, without the time of the build.
+- json and reflect read enums whose first or every variant holds a value, also recursive ones, inside `T?`, arrays, maps and
+  structs; a type whose every value holds another one, without end, is an error that says so. `json.read(Box[int], text)`
+  takes an instance of a generic struct, and `fn f() -> Box[int]!` can be written.
+- A `match` on an interface value may name every type and have its `_`. Exported functions that use two types of one name
+  from two files are an error (FDG0019) instead of a header that does not compile.
 
 ### Upgrading from 0.5
 
