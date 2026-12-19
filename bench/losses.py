@@ -105,3 +105,4 @@ for title, kinds in groups:
         fcol = f" ({fv[1]})" if "interp" in fv[1].lower() or "run" in fv[1].lower() else ""
         print(f"| {n} | {gap:.2f}x | {f}: {name} | {rname} | {fv[0]:g}{fcol} | {bv:g} | {', '.join(bests)} | {load} |")
     print()
+print(open(os.path.join(HERE, "losses-notes.md")).read().rstrip())

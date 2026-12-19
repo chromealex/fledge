@@ -768,53 +768,53 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.6; median of 3 runs. 5 millio
 
 ### Compiled: run time, seconds
 
-<!-- chart: math-time unit=" s" title="math: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.2; best of 5 runs" -->
+<!-- chart: math-time unit=" s" title="math: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.7; best of 5 runs" -->
 ![math: run time, compiled](../charts/math-time.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| explog | 🔴 0.0906 | 🔴 0.0921 | 🟢 **0.0815** | 0.0855 |
-| trig | 🔴 0.133 | 🔴 0.133 | 🟢 **0.0852** | 0.0883 |
+| explog | 🔴 0.0892 | 🔴 0.0917 | 🟢 **0.0814** | 0.0856 |
+| trig | 0.0939 | 🔴 0.133 | 🟢 **0.0851** | 0.0879 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: math-memory unit=" MB" title="math: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.2; best of 5 runs" -->
+<!-- chart: math-memory unit=" MB" title="math: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.7; best of 5 runs" -->
 ![math: peak memory, compiled](../charts/math-memory.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| explog | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.4 | 🟢 **1.2** |
-| trig | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.4 | 🟢 **1.2** |
+| explog | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.3 | 🟢 **1.2** |
+| trig | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.3 | 🟢 **1.2** |
 
 ### Compiled: size of the program, KB
 
-<!-- chart: math-size unit=" KB" title="math: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.2; best of 5 runs" -->
+<!-- chart: math-size unit=" KB" title="math: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.7; best of 5 runs" -->
 ![math: program size](../charts/math-size.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
 | explog | 51 | 52 | 🔴 425 | 🟢 **33** |
-| trig | 51 | 51 | 🔴 425 | 🟢 **33** |
+| trig | 51 | 52 | 🔴 425 | 🟢 **33** |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: math-interp-time unit=" s" title="math: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.2; best of 5 runs" -->
+<!-- chart: math-interp-time unit=" s" title="math: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.7; best of 5 runs" -->
 ![math: run time, interpreters](../charts/math-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| explog | 1.51 | 0.0944 | 🔴 2.13 | 0.557 | 0.328 | 0.102 | 0.829 | 🟢 **0.0678** | 1.34 |
-| trig | 1.38 | 0.137 | 🔴 1.93 | 0.473 | 0.249 | 0.131 | 0.709 | 🟢 **0.0938** | 1.21 |
+| explog | 1.45 | 0.0959 | 🔴 2.13 | 0.554 | 0.324 | 0.101 | 0.832 | 🟢 **0.0698** | 1.33 |
+| trig | 1.35 | 0.136 | 🔴 1.9 | 0.469 | 0.24 | 0.13 | 0.715 | 🟢 **0.0944** | 1.21 |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: math-interp-memory unit=" MB" title="math: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.2; best of 5 runs" -->
+<!-- chart: math-interp-memory unit=" MB" title="math: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.7; best of 5 runs" -->
 ![math: peak memory, interpreters](../charts/math-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| explog | 5.3 | 9.8 | 10.4 | 22.2 | 🔴 37.7 | 24.9 | 🟢 **1.5** | 1.6 | 13.8 |
-| trig | 5.2 | 10.2 | 10.4 | 22.3 | 🔴 38.0 | 24.3 | 🟢 **1.4** | 1.6 | 13.8 |
+| explog | 5.0 | 9.7 | 10.4 | 22.0 | 🔴 36.7 | 24.9 | 🟢 **1.4** | 1.6 | 13.9 |
+| trig | 4.9 | 8.8 | 10.4 | 22.0 | 🔴 36.9 | 24.3 | 🟢 **1.4** | 1.6 | 13.1 |
 
 ### Size of the source: lines / tokens
 
