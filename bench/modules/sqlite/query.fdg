@@ -7,15 +7,10 @@ fn main() {
 	var names: long = 0
 	var score = 0.0
 	for k in 0..5 {
-		let q = sqlite.query(db, "select id, name, age, score from users", [])?
-		while true {
-			if let r = sqlite.next(q) {
-				names += len(sqlite.as_text(r[1]))
-				ages += sqlite.as_int(r[2])
-				score += sqlite.as_float(r[3])
-			} else {
-				break
-			}
+		for r in sqlite.query(db, "select id, name, age, score from users", [])? {
+			names += len(sqlite.as_text(r[1]))
+			ages += sqlite.as_int(r[2])
+			score += sqlite.as_float(r[3])
 		}
 	}
 	print(ages)

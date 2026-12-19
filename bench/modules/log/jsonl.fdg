@@ -1,4 +1,5 @@
 // Logs 200,000 messages with a field to a file as JSON lines; prints the number of lines.
+use fs
 use log
 
 fn main() {
@@ -9,5 +10,7 @@ fn main() {
 	for i in 0..200000 {
 		log.with(log.Warn, "slow \"request\"", {"n": str(i)})
 	}
-	print(len(split(read_file(path), "\n"))-1)
+	var n = 0
+	for line in fs.lines(path)? { n += 1 }
+	print(n)
 }
