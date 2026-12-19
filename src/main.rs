@@ -1170,6 +1170,9 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
     let mut id = cc.to_string_lossy().into_owned().into_bytes();
     id.extend(&version);
     id.extend(flags.join(" ").bytes());
+    // what clang takes from outside the command: the architecture (that of this fledge, under Rosetta too) and macOS version
+    id.extend(std::env::consts::ARCH.bytes());
+    id.extend(std::env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_default().bytes());
     let cache = cache_dir();
     let texts = &c.units;
     // the name of each object and whether the cache has it, on all cores: a large program has thousands of units

@@ -67,6 +67,9 @@ Building Fledge from source needs Rust and a C compiler. Running programs (`chec
 `build` uses the C compiler of the system to link and, with `--release`, to optimise. Tested on Linux x86-64 and arm64, macOS arm64
 and Windows x64 (CI: .github/workflows/ci.yml).
 
+macOS: the `fledge` binaries need macOS 11.0 or later, on Apple silicon and Intel. Tested on macOS 15; macOS 11 to 14 are
+supported by design but untested. Which macOS the programs you build need: `fledge spec tools`.
+
 Windows: Fledge uses MinGW-w64 gcc (MSYS2, winlibs, or the one on GitHub runners) for C, and Rust's GNU toolchain:
 `rustup default stable-x86_64-pc-windows-gnu`, with gcc (binutils 2.38 or newer, 2022) on PATH. Builds write NAME.exe. The tests run in Git Bash.
 Differences: `/dev/null` means NUL; arguments and paths are UTF-8 (Windows cannot pass bytes that are not).
@@ -376,6 +379,8 @@ Every table, with its own README:
 - [bench/generics](bench/generics/README.md): generic code against hand-written code
 - [bench/f32](bench/f32/README.md): f32 against f64
 
+To get the same tables on your machine: `bench/reproduce.sh` (tool versions, machine info, variance and the
+colour marks are explained in [bench/REPRODUCE.md](bench/REPRODUCE.md)).
 
 <!-- real shaders -->
 ### Real shaders
@@ -570,3 +575,10 @@ calls and loops (fib, collatz) JITs such as LuaJIT, Bun and YJIT win.
 ## Status
 
 Version 1.0. Memory is freed by regions the compiler finds (loop rounds, also those that keep values in older data, and functions), without a collector or pauses; see spec/memory.md.
+
+Compatibility: what 1.x promises not to break (language, standard modules, the command line and its JSON, FDG
+codes), what is experimental, deprecation and editions are in [COMPATIBILITY.md](COMPATIBILITY.md)
+(`fledge spec compatibility`); the list of stable and experimental parts is `fledge spec stability`.
+
+Licence: MIT ([LICENSE](LICENSE)). The work of others in Fledge is listed in [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES);
+what a program you build has to carry is `fledge spec licenses` ([spec/licenses.md](spec/licenses.md)).

@@ -76,6 +76,7 @@ macro_rules! topic {
 pub const TOPICS: &[(&str, &str)] = &[
     topic!("bind"),
     topic!("codes"),
+    topic!("compatibility"),
     topic!("concurrency"),
     topic!("conditional"),
     topic!("contracts"),
@@ -90,6 +91,7 @@ pub const TOPICS: &[(&str, &str)] = &[
     topic!("hot"),
     topic!("interfaces"),
     topic!("interop"),
+    topic!("licenses"),
     topic!("memory"),
     topic!("mobile"),
     topic!("numbers"),
