@@ -114,3 +114,96 @@ test "three loops, and a text cleared and built again" {
 		}
 	}
 }
+
+fn grow(all: [str], stop: int) -> int {
+	var c = 0
+	for a in 0..3 {
+		for b in 0..3 {
+			var s = ""
+			for d in 0..4 {
+				s += rep(a+b+d, 3000)
+				push(all, s)
+				c += 1
+				if c==stop { return c }
+			}
+		}
+	}
+	return c
+}
+
+test "a return out of three loops leaves the list whole" {
+	for stop in [1, 2, 6, 17, 100] {
+		let all: [str] = []
+		let n = grow(all, stop)
+		let more: [str] = []
+		grow(more, 100)
+		assert len(all)==n
+		for i in 0..n { assert all[i]==more[i] }
+	}
+}
+
+// a buffer moves to another address when it grows, and is mapped from some size on
+test "a text that grows from some bytes to megabytes" {
+	var all: [str] = []
+	var sizes: [int] = []
+	for r in 0..2 {
+		var s = "ab"
+		for i in 0..21 {
+			s += s
+			push(all, s)
+			push(sizes, len(s))
+		}
+	}
+	for i in 0..len(all) {
+		assert len(all[i])==sizes[i]
+		assert all[i]==all[i%21]
+		assert slice(all[i], 0, 4)=="abab"&&slice(all[i], len(all[i])-4, len(all[i]))=="abab"
+	}
+}
+
+fn fails(all: [str], n: int) -> int! {
+	for i in 0..9 {
+		let s = letters(3990+i, i)
+		push(all, s)
+		if i==n { fail("stop") }
+	}
+	return n
+}
+
+test "an error out of a loop, then another loop" {
+	let all: [str] = []
+	for n in [3, 5, 20] {
+		if let r = fails(all, n) { assert r==20 } else { assert n<9 }
+	}
+	var k = 0
+	for n in [4, 6, 9] {
+		for i in 0..n {
+			assert all[k]==letters(3990+i, i)
+			k += 1
+		}
+	}
+}
+
+// more blocks than the first table of the runtime holds, next to many that are freed
+test "many blocks in one round" {
+	var all: [str] = []
+	for r in 0..3 {
+		var some: [str] = []
+		for i in 0..700 {
+			let s = letters(2100, i+r)
+			if i%7==0 { push(all, s) }
+			push(some, s)
+		}
+		push(all, some[r])
+	}
+	var k = 0
+	for r in 0..3 {
+		for i in 0..700 { if i%7==0 { assert all[k]==letters(2100, i+r)
+			k += 1 } }
+		assert all[k]==letters(2100, r+r)
+		k += 1
+	}
+}
+
+fn main() {
+}
