@@ -96,6 +96,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   from Windows metadata.
 - Debugging (experimental): `fledge build -g` for lldb and gdb with formatters for Fledge values, `--trace` lists
   the calls that led to a runtime error, `fledge dap` and a VS Code debugger (spec/debugging.md).
+- A bad memory access, as C code can make, is FDG1033 with its address, no longer a "stack overflow" (FDG1009). It ends
+  the whole program at once, also a server, jobs and `fledge test`: run servers under something that restarts them.
 
 ### Speed, memory and size
 
