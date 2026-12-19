@@ -1,7 +1,7 @@
 # com: COM objects and Win32 bindings (EXPERIMENTAL)
 
 For Windows APIs (Direct3D 12, DXGI, WIC, audio) through bindings that `fledge bind` writes from Microsoft's
-metadata (Windows.Win32.winmd of win32metadata), as windows-rs does. Spec of the generator: `fledge spec bind`.
+metadata (Windows.Win32.winmd, which tools/winmd.sh fetches), as windows-rs does. Spec of the generator: `fledge spec bind`.
 
 ```
 fledge bind gfx.fdg --winmd Windows.Win32.winmd ID3D12Device D3D12CreateDevice "D3D12_*"   # gfx.fdg + gfx.c

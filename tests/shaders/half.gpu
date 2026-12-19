@@ -1,0 +1,10 @@
+compute shade 64 1 1
+buf xs f16 py [i / 16 - 2 for i in range(64)]
+buf cs f16 py [((i * 7 + k * 3) % 16) / 15 for i in range(64) for k in range(4)]
+buf t f16 0.8 0.1 f32:0 1 0.5 0.25 1
+buf out f16 zeros 64
+buf outv f16 zeros 256
+buf outf f32 zeros 64
+compare out tol=1e-3
+compare outv tol=2e-3
+compare outf tol=2e-3

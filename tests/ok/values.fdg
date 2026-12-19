@@ -464,3 +464,34 @@ test "u32 items and fields read as long next to vectors" {
 	let m: {int: u32} = {1: 4000000000}
 	assert m[1]+b[0]==8000000000
 }
+
+// the interpreter freed a value struct with the call that stored it into an array of the caller
+struct Spot {
+	x: int
+	y: int
+}
+
+fn fill(ps: [Spot], i: int) {
+	var n = 0
+	for k in 0..i {
+		if k%3==1 {
+			n += k
+		}
+	}
+	let notes = [i, n]
+	if i<len(ps) {
+		ps[i] = Spot { x: notes[0], y: i+1 }
+	}
+}
+
+test "a value struct stored by a call outlives it" {
+	let ps: [Spot] = array(50, Spot { x: 0, y: 0 })
+	for i in 0..50 {
+		fill(ps, i)
+	}
+	let junk = array(1000, 7)
+	for i in 0..50 {
+		assert ps[i].x==i&&ps[i].y==i+1
+	}
+	assert junk[999]==7
+}
