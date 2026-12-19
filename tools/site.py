@@ -5,7 +5,8 @@
   docs/            SPEC.md, the topics (spec/*.md), a page per standard module (spec/modules/NAME.md and the
                    functions of std/NAME.fdg), a page per error code (spec/codes.md), moving from other languages
                    (spec/from/*.md); search.json is the index of the search box (search.js), all in the page
-  benchmarks/      the benchmark sections of README.md with their charts
+  bench/           charts of cpu, gpu, memory and tokens from bench/summary.json (tools/site/bench_page.py)
+  benchmarks/      all benchmark tables: bench/README.md, or README.md while they are there
   play/            the playground: tools/play built for wasm32 runs in a Web Worker; nothing goes to a server
 
 Usage: python3 tools/site.py OUT [--wasm FILE]   (FILE: fledge-play.wasm from tools/play/build.sh; without it /play
@@ -22,6 +23,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = "https://github.com/chromealex/fledge"
 SRC = REPO + "/blob/main/"
 SITE = os.path.join(ROOT, "tools", "site")
+sys.path.insert(0, SITE)
+import bench_page  # noqa: E402
 # True until version 1.0.0 is released: a notice on every page, no working installers yet, and benchmark numbers that
 # are out of date or being measured again are left out (see current_numbers). The release sets it to False.
 PREVIEW = True
@@ -221,6 +224,9 @@ class Site:
         self.topics = sorted(f[:-3] for f in os.listdir(os.path.join(ROOT, "spec")) if f.endswith(".md") and f != "codes.md")
         self.froms = sorted(f[:-3] for f in os.listdir(os.path.join(ROOT, "spec/from")) if f.endswith(".md"))
         self.codes = self.split_codes(read("spec/codes.md"))
+        there = os.path.join(ROOT, "bench/README.md")
+        self.tables = "bench/README.md" if os.path.isfile(there) and "<!-- chart: " in open(there, encoding="utf-8").read() else "README.md"
+        self.bench_url = "bench/index.html" if os.path.isfile(os.path.join(ROOT, "bench/summary.json")) else "benchmarks/index.html"
         self.version = re.search(r'^version = "([^"]+)"', read("Cargo.toml"), re.M).group(1)
 
     # where a repo file shows up on the site; None: on GitHub
@@ -252,6 +258,8 @@ class Site:
                 return u
             path, _, frag = u.partition("#")
             full = os.path.normpath(os.path.join(src_dir, path)).replace(os.sep, "/")
+            if full == self.tables and (frag or full != "README.md"):
+                return up + "benchmarks/index.html" + ("#" + frag if frag else "")
             if full == "README.md" and frag:
                 return up + ("benchmarks/index.html#" + frag if frag else "index.html")
             p = self.page_of(full)
@@ -281,7 +289,7 @@ class Site:
 
     def layout(self, url, title, body, section="", side="", extra_head="", scripts=""):
         up = "../" * url.count("/")
-        nav = [("docs/index.html", "Docs", "docs"), ("play/index.html", "Play", "play"), ("benchmarks/index.html", "Benchmarks", "bench")]
+        nav = [("docs/index.html", "Docs", "docs"), ("play/index.html", "Play", "play"), (self.bench_url, "Benchmarks", "bench")]
         links = "".join(f'<a href="{up}{u}"{" aria-current=page" if section == s else ""}>{t}</a>' for u, t, s in nav)
         full = "Fledge" if title == "Fledge" else f"{title} - Fledge"
         side_html = f'<nav class="side" aria-label="On this site">{side}</nav>' if side else ""
@@ -452,17 +460,29 @@ class Site:
         return text
 
     def benchmarks(self):
-        readme = read("README.md")
-        start = readme.find("\n## Benchmarks")
+        src = self.tables
+        readme = read(src)
+        start = max(readme.find("\n## "), 0) if src != "README.md" else readme.find("\n## Benchmarks")
         end = readme.find("\n## Status")
         part = self.current_numbers(readme[start:end if end > 0 else len(readme)])
         url = "benchmarks/index.html"
-        md = Md(self.linker(url, ""))
+        md = Md(self.linker(url, os.path.dirname(src)))
         body = md.render(part)
+        title = "All benchmark tables" if self.bench_url != url else "Benchmarks"
         toc = "<h2>Sections</h2><ul>" + "".join(f'<li><a href="#{h}">{esc(re.sub("`", "", t))}</a></li>' for l, h, t in md.heads if l == 2) + "</ul>"
-        body = f'<h1>Benchmarks</h1><p>From <a href="{SRC}README.md">README.md</a>; <code>python3 bench/run.py</code> measures them again. Machine and date are given with each table.</p>' + body.replace('<h2 id="benchmarks">', '<h2 id="benchmarks" class="sr">', 1)
-        self.write(url, self.layout(url, "Benchmarks", body, "bench", toc))
-        self.add("Benchmarks", url, "benchmarks", " ".join(h[2] for h in md.heads))
+        body = f'<h1>{title}</h1><p>From <a href="{SRC}{src}">{src}</a>; <code>python3 bench/run.py</code> measures them again. Machine and date are given with each table.</p>' + body.replace('<h2 id="benchmarks">', '<h2 id="benchmarks" class="sr">', 1)
+        self.write(url, self.layout(url, title, body, "bench", toc))
+        self.add(title, url, "benchmarks", " ".join(h[2] for h in md.heads))
+
+    def bench(self):
+        """/bench: the charts of bench/summary.json, which holds every number shown there."""
+        url = "bench/index.html"
+        if self.bench_url != url:
+            return
+        body = bench_page.page(json.loads(read("bench/summary.json")), lambda path: SRC + path, "../benchmarks/index.html")
+        self.copy("tools/site/bench.js", "bench/bench.js")
+        self.write(url, self.layout(url, "Benchmarks", body, "bench", scripts='<script type="module" src="bench.js"></script>\n'))
+        self.add("Benchmarks", url, "benchmarks", "charts cpu gpu memory tokens compilers interpreters")
 
     # ---- the playground ----
 
@@ -578,7 +598,7 @@ fledge spec                # the whole language, for you or your agent</code></p
 <li><a href="docs/spec.html"><strong>Language reference</strong><span>The whole language on one page, as <code>fledge spec</code> prints it.</span></a></li>
 <li><a href="docs/modules/index.html"><strong>Standard modules</strong><span>{len(self.modules)} modules: json, regex, http, sqlite, time and more, each on one page.</span></a></li>
 <li><a href="docs/codes/index.html"><strong>Error codes</strong><span>{len(self.codes)} codes, each with a wrong and a right example and a fix.</span></a></li>
-<li><a href="benchmarks/index.html"><strong>Benchmarks</strong><span>Against C, C++, Rust and the usual scripting runtimes, with machine and date.</span></a></li>
+<li><a href="{self.bench_url}"><strong>Benchmarks</strong><span>Against C, C++, Rust and the usual scripting runtimes, with machine and date.</span></a></li>
 <li><a href="play/index.html"><strong>Playground</strong><span>The interpreter in WebAssembly: run the examples without installing anything.</span></a></li>
 <li><a href="{REPO}"><strong>GitHub</strong><span>Source, issues and releases. MIT license.</span></a></li>
 </ul>
@@ -597,6 +617,7 @@ fledge spec                # the whole language, for you or your agent</code></p
         self.write(".nojekyll", "")
         self.docs()
         self.benchmarks()
+        self.bench()
         self.play()
         self.landing()
         self.write("docs/search.json", json.dumps(self.index, ensure_ascii=False, separators=(",", ":")))

@@ -171,3 +171,42 @@ button:disabled { opacity: .55; cursor: default; }
 .play .out .err { color: var(--wrong); }
 footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .88rem; text-align: center; padding: 1.2rem; }
 .preview { margin: 0; padding: .45rem 1rem; text-align: center; font-size: .9rem; background: var(--soft); border-bottom: 1px solid var(--line); }
+
+/* /bench: tools/site/bench_page.py. Colours in a fixed order per language, checked for colour-blind readers. */
+:root { --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647; }
+@media (prefers-color-scheme: dark) { :root { --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; } }
+.s1 { --c: var(--s1); } .s2 { --c: var(--s2); } .s3 { --c: var(--s3); } .s4 { --c: var(--s4); }
+.s5 { --c: var(--s5); } .s6 { --c: var(--s6); } .s7 { --c: var(--s7); } .s8 { --c: var(--s8); }
+.tabs { display: flex; flex-wrap: wrap; gap: .3rem; border-bottom: 1px solid var(--line); margin: 1.5rem 0 0; }
+.tabs a { padding: .5rem 1rem; color: var(--fg); text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.tabs a:hover { background: var(--soft); }
+.tabs a[aria-selected="true"] { border-bottom-color: var(--accent); font-weight: 600; }
+.chart { margin: 1.2rem 0 2.5rem; }
+.chart .axis-name { margin: 0 0 .3rem; font-size: .88rem; color: var(--muted); }
+.chart .plot { position: relative; }
+.chart .scroll { display: flex; overflow-x: auto; }
+.chart svg { display: block; flex: none; }
+.chart .yaxis { position: sticky; left: 0; z-index: 1; background: var(--bg); }
+.chart text { fill: var(--muted); font-size: 12px; }
+.chart .grid line { stroke: var(--line); stroke-width: 1; }
+.chart .cross { stroke: var(--muted); stroke-width: 1; }
+.chart .l { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; }
+.chart .m { fill: var(--c); stroke: var(--bg); stroke-width: 1.5; }
+.chart .dash .l { stroke-dasharray: 6 4; }
+.chart .fledge .l { stroke-width: 4; }
+.chart .line.off { display: none; }
+.chart .area.focus .line:not(.hot) { opacity: .18; }
+.chart .legend { list-style: none; display: flex; flex-wrap: wrap; gap: .35rem; margin: .5rem 0; padding: 0; }
+.chart .legend button { display: flex; align-items: center; gap: .5rem; padding: .3rem .6rem; font-size: .88rem; text-align: left; color: var(--fg); opacity: 1; background: var(--bg); }
+.chart .legend button[aria-pressed="false"] { color: var(--muted); border-style: dashed; }
+.chart .legend button[aria-pressed="false"] svg { opacity: .3; }
+.chart .legend button.fledge { border-color: var(--c); }
+.chart .avg, .chart .src-line { color: var(--muted); }
+.chart .src-line { font-size: .88rem; }
+.chart .tip { position: absolute; top: 0; z-index: 2; pointer-events: none; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.18); padding: .5rem .7rem; font-size: .85rem; white-space: nowrap; }
+.chart .tip strong { display: block; margin-bottom: .2rem; }
+.chart .tip div { display: grid; grid-template-columns: 14px auto auto auto; gap: 0 .5rem; align-items: center; }
+.chart .tip i { height: 3px; background: var(--c); border-radius: 2px; }
+.chart .tip b { text-align: right; font-variant-numeric: tabular-nums; }
+.chart .tip em { font-style: normal; color: var(--muted); }
+.chart text.suite { font-size: 11.5px; }

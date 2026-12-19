@@ -3,6 +3,7 @@
 // Usage: node play.mjs PLAYWRIGHT_CORE CHROMIUM SITE_DIR CASES.json   (CASES: [{example: index, mode: "run"}])
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { join, extname } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -44,6 +45,29 @@ try {
 		await page.waitForFunction(() => ["done", "failed"].includes(document.getElementById("play").dataset.state), null, { timeout: T });
 		const r = await page.evaluate(() => ({ exit: +document.getElementById("play").dataset.exit, out: document.getElementById("out").textContent, status: document.getElementById("status").textContent, state: document.getElementById("play").dataset.state }));
 		console.log(JSON.stringify({ name: c.name, mode: c.mode, ...r }));
+	}
+	// /bench: the tabs by link and by key, a line switched off, and every chart without JavaScript
+	if (existsSync(join(dir, "bench/index.html"))) {
+		const at = `http://127.0.0.1:${server.address().port}/bench/index.html`;
+		const open = p => p.evaluate(() => [...document.querySelectorAll(".panel")].filter(x => x.checkVisibility()).map(x => x.id).join());
+		await page.goto(`${at}#memory`, { timeout: T });
+		const byLink = await open(page);
+		await page.focus("[role=tab][aria-selected=true]");
+		await page.keyboard.press("ArrowRight");
+		const byKey = `${await open(page)} ${new URL(page.url()).hash}`;
+		const b = page.locator("#tokens .legend button[aria-pressed=true]").nth(1);
+		const id = await b.getAttribute("data-id");
+		await b.click();
+		const off = await page.evaluate(i => getComputedStyle(document.querySelector(`#tokens .line[data-id="${i}"]`)).display !== "none", id);
+		await page.focus("#tokens .scroll");
+		await page.keyboard.press("ArrowRight");
+		const tip = await page.locator("#tokens .tip").first().textContent();
+		const plain = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
+		await plain.goto(at, { timeout: T });
+		const all = (await Promise.all(["cpu", "gpu", "memory", "tokens"].map(i => plain.locator(`#${i}`).isVisible()))).every(Boolean);
+		const ok = byLink === "memory" && byKey === "tokens #tokens" && !off && tip.includes("Fledge") && all;
+		console.log(JSON.stringify({ name: "bench", mode: "tabs", exit: ok ? 0 : 1, out: ok ? "" : JSON.stringify({ byLink, byKey, off, tip, all }), state: "done" }));
+		if (!ok) code = 1;
 	}
 	if (logs.length) {
 		console.log(JSON.stringify({ logs }));

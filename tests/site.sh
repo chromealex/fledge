@@ -3,7 +3,7 @@
 # link and that the search index covers every standard module and FDG code (tests/site/check.py). With the
 # playground built (FLEDGE_PLAY_WASM, else tools/play/build.sh when wasi-sdk and the Rust target wasm32-wasip1 are
 # here), every example of /play runs in node through the page's WASI and must print what `fledge run --interpret`
-# prints; with Playwright and a Chromium (no downloads), /play runs in headless Chromium too.
+# prints; with Playwright and a Chromium (no downloads), /play and /bench run in headless Chromium too.
 # Usage: tests/site.sh [path to fledge]
 cd "$(dirname "$0")/.." || exit 1
 fledge=${1:-target/release/fledge}

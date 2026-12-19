@@ -1,0 +1,126 @@
+"""The /bench page of the website: two line charts (compilers, interpreters) with tabs for cpu, gpu, memory and
+tokens. Every number comes from bench/summary.json when the site is built. The SVG is made here, so the page also
+works without JavaScript (all charts below each other, all lines shown, tables); tools/site/bench.js adds the tabs,
+switching lines on and off, and the tooltip."""
+import html
+import json
+import math
+
+TABS = [("cpu", "CPU", "Run time"), ("gpu", "GPU", "GPU time"), ("memory", "Memory", "Peak memory"), ("tokens", "Tokens", "Source size")]
+H, TOP, BOTTOM, AXIS, GAP, PAD = 330, 26, 110, 72, 28, 18  # plot height, space above, room for the test names, width of the y axis, space between suites and before the first test
+FIRST = 6  # languages switched on at first
+esc = html.escape
+SHAPES = [  # markers about 9 px wide; a ninth language takes the colours again with dashed lines and the next shape
+    "M-4.5,0a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0z", "M-4,-4h8v8h-8z", "M0,-5.2L5,4H-5z", "M0,-5.6L5.6,0L0,5.6L-5.6,0z",
+    "M0,5.2L5,-4H-5z", "M-5,-1.6h3.4v-3.4h3.2v3.4h3.4v3.2h-3.4v3.4h-3.2v-3.4h-3.4z", "M-5.5,-2.6h11v5.2h-11z"]
+
+
+def fmt(v, unit):
+    """A raw value with its unit, three digits that count."""
+    if unit in ("s", "ms"):
+        ms = v * 1000 if unit == "s" else v
+        v, unit = (ms / 1000, "s") if ms >= 1000 else (ms, "ms") if ms >= 1 else (ms * 1000, "µs")
+    n = f"{v:,.0f}" if v >= 100 or v == int(v) else f"{v:.3g}"
+    return f"{n} {unit}".strip()
+
+
+def ticks(vals):
+    """(log scale?, low, high, ticks)"""
+    lo, hi = min(vals), max(vals)
+    if hi / lo < 12:
+        step = 10 ** math.floor(math.log10(hi / 4))
+        step = next(step * k for k in (1, 2, 5, 10) if hi / (step * k) <= 6)
+        n = math.ceil(hi / step)
+        return False, 0, n * step, [i * step for i in range(n + 1)]
+    a, b = math.log10(lo), math.log10(hi)
+    muls = (1, 2, 5) if b - a < 2.2 else (1, 3) if b - a < 3 else (1,)
+    every = [m * 10.0 ** e for e in range(math.floor(a) - 1, math.ceil(b) + 1) for m in muls]
+    low = max([t for t in every if t <= lo * 1.0001] or [lo])
+    high = min([t for t in every if t >= hi * 0.9999] or [hi])
+    return True, low, high, [t for t in every if low <= t <= high]
+
+
+def chart(group, key, title, tests, link):
+    """One chart with its legend and table; link(path) gives the address of a file on GitHub."""
+    m = group["metrics"].get(key)
+    gid = f'{group["id"]}-{key}'
+    head = f'<h3 id="{gid}">{esc(group["name"])}</h3>'
+    if not m:
+        why = group.get("no_gpu") if key == "gpu" else None
+        return f'<section class="chart">{head}<p class="note">{esc(why or "Not measured yet.")}</p></section>'
+    ids, unit, series, base = m["tests"], m["unit"], m["series"], group["baseline"]
+    langs = [(i, l) for i, l in enumerate(m.get("languages") or group["languages"]) if l["id"] in series]
+    suites = [[t for t in s["tests"] if t in ids] for s in m.get("suites") or group["suites"]]
+    suite_of = {t: k for k, s in enumerate(suites) for t in s}
+    log, lo, hi, tk = ticks([v for _, l in langs for v in series[l["id"]] if v])
+    step = max(44, min(150, (866 - PAD - GAP * (len(suites) - 1)) / len(ids)))
+    xs = [round(PAD + step * (k + 0.5) + GAP * suite_of.get(t, 0), 1) for k, t in enumerate(ids)]
+    w = round(xs[-1] + step / 2)
+    y = lambda v: round(TOP + H * (1 - ((math.log(v / lo) / math.log(hi / lo)) if log else (v - lo) / (hi - lo))), 1)
+    full = TOP + H + BOTTOM
+    grid = "".join(f'<line x1="0" x2="{w}" y1="{y(t)}" y2="{y(t)}"/>' for t in tk)
+    axis = "".join(f'<text x="{AXIS - 8}" y="{y(t)}" dy=".32em" text-anchor="end">{esc(fmt(t, unit if unit != "tokens" else "")) if t else 0}</text>' for t in tk)
+    cut = lambda s: s if len(s) <= 22 else s[:21] + "…"
+    labels = "".join(f'<text transform="translate({xs[k] + 4},{TOP + H + 16}) rotate(-40)" text-anchor="end">{esc(cut(tests[t]["name"]))}<title>{esc(tests[t]["name"])}</title></text>' for k, t in enumerate(ids))
+    names = [s["name"] for s in m.get("suites") or group["suites"]]
+    for k, s in enumerate(suites):
+        if s:
+            labels += f'<text class="suite" x="{xs[ids.index(s[0])] - step / 2 + 4:.0f}" y="12">{esc(names[k])}</text>'
+    lines, legend = [], []
+    for i, l in langs:
+        n, vals = l["id"], series[l["id"]]
+        d, marks, before = "", "", None  # a missing test is a gap in the line, and so is the step to the next suite
+        for k, v in enumerate(vals):
+            if not v:
+                before = None
+                continue
+            here = suite_of.get(ids[k], 0)
+            d += f'{"L" if before == here else "M"}{xs[k]},{y(v)}'
+            before = here
+        shape = SHAPES[(i + i // 8) % len(SHAPES)]
+        marks = "".join(f'<path d="{shape}" transform="translate({xs[k]},{y(v)})"/>' for k, v in enumerate(vals) if v)
+        css = f's{i % 8 + 1}{" dash" if i >= 8 else ""}{" fledge" if n == base else ""}'
+        lines.append((n == base, f'<g class="line {css}" data-id="{esc(n)}"><path class="l" d="{d}"/><g class="m">{marks}</g></g>'))
+        avg = m["average"].get(n)
+        say = f"{avg['tests']} tests" if n == base and avg else f"{avg['ratio']:.2f}× Fledge, {avg['tests']} tests" if avg else "no test shared with Fledge"
+        on = n == base or len([1 for _, x in langs[:[x["id"] for _, x in langs].index(n)] if x.get("readme")]) < FIRST and l.get("readme")
+        legend.append(f'<li><button type="button" class="{css}" data-id="{esc(n)}" data-on="{int(bool(on))}" aria-pressed="true" title="{esc(l.get("mode") or "")}" disabled><svg width="26" height="12" viewBox="-13 -6 26 12" aria-hidden="true"><path class="l" d="M-13,0H13"/><path class="m" d="{shape}"/></svg><span><b>{esc(l["name"])}</b> <span class="avg">{esc(say)}</span></span></button></li>')
+    lines = "".join(s for _, s in sorted(lines, key=lambda t: t[0]))  # Fledge on top
+    cell = lambda v: f'<td class="num">{esc(fmt(v, unit)) if v is not None else "–"}</td>'
+    def test(t):
+        t = tests[t]
+        a = f'<a href="{esc(link(t["source"]))}">{esc(t["name"])}</a>' if t.get("source") else esc(t["name"])
+        return a + (f'<br><span class="avg">{esc(t["what"])}</span>' if t.get("what") else "")
+    rows = "".join(f'<tr><th scope="row">{test(t)}</th>' + "".join(cell(series[l["id"]][k]) for _, l in langs) + "</tr>" for k, t in enumerate(ids))
+    measured = "" if key == "tokens" else " ".join(f'{s["name"][0].upper() + s["name"][1:]}: {s["measured"]}.' for s, has in zip(m.get("suites") or group["suites"], suites) if has)
+    source = ", ".join(f'<a href="{esc(link(s))}">{esc(s)}</a>' for s in m["source"])
+    data = {"base": base, "tests": [tests[t]["name"] for t in ids], "x": xs,
+            "lines": [{"id": l["id"], "name": l["name"], "css": f"s{i % 8 + 1}", "text": [fmt(v, unit) if v is not None else None for v in series[l["id"]]], "v": series[l["id"]]} for i, l in langs]}
+    blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+    return f"""<section class="chart" data-chart="{gid}">{head}
+<p class="axis-name">{esc(m["title"][0].upper() + m["title"][1:])} ({esc(m["axis"])}), {"log scale, " if log else ""}lower is better</p>
+<div class="plot"><div class="scroll" tabindex="0" role="group" aria-label="{esc(group["name"])}: {esc(m["title"])} of {len(ids)} tests. Arrow keys go through the tests; the table below has every value.">
+<svg class="yaxis" width="{AXIS}" height="{full}" aria-hidden="true">{axis}</svg><svg class="area" width="{w}" height="{full}" aria-hidden="true"><g class="grid">{grid}</g><line class="cross" y1="{TOP}" y2="{TOP + H}" visibility="hidden"/><g class="xaxis">{labels}</g>{lines}</svg>
+</div><div class="tip" hidden></div></div>
+<ul class="legend" aria-label="Languages, with the average relative to Fledge">{"".join(legend)}<li><button type="button" class="all" hidden>Show all</button></li></ul>
+<p class="src-line">{esc(" ".join([measured] + m["notes"]).strip())} Data and tables: {source}.</p>
+<details><summary>Table of the values</summary><div class="table"><table><thead><tr><th scope="col">Test</th>{"".join(f'<th scope="col" class="num">{esc(l["name"])}</th>' for _, l in langs)}</tr></thead><tbody>{rows}</tbody></table></div></details>
+<script type="application/json">{blob}</script>
+</section>"""
+
+
+def page(summary, link, tables):
+    """The body of the page; tables: address of the page with all tables."""
+    tabs = "".join(f'<a id="tab-{k}" href="#{k}" aria-controls="{k}">{t}</a>' for k, t, _ in TABS)
+    out = []
+    for k, _, title in TABS:
+        charts = "\n".join(chart(g, k, title, summary["tests"], link) for g in summary["groups"])
+        out.append(f'<section class="panel" id="{k}"><h2 id="h-{k}">{title}</h2>\n{charts}\n</section>')
+    left = "".join(f"<li><strong>{esc(x['what'])}:</strong> {esc(x['why'])}</li>" for x in summary.get("left_out", []))
+    return f"""<h1>Benchmarks</h1>
+<p>Fledge and other languages on the same programs, losses included. Lower is better everywhere. The number beside a language is its average relative to Fledge: the geometric mean over the tests that both have, with ties within {summary["tolerance"]:.0%} counted as equal; 2× means twice as much as Fledge, below 1× that Fledge loses. <a href="{esc(tables)}">All benchmark tables</a>.</p>
+<nav class="tabs" aria-label="What is measured">{tabs}</nav>
+{"".join(out)}
+<h2>Not in these charts</h2>
+<ul>{left}</ul>
+"""

@@ -60,6 +60,19 @@ for rel in pages:
     if preview and 'class="preview"' not in text:
         bad.append(f"{rel}: not marked as a preview")
 
+# /bench shows every value of bench/summary.json, and nothing else
+summary = os.path.join(root, "bench/summary.json")
+if os.path.isfile(summary):
+    text = open(os.path.join(site, "bench/index.html"), encoding="utf-8").read()
+    shown = dict(re.findall(r'data-chart="([^"]+)".*?<script type="application/json">(.*?)</script>', text, re.S))
+    for g in json.load(open(summary, encoding="utf-8"))["groups"]:
+        for k, m in g["metrics"].items():
+            have = json.loads(shown.pop(f"{g['id']}-{k}", '{"lines": []}').replace("<\\/", "</"))
+            if {x["id"]: x["v"] for x in have["lines"]} != m["series"]:
+                bad.append(f"bench/index.html: {g['id']} {k} differs from bench/summary.json")
+    if shown:
+        bad.append(f"bench/index.html: charts that bench/summary.json does not have: {', '.join(shown)}")
+
 index = json.load(open(os.path.join(site, "docs/search.json"), encoding="utf-8"))
 urls = {e["u"].split("#")[0] for e in index}
 titles = " ".join(e["t"] for e in index)
