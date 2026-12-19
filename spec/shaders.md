@@ -219,11 +219,11 @@ There are no object (task, amplification) shaders yet.
 | | MSL | SPIR-V | HLSL | WGSL | GLSL ES |
 |---|---|---|---|---|---|
 | `f16` | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | naga, not run | glslang, not run |
-| ray queries | run on an Apple M3, equal to the CPU | spirv-val, not run | not validated yet | FDG0023 | FDG0023 |
+| ray queries | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | FDG0023 | FDG0023 |
 | mesh shaders | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | FDG0023 | FDG0023 |
-| `@uniform(n)`, `[T; N]` | run on an Apple M3, equal to the CPU | spirv-val, not run | not validated yet | naga, not run | run as WebGL2 |
-| mip levels, bias, gradients | run on an Apple M3, equal to the CPU | spirv-val, not run | not validated yet | naga, not run | run as WebGL2 |
-| `frag_depth` | run on an Apple M3, equal to the CPU | spirv-val, not run | not validated yet | naga, not run | run as WebGL2 |
+| `@uniform(n)`, `[T; N]` | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | naga, not run | run as WebGL2 |
+| mip levels, bias, gradients | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
+| `frag_depth` | run on an Apple M3, equal to the CPU | spirv-val, not run | DXC, not run | naga, not run | run as WebGL2 |
 
 HLSL is for DXC: shader model 6.0, or 6.2 with f16 and 6.5 with ray queries and mesh shaders; not for FXC (5.1 and older).
 Its language is HLSL 2018, where a bool vector may be the condition of `?:`, so `-HV 2018` is needed. The first lines of the
