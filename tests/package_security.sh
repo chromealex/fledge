@@ -22,7 +22,6 @@ printf '[user]\n\temail = t@t\n\tname = t\n[core]\n\tautocrlf = false\n[init]\n\
 bad=0
 # a folder link: a junction on Windows, which needs no rights; unlink takes only the link away
 folder_link() { if [ -n "$win" ]; then cmd /d /c mklink /J "$(cygpath -w "$2")" "$(cygpath -w "$1")" > /dev/null || fail "mklink $2"; else ln -s "$1" "$2"; fi; }
-file_link() { if [ -n "$win" ]; then cmd /d /c mklink "$(cygpath -w "$2")" "$(cygpath -w "$1")" > /dev/null 2>&1; else ln -s "$1" "$2"; fi; }
 unlink_folder() { if [ -n "$win" ]; then cmd /d /c rmdir "$(cygpath -w "$1")"; else rm "$1"; fi; }
 fail() { echo "FAIL $*"; bad=1; }
 ok() { local n=$1; shift; out=$("$@" 2> "$dir/err") || { fail "$n: $out $(cat "$dir/err")"; return 1; }; case $out in *'"ok":true'*) ;; *) fail "$n: $out" ;; esac; }
@@ -170,14 +169,13 @@ spoil() {
         removed) rm "$c/fledge.toml" ;;
         in-deps) mkdir "$c/deps"; echo x > "$c/deps/x.c" ;;
         in-git) mkdir "$c/.git"; echo x > "$c/.git/x.c" ;;
-        link) cp "$c/lib.fdg" "$dir/l.fdg"; rm "$c/lib.fdg"; file_link "$dir/l.fdg" "$c/lib.fdg" ;;
+        link) cp "$c/lib.fdg" "$dir/l.fdg"; rm "$c/lib.fdg"; ln -s "$dir/l.fdg" "$c/lib.fdg" ;;
         folder-link) folder_link "$dir/victim" "$c/more" ;;
         fifo) mkfifo "$c/pipe" ;;
     esac
 }
 kinds="changed added removed in-deps in-git folder-link"
-file_link "$dir/gitconfig" "$dir/a-link" && kinds="$kinds link" || echo "SKIP links to files in the cache: this user may not make them"
-[ -z "$win" ] && kinds="$kinds fifo" || echo "SKIP named pipes in the cache: Windows has them only under \\\\.\\pipe, never in a folder"
+if [ -z "$win" ]; then kinds="$kinds link fifo"; else echo "SKIP links to files and named pipes in the cache: Windows makes them only for administrators, or not in a folder"; fi
 for k in $kinds; do
     spoil $k; out=$("$fledge" run main.fdg 2>&1); case $out in *FDG0005*"integrity"*) ;; *) fail "run with a cache that was $k: $out" ;; esac
     ok "fetch repairs a cache that was $k" "$fledge" fetch; [ "$("$fledge" run main.fdg 2>&1)" = 1 ] || fail "run after the repair of $k: $("$fledge" run main.fdg)"
@@ -307,7 +305,7 @@ ls -A "$FLEDGE_HOME/pkg" | grep -q '^\.fledge' && fail "left over: $(ls -A "$FLE
 echo 'ran: 15. what comes from a host: no paths of this machine, no endless answers, no token for another host, redirects'
 if command -v python3 > /dev/null; then
     mkdir -p "$dir/www/packages"; cat > "$dir/serve.py" << 'E'
-import http.server, sys
+import http.server, socketserver, sys
 root, log = sys.argv[1], sys.argv[2]
 class H(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a): super().__init__(*a, directory=root)
@@ -327,11 +325,14 @@ class H(http.server.SimpleHTTPRequestHandler):
         if self.path == "/cut":
             self.send_response(200); self.send_header("Content-Length", "1000"); self.end_headers(); self.wfile.write(b'{"files":{}}'); return
         super().do_GET()
-s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
-open(sys.argv[3], "w").write(str(s.server_port)); s.serve_forever()
+class S(socketserver.ThreadingTCPServer): # HTTPServer asks DNS for the name of this machine first, which can take long
+    daemon_threads = True
+s = S(("127.0.0.1", 0), H)
+open(sys.argv[3], "w").write(str(s.server_address[1])); s.serve_forever()
 E
-    python3 -I "$dir/serve.py" "$dir/www" "$dir/posts" "$dir/port" > /dev/null 2>&1 & server=$!
+    python3 -I "$dir/serve.py" "$dir/www" "$dir/posts" "$dir/port" > "$dir/serve.log" 2>&1 & server=$!
     for _ in $(seq 100); do [ -s "$dir/port" ] && break; sleep 0.1; done
+    [ -s "$dir/port" ] || { echo "FAIL the web server of this test did not start in 10 s: $(tail -5 "$dir/serve.log")"; exit 1; }
     web="http://127.0.0.1:$(cat "$dir/port")"; export FLEDGE_INDEX="$web/"
     w() { printf '{"name":"w","versions":[%s]}' "$(ver 1.0.0 "$1" "sha256-$H0" "")" > "$dir/www/packages/w.json"; app a15; }
     w "\"dl\":\"$file/payload\""; no "a local dl from a host" FDG0027 "files of this machine" "$fledge" add w

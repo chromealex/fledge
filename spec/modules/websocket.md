@@ -20,7 +20,7 @@ function of yours for each connection, on a thread of its own, as long as the co
 - Several tasks may use one socket, for example one that receives and one that sends: each message goes to one of them
   whole. After `websocket.close`, or when the handler has returned, the others get the error "closed".
 - Pings are answered, messages in parts are joined. A message may have up to 16 MB.
-- A runtime error in a handler closes its connection (code 1011) and is written to stderr; the server goes on.
+- A runtime error in a handler closes its connection (code 1011) and is written to stderr; the server goes on. FDG1033 ends the program, see `fledge spec http`.
 - Each connection is a thread: fine for some thousands of open sockets. Handlers share nothing, so a chat
   that passes messages between users needs a store such as `sqlite`, or one process per room.
 - TLS needs OpenSSL 3, as in `http`; `wss://` clients trust the system's CAs, or the PEM file in `SSL_CERT_FILE`.

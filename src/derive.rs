@@ -33,10 +33,13 @@ pub enum Kind {
 pub struct Need {
     pub kind: Kind,
     pub ty: Ty,
+    /// the function of the made file that the call goes to
+    pub func: String,
     pub sp: Span,
 }
 
-/// A name for a type that can be part of a function name.
+/// A name for a type that can be part of a function name. The numbers of instances of generics and of `T?` change
+/// when the program is checked again with the made file, so this is for calls inside of that file only.
 pub fn mangle(t: &Ty) -> String {
     match t {
         Ty::Arr(t) => format!("A{}", mangle(t)),
@@ -46,8 +49,8 @@ pub fn mangle(t: &Ty) -> String {
         t => format!("{t:?}").to_lowercase(),
     }
 }
-/// The function of the made file that a call goes to.
-pub fn func(kind: Kind, t: &Ty) -> String {
+/// The function of the made file that a call goes to; `key` names the type in the same way in every round.
+pub fn func(kind: Kind, key: &str) -> String {
     let k = match kind {
         Kind::Read => "read",
         Kind::Write => "write",
@@ -57,7 +60,7 @@ pub fn func(kind: Kind, t: &Ty) -> String {
         Kind::Decode => "decode",
         Kind::Any => "any",
     };
-    format!("{k}_{}", mangle(t))
+    format!("{k}_{key}")
 }
 
 pub struct Gen<'a> {
@@ -95,7 +98,7 @@ impl<'a> Gen<'a> {
     pub fn source(mut self, needs: &[Need], paths: &[String]) -> Result<(String, Vec<(String, usize)>), Vec<Diag>> {
         for n in needs {
             self.sp = n.sp;
-            self.top(n.kind, &n.ty);
+            self.top(n);
         }
         if !self.errs.is_empty() {
             return Err(self.errs);
@@ -254,9 +257,10 @@ impl<'a> Gen<'a> {
         true
     }
 
-    fn top(&mut self, kind: Kind, t: &Ty) {
+    fn top(&mut self, n: &Need) {
+        let (kind, t) = (n.kind, &n.ty);
         self.binary = matches!(kind, Kind::Encode | Kind::Decode);
-        let name = func(kind, t);
+        let name = n.func.clone();
         if kind == Kind::Any {
             if self.done.insert(name.clone()) && self.prop.is_some() && self.drawable(t, &mut HashSet::new()) {
                 let tn = self.tname(t);
