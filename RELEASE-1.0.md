@@ -1,5 +1,9 @@
 # Fledge 1.0: release criteria
 
+> **The plan in force is [release-1.0-rev2/](release-1.0-rev2/RELEASE-1.0.md)** (Revision 2, confirmed by the owner on
+> 19 Dec). It contains everything below plus 24 acceptance stages. This file becomes a pointer to it once merge batch 3
+> and rev2 are in main; until then, tick boxes there, not here.
+
 1.0 ships when every box below is checked. A row in a benchmark table that Fledge still loses does not block
 1.0; a regression (something that got slower, bigger or wrong compared with the previous merge) does.
 

@@ -4,6 +4,41 @@ The state of the 1.0 effort, for whoever picks it up: what's in main, what's run
 owner's decisions, what waits on the owner, the rules, and how to resume. The detailed task list is
 `RELEASE-1.0.md`; the work queue and code assignments are `~/Projects/fledge-wt/QUEUE.md`.
 
+## Update, 19 Dec 10:20 MSK (wins over anything older below)
+
+- All agents stopped on 18 Dec in the evening on a usage limit and were resumed on 19 Dec at 10:05, so the ETAs below
+  are about 16 hours out of date. The 22 Dec target is off; a new date follows once batch 3 is in main and the fuzz
+  findings are triaged.
+- **Plan:** release-1.0-rev2/ (RELEASE-1.0.md and ROADMAP-1.0.md) is the plan for 1.0. Where it contradicts an older
+  document, the owner's decisions in this file win.
+- **rev2** (origin/rev2, the owner's second line of work, about 335 commits) is merged into main after merge batch 3
+  and a full test run, by `claude/merge-rev2` only. Its HANDOFF-PERF notes say that tests and measurements were
+  deferred, so no losing row counts as closed until it is measured. The review goes into bench/REV2-REVIEW.md.
+- **Streaming loops:** the owner chose `for r in q { ... }` over any value whose module has `next(q) -> T?`
+  (claude/win-data).
+- **Fuzzing:** campaign camp9 found 10 cases (4 in programs, 6 in the language server); being triaged.
+- **CI on main:** Linux passes; macOS fails tests/debug.sh; the Windows job was cancelled (claude/ci-main2).
+- **Correction:** the cause of the FSR EASU loss is not known. Inlining helpers did not fix it (4K: 0.727 vs 0.632 ms).
+
+### Who owns what, once rev2 is in main
+
+The owner handed the rev2 work to this team on 19 Dec (07:05 UTC). Nobody pushes to a module they don't own; changes
+go through main. csv, json, zip and fs are tuned again only after rev2 is merged, on top of its versions.
+
+| owner | modules |
+|---|---|
+| win-data | csv, fs, sqlite, postgres, collections, regex, log, time, cli, http, mail, websocket, llm, jobs, process; `for r in q` |
+| win-crypto | json, zip, crypto, encoding, config, unicode, random |
+| win-media | image (with vendor/stb), audio, window, terminal |
+| win-core | program size, runtime start-up variants, generics, threads, math, vector, points, C calls |
+| memory-footprint | memory model in src/own.rs and src/runtime.c, string representation |
+| final-tuning | main tables, shader tables |
+| script-embedding | src/embed.rs, the embedding API and its limits |
+| merge-rev2, then to be assigned | package integrity checks (src/pkg.rs), profiler, release evidence tools |
+| hardening | tools/difffuzz and fixes for what it finds, in any module |
+
+src/check.rs, src/cgen.rs, src/clif.rs, src/runtime.c and src/lsp.rs are shared: small separate commits, through main.
+
 ## Main
 
 `main` at the commit that adds this file. The last code merges:
@@ -38,11 +73,11 @@ Worktrees are in `~/Projects/fledge-wt/<name>` (older ones) or `/Volumes/KINGSTO
 |---|---|---|
 | merge-batch3 | batch 3 above | ~3–4 h |
 | hardening | 24h differential fuzz (`tools/difffuzz`), 11 bugs fixed so far (4845ef9) | campaign camp9 runs until ~11:30 MSK 19 Dec; open: JIT SIGILL ~1/16 on endless recursion in `parallel` |
-| final-tuning | speed rows of the main tables + shaders; FMA opt-in (`@fma`, `--fast-math`); dyld start-up fix | rows 1–4 ~6–8 h, 5–7 another 6–8 h |
+| final-tuning | speed rows of the main tables + shaders; dyld start-up fix | rows 1–4 ~6–8 h, 5–7 another 6–8 h |
 | win-core | memory + size of the main tables, generics, threads, flagship, math/vector/points/c; base runtime size; std JIT compile cache; bench/jobs ring + hist | plan pending |
 | win-media | image, audio, window, terminal (44 rows) | first results ~2–3 h |
-| win-crypto | crypto, encoding, zip, json, config, unicode, random (82 rows); HW SHA-256 | ~3 h for crypto |
-| win-data | sqlite, postgres, csv, collections, regex, log, time, cli, http, mail, websocket, llm, jobs, process, fs (121 rows); streaming APIs approved: sqlite/postgres query+next+stop, regex scan+next+count, fs.lines, csv refill in C | first memory rows ~4–6 h |
+| win-crypto | json, zip, crypto, encoding, zip, json, config, unicode, random (82 rows); HW SHA-256 | ~3 h for crypto |
+| win-data | csv, fs, sqlite, postgres, csv, collections, regex, log, time, cli, http, mail, websocket, llm, jobs, process, fs (121 rows); streaming APIs approved: sqlite/postgres query+next+stop, regex scan+next+count, fs.lines, csv refill in C | first memory rows ~4–6 h |
 | memory-footprint | runtime-wide memory: merging main and unifying its keep calls with main's Keep::drops (keep fix 48be1fc for the config leak), then zero-copy string views, RSS floor ~1.3 MB, interpreter memory | merge ~2–3 h |
 | metal-full | ObjC on x86-64 (Rosetta + macos-13 CI), automatic ownership (`objc.id`, experimental), fast selectors | ~5–6 h |
 | objc-interop | per-call-site selector cache (7.2 ns → ≤ 2.5 ns) | running |
@@ -94,7 +129,11 @@ Each agent reports back; the coordinator relays stage reports to the owner.
 - Value structs: all 5 recommendations (`value struct`, copy on assignment, FDG0007/FDG2004, loop variable
   error, flat fields FDG0022). Interfaces: all 5 (explicit impl, closed set, f(x) calls, operator overloading,
   bounds).
-- FMA: opt-in only (`@fma`, `--fast-math`); default exact; separate "matmul (@fma)" row.
+- FMA: no flag in 1.0 (the owner, 19 Dec; this replaces the opt-in decision of 18 Dec). Rounding stays exact. The code
+  stays on claude/fma.
+- No privacy for names starting with `_` (the owner, 19 Dec): `_field` can cost 2 tokens where `field` costs 1. It
+  arrives with the rev2 merge. The compatibility promise covers documented names only.
+- PNG writing: adaptive compression, stronger for patterned images if it costs little time (the owner, 19 Dec).
 - fs.write/fs.append naming. No memory caps or watchdogs.
 - Deferred to 1.1: plugins / vtables (1.0 keeps interface layout opaque). AIVERSE porting: after 1.0.
 - Not doing: hand-written curve25519 for the Ed25519 row; third-party decoders without the owner's yes.
