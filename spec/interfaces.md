@@ -101,13 +101,15 @@ fn main() {
 ```
 
 - The first parameter of each function is the value itself, of type `Self`. Call it `area(x)`, for any type
-  that implements the interface. Another file calls `shapes.area(x)`.
+  that implements the interface. Another file calls `shapes.area(x)`, and implements the interface for its types
+  with `impl shapes.Shape for Square`.
 - `impl Shape for T` gives every function without a default; an impl holds nothing else. T is a struct, an
   enum, a number, bool or str. Two interfaces may have a function of the same name.
 - An interface is a constraint of a type parameter, alone or with others: `[T: Shape + ord]`.
 - A value of an interface holds a value of any type that implements it: a T becomes a `Shape` where one is
   expected. A `match` on it has an arm per type, named like the type, and always needs `_ => ...`: more types
-  may implement the interface later (plugins, below).
+  may implement the interface later (plugins, below). If types of several files share a name, those outside the
+  interface's file have their file in front: `round_Circle(c) => ...` for the Circle of round.fdg.
 - An interface may list operators, as `fn +(a: Self, b: Self) -> Self`. A type gives them by the operator
   functions of the program, or, for numbers, by the operators of the language:
 

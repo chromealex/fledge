@@ -628,7 +628,12 @@ impl Parser {
             self.errs.push(Diag::new("FDG0003", w.sp, "write `interface`").fix(w.sp.s, w.sp.e, "interface"));
         }
         if word == "impl" {
-            let (iface, isp) = self.ident("an interface name")?;
+            // also one of another file: impl shapes.Shape for Circle
+            let (iface, isp) = match self.cur().t.clone() {
+                T::Id(s) if s.contains('.') => (s, self.bump().sp),
+                _ => self.ident("an interface name")?,
+            };
+            self.used_file(&iface, isp)?;
             if !self.at("for") {
                 let m = format!("there are no methods; write the functions at the top level, as fn area(x: {iface}) -> f64, or implement an interface: impl Shape for {iface} {{ ... }}");
                 self.errs.push(Diag::new("FDG0002", isp, m));
@@ -748,6 +753,13 @@ impl Parser {
         }
         Ok(Some((ps, open.to(end), plain)))
     }
+    /// `n.Shape` where this file has no `use n`: the lexer joins only the names of files that it uses.
+    fn used_file(&self, n: &str, sp: Span) -> R<()> {
+        match self.t.get(self.i + 1) {
+            Some(Tok { t: T::Id(x), .. }) if self.at(".") => Err(Diag::new("FDG0005", sp, format!("unknown name `{n}`; for `{x}` of {n}.fdg add `use {n}` at the top"))),
+            _ => Ok(()),
+        }
+    }
     /// Constraints after `T:`, joined by `+` (or `&`); false if one is written as in another language.
     fn bounds(&mut self, cons: &mut Vec<(String, Span)>) -> R<bool> {
         let mut plain = true;
@@ -760,6 +772,7 @@ impl Parser {
                 }
                 _ => return Err(Diag::new("FDG0002", self.cur().sp, format!("expected a constraint after `:`: {}, found {}", CONS.iter().map(|c| c.0).collect::<Vec<_>>().join(", "), show(&self.cur().t)))),
             };
+            self.used_file(&n, sp)?;
             // Comparable<T>
             if self.at("<") {
                 plain = false;

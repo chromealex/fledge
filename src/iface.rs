@@ -49,9 +49,20 @@ fn is_self(t: &TyEx) -> bool {
     matches!(t, TyEx::Name(n, _) if n == "Self")
 }
 
-/// `at`: the file of a position; `uses`: the file that a file calls by a name.
-pub fn lower(p: &mut Prog, at: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>) -> Vec<Diag> {
+/// `at`: the file of a position; `uses`: the file that a file calls by a name; `label`: the name of a file.
+pub fn lower(p: &mut Prog, at: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>, label: &dyn Fn(usize) -> String) -> Vec<Diag> {
     let mut errs = vec![];
+    // the type of an impl, however its file writes it: the file that defines it (none for int and the like), and its name
+    let own: std::collections::HashSet<(usize, String)> = p.structs.iter().map(|x| (at(x.sp.s), x.name.clone())).chain(p.enums.iter().map(|x| (at(x.sp.s), x.name.clone()))).collect();
+    let home = |im: &Impl| -> (Option<usize>, String) {
+        let file = at(im.sp.s);
+        let n = crate::parser::show_ty(&im.ty);
+        match n.split_once('.') {
+            Some((m, n)) if uses(file, m).is_some() => (uses(file, m), n.into()),
+            _ if own.contains(&(file, n.clone())) => (Some(file), n),
+            _ => (None, n),
+        }
+    };
     // interfaces: names once per file; a function of one takes Self first
     for (i, f) in p.ifaces.iter().enumerate() {
         if p.ifaces[..i].iter().any(|g| g.name == f.name && at(g.sp.s) == at(f.sp.s)) {
@@ -76,7 +87,7 @@ pub fn lower(p: &mut Prog, at: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &st
         }
     }
     // each impl: its interface, and its functions as ordinary ones
-    let mut seen: Vec<(usize, String)> = vec![];
+    let mut seen: Vec<(usize, (Option<usize>, String), usize)> = vec![];
     for k in 0..p.impls.len() {
         let im = &p.impls[k];
         let file = at(im.sp.s);
@@ -85,12 +96,12 @@ pub fn lower(p: &mut Prog, at: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &st
             None => (Some(file), im.iface.as_str()),
         };
         let found = f.and_then(|f| p.ifaces.iter().position(|i| i.name == n && at(i.sp.s) == f));
-        let shown = crate::parser::show_ty(&im.ty);
         match found {
             None => {
                 let mut d = Diag::new("FDG0005", im.isp, format!("unknown interface `{}`", im.iface));
-                let here: Vec<&str> = p.ifaces.iter().filter(|i| at(i.sp.s) == file).map(|i| i.name.as_str()).collect();
-                if let Some(x) = nearest(&im.iface, here.into_iter()) {
+                let here: Vec<&str> = p.ifaces.iter().filter(|i| Some(at(i.sp.s)) == f).map(|i| i.name.as_str()).collect();
+                if let Some(x) = nearest(n, here.into_iter()) {
+                    let x = im.iface.strip_suffix(n).unwrap_or("").to_string() + &x;
                     d.msg += &format!("; did you mean `{x}`?");
                     if misspelt(&im.iface, &x) {
                         d = d.fix(im.isp.s, im.isp.e, x);
@@ -98,11 +109,15 @@ pub fn lower(p: &mut Prog, at: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &st
                 }
                 errs.push(d);
             }
-            Some(i) if seen.contains(&(i, shown.clone())) => {
-                errs.push(Diag::new("FDG0004", im.isp, format!("`{}` is already implemented for {shown}", im.iface)));
+            Some(i) if seen.iter().any(|x| x.0 == i && x.1 == home(im)) => {
+                // of the two, the one that is not beside the interface or the type: that file may be a library
+                let first = &p.impls[seen.iter().find(|x| x.0 == i && x.1 == home(im)).unwrap().2];
+                let near = |im: &Impl| at(im.sp.s) == at(p.ifaces[i].sp.s) || Some(at(im.sp.s)) == home(im).0;
+                let im = if near(im) && !near(first) { first } else { im };
+                errs.push(Diag::new("FDG0004", im.isp, format!("`{}` is already implemented for {}", im.iface, crate::parser::show_ty(&im.ty))));
             }
             Some(i) => {
-                seen.push((i, shown));
+                seen.push((i, home(im), k));
                 p.impls[k].of = Some(i);
                 p.ifaces[i].impls.push(k);
             }
@@ -123,11 +138,17 @@ pub fn lower(p: &mut Prog, at: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &st
         let f = &p.ifaces[i];
         let (name, sp) = (f.name.clone(), f.sp);
         let mut variants: Vec<Variant> = vec![];
-        for &k in &f.impls {
+        let homes: Vec<(Option<usize>, String)> = f.impls.iter().map(|k| home(&p.impls[*k])).collect();
+        for (&k, (file, n)) in f.impls.iter().zip(&homes) {
             let im = &p.impls[k];
-            let full = crate::parser::show_ty(&im.ty);
-            let short = full.rsplit('.').next().unwrap().to_string();
-            let vn = if variants.iter().any(|v| v.name == short) { full.replace('.', "_") } else { short };
+            // types of one name from several files: those of other files than the interface's get their file in front
+            let mut vn = n.clone();
+            if let Some(h) = file.filter(|h| *h != at(sp.s) && homes.iter().filter(|x| x.1 == *n).count() > 1) {
+                vn = format!("{}_{n}", label(h).replace(|c: char| !c.is_alphanumeric(), "_"));
+            }
+            while variants.iter().any(|v| v.name == vn) || vn != *n && homes.iter().any(|x| x.1 == vn) {
+                vn.push('_'); // files of one name in different folders
+            }
             variants.push(Variant { name: vn, sp: im.isp, args: vec![im.ty.clone()], tys: vec![], at: Layout::default(), vat: Layout::default() });
         }
         for (v, &k) in f.impls.clone().iter().enumerate() {
