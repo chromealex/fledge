@@ -277,3 +277,20 @@ int64_t fdg_unicode_change(const char *s, int64_t n, int32_t how) {
 }
 /* The bytes of the buffer from at up to the next zero byte. */
 const char *fdg_unicode_part(int64_t at) { return (const char *)un_buf + at; }
+
+/* The code points of the n bytes at s into out, which has room for un_len of them; a byte that is not valid
+   UTF-8 gives U+FFFD. */
+void fdg_unicode_codes(const char *s, int64_t n, int32_t *out) {
+    const uint8_t *p = (const uint8_t *)s;
+    size_t i = 0, m = (size_t)n;
+    while (i < m) {
+        if (i + 8 <= m && un_ascii8(p + i)) {
+            for (int j = 0; j < 8; j++) *out++ = p[i + j];
+            i += 8;
+            continue;
+        }
+        int32_t c;
+        i += (size_t)un_next(p + i, m - i, &c);
+        *out++ = c < 0 ? 0xFFFD : c;
+    }
+}

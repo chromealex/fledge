@@ -1,5 +1,12 @@
 // The standard module crypto (libsodium), against known answers from RFCs and Python's hashlib.
 use crypto
+use encoding
+
+// SHA-256 and BLAKE2b of crypto are in std/crypto.c (SHA instructions of the processor where it has them):
+// they must give the bytes of libsodium.
+link "sodium"
+extern fn crypto_hash_sha256(out: [u8], data: str, n: u64) -> int
+extern fn crypto_generichash(out: [u8], out_n: u64, data: str, n: u64, key: str, key_n: u64) -> int
 
 test "SHA-2 and BLAKE2b of known inputs" {
 	assert crypto.sha256("abc")=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
@@ -7,6 +14,27 @@ test "SHA-2 and BLAKE2b of known inputs" {
 	assert crypto.sha512("abc")=="ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
 	assert crypto.blake2b("abc")=="bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319"
 	assert crypto.sha256("a"+chr(0)+"b")=="59b271ae1bbcb1d31d41929817f4b16fb439eb4f31520b5ad1d5ce98920a7138"
+}
+
+test "SHA-256 and BLAKE2b as libsodium at every length up to 9 blocks" {
+	var s = ""
+	for n in 0..600 {
+		let a: [u8] = array(32, 0)
+		crypto_hash_sha256(a, s, u64(n))
+		assert crypto.sha256(s)==encoding.hex(str(a))
+		let b: [u8] = array(32, 0)
+		crypto_generichash(b, 32, s, u64(n), "", 0)
+		assert crypto.blake2b(s)==encoding.hex(str(b))
+		s += chr(32+n*7%95)
+	}
+	let big = encoding.from_hex(crypto.sha256("x"))?
+	var m = ""
+	for i in 0..5000 { m += big }
+	let a: [u8] = array(32, 0)
+	crypto_hash_sha256(a, m, u64(len(m)))
+	assert crypto.sha256(m)==encoding.hex(str(a))
+	crypto_generichash(a, 32, m, u64(len(m)), "", 0)
+	assert crypto.blake2b(m)==encoding.hex(str(a))
 }
 
 test "HMAC as in RFC 4231 and the Wikipedia example" {
