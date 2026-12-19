@@ -109,7 +109,10 @@ static void run(const unsigned char *d, size_t n) {
         drop_all();
         if (en) break; // closed, or a protocol error
     }
-    w_drop(id);
+    w_sock *s = w_get(id);
+    if (!s) abort();
+    w_drop(s);
+    w_put(id, s);
     // what the server sent back: whole unmasked frames
     unsigned char back[65536];
     ssize_t k = read(sv[0], back, sizeof back);

@@ -358,6 +358,8 @@ typedef struct {
     char err[256];
     int limited, llm;        // capabilities are limited; the request is the llm module's (spec/permissions.md)
     char *denied;            // a redirect to a host that is not allowed, which stopped the transfer
+    pthread_mutex_t lock;    // of a stream: one thread reads it at a time
+    int closed;              // http.close came: what waits for data gives up
 } h_call;
 static __thread CURL *h_easy; // kept, so that connections to the same host are used again
 
@@ -546,14 +548,16 @@ void *fdg_http_send(void *r) {
     return out;
 }
 
-// Streams: http.open gives the status and headers, http.read the body in parts as they come.
+// Streams: http.open gives the status and headers, http.read the body in parts as they come. Several threads may use
+// one stream: each call counts as a user, and the last one frees a closed stream. The id of a stream is its place and
+// the number of its life (55 bits), so an old id never means a newer stream.
 #define H_STREAMS 256
-static h_call *h_streams[H_STREAMS];
+static struct { h_call *c; int64_t life; int users; } h_streams[H_STREAMS];
 static pthread_mutex_t h_streams_lock = PTHREAD_MUTEX_INITIALIZER;
 // Runs the transfer until there is body data, or it ended. 0 when it ended.
 static int h_pump(h_call *c) {
     if (c->paused && c->data.n == 0) { c->paused = 0; curl.pause(c->easy, 0); } // CURLPAUSE_CONT
-    while (!c->done && c->data.n == 0) {
+    while (!c->done && c->data.n == 0 && !__atomic_load_n(&c->closed, __ATOMIC_RELAXED)) {
         int running = 0, left;
         curl.multi_perform(c->multi, &running);
         CURLMsg *m;
@@ -575,17 +579,37 @@ static void *h_stream_struct(int64_t id, int status, void *headers, const char *
     h_set(s, ST_ERROR, h_cstr_text(error ? error : ""));
     return s;
 }
-static void h_stream_end(int64_t id) {
+// the stream of an id for one call, which h_stream_put ends; 0 when it is closed
+static h_call *h_stream_take(int64_t id) {
+    int64_t i = id % H_STREAMS;
+    if (id <= 0) return 0;
     pthread_mutex_lock(&h_streams_lock);
-    h_call *c = id > 0 && id < H_STREAMS ? h_streams[id] : 0;
-    if (c) h_streams[id] = 0;
+    h_call *c = h_streams[i].c;
+    if (c && (h_streams[i].life != id / H_STREAMS || __atomic_load_n(&c->closed, __ATOMIC_RELAXED))) c = 0;
+    if (c) h_streams[i].users++;
+    pthread_mutex_unlock(&h_streams_lock);
+    return c;
+}
+static void h_stream_put(int64_t id) {
+    int64_t i = id % H_STREAMS;
+    pthread_mutex_lock(&h_streams_lock);
+    h_call *c = h_streams[i].c;
+    if (--h_streams[i].users || !__atomic_load_n(&c->closed, __ATOMIC_RELAXED)) c = 0;
+    else h_streams[i].c = 0;
     pthread_mutex_unlock(&h_streams_lock);
     if (!c) return;
     curl.multi_remove(c->multi, c->easy);
     curl.cleanup(c->easy);
     curl.multi_cleanup(c->multi);
+    pthread_mutex_destroy(&c->lock);
     h_call_free(c);
     free(c);
+}
+static void h_stream_end(int64_t id) {
+    h_call *c = h_stream_take(id);
+    if (!c) return;
+    __atomic_store_n(&c->closed, 1, __ATOMIC_RELAXED);
+    h_stream_put(id);
 }
 void *fdg_http_open(void *r) {
     int llm = tn_cap_take_llm(); // first: a failure below must not leave it for the next request
@@ -598,6 +622,7 @@ void *fdg_http_open(void *r) {
         return h_stream_struct(0, 0, 0, "libcurl could not start");
     }
     c->llm = llm;
+    pthread_mutex_init(&c->lock, 0);
     if (!h_prepare(c, r, 1)) {
         void *s = h_stream_struct(0, 0, 0, c->err);
         curl.cleanup(c->easy); curl.multi_cleanup(c->multi); h_call_free(c); free(c);
@@ -606,7 +631,7 @@ void *fdg_http_open(void *r) {
     curl.multi_add(c->multi, c->easy);
     int64_t id = 0;
     pthread_mutex_lock(&h_streams_lock);
-    for (int64_t i = 1; i < H_STREAMS && !id; i++) if (!h_streams[i]) { h_streams[i] = c; id = i; }
+    for (int64_t i = 1; i < H_STREAMS && !id; i++) if (!h_streams[i].c) { h_streams[i].c = c; id = ++h_streams[i].life * H_STREAMS + i; }
     pthread_mutex_unlock(&h_streams_lock);
     if (!id) {
         curl.multi_remove(c->multi, c->easy); curl.cleanup(c->easy); curl.multi_cleanup(c->multi); h_call_free(c); free(c);
@@ -624,26 +649,30 @@ void *fdg_http_open(void *r) {
     curl.getinfo(c->easy, CI_RESPONSE_CODE, &code);
     return h_stream_struct(id, (int)code, h_header_map(&c->head), "");
 }
-static h_call *h_stream(int64_t id) {
-    pthread_mutex_lock(&h_streams_lock);
-    h_call *c = id > 0 && id < H_STREAMS ? h_streams[id] : 0;
-    pthread_mutex_unlock(&h_streams_lock);
-    return c;
-}
 // struct _Part { data: str }
 void *fdg_http_read(int64_t id) {
     void *part = tn_module_struct(8);
-    h_call *c = h_stream(id);
-    if (!c || !h_pump(c)) { h_set(part, 0, h_text("", 0)); return part; }
-    h_set(part, 0, h_text(c->data.p, c->data.n));
+    h_call *c = h_stream_take(id);
+    if (!c) { h_set(part, 0, h_text("", 0)); return part; }
+    pthread_mutex_lock(&c->lock);
+    int some = h_pump(c);
+    h_set(part, 0, some ? h_text(c->data.p, c->data.n) : h_text("", 0));
     c->data.n = 0;
+    pthread_mutex_unlock(&c->lock);
+    h_stream_put(id);
     return part;
 }
 // why the stream ended early, or ""
 const char *fdg_http_stream_error(int64_t id) {
-    h_call *c = h_stream(id);
-    if (!c || !c->done || c->result == 0) return "";
-    return c->err[0] ? c->err : curl.strerror(c->result);
+    static __thread char err[256];
+    h_call *c = h_stream_take(id);
+    err[0] = 0;
+    if (!c) return err;
+    pthread_mutex_lock(&c->lock);
+    if (c->done && c->result) snprintf(err, sizeof err, "%s", c->err[0] ? c->err : curl.strerror(c->result));
+    pthread_mutex_unlock(&c->lock);
+    h_stream_put(id);
+    return err;
 }
 void fdg_http_close(int64_t id) { h_stream_end(id); }
 
