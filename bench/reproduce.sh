@@ -4,7 +4,7 @@
 #
 # Usage: bench/reproduce.sh [--quick] [--only GROUPS] [--runs N] [--out DIR] [--write] [--allow-mismatch]
 #   GROUPS   comma-separated, default all: core scripting modules[:NAME+NAME] threads flagship shaders parallel
-#            generics f32 variance
+#            generics f32 objc variance
 #   --runs N repetitions of every harness (default: each group's own, below)
 #   --quick  1 repetition of two small tables (modules:random+time), no variance; checks the pipeline
 #   --out    where everything goes (default target/reproduce/DATE-TIME); the committed tables are not touched
@@ -33,7 +33,7 @@ if [ -n "$quick" ]; then
     [ "$groups" = all ] && groups=modules:random+time
     runs=${runs:-1}
 fi
-[ "$groups" = all ] && groups=core,scripting,modules,threads,flagship,shaders,parallel,generics,f32,variance
+[ "$groups" = all ] && groups=core,scripting,modules,threads,flagship,shaders,parallel,generics,f32,objc,variance
 fledge=$root/target/release/fledge
 [ -x "$fledge" ] || { echo "reproduce: build first: cargo build --release" >&2; exit 2; }
 out=${out:-$root/target/reproduce/$(date +%Y%m%d-%H%M%S)}
@@ -121,6 +121,9 @@ for g in "${gs[@]}"; do
             fi ;;
         generics) step generics "$py" bench/generics/run.py "${runs:-5}" ;;
         f32) step f32 "$py" bench/f32/run.py --runs "${runs:-5}" ;;
+        objc)
+            if [ "$(uname -s)" = Darwin ]; then step objc "$py" bench/objc/run.py --runs "${runs:-5}"
+            else echo "| objc | | | skipped: needs macOS |" >> "$summary"; fi ;;
         variance) step variance "$py" bench/reproduce.py variance "$out/variance.md" --sessions 3 --runs "${runs:-10}" ;;
         *) echo "reproduce: unknown group $g" >&2; exit 2 ;;
     esac

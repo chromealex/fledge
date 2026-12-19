@@ -515,6 +515,7 @@ Every table, with its own README:
 - [bench/threads](bench/threads/README.md): parallel loops, spawn, channels
 - [bench/generics](bench/generics/README.md): generic code against hand-written code
 - [bench/f32](bench/f32/README.md): f32 against f64
+- [bench/objc](bench/objc/README.md): calls of Objective-C methods from Fledge and from Objective-C
 
 To get the same tables on your machine: `bench/reproduce.sh` (tool versions, machine info, variance and the
 colour marks are explained in [bench/REPRODUCE.md](bench/REPRODUCE.md)).

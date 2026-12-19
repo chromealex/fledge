@@ -36,6 +36,7 @@ On a shared machine put each group into the bench queue on its own: `job --bench
    | shaders | `bench/shaders/bench.py 5` (macOS) | 5 | bench/shaders/README.md |
    | parallel | `bench/parallel/bench.py build / measure W --runs 3 / tables`, if present | 3 per thread count | bench/parallel/README.md |
    | generics, f32 | `bench/generics/run.py 5`, `bench/f32/run.py --runs 5` | 5 | their READMEs |
+   | objc | `bench/objc/run.py --runs 5` (macOS) | median of 5 | bench/objc/README.md |
    | variance | `bench/reproduce.py variance` | 3 sessions of 10 | below |
 
 4. **Tables and charts.** Each harness's tables go to `tables/GROUP.md` (logs to `logs/`), with marks
