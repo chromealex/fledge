@@ -218,3 +218,46 @@ fn draw(gl: ptr, p: Programs, s: scene.Scene) -> [u8] {
 	no_error(gl, "tone mapping")
 	return px
 }
+
+fn first(gl: ptr) -> str {
+	let px: [u8] = array(scene.WIDTH*scene.HEIGHT*4, 7)
+	webgl.read_pixels(gl, 0, 0, scene.WIDTH, scene.HEIGHT, webgl.RGBA, webgl.UNSIGNED_BYTE, px)
+	let m = (180*640+320)*4
+	return $"{int(px[0])},{int(px[1])},{int(px[2])},{int(px[3])} middle {int(px[m])},{int(px[m+1])},{int(px[m+2])},{int(px[m+3])} error {webgl.get_error(gl)}"
+}
+
+fn probe(gl: ptr, glsl: str) {
+	let none_: [ptr] = []
+	let out = texture(gl, webgl.RGBA8, scene.WIDTH, scene.HEIGHT, 1)
+	let f = framebuffer(gl, [out], none_, "RGBA8")
+	webgl.viewport(gl, 0, 0, scene.WIDTH, scene.HEIGHT)
+	webgl.clear_color(gl, 1.0, 0.5, 0.25, 1.0)
+	webgl.clear(gl, webgl.COLOR_BUFFER_BIT)
+	print("device: clear "+first(gl))
+	let vs = "#version 300 es\nvoid main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }\n"
+	let head = "#version 300 es\nprecision highp float;\nout vec4 c;\n"
+	let p1 = program(gl, vs, head+"void main() { c = vec4(0.0, 1.0, 0.0, 1.0); }\n")
+	webgl.draw_arrays(gl, webgl.TRIANGLES, 0, 3)
+	print("device: no arrays "+first(gl))
+	webgl.bind_vertex_array(gl, webgl.create_vertex_array(gl))
+	webgl.draw_arrays(gl, webgl.TRIANGLES, 0, 3)
+	print("device: vertex array "+first(gl))
+	// a half float target, cleared, then copied
+	let hdr = texture(gl, webgl.RGBA16F, scene.WIDTH, scene.HEIGHT, 1)
+	let g = framebuffer(gl, [hdr], none_, "RGBA16F")
+	webgl.clear_color(gl, 0.25, 0.5, 0.75, 1.0)
+	webgl.clear(gl, webgl.COLOR_BUFFER_BIT)
+	let p2 = program(gl, vs, head+"uniform highp sampler2D t;\nvoid main() { c = texelFetch(t, ivec2(gl_FragCoord.xy), 0); }\n")
+	webgl.uniform1i(gl, webgl.get_uniform_location(gl, p2, "t"), 1)
+	webgl.bind_framebuffer(gl, webgl.FRAMEBUFFER, f)
+	bind(gl, 1, hdr, sampler(gl, false))
+	webgl.draw_arrays(gl, webgl.TRIANGLES, 0, 3)
+	print("device: copy of half floats "+first(gl))
+	let p3 = program(gl, entry(glsl, "post_vs"), head+"void main() { c = vec4(0.0, 0.0, 1.0, 1.0); }\n")
+	webgl.draw_arrays(gl, webgl.TRIANGLES, 0, 3)
+	print("device: post_vs "+first(gl))
+	let p4 = program(gl, entry(glsl, "post_vs"), entry(glsl, "post_fs"))
+	webgl.bind_buffer_base(gl, webgl.UNIFORM_BUFFER, 0, uniforms(gl, [1.0, 1.0, 0.0, 0.0]))
+	webgl.draw_arrays(gl, webgl.TRIANGLES, 0, 3)
+	print("device: post_fs "+first(gl))
+}
