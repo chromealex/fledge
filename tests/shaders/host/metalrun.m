@@ -26,6 +26,8 @@
 //   smp:linear|nearest[:repeat]  a sampler, clamp-to-edge or repeat; it also filters between mip levels
 //   accel:PATH        an instance acceleration structure (a buffer index): one instance, identity transform, mask
 //                     0xff, user id 0, of the opaque triangles of PATH (9 floats per triangle)
+//   accels:N:PATH     the same with N instances. PATH has for each 12 floats (the columns of its transform), then uint32:
+//                     mask, user id, opaque (0: its triangles are candidates), number of triangles; then all triangles
 //   table:N           a table of N textures (a buffer index): the next N texture resources are in it, as an argument
 //                     buffer of array<texture2d<float>, N> holds them
 // Options before FILE: --then ENTRY@N also dispatches the kernel ENTRY after the first one, with the
@@ -115,38 +117,52 @@ int main(int argc, char **argv) {
                 slot = 0;
                 table = [dev newBufferWithLength:slots * sizeof(MTLResourceID) options:MTLResourceStorageModeShared];
                 [bufs addObject:table];
-            } else if (!strncmp(r, "accel:", 6)) {
+            } else if (!strncmp(r, "accel:", 6) || !strncmp(r, "accels:", 7)) {
                 if (!dev.supportsRaytracing) { printf("SKIP: this GPU has no ray tracing\n"); return 77; }
-                NSData *d = readAll(r + 6);
+                struct { float m[12]; uint32_t mask, user, opaque, triangles; } one = {{1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}, 0xff, 0, 1, 0}, *in = &one;
+                int n = 1; char path[4096];
+                if (r[5] == ':') snprintf(path, sizeof path, "%s", r + 6);
+                else if (sscanf(r + 7, "%d:%4095s", &n, path) != 2 || n < 1) { fprintf(stderr, "metalrun: bad %s\n", r); return 2; }
+                NSData *d = readAll(path);
+                size_t at = 0;
+                if (r[5] == ':') one.triangles = (uint32_t)(d.length / 36);
+                else { in = (void *)d.bytes; at = n * sizeof one; }
                 id<MTLBuffer> vb = [dev newBufferWithBytes:d.bytes length:d.length options:MTLResourceStorageModeShared];
-                MTLAccelerationStructureTriangleGeometryDescriptor *g = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
-                g.vertexBuffer = vb;
-                g.vertexStride = 12;
-                g.vertexFormat = MTLAttributeFormatFloat3;
-                g.triangleCount = d.length / 36;
-                g.opaque = YES;
-                MTLPrimitiveAccelerationStructureDescriptor *pd = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
-                pd.geometryDescriptors = @[ g ];
-                MTLAccelerationStructureSizes sz = [dev accelerationStructureSizesWithDescriptor:pd];
-                id<MTLAccelerationStructure> prim = [dev newAccelerationStructureWithSize:sz.accelerationStructureSize];
-                buildAccel(dev, prim, pd, sz);
-                MTLAccelerationStructureUserIDInstanceDescriptor inst;
-                memset(&inst, 0, sizeof inst);
-                for (int c = 0; c < 4; c++)
-                    for (int k = 0; k < 3; k++) inst.transformationMatrix.columns[c].elements[k] = c == k ? 1 : 0;
-                inst.mask = 0xff;
-                inst.accelerationStructureIndex = 0;
-                inst.userID = 0;
-                id<MTLBuffer> ib = [dev newBufferWithBytes:&inst length:sizeof inst options:MTLResourceStorageModeShared];
+                id<MTLBuffer> ib = [dev newBufferWithLength:n * sizeof(MTLAccelerationStructureUserIDInstanceDescriptor) options:MTLResourceStorageModeShared];
+                MTLAccelerationStructureUserIDInstanceDescriptor *inst = ib.contents;
+                NSMutableArray *prims = [NSMutableArray array];
+                for (int k = 0; k < n; k++) {
+                    if (at + in[k].triangles * 36ul > d.length) { fprintf(stderr, "metalrun: %s is too short\n", path); return 2; }
+                    MTLAccelerationStructureTriangleGeometryDescriptor *g = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
+                    g.vertexBuffer = vb;
+                    g.vertexBufferOffset = at;
+                    g.vertexStride = 12;
+                    g.vertexFormat = MTLAttributeFormatFloat3;
+                    g.triangleCount = in[k].triangles;
+                    g.opaque = in[k].opaque != 0;
+                    at += in[k].triangles * 36ul;
+                    MTLPrimitiveAccelerationStructureDescriptor *pd = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
+                    pd.geometryDescriptors = @[ g ];
+                    MTLAccelerationStructureSizes sz = [dev accelerationStructureSizesWithDescriptor:pd];
+                    id<MTLAccelerationStructure> prim = [dev newAccelerationStructureWithSize:sz.accelerationStructureSize];
+                    buildAccel(dev, prim, pd, sz);
+                    [prims addObject:prim];
+                    memcpy(&inst[k].transformationMatrix, in[k].m, sizeof in[k].m);
+                    inst[k].options = 0;
+                    inst[k].mask = in[k].mask;
+                    inst[k].intersectionFunctionTableOffset = 0;
+                    inst[k].accelerationStructureIndex = k;
+                    inst[k].userID = in[k].user;
+                }
                 MTLInstanceAccelerationStructureDescriptor *idd = [MTLInstanceAccelerationStructureDescriptor descriptor];
-                idd.instancedAccelerationStructures = @[ prim ];
-                idd.instanceCount = 1;
+                idd.instancedAccelerationStructures = prims;
+                idd.instanceCount = n;
                 idd.instanceDescriptorBuffer = ib;
                 idd.instanceDescriptorType = MTLAccelerationStructureInstanceDescriptorTypeUserID;
                 MTLAccelerationStructureSizes isz = [dev accelerationStructureSizesWithDescriptor:idd];
                 id<MTLAccelerationStructure> top = [dev newAccelerationStructureWithSize:isz.accelerationStructureSize];
                 buildAccel(dev, top, idd, isz);
-                [primAS addObject:prim];
+                [primAS addObjectsFromArray:prims];
                 [bufs addObject:top];
             } else if (!strncmp(r, "buf:", 4)) {
                 NSData *d = readAll(r + 4);
