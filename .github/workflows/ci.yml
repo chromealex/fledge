@@ -31,7 +31,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release
       - run: cargo test --lib pkg
+      - name: libzip of MSYS2
+        run: /c/msys64/usr/bin/pacman -S --noconfirm --needed mingw-w64-x86_64-libzip
       - name: tests
+        if: ${{ !cancelled() }}
+        env: { FLEDGE_TEST_ZIP: 1 }
         run: |
           set +e; bad=0
           for t in permissions_paths index_repo fs_links package_security packages registry permissions; do
