@@ -1514,7 +1514,7 @@ static int h_flush(h_worker *w, h_conn *c) {
         if (c->ssl) tls.shutdown(c->ssl);
         shutdown(c->fd, SHUT_WR);
         c->lingering = 1;
-        c->since = w->now;
+        c->since = c->seen = w->now;
         c->paused = 0;
     }
     h_watch(w, c, 0);
@@ -1566,13 +1566,17 @@ static int h_event(h_worker *w, h_conn *c) {
     }
     if (c->lingering) { // read and drop until the client closes, or the time is up (h_sweep)
         char b[16384];
-        for (;;) {
+        free(c->in.p);
+        c->in = (h_buf){0};
+        // at most 256 KB at once, so that a fast client does not hold the thread; what is left wakes it again
+        for (int i = 0; i < 16; i++) {
             ssize_t k = c->ssl ? h_tls_read(c->ssl, b, sizeof b) : nc_recv(c->fd, b, sizeof b);
-            if (k > 0) continue;
+            if (k > 0) { c->seen = w->now; continue; }
             if (c->ssl ? (k == -TLS_WANT_READ) : (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))) return 1;
             c->eof = 1;
             return 0;
         }
+        return 1;
     }
     if (c->closing) return c->out_at < c->out.n; // an error answer that is still being sent
     c->paused = 0;
@@ -1606,7 +1610,8 @@ static void h_sweep(h_worker *w) {
     h_server *s = w->srv;
     for (h_conn *c = w->conns, *n; c; c = n) {
         n = c->next;
-        if (c->lingering) { if (w->now - c->since > 2000) { c->eof = 1; h_close(w, c); } continue; }
+        // a client that still sends, as an upload that got a 413, reads the answer only after that
+        if (c->lingering) { if (w->now - c->seen > 2000 || w->now - c->since > 30000) { c->eof = 1; h_close(w, c); } continue; }
         int late = c->phase == HC_HEAD ? w->now - c->since > s->head_ms : c->phase == HC_BODY ? w->now - c->seen > s->body_ms : 0;
         if (late && c->in.n == 0 && c->phase == HC_HEAD) { c->eof = 1; h_close(w, c); continue; } // nothing came: no answer
         if (late && !c->closing && c->out.n == c->out_at) {

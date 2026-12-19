@@ -171,6 +171,20 @@ if out or not closed:
 out, closed = talk(b"GET /k HTTP/1.1\r\n" + H + b"\r\n", port=TPORT, wait=5)
 if b"GET /k 0" not in out or not closed:
     bad.append(f"idle keep-alive: want an answer, then a close: {out[:100]!r} closed={closed}")
+# a client that goes on sending after the answer, longer than the 2 s of silence, and reads only then, still gets it
+for name, req, code in [("413", b"Content-Length: 100000\r\n\r\n", b"413"), ("400", b"Content-Length: x\r\n\r\n", b"400")]:
+    s = socket.create_connection(("127.0.0.1", TPORT), timeout=5)
+    try:
+        s.sendall(b"POST / HTTP/1.1\r\n" + H + req)
+        for i in range(16):
+            time.sleep(0.25)
+            s.sendall(b"a" * 100)
+        got = s.recv(65536)
+    except OSError as e:
+        got = repr(e).encode()
+    s.close()
+    if code not in got[:20]:
+        bad.append(f"{name} while the client sends for 4 s: {got[:100]!r}")
 # a slow but steady body is fine: each part comes before the body timeout
 want("steady body", b"", port=TPORT, chunks=[b"POST /st HTTP/1.1\r\n" + H + b"Content-Length: 6\r\n\r\n"] + [b"ab"] * 3, pause=0.5, status=200, body=b"POST /st 6")
 
