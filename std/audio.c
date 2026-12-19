@@ -2,6 +2,7 @@
 // std/lib/miniaudio.c, which is part of the runtime library; the fdgma_ functions below come from there.
 #include <math.h>
 #include <stdint.h>
+#include <string.h>
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -50,20 +51,48 @@ int32_t fdg_audio_sound_rate(void *x) { return fdgma_sound_rate(x); }
 void fdg_audio_sound_take(void *x, float *to) { fdgma_sound_take(x, to); }
 _Bool fdg_audio_write_wav(const char *path, const float *s, int64_t frames, int32_t channels, int32_t rate) { tn_cap_path(path, 1); return fdgma_write_wav(path, s, frames, channels, rate); }
 
+/* sin(2 pi ph) for n phases from 0 to 1 (for others the results are wrong, but nothing breaks). The argument is
+   rounded as in sin(6.283185307179586 * ph), then whole half turns are taken off without another rounding, and a
+   Taylor series up to x^21 is exact enough for a double. So the floats are those of the C library's sin, and they
+   are the same on every system. A plain loop, which the C compiler turns into vector code. */
+static void fdg_audio_sines(float *out, const double *ph, int n) {
+    for (int i = 0; i < n; i++) {
+        double x = 6.283185307179586 * ph[i], half = ph[i] < 0.25 ? 0 : ph[i] < 0.75 ? 1 : 2;
+        x = x - half * 3.141592653589793 - half * 1.2246467991473532e-16;
+        double z = x * x, p = 1.9572941063391263e-20;
+        p = p * z - 8.2206352466243297e-18;
+        p = p * z + 2.8114572543455208e-15;
+        p = p * z - 7.6471637318198165e-13;
+        p = p * z + 1.6059043836821613e-10;
+        p = p * z - 2.5052108385441719e-08;
+        p = p * z + 2.7557319223985893e-06;
+        p = p * z - 1.9841269841269841e-04;
+        p = p * z + 8.3333333333333332e-03;
+        p = p * z - 1.6666666666666666e-01;
+        x = x + x * z * p;
+        out[i] = (float)(half == 1 ? -x : x);
+    }
+}
 // n samples of a wave at freq Hz: shape 0 sine, 1 square, 2 saw, 3 triangle; amplitude 1
 void fdg_audio_tone(float *out, int64_t n, double freq, int32_t rate, int32_t shape) {
-    double step = freq / rate, ph = 0;
-    for (int64_t i = 0; i < n; i++) {
-        double v;
-        switch (shape) {
-        case 1: v = ph < 0.5 ? 1 : -1; break;
-        case 2: v = 2 * ph - 1; break;
-        case 3: v = ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph; break;
-        default: v = sin(6.283185307179586 * ph);
+    double step = freq / rate, ph = 0, phs[256];
+    for (int64_t at = 0; at < n; at += 256) {
+        int m = n - at < 256 ? (int)(n - at) : 256, i = 0;
+        if (step >= 0 && step < 1)  // the phase stays below 2, so all that floor can take off is 1, once a period
+            while (i < m) {
+                do { phs[i++] = ph; ph += step; } while (ph < 1 && i < m);
+                if (ph >= 1) ph -= 1;
+            }
+        for (; i < m; i++) {
+            phs[i] = ph;
+            ph += step;
+            ph -= floor(ph);
         }
-        out[i] = (float)v;
-        ph += step;
-        ph -= floor(ph);
+        float *o = out + at;
+        if (shape == 1) for (i = 0; i < m; i++) o[i] = phs[i] < 0.5 ? 1 : -1;
+        else if (shape == 2) for (i = 0; i < m; i++) o[i] = (float)(2 * phs[i] - 1);
+        else if (shape == 3) for (i = 0; i < m; i++) o[i] = (float)(phs[i] < 0.5 ? 4 * phs[i] - 1 : 3 - 4 * phs[i]);
+        else fdg_audio_sines(o, phs, m);
     }
 }
 
@@ -76,7 +105,10 @@ void fdg_audio_noise(float *out, int64_t n, int64_t seed) {
     }
 }
 
-// adds src times gain into dst from frame `at` on; mono goes into every channel of dst
+typedef float fdg_audio_f4 __attribute__((vector_size(16)));
+// Adds src times gain into dst from frame `at` on. Mono goes into every channel of dst at full volume. Into mono goes the
+// average of all channels: with the gain in f64, where the sum cannot overflow, then rounded to f32 once. Otherwise
+// channel goes to channel: what src has too many is left out, what it has too few gets its last one.
 void fdg_audio_mix(float *dst, int64_t dframes, int32_t dch, const float *src, int64_t sframes, int32_t sch, int64_t at, double gain) {
     float g = (float)gain;
     if (at >= dframes || at <= -sframes) return; // nothing of src is in dst
@@ -90,10 +122,28 @@ void fdg_audio_mix(float *dst, int64_t dframes, int32_t dch, const float *src, i
     }
     if (sch == 1 && dch == 2) {
         float *d = dst + (at + f0) * 2;
-        for (int64_t f = f0; f < f1; f++, d += 2) {
+        int64_t f = f0;
+        for (; f + 16 <= f1; f += 16, d += 32)  // 4 samples at a time, each of them twice
+            for (int k = 0; k < 16; k += 4) {
+                fdg_audio_f4 v, a, b;
+                memcpy(&v, src + f + k, 16); memcpy(&a, d + 2 * k, 16); memcpy(&b, d + 2 * k + 4, 16);
+                v *= (fdg_audio_f4){ g, g, g, g };
+                a += (fdg_audio_f4){ v[0], v[0], v[1], v[1] };
+                b += (fdg_audio_f4){ v[2], v[2], v[3], v[3] };
+                memcpy(d + 2 * k, &a, 16); memcpy(d + 2 * k + 4, &b, 16);
+            }
+        for (; f < f1; f++, d += 2) {
             float v = src[f] * g;
             d[0] += v;
             d[1] += v;
+        }
+        return;
+    }
+    if (dch == 1) {
+        for (int64_t f = f0; f < f1; f++) {
+            double sum = 0;
+            for (int c = 0; c < sch; c++) sum += src[f * sch + c];
+            dst[at + f] += (float)(sum * g / sch);
         }
         return;
     }

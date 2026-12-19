@@ -333,6 +333,27 @@ fn png_filter(f: int, x: [u8], up: [u8], bpp: int) -> [u8] {
 	return out
 }
 
+// each sample of src times gain added to the samples of one frame of dst, from its frame `at` on
+fn mixed(dst: [f32], channels: int, src: [f32], from: int, at: int, gain: f32) -> [f32] {
+	let out: [f32] = []
+	for v in dst { push(out, v) }
+	for f in 0..len(src)/from {
+		if at+f>=0&&(at+f)*channels<len(dst) {
+			for c in 0..channels {
+				var add: f32 = src[f*from+min(c, from-1)]*gain
+				if channels==1&&from>1 {
+					// into mono: the average, in f64 up to the last step
+					var all = 0.0
+					for k in 0..from { all += f64(src[f*from+k]) }
+					add = f32(all*f64(gain)/f64(from))
+				}
+				out[(at+f)*channels+c] = out[(at+f)*channels+c]+add
+			}
+		}
+	}
+	return out
+}
+
 // the sum of the bytes read as signed, without sign
 fn png_cost(row: [u8]) -> long {
 	var s: long = 0
