@@ -1,0 +1,59 @@
+// copy(map): the copy has the same order, is found by every key, and changes on its own
+
+fn show(m: {str: int}) -> str {
+	var s = 0
+	for k in keys(m) {
+		s = (s*31+m[k]+len(k))%1000003
+	}
+	let first = match len(m)>0 { true => keys(m)[0], false => "-" }
+	return $"{len(m)} {first} {s}"
+}
+
+fn main() {
+	for n in [0, 1, 7, 8, 9, 16, 17, 1000, 5000] {
+		let m: {str: int} = {}
+		let ints: {int: str} = {}
+		for i in 0..n {
+			m[$"key {i}"] = i*3
+			ints[i*7919-50] = $"v{i}"
+		}
+		let a = copy(m)
+		let b = copy(ints)
+		for i in 0..n {
+			assert a[$"key {i}"]==i*3
+			assert b[i*7919-50]==$"v{i}"
+		}
+		assert !has(a, "key -1")
+		// both grow and lose entries on their own
+		for i in 0..n {
+			a[$"new {i}"] = i
+			if i%3==0 {
+				remove(m, $"key {i}")
+			}
+		}
+		print($"{show(a)} | {show(m)} | {len(b)}")
+		// with gaps, and with far fewer entries than the table has room for
+		let c = copy(m)
+		for k in keys(m) {
+			if m[k]%100!=0 {
+				remove(m, k)
+			}
+		}
+		let d = copy(m)
+		d["last"] = 1
+		print($"{show(c)} | {show(d)} | {show(copy(d))}")
+		// all removed, the last entries removed (no gap is left there)
+		for k in keys(d) {
+			remove(d, k)
+		}
+		let e = copy(d)
+		e["x"] = 5
+		for i in 0..n {
+			remove(c, $"key {n-1-i}")
+			if i==n/2 {
+				print(show(copy(c)))
+			}
+		}
+		print($"{show(e)} {len(d)} {len(c)}")
+	}
+}

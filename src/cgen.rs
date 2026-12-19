@@ -2,7 +2,7 @@
 //! evaluation order stays left to right, and lets clang/gcc -O3 optimise it.
 use crate::ast::*;
 use crate::cache;
-use crate::fast::{self, appended, chain, growing, only_reads, scalar, unroll, Facts, Sure};
+use crate::fast::{self, appended, chain, growing, only_reads, scalar, unroll, walk, walked, Facts, Sure};
 use crate::own::{self, Keep};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
@@ -25,6 +25,8 @@ pub struct C<'a> {
     stack: HashMap<usize, i64>,
     /// arrays whose length and address are in locals l{n} and d{n}, see `read_heads`
     pub heads: Vec<(String, usize)>,
+    /// the loops `for k in keys(m)` around the current statement: the map, k and the position of the round
+    pub walks: Vec<(Expr, usize, String)>,
     sure: Sure,
     /// right sides of `v += k` that cannot overflow in this copy of a loop: see fast::counters
     unchecked: HashSet<*const Expr>,
@@ -173,6 +175,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         grow: HashSet::new(),
         stack: HashMap::new(),
         heads: vec![],
+        walks: vec![],
         next: (0, String::new()),
         sure: Sure::new(),
         unchecked: HashSet::new(),
@@ -1067,7 +1070,8 @@ impl<'a> C<'a> {
                 let star = if self.boxed(&e.ty) { "*" } else { "" };
                 self.n += 1;
                 let p = format!("p{}", self.n);
-                self.line(format!("{ty} *{p} = tn_map_at({m}, {key}, {ln});"));
+                let at = self.map_at(a, k, &m, &key, ln);
+                self.line(format!("{ty} *{p} = {at};"));
                 format!("({star}*{p})")
             }
             // in the loop for which `in_range` showed that all items are there: `ts[i].pos.x = ...`
@@ -1284,13 +1288,14 @@ impl<'a> C<'a> {
                         let ty = self.map_ty(pt);
                         self.n += 1;
                         let p = format!("t{}", self.n);
-                        self.line(format!("{ty} *{p} = tn_map_at({m}, {key}, {ln});"));
+                        let at = self.map_at(a, k, &m, &key, ln);
+                        self.line(format!("{ty} *{p} = {at};"));
                         let old = self.tmp(&l.ty, format!("{}*{p}", if self.boxed(pt) { "*" } else { "" }));
                         let v = self.update(*op, pt, &old, r, ln);
                         let v = self.keep_str(v, pt, keep);
                         if !r.is_simple() {
                             // the map may have changed in between
-                            self.line(format!("{p} = tn_map_at({m}, {key}, {ln});"));
+                            self.line(format!("{p} = {at};"));
                         }
                         let v = if self.boxed(pt) { self.boxit(pt, &v, keep) } else { v };
                         self.drop_old(s, keep, &format!("*(void **){p}"));
@@ -1444,6 +1449,7 @@ impl<'a> C<'a> {
                     heads = self.read_heads(body, &s);
                 }
                 let (free, exit) = self.cleaner(s, None, body);
+                let walk = walk(a).map(|m| self.walks.push((m.clone(), *id, format!("i{x}")))).is_some();
                 if let Some((rs, Some(test))) = counts {
                     // a copy of the loop without overflow checks of its counters
                     self.line(format!("if ({test}) {{\nfor (int64_t i{x} = 0; i{x} < {len}; i{x}++) {{ {free}\nv{id} = {item};"));
@@ -1454,6 +1460,9 @@ impl<'a> C<'a> {
                 }
                 self.line(format!("for (int64_t i{x} = 0; i{x} < {len}; i{x}++) {{ {free}\nv{id} = {item};"));
                 self.body(body);
+                if walk {
+                    self.walks.pop();
+                }
                 self.line(free);
                 self.leave(exit);
                 self.heads.truncate(heads);
@@ -1500,6 +1509,14 @@ impl<'a> C<'a> {
                 self.line(format!("if (__builtin_expect(!{c}, 0)) tn_panic(8, {ln}, 0, 0);"));
             }
             SK::Match(m) => self.matching(m, ""),
+        }
+    }
+    /// Address of the value of key k in map a, which must exist. In `for k in keys(a)` it is looked for first at the
+    /// entry that the round is at.
+    fn map_at(&self, a: &Expr, k: &Expr, m: &str, key: &str, ln: usize) -> String {
+        match walked(&self.walks, a, k) {
+            Some(i) => format!("tn_map_near({m}, {key}, {ln}, {i})"),
+            None => format!("tn_map_at({m}, {key}, {ln})"),
         }
     }
     /// The counters of a loop (fast::counters) and the test, made from `form` with {v} and {d}, under which none
@@ -1779,7 +1796,8 @@ impl<'a> C<'a> {
                 let kv = self.expr(k);
                 let key = self.key(&k.ty, &kv);
                 let ty = self.map_ty(self.p.place(e));
-                self.tmp(&e.ty, format!("{}*({ty} *)tn_map_at({m}, {key}, {ln})", if self.boxed(&e.ty) { "*" } else { "" }))
+                let at = self.map_at(a, k, &m, &key, ln);
+                self.tmp(&e.ty, format!("{}*({ty} *){at}", if self.boxed(&e.ty) { "*" } else { "" }))
             }
             EK::Map(v) => {
                 let to = self.keep_to.take();

@@ -3,7 +3,7 @@
 use crate::ast::*;
 use crate::cgen::{fold_op, key_str, text_type};
 use crate::own::{self, Keep};
-use crate::fast::{self, appended, chain, growing, only_reads, scalar, Facts};
+use crate::fast::{self, appended, chain, growing, only_reads, scalar, walk, walked, Facts};
 use cranelift::codegen::ir::{
     AliasRegion, AliasRegionData, BlockArg, ExtFuncData, ExternalName, FuncRef, GlobalValue, InstructionData, Opcode, SourceLoc,
     UserExternalName,
@@ -33,7 +33,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_parse_int", &[I, I, I], Some(I)), ("tn_parse_float", &[I, I], Some(F)), ("tn_is_int", &[I, I], Some(I)), ("tn_is_float", &[I, I], Some(I)),
     ("tn_strcmp", &[I, I], Some(I)), ("tn_find", &[I, I], Some(I)), ("tn_split", &[I, I, I], Some(I)), ("tn_join", &[I, I], Some(I)),
     ("tn_sort", &[I, I], None), ("tn_sort_by", &[I, I, I], None),
-    ("tn_map_new", &[I], Some(I)), ("tn_map_find", &[I, I, I], Some(I)), ("tn_map_at", &[I, I, I, I], Some(I)),
+    ("tn_map_new", &[I], Some(I)), ("tn_map_find", &[I, I, I], Some(I)), ("tn_map_at", &[I, I, I, I], Some(I)), ("tn_map_near", &[I, I, I, I, I], Some(I)),
     ("tn_map_put", &[I, I, I], Some(I)), ("tn_map_del", &[I, I, I], None), ("tn_map_keys", &[I, I, I], Some(I)),
     ("tn_div_i128", &[W, W, I, I], Some(W)), ("tn_div_u128", &[W, W, I, I], Some(W)), ("tn_i128_f", &[W], Some(F)), ("tn_u128_f", &[W], Some(F)),
     ("tn_str_i128", &[W], Some(I)), ("tn_str_u128", &[W], Some(I)), ("tn_no_fit", &[W, I, I, I], None), ("tn_box", &[W], Some(I)),
@@ -479,7 +479,7 @@ fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> 
             ctx.clear();
             ctx.func.signature = sig(env.isa, p, &p.funcs[i]);
             let b = FunctionBuilder::new(&mut ctx.func, &mut fb);
-            let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: own::plan(p, &env.facts, &p.funcs[i]), svs: HashMap::new(), sides: vec![], keep_to: None, pools: HashSet::new() };
+            let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], walks: vec![], keep: own::plan(p, &env.facts, &p.funcs[i]), svs: HashMap::new(), sides: vec![], keep_to: None, pools: HashSet::new() };
             g.func(&p.funcs[i], env.facts.tidy[i]);
             let plain = g.data.is_empty() && g.mark.is_none() && g.keep.loops.is_empty();
             g.b.finalize(env.isa.frontend_config());
@@ -516,7 +516,7 @@ fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut Fu
     ctx.clear();
     ctx.func.signature = sig(env.isa, p, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
-    let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f) }, svs: HashMap::new(), sides: vec![], keep_to: None, pools: HashSet::new() };
+    let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], walks: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f) }, svs: HashMap::new(), sides: vec![], keep_to: None, pools: HashSet::new() };
     if f.ext.is_some() {
         g.wrapper(i);
     } else {
@@ -675,6 +675,8 @@ struct G<'b, 'a> {
     frees: bool,
     /// (continue target, break target)
     loops: Vec<(Block, Block)>,
+    /// the loops `for k in keys(m)` around the current statement: the map, k and the position of the round
+    walks: Vec<(Expr, usize, Variable)>,
     /// loops that keep values in older data (own.rs), and the address of the saved arena of each
     keep: Keep,
     svs: HashMap<usize, Value>,
@@ -1234,7 +1236,7 @@ impl<'a> G<'_, 'a> {
             EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
                 let m = self.expr(a);
                 let kv = self.expr(k);
-                let p = self.map_at(m, kv, &k.ty, e.sp.line);
+                let p = self.map_at(m, kv, a, k, e.sp.line);
                 let b = self.load(Mem::Item, I, p, 0);
                 Place::Mem(Mem::Item, b, 0)
             }
@@ -1426,10 +1428,15 @@ impl<'a> G<'_, 'a> {
         self.store(Mem::Header, n, x, 0);
     }
 
-    /// Address of the value of a key, which must exist.
-    fn map_at(&mut self, m: Value, k: Value, kt: &Ty, line: usize) -> Value {
+    /// Address of the value of a key, which must exist; a and x are the map and the key in the program.
+    fn map_at(&mut self, m: Value, k: Value, a: &Expr, x: &Expr, line: usize) -> Value {
+        let kt = &x.ty;
         let (s, l) = (self.int(key_str(kt)), self.int(line as i64));
         let k = self.bits(kt, k);
+        if let Some(&i) = walked(&self.walks, a, x) {
+            let i = self.b.use_var(i);
+            return self.rt("tn_map_near", &[m, k, s, l, i]).unwrap();
+        }
         self.rt("tn_map_at", &[m, k, s, l]).unwrap()
     }
     fn map_put(&mut self, m: Value, k: Value, kt: &Ty, v: Value, vt: &Ty) {
@@ -1570,13 +1577,13 @@ impl<'a> G<'_, 'a> {
                             }
                             return;
                         };
-                        let mut p = self.map_at(m, kv, &k.ty, ln);
+                        let mut p = self.map_at(m, kv, a, k, ln);
                         let old = self.get_val(t, p);
                         let v = self.update(*op, t, old, r, ln);
                         let v = self.keep_str(v, t, keep);
                         if !r.is_simple() {
                             // the map may have changed in between
-                            p = self.map_at(m, kv, &k.ty, ln);
+                            p = self.map_at(m, kv, a, k, ln);
                         }
                         if self.keep.of_drop(s).is_some() {
                             let old = self.load(Mem::Item, I, p, 0);
@@ -1737,7 +1744,11 @@ impl<'a> G<'_, 'a> {
                 self.def_local(*id, v);
                 self.round(s, mark, sv);
                 self.loops.push((next, end));
+                let walk = walk(a).map(|m| self.walks.push((m.clone(), *id, i))).is_some();
                 self.block(body);
+                if walk {
+                    self.walks.pop();
+                }
                 self.loops.pop();
                 self.b.ins().jump(next, &[]);
                 self.b.switch_to_block(next);
@@ -2438,7 +2449,7 @@ impl<'a> G<'_, 'a> {
             EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
                 let m = self.expr(a);
                 let kv = self.expr(k);
-                let p = self.map_at(m, kv, &k.ty, ln);
+                let p = self.map_at(m, kv, a, k, ln);
                 self.get_val(self.p.place(e), p)
             }
             EK::Map(v) => {
