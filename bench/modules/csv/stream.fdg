@@ -9,5 +9,6 @@ fn main() {
 		rows += 1
 		qty += int(f[4])
 	}
+	if csv.err(r)!="" { fail(csv.err(r)) }
 	print(str(rows)+" "+str(qty))
 }

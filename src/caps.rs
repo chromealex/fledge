@@ -95,13 +95,13 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         crypto_sign_ed25519_keypair crypto_sign_ed25519_detached crypto_sign_ed25519_verify_detached \
         crypto_secretbox_xchacha20poly1305_easy crypto_secretbox_xchacha20poly1305_open_easy", 0),
     ("csv", "_file", READ),
-    ("csv", "_oserror _row _field _why _close _none _is_null", 0),
+    ("csv", "_oserror _row _field _where _system _close _none _is_null", 0),
     ("encoding", "_base64 _hex _from_base64 _from_hex _take _put _cget _is_utf8 _f32_bits _f64_bits _f32_from \
         _f64_from", 0),
     ("fs", "_list _walk_all _stat _kind _is_link _lines", READ),
     ("fs", "_mkdir _unlink _rmdir _rename _write _temp", WRITE),
     ("fs", "_copy", READ | WRITE),
-    ("fs", "_text _item _error _line _next_line _lines_close _null", 0),
+    ("fs", "_text _item _error _last_errno _system _line _next_line _lines_close _null", 0),
     ("http", "_send _open _serve _start", NET),
     ("http", "_read _stream_error _close _start_error _port _stop", 0),
     ("image", "_load", READ),

@@ -102,6 +102,16 @@ impl Checker<'_> {
         let g = &self.gen.funcs[*self.gfuncs.of(home, f)?].1;
         Some((matches!(&g.params[..], [(_, _, TyEx::Gen(n, ..))] if n == base), None))
     }
+    /// `err` for a struct of the standard library whose module has the function err(q): how to call it here.
+    pub(super) fn field_call(&self, i: usize, f: &str) -> Option<String> {
+        let home = self.homes.0[i];
+        let base = self.structs[i].0.split('[').next().unwrap();
+        if f != "err" || !self.files.all[home].std || !matches!(self.over(home, f, i, base), Some((true, _))) {
+            return None;
+        }
+        let u = self.files.all[self.at].uses.iter().find(|u| u.file == Some(home))?;
+        Some(format!("{}.{f}", u.name))
+    }
     fn generic_next(&self, home: usize) -> Option<&Func> {
         Some(&self.gen.funcs[*self.gfuncs.of(home, "next")?].1)
     }

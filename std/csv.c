@@ -9,6 +9,8 @@
 void tn_cap_path(const char *path, int32_t how);
 
 #define CSV_PIECE (1 << 20)
+// what went wrong, as std/csv.fdg has it in _bad
+enum { CSV_QUOTE = 1, CSV_AFTER, CSV_ZERO, CSV_READ, CSV_MEMORY };
 
 const char *fdg_csv_error(void) {
     return strerror(errno);
@@ -32,8 +34,7 @@ typedef struct {
     size_t cap, i, n, ocap, on;
     size_t *at;
     int64_t k, acap, line;
-    int eof;
-    char err[96];
+    int64_t where; // of an error: its line, or errno
 } csv_rd;
 
 void *fdg_csv_file(const char *path) {
@@ -59,28 +60,33 @@ const char *fdg_csv_field(void *p, int64_t i) {
     return r->out + r->at[i];
 }
 
-const char *fdg_csv_why(void *p) {
-    return ((csv_rd *)p)->err;
+// after an error: its line, or errno for CSV_READ; and the system's text of an errno
+int64_t fdg_csv_where(void *p) {
+    return ((csv_rd *)p)->where;
+}
+const char *fdg_csv_system(int32_t e) {
+    return strerror(e);
 }
 
-// more of the file after b[i..n]: 1, 0 at its end, -1 for a zero byte, -2 for a read error or no memory
+// more of the file after b[i..n]: 1, 0 at its end, -CSV_ZERO, -CSV_READ or -CSV_MEMORY
 static int csv_more(csv_rd *r) {
     if (!r->f) return 0;
     if (r->i) { memmove(r->b, r->b + r->i, r->n - r->i); r->n -= r->i; r->i = 0; }
     if (r->cap - r->n < CSV_PIECE) {
         size_t cap = r->n + CSV_PIECE;
         char *b = realloc(r->b, cap);
-        if (!b) return -2;
+        if (!b) return -CSV_MEMORY;
         r->b = b; r->cap = cap;
     }
     size_t got = fread(r->b + r->n, 1, CSV_PIECE, r->f);
     if (got == 0) {
         int bad = ferror(r->f);
+        r->where = errno;
         fclose(r->f);
         r->f = 0;
-        return bad ? -2 : 0;
+        return bad ? -CSV_READ : 0;
     }
-    if (memchr(r->b + r->n, 0, got)) { fclose(r->f); r->f = 0; return -1; }
+    if (memchr(r->b + r->n, 0, got)) { fclose(r->f); r->f = 0; return -CSV_ZERO; }
     r->n += got;
     return 1;
 }
@@ -115,7 +121,8 @@ static int64_t csv_line_at(csv_rd *r, size_t to) {
 }
 
 // One row from b[i..n] as std/csv.fdg's row does: the number of fields, 0 when b has no row; *shrt is set when
-// the row reached the end of b. -1 with err set for a bad quote, -2 without memory.
+// the row reached the end of b. -CSV_QUOTE or -CSV_AFTER with the line in where for a
+// bad quote, -CSV_MEMORY.
 static int64_t csv_split(csv_rd *r, int *shrt) {
     const char *b = r->b;
     size_t n = r->n, i = r->i;
@@ -126,37 +133,37 @@ static int64_t csv_split(csv_rd *r, int *shrt) {
         size_t start = r->on;
         if (b[i] == '"') {
             i++;
-            size_t from = i;
+            size_t from = i, open = i;
             for (;;) {
                 const char *q = i < n ? memchr(b + i, '"', n - i) : 0;
                 i = q ? (size_t)(q - b) : n;
                 if (i >= n) {
                     if (r->f) { *shrt = 1; return 0; }
-                    snprintf(r->err, sizeof r->err, "quote opened in line %lld is not closed", (long long)csv_line_at(r, from));
-                    return -1;
+                    r->where = csv_line_at(r, open);
+                    return -CSV_QUOTE;
                 }
                 if (i + 1 < n && b[i + 1] == '"') {
-                    if (!csv_put(r, b + from, i + 1 - from)) return -2;
+                    if (!csv_put(r, b + from, i + 1 - from)) return -CSV_MEMORY;
                     i += 2;
                     from = i;
                 } else {
-                    if (!csv_put(r, b + from, i - from)) return -2;
+                    if (!csv_put(r, b + from, i - from)) return -CSV_MEMORY;
                     i++;
                     break;
                 }
             }
             if (i < n && b[i] != ',' && b[i] != '\n' && !(b[i] == '\r' && i + 1 < n && b[i + 1] == '\n') && !(b[i] == '\r' && i + 1 == n)) {
-                snprintf(r->err, sizeof r->err, "text after a closing quote in line %lld", (long long)csv_line_at(r, i));
-                return -1;
+                r->where = csv_line_at(r, i);
+                return -CSV_AFTER;
             }
         } else {
             size_t from = i;
             while (i < n && b[i] != ',' && b[i] != '\n') i++;
             size_t end = i;
             if (end > from && b[end - 1] == '\r' && (i == n || b[i] == '\n')) end--;
-            if (!csv_put(r, b + from, end - from)) return -2;
+            if (!csv_put(r, b + from, end - from)) return -CSV_MEMORY;
         }
-        if (!csv_end_field(r)) return -2;
+        if (!csv_end_field(r)) return -CSV_MEMORY;
         r->at[r->k++] = start;
         if (i >= n) { *shrt = 1; break; }
         char c = b[i++];
@@ -169,7 +176,7 @@ static int64_t csv_split(csv_rd *r, int *shrt) {
         if (i >= n) {
             *shrt = 1;
             size_t e = r->on;
-            if (!csv_end_field(r)) return -2;
+            if (!csv_end_field(r)) return -CSV_MEMORY;
             r->at[r->k++] = e;
             break;
         }
@@ -179,22 +186,19 @@ static int64_t csv_split(csv_rd *r, int *shrt) {
     return r->k;
 }
 
-// The next row: its number of fields (fdg_csv_field gives them), 0 at the end, -1 after an error (fdg_csv_why).
+// The next row: its number of fields (fdg_csv_field gives them), 0 at the end, below 0 after an error (fdg_csv_where).
 int64_t fdg_csv_row(void *p) {
     csv_rd *r = p;
-    if (r->err[0]) return -1;
     for (;;) {
         int shrt;
         size_t i = r->i;
         int64_t line = r->line;
         int64_t k = csv_split(r, &shrt);
-        if (k == -2) { snprintf(r->err, sizeof r->err, "out of memory"); return -1; }
-        if (k == -1) return -1;
+        if (k < 0) return k;
         if (shrt && r->f) {
             r->i = i; r->line = line;
             int m = csv_more(r);
-            if (m == -1) { snprintf(r->err, sizeof r->err, "zero byte in the file"); return -1; }
-            if (m == -2) { snprintf(r->err, sizeof r->err, "cannot read the file: %s", strerror(errno)); return -1; }
+            if (m < 0) return m;
             continue;
         }
         return k;

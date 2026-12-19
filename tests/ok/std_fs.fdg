@@ -56,7 +56,7 @@ test "lines of a file one by one" {
 	}
 	assert n==30002
 	assert last=="last"
-	assert l.err==""
+	assert fs.err(l)==""
 	if let _ = fs.next(l) { assert false }
 	write_file(f, "a\n\nb\n")
 	let m = fs.lines(f)?
@@ -68,6 +68,22 @@ test "lines of a file one by one" {
 	if let _ = fs.next(fs.lines(f)?) { assert false }
 	fs.remove(f)?
 	if let _ = fs.lines(f) { assert false } else e { assert contains(e, "cannot read") }
+	// an error is not the end
+	write_file(f, "a\nb"+chr(0)+"c\nd\n")
+	let z = fs.lines(f)?
+	for line in z {
+		assert line=="a"
+		assert fs.err(z)==""
+	}
+	assert fs.err(z)=="fs: zero byte in a line of "+f
+	fs.stop(z)
+	assert fs.err(z)=="fs: zero byte in a line of "+f
+	fs.remove(f)?
+	if fs.is_dir("/private/tmp")||fs.is_dir("/proc/self") { // not on Windows, where a folder does not open
+		let d = fs.lines("/tmp")?
+		for _ in d { assert false }
+		assert fs.err(d)=="fs: cannot read /tmp: Is a directory"
+	}
 }
 
 test "errors" {

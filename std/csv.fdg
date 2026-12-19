@@ -13,7 +13,10 @@ struct Reader {
 	s: str
 	i: int
 	n: int
-	err: str
+	// what went wrong, for err: 0 nothing, 1 and 2 a bad quote, 3 a zero byte, 4 a read error, 5 no memory; and the
+	// line or the errno of it. next must store only numbers (spec/streams.md), so err makes the text.
+	_bad: int
+	_at: long
 	// for a file: more text can come; when a row reaches the end of s it is read again after more
 	_f: ptr
 	_more: bool
@@ -26,18 +29,19 @@ extern fn _close(f: ptr) = "fdg_csv_close"
 extern fn _oserror() -> str = "fdg_csv_error"
 extern fn _row(f: ptr) -> long = "fdg_csv_row"
 extern fn _field(f: ptr, i: long) -> str = "fdg_csv_field"
-extern fn _why(f: ptr) -> str = "fdg_csv_why"
+extern fn _where(f: ptr) -> long = "fdg_csv_where"
+extern fn _system(e: int) -> str = "fdg_csv_system"
 extern fn _is_null(p: ptr) -> bool = "fdg_csv_is_null"
 
 fn reader(text: str) -> Reader {
-	return Reader { s: text, i: 0, n: len(text), err: "", _f: _none(), _more: false, _short: false }
+	return Reader { s: text, i: 0, n: len(text), _bad: 0, _at: 0, _f: _none(), _more: false, _short: false }
 }
 
 // A file is read in pieces of 1 MB and split into rows by std/csv.c, so only the current row is in memory.
 fn open(path: str) -> Reader! {
 	let f = _file(path)
 	if _is_null(f) { fail("csv: cannot open "+path+": "+_oserror()) }
-	return Reader { s: "", i: 0, n: 0, err: "", _f: f, _more: true, _short: false }
+	return Reader { s: "", i: 0, n: 0, _bad: 0, _at: 0, _f: f, _more: true, _short: false }
 }
 
 fn next(r: Reader) -> [str]? {
@@ -51,15 +55,31 @@ fn next(r: Reader) -> [str]? {
 			}
 			return fields
 		}
-		if k<0 { r.err = _why(r._f) }
+		if k<0 {
+			r._bad = int(-k)
+			r._at = _where(r._f)
+		}
 		_close(r._f)
 		r._f = _none()
 		r._more = false
 		return none
 	}
 	let f = row(r)
-	if r.err!=""||len(f)==0 { return none }
+	if r._bad!=0||len(f)==0 { return none }
 	return f
+}
+
+// Why the rows ended too early, or "" when nothing went wrong so far; also after stop.
+fn err(r: Reader) -> str {
+	let line = str(r._at)
+	return match r._bad {
+		0 => ""
+		1 => "csv: quote opened in line "+line+" is not closed"
+		2 => "csv: text after a closing quote in line "+line
+		3 => "csv: zero byte in the file"
+		4 => "csv: cannot read the file: "+_system(int(r._at))
+		_ => "csv: out of memory"
+	}
 }
 
 // Ends the reading before the last row and closes the file; the end of the rows does this too.
@@ -90,8 +110,8 @@ fn row(r: Reader) -> [str] {
 		if i<n&&s[i]=='"' {
 			// quoted: "" is a quote; commas and line breaks are text
 			i += 1
-			var from = i
-			var parts: [str]? = none
+			let from = i
+			var doubled = false
 			while true {
 				while i<n&&s[i]!='"' {
 					i += 1
@@ -101,31 +121,27 @@ fn row(r: Reader) -> [str] {
 					return []
 				}
 				if i>=n {
-					r.err = "quote opened in line "+str(_line(s, from))+" is not closed"
+					r._bad = 1
+					r._at = long(_line(s, from))
 					r.i = n
 					return []
 				}
 				if i+1<n&&s[i+1]=='"' {
-					if let p = parts {
-						push(p, slice(s, from, i+1))
-					} else {
-						parts = [slice(s, from, i+1)]
-					}
+					doubled = true
 					i += 2
-					from = i
+				} else if doubled {
+					push(fields, replace(slice(s, from, i), "\"\"", "\""))
+					i += 1
+					break
 				} else {
-					if let p = parts {
-						if from<i { push(p, slice(s, from, i)) }
-						push(fields, join(p, ""))
-					} else {
-						if from==i { push(fields, "") } else { push(fields, slice(s, from, i)) }
-					}
+					if from==i { push(fields, "") } else { push(fields, slice(s, from, i)) }
 					i += 1
 					break
 				}
 			}
 			if i<n&&s[i]!=','&&s[i]!='\n'&&!(s[i]=='\r'&&i+1<n&&s[i+1]=='\n')&&!(s[i]=='\r'&&i+1==n) {
-				r.err = "text after a closing quote in line "+str(_line(s, i))
+				r._bad = 2
+				r._at = long(_line(s, i))
 				r.i = n
 				return []
 			}
@@ -169,7 +185,7 @@ fn parse(text: str) -> [[str]]! {
 		if len(f)==0 { break }
 		push(rows, f)
 	}
-	if r.err!="" { fail("csv: "+r.err) }
+	if r._bad!=0 { fail(err(r)) }
 	return rows
 }
 

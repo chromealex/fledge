@@ -11,6 +11,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 
 - `for r in q` loops over any struct whose module has `next(q) -> T?`: `sqlite.query`, `csv.open`,
   `fs.lines`, `regex.scan` and your own (`fledge spec streams`).
+- Breaking: the field `err` of a `csv.Reader` is now the function `csv.err(r)`, so that a loop over the rows frees
+  each row; its text starts with `csv: `. `fledge fix` rewrites `r.err`.
 - Fixed: a `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
 
 ### Install
@@ -166,6 +168,11 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   and vector code that should be f32.
 - `{` and `}` in plain strings are now literal: drop doubled braces; use `$"..."` where you interpolate.
 - `fledge fmt` indents with tabs; run it once over your files.
+- The error of a `csv.Reader` is a function; `fledge fix FILE` rewrites it. Its text now starts with `csv: `.
+
+  | Before | Now |
+  |---|---|
+  | `if r.err!="" { print(r.err) }` | `if csv.err(r)!="" { print(csv.err(r)) }` |
 
 ## Earlier versions
 

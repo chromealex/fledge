@@ -37,11 +37,16 @@ static _Thread_local char fs_err[256];
 static _Thread_local char *fs_buf;
 static _Thread_local size_t fs_len, fs_cap;
 
+static _Thread_local int fs_errno;
 static int64_t fs_fail(void) {
+    fs_errno = errno;
     snprintf(fs_err, sizeof fs_err, "%s", strerror(errno));
     return -1;
 }
 const char *fdg_fs_error(void) { return fs_err; }
+// the errno of the last failure, and the system's text of one
+int32_t fdg_fs_errno(void) { return fs_errno; }
+const char *fdg_fs_system(int32_t e) { return strerror(e); }
 
 static int fs_add(const char *s, size_t n) {
     if (fs_len + n + 2 > fs_cap) {
@@ -495,9 +500,10 @@ int64_t fdg_fs_next_line(void *p) {
         size_t got = fread(l->b + l->n, 1, l->cap - l->n - 1, l->f);
         if (got == 0) {
             int bad = ferror(l->f);
+            if (bad) fs_fail();
             fclose(l->f);
             l->f = 0;
-            if (bad) { fs_fail(); return -2; }
+            if (bad) return -2;
         }
         l->n += got;
     }

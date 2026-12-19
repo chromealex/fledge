@@ -11,6 +11,8 @@ fn main() {
 		log.with(log.Warn, "slow \"request\"", {"n": str(i)})
 	}
 	var n = 0
-	for line in fs.lines(path)? { n += 1 }
+	let l = fs.lines(path)?
+	for line in l { n += 1 }
+	if fs.err(l)!="" { fail(fs.err(l)) }
 	print(n)
 }

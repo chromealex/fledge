@@ -3007,6 +3007,12 @@ impl<'a> Checker<'a> {
                         if let Some(x) = nearest(n, fs.into_iter()).filter(|x| misspelt(n, x)) {
                             d = d.fix(nsp.s, nsp.e, x);
                         }
+                        // q.err of a stream that has the function err(q)
+                        if let Some(call) = self.field_call(s, n) {
+                            let call = format!("{call}({})", self.text(x.sp));
+                            d.msg = format!("{}.{n} is now {call}", self.text(x.sp));
+                            d = d.fix(sp.s, sp.e, call);
+                        }
                         self.errs.push(d);
                     }
                     Ty::Err => {}
