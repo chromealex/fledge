@@ -126,7 +126,7 @@ extern "C" {
     fn tn_sorter_new(a: P, size: i64) -> P;
     fn tn_sorter_next(q: P, yes: i64) -> i64;
     fn tn_init();
-    fn tn_flush();
+    fn tn_finish() -> i32;
     fn tn_set_args(argc: i32, argv: *const *const c_char);
     fn tn_try(f: extern "C" fn()) -> *const c_char;
     fn tn_init_embedded();
@@ -2761,6 +2761,7 @@ pub fn run(p: &Prog, prog_args: &[CString], time: bool, hot: Option<&str>) {
         let t = std::time::Instant::now();
         let mut m = prog.machine(STACK - (1 << 20));
         start_threads(&prog);
+        let mut bad = 0;
         std::thread::scope(|s| {
             let (stop, stopped) = std::sync::mpsc::channel::<()>();
             if let Some(file) = hot {
@@ -2773,12 +2774,15 @@ pub fn run(p: &Prog, prog_args: &[CString], time: bool, hot: Option<&str>) {
                 crate::set_trace(p);
                 tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
                 m.call(i, &[]);
-                tn_flush();
+                bad = tn_finish();
             }
             drop(stop);
         });
         if time {
             eprintln!("run: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+        }
+        if bad != 0 {
+            std::process::exit(bad)
         }
     })
 }
