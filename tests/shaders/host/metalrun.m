@@ -72,6 +72,7 @@ int main(int argc, char **argv) {
             else if (argc > a + 1 && !strcmp(argv[a], "--instances")) { instances = atoi(argv[a + 1]); a += 2; }
             else break;
         }
+        if (argc == 2 && !strcmp(argv[1], "--name")) { puts(MTLCreateSystemDefaultDevice().name.UTF8String ?: ""); return 0; }
         if (argc - a < 3) { fprintf(stderr, "usage: see metalrun.m\n"); return 2; }
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
         // textures that the CPU fills or reads: a GPU with its own memory has no shared ones

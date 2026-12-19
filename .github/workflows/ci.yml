@@ -1,7 +1,7 @@
 # Builds the compiler and runs the whole suite (tests/run.sh: tests/ok and every tests/*.sh) on Linux (x86-64, arm64), macOS (arm64) and Windows (x64).
 # Windows is slow, so each part of tests/parts is a job of its own there. Every job builds the compiler itself: with the
 # cache that takes about 3 minutes, and waiting for a common build would take longer. Intel Macs run the parts language
-# and std: their GPU is a virtual one, which draws nothing in the Metal tests.
+# and std, and the Metal tests in a job of their own.
 #
 # GitHub has few macOS machines, so the macOS and iOS jobs always run on main, and on a branch only when asked:
 # with [macos] in the message of the last commit of a push, or `gh workflow run ci.yml --ref BRANCH`.
@@ -108,13 +108,13 @@ jobs:
           for s in $(cat "$RUNNER_TEMP/failed"); do echo "=== $s"; t=; timeout --version > /dev/null 2>&1 && t="timeout -k 10 240"; $t bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
           true
 
-  # Objective-C and Metal on an Intel Mac (x86-64 has its own calling convention): tests/objc.sh. Its Metal part
-  # says SKIP when the runner has no GPU.
+  # Objective-C and Metal on an Intel Mac (x86-64 has its own calling convention): tests/objc.sh, and the
+  # shader samples on its GPU, which is a virtual one without mesh shaders and ray tracing.
   objc-macos-x86-64:
     name: objc macos-x86-64
     if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]') }}
     runs-on: macos-15-intel # macos-13, the older Intel image, is retired
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -127,6 +127,10 @@ jobs:
           [ "$(uname -m)" = x86_64 ]
           system_profiler SPDisplaysDataType | grep "Chipset Model"
           bash tests/objc.sh
+      - name: shaders on the GPU
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: bash tests/shaders.sh
       - name: processes left over
         if: always()
         timeout-minutes: 1

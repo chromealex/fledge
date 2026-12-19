@@ -4,5 +4,8 @@ smp linear
 tex t 8 8 py [(((i * 3 + 1) * 37) % 101) / 101 for i in range(256)]
 smp nearest
 buf out f32 zeros 256
+# The virtual GPU of GitHub's Intel Macs blends two mip levels in a steep ramp: at 0.45 it takes 0.3 of the second, at
+# 0.9 all of it (the same in plain Objective-C, without Fledge). At 0.5 and 1 it is exact.
+virtual float(i%3)*0.45 float(i%3)*0.5
 # the GPU weighs pixels and mip levels with few bits
 compare out tol=0.005 frac=0.03

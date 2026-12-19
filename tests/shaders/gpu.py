@@ -25,6 +25,7 @@ NAME.gpu says what to run, one item per line, resources in parameter order:
   compare NAME [tol=T] [frac=F]   NAME: a buf, an img, or `target` (the image a render makes); the CPU run
                                   prints the same floats, one per line. F: share of values that may differ.
                                   Several compare lines: the CPU prints the values of each in turn.
+  virtual OLD NEW                 on the virtual GPU of a macOS guest, both sides run the source with NEW for OLD
 """
 import math, os, re, struct, subprocess, sys
 
@@ -33,6 +34,16 @@ dxc = sys.argv[5] if len(sys.argv) > 5 else None
 name = os.path.splitext(os.path.basename(src))[0]
 spec = os.path.splitext(src)[0] + ".gpu"
 metal = os.path.join(work, name + (".hlsl" if dxc else ".metal"))
+swaps = [w[1:] for w in map(str.split, open(spec)) if w[:1] == ["virtual"]]
+if swaps and not dxc and "Paravirtual" in subprocess.run([metalrun, "--name"], capture_output=True, text=True).stdout:
+    text = open(src).read()
+    for old, new in swaps:
+        if text.count(old) != 1:
+            sys.exit(f"{name}: `{old}` of the line virtual stands {text.count(old)} times in the source")
+        text = text.replace(old, new)
+    src = os.path.join(work, name + ".virtual.fdg")
+    with open(src, "w") as f:
+        f.write(text)
 r = subprocess.run([fledge, "shader", src, "--target", "hlsl" if dxc else "msl", "-o", metal], capture_output=True, text=True)
 if r.returncode:
     sys.exit(f"{name}: fledge shader: {r.stdout}{r.stderr}")
@@ -49,7 +60,7 @@ def values(words):
 run, res, compares, outs, then, draw = None, [], [], {}, None, {}
 for line in open(spec):
     w = line.split()
-    if not w or w[0].startswith("#"):
+    if not w or w[0].startswith("#") or w[0] == "virtual":
         continue
     if w[0] in ("compute", "render", "mesh"):
         run = [x for x in w if "=" not in x]
