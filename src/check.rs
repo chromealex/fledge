@@ -4086,7 +4086,7 @@ impl<'a> Checker<'a> {
     fn builtin(&mut self, b: B, n: &str, nsp: Span, a: &mut [Expr], hint: Option<&Ty>) -> Ty {
         let arg = |k: usize| format!("argument {k} of `{n}`");
         match b {
-            B::Unhandled | B::Contract | B::Line | B::CallLine => unreachable!("made by the checker"),
+            B::Unhandled | B::Contract | B::Line | B::CallLine | B::Fma => unreachable!("made by the compiler"),
             B::Snap => unreachable!("see snap"),
             B::Globals => Ty::Struct(self.gstruct.unwrap()),
             B::Conc => self.conc_builtin(a, hint),
