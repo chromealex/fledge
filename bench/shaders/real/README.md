@@ -99,11 +99,11 @@ Hand-written MSL does not exist upstream for any of these shaders. No HLSL colum
 
 ## What the numbers say
 
-The tables below hold all 14 shaders. "measuring" marks the timings that still wait for the shared benchmark
-queue: `nbody`, `cloth`, `taa` at 4K in Slang and rust-gpu, and the Slang and rust-gpu compile times of 7 render
-shaders. The timings were taken before two changes, inlined MSL helpers in Fledge and constant texel offsets in
-the Fledge and Slang ports of `bloom_down`; the whole table is queued to be measured again. Tokens and lines are
-of the current sources.
+The tables below hold measured rows only: the timings of `nbody` and `cloth` are still missing. "measuring" marks
+single cells that wait for the shared benchmark queue: `taa` at 4K in Slang and rust-gpu, and the Slang and
+rust-gpu compile times of 7 render shaders. The timings were taken before two changes, inlined MSL helpers in
+Fledge and constant texel offsets in the Fledge and Slang ports of `bloom_down`; the whole table will be measured
+again. Tokens and lines are of the current sources.
 
 - GPU time: in most rows all versions tie, within 3% or within the noise between runs. Fledge gives Metal the
   code a person would write, and the originals reach Metal through SPIRV-Cross, which also writes plain MSL.
