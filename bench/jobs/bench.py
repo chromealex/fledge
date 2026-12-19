@@ -19,10 +19,8 @@ RUST = {"ecs": ["rayon", "serial_rayon"], "move": ["crossbeam"], "hist": ["rayon
 NAMES = {"rayon": "rust rayon", "serial_rayon": "rust rayon, systems in turn", "crossbeam": "rust crossbeam"}
 ONE = "fledge --release, 1 thread"
 
-# build output of Rust goes to the external disk when it is there (owner's instruction)
-ext = "/Volumes/KINGSTON/fledge-build"
-top = os.path.basename(os.path.realpath(os.path.join(HERE, "..", "..")))
-target = os.path.join(ext, top, "benchjobs") if os.path.isdir(ext) else os.path.join(TMP, "rust")
+# build output of Rust: $BENCH_TARGET, or target/ of the repository
+target = os.path.join(os.environ.get("BENCH_TARGET") or os.path.join(HERE, "..", "..", "target"), "benchjobs")
 sh(["cargo", "build", "--release", "-q", "--offline", "--target-dir", target], cwd=os.path.join(HERE, "rust"))
 cpp = os.path.join(TMP, "ecs_cpp")
 sh(["clang++", "-std=c++17", "-O3", "-ffp-contract=off", os.path.join(HERE, "cpp", "ecs.cpp"), "-o", cpp, "-lpthread"])
