@@ -117,6 +117,26 @@ fn kinds() {
 	}
 }
 
+fn in_arms() {
+	let out = array(100, "")
+	let n = array(100, 0)
+	for r in 0..5 {
+		parallel for i in 0..100 {
+			let k = match i%2 {
+				0 => {
+					out[i] = text(i)
+					continue
+				}
+				_ => 1
+			}
+			n[i] = k
+		}
+	}
+	let junk = map(range(0, 200), i => text(i*3))
+	for i in 0..50 { assert out[i*2]==text(i*2) }
+	assert sum(n)==50&&len(junk)==200
+}
+
 fn in_parts() {
 	let all: [[str]] = array(8, [])
 	parallel for k in 0..8 {
@@ -141,5 +161,6 @@ fn main() {
 	left_early()
 	kinds()
 	in_parts()
+	in_arms()
 	print("ok")
 }
