@@ -847,11 +847,11 @@ TN_VAR int tn_embedded;
 TN void tn_init_embedded(void) { static int done = 0; if (!done) { tn_bytes_init(); done = 1; } tn_embedded = 1; }
 // A host function may call into Fledge again: the inner call catches its own errors, then the outer one is back.
 TN const char *tn_catch(void (*f)(void)) {
-    TN_CATCHES();
     sigjmp_buf outer;
     int was = tn_catching;
     int32_t calls = tn_tr_n; // an error leaves the calls of f in the list of --trace
     if (was) memcpy(outer, tn_jmp, sizeof outer);
+    TN_CATCHES();
     tn_catching = 1;
     const char *volatile r = 0;
     if (sigsetjmp(tn_jmp, 0) == 0) f(); else { r = tn_err; if (!was) tn_unlock_to(0); }
@@ -5423,13 +5423,15 @@ static void tn_graph_order(tn_graph *g) {
 }
 static void tn_ready_push(tn_graph *g, int k) {
     tn_g_lock(g);
-    g->ready[g->rtail++] = k;
+    g->ready[g->rtail] = k;
+    __atomic_store_n(&g->rtail, g->rtail + 1, __ATOMIC_RELEASE); // tn_ready_pop looks at both ends without the lock first
     tn_g_unlock(g);
 }
 static int tn_ready_pop(tn_graph *g) {
     if (__atomic_load_n(&g->rtail, __ATOMIC_ACQUIRE) == __atomic_load_n(&g->rhead, __ATOMIC_ACQUIRE)) return -1;
     tn_g_lock(g);
-    int k = g->rhead < g->rtail ? g->ready[g->rhead++] : -1;
+    int k = -1;
+    if (g->rhead < g->rtail) { k = g->ready[g->rhead]; __atomic_store_n(&g->rhead, g->rhead + 1, __ATOMIC_RELEASE); }
     tn_g_unlock(g);
     return k;
 }
@@ -5794,6 +5796,7 @@ TN void tn_lib_enter(tn_lib_frame *f, int top) {
     tn_lib_status = 0; tn_lib_code = -1; tn_lib_msg[0] = 0;
     f->before = tn_guard; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = tn_lib_depth;
     tn_lib_depth++;
+    TN_CATCHES();
     tn_guard = &f->j;
 }
 TN void tn_lib_leave(tn_lib_frame *f) { tn_guard = f->before; tn_lib_depth = f->depth; tn_lib_nforeign = f->nforeign; }
