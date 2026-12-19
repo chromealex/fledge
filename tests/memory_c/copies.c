@@ -83,6 +83,8 @@ static tn_arr *chain(int depth) {
     return a;
 }
 
+static int waiting(void) { return chan->tail / 2 > chan->head; } // values in the channel: the tail counts in twos
+
 int main(int argc, char **argv) {
     int deep = argc > 1 && !strcmp(argv[1], "deep");
     tn_init();
@@ -108,8 +110,8 @@ int main(int argc, char **argv) {
         mx = tn_mutex(value, nested);
         for (size_t k = 0; k < sizeof all / sizeof *all; k++)
             for (int n = 0; n < 40 && !bad; n++) {
-                if (all[k].f == run_send && chan->n) run_receive(0);
-                if (all[k].f == run_receive && !chan->n) run_send(0);
+                if (all[k].f == run_send && waiting()) run_receive(0);
+                if (all[k].f == run_receive && !waiting()) run_send(0);
                 left = n;
                 if (!try(all[k].name, all[k].f, 0)) break;
                 if (n == 39) fail(all[k].name, "never ends well", 0);
