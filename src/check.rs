@@ -2149,9 +2149,10 @@ impl<'a> Checker<'a> {
             }
             SK::If(c, a, b) => {
                 let fixed = self.fixed(c);
+                let errs = self.errs.len();
                 self.want(c, &Ty::Bool, "a condition");
                 // a condition known before the program runs: the other branch is dropped unchecked (spec/conditional.md)
-                if fixed && c.ty == Ty::Bool {
+                if fixed && c.ty == Ty::Bool && self.errs.len() == errs && !uses_err(c) {
                     if let Ok(EK::Bool(v)) = fold(c) {
                         c.k = EK::Bool(v);
                         if v { b.clear() } else { a.clear() }
