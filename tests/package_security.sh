@@ -199,6 +199,10 @@ entry() { # what the tree gets
         dotdot) printf '040000 tree %s\t..\n' "$(tree)" ;;
         git-folder) printf '040000 tree %s\t.GIT\n' "$(tree)" ;;
         case) printf '100644 blob %s\tA.fdg\n100644 blob %s\ta.fdg\n' "$(blob)" "$(blob)" ;;
+        form) printf '100644 blob %s\t"\\303\\251"\n100644 blob %s\t"e\\314\\201"\n' "$(blob)" "$(blob)" ;;
+        fold) printf '100644 blob %s\tSS\n100644 blob %s\t"\\303\\237"\n' "$(blob)" "$(blob)" ;;
+        unseen) printf '100644 blob %s\tab\n100644 blob %s\t"a\\342\\200\\215b"\n' "$(blob)" "$(blob)" ;;
+        unknown) printf '100644 blob %s\t"\\315\\270"\n' "$(blob)" ;;
         case-folder) printf '040000 tree %s\tD\n100644 blob %s\td\n' "$(tree)" "$(blob)" ;;
         backslash) printf '100644 blob %s\t"a\\\\b"\n' "$(blob)" ;;
         drive) printf '100644 blob %s\tC:x\n' "$(blob)" ;;
@@ -213,12 +217,14 @@ entry() { # what the tree gets
         many) b=$(blob); t=$(seq 10001 | sed "s/.*/100644 blob $b	f&/" | git mktree); printf '040000 tree %s\tm1\n040000 tree %s\tm2\n' "$t" "$t" ;;
     esac
 }
-for k in link submodule dotdot git-folder case case-folder backslash drive stream device dot space newline bytes deep long many; do
+for k in link submodule dotdot git-folder case form fold unseen unknown case-folder backslash drive stream device dot space newline bytes deep long many; do
     pkg tree 1.0.0; entry $k > "$dir/entry"; raw < "$dir/entry" 2> "$dir/err" || fail "cannot make the tree $k: $(cat "$dir/err")"
     app a8; out=$("$fledge" add "$dir/src/tree" 2>&1) && fail "tree with $k was taken: $out"
     case $out in *FDG0027* | *"not UTF-8"*) ;; *) fail "tree with $k: $out" ;; esac
     [ -e fledge.lock ] && fail "tree with $k: a lock was written"
 done
+# the table behind it is the one that tools/gen_names.py makes
+if command -v python3.15 > /dev/null; then python3.15 "$here/../tools/gen_names.py" --check || fail "src/names.txt"; else echo "SKIP whether src/names.txt is current: no python3.15"; fi
 # more bytes than a package may have, without making them: 300 times the same megabyte
 pkg tree 1.0.0; b=$(head -c 1000000 /dev/zero | git hash-object -w --stdin); t=$(seq 300 | sed "s/.*/100644 blob $b	f&/" | git mktree); printf '040000 tree %s\tbig\n' "$t" | raw
 app a8; no "a very large tree" FDG0027 "bytes" "$fledge" add "$dir/src/tree"
