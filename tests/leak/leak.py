@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Programs that run for hours must not need more and more memory: a server (http, websocket, SQLite), a game with levels
-and frames, and tasks with channels (the .fdg files beside this one), as release builds, with `run` and with
-`run --interpret`.
+and frames, the same game with one level that never ends, and tasks with channels (the .fdg files beside this one), as
+release builds, with `run` and with `run --interpret`.
 
-    tests/leak/leak.py FLEDGE OUT [--minutes 240] [--warm 10] [--every 60] [--only server,game,tasks]
+    tests/leak/leak.py FLEDGE OUT [--minutes 240] [--warm 10] [--every 60] [--only server,game,endless,tasks]
                        [--modes release,run,interpret]
     tools/difffuzz/quiet.py -- python3 tests/leak/leak.py ...     on a Mac with benchmarks: stopped while one runs
 
@@ -109,7 +109,7 @@ def main():
     a.add_argument("--minutes", type=float, default=240)
     a.add_argument("--warm", type=float, default=10)
     a.add_argument("--every", type=float, default=60)
-    a.add_argument("--only", default="server,game,tasks")
+    a.add_argument("--only", default="server,game,endless,tasks")
     a.add_argument("--modes", default="release,run,interpret")
     a.add_argument("--start", action="store_true", help="only see that each program works for some seconds")
     o = a.parse_args()

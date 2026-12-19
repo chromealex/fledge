@@ -1,0 +1,17 @@
+// For tests/leak/leak.py: the game of game.fdg with one level that never ends, so that what a frame leaves behind shows and
+// not what a level does. All that the level keeps has a limit (world.fdg). Logs the number of frames every 100 frames.
+use log
+use time
+use world
+
+fn main() {
+	let l = world.load(1)
+	var f = 0
+	while true {
+		f += 1
+		let shown = world.frame(l, f)
+		assert contains(shown, "frame "+str(f))
+		if f%20==0 { time.sleep(10) }
+		if f%100==0 { log.info(str(f)) }
+	}
+}
