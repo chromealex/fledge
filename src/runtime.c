@@ -1366,7 +1366,7 @@ TN_COLD static int tn_young_big(tn_str *x, tn_side *s) {
 #ifdef TN_ASAN
 // A text that a keep loop takes for older than its round has to be in memory that is known to be older. Builds with
 // -fsanitize=address stop when it is in none. Parts of `parallel` also keep texts of the thread that started them.
-extern const char *__asan_locate_address(void *p, char *name, size_t n, void **at, size_t *size);
+extern size_t __asan_get_alloc_stack(void *p, void **trace, size_t n, int *thread);
 static tn_str *tn_old_check(tn_str *x) {
     if (tn_loaning || tn_in_part || tn_part) return x;
     tn_arena a = { tn_cur, tn_end, tn_now_chunk, tn_bigs, tn_loans };
@@ -1375,10 +1375,9 @@ static tn_str *tn_old_check(tn_str *x) {
         a = (tn_arena){ d->cur, d->end, d->chunk, d->bigs, 0 };
         if (tn_arena_has(&a, x)) return x;
     }
-    char name[8];
-    void *at;
-    size_t size;
-    if (strcmp(__asan_locate_address(x, name, sizeof name, &at, &size), "heap")) return x; // a literal
+    void *trace[1];
+    int thread;
+    if (!__asan_get_alloc_stack(x, trace, 1, &thread)) return x; // not from malloc: a literal
     fprintf(stderr, "fledge: a loop keeps a text that is in no region of this thread\n");
     abort();
 }
