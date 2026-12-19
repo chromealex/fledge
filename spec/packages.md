@@ -240,7 +240,8 @@ What is refused:
   in names of another: a private name is never looked up in the public index by accident. `fledge add` refuses
   a name that looks like a standard module or a dependency you have (`js0n`, `vect0rs`); `--as NAME` says it is meant.
 - Folders: fledge writes only in its cache and in deps/, never through a link, and `remove` deletes only folders that
-  the lock names. Files are made under another name and moved, so an interrupted or second command leaves no half.
+  the lock names. Files are made under another name and moved, and flushed to
+  the disk before, so an interrupted or second command, or a power cut, leaves no half; what is left over goes away by itself.
 - git gets its repository by name, no prompts, hooks or templates; your own git settings apply (ssh, proxy, credentials). curl gets no redirect to another protocol. A
   registry token goes only to the host of the index, over https or to this machine, and follows no redirect.
 - `publish` takes only files that git tracks, so an ignored `.env` stays at home.

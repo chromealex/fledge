@@ -610,6 +610,8 @@ fn git_cmd() -> R<Command> {
     for p in ["https", "http", "ssh", "file"] {
         c.arg("-c").arg(format!("protocol.{p}.allow=always"));
     }
+    // nothing goes on in the background when git has ended: see `hold`
+    c.args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"]);
     c.env("GIT_TERMINAL_PROMPT", "0").env("GIT_ASKPASS", "true").env("SSH_ASKPASS", "true").env("GIT_NO_REPLACE_OBJECTS", "1").stdin(Stdio::null());
     Ok(c)
 }
@@ -666,23 +668,125 @@ fn gits(m: &Path, args: &[&str]) -> R<String> {
     Ok(String::from_utf8_lossy(&git(m, args)?).trim().to_string())
 }
 
+/// Waits until no other fledge works at what the lock file `name` in the folder `dir` of the store stands for. The system
+/// gives the lock back when the file is closed, also when the process is killed. `None`: this disk has no such locks.
+fn hold(dir: &Path, name: &str) -> R<Option<std::fs::File>> {
+    let f = open_lock(dir, name)?;
+    if !end_together() {
+        return Ok(None);
+    }
+    for _ in 0..6000 {
+        match f.try_lock() {
+            Ok(()) => return Ok(Some(f)),
+            Err(std::fs::TryLockError::WouldBlock) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(_) => return Ok(None),
+        }
+    }
+    Err(format!("another fledge has worked at {} for 10 minutes; try again when it has ended", dir.display()))
+}
+
+/// Windows gives a lock back when this process ends, though the git that it started may still run. So all that this
+/// process starts from now on ends with it: the system ends what is in a job when its last handle is closed, and only this
+/// process has one. Elsewhere that git holds the lock itself (`held`). `false`: it cannot be done, so nothing is cleared.
+fn end_together() -> bool {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        #[repr(C)]
+        struct Limits {
+            times: [i64; 2],
+            flags: u32,
+            sizes: [usize; 2],
+            active: u32,
+            affinity: usize,
+            classes: [u32; 2],
+            io: [u64; 6],
+            memory: [usize; 4],
+        }
+        extern "system" {
+            fn CreateJobObjectW(sec: *const c_void, name: *const u16) -> *mut c_void;
+            fn SetInformationJobObject(job: *mut c_void, class: i32, info: *const c_void, n: u32) -> i32;
+            fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
+            fn GetCurrentProcess() -> *mut c_void;
+        }
+        static DONE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *DONE.get_or_init(|| unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null()); // stays open as long as this process lives
+            let mut l: Limits = std::mem::zeroed();
+            l.flags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            !job.is_null()
+                && SetInformationJobObject(job, 9, &l as *const _ as *const c_void, std::mem::size_of::<Limits>() as u32) != 0
+                && AssignProcessToJobObject(job, GetCurrentProcess()) != 0
+        })
+    }
+    #[cfg(not(windows))]
+    true
+}
+
+fn open_lock(dir: &Path, name: &str) -> R<std::fs::File> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
+    let p = dir.join(name);
+    if std::fs::symlink_metadata(&p).is_ok_and(|m| !m.is_file()) {
+        return Err(refused(format!("{} is not a file", p.display())));
+    }
+    std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&p).map_err(|e| format!("cannot open {}: {e}", p.display()))
+}
+
+/// Takes away what killed processes left in `dir`: entries whose name `is` one of theirs. Only while no other fledge can
+/// be at them, which the caller knows from a lock; and only after an hour, for versions of fledge that took no lock.
+fn sweep(dir: &Path, is: impl Fn(&str) -> bool) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = std::fs::symlink_metadata(e.path()).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|d| d.as_secs() > 3600));
+        if old && e.file_name().to_str().is_some_and(&is) {
+            let _ = std::fs::remove_file(e.path()).or_else(|_| std::fs::remove_dir_all(e.path())); // of a link only the link
+        }
+    }
+}
+
+/// Lock files of a git that was killed: git would wait for them for ever. Only under the lock of the mirror, which the
+/// git that fledge starts holds too, so it counts until that git has ended, even when its fledge is gone.
+fn drop_git_locks(m: &Path) {
+    let mut todo = vec![m.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let Ok(t) = e.file_type() else { continue };
+            if t.is_dir() && d != m.join("objects") {
+                todo.push(e.path());
+            } else if t.is_file() && e.file_name().to_string_lossy().ends_with(".lock") {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+}
+
 /// Bring a mirror up to date. This overwrites and removes branches, so it is only for a bare repository that is a
 /// real folder of the cache. Another fledge may be at it: then try again for a while.
-fn git_fetch(m: &Path, url: &str) -> R<()> {
+fn git_fetch(m: &Path, url: &str, lock: &Option<std::fs::File>) -> R<()> {
     let real = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|x| x.file_type().is_dir());
     if m.parent() != Some(home().join("git").as_path()) || !real(m) || gits(m, &["rev-parse", "--is-bare-repository"])? != "true" {
         return Err(refused(format!("{} is not a mirror of the cache; remove it and fetch again", m.display())));
     }
     let mut n = 0;
     loop {
-        match git(m, &["fetch", "--quiet", "--prune", "--force", "--tags", "--no-recurse-submodules", "--", url, "+refs/heads/*:refs/heads/*"]) {
+        match git_run(held(mirror_cmd(m)?, lock)?, &["fetch", "--quiet", "--prune", "--force", "--tags", "--no-recurse-submodules", "--", url, "+refs/heads/*:refs/heads/*"]) {
             Err(e) if n < 50 && (e.contains("cannot lock ref") || e.contains(".lock") || e.contains("File exists")) => {
                 n += 1;
                 std::thread::sleep(std::time::Duration::from_millis(100));
+                if lock.is_some() {
+                    drop_git_locks(m); // of a git that was just ending
+                }
             }
             r => return r.map(|_| ()),
         }
     }
+}
+
+/// The command holds `lock` as its input, which is empty.
+fn held(mut c: Command, lock: &Option<std::fs::File>) -> R<Command> {
+    if let Some(f) = lock {
+        c.stdin(f.try_clone().map_err(|e| e.to_string())?);
+    }
+    Ok(c)
 }
 
 /// Where an address leads: to files of this machine, or to a host.
@@ -851,20 +955,29 @@ impl Ctx {
         if self.fetched.contains(url) {
             return Ok(dir);
         }
-        if dir.join("HEAD").is_file() {
-            if !self.offline {
-                git_fetch(&dir, url)?;
-            }
-        } else {
-            if self.offline {
+        if self.offline {
+            if !dir.join("HEAD").is_file() {
                 return Err(format!("{url} is not in the cache and fledge is offline"));
             }
-            std::fs::create_dir_all(dir.parent().unwrap()).map_err(|e| e.to_string())?;
+            return Ok(dir);
+        }
+        let all = home().join("git");
+        let lock = hold(&all, &format!(".{}.lock", short(url)))?;
+        if lock.is_some() {
+            let half = format!("{}.tmp", short(url));
+            sweep(&all, |n| n.starts_with(&half));
+        }
+        if dir.join("HEAD").is_file() {
+            if lock.is_some() && std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+                drop_git_locks(&dir);
+            }
+            git_fetch(&dir, url, &lock)?;
+        } else {
             let tmp = dir.with_extension(format!("tmp{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&tmp);
             let t = tmp.to_string_lossy().into_owned();
-            git_run(git_cmd()?, &["clone", "--quiet", "--bare", "--no-local", "--no-tags", "--template=", "--no-recurse-submodules", "--", url, &t])?;
-            git_fetch(&tmp, url)?;
+            git_run(held(git_cmd()?, &lock)?, &["clone", "--quiet", "--bare", "--no-local", "--no-tags", "--template=", "--no-recurse-submodules", "--", url, &t])?;
+            git_fetch(&tmp, url, &lock)?;
             std::fs::rename(&tmp, &dir).or_else(|e| if dir.join("HEAD").is_file() { Ok(()) } else { Err(e.to_string()) })?;
         }
         self.fetched.insert(url.to_string());
@@ -1640,16 +1753,17 @@ fn cache_dir(hash: &str) -> PathBuf {
 /// `write_files` for a folder that belongs to the tool (the cache, `deps`): other files in it, checked against the
 /// lock or not, make room. The old folder is moved aside first and deleted only once the new one stands, so there
 /// is never a mix of both; when the new one cannot be written, the old one comes back.
-fn replace_files(dir: &Path, files: &[(String, Vec<u8>)]) -> R<()> {
+fn replace_files(dir: &Path, files: &[(String, Vec<u8>)], ok: Option<&str>) -> R<()> {
     check_tree_paths(files.iter().map(|x| x.0.as_str()))?;
     if std::fs::symlink_metadata(dir).is_err() || stored_files(dir).is_ok_and(|f| tree_hash(&f) == tree_hash(files)) {
-        return write_files(dir, files);
+        return write_files(dir, files, ok);
     }
+    let _lock = share_store(dir.parent().ok_or("package directory has no parent")?);
     let parent = dir.parent().ok_or("package directory has no parent")?;
     let name = dir.file_name().unwrap_or_default().to_string_lossy();
     let old = (0..).map(|n| parent.join(format!(".fledge-old-{name}-{}-{n}", std::process::id()))).find(|p| std::fs::symlink_metadata(p).is_err()).unwrap();
     std::fs::rename(dir, &old).map_err(|e| format!("cannot replace {}: {e}", dir.display()))?;
-    let done = write_files(dir, files);
+    let done = write_files(dir, files, ok);
     if done.is_err() && std::fs::symlink_metadata(dir).is_err() {
         let _ = std::fs::rename(&old, dir);
     }
@@ -1711,10 +1825,63 @@ fn read_dir_files(root: &Path, stored: bool) -> R<Vec<(String, Vec<u8>)>> {
     Ok(out)
 }
 
-fn write_files(dir: &Path, files: &[(String, Vec<u8>)]) -> R<()> {
+/// Held while this process has half-made folders in the store or in deps/. The first time it clears `parent` of those
+/// that killed processes left, if no other fledge holds it.
+fn share_store(parent: &Path) -> Option<std::fs::File> {
+    static SWEPT: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(vec![]);
+    let f = open_lock(&home().join("pkg"), ".lock").ok()?; // `vendor` works with a store that is only read
+    let mut swept = SWEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if !swept.iter().any(|p| p == parent) {
+        swept.push(parent.to_path_buf());
+        if f.try_lock().is_ok() {
+            sweep(parent, |n| n.starts_with(".fledge-stage-") || n.starts_with(".fledge-old-"));
+            let _ = f.unlock();
+        }
+    }
+    f.lock_shared().is_ok().then_some(f)
+}
+
+/// Hands the data of a file or folder to the disk. `full`: and has the disk write all it has got, which on macOS takes
+/// about 8 ms against 1, so it is done once, at the end.
+fn flush(f: &std::fs::File, full: bool) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        extern "C" {
+            fn fsync(fd: i32) -> i32;
+        }
+        if full && f.sync_all().is_ok() {
+            return Ok(());
+        }
+        if unsafe { fsync(f.as_raw_fd()) } == 0 {
+            return Ok(());
+        }
+        let e = std::io::Error::last_os_error();
+        // a disk that cannot do it for this kind of file, as some network disks for folders
+        if matches!(e.kind(), std::io::ErrorKind::InvalidInput | std::io::ErrorKind::Unsupported) { Ok(()) } else { Err(e) }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = full;
+        f.sync_data()
+    }
+}
+
+/// The same for a folder: which names are in it. Windows has no such call.
+fn flush_dir(d: &Path, full: bool) -> R<()> {
+    if cfg!(unix) {
+        std::fs::File::open(d).and_then(|f| flush(&f, full)).map_err(|e| format!("cannot write {} to the disk: {e}", d.display()))?;
+    }
+    Ok(())
+}
+
+/// Makes the folder `dir` with these files: under another name, flushed to the disk, then moved, so that under its own
+/// name it is there whole or not at all, also after a power cut. `ok`: the text of the mark of the cache, .fledge-ok.
+fn write_files(dir: &Path, files: &[(String, Vec<u8>)], ok: Option<&str>) -> R<()> {
     check_tree_paths(files.iter().map(|x| x.0.as_str()))?;
     let parent = dir.parent().ok_or("package directory has no parent")?;
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let _lock = share_store(parent);
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let tmp = loop {
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1726,19 +1893,35 @@ fn write_files(dir: &Path, files: &[(String, Vec<u8>)]) -> R<()> {
         }
     };
     let result = (|| -> R<()> {
-        for (p, d) in files {
+        let mut folders = std::collections::BTreeSet::new();
+        let mark = ok.map(|t| (".fledge-ok", t.as_bytes()));
+        for (p, d) in files.iter().map(|(p, d)| (p.as_str(), d.as_slice())).chain(mark) {
             let f = tmp.join(p);
-            std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
+            let up = f.parent().unwrap();
+            if up != tmp && folders.insert(up.to_path_buf()) {
+                std::fs::create_dir_all(up).map_err(|e| e.to_string())?;
+                folders.extend(up.ancestors().take_while(|a| *a != tmp).map(|a| a.to_path_buf()));
+            }
             let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&f).map_err(|e| e.to_string())?;
-            out.write_all(d).map_err(|e| e.to_string())?;
+            out.write_all(d).and_then(|_| flush(&out, false)).map_err(|e| format!("cannot write {}: {e}", f.display()))?;
         }
+        for d in &folders {
+            flush_dir(d, false)?;
+        }
+        flush_dir(&tmp, true)?;
         // Never delete an existing destination before publishing. Identical
         // concurrent writers can reuse the winner; conflicting trees fail closed.
         match std::fs::rename(&tmp, dir) {
-            Ok(()) => Ok(()),
+            Ok(()) => flush_dir(parent, false),
             Err(e) => {
                 if stored_files(dir).is_ok_and(|existing| tree_hash(&existing) == tree_hash(files)) {
-                    Ok(())
+                    // whole, but perhaps of one that was stopped before it set the mark
+                    match ok {
+                        Some(t) if std::fs::read(dir.join(".fledge-ok")).ok().as_deref() != Some(t.as_bytes()) => {
+                            std::fs::rename(tmp.join(".fledge-ok"), dir.join(".fledge-ok")).map_err(|e| e.to_string())
+                        }
+                        _ => Ok(()),
+                    }
                 } else {
                     Err(format!("cannot publish {}: {e}; remove the conflicting directory explicitly", dir.display()))
                 }
@@ -1809,8 +1992,7 @@ impl Ctx {
             return Err(differs(format!("hash mismatch for {} {}: the source has {h}, expected {}; the source changed or was tampered with", p.name, p.version.map(|v| v.to_string()).unwrap_or_default(), p.hash)));
         }
         let dir = cache_dir(&p.hash);
-        replace_files(&dir, &files)?;
-        std::fs::write(dir.join(".fledge-ok"), &p.hash).map_err(|e| e.to_string())?;
+        replace_files(&dir, &files, Some(&p.hash))?;
         Ok((dir, true))
     }
 }
@@ -2305,7 +2487,7 @@ fn vendor(ctx: &mut Ctx) -> R<()> {
         if tree_hash(&files) != pk.hash {
             return Err(format!("{}: the cache has other files than fledge.lock says; remove {} and fetch again", pk.name, src.display()));
         }
-        replace_files(&vendored(&p.root, &pk.id)?, &files)?;
+        replace_files(&vendored(&p.root, &pk.id)?, &files, None)?;
     }
     ok(&[("vendored", strs(&lock.pkgs.iter().map(|x| format!("deps/{}", x.id)).collect::<Vec<_>>()))]);
     Ok(())
@@ -2554,9 +2736,9 @@ mod rev2_package_safety_tests {
         let dir = root.join("pkg");
         let first = vec![("a".to_string(), vec![1])];
         let second = vec![("a".to_string(), vec![2])];
-        write_files(&dir, &first).unwrap();
-        write_files(&dir, &first).unwrap();
-        assert!(write_files(&dir, &second).is_err());
+        write_files(&dir, &first, None).unwrap();
+        write_files(&dir, &first, None).unwrap();
+        assert!(write_files(&dir, &second, None).is_err());
         assert_eq!(dir_files(&dir).unwrap(), first);
         std::fs::remove_dir_all(root).unwrap();
     }

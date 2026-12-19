@@ -22,6 +22,7 @@ printf '[user]\n\temail = t@t\n\tname = t\n[core]\n\tautocrlf = false\n[init]\n\
 bad=0
 # a folder link: a junction on Windows, which needs no rights; unlink takes only the link away
 folder_link() { if [ -n "$win" ]; then cmd /d /c mklink /J "$(cygpath -w "$2")" "$(cygpath -w "$1")" > /dev/null || fail "mklink $2"; else ln -s "$1" "$2"; fi; }
+file_link() { if [ -n "$win" ]; then cmd /d /c mklink "$(cygpath -w "$2")" "$(cygpath -w "$1")" > /dev/null 2>&1; else ln -s "$1" "$2"; fi; }
 unlink_folder() { if [ -n "$win" ]; then cmd /d /c rmdir "$(cygpath -w "$1")"; else rm "$1"; fi; }
 fail() { echo "FAIL $*"; bad=1; }
 ok() { local n=$1; shift; out=$("$@" 2> "$dir/err") || { fail "$n: $out $(cat "$dir/err")"; return 1; }; case $out in *'"ok":true'*) ;; *) fail "$n: $out" ;; esac; }
@@ -169,13 +170,14 @@ spoil() {
         removed) rm "$c/fledge.toml" ;;
         in-deps) mkdir "$c/deps"; echo x > "$c/deps/x.c" ;;
         in-git) mkdir "$c/.git"; echo x > "$c/.git/x.c" ;;
-        link) cp "$c/lib.fdg" "$dir/l.fdg"; rm "$c/lib.fdg"; ln -s "$dir/l.fdg" "$c/lib.fdg" ;;
+        link) cp "$c/lib.fdg" "$dir/l.fdg"; rm "$c/lib.fdg"; file_link "$dir/l.fdg" "$c/lib.fdg" ;;
         folder-link) folder_link "$dir/victim" "$c/more" ;;
         fifo) mkfifo "$c/pipe" ;;
     esac
 }
 kinds="changed added removed in-deps in-git folder-link"
-if [ -z "$win" ]; then kinds="$kinds link fifo"; else echo "SKIP links to files and named pipes in the cache: Windows makes them only for administrators, or not in a folder"; fi
+file_link "$dir/gitconfig" "$dir/a-link" && kinds="$kinds link" || echo "SKIP links to files in the cache: this user may not make them"
+[ -z "$win" ] && kinds="$kinds fifo" || echo "SKIP named pipes in the cache: Windows has them only under \\\\.\\pipe, never in a folder"
 for k in $kinds; do
     spoil $k; out=$("$fledge" run main.fdg 2>&1); case $out in *FDG0005*"integrity"*) ;; *) fail "run with a cache that was $k: $out" ;; esac
     ok "fetch repairs a cache that was $k" "$fledge" fetch; [ "$("$fledge" run main.fdg 2>&1)" = 1 ] || fail "run after the repair of $k: $("$fledge" run main.fdg)"
