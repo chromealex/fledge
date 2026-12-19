@@ -11,6 +11,8 @@
 #endif
 #ifdef _WIN32
 #include <windows.h>
+#undef far // names that windows.h takes away
+#undef near
 #else
 #include <sys/mman.h>
 #include <unistd.h>
