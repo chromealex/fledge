@@ -1086,6 +1086,10 @@ TN_VAR __thread tn_arena_state tn_ar;
 #if defined(TN_ONE_THREAD) && defined(__APPLE__) && defined(__aarch64__)
 // One register for all its fields. Else clang writes cur at [page + offset] and reads it at [address], and Apple
 // cores hand a stored value to a load at once only when both name the same register (trees 9% slower).
+// bench/trees still takes 3 to 4% more cycles than with threads' state (99 to 101 against 96 to 97 million, the same C
+// compiled both ways), with fewer instructions; the reason is not known. Tried without gain: other alignment of the
+// functions and of tn_ar, a fixed register, a load of the address. A call that returns the address repairs trees and
+// makes words 12% slower. Kept because bench/pipeline takes a quarter fewer cycles (215 against 284) and text 4% fewer.
 __attribute__((always_inline, const)) static inline tn_arena_state *tn_ar_at(void) { tn_arena_state *p = &tn_ar; __asm__("" : "+r"(p)); return p; }
 #define tn_ar (*tn_ar_at())
 #endif
