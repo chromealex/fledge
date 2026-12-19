@@ -42,6 +42,8 @@ pub struct File {
     /// `allow` lines at its top: the list after `allow`, and where that list is
     allow: Vec<(String, Span)>,
 }
+/// The name of `main` of a file that is not the main file.
+pub const OTHER_MAIN: &str = "other main";
 /// The function that `objc.sel("literal")` calls: a name no program can write.
 pub const SEL_LITERAL: &str = "objc sel literal";
 
@@ -735,6 +737,9 @@ impl Files {
             return Err(errs);
         }
         self.other_mains(&mut prog);
+        let home = |(i, f): (usize, &File)| if i == 0 { "".into() } else if f.std { format!("std:{}", f.path).into() } else { f.path.as_str().into() };
+        let paths: Vec<std::sync::Arc<str>> = self.all.iter().enumerate().map(home).collect();
+        prog.homes = prog.funcs.iter().map(|f| paths[self.at(f.sp.s)].clone()).collect();
         Ok(prog)
     }
     /// `main` of a file other than the main file is an ordinary function. After conc::lower, which makes every
@@ -742,7 +747,7 @@ impl Files {
     fn other_mains(&self, prog: &mut Prog) {
         for f in &mut prog.funcs {
             if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
-                f.name = "other main".into();
+                f.name = OTHER_MAIN.into();
             }
         }
     }
@@ -926,7 +931,7 @@ impl Files {
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls } = p;
+            let Prog { consts, funcs, structs, enums, links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls, homes: _ } = p;
             prog.globals.extend(globals);
             prog.contracts.extend(contracts);
             prog.ifaces.extend(ifaces);

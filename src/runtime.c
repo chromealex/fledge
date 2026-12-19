@@ -703,7 +703,7 @@ static void tn_bytes_init(void);
 typedef struct { char *start; uint32_t n, first; } tn_fn;
 TN_VAR const char *tn_traps;
 TN void tn_set_traps(const char *t) { tn_traps = t; }
-// `fledge run --hot` (src/hot.rs): the tables of the code that each reload made
+// `fledge run --hot` (src/hot.rs, room()): the tables of the code that each reload made
 #define TN_MORE_TRAPS 256
 static const char *tn_more_traps[TN_MORE_TRAPS];
 static int tn_n_more_traps;

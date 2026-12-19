@@ -15,6 +15,7 @@ does, and writes one JSON line to standard error:
 |---|---|
 | `{"hot":"reloaded","changed":["step"],"added":["more"],"removed":[],"ms":0.8}` | the new code is in place |
 | `{"hot":"rejected","file":..,"errors":[..]}` | the change has errors (as `check` gives them); the old code runs on |
+| `{"hot":"full","reason":{..}}` | no room for more changes in this run (below); it goes on with the code it has until you start it again |
 | `{"hot":"restart","reason":{"what":"struct","name":"S","why":".."}}` | the change cannot be made while it runs; the program stops with exit code 75 and `watch` starts it again |
 
 `fledge watch --hot` starts the program again only for a restart, or when a file changes after the program ended.
@@ -40,7 +41,12 @@ may keep calling the code they were made with.
   parameter, storing a new text into a field of one). Running loops free the memory of each round by
   what they knew of the functions they call (spec/memory.md). With machine code, any change of what the compiler
   knows of a function restarts too: whether it changes data, makes memory or may fail.
-- More than 4096 new functions in one run, or (machine code) more than 256 reloads.
+
+## Room
+
+A run takes up to 4096 new functions and (machine code) 256 reloads. Places are not given back: also an inline function
+used as a value, or a `parallel` or `spawn` body, takes a new one when its code changes. When the room is used up, the
+program goes on with the code it has, and every change that does not fit logs `"hot":"full"`: stop it and start it again.
 
 ## Embedding
 
@@ -48,8 +54,8 @@ may keep calling the code they were made with.
 (spec/embedding.md): 0 when the new code is in place, 1 with the errors when `source` has some, 2 when a new
 program is needed, with `{"ok":false,"restart":{..}}` in `error`. On 1 and 2 the program stays as it was.
 It may be called while a call runs, also from a host function; that call takes the new code at its next call of
-each function. Up to 1024 new functions. The new code keeps the limits, host functions and capabilities that
-the program was compiled with: a `use` of a file or `link` without them is an error (1).
+each function. Up to 1024 new functions, counted as above, then 2. The new code keeps the limits, host functions
+and capabilities that the program was compiled with: a `use` of a file or `link` without them is an error (1).
 
 ## Cost
 

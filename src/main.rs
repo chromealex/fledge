@@ -851,7 +851,7 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, ho
     let t = Instant::now();
     // lives as long as the process: code of other threads may still call through it
     let table: &'static [AtomicPtr<u8>] = match hot {
-        Some(_) => Box::leak((0..prog.funcs.len() + fledge::hot::ROOM).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect()),
+        Some(_) => Box::leak((0..prog.funcs.len() + fledge::hot::room().0).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect()),
         None => &[],
     };
     let fill = |m: &JITModule, c: &clif::Compiled, which: &mut dyn Iterator<Item = usize>| {
@@ -880,14 +880,8 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, ho
             s.spawn(move || {
                 fledge::hot::watch(file, cur, table.len(), true, stopped, &mut |plan| {
                     let (m, c) = jit(&plan.prog, false, Some(table.as_ptr() as usize));
-                    // no room for its traps: errors of the new code would have no line
-                    if unsafe { tn_add_traps(m.get_finalized_data(c.traps).0) } == 0 {
-                        eprintln!("{{\"hot\":\"restart\",\"reason\":{{\"what\":\"fn\",\"name\":\"\",\"why\":\"too many reloads\"}}}}");
-                        unsafe {
-                            tn_flush();
-                            libc_exit(fledge::hot::RESTART)
-                        }
-                    }
+                    // without room for its traps errors of the new code would have no line; hot::watch counts the reloads
+                    assert!(unsafe { tn_add_traps(m.get_finalized_data(c.traps).0) } != 0);
                     fill(&m, &c, &mut plan.install.iter().copied());
                     std::mem::forget(m); // frames and function values may still use the old code
                 })
