@@ -70,7 +70,9 @@ edition = "2028"
 
 ## Binary interface of `@export` libraries
 
-The C interface of `@export` libraries (`fledge build --lib`) and libfledge (include/fledge.h) is experimental in 1.0.
+The C interface of `@export` libraries (`fledge build --lib`, with its generated headers) is experimental in 1.0. The
+plan is to make it stable in 1.1; until that release says so, the rules here hold. libfledge (include/fledge.h) is
+experimental too.
 
 - Promised: a library and the header made by the same build work together, and two Fledge libraries
   link into one program (only exported names are global).
