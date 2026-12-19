@@ -53,31 +53,24 @@
 <circle cx="164.1" cy="217.0" r="2.5" fill="#9c7b6b"/>
 <circle cx="294.4" cy="159.3" r="2.5" fill="#9c7b6b"/>
 <circle cx="490.0" cy="46.7" r="2.5" fill="#9c7b6b"/>
-<polyline points="50.0,315.5 98.9,315.5 164.1,315.5 294.4,315.5 490.0,315.5" fill="none" stroke="#6aa6c0" stroke-width="1.6"/>
-<circle cx="50.0" cy="315.5" r="2.5" fill="#6aa6c0"/>
-<circle cx="98.9" cy="315.5" r="2.5" fill="#6aa6c0"/>
-<circle cx="164.1" cy="315.5" r="2.5" fill="#6aa6c0"/>
-<circle cx="294.4" cy="315.5" r="2.5" fill="#6aa6c0"/>
-<circle cx="490.0" cy="315.5" r="2.5" fill="#6aa6c0"/>
-<polyline points="50.0,315.5 98.9,272.8 164.1,219.5 294.4,138.5 490.0,103.3" fill="none" stroke="#b5838d" stroke-width="1.6"/>
+<polyline points="50.0,315.5 98.9,272.8 164.1,219.5 294.4,138.5 490.0,103.3" fill="none" stroke="#8e9aaf" stroke-width="1.6"/>
+<circle cx="50.0" cy="315.5" r="2.5" fill="#8e9aaf"/>
+<circle cx="98.9" cy="272.8" r="2.5" fill="#8e9aaf"/>
+<circle cx="164.1" cy="219.5" r="2.5" fill="#8e9aaf"/>
+<circle cx="294.4" cy="138.5" r="2.5" fill="#8e9aaf"/>
+<circle cx="490.0" cy="103.3" r="2.5" fill="#8e9aaf"/>
+<polyline points="50.0,315.5 98.9,272.1 164.1,215.4 294.4,106.3 490.0,40.0" fill="none" stroke="#b5838d" stroke-width="1.6"/>
 <circle cx="50.0" cy="315.5" r="2.5" fill="#b5838d"/>
-<circle cx="98.9" cy="272.8" r="2.5" fill="#b5838d"/>
-<circle cx="164.1" cy="219.5" r="2.5" fill="#b5838d"/>
-<circle cx="294.4" cy="138.5" r="2.5" fill="#b5838d"/>
-<circle cx="490.0" cy="103.3" r="2.5" fill="#b5838d"/>
-<polyline points="50.0,315.5 98.9,272.1 164.1,215.4 294.4,106.3 490.0,40.0" fill="none" stroke="#6d9886" stroke-width="1.6"/>
-<circle cx="50.0" cy="315.5" r="2.5" fill="#6d9886"/>
-<circle cx="98.9" cy="272.1" r="2.5" fill="#6d9886"/>
-<circle cx="164.1" cy="215.4" r="2.5" fill="#6d9886"/>
-<circle cx="294.4" cy="106.3" r="2.5" fill="#6d9886"/>
-<circle cx="490.0" cy="40.0" r="2.5" fill="#6d9886"/>
-<text x="498" y="44.0" fill="#6d9886" style="fill:#6d9886">C# 19.9x</text>
+<circle cx="98.9" cy="272.1" r="2.5" fill="#b5838d"/>
+<circle cx="164.1" cy="215.4" r="2.5" fill="#b5838d"/>
+<circle cx="294.4" cy="106.3" r="2.5" fill="#b5838d"/>
+<circle cx="490.0" cy="40.0" r="2.5" fill="#b5838d"/>
+<text x="498" y="44.0" fill="#b5838d" style="fill:#b5838d">C# 19.9x</text>
 <text x="498" y="57.0" fill="#9c7b6b" style="fill:#9c7b6b">Rust 19.5x</text>
 <text x="498" y="70.0" fill="#ffc078" style="fill:#ffc078">Fledge fast 19.2x</text>
 <text x="498" y="83.0" fill="#f76707" style="fill:#f76707">Fledge release 19.0x</text>
-<text x="498" y="107.3" fill="#b5838d" style="fill:#b5838d">Java 15.6x</text>
+<text x="498" y="107.3" fill="#8e9aaf" style="fill:#8e9aaf">Java 15.6x</text>
 <text x="498" y="165.3" fill="#6c86c4" style="fill:#6c86c4">C 11.6x</text>
 <text x="498" y="180.0" fill="#5f9e8f" style="fill:#5f9e8f">C++ 10.6x</text>
-<text x="498" y="319.5" fill="#6aa6c0" style="fill:#6aa6c0">Go 1.0x</text>
 <text x="50" y="378" font-size="10">Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18, load 12-14, best of 3</text>
 </svg>

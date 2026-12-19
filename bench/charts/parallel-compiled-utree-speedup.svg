@@ -79,18 +79,12 @@
 <circle cx="164.1" cy="195.7" r="2.5" fill="#a68a64"/>
 <circle cx="294.4" cy="129.9" r="2.5" fill="#a68a64"/>
 <circle cx="490.0" cy="107.8" r="2.5" fill="#a68a64"/>
-<polyline points="50.0,315.6 98.9,315.7 164.1,315.7 294.4,315.5 490.0,315.4" fill="none" stroke="#7b8cde" stroke-width="1.6"/>
+<polyline points="50.0,315.6 98.9,293.6 164.1,276.7 294.4,240.9 490.0,172.9" fill="none" stroke="#7b8cde" stroke-width="1.6"/>
 <circle cx="50.0" cy="315.6" r="2.5" fill="#7b8cde"/>
-<circle cx="98.9" cy="315.7" r="2.5" fill="#7b8cde"/>
-<circle cx="164.1" cy="315.7" r="2.5" fill="#7b8cde"/>
-<circle cx="294.4" cy="315.5" r="2.5" fill="#7b8cde"/>
-<circle cx="490.0" cy="315.4" r="2.5" fill="#7b8cde"/>
-<polyline points="50.0,315.6 98.9,293.6 164.1,276.7 294.4,240.9 490.0,172.9" fill="none" stroke="#8e9aaf" stroke-width="1.6"/>
-<circle cx="50.0" cy="315.6" r="2.5" fill="#8e9aaf"/>
-<circle cx="98.9" cy="293.6" r="2.5" fill="#8e9aaf"/>
-<circle cx="164.1" cy="276.7" r="2.5" fill="#8e9aaf"/>
-<circle cx="294.4" cy="240.9" r="2.5" fill="#8e9aaf"/>
-<circle cx="490.0" cy="172.9" r="2.5" fill="#8e9aaf"/>
+<circle cx="98.9" cy="293.6" r="2.5" fill="#7b8cde"/>
+<circle cx="164.1" cy="276.7" r="2.5" fill="#7b8cde"/>
+<circle cx="294.4" cy="240.9" r="2.5" fill="#7b8cde"/>
+<circle cx="490.0" cy="172.9" r="2.5" fill="#7b8cde"/>
 <text x="498" y="44.0" fill="#9c7b6b" style="fill:#9c7b6b">Rust 20.2x</text>
 <text x="498" y="57.0" fill="#5f9e8f" style="fill:#5f9e8f">C++ 20.2x</text>
 <text x="498" y="70.0" fill="#6aa6c0" style="fill:#6aa6c0">Go 19.4x</text>
@@ -98,9 +92,8 @@
 <text x="498" y="96.0" fill="#ffc078" style="fill:#ffc078">Fledge fast 17.9x</text>
 <text x="498" y="109.0" fill="#6c86c4" style="fill:#6c86c4">C 17.5x</text>
 <text x="498" y="122.0" fill="#a68a64" style="fill:#a68a64">C# 15.5x</text>
-<text x="498" y="176.9" fill="#8e9aaf" style="fill:#8e9aaf">Zig 10.9x</text>
+<text x="498" y="176.9" fill="#7b8cde" style="fill:#7b8cde">Zig 10.9x</text>
 <text x="498" y="189.9" fill="#6d9886" style="fill:#6d9886">Kotlin 10.6x</text>
 <text x="498" y="203.0" fill="#b5838d" style="fill:#b5838d">Java 9.1x</text>
-<text x="498" y="319.4" fill="#7b8cde" style="fill:#7b8cde">Swift 1.0x</text>
 <text x="50" y="378" font-size="10">Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18, load 16-24, best of 3</text>
 </svg>

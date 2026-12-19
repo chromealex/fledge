@@ -51,16 +51,9 @@
 <circle cx="164.1" cy="291.5" r="2.5" fill="#d1a3b5"/>
 <circle cx="294.4" cy="302.4" r="2.5" fill="#d1a3b5"/>
 <circle cx="490.0" cy="309.8" r="2.5" fill="#d1a3b5"/>
-<polyline points="50.0,307.1 98.9,307.0 164.1,307.0 294.4,307.0 490.0,306.9" fill="none" stroke="#c9b458" stroke-width="1.6"/>
-<circle cx="50.0" cy="307.1" r="2.5" fill="#c9b458"/>
-<circle cx="98.9" cy="307.0" r="2.5" fill="#c9b458"/>
-<circle cx="164.1" cy="307.0" r="2.5" fill="#c9b458"/>
-<circle cx="294.4" cy="307.0" r="2.5" fill="#c9b458"/>
-<circle cx="490.0" cy="306.9" r="2.5" fill="#c9b458"/>
 <text x="498" y="44.0" fill="#ffd8a8" style="fill:#ffd8a8">Fledge interp 12.7x</text>
 <text x="498" y="181.3" fill="#f76707" style="fill:#f76707">Fledge run 6.7x</text>
 <text x="498" y="310.7" fill="#7fa36b" style="fill:#7fa36b">Node.js 1.0x</text>
-<text x="498" y="323.7" fill="#c9b458" style="fill:#c9b458">Python 1.0x</text>
-<text x="498" y="336.7" fill="#d1a3b5" style="fill:#d1a3b5">Bun 0.9x</text>
+<text x="498" y="323.7" fill="#d1a3b5" style="fill:#d1a3b5">Bun 0.9x</text>
 <text x="50" y="378" font-size="10">Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18, load 14-16, best of 3</text>
 </svg>
