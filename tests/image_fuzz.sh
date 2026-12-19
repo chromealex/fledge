@@ -39,6 +39,8 @@ run() {
         "$1" -max_total_time="$2" -seed="$3" -max_len=6000 -rss_limit_mb=4096 -print_final_stats=1 -artifact_prefix="${IMAGE_CORPUS:-$dir}/crash-" ${IMAGE_CORPUS:+"$IMAGE_CORPUS"}
     else "$1" "$2" "$3"; fi
 }
+# stb asks for a size below 0 for some headers of PNG files; malloc refuses it and stb reports "out of memory"
+export ASAN_OPTIONS=allocator_may_return_null=1${ASAN_OPTIONS:+:$ASAN_OPTIONS}
 bad=0
 if [ -n "$IMAGE_PLANT" ]; then
     plant() {
