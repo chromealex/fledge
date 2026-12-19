@@ -1,0 +1,13 @@
+// pmap: n slots of floor(sqrt(i)) filled by a parallel for, then their sum.
+fn main() {
+	let a = args()
+	var n = 100_000_000
+	if len(a)>0 {
+		n = int(a[0])
+	}
+	let out = array(n, 0)
+	parallel for i in 0..n {
+		out[i] = int(sqrt(f64(i)))
+	}
+	print(sum(out))
+}

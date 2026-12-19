@@ -21,7 +21,7 @@ float3 softThreshold(float3 color) {
 
 // 1 / (1 + luma / 4), the luma of Rec. 709
 float3 karis(float3 group) {
-    return group / (1.0 + dot(group, float3(0.2126, 0.7152, 0.0722)) / 4.0);
+    return group * (1.0 / (1.0 + dot(group, float3(0.2126, 0.7152, 0.0722)) / 4.0));
 }
 
 float3 sample13Tap(float2 uv) {

@@ -32,6 +32,12 @@ if os.path.exists(os.path.join(root, "std", "lib", "jpeg.c")):
 if os.path.exists(os.path.join(root, "std", "lib", "png.c")):
     write("part_png.c", renamed(read("std", "lib", "png.c")))
     write("part_png_c.c", renamed(read("std", "lib", "png.c"), "shg_"))
+if os.path.exists(os.path.join(root, "std", "inflate.c")):
+    write("part_inflate.c", renamed(read("std", "inflate.c")))
+image = read("std", "image.c")
+m = re.search(r"^typedef struct \{[^}]*\} fdg_image_kernel;.*?^// Rows are scaled", image, re.S | re.M)
+if "fdg_image_resize_row" in image:  # only the scaling of a row: the rest needs the runtime
+    write("part_image.c", renamed(m.group(0)) + "\n")
 write("part_stb.h", read("vendor", "stb", "stb_image.h"))
 writer = read("vendor", "stb", "stb_image_write.h")
 if "fdg_png_subtract" in writer:  # a version with vector code of Fledge's in it

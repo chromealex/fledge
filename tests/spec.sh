@@ -20,6 +20,7 @@ while IFS=$'\t' read -r f want where; do
     # an example of spec/codes.md gives its code: compile codes and warnings from check, runtime codes when run
     case $want in
         FDG0009) out=$("$fledge" run "$f" 2>&1) ;; # check does not look for C code
+        FDG21*) out=$("$fledge" lint "$f" 2>&1) ;; # only lint gives these
         FDG0023) out=$("$fledge" shader "$f" --target wgsl 2>&1) ;; # the target decides, not check
         FDG0*|FDG2*) out=$("$fledge" check "$f" 2>&1) ;;
         *) if grep -q '^test ' "$f"; then out=$("$fledge" test "$f" 2>&1); else out=$(cd "$tmp" && "$fledge" run "$f" 2>&1); fi ;;
@@ -56,6 +57,8 @@ for p in spec/*.md spec/modules/*.md; do
     [ "$n" = README ] && continue
     "$fledge" spec "$n" | cmp -s - "$p" || fail "fledge spec $n does not print $p"
 done
+cmp -s COMPATIBILITY.md spec/compatibility.md || fail "COMPATIBILITY.md differs from spec/compatibility.md (keep them the same)"
+grep -q "fledge spec compatibility" README.md || fail "README.md does not point to fledge spec compatibility"
 out=$("$fledge" spec nosuch); [ $? = 2 ] && echo "$out" | grep -q 'stability' || fail "spec nosuch: $out"
 
 # 4. every topic page and module page has a stability mark in spec/stability.md

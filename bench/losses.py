@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lists every benchmark row where Fledge is not marked 🟢 (bench/marks.py), sorted by its gap to the best.
 
-Usage: bench/losses.py [FILE.md ...] > bench/LOSSES.md   (default: README.md, bench/*/README.md, bench/shaders/*/README.md)
+Usage: bench/losses.py [FILE.md ...] > bench/LOSSES.md   (default: bench/README.md, bench/*/README.md, bench/shaders/*/README.md)
 Compiled tables: the Fledge column is `fledge --release` (or `Fledge release`, or `Fledge`/`fledge` when it is the
 only one). Tables with interpreters (a `fledge interp` column): the best of the Fledge columns. Gap = Fledge / best
 (best / Fledge for tables marked `higher`). The load is read from the chart caption ("load N") or from the text
@@ -84,7 +84,7 @@ def scan(path):
         i += 1
     return out
 
-files = sys.argv[1:] or [os.path.join(ROOT, "README.md"), *sorted(glob.glob(os.path.join(HERE, "*", "README.md"))),
+files = sys.argv[1:] or [os.path.join(HERE, "README.md"), *sorted(glob.glob(os.path.join(HERE, "*", "README.md"))),
                          *sorted(glob.glob(os.path.join(HERE, "shaders", "*", "README.md")))]
 files = list(dict.fromkeys(os.path.realpath(f) for f in files))
 rows = sorted((r for f in files for r in scan(f)), key=lambda r: -r[0])
@@ -97,7 +97,7 @@ def kind(name, rname):
             return k
     return "time"
 print("# Losses: rows where Fledge is not the best\n")
-print("Made by `python3 bench/losses.py > bench/LOSSES.md` from the tables of README.md, bench/modules/README.md and")
+print("Made by `python3 bench/losses.py > bench/LOSSES.md` from the tables of bench/README.md, bench/modules/README.md and")
 print("bench/*/README.md. Fledge = `fledge --release` in compiled tables, the best Fledge mode (run, interp) in")
 print("interpreter and scripting tables. Gap = Fledge / best (best / Fledge where higher is better). Rows within the")
 print("tie tolerance of marks.py are 🟢 and not listed. Load = load average while the table was measured.\n")

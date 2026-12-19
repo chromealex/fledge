@@ -142,7 +142,7 @@ if dxc:
 if r.returncode == 77 and dxc:
     sys.exit(0)
 if r.returncode == 77:
-    print(f"{name}: {r.stdout.strip()}")
+    print(f"SKIP shaders {name} on Metal: {r.stdout.strip().removeprefix('SKIP: ')}")
     sys.exit(0)
 if r.returncode:
     sys.exit(f"{name}: metalrun: {r.stderr}")

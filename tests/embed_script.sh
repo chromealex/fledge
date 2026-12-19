@@ -42,6 +42,8 @@ nearest: 1
 first hp: 70'
         [ "$out" = "$want" ] || { echo "FAIL bind (jit $jit)"; diff <(echo "$want") <(echo "$out"); bad=1; }
     done
+else
+    echo "SKIP embed_script bindings from a C header: no clang or no python3"
 fi
 # machine code may start an http server, whose handler is a copy of the function value; threads stay refused
 cat > "$dir/serve.c" <<'C'

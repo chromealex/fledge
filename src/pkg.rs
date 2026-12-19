@@ -2398,7 +2398,10 @@ fn own_uses(ctx: &mut Ctx, p: &Project, name: &str, files: &[(String, Vec<u8>)])
         let path = p.root.join(f).to_string_lossy().into_owned();
         let mut src = crate::modules::Files::read(&path, HashMap::new())?;
         let errs = match src.front() {
-            Ok(prog) => crate::caps::undeclared_own(&src, &prog, name, &p.m.caps, cap_bits(&p.m.caps)),
+            Ok(prog) => match crate::caps::undeclared_own(&src, &prog, name, &p.m.caps, cap_bits(&p.m.caps)) {
+                e if e.is_empty() => src.certain(&prog),
+                e => e,
+            },
             Err(e) => e,
         };
         if let Some(e) = errs.first() {

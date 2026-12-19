@@ -490,27 +490,43 @@ fledge fix: no
 
 ## FDG0023 shader feature the target lacks
 
-`fledge shader` for a target without the feature: ray queries and mesh shaders in WGSL and GLSL ES, 64-bit integers there, f16 in a GLSL ES buffer. Use `--target msl`, `spirv` or `hlsl`, or a smaller type.
+WGSL and GLSL ES have no ray queries, mesh shaders or 64-bit integers, GLSL ES buffers no f16. Use `--target msl`, `spirv` or `hlsl`, or a smaller type.
 
 ```wrong
 @compute(64)
-fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
-	let x: long = 5
-	out[0] = float(x)
-}
-
-fn main() {
+fn k(out: [long]) {
+	out[0] = 5
 }
 ```
 
 ```right
 @compute(64)
-fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
-	let x = 5
-	out[0] = float(x)
+fn k(out: [int]) {
+	out[0] = 5
 }
+```
 
+fledge fix: no
+
+## FDG0024 a contract always fails
+
+A `requires`, `ensures` or `invariant` is false in every run of `main` (spec/contracts.md). Pass a value that it allows, or correct the clause.
+
+```wrong
+fn root(n: int) -> int requires n>=0 {
+	return n
+}
 fn main() {
+	print(root(-4))
+}
+```
+
+```right
+fn root(n: int) -> int requires n>=0 {
+	return n
+}
+fn main() {
+	print(root(4))
 }
 ```
 
@@ -585,9 +601,7 @@ fledge fix: no
 
 ## FDG0029 internal code
 
-`use` of a file in an `internal` folder from outside the module or package that holds the folder (spec/packages.md). Use what it offers, or move the code out of `internal`.
-
-Also for what a standard module keeps for itself: its undocumented C functions, and functions and fields with a C pointer (`ptr`). `fledge spec NAME` shows its functions.
+`use` of a file in an `internal` folder from outside its module or package (spec/packages.md), or of what a standard module keeps for itself: undocumented C functions, and functions and fields with a `ptr`. `fledge spec NAME` shows its functions.
 
 ```wrong
 use shapes/internal/round
@@ -598,12 +612,32 @@ fn main() {
 ```
 
 ```right
-fn half(x: f64) -> f64 {
-	return x/2.0
-}
-
 fn main() {
-	print(half(3.0))
+	print(3.0/2.0)
+}
+```
+
+fledge fix: no
+
+## FDG0030 index always out of range
+
+The index or slice is outside in every run that gets there. Correct it, or the check before it. `fledge test` leaves it to the run.
+
+```wrong
+fn third(f: [int]) -> int {
+	if len(f)!=3 {
+		return 0
+	}
+	return f[3]
+}
+```
+
+```right
+fn third(f: [int]) -> int {
+	if len(f)!=3 {
+		return 0
+	}
+	return f[2]
 }
 ```
 
@@ -614,17 +648,19 @@ fledge fix: no
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.
 
 ```wrong
+fn show(xs: [int], i: int) {
+	print(xs[i])
+}
 fn main() {
-	let xs = [1, 2]
-	print(xs[2])
+	show([1, 2], 2)
 }
 ```
 
 ```right
 fn main() {
 	let xs = [1, 2]
-	if 2<len(xs) {
-		print(xs[2])
+	for i in 0..len(xs) {
+		print(xs[i])
 	}
 }
 ```
@@ -724,7 +760,7 @@ fledge fix: no
 ```wrong
 fn main() {
 	let s = "abc"
-	print(s[2..1])
+	print(s[2..len(args())])
 }
 ```
 
@@ -1210,7 +1246,7 @@ fn f(n: int) -> int requires n>0 {
 	return n
 }
 fn main() {
-	print(f(0))
+	print(f(len(args())))
 }
 ```
 
@@ -1453,3 +1489,238 @@ fn main() {
 ```
 
 fledge fix: yes
+
+## FDG2006 last round past the end
+
+The last round goes past the end, as `a[i+1]` in `0..len(a)`. End it earlier. Not found: `while`, reads behind an `if`.
+
+```wrong
+fn f(a: [int]) {
+	for i in 0..len(a)+1 {
+		print(a[i])
+	}
+}
+```
+
+```right
+fn f(a: [int]) {
+	for i in 0..len(a) {
+		print(a[i])
+	}
+}
+```
+
+fledge fix: yes
+
+## FDG2101 unused variable
+
+Only from `fledge lint`. A variable is never read: often the wrong name was used below. Remove it, or write `let _ = f()` to say that the value does not matter. The fix keeps calls.
+
+```wrong
+fn main() {
+	let half = 4/2
+	let name = "tea"
+	print(half)
+}
+```
+
+```right
+fn main() {
+	let half = 4/2
+	print(half)
+}
+```
+
+fledge fix: yes
+
+## FDG2102 unused module
+
+Only from `fledge lint`. Nothing in the file uses this `use` line. Not reported when loading the module may do something.
+
+```wrong
+use time
+fn main() {
+	print(1)
+}
+```
+
+```right
+fn main() {
+	print(1)
+}
+```
+
+fledge fix: yes
+
+## FDG2103 a var that never changes
+
+Only from `fledge lint`. A number, bool or str declared with `var` is never assigned again. Use `let`, or assign it where you meant to.
+
+```wrong
+fn main() {
+	var n = 4
+	print(n)
+}
+```
+
+```right
+fn main() {
+	let n = 4
+	print(n)
+}
+```
+
+fledge fix: yes
+
+## FDG2104 result not used
+
+Only from `fledge lint`. The built-in returns a new value and changes nothing, and the statement drops that value.
+
+```wrong
+fn main() {
+	var s = " a "
+	s += "b "
+	trim(s)
+	print(s)
+}
+```
+
+```right
+fn main() {
+	var s = " a "
+	s += "b "
+	s = trim(s)
+	print(s)
+}
+```
+
+fledge fix: no
+
+## FDG2105 both sides the same
+
+Only from `fledge lint`. A value is compared with itself or assigned to itself: one side should be another name.
+
+```wrong
+fn main() {
+	let n = len(args())
+	let m = 2
+	if n==n {
+		print(m)
+	}
+}
+```
+
+```right
+fn main() {
+	let n = len(args())
+	let m = 2
+	if n==m {
+		print(m)
+	}
+}
+```
+
+fledge fix: no
+
+## FDG2106 condition always true or false
+
+Only from `fledge lint`. The values the two sides can have decide the comparison before it runs.
+
+```wrong
+fn main() {
+	let names = args()
+	if len(names)<0 {
+		print("none")
+	}
+}
+```
+
+```right
+fn main() {
+	let names = args()
+	if len(names)==0 {
+		print("none")
+	}
+}
+```
+
+fledge fix: no
+
+## FDG2107 condition tested twice
+
+Only from `fledge lint`. An `else if` repeats an earlier condition, so its branch never runs.
+
+```wrong
+fn main() {
+	let n = len(args())
+	if n==1 {
+		print("one")
+	} else if n==1 {
+		print("two")
+	}
+}
+```
+
+```right
+fn main() {
+	let n = len(args())
+	if n==1 {
+		print("one")
+	} else if n==2 {
+		print("two")
+	}
+}
+```
+
+fledge fix: no
+
+## FDG2108 loop without end
+
+Only from `fledge lint`. The condition uses only local variables that the loop never changes, and nothing leaves the loop. `while true` is fine.
+
+```wrong
+fn main() {
+	let n = len(args())
+	let i = 0
+	while i<n {
+		print(i)
+	}
+}
+```
+
+```right
+fn main() {
+	let n = len(args())
+	var i = 0
+	while i<n {
+		print(i)
+		i++
+	}
+}
+```
+
+fledge fix: no
+
+## FDG2109 function never called
+
+Only from `fledge lint`. No file of the program names this function. Only for a main file that has `fn main`.
+
+```wrong
+fn twice(n: int) -> int {
+	return n*2
+}
+fn main() {
+	print(4)
+}
+```
+
+```right
+fn twice(n: int) -> int {
+	return n*2
+}
+fn main() {
+	print(twice(2))
+}
+```
+
+fledge fix: no

@@ -109,6 +109,19 @@ fn describe(p: &mut Prog) {
     }
 }
 
+/// Parallel code, inline functions and copied structs look different after the passes of `prepare`: `certain` must see
+/// what `run` sees, else it misses what they change and refuses correct programs.
+pub fn lowers(p: &Prog) -> bool {
+    p.structs.iter().any(|s| s.by_value)
+        || crate::modules::parallel(p.funcs.iter().collect(), p.funcs.len() >= 1000, |f| {
+            let mut any = false;
+            each_stmt(&f.body, &mut |s| any |= matches!(s.k, SK::Conc(_)));
+            each_expr(&f.body, &mut |e| any |= matches!(e.k, EK::Closure(LAMBDA, _) | EK::Call(_, _, _, Callee::Builtin(B::Conc))));
+            any
+        })
+        .contains(&true)
+}
+
 pub fn lower(p: &mut Prog) {
     describe(p);
     // which functions have anything to lower, and whether there is a `spawn`; on all cores for a large program
@@ -219,7 +232,7 @@ fn let_(id: usize, e: Expr, mutable: bool) -> Stmt {
 }
 /// A value that holds no memory of a thread: copied as its bytes, and kept by a part as it is.
 fn bits(t: &Ty) -> bool {
-    !matches!(t, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Fn(..))
+    !matches!(t, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Fn(..) | Ty::Obj)
 }
 
 /// Bytes of `t` in compiled code, where value structs and enums are in place (spec/values.md; values::decide
@@ -299,6 +312,7 @@ impl<'a> Desc<'a> {
                 let all: Vec<String> = vs.iter().map(|(z, tys, off)| if tys.is_empty() { "0 0".into() } else { self.fields(*z, tys, off) }).collect();
                 format!("e {} {}", vs.len(), all.join(" "))
             }
+            Ty::Obj => "q".into(), // the same object, with a reference of the other thread
             Ty::Fn(..) if self.fns => "f".into(),
             Ty::Handle(..) | Ty::Ptr | Ty::Fn(..) => "h".into(),
             _ => format!("n {}", t.size()),

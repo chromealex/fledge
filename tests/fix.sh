@@ -349,9 +349,9 @@ wrong 'let v = half(2)?' FDG0006 'so it must return a T! or T?, not int'
 wrong 'return o' FDG0006 'the returned value must be int, found int?; it may be none'
 eval "$plain"
 
-# runtime errors are the same in all modes
+# runtime errors are the same in all modes; `any` hides a number, as an index that is always wrong does not compile
 panics() {
-    printf 'fn main() {\n    let e: [int] = []\n    let f: [f64] = []\n    let n = len(args()) + 2147483647\n    let m = -n - 1\n    let u: [u8] = [5]\n    let w = long(n) * 2\n    %s\n}\nfn spin(n: int) -> int {\n    var k = n\n    while k > 0 || n > 30000 {\n        k -= 1\n    }\n    return 0\n}\n' "$1" > r.fdg
+    printf 'fn main() {\n    let e: [int] = []\n    let f: [f64] = []\n    let n = len(args()) + 2147483647\n    let m = -n - 1\n    let u: [u8] = [5]\n    let w = long(n) * 2\n    %s\n}\nfn spin(n: int) -> int {\n    var k = n\n    while k > 0 || n > 30000 {\n        k -= 1\n    }\n    return 0\n}\nfn any(n: long) -> long {\n    return n\n}\n' "$1" > r.fdg
     local want="{\"ok\":false,\"runtime_error\":{\"code\":\"$2\",\"message\":\"$3\",\"at\":\"8\"}}"
     "$fledge" build r.fdg -o fast > /dev/null; "$fledge" build --release r.fdg -o release > /dev/null
     for c in "$fledge run r.fdg" "$fledge run --interpret r.fdg" ./fast ./release; do
@@ -374,7 +374,7 @@ panics 'push(u, n)' FDG1017 '2147483647 does not fit in u8'
 panics 'u[0] -= 6' FDG1017 '-1 does not fit in u8'
 panics 'u[0] *= 52' FDG1017 '260 does not fit in u8'
 panics 'u[n - n] = w' FDG1017 '4294967294 does not fit in u8'
-panics 'u[5] = n' FDG1017 '2147483647 does not fit in u8'
+panics 'u[any(5)] = n' FDG1017 '2147483647 does not fit in u8'
 panics 'let q: [i8] = [m + n + 129]' FDG1017 '128 does not fit in i8'
 panics 'let q: [i16] = array(3, m)' FDG1017 '-2147483648 does not fit in i16'
 panics 'let q: [u16] = map([1, -1], x => x)' FDG1017 '-1 does not fit in u16'
@@ -388,8 +388,8 @@ panics 'print(m / -1)' FDG1003 'division overflow: smallest int divided by -1'
 panics 'print(m % -1)' FDG1003 'division overflow: smallest int divided by -1'
 panics 'print(long(m) * 4294967296 / -1)' FDG1003 'division overflow: smallest int divided by -1'
 panics 'print(u64(5) / u64(n - n))' FDG1002 'division by zero'
-panics 'print([1, 2][w])' FDG1001 'index 4294967294 is out of range for length 2'
-panics 'print([1, 2][m])' FDG1001 'index -2147483648 is out of range for length 2'
+panics 'print([1, 2][any(w)])' FDG1001 'index 4294967294 is out of range for length 2'
+panics 'print([1, 2][any(m)])' FDG1001 'index -2147483648 is out of range for length 2'
 panics 'print({u64(0) - 1: 1}[u64(w)])' FDG1011 'key 4294967294 is not in the map'
 panics 'print({1: 1}[m])' FDG1011 'key -2147483648 is not in the map'
 panics 'print(int(str(w)))' FDG1015 '`4294967294` is out of range for int'
@@ -402,9 +402,9 @@ panics 'print(i128(n) / (n - n))' FDG1002 'division by zero'
 panics 'print(u128(n) % u128(n - n))' FDG1002 'division by zero'
 panics 'print((i128(1) << 127) / (n - n - 1))' FDG1003 'division overflow: smallest int divided by -1'
 panics 'print(long("x"))' FDG1015 '`x` is not a valid long'
-panics 'print(len(u[n - n + 2..]))' FDG1006 'slice start 2 is out of range for end 1'
-panics 'print(len(u[..n - n + 2]))' FDG1006 'slice end 2 is out of range for length 1'
-panics 'print("ab"[n - n + 1..n - n])' FDG1006 'slice start 1 is out of range for end 0'
+panics 'print(len(u[any(2)..]))' FDG1006 'slice start 2 is out of range for end 1'
+panics 'print(len(u[..any(2)]))' FDG1006 'slice end 2 is out of range for length 1'
+panics 'print("ab"[any(1)..n - n])' FDG1006 'slice start 1 is out of range for end 0'
 panics 'insert(u, n - n + 2, 1)' FDG1001 'index 2 is out of range for length 1'
 panics 'print(remove(e, n - n))' FDG1001 'index 0 is out of range for length 0'
 panics 'print(len(filter(range(0, 3000000), i => i * 1000 > 5)))' FDG1017 "$over"

@@ -28,8 +28,11 @@ want=$("$fledge" run f.fdg)
 "$fledge" build --release --emit-c f.c f.fdg -o f > /dev/null || fail "build f.fdg with --emit-c"
 fma=; grep -qw fma /proc/cpuinfo 2>/dev/null && fma=-mfma # x86-64: without it there is nothing to fuse
 for cc in cc gcc clang; do
-    command -v $cc > /dev/null || continue
-    $cc -O2 $fma -w f.c -o q -lm -pthread && [ "$(./q)" = "$want" ] || fail "$cc gives other last bits: $(./q), not $want"
+    command -v $cc > /dev/null || { echo "SKIP emit_c with $cc: no $cc"; continue; }
+    case "$($cc -dumpmachine)" in *msvc*) echo "SKIP $cc: the kept C needs MinGW on Windows"; continue ;; esac
+    rm -f q q.exe
+    $cc -O2 $fma -w f.c -o q -lm -pthread || { fail "$cc does not build the kept C"; continue; }
+    [ "$(./q)" = "$want" ] || fail "$cc gives other last bits: $(./q), not $want"
 done
 "$fledge" build --emit-c p.c p.fdg -o p | grep -q FDG0000 || fail "--emit-c without --release"
 "$fledge" build --release p.fdg --emit-c | grep -q "needs a file name" || fail "--emit-c without a file"

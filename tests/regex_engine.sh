@@ -5,6 +5,7 @@
 # clearing it and the fallback to the Pike VM are tested, with groups found only by the Pike VM (not the
 # backtracker), and with the sanitizers if possible.
 here=$(realpath "$(dirname "$0")")
+. "$here/lib/skip.sh"
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
@@ -15,7 +16,9 @@ cc $inc -O2 -w "$here/regex/engine.c" -o "$dir/engine" && "$dir/engine" "$here/r
 FLEDGE_NO_ASM=1 "$dir/engine" "$here/regex/cases.txt" || bad=1 # the prefilters without vector code
 cc $inc -O1 -w -DRX_BT_BITS=0 "$here/regex/engine.c" -o "$dir/pike" && "$dir/pike" "$here/regex/cases.txt" || bad=1 # groups by the Pike VM only
 cc $inc -O1 -w -DRX_DFA_MEM=12000 "$here/regex/engine.c" -o "$dir/small" && "$dir/small" "$here/regex/cases.txt" || bad=1
-if cc $inc -O1 -w -fsanitize=address,undefined "$here/regex/engine.c" -o "$dir/asan" 2>/dev/null; then
-    "$dir/asan" "$here/regex/cases.txt" > "$dir/log" 2>&1 || { cat "$dir/log" | tail -20; bad=1; }
+if cc_takes cc -fsanitize=address,undefined; then
+    cc $inc -O1 -w -fsanitize=address,undefined "$here/regex/engine.c" -o "$dir/asan" && "$dir/asan" "$here/regex/cases.txt" > "$dir/log" 2>&1 || { echo "FAIL regex_engine with sanitizers"; tail -20 "$dir/log"; bad=1; }
+else
+    echo "SKIP regex_engine sanitizers: cc has no ASan here"
 fi
 exit $bad

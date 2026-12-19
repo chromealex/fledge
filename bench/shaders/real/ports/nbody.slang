@@ -24,15 +24,14 @@ groupshared float4 sharedData[SHARED_DATA_SIZE];
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void nbody(uint3 gid: SV_DispatchThreadID, uint3 lid: SV_GroupThreadID) {
-    let index = int(gid.x);
-    let l = int(lid.x);
+    let index = gid.x;
     if (index >= p.particleCount) {
         return;
     }
     let position = particles[index].pos;
-    var acceleration = float3(0.0);
+    float3 acceleration = 0.0;
     for (int i = 0; i < p.particleCount; i += SHARED_DATA_SIZE) {
-        sharedData[l] = i + l < p.particleCount ? particles[i + l].pos : float4(0.0);
+        sharedData[lid.x] = i + lid.x < p.particleCount ? particles[i + lid.x].pos : float4(0.0);
         GroupMemoryBarrierWithGroupSync();
         for (int j = 0; j < GROUP; j++) {
             let other = sharedData[j];
@@ -41,12 +40,10 @@ void nbody(uint3 gid: SV_DispatchThreadID, uint3 lid: SV_GroupThreadID) {
         }
         GroupMemoryBarrierWithGroupSync();
     }
-    var vel = particles[index].vel;
-    vel.xyz += p.deltaT * acceleration;
+    particles[index].vel.xyz += p.deltaT * acceleration;
     // the position in the color gradient
-    vel.w += 0.1 * p.deltaT;
-    if (vel.w > 1.0) {
-        vel.w -= 1.0;
+    particles[index].vel.w += 0.1 * p.deltaT;
+    if (particles[index].vel.w > 1.0) {
+        particles[index].vel.w -= 1.0;
     }
-    particles[index].vel = vel;
 }

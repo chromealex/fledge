@@ -24,7 +24,7 @@ done
 node=$(command -v node)
 if [ -z "$node" ]; then echo "SKIP js: no node"; exit $bad; fi
 printf 'fn main() {\n\tprint("hi")\n}\n' >"$tmp/hi.fdg"
-if "$fledge" build --target wasm32-browser "$tmp/hi.fdg" -o "$tmp/hi.wasm" 2>&1 | grep -q "no wasi-sdk found"; then echo "SKIP js: no wasi-sdk"; exit $bad; fi
+if "$fledge" build --target wasm32-browser "$tmp/hi.fdg" -o "$tmp/hi.wasm" 2>&1 | grep -q "no wasi-sdk found" && [ -z "$WASI_SDK_PATH" ]; then echo "SKIP js: no wasi-sdk"; exit $bad; fi
 
 # interop in node
 mkdir "$tmp/i"
@@ -45,11 +45,9 @@ out=$("$fledge" build --target wasm32-wasi "$tmp/i/interop.fdg" -o "$tmp/i/x.was
 mkdir "$tmp/web"
 cp examples/web/*.fdg examples/web/index.html "$tmp/web/"
 "$fledge" shader "$tmp/web/tri_shader.fdg" --target wgsl -o "$tmp/web/tri.wgsl" >"$tmp/out" 2>&1 || fail "wgsl: $(head -c 600 "$tmp/out")"
-gles=1
 "$fledge" shader "$tmp/web/tri_shader.fdg" --target webgl2 --entry vs -o "$tmp/web/tri.vert" >"$tmp/out" 2>&1 &&
-	"$fledge" shader "$tmp/web/tri_shader.fdg" --target webgl2 --entry fs -o "$tmp/web/tri.frag" >>"$tmp/out" 2>&1 || gles=0
-progs="webgpu_triangle"
-[ $gles = 1 ] && progs="webgl_triangle $progs" || echo "SKIP webgl triangle: this fledge has no \`shader --target webgl2\` (claude/shaders-gles)"
+	"$fledge" shader "$tmp/web/tri_shader.fdg" --target webgl2 --entry fs -o "$tmp/web/tri.frag" >>"$tmp/out" 2>&1 || fail "webgl2: $(head -c 600 "$tmp/out")"
+progs="webgl_triangle webgpu_triangle"
 for p in webgl_triangle webgpu_triangle; do
 	"$fledge" build --target wasm32-browser "$tmp/web/$p.fdg" -o "$tmp/web/$p.wasm" >"$tmp/out" 2>&1 || fail "build $p: $(head -c 2000 "$tmp/out")"
 done

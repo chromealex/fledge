@@ -42,6 +42,8 @@ pub struct File {
     /// `allow` lines at its top: the list after `allow`, and where that list is
     allow: Vec<(String, Span)>,
 }
+/// The name of `main` of a file that is not the main file.
+pub const OTHER_MAIN: &str = "other main";
 /// The function that `objc.sel("literal")` calls: a name no program can write.
 pub const SEL_LITERAL: &str = "objc sel literal";
 
@@ -651,6 +653,16 @@ impl Files {
         let (list, bits) = k.caps.get(id).cloned().unwrap_or_default();
         Some((id.to_string(), k.pkgs.get(id).map_or(id, |p| p.1.as_str()).to_string(), list, bits))
     }
+    /// What certainly goes wrong when `prog`, made from these files, runs: indexes that are always out of range
+    /// (src/bounds.rs), or else a contract clause that always fails (src/refute.rs).
+    /// Loops that go past the end in their last round (FDG2006) go to the warnings.
+    pub fn certain(&mut self, prog: &Prog) -> Vec<Diag> {
+        let home = |s: Span| Some(&self.all[self.at(s.s)]).filter(|f| !f.std).map(|f| f.line);
+        let (errs, warns) = crate::bounds::out_of_range(prog, &home);
+        let errs = if errs.is_empty() && self.contracts != 0 { crate::refute::refute(prog, &|s| home(s).is_some()).into_iter().collect() } else { errs };
+        self.warns.extend(warns);
+        errs
+    }
     /// Number of the file that has this place.
     pub fn at(&self, offset: usize) -> usize {
         self.all.partition_point(|f| f.base <= offset) - 1
@@ -662,11 +674,11 @@ impl Files {
         }
         self.all.iter().map(|f| format!("{} {}\n", f.line, crate::diag::esc(&f.shown))).collect()
     }
-    fn tokens(&self, f: &File) -> Result<Vec<Tok>, Diag> {
+    pub(crate) fn tokens(&self, f: &File) -> Result<Vec<Tok>, Diag> {
         lexer::lex_from(&self.src[..f.end], f.head.0, f.head.1)
     }
 
-    fn parse(&self, f: &File) -> (Prog, Vec<Diag>, bool) {
+    pub(crate) fn parse(&self, f: &File) -> (Prog, Vec<Diag>, bool) {
         let mut errs = f.errs.clone();
         let mut t = match self.tokens(f) {
             Ok(t) => t,
@@ -703,7 +715,7 @@ impl Files {
     pub fn checked(&mut self) -> Result<Prog, Vec<Diag>> {
         let mut prog = self.check_all()?;
         // the errors of `@export` and `@c` (src/export.rs) depend on which structs are values
-        if !self.gpu && prog.attrs.iter().any(|a| a.name == "export" || a.name == "c") {
+        if !self.gpu && (prog.attrs.iter().any(|a| a.name == "export" || a.name == "c") || crate::conc::lowers(&prog)) {
             return self.prepare(prog);
         }
         self.other_mains(&mut prog);
@@ -728,6 +740,9 @@ impl Files {
             return Err(errs);
         }
         self.other_mains(&mut prog);
+        let home = |(i, f): (usize, &File)| if i == 0 { "".into() } else if f.std { format!("std:{}", f.path).into() } else { f.path.as_str().into() };
+        let paths: Vec<std::sync::Arc<str>> = self.all.iter().enumerate().map(home).collect();
+        prog.homes = prog.funcs.iter().map(|f| paths[self.at(f.sp.s)].clone()).collect();
         Ok(prog)
     }
     /// `main` of a file other than the main file is an ordinary function. After conc::lower, which makes every
@@ -735,7 +750,7 @@ impl Files {
     fn other_mains(&self, prog: &mut Prog) {
         for f in &mut prog.funcs {
             if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
-                f.name = "other main".into();
+                f.name = OTHER_MAIN.into();
             }
         }
     }
@@ -919,7 +934,7 @@ impl Files {
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls } = p;
+            let Prog { consts, funcs, structs, enums, links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls, homes: _ } = p;
             prog.globals.extend(globals);
             prog.contracts.extend(contracts);
             prog.ifaces.extend(ifaces);

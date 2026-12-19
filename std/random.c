@@ -46,7 +46,7 @@ void fdg_random_seed(int64_t n) {
 
 static void rn_start(void) {
     int64_t n = 0;
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__ANDROID__) // Android has getrandom only from API 28 on
     arc4random_buf(&n, sizeof n);
 #elif defined(__linux__)
     if (getrandom(&n, sizeof n, 0) != sizeof n) n = (int64_t)(uintptr_t)&n ^ (int64_t)time(0);
@@ -61,12 +61,26 @@ static inline uint64_t rn_rotl(uint64_t x, int k) { return (x << k) | (x >> (64 
 // Inlined into each caller: a call costs about as much as the generator (fledge run calls the library).
 #define RN_HOT static inline __attribute__((always_inline))
 
-/* One step of the generator on state s. */
-RN_HOT uint64_t rn_step(uint64_t *s) {
-    uint64_t r = rn_rotl(s[1] * 5, 7) * 9, t = s[1] << 17;
+/* The state s after one step of the generator (xoshiro256). */
+RN_HOT void rn_move(uint64_t *s) {
+    uint64_t t = s[1] << 17;
     s[2] ^= s[0]; s[3] ^= s[1]; s[1] ^= s[2]; s[0] ^= s[3];
     s[2] ^= t; s[3] = rn_rotl(s[3], 45);
+}
+
+/* 64 random bits, all of them good: xoshiro256**. */
+RN_HOT uint64_t rn_step(uint64_t *s) {
+    uint64_t r = rn_rotl(s[1] * 5, 7) * 9;
+    rn_move(s);
     return r;
+}
+
+/* The upper 53 of 64 random bits, for a double: xoshiro256+, which its authors (Blackman and Vigna) recommend
+   for that. Its lowest bits are weak, so nothing else may use them. */
+RN_HOT uint64_t rn_step53(uint64_t *s) {
+    uint64_t r = s[0] + s[3];
+    rn_move(s);
+    return r >> 11;
 }
 
 RN_HOT uint64_t *rn_state(void) {
@@ -98,7 +112,7 @@ uint64_t fdg_random_again(uint64_t m, uint64_t h, uint64_t r) {
     return h;
 }
 
-double fdg_random_float(void) { return (double)(rn_step(rn_state()) >> 11) * 0x1.0p-53; }
+double fdg_random_float(void) { return (double)rn_step53(rn_state()) * 0x1.0p-53; }
 
 int32_t fdg_random_int(int32_t a, int32_t b) { return (int32_t)rn_int(rn_state(), a, b); }
 
