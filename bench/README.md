@@ -147,9 +147,9 @@ application logs and a SQLite table of users, and prints a JSON report (routes w
 sessions, top users joined with their plans, timeouts, failed logins, slow queries); both print the same report
 byte for byte. On all cores Fledge runs faster than Rust. Rust takes 4.5 to 14 times as long to check and build it; Fledge's
 program is 3.8 times smaller and its source has 6% fewer tokens. Fledge needs 2.5 times the memory of Rust
-(2.0 GB against 0.8 GB; see the open problems there). Of 39 typical agent mistakes put into both, one
-`fledge fix` repairs 17, one `cargo fix` 9, and any of four Rust fix tools 17; Fledge's messages are
-30% shorter in tokens at the median. Apple M3 Ultra, best of 5, load up to 30, 2026-12-18, rustc 1.99.1 with
+(2.0 GB against 0.8 GB; see the open problems there). Of 38 typical agent mistakes put into both, one
+`fledge fix` repairs 17, one `cargo fix` 8, and any of four Rust fix tools 16; Fledge's messages are
+48% shorter in tokens at the median. Apple M3 Ultra, best of 5, load up to 30, 2026-12-18, rustc 1.99.1 with
 `lto = "thin"`, `codegen-units = 1`. Seconds; details in [bench/flagship](flagship/README.md):
 
 <!-- chart: flagship-summary unit=" s" title="logscope (bench/flagship): Fledge and Rust" caption="M3 Ultra, 2026-12-18, load up to 30, best of 5" -->
