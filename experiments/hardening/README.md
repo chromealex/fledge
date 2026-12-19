@@ -103,6 +103,10 @@ than it seems:
   of every worker grow to the end. Campaigns before camp6 left no statistics, so nobody can tell. Now it fails the run.
 - **No function values were handed to `spawn`, timers and servers.** That they shared captured data with a function that
   had returned was found by hand. Now `gen.py` makes them; the compiler from before that fix fails 8 of 24 such programs.
+- **No loop changed the items of an array in place.** Until 19 December 2026 every `parallel for` of `gen.py` wrote into
+  slots (`out[i] = ...`) or sums. None went over the items themselves (`parallel for e in es { e.x = ... }`), with any kind
+  of field. One seed file does (tests/ok/value_mutable.fdg), but there all items get the same values. So the comparisons of the interpreter with compiled code, and ThreadSanitizer, say nothing about such loops.
+  A generator for them, which compares with the same program run in order, exists and follows with its first results.
 
 `plant.py` shows that the fuzzers find what they should: it builds a compiler with known bugs in it, one or more for
 each fuzzer, and fails when one is not found.
