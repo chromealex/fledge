@@ -1,0 +1,209 @@
+// Texts in buffers of their own, kept by a loop around them, whatever their length (src/runtime.c, tn_young_big).
+fn letters(n: int, r: int) -> str {
+	var s = ""
+	for i in 0..n { s += chr(97+(i+r)%26) }
+	return s
+}
+
+// a long value first, then a short one in the same variable
+fn shorter(r: int) -> str {
+	let long = letters(9000, r)
+	var s = ""
+	for k in 0..3 {
+		s = slice(long, 0, 9000-k*4490)
+		s += str(r)
+	}
+	return s
+}
+
+test "grown texts" {
+	let sizes = [2000, 2030, 2039, 2040, 2100, 3000, 3624, 3999, 4000, 4001, 4100, 9000]
+	for n in sizes {
+		var list: [str] = []
+		var names: {int: str} = {}
+		var keys: {str: int} = {}
+		for r in 0..20 {
+			let a = letters(n, r)
+			push(list, a)
+			let b = letters(n, r+1)
+			names[r] = b
+			let c = letters(n, r+2)
+			keys[c] = r
+		}
+		for r in 0..20 {
+			assert list[r]==letters(n, r)
+			assert names[r]==letters(n, r+1)
+			assert keys[letters(n, r+2)]==r
+		}
+	}
+}
+
+test "shortened texts" {
+	var list: [str] = []
+	for r in 0..20 {
+		let s = shorter(r)
+		push(list, s)
+	}
+	for r in 0..20 { assert list[r]==letters(20, r)+str(r) }
+}
+
+fn rep(i: int, n: int) -> str {
+	var s = chr(97+i)
+	while len(s)<n { s += s }
+	return slice(s, 0, n)
+}
+
+// The inner loop makes the text longer and keeps it in a list older than both loops: its buffer belongs to the outer
+// round, not to the inner one.
+test "texts that an inner loop grows" {
+	for step in [100, 255, 256, 700, 2500, 5000, 70000] {
+		var all: [str] = []
+		var some: [str] = []
+		var names: {str: int} = {}
+		for r in 0..6 {
+			var s = ""
+			var mid: [str] = []
+			for i in 0..8 {
+				s += rep(r+i, step)
+				push(all, s)
+				push(mid, str(i)+" of "+str(r))
+				if i%3==2 { names[s] = i }
+			}
+			push(some, s+mid[7])
+		}
+		for r in 0..6 {
+			var s = ""
+			for i in 0..8 {
+				s += rep(r+i, step)
+				assert all[r*8+i]==s
+				if i%3==2 { assert names[s]==i }
+			}
+			assert some[r]==s+"7 of "+str(r)
+		}
+	}
+}
+test "three loops, and a text cleared and built again" {
+	var all: [str] = []
+	for a in 0..3 {
+		var s = ""
+		for b in 0..3 {
+			for c in 0..3 {
+				s += rep(a+b+c, 1500)
+				push(all, s)
+			}
+			if b==1 {
+				s = ""
+				push(all, s)
+			}
+		}
+	}
+	var k = 0
+	for a in 0..3 {
+		var s = ""
+		for b in 0..3 {
+			for c in 0..3 {
+				s += rep(a+b+c, 1500)
+				assert all[k]==s
+				k += 1
+			}
+			if b==1 {
+				s = ""
+				assert all[k]==""
+				k += 1
+			}
+		}
+	}
+}
+
+fn grow(all: [str], stop: int) -> int {
+	var c = 0
+	for a in 0..3 {
+		for b in 0..3 {
+			var s = ""
+			for d in 0..4 {
+				s += rep(a+b+d, 3000)
+				push(all, s)
+				c += 1
+				if c==stop { return c }
+			}
+		}
+	}
+	return c
+}
+
+test "a return out of three loops leaves the list whole" {
+	for stop in [1, 2, 6, 17, 100] {
+		let all: [str] = []
+		let n = grow(all, stop)
+		let more: [str] = []
+		grow(more, 100)
+		assert len(all)==n
+		for i in 0..n { assert all[i]==more[i] }
+	}
+}
+
+// a buffer moves to another address when it grows, and is mapped from some size on
+test "a text that grows from some bytes to megabytes" {
+	var all: [str] = []
+	var sizes: [int] = []
+	for r in 0..2 {
+		var s = "ab"
+		for i in 0..21 {
+			s += s
+			push(all, s)
+			push(sizes, len(s))
+		}
+	}
+	for i in 0..len(all) {
+		assert len(all[i])==sizes[i]
+		assert all[i]==all[i%21]
+		assert slice(all[i], 0, 4)=="abab"&&slice(all[i], len(all[i])-4, len(all[i]))=="abab"
+	}
+}
+
+fn fails(all: [str], n: int) -> int! {
+	for i in 0..9 {
+		let s = letters(3990+i, i)
+		push(all, s)
+		if i==n { fail("stop") }
+	}
+	return n
+}
+
+test "an error out of a loop, then another loop" {
+	let all: [str] = []
+	for n in [3, 5, 20] {
+		if let r = fails(all, n) { assert r==20 } else { assert n<9 }
+	}
+	var k = 0
+	for n in [4, 6, 9] {
+		for i in 0..n {
+			assert all[k]==letters(3990+i, i)
+			k += 1
+		}
+	}
+}
+
+// more blocks than the first table of the runtime holds, next to many that are freed
+test "many blocks in one round" {
+	var all: [str] = []
+	for r in 0..3 {
+		var some: [str] = []
+		for i in 0..700 {
+			let s = letters(2100, i+r)
+			if i%7==0 { push(all, s) }
+			push(some, s)
+		}
+		push(all, some[r])
+	}
+	var k = 0
+	for r in 0..3 {
+		for i in 0..700 { if i%7==0 { assert all[k]==letters(2100, i+r)
+			k += 1 } }
+		assert all[k]==letters(2100, r+r)
+		k += 1
+	}
+}
+
+fn main() {
+}

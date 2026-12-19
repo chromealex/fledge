@@ -1,0 +1,46 @@
+// Functions, constants, structs, entry points and buffers of the same name in three files keep apart on every target.
+use samename/tint
+use samename/gloss
+
+const SCALE = 2.0
+
+struct Params {
+	a: vec4
+	lift: vec3
+	k: float
+	inner: tint.Params
+}
+
+fn go(p: Params) -> float {
+	return p.a.x*SCALE+p.k+p.lift.y+tint.go(p.inner)
+}
+
+fn same(x: float) -> float {
+	return x-SCALE
+}
+
+@compute(8)
+fn run(@builtin(global_invocation_id) id: uvec3, p: Params, out: [float]) {
+	let i = int(id.x)
+	let t = tint.Params { k: float(i), lift: vec2(0.0, 0.5), pad: 0.0 }
+	let g = gloss.Params { k: float(i) }
+	let run_out = gloss.run_out(float(i))
+	out[i*8] = go(p)
+	out[i*8+1] = tint.go(t)
+	out[i*8+2] = gloss.go(g)
+	out[i*8+3] = same(float(i))
+	out[i*8+4] = tint.same(float(i))
+	out[i*8+5] = gloss.same(float(i))
+	out[i*8+6] = gloss.run(float(i))
+	out[i*8+7] = run_out+float(tint.STEP/2)+gloss.STEP/2.0
+}
+
+fn main() {
+	let out: [float] = array(64, 0.0)
+	for x in 0..8 {
+		run(uvec3(u32(x), 0, 0), Params { a: vec4(1.5), lift: vec3(0.0, 0.125, 0.0), k: 0.25, inner: tint.Params { k: 2.0, lift: vec2(1.0, 4.0), pad: 0.0 } }, out)
+	}
+	for v in out {
+		print(v)
+	}
+}

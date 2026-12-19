@@ -490,7 +490,7 @@ fledge fix: no
 
 ## FDG0023 shader feature the target lacks
 
-WGSL and GLSL ES have no ray queries, mesh shaders or 64-bit integers, GLSL ES buffers no f16. Use `--target msl`, `spirv` or `hlsl`, or a smaller type.
+WGSL and GLSL ES lack ray queries, mesh shaders, texture tables, 64-bit integers; GLSL ES buffers f16. Use `--target msl`, `spirv` or `hlsl`, or a smaller type.
 
 ```wrong
 @compute(64)
@@ -1364,6 +1364,27 @@ fn main() {
 }
 // file: dwm.fdg
 fn Flush() {
+}
+```
+
+fledge fix: no
+
+## FDG1033 bad memory access
+
+C code the program calls used a wrong pointer; without any it is a bug in Fledge: report it. It ends the whole program, servers and tests too: run servers under something that restarts them.
+
+```wrong
+use c
+extern fn strlen(s: ptr) -> long
+fn main() {
+	print(strlen(c.null()))
+}
+```
+
+```right
+extern fn strlen(s: str) -> long
+fn main() {
+	print(strlen("ab"))
 }
 ```
 

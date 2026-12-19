@@ -8,6 +8,8 @@ fledge=${1:-$(command -v fledge)}
 export FLEDGE="$fledge"
 dir=$(mktemp -d)
 dir=$(cd "$dir" && pwd -P)
+# Windows: native programs and Git Bash name a folder the same way (C:/...), so that no path is translated
+case $(uname -s) in MINGW* | MSYS*) export MSYS2_ARG_CONV_EXCL='*' MSYS2_ENV_CONV_EXCL='*'; dir=$(cygpath -m "$dir"); here=$(cygpath -m "$here"); export FLEDGE=$(cygpath -m "$fledge") ;; esac
 trap 'rm -rf "$dir"' EXIT
 unset ANTHROPIC_BASE_URL OPENAI_BASE_URL FLEDGE_INDEX
 export FLEDGE_HOME="$dir/home" GIT_CONFIG_GLOBAL="$dir/gitconfig" GIT_CONFIG_NOSYSTEM=1

@@ -45,6 +45,26 @@ if [ -z "$cxx" ]; then skip C++ "no compiler"
 elif "$cxx" -std=c++11 -O1 -Wall -Wextra -I"$dir/lib" "$src/host.cpp" -L"$dir/lib" -lgeo $rpath -o "$dir/hostpp" > "$dir/log" 2>&1; then check C++ "$dir/hostpp"
 else fail "C++ host does not build: $(head -c 1500 "$dir/log")"; fi
 
+# errors.c: many runtime errors; on Windows also in a process with Control Flow Guard, which refuses the longjmp of the C library
+printf 'in a row: 1000\nrounding up: 1000 1\nthreads: 8000\ncallback: 21 2\n' > "$dir/want_errors"
+errors() { # name, program
+    "$2" 2> "$dir/log" | tr -d '\r' > "$dir/lf"; local st=${PIPESTATUS[0]}
+    [ "$st" = 0 ] && cmp -s "$dir/lf" "$dir/want_errors" && echo "$1 ok $(tr -d '\r' < "$dir/log")" || fail "$1: exit $st: $(tr '\n' '|' < "$dir/lf") $(head -c 400 "$dir/log")"
+}
+cc=$(command -v cc || command -v gcc || command -v clang)
+if [ -z "$cc" ]; then skip errors.c "no compiler"
+elif "$cc" -O2 -Wall "$src/../errors.c" -L"$dir/lib" -lgeo $rpath -lm -lpthread -o "$dir/errors" > "$dir/log" 2>&1; then errors errors.c "$dir/errors"
+else fail "errors.c does not build: $(head -c 1500 "$dir/log")"; fi
+if [ -n "$win" ]; then
+    clang="/c/Program Files/LLVM/bin/clang.exe" # finds the linker and the libraries of Visual Studio by itself
+    if [ ! -x "$clang" ]; then skip "errors.c with Control Flow Guard" "no LLVM for Visual Studio"
+    elif "$clang" --target=x86_64-pc-windows-msvc -O2 -Xclang -cfguard "$(cygpath -m "$src/../errors.c")" "$(cygpath -m "$dir/lib/libgeo.dll.a")" \
+        -Wl,-guard:cf -Wl,-cetcompat -o "$(cygpath -m "$dir/errors_cfg.exe")" > "$dir/log" 2>&1; then
+        errors "errors.c with Control Flow Guard" "$dir/errors_cfg.exe"
+        grep -q "Guard on" "$dir/log" || fail "errors.c: Control Flow Guard is not on"
+    else fail "errors.c with Control Flow Guard does not build: $(head -c 1500 "$dir/log")"; fi
+fi
+
 if ! command -v rustc > /dev/null; then skip Rust "no rustc"
 elif [ -n "$win" ] && rustc -vV | grep -q '^host: .*msvc'; then skip Rust "this rustc links with MSVC, the library is of MinGW"
 elif rustc --edition 2021 -O -D warnings "$src/host.rs" -L "native=$dir/lib" -l dylib=geo ${rpath:+-C link-arg=$rpath} -o "$dir/hostrs" > "$dir/log" 2>&1; then check Rust "$dir/hostrs"

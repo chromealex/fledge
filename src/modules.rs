@@ -376,7 +376,7 @@ impl Files {
             // a file that is missing there is missing: the program's file of that path is none of the package
             return self.dep(owner, p).unwrap_or_else(|| if crate::stdlib::get(p).is_some() { p.to_string() } else { format!("@{id}/{p}") });
         }
-        if Path::new(&self.local(p)).is_file() {
+        if self.is_file(&self.local(p)) {
             return if crate::stdlib::get(p).is_some() { format!("./{p}") } else { p.to_string() };
         }
         self.dep(None, p).unwrap_or_else(|| p.to_string())
@@ -407,11 +407,15 @@ impl Files {
             None => std::fs::read_to_string(f),
         }
     }
+    /// A file on disk, or one whose text was given (the playground has no disk).
+    fn is_file(&self, shown: &str) -> bool {
+        self.changed.contains_key(shown) || Path::new(shown).is_file()
+    }
     fn exists(&self, path: &str) -> bool {
         if owner(path).is_some() {
             return Path::new(&self.local(path)).is_file();
         }
-        is_path(path) && (Path::new(&self.local(path)).is_file() || crate::stdlib::get(path).is_some())
+        is_path(path) && (self.is_file(&self.local(path)) || crate::stdlib::get(path).is_some())
     }
 
     fn add(&mut self, path: String, shown: String, text: String, mut h: Head) {
@@ -719,7 +723,15 @@ impl Files {
             return self.prepare(prog);
         }
         self.other_mains(&mut prog);
+        if !prog.attrs.is_empty() {
+            self.homes(&mut prog); // for the names in shaders
+        }
         Ok(prog)
+    }
+    fn homes(&self, prog: &mut Prog) {
+        let home = |(i, f): (usize, &File)| if i == 0 { "".into() } else if f.std { format!("std:{}", f.path).into() } else { f.path.as_str().into() };
+        let paths: Vec<std::sync::Arc<str>> = self.all.iter().enumerate().map(home).collect();
+        prog.homes = prog.funcs.iter().map(|f| paths[self.at(f.sp.s)].clone()).collect();
     }
     /// The passes for the CPU backends.
     fn prepare(&self, mut prog: Prog) -> Result<Prog, Vec<Diag>> {
@@ -740,9 +752,7 @@ impl Files {
             return Err(errs);
         }
         self.other_mains(&mut prog);
-        let home = |(i, f): (usize, &File)| if i == 0 { "".into() } else if f.std { format!("std:{}", f.path).into() } else { f.path.as_str().into() };
-        let paths: Vec<std::sync::Arc<str>> = self.all.iter().enumerate().map(home).collect();
-        prog.homes = prog.funcs.iter().map(|f| paths[self.at(f.sp.s)].clone()).collect();
+        self.homes(&mut prog);
         Ok(prog)
     }
     /// `main` of a file other than the main file is an ordinary function. After conc::lower, which makes every
@@ -759,13 +769,13 @@ impl Files {
         let (mut prog, mut errs, mut needs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs, needs) };
         // `json.read(T, text)` has the type T! only once the made file names it, so errors may come from that;
         // check again with the made file. Its readers can show that more are needed: `json.write(json.read(..)?)`.
-        let mut all = vec![];
+        // Every round names all that it needs, with the numbers that its types have in that round.
+        let mut made = HashSet::new();
         for _ in 0..8 {
-            if needs.is_empty() {
+            if needs.iter().filter(|n| made.insert(n.func.clone())).count() == 0 {
                 break;
             }
-            all.extend(needs);
-            (prog, errs, needs) = self.derive(&prog, &all)?;
+            (prog, errs, needs) = self.derive(&prog, &needs)?;
         }
         // warnings of the checker, once each, and not in the standard modules
         let mut warns: Vec<Diag> = errs.extract_if(.., |d| d.code.starts_with("FDG2")).filter(|d| !self.all[self.at(d.span.s)].std).collect();
@@ -841,9 +851,7 @@ impl Files {
             if !f.std && name.ends_with(".c") {
                 match self.linked(f, name) {
                     Ok(full) => {
-                        let full = full.to_string_lossy().into_owned();
-                        // Windows: \\?\C:\... is a path that C compilers do not take
-                        let full = full.strip_prefix(r"\\?\").map(String::from).unwrap_or(full);
+                        let full = plain_path(full); // C compilers do not take \\?\C:\...
                         if !p.native.cfiles.contains(&full) {
                             p.native.cfiles.push(full);
                         }
@@ -1152,4 +1160,23 @@ pub fn js_exports(text: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// A full path as other programs and the runtime take it: canonicalize on Windows gives \\?\C:\x and \\?\UNC\host\x.
+pub fn plain_path(full: PathBuf) -> String {
+    let s = full.to_string_lossy().into_owned();
+    match s.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => s.strip_prefix(r"\\?\").map(String::from).unwrap_or(s),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn plain_paths() {
+        for (full, plain) in [(r"\\?\C:\a\b.c", r"C:\a\b.c"), (r"\\?\UNC\host\share\b.c", r"\\host\share\b.c"), (r"C:\a", r"C:\a"), ("/a/b", "/a/b")] {
+            assert_eq!(super::plain_path(full.into()), plain);
+        }
+    }
 }

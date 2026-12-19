@@ -91,14 +91,14 @@ if [ -n "$win" ]; then
     t "another drive, missing" no read 'Q:\x.txt'
     t "a device" no read '\\.\PhysicalDrive0'
     t "a stream behind a junction" no write 'data/away/out.txt:more'
-    short=$(cmd /d /c "for %I in (\"$w\\data\\a long folder name\") do @echo %~sI" | tr -d '\r')
-    case $short in
-    *'~'*)
+    link other "data/a long junction name"
+    short=$(cygpath -d "$dir/data/a long folder name"); behind=$(cygpath -d "$dir/data/a long junction name")
+    case ${short##*\\},${behind##*\\} in
+    ALONG*'~'*,ALONG*'~'*)
         t "a short name inside" in read "$short\\in.txt"
-        link other "data/a long junction name"
-        short=$(cmd /d /c "for %I in (\"$w\\data\\a long junction name\") do @echo %~sI" | tr -d '\r')
-        case $short in *JUNC* | *'~'*) t "a junction by its short name" no read "$short\\out.txt" ;; esac ;;
-    *) echo "SKIP permissions_paths: short names, which this volume does not have" ;;
+        t "a junction by its short name" no read "$behind\\out.txt"
+        [ "$(cat "$behind\\out.txt")" = out ] || fail "the short name of the junction does not lead outside, so it tests nothing: $behind" ;;
+    *) echo "SKIP permissions_paths: short names, which this volume does not have: $short $behind" ;;
     esac
 fi
 for f in other/out.txt other/sub/out.txt out.txt; do [ "$(cat $f 2>&1)" = out ] || fail "$f was changed"; done

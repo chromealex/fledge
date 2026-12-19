@@ -35,7 +35,7 @@ CONF
 		"$pg/psql" -q -h 127.0.0.1 -p $port -U postgres -c "CREATE USER benchmarkdbuser WITH PASSWORD 'benchmarkdbpass'" \
 			-c "CREATE DATABASE hello_world OWNER benchmarkdbuser"
 		# the suite's create-postgres.sql without the pg_stat_statements extension (statistics only)
-		grep -v pg_stat_statements "$here/upstream/repo/toolset/databases/postgres/create-postgres.sql" |
+		grep -v pg_stat_statements "$here/suite/create-postgres.sql" |
 			"$pg/psql" -q -h 127.0.0.1 -p $port -U benchmarkdbuser hello_world >/dev/null
 	elif ! "$pg/pg_ctl" -D "$data" status >/dev/null 2>&1; then
 		"$pg/pg_ctl" -D "$data" -l "$data/log" -w start >/dev/null
