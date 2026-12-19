@@ -1443,7 +1443,8 @@ TN tn_str *tn_concat_n(tn_str **v, int64_t n) {
 }
 // s += x for a variable. With `own` nothing else refers to the text of s: it came from this function, and the
 // variable was not used as a value since. Such a text has free space behind it, and its capacity stands before it.
-TN_COLD TN_TINY TN_FAR_S tn_str *tn_append_slow(tn_str *s, int64_t own, tn_str *x, tn_side *rs) {
+// In the unit, not TN_FAR: every text that a loop builds comes here once (bench/words: 1.3% fewer instructions).
+TN_COLD static tn_str *tn_append_slow(tn_str *s, int64_t own, tn_str *x, tn_side *rs) {
     int64_t n = s->len, k = x->len, need = n + k;
     if (need > INT32_MAX) tn_panic(10, 0, 0, 0);
     int64_t cap = need < 16 ? 20 : own ? 2 * need : need + need / 8;
