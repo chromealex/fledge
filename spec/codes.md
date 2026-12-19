@@ -450,6 +450,30 @@ fn main() {
 
 fledge fix: no
 
+## FDG0029 internal file
+
+`use` of a file in an `internal` folder from outside the module or package that holds the folder (spec/packages.md). Use what that module offers, or move the code out of `internal`.
+
+```wrong
+use shapes/internal/round
+
+fn main() {
+	print(round.half(3.0))
+}
+```
+
+```right
+fn half(x: f64) -> f64 {
+	return x/2.0
+}
+
+fn main() {
+	print(half(3.0))
+}
+```
+
+fledge fix: no
+
 ## FDG1001 index out of range
 
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.

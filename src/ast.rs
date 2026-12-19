@@ -730,3 +730,10 @@ impl Expr {
         }
     }
 }
+
+/// The name of a struct as the program has it, without what the compiler adds: `2_` in front for file 2 and
+/// `__5` behind for an instance of a generic.
+pub fn own_name(n: &str) -> &str {
+    let n = n.split_once('_').filter(|x| !x.0.is_empty() && x.0.bytes().all(|c| c.is_ascii_digit())).map_or(n, |x| x.1);
+    n.rsplit_once("__").filter(|x| !x.0.is_empty() && !x.1.is_empty() && x.1.bytes().all(|c| c.is_ascii_digit())).map_or(n, |x| x.0)
+}

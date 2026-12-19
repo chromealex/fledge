@@ -508,7 +508,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         snames: Names::new(&links),
         enums: vec![],
         enames: Names::new(&links),
-        variants: Variants::new(&links, p.enums.iter().map(|_| true).collect()),
+        variants: Variants::new(&links),
         funcs: Names::new(&links),
         consts: Names::new(&links),
         locals: vec![],

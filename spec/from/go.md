@@ -12,7 +12,7 @@ Close to Go. Errors are a result type, not `(T, error)`; no methods, interfaces 
 | `func (p P) Norm() float64` | `fn norm(p: Point) -> f64 { return p.x }` |
 | `switch` | `match n { 1 => show(1), _ => show(2) }` |
 | `go`, `chan`, `WaitGroup`, `Mutex` | `let t = spawn work(5)`, `wait(t)` is its result, `let c: chan[int] = channel(10)`, `let mu = mutex(0)`, `lock mu as v { v += 1 }` |
-| `package`, `import` | `use util` loads util.fdg; `_name` is private |
+| `package`, `import` | `use util` loads util.fdg; files under `internal/` are private as in Go, all else is public, `x` as well as `X` |
 
 ## Habits that are wrong in Fledge
 

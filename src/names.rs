@@ -97,12 +97,10 @@ impl<V> Names<V> {
 pub struct Variants {
     names: Names<Vec<usize>>,
     short: OnceLock<HashMap<String, Vec<usize>>>,
-    /// for each enum, whether other files see it
-    public: Arc<Vec<bool>>,
 }
 impl Variants {
-    pub fn new(links: &Links, public: Vec<bool>) -> Variants {
-        Variants { names: Names::new(links), short: OnceLock::new(), public: Arc::new(public) }
+    pub fn new(links: &Links) -> Variants {
+        Variants { names: Names::new(links), short: OnceLock::new() }
     }
     pub fn enter(&mut self, file: usize) {
         self.names.enter(file);
@@ -114,7 +112,6 @@ impl Variants {
             let mut all = names.all[at].clone();
             for f in names.links[at].values().filter(|f| **f != at) {
                 for (n, of) in &names.all[*f] {
-                    let of = of.iter().filter(|i| self.public[**i]);
                     all.entry(n.clone()).or_default().extend(of);
                 }
             }
@@ -130,7 +127,7 @@ impl Variants {
         if !n.contains('.') {
             return self.short().get(n);
         }
-        self.names.get(n).filter(|v| v.iter().any(|i| self.public[*i]))
+        self.names.get(n)
     }
     pub fn contains_key(&self, n: &str) -> bool {
         self.get(n).is_some()

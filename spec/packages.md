@@ -90,6 +90,27 @@ deps = { vecs = "vecs" }
 instead, for CI). `rev` is the full commit; `dl` says where the files are when that is not `source`: a git
 repository or the download URL of a registry. `id` is the folder name under deps/ and is unique in the lock.
 
+## Public and internal code
+
+Every item and field of a file is public; a leading `_` means nothing. To keep code to a module or package, put its
+file in a folder named `internal`:
+
+```text
+geom.fdg                    may use internal/core and shapes/round, not shapes/internal/area
+internal/core.fdg           for every file of the package (or program), and for no other
+shapes.fdg                  may use shapes/internal/area
+shapes/round.fdg            may use shapes/internal/area
+shapes/internal/area.fdg    for shapes.fdg and all files in shapes/, at any depth
+```
+
+- A `use` from elsewhere is error FDG0029, in every command, in tests and at a hot reload. With one `internal` inside
+  another the innermost counts. Tests of internal code stand in its file or in a file beside it.
+- Public functions may take and give values of internal types. The caller can keep such a value, read and set its
+  fields, store it and pass it on, also to `json.write`, `snap` and the like; it cannot write the name of the type.
+- Completion, messages and `fledge outline --all` leave out internal files that the main file cannot use.
+- This is for order, not for safety: what a package may do is the matter of capabilities (`fledge spec permissions`).
+- Promises of versions and of 1.0 cover the items that the documentation names, not all that can be reached.
+
 ## Content hash
 
 `sha256-` and the SHA-256 of the lines `HEX  PATH\n`, one per file, sorted by path (bytes), where HEX is the

@@ -95,7 +95,7 @@ pub fn outline(src: &str) -> Result<String, Diag> {
                 // struct Pair[A, B] { ... }
                 let body = if p(k + 2, "[") { close(k + 2) } else { k + 2 };
                 k = close(body);
-                text = Some(format!("{word} {} {}", tidy(src, &t[start + 1..body]), members(src, &t[body..k], word == "struct")));
+                text = Some(format!("{word} {} {}", tidy(src, &t[start + 1..body]), members(src, &t[body..k])));
             }
             _ => k = if p(k, "(") || p(k, "[") || p(k, "{") { close(k) } else { k + 1 },
         }
@@ -133,7 +133,7 @@ fn tidy(src: &str, t: &[Tok]) -> String {
 }
 
 /// The `{ }` of a struct or enum: one line, or one per member if there are comments.
-fn members(src: &str, t: &[Tok], _fields: bool) -> String {
+fn members(src: &str, t: &[Tok]) -> String {
     let end = t.len().saturating_sub(1).max(1);
     // each member starts after a `,` or a line break outside of brackets
     let (mut all, mut open) = (vec![], 0);
@@ -142,14 +142,11 @@ fn members(src: &str, t: &[Tok], _fields: bool) -> String {
         if open == 0 && k > from && (k == end || t[k].nl || matches!(t[k - 1].t, T::P(","))) {
             let last = if matches!(t[k - 1].t, T::P(",")) { k - 1 } else { k };
             let x = &t[from..last];
-            match x.first().map(|x| &x.t) {
-                Some(_) => {
-                    let rest = &src[t[k - 1].sp.e..];
-                    let after = rest.lines().next().unwrap_or("").trim();
-                    let after = if t[k].nl && after.starts_with("//") { format!("  {after}") } else { String::new() };
-                    all.push((if x[0].nl { comment_above(src, x[0].sp.s) } else { String::new() }, tidy(src, x), after));
-                }
-                None => {}
+            if let Some(first) = x.first() {
+                let rest = &src[t[k - 1].sp.e..];
+                let after = rest.lines().next().unwrap_or("").trim();
+                let after = if t[k].nl && after.starts_with("//") { format!("  {after}") } else { String::new() };
+                all.push((if first.nl { comment_above(src, first.sp.s) } else { String::new() }, tidy(src, x), after));
             }
             from = k;
         }

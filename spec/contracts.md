@@ -57,7 +57,8 @@ struct Range {
 ## Open visibility and invariants
 
 Names beginning with an underscore have no special access restrictions. Types, functions,
-constants and fields are accessible through ordinary module resolution. Existing invariants
+constants and fields are accessible to every file that may use theirs: all files, but for code under
+`internal/` (`fledge spec packages`). Existing invariants
 are optional correctness contracts, not access control or a security boundary.
 
 Current invariant coverage is limited to the construction and function-return cases described
