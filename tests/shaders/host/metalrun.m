@@ -17,6 +17,7 @@
 //                     rgba8snorm, r32uint, r32sint, rgba32uint, rgba32sint), written to OUTPATH after the run as
 //                     4 floats per pixel (lanes a format lacks: 0, 0, 1)
 //   arr:W:H:N:PATH    an rgba32float texture2d_array of N layers
+//   arrmip:W:H:N:PATH the same, with all smaller mip levels made from these layers
 //   tex3:W:H:D:PATH   an rgba32float texture3d
 //   depth:W:H:PATH    a depth32float texture, one float per pixel
 //   deptharr:W:H:N:PATH  a depth32float texture2d_array
@@ -143,7 +144,7 @@ int main(int argc, char **argv) {
                 id<MTLBuffer> b = [dev newBufferWithBytes:d.bytes length:d.length options:MTLResourceStorageModeShared];
                 [bufs addObject:b];
                 [bufOut addObject:@[ b, [NSString stringWithFormat:@"%s.out", r + 4] ]];
-            } else if (!strncmp(r, "arr:", 4) || !strncmp(r, "tex3:", 5) || !strncmp(r, "depth:", 6) || !strncmp(r, "deptharr:", 9)) {
+            } else if (!strncmp(r, "arr:", 4) || !strncmp(r, "arrmip:", 7) || !strncmp(r, "tex3:", 5) || !strncmp(r, "depth:", 6) || !strncmp(r, "deptharr:", 9)) {
                 int w, h, n = 1; char path[4096];
                 int depth = r[0] == 'd', three = r[0] == 't', layered = r[0] == 'a' || !strncmp(r, "deptharr:", 9);
                 const char *q = strchr(r, ':') + 1;
@@ -154,6 +155,8 @@ int main(int argc, char **argv) {
                 td.pixelFormat = depth ? MTLPixelFormatDepth32Float : MTLPixelFormatRGBA32Float;
                 td.width = w; td.height = h;
                 if (three) td.depth = n; else td.arrayLength = n;
+                int mips = !strncmp(r, "arrmip:", 7);
+                for (int m = w > h ? w : h; mips && m > 1; m /= 2) td.mipmapLevelCount++;
                 td.usage = MTLTextureUsageShaderRead;
                 td.storageMode = MTLStorageModePrivate;
                 id<MTLTexture> t = [dev newTextureWithDescriptor:td];
@@ -166,6 +169,7 @@ int main(int argc, char **argv) {
                 for (int l = 0; l < (three ? 1 : n); l++)
                     [bl copyFromBuffer:up sourceOffset:(size_t)l * w * h * px sourceBytesPerRow:w * px sourceBytesPerImage:(size_t)w * h * px
                             sourceSize:MTLSizeMake(w, h, three ? n : 1) toTexture:t destinationSlice:l destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+                if (mips) [bl generateMipmapsForTexture:t];
                 [bl endEncoding];
                 [ucb commit];
                 [ucb waitUntilCompleted];
