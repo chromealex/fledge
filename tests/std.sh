@@ -2,6 +2,7 @@
 # Errors of the standard modules that only the compiler finds. Their other tests are tests/ok/std_*.fdg.
 # Usage: tests/std.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
+src=$(realpath "$(dirname "$0")/..")
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
@@ -32,8 +33,10 @@ printf 'fn write(x: int) -> str {\n    return "mine"\n}\n' > json.fdg
 printf 'use json\nfn main() {\n    print(json.write(1))\n}\n' > mine.fdg
 [ "$("$fledge" run mine.fdg)" = mine ] || fail "own json.fdg"
 
-# time.monotonic never goes back. macOS has a clock that does, once in many millions of reads, hence so many here;
-# one mode is enough, since all modes call the same function of the runtime
+# time.monotonic never goes back. CLOCK_MONOTONIC of macOS does when the system corrects the wall clock, which is too
+# rare for the reads below to find it. So the modules have no clock of their own besides tn_monotonic of src/runtime.c
+out=$(grep -nE 'CLOCK_MONOTONIC|CLOCK_UPTIME_RAW|QueryPerformanceCounter|GetTickCount64|mach_absolute_time' "$src"/std/*.c)
+[ -z "$out" ] || fail "a clock besides tn_monotonic: $out"
 cat > back.fdg <<'X'
 use time
 fn main() {

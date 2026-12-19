@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <time.h>
 #ifdef __APPLE__
-#define STEADY CLOCK_UPTIME_RAW // CLOCK_MONOTONIC goes back now and then on macOS; Fledge and Rust read this one too
+#define STEADY CLOCK_UPTIME_RAW // CLOCK_MONOTONIC goes back on macOS when the wall clock is corrected; Fledge and Rust read this one too
 #else
 #define STEADY CLOCK_MONOTONIC
 #endif

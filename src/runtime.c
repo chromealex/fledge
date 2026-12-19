@@ -2911,8 +2911,8 @@ TN int64_t tn_monotonic(void) {
     QueryPerformanceCounter(&c);
     return (int64_t)(c.QuadPart / f.QuadPart * 1000000000 + c.QuadPart % f.QuadPart * 1000000000 / f.QuadPart);
 #elif defined __APPLE__
-    // CLOCK_MONOTONIC follows corrections of the wall clock there and was seen going back by a microsecond. This one
-    // stands still during sleep, as CLOCK_MONOTONIC does on Linux.
+    // CLOCK_MONOTONIC goes back there when the system corrects the wall clock (seen: 89 ms). This one does not follow
+    // corrections, and stands still during sleep, as CLOCK_MONOTONIC does on Linux.
     return (int64_t)clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
 #else
     struct timespec t;
