@@ -81,7 +81,7 @@ fn tables(k: int) -> ! {
 	if k==34 { csv_again()? } // done
 	if k==35 { csv_at(0, 1000) } // error
 	if k==36 { csv_at(-5, 3) } // error
-	if k==37 { print(len(encoding._decoded("", "", "x")?)) } // done
+	if k==37 { print(len(encoding.from_base64("")?)) } // done
 }
 
 fn csv_again() -> ! {
@@ -89,7 +89,7 @@ fn csv_again() -> ! {
 	let r = csv.open("x.csv")?
 	while csv.next(r)!=none {}
 	for _ in 0..3 {
-		r._more = true
+		r.more = true
 		assert csv.next(r)==none
 	}
 }
