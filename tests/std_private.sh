@@ -50,13 +50,15 @@ sys.exit(not ok)' "$2" || fail "$1: $("$fledge" check p.fdg | head -c 600)"
 for f in "$here"/../std/*.fdg; do
     m=$(basename "$f" .fdg)
     case $m in c | com | js | objc | vk | webgl | webgpu | math) continue ;; esac
-    grep -oE '^extern fn [A-Za-z_0-9]+' "$f" | awk '{print $3}' > names
-    [ -s names ] || continue
-    { echo "use $m"; echo "fn main() {"; while read -r n; do echo "	let f_$n = $m.$n"; done < names; echo "}"; } > all.fdg
+    names=$m.names # a file for each module: a step that does not write it cannot leave the names of the module before
+    grep -oE '^extern fn [A-Za-z_0-9]+' "$f" | awk '{print $3}' > "$names"
+    [ -f "$names" ] || { fail "$m: no list of its C functions"; continue; }
+    [ -s "$names" ] || continue
+    { echo "use $m"; echo "fn main() {"; while read -r n; do echo "	let f_$n = $m.$n"; done < "$names"; echo "}"; } > all.fdg
     "$fledge" check all.fdg | python3 -c '
 import json, sys
 m, spec = sys.argv[1], open(sys.argv[2], encoding="utf-8").read()
-names = open("names").read().split()
+names = open(m + ".names").read().split()
 got = {int(e["at"].split(":")[0]) - 3 for e in json.load(sys.stdin).get("errors", []) if e["code"] == "FDG0029"}
 for i, n in enumerate(names):
     public = not n.startswith("_") and (m + "." + n + "(" in spec or "`" + n + "(" in spec)
