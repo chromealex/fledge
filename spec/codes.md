@@ -1107,7 +1107,7 @@ fledge fix: no
 
 ## FDG1029 a frozen value was changed
 
-A value made by `freeze` is read-only; a store or `push` into it stops the program. Change a copy.
+A value made by `freeze` is read-only; a store into it stops the program. Change a copy.
 
 ```wrong
 fn main() {
