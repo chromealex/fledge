@@ -140,7 +140,9 @@ jobs:
       - name: build
         run: cargo build --release
       - name: thread tests under ThreadSanitizer
-        run: bash tests/threads.sh target/release/fledge --tsan
+        run: |
+          bash tests/threads.sh target/release/fledge --tsan
+          bash tests/lib_stack.sh target/release/fledge --tsan
 
   # Install from scratch on clean runners (no Rust, no build): install.sh / install.ps1 with the archive the test job
   # packed, then a hello-world project with run, test, build and build --release (tools/install_check.sh).

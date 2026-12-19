@@ -58,6 +58,8 @@ pub struct C<'a> {
     dbg: Option<&'a crate::debuginfo::Debug>,
     /// keep the calls for stack traces of runtime errors (spec/debugging.md)
     trace: bool,
+    /// functions that compare the stack with the limit of the thread (src/deep.rs); empty for programs
+    checked: &'a [bool],
 }
 
 /// The C of a release build: the program in several units that clang compiles in parallel, and that a
@@ -158,6 +160,7 @@ const ONE_FILE: &str = "#define TN_ONE
 #[allow(clippy::too_many_arguments)]
 pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Option<&'a crate::debuginfo::Debug>, trace: bool, lib: Option<(&crate::export::Lib, &str)>) -> Units {
     let (facts, names, starts) = (Facts::new(p), names(p), starts(p));
+    let checked = if lib.is_some() { crate::deep::checked(p, &[]) } else { vec![] };
     // one for each thread: functions and units are made on all cores for a large program
     let new_c = || C {
         p,
@@ -188,6 +191,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         starts: &starts,
         dbg,
         trace,
+        checked: &checked,
     };
     let c = new_c();
     // the C of standard modules that units may inline, see inline.rs
@@ -732,6 +736,9 @@ impl<'a> C<'a> {
             }
             self.next = (i, if k < unroll(i, f) { next } else { String::new() });
             let _ = writeln!(self.o, "{s} {{");
+            if k == 0 && self.checked.get(i) == Some(&true) {
+                self.o.push_str("TN_LOW();\n");
+            }
             for (k, t) in f.locals.iter().enumerate().skip(f.nparams) {
                 let t = self.dty(t);
                 let _ = writeln!(self.o, "{t} v{k};");

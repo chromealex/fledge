@@ -716,6 +716,7 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
     let _ = writeln!(h, "\n/* the library: {pre}init is optional (the first call does it); see spec/export.md */");
     let _ = writeln!(h, "void {pre}init(void);\nvoid {pre}keep(void); /* what calls on this thread made so far stays until {pre}thread_end */");
     let _ = writeln!(h, "void {pre}thread_end(void); /* frees all memory of this thread; call before it ends */");
+    let _ = writeln!(h, "void {pre}set_stack(int64_t bytes); /* what calls of this thread may use of its stack, for fibers; 0: ask the system */");
     let _ = writeln!(h, "const char *{pre}error(void); /* after a call on this thread: NULL, the text of `fail`, or the JSON of a runtime error */");
     let _ = writeln!(h, "int32_t {pre}error_code(void); /* the variant of an error enum after `fail`, else -1 */");
     let _ = writeln!(h, "void {pre}on_error(void (*handler)(void *ctx, const char *json), void *ctx); /* called on every runtime error */\n");
@@ -743,6 +744,7 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
     let _ = writeln!(c, "{api} void {pre}init(void) {{ tn_lib_init(); }}");
     let _ = writeln!(c, "{api} void {pre}keep(void) {{ tn_lib_keep(); }}");
     let _ = writeln!(c, "{api} void {pre}thread_end(void) {{ tn_lib_thread_end(); }}");
+    let _ = writeln!(c, "{api} void {pre}set_stack(int64_t bytes) {{ tn_lib_stack(bytes); }}");
     let _ = writeln!(c, "{api} const char *{pre}error(void) {{ return tn_lib_error(); }}");
     let _ = writeln!(c, "{api} int32_t {pre}error_code(void) {{ return tn_lib_error_code(); }}");
     let _ = writeln!(c, "{api} void {pre}on_error(void (*h)(void *, const char *), void *ctx) {{ tn_lib_on_error(h, ctx); }}");
@@ -762,7 +764,7 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
 /// the library (`geo_`), `names`: of the exported functions (`--prefix`).
 pub fn symbols(p: &Prog, prefix: &str, names: &str) -> Vec<String> {
     let mut v: Vec<String> = exports(p).into_iter().map(|x| format!("{names}{}", x.1)).collect();
-    for s in ["init", "keep", "thread_end", "error", "error_code", "on_error"] {
+    for s in ["init", "keep", "thread_end", "set_stack", "error", "error_code", "on_error"] {
         v.push(format!("{prefix}{s}"));
     }
     v

@@ -1058,7 +1058,7 @@ pub(crate) fn run(p: &Program, i: usize, vals: &[V], ret: &Sh, co: bool) -> Resu
             // machine code counts no time: a watchdog thread sets `late`, which its loops check
             p.stop.micros.store(micros, Relaxed);
             let w = (micros > 0).then(|| crate::embed_jit::watch(micros, &p.stop));
-            let r = j.call(i, vals, &p.shape().sigs[i].as_ref().unwrap().params, ret);
+            let r = j.call(i, vals, &p.shape().sigs[i].as_ref().unwrap().params, ret, p.room.load(Relaxed) as usize);
             if let Some(w) = w {
                 crate::embed_jit::unwatch(w);
             }

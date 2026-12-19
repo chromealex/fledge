@@ -14,6 +14,7 @@ pub mod clif;
 pub mod conc;
 pub mod contracts;
 pub mod cover;
+pub mod deep;
 pub mod derive;
 pub mod debuginfo;
 pub mod dap;

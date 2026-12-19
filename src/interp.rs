@@ -132,6 +132,9 @@ extern "C" {
     fn tn_init_embedded();
     fn tn_catch(f: extern "C" fn()) -> *const c_char;
     fn tn_limit_memory(max: i64);
+    pub(crate) fn tn_low_enter(room: i64) -> usize;
+    pub(crate) fn tn_low_back(low: usize);
+    pub(crate) fn tn_low_at() -> *const usize;
 }
 
 /// Runtime error `code` (that of tn_panic) at `line`.
@@ -2648,12 +2651,15 @@ impl Program {
             },
         );
     }
-    /// Call function `f` on this thread, which has at least `room` bytes of stack left. Gives its value, or the
+    /// Call function `f` on this thread, with at most `room` bytes of its stack. Gives its value, or the
     /// JSON of a runtime error. Not for two threads at once: the runtime keeps one error at a time.
     /// `gauge`: its limits, or none.
     pub fn call(&self, f: usize, args: &[V], room: usize, gauge: Option<&mut Gauge>) -> Result<V, String> {
         unsafe { tn_init_embedded() };
         let previous_bottom = BOTTOM.replace(0);
+        let low = unsafe { tn_low_enter(room as i64) };
+        // the thread may have less
+        let room = (&low as *const usize as usize).saturating_sub(unsafe { *tn_low_at() });
         let mut m = self.machine(room);
         let g: *mut Gauge = match gauge {
             Some(g) => {
@@ -2667,6 +2673,7 @@ impl Program {
         let mut out: V = 0;
         CALL.set(Some((&mut m as *mut M, f, args.as_ptr(), args.len(), &mut out as *mut V)));
         let e = unsafe { tn_catch(one_call) };
+        unsafe { tn_low_back(low) };
         CALL.set(None);
         BOTTOM.set(previous_bottom);
         let mut stack = std::mem::take(&mut m.stack);

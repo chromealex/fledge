@@ -161,7 +161,7 @@ fn jit(p: &ast::Prog, tests: bool, hot: Option<usize>) -> (JITModule, clif::Comp
     }
     native::load(p).unwrap_or_else(|e| fail("FDG0009", e));
     let mut m = JITModule::new(b);
-    let c = clif::compile(&mut m, p, tests, hot, &[], (0, 0));
+    let c = clif::compile(&mut m, p, tests, hot, &[], (0, 0), 0);
     m.finalize_definitions().unwrap();
     (m, c)
 }
@@ -1017,7 +1017,7 @@ fn headers(args: &[String]) {
 
 fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), String> {
     let mut m = ObjectModule::new(ObjectBuilder::new(isa(true, false), "fledge", default_libcall_names()).unwrap());
-    let c = clif::compile(&mut m, p, false, None, &[], (0, 0));
+    let c = clif::compile(&mut m, p, false, None, &[], (0, 0), 0);
     // int main(int argc, char **argv) { tn_init(); tn_set_traps(table); tn_set_args(argc, argv); fledge_main(); tn_flush(); return 0; }
     let mut ctx = m.make_context();
     let mut fb = FunctionBuilderContext::new();

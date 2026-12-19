@@ -97,6 +97,9 @@ struct Env<'a> {
     /// embedded programs: the address of two flags (interrupted, out of time) that loops check, and of the
     /// function that stops the call; (0, 0) for others
     poll: (usize, usize),
+    /// embedded programs: the address of the limit of the stack, which `checked` functions (deep.rs) read; 0 for others
+    low: usize,
+    checked: Vec<bool>,
     /// `fledge run --hot` (src/hot.rs): the address of a table with the code of each function, through which
     /// calls go, so that a reload can replace functions. None: direct calls.
     hot: Option<usize>,
@@ -148,8 +151,8 @@ const MIN_PARALLEL: usize = 16;
 
 /// Compile everything into `m`. Tests are included only when `tests` is set. `hot`: see `Env::hot`. The functions
 /// in `outside` are declared but not defined: the caller defines them (host functions of an embedded program,
-/// embed_jit.rs). `poll`: see `Env::poll`.
-pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>, outside: &[usize], poll: (usize, usize)) -> Compiled {
+/// embed_jit.rs). `poll`, `low`: see `Env`.
+pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>, outside: &[usize], poll: (usize, usize), low: usize) -> Compiled {
     let mut rt = HashMap::new();
     let win = m.isa().default_call_conv() == cranelift::codegen::isa::CallConv::WindowsFastcall;
     for (n, ps, r) in RUNTIME {
@@ -209,7 +212,7 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>, 
         (s, start, m.declare_function("fdg_random_again", Linkage::Import, &sig).unwrap())
     });
     let call_line = m.declare_data("tn_call_line", Linkage::Import, true, false).unwrap();
-    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd, hot, poll, call_line };
+    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd, hot, poll, low, checked: if low != 0 { crate::deep::checked(p, outside) } else { vec![] }, call_line };
     env.inl = bodies(p, &env);
     let mut codes = generate(p, &env, tests);
     codes.retain(|c| !outside.contains(&c.0));
@@ -712,6 +715,14 @@ impl<'a> G<'_, 'a> {
             let n = self.vv[i].len().max(1);
             self.def_local(i, ps[k..k + n].to_vec());
             k += n;
+        }
+        if self.env.low != 0 && self.p.funcs.iter().position(|g| std::ptr::eq(g, f)).is_some_and(|i| self.env.checked[i]) {
+            // deep recursion is an error of the call: the host has no handler for the end of the stack
+            let at = self.int(self.env.low as i64);
+            let low = self.b.ins().load(I, MemFlagsData::trusted(), at, 0);
+            let sp = self.b.ins().get_stack_pointer(I);
+            let bad = self.b.ins().icmp(IntCC::UnsignedLessThan, sp, low);
+            self.stop(bad, 9, f.sp.line);
         }
         if tidy {
             self.mark = self.rt("tn_mark", &[]);

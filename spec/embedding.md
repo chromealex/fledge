@@ -65,7 +65,9 @@ The new code keeps the limits, host functions and capabilities that the program 
 
 Programs run in the interpreter (`fledge run --interpret`), unless the host asks for machine code (below).
 One call runs at a time. Calls from other threads wait.
-Calls use at most 1 MB of the caller's stack; `fledge_set_stack` changes that. Deeper recursion stops with FDG1009.
+Calls use at most 1 MB of the caller's stack; `fledge_set_stack` changes that. A thread with less
+stack gets less: 64 KB at its end stay free. The system does not know the stack of a fiber of the host, so set its
+size with `fledge_set_stack`. Deeper recursion stops with FDG1009, in machine code too.
 `exit` inside a call is a runtime error (FDG1016). `print` writes to standard output.
 A runtime error frees all memory of the call, as a return does.
 A bad memory access, in C code that Fledge calls or by a bug in Fledge, ends the host like any native crash: libfledge
@@ -163,7 +165,7 @@ Machine code. `fledge_context_jit(c, 1)` compiles later programs with the Cranel
 (`FLEDGE_EMBED_JIT=1` turns it on for new contexts). Calls then cost what a C call costs. Limits of memory and
 time, `fledge_interrupt` and capabilities hold as in the interpreter (each round of a loop checks a flag, which costs
 nothing measurable, so `fledge_interrupt` works without `fledge_set_interruptible`; a watchdog thread sets the flag
-when the time is up). Limits of steps and the check of deep recursion need the interpreter, and
+when the time is up). Limits of steps need the interpreter, and
 errors of capabilities have no line: use the interpreter for code you do not trust.
 
 ## Compiled instead: a library with a header

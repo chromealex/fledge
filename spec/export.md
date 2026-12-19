@@ -79,8 +79,8 @@ A runtime error (FDG1xxx) ends only the call. A function with a status gives 101
 fields, a NULL `ptr`). `physics_error()` is then the error as JSON, as `fledge run` prints it, and stays until
 the next call on the thread; after a call that worked it is NULL. `physics_on_error(handler, ctx)` gets every
 runtime error of every thread. `exit` inside the library is FDG1016, not the end of the host. Endless recursion
-crashes the host as in C, and so does a bad memory access in C code that Fledge calls: the library installs no signal
-handlers and does not touch stdout buffering. For isolation, run Fledge in a process of its own.
+is FDG1009, see Stack. A bad memory access in C code that Fledge calls crashes the host as in C: the library
+installs no signal handlers and does not touch stdout buffering. For isolation, run Fledge in a process of its own.
 
 ## Memory
 
@@ -173,6 +173,23 @@ Any thread may call any exported function at any time, also many at once: each t
 thread that made it: another thread may read it while it is valid, not change it. A function value made on one
 thread may be called on another, as long as its thread keeps it (`physics_keep`). `parallel` loops and `spawn`
 inside a call work as in a program.
+
+## Stack
+
+The library runs on the stack of the thread that calls it. Functions that may recurse compare it with a limit when
+they start, and recursion that comes too deep ends the call with FDG1009. So do the walks through deep data
+(`freeze`, values for another thread). Recursion through callbacks (host, Fledge, host, Fledge) counts as well.
+
+- The limit comes from the real bounds of the calling thread, at each call from the host. 64 KB above the end of
+  the stack stay free for C functions that Fledge calls and for small functions without a check; on a stack of less
+  than 256 KB, a quarter of it. A C function that needs more than this can still overflow.
+- Fibers and coroutines of the host: Windows knows the bounds of its fibers. Elsewhere the system does not know such
+  a stack, and the library then counts on 128 KB below the caller. `physics_set_stack(bytes)` says how many
+  bytes below the caller the calls of this thread may use, for a fiber with more or less; 0 is the default again.
+  A fiber may switch away inside a call (in a callback) when it goes on on the same thread, after the calls that began
+  there meanwhile have ended.
+  It also lowers the limit of a normal thread, and never raises it.
+- Code that breaks memory in other ways (`ptr`, C functions) still crashes the host: FDG1033 is for programs.
 
 ## How it works
 

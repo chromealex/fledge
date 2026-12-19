@@ -77,7 +77,8 @@ void fledge_free_string(const char *s, int64_t len);
  * {"ok":false,"restart":{"what":..,"name":..,"why":..}}. On 1 and 2 p stays as it was. See spec/hot.md. */
 int32_t fledge_reload(fledge_program *p, const char *source, char **error);
 
-/* Bytes of the caller's stack that calls may use (1 MB at first); deeper recursion stops with FDG1009. */
+/* Bytes of the caller's stack that calls may use (1 MB at first, and never more than the thread has); deeper
+ * recursion stops with FDG1009. On a fiber of your own, set a size that fits it: the system does not know its end. */
 void fledge_set_stack(fledge_program *p, uint64_t bytes);
 
 void fledge_free(fledge_program *p);
@@ -133,9 +134,8 @@ void fledge_handle_free(fledge_value v);
  * as "fn set_pos(id: int, x: f64, z: f64)"; a host struct is passed as its address. Gives 0, or 1 for a bad header. */
 int32_t fledge_extern(fledge_context *c, const char *header, const void *f);
 /* Programs compiled in c from now on run as machine code (1) or in the interpreter (0, at first). Machine code
- * keeps the limits of memory and time, fledge_interrupt and capabilities, but not the limit of steps, and deep
- * recursion is not caught. Gives 0, or 1 when
- * this system cannot make machine code. FLEDGE_EMBED_JIT=1 in the environment turns it on for new contexts. */
+ * keeps the limits of memory, time and stack, fledge_interrupt and capabilities, but not the limit of steps.
+ * Gives 0, or 1 when this system cannot make machine code. FLEDGE_EMBED_JIT=1 in the environment turns it on for new contexts. */
 int32_t fledge_context_jit(fledge_context *c, int32_t on);
 /* 1 when p runs as machine code. */
 int32_t fledge_is_jit(fledge_program *p);

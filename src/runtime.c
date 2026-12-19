@@ -735,6 +735,106 @@ static void tn_stack_again(void) { if (tn_over && _resetstkoflw()) tn_over = 0; 
 #else
 #define tn_stack_again() ((void)0)
 #endif
+// The stack of a library (spec/export.md, "Stack"). A library installs no signal handler, so its functions that may
+// recurse (src/deep.rs) compare the stack with the limit of the thread when they start: too deep is FDG1009. The
+// limit is 0, so never reached, in programs, which have the handler, and on threads that no library call runs on.
+TN_VAR __thread uintptr_t tn_low;
+TN_VAR __thread int64_t tn_low_room; // bytes below the caller that the host gave (tn_lib_stack), or 0
+TN_VAR __thread uintptr_t tn_low_top; // where the call from the host started that set the limit
+TN_VAR int tn_low_on; // a library is at work
+#define TN_ROOM 65536 // kept free below the limit: for functions without a check, the runtime and C functions
+static inline __attribute__((always_inline)) uintptr_t tn_sp(void) {
+    uintptr_t s;
+#if defined(__aarch64__) || defined(__arm__)
+    __asm__ volatile("mov %0, sp" : "=r"(s));
+#elif defined(__x86_64__)
+    __asm__ volatile("movq %%rsp, %0" : "=r"(s));
+#else
+    s = (uintptr_t)__builtin_frame_address(0);
+#endif
+    return s;
+}
+TN_STOP TN_FAR void tn_too_deep(void) {
+    TN_IN_PART();
+    snprintf(tn_err, sizeof tn_err, "%s", TN_R009);
+    tn_raise();
+}
+// Reading a thread's own limit in each call made fib 50 % slower, so a call first asks for the 16 KB of addresses it is
+// in: counted there are the threads whose room below the limit it belongs to. Functions between two checks take less than that room, so
+// none can step over it. Two places 1 GB apart share a count: where another thread's room is counted, a call compares with
+// its own limit, which is slower and never wrong.
+#ifdef __wasi__ // one thread, and a table would cost memory
+#define TN_IS_LOW() __builtin_expect(tn_sp() < tn_low, 0)
+static inline void tn_low_count(void) {}
+static inline void tn_low_uncount(void) {}
+#else
+TN_VAR uint32_t tn_low_rooms[65536];
+TN_VAR __thread uintptr_t tn_low_counted; // the limit whose room this thread counts in, or 0
+#define TN_IS_LOW() (__builtin_expect(__atomic_load_n(&tn_low_rooms[(uint16_t)(tn_sp() >> 14)], __ATOMIC_RELAXED) != 0, 0) && tn_sp() < tn_low)
+static void tn_low_add(uintptr_t low, uint32_t n) {
+    for (uintptr_t a = (low - TN_ROOM) >> 14; a <= low >> 14; a++) __atomic_fetch_add(&tn_low_rooms[(uint16_t)a], n, __ATOMIC_RELAXED);
+}
+// After each change of tn_low, before code with a check runs. A thread sees what it counted itself, whatever others do.
+// It stays counted between the calls of a host, as the next call mostly has the same limit, until the thread ends.
+static inline void tn_low_count(void) {
+    if (tn_low == tn_low_counted || !tn_low) return;
+    tn_low_add(tn_low, 1);
+    if (tn_low_counted) tn_low_add(tn_low_counted, (uint32_t)-1);
+    tn_low_counted = tn_low;
+}
+static void tn_low_uncount(void) {
+    if (tn_low_counted) tn_low_add(tn_low_counted, (uint32_t)-1);
+    tn_low_counted = 0;
+}
+#endif
+#define TN_LOW() do { if (TN_IS_LOW()) tn_too_deep(); } while (0)
+// *lo: the lowest address that functions with a check may use on the stack this thread runs on, TN_ROOM above its end,
+// or a quarter of a small stack. Gives 0 when the system does not know the stack, as for a fiber
+// with memory of its own.
+TN_VAR __thread uintptr_t tn_stack_from, tn_stack_to; // a thread keeps its stack; Linux reads a file to find that of the first
+static inline uintptr_t tn_reserve(uintptr_t size) { return size / 4 < TN_ROOM ? size / 4 : TN_ROOM; }
+TN_FAR int tn_stack_bounds(uintptr_t sp, uintptr_t *lo) {
+#ifdef _WIN32
+    // Windows keeps both for the fiber that runs; the pages for the handler of an overflow are not free
+    ULONG_PTR a = 0, b = 0;
+    ULONG g = 0;
+    GetCurrentThreadStackLimits(&a, &b);
+    SetThreadStackGuarantee(&g);
+    *lo = (uintptr_t)a + g + 12288 + tn_reserve(b - a);
+    return sp >= a && sp < b;
+#elif defined(__wasi__)
+    (void)sp; (void)lo;
+    return 0;
+#else
+    if (!tn_stack_to) {
+#ifdef __APPLE__
+        tn_stack_to = (uintptr_t)pthread_get_stackaddr_np(pthread_self());
+        tn_stack_from = tn_stack_to - pthread_get_stacksize_np(pthread_self());
+#else
+        pthread_attr_t at;
+        void *p = 0;
+        size_t n = 0, g = 0;
+        if (pthread_getattr_np(pthread_self(), &at)) return 0;
+        pthread_attr_getstack(&at, &p, &n);
+        pthread_attr_getguardsize(&at, &g);
+        pthread_attr_destroy(&at);
+        tn_stack_from = (uintptr_t)p + g;
+        tn_stack_to = (uintptr_t)p + n;
+#endif
+    }
+    *lo = tn_stack_from + tn_reserve(tn_stack_to - tn_stack_from);
+    return sp >= tn_stack_from && sp < tn_stack_to;
+#endif
+}
+// Sets the limit for what runs from here on. On a stack that the system does not know, 128 KB below the caller
+// count as free, unless the host said how much is.
+TN_FAR void tn_low_set(void) {
+    uintptr_t sp = tn_sp(), lo = 0, room = tn_low_room ? (uintptr_t)tn_low_room : 131072;
+    if (!tn_stack_bounds(sp, &lo)) lo = sp - room + tn_reserve(room);
+    else if (tn_low_room && sp > lo + room) lo = sp - room + tn_reserve(room);
+    tn_low = lo;
+    tn_low_count();
+}
 #ifdef __wasi__ // wasm has no signals: a stack overflow there is a trap of the engine
 #define tn_stack_note() ((void)0)
 #else
@@ -3048,6 +3148,7 @@ static void *tn_helper(void *alt) {
     sigaltstack(&ss, 0);
     tn_stack_note();
 #endif
+    if (tn_low_on) tn_low_set();
     uint64_t seen = 0;
     pthread_mutex_lock(&tn_pool.lock);
     for (;;) {
@@ -3819,7 +3920,7 @@ static int tn_unbig(tn_side *s, void *owner) {
 static void tn_objc_unrec(tn_side *s, void *o);
 static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int depth) {
     if (i && p && d[i] == 7) { tn_objc_unrec(s, p); return; } // an objc.id: its record, not the object, is young
-    if (!i || !p || depth > 10000 || !tn_young_in(p, s)) return;
+    if (!i || !p || depth > 10000 || TN_IS_LOW() || !tn_young_in(p, s)) return;
     switch (d[i]) {
     case 1: tn_pend(s, p, 4 + ((tn_str *)p)->len); return;
     case 2: {
@@ -4330,6 +4431,7 @@ TN void tn_thread_init(void) {
     tn_alt_stack = ss.ss_sp;
     tn_stack_note();
 #endif
+    if (tn_low_on) tn_low_set();
 }
 // Runs f(arg), which calls Fledge code. A runtime error there ends only this call, and the result is the error as
 // JSON (valid until the next error on this thread); else the result is null. Parallel loops in it run on this
@@ -4824,7 +4926,7 @@ static void tn_arena_small(tn_arena *a) { tn_arena_sized(a, 1024); }
 // Callbacks that C makes into Fledge through std/objc.c: each runs in an arena of its own that is never freed, so
 // what it keeps outlives the region of the code below it. Tidy functions and loops free in it as anywhere. An arena
 // is used again by later callbacks, of any thread; nested ones take another.
-typedef struct tn_cb { struct tn_cb *next; tn_arena own, before; void *fn, *ret, *mark; sigjmp_buf *guard; int frees; } tn_cb;
+typedef struct tn_cb { struct tn_cb *next; tn_arena own, before; void *fn, *ret, *mark; sigjmp_buf *guard; int frees, low; } tn_cb;
 TN_VAR pthread_mutex_t tn_cb_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER);
 TN_VAR tn_cb *tn_cb_spare;
 TN_VAR __thread tn_cb *tn_cb_top;
@@ -4837,6 +4939,8 @@ TN void tn_cb_enter(void *fn, void *ret) {
     pthread_mutex_unlock(&tn_cb_mu);
     if (!c && !(c = calloc(1, sizeof *c))) tn_panic(10, 0, 0, 0);
     c->fn = fn; c->ret = ret; c->guard = tn_guard; c->frees = 0;
+    c->low = tn_low_on && !tn_low; // a thread of C that no call of the library runs on
+    if (c->low) tn_low_set();
     c->next = tn_cb_top;
     tn_cb_top = c;
     tn_arena_get(&c->before);
@@ -4859,6 +4963,7 @@ TN void *tn_cb_leave(void *result) {
     tn_arena_get(&c->own);
     tn_arena_set(&c->before);
     tn_cb_top = c->next;
+    if (c->low) tn_low = 0;
     void *ret = c->ret;
     pthread_mutex_lock(&tn_cb_mu);
     c->next = tn_cb_spare;
@@ -4969,6 +5074,7 @@ static char *tn_cp_fn(int64_t f, int before, tn_memo *m) {
     return p;
 }
 static int64_t tn_cp_val(const tn_desc *d, int t, int64_t v) {
+    TN_LOW();
     const int *x = d->ent[t];
     if (tn_frozen((void *)v)) return v; // read only: shared as it is
     if (d->memo) { int64_t was = tn_memo_get(d->memo, v); if (was) return was; }
@@ -5190,9 +5296,10 @@ static int tn_thread(void *(*f)(void *), void *arg) {
 static void *tn_own_thread(void) {
     ULONG g = 65536;
     SetThreadStackGuarantee(&g);
+    if (tn_low_on) tn_low_set();
     return 0;
 }
-static void tn_own_thread_end(void *alt) { (void)alt; tn_thread_memory(); }
+static void tn_own_thread_end(void *alt) { (void)alt; tn_low_uncount(); tn_thread_memory(); }
 #else
 static int tn_thread(void *(*f)(void *), void *arg) {
     pthread_attr_t at;
@@ -5216,6 +5323,7 @@ static void tn_own_thread_end(void *alt) {
     sigaltstack(tn_alt_before.ss_sp && !(tn_alt_before.ss_flags & SS_DISABLE) ? &tn_alt_before : &ss, 0);
     tn_alt_stack = 0;
     free(alt);
+    tn_low_uncount();
     tn_thread_memory();
 }
 #endif
@@ -5988,6 +6096,7 @@ static int64_t tn_fz_fields(const tn_desc *d, const int *y, int64_t v) {
     return (int64_t)p;
 }
 static int64_t tn_fz_val(const tn_desc *d, int t, int64_t v) {
+    TN_LOW();
     if (!v || tn_frozen((void *)v)) return v;
     const int *x = d->ent[t];
     switch (x[0]) {
@@ -6324,6 +6433,7 @@ static void tn_reach_fields(tn_reach *r, const tn_desc *d, const int *y, int64_t
     for (int k = 0; k < y[1]; k++) tn_reach_item(r, d, y[3 + 2 * k], (char *)v + y[2 + 2 * k], job, w);
 }
 static void tn_reach_val(tn_reach *r, const tn_desc *d, int t, int64_t v, int job, int w) {
+    TN_LOW();
     if (!v || tn_frozen((void *)v)) return;
     const int *x = d->ent[t];
     switch (x[0]) {
@@ -6621,7 +6731,7 @@ TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
 // of its arena, so that what the last call gave can still be passed to this one. tn_lib_keep moves both bases up.
 // Arrays of C memory (tn_lib_view) are noted in tn_lib_foreign, so that a push copies them into Fledge memory
 // instead of resizing them (tn_grow).
-typedef struct { sigjmp_buf j; sigjmp_buf *before; int held, nforeign, depth; void *sides; } tn_lib_frame;
+typedef struct { sigjmp_buf j; sigjmp_buf *before; int held, nforeign, depth; void *sides; uintptr_t low, sp; } tn_lib_frame;
 TN_VAR int tn_lib_state;                // 0 not ready, 1 getting ready, 2 ready
 TN_VAR __thread int tn_lib_ready;       // this thread has made a call
 // tn_lib_depth (calls of exported functions on this thread that have not returned) is defined at tn_exit
@@ -6784,6 +6894,7 @@ TN void tn_lib_init(void) {
         if (tn_lib_files) tn_set_files(tn_lib_files);
         if (tn_lib_caps) tn_caps_set(tn_lib_caps);
         __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED); // host threads may print at the same time
+        tn_low_on = 1;
         __atomic_store_n(&tn_lib_state, 2, __ATOMIC_RELEASE);
     } else while (__atomic_load_n(&tn_lib_state, __ATOMIC_ACQUIRE) != 2) sched_yield();
 }
@@ -6809,10 +6920,17 @@ TN void tn_lib_enter(tn_lib_frame *f, int top) {
     tn_lib_status = 0; tn_lib_code = -1; tn_lib_msg[0] = 0;
     f->before = tn_guard; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = tn_lib_depth; f->sides = tn_sides_now();
     tn_lib_depth++;
+    f->low = tn_low;
+    f->sp = tn_low_top;
+    // a call inside another one keeps its limit when it is on the same stack, between its start and its limit
+    uintptr_t sp = tn_sp();
+    if (!tn_low || sp > tn_low_top || sp < tn_low - TN_ROOM) { tn_low_set(); tn_low_top = sp; }
     TN_CATCHES();
     tn_guard = &f->j;
 }
-TN void tn_lib_leave(tn_lib_frame *f) { tn_guard = f->before; tn_lib_depth = f->depth; tn_lib_nforeign = f->nforeign; }
+// How much of the stack below them the calls of this thread may use; 0: as much as the system says it has.
+TN void tn_lib_stack(int64_t bytes) { tn_low_room = bytes > 0 ? bytes : 0; }
+TN void tn_lib_leave(tn_lib_frame *f) { tn_low = f->low; tn_low_count(); tn_low_top = f->sp; tn_guard = f->before; tn_lib_depth = f->depth; tn_lib_nforeign = f->nforeign; }
 // after a runtime error, which jumped to f->j
 TN void tn_lib_failed(tn_lib_frame *f) {
     tn_lib_leave(f);
@@ -6857,6 +6975,7 @@ TN void tn_lib_thread_end(void) {
     memset(&tn_lib_other, 0, sizeof tn_lib_other);
     for (tn_chunk *c = tn_spare, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
     tn_spare = 0;
+    tn_low_uncount();
     tn_lib_ready = 0;
     __atomic_sub_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
 }
@@ -7023,6 +7142,24 @@ TN void tn_embed_traps(void) {
     sigaction(SIGILL, &sa, &tn_host_ill);
 }
 #endif
+// The limit of the stack for a call that the host makes: `room` bytes below it, and less when the thread has less.
+// A call inside another one on a stack that the system does not know (a fiber) keeps the limit of the outer one.
+// Machine code reads the limit in tn_low_code: one thread at a time runs an embedded program. Gives the limit before.
+TN_VAR uintptr_t tn_low_code;
+TN uintptr_t *tn_low_at(void) { return &tn_low_code; }
+TN void tn_low_back(uintptr_t low) {
+    tn_low = tn_low_code = low;
+    if (low) tn_low_count();
+    else tn_low_uncount(); // a thread of the host does not say when it ends
+}
+TN uintptr_t tn_low_enter(int64_t room) {
+    uintptr_t sp = tn_sp(), lo = 0, was = tn_low, low = sp > (uintptr_t)room ? sp - (uintptr_t)room : 1;
+    if (tn_stack_bounds(sp, &lo)) low = lo > low ? lo : low;
+    else if (was && sp <= tn_low_top && sp >= was) low = was;
+    else tn_low_top = sp;
+    tn_low_back(low);
+    return was;
+}
 TN const char *tn_embed_set_traps(const char *t) { const char *old = tn_traps; tn_traps = t; return old; }
 
 // Coroutines of embedded programs (fledge_co_new): a call that runs on a stack of its own and can stop in a host

@@ -1,0 +1,120 @@
+// for tests/export/deep.c: every way to use up the stack
+enum List {
+	End
+	Item(int, List)
+}
+
+struct Account {
+	total: int
+}
+
+@export fn down(n: int) -> int {
+	if n==0 {
+		return 0
+	}
+	return down(n-1)+n%7
+}
+
+fn odd(n: int) -> int {
+	if n==0 {
+		return 0
+	}
+	return even(n-1)+1
+}
+
+@export fn even(n: int) -> int {
+	if n==0 {
+		return 1
+	}
+	return odd(n-1)*3%1000
+}
+
+// each level keeps a text: what an ended call made must be freed
+fn texts(n: int, s: str) -> int {
+	let t = s+$"{n} and some more text so that it is not small"
+	if n==0 {
+		return len(t)
+	}
+	return texts(n-1, "x")+len(t)%3
+}
+
+@export fn keeps(n: int) -> int {
+	return texts(n, "")
+}
+
+// through a function value of the host, which calls this again
+@export fn bounce(n: int, f: fn(int) -> int) -> int {
+	return f(n)+1
+}
+
+fn chain(n: int) -> List {
+	var all = List.End
+	for i in 0..n {
+		all = List.Item(i, all)
+	}
+	return all
+}
+
+fn first(l: List) -> int {
+	match l {
+		Item(v, _) => return v
+		End => return -1
+	}
+}
+
+// the runtime's and the generated functions that walk data
+@export fn copies(n: int) -> int {
+	let t = spawn first(chain(n))
+	return wait(t)
+}
+
+@export fn freezes(n: int) -> int {
+	return first(freeze(chain(n)))
+}
+
+@export fn task(n: int) -> int {
+	let t = spawn down(n)
+	return wait(t)
+}
+
+@export fn loops(n: int) -> long {
+	var sum: long = 0
+	parallel for i in 0..64 {
+		var k = i
+		if i==63 {
+			k = n
+		}
+		sum += down(k)
+	}
+	return sum
+}
+
+fn inner(x: int, n: int) -> int {
+	if n==0 {
+		return x
+	}
+	return nested([x], n-1)
+}
+
+fn nested(v: [int], n: int) -> int {
+	return map(v, x => inner(x, n))[0]
+}
+
+@export fn maps(n: int) -> int {
+	return nested([7], n)
+}
+
+@export fn locked(n: int) -> int {
+	let book = mutex(Account { total: 0 })
+	var sum = 0
+	lock book as a {
+		a.total += 1
+		a.total += down(n)
+		sum = a.total
+	}
+	return sum
+}
+
+@export fn ready() -> str {
+	return "ready"
+}

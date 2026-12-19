@@ -27,6 +27,7 @@ extern "C" {
     fn tn_catch(f: extern "C" fn()) -> *const c_char;
     fn tn_panic(code: i64, line: i64, a: i64, b: i64) -> !;
     fn tn_conc(op: i64, a: i64, b: i64, c: i64, d: i64) -> i64;
+    fn tn_low_at() -> *const usize;
 }
 
 /// Functions that stop the call: k of caps.rs, NO_PROCESS or NO_THREADS. Machine code calls them in place of
@@ -125,7 +126,7 @@ impl Jit {
         b.symbol_lookup_fn(Box::new(crate::native::lookup));
         let mut m = JITModule::new(b);
         let outside: Vec<usize> = natives.iter().map(|n| n.0).collect();
-        let c = crate::clif::compile(&mut m, prog, false, None, &outside, (stop, fledge_jit_stopped as *const () as usize));
+        let c = crate::clif::compile(&mut m, prog, false, None, &outside, (stop, fledge_jit_stopped as *const () as usize), unsafe { tn_low_at() } as usize);
         let mut ctx = m.make_context();
         let mut fbc = FunctionBuilderContext::new();
         let fc = m.isa().frontend_config();
@@ -219,7 +220,8 @@ impl Jit {
     }
 
     /// Call function `i` with `vals` (of shapes `params`) inside a call (embed::enter).
-    pub(crate) fn call(&self, i: usize, vals: &[V], params: &[Sh], ret: &Sh) -> Result<V, String> {
+    /// `room`: bytes of stack that the call may use.
+    pub(crate) fn call(&self, i: usize, vals: &[V], params: &[Sh], ret: &Sh, room: usize) -> Result<V, String> {
         let entry = self.entries[i];
         if entry == 0 {
             return Err("{\"code\":\"FDG0006\",\"message\":\"this function has no machine code entry\"}".into());
@@ -242,7 +244,9 @@ impl Jit {
         }
         let old = unsafe { tn_embed_set_traps(self.traps) };
         let before = JCALL.replace((entry, words.as_ptr(), &mut out));
+        let low = unsafe { crate::interp::tn_low_enter(room as i64) };
         let e = unsafe { tn_catch(jit_one) };
+        unsafe { crate::interp::tn_low_back(low) };
         JCALL.set(before);
         unsafe { tn_embed_set_traps(old) };
         if e.is_null() {

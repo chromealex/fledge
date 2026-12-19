@@ -156,7 +156,9 @@ pub extern "C" fn fledge_co_resume(co: *mut Co, in_: FledgeValue, result: *mut F
     DEPTH.set(c.depth);
     NOW.set(co);
     c.state = State::Running;
+    let low = unsafe { *interp::tn_low_at() };
     let done = unsafe { tn_co_resume(c.raw) } != 0;
+    unsafe { interp::tn_low_back(low) };
     c.depth = DEPTH.get();
     DEPTH.set(depth);
     NOW.set(now);
@@ -190,7 +192,9 @@ pub extern "C" fn fledge_yield(v: FledgeValue) -> FledgeValue {
     };
     c.out_keep.clear();
     c.out = kept(&v, &mut c.out_keep);
+    let low = unsafe { *interp::tn_low_at() }; // of this stack
     unsafe { tn_co_yield(c.raw) };
+    unsafe { interp::tn_low_back(low) };
     if c.cancel {
         interp::unhandled(b"the coroutine was freed while it waited");
     }

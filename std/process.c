@@ -84,7 +84,7 @@ static void p_quote(pbuf *b, const char *a) {
 typedef struct { HANDLE h; pbuf *to; const char *from; int64_t n; } p_pipe;
 static DWORD WINAPI p_reader(void *u) {
     p_pipe *p = u;
-    char buf[65536];
+    char buf[16384]; // small: the stack may be one of a host's threads
     DWORD k;
     while (ReadFile(p->h, buf, sizeof buf, &k, 0) && k) p_add(p->to, buf, k);
     return 0;
@@ -260,7 +260,7 @@ int32_t fdg_process_run(const char *cmd, const char *args, int32_t n, const char
     } else {
         fcntl(in[1], F_SETFL, O_NONBLOCK);
     }
-    char buf[65536];
+    char buf[16384]; // small: the stack may be one of a host's threads
     int open_out = 1, open_err = 1;
     while (open_out || open_err || in[1] >= 0) {
         struct pollfd p[3];
