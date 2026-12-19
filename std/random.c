@@ -46,7 +46,7 @@ void fdg_random_seed(int64_t n) {
 
 static void rn_start(void) {
     int64_t n = 0;
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__ANDROID__) // Android has getrandom only from API 28 on
     arc4random_buf(&n, sizeof n);
 #elif defined(__linux__)
     if (getrandom(&n, sizeof n, 0) != sizeof n) n = (int64_t)(uintptr_t)&n ^ (int64_t)time(0);
