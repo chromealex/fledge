@@ -1,7 +1,8 @@
 #!/bin/bash
 # The module zip against other tools, in both directions: names in other letters, long names, empty files and folders,
-# a path of 400 characters, and, with FLEDGE_TEST_BIG set, an archive over 4 GB (needs 6 GB of disk). Python's zipfile and the tool of the system:
-# tar on Windows and macOS (bsdtar), else unzip. Works only in a new temporary folder.
+# a path of 400 characters, and, with FLEDGE_TEST_BIG set, an archive over 4 GB (needs 6 GB of disk).
+# Python's zipfile and the tool of the system: tar on macOS, PowerShell on Windows (tar.exe, started from MSYS, skips names in other letters in any archive, also
+# in one of zipfile), else unzip. Works only in a new temporary folder.
 # Usage: tests/zip_files.sh [path to fledge]   (with FLEDGE_TEST_ZIP set, a missing libzip is a failure and not a SKIP)
 here=$(cd "$(dirname "$0")" && pwd)
 fledge=${1:-$here/../target/release/fledge}
@@ -110,15 +111,9 @@ f="src/中文/文件.bin"
 z gzip "$f" a.gz; "$py" t.py gunzip a.gz a > log 2>&1 && cmp "$f" a || fail "gzip of Fledge, by Python: $out $(tail -1 log)"
 "$py" t.py gzip "$f" b.gz; z gunzip b.gz b; cmp "$f" b || fail "gzip of Python, by Fledge: $out"
 mkdir sys; tool=
-if [ -n "$win" ] && [ -x /c/Windows/System32/tar.exe ]; then tool="tar of Windows"; /c/Windows/System32/tar.exe -xf ours.zip -C sys > log 2>&1
-elif [ "$(uname -s)" = Darwin ]; then tool="tar of macOS"; /usr/bin/tar -xf ours.zip -C sys > log 2>&1
-elif command -v unzip > /dev/null; then tool=unzip; unzip -q ours.zip -d sys > log 2>&1; fi
-# tar of Windows started from MSYS cannot write names in other letters, from any archive: then it proves nothing here
-if [ -n "$win" ] && [ -n "$tool" ]; then
-    mkdir ctl; /c/Windows/System32/tar.exe -xf theirs.zip -C ctl > log2 2>&1
-    "$py" t.py same src ctl files > /dev/null 2>&1 || { echo "SKIP zip_files: $tool: it cannot unpack the archive of zipfile either: $(head -1 log2)"; tool=other; }
-fi
-if [ "$tool" = other ]; then :; elif [ -n "$tool" ]; then same src sys "an archive of Fledge, by $tool ($(head -2 log))" files; else echo "SKIP zip_files: the tool of the system: there is none"; fi
+if [ "$(uname -s)" = Darwin ]; then tool="tar of macOS"; /usr/bin/tar -xf ours.zip -C sys > log 2>&1
+elif [ -z "$win" ] && command -v unzip > /dev/null; then tool=unzip; unzip -q ours.zip -d sys > log 2>&1; fi
+if [ -n "$tool" ]; then same src sys "an archive of Fledge, by $tool ($(head -2 log))" files; elif [ -z "$win" ]; then echo "SKIP zip_files: the tool of the system: there is none"; fi
 if [ -n "$win" ]; then
     powershell -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$dir")\\ours.zip' -DestinationPath '$(cygpath -w "$dir")\\ps'" > log 2>&1; same src ps "an archive of Fledge, by PowerShell ($(head -2 log))" files
 fi
