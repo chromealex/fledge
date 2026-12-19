@@ -10,6 +10,7 @@
 // their exact size.
 #include INFLATE_C
 #include <limits.h>
+#include <signal.h>
 #include <stdio.h>
 #include <time.h>
 #ifndef NO_ZLIB
@@ -181,14 +182,42 @@ static int ref(const uint8_t *in, size_t n, int fmt, uint8_t **po, size_t *pl, s
     }
     return r;
 }
+static const uint8_t *now_in; // the stream of this case, for stopped()
+static size_t now_n;
+static int now_fmt;
+static const char *now_at = "start";
+static char now_what[300]; // what zlib and std/inflate.c said
+// the name of a saved stream, and the whole of it in hex when it is short
+static void show(const char *f, const uint8_t *in, size_t n) {
+    printf("  saved as %s", f);
+    if (n <= 1500) {
+        printf(": ");
+        for (size_t i = 0; i < n; i++) printf("%02x", in[i]);
+    }
+    puts("");
+    fflush(stdout);
+}
+// The checker stops here by a signal or a call of zlib that fails: says where and keeps the stream.
+static void stopped(int sig) {
+    signal(sig, SIG_DFL);
+    printf("STOPPED by signal %d in: %s, case=%ld fmt=%d n=%zu\n", sig, now_at, cases, now_fmt, now_n);
+    fflush(stdout);
+    FILE *p = now_in ? fopen("crash-stopped.bin", "wb") : 0;
+    if (p) {
+        fwrite(now_in, 1, now_n, p);
+        fclose(p);
+        show("crash-stopped.bin", now_in, now_n);
+    }
+    raise(sig);
+}
 static void save(const uint8_t *in, size_t n, int fmt, const char *why) {
     char f[200];
     snprintf(f, 200, "crash-%s-%d-%ld.bin", why, fmt, cases);
     FILE *p = fopen(f, "wb");
     fwrite(in, 1, n, p);
     fclose(p);
-    printf("MISMATCH %s fmt=%d n=%zu case=%ld\n", why, fmt, n, cases);
-    fflush(stdout);
+    printf("MISMATCH %s fmt=%d n=%zu case=%ld: %s\n", why, fmt, n, cases, now_what);
+    show(f, in, n);
     if (++bad > 20) exit(1);
 }
 static const char *corpus; // the folder for `check corpus`
@@ -197,6 +226,7 @@ static void check(const uint8_t *src, size_t n, int fmt) {
     uint8_t *in = place(0, n), *zo;
     if (n) memcpy(in, src, n);
     size_t zl, zu;
+    now_in = in; now_n = n; now_fmt = fmt; now_at = "zlib's inflate";
     int zr = ref(in, n, fmt, &zo, &zl, &zu, corpus ? 300000 : 64u << 20);
     if (zr == 2) {
         free(zo);
@@ -221,6 +251,7 @@ static void check(const uint8_t *src, size_t n, int fmt) {
         return;
     }
     // all at once, with room that grows
+    now_at = "fdg_inflate_all";
     int64_t cap = R(3) ? fdg_inflate_guess((char *)in, n) : R(400);
     if (cap > 80 << 20) cap = 80 << 20;
     int k = 1, r;
@@ -235,6 +266,7 @@ static void check(const uint8_t *src, size_t n, int fmt) {
     }
     size_t l = fdg_inflate_made(h);
     hist[r]++;
+    snprintf(now_what, sizeof now_what, "zlib %s, %zu bytes out of %zu; ours status %d, %zu out of %zu", zr ? "refuses" : "takes", zl, zu, r, l, (size_t)fdg_inflate_used(h));
     if ((r == FI_END) != (zr == 0))
         save(in, n, fmt, "oneshot-status");
     else if (!zr && (l != zl || memcmp(o, zo, l)))
@@ -251,6 +283,7 @@ static void check(const uint8_t *src, size_t n, int fmt) {
         }
     }
     // streaming, with pieces of input and output of any size
+    now_at = "fdg_inflate_step";
     size_t ci = R(4) == 0 ? 1 : 1 + R(R(2) ? 20 : 70000), co = R(4) == 0 ? 1 : 1 + R(R(2) ? 300 : 200000);
     if ((ci < 8 || co < 8) && (n > 200000 || zl > 200000)) ci = co = 5000;
     int vary = R(2), st, same = 1, spin = 0;
@@ -276,10 +309,13 @@ static void check(const uint8_t *src, size_t n, int fmt) {
             break;
         }
     }
+    size_t k0 = strlen(now_what);
+    snprintf(now_what + k0, sizeof now_what - k0, "; in pieces of %zu into %zu: status %d, %zu out of %zu%s", ci, co, st, got, (size_t)fdg_inflate_used(h), same ? "" : ", other bytes");
     if ((st == FI_END) != (zr == 0) || !same || (zr ? st != r : got != zl || (size_t)fdg_inflate_used(h) != zu))
         save(in, n, fmt, "stream");
     fdg_inflate_free(h);
     free(zo);
+    now_in = 0;
 }
 static size_t text(uint8_t *b, size_t n) {
     int kind = R(7);
@@ -326,6 +362,7 @@ static size_t text(uint8_t *b, size_t n) {
     return n;
 }
 static size_t pack(uint8_t *out, size_t cap, const uint8_t *in, size_t n, int fmt) {
+    now_at = "zlib's deflate";
     int wb = 9 + R(7);
     wb = fmt == 0 ? -wb : fmt == 1 ? wb : wb + 16;
     z_stream z = {0};
@@ -357,10 +394,15 @@ static size_t pack(uint8_t *out, size_t cap, const uint8_t *in, size_t n, int fm
         if (!R(6)) deflateParams(&z, R(10), R(5));
     }
     z.avail_in = 0;
-    if (deflate(&z, Z_FINISH) != Z_STREAM_END) abort();
-    size_t r = z.total_out;
+    int r = deflate(&z, Z_FINISH);
+    if (r != Z_STREAM_END) {
+        printf("zlib's deflate returns %d (%s), %lu bytes in, %lu out\n", r, z.msg ? z.msg : "", z.total_in, z.total_out);
+        abort();
+    }
+    size_t made = z.total_out;
     deflateEnd(&z);
-    return r;
+    now_at = "making a stream";
+    return made;
 }
 // ---- deflate written bit by bit, with odd but also wrong codes
 static uint8_t *wb;
@@ -548,6 +590,17 @@ static size_t mutate(uint8_t *b, size_t n, size_t cap) {
     return n;
 }
 static int run_fuzz(double secs, long most, const char *seed) {
+    printf("seed %s, zlib %s (built for %s), compiler %s\n", seed, zlibVersion(), ZLIB_VERSION, __VERSION__);
+    fflush(stdout);
+#ifndef ASAN
+    signal(SIGSEGV, stopped);
+#ifdef SIGBUS
+    signal(SIGBUS, stopped);
+#endif
+    signal(SIGILL, stopped);
+    signal(SIGFPE, stopped);
+#endif
+    signal(SIGABRT, stopped);
     rs = strtoull(seed, 0, 10) * 0x9E3779B97F4A7C15ULL | 1;
     for (int i = 0; i < 20; i++) rnd();
     time_t t0 = time(0), tp = t0;
