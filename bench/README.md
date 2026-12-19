@@ -90,6 +90,9 @@ Not in the summary:
 To get the same tables on your machine: `bench/reproduce.sh` (tool versions, machine info, variance and the
 colour marks are explained in [REPRODUCE.md](REPRODUCE.md)).
 
+Before a release `bench/final.sh COMMIT` measures all of them on that commit and a quiet machine, goes on where it was
+interrupted, and puts the numbers into the tables, the charts and README.md (`bench/final.sh --help`).
+
 ```
 python3 bench/run.py 5 --min --save          # the ten programs: bench/programs.json
 python3 bench/run.py 5 --scripting --save    # the same, run from source

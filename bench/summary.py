@@ -256,9 +256,16 @@ DEBUG = {"fledge": "fledge build", "c": "clang -O0", "cpp": "clang++ -O0", "rust
          "kotlin": "kotlinc, one kind of build"}
 
 
+CHECK = {"fledge": "fledge check", "c": "clang -fsyntax-only", "cpp": "clang++ -fsyntax-only", "rust": "rustc --emit=metadata or cargo check",
+         "zig": "-fno-emit-bin", "go": "go vet", "swift": "swiftc -typecheck", "csharp": "-p:ProduceOnlyReferenceAssembly=true",
+         "java": "javac -XDshould-stop.ifNoError=FLOW"}
+
+
 def compile_column(p, case, lang, debug):
     """seconds of a build in bench/compile.json; a tool without shared caches has no value of its own for "next" """
     key = lang + " debug" if debug and lang not in ("java", "kotlin") else lang
+    if case == "check":
+        return p.get("check", {}).get(lang)
     v = p.get(case, {}).get(key)
     return p["clean"].get(key) if v is None and case == "next" else v
 
@@ -272,14 +279,14 @@ def compile_metrics(cpu):
     loads = [x for p in progs.values() for x in p["load"]]
     when = f"{d['machine']}, {min(p['date'] for p in progs.values())}, load {min(loads)}-{max(loads)}, best of {min(p['runs'] for p in progs.values())}"
     out = {}
-    for name, title, debug in ("compile", "optimised build", False), ("compile_debug", "debug build", True):
-        langs = [l for l in COMPILERS if (l[0] in DEBUG if debug else l[0] in COMPILE)]
-        vals = {l[0]: {t: compile_column(progs[t], "next", l[0], debug) for t in cpu["tests"]} for l in langs}
+    for name, title, debug, case in ("compile", "optimised build", False, "next"), ("compile_debug", "debug build", True, "next"), ("compile_check", "check only", True, "check"):
+        langs = [l for l in COMPILERS if (l[0] in DEBUG if debug else l[0] in COMPILE) and (case != "check" or l[0] in CHECK)]
+        vals = {l[0]: {t: compile_column(progs[t], case, l[0], debug) for t in cpu["tests"]} for l in langs}
         notes = ["The time to build a program that was never built before, with a compiler that was used before."]
         if not debug:
             notes.append("Rust's parallel programs include building their libraries, rayon and crossbeam.")
-        m = metric(langs, vals, cpu["tests"], "s", title, "time to build a program for the first time", ["bench/compile.json"], notes)
-        m["languages"] = [{"id": l[0], "name": l[1], "mode": DEBUG[l[0]] if debug else l[4], "usual": l[5]} for l in langs]
+        m = metric(langs, vals, cpu["tests"], "s", title, "time to look for errors, nothing built" if case == "check" else "time to build a program for the first time", ["bench/compile.json"], notes)
+        m["languages"] = [{"id": l[0], "name": l[1], "mode": CHECK[l[0]] if case == "check" else DEBUG[l[0]] if debug else l[4], "usual": l[5]} for l in langs]
         m["suites"] = [{**s, "measured": when} for s in cpu["suites"]]
         out[name] = m
     return out
@@ -628,9 +635,13 @@ def compile_table():
             ids = [l for l in COMPILE if not debug or l in DEBUG]
             rows = {t: {names[l]: compile_column(progs[t], case, l, debug) for l in ids} for t in order}
             out.append(f"### {'Debug' if debug else 'Optimised'} build, {title}, seconds\n\n{LEGEND}\n\n" + table(rows, [names[l] for l in ids]))
+    ids = list(CHECK)
+    out.append(f"### Check only, seconds\n\n{LEGEND}\n\n" + table({t: {names[l]: compile_column(progs[t], "check", l, True) for l in ids} for t in order}, [names[l] for l in ids]))
     out.append(f"The first build of all with an empty cache takes Fledge {first(False):.2g} s more for an optimised build and "
                f"{first(True):.2g} s more for a debug build (the middle of the {len(order)} programs): it prepares its runtime once.\n")
-    out.append("Measured: " + d["machine"] + ". " + "; ".join(f"{t} {progs[t]['date']}, load {progs[t]['load'][0]}-{progs[t]['load'][1]}, best of {progs[t]['runs']}" for t in order)
+    out.append("Measured: " + d["machine"] + ". " + "; ".join(f"{t} {progs[t]['date']}, load {progs[t]['load'][0]}-{progs[t]['load'][1]}, best of {progs[t]['runs']}"
+                                                                     + "".join(f" ({l}: {a['date']}, load {a['load'][0]}-{a['load'][1]})" for l, a in progs[t].get("again", {}).items()) for t in order)
+               + ". Builds of more than 2 s: best of 3. Fledge: " + ", ".join(sorted({progs[t].get("again", {}).get("fledge", progs[t])["fledge"] for t in order}))
                + ".\n\nCompilers: " + "; ".join(d["versions"].values()) + ".\n")
     path = os.path.join(HERE, "compile.md")
     write(path, between(open(path, encoding="utf-8").read(), "tables", "\n" + "\n".join(out) + "\n"))
@@ -779,11 +790,11 @@ def main_readme(data):
     out = []
     for g in data["groups"]:
         out.append(f"### {g['name']}\n\n{INTRO[g['id']]}\n\n" + picture(g, "cpu", g["metrics"]["cpu"]) + under(g["metrics"]["cpu"], False, g.get("old")))
-        for names in ("compile", "compile_debug"), ("gpu", "gpu_compile"), ("memory",), ("tokens",):
+        for names in ("compile", "compile_debug", "compile_check"), ("gpu", "gpu_compile"), ("memory",), ("tokens",):
             ms = [(n, g["metrics"][n]) for n in names if n in g["metrics"]]
             if ms:
                 title = "time to build" if names[0] == "compile" else "GPU time and compile time of shaders" if names[0] == "gpu" else ms[0][1]["title"]
-                body = "\n".join(picture(g, n, m) + under(m, names[0] in ("gpu", "compile") and n != "compile_debug") for n, m in ms)
+                body = "\n".join(picture(g, n, m) + under(m, names[0] in ("gpu", "compile") and n not in ("compile_debug", "compile_check")) for n, m in ms)
                 out.append(f"<details><summary><b>{LABEL[names[0]]}</b>: {title}</summary>\n\n{body}\n</details>\n")
         for k, what in ("no_gpu", "GPU"), ("no_compile", "compile"):
             if g.get(k):

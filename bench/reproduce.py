@@ -108,9 +108,11 @@ def machine():
 
 # ---------------------------------------------------------------- merging tables
 CHART = re.compile(r"<!-- chart: ([\w-]+)")
-IMAGE = re.compile(r"^!\[.*\]\(bench/charts/([\w-]+)\.svg\)")
+IMAGE = re.compile(r"^!\[.*\]\((?:bench/)?charts/([\w-]+)\.svg\)")
 # bench/README.md shows bench/run.py's tables under other chart, row and column names
-README_CHART = {"run-time": "run-time-m3", "memory": "memory-m3", "size": "size-m3", "compile-time": "build-time-m3"}
+README_CHART = {"run-time": "run-time-m3", "memory": "memory-m3", "size": "size-m3", "compile-time": "build-time-m3",
+                "langs-run-time": "langs-run-time-m3", "langs-memory": "langs-memory-m3", "langs-size": "langs-size-m3",
+                "langs-build-time": "langs-build-time-m3"}
 COLUMN = {"fledge": ["fledge", "fledge fast"], "fledge --release": ["fledge release"],
           "fledge --release, 1 thread": ["fledge release, 1 thread"]}
 ROW = {"matmul": "matrix multiply", "nbody": "n-body"}
