@@ -1,4 +1,7 @@
 {
+ "elsewhere": {
+  "win_align": "Windows"
+ },
  "stages": {
   "01": {
    "acceptance": "Integrate existing branches; full suite green on exact head.",
@@ -14,7 +17,7 @@
      "id": "01.2",
      "what": "The full test suite passes on the commit, on this Mac",
      "needs": [
-      "run"
+      "suite"
      ]
     },
     {
@@ -455,8 +458,28 @@
    "items": [
     {
      "id": "13.1",
-     "what": "1040 of 1040 blocks compile and validate",
+     "what": "Every feature that AIVERSE's shader blocks need exists, except the five places left out; 60 blocks drawn at random before anyone looks are ported, compile and validate for every target, and about ten are drawn and compared with the original",
      "needs": [
+      "run",
+      "file"
+     ],
+     "note": "file: the seed, the list of the 60 blocks and their results",
+     "decision": [
+      {
+       "file": "HANDOFF.md",
+       "text": "no pointers in GPU buffers and no Metal-only\n  draw encoding. The five places that use them are listed with their rewrites"
+      },
+      {
+       "file": "RELEASE-1.0.md",
+       "text": "Proof: 60 blocks drawn at random before anybody looks at them are ported,\n  compile and validate; about ten are also drawn and compared with the original"
+      }
+     ]
+    },
+    {
+     "id": "13.3",
+     "what": "The five places have rewrites that are documented and tested",
+     "needs": [
+      "file",
       "run"
      ]
     },
@@ -798,7 +821,7 @@
      "id": "24.1",
      "what": "The full test suite passes on the release commit on every platform",
      "needs": [
-      "run",
+      "suite",
       "ci"
      ]
     },
@@ -815,6 +838,14 @@
      "needs": [
       "file"
      ]
+    },
+    {
+     "id": "24.4",
+     "what": "The release run of the tag itself is green: build and install of all five targets, before anyone publishes",
+     "needs": [
+      "ci"
+     ],
+     "after": "tag"
     }
    ]
   }

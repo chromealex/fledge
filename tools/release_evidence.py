@@ -3,19 +3,33 @@
 
   release_evidence.py list [EVIDENCE.json]        the checklist: each item, what it needs, what is there
   release_evidence.py run NAME DIR -- CMD...      run CMD on a clean tree; writes DIR/NAME.log and DIR/NAME.json
-  release_evidence.py check EVIDENCE.json         pass only if every item has proof of HEAD
+  release_evidence.py suite DIR [NAME...]         `run` for tests/run.sh without its scripts (record ok-files) and for each
+                                                  tests/NAME.sh, with target/release/fledge of this commit; those that
+                                                  passed are kept when it is called again
+  release_evidence.py check EVIDENCE.json         pass only if every item has proof of HEAD, and a run of ci.yml for
+                                                  exactly this commit is green in every job. Start it by hand while
+                                                  main rests on the commit: `gh workflow run ci.yml --ref main`
+  release_evidence.py check EVIDENCE.json --tag v1.0.0   after the tag, before anyone publishes: also the items with
+                                                  "after": "tag", from the CI run of the tag; the tag is HEAD and has
+                                                  the version of Cargo.toml
 
 It only reads, apart from the two files of `run`. It does not tag, publish, sign or submit, and it cannot give the
 owner's approval: `check` ends with a reminder that this is still needed.
 
 The checklist is release-1.0-rev2/ACCEPTANCE.json, its stages are those of ROADMAP-1.0.md, word for word. An item is
 {"id": "09.5", "what": "...", "needs": ["run"]}; `needs` lists the kinds of proof, all of them required. An item moved
-out of 1.0 has "deferred": {"to": "1.1", "file": "HANDOFF.md", "text": "words of the owner's decision in that file"}.
+out of 1.0 has "deferred": {"to": "1.1", "file": "HANDOFF.md", "text": "words of the owner's decision in that file"}; one
+that asks for less than the roadmap because the owner decided so has "decision": {"file", "text"}, or a list of them.
 
 EVIDENCE.json is made for one commit and is not kept in git (a file cannot name the commit it is in):
 {"commit": SHA, "items": {"09.5": [PROOF, ...]}}. Kinds of PROOF, paths relative to EVIDENCE.json:
   {"kind": "run", "record": "full.json"}          a command that passed, as `run` recorded it
   {"kind": "bench", "record": "tables.json"}      the same, for a measurement; the log has the numbers
+  {"kind": "suite", "records": "mac"}             the folder of `suite`: every script of tests/ of the commit has passed and
+                                                  was not only skipped, all on one system. "elsewhere" of the checklist
+                                                  names the scripts for another system: {"win_align": "Windows"}.
+                                                  One that failed first on the commit needs its reason here:
+                                                  "reruns": {"net": "port 80 was taken by another program"}
   {"kind": "ci", "run": 123, "jobs": ["linux-x86-64"]}   a GitHub Actions run; asked from GitHub with `gh`
   {"kind": "fuzz", "record": "fuzz.json"}         {"commit", "log", "log_sha256", "seconds", "findings", "unresolved"};
                                                   seconds of several records add up; "needs_seconds" of the item
@@ -24,6 +38,7 @@ EVIDENCE.json is made for one commit and is not kept in git (a file cannot name 
 import datetime
 import hashlib
 import json
+import os
 import platform
 import re
 import subprocess
@@ -33,7 +48,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLAN = "release-1.0-rev2/ACCEPTANCE.json"
 ROADMAP = "release-1.0-rev2/ROADMAP-1.0.md"
-KINDS = ("run", "bench", "ci", "fuzz", "file")
+KINDS = ("run", "suite", "bench", "ci", "fuzz", "file")
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 
 
@@ -101,6 +116,9 @@ def plan_errors(plan, road, read):
     stages = plan.get("stages")
     if not isinstance(stages, dict) or set(road) != {f"{i:02}" for i in range(1, 25)}:
         return ["the roadmap or the checklist does not have the stages 01 to 24"]
+    other = plan.get("elsewhere", {})
+    if not isinstance(other, dict) or not all(k and v in ("Darwin", "Linux", "Windows") for k, v in other.items()):
+        errs.append("elsewhere: a script name and Darwin, Linux or Windows")
     for n in sorted(set(road) | set(stages)):
         s = stages.get(n)
         if not isinstance(s, dict) or n not in road:
@@ -122,14 +140,19 @@ def plan_errors(plan, road, read):
                 errs.append(f"{k}: needs a text and kinds of proof out of {', '.join(KINDS)}")
             if "fuzz" in (needs or []) and not (type(i.get("needs_seconds")) is int and i["needs_seconds"] > 0):
                 errs.append(f"{k}: a fuzz item says needs_seconds")
-            if "deferred" in i:
-                d = i["deferred"]
-                try:
-                    ok = isinstance(d, dict) and d.get("to") and len(d.get("text", "")) >= 20 and d["text"] in read(d["file"])
-                except (Bad, KeyError, TypeError):
-                    ok = False
-                if not ok:
-                    errs.append(f"{k}: deferred, but the decision is not in the file it names")
+            if i.get("after", "tag") != "tag" or ("after" in i and needs != ["ci"]):
+                errs.append(f"{k}: after says tag, and needs ci only")
+            for key in ("deferred", "decision"):
+                if key not in i:
+                    continue
+                many = key == "decision" and isinstance(i[key], list)
+                for d in (i[key] or [None]) if many else [i[key]]:
+                    try:
+                        ok = isinstance(d, dict) and (d.get("to") or key == "decision") and len(d.get("text", "")) >= 20 and d["text"] in read(d["file"])
+                    except (Bad, KeyError, TypeError):
+                        ok = False
+                    if not ok:
+                        errs.append(f"{k}: {key}, but the decision is not in the file it names")
     return errs
 
 
@@ -147,15 +170,100 @@ def record(base, name, commit):
     return r
 
 
+def only_skipped(log):
+    """A log that says nothing but that the test was left out."""
+    lines = [x for x in log.decode(errors="replace").splitlines() if x.strip() and not x.startswith("exit code ")]
+    return bool(lines) and all(x.startswith("SKIP ") for x in lines)
+
+
+def scripts():
+    """The names of the test scripts of the commit, with ok-files for the part of tests/run.sh that is no script."""
+    names = [m[1] for x in git("ls-tree", "--name-only", "HEAD", "tests/").splitlines() if (m := re.match(r"tests/([\w.-]+)\.sh\Z", x))]
+    return ["ok-files"] + [n for n in names if n != "run"]
+
+
+def script_cmd(name):
+    return ["env", "PART=ok", "bash", "tests/run.sh"] if name == "ok-files" else ["bash", f"tests/{name}.sh"]
+
+
+def suite_errors(folder, commit, names, elsewhere, reasons=None):
+    """What is missing in the records of `suite` in folder."""
+    errs, systems, reruns = [], {}, []
+    if missing := [n for n in names if not (folder / f"{n}.json").is_file()]:
+        errs.append("not recorded: " + ", ".join(missing))
+    for n in names:
+        if n in missing:
+            continue
+        try:
+            r = passed(folder, f"{n}.json", commit, skips=True)
+            if r["command"] != script_cmd(n):
+                raise Bad(f"{n}.json: is of another command")
+            if not str(r.get("fledge", "")).endswith(f"({commit[:10]})"):
+                raise Bad(f"{n}.json: the compiler was {r.get('fledge') or 'not named'}, not of {commit[:10]}")
+            system = str(r.get("system"))
+            systems.setdefault(system, n)
+            if only_skipped((folder / r["log"]).read_bytes()) and (n not in elsewhere or system.startswith(elsewhere[n])):
+                raise Bad(f"{n}: was only skipped on {system}")
+            if r.get("failed_before") and len(str((reasons or {}).get(n, "")).strip()) < 20:
+                reruns.append(n)
+        except (Bad, OSError, UnicodeDecodeError) as e:
+            errs.append(str(e))
+    if len(systems) > 1:
+        errs.append("the records are of several systems: " + ", ".join(f"{s} ({n})" for s, n in systems.items()))
+    if reruns:
+        errs.append("failed before they passed on the same commit, the reason is needed first: " + ", ".join(reruns))
+    return errs
+
+
+def passed(base, name, commit, skips=False):
+    """The record of a command that passed and did something."""
+    r = record(base, name, commit)
+    if type(r.get("exit")) is not int or r["exit"] != 0:
+        raise Bad(f"{name}: the command failed (exit {r.get('exit')})")
+    if not r.get("command"):
+        raise Bad(f"{name}: no command")
+    if not skips and only_skipped((base / name).parent.joinpath(r["log"]).read_bytes()):
+        raise Bad(f"{name}: the test was only skipped")
+    said = [x for x in (base / name).parent.joinpath(r["log"]).read_text(encoding="utf-8", errors="replace").splitlines() if x.strip()]
+    if not skips and said[0].startswith("exit code ") and not str(r["command"][-1]).startswith("tests/"):
+        raise Bad(f"{name}: the command printed nothing")
+    return r
+
+
 def gh_run(n):
-    p = subprocess.run(["gh", "run", "view", str(n), "--json", "headSha,status,conclusion,jobs,url"], capture_output=True, cwd=ROOT)
+    p = subprocess.run(["gh", "run", "view", str(n), "--json", "headSha,headBranch,event,status,conclusion,jobs,url"], capture_output=True, cwd=ROOT)
     if p.returncode:
         raise Bad(f"CI run {n}: {p.stderr.decode(errors='replace').strip()}")
     return load(p.stdout.decode(), f"CI run {n}")
 
 
-def proof(p, commit, base, read, ci):
-    """Checks one proof; returns (kind, seconds of fuzzing)."""
+def gh_runs(commit):
+    p = subprocess.run(["gh", "run", "list", "--workflow", "ci.yml", "--commit", commit, "--limit", "100", "--json", "databaseId"], capture_output=True, cwd=ROOT)
+    if p.returncode:
+        raise Bad(f"CI runs of {commit[:12]}: {p.stderr.decode(errors='replace').strip()}")
+    return [r["databaseId"] for r in json.loads(p.stdout)]
+
+
+def all_green(commit, runs, ci=gh_run):
+    """The number of a CI run of `commit` in which every job is green. A run of a branch leaves jobs out without a trace
+    and one of main skips some, so only a run started by hand counts: it has them all."""
+    why = []
+    for n in runs:
+        r = ci(n)
+        bad = sorted({f"{j.get('name')} {j.get('conclusion') or 'still running'}" for j in r.get("jobs") or [] if j.get("conclusion") != "success"})
+        if r.get("headSha") != commit:
+            why.append(f"{n} is of {str(r.get('headSha'))[:12]}")
+        elif r.get("event") != "workflow_dispatch":
+            why.append(f"{n} was not started by hand, so it has not every job")
+        elif bad or not r.get("jobs") or r.get("status") != "completed" or r.get("conclusion") != "success":
+            why.append(f"{n}: " + (", ".join(bad) or f"{r.get('status')} {r.get('conclusion')}"))
+        else:
+            return n
+    raise Bad(f"no completely green CI run of {commit[:12]}: " + ("; ".join(why) or "there is no run"))
+
+
+def proof(p, commit, base, read, ci, names=None, elsewhere=None):
+    """Checks one proof; returns (kind, seconds of fuzzing, hash of its log)."""
     if not isinstance(p, dict) or p.get("kind") not in KINDS:
         raise Bad("a proof has a kind out of " + ", ".join(KINDS))
     kind = p["kind"]
@@ -171,26 +279,28 @@ def proof(p, commit, base, read, ci):
         r = ci(p["run"])
         if r.get("headSha") != commit:
             raise Bad(f"CI run {p['run']}: is of commit {str(r.get('headSha'))[:12]}, not of {commit[:12]}")
-        jobs = {j.get("name"): j.get("conclusion") for j in r.get("jobs") or []}
-        for j in p["jobs"]:
-            if jobs.get(j) != "success":
-                raise Bad(f"CI run {p['run']}: job {j} is {jobs.get(j) or 'missing or still running'}")
+        for j in p["jobs"]:  # several jobs may have one name: each of them counts
+            ends = [x.get("conclusion") or "still running" for x in r.get("jobs") or [] if x.get("name") == j]
+            if not ends or set(ends) != {"success"}:
+                raise Bad(f"CI run {p['run']}: job {j} is {', '.join(ends) or 'missing'}")
+    elif kind == "suite":
+        if not isinstance(p.get("records"), str) or not (base / p["records"]).is_dir():
+            raise Bad("a suite proof names the folder of its records")
+        if errs := suite_errors(base / p["records"], commit, scripts() if names is None else names, elsewhere or {}, p.get("reruns")):
+            raise Bad("; ".join(errs))
     else:
-        r = record(base, p.get("record"), commit)
         if kind == "fuzz":
+            r = record(base, p.get("record"), commit)
             if type(r.get("seconds")) is not int or r["seconds"] <= 0 or type(r.get("findings")) is not int:
                 raise Bad(f"{p['record']}: a campaign has seconds and findings")
             if type(r.get("unresolved")) is not int or r["unresolved"] != 0:
                 raise Bad(f"{p['record']}: {r.get('unresolved')} findings are not resolved")
             return kind, r["seconds"], r["log_sha256"]
-        if type(r.get("exit")) is not int or r["exit"] != 0:
-            raise Bad(f"{p['record']}: the command failed (exit {r.get('exit')})")
-        if not r.get("command"):
-            raise Bad(f"{p['record']}: no command")
+        passed(base, str(p.get("record")), commit)
     return kind, 0, None
 
 
-def validate(plan, road, ev, commit, base, read, ci=gh_run):
+def validate(plan, road, ev, commit, base, read, ci=gh_run, names=None, tag=None):
     """(id -> errors, general errors). An item without errors is proven or deferred."""
     general = plan_errors(plan, road, read)
     if general:
@@ -204,12 +314,16 @@ def validate(plan, road, ev, commit, base, read, ci=gh_run):
     for s in plan["stages"].values():
         for i in s["items"]:
             errs = out[i["id"]] = []
-            if "deferred" in i:
+            if "deferred" in i or ("after" in i and not tag):
                 continue
             kinds, secs, logs = set(), 0, set()
             for p in given.get(i["id"]) or []:
                 try:
-                    k, n, log = proof(p, commit, base, read, ci)
+                    if "after" in i and isinstance(p, dict) and type(p.get("run")) is int:
+                        r = ci(p["run"])
+                        if r.get("event") != "push" or r.get("headBranch") != tag:
+                            raise Bad(f"CI run {p['run']}: is of {r.get('event')} {r.get('headBranch')}, not of the tag {tag}")
+                    k, n, log = proof(p, commit, base, read, ci, names, plan.get("elsewhere"))
                     if log and log in logs:
                         raise Bad("the same fuzz log counts once")
                     kinds.add(k)
@@ -230,6 +344,8 @@ def show(plan, res):
         for i in s["items"]:
             d = i.get("deferred")
             errs = res.get(i["id"], ["no evidence given"])
+            if "after" in i and not errs:
+                errs = ["is proven after the tag, with check --tag"]
             state = f"moved to {d['to']}" if d else "proven" if not errs else "open"
             print(f"  [{'x' if state == 'proven' else '-' if d else ' '}] {i['id']} {i['what']} ({' + '.join(i['needs'])}): {state}")
             if state == "open" and res:
@@ -237,7 +353,33 @@ def show(plan, res):
                     print(f"        {e}")
 
 
-def run(name, folder, cmd):
+def suite(folder, only):
+    commit, folder = head(), Path(folder)
+    names = scripts()
+    if unknown := [n for n in only if n not in names]:
+        raise Bad("no such script: " + ", ".join(unknown))
+    exe = ROOT / "target" / "release" / ("fledge.exe" if os.name == "nt" else "fledge")
+    version = subprocess.run([str(exe), "--version"], capture_output=True).stdout.decode(errors="replace").strip()
+    if not version.endswith(f"({commit[:10]})"):
+        raise Bad(f"{exe} is {version!r}, not of {commit[:10]}: cargo build --release")
+    failed = []
+    for n in only or names:
+        before = 0
+        try:
+            r = record(folder, f"{n}.json", commit)
+            if r.get("exit") == 0 and r.get("fledge") == version:
+                continue
+            before = int(r.get("failed_before", 0)) + 1
+        except (Bad, OSError, ValueError):
+            pass
+        if run(n, folder, script_cmd(n), {"fledge": version, "failed_before": before}):
+            failed.append(n)
+    errs = suite_errors(folder, commit, names, load(at_head(PLAN), PLAN).get("elsewhere") or {})
+    print(json.dumps({"ok": not errs, "failed": failed, "errors": errs}, indent=1))
+    return int(bool(errs))
+
+
+def run(name, folder, cmd, more=None):
     if not re.match(r"[\w.-]+\Z", name) or not cmd:
         raise Bad("usage: run NAME DIR -- CMD...")
     commit = head()
@@ -247,12 +389,13 @@ def run(name, folder, cmd):
     t = datetime.datetime.now(datetime.timezone.utc)
     with open(log, "wb") as f:
         code = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=ROOT).returncode
+        f.write(f"exit code {code}\n".encode())
     secs = (datetime.datetime.now(datetime.timezone.utc) - t).total_seconds()
     if head() != commit:
         raise Bad("HEAD moved while the command ran; nothing recorded")
     r = {"commit": commit, "command": cmd, "exit": code, "started": t.isoformat(timespec="seconds"), "seconds": int(secs),
          "system": f"{platform.system()} {platform.release()} {platform.machine()}", "log": log.name,
-         "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest()}
+         "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(), **(more or {})}
     (folder / f"{name}.json").write_text(json.dumps(r, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(r))
     return int(code != 0)
@@ -261,23 +404,42 @@ def run(name, folder, cmd):
 def main(a):
     if a[:1] == ["run"] and "--" in a and a.index("--") == 3:
         return run(a[1], a[2], a[4:])
+    if a[:1] == ["suite"] and len(a) > 1:
+        return suite(a[1], a[2:])
+    tag = None
+    if a[:1] == ["check"] and len(a) == 4 and a[2] == "--tag":
+        tag, a = a[3], a[:2]
     if a[:1] not in (["list"], ["check"]) or len(a) > 2 or (a[0] == "check" and len(a) != 2):
         print(__doc__)
         return 2
     check = a[0] == "check"
     commit = head() if check else git("rev-parse", "HEAD").strip()
+    if tag:
+        version = re.search(r'^version = "([^"]+)"', at_head("Cargo.toml"), re.M)
+        if not version or tag != "v" + version[1]:
+            raise Bad(f"the tag is {tag}, the version of Cargo.toml {version and version[1]}")
+        if git("rev-parse", f"refs/tags/{tag}^{{commit}}").strip() != commit:
+            raise Bad(f"the tag {tag} is not on {commit[:12]}")
     plan, road = load(at_head(PLAN), PLAN), roadmap(at_head(ROADMAP))
     res, general = {}, plan_errors(plan, road, at_head)
+    ci_run, ci_bad = None, []
+    if check:
+        try:
+            ci_run = all_green(commit, gh_runs(commit))
+        except Bad as e:
+            ci_bad = [str(e)]
     if len(a) == 2 and not general:
         f = Path(a[1])
-        res, general = validate(plan, road, load(f.read_text(encoding="utf-8"), a[1]), commit, f.resolve().parent, at_head)
+        res, general = validate(plan, road, load(f.read_text(encoding="utf-8"), a[1]), commit, f.resolve().parent, at_head, tag=tag)
     if not check and isinstance(plan.get("stages"), dict):
         show(plan, res)
-    errs = general + [f"{k}: {e}" for k, v in res.items() for e in v]
+    errs = general + ci_bad + [f"{k}: {e}" for k, v in res.items() for e in v]
     if check:
+        later = [i["id"] for s in plan.get("stages", {}).values() for i in s.get("items", []) if "after" in i and not tag]
         moved = [i["id"] for s in plan.get("stages", {}).values() for i in s.get("items", []) if "deferred" in i]
-        print(json.dumps({"ok": not errs, "commit": commit, "proven": sum(not v for v in res.values()) - len(moved) if res else 0,
-                          "moved": moved, "errors": errs, "next": "a tag and publishing still need the owner's written approval"}, indent=1))
+        print(json.dumps({"ok": not errs, "commit": commit, "proven": sum(not v for v in res.values()) - len(moved) - len(later) if res else 0,
+                          "ci_run": ci_run, "moved": moved, "after_tag": later, "errors": errs,
+                          "next": "publishing still needs the owner's written approval" if tag else "a tag still needs the owner's written approval; then check --tag, before anyone publishes"}, indent=1))
     elif general:
         print("\n".join(general))
     return int(bool(errs)) if check else int(bool(general))
