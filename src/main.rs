@@ -305,7 +305,8 @@ fn main() {
             return;
         }
         if let Err(e) = fledge::pkg::cli(&cmd, &rest) {
-            println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", esc(&e));
+            let (code, e) = fledge::pkg::split_code(&e);
+            println!("{{\"ok\":false,\"errors\":[{{\"code\":\"{code}\",\"message\":{}}}]}}", esc(&e));
             exit(1);
         }
         return;
@@ -474,6 +475,8 @@ fn main() {
             // errors, and the warnings that have a fix
             let errs = files.front().err().unwrap_or_default();
             let mut fixes: Vec<_> = errs.into_iter().chain(files.warns.drain(..)).filter_map(|e| e.fix).collect();
+            // the files of fetched packages stay as their hash says
+            fixes.retain(|f| !files.all[files.at(f.s)].path.starts_with('@'));
             if fixes.is_empty() {
                 break;
             }
