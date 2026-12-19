@@ -238,3 +238,11 @@ int32_t fdg_crypto_blake2b(uint8_t *out, int64_t outn, const uint8_t *p, int64_t
 	for (int i = 0; i < outn; i++) out[i] = (uint8_t)(h[i / 8] >> (8 * (i % 8)));
 	return 0;
 }
+
+// The place k bytes into a text or an array that stays alive during the call of libsodium that gets it, so that
+// encrypt and decrypt read and write a box in one piece.
+void *fdg_crypto_at(const char *s, int64_t n, int64_t k) {
+	(void)n;
+	return (void *)(s + k);
+}
+void *fdg_crypto_at_item(uint8_t *b, int64_t k) { return b + k; }

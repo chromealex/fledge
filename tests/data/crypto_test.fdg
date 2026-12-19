@@ -75,6 +75,17 @@ test "signatures" {
 	if let _ = crypto.sign("short", "x") { assert false } else e { assert contains(e, "64 bytes") }
 }
 
+test "a box of libsodium itself: nonce, tag, data" {
+	let k = encoding.from_hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")?
+	let box = encoding.from_hex("6465666768696a6b6c6d6e6f707172737475767778797a7b92a6f8e745626b2b981efc4ec6962ee32ed478e2eb3276ca1919d2f4046f2c6ee141fa65fb0d7a5f6b0812ee5d60")?
+	assert crypto.decrypt(k, box)?=="a box made by libsodium itself"
+	for n in [0, 1, 2, 15, 16, 17, 63, 64, 65, 5000, 200000] {
+		let m = crypto.random_bytes(n)
+		let sealed = crypto.encrypt(k, m)?
+		assert len(sealed)==n+40&&crypto.decrypt(k, sealed)?==m
+	}
+}
+
 test "encryption" {
 	let k = crypto.key()
 	assert len(k)==32
