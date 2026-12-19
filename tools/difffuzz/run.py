@@ -25,6 +25,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import clock  # noqa: E402
 import gen  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -52,16 +53,17 @@ def sh(cmd, env=None, timeout=None, cwd=None):
     timeout = timeout or TIMEOUT
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         p = subprocess.Popen(cmd, env=env or ENV, stdout=out, stderr=err, cwd=cwd)
-        t0 = time.time()
+        used, t0 = 0.0, time.time()  # used: without the time when the campaign was stopped, see clock.py
         rc = None
         while True:
             try:
-                rc = p.wait(timeout=0.05 if time.time() - t0 < 1 else 0.5)
+                rc = p.wait(timeout=0.05 if used < 1 else 0.5)
                 break
             except subprocess.TimeoutExpired:
+                used, t0 = used + min(time.time() - t0, 2.0), time.time()
                 if os.fstat(out.fileno()).st_size > MAX_OUT or os.fstat(err.fileno()).st_size > MAX_OUT:
                     rc = "big"
-                elif time.time() - t0 > timeout:
+                elif used > timeout:
                     rc = "timeout"
                 else:
                     continue
@@ -85,9 +87,12 @@ def outcome(rc, out, err):
         if '"runtime_error"' in l:
             try:
                 j = json.loads(l)["runtime_error"]
-                code, line = j.get("code"), j.get("line")
-                if j.get("file") and line is not None and os.path.basename(j["file"]) != "p.fdg":
-                    line = f"{os.path.basename(j['file'])}:{line}"
+                code = j.get("code")
+                # "at": "12", or "12:3"; "file" names another file than the main one
+                at, name = str(j.get("at", j.get("line") or "")), j.get("file")
+                line = int(at.split(":")[0]) if at else None
+                if line is not None and name and os.path.basename(name) != "p.fdg":
+                    line = f"{os.path.basename(name)}:{line}"
             except Exception:
                 code = "unparsed"
         elif "panicked at" in l or "AddressSanitizer" in l or "runtime error:" in l or "UndefinedBehaviorSanitizer" in l:
@@ -116,6 +121,12 @@ class Runner:
             return {"check": ("crash", rc, (out + err).decode("utf-8", "replace")[-600:])}, None
         res = {}
         bf, br = os.path.join(self.w, "bf"), os.path.join(self.w, "br")
+        for b in (bf, br):  # of the program before: never run it in place of one that did not build
+            if os.path.exists(b):
+                os.remove(b)
+
+        def no_build(rc, out, err):
+            return ("timeout",) if rc == "timeout" else ("build failed", (out + err)[-600:])
         for m in modes:
             if m == "jit":
                 res[m] = outcome(*sh([self.f, "run", p]))
@@ -125,17 +136,19 @@ class Runner:
                 res[m] = outcome(*sh([self.f, "run", "--interpret", p], env=dict(ENV, FLEDGE_TREE="1")))
             elif m == "fast":
                 rc, out, err = sh([self.f, "build", p, "-o", bf], timeout=60)
-                res[m] = outcome(*sh([bf])) if rc == 0 else ("build failed", (out + err)[-600:])
+                res[m] = outcome(*sh([bf])) if rc == 0 else no_build(rc, out, err)
             elif m in ("release", "noasm"):
                 if m == "release" or "release" not in modes:
-                    rc, out, err = sh([self.f, "build", "--release", p, "-o", br], timeout=120)
+                    rc, out, err = sh([self.f, "build", "--release", "--contracts=all", p, "-o", br], timeout=120)
                     built = rc == 0
                     if not built:
-                        res[m] = ("build failed", (out + err)[-600:])
+                        res[m] = no_build(rc, out, err)
                         continue
                 if m == "release":
                     res[m] = outcome(*sh([br]))
-                elif os.path.exists(br):
+                elif not os.path.exists(br):
+                    res[m] = res["release"]
+                else:
                     res[m] = outcome(*sh([br], env=dict(ENV, FLEDGE_NO_ASM="1")))
         if "meta" in modes:
             # the same program with a file of GPU code that main touches: nothing may change (u32 items once
@@ -143,6 +156,16 @@ class Runner:
             d = os.path.join(self.w, "meta")
             os.makedirs(d, exist_ok=True)
             mp = write_files(meta(src), d)
+            # and formatted: `fledge fmt` changes blanks only, so not what the program does
+            with open(mp) as fh:
+                plain = fh.read()
+            rc, out, err = sh([self.f, "fmt", mp])
+            with open(mp) as fh:
+                moved = fh.read().count("\n") != plain.count("\n")
+            if rc == 0 and moved:  # the lines of errors would be others
+                write_files(meta(src), d)
+            elif rc != 0:
+                res["fmt"] = ("crash", rc, (out + err).decode("utf-8", "replace")[-300:])
             o = outcome(*sh([self.f, "run", mp]))
             if len(o) == 4 and isinstance(o[3], int) and o[3] > 0:
                 # meta() added a line at the top of the main file and one at the start of main
@@ -157,7 +180,7 @@ class Runner:
 
     def asan(self, p):
         c, b = os.path.join(self.w, "a.c"), os.path.join(self.w, "ba")
-        rc, out, err = sh([self.f, "build", "--release", "--emit-c", c, p, "-o", os.path.join(self.w, "bx")], timeout=120)
+        rc, out, err = sh([self.f, "build", "--release", "--contracts=all", "--emit-c", c, p, "-o", os.path.join(self.w, "bx")], timeout=120)
         if rc != 0:
             return None
         src = open(p).read()
@@ -213,6 +236,19 @@ def meta(src):
     return main + sep + rest + "//// FILE zz_shade.fdg\n" + SHADE
 
 
+def depth(a, b):
+    """Whether two modes differ only in where the stack ended. How deep a recursion may go is not the same in every
+    mode, and a release build may make a loop of endless recursion (SPEC.md, errors): when one mode stopped with
+    FDG1009, what it printed must be the start of what the other printed."""
+    if a[0] == "timeout" or b[0] == "timeout":
+        # the loop did not end in time
+        return "FDG1009" in (a + b)
+    if len(a) != 4 or len(b) != 4 or (a[2] == "FDG1009") == (b[2] == "FDG1009"):
+        return False
+    over, other = (a, b) if a[2] == "FDG1009" else (b, a)
+    return other[1].startswith(over[1])
+
+
 def differs(res):
     """The modes whose outcome differs from the JIT's, or that crashed."""
     if "check" in res:
@@ -220,10 +256,10 @@ def differs(res):
     ref = res.get("jit")
     bad = []
     for m, o in res.items():
-        if o[0] in ("crash", "build failed") or (o[0] == "timeout" and m != "asan"):
+        if o[0] in ("crash", "build failed") or (o[0] == "timeout" and m != "asan" and not (m in ("release", "noasm") and ref and depth(o, ref))):
             bad.append(m)
         elif m != "jit" and not same(o, ref):
-            if m == "asan" and o[0] == "timeout":
+            if m == "asan" and o[0] == "timeout" or depth(o, ref):
                 continue
             bad.append(m)
     if ref and ref[0] in ("crash", "build failed", "timeout"):
@@ -320,7 +356,8 @@ def worker(k, args, deadline, seeds_start):
     os.nice(10)
     work = tempfile.mkdtemp(prefix=f"dfz{k}-")
     r = Runner(args.fledge, work)
-    stats = {"worker": k, "programs": 0, "rejected": 0, "findings": 0, "asan": 0, "start": time.time()}
+    stats = {"worker": k, "programs": 0, "rejected": 0, "findings": 0, "asan": 0, "reducing": 0.0, "start": time.time()}
+    clock.start()
     last = time.time()
     seed = seeds_start
     seeds = load_seeds(args.seed_files) if args.seed_files else []
@@ -345,8 +382,10 @@ def worker(k, args, deadline, seeds_start):
             stats["programs"] += 1
             stats["asan"] += "asan" in res
             bad = differs(res)
-            if bad and all(res[m] == ("timeout",) for m in bad) and res.get("jit", ("timeout",))[0] != "timeout":
-                # a slow mode (the interpreters on a long loop, under load) gets six times as long once more
+            if any(depth(o, res["jit"]) for o in res.values() if "jit" in res):
+                stats["depth"] = stats.get("depth", 0) + 1
+            if bad and any(o == ("timeout",) for o in res.values()):
+                # slow modes (the interpreters on a long loop, a build under load) get six times as long once more
                 global TIMEOUT
                 saved, TIMEOUT = TIMEOUT, TIMEOUT * 6
                 try:
@@ -356,9 +395,13 @@ def worker(k, args, deadline, seeds_start):
                 if again and not differs(again):
                     stats["slow"] = stats.get("slow", 0) + 1
                     bad = []
+                elif again:
+                    res, bad = dict(res, **again), differs(again)
             if bad:
                 stats["findings"] += 1
+                t0 = clock.active()
                 save(args, seed, src, res, bad, r)
+                stats["reducing"] += clock.active() - t0
             if time.time() - last > 60:
                 log_stats(args, stats)
                 last = time.time()
@@ -368,7 +411,7 @@ def worker(k, args, deadline, seeds_start):
 
 
 def log_stats(args, stats):
-    s = dict(stats, now=time.time(), seconds=time.time() - stats["start"])
+    s = dict(stats, now=time.time(), seconds=clock.active() - stats["reducing"])
     with open(os.path.join(args.out, "stats.jsonl"), "a") as fh:
         fh.write(json.dumps(s) + "\n")
 
@@ -387,7 +430,7 @@ def save(args, seed, src, res, bad, r):
         fh.write(show(res))
     if first and not args.no_reduce:
         import reduce
-        small = reduce.reduce(src, r, bad)
+        small = reduce.reduce(src, r, bad, seconds=900)
         with open(os.path.join(d, "small.fdg"), "w") as fh:
             fh.write(small)
         res2, _ = r.run(small, sorted(set(["jit"] + [m for m in bad if m in MODES])), "asan" in bad)

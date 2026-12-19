@@ -15,6 +15,7 @@ import json
 import os
 import queue
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clock  # noqa: E402
 import parsefuzz  # noqa: E402
 
 ROOT = parsefuzz.ROOT
@@ -76,8 +78,8 @@ class Server:
 
     def wait(self, id_):
         """The answer to request id_, or 'dead' or 'hang'."""
-        end = time.time() + WAIT
-        while time.time() < end:
+        end = clock.active() + WAIT
+        while clock.active() < end:
             try:
                 m = self.q.get(timeout=0.5)
             except queue.Empty:
@@ -216,6 +218,7 @@ def main():
     r = random.Random(a.seed)
     pool = parsefuzz.corpus()
     t0 = time.time()
+    clock.start()
     st = {"worker": "lsp", "inputs": 0, "asks": 0, "findings": 0, "start": t0}
     last = 0
     with tempfile.TemporaryDirectory() as cwd:
@@ -227,10 +230,8 @@ def main():
                 err = s.stderr()
                 s.p.kill()
                 s.p.wait()
-                if kind == "hang" and "panicked" not in err:
-                    # under load a big file may take long: count it only if it hangs again
-                    pass
                 line = next((l for l in err.splitlines() if "panicked at" in l), what)
+                line = re.sub(r"\(\d+\)", "", line)  # the thread's number, else each panic is a new one
                 h = hashlib.sha1(line.encode()).hexdigest()[:10]
                 base = os.path.join(a.out, "findings", f"{kind}-{h}")
                 if not os.path.exists(base + ".jsonl"):
@@ -243,9 +244,9 @@ def main():
             if time.time() - last > 60:
                 last = time.time()
                 with open(os.path.join(a.out, "stats.jsonl"), "a") as f:
-                    f.write(json.dumps(dict(st, now=time.time(), seconds=time.time() - t0)) + "\n")
+                    f.write(json.dumps(dict(st, now=time.time(), seconds=clock.active())) + "\n")
     with open(os.path.join(a.out, "stats.jsonl"), "a") as f:
-        f.write(json.dumps(dict(st, now=time.time(), seconds=time.time() - t0)) + "\n")
+        f.write(json.dumps(dict(st, now=time.time(), seconds=clock.active())) + "\n")
     print(f"lsp: {st['inputs']} sessions, {st['asks']} requests, {st['findings']} findings")
 
 
