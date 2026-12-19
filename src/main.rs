@@ -1,5 +1,6 @@
 mod clif;
 mod repl;
+mod js;
 mod wasm;
 
 // the compiler without the JIT is the library, see lib.rs
@@ -562,6 +563,10 @@ fn main() {
     let warns = diag::warnings(&files);
     if !warns.is_empty() && matches!(cmd, "run" | "test") {
         eprintln!("{{\"ok\":true{warns}}}");
+    }
+    if cmd != "check" && !prog.native.js.is_empty() && target.as_deref().and_then(wasm::parse) != Some(wasm::Kind::Browser) {
+        let names: Vec<&str> = prog.native.js.iter().map(|j| j.0.as_str()).collect();
+        fail("FDG0017", format!("this program links JavaScript ({}): build it with `fledge build --target wasm32-browser` and run the .mjs in a page or node", names.join(", ")));
     }
     match cmd {
         "check" => {

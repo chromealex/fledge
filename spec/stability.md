@@ -32,8 +32,8 @@ What may change in 1.x even when stable:
 | `export` | experimental | `@export fn`, `@c struct`, `fledge build --lib`, debug libraries (FDG1031), `--prefix` |
 | `memory` | experimental | how regions free memory; only "no collector, no pauses" is promised |
 | `values` | experimental | which structs are kept as values; results never depend on it |
-| `editors` | experimental | `fledge lsp`, the VS Code extension and the TextMate grammar |
 | `wasm` | experimental | `--target wasm32-wasi` and `wasm32-browser`, the JS glue |
+| `interop` | experimental | JavaScript from Fledge and back: `link "x.js"`, `@export fn` with `--target wasm32-browser` |
 | `hot` | experimental | `fledge watch --hot`, `run --hot` and `fledge_reload`: what can be replaced while a program runs |
 | `packages` | experimental | `fledge add`, `remove`, `update`, `fetch`, `vendor`, `hash`, `publish`, `yank`, `search`; fledge.toml and fledge.lock |
 | `permissions` | experimental | `allow` lines, `--allow`, `fledge_allow`, capability names; FDG0018 and FDG1027 |
@@ -60,6 +60,7 @@ What may change in 1.x even when stable:
 | `http` | stable | |
 | `image` | stable | |
 | `jobs` | stable | |
+| `js` | experimental | JavaScript objects, only with `--target wasm32-browser` |
 | `json` | stable | |
 | `llm` | experimental | follows provider APIs |
 | `log` | stable | |
@@ -78,6 +79,8 @@ What may change in 1.x even when stable:
 | `url` | stable | |
 | `vector` | experimental | shares its types with shaders |
 | `vk` | experimental | Vulkan 1.0-1.3 bindings generated from vk.xml (tools/vkgen.py) |
+| `webgl` | experimental | WebGL2 bindings generated from WebIDL (tools/webidl.py) |
+| `webgpu` | experimental | WebGPU bindings generated from WebIDL (tools/webidl.py) |
 | `websocket` | experimental | |
 | `window` | experimental | |
 | `zip` | stable | |

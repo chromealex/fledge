@@ -1,0 +1,68 @@
+// A triangle with WebGPU, all in Fledge (spec/interop.md): fledge build --target wasm32-browser webgpu_triangle.fdg
+use c
+use js
+use webgpu
+use page
+
+const W = 64
+
+fn main() {
+	let gpu = webgpu.gpu()
+	if c.is_null(gpu) {
+		print("no WebGPU")
+		return
+	}
+	page.fetch_text("tri.wgsl", code => js.then(webgpu.gpu_request_adapter(gpu), a => adapter(a, code), e => page.failed(e)))
+}
+
+fn adapter(a: ptr, code: str) {
+	if c.is_null(a) {
+		print("no WebGPU adapter")
+		return
+	}
+	js.then(webgpu.adapter_request_device(a), d => render(js.keep(d), code), e => page.failed(e))
+}
+
+fn render(device: ptr, code: str) {
+	let module = webgpu.device_create_shader_module(device, webgpu.shader_module_descriptor(code))
+	let vs = webgpu.vertex_state(module)
+	js.set_str(vs, "entryPoint", "vs")
+	let attrs = [webgpu.vertex_attribute("float32x2", 0, 0), webgpu.vertex_attribute("float32x3", 8, 1)]
+	js.set(vs, "buffers", js.list([webgpu.vertex_buffer_layout(20, attrs)]))
+	let fs = webgpu.fragment_state(module, [webgpu.color_target_state("rgba8unorm")])
+	js.set_str(fs, "entryPoint", "fs")
+	let pd = webgpu.render_pipeline_descriptor(js.from_str("auto"), vs)
+	js.set(pd, "fragment", fs)
+	let pipeline = webgpu.device_create_render_pipeline(device, pd)
+
+	// x, y, r, g, b of each corner
+	let data: [f32] = [-0.75, -0.75, 1.0, 0.0, 0.0, 0.75, -0.75, 0.0, 1.0, 0.0, 0.0, 0.75, 0.0, 0.0, 1.0]
+	let vbuf = webgpu.device_create_buffer(device, webgpu.buffer_descriptor(long(len(data) * 4), webgpu.BUFFER_USAGE_VERTEX | webgpu.BUFFER_USAGE_COPY_DST))
+	let queue = webgpu.device_queue(device)
+	webgpu.queue_write_buffer_f32(queue, vbuf, 0, data)
+
+	let size = js.parse($"[{W}, {W}]")
+	let tex = webgpu.device_create_texture(device, webgpu.texture_descriptor(size, "rgba8unorm", webgpu.TEXTURE_USAGE_RENDER_ATTACHMENT | webgpu.TEXTURE_USAGE_COPY_SRC))
+	let out = js.keep(webgpu.device_create_buffer(device, webgpu.buffer_descriptor(long(W * W * 4), webgpu.BUFFER_USAGE_MAP_READ | webgpu.BUFFER_USAGE_COPY_DST)))
+
+	let enc = webgpu.device_create_command_encoder(device)
+	let color = webgpu.render_pass_color_attachment(webgpu.texture_create_view(tex), "clear", "store")
+	js.set(color, "clearValue", webgpu.color_dict(0.0, 0.0, 0.0, 1.0))
+	let pass = webgpu.command_encoder_begin_render_pass(enc, webgpu.render_pass_descriptor([color]))
+	webgpu.render_pass_encoder_set_pipeline(pass, pipeline)
+	webgpu.render_pass_encoder_set_vertex_buffer(pass, 0, vbuf)
+	webgpu.render_pass_encoder_draw(pass, 3)
+	webgpu.render_pass_encoder_end(pass)
+	let dst = webgpu.texel_copy_buffer_info(out)
+	js.set_num(dst, "bytesPerRow", f64(W * 4))
+	webgpu.command_encoder_copy_texture_to_buffer(enc, webgpu.texel_copy_texture_info(tex), dst, size)
+	webgpu.queue_submit(queue, [webgpu.command_encoder_finish(enc)])
+	js.then(webgpu.buffer_map_async(out, webgpu.MAP_MODE_READ), v => read(out), e => page.failed(e))
+}
+
+fn read(out: ptr) {
+	let bytes = js.construct(js.global("Uint8Array"), [webgpu.buffer_get_mapped_range(out)])
+	let px: [u8] = array(W * W * 4, 0)
+	js.read_u8s(bytes, px)
+	page.report(px, W, W, false)
+}

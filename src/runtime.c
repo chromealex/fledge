@@ -4965,3 +4965,29 @@ TN void tn_fold_u128_w(tn_u128 *r, tn_arr *a, int64_t op, int64_t line) { *r = t
 TN int64_t tn_index_i128_w(tn_arr *a, uint64_t x0, uint64_t x1) { return tn_index_i128(a, (tn_i128)TN_W(x)); }
 #undef TN_W
 #endif
+
+// ---- JavaScript interop for `--target wasm32-browser` (spec/interop.md): what the generated glue calls ----
+#ifdef TN_JS
+static char *tn_js_buf;
+static int32_t tn_js_cap;
+// room for n bytes that the glue writes a text or the items of an array into
+__attribute__((export_name("fledge_js_scratch"))) char *fledge_js_scratch(int32_t n) {
+    if (n > tn_js_cap) {
+        free(tn_js_buf);
+        tn_js_cap = n < 256 ? 256 : n;
+        tn_js_buf = malloc((size_t)tn_js_cap);
+    }
+    return tn_js_buf;
+}
+// a Fledge text or array of what the glue wrote there
+__attribute__((export_name("fledge_js_str"))) tn_str *fledge_js_str(int32_t n) { return tn_mk(tn_js_buf, n); }
+__attribute__((export_name("fledge_js_arr"))) tn_arr *fledge_js_arr(int32_t n, int32_t size) {
+    tn_arr *a = tn_arr_new(n, size, 0);
+    if (n) memcpy(a->p, tn_js_buf, (size_t)n * (size_t)size);
+    return a;
+}
+__attribute__((export_name("fledge_js_flush"))) void fledge_js_flush(void) { tn_flush(); }
+// main of a reactor module: the instance stays, so JavaScript can call back into it afterwards
+int __main_void(void);
+__attribute__((export_name("fledge_js_start"))) int fledge_js_start(void) { return __main_void(); }
+#endif

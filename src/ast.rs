@@ -370,6 +370,10 @@ pub struct Native {
     pub cfiles: Vec<String>,
     /// standard modules used, whose C code is in the runtime
     pub std: Vec<String>,
+    /// JavaScript modules of `link "x.js"` (spec/interop.md): the name the glue imports them by, and their text
+    pub js: Vec<(String, String)>,
+    /// `extern fn` symbols that those modules export: wasm imports that the generated glue gives
+    pub js_syms: Vec<String>,
 }
 
 #[derive(Clone, Debug)]

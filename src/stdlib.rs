@@ -30,6 +30,7 @@ pub const MODULES: &[Module] = &[
     module!("http"),
     module!("image"),
     module!("jobs"),
+    module!("js"),
     module!("json"),
     module!("llm"),
     module!("log"),
@@ -48,10 +49,15 @@ pub const MODULES: &[Module] = &[
     module!("url"),
     module!("vector"),
     module!("vk"),
+    module!("webgl"),
+    module!("webgpu"),
     module!("websocket"),
     module!("window"),
     module!("zip"),
 ];
+
+/// JavaScript of standard modules for `--target wasm32-browser` (spec/interop.md): `link "NAME.js"` in std/NAME.fdg.
+pub const STD_JS: &[(&str, &str)] = &[("js", include_str!("../std/js.js")), ("webgl", include_str!("../std/webgl.js")), ("webgpu", include_str!("../std/webgpu.js"))];
 
 pub fn get(name: &str) -> Option<&'static Module> {
     MODULES.iter().find(|m| m.name == name)
@@ -79,6 +85,7 @@ pub const TOPICS: &[(&str, &str)] = &[
     topic!("globals"),
     topic!("hot"),
     topic!("interfaces"),
+    topic!("interop"),
     topic!("memory"),
     topic!("numbers"),
     topic!("packages"),

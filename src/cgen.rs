@@ -244,6 +244,21 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
                 c.o.push_str(crate::debuginfo::NOWHERE);
             }
             let _ = writeln!(c.o, "int main(int argc, char **argv) {{ tn_init(); {files}tn_set_args(argc, argv); {}(); tn_flush(); return 0; }}", c.names[main]);
+            // functions for JavaScript (spec/interop.md), only in builds for the browser
+            let exp: Vec<String> = p.attrs.iter().filter(|a| a.name == "export").filter_map(|a| {
+                let i = p.funcs.iter().position(|f| f.sp == a.on && f.ext.is_none())?;
+                let f = &p.funcs[i];
+                let name = a.args.first().cloned().unwrap_or_else(|| f.name.clone());
+                let ps: Vec<String> = (0..f.nparams).map(|k| format!("{} a{k}", c.ty(&f.locals[k]))).collect();
+                let args: Vec<String> = (0..f.nparams).map(|k| format!("a{k}")).collect();
+                let ret = if f.ret_ty == Ty::Void { "void".to_string() } else { c.ty(&f.ret_ty) };
+                let call = format!("{}({})", c.names[i], args.join(", "));
+                let body = if f.ret_ty == Ty::Void { format!("{call};") } else { format!("return {call};") };
+                Some(format!("__attribute__((export_name(\"{name}\"))) {ret} fledge_export_{name}({}) {{ {body} }}", if ps.is_empty() { "void".into() } else { ps.join(", ") }))
+            }).collect();
+            if !exp.is_empty() {
+                let _ = writeln!(c.o, "#ifdef TN_JS\n{}\n#endif", exp.join("\n"));
+            }
         }
         c.less.sort();
         c.less.dedup();
@@ -412,11 +427,14 @@ fn c_ty(t: &Ty) -> &'static str {
     }
 }
 /// The body of the Fledge function of an `extern fn`: parameters v0, v1, ...
-fn c_call(x: &Ext, line: usize) -> String {
+/// `js`: a function of JavaScript, which takes texts and arrays as address and length, and makes the text it gives.
+fn c_call(x: &Ext, line: usize, js: bool) -> String {
     let mut o = String::new();
     let mut a = vec![];
     for (k, t) in x.params.iter().enumerate() {
         a.push(match t {
+            Ty::Str if js => format!("(const char *)v{k}->d, (int32_t)v{k}->len"),
+            Ty::Arr(_) if js => format!("v{k}->p, (int32_t)v{k}->len"),
             Ty::Str if crate::inline::in_place(x, k) => format!("(const char *)v{k}->d"),
             Ty::Str => {
                 // a large text goes to buffer k (see tn_cstr_at)
@@ -435,6 +453,7 @@ fn c_call(x: &Ext, line: usize) -> String {
     let call = format!("x_{}({})", x.sym, a.join(", "));
     o += &match x.ret {
         Ty::Void => format!("{call};"),
+        Ty::Str if js => format!("return (tn_str *){call};"),
         Ty::Str => format!("return tn_from_cstr({call});"),
         Ty::Bool => format!("return {call} != 0;"),
         _ => format!("return {call};"),
@@ -574,6 +593,17 @@ impl<'a> C<'a> {
             let pasted = x.sym.starts_with("fdg_") && crate::inline::defines(runtime, &x.sym) || crate::inline::libm(x);
             if pasted && syms.insert(&x.sym) {
                 h.add(vec![format!("x_{}", x.sym)], format!("#define x_{} {}\n", x.sym, x.sym));
+            } else if p.native.js_syms.contains(&x.sym) && syms.insert(&x.sym) {
+                // a function of JavaScript (spec/interop.md): a wasm import that the glue gives; texts and arrays go as
+                // address and length, a str result is a Fledge text the glue made
+                let ps: Vec<&str> = x.params.iter().flat_map(|t| match t {
+                    Ty::Str => vec!["const char *", "int32_t"],
+                    Ty::Arr(_) => vec!["void *", "int32_t"],
+                    t => vec![c_ty(t)],
+                }).collect();
+                let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
+                let r = if x.ret == Ty::Str { "void *" } else { c_ty(&x.ret) };
+                h.add(vec![format!("x_{}", x.sym)], format!("__attribute__((import_module(\"js\"), import_name(\"{}\"))) extern {r} x_{}({ps});\n", x.sym, x.sym));
             } else if syms.insert(&x.sym) {
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
@@ -633,7 +663,8 @@ impl<'a> C<'a> {
         }
         if let Some(x) = &f.ext {
             let s = self.sig(i, f);
-            let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{ {} }}", c_call(x, self.ln(f.sp.line)));
+            let js = self.p.native.js_syms.contains(&x.sym);
+            let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{ {} }}", c_call(x, self.ln(f.sp.line), js));
             return;
         }
         for k in (0..=unroll(i, f)).rev() {
