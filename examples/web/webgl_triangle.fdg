@@ -1,0 +1,55 @@
+// A triangle with WebGL 2, all in Fledge (spec/interop.md): fledge build --target wasm32-browser webgl_triangle.fdg
+use c
+use js
+use webgl
+use page
+
+const W = 64
+
+fn main() {
+	let canvas = js.call1(js.global("document"), "getElementById", js.from_str("gl"))
+	let gl = webgl.context(canvas)
+	if c.is_null(gl) {
+		print("no WebGL 2")
+		return
+	}
+	page.fetch_text("tri.vert", vs => page.fetch_text("tri.frag", fs => draw(gl, vs, fs)))
+}
+
+fn shader(gl: ptr, kind: int, src: str) -> ptr {
+	let s = webgl.create_shader(gl, kind)
+	webgl.shader_source(gl, s, src)
+	webgl.compile_shader(gl, s)
+	if !js.to_bool(webgl.get_shader_parameter(gl, s, webgl.COMPILE_STATUS)) {
+		print($"shader: {webgl.get_shader_info_log(gl, s)}")
+	}
+	return s
+}
+
+fn draw(gl: ptr, vs: str, fs: str) {
+	let prog = webgl.create_program(gl)
+	webgl.attach_shader(gl, prog, shader(gl, webgl.VERTEX_SHADER, vs))
+	webgl.attach_shader(gl, prog, shader(gl, webgl.FRAGMENT_SHADER, fs))
+	webgl.link_program(gl, prog)
+	if !js.to_bool(webgl.get_program_parameter(gl, prog, webgl.LINK_STATUS)) {
+		print($"link: {webgl.get_program_info_log(gl, prog)}")
+	}
+	webgl.use_program(gl, prog)
+	// x, y, r, g, b of each corner
+	let data: [f32] = [-0.75, -0.75, 1.0, 0.0, 0.0, 0.75, -0.75, 0.0, 1.0, 0.0, 0.0, 0.75, 0.0, 0.0, 1.0]
+	webgl.bind_buffer(gl, webgl.ARRAY_BUFFER, webgl.create_buffer(gl))
+	webgl.buffer_data_f32(gl, webgl.ARRAY_BUFFER, data, webgl.STATIC_DRAW)
+	webgl.enable_vertex_attrib_array(gl, 0)
+	webgl.vertex_attrib_pointer(gl, 0, 2, webgl.FLOAT, false, 20, 0)
+	webgl.enable_vertex_attrib_array(gl, 1)
+	webgl.vertex_attrib_pointer(gl, 1, 3, webgl.FLOAT, false, 20, 8)
+	webgl.viewport(gl, 0, 0, W, W)
+	webgl.clear_color(gl, 0.0, 0.0, 0.0, 1.0)
+	webgl.clear(gl, webgl.COLOR_BUFFER_BIT)
+	webgl.draw_arrays(gl, webgl.TRIANGLES, 0, 3)
+	let px: [u8] = array(W*W*4, 0)
+	webgl.read_pixels(gl, 0, 0, W, W, webgl.RGBA, webgl.UNSIGNED_BYTE, px)
+	// `fledge shader --target webgl2` keeps the convention of the other targets (spec/shaders.md): row 0 is the
+	// top of the image, as in WebGPU, so the canvas shows it upside down unless a pass flips it
+	page.report(px, W, W, false)
+}

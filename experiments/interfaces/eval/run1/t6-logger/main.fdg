@@ -1,0 +1,53 @@
+interface Logger {
+	fn log(l: Self, msg: str)
+	fn lines(l: Self) -> int
+	fn warn(l: Self, msg: str) {
+		log(l, "WARN "+msg)
+	}
+}
+
+struct MemLog {
+	msgs: [str]
+}
+
+struct CountLog {
+	n: int
+}
+
+impl Logger for MemLog {
+	fn log(l: MemLog, msg: str) {
+		push(l.msgs, msg)
+	}
+	fn lines(l: MemLog) -> int {
+		return len(l.msgs)
+	}
+}
+
+impl Logger for CountLog {
+	fn log(l: CountLog, msg: str) {
+		l.n += 1
+	}
+	fn lines(l: CountLog) -> int {
+		return l.n
+	}
+}
+
+fn run(all: [Logger]) {
+	for x in all {
+		log(x, "start")
+	}
+	for x in all {
+		warn(x, "low disk")
+	}
+}
+
+fn main() {
+	let m = MemLog { msgs: [] }
+	let c = CountLog { n: 0 }
+	run([m, c])
+	print(lines(m))
+	print(lines(c))
+	for s in m.msgs {
+		print(s)
+	}
+}

@@ -44,7 +44,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I, I], None),
     ("tn_concat_n", &[I, I], Some(I)), ("tn_append", &[I, I, I], Some(I)), ("tn_mark", &[], Some(I)), ("tn_release", &[I], None),
     ("tn_sorter_new", &[I, I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
-    ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_cstr_reset", &[], None), ("tn_from_cstr", &[I], Some(I)),
+    ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_cstr_at", &[I, I, I], Some(I)), ("tn_cstr_reset", &[], None), ("tn_from_cstr", &[I], Some(I)),
     ("tn_arr_slice", &[I, I, I, I, I], Some(I)), ("tn_insert", &[I, I, I, I], Some(I)), ("tn_remove_at", &[I, I, I], None),
     ("tn_side_enter", &[I], None), ("tn_side_exit", &[I], None), ("tn_use", &[I], None), ("tn_unuse", &[I], None),
     ("tn_keep_str", &[I, I], Some(I)), ("tn_append_in", &[I, I, I, I], Some(I)), ("tn_grow_in", &[I, I, I], None),
@@ -94,6 +94,9 @@ struct Env<'a> {
     by_id: HashMap<u32, usize>,
     /// for `random`: the state of the generator, fdg_random_start and fdg_random_again (see `random`)
     rnd: Option<(DataId, FuncId, FuncId)>,
+    /// embedded programs: the address of two flags (interrupted, out of time) that loops check, and of the
+    /// function that stops the call; (0, 0) for others
+    poll: (usize, usize),
     /// `fledge run --hot` (src/hot.rs): the address of a table with the code of each function, through which
     /// calls go, so that a reload can replace functions. None: direct calls.
     hot: Option<usize>,
@@ -143,8 +146,10 @@ const OVERFLOW: u8 = 217;
 /// Below this many functions, starting threads costs more than it saves.
 const MIN_PARALLEL: usize = 16;
 
-/// Compile everything into `m`. Tests are included only when `tests` is set. `hot`: see `Env::hot`.
-pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>) -> Compiled {
+/// Compile everything into `m`. Tests are included only when `tests` is set. `hot`: see `Env::hot`. The functions
+/// in `outside` are declared but not defined: the caller defines them (host functions of an embedded program,
+/// embed_jit.rs). `poll`: see `Env::poll`.
+pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>, outside: &[usize], poll: (usize, usize)) -> Compiled {
     let mut rt = HashMap::new();
     let win = m.isa().default_call_conv() == cranelift::codegen::isa::CallConv::WindowsFastcall;
     for (n, ps, r) in RUNTIME {
@@ -204,9 +209,10 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>) 
         (s, start, m.declare_function("fdg_random_again", Linkage::Import, &sig).unwrap())
     });
     let call_line = m.declare_data("tn_call_line", Linkage::Import, true, false).unwrap();
-    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd, hot, call_line };
+    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd, hot, poll, call_line };
     env.inl = bodies(p, &env);
-    let codes = generate(p, &env);
+    let mut codes = generate(p, &env);
+    codes.retain(|c| !outside.contains(&c.0));
 
     // The module is filled on one thread and in source order, so the output does not depend on timing.
     let mut lits: HashMap<Lit, DataId> = HashMap::new();
@@ -415,9 +421,10 @@ fn generate<'a>(p: &'a Prog, env: &Env) -> Vec<(usize, Code<'a>)> {
 /// cannot trap, whose line would be lost, and use no literals or alias regions, which are the caller's own.
 fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> {
     let (mut ctx, mut fb) = (Context::new(), FunctionBuilderContext::new());
+    let std = crate::inline::in_std(p);
     (0..p.funcs.len())
         .map(|i| {
-            if env.ids[i].is_none() || !fledge::inline::leaf(p, i) {
+            if env.ids[i].is_none() || !crate::inline::leaf(p, &std, i) {
                 return None;
             }
             ctx.clear();
@@ -511,7 +518,7 @@ fn c_sig(isa: &dyn TargetIsa, x: &Ext) -> Signature {
     s
 }
 
-fn sig(isa: &dyn TargetIsa, p: &Prog, f: &Func) -> Signature {
+pub fn sig(isa: &dyn TargetIsa, p: &Prog, f: &Func) -> Signature {
     let mut s = Signature::new(isa.default_call_conv());
     s.params.extend(f.locals[..f.nparams].iter().flat_map(|t| abi(p, t)).map(AbiParam::new));
     if f.ret_ty != Ty::Void {
@@ -678,7 +685,7 @@ impl<'a> G<'_, 'a> {
             }
             fast::Back::No => {}
         }
-        if fledge::trace() {
+        if crate::trace() {
             let me = self.p.funcs.iter().position(|g| std::ptr::eq(g, f)).unwrap_or(0);
             let n = self.b.ins().iconst(I, me as i64);
             let d = self.rt("tn_tr_enter", &[n]).unwrap();
@@ -732,18 +739,15 @@ impl<'a> G<'_, 'a> {
     fn c_call(&mut self, i: usize, a: &[Value], rg: &[Rg], line: usize) -> Option<Value> {
         let x = self.p.funcs[i].ext.as_ref().unwrap();
         let mut c = Vec::with_capacity(a.len());
-        let first_str = (0..x.params.len()).position(|k| x.params[k] == Ty::Str && !fledge::inline::in_place(x, k));
         for (k, t) in x.params.iter().enumerate() {
             let v = a[k];
             c.push(match t {
-                Ty::Str if fledge::inline::in_place(x, k) => self.b.ins().iadd_imm_s(v, 4), // the bytes after the length
+                Ty::Str if crate::inline::in_place(x, k) => self.b.ins().iadd_imm_s(v, 4), // the bytes after the length
                 Ty::Str => {
-                    if Some(k) == first_str {
-                        self.rt("tn_cstr_reset", &[]); // the buffers of large texts are free again (see tn_cstr)
-                    }
                     let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 64, 3));
                     let b = self.b.ins().stack_addr(I, slot, 0);
-                    self.rt("tn_cstr_in", &[v, b]).unwrap()
+                    let k = self.b.ins().iconst(I, k as i64);
+                    self.rt("tn_cstr_at", &[v, b, k]).unwrap() // a large text goes to buffer k
                 }
                 Ty::Arr(_) => self.load(Mem::Header, I, v, 8), // the address of the items; they stay in place during the call
                 Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => {
@@ -1256,6 +1260,29 @@ impl<'a> G<'_, 'a> {
         self.b.set_srcloc(SourceLoc::new(line as u32));
         self.b.ins().trapnz(bad, TrapCode::unwrap_user(code));
     }
+    /// Each round of a loop of an embedded program: when the host stopped the call (fledge_interrupt) or its time
+    /// is up, call the function at `poll.1` with the flags and the line; it does not return (embed_jit.rs).
+    fn poll(&mut self, line: usize) {
+        let (flags, stopped) = self.env.poll;
+        if flags == 0 {
+            return;
+        }
+        let at = self.int(flags as i64);
+        let set = self.b.ins().load(types::I16, MemFlagsData::trusted(), at, 0);
+        let (fail, ok) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(fail);
+        self.b.ins().brif(set, fail, &[], ok, &[]);
+        self.b.switch_to_block(fail);
+        self.b.seal_block(fail);
+        let (f, l) = (self.int(stopped as i64), self.int(line as i64));
+        let mut sig = Signature::new(self.env.isa.default_call_conv());
+        sig.params.extend([AbiParam::new(I), AbiParam::new(I)]);
+        let sig = self.b.import_signature(sig);
+        self.b.ins().call_indirect(sig, f, &[at, l]);
+        self.b.ins().trap(TrapCode::unwrap_user(1));
+        self.b.switch_to_block(ok);
+        self.b.seal_block(ok);
+    }
     /// The same with values for the message.
     fn guard(&mut self, bad: Value, code: i64, line: usize, a: Option<Value>, b: Option<Value>) {
         let (fail, ok) = (self.b.create_block(), self.b.create_block());
@@ -1557,6 +1584,7 @@ impl<'a> G<'_, 'a> {
                 if !twice {
                     self.b.ins().jump(next, &[]);
                     self.b.switch_to_block(next);
+                    self.poll(s.sp.line);
                 }
                 let v = self.expr(c);
                 self.b.ins().brif(v, inner, &[], end, &[]);
@@ -1572,6 +1600,7 @@ impl<'a> G<'_, 'a> {
                 self.b.seal_block(next);
                 if twice {
                     self.b.switch_to_block(next);
+                    self.poll(s.sp.line);
                     let v = self.expr(c);
                     self.b.ins().brif(v, inner, &[], end, &[]);
                     self.b.seal_block(inner);
@@ -1600,6 +1629,7 @@ impl<'a> G<'_, 'a> {
                 self.b.ins().jump(next, &[]);
                 self.b.switch_to_block(next);
                 self.b.seal_block(next);
+                self.poll(s.sp.line);
                 let i = self.b.use_var(var);
                 let i = self.b.ins().iadd_imm_s(i, 1);
                 self.b.def_var(var, i);
@@ -1645,6 +1675,7 @@ impl<'a> G<'_, 'a> {
                 self.b.ins().jump(next, &[]);
                 self.b.switch_to_block(next);
                 self.b.seal_block(next);
+                self.poll(s.sp.line);
                 let iv = self.b.use_var(i);
                 let iv = self.b.ins().iadd_imm_s(iv, 1);
                 self.b.def_var(i, iv);
@@ -1989,7 +2020,7 @@ impl<'a> G<'_, 'a> {
     fn expr_opt(&mut self, e: &'a Expr) -> Option<Value> {
         // a value struct as one value is a box of its own (see `boxed`)
         if self.p.is_value(&e.ty) {
-            if matches!(&e.k, EK::Index(a, _) if matches!(a.ty, Ty::Map(..))) || matches!(e.k, EK::Call(_, _, _, Callee::Builtin(_))) {
+            if matches!(&e.k, EK::Index(a, _) if matches!(a.ty, Ty::Map(..))) || matches!(e.k, EK::Call(_, _, _, Callee::Builtin(b)) if b != B::Copy) {
                 return self.expr_raw(e);
             }
             let vs = self.vexpr(e);
@@ -2063,6 +2094,8 @@ impl<'a> G<'_, 'a> {
             }
             EK::Match(m) => self.matching(m, Some(&e.ty)),
             EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name.starts_with("shader_copy_") => self.vexpr(&args[0]),
+            // the copy of a value struct (values::copies): values are copies anyway
+            EK::Call(_, _, args, Callee::Builtin(B::Copy)) => self.vexpr(&args[0]),
             EK::Call(_, _, args, Callee::User(f)) => {
                 let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
                 self.trace_line(e.sp.line);
@@ -2446,7 +2479,7 @@ impl<'a> G<'_, 'a> {
                 let rg: Vec<Rg> = args.iter().map(|x| x.rg).collect();
                 return self.c_call(*f, &a, &rg, ln);
             }
-            EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name == fledge::modules::SEL_LITERAL && matches!(args[0].k, EK::Str(_)) => {
+            EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name == crate::modules::SEL_LITERAL && matches!(args[0].k, EK::Str(_)) => {
                 // a selector reference: one slot per name, filled by the first call
                 let EK::Str(name) = &args[0].k else { unreachable!() };
                 let slot = self.literal(Lit::Sel(name));

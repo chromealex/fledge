@@ -48,7 +48,8 @@ may keep calling the code they were made with.
 (spec/embedding.md): 0 when the new code is in place, 1 with the errors when `source` has some, 2 when a new
 program is needed, with `{"ok":false,"restart":{..}}` in `error`. On 1 and 2 the program stays as it was.
 It may be called while a call runs, also from a host function; that call takes the new code at its next call of
-each function. Up to 1024 new functions.
+each function. Up to 1024 new functions. The new code keeps the limits, host functions and capabilities that
+the program was compiled with: a `use` of a file or `link` without them is an error (1).
 
 ## Cost
 

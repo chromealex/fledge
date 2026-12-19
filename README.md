@@ -33,7 +33,7 @@ test "total adds prices" {
 - **Sized numbers.** `int` has 32 bits and stops on overflow instead of giving a wrong result; `long`, `u64`, `i128` and `u128` are there for more, and arrays and structs can store `u8` to `f32`.
 - **Two backends.** Cranelift for instant runs and tests, C through clang or gcc for optimised builds.
 - **Programs of several files.** `fledge outline` prints the headers of a file, so an agent can use it without reading all of it.
-- **Standard modules and C.** `use NAME` gives a module built into the compiler, `fledge spec NAME` its page. `extern fn` calls C libraries directly (`fledge spec c`); see std/README.md for adding a module.
+- **Standard modules and C.** `use NAME` gives a module built into the compiler, `fledge spec NAME` its page. `extern fn` calls C libraries directly (`fledge spec c`); see std/README.md for adding a module. Windows COM APIs (Direct3D 12, DXGI) through bindings that `fledge bind` writes from Microsoft's metadata (spec/bind.md, examples/d3d12; experimental).
 - **Tests are part of the language.** A failed `assert` reports both values.
 
 ## Install
@@ -206,16 +206,16 @@ Size of the built program in KB, same builds:
 
 | | Fledge release | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt | Zero |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fib(42) | 181 | 164 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.7** | 🟢 **32.7** | 52.6 |
-| sieve, 50M | 164 | 164 | 🔴 460 | 🟢 **32.7** | 35.4 | 🟢 **32.8** | 🟢 **32.9** | – |
-| matrix multiply, 800x800 | 180 | 164 | 🔴 460 | 🟢 **32.7** | 35.3 | 🟢 **32.9** | 🟢 **32.9** | – |
-| n-body, 5M steps | 180 | 164 | 🔴 460 | 🟢 **32.6** | 35.2 | 49 | 49 | – |
-| collatz, 5M | 164 | 164 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.8** | 🟢 **32.7** | 52.5 |
-| words | 181 | 164 | 🔴 479 | 🟢 **33** | 39 | – | – | – |
-| trees | 184 | 164 | 🔴 460 | 🟢 **32.8** | 35.4 | – | – | – |
-| sort | 197 | 164 | 🔴 480 | 🟢 **32.9** | 37.5 | – | – | – |
-| text | 181 | 164 | 🔴 477 | 🟢 **32.9** | 37.7 | – | – | – |
-| pipeline | 180 | 164 | 🔴 460 | 🟢 **32.7** | 35.4 | – | – | – |
+| fib(42) | 52 | 51 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.7** | 🟢 **32.7** | 52.6 |
+| sieve, 50M | 52 | 52 | 🔴 460 | 🟢 **32.7** | 35.4 | 🟢 **32.8** | 🟢 **32.9** | – |
+| matrix multiply, 800x800 | 52 | 52 | 🔴 460 | 🟢 **32.7** | 35.3 | 🟢 **32.9** | 🟢 **32.9** | – |
+| n-body, 5M steps | 52 | 52 | 🔴 460 | 🟢 **32.6** | 35.2 | 49 | 49 | – |
+| collatz, 5M | 51 | 51 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.8** | 🟢 **32.7** | 52.5 |
+| words | 69 | 71 | 🔴 479 | 🟢 **33** | 39 | – | – | – |
+| trees | 72 | 53 | 🔴 460 | 🟢 **32.8** | 35.4 | – | – | – |
+| sort | 70 | 70 | 🔴 480 | 🟢 **32.9** | 37.5 | – | – | – |
+| text | 69 | 70 | 🔴 477 | 🟢 **32.9** | 37.7 | – | – | – |
+| pipeline | 53 | 52 | 🔴 460 | 🟢 **32.7** | 35.4 | – | – | – |
 
 n-body was 0.166 s in release builds before two changes: struct literals of one array literal now share one block, and a loop keeps the fields it changes of one struct in C locals, after checking that no other variable holds the same struct (see src/cache.rs).
 Fledge fast (`fledge build` without `--release`) has no unrolling or vector instructions, so matmul and fib stay behind there.
@@ -366,53 +366,123 @@ Zero wins two rows: lowest peak memory (1.14 MB, ties within 3% of C) and slight
 Every table, with its own README:
 
 - [bench/modules](bench/modules/README.md): every standard module against C, Rust and others, and the interpreters table
-- [bench/shaders](bench/shaders/README.md): GPU shaders in Fledge against MSL, WGSL, GLSL and HLSL
+- [bench/shaders](bench/shaders/README.md): GPU shaders in Fledge against MSL, WGSL, GLSL, HLSL, Slang and rust-gpu
 - [bench/flagship](bench/flagship/README.md): logscope, a full program in Fledge and Rust
 - [bench/threads](bench/threads/README.md): parallel loops, spawn, channels
 - [bench/generics](bench/generics/README.md): generic code against hand-written code
 - [bench/f32](bench/f32/README.md): f32 against f64
 
+
+<!-- real shaders -->
+### Real shaders
+
+Fourteen well-known open-source shaders (Sascha Willems' Vulkan samples, the Khronos glTF renderer, AMD FidelityFX CAS and FSR 1, Bevy's bloom, tonemapping and TAA, a GPU prefix sum) ported to Fledge, Slang and Rust (rust-gpu) and run on Metal against the originals, which reach Metal through SPIR-V and SPIRV-Cross. Every port's output matches its original's. GPU time mostly ties, but Fledge loses `easu` (cause not known yet). Passes under 0.2 ms vary between runs. Sources, licences, method and all tables: [bench/shaders/real](bench/shaders/real/README.md).
+
+#### real shaders: GPU time at 4K (compute: the larger size), ms
+
+<!-- chart: real-shaders-gpu-time-big unit=" ms" title="real shaders: GPU time at 4K (compute: the larger size), ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19" -->
+![real shaders: GPU time at 4K (compute: the larger size), ms](bench/charts/real-shaders-gpu-time-big.svg)
+
+| | fledge | fledge via SPIR-V | original | hlsl | slang | slang via SPIR-V | rust-gpu |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| deferred 4K | 0.622 | 0.615 | 0.621 | 0.622 | 0.627 | 0.623 | 0.626 |
+| ssao 4K | 🟢 **6.1** | 🟢 **6.09** | 🟢 **6.11** | – | 🟢 **6.1** | 🟢 **6.09** | 🔴 6.67 |
+| shadow 4K | 🔴 0.802 | 🟢 **0.794** | 🟢 **0.796** | – | 🟢 **0.783** | 🟢 **0.775** | 🔴 0.803 |
+| gltf_pbr 4K | 🟢 **0.815** | 🟢 **0.807** | 🟢 **0.808** | – | 🔴 0.858 | 🟢 **0.816** | 🔴 0.842 |
+| cas 4K | 🟢 **0.373** | 🟢 **0.373** | 🟢 **0.371** | 🟢 **0.373** | 🔴 0.381 | 🟢 **0.372** | 🟢 **0.365** |
+| easu 4K | 🔴 0.744 | 🔴 0.754 | 0.605 | – | 🟢 **0.471** | 0.719 | 0.728 |
+| rcas 4K | 🟢 **0.368** | 🟢 **0.368** | 🟢 **0.365** | – | 🔴 0.378 | 🟢 **0.368** | 🟢 **0.368** |
+| bloom_down 4K | 0.233 | 0.235 | 0.234 | – | 0.231 | 0.237 | 0.233 |
+| bloom_up 4K | 0.488 | 0.49 | 0.485 | – | 0.489 | 0.489 | 0.49 |
+| tonemap 4K | 0.292 | 0.29 | 0.29 | – | 0.292 | 0.29 | 0.291 |
+| taa 4K | 0.824 | 0.822 | 0.836 | – | not measured | not measured | not measured |
+| scan 16M | 🔴 0.204 | 0.199 | 🟢 **0.192** | – | 🔴 0.206 | 🔴 0.208 | 🔴 0.203 |
+
+#### real shaders: compile time, ms
+
+<!-- chart: real-shaders-compile-time-main unit=" ms" title="real shaders: compile time, ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19" -->
+![real shaders: compile time, ms](bench/charts/real-shaders-compile-time-main.svg)
+
+| | fledge | fledge via SPIR-V | original | hlsl | slang | slang via SPIR-V | rust-gpu |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| deferred | 🟢 **13.0** | 15.2 | 72.3 | 30.6 | 145.3 | 146.4 | 🔴 585.0 |
+| ssao | 🟢 **13.8** | 🟢 **13.9** | 71.3 | – | 140.7 | 142.5 | 🔴 498.6 |
+| shadow | 🟢 **14.5** | 🟢 **14.9** | 70.1 | – | 139.5 | 141.9 | 🔴 507.1 |
+| gltf_pbr | 18.7 | 🟢 **16.5** | 75.6 | – | 196.7 | 203.1 | 🔴 585.0 |
+| cas | 🟢 **13.0** | 13.5 | 78.9 | 🔴 118.8 | not measured | not measured | not measured |
+| easu | 🟢 **13.8** | 15.2 | 🔴 83.8 | – | not measured | not measured | not measured |
+| rcas | 🟢 **18.0** | 19.4 | 🔴 86.7 | – | not measured | not measured | not measured |
+| bloom_down | 17.8 | 🔴 20.5 | 🟢 **16.7** | – | not measured | not measured | not measured |
+| bloom_up | 🔴 22.5 | 🟢 **21.6** | 🟢 **21.0** | – | not measured | not measured | not measured |
+| tonemap | 13.9 | 🔴 14.5 | 🟢 **12.2** | – | not measured | not measured | not measured |
+| taa | 🔴 19.9 | 19.2 | 🟢 **16.5** | – | not measured | not measured | not measured |
+| scan | 🟢 **5.0** | 5.6 | 🟢 **4.9** | – | 122.7 | 127.5 | 🔴 520.3 |
+
+#### real shaders: source, tokens (o200k_base)
+
+<!-- chart: real-shaders-tokens-main unit="" title="real shaders: source, tokens (o200k_base)" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19" -->
+![real shaders: source, tokens (o200k_base)](bench/charts/real-shaders-tokens-main.svg)
+
+| | fledge | original | hlsl | slang | rust-gpu |
+|---|---:|---:|---:|---:|---:|
+| deferred | 🟢 **400** | 513 | 533 | 🟢 **407** | 🔴 583 |
+| ssao | 🟢 **403** | 565 | – | 443 | 🔴 696 |
+| shadow | 523 | 636 | – | 🟢 **504** | 🔴 734 |
+| gltf_pbr | 1774 | 🔴 3319 | – | 🟢 **1676** | 2288 |
+| cas | 669 | 🔴 4965 | 🔴 4873 | 🟢 **641** | 772 |
+| easu | 2280 | 🔴 3516 | – | 2263 | 🟢 **2187** |
+| rcas | 692 | 🔴 2078 | – | 🟢 **632** | 756 |
+| bloom_down | 706 | 🔴 1072 | – | 🟢 **637** | 803 |
+| bloom_up | 🟢 **310** | 🔴 500 | – | 341 | 412 |
+| tonemap | 1005 | 🔴 1423 | – | 🟢 **959** | 1205 |
+| taa | 🟢 **1743** | 🔴 2169 | – | 🟢 **1780** | 🟢 **1772** |
+| nbody | 🟢 **371** | 402 | 487 | 🟢 **376** | 🔴 521 |
+| cloth | 🟢 **1010** | 🔴 1238 | – | 🟢 **987** | 1191 |
+| scan | 🟢 **912** | 🔴 1329 | – | 🟢 **896** | 1087 |
+
+<!-- /real shaders -->
+
 ## Shaders
 
-`fledge shader` turns Fledge into Metal Shading Language or SPIR-V. Five classic shaders were written in Fledge and by hand in MSL, WGSL, GLSL and HLSL, and run on Metal on the same inputs (Apple M3 Ultra). Every result matches the hand-written MSL. Full tables, method and the remaining charts: [bench/shaders](bench/shaders/README.md).
+`fledge shader` turns Fledge into Metal Shading Language or SPIR-V. Five classic shaders were written in Fledge and by hand in MSL, WGSL, GLSL, HLSL, Slang and Rust (rust-gpu), and run on Metal on the same inputs (Apple M3 Ultra). Every result matches the hand-written MSL. Full tables, method and the remaining charts: [bench/shaders](bench/shaders/README.md).
 
 ### GPU time, ms
 
 ![shaders: GPU time, ms](bench/charts/shaders-gpu-time.svg)
 
-| | fledge | fledge via SPIR-V | msl | wgsl | glsl | hlsl |
-|---|---:|---:|---:|---:|---:|---:|
-| blur | 🟢 **0.338** | 🔴 0.663 | 🟢 **0.338** | 🔴 0.654 | 🟢 **0.338** | 🟢 **0.339** |
-| mandel | 🟢 **0.343** | 🔴 0.484 | 🟢 **0.343** | 🔴 0.482 | 🟢 **0.339** | 🟢 **0.343** |
-| pbr | 0.0558 | 0.0562 | 0.056 | 0.0561 | 0.056 | 0.0561 |
-| reduce | 🔴 0.153 | 🔴 0.155 | 🟢 **0.147** | 🟢 **0.149** | 🟢 **0.145** | 🔴 0.153 |
-| particles | 0.379 | 0.378 | 0.378 | 0.38 | 0.382 | 0.379 |
+| | fledge | fledge via SPIR-V | msl | wgsl | glsl | hlsl | slang | slang via SPIR-V | rust-gpu |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| blur | 🟢 **0.338** | 🟢 **0.337** | 🟢 **0.339** | 🔴 0.662 | 🟢 **0.339** | 🟢 **0.34** | 0.414 | 🟢 **0.337** | 🟢 **0.339** |
+| mandel | 0.343 | 🟢 **0.341** | 0.343 | 🔴 0.48 | 🟢 **0.339** | 0.343 | 0.343 | 🟢 **0.331** | 0.344 |
+| pbr | 🟢 **0.0572** | 🟢 **0.057** | 🟢 **0.0576** | 🟢 **0.0567** | 🔴 0.0584 | 🟢 **0.0574** | 🟢 **0.0564** | 🟢 **0.057** | 🟢 **0.0567** |
+| reduce | 0.159 | 0.161 | 🔴 0.163 | 🟢 **0.153** | 🟢 **0.152** | 🔴 0.163 | 🔴 0.162 | 0.16 | 🔴 0.167 |
+| particles | 0.374 | 0.374 | 0.375 | 0.377 | 0.373 | 0.375 | 0.372 | 0.372 | 0.378 |
 
 ### compile time, ms
 
 ![shaders: compile time, ms](bench/charts/shaders-compile-time.svg)
 
-| | fledge | fledge via SPIR-V | msl | wgsl | glsl | hlsl |
-|---|---:|---:|---:|---:|---:|---:|
-| blur | 7.5 | 8.9 | 🔴 114.4 | 🟢 **4.7** | 72.7 | 24.3 |
-| mandel | 6.5 | 7.4 | 39.1 | 🟢 **4.6** | 🔴 68.6 | 21.1 |
-| pbr | 8.2 | 6.7 | 34.5 | 🟢 **5.0** | 🔴 139.3 | 43.6 |
-| reduce | 8.8 | 8.8 | 49.6 | 🟢 **6.3** | 🔴 76.3 | 24.8 |
-| particles | 🟢 **8.5** | 🟢 **8.6** | 40.4 | 8.9 | 🔴 92.2 | 24.3 |
+| | fledge | fledge via SPIR-V | msl | wgsl | glsl | hlsl | slang | slang via SPIR-V | rust-gpu |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| blur | 5.6 | 🟢 **5.2** | 99.3 | 5.8 | 61.9 | 20.9 | 126.8 | 129.0 | 🔴 506.3 |
+| mandel | 5.5 | 🟢 **5.0** | 27.8 | 5.5 | 60.9 | 20.2 | 118.2 | 121.9 | 🔴 456.4 |
+| pbr | 6.0 | 🟢 **5.7** | 29.9 | 🟢 **5.8** | 123.6 | 40.3 | 133.7 | 136.4 | 🔴 481.5 |
+| reduce | 5.2 | 🟢 **4.8** | 27.5 | 5.6 | 61.8 | 19.8 | 114.4 | 117.1 | 🔴 453.2 |
+| particles | 5.3 | 🟢 **4.7** | 26.3 | 5.5 | 61.0 | 20.1 | 115.4 | 118.5 | 🔴 828.3 |
 
 ### source, tokens (o200k_base)
 
 ![shaders: source, tokens (o200k_base)](bench/charts/shaders-tokens.svg)
 
-| | fledge | msl | wgsl | glsl | hlsl |
-|---|---:|---:|---:|---:|---:|
-| blur | 🟢 **204** | 257 | 🔴 283 | 260 | 259 |
-| mandel | 🟢 **191** | 237 | 🔴 277 | 244 | 219 |
-| pbr | 🟢 **637** | 🔴 758 | 🔴 771 | 692 | 671 |
-| reduce | 🟢 **104** | 134 | 🔴 172 | 145 | 126 |
-| particles | 🟢 **163** | 204 | 🔴 227 | 191 | 180 |
+| | fledge | msl | wgsl | glsl | hlsl | slang | rust-gpu |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| blur | 🟢 **204** | 257 | 283 | 260 | 259 | 242 | 🔴 362 |
+| mandel | 🟢 **191** | 237 | 277 | 244 | 219 | 229 | 🔴 326 |
+| pbr | 🟢 **637** | 🔴 758 | 🔴 771 | 692 | 671 | 687 | 🔴 779 |
+| reduce | 🟢 **104** | 134 | 172 | 145 | 126 | 127 | 🔴 223 |
+| particles | 🟢 **163** | 204 | 227 | 191 | 180 | 187 | 🔴 274 |
 
-Compile time is one call of each compiler; for MSL that is `xcrun metal -c`, which also optimizes to AIR, so it is not the same work. Fledge has the fewest tokens in every shader; HLSL comes closest in `pbr`, because its `cbuffer` fields are global names. Slang and rust-gpu are not measured yet.
+Compile time is one call of each compiler; for MSL that is `xcrun metal -c`, which also optimizes to AIR, so it is not the same work; for rust-gpu it is the whole builder process (cargo, rustc and the rust-gpu backend) after the source is touched. Fledge has the fewest tokens in every shader; Slang and HLSL come closest. Slang (2026.24.1), straight to MSL or through SPIR-V, and rust-gpu (0.11.0, through SPIR-V and SPIRV-Cross) run as fast as the hand-written MSL, except Slang's own MSL in `blur` (22% slower); slangc takes about 120 ms and rust-gpu about 0.5 s per shader, against about 5 ms for `fledge shader`.
 
 ## Fledge as a scripting language
 
