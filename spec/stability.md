@@ -78,6 +78,7 @@ What may change in 1.x even when stable:
 | `log` | stable | |
 | `mail` | experimental | sending only |
 | `math` | stable | |
+| `objc` | experimental | Objective-C on macOS: the type `objc.id` and its ownership, blocks, classes |
 | `postgres` | experimental | |
 | `process` | stable | `process.shell` needs `/bin/sh` |
 | `prop` | experimental | property tests: `prop.any(T)`, shrinking, `fledge test --seed`, `--cases`; `gen_` names are internal |

@@ -13,6 +13,9 @@ pub enum Ty {
     Str,
     /// a C pointer, from or for `extern fn`
     Ptr,
+    /// `objc.id`: an Objective-C object that the region of the value owns (spec/modules/objc.md): a pointer at run time,
+    /// released when the region that took it ends (a record in the arena, see tn_objc_take in runtime.c)
+    Obj,
     #[default]
     Void,
     Arr(Box<Ty>),
@@ -647,7 +650,7 @@ impl Ty {
     }
     /// Held in memory as a pointer: texts, arrays, maps, structs, enums with values, functions, C pointers.
     pub fn is_pointer(&self) -> bool {
-        matches!(self, Ty::Str | Ty::Ptr | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Fn(..) | Ty::Enum(_, 0) | Ty::Handle(..))
+        matches!(self, Ty::Str | Ty::Ptr | Ty::Obj | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Fn(..) | Ty::Enum(_, 0) | Ty::Handle(..))
     }
     /// How the runtime reads this in memory: the TN_ constants in runtime.c.
     pub fn kind(&self) -> i64 {

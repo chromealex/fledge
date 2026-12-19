@@ -55,7 +55,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - System: fs, process, terminal, c (call C libraries with `extern fn` and `link`).
 - `fs.write` and `fs.append` return a failed write as an error value (`write_file` still stops the program).
 - Experimental: reflect (type ids, field lists, binary encode and decode), prop (property tests with `prop.any(T)`,
-  shrinking, `fledge test --seed` and `--cases`), Vulkan 1.0-1.3 bindings generated from vk.xml.
+  shrinking, `fledge test --seed` and `--cases`), Vulkan 1.0-1.3 bindings generated from vk.xml,
+  and Objective-C on macOS (`objc`): objects (`objc.id`) released by the region that took them, blocks, classes, and
+  generated bindings of Apple frameworks (examples/metal).
 - Data stores and archives: sqlite, postgres, zip, crypto.
 - Network: http client and server (strict parser, timeouts, TLS), websocket, mail, jobs.
 - llm: Anthropic Messages API and OpenAI-compatible chat, with tools, streaming and JSON output.
