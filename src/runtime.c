@@ -3897,6 +3897,9 @@ static void tn_awake_less(void);
 TN void tn_thread_lost(void) { tn_awake_less(); }
 // the stack of the signal handler of this thread, held here, where LeakSanitizer sees it
 static __thread void *tn_alt_stack;
+#ifndef _WIN32
+static __thread stack_t tn_alt_before; // the one it had before (AddressSanitizer's), which it gets back at its end
+#endif
 // Prepares the thread: a stack for the signal handler, so that endless recursion there is FDG1009 and not a crash.
 TN void tn_thread_init(void) {
 #ifdef _WIN32
@@ -3906,7 +3909,7 @@ TN void tn_thread_init(void) {
     stack_t ss; memset(&ss, 0, sizeof ss);
     ss.ss_size = 65536;
     ss.ss_sp = malloc(ss.ss_size);
-    if (ss.ss_sp) sigaltstack(&ss, 0);
+    if (ss.ss_sp) sigaltstack(&ss, &tn_alt_before);
     tn_alt_stack = ss.ss_sp;
 #endif
 }
@@ -4770,17 +4773,13 @@ static int tn_thread(void *(*f)(void *), void *arg) {
     return r == 0;
 }
 static void *tn_own_thread(void) {
-    stack_t ss; memset(&ss, 0, sizeof ss);
-    ss.ss_size = 65536;
-    ss.ss_sp = malloc(ss.ss_size);
-    if (ss.ss_sp) sigaltstack(&ss, 0);
-    tn_alt_stack = ss.ss_sp;
-    return ss.ss_sp;
+    tn_thread_init();
+    return tn_alt_stack;
 }
 static void tn_own_thread_end(void *alt) {
     stack_t ss; memset(&ss, 0, sizeof ss);
     ss.ss_flags = SS_DISABLE;
-    sigaltstack(&ss, 0);
+    sigaltstack(tn_alt_before.ss_sp && !(tn_alt_before.ss_flags & SS_DISABLE) ? &tn_alt_before : &ss, 0);
     tn_alt_stack = 0;
     free(alt);
     tn_thread_memory();
