@@ -628,7 +628,7 @@ fn main() {
             let ok = if let Some(kind) = wasm {
                 wasm::build(&prog, &dir, &out, kind, emit_c.as_deref(), time, RUNTIME_C)
             } else if release || debug {
-                build_release(&prog, &dir, &out, native, emit_c.as_deref(), time, dbg.as_ref().map(|d| (d, release)))
+                build_release(&prog, &dir, &out, native, emit_c.as_deref(), time, dbg.as_ref().map(|d| (d, release)), false)
             } else {
                 build_fast(&prog, &dir, &out)
             };
@@ -917,8 +917,9 @@ fn debug_info(files: &Files) -> fledge::debuginfo::Debug {
     fledge::debuginfo::Debug { files }
 }
 
-/// `dbg`: a debug build (`-g`), and whether it is also optimised (`--release -g`).
-fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, keep: Option<&str>, time: bool, dbg: Option<(&fledge::debuginfo::Debug, bool)>) -> Result<(), String> {
+/// `dbg`: a debug build (`-g`), and whether it is also optimised (`--release -g`). `threads`: do not use the
+/// runtime for one thread (see one_thread).
+fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, keep: Option<&str>, time: bool, dbg: Option<(&fledge::debuginfo::Debug, bool)>, threads: bool) -> Result<(), String> {
     let t = Instant::now();
     let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut std_c = String::new();
@@ -959,7 +960,11 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     if native {
         flags.push("-march=native".into());
     }
-    let one = one_thread(p, &c.units, c.head, &std_c);
+    // FLEDGE_TEST_ONE_THREAD: as if one_thread saw no threads, to test that the linker then does (tests/one_thread.sh)
+    let one = !threads && (one_thread(p, &c.units, c.head, &std_c) || std::env::var_os("FLEDGE_TEST_ONE_THREAD").is_some());
+    if time {
+        eprintln!("runtime: {}", if one { "one thread" } else { "threads" });
+    }
     if one {
         flags.push("-DTN_ONE_THREAD".into());
     }
@@ -1079,7 +1084,11 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     }
     let o = std::process::Command::new(&cc).args(&objs).args(&libs).args(["-lm", "-pthread", "-o", out]).args(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?).output().map_err(|e| e.to_string())?;
     if !o.status.success() {
-        return Err(format!("{} failed: {}", cc.display(), String::from_utf8_lossy(&o.stderr)));
+        let text = String::from_utf8_lossy(&o.stderr);
+        if one && text.contains("tn_needs_threads") {
+            return build_release(p, dir, out, native, None, time, dbg, true);
+        }
+        return Err(format!("{} failed: {text}", cc.display()));
     }
     if time {
         eprintln!("link: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
@@ -1101,22 +1110,28 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     Ok(())
 }
 
-/// Whether no code of the program can run on a second thread: no `spawn`, `parallel` or tasks, no loop or sort
-/// that the runtime may split over threads, no standard module that starts threads, no C files of its own and no
-/// C function that gets a Fledge function to call back. Such a program is built with TN_ONE_THREAD (runtime.c):
-/// plain static state instead of thread-local, which keeps a page of fixups out of the program on macOS.
-/// `units`: the C of the program; each that starts with the runtime (`head` bytes) is read after it.
+/// Whether to build with TN_ONE_THREAD (runtime.c): per-thread state as plain static data, for a program that
+/// starts no thread and calls no code that may start one. In doubt the answer is no. It is no
+/// - for loops, sorts and tasks that the runtime runs on several threads;
+/// - for standard modules that are not in the list below: they may have threads that run Fledge code;
+/// - for a C function of the program (also of a `link` library) that gets or gives more than numbers and texts.
+///   Threads of C touch our state only by calling Fledge code, and that takes a function value they were given.
+/// A thread start that this misses does not link (tn_needs_threads), and build_release then uses threads.
 fn one_thread(p: &ast::Prog, units: &[String], head: usize, std_c: &str) -> bool {
-    const THREADS: &[&str] = &["tn_par(", "tn_sort(", "tn_sort_by(", "tn_sort_keys(", "tn_sorter_new(", "tn_conc(", "tn_thread(", "pthread_create", "CreateThread", "_beginthread", "thrd_create", "ma_device", "dispatch_"];
+    const MODULES: &[&str] = &["cli", "csv", "encoding", "fs", "random", "regex", "terminal", "time", "unicode"];
+    const THREADS: &[&str] = &["tn_par(", "tn_par_", "tn_sort", "tn_conc(", "tn_thread", "pthread_", "thrd_", "beginthread", "CreateThread", "dispatch_"];
+    let starts = |u: &str| THREADS.iter().any(|m| u.contains(m));
     let rt = units.first().map_or("", |u| &u[..head.min(u.len())]);
-    !(!p.native.cfiles.is_empty()
-        || p.funcs.iter().any(|f| {
-            // a C function of the program's own that gets more than numbers, texts and pointers might be given a
-            // function to call back, perhaps from a thread of its own; those of standard modules are read above
-            f.ext.as_ref().is_some_and(|x| !(x.sym.starts_with("fdg_") && std_c.contains(&x.sym)))
-                && f.locals.iter().take(f.nparams).any(|t| matches!(t, ast::Ty::Fn(..) | ast::Ty::Arr(_) | ast::Ty::Map(..) | ast::Ty::Struct(_) | ast::Ty::Enum(..) | ast::Ty::Handle(..)))
-        })
-        || THREADS.iter().any(|m| std_c.contains(m) || units.iter().any(|u| u.strip_prefix(rt).unwrap_or(u).contains(m))))
+    let callback = |f: &ast::Func| {
+        let Some(x) = &f.ext else { return false };
+        let std = stdlib::STD_SYMS.iter().any(|s| s.0 == x.sym);
+        !std && (x.ret == ast::Ty::Ptr || f.locals.iter().take(f.nparams).any(|t| !matches!(t, ast::Ty::Int | ast::Ty::Long | ast::Ty::U64 | ast::Ty::Float | ast::Ty::F32 | ast::Ty::Bool | ast::Ty::Str)))
+    };
+    p.native.std.iter().all(|m| MODULES.contains(&m.as_str()))
+        && !p.funcs.iter().any(callback)
+        && !starts(std_c)
+        // each unit after the start that all share, and the unit of the standard modules, whose C is std_c
+        && units.iter().all(|u| u.starts_with("#define TN_UNIT\n#define FDG_HOME") || !starts(u.strip_prefix(rt).unwrap_or(u)))
 }
 
 /// `cc --version`, which takes a process (20 ms through Apple's /usr/bin shims). It is kept in the cache, under

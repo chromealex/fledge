@@ -736,7 +736,7 @@ impl<'a> C<'a> {
             };
             self.n += 1;
             let t = format!("t{}", self.n);
-            self.line(format!("int32_t {t}; if (__builtin_expect(__builtin_{f}_overflow({l}, {r}, &{t}), 0)) tn_panic(217, {line}, 0, 0);"));
+            self.line(format!("int32_t {t}; if (__builtin_expect(__builtin_{f}_overflow({l}, {r}, &{t}), 0)) tn_over({line});"));
             return t;
         }
         let v = match (op, ty) {
@@ -2008,7 +2008,7 @@ impl<'a> C<'a> {
             B::Abs => {
                 let x = self.atom(ty, &a[0]);
                 if overflows(Op::Sub, ty, (0, 0), args[0].rg) {
-                    self.line(format!("if (__builtin_expect({x} == INT32_MIN, 0)) tn_panic(217, {ln}, 0, 0);"));
+                    self.line(format!("if (__builtin_expect({x} == INT32_MIN, 0)) tn_over({ln});"));
                 }
                 match ty {
                     Ty::Float => format!("fabs({x})"),

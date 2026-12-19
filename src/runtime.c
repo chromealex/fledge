@@ -121,25 +121,36 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 // - as a library (fledge run/test, fledge build): plain functions, private state;
 // - TN_UNIT_RT: as the runtime unit of a release build, which compiles generated C in several units;
 // - TN_UNIT: pasted in front of such a unit of generated C. The unit gets its own copies of the functions
-//   it uses, so clang can inline and specialise them; all state is in the runtime unit;
+//   it uses, so clang can inline and specialise them; all state is in the runtime unit, and so are the functions
+//   marked TN_FAR (like TN) and TN_FAR_S (like static): slow paths, errors and what costs far more than a call.
+//   Units then do not compile them again;
 // - TN_ONE: the whole program in one file of C.
 #if defined(TN_UNIT_RT)
 #define TN __attribute__((visibility("hidden")))
+#define TN_FAR __attribute__((visibility("hidden"), noinline))
+#define TN_FAR_S TN_FAR
 #define TN_INLINE TN
-#define TN_VAR
+#define TN_VAR __attribute__((visibility("hidden")))
 #define TN_INIT(...) = __VA_ARGS__
 #elif defined(TN_ONE) // everything in one file (--emit-c)
 #define TN static __attribute__((unused))
+#define TN_FAR static __attribute__((unused, noinline))
+#define TN_FAR_S TN_FAR
 #define TN_INLINE TN __attribute__((always_inline)) inline
 #define TN_VAR static
 #define TN_INIT(...) = __VA_ARGS__
 #elif defined(TN_UNIT)
 #define TN static __attribute__((unused))
+// the body is only there to be read: such a function is never compiled here
+#define TN_FAR extern inline __attribute__((gnu_inline, noinline, visibility("hidden")))
+#define TN_FAR_S TN_FAR
 #define TN_INLINE TN __attribute__((always_inline)) inline
-#define TN_VAR extern
+#define TN_VAR extern __attribute__((visibility("hidden")))
 #define TN_INIT(...)
 #else
 #define TN
+#define TN_FAR __attribute__((noinline))
+#define TN_FAR_S static __attribute__((noinline))
 #define TN_INLINE
 #define TN_VAR static
 #define TN_INIT(...) = __VA_ARGS__
@@ -147,13 +158,42 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 
 // TN_ONE_THREAD: a release build of a program that starts no threads and runs no parallel loops or sorts (see
 // one_thread in main.rs). Its per-thread state is plain static data then: no thread-local descriptors for the
-// loader to fix (16 KB less on macOS) and no lookups of thread-local variables. Parallel work stays on one thread.
+// loader to fix (16 KB less on macOS) and no lookups of thread-local variables. Nothing defines the function
+// below, so a program that can start a thread after all does not link, and main.rs builds it with threads.
 #ifdef TN_ONE_THREAD
 #define __thread
 #define _Thread_local
+int tn_needs_threads(void);
+// Locks have nothing to keep out, and a wait would never end. Zero at the start, like the state they guard.
+#undef PTHREAD_MUTEX_INITIALIZER
+#undef PTHREAD_COND_INITIALIZER
+#undef pthread_mutex_lock
+#undef pthread_mutex_unlock
+#undef pthread_mutex_trylock
+#undef pthread_cond_wait
+#define PTHREAD_MUTEX_INITIALIZER {0}
+#define PTHREAD_COND_INITIALIZER {0}
+#define pthread_mutex_lock(m) ((void)(m), 0)
+#define pthread_mutex_unlock(m) ((void)(m), 0)
+#define pthread_mutex_trylock(m) ((void)(m), 0)
+#define pthread_cond_wait(c, m) ((void)(c), (void)(m), tn_needs_threads())
+#undef CreateThread
+#undef pthread_create
+#define pthread_create(t, at, f, arg) ((void)(t), (void)(at), (void)(f), (void)(arg), tn_needs_threads())
+#define CreateThread(a, b, f, arg, c, d) ((void)(f), (void)(arg), (HANDLE)(intptr_t)tn_needs_threads())
 #endif
 #define TN_LIKELY(x) __builtin_expect(!!(x), 1)
+// for code that runs rarely, where size counts more than speed
+#if defined(__has_attribute)
+#if __has_attribute(minsize)
+#define TN_TINY __attribute__((minsize))
+#endif
+#endif
+#ifndef TN_TINY
+#define TN_TINY
+#endif
 #define TN_COLD __attribute__((noinline, cold))
+#define TN_STOP __attribute__((noreturn, noinline, cold)) TN_TINY // ends the program or the test with an error
 // Lengths have a type of their own, so that clang knows that storing an int in an array does not change them.
 // (not in debug builds, whose debuggers show a plain int better; the same in memory and in calls)
 #if defined(__clang__) && __clang_major__ >= 14 && !defined(TN_DEBUG)
@@ -382,9 +422,24 @@ TN_VAR __thread char tn_err[4096]; // per thread: module threads (http.serve, jo
 // Set while this thread works on a part of a parallel loop. An error there only ends the part:
 // the loop then runs again from the start on the main thread, which reports the first error.
 TN_VAR __thread jmp_buf *tn_part;
+#ifdef TN_ONE_THREAD
+#define TN_IN_PART() ((void)0)
+#else
 #define TN_IN_PART() do { if (tn_part) longjmp(*tn_part, 1); } while (0)
+#endif
 // Set while a thread of a module runs a Fledge function, see tn_guarded: a runtime error ends only that call.
 TN_VAR __thread sigjmp_buf *tn_guard; // without the signal mask: restoring it on macOS blocked signals for all threads
+// Leaves a runtime error to what catches it, if anything does. tn_err becomes `err` first, unless that is null.
+// Set where errors are caught (TN_CATCHES), so that a program that catches none is without this code; the same
+// goes for tn_tracer and tn_finder below.
+TN_VAR void (*tn_catcher)(const char *err);
+static void tn_to_catch(const char *err) {
+    if (!tn_guard && !tn_catching) return;
+    if (err) memmove(tn_err, err, strlen(err) + 1);
+    if (tn_guard) siglongjmp(*tn_guard, 1);
+    longjmp(tn_jmp, 1);
+}
+#define TN_CATCHES() __atomic_store_n(&tn_catcher, tn_to_catch, __ATOMIC_RELAXED)
 TN_VAR FILE *tn_out;
 static FILE *tn_o(void) { return tn_out ? tn_out : stdout; }
 
@@ -396,14 +451,14 @@ static int tn_utf8(const unsigned char *s, int64_t n) {
     if ((s[0] == 0xe0 && s[1] < 0xa0) || (s[0] == 0xed && s[1] > 0x9f) || (s[0] == 0xf0 && s[1] < 0x90) || (s[0] == 0xf4 && s[1] > 0x8f)) return 0;
     return k;
 }
-static void tn_json_str(char *out, size_t cap, const char *s, int64_t n) {
+TN_COLD TN_TINY static void tn_json_str(char *out, size_t cap, const char *s, int64_t n) {
     size_t k = 0;
     for (int64_t i = 0; i < n && k + 8 < cap; i++) {
         unsigned char c = (unsigned char)s[i];
         if (c == '"' || c == '\\') { out[k++] = '\\'; out[k++] = (char)c; }
         else if (c == '\n') { out[k++] = '\\'; out[k++] = 'n'; }
         else if (c == '\t') { out[k++] = '\\'; out[k++] = 't'; }
-        else if (c < 32) k += (size_t)sprintf(out + k, "\\u%04x", c);
+        else if (c < 32) { memcpy(out + k, "\\u00", 4); out[k + 4] = (char)('0' + (c >> 4)); out[k + 5] = "0123456789abcdef"[c & 15]; k += 6; }
         else if (c < 128) out[k++] = (char)c;
         else {
             int u = tn_utf8((const unsigned char *)s + i, n - i); // JSON must stay valid UTF-8
@@ -418,50 +473,69 @@ static void tn_json_str(char *out, size_t cap, const char *s, int64_t n) {
 // the number of lines before it and its name in quotes. Generated code and the functions below know only the
 // line, and its file is looked up here when there is an error.
 TN_VAR const char *tn_files;
-TN void tn_set_files(const char *t) { tn_files = t; }
-// The line in its file of a line of the program; *name: the file in quotes up to the end of its line, or null
-// for the main file (the first one).
-static long long tn_where(long long line, const char **name) {
-    *name = 0;
-    if (!tn_files) return line;
+typedef struct { const char *name; int len; } tn_file;
+TN_VAR long long (*tn_finder)(long long line, tn_file *f);
+// The number at p; *end: what follows it.
+static long long tn_num(const char *p, const char **end) {
+    long long n = 0;
+    while (*p >= '0' && *p <= '9') n = n * 10 + (*p++ - '0');
+    *end = p;
+    return n;
+}
+// The line in its file of a line of the program; *f: the name of the file in quotes, null for the main file (the
+// first one).
+__attribute__((noinline)) static long long tn_in_file(long long line, tn_file *f) {
     long long first = 0;
     // release builds give file k as (k + 1) << 24 plus the line in that file, see `ln` in cgen.rs
     long long file = line >> 24, i = 0, at_file = -1;
     const char *nm = 0;
+    int len = 0;
     for (const char *p = tn_files; *p; i++) {
-        char *q;
-        long long n = strtoll(p, &q, 10);
+        const char *q;
+        long long n = tn_num(p, &q);
         if (file ? i == file : n >= line) break;
         first = n; nm = q + 1; at_file = i;
-        p = strchr(q, '\n') + 1;
+        for (p = nm; *p != '\n';) p++;
+        len = (int)(p++ - nm);
     }
     if (!nm) return line;
     if (file) line = (line & 0xFFFFFF) + first;
-    if (at_file > 0) *name = nm;
+    if (at_file > 0) { f->name = nm; f->len = len; }
     return line - first;
 }
-// `key` ("line" or "clause_line") becomes the line in its file, after `fkey` with the name of a file but the main
-// one; with `at_form`, as "at":"LINE"
-static void tn_place_key(const char *key, const char *fkey, int at_form) {
-    char pat[24];
-    snprintf(pat, sizeof pat, "\"%s\":", key);
-    char *at = strstr(tn_err, pat), *end; // quotes inside of texts have a backslash
-    if (!at || (!tn_files && !at_form)) return;
-    long long line = strtoll(at + strlen(pat), &end, 10);
-    const char *name;
-    line = tn_where(line, &name);
-    char rest[sizeof tn_err], new[sizeof tn_err];
-    strcpy(rest, end);
+TN_FAR void tn_set_files(const char *t) { tn_files = t; tn_finder = tn_in_file; }
+static long long tn_where(long long line, tn_file *f) {
+    f->name = 0; f->len = 0;
+    return tn_files ? tn_finder(line, f) : line;
+}
+static size_t tn_place_head(char *o, size_t cap, const char *pat, const char *fkey, const tn_file *f, long long line, int at_form) {
+    size_t n = 0;
+    if (f->name) n = (size_t)snprintf(o, cap, "\"%s\":%.*s,", fkey, f->len, f->name);
+    return n + (size_t)snprintf(o ? o + n : 0, cap ? cap - n : 0, at_form ? "%s\"%lld\"" : "%s%lld", at_form ? "\"at\":" : pat, line);
+}
+// `pat`, the key "line" or "clause_line" with its quotes and the colon, of n bytes, gets the line in its file, after
+// `fkey` with the name of a file but the main one; with `at_form`, as "at":"LINE"
+TN_COLD TN_TINY static void tn_place_key(const char *pat, size_t len, const char *fkey, int at_form) {
+    if (!tn_files && !at_form) return;
+    char *at = tn_err; // quotes inside of texts have a backslash
+    for (size_t k = 0; k < len; k++)
+        if (at[k] != pat[k]) { if (!at[k]) return; at++; k = (size_t)-1; }
+    const char *end;
+    long long line = tn_num(at + len, &end);
+    tn_file f;
+    line = tn_where(line, &f);
     // the place is "at":"LINE" as in compile errors (spec/codes.md); the main file (the first one) is not named
-    int k = !at_form ? (!name ? snprintf(new, sizeof new, "%s%lld%s", pat, line, rest)
-                              : snprintf(new, sizeof new, "\"%s\":%.*s,%s%lld%s", fkey, (int)(strchr(name, '\n') - name), name, pat, line, rest))
-          : !name ? snprintf(new, sizeof new, "\"at\":\"%lld\"%s", line, rest)
-                  : snprintf(new, sizeof new, "\"%s\":%.*s,\"at\":\"%lld\"%s", fkey, (int)(strchr(name, '\n') - name), name, line, rest);
-    if (k < (int)(sizeof tn_err - (size_t)(at - tn_err))) memcpy(at, new, (size_t)k + 1);
+    size_t rest = 1, n = tn_place_head(0, 0, pat, fkey, &f, line, at_form);
+    while (end[rest - 1]) rest++;
+    if (n + rest > sizeof tn_err - (size_t)(at - tn_err)) return;
+    memmove(at + n, end, rest);
+    char first = at[n]; // where snprintf ends its text
+    tn_place_head(at, n + 1, pat, fkey, &f, line, at_form);
+    at[n] = first;
 }
 static void tn_place(void) {
-    tn_place_key("clause_line", "clause_file", 0);
-    tn_place_key("line", "file", 1);
+    tn_place_key("\"clause_line\":", 14, "clause_file", 0);
+    tn_place_key("\"line\":", 7, "file", 1);
 }
 
 // ---- stack traces (spec/debugging.md) ----
@@ -471,7 +545,7 @@ static void tn_place(void) {
 TN_VAR const char *tn_trace_names; // names of the functions by number, each line one
 TN_VAR __thread int32_t tn_tr_n;
 TN_VAR __thread int64_t tn_tr[TN_TRACE_MAX][2];
-TN void tn_set_trace(const char *names) { tn_trace_names = names; }
+TN_VAR void (*tn_tracer)(void);
 // at the start of a function: gives the depth to go back to when it returns
 TN int64_t tn_tr_enter(int64_t f) {
     int32_t n = tn_tr_n;
@@ -500,11 +574,11 @@ static void tn_add_trace(void) {
         const char *nm = tn_trace_names;
         for (int64_t f = tn_tr[i][0]; f > 0 && nm; f--) { nm = strchr(nm, '\n'); if (nm) nm++; }
         if (!nm) continue;
-        const char *file;
-        long long line = tn_where(i == n - 1 ? top : tn_tr[i][1], &file);
+        tn_file f;
+        long long line = tn_where(i == n - 1 ? top : tn_tr[i][1], &f);
         char one[400];
         int w = snprintf(one, sizeof one, "%s{\"function\":\"%.*s\"", shown ? "," : "", (int)(strchr(nm, '\n') - nm), nm);
-        if (file) w += snprintf(one + w, sizeof one - (size_t)w, ",\"file\":%.*s", (int)(strchr(file, '\n') - file), file);
+        if (f.name) w += snprintf(one + w, sizeof one - (size_t)w, ",\"file\":%.*s", f.len, f.name);
         w += snprintf(one + w, sizeof one - (size_t)w, ",\"line\":%lld}", line);
         if (k + (size_t)w + 2 >= room) break;
         memcpy(t + k, one, (size_t)w);
@@ -516,22 +590,32 @@ static void tn_add_trace(void) {
     strcpy(end, t);
     strcat(end, "}");
 }
+TN void tn_set_trace(const char *names) { tn_trace_names = names; tn_tracer = tn_add_trace; }
 
 // the error in tn_err, whose place is final (it may come from another thread, see tn_conc)
-__attribute__((noreturn, noinline, cold)) static void tn_raise_placed(void) {
-    if (tn_guard) siglongjmp(*tn_guard, 1);
-    if (tn_catching) longjmp(tn_jmp, 1);
+TN_STOP TN_FAR_S void tn_raise_placed(void) {
+    if (tn_catcher) tn_catcher(0);
     fflush(tn_o());
+#if defined(__APPLE__) || defined(__linux__)
+    // in one piece; stderr has no buffer
+    static __thread char m[sizeof tn_err + 32]; // the stack here may be the small one of tn_segv
+    size_t n = 28;
+    memcpy(m, "{\"ok\":false,\"runtime_error\":", n);
+    for (const char *p = tn_err; *p; p++) m[n++] = *p;
+    m[n++] = '}'; m[n++] = '\n';
+    ssize_t r = write(2, m, n); (void)r;
+#else
     fprintf(stderr, "{\"ok\":false,\"runtime_error\":%s}\n", tn_err);
+#endif
     exit(101);
 }
-__attribute__((noreturn, noinline, cold)) static void tn_raise(void) {
-    tn_add_trace();
+TN_STOP TN_FAR_S void tn_raise(void) {
+    if (tn_tracer) tn_tracer();
     tn_place();
     tn_raise_placed();
 }
 
-__attribute__((noreturn, noinline, cold)) TN void tn_panic(int64_t code, int64_t line, int64_t a, int64_t b) {
+TN_STOP TN_FAR void tn_panic(int64_t code, int64_t line, int64_t a, int64_t b) {
     TN_IN_PART();
     char m[256];
     switch (code) {
@@ -558,8 +642,10 @@ __attribute__((noreturn, noinline, cold)) TN void tn_panic(int64_t code, int64_t
     snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1%03d\",\"message\":\"%s\",\"line\":%lld}", (int)code, m, (long long)line);
     tn_raise();
 }
+// the most common ones, short to call
+TN_STOP TN_FAR void tn_over(int64_t line) { tn_panic(217, line, 0, 0); }
 
-__attribute__((noreturn, noinline, cold)) TN void tn_assert_cmp(int64_t line, tn_str *l, tn_str *r) {
+TN_STOP TN_FAR void tn_assert_cmp(int64_t line, tn_str *l, tn_str *r) {
     TN_IN_PART();
     char a[1200], b[1200];
     tn_json_str(a, sizeof a, l->d, l->len);
@@ -574,8 +660,7 @@ __attribute__((noreturn, noinline, cold)) TN void tn_assert_cmp(int64_t line, tn
 static void tn_segv(int s) {
     (void)s;
     TN_IN_PART();
-    if (tn_guard) { memcpy(tn_err, TN_R009, sizeof TN_R009); siglongjmp(*tn_guard, 1); }
-    if (tn_catching) { memcpy(tn_err, TN_R009, sizeof TN_R009); longjmp(tn_jmp, 1); }
+    if (tn_catcher) tn_catcher(TN_R009);
     // stdio is not safe here, so write what the program has printed so far by hand
 #ifdef _WIN32
     fflush(stdout); // stdout cannot be read from outside on Windows; a deadlock is possible but unlikely
@@ -633,7 +718,7 @@ static LONG CALLBACK tn_exception(EXCEPTION_POINTERS *e) {
     else if (c == EXCEPTION_STACK_OVERFLOW || c == EXCEPTION_ACCESS_VIOLATION) tn_segv(0);
     return EXCEPTION_CONTINUE_SEARCH;
 }
-TN void tn_init(void) {
+TN_FAR void tn_init(void) {
     tn_bytes_init();
     // bytes as they are: no \r before \n, and UTF-8 in the console
     _setmode(0, _O_BINARY);
@@ -647,11 +732,13 @@ TN void tn_init(void) {
     if (!added) added = AddVectoredExceptionHandler(1, tn_exception) != 0;
 }
 #elif defined(__wasi__)
-TN void tn_init(void) {
+TN_FAR void tn_init(void) {
     tn_bytes_init();
     setvbuf(stdout, tn_buf, _IOFBF, sizeof tn_buf);
 }
 #else
+#if !defined(TN_UNIT) && !defined(TN_UNIT_RT) && !defined(TN_ONE) // C code stops with calls, not with traps
+#define TN_HAS_TRAPS
 static void tn_ill(int s, siginfo_t *i, void *u) {
 #if defined(__APPLE__) && defined(__aarch64__)
     char *pc = (char *)((ucontext_t *)u)->uc_mcontext->__ss.__pc;
@@ -666,9 +753,12 @@ static void tn_ill(int s, siginfo_t *i, void *u) {
 #endif
     tn_trap_at(pc);
     (void)i;
-    signal(s, SIG_DFL); // not ours: happens again and kills the program
+    struct sigaction sa; memset(&sa, 0, sizeof sa);
+    sa.sa_handler = SIG_DFL;
+    sigaction(s, &sa, 0); // not ours: happens again and kills the program
 }
-TN void tn_init(void) {
+#endif
+TN_FAR void tn_init(void) {
     tn_bytes_init();
     setvbuf(stdout, tn_buf, isatty(1) ? _IOLBF : _IOFBF, sizeof tn_buf);
     static char alt[65536];
@@ -679,8 +769,10 @@ TN void tn_init(void) {
     sa.sa_handler = tn_segv; sa.sa_flags = SA_ONSTACK | SA_NODEFER; // NODEFER: a test may overflow after another did
     sigaction(SIGSEGV, &sa, 0);
     sigaction(SIGBUS, &sa, 0);
+#ifdef TN_HAS_TRAPS
     sa.sa_sigaction = tn_ill; sa.sa_flags |= SA_SIGINFO;
     sigaction(SIGILL, &sa, 0);
+#endif
 }
 #endif
 
@@ -699,6 +791,7 @@ TN const char *tn_try(void (*f)(void)) {
 #endif
         if (tn_null) tn_out = tn_null;
     }
+    TN_CATCHES();
     tn_catching = 1;
     const char *volatile r = 0;
     tn_tr_n = 0;
@@ -718,6 +811,7 @@ TN void tn_flush(void) { fflush(tn_o()); }
 TN_VAR int tn_embedded;
 TN void tn_init_embedded(void) { static int done = 0; if (!done) { tn_bytes_init(); done = 1; } tn_embedded = 1; }
 TN const char *tn_catch(void (*f)(void)) {
+    TN_CATCHES();
     tn_catching = 1;
     const char *volatile r = 0;
     if (setjmp(tn_jmp) == 0) f(); else { r = tn_err; tn_unlock_to(0); }
@@ -788,6 +882,31 @@ __attribute__((malloc)) static void *tn_big(size_t n) {
     return p + skip;
 }
 #endif
+#ifdef __APPLE__
+// macOS has no mremap. A block that grows gets its new pages right after the old ones when nothing lies there:
+// nothing is copied, and the old and the new block never exist together. A block that grows for the first time moves
+// to the start of a range of 64 GB that others leave alone. That is only addresses, which the system may still give
+// to other mappings. Sizes are rounded.
+static void *tn_pages_at(char *at, size_t n) {
+    void *p = mmap(at, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p == at) return p;
+    if (p != MAP_FAILED) munmap(p, n);
+    return 0;
+}
+__attribute__((noinline)) TN_TINY static void *tn_grow_big(char *p, size_t old, size_t n) {
+    static uint64_t next;
+    if (n < old) { TN_UNROOT(p, old); munmap(p + n, old - n); TN_ROOT(p, n); return p; }
+    if (tn_pages_at(p + old, n - old)) { TN_UNROOT(p, old); TN_ROOT(p, n); return p; }
+    char *q = 0;
+    for (int i = 0; i < 4 && !q; i++) // 1024 ranges from 1 TB on, in turn; one may be taken by an older block
+        q = tn_pages_at((char *)(((uint64_t)1 << 40) + ((__atomic_fetch_add(&next, 1, __ATOMIC_RELAXED) & 1023) << 36)), n);
+    if (q) TN_ROOT(q, n); else q = tn_big(n);
+    if (!q) return 0;
+    memcpy(q, p, old);
+    tn_unmap(p, old);
+    return q;
+}
+#endif
 typedef struct tn_chunk { struct tn_chunk *before; char *end; } tn_chunk;
 // Arrays and maps whose items lie outside the chunks (more than TN_SMALL bytes) are listed in a record in the
 // chunks, newest first; when a release frees the record, it frees the items too. size: of an array item, 0 for a map,
@@ -801,6 +920,12 @@ typedef struct tn_bigrec { struct tn_bigrec *next; void *owner; int64_t size; } 
 // store of cur by the allocation before (trees 8% slower).
 typedef struct { char *cur; tn_chunk *now_chunk; char *end; tn_chunk *spare; tn_bigrec *bigs; int loaning; } tn_arena_state;
 TN_VAR __thread tn_arena_state tn_ar;
+#if defined(TN_ONE_THREAD) && defined(__APPLE__) && defined(__aarch64__)
+// One register for all its fields. Else clang writes cur at [page + offset] and reads it at [address], and Apple
+// cores hand a stored value to a load at once only when both name the same register (trees 9% slower).
+__attribute__((always_inline, const)) static inline tn_arena_state *tn_ar_at(void) { tn_arena_state *p = &tn_ar; __asm__("" : "+r"(p)); return p; }
+#define tn_ar (*tn_ar_at())
+#endif
 #define tn_cur (tn_ar.cur)
 #define tn_end (tn_ar.end)
 #define tn_now_chunk (tn_ar.now_chunk)
@@ -820,9 +945,9 @@ static tn_chunk *tn_gspare_take(void) {
     pthread_mutex_unlock(&tn_gspare_mu);
     return c;
 }
-static void tn_drop(tn_bigrec *r);
+TN_FAR_S void tn_drop(tn_bigrec *r);
 static tn_bigrec *tn_own_big(void *owner, int64_t size);
-TN_COLD static void *tn_alloc_slow(int64_t n) {
+TN_COLD TN_TINY TN_FAR_S void *tn_alloc_slow(int64_t n) {
     if (n > 1 << 16) {
         void *p = (size_t)n < TN_BIG ? malloc((size_t)n) : tn_big((size_t)n);
         if (!p) tn_panic(10, 0, 0, 0);
@@ -861,10 +986,10 @@ static int tn_after(const void *p, const char *m) {
     }
     return 0;
 }
-TN_COLD static void tn_drop_after(const char *m) {
+TN_COLD TN_TINY TN_FAR_S void tn_drop_after(const char *m) {
     while (tn_bigs && tn_after(tn_bigs, m)) { tn_bigrec *r = tn_bigs; tn_bigs = r->next; tn_drop(r); }
 }
-TN_COLD static void tn_release_slow(char *m) {
+TN_COLD TN_TINY TN_FAR_S void tn_release_slow(char *m) {
     tn_drop_after(m);
     while (tn_now_chunk && !(m > (char *)tn_now_chunk && m <= tn_now_chunk->end)) {
         tn_chunk *c = tn_now_chunk;
@@ -882,31 +1007,6 @@ TN void tn_release(char *m) {
         if (__builtin_expect((char *)tn_bigs >= m && (char *)tn_bigs < tn_cur, 0)) tn_drop_after(m);
         TN_POISON(m, tn_cur - m);
         tn_cur = m;
-#ifdef __APPLE__
-// macOS has no mremap. A block that grows gets its new pages right after the old ones when nothing lies there:
-// nothing is copied, and the old and the new block never exist together. A block that grows for the first time moves
-// to the start of a range of 64 GB that others leave alone. That is only addresses, which the system may still give
-// to other mappings. Sizes are rounded.
-static void *tn_pages_at(char *at, size_t n) {
-    void *p = mmap(at, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (p == at) return p;
-    if (p != MAP_FAILED) munmap(p, n);
-    return 0;
-}
-__attribute__((noinline)) TN_TINY static void *tn_grow_big(char *p, size_t old, size_t n) {
-    static uint64_t next;
-    if (n < old) { TN_UNROOT(p, old); munmap(p + n, old - n); TN_ROOT(p, n); return p; }
-    if (tn_pages_at(p + old, n - old)) { TN_UNROOT(p, old); TN_ROOT(p, n); return p; }
-    char *q = 0;
-    for (int i = 0; i < 4 && !q; i++) // 1024 ranges from 1 TB on, in turn; one may be taken by an older block
-        q = tn_pages_at((char *)(((uint64_t)1 << 40) + ((__atomic_fetch_add(&next, 1, __ATOMIC_RELAXED) & 1023) << 36)), n);
-    if (q) TN_ROOT(q, n); else q = tn_big(n);
-    if (!q) return 0;
-    memcpy(q, p, old);
-    tn_unmap(p, old);
-    return q;
-}
-#endif
     } else tn_release_slow(m);
 }
 __attribute__((malloc)) TN void *tn_alloc(int64_t n) {
@@ -982,7 +1082,7 @@ TN_INLINE int tn_young(const void *p, tn_side *s) {
         if (c == s->bottom) return 0;
     }
 }
-TN_COLD static void *tn_alloc_in_slow(tn_side *s, int64_t n) {
+TN_COLD TN_TINY TN_FAR_S void *tn_alloc_in_slow(tn_side *s, int64_t n) {
     tn_use(s);
     void *p = tn_alloc(n);
     tn_unuse(s);
@@ -1016,10 +1116,15 @@ static inline __attribute__((always_inline)) void *tn_data_rs(size_t n, int64_t 
     return p;
 }
 static void *tn_data(size_t n, int64_t line) { return tn_data_rs(n, line, 0); }
-static void *tn_resize_rs(void *p, size_t old, size_t n, tn_side *rs) {
+TN_FAR_S void *tn_resize_rs(void *p, size_t old, size_t n, tn_side *rs) {
     void *q;
     if (old >= TN_BIG && n >= TN_BIG) {
         if (tn_round(old) == tn_round(n)) return p;
+#ifdef __APPLE__
+        q = tn_grow_big(p, tn_round(old), tn_round(n));
+        if (!q) tn_panic(10, 0, 0, 0);
+        return q;
+#endif
         q = tn_big(n); // a place for the old pages, so that they stay aligned
 #ifdef MREMAP_MAYMOVE
         if (q) { TN_UNROOT(q, tn_round(n)); TN_UNROOT(p, tn_round(old)); }
@@ -1050,7 +1155,7 @@ static void *tn_tmp(size_t n) {
     if (!p) tn_panic(10, 0, 0, 0);
     return p;
 }
-static void tn_tmp_free(void *p, size_t n) { if (n < TN_BIG) free(p); else tn_unmap(p, tn_round(n)); }
+TN_TINY TN_FAR_S void tn_tmp_free(void *p, size_t n) { if (n < TN_BIG) free(p); else tn_unmap(p, tn_round(n)); }
 
 // memcpy and equality that are quick for a few bytes
 static inline void tn_cp(char *to, const char *s, int64_t n) {
@@ -1092,7 +1197,7 @@ static tn_str *tn_keep_str_slow(tn_str *x, tn_side *s) {
 }
 // x itself, or a copy in the arena below the side arena of s when x is younger
 // a long text outside the chunks is young when a record of the side arena lists it
-TN_COLD static int tn_young_big(tn_str *x, tn_side *s) {
+TN_COLD TN_TINY TN_FAR_S int tn_young_big(tn_str *x, tn_side *s) {
     for (tn_bigrec *r = tn_bigs; r && tn_young(r, s); r = r->next)
         if (r->size < 0 && (char *)x >= (char *)r->owner && (char *)x <= (char *)r->owner + 16) return 1;
     return 0;
@@ -1117,14 +1222,9 @@ TN tn_str *tn_concat_n(tn_str **v, int64_t n) {
 }
 // s += x for a variable. With `own` nothing else refers to the text of s: it came from this function, and the
 // variable was not used as a value since. Such a text has free space behind it, and its capacity stands before it.
-TN_COLD static tn_str *tn_append_slow(tn_str *s, int64_t own, tn_str *x, tn_side *rs) {
+TN_COLD TN_TINY TN_FAR_S tn_str *tn_append_slow(tn_str *s, int64_t own, tn_str *x, tn_side *rs) {
     int64_t n = s->len, k = x->len, need = n + k;
     if (need > INT32_MAX) tn_panic(10, 0, 0, 0);
-#ifdef __APPLE__
-        q = tn_grow_big(p, tn_round(old), tn_round(n));
-        if (!q) tn_panic(10, 0, 0, 0);
-        return q;
-#endif
     int64_t cap = need < 16 ? 20 : own ? 2 * need : need + need / 8;
     if (cap > INT32_MAX) cap = INT32_MAX;
     // 8 bytes for the record of a large buffer (see tn_bigrec) or 0, 8 for the capacity, 4 for the length, then the text
@@ -1229,7 +1329,7 @@ TN char *tn_cstr_in(tn_str *s, char *b) {
 }
 // The copy for parameter k of a call into b (64 bytes) when it fits, else as tn_cstr, but a large text goes to
 // buffer k, which needs no tn_cstr_reset: the next call reuses it.
-TN_COLD static char *tn_cstr_big(tn_str *s, int64_t k) {
+TN_COLD TN_FAR_S char *tn_cstr_big(tn_str *s, int64_t k) {
     if (s->len < TN_CSTR_BIG || k >= TN_CSTR_SLOTS) {
         char *p = tn_alloc((int64_t)s->len + 1);
         memcpy(p, s->d, (size_t)s->len);
@@ -1263,7 +1363,7 @@ TN tn_str *tn_name(tn_str *names, int64_t i) {
 }
 
 // Digits of x at b, without a closing NUL; returns how many.
-static int tn_digits_of(char *b, uint64_t x) {
+TN_FAR_S int tn_digits_of(char *b, uint64_t x) {
     static const char two[] = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
     char t[20];
     int k = 20;
@@ -1272,7 +1372,7 @@ static int tn_digits_of(char *b, uint64_t x) {
     memcpy(b, t + k, (size_t)(20 - k));
     return 20 - k;
 }
-static int tn_fmt_int(char *b, int64_t x) {
+TN_FAR_S int tn_fmt_int(char *b, int64_t x) {
     if (x >= 0) return tn_digits_of(b, (uint64_t)x);
     *b = '-';
     return 1 + tn_digits_of(b + 1, 0 - (uint64_t)x);
@@ -1375,12 +1475,12 @@ static int tn_fmt_as(char *b, double x, int f32) {
     return (int)(o - b);
 }
 static int tn_fmt(char *b, double x) { return tn_fmt_as(b, x, 0); }
-TN tn_str *tn_str_f32(float x) { char b[64]; return tn_mk(b, tn_fmt_as(b, x, 1)); }
+TN_FAR tn_str *tn_str_f32(float x) { char b[64]; return tn_mk(b, tn_fmt_as(b, x, 1)); }
 TN tn_str *tn_str_int(int64_t x) { char b[32]; return tn_mk(b, tn_fmt_int(b, x)); }
 TN tn_str *tn_str_u64(uint64_t x) { char b[32]; return tn_mk(b, tn_digits_of(b, x)); }
 // the same in memory of the caller, for a text that is copied at once
 TN tn_str *tn_str_int_at(char *b, int64_t x) { tn_str *r = (tn_str *)b; r->len = tn_fmt_int(r->d, x); return r; }
-TN tn_str *tn_str_float(double x) { char b[64]; return tn_mk(b, tn_fmt(b, x)); }
+TN_FAR tn_str *tn_str_float(double x) { char b[64]; return tn_mk(b, tn_fmt(b, x)); }
 TN tn_str *tn_str_float_at(char *b, double x) { tn_str *r = (tn_str *)b; r->len = tn_fmt(r->d, x); return r; }
 static const struct { tn_len len; char d[8]; } tn_bools[] = { { 5, "false" }, { 4, "true" } };
 TN tn_str *tn_str_bool(int64_t x) { return (tn_str *)&tn_bools[x != 0]; }
@@ -1389,23 +1489,28 @@ TN tn_str *tn_str_bool(int64_t x) { return (tn_str *)&tn_bools[x != 0]; }
 #endif
 // Set once the program has threads of its own (spec/concurrency.md): then each print writes its line at once.
 TN_VAR int tn_mt;
-TN void tn_print(tn_str *s) {
+#ifdef TN_ONE_THREAD
+#define TN_MT() 0
+#else
+#define TN_MT() __atomic_load_n(&tn_mt, __ATOMIC_RELAXED)
+#endif
+TN_FAR void tn_print(tn_str *s) {
     FILE *o = tn_o();
-    int mt = __atomic_load_n(&tn_mt, __ATOMIC_RELAXED);
+    int mt = TN_MT();
     if (mt) flockfile(o);
     fwrite_unlocked(s->d, 1, (size_t)s->len, o); putc_unlocked('\n', o);
     if (mt) funlockfile(o);
 }
 static void tn_put(char *b, int n) {
     b[n] = '\n';
-    if (__atomic_load_n(&tn_mt, __ATOMIC_RELAXED)) fwrite(b, 1, (size_t)n + 1, tn_o());
+    if (TN_MT()) fwrite(b, 1, (size_t)n + 1, tn_o());
     else fwrite_unlocked(b, 1, (size_t)n + 1, tn_o());
 }
-TN void tn_print_int(int64_t x) { char b[32]; tn_put(b, tn_fmt_int(b, x)); }
-TN void tn_print_u64(uint64_t x) { char b[32]; tn_put(b, tn_digits_of(b, x)); }
-TN void tn_print_float(double x) { char b[64]; tn_put(b, tn_fmt(b, x)); }
-TN void tn_print_f32(float x) { char b[64]; tn_put(b, tn_fmt_as(b, x, 1)); }
-TN void tn_print_bool(int64_t x) { fputs(x ? "true\n" : "false\n", tn_o()); }
+TN_FAR void tn_print_int(int64_t x) { char b[32]; tn_put(b, tn_fmt_int(b, x)); }
+TN_FAR void tn_print_u64(uint64_t x) { char b[32]; tn_put(b, tn_digits_of(b, x)); }
+TN_FAR void tn_print_float(double x) { char b[64]; tn_put(b, tn_fmt(b, x)); }
+TN_FAR void tn_print_f32(float x) { char b[64]; tn_put(b, tn_fmt_as(b, x, 1)); }
+TN_FAR void tn_print_bool(int64_t x) { fputs(x ? "true\n" : "false\n", tn_o()); }
 
 static int tn_fmt_128(char *b, tn_u128 x, int neg) {
     char t[40];
@@ -1419,7 +1524,7 @@ static int tn_fmt_128(char *b, tn_u128 x, int neg) {
 TN tn_str *tn_str_i128(tn_i128 x) { char b[48]; return tn_mk(b, tn_fmt_128(b, (tn_u128)x, x < 0)); }
 TN tn_str *tn_str_u128(tn_u128 x) { char b[48]; return tn_mk(b, tn_fmt_128(b, x, 0)); }
 // int(x) and long(x) of an i128 or u128 that does not fit
-__attribute__((noreturn, noinline, cold)) TN void tn_no_fit(tn_u128 x, int64_t neg, int64_t kind, int64_t line) {
+TN_STOP TN_FAR void tn_no_fit(tn_u128 x, int64_t neg, int64_t kind, int64_t line) {
     TN_IN_PART();
     char b[48];
     tn_fmt_128(b, x, (int)neg);
@@ -1511,7 +1616,7 @@ static inline __attribute__((always_inline)) void tn_grow_rs(tn_arr *a, int64_t 
     a->cap = cap;
     if ((int64_t)old * size <= TN_SMALL && (int64_t)cap * size > TN_SMALL) tn_own_big_rs(a, size, rs);
 }
-__attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) { tn_grow_rs(a, size, 0); }
+TN_FAR void tn_grow(tn_arr *a, int64_t size) { tn_grow_rs(a, size, 0); }
 
 // push to an array older than the loop round
 static int tn_young_in(const void *p, tn_side *s);
@@ -1532,19 +1637,18 @@ TN void tn_grow_in(tn_arr *a, int64_t size, tn_side *s) {
 // ---- program arguments, files, standard input, text to number, exit ----
 
 // Error whose message is: before `text` after. Long text is shortened.
-__attribute__((noreturn, noinline, cold)) static void tn_fail(int code, int64_t line, const char *before, tn_str *t, const char *after) {
+TN_STOP TN_FAR_S void tn_fail(int code, int64_t line, const char *before, tn_str *t, const char *after) {
     TN_IN_PART();
     char js[3200];
     int64_t n = t->len;
     if (n > 500) for (n = 500; n > 496 && (t->d[n] & 0xc0) == 0x80;) n--; // do not cut a character in half
-    tn_json_str(js, sizeof js - 4, t->d, n);
-    if (n < t->len) strcat(js, "...");
-    snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1%03d\",\"message\":\"%s`%s`%s\",\"line\":%lld}", code, before, js, after, (long long)line);
+    tn_json_str(js, sizeof js, t->d, n);
+    snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1%03d\",\"message\":\"%s`%s%s`%s\",\"line\":%lld}", code, before, js, n < t->len ? "..." : "", after, (long long)line);
     tn_raise();
 }
 
 // An error that `main` or a test did not handle, with its message.
-__attribute__((noreturn, noinline, cold)) TN void tn_unhandled(tn_str *m, int64_t line) {
+TN_STOP TN_FAR void tn_unhandled(tn_str *m, int64_t line) {
     tn_fail(18, line, "unhandled error: ", m, "");
 }
 
@@ -1561,7 +1665,7 @@ TN int64_t tn_call_take(void) { int64_t l = tn_call_line; tn_call_line = 0; retu
 
 // A `requires`, `ensures` or `invariant` clause is false (spec/contracts.md); `m` names it and the values.
 // `at`: for `requires`, the line of the call (0 if not known); then `line` is that of the clause.
-__attribute__((noreturn, noinline, cold)) TN void tn_contract(tn_str *m, int64_t line, int64_t at) {
+TN_STOP TN_FAR void tn_contract(tn_str *m, int64_t line, int64_t at) {
     TN_IN_PART();
     char js[3200];
     int64_t n = m->len;
@@ -1608,9 +1712,13 @@ TN void *tn_globals_new(int64_t size) {
 TN_INLINE void *tn_globals(int64_t size) {
     return TN_LIKELY(tn_gl != 0) ? tn_gl : tn_globals_new(size);
 }
-TN tn_arr *tn_args(void) {
+TN_FAR tn_arr *tn_args(void) {
     tn_arr *a = tn_arr_new(tn_argc, sizeof(tn_str *), 0);
-    for (int i = 0; i < tn_argc; i++) ((tn_str **)a->p)[i] = tn_mk(tn_argv[i], (int64_t)strlen(tn_argv[i]));
+    for (int i = 0; i < tn_argc; i++) {
+        int64_t n = 0;
+        while (tn_argv[i][n]) n++;
+        ((tn_str **)a->p)[i] = tn_mk(tn_argv[i], n);
+    }
     return a;
 }
 
@@ -1698,7 +1806,7 @@ static int tn_is_file(const char *s) {
 #define tn_open open
 static int tn_is_file(const char *s) { struct stat st; return stat(s, &st) == 0 && !S_ISDIR(st.st_mode); }
 #endif
-__attribute__((noreturn, noinline, cold)) static void tn_io_fail(const char *what, tn_str *p, int64_t line) {
+TN_STOP TN_FAR_S void tn_io_fail(const char *what, tn_str *p, int64_t line) {
     char why[128];
     snprintf(why, sizeof why, ": %s", strerror(errno));
     tn_fail(14, line, what, p, why);
@@ -2087,17 +2195,17 @@ static int tn_scan_float(tn_str *s, double *out, int64_t line) {
     if (b != small) free(b);
     return *out - *out != 0 ? 2 : 0;
 }
-TN int64_t tn_parse_int(tn_str *s, int64_t type, int64_t line) {
+TN_FAR int64_t tn_parse_int(tn_str *s, int64_t type, int64_t line) {
     int64_t v = 0;
     int r = tn_scan_int(s, type, &v);
     if (r) {
         char why[32];
-        sprintf(why, " is %s %s", r == 1 ? "not a valid" : "out of range for", type == 0 ? "int" : type == 1 ? "long" : "u64");
+        snprintf(why, sizeof why, " is %s %s", r == 1 ? "not a valid" : "out of range for", type == 0 ? "int" : type == 1 ? "long" : "u64");
         tn_fail(15, line, "", s, why);
     }
     return v;
 }
-TN double tn_parse_float(tn_str *s, int64_t line) {
+TN_FAR double tn_parse_float(tn_str *s, int64_t line) {
     double v = 0;
     int r = tn_scan_float(s, &v, line);
     if (r) tn_fail(15, line, "", s, r == 1 ? " is not a valid f64" : " is out of range for f64");
@@ -2236,7 +2344,7 @@ TN_VAR struct {
 
 static int tn_threads(void) {
 #ifdef TN_ONE_THREAD
-    tn_pool.threads = tn_all_threads = 1;
+    return 1;
 #endif
     if (!tn_pool.threads) {
         const char *e = getenv("FLEDGE_THREADS");
@@ -2320,6 +2428,9 @@ static DWORD WINAPI tn_helper_win(void *alt) { tn_helper(alt); return 0; }
 #endif
 // Prepares a job. Returns 0 when it cannot run in parallel. Then lo[] and parts are set, and tn_par_go runs it.
 static int tn_par_open(tn_work *f, void *ctx, size_t size, int mode) {
+#ifdef TN_ONE_THREAD
+    return 0;
+#else
     if (tn_part || tn_guard || tn_threads() < 2 || size > sizeof tn_pool.ctx) return 0;
 #ifdef _WIN32
     if (!tn_pool.helpers) {
@@ -2368,6 +2479,7 @@ static int tn_par_open(tn_work *f, void *ctx, size_t size, int mode) {
     tn_pool.parts = 0;
     tn_pool.stop = TN_PARTS;
     return 1;
+#endif
 }
 static int64_t tn_par_go(void) {
     tn_pool.job++;
@@ -2763,18 +2875,19 @@ typedef struct {
     uint8_t *dead; // marks removed entries; null until one is needed
 } tn_map;
 
-__attribute__((noreturn, noinline, cold)) static void tn_no_key(int64_t k, int64_t s, int64_t line) {
+TN_STOP TN_FAR_S void tn_no_key(int64_t k, int64_t s, int64_t line) {
     TN_IN_PART();
     char b[1200];
+    int more = 0;
     if (s == 1) {
         tn_str *x = (tn_str *)k;
         int64_t n = x->len;
         if (n > 180) for (n = 180; n > 0 && (x->d[n] & 0xC0) == 0x80;) n--;
         tn_json_str(b, sizeof b, x->d, n);
-        if (n < x->len) strcat(b, "...");
-    } else sprintf(b, s == 2 ? "%llu" : "%lld", (long long)k);
+        more = n < x->len;
+    } else snprintf(b, sizeof b, s == 2 ? "%llu" : "%lld", (long long)k);
     const char *q = s == 1 ? "\\\"" : "";
-    snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1011\",\"message\":\"key %s%s%s is not in the map\",\"line\":%lld}", q, b, q, (long long)line);
+    snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1011\",\"message\":\"key %s%s%s%s is not in the map\",\"line\":%lld}", q, b, more ? "..." : "", q, (long long)line);
     tn_raise();
 }
 static inline uint64_t tn_mix(uint64_t a, uint64_t b) { unsigned __int128 r = (unsigned __int128)a * b; return (uint64_t)r ^ (uint64_t)(r >> 64); }
@@ -2810,7 +2923,7 @@ static inline int64_t tn_probe(tn_map *m, int64_t k, int64_t s, uint32_t h) {
         }
     return ~(int64_t)i;
 }
-__attribute__((noinline)) static void tn_map_grow_rs(tn_map *m, int64_t cap, tn_side *rs) {
+TN_FAR_S void tn_map_grow_rs(tn_map *m, int64_t cap, tn_side *rs) {
     if (m->n - m->len > m->n / 4) { // many removed entries: close the gaps instead
         uint32_t *to = malloc((size_t)m->n * 4);
         if (!to) tn_panic(10, 0, 0, 0);
@@ -2858,8 +2971,10 @@ static void tn_map_free(tn_map *m) {
 typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; } tn_arena;
 static void tn_arena_free(tn_arena *a);
 #define TN_LOAN INT64_MIN // size of the record of a whole arena, see tn_conc
-static void tn_drop(tn_bigrec *r) {
+TN_TINY TN_FAR_S void tn_drop(tn_bigrec *r) {
+#ifndef TN_ONE_THREAD // only parts of `parallel` make loans
     if (r->size == TN_LOAN) { tn_arena_free(r->owner); free(r->owner); return; }
+#endif
     if (!r->size) { tn_map_free(r->owner); return; }
     if (r->size < 0) { tn_tmp_free(r->owner, (size_t)-r->size); return; }
     tn_arr *a = r->owner;
@@ -2967,12 +3082,12 @@ static void *tn_reuse(tn_side *s, int64_t n) {
     TN_UNPOISON(p, n);
     return p;
 }
-TN_COLD static void tn_side_round_slow(tn_side *s);
+TN_COLD TN_FAR_S void tn_side_round_slow(tn_side *s);
 TN_INLINE void tn_side_round(tn_side *s) { if (__builtin_expect(s->np != 0, 0)) tn_side_round_slow(s); }
 // tn_side_enter for a loop whose stores free what they replace
 TN void tn_side_enter_f(tn_side *s) { tn_side_enter(s); s->f = TN_FREES_ON; }
 // at the start of each round: what earlier rounds freed can be used again
-TN_COLD static void tn_side_round_slow(tn_side *s) {
+TN_COLD TN_FAR_S void tn_side_round_slow(tn_side *s) {
     tn_frees *f = s->f;
     s->np = 0;
     if (f <= TN_FREES_ON || !f->np) return;
@@ -3408,6 +3523,7 @@ TN void tn_thread_init(void) {
 // thread. The memory the call makes stays until the caller gives it back with tn_release.
 TN const char *tn_guarded(void (*f)(void *), void *arg) {
     sigjmp_buf j, *volatile before = tn_guard;
+    TN_CATCHES();
     tn_guard = &j;
     if (sigsetjmp(j, 0)) { tn_guard = before; return tn_err; }
     f(arg);
@@ -3549,7 +3665,7 @@ TN void tn_caps_set(const char *spec) {
 }
 
 // FDG1027: what was not allowed, and what the program has.
-__attribute__((noreturn, noinline, cold)) static void tn_cap_deny(const char *what, const char *thing) {
+TN_STOP TN_FAR_S void tn_cap_deny(const char *what, const char *thing) {
     TN_IN_PART();
     char a[1200], b[1200];
     tn_json_str(a, sizeof a, thing, (int64_t)strlen(thing));
@@ -3813,7 +3929,7 @@ static void tn_reraise(char *json, const char *note) {
     }
     tn_raise_placed();
 }
-__attribute__((noreturn, noinline, cold)) static void tn_conc_fail(const char *code, const char *m, int64_t line) {
+TN_STOP TN_FAR_S void tn_conc_fail(const char *code, const char *m, int64_t line) {
     TN_IN_PART();
     snprintf(tn_err, sizeof tn_err, "{\"code\":\"%s\",\"message\":\"%s\",\"line\":%lld}", code, m, (long long)line);
     tn_raise();
@@ -3973,11 +4089,7 @@ static int tn_thread(void *(*f)(void *), void *arg) {
     pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&at, tn_stack_size());
     __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED);
-#ifdef TN_ONE_THREAD
-    int r = 1; (void)t; (void)f; (void)arg; // fails: one_thread in main.rs keeps programs with threads out
-#else
     int r = pthread_create(&t, &at, f, arg);
-#endif
     pthread_attr_destroy(&at);
     return r == 0;
 }
@@ -4015,6 +4127,7 @@ static void tn_unlock_to(int n) {
 static char *tn_run_guarded(void *cl, int n, int64_t a, int64_t b, int64_t c) {
     sigjmp_buf j, *volatile before = tn_guard;
     volatile int held = tn_held_n;
+    TN_CATCHES();
     tn_guard = &j;
     if (sigsetjmp(j, 0)) {
         tn_guard = before;
@@ -4318,6 +4431,7 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
         memset(&g, 0, sizeof g);
         g.lines = 1; g.keeps = keeps; g.each = each; g.parts = n; g.nest = tn_nest;
         sigjmp_buf j, *volatile before = tn_guard;
+        TN_CATCHES();
         tn_guard = &j;
         if (sigsetjmp(j, 0) == 0) tn_group_run(&g);
         else { err = strdup(tn_err); bad = *(volatile int64_t *)&g.stop; } // g changed after sigsetjmp
