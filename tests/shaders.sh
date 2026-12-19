@@ -104,7 +104,7 @@ for f in "$real"/ports/*.fdg; do
     if have spirv-val; then spirv-val "$dir/$n.spv" >"$dir/log" 2>&1 || fail "spirv-val $n: $(head -c 600 "$dir/log")"; fi
 done
 if [ $metal = 1 ] && [ -n "$naga" ] && have glslangValidator && have spirv-cross && python3 -c "import numpy" 2>/dev/null; then
-    python3 "$real/bench.py" --test >"$dir/real.log" 2>&1 || fail "real shaders on the GPU: $(tail -c 800 "$dir/real.log")"
+    FLEDGE_BIN=$fledge python3 "$real/bench.py" --test >"$dir/real.log" 2>&1 || fail "real shaders on the GPU: $(tail -c 800 "$dir/real.log")"
 fi
 
 # Two files with a struct of the same name: swizzles of their fields find the struct of their own file

@@ -23,11 +23,11 @@ __attribute__((target("avx2"))) void f(const char *a, char *b) {
 C
 gcc -O0 -c "$dir/c.c" -o "$dir/c.o" && code "$dir/c.o" && [ -n "$(aligned)" ] || fail "the control has none: the search is wrong"
 
-lib=$(find target/release/build -name libfledgert.a -exec ls -t {} + | head -1) # the newest: a cache may keep older ones
+lib=$(find "$(dirname "$fledge")/build" -name libfledgert.a -exec ls -t {} + | head -1) # the newest: a cache may keep older ones
 if [ -n "$lib" ] && code "$lib"; then
     [ -z "$(aligned)" ] || fail "$lib: $(aligned | wc -l) aligned moves, first: $(aligned | head -1)"
 else
-    fail "no libfledgert.a with AVX code"
+    fail "no libfledgert.a with AVX code in the build folder next to $fledge"
 fi
 python3 tools/tests_to_main.py tests/ok/std_encoding.fdg "$dir/p.fdg"
 for mode in -g --release; do
