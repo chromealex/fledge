@@ -93,7 +93,9 @@ for f in tests/memory/*.fdg; do
     for mode in --release ""; do
         [ $short = 1 ] && [ -z "$mode" ] && continue
         "$fledge" build $mode "$f" -o "$tmp/$n.flat" >/dev/null 2>&1 || { fail "build $mode $f"; continue; }
-        mb=$(peak "$tmp/$n.flat")
+        # parallel_rounds: with every thread of the machine the allocator's caches alone vary between 55 and 110 MB. Two
+        # threads need 65 to 75 MB, and 600 MB when the rounds are not freed
+        mb=$([ "$n" = parallel_rounds ] && export FLEDGE_THREADS=2; peak "$tmp/$n.flat")
         echo "$n ${mode:-fast}: $mb MB"
         [ "$mb" -le 100 ] || fail "$f ${mode:-fast}: peak memory $mb MB, more than 100 MB"
     done
