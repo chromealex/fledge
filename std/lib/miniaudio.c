@@ -149,11 +149,37 @@ int64_t fdgma_record(float *s, int64_t frames, int channels, int rate) {
 
 // A decoded file: WAV, FLAC or MP3, as floats. NULL on failure.
 typedef struct { float *s; int64_t frames; int channels, rate; } fdgma_sound;
+// All bytes of a pipe, which the decoders cannot read because they go back and forth; NULL for a file.
+// At most 2 GB, like fs.read.
+static void *fdgma_pipe(const char *path, size_t *len) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    if (ftell(f) >= 0 && fseek(f, 0, SEEK_CUR) == 0) { fclose(f); return 0; }
+    size_t n = 0, cap = 1 << 16, k;
+    char *m = malloc(cap);
+    while (m && n <= INT32_MAX && (k = fread(m + n, 1, cap - n, f)) > 0) {
+        n += k;
+        if (n < cap) continue;
+        char *more = realloc(m, cap *= 2);
+        if (!more) free(m);
+        m = more;
+    }
+    fclose(f);
+    *len = n;
+    if (m && n <= INT32_MAX) return m;
+    snprintf(fdgma_err, sizeof fdgma_err, "%s: %s", path, m ? "too long" : "out of memory");
+    free(m);
+    *len = SIZE_MAX;
+    return 0;
+}
 void *fdgma_load(const char *path) {
     ma_decoder dec;
     ma_decoder_config c = ma_decoder_config_init(ma_format_f32, 0, 0);
-    ma_result r = ma_decoder_init_file(path, &c, &dec);
-    if (r != MA_SUCCESS) { fdgma_fail(path, r); return 0; }
+    size_t n = 0;
+    void *all = fdgma_pipe(path, &n);
+    if (n == SIZE_MAX) return 0;
+    ma_result r = all ? ma_decoder_init_memory(all, n, &c, &dec) : ma_decoder_init_file(path, &c, &dec);
+    if (r != MA_SUCCESS) { free(all); fdgma_fail(path, r); return 0; }
     fdgma_sound *x = calloc(1, sizeof *x);
     x->channels = (int)dec.outputChannels;
     x->rate = (int)dec.outputSampleRate;
@@ -167,6 +193,7 @@ void *fdgma_load(const char *path) {
         if (r != MA_SUCCESS || got == 0) break;
     }
     ma_decoder_uninit(&dec);
+    free(all);
     if (x->frames * x->channels > 2147483647) { free(x->s); free(x); snprintf(fdgma_err, sizeof fdgma_err, "%s: too long", path); return 0; }
     fdgma_err[0] = 0;
     return x;

@@ -1,0 +1,68 @@
+// The Computer Language Benchmarks Game: mandelbrot
+// https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/mandelbrot.html
+// Fledge port of the plain C program (#1): 50 iterations, limit 2.0, a portable bitmap (P4) on stdout.
+// The rows run in parallel, as in the published multi-threaded programs.
+// Fledge has no built-in to write bytes without a line break, so the bitmap goes out through C's write().
+extern fn write(fd: int, buf: [u8], n: long) -> long
+
+fn row(y: int, w: int, h: int) -> [u8] {
+	let out: [u8] = array((w+7)/8, 0)
+	let ci = 2.0*f64(y)/f64(h)-1.0
+	var acc = 0
+	var bits = 0
+	var k = 0
+	for x in 0..w {
+		let cr = 2.0*f64(x)/f64(w)-1.5
+		var zr = 0.0
+		var zi = 0.0
+		var tr = 0.0
+		var ti = 0.0
+		var i = 0
+		while i<50&&tr+ti<=4.0 {
+			zi = 2.0*zr*zi+ci
+			zr = tr-ti+cr
+			tr = zr*zr
+			ti = zi*zi
+			i += 1
+		}
+		acc = acc<<1
+		if tr+ti<=4.0 {
+			acc = acc|1
+		}
+		bits += 1
+		if bits==8 {
+			out[k] = acc
+			k += 1
+			acc = 0
+			bits = 0
+		} else if x==w-1 {
+			out[k] = (acc<<(8-w%8))&255
+			k += 1
+			acc = 0
+			bits = 0
+		}
+	}
+	return out
+}
+
+fn main() {
+	let n = int(args()[0])
+	let rows: [[u8]] = array(n, [])
+	parallel for y in 0..n {
+		rows[y] = row(y, n, n)
+	}
+	let header = $"P4\n{n} {n}\n"
+	let bytes = (n+7)/8
+	let out: [u8] = array(len(header)+n*bytes, 0)
+	for i in 0..len(header) {
+		out[i] = header[i]
+	}
+	var at = len(header)
+	for r in rows {
+		for b in r {
+			out[at] = b
+			at += 1
+		}
+	}
+	write(1, out, len(out))
+}

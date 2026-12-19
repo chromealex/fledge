@@ -82,6 +82,46 @@ done
 } > frozen.fdg
 "$fledge" test frozen.fdg > out 2>&1
 [ "$(grep -o FDG1029 out | wc -l | tr -d ' ') $(grep -o FDG1009 out | wc -l | tr -d ' ')" = "4 4" ] || fail "frozen values and overflows: $(head -c 600 out)"
+# overflows again and again on threads that go on after one: tasks (which reuse a thread), parts of loops and of
+# `parallel`, jobs; http handlers: tests/net.sh. Windows gives the guard page of a stack only once by itself
+{
+    echo 'fn forever(n: int) -> int { return forever(n + 1) + forever(n + 2) }'
+    for k in 1 2 3 4; do
+        printf 'test "task %s" {\n    let t = spawn forever(0)\n    print(wait(t))\n}\n' $k
+        printf 'test "parallel %s" {\n    parallel {\n        let a = forever(0)\n        let b = forever(1)\n    }\n    print(a + b)\n}\n' $k
+        printf 'test "loop %s" {\n    print(sum(map(range(0, 3000000), x => forever(x))))\n}\n' $k
+    done
+} > again.fdg
+"$fledge" test again.fdg > out 2>&1
+[ "$(grep -o FDG1009 out | wc -l | tr -d ' ')" = 12 ] && grep -q '"passed":0,"failed":12' out || fail "overflows of tasks and parallel code: $(head -c 900 out)"
+cat > timers.fdg <<'FLEDGE'
+use jobs
+
+fn forever(n: int) -> int {
+	return forever(n+1)+forever(n+2)
+}
+
+fn deep() {
+	print(forever(0))
+}
+
+fn done() {
+	print("done")
+}
+
+fn main() {
+	jobs.after(0.0, deep)
+	jobs.after(0.1, deep)
+	jobs.after(0.2, deep)
+	jobs.after(0.3, done)
+	jobs.wait()
+}
+FLEDGE
+"$fledge" build timers.fdg -o jobs_fast > /dev/null && "$fledge" build --release timers.fdg -o jobs_release > /dev/null || fail "build jobs"
+for cmd in "$fledge run timers.fdg" ./jobs_fast ./jobs_release; do
+    $cmd > out 2> err; code=$?
+    [ $code = 0 ] && grep -q done out && [ "$(grep -c FDG1009 err)" = 3 ] || fail "$cmd, overflows of jobs: exit $code $(head -c 400 out err)"
+done
 # the handlers themselves have no undefined behaviour (the context that they get is less aligned than its type), and
 # jumping out with _longjmp also works when it is the one of ASan, which uses the stack
 if [ "$(uname)" = Darwin ]; then
@@ -91,5 +131,7 @@ if [ "$(uname)" = Darwin ]; then
         ASAN_OPTIONS=detect_leaks=0:use_sigaltstack=0:detect_stack_use_after_return=0 ./par_san > out 2> err; code=$?
         [ $code = 101 ] && grep -q '"code":"FDG1009"' err || { fail "sanitizers, parallel recursion: exit $code $(head -c 300 err)"; break; }
     done
+else
+    echo "SKIP sanitizers on the signal handlers: macOS only"
 fi
 exit $bad

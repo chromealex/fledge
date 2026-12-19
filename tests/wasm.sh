@@ -9,27 +9,38 @@ fledge=$(cd "$(dirname "$fledge")" && pwd)/$(basename "$fledge")
 if ! command -v wasmtime >/dev/null; then echo "SKIP wasm: no wasmtime"; exit 0; fi
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 printf 'fn main() {\n\tprint("hi")\n}\n' >"$tmp/hi.fdg"
-if "$fledge" build --target wasm32-wasi "$tmp/hi.fdg" -o "$tmp/hi.wasm" 2>&1 | grep -q "no wasi-sdk found"; then echo "SKIP wasm: no wasi-sdk"; exit 0; fi
+if "$fledge" build --target wasm32-wasi "$tmp/hi.fdg" -o "$tmp/hi.wasm" 2>&1 | grep -q "no wasi-sdk found" && [ -z "$WASI_SDK_PATH" ]; then echo "SKIP wasm: no wasi-sdk"; exit 0; fi
 unset ANTHROPIC_BASE_URL OPENAI_BASE_URL
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
 node=$(command -v node)
+[ -n "$node" ] || echo "SKIP wasm32-browser: no node"
 
-# Files that need what wasm32 lacks. The build must fail with FDG0017, which names the module.
-unsupported="channels ffi rings shared shared_data tasks thread_values std_audio std_image std_llm std_process std_terminal std_window value_enum_copies"
+# What wasm32 lacks. A file that the compiler refuses with FDG0017 is fine when the compiler names one of these and the
+# source uses it; any other refusal is a failure. The files left out are listed at the end.
+lacks="audio crypto http image jobs llm mail postgres process sqlite terminal websocket window zip"
+# what the FDG0017 message in $1 names and the source of $2 uses: the reason to leave the file out, or nothing
+reason() {
+	local src m; src=$(sed 's://.*::' "$2")
+	[[ "$1" == *'`spawn` in '* ]] && grep -q '\bspawn ' <<<"$src" && { echo spawn; return; }
+	for m in $lacks; do [[ "$1" == *"\`use $m\`"* ]] && grep -q "^use $m\$" <<<"$src" && { echo "use $m"; return; }; done
+	[[ "$1" == *'`link \"'* ]] && grep -q '^link "' <<<"$src" && echo link
+}
 # Files that build but differ, with the reason. Each line: name, then why.
 differs="
 io reads /dev/null, which WASI has not
 f32 sinf and cosf of wasi-libc (musl) round some values differently from those of the system
 "
 n=0
+unsupported=
 nofiles=
 for f in tests/ok/*.fdg; do
 	name=$(basename "$f" .fdg)
 	python3 tools/tests_to_main.py "$f" "$tmp/$name.fdg"
-	if [[ " $unsupported " == *" $name "* ]]; then
-		out=$("$fledge" build --target wasm32-wasi "$tmp/$name.fdg" -o "$tmp/$name.wasm" 2>&1)
-		[[ "$out" == *FDG0017* ]] || fail "$name: expected FDG0017, got: $(head -c 300 <<<"$out")"
+	out=$("$fledge" build --target wasm32-wasi "$tmp/$name.fdg" -o "$tmp/$name-wasm32-wasi.wasm" 2>&1)
+	if [[ "$out" == *FDG0017* ]]; then
+		why=$(reason "$out" "$f")
+		[ -n "$why" ] && unsupported="$unsupported, $name ($why)" || fail "$name: refused, but its source uses nothing that wasm32 lacks: $(head -c 400 <<<"$out")"
 		continue
 	fi
 	grep -q "^$name " <<<"$differs" && continue
@@ -38,8 +49,9 @@ for f in tests/ok/*.fdg; do
 		[ "$target" = wasm32-browser ] && [ -z "$node" ] && continue
 		# the browser glue has no files
 		[ "$target" = wasm32-browser ] && grep -q '"/tmp/\|fs\.temp' "$f" && { nofiles="$nofiles $name"; continue; }
-		if ! "$fledge" build --target $target "$tmp/$name.fdg" -o "$tmp/$name-$target.wasm" >"$tmp/log" 2>&1; then
-			fail "$target $name: $(head -c 600 "$tmp/log")"
+		[ "$target" = wasm32-wasi ] || out=$("$fledge" build --target $target "$tmp/$name.fdg" -o "$tmp/$name-$target.wasm" 2>&1)
+		if [[ "$out" != *'"ok":true'* ]]; then
+			fail "$target $name: $(head -c 600 <<<"$out")"
 			continue
 		fi
 		if [ $target = wasm32-wasi ]; then
@@ -72,6 +84,6 @@ out=$("$fledge" build --target wasm32-wasi "$tmp/net.fdg" 2>&1)
 out=$("$fledge" build --target wasm64 "$tmp/hi.fdg" 2>&1)
 [[ "$out" == *"no build target"* ]] || fail "unknown target: $out"
 
-echo "wasm: $n builds ran; FDG0017:$unsupported; differ:$(awk 'NF{printf " %s", $1}' <<<"$differs"); no files in the browser:$nofiles"
+echo "wasm: $n builds ran; left out (FDG0017): ${unsupported#, }; differ:$(awk 'NF{printf " %s", $1}' <<<"$differs"); no files in the browser:$nofiles"
 [ $bad = 0 ] && echo "wasm tests passed"
 exit $bad

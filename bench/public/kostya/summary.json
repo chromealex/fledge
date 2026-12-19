@@ -1,0 +1,41 @@
+{
+ "compiled s": {
+  "win": [
+   "bf-bench (0.911 vs Rust 0.969)"
+  ],
+  "tie": [
+   "primes (0.0635 vs C++ 0.0616)"
+  ],
+  "loss": [
+   "bf-mandel (9.8 vs C# 8.54)"
+  ]
+ },
+ "compiled mb": {
+  "win": [],
+  "tie": [],
+  "loss": [
+   "bf-bench (1.3 vs C 1.2)",
+   "bf-mandel (1.7 vs C 1.5)",
+   "primes (126 vs C++ 70.2)"
+  ]
+ },
+ "interp s": {
+  "win": [],
+  "tie": [],
+  "loss": [
+   "bf-bench (21.5 vs Bun 2.44)",
+   "bf-mandel (226 vs Node.js 28.7)",
+   "primes (0.445 vs Bun 0.269)"
+  ]
+ },
+ "interp mb": {
+  "win": [
+   "bf-bench (5.8 vs Python 11.8)",
+   "bf-mandel (6.3 vs Python 14.1)"
+  ],
+  "tie": [
+   "primes (136 vs Bun 136)"
+  ],
+  "loss": []
+ }
+}

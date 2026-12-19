@@ -51,17 +51,17 @@ def run_modes(f, root, src, args, stdin, work):
 
     def go(cmd, env=None):
         with open(inp, "rb") as i:
-            return run.outcome(*sh_in(cmd, i, env))
+            return run.outcome(*sh_in(cmd, i, env or run.fault_env()))
     bf, br = os.path.join(work, "bf"), os.path.join(work, "br")
     res["jit"] = go([f, "run", p] + argv)
     res["vm"] = go([f, "run", "--interpret", p] + argv)
-    res["tree"] = go([f, "run", "--interpret", p] + argv, dict(run.ENV, FLEDGE_TREE="1"))
+    res["tree"] = go([f, "run", "--interpret", p] + argv, dict(run.fault_env(), FLEDGE_TREE="1"))
     rc, out, err = run.sh([f, "build", p, "-o", bf], timeout=120)
     res["fast"] = go([bf] + argv) if rc == 0 else ("build failed", (out + err)[-600:])
     rc, out, err = run.sh([f, "build", "--release", p, "-o", br], timeout=300)
     if rc == 0:
         res["release"] = go([br] + argv)
-        res["noasm"] = go([br] + argv, dict(run.ENV, FLEDGE_NO_ASM="1"))
+        res["noasm"] = go([br] + argv, dict(run.fault_env(), FLEDGE_NO_ASM="1"))
     else:
         res["release"] = res["noasm"] = ("build failed", (out + err)[-600:])
     return res
@@ -106,6 +106,7 @@ def mutate(r, port, root):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--hours", type=float, default=1)
+    ap.add_argument("--active", action="store_true", help="--hours is active time (see clock.py), not wall-clock time")
     ap.add_argument("--seed", type=int, default=int(time.time()))
     ap.add_argument("--root", default=run.ROOT)
     ap.add_argument("--out", default=os.path.join(run.ROOT, "target/publicfuzz"))
@@ -123,7 +124,7 @@ def main():
     n = found = 0
     checked = set()
     try:
-        while time.time() - t0 < a.hours * 3600:
+        while clock.goes_on(a.hours, not a.active, t0):
             port = r.choice(ps)
             orig = port["src"] not in checked
             if orig:

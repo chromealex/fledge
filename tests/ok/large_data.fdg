@@ -1,0 +1,156 @@
+// Arrays of more than 4 KB and maps that a loop gets from a call, a field, a channel, a lock or parallel code and then
+// grows, in tasks and parts, whose memory ends as a whole. tests/memory.sh checks with -fsanitize=address that the
+// record of such data is in the region of the data.
+struct Box {
+	items: [str]
+	by: {str: str}
+	s: str
+}
+
+const MANY = 1200
+
+fn text(i: int) -> str {
+	return "text number "+str(i)+" that is long enough"
+}
+
+fn fresh(r: int) -> [Box] {
+	return [Box { items: [text(r)], by: {}, s: text(r) }, Box { items: [], by: { "z": "z" }, s: "" }]
+}
+
+// a starts with `from` items of its own
+fn good(a: [str], from: int) -> int {
+	for i in from..len(a) {
+		if a[i]!=text(i-from) { return 1 }
+	}
+	return abs(len(a)-from-MANY)
+}
+
+fn feed(c: chan[[str]]) {
+	for r in 0..3 { send(c, [text(r)]) }
+	close(c)
+}
+
+fn calls() -> int {
+	var bad = 0
+	for r in 0..4 {
+		let a = fresh(r)[r%2].items
+		let b = match r%2 { 0 => fresh(r)[0].items, _ => copy(fresh(r)[1].items) }
+		for i in 0..MANY {
+			push(a, text(i))
+			insert(b, len(b), text(i))
+		}
+		bad += good(a, 1-r%2)+good(b, 1-r%2)
+	}
+	return bad
+}
+
+fn small_maps() -> int {
+	var n = 0
+	for r in 0..20 {
+		let m = fresh(r)[r%2].by
+		for i in 0..3 { m["k"+str(i)] = text(i) }
+		n += len(m)
+		if m["k2"]!=text(2) { return 1 }
+	}
+	return n-70
+}
+
+fn messages() -> int {
+	let c: chan[[str]] = channel(2)
+	let t = spawn feed(c)
+	var bad = 0
+	for a in c {
+		for i in 0..MANY { push(a, text(i)) }
+		bad += good(a, 1)
+	}
+	wait(t)
+	return bad
+}
+
+fn locks() -> int {
+	let m = mutex(fresh(0)[1])
+	for i in 0..MANY {
+		let junk = text(i)
+		lock m as b {
+			push(b.items, junk)
+			b.by[str(i%70)] = junk
+			b.s += "ab"
+		}
+	}
+	let list: mutex[[str]] = mutex([])
+	for r in 0..4 {
+		parallel for i in 0..300 { lock list as a { push(a, text(i)) } }
+	}
+	var bad = 0
+	lock m as b { bad = good(b.items, 0)+len(b.by)-71+len(b.s)-2*MANY }
+	lock list as a { bad += len(a)-MANY }
+	return bad
+}
+
+fn from_parts() -> int {
+	var bad = 0
+	for r in 0..4 {
+		let slots: [[str]] = array(64, [])
+		parallel for i in 0..64 { slots[i] = [text(i)] }
+		parallel {
+			let x = fresh(r)
+			let y = fresh(r+1)
+		}
+		let all = [slots, [x[0].items, y[1].items]]
+		let a = all[0][r]
+		let b = all[1][r%2]
+		for i in 0..MANY {
+			push(a, text(i))
+			push(b, text(i))
+		}
+		bad += good(a, 1)+good(b, 1-r%2)
+	}
+	return bad
+}
+
+// leaves two loops at once, after data of both and of the caller grew
+fn early(all: [str]) -> int {
+	for q in 0..3 {
+		let a = fresh(q)[0].items
+		for i in 0..MANY {
+			push(a, text(i))
+			push(all, text(i))
+			if q==1&&i==MANY-1 { return good(a, 1) }
+		}
+	}
+	return 1
+}
+
+fn returns() -> int {
+	var bad = 0
+	for r in 0..3 {
+		let all: [str] = []
+		bad += early(all)
+		if len(all)!=2*MANY||all[MANY+7]!=text(7) { bad++ }
+	}
+	return bad
+}
+
+fn work(k: int) -> int {
+	return match k%6 {
+		0 => calls()
+		1 => small_maps()
+		2 => messages()
+		3 => locks()
+		4 => from_parts()
+		_ => returns()
+	}
+}
+
+fn main() {
+	var bad: long = 0
+	for k in 0..6 { bad += work(k) }
+	for k in 0..6 {
+		let t = spawn work(k)
+		bad += wait(t)
+	}
+	let ts = map(range(0, 6), k => spawn work(k))
+	bad += sum(map(ts, t => wait(t)))
+	parallel for k in 0..12 { bad += work(k) }
+	print(bad)
+}

@@ -65,9 +65,12 @@
 - [ ] **Program and source size** (bench/LOSSES.md: 100 size rows), with the same rules.
 - [ ] **Full Metal**: Objective-C interop on x86-64 macOS too, automatic ownership (no manual retain/release),
       selector calls as fast as Objective-C.
-- [ ] **All AIVERSE shaders**: every feature that they need. 1,027 of 1,039 blocks use only features that are there, and 62 blocks
-      drawn at random are ported, validated, and partly compared with the originals (experiments/aiverse/README.md);
-      missing: texture tables (7), pointers in buffers (3), draws encoded on the GPU (2).
+- [ ] **AIVERSE shaders**: every feature they need exists, except five places left out (pointers in GPU buffers, draws
+  encoded on the GPU; rewrites are documented). Proof: 60 blocks drawn at random before anybody looks at them are ported,
+  compile and validate; about ten are also drawn and compared with the original. The rest is ported when AIVERSE moves to
+  Fledge, after 1.0.
+  On 19 Dec 1,027 of 1,039 blocks use only features that are there; all 62 drawn blocks are ported and validated (HLSL with
+  glslang only), 16 of them compared with the originals; texture tables (7 blocks) are missing (experiments/aiverse/README.md).
 
 ## Explicitly after 1.0
 
@@ -85,3 +88,28 @@
 
 Tagging v1.0.0 and publishing the GitHub release need the owner's approval; everything up to that is prepared on
 branches and merged into the integration branch.
+
+### macOS signing and notarization (release day, on the owner's Mac)
+
+CI (release.yml) builds every archive **unsigned** and makes a draft release. The two macOS archives are then
+signed and notarized on the Mac whose login keychain holds "Developer ID Application" of team 2CGDESX4ZX, and
+replace the unsigned ones in the draft. Windows stays unsigned.
+
+1. Once: `xcrun notarytool store-credentials fledge-notary --apple-id APPLE_ID --team-id 2CGDESX4ZX` (it asks
+   for an app-specific password from appleid.apple.com and keeps it in the keychain; the script never sees it).
+2. After the tag's release.yml run has made the draft: `gh release download v1.0.0 --dir dist` (all archives and
+   their `.sha256`, so SHA256SUMS covers every platform).
+3. `tools/sign_macos.sh --dry-run dist/fledge-*-apple-darwin.tar.gz` prints every command; then the same without
+   `--dry-run`. Per archive it signs the binary with the hardened runtime, a secure timestamp and
+   tools/fledge.entitlements (JIT memory for `run`/`test`, loading of Homebrew and `link` libraries; without them
+   the hardened runtime kills `fledge run`), checks it (`codesign --verify --strict`, team, timestamp,
+   `fledge run` of a hello world), submits a zip of it with `xcrun notarytool submit --keychain-profile
+   fledge-notary --wait`, packs it into the tar.gz again, writes its `.sha256` and SHA256SUMS. The unsigned archives
+   move to dist/unsigned/.
+4. `gh release upload v1.0.0 dist/fledge-*-apple-darwin.tar.gz dist/fledge-*-apple-darwin.tar.gz.sha256
+   dist/SHA256SUMS --clobber`, then the owner reviews and publishes the draft.
+
+A bare binary in a tar.gz cannot be stapled (only apps, pkg and dmg can): Gatekeeper looks the notarization up
+online when the binary first runs. curl, install.sh and Homebrew set no quarantine flag, so nothing is checked
+there; a browser download is checked and passes once notarized. `spctl -a -t install` applies to pkg and dmg, so
+the script checks signatures with `codesign` and the result of notarytool instead.

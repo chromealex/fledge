@@ -39,6 +39,9 @@ fn main() {
     }
     println!("cargo:rerun-if-changed=vendor");
     b.include("vendor").flag_if_supported("-w");
+    // a * b + c is never fused into one rounding (spec/numbers.md): release builds compile std/*.c so too, and
+    // without this the same program gives other bits with `run` and `build` on ARM64.
+    b.flag_if_supported("-ffp-contract=off");
     let (mut list, mut syms) = (String::new(), vec![]);
     for c in &cs {
         println!("cargo:rerun-if-changed={}", c.display());
@@ -49,7 +52,9 @@ fn main() {
     }
     b.compile("fledgert");
     // the loop of the bytecode interpreter, see vm.rs
-    cc::Build::new().file("src/vm.c").opt_level(3).pic(true).flag("-ffp-contract=off").compile("fledgevm");
+    // At a fixed place within a cache line: otherwise any change elsewhere in the program moves the loop, and its
+    // speed with it, by up to 8% (same instructions).
+    cc::Build::new().file("src/vm.c").opt_level(3).pic(true).flag("-ffp-contract=off").flag_if_supported("-falign-functions=64").compile("fledgevm");
     // The runtime unit of release builds, ready made; flags as in build_release in main.rs.
     let mut b = cc::Build::new();
     unaligned(&mut b);

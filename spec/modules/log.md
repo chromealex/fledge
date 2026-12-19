@@ -28,6 +28,8 @@ JSON lines: `{"time":"2026-12-18T09:30:01.040Z","level":"warn","msg":"slow reque
 Every line is written at once, without a buffer, so lines of several programs that log to one file do not mix,
 and nothing is lost when the program stops. Where messages go and the level hold for the whole program.
 
+Any task may log, and may change where the log goes: each line is written whole to one file.
+
 ```
 use log
 

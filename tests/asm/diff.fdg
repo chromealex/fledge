@@ -1,0 +1,729 @@
+// Differential test of the vector code of the product against the plain versions in ref.fdg: tests/asm_ref.sh builds
+// and runs it. Every length from 0 to past four vectors with the data at several places, published test vectors,
+// hard values and random input. Arguments: SEED SECONDS: after one whole round it goes on with other random input
+// until SECONDS have passed. It stops at the first difference and prints the input.
+use ref
+use time
+link "shim.c"
+
+extern fn sh_level() -> int
+extern fn sh_has(part: int) -> int
+extern fn sh_arch() -> str
+extern fn sh_memmem(level: int, h: [u8], hn: int, hp: int, n: [u8], nn: int, np: int) -> long
+extern fn sh_sets3(level: int, h: [u8], hn: int, hp: int, sets: [u8]) -> long
+extern fn sh_base64(level: int, s: [u8], n: int, sp: int, out: [u8], op: int, url: bool) -> long
+extern fn sh_from_base64(level: int, s: [u8], n: int, sp: int, out: [u8], op: int, url: bool) -> long
+extern fn sh_hex(level: int, s: [u8], n: int, sp: int, out: [u8], op: int) -> long
+extern fn sh_from_hex(level: int, s: [u8], n: int, sp: int, out: [u8], op: int) -> long
+extern fn sh_is_utf8(s: [u8], n: int, sp: int) -> bool
+extern fn sh_sha256(level: int, state: [u32], p: [u8], blocks: int, pp: int)
+extern fn sh_jpeg_dct(d: [f32])
+extern fn sh_f32_bits(x: f32) -> long
+extern fn sh_jpeg_block(chroma: int, b: [f32], q: [f32], dc: [int], out: [u8]) -> long
+extern fn sh_crc32(level: int, c: long, p: [u8], n: int, pp: int) -> long
+extern fn sh_adler32(a: long, p: [u8], n: int, pp: int) -> long
+extern fn sh_png_filter(f: int, x: [u8], up: [u8], n: int, bpp: int, pp: int, out: [u8]) -> long
+extern fn sh_stbw_filter(f: int, x: [u8], up: [u8], n: int, pp: int, out: [u8]) -> long
+extern fn sh_idct(level: int, d: [i16], stride: int, out: [u8]) -> int
+extern fn sh_ycbcr(level: int, y: [u8], cb: [u8], cr: [u8], n: int, pp: int, out: [u8]) -> long
+extern fn sh_resize_row(row: [u8], sw: int, dw: int, first: [int], count: [int], w: [i16], taps: int, pp: int, out: [u8]) -> long
+extern fn sh_inflate_crc(level: int, c: long, p: [u8], n: int, pp: int) -> long
+extern fn sh_inflate_adler(a: long, p: [u8], n: int, pp: int) -> long
+extern fn sh_inflate_near(old: [u8], dist: int, size: int, pp: int, out: [u8]) -> long
+extern fn sh_inflate_move(b: [u8], n: int, to: int, from: int, pp: int, out: [u8]) -> long
+extern fn sh_upsample(level: int, near: [u8], far: [u8], n: int, pp: int, out: [u8]) -> long
+
+struct Rnd {
+	s: u64
+}
+
+// a number from 0 to n - 1 (xorshift64*)
+fn below(r: Rnd, n: int) -> int {
+	r.s = r.s^(r.s>>12)
+	r.s = r.s^(r.s<<25)
+	r.s = r.s^(r.s>>27)
+	return int((r.s*u64(2685821657736338717)>>33)%u64(n))
+}
+
+// n bytes: 0 any, 1 zeros, 2 all 255, 3 few different ones, 4 runs
+fn bytes(r: Rnd, n: int, kind: int) -> [u8] {
+	let out: [u8] = []
+	let base = below(r, 256)
+	var run = 0
+	for i in 0..n {
+		if kind==0 {
+			push(out, below(r, 256))
+		} else if kind==1 {
+			push(out, 0)
+		} else if kind==2 {
+			push(out, 255)
+		} else if kind==3 {
+			push(out, (base+below(r, 3))&255)
+		} else {
+			if run==0||i==0 {
+				run = 1+below(r, 40)
+				push(out, below(r, 256))
+			} else {
+				push(out, out[i-1])
+			}
+			run -= 1
+		}
+	}
+	return out
+}
+
+fn ints(s: str) -> [u8] {
+	return map(range(0, len(s)), i => s[i])
+}
+
+fn same(a: [u8], b: [u8], n: long) -> bool {
+	if long(len(b))!=n||long(len(a))<n {
+		return false
+	}
+	for i in 0..len(b) {
+		if a[i]!=b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// ends the program with the input that gave another result
+fn differ(what: str, level: int, place: int, input: [u8], got: str, want: str) {
+	print($"DIFFERS {what} level {level} place {place} length {len(input)}: got {got}, want {want}")
+	print("input "+str(ref.hex(input[..min(len(input), 4096)])))
+	exit(1)
+}
+
+// the lengths of a round: all up to 140, then some longer ones
+fn lengths(r: Rnd) -> [int] {
+	let out = range(0, 141)
+	for _ in 0..6 {
+		push(out, 141+below(r, 5000))
+	}
+	return out
+}
+
+// where the data lies: 0 to 15 bytes after a guard page, or 16: right before one
+fn spot(r: Rnd, k: int) -> int {
+	return [16, 0, 1+below(r, 15)][k%3]
+}
+
+fn test_memmem(r: Rnd, top: int) {
+	for n in lengths(r) {
+		for k in 0..6 {
+			let abc = [1, 2, 3, 20, 256][below(r, 5)]
+			let h: [u8] = map(bytes(r, n, 0), c => 97+c%abc&255)
+			let nn = 1+below(r, [4, 8, 40][below(r, 3)])
+			var needle: [u8] = map(bytes(r, nn, 0), c => 97+c%abc&255)
+			if n>=nn&&k%2==0 {
+				let at = [0, n-nn, below(r, n-nn+1)][below(r, 3)]
+				needle = h[at..at+nn]
+			}
+			let want = ref.memmem(h, needle)
+			for level in 0..top+1 {
+				let p = spot(r, k)
+				let got = sh_memmem(level, h, n, p, needle, nn, spot(r, k+level))
+				if got!=want {
+					differ("memmem "+str(ref.hex(needle)), level, p, h, str(got), str(want))
+				}
+			}
+		}
+	}
+}
+
+fn test_sets3(r: Rnd, top: int) {
+	for n in lengths(r) {
+		for k in 0..6 {
+			let pool = bytes(r, 4+below(r, 28), 0)
+			let sets: [u8] = array(768, 0)
+			for j in 0..3 {
+				for _ in 0..1+below(r, 24) {
+					if k%2==0 {
+						sets[j*256+pool[below(r, len(pool))]] = 1
+					} else {
+						sets[j*256+below(r, 256)] = 1
+					}
+				}
+			}
+			let h: [u8] = []
+			for _ in 0..n {
+				if below(r, 4)>0 {
+					push(h, pool[below(r, len(pool))])
+				} else {
+					push(h, below(r, 256))
+				}
+			}
+			let want = ref.sets3(h, sets)
+			for level in 0..top+1 {
+				let p = spot(r, k)
+				let got = sh_sets3(level, h, n, p, sets)
+				if got!=want {
+					differ("sets3 "+str(ref.hex(sets)), level, p, h, str(got), str(want))
+				}
+			}
+		}
+	}
+}
+
+fn check_base64(r: Rnd, s: [u8], url: bool, top: int, k: int) {
+	let want = ref.base64(s, url)
+	for level in 0..top+1 {
+		let out: [u8] = array(len(want)+8, 0)
+		let p = spot(r, k)
+		let got = sh_base64(level, s, len(s), p, out, spot(r, k+level), url)
+		if !same(out, want, got) {
+			differ($"base64 url {url}", level, p, s, str(got)+" "+str(out), str(want))
+		}
+	}
+}
+
+fn check_from_base64(r: Rnd, t: [u8], url: bool, top: int, k: int) {
+	let want: [u8] = []
+	let n = ref.from_base64(t, url, want)
+	for level in 0..top+1 {
+		let out: [u8] = array(len(t)+8, 0)
+		let p = spot(r, k)
+		let got = sh_from_base64(level, t, len(t), p, out, spot(r, k+level), url)
+		if got!=n||n>=0&&!same(out, want, got) {
+			differ($"from_base64 url {url}", level, p, t, str(got), str(n))
+		}
+	}
+}
+
+fn test_base64(r: Rnd, top: int) {
+	// RFC 4648, 10
+	let plain = "foobar"
+	let want = ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg==", "Zm9vYmE=", "Zm9vYmFy"]
+	for n in 0..7 {
+		assert str(ref.base64(ints(plain[..n]), false))==want[n]
+		let back: [u8] = []
+		assert ref.from_base64(ints(want[n]), false, back)==n&&str(back)==plain[..n]
+	}
+	for n in lengths(r) {
+		for k in 0..4 {
+			let url = k%2==1
+			let s = bytes(r, n, [0, 0, 1, 2, 3][below(r, 5)])
+			check_base64(r, s, url, top, k)
+			let t = ref.base64(s, url)
+			check_from_base64(r, t, url, top, k)
+			if len(t)>0 {
+				// one byte changed: any, or one that is nearly right
+				t[below(r, len(t))] = [below(r, 256), "+/-_=A\n @[`{"[below(r, 12)]][k/2]
+				check_from_base64(r, t, url, top, k)
+				check_from_base64(r, t[..below(r, len(t))], url, top, k)
+			}
+		}
+	}
+	// every byte at every place of a block
+	for at in 0..32 {
+		for c in 0..256 {
+			let t: [u8] = array(64, 'Q')
+			t[at] = c
+			check_from_base64(r, t, c%2==0, top, at)
+		}
+	}
+}
+
+fn check_from_hex(r: Rnd, t: [u8], top: int, k: int) {
+	let want: [u8] = []
+	let n = ref.from_hex(t, want)
+	for level in 0..top+1 {
+		let out: [u8] = array(len(t)+8, 0)
+		let p = spot(r, k)
+		let got = sh_from_hex(level, t, len(t), p, out, spot(r, k+level))
+		if got!=n||n>=0&&!same(out, want, got) {
+			differ("from_hex", level, p, t, str(got), str(n))
+		}
+	}
+}
+
+fn test_hex(r: Rnd, top: int) {
+	assert str(ref.hex(ints("foobar")))=="666f6f626172"
+	for n in lengths(r) {
+		for k in 0..4 {
+			let s = bytes(r, n, [0, 0, 1, 2, 3][below(r, 5)])
+			let want = ref.hex(s)
+			for level in 0..top+1 {
+				let out: [u8] = array(2*n+8, 0)
+				let p = spot(r, k)
+				let got = sh_hex(level, s, n, p, out, spot(r, k+level))
+				if !same(out, want, got) {
+					differ("hex", level, p, s, str(got)+" "+str(out), str(want))
+				}
+			}
+			let t: [u8] = map(bytes(r, n, 0), c => "0123456789abcdefABCDEF"[c%22])
+			check_from_hex(r, want, top, k)
+			check_from_hex(r, t, top, k)
+			if n>0 {
+				t[below(r, n)] = [below(r, 256), "/:@`gG\n "[below(r, 8)]][k/2]
+				check_from_hex(r, t, top, k)
+			}
+		}
+	}
+	for at in 0..32 {
+		for c in 0..256 {
+			let t: [u8] = array(64, '7')
+			t[at] = c
+			check_from_hex(r, t, top, at)
+		}
+	}
+}
+
+// the bytes of character c
+fn utf8(c: int) -> str {
+	if c<0x80 {
+		return chr(c)
+	}
+	if c<0x800 {
+		return chr(0xC0|c>>6)+chr(0x80|c&63)
+	}
+	if c<0x10000 {
+		return chr(0xE0|c>>12)+chr(0x80|c>>6&63)+chr(0x80|c&63)
+	}
+	return chr(0xF0|c>>18)+chr(0x80|c>>12&63)+chr(0x80|c>>6&63)+chr(0x80|c&63)
+}
+
+fn test_utf8(r: Rnd) {
+	let parts = map([0x61, 0xE9, 0x20AC, 0x1F600, 0x7F, 0x80, 0x7FF, 0x800, 0xD7FF, 0xE000, 0xFFFF, 0x10000, 0x10FFFF], c => utf8(c))
+	for n in lengths(r) {
+		for k in 0..4 {
+			var t = ""
+			while len(t)<n {
+				if k%2==0||below(r, 20)==0 {
+					t += parts[below(r, len(parts))]
+				} else {
+					t += "plain ascii text "[below(r, 17)..]
+				}
+			}
+			let s = ints(t)
+			if k>=2&&len(s)>0 {
+				s[below(r, len(s))] = [below(r, 256), 0xC0+below(r, 64), 0x80, 0xED][below(r, 4)]
+			}
+			let p = spot(r, k+n)
+			if sh_is_utf8(s, len(s), p)!=ref.is_utf8(s) {
+				differ("is_utf8", 0, p, s, str(!ref.is_utf8(s)), str(ref.is_utf8(s)))
+			}
+		}
+	}
+	// all sequences of two bytes, and of three and four with hard bytes
+	let hard = [0, 0x7F, 0x80, 0x8F, 0x90, 0x9F, 0xA0, 0xBF, 0xC0, 0xC1, 0xC2, 0xDF, 0xE0, 0xEC, 0xED, 0xEF, 0xF0, 0xF3, 0xF4, 0xF5, 0xFF]
+	for a in 0..256 {
+		for b in 0..256 {
+			let s: [u8] = [a, b]
+			assert sh_is_utf8(s, 2, 16)==ref.is_utf8(s)
+		}
+	}
+	for a in hard {
+		for b in hard {
+			for c in hard {
+				for d in hard {
+					let s: [u8] = [a, b, c, d]
+					if sh_is_utf8(s, 4, 16)!=ref.is_utf8(s) {
+						differ("is_utf8", 0, 16, s, "another", str(ref.is_utf8(s)))
+					}
+				}
+			}
+		}
+	}
+}
+
+const SHA_START = "6a09e667bb67ae853c6ef372a54ff53a510e527f9b05688c1f83d9ab5be0cd19"
+
+fn words(h: str) -> [long] {
+	let b: [u8] = []
+	assert ref.from_hex(ints(h), b)>=0
+	return map(range(0, len(b)/4), i => long(b[4*i])<<24|long(b[4*i+1])<<16|long(b[4*i+2])<<8|long(b[4*i+3]))
+}
+
+// the message with its padding
+fn padded(m: [u8]) -> [u8] {
+	let p = copy(m)
+	push(p, 0x80)
+	while len(p)%64!=56 {
+		push(p, 0)
+	}
+	for i in 0..8 {
+		push(p, int(long(len(m))*8>>(56-8*i)&255))
+	}
+	return p
+}
+
+fn test_sha256(r: Rnd) {
+	let k = ref.sha256_k()
+	// FIPS 180-4 examples (NIST) and the empty message
+	let known = [
+		["", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],
+		["abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"],
+		["abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"]
+	]
+	let levels = 1+sh_has(1)
+	for t in known {
+		let p = padded(ints(t[0]))
+		let want = words(t[1])
+		let mine = ref.sha256(words(SHA_START), p, k)
+		for level in 0..levels {
+			let s: [u32] = map(words(SHA_START), x => x)
+			sh_sha256(level, s, p, len(p)/64, 16)
+			for i in 0..8 {
+				assert mine[i]==want[i]
+				assert long(s[i])==want[i]
+			}
+		}
+	}
+	for blocks in 0..20 {
+		for j in 0..6 {
+			let p = bytes(r, blocks*64, [0, 0, 0, 1, 2, 3][j])
+			let start = map(range(0, 8), i => [long(below(r, 65536))<<16|long(below(r, 65536)), 0, 0xFFFFFFFF][[0, 0, 0, 0, 1, 2][j]])
+			let want = ref.sha256(start, p, k)
+			for level in 0..levels {
+				let s: [u32] = map(start, x => x)
+				let at = spot(r, j)
+				sh_sha256(level, s, p, blocks, at)
+				for i in 0..8 {
+					if long(s[i])!=want[i] {
+						differ("sha256", level, at, p, str(long(s[i])), str(want[i]))
+					}
+				}
+			}
+		}
+	}
+}
+
+fn test_png(r: Rnd) {
+	assert ref.crc32(0, ints("123456789"))==0xCBF43926
+	assert ref.crc32(0, ints("IEND"))==0xAE426082
+	assert ref.adler32(1, ints("Wikipedia"))==0x11E60398
+	let sizes = lengths(r)
+	push(sizes, 5535)
+	push(sizes, 5536)
+	push(sizes, 5552)
+	push(sizes, 5553)
+	push(sizes, 70001)
+	for n in sizes {
+		for k in 0..3 {
+			let p = bytes(r, n, [2, 0, 4][k])
+			let at = spot(r, k)
+			var c: long = 0
+			var a: long = 1
+			if k>0 {
+				c = long(below(r, 65536))<<16|long(below(r, 65536))
+				a = long(below(r, 65521))<<16|long(below(r, 65521))
+			}
+			if k==0&&n%2==1 {
+				a = 65520<<16|65520
+			}
+			let want = ref.crc32(c, p)
+			for level in 0..2 {
+				let got = sh_crc32(level, c, p, n, at)
+				if got!=want {
+					differ($"crc32 from {c}", level, at, p, str(got), str(want))
+				}
+			}
+			let wa = ref.adler32(a, p)
+			let ga = sh_adler32(a, p, n, at)
+			if ga!=wa {
+				differ($"adler32 from {a}", 0, at, p, str(ga), str(wa))
+			}
+			if n<6000 {
+				let up = bytes(r, n, [0, 1, 4][below(r, 3)])
+				for bpp in 3..5 {
+					for f in 0..5 {
+						let row = ref.png_filter(f, p, up, bpp)
+						let out: [u8] = array(n+8, 0)
+						let cost = sh_png_filter(f, p, up, n, bpp, at, out)
+						if cost!=ref.png_cost(row)||!same(out, row, n) {
+							differ($"png filter {f} of {bpp} bytes a pixel, row above "+str(ref.hex(up)), 0, at, p, str(cost), str(ref.png_cost(row)))
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+fn test_stbw(r: Rnd) {
+	for n in lengths(r) {
+		for k in 0..3 {
+			if n<4 {
+				continue
+			}
+			let p = bytes(r, n, below(r, 5))
+			let up = bytes(r, n, below(r, 5))
+			let at = spot(r, k)
+			for f in 1..5 {
+				let row = ref.png_filter(f, p, up, 4)[4..]
+				let out: [u8] = array(n, 0)
+				let cost = sh_stbw_filter(f, p, up, n, at, out)
+				if cost!=ref.png_cost(row)||!same(out, row, n-4) {
+					differ($"stb_image_write filter {f}, row above "+str(ref.hex(up)), 0, at, p, str(cost), str(ref.png_cost(row)))
+				}
+			}
+		}
+	}
+}
+
+fn test_jpeg(r: Rnd, rounds: int) {
+	let dc = [ref.huff(ref.DC_LUMA), ref.huff(ref.DC_CHROMA)]
+	let ac = [ref.ac_luma(), ref.ac_chroma()]
+	for j in 0..2 {
+		// T.81, K.3: 12 DC and 162 AC symbols
+		assert count(dc[j].size, n => n>0)==12&&count(ac[j].size, n => n>0)==162
+	}
+	for i in 0..rounds {
+		let d: [f32] = []
+		for _ in 0..32 {
+			push(d, f32(below(r, 2000001)-1000000)/[f32(1.0), f32(977.0), f32(1000000.0)][i%3])
+		}
+		let want = copy(d)
+		for c in 0..4 {
+			ref.dct(want, c, 4)
+		}
+		let got = copy(d)
+		sh_jpeg_dct(got)
+		for k in 0..32 {
+			if sh_f32_bits(got[k])!=sh_f32_bits(want[k]) {
+				print("numbers "+join(map(d, x => str(x)), " "))
+				differ($"jpeg dct, number {k}", 0, 0, [], str(got[k]), str(want[k]))
+			}
+		}
+	}
+	let scale = [1.0, 1.387039845, 1.306562965, 1.175875602, 1.0, 0.785694958, 0.5411961, 0.275899379]
+	let last = [0, 0]
+	for i in 0..rounds {
+		let t = i%2
+		let kind = i/2%6
+		let px: [f32] = []
+		for k in 0..64 {
+			let v = match kind {
+				0 => below(r, 256)
+				1 => 255*below(r, 2)
+				2 => (k%8*9+k/8*5+below(r, 4))&255
+				3 => 128
+				4 => 255*(k/8+k%8&1)
+				_ => 255*(k%8/4)
+			}
+			push(px, f32(v)-128.0)
+		}
+		let q: [f32] = []
+		let step = [1, 2, 16, 99, 255][below(r, 5)]
+		for k in 0..64 {
+			push(q, f32(1.0/(f64(max(1, min(255, step+below(r, step+1))))*scale[k/8]*scale[k%8]*8.0)))
+		}
+		let b = ref.Bits { out: [], cur: 0, n: 0 }
+		let dc_want = ref.jpeg_block(b, px, q, last[t], dc[t], ac[t])
+		ref.put(b, 127, 7)
+		let d = [last[t]]
+		let out: [u8] = array(2048, 0)
+		let n = sh_jpeg_block(t, px, q, d, out)
+		if d[0]!=dc_want||!same(out, b.out, n) {
+			differ($"jpeg block, table {t}, step {step}", 0, 16, map(px, x => int(x)+128), $"dc {d[0]} "+str(ref.hex(out[..int(n)])), $"dc {dc_want} "+str(ref.hex(b.out)))
+		}
+		last[t] = dc_want
+	}
+}
+
+fn test_stb(r: Rnd, rounds: int) {
+	let levels = 1+sh_has(4)
+	for i in 0..rounds {
+		// coefficients as a file of 8-bit samples has them after the quantiser: few, or many small ones
+		let d: [i16] = array(64, 0)
+		let most = [1, 3, 10, 64][i%4]
+		let big = [1023, 700, 200, 40][i%4]
+		for _ in 0..most {
+			d[below(r, 64)] = below(r, 2*big+1)-big
+		}
+		if i%3==0 {
+			d[0] = below(r, 2048)-1024
+		}
+		let want = ref.idct(d)
+		for level in 0..levels {
+			let out: [u8] = array(64, 0)
+			let ok = sh_idct(level, d, 8+i%5*8, out)
+			if ok!=1||!same(out, want, 64) {
+				print("coefficients "+join(map(d, x => str(x)), " "))
+				differ("stb idct", level, 16, [], str(ref.hex(out)), str(ref.hex(want)))
+			}
+		}
+	}
+	for n in lengths(r) {
+		if n==0 {
+			continue
+		}
+		for k in 0..3 {
+			let a = bytes(r, n, below(r, 5))
+			let b = bytes(r, n, below(r, 5))
+			let c = bytes(r, n, below(r, 5))
+			let rgba = ref.ycbcr(a, b, c)
+			let wide = ref.upsample(a, b)
+			for level in 0..levels {
+				let p = spot(r, k)
+				let out: [u8] = array(4*n, 0)
+				if sh_ycbcr(level, a, b, c, n, p, out)!=0||!same(out, rgba, 4*n) {
+					differ("stb ycbcr, Cb "+str(ref.hex(b))+" Cr "+str(ref.hex(c)), level, p, a, str(ref.hex(out)), str(ref.hex(rgba)))
+				}
+				let two: [u8] = array(2*n, 0)
+				if sh_upsample(level, a, b, n, p, two)!=0||!same(two, wide, 2*n) {
+					differ("stb upsample, far row "+str(ref.hex(b)), level, p, a, str(ref.hex(two)), str(ref.hex(wide)))
+				}
+			}
+		}
+	}
+	// every Cb and Cr
+	for cb in 0..256 {
+		let a = bytes(r, 256, 0)
+		let b: [u8] = array(256, cb)
+		let c: [u8] = map(range(0, 256), x => x)
+		let want = ref.ycbcr(a, b, c)
+		for level in 0..levels {
+			let out: [u8] = array(1024, 0)
+			if sh_ycbcr(level, a, b, c, 256, 16, out)!=0||!same(out, want, 1024) {
+				differ($"stb ycbcr, Cb {cb}, every Cr", level, 16, a, str(ref.hex(out)), str(ref.hex(want)))
+			}
+		}
+	}
+}
+
+fn test_inflate(r: Rnd) {
+	let sizes = lengths(r)
+	for n in [5535, 5536, 5537, 5552, 5600, 11072, 70001] {
+		push(sizes, n)
+	}
+	for n in sizes {
+		for k in 0..3 {
+			let p = bytes(r, n, [2, 0, 4][k])
+			let at = spot(r, k)
+			var c: long = 0
+			var a: long = 1
+			if k>0 {
+				c = long(below(r, 65536))<<16|long(below(r, 65536))
+				a = long(below(r, 65521))<<16|long(below(r, 65521))
+			} else if n%2==1 {
+				a = 65520<<16|65520
+			}
+			let want = ref.crc32(c, p)
+			for level in 0..3 {
+				if level==2&&(n<16||sh_has(8)!=1) {
+					continue
+				}
+				let got = sh_inflate_crc(level, c, p, n, at)
+				if got!=want {
+					differ($"inflate crc32 from {c}", level, at, p, str(got), str(want))
+				}
+			}
+			let wa = ref.adler32(a, p)
+			let ga = sh_inflate_adler(a, p, n, at)
+			if ga!=wa {
+				differ($"inflate adler32 from {a}", 0, at, p, str(ga), str(wa))
+			}
+		}
+	}
+	// every distance that fi_copy_near takes with every length of a match
+	let out: [u8] = array(300, 0)
+	for dist in 1..16 {
+		for size in 3..259 {
+			let old = bytes(r, dist, 0)
+			let at = spot(r, size)
+			let want = ref.matched(old, dist, size)
+			if sh_inflate_near(old, dist, size, at, out)!=0||!same(out, want, dist+size) {
+				differ($"inflate match, distance {dist}, {size} bytes", 1, at, old, str(ref.hex(out[..dist+size])), str(ref.hex(want)))
+			}
+		}
+	}
+	for gap in -20..21 {
+		let b = bytes(r, 36, 0)
+		let to = max(gap, 0)
+		let from = max(0-gap, 0)
+		let at = spot(r, gap+20)
+		let want = ref.moved16(b, to, from)
+		if sh_inflate_move(b, 36, to, from, at, out)!=0||!same(out, want, 36) {
+			differ($"inflate move16 from {from} to {to}", 1, at, b, str(ref.hex(out[..36])), str(ref.hex(want)))
+		}
+	}
+}
+
+// weights as image.resize makes them (none negative, 16384 together), and hard ones whose sums still fit in 32 bits
+fn test_resize(r: Rnd, rounds: int) {
+	for k in 0..rounds {
+		let most = match k%8==0 { true => 70, false => 18 }
+		let taps = 1+below(r, most)
+		let sw = 1+below(r, 90)
+		let dw = 1+below(r, 40)
+		let row = bytes(r, sw*4, k%5)
+		let first: [int] = []
+		let count: [int] = []
+		let w: [i16] = []
+		for x in 0..dw {
+			// often up to the last pixel of the row, sometimes none at all
+			let n = match below(r, 20)==0 { true => 0, false => 1+below(r, min(taps, sw)) }
+			push(count, n)
+			let from = match below(r, 3)==0 { true => sw-n, false => below(r, sw-n+1) }
+			push(first, from)
+			let hard = k%2==1&&n<=8
+			var left = 16384
+			for j in 0..taps {
+				if hard {
+					push(w, [-32768, 32767, -1, 0, 1, 16384, -16384, below(r, 65536)-32768][below(r, 8)])
+				} else if j<n {
+					let part = below(r, left+1)
+					let v = match j==n-1 { true => left, false => part/(1+below(r, 2)*(n-1)) }
+					left -= v
+					push(w, v)
+				} else {
+					push(w, below(r, 65536)-32768) // not part of the sum
+				}
+			}
+		}
+		let want = ref.resize_row(row, first, count, w, taps)
+		let got: [u8] = array(dw*4, 0)
+		for p in [0, 1+below(r, 15), 16] {
+			if sh_resize_row(row, sw, dw, first, count, w, taps, p, got)!=0||!same(got, want, dw*4) {
+				differ($"image resize_row, {sw} to {dw} pixels, taps {taps}, first {join(map(first, v => str(v)), ",")}, count {join(map(count, v => str(v)), ",")}, weights {join(map(w, v => str(v)), ",")}", 1, p, row, str(ref.hex(got)), str(ref.hex(want)))
+			}
+		}
+	}
+}
+
+fn round(r: Rnd, top: int) {
+	test_memmem(r, top)
+	test_sets3(r, top)
+	test_base64(r, top)
+	test_hex(r, top)
+	test_utf8(r)
+	if sh_has(0)==1 {
+		test_sha256(r)
+	}
+	if sh_has(3)==1 {
+		test_png(r)
+	}
+	if sh_has(2)==1 {
+		test_jpeg(r, 3000)
+	}
+	if sh_has(5)==1 {
+		test_stbw(r)
+	}
+	if sh_has(7)==1 {
+		test_inflate(r)
+	}
+	if sh_has(6)==1 {
+		test_resize(r, 400)
+	}
+	test_stb(r, 4000)
+}
+
+fn main() {
+	let a = args()
+	let r = Rnd { s: u64(long(a[0]))*u64(2654435761)+u64(1) }
+	let end = time.now()+long(a[1])*1000
+	let top = sh_level()
+	let what = ["sha256", "SHA instructions", "jpeg", "png", "stb vectors", "stb_image_write", "resize", "inflate", "carry-less products"]
+	let here = filter(range(0, 9), i => sh_has(i)==1)
+	print($"{sh_arch()}, level {top}; memmem, sets3, base64, hex, utf8, stb, "+join(map(here, i => what[i]), ", "))
+	var n = 1
+	round(r, top)
+	while time.now()<end {
+		round(r, top)
+		n += 1
+	}
+	print($"same as the plain versions: {n} rounds")
+}

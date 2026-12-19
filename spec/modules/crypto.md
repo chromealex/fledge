@@ -1,6 +1,7 @@
 # crypto: hashes, passwords, tokens, signing, encryption
 
-`use crypto`. Everything comes from libsodium; nothing here is new cryptography. Calls that can fail return `T!`.
+`use crypto`. Passwords, signatures and encryption come from libsodium; SHA-256 and BLAKE2b are std/crypto.c
+(SHA-256 with the SHA instructions of the processor, if any), tested against libsodium. Calls that can fail return `T!`.
 Data and keys are `str`, which may hold any byte. Hashes come as lower-case hex.
 
 | Call | Result |
