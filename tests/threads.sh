@@ -7,6 +7,7 @@
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 here=$(cd "$(dirname "$0")" && pwd)
 tsan=0; [ "$2" = --tsan ] && tsan=1
+[ $tsan = 1 ] || echo "SKIP ThreadSanitizer: only with --tsan"
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0

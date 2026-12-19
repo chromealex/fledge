@@ -7,7 +7,7 @@ dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
 case "$(uname -s)" in
 MINGW* | MSYS* | CYGWIN*)
     # MinGW has no ASan or UBSan: the fuzzers run without them, and still check every answer and frame
-    echo "note: tests/fuzz.sh on Windows runs without ASan/UBSan (MinGW has neither)"
+    echo "SKIP ASan and UBSan of the fuzzers: MinGW has neither"
     gcc -g -O1 -w "$here/fuzz/http_server.c" -o "$dir/fuzz" -lws2_32 || { echo "FAIL cannot build the fuzzer"; exit 1; }
     gcc -g -O1 -w "$here/fuzz/websocket_frames.c" -o "$dir/wsfuzz" -lws2_32 || { echo "FAIL cannot build the websocket fuzzer"; exit 1; } ;;
 *)

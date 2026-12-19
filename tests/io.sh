@@ -79,6 +79,7 @@ for mode in run interpret build release; do
     check "read a directory" 101 "before" "$(rt FDG1014 'cannot read `.`: Is a directory' 24)" read .
     check "write a directory" 101 "" "$(rt FDG1014 'cannot write `.`: Is a directory' 26)" write .
     check "write no folder" 101 "" "$(rt FDG1014 'cannot write `no/x`: No such file or directory' 26)" write no/x
+    [ -e /dev/full ] && [ -z "$win" ] || { [ -n "$fulltold" ] || echo "SKIP full disk: no /dev/full here"; fulltold=1; }
     [ -e /dev/full ] && [ -z "$win" ] && check "full disk" 101 "" "$(rt FDG1014 'cannot write `/dev/full`: No space left on device' 26)" write /dev/full  # no /dev/full on macOS
     check "NUL in path" 101 "" "$(rt FDG1014 'cannot check `a\u0000`: the path contains a NUL byte' 28)" nul
     [ -z "$win" ] && check "bad UTF-8 in path" 101 "before" "$(rt FDG1014 'cannot read `�é`: No such file or directory' 24)" read $'\xffé'
