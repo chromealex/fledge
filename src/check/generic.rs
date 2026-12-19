@@ -338,7 +338,7 @@ impl<'a> Checker<'a> {
         let tys: Vec<Ty> = args.iter().map(|t| self.stored(t)).collect();
         if let Some(k) = handle_kind(n).filter(|_| !self.gstructs.contains_key(n)) {
             // task[T], chan[T], mutex[T]: spec/concurrency.md
-            if tys.len() != 1 || k == ATOMIC {
+            if tys.len() != 1 || matches!(k, ATOMIC | ATOMICS | GRAPH) {
                 self.err("FDG0016", sp, format!("`{n}` takes one type: {n}[int]"));
                 return Ty::Err;
             }
@@ -658,8 +658,8 @@ impl<'a> Checker<'a> {
             let si = self.sinst.iter().find(|x| x.idx == i).unwrap();
             let s = &g.structs[si.t].1;
             let tys: Vec<Ty> = self.structs[i].1.iter().map(|f| f.1.clone()).collect();
-            let at = Layout::new(&tys, 0);
-            p.structs.push(Struct { name: format!("{}__{i}", s.name), sp: s.sp, fields: s.fields.clone(), tys, at, value: false, vat: Layout::default(), by_value: s.by_value });
+            let at = if s.c { Layout::c(&tys) } else { Layout::new(&tys, 0) };
+            p.structs.push(Struct { name: format!("{}__{i}", s.name), sp: s.sp, fields: s.fields.clone(), tys, at, value: false, vat: Layout::default(), by_value: s.by_value, c: s.c });
         }
     }
 }

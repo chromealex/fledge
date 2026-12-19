@@ -39,6 +39,7 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("audio", "write", WRITE),
     ("audio", "play record", DEVICE),
     ("c", "*", FFI),
+    ("com", "*", FFI),
     ("config", "reader", READ),
     ("csv", "open", READ),
     ("fs", "list walk info exists is_dir", READ),
@@ -51,6 +52,7 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("llm", "ask chat stream run", LLM),
     ("log", "to_file", WRITE),
     ("mail", "send", NET),
+    ("objc", "*", FFI),
     ("postgres", "open", NET),
     ("process", "run pipe shell", PROCESS),
     ("process", "env set_env unset_env", ENV),
@@ -58,7 +60,8 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("sqlite", "open", READ | WRITE),
     ("websocket", "serve start connect", NET),
     ("websocket", "start_tls serve_tls", NET | READ),
-    ("window", "open", DEVICE),
+    ("vk", "*", FFI),
+    ("window", "open open_gpu", DEVICE),
     ("zip", "list read read_all", READ),
     ("zip", "extract", READ | WRITE),
     ("zip", "write", WRITE),
@@ -67,6 +70,23 @@ const TABLE: &[(&str, &str, u8)] = &[
 /// What function `name` of standard module `module` needs.
 pub fn needs(module: &str, name: &str) -> u8 {
     TABLE.iter().filter(|t| t.0 == module && (t.1 == "*" || t.1.split(' ').any(|n| n == name))).fold(0, |a, t| a | t.2)
+}
+
+/// Numbers of what an embedded program may not do, for tn_panic (FDG1027): what needs `process` but is no file,
+/// host or program that the runtime checks, and threads, which an embedded program never has.
+pub const NO_PROCESS: i64 = 0;
+pub const NO_THREADS: i64 = 1;
+/// Built-ins and C functions of the standard modules that an embedded program with the capabilities `have` may not
+/// call: the rest is refused by `check` below when it compiles, or checked in the runtime.
+pub fn embed_denies(b: B, have: u8) -> Option<i64> {
+    match b {
+        B::ReadInput | B::Args if have & PROCESS == 0 => Some(NO_PROCESS),
+        B::Conc => Some(NO_THREADS),
+        _ => None,
+    }
+}
+pub fn embed_denies_c(module: &str, sym: &str, have: u8) -> bool {
+    have & PROCESS == 0 && (matches!(module, "jobs" | "terminal") || matches!(sym, "fdg_time_sleep" | "fdg_audio_sleep"))
 }
 
 /// The shortest name that gives all of `bits`, for messages and fixes.
@@ -168,6 +188,8 @@ pub struct Policy {
     pub cli: Option<Vec<Item>>,
     /// an embedded program: only what the host grants counts, also when there is none
     pub host: Option<Vec<Item>>,
+    /// an embedded program: where the declarations that the host added begin (embed.rs); its C functions are its own
+    pub host_at: Option<usize>,
 }
 impl Policy {
     /// Whether anything is restricted at all.
@@ -242,6 +264,9 @@ pub fn check(files: &Files, p: &Prog, pol: &Policy) -> Vec<Diag> {
             continue;
         }
         if f.ext.is_some() {
+            if pol.host_at.is_some_and(|at| f.sp.s >= at) {
+                continue;
+            }
             uses.push((FFI, format!("`extern fn {}`", f.name), f.sp));
             continue;
         }

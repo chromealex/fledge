@@ -42,6 +42,9 @@ pub struct File {
     /// `allow` lines at its top: the list after `allow`, and where that list is
     allow: Vec<(String, Span)>,
 }
+/// The function that `objc.sel("literal")` calls: a name no program can write.
+pub const SEL_LITERAL: &str = "objc sel literal";
+
 pub struct Files {
     pub all: Vec<File>,
     pub src: String,
@@ -60,6 +63,9 @@ pub struct Files {
     /// which contracts are checked (spec/contracts.md): 0 none (`--no-contracts`), 1 only `requires` (release
     /// builds), 2 all
     pub contracts: u8,
+    /// Only the GPU backends follow (`fledge shader`): the functions of the shader prelude are declared without
+    /// bodies, which only the CPU runs, and are not checked.
+    pub gpu: bool,
 }
 
 /// The package a path belongs to: `@geom/shapes` is in `geom`.
@@ -269,7 +275,7 @@ impl Files {
         };
         let pkgs = crate::pkg::Packages::find(Path::new(main).parent().unwrap_or(Path::new("")));
         let (folder, path) = home(main, &text, pkgs.as_ref());
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2 };
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2, gpu: false };
         let path = path.map(|p| f.key(&p, false, None));
         let head = f.head(&text, false, None);
         if let Some(p) = &path {
@@ -620,8 +626,53 @@ impl Files {
         (prog, errs, ok)
     }
 
-    /// Parse and check everything.
+    /// Parse and check everything, and prepare the program for the CPU backends.
     pub fn front(&mut self) -> Result<Prog, Vec<Diag>> {
+        let prog = self.check_all()?;
+        self.prepare(prog)
+    }
+    /// Parse and check everything: what `fledge check` and the shader backends need, without the passes of the
+    /// CPU backends.
+    pub fn checked(&mut self) -> Result<Prog, Vec<Diag>> {
+        let mut prog = self.check_all()?;
+        // the errors of `@export` and `@c` (src/export.rs) depend on which structs are values
+        if !self.gpu && prog.attrs.iter().any(|a| a.name == "export" || a.name == "c") {
+            return self.prepare(prog);
+        }
+        self.other_mains(&mut prog);
+        Ok(prog)
+    }
+    /// The passes for the CPU backends.
+    fn prepare(&self, mut prog: Prog) -> Result<Prog, Vec<Diag>> {
+        let mut t = std::time::Instant::now();
+        crate::lift::lift(&mut prog);
+        crate::values::copies(&mut prog);
+        phase("lift", &mut t);
+        // values first: the copies of parallel code are made for the layouts of compiled code; then again for the
+        // functions that lowering made (the same answers)
+        crate::values::decide(&mut prog);
+        crate::conc::lower(&mut prog);
+        crate::values::decide(&mut prog);
+        phase("values and threads", &mut t);
+        self.selector_refs(&mut prog);
+        // `@export fn` needs the value structs: arrays of them are C arrays
+        let errs = crate::export::check(&prog);
+        if !errs.is_empty() {
+            return Err(errs);
+        }
+        self.other_mains(&mut prog);
+        Ok(prog)
+    }
+    /// `main` of a file other than the main file is an ordinary function. After conc::lower, which makes every
+    /// `main` wait for its tasks.
+    fn other_mains(&self, prog: &mut Prog) {
+        for f in &mut prog.funcs {
+            if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
+                f.name = "other main".into();
+            }
+        }
+    }
+    fn check_all(&mut self) -> Result<Prog, Vec<Diag>> {
         let (p, errs, needs) = self.join(None);
         let (mut prog, mut errs, mut needs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs, needs) };
         // `json.read(T, text)` has the type T! only once the made file names it, so errors may come from that;
@@ -654,22 +705,28 @@ impl Files {
                 s.name = format!("{i}_{}", s.name);
             }
         }
-        let mut t = std::time::Instant::now();
-        crate::lift::lift(&mut prog);
-        crate::values::copies(&mut prog);
-        phase("lift", &mut t);
-        // values first: the copies of parallel code are made for the layouts of compiled code; then again for the
-        // functions that lowering made (the same answers)
-        crate::values::decide(&mut prog);
-        crate::conc::lower(&mut prog);
-        crate::values::decide(&mut prog);
-        phase("values and threads", &mut t);
-        for f in &mut prog.funcs {
-            if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
-                f.name = "other main".into();
-            }
-        }
         Ok(prog)
+    }
+    /// `objc.sel("name")` with a literal calls `objc._sel_lit`, whose C side keeps the selector by the address of
+    /// the literal, as clang's selector references do: literals are made once and never freed in every backend.
+    fn selector_refs(&self, p: &mut Prog) {
+        let find = |p: &Prog, n: &str| {
+            p.funcs.iter().position(|f| f.name == n && {
+                let x = &self.all[self.at(f.sp.s)];
+                x.std && x.path == "objc"
+            })
+        };
+        let (Some(sel), Some(lit)) = (find(p, "sel"), find(p, "_sel_lit")) else { return };
+        p.funcs[lit].name = SEL_LITERAL.into(); // the backends keep the selector of each name (clif.rs, cgen.rs)
+        for f in &mut p.funcs {
+            crate::conc::each_expr_mut(&mut f.body, &mut |e| {
+                if let EK::Call(_, _, a, c) = &mut e.k {
+                    if matches!(c, Callee::User(i) if *i == sel) && a.len() == 1 && matches!(a[0].k, EK::Str(_)) {
+                        *c = Callee::User(lit);
+                    }
+                }
+            });
+        }
     }
     /// What the program needs from C: the libraries and C files of its `link` lines, and its standard modules.
     fn native(&self, p: &mut Prog) -> Vec<Diag> {
@@ -689,6 +746,22 @@ impl Files {
                         }
                     }
                     _ => errs.push(Diag::new("FDG0009", *sp, format!("there is no C file {}; paths start in the folder of this file", full.display()))),
+                }
+            } else if let Some(stem) = name.strip_suffix(".js") {
+                // JavaScript for the browser target: its exported functions are what `extern fn` imports
+                let text = if f.std {
+                    crate::stdlib::STD_JS.iter().find(|m| m.0 == stem).map(|m| (format!("fledge-{stem}.mjs"), m.1.to_string()))
+                } else {
+                    let dir = Path::new(&f.shown).parent().unwrap_or(Path::new(""));
+                    std::fs::read_to_string(dir.join(name)).ok().map(|t| (name.rsplit('/').next().unwrap_or(name).to_string(), t))
+                };
+                match text {
+                    Some((n, t)) if !p.native.js.iter().any(|x| x.0 == n) => {
+                        p.native.js_syms.extend(js_exports(&t));
+                        p.native.js.push((n, t));
+                    }
+                    Some(_) => {}
+                    None => errs.push(Diag::new("FDG0009", *sp, format!("there is no JavaScript file {name}; paths start in the folder of this file"))),
                 }
             } else if name.is_empty() || name.starts_with('-') || !name.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-.+".contains(&c)) {
                 errs.push(Diag::new("FDG0009", *sp, format!("`{name}` is no library name; write the name without `lib` and ending, as for -l: link \"z\" for libz")));
@@ -780,7 +853,7 @@ impl Files {
         if crate::shader::wanted(&prog) {
             let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);
             let label = |f: usize| last(&self.all[f].path).to_string();
-            errs.extend(crate::shader::lower::lower(&mut prog, &|s| self.at(s), &uses, &label));
+            errs.extend(crate::shader::lower::lower(&mut prog, &|s| self.at(s), &uses, &label, !self.gpu));
         }
         // interfaces and operators become enums, functions and generic functions: src/iface.rs
         if !prog.ifaces.is_empty() || !prog.impls.is_empty() || prog.funcs.iter().any(|f| is_op_name(&f.name)) {
@@ -952,6 +1025,23 @@ fn join_names(mut t: Vec<Tok>, uses: &[Use], errs: &mut Vec<Diag>) -> Vec<Tok> {
             colons(&t[k]); // shapes::Shape::Circle
             out.push(Tok { t: T::P("."), ..t[k].clone() });
             k += 1;
+        }
+    }
+    out
+}
+
+/// Names a JavaScript module exports: `export function f`, `export async function f`, `export const f`.
+pub fn js_exports(text: &str) -> Vec<String> {
+    let mut out = vec![];
+    for l in text.lines() {
+        let Some(rest) = l.trim_start().strip_prefix("export ") else { continue };
+        let rest = rest.trim_start();
+        let rest = ["async function ", "function ", "const ", "let "].iter().find_map(|k| rest.strip_prefix(k));
+        if let Some(r) = rest {
+            let n: String = r.trim_start().trim_start_matches('*').trim_start().chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '$').collect();
+            if !n.is_empty() && !out.contains(&n) {
+                out.push(n);
+            }
         }
     }
     out

@@ -285,8 +285,8 @@ impl Parser {
     fn item(&mut self, p: &mut Prog) -> R<()> {
         self.attrs.clear();
         self.attributes()?;
-        if !self.attrs.is_empty() && !self.at("fn") {
-            return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn` after the attribute, found {}", show(&self.cur().t))));
+        if !self.attrs.is_empty() && !self.at("fn") && !self.at("struct") {
+            return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn` or `struct` after the attribute, found {}", show(&self.cur().t))));
         }
         if self.at_item_word("link") {
             let at = self.bump().sp;
@@ -354,6 +354,8 @@ impl Parser {
                 self.bump();
             }
             let (name, sp) = self.ident("a struct name")?;
+            let c = self.attrs.iter().any(|a| a.name == "c");
+            self.attach(sp);
             let mut tps = self.type_params()?;
             self.where_clause(&mut tps);
             self.canonical(&tps);
@@ -390,7 +392,7 @@ impl Parser {
             }
             self.expect("}", "after the fields")?;
             self.semicolons("");
-            let st = Struct { name, sp, fields, tys: vec![], at: Layout::default(), value: false, vat: Layout::default(), by_value };
+            let st = Struct { name, sp, fields, tys: vec![], at: Layout::default(), value: false, vat: Layout::default(), by_value, c };
             match tps {
                 Some((tps, ..)) => p.gstructs.push((tps, st)),
                 None => p.structs.push(st),

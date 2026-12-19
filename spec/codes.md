@@ -353,8 +353,7 @@ fledge fix: no
 
 ## FDG0016 generic type argument
 
-A type argument lacks the constraint the generic code needs, or cannot be inferred. Add the constraint, or give the type: `f[int](x)`.
-Also for interfaces (EXPERIMENTAL, `fledge spec interfaces`): a type used as an interface it does not implement, or an `impl` that lacks a function of the interface or has one of another signature.
+A type argument lacks the constraint the generic code needs, or cannot be inferred (give it: `f[int](x)`), or an interface has no fitting `impl`.
 
 ```wrong
 fn big[T](a: T, b: T) -> bool {
@@ -410,6 +409,24 @@ fn main() {
 ```
 
 fledge fix: yes
+
+## FDG0019 cannot cross to C
+
+An `@export fn` whose types C cannot take or give (maps, nested arrays, generics), a C name used twice or one of the runtime, or a `@c struct` with a field C cannot lay out. See `fledge spec export`.
+
+```wrong
+@export fn count(m: {str: int}) -> int {
+	return len(m)
+}
+```
+
+```right
+@export fn count(keys: [str]) -> int {
+	return len(keys)
+}
+```
+
+fledge fix: no
 
 ## FDG0020 global read before it is set
 
@@ -947,6 +964,102 @@ fn main() {
 
 fledge fix: no
 
+## FDG1023 memory limit
+
+An embedded call holds more memory than `fledge_set_memory` allows (spec/embedding.md). All it made is freed. Keep less, or the host raises the limit.
+
+```wrong
+fn main() {
+	var xs: [int] = []
+	while true {
+		push(xs, 1)
+	}
+}
+```
+
+```right
+fn main() {
+	var xs: [int] = []
+	for i in 0..1000 {
+		push(xs, i)
+	}
+}
+```
+
+fledge fix: no
+
+## FDG1024 step limit
+
+An embedded call takes more steps (calls and loop rounds) than `fledge_set_steps` allows. It stops at the same place in every run. Do less per call, or the host raises the limit.
+
+```wrong
+fn main() {
+	var i = 0
+	while true {
+		i += 1
+	}
+}
+```
+
+```right
+fn main() {
+	var i = 0
+	while i<1000 {
+		i += 1
+	}
+}
+```
+
+fledge fix: no
+
+## FDG1025 time limit
+
+An embedded call runs longer than `fledge_set_time` allows. Do less per call, or the host raises the limit.
+
+```wrong
+fn main() {
+	var i = 0
+	while true {
+		i += 1
+	}
+}
+```
+
+```right
+fn main() {
+	var i = 0
+	while i<1000 {
+		i += 1
+	}
+}
+```
+
+fledge fix: no
+
+## FDG1026 stopped by the host
+
+The host called `fledge_interrupt` while an embedded call ran (spec/embedding.md). Nothing to fix in the program, unless it ran too long.
+
+```wrong
+fn main() {
+	var i = 0
+	while true {
+		i += 1
+	}
+}
+```
+
+```right
+fn main() {
+	var i = 0
+	while i<1000 {
+		i += 1
+	}
+}
+```
+
+fledge fix: no
+
 ## FDG1027 outside what is allowed
 
 At run time a path, host, port or variable was outside what the `allow` lines (or `--allow`) name. Allow it, or stay inside.
@@ -986,6 +1099,114 @@ fn f(n: int) -> int requires n>0 {
 }
 fn main() {
 	print(f(1))
+}
+```
+
+fledge fix: no
+
+## FDG1029 a frozen value was changed
+
+A value made by `freeze` is read-only; a store into it stops the program. Change a copy.
+
+```wrong
+fn main() {
+	let xs = freeze([1, 2, 3])
+	xs[0] = 5
+	print(xs[0])
+}
+```
+
+```right
+fn main() {
+	let xs = freeze([1, 2, 3])
+	let c = copy(xs)
+	c[0] = 5
+	print(c[0])
+}
+```
+
+fledge fix: no
+
+## FDG1030 a job graph used wrongly
+
+`job(g, f, after)` names a job not added before it, or the graph is running.
+
+```wrong
+fn hi() {
+	print("hi")
+}
+fn main() {
+	let g = graph()
+	job(g, hi, [3])
+	run(g)
+}
+```
+
+```right
+fn hi() {
+	print("hi")
+}
+fn main() {
+	let g = graph()
+	let a = job(g, hi)
+	job(g, hi, [a])
+	run(g)
+}
+```
+
+fledge fix: no
+
+## FDG1031 expired library result
+
+A value a library gave expires two calls later. Copy or `X_keep()` it.
+
+```wrong
+@export fn id(s: str) -> str {
+	return s
+}
+// host.c
+fl_str s = id(fl_cstr("a"));
+id(s);
+id(s);
+```
+
+```right
+@export fn id(s: str) -> str {
+	return s
+}
+// host.c
+fl_str s = id(fl_cstr("a"));
+main_keep();
+id(s);
+id(s);
+```
+
+fledge fix: no
+
+## FDG1032 DLL function missing
+
+A function of `fledge bind` is not in its DLL. Check `com.has(dll, name)`.
+
+```wrong
+use dwm
+fn main() {
+	dwm.Flush()
+}
+// file: dwm.fdg
+fn Flush() {
+}
+```
+
+```right
+use com
+use dwm
+fn main() {
+	if com.has("dwmapi.dll", "Flush") {
+		dwm.Flush()
+	}
+}
+// file: dwm.fdg
+fn Flush() {
 }
 ```
 
@@ -1061,17 +1282,16 @@ fledge fix: yes
 
 ## FDG2004 change to a lost copy
 
-A `var` copy of a value struct is changed and nothing reads it afterwards, so the original is unchanged. Change the original in place.
+A copy of a value struct is changed and not read afterwards; the original stays. Change the original.
 
 ```wrong
 value struct P {
 	x: int
 }
 fn main() {
-	let ps = [P { x: 1 }]
-	var p = ps[0]
+	let a = [P { x: 1 }]
+	var p = a[0]
 	p.x = 2
-	print(ps[0].x)
 }
 ```
 
@@ -1080,9 +1300,8 @@ value struct P {
 	x: int
 }
 fn main() {
-	let ps = [P { x: 1 }]
-	ps[0].x = 2
-	print(ps[0].x)
+	let a = [P { x: 1 }]
+	a[0].x = 2
 }
 ```
 
@@ -1090,7 +1309,7 @@ fledge fix: no
 
 ## FDG2005 int sum passes 32 bits
 
-A loop with literal bounds adds to an `int` (32 bits) past 2147483647, which stops the program with FDG1017. Make the variable `long`.
+A loop adds past 2147483647 (FDG1017). Use `long`.
 
 ```wrong
 fn main() {

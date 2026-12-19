@@ -1,0 +1,12 @@
+compute plan 1 1 1
+buf n u32 200
+buf d u32 zeros 3
+buf draws i32 zeros 5
+buf plain u32 zeros 4
+buf out u32 zeros 256
+then work d
+compare n
+compare d
+compare draws
+compare plain
+compare out

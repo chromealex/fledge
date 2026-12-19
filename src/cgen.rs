@@ -66,6 +66,8 @@ pub struct Units {
     /// The first `head` bytes of every unit of the program (not the unit of standard module C) are the same and
     /// depend only on the runtime and the modules used: clang can read them once, as a precompiled header.
     pub head: usize,
+    /// for `--lib`: the C header
+    pub header: String,
 }
 
 /// The start of every unit, and the pieces of C that define the types and C names of the program. A unit of a
@@ -132,12 +134,14 @@ const DEF: char = '\u{1}';
 
 /// `std`: C code of the standard modules the program uses; it goes to a unit of its own.
 pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
-    emit_with(p, runtime, std, one, None, false)
+    emit_with(p, runtime, std, one, None, false, None)
 }
 
 /// The same, for a debug build when `dbg` is given.
 /// With `trace`, runtime errors list the calls that led to them.
-pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Option<&'a crate::debuginfo::Debug>, trace: bool) -> Units {
+/// `lib`: a library for C hosts (src/export.rs): no `main`, and a unit with the exported functions.
+#[allow(clippy::too_many_arguments)]
+pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Option<&'a crate::debuginfo::Debug>, trace: bool, lib: Option<(&crate::export::Lib, &str)>) -> Units {
     let (facts, names, starts) = (Facts::new(p), names(p), starts(p));
     // one for each thread: functions and units are made on all cores for a large program
     let new_c = || C {
@@ -191,7 +195,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     .flatten()
     .collect();
     let groups = if one { vec![fs.clone()] } else { group(p, &fs, &sizes) };
-    let main = p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap();
+    let main = if lib.is_some() { usize::MAX } else { p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap() };
     let by_name: std::collections::HashMap<String, usize> = fs.iter().map(|i| (c.names[*i].clone(), *i)).collect();
     let mut home = vec![usize::MAX; p.funcs.len()];
     for (u, g) in groups.iter().enumerate() {
@@ -240,6 +244,21 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
                 c.o.push_str(crate::debuginfo::NOWHERE);
             }
             let _ = writeln!(c.o, "int main(int argc, char **argv) {{ tn_init(); {files}tn_set_args(argc, argv); {}(); tn_flush(); return 0; }}", c.names[main]);
+            // functions for JavaScript (spec/interop.md), only in builds for the browser
+            let exp: Vec<String> = p.attrs.iter().filter(|a| a.name == "export").filter_map(|a| {
+                let i = p.funcs.iter().position(|f| f.sp == a.on && f.ext.is_none())?;
+                let f = &p.funcs[i];
+                let name = a.args.first().cloned().unwrap_or_else(|| f.name.clone());
+                let ps: Vec<String> = (0..f.nparams).map(|k| format!("{} a{k}", c.ty(&f.locals[k]))).collect();
+                let args: Vec<String> = (0..f.nparams).map(|k| format!("a{k}")).collect();
+                let ret = if f.ret_ty == Ty::Void { "void".to_string() } else { c.ty(&f.ret_ty) };
+                let call = format!("{}({})", c.names[i], args.join(", "));
+                let body = if f.ret_ty == Ty::Void { format!("{call};") } else { format!("return {call};") };
+                Some(format!("__attribute__((export_name(\"{name}\"))) {ret} fledge_export_{name}({}) {{ {body} }}", if ps.is_empty() { "void".into() } else { ps.join(", ") }))
+            }).collect();
+            if !exp.is_empty() {
+                let _ = writeln!(c.o, "#ifdef TN_JS\n{}\n#endif", exp.join("\n"));
+            }
         }
         c.less.sort();
         c.less.dedup();
@@ -251,7 +270,23 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         }
         (w + &c.top + &c.o, mine)
     });
-    let (texts, copies): (Vec<String>, Vec<HashSet<usize>>) = made.into_iter().unzip();
+    let (mut texts, mut copies): (Vec<String>, Vec<HashSet<usize>>) = made.into_iter().unzip();
+    let mut header = String::new();
+    if let Some((lib, stem)) = lib {
+        // the exported functions: a unit of their own, which uses the functions of the others
+        let ity = |t: &Ty| c.ty(t);
+        let (h, x) = crate::export::emit(p, &c.names, &ity, lib, stem);
+        header = h;
+        if one {
+            if !p.files.is_empty() {
+                let _ = writeln!(texts[0], "const char tn_prog_files[] = {{ {}0 }};", c_str(&p.files));
+            }
+            texts[0].push_str(&x);
+        } else {
+            texts.push(x);
+            copies.push(HashSet::new());
+        }
+    }
     // which units use each function
     let used: Vec<Vec<usize>> = crate::modules::parallel(texts.iter().collect(), many, |t| idents(t).filter_map(|x| by_name.get(x).copied()).collect());
     let mut shared = vec![false; p.funcs.len()];
@@ -284,7 +319,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     if !std.is_empty() && !one {
         units.push(format!("#define TN_UNIT\n#define FDG_HOME\n{runtime}\n{std}"));
     }
-    Units { units, head: shared_head }
+    Units { units, head: shared_head, header }
 }
 
 /// Names of the functions in C: their own names where possible, so that a unit stays the same when
@@ -391,12 +426,33 @@ fn c_ty(t: &Ty) -> &'static str {
         _ => "void *",
     }
 }
+/// The C name of the function of an `extern fn`: one per C function and types, since several `extern fn` may give
+/// the same C function other types (objc_msgSend of Objective-C, see spec/modules/objc.md).
+fn c_ident(x: &Ext) -> String {
+    let mut n = format!("x_{}", x.sym);
+    if !(x.sym.starts_with("objc_msgSend") || x.sym == "fdg_objc_block") {
+        return n; // one signature (check.rs)
+    }
+    for t in x.params.iter().chain([&x.ret]) {
+        n.push('_');
+        n.push_str(match c_ty(t) {
+            "const char *" => "s",
+            "void *" => "p",
+            "_Bool" => "b",
+            c => c.trim_end_matches("_t"),
+        });
+    }
+    n
+}
 /// The body of the Fledge function of an `extern fn`: parameters v0, v1, ...
-fn c_call(x: &Ext, line: usize) -> String {
+/// `js`: a function of JavaScript, which takes texts and arrays as address and length, and makes the text it gives.
+fn c_call(x: &Ext, line: usize, js: bool) -> String {
     let mut o = String::new();
     let mut a = vec![];
     for (k, t) in x.params.iter().enumerate() {
         a.push(match t {
+            Ty::Str if js => format!("(const char *)v{k}->d, (int32_t)v{k}->len"),
+            Ty::Arr(_) if js => format!("v{k}->p, (int32_t)v{k}->len"),
             Ty::Str if crate::inline::in_place(x, k) => format!("(const char *)v{k}->d"),
             Ty::Str => {
                 // a large text goes to buffer k (see tn_cstr_at)
@@ -412,9 +468,10 @@ fn c_call(x: &Ext, line: usize) -> String {
             _ => format!("v{k}"),
         });
     }
-    let call = format!("x_{}({})", x.sym, a.join(", "));
+    let call = format!("{}({})", c_ident(x), a.join(", "));
     o += &match x.ret {
         Ty::Void => format!("{call};"),
+        Ty::Str if js => format!("return (tn_str *){call};"),
         Ty::Str => format!("return tn_from_cstr({call});"),
         Ty::Bool => format!("return {call} != 0;"),
         _ => format!("return {call};"),
@@ -423,7 +480,7 @@ fn c_call(x: &Ext, line: usize) -> String {
 }
 
 /// The bytes of a string as C integers, each with a comma.
-fn c_str(s: &str) -> String {
+pub fn c_str(s: &str) -> String {
     let mut b = String::new();
     for c in s.bytes() {
         let _ = write!(b, "{},", c as i8);
@@ -496,6 +553,13 @@ impl<'a> C<'a> {
                         let _ = write!(o, "{t} v{k}_{j}; ");
                     }
                     let _ = writeln!(o, "}} E{i};");
+                    // the runtime and own::shape copy by the compiler's layout: size and places must be those of C
+                    let _ = writeln!(o, "_Static_assert(sizeof(E{i}) == {}, \"layout\");", e.vat.size);
+                    for (k, v) in e.variants.iter().enumerate() {
+                        for (j, at) in v.vat.off.iter().enumerate() {
+                            let _ = writeln!(o, "_Static_assert(__builtin_offsetof(E{i}, v{k}_{j}) == {at}, \"layout\");");
+                        }
+                    }
                     let _ = writeln!(o, "static inline E{i} *B_E{i}(E{i} v) {{ E{i} *p = tn_alloc(sizeof(E{i})); *p = v; return p; }}");
                     let _ = writeln!(o, "static inline E{i} *BI_E{i}(E{i} v, tn_side *s) {{ E{i} *p = tn_alloc_in(s, sizeof(E{i})); *p = v; return p; }}");
                     h.add(vec![format!("E{i}"), format!("B_E{i}"), format!("BI_E{i}")], o);
@@ -512,8 +576,12 @@ impl<'a> C<'a> {
             o.push_str(if s.tys.is_empty() { "int64_t pad; };\n" } else { "};\n" });
             // own::shape frees structs by these sizes
             let _ = writeln!(o, "_Static_assert((sizeof(struct S_{}) + 7) / 8 == {}, \"layout\");", s.name, (s.vat.size.max(8) + 7) / 8);
+            for i in &s.vat.order {
+                let _ = writeln!(o, "_Static_assert(__builtin_offsetof(struct S_{}, {}) == {}, \"layout\");", s.name, self.fld(si, *i), s.vat.off[*i]);
+            }
             let mut names = vec![format!("S_{}", s.name)];
             if s.value {
+                let _ = writeln!(o, "_Static_assert(sizeof(struct S_{}) == {}, \"layout\");", s.name, s.vat.size);
                 let _ = writeln!(o, "static inline S_{0} *B_S_{0}(S_{0} v) {{ S_{0} *p = tn_alloc(sizeof(S_{0})); *p = v; return p; }}", s.name);
                 let _ = writeln!(o, "static inline S_{0} *BI_S_{0}(S_{0} v, tn_side *s) {{ S_{0} *p = tn_alloc_in(s, sizeof(S_{0})); *p = v; return p; }}", s.name);
                 names.extend([format!("B_S_{}", s.name), format!("BI_S_{}", s.name)]);
@@ -536,6 +604,9 @@ impl<'a> C<'a> {
                 }
                 let _ = writeln!(o, "}} V{i}_{k};");
                 let _ = writeln!(o, "_Static_assert((sizeof(V{i}_{k}) + 7) / 8 == {}, \"layout\");", (v.vat.size + 7) / 8);
+                for j in &v.vat.order {
+                    let _ = writeln!(o, "_Static_assert(__builtin_offsetof(V{i}_{k}, f{j}) == {}, \"layout\");", v.vat.off[*j]);
+                }
                 h.add(vec![format!("V{i}_{k}")], o);
             }
         }
@@ -552,13 +623,25 @@ impl<'a> C<'a> {
             // the C code of standard modules that is in the unit, which the C compiler can inline, and
             // libm's functions, which clang knows by their names: see inline.rs
             let pasted = x.sym.starts_with("fdg_") && crate::inline::defines(runtime, &x.sym) || crate::inline::libm(x);
-            if pasted && syms.insert(&x.sym) {
-                h.add(vec![format!("x_{}", x.sym)], format!("#define x_{} {}\n", x.sym, x.sym));
-            } else if syms.insert(&x.sym) {
+            let id = c_ident(x);
+            if pasted && syms.insert(id.clone()) {
+                h.add(vec![id.clone()], format!("#define {id} {}\n", x.sym));
+            } else if p.native.js_syms.contains(&x.sym) && syms.insert(id.clone()) {
+                // a function of JavaScript (spec/interop.md): a wasm import that the glue gives; texts and arrays go as
+                // address and length, a str result is a Fledge text the glue made
+                let ps: Vec<&str> = x.params.iter().flat_map(|t| match t {
+                    Ty::Str => vec!["const char *", "int32_t"],
+                    Ty::Arr(_) => vec!["void *", "int32_t"],
+                    t => vec![c_ty(t)],
+                }).collect();
+                let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
+                let r = if x.ret == Ty::Str { "void *" } else { c_ty(&x.ret) };
+                h.add(vec![format!("x_{}", x.sym)], format!("__attribute__((import_module(\"js\"), import_name(\"{}\"))) extern {r} x_{}({ps});\n", x.sym, x.sym));
+            } else if syms.insert(id.clone()) {
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
                 let pure = if crate::inline::pure(x) { " __attribute__((const))" } else { "" };
-                h.add(vec![format!("x_{}", x.sym)], format!("extern {} x_{}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\"){pure};\n", c_ty(&x.ret), x.sym, x.sym));
+                h.add(vec![id.clone()], format!("extern {} {id}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\"){pure};\n", c_ty(&x.ret), x.sym));
             }
         }
         h
@@ -613,7 +696,8 @@ impl<'a> C<'a> {
         }
         if let Some(x) = &f.ext {
             let s = self.sig(i, f);
-            let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{ {} }}", c_call(x, self.ln(f.sp.line)));
+            let js = self.p.native.js_syms.contains(&x.sym);
+            let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{ {} }}", c_call(x, self.ln(f.sp.line), js));
             return;
         }
         for k in (0..=unroll(i, f)).rev() {
@@ -1767,6 +1851,15 @@ impl<'a> C<'a> {
                 self.line(format!("{t} {o};"));
                 self.matching(m, &o);
                 o
+            }
+            EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name == crate::modules::SEL_LITERAL && matches!(args[0].k, EK::Str(_)) => {
+                // a selector reference of this call: filled by the first call (a race only stores the same value twice)
+                self.n += 1;
+                let n = self.n;
+                let a = self.expr(&args[0]);
+                self.line(format!("static void *sel{n};"));
+                self.line(format!("if (!sel{n}) sel{n} = {}({a});", self.names[*f]));
+                format!("sel{n}")
             }
             EK::Call(_, _, args, Callee::User(f)) => {
                 if let Some(v) = self.in_place(*f, args) {

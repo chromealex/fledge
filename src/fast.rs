@@ -344,8 +344,12 @@ impl Look<'_> {
                 i.makes = true;
                 i.pure = false;
             }
-            op::WAIT | op::RECV | op::RECV_ARR | op::LOCK | op::NEW_SLOT => i.makes = true,
-            op::ATOMIC_ADD | op::ATOMIC_GET | op::ATOMIC_SET | op::ATOMIC_CAS | op::DEEP => i.fails = false,
+            op::WAIT | op::RECV | op::RECV_ARR | op::LOCK | op::NEW_SLOT | op::FREEZE | op::RING_POP => i.makes = true,
+            op::ATOMIC_ADD | op::ATOMIC_GET | op::ATOMIC_SET | op::ATOMIC_CAS | op::DEEP | op::LEN => i.fails = false,
+            // a job keeps its function and what it holds; running the graph runs functions that are not known here
+            op::JOB | op::RUN => i = Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true },
+            // ring_read writes the items of its array
+            op::RING_READ => i.resizes = false,
             _ => {}
         }
         i
@@ -432,7 +436,10 @@ impl Facts {
                 Some(x) => {
                     let texts = x.ret == Ty::Str || (0..x.params.len()).any(|k| x.params[k] == Ty::Str && !crate::inline::in_place(x, k));
                     let fails = texts || x.params.iter().any(|t| t.small() && *t != Ty::F32);
-                    Info { pure: false, fails, cost: None, makes: texts, keeps: false, resizes: false }
+                    // a function value given to C or JavaScript may be called after the call returns (an event handler):
+                    // it and what it holds must stay, so callers keep what they made
+                    let keeps = x.params.iter().any(|t| matches!(t, Ty::Fn(..)));
+                    Info { pure: false, fails, cost: None, makes: texts, keeps, resizes: false }
                 }
                 None => l.block(&f.body),
             });

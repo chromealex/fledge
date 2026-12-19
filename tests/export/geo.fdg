@@ -1,0 +1,284 @@
+// A library for C and C++ hosts: tests/export.sh builds it with --lib static and --lib shared and runs
+// host.c and host.cpp against it. Every kind of value that crosses the C ABI is here (spec/export.md).
+
+struct Vec3 {
+	x: f32
+	y: f32
+	z: f32
+}
+
+// changed below (c.mass = ...), so not a value struct: C still gets it by value
+struct Body {
+	pos: Vec3
+	mass: f64
+	id: int
+	alive: bool
+	shape: Shape
+}
+
+enum Shape { Ball, Box, Capsule }
+
+enum Problem { TooBig, Negative }
+
+@export fn add(a: int, b: int) -> int {
+	return a+b
+}
+
+// names that the wrapper in C could use itself
+@export fn mul_long(r: long, x: long) -> long {
+	return r*x
+}
+
+@export fn mix(a: u64, b: f64, c: f32, d: bool) -> f64 {
+	var r = f64(a)+b+f64(c)
+	if d {
+		r = -r
+	}
+	return r
+}
+
+@export(negate) fn not_(b: bool) -> bool {
+	return !b
+}
+
+@export fn sides(s: Shape) -> int {
+	return match s {
+		Ball => 0
+		Box => 6
+		Capsule => 3
+	}
+}
+
+@export fn next_shape(s: Shape) -> Shape {
+	return match s {
+		Ball => Box
+		Box => Capsule
+		Capsule => Ball
+	}
+}
+
+@export fn vadd(a: Vec3, b: Vec3) -> Vec3 {
+	return Vec3 { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+}
+
+// items in C memory: changed in place
+@export fn scale_all(ps: [Vec3], k: f32) {
+	for i in 0..len(ps) {
+		let p = ps[i]
+		ps[i] = Vec3 { x: p.x*k, y: p.y*k, z: p.z*k }
+	}
+}
+
+@export fn sum_f64(xs: [f64]) -> f64 {
+	return sum(xs)
+}
+
+@export fn fill(xs: [int], v: int) {
+	for i in 0..len(xs) {
+		xs[i] = v+i
+	}
+}
+
+// a push copies the items into Fledge memory first; C's buffer keeps its length
+@export fn grown(xs: [int], extra: int) -> [int] {
+	xs[0] = -1
+	for i in 0..extra {
+		push(xs, i)
+	}
+	xs[1] = -2
+	return xs
+}
+
+@export fn bytes_sum(b: [u8]) -> long {
+	var s: long = 0
+	for x in b {
+		s += x
+	}
+	return s
+}
+
+@export fn count_true(b: [bool]) -> int {
+	return count(b, x => x)
+}
+
+@export fn shapes_sides(s: [Shape]) -> int {
+	return int(sum(map(s, x => sides(x))))
+}
+
+@export fn greet(name: str) -> str {
+	return "hello, "+name+"!"
+}
+
+@export fn words(s: str) -> [str] {
+	return split(s, " ")
+}
+
+@export fn join_all(parts: [str], sep: str) -> str {
+	return join(parts, sep)
+}
+
+@export fn evens(n: int) -> [int] {
+	let r: [int] = []
+	for i in 0..n {
+		push(r, i*2)
+	}
+	return r
+}
+
+@export fn find_word(ws: [str], w: str) -> int? {
+	for i in 0..len(ws) {
+		if ws[i]==w {
+			return i
+		}
+	}
+	return none
+}
+
+@export fn half_or(n: int?, d: int) -> int {
+	if let v = n {
+		return v/2
+	}
+	return d
+}
+
+@export fn name_or(s: str?) -> str {
+	return s??"nobody"
+}
+
+@export fn parse_pos(s: str) -> int! {
+	if !is_int(s) {
+		fail("not a number: "+s)
+	}
+	let n = int(s)
+	if n<0 {
+		fail("negative: "+s)
+	}
+	return n
+}
+
+@export fn checked(n: int) -> int!Problem {
+	if n<0 {
+		fail(Negative)
+	}
+	if n>1000 {
+		fail(TooBig)
+	}
+	return n*2
+}
+
+@export fn must_even(n: int) -> ! {
+	if n%2!=0 {
+		fail("odd")
+	}
+}
+
+@export fn first_neg(xs: [f64]) -> Vec3? {
+	for x in xs {
+		if x<0.0 {
+			return Vec3 { x: f32(x), y: 0.0, z: 0.0 }
+		}
+	}
+	return none
+}
+
+@export fn heavier(a: Body, b: Body) -> Body {
+	var c = b
+	if a.mass>b.mass {
+		c = a
+	}
+	let r = Body { pos: c.pos, mass: c.mass, id: c.id, alive: c.alive, shape: c.shape }
+	r.mass = r.mass+0.5
+	return r
+}
+
+@export fn total_mass(bs: [f64], b: Body) -> f64 {
+	return sum(bs)+b.mass
+}
+
+// function values: C gives one to Fledge
+@export fn apply(f: fn(int) -> int, x: int) -> int {
+	return f(f(x))
+}
+
+@export fn apply_str(f: fn(str) -> str, s: str) -> str {
+	return "["+f(s)+"]"
+}
+
+@export fn each_vec(f: fn(Vec3, int), ps: [Vec3]) {
+	for i in 0..len(ps) {
+		f(ps[i], i)
+	}
+}
+
+@export fn reduce(xs: [long], f: fn(long, long) -> long, start: long) -> long {
+	var r = start
+	for x in xs {
+		r = f(r, x)
+	}
+	return r
+}
+
+// and Fledge gives one to C
+@export fn adder(n: int) -> fn(int) -> int {
+	return x => x+n
+}
+
+@export fn tagger(tag: str) -> fn(str, f64) -> str {
+	return (s, v) => tag+":"+s+"="+str(v)
+}
+
+fn tick(seen: [long]) -> long {
+	push(seen, long(len(seen)))
+	return sum(seen)
+}
+
+@export fn counter() -> fn() -> long {
+	let seen: [long] = []
+	return () => tick(seen)
+}
+
+@export fn mover(d: Vec3) -> fn(Vec3) -> Vec3 {
+	return p => vadd(p, d)
+}
+
+// runtime errors
+@export fn item(xs: [int], i: int) -> int {
+	return xs[i]
+}
+
+@export fn checked_item(xs: [int], i: int) -> int! {
+	if i>=len(xs) {
+		fail("out")
+	}
+	return xs[i]
+}
+
+@export fn quit(code: int) {
+	exit(code)
+}
+
+@export fn say(s: str) {
+	print("fledge says "+s)
+}
+
+// work for threads: a loop that makes texts and arrays every round
+@export fn churn(n: int, seed: int) -> long {
+	var h: long = seed
+	for i in 0..n {
+		let parts = split(str(i)+","+str(seed), ",")
+		h = h*31+long(len(parts[0]))+long(int(parts[1]))
+	}
+	return h
+}
+
+@export fn big_sum(n: int) -> long {
+	return sum(map(range(0, n), x => long(x)*3))
+}
+
+@export fn ptr_echo(p: ptr) -> ptr {
+	return p
+}
+
+@export fn sizes(a: u64, b: long) -> u64 {
+	return a+u64(b)
+}

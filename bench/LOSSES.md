@@ -10,9 +10,9 @@ Baseline for 1.0: every table measured again on 18 December 2026 after all featu
 where the runner has --min, else median of 5 (scripting, generics, f32, shaders, jobs, llm, mail, websocket).
 Not measured again: the old 2-core Xeon table (left out here), source tokens of the module tables.
 
-457 rows in all. Three lists: speed (run time, throughput, latency, build time), memory, size.
+518 rows in all. Three lists: speed (run time, throughput, latency, build time), memory, size.
 
-## Speed: run time, throughput, latency, build time (203 rows)
+## Speed: run time, throughput, latency, build time (241 rows)
 
 | # | gap | table | row | Fledge | best | best is | load |
 |---:|---:|---|---|---:|---:|---|---:|
@@ -30,97 +30,97 @@ Not measured again: the old 2-core Xeon table (left out here), source tokens of 
 | 12 | 34.33x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | words | 69 | 2.01 | Java | 14 |
 | 13 | 29.05x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | sort | 70 | 2.41 | Java | 14 |
 | 14 | 22.81x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | n-body, 5M steps | 52 | 2.28 | Java | 14 |
-| 15 | 9.88x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | psort 50_000_000 | 1.7 | 16.8 | C++ | 10 |
-| 16 | 6.17x | bench/modules/README.md: terminal, interpreters: run time, seconds | progress, 1M | 0.214 (fledge run) | 0.0347 | luajit | 22.4 |
-| 17 | 5.87x | bench/parallel/README.md: Per workload: run time by threads | 8 threads | 2.69 | 0.458 | Java | 10-50 |
-| 18 | 5.50x | bench/parallel/README.md: Scripting languages: Speedup, 28 threads over 1 thread (higher is better) | pipe 200_000 | 0.2 (Fledge interp) | 1.1 | Python | 11 |
-| 19 | 5.20x | README.md: Threads | mandelbrot | 0.629 | 0.121 | Rust | ? |
-| 20 | 5.20x | bench/parallel/README.md: Compiled languages: Run time at 28 threads, seconds | mandelbrot 16000 | 0.629 | 0.121 | Rust | 10 |
-| 21 | 5.20x | bench/parallel/README.md: Per workload: run time by threads | 28 threads | 0.629 | 0.121 | Rust | 10-50 |
-| 22 | 5.07x | bench/parallel/README.md: Per workload: run time by threads | 4 threads | 2.95 | 0.582 | Rust | 10-50 |
-| 23 | 5.06x | bench/parallel/README.md: Compiled languages: Run time at 1 thread, seconds | mandelbrot 16000 | 11.7 | 2.31 | Rust | 10 |
-| 24 | 5.06x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 11.7 | 2.31 | Rust | 10-50 |
-| 25 | 5.05x | bench/parallel/README.md: Per workload: run time by threads | 8 threads | 1.5 | 0.297 | Rust | 10-50 |
-| 26 | 4.94x | bench/parallel/README.md: Per workload: run time by threads | 16 threads | 0.771 | 0.156 | Rust | 10-50 |
-| 27 | 4.94x | bench/parallel/README.md: Compiled languages: Run time at 1 thread, seconds | pipe 2_000_000 | 1.23 | 0.249 | Kotlin | 10 |
-| 28 | 4.94x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 1.23 | 0.249 | Kotlin | 10-50 |
-| 29 | 4.67x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | pmap 100_000_000 | 0.9 | 4.2 | C# | 10 |
-| 30 | 4.40x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | words | 110 | 25 | C | 14 |
-| 31 | 4.15x | bench/modules/README.md: c, interpreters: time per call, nanoseconds (10M and 5M calls, less start-up) | text | 22.8 (fledge run) | 5.5 | luajit | 9.1 |
-| 32 | 4.07x | bench/parallel/README.md: Per workload: run time by threads | 4 threads | 1.37 | 0.337 | Java | 10-50 |
-| 33 | 3.94x | bench/parallel/README.md: Scripting languages: Run time at 28 threads, seconds | pipe 200_000 | 2.84 (Fledge run) | 0.72 | PHP | 11 |
-| 34 | 3.94x | bench/parallel/README.md: Per workload: run time by threads | 28 threads | 2.84 (Fledge run) | 0.72 | PHP | 11-38 |
-| 35 | 3.45x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | sort | 83.2 | 24.1 | C | 14 |
-| 36 | 3.38x | bench/parallel/README.md: Per workload: run time by threads | 16 threads | 2.43 (Fledge run) | 0.718 | PHP | 11-38 |
-| 37 | 3.29x | bench/parallel/README.md: Per workload: run time by threads | 4 threads | 0.336 | 0.102 | Rust | 10-50 |
-| 38 | 3.18x | bench/parallel/README.md: Per workload: run time by threads | 8 threads | 0.171 | 0.0538 | Rust | 10-50 |
-| 39 | 3.15x | bench/modules/README.md: encoding: Interpreters: run time, seconds (fledge run includes compiling to machine code) | numbers | 0.0894 (fledge run) | 0.0284 | bun | 13.8 |
-| 40 | 3.14x | bench/parallel/README.md: Compiled languages: Run time at 1 thread, seconds | spectralnorm 5500 | 1.32 | 0.42 | Rust | 10 |
-| 41 | 3.14x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 1.32 | 0.42 | Rust | 10-50 |
-| 42 | 3.08x | README.md: Threads | pmap | 0.104 | 0.0338 | Zig | ? |
-| 43 | 3.08x | bench/parallel/README.md: Compiled languages: Run time at 28 threads, seconds | pmap 100_000_000 | 0.104 | 0.0338 | Zig | 10 |
-| 44 | 3.08x | bench/parallel/README.md: Per workload: run time by threads | 28 threads | 0.104 | 0.0338 | Zig | 10-50 |
-| 45 | 3.05x | bench/generics/README.md: Build time of the benchmark, milliseconds | optimised build | 213 | 69.8 | C | 24 |
-| 46 | 2.90x | bench/parallel/README.md: Per workload: run time by threads | 16 threads | 0.0811 | 0.028 | Zig | 10-50 |
-| 47 | 2.80x | bench/modules/README.md: sqlite: Compiled: run time, seconds | query | 0.181 | 0.0647 | Swift | 11 |
-| 48 | 2.80x | bench/modules/README.md: fs: Compiled: run time, seconds | walk | 0.0677 | 0.0242 | c | 17.1 |
-| 49 | 2.75x | bench/modules/README.md: fs: Interpreters: run time, seconds (fledge run includes compiling to machine code) | copy | 3.02 (fledge run) | 1.1 | bun | 17.1 |
-| 50 | 2.72x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | trees | 9.23 | 3.39 | Zig fast | 14 |
-| 51 | 2.69x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | text | 105 | 39 | C | 14 |
-| 52 | 2.61x | bench/threads/README.md: Run time, seconds | pipe | 1.4 | 0.537 | rust crossbeam | 34.7 |
-| 53 | 2.56x | bench/modules/README.md: crypto: Interpreters: run time, seconds | hash | 1 (fledge interp) | 0.39 | python | 11 |
-| 54 | 2.48x | bench/parallel/README.md: Per workload: run time by threads | 16 threads | 0.0948 | 0.0382 | Rust | 10-50 |
-| 55 | 2.38x | README.md: Run time, Apple M3 Ultra | matrix multiply, 800x800 | 0.0792 | 0.0333 | ASM ARM opt | 14 |
-| 56 | 2.34x | bench/parallel/README.md: Scripting languages: Run time at 1 thread, seconds | ptree 16 | 0.087 (Fledge run) | 0.0372 | Bun | 11 |
-| 57 | 2.34x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 0.087 (Fledge run) | 0.0372 | Bun | 11-38 |
-| 58 | 2.25x | bench/modules/README.md: config: Interpreters: run time, seconds (fledge run includes compiling to machine code) | env | 0.134 (fledge run) | 0.0595 | bun | 9.4 |
-| 59 | 2.21x | bench/modules/README.md: json: Interpreters: run time, seconds (fledge run includes compiling to machine code) | write | 0.113 (fledge run) | 0.0511 | bun | 26.8 |
-| 60 | 2.18x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | wcount 50_000_000 | 1.7 | 3.7 | Swift | 10 |
-| 61 | 2.08x | README.md: Threads | wcount | 2.16 | 1.04 | Swift | ? |
-| 62 | 2.08x | bench/parallel/README.md: Compiled languages: Run time at 28 threads, seconds | wcount 50_000_000 | 2.16 | 1.04 | Swift | 10 |
-| 63 | 2.08x | bench/parallel/README.md: Per workload: run time by threads | 28 threads | 2.16 | 1.04 | Swift | 10-50 |
-| 64 | 1.98x | bench/modules/README.md: terminal, interpreters: run time, seconds | style, 1M | 0.275 (fledge run) | 0.139 | bun | 22.4 |
-| 65 | 1.97x | bench/modules/README.md: jobs: Interpreters: run time, seconds | 1,000,000 tasks | 0.747 (fledge run) | 0.38 | node | 11 |
-| 66 | 1.95x | README.md: Build time of minidb against C#, Java, Kotlin, Go, Swift, Zig | optimised build after a change in one file | 398 | 204 | Rust | 23 |
-| 67 | 1.93x | README.md: Run time, Apple M3 Ultra | words | 0.17 | 0.0882 | C | 14 |
-| 68 | 1.93x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | words | 0.17 | 0.0882 | C | 14 |
-| 69 | 1.88x | bench/modules/README.md: json: Interpreters: run time, seconds (fledge run includes compiling to machine code) | parse | 0.078 (fledge run) | 0.0416 | bun | 26.8 |
-| 70 | 1.83x | bench/threads/README.md: Run time, seconds | pmap | 0.0761 | 0.0416 | rust std::thread | 34.7 |
-| 71 | 1.81x | bench/parallel/README.md: Per workload: run time by threads | 16 threads | 1.68 | 0.928 | Zig | 10-50 |
-| 72 | 1.81x | bench/generics/README.md: Run time of generic code, seconds | `Stack[T]` with `T?`, 53M push and pop | 0.26 | 0.144 | C | 24 |
-| 73 | 1.69x | bench/modules/README.md: config: Interpreters: run time, seconds (fledge run includes compiling to machine code) | toml | 0.0774 (fledge run) | 0.0457 | bun | 9.4 |
-| 74 | 1.64x | bench/modules/README.md: regex: Compiled: run time, seconds | captures | 0.055 | 0.0335 | c | 14.9 |
-| 75 | 1.64x | README.md: compile time, ms | pbr | 8.2 | 5 | wgsl | ? |
-| 76 | 1.64x | bench/shaders/README.md: compile time, ms | pbr | 8.2 | 5 | wgsl | 27.8 |
-| 77 | 1.63x | bench/modules/README.md: process: Interpreters: run time, seconds (fledge run includes compiling to machine code) | capture | 0.141 (fledge run) | 0.0863 | bun | 10.1 |
-| 78 | 1.61x | README.md: Threads | spectralnorm | 0.0836 | 0.0519 | Rust | ? |
-| 79 | 1.61x | bench/parallel/README.md: Compiled languages: Run time at 28 threads, seconds | spectralnorm 5500 | 0.0836 | 0.0519 | Rust | 10 |
-| 80 | 1.61x | bench/parallel/README.md: Per workload: run time by threads | 28 threads | 0.0836 | 0.0519 | Rust | 10-50 |
-| 81 | 1.60x | README.md: compile time, ms | blur | 7.5 | 4.7 | wgsl | ? |
-| 82 | 1.60x | bench/shaders/README.md: compile time, ms | blur | 7.5 | 4.7 | wgsl | 27.8 |
-| 83 | 1.59x | bench/modules/README.md: image: run time, seconds | png-read | 0.151 | 0.095 | rust image | 19.0 |
-| 84 | 1.58x | bench/modules/README.md: json: Interpreters: run time, seconds (fledge run includes compiling to machine code) | read | 0.0637 (fledge run) | 0.0403 | bun | 26.8 |
-| 85 | 1.57x | bench/modules/README.md: process: Interpreters: run time, seconds (fledge run includes compiling to machine code) | spawn | 2.17 (fledge interp) | 1.38 | bun | 10.1 |
-| 86 | 1.57x | bench/parallel/README.md: Per workload: run time by threads | 8 threads | 0.0437 | 0.0278 | Go, Zig | 10-50 |
-| 87 | 1.56x | bench/modules/README.md: math: Compiled: run time, seconds | trig | 0.133 | 0.0852 | rust | 12.2 |
-| 88 | 1.56x | bench/modules/README.md: image, interpreters: run time, seconds | jpeg-write | 0.198 (fledge interp) | 0.127 | python | 16.4 |
-| 89 | 1.55x | README.md: Run time, Apple M3 Ultra | collatz, 5M | 0.659 | 0.425 | ASM ARM opt | 14 |
-| 90 | 1.52x | bench/parallel/README.md: Per workload: run time by threads | 8 threads | 1.47 | 0.965 | Zig | 10-50 |
-| 91 | 1.51x | bench/modules/README.md: http: Server, compiled: latency under load, ms | JSON p99 | 0.98 | 0.65 | Zig | 11 |
-| 92 | 1.49x | bench/parallel/README.md: Per workload: run time by threads | 4 threads | 1.7 | 1.14 | C, Zig | 10-50 |
-| 93 | 1.49x | bench/modules/README.md: json: Compiled: run time, seconds | parse | 0.0474 | 0.0318 | C# AOT | 26.8 |
-| 94 | 1.48x | bench/parallel/README.md: Compiled languages: Run time at 1 thread, seconds | wcount 50_000_000 | 3.78 | 2.55 | C | 10 |
-| 95 | 1.48x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 3.78 | 2.55 | C | 10-50 |
-| 96 | 1.48x | bench/modules/README.md: terminal: run time, seconds | style, 1M | 0.16 | 0.108 | c | 13.5 |
-| 97 | 1.48x | README.md: Start-up: hello world | hello world | 3.42 (Fledge interp) | 2.31 | LuaJIT | 8 |
-| 98 | 1.47x | bench/modules/README.md: image: run time, seconds | jpeg-read | 0.0755 | 0.0512 | rust image | 19.0 |
-| 99 | 1.46x | bench/modules/README.md: math: Interpreters: run time, seconds (fledge run includes compiling to machine code) | trig | 0.137 (fledge run) | 0.0938 | luajit | 12.2 |
-| 100 | 1.45x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | ptree 20 | 4.7 | 6.8 | Fledge fast | 10 |
-| 101 | 1.44x | bench/modules/README.md: terminal: run time, seconds | progress, 1M | 0.126 | 0.0873 | c | 13.5 |
-| 102 | 1.41x | README.md: compile time, ms | mandel | 6.5 | 4.6 | wgsl | ? |
-| 103 | 1.41x | bench/shaders/README.md: compile time, ms | mandel | 6.5 | 4.6 | wgsl | 27.8 |
-| 104 | 1.40x | README.md: compile time, ms | reduce | 8.8 | 6.3 | wgsl | ? |
-| 105 | 1.40x | bench/shaders/README.md: compile time, ms | reduce | 8.8 | 6.3 | wgsl | 27.8 |
+| 15 | 14.56x | bench/jobs/README.md: Run time, seconds | hist | 0.575 | 0.0395 | fledge --release, 1 thread | 19.8 |
+| 16 | 9.88x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | psort 50_000_000 | 1.7 | 16.8 | C++ | 10 |
+| 17 | 6.17x | bench/modules/README.md: terminal, interpreters: run time, seconds | progress, 1M | 0.214 (fledge run) | 0.0347 | luajit | 22.4 |
+| 18 | 5.87x | bench/parallel/README.md: Per workload: run time by threads | 8 threads | 2.69 | 0.458 | Java | 10-50 |
+| 19 | 5.50x | bench/parallel/README.md: Scripting languages: Speedup, 28 threads over 1 thread (higher is better) | pipe 200_000 | 0.2 (Fledge interp) | 1.1 | Python | 11 |
+| 20 | 5.20x | README.md: Threads | mandelbrot | 0.629 | 0.121 | Rust | ? |
+| 21 | 5.20x | bench/parallel/README.md: Compiled languages: Run time at 28 threads, seconds | mandelbrot 16000 | 0.629 | 0.121 | Rust | 10 |
+| 22 | 5.20x | bench/parallel/README.md: Per workload: run time by threads | 28 threads | 0.629 | 0.121 | Rust | 10-50 |
+| 23 | 5.07x | bench/parallel/README.md: Per workload: run time by threads | 4 threads | 2.95 | 0.582 | Rust | 10-50 |
+| 24 | 5.06x | bench/parallel/README.md: Compiled languages: Run time at 1 thread, seconds | mandelbrot 16000 | 11.7 | 2.31 | Rust | 10 |
+| 25 | 5.06x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 11.7 | 2.31 | Rust | 10-50 |
+| 26 | 5.05x | bench/parallel/README.md: Per workload: run time by threads | 8 threads | 1.5 | 0.297 | Rust | 10-50 |
+| 27 | 5.00x | bench/embed/README.md: Embedded interpreters: game-script work | start and load the script | 0.5 (Fledge interp) | 0.1 | Lua 5.5 | 11-21 |
+| 28 | 4.94x | bench/parallel/README.md: Per workload: run time by threads | 16 threads | 0.771 | 0.156 | Rust | 10-50 |
+| 29 | 4.94x | bench/parallel/README.md: Compiled languages: Run time at 1 thread, seconds | pipe 2_000_000 | 1.23 | 0.249 | Kotlin | 10 |
+| 30 | 4.94x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 1.23 | 0.249 | Kotlin | 10-50 |
+| 31 | 4.67x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | pmap 100_000_000 | 0.9 | 4.2 | C# | 10 |
+| 32 | 4.40x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | words | 110 | 25 | C | 14 |
+| 33 | 4.15x | bench/modules/README.md: c, interpreters: time per call, nanoseconds (10M and 5M calls, less start-up) | text | 22.8 (fledge run) | 5.5 | luajit | 9.1 |
+| 34 | 4.07x | bench/parallel/README.md: Per workload: run time by threads | 4 threads | 1.37 | 0.337 | Java | 10-50 |
+| 35 | 3.98x | bench/embed/README.md: Embedded interpreters: game-script work | host → script, 1M calls | 88.7 (Fledge interp) | 22.3 | Lua 5.5 | 11-21 |
+| 36 | 3.94x | bench/parallel/README.md: Scripting languages: Run time at 28 threads, seconds | pipe 200_000 | 2.84 (Fledge run) | 0.72 | PHP | 11 |
+| 37 | 3.94x | bench/parallel/README.md: Per workload: run time by threads | 28 threads | 2.84 (Fledge run) | 0.72 | PHP | 11-38 |
+| 38 | 3.45x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | sort | 83.2 | 24.1 | C | 14 |
+| 39 | 3.38x | bench/parallel/README.md: Per workload: run time by threads | 16 threads | 2.43 (Fledge run) | 0.718 | PHP | 11-38 |
+| 40 | 3.29x | bench/parallel/README.md: Per workload: run time by threads | 4 threads | 0.336 | 0.102 | Rust | 10-50 |
+| 41 | 3.18x | bench/parallel/README.md: Per workload: run time by threads | 8 threads | 0.171 | 0.0538 | Rust | 10-50 |
+| 42 | 3.15x | bench/modules/README.md: encoding: Interpreters: run time, seconds (fledge run includes compiling to machine code) | numbers | 0.0894 (fledge run) | 0.0284 | bun | 13.8 |
+| 43 | 3.14x | bench/parallel/README.md: Compiled languages: Run time at 1 thread, seconds | spectralnorm 5500 | 1.32 | 0.42 | Rust | 10 |
+| 44 | 3.14x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 1.32 | 0.42 | Rust | 10-50 |
+| 45 | 3.08x | README.md: Threads | pmap | 0.104 | 0.0338 | Zig | ? |
+| 46 | 3.08x | bench/parallel/README.md: Compiled languages: Run time at 28 threads, seconds | pmap 100_000_000 | 0.104 | 0.0338 | Zig | 10 |
+| 47 | 3.08x | bench/parallel/README.md: Per workload: run time by threads | 28 threads | 0.104 | 0.0338 | Zig | 10-50 |
+| 48 | 3.05x | bench/generics/README.md: Build time of the benchmark, milliseconds | optimised build | 213 | 69.8 | C | 24 |
+| 49 | 2.90x | bench/parallel/README.md: Per workload: run time by threads | 16 threads | 0.0811 | 0.028 | Zig | 10-50 |
+| 50 | 2.80x | bench/modules/README.md: sqlite: Compiled: run time, seconds | query | 0.181 | 0.0647 | Swift | 11 |
+| 51 | 2.80x | bench/modules/README.md: fs: Compiled: run time, seconds | walk | 0.0677 | 0.0242 | c | 17.1 |
+| 52 | 2.75x | bench/modules/README.md: fs: Interpreters: run time, seconds (fledge run includes compiling to machine code) | copy | 3.02 (fledge run) | 1.1 | bun | 17.1 |
+| 53 | 2.72x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | trees | 9.23 | 3.39 | Zig fast | 14 |
+| 54 | 2.69x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | text | 105 | 39 | C | 14 |
+| 55 | 2.61x | bench/threads/README.md: Run time, seconds | pipe | 1.4 | 0.537 | rust crossbeam | 34.7 |
+| 56 | 2.56x | bench/modules/README.md: crypto: Interpreters: run time, seconds | hash | 1 (fledge interp) | 0.39 | python | 11 |
+| 57 | 2.48x | bench/parallel/README.md: Per workload: run time by threads | 16 threads | 0.0948 | 0.0382 | Rust | 10-50 |
+| 58 | 2.38x | README.md: Run time, Apple M3 Ultra | matrix multiply, 800x800 | 0.0792 | 0.0333 | ASM ARM opt | 14 |
+| 59 | 2.34x | bench/parallel/README.md: Scripting languages: Run time at 1 thread, seconds | ptree 16 | 0.087 (Fledge run) | 0.0372 | Bun | 11 |
+| 60 | 2.34x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 0.087 (Fledge run) | 0.0372 | Bun | 11-38 |
+| 61 | 2.25x | bench/modules/README.md: config: Interpreters: run time, seconds (fledge run includes compiling to machine code) | env | 0.134 (fledge run) | 0.0595 | bun | 9.4 |
+| 62 | 2.21x | bench/modules/README.md: json: Interpreters: run time, seconds (fledge run includes compiling to machine code) | write | 0.113 (fledge run) | 0.0511 | bun | 26.8 |
+| 63 | 2.18x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | wcount 50_000_000 | 1.7 | 3.7 | Swift | 10 |
+| 64 | 2.10x | bench/shaders/real/README.md: Results: GPU time, ms | easu 1080p | 0.269 | 0.128 | slang | 10 |
+| 65 | 2.08x | README.md: Threads | wcount | 2.16 | 1.04 | Swift | ? |
+| 66 | 2.08x | bench/parallel/README.md: Compiled languages: Run time at 28 threads, seconds | wcount 50_000_000 | 2.16 | 1.04 | Swift | 10 |
+| 67 | 2.08x | bench/parallel/README.md: Per workload: run time by threads | 28 threads | 2.16 | 1.04 | Swift | 10-50 |
+| 68 | 1.98x | bench/modules/README.md: terminal, interpreters: run time, seconds | style, 1M | 0.275 (fledge run) | 0.139 | bun | 22.4 |
+| 69 | 1.97x | bench/modules/README.md: jobs: Interpreters: run time, seconds | 1,000,000 tasks | 0.747 (fledge run) | 0.38 | node | 11 |
+| 70 | 1.95x | README.md: Build time of minidb against C#, Java, Kotlin, Go, Swift, Zig | optimised build after a change in one file | 398 | 204 | Rust | 23 |
+| 71 | 1.93x | README.md: Run time, Apple M3 Ultra | words | 0.17 | 0.0882 | C | 14 |
+| 72 | 1.93x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | words | 0.17 | 0.0882 | C | 14 |
+| 73 | 1.89x | bench/jobs/README.md: Run time, seconds | ring | 0.54 | 0.286 | rust crossbeam | 19.8 |
+| 74 | 1.88x | bench/modules/README.md: json: Interpreters: run time, seconds (fledge run includes compiling to machine code) | parse | 0.078 (fledge run) | 0.0416 | bun | 26.8 |
+| 75 | 1.83x | bench/threads/README.md: Run time, seconds | pmap | 0.0761 | 0.0416 | rust std::thread | 34.7 |
+| 76 | 1.81x | bench/parallel/README.md: Per workload: run time by threads | 16 threads | 1.68 | 0.928 | Zig | 10-50 |
+| 77 | 1.81x | bench/generics/README.md: Run time of generic code, seconds | `Stack[T]` with `T?`, 53M push and pop | 0.26 | 0.144 | C | 24 |
+| 78 | 1.69x | bench/modules/README.md: config: Interpreters: run time, seconds (fledge run includes compiling to machine code) | toml | 0.0774 (fledge run) | 0.0457 | bun | 9.4 |
+| 79 | 1.64x | bench/modules/README.md: regex: Compiled: run time, seconds | captures | 0.055 | 0.0335 | c | 14.9 |
+| 80 | 1.63x | bench/modules/README.md: process: Interpreters: run time, seconds (fledge run includes compiling to machine code) | capture | 0.141 (fledge run) | 0.0863 | bun | 10.1 |
+| 81 | 1.61x | README.md: Threads | spectralnorm | 0.0836 | 0.0519 | Rust | ? |
+| 82 | 1.61x | bench/parallel/README.md: Compiled languages: Run time at 28 threads, seconds | spectralnorm 5500 | 0.0836 | 0.0519 | Rust | 10 |
+| 83 | 1.61x | bench/parallel/README.md: Per workload: run time by threads | 28 threads | 0.0836 | 0.0519 | Rust | 10-50 |
+| 84 | 1.59x | bench/modules/README.md: image: run time, seconds | png-read | 0.151 | 0.095 | rust image | 19.0 |
+| 85 | 1.58x | bench/modules/README.md: json: Interpreters: run time, seconds (fledge run includes compiling to machine code) | read | 0.0637 (fledge run) | 0.0403 | bun | 26.8 |
+| 86 | 1.58x | README.md: Benchmark index: Real shaders | easu 4K | 0.744 | 0.471 | slang | 10 |
+| 87 | 1.58x | bench/shaders/real/README.md: Results: GPU time, ms | easu 4K | 0.744 | 0.471 | slang | 10 |
+| 88 | 1.57x | bench/modules/README.md: process: Interpreters: run time, seconds (fledge run includes compiling to machine code) | spawn | 2.17 (fledge interp) | 1.38 | bun | 10.1 |
+| 89 | 1.57x | bench/parallel/README.md: Per workload: run time by threads | 8 threads | 0.0437 | 0.0278 | Go, Zig | 10-50 |
+| 90 | 1.56x | bench/modules/README.md: math: Compiled: run time, seconds | trig | 0.133 | 0.0852 | rust | 12.2 |
+| 91 | 1.56x | bench/modules/README.md: image, interpreters: run time, seconds | jpeg-write | 0.198 (fledge interp) | 0.127 | python | 16.4 |
+| 92 | 1.55x | README.md: Run time, Apple M3 Ultra | collatz, 5M | 0.659 | 0.425 | ASM ARM opt | 14 |
+| 93 | 1.53x | bench/embed/README.md: Embedded interpreters: game-script work | 1M string events (dispatch on the name, some text building) | 152.2 (Fledge interp) | 99.7 | Lua 5.5 | 11-21 |
+| 94 | 1.52x | bench/parallel/README.md: Per workload: run time by threads | 8 threads | 1.47 | 0.965 | Zig | 10-50 |
+| 95 | 1.51x | bench/modules/README.md: http: Server, compiled: latency under load, ms | JSON p99 | 0.98 | 0.65 | Zig | 11 |
+| 96 | 1.49x | bench/parallel/README.md: Per workload: run time by threads | 4 threads | 1.7 | 1.14 | C, Zig | 10-50 |
+| 97 | 1.49x | bench/modules/README.md: json: Compiled: run time, seconds | parse | 0.0474 | 0.0318 | C# AOT | 26.8 |
+| 98 | 1.48x | bench/parallel/README.md: Compiled languages: Run time at 1 thread, seconds | wcount 50_000_000 | 3.78 | 2.55 | C | 10 |
+| 99 | 1.48x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 3.78 | 2.55 | C | 10-50 |
+| 100 | 1.48x | bench/modules/README.md: terminal: run time, seconds | style, 1M | 0.16 | 0.108 | c | 13.5 |
+| 101 | 1.48x | README.md: Start-up: hello world | hello world | 3.42 (Fledge interp) | 2.31 | LuaJIT | 8 |
+| 102 | 1.47x | bench/modules/README.md: image: run time, seconds | jpeg-read | 0.0755 | 0.0512 | rust image | 19.0 |
+| 103 | 1.46x | bench/modules/README.md: math: Interpreters: run time, seconds (fledge run includes compiling to machine code) | trig | 0.137 (fledge run) | 0.0938 | luajit | 12.2 |
+| 104 | 1.45x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | ptree 20 | 4.7 | 6.8 | Fledge fast | 10 |
+| 105 | 1.44x | bench/modules/README.md: terminal: run time, seconds | progress, 1M | 0.126 | 0.0873 | c | 13.5 |
 | 106 | 1.39x | bench/modules/README.md: math: Interpreters: run time, seconds (fledge run includes compiling to machine code) | explog | 0.0944 (fledge run) | 0.0678 | luajit | 12.2 |
 | 107 | 1.37x | bench/modules/README.md: http: Server, compiled: latency under load, ms | hello p99 | 0.85 | 0.62 | Zig | 11 |
 | 108 | 1.37x | bench/modules/README.md: json: Compiled: run time, seconds | write | 0.0572 | 0.0418 | rust | 26.8 |
@@ -129,98 +129,136 @@ Not measured again: the old 2-core Xeon table (left out here), source tokens of 
 | 111 | 1.34x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 0.0976 | 0.073 | C, C++ | 10-50 |
 | 112 | 1.33x | bench/modules/README.md: c, interpreters: time per call, nanoseconds (10M and 5M calls, less start-up) | add | 1.2 (fledge run) | 0.9 | luajit | 9.1 |
 | 113 | 1.33x | README.md: Run time, Apple M3 Ultra | sieve, 50M | 0.157 | 0.118 | ASM ARM opt | 14 |
-| 114 | 1.32x | bench/modules/README.md: llm: Interpreters: run time, seconds | stream, 200,000 pieces | 0.079 (fledge run) | 0.06 | bun | 15 |
-| 115 | 1.30x | bench/modules/README.md: crypto: Compiled: run time, seconds | sign | 1.63 | 1.25 | rust | 11 |
-| 116 | 1.30x | README.md: Fledge vs Zero 0.3.4: build time | collatz, 5M | 56 | 43 | Fledge fast | 24 |
-| 117 | 1.30x | bench/modules/README.md: postgres: Interpreters: run time, seconds | query | 0.147 (fledge run) | 0.113 | php | 12 |
-| 118 | 1.29x | bench/modules/README.md: csv: Interpreters: run time, seconds (fledge run includes compiling to machine code) | write | 0.335 (fledge run) | 0.259 | php | 14.5 |
-| 119 | 1.28x | bench/parallel/README.md: Per workload: run time by threads | 16 threads | 1.5 | 1.17 | C# | 10-50 |
-| 120 | 1.28x | bench/parallel/README.md: Scripting languages: Run time at 1 thread, seconds | spectralnorm 1000 | 0.0743 (Fledge run) | 0.058 | Bun | 11 |
-| 121 | 1.28x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 0.0743 (Fledge run) | 0.058 | Bun | 11-38 |
-| 122 | 1.27x | bench/modules/README.md: postgres: Compiled: run time, seconds | query | 0.0639 | 0.0503 | c | 12 |
-| 123 | 1.24x | bench/modules/README.md: image: run time, seconds | png-write | 0.149 | 0.12 | rust image | 19.0 |
-| 124 | 1.22x | bench/modules/README.md: window: run time, seconds | shapes, 1000 frames | 0.28 | 0.23 | c | 31.4 |
-| 125 | 1.22x | bench/modules/README.md: window: time per frame, ms | shapes | 0.28 | 0.23 | c | 31.4 |
-| 126 | 1.20x | bench/parallel/README.md: Compiled languages: Run time at 1 thread, seconds | ptree 20 | 0.2 | 0.167 | Zig | 10 |
-| 127 | 1.20x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 0.2 | 0.167 | Zig | 10-50 |
-| 128 | 1.19x | bench/modules/README.md: encoding: Interpreters: run time, seconds (fledge run includes compiling to machine code) | hex | 0.0352 (fledge interp) | 0.0295 | bun | 13.8 |
-| 129 | 1.19x | bench/modules/README.md: points (value structs): Compiled: run time, seconds | 1000k points x 50 | 0.0921 | 0.0773 | rust | 31.8 |
-| 130 | 1.19x | bench/parallel/README.md: Per workload: run time by threads | 4 threads | 0.0426 | 0.0358 | C | 10-50 |
-| 131 | 1.18x | bench/modules/README.md: encoding: Interpreters: run time, seconds (fledge run includes compiling to machine code) | base64 | 0.0355 (fledge interp) | 0.03 | bun | 13.8 |
-| 132 | 1.18x | bench/generics/README.md: Build time of the benchmark, milliseconds | check only | 5.32 | 4.5 | Fledge, hand-written | 24 |
-| 133 | 1.17x | bench/modules/README.md: http: Server, compiled: latency under load, ms | JSON p50 | 0.54 | 0.46 | Zig | 11 |
-| 134 | 1.17x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | text | 0.105 | 0.0899 | Zig fast | 14 |
-| 135 | 1.16x | bench/parallel/README.md: Per workload: run time by threads | 4 threads | 0.955 | 0.825 | Rust | 10-50 |
-| 136 | 1.15x | bench/modules/README.md: crypto: Compiled: run time, seconds | hash | 0.925 | 0.803 | rust | 11 |
-| 137 | 1.15x | bench/modules/README.md: regex: Compiled: run time, seconds | ips | 0.113 | 0.0982 | rust | 14.9 |
-| 138 | 1.14x | bench/modules/README.md: regex: Interpreters: run time, seconds (fledge run includes compiling to machine code) | captures | 0.0607 (fledge run) | 0.0534 | bun | 14.9 |
-| 139 | 1.14x | bench/modules/README.md: mail: Compiled: run time, seconds | 2,000 messages | 0.292 | 0.257 | fledge | 12 |
-| 140 | 1.14x | bench/modules/README.md: llm: Interpreters: run time, seconds | 2,000 requests | 0.134 (fledge interp) | 0.118 | bun | 15 |
-| 141 | 1.13x | README.md: Threads | fannkuchredux | 0.923 | 0.816 | Rust | ? |
-| 142 | 1.13x | bench/parallel/README.md: Compiled languages: Run time at 28 threads, seconds | fannkuchredux 12 | 0.923 | 0.816 | Rust | 10 |
-| 143 | 1.13x | bench/parallel/README.md: Per workload: run time by threads | 28 threads | 0.923 | 0.816 | Rust | 10-50 |
-| 144 | 1.13x | bench/modules/README.md: collections: Compiled: run time, seconds | counter | 0.0343 | 0.0304 | c++ | 12.9 |
-| 145 | 1.13x | bench/modules/README.md: crypto: Interpreters: run time, seconds | encrypt | 0.361 (fledge interp) | 0.32 | php | 11 |
-| 146 | 1.13x | bench/modules/README.md: crypto: Compiled: run time, seconds | encrypt | 0.284 | 0.252 | c | 11 |
-| 147 | 1.13x | bench/modules/README.md: sqlite: Compiled: run time, seconds | insert | 0.0726 | 0.0645 | Zig | 11 |
-| 148 | 1.12x | bench/parallel/README.md: Per workload: run time by threads | 8 threads | 0.464 | 0.415 | Rust | 10-50 |
-| 149 | 1.12x | bench/modules/README.md: mail: Compiled: run time, seconds | 200 messages | 0.038 | 0.034 | rust | 12 |
-| 150 | 1.12x | bench/parallel/README.md: Per workload: run time by threads | 4 threads | 0.0333 (Fledge run) | 0.0298 | Bun | 11-38 |
-| 151 | 1.12x | bench/modules/README.md: http: Server, compiled: requests per second | JSON, 10 items | 120874 | 134846 | Zig | 11 |
-| 152 | 1.11x | bench/modules/README.md: regex: Compiled: run time, seconds | ignorecase | 0.0415 | 0.0373 | rust | 14.9 |
-| 153 | 1.11x | bench/modules/README.md: math: Compiled: run time, seconds | explog | 0.0906 | 0.0815 | rust | 12.2 |
-| 154 | 1.11x | bench/parallel/README.md: Compiled languages: Run time at 1 thread, seconds | fannkuchredux 12 | 17.6 | 15.9 | Rust | 10 |
-| 155 | 1.11x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 17.6 | 15.9 | Rust | 10-50 |
-| 156 | 1.10x | bench/parallel/README.md: Per workload: run time by threads | 16 threads | 0.236 | 0.214 | Rust | 10-50 |
-| 157 | 1.10x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | utree 22 | 18.4 | 20.2 | C++, Rust | 10 |
-| 158 | 1.10x | bench/parallel/README.md: Per workload: run time by threads | 8 threads | 2.25 | 2.05 | Rust | 10-50 |
-| 159 | 1.10x | bench/modules/README.md: random: Compiled: run time, seconds | floats | 0.0531 | 0.0484 | rust | 11.4 |
-| 160 | 1.10x | README.md: Threads | utree | 0.181 | 0.165 | Rust | ? |
-| 161 | 1.10x | bench/parallel/README.md: Compiled languages: Run time at 28 threads, seconds | utree 22 | 0.181 | 0.165 | Rust | 10 |
-| 162 | 1.10x | bench/parallel/README.md: Per workload: run time by threads | 28 threads | 0.181 | 0.165 | Rust | 10-50 |
-| 163 | 1.10x | bench/modules/README.md: crypto: Compiled: run time, seconds | password | 1.26 | 1.15 | rust | 11 |
-| 164 | 1.09x | bench/parallel/README.md: Per workload: run time by threads | 4 threads | 4.42 | 4.05 | Rust | 10-50 |
-| 165 | 1.09x | bench/modules/README.md: http: Server, compiled: latency under load, ms | hello p50 | 0.49 | 0.45 | Zig | 11 |
-| 166 | 1.08x | bench/modules/README.md: postgres: Interpreters: run time, seconds | lookup | 0.41 (fledge interp) | 0.379 | php | 12 |
-| 167 | 1.08x | bench/threads/README.md: Run time, seconds | psum | 0.187 | 0.173 | rust rayon | 34.7 |
-| 168 | 1.08x | bench/modules/README.md: audio: run time, seconds | mix, 48000 | 0.41 | 0.38 | rust | 20.6 |
-| 169 | 1.08x | bench/modules/README.md: collections: Compiled: run time, seconds | heap | 0.124 | 0.115 | Swift | 12.9 |
-| 170 | 1.08x | bench/parallel/README.md: Scripting languages: Speedup, 28 threads over 1 thread (higher is better) | wcount 5_000_000 | 1.3 (Fledge interp) | 1.4 | Bun | 11 |
-| 171 | 1.07x | bench/parallel/README.md: Per workload: run time by threads | 16 threads | 0.201 | 0.188 | Zig | 10-50 |
-| 172 | 1.07x | bench/modules/README.md: http: Server, compiled: requests per second | hello | 131364 | 140097 | Zig | 11 |
-| 173 | 1.06x | bench/modules/README.md: postgres: Interpreters: run time, seconds | insert | 0.405 (fledge interp) | 0.381 | php | 12 |
-| 174 | 1.06x | bench/parallel/README.md: Scripting languages: Run time at 1 thread, seconds | mandelbrot 1000 | 0.0594 (Fledge run) | 0.056 | Bun | 11 |
-| 175 | 1.06x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 0.0594 (Fledge run) | 0.056 | Bun | 11-38 |
-| 176 | 1.06x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | n-body, 5M steps | 1.23 | 1.16 | C | 14 |
-| 177 | 1.06x | bench/modules/README.md: zip: Compiled: run time, seconds | archive | 0.113 | 0.107 | c | 16 |
-| 178 | 1.06x | README.md: GPU time, ms | reduce | 0.153 | 0.145 | glsl | ? |
-| 179 | 1.06x | bench/shaders/README.md: GPU time, ms | reduce | 0.153 | 0.145 | glsl | 27.8 |
-| 180 | 1.05x | bench/modules/README.md: vector: run time, seconds | transform, 1000k x 100 | 0.1 | 0.0953 | c | 15.1 |
-| 181 | 1.05x | bench/parallel/README.md: Compiled languages: Run time at 28 threads, seconds | psort 50_000_000 | 0.151 | 0.144 | Fledge fast | 10 |
-| 182 | 1.05x | bench/parallel/README.md: Per workload: run time by threads | 28 threads | 0.151 | 0.144 | Fledge fast | 10-50 |
-| 183 | 1.05x | bench/modules/README.md: c, compiled: time per call, nanoseconds (the loop included) | text | 5.64 | 5.38 | c | 9.1 |
-| 184 | 1.05x | bench/modules/README.md: c, compiled: run time, seconds | text, 50M calls | 0.282 | 0.269 | c | 9.1 |
-| 185 | 1.05x | bench/parallel/README.md: Scripting languages: Speedup, 28 threads over 1 thread (higher is better) | psum 1_000_000 | 16.7 (Fledge interp) | 17.5 | Bun | 11 |
-| 186 | 1.05x | README.md: Fledge vs Zero: 25 mistakes in both | found by the compiler | 21 | 22 | Zero | 24-34 |
-| 187 | 1.05x | bench/modules/README.md: regex: Interpreters: run time, seconds (fledge run includes compiling to machine code) | ignorecase | 0.0485 (fledge run) | 0.0463 | bun | 14.9 |
-| 188 | 1.05x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | fannkuchredux 12 | 19 | 19.9 | C# | 10 |
-| 189 | 1.04x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | pipeline | 21.1 | 20.2 | C | 14 |
-| 190 | 1.04x | bench/modules/README.md: time: Compiled: run time, seconds | now | 0.36 | 0.345 | fledge | 14.6 |
-| 191 | 1.04x | bench/modules/README.md: sqlite: Compiled: run time, seconds | lookup | 0.433 | 0.415 | rust | 11 |
-| 192 | 1.04x | bench/modules/README.md: log: Compiled: run time, seconds | text | 0.458 | 0.439 | fledge | 11.7 |
-| 193 | 1.04x | bench/modules/README.md: encoding: Compiled: run time, seconds | numbers | 0.0172 | 0.0165 | rust | 13.8 |
-| 194 | 1.04x | bench/modules/README.md: http: Server, interpreters: latency under load, ms | hello p50 | 0.5 (fledge run) | 0.48 | php | 11 |
-| 195 | 1.04x | bench/modules/README.md: llm: Compiled: run time, seconds | 2,000 requests | 0.129 | 0.124 | fledge | 15 |
-| 196 | 1.04x | bench/modules/README.md: audio: run time, seconds | tones, 1000 | 0.158 | 0.152 | rust | 20.6 |
-| 197 | 1.04x | bench/modules/README.md: crypto: Interpreters: run time, seconds | password | 1.34 (fledge interp) | 1.29 | php | 11 |
-| 198 | 1.04x | bench/modules/README.md: zip: Compiled: run time, seconds | decompress | 0.034 | 0.0328 | fledge | 16 |
-| 199 | 1.03x | README.md: Run time, Apple M3 Ultra | n-body, 5M steps | 0.123 | 0.119 | ASM ARM opt | 14 |
-| 200 | 1.03x | bench/modules/README.md: http: Server, interpreters: requests per second | hello | 129855 (fledge run) | 134219 | php | 11 |
-| 201 | 1.03x | bench/modules/README.md: collections: Interpreters: run time, seconds (fledge run includes compiling to machine code) | set | 0.0873 (fledge run) | 0.0845 | luajit | 12.9 |
-| 202 | 1.03x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | sieve, 50M | 0.157 | 0.152 | Go | 14 |
-| 203 | 1.03x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | psum 20_000_000 | 18.5 | 19.1 | Swift | 10 |
+| 114 | 1.32x | bench/shaders/real/README.md: Results: GPU time, ms | cas 1080p | 0.099 | 0.075 | rust-gpu | 10 |
+| 115 | 1.32x | bench/modules/README.md: llm: Interpreters: run time, seconds | stream, 200,000 pieces | 0.079 (fledge run) | 0.06 | bun | 15 |
+| 116 | 1.30x | bench/modules/README.md: crypto: Compiled: run time, seconds | sign | 1.63 | 1.25 | rust | 11 |
+| 117 | 1.30x | README.md: Fledge vs Zero 0.3.4: build time | collatz, 5M | 56 | 43 | Fledge fast | 24 |
+| 118 | 1.30x | bench/modules/README.md: postgres: Interpreters: run time, seconds | query | 0.147 (fledge run) | 0.113 | php | 12 |
+| 119 | 1.29x | bench/modules/README.md: csv: Interpreters: run time, seconds (fledge run includes compiling to machine code) | write | 0.335 (fledge run) | 0.259 | php | 14.5 |
+| 120 | 1.28x | bench/parallel/README.md: Per workload: run time by threads | 16 threads | 1.5 | 1.17 | C# | 10-50 |
+| 121 | 1.28x | bench/parallel/README.md: Scripting languages: Run time at 1 thread, seconds | spectralnorm 1000 | 0.0743 (Fledge run) | 0.058 | Bun | 11 |
+| 122 | 1.28x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 0.0743 (Fledge run) | 0.058 | Bun | 11-38 |
+| 123 | 1.27x | bench/modules/README.md: postgres: Compiled: run time, seconds | query | 0.0639 | 0.0503 | c | 12 |
+| 124 | 1.24x | bench/modules/README.md: image: run time, seconds | png-write | 0.149 | 0.12 | rust image | 19.0 |
+| 125 | 1.22x | bench/modules/README.md: window: run time, seconds | shapes, 1000 frames | 0.28 | 0.23 | c | 31.4 |
+| 126 | 1.22x | bench/modules/README.md: window: time per frame, ms | shapes | 0.28 | 0.23 | c | 31.4 |
+| 127 | 1.21x | README.md: Benchmark index: Real shaders | taa | 19.9 | 16.5 | original | 10 |
+| 128 | 1.21x | bench/shaders/real/README.md: Results: compile time, ms | taa | 19.9 | 16.5 | original | 10 |
+| 129 | 1.20x | bench/parallel/README.md: Compiled languages: Run time at 1 thread, seconds | ptree 20 | 0.2 | 0.167 | Zig | 10 |
+| 130 | 1.20x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 0.2 | 0.167 | Zig | 10-50 |
+| 131 | 1.19x | bench/modules/README.md: encoding: Interpreters: run time, seconds (fledge run includes compiling to machine code) | hex | 0.0352 (fledge interp) | 0.0295 | bun | 13.8 |
+| 132 | 1.19x | bench/modules/README.md: points (value structs): Compiled: run time, seconds | 1000k points x 50 | 0.0921 | 0.0773 | rust | 31.8 |
+| 133 | 1.19x | bench/parallel/README.md: Per workload: run time by threads | 4 threads | 0.0426 | 0.0358 | C | 10-50 |
+| 134 | 1.18x | bench/modules/README.md: encoding: Interpreters: run time, seconds (fledge run includes compiling to machine code) | base64 | 0.0355 (fledge interp) | 0.03 | bun | 13.8 |
+| 135 | 1.18x | bench/generics/README.md: Build time of the benchmark, milliseconds | check only | 5.32 | 4.5 | Fledge, hand-written | 24 |
+| 136 | 1.17x | bench/modules/README.md: http: Server, compiled: latency under load, ms | JSON p50 | 0.54 | 0.46 | Zig | 11 |
+| 137 | 1.17x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | text | 0.105 | 0.0899 | Zig fast | 14 |
+| 138 | 1.16x | bench/parallel/README.md: Per workload: run time by threads | 4 threads | 0.955 | 0.825 | Rust | 10-50 |
+| 139 | 1.15x | bench/modules/README.md: crypto: Compiled: run time, seconds | hash | 0.925 | 0.803 | rust | 11 |
+| 140 | 1.15x | bench/modules/README.md: regex: Compiled: run time, seconds | ips | 0.113 | 0.0982 | rust | 14.9 |
+| 141 | 1.14x | README.md: Benchmark index: Real shaders | tonemap | 13.9 | 12.2 | original | 10 |
+| 142 | 1.14x | bench/shaders/real/README.md: Results: compile time, ms | tonemap | 13.9 | 12.2 | original | 10 |
+| 143 | 1.14x | bench/modules/README.md: regex: Interpreters: run time, seconds (fledge run includes compiling to machine code) | captures | 0.0607 (fledge run) | 0.0534 | bun | 14.9 |
+| 144 | 1.14x | bench/modules/README.md: mail: Compiled: run time, seconds | 2,000 messages | 0.292 | 0.257 | fledge | 12 |
+| 145 | 1.14x | bench/modules/README.md: llm: Interpreters: run time, seconds | 2,000 requests | 0.134 (fledge interp) | 0.118 | bun | 15 |
+| 146 | 1.13x | README.md: Benchmark index: Real shaders | gltf_pbr | 18.7 | 16.5 | fledge via SPIR-V | 10 |
+| 147 | 1.13x | bench/shaders/real/README.md: Results: compile time, ms | gltf_pbr | 18.7 | 16.5 | fledge via SPIR-V | 10 |
+| 148 | 1.13x | README.md: Threads | fannkuchredux | 0.923 | 0.816 | Rust | ? |
+| 149 | 1.13x | bench/parallel/README.md: Compiled languages: Run time at 28 threads, seconds | fannkuchredux 12 | 0.923 | 0.816 | Rust | 10 |
+| 150 | 1.13x | bench/parallel/README.md: Per workload: run time by threads | 28 threads | 0.923 | 0.816 | Rust | 10-50 |
+| 151 | 1.13x | bench/modules/README.md: collections: Compiled: run time, seconds | counter | 0.0343 | 0.0304 | c++ | 12.9 |
+| 152 | 1.13x | bench/modules/README.md: crypto: Interpreters: run time, seconds | encrypt | 0.361 (fledge interp) | 0.32 | php | 11 |
+| 153 | 1.13x | README.md: compile time, ms | particles | 5.3 | 4.7 | fledge via SPIR-V | ? |
+| 154 | 1.13x | bench/shaders/README.md: compile time, ms | particles | 5.3 | 4.7 | fledge via SPIR-V | 10.7 |
+| 155 | 1.13x | bench/modules/README.md: crypto: Compiled: run time, seconds | encrypt | 0.284 | 0.252 | c | 11 |
+| 156 | 1.13x | bench/modules/README.md: sqlite: Compiled: run time, seconds | insert | 0.0726 | 0.0645 | Zig | 11 |
+| 157 | 1.12x | bench/parallel/README.md: Per workload: run time by threads | 8 threads | 0.464 | 0.415 | Rust | 10-50 |
+| 158 | 1.12x | bench/modules/README.md: mail: Compiled: run time, seconds | 200 messages | 0.038 | 0.034 | rust | 12 |
+| 159 | 1.12x | bench/parallel/README.md: Per workload: run time by threads | 4 threads | 0.0333 (Fledge run) | 0.0298 | Bun | 11-38 |
+| 160 | 1.12x | bench/modules/README.md: http: Server, compiled: requests per second | JSON, 10 items | 120874 | 134846 | Zig | 11 |
+| 161 | 1.11x | bench/modules/README.md: regex: Compiled: run time, seconds | ignorecase | 0.0415 | 0.0373 | rust | 14.9 |
+| 162 | 1.11x | bench/modules/README.md: math: Compiled: run time, seconds | explog | 0.0906 | 0.0815 | rust | 12.2 |
+| 163 | 1.11x | README.md: Benchmark index: Real shaders | bloom_down | 706 | 637 | slang | 10 |
+| 164 | 1.11x | bench/parallel/README.md: Compiled languages: Run time at 1 thread, seconds | fannkuchredux 12 | 17.6 | 15.9 | Rust | 10 |
+| 165 | 1.11x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 17.6 | 15.9 | Rust | 10-50 |
+| 166 | 1.10x | bench/parallel/README.md: Per workload: run time by threads | 16 threads | 0.236 | 0.214 | Rust | 10-50 |
+| 167 | 1.10x | README.md: compile time, ms | mandel | 5.5 | 5 | fledge via SPIR-V | ? |
+| 168 | 1.10x | bench/shaders/README.md: compile time, ms | mandel | 5.5 | 5 | fledge via SPIR-V | 10.7 |
+| 169 | 1.10x | bench/shaders/real/README.md: Results: GPU time, ms | tonemap 1080p | 0.088 | 0.08 | slang via SPIR-V | 10 |
+| 170 | 1.10x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | utree 22 | 18.4 | 20.2 | C++, Rust | 10 |
+| 171 | 1.10x | bench/parallel/README.md: Per workload: run time by threads | 8 threads | 2.25 | 2.05 | Rust | 10-50 |
+| 172 | 1.10x | bench/modules/README.md: random: Compiled: run time, seconds | floats | 0.0531 | 0.0484 | rust | 11.4 |
+| 173 | 1.10x | README.md: Threads | utree | 0.181 | 0.165 | Rust | ? |
+| 174 | 1.10x | bench/parallel/README.md: Compiled languages: Run time at 28 threads, seconds | utree 22 | 0.181 | 0.165 | Rust | 10 |
+| 175 | 1.10x | bench/parallel/README.md: Per workload: run time by threads | 28 threads | 0.181 | 0.165 | Rust | 10-50 |
+| 176 | 1.10x | bench/modules/README.md: crypto: Compiled: run time, seconds | password | 1.26 | 1.15 | rust | 11 |
+| 177 | 1.09x | README.md: Benchmark index: Real shaders | rcas | 692 | 632 | slang | 10 |
+| 178 | 1.09x | bench/parallel/README.md: Per workload: run time by threads | 4 threads | 4.42 | 4.05 | Rust | 10-50 |
+| 179 | 1.09x | bench/modules/README.md: http: Server, compiled: latency under load, ms | hello p50 | 0.49 | 0.45 | Zig | 11 |
+| 180 | 1.08x | README.md: compile time, ms | reduce | 5.2 | 4.8 | fledge via SPIR-V | ? |
+| 181 | 1.08x | bench/shaders/README.md: compile time, ms | reduce | 5.2 | 4.8 | fledge via SPIR-V | 10.7 |
+| 182 | 1.08x | bench/modules/README.md: postgres: Interpreters: run time, seconds | lookup | 0.41 (fledge interp) | 0.379 | php | 12 |
+| 183 | 1.08x | bench/threads/README.md: Run time, seconds | psum | 0.187 | 0.173 | rust rayon | 34.7 |
+| 184 | 1.08x | bench/modules/README.md: audio: run time, seconds | mix, 48000 | 0.41 | 0.38 | rust | 20.6 |
+| 185 | 1.08x | bench/modules/README.md: collections: Compiled: run time, seconds | heap | 0.124 | 0.115 | Swift | 12.9 |
+| 186 | 1.08x | README.md: compile time, ms | blur | 5.6 | 5.2 | fledge via SPIR-V | ? |
+| 187 | 1.08x | bench/parallel/README.md: Scripting languages: Speedup, 28 threads over 1 thread (higher is better) | wcount 5_000_000 | 1.3 (Fledge interp) | 1.4 | Bun | 11 |
+| 188 | 1.08x | bench/shaders/README.md: compile time, ms | blur | 5.6 | 5.2 | fledge via SPIR-V | 10.7 |
+| 189 | 1.07x | README.md: Benchmark index: Real shaders | bloom_up | 22.5 | 21 | original | 10 |
+| 190 | 1.07x | bench/shaders/real/README.md: Results: compile time, ms | bloom_up | 22.5 | 21 | original | 10 |
+| 191 | 1.07x | bench/embed/README.md: Embedded interpreters: game-script work | script → host, 5M calls (fledge_value host function) | 93.9 (Fledge interp) | 87.8 | Lua 5.5 | 11-21 |
+| 192 | 1.07x | bench/parallel/README.md: Per workload: run time by threads | 16 threads | 0.201 | 0.188 | Zig | 10-50 |
+| 193 | 1.07x | bench/jobs/README.md: Run time, seconds | move | 0.00623 | 0.00584 | fledge | 19.8 |
+| 194 | 1.07x | bench/modules/README.md: http: Server, compiled: requests per second | hello | 131364 | 140097 | Zig | 11 |
+| 195 | 1.07x | README.md: Benchmark index: Real shaders | bloom_down | 17.8 | 16.7 | original | 10 |
+| 196 | 1.07x | bench/shaders/real/README.md: Results: compile time, ms | bloom_down | 17.8 | 16.7 | original | 10 |
+| 197 | 1.06x | bench/modules/README.md: postgres: Interpreters: run time, seconds | insert | 0.405 (fledge interp) | 0.381 | php | 12 |
+| 198 | 1.06x | README.md: Benchmark index: Real shaders | scan 16M | 0.204 | 0.192 | original | 10 |
+| 199 | 1.06x | bench/shaders/real/README.md: Results: GPU time, ms | scan 16M | 0.204 | 0.192 | original | 10 |
+| 200 | 1.06x | bench/parallel/README.md: Scripting languages: Run time at 1 thread, seconds | mandelbrot 1000 | 0.0594 (Fledge run) | 0.056 | Bun | 11 |
+| 201 | 1.06x | bench/parallel/README.md: Per workload: run time by threads | 1 thread | 0.0594 (Fledge run) | 0.056 | Bun | 11-38 |
+| 202 | 1.06x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | n-body, 5M steps | 1.23 | 1.16 | C | 14 |
+| 203 | 1.06x | README.md: Benchmark index: Real shaders | gltf_pbr | 1774 | 1676 | slang | 10 |
+| 204 | 1.06x | bench/modules/README.md: zip: Compiled: run time, seconds | archive | 0.113 | 0.107 | c | 16 |
+| 205 | 1.05x | README.md: compile time, ms | pbr | 6 | 5.7 | fledge via SPIR-V | ? |
+| 206 | 1.05x | bench/shaders/README.md: compile time, ms | pbr | 6 | 5.7 | fledge via SPIR-V | 10.7 |
+| 207 | 1.05x | bench/modules/README.md: vector: run time, seconds | transform, 1000k x 100 | 0.1 | 0.0953 | c | 15.1 |
+| 208 | 1.05x | bench/parallel/README.md: Compiled languages: Run time at 28 threads, seconds | psort 50_000_000 | 0.151 | 0.144 | Fledge fast | 10 |
+| 209 | 1.05x | bench/parallel/README.md: Per workload: run time by threads | 28 threads | 0.151 | 0.144 | Fledge fast | 10-50 |
+| 210 | 1.05x | bench/modules/README.md: c, compiled: time per call, nanoseconds (the loop included) | text | 5.64 | 5.38 | c | 9.1 |
+| 211 | 1.05x | bench/modules/README.md: c, compiled: run time, seconds | text, 50M calls | 0.282 | 0.269 | c | 9.1 |
+| 212 | 1.05x | README.md: Benchmark index: Real shaders | tonemap | 1005 | 959 | slang | 10 |
+| 213 | 1.05x | bench/parallel/README.md: Scripting languages: Speedup, 28 threads over 1 thread (higher is better) | psum 1_000_000 | 16.7 (Fledge interp) | 17.5 | Bun | 11 |
+| 214 | 1.05x | README.md: Fledge vs Zero: 25 mistakes in both | found by the compiler | 21 | 22 | Zero | 24-34 |
+| 215 | 1.05x | bench/modules/README.md: regex: Interpreters: run time, seconds (fledge run includes compiling to machine code) | ignorecase | 0.0485 (fledge run) | 0.0463 | bun | 14.9 |
+| 216 | 1.05x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | fannkuchredux 12 | 19 | 19.9 | C# | 10 |
+| 217 | 1.05x | README.md: GPU time, ms | reduce | 0.159 | 0.152 | glsl | ? |
+| 218 | 1.05x | bench/shaders/README.md: GPU time, ms | reduce | 0.159 | 0.152 | glsl | 10.7 |
+| 219 | 1.04x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | pipeline | 21.1 | 20.2 | C | 14 |
+| 220 | 1.04x | README.md: Benchmark index: Real shaders | cas | 669 | 641 | slang | 10 |
+| 221 | 1.04x | bench/modules/README.md: time: Compiled: run time, seconds | now | 0.36 | 0.345 | fledge | 14.6 |
+| 222 | 1.04x | bench/modules/README.md: sqlite: Compiled: run time, seconds | lookup | 0.433 | 0.415 | rust | 11 |
+| 223 | 1.04x | bench/modules/README.md: log: Compiled: run time, seconds | text | 0.458 | 0.439 | fledge | 11.7 |
+| 224 | 1.04x | README.md: Benchmark index: Real shaders | easu | 2280 | 2187 | rust-gpu | 10 |
+| 225 | 1.04x | bench/modules/README.md: encoding: Compiled: run time, seconds | numbers | 0.0172 | 0.0165 | rust | 13.8 |
+| 226 | 1.04x | bench/modules/README.md: http: Server, interpreters: latency under load, ms | hello p50 | 0.5 (fledge run) | 0.48 | php | 11 |
+| 227 | 1.04x | bench/modules/README.md: llm: Compiled: run time, seconds | 2,000 requests | 0.129 | 0.124 | fledge | 15 |
+| 228 | 1.04x | bench/modules/README.md: audio: run time, seconds | tones, 1000 | 0.158 | 0.152 | rust | 20.6 |
+| 229 | 1.04x | bench/shaders/real/README.md: Results: GPU time, ms | shadow 1080p | 0.265 | 0.255 | slang | 10 |
+| 230 | 1.04x | bench/modules/README.md: crypto: Interpreters: run time, seconds | password | 1.34 (fledge interp) | 1.29 | php | 11 |
+| 231 | 1.04x | README.md: Benchmark index: Real shaders | shadow | 523 | 504 | slang | 10 |
+| 232 | 1.04x | bench/modules/README.md: zip: Compiled: run time, seconds | decompress | 0.034 | 0.0328 | fledge | 16 |
+| 233 | 1.04x | README.md: GPU time, ms | mandel | 0.343 | 0.331 | slang via SPIR-V | ? |
+| 234 | 1.04x | bench/shaders/README.md: GPU time, ms | mandel | 0.343 | 0.331 | slang via SPIR-V | 10.7 |
+| 235 | 1.03x | README.md: Benchmark index: Real shaders | shadow 4K | 0.802 | 0.775 | slang via SPIR-V | 10 |
+| 236 | 1.03x | bench/shaders/real/README.md: Results: GPU time, ms | shadow 4K | 0.802 | 0.775 | slang via SPIR-V | 10 |
+| 237 | 1.03x | README.md: Run time, Apple M3 Ultra | n-body, 5M steps | 0.123 | 0.119 | ASM ARM opt | 14 |
+| 238 | 1.03x | bench/modules/README.md: http: Server, interpreters: requests per second | hello | 129855 (fledge run) | 134219 | php | 11 |
+| 239 | 1.03x | bench/modules/README.md: collections: Interpreters: run time, seconds (fledge run includes compiling to machine code) | set | 0.0873 (fledge run) | 0.0845 | luajit | 12.9 |
+| 240 | 1.03x | README.md: Benchmarks: Against C#, Java, Kotlin, Go, Swift and Zig | sieve, 50M | 0.157 | 0.152 | Go | 14 |
+| 241 | 1.03x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | psum 20_000_000 | 18.5 | 19.1 | Swift | 10 |
 
-## Peak memory (145 rows)
+## Peak memory (154 rows)
 
 | # | gap | table | row | Fledge | best | best is | load |
 |---:|---:|---|---|---:|---:|---|---:|
@@ -277,100 +315,109 @@ Not measured again: the old 2-core Xeon table (left out here), source tokens of 
 | 51 | 2.87x | README.md: Peak memory, run from source | fib | 4.22 (Fledge interp) | 1.47 | Lua 5.5 | 8 |
 | 52 | 2.87x | README.md: Peak memory, run from source | collatz | 4.22 (Fledge interp) | 1.47 | Lua 5.5 | 8 |
 | 53 | 2.78x | bench/flagship/README.md: logscope peak memory | 1 thread | 1983 | 713 | Rust | 26 |
-| 54 | 2.69x | README.md: Peak memory, Apple M3 Ultra | text | 105 | 39 | C | 14 |
-| 55 | 2.69x | bench/modules/README.md: json: Compiled: peak memory, MB | parse | 68.6 | 25.5 | C# AOT | 26.8 |
-| 56 | 2.67x | bench/parallel/README.md: Compiled languages: Peak memory at 28 threads, MB | spectralnorm | 4.8 | 1.8 | C++ | 10 |
-| 57 | 2.63x | bench/modules/README.md: log: Compiled: peak memory, MB | text | 20 | 7.6 | rust | 11.7 |
-| 58 | 2.56x | bench/modules/README.md: collections: Compiled: peak memory, MB | sorted_map | 21.8 | 8.5 | rust | 12.9 |
-| 59 | 2.56x | bench/modules/README.md: collections: Compiled: peak memory, MB | deque | 65.2 | 25.5 | c++ | 12.9 |
-| 60 | 2.54x | bench/modules/README.md: log: Compiled: peak memory, MB | jsonl | 39.9 | 15.7 | rust | 11.7 |
-| 61 | 2.51x | bench/flagship/README.md: logscope peak memory | all cores | 2000 | 797 | Rust | 26 |
-| 62 | 2.46x | bench/modules/README.md: crypto: Compiled: peak memory, MB | encrypt | 166 | 67.4 | c | 11 |
-| 63 | 2.46x | bench/modules/README.md: audio: peak memory, MB | tones | 3.2 | 1.3 | c | 20.6 |
-| 64 | 2.27x | bench/modules/README.md: fs: Compiled: peak memory, MB | copy | 6.8 | 3 | rust | 17.1 |
-| 65 | 2.27x | bench/modules/README.md: json: Compiled: peak memory, MB | write | 77.5 | 34.2 | rust | 26.8 |
-| 66 | 2.21x | bench/modules/README.md: unicode: Interpreters: peak memory, MB | count | 86 (fledge interp) | 38.9 | php | 15.6 |
-| 67 | 2.11x | bench/modules/README.md: regex: Compiled: peak memory, MB | ips | 206.9 | 98 | c | 14.9 |
-| 68 | 2.10x | bench/modules/README.md: zip: Compiled: peak memory, MB | compress | 146 | 69.5 | c | 16 |
-| 69 | 2.08x | bench/modules/README.md: sqlite: Interpreters: peak memory, MB | lookup | 26 (fledge interp) | 12.5 | python | 11 |
-| 70 | 2.07x | bench/modules/README.md: process: Interpreters: peak memory, MB | spawn | 5.8 (fledge interp) | 2.8 | lua, luajit | 10.1 |
-| 71 | 2.05x | bench/modules/README.md: vector: peak memory, MB | particles | 11.9 | 5.8 | c | 15.1 |
-| 72 | 2.03x | bench/modules/README.md: collections: Compiled: peak memory, MB | counter | 7.7 | 3.8 | Zig | 12.9 |
-| 73 | 2.01x | bench/modules/README.md: regex: Interpreters: peak memory, MB | ips | 211.1 (fledge interp) | 105 | lua | 14.9 |
-| 74 | 1.99x | bench/modules/README.md: zip: Interpreters: peak memory, MB | decompress | 126 (fledge interp) | 63.4 | ruby | 16 |
-| 75 | 1.98x | bench/modules/README.md: encoding: Compiled: peak memory, MB | numbers | 92.8 | 46.9 | c | 13.8 |
-| 76 | 1.98x | bench/modules/README.md: crypto: Compiled: peak memory, MB | hash | 129 | 65.3 | c | 11 |
-| 77 | 1.93x | bench/parallel/README.md: Compiled languages: Peak memory at 28 threads, MB | fannkuchredux | 2.9 | 1.5 | Swift | 10 |
-| 78 | 1.90x | bench/modules/README.md: postgres: Compiled: peak memory, MB | insert | 7.62 | 4.02 | c | 12 |
-| 79 | 1.88x | bench/modules/README.md: unicode: Compiled: peak memory, MB | nfc | 67.8 | 36 | rust | 15.6 |
-| 80 | 1.80x | bench/modules/README.md: image, interpreters: peak memory, MB | resize | 151.6 (fledge interp) | 84.3 | php | 16.4 |
-| 81 | 1.80x | bench/modules/README.md: image: peak memory, MB | png-read | 167 | 93 | rust image | 19.0 |
-| 82 | 1.78x | bench/parallel/README.md: Compiled languages: Peak memory at 28 threads, MB | pipe | 3.2 | 1.8 | C | 10 |
-| 83 | 1.77x | bench/modules/README.md: crypto: Interpreters: peak memory, MB | encrypt | 161 (fledge run) | 91.2 | php | 11 |
-| 84 | 1.76x | bench/parallel/README.md: Scripting languages: Peak memory at 28 threads, MB | pmap | 46.7 (Fledge interp) | 26.6 | PHP | 11 |
-| 85 | 1.74x | bench/modules/README.md: encoding: Compiled: peak memory, MB | hex | 225.3 | 129.2 | c | 13.8 |
-| 86 | 1.74x | bench/modules/README.md: image: peak memory, MB | jpeg-write | 120 | 69 | c stb | 19.0 |
-| 87 | 1.74x | bench/parallel/README.md: Scripting languages: Peak memory at 28 threads, MB | ptree | 42.9 (Fledge run) | 24.7 | Python | 11 |
-| 88 | 1.73x | bench/modules/README.md: crypto: Interpreters: peak memory, MB | hash | 133 (fledge interp) | 76.7 | python | 11 |
-| 89 | 1.72x | bench/modules/README.md: image: peak memory, MB | jpeg-read | 110 | 64 | c stb | 19.0 |
-| 90 | 1.69x | bench/modules/README.md: encoding: Compiled: peak memory, MB | base64 | 182.7 | 107.9 | c | 13.8 |
-| 91 | 1.69x | bench/modules/README.md: regex: Compiled: peak memory, MB | replace | 318.1 | 188.3 | c | 14.9 |
-| 92 | 1.68x | bench/modules/README.md: regex: Interpreters: peak memory, MB | replace | 322.2 (fledge interp) | 191.3 | lua | 14.9 |
-| 93 | 1.68x | README.md: Peak memory, run from source | words | 115 (Fledge run) | 68.4 | LuaJIT | 8 |
-| 94 | 1.66x | bench/modules/README.md: unicode: Interpreters: peak memory, MB | case | 90.3 (fledge run) | 54.3 | php | 15.6 |
-| 95 | 1.66x | bench/modules/README.md: encoding: Interpreters: peak memory, MB | hex | 229.2 (fledge interp) | 138.1 | python | 13.8 |
-| 96 | 1.65x | bench/modules/README.md: image, interpreters: peak memory, MB | jpeg-read | 114.3 (fledge interp) | 69.4 | php | 16.4 |
-| 97 | 1.65x | bench/modules/README.md: unicode: Compiled: peak memory, MB | case | 81.5 | 49.5 | rust | 15.6 |
-| 98 | 1.64x | bench/modules/README.md: config: Interpreters: peak memory, MB | toml | 72.5 (fledge interp) | 44.2 | python | 9.4 |
-| 99 | 1.62x | bench/modules/README.md: log: Interpreters: peak memory, MB | text | 24.8 (fledge interp) | 15.3 | python | 11.7 |
-| 100 | 1.60x | bench/modules/README.md: encoding: Interpreters: peak memory, MB | numbers | 97.4 (fledge interp) | 60.9 | ruby | 13.8 |
-| 101 | 1.59x | bench/modules/README.md: image, interpreters: peak memory, MB | png-read | 170.8 (fledge interp) | 107.1 | python | 16.4 |
-| 102 | 1.59x | bench/modules/README.md: encoding: Interpreters: peak memory, MB | base64 | 186.5 (fledge interp) | 117.1 | python | 13.8 |
-| 103 | 1.58x | bench/threads/README.md: Peak memory, MB | psum | 1.9 | 1.2 | fledge --release, 1 thread | 34.7 |
-| 104 | 1.57x | bench/modules/README.md: http: Client, interpreters: download throughput, MB/s | peak memory, MB | 141 (fledge interp) | 90 | php | 11 |
-| 105 | 1.50x | bench/modules/README.md: collections: Compiled: peak memory, MB | set | 17.2 | 11.5 | rust | 12.9 |
-| 106 | 1.49x | bench/modules/README.md: zip: Interpreters: peak memory, MB | archive | 71.2 (fledge run) | 47.7 | python | 16 |
-| 107 | 1.47x | bench/modules/README.md: postgres: Interpreters: peak memory, MB | query | 53.1 (fledge interp) | 36.1 | php | 12 |
-| 108 | 1.47x | bench/modules/README.md: image, interpreters: peak memory, MB | jpeg-write | 123.7 (fledge interp) | 84.3 | php | 16.4 |
-| 109 | 1.46x | bench/modules/README.md: zip: Interpreters: peak memory, MB | compress | 150 (fledge interp) | 103 | ruby | 16 |
-| 110 | 1.42x | bench/modules/README.md: llm: Interpreters: peak memory, MB | 2,000 requests | 27.8 (fledge interp) | 19.6 | python | 15 |
-| 111 | 1.39x | bench/modules/README.md: http: Client, interpreters: download throughput, MB/s | 10 x 64 MB | 3962 (fledge interp) | 5508 | bun | 11 |
-| 112 | 1.39x | bench/modules/README.md: collections: Interpreters: peak memory, MB | set | 21.9 (fledge interp) | 15.8 | luajit | 12.9 |
-| 113 | 1.36x | bench/modules/README.md: image, interpreters: peak memory, MB | png-write | 158.8 (fledge interp) | 116.7 | python | 16.4 |
-| 114 | 1.36x | bench/modules/README.md: unicode: Interpreters: peak memory, MB | nfc | 71.5 (fledge interp) | 52.7 | ruby | 15.6 |
-| 115 | 1.34x | bench/modules/README.md: window: peak memory, MB | shapes | 6.3 | 4.7 | c | 31.4 |
-| 116 | 1.33x | bench/modules/README.md: regex: Compiled: peak memory, MB | captures | 130.1 | 98 | c | 14.9 |
-| 117 | 1.29x | bench/parallel/README.md: Compiled languages: Peak memory at 28 threads, MB | utree | 4 | 3.1 | Rust | 10 |
-| 118 | 1.28x | bench/modules/README.md: regex: Interpreters: peak memory, MB | captures | 134.2 (fledge interp) | 105 | lua | 14.9 |
-| 119 | 1.27x | bench/modules/README.md: json: Compiled: peak memory, MB | read | 33.4 | 26.3 | rust | 26.8 |
-| 120 | 1.27x | bench/modules/README.md: collections: Compiled: peak memory, MB | lru | 6.2 | 4.9 | Zig | 12.9 |
-| 121 | 1.23x | bench/modules/README.md: image: peak memory, MB | png-write | 155 | 126 | rust image | 19.0 |
-| 122 | 1.23x | bench/modules/README.md: process: Interpreters: peak memory, MB | capture | 60.4 (fledge interp) | 49.3 | php | 10.1 |
-| 123 | 1.21x | bench/modules/README.md: regex: Compiled: peak memory, MB | ignorecase | 119 | 98 | c | 14.9 |
-| 124 | 1.20x | bench/modules/README.md: http: Client, compiled: download throughput, MB/s | 10 x 64 MB | 3881 | 4662 | C# AOT | 11 |
-| 125 | 1.19x | bench/modules/README.md: json: Interpreters: peak memory, MB | parse | 73.3 (fledge interp) | 61.6 | bun | 26.8 |
-| 126 | 1.19x | bench/modules/README.md: collections: Compiled: peak memory, MB | heap | 6.3 | 5.3 | rust | 12.9 |
-| 127 | 1.18x | bench/modules/README.md: websocket: Compiled: peak memory, MB | 2,000 round trips of 100 KB | 6.5 | 5.5 | rust | 15 |
-| 128 | 1.17x | bench/modules/README.md: vector: peak memory, MB | transform | 14.8 | 12.6 | c | 15.1 |
-| 129 | 1.15x | bench/modules/README.md: window: peak memory, MB | sprites | 5.4 | 4.7 | c | 31.4 |
-| 130 | 1.09x | bench/modules/README.md: c, compiled: peak memory, MB | add | 1.2 | 1.1 | c | 9.1 |
-| 131 | 1.09x | bench/modules/README.md: c, compiled: peak memory, MB | text | 1.2 | 1.1 | c | 9.1 |
-| 132 | 1.09x | bench/modules/README.md: random: Compiled: peak memory, MB | floats | 1.2 | 1.1 | c | 11.4 |
-| 133 | 1.09x | bench/modules/README.md: random: Compiled: peak memory, MB | ints | 1.2 | 1.1 | c | 11.4 |
-| 134 | 1.09x | bench/modules/README.md: terminal: peak memory, MB | style | 1.2 | 1.1 | c | 13.5 |
-| 135 | 1.09x | bench/modules/README.md: terminal: peak memory, MB | progress | 1.2 | 1.1 | c | 13.5 |
-| 136 | 1.08x | bench/modules/README.md: points (value structs): Compiled: peak memory, MB | points | 34.3 | 31.7 | c, c++ | 31.8 |
-| 137 | 1.08x | README.md: Peak memory, Apple M3 Ultra | n-body, 5M steps | 1.23 | 1.14 | ASM ARM | 14 |
-| 138 | 1.07x | bench/modules/README.md: crypto: Compiled: peak memory, MB | sign | 1.47 | 1.38 | c | 11 |
-| 139 | 1.06x | README.md: Peak memory, Apple M3 Ultra | fib(42) | 1.19 | 1.12 | ASM ARM | 14 |
-| 140 | 1.06x | bench/modules/README.md: config: Interpreters: peak memory, MB | env | 43.6 (fledge interp) | 41.3 | luajit | 9.4 |
-| 141 | 1.04x | README.md: Peak memory, Apple M3 Ultra | pipeline | 21.1 | 20.2 | C | 14 |
-| 142 | 1.04x | README.md: Peak memory, Apple M3 Ultra | collatz, 5M | 1.19 | 1.14 | Zero | 14 |
-| 143 | 1.04x | bench/modules/README.md: websocket: Compiled: peak memory, MB | 20,000 round trips of 100 B | 2.4 | 2.3 | fledge | 15 |
-| 144 | 1.04x | bench/modules/README.md: regex: Interpreters: peak memory, MB | ignorecase | 123.1 (fledge interp) | 118.3 | ruby | 14.9 |
-| 145 | 1.03x | README.md: Peak memory, Apple M3 Ultra | trees | 9.23 | 8.95 | Rust | 14 |
+| 54 | 2.75x | bench/embed/README.md: Peak memory of the host process | script → host, 5M calls (fledge_value host function) | 4.4 (Fledge interp) | 1.6 | Lua 5.5 | 11-21 |
+| 55 | 2.75x | bench/embed/README.md: Peak memory of the host process | script → host, 5M calls (C function: fledge_extern / lua_CFunction) | 4.4 (Fledge interp) | 1.6 | Lua 5.5 | 11-21 |
+| 56 | 2.75x | bench/embed/README.md: Peak memory of the host process | host → script, 1M calls | 4.4 (Fledge interp) | 1.6 | Lua 5.5 | 11-21 |
+| 57 | 2.75x | bench/embed/README.md: Peak memory of the host process | 10k entities × 100 ticks through host functions | 4.4 (Fledge interp) | 1.6 | Lua 5.5 | 11-21 |
+| 58 | 2.69x | README.md: Peak memory, Apple M3 Ultra | text | 105 | 39 | C | 14 |
+| 59 | 2.69x | bench/modules/README.md: json: Compiled: peak memory, MB | parse | 68.6 | 25.5 | C# AOT | 26.8 |
+| 60 | 2.69x | bench/embed/README.md: Peak memory of the host process | start and load the script | 4.3 (Fledge interp) | 1.6 | Lua 5.5, LuaJIT | 11-21 |
+| 61 | 2.67x | bench/parallel/README.md: Compiled languages: Peak memory at 28 threads, MB | spectralnorm | 4.8 | 1.8 | C++ | 10 |
+| 62 | 2.63x | bench/modules/README.md: log: Compiled: peak memory, MB | text | 20 | 7.6 | rust | 11.7 |
+| 63 | 2.56x | bench/modules/README.md: collections: Compiled: peak memory, MB | sorted_map | 21.8 | 8.5 | rust | 12.9 |
+| 64 | 2.56x | bench/modules/README.md: collections: Compiled: peak memory, MB | deque | 65.2 | 25.5 | c++ | 12.9 |
+| 65 | 2.54x | bench/modules/README.md: log: Compiled: peak memory, MB | jsonl | 39.9 | 15.7 | rust | 11.7 |
+| 66 | 2.51x | bench/flagship/README.md: logscope peak memory | all cores | 2000 | 797 | Rust | 26 |
+| 67 | 2.46x | bench/modules/README.md: crypto: Compiled: peak memory, MB | encrypt | 166 | 67.4 | c | 11 |
+| 68 | 2.46x | bench/modules/README.md: audio: peak memory, MB | tones | 3.2 | 1.3 | c | 20.6 |
+| 69 | 2.44x | bench/embed/README.md: Peak memory of the host process | 64×64 diffusion field × 200 ticks | 4.4 (Fledge interp) | 1.8 | Lua 5.5 | 11-21 |
+| 70 | 2.42x | bench/embed/README.md: Peak memory of the host process | 1M string events (dispatch on the name, some text building) | 4.6 (Fledge interp) | 1.9 | Lua 5.5, LuaJIT | 11-21 |
+| 71 | 2.27x | bench/modules/README.md: fs: Compiled: peak memory, MB | copy | 6.8 | 3 | rust | 17.1 |
+| 72 | 2.27x | bench/modules/README.md: json: Compiled: peak memory, MB | write | 77.5 | 34.2 | rust | 26.8 |
+| 73 | 2.21x | bench/modules/README.md: unicode: Interpreters: peak memory, MB | count | 86 (fledge interp) | 38.9 | php | 15.6 |
+| 74 | 2.11x | bench/modules/README.md: regex: Compiled: peak memory, MB | ips | 206.9 | 98 | c | 14.9 |
+| 75 | 2.10x | bench/modules/README.md: zip: Compiled: peak memory, MB | compress | 146 | 69.5 | c | 16 |
+| 76 | 2.08x | bench/modules/README.md: sqlite: Interpreters: peak memory, MB | lookup | 26 (fledge interp) | 12.5 | python | 11 |
+| 77 | 2.07x | bench/modules/README.md: process: Interpreters: peak memory, MB | spawn | 5.8 (fledge interp) | 2.8 | lua, luajit | 10.1 |
+| 78 | 2.05x | bench/modules/README.md: vector: peak memory, MB | particles | 11.9 | 5.8 | c | 15.1 |
+| 79 | 2.03x | bench/modules/README.md: collections: Compiled: peak memory, MB | counter | 7.7 | 3.8 | Zig | 12.9 |
+| 80 | 2.01x | bench/modules/README.md: regex: Interpreters: peak memory, MB | ips | 211.1 (fledge interp) | 105 | lua | 14.9 |
+| 81 | 1.99x | bench/modules/README.md: zip: Interpreters: peak memory, MB | decompress | 126 (fledge interp) | 63.4 | ruby | 16 |
+| 82 | 1.98x | bench/modules/README.md: encoding: Compiled: peak memory, MB | numbers | 92.8 | 46.9 | c | 13.8 |
+| 83 | 1.98x | bench/modules/README.md: crypto: Compiled: peak memory, MB | hash | 129 | 65.3 | c | 11 |
+| 84 | 1.93x | bench/parallel/README.md: Compiled languages: Peak memory at 28 threads, MB | fannkuchredux | 2.9 | 1.5 | Swift | 10 |
+| 85 | 1.90x | bench/modules/README.md: postgres: Compiled: peak memory, MB | insert | 7.62 | 4.02 | c | 12 |
+| 86 | 1.88x | bench/modules/README.md: unicode: Compiled: peak memory, MB | nfc | 67.8 | 36 | rust | 15.6 |
+| 87 | 1.80x | bench/modules/README.md: image, interpreters: peak memory, MB | resize | 151.6 (fledge interp) | 84.3 | php | 16.4 |
+| 88 | 1.80x | bench/modules/README.md: image: peak memory, MB | png-read | 167 | 93 | rust image | 19.0 |
+| 89 | 1.78x | bench/parallel/README.md: Compiled languages: Peak memory at 28 threads, MB | pipe | 3.2 | 1.8 | C | 10 |
+| 90 | 1.77x | bench/modules/README.md: crypto: Interpreters: peak memory, MB | encrypt | 161 (fledge run) | 91.2 | php | 11 |
+| 91 | 1.76x | bench/parallel/README.md: Scripting languages: Peak memory at 28 threads, MB | pmap | 46.7 (Fledge interp) | 26.6 | PHP | 11 |
+| 92 | 1.74x | bench/modules/README.md: encoding: Compiled: peak memory, MB | hex | 225.3 | 129.2 | c | 13.8 |
+| 93 | 1.74x | bench/modules/README.md: image: peak memory, MB | jpeg-write | 120 | 69 | c stb | 19.0 |
+| 94 | 1.74x | bench/parallel/README.md: Scripting languages: Peak memory at 28 threads, MB | ptree | 42.9 (Fledge run) | 24.7 | Python | 11 |
+| 95 | 1.73x | bench/modules/README.md: crypto: Interpreters: peak memory, MB | hash | 133 (fledge interp) | 76.7 | python | 11 |
+| 96 | 1.72x | bench/modules/README.md: image: peak memory, MB | jpeg-read | 110 | 64 | c stb | 19.0 |
+| 97 | 1.69x | bench/modules/README.md: encoding: Compiled: peak memory, MB | base64 | 182.7 | 107.9 | c | 13.8 |
+| 98 | 1.69x | bench/modules/README.md: regex: Compiled: peak memory, MB | replace | 318.1 | 188.3 | c | 14.9 |
+| 99 | 1.68x | bench/modules/README.md: regex: Interpreters: peak memory, MB | replace | 322.2 (fledge interp) | 191.3 | lua | 14.9 |
+| 100 | 1.68x | README.md: Peak memory, run from source | words | 115 (Fledge run) | 68.4 | LuaJIT | 8 |
+| 101 | 1.66x | bench/modules/README.md: unicode: Interpreters: peak memory, MB | case | 90.3 (fledge run) | 54.3 | php | 15.6 |
+| 102 | 1.66x | bench/modules/README.md: encoding: Interpreters: peak memory, MB | hex | 229.2 (fledge interp) | 138.1 | python | 13.8 |
+| 103 | 1.65x | bench/modules/README.md: image, interpreters: peak memory, MB | jpeg-read | 114.3 (fledge interp) | 69.4 | php | 16.4 |
+| 104 | 1.65x | bench/modules/README.md: unicode: Compiled: peak memory, MB | case | 81.5 | 49.5 | rust | 15.6 |
+| 105 | 1.64x | bench/modules/README.md: config: Interpreters: peak memory, MB | toml | 72.5 (fledge interp) | 44.2 | python | 9.4 |
+| 106 | 1.62x | bench/modules/README.md: log: Interpreters: peak memory, MB | text | 24.8 (fledge interp) | 15.3 | python | 11.7 |
+| 107 | 1.60x | bench/modules/README.md: encoding: Interpreters: peak memory, MB | numbers | 97.4 (fledge interp) | 60.9 | ruby | 13.8 |
+| 108 | 1.59x | bench/modules/README.md: image, interpreters: peak memory, MB | png-read | 170.8 (fledge interp) | 107.1 | python | 16.4 |
+| 109 | 1.59x | bench/modules/README.md: encoding: Interpreters: peak memory, MB | base64 | 186.5 (fledge interp) | 117.1 | python | 13.8 |
+| 110 | 1.58x | bench/jobs/README.md: Peak memory, MB | hist | 1.9 | 1.2 | fledge --release, 1 thread | 19.8 |
+| 111 | 1.58x | bench/threads/README.md: Peak memory, MB | psum | 1.9 | 1.2 | fledge --release, 1 thread | 34.7 |
+| 112 | 1.57x | bench/modules/README.md: http: Client, interpreters: download throughput, MB/s | peak memory, MB | 141 (fledge interp) | 90 | php | 11 |
+| 113 | 1.50x | bench/modules/README.md: collections: Compiled: peak memory, MB | set | 17.2 | 11.5 | rust | 12.9 |
+| 114 | 1.49x | bench/modules/README.md: zip: Interpreters: peak memory, MB | archive | 71.2 (fledge run) | 47.7 | python | 16 |
+| 115 | 1.47x | bench/modules/README.md: postgres: Interpreters: peak memory, MB | query | 53.1 (fledge interp) | 36.1 | php | 12 |
+| 116 | 1.47x | bench/modules/README.md: image, interpreters: peak memory, MB | jpeg-write | 123.7 (fledge interp) | 84.3 | php | 16.4 |
+| 117 | 1.46x | bench/modules/README.md: zip: Interpreters: peak memory, MB | compress | 150 (fledge interp) | 103 | ruby | 16 |
+| 118 | 1.42x | bench/modules/README.md: llm: Interpreters: peak memory, MB | 2,000 requests | 27.8 (fledge interp) | 19.6 | python | 15 |
+| 119 | 1.39x | bench/modules/README.md: http: Client, interpreters: download throughput, MB/s | 10 x 64 MB | 3962 (fledge interp) | 5508 | bun | 11 |
+| 120 | 1.39x | bench/modules/README.md: collections: Interpreters: peak memory, MB | set | 21.9 (fledge interp) | 15.8 | luajit | 12.9 |
+| 121 | 1.36x | bench/modules/README.md: image, interpreters: peak memory, MB | png-write | 158.8 (fledge interp) | 116.7 | python | 16.4 |
+| 122 | 1.36x | bench/modules/README.md: unicode: Interpreters: peak memory, MB | nfc | 71.5 (fledge interp) | 52.7 | ruby | 15.6 |
+| 123 | 1.34x | bench/modules/README.md: window: peak memory, MB | shapes | 6.3 | 4.7 | c | 31.4 |
+| 124 | 1.33x | bench/modules/README.md: regex: Compiled: peak memory, MB | captures | 130.1 | 98 | c | 14.9 |
+| 125 | 1.29x | bench/parallel/README.md: Compiled languages: Peak memory at 28 threads, MB | utree | 4 | 3.1 | Rust | 10 |
+| 126 | 1.28x | bench/modules/README.md: regex: Interpreters: peak memory, MB | captures | 134.2 (fledge interp) | 105 | lua | 14.9 |
+| 127 | 1.27x | bench/modules/README.md: json: Compiled: peak memory, MB | read | 33.4 | 26.3 | rust | 26.8 |
+| 128 | 1.27x | bench/modules/README.md: collections: Compiled: peak memory, MB | lru | 6.2 | 4.9 | Zig | 12.9 |
+| 129 | 1.23x | bench/modules/README.md: image: peak memory, MB | png-write | 155 | 126 | rust image | 19.0 |
+| 130 | 1.23x | bench/modules/README.md: process: Interpreters: peak memory, MB | capture | 60.4 (fledge interp) | 49.3 | php | 10.1 |
+| 131 | 1.21x | bench/modules/README.md: regex: Compiled: peak memory, MB | ignorecase | 119 | 98 | c | 14.9 |
+| 132 | 1.20x | bench/modules/README.md: http: Client, compiled: download throughput, MB/s | 10 x 64 MB | 3881 | 4662 | C# AOT | 11 |
+| 133 | 1.19x | bench/modules/README.md: json: Interpreters: peak memory, MB | parse | 73.3 (fledge interp) | 61.6 | bun | 26.8 |
+| 134 | 1.19x | bench/modules/README.md: collections: Compiled: peak memory, MB | heap | 6.3 | 5.3 | rust | 12.9 |
+| 135 | 1.18x | bench/modules/README.md: websocket: Compiled: peak memory, MB | 2,000 round trips of 100 KB | 6.5 | 5.5 | rust | 15 |
+| 136 | 1.17x | bench/modules/README.md: vector: peak memory, MB | transform | 14.8 | 12.6 | c | 15.1 |
+| 137 | 1.15x | bench/modules/README.md: window: peak memory, MB | sprites | 5.4 | 4.7 | c | 31.4 |
+| 138 | 1.11x | bench/jobs/README.md: Peak memory, MB | ecs | 16.1 | 14.5 | fledge --release, 1 thread | 19.8 |
+| 139 | 1.09x | bench/modules/README.md: c, compiled: peak memory, MB | add | 1.2 | 1.1 | c | 9.1 |
+| 140 | 1.09x | bench/modules/README.md: c, compiled: peak memory, MB | text | 1.2 | 1.1 | c | 9.1 |
+| 141 | 1.09x | bench/modules/README.md: random: Compiled: peak memory, MB | floats | 1.2 | 1.1 | c | 11.4 |
+| 142 | 1.09x | bench/modules/README.md: random: Compiled: peak memory, MB | ints | 1.2 | 1.1 | c | 11.4 |
+| 143 | 1.09x | bench/modules/README.md: terminal: peak memory, MB | style | 1.2 | 1.1 | c | 13.5 |
+| 144 | 1.09x | bench/modules/README.md: terminal: peak memory, MB | progress | 1.2 | 1.1 | c | 13.5 |
+| 145 | 1.08x | bench/modules/README.md: points (value structs): Compiled: peak memory, MB | points | 34.3 | 31.7 | c, c++ | 31.8 |
+| 146 | 1.08x | README.md: Peak memory, Apple M3 Ultra | n-body, 5M steps | 1.23 | 1.14 | ASM ARM | 14 |
+| 147 | 1.07x | bench/modules/README.md: crypto: Compiled: peak memory, MB | sign | 1.47 | 1.38 | c | 11 |
+| 148 | 1.06x | README.md: Peak memory, Apple M3 Ultra | fib(42) | 1.19 | 1.12 | ASM ARM | 14 |
+| 149 | 1.06x | bench/modules/README.md: config: Interpreters: peak memory, MB | env | 43.6 (fledge interp) | 41.3 | luajit | 9.4 |
+| 150 | 1.04x | README.md: Peak memory, Apple M3 Ultra | pipeline | 21.1 | 20.2 | C | 14 |
+| 151 | 1.04x | README.md: Peak memory, Apple M3 Ultra | collatz, 5M | 1.19 | 1.14 | Zero | 14 |
+| 152 | 1.04x | bench/modules/README.md: websocket: Compiled: peak memory, MB | 20,000 round trips of 100 B | 2.4 | 2.3 | fledge | 15 |
+| 153 | 1.04x | bench/modules/README.md: regex: Interpreters: peak memory, MB | ignorecase | 123.1 (fledge interp) | 118.3 | ruby | 14.9 |
+| 154 | 1.03x | README.md: Peak memory, Apple M3 Ultra | trees | 9.23 | 8.95 | Rust | 14 |
 
-## Size of the program or source (109 rows)
+## Size of the program or source (123 rows)
 
 | # | gap | table | row | Fledge | best | best is | load |
 |---:|---:|---|---|---:|---:|---|---:|
@@ -465,22 +512,36 @@ Not measured again: the old 2-core Xeon table (left out here), source tokens of 
 | 89 | 1.23x | bench/modules/README.md: fs: Compiled: size of the program, KB | copy | 90 | 73 | fledge | 17.1 |
 | 90 | 1.23x | bench/modules/README.md: terminal, interpreters: size of the source | lines | 16 (fledge interp) | 13 | python, node, lua | 22.4 |
 | 91 | 1.22x | bench/modules/README.md: crypto: Interpreters: source tokens | sign | 94 | 77 | ruby | 19 |
-| 92 | 1.18x | README.md: Size of the source in tokens | matmul | 165 | 140 | Kotlin | 14-31 |
-| 93 | 1.16x | README.md: Size of the source in tokens | fib | 43 | 37 | C# | 14-31 |
-| 94 | 1.15x | bench/modules/README.md: websocket: Compiled: run time, seconds | 2,000 round trips of 100 KB | 0.172 | 0.15 | rust | 15 |
-| 95 | 1.14x | bench/modules/README.md: websocket: Compiled: size | binary, KB | 251 | 220 | fledge | 15 |
-| 96 | 1.14x | README.md: Size of the source in tokens | nbody | 888 | 779 | Go | 14-31 |
-| 97 | 1.14x | README.md: Size of the source in tokens | trees | 193 | 170 | Kotlin | 14-31 |
-| 98 | 1.12x | bench/modules/README.md: c, interpreters: size of the source, lines / tokens | tokens | 120 | 107 | ruby | 9.1 |
-| 99 | 1.12x | bench/modules/README.md: c, compiled: size of the source, lines / tokens | lines | 19 | 17 | c | 9.1 |
-| 100 | 1.12x | bench/parallel/README.md: Compiled languages: Size of the source, tokens | pipe | 249 | 223 | Kotlin | 10 |
-| 101 | 1.10x | bench/modules/README.md: zip: Interpreters: source tokens | archive | 150 | 136 | python | 23 |
-| 102 | 1.10x | bench/modules/README.md: jobs: Compiled: size | binary, KB | 180 | 164 | fledge | 11 |
-| 103 | 1.09x | bench/modules/README.md: postgres: Interpreters: source tokens | lookup | 108 | 99 | php | 20 |
-| 104 | 1.08x | bench/parallel/README.md: Compiled languages: Size of the source, tokens | spectralnorm | 433 | 401 | Swift | 10 |
-| 105 | 1.08x | bench/modules/README.md: crypto: Interpreters: source tokens | hash | 70 | 65 | python | 19 |
-| 106 | 1.05x | bench/parallel/README.md: Compiled languages: Size of the source, tokens | wcount | 500 | 475 | Kotlin | 10 |
-| 107 | 1.05x | bench/parallel/README.md: Compiled languages: Size of the source, tokens | psum | 126 | 120 | Java | 10 |
-| 108 | 1.05x | README.md: Size of the source in tokens | sieve | 92 | 88 | C# | 14-31 |
-| 109 | 1.03x | bench/modules/README.md: image, interpreters: size of the source | tokens | 264 (fledge interp) | 256 | python | 16.4 |
+| 92 | 1.22x | bench/shaders/real/README.md: Results: source, lines | cloth | 100 | 82 | slang | 10 |
+| 93 | 1.21x | bench/jobs/README.md: Size of the source: tokens | ecs | 334 | 276 | rust rayon, systems in turn | 19.8 |
+| 94 | 1.18x | README.md: Size of the source in tokens | matmul | 165 | 140 | Kotlin | 14-31 |
+| 95 | 1.16x | README.md: Size of the source in tokens | fib | 43 | 37 | C# | 14-31 |
+| 96 | 1.15x | bench/modules/README.md: websocket: Compiled: run time, seconds | 2,000 round trips of 100 KB | 0.172 | 0.15 | rust | 15 |
+| 97 | 1.14x | bench/modules/README.md: websocket: Compiled: size | binary, KB | 251 | 220 | fledge | 15 |
+| 98 | 1.14x | README.md: Size of the source in tokens | nbody | 888 | 779 | Go | 14-31 |
+| 99 | 1.14x | README.md: Size of the source in tokens | trees | 193 | 170 | Kotlin | 14-31 |
+| 100 | 1.12x | bench/modules/README.md: c, interpreters: size of the source, lines / tokens | tokens | 120 | 107 | ruby | 9.1 |
+| 101 | 1.12x | bench/modules/README.md: c, compiled: size of the source, lines / tokens | lines | 19 | 17 | c | 9.1 |
+| 102 | 1.12x | bench/parallel/README.md: Compiled languages: Size of the source, tokens | pipe | 249 | 223 | Kotlin | 10 |
+| 103 | 1.11x | bench/shaders/real/README.md: Results: source, tokens (o200k_base) | bloom_down | 706 | 637 | slang | 10 |
+| 104 | 1.10x | bench/modules/README.md: zip: Interpreters: source tokens | archive | 150 | 136 | python | 23 |
+| 105 | 1.10x | bench/modules/README.md: jobs: Compiled: size | binary, KB | 180 | 164 | fledge | 11 |
+| 106 | 1.09x | bench/shaders/real/README.md: Results: source, tokens (o200k_base) | rcas | 692 | 632 | slang | 10 |
+| 107 | 1.09x | bench/shaders/real/README.md: Results: source, lines | bloom_down | 47 | 43 | slang | 10 |
+| 108 | 1.09x | bench/modules/README.md: postgres: Interpreters: source tokens | lookup | 108 | 99 | php | 20 |
+| 109 | 1.09x | bench/shaders/real/README.md: Results: source, lines | tonemap | 84 | 77 | slang | 10 |
+| 110 | 1.09x | bench/shaders/real/README.md: Results: source, lines | nbody | 48 | 44 | slang | 10 |
+| 111 | 1.09x | bench/shaders/real/README.md: Results: source, lines | cas | 49 | 45 | slang | 10 |
+| 112 | 1.08x | bench/parallel/README.md: Compiled languages: Size of the source, tokens | spectralnorm | 433 | 401 | Swift | 10 |
+| 113 | 1.08x | bench/modules/README.md: crypto: Interpreters: source tokens | hash | 70 | 65 | python | 19 |
+| 114 | 1.07x | bench/shaders/real/README.md: Results: source, lines | easu | 138 | 129 | slang | 10 |
+| 115 | 1.06x | bench/shaders/real/README.md: Results: source, tokens (o200k_base) | gltf_pbr | 1774 | 1676 | slang | 10 |
+| 116 | 1.05x | bench/parallel/README.md: Compiled languages: Size of the source, tokens | wcount | 500 | 475 | Kotlin | 10 |
+| 117 | 1.05x | bench/parallel/README.md: Compiled languages: Size of the source, tokens | psum | 126 | 120 | Java | 10 |
+| 118 | 1.05x | bench/shaders/real/README.md: Results: source, tokens (o200k_base) | tonemap | 1005 | 959 | slang | 10 |
+| 119 | 1.05x | README.md: Size of the source in tokens | sieve | 92 | 88 | C# | 14-31 |
+| 120 | 1.04x | bench/shaders/real/README.md: Results: source, tokens (o200k_base) | cas | 669 | 641 | slang | 10 |
+| 121 | 1.04x | bench/shaders/real/README.md: Results: source, tokens (o200k_base) | easu | 2280 | 2187 | rust-gpu | 10 |
+| 122 | 1.04x | bench/shaders/real/README.md: Results: source, tokens (o200k_base) | shadow | 523 | 504 | slang | 10 |
+| 123 | 1.03x | bench/modules/README.md: image, interpreters: size of the source | tokens | 264 (fledge interp) | 256 | python | 16.4 |
 

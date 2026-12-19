@@ -115,8 +115,25 @@ mod sys {
         mods.iter().map(|m| unsafe { GetProcAddress(*m, c.as_ptr().cast()) }).find(|p| !p.is_null()).map(|p| p as *const u8)
     }
 }
-pub use sys::lookup;
 use sys::{last_error, open};
+
+/// C functions that a program embedding Fledge gives by address (embed.rs, fledge_extern), by symbol.
+static HOST: std::sync::Mutex<Vec<(String, usize)>> = std::sync::Mutex::new(vec![]);
+pub fn register(name: &str, addr: *const u8) {
+    let mut h = HOST.lock().unwrap_or_else(|e| e.into_inner());
+    h.retain(|x| x.0 != name);
+    h.push((name.to_string(), addr as usize));
+}
+/// The address of a C function: of the host, in this process, or in the libraries loaded so far.
+pub fn lookup(name: &str) -> Option<*const u8> {
+    if name.starts_with("__fledge_x") {
+        let h = HOST.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(x) = h.iter().find(|x| x.0 == name) {
+            return Some(x.1 as *const u8);
+        }
+    }
+    sys::lookup(name)
+}
 
 const MAC: bool = cfg!(target_os = "macos");
 const WIN: bool = cfg!(windows);
@@ -184,6 +201,23 @@ fn brew_dirs(name: &str) -> Vec<String> {
     v
 }
 
+/// `link "Metal.framework"`: the name of an Apple framework.
+fn framework(lib: &str) -> Option<&str> {
+    lib.strip_suffix(".framework")
+}
+/// Load an Apple framework of the system into this process.
+fn open_framework(name: &str) -> Result<(), String> {
+    if !MAC {
+        return Err(format!("`link \"{name}.framework\"`: frameworks exist only on macOS and iOS"));
+    }
+    for d in ["/System/Library/Frameworks", "/Library/Frameworks"] {
+        if open(&format!("{d}/{name}.framework/{name}")) {
+            return Ok(());
+        }
+    }
+    Err(format!("framework `{name}` ({name}.framework) was not found in /System/Library/Frameworks"))
+}
+
 /// Load library `name` into this process, so that its functions can be found by name.
 /// Returns the file that was loaded, as the system found it.
 fn open_lib(name: &str, dirs: &[String]) -> Result<String, String> {
@@ -207,6 +241,10 @@ fn open_lib(name: &str, dirs: &[String]) -> Result<String, String> {
 /// Before `fledge run` and `fledge test`: load the libraries and C files, and make sure every C function is there.
 pub fn load(p: &Prog) -> Result<(), String> {
     for lib in &p.native.libs {
+        if let Some(fw) = framework(lib) {
+            open_framework(fw)?;
+            continue;
+        }
         open_lib(lib, &dirs(lib))?;
     }
     if !p.native.cfiles.is_empty() {
@@ -276,6 +314,11 @@ pub fn link_args(p: &Prog, opt: &str) -> Result<Vec<String>, String> {
         a.extend(p.native.cfiles.iter().cloned());
     }
     for lib in &p.native.libs {
+        if let Some(fw) = framework(lib) {
+            open_framework(fw)?;
+            a.extend(["-framework".to_string(), fw.to_string()]);
+            continue;
+        }
         if WIN {
             a.extend(win_link(lib)?);
             continue;

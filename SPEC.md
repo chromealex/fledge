@@ -24,9 +24,10 @@ Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage or a command that
 More in `fledge spec tools`; what stays the same in 1.x: `fledge spec stability`.
 Editors: `fledge lsp` is a language server; VS Code extension and TextMate grammar in editors/, see spec/editors.md.
 Debugging: `fledge run --trace` lists the calls of a runtime error; `fledge build -g` is for lldb/gdb; `fledge dap` for editors. See spec/debugging.md.
-C programs run Fledge code with libfledge: spec/embedding.md.
+C programs run Fledge code with libfledge: spec/embedding.md; or call `@export fn`s of a library made by `fledge build --release --lib static|shared`: spec/export.md (experimental).
 Coming from another language: `fledge spec from-python`, also `from-js`, `from-rust`, `from-go`, `from-csharp`, `from-java` (Kotlin), `from-c` (C++), `from-lua`, `from-php`, `from-swift`, `from-ruby`.
-WebAssembly (experimental): `fledge build --target wasm32-wasi` or `wasm32-browser FILE`; see spec/wasm.md.
+WebAssembly (experimental): `fledge build --target wasm32-wasi` or `wasm32-browser FILE`; see spec/wasm.md; JavaScript interop: spec/interop.md.
+Phones (experimental): `--target aarch64-apple-ios`, `aarch64-linux-android` and others; see spec/mobile.md.
 
 ## Program
 
@@ -72,7 +73,7 @@ Module-level `var x = 0` and `let t = make()` are globals, set once before `main
 
 `use shapes` at the top of a file gives it the items of shapes.fdg: `shapes.area(x)`, `shapes.Circle(1.0)`, `[shapes.Shape]`.
 `use net/http` gives the name `http`, `use net/http as web` the name `web`. Paths always start in the folder of the main file. Files may use each other.
-Without such a file, `use json` gives the standard module json; `fledge spec json` prints its page. C functions: `extern fn` and `link`, see `fledge spec c`.
+Without such a file, `use json` gives the standard module json; `fledge spec json` prints its page. C functions: `extern fn` and `link`, see `fledge spec c`. Windows COM: `fledge spec com`, `fledge spec bind`.
 Packages from git (EXPERIMENTAL): `fledge add URL`, then `use NAME`; `fledge spec packages`.
 `allow net:api.example.com, read:./data` at the top of the main file limits what the program may do (EXPERIMENTAL): `fledge spec permissions`.
 GPU shaders, vectors and matrices (`vec3`, `mat4`, `@compute(64) fn`): `fledge spec shaders`.

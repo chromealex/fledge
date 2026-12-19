@@ -1,9 +1,12 @@
-mod clif;
+mod cross;
+mod bind_c;
 mod repl;
+mod js;
 mod wasm;
 
 // the compiler without the JIT is the library, see lib.rs
-use fledge::{ast, cgen, diag, fast, interp, modules, native, outline, own, stdlib};
+use fledge::jit::{isa, SYMS, WIDE_SYMS};
+use fledge::{ast, cgen, clif, diag, interp, modules, native, outline, stdlib};
 use fledge::cc;
 pub use fledge::{die, need_main, set_files};
 
@@ -22,42 +25,19 @@ const RUNTIME_A: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfledgert.a
 /// the runtime unit of release builds, see TN_UNIT_RT in runtime.c
 const RUNTIME_O: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rt.o"));
 
-macro_rules! runtime {
-    ($($n:ident),* $(,)?) => {
-        #[link(name = "fledgert", kind = "static")]
-        #[allow(clashing_extern_declarations)] // interp.rs declares them with their types
-        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_add_traps(t: *const u8) -> i64; fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; fn tn_snap_stats(out: *mut i64); fn tn_snap_set_mode(m: i64); }
-        const SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
-    };
+#[link(name = "fledgert", kind = "static")]
+#[allow(clashing_extern_declarations)] // interp.rs declares them with their types
+extern "C" {
+    fn tn_init();
+    fn tn_flush();
+    fn tn_set_traps(t: *const u8);
+    fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char);
+    fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char;
+    fn tn_add_traps(t: *const u8) -> i64;
+    fn tn_snap_stats(out: *mut i64);
+    fn tn_snap_set_mode(m: i64);
 }
-runtime!(
-    tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_mark, tn_release, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_u64, tn_str_float,
-    tn_str_bool, tn_str_bytes, tn_name, tn_str_f32, tn_print_f32, tn_parse_f32, tn_i128_f32, tn_u128_f32, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
-    tn_args, tn_globals, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_snap, tn_exit, tn_unhandled, tn_contract, tn_call_at, tn_call_take,
-    tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
-    tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
-    tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
-    tn_div_i128, tn_div_u128, tn_i128_f, tn_u128_f, tn_str_i128, tn_str_u128, tn_no_fit, tn_box, tn_fold_i128, tn_fold_u128, tn_index_i128,
-    tn_fold, tn_hash64, tn_range, tn_reverse, tn_unique, tn_index, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
-    tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_arr_slice, tn_insert, tn_remove_at, tn_cstr, tn_cstr_in, tn_cstr_at, tn_cstr_reset, tn_from_cstr,
-    tn_side_enter, tn_side_exit, tn_set_in, tn_use, tn_unuse, tn_keep_str, tn_append_in, tn_grow_in, tn_map_put_in, tn_alloc_in, tn_arr_new_in,
-    tn_side_enter_f, tn_side_round, tn_drop_in, tn_keep_new, tn_map_put_drop, tn_map_new_in,
-    tn_conc, tn_tr_enter, tn_tr_set, tn_tr_line,
-);
 
-/// Windows: the runtime functions with an i128, as Cranelift calls them there (see clif::compile)
-#[cfg(windows)]
-macro_rules! wide {
-    ($($n:ident),*) => {
-        #[link(name = "fledgert", kind = "static")]
-        extern "C" { $(fn $n();)* }
-        const WIDE_SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
-    };
-}
-#[cfg(windows)]
-wide!(tn_div_i128_w, tn_div_u128_w, tn_i128_f_w, tn_u128_f_w, tn_i128_f32_w, tn_u128_f32_w, tn_str_i128_w, tn_str_u128_w, tn_no_fit_w, tn_box_w, tn_fold_i128_w, tn_fold_u128_w, tn_index_i128_w);
-#[cfg(not(windows))]
-const WIDE_SYMS: &[(&str, unsafe extern "C" fn())] = &[];
 
 /// `fledge --version`: the version of Cargo.toml, and the commit when built from git (build.rs).
 fn version() -> String {
@@ -85,8 +65,14 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
   fledge build --release --contracts=all FILE  also check ensures and invariant (release keeps requires)
   --no-contracts                  (run, test, build) check no requires, ensures or invariant
   fledge build --release --emit-c C FILE  also keep the generated C in the file C
+  fledge build --release --lib static|shared FILE [-o OUT]  a C library of the `@export fn`s and a header
+  fledge build --lib static|shared [--asan] FILE  a debug library: stops a call that gets an expired result
+                                  (FDG1031); --asan: built with AddressSanitizer. --prefix NAME_ before
+                                  the C names of either kind
   fledge build --target wasm32-wasi FILE  WebAssembly for WASI (wasmtime); wasm32-browser also writes
                                   OUT.mjs, which runs it in a page or node (experimental, needs wasi-sdk)
+  fledge build --target T FILE    for a phone: T is aarch64-apple-ios, aarch64-apple-ios-sim,
+                                  aarch64-linux-android, x86_64-linux-android, ... (experimental, spec/mobile.md)
   --feature NAME                  (run, test, check, build) feature(\"NAME\") is true; --target-os, --target-arch
                                   set target.os and target.arch (spec/conditional.md)
   fledge build -g FILE            debug build for lldb and gdb (C, no optimisation); with --release: optimised
@@ -98,7 +84,9 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
   fledge repl                     read code from standard input; definitions stay
   fledge watch FILE [run|test|check] [ARGS]  run again whenever a file of the program changes
   fledge watch --hot FILE [ARGS]  EXPERIMENTAL: put changed functions into the running program
-  fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl
+  fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl, glsl, webgl2
+                       [--entry NAME]   only this entry point (GLSL has one per text)
+  fledge bind OUT.fdg --winmd W NAME...  Fledge bindings of Win32/COM NAMEs from Windows metadata
   fledge lsp                      language server for editors, over standard input and output
   fledge dap                      debug adapter for editors (DAP over lldb-dap); launch a .fdg `program`
   fledge spec                     print the language reference (give it to your agent)
@@ -122,23 +110,6 @@ fn read(main: &str, changed: &HashMap<String, String>) -> Files {
     let mut f = Files::read(main, changed.clone()).unwrap_or_else(|e| die(e));
     f.caps.cli = ALLOW.get().cloned().flatten();
     f
-}
-
-fn isa(pic: bool, native: bool) -> cranelift::codegen::isa::OwnedTargetIsa {
-    let mut f = settings::builder();
-    f.set("opt_level", "speed").unwrap();
-    f.set("is_pic", if pic { "true" } else { "false" }).unwrap();
-    f.set("enable_llvm_abi_extensions", "true").unwrap(); // passes an i128 in registers, like C
-    f.set("enable_multi_ret_implicit_sret", "true").unwrap(); // a value struct comes back as many values (spec/values.md)
-    f.set("use_colocated_libcalls", "false").unwrap();
-    f.set("unwind_info", "false").unwrap(); // nothing unwinds through Fledge code
-    if cfg!(windows) {
-        // Windows commits the stack one guard page at a time, so frames of more than 4 KiB must touch each page
-        f.set("enable_probestack", "true").unwrap();
-        f.set("probestack_strategy", "inline").unwrap();
-    }
-    f.set("enable_verifier", if cfg!(debug_assertions) { "true" } else { "false" }).unwrap();
-    cranelift_native::builder_with_options(native).unwrap().finish(settings::Flags::new(f)).unwrap()
 }
 
 /// `hot`: see clif::Env::hot.
@@ -168,7 +139,7 @@ fn jit(p: &ast::Prog, tests: bool, hot: Option<usize>) -> (JITModule, clif::Comp
     }
     native::load(p).unwrap_or_else(|e| fail("FDG0009", e));
     let mut m = JITModule::new(b);
-    let c = clif::compile(&mut m, p, tests, hot);
+    let c = clif::compile(&mut m, p, tests, hot, &[], (0, 0));
     m.finalize_definitions().unwrap();
     (m, c)
 }
@@ -314,6 +285,14 @@ fn main() {
     if let Some(cmd @ ("eval" | "repl" | "watch")) = args.first().and_then(|a| a.to_str()) {
         return tools(cmd, &args[1..]);
     }
+    if args.first().is_some_and(|a| a == "bind") {
+        let a: Vec<String> = args[1..].iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        match fledge::bind::main(&a) {
+            Ok(j) => println!("{j}"),
+            Err(e) => die(e),
+        }
+        return;
+    }
     if args.first().is_some_and(|a| a == "explain") {
         let codes: Vec<String> = args[1..].iter().map(|a| a.to_string_lossy().into_owned()).collect();
         exit(fledge::explain::run(&codes));
@@ -353,6 +332,7 @@ fn main() {
     if flag("--trace") || debug {
         fledge::TRACE.store(true, std::sync::atomic::Ordering::Relaxed);
     }
+    let asan = flag("--asan");
     let interpret = flag("--interpret");
     let hot = flag("--hot");
     let no_contracts = flag("--no-contracts");
@@ -387,7 +367,11 @@ fn main() {
     let (os, arch) = (value("--target-os"), value("--target-arch"));
     fledge::cfg::set(features, os, arch);
     let target = value("--target");
+    let entry = value("--entry");
     let emit_c = value("--emit-c").or_else(|| std::env::var("FLEDGE_EMIT_C").ok());
+    let lib = value("--lib");
+    let prefix = value("--prefix");
+    let jni = value("--jni");
     // property tests (src/prop.rs): `fledge test --seed N --cases N`
     let mut number = |n: &str| -> Option<u64> {
         let i = args.iter().position(|a| a == n)?;
@@ -401,6 +385,27 @@ fn main() {
         }
     };
     let popts = fledge::prop::Opts { seed: Some(number("--seed").unwrap_or_else(fledge::prop::new_seed)), cases: number("--cases").map(|n| n.min(i64::MAX as u64) as i64) };
+    if lib.as_deref().is_some_and(|l| l != "static" && l != "shared") {
+        die("--lib takes static or shared".into());
+    }
+    if lib.is_some() && args.first().is_some_and(|a| a != "build") {
+        die("--lib works only with build: `build --lib` for a debug library, `build --release --lib` for the fast one".into());
+    }
+    if (prefix.is_some() || asan) && lib.is_none() {
+        die("--prefix and --asan work only with build --lib".into());
+    }
+    if (prefix.is_some() || asan) && target.is_some() {
+        die("--prefix and --asan work only with a library for this machine, without --target".into());
+    }
+    if asan && release {
+        die("--asan makes a debug library: build --lib static|shared --asan, without --release".into());
+    }
+    if let Some(x) = &prefix {
+        let ok = x.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && x.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !ok || ["tn_", "f_", "fdg_", "x_", "fl_"].iter().any(|r| x.starts_with(r)) {
+            die(format!("--prefix takes the start of a C name, as geo_, that does not start with tn_, f_, fdg_, x_ or fl_; got `{x}`"));
+        }
+    }
     if args.first().is_some_and(|c| c == "build") && target.as_deref().and_then(wasm::parse).is_some() {
         ast::set_ptr32(); // sizes of items in arrays, from the start: the checker uses them too
     }
@@ -523,7 +528,11 @@ fn main() {
     let mut files = read(file, &HashMap::new());
     // spec/contracts.md: a release build keeps only `requires` unless asked for all
     files.contracts = if no_contracts { 0 } else if release && !all_contracts { 1 } else { 2 };
-    let prog = files.front().unwrap_or_else(|e| {
+    // the shader backends need only the signatures of the prelude (src/shader/prelude.rs)
+    files.gpu = cmd == "shader";
+    // check and shader need none of the passes for the CPU backends
+    let prog = if matches!(cmd, "check" | "shader") { files.checked() } else { files.front() };
+    let prog = prog.unwrap_or_else(|e| {
         println!("{}", diag::report(&files, &e));
         exit(1)
     });
@@ -532,15 +541,19 @@ fn main() {
     if !warns.is_empty() && matches!(cmd, "run" | "test") {
         eprintln!("{{\"ok\":true{warns}}}");
     }
+    if cmd != "check" && !prog.native.js.is_empty() && target.as_deref().and_then(wasm::parse) != Some(wasm::Kind::Browser) {
+        let names: Vec<&str> = prog.native.js.iter().map(|j| j.0.as_str()).collect();
+        fail("FDG0017", format!("this program links JavaScript ({}): build it with `fledge build --target wasm32-browser` and run the .mjs in a page or node", names.join(", ")));
+    }
     match cmd {
         "check" => {
             println!("{{\"ok\":true{warns}}}");
             exit(0) // freeing the memory would take longer
         }
         "shader" => {
-            let t = target.as_deref().unwrap_or_else(|| die("shader needs --target msl, wgsl, spirv or hlsl".into()));
-            let t = fledge::shader::Target::parse(t).unwrap_or_else(|| die(format!("there is no target `{t}`; there are msl, wgsl, spirv and hlsl")));
-            let code = fledge::shader::compile(&prog, t).unwrap_or_else(|e| fail("FDG0000", e));
+            let t = target.as_deref().unwrap_or_else(|| die("shader needs --target msl, wgsl, spirv, hlsl or glsl".into()));
+            let t = fledge::shader::Target::parse(t).unwrap_or_else(|| die(format!("there is no target `{t}`; there are msl, wgsl, spirv, hlsl, glsl (GLSL ES 3.00 where it can, else 3.10), webgl2 (GLSL ES 3.00) and gles310")));
+            let code = fledge::shader::compile(&prog, t, entry.as_deref()).unwrap_or_else(|e| fail("FDG0000", e));
             tick("shader", t0);
             match out {
                 Some(o) => {
@@ -550,9 +563,12 @@ fn main() {
                 None if t == fledge::shader::Target::Spirv => die("SPIR-V is binary: give a file with -o".into()),
                 None => {
                     use std::io::Write;
-                    let _ = std::io::stdout().write_all(&code);
+                    let mut o = std::io::stdout().lock();
+                    let _ = o.write_all(&code);
+                    let _ = o.flush();
                 }
             }
+            exit(0) // freeing the program would take longer
         }
         "run" if interpret => interp::run(&prog, &prog_args, time, hot.then_some(file)),
         "run" => {
@@ -612,9 +628,85 @@ fn main() {
                 exit(1);
             }
         }
+        _ if target.as_deref().and_then(cross::parse).is_some() => {
+            let ts = target.as_deref().and_then(cross::parse).unwrap();
+            if let Err(e) = cross::check(&files, &ts) {
+                fail("FDG0017", e.trim_start_matches("FDG0017: ").into());
+            }
+            if native {
+                die("--native is for this machine; it does not go with --target".into());
+            }
+            if jni.is_some() && (lib.as_deref() != Some("shared") || ts.iter().any(|t| t.os != cross::Os::Android)) {
+                die("--jni goes with --target android (or one Android target) and --lib shared".into());
+            }
+            let dir = temp_dir(t0);
+            let t = Instant::now();
+            if let Some(kind) = lib.as_deref() {
+                let stem = lib_stem(file);
+                let build = |tg: &cross::Target, o: &std::path::Path, d: &std::path::Path, jni: Option<&str>| build_lib(&prog, file, d, Some(o.to_string_lossy().as_ref()), &LibHow { shared: kind == "shared", debug: false, asan: false, prefix: None }, false, emit_c.as_deref(), time, Some(tg), jni);
+                let ok = cross::package(&ts, &stem, out.as_deref(), kind == "shared", jni.as_deref(), &dir, &build);
+                let _ = std::fs::remove_dir_all(&dir);
+                match ok {
+                    Ok(r) => {
+                        tick("build", t);
+                        println!("{r}");
+                    }
+                    Err(e) => match e.strip_prefix("FDG0009: ") {
+                        Some(e) => fail("FDG0009", e.into()),
+                        None => die(e),
+                    },
+                }
+                return;
+            }
+            need_main(&prog);
+            if ts.len() > 1 {
+                die(format!("`{}` names {} targets; a program is built for one, as --target {}; a library (--lib) for all", target.unwrap(), ts.len(), ts[0].name()));
+            }
+            let out: String = out.unwrap_or_else(|| std::path::Path::new(file).file_stem().unwrap().to_string_lossy().into());
+            let real = |p: &str| std::fs::canonicalize(p).ok();
+            if let Some(f) = files.all.iter().find(|f| !f.std && real(&f.shown).is_some_and(|r| real(&out) == Some(r))) {
+                die(format!("the output would overwrite {}; choose another name with -o", f.shown));
+            }
+            let ok = cross::build_exe(&prog, &dir, &out, &ts[0], emit_c.as_deref(), RUNTIME_C, time);
+            let _ = std::fs::remove_dir_all(&dir);
+            if let Err(e) = ok {
+                die(e);
+            }
+            tick("build", t);
+            println!("{{\"ok\":true,\"output\":{},\"target\":{}{warns}}}", esc(&out), esc(&ts[0].name()));
+        }
+        _ if lib.is_some() => {
+            let dir = temp_dir(t0);
+            let t = Instant::now();
+            let web = match target.as_deref() {
+                None => false,
+                Some(t) if wasm::parse(t) == Some(wasm::Kind::Browser) => true,
+                Some(t) => die(format!("--lib goes with --target wasm32-browser, phones ({}) or none, not `{t}`", cross::TARGETS)),
+            };
+            if let Some(Err(e)) = web.then(|| wasm::check(&files, &prog)) {
+                fail("FDG0017", e.trim_start_matches("FDG0017: ").into());
+            }
+            let ok = if web {
+                cross::web_lib(&prog, &lib_stem(file), &dir, out.as_deref(), emit_c.as_deref(), RUNTIME_C)
+            } else {
+                let how = LibHow { shared: lib.as_deref() == Some("shared"), debug: !release, asan, prefix: prefix.clone() };
+                build_lib(&prog, file, &dir, out.as_deref(), &how, native, emit_c.as_deref(), time, None, None)
+            };
+            let _ = std::fs::remove_dir_all(&dir);
+            match ok {
+                Ok(r) => {
+                    tick("build", t);
+                    println!("{r}");
+                }
+                Err(e) => match e.strip_prefix("FDG0009: ") {
+                    Some(e) => fail("FDG0009", e.into()),
+                    None => die(e),
+                },
+            }
+        }
         _ => {
             need_main(&prog);
-            let wasm = target.as_deref().map(|t| wasm::parse(t).unwrap_or_else(|| die(format!("there is no build target `{t}`; there are {}", wasm::TARGETS))));
+            let wasm = target.as_deref().map(|t| wasm::parse(t).unwrap_or_else(|| die(format!("there is no build target `{t}`; there are {}, and for phones {}", wasm::TARGETS, cross::TARGETS))));
             if let Some(Err(e)) = wasm.map(|_| wasm::check(&files, &prog)) {
                 fail("FDG0017", e.trim_start_matches("FDG0017: ").into());
             }
@@ -820,7 +912,7 @@ fn headers(args: &[String]) {
 
 fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), String> {
     let mut m = ObjectModule::new(ObjectBuilder::new(isa(true, false), "fledge", default_libcall_names()).unwrap());
-    let c = clif::compile(&mut m, p, false, None);
+    let c = clif::compile(&mut m, p, false, None, &[], (0, 0));
     // int main(int argc, char **argv) { tn_init(); tn_set_traps(table); tn_set_args(argc, argv); fledge_main(); tn_flush(); return 0; }
     let mut ctx = m.make_context();
     let mut fb = FunctionBuilderContext::new();
@@ -928,21 +1020,79 @@ fn debug_info(files: &Files) -> fledge::debuginfo::Debug {
     fledge::debuginfo::Debug { files }
 }
 
+/// Object files of a release build, compiled in parallel and kept in the cache: the units of the program and the
+/// runtime unit. With `lib`, the unit of exported functions too (src/export.rs), compiled for a library.
+struct Objects {
+    objs: Vec<std::path::PathBuf>,
+    cc: std::path::PathBuf,
+    /// the runtime library with the C of standard modules, when the program uses them
+    rt_a: Option<std::path::PathBuf>,
+    header: String,
+    /// for another target (src/cross.rs): the flags that pick it, and its archiver
+    cflags: Vec<String>,
+    ar: Option<std::path::PathBuf>,
+}
+
 /// `dbg`: a debug build (`-g`), and whether it is also optimised (`--release -g`).
 fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, keep: Option<&str>, time: bool, dbg: Option<(&fledge::debuginfo::Debug, bool)>) -> Result<(), String> {
+    let o = objects(p, dir, native, keep, time, None, false, dbg, None)?;
+    let t = Instant::now();
+    let mut libs: Vec<String> = vec![];
+    if let Some(a) = &o.rt_a {
+        libs.push(a.to_string_lossy().into_owned());
+        if cfg!(target_os = "linux") {
+            libs.push("-ldl".into());
+        }
+    }
+    libs.extend(fledge::STACK.iter().map(|a| a.to_string()));
+    libs.extend(fledge::GC_SECTIONS.iter().map(|a| a.to_string()));
+    let r = std::process::Command::new(&o.cc).args(&o.objs).args(&libs).args(["-lm", "-pthread", "-o", out]).args(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?).output().map_err(|e| e.to_string())?;
+    if !r.status.success() {
+        return Err(format!("{} failed: {}", o.cc.display(), String::from_utf8_lossy(&r.stderr)));
+    }
+    if time {
+        eprintln!("link: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+    if dbg.is_some() && cfg!(target_os = "macos") {
+        // the debug information stays in the object files on macOS, which are temporary: collect it in OUT.dSYM
+        let t = Instant::now();
+        let o = std::process::Command::new("dsymutil").arg(out).output().map_err(|e| format!("dsymutil: {e}"))?;
+        if !o.status.success() {
+            return Err(format!("dsymutil failed: {}", String::from_utf8_lossy(&o.stderr)));
+        }
+        if time {
+            eprintln!("dsymutil: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+        }
+    }
+    if let Some(d) = &cache_dir() {
+        prune(d, o.objs.len());
+    }
+    Ok(())
+}
+
+/// `asan`: the whole program and the runtime in one unit, compiled with AddressSanitizer (`build --lib --asan`).
+#[allow(clippy::too_many_arguments)]
+fn objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Option<&str>, time: bool, lib: Option<(&fledge::export::Lib, &str)>, asan: bool, dbg: Option<(&fledge::debuginfo::Debug, bool)>, cross: Option<&cross::Target>) -> Result<Objects, String> {
     let t = Instant::now();
     let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut std_c = String::new();
     for (name, code) in stdlib::STD_C.iter().filter(|m| p.native.std.iter().any(|n| n == m.0)) {
         std_c += &format!("\n// std/{name}.c\n{code}");
     }
-    let c = cgen::emit_with(p, RUNTIME_C, &std_c, false, dbg.map(|d| d.0), fledge::trace());
+    let c = cgen::emit_with(p, RUNTIME_C, &std_c, asan, dbg.map(|d| d.0), fledge::trace() && lib.is_none(), lib);
     if let Some(keep) = keep {
         // the whole program in one file
-        std::fs::write(keep, &cgen::emit_with(p, RUNTIME_C, &std_c, true, dbg.map(|d| d.0), fledge::trace()).units[0]).map_err(|e| format!("cannot write {keep}: {e}"))?;
+        std::fs::write(keep, &cgen::emit_with(p, RUNTIME_C, &std_c, true, dbg.map(|d| d.0), fledge::trace() && lib.is_none(), lib).units[0]).map_err(|e| format!("cannot write {keep}: {e}"))?;
     }
     if time {
         eprintln!("codegen: {:.3} ms, {} units", t.elapsed().as_secs_f64() * 1e3, c.units.len());
+    }
+    if let Some(target) = cross {
+        // the runtime unit is compiled for the target too
+        let tool = cross::tool(target)?;
+        let extra: Vec<String> = if lib.is_some() { vec!["-fvisibility=hidden".into()] } else { vec![] };
+        let objs = cross::objects(&c.units, RUNTIME_C, &tool, dir, &extra)?;
+        return Ok(Objects { objs, cc: tool.cc, rt_a: None, header: c.header, cflags: tool.flags, ar: Some(tool.ar) });
     }
     let t = Instant::now();
     let ccs: &[&str] = if cfg!(windows) { fledge::CCS } else { &["clang", "gcc", "cc"] };
@@ -969,6 +1119,25 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     }
     if native {
         flags.push("-march=native".into());
+    }
+    if lib.is_some_and(|l| l.0.debug) {
+        flags.push("-g".into());
+    }
+    if asan {
+        flags[0] = "-O1".into();
+        flags.extend(["-fsanitize=address", "-fno-omit-frame-pointer"].map(String::from));
+    }
+    if lib.is_some() {
+        // only the exported functions are seen from outside; -fPIC for shared libraries and hosts that are PIE
+        flags.push("-fvisibility=hidden".into());
+        if !cfg!(windows) {
+            flags.push("-fPIC".into());
+        } else {
+            // MinGW reaches variables of other units through .refptr COMDAT sections, which the linker merges by
+            // name across libraries: two Fledge libraries would share one runtime's variables. The small model
+            // reaches them directly (the library is far below 2 GB).
+            flags.push("-mcmodel=small".into());
+        }
     }
     if time {
         eprintln!("find compiler: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
@@ -1068,42 +1237,196 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     if time {
         eprintln!("compile: {:.3} ms, {} of {} units, {} at a time", t.elapsed().as_secs_f64() * 1e3, todo.len(), texts.len(), jobs.min(todo.len()));
     }
-    let t = Instant::now();
-    objs.push(rt);
-    let mut libs: Vec<String> = vec![];
+    if !asan {
+        objs.push(rt); // else the runtime is in the one unit
+    }
+    let mut rt_a = None;
     if !p.native.std.is_empty() {
         // vendored libraries of standard modules (std/lib/*.c); the linker takes only what is missing
         let a = dir.join("rt.a");
         std::fs::write(&a, RUNTIME_A).map_err(|e| e.to_string())?;
-        libs.push(a.to_string_lossy().into_owned());
-        if cfg!(target_os = "linux") {
-            libs.push("-ldl".into());
+        rt_a = Some(a);
+    }
+    Ok(Objects { objs, cc, rt_a, header: c.header, cflags: vec![], ar: None })
+}
+
+/// What `--lib` makes: shared or static, a debug library (without --release), with AddressSanitizer, `--prefix`.
+struct LibHow {
+    shared: bool,
+    debug: bool,
+    asan: bool,
+    prefix: Option<String>,
+}
+
+/// A library has no module-level variables: they are set before `main`, which it does not have, and its calls free
+/// what they leave.
+fn no_globals(p: &ast::Prog) -> Result<(), String> {
+    if p.globals.is_empty() {
+        return Ok(());
+    }
+    Err("a library cannot have module-level `var` or `let` yet: keep the state in a struct that the host passes to each call".into())
+}
+
+/// The name of a library: that of the main file, as a C name.
+fn lib_stem(file: &str) -> String {
+    let raw = std::path::Path::new(file).file_stem().unwrap().to_string_lossy().into_owned();
+    let mut stem: String = raw.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
+    if stem.starts_with(|c: char| c.is_ascii_digit()) {
+        stem.insert_str(0, "fl");
+    }
+    stem
+}
+
+/// `fledge build [--release] --lib static|shared`: a C library of the `@export fn`s and its header (spec/export.md),
+/// also for a phone (`cross`), with JNI functions for the Java class `jni`. Gives the JSON to print.
+#[allow(clippy::too_many_arguments)]
+fn build_lib(p: &ast::Prog, file: &str, dir: &std::path::Path, out: Option<&str>, how: &LibHow, native: bool, keep: Option<&str>, time: bool, cross: Option<&cross::Target>, jni: Option<&str>) -> Result<String, String> {
+    let shared = how.shared;
+    use std::path::{Path, PathBuf};
+    let (mac, win) = match cross {
+        Some(t) => (t.os != cross::Os::Android, false),
+        None => (cfg!(target_os = "macos"), cfg!(windows)),
+    };
+    let stem = lib_stem(file);
+    let exports = fledge::export::exports(p);
+    if exports.is_empty() {
+        return Err("this program has no `@export fn`: mark the functions that C calls, as in `@export fn add(a: int, b: int) -> int`".into());
+    }
+    no_globals(p)?;
+    let names = how.prefix.clone().unwrap_or_default();
+    let pre = how.prefix.clone().unwrap_or(format!("{stem}_"));
+    let syms = fledge::export::symbols(p, &pre, &names);
+    for (_, n) in &exports {
+        let n = &format!("{names}{n}");
+        if ["tn_", "f_", "fdg_", "x_", "fl_"].iter().any(|r| n.starts_with(r)) {
+            return Err(format!("the exported name `{n}` starts like a name of the Fledge runtime; choose another --prefix"));
+        }
+        if syms.iter().filter(|s| *s == n).count() > 1 {
+            return Err(format!("the exported name `{n}` is also a function of the library itself; rename it with @export(c_name)"));
         }
     }
-    libs.extend(fledge::STACK.iter().map(|a| a.to_string()));
-    libs.extend(fledge::GC_SECTIONS.iter().map(|a| a.to_string()));
-    let o = std::process::Command::new(&cc).args(&objs).args(&libs).args(["-lm", "-pthread", "-o", out]).args(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?).output().map_err(|e| e.to_string())?;
-    if !o.status.success() {
-        return Err(format!("{} failed: {}", cc.display(), String::from_utf8_lossy(&o.stderr)));
+    let out: PathBuf = match out {
+        Some(o) => o.into(),
+        None if !shared => format!("lib{stem}.a").into(),
+        None if win => format!("{stem}.dll").into(),
+        None if mac => format!("lib{stem}.dylib").into(),
+        None => format!("lib{stem}.so").into(),
+    };
+    let header = out.parent().unwrap_or(Path::new("")).join(format!("{stem}.h"));
+    let real = |p: &Path| std::fs::canonicalize(p).ok();
+    if [&out, &header].iter().any(|o| real(o).is_some() && real(o) == real(Path::new(file))) {
+        return Err(format!("the output would overwrite {file}; choose another name with -o"));
     }
+    let lib = fledge::export::Lib { prefix: pre, names, shared, windows: win, debug: how.debug };
+    let o = objects(p, dir, native, keep, time, Some((&lib, &stem)), how.asan, None, cross)?;
+    let t = Instant::now();
+    let run = |cmd: &mut std::process::Command| -> Result<(), String> {
+        let r = cmd.output().map_err(|e| format!("{:?}: {e}", cmd.get_program()))?;
+        if r.status.success() { Ok(()) } else { Err(format!("{:?} failed: {}{}", cmd.get_program(), String::from_utf8_lossy(&r.stderr), String::from_utf8_lossy(&r.stdout))) }
+    };
+    let mut objs = o.objs.clone();
+    // C files of `link "x.c"` become part of the library
+    for (i, c) in p.native.cfiles.iter().enumerate() {
+        let obj = dir.join(format!("c{i}.o"));
+        let mut cmd = std::process::Command::new(&o.cc);
+        cmd.args(&o.cflags).args(["-O3", "-w", "-fvisibility=hidden", "-c"]).arg(c).arg("-o").arg(&obj);
+        if !win {
+            cmd.arg("-fPIC");
+        }
+        run(&mut cmd)?;
+        objs.push(obj);
+    }
+    if let Some(a) = &o.rt_a {
+        objs.push(a.clone());
+    }
+    // JNI functions for Java (src/bind_c.rs), made from the header: exported too
+    let mut syms = syms;
+    if let Some(class) = jni {
+        let (c, _) = bind_c::jni(&o.header, &stem, class)?;
+        std::fs::write(dir.join(format!("{stem}.h")), &o.header).map_err(|e| e.to_string())?;
+        let src = dir.join("jni.c");
+        std::fs::write(&src, &c).map_err(|e| e.to_string())?;
+        let obj = dir.join("jni.o");
+        run(std::process::Command::new(&o.cc).args(&o.cflags).args(["-O2", "-w", "-fPIC", "-fvisibility=hidden", "-c", "-I"]).arg(dir).arg(&src).arg("-o").arg(&obj))?;
+        objs.push(obj);
+        syms.extend(c.lines().filter_map(|l| l.strip_prefix("JNIEXPORT ")).filter_map(|l| l.split(" JNICALL ").nth(1)).filter_map(|l| l.split('(').next()).map(String::from));
+    }
+    // libraries of `link`, without the C files that link_args lists too
+    let mut libs: Vec<String> = match cross {
+        // the SDK or NDK of the target has them
+        Some(t) => cross::libs(p, t),
+        None => native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?.into_iter().filter(|a| a != "-O3" && !p.native.cfiles.contains(a)).collect(),
+    };
+    if !win && cross.is_none() {
+        libs.extend(["-lm".to_string(), "-lpthread".to_string()]);
+    }
+    if cfg!(target_os = "linux") && o.rt_a.is_some() {
+        libs.push("-ldl".into());
+    }
+    if how.asan {
+        libs.push("-fsanitize=address".into()); // the host links the AddressSanitizer runtime
+    }
+    let list = dir.join("exports.txt");
+    let _ = std::fs::remove_file(&out);
+    if shared {
+        let mut cmd = std::process::Command::new(&o.cc);
+        cmd.args(&o.cflags);
+        if mac {
+            std::fs::write(&list, syms.iter().map(|s| format!("_{s}\n")).collect::<String>()).map_err(|e| e.to_string())?;
+            let name = out.file_name().unwrap().to_string_lossy();
+            cmd.arg("-dynamiclib").arg(format!("-Wl,-exported_symbols_list,{}", list.display())).arg(format!("-Wl,-install_name,@rpath/{name}"));
+        } else if win {
+            let imp = out.with_file_name(format!("lib{}.dll.a", out.file_stem().unwrap().to_string_lossy()));
+            cmd.arg("-shared").arg(format!("-Wl,--out-implib,{}", imp.display()));
+        } else {
+            std::fs::write(&list, format!("{{ global: {}; local: *; }};\n", syms.join("; "))).map_err(|e| e.to_string())?;
+            let name = out.file_name().unwrap().to_string_lossy();
+            cmd.arg("-shared").arg(format!("-Wl,--version-script={}", list.display())).arg(format!("-Wl,-soname,{name}"));
+        }
+        cmd.args(&objs).arg("-o").arg(&out).args(&libs);
+        if !win {
+            cmd.arg("-pthread");
+        }
+        run(&mut cmd)?;
+    } else {
+        // one object in which only the exported names are global: the runtime of two Fledge libraries, or a
+        // function of the host, cannot clash with it
+        let all = dir.join(format!("{stem}.o"));
+        let mut cmd = std::process::Command::new(&o.cc);
+        cmd.args(&o.cflags).args(["-r", "-nostdlib"]).args(&objs).arg("-o").arg(&all);
+        if cfg!(target_os = "linux") && cross.is_none() {
+            cmd.arg("-no-pie"); // gcc of distributions that make PIE by default would pass -pie, which -r refuses
+        }
+        if mac {
+            std::fs::write(&list, syms.iter().map(|s| format!("_{s}\n")).collect::<String>()).map_err(|e| e.to_string())?;
+            cmd.arg(format!("-Wl,-exported_symbols_list,{}", list.display()));
+        }
+        run(&mut cmd)?;
+        if !mac {
+            std::fs::write(&list, syms.iter().map(|s| format!("{s}\n")).collect::<String>()).map_err(|e| e.to_string())?;
+            let objcopy = match &o.ar {
+                // llvm-objcopy next to llvm-ar of the NDK
+                Some(ar) => ar.with_file_name(format!("llvm-objcopy{}", if cfg!(windows) { ".exe" } else { "" })),
+                None => ["objcopy", "x86_64-w64-mingw32-objcopy", "llvm-objcopy"].iter().find_map(|c| which(c)).ok_or("objcopy is not installed (binutils)")?,
+            };
+            run(std::process::Command::new(objcopy).arg(format!("--keep-global-symbols={}", list.display())).arg(&all))?;
+        }
+        let ar = match &o.ar {
+            Some(ar) => ar.clone(),
+            None => ["ar", "x86_64-w64-mingw32-ar", "llvm-ar"].iter().find_map(|c| which(c)).ok_or("ar is not installed (binutils)")?,
+        };
+        run(std::process::Command::new(ar).arg("rcs").arg(&out).arg(&all))?;
+    }
+    std::fs::write(&header, &o.header).map_err(|e| format!("cannot write {}: {e}", header.display()))?;
     if time {
         eprintln!("link: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
     }
-    if dbg.is_some() && cfg!(target_os = "macos") {
-        // the debug information stays in the object files on macOS, which are temporary: collect it in OUT.dSYM
-        let t = Instant::now();
-        let o = std::process::Command::new("dsymutil").arg(out).output().map_err(|e| format!("dsymutil: {e}"))?;
-        if !o.status.success() {
-            return Err(format!("dsymutil failed: {}", String::from_utf8_lossy(&o.stderr)));
-        }
-        if time {
-            eprintln!("dsymutil: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
-        }
-    }
-    if let Some(d) = &cache {
+    if let Some(d) = &cache_dir() {
         prune(d, objs.len());
     }
-    Ok(())
+    let link: Vec<String> = if shared { vec![] } else { libs };
+    let link: Vec<String> = link.iter().map(|l| esc(l)).collect();
+    Ok(format!("{{\"ok\":true,\"output\":{},\"header\":{},\"link\":[{}]}}", esc(&out.to_string_lossy()), esc(&header.to_string_lossy()), link.join(",")))
 }
 
 /// `cc --version`, which takes a process (20 ms through Apple's /usr/bin shims). It is kept in the cache, under

@@ -1,25 +1,29 @@
 #!/usr/bin/env python3
-"""Benchmark of GPU shaders: Fledge against the same shaders written by hand in MSL, WGSL, GLSL and HLSL.
+"""Benchmark of GPU shaders: Fledge against the same shaders written by hand in MSL, WGSL, GLSL, HLSL, Slang and
+Rust (rust-gpu).
 
-Usage: bench/shaders/bench.py [runs]          (macOS with Metal; needs naga, glslangValidator, spirv-cross, node)
+Usage: bench/shaders/bench.py [runs]          (macOS with Metal; needs naga, glslangValidator, spirv-cross, node;
+                                               slangc and rust-gpu: see tools.py)
 
 Shaders (bench/shaders/src): blur (5 x 5 Gaussian, texture to image, 2048 x 2048), mandel (Mandelbrot, 256
 iterations, 2048 x 2048), pbr (a lit sphere in a fragment shader, 2048 x 2048), reduce (sum of 16M floats, each
 of 64k invocations adds every 64k-th), particles (one step of 4M particles).
 Every version runs on Metal: Fledge and MSL as they are, the rest through SPIR-V (naga for WGSL, glslang for GLSL
-and HLSL) and SPIRV-Cross to MSL. "fledge via SPIR-V" takes that road too. GPU time is the median of `repeat`
+and HLSL, slangc for "slang via SPIR-V", rust-gpu for Rust) and SPIRV-Cross to MSL; "slang" is slangc's own MSL.
+"fledge via SPIR-V" takes the SPIR-V road too. GPU time is the median of `repeat`
 dispatches by Metal's GPU timestamps; the outputs of all versions are compared with the hand-written MSL.
 """
-import json, os, re, shutil, statistics, struct, subprocess, sys, tempfile, time, array
+import functools, json, os, re, shutil, statistics, struct, subprocess, sys, tempfile, time, array
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "modules"))
 from common import FLEDGE, RUNS, table, lines, machine
+from tools import SLANGC, buffer_sizes, rustgpu_build, rustgpu_cmd, slang_layouts, slang_repack
 
 SRC = os.path.join(HERE, "src")
 TMP = tempfile.mkdtemp()
 REPEAT = 100
-COLS = ["fledge", "fledge via SPIR-V", "msl", "wgsl", "glsl", "hlsl"]
+COLS = ["fledge", "fledge via SPIR-V", "msl", "wgsl", "glsl", "hlsl", "slang", "slang via SPIR-V", "rust-gpu"]
 N = 2048
 
 
@@ -91,26 +95,49 @@ def versions(name):
         hsize += os.path.getsize(f"{w}.{st}.hlsl.spv")
     out["glsl"], out["hlsl"] = glsl, hlsl
     spv_size["glsl"], spv_size["hlsl"] = gsize, hsize
+    # Slang: its own MSL, and SPIR-V through SPIRV-Cross; all entry points of the file in one module
+    sh([SLANGC, f"{SRC}/{name}.slang", "-target", "metal", "-line-directive-mode", "none", "-o", w + ".slang.metal"])
+    out["slang"] = {st: (w + ".slang.metal", e) for st, e in entries.items()}
+    sh([SLANGC, f"{SRC}/{name}.slang", "-target", "spirv", "-fvk-use-entrypoint-name", "-o", w + ".slang.spv"])
+    out["slang via SPIR-V"] = {st: (spirv_cross(w + ".slang.spv", e, f"{w}.slangspv.{st}.metal"), e) for st, e in entries.items()}
+    spv_size["slang"] = os.path.getsize(w + ".slang.spv")
+    # rust-gpu: SPIR-V (spirv-builder, release) through SPIRV-Cross, like "fledge via SPIR-V"
+    rustgpu_build(name, w + ".rust.spv")
+    out["rust-gpu"] = {st: (spirv_cross(w + ".rust.spv", e, f"{w}.rust.{st}.metal"), e) for st, e in entries.items()}
+    spv_size["rust-gpu"] = os.path.getsize(w + ".rust.spv")
     # the entry names SPIRV-Cross gives (main becomes main0)
     for col in out:
         for st, (path, e) in out[col].items():
-            if e is None or col not in ("fledge", "msl"):
+            if e is None or col not in ("fledge", "msl", "slang"):
                 src = open(path).read()
                 m = re.search(r"^(?:kernel|vertex|fragment) [^\n(]*?(\w+)\(", src, re.M)
                 out[col][st] = (path, m.group(1))
     return out, spv_size
 
 
-def run(name, files, repeat):
+@functools.cache
+def slang_buffers(name):
+    """Per buffer of the shader, in order: (SPIR-V layout, Metal layout) of its Slang parameter."""
+    src = f"{SRC}/{name}.slang"
+    m, v = slang_layouts(src, "metal"), slang_layouts(src, "spirv")
+    return [(v[p], m[p]) for p in sorted(m, key=lambda p: m[p][0])]
+
+
+def run(name, files, repeat, col=None):
     """Runs one version on Metal; returns the median GPU ms and the output bytes."""
     kind, entries, tg, grid, res = SHADERS[name][:5]
     w = os.path.join(TMP, f"{name}.run")
     os.makedirs(w, exist_ok=True)
-    args, outs = [], []
+    args, outs, sizes = [], [], {}
+    layouts = iter(slang_buffers(name)) if col == "slang" else None
     for i, (k, data) in enumerate(res):
         p = os.path.join(w, f"r{i}")
         if k == "buf":
+            if layouts:
+                # Slang's MSL wants its buffers in Metal's layout, as its reflection gives it
+                data = slang_repack(data, *next(layouts))
             open(p, "wb").write(data)
+            sizes[len(sizes)] = len(data)
             args.append("buf:" + p)
             outs.append(p + ".out")
         elif k == "tex":
@@ -125,15 +152,20 @@ def run(name, files, repeat):
         path, e = files["comp"]
         # metalrun takes the threadgroup size from a comment above the kernel
         src = open(path).read()
+        # Slang writes the attribute [[kernel]], the same as the keyword kernel that metalrun looks for
+        src = re.sub(rf"^\[\[kernel\]\] void {e}\(", f"kernel void {e}(", src, flags=re.M)
         src = re.sub(rf"^(kernel void {e}\()", f"// workgroup size {tg[0]} {tg[1]} {tg[2]}\n\\1", src, count=1, flags=re.M)
         msl = os.path.join(w, "k.metal")
         open(msl, "w").write(src)
-        cmd = [METALRUN, "--repeat", str(repeat), msl, "compute", e, *map(str, grid), *args]
+        extra = buffer_sizes(src, sizes, os.path.join(w, "sizes"))
+        cmd = [METALRUN, "--repeat", str(repeat), msl, "compute", e, *map(str, grid), *args] + [extra] * bool(extra)
     else:
         (vp, ve), (fp, fe) = files["vert"], files["frag"]
         target = os.path.join(w, "target.out")
         outs.append(target)
+        extra = buffer_sizes(open(fp).read(), sizes, os.path.join(w, "sizes"))
         cmd = [METALRUN, "--repeat", str(repeat), fp, "render", f"{ve}@{vp}", fe, str(grid[0]), str(grid[1]), target, *args]
+        cmd += [extra] * bool(extra)
     ms = float(sh(cmd).split()[0])
     return ms, outs
 
@@ -152,19 +184,28 @@ def output(name, outs):
     return open(outs[-1] if which == "target" else os.path.join(TMP, f"{name}.run", f"r{which}.out"), "rb").read()
 
 
-def wall(cmd, runs):
-    ts = []
+def wall(cmds, runs):
+    """Median wall ms of each column's commands (summed); the columns take turns in each round."""
+    ts = {col: [] for col in cmds}
     for _ in range(runs):
-        t = time.perf_counter()
-        sh(cmd)
-        ts.append((time.perf_counter() - t) * 1000)
-    return statistics.median(ts)
+        for col, cs in cmds.items():
+            t = 0.0
+            for cmd in cs:
+                if cmd[0] == "touch":  # not timed: makes cargo rebuild the shader crate
+                    os.utime(cmd[1])
+                    continue
+                s = time.perf_counter()
+                sh(cmd)
+                t += (time.perf_counter() - s) * 1000
+            ts[col].append(t)
+    return {col: statistics.median(v) for col, v in ts.items()}
 
 
 def source_files(name):
     st = list(SHADERS[name][1])
     return {"fledge": [f"{SRC}/{name}.fdg"], "msl": [f"{SRC}/{name}.metal"], "wgsl": [f"{SRC}/{name}.wgsl"],
-            "glsl": [f"{SRC}/{name}.{s}" for s in st], "hlsl": [f"{SRC}/{name}.hlsl"]}
+            "glsl": [f"{SRC}/{name}.{s}" for s in st], "hlsl": [f"{SRC}/{name}.hlsl"], "slang": [f"{SRC}/{name}.slang"],
+            "rust-gpu": [f"{SRC}/{name}.rs"]}
 
 
 METALRUN = os.path.join(TMP, "metalrun")
@@ -173,29 +214,36 @@ sh(["clang", "-fobjc-arc", "-O2", os.path.join(HERE, "..", "..", "tests", "shade
 gpu, compile_ms, msl_size, spv_size, toks, nlines = [], [], [], [], [], []
 for name in SHADERS:
     vs, spv = versions(name)
-    times, ref = {}, None
-    for col in ["msl"] + [c for c in COLS if c != "msl"]:
-        ms = []
-        for _ in range(RUNS):
-            t, outs = run(name, vs[col], REPEAT)
-            ms.append(t)
-        got = output(name, outs)
-        if col == "msl":
-            ref = got
-        else:
-            bad = compare(name, got, ref)
-            if bad:
-                sys.exit(f"{name}, {col}: the output differs from MSL's: {bad}")
-        times[col] = statistics.median(ms)
+    # the columns take turns in each run, so that a change of the GPU's clock or of the load hits all of them
+    order = ["msl"] + [c for c in COLS if c != "msl"]
+    ms, ref = {col: [] for col in order}, None
+    for r in range(RUNS):
+        for col in order:
+            t, outs = run(name, vs[col], REPEAT, col)
+            ms[col].append(t)
+            if r:
+                continue
+            got = output(name, outs)
+            if col == "msl":
+                ref = got
+            else:
+                bad = compare(name, got, ref)
+                if bad:
+                    sys.exit(f"{name}, {col}: the output differs from MSL's: {bad}")
+    times = {col: statistics.median(ms[col]) for col in order}
     gpu.append((name, times))
     w = os.path.join(TMP, name)
     st = SHADERS[name][1]
-    c = {"fledge": wall([FLEDGE, "shader", f"{SRC}/{name}.fdg", "--target", "msl", "-o", w + ".x.metal"], 10),
-         "fledge via SPIR-V": wall([FLEDGE, "shader", f"{SRC}/{name}.fdg", "--target", "spirv", "-o", w + ".x.spv"], 10),
-         "msl": wall(["xcrun", "-sdk", "macosx", "metal", "-c", f"{SRC}/{name}.metal", "-o", w + ".air"], 10),
-         "wgsl": wall(["naga", f"{SRC}/{name}.wgsl", w + ".y.spv"], 10),
-         "glsl": sum(wall(["glslangValidator", "-V", f"{SRC}/{name}.{s}", "-o", w + ".y.spv"], 10) for s in st),
-         "hlsl": sum(wall(["glslangValidator", "-D", "-V", "-S", s, "-e", e, f"{SRC}/{name}.hlsl", "-o", w + ".y.spv"], 10) for s, e in st.items())}
+    cmds = {"fledge": [[FLEDGE, "shader", f"{SRC}/{name}.fdg", "--target", "msl", "-o", w + ".x.metal"]],
+            "fledge via SPIR-V": [[FLEDGE, "shader", f"{SRC}/{name}.fdg", "--target", "spirv", "-o", w + ".x.spv"]],
+            "msl": [["xcrun", "-sdk", "macosx", "metal", "-c", f"{SRC}/{name}.metal", "-o", w + ".air"]],
+            "wgsl": [["naga", f"{SRC}/{name}.wgsl", w + ".y.spv"]],
+            "glsl": [["glslangValidator", "-V", f"{SRC}/{name}.{s}", "-o", w + ".y.spv"] for s in st],
+            "hlsl": [["glslangValidator", "-D", "-V", "-S", s, "-e", e, f"{SRC}/{name}.hlsl", "-o", w + ".y.spv"] for s, e in st.items()],
+            "slang": [[SLANGC, f"{SRC}/{name}.slang", "-target", "metal", "-line-directive-mode", "none", "-o", w + ".z.metal"]],
+            "slang via SPIR-V": [[SLANGC, f"{SRC}/{name}.slang", "-target", "spirv", "-fvk-use-entrypoint-name", "-o", w + ".z.spv"]],
+            "rust-gpu": [["touch", f"{SRC}/{name}.rs"], rustgpu_cmd(name, w + ".z.spv")]}
+    c = wall(cmds, 10)
     compile_ms.append((name, c))
     msl_size.append((name, {col: sum(os.path.getsize(p) for p in {p for p, _ in vs[col].values()}) / 1024 for col in COLS}))
     spv_size.append((name, {("fledge via SPIR-V" if k == "fledge" else k): v / 1024 for k, v in spv.items()}))
@@ -205,12 +253,12 @@ for name in SHADERS:
     nlines.append((name, {col: sum(lines(f) for f in fs) for col, fs in files.items()}))
     print(f"{name}: done", file=sys.stderr, flush=True)
 
-src_cols = ["fledge", "msl", "wgsl", "glsl", "hlsl"]
+src_cols = ["fledge", "msl", "wgsl", "glsl", "hlsl", "slang", "rust-gpu"]
 print(f"\n## shaders\n\n{machine()}; GPU time: median of {RUNS} runs of the median of {REPEAT} dispatches.")
 table("shaders: GPU time, ms", gpu, COLS, chart="shaders-gpu-time", unit=" ms")
 table("shaders: compile time, ms", compile_ms, COLS, "{:.1f}", chart="shaders-compile-time", unit=" ms")
 table("shaders: source, tokens (o200k_base)", toks, src_cols, "{:.0f}", chart="shaders-tokens")
 table("shaders: source, lines", nlines, src_cols, "{:.0f}", chart="shaders-lines")
 table("shaders: MSL given to Metal, KB", msl_size, COLS, "{:.1f}", chart="shaders-msl-size", unit=" KB")
-table("shaders: SPIR-V, KB", spv_size, ["fledge via SPIR-V", "wgsl", "glsl", "hlsl"], "{:.1f}", chart="shaders-spirv-size", unit=" KB")
+table("shaders: SPIR-V, KB", spv_size, ["fledge via SPIR-V", "wgsl", "glsl", "hlsl", "slang", "rust-gpu"], "{:.1f}", chart="shaders-spirv-size", unit=" KB")
 shutil.rmtree(TMP, ignore_errors=True)
