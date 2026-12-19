@@ -253,6 +253,15 @@ as in the other targets (gl_Position is flipped and remapped), so row 0 of a fra
 image and derivatives have the same sign everywhere. GLSL ES cannot load from a depth texture, nor have 64-bit
 integers (an error says so); WGSL has no 64-bit integers either.
 
+The OpenGL ES of the Android emulator (API 30, seen in our CI) ignores sampler objects and reads a DEPTH_COMPONENT32F
+texture wrongly: set the filters on the texture, and use DEPTH_COMPONENT24 for a shadow map.
+
+## One scene on every API
+
+tests/scene.sh draws one scene with Metal, Vulkan, Direct3D 12, WebGL2, WebGPU and OpenGL ES, from the same shaders
+(tests/scene/shaders.fdg), and compares the pictures. Its host programs show how to bind what `fledge shader` writes:
+depth, mip levels, a shadow map, instances, blending, a pass into an HDR target; d3d12.fdg has the sampler heap of naga.
+
 ## Errors
 
 FDG0013 code that cannot run on the GPU, in a function that runs there. FDG0014 a struct of a buffer whose layout
