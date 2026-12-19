@@ -1,0 +1,98 @@
+// The Computer Language Benchmarks Game: k-nucleotide
+// https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/knucleotide.html
+// Fledge port: read sequence THREE, count every k-nucleotide of each length in a hashtable (Fledge's map,
+// grown from empty) with one procedure, as the published programs do; keys are the letters packed in 2 bits
+// each, as in most of them. The seven lengths are counted in parallel.
+use math
+
+const CODES = "ACGT"
+
+fn code(c: int) -> long {
+	return match c {
+		'A'|'a' => 0
+		'C'|'c' => 1
+		'G'|'g' => 2
+		_ => 3
+	}
+}
+
+// counts of all k-nucleotides of seq
+fn frequencies(seq: [u8], k: int) -> {long: int} {
+	let counts: {long: int} = {}
+	let mask = (long(1)<<(2*k))-1
+	var key: long = 0
+	for i in 0..len(seq) {
+		key = ((key<<2)|long(seq[i]))&mask
+		if i>=k-1 {
+			counts[key] = get(counts, key, 0)+1
+		}
+	}
+	return counts
+}
+
+fn decode(key: long, k: int) -> str {
+	var s = ""
+	for i in 0..k {
+		let c = (key>>long(2*(k-1-i)))&3
+		s += chr(CODES[int(c)])
+	}
+	return s
+}
+
+fn encode(s: str) -> long {
+	var key: long = 0
+	for c in s {
+		key = (key<<2)|code(c)
+	}
+	return key
+}
+
+fn fixed3(x: f64) -> str {
+	let v = long(math.round(x*1000.0))
+	let frac = str(v%1000)
+	return str(v/1000)+"."+"000"[len(frac)..]+frac
+}
+
+struct Entry {
+	name: str
+	count: int
+}
+
+fn main() {
+	let text = read_input()
+	let start = find(text, ">THREE")
+	var at = start
+	while text[at]!='\n' {
+		at += 1
+	}
+	// the sequence as codes 0..3, without line breaks
+	let seq: [u8] = []
+	for i in at+1..len(text) {
+		let c = text[i]
+		if c!='\n' {
+			push(seq, code(c))
+		}
+	}
+	let ks = [1, 2, 3, 4, 6, 12, 18]
+	let tables: [{long: int}] = array(len(ks), {})
+	parallel for i in 0..len(ks) {
+		tables[i] = frequencies(seq, ks[i])
+	}
+	for t in 0..2 {
+		let k = ks[t]
+		let counts = tables[t]
+		let total = f64(len(seq)-k+1)
+		let entries = map(keys(counts), key => Entry { name: decode(key, k), count: counts[key] })
+		sort_by(entries, e => e.name)
+		sort_by(entries, e => -e.count)
+		for e in entries {
+			print(e.name+" "+fixed3(100.0*f64(e.count)/total))
+		}
+		print("")
+	}
+	let wanted = ["GGT", "GGTA", "GGTATT", "GGTATTTTAATT", "GGTATTTTAATTTATAGT"]
+	for i in 0..len(wanted) {
+		let w = wanted[i]
+		print($"{get(tables[i + 2], encode(w), 0)}\t{w}")
+	}
+}
