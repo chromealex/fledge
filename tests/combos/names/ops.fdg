@@ -35,12 +35,12 @@ fn main() {
 	let t = json.write(all)
 	print(t)
 	if let back = json.read(All, t) {
-		print(json.write(back) == t)
+		print(json.write(back)==t)
 	} else e {
-		print("ERR " + e)
+		print("ERR "+e)
 	}
 	print($"{reflect.id(a.R) == reflect.id(b.R)} {join(reflect.fields(a.R), ",")} {join(reflect.fields(b.R), ",")} {join(reflect.fields(R), ",")} {join(reflect.fields(a.K), ",")} {join(reflect.fields(b.K), ",")}")
 	if let back = reflect.decode(All, reflect.encode(all)) {
-		print(json.write(back) == t)
+		print(json.write(back)==t)
 	}
 }

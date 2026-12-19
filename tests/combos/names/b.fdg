@@ -30,7 +30,7 @@ fn +(p: R, q: R) -> R {
 }
 
 fn ==(p: R, q: R) -> bool {
-	return p.x%7 == q.x%7
+	return p.x%7==q.x%7
 }
 
 fn <(p: R, q: R) -> bool {
