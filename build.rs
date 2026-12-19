@@ -87,7 +87,12 @@ fn main() {
     }
     // The runtime unit of release builds, ready made; flags as in build_release in main.rs.
     // rt1.o: the same for programs on one thread (TN_ONE_THREAD, see one_thread in main.rs)
+    // Windows has none: its linker reports tn_needs_threads also in functions that the program does not use.
     for (one, name) in [(false, "rt.o"), (true, "rt1.o")] {
+        if one && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+            std::fs::write(std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join(name), "").unwrap();
+            continue;
+        }
         let mut b = new();
         unaligned(&mut b);
         b.file("src/runtime.c").define("TN_UNIT_RT", None).opt_level(3).pic(true).warnings(false);

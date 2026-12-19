@@ -51,6 +51,11 @@ done
 # the threads of servers: `main` may wait for a handler, and a thread that ends gives its memory back
 for f in wait threads; do "$fledge" build --release "$here/net/$f.fdg" -o "$dir/$f" > "$dir/log" || { echo "FAIL build $f: $(cat "$dir/log")"; bad=1; }; done
 python3 "$here/net/threads.py" "$dir/wait" "$dir/threads" || { echo "FAIL threads of servers"; bad=1; }
+# the other side closes the connection while the program writes; below also with TLS
+[ -n "$win" ] && echo "SKIP closed connections: Windows has no SIGPIPE" || {
+    "$fledge" build --release "$here/net/peer.fdg" -o "$dir/peer" > "$dir/log" || { echo "FAIL build peer: $(cat "$dir/log")"; bad=1; }
+    python3 "$here/net/peer.py" "$dir/peer" || { echo "FAIL closed connections"; bad=1; }
+}
 # websocket server against Node's WebSocket client, when Node 22 or newer is there
 if command -v node > /dev/null && node -e 'process.exit(typeof WebSocket === "function" ? 0 : 1)'; then
     p=$(port)
@@ -70,6 +75,7 @@ elif [ -n "$win" ] && "$fledge" run "$here/net/tls.fdg" serve 0 0 /no /no 2>&1 |
 else
     MSYS_NO_PATHCONV=1 "$ossl" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$dir/key.pem" -out "$dir/cert.pem" -days 2 \
         -subj /CN=localhost -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" 2> /dev/null
+    [ -n "$win" ] || python3 "$here/net/peer.py" "$dir/peer" "$dir/cert.pem" "$dir/key.pem" || { echo "FAIL closed connections with TLS"; bad=1; }
     "$fledge" build --release "$here/net/tls.fdg" -o "$dir/tls" > /dev/null || { echo "FAIL build tls"; bad=1; }
     p=$(port); p2=$(port)
     "$dir/tls" serve $p $p2 "$dir/cert.pem" "$dir/key.pem" 2> "$dir/err" &

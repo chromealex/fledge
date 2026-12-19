@@ -65,6 +65,7 @@ The new code keeps the limits, host functions and capabilities that the program 
 
 Programs run in the interpreter (`fledge run --interpret`), unless the host asks for machine code (below).
 One call runs at a time. Calls from other threads wait.
+The standard modules leave what the host has set for SIGPIPE as it is.
 Calls use at most 1 MB of the caller's stack; `fledge_set_stack` changes that. Deeper recursion stops with FDG1009.
 `exit` inside a call is a runtime error (FDG1016). `print` writes to standard output.
 A runtime error frees all memory of the call, as a return does.

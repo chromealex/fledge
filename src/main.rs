@@ -1273,8 +1273,8 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
         }
     }
     // FLEDGE_TEST_ONE_THREAD: as if one_thread saw no threads, to test that the linker then does (tests/one_thread.sh)
-    // A library may be called from any thread, and other targets have no such runtime object.
-    let one = !threads && lib.is_none() && !asan && cross.is_none() && (one_thread(p, &c.units, c.head, &std_c) || std::env::var_os("FLEDGE_TEST_ONE_THREAD").is_some());
+    // A library may be called from any thread, and Windows (build.rs) and other targets have no such runtime object.
+    let one = !threads && !cfg!(windows) && lib.is_none() && !asan && cross.is_none() && (one_thread(p, &c.units, c.head, &std_c) || std::env::var_os("FLEDGE_TEST_ONE_THREAD").is_some());
     if time {
         eprintln!("runtime: {}", if one { "one thread" } else { "threads" });
     }
