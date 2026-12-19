@@ -7,7 +7,7 @@ Its code is built into the compiler, so a program needs nothing else, and pays o
 
 | File | What |
 |---|---|
-| `std/NAME.fdg` | the Fledge code; its items are `NAME.item` for the program, names beginning with `_` stay inside |
+| `std/NAME.fdg` | the Fledge code; its items are `NAME.item` for the program, except undocumented C functions and functions and fields with a `ptr` (FDG0029) |
 | `std/NAME.c` | optional C code; part of the runtime library (build.rs takes every `std/*.c`) |
 | `std/lib/*.c` | C code that includes vendored libraries from `vendor/`; only in the runtime library, never pasted |
 | `spec/modules/NAME.md` | the page that `fledge spec NAME` prints: what it is for, all functions, one example; at most 600 tokens |
@@ -50,6 +50,11 @@ Its code is built into the compiler, so a program needs nothing else, and pays o
      `std/lib/NAME.c` that includes it (`#include "stb/stb_image.h"`). That code is only in the runtime library:
      release builds of programs that use a standard module link it after their own C file. std/NAME.c declares
      the few functions it calls from there; Fledge calls only `fdg_` functions of std/NAME.c (image, audio).
+   - Name each C function in `C_TABLE` of src/caps.rs with the capabilities it needs, or 0; a documented one that
+     programs call directly also in `C_PUBLIC`, and public functions that need something in `TABLE`. A unit test
+     fails when an entry is missing.
+   - Programs can change every field of a struct. Check what C relies on, such as lengths and sizes, in the Fledge
+     function that calls it (`assert`), and add the case to tests/std_private/cases.fdg.
    - Keep Linux working: guard platform code with `#ifdef __APPLE__` / `#ifdef __linux__`.
    - Types at the boundary are those of `extern fn`: see `fledge spec c`. A standard module may also pass its
      structs (the address of the fields, placed as `Layout::new` says); function values go to C as for any

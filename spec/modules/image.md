@@ -1,8 +1,9 @@
 # image: PNG and JPEG pictures
 
 Read, write, scale, cut and combine pictures. Decoding and encoding come from stb_image (vendored); PNG files are
-written by Fledge's own encoder, which favours speed as Rust's `image` does: 5 times as fast as with zlib, the files
-about 7% larger for a noisy picture and about 30% for one with repeated patterns.
+written by Fledge's own encoder, which looks for repeated parts only where a short trial finds them: 4 to 10 times as
+fast as zlib at level 2 on photos, about 2 times on text and user interfaces. Files were at most 1.15 times as
+large in our tests, often smaller.
 
 ```
 struct Image { width: int, height: int, pixels: [u8] }
@@ -24,6 +25,7 @@ Colours as one number are `0xRRGGBBAA` longs.
 | `paste(img, src, x, y)` | draws src onto img, blending by the alpha of src |
 | `get(img, x, y)`, `set(img, x, y, rgba)` | one pixel |
 
+`width` and `height` must fit `pixels`: after a change of one of them, others of these functions stop with FDG1008.
 Errors are texts such as `photo.png: Unable to open file`.
 
 ```

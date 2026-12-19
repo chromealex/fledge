@@ -123,9 +123,12 @@ wrong $'use shapes\nuse net/shapes' FDG0004 2 'another file above is already cal
 wrong $'use shapes\nuse shapes as s' FDG0004 2 'shapes.fdg is already used above, as `shapes`'
 wrong $'use shapes\nfn shapes() { }' FDG0004 2 '`shapes` is the name of a file here'
 wrong $'use shapes\nfn f(shapes: int) { }' FDG0004 2 '`shapes` is the name of a file here'
-wrong $'use shapes\nfn f() {\n    shapes._help()\n}' FDG0005 3 '`_help` is private to shapes.fdg'
-wrong $'use net/http\nfn f(c: http.Conn) {\n    print(c._id)\n}' FDG0005 3 'the field `_id` is private to net/http.fdg'
-wrong $'use net/http\nfn f() {\n    let c = http.Conn { url: "" }\n}' FDG0005 3 'only functions of net/http.fdg can create it'
+printf '%s\n' $'use shapes\nfn f() {\n    shapes._help()\n}' > a.fdg
+[ "$("$fledge" check a.fdg)" = '{"ok":true}' ] || fail "public underscore member"
+printf '%s\n' $'use net/http\nfn f(c: http.Conn) {\n    print(c._id)\n}' > a.fdg
+[ "$("$fledge" check a.fdg)" = '{"ok":true}' ] || fail "public underscore member"
+printf '%s\n' $'use net/http\nfn f() {\n    let c = http.Conn { _id: 1, url: "" }\n}' > a.fdg
+[ "$("$fledge" check a.fdg)" = '{"ok":true}' ] || fail "public underscore member"
 wrong $'use shapes\nfn f() {\n    print(shapes.volume(3))\n}' FDG0005 3 '`fledge outline shapes.fdg` shows what there is'
 wrong $'use shapes\nfn f() {\n    print(shapes)\n}' FDG0005 3 'write `shapes.` and the name of an item'
 wrong $'use shapes\nfn f() {\n    shapes.MAX = 3\n}' FDG0007 3 '`shapes.MAX` is a constant'
@@ -153,6 +156,7 @@ cd "$here/modules/shop" || exit 1
 cat > "$dir/want" <<'FLEDGE'
 // Areas and points.
 use data/store
+const _extra = 5
 // at most this many, from another file that uses this one
 const MAX = store.LIMIT+_extra
 // a point in meters
@@ -166,10 +170,11 @@ enum Kind { Small, Big }
 // in square meters
 fn area(s: Shape) -> f64
 fn norm(p: Point) -> int
+fn _sq(x: int) -> int
 FLEDGE
 "$fledge" outline shapes.fdg | cmp - "$dir/want" || fail "outline"
 "$fledge" outline data/store.fdg data/money.fdg > "$dir/out"
-grep -q '^// file data/money.fdg$' "$dir/out" && grep -qF 'struct Store { count: int, ... }' "$dir/out" || { fail "outline of two files"; cat "$dir/out"; }
+grep -q '^// file data/money.fdg$' "$dir/out" && grep -qF 'struct Store { count: int, _items: {str: int} }' "$dir/out" || { fail "outline of two files"; cat "$dir/out"; }
 [ "$("$fledge" outline --all main.fdg | grep -c '^// file')" = 4 ] || fail "outline --all"
 cat > "$dir/e/o.fdg" <<'FLEDGE'
 fn f(
@@ -186,7 +191,7 @@ enum E {
 fn _g() { }
 fn unfinished(a: int) -> [int] {
 FLEDGE
-[ "$("$fledge" outline "$dir/e/o.fdg")" = $'fn f(a: int, m: {str: [int]}) -> {str: int}\nenum E { A(int, {str: int}), B }\nfn unfinished(a: int) -> [int]' ] || fail "outline of an unfinished file"
+[ "$("$fledge" outline "$dir/e/o.fdg")" = $'fn f(a: int, m: {str: [int]}) -> {str: int}\nstruct _Hidden { a: int }\nenum E { A(int, {str: int}), B }\nfn _g()\nfn unfinished(a: int) -> [int]' ] || fail "outline of an unfinished file"
 calls() { [ "$("$fledge" outline --calls "$1" main.fdg)" = "$2" ] || { fail "calls $1"; "$fledge" outline --calls "$1" main.fdg; }; }
 calls shapes.MAX '{"ok":true,"name":"shapes.MAX","defined":{"file":"shapes.fdg","line":6,"text":"const MAX = store.LIMIT+_extra"},"uses":[{"file":"main.fdg","line":6,"text":"const DOUBLE = shapes.MAX*2"},{"file":"main.fdg","line":55,"text":"shapes.MAX => print(\"max\")"}]}'
 calls scale '{"ok":true,"name":"scale","defined":{"file":"main.fdg","line":22,"text":"fn scale(n: int) -> int {"},"uses":[{"file":"data/store.fdg","line":24,"text":"return main.scale(sum)/money.RATE"}]}'

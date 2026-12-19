@@ -1,0 +1,3 @@
+# Rev2 handoff 18 — cooperative timeout/cancellation
+
+VM dispatch and existing tree checkpoints invoke optional TLS stop callback. Embedded call installs stack-local context with monotonic Instant deadline and atomic cancellation generation, clears callback after tn_catch returns. Added C setters and runtime diagnostic 219. Zero timeout disables; cancellation is not sticky across calls. No hard deadline: native code, I/O, workers, queue wait and argument conversion are outside scope. Callback overhead on every dispatch not measured. Tests not run; cancellation/timeout/recovery regression and cleanup audit pending. All work on rev2.

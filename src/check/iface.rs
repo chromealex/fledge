@@ -33,9 +33,6 @@ pub fn find(files: &Files, list: &[Iface], file: usize, n: &str) -> Option<usize
         Some((m, n)) => (files.all[file].uses.iter().find(|u| u.name == m)?.file?, n),
         None => (file, n),
     };
-    if f != file && n.starts_with('_') {
-        return None;
-    }
     list.iter().position(|i| i.name == n && files.at(i.sp.s) == f)
 }
 
