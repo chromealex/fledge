@@ -1,7 +1,7 @@
 # objc: Objective-C on macOS and iOS
 
-EXPERIMENTAL. For Apple frameworks (Metal, AppKit), on arm64 and x86-64. `tools/objc_bindgen.py` writes bindings of
-whole frameworks from the SDK headers (`examples/metal/`).
+EXPERIMENTAL. For Apple frameworks (Metal, AppKit), on arm64 and x86-64. `tools/objc_bindgen.py` (from the repository:
+https://github.com/chromealex/fledge/tree/main/tools) writes bindings of whole frameworks from the SDK headers (`examples/metal/`).
 
 An object is an `objc.id`. Its region (spec/memory.md) releases it: at the end of the function or loop round that
 took it, or when the field that keeps it is overwritten. Programs call no retain, release or autorelease pool.
