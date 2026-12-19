@@ -45,7 +45,7 @@ Parts marked *experimental* may still change in 1.x. `fledge spec stability` lis
 - **Two ways to run.** `fledge run` compiles in memory with Cranelift and runs the program. `fledge build --release` makes a
   native program through clang or gcc.
 - **Errors are JSON, many with a ready fix.** `fledge fix` applies the fixes, also for habits from other languages such as
-  `let mut`, `;`, `i32` or a missing `return`.
+  `let mut`, `;` or a missing `return`.
 - **Sized numbers.** `int` has 32 bits and stops on overflow instead of giving a wrong result; there are types from `u8` to `u128`
   and `f32`, `f64`.
 - **No garbage collector.** The compiler finds when memory can be freed ([spec/memory.md](spec/memory.md)).
@@ -58,8 +58,8 @@ Parts marked *experimental* may still change in 1.x. `fledge spec stability` lis
 - **macOS, Linux and Windows.** *Experimental:* iOS and Android ([spec/mobile.md](spec/mobile.md)), the browser and other WebAssembly
   hosts ([spec/wasm.md](spec/wasm.md)).
 - **Shaders** (*experimental*). GPU functions in the same language, from one source for Metal, Vulkan (SPIR-V), Direct3D 12 (HLSL),
-  WebGPU (WGSL), WebGL2 and OpenGL ES. They run on the CPU too, so a test can check them. Some features, such as ray queries, are
-  missing on some targets ([spec/shaders.md](spec/shaders.md)).
+  WebGPU (WGSL), WebGL2 and OpenGL ES. They run on the CPU too, so a test can check them. Not every target has every feature:
+  WebGL2, for example, has no compute shaders ([spec/shaders.md](spec/shaders.md)).
 - **Graphics APIs** (*experimental*): bindings for Vulkan, WebGL2 and WebGPU, Metal through Objective-C, and Direct3D 12 through
   bindings that `fledge bind` writes from Microsoft's metadata ([examples](examples), [spec/bind.md](spec/bind.md)).
 - **Inside C and C++ programs** (*experimental*). Fledge as a script language, with limits on memory, steps and time for each call
