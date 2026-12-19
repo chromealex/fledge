@@ -76,6 +76,8 @@ where C and all others print 8195494005.
 
 ### interpreters: run time, seconds
 
+**The Ruby column is not right, its times are too slow.** It was measured on 18 December 2026 with an x86-64 Ruby 3.4.2, which this Mac translates with Rosetta; all other languages ran as ARM64 programs. It will be measured again before 1.0.
+
 <!-- chart: public-plb2-interp-time unit=" s" title="plb2, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 18-90, best of 5, measured under load" -->
 ![plb2, interpreters: run time, seconds](../../charts/public-plb2-interp-time.svg)
 
@@ -87,6 +89,8 @@ where C and all others print 8195494005.
 | bedcov 1,000,000 | 9.05 | 🟢 **1.95** | 2.17 | 🟢 **1.93** | 🔴 52.3 | 5.44 | – | 9.27 | – | 10.4 |
 
 ### interpreters: peak memory, MB
+
+**The Ruby column is not right, its times are too slow.** It was measured on 18 December 2026 with an x86-64 Ruby 3.4.2, which this Mac translates with Rosetta; all other languages ran as ARM64 programs. It will be measured again before 1.0.
 
 <!-- chart: public-plb2-interp-memory unit=" MB" title="plb2, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 18-90, best of 5, measured under load" -->
 ![plb2, interpreters: peak memory, MB](../../charts/public-plb2-interp-memory.svg)

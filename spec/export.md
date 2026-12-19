@@ -82,6 +82,10 @@ runtime error of every thread. `exit` inside the library is FDG1016, not the end
 crashes the host as in C, and so does a bad memory access in C code that Fledge calls: the library installs no signal
 handlers and does not touch stdout buffering. For isolation, run Fledge in a process of its own.
 
+The library leaves a failed call by a jump that unwinds nothing, and only over its own frames: a call that a callback makes
+ends in that call. An exception of the host must not leave a callback. On Windows x64 the jump also works in a process with
+Control Flow Guard, such as .NET, and it takes the skipped entries off a shadow stack.
+
 ## Memory
 
 Each host thread has two arenas, and calls from the host take turns between them. A str, array or function

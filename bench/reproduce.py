@@ -33,6 +33,11 @@ INTERPRETERS = {
     "lua": (["lua", "-v"], r"Lua (\S+)", "5.5.1"),
     "luajit": (["luajit", "-v"], r"LuaJIT (\d+\.\d+)", "2.1"),
 }
+if os.path.exists(os.path.join(ROOT, "bench", "final.json")):  # after bench/final.sh: the versions it found
+    with open(os.path.join(ROOT, "bench", "final.json"), encoding="utf-8") as f:
+        USED = {r[0]: r[1] for r in json.load(f)["versions"]}
+    for tools in COMPILERS, INTERPRETERS:
+        tools.update({k: (c, p, USED.get(k, v)) for k, (c, p, v) in tools.items()})
 
 
 def sh(cmd):
