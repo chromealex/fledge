@@ -51,7 +51,7 @@ for f in std/*.fdg; do
         out=${out//$'\r'/}
         [ "$out" = ok ] && continue
         good=0
-        if lib_missing "$out"; then echo "SKIP module $m: no C library $lib"; break; fi
+        if lib_missing "$out"; then echo "SKIP module $m on $sys: no C library $lib"; break; fi
         fail "$m, $mode: ${out:0:900}"
     done
     [ $good = 1 ] && echo "$m on $sys: works"

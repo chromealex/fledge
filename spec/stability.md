@@ -95,7 +95,7 @@ What may change in 1.x even when stable:
 | `webgpu` | experimental | WebGPU bindings generated from WebIDL (tools/webidl.py), only with `--target wasm32-browser` |
 | `websocket` | experimental | |
 | `window` | experimental | `open_gpu` and `native` (Vulkan surfaces) newest |
-| `zip` | stable | |
+| `zip` | stable | not on Windows yet |
 
 ## Systems
 
@@ -113,4 +113,5 @@ say that every function was tried there. The module's own tests, which do more, 
 | `postgres` | all | Linux, with a server; supported but not tested with a server on Windows and macOS |
 | `com` | all | all; Direct3D 12 on Windows, on its software adapter |
 | `vk` | all, with a Vulkan driver | Linux and Windows, on a software driver; macOS with MoltenVK by hand, not in each run |
+| `zip` | Linux and macOS; on Windows it does not work yet | Linux and macOS |
 | `audio`, `window` | all | all, without a sound card, a gamepad or a person at the window |

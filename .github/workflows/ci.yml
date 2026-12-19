@@ -55,7 +55,7 @@ jobs:
           case "$RUNNER_OS" in
             Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang nasm libvulkan-dev mesa-vulkan-drivers libsdl2-2.0-0 xvfb xauth gdb ;; # libzip is in the image; libsodium: tests/registry.sh and tests/data/crypto_test.fdg; clang with its ASan/UBSan runtime: tests/memory.sh; Vulkan loader, headers and lavapipe, SDL2 and Xvfb for the window: tests/vk.sh; nasm: tests/bench_asm.sh; gdb: tests/debug.sh
             macOS) brew list libzip > /dev/null 2>&1 || brew install libzip ;; # zlib comes with the SDK
-            Windows) /c/msys64/usr/bin/pacman -S --noconfirm --needed mingw-w64-x86_64-libzip | tail -3; which gcc; gcc --version ;; # zlib comes with it; the tests find the DLLs at the end of PATH
+            Windows) which gcc; gcc --version ;;
           esac
       - name: build
         id: build
@@ -91,9 +91,7 @@ jobs:
           reg add "$key\\Drivers" /v 'C:\msys64\mingw64\share\vulkan\icd.d\lvp_icd.x86_64.json' /t REG_DWORD /d 0 /f
       - name: tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          [ "$RUNNER_OS" != Windows ] || PATH=$PATH:/c/msys64/mingw64/bin
-          FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh
+        run: FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh
       # the HLSL of the shader samples through the DXC of the Windows SDK, f16, ray queries and mesh shaders on WARP
       - name: HLSL with DXC and WARP (Windows)
         if: env.PART == 'graphics' && !cancelled()
@@ -127,7 +125,6 @@ jobs:
         timeout-minutes: 10
         run: |
           set +e +o pipefail
-          [ "$RUNNER_OS" != Windows ] || PATH=$PATH:/c/msys64/mingw64/bin
           # only the tests that failed: the whole suite again would take longer than the job has
           for s in $(cat "$RUNNER_TEMP/failed"); do echo "=== $s"; t=; timeout --version > /dev/null 2>&1 && t="timeout -k 10 240"; $t bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
           true
