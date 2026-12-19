@@ -15,7 +15,7 @@ modules with nothing new; every finding is fixed and kept as a test.
 | mode `meta` | The program again with a file of GPU code (a kernel, vectors) that main touches: the output must not change (found nothing alone, made for the u32/vector bug that all modes shared). |
 | `lspfuzz.py` | Sessions of `fledge lsp`: mutated sources opened and changed, hover, definition, completion, symbols, formatting and code actions at any position (past line ends, inside characters of several bytes), broken JSON-RPC among them; no panic, death or hang. |
 | `public.py` | The ports of bench/public (tests.txt) with smaller sizes and cut or changed standard input, in 6 modes (with the expected output at the suite sizes). Waits for bench/public on main; tried on the claude/bench-public branch. |
-| `racefuzz.py` | Arrays with a second name (21 ways: through an array, struct, map, closure, match ...), changed on several threads under that name; programs that `fledge check` accepts run under ThreadSanitizer. `--all` tries each way alone. Not in campaign.sh yet: the checker has known holes (being closed by the semantics work, src/check/shared.rs), so it reports at once. |
+| `racefuzz.py` | Arrays with a second name (21 ways: through an array, struct, map, closure, match ...), changed on several threads under that name, also by the jobs of a graph; programs that `fledge check` accepts run under ThreadSanitizer. `--all` tries each way alone. Not in campaign.sh yet: the checker has known holes (being closed by the semantics work, src/check/shared.rs), so it reports at once. |
 | tests/fuzz.sh (earlier) | http request parser and websocket frames under ASan+UBSan. |
 
 Keep them running: `tools/difffuzz/campaign.sh HOURS [OUT]` (3 cores for programs, 1 core taking turns between
