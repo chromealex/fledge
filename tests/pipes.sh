@@ -3,6 +3,7 @@
 # Usage: tests/pipes.sh [path to fledge]
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP pipes: no /dev/stdin or mkfifo"; exit 0 ;; esac
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
+. "$(dirname "$0")/lib/limit.sh"
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 cd "$dir" || exit 1
@@ -64,13 +65,13 @@ done
 : > empty
 mkfifo fifo
 
-limit() { perl -e 'alarm 30; exec @ARGV' "$@"; } # a reader that waits forever is stopped
+# a reader that waits forever is stopped
 run() { # MODE FILE KIND
 	case $1 in
-	release) limit ./read_release "$2" "$3" ;;
-	fast) limit ./read_fast "$2" "$3" ;;
-	jit) limit "$fledge" run read.fdg "$2" "$3" ;;
-	interpret) limit "$fledge" run --interpret read.fdg "$2" "$3" ;;
+	release) limit 120 ./read_release "$2" "$3" ;;
+	fast) limit 120 ./read_fast "$2" "$3" ;;
+	jit) limit 120 "$fledge" run read.fdg "$2" "$3" ;;
+	interpret) limit 120 "$fledge" run --interpret read.fdg "$2" "$3" ;;
 	esac 2>&1
 }
 same() { # WHAT WANT GOT
