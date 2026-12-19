@@ -3486,6 +3486,16 @@ static inline int64_t tn_probe(tn_map *m, int64_t k, int64_t s, uint32_t h) {
         }
     return ~(int64_t)i;
 }
+// fills the empty index of a table for cap entries with those of m
+static void tn_map_index(uint64_t *idx, int64_t cap, tn_map *m) {
+    uint64_t mask = (uint64_t)cap * 2 - 1;
+    for (int64_t i = 0; i < m->cap * 2; i++) {
+        uint64_t x = m->idx[i], j = x >> 32 & mask;
+        if (!x) continue;
+        while (idx[j]) j = (j + 1) & mask;
+        idx[j] = x;
+    }
+}
 __attribute__((noinline)) static void tn_map_grow_rs(tn_map *m, int64_t cap, tn_side *rs) {
     if (m->n - m->len > m->n / 4) { // many removed entries: close the gaps instead
         uint32_t *to = malloc((size_t)m->n * 4);
@@ -3509,14 +3519,9 @@ __attribute__((noinline)) static void tn_map_grow_rs(tn_map *m, int64_t cap, tn_
         if (m->dead) memset(m->dead + m->cap, 0, (size_t)(cap - m->cap));
         else tn_panic(10, 0, 0, 0);
     }
-    uint64_t *idx = size < TN_BIG ? calloc(1, size) : tn_big(size), mask = (uint64_t)cap * 2 - 1;
+    uint64_t *idx = size < TN_BIG ? calloc(1, size) : tn_big(size);
     if (!idx) tn_panic(10, 0, 0, 0);
-    for (int64_t i = 0; i < m->cap * 2; i++) {
-        uint64_t x = m->idx[i], j = x >> 32 & mask;
-        if (!x) continue;
-        while (idx[j]) j = (j + 1) & mask;
-        idx[j] = x;
-    }
+    tn_map_index(idx, cap, m);
     if (old) tn_tmp_free(m->idx, old);
     else TN_RECORD(tn_own_big_rs(m, 0, rs));
     m->idx = idx;
@@ -4112,6 +4117,13 @@ TN tn_arr *tn_arr_copy(tn_arr *a, int64_t size, int64_t line) {
 }
 TN tn_map *tn_map_copy(tn_map *m, int64_t s) {
     tn_map *r = tn_map_new(m->len);
+    if (m->len && m->n == m->len) { // no gaps: the same entries, and the index from the hashes in the old one
+        memcpy(r->e, m->e, (size_t)m->n * sizeof(tn_ent));
+        if (r->cap == m->cap) memcpy(r->idx, m->idx, (size_t)m->cap * 16);
+        else tn_map_index(r->idx, r->cap, m);
+        r->n = r->len = m->len;
+        return r;
+    }
     for (int64_t i = 0; i < m->n; i++)
         if (!m->dead || !m->dead[i]) { void *p = tn_map_put(r, m->e[i].key, s); memcpy(p, &m->e[i].val, 8); }
     return r;
