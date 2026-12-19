@@ -243,8 +243,22 @@ void fdg_df_block(fdg_df_buf *o, const uint32_t *tok, size_t tokens, const fdg_d
 }
 
 /* ---- matcher ---- */
+#define DF_BETTER 2
+#define DF_SKIP 7   // after 1 << DF_SKIP literals the search takes larger steps
+#define DF_GOOD 999  // from this length on, the rest of the chain gets a quarter of the steps
+#define DF_MOST 24
+#define DF_LEAST 12
+#define DF_PAY 30  // steps that one byte more is worth, when a literal costs 5.3 bits
+#define DF_BYTE 4
+#define DF_MIX 4
+#define DF_ON 2
+#define DF_LEN 8   // what a match costs besides its distance, in bits: see df_pays
+#define DF_FAR3(lit) (3 * (lit) / 16 - 9)  // a match of 3 bytes pays up to 2 to this power away
 struct fdg_df {
     int hbits, h3bits, depth, nice, lazy;
+    int most;             // depth, the steps of a search, moves between DF_LEAST and this: see df_learn
+    uint32_t late, gain;  // steps in the second halves of searches, and bytes that matches grew there
+    int lit;       // about what a literal costs, in 1/16 bit: from the tokens before
     uint32_t pos;  // of the next byte; only its lowest 16 bits are in the tables
     size_t back;   // bytes before it that may be used
     uint16_t *head, *head3, *prev;
@@ -258,8 +272,8 @@ fdg_df *fdg_df_new(int level, size_t size) {
     size_t heads = (size_t)1 << h, heads3 = (size_t)1 << (h - 1), prevs = size && size < DF_WINDOW ? size : DF_WINDOW;
     fdg_df *m = calloc(1, sizeof *m + (heads + heads3 + prevs) * 2);
     if (!m) return 0;
-    m->hbits = h; m->h3bits = h - 1;
-    m->depth = df_level[level].depth; m->nice = df_level[level].nice; m->lazy = df_level[level].lazy;
+    m->lit = 96; m->hbits = h; m->h3bits = h - 1;
+    m->depth = df_level[level].depth; m->most = m->depth * DF_MOST / 4; m->nice = df_level[level].nice; m->lazy = df_level[level].lazy;
     m->head = (uint16_t *)(m + 1);
     m->head3 = m->head + heads;
     m->prev = m->head3 + heads3;
@@ -279,7 +293,9 @@ DF_IN size_t df_same(const uint8_t *a, const uint8_t *b, size_t k, size_t max) {
 DF_IN uint32_t df_hash4(uint32_t v, int bits) { return v * 0x9E3779B1u >> (32 - bits); }
 DF_IN uint32_t df_hash3(uint32_t v, int bits) { return (v << 8) * 0x9E3779B1u >> (32 - bits); }
 // about the bits saved by a match, against literals
-DF_IN int df_score(size_t len, uint32_t dist) { return (int)len * 4 - df_log(dist); }
+DF_IN int df_score(size_t len, uint32_t dist, int lit) { (void)lit; return (int)len * DF_BYTE - df_log(dist); }
+// whether a match costs less than its bytes as literals
+DF_IN int df_pays(size_t len, uint32_t dist, int lit) { return (int)len * lit > 16 * (DF_LEN + df_log(dist)); }
 
 // Puts the place of p into the tables (4 bytes can be read).
 DF_IN void df_insert(fdg_df *m, const uint8_t *p, uint32_t pos) {
@@ -289,17 +305,18 @@ DF_IN void df_insert(fdg_df *m, const uint8_t *p, uint32_t pos) {
     m->head3[df_hash3(v, m->h3bits)] = (uint16_t)pos;
 }
 // The longest match at p of more than `best` bytes, at most max (>= 4), or 0; also puts p into the tables.
-DF_IN size_t df_find(fdg_df *m, const uint8_t *p, uint32_t pos, size_t back, size_t max, size_t best, int depth, uint32_t *dist) {
+DF_IN size_t df_find(fdg_df *m, const uint8_t *p, uint32_t pos, size_t back, size_t max, size_t best, int depth, uint32_t far3, uint32_t *dist) {
     uint32_t v = df_r32(p), h = df_hash4(v, m->hbits), h3 = df_hash3(v, m->h3bits), at = pos & 0xffff;
     uint32_t c = m->head[h], c3 = m->head3[h3], last = 0;
     uint16_t *prev = m->prev;
     prev[pos & DF_MASK] = (uint16_t)c;
     m->head[h] = m->head3[h3] = (uint16_t)pos;
     if (back > DF_WINDOW) back = DF_WINDOW;
+    const int half = depth / 2;
     size_t got = 0, nice = (size_t)m->nice < max ? (size_t)m->nice : max;
     if (best < 3) {
         uint32_t d = (at - c3) & 0xffff;
-        if (d - 1 < 4096 && d <= back && !((df_r32(p - d) ^ v) << 8)) { got = best = 3; *dist = d; }
+        if (d - 1 < far3 && d <= back && !((df_r32(p - d) ^ v) << 8)) { got = best = 3; *dist = d; }
         else best = 3;
     }
     for (; depth > 0 && best < max; depth--) {
@@ -310,41 +327,85 @@ DF_IN size_t df_find(fdg_df *m, const uint8_t *p, uint32_t pos, size_t back, siz
         if (df_r32(q + best - 3) == df_r32(p + best - 3) && df_r32(q) == v) {
             size_t k = df_same(p, q, 4, max);
             if (k > best) {
+                if (depth <= half && df_pays(k, d, m->lit)) m->gain += (uint32_t)(k - best);
                 got = best = k; *dist = d;
                 if (k >= nice) break;
+                if (k >= DF_GOOD) depth = depth / 4 + 1;
             }
         }
         c = prev[(pos - d) & DF_MASK];
     }
+    if (depth < half) m->late += (uint32_t)(half - depth);
     return got;
+}
+
+// log2 in 1/65536, about right: integers only, so that every system makes the same bytes
+DF_IN uint32_t df_log2(uint32_t v) {
+    int e = df_log(v);
+    uint32_t f = (uint32_t)(((uint64_t)v << 16 >> e) & 0xffff);
+    return ((uint32_t)e << 16) + f + (uint32_t)((uint64_t)f * (65536 - f) >> 16) * 11 / 32;
+}
+// What a literal costs now: the entropy of the symbols in s, each step worth as much as all before it.
+static void df_learn(fdg_df *m, const fdg_df_stats *s) {
+    uint64_t lits = 0, all = 0, sum = 0;
+    for (int i = 0; i < 286; i++) {
+        uint32_t c = s->lit[i];
+        all += c;
+        if (c && i < 256) { lits += c; sum += (uint64_t)c * df_log2(c); }
+    }
+    // Deeper searches while the second halves of searches still find enough, shallower ones when they do not.
+    if (m->most > DF_LEAST && s->symbols >= 256) {
+        if (m->late > (uint64_t)m->gain * DF_PAY * (unsigned)m->lit / 85) m->depth = m->depth * 3 / 4 > DF_LEAST ? m->depth * 3 / 4 : DF_LEAST;
+        else m->depth = m->depth * 4 / 3 + 1 < m->most ? m->depth * 4 / 3 + 1 : m->most;
+    }
+    m->late = m->gain = 0;
+    if (lits < 32) return;
+    int cost = (int)((lits * df_log2((uint32_t)lits) - sum) / lits >> 12), with = (int)((lits * df_log2((uint32_t)all) - sum) / lits >> 12);
+    cost = cost + (with - cost) * DF_MIX / 8;
+    m->lit = (m->lit + cost) / 2;
 }
 
 size_t fdg_df_scan(fdg_df *m, const uint8_t *d, size_t n, size_t end, size_t symbols, uint32_t *tok, fdg_df_stats *s) {
     memset(s, 0, sizeof *s);
     size_t i = 0, lit = 0, t = 0, sym = 0;
+    uint32_t on = 0;
     const size_t back = m->back;
     const uint32_t pos = m->pos;
+    const int far = DF_FAR3(m->lit);
+    const uint32_t far3 = far < 0 ? 0 : 1u << (far > 15 ? 15 : far);
     while (i < n && sym + (i - lit) < symbols) {
         if (i + 4 > end) { i = n; break; }
         size_t max = end - i < 258 ? end - i : 258, k;
         uint32_t dist = 0;
         // a run of one byte: distance 1 costs least, also for what follows
-        if (back + i && d[i] == d[(ptrdiff_t)i - 1] && df_r32(d + i) == df_r32(d + i - 1) && (k = df_same(d + i, d + i - 1, 4, max)) >= 32) dist = 1;
-        else {
-            k = df_find(m, d + i, pos + (uint32_t)i, back + i, max, 2, m->depth, &dist);
-            if (!k) { i++; continue; }
-            size_t in = i + 1;  // the places before it are in the tables
+        k = back + i && d[i] == d[(ptrdiff_t)i - 1] && df_r32(d + i) == df_r32(d + i - 1) ? df_same(d + i, d + i - 1, 4, max) : 0;
+        if (k) dist = 1;
+        if (k < 258) {
+            const size_t seen = i;
+            uint32_t dist1 = 0;
+            size_t k1 = df_find(m, d + i, pos + (uint32_t)i, back + i, max, k ? k : 2, m->depth, far3, &dist1);
+            if (k1 && (!k || df_score(k1, dist1, m->lit) > df_score(k, dist, m->lit))) { k = k1; dist = dist1; }
+            if (on && k < 258 && df_r32(d + i) == df_r32(d + i - on)) {  // after a match of full length: the same distance?
+                k1 = df_same(d + i, d + i - on, 4, max);
+                if (!k || df_score(k1, on, m->lit) > df_score(k, dist, m->lit) + DF_ON) { k = k1; dist = on; }
+            }
+            if (!k || (k < 16 && !df_pays(k, dist, m->lit))) { i += 1 + ((i - lit) >> DF_SKIP); if (i > n) i = n; continue; }
+            if (i - lit >> DF_SKIP) {  // bytes before it were skipped: the match may start earlier
+                while (k < 258 && i > lit && back + i > dist && d[i - 1] == *(d + i - 1 - dist)) { i--; k++; }
+            }
+            size_t in = seen + 1;  // the places before it are in the tables
             while (k < (size_t)m->lazy && i + 5 <= end && i + 1 < n) {  // a better match one byte later?
                 uint32_t dist2 = 0;
                 max = end - i - 1 < 258 ? end - i - 1 : 258;
-                size_t k2 = df_find(m, d + i + 1, pos + (uint32_t)i + 1, back + i + 1, max, k - 1 > 2 ? k - 1 : 2, k >= 8 ? m->depth / 4 + 1 : m->depth / 2, &dist2);
+                size_t k2 = df_find(m, d + i + 1, pos + (uint32_t)i + 1, back + i + 1, max, k - 1 > 2 ? k - 1 : 2, k >= 8 ? m->depth / 4 + 1 : m->depth / 2, far3, &dist2);
                 in = i + 2;
-                if (!k2 || df_score(k2, dist2) <= df_score(k, dist) + 2) break;
+                if (!k2 || df_score(k2, dist2, m->lit) <= df_score(k, dist, m->lit) + DF_BETTER) break;
                 i++; k = k2; dist = dist2;
             }
             for (size_t e = i + k + 4 <= end ? i + k : end - 3; in < e; in++) df_insert(m, d + in, pos + (uint32_t)in);
         }
         sym += i - lit + 1;
+        on = k == 258 ? dist : 0;
         for (; lit + 3 <= i; lit += 3) {
             uint32_t v = df_r32(d + lit) & 0xffffff;
             s->lit[v & 255]++; s->lit[v >> 8 & 255]++; s->lit[v >> 16]++;
@@ -371,6 +432,7 @@ size_t fdg_df_scan(fdg_df *m, const uint8_t *d, size_t n, size_t end, size_t sym
         lit += c;
     }
     s->tokens = t; s->symbols = sym; s->bytes = i;
+    df_learn(m, s);
     m->pos += (uint32_t)i;
     m->back = back + i < DF_WINDOW ? back + i : DF_WINDOW;
     return i;
@@ -381,12 +443,6 @@ size_t fdg_df_scan(fdg_df *m, const uint8_t *d, size_t n, size_t end, size_t sym
    own are smaller (estimated from their entropy). */
 #define DF_STEP 2048
 #define DF_TOKENS 65536
-// log2 in 1/65536, about right: integers only, so that every system makes the same bytes
-DF_IN uint32_t df_log2(uint32_t v) {
-    int e = df_log(v);
-    uint32_t f = (uint32_t)(((uint64_t)v << 16 >> e) & 0xffff);
-    return ((uint32_t)e << 16) + f + (uint32_t)((uint64_t)f * (65536 - f) >> 16) * 11 / 32;
-}
 static uint64_t df_guess(const fdg_df_stats *a, const fdg_df_stats *b) {  // bits of a and b (may be 0) as one block
     uint64_t sum = 0, all = 0, used = 0;
     for (int i = 0; i < 286; i++) {
@@ -400,7 +456,7 @@ static uint64_t df_guess(const fdg_df_stats *a, const fdg_df_stats *b) {  // bit
         if (c) { sum += (uint64_t)c * df_log2(c); all += c; used++; }
     }
     if (all) bits += all * df_log2((uint32_t)all) - sum;
-    return (bits >> 16) + a->extra + (b ? b->extra : 0) + 80 + used * 4;
+    return (bits >> 16) + a->extra + (b ? b->extra : 0) + 80 + used * 3;
 }
 static void df_stored(fdg_df_buf *o, const uint8_t *d, size_t n, int last) {
     do {
