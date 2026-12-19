@@ -3283,10 +3283,12 @@ TN tn_map *tn_map_new_in(tn_side *s) {
     return m;
 }
 // ---- freeing replaced values in keep loops (spec/memory.md, "Replaced values"; src/own.rs) ----
-// A store into older data that replaces a value calls tn_drop_in with the shape of the old value (own::shape). What
-// this run of the loop made in the arena below its side arena (tn_young_in) is freed with its parts: the blocks wait
-// until the next round (values of this round may still use them) and are then reused by allocations in that arena
-// of the same size (tn_alloc_in, tn_data). Large array and map data is freed at once, its record taken out of the list.
+// A store into older data that replaces a value calls tn_drop_in with the shape of the old value (own::shape). It
+// only notes the value: this round may still read it, and store into it. At the start of the next round, when nothing
+// refers to it any more, what this run of the loop made in the arena below its side arena (tn_young_in) is freed with
+// the parts that the value has then: its blocks are reused by allocations in that arena of the same size (tn_alloc_in,
+// tn_data), large array and map data is freed and its record taken out of the list. When the loop ends before that,
+// the value stays in its region.
 // whether p was made in the arena below s since the loop began; s is the current side arena
 static int tn_young_in(const void *p, tn_side *s) {
     for (tn_chunk *c = s->chunk; c; c = c->before) {
@@ -3296,10 +3298,11 @@ static int tn_young_in(const void *p, tn_side *s) {
     }
     return 0;
 }
-// a block of n bytes that is free from the next round on
-static void tn_pend(tn_side *s, void *p, int64_t n) {
-    n = (n + 7) & ~(int64_t)7;
-    if (n < 8 || n > TN_SMALL || !s->f) return;
+// Notes p for the start of the next round: a block of 4 * what bytes, or with bit 0 of `what` set a value whose shape
+// is at what - 1 (shapes are static int32_t data, so bit 0 of their address is free)
+#define TN_NOTE_VALUE 1
+static void tn_note(tn_side *s, void *p, intptr_t what) {
+    if (!s->f) return;
     if (s->f == TN_FREES_ON) {
         tn_frees *f = tn_fspare;
         if (f) tn_fspare = f->next;
@@ -3314,9 +3317,15 @@ static void tn_pend(tn_side *s, void *p, int64_t n) {
         f->pend = v; f->pcap = cap;
     }
     f->pend[f->np++] = p;
-    f->pend[f->np++] = (void *)(intptr_t)(n >> 3);
+    f->pend[f->np++] = (void *)what;
     s->np = 1;
 }
+// a block of n bytes that is free from the next round on
+static void tn_pend(tn_side *s, void *p, int64_t n) {
+    n = (n + 7) & ~(int64_t)7;
+    if (n >= 8 && n <= TN_SMALL) tn_note(s, p, (intptr_t)(n >> 3) << 1);
+}
+static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int depth);
 static void *tn_reuse(tn_side *s, int64_t n) {
     if (s->f <= TN_FREES_ON || n > TN_SMALL) return 0;
     tn_fstack *l = &s->f->free[n >> 3];
@@ -3334,8 +3343,10 @@ TN_COLD static void tn_side_round_slow(tn_side *s) {
     tn_frees *f = s->f;
     s->np = 0;
     if (f <= TN_FREES_ON || !f->np) return;
-    for (int64_t i = 0; i < f->np; i += 2) {
-        tn_fstack *l = &f->free[(intptr_t)f->pend[i + 1]];
+    for (int64_t i = 0; i < f->np; i += 2) { // a value appends its blocks
+        intptr_t what = (intptr_t)f->pend[i + 1];
+        if (what & TN_NOTE_VALUE) { tn_drop_v(s, f->pend[i], (const int32_t *)(what - TN_NOTE_VALUE), 1, 0); continue; }
+        tn_fstack *l = &f->free[what >> 1];
         if (l->n == l->cap) {
             int32_t cap = l->cap ? l->cap * 2 : 16;
             void **v = realloc(l->v, (size_t)cap * sizeof(void *));
@@ -3344,9 +3355,9 @@ TN_COLD static void tn_side_round_slow(tn_side *s) {
         }
         if (!f->listed[l - f->free]) { f->listed[l - f->free] = 1; f->used[f->nused++] = (int16_t)(l - f->free); }
         l->v[l->n++] = f->pend[i];
-        TN_POISON(f->pend[i], (intptr_t)f->pend[i + 1] << 3); // values of this round may read it until now
+        TN_POISON(f->pend[i], what << 2); // values of this round may read it until now
     }
-    f->np = 0;
+    f->np = 0; s->np = 0;
 }
 // takes the record of the large data of an array or map made by this run out of the list and frees the data
 static int tn_unbig(tn_side *s, void *owner) {
@@ -3510,7 +3521,11 @@ TN void *tn_keep_obj(void *o, tn_side *s) { (void)s; return o; }
 static void tn_objc_unrec(tn_side *s, void *o) { (void)s, (void)o; }
 #endif
 // a store into older data replaces p, a value of shape d (own::shape)
-TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) { tn_drop_v(s, p, d, 1, 0); }
+TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) {
+    if (!p || (d[1] != 7 && !tn_young_in(p, s))) return;
+    if (d[1] == 1) tn_pend(s, p, 4 + ((tn_str *)p)->len); // a text never changes: no walk for its one block
+    else tn_note(s, p, (intptr_t)d + TN_NOTE_VALUE);
+}
 // a str kept by a loop that frees: always a copy of its own (but literals, which are never freed)
 // (a text made before the loop began is never freed by it, so it needs no copy)
 TN tn_str *tn_keep_new(tn_str *x, tn_side *s) {
@@ -3522,7 +3537,7 @@ TN tn_str *tn_keep_new(tn_str *x, tn_side *s) {
 TN void *tn_map_put_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int32_t *d) {
     void *p = tn_map_find(m, k, s);
     if (p) {
-        if (d) tn_drop_v(a, *(void **)p, d, 1, 0);
+        if (d) tn_drop_in(a, *(void **)p, d);
         return p;
     }
     if (s == 1) k = (int64_t)tn_keep_new((tn_str *)k, a);
