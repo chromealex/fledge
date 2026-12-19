@@ -86,8 +86,8 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("c", "*", FFI),
     ("cli", "_eprint", 0),
     ("com", "*", FFI),
-    ("crypto", "sodium_init sodium_bin2hex sodium_bin2base64 sodium_memcmp randombytes_buf crypto_hash_sha256 \
-        crypto_hash_sha512 crypto_generichash crypto_auth_hmacsha256_statebytes \
+    ("crypto", "sodium_init sodium_bin2hex sodium_bin2base64 sodium_memcmp randombytes_buf crypto_hash_sha512 \
+        _sha256 _blake2b _at _at_item crypto_auth_hmacsha256_statebytes \
         crypto_auth_hmacsha256_init crypto_auth_hmacsha256_update crypto_auth_hmacsha256_final \
         crypto_auth_hmacsha512_statebytes crypto_auth_hmacsha512_init crypto_auth_hmacsha512_update \
         crypto_auth_hmacsha512_final crypto_pwhash_argon2id_str crypto_pwhash_argon2id_str_verify \
@@ -110,6 +110,8 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         _error", 0),
     ("inflate", "_new _free _null _is_null _guess _all _step _copy _used _made _status _text", 0),
     ("js", "*", FFI),
+    ("json", "_out _raw _text _int _item _field _key _end _len _take \
+        _plain _closing _unescape _number _whole", 0),
     ("jobs", "_add _cancel wait count", 0),
     ("llm", "_getenv", ENV),
     ("llm", "_net", LLM),
@@ -144,7 +146,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         _cache_free", 0),
     ("terminal", "_isatty _color_on _size _raw _strip _progress write set_color key", 0),
     ("time", "now monotonic sleep make duration _offset _split _format _parse", 0),
-    ("unicode", "_len _width _change _part is_letter is_digit is_space", 0),
+    ("unicode", "_len _width _change _part _starts _codes is_letter is_digit is_space", 0),
     ("vk", "*", FFI),
     ("webgl", "*", FFI),
     ("webgpu", "*", FFI),

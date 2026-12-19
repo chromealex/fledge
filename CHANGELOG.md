@@ -68,6 +68,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Release builds keep the runtime as a clang precompiled header in the build cache, and the compiler's version:
   a rebuild after a change is about twice as fast. The first build of a program is as fast as before.
 - `regex`: groups by a bounded backtracker, search from an inner literal: captures 2x, replace 2.5x faster.
+- `json.write` and `json.pretty` build their text in blocks in C, with less memory than before.
+- `json.read` and `json.parse` check and convert each number once instead of three times, and look through texts
+  8 bytes at a time.
 - `terminal`: `progress` and `strip` in C: progress 5x, style 1.3x faster.
 - `math.sin` and `math.cos` are pure for the C compiler (computed once for equal calls): trig 1.4x faster in
   release builds, with the same bits in every mode.
@@ -81,6 +84,15 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   repeated parts. Photos are written 4 to 10 times as fast as with zlib at level 2, text and user interfaces 2 times,
   and a noisy picture with stripes 2 times. Files were at most 1.15 times as large in our tests, often smaller
   (bench/modules/README.md).
+  (1.3x faster), and PNG files are written by Fledge's own encoder: 5 times as fast as before.
+  **PNG files are about 10% larger than before** (29.8 MB instead of 27.8 MB for a 4000 x 3000 photo), as with
+  the default of Rust's `image` crate, which makes the same trade.
+- `crypto.sha256` uses the SHA instructions of ARM64 and x86-64, and hashing copies nothing. `crypto.encrypt`
+  and `decrypt` copy each box once, not three times.
+- `random.f64()` gives **other values for the same seed** than before: it now takes the xoshiro256+ output that
+  the generator's authors advise for doubles. `random.int`, `bits`, `pick` and `shuffle` are unchanged.
+- `config`: quoted texts without escapes are read in one piece; `config.parse_env` of 200,000 variables took
+  650 MB, now about 30. `unicode.codes` makes its array once, in the right size.
 
 ### Tools
 

@@ -19,9 +19,53 @@ test "known values on every machine" {
 		dice += str(random.int(1, 6))
 	}
 	assert dice=="35665565"
-	assert random.f64()==0.58334930973739929
+	assert random.f64()==0.5232539513550648
 	random.seed(-1)
 	assert random.bits()==10328197420357168392
+}
+test "known f64 on every machine: the upper 53 bits of xoshiro256+" {
+	// from a separate program in Python
+	random.seed(42)
+	let want: [long] = [772417734035146, 2795937292256290, 563578489865489, 2760358197013102]
+	for w in want { assert random.f64()==f64(w)/9007199254740992.0 }
+	var x = 0.0
+	for i in 4..1000 { x = random.f64() }
+	assert x==f64(long(1829857226408668))/9007199254740992.0
+}
+test "f64 is uniform: mean, variance, upper and lower bits, neighbours" {
+	random.seed(2026)
+	let n = 1_000_000
+	var sum = 0.0
+	var squares = 0.0
+	var pairs = 0.0
+	var last = 0.5
+	let high = array(256, 0)
+	let low = array(256, 0)
+	for i in 0..n {
+		let x = random.f64()
+		assert x>=0.0&&x<1.0
+		let d = x-0.5
+		sum += d
+		squares += d*d
+		pairs += d*(last-0.5)
+		last = x
+		high[int(x*256.0)] += 1
+		low[int(long(x*9007199254740992.0)&255)] += 1
+	}
+	let m = f64(n)
+	assert abs(sum/m)<0.0015           // 5 standard deviations
+	assert abs(squares/m-1.0/12.0)<0.0004
+	assert abs(pairs/m)<0.0005
+	var chi_high = 0.0
+	var chi_low = 0.0
+	let each = m/256.0
+	for i in 0..256 {
+		chi_high += (f64(high[i])-each)*(f64(high[i])-each)/each
+		chi_low += (f64(low[i])-each)*(f64(low[i])-each)/each
+	}
+	// 255 degrees of freedom: the mean is 255, the standard deviation 22.6
+	assert chi_high>150.0&&chi_high<370.0
+	assert chi_low>150.0&&chi_low<370.0
 }
 test "ranges" {
 	random.seed(1)

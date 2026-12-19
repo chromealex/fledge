@@ -760,7 +760,7 @@ impl<'a> G<'_, 'a> {
         })
     }
     /// random.bits, random.float and random.int as code here instead of a call of std/random.c: one step of
-    /// xoshiro256** on the state in std/random.c, the same numbers. The state is seeded when main or a test starts
+    /// xoshiro256 on the state in std/random.c (`**`, for doubles `+`), the same numbers. The state is seeded when main or a test starts
     /// (see `func`); C draws again for random.int, which is rare (Lemire's method). No call in the common case keeps
     /// Cranelift from saving the variables of a loop around it.
     fn random(&mut self, sym: &str, a: &[Value]) -> Option<Option<Value>> {
@@ -770,9 +770,14 @@ impl<'a> G<'_, 'a> {
         let gs = self.data_gv(sd);
         let st = self.b.ins().symbol_value(I, gs);
         let s: Vec<Value> = (0..4).map(|k| self.b.ins().load(I, fl, st, 8 * k)).collect();
-        let x = self.b.ins().imul_imm_u(s[1], 5);
-        let x = self.b.ins().rotl_imm_u(x, 7);
-        let r = self.b.ins().imul_imm_u(x, 9);
+        let r = if what == 1 {
+            // xoshiro256+ for doubles, which take its upper 53 bits only
+            self.b.ins().iadd(s[0], s[3])
+        } else {
+            let x = self.b.ins().imul_imm_u(s[1], 5);
+            let x = self.b.ins().rotl_imm_u(x, 7);
+            self.b.ins().imul_imm_u(x, 9)
+        };
         let t = self.b.ins().ishl_imm_u(s[1], 17);
         let s2 = self.b.ins().bxor(s[2], s[0]);
         let s3 = self.b.ins().bxor(s[3], s[1]);
