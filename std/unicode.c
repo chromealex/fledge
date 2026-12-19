@@ -250,34 +250,23 @@ static size_t un_nfc(const uint8_t *s, size_t n, uint8_t *out) {
 }
 
 // Results that are text go through a buffer of the thread; std/unicode.fdg copies them into a str at once.
-static __thread uint8_t *un_buf;
-static __thread size_t un_cap;
-
-static uint8_t *un_room(size_t n) {
-    if (n + 1 > un_cap || (un_cap > (1u << 20) && n + 1 < un_cap / 4)) {
-        free(un_buf);
-        un_cap = n + 1 > 256 ? n + 1 : 256;
-        un_buf = malloc(un_cap);
-        if (!un_buf) abort();
-    }
-    return un_buf;
-}
+/* Room for n bytes in a text of the Fledge runtime (src/runtime.c): results are written there, in place. */
+char *tn_module_room(int64_t n);
+void tn_module_room_end(char *p, int64_t k);
 
 int64_t fdg_unicode_len(const char *s, int64_t n) { return un_len((const uint8_t *)s, (size_t)n); }
 int64_t fdg_unicode_width(const char *s, int64_t n) { return un_width((const uint8_t *)s, (size_t)n); }
 _Bool fdg_unicode_is_letter(int32_t c) { return un_is_letter(c); }
 _Bool fdg_unicode_is_digit(int32_t c) { return un_is_digit(c); }
 _Bool fdg_unicode_is_space(int32_t c) { return un_is_space(c); }
-/* Upper case (1), lower case (0) or NFC (2) of s into the buffer; returns the length. */
-int64_t fdg_unicode_change(const char *s, int64_t n, int32_t how) {
-    uint8_t *o = un_room(3 * (size_t)n);
-    size_t k = how == 2 ? un_nfc((const uint8_t *)s, (size_t)n, o) : un_case((const uint8_t *)s, (size_t)n, o, how);
-    o[k] = 0;
-    return (int64_t)k;
+/* Upper case (1), lower case (0) or NFC (2) of s, as a Fledge text (zero bytes included). Pages of the room
+   that the result does not reach are never touched. */
+const char *fdg_unicode_change(const char *s, int64_t n, int32_t how) {
+    char *o = tn_module_room(3 * n);
+    size_t k = how == 2 ? un_nfc((const uint8_t *)s, (size_t)n, (uint8_t *)o) : un_case((const uint8_t *)s, (size_t)n, (uint8_t *)o, how);
+    tn_module_room_end(o, (int64_t)k);
+    return o;
 }
-/* The bytes of the buffer from at up to the next zero byte. */
-const char *fdg_unicode_part(int64_t at) { return (const char *)un_buf + at; }
-
 /* The bytes of s that do not continue a character: in valid UTF-8 the number of code points, else fewer. */
 int64_t fdg_unicode_starts(const char *s, int64_t n) {
     int64_t k = 0;

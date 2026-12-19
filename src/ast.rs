@@ -396,6 +396,8 @@ pub struct Ext {
     pub sym: String,
     pub params: Vec<Ty>,
     pub ret: Ty,
+    /// the str parameters whose length comes as the next parameter (src/check.rs, see `inline::in_place`)
+    pub sized: Vec<bool>,
 }
 /// What `link` lines and standard modules need from C, for the backends.
 #[derive(Clone, Debug, Default)]

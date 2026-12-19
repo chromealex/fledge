@@ -52,4 +52,6 @@ test "classes" {
 }
 
 fn main() {
+	// a text made in place by C, with a zero byte, also across the units of a release build
+	print(len(unicode.upper("a"+chr(0)+"é"))==4)
 }
