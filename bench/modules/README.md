@@ -1235,12 +1235,12 @@ the same pixels.
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 8 Kodak photos, 768 x 512 | 0.97-1.14 | 0.97-1.14 | 1.26-1.34 | 0.90-0.98 | 2.5-4.5 | 2.3-2.4 | 20-24 |
 | 7 desktop pictures of macOS | 0.71-0.90 | 0.71-0.90 | 1.24-1.37 | 0.87-0.95 | 23-56 | 23-57 | 130-539 |
-| this benchmark's picture, read from the JPEG | 1.07 | 1.07 | 1.36 | 0.94 | 78 | 74 | 713 |
-| the same before JPEG: stripes and noise | 1.15 | 1.32 | 1.38 | 0.85 | 261 | 76 | 528 |
-| photo with sensor noise, made, 1600 x 1200 | 0.98 | 1.26 | 1.41 | 0.97 | 44 | 11 | 83 |
-| page of text, 1600 x 2200 | 1.00 | 2.27 | 1.12 | 0.80 | 13 | 15 | 29 |
-| user interface, 2880 x 1800, dark and light | 0.90-0.91 | 1.24-1.30 | 1.17-1.19 | 0.77 | 22-23 | 20 | 48-49 |
-| sprites with soft edges, 1600 x 1200 | 0.92 | 1.62 | 0.99 | 0.76 | 17 | 8.8 | 34 |
+| this benchmark's picture, read from the JPEG | 1.07 | 1.07 | 1.36 | 🟢 **0.94** | 78 | 74 | 🔴 713 |
+| the same before JPEG: stripes and noise | 1.15 | 1.32 | 1.38 | 🟢 **0.85** | 261 | 76 | 🔴 528 |
+| photo with sensor noise, made, 1600 x 1200 | 🟢 **0.98** | 1.26 | 1.41 | 🟢 **0.97** | 44 | 11 | 🔴 83 |
+| page of text, 1600 x 2200 | 1.00 | 2.27 | 1.12 | 🟢 **0.80** | 13 | 15 | 🔴 29 |
+| user interface, 2880 x 1800, dark and light | 0.90-0.91 | 1.24-1.30 | 1.17-1.19 | 🟢 **0.77** | 22-23 | 🔴 20 | 48-49 |
+| sprites with soft edges, 1600 x 1200 | 0.92 | 1.62 | 0.99 | 🟢 **0.76** | 17 | 8.8 | 🔴 34 |
 | smooth gradients | 0.83-0.97 | 1.71-2.73 | 1.01-1.26 | 0.65-0.75 | 5.8-11 | 6.4-10 | 14-19 |
 | one small tile repeated | 0.82-0.92 | 22-51 | 1.33-1.44 | 0.93-1.00 | 5.8-8.9 | 10-25 | 15-29 |
 
