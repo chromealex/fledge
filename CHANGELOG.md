@@ -40,6 +40,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Changed: an index without a lane, as `v[i]` with i = 3 on a vec3, stops the program on the CPU (FDG1001). It used to
   read or set the last lane.
 - Fixed: a call in the place of `+=` on a vector or matrix, as `v[next()] += x`, ran twice.
+- Fixed: an `invariant` is checked for parameters of a struct from another file too, only in functions that assign to it
+  (not in those that read it or pass it on), and structs of one name in two files are kept apart. The message says
+  "failed when f returned".
 - FDG2005 warns when a loop with literal bounds takes an `int` sum past 32 bits (fix: `: long`).
 - Experimental: threads with `parallel`, `spawn`, channels, `mutex`, `atomic`, `freeze`, rings and job graphs, in every mode
   (spec/concurrency.md); operators of your own types, `interface` and `impl` (spec/interfaces.md).

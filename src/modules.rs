@@ -953,7 +953,7 @@ impl Files {
             good.push(ok);
         }
         // requires, ensures and invariants become ordinary code: src/contracts.rs
-        errs.extend(crate::contracts::lower(&mut prog, &self.src, self.contracts, &|s| self.at(s), self.derived));
+        errs.extend(crate::contracts::lower(&mut prog, &self.src, self.contracts, &|s| self.at(s), &|f, name| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file), self.derived));
         // vector types and shaders become ordinary structs and calls: src/shader/lower.rs
         if crate::shader::wanted(&prog) {
             let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);
