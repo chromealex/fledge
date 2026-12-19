@@ -1,0 +1,73 @@
+// new str keys in loops that free their rounds: the map keeps each key, also while its table has room
+
+struct Count {
+	by: {str: int}
+	last: {str: str}
+}
+
+fn words(text: str) -> {str: int} {
+	let m: {str: int} = {}
+	var at = 0
+	while at<len(text) {
+		var to = at
+		while to<len(text)&&text[to]!=' ' {
+			to += 1
+		}
+		let w = text[at..to]
+		m[w] = get(m, w, 0)+1
+		at = to+1
+	}
+	return m
+}
+
+fn check(m: {str: int}) -> int {
+	var s = 0
+	for k in keys(m) {
+		s = (s*31+m[k]*len(k)+int(k[len(k)-1]))%1000003
+	}
+	return s
+}
+
+fn main() {
+	// keys that are parts of a text, made texts, long ones, one byte, and the empty one
+	var text = ""
+	for i in 0..3000 {
+		text += $"w{i%700} "
+	}
+	let m = words(text)
+	print($"{len(m)} {check(m)}")
+
+	let c = Count { by: {}, last: {} }
+	let long = join(map(range(0, 600), i => str(i)), "-")
+	for i in 0..2000 {
+		let k = match i%4 {
+			0 => $"key {i%300}"
+			1 => long[..i%700+1]
+			2 => text[i%50..i%50+1]
+			_ => $"{i%90}{long[..2200+i%9]}"
+		}
+		c.by[k] = get(c.by, k, 0)+i
+		c.last[k] = $"{i}:{k}"
+		// removed keys leave gaps, and the same key comes again
+		if i%5==0 {
+			remove(c.by, $"key {i%300}")
+		}
+		if i%7==0 {
+			remove(c.last, k)
+		}
+	}
+	print($"{len(c.by)} {check(c.by)} {len(c.last)}")
+	var bad = 0
+	for k in keys(c.last) {
+		let v = c.last[k]
+		let at = find(v, ":")
+		if v[at+1..]!=k {
+			bad += 1
+		}
+	}
+	print(bad)
+	for i in 0..3 {
+		let k = $"key {i+1}"
+		print($"{k} {get(c.by, k, -1)} {has(c.last, k)}")
+	}
+}
