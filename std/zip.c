@@ -1,5 +1,5 @@
-// C side of the standard module `zip` (std/zip.fdg). zlib and libzip are called from Fledge with `extern fn`;
-// this file only keeps the buffers of a zlib stream, whose struct Fledge cannot reach. Only the C library here.
+// C side of the standard module `zip` (std/zip.fdg). libzip is called from Fledge with `extern fn`; this
+// file gives it data that std/lib/deflate.c compressed, and makes gzip. Only the C library here.
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -26,92 +26,91 @@ _Bool fdg_zip_is_link(const char *path) {
 #endif
 }
 
-// The public layout of zlib's z_stream (zlib.h), the same on every LP64 system.
+// std/lib/deflate.c and std/inflate.c
+unsigned char *fdg_df_pack(const unsigned char *d, size_t n, int level, size_t head, size_t tail, size_t *len);
+uint32_t fdg_inflate_crc(uint32_t crc, const uint8_t *p, int64_t n);
+
+// Compressed data: gzip, or for an archive deflate data that libzip reads through fdg_zip_source.
 typedef struct {
-    const unsigned char *next_in;
-    unsigned int avail_in;
-    unsigned long total_in;
-    unsigned char *next_out;
-    unsigned int avail_out;
-    unsigned long total_out;
-    const char *msg;
-    void *state;
-    void *zalloc, *zfree, *opaque;
-    int data_type;
-    unsigned long adler, reserved;
-} zp_zstream;
+    unsigned char *p;
+    size_t n, at; // at: bytes libzip has read
+    uint64_t size; // before compression
+    uint32_t crc;
+} zp_packed;
 
-// A compression stream: input goes through a small buffer, as C may not keep the address of a text between calls, and
-// the output into a list of blocks. The z_stream comes first, so zlib can take it.
-typedef struct zp_block {
-    struct zp_block *next;
-    unsigned char d[];
-} zp_block;
+// data[0..n) compressed, as gzip or bare; 0 if memory ran out
+void *fdg_zip_pack(const char *data, int64_t n, _Bool gzip) {
+    zp_packed *k = calloc(1, sizeof *k);
+    if (!k) return 0;
+    const unsigned char *d = (const unsigned char *)data;
+    k->p = fdg_df_pack(d, (size_t)n, 6, gzip ? 10 : 0, gzip ? 8 : 0, &k->n);
+    if (!k->p) {
+        free(k);
+        return 0;
+    }
+    k->size = (uint64_t)n;
+    k->crc = fdg_inflate_crc(0, d, n);
+    if (gzip) {
+        static const unsigned char head[10] = { 0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255 }; // no time, any system
+        memcpy(k->p, head, 10);
+        unsigned char *t = k->p + k->n - 8;
+        for (int i = 0; i < 4; i++) {
+            t[i] = (unsigned char)(k->crc >> 8 * i);
+            t[4 + i] = (unsigned char)(k->size >> 8 * i);
+        }
+    }
+    return k;
+}
+int64_t fdg_zip_packed(zp_packed *k) { return (int64_t)k->n; }
+void fdg_zip_drop(zp_packed *k) {
+    free(k->p);
+    free(k);
+}
+// the compressed data into to (fdg_zip_packed bytes); frees it
+void fdg_zip_take(zp_packed *k, uint8_t *to) {
+    memcpy(to, k->p, k->n);
+    fdg_zip_drop(k);
+}
+
+// libzip's zip_stat, and the commands of a zip_source_callback (zip.h)
 typedef struct {
-    zp_zstream z;
-    zp_block *first, *last;
-    int64_t given, made; // input bytes given to zlib; output bytes in the blocks before the last one
-    unsigned char in[65536];
-} zp_stream;
-enum { ZP_BLOCK = 262144 };
-
-int32_t fdg_zip_zsize(void) { return (int32_t)sizeof(zp_zstream); }
-
-void *fdg_zip_stream(void) {
-    zp_stream *s = malloc(sizeof *s);
-    if (s) memset(s, 0, offsetof(zp_stream, in));
-    return s;
-}
-
-// Before each call of deflate: the next part of data[0..n) if zlib has used the last one, and room for output.
-// Returns 0 if memory ran out, 2 once all input is given, else 1.
-int32_t fdg_zip_feed(zp_stream *s, const char *data, int64_t n) {
-    if (s->z.avail_in == 0 && s->given < n) {
-        size_t part = n - s->given < (int64_t)sizeof s->in ? (size_t)(n - s->given) : sizeof s->in;
-        memcpy(s->in, data + s->given, part);
-        s->z.next_in = s->in;
-        s->z.avail_in = (unsigned)part;
-        s->given += (int64_t)part;
+    uint64_t valid;
+    const char *name;
+    uint64_t index, size, comp_size;
+    int64_t mtime;
+    uint32_t crc;
+    uint16_t comp_method, encryption_method;
+    uint32_t flags;
+} zp_stat;
+enum { ZP_OPEN, ZP_READ, ZP_CLOSE, ZP_STAT, ZP_ERROR, ZP_FREE, ZP_SUPPORTS = 14 };
+static int64_t zp_source(void *user, void *data, uint64_t len, int cmd) {
+    zp_packed *k = user;
+    switch (cmd) {
+    case ZP_OPEN: k->at = 0; return 0;
+    case ZP_READ: {
+        size_t n = k->n - k->at < len ? k->n - k->at : (size_t)len;
+        memcpy(data, k->p + k->at, n);
+        k->at += n;
+        return (int64_t)n;
     }
-    if (s->z.avail_out == 0) {
-        zp_block *b = malloc(sizeof *b + ZP_BLOCK);
-        if (!b) return 0;
-        b->next = 0;
-        if (s->last) {
-            s->last->next = b;
-            s->made += ZP_BLOCK;
-        } else s->first = b;
-        s->last = b;
-        s->z.next_out = b->d;
-        s->z.avail_out = ZP_BLOCK;
+    case ZP_CLOSE: return 0;
+    case ZP_STAT: {
+        zp_stat *s = data;
+        if (len < sizeof *s) return -1;
+        memset(s, 0, sizeof *s);
+        s->valid = 4 | 8 | 32 | 64 | 128; // size, comp_size, crc, comp_method, encryption_method
+        s->size = k->size;
+        s->comp_size = k->n;
+        s->crc = k->crc;
+        s->comp_method = 8;
+        return sizeof *s;
     }
-    return s->given < n ? 1 : 2;
-}
-
-int64_t fdg_zip_out_len(zp_stream *s) { return s->last ? s->made + (s->z.next_out - s->last->d) : 0; }
-void fdg_zip_out_copy(zp_stream *s, uint8_t *to) {
-    for (zp_block *b = s->first; b; b = b->next) {
-        size_t n = b == s->last ? (size_t)(s->z.next_out - b->d) : ZP_BLOCK;
-        memcpy(to, b->d, n);
-        to += n;
+    case ZP_ERROR: memset(data, 0, len < 8 ? (size_t)len : 8); return 8; // none of the above fails
+    case ZP_FREE: fdg_zip_drop(k); return 0;
+    case ZP_SUPPORTS: return 1 << ZP_OPEN | 1 << ZP_READ | 1 << ZP_CLOSE | 1 << ZP_STAT | 1 << ZP_ERROR | 1 << ZP_FREE | 1 << ZP_SUPPORTS;
+    default: return -1;
     }
 }
-const char *fdg_zip_msg(zp_stream *s) { return s->z.msg ? s->z.msg : ""; }
-void fdg_zip_stream_free(zp_stream *s) {
-    if (!s) return;
-    for (zp_block *b = s->first; b;) {
-        zp_block *next = b->next;
-        free(b);
-        b = next;
-    }
-    free(s);
-}
-
-// A malloc copy of data, for libzip's zip_source_buffer, which frees it.
-void *fdg_zip_copy(const char *data, int64_t n) {
-    void *p = malloc(n > 0 ? (size_t)n : 1);
-    if (p && n > 0) memcpy(p, data, (size_t)n);
-    return p;
-}
+void *fdg_zip_source(void) { return (void *)(uintptr_t)zp_source; }
 
 _Bool fdg_zip_is_null(const void *p) { return p == 0; }

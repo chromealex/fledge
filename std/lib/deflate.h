@@ -1,6 +1,6 @@
-// The deflate compressor of the runtime library (std/lib/deflate.c), used by inflate, zip and image.
+// The deflate compressor of the runtime library (std/lib/deflate.c), used by zip and image.
 // Two ways to use it:
-// - fdg_df_all, or fdg_df_open, _push and _close: bytes in, deflate blocks out; blocks end where the content changes.
+// - fdg_df_all and fdg_df_pack: bytes in, deflate blocks out; blocks end where the content changes.
 // - fdg_df_scan, _cost and _block: the caller keeps the window, compares codings and decides where blocks end (PNG).
 #ifndef FDG_DEFLATE_H
 #define FDG_DEFLATE_H
@@ -33,4 +33,7 @@ void fdg_df_reset(fdg_df *m);  // forget the bytes before
 size_t fdg_df_scan(fdg_df *m, const uint8_t *d, size_t n, size_t end, size_t symbols, uint32_t *tok, fdg_df_stats *s);
 
 void fdg_df_all(fdg_df_buf *o, const uint8_t *d, size_t n, int level);
+// The same into new memory (free), with `head` bytes before and `tail` bytes after it left to the caller; *len: all
+// of it. 0: no memory.
+unsigned char *fdg_df_pack(const unsigned char *d, size_t n, int level, size_t head, size_t tail, size_t *len);
 #endif

@@ -1,21 +1,13 @@
-// Standard module `zip`: gzip with zlib and the module inflate, zip archives with libzip. Page: fledge spec zip
+// Standard module `zip`: gzip with std/lib/deflate.c and the module inflate, zip archives with libzip. Page: fledge spec zip
 use inflate
 
-link "z"
 link "zip"
 
-extern fn zlibVersion() -> str
-extern fn deflateInit2_(s: ptr, level: int, method: int, bits: int, mem: int, strategy: int, version: str, size: int) -> int
-extern fn deflate(s: ptr, flush: int) -> int
-extern fn deflateEnd(s: ptr) -> int
-extern fn _zsize() -> int = "fdg_zip_zsize"
-extern fn _stream() -> ptr = "fdg_zip_stream"
-extern fn _feed(s: ptr, data: str, n: long) -> int = "fdg_zip_feed"
-extern fn _out_len(s: ptr) -> long = "fdg_zip_out_len"
-extern fn _out_copy(s: ptr, to: [u8]) = "fdg_zip_out_copy"
-extern fn _msg(s: ptr) -> str = "fdg_zip_msg"
-extern fn _stream_free(s: ptr) = "fdg_zip_stream_free"
-extern fn _copy(data: str, n: long) -> ptr = "fdg_zip_copy"
+extern fn _pack(data: str, n: long, gzip: bool) -> ptr = "fdg_zip_pack"
+extern fn _packed(k: ptr) -> long = "fdg_zip_packed"
+extern fn _take(k: ptr, to: [u8]) = "fdg_zip_take"
+extern fn _drop(k: ptr) = "fdg_zip_drop"
+extern fn _source() -> ptr = "fdg_zip_source"
 extern fn _is_null(p: ptr) -> bool = "fdg_zip_is_null"
 
 extern fn zip_open(path: str, flags: int, err: [int]) -> ptr
@@ -32,7 +24,7 @@ extern fn zip_stat_index(z: ptr, i: u64, flags: u32, st: [u64]) -> int
 extern fn zip_fopen_index(z: ptr, i: u64, flags: u32) -> ptr
 extern fn zip_fread(f: ptr, buf: [u8], n: u64) -> long
 extern fn zip_fclose(f: ptr) -> int
-extern fn zip_source_buffer(z: ptr, data: ptr, n: u64, free: int) -> ptr
+extern fn zip_source_function(z: ptr, call: ptr, k: ptr) -> ptr
 extern fn zip_source_free(s: ptr)
 extern fn zip_file_add(z: ptr, name: str, src: ptr, flags: u32) -> long
 extern fn mkdir(path: str, mode: int) -> int
@@ -54,41 +46,16 @@ struct File {
 
 // data compressed as gzip (level 6), as the gzip program and HTTP `Content-Encoding: gzip` use it.
 fn compress(data: str) -> str! {
-	let n = long(len(data))
-	let s = _stream()
-	if _is_null(s) { fail("zip: out of memory") }
-	if deflateInit2_(s, 6, 8, 31, 8, 0, zlibVersion(), _zsize())!=0 {
-		_stream_free(s)
-		fail("zip: zlib cannot start")
+	let k = _pack(data, long(len(data)), true)
+	if _is_null(k) { fail("zip: out of memory") }
+	let n = _packed(k)
+	if n>2147483647 {
+		_drop(k)
+		fail("zip: the result has more than 2147483647 bytes")
 	}
-	var err = ""
-	while err=="" {
-		let fed = _feed(s, data, n)
-		if fed==0 {
-			err = "out of memory"
-			break
-		}
-		// 4 (Z_FINISH) once all input is in
-		let r = deflate(s, (fed-1)*4)
-		if r==1 { break }
-		if r!=0&&r!=-5 { err = "compress: "+_msg(s) }
-	}
-	return _finish(s, err)?
-}
-
-// The output of the stream, which is then freed; err: what went wrong, if anything.
-fn _finish(s: ptr, err: str) -> str! {
-	let out: [u8] = array(_ok_len(s, err), 0)
-	if err=="" { _out_copy(s, out) }
-	deflateEnd(s)
-	_stream_free(s)
-	if err!="" { fail("zip: "+err) }
+	let out: [u8] = array(int(n), 0)
+	_take(k, out)
 	return str(out)
-}
-
-fn _ok_len(s: ptr, err: str) -> int {
-	if err!="" { return 0 }
-	return int(_out_len(s))
 }
 
 // The data of gzip or zlib data; several gzip members one after another are joined.
@@ -342,9 +309,14 @@ fn write(path: str, files: [File]) -> ! {
 			fail("zip: unsafe name "+f.name)
 		}
 		let data = f.data
-		let n = len(data)
-		let src = zip_source_buffer(z, _copy(data, long(n)), u64(n), 1)
+		let k = _pack(data, long(len(data)), false)
+		if _is_null(k) {
+			zip_discard(z)
+			fail("zip: out of memory")
+		}
+		let src = zip_source_function(z, _source(), k)
 		if _is_null(src) {
+			_drop(k)
 			let m = zip_strerror(z)
 			zip_discard(z)
 			fail("zip: "+m)

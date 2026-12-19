@@ -1040,6 +1040,9 @@ int64_t fdg_inflate_step(void *h, const char *in, int64_t n, int64_t from, uint8
     }
 }
 
+// the CRC-32 of gzip and zip over n more bytes, for the module zip; crc starts with 0
+uint32_t fdg_inflate_crc(uint32_t crc, const uint8_t *p, int64_t n) { return fi_crc(crc, p, (size_t)n); }
+
 void *fdg_inflate_null(void) { return 0; }
 _Bool fdg_inflate_is_null(void *h) { return h == 0; }
 void fdg_inflate_copy(uint8_t *to, const uint8_t *from, int64_t n) {

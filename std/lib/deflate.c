@@ -267,7 +267,7 @@ struct fdg_df {
 // 5.3 bits); rate: steps per byte of input, in 1/4.
 static const struct { uint16_t depth, least, most, nice, lazy, pay, rate; } df_level[10] = {
     { 1, 1, 1, 8, 0, 0, 4 }, { 3, 2, 6, 16, 0, 5, 4 }, { 5, 3, 12, 24, 0, 8, 6 }, { 8, 4, 24, 32, 8, 10, 8 }, { 12, 6, 48, 48, 16, 14, 8 }, { 24, 8, 120, 80, 32, 20, 3 },
-    { 40, 12, 240, 130, 40, 25, 12 }, { 60, 20, 480, 200, 80, 60, 32 }, { 120, 40, 1000, 258, 258, 150, 400 }, { 200, 80, 2000, 258, 258, 400, 4000 } };
+    { 40, 12, 400, 130, 40, 30, 32 }, { 60, 20, 480, 200, 80, 60, 32 }, { 120, 40, 1000, 258, 258, 150, 400 }, { 200, 80, 2000, 258, 258, 400, 4000 } };
 fdg_df *fdg_df_new(int level, size_t size) {
     if (level < 0 || level > 9) level = 6;
     int h = 15;
@@ -350,11 +350,13 @@ DF_IN uint32_t df_log2(uint32_t v) {
 }
 // What a literal costs now: the entropy of the symbols in s, each step worth as much as all before it.
 static void df_learn(fdg_df *m, const fdg_df_stats *s) {
-    uint64_t lits = 0, all = 0, sum = 0;
+    uint64_t lits = 0, all = 0, sum = 0, rest = 0;
     for (int i = 0; i < 286; i++) {
         uint32_t c = s->lit[i];
         all += c;
-        if (c && i < 256) { lits += c; sum += (uint64_t)c * df_log2(c); }
+        if (!c) continue;
+        if (i < 256) { lits += c; sum += (uint64_t)c * df_log2(c); }
+        else rest += (uint64_t)c * df_log2(c);
     }
     // Deeper searches while the second halves of searches still find enough, shallower ones when they do not.
     const uint64_t may = (uint64_t)s->bytes * (unsigned)m->rate / 4;
@@ -368,6 +370,12 @@ static void df_learn(fdg_df *m, const fdg_df_stats *s) {
     m->late = m->gain = m->steps = 0;
     if (lits < 32) return;
     int cost = (int)((lits * df_log2((uint32_t)lits) - sum) / lits >> 12), with = (int)((lits * df_log2((uint32_t)all) - sum) / lits >> 12);
+    if (cost < 32) cost = 32;  // deflate cannot do much better: the end of the block needs a code too
+    // Matches make literals rare and so dear, and then short matches seem to pay. Would no matches at all be smaller?
+    uint64_t dists = 0, now = all * df_log2((uint32_t)all) - sum - rest;
+    for (int i = 0; i < 30; i++) if (s->dist[i]) { dists += s->dist[i]; now -= (uint64_t)s->dist[i] * df_log2(s->dist[i]); }
+    if (dists) now += dists * df_log2((uint32_t)dists);
+    if (s->bytes * (uint64_t)(unsigned)cost / 15 < (now >> 16) + s->extra) { m->lit = (m->lit + cost) / 2; return; }
     cost = cost + (with - cost) * DF_MIX / 8;
     m->lit = (m->lit + cost) / 2;
 }
@@ -396,7 +404,7 @@ static size_t df_piece(fdg_df *m, const uint8_t *d, size_t n, size_t end, size_t
                 k1 = df_same(d + i, d + i - on, 4, max);
                 if (!k || df_score(k1, on, m->lit) > df_score(k, dist, m->lit) + DF_ON) { k = k1; dist = on; }
             }
-            if (!k || (k < 16 && !df_pays(k, dist, m->lit))) { i += 1 + ((i - lit) >> DF_SKIP); if (i > n) i = n; continue; }
+            if (!k || (k < 64 && !df_pays(k, dist, m->lit))) { i += 1 + ((i - lit) >> DF_SKIP); if (i > n) i = n; continue; }
             if ((i - lit) >> DF_SKIP) {  // bytes before it were skipped: the match may start earlier
                 while (k < 258 && i > lit && back + i > dist && d[i - 1] == *(d + i - 1 - dist)) { i--; k++; }
             }
@@ -535,4 +543,15 @@ void fdg_df_all(fdg_df_buf *o, const uint8_t *d, size_t n, int level) {
 done:
     free(tok);
     fdg_df_free(m);
+}
+
+unsigned char *fdg_df_pack(const unsigned char *d, size_t n, int level, size_t head, size_t tail, size_t *len) {
+    fdg_df_buf o = { 0 };
+    fdg_df_room(&o, head + tail + n / 8 + 64);
+    o.n = head;
+    if (!o.bad) fdg_df_all(&o, d, n, level);
+    fdg_df_room(&o, tail);
+    if (o.bad) return 0;
+    *len = o.n + tail;
+    return o.p;
 }
