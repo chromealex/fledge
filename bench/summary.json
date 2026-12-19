@@ -6,6 +6,7 @@
    "id": "compilers",
    "name": "Compilers",
    "baseline": "fledge",
+   "old": "* pipe was measured before batch 3, the changes of 19 December to Fledge; it is being measured again.",
    "languages": [
     {"id": "fledge", "name": "Fledge", "mode": "fledge build --release", "usual": true, "readme": true},
     {"id": "c", "name": "C", "mode": "-O3, the faster of clang and gcc", "usual": true, "readme": true},
@@ -232,6 +233,7 @@
    "id": "interpreters",
    "name": "Interpreters",
    "baseline": "fledge",
+   "old": "* pipe was measured before batch 3, the changes of 19 December to Fledge; it is being measured again.",
    "languages": [
     {"id": "fledge", "name": "Fledge run", "mode": "fledge run, compiled in memory", "usual": true, "readme": true},
     {"id": "fledge-interp", "name": "Fledge interp", "mode": "fledge run --interpret", "usual": true, "readme": true},

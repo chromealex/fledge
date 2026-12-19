@@ -72,6 +72,7 @@ Not in the summary:
 | field | meaning |
 |---|---|
 | `groups[]` | `compilers` and `interpreters`: `id`, `name`, `baseline` (the language with average 1) |
+| `groups[].old` | a note on tests whose numbers are out of date and are being measured again; missing without any |
 | `groups[].languages[]` | `id`, `name`, `mode`; `usual`: the usual mode of its language; `readme`: shown in the README |
 | `groups[].suites[]` | the groups of tests along the x axis: `id`, `name`, `measured` (machine, date, load, runs), `tests` |
 | `groups[].metrics` | `cpu` (s), `gpu` (ms), `memory` (MB), `tokens`; without `gpu`, the group has `no_gpu`, the reason |
@@ -509,7 +510,7 @@ The same parallel programs in Fledge and other compiled languages, each with its
 
 - psum adds up Collatz steps, pmap fills an array, pipe sends 2 million small messages through channels, ptree builds trees, psort sorts 50 million numbers, wcount counts words, utree is an uneven tree of tasks. The last rows are tasks of the Benchmarks Game with its published programs.
 - Fledge is ahead on trees (its memory comes in regions) and on sorting (a radix sort), and level with C and Rust on psum.
-- Fledge is last on pipe: its channels have one lock, and 28 workers fight over it. It is also behind on pmap, where more than 4 threads make it slower, on wcount, and on mandelbrot, where the faster published programs work on several points at once, which the compilers turn into vector code.
+- Fledge is last on pipe: its channels have one lock, and 28 workers fight over it. (Measured before batch 3, the changes of 19 December; being measured again.) It is also behind on pmap, where more than 4 threads make it slower, on wcount, and on mandelbrot, where the faster published programs work on several points at once, which the compilers turn into vector code.
 - A limit is not a number used: some published programs have one thread (C mandelbrot, C++ spectral-norm, Swift fannkuch-redux) or set four or eight themselves (Go's three).
 
 All thread counts, memory, the scripting languages, the method and its limits: [bench/parallel](parallel/README.md).

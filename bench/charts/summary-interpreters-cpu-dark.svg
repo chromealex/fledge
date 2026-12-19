@@ -218,6 +218,7 @@
 <line x1="682" y1="308" x2="706" y2="308" stroke="#e0858c" stroke-width="1.5"/><polygon points="694.0,312.2 698.2,304.6 689.8,304.6" fill="#e0858c" stroke="#0d1117" stroke-width="1"/><text x="713" y="312" fill="#f0f6fc">Ruby</text><text x="860" y="312" text-anchor="end"><tspan fill="#f0f6fc">15x</tspan> (11)</text>
 <line x1="682" y1="333" x2="706" y2="333" stroke="#8094dc" stroke-width="1.5"/><circle cx="694.0" cy="333.0" r="3.8" fill="#8094dc" stroke="#0d1117" stroke-width="1"/><text x="713" y="337" fill="#f0f6fc">Lua</text><text x="860" y="337" text-anchor="end"><tspan fill="#f0f6fc">16x</tspan> (11)</text>
 <line x1="682" y1="358" x2="706" y2="358" stroke="#d6bb4a" stroke-width="1.5"/><polygon points="694.0,353.8 698.2,361.4 689.8,361.4" fill="#d6bb4a" stroke="#0d1117" stroke-width="1"/><text x="713" y="362" fill="#f0f6fc">Python</text><text x="860" y="362" text-anchor="end"><tspan fill="#f0f6fc">18x</tspan> (18)</text>
+<text x="648.2" y="167.7" text-anchor="middle" font-size="14" font-weight="700" fill="#f0f6fc">*</text>
 <text x="0" y="495" font-size="10">ten programs and hello: Apple M3 Ultra, macOS 15.6, 18 December 2026, load 8-11, median of 5</text>
 <text x="0" y="508" font-size="10">parallel programs, 28 threads: Apple M3 Ultra, macOS 15.6, 2026-12-18, load 13-38, best of 3</text>
 </svg>

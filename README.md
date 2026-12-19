@@ -106,7 +106,7 @@ Programs built with `fledge build --release`, against other compiled languages.
  </picture>
 </a>
 
-On the same 10 tests Zig fast takes 0.87 of Zig's time.
+On the same 10 tests Zig fast takes 0.87 of Zig's time. \* pipe was measured before batch 3, the changes of 19 December to Fledge; it is being measured again.
 
 <details><summary><b>GPU</b>: GPU time of shaders</summary>
 
@@ -164,7 +164,7 @@ Programs run from source with `fledge run` (compiled in memory) and `fledge run 
  </picture>
 </a>
 
-On the same 11 tests PyPy takes 0.17 of Python's time, PHP JIT takes 0.73 of PHP's time.
+On the same 11 tests PyPy takes 0.17 of Python's time, PHP JIT takes 0.73 of PHP's time. \* pipe was measured before batch 3, the changes of 19 December to Fledge; it is being measured again.
 
 <details><summary><b>Memory</b>: peak memory</summary>
 

@@ -84,6 +84,9 @@ WHAT = {
 }
 PROGRAMS = ["fib", "sieve", "matmul", "nbody", "collatz", "words", "trees", "sort", "text", "pipeline"]
 PARALLEL = ["psum", "pmap", "pipe", "ptree", "psort", "wcount", "utree"]
+# tests whose numbers of Fledge are older than a change that matters to them: (date of the change, the note under the
+# charts), which goes away once the test is measured after that date
+OLD = {"pipe": ("2026-12-19 13:00", "* pipe was measured before batch 3, the changes of 19 December to Fledge; it is being measured again.")}
 # bench/parallel builds its Zig programs with ReleaseFast
 PARALLEL_AS = {"zig": [], "zig-fast": ["Zig"]}
 # the shaders of bench/shaders/real whose original is WGSL; the others' is GLSL ("original" in its results.json)
@@ -167,7 +170,8 @@ def programs_group(id, name, table, langs, suites, first):
     tests = order[0] + order[1]
     start = "Time from start to end of the process" + ("." if table == "compiled" else ", with checking and compiling.")
     src = ["bench/programs.json", "bench/parallel/results"]
-    return {"id": id, "name": name, "baseline": "fledge",
+    old = " ".join(note for t, (date, note) in OLD.items() if t in par and par[t]["meta"][table]["date"] < date)
+    return {"id": id, "name": name, "baseline": "fledge", **({"old": old} if old else {}),
             "languages": [{"id": l[0], "name": l[1], "mode": l[4], "usual": l[5]} for l in langs],
             "suites": suites, "metrics": {
                 "cpu": metric(langs, cpu, tests, "s", "run time", "time from start to end" if table == "compiled" else "time from start to end, compiling included", src, [start]),
@@ -428,6 +432,10 @@ def chart(group, m, theme, narrow):
                  + marker("circle" if main else st[2], x + 12, y - 4, 4.6 if main else 3.8, colour, T["bg"])
                  + f'<text x="{x + 31}" y="{y}" fill="{T["ink"]}"{" font-weight=" + chr(34) + "700" + chr(34) if main else ""}>{html.escape(l["name"])}</text>'
                  + f'<text x="{end:.0f}" y="{y}" text-anchor="end"><tspan fill="{T["ink"]}"{" font-weight=" + chr(34) + "700" + chr(34) if main else ""}>{ratio(a, main)}</tspan> ({a["tests"]})</text>')
+    if group.get("old") and m["unit"] == "s":  # the mark that the note under the chart explains
+        for t in OLD:
+            v = m["series"]["fledge"][tests.index(t)]
+            o.append(f'<text x="{X[t]:.1f}" y="{Y(v) - 8:.1f}" text-anchor="middle" font-size="14" font-weight="700" fill="{T["ink"]}">*</text>')
     y = H - 13 * len(suites) + 5
     for i, s in enumerate(suites if captions else []):
         text = f'{s["name"]}: {s["measured"]}'
@@ -546,9 +554,9 @@ def picture(g, name, m):
             f'  <img alt="{html.escape(alt)}" src="{f["light", False]}">\n </picture>\n</a>\n')
 
 
-def under(m, notes):
+def under(m, notes, old=None):
     """the text under a chart"""
-    text = " ".join([*(m["notes"] if notes else []), *([m["same_tests"]] if m.get("same_tests") else [])])
+    text = " ".join([*(m["notes"] if notes else []), *([m["same_tests"]] if m.get("same_tests") else []), *([old.replace("*", "\\*")] if old else [])])
     return f"\n{text}\n" if text else ""
 
 
@@ -556,7 +564,7 @@ def main_readme(data):
     """the only writer of charts into README.md: the CPU chart of each group, the others folded under it"""
     out = []
     for g in data["groups"]:
-        out.append(f"### {g['name']}\n\n{INTRO[g['id']]}\n\n" + picture(g, "cpu", g["metrics"]["cpu"]) + under(g["metrics"]["cpu"], False))
+        out.append(f"### {g['name']}\n\n{INTRO[g['id']]}\n\n" + picture(g, "cpu", g["metrics"]["cpu"]) + under(g["metrics"]["cpu"], False, g.get("old")))
         for name in ("gpu", "memory", "tokens"):
             if name in g["metrics"]:
                 m = g["metrics"][name]
