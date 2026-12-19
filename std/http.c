@@ -200,7 +200,10 @@ static __attribute__((unused)) void nc_join(nc_thread t) { pthread_join(t, 0); }
 char *tn_mark(void);
 void tn_release(char *m);
 void tn_module_map_free(void *m);
+void tn_thread_new(void);
+void tn_thread_lost(void);
 void tn_thread_init(void);
+void tn_thread_end(void);
 const char *tn_guarded(void (*f)(void *), void *arg);
 void *tn_module_text(const char *s, int64_t n);
 void *tn_module_struct(int64_t n);
@@ -1635,6 +1638,7 @@ static void *h_work(void *u) {
 #ifdef _WIN32
     free(w->pf); free(w->who);
 #endif
+    tn_thread_end();
     return 0;
 }
 static int h_threads(void) {
@@ -1733,7 +1737,8 @@ static int64_t h_start(int32_t port, h_handler handler, void *o) {
         struct epoll_event e1 = { .events = EPOLLIN | EPOLLEXCLUSIVE, .data.ptr = w }, e2 = { .events = EPOLLIN, .data.ptr = s };
         if (w->q < 0 || epoll_ctl(w->q, EPOLL_CTL_ADD, s->fd, &e1) != 0 || epoll_ctl(w->q, EPOLL_CTL_ADD, s->wake[0], &e2) != 0) break;
 #endif
-        if (!nc_spawn(&w->t, h_work, w)) break;
+        tn_thread_new();
+        if (!nc_spawn(&w->t, h_work, w)) { tn_thread_lost(); break; }
         started++;
     }
     if (started < s->threads) {

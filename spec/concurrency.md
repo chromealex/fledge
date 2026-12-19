@@ -504,7 +504,8 @@ C code of a module uses these functions of the runtime (end of src/runtime.c):
 
 | Function | Use |
 |---|---|
-| `tn_thread_init()` | once on each new thread: signal stack, so endless recursion is FDG1009 |
+| `tn_thread_new()`, `tn_thread_lost()` | before a thread starts: it counts as one that can go on, so `main` may wait for what its handlers send; `lost` takes that back when the thread does not start |
+| `tn_thread_init()`, `tn_thread_end()` | first and last on each thread that runs Fledge code: the signal stack, so endless recursion is FDG1009; `end` frees it and the memory of the thread |
 | `tn_guarded(f, arg)` | runs `f(arg)`; a runtime error inside returns its JSON instead of ending the program |
 | `tn_mark()`, `tn_release(m)` | memory of one call |
 | `tn_fn_keep(f)`, `tn_fn_drop(f)` | one more, one less user of a function value (`HANDS` in src/conc.rs names the C functions that get a copy) |

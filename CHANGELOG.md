@@ -159,6 +159,13 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   it captured with it. Before, it used the memory of the function that made it, also after that had returned.
   A change that the copy would hide is FDG0012: the function changes captured data or a global variable, or the data
   of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`.
+- `main` may wait on a channel for what a `websocket` or `http` handler will send: with `websocket` this was FDG1020
+  (deadlock) until somebody connected.
+- Threads that end (of each `websocket` connection, of an `http` server that stops, of tasks) give back all their
+  memory; a `websocket` server grew by about 17 KB per connection.
+- Windows: the same source gives the same `.exe`, without the time of the build.
+  of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`. A module-level `let` that nothing in
+  the program changes may be read.
 
 ### Upgrading from 0.5
 
