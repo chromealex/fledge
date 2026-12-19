@@ -20,10 +20,10 @@ e = json.load(sys.stdin).get("errors", [])
 ok = len(e) == 1 and e[0]["code"] == "FDG0029" and sys.argv[1] in e[0]["message"]
 sys.exit(not ok)' "$2" || fail "$1: $("$fledge" check p.fdg | head -c 600)"
 }
-# every C function of every standard module, except the documented ones and those of c and vk
+# every C function of every standard module, except the documented ones and those of C interfaces
 for f in "$here"/../std/*.fdg; do
     m=$(basename "$f" .fdg)
-    case $m in c | vk | math) continue ;; esac
+    case $m in c | com | js | objc | vk | webgl | webgpu | math) continue ;; esac
     grep -oE '^extern fn [A-Za-z_0-9]+' "$f" | awk '{print $3}' > names
     [ -s names ] || continue
     { echo "use $m"; echo "fn main() {"; while read -r n; do echo "	let f_$n = $m.$n"; done < names; echo "}"; } > all.fdg

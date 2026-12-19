@@ -138,7 +138,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         sqlite3_column_text sqlite3_column_blob sqlite3_column_bytes sqlite3_column_name \
         sqlite3_changes64 sqlite3_last_insert_rowid sqlite3_libversion free _null _is_null _transient \
         _dup _blank _copy _allow _limited sqlite3_limit", 0),
-    ("terminal", "_isatty _color_on _size _raw write set_color key", 0),
+    ("terminal", "_isatty _color_on _size _raw _strip _progress write set_color key", 0),
     ("time", "now monotonic sleep make duration _offset _split _format _parse", 0),
     ("unicode", "_len _width _change _part is_letter is_digit is_space", 0),
     ("vk", "*", FFI),

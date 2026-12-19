@@ -228,6 +228,8 @@ for text, line, want in [(both, "under.", ["_S", "_make"]), (both, "print(u.)", 
     if sorted(labels) != want:
         fail(f"completion after {line}: {labels}")
 std = main_src.replace("use shapes\n", "use shapes\nuse window\n").replace("\tprint(p.y)\n", "\tlet w = window.offscreen(2, 2)?\n\tprint(w.width)\n")
+if "window" not in complete(std, "\tprint(w.width)", 1):
+    fail("completion has no `window`")
 for line, want, never in [("window.", "open", "_open"), ("print(w.)", "width", "_h")]:
     labels = complete(std.replace("\tprint(w.width)\n", f"\tprint(w.width)\n\t{line}\n"), f"\t{line}\n", len(line.rstrip(")")) + 1)
     if want not in labels or never in labels:

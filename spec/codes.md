@@ -490,7 +490,7 @@ fledge fix: no
 
 ## FDG0029 internal code
 
-`use` of a file in an `internal` folder from outside the module or package that holds the folder (spec/packages.md). Use what that module offers, or move the code out of `internal`.
+`use` of a file in an `internal` folder from outside the module or package that holds the folder (spec/packages.md). Use what it offers, or move the code out of `internal`.
 
 Also for what a standard module keeps for itself: its undocumented C functions, and functions and fields with a C pointer (`ptr`). `fledge spec NAME` shows its functions.
 

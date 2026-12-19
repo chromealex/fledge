@@ -1218,6 +1218,9 @@ impl<'a> Checker<'a> {
         self.files.all[self.at].uses.iter().any(|u| u.name == n)
     }
     fn no_file_name(&mut self, n: &str, sp: Span) {
+        if sp.s == sp.e {
+            return; // made by the compiler: the functions of vectors (shader/prelude.rs)
+        }
         if let Some(u) = self.files.all[self.at].uses.iter().find(|u| u.name == n) {
             let m = format!("`{n}` is the name of a file here; pick another name, or rename the file: use {} as NAME", u.path.trim_start_matches("./"));
             self.err("FDG0004", sp, m);
