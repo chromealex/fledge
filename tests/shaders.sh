@@ -22,7 +22,7 @@ browser=${FLEDGE_BROWSER:-$(ls "$HOME"/Library/Caches/ms-playwright/chromium_hea
 [ -n "${FLEDGE_TEST_NO_GPU:-}" ] && echo "SKIP GPU runs: FLEDGE_TEST_NO_GPU is set"
 lacks_tool() { if [ -n "${FLEDGE_TEST_VALIDATORS:-}" ]; then fail "$1"; else echo "SKIP $1"; fi; }
 [ -n "$naga" ] || lacks_tool "WGSL check: no naga"
-[ -n "$browser" ] || echo "SKIP WebGL2: no headless Chromium (FLEDGE_BROWSER)"
+[ -n "$browser" ] || lacks_tool "WebGL2: no headless Chromium (FLEDGE_BROWSER)"
 have spirv-val || lacks_tool "SPIR-V check: no spirv-val"
 have glslangValidator || lacks_tool "HLSL and GLSL ES checks: no glslangValidator"
 if [ $metal = 1 ]; then

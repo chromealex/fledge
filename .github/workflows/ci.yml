@@ -76,6 +76,7 @@ jobs:
           sudo apt-get install -y spirv-tools=2026.1-1 glslang-tools=16.2.0-2
           [ "$(~/.cargo/bin/naga --version)" = 31.0.1 ] || cargo install naga-cli --version 31.0.1 --locked
           echo "FLEDGE_TEST_VALIDATORS=1" >> "$GITHUB_ENV"
+          echo "FLEDGE_BROWSER=$(command -v google-chrome)" >> "$GITHUB_ENV" # draws the samples with WebGL2
       # tests/vk.sh fails without a driver where this is set; Windows: Mesa's software driver, SDL2 and the headers from
       # MSYS2. The loader takes a driver from the registry and complains when it finds no layer there
       - name: Vulkan
