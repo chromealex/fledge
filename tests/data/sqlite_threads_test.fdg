@@ -2,6 +2,7 @@
 // transaction leaves nothing behind.
 use fs
 use sqlite
+use time
 
 const TASKS = 8
 
@@ -53,6 +54,39 @@ test "transactions of threads do not mix" {
 	check_moves(dir+"/b.db", true)?
 	for f in fs.list(dir)? { fs.remove(dir+"/"+f)? }
 	fs.remove(dir)?
+}
+
+fn short_ones(db: sqlite.Db, stop: atomic) -> int! {
+	var n = 0
+	while atomic_get(stop)==0 {
+		sqlite.begin(db)?
+		sqlite.run(db, "update t set x = x+1", [])?
+		sqlite.commit(db)?
+		n++
+	}
+	return n
+}
+
+// 7 tasks that never pause: the 8th gets its turns too, each within a second even on a busy machine
+test "who waits for the database gets it, also when others never pause" {
+	let db = sqlite.open(":memory:")?
+	sqlite.run(db, "create table t(x int); insert into t values(0)", [])?
+	let stop = atomic(0)
+	let ts = map(range(0, 7), _ => spawn short_ones(db, stop))
+	let from = time.now()
+	for _ in 0..10 {
+		sqlite.begin(db)?
+		sqlite.run(db, "update t set x = x+1", [])?
+		sqlite.commit(db)?
+		time.sleep(1)
+	}
+	let took = time.now()-from
+	atomic_set(stop, 1)
+	var n = 10
+	for k in 0..7 { n += wait(ts[k])? }
+	assert sqlite.as_int(sqlite.rows(db, "select x from t", [])?[0][0])==long(n)
+	assert took<10000
+	sqlite.close(db)
 }
 
 // How a task can end inside a transaction

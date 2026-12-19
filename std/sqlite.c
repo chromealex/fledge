@@ -174,12 +174,16 @@ typedef struct sq_db {
     sq_cache *cache;
     int64_t gen;
     struct sq_use *owner;
+    struct sq_waiter *first, **end; // who waits, in order of arrival; under mu. end: 0 before the first one
+    int64_t turns;             // how often it was given back while others waited; under mu
+    int hungry;                // one has waited for long: now only the first in the line may take it; changed under mu
     int waiting, left;         // left: work ended in the middle of something, which must be rolled back
     int64_t row_of;            // number of the sq_use that the last rowid in SQLite belongs to
     struct sq_use *row_in;     // the sq_use with `ask` set, or 0; under mu
     struct sq_db *next;        // closed ones
 } sq_db;
 // what one piece of work has to do with one database
+typedef struct sq_waiter { struct sq_waiter *next; int64_t start; } sq_waiter;
 typedef struct sq_use { struct sq_use *next; sq_db *d; int64_t gen, id, row; int calls, tx;
     int ask;                   // the last rowid is not in `row` but still in SQLite; under mu, or by the owner
 } sq_use;
@@ -235,7 +239,10 @@ static void *sq_fn(const char *name) {
 static sq_use *sq_owner(sq_db *d) { return __atomic_load_n(&d->owner, __ATOMIC_RELAXED); }
 // The owner is taken and given back with one atomic step, as a mutex is many times slower on macOS. Who finds it taken
 // counts itself in `waiting` before it tries again, and the owner looks at `waiting` after it gave the database back:
-// so one of them sees the other, and nobody sleeps on. The rest of sq_db belongs to the owner, but for mu and `waiting`.
+// so one of them sees the other, and nobody sleeps on. The rest of sq_db belongs to the owner, but for what is under mu.
+// Who comes may take it before those that wait, as a change of threads costs more than a short call. Once one has waited
+// SQ_HUNGRY ms, `hungry` sends everybody to the end of the line.
+#define SQ_HUNGRY 100
 static int sq_take(sq_db *d, sq_use *u) {
     sq_use *none = 0;
     return __atomic_compare_exchange_n(&d->owner, &none, u, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
@@ -245,7 +252,8 @@ static void sq_release(sq_db *d, sq_use *u, int closed) {
     __atomic_store_n(&d->owner, 0, __ATOMIC_SEQ_CST);
     if (!__atomic_load_n(&d->waiting, __ATOMIC_SEQ_CST)) return;
     pthread_mutex_lock(&d->mu);
-    if (closed) pthread_cond_broadcast(&d->free);
+    d->turns++;
+    if (closed || d->hungry) pthread_cond_broadcast(&d->free);
     else pthread_cond_signal(&d->free);
     pthread_mutex_unlock(&d->mu);
 }
@@ -303,20 +311,41 @@ int64_t fdg_sqlite_db_gen(void *p) {
     return __atomic_load_n(&((sq_db *)p)->gen, __ATOMIC_ACQUIRE);
 }
 // Takes the database for this work, for one call. 0: done; 1: done, but what other work left open must be rolled back
-// first; 2: it is closed; 3: other work has had it for `ms`; 4: done, but a runtime error ended the last call of this work.
+// first; 2: it is closed; 3: the same other work has had it for `ms`; 4: done, but a runtime error ended the last call of this work.
 int32_t fdg_sqlite_enter(void *p, int64_t gen, int64_t ms) {
     sq_db *d = p;
     sq_use *u = d ? sq_used(d, gen, 1) : 0;
     if (!u) return 2;
-    if (sq_owner(d) != u && !sq_take(d, u)) {
-        int64_t until = sq_ms() + ms;
-        int got = 0, in_time = 1;
+    if (sq_owner(d) != u && (__atomic_load_n(&d->hungry, __ATOMIC_RELAXED) || !sq_take(d, u))) {
+        int64_t start = sq_ms(), now = start, until = start + ms, turns;
+        int got = 0;
+        sq_waiter me = { 0, start };
         pthread_mutex_lock(&d->mu);
         __atomic_add_fetch(&d->waiting, 1, __ATOMIC_SEQ_CST);
-        while (!(got = sq_take(d, u)) && in_time && __atomic_load_n(&d->gen, __ATOMIC_ACQUIRE) == gen) in_time = sq_wait(&d->free, &d->mu, until);
+        if (!d->first) d->end = &d->first;
+        *d->end = &me;
+        d->end = &me.next;
+        turns = d->turns;
+        while (__atomic_load_n(&d->gen, __ATOMIC_ACQUIRE) == gen) {
+            if (now - start >= SQ_HUNGRY && !d->hungry) {
+                __atomic_store_n(&d->hungry, 1, __ATOMIC_RELAXED);
+                pthread_cond_broadcast(&d->free); // who was woken before this may not take it any more
+            }
+            if ((!d->hungry || d->first == &me) && (got = sq_take(d, u))) break;
+            if (turns != d->turns) { turns = d->turns; until = now + ms; } // another one has it now
+            if (now >= until) break;
+            int64_t look = start + SQ_HUNGRY;
+            sq_wait(&d->free, &d->mu, now < look && look < until ? look : until);
+            now = sq_ms();
+        }
+        sq_waiter **at = &d->first;
+        while (*at != &me) at = &(*at)->next;
+        *at = me.next;
+        if (!me.next) d->end = at;
+        __atomic_store_n(&d->hungry, d->first && now - d->first->start >= SQ_HUNGRY, __ATOMIC_RELAXED);
         __atomic_sub_fetch(&d->waiting, 1, __ATOMIC_SEQ_CST);
         // a wake-up that this work does not use may have been for another one
-        if (!got && !__atomic_load_n(&d->owner, __ATOMIC_SEQ_CST)) pthread_cond_signal(&d->free);
+        if (!got && !__atomic_load_n(&d->owner, __ATOMIC_SEQ_CST)) pthread_cond_broadcast(&d->free);
         pthread_mutex_unlock(&d->mu);
         if (!got) return __atomic_load_n(&d->gen, __ATOMIC_ACQUIRE) == gen ? 3 : 2;
     }
