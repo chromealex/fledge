@@ -97,6 +97,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Packages from git (experimental): `fledge add`, `remove`, `update`, `fetch`, `vendor`, `hash`, `publish`, `yank`,
   `search`; fledge.toml and fledge.lock (spec/packages.md).
   Their checks are much stricter than in earlier versions, with the codes FDG0025 to FDG0027: update before you use packages.
+  A package names in `capabilities` what its code does outside itself (files, network, programs, C); code that does
+  more does not compile (FDG0028).
 - Debugging (experimental): `fledge build -g` for lldb and gdb with formatters for Fledge values, `--trace` lists
   the calls that led to a runtime error, `fledge dap` and a VS Code debugger (spec/debugging.md).
 
