@@ -46,7 +46,7 @@ jobs:
         run: for c in o3-* plain-* asan-*; do [ -x "$c" ] && { echo "== $c"; ./$c cases tests/inflate/cases.txt && ./$c sums || exit 1; }; done; true
       - name: speed
         run: |
-          mkdir data; python3 bench/modules/zip/gen.py data; cat src/*.rs src/*.c > data/src.txt; cp "$(command -v gcc)" data/bin
+          mkdir data; python3 bench/modules/zip/gen.py data; cat src/*.rs src/*.c > data/src.txt; cat "$(command -v gcc)" > data/bin
           for c in o3-* plain-*; do [ -x "$c" ] && { echo "== $c"; ./$c speed data/log.txt data/src.txt data/bin; }; done; true
       - name: fuzz, 20 minutes in each build
         run: |

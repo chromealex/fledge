@@ -629,6 +629,8 @@ static int run_fuzz(double secs, long most, const char *seed) {
     printf("done %ld cases %ld valid %ld mismatches; statuses:", cases, okc, bad);
     for (int i = 0; i <= FI_MEMORY; i++) printf(" %d:%ld", i, hist[i]);
     puts("");
+    free(raw);
+    free(pk);
     return bad != 0;
 }
 static double now(void) {
@@ -639,6 +641,10 @@ static double now(void) {
 static int run_speed(int c, char **v) {
     for (int f = 2; f < c; f++) {
         FILE *fp = fopen(v[f], "rb");
+        if (!fp) {
+            printf("no file %s\n", v[f]);
+            return 1;
+        }
         fseek(fp, 0, 2);
         size_t n = ftell(fp);
         rewind(fp);
@@ -726,6 +732,7 @@ static int run_sums(void) {
                 printf("FAIL checksum of %d bytes\n", n);
                 return 1;
             }
+    free(b);
     return 0;
 }
 #endif
