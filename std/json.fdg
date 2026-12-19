@@ -161,12 +161,13 @@ fn string(r: Reader) -> str {
 		i += 1
 	}
 	// escapes: collect the parts
-	let parts: [str] = [slice(s, start, i)]
+	let parts: [str] = []
+	if start<i { push(parts, slice(s, start, i)) }
 	var from = i
 	while i<r.n {
 		let c = s[i]
 		if c=='"' {
-			push(parts, slice(s, from, i))
+			if from<i { push(parts, slice(s, from, i)) }
 			r.i = i+1
 			return join(parts, "")
 		}
@@ -176,7 +177,7 @@ fn string(r: Reader) -> str {
 			return ""
 		}
 		if c=='\\' {
-			push(parts, slice(s, from, i))
+			if from<i { push(parts, slice(s, from, i)) }
 			if i+1>=r.n { break }
 			let e = s[i+1]
 			i += 2
