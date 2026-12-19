@@ -20,6 +20,8 @@ On a shared machine put each group into the bench queue on its own: `job --bench
    Lua 5.5.1 and LuaJIT 2.1 for interpreter tables. A different or missing compiler stops it (exit 3) unless you
    pass `--allow-mismatch`; a different interpreter is a warning, as it changes only its own column. Python is
    `python3.15` if there is one, else `python3`; `PYTHON=...` picks another.
+   On an ARM64 Mac every tool must be an ARM64 program: a harness stops when it finds an Intel one, often an old `ruby`.
+   Then put the right one first: `PATH=/opt/homebrew/opt/ruby/bin:$PATH`.
 2. **Machine.** CPU, cores (performance and efficiency), RAM, OS, power source, load average at the start, the
    Fledge version and commit go to the top of `SUMMARY.md`. A load above 16 is a warning: the committed tables
    were measured at the load their captions give (about 10 to 30; other agents were running).
