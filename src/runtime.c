@@ -6697,18 +6697,45 @@ TN void tn_lib_init(void) {
         if (tn_lib_files) tn_set_files(tn_lib_files);
         if (tn_lib_caps) tn_caps_set(tn_lib_caps);
         __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED); // host threads may print at the same time
-        if (tn_lib_globals) {
-            // the globals of a library are only read (check/global.rs, frozen): their values go into chunks of their
-            // own, which no arena of a thread lists, so they stay until the process ends
-            tn_arena a;
-            tn_arena_get(&a);
-            tn_arena none = {0};
-            tn_arena_set(&none);
-            tn_lib_globals();
-            tn_arena_set(&a);
-        }
         __atomic_store_n(&tn_lib_state, 2, __ATOMIC_RELEASE);
     } else while (__atomic_load_n(&tn_lib_state, __ATOMIC_ACQUIRE) != 2) sched_yield();
+}
+// The `let` globals of a library, which it only reads (check/global.rs, frozen), are set by the first call that
+// needs them, inside its error guard: an error in an initial value is that call's error, and the next call tries
+// again. Their values go into chunks of their own, which no arena of a thread lists, so they stay until the
+// process ends. An initial value that reaches the library again through C would wait for itself: an error.
+static int tn_lib_gstate; // 0 not set, 1 being set, 2 set
+static __thread int tn_lib_gmine;
+#define TN_LIB_LOOP "{\"code\":\"FDG1020\",\"message\":\"deadlock: the initial value of a global of the library calls the library again\"}"
+TN void tn_lib_globals_ready(void) {
+    void (*g)(void) = tn_lib_globals;
+    if (!g || __atomic_load_n(&tn_lib_gstate, __ATOMIC_ACQUIRE) == 2) return;
+    if (tn_lib_gmine) { memcpy(tn_err, TN_LIB_LOOP, sizeof TN_LIB_LOOP); tn_raise(); }
+    for (;;) {
+        int z = 0;
+        if (__atomic_compare_exchange_n(&tn_lib_gstate, &z, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) break;
+        if (z == 2) return;
+        sched_yield(); // another thread sets them; if it fails, this one tries
+    }
+    tn_arena a;
+    tn_arena_get(&a);
+    sigjmp_buf j, *volatile before = tn_guard;
+    tn_lib_gmine = 1;
+    if (sigsetjmp(j, 0)) {
+        tn_arena_set(&a);
+        tn_lib_gmine = 0;
+        tn_guard = before;
+        __atomic_store_n(&tn_lib_gstate, 0, __ATOMIC_RELEASE);
+        siglongjmp(*before, 1);
+    }
+    tn_guard = &j;
+    tn_arena none = {0};
+    tn_arena_set(&none);
+    g();
+    tn_arena_set(&a);
+    tn_guard = before;
+    tn_lib_gmine = 0;
+    __atomic_store_n(&tn_lib_gstate, 2, __ATOMIC_RELEASE);
 }
 // A call from the host, or (top = 0) of a function value that C got: that one frees nothing, as the function value
 // itself is memory of an earlier call.

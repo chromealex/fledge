@@ -1382,7 +1382,7 @@ struct LibHow {
 }
 
 /// A library has no module-level variables that change: they would be set before `main`, which it does not have, and
-/// its calls free what they leave. Globals it only reads are set once, at its first call (tn_lib_init).
+/// its calls free what they leave. Globals it only reads are set once, at its first call (tn_lib_globals_ready).
 fn no_globals(p: &ast::Prog) -> Result<(), String> {
     match (0..p.globals.len()).find(|g| !fledge::check::global::frozen(p, *g)) {
         None => Ok(()),

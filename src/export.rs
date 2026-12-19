@@ -132,6 +132,13 @@ pub fn check(p: &Prog) -> Vec<Diag> {
             errs.push(e(format!("the result cannot cross to C: {m}")));
         }
     }
+    // a library (exported functions and no `main`) keeps only globals that it reads (main.rs, no_globals)
+    if !seen.is_empty() && !p.funcs.iter().any(|f| f.name == "main") {
+        for g in (0..p.globals.len()).filter(|g| !crate::check::global::frozen(p, *g)) {
+            let n = &p.globals[g].name;
+            errs.push(Diag::new("FDG0019", p.globals[g].sp, format!("a library may have `let` globals that it only reads, such as tables, which are set at its first call; `{n}` is a `var`, is changed, is given to a function or holds shared data: keep such state in a struct that the host passes to each call")));
+        }
+    }
     errs
 }
 
@@ -490,7 +497,7 @@ impl Gen<'_> {
         if *r != K::Void {
             let _ = writeln!(o, "\tvolatile {crt} r;\n\tmemset((void *)&r, 0, sizeof r);");
         }
-        o.push_str("\ttn_lib_enter(&fr, 0);\n\tif (!sigsetjmp(fr.j, 0)) {\n");
+        o.push_str("\ttn_lib_enter(&fr, 0);\n\tif (!sigsetjmp(fr.j, 0)) {\n\t\ttn_lib_globals_ready();\n");
         if self.debug {
             let _ = writeln!(o, "\t\ttn_lib_chk(ctx, \"the ctx of a function value that C called\");");
             for (i, k) in ps.iter().enumerate() {
@@ -654,7 +661,7 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
         if lib.debug {
             let _ = writeln!(w, "\ttn_lib_fn = \"{cname}\";");
         }
-        w.push_str("\ttn_lib_enter(&fr, 1);\n\tif (!sigsetjmp(fr.j, 0)) {\n");
+        w.push_str("\ttn_lib_enter(&fr, 1);\n\tif (!sigsetjmp(fr.j, 0)) {\n\t\ttn_lib_globals_ready();\n");
         if lib.debug {
             for (k, x) in pars.iter().enumerate() {
                 let what = format!("{cname}: parameter `{}`", f.params[k].0);
@@ -817,7 +824,7 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
     if lib.debug {
         let _ = writeln!(c, "__attribute__((constructor)) static void fl_check(void) {{ tn_lib_check = 1; tn_lib_prefix = \"{pre}\"; }}");
     }
-    // the `let` globals that the library only reads (main.rs, no_globals): set once by tn_lib_init, file by file as
+    // the `let` globals that the library only reads (main.rs, no_globals): set once by the first call (tn_lib_globals_ready), file by file as
     // before `main` (check/global.rs, order)
     let mut inits: Vec<usize> = (0..p.funcs.len()).filter(|i| p.funcs[*i].name.starts_with("0init")).collect();
     inits.sort_by_key(|i| std::cmp::Reverse(p.funcs[*i].name[5..].parse::<usize>().unwrap_or(0)));

@@ -1,0 +1,8 @@
+// An initial value that calls C, which calls the library again: an error, not a wait without end.
+extern fn host_back() -> int = "host_back"
+
+let BACK = host_back()
+
+@export fn get() -> int {
+	return BACK
+}
