@@ -30,7 +30,9 @@ Header names are in lower case. `url` is the whole URL for the client and `/item
 | `http.query(r, name)` | decoded value of `name` in the query, or ""; `http.decode(s)` decodes `%XX` and `+` |
 
 `Options`: `header_timeout` (10 s per head), `body_timeout` (30 s of silence), `idle_timeout` (60 s), `max_body`
-(64 MB, else 413), `threads` (0: one per core), `cert`, `key`. A late request gets 408. TLS 1.2/1.3 needs OpenSSL 3
+(64 MB, else 413), `threads` (0: one per core), `cert`, `key`. A late request gets 408. After an error
+answer the server drops what the client still sends, up to 30 s or 2 s of silence, so that the answer arrives.
+TLS 1.2/1.3 needs OpenSSL 3
 (`brew install openssl@3`, `apt install libssl3`, Windows: spec/modules/README.md); the client trusts the system's CAs or `SSL_CERT_FILE`.
 
 A loop over `http.read` that uses each part and lets it go, such as `fs.append(path, part)?`, needs some tens
