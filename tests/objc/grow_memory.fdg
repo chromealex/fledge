@@ -1,0 +1,57 @@
+// An array or map that a loop replaces each round and a callback grows: the memory stays flat (tests/objc.sh). Usage: array or map
+use objc
+
+extern fn msg_tick(o: objc.id, s: ptr, i: long) = "objc_msgSend"
+extern fn tick_block(f: fn(objc.id, long)) -> ptr = "fdg_objc_block"
+
+struct Data {
+	nums: [int]
+	seen: {int: int}
+}
+fn fill(a: [int]) {
+	for i in 0..20000 {
+		push(a, i)
+	}
+}
+fn fill_map(m: {int: int}) {
+	for i in 0..5000 {
+		m[i] = i
+	}
+}
+fn arrays(d: Data, o: objc.id) -> long {
+	var t = long(0)
+	for r in 0..4000 {
+		d.nums = []
+		msg_tick(o, objc.sel("array:"), r)
+		t += len(d.nums)
+	}
+	return t
+}
+fn maps(d: Data, o: objc.id) -> long {
+	var t = long(0)
+	for r in 0..4000 {
+		d.seen = {}
+		msg_tick(o, objc.sel("map:"), r)
+		t += len(d.seen)
+	}
+	return t
+}
+fn main() {
+	let d = Data { nums: [], seen: {} }
+	let f: fn(objc.id, long) = (o, i) => fill(d.nums)
+	let g: fn(objc.id, long) = (o, i) => fill_map(d.seen)
+	match objc.subclass("NSObject", "FledgeMemory", []) {
+		ok(k) => {
+			objc.method(k, "array:", "v@:q", objc.take(tick_block(f)))
+			objc.method(k, "map:", "v@:q", objc.take(tick_block(g)))
+			objc.register(k)
+			let o = objc.new("FledgeMemory")
+			if args()[0]=="map" {
+				print(maps(d, o))
+			} else {
+				print(arrays(d, o))
+			}
+		}
+		err(e) => print(e)
+	}
+}
