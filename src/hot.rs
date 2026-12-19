@@ -18,6 +18,9 @@ use crate::ast::*;
 use crate::diag::esc;
 use crate::fast::Facts;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime};
 
 /// What a reload does.
 pub struct Plan {
@@ -232,26 +235,150 @@ pub fn room() -> (usize, usize) {
 }
 /// Exit code of a program run with `--hot` that must restart; `fledge watch --hot` starts it again.
 pub const RESTART: i32 = 75;
-
-/// Name, time and size of each file of the program, to see changes.
-pub fn stamp(file: &str) -> Vec<(String, Option<std::time::SystemTime>, u64)> {
-    let names = match crate::modules::Files::read(file, HashMap::new()) {
-        Ok(f) => f.all.iter().filter(|f| !f.std).map(|f| f.shown.clone()).collect(),
-        Err(_) => vec![file.to_string()],
-    };
-    names
-        .into_iter()
-        .map(|n| {
-            let m = std::fs::metadata(&n).ok();
-            let t = m.as_ref().and_then(|m| m.modified().ok());
-            (n, t, m.map_or(0, |m| m.len()))
-        })
-        .collect()
+/// Exit code of a program run by `fledge watch --hot` that never started, as it has errors. A change saved while it was
+/// being compiled is then still to be run.
+pub const NOT_STARTED: i32 = 76;
+/// Set by `fledge watch --hot` for the program it runs.
+pub const WATCHED: &str = "FLEDGE_WATCHED";
+static COMPILING: AtomicBool = AtomicBool::new(false);
+/// Called before anything is read. Until `started` every end gives the exit code NOT_STARTED, if WATCHED is set: errors
+/// through `crate::exit`, and on Unix a panic of the compiler too (`std::process::exit` of Windows calls no `atexit`).
+pub fn compiling() {
+    if std::env::var_os(WATCHED).is_some() {
+        unsafe { std::env::remove_var(WATCHED) }; // not for programs that this one runs
+        COMPILING.store(true, Ordering::SeqCst);
+        #[cfg(unix)]
+        {
+            extern "C" {
+                fn atexit(f: extern "C" fn()) -> i32;
+            }
+            extern "C" fn end() {
+                if not_started() {
+                    unsafe { _exit(NOT_STARTED) }
+                }
+            }
+            unsafe { atexit(end) };
+        }
+    }
+}
+pub fn started() {
+    COMPILING.store(false, Ordering::SeqCst);
+}
+pub fn not_started() -> bool {
+    COMPILING.load(Ordering::SeqCst)
 }
 
-/// What a reload of the program in `file` gives: Ok(plan), or the JSON to log and whether to restart.
-pub fn reload(file: &str, cur: &Prog, room: usize, strict: bool) -> Result<Plan, (String, bool)> {
-    let mut files = crate::modules::Files::read(file, HashMap::new()).map_err(|e| (format!("{{\"hot\":\"rejected\",\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", esc(&e)), false))?;
+/// What the files of a program said when it was read: name, hash of the text (0: empty) and time of each. A change is
+/// what differs from the text that runs, so it does not matter when a file was saved: while the program was compiled,
+/// twice within one tick of the clock of the file system, or under another name that was then given to it.
+pub type Texts = Vec<(String, u64, Option<SystemTime>)>;
+type Read = Result<crate::modules::Files, String>;
+pub fn texts(f: &crate::modules::Files) -> Texts {
+    let hash = |t: &str| {
+        let mut h = std::hash::DefaultHasher::new();
+        t.hash(&mut h);
+        if t.is_empty() { 0 } else { h.finish().max(1) }
+    };
+    let time = |n: &str| std::fs::metadata(n).and_then(|m| m.modified()).ok();
+    f.all.iter().enumerate().filter(|(i, f1)| !f1.std && Some(*i) != f.derived).map(|(_, f1)| (f1.shown.clone(), hash(&f.src[f1.base..f1.end]), time(&f1.shown))).collect()
+}
+
+/// What the system says of a file without reading it: times, size and which file it is.
+type Mark = Option<(Option<SystemTime>, u64, [i64; 3])>;
+fn mark(name: &str) -> Mark {
+    let m = std::fs::metadata(name).ok()?;
+    #[cfg(unix)]
+    let id = {
+        use std::os::unix::fs::MetadataExt;
+        [m.ino() as i64, m.ctime(), m.ctime_nsec()]
+    };
+    #[cfg(not(unix))]
+    let id = [0; 3];
+    Some((m.modified().ok(), m.len(), id))
+}
+
+/// Sees changes of the files of a program. Reading a large project ten times a second would take a whole core, so a look
+/// asks the system for the marks of the files, and reads them only when a mark moved in the last 2 s (clocks of file
+/// systems are coarse), and else so seldom that it takes 0.5% of a core, but at least every 2 minutes: that finds what
+/// moves no mark. The place of a file that a `use` did not find is looked at like the others.
+pub struct Watch {
+    file: String,
+    names: Vec<String>,
+    marks: Vec<Mark>,
+    moved: Instant,
+    /// when the files are read again though no mark moved
+    due: Instant,
+    /// the last reading did not find a file
+    missing: bool,
+    /// Until the next look: 100 ms, or so long that the marks take at most 1% of a core, but not over 2 s.
+    pub wait: Duration,
+}
+impl Watch {
+    pub fn new(file: &str) -> Watch {
+        Watch { file: file.to_string(), names: vec![file.to_string()], marks: vec![], moved: Instant::now(), due: Instant::now(), missing: false, wait: Duration::from_millis(100) }
+    }
+    pub fn read(&mut self) -> (Read, Texts) {
+        let marks: Vec<Mark> = self.names.iter().map(|n| mark(n)).collect();
+        let t = Instant::now();
+        let read = crate::modules::Files::read(&self.file, HashMap::new());
+        let now = read.as_ref().map_or(vec![], texts);
+        // large projects are read on all cores
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
+        let cost = t.elapsed() * cores;
+        // a missing file gets a mark when it appears; only for one of a package that is not there the place is not known
+        let absent = read.as_ref().map_or(vec![], |f| f.absent());
+        self.missing = read.is_err() || !absent.is_empty();
+        let unknown = absent.iter().any(|f| f.starts_with('<') || f.contains("@?/"));
+        self.due = Instant::now() + if unknown { (cost * 20).min(Duration::from_secs(10)) } else { (cost * 200).min(Duration::from_secs(120)) };
+        // marks from before the reading; those of new names come with the next look
+        let same = now.is_empty() || now.iter().map(|x| &x.0).chain(&absent).eq(&self.names);
+        let marks = if same { marks } else { vec![] };
+        if marks != self.marks {
+            self.moved = Instant::now();
+            self.marks = marks;
+        }
+        if !same {
+            self.names = now.iter().map(|x| x.0.clone()).chain(absent).collect();
+        }
+        (read, now)
+    }
+    /// The files as they are, if they differ from `seen`; with `saved` also if one was only saved again. `stop` waits for
+    /// a time and says whether to give up.
+    pub fn look(&mut self, seen: &Texts, saved: bool, stop: &mut dyn FnMut(Duration) -> bool) -> Option<(Read, Texts)> {
+        let t = Instant::now();
+        let marks: Vec<Mark> = self.names.iter().map(|n| mark(n)).collect();
+        self.wait = (t.elapsed() * 100).clamp(Duration::from_millis(100), Duration::from_secs(2));
+        if marks == self.marks && self.moved.elapsed() > Duration::from_secs(2) && Instant::now() < self.due {
+            return None;
+        }
+        let same = |a: &Texts, b: &Texts| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.0 == b.0 && a.1 == b.1 && (!saved || a.2 == b.2));
+        // An editor may empty a file and then write it, or remove it for a moment: take the files once they stay the
+        // same for 50 ms, and an empty or missing one that had a text only after a second.
+        let mut last = self.read();
+        let began = Instant::now();
+        loop {
+            if same(&last.1, seen) {
+                return None;
+            }
+            if stop(Duration::from_millis(50)) {
+                return None;
+            }
+            let now = self.read();
+            let half = seen.iter().any(|s| match now.1.iter().find(|x| x.0 == s.0) {
+                Some(x) => x.1 == 0 && s.1 != 0,
+                None => self.missing,
+            });
+            if same(&now.1, &last.1) && (!half || began.elapsed() > Duration::from_secs(1)) {
+                return Some(now);
+            }
+            last = now;
+        }
+    }
+}
+
+/// What a reload with the files just read gives: Ok(plan), or the JSON to log and whether to restart.
+fn reload(read: Read, cur: &Prog, room: usize, strict: bool) -> Result<Plan, (String, bool)> {
+    let mut files = read.map_err(|e| (format!("{{\"hot\":\"rejected\",\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", esc(&e)), false))?;
     let new = files.front().map_err(|e| (crate::diag::report(&files, &e).replacen("{\"ok\":false", "{\"hot\":\"rejected\"", 1), false))?;
     if let Err(e) = crate::interp::prepare(&new) {
         return Err((format!("{{\"hot\":\"restart\",\"reason\":{}}}", why("link", "", &e)), true));
@@ -264,20 +391,20 @@ extern "C" {
     fn _exit(code: i32) -> !;
 }
 
-/// Looks at the files of the program in `file` every 100 ms until `stop` says so, and reloads it when they change:
+/// Looks at the files of the program in `file` until `stop` says so, and reloads it when they change.
+/// `seen`: the texts that the running program was made from.
 /// `install` puts a plan in place. Logs one JSON line per change on standard error. When the change needs a
 /// restart, ends the process with exit code RESTART, also while the program runs.
-pub fn watch(file: &str, mut cur: Prog, room: usize, strict: bool, stop: std::sync::mpsc::Receiver<()>, install: &mut dyn FnMut(&Plan)) {
-    let mut before = stamp(file);
+pub fn watch(file: &str, mut seen: Texts, mut cur: Prog, room: usize, strict: bool, stop: std::sync::mpsc::Receiver<()>, install: &mut dyn FnMut(&Plan)) {
     let mut left = if strict { self::room().1 } else { usize::MAX };
-    while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = stop.recv_timeout(std::time::Duration::from_millis(100)) {
-        let now = stamp(file);
-        if now == before {
-            continue;
-        }
-        before = now;
-        let t = std::time::Instant::now();
-        let plan = reload(file, &cur, room, strict);
+    let mut files = Watch::new(file);
+    // the sender is dropped when the program ends, so this says so from then on
+    let mut stop = |d| !matches!(stop.recv_timeout(d), Err(std::sync::mpsc::RecvTimeoutError::Timeout));
+    while !stop(files.wait) {
+        let Some((read, now)) = files.look(&seen, false, &mut stop) else { continue };
+        seen = now;
+        let t = Instant::now();
+        let plan = reload(read, &cur, room, strict);
         let plan = if plan.is_ok() && left == 0 { Err((format!("{{\"hot\":\"full\",\"reason\":{}}}", full("reloads").0), false)) } else { plan };
         match plan {
             Ok(plan) => {

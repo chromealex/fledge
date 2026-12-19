@@ -8,8 +8,12 @@ fledge watch --hot game.fdg ARGS              # machine code (as `fledge run`)
 fledge watch --hot --interpret game.fdg ARGS  # the interpreter
 ```
 
-The program looks at its files every 100 ms. On a change it checks the whole program again, as `fledge check`
-does, and writes one JSON line to standard error:
+The program looks at its files every 100 ms (in projects of many thousand files or on slow disks less often, up to every
+2 s) and compares what they say with the text it runs, so a change is taken whenever it was saved, also while the program
+was still being compiled. It waits until the files have stayed the same for 50 ms, and up to a second for a file that is
+suddenly empty or missing: some editors empty a file before they write it. Under `fledge watch --hot`, a change saved in
+the last moment before the program ends by itself starts no new run; the next one does. On a change it checks the whole
+program again, as `fledge check` does, and writes one JSON line to standard error:
 
 | Line | What happened |
 |---|---|
@@ -19,6 +23,8 @@ does, and writes one JSON line to standard error:
 | `{"hot":"restart","reason":{"what":"struct","name":"S","why":".."}}` | the change cannot be made while it runs; the program stops with exit code 75 and `watch` starts it again |
 
 `fledge watch --hot` starts the program again only for a restart, or when a file changes after the program ended.
+Under `watch --hot` the exit codes 75 and 76 (errors, the program never started) are taken: end the program with others.
+
 `fledge run --hot FILE` reloads the same way; where a restart is needed it ends with exit code 75.
 
 ## What can change

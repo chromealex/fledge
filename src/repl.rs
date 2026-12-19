@@ -452,34 +452,49 @@ pub fn repl(interpret: bool) {
 }
 
 /// `fledge watch FILE [CMD] [ARGS]`: run the command again whenever a file of the program changes.
-/// Looks at the times of change every 100 ms, which works on every system and costs next to nothing.
+/// Looks at the files every 100 ms (fledge::hot::Watch), which works on every system.
 pub fn watch(file: &str, cmd: &str, rest: &[String], interpret: bool, hot: bool) -> ! {
     let exe = std::env::current_exe().unwrap_or_else(|e| crate::die(format!("cannot find fledge itself: {e}")));
-    let stamp = || fledge::hot::stamp(file);
+    let mut files = fledge::hot::Watch::new(file);
     loop {
-        let mut before = stamp();
+        let mut before = files.read().1;
         let flags = [interpret.then_some("--interpret"), hot.then_some("--hot")];
-        let mut child = std::process::Command::new(&exe).arg(cmd).args(flags.into_iter().flatten()).arg(file).args(rest).spawn().unwrap_or_else(|e| crate::die(format!("cannot run fledge: {e}")));
+        let mut run = std::process::Command::new(&exe);
+        if hot {
+            run.env(fledge::hot::WATCHED, "1");
+        }
+        let mut child = run.arg(cmd).args(flags.into_iter().flatten()).arg(file).args(rest).spawn().unwrap_or_else(|e| crate::die(format!("cannot run fledge: {e}")));
         let mut done = false;
         loop {
-            std::thread::sleep(std::time::Duration::from_millis(100));
+            std::thread::sleep(files.wait);
             if !done {
                 if let Ok(Some(st)) = child.try_wait() {
                     done = true;
-                    let code = st.code().map_or("null".to_string(), |c| c.to_string());
+                    let code = match st.code() {
+                        // --hot: it has errors
+                        Some(fledge::hot::NOT_STARTED) if hot => "1".to_string(),
+                        Some(c) => c.to_string(),
+                        None => "null".to_string(),
+                    };
                     eprintln!("{{\"watch\":{},\"exit\":{code},\"files\":{}}}", crate::diag::esc(cmd), before.len());
                     // --hot: the program found a change it cannot take while it runs (src/hot.rs)
                     if hot && st.code() == Some(fledge::hot::RESTART) {
                         break;
                     }
-                    // --hot: changes up to now are in the run that ended; the next change starts a new one
-                    if hot {
-                        before = stamp();
+                    // --hot: changes up to now are in the run that ended; the next change starts a new one. But a program
+                    // with errors never ran, and a change saved while it was compiled counts.
+                    if hot && st.code() != Some(fledge::hot::NOT_STARTED) {
+                        before = files.read().1;
                     }
                 }
             }
             // --hot: the program reloads itself while it runs
-            if (done || !hot) && stamp() != before {
+            if (done || !hot) && files
+                .look(&before, true, &mut |d| {
+                    std::thread::sleep(d);
+                    false
+                })
+                .is_some() {
                 if !done {
                     let _ = child.kill();
                     let _ = child.wait();

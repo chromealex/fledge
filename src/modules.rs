@@ -346,6 +346,13 @@ impl Files {
             None => self.local(path),
         }
     }
+    /// Where the files should be that a `use` did not find.
+    pub fn absent(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.all.iter().flat_map(|f| &f.uses).filter(|u| u.file.is_none()).map(|u| self.shown(&u.path)).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
     fn local(&self, path: &str) -> String {
         let p = match path.strip_prefix('@').and_then(|p| p.split_once('/')) {
             Some((id, sub)) => match self.pkgs.as_ref().and_then(|k| k.pkgs.get(id)) {
