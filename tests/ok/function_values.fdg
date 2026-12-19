@@ -146,5 +146,24 @@ test "frozen data is not copied" {
 	assert sum(got)==20100
 }
 
+let names = ["a", "b", "c"]
+let limit = 2
+let points = { "a": Point { x: 1.0, y: 2.0 } }
+
+fn named(i: int) -> str {
+	if i>limit {
+		return "none"
+	}
+	return names[i]+str(points["a"].y)
+}
+
+test "a global that nothing changes" {
+	let f: fn(int) -> str = i => named(i)
+	let a = spawn f(1)
+	let b = spawn f(3)
+	assert wait(a)=="b2.0"
+	assert wait(b)=="none"
+}
+
 fn main() {
 }

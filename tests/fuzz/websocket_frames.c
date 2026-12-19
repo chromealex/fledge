@@ -20,6 +20,8 @@ static void drop_all(void) { while (nkept) free(kept[--nkept]); }
 char *tn_mark(void) { return 0; }
 void tn_release(char *m) { (void)m; }
 void tn_thread_init(void) {}
+void tn_fn_keep(void *f) { (void)f; }
+void tn_fn_drop(void *f) { (void)f; }
 const char *tn_guarded(void (*f)(void *), void *arg) { f(arg); return 0; }
 void tn_cap_net(const char *host, int32_t port, int32_t listen) { (void)host; (void)port; (void)listen; } // allows all
 void *tn_module_text(const char *s, int64_t n) {
