@@ -55,7 +55,7 @@ Fledge libraries, static or shared, can be linked into one program.
 | `int long u64 f64 f32` | `int32_t int64_t uint64_t double float` |
 | `bool`, `ptr` | `bool`, `void *` |
 | enum without values `Shape` | `typedef uint8_t Shape` (uint16_t past 256 variants) and constants `Shape_Ball` |
-| struct of numbers, bool, ptr, such enums and value structs | a C struct of the same name, by value; fields largest first, in the order Fledge keeps them; `_Static_assert` checks the size |
+| struct of numbers, bool, ptr, such enums and value structs | a C struct of the same name (two of one name: see Names), by value; fields largest first, in the order Fledge keeps them; `_Static_assert` checks the size |
 | `str` | `fl_str { const char *ptr; int64_t len; }`; given to Fledge, `len` -1 means up to the zero byte, and `fl_cstr(s)` makes one; from Fledge, a zero byte follows |
 | `[T]`, T a number, bool, such an enum or a value struct | `fl_arr_T { T *ptr; int64_t len; }`, such as `fl_arr_f32`, `fl_arr_Vec3` |
 | `[str]` | `fl_arr_str { fl_str *ptr; int64_t len; }` |
@@ -138,6 +138,10 @@ about 40, so these are rough): release 27 ms (67 ns a call), debug 39 ms (98 ns,
 `--asan` 330 ms (12 times, mostly ASan itself).
 
 ## Names: --prefix
+
+Structs and enums keep their names. Where two that the library exports have the same one, each gets the name of its file
+in front: `a.Vec3` and `b.Vec3` are `a_Vec3` and `b_Vec3`, `a_Mode_Fast`. If that is taken too, the folder comes
+before the file (`x_a_Vec3`), and last a number behind it. So a second exported type of the same name renames the first one in C.
 
 `--prefix geo_` puts `geo_` in front of every C name of the library: exported functions (`geo_add`), its own
 functions (`geo_keep`, instead of the name of the file), structs and enums (`geo_Vec3`, `geo_Shape_Ball`), and

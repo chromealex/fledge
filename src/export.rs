@@ -566,34 +566,48 @@ fn reached(p: &Prog) -> (Vec<usize>, Vec<usize>) {
 }
 
 /// C names of the structs and enums of the header: the Fledge name, or, when two of them have the same one (`a.Vec3`
-/// and `b.Vec3`), the name of the file in front: `a_Vec3`, `b_Vec3`.
+/// and `b.Vec3`), the name of the file in front: `a_Vec3`, `b_Vec3`. Where that is taken too, folders in front of the
+/// file (`x_a_Vec3`), and last a number behind (`a_Vec3_2`).
 fn c_names(p: &Prog) -> (HashMap<usize, String>, HashMap<usize, String>) {
     let (ss, es) = reached(p);
-    // each file: its first line (the lines of all files are counted together) and its name without .fdg
-    let files: Vec<(usize, String)> = p
+    // each file: its first line (the lines of all files are counted together) and the parts of its path, the last first
+    let files: Vec<(usize, Vec<String>)> = p
         .files
         .lines()
         .filter_map(|l| {
             let (n, path) = l.split_once(' ')?;
-            let path = path.trim_matches('"');
-            let stem = path.rsplit(['/', '\\']).next().unwrap_or(path);
-            Some((n.parse().ok()?, plain_name(stem.strip_suffix(".fdg").unwrap_or(stem))))
+            let path = path.trim_matches('"').trim_end_matches(".fdg");
+            Some((n.parse().ok()?, path.rsplit(['/', '\\']).filter(|x| !matches!(*x, "" | "." | "..")).map(plain_name).collect()))
         })
         .collect();
-    let file = |sp: Span| files.iter().rev().find(|f| f.0 <= sp.line).map(|f| f.1.clone());
-    let all: Vec<(bool, usize, String, Option<String>)> = ss
+    let file = |sp: Span| files.iter().rev().find(|f| f.0 <= sp.line).map_or(&[][..], |f| &f.1[..]);
+    let all: Vec<(bool, usize, String, &[String])> = ss
         .iter()
         .map(|i| (true, *i, plain_name(&p.structs[*i].name), file(p.structs[*i].sp)))
         .chain(es.iter().map(|i| (false, *i, plain_name(&p.enums[*i].name), file(p.enums[*i].sp))))
         .collect();
+    let mut names: Vec<String> = all.iter().map(|x| x.2.clone()).collect();
+    let twice = |names: &[String]| -> Vec<usize> { (0..names.len()).filter(|&i| names.iter().filter(|n| **n == names[i]).count() > 1).collect() };
+    // a name that only one type has stays: the others give way to it
+    let (first, deepest) = (twice(&names), all.iter().map(|x| x.3.len()).max().unwrap_or(0));
+    for parts in 1..=deepest {
+        for i in twice(&names).into_iter().filter(|i| first.contains(i)) {
+            let (n, f) = (&all[i].2, all[i].3);
+            let path: Vec<&str> = f[..parts.min(f.len())].iter().rev().map(|x| x.as_str()).chain([n.as_str()]).collect();
+            names[i] = path.join("_");
+            if names[i].starts_with(|c: char| c.is_ascii_digit()) {
+                names[i].insert(0, '_');
+            }
+        }
+    }
+    for i in twice(&names).into_iter().filter(|i| first.contains(i)) {
+        if twice(&names).contains(&i) {
+            names[i] = (2..).map(|k| format!("{}_{k}", names[i])).find(|n| !names.contains(n)).unwrap();
+        }
+    }
     let mut out = (HashMap::new(), HashMap::new());
-    for (st, i, n, f) in &all {
-        let dup = all.iter().any(|(st2, i2, n2, _)| (st2, i2) != (st, i) && n2 == n);
-        let name = match f {
-            Some(m) if dup => format!("{m}_{n}"),
-            _ => n.clone(),
-        };
-        if *st { out.0.insert(*i, name) } else { out.1.insert(*i, name) };
+    for ((st, i, ..), n) in all.iter().zip(names) {
+        if *st { out.0.insert(*i, n) } else { out.1.insert(*i, n) };
     }
     out
 }

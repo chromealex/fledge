@@ -1,0 +1,158 @@
+use a
+use b
+use json
+use reflect
+
+struct R {
+	x: int
+	z: [int]
+	o: a.R?
+}
+
+enum K {
+	Pairs(a.R, b.R)
+	Two(f64)
+	One
+}
+
+value struct V {
+	p: int
+	q: f64
+}
+
+struct Pair[A, B] {
+	a: A
+	b: B
+}
+
+fn same[T](x: T) -> T {
+	return x
+}
+
+fn maybe[T](x: T, yes: bool) -> T? {
+	if yes {
+		return x
+	}
+	return none
+}
+
+fn first[T](xs: [T]) -> T? {
+	if len(xs)==0 {
+		return none
+	}
+	return xs[0]
+}
+
+fn apply[A, B](x: A, f: fn(A) -> B) -> B {
+	return f(x)
+}
+
+enum Link {
+	Both(Link, Link)
+	Tail(int?)
+}
+
+fn swap[A, B](p: Pair[A, B]) -> Pair[B, A] {
+	return Pair { a: p.b, b: p.a }
+}
+
+interface Named {
+	fn name(s: Self) -> str
+	fn size(s: Self) -> int {
+		return 3
+	}
+}
+
+impl Named for R {
+	fn name(r: R) -> str {
+		return "R"+str(r.x)
+	}
+}
+
+impl Named for K {
+	fn name(k: K) -> str {
+		return "K"
+	}
+}
+
+fn tell[T: Named](n: T) -> str {
+	return name(n)+str(size(n))
+}
+
+fn half(n: int) -> int requires n>-1000000 {
+	return n/2
+}
+
+
+fn f0(v1: int, v2: b.K) -> f64! {
+	let v3: a.R = match (same(same((a.coded(a.K.Two(v1))??a.K.Deep([a.K.One]))))) {
+		Two(v4) => (json.read(a.R, json.write((reflect.decode(a.R, reflect.encode(a.made(7)))??a.made(6))))??swap(Pair { a: a.made(1), b: 2 }).b)
+		Deep(v4) => get({"k": Pair { a: a.made(4), b: "z" }.a}, same[str]("y"), a.made(2))
+		One => b.box(apply([7], v5 => a.made(4))).v
+	}
+	var v6: Pair[a.R, str] = Pair { a: same[Pair[a.R, str]](Pair { a: Pair[a.R, str] { a: a.made(1), b: "y" }, b: 4 }.a), b: {1: swap(Pair { a: "z", b: maybe("y", true) }).b} }.a
+	let v7: f64 = (json.read(f64, json.write((apply(a.made(v1), v8 => maybe(4.5, false))??map([Link.Tail(maybe(2, true))], v9 => 2.5)[0])))??(b.good(json.read(f64, json.write(1.5))?)??(maybe(8.5, true)??9.5)))
+	return v7
+}
+
+fn t0() {
+	if let v = f0(count([a.K.One], v10 => false), swap(Pair { a: b.K.One, b: "y" }).b) {
+		print(json.write(v))
+	} else e {
+		print(e)
+	}
+}
+
+fn f1() -> b.R! {
+	var v11: [Pair[str, long]] = (b.coded(map([[Pair[str, long] { a: "y", b: long(2) }], [Pair[str, long] { a: "z", b: long(5) }, Pair[str, long] { a: "y", b: long(9) }]][0], v12 => Pair[str, long] { a: "z", b: long(7) }))??map([Pair[str, long] { a: "y", b: long(1) }, Pair[str, long] { a: "z", b: long(7) }], v13 => swap(Pair { a: Pair { a: "y", b: long(5) }, b: ["z", "y"] }).b))
+	return get({"k": b.bad(same(b.made(2)))?}, json.pretty((b.coded([R { x: 4, z: [4, 0], o: maybe(a.made(6), false) }, R { x: 6, z: [6], o: maybe(a.made(5), false) }])??[R { x: 2, z: [3, 1], o: maybe(a.made(0), false) }])), [(maybe(b.made(8), true)??b.made(6)), a.box(b.made(8)).v][1])
+}
+
+fn t1() {
+	if let v = f1() {
+		print(json.write(v))
+	} else e {
+		print(e)
+	}
+}
+
+fn f2(v14: R) -> long! {
+	let v15: f64 = match (same(reflect.decode(a.K, reflect.encode(json.read(a.K, json.pretty(a.K.One))?))?)) {
+		Two(v16) => 3.5
+		Deep(v16) => (maybe(7.5, false)??map([Link.Tail(maybe(5, false))], v17 => 7.5)[0])
+		One => (a.coded(0.5)??f0(3, b.K.One)?)
+	}
+	return long(2)
+}
+
+fn t2() {
+	if let v = f2(R { x: 1, z: [1], o: maybe(a.made(3), true) }) {
+		print(json.write(v))
+	} else e {
+		print(e)
+	}
+}
+
+fn f3(v18: int, v19: {str: R}) -> a.K! {
+	let v20: bool = match (b.K.One) {
+		Two(v21) => swap(Pair { a: false, b: map([0.5], v22 => maybe(long(2), false))[0] }).b
+		One => (maybe(b.made(6), true)==none)
+		Deep(v21) => (json.read(bool, json.pretty(swap(Pair { a: false, b: Pair { a: long(8), b: long(0) } }).b))??(reflect.decode(bool, reflect.encode(true))??true))
+	}
+	return (maybe(Pair { a: a.K.Deep([a.K.One]), b: R { x: 7, z: [v18, 8], o: maybe(a.made(v18), true) } }.a, false)??(swap(Pair { a: maybe(a.K.Two(v18), false), b: maybe(5.5, false) }).b??Pair { a: a.K.Two(0), b: long(1) }.a))
+}
+
+fn t3() {
+	if let v = f3(8, (reflect.decode({str: R}, reflect.encode({"k": R { x: 4, z: [7, 2], o: maybe(a.made(5), true) }}))??{"k": R { x: 9, z: [8, 9], o: maybe(a.made(7), true) }})) {
+		print(json.write(v))
+	} else e {
+		print(e)
+	}
+}
+
+fn main() {
+	t0()
+	t1()
+	t2()
+	t3()
+}

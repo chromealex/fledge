@@ -80,6 +80,30 @@ pub struct Gen<'a> {
     sp: Span,
     /// making `reflect.encode` or `decode`, not json
     binary: bool,
+    /// of each enum the variant that `default` takes
+    base: Vec<Option<usize>>,
+    /// of each struct: has it a value of finite size?
+    ends: Vec<bool>,
+}
+
+/// For each enum the variant to start with, and whether each struct has a value of finite size: in
+/// `enum E { Add(E, E), Num(int) }` that is Num. Each round takes what needs only types of earlier rounds.
+fn bases(p: &Prog) -> (Vec<Option<usize>>, Vec<bool>) {
+    let (mut base, mut ends) = (vec![None; p.enums.len()], vec![false; p.structs.len()]);
+    loop {
+        let ok = |t: &Ty| match t {
+            Ty::Struct(i) => ends[*i],
+            Ty::Enum(i, _) => base[*i].is_some(),
+            _ => true,
+        };
+        let es: Vec<(usize, usize)> = (0..base.len()).filter(|i| base[*i].is_none()).filter_map(|i| Some((i, p.enums[i].variants.iter().position(|v| v.tys.iter().all(ok))?))).collect();
+        let ss: Vec<usize> = (0..ends.len()).filter(|i| !ends[*i] && p.structs[*i].tys.iter().all(ok)).collect();
+        if es.is_empty() && ss.is_empty() {
+            return (base, ends);
+        }
+        es.into_iter().for_each(|(i, v)| base[i] = Some(v));
+        ss.into_iter().for_each(|i| ends[i] = true);
+    }
 }
 
 impl<'a> Gen<'a> {
@@ -90,7 +114,8 @@ impl<'a> Gen<'a> {
                 uses.insert(f, n.to_string());
             }
         }
-        Gen { p, homes, json, prop, uses, done: HashSet::new(), out: String::new(), errs: vec![], sp: Span::default(), binary: false }
+        let (base, ends) = bases(p);
+        Gen { base, ends, p, homes, json, prop, uses, done: HashSet::new(), out: String::new(), errs: vec![], sp: Span::default(), binary: false }
     }
 
     /// The source of the made file, with its `use` lines; `paths` gives the path of each file.
@@ -399,7 +424,7 @@ impl<'a> Gen<'a> {
             }
             Ty::Enum(i, _) if !t.is_plain_enum() => {
                 let e = &self.p.enums[*i];
-                let (ename, first) = (e.name.clone(), e.variants[0].name.clone());
+                let ename = e.name.clone();
                 let variants: Vec<(String, Vec<Ty>)> = e.variants.iter().map(|v| (v.name.clone(), v.tys.clone())).collect();
                 let mut plain = String::new();
                 let mut arms = String::new();
@@ -418,7 +443,7 @@ impl<'a> Gen<'a> {
                     let _ = writeln!(arms, "                        if json.next_item(r) {{\n                            json.bad(r, \"{n}\", \"{ename}\")\n                        }}\n                        x = {tn}.{n}({})\n                    }}\n                }}", vals.join(", "));
                 }
                 let d = self.default(t);
-                let _ = write!(b, "    json.space(r)\n    if r.i < r.n && r.s[r.i] == '\"' {{\n        let s = json.string(r)\n        match s {{\n{plain}            _ => {{}}\n        }}\n        json.bad(r, s, \"{ename}\")\n        return {tn}.{first}\n    }}\n");
+                let _ = write!(b, "    json.space(r)\n    if r.i < r.n && r.s[r.i] == '\"' {{\n        let s = json.string(r)\n        match s {{\n{plain}            _ => {{}}\n        }}\n        json.bad(r, s, \"{ename}\")\n        return {d}\n    }}\n");
                 let _ = write!(b, "    var x: {tn} = {d}\n    if json.open(r, '{{') {{\n        while json.next_key(r) {{\n            match r.key {{\n{arms}                _ => {{\n                    json.bad(r, r.key, \"{ename}\")\n                    json.skip(r)\n                }}\n            }}\n        }}\n    }}\n    return x\n");
             }
             Ty::Enum(i, _) => {
@@ -452,6 +477,12 @@ impl<'a> Gen<'a> {
         }
         let _ = write!(self.out, "\nfn {f}(r: json.Reader) -> {tn} {{\n{b}}}\n");
     }
+    /// Reports that each value of `t` holds another one.
+    fn endless(&mut self, t: &Ty) -> String {
+        let (w, n) = (self.what(), self.shown(t));
+        self.fail(format!("{w} cannot read `{n}`: each value of it holds another {n}, without end; make one of them a `T?` or an array"));
+        "0".into()
+    }
     /// A value of `t` to start with, before the reader finds the real one.
     fn default(&mut self, t: &Ty) -> String {
         match t {
@@ -463,7 +494,8 @@ impl<'a> Gen<'a> {
             t if self.is_value(t) => "json.Value.Null".into(),
             Ty::Enum(..) if self.opt(t).is_some() => "none".into(),
             Ty::Enum(i, _) => {
-                let v = &self.p.enums[*i].variants[0];
+                let Some(k) = self.base[*i] else { return self.endless(t) };
+                let v = &self.p.enums[*i].variants[k];
                 let (n, tys) = (v.name.clone(), v.tys.clone());
                 let tn = self.tname(t);
                 if tys.is_empty() {
@@ -473,6 +505,7 @@ impl<'a> Gen<'a> {
                     format!("{tn}.{n}({})", ds.join(", "))
                 }
             }
+            Ty::Struct(i) if !self.ends[*i] => self.endless(t),
             Ty::Struct(i) => {
                 let f = format!("d_{}", mangle(t));
                 if self.done.insert(f.clone()) {

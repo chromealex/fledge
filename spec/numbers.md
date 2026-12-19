@@ -17,6 +17,7 @@ system; CI still has to show it for Linux, Windows and x86-64. The exceptions ar
   signed number and puts zeros into an unsigned one.
 - Items and fields of type `i8 i16 u8 u16 u32` check the range when a value is stored, also by `+=` (FDG1017).
 - `int(x)` of a long, u64 that does not fit is FDG1017. `long(x)` of a u64 and `u64(x)` of a long keep the bits.
+- `int`, `long`, `u64`, `f64` and `f32` of a bool are 1 or 0. Nothing turns a number into a bool: write `x!=0`.
 - A `const` has the value that its expression has at run time. Where that would stop the program, it is a compile
   error.
 
