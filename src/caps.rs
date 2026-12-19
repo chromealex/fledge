@@ -181,7 +181,7 @@ const C_PUBLIC: &[(&str, &str)] = &[
     ("window", "time"),
 ];
 /// Whether a program works with the C pointers of this standard module itself.
-fn raw(module: &str) -> bool {
+pub fn raw(module: &str) -> bool {
     matches!(module, "c" | "com" | "js" | "objc" | "vk" | "webgl" | "webgpu")
 }
 /// Whether a value of type `t` holds a C pointer. `wrapped`: what an enum made for `T?` or `T!` holds.

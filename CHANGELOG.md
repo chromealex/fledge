@@ -199,8 +199,8 @@ Measurements are in README.md and bench/*/README.md.
 - json and reflect read enums whose first or every variant holds a value, also recursive ones, inside `T?`, arrays, maps and
   structs; a type whose every value holds another one, without end, is an error that says so. `json.read(Box[int], text)`
   takes an instance of a generic struct, and `fn f() -> Box[int]!` can be written.
-- A `match` on an interface value may name every type and have its `_`. Exported functions that use two types of one name
-  from two files are an error (FDG0019) instead of a header that does not compile.
+- A `match` on an interface value may name every type and have its `_`. Two types of one name from
+  several files get the file name in front in the C header of a library (`ma_Vec3`, `mb_Vec3`).
 
 ### Upgrading from 0.5
 
