@@ -1,0 +1,5 @@
+use process
+fn main() {
+	let r = process.run("clang", ["--version"])?
+	print(r.code)
+}

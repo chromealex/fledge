@@ -1,0 +1,21 @@
+enum E { Num(int), Add(E, E) }
+fn depth(e: E) -> int {
+	return match e {
+		Num(_) => 1
+		Add(a, b) => 1+max(depth(a), depth(b))
+	}
+}
+fn make(n: int) -> E {
+	var e: E = Num(1)
+	for i in 0..n {
+		e = Add(e, Num(i))
+	}
+	return e
+}
+fn main() {
+	let out = array(64, 0)
+	parallel for i in 0..64 {
+		out[i] = depth(make(20000))
+	}
+	print(sum(out))
+}

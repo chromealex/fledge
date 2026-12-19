@@ -1,0 +1,8 @@
+let names = ["a", "b"]
+fn main() {
+	let out = array(2, "")
+	parallel for i in 0..2 {
+		out[i] = names[i]
+	}
+	print(join(out, ","))
+}

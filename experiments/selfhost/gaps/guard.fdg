@@ -1,0 +1,9 @@
+fn f(x: int?) -> int {
+	return match x {
+		some(n) if n>3 => n
+		_ => 0
+	}
+}
+fn main() {
+	print(f(4))
+}

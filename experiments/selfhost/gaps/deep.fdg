@@ -1,0 +1,14 @@
+enum E { Num(int), Add(E, E) }
+fn depth(e: E) -> int {
+	return match e {
+		Num(_) => 1
+		Add(a, b) => 1+max(depth(a), depth(b))
+	}
+}
+fn main() {
+	var e: E = Num(1)
+	for i in 0..3000 {
+		e = Add(e, Num(i))
+	}
+	print(depth(e))
+}

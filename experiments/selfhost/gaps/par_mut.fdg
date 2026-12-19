@@ -1,0 +1,20 @@
+// The checker of the Rust compiler writes types into the tree of each function, on all cores.
+struct Node {
+	ty: int
+	kids: [Node]
+}
+fn check(n: Node) -> int {
+	n.ty = 1
+	for k in n.kids {
+		n.ty += check(k)
+	}
+	return n.ty
+}
+fn main() {
+	let fns = map(range(0, 4), i => Node { ty: 0, kids: [Node { ty: 0, kids: [] }] })
+	let out = array(4, 0)
+	parallel for i in 0..4 {
+		out[i] = check(fns[i])
+	}
+	print(sum(out))
+}

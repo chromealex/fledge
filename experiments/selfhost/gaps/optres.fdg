@@ -1,0 +1,9 @@
+fn f(n: int) -> int?! {
+	if n<0 {
+		fail("neg")
+	}
+	return n
+}
+fn main() {
+	print(1)
+}

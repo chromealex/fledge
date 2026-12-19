@@ -1,0 +1,15 @@
+struct Node {
+	ty: int
+	kids: [Node]
+}
+fn typed(n: Node) -> Node {
+	return Node { ty: n.ty+1, kids: map(n.kids, typed) }
+}
+fn main() {
+	let fns = map(range(0, 4000), i => Node { ty: i, kids: [Node { ty: 0, kids: [] }] })
+	let out = copy(fns)
+	parallel for i in 0..len(fns) {
+		out[i] = typed(fns[i])
+	}
+	print(out[3999].ty)
+}

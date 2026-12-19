@@ -1,0 +1,9 @@
+struct D {
+	msg: str
+}
+fn f() -> int!D {
+	fail(D { msg: "x" })
+}
+fn main() {
+	print(f()??0)
+}

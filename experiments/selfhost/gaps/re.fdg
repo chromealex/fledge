@@ -1,0 +1,21 @@
+struct Out {
+	toks: [int]
+}
+fn fill(o: Out, n: int) {
+	if n==0 {
+		return
+	}
+	for i in 0..1000 {
+		push(o.toks, i)
+	}
+	fill(o, n-1)
+}
+fn main() {
+	var n: long = 0
+	for r in 0..2000 {
+		let o = Out { toks: [] }
+		fill(o, 100)
+		n += len(o.toks)
+	}
+	print(n)
+}

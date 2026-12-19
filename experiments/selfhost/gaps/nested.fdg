@@ -1,0 +1,10 @@
+enum E { Num(int), Neg(E) }
+fn f(e: E) -> int {
+	return match e {
+		Neg(Num(n)) => -n
+		_ => 0
+	}
+}
+fn main() {
+	print(f(Neg(Num(3))))
+}

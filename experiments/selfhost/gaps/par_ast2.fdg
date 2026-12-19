@@ -1,0 +1,33 @@
+enum E { Num(int), Add(E, E) }
+struct Checker {
+	errs: [str]
+	depth: int
+}
+struct Fn {
+	body: E
+	ty: int
+}
+fn check(c: Checker, e: E) -> int {
+	c.depth += 1
+	let r = match e {
+		Num(n) => n
+		Add(a, b) => check(c, a)+check(c, b)
+	}
+	c.depth -= 1
+	if r>2 {
+		push(c.errs, "big")
+	}
+	return r
+}
+fn main() {
+	let fns = [Fn { body: Add(Num(1), Num(2)), ty: 0 }, Fn { body: Num(1), ty: 0 }]
+	let errs: [[str]] = array(2, [])
+	let tys = array(2, 0)
+	parallel for i in 0..len(fns) {
+		let c = Checker { errs: [], depth: 0 }
+		tys[i] = check(c, fns[i].body)
+		errs[i] = c.errs
+	}
+	print(tys[0])
+	print(len(errs[0]))
+}

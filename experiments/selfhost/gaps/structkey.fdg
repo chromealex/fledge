@@ -1,0 +1,8 @@
+struct K {
+	a: int
+	b: int
+}
+fn main() {
+	let m: {K: int} = {}
+	print(len(m))
+}

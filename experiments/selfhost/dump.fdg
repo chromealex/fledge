@@ -1,0 +1,147 @@
+// dump lex FILES...    tokens of each file, as text
+// dump parse FILE      the expressions in FILE (separated by a byte 1), as text
+// dump bench-lex N LIST    best of N rounds over the files named in LIST
+// dump bench-parse N FILE
+use lexer
+use parser
+use time
+
+fn esc(s: str) -> str {
+	return replace(replace(replace(s, "\\", "\\\\"), "\n", "\\n"), "\r", "\\r")
+}
+
+fn sp(s: lexer.Span) -> str {
+	return $"{s.s}-{s.e}:{s.line}"
+}
+
+fn show_diag(d: lexer.Diag) -> str {
+	var fix = "-"
+	if let f = d.fix {
+		fix = $"{f.s}-{f.e} {esc(f.text)}"
+	}
+	return $"{d.code} {d.s}-{d.e}:{d.line} {esc(d.msg)} FIX {fix}"
+}
+
+fn start(src: str) -> int {
+	if starts_with(src, "#!") {
+		return max(find(src, "\n"), 0)
+	}
+	return 0
+}
+
+fn lex_file(path: str) {
+	print("== "+path)
+	let src = read_file(path)
+	if let lx = lexer.lex_from(src, start(src), 1) {
+		let kw = lexer.keywords()
+		for t in lx.toks {
+			let body = match t.k {
+				Int => "Int "+str(lx.ints[t.v])
+				Float => "Float "+str(lx.floats[t.v])
+				Str => "Str "+esc(lx.strs[t.v])
+				Id => "Id "+lx.strs[t.v]
+				Kw => "Kw "+kw[t.v]
+				P => "P "+lx.punct[t.v]
+				Fmt => $"Fmt {lx.fmts[t.v].at} {esc(lx.fmts[t.v].text)} | {esc(lx.fmts[t.v].inner)}"
+				FmtEnd => "FmtEnd "+esc(lx.strs[t.v])
+				Eof => "Eof"
+			}
+			print($"{sp(t.sp)} {t.nl} {body}")
+		}
+	} else e {
+		match e {
+			Bad(d) => print("ERR "+show_diag(d))
+		}
+	}
+}
+
+const OPS = "Or And Eq Ne Lt Le Gt Ge BitOr BitXor BitAnd Shl Shr Add Sub Mul Div Rem"
+
+fn list(v: [parser.Expr]) -> str {
+	return "["+join(map(v, show), " ")+"]"
+}
+
+fn show(e: parser.Expr) -> str {
+	let k = match e.k {
+		Int(v) => "Int "+str(v)
+		Huge(v) => "Huge "+str(v)
+		Float(v) => "Float "+str(v)
+		Bool(v) => "Bool "+str(v)
+		Str(v) => "Str "+esc(v)
+		Var(n) => "Var "+n
+		Bin(o, a, b) => "Bin "+str(o)+" "+show(a)+" "+show(b)
+		Neg(a) => "Neg "+show(a)
+		Not(a) => "Not "+show(a)
+		Inv(a) => "Inv "+show(a)
+		Call(n, s, v, c) => $"Call {n} {sp(s)} {c} {list(v)}"
+		Index(a, b) => "Index "+show(a)+" "+show(b)
+		Field(a, n, s) => "Field "+show(a)+" "+n+" "+sp(s)
+		Array(v) => "Array "+list(v)
+		Struct(n, v) => "Struct "+n+" ["+join(map(v, i => i.name+" "+sp(i.sp)+" "+show(i.val)), " ")+"]"
+		Map(v) => "Map ["+join(map(v, i => show(i.k)+": "+show(i.v)), " ")+"]"
+		Fun(ps, b) => "Fun ["+join(map(ps, i => i.name+" "+sp(i.sp)), " ")+"] "+show(b)
+		Fmt(v) => "Fmt "+list(v)
+		Generic(ts, b) => "Generic ["+join(map(ts, parser.show_ty), " ")+"] "+show(b)
+	}
+	return $"({sp(e.sp)} {e.paren} {e.height} {k})"
+}
+
+fn parse_one(src: str, loud: bool) -> parser.Expr!lexer.Err {
+	let p = parser.new_parser(lexer.lex_from(src, 0, 1)?)
+	let e = parser.expr(p)?
+	if loud {
+		for d in p.errs {
+			print("ERR "+show_diag(d))
+		}
+	}
+	return e
+}
+
+fn main() {
+	let a = args()
+	if a[0]=="lex" {
+		for f in a[1..] {
+			lex_file(f)
+		}
+	} else if a[0]=="parse" {
+		for src in split(read_file(a[1]), chr(1)) {
+			if let e = parse_one(src, true) {
+				print(show(e))
+			} else e {
+				match e {
+					Bad(d) => print("ERR "+show_diag(d))
+				}
+			}
+		}
+	} else if a[0]=="bench-lex" {
+		let srcs = map(split(trim(read_file(a[2])), "\n"), f => read_file(f))
+		var best: long = 1<<62
+		var n: long = 0
+		for r in 0..int(a[1]) {
+			let t = time.monotonic()
+			n = 0
+			for src in srcs {
+				if let lx = lexer.lex_from(src, start(src), 1) {
+					n += len(lx.toks)
+				}
+			}
+			best = min(best, time.monotonic()-t)
+		}
+		print($"tokens {n} ns {best}")
+	} else {
+		let lxs = split(read_file(a[2]), chr(1))
+		var best: long = 1<<62
+		var n: long = 0
+		for r in 0..int(a[1]) {
+			let t = time.monotonic()
+			n = 0
+			for src in lxs {
+				if let e = parse_one(src, false) {
+					n += e.height
+				}
+			}
+			best = min(best, time.monotonic()-t)
+		}
+		print($"heights {n} ns {best}")
+	}
+}

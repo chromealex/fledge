@@ -1,0 +1,1019 @@
+// A port of the expression parser of src/parser.rs (expr, bin, unary, list, arrow, format, fields, primary) and of
+// the types Fledge writes itself. Not ported: types in the style of other languages (Vec<T>, Option<T>, int[]).
+use lexer
+
+enum Op { Or, And, Eq, Ne, Lt, Le, Gt, Ge, BitOr, BitXor, BitAnd, Shl, Shr, Add, Sub, Mul, Div, Rem }
+
+enum TyEx {
+	Name(str, lexer.Span)
+	Arr(TyEx)
+	Map(TyEx, lexer.Span, TyEx)
+	Opt(TyEx, lexer.Span)
+	Res(TyEx?, TyEx?, lexer.Span)
+	Fn([TyEx], TyEx?)
+	Gen(str, lexer.Span, [TyEx])
+}
+
+enum Callee { Unresolved, Method, Slice }
+
+struct Expr {
+	k: EK
+	sp: lexer.Span
+	paren: bool     // written in ( ), which `sp` includes
+	height: int     // levels below this one
+}
+
+struct Init {
+	name: str
+	sp: lexer.Span
+	val: Expr
+}
+
+struct Param {
+	name: str
+	sp: lexer.Span
+}
+
+struct Pair {
+	k: Expr
+	v: Expr
+}
+
+enum EK {
+	Int(i128)
+	Huge(u128)
+	Float(f64)
+	Bool(bool)
+	Str(str)
+	Var(str)
+	Bin(Op, Expr, Expr)
+	Neg(Expr)
+	Not(Expr)
+	Inv(Expr)
+	Call(str, lexer.Span, [Expr], Callee)
+	Index(Expr, Expr)
+	Field(Expr, str, lexer.Span)
+	Array([Expr])
+	Struct(str, [Init])
+	Map([Pair])
+	Fun([Param], Expr)
+	Fmt([Expr])
+	Generic([TyEx], Expr)
+}
+
+struct PathUse {
+	name: str
+	sp: lexer.Span
+}
+
+struct Parser {
+	lx: lexer.Lexed
+	i: int
+	depth: int     // > 0 inside ( ) or [ ], where line breaks are ignored
+	no_struct: bool     // struct literals are not allowed directly in if/while/for headers
+	nest: int
+	errs: [lexer.Diag]
+	paths: [PathUse]     // each `A::b`: the name A and the place of `::`
+}
+
+fn new_parser(lx: lexer.Lexed) -> Parser {
+	return Parser { lx, i: 0, depth: 0, no_struct: false, nest: 0, errs: [], paths: [] }
+}
+
+fn to(a, b: lexer.Span) -> lexer.Span {
+	return lexer.Span { s: a.s, e: b.e, line: a.line }
+}
+
+fn err(sp: lexer.Span, msg: str) -> lexer.Err {
+	return lexer.Bad(lexer.diag("FDG0002", sp.s, sp.e, sp.line, msg))
+}
+
+fn habit(p: Parser, sp: lexer.Span, msg: str, s: int, e: int, text: str) {
+	push(p.errs, lexer.with_fix(lexer.diag("FDG0003", sp.s, sp.e, sp.line, msg), s, e, text))
+}
+
+fn max_height(v: [Expr]) -> int {
+	var h = 0
+	for x in v {
+		h = max(h, x.height)
+	}
+	return h
+}
+
+fn ex(k: EK, sp: lexer.Span) -> Expr {
+	let height = match k {
+		Bin(_, a, b) => 1+max(a.height, b.height)
+		Index(a, b) => 1+max(a.height, b.height)
+		Neg(a) => 1+a.height
+		Not(a) => 1+a.height
+		Inv(a) => 1+a.height
+		Field(a, _, _) => 1+a.height
+		Fun(_, a) => 1+a.height
+		Generic(_, a) => 1+a.height
+		Call(_, _, v, _) => 1+max_height(v)
+		Array(v) => 1+max_height(v)
+		Fmt(v) => 1+max_height(v)
+		Struct(_, v) => 1+max_height(map(v, x => x.val))
+		_ => 0
+	}
+	return Expr { k, sp, paren: false, height }
+}
+
+fn cur(p: Parser) -> lexer.Tok {
+	return p.lx.toks[p.i]
+}
+
+// the token k after the current one; the last token (end of file) when there is none
+fn peek(p: Parser, k: int) -> lexer.Tok {
+	return p.lx.toks[min(p.i+k, len(p.lx.toks)-1)]
+}
+
+fn prev(p: Parser) -> lexer.Span {
+	return p.lx.toks[max(p.i-1, 0)].sp
+}
+
+fn is_p(p: Parser, t: lexer.Tok, w: str) -> bool {
+	return t.k==lexer.Kind.P&&p.lx.punct[t.v]==w
+}
+
+fn one_of(p: Parser, t: lexer.Tok, ws: [str]) -> bool {
+	return t.k==lexer.Kind.P&&contains(ws, p.lx.punct[t.v])
+}
+
+fn is_id(t: lexer.Tok) -> bool {
+	return t.k==lexer.Kind.Id
+}
+
+fn name_is(p: Parser, t: lexer.Tok, w: str) -> bool {
+	return t.k==lexer.Kind.Id&&p.lx.strs[t.v]==w
+}
+
+fn at(p: Parser, w: str) -> bool {
+	return is_p(p, cur(p), w)
+}
+
+fn is_kw(p: Parser, t: lexer.Tok, w: str) -> bool {
+	return t.k==lexer.Kind.Kw&&get(p.lx.kws, w, -1)==t.v
+}
+
+fn bump(p: Parser) -> lexer.Tok {
+	let t = p.lx.toks[p.i]
+	if p.i+1<len(p.lx.toks) {
+		p.i += 1
+	}
+	return t
+}
+
+fn eat(p: Parser, w: str) -> bool {
+	if at(p, w) {
+		bump(p)
+		return true
+	}
+	return false
+}
+
+fn show(p: Parser, t: lexer.Tok) -> str {
+	return match t.k {
+		Int => "`"+str(p.lx.ints[t.v])+"`"
+		Float => "`"+str(p.lx.floats[t.v])+"`"
+		Str|Fmt|FmtEnd => "a string"
+		Id => "`"+p.lx.strs[t.v]+"`"
+		Kw => "`"+lexer.keywords()[t.v]+"`"
+		P => "`"+p.lx.punct[t.v]+"`"
+		Eof => "end of file"
+	}
+}
+
+fn expect(p: Parser, w: str, ctx: str) -> lexer.Span!lexer.Err {
+	if at(p, w) {
+		return bump(p).sp
+	}
+	fail(err(cur(p).sp, "expected `"+w+"` "+ctx+", found "+show(p, cur(p))))
+}
+
+// The name here; its place is prev(p) afterwards.
+fn ident(p: Parser, what: str) -> str!lexer.Err {
+	let t = cur(p)
+	if !is_id(t) {
+		fail(err(t.sp, "expected "+what+", found "+show(p, t)))
+	}
+	let s = p.lx.strs[t.v]
+	if contains(s, ".")&&what!="a type" {
+		fail(err(t.sp, "expected "+what+", found `"+s+"`, a name of another file"))
+	}
+	bump(p)
+	return s
+}
+
+fn deeper(p: Parser) -> !lexer.Err {
+	p.nest += 1
+	if p.nest>200 {
+		fail(err(cur(p).sp, "code is nested too deeply"))
+	}
+}
+
+// Later steps walk an expression recursively; a deeper one could overflow the stack.
+fn tall(e: Expr) -> !lexer.Err {
+	if e.height>3000 {
+		fail(err(e.sp, "this expression is too long; split it with a variable"))
+	}
+}
+
+// parse with line breaks and struct literals allowed (inside brackets)
+fn inside[X](p: Parser, f: fn(Parser) -> X!lexer.Err) -> X!lexer.Err {
+	let old = p.no_struct
+	p.no_struct = false
+	p.depth += 1
+	let r = f(p)
+	p.depth -= 1
+	p.no_struct = old
+	return r
+}
+
+fn show_ty(t: TyEx) -> str {
+	return match t {
+		Name(n, _) => n
+		Arr(t) => "["+show_ty(t)+"]"
+		Map(k, _, v) => "{"+show_ty(k)+": "+show_ty(v)+"}"
+		Opt(t, _) => show_ty(t)+"?"
+		Fn(ps, r) => "fn("+join(map(ps, show_ty), ", ")+")"+show_opt(" -> ", r)
+		Res(v, e, _) => show_opt("", v)+"!"+show_opt("", e)
+		Gen(n, _, a) => n+"["+join(map(a, show_ty), ", ")+"]"
+	}
+}
+
+fn show_opt(before: str, t: TyEx?) -> str {
+	if let x = t {
+		return before+show_ty(x)
+	}
+	return ""
+}
+
+fn ty(p: Parser) -> TyEx!lexer.Err {
+	let st = cur(p).sp
+	var t: TyEx = Arr(Name("", st))
+	if eat(p, "!") {
+		let e = error_ty(p)?.t
+		t = Res(none, e, to(st, prev(p)))
+	} else {
+		t = base_ty(p)?
+	}
+	while !cur(p).nl {
+		if eat(p, "?") {
+			t = Opt(t, to(st, prev(p)))
+		} else if at(p, "!")&&may_fail(t) {
+			bump(p)
+			let e = error_ty(p)?.t
+			t = Res(t, e, to(st, prev(p)))
+		} else {
+			break
+		}
+	}
+	return t
+}
+
+fn may_fail(t: TyEx) -> bool {
+	return match t {
+		Name(_, _) => true
+		Arr(_) => true
+		Map(_, _, _) => true
+		Opt(_, _) => true
+		_ => false
+	}
+}
+
+// `TyEx?!Err` is not allowed, so the optional result is in a struct.
+struct MaybeTy {
+	t: TyEx?
+}
+
+fn error_ty(p: Parser) -> MaybeTy!lexer.Err {
+	let t = cur(p)
+	if is_id(t)&&!t.nl&&!name_is(p, t, "requires")&&!name_is(p, t, "ensures") {
+		return MaybeTy { t: base_ty(p)? }
+	}
+	return MaybeTy { t: none }
+}
+
+fn base_ty(p: Parser) -> TyEx!lexer.Err {
+	if eat(p, "{") {
+		let st = cur(p).sp
+		let k = ty(p)?
+		let sp = to(st, prev(p))
+		expect(p, ":", "between the key type and the value type of a map")?
+		let v = ty(p)?
+		expect(p, "}", "after the value type of a map")?
+		return TyEx.Map(k, sp, v)
+	}
+	if eat(p, "[") {
+		deeper(p)?
+		let t = ty(p)?
+		p.nest -= 1
+		expect(p, "]", "after the element type")?
+		return Arr(t)
+	}
+	if is_kw(p, cur(p), "fn") {
+		bump(p)
+		deeper(p)?
+		expect(p, "(", "after `fn` in a function type, as in fn(int) -> int")?
+		let ps: [TyEx] = []
+		while !at(p, ")") {
+			push(ps, ty(p)?)
+			if !eat(p, ",") {
+				break
+			}
+		}
+		expect(p, ")", "after the parameter types")?
+		var r: TyEx? = none
+		if eat(p, "->") {
+			r = ty(p)?
+		}
+		p.nest -= 1
+		return Fn(ps, r)
+	}
+	let n = ident(p, "a type")?
+	let s = prev(p)
+	if at(p, ".")&&is_id(peek(p, 1)) {
+		bump(p)
+		let x = ident(p, "a type")?
+		return Name(n+"."+x, to(s, prev(p)))
+	}
+	if at(p, "[")&&!cur(p).nl {
+		bump(p)
+		let args = type_list(p, "]")?
+		return Gen(n, to(s, prev(p)), args)
+	}
+	return Name(n, s)
+}
+
+// Types up to `close`, whose place is prev(p) afterwards.
+fn type_list(p: Parser, close: str) -> [TyEx]!lexer.Err {
+	let v: [TyEx] = []
+	p.depth += 1
+	deeper(p)?
+	while !at(p, close) {
+		push(v, ty(p)?)
+		if !eat(p, ",") {
+			break
+		}
+	}
+	p.nest -= 1
+	p.depth -= 1
+	let end = expect(p, close, "after the type arguments")?
+	if len(v)==0 {
+		fail(err(end, "expected a type"))
+	}
+	return v
+}
+
+// After a name: `[` ... `]` that is followed by `(` or a struct literal `{` on this line, so it holds types.
+fn at_type_args(p: Parser) -> bool {
+	if !at(p, "[")||cur(p).nl {
+		return false
+	}
+	var open = 0
+	for k in p.i..len(p.lx.toks) {
+		let t = p.lx.toks[k]
+		if t.k==lexer.Kind.P {
+			match p.lx.punct[t.v] {
+				"["|"("|"{" => open++
+				"]"|")"|"}" => {
+					open--
+					if open==0 {
+						let n = p.lx.toks[min(k+1, len(p.lx.toks)-1)]
+						return !n.nl&&(is_p(p, n, "(")||is_p(p, n, "{")&&!p.no_struct)
+					}
+				}
+				","|"?"|"!"|":"|"->" => {}
+				_ => return false
+			}
+		} else if !is_id(t)&&!is_kw(p, t, "fn") {
+			return false
+		}
+	}
+	return false
+}
+
+value struct BinOp {
+	prec: int     // 0: no operator
+	op: Op
+}
+
+fn binop(w: str) -> BinOp {
+	return match w {
+		"||" => BinOp { prec: 1, op: Or }
+		"&&" => BinOp { prec: 2, op: And }
+		"==" => BinOp { prec: 3, op: Eq }
+		"!=" => BinOp { prec: 3, op: Ne }
+		"<" => BinOp { prec: 3, op: Lt }
+		"<=" => BinOp { prec: 3, op: Le }
+		">" => BinOp { prec: 3, op: Gt }
+		">=" => BinOp { prec: 3, op: Ge }
+		"|" => BinOp { prec: 5, op: BitOr }
+		"^" => BinOp { prec: 6, op: BitXor }
+		"&" => BinOp { prec: 7, op: BitAnd }
+		"<<" => BinOp { prec: 8, op: Shl }
+		">>" => BinOp { prec: 8, op: Shr }
+		"+" => BinOp { prec: 9, op: Add }
+		"-" => BinOp { prec: 9, op: Sub }
+		"*" => BinOp { prec: 10, op: Mul }
+		"/" => BinOp { prec: 10, op: Div }
+		"%" => BinOp { prec: 10, op: Rem }
+		_ => BinOp { prec: 0, op: Or }
+	}
+}
+
+fn is_cmp(op: Op) -> bool {
+	return match op {
+		Eq|Ne|Lt|Le|Gt|Ge => true
+		_ => false
+	}
+}
+
+fn expr(p: Parser) -> Expr!lexer.Err {
+	deeper(p)?
+	let e = bin(p, 1)?
+	p.nest -= 1
+	return e
+}
+
+fn bin(p: Parser, least: int) -> Expr!lexer.Err {
+	var l = unary(p)?
+	while cur(p).k==lexer.Kind.P {
+		let w = p.lx.punct[cur(p).v]
+		// `a ?? b` binds tighter than comparisons and looser than the rest, and groups to the right
+		let b = binop(w)
+		var prec = b.prec
+		if w=="??" {
+			prec = 4
+		}
+		if prec==0||prec<least {
+			break
+		}
+		if cur(p).nl&&p.depth==0 {
+			if w=="-" {
+				break
+			}
+			fail(err(cur(p).sp, "put `"+w+"` at the end of the previous line, or wrap the expression in ( )"))
+		}
+		let osp = bump(p).sp
+		if w=="??" {
+			let r = bin(p, prec)?
+			l = ex(Call("??", osp, [l, r], Unresolved), to(l.sp, r.sp))
+			tall(l)?
+			continue
+		}
+		let r = bin(p, prec+1)?
+		if is_cmp(b.op)&&!l.paren {
+			match l.k {
+				Bin(o2, _, _) => {
+					if is_cmp(o2) {
+						fail(err(osp, "comparisons cannot be chained; write a < b && b < c"))
+					}
+				}
+				_ => {}
+			}
+		}
+		l = ex(Bin(b.op, l, r), to(l.sp, r.sp))
+		tall(l)?
+	}
+	return l
+}
+
+const MIN128: i128 = -170141183460469231731687303715884105728
+
+// The literal `v`, or `-v`.
+fn int_lit(v: u128, neg: bool, sp: lexer.Span) -> EK!lexer.Err {
+	if v>>127!=0&&!(neg&&v==u128(1)<<127) {
+		if neg {
+			fail(lexer.Bad(lexer.diag("FDG0001", sp.s, sp.e, sp.line, "this number is too large for every type")))
+		}
+		return Huge(v)
+	}
+	if neg {
+		return EK.Int(-i128(v))
+	}
+	return EK.Int(i128(v))
+}
+
+fn unary(p: Parser) -> Expr!lexer.Err {
+	let st = cur(p).sp
+	if at(p, "-")||at(p, "!")||at(p, "~") {
+		let neg = at(p, "-")
+		let inv = at(p, "~")
+		bump(p)
+		let t = cur(p)
+		if neg&&t.k==lexer.Kind.Int&&p.lx.ints[t.v]>>127!=0 {
+			let v = int_lit(p.lx.ints[t.v], true, t.sp)?
+			return ex(v, to(st, bump(p).sp))
+		}
+		deeper(p)?
+		let e = unary(p)?
+		p.nest -= 1
+		let sp = to(st, e.sp)
+		if neg {
+			match e.k {
+				Int(v) => {
+					if v>=0 {
+						return ex(EK.Int(-v), sp)
+					}
+				}
+				Float(v) => return ex(EK.Float(-v), sp)
+				_ => {}
+			}
+			return ex(Neg(e), sp)
+		}
+		if inv {
+			return ex(Inv(e), sp)
+		}
+		return ex(Not(e), sp)
+	}
+	// `spawn f(x)`: spec/concurrency.md; `spawn` is no keyword elsewhere
+	let next = peek(p, 1)
+	if name_is(p, cur(p), "spawn")&&!next.nl&&(is_id(next)||is_p(p, next, "(")) {
+		let kw = bump(p).sp
+		deeper(p)?
+		let call = unary(p)?
+		p.nest -= 1
+		return ex(Call("spawn ", kw, [call], Unresolved), to(kw, call.sp))
+	}
+	var e = primary(p)?
+	while true {
+		if at(p, "::") {
+			if let x = rust_path(p, e)?.e {
+				e = x
+				continue
+			}
+		}
+		if cur(p).nl&&p.depth==0&&!at(p, ".") {
+			break
+		}
+		if at(p, "?") {
+			// `f(x)?` passes an error on; the checker turns it into a match
+			let q = bump(p).sp
+			e = ex(Call("?", q, [e], Unresolved), to(e.sp, q))
+		} else if at(p, "[") {
+			let base = e
+			let open = bump(p).sp
+			let ix = inside(p, index)?
+			if ix.range {
+				let end = expect(p, "]", "after the slice")?
+				let v = [base, ix.i??ex(EK.Int(0), open)]
+				if let j = ix.j {
+					push(v, j)
+				}
+				e = ex(Call("slice", to(open, end), v, Slice), to(base.sp, end))
+			} else {
+				let end = expect(p, "]", "after the index")?
+				if let i = ix.i {
+					e = ex(Index(base, i), to(base.sp, end))
+				}
+			}
+		} else if eat(p, ".") {
+			let n = ident(p, "a field name")?
+			let s = prev(p)
+			if at(p, "(")&&!cur(p).nl {
+				// the checker reports it, because the fix depends on types
+				bump(p)
+				let v = [e]
+				for a in list(p, ")")? {
+					push(v, a)
+				}
+				let end = expect(p, ")", "after the arguments")?
+				e = ex(Call(n, s, v, Method), to(v[0].sp, end))
+			} else {
+				e = ex(Field(e, n, s), to(e.sp, s))
+			}
+		} else if name_is(p, cur(p), "as")&&!cur(p).nl&&is_id(peek(p, 1))&&as_type(p.lx.strs[peek(p, 1).v])!="" {
+			// Rust's and Swift's `x as f64`: a conversion is a call, f64(x)
+			let a = bump(p).sp
+			let t = as_type(ident(p, "a type")?)
+			let tsp = prev(p)
+			let m = "a conversion is written "+t+"(x)"
+			habit(p, a, m, e.sp.s, e.sp.s, t+"(")
+			habit(p, a, m, e.sp.e, tsp.e, ")")
+			e = ex(Call(t, tsp, [e], Unresolved), to(e.sp, tsp))
+		} else {
+			break
+		}
+		tall(e)?
+	}
+	return e
+}
+
+fn as_type(t: str) -> str {
+	return match t {
+		"i32"|"Int" => "int"
+		"i64"|"usize"|"isize" => "long"
+		"Double"|"double" => "f64"
+		"Float"|"float" => "f32"
+		"int"|"long"|"u64"|"f64"|"f32" => t
+		_ => ""
+	}
+}
+
+// `A::b` after the name A: Rust's HashSet::new() or Point::new(x); none after turning `::` into `.`.
+struct MaybeExpr {
+	e: Expr?
+}
+
+fn rust_path(p: Parser, e: Expr) -> MaybeExpr!lexer.Err {
+	let no = MaybeExpr { e: none }
+	let n = match e.k {
+		Var(n) => n
+		_ => ""
+	}
+	if n=="" {
+		return no
+	}
+	let f = peek(p, 1)
+	let call = is_id(f)&&is_p(p, peek(p, 2), "(")
+	let coll = contains(["HashSet", "BTreeSet", "VecDeque", "BinaryHeap", "BTreeMap", "HashMap"], n)
+	if call {
+		let w = p.lx.strs[f.v]
+		let known = contains(["new", "with_capacity", "default", "from", "from_iter"], w)
+		if coll&&known||n[0]>='A'&&n[0]<='Z'&&w=="new" {
+			if !coll {
+				habit(p, e.sp, "there is no `::new`; a struct is made as Point { x: 1.0 }", cur(p).sp.s, f.sp.e, "")
+			}
+			bump(p)
+			bump(p)
+			bump(p)
+			var v = list(p, ")")?
+			let end = expect(p, ")", "after the arguments")?
+			if coll&&!starts_with(w, "from") {
+				v = []
+			}
+			return MaybeExpr { e: ex(Call(n, e.sp, v, Unresolved), to(e.sp, end)) }
+		}
+	}
+	push(p.paths, PathUse { name: n, sp: cur(p).sp })
+	p.lx.toks[p.i].v = find(p.lx.punct, ".")
+	return no
+}
+
+struct IndexOf {
+	i: Expr?
+	j: Expr?
+	range: bool
+}
+
+// `a[i]`, or a slice `a[i..j]`, `a[i..]`, `a[..j]`; Python's `a[i:j]` gets a fix
+fn index(p: Parser) -> IndexOf!lexer.Err {
+	let r = IndexOf { i: none, j: none, range: false }
+	if !at(p, "..")&&!at(p, ":") {
+		r.i = expr(p)?
+	}
+	let c = cur(p).sp
+	r.range = at(p, "..")||at(p, ":")
+	if at(p, ":") {
+		habit(p, c, "a slice is written a[i..j]", c.s, c.e, "..")
+	}
+	if r.range {
+		bump(p)
+		if !at(p, "]") {
+			r.j = expr(p)?
+		}
+	}
+	return r
+}
+
+fn list(p: Parser, close: str) -> [Expr]!lexer.Err {
+	return inside(p, p => items(p, close))
+}
+
+fn items(p: Parser, close: str) -> [Expr]!lexer.Err {
+	let v: [Expr] = []
+	while !at(p, close) {
+		push(v, expr(p)?)
+		if !eat(p, ",") {
+			break
+		}
+	}
+	return v
+}
+
+// The end of the parameters of an inline function that starts here, "()" for none and "" for `x =>`; none if no
+// inline function starts here.
+fn arrow_close(p: Parser) -> str? {
+	let t = cur(p)
+	let a = peek(p, 1)
+	let b = peek(p, 2)
+	let arrows = ["=>", "->"]
+	if is_id(t)&&one_of(p, a, arrows) {
+		return ""
+	}
+	if name_is(p, t, "lambda")&&is_id(a)&&one_of(p, b, [",", ":"]) {
+		return ":"
+	}
+	if at(p, "|") {
+		return "|"
+	}
+	if at(p, "(")&&is_p(p, a, ")")&&one_of(p, b, arrows) {
+		return "()"     // no parameters
+	}
+	if at(p, "(")&&is_id(a) {
+		var k = 2
+		while is_p(p, peek(p, k), ",")&&is_id(peek(p, k+1)) {
+			k += 2
+		}
+		if is_p(p, peek(p, k), ":")||is_p(p, peek(p, k), ")")&&one_of(p, peek(p, k+1), arrows) {
+			return ")"
+		}
+	}
+	return none
+}
+
+// Inline function: `x => e`, `(a, b) => e`, or the same in the style of another language.
+fn arrow(p: Parser, close: str) -> Expr!lexer.Err {
+	let st = cur(p).sp
+	if close!="" {
+		bump(p)
+	}
+	let ps: [Param] = []
+	if close=="()" {
+		bump(p)
+	}
+	while close!="()" {
+		if close=="|" {
+			eat(p, "&")
+		}
+		let name = ident(p, "a parameter name")?
+		push(ps, Param { name, sp: prev(p) })
+		if (close==")"||close=="|")&&at(p, ":") {
+			let c = bump(p).sp
+			eat(p, "&")
+			ty(p)?
+			if close==")" {
+				habit(p, c, "parameters of an inline function have no types", c.s, prev(p).e, "")
+			}
+		}
+		if close==""||!eat(p, ",") {
+			break
+		}
+	}
+	if close!=""&&close!="()" {
+		expect(p, close, "after the parameters")?
+	}
+	if close!=":"&&close!="|" {
+		let a = cur(p).sp
+		if eat(p, "->") {
+			habit(p, a, "an inline function is written x => value", a.s, a.e, "=>")
+		} else {
+			expect(p, "=>", "after the parameters")?
+		}
+	} else {
+		var names = join(map(ps, x => x.name), ", ")
+		if len(ps)!=1 {
+			names = "("+names+")"
+		}
+		let sp = to(st, prev(p))
+		habit(p, sp, "an inline function is written x => value", sp.s, sp.e, names+" =>")
+	}
+	let open = cur(p).sp
+	let block = at(p, "{")&&is_kw(p, peek(p, 1), "return")
+	if block {
+		bump(p)
+		let sp = to(open, bump(p).sp)
+		habit(p, sp, "the body of an inline function is one expression, without { } and `return`", sp.s, sp.e, "")
+	}
+	let e = expr(p)?
+	if block {
+		let sp = expect(p, "}", "after the value; an inline function holds one expression")?
+		habit(p, sp, "the body of an inline function is one expression, without { }", sp.s, sp.e, "")
+	}
+	let f = ex(Fun(ps, e), to(st, prev(p)))
+	tall(f)?
+	return f
+}
+
+// A $"..." string with values in it, after its first part `t`.
+fn format(p: Parser, t: lexer.Tok) -> Expr!lexer.Err {
+	var part = p.lx.fmts[t.v]
+	var sp = t.sp
+	let start = lexer.Span { s: part.at, e: sp.e, line: sp.line }
+	let parts: [Expr] = []
+	while true {
+		// the text, at its place in the source
+		push(parts, ex(EK.Str(part.text), sp))
+		let open = sp.e
+		let close = open+1+len(part.inner)
+		let inner = trim(part.inner)
+		if inner==""||inner[0]==':' {
+			push(parts, ex(EK.Fmt([]), lexer.Span { s: open, e: close+1, line: sp.line }))     // `{}` of another language
+		} else {
+			let bad = lexer.Bad(lexer.braces(open, close, part.inner, sp.line))
+			if let e = inside(p, expr) {
+				if cur(p).k!=lexer.Kind.Fmt&&cur(p).k!=lexer.Kind.FmtEnd {
+					fail(bad)
+				}
+				push(parts, e)
+			} else {
+				fail(bad)
+			}
+		}
+		let n = bump(p)
+		sp = n.sp
+		if n.k==lexer.Kind.FmtEnd {
+			push(parts, ex(EK.Str(p.lx.strs[n.v]), lexer.Span { s: sp.s, e: sp.e-1, line: sp.line }))
+			break
+		}
+		part = p.lx.fmts[n.v]
+	}
+	let e = ex(EK.Fmt(parts), to(start, sp))
+	tall(e)?
+	return e
+}
+
+// `<int>(` or `<int, str>(` follows: types in angle brackets before a call.
+fn angle_call(p: Parser) -> bool {
+	var k = 1
+	while true {
+		let t = peek(p, k)
+		if is_p(p, t, ">") {
+			return k>1&&is_p(p, peek(p, k+1), "(")&&!peek(p, k+1).nl
+		}
+		if !is_id(t)&&!one_of(p, t, [",", "[", "]", "?"]) {
+			return false
+		}
+		k++
+	}
+}
+
+fn call(p: Parser, n: str, sp: lexer.Span) -> Expr!lexer.Err {
+	let v = list(p, ")")?
+	let end = expect(p, ")", "after the arguments")?
+	return ex(Call(n, sp, v, Unresolved), to(sp, end))
+}
+
+fn struct_lit(p: Parser, n: str, sp: lexer.Span) -> Expr!lexer.Err {
+	let fs = inside(p, fields)?
+	let end = expect(p, "}", "after the fields")?
+	return ex(Struct(n, fs), to(sp, end))
+}
+
+// The call or struct literal after the type arguments of `n`.
+fn primary_named(p: Parser, n: str, sp: lexer.Span) -> Expr!lexer.Err {
+	if eat(p, "(") {
+		return call(p, n, sp)
+	}
+	expect(p, "{", "after the type arguments")?
+	return struct_lit(p, n, sp)
+}
+
+fn fields(p: Parser) -> [Init]!lexer.Err {
+	let v: [Init] = []
+	while !at(p, "}") {
+		let name = ident(p, "a field name")?
+		let sp = prev(p)
+		// `Point { x, y }` is `Point { x: x, y: y }`
+		var val = ex(Var(name), sp)
+		if !at(p, ",")&&!at(p, "}")&&!cur(p).nl {
+			expect(p, ":", "and a value after the field name")?
+			val = expr(p)?
+		}
+		push(v, Init { name, sp, val })
+		if !eat(p, ",")&&!at(p, "}")&&!cur(p).nl {
+			fail(err(cur(p).sp, "separate fields with `,`"))
+		}
+	}
+	return v
+}
+
+fn pairs(p: Parser) -> [Pair]!lexer.Err {
+	let v: [Pair] = []
+	while !at(p, "}") {
+		let k = expr(p)?
+		expect(p, ":", "and a value after the map key")?
+		push(v, Pair { k, v: expr(p)? })
+		if !eat(p, ",") {
+			break
+		}
+	}
+	return v
+}
+
+fn primary(p: Parser) -> Expr!lexer.Err {
+	if let close = arrow_close(p) {
+		return arrow(p, close)
+	}
+	let t = bump(p)
+	let sp = t.sp
+	match t.k {
+		Int => return ex(int_lit(p.lx.ints[t.v], false, sp)?, sp)
+		Float => return ex(EK.Float(p.lx.floats[t.v]), sp)
+		Str => return ex(EK.Str(p.lx.strs[t.v]), sp)
+		Fmt => return format(p, t)
+		Id => return named(p, p.lx.strs[t.v], sp)
+		Kw => {
+			match lexer.keywords()[t.v] {
+				"true" => return ex(Bool(true), sp)
+				"false" => return ex(Bool(false), sp)
+				"match" => fail(err(sp, "`match` can be a value only right after `=` or `return`; store it with `let` first"))
+				"if" => fail(err(sp, "`if` is a statement, not a value; declare a `var` and assign it in each branch"))
+				_ => {}
+			}
+		}
+		P => {
+			match p.lx.punct[t.v] {
+				"(" => {
+					let e = inside(p, expr)?
+					let end = expect(p, ")", "to close the bracket")?
+					e.sp = to(sp, end)
+					e.paren = true
+					return e
+				}
+				"[" => {
+					let v = list(p, "]")?
+					let end = expect(p, "]", "after the array items")?
+					return ex(Array(v), to(sp, end))
+				}
+				"{" => {
+					if p.no_struct {
+						fail(err(sp, "expected a value, found `{`; a map literal in an `if`, `while`, `for` or `match` header must be in ( )"))
+					}
+					let v = inside(p, pairs)?
+					let end = expect(p, "}", "or `,` after a map item")?
+					return ex(EK.Map(v), to(sp, end))
+				}
+				_ => {}
+			}
+		}
+		_ => {}
+	}
+	fail(err(sp, "expected a value, found "+show(p, t)))
+}
+
+// What starts with the name `n`, which was just read.
+fn named(p: Parser, n: str, sp: lexer.Span) -> Expr!lexer.Err {
+	let c = cur(p)
+	if n=="try"&&!c.nl&&is_id(c) {
+		// Swift's `try f()`
+		let e = unary(p)?
+		let msg = "write `f()?` to pass the error on"
+		habit(p, sp, msg, sp.s, e.sp.s, "")
+		habit(p, e.sp, msg, e.sp.e, e.sp.e, "?")
+		return ex(Call("?", e.sp, [e], Unresolved), to(sp, e.sp))
+	}
+	if n=="new"&&is_id(c)&&!c.nl&&one_of(p, peek(p, 1), ["(", "<"]) {
+		// JavaScript's and Java's `new Set()`
+		habit(p, sp, "there is no `new`: call the function that makes the value", sp.s, c.sp.s, "")
+		if is_p(p, peek(p, 1), "<")&&is_p(p, peek(p, 2), ">") {
+			// Java's diamond, new HashSet<>()
+			remove(p.lx.toks, p.i+1)
+			remove(p.lx.toks, p.i+1)
+		}
+		return primary(p)
+	}
+	let quote = match c.k {
+		Str => c.sp.s
+		Fmt => p.lx.fmts[c.v].at
+		_ => 0
+	}
+	if (n=="f"||n=="F")&&quote==sp.e {
+		// Python's f"..."
+		let fix = match c.k {
+			Str => "$"
+			_ => ""
+		}
+		habit(p, sp, "a string takes values as $\"n = {n}\"", sp.s, sp.e, fix)
+		return primary(p)
+	}
+	let macro = at(p, "!")&&is_p(p, peek(p, 1), "(")
+	if macro&&contains(["format", "println", "print"], n) {
+		// Rust's format!("{}", x): the checker gives the fix, because it needs the text of x
+		bump(p)
+		bump(p)
+		return call(p, n+"!", sp)
+	}
+	if at_type_args(p) {
+		// first[int](a), Pair[int, str] { ... }
+		bump(p)
+		let args = type_list(p, "]")?
+		let e = primary_named(p, n, sp)?
+		return ex(Generic(args, e), to(sp, e.sp))
+	}
+	if at(p, "<")&&!c.nl&&angle_call(p) {
+		// TypeScript's and Java's first<int>(a)
+		let open = bump(p).sp
+		let args = type_list(p, ">")?
+		let end = prev(p)
+		let text = "["+join(map(args, show_ty), ", ")+"]"
+		habit(p, to(open, end), "type arguments are written in [ ]: "+n+text+"(...)", open.s, end.e, text)
+		let e = primary_named(p, n, sp)?
+		return ex(Generic(args, e), to(sp, e.sp))
+	}
+	if at(p, "(")&&!c.nl {
+		bump(p)
+		return call(p, n, sp)
+	}
+	if macro {
+		let d = lexer.diag("FDG0002", c.sp.s, c.sp.e, c.sp.line, "Fledge has no macros; remove `!`")
+		fail(lexer.Bad(lexer.with_fix(d, c.sp.s, c.sp.e, "")))
+	}
+	if at(p, "{")&&!p.no_struct&&!c.nl {
+		bump(p)
+		return struct_lit(p, n, sp)
+	}
+	return ex(Var(n), sp)
+}

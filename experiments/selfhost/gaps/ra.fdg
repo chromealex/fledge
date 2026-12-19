@@ -1,0 +1,15 @@
+fn make(n: int) -> [int] {
+	let a: [int] = []
+	for i in 0..n {
+		push(a, i)
+	}
+	return a
+}
+fn main() {
+	var n: long = 0
+	for r in 0..2000 {
+		let a = make(100000)
+		n += len(a)
+	}
+	print(n)
+}

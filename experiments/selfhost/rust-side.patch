@@ -1,0 +1,27 @@
+diff --git a/src/lexer.rs b/src/lexer.rs
+index a483dc0a..734a09ce 100644
+--- a/src/lexer.rs
++++ b/src/lexer.rs
+@@ -374,7 +374,7 @@ fn template(body: &str) -> String {
+         k += c.len_utf8();
+         match c {
+             '$' if r[1..].starts_with('{') => {
+-                let z = r.find('}').unwrap_or(r.len() - 1);
++                let z = r.find('}').unwrap_or(r.len() - 1).max(2);
+                 out += &format!("{{{}}}", r[2..z].trim());
+                 k += z;
+             }
+diff --git a/src/parser.rs b/src/parser.rs
+index b8aaf6e2..bf1ea3bb 100644
+--- a/src/parser.rs
++++ b/src/parser.rs
+@@ -1695,6 +1695,9 @@ impl Parser {
+         false
+     }
+ 
++    pub fn probe_expr(&mut self) -> R<Expr> {
++        self.expr()
++    }
+     fn expr(&mut self) -> R<Expr> {
+         self.deeper()?;
+         let e = self.bin(1)?;

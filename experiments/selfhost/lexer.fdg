@@ -1,0 +1,756 @@
+// A port of src/lexer.rs. Tokens are value structs in one array; their texts and numbers are in side tables.
+
+enum Kind { Int, Float, Str, Id, Kw, P, Fmt, FmtEnd, Eof }
+
+value struct Span {
+	s: int
+	e: int
+	line: int
+}
+
+// `v` is an index: into ints, floats, strs or fmts, or the number of the keyword or punctuation mark.
+value struct Tok {
+	k: Kind
+	v: int
+	sp: Span
+	nl: bool     // a line break precedes this token
+}
+
+struct FmtPart {
+	text: str
+	inner: str
+	at: int
+}
+
+struct Lexed {
+	toks: [Tok]
+	ints: [u128]
+	floats: [f64]
+	strs: [str]
+	fmts: [FmtPart]
+	punct: [str]
+	kws: {str: int}
+}
+
+struct Fix {
+	s: int
+	e: int
+	text: str
+}
+
+struct Diag {
+	code: str
+	msg: str
+	s: int
+	e: int
+	line: int
+	fix: Fix?
+}
+
+enum Err { Bad(Diag) }
+
+fn keywords() -> [str] {
+	return ["fn", "struct", "test", "let", "var", "if", "else", "while", "for", "in", "return", "break",
+		"continue", "assert", "true", "false", "match"]
+}
+
+fn puncts() -> [str] {
+	return ["<<=", ">>=", "&=", "|=", "^=", "<<", ">>", "&&", "||", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=",
+		"->", "=>", "..", "::", "??", "?", "+", "-", "*", "/", "%", "<", ">", "=", "!", "&", "|", "^", "(", ")", "{", "}",
+		"[", "]", ",", ":", ".", ";", "~", "@"]
+}
+
+fn new_lexed() -> Lexed {
+	let kws: {str: int} = {}
+	let ks = keywords()
+	for i in 0..len(ks) {
+		kws[ks[i]] = i
+	}
+	return Lexed { toks: [], ints: [], floats: [], strs: [], fmts: [], punct: puncts(), kws }
+}
+
+fn diag(code: str, s: int, e: int, line: int, msg: str) -> Diag {
+	return Diag { code, msg, s, e, line, fix: none }
+}
+
+fn with_fix(d: Diag, s: int, e: int, text: str) -> Diag {
+	d.fix = Fix { s, e, text }
+	return d
+}
+
+fn is_digit(c: int) -> bool {
+	return c>='0'&&c<='9'
+}
+
+fn is_alpha(c: int) -> bool {
+	return c>='a'&&c<='z'||c>='A'&&c<='Z'
+}
+
+fn is_word(c: int) -> bool {
+	return is_alpha(c)||is_digit(c)||c=='_'
+}
+
+fn is_punct(c: int) -> bool {
+	return c>=33&&c<=126&&!is_alpha(c)&&!is_digit(c)
+}
+
+// the byte at i, or -1 at the end
+fn at(b: str, i: int, end: int) -> int {
+	if i<end {
+		return b[i]
+	}
+	return -1
+}
+
+fn has_at(b: str, i: int, end: int, p: str) -> bool {
+	if i+len(p)>end {
+		return false
+	}
+	for k in 0..len(p) {
+		if b[i+k]!=p[k] {
+			return false
+		}
+	}
+	return true
+}
+
+// the first position of c from i on, or -1
+fn find_byte(b: str, i: int, end: int, c: int) -> int {
+	for k in i..end {
+		if b[k]==c {
+			return k
+		}
+	}
+	return -1
+}
+
+fn utf8_len(c: int) -> int {
+	if c<0x80 {
+		return 1
+	}
+	if c<0xE0 {
+		return 2
+	}
+	if c<0xF0 {
+		return 3
+	}
+	return 4
+}
+
+fn char_count(s: str) -> int {
+	var n = 0
+	for c in s {
+		if c&0xC0!=0x80 {
+			n++
+		}
+	}
+	return n
+}
+
+fn digit_value(c: int) -> int {
+	if is_digit(c) {
+		return c-'0'
+	}
+	if c>='a'&&c<='f' {
+		return c-'a'+10
+	}
+	if c>='A'&&c<='F' {
+		return c-'A'+10
+	}
+	return 99
+}
+
+const MAX128: u128 = 340282366920938463463374607431768211455
+
+fn all_digits(t: str, base: int) -> bool {
+	for c in t {
+		if digit_value(c)>=base {
+			return false
+		}
+	}
+	return true
+}
+
+// None if it is too large. The digits are known to be valid.
+fn parse_u128(t: str, base: int) -> u128? {
+	var v = u128(0)
+	let b = u128(base)
+	for c in t {
+		let d = u128(digit_value(c))
+		if v>(MAX128-d)/b {
+			return none
+		}
+		v = v*b+d
+	}
+	return v
+}
+
+fn skip_digits(b: str, from: int, end: int) -> int {
+	var i = from
+	while i<end&&(is_digit(b[i])||b[i]=='_') {
+		i++
+	}
+	return i
+}
+
+fn skip_word(b: str, from: int, end: int) -> int {
+	var i = from
+	while i<end&&is_word(b[i]) {
+		i++
+	}
+	return i
+}
+
+fn add(out: Lexed, k: Kind, v: int, s: int, e: int, line: int, nl: bool) {
+	push(out.toks, Tok { k, v, sp: Span { s, e, line }, nl })
+}
+
+fn add_text(out: Lexed, k: Kind, t: str, s: int, e: int, line: int, nl: bool) {
+	push(out.strs, t)
+	add(out, k, len(out.strs)-1, s, e, line, nl)
+}
+
+const TOO_LARGE = "this number is too large for every type"
+
+// Reads a number at `s`; the position after it.
+fn number(out: Lexed, b: str, s: int, end: int, line: int, nl: bool) -> int!Err {
+	let x = at(b, s+1, end)
+	if b[s]=='0'&&(x=='x'||x=='b') {
+		var base = 2
+		var m = "invalid binary number; write 0b and then digits 0 and 1"
+		if x=='x' {
+			base = 16
+			m = "invalid hexadecimal number; write 0x and then digits 0-9 and a-f"
+		}
+		let i = skip_word(b, s+2, end)
+		let txt = replace(b[s+2..i], "_", "")
+		if txt==""||!all_digits(txt, base) {
+			fail(Bad(diag("FDG0001", s, i, line, m)))
+		}
+		if let v = parse_u128(txt, base) {
+			push(out.ints, v)
+			add(out, Int, len(out.ints)-1, s, i, line, nl)
+			return i
+		}
+		fail(Bad(diag("FDG0001", s, i, line, TOO_LARGE)))
+	}
+	var i = skip_digits(b, s, end)
+	var fl = false
+	if at(b, i, end)=='.'&&is_digit(at(b, i+1, end)) {
+		fl = true
+		i = skip_digits(b, i+1, end)
+	}
+	let c = at(b, i, end)
+	if c=='e'||c=='E' {
+		var j = i+1
+		let d = at(b, j, end)
+		if d=='-'||d=='+' {
+			j++
+		}
+		if is_digit(at(b, j, end)) {
+			fl = true
+			i = skip_digits(b, j, end)
+		}
+	}
+	let n = i
+	let after = at(b, i, end)
+	if is_alpha(after)||after=='_' {
+		i = skip_word(b, i, end)
+		var num = b[s..n]
+		if !fl {
+			num += ".0"
+		}
+		let to = match b[n..i] {
+			"f"|"F"|"f32" => "f32("+num+")"
+			"d"|"D"|"f64" => num
+			_ => ""
+		}
+		if to!="" {
+			let m = "a float literal takes the expected type, as in let x: f32 = 1.5; elsewhere it is an f64. Write f32(1.5) for an f32"
+			fail(Bad(with_fix(diag("FDG0003", s, i, line, m), s, i, to)))
+		}
+		fail(Bad(diag("FDG0001", s, i, line, "invalid number; numbers have no suffix")))
+	}
+	let txt = replace(b[s..i], "_", "")
+	if fl {
+		// the Rust lexer reads 1e400 as infinity, where f64() stops the program
+		var x = 1.0/0.0
+		if is_f64(txt) {
+			x = f64(txt)
+		}
+		push(out.floats, x)
+		add(out, Float, len(out.floats)-1, s, i, line, nl)
+		return i
+	}
+	if let v = parse_u128(txt, 10) {
+		push(out.ints, v)
+		add(out, Int, len(out.ints)-1, s, i, line, nl)
+		return i
+	}
+	fail(Bad(diag("FDG0001", s, i, line, TOO_LARGE)))
+}
+
+// Reads `b` from the offset `from` on, which is in line `line0`, up to `end`.
+fn lex_into(out: Lexed, b: str, from: int, end: int, line0: int) -> !Err {
+	var i = from
+	var line = line0
+	var nl = true
+	while i<end {
+		let c = b[i]
+		if c=='\n' {
+			line++
+			nl = true
+			i++
+			continue
+		}
+		if c==' '||c=='\t'||c=='\r' {
+			i++
+			continue
+		}
+		if c=='/'&&at(b, i+1, end)=='/' {
+			while i<end&&b[i]!='\n' {
+				i++
+			}
+			continue
+		}
+		let s = i
+		if is_alpha(c)||c=='_' {
+			i = skip_word(b, i, end)
+			if i-s==1&&(c=='r'||c=='R')&&at(b, i, end)=='"' {
+				// Python's r"..." and Rust's r"..."
+				let d = diag("FDG0003", s, i, line, "text without escapes is written @\"...\"; \"\" in it is a quote")
+				fail(Bad(with_fix(d, s, i, "@")))
+			}
+			let w = b[s..i]
+			let k = get(out.kws, w, -1)
+			if k>=0 {
+				add(out, Kw, k, s, i, line, nl)
+			} else {
+				add_text(out, Id, w, s, i, line, nl)
+			}
+			nl = false
+			continue
+		}
+		if is_digit(c) {
+			i = number(out, b, s, end, line, nl)?
+			nl = false
+			continue
+		}
+		let pre = prefix(b, i, end)
+		if pre.n>=0 {
+			let p = text(out, b, i, end, line, nl, pre)?
+			i = p.i
+			line = p.line
+			nl = false
+			continue
+		}
+		if c=='`' {
+			let e = find_byte(b, i+1, end, '`')
+			if e>=0 {
+				// a template literal of JavaScript
+				let d = diag("FDG0003", s, e+1, line, "text is written in double quotes, and values go in as $\"n = {n}\"")
+				fail(Bad(with_fix(d, s, e+1, template(b[i+1..e]))))
+			}
+		}
+		if c=='\'' {
+			let r = char_lit(b, i, end)
+			if r.msg!="" {
+				let d = diag("FDG0001", s, s+r.n, line, r.msg)
+				if let f = r.fix {
+					fail(Bad(with_fix(d, s, s+r.n, f)))
+				}
+				fail(Bad(d))
+			}
+			i += r.n
+			push(out.ints, u128(r.v))
+			add(out, Int, len(out.ints)-1, s, i, line, nl)
+			nl = false
+			continue
+		}
+		var k = 0
+		while k<len(out.punct)&&!(out.punct[k][0]==c&&has_at(b, i, end, out.punct[k])) {
+			k++
+		}
+		if k==len(out.punct) {
+			let n = utf8_len(c)
+			fail(Bad(diag("FDG0001", s, i+n, line, "unexpected character `"+b[i..i+n]+"`")))
+		}
+		i += len(out.punct[k])
+		add(out, P, k, s, i, line, nl)
+		nl = false
+	}
+	add(out, Eof, 0, end, end, line, true)
+}
+
+value struct Place {
+	i: int
+	line: int
+}
+
+// Reads the string at `s`, with its prefix `pre`.
+fn text(out: Lexed, b: str, s: int, end: int, line0: int, nl0: bool, pre: Prefix) -> Place!Err {
+	var line = line0
+	var nl = nl0
+	let q = s+pre.n     // the opening quote
+	var i = q+1
+	var v = ""
+	var run = i     // text from here on is not yet in v
+	var from = i     // start of the text since the last value
+	var parts = false
+	while true {
+		if i>=end {
+			fail(Bad(diag("FDG0001", s, i, line, "string is not closed; a @\"...\" string ends at a single `\"`, and \"\" in it is a quote")))
+		}
+		let ch = b[i]
+		if ch=='\n' {
+			if !pre.at {
+				fail(Bad(diag("FDG0001", s, i, line, "string is not closed on this line; use \\n for a line break, or @\"...\" for text over several lines")))
+			}
+			line++
+			i++
+		} else if ch=='"' {
+			if pre.at&&at(b, i+1, end)=='"' {
+				v += b[run..i+1]
+				i += 2
+				run = i
+				continue
+			}
+			v += b[run..i]
+			i++
+			break
+		} else if pre.dollar&&(ch=='{'||ch=='}') {
+			v += b[run..i]
+			if at(b, i+1, end)==ch {
+				v += chr(ch)
+				i += 2
+				run = i
+				continue
+			}
+			if ch=='}' {
+				let m = "a `}` in a $\"...\" string is written `}}`; `{` and `}` put a value into it: $\"n = {n}\""
+				fail(Bad(with_fix(diag("FDG0001", i, i+1, line, m), i, i+1, "}}")))
+			}
+			let z = closing(b, i, end)
+			if z<0 {
+				let m = "`{` in a $\"...\" string starts a value, as in $\"n = {n}\", but it is not closed; write `{{` for a brace"
+				fail(Bad(with_fix(diag("FDG0001", i, i+1, line, m), i, i+1, "{{")))
+			}
+			let inner = b[i+1..z]
+			push(out.fmts, FmtPart { text: v, inner, at: s })
+			v = ""
+			add(out, Fmt, len(out.fmts)-1, from, i, line, nl)
+			nl = false
+			// `{}` and `{:?}` of other languages stay empty; the parser reports them
+			let t = trim(inner)
+			if starts_with(t, "\"") {
+				// "{" + x + "}" was meant, or text in a value that could be written directly
+				fail(Bad(braces(i, z, inner, line)))
+			}
+			if t!=""&&t[0]!=':' {
+				let first = len(out.toks)
+				if let _ = lex_into(out, b, i+1, z, line) {
+					pop(out.toks)     // the end
+					for k in first..len(out.toks) {
+						out.toks[k].nl = false
+					}
+				} else {
+					fail(Bad(braces(i, z, inner, line)))
+				}
+			}
+			i = z+1
+			from = i
+			run = i
+			parts = true
+		} else if ch=='\\'&&!pre.at {
+			v += b[run..i]
+			v += chr(escape(b, s, q, i, end, line, pre.dollar)?)
+			i += 2
+			run = i
+		} else {
+			i++
+		}
+	}
+	if parts {
+		add_text(out, FmtEnd, v, from, i, line, false)
+	} else {
+		add_text(out, Str, v, s, i, line, nl)
+	}
+	return Place { i, line }
+}
+
+// The byte for the escape at `i`.
+fn escape(b: str, s: int, q: int, i: int, end: int, line: int, dollar: bool) -> int!Err {
+	let c = at(b, i+1, end)
+	match c {
+		'n' => return '\n'
+		't' => return '\t'
+		'r' => return '\r'
+		'0' => return 0
+		'"'|'\\' => return c
+		_ => {}
+	}
+	if c=='(' {
+		let z = find_byte(b, i, end, ')')
+		if z>=0&&!contains(b[i..z], "\n")&&!contains(b[i..z], "\"") {
+			// Swift's "\(x)"
+			let d = diag("FDG0003", i, z+1, line, "a value goes into a string as $\"n = {n}\"")
+			let e = string_end(b, q, end)
+			if e>=0 {
+				fail(Bad(with_fix(d, s, e, swift(b[s..e], q-s, dollar))))
+			}
+			fail(Bad(d))
+		}
+	}
+	let m = "unknown escape; allowed: \\n \\t \\r \\0 \\\" \\\\. A @\"...\" string, as for a regex or a path, has no escapes"
+	// the escape is the backslash and the whole character after it
+	var e = i+1
+	if c>=0 {
+		e += utf8_len(c)
+	}
+	let d = diag("FDG0001", i, e, line, m)
+	let z = string_end(b, q, end)
+	if z>=0 {
+		if let t = verbatim(b[s..z], q-s, dollar) {
+			fail(Bad(with_fix(d, s, z, t)))
+		}
+	}
+	fail(Bad(with_fix(d, i, i, "\\")))
+}
+
+value struct Prefix {
+	n: int     // -1: no string here
+	dollar: bool
+	at: bool
+}
+
+// A string literal at `i`: the length of its prefix, and whether it has `$` and `@`.
+fn prefix(b: str, i: int, end: int) -> Prefix {
+	var n = 0
+	var dollar = false
+	var verb = false
+	while n<2 {
+		let c = at(b, i+n, end)
+		if c=='$'&&!dollar {
+			dollar = true
+		} else if c=='@'&&!verb {
+			verb = true
+		} else {
+			break
+		}
+		n++
+	}
+	if at(b, i+n, end)!='"' {
+		n = -1
+	}
+	return Prefix { n, dollar, at: verb }
+}
+
+// The end, after its closing quote, of the string with escapes whose opening quote is at `q`; -1 if not on this line.
+fn string_end(b: str, q: int, end: int) -> int {
+	var k = q+1
+	while k<end&&b[k]!='\n' {
+		if b[k]=='"' {
+			return k+1
+		}
+		if b[k]=='\\' {
+			k++
+		}
+		k++
+	}
+	return -1
+}
+
+// `lit`, a string with escapes and its quote at `q`, with Swift's `\(x)` written as `{x}` in a $"..." string.
+fn swift(lit: str, q: int, dollar: bool) -> str {
+	let end = len(lit)-1
+	var out = "$\""
+	if dollar {
+		out = lit[..q+1]
+	}
+	var k = q+1
+	while k<end {
+		let c = lit[k]
+		if c=='\\' {
+			if at(lit, k+1, end)=='(' {
+				let z = find_byte(lit, k+2, end, ')')
+				if z>=0 {
+					out += "{"+lit[k+2..z]+"}"
+					k = z+1
+					continue
+				}
+			}
+			out += lit[k..k+2]
+			k += 2
+			continue
+		}
+		if !dollar&&(c=='{'||c=='}') {
+			out += chr(c)
+		}
+		out += chr(c)
+		k++
+	}
+	return out+"\""
+}
+
+// `lit`, a string with escapes and its quote at `q`, as a @"..." string: for one with unknown escapes, such as
+// "\d+". None if it has escapes that only work with backslashes, such as \n.
+fn verbatim(lit: str, q: int, dollar: bool) -> str? {
+	let end = len(lit)-1
+	var out = "@\""
+	if dollar {
+		out = "$@\""
+	}
+	var k = q+1
+	while k<end {
+		let c = lit[k]
+		k++
+		if c!='\\' {
+			out += chr(c)
+			continue
+		}
+		match at(lit, k, end) {
+			'n'|'t'|'r'|'0'|'(' => return none
+			'"' => out += "\"\""
+			'\\' => out += "\\"
+			_ => {
+				out += "\\"
+				continue
+			}
+		}
+		k++
+	}
+	return out+"\""
+}
+
+// The body of a template literal of JavaScript, `a ${x} b`, as a Fledge string: $"a {x} b".
+fn template(body: str) -> str {
+	let dollar = contains(body, "${")
+	let end = len(body)
+	var out = ""
+	var k = 0
+	while k<end {
+		let c = body[k]
+		if c=='$'&&at(body, k+1, end)=='{' {
+			var z = find_byte(body, k, end, '}')
+			if z<0 {
+				z = max(end-1, k+2)     // the Rust lexer crashes here for `${`
+			}
+			out += "{"+trim(body[k+2..z])+"}"
+			k = z
+		} else if dollar&&(c=='{'||c=='}') {
+			out += chr(c)+chr(c)
+		} else if c=='"' {
+			out += "\\\""
+		} else if c=='\n' {
+			out += "\\n"
+		} else {
+			out += chr(c)
+		}
+		k++
+	}
+	if dollar {
+		return "$\""+out+"\""
+	}
+	return "\""+out+"\""
+}
+
+// The `}` that closes the `{` at `i` in a string, skipping strings and characters inside. -1 at the end of the line.
+fn closing(b: str, i: int, end: int) -> int {
+	var k = i+1
+	var open = 1
+	while k<end&&b[k]!='\n' {
+		let c = b[k]
+		if c=='{' {
+			open++
+		} else if c=='}' {
+			open--
+			if open==0 {
+				return k
+			}
+		} else if c=='"'||c=='\'' {
+			k++
+			while k<end&&b[k]!=c&&b[k]!='\n' {
+				if b[k]=='\\' {
+					k++
+				}
+				k++
+			}
+		}
+		k++
+	}
+	return -1
+}
+
+// For `{` at `i` and `}` at `z` around text that is no value
+fn braces(i: int, z: int, inner: str, line: int) -> Diag {
+	let m = "`{` in a $\"...\" string starts a value, as in $\"n = {n}\", and `"+inner+"` is not one; write `{{` and `}}` for braces"
+	let d = diag("FDG0001", i, z+1, line, m)
+	let t = trim(inner)
+	// only for what is surely text, such as JSON
+	if t!=""&&(t[0]>=0x80||is_punct(t[0])&&!contains("([-!~_", chr(t[0]))) {
+		return with_fix(d, i, z+1, "{{"+inner+"}}")
+	}
+	return d
+}
+
+struct CharLit {
+	v: int
+	n: int
+	msg: str     // "" if it is right
+	fix: str?
+}
+
+// Reads 'a' at `i`: its byte and length, or a message, the length of the bad text and a fix.
+fn char_lit(b: str, i: int, end: int) -> CharLit {
+	let c = at(b, i+1, end)
+	if c=='\\' {
+		let d = at(b, i+2, end)
+		let v = match d {
+			'n' => 10
+			't' => 9
+			'r' => 13
+			'0' => 0
+			'\''|'"'|'\\' => d
+			_ => -1
+		}
+		if v<0 {
+			return CharLit { v: 0, n: 2, msg: "unknown escape; allowed: \\n \\t \\r \\0 \\' \\\" \\\\", fix: none }
+		}
+		if at(b, i+3, end)=='\'' {
+			return CharLit { v, n: 4, msg: "", fix: none }
+		}
+	} else if c>=0&&c<0x80&&c!='\n'&&c!='\''&&at(b, i+2, end)=='\'' {
+		return CharLit { v: c, n: 3, msg: "", fix: none }
+	}
+	var e = find_byte(b, i, end, '\n')
+	if e<0 {
+		e = end
+	} else if b[e-1]=='\r' {
+		e--
+	}
+	let z = find_byte(b, i+1, e, '\'')
+	if z<0 {
+		return CharLit { v: 0, n: e-i, msg: "a character literal is not closed; write 'a' for one byte or \"...\" for text", fix: none }
+	}
+	let t = b[i+1..z]
+	let n = z+1-i
+	match char_count(t) {
+		0 => return CharLit { v: 0, n, msg: "a character literal is empty; write \"\" for an empty string", fix: none }
+		1 => return CharLit { v: 0, n, msg: "`"+t+"` is not ASCII, so it is more than one byte; write \""+t+"\" for text", fix: none }
+		_ => {}
+	}
+	// 'it's' is no text in single quotes
+	let next = at(b, z+1, e)
+	let odd = contains(t, "\"")||contains(t, "\\")||is_alpha(next)||is_digit(next)||next>=0x80
+	var fix: str? = none
+	if !odd {
+		fix = "\""+t+"\""
+	}
+	return CharLit { v: 0, n, msg: "a character literal holds one ASCII character; text needs double quotes", fix }
+}
+
+fn lex_from(b: str, i: int, line: int) -> Lexed!Err {
+	let out = new_lexed()
+	lex_into(out, b, i, len(b), line)?
+	return out
+}
