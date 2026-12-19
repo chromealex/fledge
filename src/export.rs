@@ -265,15 +265,17 @@ struct Gen<'a> {
     tp: String,
     /// a debug library: check the pointers C gives (tn_lib_chk)
     debug: bool,
+    /// C names of the structs and enums that the exported functions reach (`c_names`)
+    cn: (HashMap<usize, String>, HashMap<usize, String>),
 }
 
 impl Gen<'_> {
     /// The C name of a struct or enum.
     fn sname(&self, i: usize) -> String {
-        format!("{}{}", self.tp, plain_name(&self.p.structs[i].name))
+        format!("{}{}", self.tp, self.cn.0.get(&i).cloned().unwrap_or_else(|| plain_name(&self.p.structs[i].name)))
     }
     fn ename(&self, i: usize) -> String {
-        format!("{}{}", self.tp, plain_name(&self.p.enums[i].name))
+        format!("{}{}", self.tp, self.cn.1.get(&i).cloned().unwrap_or_else(|| plain_name(&self.p.enums[i].name)))
     }
     /// Statements that check a C value `v` of `k` in a debug library: a pointer into memory that has expired is
     /// FDG1031 (tn_lib_chk). `what` says where the value is, for the message.
@@ -523,10 +525,76 @@ fn par_cty(g: &mut Gen, x: &Par) -> String {
     }
 }
 
+/// The structs and enums that the exported functions reach through their parameters and results.
+fn reached(p: &Prog) -> (Vec<usize>, Vec<usize>) {
+    fn walk(p: &Prog, t: &Ty, o: &mut (Vec<usize>, Vec<usize>)) {
+        match t {
+            Ty::Arr(x) => walk(p, x, o),
+            Ty::Map(k, v) => {
+                walk(p, k, o);
+                walk(p, v, o);
+            }
+            Ty::Fn(ps, r) => {
+                ps.iter().for_each(|x| walk(p, x, o));
+                walk(p, r, o);
+            }
+            Ty::Struct(i) if !o.0.contains(i) => {
+                o.0.push(*i);
+                p.structs[*i].tys.iter().for_each(|x| walk(p, x, o));
+            }
+            Ty::Enum(i, _) if !o.1.contains(i) => {
+                o.1.push(*i);
+                p.enums[*i].variants.iter().flat_map(|v| &v.tys).for_each(|x| walk(p, x, o));
+            }
+            _ => {}
+        }
+    }
+    let mut o = (vec![], vec![]);
+    for (fi, _) in exports(p) {
+        let f = &p.funcs[fi];
+        (0..f.nparams).for_each(|k| walk(p, &f.locals[k], &mut o));
+        walk(p, &f.ret_ty, &mut o);
+    }
+    o
+}
+
+/// C names of the structs and enums of the header: the Fledge name, or, when two of them have the same one (`a.Vec3`
+/// and `b.Vec3`), the name of the file in front: `a_Vec3`, `b_Vec3`.
+fn c_names(p: &Prog) -> (HashMap<usize, String>, HashMap<usize, String>) {
+    let (ss, es) = reached(p);
+    // each file: its first line (the lines of all files are counted together) and its name without .fdg
+    let files: Vec<(usize, String)> = p
+        .files
+        .lines()
+        .filter_map(|l| {
+            let (n, path) = l.split_once(' ')?;
+            let path = path.trim_matches('"');
+            let stem = path.rsplit(['/', '\\']).next().unwrap_or(path);
+            Some((n.parse().ok()?, plain_name(stem.strip_suffix(".fdg").unwrap_or(stem))))
+        })
+        .collect();
+    let file = |sp: Span| files.iter().rev().find(|f| f.0 <= sp.line).map(|f| f.1.clone());
+    let all: Vec<(bool, usize, String, Option<String>)> = ss
+        .iter()
+        .map(|i| (true, *i, plain_name(&p.structs[*i].name), file(p.structs[*i].sp)))
+        .chain(es.iter().map(|i| (false, *i, plain_name(&p.enums[*i].name), file(p.enums[*i].sp))))
+        .collect();
+    let mut out = (HashMap::new(), HashMap::new());
+    for (st, i, n, f) in &all {
+        let dup = all.iter().any(|(st2, i2, n2, _)| (st2, i2) != (st, i) && n2 == n);
+        let name = match f {
+            Some(m) if dup => format!("{m}_{n}"),
+            _ => n.clone(),
+        };
+        if *st { out.0.insert(*i, name) } else { out.1.insert(*i, name) };
+    }
+    out
+}
+
 /// The header, and the C of the wrappers that goes into a unit of its own. `names`: C names of the functions
 /// (cgen), `ity`: C types of the values inside (cgen).
 pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, stem: &str) -> (String, String) {
-    let mut g = Gen { p, ity, types: vec![], seen: Default::default(), structs: vec![], enums: vec![], fns: vec![], code: String::new(), names: vec![], tp: lib.names.clone(), debug: lib.debug };
+    let mut g = Gen { p, ity, types: vec![], seen: Default::default(), structs: vec![], enums: vec![], fns: vec![], code: String::new(), names: vec![], tp: lib.names.clone(), debug: lib.debug, cn: c_names(p) };
     let pre = &lib.prefix;
     let api = if lib.windows && lib.shared { "__declspec(dllexport)" } else if lib.windows { "" } else { "__attribute__((visibility(\"default\")))" };
     let mut decls = String::new();

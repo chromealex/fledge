@@ -157,6 +157,20 @@ fi
 # the same files still make a program with main
 "$fledge" build --release main.fdg -o "$dir/twoexe" > /dev/null && [ "$("$dir/twoexe" | tr -d '\r')" = 8 ] || fail "two as a program"
 
+# types of one name from several files: the file name goes in front in C (ma_Vec3, mb_Vec3, ea_Mode)
+cd "$here/export/samename" || exit 1
+for lk in "--release --lib static" "--lib static"; do
+    if "$fledge" build $lk lib.fdg -o "$dir/libsame.a" > "$dir/log" 2>&1; then
+        link=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["link"]))' "$dir/log")
+        $cc $flags -I"$dir" host.c "$dir/libsame.a" $link -pthread -o "$dir/same" > "$dir/log" 2>&1 || fail "same names ($lk): host does not build: $(head -c 1500 "$dir/log")"
+        [ -f "$dir/same" ] || [ -f "$dir/same.exe" ] && check "same names ($lk)" "$dir/same" want.txt
+    else
+        fail "build same names ($lk): $(head -c 800 "$dir/log")"
+    fi
+    rm -f "$dir/same" "$dir/same.exe"
+done
+cd "$here/export" || exit 1
+
 # errors
 cd "$dir" || exit 1
 err() { # file text, command, expected part of the output
