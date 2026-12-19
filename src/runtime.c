@@ -2204,8 +2204,12 @@ TN void tn_grow_in(tn_arr *a, int64_t size, tn_side *s) {
     tn_use(s);
     tn_grow_rs(a, size, s->f > TN_FREES_ON ? s : 0);
     tn_unuse(s);
-    // a small array was one block with its header: the header keeps its first bytes
-    if (p && b <= TN_SMALL && tn_young_in(one ? (void *)a : p, s)) tn_pend(s, p, b);
+    if (!p || b > TN_SMALL || !tn_young_in(one ? (void *)a : p, s)) return;
+    // a small array was one block with its header: the header keeps its first bytes, up to a multiple of 8 (in wasm32 the
+    // header has 12 bytes, and the items begin right after it)
+    int64_t head = one ? ((int64_t)sizeof(tn_arr) + 7) & ~(int64_t)7 : 0;
+    if (one) tn_pend(s, (char *)a + head, (((int64_t)sizeof(tn_arr) + b + 7) & ~(int64_t)7) - head);
+    else tn_pend(s, p, b);
 }
 
 // ---- program arguments, files, standard input, text to number, exit ----
