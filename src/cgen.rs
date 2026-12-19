@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::fmt::Write;
 
 pub struct C<'a> {
-    p: &'a Prog,
+    pub p: &'a Prog,
     pub o: String,
     pub n: usize,
     /// functions passed to `sort_by`
@@ -23,7 +23,10 @@ pub struct C<'a> {
     pub grow: HashSet<usize>,
     /// arrays whose length and address are in locals l{n} and d{n}, see `read_heads`
     pub heads: Vec<(String, usize)>,
-    sure: Sure,
+    pub sure: Sure,
+    /// in rounds that run side by side, where nothing can fail any more (see jam.rs), and whether such may be made
+    pub proven: bool,
+    pub jam: bool,
     /// right sides of `v += k` that cannot overflow in this copy of a loop: see fast::counters
     unchecked: HashSet<*const Expr>,
     /// the current function, and the end of the name that calls to itself use
@@ -89,6 +92,8 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         heads: vec![],
         next: (0, String::new()),
         sure: Sure::new(),
+        proven: false,
+        jam: dbg.is_none() && std::env::var_os("FLEDGE_NO_JAM").is_none_or(|v| v.is_empty() || v == "0"),
         unchecked: HashSet::new(),
         tidy: None,
         found: None,
@@ -725,7 +730,7 @@ impl<'a> C<'a> {
         if t.small() { self.fit(&x, &ty, op_range(op, &ty, t.rg(), r.rg), t, line) } else { x }
     }
     fn arith(&mut self, op: Op, ty: &Ty, l: &str, r: &str, rl: Rg, rr: Rg, line: usize) -> String {
-        if overflows(op, ty, rl, rr) {
+        if !self.proven && overflows(op, ty, rl, rr) {
             let f = match op {
                 Op::Add => "add",
                 Op::Sub => "sub",
@@ -923,7 +928,7 @@ impl<'a> C<'a> {
         self.tmp(&Ty::Str, format!("{f}({v}, &sv{t})"))
     }
 
-    fn stmt(&mut self, s: &Stmt) {
+    pub fn stmt(&mut self, s: &Stmt) {
         if let Some(d) = self.dbg {
             if !self.o.is_empty() && !self.o.ends_with('\n') {
                 self.o.push('\n');
@@ -1023,7 +1028,10 @@ impl<'a> C<'a> {
                         if let Some(d) = self.sure.get(&(l as *const Expr)).cloned() {
                             let iv = self.plain(i);
                             let iv = self.atom(&Ty::Long, &iv);
-                            let p = format!("(({} *){d})[{iv}]", self.item_ty(pt));
+                            let p = match d.strip_prefix('=') {
+                                Some(x) => x.to_string(), // a local that holds the item, see jam.rs
+                                None => format!("(({} *){d})[{iv}]", self.item_ty(pt)),
+                            };
                             let v = if let Some(op) = op {
                                 let old = self.tmp(&l.ty, p.clone());
                                 let v = self.update(*op, pt, &old, r, ln);
@@ -1104,6 +1112,7 @@ impl<'a> C<'a> {
                 self.heads.truncate(heads);
             }
             SK::For(_, _, a, b, body, id) => {
+                let (jam, rounds) = (self.jam_body(*id, a, b, body), (a, b));
                 let by_len = matches!(b.k, EK::Call(_, _, _, Callee::Builtin(B::Len)));
                 let plan = if self.caching { None } else { cache::plan(body, self.locals, &self.p.structs) };
                 let unroll = by_len && !self.caching && (plan.is_some() || cache::inside(body, self.locals, &self.p.structs));
@@ -1141,7 +1150,13 @@ impl<'a> C<'a> {
                     self.line("{".into());
                 }
                 self.line(format!("{unroll}for (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}"));
+                let was = self.jam;
+                if let Some(j) = jam.filter(|_| plan.is_none() && free.is_empty()) {
+                    self.jam(*id, rounds, &j, &b);
+                    self.jam = false; // what is left is too little for another copy
+                }
                 self.loop_body(body, plan);
+                self.jam = was;
                 self.line(format!("{free}\n}}"));
                 if let Some((p, k)) = plan {
                     self.line(self.store_kept(p.a, k));
@@ -1557,6 +1572,9 @@ impl<'a> C<'a> {
             }
             EK::Index(_, i) if self.sure.contains_key(&(e as *const Expr)) => {
                 let d = self.sure[&(e as *const Expr)].clone();
+                if let Some(x) = d.strip_prefix('=') {
+                    return self.tmp(&e.ty, x.into());
+                }
                 let i = self.plain(i);
                 self.tmp(&e.ty, format!("(({} *){d})[{i}]", self.item_ty(self.p.place(e))))
             }

@@ -153,4 +153,21 @@ Exit codes: 0 success; 1 compile errors or failed tests; 2 wrong usage, or the c
 file, no `main`, no C compiler); 101 runtime error; a program's own `exit(code)`.
 
 Environment: `FLEDGE_THREADS` (threads for parallel work, 1: none), `FLEDGE_NO_ASM=1` (no hand-written vector
-code), `FLEDGE_CACHE`, `FLEDGE_EMIT_C`; `FLEDGE_TREE`, `FLEDGE_DUMP` for the interpreter (above).
+code), `FLEDGE_CACHE`, `FLEDGE_EMIT_C`, `FLEDGE_NO_JAM=1` for `build --release` (no loop rounds side by side, below); `FLEDGE_TREE`, `FLEDGE_DUMP` for the interpreter (above).
+
+## Nested loops in release builds
+
+`build --release` runs several rounds of an outer loop side by side in one inner loop where that saves reading and
+writing the same items again, or lets several sums grow at once. Results keep every bit: each item sees the same
+operations in the same order. A loop qualifies when all of this holds:
+
+- It is a `for` over numbers that holds one other `for` (which may hold a third), whose bounds do not depend on it.
+- The bodies have only `let` and assignments of numbers: no `if`, `while`, `match`, `break`, `return`, `print`, `push`
+  or other calls, except number built-ins and small functions that only compute a value. Contracts count as `if`.
+- Indexes are sums of products of loop variables and of values that the loops do not change, such as `i*n+j`.
+- The inner loop changes the same items in each outer round (`c[j] += x*b[k*n+j]`), or adds up a float that starts
+  anew in each outer round (`s += a[i*n+k]*b[k*n+j]`). One total over both loops keeps its order and stays as it is.
+- Int arithmetic may overflow only where its range follows from the bounds. A `+=` on `[int]` items does not qualify.
+
+A test before the rounds checks that every index is in range, nothing overflows and the arrays do not overlap in a
+way that matters; if it fails, and for the last rounds, the loop runs as written. So errors are the same too.

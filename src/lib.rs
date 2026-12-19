@@ -20,6 +20,7 @@ pub mod foreign;
 pub mod hot;
 pub mod inline;
 pub mod interp;
+pub mod jam;
 pub mod lexer;
 pub mod lift;
 pub mod lsp;

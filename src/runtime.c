@@ -1417,6 +1417,13 @@ __attribute__((unused)) static inline int tn_fits(int64_t c, int64_t a, int64_t 
 }
 // whether c + i is an int for all i from a to b-1
 __attribute__((unused)) static inline int tn_fits_int(int64_t c, int64_t a, int64_t b) { return c + a >= INT32_MIN && c + b - 1 <= INT32_MAX; }
+// Is x between -2^bits and 2^bits? For the tests before jammed loops, see src/jam.rs.
+__attribute__((unused)) static inline int tn_jam_small(int64_t x, int bits) { return (uint64_t)x + (UINT64_C(1) << bits) <= UINT64_C(2) << bits; }
+// the range of x*y for x from a to b and y from c to d
+__attribute__((unused)) static inline void tn_jam_times(int64_t a, int64_t b, int64_t c, int64_t d, int64_t *lo, int64_t *hi) {
+    int64_t p = a * c, q = a * d, r = b * c, s = b * d, l1 = p < q ? p : q, l2 = r < s ? r : s, h1 = p < q ? q : p, h2 = r < s ? s : r;
+    *lo = l1 < l2 ? l1 : l2; *hi = h1 > h2 ? h1 : h2;
+}
 // whether an int v that changes by at most d a round (d of one sign, |d| < 2^30) stays an int for n rounds
 __attribute__((unused)) static inline int tn_counts(int64_t v, int64_t d, int64_t n) {
     if (n <= 0) return 1;
