@@ -213,6 +213,29 @@ t = main_src.replace("\tprint(p.y)\n", "\tprint(p.y)\n\tprint(p.)\n")
 labels = complete(t, "p.)", 2)
 if sorted(labels) != ["x", "y"]:
     fail(f"completion after p.: {labels}")
+# names with _ are names like any other; a file under internal/ is offered only where it can be used
+os.makedirs(os.path.join(d, "shapes", "internal"))
+with open(os.path.join(d, "shapes", "internal", "inner.fdg"), "w") as f:
+    f.write("fn secret() -> int {\n\treturn 1\n}\n")
+with open(os.path.join(d, "under.fdg"), "w") as f:
+    f.write("struct _S {\n\t_a: int\n}\n\nfn _make() -> _S {\n\treturn _S { _a: 1 }\n}\n")
+both = main_src.replace("use shapes\n", "use shapes\nuse under\n").replace("\tprint(p.y)\n", "\tlet u = under._make()\n\tprint(u._a)\n")
+if "under" not in complete(both, "\tprint(u._a)", 1):
+    fail("completion has no `under`")
+inner = both.replace("use under\n", "use under\nuse shapes/internal/inner\n")
+for text, line, want in [(both, "under.", ["_S", "_make"]), (both, "print(u.)", ["_a"]), (inner, "inner.", [])]:
+    labels = complete(text.replace("\tprint(u._a)\n", f"\tprint(u._a)\n\t{line}\n"), f"\t{line}\n", len(line.rstrip(")")) + 1)
+    if sorted(labels) != want:
+        fail(f"completion after {line}: {labels}")
+std = main_src.replace("use shapes\n", "use shapes\nuse window\n").replace("\tprint(p.y)\n", "\tlet w = window.offscreen(2, 2)?\n\tprint(w.width)\n")
+if "window" not in complete(std, "\tprint(w.width)", 1):
+    fail("completion has no `window`")
+for line, want, never in [("window.", "open", "_open"), ("print(w.)", "width", "_h")]:
+    labels = complete(std.replace("\tprint(w.width)\n", f"\tprint(w.width)\n\t{line}\n"), f"\t{line}\n", len(line.rstrip(")")) + 1)
+    if want not in labels or never in labels:
+        fail(f"completion after {line}: {labels}")
+if "secret" in complete(inner, "\tprint(u._a)", 1):
+    fail("completion offers `secret` of an internal file")
 t = main_src
 labels = complete(t, "\tprint(p.y)", 1)
 for want in ["twice", "P", "shapes", "len", "let", "p", "k"]:

@@ -7,10 +7,11 @@ psum: sum of Collatz steps of 1..20M (a parallel loop with a sum, uneven items).
 floor(sqrt(i)), then their sum (bound by memory). pipe: producer, 4 workers, collector over channels of 1024,
 2M messages. ptree: 10 binary trees of depth 20 built and counted with parallel { } / rayon::join.
 --rust-only runs only the other languages (before Fledge has `parallel` and `spawn`).
+--tokens prints only the size of the sources (o200k_base, bench/tokens.cjs) and runs nothing.
 """
 import os, shutil, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "modules"))
-from common import FLEDGE, RUNS, sh, measure, table, lines, tokens, machine
+from common import FLEDGE, RUNS, sh, measure, table, machine
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TMP = tempfile.mkdtemp()
@@ -20,13 +21,30 @@ RUST = {"psum": ["rayon", "std"], "pmap": ["rayon", "std"], "pipe": ["mpsc", "cr
 NAMES = {"rayon": "rust rayon", "std": "rust std::thread", "mpsc": "rust std mpsc", "crossbeam": "rust crossbeam"}
 ONE = "fledge --release, 1 thread"
 
+
+def sources():
+    """the size of the sources: no program runs for it"""
+    rows = []
+    for w in WORK:
+        files = {"fledge --release": os.path.join(HERE, w + ".fdg"),
+                 **{NAMES[v]: os.path.join(HERE, "rust", "src", "bin", f"{w}_{v}.rs") for v in RUST[w]}}
+        out = sh(["node", os.path.join(HERE, "..", "tokens.cjs"), *files.values()]).splitlines()
+        rows.append((w, {c: int(l.split()[-2]) for c, l in zip(files, out)}))
+    cols = ["fledge --release", *NAMES.values()]
+    table("Size of the source: tokens (o200k_base)", rows, cols[1:] if RUST_ONLY else cols, "{:.0f}", chart="threads-tokens")
+
+
+if "--tokens" in sys.argv:
+    sources()
+    sys.exit()
+
 target = os.path.join(TMP, "rust")
 sh(["cargo", "build", "--release", "-q", "--target-dir", target], cwd=os.path.join(HERE, "rust"))
 go = shutil.which("go")
 
 cols = ([] if RUST_ONLY else ["fledge --release", ONE, "fledge"]) + \
        ["rust rayon", "rust rayon, 1 thread", "rust std::thread", "rust std mpsc", "rust crossbeam"] + (["go"] if go else [])
-times, memory, src_rows = [], [], {}
+times, memory = [], []
 for w in WORK:
     cmds, env1 = {}, {}
     if not RUST_ONLY:
@@ -46,14 +64,10 @@ for w in WORK:
     t, mb = measure(cmds)
     times.append((w, t))
     memory.append((w, mb))
-    src_rows[w] = {"fledge --release": os.path.join(HERE, w + ".fdg"),
-                   **{NAMES[v]: os.path.join(HERE, "rust", "src", "bin", f"{w}_{v}.rs") for v in RUST[w]}}
     print(f"{w}: done", file=sys.stderr, flush=True)
 
 print(f"\n## threads\n\n{machine()}; median of {RUNS} runs.")
 table("Run time, seconds", times, cols, chart="threads-run-time", unit=" s")
 table("Peak memory, MB", memory, cols, "{:.1f}", chart="threads-memory", unit=" MB")
-scols = [c for c in cols if c not in (ONE, "fledge", "rust rayon, 1 thread", "go")]
-table("Size of the source: tokens", [(w, {c: tokens(p) for c, p in s.items()}) for w, s in src_rows.items()],
-      scols, "{:.0f}", chart="threads-tokens")
+sources()
 shutil.rmtree(TMP, ignore_errors=True)

@@ -19,6 +19,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 ### Language
 
 - Optional values `T?` and results `T!` / `T!E`: `none`, `if let`, `??`, `?`, `fail`; an unhandled error is FDG1018.
+- Breaking: a leading `_` in a name means nothing, everything in a file is public. Code in a folder `internal` is
+  private to its module or package (FDG0029, `fledge spec packages`): move what `_` kept private there. The C functions and
+  C pointers of the standard modules are no longer open to programs; use the documented functions.
 - Generic functions and structs, compiled once per type they are used with.
 - Function values: `fn` types, named functions and inline functions with captured values.
 - Slices `a[i..j]` of arrays and strings; `insert`, `remove(a, i)` and `find` on arrays.

@@ -17,8 +17,17 @@ unset ANTHROPIC_BASE_URL OPENAI_BASE_URL ANTHROPIC_API_KEY OPENAI_API_KEY
 # a copy of the compiler, so that rebuilding during the campaign does not disturb it
 cp target/release/fledge "$out/fledge" || exit 1
 f=$(pwd)/$out/fledge
+# the same compiler with ASan in its C code (runtime.c, vm.c, std): the VM runs some programs under it. FLEDGE_ASAN
+# names one; on macOS arm64 it is built here. --target keeps the flags from proc macros.
+if [ -z "$FLEDGE_ASAN" ] && [ "$(uname -sm)" = "Darwin arm64" ]; then
+    rt=$(clang -print-file-name=libclang_rt.asan_osx_dynamic.dylib)
+    CFLAGS_aarch64_apple_darwin="-fsanitize=address -fno-omit-frame-pointer" \
+        CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-Clink-arg=$rt -Clink-arg=-Wl,-rpath,$(dirname "$rt")" \
+        $FLEDGE_JOB nice -n 10 cargo build --release -j 4 --target aarch64-apple-darwin --bin fledge --target-dir target/asan > "$out/asan-build.log" 2>&1 &&
+        cp target/asan/aarch64-apple-darwin/release/fledge "$out/fledge-asan" && FLEDGE_ASAN=$(pwd)/$out/fledge-asan
+fi
 end=$(($(date +%s) + $(python3 -c "print(int($hours * 3600))")))
-nice -n 10 python3 tools/difffuzz/run.py --jobs 3 --hours "$hours" --seed "$(date +%s)000" --out "$out/diff" --fledge "$f" >> "$out/diff.log" 2>&1 &
+nice -n 10 python3 tools/difffuzz/run.py --jobs 3 --hours "$hours" --seed "$(date +%s)000" --out "$out/diff" --fledge "$f" ${FLEDGE_ASAN:+--asan-fledge "$FLEDGE_ASAN"} >> "$out/diff.log" 2>&1 &
 diff=$!
 # a benchmark of shared job slots (a directory $JOB_ROOT/bench while it runs) runs alone: the fuzzers stop while it
 # runs and go on after it

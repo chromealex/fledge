@@ -73,6 +73,29 @@ fn owner(path: &str) -> Option<&str> {
     path.strip_prefix('@').and_then(|p| p.split_once('/')).map(|x| x.0)
 }
 
+/// The folder whose code may use the file `path`: the one that holds its innermost `internal` folder, so `shapes` for
+/// `shapes/internal/area` and `` for `internal/area`. None for a file that all may use. Any case counts, because
+/// some file systems find `internal` by the name `Internal`.
+fn inner(path: &str) -> Option<&str> {
+    let dirs = path.strip_prefix("./").unwrap_or(path).rsplit_once('/')?.0;
+    let mut end = dirs.len();
+    loop {
+        let start = dirs[..end].rfind('/').map_or(0, |i| i + 1);
+        if dirs[start..end].eq_ignore_ascii_case("internal") {
+            return Some(dirs[..start].trim_end_matches('/'));
+        }
+        end = start.checked_sub(1)?;
+    }
+}
+/// May the file `from` use the file `path`? Code in an `internal` folder is for the files in the folder that holds
+/// it, at any depth, and for the module of that folder's name: shapes/internal/area.fdg for shapes.fdg and shapes/*.
+/// One at the top of a program or package is for all of that program or package.
+fn visible(from: &str, path: &str) -> bool {
+    let Some(dir) = inner(path) else { return true };
+    let from = from.strip_prefix("./").unwrap_or(from);
+    owner(from) == owner(path) && (dir.is_empty() || from.strip_prefix(dir).is_some_and(|r| r.is_empty() || r.starts_with('/')))
+}
+
 /// Run `f` on each item, on all cores if `many`. The results are in order.
 /// `--time`: the phases of `front` print their times to standard error.
 pub static TIME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -153,7 +176,7 @@ fn without_comment(line: &str) -> &str {
 
 /// Does this source define `name` (`fn name`, `struct name`, ...) for other files?
 fn defines(src: &str, name: &str) -> bool {
-    !name.starts_with('_') && defines_kind(src, name, &["fn", "struct", "enum", "const"])
+    defines_kind(src, name, &["fn", "struct", "enum", "const"])
 }
 fn defines_kind(src: &str, name: &str, kinds: &[&str]) -> bool {
     src.lines().any(|l| {
@@ -254,13 +277,14 @@ fn foreign(line: &str) -> Option<Vec<Meaning>> {
 
 /// What stands above the items of a file. Offsets and lines count from its start.
 struct Head {
-    uses: Vec<(Option<String>, String)>,
+    /// name, path, and the place of the line
+    uses: Vec<(Option<String>, String, Span)>,
     errs: Vec<Diag>,
     warns: Vec<Diag>,
     /// the file is a standard module
     std: bool,
-    /// the package the file is in
-    owner: Option<String>,
+    /// the path of the file, as in `File`
+    path: String,
     end: (usize, usize),
     room: (usize, bool),
     allow: Vec<(String, Span)>,
@@ -277,7 +301,7 @@ impl Files {
         let (folder, path) = home(main, &text, pkgs.as_ref());
         let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2, gpu: false };
         let path = path.map(|p| f.key(&p, false, None));
-        let head = f.head(&text, false, None);
+        let head = f.head(&text, false, path.as_deref().unwrap_or_default());
         if let Some(p) = &path {
             f.by_path.insert(p.clone(), 0);
         }
@@ -347,7 +371,8 @@ impl Files {
             if self.pkgs.as_ref().and_then(|k| k.pkgs.get(id)).is_some_and(|k| k.0.join(format!("{p}.fdg")).is_file()) {
                 return format!("@{id}/{p}");
             }
-            return self.dep(owner, p).unwrap_or_else(|| p.to_string());
+            // a file that is missing there is missing: the program's file of that path is none of the package
+            return self.dep(owner, p).unwrap_or_else(|| if crate::stdlib::get(p).is_some() { p.to_string() } else { format!("@{id}/{p}") });
         }
         if Path::new(&self.local(p)).is_file() {
             return if crate::stdlib::get(p).is_some() { format!("./{p}") } else { p.to_string() };
@@ -359,10 +384,16 @@ impl Files {
         let k = self.pkgs.as_ref()?;
         let (first, rest) = p.split_once('/').map_or((p, None), |x| (x.0, Some(x.1)));
         let id = match owner {
-            None => k.root.get(first)?,
-            Some(o) => k.pkgs.get(o)?.2.get(first)?,
+            None => k.root.get(first),
+            Some(o) => k.pkgs.get(o)?.2.get(first),
         };
-        Some(format!("@{id}/{}", rest.unwrap_or(&k.pkgs.get(id)?.1)))
+        match id.map(|id| (id, k.pkgs.get(id))) {
+            Some((id, Some(pk))) => Some(format!("@{id}/{}", rest.unwrap_or(&pk.1))),
+            // a package that cannot be used (see `missing`) is no standard module of the same name either
+            Some((_, None)) => Some(format!("@?/{p}")),
+            None if owner.is_none() && k.missing.contains_key(first) => Some(format!("@?/{p}")),
+            None => None,
+        }
     }
     fn text(&self, path: &str) -> std::io::Result<String> {
         if let Some(m) = self.standard(path) {
@@ -396,7 +427,7 @@ impl Files {
                 *f = Fix { s: f.s + base, e: f.e + base, text: std::mem::take(&mut f.text) };
             }
         }
-        let uses = h.uses.into_iter().map(|(name, path)| Use { name: name.unwrap_or_else(|| last(&path).to_string()), path, file: None }).collect();
+        let uses = h.uses.into_iter().map(|(name, path, _)| Use { name: name.unwrap_or_else(|| last(&path).to_string()), path, file: None }).collect();
         self.src.push_str(&text);
         let (head, room) = ((h.end.0 + base, h.end.1 + line), (h.room.0 + base, h.room.1));
         let std = shown.starts_with("<std>/");
@@ -408,8 +439,9 @@ impl Files {
     fn follow(&mut self, mut from: usize) {
         while from < self.all.len() {
             let mut new = vec![];
-            for u in self.all[from..].iter().flat_map(|f| &f.uses) {
-                if !self.by_path.contains_key(&u.path) && !new.contains(&u.path) {
+            // one that is not for this file stays unread: it gives nothing here, like a missing file
+            for (f, u) in self.all[from..].iter().flat_map(|f| f.uses.iter().map(move |u| (f, u))) {
+                if (f.std || self.visible(&f.path, &u.path)) && !self.by_path.contains_key(&u.path) && !new.contains(&u.path) {
                     new.push(u.path.clone());
                 }
             }
@@ -418,7 +450,7 @@ impl Files {
             let this = &*self;
             let read = parallel(new, many, |p| {
                 let t = this.text(&p);
-                let h = t.as_ref().map(|t| this.head(t, this.standard(&p).is_some(), owner(&p))).ok();
+                let h = t.as_ref().map(|t| this.head(t, this.standard(&p).is_some(), &p)).ok();
                 (p, t, h)
             });
             for (p, t, h) in read {
@@ -429,16 +461,19 @@ impl Files {
                 }
             }
         }
-        for f in &mut self.all {
-            for u in &mut f.uses {
-                u.file = self.by_path.get(&u.path).copied();
+        for i in 0..self.all.len() {
+            for k in 0..self.all[i].uses.len() {
+                let f = &self.all[i];
+                let path = &f.uses[k].path;
+                let file = self.by_path.get(path).copied().filter(|_| f.std || self.visible(&f.path, path));
+                self.all[i].uses[k].file = file;
             }
         }
     }
 
-    /// Read the `use` lines at the top of `text`.
-    fn head(&self, text: &str, std: bool, owner: Option<&str>) -> Head {
-        let mut h = Head { uses: vec![], errs: vec![], warns: vec![], std, owner: owner.map(String::from), end: (0, 1), room: (0, false), allow: vec![] };
+    /// Read the `use` lines at the top of `text`, the file with this path.
+    fn head(&self, text: &str, std: bool, path: &str) -> Head {
+        let mut h = Head { uses: vec![], errs: vec![], warns: vec![], std, path: path.to_string(), end: (0, 1), room: (0, false), allow: vec![] };
         let (mut at, mut no) = (0, 0);
         if text.starts_with("#!") {
             // `#!/usr/bin/env fledge` on the first line: the lexer starts below it
@@ -486,7 +521,7 @@ impl Files {
                     let d = Diag::new("FDG0003", sp, format!("`{line}` belongs here, at the top of the file"));
                     let (at, after) = h.room;
                     h.errs.push(d.fix(at, at, if after { format!("\n{line}") } else { format!("{line}\n") }));
-                    h.uses.push((n.map(String::from), p.to_string()));
+                    h.uses.push((n.map(String::from), p.to_string(), sp));
                 }
             }
             at += len;
@@ -495,7 +530,10 @@ impl Files {
             h.end = (text.len(), no.max(1));
         }
         for u in &mut h.uses {
-            let k = self.key(&u.1, std, owner);
+            let k = self.key(&u.1, std, owner(path));
+            if !std && !self.visible(path, &k) {
+                h.errs.push(self.hidden(&k, u.2));
+            }
             if k.starts_with('@') && u.0.is_none() {
                 u.0 = Some(last(&u.1).to_string());
             }
@@ -526,14 +564,16 @@ impl Files {
                 h.errs.push(Diag::new("FDG0004", sp, format!("another file above is already called `{name}`; rename this one: use {p} as NAME")));
                 return;
             }
-            let k = self.key(p, h.std, h.owner.as_deref());
-            if !k.starts_with("./") && !self.exists(&k) {
-                h.errs.push(self.no_file(p, sp));
+            let k = self.key(p, h.std, owner(&h.path));
+            if !h.std && !self.visible(&h.path, &k) {
+                // `head` says so; not whether there is such a file, nor what stands beside it
+            } else if !k.starts_with("./") && !self.exists(&k) {
+                h.errs.push(self.no_file(p, &k, sp));
             } else if k.starts_with("./") {
                 let m = format!("{p}.fdg of this program hides the standard module {p}; `use {p}` loads your file. For the standard one, rename your file and its `use` lines");
                 h.warns.push(Diag::new("FDG2001", sp, m));
             }
-            return h.uses.push((n.map(String::from), p.to_string()));
+            return h.uses.push((n.map(String::from), p.to_string(), sp));
         }
         let meanings = foreign(line).unwrap_or_default();
         for (files, names) in &meanings {
@@ -547,7 +587,7 @@ impl Files {
             let text: Vec<String> = files.iter().map(|(p, n)| format!("use {p}{}", n.as_ref().map_or(String::new(), |n| format!(" as {n}")))).collect();
             let m = format!("write `{}`; then write `{}.` before each name of that file", text.join("` and `"), files[0].1.as_deref().unwrap_or(last(&files[0].0)));
             h.errs.push(Diag::new("FDG0003", sp, m).fix(sp.s, sp.e, text.join("\n")));
-            return h.uses.extend(files.iter().map(|(p, n)| (n.clone(), p.clone())));
+            return h.uses.extend(files.iter().map(|(p, n)| (n.clone(), p.clone(), sp)));
         }
         if line.starts_with("#include <") || line.starts_with("use std::") {
             let m = if line.starts_with('#') { "built-in functions need no `use`; C functions need no header, declare them with `extern fn` (fledge spec c)" } else { "built-in functions need no `use`; standard modules are `use NAME`" };
@@ -558,7 +598,25 @@ impl Files {
             None => Diag::new("FDG0002", sp, "write `use shapes` to get the items of shapes.fdg as shapes.NAME; folders: `use net/http`; another name: `use shapes as s`"),
         });
     }
-    fn no_file(&self, p: &str, sp: Span) -> Diag {
+    /// `visible` for a file that is not a standard module; what is internal there is for the standard modules only.
+    pub fn visible(&self, from: &str, k: &str) -> bool {
+        inner(k).is_none() || self.standard(k).is_none() && visible(from, k)
+    }
+    /// The error for `use` of a file that is not for the one with the line.
+    fn hidden(&self, k: &str, sp: Span) -> Diag {
+        let whose = match (inner(k).unwrap_or_default(), owner(k)) {
+            (d, _) if self.standard(k).is_some() => format!("the standard module `{d}`"),
+            (d, Some(id)) if d.len() == id.len() + 1 => format!("the package `{id}`"),
+            (d, Some(id)) => format!("`{}` in the package `{id}`", &d[id.len() + 2..]),
+            (d, None) => format!("`{d}`"),
+        };
+        let m = format!("code in an `internal` folder is private: only files of {whose} can use this one; use what {whose} offers, or move the code out of `internal`");
+        Diag::new("FDG0029", sp, m)
+    }
+    fn no_file(&self, p: &str, k: &str, sp: Span) -> Diag {
+        if let Some(id) = owner(k).filter(|id| *id != "?") {
+            return Diag::new("FDG0005", sp, format!("the package `{id}` has no file {}.fdg", &k[id.len() + 2..]));
+        }
         let first = p.split('/').next().unwrap_or(p);
         if let Some(why) = self.pkgs.as_ref().and_then(|k| k.missing.get(first)) {
             return Diag::new("FDG0005", sp, format!("package `{first}` cannot be used yet: {why}"));
@@ -736,7 +794,10 @@ impl Files {
             if let Some(c) = name.strip_suffix(".c").filter(|_| !f.std) {
                 let dir = Path::new(&f.shown).parent().unwrap_or(Path::new(""));
                 let full = dir.join(format!("{c}.c"));
+                // the C files of a package are in the package: others are not part of its hash
+                let home = owner(&f.path).and_then(|id| self.pkgs.as_ref()?.pkgs.get(id)).and_then(|k| std::fs::canonicalize(&k.0).ok());
                 match std::fs::canonicalize(&full) {
+                    Ok(full) if home.as_ref().is_some_and(|h| !full.starts_with(h)) => errs.push(Diag::new("FDG0009", *sp, format!("`{name}` is outside the package; a package links only its own C files"))),
                     Ok(full) if full.is_file() => {
                         let full = full.to_string_lossy().into_owned();
                         // Windows: \\?\C:\... is a path that C compilers do not take
@@ -811,7 +872,7 @@ impl Files {
             self.src.truncate(f.base.saturating_sub(1));
             self.all.truncate(d);
         }
-        let head = self.head(&text, true, None);
+        let head = self.head(&text, true, crate::derive::PATH);
         self.derived = Some(self.all.len());
         self.add(crate::derive::PATH.into(), "<std>/json and reflect, made for this program".into(), text, head);
         let f = self.all.last_mut().unwrap();
@@ -883,14 +944,18 @@ impl Files {
         let word = |s: &str| s.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(s.len());
         let t = &self.src[d.span.s..f.end];
         let m = &t[..word(t)];
-        let Some(n) = t[m.len()..].strip_prefix('.') else { return Some(d) };
-        let n = &n[..word(n)];
+        if !t[m.len()..].starts_with('.') {
+            return Some(d);
+        }
         let Some(u) = f.uses.iter().find(|u| u.name == m) else { return Some(d) };
         let file = &self.all[u.file?]; // a missing file has its own error
-        if n.starts_with('_') && defines_kind(&self.src[file.base..file.end], n, &["fn", "struct", "enum", "const"]) {
-            d.msg = format!("`{n}` is private to {}, because its name begins with `_`", file.shown);
-            d.fix = None;
-        } else if d.msg.starts_with("unknown") && d.msg.ends_with('`') {
+        let n = &t[(m.len() + 1).min(t.len())..];
+        let n = &n[..word(n)];
+        if file.std && !f.std && defines_kind(&self.src[file.base..file.end], n, &["fn"]) {
+            // src/caps.rs, own_function
+            d = Diag::new("FDG0029", d.span, format!("`{m}.{n}` is only for the code of the standard module `{0}`; `fledge spec {0}` shows its functions", file.path));
+        }
+        if d.msg.starts_with("unknown") && d.msg.ends_with('`') {
             d.msg += &format!("; `fledge outline {}` shows what there is", file.shown);
         }
         Some(d)
@@ -908,7 +973,7 @@ impl Files {
                 if f.uses.iter().any(|u| u.name == m || last(&u.path) == m) || !seen.insert(m.to_string()) || !is_name(m) || !unbound(&t, m) {
                     continue;
                 }
-                let mut paths: Vec<&str> = self.all.iter().map(|f| f.path.as_str()).filter(|p| last(p) == m).collect();
+                let mut paths: Vec<&str> = self.all.iter().map(|f| f.path.as_str()).filter(|p| last(p) == m && (f.std || self.visible(&f.path, p))).collect();
                 let km = self.key(m, f.std, owner(&f.path));
                 if paths.is_empty() && self.exists(m) {
                     paths.push(&km);
@@ -930,10 +995,10 @@ impl Files {
         }
         if any {
             // the files before `from` have new uses too
-            let missing: Vec<String> = self.all.iter().flat_map(|f| &f.uses).map(|u| u.path.clone()).filter(|p| !self.by_path.contains_key(p)).collect();
+            let missing: Vec<String> = self.all.iter().flat_map(|f| f.uses.iter().map(move |u| (f, &u.path))).filter(|(f, p)| !self.by_path.contains_key(*p) && (f.std || self.visible(&f.path, p))).map(|x| x.1.clone()).collect();
             for p in missing {
                 if let (false, Ok(t)) = (self.by_path.contains_key(&p), self.text(&p)) {
-                    let h = self.head(&t, self.standard(&p).is_some(), owner(&p));
+                    let h = self.head(&t, self.standard(&p).is_some(), &p);
                     self.by_path.insert(p.clone(), self.all.len());
                     let shown = self.shown(&p);
                     self.add(p, shown, t, h);

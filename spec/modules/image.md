@@ -25,6 +25,7 @@ Colours as one number are `0xRRGGBBAA` longs.
 | `paste(img, src, x, y)` | draws src onto img, blending by the alpha of src |
 | `get(img, x, y)`, `set(img, x, y, rgba)` | one pixel |
 
+`width` and `height` must fit `pixels`: after a change of one of them, others of these functions stop with FDG1008.
 Errors are texts such as `photo.png: Unable to open file`.
 
 ```

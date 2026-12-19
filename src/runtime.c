@@ -10,6 +10,7 @@
 #if defined(_WIN32) && !defined(__USE_MINGW_ANSI_STDIO)
 #define __USE_MINGW_ANSI_STDIO 1 // printf as C99 says, not as msvcrt does
 #endif
+#include <stddef.h>
 #include <setjmp.h>
 #ifndef __wasi__
 #include <signal.h>
@@ -70,15 +71,27 @@ static inline int getrlimit(int r, struct rlimit *l) { (void)r; (void)l; return 
 #ifdef __APPLE__
 #include <sys/sysctl.h>
 #endif
-// The guards of parallel code are left by siglongjmp from the handler of a stack overflow, which runs on the
-// alternate signal stack. On macOS only a jump that restores the signal mask (savemask 1, through longjmp) also tells
-// the kernel that the thread left that stack; otherwise the next overflow of the thread finds it "in use", cannot run
-// the handler and the kernel kills the program with SIGILL (endless recursion in `parallel { }`).
 #ifdef __APPLE__
-#define TN_ALT_MASK 1
-#else
-#define TN_ALT_MASK 0
+// without the signal mask: setjmp and longjmp of macOS save and set it with calls of the system, and for all threads
+#undef setjmp
+#undef longjmp
+#define setjmp _setjmp
+#define longjmp _longjmp
 #endif
+// x < y of floats, where y or x may be a constant zero. Clang for arm64 makes fminnm and fmaxnm of selects like
+// `x < 0.0 ? x : 0.0` (seen in Apple clang 17 and LLVM 22; not of <= and >=), and those give -0.0 for the x -0.0 where
+// the select gives 0.0. The comparison with the smallest number next to 0 is the same one, and stays a select.
+#if defined(__aarch64__) && defined(__clang__)
+#define TN_ZERO(x) (__builtin_constant_p(x) && (x) == 0)
+#else
+#define TN_ZERO(x) 0
+#endif
+static inline __attribute__((always_inline, unused)) int tn_lt_f64(double x, double y) { return TN_ZERO(y) ? x <= -0x1p-1074 : TN_ZERO(x) ? y >= 0x1p-1074 : x < y; }
+static inline __attribute__((always_inline, unused)) double tn_min_f64(double x, double y) { return tn_lt_f64(y, x) ? y : x; }
+static inline __attribute__((always_inline, unused)) double tn_max_f64(double x, double y) { return tn_lt_f64(x, y) ? y : x; }
+static inline __attribute__((always_inline, unused)) int tn_lt_f32(float x, float y) { return TN_ZERO(y) ? x <= -0x1p-149f : TN_ZERO(x) ? y >= 0x1p-149f : x < y; }
+static inline __attribute__((always_inline, unused)) float tn_min_f32(float x, float y) { return tn_lt_f32(y, x) ? y : x; }
+static inline __attribute__((always_inline, unused)) float tn_max_f32(float x, float y) { return tn_lt_f32(x, y) ? y : x; }
 #ifdef _WIN32
 // setjmp that does not unwind: longjmp then works across JIT code, which has no unwind tables, and from the
 // exception handler.
@@ -387,7 +400,7 @@ TN_VAR __thread char tn_err[4096]; // per thread: module threads (http.serve, jo
 TN_VAR __thread jmp_buf *tn_part;
 #define TN_IN_PART() do { if (tn_part) longjmp(*tn_part, 1); } while (0)
 // Set while a thread of a module runs a Fledge function, see tn_guarded: a runtime error ends only that call.
-TN_VAR __thread sigjmp_buf *tn_guard; // without the signal mask: restoring it on macOS blocked signals for all threads
+TN_VAR __thread sigjmp_buf *tn_guard; // without the signal mask: macOS restores it for all threads
 TN_VAR FILE *tn_out;
 static FILE *tn_o(void) { return tn_out ? tn_out : stdout; }
 
@@ -612,6 +625,60 @@ static void tn_segv(int s) {
     _exit(101);
 }
 #endif
+#ifdef __APPLE__
+// macOS notes that a thread is on its alternate signal stack until the handler returns. After a jump out of the
+// handler the next overflow of the thread finds that stack in use, so it gets no handler, and the kernel kills the
+// program with SIGILL (seen in `parallel { }` and http handlers that recurse without end). So the handlers here always
+// return: to f(a, b), called with the stack that ends at sp.
+// The registers in the context u of a handler. The kernel aligns u to 8 bytes, its type asks for 16: no plain access.
+typedef __typeof__(((ucontext_t *)0)->uc_mcontext->__ss) tn_regs;
+static tn_regs *tn_regs_of(void *u) {
+    char *m;
+    memcpy(&m, (char *)u + offsetof(ucontext_t, uc_mcontext), sizeof m);
+    return (tn_regs *)(m + offsetof(__typeof__(*((ucontext_t *)0)->uc_mcontext), __ss));
+}
+static uintptr_t tn_sp_of(void *u) {
+#if defined(__aarch64__)
+    return __darwin_arm_thread_state64_get_sp(*tn_regs_of(u));
+#else
+    return tn_regs_of(u)->__rsp;
+#endif
+}
+static void tn_return_to(void *u, void (*f)(void), int64_t a, int64_t b, uintptr_t sp) {
+    tn_regs *r = tn_regs_of(u);
+    sp &= ~(uintptr_t)15;
+#if defined(__aarch64__)
+    r->__x[0] = (uint64_t)a; r->__x[1] = (uint64_t)b;
+    __darwin_arm_thread_state64_set_sp(*r, sp);
+    __darwin_arm_thread_state64_set_lr_fptr(*r, f); // f does not return
+    __darwin_arm_thread_state64_set_pc_fptr(*r, f);
+#else
+    r->__rdi = (uint64_t)a; r->__rsi = (uint64_t)b;
+    r->__rsp = sp - 8; // as after a call; what is there is not used
+    r->__rip = (uint64_t)f;
+#endif
+}
+static void tn_segv_return(int s, siginfo_t *i, void *u) {
+    if (tn_frozen(i->si_addr)) { // a write into a frozen value; below sp as in tn_trap_in
+        tn_return_to(u, (void (*)(void))tn_frozen_fault, 0, 0, tn_sp_of(u) - 128);
+        return;
+    }
+    jmp_buf *to = tn_part ? tn_part : tn_guard ? (jmp_buf *)tn_guard : tn_catching ? (jmp_buf *)&tn_jmp : 0;
+    if (!to) tn_segv(s);
+    if (!tn_part) memcpy(tn_err, TN_R009, sizeof TN_R009);
+    // _longjmp needs no stack; the one of the thread is full
+    uintptr_t sp = (uintptr_t)to;
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+    // there it is a function of ASan, which does need some: the end of the stack, whose frames are dead
+    uintptr_t low = tn_sp_of(u) + 65536;
+    if (low + 65536 < sp) sp = low;
+#endif
+#endif
+    tn_return_to(u, (void (*)(void))_longjmp, (int64_t)to, 1, sp);
+}
+static void tn_trap_panic(int64_t code, int64_t line) { tn_panic(code, line, 0, 0); }
+#endif
 static void tn_bytes_init(void);
 // Generated machine code stops with an illegal instruction when an int overflows and for other errors whose
 // message needs no values. The compiler gives a table of these places, see trap_table in clif.rs.
@@ -630,8 +697,8 @@ TN int64_t tn_add_traps(const char *t) {
     __atomic_store_n(&tn_n_more_traps, n + 1, __ATOMIC_RELEASE);
     return 1;
 }
-// Panics if pc is one of the places in table `tab`; returns if not.
-static void tn_trap_in(const char *tab, char *pc) {
+// Panics if pc is one of the places in table `tab` (on macOS once the handler returned, then it gives 1); gives 0 if not.
+static int tn_trap_in(const char *tab, char *pc, void *u) {
     int64_t n = 0;
     if (tab) memcpy(&n, tab, 8);
     const tn_fn *f = (const tn_fn *)(tab + 8);
@@ -639,18 +706,28 @@ static void tn_trap_in(const char *tab, char *pc) {
     for (; n--; f++)
         for (uint32_t k = 0; pc >= f->start && k < f->n; k++) {
             const uint32_t *x = t + 2 * (f->first + k);
-            if (pc == f->start + x[0]) tn_panic(x[1] >> 24, x[1] & 0xFFFFFF, 0, 0);
+            if (pc != f->start + x[0]) continue;
+#ifdef __APPLE__
+            // 128 bytes below sp may hold locals; no one needs them any more, but traces read the frames above
+            tn_return_to(u, (void (*)(void))tn_trap_panic, x[1] >> 24, x[1] & 0xFFFFFF, tn_sp_of(u) - 128);
+            return 1;
+#else
+            (void)u;
+            tn_panic(x[1] >> 24, x[1] & 0xFFFFFF, 0, 0);
+#endif
         }
+    return 0;
 }
-static void tn_trap_at(char *pc) {
-    tn_trap_in(tn_traps, pc);
-    for (int i = __atomic_load_n(&tn_n_more_traps, __ATOMIC_ACQUIRE); i--;) tn_trap_in(tn_more_traps[i], pc);
+static int tn_trap_at(char *pc, void *u) {
+    if (tn_trap_in(tn_traps, pc, u)) return 1;
+    for (int i = __atomic_load_n(&tn_n_more_traps, __ATOMIC_ACQUIRE); i--;) if (tn_trap_in(tn_more_traps[i], pc, u)) return 1;
+    return 0;
 }
 #ifdef _WIN32
 // The first handler of every exception: illegal instructions of the trap table, and stack overflows.
 static LONG CALLBACK tn_exception(EXCEPTION_POINTERS *e) {
     DWORD c = e->ExceptionRecord->ExceptionCode;
-    if (c == EXCEPTION_ILLEGAL_INSTRUCTION) tn_trap_at((char *)e->ContextRecord->Rip);
+    if (c == EXCEPTION_ILLEGAL_INSTRUCTION) tn_trap_at((char *)e->ContextRecord->Rip, 0);
     else if (c == EXCEPTION_ACCESS_VIOLATION && e->ExceptionRecord->NumberParameters >= 2 && tn_frozen((void *)e->ExceptionRecord->ExceptionInformation[1])) tn_frozen_fault();
     else if (c == EXCEPTION_STACK_OVERFLOW || c == EXCEPTION_ACCESS_VIOLATION) tn_segv(0);
     return EXCEPTION_CONTINUE_SEARCH;
@@ -676,9 +753,9 @@ TN void tn_init(void) {
 #else
 static void tn_ill(int s, siginfo_t *i, void *u) {
 #if defined(__APPLE__) && defined(__aarch64__)
-    char *pc = (char *)((ucontext_t *)u)->uc_mcontext->__ss.__pc;
+    char *pc = (char *)tn_regs_of(u)->__pc;
 #elif defined(__APPLE__) && defined(__x86_64__)
-    char *pc = (char *)((ucontext_t *)u)->uc_mcontext->__ss.__rip;
+    char *pc = (char *)tn_regs_of(u)->__rip;
 #elif defined(__x86_64__)
     char *pc = (char *)((ucontext_t *)u)->uc_mcontext.gregs[REG_RIP];
 #elif defined(__aarch64__)
@@ -686,16 +763,18 @@ static void tn_ill(int s, siginfo_t *i, void *u) {
 #else
     char *pc = i->si_addr;
 #endif
-    tn_trap_at(pc);
     (void)i;
+    if (tn_trap_at(pc, u)) return;
     signal(s, SIG_DFL); // not ours: happens again and kills the program
 }
+#ifndef __APPLE__ // there tn_segv_return
 // a write into a frozen value, else a stack overflow
 static void tn_segv_info(int s, siginfo_t *i, void *u) {
     (void)u;
     if (tn_frozen(i->si_addr)) tn_frozen_fault();
     tn_segv(s);
 }
+#endif
 TN void tn_init(void) {
     tn_bytes_init();
     setvbuf(stdout, tn_buf, isatty(1) ? _IOLBF : _IOFBF, sizeof tn_buf);
@@ -704,7 +783,12 @@ TN void tn_init(void) {
     ss.ss_sp = alt; ss.ss_size = sizeof alt;
     sigaltstack(&ss, 0);
     struct sigaction sa; memset(&sa, 0, sizeof sa);
-    sa.sa_sigaction = tn_segv_info; sa.sa_flags = SA_ONSTACK | SA_NODEFER | SA_SIGINFO; // NODEFER: a test may overflow after another did
+    sa.sa_flags = SA_ONSTACK | SA_NODEFER | SA_SIGINFO; // NODEFER: a test may overflow after another did
+#ifdef __APPLE__
+    sa.sa_sigaction = tn_segv_return;
+#else
+    sa.sa_sigaction = tn_segv_info;
+#endif
     sigaction(SIGSEGV, &sa, 0);
     sigaction(SIGBUS, &sa, 0);
     sa.sa_sigaction = tn_ill;
@@ -921,9 +1005,10 @@ TN_COLD static void *tn_alloc_slow(int64_t n) {
         else tn_lim_used += left;
     }
     if (n > 1 << 16) {
+        tn_bigrec *record = tn_own_big(0, -n);
         void *p = (size_t)n < TN_BIG ? malloc((size_t)n) : tn_big((size_t)n);
         if (!p) tn_panic(10, 0, 0, 0);
-        tn_own_big(p, -n);
+        record->owner = p;
         return p;
     }
     tn_chunk *c = tn_loaning ? 0 : tn_spare; // the spare chunks of this thread may be large ones
@@ -1297,16 +1382,19 @@ TN char *tn_cstr(tn_str *s) {
     if (s->len >= TN_CSTR_BIG && tn_cstr_next < TN_CSTR_SLOTS) {
         unsigned k = tn_cstr_next++;
         if (tn_cstr_ring[k].cap < (size_t)s->len + 1) {
+            size_t cap = (size_t)s->len + 1;
+            char *next = malloc(cap);
+            if (!next) tn_panic(10, 0, 0, 0);
             free(tn_cstr_ring[k].p);
-            tn_cstr_ring[k].cap = (size_t)s->len + 1;
-            tn_cstr_ring[k].p = malloc(tn_cstr_ring[k].cap);
-            if (!tn_cstr_ring[k].p) tn_panic(10, 0, 0, 0);
+            tn_cstr_ring[k].p = next;
+            tn_cstr_ring[k].cap = cap;
         }
         p = tn_cstr_ring[k].p;
     } else {
         p = tn_alloc((int64_t)s->len + 1);
     }
-    memcpy(p, s->d, (size_t)s->len);
+    if (s->len == 1) p[0] = s->d[0];
+    else if (s->len != 0) memcpy(p, s->d, (size_t)s->len);
     p[s->len] = 0;
     return p;
 }
@@ -1338,7 +1426,11 @@ TN char *tn_cstr_at(tn_str *s, char *b, int64_t k) {
     if (TN_LIKELY(s->len < 64)) { tn_cp(b, s->d, s->len); b[s->len] = 0; return b; }
     return tn_cstr_big(s, k);
 }
-TN tn_str *tn_from_cstr(const char *p) { return tn_mk(p ? p : "", p ? (int64_t)strlen(p) : 0); }
+TN tn_str *tn_from_cstr(const char *p) {
+    if (!p || !p[0]) return (tn_str *)&tn_bytes[256];
+    if (!p[1]) return (tn_str *)&tn_bytes[(uint8_t)p[0]];
+    return tn_mk(p, (int64_t)strlen(p));
+}
 // str(b) of a [u8]: a text of those bytes
 TN tn_str *tn_str_bytes(tn_arr *a) { return tn_mk(a->p ? (const char *)a->p : "", a->len); }
 
@@ -1536,8 +1628,10 @@ TN tn_arr *tn_arr_new(int64_t n, int64_t size, int64_t line) {
     int64_t b = n * size, in = b <= TN_SMALL ? b : 0; // a small array is one block
     tn_arr *a = tn_alloc((int64_t)sizeof(tn_arr) + in);
     a->len = a->cap = (int32_t)n;
-    a->p = in ? a + 1 : n ? tn_data((size_t)b, line) : 0;
-    if (b > TN_SMALL) tn_own_big(a, size);
+    a->p = in ? a + 1 : 0;
+    if (b <= TN_SMALL) return a;
+    tn_own_big(a, size); // first: when there is no memory for the items, nothing is lost
+    a->p = tn_data((size_t)b, line);
     return a;
 }
 TN tn_arr *tn_arr_new_in(tn_side *s, int64_t n, int64_t size, int64_t line) {
@@ -1569,9 +1663,10 @@ TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t li
     tn_arr *a = tn_alloc(sizeof(tn_arr)); a->len = a->cap = (int32_t)n;
     size_t all = (size_t)(n * size);
     tn_lim_take((int64_t)all);
+    a->p = 0;
+    tn_own_big(a, size);
     a->p = all < TN_BIG ? calloc(1, all) : tn_big(all); // the same source as in tn_data
     if (!a->p) tn_panic(10, line, 0, 0);
-    tn_own_big(a, size);
     return a;
 }
 // whether c + i is an index for all i from a to b-1
@@ -1605,6 +1700,8 @@ TN_VAR __thread int tn_lib_nforeign;
 static inline __attribute__((always_inline)) void tn_grow_rs(tn_arr *a, int64_t size, tn_side *rs) {
     int32_t old = a->cap, cap = old > INT32_MAX / 2 ? INT32_MAX : old ? old * 2 : 4;
     if (old == INT32_MAX) tn_panic(10, 0, 0, 0);
+    // cap and size are less than 2^31: the product fits in 64 bits, not always in the 32 bits of wasm32
+    if (sizeof(size_t) < 8 && (uint64_t)cap * (uint64_t)size > SIZE_MAX) tn_panic(10, 0, 0, 0);
     if (old && TN_FOREIGN(a->p)) { // items in C memory (spec/export.md, or of the host of embed.rs): copy them
         void *q = tn_data_rs((size_t)cap * (size_t)size, 0, rs);
         memcpy(q, a->p, (size_t)old * (size_t)size);
@@ -1612,9 +1709,11 @@ static inline __attribute__((always_inline)) void tn_grow_rs(tn_arr *a, int64_t 
         if ((int64_t)cap * size > TN_SMALL) tn_own_big_rs(a, size, rs);
         return;
     }
+    tn_bigrec *record = 0;
+    if ((int64_t)old * size <= TN_SMALL && (int64_t)cap * size > TN_SMALL) record = tn_own_big_rs(0, size, rs);
     a->p = old ? tn_resize_rs(a->p, (size_t)old * (size_t)size, (size_t)cap * (size_t)size, rs) : tn_data_rs((size_t)cap * (size_t)size, 0, rs);
     a->cap = cap;
-    if ((int64_t)old * size <= TN_SMALL && (int64_t)cap * size > TN_SMALL) tn_own_big_rs(a, size, rs);
+    if (record) record->owner = a;
 }
 __attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) { tn_grow_rs(a, size, 0); }
 
@@ -2506,8 +2605,8 @@ __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t siz
     if (!cost || mode & TN_PAR_FIRST) { // the first items, on this thread
         int64_t step = cost ? 200000 / cost + 1 : 1, start = tn_now(), t;
         jmp_buf j;
+            if (setjmp(j)) { tn_part = 0; return 0; }
         tn_part = &j;
-        if (setjmp(j)) { tn_part = 0; return 0; }
         do {
             int64_t to = n - at < step ? n : at + step;
             f(ctx, at, to, &acc, 0);
@@ -2963,12 +3062,13 @@ typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; } tn_arena;
 static void tn_arena_free(tn_arena *a);
 #define TN_LOAN INT64_MIN // size of the record of a whole arena, see tn_conc
 static void tn_drop(tn_bigrec *r) {
+    if (!r->owner) return; // reserved record, allocation did not complete
     if (r->size == TN_LOAN) { tn_arena_free(r->owner); free(r->owner); return; }
     if (!r->size) { tn_map_free(r->owner); return; }
     if (r->size < 0) { tn_tmp_free(r->owner, (size_t)-r->size); return; }
     tn_arr *a = r->owner;
     size_t n = (size_t)a->cap * (size_t)r->size;
-    if (n > TN_SMALL) tn_tmp_free(a->p, n);
+    if (a->p && n > TN_SMALL) tn_tmp_free(a->p, n);
 }
 // s in these functions: 1 when keys are strings, 2 when they are u64
 TN tn_map *tn_map_new(int64_t n) {
@@ -3512,8 +3612,8 @@ TN void tn_thread_init(void) {
 // thread. The memory the call makes stays until the caller gives it back with tn_release.
 TN const char *tn_guarded(void (*f)(void *), void *arg) {
     sigjmp_buf j, *volatile before = tn_guard;
-    tn_guard = &j;
     if (sigsetjmp(j, 0)) { tn_guard = before; return tn_err; }
+    tn_guard = &j;
     f(arg);
     tn_guard = before;
     return 0;
@@ -4116,14 +4216,16 @@ static void tn_unlock_to(int n) {
 static char *tn_run_guarded(void *cl, int n, int64_t a, int64_t b, int64_t c) {
     sigjmp_buf j, *volatile before = tn_guard;
     volatile int held = tn_held_n;
-    tn_guard = &j;
-    if (sigsetjmp(j, TN_ALT_MASK)) {
+    // tn_guard is set only once j is filled in: the stack may end inside sigsetjmp, and the handler of the overflow
+    // then has to use the guard before this one, not a jump buffer with what an earlier call left there
+    if (sigsetjmp(j, 0)) {
         tn_guard = before;
         tn_unlock_to(held);
         char *e = strdup(tn_err);
         if (!e) tn_panic(10, 0, 0, 0);
         return e;
     }
+    tn_guard = &j;
     tn_call_cl(cl, n, a, b, c);
     tn_guard = before;
     return 0;
@@ -4429,8 +4531,7 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
         memset(&g, 0, sizeof g);
         g.lines = 1; g.keeps = keeps; g.each = each; g.parts = n; g.nest = tn_nest;
         sigjmp_buf j, *volatile before = tn_guard;
-        tn_guard = &j;
-        if (sigsetjmp(j, TN_ALT_MASK) == 0) tn_group_run(&g);
+        if (sigsetjmp(j, 0) == 0) { tn_guard = &j; tn_group_run(&g); }
         else { err = strdup(tn_err); bad = *(volatile int64_t *)&g.stop; } // g changed after sigsetjmp
         tn_guard = before;
     }
@@ -5258,13 +5359,15 @@ static void tn_graph_order(tn_graph *g) {
 }
 static void tn_ready_push(tn_graph *g, int k) {
     tn_g_lock(g);
-    g->ready[g->rtail++] = k;
+    g->ready[g->rtail] = k;
+    __atomic_store_n(&g->rtail, g->rtail + 1, __ATOMIC_RELEASE); // tn_ready_pop looks at both ends without the lock first
     tn_g_unlock(g);
 }
 static int tn_ready_pop(tn_graph *g) {
     if (__atomic_load_n(&g->rtail, __ATOMIC_ACQUIRE) == __atomic_load_n(&g->rhead, __ATOMIC_ACQUIRE)) return -1;
     tn_g_lock(g);
-    int k = g->rhead < g->rtail ? g->ready[g->rhead++] : -1;
+    int k = -1;
+    if (g->rhead < g->rtail) { k = g->ready[g->rhead]; __atomic_store_n(&g->rhead, g->rhead + 1, __ATOMIC_RELEASE); }
     tn_g_unlock(g);
     return k;
 }
@@ -5806,7 +5909,7 @@ static int tn_foreign(const void *p) {
 // handler turns them into runtime errors as tn_init's does, and leaves other ones to the handler of the host.
 #ifdef _WIN32
 static LONG CALLBACK tn_embed_exception(EXCEPTION_POINTERS *e) {
-    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_ILLEGAL_INSTRUCTION && tn_catching) tn_trap_at((char *)e->ContextRecord->Rip);
+    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_ILLEGAL_INSTRUCTION && tn_catching) tn_trap_at((char *)e->ContextRecord->Rip, 0);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 TN void tn_embed_traps(void) {
@@ -5817,9 +5920,9 @@ TN void tn_embed_traps(void) {
 static struct sigaction tn_host_ill;
 static void tn_embed_ill(int s, siginfo_t *i, void *u) {
 #if defined(__APPLE__) && defined(__aarch64__)
-    char *pc = (char *)((ucontext_t *)u)->uc_mcontext->__ss.__pc;
+    char *pc = (char *)tn_regs_of(u)->__pc;
 #elif defined(__APPLE__) && defined(__x86_64__)
-    char *pc = (char *)((ucontext_t *)u)->uc_mcontext->__ss.__rip;
+    char *pc = (char *)tn_regs_of(u)->__rip;
 #elif defined(__x86_64__)
     char *pc = (char *)((ucontext_t *)u)->uc_mcontext.gregs[REG_RIP];
 #elif defined(__aarch64__)
@@ -5827,7 +5930,7 @@ static void tn_embed_ill(int s, siginfo_t *i, void *u) {
 #else
     char *pc = i->si_addr;
 #endif
-    if (tn_catching) tn_trap_at(pc);
+    if (tn_catching && tn_trap_at(pc, u)) return;
     // not ours: as the host would have it
     if (tn_host_ill.sa_flags & SA_SIGINFO) { if (tn_host_ill.sa_sigaction) { tn_host_ill.sa_sigaction(s, i, u); return; } }
     else if (tn_host_ill.sa_handler != SIG_DFL && tn_host_ill.sa_handler != SIG_IGN) { tn_host_ill.sa_handler(s); return; }

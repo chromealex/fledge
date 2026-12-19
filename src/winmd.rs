@@ -1,5 +1,5 @@
 //! A reader of Windows metadata (.winmd, ECMA-335): the tables and signatures that `fledge bind` needs to write
-//! bindings for Win32 and COM, from the files of Microsoft's win32metadata release (Windows.Win32.winmd).
+//! bindings for Win32 and COM, from Microsoft's Windows.Win32.winmd (tools/winmd.sh).
 //! Only what Win32 metadata uses is decoded: no generics, no method bodies.
 use std::collections::HashMap;
 
