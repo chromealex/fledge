@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 from marks import LEGEND, TOL, mark_row  # noqa: E402
 import langs  # noqa: E402  C#, Java, Kotlin, Go, Swift, Zig: built by bench/langs.py
+import builds  # noqa: E402
 import native  # noqa: E402
 
 FLEDGE = os.path.realpath(os.path.join(HERE, "..", "..", "target", "release", "fledge"))
@@ -37,7 +38,7 @@ BREW = ["/opt/homebrew/opt/libpq/lib/pkgconfig", "/opt/homebrew/opt/libzip/lib/p
 
 
 def sh(c, **kw):
-    r = subprocess.run(c, capture_output=True, text=True, **kw)
+    r = builds.run(c, capture_output=True, text=True, **kw)
     if r.returncode:
         sys.exit(f"{' '.join(c)}\n{r.stdout}{r.stderr}")
     return r.stdout

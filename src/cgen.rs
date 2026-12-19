@@ -1078,8 +1078,10 @@ impl<'a> C<'a> {
     /// The second string goes after the loop: for a keep loop (own.rs) it leaves the side arena.
     fn cleaner(&mut self, s: &Stmt, cond: Option<&Expr>, body: &[Stmt]) -> (String, String) {
         let side = self.keep.of_loop(s);
+        // keep loops around this one that free what its rounds replaced
+        let inner: String = self.keep.of_round(s).iter().map(|k| format!(" tn_side_round(&sv{k});")).collect();
         if side.is_none() && !self.facts.cleans(cond, body) {
-            return (String::new(), String::new());
+            return (inner, String::new());
         }
         self.n += 1;
         let n = self.n;
@@ -1096,8 +1098,8 @@ impl<'a> C<'a> {
         // a loop that takes Objective-C objects: an autorelease pool per round, which the next release pops
         let pool = if self.facts.objc_body(cond, body) { " tn_objc_pool();" } else { "" };
         match side {
-            Some(k) if self.keep.reuse.contains(&k) => (format!("tn_release(m{n}); tn_side_round(&sv{k});{pool}"), exit),
-            _ => (format!("tn_release(m{n});{pool}"), exit),
+            Some(k) if self.keep.reuse.contains(&k) => (format!("tn_release(m{n}); tn_side_round(&sv{k});{inner}{pool}"), exit),
+            _ => (format!("tn_release(m{n});{inner}{pool}"), exit),
         }
     }
     /// What comes right before a `return`

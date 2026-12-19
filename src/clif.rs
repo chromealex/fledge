@@ -886,12 +886,15 @@ impl<'a> G<'_, 'a> {
         }
     }
     /// The start of a round: what the last one made is freed, and a keep loop that frees reuses memory
-    fn round(&mut self, mark: Option<Value>, sv: Option<Value>) {
+    fn round(&mut self, s: &Stmt, mark: Option<Value>, sv: Option<Value>) {
         self.release(mark);
         if mark.is_some_and(|m| self.pools.contains(&m)) {
             self.rt("tn_objc_pool", &[]);
         }
-        if let Some(sv) = sv.filter(|sv| self.svs.iter().any(|(k, v)| v == sv && self.keep.frees(*k))) {
+        let sv = sv.filter(|sv| self.svs.iter().any(|(k, v)| v == sv && self.keep.frees(*k)));
+        // and the keep loops around this one that free what its rounds replaced
+        let inner: Vec<Value> = self.keep.of_round(s).iter().map(|k| self.svs[k]).collect();
+        for sv in sv.into_iter().chain(inner) {
             // tn_side_round when something was freed (the field np of tn_side)
             let np = self.b.ins().load(I, MemFlagsData::trusted(), sv, 64);
             let (call, next) = (self.b.create_block(), self.b.create_block());
@@ -1610,7 +1613,7 @@ impl<'a> G<'_, 'a> {
                 if !twice {
                     self.b.seal_block(inner);
                 }
-                self.round(mark, sv);
+                self.round(s, mark, sv);
                 self.loops.push((next, end));
                 self.block(body);
                 self.loops.pop();
@@ -1640,7 +1643,7 @@ impl<'a> G<'_, 'a> {
                 let c = self.b.ins().icmp(less, a, z);
                 self.b.ins().brif(c, inner, &[], end, &[]);
                 self.b.switch_to_block(inner);
-                self.round(mark, sv);
+                self.round(s, mark, sv);
                 self.loops.push((next, end));
                 self.block(body);
                 self.loops.pop();
@@ -1686,7 +1689,7 @@ impl<'a> G<'_, 'a> {
                     }
                 };
                 self.def_local(*id, v);
-                self.round(mark, sv);
+                self.round(s, mark, sv);
                 self.loops.push((next, end));
                 self.block(body);
                 self.loops.pop();

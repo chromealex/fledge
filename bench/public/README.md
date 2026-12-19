@@ -15,7 +15,7 @@ unchanged, the Fledge ports, how they were made, and tables with charts.
 | [multipl-e](multipl-e/README.md) | MultiPL-E HumanEval: a Fledge translator, pass@1 and tokens, Fledge vs Python, Rust, TypeScript | translator |
 | [rosetta](rosetta/README.md) | Rosetta Code: tokens of 12 tasks against every solution on each page | 12 |
 
-Compiled languages and interpreters are in separate tables. Best of 5 (runs over 30 s once), with the load average
+Compiled languages and interpreters are in separate tables. Best of 5 (runs over 30 s once; from the next measurement on, runs over 3 s three times), with the load average
 next to each table; marks as in bench/marks.py (3% tolerance). How far to trust the numbers:
 
 - clbg and techempower took the machine-wide benchmark slot (`measure_all.sh`), so no other benchmark, build or test
