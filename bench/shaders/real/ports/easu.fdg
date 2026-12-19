@@ -10,11 +10,11 @@ struct Consts {
 }
 
 fn rcp_lo(a: float) -> float {
-	return bitcast_float(u32(0x7ef07ebb)-bitcast_u32(a))
+	return bitcast_float(0x7ef07ebb-bitcast_u32(a))
 }
 
 fn rsq_lo(a: float) -> float {
-	return bitcast_float(u32(0x5f347d74)-(bitcast_u32(a)>>u32(1)))
+	return bitcast_float(0x5f347d74-(bitcast_u32(a)>>1))
 }
 
 fn as_vec2(u: uvec2) -> vec2 {
@@ -44,7 +44,7 @@ fn edge(acc: vec3, w: float, la: float, lb: float, lc: float, ld: float, le: flo
 	var len_x = rcp_lo(max(abs(dc), abs(cb)))
 	let dir_x = ld-lb
 	to.x += dir_x*w
-	len_x = clamp(abs(dir_x)*len_x, 0.0, 1.0)
+	len_x = saturate(abs(dir_x)*len_x)
 	len_x *= len_x
 	to.z += len_x*w
 	let ec = le-lc
@@ -52,14 +52,14 @@ fn edge(acc: vec3, w: float, la: float, lb: float, lc: float, ld: float, le: flo
 	var len_y = rcp_lo(max(abs(ec), abs(ca)))
 	let dir_y = le-la
 	to.y += dir_y*w
-	len_y = clamp(abs(dir_y)*len_y, 0.0, 1.0)
+	len_y = saturate(abs(dir_y)*len_y)
 	len_y *= len_y
 	to.z += len_y*w
 	return to
 }
 
 fn easu_filter(src: texture2d, smp: sampler, ip: uvec2, c: Consts) -> vec3 {
-	var pp = vec2(float(ip.x), float(ip.y))*as_vec2(c.con0.xy)+as_vec2(c.con0.zw)
+	var pp = vec2(ip)*as_vec2(c.con0.xy)+as_vec2(c.con0.zw)
 	let fp = floor(pp)
 	pp -= fp
 	let p0 = fp*as_vec2(c.con1.xy)+as_vec2(c.con1.zw)
@@ -145,7 +145,7 @@ fn easu_filter(src: texture2d, smp: sampler, ip: uvec2, c: Consts) -> vec3 {
 // the color of output pixel p, squared if the sample asks (the input is in gamma 2)
 fn easu_pixel(src: texture2d, smp: sampler, p: uvec2, c: Consts) -> vec4 {
 	var col = easu_filter(src, smp, p, c)
-	if c.smp.x==u32(1) {
+	if c.smp.x==1 {
 		col *= col
 	}
 	return vec4(col, 1.0)
@@ -154,12 +154,12 @@ fn easu_pixel(src: texture2d, smp: sampler, p: uvec2, c: Consts) -> vec4 {
 @compute(64)
 fn easu(@builtin(local_invocation_id) lid: uvec3, @builtin(workgroup_id) gid: uvec3, c: Consts, src: texture2d, dst: image2d, smp: sampler) {
 	let a = lid.x
-	var p = uvec2(((a>>u32(1))&u32(7))+(gid.x<<u32(4)), (((a>>u32(3))&u32(6))|(a&u32(1)))+(gid.y<<u32(4)))
-	store(dst, ivec2(int(p.x), int(p.y)), easu_pixel(src, smp, p, c))
-	p.x += u32(8)
-	store(dst, ivec2(int(p.x), int(p.y)), easu_pixel(src, smp, p, c))
-	p.y += u32(8)
-	store(dst, ivec2(int(p.x), int(p.y)), easu_pixel(src, smp, p, c))
-	p.x -= u32(8)
-	store(dst, ivec2(int(p.x), int(p.y)), easu_pixel(src, smp, p, c))
+	var p = uvec2(((a>>1)&7)+(gid.x<<4), (((a>>3)&6)|(a&1))+(gid.y<<4))
+	store(dst, ivec2(p), easu_pixel(src, smp, p, c))
+	p.x += 8
+	store(dst, ivec2(p), easu_pixel(src, smp, p, c))
+	p.y += 8
+	store(dst, ivec2(p), easu_pixel(src, smp, p, c))
+	p.x -= 8
+	store(dst, ivec2(p), easu_pixel(src, smp, p, c))
 }

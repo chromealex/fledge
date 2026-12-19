@@ -35,11 +35,8 @@ void scan(uint3 tid: SV_GroupThreadID, uint3 wgid: SV_GroupID) {
     let dev_offset = block * VEC_PART_SIZE;
 
     // each invocation scans its 4 uint4s within the wave
-    uint4 t_scan[VEC4_SPT];
+    uint4 t_scan[VEC4_SPT] = {};
     var i = s_offset + dev_offset;
-    for (uint k = 0; k < VEC4_SPT; k++) {
-        t_scan[k] = uint4(0);
-    }
     if (block < last) {
         for (uint k = 0; k < VEC4_SPT; k++) {
             t_scan[k] = scan_in[i];

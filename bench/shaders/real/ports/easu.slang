@@ -14,8 +14,8 @@ Texture2D src;
 RWTexture2D<float4> dst;
 SamplerState smp;
 
-float rcpLo(float a) { return asfloat(0x7ef07ebbu - asuint(a)); }
-float rsqLo(float a) { return asfloat(0x5f347d74u - (asuint(a) >> 1)); }
+float rcpLo(float a) { return asfloat(0x7ef07ebb - asuint(a)); }
+float rsqLo(float a) { return asfloat(0x5f347d74 - (asuint(a) >> 1)); }
 
 // accumulates one tap: off is from the resolve position to the tap
 void tap(inout float3 aC, inout float aW, float2 off, float2 dir, float2 len, float lob, float clp, float3 col) {
@@ -50,7 +50,7 @@ void edge(inout float2 dir, inout float len, float w, float lA, float lB, float 
 }
 
 float3 easuFilter(uint2 ip) {
-    var pp = float2(ip) * asfloat(c.con0.xy) + asfloat(c.con0.zw);
+    var pp = ip * asfloat(c.con0.xy) + asfloat(c.con0.zw);
     let fp = floor(pp);
     pp -= fp;
     let p0 = fp * asfloat(c.con1.xy) + asfloat(c.con1.zw);
@@ -83,7 +83,7 @@ float3 easuFilter(uint2 ip) {
     float kL = klhgL.x, lL = klhgL.y, hL = klhgL.z, gL = klhgL.w;
     float oL = zzonL.z, nL = zzonL.w;
     // the direction and length of the edge, bilinear over the 4 corners f g j k
-    var dir = float2(0.0);
+    float2 dir = 0.0;
     var len = 0.0;
     edge(dir, len, (1.0 - pp.x) * (1.0 - pp.y), bL, eL, fL, gL, jL);
     edge(dir, len, pp.x * (1.0 - pp.y), cL, fL, gL, hL, kL);
@@ -108,7 +108,7 @@ float3 easuFilter(uint2 ip) {
     let k = float3(klhgR.x, klhgG.x, klhgB.x);
     let min4 = min(min(f, min(g, j)), k);
     let max4 = max(max(f, max(g, j)), k);
-    var aC = float3(0.0);
+    float3 aC = 0.0;
     var aW = 0.0;
     tap(aC, aW, float2(0.0, -1.0) - pp, dir, len2, lob, clp, float3(bczzR.x, bczzG.x, bczzB.x));
     tap(aC, aW, float2(1.0, -1.0) - pp, dir, len2, lob, clp, float3(bczzR.y, bczzG.y, bczzB.y));

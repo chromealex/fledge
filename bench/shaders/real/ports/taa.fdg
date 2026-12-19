@@ -120,7 +120,7 @@ fn taa(@location(0) uv: vec2, view_target: texture2d, history: texture2d, motion
 	let moment_2 = s_tl*s_tl+s_tm*s_tm+s_tr*s_tr+s_ml*s_ml+s_mm*s_mm+s_mr*s_mr+s_bl*s_bl+s_bm*s_bm+s_br*s_br
 	let mean = moment_1/9.0
 	let variance = moment_2/9.0-mean*mean
-	let std_deviation = sqrt(max(variance, vec3(0.0)))
+	let std_deviation = sqrt(max(variance, 0.0))
 	history_color = ycocg_to_rgb(clip_towards_aabb_center(rgb_to_ycocg(history_color), mean-std_deviation, mean+std_deviation))
 
 	// more confidence while the pixel stays still

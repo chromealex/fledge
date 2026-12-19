@@ -77,10 +77,10 @@ void cloth(uint3 id: SV_DispatchThreadID) {
     let sphereDist = particle_out[index].pos.xyz - p.spherePos.xyz;
     if (length(sphereDist) < p.sphereRadius + 0.01) {
         particle_out[index].pos.xyz = p.spherePos.xyz + normalize(sphereDist) * (p.sphereRadius + 0.01);
-        particle_out[index].vel = float4(0.0);
+        particle_out[index].vel = 0.0;
     }
     if (push.calculateNormals == 1) {
-        var normal = float3(0.0);
+        float3 normal = 0.0;
         if (y > 0) {
             if (x > 0) normal += corner(at(index - 1) - pos, at(index - w - 1) - pos, at(index - w) - pos);
             if (x < w - 1) normal += corner(at(index - w) - pos, at(index - w + 1) - pos, at(index + 1) - pos);

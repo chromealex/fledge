@@ -2,7 +2,7 @@
 // MIT): a 3 x 3 neighbourhood, a sharpening amount from its soft minimum and maximum, a 5-tap filter.
 // A workgroup of 64 sharpens 16 x 16 pixels, 4 per invocation.
 #![no_std]
-use spirv_std::glam::{IVec2, UVec3, UVec4, Vec3, Vec4, Vec4Swizzles};
+use spirv_std::glam::{IVec2, UVec2, UVec3, UVec4, Vec3, Vec4, Vec4Swizzles};
 use spirv_std::image::Image2d;
 use spirv_std::{Image, spirv};
 
@@ -40,11 +40,11 @@ fn cas_filter(src: &Image2d, ip: IVec2, peak: f32) -> Vec4 {
     let mn = d.min(e.min(f)).min(b.min(h));
     let mx = d.max(e.max(f)).max(b.max(h));
     let rcp_m = Vec3::new(rcp_lo(mx.x), rcp_lo(mx.y), rcp_lo(mx.z));
-    let amp = (mn.min(1.0 - mx) * rcp_m).clamp(Vec3::ZERO, Vec3::ONE);
+    let amp = (mn.min(1.0 - mx) * rcp_m).saturate();
     // shaping the amount of sharpening; the filter uses the green weight
     let w = sqrt_lo(amp.y) * peak;
     let rcp_weight = rcp_med(1.0 + 4.0 * w);
-    ((b * w + d * w + f * w + h * w + e) * rcp_weight).clamp(Vec3::ZERO, Vec3::ONE).extend(0.0)
+    ((b * w + d * w + f * w + h * w + e) * rcp_weight).saturate().extend(0.0)
 }
 
 #[spirv(compute(threads(64)))]
@@ -59,7 +59,7 @@ pub fn cas(
     let a = lid.x;
     let x = (a >> 1) & 7;
     let y = ((a >> 3) & 6) | (a & 1);
-    let mut p = IVec2::new((x + (gid.x << 4)) as i32, (y + (gid.y << 4)) as i32);
+    let mut p = (UVec2::new(x, y) + (gid.truncate() << 4u32)).as_ivec2();
     let peak = f32::from_bits(c.const1.x);
     let sharpen = |p: IVec2| unsafe { dst.write(p, cas_filter(src, p, peak)) };
     sharpen(p);

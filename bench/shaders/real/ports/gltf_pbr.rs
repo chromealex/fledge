@@ -95,7 +95,7 @@ impl Ibl<'_> {
     // roughness-dependent Fresnel with multiple scattering (Fdez-Aguera)
     fn ggx_fresnel(&self, n: Vec3, v: Vec3, roughness: f32, f0: Vec3, specular_weight: f32) -> Vec3 {
         let n_dot_v = clamped_dot(n, v);
-        let f_ab = self.lut.sample(self.smp, Vec2::new(n_dot_v, roughness).clamp(Vec2::ZERO, Vec2::ONE)).xy();
+        let f_ab = self.lut.sample(self.smp, Vec2::new(n_dot_v, roughness).saturate()).xy();
         let fr = Vec3::splat(1.0 - roughness).max(f0) - f0;
         let k_s = f0 + fr * (1.0 - n_dot_v).powf(5.0);
         let fss_ess = specular_weight * (k_s * f_ab.x + f_ab.y);

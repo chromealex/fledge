@@ -24,7 +24,7 @@ float4 ssao(float2 uv: TEXCOORD0): SV_Target {
     uint w, h, nw, nh;
     positions.GetDimensions(w, h);
     noise.GetDimensions(nw, nh);
-    let noiseUV = float2(float(w) / float(nw), float(h) / float(nh)) * uv;
+    let noiseUV = float2(w, h) / float2(nw, nh) * uv;
     let randomVec = noise.Sample(repeat, noiseUV).xyz * 2.0 - 1.0;
     let tangent = normalize(randomVec - normal * dot(randomVec, normal));
     let bitangent = cross(tangent, normal);
