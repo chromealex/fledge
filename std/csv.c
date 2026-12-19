@@ -7,6 +7,18 @@
 
 // the runtime's checks of capabilities (spec/permissions.md); each stops the program when it is not allowed
 void tn_cap_path(const char *path, int32_t how);
+#ifdef _WIN32
+#include <wchar.h>
+wchar_t *tn_wide(const char *path); // the runtime's: as UTF-16, 0 with errno if it is no UTF-8
+static FILE *csv_fopen(const char *path, const char *how) { // paths are UTF-8
+    wchar_t *w = tn_wide(path), m[4] = { (wchar_t)how[0], (wchar_t)how[1] };
+    FILE *f = w ? _wfopen(w, m) : 0;
+    int e = errno; free(w); errno = e;
+    return f;
+}
+#else
+#define csv_fopen fopen
+#endif
 
 #ifndef CSV_PIECE // tests/pieces.sh cuts files into other pieces
 #define CSV_PIECE ((size_t)1 << 20)
@@ -41,7 +53,7 @@ typedef struct {
 
 void *fdg_csv_file(const char *path) {
     tn_cap_path(path, 0);
-    FILE *f = fopen(path, "rb");
+    FILE *f = csv_fopen(path, "rb");
     if (!f) return 0;
     csv_rd *r = calloc(1, sizeof *r);
     if (!r) { fclose(f); return 0; }

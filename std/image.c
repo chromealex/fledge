@@ -14,6 +14,18 @@
 
 // the runtime's checks of capabilities (spec/permissions.md); each stops the program when it is not allowed
 void tn_cap_path(const char *path, int32_t how);
+#ifdef _WIN32
+#include <wchar.h>
+wchar_t *tn_wide(const char *path); // the runtime's: as UTF-16, 0 with errno if it is no UTF-8
+static FILE *fdg_image_fopen(const char *path, const char *how) { // paths are UTF-8
+    wchar_t *w = tn_wide(path), m[4] = { (wchar_t)how[0], (wchar_t)how[1] };
+    FILE *f = w ? _wfopen(w, m) : 0;
+    int e = errno; free(w); errno = e;
+    return f;
+}
+#else
+#define fdg_image_fopen fopen
+#endif
 
 unsigned char *stbi_load(const char *filename, int *x, int *y, int *comp, int req_comp);
 unsigned char *stbi_load_from_memory(const unsigned char *buffer, int len, int *x, int *y, int *comp, int req_comp);
@@ -117,7 +129,7 @@ static void *fdg_image_from_pipe(FILE *f, const unsigned char *start, size_t n, 
 }
 void *fdg_image_load(const char *path) {
     tn_cap_path(path, 0);
-    FILE *f = fopen(path, "rb");
+    FILE *f = fdg_image_fopen(path, "rb");
     if (!f) { fdg_image_fail(path, "Unable to open file"); return 0; }
     long at = ftell(f);
     unsigned char sig[3] = { 0 };
@@ -381,7 +393,7 @@ _Bool fdg_image_write(const char *path, const unsigned char *px, int32_t w, int3
     tn_cap_path(path, 1);
     fdg_image_buf *b = fdg_image_encode(px, w, h, format, quality);
     if (!b) return 0;
-    FILE *f = fopen(path, "wb");
+    FILE *f = fdg_image_fopen(path, "wb");
     _Bool ok = f && fwrite(b->p, 1, (size_t)b->len, f) == (size_t)b->len;
     if (f && fclose(f) != 0) ok = 0;
     free(b->p);

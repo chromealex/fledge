@@ -159,12 +159,12 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("window", "_null _bytes _frame _close _key _mouse _button _feed_key _feed_mouse _clear _pixel _rect _line _circle \
         _text _error _native_kind _native_ptr _pixel_size _resized time", 0),
     ("zip", "zip_open _is_link", READ),
-    ("zip", "mkdir", WRITE),
+    ("zip", "_mkdir", WRITE),
     ("zip", "zlibVersion deflateInit2_ deflate deflateEnd _zsize _stream \
-        _feed _out_len _out_copy _msg _stream_free _copy _is_null zip_close zip_discard \
+        _feed _out_len _out_copy _msg _stream_free _copy _drop _is_null zip_close zip_discard \
         zip_strerror zip_error_init_with_code zip_error_strerror zip_error_fini zip_get_num_entries \
         zip_get_name zip_name_locate zip_stat_index zip_fopen_index zip_fread zip_fclose \
-        zip_source_buffer zip_source_free zip_file_add _allow", 0),
+        zip_source_buffer zip_source_free zip_file_add _allow _odd", 0),
 ];
 
 /// The C functions that a program may call itself, because they are documented. All others are for the code of
