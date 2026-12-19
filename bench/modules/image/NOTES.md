@@ -11,6 +11,8 @@ Nothing was found. One piece was stopped by a full disk and run again from its s
 
 A process of libFuzzer managed 0.63 million inputs on average (0.47 to 0.84). The plan counted on 1.7 million, as in earlier pieces on a less busy machine: 60 processes would then have made about 102 million, so the 37.8 million are 37% of that. The planned time is complete, that number of inputs is not.
 
+After each of two merges that touched std/lib/jpeg.c (only its writer) and std/image.c (file names on Windows) one more such piece ran on the merged files, with nothing found either: 1.9 million inputs of libFuzzer and 4.1 million files together, not counted above.
+
 The coverage had stopped growing: 1647 edges after the first piece, 1648 from piece 12 to the end, and the last four pieces found 3 new inputs together in 12 processes.
 
 An earlier run found a real error in the reader of JPEG files: its smallest input is a test now (tests/ok/std_image.fdg).

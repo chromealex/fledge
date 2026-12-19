@@ -25,7 +25,7 @@ static void *fill_malloc(size_t n) { void *p = (malloc)(n); if (p) memset(p, '7'
 #define malloc(n) fill_malloc(n)
 END
 
-for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,rings,job_graphs,job_aliases,function_values,function_values_cycles}.fdg "$here"/memory/parallel_rounds.fdg; do
+for f in "$here"/ok/{parallel,parallel_items,parallel_items_nested,tasks,channels,shared,thread_values,shared_data,rings,job_graphs,job_aliases,function_values,function_values_cycles}.fdg "$here"/memory/parallel_rounds.fdg; do
     for n in 1 2 8 128; do
         for mode in "" --interpret; do
             out=$(FLEDGE_THREADS=$n limit 120 "$fledge" test $mode "$f") || fail "test $mode $f ($n threads): $(echo "$out" | head -c 600)"
@@ -50,6 +50,17 @@ for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,ri
             { fail "tsan build $f: $(head -c 600 "$dir/log")"; continue; }
         TSAN_OPTIONS=halt_on_error=1 limit 300 "$dir/tsan" >"$dir/out" 2>&1 || fail "tsan $f: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"
     fi
+done
+
+# what parts store in items, with 1, 2 and 28 threads in each mode (above, built programs use all cores)
+for t in parallel_items parallel_items_nested; do
+    python3 "$here/../tools/tests_to_main.py" "$here/ok/$t.fdg" "$dir/all.fdg"
+    "$fledge" build "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 && "$fledge" build --release "$dir/all.fdg" -o "$dir/rel" >"$dir/log" 2>&1 || fail "build $t: $(head -c 600 "$dir/log")"
+    for n in 1 2 28; do
+        for c in "$fledge run $dir/all.fdg" "$fledge run --interpret $dir/all.fdg" "$dir/all" "$dir/rel"; do
+            FLEDGE_THREADS=$n limit 120 $c >"$dir/out" 2>&1 || fail "$t, $n threads, ${c#"$dir"/}: $(tail -c 300 "$dir/out")"
+        done
+    done
 done
 
 # handlers in an array that call each other: the check follows each once and not along every way (that takes years)
