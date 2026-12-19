@@ -4,11 +4,14 @@
 # Usage: tests/packages.sh [path to fledge]
 here=$(realpath "$(dirname "$0")")
 fledge=$(realpath "${1:-$here/../target/release/fledge}")
-case $(uname -s) in MINGW* | MSYS*) echo "SKIP packages: not checked on Windows yet (symbolic links, MSYS paths)"; exit 0;; esac
+# Windows: native programs and Git Bash name a folder the same way (C:/...), so that no path is translated
+win=; case $(uname -s) in MINGW* | MSYS*) win=1; export MSYS2_ARG_CONV_EXCL='*' MSYS2_ENV_CONV_EXCL='*';; esac
 command -v git > /dev/null || { echo "SKIP packages: no git"; exit 0; }
 command -v curl > /dev/null || { echo "SKIP packages: no curl"; exit 0; }
 dir=$(mktemp -d)
 dir=$(cd "$dir" && pwd -P)
+[ -n "$win" ] && dir=$(cygpath -m "$dir")
+file="file://$dir"; [ -n "$win" ] && file="file:///$dir"
 trap 'rm -rf "$dir"' EXIT
 unset ANTHROPIC_BASE_URL OPENAI_BASE_URL FLEDGE_INDEX FLEDGE_TOKEN FLEDGE_OFFLINE
 export FLEDGE_HOME="$dir/home" GIT_CONFIG_GLOBAL="$dir/gitconfig" GIT_CONFIG_NOSYSTEM=1
@@ -158,7 +161,7 @@ grep -q 'tag = "stable"' fledge.toml || fail "pin by tag: $(cat fledge.toml)"
 ok "add @rev" "$fledge" add "$dir/src/vecs@$rev" --as v2
 grep -q "v2 = { git = .*rev = \"$rev\"" fledge.toml || fail "pin by rev: $(cat fledge.toml)"
 no "std name" "standard module" "$fledge" add "$dir/src/vecs" --as json
-repo evil && printf 'fn x() -> int {\n\treturn 1\n}\n' > evil.fdg && ln -s /etc/passwd pw && commit one v1.0.0
+repo evil && printf 'fn x() -> int {\n\treturn 1\n}\n' > evil.fdg && git add -A && git update-index --add --cacheinfo "120000,$(printf /etc/passwd | git hash-object -w --stdin),pw" && git commit -qm one && git tag v1.0.0
 cd "$dir/app2"
 no "symlink" "symbolic link" "$fledge" add "$dir/src/evil"
 no "ext url" "neither a git URL" "$fledge" add 'ext::sh -c touch% /tmp/pwned'
@@ -180,7 +183,7 @@ printf '{"name":"vecs","description":"small vectors","versions":[%s,%s]}\n' "$e1
 printf '{}\n' > "$dir/index/config.json"
 printf '[{"name":"vecs","description":"small vectors","version":"1.1.0"}]\n' > "$dir/index/search.json"
 mkdir -p "$dir/app3" && cd "$dir/app3"
-export FLEDGE_INDEX="file://$dir/index"
+export FLEDGE_INDEX="$file/index"
 ok "add from index" "$fledge" add vecs@1.0.0
 grep -q '^vecs = "1.0.0"' fledge.toml || fail "index dep line: $(cat fledge.toml)"
 printf 'use vecs\n\nfn main() {\n\tprint(vecs.dot(5, 6))\n}\n' > main.fdg

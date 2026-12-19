@@ -4,10 +4,12 @@
 # Usage: tests/registry.sh [path to fledge]
 here=$(realpath "$(dirname "$0")")
 fledge=$(realpath "${1:-$here/../target/release/fledge}")
-case $(uname -s) in MINGW* | MSYS*) echo "SKIP registry: http server not ported to Windows"; exit 0;; esac
+# Windows: native programs and Git Bash name a folder the same way (C:/...), so that no path is translated
+win=; case $(uname -s) in MINGW* | MSYS*) win=1; export MSYS2_ARG_CONV_EXCL='*' MSYS2_ENV_CONV_EXCL='*';; esac
 command -v curl > /dev/null || { echo "SKIP registry: no curl"; exit 0; }
 dir=$(mktemp -d)
 dir=$(cd "$dir" && pwd -P)
+[ -n "$win" ] && { dir=$(cygpath -m "$dir"); here=$(cygpath -m "$here"); }
 pid=
 trap '[ -n "$pid" ] && { kill $pid; wait $pid; } 2> /dev/null; rm -rf "$dir"' EXIT
 unset ANTHROPIC_BASE_URL OPENAI_BASE_URL FLEDGE_TOKEN FLEDGE_OFFLINE
@@ -17,7 +19,10 @@ fail() { echo "FAIL $*"; bad=1; }
 ok() { local n=$1; shift; out=$("$@" 2> "$dir/err") || { fail "$n: $out $(cat "$dir/err")"; return 1; }; case $out in *'"ok":true'*) ;; *) fail "$n: $out";; esac; }
 no() { local n=$1 want=$2; shift 2; out=$("$@" 2>&1) && fail "$n: should fail: $out"; case $out in *"$want"*) ;; *) fail "$n: wanted '$want': $out";; esac; }
 
-"$fledge" build --release "$here/../registry/main.fdg" -o "$dir/registry" > "$dir/log" 2>&1 || { echo "SKIP registry: cannot build (libsodium or libcurl missing?): $(tail -3 "$dir/log")"; exit 0; }
+"$fledge" build --release "$here/../registry/main.fdg" -o "$dir/registry" > "$dir/log" 2>&1 || case $(cat "$dir/log") in
+    *FDG0009*) echo "SKIP registry: a C library is missing: $(tail -3 "$dir/log")"; exit 0 ;;
+    *) echo "FAIL cannot build the registry: $(tail -3 "$dir/log")"; exit 1 ;;
+esac
 data="$dir/data"
 alice=$("$dir/registry" token alice --data "$data")
 bob=$("$dir/registry" token bob --data "$data")

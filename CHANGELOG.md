@@ -7,6 +7,10 @@ before 2.0. Features marked experimental may still change in 1.x.
 
 The first stable release. Everything below is new since 0.5; earlier versions are summarised at the end.
 
+### Language
+
+- Fixed: a `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
+
 ### Install
 
 - Prebuilt archives for macOS (arm64, x64), Linux (x64, arm64; glibc 2.34 or newer) and Windows x64 (10 or newer), each with a
@@ -110,6 +114,19 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   freed with their region (spec/memory.md).
 - A value replaced in long-lived data (`m[k] = v` in a loop) is freed when the loop made it.
 - Vector code (NEON, SSE2, AVX2) for text search, base64, hex and regex prefilters; `FLEDGE_NO_ASM=1` turns it off.
+- Built programs drop runtime code they do not use (`-dead_strip`, `--gc-sections`): hello world and fib are about
+  52 KB instead of 180 KB, a program with regex 105 KB instead of 216 KB.
+- Release builds keep the runtime as a clang precompiled header in the build cache, with the compiler's version:
+  a rebuild after a change is about twice as fast.
+- regex: groups by a bounded backtracker and search from an inner literal (captures 2x, replace 2.5x faster).
+- terminal: `progress` and `strip` in C (progress 5x faster); `math.sin` and `math.cos` are computed once for
+  equal calls in release builds (trig 1.4x faster), with the same bits in every mode.
+- Calls of C functions with `str` parameters copy each text once (`fledge run`: 23 -> 9 ns a call); `link` of a
+  library in a usual place no longer runs pkg-config (70 ms less start-up).
+- image: PNG is read with the system's zlib (2x faster), JPEG decoding uses NEON on ARM64 (1.3x faster), and PNG is
+  written by Fledge's own encoder, 5 times as fast as before. **PNG files are larger**: by 7% for a
+  4000 x 3000 picture with noise (29.8 MB instead of 27.8), by 32% for one with repeated patterns (29.3 instead of
+  22.2), the same kind of trade as the default of Rust's `image` crate.
 - Many smaller gains in the fast backend, the runtime (strings, sorting, hashing) and the interpreter.
 
 ### Platforms
@@ -122,6 +139,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 ### Fixes
 
 - Release builds call sin and cos by their own names, so results match `fledge run` on macOS.
+- `audio.mix` gave different last bits in `run` and `build --release` on ARM64: the C of the standard modules was built
+  with fused multiply-add in one and without it in the other. Now `a * b + c` has two roundings everywhere.
 - The http server no longer stalls on a large upload after a large answer.
 - Image decoding on Linux x86-64 read the size too early.
 - Many fixes found by the differential fuzzer (JIT, release C, bytecode interpreter must agree) and by the http and
@@ -137,7 +156,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - A function value given to another thread (`spawn f()`, `http` and `websocket` handlers, `jobs`) takes a copy of what
   it captured with it. Before, it used the memory of the function that made it, also after that had returned.
   A change that the copy would hide is FDG0012: the function changes captured data or a global variable, or the data
-  of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`.
+  of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`. A module-level `let` that nothing in
+  the program changes may be read.
 
 ### Upgrading from 0.5
 

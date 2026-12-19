@@ -28,7 +28,7 @@ int main(int argc, char **argv) {
         stbi_write_png_to_func(put, &b, w, h, 4, px, w * 4);
         printf("%s\n", b.len > 0 ? "true" : "false");
     } else if (strcmp(work, "jpeg-write") == 0) {
-        stbi_write_jpg_to_func(put, &b, w, h, 4, px, 90);
+        stbi_write_jpg_to_func(put, &b, w, h, 4, px, 91);
         printf("%s\n", b.len > 0 ? "true" : "false");
     } else {
         printf("%dx%d\n", w, h);

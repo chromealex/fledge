@@ -1,5 +1,6 @@
 // The http module against a server of its own on a free local port: no internet needed.
 use http
+use time
 
 fn handle(r: http.Request) -> http.Response {
 	if r.path=="/echo" {
@@ -154,6 +155,27 @@ test "streams" {
 	assert parts>=1
 	http.stop(s)
 }
+
+// a long body comes in parts of limited size, whole and in order, also when the reader is slow
+fn t_long_stream() -> ! {
+	let s = http.start(0, handle)?
+	let st = http.open(http.request("GET", base(s)+"/big?n=20000000"))?
+	let parts: [str] = []
+	var most = 0
+	while true {
+		let p = http.read(st)?
+		if p=="" { break }
+		most = max(most, len(p))
+		push(parts, p)
+		if len(parts)%20==0 { time.sleep(5) }
+	}
+	http.close(st)
+	assert most<1000000
+	assert join(parts, "")==http.get(base(s)+"/big?n=20000000")?.body
+	http.stop(s)
+}
+
+test "long streams" { t_long_stream()? }
 
 test "options" {
 	let o = http.options()

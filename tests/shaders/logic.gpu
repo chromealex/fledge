@@ -1,0 +1,6 @@
+compute logic 8 1 1
+buf xs f32 0.5 2 1 3
+buf counts i32 zeros 8
+buf out f32 zeros 128
+compare counts
+compare out tol=0.0001

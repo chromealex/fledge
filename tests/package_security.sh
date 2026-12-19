@@ -8,7 +8,8 @@ fledge=${1:-$here/../target/release/fledge}
 fledge=$(cd "$(dirname "$fledge")" && pwd)/$(basename "$fledge")
 command -v git > /dev/null || { echo "SKIP package_security: no git"; exit 0; }
 command -v curl > /dev/null || { echo "SKIP package_security: no curl"; exit 0; }
-win=; case $(uname -s) in MINGW* | MSYS*) win=1 ;; esac
+# Windows: every path is C:/..., which git, curl, fledge and Git Bash all take; nothing is translated
+win=; case $(uname -s) in MINGW* | MSYS*) win=1; export MSYS2_ARG_CONV_EXCL='*' MSYS2_ENV_CONV_EXCL='*' ;; esac
 tmp=$(mktemp -d)
 dir=$(cd "$tmp" && pwd -P)
 [ -n "$win" ] && dir=$(cygpath -m "$dir") # C:/... : what git, curl and fledge all take
@@ -19,6 +20,9 @@ unset ANTHROPIC_BASE_URL OPENAI_BASE_URL FLEDGE_INDEX FLEDGE_TOKEN FLEDGE_OFFLIN
 export FLEDGE_HOME="$dir/home" GIT_CONFIG_GLOBAL="$dir/gitconfig" GIT_CONFIG_NOSYSTEM=1
 printf '[user]\n\temail = t@t\n\tname = t\n[core]\n\tautocrlf = false\n[init]\n\tdefaultBranch = main\n' > "$dir/gitconfig"
 bad=0
+# a folder link: a junction on Windows, which needs no rights; unlink takes only the link away
+folder_link() { if [ -n "$win" ]; then cmd /d /c mklink /J "$(cygpath -w "$2")" "$(cygpath -w "$1")" > /dev/null || fail "mklink $2"; else ln -s "$1" "$2"; fi; }
+unlink_folder() { if [ -n "$win" ]; then cmd /d /c rmdir "$(cygpath -w "$1")"; else rm "$1"; fi; }
 fail() { echo "FAIL $*"; bad=1; }
 ok() { local n=$1; shift; out=$("$@" 2> "$dir/err") || { fail "$n: $out $(cat "$dir/err")"; return 1; }; case $out in *'"ok":true'*) ;; *) fail "$n: $out" ;; esac; }
 # $1 name, $2 code, $3 words of the message, then the command: it must fail with both
@@ -51,6 +55,7 @@ small() { printf '{"files":{"%s.fdg":"%s"}}' "$1" "$(printf '%s' "$2" | base64)"
 I="$file/idx/"
 
 # 1. names: one that is a path, a keyword, a device; nothing is written outside deps/
+echo 'ran: 1. names: one that is a path, a keyword, a device; nothing is written outside deps/'
 mkdir -p "$dir/victim"; echo keep > "$dir/victim/keep"
 for n in ../../victim ../../new /etc/x 'a b' A fn aux com1 ''; do
     pkg evil 1.0.0 "" "$n"
@@ -63,21 +68,21 @@ done
 toml 'x = { package = "../x", version = "1.0.0" }'; FLEDGE_INDEX=$I no "package name in fledge.toml" FDG0027 "not a package name" "$fledge" fetch
 
 # 2. deps/ or a folder in it is a link: not followed, nothing behind it changes
+echo 'ran: 2. deps/ or a folder in it is a link: not followed, nothing behind it changes'
 pkg lib 1.0.0
 app a2; ok add "$fledge" add "$dir/src/lib"
-if [ -z "$win" ]; then
-    ln -s "$dir/victim" deps; no "deps is a link" FDG0027 "is a link" "$fledge" vendor; rm deps
-    mkdir deps; ln -s "$dir/victim" deps/lib; no "deps/lib is a link" FDG0027 "is a link" "$fledge" vendor
-    no "fetch with a linked package" FDG0027 "is a link" "$fledge" fetch
-    no "remove with a linked package" FDG0027 "is a link" "$fledge" remove lib
-    [ "$(ls "$dir/victim")" = keep ] || fail "a link in deps/ was followed"
-    rm -rf deps
-fi
+folder_link "$dir/victim" "$PWD/deps"; no "deps is a link" FDG0027 "is a link" "$fledge" vendor; unlink_folder "$PWD/deps"
+mkdir deps; folder_link "$dir/victim" "$PWD/deps/lib"; no "deps/lib is a link" FDG0027 "is a link" "$fledge" vendor
+no "fetch with a linked package" FDG0027 "is a link" "$fledge" fetch
+no "remove with a linked package" FDG0027 "is a link" "$fledge" remove lib
+[ "$(ls "$dir/victim")" = keep ] || fail "a link in deps/ was followed"
+unlink_folder "$PWD/deps/lib"; rm -rf deps
 # `remove` leaves folders in deps/ that fledge did not make
 toml "lib = { git = \"$dir/src/lib\", version = \"1.0.0\" }"; ok fetch "$fledge" fetch; ok vendor "$fledge" vendor; mkdir deps/mine
 ok remove "$fledge" remove lib; [ -d deps/mine ] && [ ! -d deps/lib ] || fail "remove: $(ls deps)"
 
 # 3. values from an index, a lock or a manifest that would be options or lines for curl and git
+echo 'ran: 3. values from an index, a lock or a manifest that would be options or lines for curl and git'
 echo payload > "$dir/payload"
 for dl in "$file/payload\\noutput = /dev/null\\nurl = $file/payload\\noutput = $dir/pwned\\n#" "$file/payload\\\"" "-o$dir/pwned" "ftp://127.0.0.1/x" "ext::sh -c x" "http://example.invalid/x" "https://u:p@example.invalid/x" "https://-x/y"; do
     case $dl in *://*) ;; *) continue ;; esac
@@ -105,7 +110,7 @@ for i in ../../victim /x '' nul; do lock "$G" "$R" "" "" ; sed -i.b "s|^id = .*|
 echo '<<<<<<< HEAD' > fledge.lock; no "a lock with conflict marks" FDG0027 "fledge.lock" "$fledge" fetch
 printf 'version = "2"\n' > fledge.lock; no "a lock of another version" FDG0027 "unsupported version" "$fledge" fetch
 case $(printf 'use inj\n\nfn main() {\n\tprint(1)\n}\n' > main.fdg; "$fledge" check main.fdg) in *FDG0005*"unsupported version"*) ;; *) fail "check with a bad lock: $("$fledge" check main.fdg)" ;; esac
-for u in 'ext::sh -c x' --upload-pack=x -x 'https://h/x y' 'https://user:zqx@127.0.0.1:1/x.git' 'ssh://-oProxyCommand=x/y' 'git@-oProxyCommand=x:y' 'http://example.invalid/x.git' 'ftp://h/x'; do
+for u in 'ext::sh -c x' --upload-pack=x -x 'https://h/x y' 'https://user:zqx@127.0.0.1:1/x.git' 'ssh://-oProxyCommand=x/y' 'git@-oProxyCommand=x:y' 'http://example.invalid/x.git' 'ftp://h/x' '//127.0.0.1/share/x' 'file:////127.0.0.1/share/x' 'file:///%5C127.0.0.1/x' '\\127.0.0.1\share' '//?/C:/x' 'C:x'; do
     app a3c; no "add $u" FDG0027 "" "$fledge" add "$u"
     case $out in *zqx*) fail "a password in a message: $out" ;; esac
     grep -q 'git =' fledge.toml 2> /dev/null && fail "add $u wrote fledge.toml"
@@ -114,6 +119,7 @@ for r in --help 'HEAD~1' 'a..b' 'v1^{}' 'a b'; do app a3d; no "add @$r" FDG0027 
 [ -e "$dir/pwned" ] && fail "a value became an option: a file was written"
 
 # 4. hashes of index entries: missing or malformed is refused, not taken as new
+echo 'ran: 4. hashes of index entries: missing or malformed is refused, not taken as new'
 printf '{"files":{"p.fdg":"eA=="}}' > "$dir/p.dl"
 for h in '' sha256- "md5-$H0" "sha256-$(printf '%s' "$H0" | tr 0 A)"; do fresh; idx p "$(ver 1.0.0 "\"dl\":\"$file/p.dl\"" "$h" "")"; app a4; FLEDGE_INDEX=$I no "index hash '$h'" FDG0027 "SHA-256" "$fledge" add p; done
 idx p "{\"version\":\"1.0.0\",\"dl\":\"$file/p.dl\",\"deps\":{}}"; FLEDGE_INDEX=$I no "index entry without hash" FDG0027 "no hash" "$fledge" add p
@@ -122,6 +128,7 @@ printf '{"name":"other","versions":[]}' > "$dir/idx/packages/p.json"; FLEDGE_IND
 printf '{"name":"p","name":"p","versions":[]}' > "$dir/idx/packages/p.json"; FLEDGE_INDEX=$I no "a key twice" FDG0027 "duplicate key" "$fledge" add p
 
 # 5. the same version with other contents: a moved tag, a changed index entry, another index
+echo 'ran: 5. the same version with other contents: a moved tag, a changed index entry, another index'
 pkg geom 1.0.0; pkg other 1.0.0
 app a5; ok add "$fledge" add "$dir/src/geom"; cp fledge.lock lock0; cp fledge.toml toml0
 cd "$dir/src/geom" && echo '// more' >> geom.fdg && git commit -qam two && git tag -f v1.0.0 > /dev/null; cd "$dir/a5" || exit 1
@@ -144,6 +151,7 @@ FLEDGE_INDEX="$file/idx2/" no "another index has other files" FDG0026 "must not 
 unset FLEDGE_INDEX
 
 # 6. a lock that takes a package from elsewhere than fledge.toml says
+echo 'ran: 6. a lock that takes a package from elsewhere than fledge.toml says'
 fresh; pkg trap 1.0.0; app a6; ok add "$fledge" add "$dir/src/lib"; printf 'use lib\n\nfn main() {\n\tprint(lib.v())\n}\n' > main.fdg
 app a6b; ok add "$fledge" add "$dir/src/trap"; t=$(sed -n '/^\[\[package/,$p' fledge.lock); cd "$dir/a6" || exit 1
 { sed '/^\[\[package/,$d' fledge.lock | sed 's/id = "lib"/id = "trap"/'; echo "$t"; } > l2; mv l2 fledge.lock
@@ -151,6 +159,7 @@ no "a lock with another source" FDG0025 "does not match" "$fledge" fetch --locke
 case $("$fledge" run main.fdg) in *FDG0005*) ;; *) fail "run with a lock of another source" ;; esac
 
 # 7. the cache: changed, added and removed files, links, and what the hash would not see
+echo 'ran: 7. the cache: changed, added and removed files, links, and what the hash would not see'
 fresh; app a7; ok add "$fledge" add "$dir/src/lib"; printf 'use lib\n\nfn main() {\n\tprint(lib.v())\n}\n' > main.fdg
 c=$(dirname "$(ls "$FLEDGE_HOME"/pkg/*/lib.fdg)")
 spoil() {
@@ -161,10 +170,12 @@ spoil() {
         in-deps) mkdir "$c/deps"; echo x > "$c/deps/x.c" ;;
         in-git) mkdir "$c/.git"; echo x > "$c/.git/x.c" ;;
         link) cp "$c/lib.fdg" "$dir/l.fdg"; rm "$c/lib.fdg"; ln -s "$dir/l.fdg" "$c/lib.fdg" ;;
+        folder-link) folder_link "$dir/victim" "$c/more" ;;
         fifo) mkfifo "$c/pipe" ;;
     esac
 }
-kinds="changed added removed in-deps in-git"; [ -z "$win" ] && kinds="$kinds link fifo"
+kinds="changed added removed in-deps in-git folder-link"
+if [ -z "$win" ]; then kinds="$kinds link fifo"; else echo "SKIP links to files and named pipes in the cache: Windows makes them only for administrators, or not in a folder"; fi
 for k in $kinds; do
     spoil $k; out=$("$fledge" run main.fdg 2>&1); case $out in *FDG0005*"integrity"*) ;; *) fail "run with a cache that was $k: $out" ;; esac
     ok "fetch repairs a cache that was $k" "$fledge" fetch; [ "$("$fledge" run main.fdg 2>&1)" = 1 ] || fail "run after the repair of $k: $("$fledge" run main.fdg)"
@@ -178,6 +189,7 @@ for k in $kinds; do
 done
 
 # 8. trees that cannot be stored safely everywhere: made with git's own tools, no checkout
+echo 'ran: 8. trees that cannot be stored safely everywhere: made with gits own tools, no checkout'
 blob() { printf x | git hash-object -w --stdin; }
 tree() { printf '100644 blob %s\tf\n' "$(blob)" | git mktree; }
 entry() { # what the tree gets
@@ -223,6 +235,7 @@ pkg withdeps 1.0.0; mkdir deps; echo x > deps/x.c; git add -A; git commit -qm d;
 case $out in *'"fetched":[]'*) ;; *) fail "the cache of a package with deps/ does not hold: $out" ;; esac
 
 # 9. look-alike names and dependency confusion
+echo 'ran: 9. look-alike names and dependency confusion'
 fresh; export FLEDGE_INDEX=$I
 for n in js0n json_ j_son; do small $n x; app a9; no "add $n" FDG0027 "looks like \`json\`" "$fledge" add $n; ok "add $n --as" "$fledge" add $n --as own; done
 small vectors x; small vect0rs x; app a9; ok "add vectors" "$fledge" add vectors; no "like one that is there" FDG0027 "looks like \`vectors\`" "$fledge" add vect0rs
@@ -234,6 +247,7 @@ no "a name the index lacks" FDG0025 "no package \`corp\`" "$fledge" fetch
 pkg rel 1.0.0 $'\n[dependencies]\nx = { git = "../lib", version = "1.0.0" }\n'; app a9; no "a relative path in a package" FDG0027 "relative path" "$fledge" add "$dir/src/rel"
 
 # 10. conflicts deeper down are errors that name who asks
+echo 'ran: 10. conflicts deeper down are errors that name who asks'
 pkg base 1.0.0; sed -i.b 's/1.0.0/2.0.0/' fledge.toml; rm -f fledge.toml.b; git commit -qam two; git tag v2.0.0
 pkg one 1.0.0 $'\n[dependencies]\nbase = { git = "'"$dir/src/base"$'", version = "1.0.0" }\n'
 pkg two 1.0.0 $'\n[dependencies]\nbase = { git = "'"$dir/src/base"$'", version = "2.0.0" }\n'
@@ -245,6 +259,7 @@ printf 'use one\n\nfn main() {\n\tprint(one.v())\n}\n' | tee ../a/src/m.fdg > m.
 [ "$("$fledge" run ../a/src/m.fdg)" = 1 ] || fail "monorepo: a/src"; case $("$fledge" check m.fdg) in *FDG0005*) ;; *) fail "monorepo: b sees the packages of a" ;; esac
 
 # 11. offline: only the cache, deps/ and a lock that fits; the sources are away
+echo 'ran: 11. offline: only the cache, deps/ and a lock that fits; the sources are away'
 fresh; app a11; ok add "$fledge" add "$dir/src/one"; mv "$dir/src" "$dir/away"
 ok "fetch --offline" "$fledge" fetch --offline; rm -rf "$FLEDGE_HOME/pkg"; ok "from the mirror" "$fledge" fetch --offline
 cp fledge.lock l; rm fledge.lock; no "offline without a lock" FDG0025 "offline" "$fledge" fetch --offline; mv l fledge.lock
@@ -255,6 +270,7 @@ mv "$dir/away" "$dir/src"
 export FLEDGE_INDEX=$I; small p x; app a11; ok "add p" "$fledge" add p; unset FLEDGE_INDEX
 
 # 12. git variables of the caller (a hook, a worktree) never lead fledge into the caller's repository
+echo 'ran: 12. git variables of the caller (a hook, a worktree) never lead fledge into the callers repository'
 mkdir -p "$dir/mine"; cd "$dir/mine" || exit 1; git init -q; echo a > a; git add a; git commit -qm a; git branch kept; git tag t; git checkout -q --detach; git remote add origin "$dir/src/lib"
 state() { git -C "$dir/mine" for-each-ref; git -C "$dir/mine" rev-parse HEAD; git -C "$dir/mine" status --porcelain; sha < "$dir/mine/.git/index"; sha < "$dir/mine/.git/config"; }
 before=$(state); fresh; app a12
@@ -264,12 +280,11 @@ for c in fetch update vendor "remove lib"; do ok "$c in a hook" env "${vars[@]}"
 for v in "${vars[@]}"; do app a12; ok "add with ${v%%=*}" env "$v" "$fledge" add "$dir/src/lib"; done
 [ "$(state)" = "$before" ] || fail "fledge changed the caller's repository: $before -> $(state)"
 # a mirror that is a link to a repository of the user is not fetched into
-if [ -z "$win" ]; then
-    m=$(ls -d "$FLEDGE_HOME"/git/*); rm -rf "$m"; ln -s "$dir/mine/.git" "$m"; app a12; no "a linked mirror" FDG0027 "not a mirror" "$fledge" add "$dir/src/lib"
-    [ "$(state)" = "$before" ] || fail "fledge fetched through a link"
-fi
+m=$(ls -d "$FLEDGE_HOME"/git/*); rm -rf "$m"; folder_link "$dir/mine/.git" "$m"; app a12; no "a linked mirror" FDG0027 "not a mirror" "$fledge" add "$dir/src/lib"
+[ "$(state)" = "$before" ] || fail "fledge fetched through a link"
 
 # 13. interrupted work: a half-made mirror, package folder or lock is never taken for a whole one
+echo 'ran: 13. interrupted work: a half-made mirror, package folder or lock is never taken for a whole one'
 fresh; app a13; ok add "$fledge" add "$dir/src/lib"; cp fledge.lock l0
 p=$(ls -d "$FLEDGE_HOME"/pkg/*); rm "$p/.fledge-ok" "$p/lib.fdg"; ok "a half-written package" "$fledge" fetch; [ -f "$p/lib.fdg" ] || fail "a half-written package was taken"
 m=$(ls -d "$FLEDGE_HOME"/git/*); rm -rf "$FLEDGE_HOME/pkg"; mv "$m" "$m.tmp1"; ok "a clone that stopped" "$fledge" fetch
@@ -278,6 +293,7 @@ rm -rf "$FLEDGE_HOME/pkg"; find "$m/objects" -type f | while read -r f; do chmod
 cmp -s fledge.lock l0 || fail "failed commands changed the lock"
 
 # 14. several at once: one cache, and one project
+echo 'ran: 14. several at once: one cache, and one project'
 fresh; for i in 1 2 3 4 5 6 7 8; do mkdir -p "$dir/par$i"; (cd "$dir/par$i" && "$fledge" add "$dir/src/one" > out 2>&1 || echo "FAILED $(cat out)" > bad) & done; wait
 (cd "$dir/src/lib" && for i in $(seq 30); do git branch "b$i"; done)
 for i in 1 2 3 4 5 6 7 8; do (cd "$dir/par1" && "$fledge" add "$dir/src/lib" --as "l$i" > "out$i" 2>&1 || echo "FAILED $(cat "out$i")" > "bad$i") & done; wait
@@ -286,6 +302,7 @@ cd "$dir/par1" || exit 1; ok "the lock after that is whole" "$fledge" fetch
 ls -A "$FLEDGE_HOME/pkg" | grep -q '^\.fledge' && fail "left over: $(ls -A "$FLEDGE_HOME/pkg")"
 
 # 15. what comes from a host: no paths of this machine, no endless answers, no token for another host, redirects
+echo 'ran: 15. what comes from a host: no paths of this machine, no endless answers, no token for another host, redirects'
 if command -v python3 > /dev/null; then
     mkdir -p "$dir/www/packages"; cat > "$dir/serve.py" << 'E'
 import http.server, sys
@@ -338,10 +355,12 @@ E
 fi
 
 # 16. publish sends only what git has: no ignored files
+echo 'ran: 16. publish sends only what git has: no ignored files'
 pkg secretive 1.0.0; echo .env > .gitignore; git add -A; git commit -qm i; git tag -f v1.0.0 > /dev/null; h1=$("$fledge" publish --dry-run); echo KEY=1 > .env; h2=$("$fledge" publish --dry-run)
 [ -n "$h1" ] && [ "$h1" = "$h2" ] || fail "publish sees an ignored file"
 
 # 17. a package that cannot be used is no standard module of its name; its C files are its own; fix leaves it alone
+echo 'ran: 17. a package that cannot be used is no standard module of its name; its C files are its own; fix leaves it alone'
 pkg shadow 1.0.0; fresh; app a17; ok "add as own" "$fledge" add "$dir/src/shadow" --as own; sed -i.b 's/own = /json = /' fledge.toml fledge.lock
 printf 'use json\n\nfn main() {\n\tprint(1)\n}\n' > main.fdg; ok "a package called json" "$fledge" check main.fdg; fresh
 case $("$fledge" check main.fdg) in *FDG0005*"cannot be used yet"*) ;; *) fail "json of a package that is gone became the standard one: $("$fledge" check main.fdg)" ;; esac
@@ -354,6 +373,18 @@ for l in ../outside.c "$dir/src/outside.c" c/in.c; do
     out=$("$fledge" run main.fdg 2>&1)
     case $l in c/in.c) [ "$out" = 6 ] || fail "a C file of the package: $out" ;; *) case $out in *FDG0009*"outside the package"*) ;; *) fail "link $l: $out" ;; esac ;; esac
 done
+# the same for JavaScript; and names that are no file of a package are refused by their text, so nothing is opened
+pkg jlib 1.0.0 $'capabilities = "ffi"\n'; mkdir js; echo 'export function twice(x) { return 2 * x }' > js/in.js; cp js/in.js ../outside.js; cp ../outside.c js/in.c
+for l in ../outside.js "$dir/src/outside.js" ../outside.c //127.0.0.1/s/x.js //127.0.0.1/s/x.c //?/C:/x.c nul.c js/con.js js/in.c:s.c js/../../x.js js/in.js; do
+    cd "$dir/src/jlib" || exit 1
+    printf 'link "%s"\n\nextern fn twice(x: i32) -> i32\n\nfn v() -> int {\n\treturn int(twice(3))\n}\n' "$l" > jlib.fdg; git add -A; git commit -qm "$l"; git tag -f v1.0.0 > /dev/null
+    fresh; mkdir -p "$FLEDGE_HOME/pkg"; cp "$dir/src/outside.js" "$dir/src/outside.c" "$FLEDGE_HOME/pkg/"; app a17; ok "add jlib" "$fledge" add "$dir/src/jlib"; printf 'use jlib\n\nfn main() {\n\tprint(jlib.v())\n}\n' > main.fdg
+    out=$("$fledge" check main.fdg 2>&1)
+    case $l in js/in.js) case $out in *'"ok":true'*) ;; *) fail "a JavaScript file of the package: $out" ;; esac ;; *) case $out in *FDG0009*"outside the package"*) ;; *) fail "link $l: $out" ;; esac ;; esac
+done
+# git finds no hooks of others: the folder for them is fledge's own and empty
+fresh; app a17; mkdir -p "$FLEDGE_HOME/no-hooks"; echo x > "$FLEDGE_HOME/no-hooks/reference-transaction"; no "a hooks folder with files" FDG0027 "must be an empty folder" "$fledge" add "$dir/src/lib"
+fresh
 pkg broken 1.0.0; printf 'fn v() -> int {\n\tlet x = lenght("ab")\n\treturn x\n}\n' > broken.fdg; git commit -qam b; git tag -f v1.0.0 > /dev/null; app a17; ok "add broken" "$fledge" add "$dir/src/broken"
 printf 'use broken\n\nfn main() {\n\tprint(broken.v())\n}\n' > main.fdg; "$fledge" fix main.fdg > /dev/null 2>&1; grep -q lenght "$FLEDGE_HOME"/pkg/*/broken.fdg || fail "fledge fix changed a fetched package"
 
