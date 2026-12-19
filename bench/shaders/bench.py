@@ -152,13 +152,18 @@ def output(name, outs):
     return open(outs[-1] if which == "target" else os.path.join(TMP, f"{name}.run", f"r{which}.out"), "rb").read()
 
 
-def wall(cmd, runs):
-    ts = []
+def wall(cmds, runs):
+    """Median wall ms of each column's commands (summed); the columns take turns in each round."""
+    ts = {col: [] for col in cmds}
     for _ in range(runs):
-        t = time.perf_counter()
-        sh(cmd)
-        ts.append((time.perf_counter() - t) * 1000)
-    return statistics.median(ts)
+        for col, cs in cmds.items():
+            t = 0.0
+            for cmd in cs:
+                s = time.perf_counter()
+                sh(cmd)
+                t += (time.perf_counter() - s) * 1000
+            ts[col].append(t)
+    return {col: statistics.median(v) for col, v in ts.items()}
 
 
 def source_files(name):
@@ -173,29 +178,33 @@ sh(["clang", "-fobjc-arc", "-O2", os.path.join(HERE, "..", "..", "tests", "shade
 gpu, compile_ms, msl_size, spv_size, toks, nlines = [], [], [], [], [], []
 for name in SHADERS:
     vs, spv = versions(name)
-    times, ref = {}, None
-    for col in ["msl"] + [c for c in COLS if c != "msl"]:
-        ms = []
-        for _ in range(RUNS):
+    # the columns take turns in each run, so that a change of the GPU's clock or of the load hits all of them
+    order = ["msl"] + [c for c in COLS if c != "msl"]
+    ms, ref = {col: [] for col in order}, None
+    for r in range(RUNS):
+        for col in order:
             t, outs = run(name, vs[col], REPEAT)
-            ms.append(t)
-        got = output(name, outs)
-        if col == "msl":
-            ref = got
-        else:
-            bad = compare(name, got, ref)
-            if bad:
-                sys.exit(f"{name}, {col}: the output differs from MSL's: {bad}")
-        times[col] = statistics.median(ms)
+            ms[col].append(t)
+            if r:
+                continue
+            got = output(name, outs)
+            if col == "msl":
+                ref = got
+            else:
+                bad = compare(name, got, ref)
+                if bad:
+                    sys.exit(f"{name}, {col}: the output differs from MSL's: {bad}")
+    times = {col: statistics.median(ms[col]) for col in order}
     gpu.append((name, times))
     w = os.path.join(TMP, name)
     st = SHADERS[name][1]
-    c = {"fledge": wall([FLEDGE, "shader", f"{SRC}/{name}.fdg", "--target", "msl", "-o", w + ".x.metal"], 10),
-         "fledge via SPIR-V": wall([FLEDGE, "shader", f"{SRC}/{name}.fdg", "--target", "spirv", "-o", w + ".x.spv"], 10),
-         "msl": wall(["xcrun", "-sdk", "macosx", "metal", "-c", f"{SRC}/{name}.metal", "-o", w + ".air"], 10),
-         "wgsl": wall(["naga", f"{SRC}/{name}.wgsl", w + ".y.spv"], 10),
-         "glsl": sum(wall(["glslangValidator", "-V", f"{SRC}/{name}.{s}", "-o", w + ".y.spv"], 10) for s in st),
-         "hlsl": sum(wall(["glslangValidator", "-D", "-V", "-S", s, "-e", e, f"{SRC}/{name}.hlsl", "-o", w + ".y.spv"], 10) for s, e in st.items())}
+    cmds = {"fledge": [[FLEDGE, "shader", f"{SRC}/{name}.fdg", "--target", "msl", "-o", w + ".x.metal"]],
+            "fledge via SPIR-V": [[FLEDGE, "shader", f"{SRC}/{name}.fdg", "--target", "spirv", "-o", w + ".x.spv"]],
+            "msl": [["xcrun", "-sdk", "macosx", "metal", "-c", f"{SRC}/{name}.metal", "-o", w + ".air"]],
+            "wgsl": [["naga", f"{SRC}/{name}.wgsl", w + ".y.spv"]],
+            "glsl": [["glslangValidator", "-V", f"{SRC}/{name}.{s}", "-o", w + ".y.spv"] for s in st],
+            "hlsl": [["glslangValidator", "-D", "-V", "-S", s, "-e", e, f"{SRC}/{name}.hlsl", "-o", w + ".y.spv"] for s, e in st.items()]}
+    c = wall(cmds, 10)
     compile_ms.append((name, c))
     msl_size.append((name, {col: sum(os.path.getsize(p) for p in {p for p, _ in vs[col].values()}) / 1024 for col in COLS}))
     spv_size.append((name, {("fledge via SPIR-V" if k == "fledge" else k): v / 1024 for k, v in spv.items()}))
