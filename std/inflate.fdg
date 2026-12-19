@@ -3,6 +3,7 @@
 
 extern fn _new(format: int, limit: long) -> ptr = "fdg_inflate_new"
 extern fn _free(d: ptr) = "fdg_inflate_free"
+extern fn _null() -> ptr = "fdg_inflate_null"
 extern fn _is_null(d: ptr) -> bool = "fdg_inflate_is_null"
 extern fn _guess(data: str, n: long) -> long = "fdg_inflate_guess"
 extern fn _all(d: ptr, data: str, n: long, out: [u8], room: long) -> int = "fdg_inflate_all"
@@ -55,11 +56,10 @@ fn all(data: str, format: Format, limit: long) -> str! {
 
 // A stream that is decompressed piece by piece.
 struct Stream {
-	_d: ptr
+	_d: ptr // null once it is closed
 	_data: str // the input that was fed last
 	_at: long // how much of it is used
 	_last: bool
-	_open: bool
 	_out: [u8]
 }
 
@@ -67,7 +67,7 @@ struct Stream {
 fn open(format: Format, limit: long) -> Stream! {
 	let d = _new(_format(format), limit)
 	if _is_null(d) { fail("inflate: out of memory") }
-	return Stream { _d: d, _data: "", _at: 0, _last: false, _open: true, _out: array(65536, 0) }
+	return Stream { _d: d, _data: "", _at: 0, _last: false, _out: array(65536, 0) }
 }
 
 // Gives the stream the next part of its input; last: there is no more after it. Take everything out with `next`
@@ -80,9 +80,11 @@ fn feed(s: Stream, data: str, last: bool) {
 
 // The next bytes of the output, at most 64 KB; "" when the stream needs another `feed`, or at its end.
 fn next(s: Stream) -> str! {
-	if !s._open { fail("inflate: the stream is closed") }
+	if _is_null(s._d) { fail("inflate: the stream is closed") }
+	// programs can change these fields, and C relies on them
+	assert len(s._out)>0&&s._at>=0&&s._at<=long(len(s._data))
 	let before = _used(s._d)
-	let n = int(_step(s._d, s._data, long(len(s._data)), s._at, s._out, 65536, s._last))
+	let n = int(_step(s._d, s._data, long(len(s._data)), s._at, s._out, long(len(s._out)), s._last))
 	s._at += _used(s._d)-before
 	if n==0 {
 		let status = _status(s._d)
@@ -94,6 +96,6 @@ fn next(s: Stream) -> str! {
 
 // Frees the memory of the stream. Closing it twice does nothing.
 fn close(s: Stream) {
-	if s._open { _free(s._d) }
-	s._open = false
+	_free(s._d)
+	s._d = _null()
 }

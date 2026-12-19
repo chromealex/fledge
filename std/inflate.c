@@ -1035,6 +1035,7 @@ int64_t fdg_inflate_step(void *h, const char *in, int64_t n, int64_t from, uint8
     }
 }
 
+void *fdg_inflate_null(void) { return 0; }
 _Bool fdg_inflate_is_null(void *h) { return h == 0; }
 void fdg_inflate_copy(uint8_t *to, const uint8_t *from, int64_t n) {
     if (n > 0) memcpy(to, from, (size_t)n);
