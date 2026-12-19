@@ -372,22 +372,14 @@ fn cap_stores(f: &Func, values: &Vals) -> Vec<usize> {
     }
     fn walk(b: &[Stmt], f: &Func, v: &mut Vec<usize>, values: &Vals) {
         for s in b {
-            match &s.k {
-                SK::Assign(l, _, _) => {
-                    if let Some(off) = root(l).filter(|_| !plain(&l.ty, values) || matches!(l.k, EK::Index(ref x, _) if matches!(x.ty, Ty::Map(..)))) {
-                        if let Some(k) = f.env.off.iter().position(|o| *o == off) {
-                            v.push(k);
-                        }
+            if let SK::Assign(l, _, _) = &s.k {
+                if let Some(off) = root(l).filter(|_| !plain(&l.ty, values) || matches!(l.k, EK::Index(ref x, _) if matches!(x.ty, Ty::Map(..)))) {
+                    if let Some(k) = f.env.off.iter().position(|o| *o == off) {
+                        v.push(k);
                     }
                 }
-                SK::If(_, x, y) => {
-                    walk(x, f, v, values);
-                    walk(y, f, v, values);
-                }
-                SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => walk(x, f, v, values),
-                SK::Match(m) => m.arms.iter().for_each(|a| walk(&a.body, f, v, values)),
-                _ => {}
             }
+            blocks(s).into_iter().for_each(|b| walk(b, f, v, values));
         }
     }
     walk(&f.body, f, &mut v, values);
