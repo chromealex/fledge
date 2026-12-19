@@ -208,15 +208,15 @@ Other things must be written differently but can be: lane-wise comparisons (150 
 written parameters (28), helper functions that read or write a buffer (about 24: only an entry point takes buffers, so
 their accesses move there), push constants (15, a uniform buffer in Fledge).
 
-The last five blocks of the table (pointers, draws) stay out of 1.0. Read against their code, the rewrites of spec/shaders.md
-("What GPU code cannot do") mean for them:
+Pointers in buffers and draws encoded on the GPU stay out of 1.0. What to do with the five blocks that use them (the general
+rewrites: spec/shaders.md, "What GPU code cannot do"):
 
-| Block | Rewrite | What it takes |
+| Block | What to do | Change in the engine |
 |---|---|---|
-| engine/render/RtDeform.cpp (GLSL) | one buffer with offsets | nothing new: the same source has this variant already (`AIVERSE_DEFORM_STORAGE_SOURCE`), and its Metal twin works so |
-| engine/render/RtGeometryShaders.h (GLSL, MSL) | one buffer with offsets | the engine must put the vertices and indices of all ray-traced meshes into one buffer; today each mesh has its own, found by address |
-| engine/gfx/metal/GfxMetal.mm, per-draw materials (MSL) | `draw_indexed_args` | the same draws, but not the buffers it binds for each: materials must be looked up by first_instance, their textures in a table. Off unless `AIVERSE_GPU_ENCODED_ICB=1`, at most 256 draws |
-| engine/gfx/metal/GfxMetal.mm, `encode_runs` (MSL) | `draw_indexed_args` | the same draws in the same order, but Metal then needs a call of the CPU for each, up to 65,536, which this block is there to avoid. Better kept in MSL |
+| engine/render/RtDeform.cpp (GLSL) | port the variant with one buffer and offsets that the same source already has (`AIVERSE_DEFORM_STORAGE_SOURCE`); its Metal twin works the same way | none in the shader interface: that variant's bindings |
+| engine/render/RtGeometryShaders.h (two blocks: GLSL, MSL) | one shared buffer with offsets, as tests/shaders/bigbuffer.fdg | put the vertices and indices of all ray-traced meshes into one buffer, and their offsets into the instance records in place of the addresses; today each mesh has its own buffers |
+| engine/gfx/metal/GfxMetal.mm, per-draw materials (MSL) | write `draw_indexed_args`, as tests/shaders/culldraws.fdg; find the material by first_instance and its textures in a texture table | put the material records of all draws into one buffer and their textures into one table, in place of buffers bound for each draw. Today the block is off unless `AIVERSE_GPU_ENCODED_ICB=1`, with at most 256 draws |
+| engine/gfx/metal/GfxMetal.mm, `encode_runs` (MSL) | keep it in MSL, beside the Fledge shaders: [Together with hand-written MSL](../../spec/shaders.md#together-with-hand-written-msl) | none. With `draw_indexed_args` the CPU would encode a call for each draw on Metal, up to 65,536, which this block is there to avoid |
 
 This is from reading the code; nothing was run inside AIVERSE.
 
