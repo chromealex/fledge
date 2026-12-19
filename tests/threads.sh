@@ -122,17 +122,17 @@ cat >"$dir/files/work.fdg" <<'END'
 use lib
 fn block() {
 	parallel {
-		let a = small(1)
-		let b = small(7)
+		let a = lib.small(1)
+		let b = lib.small(7)
 	}
 }
 fn jobs() {
 	let g = graph()
-	job(g, () => small(1))
-	job(g, () => small(8))
+	job(g, () => lib.small(1))
+	job(g, () => lib.small(8))
 	run(g)
 }
-fn task() { print(wait(spawn small(9))) }
+fn task() { print(wait(spawn lib.small(9))) }
 fn stuck() {
 	let ch: chan[int] = channel(1)
 	receive(ch)
@@ -143,11 +143,11 @@ use lib
 use work
 fn main() {
 	let k = trim(read_input())
-	if k=="block" { block() }
-	if k=="jobs" { jobs() }
-	if k=="task" { task() }
-	if k=="stuck" { stuck() }
-	if k=="here" { wait(spawn small(9)) }
+	if k=="block" { work.block() }
+	if k=="jobs" { work.jobs() }
+	if k=="task" { work.task() }
+	if k=="stuck" { work.stuck() }
+	if k=="here" { wait(spawn lib.small(9)) }
 }
 END
 cd "$dir/files" || exit 1
