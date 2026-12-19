@@ -295,6 +295,7 @@ impl Low<'_> {
                 Conc::Lock { m, body, id, .. } => self.lock(m, body, id, sp, out),
             },
             SK::Each(_, _, c, body, id) if matches!(c.ty, Ty::Handle(CHAN, _)) => self.receive_all(c, body, id, sp, out),
+            k if k.stream().is_some() => self.stream(k, out),
             k => out.push(stmt(k, sp)),
         }
     }
@@ -619,6 +620,27 @@ impl Low<'_> {
         });
         body.push(unlock());
         out.extend(body);
+    }
+
+    /// `for r in q` over a stream, as src/check/stream.rs makes it: without its block, and with the `stop` that
+    /// follows the loop also before each `return` in it
+    fn stream(&mut self, k: SK, out: &mut Vec<Stmt>) {
+        let SK::If(_, mut b, _) = k else { unreachable!() };
+        // no longer the mark: the block around may be all of a user's `if`, which would look like a stream then
+        if let SK::Let(n, ..) = &mut b[0].k {
+            *n = "_".into();
+        }
+        if b.len() == 3 {
+            let stop = b.pop().unwrap();
+            let ret = self.p.funcs[self.f].ret_ty.clone();
+            // depth 1: a `break` or `continue` goes on to the loop or to the `stop` after it
+            leave(&mut b, 1, &|| stop.clone(), &mut |e| {
+                let (r, sp) = (self.local(ret.clone()), e.sp);
+                (let_(r, e, false), var(r, &ret, sp))
+            });
+            b.push(stop);
+        }
+        out.extend(b);
     }
 
     /// `for x in c`: receives until c is closed and empty

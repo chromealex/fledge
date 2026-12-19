@@ -61,6 +61,16 @@ fn next(r: Reader) -> [str]? {
 	return f
 }
 
+// Ends the reading before the last row and closes the file; the end of the rows does this too.
+fn stop(r: Reader) {
+	if r._more {
+		_close(r._f)
+		r._f = _none()
+		r._more = false
+	}
+	r.i = r.n
+}
+
 // The fields of the next row, or an empty array at the end (or after an error). Empty lines are skipped.
 fn row(r: Reader) -> [str] {
 	let s = r.s

@@ -271,6 +271,21 @@ pub enum SK {
     /// `parallel` and `lock` (spec/concurrency.md); src/conc.rs turns them into other statements before the backends
     Conc(Box<Conc>),
 }
+/// The name of the local that holds the stream of `for r in q` (src/check/stream.rs); programs cannot write it.
+pub const STREAM: &str = "for q";
+impl SK {
+    /// The parts of a checked loop over a stream: the stream, the loop variable's arm, and the statements themselves.
+    pub fn stream(&self) -> Option<(&Expr, &Arm, &[Stmt])> {
+        let SK::If(_, b, _) = self else { return None };
+        match (b.first().map(|s| &s.k), b.get(1).map(|s| &s.k)) {
+            (Some(SK::Let(n, .., q, _)), Some(SK::While(_, w))) if n == STREAM => match &w[0].k {
+                SK::Match(m) => Some((q, &m.arms[0], b)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
 /// A statement of spec/concurrency.md.
 #[derive(Clone, Debug)]
 pub enum Conc {

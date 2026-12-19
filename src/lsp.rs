@@ -361,6 +361,9 @@ impl Analysis {
         let mut a = Analysis { files, prog, pts: vec![] };
         let mut pts = vec![];
         for (sp, home, name) in used {
+            if sp.s == sp.e {
+                continue; // the `next` and `stop` of a loop over a stream
+            }
             pts.push(Pt { sp, what: What::Item(home, name), ty: Ty::Void });
         }
         // the items themselves, where they are defined
@@ -719,6 +722,14 @@ impl Walk<'_> {
         }
     }
     fn stmt(&mut self, st: &Stmt) {
+        if let Some((q, a, _)) = st.k.stream() {
+            // only what the program says
+            if let (Some(PK::Name(.., Some(names))), Some(b)) = (a.pats.first().map(|p| &p.k), a.binds.first()) {
+                self.decl(names[0].1, b.1);
+            }
+            self.expr(q);
+            return self.stmts(&a.body);
+        }
         match &st.k {
             SK::Let(_, nsp, _, _, _, v, id) => {
                 self.decl(*nsp, *id);
