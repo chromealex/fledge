@@ -67,30 +67,6 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - llm: Anthropic Messages API and OpenAI-compatible chat, with tools, streaming and JSON output.
 - Media: image (PNG and more, resize, crop), audio, window (offscreen and SDL2).
 
-### Performance and size
-
-- Built programs drop runtime code they do not use (`-dead_strip`, `--gc-sections`): hello world and fib are about
-  52 KB instead of 180 KB, a program with regex 105 KB instead of 216 KB.
-- Release builds keep the runtime as a clang precompiled header in the build cache, and the compiler's version:
-  a rebuild after a change is about twice as fast. The first build of a program is as fast as before.
-- `regex`: groups by a bounded backtracker, search from an inner literal: captures 2x, replace 2.5x faster.
-- `terminal`: `progress` and `strip` in C: progress 5x, style 1.3x faster.
-- `math.sin` and `math.cos` are pure for the C compiler (computed once for equal calls): trig 1.4x faster in
-  release builds, with the same bits in every mode.
-- Calls of C functions with `str` parameters: one call to copy each text (`fledge run`: 23 -> 9 ns a call).
-- The arena of a thread is one thread-local struct (fewer lookups of thread-local variables on macOS).
-- `link "z"` and other libraries in usual places no longer run pkg-config before `fledge run`: 70 ms less start-up.
-- `image`: PNG reading inflates with the system's zlib (2x faster), JPEG decoding uses stb's NEON code on ARM64
-  (1.3x faster). PNG and JPEG files are decoded straight into the pixels of the image, without a second copy, and
-  JPEG files are written about 2 times as fast. `resize` makes the same pixels 3 times as fast on ARM64, faster on x86-64 too, and no longer
-  keeps a copy of the whole picture.
-- `image`: PNG files are written by Fledge's own encoder. Short trials on the picture decide whether it looks for
-  repeated parts. Photos are written 4 to 10 times as fast as with zlib at level 2, text and user interfaces 2 times,
-  and a noisy picture with stripes 2 times. Files were at most 1.15 times as large in our tests, often smaller
-  (bench/modules/README.md). Pictures without transparency are written as RGB, without alpha: photos are about 14%
-  smaller, and `read` gives the same pixels as before.
-- `image.read` and `audio.read` read from pipes too (`/dev/stdin`, a named pipe), with the same results as from a file.
-
 ### Tools
 
 - Editor support: `fledge lsp`, a language server (diagnostics, go to definition, hover with types, fixes as code
@@ -138,6 +114,8 @@ Measurements are in README.md and bench/*/README.md.
   smaller. Pictures without transparency are written as RGB, without alpha; `read` gives the same pixels.
 - `image`: PNG reading inflates with the system's zlib and JPEG decoding uses NEON on ARM64; both decode straight into the
   pixels of the image. JPEG files are written faster.
+- `image.resize` makes the same pixels faster and no longer keeps a copy of the whole picture.
+- `window`: a window used on another thread than its own stops the program with an error.
 - `image.read` and `audio.read` read from pipes too (`/dev/stdin`, a named pipe), with the same results as from a file.
 - `regex`: groups by a bounded backtracker, search from an inner literal.
 - `json`: `read` and `parse` check and convert each number once and look through texts 8 bytes at a time; `write` and
