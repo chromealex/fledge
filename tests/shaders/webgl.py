@@ -56,6 +56,9 @@ for k, w in enumerate(res):
     elif w[0] == "tex":
         vs_ = values(w[4:])
         binds.append({"kind": "tex", "w": int(w[2]), "h": int(w[3]), "data": base64.b64encode(struct.pack(f"<{len(vs_)}f", *vs_)).decode()})
+    elif w[0] == "mip":
+        vs_ = values(w[5:])
+        binds.append({"kind": "mip", "w": int(w[2]), "h": int(w[3]), "levels": int(w[4]), "data": base64.b64encode(struct.pack(f"<{len(vs_)}f", *vs_)).decode()})
     elif w[0] == "depth":
         vs_ = values(w[4:])
         binds.append({"kind": "depth", "w": int(w[2]), "h": int(w[3]), "data": base64.b64encode(struct.pack(f"<{len(vs_)}f", *vs_)).decode()})
@@ -70,7 +73,7 @@ for text in (vs, fs):
         names["textures"].append([int(m[1]), int(m[2]) if m[2] else -1, m[3]])
     for m in re.finditer(r"^// buffer binding (\d+) \(\w+\): (\w+)$", text, re.M):
         names["blocks"].append([int(m[1]), m[2]])
-job = {"instances": int(draw.get("instances", 1)), "targets": int(draw.get("targets", 1)), "vs": vs, "fs": fs, "w": W, "h": H, "binds": binds, "names": names}
+job = {"instances": int(draw.get("instances", 1)), "targets": int(draw.get("targets", 1)), "depth": int(draw.get("depth", 0)), "vs": vs, "fs": fs, "w": W, "h": H, "binds": binds, "names": names}
 page = os.path.join(work, f"{name}.webgl.html")
 open(page, "w").write("""<html><body><pre id=o>not run</pre><script>
 const job = JOB;
@@ -108,12 +111,19 @@ try {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT32F, r.w, r.h, 0, gl.DEPTH_COMPONENT, gl.FLOAT, new Float32Array(bytes(r.data).buffer));
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+    } else if (r.kind == 'mip') {
+      const d = new Float32Array(bytes(r.data).buffer);
+      for (let l = 0, w = r.w, h = r.h, at = 0; l < r.levels; l++) {
+        gl.texImage2D(gl.TEXTURE_2D, l, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, d.subarray(at, at + w * h * 4));
+        at += w * h * 4; w = Math.max(w >> 1, 1); h = Math.max(h >> 1, 1);
+      }
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, r.levels - 1);
     } else {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, r.w, r.h, 0, gl.RGBA, gl.FLOAT, new Float32Array(bytes(r.data).buffer));
     }
     const sm = s >= 0 ? job.binds[s] : {linear: false, repeat: false};
     const f = sm.linear ? gl.LINEAR : gl.NEAREST, wr = sm.repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, r.kind != 'mip' ? f : sm.linear ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST_MIPMAP_NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wr);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wr);
@@ -132,6 +142,15 @@ try {
     at.push(gl.COLOR_ATTACHMENT0 + k);
   }
   gl.drawBuffers(at);
+  if (job.depth) {
+    const z = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, z);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT32F, job.w, job.h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, z);
+    gl.enable(gl.DEPTH_TEST);
+    gl.clearDepth(1);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+  }
   gl.viewport(0, 0, job.w, job.h);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);

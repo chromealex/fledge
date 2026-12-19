@@ -120,7 +120,7 @@ pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)
         let fs: Vec<String> = L[..n].iter().map(|l| format!("{l}: vec{n}")).collect();
         let _ = writeln!(out, "struct mat{n} {{ {} }}", fs.join(", "));
     }
-    out.push_str("struct texture2d { w: int, h: int, data: [float] }\nstruct texturecube { size: int, levels: int, data: [float] }\nstruct image2d { w: int, h: int, data: [float] }\nstruct sampler { linear: bool, repeat: bool }\n");
+    out.push_str("struct texture2d { w: int, h: int, data: [float], levels: int }\nstruct texturecube { size: int, levels: int, data: [float] }\nstruct image2d { w: int, h: int, data: [float] }\nstruct sampler { linear: bool, repeat: bool }\n");
     out.push_str("struct texture2d_array { w: int, h: int, n: int, data: [float] }\nstruct texture3d { w: int, h: int, d: int, data: [float] }\nstruct depth2d { w: int, h: int, data: [float] }\nstruct depth2d_array { w: int, h: int, n: int, data: [float] }\nstruct sampler_cmp { linear: bool }\n");
     for (n, fs) in INDIRECT {
         let fs: Vec<String> = fs.iter().map(|(f, t)| format!("{f}: {t}")).collect();
@@ -400,7 +400,8 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
             "texturecube" => "fn shader_mk_texturecube(size: int, levels: int, data: [float]) -> texturecube {\n    return texturecube { size: size, levels: levels, data: data }\n}".into(),
             "image2d" => "fn shader_mk_image2d(w: int, h: int) -> image2d {\n    return image2d { w: w, h: h, data: array(w * h * 4, 0.0) }\n}".into(),
             "texture2d" if parts.get(2) == Some(&"array") => "fn shader_mk_texture2d_array(w: int, h: int, n: int, data: [float]) -> texture2d_array {\n    return texture2d_array { w: w, h: h, n: n, data: data }\n}".into(),
-            "texture2d" => "fn shader_mk_texture2d(w: int, h: int, data: [float]) -> texture2d {\n    return texture2d { w: w, h: h, data: data }\n}".into(),
+            "texture2d" => "fn shader_mk_texture2d(w: int, h: int, data: [float]) -> texture2d {\n    return texture2d { w: w, h: h, data: data, levels: 1 }\n}".into(),
+            "texture2dmip" => "fn shader_mk_texture2dmip(w: int, h: int, levels: int, data: [float]) -> texture2d {\n    return texture2d { w: w, h: h, data: data, levels: levels }\n}".into(),
             "texture3d" => "fn shader_mk_texture3d(w: int, h: int, d: int, data: [float]) -> texture3d {\n    return texture3d { w: w, h: h, d: d, data: data }\n}".into(),
             "depth2d" if parts.get(2) == Some(&"array") => "fn shader_mk_depth2d_array(w: int, h: int, n: int, data: [float]) -> depth2d_array {\n    return depth2d_array { w: w, h: h, n: n, data: data }\n}".into(),
             "depth2d" => "fn shader_mk_depth2d(w: int, h: int, data: [float]) -> depth2d {\n    return depth2d { w: w, h: h, data: data }\n}".into(),
@@ -513,7 +514,40 @@ fn tex_more(name: &str, parts: &[&str], more: &mut Vec<String>) -> Option<String
         None => (G::builtin(parts[2])?, *parts.get(3)?),
     };
     let tn = t.name();
+    let sig = |t: &G| match t {
+        G::Cube => ("vec3", "", "uv"),
+        G::Tex3 => ("vec3", "", "uv"),
+        G::TexArr => ("vec2", ", l: int", "uv, l"),
+        _ => ("vec2", "", "uv"),
+    };
     Some(match (f, &t) {
+        // one invocation has no neighbours, so the level is 0, or below it with a bias
+        ("bias", _) => {
+            let (v, l, a) = sig(&t);
+            more.push(format!("shader_tex_sample_{tn}"));
+            format!("fn {name}(t: {tn}, s: sampler, uv: {v}{l}, b: float) -> vec4 {{\n    return shader_tex_sample_{tn}(t, s, {a})\n}}")
+        }
+        ("grad", G::Tex) => {
+            more.push("shader_x_lod_texture2d_sampler_vec2_float".into());
+            more.push("shader_fn_log2_float".into());
+            format!("fn {name}(t: {tn}, s: sampler, uv: vec2, dx: vec2, dy: vec2) -> vec4 {{
+    let w = float(t.w)
+    let h = float(t.h)
+    let x = dx.x * dx.x * w * w + dx.y * dx.y * h * h
+    let y = dy.x * dy.x * w * w + dy.y * dy.y * h * h
+    let m = max(x, y)
+    if m <= 1.0 {{
+        return shader_x_lod_texture2d_sampler_vec2_float(t, s, uv, 0.0)
+    }}
+    return shader_x_lod_texture2d_sampler_vec2_float(t, s, uv, 0.5 * shader_fn_log2_float(m))
+}}")
+        }
+        // these have one level on the CPU
+        ("grad", _) => {
+            let (v, l, a) = sig(&t);
+            more.push(format!("shader_tex_sample_{tn}"));
+            format!("fn {name}(t: {tn}, s: sampler, uv: {v}{l}, dx: {v}, dy: {v}) -> vec4 {{\n    return shader_tex_sample_{tn}(t, s, {a})\n}}")
+        }
         ("sample", G::TexArr) => {
             more.push("shader_s2d".into());
             format!("fn {name}(t: {tn}, s: sampler, uv: vec2, l: int) -> vec4 {{\n    let k = min(max(l, 0), t.n - 1)\n    return shader_s2d(t.data, k * t.w * t.h * 4, t.w, t.h, s, uv)\n}}")
@@ -1065,12 +1099,36 @@ fn intrinsic(name: &str, op: &str, ts: &[G], more: &mut Vec<String>) -> String {
                 sig(&G::V(S::F, 4))
             )
         }
-        // a texture2d of the CPU has one level
         _ => {
             more.push("shader_tex_sample_texture2d".into());
-            format!("{} {{
-    return shader_tex_sample_texture2d(a, b, c)
-}}", sig(&G::V(S::F, 4)))
+            more.push("shader_s2d".into());
+            more.push("shader_fn_mix_vec4_vec4_float".into());
+            format!(
+                "{} {{
+    if a.levels <= 1 || d <= 0.0 {{
+        return shader_tex_sample_texture2d(a, b, c)
+    }}
+    var l = min(d, float(a.levels - 1))
+    if !b.linear {{
+        l = floor(l + 0.5)
+    }}
+    var base = 0
+    var w = a.w
+    var h = a.h
+    for i in 0..int(floor(l)) {{
+        base += w * h * 4
+        w = max(w / 2, 1)
+        h = max(h / 2, 1)
+    }}
+    let p = shader_s2d(a.data, base, w, h, b, c)
+    let fr = l - floor(l)
+    if fr == 0.0 {{
+        return p
+    }}
+    return shader_fn_mix_vec4_vec4_float(p, shader_s2d(a.data, base + w * h * 4, max(w / 2, 1), max(h / 2, 1), b, c), fr)
+}}",
+                sig(&G::V(S::F, 4))
+            )
         }
     }
 }

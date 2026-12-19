@@ -33,9 +33,10 @@ Decisions since the last update (the owner, 19 Dec):
   it is: no rule that it must declare failure.
 - The agent skill (PR 1) is in main.
 
-Corrections: AIVERSE's shaders, counted on 19 Dec: 1,039 blocks; 1,027 use only features Fledge has, by a text search and
-not by compiling them; 17 are ported (2 in part), compile and validate as MSL, SPIR-V and WGSL, none is compared with its
-original yet. 7 blocks need texture tables, 5 are left out by the owner. For 1.0 (the owner,
+Corrections: AIVERSE's shaders, counted on 19 Dec: 1,034 of 1,039 blocks use only features that exist (text search); 64 ported, 64 valid, 25 compared with the original
+on Metal. 62 of the ported blocks were drawn at random; 2 were chosen for texture tables, which came later, are EXPERIMENTAL
+and have not been run on D3D12. HLSL is checked with glslang only, and for one block (a ray query) not at all. The other 5
+blocks are left out by the owner. For 1.0 (the owner,
 19 Dec) a random sample of 60 ports is the proof, about ten of them compared with the originals; the rest comes when AIVERSE
 moves to Fledge, after 1.0.
 The older list of gaps (18 Dec, about 847 of 1,040): Missing: automatic mip level,
