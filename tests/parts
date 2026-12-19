@@ -6,7 +6,7 @@ language: agents asm build_cache conditional contracts emit_c errors explain fix
 language: interfaces internal js lanes last_round limit lsp module_inline modules out_of_range prop public ranges repl replaced repo semantics skill skips snapshot spec
 language: static_contracts value_layouts value_structs
 std: audio collections counters data dec_fuzz embed embed_aiverse embed_limits embed_script export export_langs faults ffi fs_errors fs_links
-std: index_repo inflate install io llm memory net notices package_capabilities package_security packages permissions permissions_paths pipes
+std: index_repo inflate install io llm memory net notices package_capabilities package_security old_cc packages permissions permissions_paths pipes
 std: regex_engine registry release_evidence script stack std std_errors std_private std_shadow std_text terminal
 std: rounds threads
 graphics: asm_ref bench bench_asm cap_text com debug determinism devtools examples front_fuzz fuzz macos_min migrate mobile mobile_lib objc
