@@ -1,4 +1,6 @@
-# Questions about a program (EXPERIMENTAL)
+# Questions about a program
+
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 Short answers in JSON, so that an agent need not read whole files. `PATH` is a file (the program that starts
 there) or a folder (all programs in it), the working folder if left out.

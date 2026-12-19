@@ -1,7 +1,6 @@
 # Globals: module-level state
 
-EXPERIMENTAL: may change in a 1.x release. For engines and tools that keep
-state between calls: entity tables, caches, counters, settings read once.
+For engines and tools that keep state between calls: entity tables, caches, counters, settings read once.
 
 ```text
 var frame = 0                       // a `var` can be changed by every function of the file

@@ -1,5 +1,7 @@
 # csv
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Tables as text, by RFC 4180: `use csv`. Fields are separated by commas, rows end with `\n` or `\r\n`.
 A field in double quotes may hold commas, line breaks and `""` for a quote.
 

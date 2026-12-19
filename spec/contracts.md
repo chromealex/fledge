@@ -1,6 +1,6 @@
-# Contracts (EXPERIMENTAL)
+# Contracts
 
-Experimental: the syntax and messages may change before they are declared stable.
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 A function can say what it needs and what it promises. `run`, `test`, `build` and `--interpret` check every
 clause; `build --release` checks only `requires`, or all with `--contracts=all`. `--no-contracts` checks none,

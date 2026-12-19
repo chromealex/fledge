@@ -1,5 +1,7 @@
 # llm: language models
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Anthropic (default model `claude-opus-5-5`) or OpenAI-compatible servers (OpenAI, ollama, llama.cpp).
 
 ```

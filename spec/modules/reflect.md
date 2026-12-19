@@ -1,6 +1,8 @@
 # reflect: type ids, fields and a binary form of values
 
-`use reflect`. EXPERIMENTAL. For ECS pools, save files, replication and inspection tools. The
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
+`use reflect`. For ECS pools, save files, replication and inspection tools. The
 compiler makes everything per type, so a type that is never asked about costs nothing.
 
 | Call | Result |

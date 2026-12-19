@@ -1,5 +1,7 @@
 # postgres: a PostgreSQL server
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 `use postgres`. Through libpq, with the calls of `sqlite`. Every call that can fail returns `T!`.
 
 | Call | Result |

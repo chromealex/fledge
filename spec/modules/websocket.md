@@ -1,5 +1,7 @@
 # websocket: live connections
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Two-way messages over one connection (RFC 6455, `ws://` and `wss://`), for chats, live updates and games. The server runs a
 function of yours for each connection, on a thread of its own, as long as the connection lives
 (spec/concurrency.md). Clients connect with `websocket.connect`.

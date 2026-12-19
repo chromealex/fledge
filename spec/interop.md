@@ -1,6 +1,8 @@
-# JavaScript interop (experimental)
+# JavaScript interop
 
-EXPERIMENTAL: may change in any 1.x release. For `fledge build --target wasm32-browser` (spec/wasm.md).
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
+For `fledge build --target wasm32-browser` (spec/wasm.md).
 
 ## Calling JavaScript
 

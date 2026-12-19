@@ -1,4 +1,6 @@
-# COM and Win32 bindings (EXPERIMENTAL)
+# COM and Win32 bindings
+
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 `fledge bind` writes Fledge bindings for Windows APIs from Microsoft's metadata, Windows.Win32.winmd as
 Microsoft's crate windows-bindgen carries it (the source of windows-rs). Nothing in the language changes: the bindings are a Fledge file of

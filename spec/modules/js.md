@@ -1,6 +1,8 @@
-# js: JavaScript objects (experimental)
+# js: JavaScript objects
 
-EXPERIMENTAL. For programs built with `fledge build --target wasm32-browser` (spec/interop.md); other builds stop with
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
+For programs built with `fledge build --target wasm32-browser` (spec/interop.md); other builds stop with
 FDG0017. A `ptr` is a handle of a JavaScript value; 0 (`c.null()`) is null and undefined. Handles stay until
 `js.release(p)`; the handles that a callback gets are let go when it returns (`js.keep(p)` makes one that stays).
 

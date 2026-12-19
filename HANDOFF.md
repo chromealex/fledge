@@ -195,6 +195,10 @@ Each agent reports back; the coordinator relays stage reports to the owner.
     module tables not readable inside `parallel`.
   - For 1.0 stay the two faults it found: the panic on an unclosed `${` in a backtick string, and a loop round that is not
     freed when a helper fills a struct made in it (841 MB against 21).
+- What is stable and what is experimental in 1.0 (the owner, 19 Dec) is one list, spec/stability.md; tests/stability.py keeps
+  the marks of the pages the same. Threads are experimental until the complete check of shared data is in main. If it gets there
+  before the freeze they become stable: set the row `concurrency` to stable, take out its row of what may change (with "the goal is") and the mark
+  in spec/concurrency.md (the test names them), and "(*experimental*)" in README.md. Otherwise they become stable in 1.1.
 - Deferred to 1.1: plugins / vtables (1.0 keeps interface layout opaque). AIVERSE porting: after 1.0.
 - Deferred to 1.1 (the owner, 19 Dec): a mark that a C library may be used from several threads. In 1.0 a value that holds
   an object of a user's own C library stays in one task (otherwise a compile error, FDG0012); the others talk to that task

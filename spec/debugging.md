@@ -1,5 +1,7 @@
 # Debugging
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 ## Stack traces
 
 `--trace` makes a runtime error list the calls that led to it, innermost first, each with its function, file

@@ -1,6 +1,6 @@
-# Capabilities: what a program may do (EXPERIMENTAL)
+# Capabilities: what a program may do
 
-This feature may still change or go away; it is not part of the stable language of 1.0.
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 A program says what it may do outside itself with `allow` lines at the top of its main file, next to the `use` lines:
 
