@@ -311,27 +311,31 @@ def main():
             if not GPU or (SIZES and label not in SIZES):
                 continue
             args = write_inputs(s, size)
-            times, ref = {}, None
+            times = {}
             loads.append(os.getloadavg()[0])
-            for col in ["original"] + [c for c in cols if c != "original"]:
-                best = None
-                for _ in range(1 if TEST else RUNS):
+            # round by round: every version once a round, each round starting at the next one and every other round
+            # backwards, so that no version always runs first or after the same neighbour
+            order, outs = ["original"] + [c for c in cols if c != "original"], {}
+            for r in range(1 if TEST else RUNS):
+                k = r % len(order)
+                now = order[k:] + order[:k]
+                for col in now[::-1] if r % 2 else now:
                     ms, files = run(s, col, msl, size, args, REPEAT)
-                    best = ms if best is None else min(best, ms)
-                out = files[s["out"]]
-                if col == "original":
-                    ref = os.path.join(TMP, "ref.out")
-                    shutil.copyfile(out, ref)
-                else:
-                    bad = compare(s, out, ref)
-                    if bad:
-                        if os.environ.get("KEEP"):
-                            shutil.copyfile(out, os.path.join(os.environ["KEEP"], f"{s['name']}.{col.replace(' ', '_')}.out"))
-                            shutil.copyfile(ref, os.path.join(os.environ["KEEP"], f"{s['name']}.ref.out"))
-                            print(f"{s['name']} {label}, {col}: {bad}", file=sys.stderr)
-                            continue
-                        sys.exit(f"{s['name']} {label}, {col}: the output differs from the original's: {bad}")
-                times[col] = best
+                    times[col] = min(ms, times.get(col, ms))
+                    if col not in outs:
+                        outs[col] = os.path.join(TMP, f"out.{len(outs)}")
+                        shutil.copyfile(files[s["out"]], outs[col])
+            ref, times = outs["original"], {c: times[c] for c in order}
+            for col in order[1:]:
+                bad = compare(s, outs[col], ref)
+                if bad:
+                    if os.environ.get("KEEP"):
+                        shutil.copyfile(outs[col], os.path.join(os.environ["KEEP"], f"{s['name']}.{col.replace(' ', '_')}.out"))
+                        shutil.copyfile(ref, os.path.join(os.environ["KEEP"], f"{s['name']}.ref.out"))
+                        print(f"{s['name']} {label}, {col}: {bad}", file=sys.stderr)
+                        del times[col]
+                        continue
+                    sys.exit(f"{s['name']} {label}, {col}: the output differs from the original's: {bad}")
             gpu.append((f"{s['name']} {label}", times))
             print(f"{s['name']} {label}: " + ", ".join(f"{c} {t:.3f}" for c, t in times.items()), file=sys.stderr, flush=True)
             shutil.rmtree(os.path.join(TMP, "in"), ignore_errors=True)
