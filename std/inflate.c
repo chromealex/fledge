@@ -24,6 +24,7 @@
 #endif
 #define FI_PMULL 1
 #elif defined(__x86_64__)
+#include <cpuid.h>
 #include <immintrin.h>
 #define FI_CLMUL 1
 #endif
@@ -234,7 +235,11 @@ static uint32_t fi_crc_fold(uint32_t c, const uint8_t *p, size_t n) {
     return fi_crc_bytes(fi_crc_bytes(0, b, 16), p, n);
 #undef FI_FOLD
 }
-static int fi_can_fold(void) { return __builtin_cpu_supports("pclmul"); }
+// not __builtin_cpu_supports: it needs a part of clang's library that rustc does not link on an Intel Mac
+static int fi_can_fold(void) {
+    unsigned a, b, c, d;
+    return __get_cpuid(1, &a, &b, &c, &d) && (c & 1u << 1); // PCLMULQDQ
+}
 #endif
 
 #if FI_PMULL && defined(__ARM_FEATURE_CRC32)

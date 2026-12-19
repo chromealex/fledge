@@ -1538,6 +1538,8 @@ fn compiler_version(cc: &std::path::Path) -> Result<Vec<u8>, String> {
     let ask = || std::process::Command::new(cc).arg("--version").output().map(|o| o.stdout).map_err(|e| format!("{}: {e}", cc.display()));
     let Some(dir) = cache_dir() else { return ask() };
     let mut key = cc.to_string_lossy().into_owned().into_bytes();
+    // the text names the target: under Rosetta an x86-64 fledge gets another one from the same compiler
+    key.extend(std::env::consts::ARCH.bytes());
     let mut stamp = |p: &std::path::Path| {
         if let Ok(m) = std::fs::metadata(p) {
             let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
