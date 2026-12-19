@@ -1,5 +1,0 @@
-const LIMIT = 8
-
-fn limit() -> int {
-	return LIMIT
-}

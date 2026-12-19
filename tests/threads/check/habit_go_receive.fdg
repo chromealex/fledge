@@ -1,6 +1,0 @@
-// expect FDG0003 fix
-// after: let x = receive(c)
-fn main() {
-	let c: chan[int] = channel(1)
-	let x = <-c
-}

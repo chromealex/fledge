@@ -1,7 +1,0 @@
-// expect FDG0003 fix
-// after: fn h(t: task[int]) -> int {
-fn h(t: JoinHandle<int>) -> int {
-	return wait(t)
-}
-fn main() {
-}

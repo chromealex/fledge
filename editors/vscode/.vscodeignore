@@ -1,4 +1,0 @@
-*.vsix
-.vscode-test/**
-test/**
-package-lock.json

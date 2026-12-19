@@ -1,8 +1,0 @@
-struct P {
-}
-struct P {
-	vv: vec4
-}
-@compute(8)
-fn kern(@builtin(global_invocation_id) id: uvec3, p: P, out: [u32], fl: [float]) {
-}

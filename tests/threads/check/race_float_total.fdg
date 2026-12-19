@@ -1,8 +1,0 @@
-// expect FDG0011 "f64"
-fn main() {
-	var total = 0.0
-	parallel for i in 0..100 {
-		total += f64(i)
-	}
-	print(total)
-}

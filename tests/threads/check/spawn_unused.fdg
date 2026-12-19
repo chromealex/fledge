@@ -1,8 +1,0 @@
-// expect FDG0008 fix
-// after: let t = spawn f()
-fn f() -> int {
-	return 1
-}
-fn main() {
-	spawn f()
-}

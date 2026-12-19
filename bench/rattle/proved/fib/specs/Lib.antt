@@ -1,6 +1,0 @@
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
-
-abbrev pub fib : ℕ → ℕ
-fib zero = 0
-fib (suc zero) = 1
-fib (suc (suc n)) = fib (suc n) + fib n

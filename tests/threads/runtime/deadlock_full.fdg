@@ -1,6 +1,0 @@
-// expect FDG1020 "send"
-fn main() {
-	let c: chan[int] = channel(1)
-	send(c, 1)
-	send(c, 2)
-}

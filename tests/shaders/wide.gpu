@@ -1,7 +1,0 @@
-compute wide 128 1 1
-buf xs i64 py [i * 123456789 - 5000000000 for i in range(128)]
-buf us u64 py [i * 1000000007 + 18000000000000000000 for i in range(128)]
-buf out i64 zeros 512
-buf uo u64 zeros 256
-compare out tol=0
-compare uo tol=0

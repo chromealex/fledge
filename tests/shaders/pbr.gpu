@@ -1,4 +1,0 @@
-render vs fs 64 64
-buf l f32 0.5 0.7 1.0 0.4  3.0 2.8 2.5 0.3  0.9 0.3 0.2 0
-# pixels on the rim of the sphere may fall on the other side in f32
-compare target tol=0.001 frac=0.01

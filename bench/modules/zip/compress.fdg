@@ -1,9 +1,0 @@
-// gzip of a 32 MB log and back; prints the size and whether the text came back.
-use zip
-
-fn main() {
-	let text = read_file(args()[0]+"/log.txt")
-	let back = zip.decompress(zip.compress(text)?)?
-	print(len(back))
-	print(back==text)
-}

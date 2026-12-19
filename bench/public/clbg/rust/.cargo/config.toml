@@ -1,8 +1,0 @@
-# like the published make lines (-C target-cpu=..., GMP and PCRE2 of the system); Homebrew folders on macOS
-[build]
-rustflags = ["-C", "target-cpu=native"]
-target-dir = "../../../../target/public-clbg/cargo"
-
-[env]
-C_INCLUDE_PATH = "/opt/homebrew/include"
-LIBRARY_PATH = "/opt/homebrew/lib"

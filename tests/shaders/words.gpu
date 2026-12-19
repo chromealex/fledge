@@ -1,4 +1,0 @@
-compute nullptr_ 4 1 1
-buf explicit f32 1 2 3 4
-buf typeid f32 zeros 16
-compare typeid

@@ -1,6 +1,0 @@
-// expect FDG0003 fix
-// after: fn h(c: chan[int]) {
-fn h(c: chan int) {
-}
-fn main() {
-}

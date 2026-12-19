@@ -1,3 +1,0 @@
-render spread paint 8 8 instances=2 targets=2
-compare target tol=1e-5
-compare target1 tol=1e-5

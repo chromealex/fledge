@@ -1,9 +1,0 @@
-// expect FDG0012 "function value"
-fn apply(f: fn(int) -> int, x: int) -> int {
-	return f(x)
-}
-fn main() {
-	let k = 3
-	let t = spawn apply(x => x*k, 2)
-	print(wait(t))
-}

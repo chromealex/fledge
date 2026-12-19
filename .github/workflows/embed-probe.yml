@@ -1,0 +1,33 @@
+name: embed on Windows
+on: push
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [6c2629e36a09f653fafe8add365e9a420aeb7ece, c425c2684304ff6803472b2c6dca92fa41ebe67e]
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ matrix.ref }}"}
+      - run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          rustup default stable-x86_64-pc-windows-gnu
+          cargo build --release
+      - run: |
+          . tests/lib/embed.sh
+          cc -g -O2 -Wno-unused-parameter -Iinclude tests/embed/script.c target/release/libfledge.a $libs -o script.exe || exit 1
+          for jit in 0 1; do
+              bad=0
+              for i in $(seq 300); do
+                  ./script.exe tests/embed $jit > out.txt 2>&1; r=$?
+                  tail -1 out.txt | grep -q "^after limits: 100" && [ $r = 0 ] || { bad=$((bad+1)); echo "jit $jit run $i: exit $r, last line: $(tail -1 out.txt)"; }
+              done
+              echo "RESULT jit $jit: $bad of 300 ended early"
+          done
+          for i in $(seq 200); do
+              gdb -batch -ex "handle SIGSEGV nostop noprint pass" -ex run -ex "thread apply all bt 30" --args ./script.exe tests/embed 0 > g.txt 2>&1
+              grep -q "exited normally" g.txt || { echo "== gdb run $i"; tail -90 g.txt; [ $((++k)) = 3 ] && break; }
+          done; true

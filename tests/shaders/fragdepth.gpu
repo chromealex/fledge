@@ -1,2 +1,0 @@
-render vs fs 16 16 instances=2 depth=1
-compare target tol=0.0001

@@ -1,6 +1,0 @@
-use regex
-
-fn main() {
-	let text = read_file(args()[0]+"/log.txt")
-	print(len(regex.find_all("(?i)timeout|refused", text)))
-}

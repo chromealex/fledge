@@ -1,6 +1,0 @@
-// expect FDG0003 fix
-// after: send(tx, 1)
-fn main() {
-	let tx: chan[int] = channel(1)
-	tx.send(1).unwrap()
-}

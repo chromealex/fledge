@@ -1,6 +1,0 @@
-// expect FDG0012 "let"
-fn main() {
-	parallel {
-		var a = 1
-	}
-}

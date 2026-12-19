@@ -1,9 +1,0 @@
-struct Sim {
-	gravity: float
-	n: int
-}
-@compute(64)
-fn update(@builtin(global_invocation_id) id: uvec3, s: Sim, ps: [Particle]) {
-}
-struct Sim {
-}

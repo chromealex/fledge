@@ -1,4 +1,0 @@
-# The oldest macOS the fledge binary runs on, for every build on every Mac (rustc's own default is 10.12 on x86-64).
-# Documented in README.md; tools/macos_min.sh checks it. The environment variable of the same name wins.
-[env]
-MACOSX_DEPLOYMENT_TARGET = "11.0"

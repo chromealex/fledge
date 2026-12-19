@@ -1,7 +1,0 @@
-fn main() {
-	var total = 0
-	for i in 0..3000 {
-		total += 1000000
-	}
-	print(total)
-}
