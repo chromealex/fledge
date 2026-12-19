@@ -988,6 +988,7 @@ void h_tls_free(void *s, int polite) {
 #define H_MAX_HEADS 100        // header lines
 #define H_OUT_MAX (1 << 20)    // answers waiting to be sent: above this, no more requests are read
 #define H_SWEEP_MS 1000
+#define H_LATE_MAX 256         // connections of one thread that got their last answer and still send (lingering)
 
 // A Fledge function value (spec/functions.md): a closure whose first word is the code, which takes the closure
 // and then the arguments. Here fn(Request) -> Response.
@@ -1005,6 +1006,7 @@ typedef struct h_conn {
     h_buf in, out;
     size_t out_at;
     struct h_conn *prev, *next;
+    struct h_conn *late_prev, *late_next; // while lingering
 } h_conn;
 typedef struct h_server h_server;
 typedef struct {
@@ -1017,6 +1019,8 @@ typedef struct {
     size_t pf_cap;
 #endif
     h_conn *conns;  // all open connections of this thread
+    h_conn *late, *late_last; // the lingering ones, the oldest first
+    int late_n;
     char date[64];  // Date header, made once a second
     time_t date_at;
     int64_t now;    // ms, once per turn of the loop
@@ -1479,6 +1483,11 @@ static void h_conn_free(h_conn *c) {
 static void h_close(h_worker *w, h_conn *c) {
     if (c->prev) c->prev->next = c->next; else w->conns = c->next;
     if (c->next) c->next->prev = c->prev;
+    if (c->lingering) {
+        if (c->late_prev) c->late_prev->late_next = c->late_next; else w->late = c->late_next;
+        if (c->late_next) c->late_next->late_prev = c->late_prev; else w->late_last = c->late_prev;
+        w->late_n--;
+    }
     h_conn_free(c);
 }
 // Writes what is waiting. 0 when the connection is to be closed.
@@ -1509,7 +1518,11 @@ static int h_flush(h_worker *w, h_conn *c) {
         if (c->ssl) tls.shutdown(c->ssl);
         shutdown(c->fd, SHUT_WR);
         c->lingering = 1;
-        c->since = w->now;
+        c->late_prev = w->late_last;
+        if (w->late_last) w->late_last->late_next = c; else w->late = c;
+        w->late_last = c;
+        w->late_n++;
+        c->since = c->seen = w->now;
         c->paused = 0;
     }
     h_watch(w, c, 0);
@@ -1561,13 +1574,17 @@ static int h_event(h_worker *w, h_conn *c) {
     }
     if (c->lingering) { // read and drop until the client closes, or the time is up (h_sweep)
         char b[16384];
-        for (;;) {
+        free(c->in.p);
+        c->in = (h_buf){0};
+        // at most 256 KB at once, so that a fast client does not hold the thread; what is left wakes it again
+        for (int i = 0; i < 16; i++) {
             ssize_t k = c->ssl ? h_tls_read(c->ssl, b, sizeof b) : nc_recv(c->fd, b, sizeof b);
-            if (k > 0) continue;
+            if (k > 0) { c->seen = w->now; continue; }
             if (c->ssl ? (k == -TLS_WANT_READ) : (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))) return 1;
             c->eof = 1;
             return 0;
         }
+        return 1;
     }
     if (c->closing) return c->out_at < c->out.n; // an error answer that is still being sent
     c->paused = 0;
@@ -1601,7 +1618,8 @@ static void h_sweep(h_worker *w) {
     h_server *s = w->srv;
     for (h_conn *c = w->conns, *n; c; c = n) {
         n = c->next;
-        if (c->lingering) { if (w->now - c->since > 2000) { c->eof = 1; h_close(w, c); } continue; }
+        // a client that still sends, as an upload that got a 413, reads the answer only after that
+        if (c->lingering) { if (w->now - c->seen > 2000 || w->now - c->since > 30000) { c->eof = 1; h_close(w, c); } continue; }
         int late = c->phase == HC_HEAD ? w->now - c->since > s->head_ms : c->phase == HC_BODY ? w->now - c->seen > s->body_ms : 0;
         if (late && c->in.n == 0 && c->phase == HC_HEAD) { c->eof = 1; h_close(w, c); continue; } // nothing came: no answer
         if (late && !c->closing && c->out.n == c->out_at) {
@@ -1680,6 +1698,8 @@ static void *h_work(void *u) {
                 for (int j = i + 1; j < n; j++) if (got[j] == u2) got[j] = 0; // kqueue gives each filter apart
             }
         }
+        // too many that still send after their last answer: the oldest go. Not before, as `got` may name them
+        while (w->late_n > H_LATE_MAX) { h_conn *c = w->late; c->eof = 1; h_close(w, c); }
         if (w->now - swept >= H_SWEEP_MS) { h_sweep(w); swept = w->now; }
     }
     while (w->conns) h_close(w, w->conns);
