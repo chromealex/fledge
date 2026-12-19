@@ -28,6 +28,12 @@ for t in basic own keep; do
     "$dir/$t.asan" > "$dir/out" 2>&1 && cmp -s "$dir/want" "$dir/out" || fail "asan objc/$t: $(head -40 "$dir/out")"
 done
 out=$("$fledge" test --interpret "$here/objc/own.fdg") || fail "test --interpret objc/own: $out"
+# a library: the objects that a call left are released at the next one
+for mode in "" --release; do
+    "$fledge" build $mode --lib static "$here/objc/lib.fdg" -o "$dir/lib.a" > "$dir/log" 2>&1 || { fail "build $mode --lib objc/lib: $(cat "$dir/log")"; continue; }
+    xcrun clang -I"$dir" $(file "$fledge" | grep -q x86_64 && echo -arch x86_64) "$here/objc/lib.c" "$dir/lib.a" -framework Foundation -lobjc -o "$dir/libhost" > "$dir/log" 2>&1 || { fail "host of objc/lib: $(head -20 "$dir/log")"; continue; }
+    out=$("$dir/libhost" 2>&1) && [ "$out" = 10890 ] || fail "host of objc/lib, ${mode:-debug}: $out"
+done
 "$fledge" spec objc | grep -q '^# objc: Objective-C' || fail "spec objc"
 
 # the bindings generator: the file of the demo comes out again, and it compiles
