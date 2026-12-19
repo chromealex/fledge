@@ -5769,7 +5769,7 @@ static void tn_join_all(int64_t line) {
 // they read can be set again or freed. Nothing is reported; the error comes first. A task that sleeps is over when all
 // that are left sleep: nobody can wake them. 0 when a task still runs after 10 seconds.
 TN int tn_tasks_over(void) {
-    for (int64_t until = tn_now() + 10000000000LL;; sched_yield()) {
+    for (int64_t until = tn_monotonic() + 10000000000LL;; sched_yield()) {
         int runs = 0, asleep = 0;
         pthread_mutex_lock(&tn_tk_mu);
         for (tn_task *t = tn_tasks; t; t = t->all) runs += !t->state;
@@ -5779,7 +5779,7 @@ TN int tn_tasks_over(void) {
         int over = runs <= asleep;
         if (over) for (tn_task *t = tn_tasks; t; t = t->all) t->told = 1;
         pthread_mutex_unlock(&tn_tk_mu);
-        if (over || tn_now() > until) return over;
+        if (over || tn_monotonic() > until) return over;
     }
 }
 
