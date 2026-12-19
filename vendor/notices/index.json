@@ -27,7 +27,7 @@
           "name": "Unicode Character Database",
           "source": "https://www.unicode.org/ucd/",
           "licence": "Unicode-3.0",
-          "where": "module `unicode`: the tables in std/unicode.c are made from this data (tools/gen_unicode.py)",
+          "where": "module `unicode`: the tables in std/unicode.c are made from this data (tools/gen_unicode.py); the compiler: src/names.txt, file names in packages (tools/gen_names.py)",
           "modules": ["unicode"],
           "files": ["std/unicode.c"],
           "text": "vendor/notices/unicode.txt"

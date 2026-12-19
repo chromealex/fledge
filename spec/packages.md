@@ -234,6 +234,7 @@ What is refused:
   password in them, no control characters, spaces or quotes, no `-` first, no network share (`//host/dir`). Hashes: exactly `sha256-` and 64 lower-case
   digits, `rev` exactly a full commit; a missing one is an error. Names: the rule above, and no Windows device (`con`,
   `nul`, `com1`). Files: no links, submodules, special files, `..`, `.git`, `\`, `:`, names that differ only in case,
+  in the form of a letter (`é` as one character or two, `ß` and `ss`) or in characters that cannot be seen, characters newer than Unicode 17,
   names that Windows changes; at most 20,000 files, 256 MiB, paths of 200 bytes and 32 folders; fledge.toml 1 MiB,
   an index file 16 MiB, 5,000 versions in one resolution.
 - Names: a package that comes from a host cannot name paths of this machine. A package of one index cannot bring

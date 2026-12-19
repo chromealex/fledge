@@ -163,7 +163,62 @@ pub fn inside(here: &str, name: &str) -> Option<String> {
     check_path(&p).ok().map(|_| p)
 }
 
-/// Reject case-folded file/directory collisions before materializing a tree.
+/// What a system may take for the same name has the same key: without case (full folding), in decomposed form, without
+/// characters that cannot be seen, marks in one order. Wider than any one system, so that all refuse the same
+/// packages. `None`: a character that the table does not know, as it is newer than its version of Unicode.
+fn name_key(s: &str) -> Option<String> {
+    #[derive(Default)]
+    struct Names {
+        map: HashMap<char, String>,
+        marks: Vec<(u32, u32)>,
+        unknown: Vec<(u32, u32)>,
+    }
+    static NAMES: std::sync::OnceLock<Names> = std::sync::OnceLock::new();
+    if s.is_ascii() {
+        return Some(s.to_ascii_lowercase());
+    }
+    let names = NAMES.get_or_init(|| {
+        let hex = |x: &str| u32::from_str_radix(x, 16).expect("src/names.txt");
+        let mut n = Names::default();
+        for l in include_str!("names.txt").lines().skip(1) {
+            let mut w = l.trim_start_matches(['+', '-']).split(' ').map(hex);
+            let from = w.next().expect("src/names.txt");
+            match l.as_bytes()[0] {
+                b'+' => n.marks.push((from, w.next().expect("src/names.txt"))),
+                b'-' => n.unknown.push((from, w.next().expect("src/names.txt"))),
+                _ => {
+                    n.map.insert(char::from_u32(from).expect("src/names.txt"), w.map(|c| char::from_u32(c).expect("src/names.txt")).collect());
+                }
+            }
+        }
+        n
+    });
+    let within = |r: &[(u32, u32)], c: char| {
+        let i = r.partition_point(|x| x.1 < c as u32);
+        r.get(i).is_some_and(|x| x.0 <= c as u32)
+    };
+    let mut out: Vec<char> = vec![];
+    for c in s.chars() {
+        if within(&names.unknown, c) {
+            return None;
+        }
+        if let h @ 0xAC00..=0xD7A3 = c as u32 {
+            let i = h - 0xAC00;
+            let parts = [0x1100 + i / 588, 0x1161 + i % 588 / 28, 0x11A7 + i % 28];
+            out.extend(parts.iter().take(if i % 28 == 0 { 2 } else { 3 }).filter_map(|x| char::from_u32(*x)));
+        } else if let Some(to) = names.map.get(&c) {
+            out.extend(to.chars());
+        } else {
+            out.push(c);
+        }
+    }
+    for run in out.chunk_by_mut(|a, b| within(&names.marks, *a) && within(&names.marks, *b)) {
+        run.sort_unstable();
+    }
+    Some(out.into_iter().map(|c| if c == '\u{345}' { '\u{3b9}' } else { c }).collect())
+}
+
+/// Reject files and folders of one name, as any system sees it, before materializing a tree.
 fn check_tree_paths<'a>(paths: impl IntoIterator<Item = &'a str>) -> R<()> {
     let mut seen: HashMap<String, (String, bool)> = HashMap::new();
     for (n, path) in paths.into_iter().enumerate() {
@@ -177,7 +232,10 @@ fn check_tree_paths<'a>(paths: impl IntoIterator<Item = &'a str>) -> R<()> {
             if !prefix.is_empty() { prefix.push('/'); }
             prefix.push_str(part);
             let file = parts.peek().is_none();
-            let key = prefix.to_lowercase();
+            let key = name_key(&prefix).ok_or_else(|| refused(format!("{prefix:?} has a character that this version of fledge does not know")))?;
+            if key.rsplit('/').next() == Some(".git") {
+                return Err(refused(format!("unsafe file name in package: {prefix:?}")));
+            }
             if let Some((old, old_file)) = seen.get(&key) {
                 if old != &prefix || *old_file || file {
                     return Err(refused(format!("colliding package paths: {old:?} and {prefix:?}")));
@@ -2580,6 +2638,18 @@ mod rev2_package_safety_tests {
             assert!(check_tree_paths(paths).is_err());
         }
         assert!(check_tree_paths(["a/x", "a/y", "b/z"]).is_ok());
+        for (a, b) in [("\u{e9}", "e\u{301}"), ("\u{c9}", "e\u{301}"), ("\u{df}", "SS"), ("\u{df}", "\u{1e9e}"), ("\u{17f}", "s"), ("\u{fb01}", "fi"),
+            ("\u{130}", "i\u{307}"), ("\u{131}", "i"), ("\u{3c2}", "\u{3a3}"), ("\u{212a}", "k"), ("\u{212b}", "\u{e5}"), ("\u{2126}", "\u{3c9}"),
+            ("\u{d55c}", "\u{1112}\u{1161}\u{11ab}"), ("\u{ac00}", "\u{1100}\u{1161}"), ("a\u{301}\u{323}", "a\u{323}\u{301}"),
+            ("\u{1fb3}", "\u{3b1}\u{345}"), ("\u{1fb4}", "\u{3b1}\u{345}\u{301}"), ("\u{1fbc}", "\u{3b1}\u{3b9}"), ("a\u{200d}b", "ab"), ("a\u{fe0f}", "a")] {
+            for pair in [[a, b], [b, a]] {
+                assert!(check_tree_paths(pair).is_err(), "{pair:?}");
+                assert!(check_tree_paths([format!("{}/x", pair[0]), format!("{}/y", pair[1])].iter().map(|s| s.as_str())).is_err(), "folders {pair:?}");
+            }
+        }
+        assert!(check_tree_paths(["\u{e9}", "e", "\u{e8}", "\u{444}", "\u{4e2d}\u{6587}", "\u{d55c}", "\u{d55d}", "\u{1f600}"]).is_ok());
+        assert!(check_tree_paths([".g\u{200c}it/config"]).is_err());
+        assert!(check_tree_paths(["\u{378}"]).is_err());
     }
     #[test]
     fn rejects_nonportable_paths() {
