@@ -1426,7 +1426,34 @@ TN char *tn_cstr_at(tn_str *s, char *b, int64_t k) {
     if (TN_LIKELY(s->len < 64)) { tn_cp(b, s->d, s->len); b[s->len] = 0; return b; }
     return tn_cstr_big(s, k);
 }
+// A text that C of a standard module writes for Fledge in place: tn_module_room(n) gives room for n bytes and a
+// zero byte in the current arena, tn_module_room_end(p, k) sets the length to k <= n. When the extern fn returns p,
+// Fledge gets that text itself instead of a copy (tn_from_cstr), also with zero bytes in it.
+TN_VAR __thread tn_str *tn_ctext; // shared by the units of a release build
+TN char *tn_module_room(int64_t n) {
+    tn_str *r = tn_text(n + 1);
+    r->len = (tn_len)n;
+    r->d[n] = 0;
+    tn_ctext = r;
+    return r->d;
+}
+// The same without handing the text to tn_from_cstr: for C that builds a text it gives back inside a struct.
+TN char *tn_module_room_quiet(int64_t n) {
+    tn_str *r = tn_text(n + 1);
+    r->len = (tn_len)n;
+    r->d[n] = 0;
+    return r->d;
+}
+TN void tn_module_room_end(char *p, int64_t k) {
+    tn_str *r = (tn_str *)(p - offsetof(tn_str, d));
+    r->len = (tn_len)k;
+    p[k] = 0;
+}
 TN tn_str *tn_from_cstr(const char *p) {
+    tn_str *c = tn_ctext;
+    tn_ctext = 0;
+    if (c && p == c->d && c->len > 1) return c;
+    if (c && p == c->d) return tn_mk(p, c->len);
     if (!p || !p[0]) return (tn_str *)&tn_bytes[256];
     if (!p[1]) return (tn_str *)&tn_bytes[(uint8_t)p[0]];
     return tn_mk(p, (int64_t)strlen(p));

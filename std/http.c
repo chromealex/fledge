@@ -219,6 +219,8 @@ int32_t tn_cap_take_llm(void);
 static int32_t h_len(const void *s) { int32_t n; memcpy(&n, s, 4); return n; }
 static const char *h_data(const void *s) { return (const char *)s + 4; }
 static void *h_text(const char *s, size_t n) { return tn_module_text(s, (int64_t)n); }
+char *tn_module_room_quiet(int64_t n);
+void tn_module_room_end(char *p, int64_t k);
 static void *h_cstr_text(const char *s) { return h_text(s, strlen(s)); }
 // zero-terminated copy, from malloc
 static char *h_dup(const void *s) {
@@ -348,6 +350,8 @@ typedef struct {
     char *url, *method, *body;
     int32_t body_n;
     h_buf data;              // body so far (for a stream: not read yet)
+    char *text;              // or: the bytes of a Fledge text for the whole body, when its length is known
+    size_t text_n, text_cap;
     h_buf head;              // header lines of the last answer, "name: value\r\n"
     int status, done, result;
     char err[256];
@@ -358,7 +362,17 @@ static __thread CURL *h_easy; // kept, so that connections to the same host are 
 
 static size_t h_on_data(char *p, size_t size, size_t n, void *u) {
     h_call *c = u;
-    return h_put(&c->data, p, size * n) ? size * n : 0;
+    n *= size;
+    if (c->text && c->text_n + n <= c->text_cap) {
+        memcpy(c->text + c->text_n, p, n);
+        c->text_n += n;
+        return n;
+    }
+    if (c->text) { // more than the length said: on in the buffer
+        if (!h_put(&c->data, c->text, c->text_n)) return 0;
+        c->text = 0;
+    }
+    return h_put(&c->data, p, n) ? n : 0;
 }
 static int h_port(const char *url) { return strncasecmp(url, "https:", 6) == 0 ? 443 : 80; }
 static size_t h_on_header(char *p, size_t size, size_t n, void *u) {
@@ -377,14 +391,17 @@ static size_t h_on_header(char *p, size_t size, size_t n, void *u) {
         if (other && !tn_cap_url_ok(to, h_port(to))) { free(c->denied); c->denied = to; return 0; }
         free(to);
     }
-    if (n >= 5 && memcmp(p, "HTTP/", 5) == 0) c->head.n = 0; // a new answer: after a redirect, or 100 Continue
-    else if (!h_put(&c->head, p, n)) return 0;
+    if (n >= 5 && memcmp(p, "HTTP/", 5) == 0) { // a new answer: after a redirect, or 100 Continue
+        c->head.n = 0;
+        if (c->text_n == 0) c->text = 0;
+    } else if (!h_put(&c->head, p, n)) return 0;
     // room for the whole body at once, when its length is known (not for streams, whose parts are read early)
     if (!c->multi && n > 16 && strncasecmp(p, "content-length:", 15) == 0) {
         long long len = atoll(p + 15);
-        if (len > 0 && len < ((long long)1 << 31) && (size_t)len > c->data.cap) {
-            char *q = realloc(c->data.p, (size_t)len + 1);
-            if (q) { c->data.p = q; c->data.cap = (size_t)len + 1; }
+        // the body goes straight into the text that http.send gives back: one copy of it in memory, not two
+        if (len > 0 && len < ((long long)1 << 31) && c->data.n == 0 && c->text_n == 0) {
+            c->text = tn_module_room_quiet(len);
+            c->text_cap = (size_t)len;
         }
     }
     return n;
@@ -533,7 +550,14 @@ void *fdg_http_send(void *r) {
     } else {
         long code = 0;
         curl.getinfo(h_easy, CI_RESPONSE_CODE, &code);
-        out = h_response((int)code, h_header_map(&c.head), h_text(c.data.p ? c.data.p : "", c.data.n), "");
+        void *body;
+        if (c.text) {
+            tn_module_room_end(c.text, (int64_t)c.text_n);
+            body = c.text - 4; // the text starts with its 32-bit length
+        } else {
+            body = h_text(c.data.p ? c.data.p : "", c.data.n);
+        }
+        out = h_response((int)code, h_header_map(&c.head), body, "");
     }
     h_call_free(&c);
     return out;

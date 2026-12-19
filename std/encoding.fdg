@@ -3,9 +3,9 @@
 
 extern fn _base64(data: str, n: long, url: int) -> str = "fdg_encoding_base64"
 extern fn _hex(data: str, n: long) -> str = "fdg_encoding_hex"
-extern fn _from_base64(s: str, n: long, url: int) -> long = "fdg_encoding_from_base64"
-extern fn _from_hex(s: str, n: long) -> long = "fdg_encoding_from_hex"
-extern fn _take(out: [u8], n: long) = "fdg_encoding_take"
+extern fn _from_base64(s: str, n: long, url: int) -> str = "fdg_encoding_from_base64"
+extern fn _from_hex(s: str, n: long) -> str = "fdg_encoding_from_hex"
+extern fn _bad() -> long = "fdg_encoding_bad"
 extern fn _put(b: [u8], at: long, x: u64, size: int, big: int) = "fdg_encoding_put"
 extern fn _cget(data: str, n: long, at: long, size: int, big: bool) -> u64 = "fdg_encoding_get"
 extern fn _is_utf8(s: str, n: long) -> bool = "fdg_encoding_is_utf8"
@@ -34,22 +34,21 @@ fn from_base64_url(s: str) -> str! {
 	return _decoded(_from_base64(s, len(s), 1), s, "URL base64")
 }
 fn from_hex(s: str) -> str! {
-	let n = _from_hex(s, len(s))
-	if n==-1-len(s) {
+	let out = _from_hex(s, len(s))
+	if _bad()==-1-len(s) {
 		fail("hex text has an odd number of digits")
 	}
-	return _decoded(n, s, "hex")
+	return _decoded(out, s, "hex")
 }
 
-// n bytes of the C buffer, or the error at position -1 - n
-fn _decoded(n: long, s: str, what: str) -> str! {
+// the decoded bytes, or the error at position -1 - _bad()
+fn _decoded(out: str, s: str, what: str) -> str! {
+	let n = _bad()
 	if n<0 {
 		let at = int(-1-n)
 		fail("not "+what+" at position "+str(at)+": "+_shown(slice(s, at, min(at+8, len(s)))))
 	}
-	let out: [u8] = array(int(n), 0)
-	_take(out, n)
-	return str(out)
+	return out
 }
 fn _shown(s: str) -> str {
 	var out = "\""
