@@ -7,7 +7,8 @@ step back; one such program ran for each of three clocks at the same time.
 
 - 20:07:30.849: `CLOCK_MONOTONIC` went back by 89.182 ms. At 20:07:30.850 the system log shows `timed` calling
   `settimeofday` after it had asked a time server; it gives the correction as 89.187 ms.
-- `CLOCK_MONOTONIC_RAW` and `CLOCK_UPTIME_RAW` took no step back at that moment.
+- That was its only step back in 75 billion reads until 20:45. `CLOCK_MONOTONIC_RAW` and `CLOCK_UPTIME_RAW` took none in
+  96 billion reads each.
 - 15 runs of 100 million reads on one thread and 6 runs on 8 threads, per clock, had found nothing before. What counts
   is the moment, not the number of reads.
 - The log has 12 such corrections between 11:24 and 20:08 that day, of 51 to 123 ms, in both directions.
