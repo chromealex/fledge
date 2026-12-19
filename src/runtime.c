@@ -5359,13 +5359,15 @@ static void tn_graph_order(tn_graph *g) {
 }
 static void tn_ready_push(tn_graph *g, int k) {
     tn_g_lock(g);
-    g->ready[g->rtail++] = k;
+    g->ready[g->rtail] = k;
+    __atomic_store_n(&g->rtail, g->rtail + 1, __ATOMIC_RELEASE); // tn_ready_pop looks at both ends without the lock first
     tn_g_unlock(g);
 }
 static int tn_ready_pop(tn_graph *g) {
     if (__atomic_load_n(&g->rtail, __ATOMIC_ACQUIRE) == __atomic_load_n(&g->rhead, __ATOMIC_ACQUIRE)) return -1;
     tn_g_lock(g);
-    int k = g->rhead < g->rtail ? g->ready[g->rhead++] : -1;
+    int k = -1;
+    if (g->rhead < g->rtail) { k = g->ready[g->rhead]; __atomic_store_n(&g->rhead, g->rhead + 1, __ATOMIC_RELEASE); }
     tn_g_unlock(g);
     return k;
 }
