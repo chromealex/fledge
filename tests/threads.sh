@@ -11,9 +11,32 @@ tsan=0; [ "$2" = --tsan ] && tsan=1
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
-fail() { echo "FAIL $*"; bad=1; }
-# runs a command for at most $1 seconds (124 when it took longer); macOS has no `timeout`
-limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; st=$?; [ $st = 142 ] && st=124; return $st; }
+fail() { echo "FAIL $*"; bad=1; [ ! -s "$dir/slow" ] || { cat "$dir/slow"; rm -f "$dir/slow"; }; }
+# runs a command for at most $1 seconds (124 when it took longer); macOS has no `timeout`. What a command did that
+# took longer goes to $dir/slow, which `fail` prints: its CPU time, and on macOS where its threads are (`sample`).
+# No CPU time and all threads waiting: a hang. Still in _dyld_start: macOS had not let a new binary start yet.
+limit() {
+    rm -f "$dir/slow"
+    perl -e '
+        my ($slow, $secs) = (shift, shift);
+        my $pid = fork; defined $pid or exit 126;
+        if (!$pid) { exec { $ARGV[0] } @ARGV or exit 127 }
+        $SIG{ALRM} = sub {
+            my $ps = `ps -o time=,stat= -p $pid 2>/dev/null`; $ps =~ s/^\s+|\s+$//g;
+            my $text = "  after $secs s: CPU time and state $ps, load " . `uptime 2>/dev/null`;
+            if ($^O eq "darwin") {
+                my @l = split /\n/, `sample $pid 2 -mayDie 2>/dev/null`;
+                shift @l while @l && $l[0] !~ /^Call graph/;
+                my ($end) = grep { $l[$_] =~ /^Total number/ } 0..$#l; $#l = $end - 1 if $end;
+                $text .= join("\n", map { substr $_, 0, 200 } grep { defined } @l[0..59]) . "\n";
+            }
+            if (open my $f, ">", $slow) { print $f $text; close $f }
+            kill 9, $pid; waitpid $pid, 0; exit 124;
+        };
+        alarm $secs; waitpid $pid, 0; alarm 0;
+        exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$dir/slow" "$@"
+    st=$?; return $st
+}
 
 fill=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *) command -v clang >/dev/null && fill=1 ;; esac
 [ -n "$fill" ] || echo "SKIP threads with filled malloc: no clang, or Windows"
