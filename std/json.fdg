@@ -589,11 +589,11 @@ fn put(v: Value, out: [str], indent: int) {
 			close(out, indent, "]")
 		}
 		Obj(m) => {
-			let ks = keys(m)
-			if len(ks)==0 {
+			if len(m)==0 {
 				push(out, "{}")
 				return
 			}
+			let ks = keys(m)
 			push(out, "{")
 			let inner = deeper(indent)
 			for i in 0..len(ks) {
