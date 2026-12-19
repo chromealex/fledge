@@ -83,6 +83,9 @@ win-core also recommends the records made before the allocation (36cca8dc, 6a0d8
 Measured by win-data: main, rev2 and claude/win-data 8f1b1eda, best of 5, load 35 to 44, unofficial. Each with its own bench
 source (ours reads the stream with the new `for r in q`). rev2's nine csv commits (1340024 to 9edd906) together.
 
+The numbers in the column "ours" are provisional: they were measured with a commit of claude/memory-footprint (4f879829) that has a
+memory error and is being corrected. Main and rev2 are not affected.
+
 | row, seconds | main | rev2 | ours | next |
 |---|---:|---:|---:|---|
 | stream, release / run / interpreter | 0.179 / 0.287 / 0.696 | 0.178 / 0.301 / 🔴 1.142 | 0.205 / 0.263 / 0.599 | keep ours (3.4 MB of memory against 308); release time to be repeated |
@@ -117,6 +120,9 @@ of every bytecode instruction (1afaa345), and at f469e7f6 json and encoding are 
 
 Measured by win-data: main b02aee29 (also the main of the csv table), rev2 with two one-line fixes, claude/win-data 8f1b1eda;
 best of 5, load 35 to 75, unofficial. Seconds / MB, release.
+
+The numbers in the column "ours" are provisional: they were measured with a commit of claude/memory-footprint (4f879829) that has a
+memory error and is being corrected. Main and rev2 are not affected.
 
 | row | main | rev2 | ours | next |
 |---|---:|---:|---:|---|

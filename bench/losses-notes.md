@@ -40,5 +40,7 @@ those that do. Unofficial numbers of 19 December (M3 Ultra, load 45, best of 15 
 | the same, with the text written directly, as in C | 0.126 |
 | the same two with `split` in a `for` that makes no array (claude/memory-footprint) | 0.149 and 0.109 |
 
+The last line is provisional: that commit (4f879829) has a memory error and is being corrected.
+
 Written as in C the row would still be lost, so the program stays the same as in Rust and Go. What is left in that
 variant, measured inside the program: making the text 35 against 26 ms, counting 63 against 54, sorting 7.5 against 2.7.
