@@ -62,7 +62,7 @@ Each agent reports back; the coordinator relays stage reports to the owner.
 - Shared helpers in `~/Projects/fledge-wt/`: `job` (12 slots; `job --bench` runs alone), `RULES.md`,
   `AGENT-BRIEF.md`, `WIN-BRIEF.md` (rules for the win-every-table work), `QUEUE.md`.
 - Job state: `/tmp/fledge-jobs` (`slot.N`, `bench/`, `bwait.*`, `lastbench`). Benches drain: once one has waited
-  3 min since the last bench ended, new jobs stop starting until it runs (`JOB_DRAIN`, default 180 s). About one
+  10 min since the last bench ended, new jobs stop starting until it runs (`JOB_DRAIN`, default 600 s). About one
   bench per 15–20 min; ~20 queued.
 - Build targets: `/Volumes/KINGSTON/fledge-build/<worktree>/target` (symlinked). All new worktrees and builds go
   on KINGSTON. Free space: KINGSTON ~25 GB, internal ~32 GB. Remove the worktree and build dir of a branch once it
