@@ -38,6 +38,10 @@ image = read("std", "image.c")
 m = re.search(r"^typedef struct \{[^}]*\} fdg_image_kernel;.*?^// Rows are scaled", image, re.S | re.M)
 if "fdg_image_resize_row" in image:  # only the scaling of a row: the rest needs the runtime
     write("part_image.c", renamed(m.group(0)) + "\n")
+audio = read("std", "audio.c")
+m = re.search(r"^typedef float fdg_audio_f4.*?^void fdg_audio_mix\(.*?^\}", audio, re.S | re.M)
+if m:  # only the mixing: the rest needs the runtime and miniaudio
+    write("part_audio.c", renamed(m.group(0)) + "\n")
 write("part_stb.h", read("vendor", "stb", "stb_image.h"))
 writer = read("vendor", "stb", "stb_image_write.h")
 if "fdg_png_subtract" in writer:  # a version with vector code of Fledge's in it

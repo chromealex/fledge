@@ -47,6 +47,10 @@ void sh_module_room_end(char *p, int64_t k) { (void)p; (void)k; abort(); }
 #include "part_image.c"
 #define HAS_RESIZE 1
 #endif
+#if __has_include("part_audio.c")
+#include "part_audio.c"
+#define HAS_MIX 1
+#endif
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
 #if defined(__aarch64__)
@@ -108,6 +112,9 @@ int32_t sh_has(int32_t part) {
 #endif
 #ifdef HAS_PNG
     case 3: return 1;
+#endif
+#ifdef HAS_MIX
+    case 9: return 1;
 #endif
 #if defined(STBI_NEON) || defined(STBI_SSE2)
     case 4: return 1;
@@ -256,6 +263,19 @@ int64_t sh_png_filter(int32_t f, const uint8_t *x, const uint8_t *up, int32_t n,
     return give(r, o, n, pp, out, n);
 #else
     return 0;
+#endif
+}
+
+// ---- std/audio.c: n samples of one channel, times gain, added to `frames` frames of dst from frame `at` on
+int64_t sh_mix(const float *dst, int32_t frames, int32_t channels, const float *src, int32_t n, int32_t sch, int32_t at, float gain, int32_t pp, float *out) {
+#ifdef HAS_MIX
+    size_t size = (size_t)frames * channels * 4;
+    float *d = (float *)place(2, dst, size, pp);
+    shf_audio_mix(d, frames, channels, (const float *)place(0, src, (size_t)n * sch * 4, pp), n, sch, at, gain);
+    memcpy(out, d, size);
+    return 0;
+#else
+    return -1;
 #endif
 }
 
