@@ -46,6 +46,55 @@ test "a file larger than one read" {
 	assert read_file(path())==s
 	write_file(path(), "")
 }
+struct Page {
+	n: int
+	text: str
+}
+var last = ""
+
+fn load() -> str {
+	return read_file(path())
+}
+
+// Each length in a loop of its own: a later file must not be what keeps or destroys an earlier one.
+test "texts of files read in a loop stay for as long as something keeps them" {
+	var s = all_bytes()
+	while len(s)<100000 {
+		s += s
+	}
+	for size in [0, 1, 2, 12, 3999, 4000, 4001, 4096, 100000] {
+		var list: [str] = []
+		var pages: [Page] = []
+		var names: {int: str} = {}
+		var keys: {str: int} = {}
+		var page = Page { n: 0, text: "" }
+		for r in 0..5 {
+			write_file(path(), slice(s, r, r+size))
+			let d = read_file(path())
+			push(list, d)
+			let e = read_file(path())
+			push(pages, Page { n: r, text: e })
+			let f = read_file(path())
+			names[r] = f
+			let g = read_file(path())
+			keys[g] = r
+			let h = load()
+			page.text = h
+			let k = load()
+			last = k
+		}
+		for r in 0..5 {
+			let want = slice(s, r, r+size)
+			assert list[r]==want
+			assert pages[r].text==want
+			assert names[r]==want
+			assert size==0||keys[want]==r
+		}
+		assert page.text==slice(s, 4, 4+size)
+		assert last==page.text
+	}
+	write_file(path(), "")
+}
 test "a file that does not tell its size" {
 	if file_exists("/proc/self/status") { // Linux only
 		assert len(read_file("/proc/self/status"))>100
