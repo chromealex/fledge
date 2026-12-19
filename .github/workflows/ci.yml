@@ -54,6 +54,10 @@ jobs:
       - name: tests
         if: ${{ !cancelled() }}
         run: bash tests/run.sh
+      # the HLSL of the shader samples through the DXC of the Windows SDK, f16, ray queries and mesh shaders on WARP
+      - name: HLSL with DXC and WARP (Windows)
+        if: runner.os == 'Windows' && !cancelled()
+        run: bash tests/shaders/dxc.sh target/release/fledge.exe
       # the output of tests/vk.sh, which run.sh keeps quiet: a triangle and a compute shader on lavapipe
       - name: vk on lavapipe (Linux)
         if: runner.os == 'Linux' && always()

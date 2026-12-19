@@ -38,8 +38,8 @@ NOT_RUN = {
     "FDG1023": EMBEDDED, "FDG1024": EMBEDDED, "FDG1025": EMBEDDED, "FDG1026": EMBEDDED,
     "FDG1032": "needs Windows and the bindings `fledge bind` writes (tests/com.sh)",
 }
-# codes that only a build for another target gives: the command that shows them
-BUILD = {"FDG0017": ["build", "--target", "wasm32-wasi"]}
+# codes that only a build or a shader for another target gives: the command that shows them
+BUILD = {"FDG0017": ["build", "--target", "wasm32-wasi"], "FDG0023": ["shader", "--target", "wgsl"]}
 
 bad = False
 

@@ -1615,7 +1615,8 @@ TN_VAR __thread int tn_lib_nforeign;
 static inline __attribute__((always_inline)) void tn_grow_rs(tn_arr *a, int64_t size, tn_side *rs) {
     int32_t old = a->cap, cap = old > INT32_MAX / 2 ? INT32_MAX : old ? old * 2 : 4;
     if (old == INT32_MAX) tn_panic(10, 0, 0, 0);
-    if (size <= 0 || (uint64_t)cap > (uint64_t)INT64_MAX / (uint64_t)size || (uint64_t)cap > (uint64_t)SIZE_MAX / (uint64_t)size) tn_panic(10, 0, 0, 0);
+    // cap and size are less than 2^31: the product fits in 64 bits, not always in the 32 bits of wasm32
+    if (sizeof(size_t) < 8 && (uint64_t)cap * (uint64_t)size > SIZE_MAX) tn_panic(10, 0, 0, 0);
     if (old && TN_FOREIGN(a->p)) { // items in C memory (spec/export.md, or of the host of embed.rs): copy them
         void *q = tn_data_rs((size_t)cap * (size_t)size, 0, rs);
         memcpy(q, a->p, (size_t)old * (size_t)size);
