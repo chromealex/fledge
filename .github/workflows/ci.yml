@@ -34,7 +34,6 @@ jobs:
       - name: libzip of MSYS2
         run: /c/msys64/usr/bin/pacman -S --noconfirm --needed mingw-w64-x86_64-libzip
       - name: tests
-        if: ${{ !cancelled() }}
         env: { FLEDGE_TEST_ZIP: 1, FLEDGE_TEST_BIG: 1 }
         run: |
           set +e; bad=0
