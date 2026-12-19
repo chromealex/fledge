@@ -141,6 +141,15 @@ ls -d deps/.fledge* > /dev/null 2>&1 && fail "vendor left temporary folders: $(l
 ok "fetch --offline after vendor" "$fledge" fetch --offline
 rm -rf deps
 
+# json and reflect work for types of a package
+repo typed && printf '[package]\nname = "typed"\nversion = "1.0.0"\n' > fledge.toml && printf 'use json\nuse more\n\nstruct P {\n\tx: int\n\tsub: more.Q\n}\n\nfn twice(s: str) -> str {\n\tlet p = json.read(P, s)??P { x: 0, sub: more.Q { y: 0 } }\n\tp.x *= 2\n\treturn json.write(p)\n}\n' > typed.fdg && printf 'struct Q {\n\ty: int\n}\n' > more.fdg && commit one v1.0.0
+mkdir -p "$dir/app7" && cd "$dir/app7"
+ok "add typed" "$fledge" add "$dir/src/typed"
+printf 'use typed\nuse json\n\nfn main() {\n\tprint(typed.twice("{\\"x\\":4,\\"sub\\":{\\"y\\":1}}"))\n\tprint(json.write(typed.P { x: 1, sub: json.read(typed.P, "{\\"x\\":1,\\"sub\\":{\\"y\\":7}}")?.sub }))\n}\n' > main.fdg
+[ "$("$fledge" run main.fdg)" = '{"x":8,"sub":{"y":1}}
+{"x":1,"sub":{"y":7}}' ] || fail "json of types of a package: $("$fledge" run main.fdg)"
+cd "$dir/app"
+
 # 10. pins: a tag that is no version, a commit; links are refused
 cd "$dir/src/vecs" && git tag stable v1.0.0 && rev=$(git rev-parse v1.1.0)
 mkdir -p "$dir/app2" && cd "$dir/app2"

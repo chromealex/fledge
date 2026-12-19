@@ -63,10 +63,14 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rustc-link-lib=dl"); // dlopen for `link` in `fledge run`
     }
-    // Chained fixups (macOS 11+, which every arm64 Mac runs): dyld starts `fledge` about 0.1 ms sooner, which
-    // counts for short commands such as `fledge shader` or `fledge check`.
+    // Not -fixup_chains, though dyld would start `fledge` a little sooner with them: the linkers of Apple and LLVM use
+    // chained fixups on their own only for macOS 12 or 13 and later, and fledge runs from macOS 11 on.
     if std::env::var("TARGET").as_deref() == Ok("aarch64-apple-darwin") {
-        println!("cargo:rustc-link-arg-bins=-Wl,-fixup_chains");
+        // Functions of libSystem that a short command does not call are looked up at their first call, not at the
+        // start: 8 million instructions less. Given as an object, so that it comes before the library.
+        println!("cargo:rerun-if-changed=src/lazy_imports.S");
+        let lazy = cc::Build::new().file("src/lazy_imports.S").compile_intermediates();
+        println!("cargo:rustc-link-arg-bins={}", lazy[0].display());
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rustc-link-lib=shell32"); // CommandLineToArgvW
