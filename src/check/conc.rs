@@ -754,6 +754,9 @@ pub(super) fn races(p: &Prog) -> Vec<Diag> {
                 }
                 Conc::Block { lines, .. } => {
                     for ln in lines {
+                        if let (Some((name, at)), Some(what)) = (&ln.name, ptr_in(p, &ln.e.ty, &mut vec![])) {
+                            errs.push(Diag::new("FDG0012", *at, format!("`{name}` holds {what}, which cannot go to another thread: a line of `parallel {{ }}` may run on one, and its value is used here{WAY}")));
+                        }
                         let inside = |v: usize| v >= ln.start && v < ln.end;
                         let one = [Stmt { k: SK::Expr(ln.e.clone()), sp: ln.sp }];
                         par_body(p, &fx, &one, &inside, None, l, &ch, &bv, &mut errs);

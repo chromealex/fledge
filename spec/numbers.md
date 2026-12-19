@@ -72,10 +72,24 @@ variables, parameters, results, fields, array items (an `[f32]` takes 4 bytes an
   exponent, and stop with FDG1015 on other text or a value out of range ("is not a valid f32",
   "is out of range for f32").
 
+## Vectors and matrices on the CPU
+
+Each lane follows the rules above, so these give the same bits in every mode (tests/semantics/vectors.fdg):
+
+- `+ - * /` of vectors with vectors and with numbers, unary `-`; `%` of integer vectors; matrix times vector and times
+  matrix (each lane is `a*x + b*y + c*z`, added from the left, never fused);
+- `abs sign min max clamp saturate sqrt inversesqrt floor ceil fract round trunc radians degrees step mix smoothstep`,
+  `select`, `dot length distance normalize cross reflect refract faceforward`, `transpose`, `determinant`, swizzles.
+- `round` goes away from zero at a half: `round(-2.5)` is `-3.0`. `fma(a, b, c)` is one rounding when it is written so.
+- `ivec` lanes stop with FDG1017 like an `int`, `uvec` lanes wrap at 32 bits. The error gives line 1 and not the line of
+  the operation.
+- `sin cos tan pow exp log` and their relatives come from the C library, see the next section.
+
 ## What may differ
 
 - Functions of `math` other than `sqrt`, `floor`, `ceil`, `trunc` and `round` come from the C library of the system:
-  the last bit may differ between systems (spec/modules/math.md).
+  the last bit may differ between systems (spec/modules/math.md). tests/ok/std_rounding.fdg checks how the standard
+  modules round.
 - The sign and the payload of a NaN: which one an operation gives is not promised. A program does not see them:
   comparisons, text (`nan`), JSON (`null`), sorting, `min`, `max` and conversions are the same for every NaN, and
   `encoding` (`f64_bits`, `f64_le`, ...) and the binary form of `reflect` write every NaN as 7ff8000000000000 (f32:
