@@ -29,7 +29,7 @@ const RUNTIME_O: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rt.o"));
 #[allow(clashing_extern_declarations)] // interp.rs declares them with their types
 extern "C" {
     fn tn_init();
-    fn tn_flush();
+    fn tn_finish() -> i32;
     fn tn_set_traps(t: *const u8);
     fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char);
     fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char;
@@ -899,6 +899,7 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, ho
     argv.extend(prog_args.iter().map(|a| a.as_ptr()));
     argv.push(std::ptr::null());
     let t = Instant::now();
+    let mut bad = 0;
     std::thread::scope(|s| {
         let (stop, stopped) = std::sync::mpsc::channel::<()>();
         if let Some(file) = hot {
@@ -919,12 +920,15 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, ho
             fledge::set_trace(prog);
             tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
             f();
-            tn_flush();
+            bad = tn_finish();
         }
         drop(stop);
     });
     if time {
         eprintln!("run: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+    if bad != 0 {
+        exit(bad)
     }
 }
 
@@ -1016,7 +1020,7 @@ fn headers(args: &[String]) {
 fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), String> {
     let mut m = ObjectModule::new(ObjectBuilder::new(isa(true, false), "fledge", default_libcall_names()).unwrap());
     let c = clif::compile(&mut m, p, false, None, &[], (0, 0));
-    // int main(int argc, char **argv) { tn_init(); tn_set_traps(table); tn_set_args(argc, argv); fledge_main(); tn_flush(); return 0; }
+    // int main(int argc, char **argv) { tn_init(); tn_set_traps(table); tn_set_args(argc, argv); fledge_main(); return tn_finish(); }
     let mut ctx = m.make_context();
     let mut fb = FunctionBuilderContext::new();
     let void = m.make_signature();
@@ -1024,6 +1028,8 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
     ctx.func.signature.params.extend([AbiParam::new(types::I32), AbiParam::new(types::I64)]);
     let mut args_sig = m.make_signature();
     args_sig.params.clone_from(&ctx.func.signature.params);
+    let mut gives = m.make_signature();
+    gives.returns.push(AbiParam::new(types::I32));
     let sig = ctx.func.signature.clone();
     let id = m.declare_function("main", cranelift_module::Linkage::Export, &sig).unwrap();
     let mut b = FunctionBuilder::new(&mut ctx.func, &mut fb);
@@ -1032,10 +1038,15 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
     b.seal_block(e);
     b.append_block_params_for_function_params(e);
     let argv = b.block_params(e).to_vec();
-    for (n, l) in [("tn_init", cranelift_module::Linkage::Import), ("fledge_main", cranelift_module::Linkage::Export), ("tn_flush", cranelift_module::Linkage::Import)] {
-        let f = m.declare_function(n, l, &void).unwrap();
+    for (n, l) in [("tn_init", cranelift_module::Linkage::Import), ("fledge_main", cranelift_module::Linkage::Export), ("tn_finish", cranelift_module::Linkage::Import)] {
+        let end = n == "tn_finish";
+        let f = m.declare_function(n, l, if end { &gives } else { &void }).unwrap();
         let r = m.declare_func_in_func(f, b.func);
-        b.ins().call(r, &[]);
+        let call = b.ins().call(r, &[]);
+        if end {
+            let code = b.inst_results(call)[0];
+            b.ins().return_(&[code]);
+        }
         if n == "tn_init" {
             let f = m.declare_function("tn_set_args", cranelift_module::Linkage::Import, &args_sig).unwrap();
             let r = m.declare_func_in_func(f, b.func);
@@ -1080,8 +1091,6 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
             }
         }
     }
-    let z = b.ins().iconst(types::I32, 0);
-    b.ins().return_(&[z]);
     b.finalize(m.target_config());
     m.define_function(id, &mut ctx).unwrap();
     let (o, a) = (dir.join("o.o"), dir.join("rt.a"));

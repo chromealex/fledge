@@ -1116,6 +1116,21 @@ TN const char *tn_try(void (*f)(void)) {
     return r;
 }
 TN void tn_flush(void) { fflush(tn_o()); }
+// The end of a program: writes what is left of its output. If some could not be written (a full disk), now or before
+// (stdio remembers it), says so and gives 1, else 0. Not for a pipe: whoever read from it wanted no more.
+TN int32_t tn_finish(void) {
+    errno = 0;
+    int bad = fflush(stdout) != 0, e = errno;
+    if (!bad && !ferror(stdout)) return 0;
+#ifdef _WIN32
+    if (GetFileType((HANDLE)_get_osfhandle(1)) == FILE_TYPE_PIPE) return 0;
+#else
+    struct stat st;
+    if (fstat(1, &st) == 0 && (S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode))) return 0;
+#endif
+    fprintf(stderr, "the output could not be written%s%s\n", e ? ": " : "", e ? strerror(e) : "");
+    return 1;
+}
 
 // For a program embedded in another one (see embed.rs): no signal handlers and no change to stdout. Errors
 // come back from tn_catch like from tn_try, but output stays on stdout.
@@ -2441,6 +2456,7 @@ TN void tn_write_file(tn_str *p, tn_str *t, int64_t line) {
     if (fd < 0) tn_io_fail("cannot write ", p, line);
     for (int64_t n = 0; n < t->len;) {
         ssize_t k = write(fd, t->d + n, (size_t)(t->len - n));
+        if (k < 0 && errno == EINTR) continue;
         if (k < 0) { int e = errno; close(fd); errno = e; tn_io_fail("cannot write ", p, line); }
         n += k;
     }
@@ -2852,7 +2868,7 @@ __attribute__((noreturn)) TN void tn_exit(int64_t code, int64_t line) {
                  tn_lib_depth ? "library called from C" : tn_embedded ? "program embedded in another one" : "test", (long long)line);
         tn_raise();
     }
-    tn_flush();
+    if (tn_finish() && code == 0) code = 1;
     exit(code < 0 || code > 255 ? 255 : (int)code); // the system keeps only the low byte, and 256 must not look like success
 }
 TN int64_t tn_strcmp(tn_str *a, tn_str *b) {

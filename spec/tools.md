@@ -210,6 +210,11 @@ Loops run 5 to 20 times slower than machine code.
 
 Exit codes: 0 success; 1 compile errors or failed tests; 2 wrong usage, or the command failed (FDG0000: missing
 file, no `main`, no C compiler); 101 runtime error; a program's own `exit(code)`.
+A program whose output could not be written, as on a full disk, goes on; at its end it says so on standard error, and
+its exit code is 1 where it would be 0. When the pipe it prints to is closed (`./x | head`), a built program ends at
+once and quietly, exit code 141. With `fledge run` and on Windows it goes on and the rest is dropped.
+A library (`--lib`) says nothing: its host can ask `ferror(stdout)`. A signal handler of C code without `SA_RESTART`
+that interrupts a write counts as a failure.
 
 macOS versions: `fledge` itself needs macOS 11.0 or later (tested on 15; 11 to 14 are supported by design but untested).
 A program from `build`, with or without `--release`, on Apple silicon or Intel, needs the macOS major version it was
