@@ -91,5 +91,7 @@ if [ "$(uname)" = Darwin ]; then
         ASAN_OPTIONS=detect_leaks=0:use_sigaltstack=0:detect_stack_use_after_return=0 ./par_san > out 2> err; code=$?
         [ $code = 101 ] && grep -q '"code":"FDG1009"' err || { fail "sanitizers, parallel recursion: exit $code $(head -c 300 err)"; break; }
     done
+else
+    echo "SKIP sanitizers on the signal handlers: macOS only"
 fi
 exit $bad
