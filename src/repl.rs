@@ -172,9 +172,9 @@ fn show(p: &Prog, t: &Ty, x: &str, depth: usize, top: bool) -> Option<String> {
         ),
         Ty::Struct(s) => {
             let s = &p.structs[*s];
-            let name = s.name.split_once('_').filter(|n| n.0.bytes().all(|c| c.is_ascii_digit()) && !n.0.is_empty()).map_or(s.name.as_str(), |n| n.1);
+            let name = crate::ast::own_name(&s.name);
             let mut parts = vec![];
-            for (i, f) in s.fields.iter().enumerate().filter(|f| !f.1 .0.starts_with('_')) {
+            for (i, f) in s.fields.iter().enumerate() {
                 parts.push(format!("\"{}: \" + {}", f.0, show(p, &s.tys[i].val(), &format!("{x}.{}", f.0), depth + 1, false)?));
             }
             if parts.is_empty() {

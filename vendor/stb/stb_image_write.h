@@ -1089,6 +1089,101 @@ static unsigned char stbiw__paeth(int a, int b, int c)
 }
 
 // @OPTIMIZE: provide an option that always forces left-predict or paeth predict
+// Fledge: exact byte subtraction for PNG Sub and Up filters.
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#include <arm_neon.h>
+#elif defined(__SSE2__)
+#include <emmintrin.h>
+#endif
+static void fdg_png_subtract(signed char *dst, const unsigned char *a, const unsigned char *b, int count)
+{
+   int i = 0;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+   for (; i <= count - 16; i += 16)
+      vst1q_u8((unsigned char *)dst + i, vsubq_u8(vld1q_u8(a+i), vld1q_u8(b+i)));
+#elif defined(__SSE2__)
+   for (; i <= count - 16; i += 16)
+      _mm_storeu_si128((__m128i *)(void *)(dst+i), _mm_sub_epi8(_mm_loadu_si128((const __m128i *)(const void *)(a+i)), _mm_loadu_si128((const __m128i *)(const void *)(b+i))));
+#endif
+   for (; i < count; ++i) dst[i] = (signed char)(a[i]-b[i]);
+}
+
+// Exact floor((left + above) / 2), followed by wrapping subtraction.
+static void fdg_png_average(signed char *dst, const unsigned char *src, const unsigned char *left, const unsigned char *above, int count)
+{
+   int i = 0;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+   for (; i <= count - 16; i += 16) {
+      uint8x16_t avg = vhaddq_u8(vld1q_u8(left+i), vld1q_u8(above+i));
+      vst1q_u8((unsigned char *)dst+i, vsubq_u8(vld1q_u8(src+i), avg));
+   }
+#elif defined(__SSE2__)
+   const __m128i one = _mm_set1_epi8(1);
+   for (; i <= count - 16; i += 16) {
+      __m128i l = _mm_loadu_si128((const __m128i *)(const void *)(left+i));
+      __m128i a = _mm_loadu_si128((const __m128i *)(const void *)(above+i));
+      // pavgb rounds up; subtract the parity bit to round down.
+      __m128i avg = _mm_sub_epi8(_mm_avg_epu8(l,a), _mm_and_si128(_mm_xor_si128(l,a),one));
+      _mm_storeu_si128((__m128i *)(void *)(dst+i), _mm_sub_epi8(_mm_loadu_si128((const __m128i *)(const void *)(src+i)),avg));
+   }
+#endif
+   for (; i < count; ++i) dst[i] = (signed char)(src[i]-((left[i]+above[i])>>1));
+}
+
+// Paeth distances fit signed 16-bit lanes (maximum 510).
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+static uint8x8_t fdg_png_paeth8(uint8x8_t l, uint8x8_t u, uint8x8_t ul)
+{
+   int16x8_t a = vreinterpretq_s16_u16(vmovl_u8(l));
+   int16x8_t b = vreinterpretq_s16_u16(vmovl_u8(u));
+   int16x8_t c = vreinterpretq_s16_u16(vmovl_u8(ul));
+   int16x8_t ac = vsubq_s16(a,c), bc = vsubq_s16(b,c);
+   int16x8_t pa = vabsq_s16(bc), pb = vabsq_s16(ac), pc = vabsq_s16(vaddq_s16(ac,bc));
+   uint16x8_t choose_a = vandq_u16(vcleq_s16(pa,pb),vcleq_s16(pa,pc));
+   int16x8_t pred = vbslq_s16(choose_a,a,vbslq_s16(vcleq_s16(pb,pc),b,c));
+   return vmovn_u16(vreinterpretq_u16_s16(pred));
+}
+#elif defined(__SSE2__)
+static __m128i fdg_png_abs16(__m128i x)
+{
+   __m128i sign = _mm_srai_epi16(x,15);
+   return _mm_sub_epi16(_mm_xor_si128(x,sign),sign);
+}
+static __m128i fdg_png_paeth16(__m128i a, __m128i b, __m128i c)
+{
+   __m128i ac = _mm_sub_epi16(a,c), bc = _mm_sub_epi16(b,c);
+   __m128i pa = fdg_png_abs16(bc), pb = fdg_png_abs16(ac), pc = fdg_png_abs16(_mm_add_epi16(ac,bc));
+   __m128i not_a = _mm_or_si128(_mm_cmpgt_epi16(pa,pb),_mm_cmpgt_epi16(pa,pc));
+   __m128i choose_c = _mm_cmpgt_epi16(pb,pc);
+   __m128i bc_pred = _mm_or_si128(_mm_and_si128(choose_c,c),_mm_andnot_si128(choose_c,b));
+   return _mm_or_si128(_mm_and_si128(not_a,bc_pred),_mm_andnot_si128(not_a,a));
+}
+#endif
+static void fdg_png_paeth(signed char *dst, const unsigned char *src, const unsigned char *left, const unsigned char *above, const unsigned char *corner, int count)
+{
+   int i = 0;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+   for (; i <= count - 16; i += 16) {
+      uint8x16_t l = vld1q_u8(left+i), u = vld1q_u8(above+i), c = vld1q_u8(corner+i);
+      uint8x16_t pred = vcombine_u8(fdg_png_paeth8(vget_low_u8(l),vget_low_u8(u),vget_low_u8(c)),
+                                  fdg_png_paeth8(vget_high_u8(l),vget_high_u8(u),vget_high_u8(c)));
+      vst1q_u8((unsigned char *)dst+i,vsubq_u8(vld1q_u8(src+i),pred));
+   }
+#elif defined(__SSE2__)
+   const __m128i zero = _mm_setzero_si128();
+   for (; i <= count - 16; i += 16) {
+      __m128i l = _mm_loadu_si128((const __m128i *)(const void *)(left+i));
+      __m128i u = _mm_loadu_si128((const __m128i *)(const void *)(above+i));
+      __m128i c = _mm_loadu_si128((const __m128i *)(const void *)(corner+i));
+      __m128i lo = fdg_png_paeth16(_mm_unpacklo_epi8(l,zero),_mm_unpacklo_epi8(u,zero),_mm_unpacklo_epi8(c,zero));
+      __m128i hi = fdg_png_paeth16(_mm_unpackhi_epi8(l,zero),_mm_unpackhi_epi8(u,zero),_mm_unpackhi_epi8(c,zero));
+      __m128i pred = _mm_packus_epi16(lo,hi);
+      _mm_storeu_si128((__m128i *)(void *)(dst+i),_mm_sub_epi8(_mm_loadu_si128((const __m128i *)(const void *)(src+i)),pred));
+   }
+#endif
+   for (; i < count; ++i) dst[i] = (signed char)(src[i]-stbiw__paeth(left[i],above[i],corner[i]));
+}
+
 static void stbiw__encode_png_line(unsigned char *pixels, int stride_bytes, int width, int height, int y, int n, int filter_type, signed char *line_buffer)
 {
    static int mapping[] = { 0,1,2,3,4 };
@@ -1116,13 +1211,38 @@ static void stbiw__encode_png_line(unsigned char *pixels, int stride_bytes, int 
       }
    }
    switch (type) {
-      case 1: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - z[i-n]; break;
-      case 2: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - z[i-signed_stride]; break;
-      case 3: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - ((z[i-n] + z[i-signed_stride])>>1); break;
-      case 4: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - stbiw__paeth(z[i-n], z[i-signed_stride], z[i-signed_stride-n]); break;
+      case 1: fdg_png_subtract(line_buffer+n, z+n, z, width*n-n); break;
+      case 2: fdg_png_subtract(line_buffer+n, z+n, z+n-signed_stride, width*n-n); break;
+      case 3: fdg_png_average(line_buffer+n, z+n, z, z+n-signed_stride, width*n-n); break;
+      case 4: fdg_png_paeth(line_buffer+n, z+n, z, z+n-signed_stride, z-signed_stride, width*n-n); break;
       case 5: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - (z[i-n]>>1); break;
       case 6: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - stbiw__paeth(z[i-n], 0,0); break;
    }
+}
+
+// Sum absolute signed-byte residuals, including abs(-128) == 128.
+static unsigned long long fdg_png_score(const signed char *line, int count)
+{
+   unsigned long long sum = 0;
+   int i = 0;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+   for (; i <= count - 16; i += 16) {
+      uint8x16_t mag = vreinterpretq_u8_s8(vabsq_s8(vld1q_s8(line+i)));
+      uint64x2_t totals = vpaddlq_u32(vpaddlq_u16(vpaddlq_u8(mag)));
+      sum += vgetq_lane_u64(totals,0) + vgetq_lane_u64(totals,1);
+   }
+#elif defined(__SSE2__)
+   __m128i total = _mm_setzero_si128(), zero = _mm_setzero_si128();
+   for (; i <= count - 16; i += 16) {
+      __m128i v = _mm_loadu_si128((const __m128i *)(const void *)(line+i));
+      __m128i sign = _mm_cmpgt_epi8(zero,v);
+      __m128i mag = _mm_sub_epi8(_mm_xor_si128(v,sign),sign);
+      total = _mm_add_epi64(total,_mm_sad_epu8(mag,zero));
+   }
+   { unsigned long long lanes[2]; _mm_storeu_si128((__m128i *)(void *)lanes,total); sum = lanes[0]+lanes[1]; }
+#endif
+   for (; i < count; ++i) sum += abs((int)line[i]);
+   return sum;
 }
 
 STBIWDEF unsigned char *stbi_write_png_to_mem(const unsigned char *pixels, int stride_bytes, int x, int y, int n, int *out_len)
@@ -1134,6 +1254,8 @@ STBIWDEF unsigned char *stbi_write_png_to_mem(const unsigned char *pixels, int s
    signed char *line_buffer;
    int j,zlen;
 
+   // Filter storage and compressor lengths use signed int.
+   if (x <= 0 || y <= 0 || n < 1 || n > 4 || x > (2147483647 - 1) / n || y > 2147483647 / (x*n+1)) return 0;
    if (stride_bytes == 0)
       stride_bytes = x * n;
 
@@ -1149,24 +1271,22 @@ STBIWDEF unsigned char *stbi_write_png_to_mem(const unsigned char *pixels, int s
          filter_type = force_filter;
          stbiw__encode_png_line((unsigned char*)(pixels), stride_bytes, x, y, j, n, force_filter, line_buffer);
       } else { // Estimate the best filter by running through all of them:
-         int best_filter = 0, best_filter_val = 0x7fffffff, est, i;
+         int best_filter = 0;
+         unsigned long long best_filter_val = ~0ULL, est;
          for (filter_type = 0; filter_type < 5; filter_type++) {
             stbiw__encode_png_line((unsigned char*)(pixels), stride_bytes, x, y, j, n, filter_type, line_buffer);
 
             // Estimate the entropy of the line using this filter; the less, the better.
-            est = 0;
-            for (i = 0; i < x*n; ++i) {
-               est += abs((signed char) line_buffer[i]);
-            }
+            est = fdg_png_score(line_buffer, x*n);
             if (est < best_filter_val) {
                best_filter_val = est;
                best_filter = filter_type;
             }
          }
-         if (filter_type != best_filter) {  // If the last iteration already got us the best filter, don't redo it
+         if (filter_type - 1 != best_filter) {  // The loop exits at 5; its last encoded filter is 4.
             stbiw__encode_png_line((unsigned char*)(pixels), stride_bytes, x, y, j, n, best_filter, line_buffer);
-            filter_type = best_filter;
          }
+         filter_type = best_filter;
       }
       // when we get here, filter_type contains the filter type, and line_buffer contains the data
       filt[j*(x*n+1)] = (unsigned char) filter_type;
@@ -1178,8 +1298,9 @@ STBIWDEF unsigned char *stbi_write_png_to_mem(const unsigned char *pixels, int s
    if (!zlib) return 0;
 
    // each tag requires 12 bytes of overhead
+   if (zlen < 0 || zlen > 2147483647 - 57) { STBIW_FREE(zlib); return 0; }
    out = (unsigned char *) STBIW_MALLOC(8 + 12+13 + 12+zlen + 12);
-   if (!out) return 0;
+   if (!out) { STBIW_FREE(zlib); return 0; }
    *out_len = 8 + 12+13 + 12+zlen + 12;
 
    o=out;

@@ -235,6 +235,7 @@ fn rollback(db: Db) -> ! {
 
 // The rowid of the last row that INSERT added.
 fn last_id(db: Db) -> long {
+	if _is_null(db._h) { return 0 } // closed
 	return sqlite3_last_insert_rowid(db._h)
 }
 
