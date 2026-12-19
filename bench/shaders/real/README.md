@@ -46,6 +46,7 @@ The ports are in `ports/`. All of the render ports use the same Fledge vertex sh
 ```
 cd bench/shaders && npm install --no-save gpt-tokenizer && python3 real/bench.py 3
 python3 real/bench.py --test     # every version once at a small size, outputs compared (part of tests/shaders.sh)
+python3 real/bench.py --keep     # leaves its folder of inputs and pictures, up to 900 MB, otherwise removed at the end
 python3 real/native.py           # the machine code of each port and its original, compared (nothing is timed)
 ```
 
