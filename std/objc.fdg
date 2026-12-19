@@ -1,0 +1,128 @@
+// Standard module `objc`: Objective-C on macOS and iOS: classes, messages, strings, blocks, classes of your own.
+// Page: fledge spec objc. Bindings of whole frameworks: tools/objc_bindgen.py.
+link "objc"
+link "Foundation.framework"
+
+// the class of that name; null when there is none
+extern fn cls(name: str) -> ptr = "objc_getClass"
+extern fn _sel(name: str, n: long) -> ptr = "fdg_objc_sel"
+// the selector of a method name such as "setDelegate:"; cached, so cheap for a literal
+fn sel(name: str) -> ptr {
+	return _sel(name, long(len(name)))
+}
+
+extern fn _sel_at(name: str, n: long) -> ptr = "fdg_objc_sel_lit"
+// sel of a literal: the compiler calls this for `objc.sel("name")` (modules.rs, selector_refs)
+fn _sel_lit(name: str) -> ptr {
+	return _sel_at(name, long(len(name)))
+}
+extern fn protocol(name: str) -> ptr = "objc_getProtocol"
+// +1 reference; give it back with release
+extern fn retain(o: ptr) -> ptr = "objc_retain"
+extern fn release(o: ptr) = "objc_release"
+// give the reference back when the innermost pool is drained
+extern fn autorelease(o: ptr) -> ptr = "objc_autorelease"
+// an autorelease pool; drain(pool()) in the same function, around each frame or batch
+extern fn pool() -> ptr = "objc_autoreleasePoolPush"
+extern fn drain(p: ptr) = "objc_autoreleasePoolPop"
+// the address of an object as a number, as a map key
+extern fn key(o: ptr) -> long = "fdg_objc_key"
+
+extern fn _send(o: ptr, s: ptr) -> ptr = "objc_msgSend"
+extern fn _send_p(o: ptr, s: ptr, a: ptr) -> ptr = "objc_msgSend"
+extern fn _send_s(o: ptr, s: ptr, t: str) -> ptr = "objc_msgSend"
+extern fn _send_text(o: ptr, s: ptr) -> str = "objc_msgSend"
+extern fn _send_bool(o: ptr, s: ptr, a: ptr) -> bool = "objc_msgSend"
+
+// a message without arguments whose result is an object (or nothing): send(app, "run")
+fn send(o: ptr, name: str) -> ptr {
+	return _send(o, sel(name))
+}
+// a message with one object argument: send1(window, "setContentView:", view)
+fn send1(o: ptr, name: str, a: ptr) -> ptr {
+	return _send_p(o, sel(name), a)
+}
+// [[Name alloc] init], with +1 reference
+fn new(class_name: str) -> ptr {
+	return _send(_send(cls(class_name), sel("alloc")), sel("init"))
+}
+// an NSString of s, autoreleased
+fn nsstr(s: str) -> ptr {
+	return _send_s(cls("NSString"), sel("stringWithUTF8String:"), s)
+}
+// the text of an NSString; "" for null
+fn text(o: ptr) -> str {
+	if _null(o) {
+		return ""
+	}
+	return _send_text(o, sel("UTF8String"))
+}
+// [o isKindOfClass: Name]
+fn is_a(o: ptr, class_name: str) -> bool {
+	return _send_bool(o, sel("isKindOfClass:"), cls(class_name))
+}
+// the description of an object, as NSLog prints it
+fn describe(o: ptr) -> str {
+	return text(send(o, "description"))
+}
+
+extern fn _null(p: ptr) -> bool = "fdg_objc_is_null"
+extern fn _new_class(base: ptr, name: str, extra: long) -> ptr = "objc_allocateClassPair"
+extern fn _register(c: ptr) = "objc_registerClassPair"
+extern fn _add_method(c: ptr, s: ptr, imp: ptr, types: str) -> bool = "class_addMethod"
+extern fn _add_protocol(c: ptr, p: ptr) -> bool = "class_addProtocol"
+extern fn _imp(block: ptr) -> ptr = "imp_implementationWithBlock"
+
+// A class of your own: subclass("NSObject", "AppDelegate", ["NSApplicationDelegate"]); then add its methods and
+// call `register`. Fails when the base class is missing or the name is taken.
+fn subclass(base: str, name: str, protocols: [str]) -> ptr! {
+	let b = cls(base)
+	if _null(b) {
+		fail($"no Objective-C class {base}")
+	}
+	let c = _new_class(b, name, 0)
+	if _null(c) {
+		fail($"the Objective-C class {name} exists already")
+	}
+	for p in protocols {
+		let pr = protocol(p)
+		if !_null(pr) {
+			_add_protocol(c, pr)
+		}
+	}
+	return c
+}
+// makes a class of `subclass` usable; add no methods after this
+fn register(c: ptr) {
+	_register(c)
+}
+// Adds a method whose code is a block (see `block`): its function takes self and then the arguments of the
+// message, without the selector. types: the Objective-C type encoding, such as "v@:@" for -(void)f:(id)x.
+fn method(c: ptr, name: str, types: str, block: ptr) -> bool {
+	return _add_method(c, sel(name), _imp(block), types)
+}
+
+// Blocks: a block that calls a function value, autoreleased; the API that keeps it copies it. One function per
+// type of function value; for another type declare your own, the same way:
+//   extern fn my_block(f: fn(ptr, long) -> bool) -> ptr = "fdg_objc_block"
+// The function value must live as long as the block may be called: a named function, or an inline one made in
+// main (spec/memory.md). The block may be called on another thread (Metal's completion handlers are).
+extern fn block(f: fn()) -> ptr = "fdg_objc_block"
+extern fn block1(f: fn(ptr)) -> ptr = "fdg_objc_block"
+extern fn block2(f: fn(ptr, ptr)) -> ptr = "fdg_objc_block"
+extern fn block3(f: fn(ptr, ptr, ptr)) -> ptr = "fdg_objc_block"
+extern fn block1_bool(f: fn(ptr) -> bool) -> ptr = "fdg_objc_block"
+extern fn block2_bool(f: fn(ptr, ptr) -> bool) -> ptr = "fdg_objc_block"
+extern fn block1_ptr(f: fn(ptr) -> ptr) -> ptr = "fdg_objc_block"
+extern fn block2_ptr(f: fn(ptr, ptr) -> ptr) -> ptr = "fdg_objc_block"
+
+// Messages whose result is a struct, which `extern fn` cannot return: the fields go to `out`. a and b are the
+// arguments of the message as integers or pointers (0 when it takes fewer).
+// Two or four doubles (CGSize, CGPoint, CGRect, MTLClearColor):
+extern fn struct_f64x2(out: [f64], o: ptr, s: ptr, a: u64, b: u64) = "fdg_objc_ret_d2"
+extern fn struct_f64x4(out: [f64], o: ptr, s: ptr, a: u64, b: u64) = "fdg_objc_ret_d4"
+// Two, three, four or six 64-bit integers (NSRange, MTLSize, MTLOrigin, MTLRegion):
+extern fn struct_u64x2(out: [u64], o: ptr, s: ptr, a: u64, b: u64) = "fdg_objc_ret_u2"
+extern fn struct_u64x3(out: [u64], o: ptr, s: ptr, a: u64, b: u64) = "fdg_objc_ret_u3"
+extern fn struct_u64x4(out: [u64], o: ptr, s: ptr, a: u64, b: u64) = "fdg_objc_ret_u4"
+extern fn struct_u64x6(out: [u64], o: ptr, s: ptr, a: u64, b: u64) = "fdg_objc_ret_u6"

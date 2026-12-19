@@ -94,6 +94,9 @@ struct Env<'a> {
     by_id: HashMap<u32, usize>,
     /// for `random`: the state of the generator, fdg_random_start and fdg_random_again (see `random`)
     rnd: Option<(DataId, FuncId, FuncId)>,
+    /// embedded programs: the address of two flags (interrupted, out of time) that loops check, and of the
+    /// function that stops the call; (0, 0) for others
+    poll: (usize, usize),
     /// `fledge run --hot` (src/hot.rs): the address of a table with the code of each function, through which
     /// calls go, so that a reload can replace functions. None: direct calls.
     hot: Option<usize>,
@@ -121,6 +124,8 @@ enum Lit<'a> {
     Fn(usize),
     /// the shape of what a store frees (own::shape)
     Shape(&'a [i32]),
+    /// the selector of an Objective-C method name, found on first use (`objc.sel("name")`, see modules.rs)
+    Sel(&'a str),
 }
 /// A shape for `Lit::Shape`, kept for as long as the compiler runs: there are few of them.
 fn shape_lit(v: &[i32]) -> &'static [i32] {
@@ -141,8 +146,10 @@ const OVERFLOW: u8 = 217;
 /// Below this many functions, starting threads costs more than it saves.
 const MIN_PARALLEL: usize = 16;
 
-/// Compile everything into `m`. Tests are included only when `tests` is set. `hot`: see `Env::hot`.
-pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>) -> Compiled {
+/// Compile everything into `m`. Tests are included only when `tests` is set. `hot`: see `Env::hot`. The functions
+/// in `outside` are declared but not defined: the caller defines them (host functions of an embedded program,
+/// embed_jit.rs). `poll`: see `Env::poll`.
+pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>, outside: &[usize], poll: (usize, usize)) -> Compiled {
     let mut rt = HashMap::new();
     let win = m.isa().default_call_conv() == cranelift::codegen::isa::CallConv::WindowsFastcall;
     for (n, ps, r) in RUNTIME {
@@ -174,7 +181,22 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>) 
             Some(m.declare_function(&name, link, &sig(m.isa(), p, f)).unwrap())
         })
         .collect();
-    let ext: Vec<Option<FuncId>> = p.funcs.iter().map(|f| f.ext.as_ref().map(|x| m.declare_function(&x.sym, Linkage::Import, &c_sig(m.isa(), x)).unwrap())).collect();
+    // one import per C name; an `extern fn` that gives the same C function other types (objc_msgSend) calls it
+    // through its address with its own signature (see c_call)
+    let mut syms: HashMap<&str, FuncId> = HashMap::new();
+    let ext: Vec<Option<FuncId>> = p
+        .funcs
+        .iter()
+        .map(|f| {
+            let x = f.ext.as_ref()?;
+            if let Some(id) = syms.get(x.sym.as_str()) {
+                return Some(*id);
+            }
+            let id = m.declare_function(&x.sym, Linkage::Import, &c_sig(m.isa(), x)).unwrap();
+            syms.insert(&x.sym, id);
+            Some(id)
+        })
+        .collect();
     let facts = Facts::new(p);
     let by_id = ids.iter().enumerate().filter_map(|(i, id)| Some((id.as_ref()?.as_u32(), i))).collect();
     let uses = p.funcs.iter().any(|f| f.ext.as_ref().is_some_and(|x| x.sym == "fdg_random_bits"));
@@ -187,9 +209,10 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>) 
         (s, start, m.declare_function("fdg_random_again", Linkage::Import, &sig).unwrap())
     });
     let call_line = m.declare_data("tn_call_line", Linkage::Import, true, false).unwrap();
-    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd, hot, call_line };
+    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd, hot, poll, call_line };
     env.inl = bodies(p, &env);
-    let codes = generate(p, &env, tests);
+    let mut codes = generate(p, &env, tests);
+    codes.retain(|c| !outside.contains(&c.0));
 
     // The module is filled on one thread and in source order, so the output does not depend on timing.
     let mut lits: HashMap<Lit, DataId> = HashMap::new();
@@ -237,13 +260,14 @@ fn trap_table<M: Module>(m: &mut M, all: &[(FuncId, Vec<(u32, u32)>)]) -> DataId
 }
 
 fn define<M: Module>(m: &mut M, l: Lit, ids: &[Option<FuncId>]) -> DataId {
-    let id = m.declare_anonymous_data(false, false).unwrap();
+    let id = m.declare_anonymous_data(matches!(l, Lit::Sel(_)), false).unwrap();
     let mut d = DataDescription::new();
     let v = match l {
         Lit::Str(s) => [&(s.len() as i32).to_ne_bytes(), s.as_bytes()].concat(),
         Lit::Tag(t) => (t as i32).to_ne_bytes().to_vec(),
         Lit::Fn(_) => vec![0; 8], // filled in by the relocation below
         Lit::Shape(v) => v.iter().flat_map(|x| x.to_ne_bytes()).collect(),
+        Lit::Sel(_) => vec![0; 8],
     };
     d.define(v.into());
     d.set_align(8);
@@ -445,9 +469,10 @@ fn generate<'a>(p: &'a Prog, env: &Env, tests: bool) -> Vec<(usize, Code<'a>)> {
 /// cannot trap, whose line would be lost, and use no literals or alias regions, which are the caller's own.
 fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> {
     let (mut ctx, mut fb) = (Context::new(), FunctionBuilderContext::new());
+    let std = crate::inline::in_std(p);
     (0..p.funcs.len())
         .map(|i| {
-            if env.ids[i].is_none() || !fledge::inline::leaf(p, i) {
+            if env.ids[i].is_none() || !crate::inline::leaf(p, &std, i) {
                 return None;
             }
             ctx.clear();
@@ -541,7 +566,7 @@ fn c_sig(isa: &dyn TargetIsa, x: &Ext) -> Signature {
     s
 }
 
-fn sig(isa: &dyn TargetIsa, p: &Prog, f: &Func) -> Signature {
+pub fn sig(isa: &dyn TargetIsa, p: &Prog, f: &Func) -> Signature {
     let mut s = Signature::new(isa.default_call_conv());
     s.params.extend(f.locals[..f.nparams].iter().flat_map(|t| abi(p, t)).map(AbiParam::new));
     if f.ret_ty != Ty::Void {
@@ -686,7 +711,7 @@ impl<'a> G<'_, 'a> {
         if tidy {
             self.mark = self.rt("tn_mark", &[]);
         }
-        if fledge::trace() {
+        if crate::trace() {
             let me = self.p.funcs.iter().position(|g| std::ptr::eq(g, f)).unwrap_or(0);
             let n = self.b.ins().iconst(I, me as i64);
             let d = self.rt("tn_tr_enter", &[n]).unwrap();
@@ -743,7 +768,7 @@ impl<'a> G<'_, 'a> {
         for (k, t) in x.params.iter().enumerate() {
             let v = a[k];
             c.push(match t {
-                Ty::Str if fledge::inline::in_place(x, k) => self.b.ins().iadd_imm_s(v, 4), // the bytes after the length
+                Ty::Str if crate::inline::in_place(x, k) => self.b.ins().iadd_imm_s(v, 4), // the bytes after the length
                 Ty::Str => {
                     let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 64, 3));
                     let b = self.b.ins().stack_addr(I, slot, 0);
@@ -762,8 +787,16 @@ impl<'a> G<'_, 'a> {
         if let Some(v) = self.random(&x.sym, &c) {
             return v;
         }
-        let r = self.fref(self.env.ext[i].unwrap());
-        let call = self.b.ins().call(r, &c);
+        let id = self.env.ext[i].unwrap();
+        let r = self.fref(id);
+        let mine = c_sig(self.env.isa, x);
+        let call = if self.env.decls.get_function_decl(id).signature == mine {
+            self.b.ins().call(r, &c)
+        } else {
+            let at = self.b.ins().func_addr(I, r);
+            let s = self.b.import_signature(mine);
+            self.b.ins().call_indirect(s, at, &c)
+        };
         let v = self.b.inst_results(call).first().copied()?;
         Some(match x.ret {
             Ty::Str => self.rt("tn_from_cstr", &[v]).unwrap(),
@@ -1235,6 +1268,29 @@ impl<'a> G<'_, 'a> {
         self.b.set_srcloc(SourceLoc::new(line as u32));
         self.b.ins().trapnz(bad, TrapCode::unwrap_user(code));
     }
+    /// Each round of a loop of an embedded program: when the host stopped the call (fledge_interrupt) or its time
+    /// is up, call the function at `poll.1` with the flags and the line; it does not return (embed_jit.rs).
+    fn poll(&mut self, line: usize) {
+        let (flags, stopped) = self.env.poll;
+        if flags == 0 {
+            return;
+        }
+        let at = self.int(flags as i64);
+        let set = self.b.ins().load(types::I16, MemFlagsData::trusted(), at, 0);
+        let (fail, ok) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(fail);
+        self.b.ins().brif(set, fail, &[], ok, &[]);
+        self.b.switch_to_block(fail);
+        self.b.seal_block(fail);
+        let (f, l) = (self.int(stopped as i64), self.int(line as i64));
+        let mut sig = Signature::new(self.env.isa.default_call_conv());
+        sig.params.extend([AbiParam::new(I), AbiParam::new(I)]);
+        let sig = self.b.import_signature(sig);
+        self.b.ins().call_indirect(sig, f, &[at, l]);
+        self.b.ins().trap(TrapCode::unwrap_user(1));
+        self.b.switch_to_block(ok);
+        self.b.seal_block(ok);
+    }
     /// The same with values for the message.
     fn guard(&mut self, bad: Value, code: i64, line: usize, a: Option<Value>, b: Option<Value>) {
         let (fail, ok) = (self.b.create_block(), self.b.create_block());
@@ -1536,6 +1592,7 @@ impl<'a> G<'_, 'a> {
                 if !twice {
                     self.b.ins().jump(next, &[]);
                     self.b.switch_to_block(next);
+                    self.poll(s.sp.line);
                 }
                 let v = self.expr(c);
                 self.b.ins().brif(v, inner, &[], end, &[]);
@@ -1551,6 +1608,7 @@ impl<'a> G<'_, 'a> {
                 self.b.seal_block(next);
                 if twice {
                     self.b.switch_to_block(next);
+                    self.poll(s.sp.line);
                     let v = self.expr(c);
                     self.b.ins().brif(v, inner, &[], end, &[]);
                     self.b.seal_block(inner);
@@ -1579,6 +1637,7 @@ impl<'a> G<'_, 'a> {
                 self.b.ins().jump(next, &[]);
                 self.b.switch_to_block(next);
                 self.b.seal_block(next);
+                self.poll(s.sp.line);
                 let i = self.b.use_var(var);
                 let i = self.b.ins().iadd_imm_s(i, 1);
                 self.b.def_var(var, i);
@@ -1624,6 +1683,7 @@ impl<'a> G<'_, 'a> {
                 self.b.ins().jump(next, &[]);
                 self.b.switch_to_block(next);
                 self.b.seal_block(next);
+                self.poll(s.sp.line);
                 let iv = self.b.use_var(i);
                 let iv = self.b.ins().iadd_imm_s(iv, 1);
                 self.b.def_var(i, iv);
@@ -1968,7 +2028,7 @@ impl<'a> G<'_, 'a> {
     fn expr_opt(&mut self, e: &'a Expr) -> Option<Value> {
         // a value struct as one value is a box of its own (see `boxed`)
         if self.p.is_value(&e.ty) {
-            if matches!(&e.k, EK::Index(a, _) if matches!(a.ty, Ty::Map(..))) || matches!(e.k, EK::Call(_, _, _, Callee::Builtin(_))) {
+            if matches!(&e.k, EK::Index(a, _) if matches!(a.ty, Ty::Map(..))) || matches!(e.k, EK::Call(_, _, _, Callee::Builtin(b)) if b != B::Copy) {
                 return self.expr_raw(e);
             }
             let vs = self.vexpr(e);
@@ -2042,6 +2102,8 @@ impl<'a> G<'_, 'a> {
             }
             EK::Match(m) => self.matching(m, Some(&e.ty)),
             EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name.starts_with("shader_copy_") => self.vexpr(&args[0]),
+            // the copy of a value struct (values::copies): values are copies anyway
+            EK::Call(_, _, args, Callee::Builtin(B::Copy)) => self.vexpr(&args[0]),
             EK::Call(_, _, args, Callee::User(f)) => {
                 let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
                 self.trace_line(e.sp.line);
@@ -2424,6 +2486,28 @@ impl<'a> G<'_, 'a> {
                 let a: Vec<Value> = args.iter().map(|x| self.expr(x)).collect();
                 let rg: Vec<Rg> = args.iter().map(|x| x.rg).collect();
                 return self.c_call(*f, &a, &rg, ln);
+            }
+            EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name == crate::modules::SEL_LITERAL && matches!(args[0].k, EK::Str(_)) => {
+                // a selector reference: one slot per name, filled by the first call
+                let EK::Str(name) = &args[0].k else { unreachable!() };
+                let slot = self.literal(Lit::Sel(name));
+                let fl = MemFlagsData::trusted();
+                let v = self.b.ins().load(I, fl, slot, 0);
+                let (slow, join) = (self.b.create_block(), self.b.create_block());
+                self.b.append_block_param(join, I);
+                self.b.set_cold_block(slow);
+                self.b.ins().brif(v, join, &[BlockArg::Value(v)], slow, &[]);
+                self.b.switch_to_block(slow);
+                self.b.seal_block(slow);
+                let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
+                let r = self.fref(self.env.ids[*f].unwrap());
+                let c = self.b.ins().call(r, &a);
+                let got = self.b.inst_results(c)[0];
+                self.b.ins().store(fl, got, slot, 0);
+                self.b.ins().jump(join, &[BlockArg::Value(got)]);
+                self.b.switch_to_block(join);
+                self.b.seal_block(join);
+                return Some(self.b.block_params(join)[0]);
             }
             EK::Call(_, _, args, Callee::User(f)) => {
                 if self.in_place(*f, args) {

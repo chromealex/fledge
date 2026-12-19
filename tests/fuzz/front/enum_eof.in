@@ -1,0 +1,18 @@
+use encoding
+use html
+use json
+use math
+use unicode
+use url
+struct S0 {
+	f0: int
+}
+struct S1 {->->->->->->->->->->->->->->->->->->->->->->->->->->->->->->->->->->
+	f0: long
+	f1: int
+	f2: int
+}
+struct S2 {
+	f0: [str]
+}
+enum E0 { V0x0(bool), V0x1(

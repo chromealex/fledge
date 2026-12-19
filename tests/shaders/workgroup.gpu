@@ -1,0 +1,4 @@
+compute wsum 256 1 1
+buf xs f32 py [i * 0.25 - 7.0 for i in range(256)]
+buf out f32 zeros 12
+compare out tol=0.0001

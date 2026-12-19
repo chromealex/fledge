@@ -1,0 +1,54 @@
+struct Money {
+	cents: long
+}
+
+fn +(a: Money, b: Money) -> Money {
+	return Money { cents: a.cents+b.cents }
+}
+
+fn -(a: Money, b: Money) -> Money {
+	return Money { cents: a.cents-b.cents }
+}
+
+fn *(a: Money, n: long) -> Money {
+	return Money { cents: a.cents*n }
+}
+
+fn ==(a: Money, b: Money) -> bool {
+	return a.cents==b.cents
+}
+
+fn <(a: Money, b: Money) -> bool {
+	return a.cents<b.cents
+}
+
+fn cents(c: long) -> Money {
+	return Money { cents: c }
+}
+
+fn show(m: Money) -> str {
+	let whole = m.cents/100
+	let frac = m.cents%100
+	if frac<10 {
+		return $"{whole}.0{frac}"
+	}
+	return $"{whole}.{frac}"
+}
+
+fn main() {
+	let a = cents(1250)
+	let b = cents(375)
+	print(show(a+b))
+	print(show(a-b))
+	print(show(b*3))
+	print(a<b)
+	print(a>b)
+	print(a==a)
+	print(a!=b)
+	var total = cents(0)
+	let prices = [cents(199), cents(1), cents(1000)]
+	for p in prices {
+		total += p
+	}
+	print(show(total))
+}

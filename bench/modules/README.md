@@ -1201,33 +1201,33 @@ Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust)
 
 ### image: run time, seconds
 
-<!-- chart: image-run-time unit=" s" title="image: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.2" -->
+<!-- chart: image-run-time unit=" s" title="image: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 19.0" -->
 ![image: run time, seconds](../charts/image-run-time.svg)
 
 | | fledge --release | fledge | c stb | rust image |
 |---|---:|---:|---:|---:|
-| png-read | 0.226 | 🔴 0.239 | 0.231 | 🟢 **0.112** |
-| jpeg-read | 🔴 0.107 | 🔴 0.108 | 0.0976 | 🟢 **0.0525** |
-| resize | 🔴 0.154 | 🔴 0.15 | – | 🟢 **0.138** |
-| png-write | 0.734 | 0.733 | 🔴 1.76 | 🟢 **0.121** |
-| jpeg-write | 🔴 0.224 | 🔴 0.225 | 🟢 **0.214** | 🟢 **0.209** |
+| png-read | 0.151 | 0.151 | 🔴 0.266 | 🟢 **0.095** |
+| jpeg-read | 0.0755 | 0.0745 | 🔴 0.0949 | 🟢 **0.0512** |
+| resize | 🟢 **0.122** | 🟢 **0.121** | – | 🔴 0.133 |
+| png-write | 0.149 | 0.147 | 🔴 1.69 | 🟢 **0.12** |
+| jpeg-write | 🟢 **0.195** | 🟢 **0.195** | 🔴 0.215 | 0.205 |
 
 ### image: peak memory, MB
 
-<!-- chart: image-memory unit=" MB" title="image: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.2" -->
+<!-- chart: image-memory unit=" MB" title="image: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 19.0" -->
 ![image: peak memory, MB](../charts/image-memory.svg)
 
 | | fledge --release | fledge | c stb | rust image |
 |---|---:|---:|---:|---:|
-| png-read | 🔴 160 | 🔴 160 | 114 | 🟢 **94** |
+| png-read | 🔴 167 | 🔴 167 | 121 | 🟢 **93** |
 | jpeg-read | 🔴 110 | 🔴 110 | 🟢 **64** | 88 |
 | resize | 🟢 **148** | 🟢 **148** | – | 🔴 239 |
-| png-write | 164 | 164 | 🔴 193 | 🟢 **126** |
+| png-write | 155 | 154 | 🔴 192 | 🟢 **126** |
 | jpeg-write | 🔴 120 | 🔴 120 | 🟢 **69** | 93 |
 
 ### image: size of the program, KB
 
-<!-- chart: image-size unit=" KB" title="image: size of the program, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.2" -->
+<!-- chart: image-size unit=" KB" title="image: size of the program, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 19.0" -->
 ![image: size of the program, KB](../charts/image-size.svg)
 
 | | fledge --release | fledge | c stb | rust image |
@@ -1236,7 +1236,7 @@ Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust)
 
 ### image: size of the source
 
-<!-- chart: image-source unit="" title="image: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.2" -->
+<!-- chart: image-source unit="" title="image: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 19.0" -->
 ![image: size of the source](../charts/image-source.svg)
 
 | | fledge --release | c stb | rust image |
@@ -1246,33 +1246,33 @@ Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust)
 
 ### image, interpreters: run time, seconds
 
-<!-- chart: image-interp-run-time unit=" s" title="image, interpreters: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.4" -->
+<!-- chart: image-interp-run-time unit=" s" title="image, interpreters: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 16.4" -->
 ![image, interpreters: run time, seconds](../charts/image-interp-run-time.svg)
 
 | | fledge interp | fledge run | python | php |
 |---|---:|---:|---:|---:|
-| png-read | 🔴 0.22 | 🔴 0.223 | 0.206 | 🟢 **0.163** |
-| jpeg-read | 🔴 0.107 | 🔴 0.108 | 🟢 **0.0903** | 0.104 |
-| resize | 0.153 | 0.16 | 🔴 0.175 | 🟢 **0.136** |
-| png-write | 🟢 **0.737** | 🟢 **0.74** | 0.9 | 🔴 1.42 |
-| jpeg-write | 0.234 | 🔴 0.243 | 🟢 **0.137** | 0.169 |
+| png-read | 🟢 **0.154** | 🟢 **0.156** | 🔴 0.232 | 0.184 |
+| jpeg-read | 🟢 **0.0794** | 🟢 **0.0808** | 0.0893 | 🔴 0.103 |
+| resize | 🟢 **0.125** | 🟢 **0.127** | 🔴 0.169 | 0.132 |
+| png-write | 🟢 **0.153** | 🟢 **0.153** | 0.865 | 🔴 1.39 |
+| jpeg-write | 🔴 0.198 | 🔴 0.201 | 🟢 **0.127** | 0.161 |
 
 ### image, interpreters: peak memory, MB
 
-<!-- chart: image-interp-memory unit=" MB" title="image, interpreters: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.4" -->
+<!-- chart: image-interp-memory unit=" MB" title="image, interpreters: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 16.4" -->
 ![image, interpreters: peak memory, MB](../charts/image-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php |
 |---|---:|---:|---:|---:|
-| png-read | 163.8 | 🔴 170.2 | 🟢 **108.6** | 115.5 |
-| jpeg-read | 113.9 | 🔴 120.4 | 107.1 | 🟢 **69.7** |
-| resize | 151.4 | 🔴 157.7 | 147.3 | 🟢 **84.6** |
-| png-write | 167.1 | 🔴 172.5 | 🟢 **119.3** | 134.6 |
-| jpeg-write | 🔴 123.4 | 🔴 126.2 | 113.2 | 🟢 **85.0** |
+| png-read | 170.8 | 🔴 176.7 | 🟢 **107.1** | 115.3 |
+| jpeg-read | 114.3 | 🔴 120.3 | 106.7 | 🟢 **69.4** |
+| resize | 151.6 | 🔴 157.4 | 147.1 | 🟢 **84.3** |
+| png-write | 158.8 | 🔴 164.8 | 🟢 **116.7** | 133.6 |
+| jpeg-write | 123.7 | 🔴 130.0 | 113.1 | 🟢 **84.3** |
 
 ### image, interpreters: size of the source
 
-<!-- chart: image-interp-source unit="" title="image, interpreters: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.4" -->
+<!-- chart: image-interp-source unit="" title="image, interpreters: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 16.4" -->
 ![image, interpreters: size of the source](../charts/image-interp-source.svg)
 
 | | fledge interp | python | php |

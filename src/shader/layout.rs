@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 pub fn size_align(g: &G, structs: &HashMap<String, Vec<(String, G)>>) -> Result<(u32, u32), String> {
     Ok(match g {
         G::V(S::B, _) => return Err("a bool cannot be in a GPU buffer; use an int, 0 or 1".into()),
+        G::V(S::L | S::Q, 1) => (8, 8),
         G::V(_, 1) => (4, 4),
         G::V(_, 2) => (8, 8),
         G::V(_, 3) => (12, 16),
@@ -68,7 +69,11 @@ pub fn check(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Diag>
         let mut pad = 0;
         let mut bad = false;
         for (k, (name, sp, _)) in s.fields.iter().enumerate() {
-            let g = &structs[&s.name][k].1;
+            // two structs of the same name (FDG0004, reported elsewhere) share one entry of `structs`
+            let Some((_, g)) = structs.get(&s.name).and_then(|f| f.get(k)) else {
+                bad = true;
+                break;
+            };
             let (size, align) = match size_align(g, structs) {
                 Ok(x) => x,
                 Err(m) => {
