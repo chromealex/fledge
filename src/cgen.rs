@@ -2175,6 +2175,8 @@ impl<'a> C<'a> {
                 let (amp, one) = if self.p.is_value(t) { ("", "[]") } else { ("&", "") };
                 format!("tn_arr_fill({}, {amp}({}{one}){{ {v} }}, {}, {ln})", a[0], self.ty(t), self.size(t))
             }
+            // a bool is 1 or 0
+            B::Int | B::Long | B::U64 | B::Float | B::F32 if args[0].ty == Ty::Bool => return format!("(({})({}))", self.ty(ty), a[0]),
             B::Int if args[0].ty.is_float() => format!("tn_f2i32({})", a[0]),
             B::Long if args[0].ty.is_float() => format!("tn_f2i({})", a[0]),
             B::U64 if args[0].ty.is_float() => format!("tn_f2u({})", a[0]),

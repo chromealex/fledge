@@ -1013,7 +1013,8 @@ impl Files {
         Some(d)
     }
 
-    /// Find files whose names are used without a `use` line, and add them with an error that has the fix.
+    /// Find files whose names are used without a `use` line, and add them: a standard module as if the line were there,
+    /// a file of the program with an error that has the fix.
     /// True if there were any.
     fn forgotten(&mut self) -> bool {
         let mut add = vec![];
@@ -1022,7 +1023,7 @@ impl Files {
             let mut seen = HashSet::new();
             for k in 0..t.len() {
                 let Some((m, n)) = dotted(&t, k) else { continue };
-                if f.uses.iter().any(|u| u.name == m || last(&u.path) == m) || !seen.insert(m.to_string()) || !is_name(m) || !unbound(&t, m) {
+                if f.uses.iter().any(|u| u.name == m || last(&u.path) == m) || seen.contains(m) || !is_name(m) || !unbound(&t, m) {
                     continue;
                 }
                 let mut paths: Vec<&str> = self.all.iter().map(|f| f.path.as_str()).filter(|p| last(p) == m && (f.std || self.visible(&f.path, p))).collect();
@@ -1031,11 +1032,17 @@ impl Files {
                     paths.push(&km);
                 }
                 let [p] = paths[..] else { continue };
-                if p != f.path && self.text(p).is_ok_and(|t| defines(&t, n)) {
+                // math.sqrt(x): the module math leaves sqrt, floor, abs, min and max to the built-ins (src/check.rs)
+                let builtin = self.standard(p).is_some() && m == "math" && matches!(n, "max" | "min" | "abs" | "sqrt" | "floor");
+                if p != f.path && (builtin || self.text(p).is_ok_and(|t| defines(&t, n))) {
+                    seen.insert(m.to_string());
                     let w = p.trim_start_matches("./");
                     let d = Diag::new("FDG0005", t[k].sp, format!("`{m}` is not known in this file; write `use {w}` at its top"));
                     let (at, after) = f.room;
-                    add.push((i, p.to_string(), d.fix(at, at, if after { format!("\nuse {w}") } else { format!("use {w}\n") })));
+                    // a standard module needs no `use` line (SPEC.md, Several files); a file of the program does, and so
+                    // does a module of C pointers, as `use c` asks for the ffi capability (spec/permissions.md)
+                    let std = self.standard(p).is_some() && !crate::caps::raw(w);
+                    add.push((i, p.to_string(), (!std).then(|| d.fix(at, at, if after { format!("\nuse {w}") } else { format!("use {w}\n") }))));
                 }
             }
         }
@@ -1043,7 +1050,7 @@ impl Files {
         for (i, path, d) in add {
             let f = &mut self.all[i];
             f.uses.push(Use { name: last(&path).to_string(), file: None, path });
-            f.errs.push(d);
+            f.errs.extend(d);
         }
         if any {
             // the files before `from` have new uses too

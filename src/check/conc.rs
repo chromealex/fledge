@@ -1173,8 +1173,10 @@ fn holds(p: &Prog, t: &Ty, x: &Ty, seen: &mut Vec<Ty>) -> bool {
     }
 }
 
-/// Is `out` made in this function by a value of its own, and only read, written by item, measured or pushed to
-/// before the loop at `at`?
+/// Is `out` made in this function by a value of its own, and does nothing else have it when the loop at `at` starts?
+/// In a function value that may stay after the line that makes it every use counts as another way to the array, also
+/// `out[i]`. When the loop is in another loop that does not make `out`, the uses after it count too: the next round
+/// comes after them.
 fn fresh(l: &Locals, out: usize, at: Span) -> bool {
     let Some(init) = l.init.get(&out) else { return false };
     let made = match &init.k {
@@ -1187,24 +1189,57 @@ fn fresh(l: &Locals, out: usize, at: Span) -> bool {
     if !made || out < l.f.nparams {
         return false;
     }
+    let is_out = |x: &Expr| matches!(x.k, EK::Var(_, v) if v == out);
     let mut ok: Vec<Span> = vec![];
     let mut uses: Vec<Span> = vec![];
+    let mut kept: Vec<Span> = vec![]; // uses in function values that may stay
+    let mut now: Vec<*const Expr> = vec![]; // function values that a built-in calls and forgets
+    let mut again: Vec<Span> = vec![]; // uses in a loop around this one
     visit(&l.f.body, &mut |n| match n {
-        Node::E(Expr { k: EK::Index(a, _), .. }) => {
-            if matches!(a.k, EK::Var(_, v) if v == out) {
-                ok.push(a.sp)
+        Node::S(Stmt { k: SK::While(_, b) | SK::For(_, _, _, _, b, _) | SK::Each(_, _, _, b, _), .. }) if again.is_empty() => {
+            let (mut here, mut makes, mut all, mut last) = (false, false, vec![], vec![]);
+            visit(b, &mut |n| match n {
+                Node::S(Stmt { k: SK::Let(.., id), .. }) if *id == out => makes = true,
+                Node::S(Stmt { k: SK::Conc(_), sp }) if sp.s <= at.s && at.s < sp.e => here = true,
+                // no round comes after a `return`
+                Node::S(Stmt { k: SK::Return(Some(x)), .. }) => visit_expr(x, &mut |n| {
+                    if let Node::E(e) = n {
+                        last.push(e.sp)
+                    }
+                }),
+                Node::E(e) if is_out(e) => all.push(e.sp),
+                _ => {}
+            });
+            if here && !makes {
+                all.retain(|u| !last.contains(u));
+                again = all;
             }
         }
-        Node::E(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Len | B::Push)), .. }) => {
-            if matches!(a[0].k, EK::Var(_, v) if v == out) {
-                ok.push(a[0].sp)
+        Node::S(_) => {}
+        Node::E(e) => match &e.k {
+            EK::Var(_, v) if *v == out => uses.push(e.sp),
+            EK::Index(a, _) if is_out(a) => ok.push(a.sp),
+            EK::Call(_, _, a, Callee::Builtin(b)) => {
+                if matches!(b, B::Len | B::Push) && is_out(&a[0]) {
+                    ok.push(a[0].sp)
+                }
+                if matches!(b, B::Any | B::All | B::Count | B::Find | B::Map | B::Filter) {
+                    now.extend(a.iter().skip(1).map(|x| x as *const Expr));
+                }
             }
-        }
-        Node::S(Stmt { k: SK::Assign(Expr { k: EK::Var(_, v), sp, .. }, ..), .. }) if *v == out => uses.push(*sp),
-        Node::E(Expr { k: EK::Var(_, v), sp, .. }) if *v == out => uses.push(*sp),
-        _ => {}
+            EK::Closure(LAMBDA, v) if !now.contains(&(e as *const Expr)) => v.iter().for_each(|x| {
+                visit_expr(x, &mut |n| {
+                    if let Node::E(x) = n {
+                        if is_out(x) {
+                            kept.push(x.sp)
+                        }
+                    }
+                })
+            }),
+            _ => {}
+        },
     });
-    uses.iter().all(|u| u.s >= at.s || ok.contains(u))
+    uses.iter().all(|u| (u.s >= at.s && !again.contains(u)) || (ok.contains(u) && !kept.contains(u)))
 }
 
 /// The function of a `job(g, f)` call and the span of the call.
