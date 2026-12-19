@@ -14,7 +14,7 @@ build() { "$cc" -DINFLATE_C="\"$(cygpath -m "$root" 2>/dev/null || echo "$root")
 zlib=-lz
 build -O2 -o "$tmp/check" -lz || { zlib=-DNO_ZLIB; echo "no zlib here: only the hand-made streams"; }
 n=0
-for flags in "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all" "-O3" "-O3 -DFI_PORTABLE"; do
+for flags in "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all" "-O3" "-O3 -DFI_PORTABLE -DFI_LITS=1"; do
 	if ! build $flags -o "$tmp/check" $zlib; then
 		case "$flags" in *sanitize*) echo "no sanitizers here"; continue ;; esac
 		fail "build $flags: $(head -c 600 "$tmp/log")"; continue

@@ -28,7 +28,22 @@
 #define FI_CLMUL 1
 #endif
 
-// `cold` on a function below only means: make it small. It costs no measurable time and saves 7 KB in each program.
+// On functions that should be small rather than fast. With clang it saves 7 KB in each program and costs no time;
+// GCC takes it further, and small inputs get 5 to 20% slower.
+#ifdef __clang__
+#define FI_SMALL __attribute__((cold))
+#else
+#define FI_SMALL
+#endif
+
+// fi_fast takes entries of literals alone in a step of their own. Measured: 1.1 to 1.5 times as fast on x86-64 and on
+// server ARM, but slower on Apple's, where a wrong guess costs more than the steps it saves.
+#ifdef FI_LITS // for tests
+#elif defined(__APPLE__) && defined(__aarch64__)
+#define FI_LITS 0
+#else
+#define FI_LITS 1
+#endif
 
 enum {
     FI_LBITS = 11, FI_LSMALL = 9, FI_DBITS = 8, FI_CBITS = 7,
@@ -40,10 +55,10 @@ enum {
     // below FI_FEW bytes of input the tables are small; fi_join is worth its time once a block has taken FI_TRY bytes
     // and FI_MANY more are there
     FI_FEW = 1024, FI_TRY = 1024, FI_MANY = 3072,
-    // room fi_fast needs per round: 2 literals, a match of 258 and 32 bytes written past its end; near the end of the
-    // output, where it checks the room for each match, only 2 literals and the 32 bytes every round writes
+    // room fi_fast needs per round: 8 literals, a match of 258 and 32 bytes written past its end; near the end of the
+    // output, where it checks the room for each match, only 8 literals and the 32 bytes every round writes
     FI_OUT_MARGIN = 304, FI_TAIL_MARGIN = 40,
-    FI_IN_MARGIN = 32 // 3 refills of 8 bytes, with room to spare
+    FI_IN_MARGIN = 40 // 4 refills of 8 bytes, with room to spare
 };
 
 // What fi_run says. The errors from FI_HEADER on are in fi_text.
@@ -104,6 +119,13 @@ static inline uint64_t fi_load64(const uint8_t *p) {
     v = __builtin_bswap64(v);
 #endif
     return v;
+}
+
+static inline void fi_store64(uint8_t *p, uint64_t v) {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    v = __builtin_bswap64(v);
+#endif
+    memcpy(p, &v, 8);
 }
 
 // ---- checksums
@@ -298,7 +320,7 @@ static inline uint32_t fi_next(uint32_t c, uint32_t len) {
 
 // Fills the table t for the code lengths lens[0..count]. 0 if they do not make a complete code; a single code of
 // one bit is fine for lengths and distances, and so is no code at all for distances. Second tables begin at t[end].
-static __attribute__((cold)) int fi_build(uint64_t *t, uint32_t end, uint32_t size, uint32_t root, const uint8_t *lens, uint32_t count, int kind) {
+static FI_SMALL int fi_build(uint64_t *t, uint32_t end, uint32_t size, uint32_t root, const uint8_t *lens, uint32_t count, int kind) {
     uint32_t num[16] = { 0 }, at[16], used = 0;
     uint16_t list[320], order[320]; // the symbols that have a code; the same in the order of their codes
     for (uint32_t i = 0; i < count; i += 8) {
@@ -441,29 +463,48 @@ static const uint8_t fi_step[16] = { 0, 16, 16, 15, 16, 15, 12, 14, 16, 9, 10, 1
 static inline void fi_copy_near(uint8_t *to, uint32_t dist, uint32_t len) {
     const uint8_t *from = to - dist;
     uint8_t *end = to + len;
-    fi_v16 v;
 #if FI_PMULL
     static const uint8_t order[16] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
     uint8x16_t at = vld1q_u8(order);
     // i % dist: take off 8, 4, 2 and 1 times the distance where it fits (else the byte wraps and stays larger)
     for (uint32_t k = 8; k; k >>= 1) at = vminq_u8(at, vsubq_u8(at, vdupq_n_u8((uint8_t)(dist * k))));
-    v = vqtbl1q_u8(vld1q_u8(from), at);
-#else
-    for (uint32_t i = 0, j = 0; i < 16; i++) {
-        v[i] = from[j];
-        if (++j == dist) j = 0;
-    }
-#endif
+    uint8x16_t v = vqtbl1q_u8(vld1q_u8(from), at);
     uint32_t step = fi_step[dist];
     do {
-        memcpy(to, &v, 16);
-        memcpy(to + step, &v, 16);
+        vst1q_u8(to, v);
+        vst1q_u8(to + step, v);
         to += 2 * step;
     } while (to < end);
+#else
+    uint64_t v = fi_load64(from), w;
+    if (dist < 8) { // the product puts copies of the first `dist` bytes after each other
+        static const uint64_t copies[8] = { 0, 0x0101010101010101, 0x0001000100010001, 0x0001000001000001, 0x0000000100000001,
+            0x0000010000000001, 0x0001000000000001, 0x0100000000000001 };
+        static const uint8_t steps[8] = { 0, 8, 8, 6, 8, 5, 6, 7 };
+        v = (v & (((uint64_t)1 << 8 * dist) - 1)) * copies[dist];
+        uint32_t step = steps[dist];
+        do {
+            fi_store64(to, v);
+            fi_store64(to + step, v);
+            to += 2 * step;
+        } while (to < end);
+        return;
+    }
+    uint32_t more = 8 * (dist - 8);
+    w = (fi_load64(from + 8) & (((uint64_t)1 << more) - 1)) | v << more;
+    do { // 16 bytes of the pattern, of which `dist` count
+        fi_store64(to, v);
+        fi_store64(to + 8, w);
+        to += dist;
+    } while (to < end);
+#endif
 }
 
 #define FI_REFILL() (bits |= fi_load64(in) << (n & 63), in += ~n >> 3 & 7, n |= 56)
 #define FI_EXTRA(e, old) ((uint32_t)((e) >> 32 & 0x7fff) + (uint32_t)(((old) & (((uint64_t)1 << ((e) & 63)) - 1)) >> ((e) >> 12 & 15)))
+
+#define FI_ONLY(e) (((e) & (FI_ALONE | FI_ODD)) == FI_ALONE)
+#define FI_PUT(e) (out[0] = (uint8_t)((e) >> 16), out[1] = (uint8_t)((e) >> 24), out += (e) >> 8 & 3, bits >>= (e) & 63, n -= (uint32_t)(e))
 
 // Decodes symbols while in < in_lim and out < out_lim, where at least FI_IN_MARGIN bytes of input and
 // FI_OUT_MARGIN (tail: FI_TAIL_MARGIN) of room follow. 0: at a limit; 1: end of the block; -1: a match that ends too
@@ -483,6 +524,19 @@ static inline __attribute__((always_inline)) int fi_loop(const int tail, fi_stat
     FI_REFILL();
     uint64_t e = lt[bits & mask];
     do {
+        if (FI_LITS && FI_ONLY(e)) { // up to three entries of literals, each with at most 11 bits
+            FI_PUT(e);
+            e = lt[bits & mask];
+            if (FI_ONLY(e)) {
+                FI_PUT(e);
+                e = lt[bits & mask];
+                if (FI_ONLY(e)) {
+                    FI_PUT(e);
+                    e = lt[bits & mask];
+                }
+            }
+            FI_REFILL();
+        }
         if (__builtin_expect((e & FI_ODD) != 0, 0)) {
             if (e & FI_SUB) {
                 uint32_t k = (uint32_t)(e >> 12 & 15);
@@ -618,7 +672,7 @@ static __attribute__((noinline)) void fi_sum(fi_state *s, const uint8_t *from, c
 
 // Decodes one member (or the rest of it) from *pin to *pout. [start, *pout) is output made before, of this or an
 // earlier member. FI_END: the member is complete, and whole bytes left over may be in s->bits.
-static __attribute__((cold)) int fi_run(fi_state *s, const uint8_t **pin, const uint8_t *in_end, uint8_t *start, uint8_t **pout, uint8_t *out_end) {
+static FI_SMALL int fi_run(fi_state *s, const uint8_t **pin, const uint8_t *in_end, uint8_t *start, uint8_t **pout, uint8_t *out_end) {
     const uint8_t *in = *pin;
     uint8_t *out = *pout, *summed = out;
     uint32_t v;
