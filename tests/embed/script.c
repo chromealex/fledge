@@ -145,11 +145,11 @@ int main(int argc, char **argv) {
     printf("moved: %.1f %.1f | %.1f %.1f | %.1f %.1f (dead stays)\n", units[0].x, units[0].z, units[1].x, units[1].z, units[3].x, units[3].z);
     printf("total_hp: %lld\n", (long long)call("total_hp", a, 1, "total_hp").i);
     a[0] = fledge_int(1); a[1] = fledge_int(15);
-    long long r1 = (long long)call("hurt", a, 2, "hurt").i; // before the rest: C may evaluate arguments in any order
-    printf("hurt: %lld, host sees %d\n", r1, units[1].hp);
+    long long hurt1 = (long long)call("hurt", a, 2, "hurt").i; // before the rest: C may evaluate arguments in any order
+    printf("hurt: %lld, host sees %d\n", hurt1, units[1].hp);
     a[1] = fledge_int(30);
-    long long r2 = (long long)call("hurt", a, 2, "hurt").i; // before the rest: C may evaluate arguments in any order
-    printf("hurt: %lld, alive %d\n", r2, units[1].alive);
+    long long hurt2 = (long long)call("hurt", a, 2, "hurt").i; // before the rest: C may evaluate arguments in any order
+    printf("hurt: %lld, alive %d\n", hurt2, units[1].alive);
     a[0] = fledge_int(9);
     call("hurt", a, 2, "hurt 9");
     Unit *ptrs[2] = {&units[2], &units[0]};
@@ -163,8 +163,8 @@ int main(int argc, char **argv) {
     a[0] = fledge_array(is, 4);
     call("double_all", a, 1, "double_all");
     printf("doubled: %d %d %d %d\n", is[0], is[1], is[2], is[3]);
-    long long r3 = (long long)call("grow", a, 1, "grow").i; // before the rest: C may evaluate arguments in any order
-    printf("grow: %lld, host keeps %d %d %d %d\n", r3, is[0], is[1], is[2], is[3]);
+    long long grown = (long long)call("grow", a, 1, "grow").i; // before the rest: C may evaluate arguments in any order
+    printf("grow: %lld, host keeps %d %d %d %d\n", grown, is[0], is[1], is[2], is[3]);
     a[0] = fledge_int(5);
     fledge_value sq = call("squares", a, 1, "squares");
     int32_t *sqi = (int32_t *)sq.s;
