@@ -268,7 +268,10 @@ fn cfiles(p: &ast::Prog, tool: &Tool, dir: &Path, tag: &str) -> Result<Vec<PathB
 
 /// What every link for the target adds: the libraries of `link` (found in the SDK or NDK of the target) and libm.
 pub fn libs(p: &ast::Prog, t: &Target) -> Vec<String> {
-    let mut v: Vec<String> = p.native.libs.iter().map(|l| format!("-l{l}")).collect();
+    let mut v: Vec<String> = p.native.libs.iter().flat_map(|l| match l.strip_suffix(".framework") {
+        Some(f) => vec!["-framework".to_string(), f.to_string()],
+        None => vec![format!("-l{l}")],
+    }).collect();
     v.push("-lm".into());
     if t.os == Os::Android {
         // 16 KB pages, which Google Play asks of new apps from Android 15 on

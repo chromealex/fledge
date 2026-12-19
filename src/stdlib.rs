@@ -37,6 +37,7 @@ pub const MODULES: &[Module] = &[
     module!("log"),
     module!("mail"),
     module!("math"),
+    module!("objc"),
     module!("postgres"),
     module!("process"),
     module!("prop"),

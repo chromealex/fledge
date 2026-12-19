@@ -426,6 +426,24 @@ fn c_ty(t: &Ty) -> &'static str {
         _ => "void *",
     }
 }
+/// The C name of the function of an `extern fn`: one per C function and types, since several `extern fn` may give
+/// the same C function other types (objc_msgSend of Objective-C, see spec/modules/objc.md).
+fn c_ident(x: &Ext) -> String {
+    let mut n = format!("x_{}", x.sym);
+    if !(x.sym.starts_with("objc_msgSend") || x.sym == "fdg_objc_block") {
+        return n; // one signature (check.rs)
+    }
+    for t in x.params.iter().chain([&x.ret]) {
+        n.push('_');
+        n.push_str(match c_ty(t) {
+            "const char *" => "s",
+            "void *" => "p",
+            "_Bool" => "b",
+            c => c.trim_end_matches("_t"),
+        });
+    }
+    n
+}
 /// The body of the Fledge function of an `extern fn`: parameters v0, v1, ...
 /// `js`: a function of JavaScript, which takes texts and arrays as address and length, and makes the text it gives.
 fn c_call(x: &Ext, line: usize, js: bool) -> String {
@@ -450,7 +468,7 @@ fn c_call(x: &Ext, line: usize, js: bool) -> String {
             _ => format!("v{k}"),
         });
     }
-    let call = format!("x_{}({})", x.sym, a.join(", "));
+    let call = format!("{}({})", c_ident(x), a.join(", "));
     o += &match x.ret {
         Ty::Void => format!("{call};"),
         Ty::Str if js => format!("return (tn_str *){call};"),
@@ -591,9 +609,10 @@ impl<'a> C<'a> {
             // the C code of standard modules that is in the unit, which the C compiler can inline, and
             // libm's functions, which clang knows by their names: see inline.rs
             let pasted = x.sym.starts_with("fdg_") && crate::inline::defines(runtime, &x.sym) || crate::inline::libm(x);
-            if pasted && syms.insert(&x.sym) {
-                h.add(vec![format!("x_{}", x.sym)], format!("#define x_{} {}\n", x.sym, x.sym));
-            } else if p.native.js_syms.contains(&x.sym) && syms.insert(&x.sym) {
+            let id = c_ident(x);
+            if pasted && syms.insert(id.clone()) {
+                h.add(vec![id.clone()], format!("#define {id} {}\n", x.sym));
+            } else if p.native.js_syms.contains(&x.sym) && syms.insert(id.clone()) {
                 // a function of JavaScript (spec/interop.md): a wasm import that the glue gives; texts and arrays go as
                 // address and length, a str result is a Fledge text the glue made
                 let ps: Vec<&str> = x.params.iter().flat_map(|t| match t {
@@ -604,11 +623,11 @@ impl<'a> C<'a> {
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
                 let r = if x.ret == Ty::Str { "void *" } else { c_ty(&x.ret) };
                 h.add(vec![format!("x_{}", x.sym)], format!("__attribute__((import_module(\"js\"), import_name(\"{}\"))) extern {r} x_{}({ps});\n", x.sym, x.sym));
-            } else if syms.insert(&x.sym) {
+            } else if syms.insert(id.clone()) {
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
                 let pure = if crate::inline::pure(x) { " __attribute__((const))" } else { "" };
-                h.add(vec![format!("x_{}", x.sym)], format!("extern {} x_{}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\"){pure};\n", c_ty(&x.ret), x.sym, x.sym));
+                h.add(vec![id.clone()], format!("extern {} {id}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\"){pure};\n", c_ty(&x.ret), x.sym));
             }
         }
         h
@@ -1818,6 +1837,15 @@ impl<'a> C<'a> {
                 self.line(format!("{t} {o};"));
                 self.matching(m, &o);
                 o
+            }
+            EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name == crate::modules::SEL_LITERAL && matches!(args[0].k, EK::Str(_)) => {
+                // a selector reference of this call: filled by the first call (a race only stores the same value twice)
+                self.n += 1;
+                let n = self.n;
+                let a = self.expr(&args[0]);
+                self.line(format!("static void *sel{n};"));
+                self.line(format!("if (!sel{n}) sel{n} = {}({a});", self.names[*f]));
+                format!("sel{n}")
             }
             EK::Call(_, _, args, Callee::User(f)) => {
                 if let Some(v) = self.in_place(*f, args) {

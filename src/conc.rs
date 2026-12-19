@@ -906,7 +906,7 @@ fn look_expr(e: &Expr, f: &mut dyn FnMut(&Expr), id: &mut dyn FnMut(usize)) {
     }
     f(e);
 }
-fn each_expr_mut(b: &mut [Stmt], f: &mut dyn FnMut(&mut Expr)) {
+pub fn each_expr_mut(b: &mut [Stmt], f: &mut dyn FnMut(&mut Expr)) {
     walk(b, f, &mut |_| {});
 }
 /// Calls `f` for every statement in `b`, also those in blocks and in arms of matches.

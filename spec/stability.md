@@ -54,6 +54,7 @@ What may change in 1.x even when stable:
 | `cli` | stable | |
 | `collections` | stable | |
 | `com` | experimental | COM objects and C memory for `fledge bind` bindings; IUnknown calls work everywhere |
+| `objc` | experimental | Objective-C on macOS and iOS: classes, messages, blocks, classes of your own |
 | `config` | stable | |
 | `crypto` | stable | |
 | `csv` | experimental | no `csv.read` into structs yet |
