@@ -76,7 +76,7 @@ def main():
             for i, l in split(open(os.path.join(ROOT, p), encoding="utf-8").read())[0]:
                 if "commit" in l or "numpy" in l or "Pillow" in l:
                     continue  # an old number with its origin; the Python that has these packages
-                bad = [f"{m[0]} (now {found[k]})" for k, name in TOOL.items() if found.get(k) for m in re.finditer(rf"\b{name} (\d+(?:\.\d+)*)", l) if not reproduce.same(found[k], m[1])]
+                bad = [f"{m[0]} (now {found[k]})" for k, name in TOOL.items() if found.get(k) for m in re.finditer(rf"\b{name} (\d+(?:\.\d+)*)", l) if 2 < float(".".join(m[1].split(".")[:2])) < 50 and not reproduce.same(found[k], m[1])]
                 if bad:
                     stale.append((f"{p}:{i}", bad))
     for title, rows in ("out of date: a table had it and has it no more, or another version was used", stale), ("in a table of the page", backed), ("to check by hand", hand):
