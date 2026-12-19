@@ -1,0 +1,55 @@
+# Temporary, for the branch claude/inflate only (removed before the merge): fuzzing and speed of std/inflate.c against
+# the zlib of Linux and Windows, with and without vector instructions.
+name: inflate
+on:
+  push:
+    branches: [claude/inflate]
+    paths: [std/inflate.c, "tests/inflate/**", .github/workflows/inflate.yml]
+concurrency:
+  group: inflate-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86-64, os: ubuntu-latest }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+          - { name: windows-x64, os: windows-latest }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: zlib
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            /c/msys64/usr/bin/pacman -Sy --noconfirm mingw-w64-x86_64-gcc mingw-w64-x86_64-zlib
+            echo 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
+          else
+            sudo apt-get update -q && sudo apt-get install -y zlib1g-dev clang gcc
+          fi
+      - name: build
+        run: |
+          D="-DINFLATE_C=\"../../std/inflate.c\" tests/inflate/check.c"
+          ccs="gcc"; [ "$RUNNER_OS" = Windows ] || ccs="gcc clang"
+          for cc in $ccs; do
+            $cc -O3 -Wall -Wextra -Wno-sign-compare $D -o o3-$cc -lz
+            $cc -O3 -DFI_PORTABLE $D -o plain-$cc -lz
+          done
+          [ "$RUNNER_OS" = Windows ] || clang -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all $D -o asan-clang -lz
+      - name: cases and checksums
+        run: for c in o3-* plain-* asan-*; do [ -x "$c" ] && { echo "== $c"; ./$c cases tests/inflate/cases.txt && ./$c sums || exit 1; }; done; true
+      - name: speed
+        run: |
+          mkdir data; python3 bench/modules/zip/gen.py data; cat src/*.rs src/*.c > data/src.txt; cp "$(command -v gcc)" data/bin
+          for c in o3-* plain-*; do [ -x "$c" ] && { echo "== $c"; ./$c speed data/log.txt data/src.txt data/bin; }; done; true
+      - name: fuzz, 20 minutes in each build
+        run: |
+          s=${{ github.run_number }}000; pids=
+          for c in o3-* plain-* asan-*; do [ -x "$c" ] || continue; s=$((s + 1)); ./$c fuzz 1200 $s > log-$s 2>&1 & pids="$pids $!"; done
+          r=0; for p in $pids; do wait $p || r=1; done; tail -n 4 log-*; exit $r

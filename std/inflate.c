@@ -24,6 +24,8 @@
 #define FI_CLMUL 1
 #endif
 
+// `cold` on a function below only means: make it small. It costs no measurable time and saves 7 KB in each program.
+
 enum {
     FI_LBITS = 11, FI_LSMALL = 9, FI_DBITS = 8, FI_CBITS = 7,
     // table sizes with their second levels: the first level and at most one entry per bit pattern of the longer codes
@@ -34,8 +36,9 @@ enum {
     // below FI_FEW bytes of input the tables are small; fi_join is worth its time once a block has taken FI_TRY bytes
     // and FI_MANY more are there
     FI_FEW = 1024, FI_TRY = 1024, FI_MANY = 3072,
-    // room fi_fast needs per round: 2 literals, a match of 258 and 32 bytes written past its end
-    FI_OUT_MARGIN = 304,
+    // room fi_fast needs per round: 2 literals, a match of 258 and 32 bytes written past its end; near the end of the
+    // output, where it checks the room for each match, only 2 literals and the 32 bytes every round writes
+    FI_OUT_MARGIN = 304, FI_TAIL_MARGIN = 40,
     FI_IN_MARGIN = 32 // 3 refills of 8 bytes, with room to spare
 };
 
@@ -81,7 +84,7 @@ typedef struct {
     uint32_t nlen, ndist, ncode, have;
     uint32_t check;
     uint64_t made; // bytes of this member so far
-    uint8_t lens[320];
+    uint8_t lens[352]; // 316 at most are used; loops below read and write a few more
     const uint64_t *lt, *dt; // the tables in use: those below or fi_fixed_lt and fi_fixed_dt
     uint64_t ltab[FI_LSIZE], dtab[FI_DSIZE + 256];
 } fi_state;
@@ -237,7 +240,9 @@ static inline uint64_t fi_symbol(int kind, uint32_t s) {
         return s < 286 ? (uint64_t)fi_lbase[s - 257] << 32 | fi_lextra[s - 257] : FI_ALONE | FI_ODD;
     }
     if (kind == 2) return s < 30 ? (uint64_t)fi_dbase[s] << 32 | (s < 4 ? 0 : s / 2 - 1) : FI_ODD;
-    return (uint64_t)s << 32;
+    // code lengths: how many of them as the base, and the length itself, or FI_LITERAL for the one before
+    if (s < 16) return (uint64_t)1 << 32 | s << 16;
+    return s == 16 ? (uint64_t)3 << 32 | 2 | FI_LITERAL : s == 17 ? (uint64_t)3 << 32 | 3 : (uint64_t)11 << 32 | 7;
 }
 
 // The code after `c` (its bits are in the order of the stream, the first one lowest) among codes of `len` bits.
@@ -250,10 +255,19 @@ static inline uint32_t fi_next(uint32_t c, uint32_t len) {
 
 // Fills the table t for the code lengths lens[0..count]. 0 if they do not make a complete code; a single code of
 // one bit is fine for lengths and distances, and so is no code at all for distances. Second tables begin at t[end].
-static int fi_build(uint64_t *t, uint32_t end, uint32_t size, uint32_t root, const uint8_t *lens, uint32_t count, int kind) {
-    uint32_t num[16] = { 0 }, at[16];
-    uint16_t order[320];
-    for (uint32_t i = 0; i < count; i++) num[lens[i]]++;
+static __attribute__((cold)) int fi_build(uint64_t *t, uint32_t end, uint32_t size, uint32_t root, const uint8_t *lens, uint32_t count, int kind) {
+    uint32_t num[16] = { 0 }, at[16], used = 0;
+    uint16_t list[320], order[320]; // the symbols that have a code; the same in the order of their codes
+    for (uint32_t i = 0; i < count; i += 8) {
+        uint64_t w = fi_load64(lens + i);
+        if (count - i < 8) w &= ((uint64_t)1 << 8 * (count - i)) - 1;
+        while (w) {
+            uint32_t k = (uint32_t)__builtin_ctzll(w) >> 3;
+            list[used++] = (uint16_t)(i + k);
+            num[w >> 8 * k & 15]++;
+            w &= ~((uint64_t)255 << 8 * k);
+        }
+    }
     uint32_t max = 15;
     while (max && !num[max]) max--;
     int32_t space = 1;
@@ -265,14 +279,12 @@ static int fi_build(uint64_t *t, uint32_t end, uint32_t size, uint32_t root, con
         if (max > 1 || kind == 0 || (max == 0 && kind == 1)) return 0;
         for (uint32_t i = 0; i < 1u << root; i++) t[i] = FI_ODD | 0x1001;
         if (max == 0) return 1;
-        uint32_t s = 0;
-        while (!lens[s]) s++;
-        for (uint32_t i = 0; i < 1u << root; i += 2) t[i] = fi_symbol(kind, s) + 0x1001;
+        for (uint32_t i = 0; i < 1u << root; i += 2) t[i] = fi_symbol(kind, list[0]) + 0x1001;
         return 1;
     }
     at[0] = at[1] = 0;
     for (uint32_t l = 1; l < 15; l++) at[l + 1] = at[l] + num[l];
-    for (uint32_t i = 0; i < count; i++) if (lens[i]) order[at[lens[i]]++] = (uint16_t)i;
+    for (uint32_t i = 0; i < used; i++) order[at[lens[list[i]]]++] = list[i];
     // codes that fit: the table grows with the length of the code, and each code is written once
     const uint16_t *o = order;
     uint32_t c = 0, full = 1;
@@ -411,9 +423,10 @@ static inline void fi_copy_near(uint8_t *to, uint32_t dist, uint32_t len) {
 #define FI_EXTRA(e, old) ((uint32_t)((e) >> 32 & 0x7fff) + (uint32_t)(((old) & (((uint64_t)1 << ((e) & 63)) - 1)) >> ((e) >> 12 & 15)))
 
 // Decodes symbols while in < in_lim and out < out_lim, where at least FI_IN_MARGIN bytes of input and
-// FI_OUT_MARGIN of room follow. 0: at a limit; 1: end of the block; else an error. base: the oldest byte a
-// distance may reach.
-static int fi_fast(fi_state *s, const uint8_t **pin, const uint8_t *in_lim, uint8_t **pout, uint8_t *out_lim, const uint8_t *base) {
+// FI_OUT_MARGIN (tail: FI_TAIL_MARGIN) of room follow. 0: at a limit; 1: end of the block; -1: a match that ends too
+// close to out_end is left to S_EMIT (only with tail); else an error. base: the oldest byte a distance may reach.
+static inline __attribute__((always_inline)) int fi_loop(const int tail, fi_state *s, const uint8_t **pin, const uint8_t *in_lim, uint8_t **pout,
+    uint8_t *out_lim, const uint8_t *out_end, const uint8_t *base) {
     const uint64_t *lt = s->lt, *dt = s->dt;
     const uint64_t mask = ((uint64_t)1 << s->lbits) - 1;
     const uint8_t *in = *pin;
@@ -473,6 +486,13 @@ static int fi_fast(fi_state *s, const uint8_t **pin, const uint8_t *in_lim, uint
         }
         e = lt[bits & mask];
         FI_REFILL();
+        if (tail && __builtin_expect(len + 32 > (size_t)(out_end - out), 0)) {
+            s->nlits = 0;
+            s->left = len;
+            s->dist = dist;
+            r = -1;
+            break;
+        }
         if (dist >= 16 || len == 0) {
             const uint8_t *from = out - dist;
             fi_move16(out, from);
@@ -497,9 +517,19 @@ static int fi_fast(fi_state *s, const uint8_t **pin, const uint8_t *in_lim, uint
     return r;
 }
 
+// Two copies: checking the room costs a fifth of the speed.
+static __attribute__((noinline)) int fi_fast(fi_state *s, const uint8_t **pin, const uint8_t *in_lim, uint8_t **pout, uint8_t *out_lim,
+    const uint8_t *out_end, const uint8_t *base) {
+    return fi_loop(0, s, pin, in_lim, pout, out_lim, out_end, base);
+}
+static __attribute__((noinline)) int fi_tail(fi_state *s, const uint8_t **pin, const uint8_t *in_lim, uint8_t **pout, uint8_t *out_lim,
+    const uint8_t *out_end, const uint8_t *base) {
+    return fi_loop(1, s, pin, in_lim, pout, out_lim, out_end, base);
+}
+
 // ---- everything else
 
-static inline void fi_more(fi_state *s, const uint8_t **in, const uint8_t *end) {
+static void fi_more(fi_state *s, const uint8_t **in, const uint8_t *end) {
     if (s->n >= 56) return;
     if (end - *in >= 8) {
         s->bits |= fi_load64(*in) << s->n;
@@ -526,10 +556,18 @@ static void fi_start(fi_state *s, int format) {
 #define FI_NEED(k) do { if (s->n < (k)) { fi_more(s, &in, in_end); if (s->n < (k)) { r = FI_IN; goto stop; } } } while (0)
 #define FI_DROP(k) (s->bits >>= (k), s->n -= (k))
 #define FI_FAIL(e) do { r = (e); goto stop; } while (0)
-// a byte of the gzip header, which is in the header's checksum
-#define FI_HBYTE(v) do { FI_NEED(8); uint8_t b_ = (uint8_t)s->bits; FI_DROP(8); s->check = fi_crc(s->check, &b_, 1); (v) = b_; } while (0)
+// a byte of the gzip header, which is in the header's checksum; -1: no input
+static __attribute__((noinline)) int fi_header_byte(fi_state *s, const uint8_t **in, const uint8_t *end) {
+    if (s->n < 8) fi_more(s, in, end);
+    if (s->n < 8) return -1;
+    uint8_t b = (uint8_t)s->bits;
+    FI_DROP(8);
+    s->check = fi_crc(s->check, &b, 1);
+    return b;
+}
+#define FI_HBYTE(v) do { int b_ = fi_header_byte(s, &in, in_end); if (b_ < 0) FI_FAIL(FI_IN); (v) = (uint32_t)b_; } while (0)
 
-static void fi_sum(fi_state *s, const uint8_t *from, const uint8_t *to) {
+static __attribute__((noinline)) void fi_sum(fi_state *s, const uint8_t *from, const uint8_t *to) {
     size_t n = (size_t)(to - from);
     s->made += n;
     if (s->format) s->check = s->gzip ? fi_crc(s->check, from, n) : fi_adler(s->check, from, n);
@@ -537,7 +575,7 @@ static void fi_sum(fi_state *s, const uint8_t *from, const uint8_t *to) {
 
 // Decodes one member (or the rest of it) from *pin to *pout. [start, *pout) is output made before, of this or an
 // earlier member. FI_END: the member is complete, and whole bytes left over may be in s->bits.
-static int fi_run(fi_state *s, const uint8_t **pin, const uint8_t *in_end, uint8_t *start, uint8_t **pout, uint8_t *out_end) {
+static __attribute__((cold)) int fi_run(fi_state *s, const uint8_t **pin, const uint8_t *in_end, uint8_t *start, uint8_t **pout, uint8_t *out_end) {
     const uint8_t *in = *pin;
     uint8_t *out = *pout, *summed = out;
     uint32_t v;
@@ -677,20 +715,13 @@ static int fi_run(fi_state *s, const uint8_t **pin, const uint8_t *in_end, uint8
         while (s->have < s->nlen + s->ndist) {
             if (s->n < 14) fi_more(s, &in, in_end);
             uint64_t e = s->ltab[s->bits & ((1u << FI_CBITS) - 1)];
-            uint32_t k = e & 15, sym = (uint32_t)(e >> 32);
-            if (sym < 16) {
-                if (k > s->n) FI_FAIL(FI_IN);
-                FI_DROP(k);
-                s->lens[s->have++] = (uint8_t)sym;
-                continue;
-            }
-            uint32_t more = sym == 16 ? 2 : sym == 17 ? 3 : 7, times = sym == 18 ? 11 : 3;
-            if (k + more > s->n) FI_FAIL(FI_IN);
-            times += (uint32_t)(s->bits >> k) & ((1u << more) - 1);
-            if ((sym == 16 && !s->have) || s->have + times > s->nlen + s->ndist) FI_FAIL(FI_REPEAT);
-            FI_DROP(k + more);
-            memset(s->lens + s->have, sym == 16 ? s->lens[s->have - 1] : 0, times);
+            if ((e & 63) > s->n) FI_FAIL(FI_IN);
+            uint32_t times = FI_EXTRA(e, s->bits), all = s->nlen + s->ndist;
+            if (((e & FI_LITERAL) && !s->have) || s->have + times > all) FI_FAIL(FI_REPEAT);
+            FI_DROP(e & 63);
+            uint8_t x = e & FI_LITERAL ? s->lens[s->have - 1] : (uint8_t)(e >> 16), *to = s->lens + s->have;
             s->have += times;
+            for (uint8_t *end = s->lens + s->have; to < end; to += 16) memset(to, x, 16);
         }
         if (!s->lens[256]) FI_FAIL(FI_NO_END);
         if ((r = fi_tables(s, in_end - in < FI_FEW))) goto stop;
@@ -698,9 +729,11 @@ static int fi_run(fi_state *s, const uint8_t **pin, const uint8_t *in_end, uint8
         // fall through
     case S_CODES:
         for (;;) {
-            if (in_end - in > FI_IN_MARGIN && out_end - out > FI_OUT_MARGIN) {
+            if (in_end - in > FI_IN_MARGIN && out_end - out > FI_TAIL_MARGIN) {
                 // checksums follow in parts that are still in the cache
-                size_t part = (size_t)(out_end - out) - FI_OUT_MARGIN;
+                size_t part = (size_t)(out_end - out);
+                int tail = part <= FI_OUT_MARGIN;
+                part -= tail ? FI_TAIL_MARGIN : FI_OUT_MARGIN;
                 const uint8_t *in_lim = in_end - FI_IN_MARGIN;
                 if (s->joined == 0 && in_lim - in > FI_TRY + FI_MANY) {
                     in_lim = in + FI_TRY;
@@ -709,12 +742,16 @@ static int fi_run(fi_state *s, const uint8_t **pin, const uint8_t *in_end, uint8
                     fi_join(s->ltab, s->lbits);
                     s->joined = 2;
                 }
-                r = fi_fast(s, &in, in_lim, &out, out + (part < 65536 ? part : 65536), base);
+                r = (tail ? fi_tail : fi_fast)(s, &in, in_lim, &out, out + (part < 65536 ? part : 65536), out_end, base);
                 fi_sum(s, summed, out);
                 summed = out;
                 if (r > 1) goto stop;
                 if (r == 1) {
                     s->state = s->last ? S_TRAILER : S_BLOCK;
+                    break;
+                }
+                if (r < 0) {
+                    s->state = S_EMIT;
                     break;
                 }
                 continue;
