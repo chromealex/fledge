@@ -26,7 +26,7 @@ sub threads {
 }
 
 $SIG{ALRM} = sub {
-    my $ps = `ps -o stat=,comm= -p $pid 2>/dev/null` // ""; $ps =~ s/^\s+|\s+$//g; $ps =~ s/\s+/ /g;
+    my $ps = `ps -o stat=,comm= -p $pid 2>/dev/null` // ""; $ps =~ s/^\s+|\s+$//g; $ps =~ s/\s+(.*\/)?/ /;
     my ($load) = (`uptime 2>/dev/null` // "") =~ /load averages?: (.*)/;
     my @s;
     if ($^O eq "darwin") {

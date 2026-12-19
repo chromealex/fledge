@@ -1,6 +1,6 @@
 #!/bin/bash
-# tests/lib/limit.sh, which stops the programs of other tests that take too long: a planted deadlock and a planted
-# endless loop are stopped, fail, and look different; other programs keep their output, input and exit code.
+# tests/lib/limit.sh, which stops the programs of other tests that take too long: a planted program that waits forever
+# and a planted endless loop are stopped, fail, and look different; other programs keep their output, input and exit code.
 # Usage: tests/limit.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 . "$(dirname "$0")/lib/limit.sh"
@@ -10,23 +10,19 @@ bad=0
 fail() { echo "FAIL $*"; bad=1; }
 win=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) win=1 ;; esac
 cat > "$dir/p.fdg" <<'P'
+use time
+
 fn main() {
 	match args()[0] {
 		"fine" => print("fine")
 		"exit" => exit(7)
 		"error" => assert len(args())==9
 		"hang" => {
-			// waits forever, and the runtime does not see it (spec/concurrency.md)
-			let m = mutex(1)
-			lock m as x {
-				parallel for i in 0..1000 { lock m as y { y += i } }
-				x += 1
-			}
+			while true { time.sleep(100000) }
 		}
 		_ => {
-			var x = 1
-			while x!=0 { x = x*3|1 }
-			print(x)
+			var n = 0 // asks the system each time: C compilers may take a loop without effects out
+			while n<1 { if file_exists("nosuch") { n += 1 } }
 		}
 	}
 }
@@ -50,9 +46,9 @@ done
 if [ -z "$win" ]; then
     cpu() { sed -n 's/^FAIL | CPU time \([0-9.]*\) s.*/\1/p' "$dir/$1"; }
     awk "BEGIN { exit !($(cpu hang)+0 < 0.3 && $(cpu loop)+0 > 0.3) }" || fail "CPU time: $(cpu hang) s of the hang, $(cpu loop) s of the loop"
-    if [ "$(uname)" = Darwin ]; then # both threads of the hang, where they wait
-        grep -q '^FAIL | .*mutex' "$dir/hang" || fail "hang: no place of its threads: $(cat "$dir/hang")"
-        grep -q '^FAIL | .*mutex' "$dir/loop" && fail "loop: $(cat "$dir/loop")"
+    if [ "$(uname)" = Darwin ]; then # where the main thread is
+        grep -q '^FAIL | .*fledge_main.*sleep' "$dir/hang" || fail "hang: does not say where it waits: $(cat "$dir/hang")"
+        grep -q '^FAIL | .*fledge_main' "$dir/loop" && ! grep -q '^FAIL | .*fledge_main.*sleep' "$dir/loop" || fail "loop: $(cat "$dir/loop")"
     fi
 fi
 [ -n "$SHOW" ] && cat "$dir/hang" "$dir/loop"
