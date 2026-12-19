@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 pub fn size_align(g: &G, structs: &HashMap<String, Vec<(String, G)>>) -> Result<(u32, u32), String> {
     Ok(match g {
         G::V(S::B, _) => return Err("a bool cannot be in a GPU buffer; use an int, 0 or 1".into()),
+        G::V(S::L | S::Q, 1) => (8, 8),
         G::V(_, 1) => (4, 4),
         G::V(_, 2) => (8, 8),
         G::V(_, 3) => (12, 16),

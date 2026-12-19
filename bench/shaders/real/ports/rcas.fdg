@@ -1,0 +1,57 @@
+// AMD FidelityFX Super Resolution 1, RCAS: robust contrast adaptive sharpening, in 32-bit floats (ffx_fsr1.h,
+// FSR_Pass.glsl; MIT). The most negative lobe that does not clip the 3 x 3 cross, per channel, then a 5-tap filter.
+struct Consts {
+	con0: uvec4
+	con1: uvec4
+	con2: uvec4
+	con3: uvec4
+	smp: uvec4
+}
+
+const RCAS_LIMIT = 0.1875
+
+fn rcp_med(a: float) -> float {
+	let b = bitcast_float(u32(0x7ef19fff) - bitcast_u32(a))
+	return b * (-b * a + 2.0)
+}
+
+fn rcas_filter(src: texture2d, p: ivec2, sharpness: float) -> vec3 {
+	//   b
+	// d e f
+	//   h
+	let b = load(src, p + ivec2(0, -1)).rgb
+	let d = load(src, p + ivec2(-1, 0)).rgb
+	let e = load(src, p).rgb
+	let f = load(src, p + ivec2(1, 0)).rgb
+	let h = load(src, p + ivec2(0, 1)).rgb
+	let mn4 = min(min(b, min(d, f)), h)
+	let mx4 = max(max(b, max(d, f)), h)
+	// the limits of the lobe before the result clips at 0 or 1
+	let hit_min = min(mn4, e) * (1.0 / (4.0 * mx4))
+	let hit_max = (1.0 - max(mx4, e)) * (1.0 / (4.0 * mn4 - 4.0))
+	let lobes = max(-hit_min, hit_max)
+	let lobe = max(-RCAS_LIMIT, min(max(lobes.x, max(lobes.y, lobes.z)), 0.0)) * sharpness
+	let rcp_l = rcp_med(4.0 * lobe + 1.0)
+	return (lobe * b + lobe * d + lobe * h + lobe * f + e) * rcp_l
+}
+
+fn rcas_pixel(src: texture2d, p: uvec2, c: Consts) -> vec4 {
+	var col = rcas_filter(src, ivec2(int(p.x), int(p.y)), bitcast_float(c.con0.x))
+	if c.smp.x == u32(1) {
+		col *= col
+	}
+	return vec4(col, 1.0)
+}
+
+@compute(64)
+fn rcas(@builtin(local_invocation_id) lid: uvec3, @builtin(workgroup_id) gid: uvec3, c: Consts, src: texture2d, dst: image2d) {
+	let a = lid.x
+	var p = uvec2(((a >> u32(1)) & u32(7)) + (gid.x << u32(4)), (((a >> u32(3)) & u32(6)) | (a & u32(1))) + (gid.y << u32(4)))
+	store(dst, ivec2(int(p.x), int(p.y)), rcas_pixel(src, p, c))
+	p.x += u32(8)
+	store(dst, ivec2(int(p.x), int(p.y)), rcas_pixel(src, p, c))
+	p.y += u32(8)
+	store(dst, ivec2(int(p.x), int(p.y)), rcas_pixel(src, p, c))
+	p.x -= u32(8)
+	store(dst, ivec2(int(p.x), int(p.y)), rcas_pixel(src, p, c))
+}

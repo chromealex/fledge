@@ -1,0 +1,40 @@
+// Arguments of indirect dispatches and draws, written by a shader. dispatch_args, draw_args and
+// draw_indexed_args have the layout that Metal, Vulkan, Direct3D 12 and WebGPU read; the test host runs
+// `work` with the workgroup counts that `plan` wrote.
+@compute(1)
+fn plan(@builtin(global_invocation_id) id: uvec3, n: [u32], d: [dispatch_args], draws: [draw_indexed_args], plain: [draw_args]) {
+	let groups = (n[0] + u32(63)) / u32(64)
+	d[0] = dispatch_args { x: groups, y: u32(1), z: u32(1) }
+	draws[0] = draw_indexed_args { index_count: n[0] * u32(3), instance_count: u32(2), first_index: u32(6), base_vertex: -4, first_instance: u32(1) }
+	plain[0] = draw_args { vertex_count: u32(3), instance_count: n[0], first_vertex: u32(0), first_instance: u32(5) }
+}
+
+@compute(64)
+fn work(@builtin(global_invocation_id) id: uvec3, n: [u32], d: [dispatch_args], draws: [draw_indexed_args], plain: [draw_args], out: [u32]) {
+	let i = id.x
+	if i < n[0] {
+		out[int(i)] = i * u32(2) + d[0].x * u32(1000)
+	}
+}
+
+fn main() {
+	let n: [u32] = [u32(200)]
+	let d = [dispatch_args { x: u32(0), y: u32(0), z: u32(0) }]
+	let draws = [draw_indexed_args { index_count: u32(0), instance_count: u32(0), first_index: u32(0), base_vertex: 0, first_instance: u32(0) }]
+	let plain = [draw_args { vertex_count: u32(0), instance_count: u32(0), first_vertex: u32(0), first_instance: u32(0) }]
+	plan(uvec3(0, 0, 0), n, d, draws, plain)
+	let out: [u32] = array(256, u32(0))
+	for g in 0..int(d[0].x) {
+		for k in 0..64 {
+			work(uvec3(g * 64 + k, 0, 0), n, d, draws, plain, out)
+		}
+	}
+	print($"{n[0]}\n{d[0].x}\n{d[0].y}\n{d[0].z}")
+	let a = draws[0]
+	print($"{a.index_count}\n{a.instance_count}\n{a.first_index}\n{a.base_vertex}\n{a.first_instance}")
+	let b = plain[0]
+	print($"{b.vertex_count}\n{b.instance_count}\n{b.first_vertex}\n{b.first_instance}")
+	for v in out {
+		print(v)
+	}
+}

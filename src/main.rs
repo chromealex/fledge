@@ -102,7 +102,8 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
   fledge repl                     read code from standard input; definitions stay
   fledge watch FILE [run|test|check] [ARGS]  run again whenever a file of the program changes
   fledge watch --hot FILE [ARGS]  EXPERIMENTAL: put changed functions into the running program
-  fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl
+  fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl, glsl, webgl2
+                       [--entry NAME]   only this entry point (GLSL has one per text)
   fledge lsp                      language server for editors, over standard input and output
   fledge dap                      debug adapter for editors (DAP over lldb-dap); launch a .fdg `program`
   fledge spec                     print the language reference (give it to your agent)
@@ -392,6 +393,7 @@ fn main() {
     let (os, arch) = (value("--target-os"), value("--target-arch"));
     fledge::cfg::set(features, os, arch);
     let target = value("--target");
+    let entry = value("--entry");
     let emit_c = value("--emit-c").or_else(|| std::env::var("FLEDGE_EMIT_C").ok());
     let lib = value("--lib");
     let prefix = value("--prefix");
@@ -563,9 +565,9 @@ fn main() {
             exit(0) // freeing the memory would take longer
         }
         "shader" => {
-            let t = target.as_deref().unwrap_or_else(|| die("shader needs --target msl, wgsl, spirv or hlsl".into()));
-            let t = fledge::shader::Target::parse(t).unwrap_or_else(|| die(format!("there is no target `{t}`; there are msl, wgsl, spirv and hlsl")));
-            let code = fledge::shader::compile(&prog, t).unwrap_or_else(|e| fail("FDG0000", e));
+            let t = target.as_deref().unwrap_or_else(|| die("shader needs --target msl, wgsl, spirv, hlsl or glsl".into()));
+            let t = fledge::shader::Target::parse(t).unwrap_or_else(|| die(format!("there is no target `{t}`; there are msl, wgsl, spirv, hlsl, glsl (GLSL ES 3.00 where it can, else 3.10), webgl2 (GLSL ES 3.00) and gles310")));
+            let code = fledge::shader::compile(&prog, t, entry.as_deref()).unwrap_or_else(|e| fail("FDG0000", e));
             tick("shader", t0);
             match out {
                 Some(o) => {

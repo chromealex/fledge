@@ -1,8 +1,8 @@
 # Shaders
 
 GPU code in Fledge: a subset of the language, checked by the same compiler, that also runs on the CPU.
-`fledge shader FILE --target msl|wgsl|spirv|hlsl [-o OUT]` writes the code for Metal, WebGPU, Vulkan or
-Direct3D. `fledge run` and `fledge test` run the same functions on the CPU, so a test can check a shader.
+`fledge shader FILE --target msl|wgsl|spirv|hlsl|glsl|webgl2 [--entry NAME] [-o OUT]` writes the code for Metal,
+WebGPU, Vulkan, Direct3D or OpenGL ES / WebGL2 (see GLSL ES below). `fledge run` and `fledge test` run the same functions on the CPU, so a test can check a shader.
 
 ```
 struct Params {
@@ -42,6 +42,11 @@ test "the center is in the set" {
 | `vec2`, `vec3`, `vec4` | float vectors; `ivec2..4` of int, `uvec2..4` of u32, `bvec2..4` of bool |
 | `mat2`, `mat3`, `mat4` | float matrices, column by column; `m[0]` is the first column |
 | `texture2d`, `image2d`, `sampler` | a texture to read, an rgba32float image to write, a sampler |
+| `texturecube` | a cube texture to read: six square faces, with mip levels |
+| `texture2d_array`, `texture3d` | layers of 2D textures, and a 3D texture, to read |
+| `depth2d`, `depth2d_array`, `sampler_cmp` | depth textures and a comparison sampler, for shadows |
+| `long`, `u64` | 64-bit integers: i64 and u64 on the GPU, where the target has them (MSL, SPIR-V, HLSL); they wrap |
+| `dispatch_args`, `draw_args`, `draw_indexed_args` | structs of the arguments of indirect dispatches and draws |
 
 - Make a vector with `vec3(1.0, 2.0, 3.0)`, `vec3(0.0)` for all lanes, `vec4(v.xyz, 1.0)`; `ivec2(v)` converts.
   A matrix: `mat4(c0, c1, c2, c3)` from columns, 16 floats column by column, or `mat4(1.0)` for the diagonal.
@@ -51,6 +56,8 @@ test "the center is in the set" {
 - Vectors and matrices are values everywhere: `let b = a` copies. In GPU code structs are values too.
 - These types and functions work in every Fledge program, also without shaders, as the CPU vector math of a game.
   For now the scalar ones (`fract`, `saturate`, `u32(x)`, ...) only once the program uses a vector type.
+- There is no 16-bit float type yet: an f16 needs a CPU type of its own, since a float literal is an f64 there.
+  `rgba16float` images and `@format` cover f16 storage.
 
 ## Functions
 
@@ -59,11 +66,65 @@ inversesqrt floor ceil fract round trunc radians degrees saturate step mix smoot
 Also for int and u32: `abs sign min max clamp`. A scalar argument is spread over the lanes: `clamp(v, 0.0, 1.0)`,
 `mix(a, b, 0.5)`, `step(0.5, v)`. Geometry: `dot length distance normalize cross reflect refract faceforward`.
 Matrices: `transpose determinant`. `select(if_false, if_true, cond)`. Conversions: `int(x)`, `float(x)`, `u32(x)`.
+On the GPU `pow(x, y)` with x below 0 is undefined, as in WGSL (MSL uses `powr`).
 
 Textures: `sample(t, s, uv)` (level 0, uv from 0 to 1), `load(t, ivec2)` (a pixel; outside is undefined on the GPU,
-the edge pixel on the CPU), `store(img, ivec2, vec4)`, `size(t)` as an ivec2. On the CPU,
-`texture2d(w, h, rgba)` makes a texture from 4 floats per pixel, row by row, `image2d(w, h)` an image of zeros,
-`sampler(true)` a linear and `sampler(false)` a nearest sampler; all clamp to the edge.
+the edge pixel on the CPU), `store(img, ivec2, vec4)`, `size(t)` as an ivec2. `sample_level(t, s, uv, level)` reads a
+mip level (a float; between two levels it mixes them); `sample(cube, s, dir)` and `sample_level(cube, s, dir, level)`
+read a texturecube in the direction `dir`. `gather(t, s, uv, c)` gives lane `c` (a literal 0 to 3) of the 4 pixels a
+linear sample at uv would mix, in the order of WGSL's textureGather. On the CPU,
+`texture2d(w, h, rgba)` makes a texture from 4 floats per pixel, row by row, `texturecube(size, levels, rgba)` a cube
+(for each level the faces +x, -x, +y, -y, +z, -z), `image2d(w, h)` an image of zeros, `sampler(true)` a linear and
+`sampler(false)` a nearest sampler; they clamp to the edge, `sampler(linear, true)` repeats the texture. A texture2d of the CPU has one level, and the CPU does not
+filter across the edges of the faces of a cube; the GPU does, and weighs pixels and levels with fewer bits.
+
+More textures: `sample(arr, s, uv, layer)`, `sample_level(arr, s, uv, layer, level)`, `load(arr, ivec2, layer)`,
+`layers(arr)` for a texture2d_array (layer an int; on the CPU it clamps); `sample(t3, s, uvw)`, `load(t3, ivec3)`,
+`size(t3)` (an ivec3) for a texture3d, trilinear on the CPU. `sample_compare(d, sc, uv, ref)` (also
+`sample_compare(darr, sc, uv, layer, ref)`) gives 1.0 where `ref <= depth` (less-equal), and with a linear
+`sampler_cmp(true)` mixes the four results as percentage-closer filtering; `load(d, ivec2)` reads a depth.
+On the CPU `texture2d_array(w, h, n, rgba)`, `texture3d(w, h, d, rgba)`, `depth2d(w, h, depths)`,
+`depth2d_array(w, h, n, depths)` make them, layer by layer, one float per pixel for depths.
+
+Images: `image2d` is rgba32float; a parameter `@format(f) img: image2d` gives another storage format, one of
+`rgba32float rgba16float rgba8unorm rgba8snorm r32float rg32float r32uint r32sint rgba32uint rgba32sint`.
+`store` writes a vec4 (an integer format takes an ivec4 or uvec4), and on the CPU rounds it as the format
+keeps it (f16 to even, unorm8, snorm8; missing lanes read as 0, 0, 1). `load(img, ivec2)` reads it back; an entry
+point that loads and stores one image binds it read_write (Metal: needs read-write texture tier 2 for 8- and
+16-bit formats).
+
+Atomics, on an item of a `[int]` or `[u32]` buffer or of a `@workgroup` array: `atomic_add(xs[i], v)`,
+`atomic_sub`, `atomic_min`, `atomic_max`, `atomic_and`, `atomic_or`, `atomic_xor` give the new value, as the
+atomics of threads do; `atomic_exchange(xs[i], v)` the old value; `atomic_get(xs[i])`, `atomic_set(xs[i], v)`;
+`atomic_cas(xs[i], old, new)` is true if it swapped (weak on the GPU: it may fail spuriously, so loop). An item
+that an atomic touches is atomic in every access of that entry point. On the CPU an invocation runs alone and
+the same names work on the item.
+
+Fragment shaders: `discard()` drops the fragment (a statement; on the CPU the function returns zeros);
+`dpdx(x)`, `dpdy(x)`, `fwidth(x)` and their `_fine` and `_coarse` forms are the derivatives across the pixels of
+a quad (0 on the CPU, where a fragment runs alone).
+
+Indirect arguments: a compute shader fills a `[dispatch_args]` (x, y, z), `[draw_args]` (vertex_count,
+instance_count, first_vertex, first_instance) or `[draw_indexed_args]` (index_count, instance_count, first_index,
+base_vertex, first_instance) buffer; the host passes it to dispatchThreadgroups(indirectBuffer:),
+vkCmdDispatchIndirect, DispatchIndirect or glDispatchComputeIndirect (all u32 except base_vertex, an int).
+
+Bits: `bitcast_float(x)`, `bitcast_u32(x)`, `bitcast_int(x)` read the 32 bits of x as another type;
+`count_ones`, `count_leading_zeros`, `count_trailing_zeros`, `reverse_bits` of an int or u32.
+
+`array(N, x)` in GPU code, with a literal N, is an array of N items of one invocation, each set to x
+(`var part = array(16, u32(0))`); it stays in its function.
+
+## Workgroups and subgroups
+
+A parameter `@workgroup(n) tile: [T]` of a compute shader is an array of n items shared by the invocations of a
+workgroup; `barrier()` waits until every invocation of the workgroup gets there and sees what the others wrote to
+it, `storage_barrier()` the same for buffers. A subgroup is the invocations that the GPU runs in lockstep (32 on
+Apple GPUs): `@builtin(subgroup_invocation_id)`, `@builtin(subgroup_size)`, and `subgroup_add`,
+`subgroup_inclusive_add`, `subgroup_exclusive_add`, `subgroup_min`, `subgroup_max` of a value of every
+invocation, `subgroup_shuffle(x, lane)` and `subgroup_broadcast(x, lane)` (x of that lane). On the CPU an
+invocation runs alone: a test passes the array of a `@workgroup` parameter, `barrier()` does nothing, and a
+subgroup is that one invocation; so check such shaders on the GPU against a plain loop (tests/shaders/workgroup.fdg).
 
 ## Entry points
 
@@ -76,7 +137,7 @@ The names are those of WGSL. Parameters, in this order of binding:
 - `@location(n) x: T`: a vertex attribute, or a fragment input.
 - A struct whose fields all have `@location` or `@builtin`: the input of a fragment shader, which the vertex shader returns.
 - `[T]`: a storage buffer; read-only on the GPU if the entry point never writes to it. Only entry points take arrays.
-- `texture2d`, `image2d`, `sampler`.
+- textures, images and samplers; `@format(f)` before an image2d gives its storage format.
 - Anything else: a uniform buffer (a struct, vector, matrix or number).
 
 Bindings follow the parameter order: in WGSL, SPIR-V and HLSL every resource counts (`@group(0) @binding(i)`,
@@ -105,7 +166,7 @@ fn fs(v: VOut, tex: texture2d, smp: sampler) -> vec4 {
 ## What GPU code cannot do
 
 Functions that run on the GPU are the entry points and all functions they call. They cannot use `str`, maps,
-arrays other than the buffers of entry points, `T?`, `T!`, `long`, `u64`, enums, `match`, `if let`,
+arrays other than the buffers of entry points and `array(N, x)`, `T?`, `T!`, enums, `match`, `if let`,
 inline functions, `for x in items`, `assert`, `print` or other built-ins with effects, `extern fn`, or recursion
 (FDG0013). Parameters, also their fields, are read-only there (FDG0007). Integers wrap on the GPU but stop the
 program on the CPU (FDG1017); `round` of a half rounds away from zero on the CPU and in MSL, to even in WGSL.
@@ -119,6 +180,7 @@ is a multiple of its largest alignment (16 for a struct inside another one).
 | Type | Size | Alignment |
 |---|---|---|
 | `float`, `int`, `u32` | 4 | 4 |
+| `long`, `u64` | 8 | 8 |
 | `vec2` | 8 | 8 |
 | `vec3` | 12 | 16 |
 | `vec4` | 16 | 16 |
@@ -129,11 +191,24 @@ is a multiple of its largest alignment (16 for a struct inside another one).
 needed: `{ a: float, v: vec3 }` becomes `{ a: float, _pad0: float, _pad1: float, _pad2: float, v: vec3 }`.
 In MSL a vec3 field of such a struct is a `packed_float3`, so all targets agree.
 
+## GLSL ES and WebGL2
+
+`--target glsl` writes GLSL ES 3.00 (WebGL2, OpenGL ES 3.0) for an entry point that fits it, else 3.10 (compute
+shaders, storage buffers in fragment shaders, images); `--target webgl2` asks for 3.00 and `gles310` for 3.10.
+GLSL has one entry point per text: `--entry NAME` picks it, and without it the texts of all follow each other,
+each starting with its `#version` line and a line `// fledge entry NAME STAGE VERSION es`. Lines after them name the bindings:
+`// texture binding B (tex) + sampler binding S (smp): _group_0_binding_B_fs` is the combined sampler2D of a
+texture and a sampler (GLSL has no separate samplers), `// buffer binding B (p): NAME_block_0Fragment` a uniform or
+storage block. It is translated from the WGSL by naga, with wgpu's conventions: clip space y up and z from 0 to 1
+as in the other targets (gl_Position is flipped and remapped), so row 0 of a framebuffer is the top of the
+image and derivatives have the same sign everywhere. GLSL ES cannot load from a depth texture, nor have 64-bit
+integers (an error says so); WGSL has no 64-bit integers either.
+
 ## Errors
 
 FDG0013 code that cannot run on the GPU, in a function that runs there. FDG0014 a struct of a buffer whose layout
 would differ between targets. FDG0015 a wrong attribute, entry point, builtin or location.
 
-SPIR-V and HLSL come from the WGSL through naga (the translator of wgpu), which also validates it.
+SPIR-V, HLSL and GLSL ES come from the WGSL through naga (the translator of wgpu), which also validates it.
 
 Benchmarks against hand-written MSL, WGSL, GLSL and HLSL: bench/shaders/README.md.
