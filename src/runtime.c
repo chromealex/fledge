@@ -402,6 +402,7 @@ TN_VAR __thread char tn_err[4096]; // per thread: module threads (http.serve, jo
 // Set while this thread works on a part of a parallel loop. An error there only ends the part:
 // the loop then runs again from the start on the main thread, which reports the first error.
 TN_VAR __thread jmp_buf *tn_part;
+TN_VAR __thread int tn_in_part;     // inside so many parts of `parallel`
 #define TN_IN_PART() do { if (tn_part) longjmp(*tn_part, 1); } while (0)
 // Set while a thread of a module runs a Fledge function, see tn_guarded: a runtime error ends only that call.
 TN_VAR __thread sigjmp_buf *tn_guard; // without the signal mask: macOS restores it for all threads
@@ -1362,10 +1363,33 @@ TN_COLD static int tn_young_big(tn_str *x, tn_side *s) {
         if (r->size < 0 && r->size > TN_POOL && (char *)x >= (char *)r->owner && (char *)x <= (char *)r->owner + 16) return 1;
     return 0;
 }
+#ifdef TN_ASAN
+// A text that a keep loop takes for older than its round has to be in memory that is known to be older. Builds with
+// -fsanitize=address stop when it is in none. Parts of `parallel` also keep texts of the thread that started them.
+extern const char *__asan_locate_address(void *p, char *name, size_t n, void **at, size_t *size);
+static tn_str *tn_old_check(tn_str *x) {
+    if (tn_loaning || tn_in_part || tn_part) return x;
+    tn_arena a = { tn_cur, tn_end, tn_now_chunk, tn_bigs, tn_loans };
+    if (tn_arena_has(&a, x)) return x;
+    for (tn_side *d = tn_sides; d; d = d->up) {
+        a = (tn_arena){ d->cur, d->end, d->chunk, d->bigs, 0 };
+        if (tn_arena_has(&a, x)) return x;
+    }
+    char name[8];
+    void *at;
+    size_t size;
+    if (strcmp(__asan_locate_address(x, name, sizeof name, &at, &size), "heap")) return x; // a literal
+    fprintf(stderr, "fledge: a loop keeps a text that is in no region of this thread\n");
+    abort();
+}
+#define TN_OLD(x) tn_old_check(x)
+#else
+#define TN_OLD(x) (x)
+#endif
 TN_INLINE tn_str *tn_keep_str(tn_str *x, tn_side *s) {
     // most young texts are in the first chunk of the side arena
     if ((char *)x > (char *)s->bottom && (char *)x < s->bottom->end) return tn_keep_str_slow(x, s);
-    return tn_young(x, s) || (x->len > 4000 && tn_young_big(x, s)) || (tn_loans && tn_young_lent(x, s)) ? tn_keep_str_slow(x, s) : x;
+    return tn_young(x, s) || (x->len > 4000 && tn_young_big(x, s)) || (tn_loans && tn_young_lent(x, s)) ? tn_keep_str_slow(x, s) : TN_OLD(x);
 }
 TN tn_str *tn_concat(tn_str *a, tn_str *b) {
     tn_str *r = tn_text((int64_t)a->len + b->len);
@@ -3537,7 +3561,7 @@ TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) {
 // (a text made before the loop began is never freed by it, so it needs no copy)
 TN tn_str *tn_keep_new(tn_str *x, tn_side *s) {
     if (x->len <= 1 || tn_young(x, s) || tn_young_in(x, s) || (x->len > 4000 && tn_young_big(x, s)) || (tn_loans && tn_young_lent(x, s))) return tn_keep_str_slow(x, s);
-    return x;
+    return TN_OLD(x);
 }
 // m[k] = ... for a map older than the round, in a loop that frees: the old value is freed (d its shape, or 0), a
 // new str key is a copy of its own, and data that the map outgrows is freed
@@ -4640,7 +4664,6 @@ TN_VAR tn_waiter *tn_sleepers;
 TN_VAR char tn_dl_msg[2048];
 TN_VAR __thread int tn_role;       // 0: main or a thread of a module, 1: a task, 2: a worker of `parallel`
 TN_VAR __thread int64_t tn_my_task; // line of the spawn of the task on this thread
-TN_VAR __thread int tn_in_part;     // inside so many parts of `parallel`
 static void tn_dl_found(tn_waiter *self) {
     pthread_mutex_lock(&tn_dl_mu);
     size_t k = (size_t)snprintf(tn_dl_msg, sizeof tn_dl_msg, "deadlock: every thread waits and none can go on:");
