@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 pub const FORMATTERS: &str = include_str!("../editors/lldb/fledge.py");
 
 /// The lldb-dap to run: FLEDGE_LLDB_DAP, else the one of Xcode on macOS, else lldb-dap or lldb-vscode on the PATH.
-fn lldb_dap() -> Option<String> {
+pub(crate) fn lldb_dap() -> Option<String> {
     if let Some(p) = std::env::var_os("FLEDGE_LLDB_DAP").filter(|p| !p.is_empty()) {
         return Some(p.to_string_lossy().into_owned());
     }

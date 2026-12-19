@@ -24,7 +24,9 @@ What may change in 1.x even when stable:
 | `strings` | stable | `"..."`, `$"..."`, `@"..."` |
 | `numbers` | stable | integer and float types, conversions, printing |
 | `generics` | stable | `fn f[T: ord]`, `struct Pair[A, B]` |
-| `tools` | stable | `check fix fmt test run build outline spec explain`, `--release`, `--interpret`, exit codes; `eval`, `repl`, `watch`, `--time`, `--emit-c` and `FLEDGE_*` variables are experimental |
+| `tools` | stable | `check fix fmt test run build outline spec explain`, `--release`, `--interpret`, exit codes; `eval`, `repl`, `watch`, `init`, `doctor`, `completion`, `test --filter --in --list --coverage --lcov`, `--time`, `--emit-c` and `FLEDGE_*` variables are experimental |
+| `lint` | experimental | the rules and codes FDG21xx of `fledge lint`, `// skip` |
+| `agents` | experimental | `context`, `query`, `api`, `impact`, `verify`, `mcp`, `fix --preview`, `spec --json`; their JSON may gain fields |
 | `concurrency` | experimental | `parallel`, `spawn`, channels, `mutex`, `atomic`, `freeze`, rings, job graphs; the no-data-race rule stays |
 | `agents` | experimental | `context`, `query`, `api`, `impact`, `verify`, `mcp`, `fix --preview`, `spec --json`; their JSON may gain fields |
 | `shaders` | experimental | GPU functions, vector and matrix types, targets |

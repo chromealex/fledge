@@ -1,0 +1,150 @@
+use lintload
+use lintlib // FDG2102
+use time
+
+struct Point {
+	x: int
+	y: int
+}
+
+fn noisy(n: int) -> int {
+	print($"noisy {n}")
+	return n
+}
+
+fn forgotten() { // FDG2109
+	print("never")
+}
+
+fn kept() { // skip FDG2109
+	print("never")
+}
+
+fn may_exit(n: int) {
+	if n>100 {
+		exit(0)
+	}
+}
+
+fn max_of[T: ord](a: T, b: T) -> T {
+	if a>b {
+		return a
+	}
+	return b
+}
+
+// servers and game loops: meant to run on
+fn serve(n: int) {
+	var left = n
+	while true {
+		left -= 1
+		if left<0 {
+			return
+		}
+	}
+}
+
+fn poll(on: bool, n: int) {
+	while on {
+		may_exit(n)
+	}
+}
+
+fn stuck(n: int) -> int {
+	var i = 0
+	var sum = 0
+	while i<n { // FDG2108
+		sum += n
+	}
+	return sum
+}
+
+fn nested(n: int) -> int {
+	var i = 0
+	while i<n {
+		for k in 0..3 {
+			if k==2 {
+				i++
+			}
+		}
+	}
+	return i
+}
+
+fn unused(xs: [int]) {
+	let five = 5 // FDG2101
+	let got = noisy(1) // FDG2101
+	let first = xs[0] // FDG2101
+	let names = ["a", "b"] // FDG2101
+	var count = 0 // FDG2101
+	count += 1
+	let _ = noisy(2)
+	let shown = 3
+	print($"{shown}")
+	let f: fn(int) -> int = x => x+shown
+	print(f(1))
+}
+
+fn never_changes() {
+	var n = 3 // FDG2103
+	var items = [1]
+	push(items, n)
+	var total = 0
+	for x in items {
+		total += x
+	}
+	print(total)
+}
+
+fn conditions(a: int, b: int, f: f64, p: Point) {
+	if a==a { // FDG2105
+		print("same")
+	}
+	if f!=f {
+		print("NaN")
+	}
+	p.x = p.x // FDG2105
+	p.x = p.y
+	let n = len(args())
+	if n>=0 { // FDG2106
+		print("always")
+	}
+	if n>0&&b<10 {
+		print("some")
+	}
+	if a==1 {
+		print(1)
+	} else if b==1 {
+		print(2)
+	} else if a==1 { // FDG2107
+		print(3)
+	}
+	if a==2 {
+		print(1)
+	} else if noisy(a)==a {
+		print(2)
+	} else if a==2 {
+		print(3)
+	}
+}
+
+fn results(s: str) {
+	upper(s) // FDG2104
+	let xs = [3, 1]
+	sort(xs)
+	map(xs, x => noisy(x))
+	print(xs[0])
+}
+
+fn main() {
+	unused([1, 2])
+	never_changes()
+	conditions(1, 2, 0.5, Point { x: 1, y: 2 })
+	results("a")
+	serve(3)
+	poll(false, 1)
+	print(stuck(0))
+	print(nested(2))
+	print(max_of(1, 2))
+	print(time.now()>0)
+}
