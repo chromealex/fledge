@@ -16,6 +16,7 @@ extern fn _out_copy(s: ptr, to: [u8]) = "fdg_zip_out_copy"
 extern fn _msg(s: ptr) -> str = "fdg_zip_msg"
 extern fn _stream_free(s: ptr) = "fdg_zip_stream_free"
 extern fn _copy(data: str, n: long) -> ptr = "fdg_zip_copy"
+extern fn _drop() = "fdg_zip_drop"
 extern fn _is_null(p: ptr) -> bool = "fdg_zip_is_null"
 
 extern fn zip_open(path: str, flags: int, err: [int]) -> ptr
@@ -35,9 +36,10 @@ extern fn zip_fclose(f: ptr) -> int
 extern fn zip_source_buffer(z: ptr, data: ptr, n: u64, free: int) -> ptr
 extern fn zip_source_free(s: ptr)
 extern fn zip_file_add(z: ptr, name: str, src: ptr, flags: u32) -> long
-extern fn mkdir(path: str, mode: int) -> int
+extern fn _mkdir(path: str) -> int = "fdg_zip_mkdir"
 extern fn _allow(path: str, how: int) = "fdg_zip_allow"
 extern fn _is_link(path: str) -> bool = "fdg_zip_is_link"
+extern fn _odd(name: str) -> bool = "fdg_zip_odd"
 
 // A file in an archive: its name with `/` between folders, and its size before and after compression.
 struct Entry {
@@ -274,7 +276,7 @@ fn _make_dirs(dir: str, name: str) {
 		if name[i]=='/' {
 			let at = dir+"/"+slice(name, 0, i)
 			_allow(at, 1)
-			mkdir(at, 493)
+			_mkdir(at)
 		}
 	}
 }
@@ -298,7 +300,7 @@ fn _extract(path: str, dir: str, max: long) -> int! {
 	let n = zip_get_num_entries(z, 0)
 	for i in 0..n {
 		let name = zip_get_name(z, u64(i), 0)
-		if !_safe(name) {
+		if !_safe(name)||_odd(name) {
 			zip_discard(z)
 			fail("zip: "+path+": unsafe name "+name)
 		}
@@ -309,7 +311,7 @@ fn _extract(path: str, dir: str, max: long) -> int! {
 		}
 	}
 	_allow(dir, 1)
-	mkdir(dir, 493)
+	_mkdir(dir)
 	var files = 0
 	var left = max
 	let st: [u64] = array(8, u64(0))
@@ -333,32 +335,39 @@ fn _extract(path: str, dir: str, max: long) -> int! {
 	return files
 }
 
+// Gives up the archive that is being written, and frees the copies of its data.
+fn _discard(z: ptr) {
+	zip_discard(z)
+	_drop()
+}
+
 // Makes the archive path (replacing it) from files, compressed with deflate.
 fn write(path: str, files: [File]) -> ! {
 	let z = _open(path, 1+8)?
 	for f in files {
 		if !_safe(f.name) {
-			zip_discard(z)
+			_discard(z)
 			fail("zip: unsafe name "+f.name)
 		}
 		let data = f.data
 		let n = len(data)
-		let src = zip_source_buffer(z, _copy(data, long(n)), u64(n), 1)
+		let src = zip_source_buffer(z, _copy(data, long(n)), u64(n), 0)
 		if _is_null(src) {
 			let m = zip_strerror(z)
-			zip_discard(z)
+			_discard(z)
 			fail("zip: "+m)
 		}
 		if zip_file_add(z, f.name, src, 10240)<0 {
 			zip_source_free(src)
 			let m = zip_strerror(z)
-			zip_discard(z)
+			_discard(z)
 			fail("zip: "+f.name+": "+m)
 		}
 	}
 	if zip_close(z)!=0 {
 		let m = zip_strerror(z)
-		zip_discard(z)
+		_discard(z)
 		fail("zip: "+path+": "+m)
 	}
+	_drop()
 }

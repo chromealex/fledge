@@ -62,11 +62,11 @@ for i, n in enumerate(names):
         print("FAIL", m + "." + n, "is", "private but documented" if public else "open")
         sys.exit(1)' "$m" "$here/../spec/modules/$m.md" || bad=1
 done
-private "a call" '`zip.mkdir` is only for the code of the standard module `zip`' <<'FLEDGE'
+private "a call" '`zip._mkdir` is only for the code of the standard module `zip`' <<'FLEDGE'
 use zip
 
 fn main() {
-	print(zip.mkdir("d", 493))
+	print(zip._mkdir("d"))
 }
 FLEDGE
 private "a function that gives a pointer" '`sqlite._stmt`' <<'FLEDGE'

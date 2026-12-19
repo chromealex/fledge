@@ -27,7 +27,7 @@ def talk(data, port=PORT, wait=0.5, chunks=None, pause=0.05):
             out += d
     except socket.timeout:
         pass
-    except ConnectionResetError:
+    except (ConnectionResetError, ConnectionAbortedError):  # Windows has both for a reset
         closed = True
     s.close()
     return out, closed

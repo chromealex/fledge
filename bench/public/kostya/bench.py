@@ -23,6 +23,8 @@ TASKS = {
     "bf-mandel": {"full": [os.path.join(BF, "mandel.b")], "small": [os.path.join(BF, "mandel.b")], "interp": [os.path.join(BF, "mandel.b")]},
     "primes": {"full": [], "small": [], "interp": []},
 }
+# 31 minutes for one run: measured only when it has no number yet; README.md says which one the table has
+KEEP = {("bf-mandel", "Python")}
 LABEL_FULL = LABEL_INTERP = lambda t: {"bf-bench": "brainfuck bench.b", "bf-mandel": "brainfuck mandel.b", "primes": "primes 5M, prefix 32338"}[t]
 REFERENCE = ["C", "C++"]
 FDG = {"bf-bench": "bf", "bf-mandel": "bf", "primes": "primes"}

@@ -441,6 +441,25 @@ impl<'a> Walk<'a, '_> {
         }
     }
 
+    /// The value v, made in parallel code, stays after it: in a slot, or as the result of a line. A function value in it
+    /// may not bring a ptr of that thread along.
+    fn no_ptr_out(&mut self, v: &Objs, sp: Span) {
+        if self.errs.is_none() {
+            return;
+        }
+        for f in self.reach(v) {
+            if !matches!(self.tys.all[f.1], Ty::Fn(..)) {
+                continue;
+            }
+            for u in self.codes_of(f) {
+                if let Some((name, what)) = self.captured_ptr(u, &mut vec![]) {
+                    let who = quoted(&self.units[u].name);
+                    self.add(Diag::new("FDG0012", sp, format!("{who} captured `{name}`, which holds {what} and cannot go to another thread, but it comes from parallel code here and is used after it{WAY}")));
+                }
+            }
+        }
+    }
+
     /// The call at `sp` of unit u with these arguments (captured values first).
     fn call(&mut self, u: usize, args: &[Objs], site: usize, sp: Span) -> Objs {
         if self.follow.depth > 0 {
@@ -832,6 +851,9 @@ impl<'a> Walk<'a, '_> {
                         self.bodies.push(Body { at: addr(l), from: l.start, to: l.end });
                         let v = self.expr(&l.e);
                         self.bodies.pop();
+                        if l.name.is_some() {
+                            self.no_ptr_out(&v, l.sp);
+                        }
                         self.bind(l.id, v);
                     }
                 }
@@ -889,6 +911,9 @@ impl<'a> Walk<'a, '_> {
         self.store(&to, &v);
         self.named_at(&v, sp, "stored in other data");
         let outer = matches!(at.k, EK::Var(_, v) if self.bodies.iter().any(|b| v < b.from || v >= b.to));
+        if !self.bodies.is_empty() && to.iter().any(|x| self.from_outside(*x)) {
+            self.no_ptr_out(&v, sp);
+        }
         self.write(&to, sp, None, item && outer);
     }
     fn matching(&mut self, m: &'a Match) -> Objs {

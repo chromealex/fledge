@@ -9,6 +9,8 @@ src/runtime.c tn_shufti sets3
 src/runtime.c tn_has_avx2 exempt: asks the processor what it has; computes nothing
 src/runtime.c tn_pause exempt: a hint to the core that this thread waits; no result
 src/runtime.c tn_ar_at exempt: no instruction; keeps the address of the arena in one register
+src/runtime.c tn_setjmp exempt: saves the registers for a jump back; computes nothing (tests/export/errors.c)
+src/runtime.c tn_longjmp exempt: the jump back; computes nothing (tests/export/errors.c)
 src/vm.c fvm_exec exempt: empty assembly that keeps the compiler from merging jumps
 src/vm_loop.h FVM_NAME exempt: the same, where the interpreter loop is a file of its own
 std/encoding.c en_base64_v base64
@@ -24,6 +26,7 @@ std/encoding.c en_digits_sse2 from_hex
 std/crypto.c cr_sha256_arm sha256
 std/crypto.c cr_sha256_x86 sha256
 std/lib/jpeg.c fdg_j_dct dct
+std/lib/jpeg.c FDG_MIX jpeg_block
 std/lib/jpeg.c fdg_j_t4 jpeg_block
 std/lib/jpeg.c fdg_j_block jpeg_block
 std/lib/png.c fdg_png_crc crc32
