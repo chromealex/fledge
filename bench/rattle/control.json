@@ -1,0 +1,140 @@
+[
+ {
+  "id": "str_plus_int",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 81
+ },
+ {
+  "id": "narrow_sum",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 374
+ },
+ {
+  "id": "swapped_args",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 190
+ },
+ {
+  "id": "missing_arg",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 165
+ },
+ {
+  "id": "no_return",
+  "rustc": "compile error",
+  "line_ok": false,
+  "tokens": 141
+ },
+ {
+  "id": "missing_field",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 98
+ },
+ {
+  "id": "field_typo",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 103
+ },
+ {
+  "id": "fn_typo",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 166
+ },
+ {
+  "id": "undefined_var",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 77
+ },
+ {
+  "id": "method_call",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 127
+ },
+ {
+  "id": "semicolons",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 71
+ },
+ {
+  "id": "mutability",
+  "rustc": "compile error",
+  "line_ok": false,
+  "tokens": 364
+ },
+ {
+  "id": "null",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 97
+ },
+ {
+  "id": "increment",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 79
+ },
+ {
+  "id": "python_bool_ops",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 269
+ },
+ {
+  "id": "js_strict_eq",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 92
+ },
+ {
+  "id": "append",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 189
+ },
+ {
+  "id": "untyped_empty",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 127
+ },
+ {
+  "id": "unhandled_error",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 373
+ },
+ {
+  "id": "propagate",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 223
+ },
+ {
+  "id": "past_end",
+  "rustc": "run-time error",
+  "line_ok": null,
+  "tokens": null
+ },
+ {
+  "id": "wrong_comparison",
+  "rustc": "wrong output",
+  "line_ok": null,
+  "tokens": null
+ },
+ {
+  "id": "assign_param",
+  "rustc": "compile error",
+  "line_ok": true,
+  "tokens": 111
+ }
+]
