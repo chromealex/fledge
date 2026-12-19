@@ -1973,6 +1973,17 @@ impl<'a> G<'_, 'a> {
                 self.stop(o, 3, ln);
             }
         }
+        if op == Op::Mul && overflows(op, t, ra, rb) {
+            // in steps without side effects, which Cranelift moves out of a loop that does not change a and b;
+            // smul_overflow would stay in it. The stop stays here, so an error comes when it always came.
+            let (x, y) = (self.b.ins().sextend(types::I64, a), self.b.ins().sextend(types::I64, b));
+            let p = self.b.ins().imul(x, y);
+            let v = self.b.ins().ireduce(types::I32, p);
+            let w = self.b.ins().sextend(types::I64, v);
+            let bad = self.b.ins().icmp(IntCC::NotEqual, w, p);
+            self.stop(bad, OVERFLOW, ln);
+            return v;
+        }
         if overflows(op, t, ra, rb) {
             let i = self.b.ins();
             let (v, bad) = match op {

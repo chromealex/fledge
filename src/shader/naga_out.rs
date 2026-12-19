@@ -3,7 +3,12 @@
 
 fn module(wgsl: &str) -> Result<(naga::Module, naga::valid::ModuleInfo), String> {
     let m = naga::front::wgsl::parse_str(wgsl).map_err(|e| format!("internal error: the WGSL written is wrong:\n{}\n{wgsl}", e.emit_to_string(wgsl)))?;
-    let mut v = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::SUBGROUP | naga::valid::Capabilities::SHADER_INT64);
+    let mut v = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::SUBGROUP
+            | naga::valid::Capabilities::SHADER_INT64
+            | naga::valid::Capabilities::SHADER_FLOAT16
+            | naga::valid::Capabilities::RAY_QUERY
+            | naga::valid::Capabilities::MESH_SHADER,
+    );
     v.subgroup_stages(naga::valid::ShaderStages::COMPUTE | naga::valid::ShaderStages::FRAGMENT);
     v.subgroup_operations(naga::valid::SubgroupOperationSet::all());
     let info = v
@@ -19,7 +24,7 @@ pub fn wide(wgsl: &str) -> bool {
 
 pub fn validate(wgsl: &str) -> Result<(), String> {
     if wide(wgsl) {
-        return Err("64-bit integers (long, u64) are not in WGSL; use --target msl, spirv or hlsl".into());
+        return Err("FDG0023: WGSL (WebGPU) has no 64-bit integers (long, u64); use --target msl, spirv or hlsl".into());
     }
     module(wgsl).map(|_| ())
 }
@@ -27,7 +32,8 @@ pub fn validate(wgsl: &str) -> Result<(), String> {
 pub fn spirv(wgsl: &str) -> Result<Vec<u8>, String> {
     let (m, info) = module(wgsl)?;
     let mut opt = naga::back::spv::Options::default();
-    opt.lang_version = (1, 3);
+    // mesh shaders (SPV_EXT_mesh_shader) need SPIR-V 1.4
+    opt.lang_version = if wgsl.contains("enable wgpu_mesh_shader;") { (1, 4) } else { (1, 3) };
     // as in Fledge's MSL: an index or a pixel outside is undefined on the GPU (spec/shaders.md), not clamped
     let u = naga::proc::BoundsCheckPolicy::Unchecked;
     opt.bounds_check_policies = naga::proc::BoundsCheckPolicies { index: u, buffer: u, image_load: u, binding_array: u };
@@ -41,7 +47,15 @@ pub fn spirv(wgsl: &str) -> Result<Vec<u8>, String> {
 pub fn hlsl(wgsl: &str) -> Result<String, String> {
     let (m, info) = module(wgsl)?;
     let mut opt = naga::back::hlsl::Options::default();
-    opt.shader_model = naga::back::hlsl::ShaderModel::V6_0;
+    // f16 needs shader model 6.2 (and dxc -enable-16bit-types), ray queries 6.5 (DXR 1.1), mesh shaders 6.5
+    use naga::back::hlsl::ShaderModel;
+    opt.shader_model = if wgsl.contains("enable wgpu_ray_query;") || wgsl.contains("enable wgpu_mesh_shader;") {
+        ShaderModel::V6_5
+    } else if super::emit::uses_f16(wgsl) {
+        ShaderModel::V6_2
+    } else {
+        ShaderModel::V6_0
+    };
     // as for SPIR-V: no bounds checks, loop counters or zeroed workgroup memory
     opt.restrict_indexing = false;
     opt.force_loop_bounding = false;
@@ -65,6 +79,7 @@ pub fn glsl(wgsl: &str, entries: &[(String, super::emit::Stage)], version: u16) 
             Stage::Vertex => naga::ShaderStage::Vertex,
             Stage::Fragment => naga::ShaderStage::Fragment,
             Stage::Compute => naga::ShaderStage::Compute,
+            Stage::Mesh => return Err(format!("FDG0023: GLSL ES has no mesh shaders (@mesh `{name}`); use --target msl, spirv or hlsl")),
         };
         let tries: Vec<u16> = match (version, stage) {
             (0, Stage::Compute) => vec![310],
@@ -97,12 +112,14 @@ pub fn glsl(wgsl: &str, entries: &[(String, super::emit::Stage)], version: u16) 
             }
         }
         let Some((s, r, v)) = done else {
-            return Err(format!("entry point `{name}` cannot be GLSL ES: {last}"));
+            let code = if last.contains("64-bit") { "FDG0023: " } else { "" };
+            return Err(format!("{code}entry point `{name}` cannot be GLSL ES: {last}"));
         };
         let stage = match stage {
             Stage::Vertex => "vertex",
             Stage::Fragment => "fragment",
             Stage::Compute => "compute",
+            Stage::Mesh => "mesh",
         };
         // #version comes first in GLSL ES; the comments that name the entry and its bindings follow it
         let (version, rest) = s.split_once('\n').unwrap_or((&s, ""));

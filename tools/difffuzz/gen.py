@@ -948,7 +948,7 @@ class Gen:
         if c == 37 and self.modules:
             return self.module_stmt()
         if c == 38:
-            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt])()
+            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt])()
         return self.decl()
 
     def decl(self, t=None):
@@ -978,6 +978,9 @@ class Gen:
             return self.decl()
         v = self.pick(vs)
         t = v["t"]
+        if t in (INT, LONG, U64) and self.chance(0.15):
+            self.emit(f"{v['n']}{self.pick(['++', '--'])}")
+            return
         if t in (INT, LONG, U64) and self.chance(0.5):
             op = self.pick(["+=", "-=", "*=", "&=", "|=", "^=", "/=", "%=", "<<=", ">>="])
             rhs = self.flush(lambda: self.expr(t, 1))
@@ -1071,7 +1074,9 @@ class Gen:
             return self.print_stmt()
         v = self.pick(vs)
         f, ft = self.pick(self.structs[v["t"][1]])
-        if ft in (INT, LONG, F64) and self.chance(0.4):
+        if ft in (INT, LONG) and self.chance(0.1):
+            self.emit(f"{v['n']}.{f}{self.pick(['++', '--'])}")
+        elif ft in (INT, LONG, F64) and self.chance(0.4):
             self.emit(f"{v['n']}.{f} += {self.flush(lambda: self.expr(ft, 2))}")
         elif isinstance(ft, tuple) and ft[0] == "arr" and ft[1] not in self.frozen and self.chance(0.6):
             self.emit(f"push({v['n']}.{f}, {self.flush(lambda: self.expr(ft[1], 2))})")
@@ -1110,7 +1115,7 @@ class Gen:
         if self.chance(0.4):
             ps.append(self.pick([INT, STR]))
         rt = self.pick([INT, STR, F64, BOOL])
-        n = self.name("f")
+        n = self.name("fv")
         e = self.flush(lambda: self.lambda_e(fnt(ps, rt), 0))
         self.emit(f"let {n}: {tn(fnt(ps, rt))} = {e}")
         self.declare(n, fnt(ps, rt), False)
@@ -1346,6 +1351,120 @@ class Gen:
         self.emit("\t}")
         self.emit("}")
         self.emit(f"print(checked_all({self.flush(lambda: self.expr(arr(INT), 1))}) ?? -1)")
+
+    def short_stmt(self):
+        """A struct made with the names of its fields only: S { f0, f1: 2 }. A block keeps the names apart."""
+        if self.lam:
+            return self.print_stmt()
+        s = self.pick(list(self.structs))
+        short = [f for f, _ in self.structs[s] if self.chance(0.6)]
+        self.emit(f"if {self.flush(lambda: self.expr(BOOL, 2))} {{")
+        self.ind += 1
+        self.fresh_block()
+        es = [(f, self.flush(lambda: self.expr(t, 1))) for f, t in self.structs[s] if f in short]
+        fs = []
+        for f, t in self.structs[s]:
+            fs.append(f if f in short else f"{f}: {self.flush(lambda: self.expr(t, 2))}")
+        for (f, e), t in zip(es, [t for f, t in self.structs[s] if f in short]):
+            self.emit(f"let {f}: {tn(t)} = {e}")
+        n = self.name("sh")
+        self.emit(f"let {n} = {s} {{ {', '.join(fs)} }}")
+        for f, t in self.structs[s]:
+            if t in PRINTABLE:
+                self.emit(f"print({n}.{f})")
+        self.scopes.pop()
+        self.ind -= 1
+        self.emit("}")
+
+    def round_stmt(self):
+        """A loop that makes garbage and keeps only a struct or an enum value in older data: each round may free its
+        memory, so what is kept must not be in it. New memory is then used, and the kept values are printed."""
+        if self.lam:
+            return self.print_stmt()
+        small = [("struct", s) for s, fs in self.structs.items() if all(isinstance(t, str) and t != STR or t == ("struct", "S0") for _, t in fs)]
+        t = self.pick(small + [("enum", self.pick(list(self.enums)))]) if small else ("enum", self.pick(list(self.enums)))
+        o, n, i, g = self.name("old"), self.name("n"), self.name("i"), self.name("g")
+        size = self.r.randint(1, 6)
+        first = self.flush(lambda: self.expr(t, 1))
+        where = self.pick(["item", "item", "map", "var", "opt", "field", "deep", "global"])
+        if where == "global" and t[0] != "struct":
+            where = "var"  # the first value of a global must not use names of a function
+        ty = {"item": f"[{tn(t)}]", "map": f"{{int: {tn(t)}}}", "var": tn(t), "opt": f"{tn(t)}?"}.get(where)
+        init = {"item": f"array({size}, {first})", "map": "{}", "var": first, "opt": "none"}.get(where, first)
+        path = o  # what is stored into
+        if where in ("field", "deep"):
+            # a struct that a statement changes, so not a value struct; `deep`: a struct in it is replaced
+            h = f"H{o}"
+            self.extra += [f"struct {h} {{", f"\tkept: {tn(t)}", "\tnote: str", "}"]
+            self.emit(f"let {o} = {h} {{ kept: {init}, note: \"n\" }}")
+            path = f"{o}.kept"
+            if where == "deep":
+                self.extra += [f"struct D{o} {{", f"\tbox: {h}", "}"]
+                self.emit(f"let {o}d = D{o} {{ box: {o} }}")
+                path = f"{o}d.box.kept"
+        elif where == "global":
+            path = f"g_{o}"
+            self.extra.append(f"var {path}: {tn(t)} = {self.const_struct(t[1])}")
+            self.emit(f"{path} = {init}")
+        else:
+            self.emit(f"var {o}: {ty} = {init}")
+        self.emit(f"var {n} = 0")
+        self.lam += 1  # no hoisting: the value is made in the loop
+        self.scopes.append([{"n": i, "t": INT, "mut": False}])
+        v = self.lit(t) if self.chance(0.2) else self.struct_new(t[1]) if t[0] == "struct" else self.expr(t, 1)
+        self.scopes.pop()
+        self.lam -= 1
+        self.emit(f"for {i} in 0..{self.r.randint(1, 12)} {{")
+        self.emit(f"\tlet {g} = \"{'x' * self.r.choice([1, 20, 300])} \"+str({i})")
+        self.emit(f"\t{n} += len({g})")
+        at = {"item": f"[{i}%{size}]", "map": f"[{i}%3]"}.get(where, "")
+        if where == "deep" and self.chance(0.5):
+            self.emit(f"\t{o}d.box = H{o} {{ kept: {v}, note: \"m\" }}")
+        else:
+            self.emit(f"\t{path}{at} = {v}")
+        self.emit("}")
+        c = self.name("c")
+        self.emit(f"let {c} = map(range(0, {self.r.randint(1, 40)}), x => \"c\"+str(x*{n}))")
+        self.emit(f"print(len(join({c}, \"\"))+{n})")
+        show = self.name("z")
+
+        def out(x):
+            if t[0] == "struct":
+                for f, ft in self.structs[t[1]]:
+                    if ft in PRINTABLE:
+                        yield f"print({x}.{f})"
+                    else:
+                        yield from (f"print({x}.{f}.{h})" for h, ht in self.structs["S0"] if ht in PRINTABLE)
+            else:
+                yield f"match {x} {{"
+                for var, ts in self.enums[t[1]]:
+                    ns = [f"w{k}" for k in range(len(ts))]
+                    shown = [w for w, wt in zip(ns, ts) if wt in PRINTABLE]
+                    pat = f"{var}({', '.join(w if w in shown else '_' for w in ns)})" if ts else var
+                    body = "+\" \"+".join([f"str({w})" if wt != STR else w for w, wt in zip(ns, ts) if w in shown] or [q(var)])
+                    yield f"\t{pat} => print({body})"
+                yield "}"
+        if where in ("item", "map"):
+            over = o if where == "item" else f"keys({o})"
+            self.emit(f"for {show} in {over} {{")
+            for l in out(show if where == "item" else f"{o}[{show}]"):
+                self.emit("\t" + l)
+            self.emit("}")
+        elif where == "opt":
+            self.emit(f"if let {show} = {o} {{")
+            for l in out(show):
+                self.emit("\t" + l)
+            self.emit("}")
+        else:
+            for l in out(path):
+                self.emit(l)
+
+    def const_struct(self, s):
+        zero = {INT: "0", LONG: "long(0)", U64: "u64(0)", F64: "0.0", F32: "f32(0.0)", BOOL: "false", STR: '""'}
+        return f"{s} {{ {', '.join(f'{f}: {zero[t] if isinstance(t, str) else self.const_struct(t[1])}' for f, t in self.structs[s])} }}"
+
+    def struct_new(self, s):
+        return f"{s} {{ {', '.join(f'{f}: {self.expr(t, 2)}' for f, t in self.structs[s])} }}"
 
     def keep_loop(self, depth):
         """A loop that makes temporaries and stores some of them into older data (keep loops of spec/memory.md)."""
@@ -1679,6 +1798,7 @@ class Gen:
     # ---- program
     def make(self):
         self.scopes = [[]]
+        self.extra = []  # structs and globals that statements asked for
         nst = self.r.randint(1, 3)
         for k in range(nst):
             s = f"S{k}"
@@ -1750,15 +1870,25 @@ class Gen:
         types = []
         for s, fs in self.structs.items():
             types.append(f"struct {s} {{")
-            types += [f"\t{f}: {tn(t)}" for f, t in fs]
+            types += ["\t" + g for g in self.grouped(fs)]
             types.append("}")
         for e, vs in self.enums.items():
             types.append(f"enum {e} {{ " + ", ".join(v + (f"({', '.join(tn(t) for t in ts)})" if ts else "") for v, ts in vs) + " }")
         for e, vs in self.kinds.items():
             types.append(f"enum {e} {{ " + ", ".join(vs) + " }")
-        types += GENERICS
+        types += self.extra + GENERICS
         types += [f"const {n} = {v}" for n, _, v in self.consts]
         return "\n".join(head + types + body + rec + main) + "\n" + extra
+
+    def grouped(self, fs):
+        """Names with their types; neighbours of one type often share it: `a, b: int`."""
+        out = []
+        for n, t in fs:
+            if out and out[-1][1] == t and self.chance(0.5):
+                out[-1][0] += ", " + n
+            else:
+                out.append([n, t])
+        return [f"{n}: {tn(t)}" for n, t in out]
 
     def function(self, f):
         self.cur = f["idx"]
@@ -1798,7 +1928,7 @@ class Gen:
                 self.declare(n + "[0]", INT, False)
             want = rt[1] if isinstance(rt, tuple) and rt[0] in ("res",) else rt
             self.emit(f"return {self.flush(lambda: self.expr(want, 0))}")
-        head = ", ".join(f"{n}: {tn(t)}" for n, t in f["params"])
+        head = ", ".join(self.grouped(f["params"]))
         ret = f" -> {tn(rt)}" if rt is not None else ""
         return [f"fn {f['name']}({head}){ret} {{"] + self.lines + ["}"]
 

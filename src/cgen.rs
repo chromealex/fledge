@@ -553,6 +553,13 @@ impl<'a> C<'a> {
                         let _ = write!(o, "{t} v{k}_{j}; ");
                     }
                     let _ = writeln!(o, "}} E{i};");
+                    // the runtime and own::shape copy by the compiler's layout: size and places must be those of C
+                    let _ = writeln!(o, "_Static_assert(sizeof(E{i}) == {}, \"layout\");", e.vat.size);
+                    for (k, v) in e.variants.iter().enumerate() {
+                        for (j, at) in v.vat.off.iter().enumerate() {
+                            let _ = writeln!(o, "_Static_assert(__builtin_offsetof(E{i}, v{k}_{j}) == {at}, \"layout\");");
+                        }
+                    }
                     let _ = writeln!(o, "static inline E{i} *B_E{i}(E{i} v) {{ E{i} *p = tn_alloc(sizeof(E{i})); *p = v; return p; }}");
                     let _ = writeln!(o, "static inline E{i} *BI_E{i}(E{i} v, tn_side *s) {{ E{i} *p = tn_alloc_in(s, sizeof(E{i})); *p = v; return p; }}");
                     h.add(vec![format!("E{i}"), format!("B_E{i}"), format!("BI_E{i}")], o);
@@ -569,8 +576,12 @@ impl<'a> C<'a> {
             o.push_str(if s.tys.is_empty() { "int64_t pad; };\n" } else { "};\n" });
             // own::shape frees structs by these sizes
             let _ = writeln!(o, "_Static_assert((sizeof(struct S_{}) + 7) / 8 == {}, \"layout\");", s.name, (s.vat.size.max(8) + 7) / 8);
+            for i in &s.vat.order {
+                let _ = writeln!(o, "_Static_assert(__builtin_offsetof(struct S_{}, {}) == {}, \"layout\");", s.name, self.fld(si, *i), s.vat.off[*i]);
+            }
             let mut names = vec![format!("S_{}", s.name)];
             if s.value {
+                let _ = writeln!(o, "_Static_assert(sizeof(struct S_{}) == {}, \"layout\");", s.name, s.vat.size);
                 let _ = writeln!(o, "static inline S_{0} *B_S_{0}(S_{0} v) {{ S_{0} *p = tn_alloc(sizeof(S_{0})); *p = v; return p; }}", s.name);
                 let _ = writeln!(o, "static inline S_{0} *BI_S_{0}(S_{0} v, tn_side *s) {{ S_{0} *p = tn_alloc_in(s, sizeof(S_{0})); *p = v; return p; }}", s.name);
                 names.extend([format!("B_S_{}", s.name), format!("BI_S_{}", s.name)]);
@@ -593,6 +604,9 @@ impl<'a> C<'a> {
                 }
                 let _ = writeln!(o, "}} V{i}_{k};");
                 let _ = writeln!(o, "_Static_assert((sizeof(V{i}_{k}) + 7) / 8 == {}, \"layout\");", (v.vat.size + 7) / 8);
+                for j in &v.vat.order {
+                    let _ = writeln!(o, "_Static_assert(__builtin_offsetof(V{i}_{k}, f{j}) == {}, \"layout\");", v.vat.off[*j]);
+                }
                 h.add(vec![format!("V{i}_{k}")], o);
             }
         }
@@ -1585,6 +1599,8 @@ impl<'a> C<'a> {
         }
     }
     fn cmp(&mut self, op: Op, t: &Ty, l: &str, r: &str) -> String {
+        // the value of a float literal in C
+        let lit = |x: &str| x.trim_matches(['(', ')']).trim_end_matches('f').parse::<f64>().ok();
         let v = match (op, t) {
             (Op::Eq, Ty::Str) => format!("(uint8_t)tn_streq({l}, {r})"),
             (Op::Ne, Ty::Str) => format!("(uint8_t)!tn_streq({l}, {r})"),
@@ -1593,6 +1609,11 @@ impl<'a> C<'a> {
                     Op::Lt => "<", Op::Le => "<=", Op::Gt => ">", _ => ">=",
                 };
                 format!("(uint8_t)(tn_strcmp({l}, {r}) {o} 0)")
+            }
+            // a side that may be a constant zero needs tn_lt, see there
+            (Op::Lt | Op::Gt, Ty::Float | Ty::F32) if ![l, r].iter().any(|x| lit(x).is_some_and(|v| v != 0.0)) => {
+                let (x, y) = if op == Op::Lt { (l, r) } else { (r, l) };
+                format!("(uint8_t)tn_lt_{}({x}, {y})", if *t == Ty::F32 { "f32" } else { "f64" })
             }
             _ => {
                 let o = match op {
@@ -2264,8 +2285,14 @@ impl<'a> C<'a> {
             },
             // like the Cranelift backend: the first value unless the second is really smaller or larger
             B::Min | B::Max => {
-                let (x, y) = (self.atom(ty, &a[0]), self.atom(ty, &a[1]));
-                format!("{y} {} {x} ? {y} : {x}", if b == B::Min { "<" } else { ">" })
+                let n = if b == B::Min { "min" } else { "max" };
+                match ty {
+                    Ty::Float | Ty::F32 => format!("tn_{n}_{}({}, {})", if *ty == Ty::F32 { "f32" } else { "f64" }, a[0], a[1]),
+                    _ => {
+                        let (x, y) = (self.atom(ty, &a[0]), self.atom(ty, &a[1]));
+                        format!("{y} {} {x} ? {y} : {x}", if b == B::Min { "<" } else { ">" })
+                    }
+                }
             }
             B::Sort => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };

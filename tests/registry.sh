@@ -83,6 +83,10 @@ for b in '' 'x' '{' '[]' '{"name":1}' '{"name":"../x","entry":{"version":"1.0.0"
     '{"name":"zz","entry":{"version":"1.0.0","hash":"h"},"files":{"../zz.fdg":"eA=="}}' \
     '{"name":"zz","entry":{"version":"1.0.0","hash":"h"},"files":{"/etc/zz.fdg":"eA=="}}' \
     '{"name":"zz","entry":{"version":"1.0.0","hash":"h"},"files":[]}' \
+    '{"name":"com1","entry":{"version":"1.0.0"}}' \
+    '{"name":"zz","entry":{"version":"1.0.0","hash":"h"},"files":{"zz.fdg":"eA==","a/NUL.txt":"eA=="}}' \
+    '{"name":"zz","entry":{"version":"1.0.0","hash":"h"},"files":{"zz.fdg":"eA==","A":"eA==","a":"eA=="}}' \
+    '{"name":"zz","entry":{"version":"1.0.0","hash":"h"},"files":{"zz.fdg":"eA==","deps/x.fdg":"eA=="}}' \
     "{\"name\":\"$(printf 'a%.0s' $(seq 100))\",\"entry\":{\"version\":\"1.0.0\"}}"; do
     c=$(post "$b")
     case $c in 4??) ;; *) fail "publish with body '$b': $c";; esac

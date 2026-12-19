@@ -35,6 +35,7 @@ test "total adds prices" {
 - **Programs of several files.** `fledge outline` prints the headers of a file, so an agent can use it without reading all of it.
 - **Standard modules and C.** `use NAME` gives a module built into the compiler, `fledge spec NAME` its page. `extern fn` calls C libraries directly (`fledge spec c`); see std/README.md for adding a module. Windows COM APIs (Direct3D 12, DXGI) through bindings that `fledge bind` writes from Microsoft's metadata (spec/bind.md, examples/d3d12; experimental).
 - **Tests are part of the language.** A failed `assert` reports both values.
+- **A skill for agents.** skills/fledge/SKILL.md follows the Agent Skills format: copy the folder into your agent's skills to give it the loop of check, fix and test, and the rules for Fledge code.
 
 ## Install
 
@@ -242,6 +243,8 @@ Size of the source code in tokens, without comments, Fledge as `fledge fmt` writ
 | trees | 🟢 **193** | 221 | 🔴 317 | 267 | – | – |
 | words | 🟢 **233** | 303 | 🔴 889 | 410 | – | – |
 | **total** | 🟢 **2174** | 2549 | 🔴 3875 | 3072 | – | – |
+
+[Rattle](https://github.com/anthropics/rattle) takes ordinary Rust files, so its tokens and lines for these programs would equal Rust's; not compiled with Rattle yet (`bench/rattle`).
 
 Ten small programs do not describe a language; treat these numbers as a first look.
 
