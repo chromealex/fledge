@@ -103,6 +103,8 @@ def outcome(rc, out, err):
             fault = re.sub(r"0x[0-9a-f]+", "N", l.strip()[l.index("FAULT"):])
         elif "panicked at" in l or "AddressSanitizer" in l or "WARNING: ThreadSanitizer" in l or "SUMMARY: ThreadSanitizer" in l or "runtime error:" in l or "UndefinedBehaviorSanitizer" in l:
             crash = l.strip()[:300]
+        elif l.startswith("fledge: ") and isinstance(rc, int) and rc in (-6, 134):  # a check in the runtime that aborts
+            crash = l.strip()[:300]
     if fault and code != "FDG1029":  # a write into a frozen value is meant to fault
         crash = crash or fault
     if b"SELFCHECK failed" in out:  # the generator knew what is right: also when all modes are wrong alike

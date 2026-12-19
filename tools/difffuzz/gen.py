@@ -948,7 +948,7 @@ class Gen:
         if c == 37 and self.modules:
             return self.module_stmt()
         if c == 38:
-            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt])()
+            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt, self.grow_stmt, self.grow_stmt, self.parts_stmt, self.mixed_stmt, self.replace_stmt, self.replace_stmt])()
         return self.decl()
 
     def decl(self, t=None):
@@ -2007,7 +2007,7 @@ class Gen:
         skip = ri(0, rounds - 1) if self.chance(0.2) else -1
         done = [r for r in range(rounds) if r <= stop]
         last = done[-1]
-        way = pick(["for", "index", "closure", "name", "param", "map", "filter", "any", "count", "sort_by", "field", "graph", "lock", "slots", "slots", "slots"])
+        way = pick(["for", "index", "closure", "name", "param", "map", "filter", "any", "count", "sort_by", "field", "graph", "lock", "slots", "slots", "slots", "lines"])
         before, body, good = [], [], []
         if way == "slots":
             typ, empty, new, same = pick([
@@ -2020,7 +2020,15 @@ class Gen:
             before = [f"let out: {typ} = array({size}, {empty})"]
             body = [f"parallel for i in 0..{size} {{ out[i] = {new} }}"] if self.chance(0.6) else \
                    [f"parallel for i in 0..{size} {{", "\tlet part = keep_waste(i)", f"\tif part > 0 {{ out[i] = {new} }}", "}"]
+            if self.chance(0.25):  # the slot is written in an arm of a `match` that gives a value
+                body = [f"parallel for i in 0..{size} {{", "\tlet part = match (i+keep_waste(i))%2 {", "\t\t0 => {", f"\t\t\tout[i] = {new}", "\t\t\tcontinue", "\t\t}", "\t\t_ => 1", "\t}", "\tseen[i] = part", "}"]
+                before += [f"let seen = array({size}, 0)", f"for i in 0..{size} {{ out[i] = {new.replace('+r', f'+{last}')} }}"]  # the slots of the other arm
             good = [f"for i in 0..{size} {{ if {same.replace('LAST', str(last))} {{ ok++ }} }}"]
+        elif way == "lines":
+            size = 1
+            before = ["let log: [str] = []", 'var end = ""']
+            body = ["parallel {", "\tlet a = keep_text(r)", "\tlet b = keep_text(r+1)", "}", "push(log, a)", "end = b"]
+            good = [f"if log[len(log)-1] == keep_text({last}) && log[0] == keep_text(0) && end == keep_text({last + 1}) {{ ok++ }}"]
         else:
             # (store, what has to be there): R is the round
             often = way == "sort_by"  # called an unknown number of times for each
@@ -2093,6 +2101,226 @@ class Gen:
         self.emit(f"if {h}t != {size * calls} {{")
         self.emit("\tprint(\"SELFCHECK failed\")")
         self.emit("}")
+
+    def grow_base(self):
+        if "struct GrowBox {" not in self.extra:
+            self.extra += ["struct GrowBox {", "\titems: [str]", "\tby: {str: str}", "\ts: str", "}",
+                           "fn grow_text(i: int) -> str {", "\treturn \"text number \"+str(i)+\" that is long enough\"", "}",
+                           "fn grow_long(i: int) -> str {", "\tvar s = grow_text(i)", "\twhile len(s) < 70000 { s += s }", "\treturn s", "}",
+                           "fn grow_slow(i: int, n: int) -> str {", "\tvar k = 0", "\tfor j in 0..n { k = (k*7+j)%1000003 }", "\tif k < 0 { return \"\" }", "\treturn grow_text(i)", "}",
+                           "fn grow_box(r: int) -> GrowBox {", "\treturn GrowBox { items: [grow_text(r)], by: { \"z\": grow_text(r) }, s: grow_text(r) }", "}",
+                           "fn grow_boxes(r: int) -> [GrowBox] {", "\treturn [grow_box(r), grow_box(r+1)]", "}",
+                           "fn grow_feed(c: chan[GrowBox], n: int) {", "\tfor r in 0..n { send(c, grow_box(r)) }", "\tclose(c)", "}"]
+
+    def host(self, h, calls, want):
+        """Prints the sum of fn h(i: int) -> int, called in some place of the language whose memory ends as a whole:
+        a task, a part of `parallel`, a job, an http handler, a timer, or just here. want: what each call gives."""
+        where = self.pick(["call", "spawn", "spawn", "for", "lines", "graph", "handler", "timer"])
+        self.emit(f"var {h}t = 0")
+        if where == "call":
+            self.emit(f"for i in 0..{calls} {{ {h}t += {h}(i) }}")
+        elif where == "spawn":
+            self.emit(f"let {h}ts = map(range(0, {calls}), i => spawn {h}(i))")
+            self.emit(f"for t in {h}ts {{ {h}t += wait(t) }}")
+        elif where == "for":
+            self.emit(f"let {h}out = array({calls}, 0)")
+            self.emit(f"parallel for i in 0..{calls} {{ {h}out[i] = {h}(i) }}")
+            self.emit(f"{h}t = int(sum({h}out))")
+        elif where == "lines":
+            calls = 2
+            self.emit("parallel {")
+            self.emit(f"\tlet {h}x = {h}(0)")
+            self.emit(f"\tlet {h}y = {h}(1)")
+            self.emit("}")
+            self.emit(f"{h}t = {h}x+{h}y")
+        elif where == "graph":
+            self.extra += [f"fn {h}job(out: [int]) {{", f"\tfor i in 0..{calls} {{ out[0] += {h}(i) }}", "}"]
+            self.emit(f"let {h}out = [0]")
+            self.emit(f"let {h}g = graph()")
+            self.emit(f"job({h}g, () => {h}job({h}out))")
+            self.emit(f"run({h}g)")
+            self.emit(f"{h}t = {h}out[0]")
+        elif where == "handler":
+            self.uses.add("http")
+            self.extra += [f"fn {h}serve() -> int! {{", f"\tlet server = http.start(0, r => http.text(200, str({h}(1))))?", "\tvar t = 0", f"\tfor i in 0..{calls} {{",
+                           "\t\tt += int(http.get(\"http://127.0.0.1:\"+str(server.port)+\"/\")?.body)", "\t}", "\thttp.stop(server)", "\treturn t", "}"]
+            self.emit(f"if let got = {h}serve() {{ {h}t = got }}")
+        else:
+            self.uses.add("jobs")
+            self.emit(f"let {h}c: chan[int] = channel({calls})")
+            self.emit(f"for i in 0..{calls} {{ jobs.after(0.001, () => send({h}c, {h}(i))) }}")
+            self.emit(f"for i in 0..{calls} {{ {h}t += receive({h}c) ?? 0 }}")
+        self.emit(f"print({h}t)")
+        self.emit(f"if {h}t != {want * calls} {{")
+        self.emit("\tprint(\"SELFCHECK failed\")")
+        self.emit("}")
+
+    def grow_stmt(self):
+        """An array or map that a round of a loop gets from somewhere else (a call, a channel, a task, a lock, a slot, a
+        part, `match`, a copy) and then grows in an inner loop, past the size from which memory has a block of its own."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        self.grow_base()
+        h, ri, pick = self.name("grow"), self.r.randint, self.pick
+        many, rounds, field = pick([3, 30, 700, 1200]), ri(1, 4), pick(["items", "items", "by", "by", "s"])
+        source = pick(["call", "element", "channel", "task", "lock", "slot", "lines", "match", "copy", "outer"])
+        pre, get, post = [], [], []
+        if source == "call":
+            get = ["let b = grow_box(r)"]
+        elif source == "element":
+            get = ["let b = grow_boxes(r-1)[1]"]
+        elif source == "channel":
+            pre = ["let c: chan[GrowBox] = channel(2)", f"let feeder = spawn grow_feed(c, {rounds})"]
+            post = ["wait(feeder)"]
+        elif source == "task":
+            get = ["let t = spawn grow_box(r)", "let b = wait(t)"]
+        elif source == "lock":
+            get = ["let m = mutex(grow_box(r))"]
+        elif source == "slot":
+            get = ["let slots = map(range(0, 8), i => GrowBox { items: [], by: {}, s: \"\" })", "parallel for i in 0..8 { slots[i] = grow_box(r) }", f"let b = slots[{ri(0, 7)}]"]
+        elif source == "lines":
+            get = ["parallel {", "\tlet x = grow_box(r)", "\tlet y = grow_box(r)", "\tlet z = grow_box(r)", "}", f"let b = [x, y, z][r%3]"]
+        elif source == "match":
+            get = [f"let b = match r%2 {{ 0 => grow_box(r), _ => {pick(['grow_box(r)', 'grow_boxes(r-1)[1]'])} }}"]
+        elif source == "copy":
+            pre, get = ["let first = grow_box(0)"], ["let b = GrowBox { items: copy(first.items), by: copy(first.by), s: grow_text(r) }"]
+        else:
+            pre = [f"let all = map(range(0, {rounds}), i => grow_box(i))"]
+            get = ["let b = all[r]"]
+        # its own name for what is in the struct
+        own = field != "s" and self.chance(0.6)
+        x = "a" if own else f"b.{field}"
+        line = {"items": pick([f"push({x}, TEXT)", f"push({x}, TEXT)", f"insert({x}, len({x}), TEXT)"]), "by": f'{x}["k"+str(i)] = TEXT', "s": f"{x} += str(i%10)"}[field]
+        fill = [f"for i in 0..{many} {{"] + (["\tlet junk = grow_text(i)"] + ["\t" + line.replace("TEXT", pick(["junk", "grow_text(i)"]))] if self.chance(0.6) else ["\t" + line.replace("TEXT", "grow_text(i)")])
+        early = source not in ("channel", "lock") and self.chance(0.2)
+        test = {"items": f"len({x}) == {many + 1} && {x}[{many}] == grow_text({many - 1}) && {x}[1] == grow_text(0) && {x}[{many // 2 + 1}] == grow_text({many // 2})",
+                "by": f'len({x}) == {many + 1} && {x}["k{many - 1}"] == grow_text({many - 1}) && {x}["k0"] == grow_text(0) && {x}["k{many // 2}"] == grow_text({many // 2})',
+                "s": f'len({x}) == len(grow_text(r))+{many} && starts_with({x}, grow_text(r)) && ends_with({x}, "{(many - 1) % 10}")'}[field]
+        if early:
+            fill.append(f"\tif r == {rounds - 1} && i == {many - 1} && {test} {{ return ok+1 }}")
+        body = ([f"let a = b.{field}"] if own else []) + fill + ["}", "let waste = map(range(0, 30), i => grow_text(i*3))", f"if len(waste) == 30 && {test} {{ ok++ }}"]
+        if source == "lock":
+            cut = len(body) - 2
+            body = ["lock m as b {"] + ["\t" + l for l in body[:cut]] + ["}", body[cut], "lock m as b {"] + (["\tlet a = b." + field] if own else []) + ["\t" + body[cut + 1], "}"]
+        run = pre + ["var ok = 0"] + ([ "var r = 0-1", "for b in c {", "\tr++"] if source == "channel" else [f"for r in 0..{rounds} {{"]) + ["\t" + l for l in get + body] + ["}"] + post + ["return ok"]
+        self.extra += [f"fn {h}(k: int) -> int {{"] + ["\t" + l for l in run] + ["}"]
+        self.host(h, ri(1, 4), rounds)
+
+    def parts_stmt(self):
+        """Values that parts of `parallel` made, perhaps on other threads, kept in older data by the loop around them."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        self.grow_base()
+        h, ri, pick = self.name("parts"), self.r.randint, self.pick
+        rounds, lines, long = pick([2, 5, 40, 200]), ri(2, 4), self.chance(0.15)
+        if long:
+            rounds = min(rounds, 5)
+        names = ["x", "y", "z", "w"][:lines]
+        nested = self.chance(0.2)
+        text = "grow_long" if long else "grow_text"
+        make = (lambda i: f"grow_long({i})") if long else (lambda i, n=pick([0, 300, 2000, 2000]): f"grow_slow({i}, {n})")
+        if nested:
+            self.extra += [f"fn {h}deep(i: int, d: int) -> str {{", f"\tif d == 0 {{ return {make('i')} }}", "\tparallel {", f"\t\tlet p = {h}deep(i, d-1)", f"\t\tlet q = {h}deep(i, d-1)", "\t}",
+                           "\tif len(p) < len(q) { return q }", "\treturn p", "}"]
+            make = lambda i, d=ri(1, 3): f"{h}deep({i}, {d})"
+        keep, test = [], []
+        for k, n in enumerate(names):
+            t = f"{text}(r+{k})"
+            way = pick(["push", "value", "key", "field", "var", "insert"])
+            o = f"old{k}"
+            kept = {"push": ([f"let {o}: [str] = []"], f"push({o}, {n})", f"{o}[r] == {t}"), "insert": ([f"let {o}: [str] = []"], f"insert({o}, 0, {n})", f"{o}[{rounds - 1}-r] == {t}"),
+                    "value": ([f"let {o}: {{str: str}} = {{}}"], f"{o}[str(r)] = {n}", f"{o}[str(r)] == {t}"), "key": ([f"let {o}: {{str: int}} = {{}}"], f"{o}[{n}] = r", f"{o}[{t}] == r"),
+                    "field": ([f"let {o} = grow_box(0)"], f"{o}.s = {n}", f"{o}.s == {text}({rounds - 1}+{k})"), "var": ([f'var {o} = ""'], f"{o} = {n}", f"{o} == {text}({rounds - 1}+{k})")}[way]
+            keep.append(kept)
+            test.append(kept[2])
+        body = (["let junk = grow_text(r)"] if self.chance(0.8) else []) + ["parallel {"] + [f"\tlet {n} = {make(f'r+{k}')}" for k, n in enumerate(names)] + ["}"] + [k[1] for k in keep]
+        run = [l for k in keep for l in k[0]] + [f"for r in 0..{rounds} {{"] + ["\t" + l for l in body] + ["}", "let waste = map(range(0, 200), i => grow_text(i*3))", "var ok = 0",
+               f"for r in 0..{rounds} {{ if {' && '.join(test)} {{ ok++ }} }}", "if len(waste) == 0 { return 0 }", "return ok"]
+        self.extra += [f"fn {h}(k: int) -> int {{"] + ["\t" + l for l in run] + ["}"]
+        self.host(h, ri(1, 3), rounds)
+
+    def mixed_stmt(self):
+        """A struct that is older than the loop, or made in this round by a part of `parallel`, a slot, a task or here;
+        chosen in the loop and grown there."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        self.grow_base()
+        h, ri, pick = self.name("mixed"), self.r.randint, self.pick
+        rounds, many, m = ri(2, 12), pick([3, 40, 300, 700]), ri(2, 4)
+        old = [r for r in range(rounds) if r % m == 0]
+        how = pick(["lines", "lines", "lines", "slot", "task", "here"])
+        get = {"lines": ["parallel {", "\tlet x = grow_box(r)", "\tlet y = grow_box(r+1)", "\tlet z = grow_box(r+2)", "}", "let young = [x, y, z][r%3]"],
+               "slot": ["let slots = map(range(0, 8), i => GrowBox { items: [], by: {}, s: \"\" })", "parallel for i in 0..8 { slots[i] = grow_box(r+i) }", "let young = slots[r%8]"],
+               "task": ["let t = spawn grow_box(r)", "let young = wait(t)"], "here": ["let young = grow_box(r)"]}[how]
+        if how == "lines" and self.chance(0.5):
+            get[-1] = "let young = x"
+        choose = pick([[f"let b = match r%{m} {{ 0 => old, _ => young }}"], ["var b = young", f"if r%{m} == 0 {{ b = old }}"], [f"let b = {h}pick(old, young, r%{m} == 0)"], [f"let b = [young, old][max(0, 1-r%{m})]"]])
+        self.extra += [f"fn {h}pick(a: GrowBox, b: GrowBox, first: bool) -> GrowBox {{", "\tif first { return a }", "\treturn b", "}"]
+        own = self.chance(0.4)
+        a = "a" if own else "b.items"
+        body = (["let junk = grow_text(r)"] if self.chance(0.7) else []) + get + choose + (["let a = b.items"] if own else []) + \
+            [f"for i in 0..{many} {{", "\tlet more = grow_text(i)", f"\tpush({a}, grow_text(i+r))", *(["\tb.by[str(i%50)] = more"] if self.chance(0.6) else []), "}", "b.s = grow_text(r)"]
+        test = [f"if len(old.items) == {1 + many * len(old)} && old.items[0] == grow_text(0) && old.s == grow_text({old[-1]}) {{ ok++ }}"]
+        test += [f"for i in 0..{many} {{ if old.items[{1 + many * k}+i] != grow_text(i+{r}) {{ ok-- }} }}" for k, r in list(enumerate(old))[:3]]
+        check = ["if len(young.items) != 1 && young.items[len(young.items)-1] != grow_text(" + f"{many - 1}+r) {{ ok -= 1000 }}"]
+        run = ["let old = grow_box(0)", "var ok = 0", f"for r in 0..{rounds} {{"] + ["\t" + l for l in body + check] + ["}", "let waste = map(range(0, 300), i => grow_text(i*3))"] + test + ["if len(waste) == 0 { return 0 }", "return ok"]
+        self.extra += [f"fn {h}(k: int) -> int {{"] + ["\t" + l for l in run] + ["}"]
+        self.host(h, ri(1, 3), 1)
+
+    def replace_stmt(self):
+        """Rounds that replace values in older data, small and large ones, and go on with the old value: read it, change
+        it, grow it, keep it outside of the loop, return it. Each value tells whether it is whole."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        h, ri, pick = self.name("rep"), self.r.randint, self.pick
+        if "struct RepSub {" not in self.extra:
+            self.extra += ["struct RepSub {", "\tn: int", "\tname: str", "\ttags: [str]", "}",
+                           "struct RepAll {", "\ta: RepSub", "\tb: RepSub", "\to: RepSub?", "\titems: [RepSub]", "\tmore: [RepSub]", "\tnames: [str]", "\tat: {str: RepSub}", "\tt: {int: str}", "}",
+                           "fn rep_text(i: int) -> str {", "\treturn \"text number \"+str(i)+\" that is long enough\"", "}",
+                           "fn rep_sub(i: int) -> RepSub {", "\treturn RepSub { n: i, name: rep_text(i), tags: [rep_text(i+1)] }", "}",
+                           "fn rep_bad(x: RepSub) -> int {", "\tif x.name == rep_text(x.n) && len(x.tags) > 0 && x.tags[0] == rep_text(x.n+1) { return 0 }", "\treturn 1", "}",
+                           "fn rep_bads(l: [RepSub]) -> int {", "\tvar n = 0", "\tfor x in l { n += rep_bad(x) }", "\treturn n", "}",
+                           "fn rep_texts(l: [str]) -> int {", "\tvar n = 0", "\tfor x in l { if !starts_with(x, \"text number\") || !ends_with(x, \"long enough\") { n++ } }", "\treturn n", "}",
+                           "fn rep_map(m: {int: str}) -> int {", "\tvar n = 0", "\tfor k in keys(m) { if m[k] != rep_text(k) { n++ } }", "\treturn n", "}",
+                           "fn rep_ats(m: {str: RepSub}) -> int {", "\tvar n = 0", "\tfor k in keys(m) { if k != rep_text(m[k].n) { n++ } else { n += rep_bad(m[k]) } }", "\treturn n", "}",
+                           "fn rep_look(w: RepAll) -> int {", "\tvar n = rep_bad(w.a)+rep_bad(w.b)+rep_bads(w.items)+rep_bads(w.more)+rep_texts(w.names)+rep_map(w.t)+rep_ats(w.at)", "\tif let x = w.o { n += rep_bad(x) }", "\treturn n", "}",
+                           "fn rep_all() -> RepAll {", "\treturn RepAll { a: rep_sub(1), b: rep_sub(2), o: none, items: [rep_sub(3), rep_sub(4), rep_sub(5)], more: [rep_sub(6)], names: [rep_text(1), rep_text(2)], at: {}, t: {} }", "}"]
+        lit = lambda n: f"RepSub {{ n: {n}, name: rep_text({n}), tags: [rep_text({n}+1)] }}"
+        many = lambda: pick([2, 3, 20, 130, 700])
+        fill = {"items": lambda v, n, k: f"for i in 0..{n} {{ push({v}, {lit(f'i+r+{k}')}) }}", "names": lambda v, n, k: f"for i in 0..{n} {{ push({v}, rep_text(i+r+{k})) }}",
+                "t": lambda v, n, k: f"for i in 0..{n} {{ {v}[i+{k}] = rep_text(i+{k}) }}", "at": lambda v, n, k: f"for i in 0..{n} {{ {v}[rep_text(i+{k})] = {lit(f'i+{k}')} }}"}
+        test = {"items": "rep_bads", "names": "rep_texts", "t": "rep_map", "at": "rep_ats", "a": "rep_bad"}
+        before, body, after, late, count = [], [], [], [], 0
+        for _ in range(ri(1, 4)):
+            count += 1
+            x, f = f"x{count}", pick(["a", "a", "items", "items", "names", "t", "at"])
+            empty = {"items": "[]", "names": "[]", "t": "{}", "at": "{}"}
+            if self.chance(0.15) and f in ("a", "items", "names"):  # an outer variable takes it now and then
+                before.append(f"var {x} = w.{f}")
+                body += [f"if r%{ri(2, 7)} == {ri(0, 1)} {{ {x} = w.{f} }}"]
+            else:
+                body.append(f"let {x} = w.{f}")
+            body += [f"w.a = {lit(f'r+{ri(0, 9)}')}"] if f == "a" else [f"w.{f} = {empty[f]}", fill[f](f"w.{f}", many(), ri(0, 9))]
+            if self.chance(0.4):  # change the old value
+                body.append({"a": pick([f"{x}.name = rep_text({x}.n)", f"{x}.tags = [rep_text({x}.n+1), rep_text(r)]", f"for i in 0..{many()} {{ push({x}.tags, rep_text(i)) }}"]),
+                             "items": pick([f"if len({x}) > 1 {{ {x}[1] = {lit('r+2')} }}", fill["items"](x, many(), 3)]), "names": pick([f"if len({x}) > 1 {{ {x}[0] = rep_text(r) }}", fill["names"](x, many(), 4)]),
+                             "t": fill["t"](x, many(), 5), "at": fill["at"](x, many(), 6)}[f])
+            (late if self.chance(0.7) else body).append(f"bad += {test[f]}({x})")
+        body += self.r.sample([f"w.b = {lit('r+3')}", f"w.o = {lit('r+4')}", "w.b = w.a", "w.o = w.b", f"if len(w.items) > 0 {{ w.items[r%len(w.items)] = {lit('r+5')} }}", "if len(w.names) > 0 { w.names[0] = rep_text(r+6) }",
+                              "if len(w.items) > 0 { push(w.more, w.items[0]) }", "let junk = map(range(0, 9), i => rep_text(i*r))", f"for j in 0..3 {{ w.b = {lit('r+j')} }}"], ri(1, 4))
+        if self.chance(0.2):
+            late.insert(0, f"if r%{ri(2, 4)} == 1 {{ continue }}")
+        if self.chance(0.2):
+            late.append(f"if r == {ri(1, 12)} {{ {pick(['break', 'return bad+rep_look(w)'])} }}")
+        rounds = pick([2, 5, 20, 40])
+        if self.chance(0.35):  # in an inner loop; the outer round may hold what the inner loop replaces
+            f, n = pick(["items", "names", "t", "at"]), many()
+            hold = self.chance(0.6)
+            inner = [f"let y = w.{f}", f"w.{f} = {empty[f]}", fill[f](f"w.{f}", n, "j"), f"bad += {test[f]}(y)"]
+            body += ([f"let held = w.{f}"] if hold else []) + [f"for j in 0..{ri(2, 6)} {{"] + ["\t" + l for l in inner] + (["\tif j == 2 { break }"] if self.chance(0.3) else []) + ["}"]
+            late += [f"bad += {test[f]}(held)"] if hold else []
+        self.extra += [f"fn {h}(k: int) -> int {{", "\tlet w = rep_all()", "\tvar bad = k-k"] + ["\t" + l for l in before] + [f"\tfor r in 0..{rounds} {{"] + ["\t\t" + l for l in body + late] + ["\t}", "\tlet waste = map(range(0, 500), i => rep_text(i))", "\treturn bad+rep_look(w)+rep_texts(waste)", "}"]
+        self.host(h, ri(1, 3), 0)
 
     def module_stmt(self):
         c = self.r.randint(0, 11)
