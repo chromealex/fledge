@@ -247,11 +247,15 @@ barriers, image writes, integer bits, derivatives, discard, instances, f16, shad
 The inputs are made for the comparison and are not scenes of the engine. Most values are equal to the bit; the largest difference
 is 4e-5 of the value, and 5e-4 in one picture of a volume.
 
-**Tables of textures** came after the draw, so none of their 7 blocks is among the 62; 6 of them share one material lookup. That
-lookup is ported (up to 4 textures of a material, 12 textures of different sizes in the table, 4,096 lookups) and run beside the
-original on Metal through a kernel made for the test: 98,304 values, the largest difference 2e-7 of the value. The 7 blocks
-themselves are not ported: the ray-traced ones also read vertices through the pointers of the table above. Only an entry point takes
-a table, so the lookup moves into it.
+**Tables of textures** (EXPERIMENTAL) came after the draw, so none of their 7 blocks is among the 62. Two of them were chosen and
+ported whole, with the code they call: the occlusion test in a table of 4 depth levels (181), the only one of the 7 that does not use
+the engine's material lookup, and the nearest hit of a ray with that lookup's alpha test (418). Beside the originals on Metal all
+values are equal to the bit: for 181 a first pass and a retest after the camera moved (1,000 draws, 320 of them with packed
+instances), for 418 16,384 rays in a scene of 24 instances with 12 textures of different sizes. The whole material lookup, which six
+blocks use, is also compared, through a kernel made for the test: 98,304 values, the largest difference 2e-7 of the value. In 418
+the vertices come from shared buffers with offsets, as in the table above, and not through addresses. Both are valid as MSL
+and SPIR-V; the HLSL of 181 is checked with glslang, that of 418 with nothing, as glslang does not know ray queries. Tables were not
+run on D3D12, and WGSL and GLSL ES have none. The other five blocks are not ported. Together with the draw: 1,034 of 1,039 blocks use only features that exist (text search); 64 ported, 64 valid, 25 compared with the original.
 
 The ports found faults in the compiler, all fixed with tests: names that are reserved words of a target, a variable with
 the name of a function, `inversesqrt` and `faceforward` in WGSL, a u32 index of an

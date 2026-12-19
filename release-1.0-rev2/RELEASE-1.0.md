@@ -63,8 +63,9 @@
       selector calls as fast as Objective-C.
 - [ ] **All AIVERSE shaders**: every feature that their 1,039 blocks need (f16, ray queries, mesh shaders, automatic mip
       level, arrays in structs, depth output), except the five blocks that pass addresses in buffers or encode draws.
-      1,027 use only features that are there; texture tables (7) are missing. 62 blocks drawn at random are ported and
-      validated (experiments/aiverse/README.md); the rest is ported when AIVERSE moves, after 1.0.
+      1,034 of 1,039 blocks use only features that exist (text search); 64 ported, 64 valid, 25 compared with the original
+      (62 drawn at random, 2 chosen for texture tables; HLSL with glslang only, one not at all: experiments/aiverse/README.md).
+      Texture tables are EXPERIMENTAL and not run on D3D12. The rest is ported when AIVERSE moves, after 1.0.
 
 ## Explicitly after 1.0
 
