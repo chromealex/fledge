@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 from marks import LEGEND, TOL, mark_row  # noqa: E402
 import langs  # noqa: E402  C#, Java, Kotlin, Go, Swift, Zig: built by bench/langs.py
+import native  # noqa: E402
 
 FLEDGE = os.path.realpath(os.path.join(HERE, "..", "..", "target", "release", "fledge"))
 # "fledge --release no-asm": the same release program with FLEDGE_NO_ASM=1, so without the hand-written vector code
@@ -44,6 +45,7 @@ def sh(c, **kw):
 
 def once(cmd):
     """seconds, peak memory in MB and output of one run"""
+    native.check(cmd)
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         t = time.perf_counter()
         p = subprocess.Popen(cmd, stdout=out, stderr=err)

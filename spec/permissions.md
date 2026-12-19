@@ -48,6 +48,11 @@ clock, random numbers, threads and the terminal need nothing.
 - `sqlite.open(":memory:")` needs nothing; a database file needs read and write. `postgres` checks the hosts of
   the connection, `PGHOST` or `localhost` when it names none.
 
+## Packages
+
+A package declares the same names in `capabilities` of its fledge.toml, and its code does not compile if it uses
+another (FDG0028), also when the program has no `allow` line: `fledge spec packages`.
+
 ## Granting more
 
 `fledge run --allow LIST FILE`, also for `check`, `fix`, `test` and `build`, grants more on top of the `allow`

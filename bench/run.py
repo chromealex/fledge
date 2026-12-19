@@ -109,12 +109,14 @@ def run(exe, threads=None):
     """seconds, peak memory in KB, output; exe is a path or a command list"""
     env = {**os.environ, **({"FLEDGE_THREADS": threads} if threads else {})}
     exe = [shutil.which(exe[0]) or exe[0], *exe[1:]] if isinstance(exe, list) else [exe]
+    native.check(exe)
     r = subprocess.run([LAUNCH, LAUNCH + ".out", *exe], capture_output=True, text=True, env=env)
     if r.returncode:
         sys.exit(f"{exe}: exit code {r.returncode}\n{r.stderr}")
     t, kb = open(LAUNCH + ".out").read().split()
     return float(t), int(kb), r.stdout.strip()
 
+import native
 from marks import LEGEND, mark_row  # 🟢 best and 🔴 worst value of each row
 
 from marks import TOL

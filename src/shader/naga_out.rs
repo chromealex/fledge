@@ -62,8 +62,23 @@ pub fn hlsl(wgsl: &str) -> Result<String, String> {
     opt.zero_initialize_workgroup_memory = false;
     let pipe = naga::back::hlsl::PipelineOptions { entry_point: None, multisampled: false };
     let mut s = String::new();
-    naga::back::hlsl::Writer::new(&mut s, &opt, &pipe).write(&m, &info, None).map_err(|e| format!("HLSL: {e}"))?;
-    Ok(s)
+    let r = naga::back::hlsl::Writer::new(&mut s, &opt, &pipe).write(&m, &info, None).map_err(|e| format!("HLSL: {e}"))?;
+    // naga writes HLSL 2018 (a bool vector as the condition of ?:), and adds `_` to an entry point that has the name
+    // of an HLSL intrinsic, as `lit`: the first lines say how to compile each entry point
+    let sm = opt.shader_model.to_str();
+    let half = if sm == "6_0" { "" } else { " -enable-16bit-types" };
+    let mut head = String::new();
+    for (e, name) in m.entry_points.iter().zip(&r.entry_point_names) {
+        let stage = match e.stage {
+            naga::ShaderStage::Vertex => "vs",
+            naga::ShaderStage::Fragment => "ps",
+            naga::ShaderStage::Mesh => "ms",
+            _ => "cs",
+        };
+        let name = name.as_deref().unwrap_or(&e.name);
+        head.push_str(&format!("// {}: dxc -HV 2018{half} -T {stage}_{sm} -E {name}\n", e.name));
+    }
+    Ok(head + &s)
 }
 
 /// GLSL ES of each entry point (`name`, stage) of the WGSL, one text after the other, each with its own

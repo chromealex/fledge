@@ -320,47 +320,39 @@ static int en_is_utf8(const uint8_t *s, size_t n) {
     return 1;
 }
 
-FDG_SHARED __thread uint8_t *en_buf;
-FDG_SHARED __thread size_t en_cap;
-
-/* The buffer, with room for n bytes and a zero byte. A big one is given back when much less is needed. */
-static uint8_t *en_room(size_t n) {
-    if (n + 1 > en_cap || (en_cap > (1u << 20) && n + 1 < en_cap / 4)) {
-        free(en_buf);
-        en_cap = n + 1 > 256 ? n + 1 : 256;
-        en_buf = malloc(en_cap);
-        if (!en_buf) abort();
-    }
-    return en_buf;
-}
+/* Room for n bytes in a text of the Fledge runtime (src/runtime.c): the results are made there, in place, and
+   Fledge gets that text without a copy. */
+char *tn_module_room(int64_t n);
+void tn_module_room_end(char *p, int64_t k);
 
 const char *fdg_encoding_base64(const char *s, int64_t n, int32_t url) {
-    uint8_t *o = en_room(4 * ((size_t)n / 3 + 1));
-    o[en_base64((const uint8_t *)s, (size_t)n, o, url)] = 0;
-    return (const char *)o;
+    char *o = tn_module_room(4 * (n / 3 + 1));
+    tn_module_room_end(o, (int64_t)en_base64((const uint8_t *)s, (size_t)n, (uint8_t *)o, url));
+    return o;
 }
 const char *fdg_encoding_hex(const char *s, int64_t n) {
-    uint8_t *o = en_room(2 * (size_t)n);
-    o[en_hex((const uint8_t *)s, (size_t)n, o)] = 0;
-    return (const char *)o;
+    char *o = tn_module_room(2 * n);
+    tn_module_room_end(o, (int64_t)en_hex((const uint8_t *)s, (size_t)n, (uint8_t *)o));
+    return o;
 }
-/* The bytes go to the buffer, which fdg_encoding_part then gives out; the result is their number or -1 - position of an error. */
-int64_t fdg_encoding_from_base64(const char *s, int64_t n, int32_t url) {
-    uint8_t *o = en_room(3 * ((size_t)n / 4) + 3);
-    int64_t k = en_from_base64((const uint8_t *)s, (size_t)n, o, url);
-    if (k >= 0) o[k] = 0;
-    return k;
+/* The decoded bytes; when the text is not valid they are empty and fdg_encoding_bad gives -1 - the position of
+   the error (else 0). */
+FDG_SHARED __thread int64_t en_bad;
+const char *fdg_encoding_from_base64(const char *s, int64_t n, int32_t url) {
+    char *o = tn_module_room(3 * (n / 4) + 3);
+    int64_t k = en_from_base64((const uint8_t *)s, (size_t)n, (uint8_t *)o, url);
+    en_bad = k < 0 ? k : 0;
+    tn_module_room_end(o, k < 0 ? 0 : k);
+    return o;
 }
-int64_t fdg_encoding_from_hex(const char *s, int64_t n) {
-    uint8_t *o = en_room((size_t)n / 2);
-    int64_t k = en_from_hex((const uint8_t *)s, (size_t)n, o);
-    if (k >= 0) o[k] = 0;
-    return k;
+const char *fdg_encoding_from_hex(const char *s, int64_t n) {
+    char *o = tn_module_room(n / 2);
+    int64_t k = en_from_hex((const uint8_t *)s, (size_t)n, (uint8_t *)o);
+    en_bad = k < 0 ? k : 0;
+    tn_module_room_end(o, k < 0 ? 0 : k);
+    return o;
 }
-/* The first n bytes of the buffer, at most all, into the items of a [u8], which Fledge then turns into a str. */
-void fdg_encoding_take(uint8_t *out, int64_t n) {
-    if (n > 0 && en_cap) memcpy(out, en_buf, (size_t)n < en_cap ? (size_t)n : en_cap);
-}
+int64_t fdg_encoding_bad(void) { return en_bad; }
 
 /* Numbers as bytes, size 1 to 8, lowest byte first or (big) last; Fledge has checked the place. */
 void fdg_encoding_put(uint8_t *b, int64_t at, uint64_t x, int32_t size, int32_t big) {

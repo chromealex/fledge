@@ -29,6 +29,8 @@ def fledge_cols(cols):
             return [low.index(want)]
     return [i for i, c in enumerate(low) if c in ("fledge", "fledge, hand-written")][:1]
 
+own = []  # rows won by another mode of Fledge than the one compared
+
 def scan(path):
     L = open(path).read().split("\n")
     out, h2, h3, chart, load_text, i = [], "", "", None, None, 0
@@ -65,7 +67,15 @@ def scan(path):
                         f = (max if higher else min)(fv)
                         b = (max if higher else min)(others)
                         bests = [c for v, c in others if v == b[0]]
-                        if b[0] and f[0]:
+                        if b[0] and f[0] and all(c.lower().startswith("fledge") for c in bests):
+                            rest = [x for x in others if not x[1].lower().startswith("fledge")]
+                            r = (max if higher else min)(rest) if rest else (None, "–")
+                            first = r[0] is None or (f[0] >= r[0] if higher else f[0] <= r[0])
+                            own.append((os.path.relpath(path, ROOT), name, rname, f[0], b[0], bests[0], r, first))
+                            counts = False
+                        else:
+                            counts = True
+                        if counts and b[0] and f[0]:
                             gap = b[0] / f[0] if higher else f[0] / b[0]
                             out.append((gap, os.path.relpath(path, ROOT), name, rname, f, b[0], bests, load, higher))
                 j += 1
@@ -106,3 +116,11 @@ for title, kinds in groups:
         fcol = f" ({fv[1]})" if "interp" in fv[1].lower() or "run" in fv[1].lower() else ""
         print(f"| {n} | {gap:.2f}x | {f}: {name} | {rname} | {fv[0]:g}{fcol} | {bv:g} | {', '.join(bests)} | {load} |")
     print()
+print(f"## Won by another Fledge mode ({len(own)} rows)\n")
+print("The best value is Fledge's, but of another mode than the one compared above: the fast build, one thread, or code")
+print("written out by hand. The last column says whether the compared mode alone would be first too.\n")
+print("| table | row | compared | best | best is | best of the others | compared mode first |\n|---|---|---:|---:|---|---|---|")
+for f, name, rname, fv, bv, c, (rv, rc), first in own:
+    print(f"| {f}: {name} | {rname} | {fv:g} | {bv:g} | {c} | {'–' if rv is None else f'{rv:g} ({rc})'} | {'yes' if first else 'no'} |")
+print()
+print(open(os.path.join(HERE, "losses-notes.md")).read().rstrip())

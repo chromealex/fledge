@@ -46,6 +46,9 @@ for mode in run debug release; do
     grep -q '"code":"FDG1009"' "$dir/err" || { echo "FAIL $mode: no FDG1009 for /deep"; bad=1; }
     kill $pid; wait $pid 2>/dev/null; pid=
 done
+# the threads of servers: `main` may wait for a handler, and a thread that ends gives its memory back
+for f in wait threads; do "$fledge" build --release "$here/net/$f.fdg" -o "$dir/$f" > "$dir/log" || { echo "FAIL build $f: $(cat "$dir/log")"; bad=1; }; done
+python3 "$here/net/threads.py" "$dir/wait" "$dir/threads" || { echo "FAIL threads of servers"; bad=1; }
 # websocket server against Node's WebSocket client, when Node 22 or newer is there
 if command -v node > /dev/null && node -e 'process.exit(typeof WebSocket === "function" ? 0 : 1)'; then
     p=$(port)
@@ -53,6 +56,8 @@ if command -v node > /dev/null && node -e 'process.exit(typeof WebSocket === "fu
     pid=$!
     wait_port $p && [ "$(node "$here/net/ws_client.mjs" $p)" = ok ] || { echo "FAIL websocket with node: $(cat "$dir/err")"; bad=1; }
     kill $pid; wait $pid 2>/dev/null; pid=
+else
+    echo "SKIP websocket with node: no Node 22 or newer"
 fi
 # HTTPS and wss:// with a self-signed certificate, against curl, openssl s_client and the modules themselves
 ossl=/opt/homebrew/opt/openssl@3/bin/openssl; [ -x $ossl ] || ossl=openssl
@@ -83,7 +88,7 @@ if "$ossl" version 2>/dev/null | grep -q '^OpenSSL [34]' && "$fledge" run "$here
     "$fledge" run "$here/net/tls.fdg" client $p $p2 2>&1 | grep -qi 'certificate' || { echo "FAIL an unknown certificate was trusted"; bad=1; }
     kill $pid; wait $pid 2>/dev/null; pid=
 else
-    echo "skip tls: no OpenSSL 3 or 4"
+    echo "SKIP tls: no OpenSSL 3 or 4"
 fi
 # mail to a local SMTP server
 p=$(port)

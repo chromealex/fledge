@@ -42,7 +42,7 @@ jobs:
       - name: C libraries for the tests
         run: |
           case "$RUNNER_OS" in
-            Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev clang libvulkan-dev mesa-vulkan-drivers libsdl2-2.0-0 xvfb xauth ;; # clang with its ASan/UBSan runtime: tests/memory.sh; Vulkan loader, headers and lavapipe, SDL2 and Xvfb for the window: tests/vk.sh
+            Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev clang nasm libvulkan-dev mesa-vulkan-drivers libsdl2-2.0-0 xvfb xauth gdb ;; # clang with its ASan/UBSan runtime: tests/memory.sh; Vulkan loader, headers and lavapipe, SDL2 and Xvfb for the window: tests/vk.sh; nasm: tests/bench_asm.sh; gdb: tests/debug.sh
             macOS) echo "zlib comes with the macOS SDK" ;;
             Windows) echo "zlib is not installed on Windows: no test links it"; which gcc; gcc --version ;;
           esac
@@ -61,6 +61,10 @@ jobs:
       - name: vk on lavapipe (Linux)
         if: runner.os == 'Linux' && always()
         run: bash tests/vk.sh
+      # the output of tests/asm_ref.sh: which vector code this processor ran against its plain version
+      - name: vector code
+        if: ${{ !cancelled() }}
+        run: bash tests/asm_ref.sh
       # the archive of a release (tools/dist.sh), installed on a clean runner by the job install below
       - name: pack
         if: ${{ !cancelled() }}
@@ -129,6 +133,48 @@ jobs:
         run: |
           for a in dist/fledge-*.tar.gz dist/fledge-*.zip; do [ -f "$a" ] && break; done
           bash tools/install_check.sh "$a"
+
+  # The oldest macOS that GitHub offers, on both processors: how `fledge` is linked and starts (build.rs,
+  # src/lazy_imports.S), and what depends on it: signals, spawned programs, sockets, dlopen. No signing besides the linker's. Only when asked
+  # (see the top), also on main, as macOS machines are few: before a release, and after a change of those two files.
+  oldest-macos:
+    name: oldest macOS ${{ matrix.name }}
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: arm64, os: macos-15 }
+          - { name: x86-64, os: macos-15-intel }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: build
+        run: cargo build --release
+      - name: system, minimum version and load commands
+        run: |
+          sw_vers; uname -m; xcodebuild -version
+          otool -l target/release/fledge | awk '/ cmd /{print $2}' | sort | uniq -c
+          min=$(otool -l target/release/fledge | awk '/^ *(minos|version) /{print $2; exit}'); echo "minimum macOS: $min"
+          case "$(uname -m)" in arm64) [ "$min" = 11.0 ] ;; *) [ "${min%%.*}" -le 11 ] ;; esac
+          # needs macOS 12 according to the linkers of Apple and LLVM
+          ! otool -l target/release/fledge | grep -q LC_DYLD_CHAINED_FIXUPS
+      - name: hello in every mode
+        run: |
+          f=target/release/fledge; h=bench/hello/hello.fdg
+          [ "$($f run $h)" = hello ] && [ "$($f run --interpret $h)" = hello ]
+          $f build $h -o h1 && [ "$(./h1)" = hello ]
+          $f build --release $h -o h2 && [ "$(./h2)" = hello ]
+      - name: tests
+        run: |
+          bad=0
+          for t in stack embed net hot repl threads; do
+            if bash tests/$t.sh target/release/fledge > log 2>&1; then echo "ok   $t"; else echo "FAIL $t"; tail -40 log; bad=1; fi
+          done
+          exit $bad
 
   # Phones and the web (experimental, spec/mobile.md, spec/wasm.md): builds for each target, and runs them where a
   # runner can: an iOS simulator on macOS, an Android emulator (x86_64, KVM) on Linux, wasm in wasmtime and node.

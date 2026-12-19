@@ -206,6 +206,7 @@ def replay(fledge, path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--hours", type=float, default=1.0)
+    ap.add_argument("--active", action="store_true", help="--hours is active time (see clock.py), not wall-clock time")
     ap.add_argument("--seed", type=int, default=int(time.time()))
     ap.add_argument("--out", default=os.path.join(ROOT, "target", "lspfuzz"))
     ap.add_argument("--fledge", default=os.path.join(ROOT, "target", "release", "fledge"))
@@ -222,7 +223,7 @@ def main():
     st = {"worker": "lsp", "inputs": 0, "asks": 0, "findings": 0, "start": t0}
     last = 0
     with tempfile.TemporaryDirectory() as cwd:
-        while time.time() - t0 < a.hours * 3600:
+        while clock.goes_on(a.hours, not a.active, t0):
             res = session(r, a.fledge, pool, cwd, st)
             st["inputs"] += 1
             if res:

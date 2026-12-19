@@ -100,4 +100,7 @@ test "binary results keep zero bytes" {
 }
 
 fn main() {
+	// texts made in place by C, with zero bytes, also across the units of a release build
+	print(encoding.from_hex("00610062")??""==chr(0)+"a"+chr(0)+"b")
+	print(encoding.hex(chr(0)+chr(1)))
 }

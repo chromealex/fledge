@@ -35,7 +35,7 @@ fi
 out=$("$fledge" check "$here/triangle.fdg") || fail "check triangle: $out"
 out=$("$fledge" test "$here/shaders.fdg") || fail "test shaders: $out"
 "$fledge" shader "$here/shaders.fdg" --target spirv -o "$dir/shaders.spv" >/dev/null || fail "shader to SPIR-V"
-if command -v spirv-val >/dev/null; then spirv-val "$dir/shaders.spv" || fail "spirv-val"; fi
+if command -v spirv-val >/dev/null; then spirv-val "$dir/shaders.spv" || fail "spirv-val"; else echo "SKIP spirv-val: not installed"; fi
 "$fledge" run "$here/triangle.fdg" "$dir/shaders.spv" >"$dir/run" 2>&1
 grep -qE "^vk ok$|^SKIP" "$dir/run" || fail "run triangle: $(head -c 800 "$dir/run")"
 if grep -q "^SKIP" "$dir/run"; then

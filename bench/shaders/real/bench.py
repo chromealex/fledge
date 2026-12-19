@@ -26,7 +26,7 @@ from shaders import SHADERS, PORTS, ORIG, UP  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "bench", "shaders"))
 from tools import BUILDER, SLANGC, buffer_sizes, rustgpu_build, rustgpu_cmd, slang_layouts, slang_repack  # noqa: E402
 
-FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
+FLEDGE = os.environ.get("FLEDGE_BIN") or os.path.join(ROOT, "target", "release", "fledge")
 ARGS = sys.argv[1:]
 RUNS = int(next((a for a in ARGS if a.isdigit()), 3))
 ONLY = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--only"), None)
