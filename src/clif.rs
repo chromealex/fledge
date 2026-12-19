@@ -394,8 +394,9 @@ impl Scan {
 fn generate<'a>(p: &'a Prog, env: &Env, tests: bool) -> Vec<(usize, Code<'a>)> {
     // Only what the program can reach: most of a standard module is never called. A function that the code of
     // another one names (a call, or the address of a function value) joins the queue when it is first seen.
-    // With --hot all of them: the next version of the program may call any.
-    let root = |i: &usize| env.ids[*i].is_some() && (env.hot.is_some() || p.funcs[*i].is_test && tests || p.funcs[*i].name == "main");
+    // All of them with --hot, where the next version of the program may call any, and in an embedded program (the one
+    // with `poll`), whose host calls functions by name.
+    let root = |i: &usize| env.ids[*i].is_some() && (env.hot.is_some() || env.poll.0 != 0 || p.funcs[*i].is_test && tests || p.funcs[*i].name == "main");
     struct Queue {
         seen: Vec<bool>,
         todo: Vec<usize>,

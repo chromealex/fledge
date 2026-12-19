@@ -167,7 +167,7 @@ want threads back
 
 # C functions that get a function or a pointer
 cat > libc.fdg <<'E'
-extern fn atexit(f: ptr) -> int
+extern fn puts(s: ptr) -> int
 extern fn labs(x: long) -> long
 
 fn main() {
@@ -175,7 +175,7 @@ fn main() {
 }
 E
 want threads libc
-sed -i.bak '/atexit/d' libc.fdg
+sed -i.bak '/puts/d' libc.fdg
 want "one thread" libc
 
 # a C file with a thread that gets only numbers cannot call Fledge code
@@ -220,7 +220,7 @@ fn main() {
 	print(a[len(args())+3])
 }
 E
-for n in "" 'extern fn atexit(f: ptr) -> int'; do
+for n in "" 'extern fn puts(s: ptr) -> int'; do
     { cat err.fdg; echo "$n"; } > err2.fdg
     "$fledge" build --release err2.fdg -o prog > log.txt 2>&1
     ./prog > out.txt 2>&1; st=$?
