@@ -5808,10 +5808,13 @@ static tn_slot tn_slot_of(tn_desc *d, const void *p, int move) {
     if (tn_plain(d, 0) && !tn_boxed(d, 0)) { memcpy(s.v, p, (size_t)tn_desc_size(d, 0)); return s; }
     if (!tn_boxed(d, 0) && tn_frozen(*(void *const *)p)) { memcpy(s.v, p, 8); return s; } // shared as it is
     tn_arena own, a;
+    s.a = malloc(sizeof(tn_arena)); // first: without memory there is no arena that is lost
+    if (!s.a) tn_panic(10, 0, 0, 0);
     tn_arena_get(&own);
+    TN_COPY(.d = d, .block = s.a);
     tn_arena_small(&a);
     tn_arena_set(&a);
-    TN_COPY(.own = &own, .d = d);
+    copy_.own = &own;
     if (tn_boxed(d, 0)) {
         char *b = tn_alloc(tn_desc_size(d, 0));
         memcpy(b, p, (size_t)tn_desc_size(d, 0));
@@ -5819,7 +5822,6 @@ static tn_slot tn_slot_of(tn_desc *d, const void *p, int move) {
     } else if (move && tn_movable(d, 0, *(tn_arr *const *)p)) s.v[0] = (int64_t)tn_take_data(*(tn_arr *const *)p, d->ent[0][1]);
     else tn_cp_item(d, 0, (char *)s.v, p);
     TN_COPIED();
-    s.a = malloc(sizeof(tn_arena));
     tn_arena_give(s.a, 0);
     tn_arena_set(&own);
     return s;
