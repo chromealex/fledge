@@ -1,6 +1,6 @@
 # reflect: type ids, fields and a binary form of values
 
-`use reflect`. EXPERIMENTAL (claude/lang-infra). For ECS pools, save files, replication and inspection tools. The
+`use reflect`. EXPERIMENTAL. For ECS pools, save files, replication and inspection tools. The
 compiler makes everything per type, so a type that is never asked about costs nothing.
 
 | Call | Result |

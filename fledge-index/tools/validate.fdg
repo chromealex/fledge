@@ -280,6 +280,9 @@ fn compiles(c: Check, file: str, ver: str, name: str) -> ! {
 	if !is_whole(index) {
 		index = fs.join(back, index)
 	}
+	if !starts_with(index, "/") {
+		index = "/"+index // file:///C:/x
+	}
 	process.set_env("FLEDGE_INDEX", "file://"+index+"/")?
 	process.cd(dir)?
 	write_file("main.fdg", "use "+name+"\n\nfn main() {\n}\n")
