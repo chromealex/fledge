@@ -29,7 +29,7 @@ enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
   `Db`: a copy of it is the same database. They use its one connection in turn, call by call, so `:memory:`, PRAGMAs and
   temporary tables are the same for all.
 - **Transactions never mix.** From `begin` to `commit` or `rollback` the database belongs to the task, handler call or
-  part of `parallel` that began; the others wait, up to 5 seconds, then their call fails with "is locked". Keep
+  part of `parallel` that began; the others wait in turn; when one transaction stays open for 5 seconds, their calls fail with "is locked". Keep
   transactions short. One that is still open when its task or handler call ends, also by a runtime error, is rolled
   back. Parallel code inside a transaction cannot use the database: its parts wait for the end of the transaction.
 - `last_id`, and `last_insert_rowid()` in SQL, are those of the task itself.
