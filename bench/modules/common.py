@@ -7,6 +7,7 @@ import os, platform, re, statistics, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from marks import mark_row  # noqa: E402
+import native  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLEDGE = os.path.realpath(os.path.join(HERE, "..", "..", "target", "release", "fledge"))
@@ -25,6 +26,7 @@ def sh(cmd, cwd=None, env=None):
 
 def once(cmd, env=None):
     """seconds, peak memory in MB and output of one run"""
+    native.check(cmd)
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         t = time.perf_counter()
         p = subprocess.Popen(cmd, stdout=out, stderr=err, env=env)
