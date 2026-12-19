@@ -134,9 +134,9 @@ fi
 [ -z "$win" ] && ! command -v nm > /dev/null && echo "SKIP export symbols: no nm"
 if [ -z "$win" ] && command -v nm > /dev/null; then
     n=$(nm -g "$dir/static/libgeo.a" | grep -cE ' (T|D|B|S) ')
-    [ "$n" = 49 ] || fail "static: $n global symbols, not 49: $(nm -g "$dir/static/libgeo.a" | grep -E ' (T|D|B|S) ' | grep -v '_\?geo_' | head -5)"
+    [ "$n" = 50 ] || fail "static: $n global symbols, not 50: $(nm -g "$dir/static/libgeo.a" | grep -E ' (T|D|B|S) ' | grep -v '_\?geo_' | head -5)"
     if [ -n "$mac" ]; then n=$(nm -gU "$dir/shared/libgeo.dylib" | wc -l); else n=$(nm -D --defined-only "$dir/shared/libgeo.so" | grep -c ' T '); fi
-    [ "$n" -eq 49 ] || fail "shared: $n exported symbols, not 49"
+    [ "$n" -eq 50 ] || fail "shared: $n exported symbols, not 50"
 fi
 # headers: strict C11 and C++11, included twice
 printf '#include "geo.h"\n#include "geo.h"\nint main(void) { return add(1, 2) - 3; }\n' > "$dir/t.c"
