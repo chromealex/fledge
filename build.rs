@@ -1,6 +1,7 @@
 use std::fmt::Write;
 
 fn main() {
+    commit();
     println!("cargo:rerun-if-changed=src/runtime.c");
     println!("cargo:rerun-if-changed=src/vm.c");
     println!("cargo:rerun-if-changed=std");
@@ -203,4 +204,32 @@ fn exported(src: &str) -> Vec<String> {
         }
     }
     v
+}
+
+/// FLEDGE_COMMIT for `fledge --version`: given by the environment (release builds), else the short hash of HEAD,
+/// else nothing (a source archive without git).
+fn commit() {
+    println!("cargo:rerun-if-env-changed=FLEDGE_COMMIT");
+    let git = |a: &[&str]| {
+        let o = std::process::Command::new("git").args(a).output().ok().filter(|o| o.status.success())?;
+        Some(String::from_utf8_lossy(&o.stdout).trim().to_string())
+    };
+    let c = match std::env::var("FLEDGE_COMMIT") {
+        Ok(c) => c,
+        Err(_) => {
+            // run again when HEAD moves: the file HEAD and the branch it names (loose or packed);
+            // only files that exist, else cargo would run this script on every build
+            let mut watch = vec![git(&["rev-parse", "--git-path", "HEAD"]), git(&["rev-parse", "--git-common-dir"]).map(|d| format!("{d}/packed-refs"))];
+            if let Some(r) = git(&["symbolic-ref", "-q", "HEAD"]) {
+                watch.push(git(&["rev-parse", "--git-path", &r]));
+            }
+            for p in watch.into_iter().flatten() {
+                if std::path::Path::new(&p).exists() {
+                    println!("cargo:rerun-if-changed={p}");
+                }
+            }
+            git(&["rev-parse", "--short=10", "HEAD"]).unwrap_or_default()
+        }
+    };
+    println!("cargo:rustc-env=FLEDGE_COMMIT={c}");
 }

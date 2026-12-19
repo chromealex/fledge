@@ -2,6 +2,6 @@
 fn main() {
 	let out = array(100, 0)
 	parallel for i in 0..99 {
-		out[i + 1] = i
+		out[i+1] = i
 	}
 }

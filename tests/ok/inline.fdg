@@ -25,41 +25,41 @@ fn names(a: [P]) -> str {
 	return join(map(a, p => p.name), ",")
 }
 fn double(x: int) -> int {
-	return x * 2
+	return x*2
 }
 fn even(x: int) -> bool {
-	return x % 2 == 0
+	return x%2==0
 }
 fn half(x: int) -> f64 {
-	return f64(x) / 2.0
+	return f64(x)/2.0
 }
 fn older(a: P, b: P) -> bool {
-	return a.age > b.age
+	return a.age>b.age
 }
 fn age(p: P) -> int {
 	return p.age
 }
 fn more(a: f64, b: f64) -> bool {
-	return a > b
+	return a>b
 }
 fn note(l: Log, x: int) -> bool {
 	push(l.xs, x)
-	return x > 2
+	return x>2
 }
 fn grow(a: [int], x: int) -> int {
-	if len(a) < 20 {
-		push(a, x + 100)
+	if len(a)<20 {
+		push(a, x+100)
 	}
 	return x
 }
 fn cut(a: [int], n: int) -> int {
-	while len(a) > n {
+	while len(a)>n {
 		pop(a)
 	}
 	return len(a)
 }
 fn clear(a: [P], n: int) -> int {
-	while len(a) > n {
+	while len(a)>n {
 		pop(a)
 	}
 	return 1
@@ -69,178 +69,178 @@ fn fact(n: int) -> long {
 	return sum([n], x => fact_if(x))
 }
 fn fact_if(n: int) -> long {
-	if n < 2 {
+	if n<2 {
 		return 1
 	}
-	return n * sum([n - 1], x => fact(x)) + sum([0], x => x * n)
+	return n*sum([n-1], x => fact(x))+sum([0], x => x*n)
 }
 
 test "filter, map, any, all, count and sum" {
 	let a = [5, 2, 8, 1, 4]
-	assert show(filter(a, x => x > 2)) == "5,8,4"
-	assert show(map(a, x => x * x)) == "25,4,64,1,16"
-	assert any(a, x => x == 8)
-	assert !any(a, x => x == 9)
-	assert all(a, x => x > 0)
-	assert !all(a, x => x > 1)
-	assert count(a, x => x % 2 == 0) == 3
-	assert sum(a, x => x * 10) == 200
-	assert sum(a, x => f64(x) / 2.0) == 10.0
-	assert show(a) == "5,2,8,1,4"
+	assert show(filter(a, x => x>2))=="5,8,4"
+	assert show(map(a, x => x*x))=="25,4,64,1,16"
+	assert any(a, x => x==8)
+	assert !any(a, x => x==9)
+	assert all(a, x => x>0)
+	assert !all(a, x => x>1)
+	assert count(a, x => x%2==0)==3
+	assert sum(a, x => x*10)==200
+	assert sum(a, x => f64(x)/2.0)==10.0
+	assert show(a)=="5,2,8,1,4"
 }
 
 test "functions by name" {
 	let a = [5, 2, 8]
-	assert show(map(a, double)) == "10,4,16"
-	assert show(filter(a, even)) == "2,8"
-	assert any(a, even) && !all(a, even)
-	assert count(a, even) == 2
-	assert sum(a, double) == 30
-	assert sum(a, half) == 7.5
-	assert sum(map(a, half)) == 7.5
+	assert show(map(a, double))=="10,4,16"
+	assert show(filter(a, even))=="2,8"
+	assert any(a, even)&&!all(a, even)
+	assert count(a, even)==2
+	assert sum(a, double)==30
+	assert sum(a, half)==7.5
+	assert sum(map(a, half))==7.5
 }
 
 test "captured variables and shadowing" {
 	let a = [1, 2, 3, 4]
 	var k = 10
 	let x = 100
-	assert show(map(a, y => y * k + x)) == "110,120,130,140"
+	assert show(map(a, y => y*k+x))=="110,120,130,140"
 	k = 20
-	assert show(map(a, x => x * k)) == "20,40,60,80"
-	assert x == 100
-	assert sum(a, k => k) + k == 30
-	assert show(filter(a, LIMIT => LIMIT > 1)) == "2,3,4"
-	assert show(filter(a, x => x > LIMIT)) == "4"
-	assert k + sum(a, x => x + k) + k == 130
+	assert show(map(a, x => x*k))=="20,40,60,80"
+	assert x==100
+	assert sum(a, k => k)+k==30
+	assert show(filter(a, LIMIT => LIMIT>1))=="2,3,4"
+	assert show(filter(a, x => x>LIMIT))=="4"
+	assert k+sum(a, x => x+k)+k==130
 	for i in 0..3 {
-		assert sum(a, x => x * i) == 10 * i
+		assert sum(a, x => x*i)==10*i
 	}
 }
 
 test "nesting" {
 	let a = [1, 2, 3]
-	assert sum(a, x => sum(a, y => x * y)) == 36
-	assert sum(a, x => sum(a, x => x) + x) == 24
-	let rows = map(a, x => map(a, y => x * 10 + y))
-	assert join(map(rows, r => show(r)), ";") == "11,12,13;21,22,23;31,32,33"
-	assert show(map(filter(a, x => x != 2), x => -x)) == "-1,-3"
-	assert count(rows, r => any(r, x => x % 11 == 0) && all(r, x => x < 30)) == 2
-	assert sum(filter(map(a, x => x + 1), x => contains(a, x))) == 5
-	assert len(filter(rows, r => r[0] > 11)) == 2
+	assert sum(a, x => sum(a, y => x*y))==36
+	assert sum(a, x => sum(a, x => x)+x)==24
+	let rows = map(a, x => map(a, y => x*10+y))
+	assert join(map(rows, r => show(r)), ";")=="11,12,13;21,22,23;31,32,33"
+	assert show(map(filter(a, x => x!=2), x => -x))=="-1,-3"
+	assert count(rows, r => any(r, x => x%11==0)&&all(r, x => x<30))==2
+	assert sum(filter(map(a, x => x+1), x => contains(a, x)))==5
+	assert len(filter(rows, r => r[0]>11))==2
 	var total = 0
-	for x in filter(a, x => x > 1) {
+	for x in filter(a, x => x>1) {
 		total += x
-		if any(a, y => y == x + 1) {
+		if any(a, y => y==x+1) {
 			continue
 		}
 		break
 	}
-	assert total == 5
-	assert fact(5) == 120
+	assert total==5
+	assert fact(5)==120
 }
 
 test "any and all stop early" {
 	let l = Log { xs: [] }
 	assert any([1, 2, 3, 4], x => note(l, x))
-	assert show(l.xs) == "1,2,3"
+	assert show(l.xs)=="1,2,3"
 	assert !all([3, 4, 1, 5], x => note(l, x))
-	assert show(l.xs) == "1,2,3,3,4,1"
-	assert any([0, 1, 2], x => x > 0 && 10 / x > 5)
+	assert show(l.xs)=="1,2,3,3,4,1"
+	assert any([0, 1, 2], x => x>0&&10/x>5)
 }
 
 test "empty arrays" {
 	let e: [int] = []
-	assert len(filter(e, x => true)) == 0
-	assert len(map(e, x => "a")) == 0
+	assert len(filter(e, x => true))==0
+	assert len(map(e, x => "a"))==0
 	assert !any(e, x => true)
 	assert all(e, x => false)
-	assert count(e, x => true) == 0
-	assert sum(e, x => x) == 0
-	assert sum(e, x => 1.5) == 0.0
+	assert count(e, x => true)==0
+	assert sum(e, x => x)==0
+	assert sum(e, x => 1.5)==0.0
 	sort_by(e, x => x)
-	sort_by(e, (a, b) => a < b)
+	sort_by(e, (a, b) => a<b)
 	let m: [[int]] = map([1, 2], x => [])
 	push(m[0], 7)
-	assert len(m[0]) == 1 && len(m[1]) == 0
-	let f = filter([1, 2], x => x > 5)
+	assert len(m[0])==1&&len(m[1])==0
+	let f = filter([1, 2], x => x>5)
 	push(f, 3)
 	push(f, 4)
 	push(f, 5)
-	assert show(f) == "3,4,5"
+	assert show(f)=="3,4,5"
 	let g = map(e, x => x)
 	push(g, 9)
-	assert show(g) == "9"
+	assert show(g)=="9"
 }
 
 test "all item types" {
 	let ps = people()
-	assert names(filter(ps, p => p.age > 10 && len(p.tags) > 0)) == "Cy,Bo"
-	assert sum(ps, p => p.h) == 6.0
-	assert sum(ps, p => len(p.tags)) == 5
+	assert names(filter(ps, p => p.age>10&&len(p.tags)>0))=="Cy,Bo"
+	assert sum(ps, p => p.h)==6.0
+	assert sum(ps, p => len(p.tags))==5
 	assert any(ps, p => contains(p.tags, "z"))
-	let flags = map(ps, p => p.age >= 30)
-	assert len(flags) == 4 && flags[0] && !flags[1] && flags[2] && !flags[3]
-	assert count(flags, f => f) == 2
-	assert len(filter(flags, f => !f)) == 2
-	assert join(filter(split("a,,b,c,", ","), s => s != ""), "") == "abc"
-	let hs = map(ps, p => p.h * 2.0)
-	assert hs[3] == 1.8
-	assert len(filter(hs, h => h > 3.0)) == 2
-	let made = map([1, 2], n => P { name: "n" + str(n), age: n, tags: [], h: 0.0 })
-	assert names(made) == "n1,n2"
+	let flags = map(ps, p => p.age>=30)
+	assert len(flags)==4&&flags[0]&&!flags[1]&&flags[2]&&!flags[3]
+	assert count(flags, f => f)==2
+	assert len(filter(flags, f => !f))==2
+	assert join(filter(split("a,,b,c,", ","), s => s!=""), "")=="abc"
+	let hs = map(ps, p => p.h*2.0)
+	assert hs[3]==1.8
+	assert len(filter(hs, h => h>3.0))==2
+	let made = map([1, 2], n => P { name: "n"+str(n), age: n, tags: [], h: 0.0 })
+	assert names(made)=="n1,n2"
 	let ms = map([1, 2], n => {"k": n})
-	assert ms[1]["k"] == 2
-	assert sum(ms, m => m["k"]) == 3
+	assert ms[1]["k"]==2
+	assert sum(ms, m => m["k"])==3
 }
 
 test "sort_by a key" {
 	let ps = people()
 	sort_by(ps, p => p.age)
-	assert names(ps) == "di,al,Cy,Bo"
+	assert names(ps)=="di,al,Cy,Bo"
 	sort_by(ps, p => -p.age)
-	assert names(ps) == "Cy,Bo,al,di"
+	assert names(ps)=="Cy,Bo,al,di"
 	sort_by(ps, p => lower(p.name))
-	assert names(ps) == "al,Bo,Cy,di"
+	assert names(ps)=="al,Bo,Cy,di"
 	sort_by(ps, p => p.h)
-	assert names(ps) == "di,Cy,Bo,al"
+	assert names(ps)=="di,Cy,Bo,al"
 	sort_by(ps, age)
-	assert names(ps) == "di,al,Cy,Bo"
+	assert names(ps)=="di,al,Cy,Bo"
 	sort_by(ps, older)
-	assert names(ps) == "Cy,Bo,al,di"
-	let fs = [0.5, 0.0 / 0.0, -1.0, 2.0]
+	assert names(ps)=="Cy,Bo,al,di"
+	let fs = [0.5, 0.0/0.0, -1.0, 2.0]
 	sort_by(fs, f => -f)
-	assert str(fs[0]) + str(fs[1]) + str(fs[2]) + str(fs[3]) == "2.00.5-1.0nan"
+	assert str(fs[0])+str(fs[1])+str(fs[2])+str(fs[3])=="2.00.5-1.0nan"
 	sort_by(fs, more)
-	assert fs[0] == 2.0
+	assert fs[0]==2.0
 	let l = Log { xs: [] }
 	let a = range(0, 40)
-	sort_by(a, x => sum([x], y => grow(l.xs, x)) % 5)
-	assert show(a) == "0,5,10,15,20,25,30,35,1,6,11,16,21,26,31,36,2,7,12,17,22,27,32,37,3,8,13,18,23,28,33,38,4,9,14,19,24,29,34,39"
-	assert len(l.xs) == 20
+	sort_by(a, x => sum([x], y => grow(l.xs, x))%5)
+	assert show(a)=="0,5,10,15,20,25,30,35,1,6,11,16,21,26,31,36,2,7,12,17,22,27,32,37,3,8,13,18,23,28,33,38,4,9,14,19,24,29,34,39"
+	assert len(l.xs)==20
 }
 
 test "sort_by an inline comparison" {
 	let order = {"al": 2, "Bo": 1, "Cy": 4, "di": 3}
 	let ps = people()
-	sort_by(ps, (a, b) => order[a.name] < order[b.name])
-	assert names(ps) == "Bo,al,di,Cy"
-	sort_by(ps, (a, b) => a.age > b.age || a.age == b.age && a.name < b.name)
-	assert names(ps) == "Bo,Cy,al,di"
+	sort_by(ps, (a, b) => order[a.name]<order[b.name])
+	assert names(ps)=="Bo,al,di,Cy"
+	sort_by(ps, (a, b) => a.age>b.age||a.age==b.age&&a.name<b.name)
+	assert names(ps)=="Bo,Cy,al,di"
 	let fs = [2.5, -1.0, 9.0]
-	sort_by(fs, (a, b) => a > b)
-	assert fs[0] == 9.0 && fs[2] == -1.0
+	sort_by(fs, (a, b) => a>b)
+	assert fs[0]==9.0&&fs[2]==-1.0
 	for n in 0..70 {
-		let a = map(range(0, n), i => i * 7919 % 101)
+		let a = map(range(0, n), i => i*7919%101)
 		let b = copy(a)
-		sort_by(a, (x, y) => x / 10 < y / 10)
+		sort_by(a, (x, y) => x/10<y/10)
 		for i in 1..n {
-			assert a[i - 1] / 10 <= a[i] / 10
+			assert a[i-1]/10<=a[i]/10
 		}
-		sort_by(b, x => x / 10)
-		assert show(a) == show(b)
+		sort_by(b, x => x/10)
+		assert show(a)==show(b)
 		sort(a)
-		sort_by(b, (x, y) => x < y)
-		assert show(a) == show(b)
+		sort_by(b, (x, y) => x<y)
+		assert show(a)==show(b)
 	}
 }
 
@@ -248,48 +248,48 @@ test "the function changes the array" {
 	// items pushed meanwhile are visited, as in `for`
 	let a = [1, 2]
 	let m = map(a, x => grow(a, x))
-	assert len(a) == 20 && len(m) == 20
-	assert show(m) == show(a)
+	assert len(a)==20&&len(m)==20
+	assert show(m)==show(a)
 	let b = [1, 2]
-	assert len(filter(b, x => grow(b, x) > 0)) == 20
+	assert len(filter(b, x => grow(b, x)>0))==20
 	let c = [1, 2]
-	assert count(c, x => grow(c, x) < 100) == 2
+	assert count(c, x => grow(c, x)<100)==2
 	// after the array shrinks, the loop ends
 	let d = range(0, 10)
-	assert show(map(d, x => cut(d, 4))) == "4,4,4,4"
+	assert show(map(d, x => cut(d, 4)))=="4,4,4,4"
 	let e = range(0, 10)
-	assert sum(e, x => cut(e, 3)) == 9
+	assert sum(e, x => cut(e, 3))==9
 	let f = range(0, 10)
-	sort_by(f, x => cut(f, 4) - x)
-	assert show(f) == "3,2,1,0"
+	sort_by(f, x => cut(f, 4)-x)
+	assert show(f)=="3,2,1,0"
 	let g = range(0, 10)
-	sort_by(g, (x, y) => cut(g, 2) > 0 && x > y)
-	assert show(g) == "9,8"
+	sort_by(g, (x, y) => cut(g, 2)>0&&x>y)
+	assert show(g)=="9,8"
 	let ps = people()
 	sort_by(ps, p => clear(ps, 0))
-	assert len(ps) == 0
+	assert len(ps)==0
 	let h = [3, 1, 2]
-	sort_by(h, (x, y) => grow(h, x) < grow(h, y))
-	assert h[0] == 1 && h[1] == 2 && h[2] == 3 && len(h) > 3
+	sort_by(h, (x, y) => grow(h, x)<grow(h, y))
+	assert h[0]==1&&h[1]==2&&h[2]==3&&len(h)>3
 }
 
 test "an inline function as part of other statements" {
 	let a = [1, 2, 3]
 	a[1] += int(sum(a, x => x))
-	assert a[1] == 8
+	assert a[1]==8
 	a[0] += int(sum(a, x => grow(a, x)))
-	assert a[0] == 1 + 1 + 8 + 3 + sum(slice_from(a, 3))
+	assert a[0]==1+1+8+3+sum(slice_from(a, 3))
 	let m = {"n": 1}
-	m["n"] += count(a, x => x == 8)
-	assert m["n"] == 2
-	if any(a, x => x == 8) && !any(a, x => x == -8) {
+	m["n"] += count(a, x => x==8)
+	assert m["n"]==2
+	if any(a, x => x==8)&&!any(a, x => x==-8) {
 		m["n"] = 5
 	}
-	while count(a, x => x > 0) > 2 {
+	while count(a, x => x>0)>2 {
 		pop(a)
 	}
-	assert len(a) == 2
-	assert (map(a, x => x + 1))[1] == 9
+	assert len(a)==2
+	assert (map(a, x => x+1))[1]==9
 }
 fn slice_from(a: [int], n: int) -> [int] {
 	return map(range(n, len(a)), i => a[i])

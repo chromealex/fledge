@@ -28,4 +28,3 @@ Compiled and statically typed; names have no `$`. An array is a list `[int]` or 
 | `let q = ok ? 1 : 2` | `let q = match ok { true => 1, false => 2 }` | yes |
 | `foreach (words as w) { }` | `for w in words { }` | no |
 | `let q = "a" . s` | `let q = "a" + s` | no |
-| `n++` | `n += 1` | no |

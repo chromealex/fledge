@@ -122,10 +122,10 @@ fn _int_at(r: exec.Result, c: int, i: int) -> long {
 fn _checksum1(db: table.Db) -> long {
 	var sum: long = 0
 	for c in 1..400 {
-		let cust = c * 71 % 30000 + 1
-		let r = exec.execute(db, "SELECT COUNT(*), SUM(qty), MAX(day) FROM orders WHERE cust = " + str(cust))
-		let v = _int_at(r, 0, 0) + 7 * _int_at(r, 1, 0) + 13 * _int_at(r, 2, 0)
-		sum = (sum * 31 + v) % MOD
+		let cust = c*71%30000+1
+		let r = exec.execute(db, "SELECT COUNT(*), SUM(qty), MAX(day) FROM orders WHERE cust = "+str(cust))
+		let v = _int_at(r, 0, 0)+7*_int_at(r, 1, 0)+13*_int_at(r, 2, 0)
+		sum = (sum*31+v)%MOD
 	}
 	return sum
 }
@@ -133,13 +133,13 @@ fn _checksum1(db: table.Db) -> long {
 fn _checksum2(db: table.Db) -> long {
 	var sum: long = 0
 	for p in 1..60 {
-		let product = p * 37 % 3000 + 1
+		let product = p*37%3000+1
 		let r = exec.execute(db, "SELECT customers.tier, SUM(orders.qty) FROM orders JOIN customers ON " +
-			"orders.cust = customers.id WHERE orders.product = " + str(product) +
+			"orders.cust = customers.id WHERE orders.product = "+str(product) +
 			" GROUP BY customers.tier ORDER BY 1")
 		for i in 0..exec.row_count(r) {
 			let tier = r.texts[0][r.order[i]]
-			sum = (sum * 31 + long(len(tier)) + _int_at(r, 1, i)) % MOD
+			sum = (sum*31+long(len(tier))+_int_at(r, 1, i))%MOD
 		}
 	}
 	return sum
@@ -149,13 +149,13 @@ fn main() {
 	let db = load_db()
 	let stmts = script()
 	for i in 0..len(stmts) {
-		print("== Q" + str(i + 1) + ": " + stmts[i])
+		print("== Q"+str(i+1)+": "+stmts[i])
 		for line in report.format_result(exec.execute(db, stmts[i])) {
 			print(line)
 		}
 	}
-	print("checksum1 " + str(_checksum1(db)))
-	print("checksum2 " + str(_checksum2(db)))
+	print("checksum1 "+str(_checksum1(db)))
+	print("checksum2 "+str(_checksum2(db)))
 	for line in report.region_report(db) {
 		print(line)
 	}

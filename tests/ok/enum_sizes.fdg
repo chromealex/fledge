@@ -7,21 +7,21 @@ struct Car { color: Color, big: Big, doors: int }
 test "arrays of one-byte enums" {
 	let a = [Red, Blue, Red, Green]
 	push(a, Blue)
-	assert len(a) == 5 && a[1] == Blue && a[4] == Blue && pop(a) == Blue
+	assert len(a)==5&&a[1]==Blue&&a[4]==Blue&&pop(a)==Blue
 	a[0] = Green
 	reverse(a)
-	assert a[3] == Green && a[0] == Green && a[1] == Red
-	assert contains(a, Blue) && count(a, c => c == Green) == 2
+	assert a[3]==Green&&a[0]==Green&&a[1]==Red
+	assert contains(a, Blue)&&count(a, c => c==Green)==2
 	let u = unique(a)
-	assert len(u) == 3 && u[0] == Green && u[1] == Red && u[2] == Blue
-	assert len(filter(a, c => c != Green)) == 2
+	assert len(u)==3&&u[0]==Green&&u[1]==Red&&u[2]==Blue
+	assert len(filter(a, c => c!=Green))==2
 	let m = map([0, 1, 2], i => a[i])
-	assert len(m) == 3 && m[2] == Blue
+	assert len(m)==3&&m[2]==Blue
 	let z = array(1000, Blue)
-	assert all(z, c => c == Blue) && len(copy(z)) == 1000 && copy(z)[999] == Blue
+	assert all(z, c => c==Blue)&&len(copy(z))==1000&&copy(z)[999]==Blue
 	var names = ""
 	for c in a { names += str(c) }
-	assert names == "GreenRedBlueGreen"
+	assert names=="GreenRedBlueGreen"
 }
 
 test "one-byte enums as keys and values" {
@@ -29,51 +29,51 @@ test "one-byte enums as keys and values" {
 	n[Green] = 2
 	n[Blue] += 10
 	remove(n, Red)
-	assert has(n, Blue) && !has(n, Red) && get(n, Red, 7) == 7 && n[Blue] == 13
+	assert has(n, Blue)&&!has(n, Red)&&get(n, Red, 7)==7&&n[Blue]==13
 	let k = keys(n)
-	assert len(k) == 2 && k[0] == Blue && k[1] == Green
+	assert len(k)==2&&k[0]==Blue&&k[1]==Green
 	let back: {str: Color} = {"x": Green}
 	back["y"] = Blue
-	assert back["x"] == Green && get(back, "q", Red) == Red && back["y"] == Blue
+	assert back["x"]==Green&&get(back, "q", Red)==Red&&back["y"]==Blue
 }
 
 test "the last variants" {
-	assert str(B255) == "B255" && str(V299) == "V299"
+	assert str(B255)=="B255"&&str(V299)=="V299"
 	let a = [B255, B0, B128]
-	assert a[0] == B255 && a[2] == B128 && unique(a)[0] == B255
+	assert a[0]==B255&&a[2]==B128&&unique(a)[0]==B255
 	let b = [V299, V0, V256, V299]
-	assert b[0] == V299 && b[2] == V256 && len(unique(b)) == 3 && contains(b, V256)
+	assert b[0]==V299&&b[2]==V256&&len(unique(b))==3&&contains(b, V256)
 	let m = {V256: 1}
-	assert keys(m)[0] == V256
+	assert keys(m)[0]==V256
 	var hit = 0
 	for x in b {
 		match x {
 			V299 => hit += 1
-			V256 | V255 => hit += 10
+			V256|V255 => hit += 10
 			_ => {}
 		}
 	}
-	assert hit == 12
+	assert hit==12
 	match a[0] {
 		B255 => hit = 0
 		_ => hit = 1
 	}
-	assert hit == 0
+	assert hit==0
 }
 
 test "in structs" {
 	let c = Car { color: Blue, big: V299, doors: 4 }
 	c.color = Green
-	assert c.color == Green && c.big == V299 && c.doors == 4
+	assert c.color==Green&&c.big==V299&&c.doors==4
 	let cars = [c, Car { color: Red, big: V3, doors: 2 }]
 	let bigs = map(cars, x => x.big)
 	sort_by(bigs, b => str(b))
-	assert bigs[0] == V299 && bigs[1] == V3 && !contains(bigs, V4)
-	sort_by(bigs, (a, b) => a == V3 && b != V3)
-	assert bigs[0] == V3 && array(3, V257)[2] == V257 && len(copy(bigs)) == 2
+	assert bigs[0]==V299&&bigs[1]==V3&&!contains(bigs, V4)
+	sort_by(bigs, (a, b) => a==V3&&b!=V3)
+	assert bigs[0]==V3&&array(3, V257)[2]==V257&&len(copy(bigs))==2
 	reverse(bigs)
 	push(bigs, V298)
-	assert pop(bigs) == V298 && bigs[1] == V3
+	assert pop(bigs)==V298&&bigs[1]==V3
 }
 
 fn main() {

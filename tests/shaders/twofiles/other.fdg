@@ -12,10 +12,10 @@ fn spun() -> vec2 {
 	var body = start()
 	body.pos.yx = vec2(5.0, 6.0)
 	body.spin.wz = body.pos
-	return body.pos + body.spin.zw
+	return body.pos+body.spin.zw
 }
 
 test "a swizzle of a field of this file's Body" {
 	let v = spun()
-	assert v.x == 11.0 && v.y == 11.0
+	assert v.x==11.0&&v.y==11.0
 }

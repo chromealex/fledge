@@ -2,34 +2,34 @@ use process
 
 test "run and capture" {
 	let o = process.run("echo", ["hi", "two words"])?
-	assert o.code == 0 && o.out == "hi two words\n" && o.err == ""
+	assert o.code==0&&o.out=="hi two words\n"&&o.err==""
 	let p = process.pipe("tr", ["a-z", "A-Z"], "hello")?
-	assert p.out == "HELLO"
+	assert p.out=="HELLO"
 	let s = process.shell("echo oops >&2; exit 3")?
-	assert s.code == 3 && s.err == "oops\n" && s.out == ""
+	assert s.code==3&&s.err=="oops\n"&&s.out==""
 	let k = process.shell("kill -9 $$")?
-	assert k.code == 137
+	assert k.code==137
 	let big = process.shell("yes | head -c 3000000")?
-	assert len(big.out) == 3000000
+	assert len(big.out)==3000000
 	let echo = process.pipe("cat", [], big.out)?
-	assert len(echo.out) == 3000000
+	assert len(echo.out)==3000000
 }
 
 test "a program that is not there" {
 	if let o = process.run("no-such-program-x", []) {
 		assert false
 	} else e {
-		assert e == "process: cannot run no-such-program-x: No such file or directory"
+		assert e=="process: cannot run no-such-program-x: No such file or directory"
 	}
 }
 
 test "environment" {
-	assert (process.env("FLEDGE_NO_SUCH_VAR") ?? "none") == "none"
+	assert (process.env("FLEDGE_NO_SUCH_VAR")??"none")=="none"
 	process.set_env("FLEDGE_TEST_VAR", "a b")?
-	assert (process.env("FLEDGE_TEST_VAR") ?? "") == "a b"
-	assert process.shell("printf %s \"$FLEDGE_TEST_VAR\"")?.out == "a b"
+	assert (process.env("FLEDGE_TEST_VAR")??"")=="a b"
+	assert process.shell("printf %s \"$FLEDGE_TEST_VAR\"")?.out=="a b"
 	process.unset_env("FLEDGE_TEST_VAR")
-	assert (process.env("FLEDGE_TEST_VAR") ?? "none") == "none"
+	assert (process.env("FLEDGE_TEST_VAR")??"none")=="none"
 	if let _ = process.set_env("A=B", "x") {
 		assert false
 	}
@@ -38,14 +38,14 @@ test "environment" {
 test "folder and pid" {
 	let here = process.cwd()
 	process.cd("/")?
-	assert process.cwd() == "/"
+	assert process.cwd()=="/"
 	process.cd(here)?
-	assert process.cwd() == here
-	assert process.pid() > 1
+	assert process.cwd()==here
+	assert process.pid()>1
 	if let _ = process.cd("/no/such/dir") {
 		assert false
 	} else e {
-		assert e == "process: cannot change to /no/such/dir: No such file or directory"
+		assert e=="process: cannot change to /no/such/dir: No such file or directory"
 	}
 }
 

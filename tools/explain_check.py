@@ -91,7 +91,7 @@ def write(dirname, example):
             continue
         files[name] = files.get(name, "") + line + "\n"
     for n, src in files.items():
-        with open(os.path.join(dirname, n), "w", encoding="utf-8") as f:
+        with open(os.path.join(dirname, n), "w", encoding="utf-8", newline="\n") as f:
             f.write(src.rstrip("\n") + "\n")
     return os.path.join(dirname, "main.fdg")
 
@@ -100,6 +100,9 @@ def fledge(*args, cwd):
     env = dict(os.environ)
     env.pop("ANTHROPIC_BASE_URL", None)
     env.pop("OPENAI_BASE_URL", None)
+    # examples run as on a machine of a programmer: in CI (GitHub sets CI=true) snap() would write no snapshot
+    env.pop("CI", None)
+    env.pop("FLEDGE_SNAP", None)
     try:
         r = subprocess.run([FLEDGE, *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=120,
                            stdin=subprocess.DEVNULL)
@@ -129,12 +132,14 @@ def gives(code, main, cwd):
 def formatted(example, d):
     """The example as `fledge fmt` writes it."""
     write(d, example)
-    files = sorted(glob.glob(os.path.join(d, "*.fdg")), key=lambda f: (not f.endswith("/main.fdg"), f))
+    # glob gives d\main.fdg on Windows
+    is_main = lambda f: os.path.basename(f) == "main.fdg"
+    files = sorted(glob.glob(os.path.join(d, "*.fdg")), key=lambda f: (not is_main(f), f))
     fledge("fmt", *files, cwd=d)
     parts = []
     for f in files:
         src = open(f, encoding="utf-8").read().rstrip("\n")
-        parts.append(src if f.endswith("/main.fdg") else f"// file: {os.path.basename(f)}\n{src}")
+        parts.append(src if is_main(f) else f"// file: {os.path.basename(f)}\n{src}")
     return "\n".join(parts)
 
 
@@ -143,7 +148,7 @@ def fmt_page(path, tmp):
     new = re.sub(r"^```(wrong|right)\n(.*?)^```$", lambda m: f"```{m.group(1)}\n{formatted(m.group(2), os.path.join(tmp, 'fmt'))}\n```",
                  text, flags=re.M | re.S)
     if new != text:
-        open(path, "w", encoding="utf-8").write(new)
+        open(path, "w", encoding="utf-8", newline="\n").write(new)
         print(f"formatted {path}")
 
 

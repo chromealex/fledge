@@ -1,6 +1,6 @@
 // expect FDG1008 "line 9"
 fn check(n: int) -> int {
-	assert n < 5
+	assert n<5
 	return n
 }
 fn main() {

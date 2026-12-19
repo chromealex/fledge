@@ -185,12 +185,16 @@ static int fdg_window_load(void) {
     return 1;
 }
 
+// the runtime's checks of capabilities (spec/permissions.md); each stops the program when it is not allowed
+void tn_cap_need(int32_t kind, const char *what);
+
 // A window of w x h pixels, or an offscreen one (real false). NULL when it cannot open, see fdg_window_error.
 void *fdg_window_open(const char *title, int32_t w, int32_t h, _Bool real) {
     if (w <= 0 || h <= 0) { strcpy(fdg_window_err, "width and height must be above 0"); return 0; }
     fdg_window_t *x = calloc(1, sizeof *x);
     x->w = w; x->h = h; x->last = fdg_window_now();
     if (!real) { fdg_window_err[0] = 0; return x; }
+    tn_cap_need('d', "open a window");
     if (!fdg_window_load()) { free(x); return 0; }
     // centred (0x2FFF0000), shown (0x4) and resizable (0x20); the picture scales with the window
     x->win = fdg_window_sdl.CreateWindow(title, 0x2FFF0000, 0x2FFF0000, w, h, 0x4 | 0x20);

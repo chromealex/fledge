@@ -5,7 +5,7 @@ fn main() {
 	let a = [1, 2, 3]
 	match args()[0] {
 		"index" => print(inner.at(a, 3))
-		"divide" => print(other.divide(1, len(a) - 3))
+		"divide" => print(other.divide(1, len(a)-3))
 		"overflow" => print(other.twice(2000000000))
 		"key" => print(inner.look({"a": 1}, "\"line\":7"))
 		"number" => print(other.number("x"))

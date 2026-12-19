@@ -56,6 +56,13 @@ A host function must not call `fledge_call`.
 
 `fledge_reload(p, source, &err)` (EXPERIMENTAL) replaces the functions of a program, also during a call: spec/hot.md.
 
+## Capabilities (EXPERIMENTAL)
+
+An embedded program may not touch files, the network, the environment or other programs: a `use` of what needs
+that is FDG0018 when it compiles. `fledge_allow("read:./data,net:api.example.com", &err)` grants capabilities to
+the programs compiled after it; `"all"` lifts every limit, `"none"` is the start. The program's own `allow` lines
+grant nothing. Paths and hosts outside the grant stop the call with FDG1027. Names: spec/permissions.md.
+
 ## Limits
 
 Programs run in the interpreter (`fledge run --interpret`), not as machine code.

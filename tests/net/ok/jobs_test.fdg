@@ -6,7 +6,7 @@ const T = "target/test_jobs_t.txt"
 
 fn add(path: str, s: str) {
 	let old = if_exists(path)
-	write_file(path, old + s)
+	write_file(path, old+s)
 }
 
 fn if_exists(path: str) -> str {
@@ -35,17 +35,17 @@ test "after runs once, in order of time" {
 	write_file(A, "")
 	jobs.after(0.06, second)
 	jobs.after(0.02, first)
-	assert jobs.count() == 2
+	assert jobs.count()==2
 	jobs.wait()
-	assert read_file(A) == "12"
-	assert jobs.count() == 0
+	assert read_file(A)=="12"
+	assert jobs.count()==0
 }
 
 test "every runs until cancelled; errors do not stop it" {
 	write_file(T, "")
 	let j = jobs.every(0.01, tick)
 	let b = jobs.every(0.01, broken)
-	while len(read_file(T)) < 10 {
+	while len(read_file(T))<10 {
 	}
 	assert jobs.cancel(j)
 	assert jobs.cancel(b)
@@ -53,7 +53,7 @@ test "every runs until cancelled; errors do not stop it" {
 	jobs.wait()
 	let s = read_file(T)
 	assert contains(s, "t")
-	assert len(split(s, "b")) >= 3
+	assert len(split(s, "b"))>=3
 }
 
 test "cancel before it runs" {
@@ -61,7 +61,7 @@ test "cancel before it runs" {
 	let j = jobs.after(0.05, first)
 	assert jobs.cancel(j)
 	jobs.wait()
-	assert read_file(A) == ""
+	assert read_file(A)==""
 }
 
 fn main() {

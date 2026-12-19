@@ -2,5 +2,5 @@
 fn main() {
 	let a = atomic(0)
 	let b = atomic(0)
-	assert a == b
+	assert a==b
 }

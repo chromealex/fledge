@@ -8,5 +8,5 @@ fn main() {
 	for i in 0..n {
 		sum += random.f64()
 	}
-	print(int(sum / f64(n) * 100.0 + 0.5))
+	print(int(sum/f64(n)*100.0+0.5))
 }

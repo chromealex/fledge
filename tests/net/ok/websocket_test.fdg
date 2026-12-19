@@ -4,16 +4,16 @@ use websocket
 fn echo(ws: websocket.Socket) {
 	while true {
 		if let m = websocket.receive(ws) {
-			if m == "bye" {
+			if m=="bye" {
 				return
 			}
-			if m == "crash" {
+			if m=="crash" {
 				let xs: [int] = []
 				print(xs[1])
 			}
 			if starts_with(m, "bin") {
 				if let _ = websocket.send_bytes(ws, m) {} else { return }
-			} else if let _ = websocket.send(ws, "echo: " + m) {} else {
+			} else if let _ = websocket.send(ws, "echo: "+m) {} else {
 				return
 			}
 		} else {
@@ -23,30 +23,30 @@ fn echo(ws: websocket.Socket) {
 }
 
 fn url(s: websocket.Server) -> str {
-	return "ws://127.0.0.1:" + str(s.port) + "/chat?room=1"
+	return "ws://127.0.0.1:"+str(s.port)+"/chat?room=1"
 }
 
 test "echo, long and binary messages" {
 	let s = websocket.start(0, echo)?
 	let c = websocket.connect(url(s))?
 	websocket.send(c, "hello")?
-	assert websocket.receive(c)? == "echo: hello"
+	assert websocket.receive(c)?=="echo: hello"
 	let long = join(array(100000, "abcdefghij"), "")
 	websocket.send(c, long)?
-	assert websocket.receive(c)? == "echo: " + long
-	let b = "bin" + chr(0) + chr(255)
+	assert websocket.receive(c)?=="echo: "+long
+	let b = "bin"+chr(0)+chr(255)
 	websocket.send_bytes(c, b)?
-	assert websocket.receive(c)? == b
+	assert websocket.receive(c)?==b
 	for i in 0..200 {
 		websocket.send(c, str(i))?
 	}
 	var ok = 0
 	for i in 0..200 {
-		if websocket.receive(c)? == "echo: " + str(i) {
+		if websocket.receive(c)?=="echo: "+str(i) {
 			ok += 1
 		}
 	}
-	assert ok == 200
+	assert ok==200
 	websocket.close(c)
 	websocket.stop(s)
 }
@@ -56,9 +56,9 @@ test "the server ends a connection by returning" {
 	let c = websocket.connect(url(s))?
 	websocket.send(c, "bye")?
 	if let m = websocket.receive(c) {
-		assert m == "never"
+		assert m=="never"
 	} else e {
-		assert e == "closed"
+		assert e=="closed"
 	}
 	assert !websocket.is_open(c)
 	websocket.close(c)
@@ -73,12 +73,12 @@ test "many clients at once, and a crash in one handler" {
 	}
 	let bad = websocket.connect(url(s))?
 	websocket.send(bad, "crash")?
-	assert (websocket.receive(bad) ?? "gone") == "gone"
+	assert (websocket.receive(bad)??"gone")=="gone"
 	for i in 0..20 {
-		websocket.send(cs[i], "n" + str(i))?
+		websocket.send(cs[i], "n"+str(i))?
 	}
 	for i in 0..20 {
-		assert websocket.receive(cs[i])? == "echo: n" + str(i)
+		assert websocket.receive(cs[i])?=="echo: n"+str(i)
 		websocket.close(cs[i])
 	}
 	websocket.close(bad)
@@ -89,9 +89,9 @@ test "errors" {
 	if let c = websocket.connect("wss://127.0.0.1:1/") { assert false } else e { assert starts_with(e, "cannot connect") }
 	// TLS to a server that speaks plain ws://: the handshake fails
 	let s = websocket.start(0, echo)?
-	if let c = websocket.connect("wss://127.0.0.1:" + str(s.port) + "/") { assert false } else e { assert starts_with(e, "TLS") }
+	if let c = websocket.connect("wss://127.0.0.1:"+str(s.port)+"/") { assert false } else e { assert starts_with(e, "TLS") }
 	websocket.stop(s)
-	if let x = websocket.start_tls(0, "/no/cert.pem", "/no/key.pem", echo) { assert false } else e { assert find(e, "cannot serve TLS") >= 0 }
+	if let x = websocket.start_tls(0, "/no/cert.pem", "/no/key.pem", echo) { assert false } else e { assert find(e, "cannot serve TLS")>=0 }
 	if let c = websocket.connect("http://x/") { assert false } else e { assert starts_with(e, "a websocket URL") }
 	if let c = websocket.connect("ws://127.0.0.1:1/") { assert false } else e { assert starts_with(e, "cannot connect") }
 }

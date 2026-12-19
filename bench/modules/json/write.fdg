@@ -20,6 +20,6 @@ struct User {
 }
 
 fn main() {
-	let users = json.read([User], read_file(args()[0] + "/data.json"))?
+	let users = json.read([User], read_file(args()[0]+"/data.json"))?
 	print(len(json.write(users)))
 }

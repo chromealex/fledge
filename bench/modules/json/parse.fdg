@@ -2,7 +2,7 @@
 use json
 
 fn main() {
-	let v = json.parse(read_file(args()[0] + "/data.json"))?
+	let v = json.parse(read_file(args()[0]+"/data.json"))?
 	var ages: long = 0
 	var tags = 0
 	match v {
@@ -17,7 +17,7 @@ fn main() {
 					_ => {}
 				}
 			}
-			print(str(len(users)) + " " + str(ages) + " " + str(tags))
+			print(str(len(users))+" "+str(ages)+" "+str(tags))
 		}
 		_ => print("not an array")
 	}

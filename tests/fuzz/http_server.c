@@ -25,6 +25,13 @@ char *tn_mark(void) { return 0; }
 void tn_release(char *m) { (void)m; }
 void tn_thread_init(void) {}
 const char *tn_guarded(void (*f)(void *), void *arg) { f(arg); return 0; }
+// capabilities (spec/permissions.md): everything is allowed here
+int32_t tn_caps_limited(void) { return 0; }
+void tn_cap_path(const char *path, int32_t how) { (void)path; (void)how; }
+void tn_cap_net(const char *host, int32_t port, int32_t listen) { (void)host; (void)port; (void)listen; }
+void tn_cap_url(const char *url, int32_t port) { (void)url; (void)port; }
+int32_t tn_cap_url_ok(const char *url, int32_t port) { (void)url; (void)port; return 1; }
+int32_t tn_cap_take_llm(void) { return 0; }
 void *tn_module_text(const char *s, int64_t n) {
     if (n < 0 || n > (1 << 30)) abort();
     char *p = keep(malloc((size_t)n + 4));

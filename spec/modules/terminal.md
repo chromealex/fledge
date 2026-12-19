@@ -31,14 +31,14 @@ use terminal
 fn main() {
 	terminal.raw(true)
 	terminal.clear()
-	print(terminal.bold(terminal.color("Press keys, q quits", "green")) + "\r")
+	print(terminal.bold(terminal.color("Press keys, q quits", "green"))+"\r")
 	while true {
 		let k = terminal.key(-1)
-		if k == "q" || k == "ctrl+c" || k == "eof" {
+		if k=="q"||k=="ctrl+c"||k=="eof" {
 			break
 		}
 		terminal.clear_line()
-		terminal.write("key: " + k)
+		terminal.write("key: "+k)
 	}
 	terminal.raw(false)
 	print("")

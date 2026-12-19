@@ -22,6 +22,12 @@ pub enum Kind {
     Config,
     /// `snap(name, x)`: the text of x as Fledge writes it, on one line (src/runtime.c lays it out)
     Snap,
+    /// `reflect.encode(x)`
+    Encode,
+    /// `reflect.decode(T, bytes)`
+    Decode,
+    /// `prop.any(T)`: a value drawn by the generators of std/prop.fdg
+    Any,
 }
 #[derive(Clone, Debug)]
 pub struct Need {
@@ -47,6 +53,9 @@ pub fn func(kind: Kind, t: &Ty) -> String {
         Kind::Write => "write",
         Kind::Config => "config",
         Kind::Snap => "snap",
+        Kind::Encode => "encode",
+        Kind::Decode => "decode",
+        Kind::Any => "any",
     };
     format!("{k}_{}", mangle(t))
 }
@@ -57,6 +66,8 @@ pub struct Gen<'a> {
     homes: (Vec<usize>, Vec<usize>),
     /// the file of json, if the program uses it
     json: Option<usize>,
+    /// the file of prop, if the program uses it
+    prop: Option<usize>,
     /// files the made file uses, with their names there
     uses: BTreeMap<usize, String>,
     done: HashSet<String>,
@@ -64,18 +75,19 @@ pub struct Gen<'a> {
     pub errs: Vec<Diag>,
     /// the call that wants the type at hand, for errors
     sp: Span,
+    /// making `reflect.encode` or `decode`, not json
+    binary: bool,
 }
 
 impl<'a> Gen<'a> {
-    pub fn new(p: &'a Prog, homes: (Vec<usize>, Vec<usize>), json: Option<usize>, config: Option<usize>) -> Gen<'a> {
+    pub fn new(p: &'a Prog, homes: (Vec<usize>, Vec<usize>), json: Option<usize>, config: Option<usize>, reflect: Option<usize>, prop: Option<usize>) -> Gen<'a> {
         let mut uses = BTreeMap::new();
-        if let Some(j) = json {
-            uses.insert(j, "json".to_string());
+        for (f, n) in [(prop, "prop"), (json, "json"), (config, "config"), (reflect, "reflect")] {
+            if let Some(f) = f {
+                uses.insert(f, n.to_string());
+            }
         }
-        if let Some(c) = config {
-            uses.insert(c, "config".to_string());
-        }
-        Gen { p, homes, json, uses, done: HashSet::new(), out: String::new(), errs: vec![], sp: Span::default() }
+        Gen { p, homes, json, prop, uses, done: HashSet::new(), out: String::new(), errs: vec![], sp: Span::default(), binary: false }
     }
 
     /// The source of the made file, with its `use` lines; `paths` gives the path of each file.
@@ -101,7 +113,17 @@ impl<'a> Gen<'a> {
         }
     }
     fn is_value(&self, t: &Ty) -> bool {
-        matches!(t, Ty::Enum(i, _) if Some(self.homes.1[*i]) == self.json && self.p.enums[*i].name == "Value")
+        !self.binary && matches!(t, Ty::Enum(i, _) if Some(self.homes.1[*i]) == self.json && self.p.enums[*i].name == "Value")
+    }
+    /// What a `T?` holds.
+    fn opt(&self, t: &Ty) -> Option<Ty> {
+        match t {
+            Ty::Enum(i, 0) if self.p.enums[*i].names == "some none" && self.p.enums[*i].name.ends_with('?') => self.p.enums[*i].variants[0].tys.first().cloned(),
+            _ => None,
+        }
+    }
+    fn what(&self) -> &'static str {
+        if self.binary { "reflect" } else { "json" }
     }
     fn alias(&mut self, file: usize) -> String {
         let n = self.uses.len();
@@ -134,6 +156,10 @@ impl<'a> Gen<'a> {
                     return format!("{a}.{name}[{}]", args.join(", "));
                 }
                 format!("{a}.{}", s.name)
+            }
+            Ty::Enum(i, _) if self.option(*i).is_some() => {
+                let x = self.option(*i).unwrap().clone();
+                format!("{}?", self.tname(&x))
             }
             Ty::Enum(i, _) => {
                 let a = self.alias(self.homes.1[*i]);
@@ -188,6 +214,20 @@ impl<'a> Gen<'a> {
             _ => {}
         }
     }
+    /// What enum `i` holds if it is the enum of a `T?`.
+    fn option(&self, i: usize) -> Option<&Ty> {
+        let e = &self.p.enums[i];
+        if e.name.ends_with('?') && e.names == "some none" {
+            e.variants[0].tys.first()
+        } else {
+            None
+        }
+    }
+    /// Is enum `i` the enum of a `T!E`?
+    fn result(&self, i: usize) -> bool {
+        let e = &self.p.enums[i];
+        e.names == "ok err" && e.name.contains('!')
+    }
     /// The name of a type for messages.
     fn shown(&self, t: &Ty) -> String {
         match t {
@@ -195,6 +235,9 @@ impl<'a> Gen<'a> {
             Ty::Map(k, v) => format!("{{{}: {}}}", self.shown(k), self.shown(v)),
             Ty::Struct(i) => self.p.structs[*i].name.clone(),
             Ty::Enum(i, _) => self.p.enums[*i].name.clone(),
+            Ty::Fn(..) => "a function value".into(),
+            Ty::Ptr => "a ptr".into(),
+            Ty::Handle(..) => "a task, channel, mutex or atomic".into(),
             t => crate::check::type_name(t).to_string(),
         }
     }
@@ -204,12 +247,16 @@ impl<'a> Gen<'a> {
             Ty::Struct(i) => &self.p.structs[*i],
             Ty::Enum(i, _) => {
                 let e = &self.p.enums[*i];
-                if e.name.starts_with('_') {
-                    self.fail(format!("json cannot reach `{}`, which is private to its file because its name begins with `_`", e.name));
+                let w = self.what();
+                if self.opt(t).is_some() {
+                    return true;
+                }
+                if e.names.contains(['?', '!']) || e.name.contains('!') {
+                    self.fail(format!("{w} cannot store `{}`; store the value, or an enum of your own", e.name));
                     return false;
                 }
-                if !t.is_plain_enum() && !self.is_value(t) {
-                    self.fail(format!("json reads and writes enums without values, as their names, and json.Value; `{}` has values", e.name));
+                if e.name.starts_with('_') {
+                    self.fail(format!("{w} cannot reach `{}`, which is private to its file because its name begins with `_`", e.name));
                     return false;
                 }
                 return true;
@@ -218,7 +265,7 @@ impl<'a> Gen<'a> {
         };
         let private = if s.name.starts_with('_') { Some(&s.name) } else { s.fields.iter().map(|f| &f.0).find(|f| f.starts_with('_')) };
         if let Some(n) = private {
-            let m = format!("json cannot reach `{n}` of `{}`, which is private to its file because its name begins with `_`", s.name);
+            let m = format!("{} cannot reach `{n}` of `{}`, which is private to its file because its name begins with `_`", self.what(), s.name);
             self.fail(m);
             return false;
         }
@@ -226,7 +273,16 @@ impl<'a> Gen<'a> {
     }
 
     fn top(&mut self, kind: Kind, t: &Ty) {
+        self.binary = matches!(kind, Kind::Encode | Kind::Decode);
         let name = func(kind, t);
+        if kind == Kind::Any {
+            if self.done.insert(name.clone()) && self.prop.is_some() && self.drawable(t, &mut HashSet::new()) {
+                let tn = self.tname(t);
+                let (g, sh) = (self.gen(t, "0"), self.show(t, "v"));
+                let _ = write!(self.out, "\nfn {name}() -> {tn} {{\n    let v = {g}\n    prop.note({sh})\n    return v\n}}\n");
+            }
+            return;
+        }
         if kind == Kind::Snap {
             if self.done.insert(name.clone()) && self.snap_ok(t, &mut vec![]) {
                 let tn = self.tname(t);
@@ -248,11 +304,19 @@ impl<'a> Gen<'a> {
                 let rd = self.rd(t);
                 let _ = write!(self.out, "\nfn {name}(path: str) -> {tn}! {{\n    let r = config.reader(path)\n    let x = {rd}\n    json.done(r)\n    if r.err != \"\" {{\n        fail(r.err)\n    }}\n    return x\n}}\n");
             }
+            Kind::Encode => {
+                let e = self.enc(t, "x");
+                let _ = write!(self.out, "\nfn {name}(x: {tn}) -> [u8] {{\n    let out: [u8] = []\n    {e}\n    return out\n}}\n");
+            }
+            Kind::Decode => {
+                let d = self.dec(t);
+                let _ = write!(self.out, "\nfn {name}(b: [u8]) -> {tn}! {{\n    let r = reflect.reader(b)\n    let x = {d}\n    reflect.done(r)\n    if r.err != \"\" {{\n        fail(r.err)\n    }}\n    return x\n}}\n");
+            }
             Kind::Write => {
                 let w = self.wr(t, "x", "indent");
                 let _ = write!(self.out, "\nfn {name}(x: {tn}, indent: int) -> str {{\n    let out: [str] = []\n    {w}\n    return join(out, \"\")\n}}\n");
             }
-            Kind::Snap => {}
+            Kind::Snap | Kind::Any => {}
         }
     }
     /// Is every type inside `t` one that json can handle?
@@ -264,7 +328,7 @@ impl<'a> Gen<'a> {
         match t {
             Ty::Arr(x) => self.check_in(x, seen),
             Ty::Map(k, v) => {
-                if !matches!(**k, Ty::Str | Ty::Int | Ty::Long) {
+                if !self.binary && !matches!(**k, Ty::Str | Ty::Int | Ty::Long) {
                     self.fail(format!("json keys are text; a map for json has str, int or long keys, not {}", self.shown(k)));
                     return false;
                 }
@@ -280,7 +344,21 @@ impl<'a> Gen<'a> {
                 let tys = self.p.structs[*i].tys.clone();
                 tys.iter().all(|f| self.check_in(f, seen))
             }
-            Ty::Enum(..) => self.reachable(t),
+            Ty::Enum(i, _) => {
+                if !self.reachable(t) {
+                    return false;
+                }
+                if t.is_plain_enum() || self.is_value(t) || !seen.insert(usize::MAX - *i) {
+                    return true;
+                }
+                let tys: Vec<Ty> = self.p.enums[*i].variants.iter().flat_map(|v| v.tys.clone()).collect();
+                tys.iter().all(|f| self.check_in(f, seen))
+            }
+            Ty::I128 | Ty::U128 if self.binary => true,
+            Ty::Fn(..) | Ty::Ptr | Ty::Handle(..) => {
+                self.fail(format!("{} cannot store {}", self.what(), self.shown(t)));
+                false
+            }
             Ty::I128 | Ty::U128 => {
                 self.fail("json reads and writes whole numbers up to u64; store an i128 or u128 as a str".into());
                 false
@@ -329,6 +407,34 @@ impl<'a> Gen<'a> {
                 let rd = self.rd(v);
                 let _ = write!(b, "    let m: {tn} = {{}}\n    if json.open(r, '{{') {{\n        while json.next_key(r) {{\n            let k = {key}\n            m[k] = {rd}\n        }}\n    }}\n    return m\n");
             }
+            Ty::Enum(..) if self.opt(t).is_some() => {
+                let rd = self.rd(&self.opt(t).unwrap());
+                let _ = write!(b, "    if json.null(r) {{\n        return none\n    }}\n    return {rd}\n");
+            }
+            Ty::Enum(i, _) if !t.is_plain_enum() => {
+                let e = &self.p.enums[*i];
+                let (ename, first) = (e.name.clone(), e.variants[0].name.clone());
+                let variants: Vec<(String, Vec<Ty>)> = e.variants.iter().map(|v| (v.name.clone(), v.tys.clone())).collect();
+                let mut plain = String::new();
+                let mut arms = String::new();
+                for (n, tys) in &variants {
+                    if tys.is_empty() {
+                        let _ = writeln!(plain, "            \"{n}\" => return {tn}.{n}");
+                        continue;
+                    }
+                    let _ = writeln!(arms, "                \"{n}\" => {{\n                    if json.open(r, '[') {{");
+                    let mut vals = vec![];
+                    for (k, vt) in tys.iter().enumerate() {
+                        let (vtn, d, rd) = (self.tname(&vt.val()), self.default(vt), self.rd(vt));
+                        let _ = writeln!(arms, "                        var a{k}: {vtn} = {d}\n                        if json.next_item(r) {{\n                            a{k} = {rd}\n                        }} else {{\n                            json.bad(r, \"{n}\", \"{ename}\")\n                        }}");
+                        vals.push(format!("a{k}"));
+                    }
+                    let _ = writeln!(arms, "                        if json.next_item(r) {{\n                            json.bad(r, \"{n}\", \"{ename}\")\n                        }}\n                        x = {tn}.{n}({})\n                    }}\n                }}", vals.join(", "));
+                }
+                let d = self.default(t);
+                let _ = write!(b, "    json.space(r)\n    if r.i < r.n && r.s[r.i] == '\"' {{\n        let s = json.string(r)\n        match s {{\n{plain}            _ => {{}}\n        }}\n        json.bad(r, s, \"{ename}\")\n        return {tn}.{first}\n    }}\n");
+                let _ = write!(b, "    var x: {tn} = {d}\n    if json.open(r, '{{') {{\n        while json.next_key(r) {{\n            match r.key {{\n{arms}                _ => {{\n                    json.bad(r, r.key, \"{ename}\")\n                    json.skip(r)\n                }}\n            }}\n        }}\n    }}\n    return x\n");
+            }
             Ty::Enum(i, _) => {
                 let e = &self.p.enums[*i];
                 let _ = writeln!(b, "    let s = json.string(r)\n    match s {{");
@@ -353,7 +459,8 @@ impl<'a> Gen<'a> {
                     let _ = writeln!(b, "    if !s{k} {{ json.missing(r, \"{n}\", \"{sname}\") }}");
                 }
                 let inits: Vec<String> = fields.iter().enumerate().map(|(k, (n, _))| format!("{n}: f{k}")).collect();
-                let _ = writeln!(b, "    return {tn} {{ {} }}", inits.join(", "));
+                // a broken invariant (spec/contracts.md) is an error of the reader; src/contracts.rs fills in `_invariant`
+                let _ = writeln!(b, "    let v = {tn} {{ {} }}\n    json.invalid(r, _invariant(v, \"{tn}\"))\n    return v", inits.join(", "));
             }
             _ => return, // a type that did not check: its error is reported elsewhere
         }
@@ -368,7 +475,18 @@ impl<'a> Gen<'a> {
             Ty::Arr(_) => "[]".into(),
             Ty::Map(..) => "{}".into(),
             t if self.is_value(t) => "json.Value.Null".into(),
-            Ty::Enum(i, _) => format!("{}.{}", self.tname(t), self.p.enums[*i].variants[0].name),
+            Ty::Enum(..) if self.opt(t).is_some() => "none".into(),
+            Ty::Enum(i, _) => {
+                let v = &self.p.enums[*i].variants[0];
+                let (n, tys) = (v.name.clone(), v.tys.clone());
+                let tn = self.tname(t);
+                if tys.is_empty() {
+                    format!("{tn}.{n}")
+                } else {
+                    let ds: Vec<String> = tys.iter().map(|x| self.default(x)).collect();
+                    format!("{tn}.{n}({})", ds.join(", "))
+                }
+            }
             Ty::Struct(i) => {
                 let f = format!("d_{}", mangle(t));
                 if self.done.insert(f.clone()) {
@@ -395,8 +513,8 @@ impl<'a> Gen<'a> {
             Ty::F32 => format!("push(out, json.num(f64({x})))"),
             Ty::Str => format!("push(out, json.quote({x}))"),
             t if self.is_value(t) => format!("json.put({x}, out, {ind})"),
-            Ty::Enum(..) => format!("push(out, json.quote(str({x})))"),
-            Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) => {
+            Ty::Enum(..) if t.is_plain_enum() => format!("push(out, json.quote(str({x})))"),
+            Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(..) => {
                 let f = format!("w_{}", mangle(t));
                 if self.done.insert(f.clone()) {
                     self.writer(&f, t);
@@ -432,6 +550,28 @@ impl<'a> Gen<'a> {
                     }
                     b.push_str("    json.close(out, indent, \"}\")\n");
                 }
+            }
+            Ty::Enum(..) if self.opt(t).is_some() => {
+                let w = self.wr(&self.opt(t).unwrap(), "v", "indent");
+                let _ = write!(b, "    if let v = x {{\n        {w}\n    }} else {{\n        push(out, \"null\")\n    }}\n");
+            }
+            Ty::Enum(i, _) => {
+                let variants: Vec<(String, Vec<Ty>)> = self.p.enums[*i].variants.iter().map(|v| (v.name.clone(), v.tys.clone())).collect();
+                let _ = writeln!(b, "    match x {{");
+                for (n, tys) in &variants {
+                    if tys.is_empty() {
+                        let _ = writeln!(b, "        {n} => push(out, \"\\\"{n}\\\"\")");
+                        continue;
+                    }
+                    let names: Vec<String> = (0..tys.len()).map(|k| format!("a{k}")).collect();
+                    let _ = write!(b, "        {n}({}) => {{\n            push(out, \"{{\")\n            json.field(out, indent, 0, \"{n}\")\n            let d = json.deeper(indent)\n            push(out, \"[\")\n", names.join(", "));
+                    for (k, vt) in tys.iter().enumerate() {
+                        let w = self.wr(vt, &format!("a{k}"), "json.deeper(d)");
+                        let _ = write!(b, "            json.item(out, d, {k})\n            {w}\n");
+                    }
+                    let _ = write!(b, "            json.close(out, d, \"]\")\n            json.close(out, indent, \"}}\")\n        }}\n");
+                }
+                b.push_str("    }\n");
             }
             _ => return, // a type that did not check: its error is reported elsewhere
         }
@@ -604,5 +744,378 @@ impl<'a> Gen<'a> {
             _ => return,
         }
         let _ = write!(self.out, "\nfn {f}(x: {tn}, out: [str]) {{\n{b}}}\n");
+    }
+    /// A statement that appends the bytes of `x`, a `t`, to `out`.
+    fn enc(&mut self, t: &Ty, x: &str) -> String {
+        match t {
+            Ty::Int => format!("reflect.put_int(out, {x})"),
+            Ty::Long => format!("reflect.put_long(out, {x})"),
+            Ty::U64 => format!("reflect.put_u64(out, {x})"),
+            Ty::I128 => format!("reflect.put_i128(out, {x})"),
+            Ty::U128 => format!("reflect.put_u128(out, {x})"),
+            Ty::Float => format!("reflect.put_f64(out, {x})"),
+            Ty::F32 => format!("reflect.put_f32(out, {x})"),
+            Ty::Bool => format!("reflect.put_bool(out, {x})"),
+            Ty::Str => format!("reflect.put_str(out, {x})"),
+            Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => format!("reflect.put(out, u64(long({x})), {})", t.size()),
+            _ => {
+                let f = format!("be_{}", mangle(t));
+                if self.done.insert(f.clone()) {
+                    self.encoder(&f, t);
+                }
+                format!("{f}({x}, out)")
+            }
+        }
+    }
+    fn encoder(&mut self, f: &str, t: &Ty) {
+        let tn = self.tname(t);
+        let mut b = String::new();
+        match t {
+            Ty::Arr(x) => {
+                let e = self.enc(x, "v");
+                let _ = write!(b, "    reflect.put_len(out, len(x))\n    for v in x {{\n        {e}\n    }}\n");
+            }
+            Ty::Map(k, v) => {
+                let (ek, ev) = (self.enc(k, "k"), self.enc(v, "x[k]"));
+                let _ = write!(b, "    reflect.put_len(out, len(x))\n    for k in keys(x) {{\n        {ek}\n        {ev}\n    }}\n");
+            }
+            Ty::Struct(i) => {
+                let s = &self.p.structs[*i];
+                let fields: Vec<(String, Ty)> = s.fields.iter().map(|f| f.0.clone()).zip(s.tys.iter().cloned()).collect();
+                for (n, ft) in &fields {
+                    let e = self.enc(ft, &format!("x.{n}"));
+                    let _ = writeln!(b, "    {e}");
+                }
+            }
+            Ty::Enum(..) if self.opt(t).is_some() => {
+                let e = self.enc(&self.opt(t).unwrap(), "v");
+                let _ = write!(b, "    if let v = x {{\n        push(out, 1)\n        {e}\n    }} else {{\n        push(out, 0)\n    }}\n");
+            }
+            Ty::Enum(i, _) => {
+                let variants: Vec<(String, Vec<Ty>)> = self.p.enums[*i].variants.iter().map(|v| (v.name.clone(), v.tys.clone())).collect();
+                let _ = writeln!(b, "    match x {{");
+                for (k, (n, tys)) in variants.iter().enumerate() {
+                    let names: Vec<String> = (0..tys.len()).map(|k| format!("a{k}")).collect();
+                    let head = if tys.is_empty() { n.clone() } else { format!("{n}({})", names.join(", ")) };
+                    let _ = write!(b, "        {head} => {{\n            reflect.put_int(out, {k})\n");
+                    for (j, vt) in tys.iter().enumerate() {
+                        let e = self.enc(vt, &format!("a{j}"));
+                        let _ = writeln!(b, "            {e}");
+                    }
+                    b.push_str("        }\n");
+                }
+                b.push_str("    }\n");
+            }
+            _ => return,
+        }
+        let _ = write!(self.out, "\nfn {f}(x: {tn}, out: [u8]) {{\n{b}}}\n");
+    }
+    /// An expression that decodes a `t` from the reader `r`.
+    fn dec(&mut self, t: &Ty) -> String {
+        match t {
+            Ty::Int => "reflect.get_int(r)".into(),
+            Ty::Long => "reflect.get_long(r)".into(),
+            Ty::U64 => "reflect.get_u64(r)".into(),
+            Ty::I128 => "reflect.get_i128(r)".into(),
+            Ty::U128 => "reflect.get_u128(r)".into(),
+            Ty::Float => "reflect.get_f64(r)".into(),
+            Ty::F32 => "reflect.get_f32(r)".into(),
+            Ty::Bool => "reflect.get_bool(r)".into(),
+            Ty::Str => "reflect.get_str(r)".into(),
+            Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 => format!("int(reflect.get_in(r, {}, {}, {}))", t.size(), t.rg().0, t.rg().1),
+            Ty::U32 => format!("reflect.get_in(r, 4, 0, {})", u32::MAX),
+            _ => {
+                let f = format!("bd_{}", mangle(t));
+                if self.done.insert(f.clone()) {
+                    self.decoder(&f, t);
+                }
+                format!("{f}(r)")
+            }
+        }
+    }
+    fn decoder(&mut self, f: &str, t: &Ty) {
+        let tn = self.tname(t);
+        let mut b = String::new();
+        match t {
+            Ty::Arr(x) => {
+                let d = self.dec(x);
+                let _ = write!(b, "    let a: {tn} = []\n    for i in 0..reflect.get_len(r) {{\n        push(a, {d})\n    }}\n    return a\n");
+            }
+            Ty::Map(k, v) => {
+                let (dk, dv) = (self.dec(k), self.dec(v));
+                let _ = write!(b, "    let m: {tn} = {{}}\n    for i in 0..reflect.get_len(r) {{\n        let k = {dk}\n        m[k] = {dv}\n    }}\n    return m\n");
+            }
+            Ty::Struct(i) => {
+                let s = &self.p.structs[*i];
+                let fields: Vec<(String, Ty)> = s.fields.iter().map(|f| f.0.clone()).zip(s.tys.iter().cloned()).collect();
+                let mut inits = vec![];
+                for (k, (n, ft)) in fields.iter().enumerate() {
+                    let d = self.dec(ft);
+                    let _ = writeln!(b, "    let f{k} = {d}");
+                    inits.push(format!("{n}: f{k}"));
+                }
+                let _ = writeln!(b, "    return {tn} {{ {} }}", inits.join(", "));
+            }
+            Ty::Enum(..) if self.opt(t).is_some() => {
+                let d = self.dec(&self.opt(t).unwrap());
+                let _ = write!(b, "    if !reflect.get_bool(r) {{\n        return none\n    }}\n    return {d}\n");
+            }
+            Ty::Enum(i, _) => {
+                let e = &self.p.enums[*i];
+                let (ename, n) = (e.name.clone(), e.variants.len());
+                let variants: Vec<(String, Vec<Ty>)> = e.variants.iter().map(|v| (v.name.clone(), v.tys.clone())).collect();
+                let _ = writeln!(b, "    let t = reflect.get_tag(r, {n}, \"{ename}\")");
+                for (k, (vn, tys)) in variants.iter().enumerate() {
+                    if tys.is_empty() {
+                        let _ = writeln!(b, "    if t == {k} {{\n        return {tn}.{vn}\n    }}");
+                        continue;
+                    }
+                    let _ = writeln!(b, "    if t == {k} {{");
+                    let mut vals = vec![];
+                    for (j, vt) in tys.iter().enumerate() {
+                        let d = self.dec(vt);
+                        let _ = writeln!(b, "        let a{j} = {d}");
+                        vals.push(format!("a{j}"));
+                    }
+                    let _ = writeln!(b, "        return {tn}.{vn}({})\n    }}", vals.join(", "));
+                }
+                let d = self.default(t);
+                let _ = writeln!(b, "    return {d}");
+            }
+            _ => return,
+        }
+        let _ = write!(self.out, "\nfn {f}(r: reflect.Reader) -> {tn} {{\n{b}}}\n");
+    }
+
+    // ---- prop.any(T): generators and the text of their values ----
+
+    /// Can prop.any make a `t`? Reports why not.
+    fn drawable(&mut self, t: &Ty, seen: &mut HashSet<(bool, usize)>) -> bool {
+        match t {
+            Ty::Arr(x) => self.drawable(x, seen),
+            Ty::Map(k, v) => self.drawable(k, seen) && self.drawable(v, seen),
+            Ty::Struct(i) => {
+                if !seen.insert((true, *i)) {
+                    return true;
+                }
+                let s = &self.p.structs[*i];
+                let private = if s.name.starts_with('_') { Some(String::new()) } else { s.fields.iter().map(|f| &f.0).find(|f| f.starts_with('_')).map(|f| format!("`{f}` of ")) };
+                if let Some(n) = private {
+                    let m = format!("prop.any cannot reach {n}`{}`, which is private to its file because its name begins with `_`; write a generator for it", s.name);
+                    self.fail(m);
+                    return false;
+                }
+                let tys = s.tys.clone();
+                tys.iter().all(|f| self.drawable(f, seen))
+            }
+            Ty::Enum(i, _) => {
+                if let Some(x) = self.option(*i).cloned() {
+                    return self.drawable(&x, seen);
+                }
+                if self.result(*i) {
+                    self.fail(format!("prop.any cannot make a `{}`; draw the value and make the error yourself", self.p.enums[*i].name));
+                    return false;
+                }
+                if !seen.insert((false, *i)) {
+                    return true;
+                }
+                let e = &self.p.enums[*i];
+                if e.name.starts_with('_') {
+                    self.fail(format!("prop.any cannot reach `{}`, which is private to its file because its name begins with `_`; write a generator for it", e.name));
+                    return false;
+                }
+                let tys: Vec<Ty> = e.variants.iter().flat_map(|v| v.tys.iter().cloned()).collect();
+                tys.iter().all(|f| self.drawable(f, seen))
+            }
+            Ty::Fn(..) | Ty::Ptr | Ty::Handle(..) | Ty::Void | Ty::Param(..) => {
+                let what = match t {
+                    Ty::Fn(..) => "function value".to_string(),
+                    Ty::Handle(..) => "task, channel, mutex or atomic".to_string(),
+                    t => format!("`{}`", self.shown(t)),
+                };
+                self.fail(format!("prop.any cannot make a {what}; choose some with prop.pick([...]) or write a generator"));
+                false
+            }
+            Ty::Err => false,
+            _ => true,
+        }
+    }
+
+    /// An expression that draws a `t` at depth `d`.
+    fn gen(&mut self, t: &Ty, d: &str) -> String {
+        match t {
+            Ty::Int => "prop.gen_int()".into(),
+            Ty::Long => "prop.gen_long()".into(),
+            Ty::U64 => "prop.gen_u64()".into(),
+            Ty::I128 => "prop.gen_i128()".into(),
+            Ty::U128 => "prop.gen_u128()".into(),
+            Ty::Float => "prop.gen_f64()".into(),
+            Ty::F32 => "f32(prop.gen_f32())".into(),
+            Ty::Bool => "prop.gen_bool()".into(),
+            Ty::Str => format!("prop.gen_str({d})"),
+            Ty::I8 => "prop.gen_in(-128, 127)".into(),
+            Ty::U8 => "prop.gen_in(0, 255)".into(),
+            Ty::I16 => "prop.gen_in(-32768, 32767)".into(),
+            Ty::U16 => "prop.gen_in(0, 65535)".into(),
+            Ty::U32 => "prop.gen_long_in(0, 4294967295)".into(),
+            t => {
+                let f = format!("g_{}", mangle(t));
+                if self.done.insert(f.clone()) {
+                    self.generator(&f, t);
+                }
+                format!("{f}({d})")
+            }
+        }
+    }
+    /// Does data of type `t` hold enum `e` without an array, map or `T?` in between?
+    fn reaches(&self, t: &Ty, e: usize, seen: &mut HashSet<(bool, usize)>) -> bool {
+        match t {
+            Ty::Enum(i, _) if *i == e => true,
+            Ty::Enum(i, _) if self.option(*i).is_none() && seen.insert((false, *i)) => self.p.enums[*i].variants.iter().any(|v| v.tys.iter().any(|x| self.reaches(x, e, seen))),
+            Ty::Struct(i) if seen.insert((true, *i)) => self.p.structs[*i].tys.iter().any(|x| self.reaches(x, e, seen)),
+            _ => false,
+        }
+    }
+    /// A function `f` that draws a struct, enum, array or map.
+    fn generator(&mut self, f: &str, t: &Ty) {
+        let tn = self.tname(t);
+        let mut b = String::new();
+        match t {
+            Ty::Arr(x) => {
+                let g = self.gen(x, "d + 1");
+                let _ = write!(b, "    let a: {tn} = []\n    while prop.gen_more(len(a), d) {{\n        push(a, {g})\n    }}\n    return a\n");
+            }
+            Ty::Map(k, v) => {
+                let (gk, gv) = (self.gen(k, "d + 1"), self.gen(v, "d + 1"));
+                let _ = write!(b, "    let m: {tn} = {{}}\n    var n = 0\n    while prop.gen_more(n, d) {{\n        n += 1\n        let k = {gk}\n        m[k] = {gv}\n    }}\n    return m\n");
+            }
+            Ty::Struct(i) => {
+                let s = &self.p.structs[*i];
+                let fields: Vec<(String, Ty)> = s.fields.iter().map(|f| f.0.clone()).zip(s.tys.iter().cloned()).collect();
+                let mut inits = vec![];
+                for (k, (n, ft)) in fields.iter().enumerate() {
+                    let g = self.gen(ft, "d + 1");
+                    let _ = writeln!(b, "    let f{k} = {g}");
+                    inits.push(format!("{n}: f{k}"));
+                }
+                if inits.is_empty() {
+                    let _ = writeln!(b, "    return {tn} {{}}");
+                } else {
+                    let _ = writeln!(b, "    return {tn} {{ {} }}", inits.join(", "));
+                }
+            }
+            Ty::Enum(i, _) if self.option(*i).is_some() => {
+                let x = self.option(*i).unwrap().clone();
+                let g = self.gen(&x, "d + 1");
+                let _ = write!(b, "    if d >= 4 || prop.gen_index(4) == 0 {{\n        return none\n    }}\n    return {g}\n");
+            }
+            Ty::Enum(i, _) => {
+                let e = &self.p.enums[*i];
+                let vs: Vec<(String, Vec<Ty>)> = e.variants.iter().map(|v| (v.name.clone(), v.tys.clone())).collect();
+                let leaves: Vec<usize> = (0..vs.len()).filter(|&k| !vs[k].1.iter().any(|x| self.reaches(x, *i, &mut HashSet::new()))).collect();
+                // deep down only variants that end the data, so that it stays finite
+                if !leaves.is_empty() && leaves.len() < vs.len() {
+                    let _ = writeln!(b, "    if d >= 4 {{\n        let j = prop.gen_index({})", leaves.len());
+                    for (n, &k) in leaves.iter().enumerate() {
+                        let body = self.variant(&tn, &vs[k], "            ");
+                        let _ = write!(b, "        if j == {n} {{\n{body}        }}\n");
+                    }
+                    b.push_str("    }\n");
+                }
+                let _ = writeln!(b, "    let k = prop.gen_index({})", vs.len());
+                for (k, v) in vs.iter().enumerate() {
+                    let body = self.variant(&tn, v, "        ");
+                    if k + 1 < vs.len() {
+                        let _ = write!(b, "    if k == {k} {{\n{body}    }}\n");
+                    } else {
+                        let body = self.variant(&tn, v, "    ");
+                        b.push_str(&body);
+                    }
+                }
+            }
+            _ => return,
+        }
+        let _ = write!(self.out, "\nfn {f}(d: int) -> {tn} {{\n{b}}}\n");
+    }
+    /// Statements that draw the values of a variant and return it.
+    fn variant(&mut self, tn: &str, v: &(String, Vec<Ty>), ind: &str) -> String {
+        let mut b = String::new();
+        let mut names = vec![];
+        for (k, t) in v.1.iter().enumerate() {
+            let g = self.gen(t, "d + 1");
+            let _ = writeln!(b, "{ind}let a{k} = {g}");
+            names.push(format!("a{k}"));
+        }
+        if names.is_empty() {
+            let _ = writeln!(b, "{ind}return {tn}.{}", v.0);
+        } else {
+            let _ = writeln!(b, "{ind}return {tn}.{}({})", v.0, names.join(", "));
+        }
+        b
+    }
+
+    /// An expression with the text of `x`, a `t`, as Fledge writes it.
+    fn show(&mut self, t: &Ty, x: &str) -> String {
+        match t {
+            Ty::Str => format!("prop.gen_quote({x})"),
+            Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) => self.shower(t, x),
+            Ty::Enum(..) if !t.is_plain_enum() => self.shower(t, x),
+            _ => format!("str({x})"),
+        }
+    }
+    fn shower(&mut self, t: &Ty, x: &str) -> String {
+        let f = format!("s_{}", mangle(t));
+        if !self.done.insert(f.clone()) {
+            return format!("{f}({x})");
+        }
+        let tn = self.tname(t);
+        let mut b = String::new();
+        match t {
+            Ty::Arr(e) => {
+                let s = self.show(&e.val(), "y");
+                let _ = write!(b, "    let parts: [str] = []\n    for y in x {{\n        push(parts, {s})\n    }}\n    return \"[\" + join(parts, \", \") + \"]\"\n");
+            }
+            Ty::Map(k, v) => {
+                let (sk, sv) = (self.show(k, "k"), self.show(&v.val(), "x[k]"));
+                let _ = write!(b, "    let parts: [str] = []\n    for k in keys(x) {{\n        push(parts, {sk} + \": \" + {sv})\n    }}\n    return \"{{\" + join(parts, \", \") + \"}}\"\n");
+            }
+            Ty::Struct(i) => {
+                let s = &self.p.structs[*i];
+                let name = s.name.clone();
+                let fields: Vec<(String, Ty)> = s.fields.iter().map(|f| f.0.clone()).zip(s.tys.iter().map(|t| t.val())).collect();
+                if fields.is_empty() {
+                    let _ = writeln!(b, "    return \"{name} {{}}\"");
+                } else {
+                    let mut parts = vec![];
+                    for (n, ft) in &fields {
+                        let s = self.show(ft, &format!("x.{n}"));
+                        parts.push(format!("\"{n}: \" + {s}"));
+                    }
+                    let _ = writeln!(b, "    return \"{name} {{ \" + {} + \" }}\"", parts.join(" + \", \" + "));
+                }
+            }
+            Ty::Enum(i, _) if self.option(*i).is_some() => {
+                let v = self.option(*i).unwrap().clone();
+                let s = self.show(&v, "v");
+                let _ = write!(b, "    if let v = x {{\n        return {s}\n    }}\n    return \"none\"\n");
+            }
+            Ty::Enum(i, _) => {
+                let vs: Vec<(String, Vec<Ty>)> = self.p.enums[*i].variants.iter().map(|v| (v.name.clone(), v.tys.clone())).collect();
+                b.push_str("    let r = match x {\n");
+                for (n, tys) in &vs {
+                    if tys.is_empty() {
+                        let _ = writeln!(b, "        {n} => \"{n}\"");
+                        continue;
+                    }
+                    let names: Vec<String> = (0..tys.len()).map(|k| format!("a{k}")).collect();
+                    let shown: Vec<String> = tys.iter().zip(&names).map(|(t, a)| self.show(&t.val(), a)).collect();
+                    let _ = writeln!(b, "        {n}({}) => \"{n}(\" + {} + \")\"", names.join(", "), shown.join(" + \", \" + "));
+                }
+                b.push_str("    }\n    return r\n");
+            }
+            _ => return format!("str({x})"),
+        }
+        let _ = write!(self.out, "\nfn {f}(x: {tn}) -> str {{\n{b}}}\n");
+        format!("{f}({x})")
     }
 }

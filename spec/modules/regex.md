@@ -30,7 +30,7 @@ use regex
 fn main() {
 	let log = "GET /a 200\nGET /b 500"
 	for m in regex.find_all("(?m)^GET (\\S+) (?P<code>\\d+)", log) {
-		print(m.groups[1] + " " + regex.group(m, "code"))
+		print(m.groups[1]+" "+regex.group(m, "code"))
 	}
 	print(regex.replace("(\\d+)", log, "<$1>"))
 	print(join(regex.split(" +", "a  b c"), ","))  // a,b,c

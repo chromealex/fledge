@@ -1,0 +1,8 @@
+fn main() {
+	let s = "a-b"
+	if s[1]!="-" {
+		print("no dash")
+	} else {
+		print("dash")
+	}
+}

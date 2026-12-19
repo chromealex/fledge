@@ -132,6 +132,16 @@ pub enum B {
     StartsWith, EndsWith, Copy, Insert, Hash,
     /// stops with an unhandled error and its message; not a name the program can call
     Unhandled,
+    /// the address of the module-level variables (a struct, see `Prog::globals`), which the runtime allocates once
+    /// with zeros (`tn_globals`); made by the checker for each use of a global, never written by the program
+    Globals,
+    /// a `requires`, `ensures` or `invariant` clause is false (FDG1028); made by src/contracts.rs with the
+    /// name `?contract`, which the checker turns into one str argument: the message
+    Contract,
+    /// `?line(n, x)`: x, after telling the runtime that a call of a function with `requires` starts at line n;
+    /// `?call_line()`: that line, taken at the start of such a function (0 if unknown). See src/contracts.rs.
+    Line,
+    CallLine,
     /// threads (spec/concurrency.md): the first argument is the operation (an int literal, see src/conc.rs), the
     /// others are ints and addresses. Calls tn_conc of the runtime; its result is a long or an address.
     Conc,
@@ -451,6 +461,15 @@ pub struct Const {
     pub ty: Option<TyEx>,
     pub val: Expr,
 }
+/// A module-level variable: `var hits = 0` or `let table = make()` outside functions (spec/globals.md).
+#[derive(Clone, Debug)]
+pub struct Global {
+    pub name: String,
+    pub sp: Span,
+    pub ty: Option<TyEx>,
+    pub val: Expr,
+    pub mutable: bool,
+}
 #[derive(Clone, Debug, Default)]
 pub struct Prog {
     /// the checker replaces every use by the value, so backends ignore these
@@ -470,7 +489,28 @@ pub struct Prog {
     pub gstructs: Vec<(Vec<TParam>, Struct)>,
     /// `@vertex`, `@location(0)` and others of shaders: spec/shaders.md
     pub attrs: Vec<Attr>,
+    /// what the program may do (src/caps.rs), for `tn_caps_set`; None: everything
+    pub caps: Option<String>,
+    /// module-level variables; the checker makes them the fields of one struct (`GLOBALS`) and their
+    /// initialisers the body of a function that `main` and each test call first
+    pub globals: Vec<Global>,
+    /// `requires`, `ensures` and struct `invariant` clauses; src/contracts.rs turns them into code before checking
+    pub contracts: Vec<Clause>,
 }
+pub const REQUIRES: u8 = 0;
+pub const ENSURES: u8 = 1;
+pub const INVARIANT: u8 = 2;
+/// A contract clause (spec/contracts.md): REQUIRES, ENSURES or INVARIANT, the condition, the place of the
+/// whole clause, and the name span of its function or struct.
+#[derive(Clone, Debug)]
+pub struct Clause {
+    pub kind: u8,
+    pub e: Expr,
+    pub sp: Span,
+    pub on: Span,
+}
+/// The name of the struct of module-level variables; a digit at the start keeps it apart from user names.
+pub const GLOBALS: &str = "0globals";
 /// `@name` or `@name(a, b)` before a function, a parameter or a field. `on`: the span of that name.
 #[derive(Clone, Debug)]
 pub struct Attr {

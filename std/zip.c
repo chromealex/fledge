@@ -5,6 +5,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+// capabilities (spec/permissions.md): the checks stop the program when something is not allowed
+void tn_cap_path(const char *path, int32_t how);
+// for zip_open and mkdir, which zip.fdg calls directly: may the program read (0) or write (1) path?
+void fdg_zip_allow(const char *path, int32_t how) { tn_cap_path(path, how); }
+
 // The public layout of zlib's z_stream (zlib.h), the same on every LP64 system.
 typedef struct {
     const unsigned char *next_in;

@@ -344,7 +344,7 @@ eval "$plain"
 # runtime errors are the same in all modes
 panics() {
     printf 'fn main() {\n    let e: [int] = []\n    let f: [f64] = []\n    let n = len(args()) + 2147483647\n    let m = -n - 1\n    let u: [u8] = [5]\n    let w = long(n) * 2\n    %s\n}\nfn spin(n: int) -> int {\n    var k = n\n    while k > 0 || n > 30000 {\n        k -= 1\n    }\n    return 0\n}\n' "$1" > r.fdg
-    local want="{\"ok\":false,\"runtime_error\":{\"code\":\"$2\",\"message\":\"$3\",\"line\":8}}"
+    local want="{\"ok\":false,\"runtime_error\":{\"code\":\"$2\",\"message\":\"$3\",\"at\":\"8\"}}"
     "$fledge" build r.fdg -o fast > /dev/null; "$fledge" build --release r.fdg -o release > /dev/null
     for c in "$fledge run r.fdg" "$fledge run --interpret r.fdg" ./fast ./release; do
         got=$($c 2>&1); [ $? = 101 ] && [ "$got" = "$want" ] || { echo "FAIL $c: $1: $got"; bad=1; }
@@ -428,7 +428,7 @@ bad_file 'fn f[T: num](a: [T]) -> T {\n    return sum(a)\n}' FDG0006 '`sum` of [
 bad_file 'fn f[T](x: T) {\n}\nfn f(x: int) {\n}' FDG0004 'function `f` is already defined'
 # a runtime error inside an instance is the same in all modes
 printf 'fn at[T](a: [T], i: int) -> T {\n    return a[i]\n}\nfn main() {\n    print(at(["a"], 0))\n    print(at([1, 2], len(args()) + 2))\n}\n' > r.fdg
-want='{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 2 is out of range for length 2","line":2}}'
+want='{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 2 is out of range for length 2","at":"2"}}'
 "$fledge" build r.fdg -o fast > /dev/null; "$fledge" build --release r.fdg -o release > /dev/null
 for c in "$fledge run r.fdg" "$fledge run --interpret r.fdg" ./fast ./release; do
     got=$($c 2>&1); [ $? = 101 ] && [ "$got" = "a

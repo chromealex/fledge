@@ -1,0 +1,80 @@
+# Contracts (EXPERIMENTAL)
+
+Experimental: the syntax and messages may change before they are declared stable.
+
+A function can say what it needs and what it promises. `run`, `test`, `build` and `--interpret` check every
+clause; `build --release` checks only `requires`, or all with `--contracts=all`. `--no-contracts` checks none,
+in any of them. A false clause stops the program, or fails the current test, with FDG1028 and a message that
+names the clause and the values in it.
+
+```
+fn isqrt(n: int) -> int requires n >= 0 ensures result*result <= n && (result+1)*(result+1) > n {
+	var r = 0
+	while (r+1)*(r+1) <= n {
+		r += 1
+	}
+	return r
+}
+
+fn add(xs: [int], x: int)
+	requires x > 0
+	ensures len(xs) == old(len(xs)) + 1 {
+	push(xs, x)
+}
+
+struct Range {
+	lo: int
+	hi: int
+	invariant lo <= hi
+}
+```
+
+`print(isqrt(-4))` on line 9 stops with
+`{"code":"FDG1028","message":"requires n >= 0 of isqrt failed: n = -4","line":9,"clause_line":1}`.
+
+- `requires COND` and `ensures COND` come after the signature, before `{`, on the same line or on lines of
+  their own, any number of each. COND is a bool expression of the parameters.
+- `requires` is checked when the function is called: a false one is a mistake of the caller.
+  `ensures` is checked when it returns: a false one is a mistake of the function.
+- In `ensures`, `result` is the value the function gives, and `old(x)` the value of `x` at the call.
+  `old` copies numbers and str; an array or struct is shared, so write `old(len(xs))`, not `old(xs)`.
+- For `-> T?` and `-> T!`, `result` is the T, and `ensures` is checked only when there is one; a none or an
+  error goes back unchecked. `-> !` and functions without a result have no `result`.
+- `invariant COND` among the fields of a struct names the fields directly. It is checked when a struct
+  literal is made, and when a function that assigns to a field of a parameter of that struct returns
+  (`r.lo -= 1` inside `fn widen(r: Range)`). Other changes are not checked. Not in generic structs.
+  `json.read` and `config.read` give a value that breaks the invariant as their error (`T!`), with the
+  message of FDG1028 (not in release builds without `--contracts=all`).
+- The `"line"` of a false `requires` is the line of the call, `"clause_line"` that of the clause (with
+  `"clause_file"` in another file). It is the clause's own line when the call is not known: a call through a
+  function value, or of a function whose parameters are all structs or enums. For `ensures` and an invariant,
+  `"line"` is the clause.
+- The message shows the names in the clause, the sides of its comparisons and, for `ensures`, the
+  arguments: numbers, bool, str and enums without values as they are, arrays and maps by their length.
+- Clauses may not change anything; they may run twice when they fail. Not on shader functions.
+- Recursion checks every call. `fledge outline` shows the clauses as part of the header.
+
+## Cost
+
+The checks are plain code in the function: `requires` at its start, `ensures` and invariants of changed
+parameters before each `return`. A false clause jumps to cold code, so a check that holds costs its own
+comparisons and nothing more; a call of a function with `requires` also stores its line. Programs in
+bench/contracts, best of 9 runs, Apple M3 Ultra, load ~35, 2026-12-18 (seconds):
+
+| program | what is checked | release | `--contracts=all` | `--no-contracts` | run (JIT) | run `--no-contracts` |
+|---|---|---|---|---|---|---|
+| step | requires and ensures of a 3-instruction function, called for every Collatz step | 0.38 | 0.59 | 0.38 | 0.97 | 0.83 |
+| trees | requires, ensures, invariant on every node, recursive | 0.033 | 0.035 | 0.030 | 0.093 | 0.076 |
+| sort | invariant on 1M struct literals, requires and ensures once | 0.061 | 0.056 | 0.059 | 0.092 | 0.092 |
+
+A clause as costly as the work of its function (step) is paid in full. `requires` guards against callers, the
+one mistake a tested function cannot rule out, and costs little; `ensures` and invariants find mistakes of
+the function itself, which tests find too. So release builds keep `requires` only.
+
+## Habits from other languages
+
+`fledge fix` rewrites: Eiffel's `require` and `ensure` to `requires` and `ensures`, and `Result` in a clause to
+`result`; D's `in (x > 0)` and `out (r; r > 0)`, C++26's `pre(x > 0)` and `post(r: r > 0)`, Ada's
+`with Pre => x > 0, Post => ...` to `requires` and `ensures`; Python's `assert x > 0, "message"` keeps the message
+as a comment; Kotlin's `require(x > 0)` and Swift's `precondition(x > 0)` at the start of a body move into the
+signature as `requires x > 0`.

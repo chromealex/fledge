@@ -26,46 +26,46 @@ fn new_player(name: str) -> Player {
 }
 
 fn add(p: Player, item: str, n: int) {
-	p.bag[item] = get(p.bag, item, 0) + n
+	p.bag[item] = get(p.bag, item, 0)+n
 }
 
 fn has_item(p: Player, item: str, n: int) -> bool {
-	return get(p.bag, item, 0) >= n
+	return get(p.bag, item, 0)>=n
 }
 
 fn take(p: Player, item: str, n: int) -> ! {
 	if !has_item(p, item, n) {
 		fail($"{p.name} lacks {n} {item}")
 	}
-	p.bag[item] = p.bag[item] - n
-	if p.bag[item] == 0 {
+	p.bag[item] = p.bag[item]-n
+	if p.bag[item]==0 {
 		remove(p.bag, item)
 	}
 }
 
 fn craft(p: Player, recipes: {str: {str: int}}, item: str) -> ! {
 	if !has(recipes, item) {
-		fail("no recipe for " + item)
+		fail("no recipe for "+item)
 	}
 	let recipe = recipes[item]
 	let names = keys(recipe)
 	sort(names)
 	for k in names {
 		if !has_item(p, k, recipe[k]) {
-			fail("missing " + k + " for " + item)
+			fail("missing "+k+" for "+item)
 		}
 	}
 	for k in names {
 		take(p, k, recipe[k])?
 	}
 	add(p, item, 1)
-	push(p.log, "crafted " + item)
+	push(p.log, "crafted "+item)
 }
 
 fn finish(p: Player, q: Quest) -> ! {
 	let count: {str: int} = {}
 	for item in q.needs {
-		count[item] = get(count, item, 0) + 1
+		count[item] = get(count, item, 0)+1
 	}
 	for item in keys(count) {
 		if !has_item(p, item, count[item]) {
@@ -76,7 +76,7 @@ fn finish(p: Player, q: Quest) -> ! {
 		take(p, item, count[item])?
 	}
 	p.gold += q.reward
-	push(p.log, "finished " + q.name)
+	push(p.log, "finished "+q.name)
 }
 
 fn main() {
@@ -95,7 +95,7 @@ fn main() {
 	for item in ["sword", "potion", "potion", "shield", "bow", "sword"] {
 		if let _ = craft(p, recipes, item) {
 		} else e {
-			print("cannot craft: " + e)
+			print("cannot craft: "+e)
 		}
 	}
 
@@ -110,16 +110,16 @@ fn main() {
 
 	var items: [str] = []
 	for k in keys(p.bag) {
-		push(items, k + "=" + str(p.bag[k]))
+		push(items, k+"="+str(p.bag[k]))
 	}
 	sort(items)
-	print("bag: " + join(items, ", "))
+	print("bag: "+join(items, ", "))
 	print($"log: {len(p.log)} entries")
 	for i in 0..len(p.log) {
-		var num = str(i + 1)
-		while len(num) < 2 {
-			num = " " + num
+		var num = str(i+1)
+		while len(num)<2 {
+			num = " "+num
 		}
-		print(num + " " + p.log[i])
+		print(num+" "+p.log[i])
 	}
 }

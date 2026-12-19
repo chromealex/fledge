@@ -22,14 +22,14 @@ struct Library {
 }
 
 fn available(b: Book) -> bool {
-	return b.out < b.copies
+	return b.out<b.copies
 }
 
 fn fine(l: Loan) -> int {
 	if let r = l.returned {
-		let late = r - l.day - 14
-		if late > 0 {
-			return late * 25
+		let late = r-l.day-14
+		if late>0 {
+			return late*25
 		}
 		return 0
 	}
@@ -60,14 +60,14 @@ fn is_open(l: Loan) -> bool {
 
 fn lend(lib: Library, member: str, isbn: str, day: int) -> ! {
 	if !has(lib.books, isbn) {
-		fail("no book " + isbn)
+		fail("no book "+isbn)
 	}
 	let b = lib.books[isbn]
 	if !available(b) {
-		fail("'" + b.title + "' is not available")
+		fail("'"+b.title+"' is not available")
 	}
-	let open = count(lib.loans, l => l.member == member && is_open(l))
-	if open >= 2 {
+	let open = count(lib.loans, l => l.member==member&&is_open(l))
+	if open>=2 {
 		fail($"{member} already has {open} books")
 	}
 	b.out += 1
@@ -79,18 +79,18 @@ fn lend(lib: Library, member: str, isbn: str, day: int) -> ! {
 
 fn give_back(lib: Library, member: str, isbn: str, day: int) -> ! {
 	for l in lib.loans {
-		if l.member == member && l.isbn == isbn && is_open(l) {
+		if l.member==member&&l.isbn==isbn&&is_open(l) {
 			l.returned = day
 			lib.books[isbn].out -= 1
 			return
 		}
 	}
-	fail(member + " has no loan of " + isbn)
+	fail(member+" has no loan of "+isbn)
 }
 
 fn pad2(n: int) -> str {
-	if n < 10 {
-		return "0" + str(n)
+	if n<10 {
+		return "0"+str(n)
 	}
 	return str(n)
 }
@@ -99,7 +99,7 @@ fn report(lib: Library) {
 	let ms = copy(lib.members)
 	sort(ms)
 	for m in ms {
-		let mine = filter(lib.loans, l => l.member == m)
+		let mine = filter(lib.loans, l => l.member==m)
 		let fines = int(sum(mine, l => fine(l)))
 		let titles = map(mine, l => lib.books[l.isbn].title)
 		sort(titles)
@@ -111,19 +111,19 @@ fn report(lib: Library) {
 	}
 	let counts: {str: int} = {}
 	for l in lib.loans {
-		counts[l.isbn] = get(counts, l.isbn, 0) + 1
+		counts[l.isbn] = get(counts, l.isbn, 0)+1
 	}
 	let ks = keys(counts)
 	sort(ks)
 	var popular = "none"
 	var best = 0
 	for k in ks {
-		if counts[k] > best {
+		if counts[k]>best {
 			best = counts[k]
 			popular = lib.books[k].title
 		}
 	}
-	print("most lent: " + popular)
+	print("most lent: "+popular)
 }
 
 fn main() {
@@ -140,7 +140,7 @@ fn main() {
 	var ok = 0
 	for e in events {
 		let day = int(e[3])
-		if e[0] == "lend" {
+		if e[0]=="lend" {
 			if let _ = lend(lib, e[1], e[2], day) {
 				ok += 1
 			} else err {

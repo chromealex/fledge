@@ -5,36 +5,36 @@ use http
 use websocket
 
 fn handle(r: http.Request) -> http.Response {
-	return http.text(200, "tls " + r.method + " " + r.url + " " + str(len(r.body)))
+	return http.text(200, "tls "+r.method+" "+r.url+" "+str(len(r.body)))
 }
 
 fn echo(ws: websocket.Socket) {
 	while websocket.is_open(ws) {
 		if let m = websocket.receive(ws) {
-			if let _ = websocket.send(ws, "wss: " + m) {} else { return }
+			if let _ = websocket.send(ws, "wss: "+m) {} else { return }
 		}
 	}
 }
 
 fn main() {
 	let a = args()
-	if a[0] == "serve" {
+	if a[0]=="serve" {
 		websocket.start_tls(int(a[2]), a[3], a[4], echo)?
 		http.serve_tls(int(a[1]), a[3], a[4], handle)?
 	}
-	let base = "https://localhost:" + a[1]
-	let g = http.get(base + "/a?b=1")?
-	print(str(g.status) + " " + g.body)
+	let base = "https://localhost:"+a[1]
+	let g = http.get(base+"/a?b=1")?
+	print(str(g.status)+" "+g.body)
 	let big = join(array(100000, "0123456789"), "")
-	let p = http.post(base + "/p", big, "text/plain")?
+	let p = http.post(base+"/p", big, "text/plain")?
 	print(p.body)
-	let c = websocket.connect("wss://localhost:" + a[2] + "/chat")?
+	let c = websocket.connect("wss://localhost:"+a[2]+"/chat")?
 	websocket.send(c, "hello")?
 	print(websocket.receive(c)?)
 	websocket.send(c, big)?
 	print(len(websocket.receive(c)?))
 	websocket.close(c)
-	let c2 = websocket.connect("wss://127.0.0.1:" + a[2] + "/")?
+	let c2 = websocket.connect("wss://127.0.0.1:"+a[2]+"/")?
 	websocket.send(c2, "by address")?
 	print(websocket.receive(c2)?)
 	websocket.close(c2)

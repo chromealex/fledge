@@ -26,4 +26,3 @@ Close to Go. Errors are a result type, not `(T, error)`; no methods, interfaces 
 | `fmt.Println(n, s)`, `fmt.Sprintf("%d", n)`, `strconv.Atoi(s)`, `strings.ToUpper(s)` | `print($"{n} {s}")`, `$"{n}"`, `int(s)`, `upper(s)` | yes |
 | `type P struct { X int }` | `struct P { X: int }` | yes |
 | `for i, w := range words { }` | `for i in 0..len(words) { let w = words[i] }` | no |
-| `n++` | `n += 1` | no |

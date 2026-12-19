@@ -8,11 +8,17 @@ Lines count from the first line of the file, that one too. `fix` and `outline` k
 
 ## JSON of errors and tests
 
-Each error of `check` has `code`, `message`, `line`, `col`, `end_col`, `source` (the text of its line) and,
-where one is obvious, a `fix` with its own place and `replace_with`. `file` is there only when it is not the
-main file, `end_line` only when the place ends in another line. An error without a fix that repeats one before it
-is not shown again; its line goes into `more_lines` of the first. Runtime errors name the file the same way.
+Each error of `check` has `code`, `message`, `at`, `source` (the text of its line) and, where one is obvious,
+a `fix` with its own `at` and `replace_with`. `at` is the place: `"240:8-30"` is line 240, columns 8 to 30
+(the end column is the first one after the place), `"240:8-241:3"` a place over lines, `"240:8"` an empty place,
+where a fix inserts text. Lines and columns count from 1, a tab is one column. Runtime errors (of `run`, `build`
+and `test`) know only the line: `"at":"240"`. `file` is there only when it is not the main file.
+An error without a fix that repeats one before it is not shown again; its line goes into `more_lines` of the first.
 `fledge test` lists only the failing tests; `fledge test --all` lists the passing ones too.
+Rust code reads `at` with `fledge::diag::parse_at`.
+A test that draws values with `prop` (EXPERIMENTAL, `fledge spec prop`) runs 100 times; when it fails, its entry
+also has `"seed"`, `"case"` (which run failed), `"shrinks"` and `"input"` (the shrunk values as Fledge writes
+them). `fledge test --seed N` repeats those runs, `--cases N` changes 100; with `--all` a passing one shows `"cases"`.
 
 ## Snapshot tests (experimental)
 
@@ -45,8 +51,14 @@ compiles and runs every example.
 
 `fledge fmt FILE...` indents each line with one tab per open block or bracket level (brackets opened on one
 line count once, a line after an operator gets one more), removes blanks at line ends and empty lines at the
-end, and ends the file with one newline. Nothing else changes: lines are not joined or split, and the text of
-strings, also of @"..." strings over several lines, stays as it is. Running it twice changes nothing.
+end, and ends the file with one newline. It removes the blanks around binary operators: `+ - * / % == != < > <= >=
+&& || ?? & | ^ << >> ..` where a value comes before them (`x = a+b*(c-1)`, `if i<n&&ok {`, but `return -1`); blanks
+stay around `=`, `+=` and the other assignments, `=>`, `->`, after `,` and where two signs would read as one
+(`a- -b`). On all .fdg files of the repository this saves 4.3% of the tokens (o200k_base, without comments);
+no blanks around `=` would save about 1.3% more, but `x=a+b` hides where the assignment is. Nothing else changes:
+lines are not joined or split, and the text of strings and comments, also of @"..." strings over several lines,
+stays as it is. A file whose first line ends with \r\n gets \r\n at every line end; any other file gets \n.
+Running it twice changes nothing.
 `fledge fmt --check FILE...` changes no file; it prints `{"ok":false,"unformatted":[...]}` and exits with 1
 if some file would change. Tabs are blanks everywhere, and error columns count a tab as one character.
 `.editorconfig` sets tabs for editors.

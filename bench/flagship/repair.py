@@ -76,7 +76,7 @@ def right_line(src, line, lines, at):
 
 def f_run_line(out):
     """line of a run-time error of Fledge"""
-    m = re.search(r'"runtime_error":\{.*?"line":(\d+)', out)
+    m = re.search(r'"runtime_error":\{.*?"at":"(\d+)', out)
     return int(m.group(1)) if m else None
 
 
@@ -93,7 +93,7 @@ def f_check(src):
     try:
         j = json.loads(r.stdout)
     except ValueError:
-        j = {"ok": False, "errors": [{"line": None}]}
+        j = {"ok": False, "errors": [{"at": None}]}
     return j, r.stdout
 
 
@@ -216,7 +216,9 @@ def main():
             f = {"compile_error": not j.get("ok"), "errors": len(errs), "warnings": len(j.get("warnings", [])),
                  "tokens": tokens(out), "fixes_offered": sum(1 for e in errs + j.get("warnings", []) if e.get("fix"))}
             first = (errs or j.get("warnings") or [{}])[0]
-            f["right_line"] = right_line(src, first.get("line"), lines, m["at_fdg"])
+            # "at" is "LINE:COL-END" (spec/tools.md)
+            at_line = int(first["at"].split(":")[0].split("-")[0]) if first.get("at") else None
+            f["right_line"] = right_line(src, at_line, lines, m["at_fdg"])
             f["first_error"] = (errs[0].get("code", "") + " " + errs[0].get("message", "")) if errs else ""
             if f["compile_error"]:
                 f["detected"] = "compile error"

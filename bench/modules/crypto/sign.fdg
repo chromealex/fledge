@@ -5,9 +5,9 @@ fn main() {
 	let me = crypto.sign_keys()
 	var good = 0
 	for i in 0..20000 {
-		let m = "message " + str(i)
+		let m = "message "+str(i)
 		let sig = crypto.sign(me.secret, m)?
-		if crypto.verify(me.public, m, sig) && !crypto.verify(me.public, m + ".", sig) {
+		if crypto.verify(me.public, m, sig)&&!crypto.verify(me.public, m+".", sig) {
 			good += 1
 		}
 	}
