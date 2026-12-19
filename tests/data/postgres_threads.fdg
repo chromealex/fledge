@@ -11,6 +11,16 @@ fn answer(db: postgres.Db, r: http.Request) -> http.Response {
 	if k%2==0 {
 		sql = "select v + v from nums where k = $1"
 	}
+	// and some read their rows one by one
+	if k%3==0 {
+		if let q = postgres.query(db, sql, [postgres.Int(k)]) {
+			let r = postgres.next(q)??[postgres.Null]
+			postgres.stop(q)
+			return http.text(200, str(postgres.as_int(r[0])))
+		} else e {
+			return http.text(500, e)
+		}
+	}
 	if let rs = postgres.rows(db, sql, [postgres.Int(k)]) {
 		return http.text(200, str(postgres.as_int(rs[0][0])))
 	} else e {
