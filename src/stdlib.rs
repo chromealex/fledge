@@ -30,6 +30,7 @@ pub const MODULES: &[Module] = &[
     module!("html"),
     module!("http"),
     module!("image"),
+    module!("inflate"),
     module!("jobs"),
     module!("js"),
     module!("json"),

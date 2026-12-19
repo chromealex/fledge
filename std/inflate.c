@@ -11,7 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(__aarch64__) && (defined(__APPLE__) || defined(__linux__))
+#if defined(FI_PORTABLE) // for tests: no vector instructions
+#elif defined(__aarch64__) && (defined(__APPLE__) || defined(__linux__))
 #include <arm_acle.h>
 #include <arm_neon.h>
 #ifdef __linux__
@@ -42,6 +43,8 @@ enum {
 enum { FI_IN, FI_OUT, FI_END, FI_HEADER, FI_METHOD, FI_WSIZE, FI_FLAGS, FI_HCRC, FI_DICT, FI_BLOCK, FI_STORED, FI_COUNTS,
     FI_CLENS, FI_REPEAT, FI_NO_END, FI_LENS, FI_DISTS, FI_CODE, FI_DCODE, FI_FAR, FI_CHECK, FI_SIZE, FI_LIMIT, FI_CUT, FI_MEMORY };
 
+// FI_FAR: a distance that reaches before the first byte of the member is always an error, as RFC 1951 asks. Some
+// versions of zlib take it when the output is given in pieces.
 static const char *const fi_text[] = { "", "", "", "incorrect header check", "unknown compression method",
     "invalid window size", "unknown header flags set", "header crc mismatch", "the data needs a preset dictionary",
     "invalid block type", "invalid stored block lengths", "too many length or distance symbols",
@@ -850,6 +853,10 @@ static int fi_members(fi_stream *d, const uint8_t **in, const uint8_t *in_end, u
         d->s.state = S_HEAD;
     }
     d->used += (uint64_t)(*in - in0);
+    if (r == FI_END && d->s.n) { // raw deflate data: bytes taken from the input but not used belong to what follows
+        d->used -= d->s.n >> 3;
+        d->s.bits = d->s.n = 0;
+    }
     d->made += (uint64_t)(*out - out0);
     if (r == FI_OUT && d->made == d->limit) r = FI_LIMIT;
     if (r == FI_IN && last) r = FI_CUT;
@@ -894,6 +901,10 @@ int64_t fdg_inflate_step(void *h, const char *in, int64_t n, int64_t from, uint8
     }
 }
 
+_Bool fdg_inflate_is_null(void *h) { return h == 0; }
+void fdg_inflate_copy(uint8_t *to, const uint8_t *from, int64_t n) {
+    if (n > 0) memcpy(to, from, (size_t)n);
+}
 int64_t fdg_inflate_used(void *h) { return (int64_t)((fi_stream *)h)->used; }
 int64_t fdg_inflate_made(void *h) { return (int64_t)((fi_stream *)h)->made; }
 int32_t fdg_inflate_status(void *h) { // bytes made before an error come first
