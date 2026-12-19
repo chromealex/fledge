@@ -145,6 +145,8 @@ The Lua programs are those of the branch claude/bench-scripting.
   `FLEDGE_EMIT_C=C`) also keeps the generated C. Object files are cached (`FLEDGE_CACHE=DIR`, or `off`).
 - `fledge shader FILE --target msl|wgsl|spirv|hlsl [-o OUT]`: see `fledge spec shaders`.
 - `fledge outline [--all] FILE...`: headers without bodies; `fledge outline --calls NAME FILE`: uses, as JSON.
+- `fledge context`, `query`, `api`, `impact`, `verify`, `mcp`, `fix --preview`, `spec --json`: `fledge spec agents`.
+- `fledge test --only FILE:LINE,... FILE`: only the tests that start on these lines; the others count as `skipped`.
 - `fledge spec [NAME]`, `fledge explain FDGxxxx`: the pages of the spec and of error codes.
 - `fledge fix --migrate-float FILE...`: `float` meant f64 before 1.0; rewrites it to `f64` (spec/numbers.md).
 - `--time` before FILE prints how long each step took, on standard error.
