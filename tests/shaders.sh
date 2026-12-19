@@ -698,7 +698,8 @@ fn main() {
 }
 F
 "$fledge" fmt --check "$dir/fixed.fdg" >/dev/null || fail "fmt changes [T; N]"
-for v in 'P { xs: array(3, vec4(1.0)) }|[1, 2]|len(p.xs) = 3' 'P { xs: array(5, vec4(1.0)) }|[1, 2]|len(p.xs) = 5' 'good|[1, 2, 3]|len(cells[0].ids) = 3'; do
+# a length that the compiler cannot know stops the program; one that it knows is an error already (FDG0024)
+for v in 'P { xs: array(3+len(args()), vec4(1.0)) }|[1, 2]|len(p.xs) = 3' 'P { xs: array(5+len(args()), vec4(1.0)) }|[1, 2]|len(p.xs) = 5' 'good|[1, 2, 3]|len(cells[0].ids) = 3'; do
     IFS='|' read -r a b want <<<"$v"
     sed "s/A, \[Cell/$a, [Cell/; s/ids: B/ids: $b/" "$dir/fixed.fdg" >"$dir/len.fdg"
     for mode in "" --interpret; do
@@ -706,6 +707,9 @@ for v in 'P { xs: array(3, vec4(1.0)) }|[1, 2]|len(p.xs) = 3' 'P { xs: array(5, 
         case $out in 3.0*"$want"*) ;; *) fail "[T; N] length $mode: $out" ;; esac
     done
 done
+sed "s/A, \[Cell/P { xs: array(3, vec4(1.0)) }, [Cell/; s/ids: B/ids: [1, 2]/" "$dir/fixed.fdg" >"$dir/len.fdg"
+out=$("$fledge" check "$dir/len.fdg") && fail "[T; N] took a known wrong length"
+case $out in *FDG0024*"exactly 4 items"*) ;; *) fail "[T; N] known length: $out" ;; esac
 # the array of a @uniform(n) has exactly n items on the CPU too, shorter or longer
 for k in 2 5; do
     cat >"$dir/len.fdg" <<F
@@ -715,7 +719,7 @@ fn k(@builtin(global_invocation_id) id: uvec3, @uniform(4) xs: [vec4], out: [flo
 }
 
 fn main() {
-    k(uvec3(0, 0, 0), array($k, vec4(1.0)), array(1, 0.0))
+    k(uvec3(0, 0, 0), array($k+len(args()), vec4(1.0)), array(1, 0.0))
 }
 F
     for mode in "" --interpret; do

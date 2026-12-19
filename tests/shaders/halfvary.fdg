@@ -1,5 +1,4 @@
 // An f16 value between the stages is interpolated like a float; only integers are flat.
-// not in GLSL ES: vs fs
 struct VOut {
 	@builtin(position) pos: vec4
 	@location(0) col: half4
