@@ -1333,6 +1333,27 @@ fn Flush() {
 
 fledge fix: no
 
+## FDG1033 bad memory access
+
+C code the program calls used a wrong pointer; without any it is a bug in Fledge: report it. It ends the whole program, servers and tests too: run servers under something that restarts them.
+
+```wrong
+use c
+extern fn strlen(s: ptr) -> long
+fn main() {
+	print(strlen(c.null()))
+}
+```
+
+```right
+extern fn strlen(s: str) -> long
+fn main() {
+	print(strlen("ab"))
+}
+```
+
+fledge fix: no
+
 ## FDG2001 a file hides a standard module
 
 A file of the program has the name of a standard module, so `use NAME` loads the file. Rename it if you meant the module.
