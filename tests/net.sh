@@ -20,6 +20,10 @@ win=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) win=1 ;; esac
 # Windows: a folder that native programs and Git Bash name the same way (C:/...), so that no path is translated
 [ -n "$win" ] && dir=$(cygpath -m "$dir")
 for f in "${files[@]}"; do
+    if grep -q '^use sqlite' "$f" && "$fledge" test "$f" 2>&1 | grep -q 'FDG0009\|was not found'; then
+        echo "SKIP $f: no libsqlite3"
+        continue
+    fi
     "$fledge" test "$f" > "$dir/log" 2>/dev/null || { echo "FAIL test $f: $(cat "$dir/log")"; bad=1; }
     python3 "$here/../tools/tests_to_main.py" "$f" "$dir/all.fdg"
     "$fledge" run "$dir/all.fdg" > "$dir/run" 2>/dev/null || { echo "FAIL run $f"; bad=1; }

@@ -1,0 +1,21 @@
+use encoding
+use reflect
+
+// Which NaN an operation gives is not promised (c+a has another sign in release builds), its bytes are always the same
+fn main() {
+	let z = f64(len(args()))
+	let a = z/z
+	let c = -a
+	for x in [a, c, c+a, a+c, c*a, c-a, encoding.from_f64_be(encoding.f64_be(c), 0)] {
+		print($"{x} {encoding.f64_bits(x)} {encoding.f32_bits(x)}")
+		let o: [u8] = []
+		reflect.put_f64(o, x)
+		reflect.put_f32(o, f32(x))
+		print(join(map(o, b => str(b)), " "))
+	}
+	// a NaN from outside with a sign and a payload
+	let p = encoding.from_f64_le(encoding.u64_le(18444498910055007745), 0)
+	print($"{p} {p == p} {encoding.f64_bits(p)} {encoding.f32_bits(p)}")
+	print(encoding.f64_bits(-0.0))
+	print(encoding.f64_bits(1.0/z))
+}

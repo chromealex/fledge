@@ -71,9 +71,12 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - The arena of a thread is one thread-local struct (fewer lookups of thread-local variables on macOS).
 - `link "z"` and other libraries in usual places no longer run pkg-config before `fledge run`: 70 ms less start-up.
 - `image`: PNG reading inflates with the system's zlib (2x faster), JPEG decoding uses stb's NEON code on ARM64
-  (1.3x faster), and PNG files are written by Fledge's own encoder: 5 times as fast as before.
-  **PNG files are about 10% larger than before** (29.8 MB instead of 27.8 MB for a 4000 x 3000 photo), as with
-  the default of Rust's `image` crate, which makes the same trade.
+  (1.3x faster). PNG and JPEG files are decoded straight into the pixels of the image, without a second copy, and
+  JPEG files are written about 2 times as fast.
+- `image`: PNG files are written by Fledge's own encoder. Short trials on the picture decide whether it looks for
+  repeated parts. Photos are written 4 to 10 times as fast as with zlib at level 2, text and user interfaces 2 times,
+  and a noisy picture with stripes 2 times. Files were at most 1.15 times as large in our tests, often smaller
+  (bench/modules/README.md).
 
 ### Tools
 
@@ -123,6 +126,18 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Image decoding on Linux x86-64 read the size too early.
 - Many fixes found by the differential fuzzer (JIT, release C, bytecode interpreter must agree) and by the http and
   websocket fuzzers under ASan and UBSan.
+- Programs that send some struct types through `spawn`, channels or a `mutex` no longer end with a false FDG1009 in
+  `run` and `build`: the runtime read the layout of the type past its end.
+- An f32 `const` rounds after each operation, as the same expression does at run time: `16777216.0+1.0+1.0` is
+  16777216.0 in both.
+- `encoding.f64_bits`, `f32_bits`, `f64_le` and the like, and `reflect`, write every NaN with the same bytes; the sign
+  could differ between `run` and `build --release`.
+- Jobs of a `graph` that change an array under another name (`let w = [pos]`, a function that returns its argument)
+  run in order with the other jobs that use it; a job that uses a global variable is FDG0012.
+- A function value given to another thread (`spawn f()`, `http` and `websocket` handlers, `jobs`) takes a copy of what
+  it captured with it. Before, it used the memory of the function that made it, also after that had returned.
+  A change that the copy would hide is FDG0012: the function changes captured data or a global variable, or the data
+  of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`.
 
 ### Upgrading from 0.5
 

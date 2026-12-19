@@ -1,0 +1,16 @@
+// expect FDG0012 "through `count`"
+use http
+
+struct App {
+	hits: {str: int}
+}
+
+fn count(a: App, path: str) -> int {
+	a.hits[path] = get(a.hits, path, 0)+1
+	return a.hits[path]
+}
+
+fn main() {
+	let app = App { hits: {} }
+	http.serve(0, r => http.text(200, str(count(app, r.path))))?
+}
