@@ -49,6 +49,11 @@ stops while a benchmark of the job slots runs, see `quiet.py` and OUT/pauses.jso
 | 20 | CI (Linux, tests/modules.sh) | the compiler overflowed its stack on functions in an array, a map or structs that call each other out of it, in a program that gives a function value to a thread: the new check of shared data (src/check/shared.rs) followed them without end | 67c62253 follows each once | tests/ok/function_values_table.fdg; `gen.py` makes such tables: 37 of 60 crashed the compiler before, 0 of 200 after |
 | 21 | run.py (ThreadSanitizer) | a data race in the first search for a text when several threads do it at once: each finds out what the processor can and notes it, always the same | `tn_simd_level` is read and written atomically | tests/threads.sh "search": 12 of 20 runs raced before, 0 of 20 after |
 | 22 | semantics, by reading (run.py had missed it) | texts, arrays, maps and structs that `parallel for` stores into slots made before an outer loop were freed after the round | 63f89645 | `gen.py` `keep_stmt` (stores into older data, reached in 14 ways, read after the loop): 18 of 80 programs fail before, 0 of 80 after |
+| 23 | semantics, by reading (run.py had missed it) | large arrays and maps that a loop in a task, part, job, handler or timer gets from elsewhere and grows were freed with the wrong region; also slots written in an arm of a `match` | 9d37c321; ASan builds stop where the record of large data is in the wrong region | `gen.py` `grow_stmt` (4 of 60 failed before), `mixed_stmt` (7 of 40), and the arms in `keep_stmt` (24 of 24); 0 after |
+| 24 | by reading, after a hint of semantics; win-core found it at the same time | a loop that replaces a value in older data freed large arrays and all maps at the store, while the round still read the old value, and freed parts twice when the round then stored into the old value: wrong results or a crash in every compiled mode, since 4e635e2f | 395bc97e: freed at the start of the next round, with the parts the value has then | tests/ok/replaced.fdg; `gen.py` `replace_stmt` (20 of 40 failed before, 0 of 200 after) |
+| 25 | memory-footprint, by reading (run.py had missed it) | a text made by a part of `parallel { }` on another thread and kept by the loop around it was freed with its round | 0cd9f7ca; ASan builds stop at a kept text of no region (fd936f52) | `gen.py` `parts_stmt` (29 of 60 failed before) and the way "lines" in `keep_stmt`; 0 after |
+| 26 | fuzz.py (camp12) | the checker crashed on an `if` whose condition has only literals of types that do not fit, `if "a" == 1`: it worked out the value after it had reported the error | 548e3b56 | `tests/conditional.sh` |
+| 27 | run.py (camp12, ThreadSanitizer) | several tasks that ran `parallel` for the first time at once read the number of threads while one of them wrote it; one could see it half set, and the pool then started without threads | "The number of threads is found out without a data race" | `tests/threads.sh` (with `--tsan`) |
 | - | coordinator | u32 items/fields wrapped at 32 bits in every mode once a program used vector types (found by spec-freeze; all modes agreed, so a differential fuzzer could not see it) | cherry-picked 2ca7296 from claude/spec-freeze; run.py got mode `meta` (the same program plus a file of GPU code: output must not change) and gen.py second files mixing a kernel, vectors and sized ints | tests/ok/values.fdg |
 
 Memory (coordinator, 18 Dec): the owner saw a release binary of run.py at ~99 GB and an ASan one at ~360 GB around
@@ -98,6 +103,10 @@ than it seems:
   of every worker grow to the end. Campaigns before camp6 left no statistics, so nobody can tell. Now it fails the run.
 - **No function values were handed to `spawn`, timers and servers.** That they shared captured data with a function that
   had returned was found by hand. Now `gen.py` makes them; the compiler from before that fix fails 8 of 24 such programs.
+- **No loop changed the items of an array in place.** Until 19 December 2026 every `parallel for` of `gen.py` wrote into
+  slots (`out[i] = ...`) or sums. None went over the items themselves (`parallel for e in es { e.x = ... }`), with any kind
+  of field. One seed file does (tests/ok/value_mutable.fdg), but there all items get the same values. So the comparisons of the interpreter with compiled code, and ThreadSanitizer, say nothing about such loops.
+  A generator for them, which compares with the same program run in order, exists and follows with its first results.
 
 `plant.py` shows that the fuzzers find what they should: it builds a compiler with known bugs in it, one or more for
 each fuzzer, and fails when one is not found.
@@ -146,3 +155,19 @@ lower bound. Earlier reports gave the wall clock: for camp9 80.0 h instead of 29
 | 2026-12-18/19 | front end (camp9) | 4.10 | 1 440 629 | none |
 | 2026-12-18/19 | lsp (camp9) | 3.37 | 688 371 sessions | #14 |
 | 2026-12-19 | programs, front end, decoders (camp10, stopped for the new harness) | 2.32 + 0.50 + 0.27 | 1 205 + 26 956 + 470 100 | none |
+| 2026-12-19 | trial of `final.py prepare` (about half an hour) | not counted | - | unknown: its folder was deleted with a build folder before anybody read it. Not a clean run. Since then findings lie outside of `target` |
+| 2026-12-19 | programs (camp11a, camp11, camp12) | 0.45 + 1.86 + 5.09 | 117 + 548 + 1 518 (522 with ASan) | a race in the number of threads, 2724b6e222 (repaired in dfdc00f0), and timeouts |
+| 2026-12-19 | front end, decoders (camp11a, camp11, camp12) | 1.15 + 0.89 | 115 580 + 1 732 200 | a panic of `check` (8a3830199e) and exit code 6 (26 inputs), none of them on main any more |
+| 2026-12-19 | lsp, public ports (camp12) | 0.50 + 0.10 | 14 288 sessions + 39 | none |
+| 2026-12-19 | edits of running programs (camp12) | 0.50 | 4 679 | 11 times "no reload", see below |
+
+Unexplained: in 11 programs of `hotfuzz.py` the new version was never loaded within the time of the run, on a machine
+with a load of 100. The harness then started such a program up to three times more and still counted it. Replayed with 100
+others, three times each, on the same compiler and on the one that compares what the files say: no reload was lost. It may
+have been the loss that this compiler no longer has (a file saved while the program is compiled), but nothing proves it.
+`hotfuzz.py` no longer tries again, so the next one shows. Replay: `hotfuzz.py --fledge PATH --seed N --count K+1`, where
+the finding is called N*1000+K (findings/*/hot/findings); the last program of the run is the one.
+
+No fault of Fledge: a process of 64 GB on 19 December was a program of the fuzzer. A changed number turned `deep(1000+r, 3)`
+into `deep(1000+r, 255)`, and that calls itself twice. `run.py` now changes depths by at most one and lets no change make a
+program more than 32 times larger; `reduce.py` never takes away the line that ends a loop.

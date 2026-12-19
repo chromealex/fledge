@@ -103,6 +103,8 @@ def outcome(rc, out, err):
             fault = re.sub(r"0x[0-9a-f]+", "N", l.strip()[l.index("FAULT"):])
         elif "panicked at" in l or "AddressSanitizer" in l or "WARNING: ThreadSanitizer" in l or "SUMMARY: ThreadSanitizer" in l or "runtime error:" in l or "UndefinedBehaviorSanitizer" in l:
             crash = l.strip()[:300]
+        elif l.startswith("fledge: ") and isinstance(rc, int) and rc in (-6, 134):  # a check in the runtime that aborts
+            crash = l.strip()[:300]
     if fault and code != "FDG1029":  # a write into a frozen value is meant to fault
         crash = crash or fault
     if b"SELFCHECK failed" in out:  # the generator knew what is right: also when all modes are wrong alike
@@ -136,7 +138,7 @@ class Runner:
         self.f = fledge
         self.asan_f = asan_fledge  # a compiler whose C (runtime, vm.c) has ASan, see campaign.sh
         self.w = work
-        self.env = fault_env()
+        self.env = dict(fault_env(), TMPDIR=work)  # programs that were stopped leave their files here
 
     def run(self, src, modes, asan=False, tsan=False):
         """Outcome of each mode, or None if the program does not compile (a generator bug)."""
@@ -215,6 +217,11 @@ class Runner:
         if tsan:
             o = self.asan(p, "thread")
             if o is not None:
+                # at `_exit` ThreadSanitizer writes out the buffer of stdout, which the handler of a stack overflow has
+                # already written by hand: the end of the output comes twice
+                ref = res.get("jit")
+                if ref and len(o) == len(ref) == 4 and o[2] == ref[2] == "FDG1009" and o[1].startswith(ref[1]) and ref[1].endswith(o[1][len(ref[1]):]):
+                    o = (o[0], ref[1], *o[2:])
                 res["tsan"] = o
         if re.search(r"\bparallel\b", src):
             # whether a line of `parallel { }` after the one that fails still ran (and printed) is a matter of
@@ -319,6 +326,17 @@ def differs(res):
     return sorted(set(bad))
 
 
+def only_slow(res, bad):
+    """Is the one difference that an interpreter took too long? Nothing is wrong then that a smaller program would show."""
+    return all(m in ("vm", "tree") and res.get(m, ("",))[0] == "timeout" for m in bad)
+
+
+def varies(src, r, modes, times=5):
+    """The first mode whose own result is not the same each time, or None."""
+    runs = [r.run(src, modes)[0] or {} for _ in range(times)]
+    return next((m for m in modes if any(m in a and m in runs[0] and not same(a[m], runs[0][m]) for a in runs)), None)
+
+
 def signature(res, bad):
     """Short name of a finding, to group duplicates."""
     parts = []
@@ -381,8 +399,13 @@ def load_seeds(pattern):
 
 
 def mutate_seed(r, seeds):
-    """A program of the repository with a few integer literals changed (not in strings or comments)."""
+    """A program of the repository with a few integer literals changed (not in strings or comments). All changes together
+    make it at most 32 times as large (an index may become anything), and no depth of a recursion grows by more than one:
+    each call keeps what it makes until the loop around it goes on, so 255 for a depth of 3 took 64 GB."""
+    import reduce
     src = r.choice(seeds)
+    recursive = any(re.search(rf"\b{m[1]}\(", m[2]) for m in re.finditer(r"^fn (\w+)[^\n]*\{(.*?)^\}", src, re.M | re.S))
+    room = 32.0
     spans = [m.span() for m in re.finditer(r"(?<![\w.\"])\d+(?![\w.])", src)]
     lines_with_str = set()
     for _ in range(r.randint(1, 4)):
@@ -394,6 +417,15 @@ def mutate_seed(r, seeds):
             continue
         v = int(src[a:b]) if src[a:b].isdigit() else 0
         new = str(r.choice([0, 1, 2, v + 1, max(v - 1, 0), v * 2, v // 2, 7, 31, 255, 256, 65536]))
+        index = src[a - 1] == "[" and src[b:b + 1] == "]"
+        growth = int(new) / max(v, 1)
+        if not index and (growth > room or recursive and int(new) > v + 1):
+            continue
+        at = src.count("\n", 0, a)
+        if reduce.endless(src.split("\n"), at, at + 1, False):
+            continue
+        if not index:
+            room /= max(growth, 1)
         src = src[:a] + new + src[b:]
         spans = [m.span() for m in re.finditer(r"(?<![\w.\"])\d+(?![\w.])", src)]
     return src
@@ -415,7 +447,8 @@ def worker(k, args, seeds_start):
     try:
         while clock.goes_on(args.hours, not args.active, stats["start"], stats["reducing"]):
             seed += args.jobs
-            if seeds and seed % 4 == 1:
+            mutated = bool(seeds) and seed % 4 == 1
+            if mutated:
                 src = mutate_seed(random.Random(seed), seeds)
             else:
                 src = gen.Gen(seed, not args.no_modules).make()
@@ -451,6 +484,17 @@ def worker(k, args, seeds_start):
                     bad = []
                 elif again:
                     res, bad = dict(res, **again), differs(again)
+            # A changed number in a seed file with tasks or rings can make the result depend on which thread is first. Not so
+            # in the generator's programs, which have one result: there a mode that disagrees with itself is a finding.
+            if bad and mutated and not any(res[m][0] in ("crash", "build failed") for m in bad) and (m := varies(src, r, sorted({"jit"} | {m for m in bad if m in MODES}))):
+                stats["varies"] = stats.get("varies", 0) + 1
+                d = os.path.join(args.out, "varies")
+                os.makedirs(d, exist_ok=True)
+                with open(os.path.join(d, f"{seed}.fdg"), "w") as fh:
+                    fh.write(src)
+                with open(os.path.join(d, f"{seed}.txt"), "w") as fh:
+                    fh.write(f"{m} does not always give the same result\n" + show(res))
+                bad = []
             if bad:
                 stats["findings"] += 1
                 t0 = clock.active()
@@ -482,7 +526,7 @@ def save(args, seed, src, res, bad, r):
         fh.write(src)
     with open(os.path.join(d, f"{seed}.txt"), "w") as fh:
         fh.write(show(res))
-    if first and not args.no_reduce:
+    if first and not args.no_reduce and not only_slow(res, bad):
         import reduce
         small = reduce.reduce(src, r, bad, seconds=900)
         with open(os.path.join(d, "small.fdg"), "w") as fh:
@@ -526,7 +570,7 @@ def reduce_loop(args):
         bad = differs(res) if res else []
         with open(os.path.join(d, "replay.txt"), "w") as fh:
             fh.write(f"differs: {bad}\n" + (show(res) if res else "rejected"))
-        if bad:
+        if bad and not only_slow(res, bad):
             import reduce
             with open(os.path.join(d, "small.fdg"), "w") as fh:
                 fh.write(reduce.reduce(src, r, bad, seconds=900))
