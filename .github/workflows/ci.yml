@@ -89,7 +89,10 @@ jobs:
           case "$RUNNER_OS" in
             Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang nasm libvulkan-dev mesa-vulkan-drivers libsdl2-2.0-0 xvfb xauth gdb ;; # libzip is in the image; libsodium: tests/registry.sh and tests/data/crypto_test.fdg; clang with its ASan/UBSan runtime: tests/memory.sh; Vulkan loader, headers and lavapipe, SDL2 and Xvfb for the window: tests/vk.sh; nasm: tests/bench_asm.sh; gdb: tests/debug.sh
             macOS) brew list libzip > /dev/null 2>&1 || brew install libzip ;; # zlib comes with the SDK
-            Windows) which gcc; gcc --version ;;
+            Windows) # libzip from MSYS2; its folder comes last on PATH, so that gcc stays the one of the runner
+              /c/msys64/usr/bin/pacman -S --noconfirm --needed mingw-w64-x86_64-libzip | tail -3
+              echo "PATH=$(cygpath -wp "$PATH");C:\msys64\mingw64\bin" >> "$GITHUB_ENV"
+              which gcc; gcc --version ;;
           esac
       - name: build
         id: build

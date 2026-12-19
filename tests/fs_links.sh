@@ -3,10 +3,11 @@
 # in; the files behind a link stay. On Windows the links are junctions, and symbolic links where the user may make them
 # (a mounted volume is the same kind of reparse point as a junction). Also: make_dir with whole paths, and zip.extract
 # with links in the target folder and in the archive. Works only in a new temporary folder.
-# With FLEDGE_TEST_ZIP set, a missing libzip is a failure and not a SKIP.
+# A missing libzip is a SKIP, in CI a failure (tests/lib/skip.sh).
 # Usage: tests/fs_links.sh [path to fledge]
 here=$(cd "$(dirname "$0")" && pwd)
 fledge=${1:-$here/../target/release/fledge}
+. "$here/lib/skip.sh"
 win=; case $(uname -s) in MINGW* | MSYS*) win=1; export MSYS2_ARG_CONV_EXCL='*'; PATH=$PATH:/c/msys64/mingw64/bin ;; esac # libzip of MSYS2
 dir=$(mktemp -d) && [ -d "$dir" ] || { echo "FAIL no temporary folder"; exit 1; }
 trap 'rm -rf "$dir"' EXIT
@@ -73,10 +74,11 @@ END
 unzip_() { out=$("$fledge" run "$d/z.fdg" "$d/$1" "$2" 2>&1 | tr -d '\r'); }
 # without links the archive is unpacked: only then do the refusals below mean something
 zip=1; unzip_ plain.zip "$d/free"
-case $out in
-*FDG0009*) zip=; echo "SKIP fs_links: zip.extract, libzip or zlib is missing"; [ -z "$FLEDGE_TEST_ZIP" ] || fail "FLEDGE_TEST_ZIP is set, but: $out" ;;
-*) [ "$out" = 1 ] && [ "$(cat "$dir/free/link/new")" = evil ] || fail "zip.extract into a free folder: $out" ;;
-esac
+if lib_missing "$out"; then
+    zip=; echo "SKIP fs_links: zip.extract, no C library $lib"
+else
+    [ "$out" = 1 ] && [ "$(cat "$dir/free/link/new")" = evil ] || fail "zip.extract into a free folder: $out"
+fi
 
 kinds=/J; [ -n "$win" ] && kinds="/J /D"
 for k in $kinds; do

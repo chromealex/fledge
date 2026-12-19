@@ -3,10 +3,11 @@
 # a path of 400 characters, and, with FLEDGE_TEST_BIG set, an archive over 4 GB (needs 6 GB of disk).
 # Python's zipfile and the tool of the system: tar on macOS, PowerShell on Windows (tar.exe, started from MSYS, skips names in other letters in any archive, also
 # in one of zipfile), else unzip. Works only in a new temporary folder.
-# Usage: tests/zip_files.sh [path to fledge]   (with FLEDGE_TEST_ZIP set, a missing libzip is a failure and not a SKIP)
+# Usage: tests/zip_files.sh [path to fledge]   (a missing libzip is a SKIP, in CI a failure)
 here=$(cd "$(dirname "$0")" && pwd)
 fledge=${1:-$here/../target/release/fledge}
 case $fledge in /* | ?:*) ;; *) fledge=$PWD/$fledge ;; esac
+. "$here/lib/skip.sh"
 win=; case $(uname -s) in MINGW* | MSYS*) win=1; export MSYS2_ARG_CONV_EXCL='*' PYTHONUTF8=1; PATH=$PATH:/c/msys64/mingw64/bin ;; esac # libzip of MSYS2
 dir=$(mktemp -d) && [ -d "$dir" ] && cd "$dir" || { echo "FAIL no temporary folder"; exit 1; }
 trap 'cd /; rm -rf "${dir:?}"' EXIT
@@ -49,7 +50,7 @@ fn main() {
 }
 END
 "$fledge" build z.fdg -o z > log 2>&1 || {
-    case $(cat log) in *FDG0009*"C library"*) [ -n "$FLEDGE_TEST_ZIP" ] || { echo "SKIP zip_files: libzip or zlib is missing"; exit 0; } ;; esac
+    lib_missing "$(cat log)" && { echo "SKIP zip_files: no C library $lib"; exit 0; }
     echo "FAIL build: $(cat log)"; exit 1
 }
 z() { out=$(./z "$@" 2>&1 | tr -d '\r'); }
