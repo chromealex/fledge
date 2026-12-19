@@ -99,7 +99,99 @@ static inline __attribute__((always_inline, unused)) float tn_max_f32(float x, f
 // setjmp that does not unwind: longjmp then works across JIT code, which has no unwind tables, and from the
 // exception handler.
 #undef setjmp
+#if defined(__x86_64__)
+// Own code, since longjmp of the C library ends a process that has Control Flow Guard (.NET has) when the target is in
+// a library without its tables, as ours are: STATUS_STACK_BUFFER_OVERRUN. The same record as _JUMP_BUFFER; its first
+// field, unused without unwinding, holds the shadow stack pointer (0: the thread has none), and longjmp drops what is above it.
+#undef longjmp
+#ifdef __clang__
+#define TN_JMP_FN static __attribute__((naked, noinline, unused))
+#else
+#define TN_JMP_FN static __attribute__((naked, noinline, noipa, unused))
+#endif
+TN_JMP_FN __attribute__((returns_twice)) int tn_setjmp(jmp_buf b) {
+    __asm__("xorl %edx, %edx\n\t"
+            ".byte 0xf3, 0x48, 0x0f, 0x1e, 0xca\n\t" // rdsspq %rdx; does nothing on a processor without shadow stacks
+            "movq %rdx, (%rcx)\n\t"
+            "movq %rbx, 8(%rcx)\n\t"
+            "leaq 8(%rsp), %rdx\n\t" // rsp after the return
+            "movq %rdx, 16(%rcx)\n\t"
+            "movq %rbp, 24(%rcx)\n\t"
+            "movq %rsi, 32(%rcx)\n\t"
+            "movq %rdi, 40(%rcx)\n\t"
+            "movq %r12, 48(%rcx)\n\t"
+            "movq %r13, 56(%rcx)\n\t"
+            "movq %r14, 64(%rcx)\n\t"
+            "movq %r15, 72(%rcx)\n\t"
+            "movq (%rsp), %rdx\n\t"
+            "movq %rdx, 80(%rcx)\n\t"
+            "stmxcsr 88(%rcx)\n\t"
+            "fnstcw 92(%rcx)\n\t"
+            "movups %xmm6, 96(%rcx)\n\t"
+            "movups %xmm7, 112(%rcx)\n\t"
+            "movups %xmm8, 128(%rcx)\n\t"
+            "movups %xmm9, 144(%rcx)\n\t"
+            "movups %xmm10, 160(%rcx)\n\t"
+            "movups %xmm11, 176(%rcx)\n\t"
+            "movups %xmm12, 192(%rcx)\n\t"
+            "movups %xmm13, 208(%rcx)\n\t"
+            "movups %xmm14, 224(%rcx)\n\t"
+            "movups %xmm15, 240(%rcx)\n\t"
+            "xorl %eax, %eax\n\t"
+            "ret");
+}
+TN_JMP_FN __attribute__((noreturn)) void tn_longjmp(jmp_buf b, int v) {
+    __asm__("movl %edx, %eax\n\t"
+            "movq (%rcx), %r8\n\t"
+            "testq %r8, %r8\n\t"
+            "jz 2f\n\t"
+            "xorl %edx, %edx\n\t"
+            ".byte 0xf3, 0x48, 0x0f, 0x1e, 0xca\n\t" // rdsspq %rdx
+            "testq %rdx, %rdx\n\t"
+            "jz 2f\n\t"
+            "addq $8, %r8\n\t" // and the return address of tn_setjmp
+            "subq %rdx, %r8\n\t"
+            "jbe 2f\n\t"
+            "shrq $3, %r8\n"
+            "1:\n\t"
+            "movl $255, %edx\n\t" // incsspq takes at most 255 entries
+            "cmpq %rdx, %r8\n\t"
+            "cmovbq %r8, %rdx\n\t"
+            ".byte 0xf3, 0x48, 0x0f, 0xae, 0xea\n\t" // incsspq %rdx
+            "subq %rdx, %r8\n\t"
+            "jnz 1b\n"
+            "2:\n\t"
+            "movq 8(%rcx), %rbx\n\t"
+            "movq 24(%rcx), %rbp\n\t"
+            "movq 32(%rcx), %rsi\n\t"
+            "movq 40(%rcx), %rdi\n\t"
+            "movq 48(%rcx), %r12\n\t"
+            "movq 56(%rcx), %r13\n\t"
+            "movq 64(%rcx), %r14\n\t"
+            "movq 72(%rcx), %r15\n\t"
+            "ldmxcsr 88(%rcx)\n\t"
+            "fnclex\n\t"
+            "fldcw 92(%rcx)\n\t"
+            "movups 96(%rcx), %xmm6\n\t"
+            "movups 112(%rcx), %xmm7\n\t"
+            "movups 128(%rcx), %xmm8\n\t"
+            "movups 144(%rcx), %xmm9\n\t"
+            "movups 160(%rcx), %xmm10\n\t"
+            "movups 176(%rcx), %xmm11\n\t"
+            "movups 192(%rcx), %xmm12\n\t"
+            "movups 208(%rcx), %xmm13\n\t"
+            "movups 224(%rcx), %xmm14\n\t"
+            "movups 240(%rcx), %xmm15\n\t"
+            "movq 80(%rcx), %rdx\n\t"
+            "movq 16(%rcx), %rsp\n\t"
+            "jmpq *%rdx");
+}
+_Static_assert(sizeof(jmp_buf) >= 256, "tn_setjmp writes 256 bytes");
+#define setjmp(b) tn_setjmp(b)
+#define longjmp(b, v) tn_longjmp((b), (v))
+#else
 #define setjmp(b) _setjmp((b), NULL)
+#endif
 #define sigjmp_buf jmp_buf
 #define sigsetjmp(b, mask) setjmp(b)
 #define siglongjmp longjmp
@@ -3394,6 +3486,7 @@ static void tn_region_fault(const char *when) {
     fprintf(stderr, "fledge: %s, the record of a large buffer is not in the region of its array or map\n", when);
     abort();
 }
+static int tn_outside_cb(const void *p);
 // r was just noted; with tn_use the chunks of later arenas are in s->chunk of a side arena
 static void tn_record_check(const tn_bigrec *r) {
     if (!r->owner || r->size < 0) return;
@@ -3403,6 +3496,7 @@ static void tn_record_check(const tn_bigrec *r) {
         if (tn_home(p, &none) != tn_home(r, &none)) tn_region_fault("after growth");
         return;
     }
+    if (tn_outside_cb(p)) return; // the arena of a callback is never freed, so the record there outlives the array
     for (tn_side *sd = tn_sides; sd; sd = sd->up)
         for (tn_chunk *c = sd->chunk; c; c = c->before)
             if (p > (char *)c && p < c->end) tn_region_fault("after growth");
@@ -6384,11 +6478,16 @@ static void tn_lib_swap(void) {
     tn_lib_by_gen = a.gen; tn_lib_by = a.by; tn_loans = a.loans;
 }
 #ifdef TN_ASAN
+// is p in an arena that a callback of Objective-C set aside?
+static int tn_outside_cb(const void *p) {
+    int in = 0;
+    for (tn_cb *c = tn_cb_top; c && !in; c = c->next) in = tn_arena_has(&c->before, p);
+    return in;
+}
 // for tn_old_check: is x in an arena of this thread that is set aside, or in one of a callback (those are never freed)?
 static int tn_elsewhere(const void *x) {
     tn_arena a = { tn_lib_other.cur, tn_lib_other.end, tn_lib_other.chunk, tn_lib_other.bigs, tn_lib_other.loans };
-    int in = tn_arena_has(&a, x);
-    for (tn_cb *c = tn_cb_top; c && !in; c = c->next) in = tn_arena_has(&c->before, x);
+    int in = tn_arena_has(&a, x) || tn_outside_cb(x);
     pthread_mutex_lock(&tn_cb_mu);
     for (tn_cb *c = tn_cb_spare; c && !in; c = c->next) in = tn_arena_has(&c->own, x);
     pthread_mutex_unlock(&tn_cb_mu);

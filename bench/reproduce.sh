@@ -17,6 +17,9 @@
 #   job --bench bench/reproduce.sh --only core
 set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+# the same order as bench/final.sh: on an ARM64 Mac Homebrew's native programs before x86-64 ones of /usr/local
+[ "$(uname -sm)" = "Darwin arm64" ] && PATH=/opt/homebrew/bin:$PATH
+export PATH=$HOME/.cargo/bin:$PATH
 py=${PYTHON:-$(command -v python3.15 || command -v python3)}
 groups=all runs= out= write= allow= quick= save=
 while [ $# -gt 0 ]; do
@@ -45,7 +48,6 @@ mkdir -p "$out/tables" "$out/logs" "$out/charts" "$out/readme"
 out=$(cd "$out" && pwd)
 export BENCH_REPO=$root   # for inputs taken from the history of the repository
 unset ANTHROPIC_BASE_URL OPENAI_BASE_URL   # the llm benchmark uses its local mock only
-export PATH=$HOME/.cargo/bin:$PATH
 summary=$out/SUMMARY.md
 
 # 1. tools and machine

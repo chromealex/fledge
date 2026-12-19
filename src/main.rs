@@ -1115,7 +1115,7 @@ fn debug_info(files: &Files) -> fledge::debuginfo::Debug {
                 }
                 file
             } else {
-                std::fs::canonicalize(&f.shown).unwrap_or_else(|_| std::path::PathBuf::from(&f.shown))
+                std::fs::canonicalize(&f.shown).map_or_else(|_| std::path::PathBuf::from(&f.shown), |p| fledge::modules::plain_path(p).into())
             };
             (f.line, path.to_string_lossy().into_owned())
         })

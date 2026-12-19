@@ -70,7 +70,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: Intel and ARM, ownership and selector performance; real scene.
 - Workstream: `metal-full / objc-interop`
-- State, 19 Dec: open. Done: tests/objc.sh on arm64 and, on this Mac, on x86-64 under Rosetta (8ad18a55). Missing: a finished run on an Intel Mac; a leak when a callback grows an array or map of its surroundings; selector calls measured against Objective-C; the real scene (tests/scene.sh) in main.
+- State, 19 Dec: open. Done: tests/objc.sh on arm64 and, on this Mac, on x86-64 under Rosetta (8ad18a55). Missing: proof on a real Intel Mac with a GPU of its own (Intel or AMD): CI's Intel Macs have only a virtual GPU (Apple Paravirtual device); a leak when a callback grows an array or map of its surroundings; selector calls measured against Objective-C; the real scene (tests/scene.sh) in main.
 
 ## 12. Graphics acceptance (P0)
 

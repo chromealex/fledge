@@ -1059,8 +1059,7 @@ impl<'a> Checker<'a> {
         let file = &self.files.all[self.files.at(sp.s)];
         let path = std::path::Path::new(&file.shown);
         let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
-        let dir = std::fs::canonicalize(dir).map_or_else(|_| dir.to_string_lossy().into_owned(), |d| d.to_string_lossy().into_owned());
-        let dir = dir.strip_prefix(r"\\?\").map(String::from).unwrap_or(dir);
+        let dir = std::fs::canonicalize(dir).map_or_else(|_| dir.to_string_lossy().into_owned(), crate::modules::plain_path);
         let stem = path.file_stem().map_or("main".into(), |s| s.to_string_lossy().into_owned());
         let at = format!("{kind}{dir}/__snapshots__/{stem}.snap");
         args.push(made(EK::Str(at), sp, Ty::Str));
