@@ -22,18 +22,19 @@ owner's decisions, what waits on the owner, the rules, and how to resume. The de
 
 ### Who owns what, once rev2 is in main
 
-Nobody pushes to a module they don't own; changes go through main.
+The owner handed the rev2 work to this team on 19 Dec (07:05 UTC). Nobody pushes to a module they don't own; changes
+go through main. csv, json, zip and fs are tuned again only after rev2 is merged, on top of its versions.
 
 | owner | modules |
 |---|---|
-| rev2 side | std csv, json, zip, fs; package integrity checks (src/pkg.rs); profiler; the release evidence tools |
-| win-data | sqlite, postgres, collections, regex, log, time, cli, http, mail, websocket, llm, jobs, process; `for r in q` |
-| win-crypto | crypto, encoding, config, unicode, random |
+| win-data | csv, fs, sqlite, postgres, collections, regex, log, time, cli, http, mail, websocket, llm, jobs, process; `for r in q` |
+| win-crypto | json, zip, crypto, encoding, config, unicode, random |
 | win-media | image (with vendor/stb), audio, window, terminal |
 | win-core | program size, runtime start-up variants, generics, threads, math, vector, points, C calls |
 | memory-footprint | memory model in src/own.rs and src/runtime.c, string representation |
 | final-tuning | main tables, shader tables, `@fma` |
 | script-embedding | src/embed.rs, the embedding API and its limits |
+| merge-rev2, then to be assigned | package integrity checks (src/pkg.rs), profiler, release evidence tools |
 | hardening | tools/difffuzz and fixes for what it finds, in any module |
 
 src/check.rs, src/cgen.rs, src/clif.rs, src/runtime.c and src/lsp.rs are shared: small separate commits, through main.
@@ -75,8 +76,8 @@ Worktrees are in `~/Projects/fledge-wt/<name>` (older ones) or `/Volumes/KINGSTO
 | final-tuning | speed rows of the main tables + shaders; FMA opt-in (`@fma`, `--fast-math`); dyld start-up fix | rows 1–4 ~6–8 h, 5–7 another 6–8 h |
 | win-core | memory + size of the main tables, generics, threads, flagship, math/vector/points/c; base runtime size; std JIT compile cache; bench/jobs ring + hist | plan pending |
 | win-media | image, audio, window, terminal (44 rows) | first results ~2–3 h |
-| win-crypto | crypto, encoding, zip, json, config, unicode, random (82 rows); HW SHA-256 | ~3 h for crypto |
-| win-data | sqlite, postgres, csv, collections, regex, log, time, cli, http, mail, websocket, llm, jobs, process, fs (121 rows); streaming APIs approved: sqlite/postgres query+next+stop, regex scan+next+count, fs.lines, csv refill in C | first memory rows ~4–6 h |
+| win-crypto | json, zip, crypto, encoding, zip, json, config, unicode, random (82 rows); HW SHA-256 | ~3 h for crypto |
+| win-data | csv, fs, sqlite, postgres, csv, collections, regex, log, time, cli, http, mail, websocket, llm, jobs, process, fs (121 rows); streaming APIs approved: sqlite/postgres query+next+stop, regex scan+next+count, fs.lines, csv refill in C | first memory rows ~4–6 h |
 | memory-footprint | runtime-wide memory: merging main and unifying its keep calls with main's Keep::drops (keep fix 48be1fc for the config leak), then zero-copy string views, RSS floor ~1.3 MB, interpreter memory | merge ~2–3 h |
 | metal-full | ObjC on x86-64 (Rosetta + macos-13 CI), automatic ownership (`objc.id`, experimental), fast selectors | ~5–6 h |
 | objc-interop | per-call-site selector cache (7.2 ns → ≤ 2.5 ns) | running |
