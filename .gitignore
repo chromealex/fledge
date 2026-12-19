@@ -18,7 +18,7 @@ target/
 bench/**/out/
 bench/**/bin/
 # sources of a cargo project, not build output
-!bench/parallel/rust/src/bin/
+!bench/**/src/bin/
 .DS_Store
 bench/flagship/data/
 /dist/
