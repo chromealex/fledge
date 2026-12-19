@@ -48,10 +48,10 @@ Not measured yet for the current ports.
 <!-- chart: real-shaders-tokens unit="" title="source, tokens (o200k_base)" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 33" -->
 | | fledge | original | hlsl | slang | rust-gpu |
 |---|---:|---:|---:|---:|---:|
-| deferred | 🟢 **401** | 513 | 533 | 🟢 **409** | 🔴 588 |
+| deferred | 423 | 513 | 533 | 🟢 **409** | 🔴 588 |
 | ssao | 🟢 **409** | 565 | – | 445 | 🔴 706 |
 | shadow | 🟢 **508** | 636 | – | 🟢 **507** | 🔴 736 |
-| gltf_pbr | 🟢 **1722** | 🔴 3319 | – | 🟢 **1681** | 2287 |
+| gltf_pbr | 🟢 **1727** | 🔴 3319 | – | 🟢 **1681** | 2287 |
 | cas | 🟢 **615** | 🔴 4965 | 🔴 4873 | 636 | 751 |
 | easu | 🟢 **2221** | 🔴 3516 | – | 2294 | 🟢 **2245** |
 | rcas | 🟢 **624** | 🔴 2078 | – | 🟢 **629** | 756 |
@@ -68,7 +68,7 @@ Not measured yet for the current ports.
 <!-- chart: real-shaders-lines unit="" title="source, lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 33" -->
 | | fledge | original | hlsl | slang | rust-gpu |
 |---|---:|---:|---:|---:|---:|
-| deferred | 🟢 **43** | 🔴 61 | 🔴 62 | 🟢 **43** | 57 |
+| deferred | 🟢 **44** | 🔴 61 | 🔴 62 | 🟢 **43** | 57 |
 | ssao | 🟢 **27** | 🔴 44 | – | 35 | 🔴 45 |
 | shadow | 🟢 **39** | 🔴 66 | – | 47 | 53 |
 | gltf_pbr | 🟢 **140** | 🔴 286 | – | 145 | 168 |

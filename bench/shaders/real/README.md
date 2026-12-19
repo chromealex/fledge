@@ -7,7 +7,7 @@ code is normally written. Each port runs on Metal on the same inputs as its orig
 
 | shader | what it stresses | from | licence |
 |---|---|---|---|
-| `deferred` | lighting of a G-buffer by 6 point lights, a loop over a light buffer | Sascha Willems, Vulkan, `deferred/deferred.frag` (GLSL, HLSL) | MIT |
+| `deferred` | lighting of a G-buffer by 6 point lights, a loop over the lights in a uniform block | Sascha Willems, Vulkan, `deferred/deferred.frag` (GLSL, HLSL) | MIT |
 | `ssao` | 64 samples of a hemisphere per pixel, a projection per sample, a repeating noise texture | Sascha Willems, `ssao/ssao.frag` | MIT |
 | `shadow` | a shadow map with 3 x 3 percentage-closer filtering, function calls in loops | Sascha Willems, `shadowmapping/scene.frag` | MIT |
 | `gltf_pbr` | glTF metallic-roughness PBR: 2 cube maps with mips, a lookup table, 4 punctual lights | Khronos glTF Sample Renderer, `pbr.frag`, `brdf.glsl`, `ibl.glsl`, `punctual.glsl` | Apache-2.0 |
@@ -135,13 +135,14 @@ and compares the code. Bytes of code:
 | bloom_up | 794 | 806 | 12 bytes, not traced |
 | taa | 🟢 **2944** | 🔴 3064 | 84 bytes are the NaN-ordered `!=` that naga and SPIRV-Cross write; about 34 are `any` against `\ | \ | ` |
 | scan | 🟢 **2268** | 🔴 2724 | 440 bytes are naga's loop counters and zeroed workgroup memory |
-| deferred | 🟢 **1490** | 🔴 2034 | the lights are in a uniform block; as a storage buffer, like the port's, the original is 1498 |
-| gltf_pbr | 🟢 **2314** | 🔴 5160 | the same: 2312 with the lights in a storage buffer |
+| deferred | 2076 | 2034 | 42 bytes, not traced |
+| gltf_pbr | 🟢 **4972** | 🔴 5160 | 188 bytes, not traced |
 
-So `deferred`, `gltf_pbr` and `scan` do not compare the languages alone: the buffer kind that Fledge requires for
-arrays, and what naga adds for safety, change the code that runs. Two more differences come from Fledge itself:
-`sample` always reads mip level 0 (the code size stays the same; the textures have one level except the cubes), and
-a fragment shader returns a vec4, where `ssao` writes one float.
+So `scan` does not compare the languages alone: what naga adds for safety changes the code that runs. One more
+difference comes from Fledge itself: a fragment shader returns a vec4, where `ssao` writes one float. `deferred` and
+`gltf_pbr` have their lights in a uniform block, as the originals do. Until 2026-12-19 the ports had them in a storage
+buffer, and their code was shorter for that reason alone (1490 and 2314 bytes; the originals with a storage buffer: 1498
+and 2312).
 
 The Fledge ports were then written without needless casts; the machine code of all 14 stayed the same, byte for
 byte. The Slang and Rust ports got the same corrections.
@@ -152,7 +153,7 @@ The ports were corrected on 2026-12-19 to take exactly their original's steps, a
 casts in all three languages. GPU and compile times of the earlier ports are not shown; the current ones are to be
 measured. Errors, tokens and lines are of the current sources.
 
-Source size: the Fledge port has fewer tokens than the Slang port in 8 of 14 shaders and more in 6; the largest
+Source size: the Fledge port has fewer tokens than the Slang port in 7 of 14 shaders and more in 7; the largest
 gaps are 9% more (`bloom_down`) and 10% fewer (`bloom_up`). It has fewer than the Rust port in all 14, by 1% (`easu`) to 42% (`ssao`).
 
 ## What Fledge lacked, and what was added
@@ -172,7 +173,6 @@ tests in `tests/shaders`. Three fixes in code generation:
 
 Still missing (the ports work around them; listed in QUEUE.md):
 
-- arrays in a uniform buffer: `deferred` reads its lights from a storage buffer instead.
 - depth textures: `taa` reads its depth from a float texture.
 - `any` and `!=` on vectors.
 - push constants: the Vulkan originals' push constants become a uniform buffer.
@@ -234,10 +234,10 @@ Not measured yet for the current ports.
 
 | | fledge | original | hlsl | slang | rust-gpu |
 |---|---:|---:|---:|---:|---:|
-| deferred | 🟢 **401** | 513 | 533 | 🟢 **409** | 🔴 588 |
+| deferred | 423 | 513 | 533 | 🟢 **409** | 🔴 588 |
 | ssao | 🟢 **409** | 565 | – | 445 | 🔴 706 |
 | shadow | 🟢 **508** | 636 | – | 🟢 **507** | 🔴 736 |
-| gltf_pbr | 🟢 **1722** | 🔴 3319 | – | 🟢 **1681** | 2287 |
+| gltf_pbr | 🟢 **1727** | 🔴 3319 | – | 🟢 **1681** | 2287 |
 | cas | 🟢 **615** | 🔴 4965 | 🔴 4873 | 636 | 751 |
 | easu | 🟢 **2221** | 🔴 3516 | – | 2294 | 🟢 **2245** |
 | rcas | 🟢 **624** | 🔴 2078 | – | 🟢 **629** | 756 |
@@ -256,7 +256,7 @@ Not measured yet for the current ports.
 
 | | fledge | original | hlsl | slang | rust-gpu |
 |---|---:|---:|---:|---:|---:|
-| deferred | 🟢 **43** | 🔴 61 | 🔴 62 | 🟢 **43** | 57 |
+| deferred | 🟢 **44** | 🔴 61 | 🔴 62 | 🟢 **43** | 57 |
 | ssao | 🟢 **27** | 🔴 44 | – | 35 | 🔴 45 |
 | shadow | 🟢 **39** | 🔴 66 | – | 47 | 53 |
 | gltf_pbr | 🟢 **140** | 🔴 286 | – | 145 | 168 |

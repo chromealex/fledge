@@ -383,7 +383,7 @@ def main():
     sh(["clang", "-fobjc-arc", "-O2", os.path.join(ROOT, "tests", "shaders", "host", "metalrun.m"), "-framework", "Metal",
         "-framework", "Foundation", "-o", METALRUN])
     sh([FLEDGE, "shader", os.path.join(PORTS, "fullscreen.fdg"), "--target", "msl", "-o", os.path.join(TMP, "fullscreen.metal")])
-    if "slang" not in MISSING:
+    if "slang" not in MISSING and not SOURCES:
         sh([SLANGC, os.path.join(PORTS, "fullscreen.slang"), "-target", "metal", "-line-directive-mode", "none", "-o",
             os.path.join(TMP, "fullscreen.slang.metal")])
     gpu, errors, comp, toks, nlines = [], [], [], [], []
