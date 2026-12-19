@@ -11,7 +11,7 @@ fn main() {
 		"number" => print(other.number("x"))
 		"assert" => inner.same("a", "b")
 		"slice" => print(other.cut("abc"))
-		"here" => print(a[len(a)])
+		"here" => print(a[len(a)+1-len(args())])
 		"small" => inner.small(300)
 		_ => print("what?")
 	}

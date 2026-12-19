@@ -619,22 +619,50 @@ fn main() {
 
 fledge fix: no
 
+## FDG0030 index always out of range
+
+The index or slice is outside in every run that gets there; the message tells the length and the line that it comes from. Correct the index, or the check before it. `fledge test` leaves it to the run.
+
+```wrong
+fn third(s: str) -> str {
+	let f = split(s, ",")
+	if len(f)!=3 {
+		return ""
+	}
+	return f[3]
+}
+```
+
+```right
+fn third(s: str) -> str {
+	let f = split(s, ",")
+	if len(f)!=3 {
+		return ""
+	}
+	return f[2]
+}
+```
+
+fledge fix: no
+
 ## FDG1001 index out of range
 
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.
 
 ```wrong
+fn show(xs: [int], i: int) {
+	print(xs[i])
+}
 fn main() {
-	let xs = [1, 2]
-	print(xs[2])
+	show([1, 2], 2)
 }
 ```
 
 ```right
 fn main() {
 	let xs = [1, 2]
-	if 2<len(xs) {
-		print(xs[2])
+	for i in 0..len(xs) {
+		print(xs[i])
 	}
 }
 ```
@@ -734,7 +762,7 @@ fledge fix: no
 ```wrong
 fn main() {
 	let s = "abc"
-	print(s[2..1])
+	print(s[2..len(args())])
 }
 ```
 
