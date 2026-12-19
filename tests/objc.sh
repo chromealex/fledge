@@ -8,7 +8,9 @@ fledge=$(realpath "${1:-$here/../target/release/fledge}")
 dir=$(mktemp -d)
 # `leaks` leaves the program it has checked behind, stopped, on Intel Macs with macOS 15: no signal but KILL ends it, and the
 # runner of CI waits for it without end. Only programs of this folder are ended.
-trap 'pkill -KILL -f "^$dir/"; rm -rf "$dir"' EXIT
+# On an Intel Mac this script gets a SIGHUP when the stopped programs end, and would end with an error after "passed".
+clean() { trap '' HUP; pkill -KILL -f "^$dir/"; rm -rf "$dir"; }
+trap clean EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
 
