@@ -151,3 +151,4 @@ lower bound. Earlier reports gave the wall clock: for camp9 80.0 h instead of 29
 | 2026-12-18/19 | front end (camp9) | 4.10 | 1 440 629 | none |
 | 2026-12-18/19 | lsp (camp9) | 3.37 | 688 371 sessions | #14 |
 | 2026-12-19 | programs, front end, decoders (camp10, stopped for the new harness) | 2.32 + 0.50 + 0.27 | 1 205 + 26 956 + 470 100 | none |
+| 2026-12-19 | trial of `final.py prepare` (about half an hour) | not counted | - | unknown: its folder was deleted with a build folder before anybody read it. Not a clean run. Since then findings lie outside of `target` |

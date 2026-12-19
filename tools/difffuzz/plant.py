@@ -2,7 +2,7 @@
 """Shows that the fuzzers find bugs: builds a compiler with known bugs planted in it, and runs each fuzzer until it
 has found its own.
 
-    plant.py [--out target/plant] [--minutes 15]       exits 1 when a planted bug is not found in that time
+    plant.py [--out target/plant] [--findings findings/plant] [--minutes 15]       exits 1 when a planted bug is not found in that time
 
 The source is a copy of the commit of this worktree (OUT/src); nothing here is changed. When a place to plant a bug in
 is gone, it stops with the name of the file: choose another place there.
@@ -69,11 +69,12 @@ WANT = [
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default=os.path.join(ROOT, "target", "plant"))
+    ap.add_argument("--findings", default=os.path.join(ROOT, "findings", "plant"), help="outside of target, which people empty")
     ap.add_argument("--minutes", type=float, default=15)
     ap.add_argument("--built", action="store_true", help="OUT has the compilers already")
     a = ap.parse_args()
     a.out = os.path.abspath(a.out)
-    src, run = os.path.join(a.out, "src"), os.path.join(a.out, "run")
+    src, run = os.path.join(a.out, "src"), os.path.abspath(a.findings)
     fledge, asan = os.path.join(a.out, "fledge"), os.path.join(a.out, "fledge-asan")
     if not a.built:
         shutil.rmtree(src, ignore_errors=True)

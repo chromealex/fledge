@@ -1,4 +1,6 @@
 /target
+# what the fuzzers of tools/difffuzz found
+/findings/
 *.o
 node_modules
 bench/modules/*/rust/target
