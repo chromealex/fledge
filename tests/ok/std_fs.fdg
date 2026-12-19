@@ -80,9 +80,11 @@ test "lines of a file one by one" {
 	assert fs.err(z)=="fs: zero byte in a line of "+f
 	fs.remove(f)?
 	if fs.is_dir("/private/tmp")||fs.is_dir("/proc/self") { // not on Windows, where a folder does not open
-		let d = fs.lines("/tmp")?
+		let dir = fs.temp_dir()? // Android has no /tmp
+		let d = fs.lines(dir)?
 		for _ in d { assert false }
-		assert fs.err(d)=="fs: cannot read /tmp: Is a directory"
+		assert fs.err(d)=="fs: cannot read "+dir+": Is a directory"
+		fs.remove(dir)?
 	}
 }
 
