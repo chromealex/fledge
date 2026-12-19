@@ -406,6 +406,20 @@ TN_VAR __thread int tn_in_part;     // inside so many parts of `parallel`
 #define TN_IN_PART() do { if (tn_part) longjmp(*tn_part, 1); } while (0)
 // Set while a thread of a module runs a Fledge function, see tn_guarded: a runtime error ends only that call.
 TN_VAR __thread sigjmp_buf *tn_guard; // without the signal mask: macOS restores it for all threads
+// One piece of work: a call of a handler, a timer, a task, a part of `parallel`, a job; else main (or what a thread of
+// foreign code runs). The modules sqlite and postgres keep here which connection it has, so that its transactions are its
+// own; `end` gets that when the work is over, also after a runtime error.
+typedef struct { void *v[2]; void (*end[2])(void *); } tn_doing;
+TN_VAR __thread tn_doing *tn_doing_now;
+TN_VAR __thread tn_doing tn_main_doing;
+TN void **tn_work_slot(int32_t which, void (*end)(void *)) {
+    tn_doing *w = tn_doing_now ? tn_doing_now : &tn_main_doing;
+    w->end[which] = end;
+    return &w->v[which];
+}
+// After a jump back, use it only through a volatile pointer set before sigsetjmp: a compiler that saw the record become
+// known to others only later takes it for still empty there, and the work would keep its connection.
+static void tn_work_end(tn_doing *w) { for (int i = 0; i < 2; i++) if (w->v[i]) w->end[i](w->v[i]); }
 TN_VAR FILE *tn_out;
 static FILE *tn_o(void) { return tn_out ? tn_out : stdout; }
 
@@ -1484,8 +1498,10 @@ TN tn_str *tn_chr(int64_t c, int64_t line) { if (c < 0 || c > 255) tn_panic(7, l
 // the arena, so that a loop that passes megabytes to C does not keep a copy of each. tn_cstr_reset starts a call.
 #define TN_CSTR_BIG 65536
 #define TN_CSTR_SLOTS 16
-static _Thread_local struct { char *p; size_t cap; } tn_cstr_ring[TN_CSTR_SLOTS];
-static _Thread_local unsigned tn_cstr_next;
+// One for all C units of a split build: tn_thread_memory frees them when a thread of a module ends.
+typedef struct { char *p; size_t cap; } tn_cstr_slot;
+TN_VAR _Thread_local tn_cstr_slot tn_cstr_ring[TN_CSTR_SLOTS];
+TN_VAR _Thread_local unsigned tn_cstr_next;
 TN void tn_cstr_reset(void) { tn_cstr_next = 0; }
 TN char *tn_cstr(tn_str *s) {
     char *p;
@@ -3921,10 +3937,14 @@ TN void tn_thread_init(void) {
 TN const char *tn_guarded(void (*f)(void *), void *arg) {
     sigjmp_buf j, *volatile before = tn_guard;
     void *volatile sides = tn_sides_now();
-    if (sigsetjmp(j, 0)) { tn_guard = before; tn_stack_again(); tn_sides_back(sides); return tn_err; }
+    tn_doing w = {{0}, {0}}, *volatile outer = tn_doing_now, *volatile mine = &w;
+    if (sigsetjmp(j, 0)) { tn_guard = before; tn_stack_again(); tn_sides_back(sides); tn_doing_now = outer; tn_work_end(mine); return tn_err; }
     tn_guard = &j;
+    tn_doing_now = &w;
     f(arg);
     tn_guard = before;
+    tn_doing_now = outer;
+    tn_work_end(&w);
     return 0;
 }
 // A str with the n bytes at s, a zeroed struct of n bytes, a {str: str} map and its entries.
@@ -4809,6 +4829,7 @@ static void tn_unlock_to(int n) {
 // Runs closure cl with n values; gives 0, or the error (malloc'd JSON) when it stopped with one.
 static char *tn_run_guarded(void *cl, int n, int64_t a, int64_t b, int64_t c) {
     sigjmp_buf j, *volatile before = tn_guard;
+    tn_doing w = {{0}, {0}}, *volatile outer = tn_doing_now, *volatile mine = &w;
     volatile int held = tn_held_n;
     void *volatile sides = tn_sides_now();
     // tn_guard is set only once j is filled in: the stack may end inside sigsetjmp, and the handler of the overflow
@@ -4819,12 +4840,17 @@ static char *tn_run_guarded(void *cl, int n, int64_t a, int64_t b, int64_t c) {
         tn_unlock_to(held);
         tn_sides_back(sides);
         char *e = strdup(tn_err);
+        tn_doing_now = outer;
+        tn_work_end(mine);
         if (!e) tn_panic(10, 0, 0, 0);
         return e;
     }
     tn_guard = &j;
+    tn_doing_now = &w;
     tn_call_cl(cl, n, a, b, c);
     tn_guard = before;
+    tn_doing_now = outer;
+    tn_work_end(&w);
     return 0;
 }
 
