@@ -1,0 +1,3 @@
+# Rev2 handoff 12 — staged package publication
+
+Stage 09 partial. Unique exclusively created staging directories, create_new files, validate full tree before writes, rename publication without deleting existing destination. Identical concurrent publication may reuse winner; conflicting nonempty destination fails closed and requires explicit removal (changes previous automatic replacement behavior). Reject symlink package root and validate scanned tree collisions. Added regression test. Tests not run. No crash durability/fsync guarantee, no hostile parent-directory race protection, no automatic stale-stage cleanup. Cache marker remains separate. Next: compiler-side verification and strict offline lock behavior. All changes on rev2.

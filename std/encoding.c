@@ -357,8 +357,10 @@ int64_t fdg_encoding_from_hex(const char *s, int64_t n) {
     if (k >= 0) o[k] = 0;
     return k;
 }
-/* The first n bytes of the buffer into the items of a [u8], which Fledge then turns into a str. */
-void fdg_encoding_take(uint8_t *out, int64_t n) { if (n > 0) memcpy(out, en_buf, (size_t)n); }
+/* The first n bytes of the buffer, at most all, into the items of a [u8], which Fledge then turns into a str. */
+void fdg_encoding_take(uint8_t *out, int64_t n) {
+    if (n > 0 && en_cap) memcpy(out, en_buf, (size_t)n < en_cap ? (size_t)n : en_cap);
+}
 
 /* Numbers as bytes, size 1 to 8, lowest byte first or (big) last; Fledge has checked the place. */
 void fdg_encoding_put(uint8_t *b, int64_t at, uint64_t x, int32_t size, int32_t big) {

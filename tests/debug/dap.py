@@ -85,7 +85,7 @@ class Client:
     def call(self, command, args=None):
         r = self.response(self.send(command, args), command)
         if not r.get("success"):
-            fail("%s failed: %s" % (command, r.get("message")))
+            fail("%s failed: %s" % (command, r.get("message") or r.get("body")))
         return r.get("body", {})
 
 
@@ -155,7 +155,7 @@ c.p.wait(timeout=30)
 broken = os.path.join(out, "broken.fdg")
 open(broken, "w").write("fn main() {\n\tprint(nope)\n}\n")
 c = Client()
-c.call("initialize", {"clientID": "test", "adapterID": "fledge"})
+c.call("initialize", {"clientID": "test", "adapterID": "fledge"})  # without the optional pathFormat
 r = c.response(c.send("launch", {"program": broken}), "launch")
 if r.get("success") or "FDG" not in r.get("message", "") or "line 2" not in r.get("message", ""):
     fail("launch of a broken program: %s" % r)

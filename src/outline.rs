@@ -69,7 +69,6 @@ pub fn items(src: &str) -> Result<(String, Vec<Item>), Diag> {
     while t[k].t != T::Eof {
         let start = k;
         let word = if p(k, "fn") { "fn" } else if p(k, "struct") { "struct" } else { id(k) };
-        let private = id(k + 1).starts_with('_') || word == "extern" && id(k + 2).starts_with('_');
         let mut text = None;
         match word {
             "use" | "allow" => {
@@ -121,11 +120,11 @@ pub fn items(src: &str) -> Result<(String, Vec<Item>), Diag> {
                 let body = if p(k + 2, "[") { close(k + 2) } else { k + 2 };
                 k = close(body);
                 let pre = if start > 0 && id(start - 1) == "value" && !t[start].nl { "value " } else { "" };
-                text = Some(format!("{pre}{word} {} {}", tidy(src, &t[start + 1..body]), members(src, &t[body..k], word == "struct")));
+                text = Some(format!("{pre}{word} {} {}", tidy(src, &t[start + 1..body]), members(src, &t[body..k])));
             }
             _ => k = if p(k, "(") || p(k, "[") || p(k, "{") { close(k) } else { k + 1 },
         }
-        if let Some(text) = text.filter(|_| !private) {
+        if let Some(text) = text {
             all.push(Item { at: t[start].sp.s, doc: comment_above(src, t[start].sp.s), text });
         }
     }
@@ -157,24 +156,20 @@ pub fn tidy(src: &str, t: &[Tok]) -> String {
 }
 
 /// The `{ }` of a struct or enum: one line, or one per member if there are comments.
-fn members(src: &str, t: &[Tok], fields: bool) -> String {
+fn members(src: &str, t: &[Tok]) -> String {
     let end = t.len().saturating_sub(1).max(1);
     // each member starts after a `,` or a line break outside of brackets
-    let (mut all, mut open, mut hidden) = (vec![], 0, false);
+    let (mut all, mut open) = (vec![], 0);
     let mut from = 1;
     for k in 1..=end.min(t.len() - 1) {
         if open == 0 && k > from && (k == end || t[k].nl || matches!(t[k - 1].t, T::P(","))) {
             let last = if matches!(t[k - 1].t, T::P(",")) { k - 1 } else { k };
             let x = &t[from..last];
-            match x.first().map(|x| &x.t) {
-                Some(T::Id(n)) if fields && n.starts_with('_') => hidden = true,
-                Some(_) => {
-                    let rest = &src[t[k - 1].sp.e..];
-                    let after = rest.lines().next().unwrap_or("").trim();
-                    let after = if t[k].nl && after.starts_with("//") { format!("  {after}") } else { String::new() };
-                    all.push((if x[0].nl { comment_above(src, x[0].sp.s) } else { String::new() }, tidy(src, x), after));
-                }
-                None => {}
+            if let Some(first) = x.first() {
+                let rest = &src[t[k - 1].sp.e..];
+                let after = rest.lines().next().unwrap_or("").trim();
+                let after = if t[k].nl && after.starts_with("//") { format!("  {after}") } else { String::new() };
+                all.push((if first.nl { comment_above(src, first.sp.s) } else { String::new() }, tidy(src, x), after));
             }
             from = k;
         }
@@ -183,9 +178,6 @@ fn members(src: &str, t: &[Tok], fields: bool) -> String {
             T::P(")" | "]" | "}") => open -= 1,
             _ => {}
         }
-    }
-    if hidden {
-        all.push((String::new(), "...".into(), String::new())); // it has private fields, so only its file can create it
     }
     if all.is_empty() {
         return "{}".into();

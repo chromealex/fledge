@@ -577,7 +577,7 @@ impl Scan<'_> {
         }
         if j > i && (self.p(j, "struct") || matches!(self.id(j), Some("const" | "enum"))) {
             let to = self.s(j);
-            return self.say_to(i, j, to, "items have no visibility words; a name that starts with _ is private to its file", Some(String::new()));
+            return self.say_to(i, j, to, "items have no visibility words; code in a folder `internal` is private to its module or package", Some(String::new()));
         }
         if self.p(i, "for") || self.id(i) == Some("foreach") {
             return self.for_loop(i);

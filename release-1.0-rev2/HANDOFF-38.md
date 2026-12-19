@@ -1,0 +1,3 @@
+# Rev2 handoff 38 — parallel pool counters
+
+Pool job owns aggregate allocation/print counters; helpers collect in TLS per part and merge under pool mutex. Successful joined jobs merge into caller counters, failed jobs do not merge helper totals. No pointers to caller stack passed to helpers. Existing pool lifetime rules retained. Caller work counted directly. Detached spawn, VM checkpoints, per-thread IDs and function timing remain unsupported. Existing pool eligibility (including guard restriction) unchanged. Tests deferred; validate actual embedding path reaches pool before claiming coverage. All work on rev2.

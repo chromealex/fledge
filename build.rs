@@ -1,5 +1,12 @@
 use std::fmt::Write;
 
+/// AVX code of gcc on Win64: see UNALIGNED in src/lib.rs.
+fn unaligned(b: &mut cc::Build) {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        b.flag("-Wa,-muse-unaligned-vector-move");
+    }
+}
+
 fn main() {
     commit();
     println!("cargo:rerun-if-changed=src/runtime.c");
@@ -20,6 +27,7 @@ fn main() {
     let mut cs: Vec<_> = std::fs::read_dir(&dir).into_iter().flatten().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "c")).collect();
     cs.sort();
     let mut b = cc::Build::new();
+    unaligned(&mut b);
     b.file("src/runtime.c").opt_level(2).pic(true);
     // std/lib/*.c: C code that includes vendored libraries (vendor/). It is only part of the runtime library,
     // which every build links; it is not pasted into release builds, so it may be large.
@@ -45,6 +53,7 @@ fn main() {
     cc::Build::new().file("src/vm.c").opt_level(3).pic(true).flag("-ffp-contract=off").file("src/profile.c").compile("fledgevm");
     // The runtime unit of release builds, ready made; flags as in build_release in main.rs.
     let mut b = cc::Build::new();
+    unaligned(&mut b);
     b.file("src/runtime.c").define("TN_UNIT_RT", None).opt_level(3).pic(true).warnings(false);
     for f in ["-fno-common", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections", "-w"] {
         b.flag_if_supported(f);
