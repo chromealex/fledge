@@ -47,7 +47,7 @@ class Evidence(unittest.TestCase):
         return self.plan["stages"][n]["items"][0]
 
     def rec(self, name, text="all tests passed", **more):
-        (self.dir / f"{name}.log").write_text(text)
+        (self.dir / f"{name}.log").write_bytes(text.encode())  # no \r on Windows
         r = {"commit": A, "command": ["x"], "exit": 0, "log": f"{name}.log", "log_sha256": hashlib.sha256(text.encode()).hexdigest(), **more}
         (self.dir / f"{name}.json").write_text(json.dumps(r))
 
