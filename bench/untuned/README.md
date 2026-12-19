@@ -39,3 +39,5 @@ The PNG writer was tuned on six generated kinds of pictures (interface, photo, d
 every third Kodak picture (01, 04, .. 22) and on pictures of its author's that are not here. Five generated kinds
 (`held_out.h`: scan, dither, heatmap, night, terminal) and the other 16 Kodak pictures were kept back until it was
 finished (commit c522784c); the tables show both groups apart.
+Opaque pictures are written twice: from the same RGBA data by all, and with RGB data for the others, which is what
+counts. Fledge has RGBA only and gets that both times.
