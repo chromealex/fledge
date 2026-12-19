@@ -26,9 +26,11 @@ extern fn crypto_sign_ed25519_keypair(public: [u8], secret: [u8]) -> int
 extern fn crypto_sign_ed25519_detached(sig: [u8], sig_n: [u64], m: str, n: u64, secret: str) -> int
 extern fn crypto_sign_ed25519_verify_detached(sig: str, m: str, n: u64, public: str) -> int
 extern fn crypto_secretbox_xchacha20poly1305_easy(out: ptr, m: ptr, n: u64, nonce: [u8], key: str) -> int
-extern fn crypto_secretbox_xchacha20poly1305_open_easy(out: [u8], c: ptr, n: u64, nonce: ptr, key: str) -> int
+extern fn crypto_secretbox_xchacha20poly1305_open_easy(out: ptr, c: ptr, n: u64, nonce: ptr, key: str) -> int
 extern fn _at(s: str, n: long, k: long) -> ptr = "fdg_crypto_at"
-extern fn _at_item(b: [u8], k: long) -> ptr = "fdg_crypto_at_item"
+extern fn _room(n: long, b: [u8], k: long) -> ptr = "fdg_crypto_room"
+extern fn _in(p: ptr, k: long) -> ptr = "fdg_crypto_in"
+extern fn _finished(p: ptr, n: long) -> str = "fdg_crypto_text"
 
 // A key pair for signatures: 32 bytes public, 64 bytes secret.
 struct KeyPair {
@@ -177,10 +179,12 @@ fn encrypt(k: str, data: str) -> str! {
 	_key(k)?
 	_init()
 	let n = len(data)
-	let box: [u8] = array(_NONCE+_TAG+n, 0)
-	randombytes_buf(box, u64(_NONCE))
-	crypto_secretbox_xchacha20poly1305_easy(_at_item(box, _NONCE), _at(data, n, 0), u64(n), box, k)
-	return str(box)
+	let nonce: [u8] = array(_NONCE, 0)
+	randombytes_buf(nonce, u64(_NONCE))
+	let size = _NONCE+_TAG+n
+	let box = _room(size, nonce, _NONCE)
+	crypto_secretbox_xchacha20poly1305_easy(_in(box, _NONCE), _at(data, n, 0), u64(n), nonce, k)
+	return _finished(box, size)
 }
 
 // The data of a result of encrypt; an error if the key is wrong or the box was changed.
@@ -190,9 +194,10 @@ fn decrypt(k: str, box: str) -> str! {
 		fail("crypto: decrypt: the data is too short to come from encrypt")
 	}
 	let n = len(box)
-	let out: [u8] = array(n-_NONCE-_TAG, 0)
+	let size = n-_NONCE-_TAG
+	let out = _room(size, [], 0)
 	if crypto_secretbox_xchacha20poly1305_open_easy(out, _at(box, n, _NONCE), u64(n-_NONCE), _at(box, n, 0), k)!=0 {
 		fail("crypto: decrypt: wrong key, or the data was changed")
 	}
-	return str(out)
+	return _finished(out, size)
 }
