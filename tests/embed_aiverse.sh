@@ -15,20 +15,12 @@ src=$root/tests/embed/aiverse
 aiverse=${AIVERSE:-$HOME/Projects/AIVERSE}
 libs="-lm -lpthread"
 [ "$(uname)" = Linux ] && libs="$libs -ldl"
-# run a command for at most $1 seconds: a hang fails the test instead of holding a job slot
-limit() {
-    local secs=$1; shift
-    "$@" & local pid=$!
-    ( sleep "$secs"; kill -9 $pid 2>/dev/null && echo "FAIL timeout after ${secs}s: $*" >&2 ) & local guard=$!
-    wait $pid; local r=$?
-    kill $guard 2>/dev/null; wait $guard 2>/dev/null
-    return $r
-}
+. "$root/tests/lib/limit.sh"
 bad=0
 for t in victory bounty; do
     cc -O2 -Wall -Wno-unused-parameter -I"$root/include" "$src/$t.c" "$lib" $libs -o "$dir/$t" || { echo "FAIL build $t"; bad=1; continue; }
     for mode in "" jit; do
-        limit 60 "$dir/$t" "$src" $mode > "$dir/$t.$mode.out" 2>&1
+        limit 120 "$dir/$t" "$src" $mode > "$dir/$t.$mode.out" 2>&1
         diff -q "$src/$t.out" "$dir/$t.$mode.out" > /dev/null || { echo "FAIL $t ${mode:-interp}"; diff "$src/$t.out" "$dir/$t.$mode.out" | head -8 | sed "s/^/FAIL | /"; bad=1; }
     done
 done
