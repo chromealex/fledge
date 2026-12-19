@@ -78,9 +78,14 @@ that made it, or with the arena that a keep loop stored it into. No type needs a
 
 - A value stored into a long-lived container stays as long as the container when the store is not in a keep loop
   (see "Replaced values"), or when the loop also stores a value of its type read from older data.
-- Values that a loop inside another such loop replaces in data older than both are freed at the next round of the
-  outer loop: until then memory grows with the rounds of the inner one. A loop in a function of its own frees them in
-  each of its rounds.
+- Values that a loop inside another such loop replaces in data older than both (levels outside, frames inside) are freed
+  in the rounds of the inner loop, unless the round of the outer loop has something around the inner one that may hold
+  such a value: a variable or the array of a `for x in` whose type is or contains a type that is freed, or a function
+  value. Then they are freed at the next round of the outer loop, and until then memory grows with the rounds of the
+  inner one. A loop in a function of its own frees them in each of its rounds.
+- `+=` on a text in a field, an array item or a map value (`d.text += "..."`) makes a new text each time, so building a
+  long text that way takes time and memory that grow with the square of its length. Collect it in a local variable,
+  which grows in place, or in an array and `join` it at the end, and store the result.
 - Texts of more than 64 KB come from `malloc` and are freed only at exit.
 - The interpreter (`--interpret`) frees loop rounds and functions, but has no keep loops yet: it asks
   `Facts::cleans` only. Its hook is `own::plan`, as in the backends; with keep loops it needs `Keep::drops` and
