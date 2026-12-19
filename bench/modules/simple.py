@@ -7,6 +7,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
 sys.path.insert(0, os.path.join(ROOT, "bench"))
 import marks  # noqa: E402
+import native  # noqa: E402
 
 TOKEN = r"[A-Za-z_][A-Za-z_0-9]*|\d+|\S"
 IS_MAC = sys.platform == "darwin"
@@ -20,6 +21,7 @@ def sh(c, **k):
 
 def measure(cmd, want, runs):
     """median time and the peak memory (MB) of the median run"""
+    native.check(cmd)
     res = []
     for _ in range(runs):
         t = time.perf_counter()

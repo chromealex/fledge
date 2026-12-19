@@ -31,6 +31,12 @@ static const char *l_result(const char *s, size_t n) {
     return l_out.p;
 }
 
+// Growing texts for the pieces of a stream: one buffer instead of an array of small texts.
+void *fdg_llm_buf(void) { return calloc(1, sizeof(l_buf)); }
+void fdg_llm_add(void *b, const char *s) { if (b) l_put(b, s, strlen(s)); }
+const char *fdg_llm_whole(void *b) { return b && ((l_buf *)b)->p ? ((l_buf *)b)->p : ""; }
+void fdg_llm_drop(void *b) { if (b) free(((l_buf *)b)->p); free(b); }
+
 static const char *l_ws(const char *p) {
     while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
     return p;

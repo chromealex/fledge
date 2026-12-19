@@ -17,6 +17,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
 sys.path.insert(0, os.path.join(ROOT, "bench"))
 import marks  # noqa: E402
+import native  # noqa: E402
 
 ARGS = sys.argv[1:]
 def opt(name, default):
@@ -187,6 +188,7 @@ CERT, KEY = os.path.join(TMP, "cert.pem"), os.path.join(TMP, "key.pem")
 
 def run_server(spec, tls=False):
     cmd, env, binary, src = spec
+    native.check(cmd)
     best = None
     for _ in range(RUNS):
         p = free_port()
@@ -211,6 +213,7 @@ def run_server(spec, tls=False):
 
 def run_client(spec):
     cmd, src = spec
+    native.check(cmd)
     best = None
     for _ in range(max(RUNS, 3)):
         t = time.perf_counter()
