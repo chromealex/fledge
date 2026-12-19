@@ -171,6 +171,24 @@ for lk in "--release --lib static" "--lib static"; do
 done
 cd "$here/export" || exit 1
 
+# `let` globals that the library only reads: tables, set once at the first call and read by 8 host threads; an
+# initial value that fails gives each call its error (badinit); one that calls the library again through C (reenter);
+# values set again after 100 errors, with tasks that read them (retry)
+for t in tables badinit reenter retry; do
+    cd "$here/export/$t" || exit 1
+    for lk in "--release --lib static" "--lib static"; do
+        if "$fledge" build $lk lib.fdg -o "$dir/lib$t.a" > "$dir/log" 2>&1; then
+            link=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["link"]))' "$dir/log")
+            $cc $flags -I"$dir" host.c "$dir/lib$t.a" $link -pthread -o "$dir/$t" > "$dir/log" 2>&1 || fail "$t ($lk): host does not build: $(head -c 1500 "$dir/log")"
+            [ -f "$dir/$t" ] || [ -f "$dir/$t.exe" ] && check "$t ($lk)" "$dir/$t" want.txt
+        else
+            fail "build $t ($lk): $(head -c 800 "$dir/log")"
+        fi
+        rm -f "$dir/$t" "$dir/$t.exe"
+    done
+done
+cd "$here/export" || exit 1
+
 # errors
 cd "$dir" || exit 1
 err() { # file text, command, expected part of the output
@@ -194,11 +212,14 @@ err '@export fn f() {\n}\n' 'check --lib static' '--lib works only with build'
 err '@export fn f() {\n}\n' 'build --release --lib static --asan' '--asan makes a debug library'
 err '@export fn f() {\n}\n' 'build --release --lib static --prefix fl_x' '--prefix takes the start of a C name'
 err '@export fn f() {\n}\n' 'build --release --prefix g_' '--prefix and --asan work only with build --lib'
+err 'var count = 0\n\n@export fn f() -> int {\n\tcount += 1\n\treturn count\n}\n' check '"code":"FDG0019","message":"a library may have `let` globals that it only reads, such as tables, which are set at its first call; `count` is a `var`'
+err 'let T = [1, 2]\n\n@export fn f() -> int {\n\treturn T[1]\n}\n' check '{"ok":true}'
 err '@c struct Q {\n\tname: str\n}\n' check '"code":"FDG0019","message":"a @c struct is laid out as in C, but field `name` of struct Q is str'
 err 'struct In {\n\tn: int\n}\nfn bump(i: In) {\n\ti.n = 2\n}\n@c struct Q {\n\ti: In\n}\n' check 'field `i` of struct Q is In (a struct whose fields are changed somewhere is no value)'
 err '@c fn f() {\n}\n' check '@c stands before a struct'
 err '@c(x) struct Q {\n\tn: int\n}\n' check '@c stands before a struct, without arguments'
 err '@export fn f() {\n}\n' 'build --release --lib dll' '--lib takes static or shared'
 err 'fn main() {\n}\n' 'build --release --lib static' 'this program has no `@export fn`'
+err 'var n = 0\n@export fn f() -> int {\n\tn += 1\n\treturn n\n}\n' 'build --release --lib static' '`n` is a `var`, is changed'
 err '@export(e_init) fn f() {\n}\n' 'build --release --lib shared' 'also a function of the library itself'
 exit $bad

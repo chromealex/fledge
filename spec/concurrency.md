@@ -26,8 +26,8 @@ changes captured data and goes to another thread. Until then, do not write such 
   for threads and may be shared. A mark for other such C libraries may come in 1.1.
 
 So code within this rule has no data races, and `parallel` gives the same results as the same code without it.
-Global variables belong to the main thread (spec/globals.md), and inline functions copy what they capture
-(spec/functions.md), which is what makes this cheap to check. `parallel`, `spawn` and `lock` are contextual words; the new built-ins (`wait`, `send`, `receive`, `close`, ...) can be
+Global variables belong to the main thread, but for a `let` that the program only reads, such as a lookup table
+(spec/globals.md), and inline functions copy what they capture (spec/functions.md), which is what makes this cheap to check. `parallel`, `spawn` and `lock` are contextual words; the new built-ins (`wait`, `send`, `receive`, `close`, ...) can be
 replaced by functions of yours, as other built-ins can.
 
 ## parallel for: the same work on many items
