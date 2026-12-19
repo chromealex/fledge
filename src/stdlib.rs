@@ -59,6 +59,26 @@ pub const MODULES: &[Module] = &[
     module!("zip"),
 ];
 
+/// Standard modules that cannot work in wasm32, and what they lack there. build.rs and tools/site.py read
+/// this list too.
+pub const WASM_MISSING: &[(&str, &str)] = &[
+    ("audio", "audio devices"),
+    ("crypto", "libsodium"),
+    ("http", "sockets"),
+    ("image", "the vendored stb library"),
+    ("jobs", "threads and signals"),
+    ("llm", "sockets (http)"),
+    ("mail", "sockets (http)"),
+    ("postgres", "sockets and libpq"),
+    ("process", "processes and signals"),
+    ("sqlite", "libsqlite3"),
+    ("terminal", "a terminal (termios)"),
+    ("vk", "a Vulkan driver"),
+    ("websocket", "sockets"),
+    ("window", "windows and a GPU"),
+    ("zip", "libz and libzip"),
+];
+
 /// JavaScript of standard modules for `--target wasm32-browser` (spec/interop.md): `link "NAME.js"` in std/NAME.fdg.
 pub const STD_JS: &[(&str, &str)] = &[("js", include_str!("../std/js.js")), ("webgl", include_str!("../std/webgl.js")), ("webgpu", include_str!("../std/webgpu.js"))];
 

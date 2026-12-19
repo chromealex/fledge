@@ -52,6 +52,24 @@ mod sys {
     }
 }
 
+/// wasm32 (the playground): no libraries to load.
+#[cfg(target_family = "wasm")]
+mod sys {
+    pub fn open(_: &str) -> bool {
+        false
+    }
+    pub fn last_error() -> String {
+        "wasm32 cannot load libraries".into()
+    }
+    pub fn loaded_path(_: &str) -> Option<String> {
+        None
+    }
+    /// Only for `load`: calls go through these wrappers (fn symbol in interp.rs).
+    pub fn lookup(name: &str) -> Option<*const u8> {
+        crate::stdlib::STD_WRAPS.iter().find(|s| s.0 == name).map(|s| s.1 as *const u8)
+    }
+}
+
 #[cfg(windows)]
 mod sys {
     use std::ffi::{c_void, CString};

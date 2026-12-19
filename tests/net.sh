@@ -9,7 +9,8 @@ bad=0
 pid=
 trap '[ -n "$pid" ] && kill $pid 2>/dev/null; rm -rf "$dir"' EXIT
 port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'; }
-wait_port() { for _ in $(seq 100); do python3 -c "import socket,sys; socket.create_connection(('127.0.0.1',$1),timeout=1)" 2>/dev/null && return 0; sleep 0.1; done; return 1; }
+# for a server that was just started: as long as it runs, up to 2 minutes (the first start of a new program is slow on macOS)
+wait_port() { local end=$((SECONDS+120)); while [ $SECONDS -lt $end ] && kill -0 $! 2>/dev/null; do python3 -c "import socket,sys; socket.create_connection(('127.0.0.1',$1),timeout=1)" 2>/dev/null && return 0; sleep 0.1; done; return 1; }
 # the module tests: tests in the file, then all of it as one program, in all modes but the interpreter, which
 # cannot give Fledge functions to C (http.start, jobs.every)
 files=("$here"/net/ok/*.fdg)

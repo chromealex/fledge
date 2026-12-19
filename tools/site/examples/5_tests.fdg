@@ -1,0 +1,25 @@
+// Tests are part of the language: press Test
+fn fib(n: int) -> long {
+	var a: long = 0
+	var b: long = 1
+	for i in 0..n {
+		let t = a+b
+		a = b
+		b = t
+	}
+	return a
+}
+
+test "small numbers" {
+	assert fib(0)==0
+	assert fib(1)==1
+	assert fib(10)==55
+}
+
+test "a big one" {
+	assert fib(90)==2880067194370816120
+}
+
+test "this one fails, and shows both values" {
+	assert fib(5)==6
+}

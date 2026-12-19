@@ -145,7 +145,8 @@ const OVERFLOW: i64 = 217;
 /// How deep calls may go. The interpreter needs more stack per call than machine code, so it runs on a thread
 /// with a stack of `STACK` bytes and stops at this depth, with the error that machine code gives.
 const DEPTH: usize = 200_000;
-const STACK: usize = 1 << 30;
+/// wasm32 (the playground): the 8 MB of stack that tools/play/build.sh links.
+const STACK: usize = if cfg!(target_family = "wasm") { 8 << 20 } else { 1 << 30 };
 
 fn fl(v: V) -> f64 {
     f64::from_bits(v as u64)
@@ -184,6 +185,7 @@ unsafe fn get(t: &Ty, p: *const u8) -> V {
         Ty::F32 => fv(r(p as *const f32) as f64),
         Ty::Long => r(p as *const i64) as V,
         Ty::I128 | Ty::U128 => r(p as *const i128),
+        t if t.is_pointer() && cfg!(target_pointer_width = "32") => r(p as *const u32) as V, // wasm32 (the playground)
         _ => r(p as *const u64) as V,
     }
 }
@@ -197,6 +199,7 @@ unsafe fn set(t: &Ty, p: *mut u8, v: V) {
         Ty::Int | Ty::U32 | Ty::Enum(_, 4) => w(p as *mut u32, v as u32),
         Ty::F32 => w(p as *mut f32, fl(v) as f32),
         Ty::I128 | Ty::U128 => w(p as *mut i128, v),
+        t if t.is_pointer() && cfg!(target_pointer_width = "32") => w(p as *mut u32, v as u32),
         _ => w(p as *mut u64, v as u64),
     }
 }
@@ -903,6 +906,10 @@ macro_rules! by_kind {
                 type $K = K128;
                 $body
             }
+            t if t.is_pointer() && cfg!(target_pointer_width = "32") => {
+                type $K = KU32;
+                $body
+            }
             _ => {
                 type $K = KU64;
                 $body
@@ -934,9 +941,49 @@ fn load_field<K: Kd>(x: O, off: usize) -> E {
 }
 
 /// A `return`, `break` or `continue` from a `match` inside an expression, which unwinds.
+#[cfg(not(target_family = "wasm"))]
 struct Leave(Flow);
 
+/// Leave to the `caught` around this.
+#[cfg(not(target_family = "wasm"))]
+fn leave(to: Flow) -> ! {
+    std::panic::panic_any(Leave(to))
+}
+
+// wasm32 (the playground): panics do not unwind there, so leaving is a longjmp in src/vm.c.
+#[cfg(target_family = "wasm")]
+thread_local! {
+    static LEFT: Cell<Flow> = const { Cell::new(Flow::Next) };
+}
+#[cfg(target_family = "wasm")]
+extern "C" {
+    fn fvm_try(f: extern "C" fn(*mut std::ffi::c_void), a: *mut std::ffi::c_void) -> i32;
+    fn fvm_leave() -> !;
+}
+#[cfg(target_family = "wasm")]
+fn leave(to: Flow) -> ! {
+    LEFT.set(to);
+    unsafe { fvm_leave() }
+}
+#[cfg(target_family = "wasm")]
+fn caught(m: &mut M, body: &S) -> Flow {
+    struct Run(*mut M, *const S, Flow);
+    extern "C" fn run(a: *mut std::ffi::c_void) {
+        let r = unsafe { &mut *(a as *mut Run) };
+        r.2 = unsafe { (*r.1)(&mut *r.0) };
+    }
+    let (base, n, depth) = (m.base, m.stack.len(), m.depth);
+    let mut r = Run(m, body, Flow::Next);
+    if unsafe { fvm_try(run, &mut r as *mut Run as *mut std::ffi::c_void) } == 0 {
+        return r.2;
+    }
+    (m.base, m.depth) = (base, depth);
+    m.stack.truncate(n);
+    LEFT.get()
+}
+
 /// Run `body`, which may leave by unwinding.
+#[cfg(not(target_family = "wasm"))]
 fn caught(m: &mut M, body: &S) -> Flow {
     static QUIET: std::sync::Once = std::sync::Once::new();
     QUIET.call_once(|| {
@@ -1704,7 +1751,7 @@ impl<'a> C<'a> {
                 Box::new(move |m| {
                     let (fl, v) = f(m);
                     if fl != Flow::Next {
-                        std::panic::panic_any(Leave(fl));
+                        leave(fl);
                     }
                     v
                 })
@@ -1977,7 +2024,7 @@ impl<'a> C<'a> {
                             let a = x(m);
                             unsafe {
                                 for k in 0..len(a) as usize {
-                                    let at = data(a).add(k * 8) as *mut P;
+                                    let at = (data(a) as *mut P).add(k);
                                     *at = copy_plan(&pl, *at);
                                 }
                             }
@@ -2688,6 +2735,9 @@ impl Program {
 
 /// Run `f` on a thread with a stack large enough for deep recursion in the interpreter.
 pub fn on_big_stack<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    if cfg!(target_family = "wasm") {
+        return f(); // one thread, whose stack the linker sizes (tools/play)
+    }
     std::thread::scope(|s| {
         let t = std::thread::Builder::new().stack_size(STACK).spawn_scoped(s, f).unwrap_or_else(|e| crate::die(format!("cannot start the interpreter: {e}")));
         t.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
@@ -2835,6 +2885,10 @@ pub fn prepare(p: &Prog) -> Result<(), String> {
             return Err(format!("the interpreter calls C functions with at most 8 parameters on Windows; `extern fn {}` has more", f.name));
         }
         let ints = x.params.len() - floats;
+        // wasm32: the wrappers of build.rs read 8 integers and 8 floats, and there are no words on a stack
+        if cfg!(target_family = "wasm") && (ints > 8 || floats > 8) {
+            return Err(format!("the interpreter calls C functions with at most 8 integers and 8 floats in the browser; `extern fn {}` has more", f.name));
+        }
         if floats.saturating_sub(FLOAT_REGS) + ints.saturating_sub(INT_REGS) > STACK_WORDS {
             return Err(format!("the interpreter calls C functions with at most {STACK_WORDS} parameters besides those in registers; `extern fn {}` has more", f.name));
         }
@@ -2843,11 +2897,19 @@ pub fn prepare(p: &Prog) -> Result<(), String> {
 }
 
 /// The address of C function `sym`.
+#[cfg(not(target_family = "wasm"))]
 fn symbol(sym: &str) -> usize {
     if let Some(s) = crate::stdlib::STD_SYMS.iter().find(|s| s.0 == sym) {
         return s.1 as usize;
     }
     crate::native::lookup(sym).map_or(0, |p| p as usize)
+}
+
+/// wasm32 (the playground): a call must have the exact type of the function, so each function of std/*.c has a
+/// wrapper that takes the integers and the floats as two arrays (STD_WRAPS, made by build.rs); there is no other C.
+#[cfg(target_family = "wasm")]
+fn symbol(sym: &str) -> usize {
+    crate::stdlib::STD_WRAPS.iter().find(|s| s.0 == sym).map_or(0, |s| s.1 as usize)
 }
 
 // Integer and float parameters go in separate registers, in order, on x86-64 and arm64, the rest on the stack; a
@@ -3025,14 +3087,20 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
         let r = unsafe { win_call(addr, &pos, floats, matches!(x.ret, Ty::Float | Ty::F32)) };
         ([r as i64; 8], [f64::from_bits(r); 8]) // the result, read below as the first of either kind
     };
+    #[cfg(target_family = "wasm")]
+    let (i, f) = {
+        let w: unsafe extern "C" fn(*const i64, *const f64) -> u64 = unsafe { std::mem::transmute(addr) };
+        let r = unsafe { w(i.as_ptr(), f.as_ptr()) };
+        ([r as i64; 8], [f64::from_bits(r); 8])
+    };
     #[cfg(not(windows))]
     let _ = (pos, floats);
     unsafe {
         if matches!(x.ret, Ty::Float | Ty::F32) {
-            let r = if cfg!(windows) { f[0] } else { c_fn::<f64>(addr, &i, &f, &stack, ns) };
+            let r = if cfg!(any(windows, target_family = "wasm")) { f[0] } else { c_fn::<f64>(addr, &i, &f, &stack, ns) };
             fv(if x.ret == Ty::F32 { f32::from_bits(r.to_bits() as u32) as f64 } else { r })
         } else {
-            let r = if cfg!(windows) { i[0] } else { c_fn::<i64>(addr, &i, &f, &stack, ns) };
+            let r = if cfg!(any(windows, target_family = "wasm")) { i[0] } else { c_fn::<i64>(addr, &i, &f, &stack, ns) };
             match x.ret {
                 Ty::Void => 0,
                 Ty::Int => r as i32 as V,
