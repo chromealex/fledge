@@ -1,5 +1,5 @@
-// Standard module `crypto`: hashes, HMAC, passwords, random tokens, signatures and encryption, all from
-// libsodium. No primitive is written here. Page: fledge spec crypto
+// Standard module `crypto`: hashes, HMAC, passwords, random tokens, signatures and encryption from libsodium.
+// SHA-256 (with the SHA instructions of the processor) and BLAKE2b are in std/crypto.c. Page: fledge spec crypto
 link "sodium"
 
 extern fn sodium_init() -> int
@@ -7,9 +7,9 @@ extern fn sodium_bin2hex(hex: [u8], hex_max: u64, bin: [u8], n: u64) -> str
 extern fn sodium_bin2base64(b64: [u8], b64_max: u64, bin: [u8], n: u64, variant: int) -> str
 extern fn sodium_memcmp(a: str, b: str, n: u64) -> int
 extern fn randombytes_buf(buf: [u8], n: u64)
-extern fn crypto_hash_sha256(out: [u8], data: str, n: u64) -> int
 extern fn crypto_hash_sha512(out: [u8], data: str, n: u64) -> int
-extern fn crypto_generichash(out: [u8], out_n: u64, data: str, n: u64, key: str, key_n: u64) -> int
+extern fn _sha256(out: [u8], data: str, n: long) = "fdg_crypto_sha256"
+extern fn _blake2b(out: [u8], out_n: long, data: str, n: long, key: str, key_n: long) -> int = "fdg_crypto_blake2b"
 extern fn crypto_auth_hmacsha256_statebytes() -> u64
 extern fn crypto_auth_hmacsha256_init(state: [u8], key: str, key_n: u64) -> int
 extern fn crypto_auth_hmacsha256_update(state: [u8], data: str, n: u64) -> int
@@ -50,7 +50,7 @@ fn _hex(b: [u8]) -> str {
 // SHA-256 of data, as 64 lower-case hex digits.
 fn sha256(data: str) -> str {
 	let out: [u8] = array(32, 0)
-	crypto_hash_sha256(out, data, u64(len(data)))
+	_sha256(out, data, long(len(data)))
 	return _hex(out)
 }
 
@@ -64,7 +64,7 @@ fn sha512(data: str) -> str {
 // BLAKE2b with 32 bytes of output, as 64 hex digits.
 fn blake2b(data: str) -> str {
 	let out: [u8] = array(32, 0)
-	crypto_generichash(out, 32, data, u64(len(data)), "", 0)
+	_blake2b(out, 32, data, long(len(data)), "", 0)
 	return _hex(out)
 }
 

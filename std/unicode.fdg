@@ -5,6 +5,7 @@ extern fn _len(s: str, n: long) -> long = "fdg_unicode_len"
 extern fn _width(s: str, n: long) -> long = "fdg_unicode_width"
 extern fn _change(s: str, n: long, how: int) -> long = "fdg_unicode_change"
 extern fn _part(at: long) -> str = "fdg_unicode_part"
+extern fn _codes(s: str, n: long, out: [int]) = "fdg_unicode_codes"
 extern fn is_letter(code: int) -> bool = "fdg_unicode_is_letter"
 extern fn is_digit(code: int) -> bool = "fdg_unicode_is_digit"
 extern fn is_space(code: int) -> bool = "fdg_unicode_is_space"
@@ -38,28 +39,9 @@ fn chars(s: str) -> [str] {
 }
 
 fn codes(s: str) -> [int] {
-	let out: [int] = []
 	let n = _bytes(s)
-	var i = 0
-	while i<n {
-		let k = _size(s, i, n)
-		let c = s[i]
-		if k==0 {
-			push(out, 0xFFFD)
-			i += 1
-		} else {
-			if k==1 {
-				push(out, c)
-			} else if k==2 {
-				push(out, (c&0x1F)<<6|s[i+1]&0x3F)
-			} else if k==3 {
-				push(out, (c&0x0F)<<12|(s[i+1]&0x3F)<<6|s[i+2]&0x3F)
-			} else {
-				push(out, (c&0x07)<<18|(s[i+1]&0x3F)<<12|(s[i+2]&0x3F)<<6|s[i+3]&0x3F)
-			}
-			i += k
-		}
-	}
+	let out: [int] = array(int(_len(s, n)), 0)
+	_codes(s, n, out)
 	return out
 }
 
