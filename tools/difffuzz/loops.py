@@ -8,7 +8,8 @@
 Every program has several functions with a nest each, called with arrays of several sizes, also with the same array
 for two parameters, with arrays that are too short, rows that are the same array, numbers that overflow, NaN,
 infinities, -0.0 and denormals. After each call the bits of all arrays are hashed and printed. Modes: those of
-run.py that matter here (vm is the reference, jit, release, asan), and nojam, the release build with FLEDGE_NO_JAM=1.
+run.py that matter here (the interpreter is the reference; release; every 8th time compiled, as by `run`, and asan), and
+nojam, the release build with FLEDGE_NO_JAM=1. A program runs on with its next call after one that stops.
 OUT/stats.jsonl counts the nests and the jams in them. The runner and the reducer are those of run.py.
 """
 import argparse
@@ -27,7 +28,7 @@ sys.path.insert(0, HERE)
 import run  # noqa: E402
 import reduce  # noqa: E402
 
-MODES = ["jit", "vm", "release", "nojam"]
+MODES = ["release", "nojam"]
 FLOATS = ["0.0", "-0.0", "1.0", "0.1", "-3.7", "1.0e300", "-1.0e300", "1.0e-310", "1.0e16", "7.25", "-1.0", "3.3333"]
 
 HEAD = """use encoding
@@ -260,7 +261,7 @@ class Nest:
         return r.choice([[f"if {v} == k {{", "\tbreak", "}"], [f"if {v}%5 == 2 {{", "\tcontinue", "}"], [f"if a[{v}] > 1.0 {{", "\tc[0] += 1.0", "}"],
                          ["g[0] = h[0]"], [f"if {v} == 5 && k == 2 {{", "\tpush(b, 1.0)", "}"], [f"if {v} == 3 && k == 1 {{", "\tprint(c[0])", "}"],
                          [f"if {v} == 2 {{", "\tg[k%3] = h[1]", "}"], ["tot += c[0]"], [f"assert {v} < 1000"], [f"let z9 = 100/({v}-k)"],
-                         [f"var e9 = {v}", "while e9 > 3 {", "\te9 -= 3", "}"], ["m.v[0] += 1.0"], ["c[0] = twice(c[0])"]])
+                         [f"var e9 = {v}", "while e9 > 3 {", "\te9 -= 3", "}"], ["m.v[0] += 1.0"], [f"if {v} == k {{", "\treturn", "}"], ["c[0] = twice(c[0])"]])
 
     def let_int(self, loops):
         if self.r.random() < 0.3:
@@ -346,36 +347,16 @@ class Nest:
 
 
 def make(seed, fledge=None):
-    """The program of a seed. With `fledge`, calls that stop with an error go to the end: one of them, as the last
-    call, so that all others run."""
+    """The program of a seed. Its argument is the number of the first call to make; every call is a function."""
     r = random.Random(seed)
-    nests = [Nest(r, f"nest{k}").make() for k in range(r.randint(4, 8))]
-    if fledge:
-        nests = [n for n in nests if fine(fledge, n)]
-    calls = []
-    for c in range(r.randint(2, 4)*len(nests)):
-        calls.append(call(r, nests[c % len(nests)], r.random() < 0.15))
-    last = None
-    for _ in range(8):
-        src = program(nests, calls + ([last] if last else []), r.randint(1, 10**6))
-        if not fledge:
-            return src
-        d = tempfile.mkdtemp(prefix="loops-")
-        with open(os.path.join(d, "p.fdg"), "w") as fh:
-            fh.write(src)
-        rc, out, _ = run.sh([fledge, "run", os.path.join(d, "p.fdg")])
-        shutil.rmtree(d, ignore_errors=True)
-        k = out.count(b"call ")-1
-        if rc != 101 or k >= len(calls):
-            break
-        last = calls.pop(k)
-    return src
-
-
-def program(nests, calls, seed):
-    out = [HEAD] + nests + ["fn main() {", f"\tlet r = Seq {{ s: long({seed}) }}"]
-    for c in calls:
-        out += ["\tif true {", '\t\tprint("call ")'] + c + ["\t}"]
+    nests = [Nest(r, f"nest{k}").make() for k in range(r.randint(12, 20))]
+    calls = [call(r, n, r.random() < 0.4) for n in nests for _ in range(4)]
+    out = [HEAD] + nests
+    for k, c in enumerate(calls):
+        out += [f"fn call{k}() {{", f'\tprint("call {k}")', f"\tlet r = Seq {{ s: long({r.randint(1, 10**6)}) }}"] + [x[1:] for x in c] + ["}"]
+    out += ["fn main() {", "\tlet first = int(args()[0])"]
+    for k in range(len(calls)):
+        out += [f"\tif first <= {k} {{", f"\t\tcall{k}()", "\t}"]
     return "\n".join(out + ["}"]) + "\n"
 
 
@@ -412,17 +393,6 @@ def call(r, nest, bad):
     return out
 
 
-def fine(fledge, nest):
-    d = tempfile.mkdtemp(prefix="loops-")
-    try:
-        p = os.path.join(d, "p.fdg")
-        with open(p, "w") as fh:
-            fh.write(HEAD + nest + "fn main() {\n}\n")
-        return run.sh([fledge, "check", p])[0] == 0
-    finally:
-        shutil.rmtree(d, ignore_errors=True)
-
-
 def outcome(rc, out, err, old=run.outcome):
     """run.outcome with the place of the error, which is in "at"."""
     o = old(rc, out, err)
@@ -433,25 +403,51 @@ def outcome(rc, out, err, old=run.outcome):
 run.outcome = outcome
 
 
+def chain(cmd, env=None):
+    """Runs all calls: after one that stops with an error the program starts again with the next one. The outcome
+    has the output and the error of each."""
+    out, first, stops = b"", 0, 0
+    while True:
+        o = run.outcome(*run.sh(cmd + [str(first)], env=env))
+        if len(o) != 4:
+            return o, stops
+        out += o[1] + f"exit {o[0]} {o[2]} at {o[3]}\n".encode()
+        last = [l for l in o[1].split(b"\n") if l.startswith(b"call ")]
+        if o[0] != 101 or not last:
+            return (o[0], out, None, None), stops
+        first, stops = int(last[-1][5:]) + 1, stops + 1
+
+
 class Runner(run.Runner):
-    jams = 0
+    jams = stops = 0
 
     def run(self, src, modes, asan=False):
-        modes = [m for m in modes if m != "asan"]
-        res, rej = super().run(src, [m for m in modes if m not in ("nojam", "release")], asan)
-        if res is None or "check" in res:
-            return res, rej
-        p = os.path.join(self.w, "p.fdg")
+        p = run.write_files(src, self.w)
+        rc, out, err = run.sh([self.f, "check", p])
+        if rc != 0:
+            if rc == 1 and b'"ok":false' in out:
+                return None, out.decode("utf-8", "replace")
+            return {"check": ("crash", rc, (out + err).decode("utf-8", "replace")[-600:])}, None
+        res = {}
+        # run.differs compares with "jit": the reference here is the interpreter
+        res["jit"], self.stops = chain([self.f, "run", "--interpret", p])
+        if "compiled" in modes:
+            res["compiled"], _ = chain([self.f, "run", p])
         for m in ("release", "nojam"):
-            if m in modes:
-                b, c = os.path.join(self.w, m), os.path.join(self.w, m + ".c")
-                env = dict(run.ENV, FLEDGE_NO_JAM="1") if m == "nojam" else run.ENV
-                rc, out, err = run.sh([self.f, "build", "--release", "--emit-c", c, p, "-o", b], env=env, timeout=120)
-                res[m] = run.outcome(*run.sh([b])) if rc == 0 else ("build failed", (out + err)[-600:])
-                if m == "release" and rc == 0:
-                    self.jams = len(re.findall(r"/\* jam \d", open(c).read()))
+            b, c = os.path.join(self.w, m), os.path.join(self.w, m + ".c")
+            env = dict(run.ENV, FLEDGE_NO_JAM="1") if m == "nojam" else run.ENV
+            rc, out, err = run.sh([self.f, "build", "--release", "--emit-c", c, p, "-o", b], env=env, timeout=300)
+            res[m] = chain([b])[0] if rc == 0 else ("build failed", (out + err)[-600:])
+            if m == "release" and rc == 0:
+                self.jams = len(re.findall(r"/\* jam \d", open(c).read()))
+        if asan and res["release"][0] != "build failed":
+            b = os.path.join(self.w, "asan")
+            rc, out, err = run.sh(["clang", "-O1", "-g", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-fsanitize=address,undefined",
+                                   "-fno-sanitize-recover=all", os.path.join(self.w, "release.c"), "-o", b, "-lm", "-pthread"], timeout=300)
+            if rc == 0:
+                res["asan"] = chain([b], dict(run.ENV, ASAN_OPTIONS="detect_leaks=0"))[0]
         # which of two NaNs an operation gives differs between compilers, but not with and without jamming
-        if len(res.get("release", ())) == 4 and len(res.get("nojam", ())) == 4 and res["release"][1] != res["nojam"][1]:
+        if len(res["release"]) == 4 and len(res["nojam"]) == 4 and res["release"][1] != res["nojam"][1]:
             res["release"] = res["release"][:1] + (b"differs from nojam\n" + res["release"][1],) + res["release"][2:]
         for m, o in res.items():
             if len(o) == 4:
@@ -463,13 +459,13 @@ def worker(k, args, deadline):
     os.nice(10)
     work = tempfile.mkdtemp(prefix=f"loops{k}-")
     r = Runner(args.fledge, work)
-    st = {"worker": k, "programs": 0, "nests": 0, "jams": 0, "errors": 0, "asan": 0, "findings": 0, "start": time.time()}
+    st = {"worker": k, "programs": 0, "nests": 0, "jams": 0, "calls": 0, "errors": 0, "asan": 0, "findings": 0, "start": time.time()}
     last, seed = time.time(), args.seed + k
     while time.time() < deadline:
         seed += args.jobs
-        src = make(seed, args.fledge)
+        src = make(seed)
         asan = args.asan_every > 0 and (seed // args.jobs) % args.asan_every == 0
-        res, rej = r.run(src, MODES, asan)
+        res, rej = r.run(src, MODES + (["compiled"] if asan else []), asan)
         if res is None:
             st["rejected"] = st.get("rejected", 0) + 1
             with open(os.path.join(args.out, "rejected.fdg"), "w") as fh:
@@ -479,7 +475,8 @@ def worker(k, args, deadline):
         st["nests"] += src.count("\nfn nest")
         st["jams"] += r.jams
         st["asan"] += "asan" in res
-        st["errors"] += len(res.get("vm", ())) > 2 and res["vm"][2] is not None
+        st["calls"] += src.count("\nfn call")
+        st["errors"] += r.stops
         bad = run.differs(res)
         if bad and all(res[m][0] == "timeout" for m in bad):
             bad = []
@@ -507,7 +504,7 @@ def main():
     args = ap.parse_args()
     args.fledge = os.path.abspath(args.fledge)
     if args.print is not None:
-        return print(make(args.print, args.fledge), end="")
+        return print(make(args.print), end="")
     if args.one:
         work = tempfile.mkdtemp(prefix="loops-one-")
         r = Runner(args.fledge, work)

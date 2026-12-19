@@ -348,6 +348,212 @@ grep -q '/\* jam' g.c && fail "a debug build has jammed loops"
 "$fledge" run --interpret p.fdg > want || fail "run --interpret"
 for b in p q; do ./$b > out 2>&1; cmp -s want out || fail "$b: $(diff want out | head -5)"; done
 
+# dense nests as people write them: the pass takes a few and leaves the others alone, with the same output
+cat > k.fdg <<'FLEDGE'
+fn items(n: int, by: int) -> [f64] {
+	let a: [f64] = []
+	for i in 0..n {
+		push(a, f64(i*by%23-9)/7.0)
+	}
+	return a
+}
+fn show(what: str, a: [f64]) {
+	var h = 0.0
+	for x in a {
+		h = h*0.97+x
+	}
+	print($"{what} {h}")
+}
+fn jacobi(a: [f64], b: [f64], w: int, h: int) {
+	for y in 1..h-1 {
+		for x in 1..w-1 {
+			b[y*w+x] = 0.25*(a[y*w+x-1]+a[y*w+x+1]+a[(y-1)*w+x]+a[(y+1)*w+x])
+		}
+	}
+}
+fn seidel(a: [f64], w: int, h: int) {
+	for y in 1..h-1 {
+		for x in 1..w-1 {
+			a[y*w+x] = 0.25*(a[y*w+x-1]+a[y*w+x+1]+a[(y-1)*w+x]+a[(y+1)*w+x])
+		}
+	}
+}
+fn steps(a: [f64], b: [f64], w: int, h: int) {
+	for t in 0..6 {
+		for y in 1..h-1 {
+			for x in 1..w-1 {
+				b[y*w+x] = 0.5*a[y*w+x]+0.125*(a[(y-1)*w+x]+a[(y+1)*w+x])
+			}
+		}
+		for i in 0..w*h {
+			a[i] = b[i]
+		}
+	}
+}
+fn convolve(a: [f64], k: [f64], out: [f64]) {
+	for i in 0..len(out) {
+		var s = 0.0
+		for j in 0..len(k) {
+			s += a[i+j]*k[j]
+		}
+		out[i] = s
+	}
+}
+fn spread(a: [f64], k: [f64], out: [f64]) {
+	for i in 0..len(a) {
+		for j in 0..len(k) {
+			out[i+j] += a[i]*k[j]
+		}
+	}
+}
+fn image(a: [f64], k: [f64], out: [f64], w: int, h: int, m: int) {
+	for y in 0..h-m+1 {
+		for x in 0..w-m+1 {
+			var s = 0.0
+			for v in 0..m {
+				for u in 0..m {
+					s += a[(y+v)*w+x+u]*k[v*m+u]
+				}
+			}
+			out[y*w+x] = s
+		}
+	}
+}
+fn warshall(d: [[f64]], n: int) {
+	for k in 0..n {
+		for i in 0..n {
+			for j in 0..n {
+				if d[i][k]+d[k][j] < d[i][j] {
+					d[i][j] = d[i][k]+d[k][j]
+				}
+			}
+		}
+	}
+}
+fn warshall_min(d: [f64], n: int) {
+	for k in 0..n {
+		for i in 0..n {
+			let x = d[i*n+k]
+			for j in 0..n {
+				d[i*n+j] = min(d[i*n+j], x+d[k*n+j])
+			}
+		}
+	}
+}
+fn lu(a: [f64], n: int) {
+	for k in 0..n {
+		for i in k+1..n {
+			a[i*n+k] = a[i*n+k]/a[k*n+k]
+			let x = a[i*n+k]
+			for j in k+1..n {
+				a[i*n+j] -= x*a[k*n+j]
+			}
+		}
+	}
+}
+fn cholesky(a: [f64], n: int) {
+	for j in 0..n {
+		for i in j..n {
+			var s = a[i*n+j]
+			for k in 0..j {
+				s -= a[i*n+k]*a[j*n+k]
+			}
+			if i == j {
+				a[i*n+j] = sqrt(abs(s)+1.0)
+			} else {
+				a[i*n+j] = s/a[j*n+j]
+			}
+		}
+	}
+}
+fn solve(a: [f64], b: [f64], n: int) {
+	for i in 0..n {
+		var s = b[i]
+		for j in 0..i {
+			s -= a[i*n+j]*b[j]
+		}
+		b[i] = s/(a[i*n+i]+20.0)
+	}
+}
+fn covariance(a: [f64], c: [f64], n: int) {
+	for i in 0..n {
+		for j in i..n {
+			var s = 0.0
+			for k in 0..n {
+				s += a[k*n+i]*a[k*n+j]
+			}
+			c[i*n+j] = s
+			c[j*n+i] = s
+		}
+	}
+}
+fn transposed(a: [f64], x: [f64], y: [f64], n: int) {
+	for i in 0..n {
+		for j in 0..n {
+			y[j] += a[i*n+j]*x[i]
+		}
+	}
+}
+fn main() {
+	for n in [3, 5, 12, 19, 34] {
+		let a = items(n*n, 5)
+		let b = items(n*n, 7)
+		jacobi(a, b, n, n)
+		show("jacobi", b)
+		jacobi(a, a, n, n)
+		show("jacobi in place", a)
+		seidel(a, n, n)
+		show("seidel", a)
+		steps(a, b, n, n)
+		show("steps", a)
+		let o = array(n, 0.0)
+		let q = items(3*n, 3)
+		convolve(q, items(n, 2), o)
+		show("convolve", o)
+		convolve(q, o, o)
+		show("convolve in place", o)
+		spread(items(n, 2), items(n, 4), q)
+		show("spread", q)
+		image(a, items(9, 4), b, n, n, 3)
+		show("image", b)
+		let d: [[f64]] = []
+		for i in 0..n {
+			push(d, items(n, i+3))
+		}
+		warshall(d, n)
+		show("warshall", d[n-1])
+		let e = items(n*n, 11)
+		warshall_min(e, n)
+		show("warshall min", e)
+		for i in 0..n {
+			e[i*n+i] = 40.0+f64(i)
+		}
+		lu(e, n)
+		show("lu", e)
+		cholesky(a, n)
+		show("cholesky", a)
+		solve(a, o, n)
+		show("solve", o)
+		covariance(b, e, n)
+		show("covariance", e)
+		covariance(b, b, n)
+		show("covariance in place", b)
+		transposed(b, o, q, n)
+		show("transposed", q)
+		transposed(b, o, o, n)
+		show("transposed in place", o)
+	}
+}
+FLEDGE
+"$fledge" build --release --emit-c k.c k.fdg -o k > log || fail "build: $(cat log)"
+"$fledge" run --interpret k.fdg > want 2>&1 || fail "run --interpret k.fdg"
+./k > out 2>&1; cmp -s want out || fail "dense nests: $(diff want out | head -5)"
+[ "$(wc -l < want)" -eq 85 ] || fail "dense nests: not all of the output"
+awk '
+	/^(static )?[a-zA-Z0-9_]+ \*?f_[a-z0-9_]+\(.*\{$/ { name = $0; sub(/\(.*/, "", name); sub(/.*f_/, "", name) }
+	/\/\* jam [0-9x]+ \*\// { print name }' k.c | sort | tr '\n' ' ' > marks
+[ "$(cat marks)" = "convolve covariance transposed " ] || fail "dense nests jammed: $(cat marks)"
+
 # errors: the same one, at the same place, after the same output, wherever it is in the rounds
 for at in 0 5 37 40 60 63; do
 	cat > e.fdg <<FLEDGE
