@@ -138,6 +138,13 @@ region "fledge: at a release, the record" "$pick/if (!m->cap) a = 0;/; $blind"
 $cc -O1 $san -w -Isrc -Ivendor tests/memory_c/texts.c -o "$tmp/texts" $link -lm -pthread 2> "$tmp/texts.log" || fail "cc texts.c: $(head -c 300 "$tmp/texts.log")"
 out=$(ASAN_OPTIONS=detect_leaks=0 "$tmp/texts" 2>&1); [ "$out" = "texts table: passed" ] || fail "texts.c: $(head -c 400 <<< "$out")"
 
+# glibc declares some functions only when asked, which macOS does not show: where zig is (the landing), build it for Linux
+if [ "$(uname)" = Darwin ] && command -v zig > /dev/null; then
+    for c in tests/memory_c/*.c; do
+        zig cc -target x86_64-linux-gnu.2.34 -w -Isrc -Ivendor -c "$c" -o "$tmp/linux.o" 2> "$tmp/linux.log" || fail "$c for Linux: $(head -c 400 "$tmp/linux.log")"
+    done
+fi
+
 # that table stays small in a loop that runs for ever and gives long texts to other threads, which free them
 cat > "$tmp/endless.fdg" <<'F'
 fn long_text(i: int) -> str {
