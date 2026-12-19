@@ -41,6 +41,7 @@ fledge=$root/target/release/fledge
 out=${out:-$root/target/reproduce/$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$out/tables" "$out/logs" "$out/charts" "$out/readme"
 out=$(cd "$out" && pwd)
+export BENCH_REPO=$root   # for inputs taken from the history of the repository
 unset ANTHROPIC_BASE_URL OPENAI_BASE_URL   # the llm benchmark uses its local mock only
 export PATH=$HOME/.cargo/bin:$PATH
 summary=$out/SUMMARY.md

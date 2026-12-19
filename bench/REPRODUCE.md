@@ -28,7 +28,7 @@ On a shared machine put each group into the bench queue on its own: `job --bench
 
    | group | command | repetitions | tables |
    |---|---|---|---|
-   | core | `bench/run.py 5 --min` | best of 5, build times median of 5 | README.md: run time, memory, size, build time |
+   | core | `bench/run.py 5 --min` | best of 5, build times median of 5 | README.md: run time, memory, size, build time; on macOS also CPU energy |
    | scripting | `bench/run.py 5 --scripting` | median of 5 | README.md: run from source |
    | modules | `bench/modules/run.py NAME 5 --min`, one module at a time | best of 5 | bench/modules/README.md |
    | threads | `bench/run.py --threads 5` | median of 5 | bench/threads/README.md |
@@ -75,6 +75,12 @@ On a shared machine put each group into the bench queue on its own: `job --bench
 second, throughput). Values within the tolerance of each other tie and get the same mark: 3%, or more when
 bench/run.py measured more noise than that between the quartiles of the runs of that row. A row whose values
 are all within the tolerance has no marks. So a 🟢 that is 2% ahead of the next value is a tie, not a win.
+
+## Energy
+
+On macOS bench/run.py also prints the CPU energy of each program in joules. The kernel counts it for every process and
+gives it for your own without administrator rights (`proc_pid_rusage`, `ri_energy_nj`). It is the share of the processor
+cores that the process used: not the GPU, the screen or the power supply, so compare programs with each other, not with a meter.
 
 ## Variance
 
