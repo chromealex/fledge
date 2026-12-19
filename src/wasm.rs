@@ -61,7 +61,7 @@ pub fn check(files: &Files, p: &ast::Prog) -> Result<(), String> {
 }
 
 /// The folder of wasi-sdk: WASI_SDK_PATH, else the usual places.
-fn sdk() -> Result<PathBuf, String> {
+pub fn sdk() -> Result<PathBuf, String> {
     let ok = |d: &Path| d.join("bin/clang").is_file() && d.join("share/wasi-sysroot").is_dir();
     if let Some(d) = std::env::var_os("WASI_SDK_PATH").filter(|d| !d.is_empty()).map(PathBuf::from) {
         return if ok(&d) { Ok(d) } else { Err(format!("WASI_SDK_PATH={} has no bin/clang and share/wasi-sysroot", d.display())) };

@@ -76,6 +76,10 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
   fledge test FILE                run the tests, print JSON
   fledge test --seed N --cases N FILE  property tests (`use prop`) from seed N, N cases each
   fledge test --update FILE       also rewrite snapshots of snap() that differ; --ci: write none
+  fledge test --filter TEXT --in FILE2 FILE  only tests with TEXT in their name, only those of the file FILE2
+  fledge test --list FILE         the names and places of the tests, as JSON; runs none
+  fledge test --coverage FILE     also the lines that did not run; --coverage=text: as a table;
+                                  --lcov OUT: also in the LCOV format, in the file OUT
   fledge run FILE [ARGS]          compile in memory and run; ARGS go to the program
   fledge run --interpret FILE     run without making machine code (also test, eval, repl, watch)
   fledge FILE [ARGS]              the same; so `#!/usr/bin/env fledge` can start a file
@@ -98,6 +102,10 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
   fledge repl                     read code from standard input; definitions stay
   fledge watch FILE [run|test|check] [ARGS]  run again whenever a file of the program changes
   fledge watch --hot FILE [ARGS]  EXPERIMENTAL: put changed functions into the running program
+  fledge lint [--fix] [--skip CODES] FILE...  find code that runs but is surely not meant (spec/lint.md)
+  fledge init [DIR]               start a program: fledge.toml, main.fdg with a test, .gitignore
+  fledge doctor [--text]          what this machine has for Fledge, what is missing and how to get it; changes nothing
+  fledge completion SHELL         a script that completes commands; SHELL: bash, zsh, fish, powershell
   fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl
   fledge lsp                      language server for editors, over standard input and output
   fledge dap                      debug adapter for editors (DAP over lldb-dap); launch a .fdg `program`
@@ -175,7 +183,7 @@ fn fail(code: &str, m: String) -> ! {
 fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString> {
     let (mut i, mut words) = (0, 0);
     while i < args.len() && words < 2 {
-        if ["-o", "--emit-c", "--allow", "--feature", "--target-os", "--target-arch"].iter().any(|f| args[i] == *f) {
+        if ["-o", "--emit-c", "--allow", "--feature", "--target-os", "--target-arch", "--lcov", "--filter", "--in"].iter().any(|f| args[i] == *f) {
             i += 1;
         } else if !["--release", "--native", "--time", "--help", "--interpret", "--hot", "--no-contracts", "--contracts=all", "--trace", "-g"].iter().any(|f| args[i] == *f) {
             if words == 0 && args[i] != "run" {
@@ -323,6 +331,15 @@ fn main() {
         }
         return;
     }
+    if let Some(cmd @ ("init" | "doctor" | "lint" | "completion")) = args.first().and_then(|a| a.to_str()) {
+        let rest: Vec<String> = args[1..].iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        exit(match cmd {
+            "init" => fledge::init::cli(&rest),
+            "lint" => fledge::lint::cli(&rest),
+            "doctor" => fledge::doctor::cli(&rest, &fledge::doctor::Host { cache: fledge::doctor::cache_path(), wasi: wasm::sdk() }),
+            _ => fledge::complete::cli(&rest, &[HELP, fledge::pkg::HELP], &FROM.iter().map(|f| f.0[0]).collect::<Vec<_>>()),
+        });
+    }
     if args.len() == 1 && args[0] == "lsp" {
         exit(fledge::lsp::serve());
     }
@@ -352,6 +369,9 @@ fn main() {
     let list_all = is_test && flag("--all");
     // snapshots (spec/tools.md): `fledge test --update` rewrites those that differ, `--ci` writes none
     let (update, ci) = (is_test && flag("--update"), is_test && flag("--ci"));
+    let list_only = is_test && flag("--list");
+    let cover_text = is_test && flag("--coverage=text");
+    let cover = is_test && flag("--coverage") || cover_text;
     if update || ci {
         // before any thread starts
         std::env::set_var("FLEDGE_SNAP", if update { "update" } else { "ci" });
@@ -378,6 +398,12 @@ fn main() {
     }
     let (os, arch) = (value("--target-os"), value("--target-arch"));
     fledge::cfg::set(features, os, arch);
+    let lcov = if is_test { value("--lcov") } else { None };
+    let mut pick = Pick::default();
+    if is_test {
+        pick.names = std::iter::from_fn(|| value("--filter")).collect();
+        pick.files = std::iter::from_fn(|| value("--in")).collect();
+    }
     let target = value("--target");
     let emit_c = value("--emit-c").or_else(|| std::env::var("FLEDGE_EMIT_C").ok());
     // property tests (src/prop.rs): `fledge test --seed N --cases N`
@@ -514,7 +540,7 @@ fn main() {
     let mut files = read(file, &HashMap::new());
     // spec/contracts.md: a release build keeps only `requires` unless asked for all
     files.contracts = if no_contracts { 0 } else if release && !all_contracts { 1 } else { 2 };
-    let prog = files.front().unwrap_or_else(|e| {
+    let mut prog = files.front().unwrap_or_else(|e| {
         println!("{}", diag::report(&files, &e));
         exit(1)
     });
@@ -549,6 +575,11 @@ fn main() {
         "run" => run_jit(&prog, &prog_args, time, hot.then_some(file)),
         "test" => {
             let t = Instant::now();
+            let skipped = pick.apply(&files, &mut prog);
+            if list_only {
+                return list_tests(&files, &prog);
+            }
+            let cover = (cover || lcov.is_some()).then(|| fledge::cover::Cover::new(&files, &mut prog));
             // each test: its number in prog.funcs, and what it gives: an error or null
             let report = |run: &mut dyn FnMut(usize) -> *const std::ffi::c_char| {
                 let (mut pass, mut fail, mut items) = (0, 0, vec![]);
@@ -577,7 +608,15 @@ fn main() {
                 let mut snaps = [0i64; 2];
                 unsafe { tn_snap_stats(snaps.as_mut_ptr()) };
                 let snaps = if snaps == [0, 0] { String::new() } else { format!(",\"snapshots\":{{\"written\":{},\"updated\":{}}}", snaps[0], snaps[1]) };
-                println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail}{snaps}{list}}}", fail == 0);
+                let skipped = if skipped > 0 { format!(",\"skipped\":{skipped}") } else { String::new() };
+                let covered = cover.as_ref().map_or(String::new(), |c| c.json(&files));
+                if let (Some(o), Some(c)) = (&lcov, &cover) {
+                    std::fs::write(o, c.lcov(&files)).unwrap_or_else(|e| die(format!("cannot write {o}: {e}")));
+                }
+                match cover.as_ref().filter(|_| cover_text) {
+                    Some(c) => println!("{pass} passed, {fail} failed{}\n{}", items.iter().map(|i| format!("\n{i}")).collect::<String>(), c.text(&files).trim_end()),
+                    None => println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail}{skipped}{snaps}{list}{covered}}}", fail == 0),
+                }
                 fail
             };
             let fail = if interpret {
@@ -641,6 +680,57 @@ fn main() {
             println!("{{\"ok\":true,\"output\":{}{warns}}}", esc(&out));
         }
     }
+}
+
+/// The tests that `fledge test` runs: --filter and --in. None given: all.
+#[derive(Default)]
+struct Pick {
+    names: Vec<String>,
+    files: Vec<String>,
+}
+impl Pick {
+    /// Does this test run?
+    fn wants(&self, files: &Files, f: &ast::Func) -> bool {
+        let shown = files.all[files.at(f.sp.s)].shown.replace('\\', "/");
+        // `shapes.fdg` is also lib/shapes.fdg, but not myshapes.fdg
+        let is = |n: &String| {
+            let n = n.replace('\\', "/");
+            let n = n.trim_start_matches("./");
+            shown.trim_start_matches("./").strip_suffix(n).is_some_and(|r| r.is_empty() || r.ends_with('/'))
+        };
+        (self.names.is_empty() || self.names.iter().any(|n| f.name.contains(n.as_str()))) && (self.files.is_empty() || self.files.iter().any(is))
+    }
+    /// Takes the other tests out of the program, so that they are not compiled either; gives their number.
+    fn apply(&self, files: &Files, p: &mut ast::Prog) -> usize {
+        if self.names.is_empty() && self.files.is_empty() {
+            return 0;
+        }
+        let (mut left, mut out) = (0, 0);
+        for f in p.funcs.iter_mut().filter(|f| f.is_test && !files.all[files.at(f.sp.s)].std) {
+            if self.wants(files, f) {
+                left += 1;
+            } else {
+                (f.is_test, f.name) = (false, format!("test {}", f.name));
+                f.body.clear();
+                out += 1;
+            }
+        }
+        if left == 0 {
+            die(format!("none of the {out} tests fits --filter and --in; `fledge test --list FILE` shows them"));
+        }
+        out
+    }
+}
+
+/// `fledge test --list`
+fn list_tests(files: &Files, p: &ast::Prog) {
+    let one = |f: &ast::Func| {
+        let k = files.at(f.sp.s);
+        let from = if k > 0 { format!(",\"file\":{}", esc(&files.all[k].shown)) } else { String::new() };
+        format!("{{\"name\":{}{from},\"at\":\"{}\"}}", esc(&f.name), f.sp.line - files.all[k].line)
+    };
+    let all: Vec<String> = p.funcs.iter().filter(|f| f.is_test && !files.all[files.at(f.sp.s)].std).map(one).collect();
+    println!("{{\"ok\":true,\"tests\":[{}]}}", all.join(","));
 }
 
 /// A new folder for files made on the way; removed at the end where that matters.
@@ -1056,14 +1146,7 @@ fn which(name: &str) -> Option<std::path::PathBuf> {
 /// Where object files of release builds are kept: FLEDGE_CACHE, else ~/Library/Caches/fledge on macOS and
 /// %LOCALAPPDATA%/fledge on Windows, $XDG_CACHE_HOME/fledge or ~/.cache/fledge elsewhere. FLEDGE_CACHE=off keeps nothing.
 fn cache_dir() -> Option<std::path::PathBuf> {
-    let env = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
-    let d = match env("FLEDGE_CACHE") {
-        Some(d) if d.as_os_str() == "off" => return None,
-        Some(d) => d,
-        None if cfg!(target_os = "macos") => env("HOME")?.join("Library/Caches/fledge"),
-        None if cfg!(windows) => env("LOCALAPPDATA")?.join("fledge"),
-        None => env("XDG_CACHE_HOME").unwrap_or(env("HOME")?.join(".cache")).join("fledge"),
-    };
+    let d = fledge::doctor::cache_path()?;
     std::fs::create_dir_all(&d).ok().map(|_| d)
 }
 

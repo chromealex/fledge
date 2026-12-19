@@ -12,6 +12,7 @@ Prints `FAIL ...` lines and exits 1 if any check fails:
 - the right example gives no code at all: `fledge check` is clean and `fledge run` (or `test`) succeeds;
 - `fledge fix: yes`: `fledge fix` turns the wrong example into the right one (after `fledge fmt`);
   `no`: the code is still there after `fledge fix`;
+- FDG21xx come from `fledge lint` and are repaired by `fledge lint --fix`, so these are used in place of check and fix;
 - an entry is at most 120 tokens (o200k_base, via gpt-tokenizer in Node, if installed: npm install --no-save
   gpt-tokenizer, or NODE_PATH) and always at most 560 bytes.
 In an example, a line `// file: NAME.fdg` starts another file of the program; the first file is main.fdg.
@@ -122,6 +123,9 @@ def gives(code, main, cwd):
     if code in BUILD:
         rc, out = fledge(*BUILD[code], main, cwd=cwd)
         return codes_of(out), out
+    if code.startswith("FDG21"):
+        rc, out = fledge("lint", main, cwd=cwd)
+        return codes_of(out), out
     if code.startswith(("FDG0", "FDG2")) and code not in ("FDG0000", "FDG0009"):
         rc, out = fledge("check", main, cwd=cwd)
         return codes_of(out), out
@@ -176,6 +180,8 @@ def check_entry(code, text, tmp):
     # the right example is clean and runs
     main = write(d + "r", right)
     rc, out = fledge("check", main, cwd=d + "r")
+    if code.startswith("FDG21") and rc == 0:
+        rc, out = fledge("lint", main, cwd=d + "r")
     if rc != 0 or codes_of(out):
         fail(f"{code}: right example: fledge check: {out[:300]}")
     else:
@@ -187,7 +193,7 @@ def check_entry(code, text, tmp):
                 fail(f"{code}: right example: fledge {cmd}: {out[:300]}")
     # fledge fix: yes means it turns wrong into right; no means the code stays
     main = write(d + "f", wrong)
-    fledge("fix", main, cwd=d + "f")
+    fledge(*(["lint", "--fix"] if code.startswith("FDG21") else ["fix"]), main, cwd=d + "f")
     fledge("fmt", *glob.glob(os.path.join(d + "f", "*.fdg")), cwd=d + "f")
     fixed = open(main, encoding="utf-8").read()
     want = open(write(d + "r", right), encoding="utf-8").read()
