@@ -948,7 +948,7 @@ class Gen:
         if c == 37 and self.modules:
             return self.module_stmt()
         if c == 38:
-            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt, self.grow_stmt, self.grow_stmt, self.parts_stmt, self.mixed_stmt, self.replace_stmt, self.replace_stmt, self.inner_stmt, self.move_stmt, self.move_stmt, self.texts_stmt, self.texts_stmt, self.nest_stmt, self.nest_stmt, self.edges_stmt])()
+            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt, self.grow_stmt, self.grow_stmt, self.parts_stmt, self.mixed_stmt, self.replace_stmt, self.replace_stmt, self.inner_stmt, self.move_stmt, self.move_stmt, self.texts_stmt, self.texts_stmt, self.nest_stmt, self.nest_stmt, self.edges_stmt, self.limits_stmt])()
         return self.decl()
 
     def decl(self, t=None):
@@ -2809,6 +2809,59 @@ class Gen:
             used = [(n, t, v) for n, t, v in vs if t == "int" and re.search(rf"\b{n}\b", fatal)]
             self.extra += [f"fn {h}last(a: [int], {', '.join(f'{n}: {t}' for n, t, v in used)}) {{", "\t" + fatal, "}"]
             self.emit(f"{h}last(range(0, {size}), {', '.join(lit(v, t) for n, t, v in used)})")
+
+    def limits_stmt(self):
+        """The other limits of the runtime: sorts around the lengths where the method changes (200, 500, 20000), texts
+        around the 64 KB of the output buffer and of the buffers for C, many of those in one call, long messages that are
+        cut without splitting a character, loops of `parallel for` around the number of parts."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        ri, pick, chance = self.r.randint, self.pick, self.chance
+        h, body, c_code = self.name("lim"), [], False
+        for q in range(ri(2, 4)):
+            k = ri(0, 5)
+            if k <= 1:
+                n = max(0, pick([0, 2, 16, 24, 64, 150, 180, 200, 200, 300, 450, 500, 1000, 4096, 20000, 20000, 65536]) + ri(-2, 2))
+                t, item = pick([("int", "X"), ("long", "long(X)*5_000_000_000"), ("f64", "f64(X)/8.0"), ("str", "\"k\"+str(X)"), ("u8", "(X)&255"), ("i16", "(X)%30000")])
+                x = pick(["(i*7919+q)%100003", "i", f"{n}-i", "i%3", "i/7", "(i%1000*i%1000)%1009", f"i*(1-i/{max(1, n - 3)})", "5"])
+                body += [f"let a{q}: [{t}] = []", f"for i in 0..{n} {{ push(a{q}, {item.replace('X', x)}) }}"]
+                down = t in ("int", "long", "f64") and chance(0.4)
+                body += [f"let b{q} = copy(a{q})", f"sort_by(b{q}, x => -x)" if down else pick([f"sort(b{q})", f"sort_by(b{q}, x => x)", f"sort_by(b{q}, (x, y) => x < y)"]),
+                         f"if len(b{q}) != {n} {{ bad++ }}", f"for i in 1..len(b{q}) {{ if b{q}[i] {'>' if down else '<'} b{q}[i-1] {{ bad++ }} }}"]
+                if t in ("int", "long"):
+                    body.append(f"if sum(a{q}) != sum(b{q}) {{ bad++ }}")
+                if n:
+                    body += [f"print(b{q}[0])", f"print(b{q}[{n // 2}])"]
+            elif k == 2:  # the output: the modes are compared
+                n = max(0, pick([65536, 65536, 4096, 131072, 8192]) + ri(-3, 3))
+                body += [f"print(lim_text({n - pick([0, 1, 2, 60])}, q))", f"print(\"{'x' * ri(0, 5)}\")"] + ([f"for i in 0..{pick([3, 40])} {{ print(lim_text({n}/{ri(2, 9)}+i, i)) }}"] if chance(0.5) else [])
+            elif k == 3:
+                c_code = True
+                n = max(0, pick([0, 100, 65536, 65536, 65536]) + ri(-2, 2))
+                m = pick([1, 2, 15, 16, 17, 20])
+                body.append(f"if {'+'.join(f'strlen(lim_text({n + i}, q))' for i in range(m))} != {n * m + m * (m - 1) // 2} {{ bad++ }}")
+            elif k == 4:
+                n = max(1, pick([1, 2, 8, 62, 63, 64, 65, 126, 127, 128, 129, 1000]) + ri(-1, 1))
+                body += [f"let p{q} = array({n}, 0)", f"var s{q}: long = 0", f"parallel for i in 0..{n} {{", f"\tp{q}[i] = len(lim_text(i%50, i))", f"\ts{q} += i", "}",
+                         f"for i in 0..{n} {{ if p{q}[i] != i%50 {{ bad++ }} }}", f"if s{q} != {n * (n - 1) // 2} {{ bad++ }}"]
+            else:  # deep values: compared, printed, copied
+                d = pick([3, 14, 15, 16, 17, 18, 40, 200])
+                if "struct LimNode {" not in self.extra:
+                    self.extra += ["struct LimNode {", "\tn: int", "\tl: [LimNode]", "}", "fn lim_deep(d: int) -> LimNode {", "\tvar x = LimNode { n: 0, l: [] }", "\tfor i in 0..d { x = LimNode { n: i, l: [x] } }", "\treturn x", "}", "fn lim_depth(x: LimNode) -> int {", "\tif len(x.l) == 0 { return 0 }", "\treturn 1+lim_depth(x.l[0])", "}"]
+                body += [f"let d{q} = lim_deep({d})", f"if lim_depth(d{q}) != {d} {{ bad++ }}", f"let c{q}: chan[LimNode] = channel(1)", f"send(c{q}, d{q})", f"if let g = receive(c{q}) {{ if lim_depth(g) != {d} {{ bad++ }} }}",
+                         f"let j{q} = json.write(wait(spawn lim_deep({d})))", f"print(len(j{q}))", f"if let g = json.read(LimNode, j{q}) {{ print(lim_depth(g)) }}", f"if lim_depth(freeze(lim_deep({d}))) != {d} {{ bad++ }}"]
+                self.uses.add("json")
+        if "fn lim_text(n: int, k: int) -> str {" not in self.extra:
+            self.extra += ["fn lim_text(n: int, k: int) -> str {", '\tvar s = ""', "\tfor i in 0..n { s += chr(97+(i*3+k)%26) }", "\treturn s", "}"]
+        if c_code and "extern fn strlen(s: str) -> long" not in self.extra:
+            self.extra[:0] = ['link "c"', "extern fn strlen(s: str) -> long"]
+        self.extra += [f"fn {h}(q: int) -> int {{", "\tvar bad = q-q"] + ["\t" + l for l in body] + ["\treturn bad", "}"]
+        self.emit(f"print({h}({ri(0, 5)}))")
+        self.emit(f"if {h}(1) != 0 {{ print(\"SELFCHECK failed\") }}")
+        if chance(0.2):  # the last line: a long message, cut between characters
+            c, n = pick(["\u00e4", "\u20ac", "x", "\U0001F600"]), pick([155, 160, 180, 496, 498, 500, 696, 700, 2000]) + ri(-3, 1)
+            self.emit("let long_text = " + f"\"{'y' * ri(0, 3)}\"+join(array({max(1, n // len(c.encode()))}, \"{c}\"), \"\")")
+            self.emit(pick(['let none_in: {str: int} = {"a": 1}\n\tprint(none_in[long_text])', 'assert(long_text == "")', "print(read_file(long_text))", "print(int(long_text))"]))
 
     def edges_stmt(self):
         """Arrays and maps whose size crosses each limit of the runtime: 4096 bytes (blocks of their own), 64 KB and 128 KB
