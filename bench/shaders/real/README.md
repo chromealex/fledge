@@ -76,7 +76,10 @@ The Slang and Rust ports follow the Fledge port (same algorithm, same resources 
 person would write them in each language. Versions and install: [bench/shaders](../README.md).
 
 Every version is checked against `original`: relative 1e-4 for the compute shaders and FidelityFX, 1e-3 for the
-lighting passes, with at most 0.1-0.2% of the values allowed to differ (fast math), and exactly for `scan`. GPU
+lighting passes, with at most 0.1-0.2% of the values allowed to differ (fast math), and exactly for `scan`.
+`taa` is compared in the tonemapped space it works in (color / (1 + brightest channel)): its last step magnifies
+rounding about a thousand times in very bright pixels, and there, at 4K, 0.116% of the raw values of the Slang
+(through SPIR-V) and rust-gpu versions differ by more than 1e-3, up to 2-3%. GPU
 time comes from Metal's GPU timestamps around a command buffer that holds one dispatch or draw. Each run takes the
 median of 30 such buffers, and the table reports the best of the runs, because other agents load the CPU.
 

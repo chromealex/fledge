@@ -259,6 +259,9 @@ def compare(s, got, want):
         return f"{a.size} values, not {b.size}"
     if s.get("as_") == "u32":
         a, b = a.view(np.uint32).astype(np.float64), b.view(np.uint32).astype(np.float64)
+    if s.get("tonemapped"):
+        a, b = (np.concatenate([c / (1.0 + c.max(1, keepdims=True)), x[:, 3:]], 1)
+                for x in (a.reshape(-1, 4), b.reshape(-1, 4)) for c in [x[:, :3]])
     bad = ~(np.abs(a - b) <= s.get("tol", 1e-4) * np.maximum(1.0, np.abs(b)))
     n = int(bad.sum())
     if n > s.get("frac", 0) * b.size:

@@ -8,27 +8,27 @@ struct Camera {
 fn ssao(@location(0) uv: vec2, positions: texture2d, normals: texture2d, noise: texture2d, smp: sampler, repeat: sampler, samples: [vec4], camera: Camera) -> vec4 {
 	let radius = 0.5
 	let frag_pos = sample(positions, smp, uv).rgb
-	let normal = normalize(sample(normals, smp, uv).rgb * 2.0 - 1.0)
+	let normal = normalize(sample(normals, smp, uv).rgb*2.0-1.0)
 	// a random vector from the noise, repeated over the screen
 	let tex_dim = size(positions)
 	let noise_dim = size(noise)
-	let noise_uv = vec2(float(tex_dim.x) / float(noise_dim.x), float(tex_dim.y) / float(noise_dim.y)) * uv
-	let random_vec = sample(noise, repeat, noise_uv).xyz * 2.0 - 1.0
-	let tangent = normalize(random_vec - normal * dot(random_vec, normal))
+	let noise_uv = vec2(float(tex_dim.x)/float(noise_dim.x), float(tex_dim.y)/float(noise_dim.y))*uv
+	let random_vec = sample(noise, repeat, noise_uv).xyz*2.0-1.0
+	let tangent = normalize(random_vec-normal*dot(random_vec, normal))
 	let bitangent = cross(tangent, normal)
 	let tbn = mat3(tangent, bitangent, normal)
 	var occlusion = 0.0
 	// against banding
 	let bias = 0.025
 	for i in 0..64 {
-		let sample_pos = frag_pos + tbn * samples[i].xyz * radius
-		var offset = camera.projection * vec4(sample_pos, 1.0)
-		offset = vec4(offset.xyz / offset.w * 0.5 + 0.5, offset.w)
+		let sample_pos = frag_pos+tbn*samples[i].xyz*radius
+		var offset = camera.projection*vec4(sample_pos, 1.0)
+		offset = vec4(offset.xyz/offset.w*0.5+0.5, offset.w)
 		let sample_depth = -sample(positions, smp, offset.xy).w
-		let range_check = smoothstep(0.0, 1.0, radius / abs(frag_pos.z - sample_depth))
-		if sample_depth >= sample_pos.z + bias {
+		let range_check = smoothstep(0.0, 1.0, radius/abs(frag_pos.z-sample_depth))
+		if sample_depth>=sample_pos.z+bias {
 			occlusion += range_check
 		}
 	}
-	return vec4(1.0 - occlusion / 64.0, 0.0, 0.0, 1.0)
+	return vec4(1.0-occlusion/64.0, 0.0, 0.0, 1.0)
 }

@@ -24,27 +24,20 @@ float3 karis(float3 group) {
     return group / (1.0 + dot(group, float3(0.2126, 0.7152, 0.0722)) / 4.0);
 }
 
-// a tap off pixels away from uv
-float3 at(float2 uv, float2 off) {
-    uint2 dim;
-    input.GetDimensions(dim.x, dim.y);
-    return input.Sample(s, uv + off / float2(dim)).rgb;
-}
-
 float3 sample13Tap(float2 uv) {
-    let a = at(uv, float2(-2.0, 2.0));
-    let b = at(uv, float2(0.0, 2.0));
-    let c = at(uv, float2(2.0, 2.0));
-    let d = at(uv, float2(-2.0, 0.0));
+    let a = input.Sample(s, uv, int2(-2, 2)).rgb;
+    let b = input.Sample(s, uv, int2(0, 2)).rgb;
+    let c = input.Sample(s, uv, int2(2, 2)).rgb;
+    let d = input.Sample(s, uv, int2(-2, 0)).rgb;
     let e = input.Sample(s, uv).rgb;
-    let f = at(uv, float2(2.0, 0.0));
-    let g = at(uv, float2(-2.0, -2.0));
-    let h = at(uv, float2(0.0, -2.0));
-    let i = at(uv, float2(2.0, -2.0));
-    let j = at(uv, float2(-1.0, 1.0));
-    let k = at(uv, float2(1.0, 1.0));
-    let l = at(uv, float2(-1.0, -1.0));
-    let m = at(uv, float2(1.0, -1.0));
+    let f = input.Sample(s, uv, int2(2, 0)).rgb;
+    let g = input.Sample(s, uv, int2(-2, -2)).rgb;
+    let h = input.Sample(s, uv, int2(0, -2)).rgb;
+    let i = input.Sample(s, uv, int2(2, -2)).rgb;
+    let j = input.Sample(s, uv, int2(-1, 1)).rgb;
+    let k = input.Sample(s, uv, int2(1, 1)).rgb;
+    let l = input.Sample(s, uv, int2(-1, -1)).rgb;
+    let m = input.Sample(s, uv, int2(1, -1)).rgb;
     return karis((a + b + d + e) * (0.125 / 4.0)) + karis((b + c + e + f) * (0.125 / 4.0))
         + karis((d + e + g + h) * (0.125 / 4.0)) + karis((e + f + h + i) * (0.125 / 4.0))
         + karis((j + k + l + m) * (0.5 / 4.0));
