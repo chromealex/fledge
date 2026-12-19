@@ -321,7 +321,11 @@ fn speedscope(v: &Named, title: &str) -> String {
 }
 
 /// The result of `fledge profile`: the files of `-o`, and the last line of standard error. Once.
-fn report() {
+/// `fledge run` calls it too: on Windows the end of a Rust program does not run what `atexit` was given.
+pub fn report() {
+    if !on() {
+        return;
+    }
     // held to the end: the other thread that may end the process waits until all is written
     let mut g = DATA.lock().unwrap_or_else(|e| e.into_inner());
     let Some(d) = g.take() else { return };

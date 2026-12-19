@@ -907,6 +907,7 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, ho
             }
             f();
             tn_flush();
+            fledge::profile::report();
         }
         drop(stop);
     });
