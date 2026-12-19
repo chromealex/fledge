@@ -85,7 +85,7 @@ fn call(name: &str, a: &J, r: Rights) -> Result<R, ()> {
         }
     };
     // what programs may do here, whatever their `allow` lines say
-    let root = query::ROOT.get().map(|r| r.to_string_lossy().replace('"', "")).unwrap_or_default();
+    let root = query::ROOT.get().map(|r| plain(&r.to_string_lossy()).replace('"', "")).unwrap_or_default();
     let host = format!("read:\"{root}\"");
     Ok(query::guarded(|| match name {
         "context" => query::context(text("name"), path),
@@ -163,7 +163,8 @@ pub fn serve(args: &[String]) -> i32 {
             return Err(err("FDG0000", format!("unknown argument {a}; see fledge mcp --help")));
         }
         let full = std::fs::canonicalize(&root).map_err(|e| err("FDG0000", format!("--root {root}: {e}")))?;
-        std::env::set_current_dir(&full).map_err(|e| err("FDG0000", format!("--root {root}: {e}")))?;
+        // the tests that `verify` runs work there too, and permissions take no relative path from `\\?\C:\x`
+        std::env::set_current_dir(if cfg!(windows) { plain(&full.to_string_lossy()).into() } else { full.clone() }).map_err(|e| err("FDG0000", format!("--root {root}: {e}")))?;
         let _ = query::ROOT.set(full);
         Ok((rights, max))
     })();
@@ -207,6 +208,25 @@ pub fn serve(args: &[String]) -> i32 {
             if out.write_all(o.as_bytes()).and_then(|_| out.flush()).is_err() {
                 return 0;
             }
+        }
+    }
+}
+
+/// The usual form of a full path of Windows: `C:\x` for `\\?\C:\x`, `\\host\x` for `\\?\UNC\host\x`.
+fn plain(p: &str) -> String {
+    match p.strip_prefix(r"\\?\") {
+        Some(x) if x.as_bytes().get(1) == Some(&b':') => x.into(),
+        Some(x) if x.starts_with(r"UNC\") => format!(r"\\{}", &x[4..]),
+        _ => p.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn windows_paths() {
+        for (p, want) in [(r"\\?\C:\a b\c", r"C:\a b\c"), (r"\\?\UNC\h\s\x", r"\\h\s\x"), (r"\\?\Volume{1}\x", r"\\?\Volume{1}\x"), (r"C:\a", r"C:\a"), ("/tmp/x", "/tmp/x")] {
+            assert_eq!(super::plain(p), want);
         }
     }
 }
