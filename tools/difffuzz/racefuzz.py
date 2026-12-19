@@ -140,6 +140,7 @@ def judge(fledge, src, work):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--hours", type=float, default=1.0)
+    ap.add_argument("--active", action="store_true", help="--hours is active time (see clock.py), not wall-clock time")
     ap.add_argument("--seed", type=int, default=int(time.time()))
     ap.add_argument("--out", default=os.path.join(ROOT, "target", "racefuzz"))
     ap.add_argument("--fledge", default=os.path.join(ROOT, "target", "release", "fledge"))
@@ -158,7 +159,7 @@ def main():
             for w, *rest in itertools.product(WAYS, WRITES, PLACES, THREADS):
                 yield ([w], *rest)
             return
-        while time.time() < st["start"] + a.hours * 3600:
+        while clock.goes_on(a.hours, not a.active, st["start"]):
             yield ([r.choice(list(WAYS)) for _ in range(r.randint(1, 3))], r.choice(list(WRITES)), r.choice(PLACES), r.choice(THREADS))
 
     reasons = {}

@@ -4,6 +4,18 @@
 // with the simd block pasted in front (-include). Prints the routines tested and exits 1 on the first difference.
 #include "../../std/encoding.c"
 
+/* what std/encoding.c takes from the runtime: room for a text that its results are written into */
+static char *fuzz_rooms[64];
+static int fuzz_room;
+char *tn_module_room(int64_t n) {
+    free(fuzz_rooms[fuzz_room % 64]);
+    char *p = malloc((size_t)n + 1);
+    fuzz_rooms[fuzz_room++ % 64] = p;
+    p[n] = 0;
+    return p;
+}
+void tn_module_room_end(char *p, int64_t k) { p[k] = 0; }
+
 static uint64_t rng = 0x9e3779b97f4a7c15ull;
 static uint32_t rnd(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return (uint32_t)(rng >> 11); }
 static int bad;
