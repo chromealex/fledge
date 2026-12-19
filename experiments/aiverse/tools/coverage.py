@@ -110,6 +110,11 @@ PROOF = {
     'derivatives': ['fragment'],
     'instancing': ['instanced'],
     'indirect args': ['indirect'],
+    'array field in a uniform block': ['uniforms', 'fixed'],
+    'array field in a storage struct': ['fixed'],
+    'automatic mip level': ['mips'],
+    'sample with gradients or bias': ['mips'],
+    'depth written by a fragment': ['fragdepth'],
 }
 
 ok = {}

@@ -192,24 +192,28 @@ for both: `ATOMIC_ADD/MIN/MAX`, `OUT(T)`, bit casts, and exact 64-bit integers e
 lines, engine/fx 3.2k, engine/view 1.8k, engine/spatial 1.6k, libraries 0.7k, animation 0.6k, gfx 0.5k, fluid
 0.4k, VIVID 0.4k.
 
-Update, December 2026 (branch claude/shaders-aiverse), by `python3 tools/coverage.py REPO REV FLEDGE`:
-**847 of the 1,040 blocks use only features that Fledge shaders have**. No block was ported. Every feature of the
-table below now has a compiling sample, but that table was not complete: a second look at the grammar of the
-blocks found more that a Fledge shader cannot write.
+Update, December 2026, by `python3 tools/coverage.py REPO REV FLEDGE`:
+**1,028 of the 1,040 blocks use only features that Fledge shaders have**. The counts are regular expressions on the text.
+The table further down, the first survey, was not complete: a second look at the grammar of the blocks found more, and most
+of that is there now: an automatic mip level (111 blocks), arrays in uniform blocks (55, `[T; N]` and `@uniform(n)`) and in
+storage structs (12), a depth written by a fragment shader (10), samples with gradients or a bias (9).
 
 | Missing | Blocks |
 |---|---:|
-| automatic mip level (`texture()`, `sample()` without a level; also counts textures of one level) | 111 |
-| array field in a uniform block (28 GLSL and 26 MSL blocks with other fields beside it, 3 GLSL with the array alone) | 55 |
-| array field in a storage struct | 12 |
-| depth written by a fragment shader | 10 |
-| sample with gradients or a bias | 9 |
 | table of textures (bindless) | 7 |
 | pointers in buffers (`buffer_reference`, MSL pointers in structs) | 3 |
 | draws encoded on the GPU (Metal) | 2 |
 
-A block may miss several. Other things must be written differently but can be: lane-wise comparisons (150
-blocks), `isnan` and `isfinite` (81), written parameters (28), push constants (15, a uniform buffer in Fledge).
+Other things must be written differently but can be: lane-wise comparisons (150 blocks), `isnan` and `isfinite` (81),
+written parameters (28), helper functions that read or write a buffer (about 24: only an entry point takes buffers, so
+their accesses move there), push constants (15, a uniform buffer in Fledge).
+
+As a check by hand, 12 covered blocks drawn at random and 5 with the new features were ported, with the code around them that
+a fragment of a shader needs (two long ones only in part). All 17 compile for every target (Metal's compiler, spirv-val,
+naga); they were not run against the originals. Ten went through without surprises. The others needed vertex inputs as
+parameters instead of a struct, `select` or `if` for `?:` and `switch`, an interpolated float where the original has a flat one,
+the old value of an atomic as the new one minus the addend, and the buffer accesses of helpers in the entry point; two compiler bugs
+they found are fixed.
 The table below is the state before that work.
 
 | Feature (blocks that use it) | Count | Fledge shaders today (integration) | shaders-real branch |
