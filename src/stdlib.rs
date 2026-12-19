@@ -65,6 +65,7 @@ macro_rules! topic {
 
 /// Topic pages of the language for `fledge spec NAME`, spec/NAME.md.
 pub const TOPICS: &[(&str, &str)] = &[
+    topic!("agents"),
     topic!("codes"),
     topic!("concurrency"),
     topic!("conditional"),
@@ -90,6 +91,25 @@ pub const TOPICS: &[(&str, &str)] = &[
     topic!("wasm"),
 ];
 
+/// `fledge spec from-LANG`: moving to Fledge from another language (spec/from/*.md). The first name is the one listed.
+pub const FROM: &[(&[&str], &str)] = &[
+    (&["python", "py"], include_str!("../spec/from/python.md")),
+    (&["js", "javascript", "ts", "typescript"], include_str!("../spec/from/javascript.md")),
+    (&["rust", "rs"], include_str!("../spec/from/rust.md")),
+    (&["go", "golang"], include_str!("../spec/from/go.md")),
+    (&["csharp", "cs", "c#"], include_str!("../spec/from/csharp.md")),
+    (&["java", "kotlin", "kt"], include_str!("../spec/from/java.md")),
+    (&["c", "cpp", "c++"], include_str!("../spec/from/c.md")),
+    (&["lua"], include_str!("../spec/from/lua.md")),
+    (&["php"], include_str!("../spec/from/php.md")),
+    (&["swift"], include_str!("../spec/from/swift.md")),
+    (&["ruby", "rb"], include_str!("../spec/from/ruby.md")),
+];
+pub fn from_page(lang: &str) -> Option<&'static str> {
+    let l = lang.to_ascii_lowercase();
+    FROM.iter().find(|f| f.0.contains(&l.as_str())).map(|f| f.1)
+}
+
 /// The page `fledge spec NAME` prints: a topic, a standard module, or the entry of an error code (`FDG1003`).
 pub fn page(name: &str) -> Option<String> {
     if let Some((_, t)) = TOPICS.iter().find(|t| t.0 == name) {
@@ -107,7 +127,7 @@ pub fn code_entry(code: &str) -> Option<String> {
     if code.len() != 7 || !code.starts_with("FDG") || !code[3..].bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let codes = TOPICS[0].1;
+    let codes = TOPICS.iter().find(|t| t.0 == "codes")?.1;
     let head = format!("\n## {code}");
     let at = codes.find(&head)? + 1;
     let rest = &codes[at..];

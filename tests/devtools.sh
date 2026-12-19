@@ -14,7 +14,7 @@ hasnt() { case $1 in *"$2"*) fail "$3: $2 in: $(echo "$1" | head -c 900)" ;; esa
 
 # ---- init: a program that works in every mode
 out=$(cd "$tmp" && "$fledge" init my-app) || fail "init: $out"
-has "$out" '"created":["my-app/fledge.toml","my-app/main.fdg","my-app/.gitignore"]' init
+has "$out" '"created":["my-app/fledge.toml","my-app/main.fdg","my-app/.gitignore","my-app/AGENTS.md"]' init
 grep -q 'name = "my_app"' "$tmp/my-app/fledge.toml" || fail "init: name"
 cd "$tmp/my-app" || exit 1
 "$fledge" fmt --check main.fdg >/dev/null || fail "init: not formatted"
@@ -31,9 +31,9 @@ done
 echo mine > main.fdg; rm fledge.toml
 out=$("$fledge" init); [ $? = 2 ] || fail "init over main.fdg: $out"
 [ "$(cat main.fdg)" = mine ] && [ ! -e fledge.toml ] || fail "init changed something"
-rm main.fdg; echo keep > .gitignore
-has "$("$fledge" init .)" '"kept":[".gitignore"]' "init with .gitignore"
-[ "$(cat .gitignore)" = keep ] || fail "init changed .gitignore"
+rm main.fdg; echo keep > .gitignore; echo mine > AGENTS.md
+has "$("$fledge" init .)" '"kept":[".gitignore","AGENTS.md"]' "init with .gitignore"
+[ "$(cat .gitignore AGENTS.md)" = $'keep\nmine' ] || fail "init changed .gitignore"
 "$fledge" init --x >/dev/null; [ $? = 2 ] || fail "init --x"
 
 # ---- doctor: reads only, shows no values

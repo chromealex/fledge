@@ -44,7 +44,7 @@ pub fn cli(args: &[String]) -> i32 {
     }
     let manifest = format!("[package]\nname = \"{}\"\nversion = \"0.1.0\"\n\n[dependencies]\n", name_of(dir));
     let (mut made, mut kept) = (vec![], vec![]);
-    for (f, text) in [("fledge.toml", manifest.as_str()), ("main.fdg", MAIN), (".gitignore", IGNORE)] {
+    for (f, text) in [("fledge.toml", manifest.as_str()), ("main.fdg", MAIN), (".gitignore", IGNORE), ("AGENTS.md", crate::query::AGENTS_TEMPLATE)] {
         // create_new: never over a file that came in the meantime
         match std::fs::File::options().write(true).create_new(true).open(dir.join(f)).and_then(|mut o| o.write_all(text.as_bytes())) {
             Ok(()) => made.push(esc(&show(f))),
