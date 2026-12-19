@@ -278,19 +278,30 @@ int64_t fdg_unicode_change(const char *s, int64_t n, int32_t how) {
 /* The bytes of the buffer from at up to the next zero byte. */
 const char *fdg_unicode_part(int64_t at) { return (const char *)un_buf + at; }
 
-/* The code points of the n bytes at s into out, which has room for un_len of them; a byte that is not valid
-   UTF-8 gives U+FFFD. */
-void fdg_unicode_codes(const char *s, int64_t n, int32_t *out) {
+/* The bytes of s that do not continue a character: in valid UTF-8 the number of code points, else fewer. */
+int64_t fdg_unicode_starts(const char *s, int64_t n) {
+    int64_t k = 0;
+    for (int64_t i = 0; i < n; i++) k += (signed char)s[i] >= -64;
+    return k;
+}
+
+/* Code points of the n bytes at s, from byte *at on, into out: at most room of them. A byte that is not valid
+   UTF-8 gives U+FFFD. Returns their number; *at is then the byte after them. */
+int64_t fdg_unicode_codes(const char *s, int64_t n, int64_t *at, int32_t *out, int64_t room) {
     const uint8_t *p = (const uint8_t *)s;
-    size_t i = 0, m = (size_t)n;
-    while (i < m) {
-        if (i + 8 <= m && un_ascii8(p + i)) {
-            for (int j = 0; j < 8; j++) *out++ = p[i + j];
+    size_t i = (size_t)*at, m = (size_t)n;
+    int64_t k = 0;
+    while (i < m && k < room) {
+        if (i + 8 <= m && k + 8 <= room && un_ascii8(p + i)) {
+            for (int j = 0; j < 8; j++) out[k + j] = p[i + j];
             i += 8;
+            k += 8;
             continue;
         }
         int32_t c;
         i += (size_t)un_next(p + i, m - i, &c);
-        *out++ = c < 0 ? 0xFFFD : c;
+        out[k++] = c < 0 ? 0xFFFD : c;
     }
+    *at = (int64_t)i;
+    return k;
 }

@@ -5,7 +5,8 @@ extern fn _len(s: str, n: long) -> long = "fdg_unicode_len"
 extern fn _width(s: str, n: long) -> long = "fdg_unicode_width"
 extern fn _change(s: str, n: long, how: int) -> long = "fdg_unicode_change"
 extern fn _part(at: long) -> str = "fdg_unicode_part"
-extern fn _codes(s: str, n: long, out: [int]) = "fdg_unicode_codes"
+extern fn _starts(s: str, n: long) -> long = "fdg_unicode_starts"
+extern fn _codes(s: str, n: long, at: [long], out: [int], room: long) -> long = "fdg_unicode_codes"
 extern fn is_letter(code: int) -> bool = "fdg_unicode_is_letter"
 extern fn is_digit(code: int) -> bool = "fdg_unicode_is_digit"
 extern fn is_space(code: int) -> bool = "fdg_unicode_is_space"
@@ -40,9 +41,17 @@ fn chars(s: str) -> [str] {
 
 fn codes(s: str) -> [int] {
 	let n = _bytes(s)
-	let out: [int] = array(int(_len(s, n)), 0)
-	_codes(s, n, out)
-	return out
+	let at: [long] = [0]
+	let k = int(_starts(s, n))
+	let out: [int] = array(k, 0)
+	_codes(s, n, at, out, k)
+	if at[0]==n { return out }
+	// not valid UTF-8: bytes that start no character count too
+	let all = int(_len(s, n))
+	let exact: [int] = array(all, 0)
+	at[0] = 0
+	_codes(s, n, at, exact, all)
+	return exact
 }
 
 fn char(code: int) -> str {
