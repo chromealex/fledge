@@ -1,11 +1,11 @@
 # The parts of tests/run.sh, which CI runs as separate jobs on Windows (PART=std bash tests/run.sh). Every script
 # tests/*.sh but run.sh itself stands in exactly one part; tests/repo.sh fails otherwise. A new script: add its name
 # to the part it fits, or to the one that is fastest (run.sh prints the times). The files of tests/ok are part language.
-language: asm build_cache conditional contracts debug emit_c errors explain fix fix_from fmt globals hot int_mul
+language: agents asm build_cache conditional contracts debug emit_c errors explain fix fix_from fmt globals hot int_mul
 language: interfaces internal js lsp module_inline modules prop ranges repl replaced repo semantics skill snapshot spec
-language: value_layouts value_structs
-std: audio collections counters data dec_fuzz fs_errors index_repo install io llm memory net package_capabilities
+language: static_contracts value_layouts value_structs
+std: audio collections counters data dec_fuzz fs_errors index_repo inflate install io llm memory net notices package_capabilities
 std: packages permissions pipes regex_engine registry release_evidence script stack std std_errors std_private
 std: std_shadow std_text terminal threads
-graphics: asm_ref bench_asm com determinism embed embed_aiverse embed_limits embed_script examples export ffi
-graphics: front_fuzz fuzz migrate mobile mobile_lib objc scale shader_u32 shaders vk wasm win_align zero_gaps
+graphics: asm_ref bench_asm com determinism devtools embed embed_aiverse embed_limits embed_script examples export ffi
+graphics: front_fuzz fuzz macos_min migrate mobile mobile_lib objc scale shader_u32 shaders vk wasm win_align zero_gaps

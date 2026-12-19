@@ -74,6 +74,10 @@ jobs:
       - name: vector code
         if: ${{ !cancelled() && env.PART != 'std' && matrix.name != 'windows-x64' }}
         run: bash tests/asm_ref.sh
+      # x86-64 has its own calling convention; the Metal part says SKIP when the runner has no GPU
+      - name: Objective-C and Metal (Intel Mac)
+        if: ${{ !cancelled() && matrix.name == 'macos-x86-64' }}
+        run: bash tests/objc.sh
       # the archive of a release (tools/dist.sh), installed on a clean runner by the job install below
       - name: pack
         if: ${{ !cancelled() && (env.PART == '' || env.PART == 'language') }}
@@ -98,24 +102,6 @@ jobs:
           # only the tests that failed: the whole suite again would take longer than the job has
           for s in $(cat "$RUNNER_TEMP/failed"); do echo "=== $s"; t=; timeout --version > /dev/null 2>&1 && t="timeout -k 10 240"; $t bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
           true
-
-  # Objective-C and Metal on an Intel Mac (x86-64 has its own calling convention): tests/objc.sh. Its Metal part
-  # says SKIP when the runner has no GPU.
-  objc-macos-x86-64:
-    name: objc macos-x86-64
-    if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]') }}
-    runs-on: macos-15-intel # macos-13, the older Intel image, is retired
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: build
-        run: cargo build --release
-      - name: objc and Metal
-        run: |
-          [ "$(uname -m)" = x86_64 ]
-          bash tests/objc.sh
 
   # ThreadSanitizer on the C of the thread tests (tests/threads.sh --tsan): no data race may be reported
   tsan:
