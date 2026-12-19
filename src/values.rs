@@ -142,7 +142,7 @@ fn sizes(p: &Prog, tys: &[Ty], value: &[bool], venums: &[bool]) -> Vec<(i64, i64
 }
 
 /// Marks the structs that data of type `t` can hold.
-fn reach(p: &Prog, t: &Ty, seen: &mut Vec<bool>, enums: &mut Vec<bool>) {
+pub fn reach(p: &Prog, t: &Ty, seen: &mut Vec<bool>, enums: &mut Vec<bool>) {
     match t {
         Ty::Arr(x) => reach(p, x, seen, enums),
         Ty::Map(k, v) => {

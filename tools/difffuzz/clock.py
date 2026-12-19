@@ -39,7 +39,7 @@ def goes_on(hours, wall, start, less=0.0):
     return time.time() - start < hours * 3600 if wall else active() - less < hours * 3600
 
 
-def run(cmd, inp=None, timeout=10, env=None):
+def run(cmd, inp=None, timeout=10, env=None, cwd=None):
     """Like subprocess.run with captured output: (exit code or 'timeout', stdout, stderr); time when this process
     was stopped does not count."""
     # files, not pipes: communicate() cannot go on with its input after a timeout, and a pipe that a child of a killed
@@ -47,7 +47,7 @@ def run(cmd, inp=None, timeout=10, env=None):
     with tempfile.TemporaryFile() as i, tempfile.TemporaryFile() as o, tempfile.TemporaryFile() as e:
         i.write(inp or b"")
         i.seek(0)
-        p = subprocess.Popen(cmd, stdin=i, stdout=o, stderr=e, env=env)
+        p = subprocess.Popen(cmd, stdin=i, stdout=o, stderr=e, env=env, cwd=cwd)
         used = 0.0
         while True:
             t0 = time.time()
