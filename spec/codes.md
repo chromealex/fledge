@@ -510,7 +510,7 @@ fledge fix: no
 
 ## FDG0024 a contract always fails
 
-A `requires`, `ensures` or `invariant` is certainly false at a call that `main` certainly reaches (spec/contracts.md). Pass a value that the clause allows, or correct the clause.
+A `requires`, `ensures` or `invariant` is false in every run of `main` (spec/contracts.md). Pass a value that it allows, or correct the clause.
 
 ```wrong
 fn root(n: int) -> int requires n>=0 {
