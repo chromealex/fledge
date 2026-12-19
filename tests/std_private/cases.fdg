@@ -3,6 +3,7 @@ use audio
 use csv
 use encoding
 use image
+use inflate
 use window
 
 fn img(w: int, h: int) -> image.Image {
@@ -100,11 +101,42 @@ fn csv_at(i: int, n: int) {
 	csv.next(r)
 }
 
+fn rest(s: inflate.Stream) -> str! {
+	var out = ""
+	while true {
+		let part = inflate.next(s)?
+		if part=="" { return out }
+		out += part
+	}
+	return out
+}
+
+fn closed(s: inflate.Stream) -> ! {
+	inflate.close(s)
+	inflate.close(s)
+	if let _ = inflate.next(s) { assert false }
+}
+
+fn streams(k: int) -> ! {
+	if k<38||k>43 { return }
+	let s = inflate.open(inflate.Deflate, 0)?
+	let hello: [u8] = [0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0xd7, 0x51, 0xc8, 0x40, 0xa2, 0x00]
+	inflate.feed(s, str(hello), true)
+	if k==38 { s._out = [0] } // done
+	if k==39 { s._out = [] } // error
+	if k==40 { s._at = 1000000000000 } // error
+	if k==41 { s._at = -1 } // error
+	if k==42 { closed(s)? } // done
+	if k!=42 { assert rest(s)?=="hello, hello, hello" }
+	if k==43 { inflate.close(s) } // done
+}
+
 fn main() {
 	let k = int(args()[0])
 	pictures(k)?
 	windows(k)?
 	sounds(k)?
 	tables(k)?
+	streams(k)?
 	print("done")
 }
