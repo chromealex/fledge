@@ -181,8 +181,8 @@ Each agent reports back; the coordinator relays stage reports to the owner.
 - Deferred until after the release (the owner, 19 Dec): Rattle in a Linux VM under Rosetta, for tokens, lines and
   mistakes found, never times. Everything is ready: `bench/rattle/vm/vm.sh`; the downloaded files stay in
   /Volumes/KINGSTON/fledge-build/rattle (don't delete them).
-- Deferred until after the release (the owner, 19 Dec): a compiler written in Fledge. Nothing starts before 1.0; all agents
-  stay on 1.0. Plan and figures (days are guesses, the rest is in experiments/selfhost/REPORT.md on claude/selfhost-probe,
+- Planned for 1.1 (the owner, 19 Dec): a compiler written in Fledge. Nothing starts before 1.0; all agents stay on 1.0.
+  Open: whether 1.1 needs all of it or the front end and the C backend first (decide after 1.0). Plan and figures (days are guesses, the rest is in experiments/selfhost/REPORT.md on claude/selfhost-probe,
   which also has a trial port of the lexer and the expression parser; don't merge that branch):
   - First a subset that compiles itself (6-9k Rust lines, 2-4 days, 2-3 agents), built so that it grows into the next step:
     lexer, parser and tree whole, "not supported yet" instead of shortcuts, output compared with the Rust compiler.
