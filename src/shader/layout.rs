@@ -152,6 +152,11 @@ fn pads(bytes: u32, first: u32) -> Vec<String> {
     v
 }
 
+/// A struct whose name several files have is `file.Name` here: the name as written.
+fn short(n: &str) -> &str {
+    n.rsplit('.').next().unwrap_or(n)
+}
+
 pub fn check(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Diag> {
     let mut errs = vec![];
     let used = buffer_structs(p, structs, false);
@@ -171,6 +176,7 @@ pub fn check(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Diag>
             let size = size_align(&x.g, structs).map_or(0, |s| s.0);
             if size > 65536 {
                 let sp = p.structs.iter().find(|s| s.name == *n).map_or(Span::default(), |s| s.sp);
+                let n = short(n);
                 errs.push(Diag::new("FDG0014", sp, format!("`{n}` is {size} bytes, but a uniform buffer holds at most 65536; pass it as [{n}], a storage buffer")));
             }
         }
@@ -215,7 +221,7 @@ pub fn check(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Diag>
         if !bad && off % biggest != 0 {
             let fill = pads(biggest - off % biggest, pad);
             let last = s.fields.last().map_or(s.sp, |f| f.1);
-            let d = Diag::new("FDG0014", s.sp, format!("`{}` is {off} bytes, but in a GPU buffer its size is a multiple of {biggest}; add {} bytes of fields at the end", s.name, biggest - off % biggest));
+            let d = Diag::new("FDG0014", s.sp, format!("`{}` is {off} bytes, but in a GPU buffer its size is a multiple of {biggest}; add {} bytes of fields at the end", short(&s.name), biggest - off % biggest));
             // after the type of the last field
             let end = match &s.fields.last().map(|f| &f.2) {
                 Some(TyEx::Name(_, sp)) => sp.e,

@@ -157,6 +157,7 @@ use other
 
 struct Body {
     pos: vec3
+    mass: float
 }
 
 @compute(64)
@@ -189,11 +190,11 @@ fn deep(n: int) -> int {
     return deep(n-1)+1
 }
 
-fn level(t: texture2d, s: sampler) -> vec4 {
-    return sample(t, s, vec2(0.5))
+fn slope(x: float) -> float {
+    return dpdx(x)
 }
 F
-for v in 'out: [int]|out[0] = far.deep(3)|no recursion' 't: texture2d, s: sampler, out: [vec4]|out[0] = far.level(t, s)|works in a fragment shader only'; do
+for v in 'out: [int]|out[0] = far.deep(3)|no recursion' 'out: [float]|out[0] = far.slope(0.5)|works in a fragment shader only'; do
     IFS='|' read -r ps body want _ <<<"$v"
     printf 'use far\n\n@compute(8)\nfn k(@builtin(global_invocation_id) id: uvec3, %s) {\n\t%s\n}\n' "$ps" "$body" >"$dir/gpu2/near.fdg"
     out=$("$fledge" check "$dir/gpu2/near.fdg")
