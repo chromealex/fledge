@@ -78,52 +78,82 @@ for steps in 1 2 777 54321; do
 done
 grep -q '^at 5300 sum ' "$dir/det.54321" || fail "det 54321 said too little: $(tail -2 "$dir/det.54321")"
 
-want_sandbox='read: FDG1027
-  {"ok":false,"runtime_error":{"code":"FDG1027","message":"capability `fs` is not granted: the host allows it with fledge_allow","line":14}}
-write: FDG1027
-exists: FDG1027
+want_sandbox='read: FDG0018
+read with the rest: FDG0018
+write: FDG0018
+write with the rest: FDG0018
+exists: FDG0018
+exists with the rest: FDG0018
+listing: FDG0018
+listing with the rest: FDG0018
+remove: FDG0018
+remove with the rest: FDG0018
+run: FDG0018
+run with the rest: FDG0018
+env: FDG0018
+env with the rest: FDG0018
+set_env: FDG0018
+set_env with the rest: FDG0018
+net: FDG0018
+net with the rest: FDG0018
+extern: FDG0018
+extern with the rest: FDG0018
+system: FDG0018
+system with the rest: FDG0018
+memory: FDG0018
+memory with the rest: FDG0018
+com: FDG0018
+com with the rest: FDG0018
+objc: FDG0018
+objc with the rest: FDG0018
+vk: FDG0018
+vk with the rest: FDG0018
+link: FDG0018
+link with the rest: FDG0018
 stdin: FDG1027
+  {"ok":false,"runtime_error":{"code":"FDG1027","message":"capability `process` is not granted: the host allows it with fledge_allow","at":"8"}}
 argv: FDG1027
-listing: FDG1027
-remove: FDG1027
-run: FDG1027
-env: FDG1027
-set_env: FDG1027
-net: FDG1027
-ffi_env: FDG1027
-ffi_system: FDG1027
-memory: FDG1027
 sleep: FDG1027
 job: FDG1027
 threads: FDG1027
-  {"ok":false,"runtime_error":{"code":"FDG1027","message":"`spawn` and `parallel` do not run in an embedded program","line":110}}
+  {"ok":false,"runtime_error":{"code":"FDG1027","message":"`spawn` and `parallel` do not run in an embedded program","at":"30"}}
 quit: FDG1016
 compute: ok 13
+reload with read_file: 1 FDG0018
 reload: 0
 sneak: FDG1027
-read: FDG1027
-reload with use: 1 FDG1027
-reload with link: 1 FDG1027
-use of a file: FDG1027
-  {"ok":false,"errors":[{"code":"FDG1027","message":"capability `fs` is not granted: `use secret` reads a file; the host allows it with fledge_allow"}]}
-use in a folder: FDG1027
-  {"ok":false,"errors":[{"code":"FDG1027","message":"capability `fs` is not granted: `use ../../etc/secret` reads a file; the host allows it with fledge_allow"}]}
-link: FDG1027
-  {"ok":false,"errors":[{"code":"FDG1027","message":"capability `ffi` is not granted: `link` loads C code; the host allows it with fledge_allow"}]}
-default context: compiled
-f: FDG1027
+stdin: FDG1027
+reload with use: 1 FDG0018
+reload with link: 1 FDG0018
+use of a file: FDG0018
+  {"ok":false,"errors":[{"code":"FDG0018","message":"`use secret` reads a file, which needs `read`; the host does not grant this program (fledge_allow)"}]}
+use in a folder: FDG0018
+  {"ok":false,"errors":[{"code":"FDG0018","message":"`use ../../etc/secret` reads a file, which needs `read`; the host does not grant this program (fledge_allow)"}]}
+use with read:./data: FDG0018
+  {"ok":false,"errors":[{"code":"FDG0018","message":"`use secret` reads a file, which needs `read`; the host does not grant this program (fledge_allow)"}]}
+globals: FDG0017
+  {"ok":false,"errors":[{"code":"FDG0017","message":"an embedded program cannot have module-level `var` or `let` yet: keep the state in a struct or array of the host"}]}
+allow line: FDG0018
+  {"ok":false,"file":"embedded.fdg","errors":[{"code":"FDG0018","message":"`read_file` needs `read`, which the host does not grant this program (fledge_allow)","at":"3:16-25","source":"return len(read_file(\"/etc/hosts\"))"}]}
+default context: FDG0018
+  {"ok":false,"file":"embedded.fdg","errors":[{"code":"FDG0018","message":"`read_file` needs `read`, which the host does not grant this program (fledge_allow)","at":"2:16-25","source":"return len(read_file(\"/etc/hosts\"))"}]}
 unknown capability: 1
+read granted: the whole file
+exists granted: ok 1
+listing granted: ok 1
+run granted: ok 8
+env granted: ok 1
+extern granted: ok 1
+memory granted: ok 1
+com granted: ok 7
+f: FDG1027
+f: ok 710
+f: FDG1027
+f: ok 710
+stdin: ok 0
+threads: FDG1027
 file written: no
-environment changed: no
-allow fs, env: 0
-read: the whole file
-env: a value
-run: FDG1027
-ffi_env: FDG1027
-memory: FDG1027
-memory: ok 1
-ffi_env: ok 1
-link with ffi: compiled'
+environment changed: no'
 for tree in "" 1; do
     out=$(cd "$dir" && FLEDGE_TREE=$tree "$dir/sandbox" "$root/tests/embed" < /dev/null 2>&1)
     [ "$out" = "$want_sandbox" ] || { fail "sandbox${tree:+ (tree)}"; diff <(echo "$want_sandbox") <(echo "$out"); }
