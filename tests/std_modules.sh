@@ -17,15 +17,19 @@ esac
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
 
-# no MODULE CODE WORD: this system does not support it; the error is CODE, and the row in spec/stability.md has WORD
+# no MODULE CODE TEXT WORD: this system does not support it; the error is CODE with TEXT, and the row in
+# spec/stability.md has WORD
 no() {
-    grep "^| \`$1\` |" spec/stability.md | grep -qF "$3" || fail "$1: spec/stability.md does not say where it works ($3)"
+    local how out was=$bad
+    bad=0
+    grep "^| \`$1\` |" spec/stability.md | grep -qF -- "$4" || fail "$1: spec/stability.md does not say where it works ($4)"
     for how in "run" "build -o $here/no$exe" "build --release -o $here/no$exe"; do
         # shellcheck disable=SC2086
-        out=$("$fledge" $how "tests/std_modules/use_$1.fdg" 2>&1) && fail "$1, $how: works here, says the test that it does not"
-        grep -q "\"code\":\"$2\"" <<<"$out" || fail "$1, $how: not $2, but: ${out:0:600}"
+        out=$("$fledge" $how "tests/std_modules/use_$1.fdg" 2>&1) && fail "$1, $how: works here; the test says that it does not"
+        grep -F "\"code\":\"$2\"" <<<"$out" | grep -qF -- "$3" || fail "$1, $how: not $2 ($3), but: ${out:0:600}"
     done
-    echo "$1 on $sys: not supported, and the error $2 says so"
+    [ $bad = 0 ] && echo "$1 on $sys: not supported, and the error $2 says so"
+    [ $was = 0 ] || bad=1
 }
 
 for f in std/*.fdg; do
@@ -33,8 +37,8 @@ for f in std/*.fdg; do
     p=tests/std_modules/use_$m.fdg
     [ -f "$p" ] || { fail "$m: no $p that uses it"; continue; }
     case $m:$sys in
-    js:* | webgl:* | webgpu:*) no "$m" FDG0017 wasm32-browser; continue ;;
-    objc:linux | objc:windows) no "$m" FDG0017 macOS; continue ;;
+    js:* | webgl:* | webgpu:*) no "$m" FDG0017 "--target wasm32-browser" wasm32-browser; continue ;;
+    objc:linux | objc:windows) no "$m" FDG0009 "only on macOS and iOS" macOS; continue ;;
     esac
     good=1
     for mode in run build release; do

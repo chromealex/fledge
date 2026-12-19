@@ -271,4 +271,4 @@ jobs:
           node-version: 22
       - name: wasm tests
         if: matrix.name == 'wasm'
-        run: bash tests/wasm.sh && bash tests/mobile_lib.sh
+        run: bash tests/wasm.sh && bash tests/js.sh && bash tests/mobile_lib.sh
