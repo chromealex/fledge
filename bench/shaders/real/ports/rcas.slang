@@ -15,7 +15,7 @@ RWTexture2D<float4> dst;
 static const float RCAS_LIMIT = 0.1875;
 
 float rcpMed(float a) {
-    let b = asfloat(0x7ef19fffu - asuint(a));
+    let b = asfloat(0x7ef19fff - asuint(a));
     return b * (-b * a + 2.0);
 }
 
@@ -40,7 +40,7 @@ float3 rcasFilter(int2 p, float sharpness) {
 }
 
 float4 rcasPixel(uint2 p) {
-    var col = rcasFilter(int2(p), asfloat(c.con0.x));
+    var col = rcasFilter(p, asfloat(c.con0.x));
     if (c.sample.x == 1) {
         col *= col;
     }
