@@ -80,11 +80,11 @@ fn aces_fitted(color: Vec3) -> Vec3 {
     let rgb_to_rrt = Mat3::from_cols_array(&[0.59719, 0.35458, 0.04823, 0.07600, 0.90834, 0.01566, 0.02840, 0.13383, 0.83777]).transpose();
     // ODT_SAT => XYZ => D60_2_D65 => sRGB (rows)
     let odt_to_rgb = Mat3::from_cols_array(&[1.60475, -0.53108, -0.07367, -0.10208, 1.10813, -0.00605, -0.00327, -0.07276, 1.07602]).transpose();
-    (odt_to_rgb * rrt_and_odt_fit(rgb_to_rrt * color)).clamp(Vec3::ZERO, Vec3::ONE)
+    (odt_to_rgb * rrt_and_odt_fit(rgb_to_rrt * color)).saturate()
 }
 
 fn screen_space_dither(frag_coord: Vec2) -> Vec3 {
-    let dither = (Vec3::splat(Vec2::new(171.0, 231.0).dot(frag_coord)) / Vec3::new(103.0, 71.0, 97.0)).fract_gl();
+    let dither = (Vec2::new(171.0, 231.0).dot(frag_coord) / Vec3::new(103.0, 71.0, 97.0)).fract_gl();
     (dither - 0.5) / 255.0
 }
 

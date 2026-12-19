@@ -55,8 +55,9 @@ pub fn nbody(
         i += SHARED_DATA_SIZE;
     }
     let vel = &mut particles[index].vel;
-    *vel = (vel.xyz() + p.delta_t * acceleration).extend(vel.w + 0.1 * p.delta_t);
+    *vel += (p.delta_t * acceleration).extend(0.0);
     // the position in the color gradient
+    vel.w += 0.1 * p.delta_t;
     if vel.w > 1.0 {
         vel.w -= 1.0;
     }
