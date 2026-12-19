@@ -90,6 +90,7 @@ pub const TOPICS: &[(&str, &str)] = &[
     topic!("hot"),
     topic!("interfaces"),
     topic!("interop"),
+    topic!("licenses"),
     topic!("memory"),
     topic!("mobile"),
     topic!("numbers"),

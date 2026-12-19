@@ -96,6 +96,7 @@ for a in "${archives[@]}"; do
     run tar -xzf "$dir/$file" -C "$work"
     [ -n "$dry" ] || file "$bin" | grep -q Mach-O || { echo "sign_macos: $bin is not a Mach-O binary" >&2; exit 1; }
 
+    run bash "$root/tools/macos_min.sh" "$bin"
     run codesign --force --options runtime ${ts[@]+"${ts[@]}"} --entitlements "$ent" --sign "$identity" "$bin"
     run codesign --verify --strict --verbose=2 "$bin"
     if [ -z "$dry" ]; then

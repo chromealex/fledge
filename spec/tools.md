@@ -152,5 +152,10 @@ The Lua programs are those of the branch claude/bench-scripting.
 Exit codes: 0 success; 1 compile errors or failed tests; 2 wrong usage, or the command failed (FDG0000: missing
 file, no `main`, no C compiler); 101 runtime error; a program's own `exit(code)`.
 
+macOS versions: `fledge` itself needs macOS 11.0 or later (tested on 15; 11 to 14 are supported by design but untested).
+A program from `build`, with or without `--release`, on Apple silicon or Intel, needs the macOS major version it was
+built on: built on macOS 15.6 it needs 15.0. To give it to people with an older one, set the version when you build:
+`MACOSX_DEPLOYMENT_TARGET=11.0 fledge build --release FILE`. Libraries of `link` lines may need a newer one.
+
 Environment: `FLEDGE_THREADS` (threads for parallel work, 1: none), `FLEDGE_NO_ASM=1` (no hand-written vector
 code), `FLEDGE_CACHE`, `FLEDGE_EMIT_C`; `FLEDGE_TREE`, `FLEDGE_DUMP` for the interpreter (above).

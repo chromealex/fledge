@@ -23,6 +23,7 @@ What may change in 1.x even when stable:
 |---|---|---|
 | `SPEC.md` | stable | the whole core: syntax, types, statements, built-ins, operators, error codes |
 | `compatibility` | stable | the rules of 1.x: versions, deprecation, editions, error codes, `@export` binaries |
+| `licenses` | stable | what a built program has to carry; the list grows with the modules |
 | `errors` | stable | `T?`, `T!`, `?`, `??`, `fail`, `if let` |
 | `functions` | stable | function values and inline functions |
 | `strings` | stable | `"..."`, `$"..."`, `@"..."` |
