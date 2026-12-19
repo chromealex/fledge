@@ -6,7 +6,7 @@
 Programs are deterministic: no clocks, no unseeded random, no output of threads in an order that can change.
 Expressions may hit runtime errors (overflow, division by zero, index): all modes must stop the same way.
 """
-import random
+import re, random
 import sys
 
 INT, LONG, U64, F64, F32, BOOL, STR = "int", "long", "u64", "f64", "f32", "bool", "str"
@@ -948,7 +948,7 @@ class Gen:
         if c == 37 and self.modules:
             return self.module_stmt()
         if c == 38:
-            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt, self.grow_stmt, self.grow_stmt, self.parts_stmt, self.mixed_stmt, self.replace_stmt, self.replace_stmt, self.inner_stmt, self.move_stmt, self.move_stmt])()
+            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt, self.grow_stmt, self.grow_stmt, self.parts_stmt, self.mixed_stmt, self.replace_stmt, self.replace_stmt, self.inner_stmt, self.move_stmt, self.move_stmt, self.texts_stmt, self.texts_stmt, self.nest_stmt, self.nest_stmt, self.edges_stmt])()
         return self.decl()
 
     def decl(self, t=None):
@@ -2518,6 +2518,352 @@ class Gen:
         self.extra += [f"fn {h}(k: int) -> int {{", "\tlet w = rep_all()", "\tvar bad = k-k"] + ["\t" + l for l in before] + [f"\tfor r in 0..{pick([2, 5, 20, 40])} {{"] + ["\t\t" + l for l in body + late]
         self.extra += ["\t}", "\tlet waste = map(range(0, 500), i => rep_text(i))", "\treturn bad+rep_look(w)+rep_texts(waste)", "}"]
         self.host(h, ri(1, 3), 0)
+
+    def texts_stmt(self):
+        """Texts of the lengths at which the runtime changes how it keeps them, made in a round (read from a file, built
+        with +=, joined, cut, replaced) and kept by something older than the loop, which goes on afterwards. Every byte
+        is compared after the loop."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        ri, pick, chance = self.r.randint, self.pick, self.chance
+        if "struct TxHold {" not in self.extra:
+            self.extra += ["struct TxHold {", "\ts: str", "\tl: [str]", "}", "enum TxE {", "\tNo", "\tOne(str)", "}",
+                           "fn tx_byte(i: int, k: int) -> int { return 97+(i*7+i/26+k)%26 }",
+                           "fn tx_add(n: int, k: int) -> str {", '\tvar s = ""', "\tfor i in 0..n { s += chr(tx_byte(i, k)) }", "\treturn s", "}",
+                           "fn tx_join(n: int, k: int) -> str { return join(map(range(0, n), i => chr(tx_byte(i, k))), \"\") }",
+                           "fn tx_after(n: int, k: int) -> str {", "\tvar s = tx_add(5000, k)", "\ts = tx_add(n, k)", "\treturn s", "}",
+                           "fn tx_cut(n: int, k: int) -> str {", "\tvar s = tx_add(n+3000, k)", "\ts = s[0..n]", "\treturn s", "}",
+                           "fn tx_clear(n: int, k: int) -> str {", "\tvar s = tx_add(5000, k)", '\ts = ""', "\tfor i in 0..n { s += chr(tx_byte(i, k)) }", "\treturn s", "}",
+                           "fn tx_chan(n: int, k: int) -> str {", "\tlet c: chan[str] = channel(1)", "\tsend(c, tx_add(n, k))", '\treturn receive(c)??""', "}",
+                           "fn tx_par(n: int, k: int) -> str {", "\tparallel {", "\t\tlet a = tx_add(n, k)", "\t\tlet b = tx_add(n+1, k)", "\t}", "\treturn [b, a][1]", "}",
+                           "fn tx_same(s: str) -> str { return s }", "fn tx_read(p: str) -> str {", "\tlet d = read_file(p)", "\treturn d", "}",
+                           "fn tx_bad(s: str, n: int, k: int) -> int {", "\tif len(s) != n { return 1 }", "\tfor i in 0..n { if s[i] != tx_byte(i, k) { return 1 } }", "\treturn 0", "}"]
+        h = self.name("tx")
+        near = lambda: max(0, pick([0, 30, 1000, 2040, 2048, 4000, 4000, 4000, 4076, 4096, 4096, 8190, 65536]) + ri(-12, 12)) if chance(0.7) else pick([20, 42, 86, 174, 350, 702, 1406, 2814, 5630, 11262]) + ri(-1, 2)  # where += takes a larger block
+        size = near()
+        sizes = [size] if chance(0.5) else [near() for _ in range(3)]
+        sizes = [n if n < 20000 else n // (1 if len(sizes) == 1 else 16) for n in sizes]
+        rounds = ri(3, 12) if max(sizes) > 20000 else pick([8, 20, 40, 60])
+        files = chance(0.5)
+        setup = [f"let sizes = {sizes}"]
+        make = ["tx_add(n, r)", "tx_add(n, r)", "tx_join(n, r)", "tx_after(n, r)", "tx_cut(n, r)", "tx_clear(n, r)", "tx_chan(n, r)", "tx_par(n, r)", "wait(spawn tx_add(n, r))", "freeze([tx_add(n, r)])[0]", "tx_same(tx_add(n, r))", "tx_add(n+9, r)[0..n]", 'tx_add(n, r)+""', "tx_add(n/2, r)+tx_add(n, r)[n/2..]", '$"{tx_add(n, r)}"',
+                'replace(tx_add(n, r), "#", "")', "lower(upper(tx_add(n, r)))", 'split(tx_add(n, r)+";x", ";")[0]', 'trim(" "+tx_add(n, r)+" ")']
+        if files:
+            self.uses.add("fs")
+            setup += ["let dir = fs.temp_dir()??\"\"", f"for r in 0..{rounds} {{ write_file(dir+\"/\"+str(r), tx_add(sizes[r%len(sizes)], r)) }}"]
+            make = ['read_file(dir+"/"+str(r))', 'read_file(dir+"/"+str(r))', 'tx_read(dir+"/"+str(r))', 'tx_same(read_file(dir+"/"+str(r)))']
+        keeps = {  # what holds the text: before the loop, the store, the text of round r after the loop
+            "push": ("let v1: [str] = []", "push(v1, d)", "v1[r]"), "item": (f'let v2 = array({rounds}, "")', "v2[r] = d", "v2[r]"),
+            "value": ("let m1: {int: str} = {}", "m1[r] = d", "m1[r]"), "field": ("let v3: [TxHold] = []", 'push(v3, TxHold { s: d, l: [] })', "v3[r].s"),
+            "inner": ("let v4: [TxHold] = []", 'push(v4, TxHold { s: "", l: ["x", d] })', "v4[r].l[1]"), "set": (f'let v5 = map(range(0, {rounds}), i => TxHold {{ s: "", l: [] }})', "v5[r].s = d", "v5[r].s"),
+            "enum": ("let v6: [TxE] = []", "push(v6, TxE.One(d))", None), "key": ("let m2: {str: int} = {}", "if n > 40 { m2[d] = r }", None), "nest": ("let v7: [[str]] = []", "push(v7, [d, d])", "v7[r][1]")}
+        used = self.r.sample(list(keeps), ri(1, 3))
+        body = [f"let n = sizes[r%len(sizes)]"]
+        body.append(f"let d = {pick(make)}" if chance(0.8) else f"var d = {pick(make)}")
+        if body[-1].startswith("var"):  # a long value, then a short one in the same variable
+            body[-1:] = ["var d = tx_add(6000, r)", "d = " + pick(make)]
+        body += [keeps[k][1] for k in used]
+        if chance(0.5):
+            body.append("if tx_bad(d, n, r) > 0 { bad++ }")
+        if chance(0.4):
+            body.append("let junk = map(range(0, 20), i => tx_add(i*11, r))")
+        after = []
+        for k in used:
+            if keeps[k][2]:
+                after.append(f"for r in 0..{rounds} {{ bad += tx_bad({keeps[k][2]}, sizes[r%len(sizes)], r) }}")
+            elif k == "enum":
+                after += [f"for r in 0..{rounds} {{", "\tmatch v6[r] {", "\t\tNo => { bad++ }", "\t\tOne(s) => { bad += tx_bad(s, sizes[r%len(sizes)], r) }", "\t}", "}"]
+            else:
+                after.append("for s in keys(m2) { bad += tx_bad(s, sizes[m2[s]%len(sizes)], m2[s]) }")
+        self.extra += [f"fn {h}(k: int) -> int {{"] + ["\t" + l for l in setup + [keeps[k][0] for k in used] + ["var bad = k-k"]] + [f"\tfor r in 0..{rounds} {{"] + ["\t\t" + l for l in body] + ["\t}", "\tlet waste = map(range(0, 300), i => tx_add(i%90, i))"]
+        self.extra += ["\t" + l for l in after] + (['\tbad += tx_gone(dir)??0'] if files else []) + ["\treturn bad+len(waste)-300", "}"]
+        if files and "fn tx_gone(dir: str) -> int! {" not in self.extra:
+            self.extra += ["fn tx_gone(dir: str) -> int! {", "\tfs.remove(dir)?", "\treturn 0", "}"]
+        self.host(h, ri(1, 3), 0)
+
+    def nest_stmt(self):
+        """Two to four nested loops: a text made at one level grows at deeper ones, is stored in lists, maps and fields of
+        any older level, and is cleared in between. What was stored is compared byte by byte when its holder ends."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        ri, pick, chance = self.r.randint, self.pick, self.chance
+        if "fn nt_part(s: str, n: int, k: int) -> str {" not in self.extra:
+            self.extra += ["struct NtHold {", "\ts: str", "\tl: [str]", "\tn: [int]", "\tk: [int]", "}",
+                           "fn nt_hold() -> NtHold { return NtHold { s: \"\", l: [], n: [], k: [] } }", "fn nt_byte(i: int, k: int) -> int { return 97+(i*7+i/26+k)%26 }",
+                           "fn nt_part(s: str, n: int, k: int) -> str {", '\tvar t = ""', "\tfor i in len(s)..len(s)+n { t += chr(nt_byte(i, k)) }", "\treturn t", "}",
+                           "fn nt_grow(s: str, n: int, k: int) -> str { return s+nt_part(s, n, k) }",
+                           "fn nt_bad(s: str, n: int, k: int) -> int {", "\tif len(s) != n { return 1 }", "\tfor i in 0..n { if s[i] != nt_byte(i, k) { return 1 } }", "\treturn 0", "}",
+                           "fn nt_all(v: [str], n: [int], k: [int]) -> int {", "\tif len(v) != len(n) { return 1 }", "\tvar bad = 0", "\tfor i in 0..len(v) { bad += nt_bad(v[i], n[i], k[i]) }", "\treturn bad", "}",
+                           "fn nt_map(m: {int: str}, n: [int], k: [int]) -> int {", "\tif len(m) != len(n) { return 1 }", "\tvar bad = 0", "\tfor i in 0..len(n) { bad += nt_bad(m[i], n[i], k[i]) }", "\treturn bad", "}"]
+        h, depth = self.name("nt"), pick([2, 2, 3])
+        counts = [ri(2, 7) for _ in range(depth)]
+        step = pick([1, 3, 20, 100, 500, 700, 1000, 1990, 2500, 4000, 5000])
+        while step * counts[-1] * counts[0] * (counts[1] if depth == 3 else 1) * counts[-1] > 3000000:
+            step //= 2
+        top = [[] for _ in range(depth + 1)]  # lines at the start, in the middle (before the inner loop), behind it and at the end
+        pre, post, end = [[] for _ in top], [[] for _ in top], [[] for _ in top]
+        texts = []
+        for q in range(pick([1, 1, 2])):
+            t = ri(0, depth - 1)
+            s = f"s{q}"
+            texts.append((s, t))
+            top[t] += [f'var {s} = ""', f"var k{q} = {'+'.join([f'r{i}*{i + 3}' for i in range(t)] or ['1'])}"]
+            g = ri(t + 1, depth)
+            grow = pick([f"{s} += nt_part({s}, {step}, k{q})", f"{s} += nt_part({s}, {step}, k{q})", f"{s} = nt_grow({s}, {step}, k{q})", f"for i in len({s})..len({s})+{step} {{ {s} += chr(nt_byte(i, k{q})) }}"])
+            pre[g].append(grow)
+            if g > t + 1 and chance(0.4):
+                pre[g - 1].append(grow)
+            if chance(0.4):  # cleared and built again, with other bytes
+                c = ri(t + 1, depth)
+                post[c] += [f"if (r{c - 1}+{ri(0, 2)})%{ri(2, 3)} == 0 {{", f'\t{s} = {pick([chr(34) * 2, chr(34) * 2, f"{s}[0..0]"])}', f"\tk{q} += 5", "}"]
+        for q in range(ri(1, 4)):
+            c, (s, t) = ri(0, depth - 1), pick(texts)
+            k, at, v = "k" + s[1:], ri(max(c, t) + (max(c, t) < depth and chance(0.9)), depth), f"v{q}"
+            at = max(at, c, t, 1)
+            x = pick([s, s, s, s, f"{s}[0..len({s})]", f"{s}+\"\""])
+            note = [f"push({v}.n, len({s}))", f"push({v}.k, {k})"]
+            top[c].append(f"let {v} = nt_hold()")
+            kind = pick(["push", "push", "map", "field", "kept"])
+            if kind == "push":
+                lines, e = [f"push({v}.l, {x})"] + note, f"bad += nt_all({v}.l, {v}.n, {v}.k)"
+            elif kind == "map":
+                top[c].append(f"let m{q}: {{int: str}} = {{}}")
+                lines, e = [f"m{q}[len({v}.n)] = {x}"] + note, f"bad += nt_map(m{q}, {v}.n, {v}.k)"
+            elif kind == "field":
+                lines, e = [f"{v}.s = {x}"] + note, f"if len({v}.n) > 0 {{ bad += nt_bad({v}.s, {v}.n[len({v}.n)-1], {v}.k[len({v}.k)-1]) }}"
+            else:  # through a variable of the round
+                lines, e = [f"let u{q} = {x}", f"push({v}.l, u{q})"] + note, f"bad += nt_all({v}.l, {v}.n, {v}.k)"
+            (pre if chance(0.7) else post)[at] += lines
+            end[c].append(e)
+        if chance(0.5):
+            post[depth].append("let junk = map(range(0, 12), i => str(i*r0)+\"j\")")
+        body = []
+        for level in range(depth + 1):
+            tab = "\t" * (level + 1)
+            body += [tab + l for l in top[level] + pre[level]]
+            if level < depth:
+                body.append(tab + f"for r{level} in 0..{counts[level]} {{")
+        for level in range(depth, -1, -1):
+            tab = "\t" * (level + 1)
+            body += [tab + l for l in post[level] + (["let waste = map(range(0, 200), i => nt_part(\"\", i%90, i))", "bad += len(waste)-200"] if level == 0 else []) + end[level]]
+            if level:
+                body.append("\t" * level + "}")
+        self.extra += [f"fn {h}(q: int) -> int {{", "\tvar bad = q-q"] + body + ["\treturn bad", "}"]
+        self.host(h, ri(1, 3), 0)
+
+    def counted_stmt(self):
+        """Numbers that wrap in `unchecked` and stop in `checked`. Python computes every expected value itself; the wrapped
+        ones then serve as index, slice bound, loop bound, size, shift count and divisor, inside and behind the block."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        ri, pick, chance = self.r.randint, self.pick, self.chance
+        BITS = {"int": 32, "long": 64, "u64": 64, "i128": 128, "u128": 128}
+        def wrap(v, t):
+            v &= (1 << BITS[t]) - 1
+            return v - (1 << BITS[t]) if t[0] != "u" and v >> (BITS[t] - 1) else v
+        fits = lambda v, t: wrap(v, t) == v
+        h = self.name("wr")
+        def value(t):
+            lo, hi = (0, (1 << BITS[t]) - 1) if t[0] == "u" else (-(1 << (BITS[t] - 1)), (1 << (BITS[t] - 1)) - 1)
+            return pick([lo, hi, lo + ri(0, 3), hi - ri(0, 3), ri(0, 70), ri(0, 70), hi // 2 + ri(-2, 2), hi // 31, min(hi, 1 << ri(0, BITS[t] - 2)), ri(lo, hi)] + ([-ri(1, 9)] if lo else []))
+        vars_ = [(f"p{i}", t, value(t)) for i, t in enumerate(["int", "int", "int"] + [pick(list(BITS)) for _ in range(3)])]
+        class Stop(Exception):
+            pass
+        def expr(t, d, mode, vs):
+            """text and value of an expression of type t; what does not fit wraps, or ends the program"""
+            here = [(n, v) for n, u, v in vs if u == t]
+            if d == 0 or chance(0.15):
+                return pick(here) if here and chance(0.85) else (lambda k: (f"{t}({k})" if t != "int" else str(k), k))(ri(0, 99))
+            def fit(v):
+                if mode == "unchecked" or (mode is None and t != "int"):
+                    return wrap(v, t)
+                if not fits(v, t):
+                    raise Stop()
+                return v
+            c = ri(0, 11)
+            if c < 8:
+                op = pick("+-*+-*/%&|^<>")
+                a, x = expr(t, d - 1, mode, vs)
+                if op in "<>":
+                    k = ri(-3, 40)
+                    ks, kv = (str(k), k) if chance(0.5) else expr("int", d - 1, mode, vs)
+                    n = kv & (BITS[t] - 1)
+                    return (f"({a}<<({ks}))", wrap(x << n, t)) if op == "<" else (f"({a}>>({ks}))", x >> n)
+                b, y = expr(t, d - 1, mode, vs)
+                if op in "/%":
+                    if y == 0 or (t[0] != "u" and y == -1 and x == -(1 << (BITS[t] - 1))):
+                        return f"({a}^{b})", x ^ y
+                    q = abs(x) // abs(y) * (1 if (x < 0) == (y < 0) else -1)
+                    return (f"({a}/{b})", q) if op == "/" else (f"({a}%{b})", x - q * y)
+                if op in "&|^":
+                    return f"({a}{op}{b})", {"&": x & y, "|": x | y, "^": x ^ y}[op]
+                return f"({a}{op}{b})", fit({"+": x + y, "-": x - y, "*": x * y}[op])
+            if c == 8 and t[0] != "u":
+                a, x = expr(t, d - 1, mode, vs)
+                return (f"abs({a})", fit(abs(x))) if chance(0.5) else (f"(-{a})", fit(-x))
+            if c == 9:
+                f = pick([u for u in BITS if u != t])
+                a, x = expr(f, d - 1, mode, vs)
+                if mode != "unchecked" and not fits(x, t) and (mode == "checked" or t == "int" or (t == "long" and BITS[f] == 128)):
+                    raise Stop()
+                return f"{t}({a})", wrap(x, t)
+            m = pick(["unchecked", "unchecked", "checked"])
+            a, x = expr(t, d - 1, m, vs)
+            return f"{m}({a})", x
+        def good(t, d, mode, vs):
+            for _ in range(30):
+                try:
+                    return expr(t, d, mode, vs)
+                except Stop:
+                    pass
+            return "7" if t == "int" else f"{t}(7)", 7
+        def lit(v, t):
+            """a literal of any size: put together from pieces of 30 bits"""
+            if t == "int":
+                return str(v) if v > -(1 << 31) else "(-2147483647-1)"
+            u, parts = v & ((1 << BITS[t]) - 1), []
+            for at in range(0, BITS[t], 30):
+                if u >> at & 0x3fffffff:
+                    parts.append(f"({t}({u >> at & 0x3fffffff})<<{at})")
+            return "(" + "|".join(parts or [f"{t}(0)"]) + ")"
+        body, vs = [], list(vars_)
+        test = lambda n, v, t: f"if {n} != {lit(v, t)} {{ bad++ }}"
+        for q in range(ri(3, 7)):  # values, as expressions and as statements of a block
+            t, m, n = pick(["int", "int", "int", "long", "u64", "i128", "u128"]), pick(["unchecked", "unchecked", "checked", None]), f"x{q}"
+            x, v = good(t, ri(1, 4), m, vs)
+            if m and chance(0.5):
+                body += [f"var {n}: {t} = {'int' != t and t + '(0)' or '0'}", f"{m} {{", f"\t{n} = {x}"]
+                if m == "unchecked" and chance(0.6):
+                    y, w = good(t, 1, m, vs)
+                    op = pick("+-*")
+                    v = wrap({"+": v + w, "-": v - w, "*": v * w}[op], t)
+                    body.append(f"\t{n} {op}= {y}")
+                    if chance(0.3):
+                        v = wrap(v + 1, t)
+                        body.append(f"\t{n}++")
+                body.append("}")
+            else:
+                body.append(f"let {n}: {t} = " + (f"{m}({x})" if m and t == "int" else f"{t}({m}({x}))" if m else x))
+            body.append(test(n, v, t))
+            vs.append((n, t, v))
+        ints = [(n, v) for n, t, v in vs if t == "int"]
+        size = pick([1, 7, 16, 64, 100])
+        body.append(f"let a = map(range(0, {size}), i => i*3+1)")
+        fatal = None
+        for q in range(ri(2, 5)):  # what the wrapped values are used for
+            n, v = pick(ints)
+            st, n2, v2 = pick([1, 3, 1 << 30, (1 << 31) - 1, -1, -(1 << 30), 0x9E3779B]), *pick(ints)
+            k = ri(0, 10)
+            if k <= 2:  # walks over the end of int
+                rounds, j, t, hits = pick([5, 40, 300]), v, 0, 0
+                for r in range(rounds):
+                    if 0 <= j < size:
+                        t += j * 3 + 1
+                        hits += 1
+                    j = wrap(j + st, "int")
+                cond = pick([f"j{q} >= 0 && j{q} < len(a)", f"j{q} >= 0 && j{q} < {size}", f"!(j{q} < 0 || j{q} >= len(a))"])
+                step = pick([f"unchecked {{ j{q} += {st} }}", f"j{q} = unchecked(j{q}+{st})", f"unchecked {{ j{q} = j{q}+{st} }}"])
+                body += [f"var j{q} = {n}", f"var t{q}: long = 0", f"for r in 0..{rounds} {{", f"\tif {cond} {{ t{q} += a[j{q}] }}", f"\t{step}", "}", test(f"t{q}", t, "long"), test(f"j{q}", j, "int")]
+            elif k == 3:  # the sum of a loop wraps
+                rounds, j = pick([3, 50, 1000]), v
+                mul = pick([31, 33, 65599, -7])
+                for r in range(rounds):
+                    j = wrap(j * mul + r, "int")
+                inner = f"j{q} = j{q}*{mul}+r"
+                body += [f"var j{q} = {n}"] + ([f"for r in 0..{rounds} {{ unchecked {{ {inner} }} }}"] if chance(0.5) else ["unchecked {", f"\tfor r in 0..{rounds} {{ {inner} }}", "}"]) + [test(f"j{q}", j, "int")]
+            elif k == 4:  # what holds for numbers that do not wrap must not be assumed
+                up, down = int(wrap(v + 1, "int") > v), int(wrap(v - v2, "int") < 0)
+                body += [f"if unchecked({n}+1) > {n} != {'true' if up else 'false'} {{ bad++ }}".replace(f"unchecked({n}+1) > {n}", f"(unchecked({n}+1) > {n})"), f"if (unchecked({n}-{n2}) < 0) != {'true' if down else 'false'} {{ bad++ }}"]
+                dbl = wrap(v * 2, "int")
+                body += [f"let d{q} = unchecked({n}*2)", f"if d{q}%2 != 0 {{ bad++ }}", test(f"d{q}/2", abs(dbl) // 2 * (1 if dbl >= 0 else -1), "int")]
+            elif k == 5:  # the low bits as an index
+                m = 1
+                while m * 2 <= size:
+                    m *= 2
+                i = wrap(v * 31 + v2, "int") & (m - 1)
+                body.append(test(f"a[unchecked({n}*31+{n2})&{m - 1}]", i * 3 + 1, "int"))
+            elif k == 6:  # small items keep the low bits
+                t, b, sg = pick([("u8", 8, 0), ("i8", 8, 1), ("u16", 16, 0), ("i16", 16, 1), ("u32", 32, 0)])
+                low = (v + 1) & ((1 << b) - 1)
+                low = low - (1 << b) if sg and low >> (b - 1) else low
+                body += [f"let b{q}: [{t}] = array(3, 0)", f"unchecked {{ b{q}[1] = {n}+1 }}", f"if long(b{q}[1]) != {lit(low, 'long')} || b{q}[0] != 0 || b{q}[2] != 0 {{ bad++ }}"]
+            elif k == 7:  # a loop bound
+                lo = wrap(v + v2, "int")
+                hi = min(lo + ri(0, 60), (1 << 31) - 1)
+                body += [f"var c{q} = 0", f"for i in unchecked({n}+{n2})..{lit(hi, 'int')} {{ c{q}++ }}", test(f"c{q}", hi - lo, "int")]
+            elif k == 8:  # a function value written inside follows the block, a function that it calls does not
+                body += [f"var f{q}: fn(int) -> int = x => x", f"unchecked {{ f{q} = x => x*{n}+{h}one(3) }}", test(f"f{q}({n2})", wrap(v2 * v + 4, "int"), "int")]
+            elif k == 9:
+                sh = wrap(v * 5 + 1, "int")
+                body += [test(f"(1 << unchecked({n}*5+1))", wrap(1 << (sh & 31), "int"), "int"), test(f"(-8 >> unchecked({n}*5+1))", -8 >> (sh & 31), "int")]
+            elif fatal is None and chance(0.5):  # the last line: the program ends with an error, the same in every mode
+                w = f"unchecked({n}*{n2}+{st})"
+                fatal = pick([f"print(a[{w}])", f"print(len(a[{w}..]))", f"print(len(a[0..{w}]))", f"print(sum(array({w}%1000, 1)))", f"print({n}/({w}&1))", f"a[{w}] = 1", f"print(checked({n}*{n2}*{n}))", f"var z = {n}\n\tunchecked {{ z *= {n2} }}\n\tprint(a[z]+a[z-1])",
+                              f"print(sum(a[{w}&3..{w}]))", f"print(checked(long({n})*long({n2})*long({n})*long({st})))", f"print(u64({w})/u64({w}&2))"])
+        params = ", ".join(f"{n}: {t}" for n, t, _ in vars_)
+        self.extra += [f"fn {h}one(x: int) -> int {{ return x+1 }}", f"fn {h}f(q: int, {params}) -> int {{", "\tvar bad = q-q"] + ["\t" + l for l in body] + ["\treturn bad", "}"]
+        call = ", ".join(lit(v, t) for _, t, v in vars_)
+        self.extra += [f"fn {h}(q: int) -> int {{ return {h}f(q, {call}) }}"]
+        self.host(h, ri(1, 3), 0)
+        if fatal:
+            used = [(n, t, v) for n, t, v in vs if t == "int" and re.search(rf"\b{n}\b", fatal)]
+            self.extra += [f"fn {h}last(a: [int], {', '.join(f'{n}: {t}' for n, t, v in used)}) {{", "\t" + fatal, "}"]
+            self.emit(f"{h}last(range(0, {size}), {', '.join(lit(v, t) for n, t, v in used)})")
+
+    def edges_stmt(self):
+        """Arrays and maps whose size crosses each limit of the runtime: 4096 bytes (blocks of their own), 64 KB and 128 KB
+        (chunks), 2 MB (pages of the system), and each doubling of the capacity on the way. Made at once or pushed, then
+        replaced, grown again, cut, copied, sent to another thread, kept; every item is compared."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        ri, pick, chance = self.r.randint, self.pick, self.chance
+        ty, size, item, same = pick([("int", 4, "i*3+k", "x == i*3+k"), ("long", 8, "long(i)*5+long(k)", "x == long(i)*5+long(k)"), ("u8", 1, "(i*7+k)&255", "x == (i*7+k)&255"), ("f64", 8, "f64(i)+f64(k)", "x == f64(i)+f64(k)"),
+                                     ("str", 8, '"t"+str(i+k)', 'x == "t"+str(i+k)'), ("EdPos", 12, "EdPos { x: i, y: k, z: i+k }", "x.x == i && x.y == k && x.z == i+k"), ("EdBox", 8, 'EdBox { n: i, s: "e"+str(i+k) }', 'x.n == i && x.s == "e"+str(i+k)'),
+                                     ("[int]", 8, "[i, k]", "len(x) == 2 && x[0] == i && x[1] == k")])
+        edge = pick([4096, 4096, 4096, 8192, 1 << 16, 1 << 17, 1 << 20, 1 << 21] if size < 8 or ty in ("long", "f64") else [4096, 4096, 8192, 1 << 16])
+        n = max(1, edge // size + pick([-2, -1, 0, 0, 1, 2]))
+        small = pick([0, 1, 3, 4096 // size - 1, 4096 // size, 4096 // size + 1])
+        rounds = 3 if n > 60000 else pick([4, 9, 25])
+        h = self.name("edge")
+        if "struct EdPos {" not in self.extra:
+            self.extra += ["struct EdPos {", "\tx: int", "\ty: int", "\tz: int", "}", "struct EdBox {", "\tn: int", "\ts: str", "}"]
+        self.extra += [f"struct {h}W {{", f"\ta: [{ty}]", f"\tl: [[{ty}]]", f"\tm: {{int: {ty}}}", "}",
+                       f"fn {h}push(n: int, k: int) -> [{ty}] {{", f"\tlet a: [{ty}] = []", f"\tfor i in 0..n {{ push(a, {item}) }}", "\treturn a", "}",
+                       f"fn {h}fill(n: int, k: int) -> [{ty}] {{", f"\tlet i = 0", f"\tlet a: [{ty}] = array(n, {item})", f"\tfor i in 0..n {{ a[i] = {item} }}", "\treturn a", "}",
+                       f"fn {h}bad(a: [{ty}], n: int, k: int) -> int {{", "\tif len(a) != n { return 1 }", "\tvar bad = 0", "\tfor i in 0..n {", "\t\tlet x = a[i]", f"\t\tif !({same}) {{ bad++ }}", "\t}", "\treturn bad", "}",
+                       f"fn {h}map(n: int, k: int) -> {{int: {ty}}} {{", f"\tlet m: {{int: {ty}}} = {{}}", f"\tfor i in 0..n {{ m[i] = {item} }}", "\treturn m", "}",
+                       f"fn {h}mbad(m: {{int: {ty}}}, n: int, k: int) -> int {{", "\tif len(m) != n { return 1 }", "\tvar bad = 0", "\tfor i in 0..n {", "\t\tlet x = m[i]", f"\t\tif !({same}) {{ bad++ }}", "\t}", "\treturn bad", "}",
+                       f"fn {h}chan(n: int, k: int) -> [{ty}] {{", f"\tlet c: chan[[{ty}]] = channel(1)", f"\tlet a = {h}push(n, k)", "\tsend(c, a)", "\treturn receive(c)??[]", "}"]
+        make = lambda: pick([f"{h}push(n, r)", f"{h}push(n, r)", f"{h}fill(n, r)", f"map(range(0, n), i => {item.replace('k', 'r')})" if ty != "u8" else f"{h}fill(n, r)", f"copy({h}push(n, r))", f"{h}push(n+5, r)[0..n]", f"{h}chan(n, r)", f"wait(spawn {h}push(n, r))", f"filter({h}push(n, r), x => true)"])
+        sizes = f"[{n}, {small}][r%2]" if chance(0.5) else str(n)
+        body, after = [f"let n = {sizes}", f"let a = {make()}"], []
+        for k in self.r.sample(["field", "list", "again", "old", "grow", "map", "cut", "item"], ri(2, 5)):
+            if k == "field":
+                body += ["w.a = a", f"bad += {h}bad(w.a, n, r)"]
+            elif k == "list":
+                body.append("push(w.l, a)")
+                after.append(f"for r in 0..len(w.l) {{ bad += {h}bad(w.l[r], {sizes}, r) }}")
+            elif k == "again":
+                body.append(f"w.a = {make()}")
+            elif k == "old":
+                body[2:2] = ["let old = w.a"]
+                body.append(f"if r > 0 && len(old) > 0 {{ let x = old[len(old)-1] }}")
+            elif k == "grow":  # a copy goes on over the next doubling
+                body += ["let g = copy(a)", "let k = r", f"for i in n..2*n+3 {{ push(g, {item}) }}", f"bad += {h}bad(g, 2*n+3 > n ? 2*n+3 : n, r)".replace("2*n+3 > n ? 2*n+3 : n", "2*n+3")]
+            elif k == "map":
+                mn = min(n, pick([255, 256, 257, 511, 513, 4097, 70000 if size == 4 and rounds == 3 else 1025]))
+                body += [f"w.m = {h}map({mn}, r)", f"bad += {h}mbad(w.m, {mn}, r)"]
+            elif k == "cut":
+                body += ["let c = copy(a)", "while len(c) > n/2 { pop(c) }", f"bad += {h}bad(c, n/2, r)"] if n < 60000 else ["let c = a[0..n/2]", f"bad += {h}bad(c, n/2, r)"]
+            else:
+                # the last one again: what it held before must not be freed twice
+                body += ["if r > 0 && len(w.l) > 0 { w.l[r-1] = copy(w.l[r-1]) }"] if chance(0.5) else [f"let keep = [a, {make()}]", f"bad += {h}bad(keep[1], n, r)"]
+        if sum(l.startswith("let k = r") for l in body) and "i+k" not in item and "k" not in item:
+            body.remove("let k = r")
+        body.append(f"bad += {h}bad(a, n, r)")
+        self.extra += [f"fn {h}(q: int) -> int {{", f"\tlet w = {h}W {{ a: [], l: [], m: {{}} }}", "\tvar bad = q-q", f"\tfor r in 0..{rounds} {{"] + ["\t\t" + l for l in body] + ["\t}", "\tlet waste = map(range(0, 900), i => [i, i])"]
+        self.extra += ["\t" + l for l in after] + ["\treturn bad+len(waste)-900", "}"]
+        self.host(h, ri(1, 2), 0)
 
     def module_stmt(self):
         c = self.r.randint(0, 11)

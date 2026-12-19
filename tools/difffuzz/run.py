@@ -138,7 +138,7 @@ class Runner:
         self.f = fledge
         self.asan_f = asan_fledge  # a compiler whose C (runtime, vm.c) has ASan, see campaign.sh
         self.w = work
-        self.env = fault_env()
+        self.env = dict(fault_env(), TMPDIR=work)  # programs that were stopped leave their files here
 
     def run(self, src, modes, asan=False, tsan=False):
         """Outcome of each mode, or None if the program does not compile (a generator bug)."""
