@@ -36,9 +36,7 @@ float4 ssao(float2 uv: TEXCOORD0): SV_Target {
         offset.xyz = offset.xyz / offset.w * 0.5 + 0.5;
         let sampleDepth = -positions.Sample(smp, offset.xy).w;
         let rangeCheck = smoothstep(0.0, 1.0, RADIUS / abs(fragPos.z - sampleDepth));
-        if (sampleDepth >= samplePos.z + BIAS) {
-            occlusion += rangeCheck;
-        }
+        occlusion += (sampleDepth >= samplePos.z + BIAS ? 1.0 : 0.0) * rangeCheck;
     }
     return float4(1.0 - occlusion / 64.0, 0.0, 0.0, 1.0);
 }

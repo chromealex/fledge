@@ -19,8 +19,8 @@ float rsqLo(float a) { return asfloat(0x5f347d74u - (asuint(a) >> 1)); }
 
 // accumulates one tap: off is from the resolve position to the tap
 void tap(inout float3 aC, inout float aW, float2 off, float2 dir, float2 len, float lob, float clp, float3 col) {
-    var v = float2(dot(off, dir), dot(off, float2(-dir.y, dir.x))) * len;
-    let d2 = min(dot(v, v), clp);
+    let v = float2(off.x * dir.x + off.y * dir.y, off.x * -dir.y + off.y * dir.x) * len;
+    let d2 = min(v.x * v.x + v.y * v.y, clp);
     var wB = 2.0 / 5.0 * d2 - 1.0;
     var wA = lob * d2 - 1.0;
     wB *= wB;
@@ -45,7 +45,8 @@ void edge(inout float2 dir, inout float len, float w, float lA, float lB, float 
     var lenY = saturate(abs(dirY) * rcpLo(max(abs(ec), abs(ca))));
     lenY *= lenY;
     dir += float2(dirX, dirY) * w;
-    len += (lenX + lenY) * w;
+    len += lenX * w;
+    len += lenY * w;
 }
 
 float3 easuFilter(uint2 ip) {
@@ -88,7 +89,7 @@ float3 easuFilter(uint2 ip) {
     edge(dir, len, pp.x * (1.0 - pp.y), cL, fL, gL, hL, kL);
     edge(dir, len, (1.0 - pp.x) * pp.y, fL, iL, jL, kL, nL);
     edge(dir, len, pp.x * pp.y, gL, jL, kL, lL, oL);
-    var dirR = dot(dir, dir);
+    var dirR = dir.x * dir.x + dir.y * dir.y;
     let zro = dirR < 1.0 / 32768.0;
     dirR = rsqLo(dirR);
     if (zro) {
@@ -98,7 +99,7 @@ float3 easuFilter(uint2 ip) {
     dir *= dirR;
     len = len * 0.5;
     len *= len;
-    let stretch = dot(dir, dir) * rcpLo(max(abs(dir.x), abs(dir.y)));
+    let stretch = (dir.x * dir.x + dir.y * dir.y) * rcpLo(max(abs(dir.x), abs(dir.y)));
     let len2 = float2(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len);
     let lob = 0.5 + (1.0 / 4.0 - 0.04 - 0.5) * len;
     let clp = rcpLo(lob);

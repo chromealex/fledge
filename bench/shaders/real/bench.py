@@ -251,23 +251,20 @@ def run(s, col, msl, size, args, repeat):
 
 
 def compare(s, got, want):
-    """None, or what differs: values within tol relative to max(1, |want|); at most frac of them may differ."""
+    """How far the output is from the original's: {over: share of the values beyond tol relative to max(1, |want|),
+    abs: the largest difference, rel: the largest one relative to max(1, |want|), ok: at most `frac` are beyond}."""
     a, b = np.fromfile(got, np.float32), np.fromfile(want, np.float32)
     if "lanes" in s:
         a, b = a.reshape(-1, 4)[:, s["lanes"]], b.reshape(-1, 4)[:, s["lanes"]]
     if a.shape != b.shape:
-        return f"{a.size} values, not {b.size}"
+        sys.exit(f"{s['name']}: {a.size} values, not {b.size}")
     if s.get("as_") == "u32":
-        a, b = a.view(np.uint32).astype(np.float64), b.view(np.uint32).astype(np.float64)
-    if s.get("tonemapped"):
-        a, b = (np.concatenate([c / (1.0 + c.max(1, keepdims=True)), x[:, 3:]], 1)
-                for x in (a.reshape(-1, 4), b.reshape(-1, 4)) for c in [x[:, :3]])
-    bad = ~(np.abs(a - b) <= s.get("tol", 1e-4) * np.maximum(1.0, np.abs(b)))
-    n = int(bad.sum())
-    if n > s.get("frac", 0) * b.size:
-        i = int(np.argmax(bad))
-        return f"{n} of {b.size} values differ (first at {i}: {a.flat[i]} vs {b.flat[i]})"
-    return None
+        a, b = a.view(np.uint32), b.view(np.uint32)
+    a, b = a.astype(np.float64), b.astype(np.float64)
+    diff = np.abs(a - b)
+    rel = diff / np.maximum(1.0, np.abs(b))
+    over = int((~(rel <= s.get("tol", 1e-4))).sum())
+    return {"over": over / b.size, "abs": float(diff.max()), "rel": float(rel.max()), "ok": over <= s.get("frac", 0) * b.size}
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -336,12 +333,29 @@ def machine():
     return f"{cpu}, macOS {sh(['sw_vers', '-productVersion']).strip()}"
 
 
-def table(title, chart, unit, rows, cols, fmt, caption):
+def table(title, chart, unit, rows, cols, fmt, caption, errors=()):
+    """A cell whose output is beyond the tolerance (errors) gets a dagger and is not ranked."""
+    errors = dict(errors)
     out = [f"### {title}\n", f'<!-- chart: {chart} unit="{unit}" title="{title}" caption="{caption}" -->']
     out.append("| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
     for name, vals in rows:
-        cells = mark_row([fmt.format(vals[c]) if c in vals else "–" for c in cols])
+        bad = {c for c, e in errors.get(name, {}).items() if not e["ok"]}
+        cells = mark_row([fmt.format(vals[c]) + "†" * (c in bad) if c in vals else "–" for c in cols])
         out.append(f"| {name} | " + " | ".join(cells) + " |")
+    if any(not e["ok"] for errs in errors.values() for e in errs.values()):
+        out.append("\n† The output is beyond the tolerance, see the next table; the time is not ranked.")
+    return "\n".join(out) + "\n"
+
+
+def error_table(errors):
+    cols = [c for c in COLS if c != "original"]
+    out = ["### largest difference from the original\n",
+           "Absolute / relative to max(1, |original|); a row that fails its tolerance also shows the share of values beyond it.\n",
+           "| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols)]
+    for name, errs in errors:
+        cells = [f"{e['abs']:.2g} / {e['rel']:.2g}" + ("" if e["ok"] else f" † {e['over']:.3%}") for e in errs.values()]
+        cells = dict(zip(errs, cells))
+        out.append(f"| {name} | " + " | ".join(cells.get(c, "–") for c in cols) + " |")
     return "\n".join(out) + "\n"
 
 
@@ -351,7 +365,7 @@ def main():
     sh([FLEDGE, "shader", os.path.join(PORTS, "fullscreen.fdg"), "--target", "msl", "-o", os.path.join(TMP, "fullscreen.metal")])
     sh([SLANGC, os.path.join(PORTS, "fullscreen.slang"), "-target", "metal", "-line-directive-mode", "none", "-o",
         os.path.join(TMP, "fullscreen.slang.metal")])
-    gpu, comp, toks, nlines, notes = [], [], [], [], []
+    gpu, errors, comp, toks, nlines = [], [], [], [], []
     loads = []
     for s in SHADERS:
         if ONLY and s["name"] not in ONLY:
@@ -362,27 +376,31 @@ def main():
             if not GPU or (SIZES and label not in SIZES):
                 continue
             args = write_inputs(s, size)
-            times, ref = {}, None
+            times = {}
             loads.append(os.getloadavg()[0])
-            for col in ["original"] + [c for c in cols if c != "original"]:
-                best = None
-                for _ in range(1 if TEST else RUNS):
+            # round by round: every version once a round, each round starting at the next one and every other round
+            # backwards, so that no version always runs first or after the same neighbour
+            order, outs = ["original"] + [c for c in cols if c != "original"], {}
+            for r in range(1 if TEST else RUNS):
+                k = r % len(order)
+                now = order[k:] + order[:k]
+                for col in now[::-1] if r % 2 else now:
                     ms, files = run(s, col, msl, size, args, REPEAT)
-                    best = ms if best is None else min(best, ms)
-                out = files[s["out"]]
-                if col == "original":
-                    ref = os.path.join(TMP, "ref.out")
-                    shutil.copyfile(out, ref)
-                else:
-                    bad = compare(s, out, ref)
-                    if bad:
-                        if os.environ.get("KEEP"):
-                            shutil.copyfile(out, os.path.join(os.environ["KEEP"], f"{s['name']}.{col.replace(' ', '_')}.out"))
-                            shutil.copyfile(ref, os.path.join(os.environ["KEEP"], f"{s['name']}.ref.out"))
-                            print(f"{s['name']} {label}, {col}: {bad}", file=sys.stderr)
-                            continue
-                        sys.exit(f"{s['name']} {label}, {col}: the output differs from the original's: {bad}")
-                times[col] = best
+                    times[col] = min(ms, times.get(col, ms))
+                    if col not in outs:
+                        outs[col] = os.path.join(TMP, f"out.{len(outs)}")
+                        shutil.copyfile(files[s["out"]], outs[col])
+            ref, times, errs = outs["original"], {c: times[c] for c in order}, {}
+            for col in order[1:]:
+                e = errs[col] = compare(s, outs[col], ref)
+                if e["ok"]:
+                    continue
+                msg = f"{s['name']} {label}, {col}: {e['over']:.3%} of the values are beyond the tolerance (largest {e['abs']:.3g})"
+                # rounding just past the allowed share: the row is kept and the failure is shown in the tables
+                if TEST or not e["over"] <= 0.01:
+                    sys.exit(msg)
+                print(msg, file=sys.stderr)
+            errors.append((f"{s['name']} {label}", errs))
             gpu.append((f"{s['name']} {label}", times))
             print(f"{s['name']} {label}: " + ", ".join(f"{c} {t:.3f}" for c, t in times.items()), file=sys.stderr, flush=True)
             shutil.rmtree(os.path.join(TMP, "in"), ignore_errors=True)
@@ -408,13 +426,13 @@ def main():
     # rows of earlier calls (--only) are kept in results.json; the tables are in the order of SHADERS
     store = os.path.join(HERE, "results.json")
     old = json.load(open(store)) if os.path.exists(store) else {}
-    for key, rows in [("gpu", gpu), ("comp", comp), ("toks", toks), ("lines", nlines)]:
+    for key, rows in [("gpu", gpu), ("errors", errors), ("comp", comp), ("toks", toks), ("lines", nlines)]:
         d = dict(old.get(key, []))
-        if key == "gpu":
+        if key in ("gpu", "errors"):
             names = {n.rsplit(" ", 1)[0] for n, _ in rows}
             d = {k: v for k, v in d.items() if k.rsplit(" ", 1)[0] not in names}
         d.update(dict(rows))
-        order = [f"{x['name']} {label}" for x in SHADERS for label, _ in x["sizes"]] if key == "gpu" else [x["name"] for x in SHADERS]
+        order = [f"{x['name']} {label}" for x in SHADERS for label, _ in x["sizes"]] if key in ("gpu", "errors") else [x["name"] for x in SHADERS]
         old[key] = sorted(d.items(), key=lambda kv: order.index(kv[0]))
     old.setdefault("loads", [])
     old["loads"] = sorted(set(old["loads"] + [round(x) for x in loads]))
@@ -424,7 +442,8 @@ def main():
     cap = f"{machine()}, {time.strftime('%Y-%m-%d')}, {load}"
     src_cols = ["fledge", "original", "hlsl", "slang", "rust-gpu"]
     md = [f"Measured on {cap}; GPU time: best of {RUNS} runs of the median of {REPEAT} dispatches or draws; compile time: best of 10.\n"]
-    md.append(table("GPU time, ms", "real-shaders-gpu-time", " ms", old["gpu"], COLS, "{:.3g}", cap))
+    md.append(table("GPU time, ms", "real-shaders-gpu-time", " ms", old["gpu"], COLS, "{:.3g}", cap, old.get("errors", ())))
+    md.append(error_table(old.get("errors", ())))
     md.append(table("compile time, ms", "real-shaders-compile-time", " ms", old["comp"], COLS, "{:.1f}", cap))
     md.append(table("source, tokens (o200k_base)", "real-shaders-tokens", "", old["toks"], src_cols, "{:.0f}", cap))
     md.append(table("source, lines", "real-shaders-lines", "", old["lines"], src_cols, "{:.0f}", cap))

@@ -108,21 +108,20 @@ again. Tokens and lines are of the current sources.
 - GPU time: in most rows all versions tie, within 3% or within the noise between runs. Fledge gives Metal the
   code a person would write, and the originals reach Metal through SPIRV-Cross, which also writes plain MSL.
   The rows that differ:
-  - `easu` lost in the table below: 21% at 4K, 34% at 1080p. The cause was the emitter, not the port. Metal kept
-    `easu_filter` as four real calls, because Fledge emitted plain functions. SPIRV-Cross marks every function
-    `always_inline`. Fledge now does too: every port compiles to one inlined function, as each original does.
-    The table has not been measured again since this fix.
-  - `bloom_down` and `bloom_up` lost at 1080p and tied at 4K. `bloom_down` computed its 13 tap offsets from the
-    texture size on every pixel. Bevy uses constant texel offsets, which Fledge now has
-    (`sample(t, s, uv, ivec2(dx, dy))`), so the port now does the same work as the original. `bloom_up` is the
-    same code as the original, apart from sampling level 0 explicitly where the original lets the GPU pick
-    the level. These rows have not been measured again either.
+  - `easu` loses: it takes 15% longer than the original at 4K (0.727 against 0.632 ms, measured after the table below) and 36% longer at 1080p. The cause is
+    not known. Metal kept `easu_filter` as four real calls, so the emitter now inlines every helper, but the gap
+    stayed. The optimized LLVM IR of both versions has the same number of texture gathers, multiplies,
+    divisions and selects, and the SPIR-V route of the port is just as slow.
+  - `bloom_down` and `bloom_up` tie. Their 1080p passes take 0.08 to 0.18 ms and jump between two speeds from run
+    to run. `bloom_up` was 25% slower than the original in one run and 22% faster in the next, with the same
+    port. Five more runs of each in the same session gave 0.143 for both, and 0.077 for both in `bloom_down`. So the 🟢 and 🔴
+    in these rows are noise, not wins or losses. Letting the GPU pick the mip level, as the originals do, made no difference.
 - Slang and rust-gpu: Slang's own MSL is the fastest version of `easu`, 22% faster than the original at 4K and
-  37% faster than Fledge (before the inlining fix); it is 6% slower than the original in `gltf_pbr` at 4K.
+  37% faster than Fledge; it is 6% slower than the original in `gltf_pbr` at 4K.
   Through SPIR-V, Slang is close to the others. rust-gpu is 9% slower than the original in `ssao` at 4K (cause not
   checked), 4% in `gltf_pbr` and 20% in `easu`, and ties in most other 4K rows.
   Both compile far slower: slangc 120 to 200 ms, rust-gpu 0.5 to 0.6 s (cargo and rustc for one crate).
-- Compile time: `fledge shader` takes 13 to 23 ms, against 70 to 120 ms for glslang. The WGSL originals compile
+- Compile time: `fledge shader` takes 11 to 20 ms, against 73 to 87 ms for glslang on GLSL. The WGSL originals compile
   in about the same time as the Fledge ports, because naga parses WGSL about as fast as Fledge parses and
   checks its own source.
 - Source size: each Fledge port needs fewer tokens than its original, from 8% fewer (`nbody`) to 87% fewer
@@ -139,7 +138,7 @@ To port these shaders, the compiler gained: workgroup arrays (`@workgroup(n)`), 
 tests in `tests/shaders`. Three fixes in code generation:
 
 - MSL helper functions are `always_inline`, as SPIRV-Cross emits them. Before this, Metal kept a large helper
-  that is called several times (`easu_filter`) as real calls.
+  that is called several times (`easu_filter`) as real calls. It did not make `easu` measurably faster.
 
 - naga no longer adds a loop counter to every loop, a bounds check to every access, or zeroing of workgroup
   memory. For `nbody` this took the SPIR-V route from 7.3 ms to 5.1 ms.
