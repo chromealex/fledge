@@ -21,6 +21,8 @@ const RUNTIME_C: &str = include_str!("runtime.c");
 const RUNTIME_A: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfledgert.a"));
 /// the runtime unit of release builds, see TN_UNIT_RT in runtime.c
 const RUNTIME_O: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rt.o"));
+/// the same for programs on one thread (TN_ONE_THREAD, see one_thread)
+const RUNTIME_O1: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rt1.o"));
 
 macro_rules! runtime {
     ($($n:ident),* $(,)?) => {
@@ -957,6 +959,10 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     if native {
         flags.push("-march=native".into());
     }
+    let one = one_thread(p, &c.units, c.head, &std_c);
+    if one {
+        flags.push("-DTN_ONE_THREAD".into());
+    }
     if time {
         eprintln!("find compiler: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
     }
@@ -978,12 +984,12 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     let todo: Vec<usize> = (0..texts.len()).filter(|i| cache.is_none() || !touch(&objs[*i])).collect();
     // The runtime unit holds the state that all units share, and is the same for every program.
     let rt = match &cache {
-        Some(d) => d.join(format!("{:032x}.o", hash(&[RUNTIME_O]))),
+        Some(d) => d.join(format!("{:032x}.o", hash(&[if one { RUNTIME_O1 } else { RUNTIME_O }]))),
         None => dir.join("rt.o"),
     };
     if cache.is_none() || !touch(&rt) {
         let tmp = rt.with_extension(format!("{}.tmp", std::process::id()));
-        std::fs::write(&tmp, RUNTIME_O).and_then(|_| std::fs::rename(&tmp, &rt)).map_err(|e| e.to_string())?;
+        std::fs::write(&tmp, if one { RUNTIME_O1 } else { RUNTIME_O }).and_then(|_| std::fs::rename(&tmp, &rt)).map_err(|e| e.to_string())?;
     }
     // The start that the units share (the runtime) as a precompiled header of clang, kept in the cache: each
     // unit then reads only its own code. The header text stays next to it, unchanged, as clang wants.
@@ -1067,6 +1073,10 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     }
     libs.extend(fledge::STACK.iter().map(|a| a.to_string()));
     libs.extend(fledge::GC_SECTIONS.iter().map(|a| a.to_string()));
+    if dbg.is_none() && !cfg!(windows) {
+        // no names of local functions in the program (debug builds keep them)
+        libs.push("-Wl,-x".into());
+    }
     let o = std::process::Command::new(&cc).args(&objs).args(&libs).args(["-lm", "-pthread", "-o", out]).args(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?).output().map_err(|e| e.to_string())?;
     if !o.status.success() {
         return Err(format!("{} failed: {}", cc.display(), String::from_utf8_lossy(&o.stderr)));
@@ -1089,6 +1099,24 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
         prune(d);
     }
     Ok(())
+}
+
+/// Whether no code of the program can run on a second thread: no `spawn`, `parallel` or tasks, no loop or sort
+/// that the runtime may split over threads, no standard module that starts threads, no C files of its own and no
+/// C function that gets a Fledge function to call back. Such a program is built with TN_ONE_THREAD (runtime.c):
+/// plain static state instead of thread-local, which keeps a page of fixups out of the program on macOS.
+/// `units`: the C of the program; each that starts with the runtime (`head` bytes) is read after it.
+fn one_thread(p: &ast::Prog, units: &[String], head: usize, std_c: &str) -> bool {
+    const THREADS: &[&str] = &["tn_par(", "tn_sort(", "tn_sort_by(", "tn_sort_keys(", "tn_sorter_new(", "tn_conc(", "tn_thread(", "pthread_create", "CreateThread", "_beginthread", "thrd_create", "ma_device", "dispatch_"];
+    let rt = units.first().map_or("", |u| &u[..head.min(u.len())]);
+    !(!p.native.cfiles.is_empty()
+        || p.funcs.iter().any(|f| {
+            // a C function of the program's own that gets more than numbers, texts and pointers might be given a
+            // function to call back, perhaps from a thread of its own; those of standard modules are read above
+            f.ext.as_ref().is_some_and(|x| !(x.sym.starts_with("fdg_") && std_c.contains(&x.sym)))
+                && f.locals.iter().take(f.nparams).any(|t| matches!(t, ast::Ty::Fn(..) | ast::Ty::Arr(_) | ast::Ty::Map(..) | ast::Ty::Struct(_) | ast::Ty::Enum(..) | ast::Ty::Handle(..)))
+        })
+        || THREADS.iter().any(|m| std_c.contains(m) || units.iter().any(|u| u.strip_prefix(rt).unwrap_or(u).contains(m))))
 }
 
 /// `cc --version`, which takes a process (20 ms through Apple's /usr/bin shims). It is kept in the cache, under

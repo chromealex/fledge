@@ -145,6 +145,13 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 #define TN_INIT(...) = __VA_ARGS__
 #endif
 
+// TN_ONE_THREAD: a release build of a program that starts no threads and runs no parallel loops or sorts (see
+// one_thread in main.rs). Its per-thread state is plain static data then: no thread-local descriptors for the
+// loader to fix (16 KB less on macOS) and no lookups of thread-local variables. Parallel work stays on one thread.
+#ifdef TN_ONE_THREAD
+#define __thread
+#define _Thread_local
+#endif
 #define TN_LIKELY(x) __builtin_expect(!!(x), 1)
 #define TN_COLD __attribute__((noinline, cold))
 // Lengths have a type of their own, so that clang knows that storing an int in an array does not change them.
@@ -2198,6 +2205,9 @@ TN_VAR struct {
 } tn_pool TN_INIT({ .lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .ended = PTHREAD_COND_INITIALIZER });
 
 static int tn_threads(void) {
+#ifdef TN_ONE_THREAD
+    tn_pool.threads = tn_all_threads = 1;
+#endif
     if (!tn_pool.threads) {
         const char *e = getenv("FLEDGE_THREADS");
 #ifdef __linux__
@@ -3933,7 +3943,11 @@ static int tn_thread(void *(*f)(void *), void *arg) {
     pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&at, tn_stack_size());
     __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED);
+#ifdef TN_ONE_THREAD
+    int r = 1; (void)t; (void)f; (void)arg; // fails: one_thread in main.rs keeps programs with threads out
+#else
     int r = pthread_create(&t, &at, f, arg);
+#endif
     pthread_attr_destroy(&at);
     return r == 0;
 }
