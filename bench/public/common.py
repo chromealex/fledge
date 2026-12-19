@@ -110,17 +110,17 @@ LAUNCH_C = r"""
 #include <stdio.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
-#include <time.h>
+#include "clock.h"
 #include <unistd.h>
 int main(int argc, char **argv) {
     struct timespec a, b;
     struct rusage r;
     int status;
-    clock_gettime(CLOCK_MONOTONIC, &a);
+    clock_gettime(STEADY, &a);
     pid_t p = fork();
     if (p == 0) { execvp(argv[2], argv + 2); _exit(127); }
     wait4(p, &status, 0, &r);
-    clock_gettime(CLOCK_MONOTONIC, &b);
+    clock_gettime(STEADY, &b);
     FILE *f = fopen(argv[1], "w");
 #ifdef __APPLE__
     r.ru_maxrss /= 1024;
@@ -137,7 +137,7 @@ def timed(out, cmd, args, stdin):
     launch = os.path.join(out, "launch")
     if not os.path.exists(launch):
         open(launch + ".c", "w").write(LAUNCH_C)
-        subprocess.run(["cc", "-O2", launch + ".c", "-o", launch], check=True)
+        subprocess.run(["cc", "-O2", "-I", os.path.join(ROOT, "bench"), launch + ".c", "-o", launch], check=True)
     with open(stdin, "rb") if stdin else open(os.devnull, "rb") as f:
         with open(launch + ".stdout", "wb") as o:
             r = subprocess.run([launch, launch + ".out", *cmd, *[str(a) for a in args]], stdin=f,

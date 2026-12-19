@@ -24,15 +24,15 @@ open(LAUNCH + ".c", "w").write(r"""
 #include <stdio.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
-#include <time.h>
+#include "clock.h"
 #include <unistd.h>
 int main(int argc, char **argv) {
     struct timespec a, b; struct rusage r; int status;
-    clock_gettime(CLOCK_MONOTONIC, &a);
+    clock_gettime(STEADY, &a);
     pid_t p = fork();
     if (p == 0) { execv(argv[2], argv + 2); _exit(127); }
     wait4(p, &status, 0, &r);
-    clock_gettime(CLOCK_MONOTONIC, &b);
+    clock_gettime(STEADY, &b);
     FILE *f = fopen(argv[1], "w");
 #ifdef __APPLE__
     r.ru_maxrss /= 1024;
@@ -41,7 +41,7 @@ int main(int argc, char **argv) {
     fclose(f);
     return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
 }""")
-subprocess.run(["cc", "-O2", LAUNCH + ".c", "-o", LAUNCH], check=True)
+subprocess.run(["cc", "-O2", "-I", os.path.join(ROOT, "bench"), LAUNCH + ".c", "-o", LAUNCH], check=True)
 
 
 def sh(cmd, cwd=None):

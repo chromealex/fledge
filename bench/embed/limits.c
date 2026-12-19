@@ -4,12 +4,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
+#include "../clock.h"
 #include "fledge.h"
 
 static double now(void) {
     struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
+    clock_gettime(STEADY, &t);
     return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
 }
 
