@@ -41,7 +41,7 @@ On a shared machine put each group into the bench queue on its own: `job --bench
    | real-shaders | `bench/shaders/real/bench.py 3`, then `readme.py` (macOS) | best of 3 | bench/shaders/real/README.md, README.md |
    | embed | `bench/embed/run.py 5` | best of 5 | bench/embed/README.md |
    | jobs | `bench/jobs/bench.py 5 --min` | best of 5 | bench/jobs/README.md |
-   | values | `bench/points/bench.py`, `bench/ecs/bench.py`, `5 --min` | best of 5 | `tables/points.md`, `tables/ecs.md` |
+   | values | `bench/points/bench.py`, `bench/ecs/bench.py`, `5 --min` | best of 5 | bench/modules/README.md (points), `tables/ecs.md` |
    | interfaces | `bench/interfaces/run.py 5` | median of 5 | `tables/interfaces.md` |
    | scale | `bench/scale/run.py --fledge --others --runs 3` | best of 3 | `tables/scale.md`, for bench/scale/README.md |
    | untuned | `bench/untuned/bench.py GROUP 5 --min`, one group at a time (`untuned:json+csv`) | best of 5 | `tables/untuned-*.md`, for bench/untuned/README.md; sets of files that were not fetched are named there |
