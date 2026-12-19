@@ -190,11 +190,11 @@ CLBG_LANG = {"C": "gcc", "C++": "gpp", "Rust": "rust", "Go": "go", "Java": "java
              "Node.js": "node", "Bun": "node", "Python": "python3", "PHP": "php", "Lua": "lua"}
 # programs whose number of threads cannot be set from outside (they ask the OS for the cores): measured at 28 only
 # (each was read for how it picks its threads: Swift's Dispatch and cooperative pool, PHP's /proc/cpuinfo that
-# macOS lacks, GOMAXPROCS(4) or Pool(4) written in the program, a thread per tree depth, std::thread::hardware_concurrency, tokio_threadpool, or no threads at all)
+# macOS lacks, GOMAXPROCS(4) or Pool(4) written in the program, two threads per core, a .NET pool that grows, a thread per tree depth, std::thread::hardware_concurrency, tokio_threadpool, or no threads at all)
 FIXED = {(t, "swift") for t in CLBG} | {(t, "php") for t in CLBG} | {(t, "lua") for t in CLBG} | {
     ("mandelbrot", "go"), ("spectralnorm", "go"), ("fannkuchredux", "go"), ("mandelbrot", "gcc"), ("spectralnorm", "gpp"),
-    ("mandelbrot", "python3"), ("spectralnorm", "python3"), ("binarytrees", "gcc"), ("binarytrees", "gpp"), ("binarytrees", "node"), ("regexredux", "gpp"),
-    ("regexredux", "node"), ("knucleotide", "rust"), ("knucleotide", "python3"),
+    ("mandelbrot", "javavm"), ("mandelbrot", "csharpcore"), ("mandelbrot", "python3"), ("spectralnorm", "python3"), ("binarytrees", "gcc"), ("binarytrees", "gpp"), ("binarytrees", "node"), ("regexredux", "gpp"),
+    ("regexredux", "node"), ("regexredux", "javavm"), ("knucleotide", "rust"), ("knucleotide", "python3"),
     ("knucleotide", "node")}
 
 
@@ -250,7 +250,15 @@ def clbg_args(task, table):
     c = CLBG[task]
     n = c["full"] if table == "compiled" else c["small"]
     inp = c.get("input") if table == "compiled" else c.get("small_input")
-    stdin = clbg_module().input_file(inp) if inp else None
+    stdin = None
+    if inp:
+        m = clbg_module()
+        f = m.programs()["fasta"]["gcc"]
+        exe = os.path.join(m.OUT, f"fasta.gcc-{f['id']}")
+        if not os.path.exists(exe):  # the inputs are the output of the published C fasta program
+            for b in m.build("fasta", "gcc", f["id"], os.path.join(m.PROGS, "fasta", f["file"]), exe, f["make"]):
+                sh(b)
+        stdin = m.input_file(inp)
     return [str(n)], stdin
 
 

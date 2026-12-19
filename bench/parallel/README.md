@@ -76,6 +76,26 @@ and the best time is kept. Peak memory is the peak resident size of the started 
 fork worker processes, that is the parent only; the workers are similar in size). The load average before and
 after is written under each workload: other agents' jobs are held off during a run, but idle sessions remain.
 
+### How far the numbers can be compared
+
+- **1 thread means 1 thread.** Every column was run at `THREADS=1` and its processor time compared with the elapsed
+  time. Programs that used more are shown at 28 threads only and named under the workload: Swift's `ptree`, `psort`
+  and `utree` (its cooperative pool always has a thread per core) and several published Benchmarks Game programs that
+  set their own number (`GOMAXPROCS(4)`, `Pool(4)`, two threads per core) or have no threads. The last row therefore
+  says "the limit was 28", not "it used 28". Java runs at 1 thread with an empty common pool; with the default pool a
+  parallel stream uses two threads there.
+- **Sorting is not one algorithm.** `psort` uses what each library offers. Fledge's built-in `sort` is a radix sort for
+  numbers, which explains its lead; Rust, C++ and Java have parallel comparison sorts; C, Go, Kotlin, C#, Swift and Zig
+  have none, so a parallel merge sort is written by hand there.
+- **ptree measures memory as much as threads**: Fledge and Zig take nodes from regions, the JVM, Go and .NET from a
+  collected heap, C, C++, Rust and Swift one by one. Scripting workers cannot share objects, so they only pass counts back.
+- **pipe** does little work per message, so it measures the channel. More workers make most versions slower.
+- **The Benchmarks Game programs differ in algorithm and tuning**: several published ones use vector instructions by
+  hand, the Fledge ports do not.
+- **Scripting sizes are small** (the slowest interpreter sets them), so starting workers is a large part of the time at
+  28 threads. `Fledge run` includes compiling.
+- Cores 21 to 28 are efficiency cores, so no curve can reach 28x.
+
 <!-- results -->
 
 ## Compiled languages
