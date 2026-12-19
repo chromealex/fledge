@@ -63,6 +63,7 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("process", "cd", READ),
     ("sqlite", "open", READ | WRITE),
     ("url", "*", 0),
+    ("vector", "*", 0),
     ("vk", "*", FFI),
     ("webgl", "*", FFI),
     ("webgpu", "*", FFI),
@@ -630,18 +631,21 @@ mod tests {
         let p = files.front().unwrap_or_else(|e| panic!("{e:?}"));
         std::fs::remove_dir_all(&dir).unwrap();
         let calls = std_needs(&files, &p, false);
-        let mut seen = 0;
+        let (mut seen, mut wrong) = (0, vec![]);
         for (f, bits) in p.funcs.iter().zip(calls) {
             let m = files.all[files.at(f.sp.s)].path.as_str();
             let Some(says) = listed(m, plain(&f.name), false) else { continue };
             seen += 1;
             // `llm` covers all that the module does; only a window on the screen needs a device
-            // `fs.remove` of a folder lists it: the runtime checks that the program may read it
-            let bits = if (m, f.name.as_str()) == ("fs", "remove") { bits & !READ } else { bits };
+            // `fs.remove` of a folder lists it, where the runtime checks `read`; `zip.write` opens its file to write
+            let bits = if matches!((m, f.name.as_str()), ("fs", "remove") | ("zip", "write")) { bits & !READ } else { bits };
             if says & LLM == 0 && (m, f.name.as_str()) != ("window", "offscreen") {
-                assert!(bits & !says == 0, "{m}.{} calls what needs `{}`", f.name, name_of(bits & !says));
+                if bits & !says != 0 {
+                    wrong.push(format!("{m}.{} calls what needs `{}`", f.name, name_of(bits & !says)));
+                }
             }
         }
+        assert!(wrong.is_empty(), "{wrong:?}");
         assert!(seen > 50);
     }
 }

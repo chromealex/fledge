@@ -1545,8 +1545,9 @@ TN tn_arr *tn_arr_new(int64_t n, int64_t size, int64_t line) {
     tn_arr *a = tn_alloc((int64_t)sizeof(tn_arr) + in);
     a->len = a->cap = (int32_t)n;
     a->p = in ? a + 1 : 0;
-    if (b > TN_SMALL) tn_own_big(a, size);
-    if (!in && n) a->p = tn_data((size_t)b, line);
+    if (b <= TN_SMALL) return a;
+    tn_own_big(a, size); // first: when there is no memory for the items, nothing is lost
+    a->p = tn_data((size_t)b, line);
     return a;
 }
 TN tn_arr *tn_arr_new_in(tn_side *s, int64_t n, int64_t size, int64_t line) {
