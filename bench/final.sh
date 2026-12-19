@@ -13,6 +13,8 @@
 # Environment: JOB, what runs one step alone on the machine ("…/job --bench"), and SLOT for builds ("…/job"); empty: directly.
 #   BUILDS (4): how many harnesses build at the same time.
 #   QUIET_CORES (4), QUIET_LOAD (16): more than this from other programs and the run waits up to 10 minutes, then stops.
+#   PUBLIC_UPSTREAM: a bench/public folder whose suites have their upstream/ (not in git; bench/public/*/README.md has the
+#   addresses); the few files that the runs need are copied from it when they are missing here.
 #   UNTUNED_DATA, UNTUNED_CORPORA: see bench/untuned/bench.py.
 #
 # Exit code 0: all steps done, bench/final.json written and the files ready to commit; 1: some steps failed, the others
@@ -124,6 +126,14 @@ echo "final: $out (to go on after an interruption: --out $out)"
 "$py" bench/reproduce.py machine > "$out/machine.md"
 done_() { awk -F'\t' -v s="$1" '$1 == s { r = $2 } END { exit r != "ok" }' "$out/steps.tsv" 2>/dev/null; }
 want() { [ -z "$only" ] || [[ $only == *,$1,* ]]; }
+# files of the public suites that are not in git
+for f in clbg/upstream/include techempower/upstream/repo/toolset; do
+    want_public=; for s in $steps; do [[ $s == public:${f%%/*}* ]] && want "$s" && want_public=1; done
+    [ -z "$want_public" ] || [ -e "bench/public/$f" ] && continue
+    [ -e "${PUBLIC_UPSTREAM:-/nonexistent}/$f" ] || { echo "final: bench/public/$f is missing: see bench/public/${f%%/*}/README.md, or set PUBLIC_UPSTREAM" >&2; exit 2; }
+    mkdir -p "$(dirname "bench/public/$f")" && cp -R "$PUBLIC_UPSTREAM/$f" "bench/public/$f"
+done
+
 # 1. build
 mkdir -p "$out/built" "$out/builds"
 for s in $steps; do
