@@ -1,5 +1,12 @@
 use std::fmt::Write;
 
+/// AVX code of gcc on Win64: see UNALIGNED in src/lib.rs.
+fn unaligned(b: &mut cc::Build) {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        b.flag("-Wa,-muse-unaligned-vector-move");
+    }
+}
+
 fn main() {
     commit();
     println!("cargo:rerun-if-changed=src/runtime.c");
@@ -19,6 +26,7 @@ fn main() {
     let mut cs: Vec<_> = std::fs::read_dir(&dir).into_iter().flatten().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "c")).collect();
     cs.sort();
     let mut b = cc::Build::new();
+    unaligned(&mut b);
     b.file("src/runtime.c").opt_level(2).pic(true);
     // std/lib/*.c: C code that includes vendored libraries (vendor/). It is only part of the runtime library,
     // which every build links; it is not pasted into release builds, so it may be large.
@@ -46,6 +54,7 @@ fn main() {
     // rt1.o: the same for programs on one thread (TN_ONE_THREAD, see one_thread in main.rs)
     for (one, name) in [(false, "rt.o"), (true, "rt1.o")] {
         let mut b = cc::Build::new();
+        unaligned(&mut b);
         b.file("src/runtime.c").define("TN_UNIT_RT", None).opt_level(3).pic(true).warnings(false);
         if one {
             b.define("TN_ONE_THREAD", None);
