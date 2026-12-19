@@ -94,3 +94,37 @@ test "a struct made by a call that frees its memory is kept by the interpreters"
 
 fn main() {
 }
+
+fn half_zero(x: f64) -> f64 {
+	return x*0.5
+}
+
+test "min and max with a constant zero keep the sign of the zero they give" {
+	let p = half_zero(0.0)
+	let m = half_zero(-0.0)
+	assert str(min(0.0, m))=="0.0"&&str(max(-0.0, p))=="-0.0"
+	assert str(min(m, 0.0))=="-0.0"&&str(max(p, -0.0))=="0.0"
+	assert str(max(-0.0, sqrt(p)))=="-0.0"
+	let a = f32(p)
+	let b = f32(m)
+	assert str(min(f32(0.0), b))=="0.0"&&str(max(f32(-0.0), a))=="-0.0"
+	assert min(0.0, half_zero(-4.0))==-2.0&&max(-0.0, half_zero(4.0))==2.0
+	// the first one unless the second is really smaller or larger, so a NaN that comes second does not count
+	assert min(0.0, sqrt(half_zero(-2.0)))==0.0&&max(-0.0, sqrt(half_zero(-2.0)))==0.0
+}
+
+struct Packed {
+	n: u32
+}
+
+// a program with vector types gave a u32 item changed by `+=` the value wrapped at 32 bits
+test "u32 items and fields that change must fit next to vectors" {
+	let v = vec2(1.0)
+	let b: [u32] = [5, 4000000000]
+	b[0] += 3
+	b[1] = b[1]/2+b[0]
+	assert b[0]==8&&b[1]==2000000008&&v.x==1.0
+	let s = Packed { n: 7 }
+	s.n *= 100
+	assert s.n==700
+}

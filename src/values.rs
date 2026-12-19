@@ -21,7 +21,7 @@ pub const MAX: i64 = 64;
 
 /// The vectors and matrices of the shader prelude (spec/shaders.md).
 pub fn is_vector(name: &str) -> bool {
-    let n = name.trim_start_matches(|c: char| c.is_ascii_digit()).trim_start_matches('_');
+    let n = own_name(name);
     crate::shader::VEC_NAMES[..15].contains(&n) || matches!(n, "half2" | "half3" | "half4")
 }
 

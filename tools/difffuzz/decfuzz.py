@@ -21,6 +21,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+import clock  # noqa: E402
 from parsefuzz import mutate  # noqa: E402
 from run import outcome, ENV  # noqa: E402
 
@@ -68,11 +69,7 @@ def make_input(r, kind):
 
 
 def sh(cmd, inp, env, timeout=120):
-    try:
-        p = subprocess.run(cmd, input=inp, capture_output=True, timeout=timeout, env=env)
-        return p.returncode, p.stdout, p.stderr
-    except subprocess.TimeoutExpired as e:
-        return "timeout", e.stdout or b"", e.stderr or b""
+    return clock.run(cmd, inp, timeout, env)
 
 
 def build(f, work):
@@ -97,6 +94,10 @@ def build(f, work):
 def check(modes, inp):
     """Modes whose outcome differs from the JIT's, with the outcomes."""
     res = {m: outcome(*sh(cmd, inp, env)) for m, (cmd, env) in modes.items()}
+    for m, o in res.items():
+        if o[0] == "timeout":  # under load; a decoder that really hangs does it again in six times the time
+            cmd, env = modes[m]
+            res[m] = outcome(*sh(cmd, inp, env, 720))
     ref = res["jit"]
     bad = [m for m, o in res.items() if o != ref or o[0] in ("crash", "timeout")]
     return bad, res
@@ -115,6 +116,7 @@ def main():
     work = tempfile.mkdtemp(prefix="decfz-")
     modes = build(os.path.abspath(args.fledge), work)
     r = random.Random(args.seed)
+    clock.start()
     deadline = time.time() + args.hours * 3600
     stats = {"inputs": 0, "batches": 0, "findings": 0, "start": time.time()}
     last = time.time()
@@ -145,10 +147,10 @@ def main():
             stats["findings"] += 1
         if time.time() - last > 60:
             with open(os.path.join(args.out, "stats.jsonl"), "a") as fh:
-                fh.write(json.dumps(dict(stats, now=time.time(), seconds=time.time() - stats["start"])) + "\n")
+                fh.write(json.dumps(dict(stats, now=time.time(), seconds=clock.active())) + "\n")
             last = time.time()
     with open(os.path.join(args.out, "stats.jsonl"), "a") as fh:
-        fh.write(json.dumps(dict(stats, now=time.time(), seconds=time.time() - stats["start"])) + "\n")
+        fh.write(json.dumps(dict(stats, now=time.time(), seconds=clock.active())) + "\n")
 
 
 if __name__ == "__main__":

@@ -14,8 +14,9 @@ spec/concurrency.md.
 
 - `seconds` is an f64: `jobs.every(0.5, tick)`. An `every` job keeps its times: a run that was missed because
   another task took long is skipped, not made up.
-- A task takes nothing and returns nothing. What it needs and what it finds goes to files or a database:
-  Fledge has no global variables, so tasks share nothing with the rest of the program.
+- A task takes nothing and returns nothing. It runs with a copy of what it captured, made when the job is added. What
+  it finds goes into an `atomic` or a `mutex`, to files or a database; a task that changes captured arrays, maps or
+  structs, or a global variable, is FDG0012.
 - A runtime error in a task is written to stderr as JSON with `"job"`; an `every` job runs again next time.
 - The program ends when `main` returns, also with jobs waiting. End `main` with `jobs.wait()` or `http.serve`.
 
