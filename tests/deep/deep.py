@@ -1,5 +1,5 @@
 """For tests/deep.sh: code and JSON that go very deep, as a program may write them. Long chains work in every mode;
-what is too deep is FDG0002, and no command ends by a signal. Usage: deep.py FLEDGE DIR"""
+what is too deep is FDG0002, with the same limit on every system, and no command ends by a signal. Usage: deep.py FLEDGE DIR"""
 import json, os, subprocess, sys
 
 fledge, tmp = sys.argv[1:3]
@@ -91,6 +91,67 @@ for name, make in deep.items():
         code, out, err = run(["fmt", "d.fdg"])
         if code not in (0, 1, 2):
             fail(name, "fmt:", code, err[:300])
+
+# ---- the limits, from both sides: the same numbers on every system ----
+CHAIN, NEST = 10_000, 200
+links = {"fields": (deep["fields"], CHAIN), "sum": (deep["sum"], CHAIN), "else if": (deep["else if"], CHAIN)}
+for name, (make, most) in links.items():
+    for n, good in ((most, True), (most + 1, False)):
+        put("e.fdg", make(n))
+        for cmd in (["check"], ["run"], ["run", "--interpret"], ["build", "-o", "out"], ["lint"]):
+            code, out, err = run([*cmd, "e.fdg"])
+            told = "too long; split it" in out or "too many `else if`" in out
+            if code not in (0, 1) or told == good or not good and "FDG0002" not in out:
+                fail(name, "of", n, " ".join(cmd) + ":", code, out[:200], err[:200])
+for name, make in chains.items():
+    if name == "fields":
+        continue  # two links each
+    text, want = make(CHAIN)
+    put("e.fdg", text)
+    for cmd in (["run"], ["run", "--interpret"], ["build", "-o", "out"], ["build", "--release", "-o", "out"]):
+        code, out, err = run([*cmd, "e.fdg"])
+        if cmd[0] == "build" and code == 0:
+            p = subprocess.run([os.path.join(tmp, "out")], capture_output=True, text=True)
+            code, out, err = p.returncode, p.stdout, p.stderr
+        if code != 0 or out.strip() != want:
+            fail(name, "of", CHAIN, " ".join(cmd) + ":", code, out[:200], err[:300])
+# how many fit beside the brackets and blocks that are around them in these programs
+nested = {"brackets": 197, "minus": 197, "not": 197, "calls": 197, "arrays": 198, "index": 197, "lambdas": 197, "blocks": 197, "matches": 98,
+    "array type": 199, "map type": 199, "function type": 199, "result type": 199, "generic type": 99}
+for name, most in nested.items():
+    for n, good in ((most, True), (most + 1, False)):
+        put("e.fdg", deep[name](n))
+        for cmd in (["check"], ["run", "--interpret"], ["lint"]):
+            code, out, err = run([*cmd, "e.fdg"])
+            told = f"nested too deeply (more than {NEST} levels); move the inner part" in out
+            if code not in (0, 1) or told == good:
+                fail(name, "of", n, " ".join(cmd) + ":", code, out[:200], err[:200])
+
+# ---- four times the links take about four times the processor time, not sixteen times ----
+if os.name != "nt":
+    import resource
+
+    def seconds(cmd, text):
+        put("t.fdg", text)
+        best = 1e9
+        for _ in range(3):
+            a = resource.getrusage(resource.RUSAGE_CHILDREN)
+            code, out, err = run([*cmd, "t.fdg"])
+            b = resource.getrusage(resource.RUSAGE_CHILDREN)
+            if code != 0 and cmd != ["lint"]:
+                fail("time of", " ".join(cmd) + ":", code, out[:200], err[:200])
+            best = min(best, b.ru_utime + b.ru_stime - a.ru_utime - a.ru_stime)
+        return best
+
+    for name, make in chains.items():
+        def many(n):  # ten of them, so that the start of the program does not count
+            text = make(n)[0]
+            return "".join(text[text.index("fn main()"):].replace("main()", f"f{i}()") for i in range(10)) + text[:text.index("fn main()")] + "fn main() {\n" + "".join(f"\tf{i}()\n" for i in range(10)) + "}\n"
+
+        for cmd in (["check"], ["lint"], ["run", "--interpret"], ["run"]):
+            small, large = (seconds(cmd, many(n if name != "fields" else n // 2)) for n in (2400, 9600))
+            if large > 8 * small:
+                fail(name, "with", " ".join(cmd) + f": {small:.2f} s for 2400 links, {large:.2f} s for 9600")
 
 # ---- what is allowed needs no large stack of the caller ----
 if os.name != "nt":

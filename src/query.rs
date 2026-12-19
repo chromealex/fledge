@@ -864,6 +864,7 @@ fn collect(list: &mut Vec<J>, j: &J, main: &str) {
 }
 pub fn verify(o: &Verify) -> R {
     let (mut errs, mut warns, mut unformatted, mut broken) = (vec![], vec![], BTreeSet::new(), HashSet::new());
+    let mut left_out = [0, 0]; // errors and warnings that the text of a program only counts
     let mut g = Graph::default();
     for files in &mut programs(o.path)? {
         let main = norm(&files.all[0].shown);
@@ -881,6 +882,9 @@ pub fn verify(o: &Verify) -> R {
         let j = parse(&text).map_err(|e| err("FDG0000", e))?;
         collect(&mut errs, j.get("errors"), &main);
         collect(&mut warns, j.get("warnings"), &main);
+        for (n, what) in left_out.iter_mut().zip(["errors", "warnings"]) {
+            *n += j.get(&format!("{what}_total")).num().map_or(0, |all| all as usize - j.get(what).arr().len());
+        }
         for (k, f) in files.all.iter().enumerate() {
             if !f.std && Some(k) != files.derived && !f.path.starts_with('@') && std::fs::read_to_string(&f.shown).is_ok_and(|t| crate::fmt::format(&t) != t) {
                 unformatted.insert(norm(&f.shown));
@@ -927,8 +931,16 @@ pub fn verify(o: &Verify) -> R {
         tests.push(("not_run", J::Arr(chosen.iter().map(|d| g.entry(*d, usize::MAX, false)).collect())));
     }
     let mut v = vec![("ok", J::Bool(good)), ("programs", num(g.programs.len())), ("errors", J::Arr(errs))];
+    if left_out[0] > 0 {
+        let n = v[2].1.arr().len() + left_out[0];
+        v.push(("errors_total", num(n)));
+    }
+    let n = warns.len() + left_out[1];
     if !warns.is_empty() {
         v.push(("warnings", J::Arr(warns)));
+    }
+    if left_out[1] > 0 {
+        v.push(("warnings_total", num(n)));
     }
     v.push(("unformatted", J::Arr(unformatted.into_iter().map(J::Str).collect())));
     v.push(("tests", obj(tests)));
@@ -1114,10 +1126,13 @@ pub fn fix(path: &str, write: bool, format: bool, set: &dyn Fn(&mut Files)) -> R
         Ok(prog) => Some(files.certain(&prog)).filter(|e| !e.is_empty()),
         Err(e) => Some(e),
     };
-    let left = left.map(|e| parse(&crate::diag::report(&files, &e)).unwrap_or(J::Null).get("errors").clone());
+    let left = left.map(|e| parse(&crate::diag::report(&files, &e)).unwrap_or(J::Null));
     let mut v = vec![("ok", J::Bool(left.is_none())), ("fixed", num(n)), ("written", J::Bool(write)), ("edits", J::Arr(edits))];
     if let Some(e) = left {
-        v.push(("errors", e));
+        v.push(("errors", e.get("errors").clone()));
+        if let Some(n) = e.get("errors_total").num() {
+            v.push(("errors_total", num(n as usize)));
+        }
     }
     Ok(obj(v))
 }

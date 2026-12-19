@@ -14,6 +14,11 @@ a `fix` with its own `at` and `replace_with`. `at` is the place: `"240:8-30"` is
 where a fix inserts text. Lines and columns count from 1, a tab is one column. Runtime errors (of `run`, `build`
 and `test`) know only the line: `"at":"240"`. `file` is there only when it is not the main file.
 An error without a fix that repeats one before it is not shown again; its line goes into `more_lines` of the first.
+Errors come in the order of the file. At most 50 are shown, and at most 50 warnings, counted on their own (the
+same for `more_lines`); then `errors_total` or `warnings_total` says how many there are in all. Of a line longer than
+160 characters `source` has only the part around the place, with `…` where it is cut, and `source_from` is the column
+of the first character shown. A fix of more than 2,000 characters is left out. `fledge fix` and the language server
+work with all errors and whole fixes.
 `fledge test` lists only the failing tests; `fledge test --all` lists the passing ones too.
 Rust code reads `at` with `fledge::diag::parse_at`.
 A test that draws values with `prop` (EXPERIMENTAL, `fledge spec prop`) runs 100 times; when it fails, its entry

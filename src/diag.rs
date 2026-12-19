@@ -1,5 +1,6 @@
 //! Errors, their automatic fixes, and JSON output.
 use crate::modules::Files;
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Span {
@@ -118,56 +119,92 @@ pub fn report(files: &Files, ds: &[Diag]) -> String {
 }
 /// The same, with `map` applied to the lines of the main file: for a program that `fledge eval` made.
 pub fn report_lines(files: &Files, ds: &[Diag], map: &dyn Fn(usize) -> usize) -> String {
-    format!("{{\"ok\":false,\"file\":{},\"errors\":[{}]{}}}", esc(&files.all[0].shown), items(files, ds, map).join(","), warnings(files))
+    format!("{{\"ok\":false,\"file\":{}{}{}}}", esc(&files.all[0].shown), list(files, ds, map, "errors"), warnings(files))
 }
 /// `,"warnings":[...]` for the FDG2xxx of the program, or nothing.
 pub fn warnings(files: &Files) -> String {
-    if files.warns.is_empty() {
-        return String::new();
-    }
-    format!(",\"warnings\":[{}]", items(files, &files.warns, &|l| l).join(","))
+    if files.warns.is_empty() { String::new() } else { list(files, &files.warns, &|l| l, "warnings") }
 }
-fn items(files: &Files, ds: &[Diag], map: &dyn Fn(usize) -> usize) -> Vec<String> {
+
+/// So many errors are shown, and so many warnings. What reads the output, mostly an agent, has limited room, and the
+/// first ones matter most. `fledge fix` and the language server do not use this text; they work with all of them.
+pub const SHOWN: usize = 50;
+/// Characters of a line that are shown.
+const WIDE: usize = 160;
+/// A longer fix is not shown (`fledge fix` applies it), a longer message is cut.
+const LONG: usize = 2000;
+
+/// `,"errors":[...]` in the order of the files, and `,"errors_total":N` when some are left out.
+fn list(files: &Files, ds: &[Diag], map: &dyn Fn(usize) -> usize, what: &str) -> String {
+    let mut ds: Vec<&Diag> = ds.iter().collect();
+    ds.sort_by_key(|d| d.span.s);
     // an error without a fix that repeats an earlier one (same code, message and file) is not shown again:
     // its line goes into "more_lines" of the first one
-    let same = |a: &Diag, b: &Diag| a.code == b.code && a.msg == b.msg && a.fix.is_none() && b.fix.is_none() && files.at(a.span.s) == files.at(b.span.s);
-    let mut more: Vec<Vec<usize>> = vec![vec![]; ds.len()];
-    let mut shown = vec![true; ds.len()];
-    for (i, d) in ds.iter().enumerate() {
-        if let Some(j) = (0..i).find(|&j| shown[j] && same(&ds[j], d)) {
-            shown[i] = false;
-            let f = &files.all[files.at(d.span.s)];
-            let l = pos(&files.src[f.base..f.end], d.span.s - f.base).0;
-            more[j].push(if files.at(d.span.s) == 0 { map(l) } else { l });
+    let mut first: HashMap<(&str, &str, usize), usize> = HashMap::new();
+    let mut shown: Vec<(&Diag, Vec<usize>)> = vec![];
+    let mut starts: HashMap<usize, Vec<usize>> = HashMap::new(); // of the lines of a file
+    let mut cut = false;
+    for d in &ds {
+        let k = files.at(d.span.s);
+        let known = if d.fix.is_none() { first.get(&(d.code, d.msg.as_str(), k)).copied() } else { None };
+        if let Some(j) = known {
+            let more = &mut shown[j].1;
+            if more.len() < SHOWN {
+                let f = &files.all[k];
+                let starts = starts.entry(k).or_insert_with(|| files.src[f.base..f.end].match_indices('\n').map(|(i, _)| i + 1).collect());
+                let l = starts.partition_point(|&i| i <= d.span.s - f.base) + 1;
+                more.push(if k == 0 { map(l) } else { l });
+            } else {
+                cut = true;
+            }
+        } else if shown.len() < SHOWN {
+            if d.fix.is_none() {
+                first.insert((d.code, &d.msg, k), shown.len());
+            }
+            shown.push((d, vec![]));
+        } else {
+            cut = true;
         }
     }
-    ds
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| shown[*i])
-        .map(|(i, d)| (d, &more[i]))
-        .map(|(d, more)| {
-            let k = files.at(d.span.s);
-            let f = &files.all[k];
-            let (src, file) = (&files.src[f.base..f.end], if k > 0 { format!(",\"file\":{}", esc(&f.shown)) } else { String::new() });
-            let map = |l: usize| if k == 0 { map(l) } else { l };
-            let range = |src: &str, s: usize, e: usize| range(src, s - f.base, e - f.base, &map);
-            let pos = |src: &str, off: usize| pos(src, off - f.base);
-            let text = src.lines().nth(pos(src, d.span.s).0 - 1).unwrap_or("").trim();
-            let fix = d.fix.as_ref().map_or(String::new(), |f| {
-                format!(",\"fix\":{{{},\"replace_with\":{}}}", range(src, f.s, f.e), esc(&f.text))
-            });
-            let more = if more.is_empty() { String::new() } else { format!(",\"more_lines\":{:?}", more) };
-            format!(
-                "{{\"code\":\"{}\",\"message\":{}{file},{},\"source\":{}{}{more}}}",
-                d.code,
-                esc(&d.msg),
-                range(src, d.span.s, d.span.e),
-                esc(text),
-                fix
-            )
-        })
-        .collect()
+    let one = |(d, more): &(&Diag, Vec<usize>)| {
+        let k = files.at(d.span.s);
+        let f = &files.all[k];
+        let (src, file) = (&files.src[f.base..f.end], if k > 0 { format!(",\"file\":{}", esc(&f.shown)) } else { String::new() });
+        let map = |l: usize| if k == 0 { map(l) } else { l };
+        let range = |s: usize, e: usize| range(src, s - f.base, e - f.base, &map);
+        let fix = d.fix.as_ref().filter(|f| f.text.len() <= LONG).map_or(String::new(), |f| {
+            format!(",\"fix\":{{{},\"replace_with\":{}}}", range(f.s, f.e), esc(&f.text))
+        });
+        let more = if more.is_empty() { String::new() } else { format!(",\"more_lines\":{more:?}") };
+        let (text, from) = quote(src, d.span.s - f.base, d.span.e.max(d.span.s) - f.base);
+        let from = if from > 0 { format!(",\"source_from\":{from}") } else { String::new() };
+        let msg = if d.msg.len() > LONG { esc(&(d.msg.chars().take(LONG).collect::<String>() + "…")) } else { esc(&d.msg) };
+        format!("{{\"code\":\"{}\",\"message\":{msg}{file},{},\"source\":{}{from}{fix}{more}}}", d.code, range(d.span.s, d.span.e), esc(&text))
+    };
+    let total = if cut { format!(",\"{what}_total\":{}", ds.len()) } else { String::new() };
+    format!(",\"{what}\":[{}]{total}", shown.iter().map(one).collect::<Vec<_>>().join(","))
+}
+
+/// The line of the place `s..e` without the space around it. Of a long line only the part around the place, with … where
+/// it is cut; then also the column of the first character shown, so that "at" can be found in it (0: not cut in front).
+fn quote(src: &str, s: usize, e: usize) -> (String, usize) {
+    let (line, col) = pos(src, s);
+    let full = src.lines().nth(line - 1).unwrap_or("");
+    let text = full.trim();
+    let len = text.chars().count();
+    if len <= WIDE {
+        return (text.to_string(), 0);
+    }
+    let indent = full.chars().take_while(|c| c.is_whitespace()).count();
+    let at = (col - 1).saturating_sub(indent).min(len);
+    let (to, end) = pos(src, e);
+    let wide = if to == line { end.saturating_sub(col) } else { len - at };
+    // the place in the middle; one that does not fit shows its start, and a little of what is before it
+    let before = if wide < WIDE { (WIDE - wide) / 2 } else { WIDE / 4 };
+    let from = at.saturating_sub(before).min(len - WIDE);
+    let part: String = text.chars().skip(from).take(WIDE).collect();
+    let (a, b) = (if from > 0 { "…" } else { "" }, if from + WIDE < len { "…" } else { "" });
+    (format!("{a}{part}{b}"), if from > 0 { indent + from + 1 } else { 0 })
 }
 
 #[cfg(test)]

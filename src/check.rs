@@ -1821,6 +1821,15 @@ impl<'a> Checker<'a> {
         self.scopes.pop();
     }
 
+    /// The branch after `else`. `else if` needs no scope of its own: a name is looked for in each scope around it.
+    fn other(&mut self, b: &mut [Stmt]) {
+        let [s @ Stmt { k: SK::If(..), .. }] = b else { return self.block(b) };
+        self.narrowed.push(vec![]);
+        self.stmt(s);
+        let old = self.narrowed.pop().unwrap();
+        self.restore(old);
+    }
+
     /// What `c` being `truth` says about the values of locals that never change.
     fn facts(&self, c: &Expr, truth: bool, out: &mut Vec<(usize, Rg)>) {
         match &c.k {
@@ -2185,7 +2194,7 @@ impl<'a> Checker<'a> {
                 self.block(a);
                 self.restore(old);
                 let old = self.narrow(&no);
-                self.block(b);
+                self.other(b);
                 self.restore(old);
                 let after = if stops(a, true) { no } else if stops(b, true) { yes } else { vec![] };
                 let old = self.narrow(&after);
@@ -4279,15 +4288,26 @@ impl<'a> Checker<'a> {
         // a number takes the type of the other side
         let rest = hint.filter(|t| matches!(t, Ty::Long | Ty::I128)); // an int beside it can become a long, but not a u64
         let up = |t: &Ty| hint.filter(|h| t.widens(h) && wide(h)).cloned().unwrap_or(t.clone());
-        if !shift && is_literal(l) && !is_literal(r) {
+        let number = match self.number.take() {
+            Some((at, yes)) if at == l as *const Expr as usize => yes,
+            _ => is_literal(l),
+        };
+        // what this says about the left side of `l`, for the next level: a chain is walked once, not at each of its levels
+        let below = match &l.k {
+            EK::Bin(op, x, y) if !op.is_cmp() && (number || is_literal(y)) => Some((&**x as *const Expr as usize, number)),
+            _ => None,
+        };
+        if !shift && number && !is_literal(r) {
             self.expr(r, hint);
             let of = up(&r.ty);
+            self.number = below;
             self.expr(l, Some(&of).filter(|t| wide(t) || **t == Ty::F32).or(rest));
         } else {
+            self.number = below;
             self.expr(l, hint);
             let of = up(&l.ty);
             let of = Some(&of).filter(|t| wide(t) || matches!(t, Ty::Enum(..) | Ty::F32));
-            self.expr(r, if shift { None } else { of.or(if is_literal(l) { hint } else { rest }) });
+            self.expr(r, if shift { None } else { of.or_else(|| if hint != rest && is_literal(l) { hint } else { rest }) });
         }
         if shift && wide(&&l.ty) && matches!(r.ty, Ty::Int | Ty::Long) {
             return l.ty.clone();

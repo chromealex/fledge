@@ -1190,7 +1190,7 @@ impl Parser {
     fn deeper(&mut self) -> R<()> {
         self.nest += 1;
         if self.nest > 200 {
-            return Err(Diag::new("FDG0002", self.cur().sp, "code is nested too deeply"));
+            return Err(Diag::new("FDG0002", self.cur().sp, "code is nested too deeply (more than 200 levels); move the inner part into a variable or a function of its own"));
         }
         Ok(())
     }

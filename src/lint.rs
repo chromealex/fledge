@@ -258,6 +258,7 @@ fn whole_line(src: &str, sp: Span) -> (usize, usize) {
 
 fn checked(files: &Files, p: &Prog, out: &mut Vec<Diag>) {
     let leaves = leaves(p);
+    let mut done = HashSet::new();
     for f in p.funcs.iter().filter(|f| !f.name.contains('[') && own(files, files.at(f.sp.s))) {
         walk(&f.body, &mut |x| {
             let Node::Stmt(s) = x else { return };
@@ -271,7 +272,7 @@ fn checked(files: &Files, p: &Prog, out: &mut Vec<Diag>) {
                 }
                 SK::If(c, _, other) => {
                     condition(files, c, out);
-                    repeated(files, c, other, out);
+                    repeated(files, c, other, &mut done, out);
                 }
                 SK::While(c, body) => {
                     condition(files, c, out);
@@ -285,8 +286,11 @@ fn checked(files: &Files, p: &Prog, out: &mut Vec<Diag>) {
 
 /// The same text, at two places.
 fn same(files: &Files, a: &Expr, b: &Expr) -> bool {
-    let text = |e: &Expr| files.src[e.sp.s..e.sp.e].split_whitespace().collect::<String>();
-    a.sp.s != b.sp.s && a.sp.e > a.sp.s && text(a) == text(b)
+    a.sp.s != b.sp.s && a.sp.e > a.sp.s && plain(files, a).eq(plain(files, b))
+}
+/// The text of an expression without spaces.
+fn plain<'a>(files: &'a Files, e: &Expr) -> impl Iterator<Item = char> + 'a {
+    files.src[e.sp.s..e.sp.e].chars().filter(|c| !c.is_whitespace())
 }
 
 /// FDG2104: a built-in that only computes a value, as a statement.
@@ -316,7 +320,7 @@ fn condition(files: &Files, c: &Expr, out: &mut Vec<Diag>) {
             }
             let fixed = |e: &Expr| e.rg.0 == e.rg.1 || matches!(e.k, EK::Int(_) | EK::Str(_) | EK::Bool(_) | EK::Float(_));
             // a NaN differs from itself: `x != x` is a test for it
-            if l.is_simple() && !l.ty.is_float() && !fixed(l) && same(files, l, r) {
+            if same(files, l, r) && l.is_simple() && !l.ty.is_float() && !fixed(l) {
                 return out.push(Diag::new("FDG2105", c.sp, "both sides are the same"));
             }
             let whole = |e: &Expr| matches!(e.ty, Ty::Int | Ty::Long);
@@ -345,16 +349,22 @@ fn range(r: Rg) -> String {
     if r.0 == r.1 { r.0.to_string() } else { format!("{} to {}", r.0, r.1) }
 }
 
-/// FDG2107: `if a { } else if b { } else if a { }`.
-fn repeated(files: &Files, c: &Expr, other: &[Stmt], out: &mut Vec<Diag>) {
+/// FDG2107: `if a { } else if b { } else if a { }`. `done`: the conditions (their addresses) of chains that were looked at
+/// from an `if` above; each chain is walked once, however long it is.
+fn repeated(files: &Files, c: &Expr, other: &[Stmt], done: &mut HashSet<usize>, out: &mut Vec<Diag>) {
+    if !done.insert(c as *const Expr as usize) || !c.is_simple() {
+        return;
+    }
+    let text = |e: &Expr| plain(files, e).collect::<String>();
+    let mut seen = HashSet::from([text(c)]);
     let mut rest = other;
-    while let (true, [Stmt { k: SK::If(d, _, next), .. }]) = (c.is_simple(), rest) {
+    while let [Stmt { k: SK::If(d, _, next), .. }] = rest {
         if !d.is_simple() {
-            return;
+            return; // it may change what the others test; a new chain starts after it
         }
-        if same(files, c, d) {
+        done.insert(d as *const Expr as usize);
+        if d.sp.e > d.sp.s && !seen.insert(text(d)) {
             out.push(Diag::new("FDG2107", d.sp, "this condition is already tested above, so this branch never runs"));
-            return;
         }
         rest = next;
     }
