@@ -97,7 +97,7 @@ def c_flags(make):
             keep += ["-Xclang", "-fopenmp", f"-I{BREW}/libomp/include"]
             libs += [f"-L{BREW}/libomp/lib", "-lomp"]
         elif w == "-IInclude":
-            keep.append("-I" + os.path.join(UP, "include"))
+            keep.append("-I" + os.path.join(HERE, "include"))
         elif w.startswith("-I/usr/include/apr"):
             keep.append(f"-I{BREW}/apr/libexec/include/apr-1")
         elif w.startswith("-l"):

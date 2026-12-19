@@ -174,7 +174,7 @@ def wrk(port, path, conns, depth):
     cmd = ["wrk", "-H", "Host: localhost", "-H", "Accept: */*", "-H", "Connection: keep-alive", "--latency",
            "-d", f"{SECONDS}s", "-c", str(conns), "--timeout", "8", "-t", "8"]
     if depth > 1:
-        cmd += ["-s", os.path.join(HERE, "upstream", "repo", "toolset", "wrk", "pipeline.lua")]
+        cmd += ["-s", os.path.join(HERE, "suite", "pipeline.lua")]
     cmd.append(f"http://127.0.0.1:{port}{path}")
     if depth > 1:
         cmd += ["--", str(depth)]

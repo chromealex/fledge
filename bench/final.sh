@@ -13,12 +13,13 @@
 # Environment: JOB, what runs one step alone on the machine ("…/job --bench"), and SLOT for builds ("…/job"); empty: directly.
 #   BUILDS (4): how many harnesses build at the same time.
 #   QUIET_CORES (4), QUIET_LOAD (16): more than this from other programs and the run waits up to 10 minutes, then stops.
-#   PUBLIC_UPSTREAM: a bench/public folder whose suites have their upstream/ (not in git; bench/public/*/README.md has the
-#   addresses); the few files that the runs need are copied from it when they are missing here.
+#   MIN_FREE (12): GB that have to stay free on the disk of --out while building; below that the build phase stops (exit
+#   code 4; 6 GB on the system's disk). Programs, inputs and caches are in --out; the inputs and programs of fs, sqlite
+#   and postgres are in the system's temporary folder, as they measure the disk or need a short path.
 #   UNTUNED_DATA, UNTUNED_CORPORA: see bench/untuned/bench.py.
 #
 # Exit code 0: all steps done, bench/final.json written and the files ready to commit; 1: some steps failed, the others
-# are done; 3: wrong commit or changed sources; 5: the machine is not quiet. Nothing is committed here.
+# are done; 4: disk full while building; 3: wrong commit or changed sources; 5: the machine is not quiet. Nothing is committed here.
 set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd); cd "$root" || exit 1
 py=$(command -v python3.15 || command -v python3)
@@ -41,7 +42,7 @@ workloads=$(for f in bench/parallel/results/*.json; do basename "$f" .json; done
 programs=$("$py" -c 'import sys; sys.path.insert(0, "bench"); from summary import PROGRAMS, PARALLEL; print(*PROGRAMS, *PARALLEL)')
 untuned="gz-pack gz-unpack png-read png-write jpeg-read jpeg-write json csv regex"
 suites="clbg plb2 kostya hanabi awfy"
-tasks=$(for s in $suites; do (cd "bench/public/$s" && "$py" -I -c 'import sys; s = sys.argv[1]; sys.argv = ["x"]; sys.path[:0] = [".", ".."]; import bench; print(*[f"public:{s}:{t}" for t in bench.TASKS])' "$s"); done)
+tasks=$(for s in $suites; do (cd "bench/public/$s" && "$py" -I -c 'import sys; s = sys.argv[1]; sys.argv = ["x"]; sys.path[:0] = [".", ".."]; import bench; print(*[f"public:{s}:{t}" for t in bench.TASKS])' "$s"); done | tr ' ' '\n' | grep -v '^public:kostya:bf-mandel$')  # 45 minutes: see its README.md
 # first what README.md shows, then the rest
 steps="core scripting $(for w in $workloads; do echo "parallel:$w"; done) $(for p in $programs; do echo "compile:$p"; done) shaders real-shaders
 flagship jobs scale $(for m in $modules; do echo "modules:$m"; done) threads generics f32 embed parallel:http $tasks public:techempower $(for u in $untuned; do echo "untuned:$u"; done)"
@@ -95,7 +96,9 @@ build() {  # one harness, with one repetition; the same folders as in measure, s
     esac
 }
 
-export BENCH_BUILDS=$out/builds
+export BENCH_BUILDS=$out/builds GOCACHE=$out/cache/go FLEDGE_CACHE=$out/cache/fledge
+mkdir -p "$out/tmp" "$out/cache"
+case ${prepare:-$step} in modules:fs | modules:sqlite | modules:postgres | "") ;; *) export TMPDIR=$out/tmp ;; esac
 if [ -n "$prepare" ]; then
     name=${prepare//:/-}
     BENCH_STEP=$name BENCH_PHASE=build build "$prepare" > "$out/logs/build-$name.log" 2>&1 && touch "$out/built/$name" && echo "built: $prepare" && exit 0
@@ -126,14 +129,6 @@ echo "final: $out (to go on after an interruption: --out $out)"
 "$py" bench/reproduce.py machine > "$out/machine.md"
 done_() { awk -F'\t' -v s="$1" '$1 == s { r = $2 } END { exit r != "ok" }' "$out/steps.tsv" 2>/dev/null; }
 want() { [ -z "$only" ] || [[ $only == *,$1,* ]]; }
-# files of the public suites that are not in git
-for f in clbg/upstream/include techempower/upstream/repo/toolset; do
-    want_public=; for s in $steps; do [[ $s == public:${f%%/*}* ]] && want "$s" && want_public=1; done
-    [ -z "$want_public" ] || [ -e "bench/public/$f" ] && continue
-    [ -e "${PUBLIC_UPSTREAM:-/nonexistent}/$f" ] || { echo "final: bench/public/$f is missing: see bench/public/${f%%/*}/README.md, or set PUBLIC_UPSTREAM" >&2; exit 2; }
-    mkdir -p "$(dirname "bench/public/$f")" && cp -R "$PUBLIC_UPSTREAM/$f" "bench/public/$f"
-done
-
 # 1. build
 mkdir -p "$out/built" "$out/builds"
 for s in $steps; do
@@ -148,8 +143,25 @@ for s in $steps; do
 done | sort -u | while read -r s; do [ -e "$out/built/${s//:/-}" ] || echo "$s"; done > "$out/to-build"
 t=$SECONDS
 # a harness that does not build is named here and fails again below, where it counts
-xargs -P "${BUILDS:-4}" -I '{}' ${SLOT:-} bash bench/final.sh "$commit" --out "$out" --build '{}' < "$out/to-build"
-[ -s "$out/to-build" ] && echo "final: built in $(((SECONDS - t + 30) / 60)) min"
+free() { df -k "$1" | awk 'END { print int($4 / 1024 / 1024) }'; }  # GB
+if [ -s "$out/to-build" ]; then
+    echo "final: building with $(free "$out") GB free at $out, $(free /) GB on the system's disk"
+    set -m  # a process group of its own, so that all of it can be stopped
+    xargs -P "${BUILDS:-4}" -I '{}' ${SLOT:-} bash bench/final.sh "$commit" --out "$out" --build '{}' < "$out/to-build" &
+    builders=$!; set +m
+    trap 'kill -TERM -- -$builders 2>/dev/null; exit 130' INT TERM
+    low=999
+    while kill -0 $builders 2>/dev/null; do
+        f=$(free "$out"); [ "$f" -ge "$low" ] || low=$f
+        if [ "$f" -lt "${MIN_FREE:-12}" ] || [ "$(free /)" -lt 6 ]; then
+            kill -TERM -- -$builders; wait $builders 2>/dev/null
+            echo "final: building stopped: $f GB free at $out, $(free /) GB on the system's disk" >&2; exit 4
+        fi
+        sleep 5
+    done
+    wait $builders; trap - INT TERM
+    echo "final: built in $(((SECONDS - t + 30) / 60)) min; $(du -sh "$out" | cut -f1) in $out, lowest free space $low GB"
+fi
 [ -z "${BUILD_ONLY:-}" ] || exit 0
 
 # 2. measure
