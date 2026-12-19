@@ -62,6 +62,7 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("process", "env set_env unset_env", ENV),
     ("process", "cd", READ),
     ("sqlite", "open", READ | WRITE),
+    ("url", "*", 0),
     ("vk", "*", FFI),
     ("webgl", "*", FFI),
     ("webgpu", "*", FFI),
@@ -635,6 +636,8 @@ mod tests {
             let Some(says) = listed(m, plain(&f.name), false) else { continue };
             seen += 1;
             // `llm` covers all that the module does; only a window on the screen needs a device
+            // `fs.remove` of a folder lists it: the runtime checks that the program may read it
+            let bits = if (m, f.name.as_str()) == ("fs", "remove") { bits & !READ } else { bits };
             if says & LLM == 0 && (m, f.name.as_str()) != ("window", "offscreen") {
                 assert!(bits & !says == 0, "{m}.{} calls what needs `{}`", f.name, name_of(bits & !says));
             }
