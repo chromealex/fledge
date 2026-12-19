@@ -2,13 +2,14 @@
 """Compare Fledge with Rust, C, C++ and hand-written assembly: run time, peak memory, binary size, build time.
 
 Every program computes the same answer; the script stops if any output differs.
-Usage: bench/run.py [runs] [PROGRAM...] [--native] [--build-time] [--min] [--no-langs]      (needs rustc, clang, clang++, gcc; nasm for the x86-64 assembly)
+Usage: bench/run.py [runs] [PROGRAM...] [--native] [--build-time] [--min] [--no-langs] [--save]      (needs rustc, clang, clang++, gcc; nasm for the x86-64 assembly)
        bench/run.py [runs] --scripting [NAME...]   Fledge as a scripting language, against Node.js, PHP, Python, Ruby, Lua...
        bench/run.py --modules [NAME...] [runs]   benchmarks of standard modules, see bench/modules/README.md
        bench/run.py --threads [runs]             parallel, spawn and channels, see bench/threads/README.md
 C is built with both clang and gcc; the tables show the faster one. With --native every compiler may use
 all instructions of this machine. --build-time: only the build times of bench/big. --min: the best run
-instead of the median, for a busy machine. C#, Java, Kotlin, Go, Swift and Zig (bench/langs.py) are built
+instead of the median, for a busy machine. --save: also writes the numbers into bench/programs.json; then
+python3 bench/charts.py makes the tables of bench/README.md and the summary charts from them. C#, Java, Kotlin, Go, Swift and Zig (bench/langs.py) are built
 and run too when installed; --no-langs leaves them out.
 """
 import os, platform, shutil, statistics, subprocess, sys, tempfile, time
@@ -140,17 +141,57 @@ def table(title, rows, cols, unit, spread=None, chart=None, unit_name=""):
         cap = f"{platform.machine()} {platform.system()}, {time.strftime('%Y-%m-%d')}"
         open(os.path.join(HERE, "charts", chart + ".svg"), "w").write(
             charts.svg(title, [(n, {c: v[c] * unit for c in v}) for n, v in rows], cols, unit_name, cap))
-        print(f"![{title}](bench/charts/{chart}.svg)\n")
+        print(f"![{title}](charts/{chart}.svg)\n")
     print("| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
     for name, vals in rows:
         tol = max([TOL] + [x for c, x in (spread or {}).get(name, {}).items() if c in cols])
         print(f"| {name} | " + " | ".join(mark_row([f"{vals[c] * unit:.3g}" if c in vals else "–" for c in cols], tol=tol)) + " |")
+
+LOAD = os.getloadavg()[0]
+
+def save(section, programs, **metrics):
+    """--save: the measured programs replace their old values in bench/programs.json; other programs, and columns that this
+    run did not measure (Zero, from bench/zero), stay"""
+    if "--save" not in sys.argv:
+        return
+    import json, re, summary
+    names = {"fledge --release": "Fledge release", ONE: "Fledge release, 1 thread", "fledge": "Fledge fast", "rust": "Rust", "c": "C", "c++": "C++"}
+    path = os.path.join(HERE, "programs.json")
+    d = json.load(open(path))
+    part, done = d[section], set()
+    for metric, (rows, scale) in metrics.items():
+        for name, vals in rows:
+            name = "hello" if name == "hello world" else name
+            done.add(name)
+            old = part.setdefault(metric, {}).setdefault(name, {})
+            for k, v in vals.items():
+                if k in ("c clang", "c gcc"):
+                    continue
+                k = names.get(k, k)
+                for other in [o for o in old if o != k and re.sub(r" [\d.]+$", "", o) == re.sub(r" [\d.]+$", "", k)]:
+                    del old[other]  # "Lua 5.4" and "Lua 5.5" are one column
+                old[k] = float(f"{v * scale:.4g}")
+    mac = platform.system() == "Darwin"
+    cpu = sh(["sysctl", "-n", "machdep.cpu.brand_string"])[1] if mac else platform.processor()
+    system = f"macOS {platform.mac_ver()[0]}" if mac else platform.system()
+    how = f"{time.strftime('%d %B %Y').lstrip('0')}, load {LOAD:.0f}-{os.getloadavg()[0]:.0f}, {'best' if MIN and section == 'compiled' else 'median'} of {RUNS}"
+    if done >= set(programs):
+        part["measured"] = f"{cpu}, {system}, {how}"
+        part.pop("again", None)
+    else:  # only some programs: the text under the charts names them
+        part.setdefault("again", {}).update({n: how for n in sorted(done)})
+    open(path, "w").write(summary.dump(d) + "\n")
+
+def lua_version(lua):
+    r = subprocess.run([lua, "-v"], capture_output=True, text=True) if shutil.which(lua) else None
+    return ".".join((r.stdout + r.stderr).split()[1].split(".")[:2]) if r else "5.4"
 
 def scripting():
     """--scripting: the programs run from source, compile time included. Runtimes not installed are left out.
     PYTHON, RUBY, LUA (5.4) and FLEDGE_INTERP (a fledge with run --interpret) pick other executables."""
     php = ["php", "-d", "memory_limit=-1", "-d", "opcache.enable_cli=1"]
     fi = os.environ.get("FLEDGE_INTERP", FLEDGE)
+    lua = os.environ.get("LUA", "lua5.4")
     rts = {  # column: (command, file extension)
         "Fledge run": ([FLEDGE, "run"], "fdg"),
         "Fledge interp": ([fi, "run", "--interpret"], "fdg"),
@@ -162,7 +203,7 @@ def scripting():
         "Python": ([os.environ.get("PYTHON", "python3")], "py"),
         "PyPy": (["pypy3"], "py"),
         "Ruby YJIT": ([os.environ.get("RUBY", "ruby"), "--yjit"], "rb"),
-        "Lua 5.4": ([os.environ.get("LUA", "lua5.4")], "lua"),
+        f"Lua {lua_version(lua)}": ([lua], "lua"),
         "LuaJIT": (["luajit"], "lua"),
     }
     cols = list(rts)
@@ -191,6 +232,7 @@ def scripting():
     table(f"Run time from source, seconds (median of {RUNS})", [r for r in times if r not in hello], cols, 1, spreads, "scripting-run-time", " s")
     table("Start-up: hello world, milliseconds (median of 20)", hello, cols, 1000, spreads, "scripting-startup", " ms")
     table("Peak memory, MB", memory, cols, 1 / 1024, chart="scripting-memory", unit_name=" MB")
+    save("scripting", [*BENCH, "hello"], time_s=(times, 1), memory_mb=(memory, 1 / 1024), noise=(list(spreads.items()), 1))
 
 if SCRIPTING:
     scripting()
@@ -242,6 +284,9 @@ if not BUILD_ONLY and LANGS:  # the same runs, Fledge next to the other major co
     table(f"Other languages: run time, seconds ({STAT_NAME} of {RUNS})", times, REF + LANGS, 1, spreads, "langs-run-time", " s")
     table("Other languages: peak memory, MB", memory, REF + LANGS, 1 / 1024, chart="langs-memory", unit_name=" MB")
     table("Other languages: size of the built program, KB (C# and Java/Kotlin: without the runtime)", sizes, REF + LANGS, 1 / 1024, chart="langs-size", unit_name=" KB")
+
+if not BUILD_ONLY:
+    save("compiled", BENCH, time_s=(times, 1), memory_mb=(memory, 1 / 1024), size_kb=(sizes, 1 / 1024), noise=(list(spreads.items()), 1))
 
 # Compile time of bench/big: minidb, a small in-memory database of about 3000 lines in several files, the same
 # program in every language. C and C++ compile (or check) their files at the same time, as `make -j` would,

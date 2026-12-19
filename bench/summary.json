@@ -91,28 +91,28 @@
      "unit": "ms",
      "scale": "log",
      "better": "lower",
-     "tests": ["pbr", "reduce", "blur", "mandel", "particles", "scan", "bloom_down", "tonemap", "rcas", "cas", "bloom_up", "deferred", "easu", "shadow", "gltf_pbr", "taa", "ssao"],
+     "tests": ["pbr", "reduce", "blur", "mandel", "particles"],
      "series": {
-      "fledge": [0.0572, 0.159, 0.338, 0.343, 0.374, 0.2039, 0.233, 0.292, 0.368, 0.373, 0.488, 0.6224, 0.744, 0.8025, 0.8152, 0.8242, 6.1001],
-      "glsl": [0.0584, 0.152, 0.339, 0.339, 0.373, null, null, null, 0.365, 0.371, null, 0.6206, 0.605, 0.7958, 0.8085, null, 6.114],
-      "hlsl": [0.0574, 0.163, 0.34, 0.343, 0.375, null, null, null, null, 0.373, null, 0.6221, null, null, null, null, null],
-      "wgsl": [0.0567, 0.153, 0.662, 0.48, 0.377, 0.1915, 0.234, 0.29, null, null, 0.485, null, null, null, null, 0.8356, null],
-      "msl": [0.0576, 0.163, 0.339, 0.343, 0.375, null, null, null, null, null, null, null, null, null, null, null, null],
-      "slang": [0.0564, 0.162, 0.414, 0.343, 0.372, 0.2062, 0.231, 0.292, 0.378, 0.381, 0.489, 0.6273, 0.471, 0.7833, 0.8584, null, 6.1049],
-      "rust-gpu": [0.0567, 0.167, 0.339, 0.344, 0.378, 0.2035, 0.233, 0.291, 0.368, 0.365, 0.49, 0.626, 0.728, 0.8026, 0.8419, null, 6.6671],
-      "fledge-spirv": [0.057, 0.161, 0.337, 0.341, 0.374, 0.1987, 0.235, 0.29, 0.368, 0.373, 0.49, 0.6154, 0.754, 0.7937, 0.8074, 0.8215, 6.09],
-      "slang-spirv": [0.057, 0.16, 0.337, 0.331, 0.372, 0.2077, 0.237, 0.29, 0.368, 0.372, 0.489, 0.6227, 0.719, 0.775, 0.8158, null, 6.0937]
+      "fledge": [0.0572, 0.159, 0.338, 0.343, 0.374],
+      "glsl": [0.0584, 0.152, 0.339, 0.339, 0.373],
+      "hlsl": [0.0574, 0.163, 0.34, 0.343, 0.375],
+      "wgsl": [0.0567, 0.153, 0.662, 0.48, 0.377],
+      "msl": [0.0576, 0.163, 0.339, 0.343, 0.375],
+      "slang": [0.0564, 0.162, 0.414, 0.343, 0.372],
+      "rust-gpu": [0.0567, 0.167, 0.339, 0.344, 0.378],
+      "fledge-spirv": [0.057, 0.161, 0.337, 0.341, 0.374],
+      "slang-spirv": [0.057, 0.16, 0.337, 0.331, 0.372]
      },
      "average": {
-      "fledge": {"ratio": 1.0, "tests": 17},
-      "glsl": {"ratio": 0.979, "tests": 12},
-      "hlsl": {"ratio": 1.0, "tests": 7},
-      "wgsl": {"ratio": 1.095, "tests": 10},
+      "fledge": {"ratio": 1.0, "tests": 5},
+      "glsl": {"ratio": 0.991, "tests": 5},
+      "hlsl": {"ratio": 1.0, "tests": 5},
+      "wgsl": {"ratio": 1.214, "tests": 5},
       "msl": {"ratio": 1.0, "tests": 5},
-      "slang": {"ratio": 0.987, "tests": 16},
-      "rust-gpu": {"ratio": 1.011, "tests": 16},
-      "fledge-spirv": {"ratio": 1.0, "tests": 17},
-      "slang-spirv": {"ratio": 0.993, "tests": 16}
+      "slang": {"ratio": 1.041, "tests": 5},
+      "rust-gpu": {"ratio": 1.01, "tests": 5},
+      "fledge-spirv": {"ratio": 1.0, "tests": 5},
+      "slang-spirv": {"ratio": 0.993, "tests": 5}
      },
      "notes": ["The languages are shader languages here. Every version gives the same output."],
      "source": ["bench/shaders/README.md", "bench/shaders/real/results.json"],
@@ -133,12 +133,6 @@
        "name": "small shaders",
        "measured": "Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 10.7",
        "tests": ["pbr", "reduce", "blur", "mandel", "particles"]
-      },
-      {
-       "id": "real",
-       "name": "shaders of open projects, 4K",
-       "measured": "Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19",
-       "tests": ["scan", "bloom_down", "tonemap", "rcas", "cas", "bloom_up", "deferred", "easu", "shadow", "gltf_pbr", "taa", "ssao"]
       }
      ]
     },
@@ -238,7 +232,7 @@
    "baseline": "fledge",
    "languages": [
     {"id": "fledge", "name": "Fledge run", "mode": "fledge run, compiled in memory", "usual": true, "readme": true},
-    {"id": "fledge-interp", "name": "Fledge interpret", "mode": "fledge run --interpret", "usual": true, "readme": true},
+    {"id": "fledge-interp", "name": "Fledge interp", "mode": "fledge run --interpret", "usual": true, "readme": true},
     {"id": "node", "name": "Node.js", "mode": "JavaScript", "usual": true, "readme": true},
     {"id": "python", "name": "Python", "mode": "CPython", "usual": true, "readme": true},
     {"id": "php", "name": "PHP", "mode": "with opcache, no JIT", "usual": true, "readme": true},
@@ -406,26 +400,14 @@
   "reduce": {"name": "reduce", "what": "reduce, small shader", "source": "bench/shaders/src/reduce.fdg"},
   "blur": {"name": "blur", "what": "blur, small shader", "source": "bench/shaders/src/blur.fdg"},
   "mandel": {"name": "mandel", "what": "mandel, small shader", "source": "bench/shaders/src/mandel.fdg"},
-  "particles": {"name": "particles", "what": "particles, small shader", "source": "bench/shaders/src/particles.fdg"},
-  "scan": {"name": "scan", "what": "scan at 16M", "source": "bench/shaders/real/ports/scan.fdg"},
-  "bloom_down": {"name": "bloom_down", "what": "bloom_down at 4K", "source": "bench/shaders/real/ports/bloom_down.fdg"},
-  "tonemap": {"name": "tonemap", "what": "tonemap at 4K", "source": "bench/shaders/real/ports/tonemap.fdg"},
-  "rcas": {"name": "rcas", "what": "rcas at 4K", "source": "bench/shaders/real/ports/rcas.fdg"},
-  "cas": {"name": "cas", "what": "cas at 4K", "source": "bench/shaders/real/ports/cas.fdg"},
-  "bloom_up": {"name": "bloom_up", "what": "bloom_up at 4K", "source": "bench/shaders/real/ports/bloom_up.fdg"},
-  "deferred": {"name": "deferred", "what": "deferred at 4K", "source": "bench/shaders/real/ports/deferred.fdg"},
-  "easu": {"name": "easu", "what": "easu at 4K", "source": "bench/shaders/real/ports/easu.fdg"},
-  "shadow": {"name": "shadow", "what": "shadow at 4K", "source": "bench/shaders/real/ports/shadow.fdg"},
-  "gltf_pbr": {"name": "gltf_pbr", "what": "gltf_pbr at 4K", "source": "bench/shaders/real/ports/gltf_pbr.fdg"},
-  "taa": {"name": "taa", "what": "taa at 4K", "source": "bench/shaders/real/ports/taa.fdg"},
-  "ssao": {"name": "ssao", "what": "ssao at 4K", "source": "bench/shaders/real/ports/ssao.fdg"}
+  "particles": {"name": "particles", "what": "particles, small shader", "source": "bench/shaders/src/particles.fdg"}
  },
  "left_out": [
   {"what": "bench/modules", "why": "most languages use a library there, often written in C, and few tests have every language"},
   {"what": "Benchmarks Game programs of bench/parallel and bench/public", "why": "the published programs use other algorithms and hand tuning than the Fledge ports, and some languages have none"},
   {"what": "http of bench/parallel", "why": "measured in requests per second, not in time"},
   {"what": "bench/flagship, bench/big, bench/generics, bench/f32, bench/threads, bench/jobs", "why": "only Rust, C or C++ to compare with, or another unit; bench/big has build times"},
-  {"what": "the smaller size of each shader in bench/shaders/real", "why": "passes under 0.2 ms vary from run to run; the larger size is shown"},
+  {"what": "bench/shaders/real", "why": "its ports were corrected on 19 December 2026 and their GPU times are to be measured again"},
   {"what": "peak memory of Python and PHP in the parallel programs", "why": "they start processes, and only the first one was measured"}
  ]
 }

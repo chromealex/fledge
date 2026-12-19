@@ -108,6 +108,14 @@ def load(path):
         return json.load(f)
 
 
+def measured(part):
+    """machine, date and load of a part of programs.json, with the programs that were measured again later"""
+    again = {}
+    for p, how in part.get("again", {}).items():
+        again.setdefault(how, []).append(p)
+    return "; ".join([part["measured"], *(f"{', '.join(ps)}: {how}" for how, ps in again.items())])
+
+
 def pick(values, names):
     return next((values[n] for n in names if values.get(n) is not None), None)
 
@@ -151,7 +159,7 @@ def programs_group(id, name, table, langs, suites, first):
     order = [sorted(first, key=lambda t: (f[t], t)), sorted(par, key=lambda t: (f[t], t))]
     meta = [r["meta"][table] for r in par.values()]
     loads = [m[k] for m in meta for k in ("load_before", "load_after")]
-    suites = [{"id": "programs", "name": suites[0], "measured": d["measured"], "tests": order[0]},
+    suites = [{"id": "programs", "name": suites[0], "measured": measured(d), "tests": order[0]},
               {"id": "parallel", "name": suites[1], "tests": order[1],
                "measured": f"Apple M3 Ultra, macOS 15.6, {min(m['date'] for m in meta)[:10]}, load {min(loads):.0f}-{max(loads):.0f}, best of {meta[0]['runs']}"}]
     tests = order[0] + order[1]
@@ -415,7 +423,7 @@ def draw(data):
     for g in data["groups"]:
         for name, m in g["metrics"].items():
             for (theme, narrow), f in files(g["id"], name).items():
-                with open(os.path.join(CHARTS, f), "w", encoding="utf-8") as out:
+                with open(os.path.join(CHARTS, f), "w", encoding="utf-8", newline="\n") as out:
                     out.write(chart(g, m, theme, narrow))
 
 
@@ -453,7 +461,7 @@ def tables():
     """chart name -> (table, caption or None) of the tables in bench/README.md that are made from data"""
     d = load("programs.json")
     c, s = d["compiled"], d["scripting"]
-    cap = lambda t: t["measured"].replace("Apple ", "")
+    cap = lambda t: measured(t).replace("Apple ", "")
     label = lambda n: ROWS.get(n, n)
     hello = lambda n: "hello world" if n == "hello" else n
     only = lambda t, keep: {n: v for n, v in t.items() if (n == "hello") == keep}
@@ -477,7 +485,7 @@ def between(text, name, new):
 
 
 def write(path, text):
-    with open(path, "w", encoding="utf-8") as f:
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
 
 

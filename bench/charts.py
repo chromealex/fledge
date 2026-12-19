@@ -129,13 +129,13 @@ def charts_in(path):
                 continue
             rows.append((label, {c: n for c, n in zip(cols, map(number, t[1:])) if n is not None}))
         os.makedirs(os.path.join(HERE, "charts"), exist_ok=True)
-        open(os.path.join(HERE, "charts", name + ".svg"), "w", encoding="utf-8").write(svg(title, rows, cols, unit, caption, higher))
+        open(os.path.join(HERE, "charts", name + ".svg"), "w", encoding="utf-8", newline="\n").write(svg(title, rows, cols, unit, caption, higher))
         rel = os.path.relpath(os.path.join(HERE, "charts", name + ".svg"), os.path.dirname(os.path.abspath(path)))
         out += [f"![{title}]({rel})", ""] + [l for l in lines[i + 1:j] if not (l.startswith("![") and f"charts/{name}.svg" in l)]
         i = j
     text = "\n".join(out)
     text = re.sub(r"(\!\[[^\n]*\]\([^\n]*charts/[^\n]*\.svg\)\n)\n+", r"\1\n", text)
-    open(path, "w", encoding="utf-8").write(text)
+    open(path, "w", encoding="utf-8", newline="\n").write(text)
 
 if __name__ == "__main__":
     if not sys.argv[1:]:
