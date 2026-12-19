@@ -11,7 +11,8 @@ created or enabled yet; that happens at release time with the owner's approval.
 ## Add a package or a version
 
 1. In your package: `fledge.toml` with `[package] name` and `version`, the file `NAME.fdg` at the top
-   (`use NAME` loads it), dependencies only on packages of this index (`dep = "1.0.0"`).
+   (`use NAME` loads it), dependencies only on packages of this index (`dep = "1.0.0"`), and `capabilities` if its
+   code uses files, the network, other programs, C and so on (`fledge spec packages`).
 2. Commit, tag the commit `vX.Y.Z` (the version of fledge.toml), push the tag to a public https git repository.
 3. Run `fledge publish` there: it prints the entry, with the commit (`rev`) and the content hash.
 4. Open a pull request that adds the entry to `packages/NAME.json` (a new file for a new package; see
@@ -23,9 +24,10 @@ The `validate` workflow checks the pull request with `tools/validate.fdg`, using
 - the file name is the package name; no version is listed twice;
 - versions already published do not change or vanish; only `"yanked"` may change; packages are not removed;
 - each new version: `git` is https, the tag is fetched with `fledge hash URL@TAG`, and its commit, content hash,
-  package name, version and dependencies must be those of the entry; dependencies are in the index.
+  package name, version, dependencies and capabilities must be those of the entry; dependencies are in the index;
+- a program that uses the new version compiles, so its code uses no capability that it does not declare (FDG0028).
 
-Nothing of a package runs during the check: `fledge hash` only reads files from git.
+Nothing of a package runs during the check: files are read from git and compiled, not started.
 
 ## Yank
 

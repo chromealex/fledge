@@ -233,7 +233,11 @@ TN __attribute__((noinline)) int tn_simd_init(void) {
 #if defined(TN_NEON)
         l = 1;
 #elif defined(TN_X86)
+#ifndef TN_NO_AVX2 // set at the top of the C that --emit-c writes
         l = tn_has_avx2() ? 2 : 1;
+#else
+        l = 1;
+#endif
 #endif
     }
     tn_simd_level = l;

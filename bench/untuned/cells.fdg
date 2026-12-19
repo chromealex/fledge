@@ -1,0 +1,21 @@
+// cells FILE N: parses a CSV text of any shape N times; prints how many rows and fields it has and the bytes of all fields.
+use csv
+
+fn main() {
+	let a = args()
+	let text = read_file(a[0])
+	var out = ""
+	for _ in 0..int(a[1]) {
+		let rows = csv.parse(text)?
+		var fields = 0
+		var bytes: long = 0
+		for r in rows {
+			fields += len(r)
+			for f in r {
+				bytes += len(f)
+			}
+		}
+		out = str(len(rows))+" "+str(fields)+" "+str(bytes)
+	}
+	print(out)
+}
