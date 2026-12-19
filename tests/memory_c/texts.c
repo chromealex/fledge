@@ -1,5 +1,6 @@
 // The table of texts in blocks of their own (src/runtime.c, tn_text_put) against a plain list: blocks that collide,
 // entries taken out in the middle of a run and at the end of the table, growth, and no memory for it.
+#define _GNU_SOURCE // as in src/runtime.c, which comes after the first header here
 #include <stdlib.h>
 static int no_memory;
 static void *some_calloc(size_t n, size_t z) { return no_memory ? 0 : calloc(n, z); }
