@@ -181,9 +181,9 @@ fn list(path: str) -> [Entry]! {
 		zip_discard(z)
 		fail("zip: "+m)
 	}
-	let out: [Entry] = array(n, Entry { name: "", size: long(0), packed: long(0) })
+	let out: [Entry] = array(int(n), Entry { name: "", size: 0, packed: 0 })
 	let st: [u64] = array(8, u64(0))
-	for i in 0..n {
+	for i in 0..len(out) {
 		if let e = _entry_with_stat(z, i, st) {
 			out[i] = e
 		} else m {

@@ -612,19 +612,23 @@ fn deeper(indent: int) -> int {
 
 fn _line(out: [str], indent: int) {
 	if indent<0 { return }
-	// Common depths need no temporary string construction.
-	if indent==0 { push(out, "\n"); return }
-	if indent==1 { push(out, "\n  "); return }
-	if indent==2 { push(out, "\n    "); return }
-	if indent==3 { push(out, "\n      "); return }
-	if indent==4 { push(out, "\n        "); return }
-	if indent==5 { push(out, "\n          "); return }
-	if indent==6 { push(out, "\n            "); return }
-	if indent==7 { push(out, "\n              "); return }
-	if indent==8 { push(out, "\n                "); return }
-	var s = "\n"
-	for i in 0..indent { s += "  " }
-	push(out, s)
+	// common depths need no text made for them
+	match indent {
+		0 => push(out, "\n")
+		1 => push(out, "\n  ")
+		2 => push(out, "\n    ")
+		3 => push(out, "\n      ")
+		4 => push(out, "\n        ")
+		5 => push(out, "\n          ")
+		6 => push(out, "\n            ")
+		7 => push(out, "\n              ")
+		8 => push(out, "\n                ")
+		_ => {
+			var s = "\n"
+			for i in 0..indent { s += "  " }
+			push(out, s)
+		}
+	}
 }
 
 // Before item `i` of an array.
