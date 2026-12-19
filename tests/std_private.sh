@@ -20,63 +20,64 @@ e = json.load(sys.stdin).get("errors", [])
 ok = len(e) == 1 and e[0]["code"] == "FDG0029" and sys.argv[1] in e[0]["message"]
 sys.exit(not ok)' "$2" || fail "$1: $("$fledge" check p.fdg | head -c 600)"
 }
-# every C function of every standard module, except the documented ones and those of C interfaces
+# every C function of every standard module, except the documented ones and those of C interfaces: one in the
+# module's own file is private by FDG0029; one in its internal folder is no part of the module
 for f in "$here"/../std/*.fdg; do
-    m=$(basename "$f" .fdg)
+    m=$(basename "$f" .fdg) core="$here/../std/$(basename "$f" .fdg)/internal/core.fdg"
     case $m in c | com | js | objc | vk | webgl | webgpu | math) continue ;; esac
-    grep -oE '^extern fn [A-Za-z_0-9]+' "$f" | awk '{print $3}' > names
-    [ -s names ] || continue
-    { echo "use $m"; echo "fn main() {"; while read -r n; do echo "	let f_$n = $m.$n"; done < names; echo "}"; } > all.fdg
-    "$fledge" check all.fdg | python3 -c '
+    for part in "$f" "$core"; do
+        [ -f "$part" ] || continue
+        grep -oE '^extern fn [A-Za-z_0-9]+' "$part" | awk '{print $3}' > names
+        # a public function of the same name is another one
+        if [ "$part" = "$core" ]; then
+            grep -vxFf <(grep -oE '^(extern )?fn [A-Za-z_0-9]+' "$f" | awk '{print $NF}') names > n2; mv n2 names
+        fi
+        [ -s names ] || continue
+        { echo "use $m"; echo "fn main() {"; while read -r n; do echo "	let f_$n = $m.$n"; done < names; echo "}"; } > all.fdg
+        "$fledge" check all.fdg | python3 -c '
 import json, sys
-m, spec = sys.argv[1], open(sys.argv[2], encoding="utf-8").read()
+m, spec, core = sys.argv[1], open(sys.argv[2], encoding="utf-8").read(), sys.argv[3] == "core"
 names = open("names").read().split()
-got = {int(e["at"].split(":")[0]) - 3 for e in json.load(sys.stdin).get("errors", []) if e["code"] == "FDG0029"}
+want = "FDG0005" if core else "FDG0029"
+got = set()
+for e in json.load(sys.stdin).get("errors", []):
+    if e["code"] == want:
+        got |= {int(x) - 3 for x in [e["at"].split(":")[0]] + e.get("more_lines", [])}
 for i, n in enumerate(names):
-    public = not n.startswith("_") and (m + "." + n + "(" in spec or "`" + n + "(" in spec)
+    public = not core and (m + "." + n + "(" in spec or "`" + n + "(" in spec)
     if (i in got) == public:
         print("FAIL", m + "." + n, "is", "private but documented" if public else "open")
-        sys.exit(1)' "$m" "$here/../spec/modules/$m.md" || bad=1
+        sys.exit(1)' "$m" "$here/../spec/modules/$m.md" "$([ "$part" = "$core" ] && echo core)" || bad=1
+    done
+    [ -f "$core" ] && private "std/$m/internal" "the standard module \`$m\`" <<< "use $m/internal/core
+
+fn main() {
+}"
 done
-private "a call" '`zip.mkdir` is only for the code of the standard module `zip`' <<'FLEDGE'
-use zip
+private "a call" 'the standard module `zip`' <<'FLEDGE'
+use zip/internal/core
 
 fn main() {
-	print(zip.mkdir("d", 493))
+	print(core.mkdir("d", 493))
 }
 FLEDGE
-private "a function that gives a pointer" '`sqlite._stmt`' <<'FLEDGE'
-use sqlite
-
-fn main() {
-	let db = sqlite.open(":memory:")?
-	sqlite._stmt(db, "select 1")?
-}
-FLEDGE
-private "under another name" '`s._blob`' <<'FLEDGE'
-use sqlite as s
-
-fn main() {
-	let f = s._blob
-}
-FLEDGE
-for use in 'print(w._h==w._h)' 'let h = w._h' 'w._h = w._h' 'let x = [w][0]._h' 'let a = map([1], x => w._h==w._h)'; do
+for use in 'print(w.h==w.h)' 'let h = w.h' 'w.h = w.h' 'let x = [w][0].h' 'let a = map([1], x => w.h==w.h)'; do
     printf 'use window\n\nfn main() {\n\tlet w = window.offscreen(4, 4)?\n\t%s\n}\n' "$use" > f.fdg
-    "$fledge" check f.fdg | grep -q '"errors":\[{"code":"FDG0029","message":"field `_h` holds a C pointer' || fail "$use: $("$fledge" check f.fdg)"
+    "$fledge" check f.fdg | grep -q '"errors":\[{"code":"FDG0029","message":"field `h` holds a C pointer' || fail "$use: $("$fledge" check f.fdg)"
 done
-private "a literal" 'field `_h` holds a C pointer' <<'FLEDGE'
+private "a literal" 'field `h` holds a C pointer' <<'FLEDGE'
 use window
 use c
 
 fn main() {
-	let w = window.Window { width: 1, height: 1, pixels: [0], _h: c.null() }
+	let w = window.Window { width: 1, height: 1, pixels: [0], h: c.null() }
 }
 FLEDGE
-private "in a generic function" 'field `_f`' <<'FLEDGE'
+private "in a generic function" 'field `f`' <<'FLEDGE'
 use csv
 
 fn both[T](x: T, r: csv.Reader) -> T {
-	let f = r._f
+	let f = r.f
 	return x
 }
 
@@ -91,7 +92,7 @@ fn _open(path: str) -> csv.Reader! {
 	return csv.open(path)?
 }
 FLEDGE
-printf 'use lib\n\nfn main() {\n\tlet r = lib._open("x")?\n\tprint(r._f==r._f)\n}\n' > f.fdg
+printf 'use lib\n\nfn main() {\n\tlet r = lib._open("x")?\n\tprint(r.f==r.f)\n}\n' > f.fdg
 "$fledge" check f.fdg | grep -q 'FDG0029' || fail "through another file: $("$fledge" check f.fdg)"
 # own code may have the same names, and the modules c and vk stay open
 cat > own.fdg <<'FLEDGE'
