@@ -27,6 +27,8 @@ void tn_thread_new(void) {}
 void tn_thread_lost(void) {}
 void tn_thread_init(void) {}
 void tn_thread_end(void) {}
+void tn_fn_keep(void *f) { (void)f; }
+void tn_fn_drop(void *f) { (void)f; }
 const char *tn_guarded(void (*f)(void *), void *arg) { f(arg); return 0; }
 // capabilities (spec/permissions.md): everything is allowed here
 int32_t tn_caps_limited(void) { return 0; }
