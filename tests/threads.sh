@@ -61,6 +61,7 @@ for mode in "" --release; do
 done
 
 # check/: the first line says `// expect CODE ["text"] [fix]`; `// after: LINE` is a line that `fledge fix` writes
+cp -R "$here/threads/check/lib" "$dir/" # modules that some of them use
 for f in "$here"/threads/check/*.fdg; do
     [ -f "$f" ] || continue # a file that moved while the loop ran
     head=$(head -1 "$f" </dev/null)

@@ -1,0 +1,21 @@
+// gz pack FILE N: gzip level 6 of the file, N times; prints the packed size. gz unpack FILE.gz N: the size unpacked.
+// gz save FILE OUT: writes the gzip, for the check that it comes back right.
+use zip
+
+fn main() {
+	let a = args()
+	let data = read_file(a[1])
+	if a[0]=="save" {
+		write_file(a[2], zip.compress(data)?)
+		return
+	}
+	var n = 0
+	for _ in 0..int(a[2]) {
+		if a[0]=="pack" {
+			n = len(zip.compress(data)?)
+		} else {
+			n = len(zip.decompress(data)?)
+		}
+	}
+	print(n)
+}

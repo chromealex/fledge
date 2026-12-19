@@ -19,7 +19,7 @@ const RATE = 44100                                          // sounds made here 
 | `play(s)` | `!`; returns at once; sounds playing together are mixed, other rates resampled |
 | `playing()`, `wait()`, `stop()` | how many play; wait until none; end all |
 | `record(seconds)` | `Sound!` from the default input, mono |
-| `read(path)` | `Sound!` from WAV, FLAC or MP3 |
+| `read(path)` | `Sound!` from WAV, FLAC or MP3. A pipe works too (`/dev/stdin`, up to 2 GB): it is read into memory first |
 | `write(path, s)` | `!`: 16-bit WAV |
 
 `mix` and `gain` change s; the rest make new sounds. Mix sounds of the same rate.

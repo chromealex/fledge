@@ -151,7 +151,7 @@ fn is_name(s: &str) -> bool {
     s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') && !KEYWORDS.contains(&s)
 }
 fn is_path(s: &str) -> bool {
-    s.split('/').all(|p| p.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') && p.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')))
+    s.split('/').all(|p| !(cfg!(windows) && crate::pkg::is_device(p)) && p.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') && p.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')))
 }
 fn last(path: &str) -> &str {
     path.rsplit('/').next().unwrap()
@@ -544,7 +544,9 @@ impl Files {
 
     /// One line at the top of a file. `next` is the start of the line that follows.
     fn use_line(&self, line: &str, sp: Span, next: usize, h: &mut Head) {
-        if let Some((p, n)) = plain_use(line) {
+        // the made file of json and reflect names files of packages by their path, `use @geom/shapes as _f1`; nobody else can
+        let made = || line.strip_prefix("use @").filter(|_| h.std).and_then(|r| r.split_once(" as ")).map(|(p, n)| (&line[4..5 + p.len()], Some(n)));
+        if let Some((p, n)) = plain_use(line).or_else(made) {
             let name = n.unwrap_or(last(p));
             if !is_name(name) {
                 let d = Diag::new("FDG0002", sp, format!("`{name}` cannot be a name here; give another one: use {p} as NAME"));
@@ -642,6 +644,13 @@ impl Files {
         d
     }
 
+    /// The package that file number `i` is of: its id, its name, the capabilities it declares, as names and as bits.
+    pub fn package_of(&self, i: usize) -> Option<(String, String, Vec<String>, u8)> {
+        let id = owner(&self.all[i].path)?;
+        let k = self.pkgs.as_ref()?;
+        let (list, bits) = k.caps.get(id).cloned().unwrap_or_default();
+        Some((id.to_string(), k.pkgs.get(id).map_or(id, |p| p.1.as_str()).to_string(), list, bits))
+    }
     /// Number of the file that has this place.
     pub fn at(&self, offset: usize) -> usize {
         self.all.partition_point(|f| f.base <= offset) - 1
@@ -751,7 +760,8 @@ impl Files {
         if !errs.is_empty() {
             return Err(errs);
         }
-        let mut errs = crate::caps::check(self, &prog, &self.caps);
+        let mut errs = crate::caps::undeclared(self, &prog);
+        errs.extend(crate::caps::check(self, &prog, &self.caps));
         errs.extend(self.native(&mut prog));
         if !errs.is_empty() {
             return Err(errs);
@@ -786,19 +796,36 @@ impl Files {
             });
         }
     }
+    /// The file that `link "NAME"` in `f` means. In a package it is one of the package's own, so part of its hash:
+    /// told from the name alone before the disk is looked at, and once more after links are followed. Every line of
+    /// the language that names a file goes through here, or is a `use`, whose paths are checked by `is_path`.
+    fn linked(&self, f: &File, name: &str) -> Result<PathBuf, String> {
+        let dir = Path::new(&f.shown).parent().unwrap_or(Path::new(""));
+        let what = if name.ends_with(".js") { "JavaScript" } else { "C" };
+        let outside = || format!("`{name}` is outside the package; a package links only its own {what} files");
+        let id = owner(&f.path);
+        if let Some((_, here)) = id.and_then(|_| f.path.split_once('/')) {
+            crate::pkg::inside(here, name).ok_or_else(outside)?;
+        }
+        let full = dir.join(name);
+        let missing = || format!("there is no {what} file {}; paths start in the folder of this file", full.display());
+        let real = std::fs::canonicalize(&full).ok().filter(|p| p.is_file()).ok_or_else(missing)?;
+        if let Some(id) = id {
+            let home = self.pkgs.as_ref().and_then(|k| k.pkgs.get(id)).and_then(|k| std::fs::canonicalize(&k.0).ok());
+            if !home.is_some_and(|h| real.starts_with(h)) {
+                return Err(outside());
+            }
+        }
+        Ok(real)
+    }
     /// What the program needs from C: the libraries and C files of its `link` lines, and its standard modules.
     fn native(&self, p: &mut Prog) -> Vec<Diag> {
         let mut errs = vec![];
         for (name, sp) in &p.links {
             let f = &self.all[self.at(sp.s)];
-            if let Some(c) = name.strip_suffix(".c").filter(|_| !f.std) {
-                let dir = Path::new(&f.shown).parent().unwrap_or(Path::new(""));
-                let full = dir.join(format!("{c}.c"));
-                // the C files of a package are in the package: others are not part of its hash
-                let home = owner(&f.path).and_then(|id| self.pkgs.as_ref()?.pkgs.get(id)).and_then(|k| std::fs::canonicalize(&k.0).ok());
-                match std::fs::canonicalize(&full) {
-                    Ok(full) if home.as_ref().is_some_and(|h| !full.starts_with(h)) => errs.push(Diag::new("FDG0009", *sp, format!("`{name}` is outside the package; a package links only its own C files"))),
-                    Ok(full) if full.is_file() => {
+            if !f.std && name.ends_with(".c") {
+                match self.linked(f, name) {
+                    Ok(full) => {
                         let full = full.to_string_lossy().into_owned();
                         // Windows: \\?\C:\... is a path that C compilers do not take
                         let full = full.strip_prefix(r"\\?\").map(String::from).unwrap_or(full);
@@ -806,23 +833,22 @@ impl Files {
                             p.native.cfiles.push(full);
                         }
                     }
-                    _ => errs.push(Diag::new("FDG0009", *sp, format!("there is no C file {}; paths start in the folder of this file", full.display()))),
+                    Err(e) => errs.push(Diag::new("FDG0009", *sp, e)),
                 }
             } else if let Some(stem) = name.strip_suffix(".js") {
                 // JavaScript for the browser target: its exported functions are what `extern fn` imports
                 let text = if f.std {
-                    crate::stdlib::STD_JS.iter().find(|m| m.0 == stem).map(|m| (format!("fledge-{stem}.mjs"), m.1.to_string()))
+                    crate::stdlib::STD_JS.iter().find(|m| m.0 == stem).map(|m| (format!("fledge-{stem}.mjs"), m.1.to_string())).ok_or_else(|| format!("there is no JavaScript file {name}"))
                 } else {
-                    let dir = Path::new(&f.shown).parent().unwrap_or(Path::new(""));
-                    std::fs::read_to_string(dir.join(name)).ok().map(|t| (name.rsplit('/').next().unwrap_or(name).to_string(), t))
+                    self.linked(f, name).and_then(|full| std::fs::read_to_string(full).map_err(|e| format!("cannot read {name}: {e}"))).map(|t| (name.rsplit('/').next().unwrap_or(name).to_string(), t))
                 };
                 match text {
-                    Some((n, t)) if !p.native.js.iter().any(|x| x.0 == n) => {
+                    Ok((n, t)) if !p.native.js.iter().any(|x| x.0 == n) => {
                         p.native.js_syms.extend(js_exports(&t));
                         p.native.js.push((n, t));
                     }
-                    Some(_) => {}
-                    None => errs.push(Diag::new("FDG0009", *sp, format!("there is no JavaScript file {name}; paths start in the folder of this file"))),
+                    Ok(_) => {}
+                    Err(e) => errs.push(Diag::new("FDG0009", *sp, e)),
                 }
             } else if name.is_empty() || name.starts_with('-') || !name.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-.+".contains(&c)) {
                 errs.push(Diag::new("FDG0009", *sp, format!("`{name}` is no library name; write the name without `lib` and ending, as for -l: link \"z\" for libz")));

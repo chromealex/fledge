@@ -39,7 +39,7 @@ A small part of TOML: sections, `key = "text"`, and `key = { k = "v", ... }` on 
 [package]
 name = "app"              # lower-case letters, digits, _; starts with a letter; not a keyword or Windows device
 version = "0.1.0"
-capabilities = "net, fs"  # what the package does; shown on add; checked once permissions exist
+capabilities = "net, fs"  # what its code may do outside itself; code that does more does not compile
 
 [dependencies]
 geom = "1.2.0"                                                  # index package, at least 1.2.0
@@ -90,6 +90,34 @@ deps = { vecs = "vecs" }
 `[root]` records what fledge.toml asked; when fledge.toml changes, `fetch` resolves again (`--locked` fails
 instead, for CI). `rev` is the full commit; `dl` says where the files are when that is not `source`: a git
 repository or the download URL of a registry. `id` is the folder name under deps/ and is unique in the lock.
+
+## Capabilities of a package
+
+A package names in `capabilities` what its code does outside itself, with the names of `allow` (`fledge spec
+permissions`): `read`, `write`, `fs` (both), `net`, `process`, `env`, `ffi`, `llm`, `device`. Names only, no values
+such as `net:HOST`. Code of a package that uses something else is error FDG0028, in `check`, `run`, `test` and `build`
+of every program that loads the file. The message has the package, the call and the line to write:
+
+```text
+package `geom` uses `read_file`, which needs `read`, but its fledge.toml does not declare that; its author adds: capabilities = "net, read"
+```
+
+- The package whose code has the call declares it, not the one that calls that package. If A calls B and B reads
+  files, B declares `read`. `fledge add` and `update` print `new_capabilities` (`"geom: read"`) and `all_capabilities`
+  (`"read: geom, vecs"`: what the whole tree may do and which package brings it); fledge.lock has them per package.
+- A function counts where it is written, not where it is called. A closure of your program that reads a file and is
+  handed to a package counts for your program. `let f = fs.list` in a package counts for the package.
+- All code of a loaded file counts: functions that nothing calls, globals, and its `test` blocks; a generic function
+  once it is used.
+- `extern fn`, `link`, and the modules that reach C directly (`c`, `vk`, `com`, `objc`, `js`, ...) need `ffi`. C code can do everything, so read `ffi` (and `process`)
+  as "everything".
+- Your own program is not affected. `allow` lines still limit the program with all its packages (FDG0018).
+- The capabilities in an index entry and in fledge.lock must be those of the package's fledge.toml, else FDG0027.
+- `fledge publish` (also `--dry-run`) checks all files of the package first. `fledge fix` never changes a fetched package.
+
+This checks what an author says against the Fledge code. It shows intent and changes of it: a text library that
+starts to need `net` is visible in an update. It is no sandbox: a package that declares `ffi` or `process` can do all
+that you can.
 
 ## Public and internal code
 
@@ -203,7 +231,7 @@ What is refused:
   index), a changed file in the cache or in deps/, a hash that does not fit. Only a pin of a tag or branch that is no
   version moves, and only with `fledge update`. A changed cache is fetched again; deps/ is never overwritten by `fetch`.
 - FDG0027, data refused. Addresses: only `https`, `ssh`, `file` and paths (`http` only to this machine itself), no
-  password in them, no control characters, spaces or quotes, no `-` first. Hashes: exactly `sha256-` and 64 lower-case
+  password in them, no control characters, spaces or quotes, no `-` first, no network share (`//host/dir`). Hashes: exactly `sha256-` and 64 lower-case
   digits, `rev` exactly a full commit; a missing one is an error. Names: the rule above, and no Windows device (`con`,
   `nul`, `com1`). Files: no links, submodules, special files, `..`, `.git`, `\`, `:`, names that differ only in case,
   names that Windows changes; at most 20,000 files, 256 MiB, paths of 200 bytes and 32 folders; fledge.toml 1 MiB,
@@ -213,16 +241,19 @@ What is refused:
   a name that looks like a standard module or a dependency you have (`js0n`, `vect0rs`); `--as NAME` says it is meant.
 - Folders: fledge writes only in its cache and in deps/, never through a link, and `remove` deletes only folders that
   the lock names. Files are made under another name and moved, so an interrupted or second command leaves no half.
-- git gets its repository by name, no prompts, hooks or templates. curl gets no redirect to another protocol. A
+- git gets its repository by name, no prompts, hooks or templates; your own git settings apply (ssh, proxy, credentials). curl gets no redirect to another protocol. A
   registry token goes only to the host of the index, over https or to this machine, and follows no redirect.
 - `publish` takes only files that git tracks, so an ignored `.env` stays at home.
-- `link "x.c"` in a package names only C files of that package (FDG0009).
+- A package that uses a capability it does not declare does not compile (FDG0028, above).
+- `link "x.c"` and `link "x.js"` in a package name only files of that package (FDG0009); no other line of a package
+  names a file, except `use`. Not checked: what its C files `#include`, also outside the package and its hash.
 - Offline (`--offline`, and `check`, `run`, `test`, `build` always): no network at all; what is missing is an error.
 
-What fledge does not protect against: a package that is harmful from its first version, or an author whose account is
-taken over (hashes pin content, they do not say who made it; there are no signatures yet); bugs in git, curl or a
-C compiler; another program of your user that changes the cache between check and compile; names that no rule
-finds similar. Look at `new_capabilities` of `fledge add` and `update`, and at the code.
+What fledge does not protect against: a package that is harmful within what it declares, above all with `ffi` or
+`process`: capabilities are a check of declared intent, not a sandbox. C code has all your rights, which is why
+fledge does not check what it includes; an author whose account is taken over (hashes pin content, they do not say
+who made it; there are no signatures yet); bugs in git, curl or a C compiler; another program of your user that
+changes the cache between check and compile; names that no rule finds similar. Look at `new_capabilities` of `fledge add` and `update`, and at the code.
 
 ## Not yet
 

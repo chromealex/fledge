@@ -7,17 +7,33 @@
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#ifndef pthread_mutex_lock // as in src/runtime.c, which defines them when it comes before
+#define pthread_mutex_t SRWLOCK
+#define PTHREAD_MUTEX_INITIALIZER SRWLOCK_INIT
+#define pthread_mutex_lock AcquireSRWLockExclusive
+#define pthread_mutex_unlock ReleaseSRWLockExclusive
+#endif
+#else
+#include <pthread.h>
+#endif
 
 // the runtime's checks of capabilities (spec/permissions.md); each stops the program when it is not allowed
 void tn_cap_path(const char *path, int32_t how);
 
+// any thread may log or change these: log_fd under the lock, the others with atomics
 static int log_fd = 2, log_min = 1, log_json = 0;
-static char log_why[256];
+static pthread_mutex_t log_lock = PTHREAD_MUTEX_INITIALIZER;
+static _Thread_local char log_why[256];
 
-int32_t fdg_log_enabled(int32_t level) { return level >= log_min; }
-void fdg_log_set_level(int32_t level) { log_min = level; }
-void fdg_log_set_json(int32_t on) { log_json = on; }
-int32_t fdg_log_is_json(void) { return log_json; }
+int32_t fdg_log_enabled(int32_t level) { return level >= __atomic_load_n(&log_min, __ATOMIC_RELAXED); }
+void fdg_log_set_level(int32_t level) { __atomic_store_n(&log_min, level, __ATOMIC_RELAXED); }
+void fdg_log_set_json(int32_t on) { __atomic_store_n(&log_json, on, __ATOMIC_RELAXED); }
+int32_t fdg_log_is_json(void) { return __atomic_load_n(&log_json, __ATOMIC_RELAXED); }
 const char *fdg_log_why(void) { return log_why; }
 
 // Messages go to this file from now on, added at its end; "" means stderr again.
@@ -35,8 +51,10 @@ int32_t fdg_log_to(const char *path) {
             return -1;
         }
     }
+    pthread_mutex_lock(&log_lock);
     if (log_fd != 2) close(log_fd);
     log_fd = fd;
+    pthread_mutex_unlock(&log_lock);
     return 0;
 }
 
@@ -59,11 +77,13 @@ const char *fdg_log_time(void) {
 
 // One whole line in one write, so that lines of several processes do not mix.
 void fdg_log_line(const char *s, int64_t n) {
+    pthread_mutex_lock(&log_lock);
     while (n > 0) {
         ssize_t k = write(log_fd, s, (size_t)n);
         if (k < 0 && errno == EINTR) continue;
-        if (k <= 0) return;
+        if (k <= 0) break;
         s += k;
         n -= k;
     }
+    pthread_mutex_unlock(&log_lock);
 }
