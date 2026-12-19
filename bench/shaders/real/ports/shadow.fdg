@@ -42,7 +42,8 @@ fn shadow(@location(0) uv: vec2, light: Light, shadow_map: texture2d, positions:
 	let coord = bias * light.light_space * vec4(pos, 1.0)
 	let shade = filter_pcf(shadow_map, smp, coord / coord.w)
 	let n = normalize(normal)
-	let l = normalize(light.light_pos.xyz - pos)
+	// twice: the sample normalizes it in the vertex shader and again per pixel
+	let l = normalize(normalize(light.light_pos.xyz - pos))
 	let diffuse = max(dot(n, l), AMBIENT) * color
 	return vec4(diffuse * shade, 1.0)
 }

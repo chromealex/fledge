@@ -40,10 +40,11 @@ fn corner(a: vec3, b: vec3, c: vec3) -> vec3 {
 
 @compute(10, 10)
 fn cloth(@builtin(global_invocation_id) id: uvec3, particle_in: [Particle], particle_out: [Particle], p: Params, push: Push) {
-	let w = p.particle_count.x
-	let h = p.particle_count.y
-	let x = int(id.x)
-	let y = int(id.y)
+	let w = u32(p.particle_count.x)
+	let h = u32(p.particle_count.y)
+	let one = u32(1)
+	let x = id.x
+	let y = id.y
 	let index = y * w + x
 	if index > w * h {
 		return
@@ -52,59 +53,57 @@ fn cloth(@builtin(global_invocation_id) id: uvec3, particle_in: [Particle], part
 	let vel = particle_in[index].vel.xyz
 	// gravity, then the springs to the neighbours
 	var force = p.gravity.xyz * p.particle_mass
-	if x > 0 {
-		force += spring_force(p, particle_in[index - 1].pos.xyz, pos, p.rest_dist_h)
+	if x > u32(0) {
+		force += spring_force(p, particle_in[index - one].pos.xyz, pos, p.rest_dist_h)
 	}
-	if x < w - 1 {
-		force += spring_force(p, particle_in[index + 1].pos.xyz, pos, p.rest_dist_h)
+	if x < w - one {
+		force += spring_force(p, particle_in[index + one].pos.xyz, pos, p.rest_dist_h)
 	}
-	if y < h - 1 {
+	if y < h - one {
 		force += spring_force(p, particle_in[index + w].pos.xyz, pos, p.rest_dist_v)
 	}
-	if y > 0 {
+	if y > u32(0) {
 		force += spring_force(p, particle_in[index - w].pos.xyz, pos, p.rest_dist_v)
 	}
-	if x > 0 && y < h - 1 {
-		force += spring_force(p, particle_in[index + w - 1].pos.xyz, pos, p.rest_dist_d)
+	if x > u32(0) && y < h - one {
+		force += spring_force(p, particle_in[index + w - one].pos.xyz, pos, p.rest_dist_d)
 	}
-	if x > 0 && y > 0 {
-		force += spring_force(p, particle_in[index - w - 1].pos.xyz, pos, p.rest_dist_d)
+	if x > u32(0) && y > u32(0) {
+		force += spring_force(p, particle_in[index - w - one].pos.xyz, pos, p.rest_dist_d)
 	}
-	if x < w - 1 && y < h - 1 {
-		force += spring_force(p, particle_in[index + w + 1].pos.xyz, pos, p.rest_dist_d)
+	if x < w - one && y < h - one {
+		force += spring_force(p, particle_in[index + w + one].pos.xyz, pos, p.rest_dist_d)
 	}
-	if x < w - 1 && y > 0 {
-		force += spring_force(p, particle_in[index - w + 1].pos.xyz, pos, p.rest_dist_d)
+	if x < w - one && y > u32(0) {
+		force += spring_force(p, particle_in[index - w + one].pos.xyz, pos, p.rest_dist_d)
 	}
 	force += -p.damping * vel
 	// integrate
 	let f = force * (1.0 / p.particle_mass)
-	var new_pos = pos + vel * p.delta_t + 0.5 * f * p.delta_t * p.delta_t
-	var new_vel = vel + f * p.delta_t
+	particle_out[index].pos = vec4(pos + vel * p.delta_t + 0.5 * f * p.delta_t * p.delta_t, 1.0)
+	particle_out[index].vel = vec4(vel + f * p.delta_t, 0.0)
 	// out of the sphere, and still
-	let sphere_dist = new_pos - p.sphere_pos.xyz
+	let sphere_dist = particle_out[index].pos.xyz - p.sphere_pos.xyz
 	if length(sphere_dist) < p.sphere_radius + 0.01 {
-		new_pos = p.sphere_pos.xyz + normalize(sphere_dist) * (p.sphere_radius + 0.01)
-		new_vel = vec3(0.0)
+		particle_out[index].pos.xyz = p.sphere_pos.xyz + normalize(sphere_dist) * (p.sphere_radius + 0.01)
+		particle_out[index].vel = vec4(0.0)
 	}
-	particle_out[index].pos = vec4(new_pos, 1.0)
-	particle_out[index].vel = vec4(new_vel, 0.0)
 	if push.calculate_normals == u32(1) {
 		var normal = vec3(0.0)
-		if y > 0 {
-			if x > 0 {
-				normal += corner(particle_in[index - 1].pos.xyz - pos, particle_in[index - w - 1].pos.xyz - pos, particle_in[index - w].pos.xyz - pos)
+		if y > u32(0) {
+			if x > u32(0) {
+				normal += corner(particle_in[index - one].pos.xyz - pos, particle_in[index - w - one].pos.xyz - pos, particle_in[index - w].pos.xyz - pos)
 			}
-			if x < w - 1 {
-				normal += corner(particle_in[index - w].pos.xyz - pos, particle_in[index - w + 1].pos.xyz - pos, particle_in[index + 1].pos.xyz - pos)
+			if x < w - one {
+				normal += corner(particle_in[index - w].pos.xyz - pos, particle_in[index - w + one].pos.xyz - pos, particle_in[index + one].pos.xyz - pos)
 			}
 		}
-		if y < h - 1 {
-			if x > 0 {
-				normal += corner(particle_in[index + w].pos.xyz - pos, particle_in[index + w - 1].pos.xyz - pos, particle_in[index - 1].pos.xyz - pos)
+		if y < h - one {
+			if x > u32(0) {
+				normal += corner(particle_in[index + w].pos.xyz - pos, particle_in[index + w - one].pos.xyz - pos, particle_in[index - one].pos.xyz - pos)
 			}
-			if x < w - 1 {
-				normal += corner(particle_in[index + 1].pos.xyz - pos, particle_in[index + w + 1].pos.xyz - pos, particle_in[index + w].pos.xyz - pos)
+			if x < w - one {
+				normal += corner(particle_in[index + one].pos.xyz - pos, particle_in[index + w + one].pos.xyz - pos, particle_in[index + w].pos.xyz - pos)
 			}
 		}
 		particle_out[index].normal = vec4(normalize(normal), 0.0)

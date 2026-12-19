@@ -38,17 +38,24 @@ fn tap(acc: vec4, off: vec2, dir: vec2, len: vec2, lob: float, clp: float, c: ve
 // adds the direction (xy) and length (z) of one of the 4 bilinear corners, weighed by w;
 // the luma of the + around it: a above, b left, c centre, d right, e below
 fn edge(acc: vec3, w: float, la: float, lb: float, lc: float, ld: float, le: float) -> vec3 {
+	var to = acc
 	let dc = ld - lc
 	let cb = lc - lb
+	var len_x = rcp_lo(max(abs(dc), abs(cb)))
 	let dir_x = ld - lb
-	var len_x = clamp(abs(dir_x) * rcp_lo(max(abs(dc), abs(cb))), 0.0, 1.0)
+	to.x += dir_x * w
+	len_x = clamp(abs(dir_x) * len_x, 0.0, 1.0)
 	len_x *= len_x
+	to.z += len_x * w
 	let ec = le - lc
 	let ca = lc - la
+	var len_y = rcp_lo(max(abs(ec), abs(ca)))
 	let dir_y = le - la
-	var len_y = clamp(abs(dir_y) * rcp_lo(max(abs(ec), abs(ca))), 0.0, 1.0)
+	to.y += dir_y * w
+	len_y = clamp(abs(dir_y) * len_y, 0.0, 1.0)
 	len_y *= len_y
-	return acc + vec3(dir_x * w, dir_y * w, (len_x + len_y) * w)
+	to.z += len_y * w
+	return to
 }
 
 fn easu_filter(src: texture2d, smp: sampler, ip: uvec2, c: Consts) -> vec3 {
@@ -103,15 +110,13 @@ fn easu_filter(src: texture2d, smp: sampler, ip: uvec2, c: Consts) -> vec3 {
 	var dir_r = dir2.x + dir2.y
 	let zro = dir_r < 1.0 / 32768.0
 	dir_r = rsq_lo(dir_r)
-	if zro {
-		dir_r = 1.0
-		dir.x = 1.0
-	}
+	dir_r = select(dir_r, 1.0, zro)
+	dir.x = select(dir.x, 1.0, zro)
 	dir *= dir_r
 	var len = e.z * 0.5
 	len *= len
 	let stretch = (dir.x * dir.x + dir.y * dir.y) * rcp_lo(max(abs(dir.x), abs(dir.y)))
-	let len2 = vec2(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len)
+	let len2 = vec2(1.0 + (stretch - 1.0) * len, 1.0 + -0.5 * len)
 	let lob = 0.5 + (1.0 / 4.0 - 0.04 - 0.5) * len
 	let clp = rcp_lo(lob)
 	// the 4 nearest taps clamp the result

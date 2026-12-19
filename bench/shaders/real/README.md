@@ -46,6 +46,7 @@ The ports are in `ports/`. All of the render ports use the same Fledge vertex sh
 ```
 cd bench/shaders && npm install --no-save gpt-tokenizer && python3 real/bench.py 3
 python3 real/bench.py --test     # every version once at a small size, outputs compared (part of tests/shaders.sh)
+python3 real/native.py           # the machine code of each port and its original, compared (nothing is timed)
 ```
 
 ## Method
@@ -69,6 +70,8 @@ Every version is checked against `original`: relative 1e-4 for the compute shade
 lighting passes, with at most 0.1-0.2% of the values allowed to differ (fast math), and exactly for `scan`. GPU
 time comes from Metal's GPU timestamps around a command buffer that holds one dispatch or draw. Each run takes the
 median of 30 such buffers, and the table reports the best of the runs, because other agents load the CPU.
+The versions take turns: each round runs every version once, in an order that rotates and reverses. The GPU times
+below were measured before that, with all runs of the original first, so the order may have shifted them.
 
 Compile time is the best of 10 wall-clock calls: `fledge shader` to MSL or to SPIR-V, `glslangValidator` (GLSL or
 HLSL to SPIR-V) and `naga` (WGSL to SPIR-V). Tokens are counted with o200k_base, without comments or blank
@@ -84,6 +87,44 @@ exist upstream for any of these shaders. No HLSL column for:
 - `cloth`: through glslang and SPIRV-Cross, its two buffers alias one binding and its push constant is lost.
 - `shadow`, `gltf_pbr` and the Bevy shaders: the projects have no HLSL version.
 
+## The same math
+
+A port must compute what its original computes, step by step. On 2026-12-19 all 14 ports were compared with their
+originals line by line, and 10 were corrected, in both directions:
+
+- Work the original does and the port had saved: `cloth` and `nbody` store, read back and store again; `gltf_pbr`
+  computes the light's intensity twice; `shadow` normalizes the light's direction twice; `scan` reads before it
+  selects and has separate loops for full and partial blocks; `ssao` multiplies by 0 or 1 instead of branching.
+- Work the port had added or ordered differently: `easu` adds the two edge lengths one after the other; `bloom_up`
+  and `taa` convert and divide whole vectors; `deferred` starts from the ambient term.
+
+**The GPU times, tokens and compile times below are from the ports before this correction.**
+
+`native.py` checks it without a clock: it compiles both versions to the machine code of this GPU (applegpu_g15d)
+and compares the code. Bytes of code:
+
+| Shader | Fledge | Original | Why they differ |
+|---|---|---|---|
+| nbody | 946 | 946 | the same code, byte for byte |
+| rcas | 3106 | 3106 | same size, not the same bytes |
+| ssao | 1812 | 1812 | same size, not the same bytes |
+| easu | 11372 | 11370 | 2 bytes, not traced |
+| shadow | 1458 | 1460 | 2 bytes, not traced |
+| tonemap | 1528 | 1530 | 2 bytes, not traced |
+| bloom_down | 988 | 984 | 4 bytes, not traced |
+| cloth | 3072 | 3076 | 4 bytes, not traced |
+| cas | 1936 | 1944 | 8 bytes, not traced |
+| bloom_up | 794 | 806 | 12 bytes, not traced |
+| taa | 2944 | 3064 | 84 bytes are the NaN-ordered `!=` that naga and SPIRV-Cross write; about 34 are `any` against `\|\|` |
+| scan | 2268 | 2724 | 440 bytes are naga's loop counters and zeroed workgroup memory |
+| deferred | 1490 | 2034 | the lights are in a uniform block; as a storage buffer, like the port's, the original is 1498 |
+| gltf_pbr | 2314 | 5160 | the same: 2312 with the lights in a storage buffer |
+
+So `deferred`, `gltf_pbr` and `scan` do not compare the languages alone: the buffer kind that Fledge requires for
+arrays, and what naga adds for safety, change the code that runs. Two more differences come from Fledge itself:
+`sample` always reads mip level 0 (the code size stays the same; the textures have one level except the cubes), and
+a fragment shader returns a vec4, where `ssao` writes one float.
+
 ## What the numbers say
 
 The tables below hold the 11 render shaders. The compute shaders (`nbody`, `cloth`, `scan`) pass `--test` but
@@ -95,10 +136,10 @@ tied, apart from `scan` at 4M, where Fledge took 0.050 ms against 0.070.
 - GPU time: in most rows all versions tie, within 3% or within the noise between runs. Fledge gives Metal the
   code a person would write, and the originals reach Metal through SPIRV-Cross, which also writes plain MSL.
   The rows that differ:
-  - `easu` loses: it takes 15% longer than the original at 4K (0.727 against 0.632 ms) and 36% longer at 1080p. The cause is
-    not known. Metal kept `easu_filter` as four real calls, so the emitter now inlines every helper, but the gap
-    stayed. The optimized LLVM IR of both versions has the same number of texture gathers, multiplies,
-    divisions and selects, and the SPIR-V route of the port is just as slow.
+  - `easu` was slower: 15% at 4K (0.727 against 0.632 ms) and 36% at 1080p. The cause is not known. That port
+    added the two edge lengths in one step, `(len_x + len_y) * w`, where the original adds them one after the
+    other. Nothing else changed its machine code by more than 2 bytes. It is corrected, but not timed yet.
+    The order of the runs, with the original always first, is the other suspect.
   - `bloom_down` and `bloom_up` tie. Their 1080p passes take 0.08 to 0.18 ms and jump between two speeds from run
     to run. `bloom_up` was 25% slower than the original in one run and 22% faster in the next, with the same
     port. Five more runs of each in the same session gave 0.143 for both, and 0.077 for both in `bloom_down`. So the 🟢 and 🔴
@@ -130,7 +171,7 @@ Still missing (the ports work around them; listed in QUEUE.md):
 
 - arrays in a uniform buffer: `deferred` reads its lights from a storage buffer instead.
 - depth textures: `taa` reads its depth from a float texture.
-- `?:`, and `any` or `!=` on vectors.
+- `any` and `!=` on vectors.
 - push constants: the Vulkan originals' push constants become a uniform buffer.
 - a helper function cannot take an `image2d`. This is a WGSL limit, and it is now reported as FDG0013.
 

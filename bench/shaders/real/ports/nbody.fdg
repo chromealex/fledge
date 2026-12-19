@@ -22,19 +22,19 @@ const GROUP = 256
 
 @compute(256)
 fn nbody(@builtin(global_invocation_id) gid: uvec3, @builtin(local_invocation_id) lid: uvec3, particles: [Particle], p: Params, @workgroup(512) shared: [vec4]) {
-	let index = int(gid.x)
-	let l = int(lid.x)
-	if index >= p.particle_count {
+	let index = gid.x
+	let count = u32(p.particle_count)
+	if index >= count {
 		return
 	}
 	let position = particles[index].pos
 	var acceleration = vec3(0.0)
 	var i = 0
 	while i < p.particle_count {
-		if i + l < p.particle_count {
-			shared[l] = particles[i + l].pos
+		if u32(i) + lid.x < count {
+			shared[lid.x] = particles[u32(i) + lid.x].pos
 		} else {
-			shared[l] = vec4(0.0)
+			shared[lid.x] = vec4(0.0)
 		}
 		barrier()
 		for j in 0..GROUP {
@@ -45,11 +45,10 @@ fn nbody(@builtin(global_invocation_id) gid: uvec3, @builtin(local_invocation_id
 		barrier()
 		i += SHARED_DATA_SIZE
 	}
-	var vel = particles[index].vel
-	vel = vec4(vel.xyz + p.delta_t * acceleration, vel.w + 0.1 * p.delta_t)
+	particles[index].vel.xyz += p.delta_t * acceleration
 	// the position in the color gradient
-	if vel.w > 1.0 {
-		vel.w -= 1.0
+	particles[index].vel.w += 0.1 * p.delta_t
+	if particles[index].vel.w > 1.0 {
+		particles[index].vel.w -= 1.0
 	}
-	particles[index].vel = vel
 }
