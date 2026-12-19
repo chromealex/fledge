@@ -7,6 +7,10 @@ before 2.0. Features marked experimental may still change in 1.x.
 
 The first stable release. Everything below is new since 0.5; earlier versions are summarised at the end.
 
+### Language
+
+- Fixed: a `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
+
 ### Install
 
 - Prebuilt archives for macOS (arm64, x64), Linux (x64, arm64; glibc 2.34 or newer) and Windows x64 (10 or newer), each with a
@@ -96,6 +100,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - `fledge FILE` runs a file, so `#!/usr/bin/env fledge` scripts work.
 - Packages from git (experimental): `fledge add`, `remove`, `update`, `fetch`, `vendor`, `hash`, `publish`, `yank`,
   `search`; fledge.toml and fledge.lock (spec/packages.md).
+  Their checks are much stricter than in earlier versions, with the codes FDG0025 to FDG0027: update before you use packages.
+  A package names in `capabilities` what its code does outside itself (files, network, programs, C); code that does
+  more does not compile (FDG0028).
 - Debugging (experimental): `fledge build -g` for lldb and gdb with formatters for Fledge values, `--trace` lists
   the calls that led to a runtime error, `fledge dap` and a VS Code debugger (spec/debugging.md).
 
@@ -132,6 +139,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 ### Fixes
 
 - Release builds call sin and cos by their own names, so results match `fledge run` on macOS.
+- `audio.mix` gave different last bits in `run` and `build --release` on ARM64: the C of the standard modules was built
+  with fused multiply-add in one and without it in the other. Now `a * b + c` has two roundings everywhere.
 - The http server no longer stalls on a large upload after a large answer.
 - Image decoding on Linux x86-64 read the size too early.
 - Many fixes found by the differential fuzzer (JIT, release C, bytecode interpreter must agree) and by the http and
@@ -147,7 +156,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - A function value given to another thread (`spawn f()`, `http` and `websocket` handlers, `jobs`) takes a copy of what
   it captured with it. Before, it used the memory of the function that made it, also after that had returned.
   A change that the copy would hide is FDG0012: the function changes captured data or a global variable, or the data
-  of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`.
+  of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`. A module-level `let` that nothing in
+  the program changes may be read.
 
 ### Upgrading from 0.5
 

@@ -299,6 +299,7 @@ static struct {
     void (*slist_free_all)(struct curl_slist *);
     CURLM *(*multi_init)(void);
     int (*multi_add)(CURLM *, CURL *);
+    int (*pause)(CURL *, int);
     int (*multi_remove)(CURLM *, CURL *);
     int (*multi_perform)(CURLM *, int *);
     int (*multi_poll)(CURLM *, void *, unsigned, int, int *);
@@ -329,7 +330,7 @@ static void h_curl_open(void) {
     H_SYM(perform, "curl_easy_perform") H_SYM(getinfo, "curl_easy_getinfo") H_SYM(cleanup, "curl_easy_cleanup")
     H_SYM(reset, "curl_easy_reset") H_SYM(strerror, "curl_easy_strerror") H_SYM(slist_append, "curl_slist_append")
     H_SYM(slist_free_all, "curl_slist_free_all") H_SYM(multi_init, "curl_multi_init")
-    H_SYM(multi_add, "curl_multi_add_handle") H_SYM(multi_remove, "curl_multi_remove_handle")
+    H_SYM(pause, "curl_easy_pause") H_SYM(multi_add, "curl_multi_add_handle") H_SYM(multi_remove, "curl_multi_remove_handle")
     H_SYM(multi_perform, "curl_multi_perform") H_SYM(multi_poll, "curl_multi_poll")
     H_SYM(multi_info_read, "curl_multi_info_read") H_SYM(multi_cleanup, "curl_multi_cleanup")
 #undef H_SYM
@@ -354,14 +355,17 @@ typedef struct {
     size_t text_n, text_cap;
     h_buf head;              // header lines of the last answer, "name: value\r\n"
     int status, done, result;
+    int paused;              // a stream with enough data waiting takes no more until http.read
     char err[256];
     int limited, llm;        // capabilities are limited; the request is the llm module's (spec/permissions.md)
     char *denied;            // a redirect to a host that is not allowed, which stopped the transfer
 } h_call;
 static __thread CURL *h_easy; // kept, so that connections to the same host are used again
 
+#define H_PART (256 * 1024) // about the largest part of a stream that http.read gives
 static size_t h_on_data(char *p, size_t size, size_t n, void *u) {
     h_call *c = u;
+    if (c->multi && c->data.n >= H_PART) { c->paused = 1; return 0x10000001; } // CURL_WRITEFUNC_PAUSE: again later
     n *= size;
     if (c->text && c->text_n + n <= c->text_cap) {
         memcpy(c->text + c->text_n, p, n);
@@ -569,6 +573,7 @@ static h_call *h_streams[H_STREAMS];
 static pthread_mutex_t h_streams_lock = PTHREAD_MUTEX_INITIALIZER;
 // Runs the transfer until there is body data, or it ended. 0 when it ended.
 static int h_pump(h_call *c) {
+    if (c->paused && c->data.n == 0) { c->paused = 0; curl.pause(c->easy, 0); } // CURLPAUSE_CONT
     while (!c->done && c->data.n == 0) {
         int running = 0, left;
         curl.multi_perform(c->multi, &running);

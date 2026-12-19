@@ -16,6 +16,7 @@ Prints `FAIL ...` lines and exits 1 if any check fails:
   gpt-tokenizer, or NODE_PATH) and always at most 560 bytes.
 An example that starts with `[` is a fledge.toml: `fledge fetch` (FDG0026: `fledge update` after the tag v1.0.0 of
 ../geom moved) shows its code, next to a git repository ../geom with the versions 1.0.0 and 1.1.0 (FDG0026: only those it names).
+FDG0028: the example is the fledge.toml of geom, whose code reads a file; `fledge check` of a program that uses it.
 In an example, a line `// file: NAME.fdg` starts another file of the program; the first file is main.fdg.
 A line `// host.c` ends the Fledge code of a library (`@export fn`): the lines after it are the body of `main` of a
 C host, which includes <stdio.h> and main.h; the example is built with `fledge build --lib static` (a debug
@@ -149,8 +150,10 @@ def package_example(code, toml, d):
     os.makedirs(app)
     git(repo, "init", "-q")
 
+    own = toml if code == "FDG0028" else None
+
     def version(v, text):
-        for name, t in (("fledge.toml", f'[package]\nname = "geom"\nversion = "{v}"\n'), ("geom.fdg", text)):
+        for name, t in (("fledge.toml", own or f'[package]\nname = "geom"\nversion = "{v}"\n'), ("geom.fdg", text)):
             with open(os.path.join(repo, name), "w", encoding="utf-8", newline="\n") as f:
                 f.write(t)
         git(repo, "add", "-A")
@@ -161,9 +164,16 @@ def package_example(code, toml, d):
         with open(os.path.join(app, "fledge.toml"), "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
 
-    version("1.0.0", "fn one() -> int {\n\treturn 1\n}\n")
+    one = 'fn one() -> str {\n\treturn read_file("x")\n}\n'
+    version("1.0.0", one if own else "fn one() -> int {\n\treturn 1\n}\n")
     os.environ["FLEDGE_HOME"] = os.path.join(d, "home")
     try:
+        if own:
+            project('[dependencies]\ngeom = { git = "../geom", version = "1.0.0" }\n')
+            rc, out = fledge("fetch", cwd=app)
+            with open(os.path.join(app, "main.fdg"), "w", encoding="utf-8", newline="\n") as f:
+                f.write("use geom\n\nfn main() {\n\tprint(1)\n}\n")
+            return fledge("check", "main.fdg", cwd=app) if rc == 0 else (rc, "fetch: " + out)
         if code == "FDG0026":
             project('[dependencies]\ngeom = { git = "../geom", version = "1.0.0" }\n')
             rc, out = fledge("fetch", cwd=app)

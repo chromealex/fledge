@@ -112,7 +112,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("jobs", "_add _cancel wait count", 0),
     ("llm", "_getenv", ENV),
     ("llm", "_net", LLM),
-    ("llm", "_get _text _count_l _valid _quote _piece", 0),
+    ("llm", "_get _text _count_l _valid _quote _piece _buf _add _whole _drop", 0),
     ("log", "_to", WRITE),
     ("log", "_enabled _set_level _set_json _is_json _why _time _line", 0),
     ("mail", "_send", NET),
@@ -139,7 +139,8 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         sqlite3_column_count sqlite3_column_type sqlite3_column_int64 sqlite3_column_double \
         sqlite3_column_text sqlite3_column_blob sqlite3_column_bytes sqlite3_column_name \
         sqlite3_changes64 sqlite3_last_insert_rowid sqlite3_libversion free _null _is_null _transient \
-        _dup _blank _copy _allow _limited sqlite3_limit", 0),
+        _dup _blank _copy _allow _limited sqlite3_limit _cache_new _cache_get _cache_put _cache_take _cache_pop \
+        _cache_free", 0),
     ("terminal", "_isatty _color_on _size _raw _strip _progress write set_color key", 0),
     ("time", "now monotonic sleep make duration _offset _split _format _parse", 0),
     ("unicode", "_len _width _change _part is_letter is_digit is_space", 0),
@@ -509,6 +510,47 @@ pub fn check(files: &Files, p: &Prog, pol: &Policy) -> Vec<Diag> {
         need(u.bits, &u.what, u.sp, &mut errs);
     }
     errs
+}
+
+/// The names that give `bits`, the fewest: `fs` for read and write.
+fn names_of(bits: u8) -> Vec<&'static str> {
+    let mut left = bits;
+    let mut out = vec![];
+    for n in NAMES {
+        if n.1 & bits == n.1 && n.1 & left != 0 {
+            left &= !n.1;
+            out.push(n.0);
+        }
+    }
+    out
+}
+
+/// Uses in the files of packages of what their fledge.toml does not declare (FDG0028), the first of each package and
+/// capability. The package whose code has the use must declare it, not the one that calls it.
+pub fn undeclared(files: &Files, p: &Prog) -> Vec<Diag> {
+    let mut seen: Vec<(String, u8)> = vec![];
+    let mut errs = vec![];
+    for u in uses(files, p) {
+        let Some((id, name, list, have)) = files.package_of(u.file) else { continue };
+        let miss = u.bits & !have & !seen.iter().filter(|s| s.0 == id).fold(0, |a, s| a | s.1);
+        if miss == 0 {
+            continue;
+        }
+        errs.push(missing(&name, &list, miss, &u));
+        seen.push((id, miss));
+    }
+    errs
+}
+/// The same for the files of the project itself, before it is published as package `name`.
+pub fn undeclared_own(files: &Files, p: &Prog, name: &str, list: &[String], have: u8) -> Vec<Diag> {
+    let own = uses(files, p).into_iter().filter(|u| files.package_of(u.file).is_none() && u.bits & !have != 0);
+    own.map(|u| missing(name, list, u.bits & !have, &u)).collect()
+}
+fn missing(name: &str, list: &[String], miss: u8, u: &Use) -> Diag {
+    let add = names_of(miss);
+    let mut all: Vec<&str> = list.iter().map(|s| s.as_str()).chain(add.iter().copied()).collect();
+    all.sort();
+    Diag::new("FDG0028", u.sp, format!("package `{name}` uses {}, which needs `{}`, but its fledge.toml does not declare that; its author adds: capabilities = \"{}\"", u.what, add.join(", "), all.join(", ")))
 }
 
 /// Calls `f` for every expression in `s`, inner ones too, without changing anything.
