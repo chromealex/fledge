@@ -14,6 +14,7 @@ No classes, boxing, exceptions, streams, or `null` for every type: structs, func
 | interface (experimental, `fledge spec interfaces`) | `interface Sized { fn size(x: Self) -> int }`, `impl Sized for Point { fn size(p: Point) -> int { return 2 } }` |
 | generics | `fn top[T: ord](a: [T]) -> T { return a[0] }` |
 | threads, `synchronized`, `AtomicLong` | `let t = spawn work(5)`, `wait(t)`, `lock mu as v { }`, `atomic(0)` |
+| a field or object that several threads change | a compile error (FDG0011, FDG0012): `let n = atomic(0)`, `lock mu as v { }`, a channel, or `parallel for q in ps { q.x += 1.0 }`, where each part changes its own `q` |
 
 ## Habits that are wrong in Fledge
 

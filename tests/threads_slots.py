@@ -25,7 +25,8 @@ SLOTS_LATER = {
     'function value of the round before': ('', 'var f: fn(int) -> T = i => item(i)', 'a[i] = f(i)', 'f = i => a[(i+1)%n]'),
 }
 SLOTS_OK = {
-    'read by built-ins': ('', 'let b = map(range(0, n), i => a[(i+1)%n])\nlet c = len(a)', 'if c > 0 { a[i] = b[i] }'),
+    'read by built-ins': ('', 'let b = map(range(0, n), i => a[(i+1)%n])\nlet c = count(a, x => x == a[0])', 'if c > 0 { a[i] = b[i] }'),
+    'items before': ('', 'var c = 0\nfor x in a { if x == a[0] { c += 1 } }', 'if c > 0 { a[i] = item(i+c) }'),
 }
 fledge = sys.argv[1]
 tmp = tempfile.TemporaryDirectory()
@@ -49,7 +50,7 @@ def slots(t, top, before, loop, after=''):
 def refused(name):
     global bad
     out = subprocess.run([fledge, 'check', at], capture_output=True, text=True).stdout
-    if '"code":"FDG0011"' not in out or re.search(r'"code":"FDG(?!0011)', out):
+    if '"code":"FDG0011"' not in out or re.search(r'"code":"FDG(?!0011)', out) or not re.search(r'not a fresh array \(line \d+ gives', out):
         print(f'FAIL {name} is accepted: {out[:300]}')
         bad = 1
 

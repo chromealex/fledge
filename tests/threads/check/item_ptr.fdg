@@ -1,0 +1,16 @@
+// expect FDG0012 "stores a ptr in its item"
+link "c"
+
+extern fn malloc(n: long) -> ptr
+extern fn free(p: ptr)
+
+struct Ent {
+	x: int
+	p: ptr
+}
+
+fn main() {
+	let es = map(range(0, 9), i => Ent { x: i, p: malloc(1) })
+	parallel for e in es { e.p = malloc(8) }
+	for e in es { free(e.p) }
+}

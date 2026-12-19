@@ -17,6 +17,7 @@ Like Swift without classes, protocols or methods, but structs, arrays and maps a
 | `static func +` (experimental) | `fn +(a: Point, b: Point) -> Point { return Point { x: a.x + b.x, y: a.y + b.y } }` |
 | `enum`, `switch` | `enum E { A(int), B }`, `match` |
 | `async`, actors | `let t = spawn work(5)`, `wait(t)`, `lock mu as v { }` |
+| a class instance that several tasks change (`Sendable`) | a compile error (FDG0011, FDG0012): `let n = atomic(0)`, `lock mu as v { }`, a channel, or `parallel for q in ps { q.x += 1.0 }`, where each part changes its own `q` |
 
 ## Habits that are wrong in Fledge
 

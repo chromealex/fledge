@@ -1,0 +1,14 @@
+// expect FDG0011 "data of `es`"
+struct Box {
+	v: [int]
+}
+
+fn add(b: Box) {
+	b.v[0] += 1
+}
+
+fn main() {
+	let es = [Box { v: [0] }, Box { v: [0] }]
+	parallel for e in es { add(e) }
+	print(es[0].v[0])
+}

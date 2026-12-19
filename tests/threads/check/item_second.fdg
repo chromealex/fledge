@@ -1,0 +1,18 @@
+// expect FDG0011 "change `Ent.x` of their own items"
+struct Ent {
+	name: str
+	x: f64
+	path: [int]
+	target: Ent?
+	f: fn(f64) -> f64
+}
+
+fn make() -> [Ent] {
+	return map(range(0, 9), i => Ent { name: "a", x: 0.0, path: [], target: none, f: v => v+1.0 })
+}
+
+fn main() {
+	let es = make()
+	let other = es
+	parallel for i in 0..8 { es[i].x = other[i].x+1.0 }
+}
