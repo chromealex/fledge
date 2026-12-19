@@ -145,6 +145,24 @@ fn check_path(p: &str) -> R<()> {
     Ok(())
 }
 
+/// The path in the package that `name` in the file `here` of it means; `None` when it leads out of the package or is no
+/// name a file of a package can have: an absolute path, a drive, a share, a device, a stream. Only the text decides.
+pub fn inside(here: &str, name: &str) -> Option<String> {
+    let mut at: Vec<&str> = here.split('/').collect();
+    at.pop();
+    for part in name.split('/') {
+        match part {
+            "." => {}
+            ".." => {
+                at.pop()?;
+            }
+            _ => at.push(part),
+        }
+    }
+    let p = at.join("/");
+    check_path(&p).ok().map(|_| p)
+}
+
 /// Reject case-folded file/directory collisions before materializing a tree.
 fn check_tree_paths<'a>(paths: impl IntoIterator<Item = &'a str>) -> R<()> {
     let mut seen: HashMap<String, (String, bool)> = HashMap::new();
@@ -537,7 +555,7 @@ pub fn is_name(s: &str) -> bool {
 }
 
 /// Names that Windows keeps for devices, also with an ending: no file or folder can have them there.
-fn is_device(stem: &str) -> bool {
+pub fn is_device(stem: &str) -> bool {
     let s = stem.to_ascii_uppercase();
     matches!(s.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
         || ["COM", "LPT"].iter().any(|p| s.strip_prefix(*p).is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")))
@@ -577,7 +595,7 @@ fn short(s: &str) -> String {
 
 /// `git` with nothing from outside that could make it work on another repository, run a program or ask: of the
 /// environment only what says how to connect and which settings files are read.
-fn git_cmd() -> Command {
+fn git_cmd() -> R<Command> {
     const KEEP: &[&str] = &["GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "GIT_SSL_CERT", "GIT_SSL_KEY", "GIT_PROXY_COMMAND", "GIT_EXEC_PATH", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"];
     let mut c = Command::new("git");
     for (k, _) in std::env::vars_os() {
@@ -587,12 +605,37 @@ fn git_cmd() -> Command {
             c.env_remove(k);
         }
     }
-    c.args(["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never"]);
+    c.arg("-c").arg(format!("core.hooksPath={}", no_hooks()?.to_string_lossy().replace('\\', "/")));
+    c.args(["-c", "core.fsmonitor=false", "-c", "protocol.allow=never"]);
     for p in ["https", "http", "ssh", "file"] {
         c.arg("-c").arg(format!("protocol.{p}.allow=always"));
     }
     c.env("GIT_TERMINAL_PROMPT", "0").env("GIT_ASKPASS", "true").env("SSH_ASKPASS", "true").env("GIT_NO_REPLACE_OBJECTS", "1").stdin(Stdio::null());
-    c
+    Ok(c)
+}
+
+/// The folder where git looks for hooks: an empty one that fledge makes and only the user may write to. A path that
+/// is not there would do only as long as nobody else can make it.
+fn no_hooks() -> R<PathBuf> {
+    let d = std::path::absolute(home().join("no-hooks")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(d.parent().unwrap_or(&d)).map_err(|e| format!("cannot make {}: {e}", d.display()))?;
+    #[allow(unused_mut)]
+    let mut b = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+    match b.create(&d) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(format!("cannot make {}: {e}", d.display())),
+        _ => {}
+    }
+    let m = std::fs::symlink_metadata(&d).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    let open = std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o022 != 0;
+    #[cfg(not(unix))]
+    let open = false;
+    if !m.file_type().is_dir() || open || std::fs::read_dir(&d).map_err(|e| e.to_string())?.next().is_some() {
+        return Err(refused(format!("{} must be an empty folder that only you can write to; remove it and fledge makes it again", d.display())));
+    }
+    Ok(d)
 }
 
 fn git_run(mut c: Command, args: &[&str]) -> R<Vec<u8>> {
@@ -605,19 +648,19 @@ fn git_run(mut c: Command, args: &[&str]) -> R<Vec<u8>> {
 
 /// git in the project of the user: only to read what `publish` needs.
 fn project_git(dir: &Path, args: &[&str]) -> R<String> {
-    let mut c = git_cmd();
+    let mut c = git_cmd()?;
     c.arg("-C").arg(dir);
     Ok(String::from_utf8_lossy(&git_run(c, args)?).trim().to_string())
 }
 
 /// git for a mirror in the cache, named outright: it never looks for a repository elsewhere.
-fn mirror_cmd(m: &Path) -> Command {
-    let mut c = git_cmd();
+fn mirror_cmd(m: &Path) -> R<Command> {
+    let mut c = git_cmd()?;
     c.arg("--git-dir").arg(m);
-    c
+    Ok(c)
 }
 fn git(m: &Path, args: &[&str]) -> R<Vec<u8>> {
-    git_run(mirror_cmd(m), args)
+    git_run(mirror_cmd(m)?, args)
 }
 fn gits(m: &Path, args: &[&str]) -> R<String> {
     Ok(String::from_utf8_lossy(&git(m, args)?).trim().to_string())
@@ -656,6 +699,11 @@ fn place(u: &str) -> R<Place> {
     let odd = u.is_empty() || u.len() > 2000 || u.starts_with('-') || u.contains("::") || u.chars().any(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '\\' | '<' | '>' | '`' | '|' | '^' | '{' | '}'));
     if odd {
         return Err(refused(format!("{:?} is not an address fledge takes", u.chars().take(80).collect::<String>())));
+    }
+    // //host/share is another machine on Windows, and %5C or %2F would hide one
+    let low = u.to_ascii_lowercase();
+    if low.starts_with("//") || low.starts_with("file:////") || low.starts_with("file:") && (low.contains("%5c") || low.contains("%2f")) {
+        return Err(refused(format!("`{u}` names no folder of this machine: write /DIR or file:///DIR")));
     }
     let drive = cfg!(windows) && u.len() > 2 && u.as_bytes()[0].is_ascii_alphabetic() && u[1..].starts_with(":/");
     if u.starts_with("file:///") || u.starts_with('/') || u.starts_with("./") || u.starts_with("../") || drive {
@@ -815,7 +863,7 @@ impl Ctx {
             let tmp = dir.with_extension(format!("tmp{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&tmp);
             let t = tmp.to_string_lossy().into_owned();
-            git_run(git_cmd(), &["clone", "--quiet", "--bare", "--no-local", "--no-tags", "--template=", "--no-recurse-submodules", "--", url, &t])?;
+            git_run(git_cmd()?, &["clone", "--quiet", "--bare", "--no-local", "--no-tags", "--template=", "--no-recurse-submodules", "--", url, &t])?;
             git_fetch(&tmp, url)?;
             std::fs::rename(&tmp, &dir).or_else(|e| if dir.join("HEAD").is_file() { Ok(()) } else { Err(e.to_string()) })?;
         }
@@ -886,7 +934,7 @@ impl Ctx {
             }
         }
         check_tree_paths(items.iter().map(|x| x.0.as_str()))?;
-        let mut c = mirror_cmd(&m).args(["cat-file", "--batch"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+        let mut c = mirror_cmd(&m)?.args(["cat-file", "--batch"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
         let input: String = items.iter().map(|x| format!("{}\n", x.1)).collect();
         let mut stdin = c.stdin.take().unwrap();
         let w = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
@@ -2538,5 +2586,34 @@ mod rev2_package_safety_tests {
         for p in ["src/main.fdg", "docs/read me.md", "assets/é.png"] {
             assert!(check_path(p).is_ok(), "{p:?}");
         }
+    }
+
+    #[test]
+    fn links_stay_in_the_package() {
+        assert_eq!(inside("geom.fdg", "c/in.c").as_deref(), Some("c/in.c"));
+        assert_eq!(inside("a/b/x.fdg", "../c/./in.c").as_deref(), Some("a/c/in.c"));
+        assert_eq!(inside("a/x.fdg", "../in.js").as_deref(), Some("in.js"));
+        for n in [
+            "../in.c", "a/../../in.c", "/etc/x.c", "//host/share/x.c", "///x.c", r"\\host\share\x.c", r"\\?\C:\x.c", r"\\.\C:\x.c", "//?/C:/x.c", "//./C:/x.c",
+            r"/\host/x.c", r"\/host/x.c", "C:/x.c", r"C:\x.c", "C:x.c", r"c\in.c", r"a/..\..\x.c", "nul.c", "c/CON.js", "COM1.x.c", "lpt\u{b9}.c", "aux .c", "in.c:s.c", "in.c::$DATA.c",
+            "c./x.c", "c /x.c", "a//x.c", ".git/x.c", "", ".", "..",
+        ] {
+            assert_eq!(inside("x.fdg", n), None, "{n}");
+        }
+    }
+
+    #[test]
+    fn addresses_of_shares_are_refused() {
+        for u in [
+            "//host/share/x", "file:////host/share/x", "FILE:////host/x", r"\\host\share", r"/\host/share", r"\/host/share", r"file:///\host/x", "file:///%5Chost/x", "file:///%5c%5chost/x",
+            "file:///%2Fhost/x", "file://host/share/x", r"\\?\C:\x", r"\\.\C:\x", "//?/C:/x", "//./pipe/x", "C:x", r"C:\x",
+        ] {
+            assert!(place(u).is_err(), "{u}");
+        }
+        for u in ["/src/x", "./x", "../x", "file:///src/x"] {
+            assert!(matches!(place(u), Ok(Place::Local)), "{u}");
+        }
+        assert!(index_base("//host/index").is_err());
+        assert!(index_base("/index").is_ok());
     }
 }
