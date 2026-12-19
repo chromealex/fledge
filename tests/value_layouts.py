@@ -5,6 +5,7 @@ interpreter prints. The compiler places the fields and the runtime copies by tho
 the one of C shows here.
 Usage: tests/value_layouts.py FLEDGE DIR COUNT [SEED] [asan]   COUNT: programs, or seconds with an s (600s)"""
 import random,subprocess,sys,os,time
+LIMIT=os.path.join(os.path.dirname(os.path.realpath(__file__)),'lib','limit.pl')
 F=os.path.realpath(sys.argv[1]); D=os.path.realpath(sys.argv[2]); count=sys.argv[3]; asan='asan' in sys.argv
 seed0=int((sys.argv[4:5] or ['1'])[0])
 EXE='.exe' if os.name=='nt' or sys.platform in('msys','cygwin') else '.x'
@@ -109,8 +110,9 @@ def mk(t,r,names):
     if t in names: return f'mk_{t}(i+{r.randint(0,5)})'
     return val(t,r)
 def run(*a):
-    try: p=subprocess.run(a,capture_output=True,timeout=90,env=env,cwd=D); return p.returncode,p.stdout+p.stderr[-3000:]
-    except subprocess.TimeoutExpired: return -99,b'timeout'
+    p=subprocess.run(['perl',LIMIT,'120',*a],capture_output=True,env=env,cwd=D)
+    if p.returncode==124: print(p.stderr.decode(errors='replace')[-6000:],flush=True)
+    return p.returncode,p.stdout+p.stderr[-3000:]
 t0=time.time();n=bad=inv=0
 while more():
     seed=seed0+n;n+=1

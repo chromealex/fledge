@@ -1,0 +1,6 @@
+compute run 16 1 1
+# planes, bones, turns (columns of 16 bytes), gain shift count _pad0, lights, last after, rig, picks, end _pad1 _pad2
+buf f f32 py [v for k in range(6) for v in (k, k * 0.5, 1, 9)] + [v for s in range(4) for v in (1 + s, 0, 0.25, 0, 0.5, 1, 0, 0, 0, s, 1, 0, s, 2, -s, 1)] + [1, 2, 3, 0, 0, 1, 0.5, 0, 0.25, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 2, 0] + [0.5, 8, 'i32:2', 0] + [v for s in range(3) for v in (s, 2, 1, 1.5 + s, 1, 0.5 * s, 0.25, 'i32:%d' % (s + 1))] + [5, 6, 7, 11, 100, 200, 300, 400] + [0.5] * 4 + [0.25, 0.5, 0.75, 1] + ['i32:%d' % v for v in (0, 1, 2, 3, 3, 2, 1, 0)] + [13, 17, 0, 0]
+buf cells f32 py [v for a, t in [(3, 2.5), (10, 4)] + [(0, 0)] * 16 for v in ('i32:%d' % a, 'i32:%d' % (a + 1), 'i32:%d' % (a + 2), t, t, 0.5, 1.5, t * 2)]
+buf out f32 zeros 192
+compare out tol=0.0001

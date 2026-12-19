@@ -12,10 +12,12 @@
 // index KIND@N gives (buf@2:PATH):
 //   buf:PATH          a buffer with the bytes of PATH; written back to PATH.out after the run
 //   tex:W:H:PATH      an rgba32float texture from PATH
+//   mip:W:H:LEVELS:PATH  the same with mip levels, one after the other, each half the size
 //   img:W:H:OUTPATH[:FMT]  a writable texture, rgba32float or FMT (r32float, rg32float, rgba16float, rgba8unorm,
 //                     rgba8snorm, r32uint, r32sint, rgba32uint, rgba32sint), written to OUTPATH after the run as
 //                     4 floats per pixel (lanes a format lacks: 0, 0, 1)
 //   arr:W:H:N:PATH    an rgba32float texture2d_array of N layers
+//   arrmip:W:H:N:PATH the same, with all smaller mip levels made from these layers
 //   tex3:W:H:D:PATH   an rgba32float texture3d
 //   depth:W:H:PATH    a depth32float texture, one float per pixel
 //   deptharr:W:H:N:PATH  a depth32float texture2d_array
@@ -24,10 +26,14 @@
 //   smp:linear|nearest[:repeat]  a sampler, clamp-to-edge or repeat; it also filters between mip levels
 //   accel:PATH        an instance acceleration structure (a buffer index): one instance, identity transform, mask
 //                     0xff, user id 0, of the opaque triangles of PATH (9 floats per triangle)
+//   accels:N:PATH     the same with N instances. PATH has for each 12 floats (the columns of its transform), then uint32:
+//                     mask, user id, opaque (0: its triangles are candidates), number of triangles; then all triangles
+//   table:N           a table of N textures (a buffer index): the next N texture resources are in it, as an argument
+//                     buffer of array<texture2d<float>, N> holds them
 // Options before FILE: --then ENTRY@N also dispatches the kernel ENTRY after the first one, with the
 // threadgroup counts that buffer N holds (an indirect dispatch: 3 uint32); --repeat N runs N times and prints the median GPU time in ms (GPU timestamps);
 // --r32 makes the render targets r32float (for a fragment shader that writes one float); --instances N draws N
-// instances of the 3 vertices.
+// instances of the 3 vertices; --depth draws with a depth buffer that keeps the nearest (less).
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <stdio.h>
@@ -63,11 +69,12 @@ static int cmp(const void *a, const void *b) { double x = *(double *)a, y = *(do
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        int repeat = 1, a = 1, r32 = 0, instances = 1;
+        int repeat = 1, a = 1, r32 = 0, instances = 1, zbuf = 0;
         const char *then = NULL;
         for (;;) {
             if (argc > a + 1 && !strcmp(argv[a], "--repeat")) { repeat = atoi(argv[a + 1]); a += 2; }
             else if (argc > a + 1 && !strcmp(argv[a], "--then")) { then = argv[a + 1]; a += 2; }
+            else if (argc > a && !strcmp(argv[a], "--depth")) { zbuf = 1; a += 1; }
             else if (argc > a && !strcmp(argv[a], "--r32")) { r32 = 1; a += 1; }
             else if (argc > a + 1 && !strcmp(argv[a], "--instances")) { instances = atoi(argv[a + 1]); a += 2; }
             else break;
@@ -87,12 +94,14 @@ int main(int argc, char **argv) {
         int render = !strcmp(mode, "render") || mesh;
         int r0 = mesh ? a + 10 : render ? a + 7 : a + 6;
         // acceleration structures that an instance structure uses: resident during the run
-        NSMutableArray *primAS = [NSMutableArray array];
+        NSMutableArray *primAS = [NSMutableArray array], *inTable = [NSMutableArray array];
         NSMutableArray *bufs = [NSMutableArray array], *texs = [NSMutableArray array], *smps = [NSMutableArray array];
         NSMutableArray *bufOut = [NSMutableArray array], *imgOut = [NSMutableArray array];
         // the explicit index of each resource of each kind, by its place in its list (-1: none). Not by object:
         // Metal gives the same sampler state for the same descriptor.
         NSMutableArray *bidx = [NSMutableArray array], *tidx = [NSMutableArray array], *sidx = [NSMutableArray array];
+        id<MTLBuffer> table = nil;
+        int slot = 0, slots = 0;
         for (int i = r0; i < argc; i++) {
             char rb[4200];
             snprintf(rb, sizeof rb, "%s", argv[i]);
@@ -104,46 +113,65 @@ int main(int argc, char **argv) {
                 idx = strtol(amp + 1, NULL, 10);
                 memmove(amp, colon, strlen(colon) + 1);
             }
-            NSUInteger before = bufs.count + texs.count + smps.count;
-            if (!strncmp(r, "accel:", 6)) {
+            NSUInteger before = bufs.count + texs.count + smps.count, texsBefore = texs.count;
+            if (!strncmp(r, "table:", 6)) {
+                slots = atoi(r + 6);
+                slot = 0;
+                table = [dev newBufferWithLength:slots * sizeof(MTLResourceID) options:MTLResourceStorageModeShared];
+                [bufs addObject:table];
+            } else if (!strncmp(r, "accel:", 6) || !strncmp(r, "accels:", 7)) {
                 if (!dev.supportsRaytracing) { printf("SKIP: this GPU has no ray tracing\n"); return 77; }
-                NSData *d = readAll(r + 6);
+                struct { float m[12]; uint32_t mask, user, opaque, triangles; } one = {{1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}, 0xff, 0, 1, 0}, *in = &one;
+                int n = 1; char path[4096];
+                if (r[5] == ':') snprintf(path, sizeof path, "%s", r + 6);
+                else if (sscanf(r + 7, "%d:%4095s", &n, path) != 2 || n < 1) { fprintf(stderr, "metalrun: bad %s\n", r); return 2; }
+                NSData *d = readAll(path);
+                size_t at = 0;
+                if (r[5] == ':') one.triangles = (uint32_t)(d.length / 36);
+                else { in = (void *)d.bytes; at = n * sizeof one; }
                 id<MTLBuffer> vb = [dev newBufferWithBytes:d.bytes length:d.length options:MTLResourceStorageModeShared];
-                MTLAccelerationStructureTriangleGeometryDescriptor *g = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
-                g.vertexBuffer = vb;
-                g.vertexStride = 12;
-                g.vertexFormat = MTLAttributeFormatFloat3;
-                g.triangleCount = d.length / 36;
-                g.opaque = YES;
-                MTLPrimitiveAccelerationStructureDescriptor *pd = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
-                pd.geometryDescriptors = @[ g ];
-                MTLAccelerationStructureSizes sz = [dev accelerationStructureSizesWithDescriptor:pd];
-                id<MTLAccelerationStructure> prim = [dev newAccelerationStructureWithSize:sz.accelerationStructureSize];
-                buildAccel(dev, prim, pd, sz);
-                MTLAccelerationStructureUserIDInstanceDescriptor inst;
-                memset(&inst, 0, sizeof inst);
-                for (int c = 0; c < 4; c++)
-                    for (int k = 0; k < 3; k++) inst.transformationMatrix.columns[c].elements[k] = c == k ? 1 : 0;
-                inst.mask = 0xff;
-                inst.accelerationStructureIndex = 0;
-                inst.userID = 0;
-                id<MTLBuffer> ib = [dev newBufferWithBytes:&inst length:sizeof inst options:MTLResourceStorageModeShared];
+                id<MTLBuffer> ib = [dev newBufferWithLength:n * sizeof(MTLAccelerationStructureUserIDInstanceDescriptor) options:MTLResourceStorageModeShared];
+                MTLAccelerationStructureUserIDInstanceDescriptor *inst = ib.contents;
+                NSMutableArray *prims = [NSMutableArray array];
+                for (int k = 0; k < n; k++) {
+                    if (at + in[k].triangles * 36ul > d.length) { fprintf(stderr, "metalrun: %s is too short\n", path); return 2; }
+                    MTLAccelerationStructureTriangleGeometryDescriptor *g = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
+                    g.vertexBuffer = vb;
+                    g.vertexBufferOffset = at;
+                    g.vertexStride = 12;
+                    g.vertexFormat = MTLAttributeFormatFloat3;
+                    g.triangleCount = in[k].triangles;
+                    g.opaque = in[k].opaque != 0;
+                    at += in[k].triangles * 36ul;
+                    MTLPrimitiveAccelerationStructureDescriptor *pd = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
+                    pd.geometryDescriptors = @[ g ];
+                    MTLAccelerationStructureSizes sz = [dev accelerationStructureSizesWithDescriptor:pd];
+                    id<MTLAccelerationStructure> prim = [dev newAccelerationStructureWithSize:sz.accelerationStructureSize];
+                    buildAccel(dev, prim, pd, sz);
+                    [prims addObject:prim];
+                    memcpy(&inst[k].transformationMatrix, in[k].m, sizeof in[k].m);
+                    inst[k].options = 0;
+                    inst[k].mask = in[k].mask;
+                    inst[k].intersectionFunctionTableOffset = 0;
+                    inst[k].accelerationStructureIndex = k;
+                    inst[k].userID = in[k].user;
+                }
                 MTLInstanceAccelerationStructureDescriptor *idd = [MTLInstanceAccelerationStructureDescriptor descriptor];
-                idd.instancedAccelerationStructures = @[ prim ];
-                idd.instanceCount = 1;
+                idd.instancedAccelerationStructures = prims;
+                idd.instanceCount = n;
                 idd.instanceDescriptorBuffer = ib;
                 idd.instanceDescriptorType = MTLAccelerationStructureInstanceDescriptorTypeUserID;
                 MTLAccelerationStructureSizes isz = [dev accelerationStructureSizesWithDescriptor:idd];
                 id<MTLAccelerationStructure> top = [dev newAccelerationStructureWithSize:isz.accelerationStructureSize];
                 buildAccel(dev, top, idd, isz);
-                [primAS addObject:prim];
+                [primAS addObjectsFromArray:prims];
                 [bufs addObject:top];
             } else if (!strncmp(r, "buf:", 4)) {
                 NSData *d = readAll(r + 4);
                 id<MTLBuffer> b = [dev newBufferWithBytes:d.bytes length:d.length options:MTLResourceStorageModeShared];
                 [bufs addObject:b];
                 [bufOut addObject:@[ b, [NSString stringWithFormat:@"%s.out", r + 4] ]];
-            } else if (!strncmp(r, "arr:", 4) || !strncmp(r, "tex3:", 5) || !strncmp(r, "depth:", 6) || !strncmp(r, "deptharr:", 9)) {
+            } else if (!strncmp(r, "arr:", 4) || !strncmp(r, "arrmip:", 7) || !strncmp(r, "tex3:", 5) || !strncmp(r, "depth:", 6) || !strncmp(r, "deptharr:", 9)) {
                 int w, h, n = 1; char path[4096];
                 int depth = r[0] == 'd', three = r[0] == 't', layered = r[0] == 'a' || !strncmp(r, "deptharr:", 9);
                 const char *q = strchr(r, ':') + 1;
@@ -154,6 +182,8 @@ int main(int argc, char **argv) {
                 td.pixelFormat = depth ? MTLPixelFormatDepth32Float : MTLPixelFormatRGBA32Float;
                 td.width = w; td.height = h;
                 if (three) td.depth = n; else td.arrayLength = n;
+                int mips = !strncmp(r, "arrmip:", 7);
+                for (int m = w > h ? w : h; mips && m > 1; m /= 2) td.mipmapLevelCount++;
                 td.usage = MTLTextureUsageShaderRead;
                 td.storageMode = MTLStorageModePrivate;
                 id<MTLTexture> t = [dev newTextureWithDescriptor:td];
@@ -166,9 +196,27 @@ int main(int argc, char **argv) {
                 for (int l = 0; l < (three ? 1 : n); l++)
                     [bl copyFromBuffer:up sourceOffset:(size_t)l * w * h * px sourceBytesPerRow:w * px sourceBytesPerImage:(size_t)w * h * px
                             sourceSize:MTLSizeMake(w, h, three ? n : 1) toTexture:t destinationSlice:l destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+                if (mips) [bl generateMipmapsForTexture:t];
                 [bl endEncoding];
                 [ucb commit];
                 [ucb waitUntilCompleted];
+                [texs addObject:t];
+            } else if (!strncmp(r, "mip:", 4)) {
+                int w, h, n; char path[4096];
+                if (sscanf(r + 4, "%d:%d:%d:%4095s", &w, &h, &n, path) != 4) { fprintf(stderr, "metalrun: bad %s\n", r); return 2; }
+                MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float width:w height:h mipmapped:YES];
+                td.mipmapLevelCount = n;
+                td.usage = MTLTextureUsageShaderRead;
+                td.storageMode = MTLStorageModeShared;
+                id<MTLTexture> t = [dev newTextureWithDescriptor:td];
+                NSData *d = readAll(path);
+                const char *p = d.bytes;
+                for (int l = 0; l < n; l++) {
+                    [t replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:l withBytes:p bytesPerRow:w * 16];
+                    p += (size_t)w * h * 16;
+                    w = w > 1 ? w / 2 : 1;
+                    h = h > 1 ? h / 2 : 1;
+                }
                 [texs addObject:t];
             } else if (!strncmp(r, "tex:", 4) || !strncmp(r, "img:", 4)) {
                 int w, h; char path[4096];
@@ -227,8 +275,13 @@ int main(int argc, char **argv) {
                 sd.sAddressMode = sd.tAddressMode = sd.rAddressMode = strstr(r, ":repeat") ? MTLSamplerAddressModeRepeat : MTLSamplerAddressModeClampToEdge;
                 [smps addObject:[dev newSamplerStateWithDescriptor:sd]];
             } else { fprintf(stderr, "metalrun: unknown resource %s\n", r); return 2; }
+            if (slot < slots && texs.count > texsBefore) {
+                ((MTLResourceID *)table.contents)[slot++] = ((id<MTLTexture>)texs.lastObject).gpuResourceID;
+                [inTable addObject:texs.lastObject];
+                [texs removeLastObject];
+            }
             if (bufs.count + texs.count + smps.count > before)
-                [(r[0] == 'b' || r[0] == 'a' && r[1] == 'c' ? bidx : r[0] == 's' ? sidx : tidx) addObject:@(idx)];
+                [(r[0] == 'b' || !strncmp(r, "table", 5) || r[0] == 'a' && r[1] == 'c' ? bidx : r[0] == 's' ? sidx : tidx) addObject:@(idx)];
         }
         // the index of each resource: given, or its place among those of its kind
         NSUInteger (^place)(NSArray *, NSUInteger) = ^NSUInteger(NSArray *list, NSUInteger i) {
@@ -322,6 +375,7 @@ int main(int argc, char **argv) {
             targetPaths = [[NSString stringWithUTF8String:argv[a + 6]] componentsSeparatedByString:@","];
             MTLPixelFormat tf = r32 ? MTLPixelFormatR32Float : MTLPixelFormatRGBA32Float;
             for (NSUInteger k = 0; k < targetPaths.count; k++) rd.colorAttachments[k].pixelFormat = tf;
+            if (zbuf) rd.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
             rps = [dev newRenderPipelineStateWithDescriptor:rd error:&err];
             if (!rps) { fprintf(stderr, "metalrun: %s\n", err.localizedDescription.UTF8String); return 1; }
             MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:tf width:W height:H mipmapped:NO];
@@ -335,6 +389,7 @@ int main(int argc, char **argv) {
                 id<MTLComputeCommandEncoder> e = [cb computeCommandEncoder];
                 [e setComputePipelineState:cps];
                 for (id<MTLAccelerationStructure> p in primAS) [e useResource:p usage:MTLResourceUsageRead];
+                for (id<MTLTexture> p in inTable) [e useResource:p usage:MTLResourceUsageRead];
                 for (NSUInteger i = 0; i < bufs.count; i++) {
                     if ([bufs[i] conformsToProtocol:@protocol(MTLAccelerationStructure)]) [e setAccelerationStructure:bufs[i] atBufferIndex:place(bufs, i)];
                     else [e setBuffer:bufs[i] offset:0 atIndex:place(bufs, i)];
@@ -355,9 +410,25 @@ int main(int argc, char **argv) {
                     pd.colorAttachments[k].clearColor = MTLClearColorMake(0, 0, 0, 0);
                     pd.colorAttachments[k].storeAction = MTLStoreActionStore;
                 }
+                if (zbuf) {
+                    MTLTextureDescriptor *zd = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:W height:H mipmapped:NO];
+                    zd.usage = MTLTextureUsageRenderTarget;
+                    zd.storageMode = MTLStorageModePrivate;
+                    pd.depthAttachment.texture = [dev newTextureWithDescriptor:zd];
+                    pd.depthAttachment.loadAction = MTLLoadActionClear;
+                    pd.depthAttachment.clearDepth = 1;
+                    pd.depthAttachment.storeAction = MTLStoreActionDontCare;
+                }
                 id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:pd];
+                if (zbuf) {
+                    MTLDepthStencilDescriptor *ds = [MTLDepthStencilDescriptor new];
+                    ds.depthCompareFunction = MTLCompareFunctionLess;
+                    ds.depthWriteEnabled = YES;
+                    [e setDepthStencilState:[dev newDepthStencilStateWithDescriptor:ds]];
+                }
                 [e setRenderPipelineState:rps];
                 for (id<MTLAccelerationStructure> p in primAS) [e useResource:p usage:MTLResourceUsageRead stages:MTLRenderStageFragment | (mesh ? MTLRenderStageMesh : 0)];
+                for (id<MTLTexture> p in inTable) [e useResource:p usage:MTLResourceUsageRead stages:MTLRenderStageVertex | MTLRenderStageFragment];
                 for (NSUInteger i = 0; i < bufs.count; i++) {
                     if ([bufs[i] conformsToProtocol:@protocol(MTLAccelerationStructure)]) {
                         [e setFragmentAccelerationStructure:bufs[i] atBufferIndex:place(bufs, i)];
@@ -365,6 +436,7 @@ int main(int argc, char **argv) {
                     }
                     [e setFragmentBuffer:bufs[i] offset:0 atIndex:place(bufs, i)];
                     if (mesh) [e setMeshBuffer:bufs[i] offset:0 atIndex:place(bufs, i)];
+                    else [e setVertexBuffer:bufs[i] offset:0 atIndex:place(bufs, i)];
                 }
                 for (NSUInteger i = 0; i < texs.count; i++) [e setFragmentTexture:texs[i] atIndex:place(texs, i)];
                 for (NSUInteger i = 0; i < smps.count; i++) [e setFragmentSamplerState:smps[i] atIndex:place(smps, i)];

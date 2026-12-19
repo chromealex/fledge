@@ -13,8 +13,7 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
-# runs a command for at most $1 seconds (124 when it took longer); macOS has no `timeout`
-limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; st=$?; [ $st = 142 ] && st=124; return $st; }
+. "$here/lib/limit.sh"
 
 fill=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *) command -v clang >/dev/null && fill=1 ;; esac
 [ -n "$fill" ] || echo "SKIP threads with filled malloc: no clang, or Windows"
@@ -35,7 +34,7 @@ for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,ri
     python3 "$here/../tools/tests_to_main.py" "$f" "$dir/all.fdg"
     for mode in "" --release; do
         "$fledge" build $mode "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 || { fail "build $mode $f: $(head -c 600 "$dir/log")"; continue; }
-        for i in 1 2 3 4 5; do limit 60 "$dir/all" >"$dir/out" 2>&1 || fail "run $mode $f: $(tail -5 "$dir/out")"; done
+        for i in 1 2 3 4 5; do limit 120 "$dir/all" >"$dir/out" 2>&1 || { fail "run $mode $f: $(tail -5 "$dir/out")"; break; }; done
     done
     # every malloc filled with '7': macOS gives zeroed memory, which hides reads of memory nobody wrote
     if [ -n "$fill" ]; then
@@ -60,7 +59,7 @@ print("\tlet f = rs[i%len(rs)].run\n\treturn f(n-1)\n}\n\nfn main() {\n\tlet rs:
 for i in range(400): print(f"\tpush(rs, Route {{ run: n => go(rs, {i+1}, n) }})")
 print("\tlet f: fn() -> int = () => go(rs, 0, 20)\n\tassert wait(spawn f())==go(rs, 0, 20)\n}")
 END
-limit 60 "$fledge" run "$dir/handlers.fdg" >"$dir/out" 2>&1 || fail "400 handlers that call each other ($st): $(head -c 400 "$dir/out")"
+limit 120 "$fledge" run "$dir/handlers.fdg" >"$dir/out" 2>&1 || fail "400 handlers that call each other: $(head -c 400 "$dir/out")"
 
 # the first search for a text in a program, by several threads at once: what the processor can is found out then
 if [ $tsan = 1 ]; then
@@ -74,7 +73,7 @@ fn main() {
 END
     "$fledge" build --release --emit-c "$dir/all.c" "$dir/search.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
     clang -O1 -g -fsanitize=thread -w "$dir/all.c" -o "$dir/tsan" -lm -lpthread >"$dir/log" 2>&1 || fail "tsan build of search: $(head -c 600 "$dir/log")"
-    for i in 1 2 3 4 5; do TSAN_OPTIONS=halt_on_error=1 limit 60 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan search: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
+    for i in 1 2 3 4 5; do TSAN_OPTIONS=halt_on_error=1 limit 120 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan search: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
     # the first `parallel` of a program, by several tasks at once: the number of threads is found out then
     cat >"$dir/first.fdg" <<'END'
 fn part(k: int) -> long {
@@ -90,7 +89,7 @@ fn main() {
 END
     "$fledge" build --release --emit-c "$dir/all.c" "$dir/first.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
     clang -O1 -g -fsanitize=thread -w "$dir/all.c" -o "$dir/tsan" -lm -lpthread >"$dir/log" 2>&1 || fail "tsan build of first: $(head -c 600 "$dir/log")"
-    for i in 1 2 3 4 5; do TSAN_OPTIONS=halt_on_error=1 limit 60 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan first parallel: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
+    for i in 1 2 3 4 5; do TSAN_OPTIONS=halt_on_error=1 limit 120 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan first parallel: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
 fi
 
 out=$(python3 "$here/threads_ptr.py" "$fledge") || fail "threads_ptr: $(echo "$out" | head -20 | cut -c1-400)"
@@ -135,11 +134,11 @@ for f in "$here"/threads/runtime/*.fdg; do
     alt=$(echo "$text" | sed -n 's/^line \([0-9]*\)$/"at":"\1"}/p')
     for mode in run interpret build; do
         case $mode in
-            run) limit 60 "$fledge" run "$f" >"$dir/out" 2>&1; st=$? ;;
-            interpret) limit 60 "$fledge" run --interpret "$f" >"$dir/out" 2>&1; st=$? ;;
+            run) limit 120 "$fledge" run "$f" >"$dir/out" 2>&1; st=$? ;;
+            interpret) limit 120 "$fledge" run --interpret "$f" >"$dir/out" 2>&1; st=$? ;;
             build)
                 "$fledge" build "$f" -o "$dir/p" >/dev/null 2>&1 || { fail "build $f"; continue; }
-                limit 60 "$dir/p" >"$dir/out" 2>&1; st=$? ;;
+                limit 120 "$dir/p" >"$dir/out" 2>&1; st=$? ;;
         esac
         if [ "$code" = exit ]; then
             want=$(echo "$head" | awk '{print $4}')

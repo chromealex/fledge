@@ -1,5 +1,8 @@
 // C side of the standard module `sqlite` (std/sqlite.fdg). SQLite itself is called from Fledge with `extern fn`;
 // these helpers only handle C memory and pointers. Only the C library here.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE // RTLD_DEFAULT, which older glibc hides
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
