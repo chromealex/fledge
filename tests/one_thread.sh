@@ -134,6 +134,9 @@ fn main() {
 E
 want threads job linker
 
+# every place of the runtime that catches errors registers that (tn_catcher), else the error ends the program
+awk '/tn_guard = &|tn_catching = 1/ && before !~ /TN_CATCHES\(\)/ { print "line " NR ": " $0; bad = 1 } { before = $0 } END { exit bad }' "$here/../src/runtime.c" > log.txt || fail "no TN_CATCHES() before: $(cat log.txt)"
+
 # modules whose C starts threads or may be called from one, even when the program only names them
 mods="http jobs process"
 [ "$(uname)" = Darwin ] && mods="$mods window audio"

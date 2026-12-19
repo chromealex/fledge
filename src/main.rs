@@ -555,7 +555,10 @@ fn main() {
         "shader" => {
             let t = target.as_deref().unwrap_or_else(|| die("shader needs --target msl, wgsl, spirv, hlsl or glsl".into()));
             let t = fledge::shader::Target::parse(t).unwrap_or_else(|| die(format!("there is no target `{t}`; there are msl, wgsl, spirv, hlsl, glsl (GLSL ES 3.00 where it can, else 3.10), webgl2 (GLSL ES 3.00) and gles310")));
-            let code = fledge::shader::compile(&prog, t, entry.as_deref()).unwrap_or_else(|e| fail("FDG0000", e));
+            let code = fledge::shader::compile(&prog, t, entry.as_deref()).unwrap_or_else(|e| match e.strip_prefix("FDG0023: ") {
+                Some(m) => fail("FDG0023", m.to_string()),
+                None => fail("FDG0000", e),
+            });
             tick("shader", t0);
             match out {
                 Some(o) => {

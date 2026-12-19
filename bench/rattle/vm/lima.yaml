@@ -1,0 +1,43 @@
+# The Linux machine that builds Rattle, which runs only on x86-64 Linux. An arm64 guest; Rosetta runs the x86-64
+# programs in it. It sees two folders of the host and nothing of the home folder. See vm.sh.
+minimumLimaVersion: 2.3.0
+vmType: vz
+arch: aarch64
+images:
+- location: /Volumes/KINGSTON/fledge-build/rattle/dl/ubuntu-24.04-server-cloudimg-arm64.img
+  arch: aarch64
+  digest: sha256:ea34206e23c020547e9545654f3ac9369bfd6e02b5d29e0686b143a14cbe73a7
+cpus: 12
+memory: 32GiB
+disk: 50GiB
+vmOpts:
+  vz:
+    rosetta:
+      enabled: true
+      binfmt: true
+mountType: virtiofs
+mounts:
+- location: /Volumes/KINGSTON/fledge-build/rattle/dl
+  mountPoint: /dl
+  writable: false
+- location: /Volumes/RATTLE/exchange
+  mountPoint: /exchange
+  writable: true
+user:
+  name: bench
+  comment: bench
+  home: /home/bench
+ssh:
+  loadDotSSHPubKeys: false
+  forwardAgent: false
+containerd:
+  system: false
+  user: false
+propagateProxyEnv: false
+networkOpts:
+  hostLoopback: false
+portForwards:
+- guestIP: 0.0.0.0
+  guestIPMustBeZero: false
+  guestPortRange: [1, 65535]
+  ignore: true
