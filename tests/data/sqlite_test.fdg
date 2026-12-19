@@ -8,6 +8,18 @@ fn setup() -> sqlite.Db! {
 	return db
 }
 
+test "infinity and NaN" {
+	let db = sqlite.open(":memory:")?
+	let inf = 1e308*10.0
+	let nan = inf-inf
+	let r = sqlite.rows(db, "select ?, ?, ?", [sqlite.Float(inf), sqlite.Float(-inf), sqlite.Float(nan)])?[0]
+	assert sqlite.as_float(r[0])==inf
+	assert sqlite.as_float(r[1])==-inf
+	// SQLite has no NaN: it stores null
+	assert sqlite.as_text(r[2])==""
+	sqlite.close(db)
+}
+
 test "insert, select and the kinds of values" {
 	let db = setup()?
 	sqlite.begin(db)?
@@ -61,6 +73,47 @@ test "errors" {
 	if let _ = sqlite.open("/no/such/folder/x.db") { assert false } else e { assert contains(e, "/no/such/folder/x.db") }
 	sqlite.close(db)
 	if let _ = sqlite.run(db, "select 1", [sqlite.Int(1)]) { assert false } else e { assert contains(e, "closed") }
+}
+
+test "query reads rows one by one" {
+	let db = setup()?
+	sqlite.begin(db)?
+	for i in 0..1000 {
+		sqlite.run(db, "insert into users(name, age, score) values(?, ?, ?)", [sqlite.Text("u"+str(i)), sqlite.Int(long(i%7)), sqlite.Float(0.5)])?
+	}
+	sqlite.commit(db)?
+	let q = sqlite.query(db, "select name, age from users where age = ? order by id", [sqlite.Int(3)])?
+	var n = 0
+	var ages: long = 0
+	while true {
+		if let r = sqlite.next(q) {
+			assert sqlite.as_text(r[0])=="u"+str(3+7*n)
+			ages += sqlite.as_int(r[1])
+			n += 1
+		} else {
+			break
+		}
+	}
+	assert n==143
+	assert ages==429
+	assert q.err==""
+	if let _ = sqlite.next(q) { assert false }
+	// the same SQL while a query of it runs, and after it ends early
+	let a = sqlite.query(db, "select id from users order by id", [])?
+	let b = sqlite.query(db, "select id from users order by id", [])?
+	assert sqlite.as_int((sqlite.next(a)??[sqlite.Null])[0])==1
+	assert sqlite.as_int((sqlite.next(a)??[sqlite.Null])[0])==2
+	assert sqlite.as_int((sqlite.next(b)??[sqlite.Null])[0])==1
+	sqlite.stop(a)
+	if let _ = sqlite.next(a) { assert false }
+	assert len(sqlite.rows(db, "select id from users order by id", [])?)==1000
+	sqlite.stop(b)
+	// an error while reading
+	let bad = sqlite.query(db, "select abs(?)", [sqlite.Int(-9223372036854775807-1)])?
+	if let _ = sqlite.next(bad) { assert false }
+	assert contains(bad.err, "integer overflow")
+	if let _ = sqlite.query(db, "select nope from users", []) { assert false } else e { assert contains(e, "no such column: nope") }
+	sqlite.close(db)
 }
 
 test "a database in a file" {
