@@ -5,6 +5,7 @@ Strings are as in C#. No classes, exceptions, properties, LINQ or `null` for eve
 | C# | Fledge |
 |---|---|
 | `int`, `long`, `double`, `float` | the same; `double` is `f64`, `float` is `f32` |
+| `unchecked`, `checked` | the same words; without them int stops, long wraps: `unchecked(n*31)`, `checked { big += 1 }` |
 | `string`, `List<int>`, `Dictionary<string, int>` | `str`, `[int]`, `{str: int}` |
 | `int?`, `null` | `int?`, `return none`; other types are never none |
 | `throw`, `try`/`catch` | `fn f() -> int! { fail("bad") }`; `parse(s)?` or `if let v = parse(s) { } else e { }` |

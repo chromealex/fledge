@@ -1008,6 +1008,8 @@ fledge fix: no
 ## FDG1017 integer overflow
 
 An `int` `+ - *` left 32 bits at run time, or a value did not fit its type (`int(x)` of a long, a store into `[u8]`). Use `long` for big numbers.
+Where the result should wrap, as in a hash, write `unchecked(a*31+b)`. In `checked` code long, u64, i128 and u128 stop
+too (spec/numbers.md).
 
 ```wrong
 fn main() {
@@ -1784,6 +1786,26 @@ fn twice(n: int) -> int {
 }
 fn main() {
 	print(twice(2))
+}
+```
+
+fledge fix: no
+
+## FDG2111 checked or unchecked without effect
+
+Only from `fledge lint`. Nothing inside can overflow, or it does the same without the word: a long always wraps.
+
+```wrong
+fn main() {
+	let n = long(len(args()))
+	print(unchecked(n*31))
+}
+```
+
+```right
+fn main() {
+	let n = long(len(args()))
+	print(n*31)
 }
 ```
 

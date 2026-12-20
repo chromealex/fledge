@@ -5,6 +5,7 @@ Rust without lifetimes, borrows or methods (traits: `interface`, experimental); 
 | Rust | Fledge |
 |---|---|
 | `i32`, `i64` | `int` (overflow stops), `long` |
+| `a.wrapping_add(b)`, `x as u8` in a store; overflow checks of `i64` | `unchecked(n+k)`, `unchecked { n *= 31 }`; `checked(big*2)` |
 | `String`, `Vec<i32>`, `HashMap<String, i32>` | `str`, `[int]`, `{str: int}` |
 | `Option<i32>`, `Some(x)`, `None` | `int?`, the value, `return none`; `lookup(s) ?? 0` |
 | `Result<i32, String>`, `Err(e)` | `int!`, `fail("bad")`; `parse(s)?` |

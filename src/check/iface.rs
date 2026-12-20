@@ -367,7 +367,7 @@ impl<'a> Checker<'a> {
     }
     fn pass_op(&mut self, e: &mut Expr, t: &Ty) {
         if e.ty.widens(t) {
-            widen(e, t);
+            self.widen(e, t);
         } else if *t == Ty::F32 && e.ty == Ty::Float {
             self.to_f32(e);
         }

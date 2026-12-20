@@ -680,7 +680,7 @@ impl Analysis {
                 out.push(item(t.0, 7, "type".into()));
             }
         }
-        for k in crate::lexer::KEYWORDS.iter().chain(&["enum", "const", "use", "as", "extern", "link", "parallel", "lock", "none", "fail"]) {
+        for k in crate::lexer::KEYWORDS.iter().chain(&["enum", "const", "use", "as", "extern", "link", "parallel", "lock", "checked", "unchecked", "none", "fail"]) {
             if seen.insert(k.to_string()) {
                 out.push(item(k, 14, "keyword".into()));
             }
@@ -781,6 +781,7 @@ impl Walk<'_> {
             return self.stmts(&a.body);
         }
         match &st.k {
+            SK::Let(n, .., v, _) if n.starts_with('?') => self.expr(v), // made by src/wrap.rs
             SK::Let(_, nsp, _, _, _, v, id) => {
                 self.decl(*nsp, *id);
                 if let Some(Pt { ty: t @ Ty::Err, .. }) = self.pts.last_mut() {
@@ -877,10 +878,12 @@ impl Walk<'_> {
     fn expr(&mut self, e: &Expr) {
         self.pts.push(Pt { sp: e.sp, what: What::Expr, ty: e.ty.clone() });
         match &e.k {
+            EK::Var(n, _) if n.starts_with('?') => {}
             EK::Var(_, id) => self.pts.push(Pt { sp: e.sp, what: What::Local(self.k, *id), ty: e.ty.clone() }),
             EK::Call(name, nsp, args, callee) => {
                 match callee {
                     Callee::User(i) => self.pts.push(Pt { sp: *nsp, what: What::Call(*i), ty: e.ty.clone() }),
+                    Callee::Builtin(B::Wrap | B::Checked) => {} // all of an operation, see src/wrap.rs
                     Callee::Builtin(_) => self.pts.push(Pt { sp: *nsp, what: What::Builtin(name.clone()), ty: e.ty.clone() }),
                     _ => {}
                 }

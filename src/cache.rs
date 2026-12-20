@@ -50,7 +50,7 @@ impl Scan {
                 let numbers = args.iter().all(|a| scalar(&a.ty) || a.ty == Ty::Str);
                 match b {
                     B::Len => args.iter().for_each(|a| self.expr(a, false)),
-                    B::Sqrt | B::Floor | B::Abs | B::Min | B::Max | B::Int | B::Long | B::Float | B::U64 | B::I128 | B::U128 | B::Print | B::Str if numbers => {
+                    B::Sqrt | B::Floor | B::Abs | B::Min | B::Max | B::Int | B::Long | B::Float | B::U64 | B::I128 | B::U128 | B::Wrap | B::Checked | B::Print | B::Str if numbers => {
                         args.iter().for_each(|a| self.expr(a, false))
                     }
                     _ => self.bad = true,

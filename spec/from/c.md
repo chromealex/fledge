@@ -7,6 +7,7 @@ No pointers, manual memory, headers, macros or classes; a bad index or int overf
 | `int`, `long long`, `double` | `int` (32-bit), `long`, `f64` |
 | `uint8_t`, `int16_t` in arrays | `[u8]`, `[i16]`; reading one gives an int |
 | `char*`, `std::string` | `str`, immutable bytes: `s[0]` is an int, `s[0..2]` a str |
+| unsigned arithmetic that wraps, `-fwrapv` | `unchecked(n*31+k)`, `unchecked { n += k }` (spec/numbers.md) |
 | `int a[n]`, `std::vector<int>` | `var a = array(n, 0)`; `push(xs, 4)` |
 | `std::vector<S> v(n)`, `int t[n][4]` | `map(range(0, n), i => Point { x: 0.0, y: 0.0 })`, `map(range(0, n), i => array(4, 0))`, not push in a loop: item j is there before it is set. `array(n, x)` is for numbers, texts and value structs: an array or plain struct would be one shared by all places |
 | `std::map`, `unordered_map` | `{str: int}` (insertion order); sorted: `use collections` |

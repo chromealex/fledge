@@ -86,7 +86,7 @@ test "isqrt" {
 
 ## Mistakes agents make
 
-- `int` is 32 bits and stops the program on overflow (FDG1017). Use `long` for sums, sizes, times and products that can pass 2 billion.
+- `int` is 32 bits and stops the program on overflow (FDG1017). Use `long` for sums, sizes, times and products that can pass 2 billion. In a hash, `unchecked(h*31+c)` wraps.
 - Arrays, maps and structs are shared: `let b = a` is a second name. Use `copy(a)` for a new array or map.
 - An empty array or map needs a type: `let xs: [int] = []`.
 - Parameters and loop variables are read-only; copy into a `var`.

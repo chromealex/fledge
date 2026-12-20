@@ -192,6 +192,22 @@ PY
     kill $watcher 2>/dev/null
     wait $watcher 2>/dev/null
     watcher=
+    # an edit that only adds or takes away `unchecked` (spec/numbers.md) is a change
+    rm -f state out err stop
+    printf 'use time\n\nfn step(n: int) -> long {\n\treturn n*65536\n}\n\nfn main() {\n\tvar rounds = 0\n\twhile !file_exists("stop") {\n\t\trounds += 1\n\t\twrite_file("state", $"{rounds} {step(65537)}")\n\t\ttime.sleep(5)\n\t}\n}\n' > w.fdg
+    "$fledge" watch --hot $flag w.fdg > out 2> err &
+    watcher=$!
+    until_ '[ "$t" = 4295032832 ]'
+    sed 's/return.*/return unchecked(n*65536)/' w.fdg > w2 && mv w2 w.fdg
+    until_ '[ "$t" = 65536 ]'
+    sed 's/return.*/return n*65536/' w.fdg > w2 && mv w2 w.fdg
+    until_ '[ "$t" = 4295032832 ]'
+    grep -q 'restart\|rejected' err && fail "$mode: unchecked: $(cat err)"
+    touch stop
+    logged '"exit":0' 3
+    kill $watcher 2>/dev/null
+    wait $watcher 2>/dev/null
+    watcher=
     # no room left: the program goes on with the code it has, and says so at every change that does not fit
     for room in 2,256 4096,2; do
         [ $mode = interpret ] && [ $room = 4096,2 ] && continue # reloads are limited for machine code only

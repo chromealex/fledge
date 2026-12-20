@@ -97,7 +97,7 @@ fn first(w: World, k: int) -> [int] {
 	return []
 }
 
-fn checked(w: World, k: int) -> int! {
+fn checked_item(w: World, k: int) -> int! {
 	for i in 0..1000 {
 		w.name = text(i)
 		if i==k { fail(w.name) }
@@ -111,7 +111,7 @@ test "return and fail in the loop, then more rounds" {
 	for l in 0..30 {
 		let s = until(w, 5+l)
 		let p = first(w, 7+l)
-		let e = match checked(w, l) {
+		let e = match checked_item(w, l) {
 			ok(x) => ""
 			err(x) => x
 		}

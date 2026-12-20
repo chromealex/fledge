@@ -5,6 +5,7 @@
 //! to the variable in its block, the result is known here: warn, with the fix `var total: long = 0`.
 use crate::ast::{Op, Stmt, Ty, EK, SK, Expr};
 use crate::diag::Diag;
+use crate::wrap::Modes;
 
 fn lit(e: &Expr) -> Option<i128> {
     match &e.k {
@@ -28,9 +29,9 @@ fn writes(b: &[Stmt], id: usize) -> usize {
 }
 
 /// the step of `x += k` or `x = x + k` (or `-`) on local `id`
-fn step(s: &Stmt, id: usize) -> Option<i128> {
+fn step(s: &Stmt, id: usize, modes: &Modes) -> Option<i128> {
     let SK::Assign(Expr { k: EK::Var(_, v), .. }, op, r) = &s.k else { return None };
-    if *v != id {
+    if *v != id || modes.at(if op.is_some() { s.sp } else { r.sp }) == Some(false) {
         return None;
     }
     match (op, &r.k) {
@@ -43,7 +44,7 @@ fn step(s: &Stmt, id: usize) -> Option<i128> {
     }
 }
 
-pub fn overflow(b: &[Stmt], warns: &mut Vec<Diag>) {
+pub fn overflow(b: &[Stmt], modes: &Modes, warns: &mut Vec<Diag>) {
     for (i, s) in b.iter().enumerate() {
         match &s.k {
             SK::Let(name, nsp, _, true, ty, init, id) if init.ty == Ty::Int => {
@@ -54,7 +55,7 @@ pub fn overflow(b: &[Stmt], warns: &mut Vec<Diag>) {
                 for f in &b[i + 1..] {
                     let SK::For(_, _, lo, hi, body, _) = &f.k else { continue };
                     let (Some(lo), Some(hi)) = (lit(lo), lit(hi)) else { continue };
-                    let Some(k) = body.iter().find_map(|x| step(x, *id)) else { continue };
+                    let Some(k) = body.iter().find_map(|x| step(x, *id, modes)) else { continue };
                     let end = start + (hi - lo).max(0) * k;
                     if end > i32::MAX as i128 || end < i32::MIN as i128 {
                         let mut d = Diag::new(
@@ -70,11 +71,11 @@ pub fn overflow(b: &[Stmt], warns: &mut Vec<Diag>) {
                 }
             }
             SK::If(_, x, y) => {
-                overflow(x, warns);
-                overflow(y, warns);
+                overflow(x, modes, warns);
+                overflow(y, modes, warns);
             }
-            SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => overflow(x, warns),
-            SK::Match(m) => m.arms.iter().for_each(|a| overflow(&a.body, warns)),
+            SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => overflow(x, modes, warns),
+            SK::Match(m) => m.arms.iter().for_each(|a| overflow(&a.body, modes, warns)),
             _ => {}
         }
     }

@@ -5,6 +5,7 @@ No classes, boxing, exceptions, streams, or `null` for every type: structs, func
 | Java / Kotlin | Fledge |
 |---|---|
 | `int`, `long`, `double`, `Int`, `Double` | `int`, `long`, `f64` (`double` works too) |
+| `int` arithmetic that wraps; `Math.addExact` of longs | `unchecked(n*31+k)`; `checked(big+1)`. Without a word int stops, long wraps |
 | `String`, `List<Integer>`, `Map<String, Integer>` | `str`, `[int]`, `{str: int}` |
 | `null`, `Optional`, `T?`, `?:` | `int?`, `return none`, `lookup(s) ?? 0` |
 | `throw`, `try`/`catch` | `fn f() -> int! { fail("bad") }`; `parse(s)?` or `if let v = parse(s) { } else e { }` |

@@ -445,7 +445,7 @@ impl<'a> Walk<'a> {
         let items = a.first().is_some_and(|x| self.h.items(&x.ty));
         match b {
             // results that hold nothing of the arguments
-            B::Print | B::Str | B::Len | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::F32 | B::Sqrt | B::Floor | B::Chr => new(self),
+            B::Print | B::Str | B::Len | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::F32 | B::Sqrt | B::Wrap | B::Checked | B::Floor | B::Chr => new(self),
             B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::IsInt | B::IsLong | B::IsFloat | B::Exit | B::Snap | B::Abs => new(self),
             B::Split | B::Join | B::Find | B::Has | B::Any | B::All | B::Count | B::Sum | B::Range | B::Contains | B::Replace | B::Trim => new(self),
             B::Upper | B::Lower | B::StartsWith | B::EndsWith | B::Hash | B::Unhandled | B::Contract | B::CallLine => new(self),

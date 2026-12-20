@@ -703,7 +703,11 @@ __attribute__((noreturn, noinline, cold)) TN void tn_panic(int64_t code, int64_t
         static const char *const names[] = { "i8", "u8", "i16", "u16", "int", "u32", "long", "u64" };
         snprintf(m, sizeof m, code == 17 ? "%lld does not fit in %s" : "%llu does not fit in %s", (long long)a, names[b]); code = 17; break;
     }
-    case 217: snprintf(m, sizeof m, "int overflow: the result does not fit in 32 bits; use long"); code = 17; break;
+    case 217: // a: the kind of the type in `checked` code
+        if (a == 0) snprintf(m, sizeof m, "int overflow: the result does not fit in 32 bits; use long");
+        else snprintf(m, sizeof m, "%s overflow: the result %s", a == 6 ? "long" : a == 7 ? "u64" : a == 11 ? "i128" : "u128",
+            a == 6 ? "does not fit in 64 bits" : a == 7 ? "is below 0 or does not fit in 64 bits" : a == 11 ? "does not fit in 128 bits" : "is below 0 or does not fit in 128 bits");
+        code = 17; break;
     case 13: snprintf(m, sizeof m, "min or max of an empty array"); break;
     // limits of embedded programs (embed.rs)
     case 23: snprintf(m, sizeof m, "memory limit: the call may hold %lld bytes", (long long)a); break;
@@ -2231,12 +2235,12 @@ static int tn_fmt_128(char *b, tn_u128 x, int neg) {
 }
 TN tn_str *tn_str_i128(tn_i128 x) { char b[48]; return tn_mk(b, tn_fmt_128(b, (tn_u128)x, x < 0)); }
 TN tn_str *tn_str_u128(tn_u128 x) { char b[48]; return tn_mk(b, tn_fmt_128(b, x, 0)); }
-// int(x) and long(x) of an i128 or u128 that does not fit
+// int(x) and long(x) of an i128 or u128 that does not fit, and in `checked` code u64(x), i128(x) and u128(x)
 __attribute__((noreturn, noinline, cold)) TN void tn_no_fit(tn_u128 x, int64_t neg, int64_t kind, int64_t line) {
     TN_IN_PART();
     char b[48];
     tn_fmt_128(b, x, (int)neg);
-    snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1017\",\"message\":\"%s does not fit in %s\",\"line\":%lld}", b, kind == 4 ? "int" : "long", (long long)line);
+    snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1017\",\"message\":\"%s does not fit in %s\",\"line\":%lld}", b, kind == 4 ? "int" : kind == 6 ? "long" : kind == 7 ? "u64" : kind == 11 ? "i128" : "u128", (long long)line);
     tn_raise();
 }
 // a map entry has 8 bytes for the value, so it points to one of these
@@ -2246,6 +2250,27 @@ TN double tn_u128_f(tn_u128 x) { return (double)x; }
 TN float tn_i128_f32(tn_i128 x) { return (float)x; }
 TN float tn_u128_f32(tn_u128 x) { return (float)x; }
 // op: 0 division, 1 remainder
+// + - * (op 0, 1, 2) of `checked` code. Not with the built-ins of C compilers, whose 128-bit multiplication calls a
+// function that not every platform has.
+TN tn_i128 tn_over_i128(tn_i128 a, tn_i128 b, int64_t op, int64_t line) {
+    tn_u128 x = (tn_u128)a, y = (tn_u128)b, r;
+    int bad;
+    if (op == 0) { r = x + y; bad = (tn_i128)((x ^ r) & (y ^ r)) < 0; }
+    else if (op == 1) { r = x - y; bad = (tn_i128)((x ^ y) & (x ^ r)) < 0; }
+    else {
+        int neg = (a < 0) != (b < 0);
+        tn_u128 p = a < 0 ? 0 - x : x, q = b < 0 ? 0 - y : y, most = ((tn_u128)1 << 127) - !neg;
+        bad = q && p > most / q;
+        r = neg ? 0 - p * q : p * q;
+    }
+    if (__builtin_expect(bad, 0)) tn_panic(217, line, 11, 0);
+    return (tn_i128)r;
+}
+TN tn_u128 tn_over_u128(tn_u128 a, tn_u128 b, int64_t op, int64_t line) {
+    tn_u128 r = op == 0 ? a + b : op == 1 ? a - b : a * b;
+    if (__builtin_expect(op == 0 ? r < a : op == 1 ? a < b : b && a > ~(tn_u128)0 / b, 0)) tn_panic(217, line, 12, 0);
+    return r;
+}
 TN tn_i128 tn_div_i128(tn_i128 a, tn_i128 b, int64_t op, int64_t line) {
     if (b == 0) tn_panic(2, line, 0, 0);
     if (b == -1 && a == TN_I128_MIN) tn_panic(3, line, 0, 0);
@@ -7737,6 +7762,8 @@ TN void *tn_lib_closure(void *code, void *fn, void *ctx) {
 // functions with each i128 as two halves, and an i128 result written to *r.
 #define TN_W(x) ((tn_u128)x##1 << 64 | x##0)
 TN void tn_div_i128_w(tn_i128 *r, uint64_t a0, uint64_t a1, uint64_t b0, uint64_t b1, int64_t op, int64_t line) { *r = tn_div_i128((tn_i128)TN_W(a), (tn_i128)TN_W(b), op, line); }
+TN void tn_over_i128_w(tn_i128 *r, uint64_t a0, uint64_t a1, uint64_t b0, uint64_t b1, int64_t op, int64_t line) { *r = tn_over_i128((tn_i128)TN_W(a), (tn_i128)TN_W(b), op, line); }
+TN void tn_over_u128_w(tn_u128 *r, uint64_t a0, uint64_t a1, uint64_t b0, uint64_t b1, int64_t op, int64_t line) { *r = tn_over_u128(TN_W(a), TN_W(b), op, line); }
 TN void tn_div_u128_w(tn_u128 *r, uint64_t a0, uint64_t a1, uint64_t b0, uint64_t b1, int64_t op, int64_t line) { *r = tn_div_u128(TN_W(a), TN_W(b), op, line); }
 TN double tn_i128_f_w(uint64_t x0, uint64_t x1) { return tn_i128_f((tn_i128)TN_W(x)); }
 TN double tn_u128_f_w(uint64_t x0, uint64_t x1) { return tn_u128_f(TN_W(x)); }

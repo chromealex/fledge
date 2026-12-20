@@ -293,6 +293,10 @@ F
     done
 done
 
+# ints wrap on a GPU: `unchecked { }` around all code changes nothing
+mkdir "$dir/unchecked"
+python3 "$here/unchecked.py" "$fledge" "$dir/unchecked" || bad=1
+
 # Errors: code, a part of the message, then the program. A fix is applied with `fledge fix` and must check.
 expect() {
     local code=$1 part=$2

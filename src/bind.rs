@@ -159,7 +159,7 @@ struct Out {
 const RESERVED: &[&str] = &[
     "fn", "struct", "test", "let", "var", "if", "else", "while", "for", "in", "return", "break", "continue", "assert", "true",
     "false", "match", "len", "long", "int", "str", "min", "max", "print", "array", "push", "u64", "f64", "f32", "none", "fail",
-    "exit", "map", "copy", "sort", "hash", "range", "enum", "const", "use", "link", "extern", "spawn", "parallel", "com", "c",
+    "exit", "map", "copy", "sort", "hash", "range", "enum", "const", "use", "link", "extern", "spawn", "parallel", "checked", "unchecked", "com", "c",
     "ptr", "bool", "u32", "u8", "i8", "u16", "i16", "float", "double", "byte", "ulong", "uint", "short", "ushort", "sbyte", "i32",
     "i64", "type", "this_",
 ];

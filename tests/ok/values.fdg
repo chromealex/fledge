@@ -100,7 +100,7 @@ fn heaviest(ps: [Point]) -> Point? {
 	return best
 }
 
-fn checked(p: Point) -> Point! {
+fn validated(p: Point) -> Point! {
 	if p.mass<=0.0 {
 		fail("no mass")
 	}
@@ -213,11 +213,11 @@ test "optionals, results and enums hold points" {
 	}
 	let h = heaviest(ps)??pt(0.0)
 	assert h.mass==5.0
-	let ok = checked(pt(1.0))
+	let ok = validated(pt(1.0))
 	if let p = ok {
 		assert p.y==2.0
 	}
-	let bad = checked(Point { x: 0.0, y: 0.0, z: 0.0, mass: 0.0 })
+	let bad = validated(Point { x: 0.0, y: 0.0, z: 0.0, mass: 0.0 })
 	if let p = bad {
 		assert false
 	} else e {

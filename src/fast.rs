@@ -396,16 +396,17 @@ impl Look<'_> {
             // a thread-local line for the message of a false `requires`: no effect a program can see
             B::Line | B::CallLine => (false, false, Some(1)),
             B::Conc => return self.conc(a),
-            B::Globals => (true, false, Some(1)),
+            B::Globals | B::Wrap => (true, false, Some(1)),
+            B::Checked => (true, true, Some(2)),
         };
-        let makes = !matches!(b, B::Globals | B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::Contract | B::Line | B::CallLine | B::WriteFile | B::FileExists | B::Snap)
+        let makes = !matches!(b, B::Globals | B::Wrap | B::Checked | B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::Contract | B::Line | B::CallLine | B::WriteFile | B::FileExists | B::Snap)
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse)
             && !(b == B::Copy && plain(&a[0].ty, self.values));
         // every built-in is named here: what stores into its first argument, and what stores nothing
         let keeps = match b {
             B::Push | B::Insert => !mine && !(self.young)(&a[0]),
-            B::Print | B::Str | B::Len | B::Pop | B::Array | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::F32 | B::Sqrt | B::Floor | B::Slice | B::Chr => false,
+            B::Print | B::Str | B::Len | B::Pop | B::Array | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::F32 | B::Sqrt | B::Floor | B::Wrap | B::Checked | B::Slice | B::Chr => false,
             B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::IsInt | B::IsLong | B::IsFloat | B::Exit | B::Snap => false,
             B::Abs | B::Min | B::Max | B::Sort | B::SortBy | B::Split | B::Join | B::Find | B::Has | B::Get | B::Remove | B::Keys => false,
             B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum | B::Range | B::Reverse | B::Unique | B::Contains | B::Replace | B::Trim | B::Upper | B::Lower => false,

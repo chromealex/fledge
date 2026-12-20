@@ -31,6 +31,7 @@ What may change in 1.x even when stable:
 | `streams` | stable | `for r in q` over a struct with `next(q) -> T?`, when `stop(q)` is called |
 | `strings` | stable | `"..."`, `$"..."`, `@"..."` |
 | `numbers` | stable | integer and float types, conversions, printing |
+| `checked`, `unchecked` (in `numbers`) | experimental | local control of integer overflow |
 | `generics` | stable | `fn f[T: ord]`, `struct Pair[A, B]` |
 | `tools` | stable | `check fix fmt test run build outline spec explain`, `--release`, `--interpret`, exit codes; `eval`, `repl`, `watch`, `init`, `doctor`, `completion`, `test --filter --in --list --coverage --lcov`, `--time`, `--emit-c` and `FLEDGE_*` variables are experimental |
 | `lint` | experimental | the rules and codes FDG21xx of `fledge lint`, `// skip` |
@@ -131,6 +132,7 @@ Everywhere: the codes of errors keep their meaning, a change is in the CHANGELOG
 | `packages` | the registry and its commands, new fields of the files | fledge.lock fixes the exact contents of every package |
 | `permissions` | names of permissions, finer ones | a package that uses what it does not declare does not compile |
 | `conditional` | more names under `target` | a part that is not chosen is not in the program |
+| `checked`, `unchecked` (in `numbers`) | which integer operations accept these modes | bounds and division by zero still checked |
 | `contracts` | more places where an invariant is checked, texts of messages | a false clause that is checked gives FDG1028; clauses change nothing |
 | `debugging` | what the debugger shows, format of `--trace` | a program gives the same output with and without `-g` |
 | `interfaces` | which types may implement one; plugins add types when a program runs (planned for 1.0) | a call reaches the function of the type that the value holds |

@@ -561,6 +561,10 @@ impl Files {
         let made = || line.strip_prefix("use @").filter(|_| h.std).and_then(|r| r.split_once(" as ")).map(|(p, n)| (&line[4..5 + p.len()], Some(n)));
         if let Some((p, n)) = plain_use(line).or_else(made) {
             let name = n.unwrap_or(last(p));
+            if matches!(name, "checked" | "unchecked") {
+                h.errs.push(Diag::new("FDG0002", sp, format!("`{name}` is a word of the language (spec/numbers.md); give the file another name: use {p} as NAME")));
+                return;
+            }
             if !is_name(name) {
                 let d = Diag::new("FDG0002", sp, format!("`{name}` cannot be a name here; give another one: use {p} as NAME"));
                 let better = name.replace('-', "_");
@@ -965,7 +969,8 @@ impl Files {
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, threadsafe_links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls, homes: _ } = p;
+            let Prog { consts, funcs, structs, enums, links, threadsafe_links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls, homes: _, modes } = p;
+            prog.modes.extend(modes);
             prog.globals.extend(globals);
             prog.contracts.extend(contracts);
             prog.ifaces.extend(ifaces);

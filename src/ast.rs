@@ -192,7 +192,19 @@ pub enum B {
     /// threads (spec/concurrency.md): the first argument is the operation (an int literal, see src/conc.rs), the
     /// others are ints and addresses. Calls tn_conc of the runtime; its result is a long or an address.
     Conc,
+    /// the low bits of an integer as another integer type: (x, kind of that type); never stops. Made by src/wrap.rs
+    /// for `unchecked`, see `wrapped`
+    Wrap,
+    /// (operation, a, b): arithmetic that stops with FDG1017 when the result does not fit in the type of the call.
+    /// Made by src/wrap.rs for `checked`, see CK_ADD
+    Checked,
 }
+/// Operations of B::Checked; CK_CONV has one operand, an integer of another type.
+pub const CK_ADD: i128 = 0;
+pub const CK_SUB: i128 = 1;
+pub const CK_MUL: i128 = 2;
+pub const CK_ABS: i128 = 3;
+pub const CK_CONV: i128 = 4;
 pub const BUILTINS: &[(&str, B, usize)] = &[
     ("print", B::Print, 1), ("str", B::Str, 1), ("len", B::Len, 1), ("push", B::Push, 2),
     ("pop", B::Pop, 1), ("array", B::Array, 2), ("int", B::Int, 1), ("f64", B::Float, 1),
@@ -616,6 +628,16 @@ pub struct Prog {
     /// `interface` and `impl` items (spec/interfaces.md); src/iface.rs adds what they need before checking
     pub ifaces: Vec<Iface>,
     pub impls: Vec<Impl>,
+    /// `checked` and `unchecked` (src/wrap.rs)
+    pub modes: Vec<Mode>,
+}
+/// The text of a block `checked { }` or `unchecked { }` or of an expression `checked(x)`, with the word.
+#[derive(Clone, Copy, Debug)]
+pub struct Mode {
+    pub sp: Span,
+    pub checked: bool,
+    /// it changes nothing: a program without it does the same. Set by the checker in code that it has seen
+    pub idle: bool,
 }
 pub const REQUIRES: u8 = 0;
 pub const ENSURES: u8 = 1;
@@ -821,6 +843,19 @@ impl Prog {
     }
 }
 
+/// The operand and the target type of a B::Wrap.
+pub fn wrapped(e: &Expr) -> Option<(&Expr, Ty)> {
+    match &e.k {
+        EK::Call(_, _, a, Callee::Builtin(B::Wrap)) => Some((&a[0], wrap_to(&a[1]))),
+        _ => None,
+    }
+}
+/// The type that the second argument of a B::Wrap stands for: the inverse of `Ty::kind`
+pub fn wrap_to(k: &Expr) -> Ty {
+    let EK::Int(k) = k.k else { unreachable!() };
+    [Ty::I8, Ty::U8, Ty::I16, Ty::U16, Ty::Int, Ty::U32, Ty::Long, Ty::U64, Ty::F32, Ty::Float, Ty::Str, Ty::I128, Ty::U128][k as usize].clone()
+}
+
 /// Is all of `a` in `b`?
 pub fn within(a: Rg, b: Rg) -> bool {
     a.0 >= b.0 && a.1 <= b.1
@@ -832,7 +867,7 @@ pub fn overflows(op: Op, ty: &Ty, l: Rg, r: Rg) -> bool {
         a < i32::MIN as i128 || b > i32::MAX as i128
     }
 }
-fn exact(op: Op, l: Rg, r: Rg) -> (i128, i128) {
+pub fn exact(op: Op, l: Rg, r: Rg) -> (i128, i128) {
     let (a, b, c, d) = (l.0 as i128, l.1 as i128, r.0 as i128, r.1 as i128);
     match op {
         Op::Add => (a + c, b + d),
@@ -897,7 +932,7 @@ impl Expr {
                         | B::Abs | B::Min | B::Max | B::Split | B::Join | B::Find | B::Has | B::Get | B::Keys
                         | B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum | B::Range | B::Unique | B::Contains
                         | B::Replace | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith | B::Copy | B::Hash
-                        | B::Args | B::ReadInput | B::ReadFile | B::FileExists | B::IsInt | B::IsLong | B::IsFloat
+                        | B::Args | B::ReadInput | B::ReadFile | B::FileExists | B::IsInt | B::IsLong | B::IsFloat | B::Wrap | B::Checked
                 ) && a.iter().all(|x| x.is_simple())
             }
             EK::Call(..) => false,

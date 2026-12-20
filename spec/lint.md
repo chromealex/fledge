@@ -17,6 +17,7 @@ There are few rules, and each is made to give no false alarms: what cannot be de
 | FDG2107 | condition tested twice |  |
 | FDG2108 | loop without end |  |
 | FDG2109 | function never called |  |
+| FDG2111 | checked or unchecked without effect |  |
 
 `fledge explain FDG2101` shows a wrong and a right example.
 

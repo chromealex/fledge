@@ -59,6 +59,7 @@ pub mod shader;
 pub mod stdlib;
 pub mod values;
 pub mod winmd;
+pub mod wrap;
 
 #[allow(clashing_extern_declarations)]
 extern "C" {

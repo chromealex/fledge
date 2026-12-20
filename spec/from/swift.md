@@ -5,6 +5,7 @@ Like Swift without classes, protocols or methods, but structs, arrays and maps a
 | Swift | Fledge |
 |---|---|
 | `Int`, `Double` | `int` (32-bit; overflow stops), `long`, `f64` |
+| `a &+ b`, `a &* b` | `unchecked(n+k)`, `unchecked { n *= 31 }` |
 | `String`, `[Int]`, `[String: Int]` | `str`, `[int]`, `{str: int}` |
 | `nil`, `??`, `if let` | `return none`, `lookup(s) ?? 0`, `if let v = lookup(s) { }` |
 | `guard let v = o else { return nil }` | `let v = lookup(s)?` |
