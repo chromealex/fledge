@@ -1,0 +1,7 @@
+extern fn inspect_text(s: str, level: int) -> int
+
+@export fn visit(s: str, level: int) -> int {
+	let n = inspect_text(s, level)
+	assert level>=0
+	return n
+}

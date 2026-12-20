@@ -1956,20 +1956,36 @@ TN tn_str *tn_chr(int64_t c, int64_t line) { if (c < 0 || c > 255) tn_panic(7, l
 typedef struct { char *p; size_t cap; } tn_cstr_slot;
 TN_VAR _Thread_local tn_cstr_slot tn_cstr_ring[TN_CSTR_SLOTS];
 TN_VAR _Thread_local unsigned tn_cstr_next;
+TN_VAR __thread int tn_lib_depth;
+// A nested call from C must not overwrite the outer call's arguments.
+// Allocate a private set of slots only if the nested call passes a large text.
+TN_VAR _Thread_local tn_cstr_slot *tn_cstr_nested;
+static void tn_cstr_clear(tn_cstr_slot *slots) {
+    for (int i = 0; i < TN_CSTR_SLOTS; i++) free(slots[i].p);
+    memset(slots, 0, TN_CSTR_SLOTS * sizeof *slots);
+}
+static char *tn_cstr_buffer(unsigned k, size_t cap) {
+    tn_cstr_slot *slots = tn_cstr_ring;
+    if (tn_lib_depth > 1) {
+        if (!tn_cstr_nested) {
+            tn_cstr_nested = calloc(TN_CSTR_SLOTS, sizeof *slots);
+            if (!tn_cstr_nested) tn_panic(10, 0, 0, 0);
+        }
+        slots = tn_cstr_nested;
+    }
+    if (slots[k].cap < cap) {
+        char *next = malloc(cap);
+        if (!next) tn_panic(10, 0, 0, 0);
+        free(slots[k].p);
+        slots[k] = (tn_cstr_slot){ next, cap };
+    }
+    return slots[k].p;
+}
 TN void tn_cstr_reset(void) { tn_cstr_next = 0; }
 TN char *tn_cstr(tn_str *s) {
     char *p;
     if (s->len >= TN_CSTR_BIG && tn_cstr_next < TN_CSTR_SLOTS) {
-        unsigned k = tn_cstr_next++;
-        if (tn_cstr_ring[k].cap < (size_t)s->len + 1) {
-            size_t cap = (size_t)s->len + 1;
-            char *next = malloc(cap);
-            if (!next) tn_panic(10, 0, 0, 0);
-            free(tn_cstr_ring[k].p);
-            tn_cstr_ring[k].p = next;
-            tn_cstr_ring[k].cap = cap;
-        }
-        p = tn_cstr_ring[k].p;
+        p = tn_cstr_buffer(tn_cstr_next++, (size_t)s->len + 1);
     } else {
         p = tn_alloc((int64_t)s->len + 1);
     }
@@ -1992,15 +2008,10 @@ TN_COLD static char *tn_cstr_big(tn_str *s, int64_t k) {
         p[s->len] = 0;
         return p;
     }
-    if (tn_cstr_ring[k].cap < (size_t)s->len + 1) {
-        free(tn_cstr_ring[k].p);
-        tn_cstr_ring[k].cap = (size_t)s->len + 1;
-        tn_cstr_ring[k].p = malloc(tn_cstr_ring[k].cap);
-        if (!tn_cstr_ring[k].p) tn_panic(10, 0, 0, 0);
-    }
-    memcpy(tn_cstr_ring[k].p, s->d, (size_t)s->len);
-    tn_cstr_ring[k].p[s->len] = 0;
-    return tn_cstr_ring[k].p;
+    char *p = tn_cstr_buffer((unsigned)k, (size_t)s->len + 1);
+    memcpy(p, s->d, (size_t)s->len);
+    p[s->len] = 0;
+    return p;
 }
 TN char *tn_cstr_at(tn_str *s, char *b, int64_t k) {
     if (TN_LIKELY(s->len < 64)) { tn_cp(b, s->d, s->len); b[s->len] = 0; return b; }
@@ -3035,7 +3046,6 @@ TN float tn_parse_f32(tn_str *s, int64_t line) {
 TN int64_t tn_is_int(tn_str *s, int64_t type) { int64_t v; return tn_scan_int(s, type, &v) == 0; }
 TN int64_t tn_is_float(tn_str *s, int64_t line) { double v; return tn_scan_float(s, &v, line) == 0; }
 
-TN_VAR __thread int tn_lib_depth;
 __attribute__((noreturn)) TN void tn_exit(int64_t code, int64_t line) {
     if (tn_catching || tn_lib_depth) {
         snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1016\",\"message\":\"exit(%lld) was called inside a %s\",\"line\":%lld}", (long long)code,
@@ -5201,14 +5211,9 @@ static void tn_left_free(void) {
     for (void *p = tn_left_blocks, *n; p; p = n) { n = *(void **)p; free(p); }
     tn_left_blocks = 0;
 }
-// Frees what a thread that ends still holds for later: its arena, the chunks and lists kept for the next loop, and the
-// copies of large texts for C.
-static __attribute__((unused)) void tn_thread_memory(void) {
-    tn_arena a;
-    tn_arena_get(&a);
-    tn_arena_free(&a);
-    tn_arena_set(&a);
-    tn_left_free();
+// Release reusable buffers after the last live arena on a thread is gone.
+// A host ending its library calls does not own the other thread resources.
+static void tn_thread_buffers(void) {
     for (tn_chunk *c = tn_spare, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
     tn_spare = 0;
     for (tn_frees *f = tn_fspare, *n; f; f = n) {
@@ -5219,7 +5224,18 @@ static __attribute__((unused)) void tn_thread_memory(void) {
     }
     tn_fspare = 0;
     free(tn_texts.at); tn_texts = (tn_text_table){ 0, 0, 0 }; tn_ar.text_lo = tn_ar.text_span = 0;
-    for (int i = 0; i < TN_CSTR_SLOTS; i++) { free(tn_cstr_ring[i].p); tn_cstr_ring[i].p = 0; tn_cstr_ring[i].cap = 0; }
+    tn_cstr_clear(tn_cstr_ring);
+    tn_cstr_next = 0;
+}
+// Frees what a thread that ends still holds for later: its arena, the chunks and lists kept for the next loop, and the
+// copies of large texts for C.
+static __attribute__((unused)) void tn_thread_memory(void) {
+    tn_arena a;
+    tn_arena_get(&a);
+    tn_arena_free(&a);
+    tn_arena_set(&a);
+    tn_left_free();
+    tn_thread_buffers();
 }
 // an empty arena for a message: its first chunk is small
 static void tn_arena_sized(tn_arena *a, size_t size) {
@@ -7430,10 +7446,17 @@ TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
 // of its arena, so that what the last call gave can still be passed to this one. tn_lib_keep moves both bases up.
 // Arrays of C memory (tn_lib_view) are noted in tn_lib_foreign, so that a push copies them into Fledge memory
 // instead of resizing them (tn_grow).
-typedef struct { sigjmp_buf j; sigjmp_buf *before; int held, nforeign, depth; void *sides; } tn_lib_frame;
+typedef struct {
+    sigjmp_buf j;
+    sigjmp_buf *before;
+    int held, nforeign, depth;
+    void *sides;
+    tn_cstr_slot *outer_slots;
+    unsigned outer_next;
+} tn_lib_frame;
 TN_VAR int tn_lib_state;                // 0 not ready, 1 getting ready, 2 ready
 TN_VAR __thread int tn_lib_ready;       // this thread has made a call
-// tn_lib_depth (calls of exported functions on this thread that have not returned) is defined at tn_exit
+// tn_lib_depth (calls of exported functions on this thread that have not returned) is defined with the string buffers
 TN_VAR __thread char *tn_lib_base;
 // debug libraries: which call from the host made each arena, for the message of FDG1031
 TN_VAR __thread uint64_t tn_lib_gen;   // calls from the host on this thread so far
@@ -7654,10 +7677,26 @@ TN void tn_lib_enter(tn_lib_frame *f, int top) {
     }
     tn_lib_status = 0; tn_lib_code = -1; tn_lib_msg[0] = 0;
     f->before = tn_guard; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = tn_lib_depth; f->sides = tn_sides_now();
+    if (tn_lib_depth) {
+        f->outer_slots = tn_cstr_nested;
+        f->outer_next = tn_cstr_next;
+        tn_cstr_nested = 0;
+        tn_cstr_next = 0;
+    }
     tn_lib_depth++;
     tn_guard = &f->j;
 }
-TN void tn_lib_leave(tn_lib_frame *f) { tn_guard = f->before; tn_lib_depth = f->depth; tn_lib_nforeign = f->nforeign; }
+TN void tn_lib_leave(tn_lib_frame *f) {
+    if (f->depth) {
+        if (tn_cstr_nested) {
+            tn_cstr_clear(tn_cstr_nested);
+            free(tn_cstr_nested);
+        }
+        tn_cstr_nested = f->outer_slots;
+        tn_cstr_next = f->outer_next;
+    }
+    tn_guard = f->before; tn_lib_depth = f->depth; tn_lib_nforeign = f->nforeign;
+}
 // after a runtime error, which jumped to f->j
 TN void tn_lib_failed(tn_lib_frame *f) {
     tn_lib_leave(f);
@@ -7700,8 +7739,7 @@ TN void tn_lib_thread_end(void) {
     tn_lib_swap();
     tn_release(0);
     memset(&tn_lib_other, 0, sizeof tn_lib_other);
-    for (tn_chunk *c = tn_spare, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
-    tn_spare = 0;
+    tn_thread_buffers();
     tn_lib_ready = 0;
     __atomic_sub_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
 }

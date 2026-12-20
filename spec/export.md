@@ -118,7 +118,9 @@ physics_keep();                    // right: stays until physics_thread_end()
 
 A function value that C calls frees nothing itself (Fledge functions that return a number free what they make);
 what its calls keep stays with the arenas above. Calls from Fledge back into the library (a callback that calls
-an exported function) free nothing either.
+an exported function) free nothing either. A large string passed to an `extern fn` stays valid for that
+call even when C calls back into the same library. Each nested call has its own temporary string buffers.
+Calling `physics_thread_end()` during a call has no effect. Call it after control returns to the host.
 
 ## Debug libraries
 
