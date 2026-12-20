@@ -1,0 +1,59 @@
+use collections
+
+let saved: [[int]] = []
+
+fn remember(row: [int]) -> int {
+	push(saved, row)
+	return row[0]%2
+}
+
+fn by_size(row: [int]) -> int {
+	return len(row)
+}
+
+fn apply(a: [int], f: fn([int]) -> int) -> int {
+	return f(a)
+}
+
+test "a known function can retain a row past the calling round" {
+	let start = len(saved)
+	for i in 0..2048 {
+		let row = [i]
+		let groups = collections.group_by([row, [i+2]], remember)
+		groups[i%2][0][0] += 1
+		assert row[0]==i+1
+	}
+	for i in 0..2048 {
+		assert saved[start+2*i][0]==i+1
+		assert saved[start+2*i+1][0]==i+2
+	}
+}
+
+test "selection preserves distinct callbacks and their effects" {
+	let a = [7]
+	assert apply(a, by_size)==1
+	assert apply(a, x => x[0])==7
+	let more = 3
+	assert apply(a, x => x[0]+more)==10
+	let b = collections.group_by(["aa", "b", "cc"], x => len(x))
+	assert len(b)==2&&b[2][1]=="cc"
+}
+
+test "the original call remains available after distinct specializations" {
+	let a = [11]
+	assert apply(a, x => x[0]+0)==11
+	assert apply(a, x => x[0]+1)==12
+	assert apply(a, x => x[0]+2)==13
+	assert apply(a, x => x[0]+3)==14
+	assert apply(a, x => x[0]+4)==15
+	assert apply(a, x => x[0]+5)==16
+	assert apply(a, x => x[0]+6)==17
+	assert apply(a, x => x[0]+7)==18
+	assert apply(a, x => x[0]+8)==19
+	assert apply(a, x => x[0]+9)==20
+	assert apply(a, x => x[0]+10)==21
+	assert apply(a, x => x[0]+11)==22
+}
+
+fn main() {
+}
