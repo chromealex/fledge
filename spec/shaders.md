@@ -36,6 +36,22 @@ test "the center is in the set" {
 }
 ```
 
+## Game editors
+
+The experimental editor plugins build a compute shader from a local `.fdg` file.
+Try the [four-value example](https://github.com/chromealex/fledge/blob/main/editors/shaders/scale.fdg) with entry `scale`.
+One group doubles the four floats in the storage buffer. The expected output is 2, 4, 6, 8.
+
+| Editor | Install and build | Output |
+|---|---|---|
+| Unity 6 | [Package Manager](https://github.com/chromealex/fledge/tree/main/editors/unity) | HLSL in a `.compute` asset |
+| Unreal Engine 5 | [Project plugin](https://github.com/chromealex/fledge/tree/main/editors/unreal/FledgeShaders) | HLSL in a `.usf` file |
+| Godot 4 | [Editor add-on](https://github.com/chromealex/fledge/tree/main/editors/godot) | SPIR-V through SPIRV-Cross to a `.glsl` resource |
+
+Choose the compiler and entry in the editor and rebuild after source changes.
+These tools generate compute code. The game binds resources and dispatches work.
+For a file with several entries, `--entry` selects one on every target. A missing name leaves the output untouched.
+
 ## Types
 
 | Type | Meaning |
