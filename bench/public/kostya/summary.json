@@ -5,7 +5,7 @@
    "primes (0.0503 vs Go 0.0507)"
   ],
   "loss": [
-   "bf-bench (3.18 vs Rust 0.884)",
+   "bf-bench (1.54 vs C 1.41)",
    "bf-mandel (9.8 vs C# 8.54)"
   ]
  },
@@ -13,7 +13,7 @@
   "win": [],
   "tie": [],
   "loss": [
-   "bf-bench (1.6 vs C 1.2)",
+   "bf-bench (1.3 vs C 1.2)",
    "bf-mandel (1.7 vs C 1.5)",
    "primes (100 vs C++ 71)"
   ]

@@ -1147,14 +1147,14 @@
    "suites": [
     {
      "name": "kostya/benchmarks",
-     "measured": "Apple M3 Ultra, 2026-12-18 – 2026-12-20, load 8–57, best of 3–5",
+     "measured": "Apple M3 Ultra, 2026-12-18 – 2026-12-21, load 13–59, best of 3–5",
      "tests": ["bf-bench", "bf-mandel", "primes"]
     }
    ],
    "tests": {
-    "bf-bench": {"name": "bf-bench"},
+    "bf-bench": {"name": "bf-bench", "source": "bench/public/kostya/bf-bench-recursive-c690b956.jsonl"},
     "bf-mandel": {"name": "bf-mandel"},
-    "primes": {"name": "primes"}
+    "primes": {"name": "primes", "source": "bench/public/kostya/primes-20dec.jsonl"}
    },
    "metrics": {
     "time": {
@@ -1165,26 +1165,26 @@
      "better": "lower",
      "tests": ["bf-bench", "bf-mandel", "primes"],
      "series": {
-      "fledge": [3.1752, 9.8003, 0.0503],
-      "fledge-fast": [6.9095, 17.8039, 0.071],
-      "c": [1.0403, 21.3757, null],
-      "cpp": [0.9835, 9.8717, 0.0569],
-      "rust": [0.884, 13.9168, 0.1182],
-      "go": [1.0861, 11.8216, 0.0507],
-      "java": [1.0381, 17.6593, 0.1688],
-      "csharp": [1.2923, 8.5373, null],
-      "swift": [1.8406, 19.6865, null]
+      "fledge": [1.5395, 9.8003, 0.0503],
+      "fledge-fast": [9.2385, 17.8039, 0.071],
+      "c": [1.4052, 21.3757, null],
+      "cpp": [2.1766, 9.8717, 0.0569],
+      "rust": [1.5807, 13.9168, 0.1182],
+      "go": [2.2992, 11.8216, 0.0507],
+      "java": [1.7549, 17.6593, 0.1688],
+      "csharp": [1.5858, 8.5373, null],
+      "swift": [2.2912, 19.6865, null]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 3},
-      "fledge-fast": {"ratio": 1.774, "tests": 3},
-      "c": {"ratio": 0.845, "tests": 2},
-      "cpp": {"ratio": 0.705, "tests": 3},
-      "rust": {"ratio": 0.976, "tests": 3},
-      "go": {"ratio": 0.744, "tests": 3},
-      "java": {"ratio": 1.255, "tests": 3},
-      "csharp": {"ratio": 0.595, "tests": 2},
-      "swift": {"ratio": 1.079, "tests": 2}
+      "fledge-fast": {"ratio": 2.487, "tests": 3},
+      "c": {"ratio": 1.411, "tests": 2},
+      "cpp": {"ratio": 1.169, "tests": 3},
+      "rust": {"ratio": 1.494, "tests": 3},
+      "go": {"ratio": 1.217, "tests": 3},
+      "java": {"ratio": 1.903, "tests": 3},
+      "csharp": {"ratio": 0.933, "tests": 2},
+      "swift": {"ratio": 1.729, "tests": 2}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
      "source": ["bench/public/kostya/results.json", "bench/public/kostya/README.md"],
@@ -1198,26 +1198,26 @@
      "better": "lower",
      "tests": ["bf-bench", "bf-mandel", "primes"],
      "series": {
-      "fledge": [1.6, 1.7, 100.0],
+      "fledge": [1.3, 1.7, 100.0],
       "fledge-fast": [1.6, 1.7, 100.3],
       "c": [1.2, 1.5, null],
-      "cpp": [1.3, 2.0, 71.0],
+      "cpp": [1.2, 2.0, 71.0],
       "rust": [1.3, 1.7, 76.2],
-      "go": [4.5, 5.9, 82.8],
-      "java": [44.6, 52.5, 168.6],
-      "csharp": [41.8, 44.3, null],
+      "go": [4.6, 5.9, 82.8],
+      "java": [43.9, 52.5, 168.6],
+      "csharp": [43.2, 44.3, null],
       "swift": [2.5, 2.6, null]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 3},
-      "fledge-fast": {"ratio": 1.0, "tests": 3},
-      "c": {"ratio": 0.813, "tests": 2},
-      "cpp": {"ratio": 0.879, "tests": 3},
-      "rust": {"ratio": 0.852, "tests": 3},
-      "go": {"ratio": 2.007, "tests": 3},
-      "java": {"ratio": 11.322, "tests": 3},
-      "csharp": {"ratio": 26.092, "tests": 2},
-      "swift": {"ratio": 1.546, "tests": 2}
+      "fledge-fast": {"ratio": 1.072, "tests": 3},
+      "c": {"ratio": 0.902, "tests": 2},
+      "cpp": {"ratio": 0.917, "tests": 3},
+      "rust": {"ratio": 0.913, "tests": 3},
+      "go": {"ratio": 2.166, "tests": 3},
+      "java": {"ratio": 12.07, "tests": 3},
+      "csharp": {"ratio": 29.427, "tests": 2},
+      "swift": {"ratio": 1.715, "tests": 2}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
      "source": ["bench/public/kostya/results.json", "bench/public/kostya/README.md"],

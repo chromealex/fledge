@@ -21,14 +21,14 @@
 <line class="ax" x1="555.0" y1="108" x2="555.0" y2="594"/><text class="m" x="555.0" y="608" text-anchor="middle">7x</text>
 <line class="ax" x1="610.0" y1="108" x2="610.0" y2="594"/><text class="m" x="610.0" y="608" text-anchor="middle">8x</text>
 <text x="160" y="189.0" text-anchor="end" font-weight="600">brainfuck bench.b</text>
-<rect x="170" y="112" width="73.3" height="13" rx="2" fill="#f76707"/><text x="248.3" y="123">1.6 MB</text>
+<rect x="170" y="112" width="59.6" height="13" rx="2" fill="#f76707"/><text x="234.6" y="123">1.3 MB</text>
 <rect x="170" y="128" width="73.3" height="13" rx="2" fill="#ffc078"/><text x="248.3" y="139">1.6 MB</text>
 <rect x="170" y="144" width="55.0" height="13" rx="2" fill="#6c86c4"/><text x="230.0" y="155" font-weight="600">1.2 MB</text>
-<rect x="170" y="160" width="59.6" height="13" rx="2" fill="#5f9e8f"/><text x="234.6" y="171">1.3 MB</text>
+<rect x="170" y="160" width="55.0" height="13" rx="2" fill="#5f9e8f"/><text x="230.0" y="171" font-weight="600">1.2 MB</text>
 <rect x="170" y="176" width="59.6" height="13" rx="2" fill="#9c7b6b"/><text x="234.6" y="187">1.3 MB</text>
-<rect x="170" y="192" width="206.2" height="13" rx="2" fill="#6aa6c0"/><text x="381.2" y="203">4.5 MB</text>
-<rect x="170" y="208" width="440.0" height="13" rx="2" fill="#c99a2e"/><text x="615.0" y="219">44.6 MB</text>
-<rect x="170" y="224" width="440.0" height="13" rx="2" fill="#7a5cad"/><text x="615.0" y="235">41.8 MB</text>
+<rect x="170" y="192" width="210.8" height="13" rx="2" fill="#6aa6c0"/><text x="385.8" y="203">4.6 MB</text>
+<rect x="170" y="208" width="440.0" height="13" rx="2" fill="#c99a2e"/><text x="615.0" y="219">43.9 MB</text>
+<rect x="170" y="224" width="440.0" height="13" rx="2" fill="#7a5cad"/><text x="615.0" y="235">43.2 MB</text>
 <rect x="170" y="240" width="114.6" height="13" rx="2" fill="#c4473a"/><text x="289.6" y="251">2.5 MB</text>
 <text x="160" y="347.0" text-anchor="end" font-weight="600">brainfuck mandel.b</text>
 <rect x="170" y="270" width="62.3" height="13" rx="2" fill="#f76707"/><text x="237.3" y="281">1.7 MB</text>
@@ -47,5 +47,5 @@
 <rect x="170" y="492" width="59.0" height="13" rx="2" fill="#9c7b6b"/><text x="234.0" y="503">76.2 MB</text>
 <rect x="170" y="508" width="64.1" height="13" rx="2" fill="#6aa6c0"/><text x="239.1" y="519">82.8 MB</text>
 <rect x="170" y="524" width="130.9" height="13" rx="2" fill="#c99a2e"/><text x="305.9" y="535">169 MB</text>
-<text class="m" x="700" y="630" text-anchor="end" font-size="10">M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 8-57, best of 3–5, measured under load</text>
+<text class="m" x="700" y="630" text-anchor="end" font-size="10">M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 13-59, best of 3–5, measured under load</text>
 </svg>

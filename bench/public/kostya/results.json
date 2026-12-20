@@ -93,7 +93,8 @@
    "load_before": 54.4,
    "native": true,
    "under_load": true,
-   "load_after": 58.9
+   "load_after": 58.9,
+   "samples_file": "bf-bench-recursive-c690b956.jsonl"
   }
  },
  "bf-mandel": {
@@ -265,7 +266,8 @@
    "load_before": 13.1,
    "native": true,
    "under_load": true,
-   "load_after": 12.8
+   "load_after": 12.8,
+   "samples_file": "primes-20dec.jsonl"
   }
  }
 }
