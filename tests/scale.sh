@@ -45,4 +45,6 @@ for i in 1 2 3; do
 done
 grep -q '"ok":false' "$dir/e1" || fail "errors not found"
 [ "$(grep -o 'missing[0-9]*`' "$dir/e1" | tr -d '`' | tr '\n' ' ')" = "$(seq 1 $n | sed 's/^/missing/' | tr '\n' ' ')" ] || fail "errors not in source order: $(head -c 300 "$dir/e1")"
+# Cycles and shared generic dependencies, including a failed edit.
+mkdir "$dir/graph" && (cd "$dir/graph" && python3 "$here/scale_graph.py" "$fledge") || fail "cyclic imports"
 exit $bad
