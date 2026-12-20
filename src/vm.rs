@@ -962,7 +962,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                 } else {
                     z
                 };
-                let mark = self.mark(clean);
+                let mark = self.mark(clean || self.c.overwrites_local(body));
                 let skip = self.emit(I::JGe(i, end, NONE));
                 let start = self.here();
                 self.release(mark, pool);
@@ -973,7 +973,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                 self.emit(I::For(i, end, start));
                 let mut l = l;
                 l.breaks.push(skip);
-                self.end_loop(l, next, mark);
+                self.end_loop(l, next, mark.filter(|_| clean));
             }
             // over value structs: the tree interpreter copies each item
             SK::Each(_, _, a, body, id) if !matches!(&a.ty, Ty::Arr(t) if matches!(**t, Ty::Struct(s) if self.c.p.structs[s].by_value)) => {

@@ -1,0 +1,68 @@
+fn last(n: int) -> [int] {
+	var row = [-1]
+	let original = row
+	for i in 0..n {
+		row = array(4096, i)
+	}
+	let other = array(4096, -2)
+	assert original[0]==-1&&other[0]==-2
+	return row
+}
+
+fn keep(all: [[int]], i: int) -> [int] {
+	let row = [i]
+	push(all, row)
+	return row
+}
+
+test "empty, single and repeated overwrites leave the right result" {
+	assert last(0)[0]==-1
+	assert last(1)[4095]==0
+	assert last(1000)[4095]==999
+	var text = "old"
+	for i in 0..1000 {
+		text = $"number {i}"
+	}
+	assert text=="number 999"
+}
+
+test "a right side can read the previous value, including in an inline function" {
+	var row = [1]
+	for i in 0..500 {
+		row = [row[0]+1]
+	}
+	assert row[0]==501
+	for i in 0..500 {
+		row = map([1], x => row[0]+x)
+	}
+	assert row[0]==1001
+}
+
+test "a callee can keep every allocated result" {
+	let all: [[int]] = []
+	var row: [int] = []
+	for i in 0..4000 {
+		row = keep(all, i)
+	}
+	assert row[0]==3999&&len(all)==4000
+	for i in 0..len(all) {
+		assert all[i][0]==i
+	}
+}
+
+test "an inner loop can produce one row for each outer round" {
+	let all: [[int]] = []
+	for i in 0..100 {
+		var row: [int] = []
+		for j in 0..100 {
+			row = [i, j]
+		}
+		push(all, row)
+	}
+	for i in 0..100 {
+		assert all[i][0]==i&&all[i][1]==99
+	}
+}
+
+fn main() {
+}

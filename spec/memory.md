@@ -178,9 +178,11 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
   Other field appends and appends to individual array or map items can copy every prefix and use quadratic
   space. For those, build the text in a local variable or collect an array and `join` it at the end.
 - Texts of more than 64 KB come from `malloc` and are freed only at exit.
-- The interpreter (`--interpret`) frees loop rounds and functions, but has no keep loops yet: it asks
-  `Facts::cleans` only. Its hook is `own::plan`, as in the backends; with keep loops it needs `Keep::drops` and
-  `Keep::reuse` too (tn_side_enter_f, tn_side_round, tn_drop_in, tn_keep_new, tn_map_put_drop, tn_map_del_drop, tn_keep_made).
+- In both interpreter modes, a counted loop containing only a plain assignment to a local can reclaim
+  the previous round before the next one begins. The right side must be independent of that local and
+  must not keep memory elsewhere or take Objective-C objects. The final round stays live, so the last
+  result remains available after the loop. Empty loops keep the original value.
+  General keep loops that update older containers still require the compiled backends.
 
 ## For the compiler
 

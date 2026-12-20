@@ -1148,6 +1148,26 @@ impl<'a> C<'a> {
         self.facts.cleans(cond, body)
     }
 
+    /// A counted loop with one unconditional overwrite can release the
+    /// preceding round before the next one starts. Keep the final round,
+    /// since its result is still reachable through the local after the loop.
+    fn overwrites_local(&self, body: &[Stmt]) -> bool {
+        let [Stmt { k: SK::Assign(l, None, r), .. }] = body else { return false };
+        let EK::Var(_, id) = l.k else { return false };
+        if !matches!(l.ty, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) { return false; }
+        fn independent(e: &Expr, id: usize) -> bool {
+            // A match with statements may leave before the write or read
+            // the old value in an arm body, which `parts` does not visit.
+            if matches!(e.k, EK::Var(_, v) if v == id) ||
+                matches!(&e.k, EK::Match(m) if m.arms.iter().any(|a| !a.body.is_empty())) { return false; }
+            let mut ok = true;
+            crate::fast::parts(e, &mut |x| ok = ok && independent(x, id));
+            ok
+        }
+        let info = self.facts.expr(r);
+        info.makes && !info.keeps && !info.objc && independent(r, id)
+    }
+
     /// An operand; `peek`: only read, as in `peek`.
     fn opnd(&mut self, e: &Expr, peek: bool) -> O {
         match &e.k {
@@ -1301,18 +1321,19 @@ impl<'a> C<'a> {
                 let ln = s.sp.line as i64;
                 let before = self.leaves;
                 let clean = self.cleans(None, body);
+                let rounds = clean || self.overwrites_local(body);
                 let pool = clean && self.facts.objc_body(None, body);
                 let unsigned = from.ty == Ty::U64;
                 let (a, z, body, id) = (self.expr(from), self.expr(z), self.block(body), *id);
                 let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
                 Box::new(move |m| {
                     let (mut i, z) = (a(m), z(m));
-                    let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
+                    let mark = if rounds { unsafe { tn_mark() } } else { std::ptr::null_mut() };
                     let less = |i: V| if unsigned { (i as u64) < (z as u64) } else { i < z };
                     while less(i) {
                         m.tick(ln);
                         m.put(id, i);
-                        if clean {
+                        if rounds {
                             unsafe { tn_release(mark) };
                             if pool {
                                 unsafe { tn_objc_pool() };
