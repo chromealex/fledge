@@ -14,9 +14,11 @@ Memory is given back by regions, never one value at a time:
   started (one compare and one store per round).
   A function without captures can take numbers, booleans, plain enums or immutable text, run
   callbacks on private data and return a scalar. The function can also take no arguments.
-  Its temporary data can be freed with the round. If the function has no direct tail call, it
-  can also free this data on return. For example, a loop can append each score to an array
-  without keeping the working data used to score each text. See tests/rounds/isolated_text.fdg.
+  It can free temporary data with the round or on return. Native builds preserve direct
+  tail calls so that recursion can run without growing the stack. Both interpreters can free
+  the data on return even for a direct tail call. A loop can append each score to an array
+  without keeping the working data used to score each text. See tests/rounds/isolated_text.fdg
+  and tests/rounds/isolated_tail.fdg.
   This rule needs fixed code without threads. Globals may hold numbers, booleans or plain
   enums. For example, a callback can update a global counter without keeping its work array.
   See tests/rounds/isolated_counter.fdg. Only numeric calls to the standard math module

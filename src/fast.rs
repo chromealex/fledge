@@ -524,10 +524,19 @@ impl Facts {
     pub fn heap(p: &Prog) -> Facts {
         Facts::with(p, Vals(vec![false; p.structs.len()], vec![false; p.enums.len()]))
     }
+    /// Native code can turn a final call into a jump if no cleanup follows.
+    pub fn closed_calls(self, p: &Prog, fixed: bool) -> Self {
+        self.private_calls(p, fixed, true)
+    }
+    /// Both interpreters return through the wrapper's frame even for a
+    /// final call. They can free its scratch data before popping the frame.
+    pub fn interpreted(p: &Prog, fixed: bool) -> Self {
+        Self::heap(p).private_calls(p, fixed, false)
+    }
     /// Scalars and immutable text give a capture-free function no way to
     /// retain temporary objects in its arguments. A scalar global can
     /// record a side effect but cannot keep a reference to those objects.
-    pub fn closed_calls(mut self, p: &Prog, fixed: bool) -> Self {
+    fn private_calls(mut self, p: &Prog, fixed: bool, tail_jumps: bool) -> Self {
         let foreign = |f: &Func| f.ext.as_ref().is_some_and(|x| {
             p.std_at(f.sp) != Some("math") || !(crate::inline::libm(x) || crate::inline::pure(x))
         });
@@ -547,7 +556,7 @@ impl Facts {
             // A caller may retain other data from the same round. Free the
             // private work here when doing so preserves tail calls.
             if info.makes && self.stores[i].is_empty() && f.name != "main" && !f.is_test
-                && f.ext.is_none() && !ends_in_call(&f.body) {
+                && f.ext.is_none() && (!tail_jumps || !ends_in_call(&f.body)) {
                 self.tidy[i] = true;
                 info.makes = false;
             }
@@ -1549,6 +1558,14 @@ fn main() {{
             assert!(!facts.tidy[id("keep_text")]);
             assert!(!facts.tidy[id("offset")]);
         }
+        let interp = Facts::interpreted(&p, fixed);
+        for name in ["isolated", "offset", "read_text"] {
+            let i = p.funcs.iter().position(|f| f.name == name).unwrap();
+            assert_eq!(interp.tidy[i], clean, "{prefix} {name}");
+            assert_eq!(interp.info(i).0.makes, !clean, "{prefix} {name}");
+        }
+        assert!(interp.info(call).0.keeps);
+        assert!(!interp.tidy[p.funcs.iter().position(|f| f.name == "keep_text").unwrap()]);
     }
     check("", "len(row)", true, true);
     check("", "len(row)", false, false);
