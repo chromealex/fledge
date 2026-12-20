@@ -5,8 +5,11 @@ A suite module defines TASKS = {task: {"full": [args], "small": [args], "interp"
 {column: Column}. Column.build(task) gives the commands that build that language's program (or []), Column.cmd(task)
 the command that runs it (arguments are appended), Column.has(task) whether the language has the task.
 The first column of REFERENCE gives the output the others must match.
+Set BENCH_PUBLIC_SAMPLES to a new file to log each attempted measurement as JSON Lines.
+The log includes failed runs and wrong answers. Times are in seconds and peak RSS is in KiB.
 """
 import hashlib, json, os, platform, shutil, subprocess, sys, time
+from contextlib import nullcontext
 
 PUBLIC = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(PUBLIC, "..", ".."))
@@ -154,7 +157,7 @@ SLOW = 30.0  # seconds: slower runs are not repeated
 LONG = 3.0  # slower ones are repeated twice
 
 
-def measure(suite, runs=5, tasks=None, compiled_only=False):
+def measure(suite, runs=5, tasks=None, compiled_only=False, samples=None):
     cmds = prepare(suite, tasks, compiled_only)
     path = os.path.join(suite.HERE, "results.json")
     res = json.load(open(path)) if os.path.exists(path) else {}
@@ -180,10 +183,15 @@ def measure(suite, runs=5, tasks=None, compiled_only=False):
                 r[key][col] = old
                 continue
             best, n = None, 0
-            for _ in range(runs):
+            for i in range(runs):
                 x = timed(suite.OUT, cmd, suite.TASKS[t][size], suite.TASKS[t].get("stdin"))
-                if x is None or norm(t, x[2]) != want[size]:
-                    print(f"DROPPED {t} {col}: " + ("failed" if x is None else "wrong output"), flush=True)
+                status = "failed" if x is None else "ok" if norm(t, x[2]) == want[size] else "wrong output"
+                if samples is not None:
+                    row = dict(suite=suite.NAME, task=t, column=col, size=size, repeat=i + 1, status=status,
+                               s=x[0] if x else None, rss_kib=x[1] if x else None, load=round(os.getloadavg()[0], 1))
+                    print(json.dumps(row), file=samples, flush=True)
+                if status != "ok":
+                    print(f"DROPPED {t} {col}: {status}", flush=True)
                     best = None
                     break
                 n += 1
@@ -311,7 +319,10 @@ def main(suite, title):
         builds.seal(suite.OUT)
     elif a and a[0] == "measure":
         tasks = [x for x in a[1:] if x in suite.TASKS]
-        measure(suite, int(next((x for x in a[1:] if x.isdigit()), 5)), tasks, "--compiled-only" in a)
+        runs = int(next((x for x in a[1:] if x.isdigit()), 5))
+        log = os.environ.get("BENCH_PUBLIC_SAMPLES")
+        with open(log, "x", encoding="utf-8") if log else nullcontext() as samples:
+            measure(suite, runs, tasks, "--compiled-only" in a, samples)
     elif a and a[0] == "tables":
         tables(suite, title)
     else:

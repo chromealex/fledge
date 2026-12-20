@@ -308,6 +308,34 @@ with patch.object(public_bench, "run", return_value=(b"42", None)), \
                 raise AssertionError("a failed rival disappeared on a full rerun")
             assert json.loads(path.read_text(encoding="utf-8"))["test"] == updated
 
+    # Optional raw samples preserve order, slow repeats and rejected answers. The report still takes both minima.
+    suite.NAME = "fixture"
+    log = path.with_name("samples.jsonl")
+    trials = [(0.512345, 3072, b"42"), (0.9, 2048, b"42"), (0.6, 4096, b"42")]
+    with patch.dict(public_bench.os.environ, BENCH_PUBLIC_SAMPLES=str(log)), \
+            patch.object(sys, "argv", ["bench.py", "measure", "--compiled-only", "3", "test"]), \
+            patch.object(public_bench, "timed", side_effect=trials):
+        public_bench.main(suite, "fixture")
+    assert [json.loads(line) for line in log.read_text().splitlines()] == [
+        dict(suite="fixture", task="test", column="C", size="full", repeat=i, status="ok", s=t, rss_kib=kb, load=4)
+        for i, (t, kb, _) in enumerate(trials, 1)]
+    updated = json.loads(path.read_text())["test"]
+    assert updated["compiled"] == {"C": {"s": 0.5123, "mb": 2.0, "runs": 3}}
+    assert updated["interp"] == original["interp"] and "samples" not in updated
+    for last, status in [(None, "failed"), ((0.4, 1024, b"bad"), "wrong output")]:
+        raw = io.StringIO()
+        with patch.object(public_bench, "timed", side_effect=[trials[0], last]):
+            try:
+                public_bench.measure(suite, 3, ["test"], compiled_only=True, samples=raw)
+            except SystemExit as exc:
+                assert "incomplete comparison" in str(exc)
+            else:
+                raise AssertionError("a failed run passed with logging enabled")
+        first, second = map(json.loads, raw.getvalue().splitlines())
+        assert first["status"] == "ok" and second["status"] == status and second["repeat"] == 2
+        assert second["s"] == (last[0] if last else None)
+        assert json.loads(path.read_text())["test"] == updated
+
 # Discard every first launch and check even slower samples before reporting an embedded workload.
 from embed import run
 from unittest.mock import patch
