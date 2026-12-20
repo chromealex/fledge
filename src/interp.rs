@@ -1193,7 +1193,7 @@ impl<'a> C<'a> {
     }
 
     fn block(&mut self, b: &[Stmt]) -> S {
-        let v: Vec<S> = b.iter().map(|s| self.stmt(s)).collect();
+        let v: Vec<S> = b.iter().enumerate().map(|(i, s)| self.stmt(s, b[..i].last())).collect();
         block_of(v)
     }
 
@@ -1205,9 +1205,8 @@ impl<'a> C<'a> {
     /// A counted loop with one unconditional overwrite can release the
     /// preceding round before the next one starts. Keep the final round,
     /// since its result is still reachable through the local after the loop.
-    fn overwrites_local(&self, body: &[Stmt]) -> bool {
+    fn overwrites_local(&self, body: &[Stmt], prev: Option<&Stmt>, from: &Expr, end: &Expr) -> bool {
         let [Stmt { k: SK::Assign(l, None, r), .. }] = body else { return false };
-        let EK::Var(_, id) = l.k else { return false };
         if !matches!(l.ty, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) { return false; }
         fn independent(e: &Expr, id: usize) -> bool {
             // A match with statements may leave before the write or read
@@ -1218,6 +1217,18 @@ impl<'a> C<'a> {
             crate::fast::parts(e, &mut |x| ok = ok && independent(x, id));
             ok
         }
+        let id = match &l.k {
+            EK::Var(_, id) => *id,
+            // A fresh struct immediately before this loop has had no chance
+            // to escape. The bounds must not give it to another name either.
+            EK::Field(x, ..) => {
+                let Some(SK::Let(.., init, id)) = prev.map(|s| &s.k) else { return false };
+                if !matches!(init.k, EK::Struct(..)) || crate::fast::var(x) != Some(*id) ||
+                    self.p.is_value(&x.ty) || !independent(from, *id) || !independent(end, *id) { return false; }
+                *id
+            }
+            _ => return false,
+        };
         let info = self.facts.expr(r);
         info.makes && !info.keeps && !info.objc && independent(r, id)
     }
@@ -1298,7 +1309,7 @@ impl<'a> C<'a> {
         }
     }
 
-    fn stmt(&mut self, s: &Stmt) -> S {
+    fn stmt(&mut self, s: &Stmt, prev: Option<&Stmt>) -> S {
         match &s.k {
             SK::Conc(_) => unreachable!("lowered by conc.rs"),
             SK::Let(_, _, _, _, _, e, id) if self.own.contains_key(id) => {
@@ -1375,7 +1386,7 @@ impl<'a> C<'a> {
                 let ln = s.sp.line as i64;
                 let before = self.leaves;
                 let clean = self.cleans(None, body);
-                let rounds = clean || self.overwrites_local(body);
+                let rounds = clean || self.overwrites_local(body, prev, from, z);
                 let pool = clean && self.facts.objc_body(None, body);
                 let unsigned = from.ty == Ty::U64;
                 let (a, z, body, id) = (self.expr(from), self.expr(z), self.block(body), *id);

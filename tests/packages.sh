@@ -231,5 +231,29 @@ out=$("$fledge" publish 2>&1)
 case $out in *'"entry":{"version":"1.1.0","git":'*'"tag":"v1.1.0"'*'"hash":"sha256-'*) ;; *) fail "publish entry: $out";; esac
 git checkout -q main
 
+# 13. Keep the project made with a35a95af (add ../scales@v1.0.0, then vendor).
+# The new compiler has no access to the producer's Git repos, index or package cache.
+fixture="$here/data/package-v1"
+mkdir "$dir/consumer" && cp -R "$fixture" "$dir/consumer/app" && cd "$dir/consumer/app" || exit 1
+export FLEDGE_HOME="$dir/empty-home" FLEDGE_INDEX="git+../index" FLEDGE_OFFLINE=1
+ok "old lock with vendored dependencies" "$fledge" fetch --locked --offline
+case $out in *'"packages":2'*) ;; *) fail "expected two packages: $out";; esac
+case $out in *'"fetched":[]'*) ;; *) fail "expected only vendored files: $out";; esac
+ok "check old project" "$fledge" check main.fdg
+[ "$("$fledge" run main.fdg)" = 42 ] || fail "run old project"
+[ "$("$fledge" run --interpret main.fdg)" = 42 ] || fail "interpret old project"
+"$fledge" build --release main.fdg -o "$dir/old-app" > "$dir/log" 2>&1 &&
+    [ "$("$dir/old-app")" = 42 ] || fail "build old project: $(cat "$dir/log")"
+diff -r "$fixture" . || fail "offline build changed the old project"
+
+# Even a parseable lock with a different spelling must survive --locked byte for byte.
+printf '# consumer note\n' >> fledge.lock
+cp fledge.lock "$dir/expected.lock" || exit 1
+ok "locked fetch preserves comments" "$fledge" fetch --locked --offline
+cmp "$dir/expected.lock" fledge.lock || fail "locked fetch rewrote the lock"
+printf '// changed\n' >> deps/units/units.fdg
+no "changed transitive package" FDG0026 "$fledge" fetch --locked --offline
+cmp "$dir/expected.lock" fledge.lock || fail "failed fetch rewrote the lock"
+
 [ $bad = 0 ] && echo "packages: all passed"
 exit $bad

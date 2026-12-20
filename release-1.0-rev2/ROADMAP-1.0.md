@@ -172,8 +172,9 @@ The notes below update the 19 December entries. The checkboxes still require evi
   [archive trial](https://github.com/chromealex/fledge/actions/runs/50607980467) passed on ae084d49.
   All six targets built and installed. Rerun both workflows on the release commit.
 - 04, 11. PostgreSQL releases closed pools and rejects stale handles. The
-  [growth list](../tests/growth_known.txt) has 360 interpreter entries and none for run or release.
+  [growth list](../tests/growth_known.txt) has 320 interpreter entries and none for run or release.
   Known callbacks, unused fresh SQLite queries and independent local overwrites removed 46 more entries.
+  Replacing a field of a fresh private local in a counted loop removed another 40.
   Check system callbacks and long-running servers separately.
 - 06. [Integer modes](../spec/numbers.md#checked-and-unchecked) are experimental. Named C exports can
   keep their existing symbols. Test local choices of named mutators across assignments and loop iterations.
@@ -190,7 +191,9 @@ The notes below update the 19 December entries. The checkboxes still require evi
   of native plugins. A C++ provider tests an independent declaration of the ABI. Repeat tests/plugins.sh and
   tests/export.sh on the release platforms before the ABI freeze. The context test runs without pthreads.
 - 09. The [public index](https://github.com/chromealex/fledge-index/tree/main/packages) has slug and
-  four standalone modules. Run `python3 tools/check_public_packages.py` with the release compiler to check
+  four standalone modules. [Offline tests](../tests/packages.sh) verify a vendored project from an earlier
+  build. Locked fetch preserves its lock file and rejects changes in a transitive dependency.
+  Run `python3 tools/check_public_packages.py` with the release compiler to check
   search, version resolution, source hashes and both builds with only vendored dependencies.
 - 13–15. Shader helpers take buffers. The JIT checks bounded index arithmetic against the other modes.
   The [interning trial](../bench/intern/README.md) saved memory on repeated names. Unique data took more
