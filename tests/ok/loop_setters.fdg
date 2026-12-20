@@ -1,0 +1,48 @@
+struct Box {
+	data: [int]
+}
+
+fn put(b: Box, xs: [int]) {
+	b.data = xs
+}
+
+fn put_twice(b: Box, xs: [int]) {
+	b.data = xs
+	push(b.data, 42)
+}
+
+test "a setter preserves saved references across rounds" {
+	let b = Box { data: [-1] }
+	let first = b.data
+	let history: [[int]] = []
+	for i in 0..2000 {
+		let old = b.data
+		put(b, [i])
+		assert old[0]==i-1
+		if i%10==0 {
+			push(history, b.data)
+		}
+	}
+	assert first[0]==-1
+	assert b.data[0]==1999
+	for i in 0..len(history) {
+		assert history[i][0]==i*10
+	}
+}
+
+test "nested setter arguments run once and other effects are preserved" {
+	let b = Box { data: [] }
+	let source = [[1], [2], [3], [4]]
+	for i in 0..2 {
+		for j in 0..2 {
+			put(b, pop(source))
+			assert b.data[0]==4-i*2-j
+		}
+		put_twice(b, [i])
+		assert b.data[1]==42
+	}
+	assert len(source)==0
+}
+
+fn main() {
+}

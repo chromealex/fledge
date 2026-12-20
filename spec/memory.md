@@ -62,6 +62,9 @@ Memory is given back by regions, never one value at a time:
     next round, with the parts it has then; values of the round are gone then, and functions it
     called keep nothing of it: a loop that calls a function storing into older data (`Keep::calls`) frees no
     replaced values.
+  In compiled loops a two-argument call whose entire body is `w.field = value` can become a direct store
+  on a local object. This follows the same rules for sharing and freeing. Additional statements (including
+  invariant checks), hot reload, tracing, profiling and coverage keep the call intact.
   What `pop` and `remove` take out of older data is freed like a replaced value, with the key of a map entry; or it
   moves, when it is stored into one other place. In `let x = pop(a)` followed by `if keep { push(b, x) }`, when
   that push is the only use of x, the item moves on the true branch and is discarded on the false branch.
