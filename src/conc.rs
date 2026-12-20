@@ -481,8 +481,13 @@ impl Low<'_> {
             op::SEND => {
                 let t = inner(&a[0].ty);
                 let x = a.pop().unwrap();
-                let one = ex(EK::Array(vec![x]), sp, Ty::Arr(Box::new(t.clone())));
-                conc(o, vec![a.pop().unwrap(), one, text(Desc::of(self.p, &t), sp), line], sp, Ty::Void)
+                if t == x.ty && matches!(t, Ty::Int | Ty::Long | Ty::U64) {
+                    let bytes = int(if t == Ty::Int { 4 } else { 8 }, sp);
+                    conc(op::SEND_INT, vec![a.pop().unwrap(), x, bytes, line], sp, Ty::Void)
+                } else {
+                    let one = ex(EK::Array(vec![x]), sp, Ty::Arr(Box::new(t.clone())));
+                    conc(o, vec![a.pop().unwrap(), one, text(Desc::of(self.p, &t), sp), line], sp, Ty::Void)
+                }
             }
             op::RECV => {
                 let t = inner(&a[0].ty);
@@ -950,6 +955,18 @@ impl Low<'_> {
             }
         };
         let ct = self.ty(cv);
+        // Every int fits in a long. A closed channel therefore needs no
+        // array or in-band int value to distinguish it from a message.
+        if t == Ty::Int {
+            let m = self.local(Ty::Long);
+            let got = conc(op::NEXT_INT, vec![var(cv, &ct, sp), int(sp.line as i128, sp)], sp, Ty::Long);
+            let end = ex(EK::Int(i64::MAX as i128), sp, Ty::Long);
+            let empty = ex(EK::Bin(Op::Eq, Box::new(var(m, &Ty::Long, sp)), Box::new(end)), sp, Ty::Bool);
+            let mut each = vec![let_(m, got, false), stmt(SK::If(empty, vec![stmt(SK::Break, sp)], vec![]), sp), let_(id, narrow(var(m, &Ty::Long, sp)), false)];
+            each.append(&mut body);
+            out.push(stmt(SK::While(ex(EK::Bool(true), sp, Ty::Bool), each), sp));
+            return;
+        }
         let at = Ty::Arr(Box::new(t.clone()));
         let m = self.local(at.clone());
         let got = conc(op::RECV_ARR, vec![var(cv, &ct, sp), text(Desc::of(self.p, &t), sp), int(sp.line as i128, sp)], sp, at.clone());

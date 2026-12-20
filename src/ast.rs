@@ -98,6 +98,10 @@ pub mod op {
     pub const CANCELLED: i128 = 40;
     /// stops when two parts of a range would fill the same row (FDG1034)
     pub const DISTINCT_ROWS: i128 = 41;
+    /// send an int, long or u64 in the value argument
+    pub const SEND_INT: i128 = 42;
+    /// next int for a channel loop, or INT64_MAX when closed and empty
+    pub const NEXT_INT: i128 = 43;
     /// built-ins of the program, by name, and how many arguments they take
     pub const NAMES: &[(&str, i128, usize)] = &[
         ("wait", WAIT, 1), ("channel", CHAN_NEW, 1), ("send", SEND, 2), ("receive", RECV, 1), ("close", CLOSE, 1),

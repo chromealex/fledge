@@ -6636,6 +6636,15 @@ static tn_slot tn_slot_of(tn_desc *d, const void *p, int move) {
     return s;
 }
 static void tn_slot_drop(tn_slot *s) { if (s->a) { tn_arena_free(s->a); free(s->a); s->a = 0; } }
+static void tn_send_slot(tn_chan *c, tn_slot *s, int64_t line) {
+    tn_chan_op(1);
+    int r = tn_chan_put(c, s, 1);
+    if (!r) r = tn_chan_wait(c, s, 1, line);
+    if (r > 0) { tn_chan_tell(c, 0); return; }
+    tn_slot_drop(s);
+    if (r == -2) tn_dl_raise(line);
+    tn_conc_fail("FDG1019", "send on a closed channel", line);
+}
 static void tn_send(tn_chan *c, tn_arr *x, const tn_str *desc, int64_t line, int move) {
     tn_slot s;
     if (desc->len == 3 && desc->d[0] == 'n' && desc->d[1] == ' ' && desc->d[2] >= '1' && desc->d[2] <= '8') { // `n 1` to `n 8`: most values
@@ -6647,13 +6656,7 @@ static void tn_send(tn_chan *c, tn_arr *x, const tn_str *desc, int64_t line, int
         s = tn_slot_of(&d, x->p, move);
         tn_desc_done(&d);
     }
-    tn_chan_op(1);
-    int r = tn_chan_put(c, &s, 1);
-    if (!r) r = tn_chan_wait(c, &s, 1, line);
-    if (r > 0) { tn_chan_tell(c, 0); return; }
-    tn_slot_drop(&s);
-    if (r == -2) tn_dl_raise(line);
-    tn_conc_fail("FDG1019", "send on a closed channel", line);
+    tn_send_slot(c, &s, line);
 }
 // the next value; 0 when c is closed and empty
 static int tn_chan_next(tn_chan *c, tn_slot *s, int64_t line) {
@@ -7453,6 +7456,27 @@ TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
     case 40: return tn_stop_request && __atomic_load_n(tn_stop_request, __ATOMIC_ACQUIRE);
     case 6: return (int64_t)tn_chan_new(a, b);
     case 7: case 35: tn_send((tn_chan *)a, (tn_arr *)b, (tn_str *)c, d, op == 35); return 0;
+    // Scalar channel operations share the queue and preserve the original
+    // arena charge and error order for programs with a memory limit.
+    case 42: { // a: channel, b: bits, c: width, d: line
+        if (tn_lim_max) (void)tn_arr_new(1, c, d);
+        tn_slot s = {0};
+        if (c == 4) {
+            uint32_t v = (uint32_t)b;
+            memcpy(s.v, &v, sizeof v);
+        } else s.v[0] = b;
+        tn_send_slot((tn_chan *)a, &s, d);
+        return 0;
+    }
+    case 43: { // a: channel of int, b: line
+        if (tn_lim_max) (void)tn_arr_new(1, sizeof(int32_t), 0);
+        tn_slot s;
+        if (!tn_chan_next((tn_chan *)a, &s, b)) return INT64_MAX;
+        int32_t v;
+        memcpy(&v, s.v, sizeof v);
+        tn_slot_drop(&s);
+        return v;
+    }
     case 8: case 9: {
         tn_desc ds;
         tn_desc_of(&ds, (tn_str *)b);

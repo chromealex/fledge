@@ -449,6 +449,8 @@ impl Look<'_> {
                 i.pure = false;
             }
             op::WAIT | op::RECV | op::RECV_ARR | op::LOCK | op::NEW_SLOT | op::FREEZE | op::RING_POP => i.makes = true,
+            // With a memory limit these still account for the original one-item array.
+            op::SEND_INT | op::NEXT_INT => i.makes = true,
             op::ATOMIC_ADD | op::ATOMIC_GET | op::ATOMIC_SET | op::ATOMIC_CAS | op::DEEP | op::LEN => i.fails = false,
             // a job keeps its function and what it holds; running the graph runs functions that are not known here
             op::JOB | op::RUN => i = Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true, objc: false },
