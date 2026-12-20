@@ -5757,6 +5757,12 @@ TN_VAR __thread int tn_nest;
 // that errors read the same; 2^16 pieces are enough for 256 cores
 #define TN_DEEP 16
 static void tn_job_part(tn_group *g);
+// 0 <= p <= parts. Both factors fit in uint64_t, even for the full range of a long.
+// Unsigned multiplication also avoids a dependency on __muloti4 in Linux UBSan builds.
+static inline int64_t tn_part_bound(const tn_group *g, int64_t p) {
+    unsigned __int128 n = (uint64_t)g->hi - (uint64_t)g->lo;
+    return (int64_t)(g->lo + (__int128)(n * (uint64_t)p / (uint64_t)g->parts));
+}
 static char *tn_part_guarded(tn_group *g, int64_t p) {
     if (g->graph) { tn_job_part(g); return 0; }
     if (g->lines) {
@@ -5766,9 +5772,7 @@ static char *tn_part_guarded(tn_group *g, int64_t p) {
         tn_nest = before;
         return e;
     }
-    // The distance between two long bounds can exceed INT64_MAX. Only the endpoints fit in a long.
-    __int128 n = (__int128)g->hi - g->lo;
-    int64_t a = (int64_t)(g->lo + n * p / g->parts), b = (int64_t)(g->lo + n * (p + 1) / g->parts);
+    int64_t a = tn_part_bound(g, p), b = tn_part_bound(g, p + 1);
     return tn_run_guarded(g->cl, 3, a, b, g->nred ? (int64_t)&g->accs[p] : 0);
 }
 // Takes parts of g until none is left. The owner keeps what its parts make in its own memory, another thread
