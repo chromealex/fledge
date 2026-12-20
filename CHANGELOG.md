@@ -208,6 +208,8 @@ Measurements are in README.md and bench/*/README.md.
 - `parallel for e in es { step(e) }` may store new values in the fields of its own item, also of ordinary structs; what
   other items may point to too is not changed in place. A struct that stands twice in `es` stops the loop before it
   starts (FDG1034).
+- Empty `parallel for` ranges stay empty even when the bounds are the largest and smallest `long`.
+- Concurrent first calls to `terminal`, `crypto`, `objc` and `vk.open` wait for initialization to finish.
 - An `http.Stream`, a `websocket.Socket` and the file of `log` may be used and closed by several tasks at once.
 - One `sqlite.Db` serves all threads: transactions of tasks and handlers never mix, one left open is rolled back, and
   `sqlite.last_id` is that of the task. A `Db` may go through channels and into tasks.
