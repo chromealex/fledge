@@ -1,0 +1,8 @@
+link "counter.c" threadsafe
+
+struct Counter {}
+
+extern fn open() -> shared_ptr[Counter] = "counter_open"
+extern fn add(c: shared_ptr[Counter], n: int) = "counter_add"
+extern fn read(c: shared_ptr[Counter]) -> int = "counter_read"
+extern fn release(c: shared_ptr[Counter]) = "counter_free"

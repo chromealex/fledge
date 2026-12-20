@@ -48,6 +48,8 @@ pub struct Checker<'a> {
     unwrapped: Vec<usize>,
     /// the structs that Prog::is_shared names
     shared_types: Vec<usize>,
+    /// Empty tag structs declared beside a single explicitly thread-safe C library.
+    shared_tags: Vec<usize>,
     /// FDG2xxx, which do not stop the program; `front` takes them out of the errors
     pub warns: Vec<Diag>,
     /// the type of the `let` being checked, when it is written `float` or `f32`: a fix of FDG2003 makes it f64
@@ -536,6 +538,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         errs: vec![],
         unwrapped: vec![],
         shared_types: vec![],
+        shared_tags: vec![],
         structs: vec![],
         snames: Names::new(&links),
         enums: vec![],
@@ -587,6 +590,14 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         imethods: Names::new(&links),
         op_call: None,
     };
+    for sp in &p.threadsafe_links {
+        let home = files.at(sp.s);
+        if p.links.iter().filter(|(_, s)| files.at(s.s) == home).count() != 1 {
+            c.err("FDG0012", *sp, "a thread-safe C library needs its own file with exactly one `link`");
+            continue;
+        }
+        c.shared_tags.extend(p.structs.iter().enumerate().filter(|(_, s)| s.fields.is_empty() && files.at(s.sp.s) == home).map(|(i, _)| i));
+    }
     let nstructs = p.structs.len();
     for (i, s) in p.structs.iter().enumerate() {
         c.define(&s.name, s.sp);
@@ -678,7 +689,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         }
         s.at = if s.c { Layout::c(&s.tys) } else { Layout::new(&s.tys, 0) };
     }
-    let mut syms: HashMap<String, (Vec<&'static str>, Span)> = HashMap::new();
+    let mut syms = HashMap::new();
     // functions of impls and dispatch, and operators, are found by the types of their arguments, not by name
     let hidden: HashSet<usize> = p.impls.iter().flat_map(|m| m.fns.iter().copied()).chain(p.ifaces.iter().flat_map(|f| f.members.iter().filter_map(|m| m.dispatch))).collect();
     let mut sigs: Vec<(Vec<Ty>, Ty)> = vec![(vec![], Ty::Void); p.funcs.len()];
@@ -690,7 +701,19 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
                 x.ret = f.ret.as_ref().map_or(Ty::Void, |t| c.c_type(t, true, f.sp));
                 f.ret_ty = x.ret.val();
                 c.symbol(x, f.sp, &mut syms);
-                x.params.iter().map(|t| t.val()).collect()
+                let ps = x.params.iter().map(|t| t.val()).collect();
+                // Preserve the nominal types in Fledge until concurrency lowering.
+                // C sees only void pointers, never a Fledge struct or a hidden tag.
+                let types = || x.params.iter().chain([&x.ret]);
+                if types().any(|t| matches!(t, Ty::Handle(SHARED_PTR, _))) {
+                    if types().any(|t| matches!(t, Ty::Ptr | Ty::Arr(_) | Ty::Obj | Ty::Fn(..))) {
+                        c.err("FDG0012", f.sp, "a C function using a `shared_ptr` cannot also take or return raw pointers, arrays, objects or callbacks");
+                    }
+                    for t in x.params.iter_mut().chain([&mut x.ret]) {
+                        if matches!(t, Ty::Handle(SHARED_PTR, _)) { *t = Ty::Ptr; }
+                    }
+                }
+                ps
             }
             None => {
                 f.ret_ty = f.ret.as_ref().map_or(Ty::Void, |t| c.ty(t));
@@ -1396,7 +1419,7 @@ impl<'a> Checker<'a> {
             Ty::Handle(ATOMICS, _) => "atomics".into(),
             Ty::Handle(GRAPH, _) => "graph".into(),
             Ty::Handle(TASK, t) if **t == Ty::Void => "task".into(),
-            Ty::Handle(k, t) => format!("{}[{}]", ["task", "chan", "mutex", "atomic", "atomics", "ring", "graph"][*k as usize], self.name(t)),
+            Ty::Handle(k, t) => format!("{}[{}]", ["task", "chan", "mutex", "atomic", "atomics", "ring", "graph", "shared_ptr"][*k as usize], self.name(t)),
             Ty::Err => "unknown".into(),
         }
     }
@@ -1579,6 +1602,18 @@ impl<'a> Checker<'a> {
             Ty::Err => true,
             // and so does the host of an embedded program (embed.rs: host structs, laid out as C does)
             Ty::Struct(_) => std || crate::interp::EMBEDDED.load(std::sync::atomic::Ordering::Relaxed),
+            Ty::Handle(SHARED_PTR, tag) => {
+                if !matches!(**tag, Ty::Struct(i) if self.homes.0[i] == self.at) {
+                    self.err("FDG0012", at, "declare the C function beside the `shared_ptr` tag and its thread-safe library");
+                    return Ty::Err;
+                }
+                true
+            }
+            // a callback must not introduce a shared handle outside the declaring library
+            Ty::Fn(..) if !self.shared_tags.is_empty() && contains_shared_ptr(self, &ty, &mut vec![]) => {
+                self.err("FDG0012", at, "a C callback cannot take or return a shared_ptr");
+                return Ty::Err;
+            }
             // a function value: C gets its address and calls it as spec/functions.md says
             Ty::Fn(..) => !ret,
             // an object that a region owns comes only from the objc module, which records it (spec/modules/objc.md)
@@ -1602,7 +1637,7 @@ impl<'a> Checker<'a> {
         ty
     }
     /// The same C function must have the same types everywhere (but objc_msgSend), and runtime names are not for programs.
-    fn symbol(&mut self, x: &Ext, sp: Span, seen: &mut HashMap<String, (Vec<&'static str>, Span)>) {
+    fn symbol(&mut self, x: &Ext, sp: Span, seen: &mut HashMap<String, (Vec<(&'static str, Option<usize>)>, Span)>) {
         let abi = |t: &Ty| match t {
             Ty::Int | Ty::U32 => "i32",
             Ty::Long | Ty::U64 => "i64",
@@ -1613,7 +1648,13 @@ impl<'a> Checker<'a> {
             Ty::Void => "void",
             _ => "ptr",
         };
-        let sig: Vec<&'static str> = x.params.iter().chain([&x.ret]).map(abi).collect();
+        let sig: Vec<_> = x.params.iter().chain([&x.ret]).map(|t| {
+            let tag = match t {
+                Ty::Handle(SHARED_PTR, tag) => match **tag { Ty::Struct(i) => Some(i), _ => None },
+                _ => None,
+            };
+            (abi(t), tag)
+        }).collect();
         let bad = x.sym.is_empty() || !x.sym.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') || x.sym.starts_with(|c: char| c.is_ascii_digit());
         if bad || x.sym.starts_with("tn_") || ["main", "fledge_main"].contains(&x.sym.as_str()) {
             let m = if bad { format!("`{}` is no C function name", x.sym) } else { format!("the C name `{}` belongs to the Fledge runtime; choose another", x.sym) };
@@ -1622,6 +1663,9 @@ impl<'a> Checker<'a> {
         // objc_msgSend and its kin have no signature of their own: each call casts them to the types of the
         // method (spec/modules/objc.md); fdg_objc_block takes any function value
         let any = x.sym.starts_with("objc_msgSend") || x.sym.starts_with("fdg_objc_msg_") || x.sym == "fdg_objc_block";
+        if any && sig.iter().any(|t| t.1.is_some()) {
+            self.err("FDG0012", sp, "an Objective-C dispatch function cannot use shared_ptr");
+        }
         match seen.get(&x.sym) {
             Some((old, _)) if *old != sig && !any => {
                 let m = format!("C function `{}` is declared elsewhere with other types; C has one signature per function", x.sym);
@@ -4948,7 +4992,22 @@ pub(crate) fn handle_kind(n: &str) -> Option<u8> {
         "atomics" => Some(ATOMICS),
         "ring" => Some(RING),
         "graph" => Some(GRAPH),
+        "shared_ptr" => Some(SHARED_PTR),
         _ => None,
+    }
+}
+fn contains_shared_ptr(c: &Checker, t: &Ty, seen: &mut Vec<Ty>) -> bool {
+    if seen.contains(t) { return false; }
+    seen.push(t.clone());
+    let mut has = |t: &Ty| contains_shared_ptr(c, t, seen);
+    match t {
+        Ty::Handle(SHARED_PTR, _) => true,
+        Ty::Arr(x) | Ty::Handle(_, x) => has(x),
+        Ty::Map(k, v) => has(k) || has(v),
+        Ty::Fn(args, ret) => args.iter().any(&mut has) || has(ret),
+        Ty::Struct(i) => c.structs.get(*i).is_some_and(|s| s.1.iter().any(|f| has(&f.1))),
+        Ty::Enum(i, 0) => c.enums.get(*i).is_some_and(|e| e.1.iter().any(|v| v.1.iter().any(&mut has))),
+        _ => false,
     }
 }
 fn has_err(t: &Ty) -> bool {

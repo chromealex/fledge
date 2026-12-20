@@ -114,6 +114,8 @@ pub const ATOMICS: u8 = 4;
 pub const RING: u8 = 5;
 /// graph: jobs that run together, each after those it depends on
 pub const GRAPH: u8 = 6;
+/// A nominal handle from a thread-safe C library. Its type argument identifies the library's tag.
+pub const SHARED_PTR: u8 = 7;
 
 /// Constraints of type parameters, see spec/generics.md: name, bits it gives, the types that have it.
 pub const EQ: u8 = 1;
@@ -586,6 +588,8 @@ pub struct Prog {
     pub enums: Vec<Enum>,
     /// `link "z"` and `link "tiny.c"` lines, as written
     pub links: Vec<(String, Span)>,
+    /// Places of explicit `link "..." threadsafe` declarations.
+    pub threadsafe_links: Vec<Span>,
     /// set from `links` when the program is complete
     pub native: Native,
     /// for runtime errors: first line and name of each file, see `tn_set_files`; empty for a single file

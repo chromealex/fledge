@@ -300,6 +300,9 @@ impl Parser {
                 return Err(Diag::new("FDG0002", t.sp, "`link` takes a library or C file in quotes: link \"z\" or link \"vendor/tiny.c\""));
             };
             p.links.push((name, at.to(t.sp)));
+            if !self.cur().nl && matches!(&self.cur().t, T::Id(n) if n == "threadsafe") {
+                p.threadsafe_links.push(self.bump().sp);
+            }
             if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
                 return Err(self.junk());
             }
