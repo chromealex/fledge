@@ -72,7 +72,7 @@ FLAT = {"Cell", "Chain"}  # the change is one of the item itself, which a part o
 # the ways on which the same data would be changed by two threads; on the others a thread gets a copy, or what it made
 SHARED = {"parallel for", "parallel for, another name", "parallel for, items", "parallel lines", "function value", "function value, two names", "function value, given",
           "function value in another", "function value, returned", "function value in a struct, array, map", "http handler", "websocket handler", "timer", "timer, again and again", *GLOBAL}
-COPIED = {"spawn", "channel", "mutex", "result of a task", "result of a line", "function value from a line", "function value in a struct, from a line", "function value from a slot",
+COPIED = {"spawn", "channel", "mutex", "result of a task", "cancellation", "result of a line", "function value from a line", "function value in a struct, from a line", "function value from a slot",
           "function value from a function, in a slot", "generic function", "channel in a generic function", "slot", "job", "freeze"}
 PLAIN = {"ring"}  # takes copies of plain data only
 FLAT_ONLY = {"Cell", "Box[Cell]"}

@@ -170,9 +170,12 @@ The notes below update the 19 December entries. The checkboxes still require evi
   The archive tests on Intel macOS now install libzip on the test runner too.
 - 04, 11. The growth list dropped 978 entries. It still has 51 in run, 51 in release and 402 in interpret.
   Recheck memory in callbacks and loops that replace fields through another function.
-- 05, 06. Parallel access checks and the fixed module are in main. Task cancellation, thread-safe C libraries and
-  disjoint row fills remain open. [Invariants](../spec/contracts.md) now check field stores and direct calls.
-  A function value, passing a container or resizing it can still lose an enclosing check.
+- 05, 06. [Cooperative cancellation](../spec/concurrency.md#cooperative-cancellation) and
+  [tagged C handles](../spec/modules/c.md#a-thread-safe-c-library-experimental) have local tests.
+  A cancellation request does not interrupt a blocking call. Row fills still need separate checks.
+  The fixed module and parallel access checks are in main. [Invariants](../spec/contracts.md) now follow
+  immutable names of functions, indexed container parameters and push. Check the remaining cases with
+  dynamic function values, containers that escape and operations that reorder items.
 - 07, 09, 10. C11 clients test both forms of the versioned C library. Check dynamic plugins and the native Windows
   ARM64 build before the ABI freeze. The public index still needs a real package for the install and offline test.
 - 13–15. Shader helpers take buffers. The JIT checks bounded index arithmetic against the other modes.
