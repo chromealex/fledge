@@ -524,9 +524,9 @@ impl Facts {
     pub fn heap(p: &Prog) -> Facts {
         Facts::with(p, Vals(vec![false; p.structs.len()], vec![false; p.enums.len()]))
     }
-    /// A function with only scalar inputs and no captures cannot reach the caller's
-    /// data in a fixed program without shared state. Even indirect calls then
-    /// operate on private data. The standard math functions take only numbers.
+    /// Scalars and immutable text give a capture-free function no way to
+    /// change its caller's data. In fixed code without shared state even
+    /// an indirect call can then change only private objects.
     pub fn closed_calls(mut self, p: &Prog, fixed: bool) -> Self {
         let foreign = |f: &Func| f.ext.as_ref().is_some_and(|x| {
             p.std_at(f.sp) != Some("math") || !(crate::inline::libm(x) || crate::inline::pure(x))
@@ -535,9 +535,19 @@ impl Facts {
             return self;
         }
         let number = |t: &Ty| scalar(t) && *t != Ty::Ptr;
-        for (f, info) in p.funcs.iter().zip(&mut self.funcs) {
-            if info.keeps && f.env.off.is_empty() && number(&f.ret_ty) && f.locals[..f.nparams].iter().all(number) {
-                info.keeps = false;
+        for (i, f) in p.funcs.iter().enumerate() {
+            let info = &mut self.funcs[i];
+            if !info.keeps || !f.env.off.is_empty() || !number(&f.ret_ty)
+                || !f.locals[..f.nparams].iter().all(|t| number(t) || *t == Ty::Str) {
+                continue;
+            }
+            info.keeps = false;
+            // A caller may retain other data from the same round. Free the
+            // private work here when doing so preserves tail calls.
+            if info.makes && self.stores[i].is_empty() && f.name != "main" && !f.is_test
+                && f.ext.is_none() && !ends_in_call(&f.body) {
+                self.tidy[i] = true;
+                info.makes = false;
             }
         }
         self
@@ -1498,6 +1508,13 @@ fn isolated_callback_rounds() {
 struct Handler {{ read: fn([int]) -> int }}
 fn call(h: Handler) -> int {{ return h.read(array(64, 1)) }}
 fn isolated() -> int {{ return call(Handler {{ read: row => {body} }}) }}
+fn read_text(s: str) -> int {{
+    let a = call(Handler {{ read: row => len(s)+{body} }})
+    return a+1
+}}
+fn keep_text(s: str) -> str {{
+    return s+str(call(Handler {{ read: row => len(s)+{body} }}))
+}}
 fn offset(n: int, b: bool) -> int {{
     if b {{ return call(Handler {{ read: row => n+{body} }}) }}
     return 0
@@ -1505,6 +1522,8 @@ fn offset(n: int, b: bool) -> int {{
 fn main() {{
     for i in 0..10 {{ print(isolated()) }}
     for i in 0..10 {{ print(offset(i, true)) }}
+    print(read_text("label"))
+    print(keep_text("label"))
 }}
 "#);
         let name = "callback.fdg";
@@ -1523,6 +1542,10 @@ fn main() {{
                 assert_eq!(facts.cleans(None, round), clean, "{prefix}");
             }
             assert!(facts.info(call).0.keeps);
+            let id = |name| p.funcs.iter().position(|f| f.name == name).unwrap();
+            assert_eq!(facts.tidy[id("read_text")], clean, "{prefix}");
+            assert!(!facts.tidy[id("keep_text")]);
+            assert!(!facts.tidy[id("offset")]);
         }
     }
     check("", "len(row)", true, true);

@@ -1,0 +1,29 @@
+// Retain every score, but not the temporary data a callback uses to compute it.
+// rounds: 10000, flat
+// check interpreters
+struct Job {
+	read: fn([int]) -> int
+}
+
+fn apply(j: Job) -> int {
+	return j.read(array(512, 7))
+}
+
+fn score(label: str, i: int) -> int {
+	let value = apply(Job { read: row => pop(row)+len(label)+i })
+	return value+1
+}
+
+fn main() {
+	let n = int(args()[0])
+	let scores: [int] = []
+	let label = join(["a", "bc"], "")
+	for i in 0..n {
+		push(scores, score(label, i))
+	}
+	assert len(scores)==n
+	for i in 0..n {
+		assert scores[i]==i+11
+	}
+	assert label=="abc"
+}
