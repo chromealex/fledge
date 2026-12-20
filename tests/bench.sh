@@ -67,6 +67,53 @@ for b in bad:
     print("FAIL", b)
 sys.exit(bool(bad))
 PY
+# Rank actual values, including unmarked cells and rows where another Fledge mode is fastest.
+python3 - "$tmp" <<'PY' || bad=1
+from pathlib import Path
+import sys
+sys.path.insert(0, "bench")
+import losses
+p = Path(sys.argv[1]) / "rows.md"
+p.write_text("""## Ten programs
+### Against Java
+<!-- chart: time unit=" s" title="Run time" caption="load 14-31" -->
+| | Fledge fast | Fledge release | Java |
+|---|---:|---:|---:|
+| fib | 0.39 | 0.393 | 0.688 |
+| sieve | 🟢 **1** | 2 | 1.5 |
+<!-- chart: size unit=" KB" title="Program size" -->
+| | Fledge release | Java |
+|---|---:|---:|
+| fib | 52 | 0.793 |
+<!-- chart: memory unit=" MB" title="Peak memory" -->
+| | Fledge release | Java |
+|---|---:|---:|
+| fib | 100 | 97 |
+<!-- chart: speed unit=" req/s" higher title="Throughput" -->
+| | Fledge interp | Fledge run | JS |
+|---|---:|---:|---:|
+| request | 1 | 1,003 | 1e3 |
+| tie | 50 | 50 | 50 |
+| none | – | n/a | 2 |
+### Size of the source: lines / tokens
+| | Fledge | Rust |
+|---|---:|---:|
+| demo | 7 / 100 | 8 / 50 |
+### GPU time, ms
+| | Fledge via SPIR-V | GLSL |
+|---|---:|---:|
+| demo | 1 | 2 |
+""", encoding="utf-8")
+rows = list(losses.scan(p))
+assert [(r.kind, r.unit, r.result(r.primary()[1])) for r in rows] == [
+    ("Run time", "s", "win"), ("Run time", "s", "loss"), ("Program size", "KB", "loss"),
+    ("Memory", "MB", "narrow loss"), ("Throughput", "req/s", "narrow win"), ("Throughput", "req/s", "equal"),
+    ("Lines", "lines", "win"), ("Tokens", "tokens", "loss"), ("GPU time", "ms", "win")]
+assert rows[0].load == "14-31" and rows[1].others == {"Java": 1.5}
+assert rows[4].result(rows[4].fledge["Fledge interp"]) == "loss"
+assert rows[4].gap() == 1000 / 1003
+assert any("public" in p.parts for p in losses.default_files())
+PY
 for f in bench/flagship/repair.py bench/zero/repair/repair.py; do
     python3 $f --check || { echo "FAIL $f --check"; bad=1; }
 done

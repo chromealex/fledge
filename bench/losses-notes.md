@@ -2,6 +2,39 @@
 
 Written by hand in bench/losses-notes.md; bench/losses.py adds it to the end of LOSSES.md.
 
+### What to measure again
+
+These examples refer to the tables checked on 20 December, before the final run.
+The ratios above describe the values shown on the pages. A cause still needs a controlled test unless noted.
+
+- **Ten programs.** Java's 0.793 and 0.838 are KB of a JAR without the JVM. Fledge's 52 KB includes a native
+  runtime. These are size losses. Times in seconds are 0.393 against Java's 0.688 for fib and 0.157 against
+  0.207 for sieve. Go takes 0.152 and tuned ARM assembly 0.118 for sieve. Rerun on a steady clock.
+- **Concurrency.** In the public Hanabi sieve, 1,000 filters occupy 1,000 OS threads. The 31.9 s against Go's
+  0.0503 s includes scheduling and channel handoffs. The parallel pipe at 28 workers takes 28.2 s against Rust's
+  0.607 s. It takes 1.23 s with one worker. The ratio 1.23 / 28.2 rounds to 0.0 in the speedup table.
+  Measure the channel changes at each thread count. Relative speedup alone does not establish a faster program.
+- **Build.** A release build goes through the C compiler. Each changed unit can include runtime code.
+  On minidb one edit cost 398 ms against C's 123 ms. Compare clean, cached and one-file builds separately.
+- **HTTP.** Compiled JSON latency at p99 is 0.98 ms against Zig's 0.65 ms. Check the same request mix,
+  load and concurrency before attributing a difference to the server.
+- **Memory.** The logscope comparison uses materialized data. Compare streaming readers separately.
+  In the public trees test Fledge uses regions and the C entry frees nodes individually. Measure retained objects as well as RSS.
+- **Sources.** Rosetta compares one Fledge answer to medians of other submissions. MultiPL-E counts completions.
+  Neither tests the same source as a module's lines and tokens. Recount after formatting before claiming a change.
+- **Images.** The PNG ratios compare different encoder searches and compression levels. Rows with a range
+  need individual picture sizes. The RGB and RGBA tables are separate comparisons.
+- **GPU.** Direct Metal takes 0.159 ms on reduce against GLSL's 0.152 ms. The summary repeats the shader table.
+  GPU times for the revised real shader ports are pending. Compare identical outputs before timing.
+- **Embedding.** A host call enters the runtime, checks limits and keeps returned copies alive across the boundary.
+  Measure both directions, including calls with texts. Keep JIT, interpreter and Lua results separate.
+
+The public suites include runs under load. Some Ruby runs used Rosetta. The historical inlining table includes
+an earlier encoding program. Its release column after inlining is counted separately from newer module rows.
+No reason is inferred from a ratio alone. Recheck unresolved rows after the final run.
+
+### Measurements that separate the causes
+
 **matrix multiply, ASM ARM opt.** The gap has two parts, separated with variants of the same program (M3 Ultra,
 best of 15 interleaved runs, 19 December 2026, load 27; all print the same sum):
 
@@ -26,8 +59,7 @@ best of 15 interleaved runs, 19 December 2026, load 27; all print the same sum):
 **collatz, ASM ARM opt.** The asm does all halvings in a row at once (count the trailing zeros, shift), an algorithm
 other than the one in the source of all the other languages. Fledge ties with Rust, C and C++.
 
-**sieve, ASM ARM opt.** The asm splits the loop by hand and counts with vector code. Fledge is the fastest of the
-compiled languages.
+**sieve, ASM ARM opt.** The asm splits the loop by hand and counts with vector code. In the ARM table Fledge beats C, C++ and Rust. Go is faster in the wider table.
 
 **words, C.** The C program does less than the other languages' versions, which the README notes: it writes the text
 into one buffer, while the others make a text for each of the 3 million words and join them. Fledge is the fastest of
