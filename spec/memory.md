@@ -194,6 +194,9 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
   restrictions on the value apply as for global writes below. Each index check and write still runs.
   The last `k` rounds stay live, including when the loop ends partway through a pass over the array.
   In a shorter loop every round stays live. Earlier values in untouched slots remain available.
+  The same rule covers a field of an element or a cell at a fixed column, such as
+  `a[i%k].v = value` or `a[i%k][1] = value`. The struct or row must itself be a fresh
+  construction. An outside reference to a shared element can still observe earlier writes.
 - In fixed interpreter code a counted loop can also overwrite a [global](globals.md#memory) directly.
   Its only statement must assign an independent value. The check follows calls and captures because
   even a pure helper can read the previous global. The only exception to the purity requirement is

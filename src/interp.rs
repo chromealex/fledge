@@ -1290,10 +1290,29 @@ impl<'a> C<'a> {
     /// Keep all the real assignments, including their ordinary index checks.
     fn element_period(&self, body: &[Stmt], prev: Option<&Stmt>, from: &Expr, end: &Expr, counter: usize) -> Option<i32> {
         let [Stmt { k: SK::Assign(l, None, r), .. }] = body else { return None };
-        let EK::Index(a, index) = &l.k else { return None };
+        let Some(SK::Let(.., init, local)) = prev.map(|s| &s.k) else { return None };
+
+        // For a field or cell we also need the object at a[i % k] to be
+        // private. A fresh outer array can still contain borrowed objects.
+        // Accept only direct constructors, never names or user calls.
+        let fresh = |e: &Expr| matches!(e.k, EK::Struct(..) | EK::Array(_) |
+            EK::Call(_, _, _, Callee::Builtin(B::Array | B::Map)));
+        let private_items = || match &init.k {
+            EK::Array(xs) => xs.iter().all(fresh),
+            EK::Call(_, _, args, Callee::Builtin(B::Map)) =>
+                matches!(&args[1].k, EK::Fun(_, value) if fresh(value)),
+            EK::Call(_, _, args, Callee::Builtin(B::Array)) => fresh(&args[1]),
+            _ => false,
+        };
+        let item = match &l.k {
+            EK::Field(x, ..) if !self.p.is_value(&x.ty) && private_items() => x.as_ref(),
+            EK::Index(row, col) if matches!(row.k, EK::Index(..)) && matches!(row.ty, Ty::Arr(_))
+                && matches!(col.k, EK::Int(_)) && private_items() => row.as_ref(),
+            _ => l,
+        };
+        let EK::Index(a, index) = &item.k else { return None };
         let EK::Bin(Op::Rem, i, divisor) = &index.k else { return None };
         let EK::Int(k) = divisor.k else { return None };
-        let Some(SK::Let(.., init, local)) = prev.map(|s| &s.k) else { return None };
         if !self.fixed_code || from.ty != Ty::Int || end.ty != Ty::Int || from.rg.0 < 0 ||
             !(1..=i32::MAX as i128).contains(&k) || crate::fast::var(i) != Some(counter) ||
             !matches!(a.ty, Ty::Arr(_)) || crate::fast::var(a) != Some(*local) ||

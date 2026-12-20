@@ -99,5 +99,49 @@ test "a match can leave or skip a planned replacement" {
 	assert c[0][0]==3&&c[1][0]==4&&c[2][0]==2&&other[0]==-1
 }
 
+struct Cell {
+	value: [int]
+	tag: int
+}
+
+test "periodic updates of fresh fields and nested rows retain the final values" {
+	for n in [-1, 0, 1, 3, 5, 6, 11, 4003] {
+		let a = map(range(0, 7), x => Cell { value: [-x-1], tag: x })
+		for i in 0..n { a[i%5].value = [i] }
+		let b = map(range(0, 7), x => map(range(0, 3), y => [-x-y]))
+		for i in 0..n { b[i%5][1] = [i] }
+		let spare = array(4096, -2)
+		assert spare[0]==-2
+		for j in 0..7 {
+			var want = -j-1
+			if j<n&&j<5 { want = j+(n-1-j)/5*5 }
+			assert a[j].value[0]==want&&a[j].tag==j
+			assert b[j][1][0]==want&&b[j][0][0]==-j&&b[j][2][0]==-j-2
+		}
+	}
+}
+
+test "outer arrays can share their children with other locals" {
+	let c = Cell { value: [0], tag: 4 }
+	let a = map(range(0, 3), x => c)
+	for i in 0..4003 { a[i%3].value = [c.value[0]+1] }
+	let row = [[0]]
+	let b = [row, row, row]
+	for i in 0..4003 { b[i%3][0] = [row[0][0]+1] }
+	assert c.value[0]==4003&&row[0][0]==4003
+	assert a[2].value[0]==4003&&b[2][0][0]==4003
+}
+
+test "a changing column and nested reads can keep an earlier value" {
+	let a = [[[0], [1]], [[2], [3]]]
+	for i in 0..4003 { a[i%2][i/2%2] = [i] }
+	let b = [Cell { value: [0], tag: 0 }, Cell { value: [0], tag: 1 }]
+	for i in 0..4003 { b[i%2].value = [b[(i+1)%2].value[0]+1] }
+	let spare = array(4096, -2)
+	assert a[0][0][0]==4000&&a[0][1][0]==4002
+	assert a[1][0][0]==4001&&a[1][1][0]==3999
+	assert b[0].value[0]==4003&&b[1].value[0]==4002&&spare[0]==-2
+}
+
 fn main() {
 }
