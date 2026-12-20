@@ -85,8 +85,8 @@ Parts marked *experimental* may still change in 1.x. `fledge spec stability` lis
 - **Threads** (*experimental*). `parallel for`, `spawn` and channels. The compiler refuses many programs in which two threads
   change the same data. That check is not complete yet, its completion is planned for 1.0; C code that you call is not checked ([spec/concurrency.md](spec/concurrency.md)).
 - **Packages** (*experimental*). Git repositories with locked versions. A package declares what its code does outside itself (files,
-  network, C code), and code that does more does not compile. C code is not limited, and there is no hosted index yet
-  ([spec/packages.md](spec/packages.md)).
+  network, C code), and code that does more does not compile. C code is not limited. See the [package index](https://chromealex.github.io/fledge-index/)
+  and [the package guide](spec/packages.md).
 
 **Tools**
 

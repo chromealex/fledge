@@ -612,6 +612,8 @@ fledge spec                # the whole language, for you or your agent</code></p
 </section>
 <section>
 <h2>Next</h2>
+<p>Find packages in the <a href="https://chromealex.github.io/fledge-index/">public index</a>
+or follow the <a href="docs/packages.html">package guide</a> to install one from Git.</p>
 <ul class="cards">
 <li><a href="docs/spec.html"><strong>Language reference</strong><span>The whole language on one page, as <code>fledge spec</code> prints it.</span></a></li>
 <li><a href="docs/modules/index.html"><strong>Standard modules</strong><span>{len(self.modules)} modules: json, regex, http, sqlite, time and more, each on one page.</span></a></li>

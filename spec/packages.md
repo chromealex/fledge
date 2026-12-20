@@ -2,7 +2,10 @@
 
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
-Nothing here is hosted yet: the default index (below) is planned, not live.
+The [public index](https://chromealex.github.io/fledge-index/) is live. It can be empty during the preview.
+For a [sample package](https://github.com/chromealex/fledge-example-package), run
+`fledge add https://github.com/chromealex/fledge-example-package.git@v0.1.0`.
+Use a package by name once it appears in `fledge search`.
 
 A package is a git repository with a `fledge.toml` and a file named after the package at its top: `use geom` loads
 `geom.fdg` of the package `geom`, `use geom/shapes` its `shapes.fdg`. Versions are git tags `v1.2.3` (or `1.2.3`).
