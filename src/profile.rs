@@ -463,6 +463,11 @@ impl Embedded {
     pub(crate) fn on(&self) -> bool {
         self.on.load(Relaxed)
     }
+    /// Saved stacks identify bytecode by address. Keep those addresses reserved.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn has_samples(&self) -> bool {
+        !self.stacks.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+    }
     /// A call of function `f` starts on this thread; it ends when the result is dropped.
     pub(crate) fn call(&self, f: usize, vm: *const c_void) -> Running {
         let tid = unsafe { fprof_self() };

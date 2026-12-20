@@ -43,6 +43,13 @@ else
     fail "build tests/hot/host.c"
 fi
 
+# Reload while two coroutines are stopped in a different program. Cancel one and resume the other.
+if cc -O2 -Wall -I"$root/include" "$root/tests/hot/coroutines.c" "$lib" $libs -o "$dir/coroutines"; then
+    "$dir/coroutines" || fail "cross-program reload"
+else
+    fail "build tests/hot/coroutines.c"
+fi
+
 # --- fledge watch --hot
 cd "$dir" || exit 1
 # Waits up to 10 s for `cond` to hold; `r` and `t` are the rounds and the total the program wrote last.

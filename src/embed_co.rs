@@ -26,6 +26,8 @@ enum State {
 }
 
 pub struct Co {
+    /// A nested host call may restore the outer file table after a yield.
+    files_from: Option<std::sync::Arc<embed::Shape>>,
     p: *const Program,
     f: usize,
     /// the values of the call; texts copied into `own`
@@ -96,7 +98,8 @@ pub extern "C" fn fledge_co_new(p: *mut Program, name: *const c_char, args: *con
         embed::give(error_out, embed::error("FDG0000", "no program"));
         return std::ptr::null_mut();
     };
-    let (f, _, args) = match embed::prepare_call(pr, name, args, n) {
+    let shape = pr.shape();
+    let (f, _, args) = match embed::prepare_call(&shape, name, args, n) {
         Ok(x) => x,
         Err(e) => {
             embed::give(error_out, e);
@@ -104,6 +107,7 @@ pub extern "C" fn fledge_co_new(p: *mut Program, name: *const c_char, args: *con
         }
     };
     let mut co = Box::new(Co {
+        files_from: None,
         p,
         f,
         args: vec![],
@@ -155,7 +159,11 @@ pub extern "C" fn fledge_co_resume(co: *mut Co, in_: FledgeValue, result: *mut F
     let p = unsafe { &*c.p };
     c.in_keep.clear();
     c.inbox = kept(&in_, &mut c.in_keep);
-    let e = embed::enter(p);
+    if c.state == State::New {
+        c.files_from = p.shape().latest;
+    }
+    let version = c.files_from.clone();
+    let e = embed::enter(p, version.as_deref().unwrap_or(&p.first));
     let (depth, now) = (DEPTH.get(), NOW.get());
     DEPTH.set(c.depth);
     NOW.set(co);
@@ -175,6 +183,7 @@ pub extern "C" fn fledge_co_resume(co: *mut Co, in_: FledgeValue, result: *mut F
         return 2;
     }
     c.state = State::Done;
+    c.files_from = None;
     if let Some(err) = c.err.take() {
         let code = if err.contains("\"errors\"") { 1 } else { 101 };
         embed::give(error_out, err);
@@ -186,6 +195,10 @@ pub extern "C" fn fledge_co_resume(co: *mut Co, in_: FledgeValue, result: *mut F
     0
 }
 
+pub(crate) fn inside() -> bool {
+    !NOW.get().is_null()
+}
+
 /// Inside a host function that a coroutine called: stop the coroutine; fledge_co_resume gives `v` to the host.
 /// Gives the value of the next fledge_co_resume. Outside a coroutine it gives an error value at once.
 #[no_mangle]
@@ -194,6 +207,11 @@ pub extern "C" fn fledge_yield(v: FledgeValue) -> FledgeValue {
     let Some(c) = (unsafe { co.as_mut() }) else {
         return FledgeValue { kind: FLEDGE_ERROR, s: c"fledge_yield outside a coroutine".as_ptr(), len: -1, ..FledgeValue::none() };
     };
+    // A nested call can catch cancellation. Its host must not suspend the
+    // outer call again while fledge_co_free is unwinding the stack.
+    if c.cancel {
+        interp::unhandled(b"the coroutine was freed while it waited");
+    }
     if unsafe { tn_co_pools(c.raw) } != 0 {
         interp::unhandled(b"a coroutine cannot wait while a loop or function around it holds Objective-C objects");
     }

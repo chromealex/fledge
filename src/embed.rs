@@ -14,7 +14,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub const FLEDGE_NONE: i32 = 0;
 pub const FLEDGE_INT: i32 = 1;
@@ -126,10 +126,12 @@ pub(crate) struct Stop {
 
 /// Calls take `&Program`: fledge_interrupt may come from another thread while one runs.
 pub struct Program {
-    /// the program, its functions by name and their types; fledge_reload puts a new one in place
-    shape: std::sync::atomic::AtomicPtr<Shape>,
-    /// every shape the program had: calls that run may still use an old one
-    shapes: Mutex<Vec<Box<Shape>>>,
+    /// Calls before the first reload borrow the original shape without a lock.
+    pub(crate) first: Box<Shape>,
+    /// A running call holds its own reference. Never hold the lock while calling the host.
+    latest: OnceLock<Mutex<Arc<Shape>>>,
+    /// Calls on coroutine stacks, including calls through a different program's host.
+    on_stack: AtomicU64,
     pub(crate) code: interp::Program,
     /// machine code, when the context asked for it
     pub(crate) jit: Option<crate::embed_jit::Jit>,
@@ -163,6 +165,8 @@ pub struct Program {
 
 /// What fledge_reload replaces.
 pub(crate) struct Shape {
+    /// An address can be reused after a reload. LAST_FN must distinguish those versions.
+    id: u64,
     pub(crate) prog: Prog,
     pub(crate) names: HashMap<String, usize>,
     /// per function: its types, when they cross
@@ -173,13 +177,24 @@ pub(crate) struct Shape {
 impl Shape {
     fn new(prog: Prog, names: HashMap<String, usize>, sigs: Vec<Option<Sig>>) -> Box<Shape> {
         let files = (!prog.files.is_empty()).then(|| CString::new(prog.files.as_str()).unwrap_or_default());
-        Box::new(Shape { prog, names, sigs, files })
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Box::new(Shape { id: NEXT.fetch_add(1, Relaxed), prog, names, sigs, files })
+    }
+}
+pub(crate) struct Snapshot<'a> {
+    first: &'a Shape,
+    pub(crate) latest: Option<Arc<Shape>>,
+}
+impl std::ops::Deref for Snapshot<'_> {
+    type Target = Shape;
+    fn deref(&self) -> &Shape {
+        self.latest.as_deref().unwrap_or(self.first)
     }
 }
 impl Program {
-    /// The shape of the program now. It lives as long as the program.
-    pub(crate) fn shape(&self) -> &Shape {
-        unsafe { &*self.shape.load(std::sync::atomic::Ordering::Acquire) }
+    pub(crate) fn shape(&self) -> Snapshot<'_> {
+        let latest = self.latest.get().map(|m| m.lock().unwrap_or_else(|e| e.into_inner()).clone());
+        Snapshot { first: &self.first, latest }
     }
 }
 
@@ -936,8 +951,9 @@ fn compile(cx: &Context, src: &str) -> Result<Program, String> {
     let zero = || AtomicU64::new(0);
     let shape = Shape::new(prog, names, sigs);
     Ok(Program {
-        shape: std::sync::atomic::AtomicPtr::new(&*shape as *const Shape as *mut Shape),
-        shapes: Mutex::new(vec![shape]),
+        first: shape,
+        latest: OnceLock::new(),
+        on_stack: zero(),
         profile: Default::default(),
         code,
         jit,
@@ -1006,10 +1022,22 @@ pub extern "C" fn fledge_reload(p: *mut Program, source: *const c_char, error_ou
             p.code.set_native_shared(i, n.sig.params.len(), n.body);
         }
     }
-    let shape = Shape::new(plan.prog, names, sigs);
-    let mut all = p.shapes.lock().unwrap_or_else(|e| e.into_inner());
-    p.shape.store(&*shape as *const Shape as *mut Shape, std::sync::atomic::Ordering::Release);
-    all.push(shape);
+    // A host may reload from inside a call. Never wait for that call here.
+    // ONE also serializes yields. A suspended stack can contain calls of several programs.
+    if let Ok(_idle) = ONE.try_lock() {
+        if p.on_stack.load(Relaxed) == 0 && !p.profile.has_samples() {
+            // No frame can use a previous function. RELOAD excludes other writers.
+            unsafe { p.code.discard_replaced() };
+        }
+    }
+    let shape = Arc::from(Shape::new(plan.prog, names, sigs));
+    if let Some(m) = p.latest.get() {
+        let old = std::mem::replace(&mut *m.lock().unwrap_or_else(|e| e.into_inner()), shape);
+        drop(old);
+    } else {
+        // RELOAD serializes writers, including the first one.
+        assert!(p.latest.set(Mutex::new(shape)).is_ok());
+    }
     0
 }
 
@@ -1086,25 +1114,24 @@ fn native(name: String, f: HostFn, user: usize, sig: Sig) -> Box<dyn Fn(&[V]) ->
 thread_local! {
     /// The functions of the program (its Shape, another one after a reload) and the function of the last call on this
     /// thread (see prepare_call).
-    static LAST_FN: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+    static LAST_FN: std::cell::Cell<(u64, usize)> = const { std::cell::Cell::new((0, 0)) };
 }
 /// What a call needs to start: the function and its values, checked. Gives the error code and JSON otherwise.
-pub(crate) fn prepare_call<'a>(p: &'a Program, name: *const c_char, args: *const FledgeValue, n: i32) -> Result<(usize, &'a Sig, &'a [FledgeValue]), String> {
+pub(crate) fn prepare_call<'a>(shape: &'a Shape, name: *const c_char, args: *const FledgeValue, n: i32) -> Result<(usize, &'a Sig, &'a [FledgeValue]), String> {
     if n < 0 || n > 0 && args.is_null() {
         return Err(error("FDG0006", &format!("the call gives {n} values{}", if n < 0 { "" } else { ", but no address of them" })));
     }
     let args: &[FledgeValue] = if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(args, n as usize) } };
     // a host calls the same function many times in a row: the last one found on this thread is checked first
-    let shape = p.shape();
     let (ls, li) = LAST_FN.get();
-    let i = if ls == shape as *const Shape as usize && li < shape.prog.funcs.len() && !name.is_null() && unsafe { CStr::from_ptr(name) }.to_bytes() == shape.prog.funcs[li].name.as_bytes() {
+    let i = if ls == shape.id && li < shape.prog.funcs.len() && !name.is_null() && unsafe { CStr::from_ptr(name) }.to_bytes() == shape.prog.funcs[li].name.as_bytes() {
         li
     } else {
         let name = unsafe { text(name) };
         let Some(&i) = shape.names.get(name) else {
             return Err(error("FDG0005", &format!("there is no function `{name}`")));
         };
-        LAST_FN.set((shape as *const Shape as usize, i));
+        LAST_FN.set((shape.id, i));
         i
     };
     let name = shape.prog.funcs[i].name.as_str();
@@ -1126,12 +1153,19 @@ pub(crate) fn run(p: &Program, i: usize, vals: &[V], ret: &Sh, co: bool) -> Resu
     // the interpreter counts steps only with a limit of steps or time, or for fledge_interrupt: else it runs the
     // code that does not count, at full speed (machine code checks a flag instead, which costs nothing measurable)
     let mut gauge = (steps > 0 || micros > 0 || p.interruptible.load(Relaxed)).then(|| Gauge::new(steps, micros, &p.stop.stop));
+    // A coroutine can wait in a nested host call, then resume on another thread.
+    // Count each program on that stack until its own interpreter returns. ONE
+    // serializes the updates and the check in fledge_reload, also across resumes.
+    let can_wait = co || crate::embed_co::inside();
+    if can_wait {
+        p.on_stack.fetch_add(1, Relaxed);
+    }
     let r = match &p.jit {
         Some(j) => {
             // machine code counts no time: a watchdog thread sets `late`, which its loops check
             p.stop.micros.store(micros, Relaxed);
             let w = (micros > 0).then(|| crate::embed_jit::watch(micros, &p.stop));
-            let r = j.call(i, vals, &p.shape().sigs[i].as_ref().unwrap().params, ret);
+            let r = j.call(i, vals, &p.first.sigs[i].as_ref().unwrap().params, ret);
             if let Some(w) = w {
                 crate::embed_jit::unwatch(w);
             }
@@ -1140,6 +1174,9 @@ pub(crate) fn run(p: &Program, i: usize, vals: &[V], ret: &Sh, co: bool) -> Resu
         None if p.profile.on() && !co => profiled(p, i, vals, gauge.as_mut()),
         None => p.code.call(i, vals, p.room.load(Relaxed) as usize, gauge.as_mut()),
     };
+    if can_wait {
+        p.on_stack.fetch_sub(1, Relaxed);
+    }
     p.used.store(gauge.map_or(0, |g| g.used()), Relaxed);
     r
 }
@@ -1152,7 +1189,9 @@ fn profiled(p: &Program, i: usize, vals: &[V], gauge: Option<&mut Gauge>) -> Res
 }
 
 /// A call starts on this thread: the outermost one waits for other threads and sets the limits of `p`.
-pub(crate) struct Enter {
+pub(crate) struct Enter<'a> {
+    /// Keep the file table installed in tn_swap_files alive until leave restores its caller.
+    _shape: &'a Shape,
     one: Option<std::sync::MutexGuard<'static, ()>>,
     mark: usize,
     views: i64,
@@ -1173,7 +1212,7 @@ fn swap_caps(new: &Option<String>) -> Option<Option<String>> {
     crate::set_caps(new.as_deref());
     Some(std::mem::replace(&mut now, new.clone()))
 }
-pub(crate) fn enter(p: &Program) -> Enter {
+pub(crate) fn enter<'a>(p: &Program, shape: &'a Shape) -> Enter<'a> {
     let outer = DEPTH.get() == 0;
     let one = outer.then(|| ONE.lock().unwrap_or_else(|e| e.into_inner()));
     DEPTH.set(DEPTH.get() + 1);
@@ -1183,13 +1222,13 @@ pub(crate) fn enter(p: &Program) -> Enter {
         p.stop.late.store(false, Relaxed);
         interp::limit_memory(p.memory.load(Relaxed).min(i64::MAX as u64) as i64);
     }
-    let caps = swap_caps(&p.shape().prog.caps);
-    let files = unsafe { tn_swap_files(p.shape().files.as_ref().map_or(std::ptr::null(), |f| f.as_ptr())) };
-    Enter { one, caps, files, mark: interp::mark(), views: unsafe { tn_views_mark() }, temps }
+    let caps = swap_caps(&shape.prog.caps);
+    let files = unsafe { tn_swap_files(shape.files.as_ref().map_or(std::ptr::null(), |f| f.as_ptr())) };
+    Enter { _shape: shape, one, caps, files, mark: interp::mark(), views: unsafe { tn_views_mark() }, temps }
 }
 /// The call ends: nothing that it made can be reached any more, as Fledge has no global variables.
 #[inline(never)] // as `after_call` in interp.rs
-pub(crate) fn leave(e: Enter) {
+pub(crate) fn leave(e: Enter<'_>) {
     interp::release(e.mark);
     unsafe { tn_views_release(e.views) };
     unsafe { tn_swap_files(e.files) };
@@ -1225,7 +1264,8 @@ fn call(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: i32, 
         give(error_out, error("FDG0000", "no program"));
         return 1;
     };
-    let (i, sig, args) = match prepare_call(p, name, args, n) {
+    let shape = p.shape();
+    let (i, sig, args) = match prepare_call(&shape, name, args, n) {
         Ok(x) => x,
         Err(e) => {
             give(error_out, e);
@@ -1236,7 +1276,7 @@ fn call(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: i32, 
         give(error_out, error("FDG0006", &format!("`{}` gives a struct or an array, which fledge_call_owned does not copy; use fledge_call", unsafe { text(name) })));
         return 1;
     }
-    let e = enter(p);
+    let e = enter(p, &shape);
     let mut small = [0 as V; 8];
     let mut big = vec![];
     let vals: &mut [V] = if args.len() <= small.len() { &mut small[..args.len()] } else { big.resize(args.len(), 0); &mut big };
@@ -1442,6 +1482,60 @@ mod ffi_safety_tests {
         let m = unsafe { text(e) }.to_string();
         fledge_free_error(e);
         (code, m)
+    }
+
+    #[test]
+    fn reload_keeps_metadata_only_while_used() {
+        let p = program("fn answer() -> int { return 1 }");
+        let reload = |src: &CStr| fledge_reload(p, src.as_ptr(), std::ptr::null_mut());
+        assert_eq!(reload(c"fn answer() -> int { return 2 }"), 0);
+        let running = unsafe { &*p }.shape();
+        let old = Arc::downgrade(running.latest.as_ref().unwrap());
+        assert_eq!(fails(p, c"answer", std::ptr::null(), 0).0, 0);
+        assert_eq!(reload(c"fn other() -> int { return 3 }"), 0);
+        assert!(running.names.contains_key("answer"));
+        assert_eq!(old.strong_count(), 1);
+        drop(running);
+        assert!(old.upgrade().is_none());
+        for i in 0..32 {
+            let src = CString::new(format!("fn other() -> int {{ return {i} }}")).unwrap();
+            assert_eq!(reload(&src), 0);
+            assert_eq!(fails(p, c"answer", std::ptr::null(), 0).0, 1);
+        }
+        fledge_free(p);
+    }
+
+    #[test]
+    fn cancelled_nested_call_cannot_wait_again() {
+        use crate::embed_co::{fledge_co_free, fledge_co_new, fledge_co_resume, fledge_yield};
+        use std::ptr::null_mut;
+        extern "C" fn wait(_: *mut c_void, _: *const FledgeValue, _: i32) -> FledgeValue {
+            fledge_yield(FledgeValue::none())
+        }
+        extern "C" fn bridge(inner: *mut c_void, _: *const FledgeValue, _: i32) -> FledgeValue {
+            if fledge_call(inner.cast(), c"pause".as_ptr(), null_mut(), 0, null_mut(), null_mut()) != 0 {
+                fledge_yield(FledgeValue::none());
+            }
+            FledgeValue::none()
+        }
+        let c = fledge_context_new();
+        fledge_context_jit(c, 0);
+        assert_eq!(fledge_context_host(c, c"fn sleep_frame()".as_ptr(), Some(wait), null_mut()), 0);
+        let b = fledge_context_compile(c, c"fn pause() { sleep_frame() }".as_ptr(), null_mut());
+        assert!(!b.is_null());
+        assert_eq!(fledge_context_host(c, c"fn bridge()".as_ptr(), Some(bridge), b.cast()), 0);
+        let a = fledge_context_compile(c, c"fn task() { bridge() }".as_ptr(), null_mut());
+        assert!(!a.is_null());
+        let co = fledge_co_new(a, c"task".as_ptr(), null_mut(), 0, null_mut());
+        assert!(!co.is_null());
+        assert_eq!(fledge_co_resume(co, FledgeValue::none(), null_mut(), null_mut()), 2);
+        let active = |p: *mut Program| unsafe { &*p }.on_stack.load(Relaxed);
+        assert_eq!((active(a), active(b)), (1, 1));
+        fledge_co_free(co);
+        assert_eq!((active(a), active(b)), (0, 0));
+        fledge_free(a);
+        fledge_free(b);
+        fledge_context_free(c);
     }
 
     #[test]

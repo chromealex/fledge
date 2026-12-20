@@ -62,6 +62,34 @@ static void reload(const char *what, const char *src) {
 #define SET_ROW ROW_RUN "fn put(r: Row, v: [int]) {\n\tr.x = v\n}\n"
 #define ADD_ROW ROW_RUN "fn put(r: Row, v: [int]) {\n\tv[0] = r.x[0] + v[0]\n\tr.x = v\n}\n"
 
+// Reload while a coroutine is waiting inside two calls. The old callers return
+// through their original code, but the next call of step must see the latest edit.
+#define PAUSE "fn task() -> int {\n\treturn inner() + 100\n}\n" \
+    "fn inner() -> int {\n\ttick(9876)\n\treturn step() + 10\n}\n" \
+    "fn step() -> int {\n\treturn 1\n}\n"
+#define EDIT "fn task() -> int {\n\treturn inner() + 200\n}\n" \
+    "fn inner() -> int {\n\treturn step() + 20\n}\n" \
+    "fn step() -> int {\n\treturn %d\n}\n"
+
+static int waiting(void) {
+    char src[512], *err = NULL;
+    fledge_value result;
+    prog = fledge_compile(PAUSE, &err);
+    if (!prog || fledge_reload(prog, PAUSE, &err)) return 1;
+    fledge_co *co = fledge_co_new(prog, "task", NULL, 0, &err);
+    if (!co || fledge_co_resume(co, fledge_none(), &result, &err) != 2 || result.i != 9876) return 1;
+    for (int i = 2; i <= 32; ++i) {
+        snprintf(src, sizeof src, EDIT, i);
+        if (fledge_reload(prog, src, &err)) return 1;
+    }
+    if (fledge_co_resume(co, fledge_none(), &result, &err) || result.i != 142) return 1;
+    fledge_co_free(co);
+    if (fledge_reload(prog, src, &err)) return 1;
+    if (fledge_call(prog, "task", NULL, 0, &result, &err) || result.i != 252) return 1;
+    fledge_free(prog);
+    return 0;
+}
+
 static fledge_value tick(void *user, const fledge_value *args, int32_t n) {
     switch (args[0].i) {
     case 2: reload("bad", BAD); break;
@@ -69,6 +97,7 @@ static fledge_value tick(void *user, const fledge_value *args, int32_t n) {
     case 4: reload("header", HEADER); break;
     case 5: reload("keeps", KEEPS); break;
     case 6: reload("v2", V2); break;
+    case 9876: fledge_yield(args[0]); break;
     case 12345: reload("replace setter", ADD_ROW); break;
     }
     return fledge_int(0);
@@ -77,6 +106,10 @@ static fledge_value tick(void *user, const fledge_value *args, int32_t n) {
 int main(void) {
     fledge_host("fn tick(i: int)", tick, NULL);
     char *err = NULL;
+    if (waiting()) {
+        puts("failed to resume across reloads");
+        return 1;
+    }
     prog = fledge_compile(V1, &err);
     if (!prog) {
         printf("compile: %s\n", err);

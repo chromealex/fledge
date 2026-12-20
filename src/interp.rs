@@ -2956,7 +2956,7 @@ pub struct Program {
     funcs: Box<[AtomicPtr<Fun>]>,
     /// the bytecode of each function, or null; read by vm.c
     codes: Box<[AtomicPtr<vm::CCode>]>,
-    /// all code the table ever pointed to: frames that still run old code need it
+    /// Current code and earlier versions that may still have running frames.
     all: UnsafeCell<Vec<Box<Fun>>>,
 }
 // The table is changed only with atomic stores, and `all` only by `install` and `set_native`, one at a time.
@@ -2997,6 +2997,15 @@ impl Program {
         (*self.all.get()).push(f);
         self.codes[i].store(code, Ordering::Release);
         self.funcs[i].store(at, Ordering::Release);
+    }
+    /// Discard earlier versions, keeping every slot, even a function no longer callable by name.
+    /// # Safety
+    /// No running or suspended frames for this program and no concurrent writers.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) unsafe fn discard_replaced(&self) {
+        let current: std::collections::HashSet<*const Fun> = self.funcs.iter()
+            .map(|slot| slot.load(Ordering::Acquire).cast_const()).filter(|f| !f.is_null()).collect();
+        (*self.all.get()).retain(|f| current.contains(&(&**f as *const Fun)));
     }
     /// The number of each function by its bytecode, as vm.c names it (src/profile.rs).
     pub fn numbers(&self) -> HashMap<u64, usize> {
@@ -3090,6 +3099,27 @@ impl Program {
             Err(unsafe { std::ffi::CStr::from_ptr(e) }.to_string_lossy().into_owned())
         }
     }
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+#[test]
+fn discard_only_superseded_functions() {
+    let mut p = Program::with_room(&Prog::default(), false, 3);
+    let bind = |p: &mut Program, i| {
+        let marker = std::sync::Arc::new(1);
+        let old = std::sync::Arc::downgrade(&marker);
+        p.set_native(i, 0, Box::new(move |_| *marker));
+        old
+    };
+    let first = bind(&mut p, 0);
+    let other = bind(&mut p, 2);
+    let current = bind(&mut p, 0);
+    assert!(first.upgrade().is_some());
+    unsafe { p.discard_replaced() };
+    assert!(first.upgrade().is_none());
+    assert!(other.upgrade().is_some() && current.upgrade().is_some());
+    drop(p);
+    assert!(other.upgrade().is_none() && current.upgrade().is_none());
 }
 
 /// Run `f` on a thread with a stack large enough for deep recursion in the interpreter.

@@ -64,8 +64,14 @@ It may be called while a call runs, also from a host function; that call takes t
 each function. Up to 1024 new functions, counted as above, then 2. The new code keeps the limits, host functions
 and capabilities that the program was compiled with: a `use` of a file or `link` without them is an error (1).
 
+The embedded interpreter keeps the first and current descriptions of the program. A call or coroutine
+can keep an intermediate one until it finishes. A reload can discard superseded function bodies when
+no embedded calls are active, no waiting coroutines use its code and the program has no saved profile samples.
+A function removed from the source keeps its slot and code. New functions and literals can still increase
+memory use. To start over, finish all calls and coroutines, free the program and compile it again.
+
 ## Cost
 
 Without `--hot` nothing changes. With `--hot`, the interpreter costs the same; machine code calls functions
-through a table: fib(42) 1.5 s instead of 1.0 s, trees +9%, nbody the same. Each reload keeps the old code in
-memory and costs a check and a compile of the whole program (1 to 20 ms).
+through a table: fib(42) 1.5 s instead of 1.0 s, trees +9%, nbody the same. The command-line tools keep the old code in
+memory. Each reload costs a check and a compile of the whole program (1 to 20 ms).
