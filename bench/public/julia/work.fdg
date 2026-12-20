@@ -1,0 +1,67 @@
+fn fib(n: int) -> int {
+	if n<2 { return n }
+	return fib(n-1)+fib(n-2)
+}
+
+fn quick(a: [f64], lo: int, hi: int) {
+	var i = lo
+	var j = hi
+	let pivot = a[(lo+hi)/2]
+	while i<=j {
+		while a[i]<pivot { i += 1 }
+		while a[j]>pivot { j -= 1 }
+		if i<=j {
+			let tmp = a[i]
+			a[i] = a[j]
+			a[j] = tmp
+			i += 1
+			j -= 1
+		}
+	}
+	if lo<j { quick(a, lo, j) }
+	if i<hi { quick(a, i, hi) }
+}
+
+fn main() {
+	let argv = args()
+	let n = int(argv[1])
+	let rounds = int(argv[2])
+	if argv[0]=="iteration_pi_sum" {
+		var last = 1.0
+		var total = 0.0
+		for r in 0..rounds {
+			let stop = n+int(last)
+			last = 0.0
+			for i in 1..stop {
+				let k = f64(i)
+				last += 1.0/(k*k)
+			}
+			total += last
+		}
+		print(total)
+	} else if argv[0]=="recursion_fibonacci" {
+		var last = 0
+		var total = 0
+		for r in 0..rounds {
+			last = fib(n+last%5)
+			total += last
+		}
+		print(total)
+	} else {
+		let values = array(n, 0.0)
+		var seed = long(17)
+		var digest = long(0)
+		for r in 0..rounds {
+			for i in 0..n {
+				seed = seed*48271%2147483647
+				values[i] = f64(seed)/2147483648.0
+			}
+			quick(values, 0, n-1)
+			for i in 0..n {
+				digest += long(values[i]*2147483648.0)*(i+1)
+			}
+			digest %= 2147483647
+		}
+		print(digest)
+	}
+}
