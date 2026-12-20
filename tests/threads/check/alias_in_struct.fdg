@@ -1,0 +1,21 @@
+// expect FDG0011 "put a copy in at line 16 (copy(data))"
+struct Work {
+	seen: [int]
+	data: [int]
+}
+
+fn note(w: Work, x: int) {
+	push(w.seen, x)
+}
+
+fn main() {
+	let data = [1, 2, 3]
+	let out = array(4, 0)
+	parallel for i in 0..4 {
+		// refused though it has no race: data of one struct with the same type counts as one
+		let w = Work { seen: [], data: data }
+		note(w, i)
+		out[i] = w.seen[0]+len(w.data)
+	}
+	print(out[3])
+}

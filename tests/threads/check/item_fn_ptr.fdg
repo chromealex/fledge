@@ -1,0 +1,18 @@
+// expect FDG0012 "captured `p`"
+link "c"
+
+extern fn malloc(n: long) -> ptr
+extern fn free(p: ptr)
+
+struct Ent {
+	x: int
+	f: fn()
+}
+
+fn main() {
+	let es = map(range(0, 9), i => Ent { x: i, f: () => print(1) })
+	parallel for e in es {
+		let p = malloc(8)
+		e.f = () => free(p)
+	}
+}

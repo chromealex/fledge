@@ -6787,10 +6787,71 @@ static void tn_graph_run(tn_graph *g, int64_t line) {
     }
 }
 
+// The position of an item of p that stands there before too, or -1. Items mostly lie in the order they were made in.
+static int64_t tn_twice_far(void *const *p, int64_t n) {
+    uint64_t cap = 16;
+    while (cap < (uint64_t)n * 2) cap *= 2;
+    void **t = calloc((size_t)cap, sizeof *t);
+    if (!t) return -2;
+    int64_t r = -1;
+    for (int64_t i = 0; i < n && r < 0; i++) {
+        uint64_t j = ((uint64_t)(uintptr_t)p[i] >> 3) * 0x9E3779B97F4A7C15ull >> 20 & (cap - 1);
+        while (t[j] && t[j] != p[i]) j = (j + 1) & (cap - 1);
+        if (t[j]) r = i;
+        t[j] = p[i];
+    }
+    free(t);
+    return r;
+}
+static int64_t tn_twice(void *const *p, int64_t n) {
+    int64_t k = 1;
+    while (k < n && (uintptr_t)p[k] > (uintptr_t)p[k - 1]) k++;
+    if (k >= n) return -1;
+    uintptr_t lo = (uintptr_t)p[0], hi = lo;
+    for (int64_t i = 1; i < n; i++) {
+        uintptr_t x = (uintptr_t)p[i];
+        if (x < lo) lo = x;
+        if (x > hi) hi = x;
+    }
+    uint64_t bits = (uint64_t)((hi - lo) >> 3) + 1;
+    if (bits > (uint64_t)n * 128 + 4096) return tn_twice_far(p, n);
+    uint64_t *seen = calloc((size_t)(bits / 64 + 1), 8);
+    if (!seen) return -2;
+    int64_t r = -1;
+    for (int64_t i = 0; i < n && r < 0; i++) {
+        uint64_t x = (uint64_t)(((uintptr_t)p[i] - lo) >> 3), m = 1ull << (x & 63);
+        if (seen[x >> 6] & m) r = i;
+        seen[x >> 6] |= m;
+    }
+    free(seen);
+    return r;
+}
+// `parallel for` changes items from to to-1 of a in place: no struct may stand there twice. what: "LINE NAME".
+static void tn_distinct(tn_arr *a, int64_t from, int64_t to, const tn_str *what) {
+    if (!a) return;
+    // a part with an index outside of the array reports it, or has an `if` around its change
+    if (from < 0) from = 0;
+    if (to > a->len) to = a->len;
+    if (to - from < 2) return;
+    void *const *p = (void *const *)a->p + from;
+    int64_t k = tn_twice(p, to - from), line = atoll(what->d), i = 0;
+    if (k == -1) return;
+    if (k < 0) tn_panic(10, line, 0, 0);
+    while (p[i] != p[k]) i++;
+    char m[400];
+    // a text of the program has no zero byte at its end
+    const char *name = (const char *)memchr(what->d, ' ', (size_t)what->len) + 1;
+    int n = (int)(what->d + what->len - name);
+    snprintf(m, sizeof m, "items %lld and %lld of %.*s are the same struct, and the parts of this `parallel for` change their items in place, so two parts would change it at the same time; give each item a struct of its own (a new one with the same values), or use `for`",
+             (long long)(from + i), (long long)(from + k), n > 80 ? 80 : n, name);
+    tn_conc_fail("FDG1034", m, line);
+}
+
 // The operations; the numbers are those of `op` in src/ast.rs.
 TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
     switch (op) {
     case 0: return (int64_t)tn_par_for(a, b, (void *)c, d & 255, (int)(d >> 8));
+    case 38: tn_distinct((tn_arr *)a, b, c, (tn_str *)d); return 0;
     case 37: return (int64_t)tn_hand((void *)a); // a function value for C code that calls it on other threads
     case 36: { // the same array data under two names?
         tn_arr *x = (tn_arr *)a, *y = (tn_arr *)b;

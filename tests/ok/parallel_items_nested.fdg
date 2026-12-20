@@ -1,5 +1,5 @@
-// What a part stores in items of a `parallel for` inside it outlives both parts: the items live outside, however the
-// inner loop gets to them. Run like tests/ok/parallel_items.fdg.
+// What a part of a `parallel for` inside another part stores in items outlives both, when the outer part keeps the items.
+// Run like tests/ok/parallel_items.fdg.
 value struct Pair {
 	a: int
 	b: f64
@@ -29,84 +29,93 @@ fn set(s: Sub, x: int) {
 	s.list = [x, s.id]
 }
 
-fn all_set(es: [Item], add: int) -> bool {
-	return waste(3000)==3000&&all(es, e => all(e.subs, s => s.name==$"{e.x+add} {s.id}"&&s.pair.a==e.x+add+s.id&&s.list[0]==e.x+add&&s.list[1]==s.id))
+fn new_subs() -> [Sub] { return map(range(0, 10), k => Sub { id: k, name: "", pair: Pair { a: 0, b: 0.0 }, list: [] }) }
+
+fn right(subs: [Sub], x: int) -> bool {
+	return len(subs)==10&&all(subs, s => s.name==$"{x} {s.id}"&&s.pair.a==x+s.id&&s.pair.b==0.5&&s.list[0]==x&&s.list[1]==s.id)
 }
 
-fn set_all(e: Item, add: int) {
-	parallel for s in e.subs { set(s, e.x+add) }
+fn all_set(es: [Item], add: int) -> bool { return waste(3000)==3000&&all(es, e => right(e.subs, e.x+add)) }
+
+// a loop of its own over items that it made
+fn made(x: int) -> [Sub] {
+	let subs = new_subs()
+	parallel for s in subs { set(s, x) }
+	return subs
 }
 
-fn set_half(es: [Item], half: int, add: int) {
-	parallel for e in es {
-		if e.x%2==half { set_all(e, add) }
+fn deep(x: int, depth: int) -> [Sub] {
+	if depth==0 { return made(x) }
+	parallel {
+		let a = deep(x, depth-1)
+		let b = deep(x+1, depth-1)
 	}
+	assert right(b, x+1)
+	return a
 }
 
-fn down(es: [Item], depth: int, add: int) {
-	if depth==0 { set_half(es, 0, add) } else {
-		parallel { down(es, depth-1, add) }
-	}
-}
-
-test "an outer loop over numbers" {
+test "an item gets what a loop inside made" {
 	let es = items(200)
 	for round in 0..3 {
-		parallel for i in 0..len(es) {
-			let e = es[i]
-			parallel for s in e.subs { set(s, e.x+round) }
+		parallel for e in es {
+			let subs = new_subs()
+			parallel for s in subs { set(s, e.x+round) }
+			e.subs = subs
 		}
 		assert all_set(es, round)
 	}
-	parallel for i in 0..len(es) {
-		parallel for s in es[i].subs { set(s, i+7) }
-	}
+	parallel for i in 0..len(es) { es[i].subs = made(i+7) }
 	assert all_set(es, 7)
 }
 
-test "in functions" {
-	let es = items(200)
-	parallel for i in 0..len(es) { set_all(es[i], 1) }
-	assert all_set(es, 1)
-	parallel for e in es { set_all(e, 2) }
-	assert all_set(es, 2)
+test "slots" {
+	let out: [[Sub]] = array(200, [])
+	parallel for i in 0..200 {
+		let subs = new_subs()
+		parallel for k in 0..10 { set(subs[k], i) }
+		out[i] = subs
+	}
+	assert waste(3000)==3000
+	assert all(range(0, 200), i => right(out[i], i))
 }
 
 test "three loops" {
-	let es = items(200)
-	parallel for k in 0..4 {
-		parallel for i in 0..50 {
-			let e = es[k*50+i]
-			parallel for s in e.subs { set(s, e.x) }
+	let es = items(40)
+	parallel for e in es {
+		let rows: [[Sub]] = array(5, [])
+		parallel for k in 0..5 {
+			let subs = new_subs()
+			parallel for s in subs { set(s, e.x+k) }
+			rows[k] = subs
 		}
+		e.subs = rows[3]
 	}
-	assert all_set(es, 0)
+	assert all_set(es, 3)
 }
 
 test "lines" {
-	let es = items(200)
-	parallel {
-		set_half(es, 0, 3)
-		set_half(es, 1, 3)
+	for round in 0..20 {
+		parallel {
+			let a = made(round)
+			let b = deep(round+1, 3)
+		}
+		assert waste(3000)==3000
+		assert right(a, round)&&right(b, round+1)
 	}
-	assert all_set(es, 3)
-	parallel {
-		down(es, 3, 4)
-		set_half(es, 1, 4)
-	}
-	assert all_set(es, 4)
 }
 
 test "jobs" {
 	let es = items(200)
 	let more = items(200)
 	let g = graph()
-	job(g, () => set_half(es, 0, 5))
-	job(g, () => set_half(es, 1, 5))
-	job(g, () => set_half(more, 0, 6))
+	job(g, () => fill(es, 5))
+	job(g, () => fill(more, 6))
 	run(g)
-	set_half(more, 1, 6)
 	assert all_set(es, 5)&&all_set(more, 6)
+}
+
+fn fill(es: [Item], add: int) {
+	parallel for e in es { e.subs = made(e.x+add) }
 }
 
 // what a part makes for itself goes when it ends, also beside data of the same types

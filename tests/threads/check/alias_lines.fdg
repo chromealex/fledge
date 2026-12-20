@@ -1,0 +1,24 @@
+// expect FDG0011 "`put` changes its argument `b`"
+struct Box {
+	v: [int]
+}
+
+fn put(b: Box, x: int) {
+	let a = b.v
+	a[0] = x
+}
+
+fn both(xs: [int]) {
+	let b = Box { v: xs }
+	let c = Box { v: xs }
+	parallel {
+		put(b, 1)
+		put(c, 2)
+	}
+}
+
+fn main() {
+	let xs = [0]
+	both(xs)
+	print(xs[0])
+}

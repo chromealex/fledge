@@ -19,6 +19,7 @@ Strings are as in C#. No classes, exceptions, properties, LINQ or `null` for eve
 | generics | `fn top[T: ord](a: [T]) -> T { return a[0] }` |
 | `IEnumerable<T>`, `yield return` | `use fs`, `let l = fs.lines(path)?`, `for line in l { show(len(line)) }`, `if fs.err(l)!="" { fail(fs.err(l)) }`; your own: fledge spec streams |
 | `Task.Run`, `await`, `Parallel.For`, `lock` | `let t = spawn work(5)`, `wait(t)`, `parallel for i in 0..n { show(i) }`, `lock mu as v { }` |
+| a variable or object that several tasks change | a compile error (FDG0011, FDG0012): `let n = atomic(0)`, `lock mu as v { }`, a channel, or `parallel for q in ps { q.x += 1.0 }`, where each part changes its own `q` |
 | `using` | `use util` loads util.fdg |
 
 ## Habits that are wrong in Fledge

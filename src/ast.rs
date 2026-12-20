@@ -1,6 +1,7 @@
 use crate::diag::Span;
+use std::sync::OnceLock;
 
-#[derive(Clone, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
 pub enum Ty {
     /// 32 bits
     Int,
@@ -91,6 +92,8 @@ pub mod op {
     pub const SAME: i128 = 36;
     /// a copy of a function value, with all that it captured, for C code that calls it on other threads
     pub const HAND: i128 = 37;
+    /// stops when a struct stands twice in items a to b-1 of an array (FDG1034)
+    pub const DISTINCT: i128 = 38;
     /// built-ins of the program, by name, and how many arguments they take
     pub const NAMES: &[(&str, i128, usize)] = &[
         ("wait", WAIT, 1), ("channel", CHAN_NEW, 1), ("send", SEND, 2), ("receive", RECV, 1), ("close", CLOSE, 1),
@@ -324,15 +327,19 @@ impl SK {
         }
     }
 }
+/// A `parallel for` whose parts change fields of their own items in place (src/check/items.rs, which sets it): the
+/// local id of the array and the place of one `es[i]` (none in `for e in es`), and the name of the array.
+pub type Own = (Option<(usize, Span)>, String);
 /// A statement of spec/concurrency.md.
 #[derive(Clone, Debug)]
 pub enum Conc {
     /// `parallel for i in a..b { }` (`items` None) or `parallel for x in items { }` (`b` is the items, `a` unused).
     /// Filled in by the checker: local id of the variable, the end of the local ids of the body, the outside
-    /// variables that are sums, and whether a part keeps values it makes (slots of data, not of numbers).
-    For { name: String, nsp: Span, a: Expr, b: Expr, each: bool, body: Vec<Stmt>, id: usize, end: usize, sums: Vec<usize>, keeps: bool },
+    /// variables that are sums; `keeps`: what src/check/shared.rs saw its parts store in memory from outside, with the
+    /// bits of `part_stores` (src/check/conc.rs), and src/conc.rs takes it together with that.
+    For { name: String, nsp: Span, a: Expr, b: Expr, each: bool, body: Vec<Stmt>, id: usize, end: usize, sums: Vec<usize>, keeps: OnceLock<u8>, own: OnceLock<Own> },
     /// `parallel { }`: its lines, each a `let` (with the local id) or a call, and the local ids each line makes
-    Block { lines: Vec<Line>, keeps: bool },
+    Block { lines: Vec<Line>, keeps: OnceLock<u8> },
     /// `lock m as s { }`, with the local id of s
     Lock { m: Expr, name: String, nsp: Span, body: Vec<Stmt>, id: usize },
 }

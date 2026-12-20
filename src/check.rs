@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 mod conc;
+mod items;
 pub(crate) use conc::all_part_stores;
 mod shared;
 mod generic;

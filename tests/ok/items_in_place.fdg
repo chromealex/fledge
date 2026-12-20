@@ -1,0 +1,131 @@
+struct Pos {
+	x: f64
+	y: f64
+}
+
+struct Team {
+	name: str
+	bonus: f64
+}
+
+struct Ent {
+	name: str
+	pos: f64
+	v: f64
+	hits: int
+	alive: bool
+	team: Team
+	target: Ent?
+}
+
+fn move(e: Ent, dt: f64) {
+	e.pos += e.v*dt*e.team.bonus
+	if e.pos>50.0 { hit(e, 2) }
+}
+
+fn hit(e: Ent, n: int) {
+	e.hits += n
+	e.alive = e.hits<10
+}
+
+fn world(n: int) -> [Ent] {
+	let team = Team { name: "red", bonus: 2.0 }
+	let es: [Ent] = []
+	for i in 0..n {
+		push(es, Ent { name: $"e{i}", pos: f64(i%100), v: 1.0, hits: 0, alive: true, team: team, target: none })
+	}
+	return es
+}
+
+fn total(es: [Ent]) -> f64 {
+	var t = 0.0
+	for e in es { t += e.pos+f64(e.hits) }
+	return t
+}
+
+test "items changed in place" {
+	let es = world(5000)
+	parallel for e in es { move(e, 0.5) }
+	assert total(es)==257500.0
+	parallel for i in 0..len(es) {
+		es[i].pos += 1.0
+		let e = es[i]
+		hit(e, 1)
+	}
+	assert total(es)==267500.0
+}
+
+test "another order of the items" {
+	let es = world(3000)
+	reverse(es)
+	parallel for e in es { e.hits += 1 }
+	assert all(es, e => e.hits==1)
+	// items of one half only
+	let twice = [es[0], es[1], es[0]]
+	parallel for i in 0..2 { twice[i].hits += 1 }
+	assert es[0].hits==2
+}
+
+value struct Pair {
+	a: int
+	b: f64
+}
+
+value struct Both {
+	p: Pair
+	c: int
+}
+
+struct Holder {
+	x: int
+	p: Pair
+	q: Both
+}
+
+fn both(h: Holder) { h.q = Both { p: Pair { a: h.x, b: 0.5 }, c: h.x } }
+
+test "value structs of an item, made in its part" {
+	let hs = map(range(0, 3000), i => Holder { x: i, p: Pair { a: 0, b: 0.0 }, q: Both { p: Pair { a: 0, b: 0.0 }, c: 0 } })
+	for round in 1..4 {
+		parallel for h in hs {
+			h.p = Pair { a: h.x*round, b: 2.0 }
+			both(h)
+		}
+		let waste = map(range(0, 3000), i => [i, i])
+		assert len(waste)==3000
+	}
+	parallel for i in 0..len(hs) { hs[i].p = Pair { a: hs[i].p.a+1, b: 2.0 } }
+	let waste = map(range(0, 3000), i => [i, i])
+	assert len(waste)==3000
+	assert all(hs, h => h.p.a==h.x*3+1&&h.p.b==2.0&&h.q.p.a==h.x&&h.q.p.b==0.5&&h.q.c==h.x)
+}
+
+test "the loop inside reads the item" {
+	let es = map(range(0, 300), i => Holder { x: i, p: Pair { a: 0, b: 0.0 }, q: Both { p: Pair { a: 0, b: 0.0 }, c: 0 } })
+	parallel for i in 0..len(es) {
+		let ps = array(9, 0)
+		parallel for j in 0..len(ps) { ps[j] = j+es[i].x }
+		es[i].p = Pair { a: ps[2], b: 1.0 }
+	}
+	assert all(es, h => h.p.a==h.x+2)
+	parallel for i in 0..len(es) {
+		let ps = array(9, 0)
+		parallel for j in 0..len(ps) { ps[j] = j+es[i].x }
+		let e = es[i]
+		e.x = ps[3]
+	}
+	assert all(range(0, 300), i => es[i].x==i+3)
+	// in a loop of numbers around it
+	parallel for k in 0..3 {
+		let some = map(range(0, 50), i => Holder { x: es[k*50+i].x, p: Pair { a: 0, b: 0.0 }, q: Both { p: Pair { a: 0, b: 0.0 }, c: 0 } })
+		parallel for i in 0..50 {
+			parallel { let n = some[i].x }
+			some[i].x = n+k
+		}
+		assert all(range(0, 50), i => some[i].x==k*50+i+3+k)
+	}
+}
+
+fn main() {
+	print("ok")
+}

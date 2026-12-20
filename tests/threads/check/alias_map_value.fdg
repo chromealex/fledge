@@ -1,0 +1,10 @@
+// expect FDG0011 "data of `xs`"
+fn main() {
+	let xs = [1, 2]
+	parallel for i in 0..4 {
+		let m = {"a": xs}
+		let a = m["a"]
+		push(a, i)
+	}
+	print(len(xs))
+}

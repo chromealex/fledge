@@ -1,0 +1,11 @@
+// expect FDG1034 "items 20 and 700 of es are the same struct"
+struct Ent {
+	x: f64
+}
+
+fn main() {
+	let es = map(range(0, 1000), i => Ent { x: 0.0 })
+	es[700] = es[20]
+	parallel for e in es { e.x += 1.0 }
+	print(es[0].x)
+}

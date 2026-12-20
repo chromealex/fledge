@@ -1,0 +1,189 @@
+// Programs without a race that the check of shared data has to accept: data with two names that is only read, data of
+// one part, copies, whole items in slots, value structs changed in place, and counters.
+value struct Ent {
+	x: f64
+	v: f64
+}
+struct Config {
+	names: [str]
+	limits: {str: int}
+}
+struct Work {
+	seen: [int]
+	data: [int]
+}
+struct World {
+	pos: [f64]
+	vel: [f64]
+}
+struct Node {
+	v: int
+	next: [Node]
+}
+
+test "value structs change in place" {
+	let es = array(100, Ent { x: 0.0, v: 2.0 })
+	parallel for i in 0..len(es) { es[i].x += es[i].v }
+	assert sum(map(es, e => e.x))==200.0
+}
+
+fn row(k: int) -> [int] {
+	let r = array(10, 0)
+	for i in 0..len(r) { r[i] = i*k }
+	return r
+}
+
+test "a row per slot" {
+	let rows = array(8, [0])
+	parallel for i in 0..len(rows) { rows[i] = row(i) }
+	assert sum(map(rows, r => int(sum(r))))==1260
+}
+
+fn work(buf: [int], i: int) -> int {
+	for k in 0..len(buf) { buf[k] = k+i }
+	return int(sum(buf))
+}
+
+test "data made in the body belongs to the part" {
+	let out = array(50, 0)
+	parallel for i in 0..len(out) {
+		let buf = array(10, 0)
+		out[i] = work(buf, i)
+	}
+	assert sum(out)==14500
+}
+
+test "copies" {
+	let base = [3, 1, 2]
+	let out = array(10, 0)
+	parallel for i in 0..len(out) {
+		let c = copy(base)
+		push(c, i)
+		sort(c)
+		out[i] = c[3]
+	}
+	assert sum(out)==51
+	assert len(base)==3
+}
+
+fn cost(c: Config, i: int) -> int {
+	let names = c.names
+	return c.limits[names[i%2]]
+}
+
+test "everyone reads the same struct" {
+	let c = Config { names: ["a", "b"], limits: {"a": 1, "b": 2} }
+	let out = array(10, 0)
+	parallel for i in 0..len(out) { out[i] = cost(c, i) }
+	assert sum(out)==15
+}
+
+fn total(a: [int]) -> int {
+	return int(sum(a))
+}
+
+test "arguments of a task are a copy, so the caller may go on" {
+	let a = [1, 2, 3]
+	var all = 0
+	for r in 0..5 {
+		let t = spawn total(a)
+		a[0] += 1
+		all += wait(t)
+	}
+	assert all==40
+}
+
+fn step(w: World) {
+	let n = len(w.pos)
+	let next = array(n, 0.0)
+	parallel for i in 0..n { next[i] = w.pos[i]+w.vel[i] }
+	w.pos = next
+}
+
+test "a new array per step" {
+	let w = World { pos: array(10, 0.0), vel: array(10, 1.5) }
+	for k in 0..4 { step(w) }
+	assert sum(w.pos)==60.0
+}
+
+fn fib(n: int, memo: {int: int}) -> int {
+	if n<2 { return n }
+	if has(memo, n) { return memo[n] }
+	let r = fib(n-1, memo)+fib(n-2, memo)
+	memo[n] = r
+	return r
+}
+
+test "a map of each part" {
+	let out = array(20, 0)
+	parallel for i in 0..len(out) { out[i] = fib(i, {}) }
+	assert sum(out)==10945
+}
+
+fn chain(n: int) -> Node {
+	var head = Node { v: 0, next: [] }
+	for i in 1..n { head = Node { v: i, next: [head] } }
+	head.v += 100
+	return head
+}
+
+fn depth(n: Node) -> int {
+	if len(n.next)==0 { return n.v }
+	return n.v+depth(n.next[0])
+}
+
+test "linked data made in a part" {
+	let out = array(10, 0)
+	parallel for i in 0..len(out) { out[i] = depth(chain(i+1)) }
+	assert sum(out)==1165
+}
+
+fn larger(a: [int], b: [int]) -> [int] {
+	if len(a)>len(b) { return a }
+	return b
+}
+
+test "a name that may be shared or not, only read" {
+	let base = [1, 2, 3]
+	let out = array(10, 0)
+	parallel for i in 0..len(out) {
+		let mine = [i]
+		let m = larger(base, mine)
+		mine[0] += 1
+		out[i] = len(m)+mine[0]
+	}
+	assert sum(out)==85
+}
+
+fn note(w: Work, x: int) {
+	push(w.seen, x)
+}
+
+test "a copy beside data of the part" {
+	let data = [1, 2, 3]
+	let out = array(10, 0)
+	parallel for i in 0..len(out) {
+		let w = Work { seen: [], data: copy(data) }
+		note(w, i)
+		out[i] = w.seen[0]+len(w.data)
+	}
+	assert sum(out)==75
+}
+
+test "counters: atomic, mutex and a map in a mutex" {
+	let n = atomic(0)
+	let m = mutex([0])
+	let words = mutex({"a": 0, "b": 0})
+	parallel for i in 0..3_000_000 {
+		atomic_add(n, 1)
+		if i%100==0 { lock m as a { a[0] += 100 } }
+		if i%1000==0 { lock words as w { w["b"] += 1 } }
+	}
+	assert atomic_get(n)==3_000_000
+	lock m as a { assert a[0]==3_000_000 }
+	lock words as w { assert w["b"]==3000 }
+}
+
+fn main() {
+	print("ok")
+}

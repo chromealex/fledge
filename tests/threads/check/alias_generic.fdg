@@ -1,0 +1,13 @@
+// expect FDG0011 "data of `rows`"
+fn first[T](a: [T]) -> T {
+	return a[0]
+}
+
+fn main() {
+	let rows = [[1], [2]]
+	parallel for i in 0..4 {
+		let a = first(rows)
+		a[0] = i
+	}
+	print(rows[0][0])
+}

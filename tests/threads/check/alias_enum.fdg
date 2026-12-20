@@ -1,0 +1,16 @@
+// expect FDG0011 "data of `xs`"
+enum Maybe {
+	Has([int])
+	No
+}
+
+fn main() {
+	let xs = [1, 2]
+	parallel for i in 0..4 {
+		match Maybe.Has(xs) {
+			Has(a) => { a[0] = i }
+			No => {}
+		}
+	}
+	print(xs[0])
+}

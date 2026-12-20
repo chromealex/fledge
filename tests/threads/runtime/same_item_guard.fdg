@@ -1,0 +1,13 @@
+// expect FDG1034 "items 0 and 1 of es are the same struct"
+struct Ent {
+	n: int
+}
+
+fn main() {
+	let one = Ent { n: 0 }
+	let es = map(range(0, 1000), i => one)
+	parallel for i in -1..1001 {
+		if i>=0&&i<1000 { es[i].n += 1 }
+	}
+	print(one.n)
+}

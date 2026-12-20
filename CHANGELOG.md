@@ -198,6 +198,12 @@ Measurements are in README.md and bench/*/README.md.
   the program changes may be read.
 - A value with a `ptr` in it stays on its thread everywhere: parallel code and function values for `spawn`, servers and
   timers refuse it too (FDG0012). One task owns the C object, the others ask it through a channel (`fledge spec c`).
+- Data races are compile errors (FDG0011) also when the data has another name: through fields, items, calls, results and
+  captured values, in `parallel`, `spawn` of a function value, servers and timers. Some programs without a race are
+  refused too; spec/concurrency.md lists them with the way to write them, and the error names it.
+- `parallel for e in es { step(e) }` may store new values in the fields of its own item, also of ordinary structs; what
+  other items may point to too is not changed in place. A struct that stands twice in `es` stops the loop before it
+  starts (FDG1034).
 - An `http.Stream`, a `websocket.Socket` and the file of `log` may be used and closed by several tasks at once.
 - One `sqlite.Db` serves all threads: transactions of tasks and handlers never mix, one left open is rolled back, and
   `sqlite.last_id` is that of the task. A `Db` may go through channels and into tasks.

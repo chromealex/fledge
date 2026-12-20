@@ -1,0 +1,23 @@
+// expect FDG0011 "when `who` is the item, make a new array in `add` and store it there: `who.path = ...`"
+struct Team {
+	score: int
+}
+
+struct Ent {
+	x: int
+	path: [int]
+	seen: {int: int}
+	team: Team
+}
+
+fn make() -> [Ent] {
+	let team = Team { score: 0 }
+	return map(range(0, 9), i => Ent { x: i, path: [], seen: {}, team: team })
+}
+
+fn add(who: Ent) { push(who.path, who.x) }
+
+fn main() {
+	let es = make()
+	parallel for e in es { add(e) }
+}
