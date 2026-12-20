@@ -1,5 +1,6 @@
-// The server of tests/net/late.py: late.fdg PORT [CERT KEY], one thread, at most 1000 bytes of body.
+// The server of tests/net/late.py: late.fdg PORT_FILE [CERT KEY], one thread, at most 1000 bytes of body.
 // GET /stop stops it; it prints how long http.stop took, in ms.
+use fs
 use http
 use time
 
@@ -18,7 +19,8 @@ fn main() {
 		o.cert = a[1]
 		o.key = a[2]
 	}
-	let s = http.start_with(int(a[0]), o, r => answer(all, r))?
+	let s = http.start_with(0, o, r => answer(all, r))?
+	fs.write(a[0], str(s.port)+"\n")?
 	receive(all)
 	let start = time.monotonic()
 	http.stop(s)

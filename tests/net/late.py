@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Clients that go on sending after the server's last answer: late.py SERVER [CERT KEY], the built late.fdg.
 Its one thread keeps the newest 256 of them, answers others meanwhile, and http.stop does not wait for them."""
-import socket, ssl, subprocess, sys, threading, time
+import atexit, socket, ssl, subprocess, sys, tempfile, threading, time
+from pathlib import Path
 
 KEEP = 256  # H_LATE_MAX in std/http.c
 tls = len(sys.argv) > 2
@@ -14,10 +15,20 @@ except ImportError:
     pass  # Windows has no such limit
 context = ssl.create_default_context(cafile=sys.argv[2]) if tls else None
 bad = []
-with socket.socket() as s:
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-server = subprocess.Popen([sys.argv[1], str(port)] + sys.argv[2:], stdout=subprocess.PIPE, text=True)
+with tempfile.TemporaryDirectory() as tmp:
+    # Let the server bind a free port. A client can take a port between a probe and a bind.
+    ready = Path(tmp) / "port"
+    server = subprocess.Popen([sys.argv[1], str(ready)] + sys.argv[2:], stdout=subprocess.PIPE, text=True)
+    atexit.register(server.kill)
+    for i in range(600):
+        if server.poll() is not None:
+            sys.exit("FAIL late clients: server exited before listening")
+        if ready.exists() and (line := ready.read_text()).endswith("\n"):
+            port = int(line)
+            break
+        time.sleep(0.1)
+    else:
+        sys.exit("FAIL late clients: server did not start")
 
 
 def connect():
@@ -37,12 +48,6 @@ def get(path):
     return got
 
 
-for i in range(600):
-    try:
-        connect().close()
-        break
-    except OSError:
-        time.sleep(0.1)  # macOS checks a new program at its first start
 clients = []
 for i in range(N):
     s = connect()
@@ -62,7 +67,7 @@ def drip():
         over.wait(0.5)
 
 
-sender = threading.Thread(target=drip)
+sender = threading.Thread(target=drip, daemon=True)
 sender.start()
 slowest = 0
 until = time.time() + 5  # more than the 2 s of silence
