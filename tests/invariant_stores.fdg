@@ -120,6 +120,15 @@ fn replace_child(refs: [Inner], child: Inner) {
 	refs[0] = child
 }
 
+fn logged_key(log: [int], child: Inner) -> int {
+	push(log, child.x)
+	return child.x
+}
+
+fn text_key(child: Inner) -> str {
+	return $"{child.x}"
+}
+
 fn shuffle_children(refs: [Inner], child: Inner) {
 	insert(refs, 0, child)
 	reverse(refs)
@@ -470,6 +479,50 @@ fn main() {
 			let refs = { "a": o.r, "b": other.r }
 			remove(refs, "a")
 			refs["b"].x = -n
+		}
+		"sort_field" => {
+			let plain = Inner { x: 2 }
+			let refs = [plain, o.r]
+			sort_by(refs, x => x.x)
+			refs[0].x = -n
+		}
+		"sort_ties" => {
+			let plain = Inner { x: 1 }
+			let high = Inner { x: 3 }
+			let refs = [high, plain, o.r]
+			sort_by(refs, x => logged_key(log, x))
+			assert len(log)==3&&log[0]==3&&log[1]==1&&log[2]==1
+			refs[1].x = -n
+		}
+		"sort_named" => {
+			let high = Inner { x: 3 }
+			let refs = [o.r, high]
+			sort_by(refs, x => -x.x)
+			sort_by(refs, text_key)
+			let saved = remove(refs, 0)
+			saved.x = -n
+		}
+		"sort_saved" => {
+			let high = Inner { x: 3 }
+			let refs = [high, o.r]
+			let saved = refs[1]
+			sort_by(refs, x => x.x)
+			saved.x = -n
+		}
+		"sort_trace" => {
+			let plain = Inner { x: 1 }
+			let high = Inner { x: 3 }
+			let refs = [high, plain, o.r]
+			sort_by(refs, x => logged_key(log, x))
+			refs[0].x = -n
+			print($"{len(log)} {log[0]} {log[1]} {log[2]} {plain.x} {o.r.x} {refs[2].x}")
+		}
+		"sort_empty" => {
+			let refs = [o.r]
+			sort_by(refs, x => logged_key(log, x))
+			pop(refs)
+			sort_by(refs, x => logged_key(log, x))
+			assert len(log)==1&&len(refs)==0
 		}
 		"shuffle_helper" => {
 			let other = Box { r: Inner { x: 2 } }

@@ -763,6 +763,11 @@ fn mirrored(op: Callee) -> bool {
     matches!(op, Callee::Builtin(B::Push | B::Pop | B::Insert | B::Remove | B::Reverse))
 }
 
+/// A key is evaluated once per element before the sort, unlike a comparator.
+fn keyed_sort(a: &[Expr]) -> bool {
+    matches!(a[0].k, EK::Var(..)) && matches!(&a[1].k, EK::Fun(params, _) if params.len() == 1)
+}
+
 /// Keep a parallel table only while every use preserves its correspondence
 /// with the actual container. A bare use may escape or reorder the items.
 fn candidates(b: &[Stmt], mut indexed: Ids, tables: &HashMap<usize, Ids>) -> (Ids, Ids, Ids) {
@@ -796,6 +801,10 @@ fn candidates(b: &[Stmt], mut indexed: Ids, tables: &HashMap<usize, Ids>) -> (Id
             match &s.k {
                 SK::Let(_, _, _, false, _, Expr { k: EK::Array(_) | EK::Map(_), .. }, id) => { indexed.insert(*id); }
                 SK::Assign(Expr { k: EK::Index(x, _), .. }, None, _) => written.extend(crate::fast::var(x)),
+                SK::Expr(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::SortBy)), .. }) if keyed_sort(a) => {
+                    used(&a[1], changed, written, tables);
+                    continue;
+                }
                 SK::Expr(Expr { k: EK::Call(_, _, a, op), .. })
                 | SK::Let(.., Expr { k: EK::Call(_, _, a, op), .. }, _) if mirrored(*op) && matches!(a[0].k, EK::Var(..)) => {
                     written.extend(crate::fast::var(&a[0]));
@@ -1208,6 +1217,48 @@ impl Stores<'_> {
         self.owners(l, before, after, true);
     }
 
+    /// Sort the indices once. Apply that same stable permutation to
+    /// both arrays, including ties. Keep the original callback and evaluate it
+    /// exactly once per item, in input order, before either array changes.
+    fn sort(&mut self, a: &[Expr], out: &mut Vec<Stmt>, sp: Span) -> bool {
+        if !keyed_sort(a) { return false; }
+        let Some(table) = crate::fast::var(&a[0]).and_then(|i| self.tables.get(&i)).cloned() else { return false };
+        let xs = a[0].clone();
+        let int = |k| Expr { ty: Ty::Int, ..ex(k, sp) };
+        let builtin = |name: &str, op, args, ty| Expr { ty, ..ex(EK::Call(name.into(), sp, args, Callee::Builtin(op)), sp) };
+        let index = |v: &Expr, i: Expr| {
+            let Ty::Arr(t) = &v.ty else { unreachable!() };
+            Expr { ty: (**t).clone(), ..ex(EK::Index(Box::new(v.clone()), Box::new(i)), sp) }
+        };
+        let EK::Fun(_, body) = &a[1].k else { unreachable!() };
+        let mut keys = builtin("map", B::Map, a.to_vec(), Ty::Arr(Box::new(body.ty.clone())));
+        self.save(&mut keys, out, true);
+        let zero = int(EK::Int(0));
+        let end = builtin("len", B::Len, vec![xs.clone()], Ty::Int);
+        let mut order = builtin("range", B::Range, vec![zero.clone(), end.clone()], Ty::Arr(Box::new(Ty::Int)));
+        self.save(&mut order, out, true);
+        let k = self.locals.len();
+        self.locals.push(Ty::Int);
+        let param = format!("key'{k}");
+        let at_key = index(&keys, int(EK::Var(param.clone(), k)));
+        let key = ex(EK::Fun(vec![(param, sp, k)], Box::new(at_key)), sp);
+        let sort = builtin("sort_by", B::SortBy, vec![order.clone(), key], Ty::Void);
+        out.push(st(SK::Expr(sort), sp));
+        let at = self.locals.len();
+        self.locals.push(Ty::Int);
+        let name = format!("sorted'{at}");
+        let i = int(EK::Var(name.clone(), at));
+        let mut body = vec![];
+        for v in [xs, table] {
+            let mut copy = builtin("copy", B::Copy, vec![v.clone()], v.ty.clone());
+            self.save(&mut copy, out, true);
+            let from = index(&copy, index(&order, i.clone()));
+            body.push(st(SK::Assign(index(&v, i.clone()), None, from), sp));
+        }
+        out.push(st(SK::For(name, sp, zero, end, body, at), sp));
+        true
+    }
+
     /// The table and the container take exactly the same steps. Capture the
     /// position before the value, and keep the extracted checks with the item
     /// in `let x = remove(...)`, even if the caller changes that position later.
@@ -1431,6 +1482,13 @@ impl Stores<'_> {
                 SK::Assign(l, _, r) | SK::For(_, _, l, r, ..) => { self.operand(l, false); self.operand(r, false); }
                 SK::Match(m) => self.operand(&mut m.on, false),
                 _ => {}
+            }
+            if let SK::Expr(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::SortBy)), .. }) = &mut s.k {
+                if self.sort(a, b, s.sp) {
+                    self.owners(&mut a[0], b, &mut after, true);
+                    b.extend(after.drain(..).rev());
+                    continue;
+                }
             }
             let result = if let SK::Let(.., id) = &s.k { Some(*id) } else { None };
             match &mut s.k {
