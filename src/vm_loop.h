@@ -46,6 +46,13 @@ V FVM_NAME(fvm_env *e, const fvm_code *c, size_t base) {
 #define JUMP(cond) do { if (cond) { ip = c->ops + ip->t; NEXT(); } STEP(); } while (0)
     NEXT();
 L_MOV: r[ip->a] = r[ip->b]; STEP();
+L_MOV2: {
+    // The second move may read the first move's destination.
+    r[ip->a] = r[ip->b];
+    r[ip->c] = r[ip->i];
+    ip += 2;
+    NEXT();
+}
 L_K: r[ip->a] = c->consts[ip->t]; STEP();
 L_ZERO: r[ip->a] = 0; STEP();
 L_ADDI: { int32_t v; if (__builtin_add_overflow((int32_t)r[ip->b], (int32_t)r[ip->c], &v)) fail(FVM_OVERFLOW, LINE(), 0, 0); r[ip->a] = v; STEP(); }
@@ -136,6 +143,13 @@ L_JGE: JUMP(r[ip->a] >= r[ip->b]);
 L_JEQK: JUMP(r[ip->a] == (V)ip->i);
 L_JNEK: JUMP(r[ip->a] != (V)ip->i);
 L_JTAGNE: JUMP(ld(KI32, P(r[ip->a])) != (V)ip->i);
+L_JTAGNE64: {
+    const char *p = P(r[ip->a]);
+    if (ld(KI32, p) == (V)ip->i) STEP();
+    r[ip->b] = ld(KU64, p + ip->c);
+    ip = c->ops + ip->t;
+    NEXT();
+}
 L_JLTK: JUMP(r[ip->a] < (V)ip->i);
 L_JLEK: JUMP(r[ip->a] <= (V)ip->i);
 L_JGTK: JUMP(r[ip->a] > (V)ip->i);

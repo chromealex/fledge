@@ -1,0 +1,72 @@
+use c
+
+enum Handle {
+	Missing
+	Found(ptr)
+}
+
+enum Word {
+	Empty
+	Bits(u64)
+}
+
+fn read(xs: [Word], fallback: u64) -> u64 {
+	return match pop(xs) {
+		Empty => fallback
+		Bits(v) => v
+	}
+}
+
+fn reverse(x: Word, fallback: u64) -> u64 {
+	return match x {
+		Bits(v) => v
+		Empty => fallback
+	}
+}
+
+fn present(x: Word) -> bool {
+	return match x {
+		Empty => false
+		Bits(_) => true
+	}
+}
+
+fn unpack(h: Handle, fallback: ptr) -> ptr {
+	return match h {
+		Missing => fallback
+		Found(v) => v
+	}
+}
+
+fn moves(a: int, b: int) -> int {
+	var x = b
+	var y = a
+	x = y
+	y = x
+	return 10*x+y
+}
+
+test "direct returns preserve u64 and evaluate the match once" {
+	let high = u64(18446744073709551615)
+	let xs: [Word] = [Bits(high), Empty]
+	assert read(xs, u64(42))==42
+	assert read(xs, u64(42))==high
+	assert len(xs)==0
+	assert reverse(Empty, u64(17))==17
+	assert reverse(Bits(high), u64(17))==high
+	assert present(Bits(u64(0)))
+	assert !present(Empty)
+}
+
+test "a zero pointer stays zero in either variant" {
+	assert c.is_null(unpack(Missing, c.null()))
+	assert c.is_null(unpack(Found(c.null()), c.null()))
+}
+
+test "a second move reads what the first wrote" {
+	assert moves(3, 5)==33
+}
+
+fn main() {
+	assert present(Bits(u64(0)))
+}

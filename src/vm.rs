@@ -926,17 +926,28 @@ impl<'c, 'a> Bc<'c, 'a> {
 
     /// Two explicit variants, including both arms of an if let. Read the
     /// discriminant once and load only the selected variant's fields.
-    fn two_arms(&mut self, m: &Match) -> bool {
+    fn two_arms(&mut self, m: &Match, returning: bool) -> bool {
         let Ty::Enum(en, 0) = m.on.ty else { return false };
         let [first, second] = m.arms.as_slice() else { return false };
         let ([Key::Int(a)], [Key::Int(b)]) = (first.keys.as_slice(), second.keys.as_slice()) else { return false };
-        if self.c.p.enums[en].variants.len() != 2 || m.arms.iter().any(|arm| arm.rest || arm.value.is_some()) {
+        if self.c.p.enums[en].variants.len() != 2 || m.arms.iter().any(|arm| arm.rest) {
+            return false;
+        }
+        // A direct return of a local or bool cannot leave the match before the return.
+        if returning {
+            if !m.arms.iter().all(|arm| arm.body.is_empty() && matches!(arm.value.as_ref().map(|e| &e.k), Some(EK::Var(..) | EK::Bool(_)))) {
+                return false;
+            }
+        } else if m.arms.iter().any(|arm| arm.value.is_some()) {
             return false;
         }
         let on = self.ex(&m.on, None);
         let other = self.emit(I::JTagNe(on, *a as i32, NONE));
         self.variant_body(first, en, *a as usize, on);
-        if second.body.is_empty() {
+        if returning {
+            self.patch(other, self.here());
+            self.variant_body(second, en, *b as usize, on);
+        } else if second.body.is_empty() {
             self.patch(other, self.here());
         } else {
             let end = self.emit(I::J(NONE));
@@ -956,6 +967,10 @@ impl<'c, 'a> Bc<'c, 'a> {
             self.emit(if ty == KU64 { I::LdF64(d, on, off) } else { I::LdF(d, on, off, ty) });
         }
         self.block(&arm.body);
+        if let Some(value) = &arm.value {
+            let r = self.ex(value, None);
+            self.emit(I::Ret(r));
+        }
     }
 
     fn stmt(&mut self, s: &Stmt, prior: &[Stmt]) {
@@ -973,7 +988,8 @@ impl<'c, 'a> Bc<'c, 'a> {
             SK::Expr(e) if !leaves(e) => {
                 self.ex(e, None);
             }
-            SK::Match(m) if self.two_arms(m) => {}
+            SK::Match(m) if self.two_arms(m, false) => {}
+            SK::Return(Some(Expr { k: EK::Match(m), .. })) if self.two_arms(m, true) => {}
             SK::If(c, x, y) => {
                 let no = self.cond(c, false);
                 self.block(x);
@@ -1489,7 +1505,9 @@ mod o {
     pub const ROUNDF: u8 = 107;
     pub const HASH: u8 = 108;
     pub const JTAGNE: u8 = 109;
-    pub const COUNT: i64 = 110;
+    pub const JTAGNE64: u8 = 110;
+    pub const MOV2: u8 = 111;
+    pub const COUNT: i64 = 112;
     // opcode + 128 marks a jump back (lower)
     const _: () = assert!(COUNT <= 128);
 }
@@ -1611,8 +1629,29 @@ fn lower(ops: &[I]) -> Vec<Ins> {
             I::Rel(a, pool) => abc(o::REL, a, pool as R, 0),
         })
         .collect();
-    // a jump back takes a step when steps are counted (vm_loop.h): opcode + 128 marks it
     for (pc, (op, x)) in ops.iter().zip(&mut ins).enumerate() {
+        // Keep both instructions addressable. Fuse only the edge that visits both.
+        match *op {
+            I::Mov(..) => {
+                if let Some(&I::Mov(d, s)) = ops.get(pc + 1) {
+                    x.op = o::MOV2;
+                    x.c = d;
+                    x.i = i32::from(s);
+                }
+            }
+            I::JTagNe(a, _, t) if t as usize > pc => {
+                if let Some(&I::LdF64(d, b, off)) = ops.get(t as usize) {
+                    if a == b && off <= u16::MAX as u32 {
+                        x.op = o::JTAGNE64;
+                        x.b = d;
+                        x.c = off as u16;
+                        x.t += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+        // The counted loop takes a step on each backwards jump.
         let jump = matches!(
             op,
             I::J(_) | I::For(..) | I::Jz(..) | I::Jnz(..) | I::JAndZ(..) | I::JAndNz(..) | I::JEq(..) | I::JNe(..) | I::JLt(..) | I::JLe(..) | I::JGt(..) | I::JGe(..)
@@ -1624,6 +1663,25 @@ fn lower(ops: &[I]) -> Vec<Ins> {
         }
     }
     ins
+}
+
+#[test]
+fn fused_ops_keep_jump_targets() {
+    // An entry at the second move must still execute just that move.
+    let code = lower(&[I::J(2), I::Mov(3, 1), I::Mov(4, 3), I::Ret(4)]);
+    assert_eq!(code[0].t, 2);
+    assert_eq!((code[1].op, code[1].a, code[1].b, code[1].c, code[1].i), (o::MOV2, 3, 1, 4, 3));
+    assert_eq!((code[2].op, code[2].a, code[2].b), (o::MOV, 4, 3));
+
+    // Only the forward edge may skip the load. The offset must fit in c.
+    let pair = |base, offset| lower(&[I::JTagNe(2, 1, 2), I::Ret0, I::LdF64(5, base, offset), I::Ret(5)]);
+    let code = pair(2, 65535);
+    assert_eq!((code[0].op, code[0].b, code[0].c, code[0].t), (o::JTAGNE64, 5, 65535, 3));
+    assert_eq!(code[2].op, o::LDF64);
+    assert_eq!(pair(3, 8)[0].op, o::JTAGNE);
+    assert_eq!(pair(2, 65536)[0].op, o::JTAGNE);
+    let code = lower(&[I::LdF64(5, 2, 8), I::JTagNe(2, 1, 0), I::Ret0]);
+    assert_eq!(code[1].op, 128 + o::JTAGNE);
 }
 
 fn code_of<'x>(c: *const CCode) -> &'x Code {
