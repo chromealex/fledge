@@ -1,4 +1,4 @@
-# Fledge 1.0: handoff (19 Dec 2026, 23:45 MSK)
+# Fledge 1.0: handoff (20 Dec 2026)
 
 The state of the 1.0 effort, for whoever picks it up: what is in main, what is open and when it lands, the known limits,
 the owner's decisions, what waits on the owner, the rules, and how to resume. Older states of this file are in git.
@@ -13,7 +13,16 @@ the owner's decisions, what waits on the owner, the rules, and how to resume. Ol
 
 The owner, 19 Dec 23:19 MSK: merge everything into main. Finished and tested branches land tonight and in the morning;
 tonight's measurements are put off until 20 Dec 09:00. Nothing lands that is known to give wrong results or to be worse
-than main, and main keeps building. Small branches go together in batch 4 and batch 5.
+than main, and main keeps building.
+
+## Integration on 20 Dec
+
+- Batches 4 and 5, the oldest Linux checks and the late HTTP reader are together. This includes the stream APIs,
+  hot reload, the profiler, the stability pages, CI logs and the steady clock.
+- Keep stream cleanup on early returns even in functions without threads. The memory checks now cover the new stream
+  calls. Four CSV and SQLite cases stopped growing in all three modes.
+- The image fuzzer runs with all its undefined behaviour checks. The HTTP upload test lets the OS pick the port.
+- Check CI on the combined commit. Then run the archive trial with `draft=false`. A trial does not tag or publish.
 
 ## In main since the morning of 19 Dec
 
@@ -33,15 +42,12 @@ than main, and main keeps building. Small branches go together in batch 4 and ba
 
 | What | When |
 |---|---|
-| Batch 4: csv and fs streams, `q.err` becomes `csv.err(q)`, hot reload, sound, profiler, package checks and more | night to 20 Dec |
-| Batch 5: stability pages, log saving in CI, steady clock for benchmarks, write errors and more | night to 20 Dec |
 | Branch claude/project-thread-rr80bp (what the AIVERSE ports needed) | reviewed parts tonight, read-only globals next |
-| SQLite with several tasks; a repair in the runtime for errors in tasks; crypto with clang 14 on ARM Linux | night to 20 Dec |
+| Review the remaining task error paths and output write errors | 20 Dec |
 | All systems in CI, long `else if` chains and playground limits, smaller and faster builds, Objective-C callbacks | 20 Dec |
 | Speed measurements, README with the compile time chart | 20 Dec |
 | Own deflate: in or out, after its measurement | 20 Dec, evening |
 | PNG writer: the second and last measurement decides; if it fails, after 1.0 | 20 Dec, evening |
-| HTTP: an early answer (408, 413) reaches a client that is still sending | 20 Dec |
 | Third trial run of the release (release.yml by hand, makes no release) | after the Linux and Windows repairs |
 | Complete sharing check, then the memory growth of the `parallel for` repair | 21 Dec |
 | Memory: new values that calls give back (first step) | 21 Dec |
@@ -55,9 +61,8 @@ than main, and main keeps building. Small branches go together in batch 4 and ba
 | Intel Mac: texture tables fail on CI's virtual GPU; one part of the tests fails and hangs, the test is not known yet | before the freeze |
 | `std` moves to internal/, then the freeze, 24 h of random tests, bench/final.sh, evidence, signing | after all of the above |
 
-The second trial release (19 Dec) failed on both Linux systems. Causes: crypto with clang 14 on ARM (repaired, not yet in
-main), hot reload reading a half-written file (repaired in batch 4), and Ubuntu 22.04's zlib 1.2.11, which crashes while
-our test makes its data (no fault of Fledge). The finished Windows archive is being tested for the first time.
+The second trial release (19 Dec) failed on both Linux systems. The next trial includes the ARM clang 14 repair,
+the hot reload repair and a workaround for zlib 1.2.11 in the test data generator. Check the Windows archive too.
 
 ## Known limits of 1.0
 
