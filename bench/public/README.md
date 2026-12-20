@@ -62,10 +62,10 @@ interpreter tables). Every loss is listed in QUEUE.md as a final-tuning input.
 | [hanabi1224 PLB](hanabi/README.md) | compiled, memory | 1 | 0 | 3 | nsieve (40.3 vs C++ 6.1); merkletrees (50.2 vs Rust 32); coro-prime-sieve (39.8 vs Rust 3.3) |
 | [hanabi1224 PLB](hanabi/README.md) | interpreters, time | 1 | 0 | 3 | merkletrees (0.73 vs Bun 0.0689); lru (0.282 vs PyPy 0.0848); coro-prime-sieve (35.9 vs Bun 0.0737) |
 | [hanabi1224 PLB](hanabi/README.md) | interpreters, memory | 1 | 1 | 2 | merkletrees (398 vs PHP 42.4); coro-prime-sieve (147 vs Bun 35.6) |
-| [Are We Fast Yet](awfy/README.md) | compiled, time | 4 | 1 | 9 | Richards (0.9 vs Java 0.55); CD (0.604 vs C++ 0.3); Havlak (0.828 vs Java 0.507) ... |
-| [Are We Fast Yet](awfy/README.md) | compiled, memory | 5 | 0 | 9 | DeltaBlue (258 vs C++ 22.1); Richards (2.18e+03 vs C++ 1.7); Json (428 vs C++ 4.1) ... |
-| [Are We Fast Yet](awfy/README.md) | interpreters, time | 0 | 0 | 14 | DeltaBlue (0.675 vs Bun 0.0589); Richards (3.68 vs Bun 0.0931); Json (0.409 vs Bun 0.05) ... |
-| [Are We Fast Yet](awfy/README.md) | interpreters, memory | 0 | 0 | 14 | DeltaBlue (35.3 vs Python 28.8); Richards (224 vs Lua 2.1); Json (49.4 vs LuaJIT 6.3) ... |
+| [Are We Fast Yet](awfy/README.md) | compiled, time | 4 | 1 | 9 | Richards (0.679 vs Java 0.562); CD (0.604 vs C++ 0.3); Havlak (0.828 vs Java 0.507) ... |
+| [Are We Fast Yet](awfy/README.md) | compiled, memory | 5 | 0 | 9 | DeltaBlue (258 vs C++ 22.1); Richards (3.5 vs C++ 1.8); Json (428 vs C++ 4.1) ... |
+| [Are We Fast Yet](awfy/README.md) | interpreters, time | 0 | 0 | 14 | DeltaBlue (0.675 vs Bun 0.0589); Richards (3.1 vs Bun 0.117); Json (0.409 vs Bun 0.05) ... |
+| [Are We Fast Yet](awfy/README.md) | interpreters, memory | 0 | 0 | 14 | DeltaBlue (35.3 vs Python 28.8); Richards (9.8 vs Lua 2.1); Json (49.4 vs LuaJIT 6.3) ... |
 | [TechEmpower test types](techempower/README.md) | requests/s | 2 | 0 | 4 | db (58,232 vs 92,842 req/s); queries (4,409 vs 7,130 req/s); fortunes (58,606 vs 82,810 req/s) ... |
 
 <!-- /summary -->

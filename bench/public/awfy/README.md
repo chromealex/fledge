@@ -59,13 +59,13 @@ them, and `tests/public.sh` runs every Fledge port with a small size in all four
 
 ### compiled: run time, seconds
 
-<!-- chart: public-awfy-compiled-time unit=" s" title="Are We Fast Yet, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 13-28, best of 5, measured under load" -->
+<!-- chart: public-awfy-compiled-time unit=" s" title="Are We Fast Yet, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 11-21, best of 3–5, measured under load" -->
 ![Are We Fast Yet, compiled: run time, seconds](../../charts/public-awfy-compiled-time.svg)
 
 | | Fledge release | Fledge fast | C++ | Java | C# |
 |---|---:|---:|---:|---:|---:|
 | DeltaBlue 10 x 12000 | 🟢 **0.142** | 0.212 | 0.164 | 0.214 | 🔴 0.388 |
-| Richards 10 x 100 | 0.9 | 🔴 1.49 | 0.639 | 🟢 **0.55** | 0.79 |
+| Richards 10 x 100 | 0.679 | 🔴 1.27 | 0.645 | 🟢 **0.562** | 0.803 |
 | Json 10 x 100 | 🟢 **0.254** | 0.512 | 0.312 | 🔴 0.552 | 🔴 0.538 |
 | CD 10 x 250 | 0.604 | 🔴 0.802 | 🟢 **0.3** | 0.343 | 0.647 |
 | Havlak 10 x 1500 | 0.828 | 1.14 | 1.16 | 🟢 **0.507** | 🔴 1.36 |
@@ -76,18 +76,18 @@ them, and `tests/public.sh` runs every Fledge port with a small size in all four
 | Permute 10 x 1000 | 0.179 | 0.24 | 🟢 **0.142** | 0.251 | 🔴 0.326 |
 | Queens 10 x 1000 | 0.0988 | 0.266 | 🟢 **0.0837** | 0.152 | 🔴 0.303 |
 | Sieve 10 x 3000 | 🟢 **0.242** | 🔴 0.368 | 0.275 | 0.308 | 0.309 |
-| Storage 10 x 1000 | 🟢 **0.249** | 0.694 | 🔴 2.87 | 0.588 | 0.525 |
+| Storage 10 x 1000 | 🟢 **0.252** | 0.752 | 🔴 3.51 | 0.633 | 0.699 |
 | Towers 10 x 600 | 0.268 | 🔴 0.401 | 🟢 **0.0951** | 0.172 | 0.388 |
 
 ### compiled: peak memory, MB
 
-<!-- chart: public-awfy-compiled-memory unit=" MB" title="Are We Fast Yet, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 13-28, best of 5, measured under load" -->
+<!-- chart: public-awfy-compiled-memory unit=" MB" title="Are We Fast Yet, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 11-21, best of 3–5, measured under load" -->
 ![Are We Fast Yet, compiled: peak memory, MB](../../charts/public-awfy-compiled-memory.svg)
 
 | | Fledge release | Fledge fast | C++ | Java | C# |
 |---|---:|---:|---:|---:|---:|
 | DeltaBlue 10 x 12000 | 🔴 258 | 🔴 258 | 🟢 **22.1** | 158 | 66.9 |
-| Richards 10 x 100 | 🔴 2.18e+03 | 🔴 2.18e+03 | 🟢 **1.7** | 47.7 | 39.2 |
+| Richards 10 x 100 | 3.5 | 3.4 | 🟢 **1.8** | 🔴 45 | 39.8 |
 | Json 10 x 100 | 🔴 428 | 🔴 428 | 🟢 **4.1** | 205 | 48.1 |
 | CD 10 x 250 | 1.88e+03 | 🔴 1.98e+03 | 🟢 **7.5** | 185 | 45.5 |
 | Havlak 10 x 1500 | 🔴 2.85e+03 | 🔴 2.9e+03 | 🟢 **29.9** | 554 | 68.2 |
@@ -98,56 +98,52 @@ them, and `tests/public.sh` runs every Fledge port with a small size in all four
 | Permute 10 x 1000 | 1.7 | 1.7 | 🟢 **1.4** | 🔴 40.9 | 37 |
 | Queens 10 x 1000 | 14.2 | 14.2 | 🟢 **1.4** | 🔴 54.7 | 44.9 |
 | Sieve 10 x 3000 | 1.8 | 1.9 | 🟢 **1.2** | 🔴 105 | 44.8 |
-| Storage 10 x 1000 | 🟢 **1.7** | 🟢 **1.7** | 7.6 | 🔴 261 | 44.8 |
+| Storage 10 x 1000 | 🟢 **1.7** | 🟢 **1.7** | 8.1 | 🔴 249 | 46.1 |
 | Towers 10 x 600 | 🔴 754 | 🔴 754 | 🟢 **1.5** | 42.6 | 38.5 |
 
 ### interpreters: run time, seconds
 
-**The Ruby column is not right, its times are too slow.** It was measured on 18 December 2026 with an x86-64 Ruby 3.4.2, which this Mac translates with Rosetta; all other languages ran as ARM64 programs. It will be measured again before 1.0.
-
-<!-- chart: public-awfy-interp-time unit=" s" title="Are We Fast Yet, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 13-20, best of 5, measured under load" -->
+<!-- chart: public-awfy-interp-time unit=" s" title="Are We Fast Yet, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 11-20, best of 3–5, measured under load" -->
 ![Are We Fast Yet, interpreters: run time, seconds](../../charts/public-awfy-interp-time.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | Ruby | Lua | LuaJIT |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| DeltaBlue 1 x 12000 | 0.675 | 🟢 **0.0352** | 0.109 | 0.0589 | 🔴 0.742 | 0.222 | 0.413 | 0.409 | 0.205 |
-| Richards 1 x 100 | 3.68 | 0.162 | 0.148 | 🟢 **0.0931** | 🔴 5.26 | 0.198 | 1.24 | 2.72 | 0.523 |
-| Json 1 x 100 | 0.409 | 0.0669 | 0.0978 | 🟢 **0.05** | 🔴 1.1 | 0.33 | 0.755 | 0.632 | 0.106 |
-| CD 1 x 250 | 1.7 | 0.0972 | 0.13 | 🟢 **0.0831** | 🔴 2.72 | 0.581 | 1.14 | 1.46 | 0.379 |
-| Havlak 1 x 1500 | 1.99 | 0.131 | 0.156 | 🟢 **0.122** | 🔴 4.42 | 0.568 | 1.62 | 3.06 | 1.28 |
-| Bounce 1 x 1500 | 0.264 | 🟢 **0.0364** | 0.0775 | 0.0425 | 🔴 1.85 | 0.0689 | 0.33 | 0.697 | 0.0974 |
-| List 1 x 1500 | 🔴 1.93 | 0.0917 | 0.0954 | 🟢 **0.0482** | 1.48 | 0.239 | 0.289 | 0.65 | 0.0835 |
-| Mandelbrot 1 x 500 | 0.136 | 0.0436 | 0.0886 | 0.048 | 🔴 0.957 | 0.0913 | 0.832 | 0.316 | 🟢 **0.038** |
-| NBody 1 x 250000 | 0.137 | 🟢 **0.019** | 0.0718 | 0.0377 | 🔴 1.54 | 0.104 | 0.821 | 0.604 | 0.0277 |
-| Permute 1 x 1000 | 0.33 | 0.0312 | 0.0951 | 0.0543 | 🔴 2.7 | 0.176 | 0.528 | 0.782 | 🟢 **0.0273** |
-| Queens 1 x 1000 | 0.227 | 🟢 **0.0342** | 0.0875 | 0.0415 | 🔴 1.15 | 0.109 | 0.362 | 0.512 | 0.0411 |
-| Sieve 1 x 3000 | 0.221 | 🟢 **0.0431** | 0.114 | 0.0732 | 🔴 1.93 | 0.104 | 0.896 | 0.667 | 0.0525 |
-| Storage 1 x 1000 | 0.392 | 0.185 | 0.111 | 🟢 **0.0796** | 🔴 1.92 | 0.298 | 1.08 | 1.54 | 0.429 |
-| Towers 1 x 600 | 0.419 | 0.0476 | 0.0892 | 🟢 **0.042** | 🔴 1.84 | 0.163 | 0.421 | 0.687 | 🟢 **0.0428** |
+| DeltaBlue 1 x 12000 | 0.675 | 🟢 **0.0352** | 0.109 | 0.0589 | 🔴 0.742 | 0.222 | – | 0.409 | 0.205 |
+| Richards 1 x 100 | 3.1 | 0.164 | 0.154 | 🟢 **0.117** | 🔴 5.6 | 0.199 | 0.883 | 2.82 | 0.527 |
+| Json 1 x 100 | 0.409 | 0.0669 | 0.0978 | 🟢 **0.05** | 🔴 1.1 | 0.33 | – | 0.632 | 0.106 |
+| CD 1 x 250 | 1.7 | 0.0972 | 0.13 | 🟢 **0.0831** | 🔴 2.72 | 0.581 | – | 1.46 | 0.379 |
+| Havlak 1 x 1500 | 1.99 | 0.131 | 0.156 | 🟢 **0.122** | 🔴 4.42 | 0.568 | – | 3.06 | 1.28 |
+| Bounce 1 x 1500 | 0.264 | 🟢 **0.0364** | 0.0775 | 0.0425 | 🔴 1.85 | 0.0689 | – | 0.697 | 0.0974 |
+| List 1 x 1500 | 🔴 1.93 | 0.0917 | 0.0954 | 🟢 **0.0482** | 1.48 | 0.239 | – | 0.65 | 0.0835 |
+| Mandelbrot 1 x 500 | 0.136 | 0.0436 | 0.0886 | 0.048 | 🔴 0.957 | 0.0913 | – | 0.316 | 🟢 **0.038** |
+| NBody 1 x 250000 | 0.137 | 🟢 **0.019** | 0.0718 | 0.0377 | 🔴 1.54 | 0.104 | – | 0.604 | 0.0277 |
+| Permute 1 x 1000 | 0.33 | 0.0312 | 0.0951 | 0.0543 | 🔴 2.7 | 0.176 | – | 0.782 | 🟢 **0.0273** |
+| Queens 1 x 1000 | 0.227 | 🟢 **0.0342** | 0.0875 | 0.0415 | 🔴 1.15 | 0.109 | – | 0.512 | 0.0411 |
+| Sieve 1 x 3000 | 0.221 | 🟢 **0.0431** | 0.114 | 0.0732 | 🔴 1.93 | 0.104 | – | 0.667 | 0.0525 |
+| Storage 1 x 1000 | 0.475 | 🟢 **0.12** | 0.157 | 0.13 | 🔴 2.15 | 0.48 | 0.67 | 1.6 | 0.495 |
+| Towers 1 x 600 | 0.419 | 0.0476 | 0.0892 | 🟢 **0.042** | 🔴 1.84 | 0.163 | – | 0.687 | 🟢 **0.0428** |
 
 ### interpreters: peak memory, MB
 
-**The Ruby column is not right, its times are too slow.** It was measured on 18 December 2026 with an x86-64 Ruby 3.4.2, which this Mac translates with Rosetta; all other languages ran as ARM64 programs. It will be measured again before 1.0.
-
-<!-- chart: public-awfy-interp-memory unit=" MB" title="Are We Fast Yet, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 13-20, best of 5, measured under load" -->
+<!-- chart: public-awfy-interp-memory unit=" MB" title="Are We Fast Yet, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 11-20, best of 3–5, measured under load" -->
 ![Are We Fast Yet, interpreters: peak memory, MB](../../charts/public-awfy-interp-memory.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | Ruby | Lua | LuaJIT |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| DeltaBlue 1 x 12000 | 35.3 | 39.3 | 🔴 75.8 | 69.2 | 🟢 **28.8** | 67.1 | 30.1 | 37.6 | 36 |
-| Richards 1 x 100 | 🔴 224 | 🔴 229 | 39.5 | 36.8 | 9.8 | 40.7 | 20.7 | 🟢 **2.1** | 2.8 |
-| Json 1 x 100 | 49.4 | 56.8 | 47.5 | 67.4 | 11.7 | 🔴 70.6 | 22.6 | 14.2 | 🟢 **6.3** |
-| CD 1 x 250 | 190 | 🔴 216 | 62.6 | 57.4 | 19.2 | 78.1 | 23.8 | 17.8 | 🟢 **9.1** |
-| Havlak 1 x 1500 | 🔴 305 | 🔴 303 | 91.1 | 110 | 🟢 **44.7** | 97.2 | 51.5 | 78.8 | 62.8 |
-| Bounce 1 x 1500 | 5.4 | 7.1 | 39 | 🔴 40.3 | 9.8 | 38.5 | 21 | 2.4 | 🟢 **2.2** |
-| List 1 x 1500 | 5.4 | 6.4 | 37.5 | 34.3 | 9 | 🔴 46.1 | 18.2 | 1.9 | 🟢 **1.8** |
-| Mandelbrot 1 x 500 | 4.7 | 6.5 | 🔴 38.3 | 31.1 | 9.2 | 🔴 37.8 | 15.8 | 🟢 **1.5** | 1.8 |
-| NBody 1 x 250000 | 5 | 6.7 | 39.4 | 🔴 42.6 | 9.6 | 38.7 | 17.9 | 🟢 **1.5** | 1.8 |
-| Permute 1 x 1000 | 4.7 | 6.3 | 36.1 | 32.9 | 9 | 🔴 43.5 | 18.2 | 🟢 **1.9** | 🟢 **1.9** |
-| Queens 1 x 1000 | 6 | 7.8 | 🔴 41.9 | 39.7 | 9 | 39 | 19.1 | 🟢 **1.9** | 🟢 **1.9** |
-| Sieve 1 x 3000 | 4.9 | 6.3 | 38.3 | 46.8 | 10.4 | 40.3 | 🔴 89.1 | 5 | 🟢 **3.3** |
-| Storage 1 x 1000 | 🔴 426 | 🔴 428 | 67.3 | 55.2 | 9.7 | 121 | 19.9 | 19.8 | 🟢 **4.4** |
-| Towers 1 x 600 | 🔴 80.1 | 🔴 81.6 | 37.8 | 34.1 | 9.2 | 44.6 | 17.9 | 🟢 **1.9** | 2 |
+| DeltaBlue 1 x 12000 | 35.3 | 39.3 | 🔴 75.8 | 69.2 | 🟢 **28.8** | 67.1 | – | 37.6 | 36 |
+| Richards 1 x 100 | 9.8 | 14 | 🔴 45.8 | 37.1 | 9.1 | 34.6 | 17.6 | 🟢 **2.1** | 2.7 |
+| Json 1 x 100 | 49.4 | 56.8 | 47.5 | 67.4 | 11.7 | 🔴 70.6 | – | 14.2 | 🟢 **6.3** |
+| CD 1 x 250 | 190 | 🔴 216 | 62.6 | 57.4 | 19.2 | 78.1 | – | 17.8 | 🟢 **9.1** |
+| Havlak 1 x 1500 | 🔴 305 | 🔴 303 | 91.1 | 110 | 🟢 **44.7** | 97.2 | – | 78.8 | 62.8 |
+| Bounce 1 x 1500 | 5.4 | 7.1 | 39 | 🔴 40.3 | 9.8 | 38.5 | – | 2.4 | 🟢 **2.2** |
+| List 1 x 1500 | 5.4 | 6.4 | 37.5 | 34.3 | 9 | 🔴 46.1 | – | 1.9 | 🟢 **1.8** |
+| Mandelbrot 1 x 500 | 4.7 | 6.5 | 🔴 38.3 | 31.1 | 9.2 | 🔴 37.8 | – | 🟢 **1.5** | 1.8 |
+| NBody 1 x 250000 | 5 | 6.7 | 39.4 | 🔴 42.6 | 9.6 | 38.7 | – | 🟢 **1.5** | 1.8 |
+| Permute 1 x 1000 | 4.7 | 6.3 | 36.1 | 32.9 | 9 | 🔴 43.5 | – | 🟢 **1.9** | 🟢 **1.9** |
+| Queens 1 x 1000 | 6 | 7.8 | 🔴 41.9 | 39.7 | 9 | 39 | – | 🟢 **1.9** | 🟢 **1.9** |
+| Sieve 1 x 3000 | 4.9 | 6.3 | 38.3 | 🔴 46.8 | 10.4 | 40.3 | – | 5 | 🟢 **3.3** |
+| Storage 1 x 1000 | 7.7 | 9.8 | 58.3 | 54.7 | 9.5 | 🔴 146 | 17.1 | 22.5 | 🟢 **4.3** |
+| Towers 1 x 600 | 🔴 80.1 | 🔴 81.6 | 37.8 | 34.1 | 9.2 | 44.6 | – | 🟢 **1.9** | 2 |
 
 ### System load during the runs
 
@@ -155,8 +151,8 @@ them, and `tests/public.sh` runs every Fledge port with a small size in all four
 |---|---|---:|---:|
 | DeltaBlue compiled | 2026-12-18 18:36 | 🔴 18.9 | 🟢 **17.6** |
 | DeltaBlue interp | 2026-12-18 18:36 | 🔴 18.9 | 🟢 **17.6** |
-| Richards compiled | 2026-12-18 18:36 | 🟢 **17.6** | 🔴 18.7 |
-| Richards interp | 2026-12-18 18:36 | 🟢 **17.6** | 🔴 18.7 |
+| Richards compiled | 2026-12-20 21:37 | 🟢 **10.6** | 🔴 14.8 |
+| Richards interp | 2026-12-20 21:37 | 🟢 **10.6** | 🔴 14.8 |
 | Json compiled | 2026-12-18 18:38 | 🔴 18.2 | 🟢 **16.8** |
 | Json interp | 2026-12-18 18:38 | 🔴 18.2 | 🟢 **16.8** |
 | CD compiled | 2026-12-18 18:39 | 19.3 | 19.6 |
@@ -177,8 +173,8 @@ them, and `tests/public.sh` runs every Fledge port with a small size in all four
 | Queens interp | 2026-12-18 19:16 | 🟢 **14.0** | 🔴 15.3 |
 | Sieve compiled | 2026-12-20 20:39 | 🔴 21.1 | 🟢 **18.9** |
 | Sieve interp | 2026-12-18 19:17 | 🟢 **15.3** | 🔴 16.8 |
-| Storage compiled | 2026-12-20 19:59 | 27.2 | 27.6 |
-| Storage interp | 2026-12-18 19:17 | 🔴 16.3 | 🟢 **15.5** |
+| Storage compiled | 2026-12-20 21:38 | 🔴 14.8 | 🟢 **13.2** |
+| Storage interp | 2026-12-20 21:38 | 🔴 14.8 | 🟢 **13.2** |
 | Towers compiled | 2026-12-18 19:19 | 14.0 | 13.9 |
 | Towers interp | 2026-12-18 19:19 | 14.0 | 13.9 |
 

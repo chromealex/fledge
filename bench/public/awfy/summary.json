@@ -4,13 +4,13 @@
    "DeltaBlue (0.142 vs C++ 0.164)",
    "Json (0.254 vs C++ 0.312)",
    "Sieve (0.242 vs C++ 0.275)",
-   "Storage (0.249 vs C# 0.525)"
+   "Storage (0.252 vs Java 0.633)"
   ],
   "tie": [
    "Mandelbrot (0.298 vs C++ 0.294)"
   ],
   "loss": [
-   "Richards (0.9 vs Java 0.55)",
+   "Richards (0.679 vs Java 0.562)",
    "CD (0.604 vs C++ 0.3)",
    "Havlak (0.828 vs Java 0.507)",
    "Bounce (0.1 vs C++ 0.0898)",
@@ -27,12 +27,12 @@
    "List (1.2 vs C++ 1.4)",
    "Mandelbrot (1.2 vs C++ 1.3)",
    "NBody (1.2 vs C++ 1.3)",
-   "Storage (1.7 vs C++ 7.6)"
+   "Storage (1.7 vs C++ 8.1)"
   ],
   "tie": [],
   "loss": [
    "DeltaBlue (258 vs C++ 22.1)",
-   "Richards (2.18e+03 vs C++ 1.7)",
+   "Richards (3.5 vs C++ 1.8)",
    "Json (428 vs C++ 4.1)",
    "CD (1.88e+03 vs C++ 7.5)",
    "Havlak (2.85e+03 vs C++ 29.9)",
@@ -47,7 +47,7 @@
   "tie": [],
   "loss": [
    "DeltaBlue (0.675 vs Bun 0.0589)",
-   "Richards (3.68 vs Bun 0.0931)",
+   "Richards (3.1 vs Bun 0.117)",
    "Json (0.409 vs Bun 0.05)",
    "CD (1.7 vs Bun 0.0831)",
    "Havlak (1.99 vs Bun 0.122)",
@@ -58,7 +58,7 @@
    "Permute (0.33 vs LuaJIT 0.0273)",
    "Queens (0.227 vs LuaJIT 0.0411)",
    "Sieve (0.221 vs LuaJIT 0.0525)",
-   "Storage (0.392 vs Bun 0.0796)",
+   "Storage (0.475 vs Bun 0.13)",
    "Towers (0.419 vs Bun 0.042)"
   ]
  },
@@ -67,7 +67,7 @@
   "tie": [],
   "loss": [
    "DeltaBlue (35.3 vs Python 28.8)",
-   "Richards (224 vs Lua 2.1)",
+   "Richards (9.8 vs Lua 2.1)",
    "Json (49.4 vs LuaJIT 6.3)",
    "CD (190 vs LuaJIT 9.1)",
    "Havlak (305 vs Python 44.7)",
@@ -78,7 +78,7 @@
    "Permute (4.7 vs Lua 1.9)",
    "Queens (6 vs Lua 1.9)",
    "Sieve (4.9 vs LuaJIT 3.3)",
-   "Storage (426 vs LuaJIT 4.4)",
+   "Storage (7.7 vs LuaJIT 4.3)",
    "Towers (80.1 vs Lua 1.9)"
   ]
  }
