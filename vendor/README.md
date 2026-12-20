@@ -16,6 +16,8 @@ stb_image_write.h: tables, colour conversion, DCT, file layout; its bit writer a
 part of `std/lib/stb.c` (the loops over MCUs and rows of stb_image.h, changed to keep three rows of MCUs; the decoder
 of a block follows stb_image.h too, its bit reader and tables are new).
 
+Our copy of stb_image.h skips the copy for an empty PNG IDAT chunk. The first such chunk has no buffer yet.
+
 The copy of miniaudio.h carries a small change in its Web Audio backend (ignores a rejected autoplay resume of a
 closed context); that backend is only built for Emscripten, never by Fledge.
 

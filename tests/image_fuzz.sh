@@ -8,16 +8,12 @@
 here=$(realpath "$(dirname "$0")")
 dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
 case "$(uname -s)" in
-MINGW* | MSYS* | CYGWIN*) echo "note: tests/image_fuzz.sh needs ASan, UBSan and zlib's header; skipped on Windows"; exit 0 ;;
+MINGW* | MSYS* | CYGWIN*) echo "SKIP image fuzz: needs ASan, UBSan and zlib's header on Windows"; exit 0 ;;
 esac
 cc=${IMAGE_CC:-$(command -v clang || command -v cc)}
-echo '#include <zlib.h>' | "$cc" -fsyntax-only -x c - 2>/dev/null || { echo "note: no zlib.h, tests/image_fuzz.sh skipped"; exit 0; }
+echo '#include <zlib.h>' | "$cc" -fsyntax-only -x c - 2>/dev/null || { echo "SKIP image fuzz: no zlib.h"; exit 0; }
 kind=-DFUZZ_MAIN san=address,undefined sdk=
 [ -n "$IMAGE_CC" ] && { kind= san=fuzzer,$san; [ "$(uname -s)" = Darwin ] && sdk="-isysroot $(xcrun --show-sdk-path)"; }
-# stb_image.h adds 0 to a null pointer when the first IDAT chunk of a file only it reads is empty: harmless, vendored
-printf '[pointer-overflow]\nsrc:*/vendor/stb/stb_image.h\n' > "$dir/ignore"
-ignore=-fsanitize-ignorelist=$dir/ignore
-echo | "$cc" -fsanitize=undefined "$ignore" -fsyntax-only -x c - 2>/dev/null || ignore=-fno-sanitize=pointer-overflow
 # build OUT [FILE OLD NEW]: the fuzzer, with OLD replaced by NEW in one of the sources
 build() {
     rm -rf "$dir/src"; mkdir "$dir/src"
@@ -30,7 +26,7 @@ s = open(p).read()
 sys.exit(1) if s.count(a) != 1 else open(p, 'w').write(s.replace(a, b))
 PY
     fi
-    "$cc" $sdk -g -O1 -fsanitize=$san -fno-sanitize-recover=all "$ignore" $kind -w -I"$here/../vendor" -I"$dir/src" '-DIMAGE_SRC(f)=<f>' \
+    "$cc" $sdk -g -O1 -fsanitize=$san -fno-sanitize-recover=all $kind -w -I"$here/../vendor" -I"$dir/src" '-DIMAGE_SRC(f)=<f>' \
         "$here/fuzz/image_read.c" -o "$1" -lz -lm -ldl || { echo "FAIL cannot build the fuzzer"; exit 1; }
 }
 # run PROGRAM SECONDS SEED

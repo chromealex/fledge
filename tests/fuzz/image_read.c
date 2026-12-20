@@ -284,6 +284,20 @@ size_t LLVMFuzzerCustomMutator(uint8_t *d, size_t n, size_t max, unsigned s) {
 #ifdef FUZZ_MAIN
 // image_fuzz SECONDS SEED [FILE...]: pictures of its own (and the files), changed 1 to 6 times
 int main(int argc, char **argv) {
+    // A one-bit white pixel with an empty first IDAT. One-bit PNGs go through stb.
+    static const uint8_t empty_first[] = {
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+        0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 55, 110, 249,
+        36, 0, 0, 0, 0, 73, 68, 65, 84, 53, 175, 6, 30, 0, 0, 0,
+        10, 73, 68, 65, 84, 120, 156, 99, 104, 0, 0, 0, 130, 0, 129, 119,
+        205, 114, 182, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    };
+    unsigned char *pixel;
+    size_t bytes = 0;
+    given = empty_first; given_n = sizeof empty_first;
+    if (decode(given, given_n, 0, &pixel, &bytes) != 2 || bytes != 4 || memcmp(pixel, "\xff\xff\xff\xff", 4))
+        stop("empty first IDAT");
+    free(pixel);
     double limit = argc > 1 ? atof(argv[1]) : 10;
     seed ^= argc > 2 ? strtoull(argv[2], 0, 10) * 0x9E3779B97F4A7C15ull : 0;
     static uint8_t in[200][1 << 16], d[1 << 18];
