@@ -123,25 +123,35 @@ int main(int argc, char **argv) {
     clock_gettime(STEADY, &a);
     pid_t p = fork();
     if (p == 0) { execvp(argv[2], argv + 2); _exit(127); }
-    wait4(p, &status, 0, &r);
+    if (p < 0 || wait4(p, &status, 0, &r) != p) return 1;
     clock_gettime(STEADY, &b);
     FILE *f = fopen(argv[1], "w");
+    if (!f) return 1;
 #ifdef __APPLE__
     r.ru_maxrss /= 1024;
 #endif
-    fprintf(f, "%.6f %ld\n", (b.tv_sec - a.tv_sec) + (b.tv_nsec - a.tv_nsec) * 1e-9, r.ru_maxrss);
-    fclose(f);
+    long long cpu_us = (r.ru_utime.tv_sec + r.ru_stime.tv_sec) * 1000000LL
+                     + r.ru_utime.tv_usec + r.ru_stime.tv_usec;
+    fprintf(f, "%.6f %ld %lld\n", (b.tv_sec - a.tv_sec) + (b.tv_nsec - a.tv_nsec) * 1e-9, r.ru_maxrss, cpu_us);
+    if (ferror(f) || fclose(f)) return 1;
     return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
 }
 """
 
 
 def timed(out, cmd, args, stdin):
-    """(seconds, KB, output) of one run, or None if it failed"""
+    """(wall seconds, KiB, output, process CPU microseconds) of one run, or None if it failed"""
     native.check_all(cmd)
     launch = os.path.join(out, "launch")
-    if not os.path.exists(launch):
-        open(launch + ".c", "w").write(LAUNCH_C)
+    source = launch + ".c"
+    current = False
+    if os.path.isfile(source):
+        with open(source) as f:
+            current = f.read() == LAUNCH_C
+    if not current:
+        with open(source, "w") as f:
+            f.write(LAUNCH_C)
+    if not current or not os.path.exists(launch) or os.stat(source).st_mtime_ns > os.stat(launch).st_mtime_ns:
         subprocess.run(["cc", "-O2", "-I", os.path.join(ROOT, "bench"), launch + ".c", "-o", launch], check=True)
     with open(stdin, "rb") if stdin else open(os.devnull, "rb") as f:
         with open(launch + ".stdout", "wb") as o:
@@ -149,8 +159,10 @@ def timed(out, cmd, args, stdin):
                                stdout=o, stderr=subprocess.PIPE)
     if r.returncode:
         return None
-    t, kb = open(launch + ".out").read().split()
-    return float(t), int(kb), open(launch + ".stdout", "rb").read()
+    with open(launch + ".out") as f:
+        t, kb, cpu = f.read().split()
+    with open(launch + ".stdout", "rb") as f:
+        return float(t), int(kb), f.read(), int(cpu)
 
 
 SLOW = 30.0  # seconds: slower runs are not repeated
@@ -210,7 +222,8 @@ def measure(suite, runs=5, tasks=None, compiled_only=False, samples=None, interl
             status = "failed" if x is None else "ok" if norm(t, x[2]) == want[size] else "wrong output"
             if samples is not None:
                 row = dict(suite=suite.NAME, task=t, column=col, size=size, repeat=i + 1, status=status,
-                           s=x[0] if x else None, rss_kib=x[1] if x else None, load=round(os.getloadavg()[0], 1))
+                           s=x[0] if x else None, rss_kib=x[1] if x else None,
+                           cpu_us=x[3] if x else None, load=round(os.getloadavg()[0], 1))
                 print(json.dumps(row), file=samples, flush=True)
             if status != "ok":
                 print(f"DROPPED {t} {col}: {status}", flush=True)

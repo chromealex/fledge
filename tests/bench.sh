@@ -271,8 +271,16 @@ for group in groups:
             assert [r["repeat"] for r in runs] == list(range(1, result["runs"] + 1))
             assert round(min(r["s"] for r in runs), 4) == result["s"]
             seconds = [r["s"] for r in runs]
-            assert test["repeats"][col] == dict(count=len(seconds), low=min(seconds),
-                                                 median=statistics.median(seconds), high=max(seconds))
+            expected = dict(count=len(seconds), low=min(seconds), median=statistics.median(seconds), high=max(seconds))
+            if "cpu_us" in runs[0]:
+                expected["cpu_ms"] = statistics.median(r["cpu_us"] for r in runs) / 1000
+                if col.startswith("Fledge "):
+                    table = f'{group["id"]} / process ({col})'
+                    point, = [r for r in points if r.table == table and r.task == t]
+                    assert point.fledge == {col: expected["cpu_ms"]}
+                    assert point.others == {name: sample["cpu_ms"] for name, sample in test["repeats"].items()
+                                            if not name.startswith("Fledge ")}
+            assert test["repeats"][col] == expected
             assert test["interleaved"] == info.get("interleaved", False)
             assert round(min(r["rss_kib"] for r in runs) / 1024, 1) == result["mb"]
     assert group["languages"][0]["name"] == ("Fledge release" if mode == "compiled" else "Fledge interp")
@@ -322,13 +330,13 @@ original = {"date": "2026-12-18", "interp": {"Python": {"s": 2}}, "compiled": {"
 path.write_text(json.dumps({"test": original}), encoding="utf-8")
 with patch.object(public_bench, "run", return_value=(b"42", None)), \
         patch.object(public_bench.os, "getloadavg", return_value=(4, 0, 0), create=True), contextlib.redirect_stdout(io.StringIO()):
-    with patch.object(public_bench, "timed", return_value=(0.5, 2048, b"42")) as timed:
+    with patch.object(public_bench, "timed", return_value=(0.5, 2048, b"42", 100)) as timed:
         public_bench.measure(suite, 1, ["test"], compiled_only=True)
     updated = json.loads(path.read_text(encoding="utf-8"))["test"]
     assert timed.call_count == 1 and updated["compiled"]["C"]["s"] == 0.5
     assert updated["date"] == original["date"] and updated["interp"] == original["interp"]
     assert updated["compiled_run"]["load_before"] == 4 and updated["compiled_run"]["native"]
-    with patch.object(public_bench, "timed", return_value=(0.1, 2048, b"wrong")):
+    with patch.object(public_bench, "timed", return_value=(0.1, 2048, b"wrong", 100)):
         try:
             public_bench.measure(suite, 1, ["test"], compiled_only=True)
         except SystemExit as exc:
@@ -339,7 +347,7 @@ with patch.object(public_bench, "run", return_value=(b"42", None)), \
 
     # A full rerun must keep both sets of rivals, even when the new compiler time is better.
     for outputs in [(b"42", b"wrong"), (b"wrong", b"42")]:
-        with patch.object(public_bench, "timed", side_effect=[(0.1, 2048, out) for out in outputs]):
+        with patch.object(public_bench, "timed", side_effect=[(0.1, 2048, out, 100) for out in outputs]):
             try:
                 public_bench.measure(suite, 1, ["test"])
             except SystemExit as exc:
@@ -351,18 +359,36 @@ with patch.object(public_bench, "run", return_value=(b"42", None)), \
     # Optional raw samples preserve order, slow repeats and rejected answers. The report still takes both minima.
     suite.NAME = "fixture"
     log = path.with_name("samples.jsonl")
-    trials = [(0.512345, 3072, b"42"), (0.9, 2048, b"42"), (0.6, 4096, b"42")]
+    trials = [(0.512345, 3072, b"42", 12000), (0.9, 2048, b"42", 7000), (0.6, 4096, b"42", 23000)]
     with patch.dict(public_bench.os.environ, BENCH_PUBLIC_SAMPLES=str(log)), \
             patch.object(sys, "argv", ["bench.py", "measure", "--compiled-only", "3", "test"]), \
             patch.object(public_bench, "timed", side_effect=trials):
         public_bench.main(suite, "fixture")
     assert [json.loads(line) for line in log.read_text().splitlines()] == [
-        dict(suite="fixture", task="test", column="C", size="full", repeat=i, status="ok", s=t, rss_kib=kb, load=4)
-        for i, (t, kb, _) in enumerate(trials, 1)]
+        dict(suite="fixture", task="test", column="C", size="full", repeat=i, status="ok", s=t, rss_kib=kb, cpu_us=cpu, load=4)
+        for i, (t, kb, _, cpu) in enumerate(trials, 1)]
     updated = json.loads(path.read_text())["test"]
     assert updated["compiled"] == {"C": {"s": 0.5123, "mb": 2.0, "runs": 3}}
     assert updated["interp"] == original["interp"] and "samples" not in updated
-    for last, status in [(None, "failed"), ((0.4, 1024, b"bad"), "wrong output")]:
+    sample_rows = list(map(json.loads, log.read_text().splitlines()))
+    def read_times(rows):
+        lines = "".join(json.dumps(r) + "\n" for r in rows)
+        with patch("builtins.open", return_value=io.StringIO(lines)):
+            return summary.repeat_times("fixture", "test", "compiled", "samples.jsonl", updated["compiled"])
+    assert read_times(sample_rows)["C"]["cpu_ms"] == 12
+    for invalid in [None, -1, 0, float("nan"), True, "2", "missing"]:
+        broken = [r.copy() for r in sample_rows]
+        if invalid == "missing":
+            del broken[0]["cpu_us"]
+        else:
+            broken[1]["cpu_us"] = invalid
+        try:
+            read_times(broken)
+        except ValueError as exc:
+            assert "process CPU" in str(exc)
+        else:
+            raise AssertionError(f"invalid CPU sample accepted: {invalid}")
+    for last, status in [(None, "failed"), ((0.4, 1024, b"bad", 200), "wrong output")]:
         raw = io.StringIO()
         with patch.object(public_bench, "timed", side_effect=[trials[0], last]):
             try:
@@ -379,15 +405,15 @@ with patch.object(public_bench, "run", return_value=(b"42", None)), \
     # A slow column stops independently. A later bad answer removes the whole column.
     assert list(public_bench.schedule(["a", "b"], 2, False)) == [("a", 0), ("a", 1), ("b", 0), ("b", 1)]
     raw = io.StringIO()
-    slow = (5, 2048, b"42")
-    fast = (1, 1024, b"42")
+    slow = (5, 2048, b"42", 200)
+    fast = (1, 1024, b"42", 100)
     with patch.object(public_bench, "timed", side_effect=[slow, fast, fast, slow, fast, slow, fast]):
         public_bench.measure(suite, 4, ["test"], samples=raw, interleave=True)
     paired = json.loads(path.read_text())["test"]
     assert paired["interleaved"] and paired["compiled"]["C"]["runs"] == 3 and paired["interp"]["Python"]["runs"] == 4
     pairs = [(r["column"], r["repeat"]) for r in map(json.loads, raw.getvalue().splitlines())]
     assert pairs == [("C", 1), ("Python", 1), ("Python", 2), ("C", 2), ("Python", 3), ("C", 3), ("Python", 4)]
-    with patch.object(public_bench, "timed", side_effect=[fast, fast, (1, 1024, b"bad"), fast]):
+    with patch.object(public_bench, "timed", side_effect=[fast, fast, (1, 1024, b"bad", 100), fast]):
         try:
             public_bench.measure(suite, 2, ["test"], interleave=True)
         except SystemExit as exc:

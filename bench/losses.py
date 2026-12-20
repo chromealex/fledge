@@ -196,6 +196,20 @@ def chart_rows(summary):
                     yield Row("bench/summary.json", i + 1, table + " (fast)", task, m["title"], m["unit"],
                               m["better"] == "higher", "?", {labels["fledge-fast"]: fast}, others)
 
+    # The public repeat tables show median CPU time for each measured build.
+    for group in summary["public"]:
+        for i, (task, test) in enumerate(group["tests"].items(), 1):
+            repeats = test.get("repeats", {})
+            if not any("cpu_ms" in r for r in repeats.values()):
+                continue
+            others = {k: v["cpu_ms"] for k, v in repeats.items() if not k.startswith("Fledge ")}
+            if not others:
+                continue
+            for name, sample in repeats.items():
+                if name.startswith("Fledge "):
+                    yield Row("bench/summary.json", i, f'{group["id"]} / process ({name})', task,
+                              "Process CPU time", "ms", False, "?", {name: sample["cpu_ms"]}, others)
+
     # The RTT CPU table has one observation per process across all eight profiles.
     latency = summary["latency"]
     if cpu := latency.get("process_ms"):
@@ -273,7 +287,8 @@ is outside this comparison. Size includes managed packages without their runtime
     if charts:
         print("## Website charts, counted separately\n")
         print("Each chart compares its baseline with every other language in summary.json, including alternate")
-        print("builds and engines. Both channel builds count separately. Public suites use their own baselines. These rows overlap the tables")
+        print("builds and engines. Both channel builds count separately. Public suites use their own baselines for time and memory.")
+        print("Each public build with CPU samples is compared by median process CPU time. These rows overlap the tables")
         print("above. Use `--charts --json` for each chart point. The index starts at one within each chart.\n")
         scoreboard(charts, lambda r: r.table, "Chart")
     print("## Each Fledge column against other languages\n")

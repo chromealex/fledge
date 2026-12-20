@@ -184,24 +184,30 @@ def chart(group, key, heading, tests, link):
 def repeat_table(group, link):
     """Show the slower repeats too, without changing how the chart is scored."""
     bodies = []
+    show_cpu = any("cpu_ms" in r for t in group["tests"].values() for r in t.get("repeats", {}).values())
     for test in group["tests"].values():
         times = test.get("repeats")
         if not times:
             continue
         order = "interleaved rounds" if test["interleaved"] else "one program at a time"
         src = esc(link(test["source"]))
-        rows = [f'<tr><th scope="rowgroup" colspan="5"><a href="{src}">{esc(test["name"])}</a> · {order}</th></tr>']
+        rows = [f'<tr><th scope="rowgroup" colspan="{6 if show_cpu else 5}"><a href="{src}">{esc(test["name"])}</a> · {order}</th></tr>']
         for name, r in sorted(times.items(), key=lambda item: item[1]["median"]):
             cells = "".join(f'<td class="num">{1000 * r[k]:,.2f}</td>' for k in ("low", "median", "high"))
+            if show_cpu:
+                cpu = format(r["cpu_ms"], ",.2f") if "cpu_ms" in r else "—"
+                cells += f'<td class="num repeat-cpu">{cpu}</td>'
             rows.append(f'<tr><th scope="row">{esc(name)}</th><td class="num">{r["count"]}</td>{cells}</tr>')
         bodies.append("<tbody>" + "".join(rows) + "</tbody>")
     if not bodies:
         return ""
+    cpu_header = '<th scope="col" class="num">Median CPU</th>' if show_cpu else ""
+    cpu_note = 'Median CPU adds user and system time for each run. A dash means CPU was not recorded. ' if show_cpu else ""
     return ('<details class="repeat-times"><summary>Run times across repeats</summary>'
             '<p>Times in milliseconds, sorted by median within each task. The chart uses the fastest run. '
-            'Open a task to see its individual samples.</p><div class="table"><table><thead><tr>'
+            f'{cpu_note}Open a task to see its individual samples.</p><div class="table"><table><thead><tr>'
             '<th scope="col">Program</th><th scope="col" class="num">Runs</th><th scope="col" class="num">Fastest</th>'
-            '<th scope="col" class="num">Median</th><th scope="col" class="num">Slowest</th></tr></thead>'
+            f'<th scope="col" class="num">Median</th><th scope="col" class="num">Slowest</th>{cpu_header}</tr></thead>'
             + "".join(bodies) + "</table></div></details>")
 
 

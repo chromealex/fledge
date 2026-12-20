@@ -144,7 +144,7 @@ def measure(repeats, tools):
                     sample = common.timed(str(OUT), group[name], args, None)
                     if not sample:
                         raise RuntimeError(f"{name} failed on {args}")
-                    elapsed, _, output = sample
+                    elapsed, _, output, _ = sample
                     verify(name, task, output.decode().strip(), expected)
                     if run >= 0:
                         row["milliseconds"][name].append(elapsed * 1000)

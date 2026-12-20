@@ -485,6 +485,9 @@ def repeat_times(folder, task, mode, filename, results):
         rows = [r for r in map(json.loads, f) if r["size"] == size]
     if {r["column"] for r in rows} != set(results):
         raise ValueError(f"{filename}: missing or extra programs for {task} {mode}")
+    cpu = any("cpu_us" in r for r in rows)
+    if cpu and any(type(r.get("cpu_us")) is not int or r["cpu_us"] <= 0 for r in rows):
+        raise ValueError(f"{filename}: missing or invalid process CPU time for {task} {mode}")
     times = {}
     for name, result in results.items():
         runs = [r for r in rows if r["column"] == name]
@@ -495,6 +498,8 @@ def repeat_times(folder, task, mode, filename, results):
                 or round(min(seconds), 4) != result["s"]):
             raise ValueError(f"{filename}: inconsistent runs for {task} {name}")
         times[name] = dict(count=len(seconds), low=min(seconds), median=statistics.median(seconds), high=max(seconds))
+        if cpu:
+            times[name]["cpu_ms"] = statistics.median(r["cpu_us"] for r in runs) / 1000
     return times
 
 

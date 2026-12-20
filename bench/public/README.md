@@ -35,6 +35,9 @@ For the suites using `common.py`, use `measure --interleave` to spread each prog
 across the measurement window. Each round visits every remaining program once. The second round
 of each pair reverses the order. The next pair starts one position later. The same time limits
 and output checks apply. Set `BENCH_PUBLIC_SAMPLES` to a new file to preserve the order and load.
+New logs also record process CPU time in microseconds. The launcher adds user and system time
+from the same process as the elapsed time and peak memory sample. The site shows the median
+CPU time across all successful repetitions in milliseconds. Older logs have no CPU samples.
 
 ## Tests
 

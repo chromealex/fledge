@@ -98,6 +98,12 @@ if os.path.isfile(summary):
     expected = sum(any("repeats" in t for t in g["tests"].values()) for g in data["public"])
     if text.count('class="repeat-times"') != expected:
         bad.append("bench/index.html: missing repeat tables")
+    cpu_values = [format(s["cpu_ms"], ",.2f") for g in data["public"] for t in g["tests"].values()
+                  for s in sorted(t.get("repeats", {}).values(), key=lambda sample: sample["median"])
+                  if "cpu_ms" in s]
+    shown_cpu = re.findall(r'<td class="num repeat-cpu">([0-9.,]+)</td>', text)
+    if sorted(shown_cpu) != sorted(cpu_values):
+        bad.append("bench/index.html: wrong median process CPU times")
     for g in data["public"]:
         for t in g["tests"].values():
             if t.get("source") and t["source"] not in text:
