@@ -148,6 +148,41 @@ test "each reservation delivers one distinct item" {
 	}
 }
 
+fn take_ids(c: chan[int], count: int) -> [int] {
+	let xs: [int] = []
+	for i in 0..count {
+		push(xs, receive(c)??-1)
+	}
+	return xs
+}
+
+test "distinct reservations across ring wraps finish without a close" {
+	for cap in [64, 1024] {
+		let c: chan[int] = channel(cap)
+		let rs = map(range(0, 5), r => spawn take_ids(c, 800))
+		let ps = map(range(0, 8), p => spawn send_range(c, 500*p))
+		for p in ps {
+			wait(p)
+		}
+		// Closing would wake every sleeper and could hide a missed notification.
+		let seen = array(4000, false)
+		for r in rs {
+			let last = array(8, -1)
+			for x in wait(r) {
+				assert x>=0&&x<len(seen)
+				assert !seen[x]&&x>last[x/500]
+				seen[x] = true
+				last[x/500] = x
+			}
+		}
+		for got in seen {
+			assert got
+		}
+		close(c)
+		assert (receive(c)??-1)==-1
+	}
+}
+
 test "values of a closed channel are still received" {
 	let c: chan[int] = channel(3)
 	send(c, 1)
