@@ -9,22 +9,21 @@
 <rect x="0" y="72" width="12" height="12" rx="2" fill="#4b5d8f"/><text x="18" y="82">lua</text>
 <rect x="175" y="72" width="12" height="12" rx="2" fill="#b5656b"/><text x="193" y="82">ruby</text>
 <line class="ax" x1="170.0" y1="86" x2="170.0" y2="318"/><text class="m" x="170.0" y="332" text-anchor="middle">0x</text>
-<line class="ax" x1="316.2" y1="86" x2="316.2" y2="318"/><text class="m" x="316.2" y="332" text-anchor="middle">1x</text>
-<line class="ax" x1="462.5" y1="86" x2="462.5" y2="318"/><text class="m" x="462.5" y="332" text-anchor="middle">2x</text>
-<line class="ax" x1="608.7" y1="86" x2="608.7" y2="318"/><text class="m" x="608.7" y="332" text-anchor="middle">3x</text>
+<line class="ax" x1="319.4" y1="86" x2="319.4" y2="318"/><text class="m" x="319.4" y="332" text-anchor="middle">1x</text>
+<line class="ax" x1="468.8" y1="86" x2="468.8" y2="318"/><text class="m" x="468.8" y="332" text-anchor="middle">2x</text>
 <text x="160" y="143.0" text-anchor="end" font-weight="600">lines</text>
-<rect x="170" y="90" width="146.2" height="13" rx="2" fill="#ffd8a8"/><text x="321.2" y="101" font-weight="600">64</text>
-<rect x="170" y="106" width="148.5" height="13" rx="2" fill="#c9b458"/><text x="323.5" y="117" font-weight="600">65</text>
-<rect x="170" y="122" width="153.1" height="13" rx="2" fill="#7d86b8"/><text x="328.1" y="133">67</text>
-<rect x="170" y="138" width="146.2" height="13" rx="2" fill="#7fa36b"/><text x="321.2" y="149" font-weight="600">64</text>
-<rect x="170" y="154" width="178.2" height="13" rx="2" fill="#4b5d8f"/><text x="353.2" y="165">78</text>
-<rect x="170" y="170" width="164.5" height="13" rx="2" fill="#b5656b"/><text x="339.5" y="181">72</text>
+<rect x="170" y="90" width="149.4" height="13" rx="2" fill="#ffd8a8"/><text x="324.4" y="101" font-weight="600">64</text>
+<rect x="170" y="106" width="151.7" height="13" rx="2" fill="#c9b458"/><text x="326.7" y="117" font-weight="600">65</text>
+<rect x="170" y="122" width="156.4" height="13" rx="2" fill="#7d86b8"/><text x="331.4" y="133">67</text>
+<rect x="170" y="138" width="149.4" height="13" rx="2" fill="#7fa36b"/><text x="324.4" y="149" font-weight="600">64</text>
+<rect x="170" y="154" width="182.1" height="13" rx="2" fill="#4b5d8f"/><text x="357.1" y="165">78</text>
+<rect x="170" y="170" width="168.1" height="13" rx="2" fill="#b5656b"/><text x="343.1" y="181">72</text>
 <text x="160" y="253.0" text-anchor="end" font-weight="600">tokens</text>
-<rect x="170" y="200" width="146.2" height="13" rx="2" fill="#ffd8a8"/><text x="321.2" y="211" font-weight="600">695</text>
+<rect x="170" y="200" width="149.4" height="13" rx="2" fill="#ffd8a8"/><text x="324.4" y="211" font-weight="600">710</text>
 <rect x="170" y="216" width="313.1" height="13" rx="2" fill="#c9b458"/><text x="488.1" y="227">1488</text>
 <rect x="170" y="232" width="440.0" height="13" rx="2" fill="#7d86b8"/><text x="615.0" y="243">2091</text>
 <rect x="170" y="248" width="346.2" height="13" rx="2" fill="#7fa36b"/><text x="521.2" y="259">1645</text>
 <rect x="170" y="264" width="347.6" height="13" rx="2" fill="#4b5d8f"/><text x="522.6" y="275">1652</text>
 <rect x="170" y="280" width="303.0" height="13" rx="2" fill="#b5656b"/><text x="478.0" y="291">1440</text>
-<text class="m" x="700" y="354" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.9</text>
+<text class="m" x="700" y="354" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-20, load 10.8</text>
 </svg>
