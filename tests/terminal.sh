@@ -1,6 +1,7 @@
 #!/bin/bash
 # Standard module terminal: keys read from a pipe, escapes written to stdout, colours off without a terminal.
 # Usage: tests/terminal.sh [path to fledge]
+unset NO_COLOR FORCE_COLOR
 here=$(realpath "$(dirname "$0")")
 fledge=$(realpath "${1:-$here/../target/release/fledge}")
 dir=$(mktemp -d)

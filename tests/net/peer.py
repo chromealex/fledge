@@ -11,7 +11,9 @@ if cert:
 
 
 def default():  # as from a shell; Python and CI change it for the programs they start
-    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    # A background shell job can inherit ignored SIGINT. Start the peer as a foreground program.
+    for sig in (signal.SIGPIPE, signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, signal.SIG_DFL)
     signal.pthread_sigmask(signal.SIG_SETMASK, [])
 
 
