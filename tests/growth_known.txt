@@ -1,71 +1,11 @@
 # What still grows with the rounds of a loop (tests/growth.py): mode, bytes kept per round, case.
-release 462 a function fills a local map
-release 64 a function pushes to a field of a local struct
-release 85 a function pushes to a local array
-release 32 a function sets a field of a local struct
-release 441 dict, copy, element
-release 440 dict, copy, field
 release 440 dict, copy, field by a function
-release 440 dict, copy, field of element
-release 440 dict, copy, global
-release 441 dict, copy, inner array
-release 440 dict, copy, local
-release 440 dict, copy, map value
-release 440 dict, copy, queue
-release 440 dict, copy, stack
-release 441 dict, function, element
-release 441 dict, function, field
 release 440 dict, function, field by a function
-release 440 dict, function, field of element
-release 440 dict, function, global
-release 440 dict, function, inner array
-release 441 dict, function, local
-release 441 dict, function, map value
-release 440 dict, function, queue
-release 440 dict, function, stack
-release 440 dict, literal, element
-release 440 dict, literal, field
 release 441 dict, literal, field by a function
-release 441 dict, literal, field of element
-release 441 dict, literal, global
-release 441 dict, literal, inner array
-release 441 dict, literal, local
-release 440 dict, literal, map value
-release 441 dict, literal, queue
-release 441 dict, literal, stack
-release 96 enum, array inside, element
-release 96 enum, array inside, field
 release 96 enum, array inside, field by a function
-release 96 enum, array inside, field of element
-release 96 enum, array inside, global
-release 96 enum, array inside, inner array
-release 96 enum, array inside, local
-release 96 enum, array inside, map value
-release 96 enum, array inside, queue
-release 96 enum, array inside, stack
-release 64 enum, function, element
-release 64 enum, function, field
 release 64 enum, function, field by a function
-release 64 enum, function, field of element
-release 64 enum, function, global
-release 64 enum, function, inner array
-release 64 enum, function, local
-release 64 enum, function, map value
-release 64 enum, function, queue
-release 64 enum, function, stack
 release 64 enum, literal, field by a function
-release 64 enum, literal, queue
-release 64 enum, literal, stack
-release 192 grid, arrays, element
-release 192 grid, arrays, field
 release 192 grid, arrays, field by a function
-release 192 grid, arrays, field of element
-release 192 grid, arrays, global
-release 192 grid, arrays, inner array
-release 192 grid, arrays, local
-release 192 grid, arrays, map value
-release 192 grid, arrays, queue
-release 192 grid, arrays, stack
 release 43 grid, copy, element
 release 43 grid, copy, field
 release 43 grid, copy, field by a function
@@ -77,463 +17,46 @@ release 43 grid, copy, map value
 release 43 grid, copy, queue
 release 43 grid, copy, stack
 release 107 grid, literal, field by a function
-release 107 grid, literal, queue
-release 107 grid, literal, stack
-release 225 grid, map, element
-release 227 grid, map, field
 release 224 grid, map, field by a function
-release 224 grid, map, field of element
-release 226 grid, map, global
-release 224 grid, map, inner array
-release 224 grid, map, local
-release 225 grid, map, map value
-release 224 grid, map, queue
-release 224 grid, map, stack
-release 75 ints, array, element
-release 75 ints, array, field
 release 75 ints, array, field by a function
-release 75 ints, array, field of element
-release 75 ints, array, global
-release 75 ints, array, inner array
-release 75 ints, array, local
-release 75 ints, array, map value
-release 75 ints, array, queue
-release 75 ints, array, stack
-release 75 ints, copy, element
-release 75 ints, copy, field
 release 75 ints, copy, field by a function
-release 75 ints, copy, field of element
-release 75 ints, copy, global
-release 75 ints, copy, inner array
-release 75 ints, copy, local
-release 75 ints, copy, map value
-release 75 ints, copy, queue
-release 75 ints, copy, stack
-release 75 ints, filter, element
-release 75 ints, filter, field
 release 75 ints, filter, field by a function
-release 75 ints, filter, field of element
-release 75 ints, filter, global
-release 75 ints, filter, inner array
-release 75 ints, filter, local
-release 75 ints, filter, map value
-release 75 ints, filter, queue
-release 75 ints, filter, stack
-release 171 ints, function, element
-release 171 ints, function, field
 release 171 ints, function, field by a function
-release 171 ints, function, field of element
-release 171 ints, function, global
-release 171 ints, function, inner array
-release 171 ints, function, local
-release 171 ints, function, map value
-release 171 ints, function, queue
-release 171 ints, function, stack
-release 245 ints, json, element
-release 245 ints, json, field
 release 245 ints, json, field by a function
-release 245 ints, json, field of element
-release 245 ints, json, global
-release 245 ints, json, inner array
-release 245 ints, json, local
-release 245 ints, json, map value
-release 245 ints, json, nowhere
-release 245 ints, json, queue
-release 245 ints, json, stack
 release 64 ints, literal, field by a function
-release 64 ints, literal, queue
-release 64 ints, literal, stack
-release 75 ints, map, element
-release 75 ints, map, field
 release 75 ints, map, field by a function
-release 75 ints, map, field of element
-release 75 ints, map, global
-release 75 ints, map, inner array
-release 75 ints, map, local
-release 75 ints, map, map value
-release 75 ints, map, queue
-release 75 ints, map, stack
-release 75 ints, range, element
-release 75 ints, range, field
 release 75 ints, range, field by a function
-release 75 ints, range, field of element
-release 75 ints, range, global
-release 75 ints, range, inner array
-release 75 ints, range, local
-release 75 ints, range, map value
-release 75 ints, range, queue
-release 75 ints, range, stack
-release 75 ints, slice, element
-release 75 ints, slice, field
 release 75 ints, slice, field by a function
-release 75 ints, slice, field of element
-release 75 ints, slice, global
-release 75 ints, slice, inner array
-release 75 ints, slice, local
-release 75 ints, slice, map value
-release 75 ints, slice, queue
-release 75 ints, slice, stack
-release 683 ints, unique, element
-release 684 ints, unique, field
 release 683 ints, unique, field by a function
-release 683 ints, unique, field of element
-release 683 ints, unique, global
-release 683 ints, unique, inner array
-release 683 ints, unique, local
-release 683 ints, unique, map value
-release 683 ints, unique, queue
-release 683 ints, unique, stack
-release 149 std, cli.arg
-release 149 std, cli.flag
-release 310 std, cli.parse_args
-release 149 std, cli.rest
-release 149 std, cli.value
-release 373 std, collections.counter_add
-release 374 std, collections.counter_add_n
-release 374 std, collections.counter_get
-release 373 std, collections.counter_has
-release 438 std, collections.counter_items
-release 438 std, collections.counter_keys
-release 373 std, collections.counter_len
-release 502 std, collections.counter_most_common
-release 373 std, collections.counter_of
-release 374 std, collections.counter_push
-release 373 std, collections.counter_remove
-release 373 std, collections.counter_total
-release 416 std, collections.counter_update
-release 203 std, collections.deque_append
-release 203 std, collections.deque_appendleft
-release 224 std, collections.deque_back
-release 203 std, collections.deque_clear
-release 224 std, collections.deque_front
-release 203 std, collections.deque_get
-release 267 std, collections.deque_items
-release 203 std, collections.deque_len
-release 203 std, collections.deque_of
-release 224 std, collections.deque_pop
-release 224 std, collections.deque_pop_back
-release 224 std, collections.deque_pop_front
-release 224 std, collections.deque_popleft
-release 203 std, collections.deque_push
-release 203 std, collections.deque_push_back
-release 203 std, collections.deque_push_front
 release 547 std, collections.group_by
-release 149 std, collections.heap_items
-release 107 std, collections.heap_len
-release 107 std, collections.heap_of
-release 128 std, collections.heap_peek
-release 128 std, collections.heap_pop
-release 149 std, collections.heap_push
-release 150 std, collections.heap_sorted
-release 128 std, collections.heap_top
-release 587 std, collections.lru_get
-release 587 std, collections.lru_has
-release 651 std, collections.lru_items
-release 651 std, collections.lru_keys
-release 587 std, collections.lru_len
-release 587 std, collections.lru_peek
-release 587 std, collections.lru_put
-release 587 std, collections.lru_set
-release 107 std, collections.max_heap_of
-release 342 std, collections.set_add
-release 342 std, collections.set_contains
-release 576 std, collections.set_copy
-release 875 std, collections.set_diff
-release 342 std, collections.set_has
-release 1046 std, collections.set_intersect
-release 683 std, collections.set_is_subset
-release 406 std, collections.set_items
-release 342 std, collections.set_len
-release 342 std, collections.set_of
-release 342 std, collections.set_push
-release 342 std, collections.set_remove
-release 982 std, collections.set_union
-release 320 std, collections.sorted_map_ceil
-release 320 std, collections.sorted_map_first
-release 320 std, collections.sorted_map_floor
-release 299 std, collections.sorted_map_get
-release 299 std, collections.sorted_map_has
-release 363 std, collections.sorted_map_items
-release 363 std, collections.sorted_map_keys
-release 320 std, collections.sorted_map_last
-release 299 std, collections.sorted_map_len
-release 299 std, collections.sorted_map_put
-release 320 std, collections.sorted_map_range
-release 299 std, collections.sorted_map_remove
-release 299 std, collections.sorted_map_set
-release 342 std, collections.sorted_map_values
-release 494 std, config.parse_env
-release 1212 std, config.parse_toml
-release 343 std, config.reader
-release 87539 std, inflate.feed
-release 87648 std, inflate.next
-release 320 std, json.bad
-release 320 std, json.bool_of
-release 320 std, json.done
-release 868 std, json.get
-release 352 std, json.int_in
-release 309 std, json.int_of
-release 235 std, json.invalid
-release 288 std, json.key_int
-release 288 std, json.key_long
-release 352 std, json.long_in
-release 310 std, json.long_of
-release 299 std, json.missing
-release 320 std, json.next_item
-release 320 std, json.next_key
-release 309 std, json.number
-release 309 std, json.number_text
-release 310 std, json.open
-release 868 std, json.parse
-release 1049 std, json.pretty
-release 181 std, json.skip
-release 310 std, json.string
-release 309 std, json.take
-release 309 std, json.value
-release 310 std, json.whole
-release 964 std, json.write
-release 181 std, reflect.bad
-release 245 std, reflect.done
-release 139 std, reflect.get
-release 139 std, reflect.get_bool
-release 139 std, reflect.get_f32
-release 139 std, reflect.get_f64
-release 139 std, reflect.get_i128
-release 203 std, reflect.get_in
-release 139 std, reflect.get_int
-release 139 std, reflect.get_len
-release 139 std, reflect.get_long
-release 160 std, reflect.get_str
-release 139 std, reflect.get_tag
-release 139 std, reflect.get_u128
-release 139 std, reflect.get_u64
-release 139 std, reflect.need
-release 277 std, reflect.put
-release 277 std, reflect.put_bool
-release 277 std, reflect.put_f32
-release 277 std, reflect.put_f64
-release 277 std, reflect.put_i128
-release 277 std, reflect.put_int
-release 277 std, reflect.put_len
-release 277 std, reflect.put_long
-release 277 std, reflect.put_str
-release 277 std, reflect.put_u128
-release 277 std, reflect.put_u64
-release 257 std, regex.replace
 release 2454 std, sqlite.query_now
-release 544 std, url.build
-release 192 std, url.parse
-release 662 std, url.resolve
 release 21 str, function, field by a function
-release 21 str, function, queue
-release 21 str, function, stack
 release 43 str, interpolation, field by a function
-release 43 str, interpolation, local
-release 43 str, interpolation, queue
-release 43 str, interpolation, stack
 release 43 str, join, field by a function
-release 43 str, join, local
-release 43 str, join, queue
-release 43 str, join, stack
 release 53 str, replace, field by a function
-release 53 str, replace, local
-release 53 str, replace, queue
-release 53 str, replace, stack
 release 43 str, slice, field by a function
-release 43 str, slice, local
-release 43 str, slice, queue
-release 43 str, slice, stack
 release 32 str, str, field by a function
-release 32 str, str, local
-release 32 str, str, queue
-release 32 str, str, stack
 release 43 str, upper, field by a function
-release 43 str, upper, local
-release 43 str, upper, queue
-release 43 str, upper, stack
-release 85 strs, array, element
-release 85 strs, array, field
 release 85 strs, array, field by a function
-release 85 strs, array, field of element
-release 85 strs, array, global
-release 85 strs, array, inner array
-release 85 strs, array, local
-release 86 strs, array, map value
-release 85 strs, array, queue
-release 85 strs, array, stack
-release 75 strs, copy, element
-release 75 strs, copy, field
 release 75 strs, copy, field by a function
-release 75 strs, copy, field of element
-release 75 strs, copy, global
-release 75 strs, copy, inner array
-release 75 strs, copy, local
-release 75 strs, copy, map value
-release 75 strs, copy, queue
-release 75 strs, copy, stack
-release 75 strs, filter, element
-release 75 strs, filter, field
 release 75 strs, filter, field by a function
-release 75 strs, filter, field of element
-release 75 strs, filter, global
-release 75 strs, filter, inner array
-release 75 strs, filter, local
-release 75 strs, filter, map value
-release 75 strs, filter, queue
-release 75 strs, filter, stack
-release 64 strs, function, element
-release 64 strs, function, field
 release 64 strs, function, field by a function
-release 64 strs, function, field of element
-release 64 strs, function, global
-release 64 strs, function, inner array
-release 64 strs, function, local
-release 64 strs, function, map value
-release 64 strs, function, queue
-release 64 strs, function, stack
-release 43 strs, keys, element
-release 43 strs, keys, field
 release 43 strs, keys, field by a function
-release 43 strs, keys, field of element
-release 43 strs, keys, global
-release 43 strs, keys, inner array
-release 43 strs, keys, local
-release 43 strs, keys, map value
-release 43 strs, keys, queue
-release 43 strs, keys, stack
 release 64 strs, literal, field by a function
-release 64 strs, literal, queue
-release 64 strs, literal, stack
-release 340 strs, map, element
-release 340 strs, map, field
 release 340 strs, map, field by a function
-release 340 strs, map, field of element
-release 340 strs, map, global
-release 340 strs, map, inner array
-release 340 strs, map, local
-release 340 strs, map, map value
-release 340 strs, map, queue
-release 340 strs, map, stack
-release 352 strs, split, element
-release 352 strs, split, field
 release 352 strs, split, field by a function
-release 352 strs, split, field of element
-release 352 strs, split, global
-release 352 strs, split, inner array
-release 352 strs, split, local
-release 352 strs, split, map value
-release 352 strs, split, queue
-release 352 strs, split, stack
-release 96 struct, array inside, element
-release 96 struct, array inside, field
 release 96 struct, array inside, field by a function
-release 96 struct, array inside, field of element
-release 96 struct, array inside, global
-release 96 struct, array inside, inner array
-release 96 struct, array inside, local
-release 96 struct, array inside, map value
-release 96 struct, array inside, queue
-release 96 struct, array inside, stack
-release 64 struct, function, element
-release 64 struct, function, field
 release 64 struct, function, field by a function
-release 64 struct, function, field of element
-release 64 struct, function, global
-release 64 struct, function, inner array
-release 64 struct, function, local
-release 64 struct, function, map value
-release 64 struct, function, queue
-release 64 struct, function, stack
 release 64 struct, literal, field by a function
-release 64 struct, literal, queue
-release 64 struct, literal, stack
-release 96 struct, map inside, element
-release 96 struct, map inside, field
 release 96 struct, map inside, field by a function
-release 96 struct, map inside, field of element
-release 96 struct, map inside, global
-release 96 struct, map inside, inner array
-release 96 struct, map inside, local
-release 96 struct, map inside, map value
-release 96 struct, map inside, queue
-release 96 struct, map inside, stack
-release 96 struct, slice inside, element
-release 96 struct, slice inside, field
 release 96 struct, slice inside, field by a function
-release 96 struct, slice inside, field of element
-release 96 struct, slice inside, global
-release 96 struct, slice inside, inner array
-release 96 struct, slice inside, local
-release 96 struct, slice inside, map value
-release 96 struct, slice inside, queue
-release 96 struct, slice inside, stack
-run 460 a function fills a local map
-run 64 a function pushes to a field of a local struct
-run 107 a function pushes to a local array
-run 53 a function sets a field of a local struct
-run 440 dict, copy, element
-run 440 dict, copy, field
 run 440 dict, copy, field by a function
-run 440 dict, copy, field of element
-run 440 dict, copy, global
-run 440 dict, copy, inner array
-run 440 dict, copy, local
-run 440 dict, copy, map value
-run 440 dict, copy, queue
-run 439 dict, copy, stack
-run 439 dict, function, element
-run 439 dict, function, field
 run 439 dict, function, field by a function
-run 439 dict, function, field of element
-run 440 dict, function, global
-run 439 dict, function, inner array
-run 439 dict, function, local
-run 438 dict, function, map value
-run 440 dict, function, queue
-run 440 dict, function, stack
-run 440 dict, literal, element
-run 440 dict, literal, field
 run 440 dict, literal, field by a function
-run 439 dict, literal, field of element
-run 440 dict, literal, global
-run 440 dict, literal, inner array
-run 440 dict, literal, local
-run 440 dict, literal, map value
-run 439 dict, literal, queue
-run 440 dict, literal, stack
-run 96 enum, array inside, element
-run 96 enum, array inside, field
 run 96 enum, array inside, field by a function
-run 96 enum, array inside, field of element
-run 96 enum, array inside, global
-run 96 enum, array inside, inner array
-run 96 enum, array inside, local
-run 96 enum, array inside, map value
-run 96 enum, array inside, queue
-run 96 enum, array inside, stack
-run 64 enum, function, element
-run 64 enum, function, field
 run 64 enum, function, field by a function
-run 64 enum, function, field of element
-run 64 enum, function, global
-run 64 enum, function, inner array
-run 64 enum, function, local
-run 64 enum, function, map value
-run 64 enum, function, queue
-run 64 enum, function, stack
 run 64 enum, literal, field by a function
-run 64 enum, literal, queue
-run 64 enum, literal, stack
-run 192 grid, arrays, element
-run 192 grid, arrays, field
 run 192 grid, arrays, field by a function
-run 192 grid, arrays, field of element
-run 192 grid, arrays, global
-run 192 grid, arrays, inner array
-run 192 grid, arrays, local
-run 192 grid, arrays, map value
-run 192 grid, arrays, queue
-run 192 grid, arrays, stack
 run 43 grid, copy, element
 run 43 grid, copy, field
 run 43 grid, copy, field by a function
@@ -545,400 +68,39 @@ run 43 grid, copy, map value
 run 43 grid, copy, queue
 run 43 grid, copy, stack
 run 107 grid, literal, field by a function
-run 107 grid, literal, queue
-run 107 grid, literal, stack
-run 224 grid, map, element
-run 224 grid, map, field
 run 224 grid, map, field by a function
-run 224 grid, map, field of element
-run 224 grid, map, global
-run 224 grid, map, inner array
-run 224 grid, map, local
-run 224 grid, map, map value
-run 224 grid, map, queue
-run 224 grid, map, stack
-run 75 ints, array, element
-run 75 ints, array, field
 run 75 ints, array, field by a function
-run 75 ints, array, field of element
-run 75 ints, array, global
-run 75 ints, array, inner array
-run 75 ints, array, local
-run 75 ints, array, map value
-run 75 ints, array, queue
-run 75 ints, array, stack
-run 75 ints, copy, element
-run 75 ints, copy, field
 run 75 ints, copy, field by a function
-run 75 ints, copy, field of element
-run 75 ints, copy, global
-run 75 ints, copy, inner array
-run 75 ints, copy, local
-run 75 ints, copy, map value
-run 75 ints, copy, queue
-run 75 ints, copy, stack
-run 75 ints, filter, element
-run 75 ints, filter, field
 run 75 ints, filter, field by a function
-run 75 ints, filter, field of element
-run 75 ints, filter, global
-run 75 ints, filter, inner array
-run 75 ints, filter, local
-run 75 ints, filter, map value
-run 75 ints, filter, queue
-run 75 ints, filter, stack
-run 171 ints, function, element
-run 171 ints, function, field
 run 171 ints, function, field by a function
-run 171 ints, function, field of element
-run 171 ints, function, global
-run 171 ints, function, inner array
-run 171 ints, function, local
-run 171 ints, function, map value
-run 171 ints, function, queue
-run 171 ints, function, stack
-run 245 ints, json, element
-run 245 ints, json, field
 run 245 ints, json, field by a function
-run 245 ints, json, field of element
-run 245 ints, json, global
-run 245 ints, json, inner array
-run 245 ints, json, local
-run 245 ints, json, map value
-run 245 ints, json, nowhere
-run 245 ints, json, queue
-run 245 ints, json, stack
 run 64 ints, literal, field by a function
-run 64 ints, literal, queue
-run 64 ints, literal, stack
-run 75 ints, map, element
-run 75 ints, map, field
 run 75 ints, map, field by a function
-run 75 ints, map, field of element
-run 75 ints, map, global
-run 75 ints, map, inner array
-run 75 ints, map, local
-run 75 ints, map, map value
-run 75 ints, map, queue
-run 75 ints, map, stack
-run 75 ints, range, element
-run 75 ints, range, field
 run 75 ints, range, field by a function
-run 75 ints, range, field of element
-run 75 ints, range, global
-run 75 ints, range, inner array
-run 75 ints, range, local
-run 75 ints, range, map value
-run 75 ints, range, queue
-run 75 ints, range, stack
-run 75 ints, slice, element
-run 75 ints, slice, field
 run 75 ints, slice, field by a function
-run 75 ints, slice, field of element
-run 75 ints, slice, global
-run 75 ints, slice, inner array
-run 75 ints, slice, local
-run 75 ints, slice, map value
-run 75 ints, slice, queue
-run 75 ints, slice, stack
-run 683 ints, unique, element
-run 683 ints, unique, field
 run 683 ints, unique, field by a function
-run 683 ints, unique, field of element
-run 683 ints, unique, global
-run 683 ints, unique, inner array
-run 683 ints, unique, local
-run 683 ints, unique, map value
-run 683 ints, unique, queue
-run 683 ints, unique, stack
-run 149 std, cli.arg
-run 149 std, cli.flag
-run 310 std, cli.parse_args
-run 149 std, cli.rest
-run 149 std, cli.value
-run 374 std, collections.counter_add
-run 374 std, collections.counter_add_n
-run 373 std, collections.counter_get
-run 373 std, collections.counter_has
-run 438 std, collections.counter_items
-run 438 std, collections.counter_keys
-run 373 std, collections.counter_len
-run 502 std, collections.counter_most_common
-run 373 std, collections.counter_of
-run 374 std, collections.counter_push
-run 373 std, collections.counter_remove
-run 373 std, collections.counter_total
-run 416 std, collections.counter_update
-run 203 std, collections.deque_append
-run 203 std, collections.deque_appendleft
-run 224 std, collections.deque_back
-run 203 std, collections.deque_clear
-run 224 std, collections.deque_front
-run 203 std, collections.deque_get
-run 267 std, collections.deque_items
-run 203 std, collections.deque_len
-run 203 std, collections.deque_of
-run 224 std, collections.deque_pop
-run 224 std, collections.deque_pop_back
-run 224 std, collections.deque_pop_front
-run 224 std, collections.deque_popleft
-run 203 std, collections.deque_push
-run 203 std, collections.deque_push_back
-run 203 std, collections.deque_push_front
 run 547 std, collections.group_by
-run 149 std, collections.heap_items
-run 107 std, collections.heap_len
-run 107 std, collections.heap_of
-run 128 std, collections.heap_peek
-run 128 std, collections.heap_pop
-run 149 std, collections.heap_push
-run 150 std, collections.heap_sorted
-run 128 std, collections.heap_top
-run 587 std, collections.lru_get
-run 587 std, collections.lru_has
-run 651 std, collections.lru_items
-run 651 std, collections.lru_keys
-run 587 std, collections.lru_len
-run 587 std, collections.lru_peek
-run 587 std, collections.lru_put
-run 587 std, collections.lru_set
-run 107 std, collections.max_heap_of
-run 342 std, collections.set_add
-run 342 std, collections.set_contains
-run 576 std, collections.set_copy
-run 875 std, collections.set_diff
-run 342 std, collections.set_has
-run 1046 std, collections.set_intersect
-run 683 std, collections.set_is_subset
-run 406 std, collections.set_items
-run 342 std, collections.set_len
-run 342 std, collections.set_of
-run 342 std, collections.set_push
-run 342 std, collections.set_remove
-run 982 std, collections.set_union
-run 320 std, collections.sorted_map_ceil
-run 320 std, collections.sorted_map_first
-run 320 std, collections.sorted_map_floor
-run 299 std, collections.sorted_map_get
-run 299 std, collections.sorted_map_has
-run 363 std, collections.sorted_map_items
-run 363 std, collections.sorted_map_keys
-run 320 std, collections.sorted_map_last
-run 299 std, collections.sorted_map_len
-run 299 std, collections.sorted_map_put
-run 320 std, collections.sorted_map_range
-run 299 std, collections.sorted_map_remove
-run 299 std, collections.sorted_map_set
-run 342 std, collections.sorted_map_values
-run 493 std, config.parse_env
-run 1211 std, config.parse_toml
-run 342 std, config.reader
-run 87532 std, inflate.feed
-run 87630 std, inflate.next
-run 320 std, json.bad
-run 320 std, json.bool_of
-run 320 std, json.done
-run 865 std, json.get
-run 352 std, json.int_in
-run 309 std, json.int_of
-run 235 std, json.invalid
-run 288 std, json.key_int
-run 288 std, json.key_long
-run 352 std, json.long_in
-run 309 std, json.long_of
-run 299 std, json.missing
-run 320 std, json.next_item
-run 320 std, json.next_key
-run 309 std, json.number
-run 309 std, json.number_text
-run 309 std, json.open
-run 867 std, json.parse
-run 1048 std, json.pretty
-run 181 std, json.skip
-run 309 std, json.string
-run 310 std, json.take
-run 309 std, json.value
-run 309 std, json.whole
-run 962 std, json.write
-run 181 std, reflect.bad
-run 256 std, reflect.done
-run 139 std, reflect.get
-run 139 std, reflect.get_bool
-run 139 std, reflect.get_f32
-run 139 std, reflect.get_f64
-run 139 std, reflect.get_i128
-run 203 std, reflect.get_in
-run 139 std, reflect.get_int
-run 139 std, reflect.get_len
-run 139 std, reflect.get_long
-run 160 std, reflect.get_str
-run 139 std, reflect.get_tag
-run 139 std, reflect.get_u128
-run 139 std, reflect.get_u64
-run 139 std, reflect.need
-run 277 std, reflect.put
-run 277 std, reflect.put_bool
-run 277 std, reflect.put_f32
-run 277 std, reflect.put_f64
-run 277 std, reflect.put_i128
-run 277 std, reflect.put_int
-run 277 std, reflect.put_len
-run 277 std, reflect.put_long
-run 277 std, reflect.put_str
-run 277 std, reflect.put_u128
-run 277 std, reflect.put_u64
-run 257 std, regex.replace
 run 2453 std, sqlite.query_now
-run 544 std, url.build
-run 192 std, url.parse
-run 662 std, url.resolve
 run 42 str, function, field by a function
-run 21 str, function, queue
-run 21 str, function, stack
 run 64 str, interpolation, field by a function
-run 64 str, interpolation, local
-run 64 str, interpolation, queue
-run 64 str, interpolation, stack
 run 43 str, join, field by a function
-run 43 str, join, local
-run 43 str, join, queue
-run 43 str, join, stack
 run 53 str, replace, field by a function
-run 53 str, replace, local
-run 53 str, replace, queue
-run 53 str, replace, stack
 run 43 str, slice, field by a function
-run 43 str, slice, local
-run 43 str, slice, queue
-run 43 str, slice, stack
 run 53 str, str, field by a function
-run 53 str, str, local
-run 53 str, str, queue
-run 53 str, str, stack
 run 43 str, upper, field by a function
-run 43 str, upper, local
-run 43 str, upper, queue
-run 43 str, upper, stack
-run 106 strs, array, element
-run 107 strs, array, field
 run 107 strs, array, field by a function
-run 106 strs, array, field of element
-run 107 strs, array, global
-run 107 strs, array, inner array
-run 107 strs, array, local
-run 107 strs, array, map value
-run 106 strs, array, queue
-run 106 strs, array, stack
-run 75 strs, copy, element
-run 75 strs, copy, field
 run 75 strs, copy, field by a function
-run 75 strs, copy, field of element
-run 75 strs, copy, global
-run 75 strs, copy, inner array
-run 75 strs, copy, local
-run 75 strs, copy, map value
-run 75 strs, copy, queue
-run 75 strs, copy, stack
-run 75 strs, filter, element
-run 75 strs, filter, field
 run 75 strs, filter, field by a function
-run 75 strs, filter, field of element
-run 75 strs, filter, global
-run 75 strs, filter, inner array
-run 75 strs, filter, local
-run 75 strs, filter, map value
-run 75 strs, filter, queue
-run 75 strs, filter, stack
-run 85 strs, function, element
-run 85 strs, function, field
 run 85 strs, function, field by a function
-run 85 strs, function, field of element
-run 85 strs, function, global
-run 85 strs, function, inner array
-run 85 strs, function, local
-run 85 strs, function, map value
-run 85 strs, function, queue
-run 85 strs, function, stack
-run 43 strs, keys, element
-run 43 strs, keys, field
 run 43 strs, keys, field by a function
-run 43 strs, keys, field of element
-run 43 strs, keys, global
-run 43 strs, keys, inner array
-run 43 strs, keys, local
-run 43 strs, keys, map value
-run 43 strs, keys, queue
-run 43 strs, keys, stack
 run 85 strs, literal, field by a function
-run 85 strs, literal, queue
-run 85 strs, literal, stack
-run 340 strs, map, element
-run 340 strs, map, field
 run 340 strs, map, field by a function
-run 340 strs, map, field of element
-run 340 strs, map, global
-run 340 strs, map, inner array
-run 340 strs, map, local
-run 340 strs, map, map value
-run 340 strs, map, queue
-run 340 strs, map, stack
-run 352 strs, split, element
-run 352 strs, split, field
 run 352 strs, split, field by a function
-run 352 strs, split, field of element
-run 352 strs, split, global
-run 352 strs, split, inner array
-run 352 strs, split, local
-run 352 strs, split, map value
-run 352 strs, split, queue
-run 352 strs, split, stack
-run 96 struct, array inside, element
-run 96 struct, array inside, field
 run 96 struct, array inside, field by a function
-run 96 struct, array inside, field of element
-run 96 struct, array inside, global
-run 96 struct, array inside, inner array
-run 96 struct, array inside, local
-run 96 struct, array inside, map value
-run 96 struct, array inside, queue
-run 96 struct, array inside, stack
-run 64 struct, function, element
-run 64 struct, function, field
 run 64 struct, function, field by a function
-run 64 struct, function, field of element
-run 64 struct, function, global
-run 64 struct, function, inner array
-run 64 struct, function, local
-run 64 struct, function, map value
-run 64 struct, function, queue
-run 64 struct, function, stack
 run 64 struct, literal, field by a function
-run 64 struct, literal, queue
-run 64 struct, literal, stack
-run 96 struct, map inside, element
-run 96 struct, map inside, field
 run 96 struct, map inside, field by a function
-run 96 struct, map inside, field of element
-run 96 struct, map inside, global
-run 96 struct, map inside, inner array
-run 96 struct, map inside, local
-run 96 struct, map inside, map value
-run 96 struct, map inside, queue
-run 96 struct, map inside, stack
-run 96 struct, slice inside, element
-run 96 struct, slice inside, field
 run 96 struct, slice inside, field by a function
-run 96 struct, slice inside, field of element
-run 96 struct, slice inside, global
-run 96 struct, slice inside, inner array
-run 96 struct, slice inside, local
-run 96 struct, slice inside, map value
-run 96 struct, slice inside, queue
-run 96 struct, slice inside, stack
-interpret 462 a function fills a local map
-interpret 64 a function pushes to a field of a local struct
-interpret 107 a function pushes to a local array
-interpret 53 a function sets a field of a local struct
 interpret 440 dict, copy, element
 interpret 440 dict, copy, field
 interpret 440 dict, copy, field by a function
@@ -1087,7 +249,6 @@ interpret 245 ints, json, global
 interpret 245 ints, json, inner array
 interpret 245 ints, json, local
 interpret 246 ints, json, map value
-interpret 245 ints, json, nowhere
 interpret 245 ints, json, queue
 interpret 245 ints, json, stack
 interpret 64 ints, literal, element
@@ -1140,147 +301,8 @@ interpret 684 ints, unique, local
 interpret 684 ints, unique, map value
 interpret 684 ints, unique, queue
 interpret 683 ints, unique, stack
-interpret 149 std, cli.arg
-interpret 149 std, cli.flag
-interpret 309 std, cli.parse_args
-interpret 149 std, cli.rest
-interpret 149 std, cli.value
-interpret 373 std, collections.counter_add
-interpret 374 std, collections.counter_add_n
-interpret 373 std, collections.counter_get
-interpret 373 std, collections.counter_has
-interpret 438 std, collections.counter_items
-interpret 438 std, collections.counter_keys
-interpret 373 std, collections.counter_len
-interpret 502 std, collections.counter_most_common
-interpret 373 std, collections.counter_of
-interpret 373 std, collections.counter_push
-interpret 374 std, collections.counter_remove
-interpret 374 std, collections.counter_total
-interpret 416 std, collections.counter_update
-interpret 203 std, collections.deque_append
-interpret 203 std, collections.deque_appendleft
-interpret 224 std, collections.deque_back
-interpret 203 std, collections.deque_clear
-interpret 224 std, collections.deque_front
-interpret 203 std, collections.deque_get
-interpret 267 std, collections.deque_items
-interpret 203 std, collections.deque_len
-interpret 203 std, collections.deque_of
-interpret 224 std, collections.deque_pop
-interpret 224 std, collections.deque_pop_back
-interpret 224 std, collections.deque_pop_front
-interpret 224 std, collections.deque_popleft
-interpret 203 std, collections.deque_push
-interpret 203 std, collections.deque_push_back
-interpret 203 std, collections.deque_push_front
 interpret 547 std, collections.group_by
-interpret 149 std, collections.heap_items
-interpret 107 std, collections.heap_len
-interpret 107 std, collections.heap_of
-interpret 128 std, collections.heap_peek
-interpret 128 std, collections.heap_pop
-interpret 149 std, collections.heap_push
-interpret 150 std, collections.heap_sorted
-interpret 128 std, collections.heap_top
-interpret 598 std, collections.lru_get
-interpret 587 std, collections.lru_has
-interpret 651 std, collections.lru_items
-interpret 651 std, collections.lru_keys
-interpret 587 std, collections.lru_len
-interpret 598 std, collections.lru_peek
-interpret 587 std, collections.lru_put
-interpret 587 std, collections.lru_set
-interpret 107 std, collections.max_heap_of
-interpret 342 std, collections.set_add
-interpret 342 std, collections.set_contains
-interpret 576 std, collections.set_copy
-interpret 875 std, collections.set_diff
-interpret 342 std, collections.set_has
-interpret 1046 std, collections.set_intersect
-interpret 683 std, collections.set_is_subset
-interpret 406 std, collections.set_items
-interpret 342 std, collections.set_len
-interpret 342 std, collections.set_of
-interpret 342 std, collections.set_push
-interpret 342 std, collections.set_remove
-interpret 982 std, collections.set_union
-interpret 320 std, collections.sorted_map_ceil
-interpret 320 std, collections.sorted_map_first
-interpret 320 std, collections.sorted_map_floor
-interpret 309 std, collections.sorted_map_get
-interpret 299 std, collections.sorted_map_has
-interpret 363 std, collections.sorted_map_items
-interpret 363 std, collections.sorted_map_keys
-interpret 320 std, collections.sorted_map_last
-interpret 299 std, collections.sorted_map_len
-interpret 299 std, collections.sorted_map_put
-interpret 320 std, collections.sorted_map_range
-interpret 299 std, collections.sorted_map_remove
-interpret 299 std, collections.sorted_map_set
-interpret 342 std, collections.sorted_map_values
-interpret 494 std, config.parse_env
-interpret 1211 std, config.parse_toml
-interpret 342 std, config.reader
-interpret 87534 std, inflate.feed
-interpret 87623 std, inflate.next
-interpret 320 std, json.bad
-interpret 320 std, json.bool_of
-interpret 320 std, json.done
-interpret 867 std, json.get
-interpret 352 std, json.int_in
-interpret 309 std, json.int_of
-interpret 235 std, json.invalid
-interpret 288 std, json.key_int
-interpret 288 std, json.key_long
-interpret 352 std, json.long_in
-interpret 309 std, json.long_of
-interpret 299 std, json.missing
-interpret 320 std, json.next_item
-interpret 320 std, json.next_key
-interpret 309 std, json.number
-interpret 309 std, json.number_text
-interpret 309 std, json.open
-interpret 867 std, json.parse
-interpret 1048 std, json.pretty
-interpret 181 std, json.skip
-interpret 310 std, json.string
-interpret 309 std, json.take
-interpret 309 std, json.value
-interpret 309 std, json.whole
-interpret 963 std, json.write
-interpret 181 std, reflect.bad
-interpret 256 std, reflect.done
-interpret 139 std, reflect.get
-interpret 139 std, reflect.get_bool
-interpret 139 std, reflect.get_f32
-interpret 139 std, reflect.get_f64
-interpret 139 std, reflect.get_i128
-interpret 203 std, reflect.get_in
-interpret 139 std, reflect.get_int
-interpret 139 std, reflect.get_len
-interpret 139 std, reflect.get_long
-interpret 160 std, reflect.get_str
-interpret 139 std, reflect.get_tag
-interpret 139 std, reflect.get_u128
-interpret 139 std, reflect.get_u64
-interpret 139 std, reflect.need
-interpret 277 std, reflect.put
-interpret 277 std, reflect.put_bool
-interpret 277 std, reflect.put_f32
-interpret 277 std, reflect.put_f64
-interpret 277 std, reflect.put_i128
-interpret 277 std, reflect.put_int
-interpret 277 std, reflect.put_len
-interpret 277 std, reflect.put_long
-interpret 277 std, reflect.put_str
-interpret 277 std, reflect.put_u128
-interpret 277 std, reflect.put_u64
-interpret 256 std, regex.replace
 interpret 2454 std, sqlite.query_now
-interpret 544 std, url.build
-interpret 192 std, url.parse
-interpret 662 std, url.resolve
 interpret 42 str, function, element
 interpret 43 str, function, field
 interpret 42 str, function, field by a function

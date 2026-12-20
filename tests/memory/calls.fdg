@@ -1,0 +1,39 @@
+// A loop calls functions that store into the data of their parameters (a reader, totals by word); each round
+// makes a line, its words and records that are garbage after the call.
+struct Totals {
+	n: long
+	words: {str: long}
+	longest: str
+}
+
+struct Line {
+	text: str
+	at: int
+}
+
+fn add(t: Totals, w: str) {
+	t.n += 1
+	t.words[w] = get(t.words, w, 0)+1
+	if len(w)>len(t.longest) {
+		t.longest = w
+	}
+}
+
+fn next_line(src: Line) {
+	src.at += 1
+	src.text = "w"+str(src.at%300)+" some words of a line "+str(src.at%997)+" v"+str(src.at%13)
+}
+
+fn main() {
+	let t = Totals { n: 0, words: {}, longest: "" }
+	let src = Line { text: "", at: 0 }
+	for i in 0..1000000 {
+		next_line(src)
+		for w in split(src.text, " ") {
+			add(t, upper(w))
+		}
+	}
+	print(t.n)
+	print(len(t.words))
+	print(t.longest)
+}

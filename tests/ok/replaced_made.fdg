@@ -1,0 +1,552 @@
+// New values that a round makes by a call (array(), copy, map, a function of the program) and stores into older data:
+// the loop frees what it replaces, so each must be one value with one place, or stay (spec/memory.md, "Replaced
+// values"; tests/memory/made.fdg has the memory of it).
+use json
+
+struct Box {
+	n: int
+	a: [int]
+	names: [str]
+}
+
+struct Pair {
+	a: [int]
+	b: [int]
+}
+
+struct World {
+	slots: [[int]]
+	more: [[int]]
+	boxes: [Box]
+	names: [[str]]
+	rows: [[[int]]]
+	pairs: [Pair]
+	by: {int: [int]}
+	maps: [{int: int}]
+	texts: [{str: str}]
+	pick: Pick
+}
+
+enum Pick {
+	None
+	Some([int], str)
+}
+
+var kept: [int] = [7, 8, 9]
+
+fn world() -> World {
+	let w = World { slots: [], more: [], boxes: [], names: [], rows: [], pairs: [], by: {}, maps: [], texts: [], pick: Pick.None }
+	for _ in 0..4 {
+		push(w.slots, [0, 0, 0])
+		push(w.more, [0, 0, 0])
+		push(w.boxes, Box { n: 0, a: [0], names: ["none"] })
+		push(w.names, ["none"])
+		push(w.rows, [[0]])
+		push(w.pairs, Pair { a: [0, 0], b: [0, 0] })
+		push(w.maps, {0: 0})
+		push(w.texts, {"none": "none"})
+	}
+	return w
+}
+
+// makes and drops data, so that memory freed too early is used again
+fn junk(r: int) -> int {
+	var n = 0
+	for i in 0..6 {
+		let a = array(3+i, -1)
+		let t = map(range(0, 5), x => "junk "+str(x*r))
+		n += len(a)+len(t)
+	}
+	return n
+}
+
+fn same(a: [int]) -> [int] {
+	return a
+}
+
+fn tail(a: [int]) -> [int] {
+	let b: [int] = []
+	for x in a {
+		push(b, x)
+	}
+	return b
+}
+
+fn global() -> [int] {
+	return kept
+}
+
+fn through() -> [int] {
+	return global()
+}
+
+fn twice(n: int) -> Pair {
+	let x = array(2, n)
+	return Pair { a: x, b: x }
+}
+
+fn make(n: int) -> [int] {
+	let a: [int] = []
+	for i in 0..3 {
+		push(a, n+i)
+	}
+	return a
+}
+
+fn box(n: int) -> Box {
+	return Box { n: n, a: make(n), names: ["box "+str(n)] }
+}
+
+fn pick(n: int) -> Pick {
+	if n%5==0 {
+		return Pick.None
+	}
+	return Pick.Some(make(n), "pick "+str(n))
+}
+
+// the variable is changed after the store, and the place shows it
+fn changed_after(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		let b = array(3, r)
+		w.slots[r%4] = b
+		n += junk(r)
+		b[1] = r*2
+		push(b, r*3)
+		if w.slots[r%4][1]!=r*2||w.slots[r%4][3]!=r*3||len(w.slots[r%4])!=4 { bad += 1 }
+		if r>=4&&w.slots[(r+1)%4][3]!=(r-3)*3 { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// the place gets another value, and the variable is used on
+fn used_after_replaced(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		let b = map(range(0, 3), x => x+r)
+		w.slots[0] = b
+		w.slots[0] = array(3, -r)
+		n += junk(r)
+		push(b, 5)
+		w.slots[0] = array(3, r)
+		n += junk(r)
+		if b[0]!=r||b[2]!=r+2||b[3]!=5||w.slots[0][2]!=r { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// one value in two places
+fn two_places(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		let b = array(3, r)
+		w.slots[r%4] = b
+		w.more[r%4] = b
+		w.slots[(r+3)%4] = array(3, r)
+		n += junk(r)
+		b[0] = r+1
+		if w.more[r%4][0]!=r+1||w.slots[r%4][0]!=r+1 { bad += 1 }
+		if r>=4&&w.more[(r+1)%4][0]!=r-2 { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// the store runs more than once for one value
+fn in_loop(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		let b = array(3, r)
+		for j in 0..3 { w.slots[j] = b }
+		w.slots[r%3] = array(3, -1)
+		n += junk(r)
+		w.slots[(r+1)%3][2] = 77
+		if w.slots[(r+2)%3][2]!=77||w.slots[(r+1)%3][0]!=r||w.slots[r%3][0]!=-1 { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// a store that does not always run, and one in each branch
+fn in_if(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		let b = copy(w.slots[0])
+		b[0] = r
+		if r%3==0 { w.slots[r%4] = b }
+		let c = array(3, r)
+		if r%2==0 { w.more[0] = c } else { w.more[1] = c }
+		n += junk(r)
+		if b[0]!=r||c[2]!=r||w.more[r%2][1]!=r { bad += 1 }
+		if r>0&&w.more[1-r%2][1]!=r-1 { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// a part of the new value goes to a place of its own
+fn parts(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		let b = Box { n: r, a: array(3, r), names: split("a,b,"+str(r), ",") }
+		w.boxes[r%4] = b
+		w.slots[r%4] = b.a
+		w.boxes[r%4] = Box { n: 0, a: [1], names: ["x"] }
+		w.boxes[(r+1)%4] = box(r)
+		n += junk(r)
+		w.slots[r%4][0] += 1
+		if b.a[0]!=r+1||b.names[2]!=str(r)||w.slots[r%4][2]!=r { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// a function that gives its parameter back
+fn from_parameter(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		w.slots[1] = same(w.slots[0])
+		w.slots[0] = array(3, r)
+		n += junk(r)
+		w.more[0] = same(w.slots[0])
+		w.slots[0][1] = r+1
+		if w.more[0][1]!=r+1||(r>0&&w.slots[1][1]!=r) { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// a function that copies its parameter
+fn from_copy(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		w.slots[1] = tail(w.slots[0])
+		w.slots[0] = array(3, r)
+		n += junk(r)
+		w.slots[0][1] = r+1
+		if r>0&&(w.slots[1][1]!=r||w.slots[1][0]!=r-1) { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// functions that give a global variable
+fn from_global(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		w.slots[r%4] = global()
+		w.more[r%4] = through()
+		w.slots[(r+1)%4] = array(3, r)
+		n += junk(r)
+		kept[0] = r
+		if w.slots[r%4][0]!=r||w.more[r%4][0]!=r||kept[2]!=9 { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// a function that gives the same array twice in one value
+fn same_in_two_fields(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		w.pairs[r%4] = twice(r)
+		w.pairs[r%4].a[0] = r+5
+		n += junk(r)
+		w.pairs[(r+1)%4].a = array(2, r)
+		n += junk(r)
+		if w.pairs[r%4].b[0]!=r+5||w.pairs[(r+1)%4].a[1]!=r { bad += 1 }
+		if r>=4&&w.pairs[(r+1)%4].b[0]!=r+2 { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// map() whose function gives the same array each time
+fn map_shares(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		let one = array(3, r)
+		w.rows[r%4] = map(range(0, 3), x => one)
+		w.rows[r%4][0][1] = r+9
+		w.rows[r%4][0] = array(3, 0)
+		n += junk(r)
+		if w.rows[r%4][1][1]!=r+9||w.rows[r%4][2][1]!=r+9||w.rows[r%4][0][1]!=0 { bad += 1 }
+		if r>=4&&w.rows[(r+1)%4][2][1]!=r+6 { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// map() whose function makes each array
+fn map_makes(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		w.rows[r%4] = map(range(0, 3), x => array(3, x+r))
+		w.rows[r%4][0][1] = -1
+		w.rows[(r+1)%4] = [[1], [2]]
+		w.rows[(r+1)%4][1] = array(2, r)
+		n += junk(r)
+		if w.rows[r%4][1][1]!=r+1||w.rows[r%4][0][0]!=r||w.rows[(r+1)%4][1][1]!=r { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// filter and copy of arrays of arrays share the items
+fn filtered(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		w.rows[0] = map(range(0, 3), x => array(3, x+r))
+		w.rows[1] = filter(w.rows[0], x => x[0]!=r)
+		w.rows[2] = copy(w.rows[0])
+		w.rows[0][2] = array(3, 0)
+		n += junk(r)
+		w.rows[1][1][0] = 44
+		if w.rows[2][2][0]!=44||w.rows[2][1][1]!=r+1||w.rows[0][2][0]!=0 { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// values of functions that make them
+fn functions(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		let was = w.boxes[r%4]
+		w.boxes[r%4] = box(r)
+		w.slots[r%4] = make(r)
+		w.pick = pick(r)
+		w.by[r%7] = make(r*2)
+		n += junk(r)
+		w.boxes[r%4].a[0] += 1
+		push(w.boxes[r%4].names, "more")
+		if w.boxes[r%4].a[0]!=r+1||w.boxes[r%4].names[0]!="box "+str(r)||w.by[r%7][2]!=r*2+2 { bad += 1 }
+		if r>=4&&(was.n!=r-4||was.a[0]!=r-3||was.names[0]!="box "+str(r-4)||was.names[1]!="more") { bad += 1 }
+		match w.pick {
+			Some(a, t) => { if a[2]!=r+2||t!="pick "+str(r) { bad += 1 } }
+			None => { if r%5!=0 { bad += 1 } }
+		}
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// texts of arrays stay when another array with them goes
+fn texts(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		w.names[0] = split("one "+str(r)+",two "+str(r), ",")
+		w.names[1] = copy(w.names[0])
+		w.names[2] = filter(w.names[0], x => starts_with(x, "two"))
+		let both = map(w.names[0], x => x)
+		w.names[3] = both
+		w.names[0] = ["none"]
+		n += junk(r)
+		w.names[1][0] = "new"
+		if both[0]!="one "+str(r)||w.names[2][0]!="two "+str(r)||w.names[3][1]!="two "+str(r)||w.names[1][1]!="two "+str(r) { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// maps, with values and keys of texts
+fn maps(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		let m: {int: int} = {}
+		for j in 0..20 { m[j] = j*r }
+		w.maps[r%4] = m
+		m[100] = r
+		w.texts[r%4] = {"key "+str(r): "value "+str(r), "b": "c"}
+		w.texts[r%4]["b"] = "d "+str(r)
+		n += junk(r)
+		if w.maps[r%4][100]!=r||w.maps[r%4][19]!=19*r||len(w.maps[r%4])!=21 { bad += 1 }
+		if w.texts[r%4]["key "+str(r)]!="value "+str(r)||w.texts[r%4]["b"]!="d "+str(r) { bad += 1 }
+		if r>=4&&w.texts[(r+1)%4]["key "+str(r-3)]!="value "+str(r-3) { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// arrays with memory of their own
+fn large(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		let b = array(3000, r)
+		b[2999] = r+1
+		w.slots[r%4] = b
+		w.more[r%4] = map(range(0, 2000), x => x+r)
+		push(b, r+2)
+		for j in 0..3000 { push(w.more[r%4], j) }
+		if w.slots[r%4][3000]!=r+2||w.slots[r%4][2999]!=r+1||w.more[r%4][1999]!=1999+r||w.more[r%4][4999]!=2999 { bad += 1 }
+		if r>=4&&(w.slots[(r+1)%4][3000]!=r-1||w.more[(r+1)%4][4999]!=2999) { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// json.read with another value for an error, and match
+fn read(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		w.slots[r%4] = json.read([int], "["+str(r)+",2,3]")??[]
+		w.more[r%4] = match r%3 { 0 => array(2, r), 1 => w.slots[r%4], _ => [r] }
+		n += junk(r)
+		w.slots[r%4][0] += 1
+		let want = match r%3 { 1 => r+1, _ => r }
+		if w.slots[r%4][0]!=r+1||w.slots[r%4][2]!=3||w.more[r%4][0]!=want { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// a value that leaves the loop
+fn left(w: World) -> int {
+	var bad = 0
+	var n = 1
+	var last: [int] = []
+	for r in 0..40 {
+		let b = array(3, r)
+		w.slots[0] = b
+		last = b
+		if r==35 { break }
+	}
+	n += junk(1)+junk(2)
+	if last[2]!=35||w.slots[0][1]!=35 { bad += 1 }
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// rounds that end before the store
+fn continued(w: World) -> int {
+	var bad = 0
+	var n = 1
+	for r in 0..40 {
+		let b = array(3, r)
+		b[0] = r+1
+		if r%3==1 { continue }
+		w.slots[r%4] = b
+		n += junk(r)
+		if w.slots[r%4][0]!=r+1 { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// array() puts one array into every item
+fn one_in_all(w: World) -> int {
+	var bad = 0
+	var n = 0
+	for r in 0..60 {
+		w.rows[r%4] = array(3, [r, r])
+		n += junk(r)
+		w.rows[r%4][0][1] = r+5
+		if w.rows[r%4][2][1]!=r+5 { bad += 1 }
+		n += junk(r)
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// an arm gives a variable that is no part of the matched value
+fn arm_gives_older(w: World) -> int {
+	var bad = 0
+	var n = 0
+	for r in 0..60 {
+		let old = w.slots[r%4]
+		w.more[r%4] = match r%2 { 0 => old, _ => array(3, r) }
+		n += junk(r)
+		w.more[r%4][0] = r+1
+		if r%2==0&&w.slots[r%4][0]!=r+1 { bad += 1 }
+		if w.more[r%4][0]!=r+1 { bad += 1 }
+		w.slots[r%4] = array(3, r)
+		n += junk(r+1)
+		if w.more[r%4][0]!=r+1 { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// one variable twice in the value of a store
+fn variable_twice(w: World) -> int {
+	var bad = 0
+	var n = 0
+	for r in 0..60 {
+		let b = array(2, r)
+		w.pairs[r%4] = Pair { a: b, b: b }
+		n += junk(r)
+		w.pairs[r%4].a[0] = r+3
+		if w.pairs[r%4].b[0]!=r+3||w.pairs[(r+1)%4].a[1]!=w.pairs[(r+1)%4].b[1] { bad += 1 }
+		let c = [r, r+1]
+		w.rows[r%4] = [c, [r], c]
+		n += junk(r)
+		w.rows[r%4][0][0] = r+4
+		if w.rows[r%4][2][0]!=r+4||w.rows[r%4][1][0]!=r { bad += 1 }
+	}
+	if n==0 { bad += 1000 }
+	return bad
+}
+
+// a value that leaves the function
+fn found(w: World) -> [int] {
+	for r in 0..40 {
+		let b = array(3, r)
+		w.slots[r%4] = b
+		if r==30 { return b }
+	}
+	return []
+}
+
+test "new values in older data" {
+	assert changed_after(world())==0
+	assert used_after_replaced(world())==0
+	assert two_places(world())==0
+	assert in_loop(world())==0
+	assert in_if(world())==0
+	assert parts(world())==0
+	assert from_parameter(world())==0
+	assert from_copy(world())==0
+	assert from_global(world())==0
+	assert same_in_two_fields(world())==0
+	assert map_shares(world())==0
+	assert map_makes(world())==0
+	assert filtered(world())==0
+	assert functions(world())==0
+	assert texts(world())==0
+	assert maps(world())==0
+	assert large(world())==0
+	assert read(world())==0
+	assert left(world())==0
+	assert continued(world())==0
+	assert one_in_all(world())==0
+	assert arm_gives_older(world())==0
+	assert variable_twice(world())==0
+	let w = world()
+	let b = found(w)
+	let n = junk(3)
+	assert n>0&&b[2]==30&&w.slots[2][0]==30&&w.slots[1][0]==29
+}
+
+fn main() {
+	print(changed_after(world())+used_after_replaced(world())+two_places(world())+in_loop(world())+in_if(world())+parts(world())+from_parameter(world())+from_copy(world())+from_global(world())+same_in_two_fields(world())+map_shares(world())+map_makes(world())+filtered(world())+functions(world())+texts(world())+maps(world())+large(world())+read(world())+left(world())+continued(world())+one_in_all(world())+arm_gives_older(world())+variable_twice(world()))
+}

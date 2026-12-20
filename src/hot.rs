@@ -208,7 +208,9 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
     // a function the new program lacks stays as it runs, numbered as it is
     new.funcs = funcs.into_iter().enumerate().map(|(i, f)| f.unwrap_or_else(|| old.funcs[i].clone())).collect();
     // what running code knows of the functions it calls must stay true
-    let (fo, fnew) = (Facts::heap(old), Facts::heap(&new));
+    // (the facts that the running code was made with)
+    let facts = |p: &Prog| if strict { Facts::new(p) } else { Facts::heap(p) };
+    let (fo, fnew) = (facts(old), facts(&new));
     for &i in &kept {
         let ((a, ta), (b, tb)) = (fo.info(i), fnew.info(i));
         if a.keeps != b.keeps {
@@ -217,6 +219,14 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
         }
         if fo.back(i) != fnew.back(i) {
             return Err(why("fn", &new.funcs[i].name, "changes the lifetime of Objective-C callback objects"));
+        }
+        if fo.links.sums[i] != fnew.links.sums[i] {
+            return Err(why("fn", &new.funcs[i].name, "stores into other arguments than before, or connects them differently with its result; loops of running code free memory by that (spec/memory.md)"));
+        }
+        // a running loop gives such a function the arena to store into, and only to such a one (src/own.rs)
+        if fo.pkeep[i] != fnew.pkeep[i] {
+            let how = if fo.pkeep[i] { "now stores something into its arguments that was made earlier" } else { "stores into its arguments only what it makes there, unlike before" };
+            return Err(why("fn", &new.funcs[i].name, &format!("{how}; loops of running code free memory by that (spec/memory.md)")));
         }
         if strict && (a.pure != b.pure || a.fails != b.fails || a.makes != b.makes || a.resizes != b.resizes || ta != tb) {
             return Err(why("fn", &new.funcs[i].name, "changes data, makes memory or may fail where it did not before (or the reverse); compiled callers rely on that"));

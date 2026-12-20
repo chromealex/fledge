@@ -66,6 +66,18 @@ int main(void) {
         tn_text_none();
         if (TN_YOUNG_BIG((const tn_str *)4096, &s)) { puts("FAIL after no memory"); return 1; }
     }
+    // A long temporary freed early leaves no stale address in a loop that never ends.
+    tn_side loop;
+    tn_side_enter(&loop);
+    for (int i = 0; i < 10; i++) {
+        char *mark = tn_mark();
+        tn_str *s = tn_text(2 << 20);
+        if (tn_texts.n != 1) { puts("FAIL temporary missing"); return 1; }
+        tn_drop_text(s);
+        if (tn_texts.n) { puts("FAIL temporary still in table"); return 1; }
+        tn_release(mark);
+    }
+    tn_side_exit(&loop);
     puts("texts table: passed");
     return 0;
 }

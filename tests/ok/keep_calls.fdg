@@ -1,0 +1,234 @@
+// Loops that call functions which store into the data of their parameters (Facts::pkeep, spec/memory.md):
+// each round frees what it made, and the stored values go to the arena of the data they are stored into.
+struct Item {
+	name: str
+	tags: [str]
+}
+
+struct Acc {
+	n: long
+	names: {str: int}
+	last: str
+	items: [str]
+	recs: [Item]
+	by: {str: Item}
+}
+
+struct Reader {
+	s: str
+	i: int
+}
+
+fn new_acc() -> Acc {
+	return Acc { n: 0, names: {}, last: "", items: [], recs: [], by: {} }
+}
+
+fn add(a: Acc, word: str, k: int) {
+	a.n += 1
+	a.names[word] = get(a.names, word, 0)+1
+	a.last = word+"!"
+	if k%100==0 {
+		push(a.items, word)
+		push(a.recs, Item { name: word, tags: [word, upper(word)] })
+		a.by[word] = Item { name: "by "+word, tags: [] }
+	}
+}
+
+// through another call and a loop of its own
+fn add_line(a: Acc, line: str, k: int) {
+	for w in split(line, " ") {
+		add(a, w, k)
+	}
+}
+
+fn fill(r: Reader, k: int) {
+	r.s = "piece "+str(k)+" "+lower("ABC")
+	r.i = k
+}
+
+// a parameter that the function replaces with its own data first
+fn fresh(a: Acc, w: str) -> int {
+	let b = new_acc()
+	add(b, w, 0)
+	add(a, w+"?", 1)
+	return len(b.names)
+}
+
+fn count(n: int) -> Acc {
+	let a = new_acc()
+	for i in 0..n {
+		let line = "w"+str(i%7)+" v"+str(i%3)+" z"+str(i)
+		add_line(a, line, i)
+	}
+	return a
+}
+
+fn deep(r: Reader, n: int) {
+	if n==0 {
+		return
+	}
+	fill(r, n)
+	deep(r, n-1)
+}
+
+test "stores of a called function outlive the round" {
+	let a = count(1000)
+	assert a.n==3000
+	assert a.names["w3"]==143
+	assert a.last=="z999!"
+	assert len(a.items)==30
+	assert a.items[5]=="z100"
+	assert a.recs[29].name=="z900"&&a.recs[29].tags[1]=="Z900"
+	assert a.by["w0"].name=="by w0"
+}
+
+test "a reader filled in a loop" {
+	let r = Reader { s: "", i: 0 }
+	var total = 0
+	for k in 0..500 {
+		let junk = split("a b c "+str(k), " ")
+		fill(r, k+len(junk))
+		total += len(r.s)
+	}
+	assert r.s=="piece 503 abc"
+	assert total==6398
+	deep(r, 50)
+	assert r.s=="piece 1 abc"&&r.i==1
+}
+
+test "a called function that is no keeper of its own data" {
+	let a = new_acc()
+	var s = 0
+	for k in 0..200 {
+		s += fresh(a, "x"+str(k%10))
+	}
+	assert s==200
+	assert len(a.names)==10
+	assert a.names["x3?"]==20
+	assert a.last=="x9?!"
+}
+
+test "nested loops of the caller" {
+	let outer: [Acc] = []
+	for i in 0..20 {
+		let a = new_acc()
+		for j in 0..50 {
+			add(a, "k"+str(j%5), j)
+		}
+		push(outer, a)
+	}
+	assert len(outer)==20
+	assert outer[19].names["k4"]==10
+	assert outer[7].recs[0].tags[1]=="K0"
+}
+
+struct Lines {
+	s: str
+	i: int
+	short: bool
+}
+
+fn piece(r: Lines) -> [str] {
+	r.i += 1
+	r.short = r.i%4==0
+	if r.i%5==0 {
+		return []
+	}
+	r.s = "line "+str(r.i)
+	return split(r.s, " ")
+}
+
+// returns from inside a loop that calls a keeper: an empty array, a row of the round, and a text
+fn next_piece(r: Lines) -> [str] {
+	while true {
+		let f = piece(r)
+		if r.short {
+			continue
+		}
+		if len(f)==0 {
+			return []
+		}
+		return f
+	}
+	return []
+}
+
+fn first_long(r: Lines) -> str {
+	for k in 0..100 {
+		let f = piece(r)
+		if len(f)==2&&len(f[1])>2 {
+			return f[1]+"!"
+		}
+	}
+	return ""
+}
+
+test "returns from loops that call keepers" {
+	let r = Lines { s: "", i: 0, short: false }
+	var rows: [[str]] = []
+	for k in 0..30 {
+		push(rows, next_piece(r))
+	}
+	assert len(rows)==30
+	assert join(rows[0], "|")=="line|1"
+	assert len(rows[3])==0
+	assert join(rows[29], "|")=="line|39"
+	assert first_long(r)=="101!"
+	assert r.s=="line 101"
+}
+
+struct Player {
+	name: str
+	item: Item
+}
+
+// keeps a text of the caller's data as it is
+fn note(a: Acc, p: Player) {
+	a.last = p.name
+	push(a.items, p.item.name)
+}
+
+// replaced values (spec/memory.md) and calls in one loop: what the call stored must outlive the replaced value
+fn replace_and_note(n: int) -> Acc {
+	let a = new_acc()
+	let p = Player { name: "", item: Item { name: "", tags: [] } }
+	for i in 0..n {
+		p.name = "player "+str(i)
+		p.item = Item { name: "item "+str(i), tags: ["t"+str(i)] }
+		if i%10==0 {
+			note(a, p)
+		}
+	}
+	return a
+}
+
+// the same with an inner loop that frees what it replaces, and with data of the caller
+fn inner_replace(a: Acc, p: Player, n: int) {
+	for i in 0..n {
+		for j in 0..20 {
+			p.name = "inner "+str(i)+" "+str(j)
+			p.item = Item { name: p.name+"!", tags: [p.name] }
+		}
+		note(a, p)
+	}
+}
+
+test "replaced values in loops that call keepers" {
+	let a = replace_and_note(1000)
+	assert len(a.items)==100
+	for i in 0..100 {
+		assert a.items[i]=="item "+str(i*10)
+	}
+	assert a.last=="player 990"
+	let p = Player { name: "", item: Item { name: "", tags: [] } }
+	inner_replace(a, p, 300)
+	assert len(a.items)==400
+	for i in 0..300 {
+		assert a.items[100+i]=="inner "+str(i)+" 19!"
+	}
+	assert a.last=="inner 299 19"&&p.item.tags[0]=="inner 299 19"
+}
+
+fn main() {
+	print("keep calls")
+}

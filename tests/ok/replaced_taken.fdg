@@ -1,0 +1,320 @@
+// What `pop` and `remove` take out of older data is freed at the start of the next round, like a replaced value
+// (spec/memory.md, "Replaced values"): so in its round it can be used and changed, and what keeps it keeps it whole.
+struct Job {
+	id: int
+	name: str
+	data: [int]
+}
+
+struct Work {
+	jobs: [Job]
+	done: [Job]
+	texts: [str]
+	by: {str: Job}
+	ids: {int: [int]}
+	rows: [[int]]
+	tags: {str: int}
+}
+
+struct Last {
+	job: Job
+	row: [int]
+	text: str
+}
+
+fn work() -> Work {
+	return Work { jobs: [], done: [], texts: [], by: {}, ids: {}, rows: [], tags: {} }
+}
+
+fn job(n: int) -> Job {
+	return Job { id: n, name: "job "+str(n), data: [n, n+1] }
+}
+
+fn good(j: Job, n: int) -> bool {
+	return j.id==n&&j.name=="job "+str(n)&&len(j.data)==2&&j.data[0]==n&&j.data[1]==n+1
+}
+
+// makes and drops data, so that memory freed too early is used again
+fn junk(r: int) -> int {
+	var n = 0
+	for i in 0..6 {
+		let a = array(2+i%2, -1)
+		let j = Job { id: -1, name: "none "+str(i*r), data: a }
+		n += len(j.name)+len(a)
+	}
+	return n
+}
+
+// a list of work that grows and shrinks; what is taken out is used after other data was made
+fn stack(w: Work) -> int {
+	var bad = 0
+	for r in 0..60 {
+		push(w.jobs, Job { id: r, name: "job "+str(r), data: [r, r+1] })
+		push(w.jobs, Job { id: r+1, name: "job "+str(r+1), data: [r+1, r+2] })
+		let a = pop(w.jobs)
+		push(w.jobs, Job { id: 5, name: "job 5", data: [5, 6] })
+		let n = junk(r)
+		push(a.data, 7)
+		if n==0||a.id!=r+1||a.name!="job "+str(r+1)||a.data[0]!=r+1||a.data[2]!=7 { bad += 1 }
+		let b = remove(w.jobs, len(w.jobs)-1)
+		if !good(b, 5) { bad += 1 }
+		if len(w.jobs)>7 {
+			let c = remove(w.jobs, 0)
+			let m = junk(r)
+			if m==0||!good(c, r-7) { bad += 1 }
+		}
+	}
+	for i in 0..len(w.jobs) {
+		if !good(w.jobs[i], 60-len(w.jobs)+i) { bad += 1 }
+	}
+	return bad
+}
+
+// what is taken out goes to another place
+fn moved(w: Work) -> int {
+	var bad = 0
+	for r in 0..40 {
+		push(w.jobs, job(r))
+		push(w.rows, [r, r+1])
+		if r%3==2 {
+			push(w.done, pop(w.jobs))
+			let x = remove(w.jobs, 0)
+			push(w.done, x)
+			w.rows[0] = pop(w.rows)
+		}
+		let n = junk(r)
+		if n==0||w.rows[0][1]!=w.rows[0][0]+1 { bad += 1 }
+	}
+	for j in w.done {
+		if !good(j, j.id) { bad += 1 }
+	}
+	for j in w.jobs {
+		if !good(j, j.id) { bad += 1 }
+	}
+	return bad
+}
+
+// from one list to another and back, also through a variable, in an `if`, into a new struct, and then replaced there
+fn lists(w: Work) -> int {
+	var bad = 0
+	let q: [Job] = []
+	for r in 0..60 {
+		push(w.jobs, Job { id: r, name: "job "+str(r), data: [r, r+1] })
+		let a = pop(w.jobs)
+		push(w.done, a)
+		push(q, Job { id: r, name: "job "+str(r), data: [r, r+1] })
+		let b = remove(q, 0)
+		if r%2==0 {
+			w.by["b "+str(r%6)] = b
+		}
+		let n = junk(r)
+		if n==0||!good(a, r)||!good(b, r)||!good(w.done[len(w.done)-1], r) { bad += 1 }
+		if len(w.done)>4 {
+			w.by["c"] = remove(w.done, 0)
+			let j = remove(w.done, 1)
+			w.by["d"] = Job { id: j.id, name: j.name, data: copy(j.data) }
+			push(w.rows, w.by["c"].data)
+			if junk(r)==0||!good(w.by["c"], w.by["c"].id)||!good(w.by["d"], j.id) { bad += 1 }
+		}
+		if len(w.rows)>3 {
+			let x = remove(w.rows, 0)
+			w.ids[r%3] = x
+			w.ids[r%3] = [r, r+1]
+			if junk(r)==0||x[1]!=x[0]+1 { bad += 1 }
+		}
+		for j in w.done {
+			if !good(j, j.id) { bad += 1 }
+		}
+		for k in keys(w.by) {
+			if !good(w.by[k], w.by[k].id) { bad += 1 }
+		}
+		for k in keys(w.ids) {
+			if w.ids[k][1]!=w.ids[k][0]+1 { bad += 1 }
+		}
+	}
+	return bad
+}
+
+// in a loop of its own the store comes later, or more than once
+fn later(w: Work) -> int {
+	var bad = 0
+	for r in 0..40 {
+		push(w.jobs, Job { id: r, name: "job "+str(r), data: [r, r+1] })
+		let a = pop(w.jobs)
+		for i in 0..3 {
+			w.by[str(i)] = a
+			push(w.done, Job { id: i, name: "job "+str(i), data: [i, i+1] })
+			if junk(i)==0||!good(a, r) { bad += 1 }
+			let b = pop(w.done)
+			if i==1 { w.by["1"] = b }
+		}
+		if junk(r)==0||!good(w.by["0"], r)||!good(w.by["1"], 1)||!good(w.by["2"], r) { bad += 1 }
+	}
+	return bad
+}
+
+// the last one stays in a variable, a part of it too
+fn held(w: Work) -> int {
+	var bad = 0
+	var last = job(-1)
+	var row = [0]
+	var text = ""
+	let l = Last { job: job(0), row: [0], text: "" }
+	for r in 0..40 {
+		push(w.jobs, job(r))
+		push(w.jobs, job(r+1))
+		push(w.texts, "text "+str(r))
+		push(w.texts, "more "+str(r))
+		let n = junk(r)
+		if n==0||r>0&&(!good(last, r)||row[1]!=r+1||text!="more "+str(r-1)||l.text!="text "+str(r-1)||l.row[0]!=r-1) { bad += 1 }
+		last = pop(w.jobs)
+		row = last.data
+		l.row = pop(w.jobs).data
+		text = pop(w.texts)
+		l.text = pop(w.texts)
+		let m = junk(r)
+		if m==0||!good(last, r+1)||text!="more "+str(r)||l.text!="text "+str(r) { bad += 1 }
+	}
+	return bad
+}
+
+// keys and values of maps
+fn maps(w: Work) -> int {
+	var bad = 0
+	for r in 0..60 {
+		let k = "key "+str(r)
+		w.by[k] = Job { id: r, name: "job "+str(r), data: [r, r+1] }
+		w.ids[r] = [r, r*2]
+		w.tags[k] = r
+		w.tags["always"] = r
+		let names = keys(w.by)
+		if r>=5 {
+			let old = "key "+str(r-5)
+			let j = w.by[old]
+			let x = w.ids[r-5]
+			remove(w.by, old)
+			remove(w.by, "not there "+str(r))
+			remove(w.ids, r-5)
+			remove(w.tags, names[0])
+			let n = junk(r)
+			if n==0||!good(j, r-5)||x[1]!=(r-5)*2||names[0]!=old { bad += 1 }
+			if has(w.by, old)||has(w.ids, r-5)||has(w.tags, old) { bad += 1 }
+		}
+		// the same key again in one round
+		remove(w.tags, k)
+		w.tags[k] = r+1
+		if w.tags[k]!=r+1||w.tags["always"]!=r||len(w.by)>5&&r>=5 { bad += 1 }
+	}
+	for k in keys(w.by) {
+		let j = w.by[k]
+		if k!="key "+str(j.id)||!good(j, j.id)||w.ids[j.id][1]!=j.id*2||w.tags[k]!=j.id+1 { bad += 1 }
+	}
+	if len(w.by)!=5||len(w.ids)!=5||len(w.tags)!=6 { bad += 1 }
+	return bad
+}
+
+// a map with removed entries is replaced as a whole
+fn whole(w: Work) -> int {
+	var bad = 0
+	for r in 0..40 {
+		for i in 0..6 {
+			w.by["k "+str(r)+" "+str(i)] = Job { id: i, name: "job "+str(i), data: [i, i+1] }
+		}
+		remove(w.by, "k "+str(r)+" 1")
+		remove(w.by, "k "+str(r)+" 3")
+		let was = w.by
+		w.by = {}
+		let n = junk(r)
+		if n==0||len(was)!=4||!good(was["k "+str(r)+" 5"], 5) { bad += 1 }
+	}
+	return bad
+}
+
+// loops inside the loop: what the outer round took out is still used there
+fn nested(w: Work) -> int {
+	var bad = 0
+	for r in 0..20 {
+		push(w.jobs, Job { id: r, name: "job "+str(r), data: [r, r+1] })
+		push(w.jobs, Job { id: 9, name: "job 9", data: [9, 10] })
+		push(w.texts, "text "+str(r))
+		let a = pop(w.jobs)
+		let t = pop(w.texts)
+		for i in 0..5 {
+			push(w.jobs, Job { id: i, name: "job "+str(i), data: [i, i+1] })
+			push(w.texts, "in "+str(i))
+			let b = pop(w.jobs)
+			let u = pop(w.texts)
+			if junk(i)==0||!good(b, i)||u!="in "+str(i)||!good(a, 9)||t!="text "+str(r) { bad += 1 }
+		}
+		while len(w.jobs)>0 {
+			if !good(pop(w.jobs), r)||junk(r)==0 { bad += 1 }
+		}
+	}
+	return bad
+}
+
+// taken out of an array that the round made: it is as new as that array
+fn from_new(w: Work) -> int {
+	var bad = 0
+	for r in 0..30 {
+		push(w.jobs, job(0))
+		let q = [job(r), job(r+1)]
+		w.jobs[r] = pop(q)
+		if r>0 { w.jobs[r-1] = remove(q, 0) }
+		if junk(r)==0||!good(w.jobs[r], r+1)||(r>0&&!good(w.jobs[r-1], r)) { bad += 1 }
+		if r>2&&!good(w.jobs[r-3], r-2) { bad += 1 }
+	}
+	return bad
+}
+
+// taken out while the function is left
+fn first(w: Work) -> Job {
+	for r in 0..20 {
+		push(w.jobs, Job { id: r, name: "job "+str(r), data: [r, r+1] })
+		let j = remove(w.jobs, 0)
+		if r==15 { return j }
+	}
+	return job(0)
+}
+
+// A pop followed by one conditional store. Only items moved into done survive.
+fn picked() -> int {
+	let w = work()
+	for r in 0..400 {
+		push(w.jobs, Job { id: r, name: "job "+str(r), data: [r, r+1] })
+		let item = pop(w.jobs)
+		if r%4==0 {
+			push(w.done, item)
+		}
+		let row = [r+1, r]
+		sort(row)
+		reverse(row)
+		w.ids[r%3] = row
+	}
+	assert len(w.done)==100
+	for i in 0..100 {
+		assert good(w.done[i], 4*i)
+	}
+	assert w.ids[0][0]==400&&w.ids[0][1]==399
+	return len(w.jobs)
+}
+
+test "values taken out of older data" {
+	assert picked()==0
+	assert stack(work())==0
+	assert moved(work())==0
+	assert lists(work())==0
+	assert later(work())==0
+	assert held(work())==0
+	assert maps(work())==0
+	assert whole(work())==0
+	assert nested(work())==0
+	assert from_new(work())==0
+	let j = first(work())
+	let n = junk(3)
+	assert n>0&&good(j, 15)
+}
+
+fn main() {
+	print(picked()+stack(work())+moved(work())+lists(work())+later(work())+held(work())+maps(work())+whole(work())+nested(work())+from_new(work()))
+}

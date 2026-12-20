@@ -16,7 +16,8 @@ The owner moved all work planned for 1.1 into 1.0 except the compiler written in
 The [roadmap](release-1.0-rev2/ROADMAP-1.0.md) and ACCEPTANCE.json list the work by stage.
 Every new item needs evidence before the tag. A planned feature can still be missing from the current preview.
 
-- First fix memory in system callbacks and the remaining loop and field cases. Check sharing before adding
+- Loop and field lifetime fixes removed 978 growth exceptions locally. Recheck the remaining cases on CI.
+- Finish memory in system callbacks. Check sharing before adding
   parallel row fills or marking C libraries safe for concurrent calls.
 - Work on fixed-point numbers, invariants, cancellation, shader helpers and the tools in parallel.
 - Agree on the C ABI, then check plugins with types unknown to the host. Exercise Windows ARM64 before freezing the ABI.

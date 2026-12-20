@@ -1,0 +1,3072 @@
+// Every operation that src/links.rs knows, at least once: new data is stored through what the operation gives, or older
+// data is put into something made in the round. Each case runs in the rounds of a loop and in a function that a loop
+// calls; a flow missing in the table frees memory that is still used, and the sums over all that is left change.
+//
+// How well this covers the table: in a throwaway compiler 23 of its joins and stores were switched off one by one. 18 make
+// cases here or in links_more.fdg fail. These 5 do NOT, so a fault in them would not be seen here:
+// - the arms of a `match` with a value: without the join the result counts as older data, the safe side;
+// - operators (Bin): no operator gives a container, `??` is a match before links.rs sees it;
+// - what a closure captures, and calls of function values: a loop or function with such a call frees nothing anyway
+//   (Facts: keeps), which hides both;
+// - `sort_by` with a named function that stores: src/fast.rs counts a function that stands as a value as called, so the
+//   loop frees nothing anyway (links_more.fdg has the case).
+//
+// C functions of std rest on one rule (`ext`): C writes into items of arrays and keeps none of them. Read for that, all
+// of them by the shape of their arguments: webgl and webgpu (number arrays are used during the call, the glue copies
+// `[ptr]` into a new JavaScript array), js (copies), vk and com (memcpy). Function values given to C count as kept.
+//
+struct P {
+	n: int
+	list: [[int]]
+}
+
+struct Box {
+	p: P
+}
+
+struct Fns {
+	f: fn(P) -> P
+}
+
+enum Tag {
+	No
+	Has(P)
+}
+
+enum Word {
+	Not
+	Is(str)
+}
+
+struct W {
+	ps: [P]
+	m: {int: P}
+	im: {int: int}
+	sm: {str: str}
+	one: P
+	maybe: P?
+	none: P?
+	tag: Tag
+	word: Word
+	names: [str]
+	title: str
+}
+
+fn new() -> W {
+	let w = W { ps: [], m: {}, im: {}, sm: {}, one: P { n: 7, list: [] }, maybe: none, none: none, tag: Tag.No, word: Word.Not, names: ["a", "b", "c"], title: "" }
+	for k in 0..8 {
+		push(w.ps, P { n: k, list: [] })
+		w.m[k] = P { n: k, list: [] }
+	}
+	return w
+}
+
+fn same(p: P) -> P { return p }
+
+fn inner(p: P) -> [[int]] { return p.list }
+
+fn more(a: P, b: P) -> bool { return a.n>b.n }
+
+fn keep(to: [P], p: P) -> int {
+	push(to, p)
+	return len(to)
+}
+
+fn keep_list(to: P, a: [int]) -> int {
+	push(to.list, a)
+	return 1
+}
+
+fn add(p: P, r: int) -> int {
+	push(p.list, [r, r, r])
+	return 1
+}
+
+fn link(w: W, p: P) { w.ps[4] = p }
+
+fn trade(a: Box, b: Box) {
+	let t = a.p
+	a.p = b.p
+	b.p = t
+}
+
+fn put(b: Box, p: P) { b.p = p }
+
+fn wrap(p: P) -> Box { return Box { p: p } }
+
+fn deep(w: W, p: P, k: int) {
+	if k>0 {
+		deep(w, p, k-1)
+	} else {
+		w.one = p
+	}
+}
+
+fn make(w: W, r: int) -> P {
+	let p = P { n: r, list: [] }
+	w.ps[r%8] = p
+	return p
+}
+
+fn may(w: W, r: int) -> P! {
+	if r%3==0 { fail("no "+str(r)) }
+	w.one.list = []
+	return w.one
+}
+
+fn lists(p: P) -> long {
+	var s: long = p.n
+	for l in p.list {
+		for x in l { s = (s*31+x)%1000000007 }
+	}
+	return s
+}
+
+// makes memory, so that what was freed is used again
+fn churn(r: int) -> int {
+	let a: [[int]] = []
+	for k in 0..60 { push(a, [k, r, 999]) }
+	return len(a)
+}
+
+fn sum(w: W) -> long {
+	var s: long = 0
+	for p in w.ps { s = s*7%1000000007+lists(p) }
+	for k in keys(w.m) { s = s*7%1000000007+lists(w.m[k]) }
+	for k in keys(w.im) { s = (s*7+w.im[k])%1000000007 }
+	for k in keys(w.sm) { s = s*7%1000000007+abs(hash(k+w.sm[k]))%1000 }
+	s = s*7%1000000007+lists(w.one)
+	if let p = w.maybe { s += lists(p) }
+	match w.tag {
+		Has(p) => s += lists(p)
+		No => s += 1
+	}
+	match w.word {
+		Is(x) => s += len(x)+abs(hash(x))%1000
+		Not => s += 1
+	}
+	return s*7%1000000007+abs(hash(w.title+join(w.names, "/")))%100000
+}
+
+fn loop_slice() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = slice(w.ps, 0, 3)
+		push(c[1].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_slice(w: W, r: int) -> int {
+	var n = 0
+	let c = slice(w.ps, 0, 3)
+	push(c[1].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_slice() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_slice(w, r) }
+	return sum(w)+n
+}
+
+fn loop_slice_syntax() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = w.ps[1..4]
+		push(c[1].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_slice_syntax(w: W, r: int) -> int {
+	var n = 0
+	let c = w.ps[1..4]
+	push(c[1].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_slice_syntax() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_slice_syntax(w, r) }
+	return sum(w)+n
+}
+
+fn loop_copy() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = copy(w.ps)
+		push(c[2].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_copy(w: W, r: int) -> int {
+	var n = 0
+	let c = copy(w.ps)
+	push(c[2].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_copy() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_copy(w, r) }
+	return sum(w)+n
+}
+
+fn loop_filter() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = filter(w.ps, p => p.n>3)
+		push(c[0].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_filter(w: W, r: int) -> int {
+	var n = 0
+	let c = filter(w.ps, p => p.n>3)
+	push(c[0].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_filter() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_filter(w, r) }
+	return sum(w)+n
+}
+
+fn loop_map_same() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = map(w.ps, p => p)
+		push(c[1].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_map_same(w: W, r: int) -> int {
+	var n = 0
+	let c = map(w.ps, p => p)
+	push(c[1].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_map_same() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_map_same(w, r) }
+	return sum(w)+n
+}
+
+fn loop_map_field() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = map(w.ps, p => p.list)
+		push(c[1], [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_map_field(w: W, r: int) -> int {
+	var n = 0
+	let c = map(w.ps, p => p.list)
+	push(c[1], [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_map_field() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_map_field(w, r) }
+	return sum(w)+n
+}
+
+fn loop_map_wrap() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = map(w.ps, p => Box { p: p })
+		push(c[1].p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_map_wrap(w: W, r: int) -> int {
+	var n = 0
+	let c = map(w.ps, p => Box { p: p })
+	push(c[1].p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_map_wrap() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_map_wrap(w, r) }
+	return sum(w)+n
+}
+
+fn loop_map_call() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = map(w.ps, p => same(p))
+		push(c[3].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_map_call(w: W, r: int) -> int {
+	var n = 0
+	let c = map(w.ps, p => same(p))
+	push(c[3].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_map_call() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_map_call(w, r) }
+	return sum(w)+n
+}
+
+fn loop_map_push() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c: [P] = []
+		let d = map(w.ps, p => keep(c, p))
+		push(c[1].list, [r, r+1, r+2])
+		n += len(d)
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_map_push(w: W, r: int) -> int {
+	var n = 0
+	let c: [P] = []
+	let d = map(w.ps, p => keep(c, p))
+	push(c[1].list, [r, r+1, r+2])
+	n += len(d)
+	n += churn(r)
+	return n
+}
+
+fn call_map_push() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_map_push(w, r) }
+	return sum(w)+n
+}
+
+fn loop_sort_by() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = copy(w.ps)
+		sort_by(c, p => -p.n)
+		push(c[0].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_sort_by(w: W, r: int) -> int {
+	var n = 0
+	let c = copy(w.ps)
+	sort_by(c, p => -p.n)
+	push(c[0].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_sort_by() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_sort_by(w, r) }
+	return sum(w)+n
+}
+
+fn loop_sort_by_2() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = copy(w.ps)
+		sort_by(c, (a, b) => a.n>b.n)
+		push(c[0].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_sort_by_2(w: W, r: int) -> int {
+	var n = 0
+	let c = copy(w.ps)
+	sort_by(c, (a, b) => a.n>b.n)
+	push(c[0].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_sort_by_2() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_sort_by_2(w, r) }
+	return sum(w)+n
+}
+
+fn loop_sort_by_func() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = copy(w.ps)
+		sort_by(c, more)
+		push(c[0].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_sort_by_func(w: W, r: int) -> int {
+	var n = 0
+	let c = copy(w.ps)
+	sort_by(c, more)
+	push(c[0].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_sort_by_func() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_sort_by_func(w, r) }
+	return sum(w)+n
+}
+
+fn loop_sort_by_keeps() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let seen: [P] = []
+		sort_by(w.ps, p => keep(seen, p))
+		push(seen[0].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_sort_by_keeps(w: W, r: int) -> int {
+	var n = 0
+	let seen: [P] = []
+	sort_by(w.ps, p => keep(seen, p))
+	push(seen[0].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_sort_by_keeps() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_sort_by_keeps(w, r) }
+	return sum(w)+n
+}
+
+fn loop_any_keeps() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let seen: [P] = []
+		if any(w.ps, p => keep(seen, p)<0) { n += 1 }
+		push(seen[1].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_any_keeps(w: W, r: int) -> int {
+	var n = 0
+	let seen: [P] = []
+	if any(w.ps, p => keep(seen, p)<0) { n += 1 }
+	push(seen[1].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_any_keeps() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_any_keeps(w, r) }
+	return sum(w)+n
+}
+
+fn loop_count_stores() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		n += count(w.ps, p => add(p, r)>0)
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_count_stores(w: W, r: int) -> int {
+	var n = 0
+	n += count(w.ps, p => add(p, r)>0)
+	n += churn(r)
+	return n
+}
+
+fn call_count_stores() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_count_stores(w, r) }
+	return sum(w)+n
+}
+
+fn loop_reverse() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = copy(w.ps)
+		reverse(c)
+		push(c[0].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_reverse(w: W, r: int) -> int {
+	var n = 0
+	let c = copy(w.ps)
+	reverse(c)
+	push(c[0].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_reverse() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_reverse(w, r) }
+	return sum(w)+n
+}
+
+fn loop_array_of() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = array(3, w.ps[1])
+		push(c[2].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_array_of(w: W, r: int) -> int {
+	var n = 0
+	let c = array(3, w.ps[1])
+	push(c[2].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_array_of() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_array_of(w, r) }
+	return sum(w)+n
+}
+
+fn loop_array_stored() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c: [[int]] = [[0]]
+		let d = array(2, c)
+		push(d[1], [r, r+1, r+2])
+		w.ps[0].list = d[0]
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_array_stored(w: W, r: int) -> int {
+	var n = 0
+	let c: [[int]] = [[0]]
+	let d = array(2, c)
+	push(d[1], [r, r+1, r+2])
+	w.ps[0].list = d[0]
+	n += churn(r)
+	return n
+}
+
+fn call_array_stored() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_array_stored(w, r) }
+	return sum(w)+n
+}
+
+fn loop_pop() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let p = pop(w.ps)
+		push(p.list, [r, r+1, r+2])
+		push(w.ps, p)
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_pop(w: W, r: int) -> int {
+	var n = 0
+	let p = pop(w.ps)
+	push(p.list, [r, r+1, r+2])
+	push(w.ps, p)
+	n += churn(r)
+	return n
+}
+
+fn call_pop() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_pop(w, r) }
+	return sum(w)+n
+}
+
+fn loop_remove() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let p = remove(w.ps, 0)
+		push(p.list, [r, r+1, r+2])
+		push(w.ps, p)
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_remove(w: W, r: int) -> int {
+	var n = 0
+	let p = remove(w.ps, 0)
+	push(p.list, [r, r+1, r+2])
+	push(w.ps, p)
+	n += churn(r)
+	return n
+}
+
+fn call_remove() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_remove(w, r) }
+	return sum(w)+n
+}
+
+fn loop_get() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let p = get(w.m, 2, w.one)
+		push(p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_get(w: W, r: int) -> int {
+	var n = 0
+	let p = get(w.m, 2, w.one)
+	push(p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_get() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_get(w, r) }
+	return sum(w)+n
+}
+
+fn loop_get_default() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let p = get(w.m, 99, w.one)
+		push(p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_get_default(w: W, r: int) -> int {
+	var n = 0
+	let p = get(w.m, 99, w.one)
+	push(p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_get_default() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_get_default(w, r) }
+	return sum(w)+n
+}
+
+fn loop_push_new() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let q = P { n: r, list: [] }
+		push(w.ps, q)
+		push(q.list, [r, r+1, r+2])
+		if len(w.ps)>12 { let z = remove(w.ps, 5)
+			n += z.n }
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_push_new(w: W, r: int) -> int {
+	var n = 0
+	let q = P { n: r, list: [] }
+	push(w.ps, q)
+	push(q.list, [r, r+1, r+2])
+	if len(w.ps)>12 { let z = remove(w.ps, 5)
+		n += z.n }
+	n += churn(r)
+	return n
+}
+
+fn call_push_new() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_push_new(w, r) }
+	return sum(w)+n
+}
+
+fn loop_insert_new() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let q = P { n: r, list: [] }
+		insert(w.ps, 1, q)
+		push(q.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_insert_new(w: W, r: int) -> int {
+	var n = 0
+	let q = P { n: r, list: [] }
+	insert(w.ps, 1, q)
+	push(q.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_insert_new() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_insert_new(w, r) }
+	return sum(w)+n
+}
+
+fn loop_push_inner() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let q: [[int]] = []
+		w.ps[2].list = q
+		push(q, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_push_inner(w: W, r: int) -> int {
+	var n = 0
+	let q: [[int]] = []
+	w.ps[2].list = q
+	push(q, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_push_inner() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_push_inner(w, r) }
+	return sum(w)+n
+}
+
+fn loop_field_new() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let q = P { n: r, list: [] }
+		w.one = q
+		push(q.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_field_new(w: W, r: int) -> int {
+	var n = 0
+	let q = P { n: r, list: [] }
+	w.one = q
+	push(q.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_field_new() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_field_new(w, r) }
+	return sum(w)+n
+}
+
+fn loop_index_new() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let q = P { n: r, list: [] }
+		w.ps[3] = q
+		push(q.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_index_new(w: W, r: int) -> int {
+	var n = 0
+	let q = P { n: r, list: [] }
+	w.ps[3] = q
+	push(q.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_index_new() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_index_new(w, r) }
+	return sum(w)+n
+}
+
+fn loop_map_new() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let q = P { n: r, list: [] }
+		w.m[r%7] = q
+		push(q.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_map_new(w: W, r: int) -> int {
+	var n = 0
+	let q = P { n: r, list: [] }
+	w.m[r%7] = q
+	push(q.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_map_new() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_map_new(w, r) }
+	return sum(w)+n
+}
+
+fn loop_map_int() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		w.im[r] = r*2
+		w.im[r*31] = r
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_map_int(w: W, r: int) -> int {
+	var n = 0
+	w.im[r] = r*2
+	w.im[r*31] = r
+	n += churn(r)
+	return n
+}
+
+fn call_map_int() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_map_int(w, r) }
+	return sum(w)+n
+}
+
+fn loop_map_key() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		w.sm["key "+str(r)] = "value "+str(r)
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_map_key(w: W, r: int) -> int {
+	var n = 0
+	w.sm["key "+str(r)] = "value "+str(r)
+	n += churn(r)
+	return n
+}
+
+fn call_map_key() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_map_key(w, r) }
+	return sum(w)+n
+}
+
+fn loop_map_read() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let p = w.m[3]
+		push(p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_map_read(w: W, r: int) -> int {
+	var n = 0
+	let p = w.m[3]
+	push(p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_map_read() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_map_read(w, r) }
+	return sum(w)+n
+}
+
+fn loop_map_lit() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let m = {1: w.ps[1]}
+		push(m[1].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_map_lit(w: W, r: int) -> int {
+	var n = 0
+	let m = {1: w.ps[1]}
+	push(m[1].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_map_lit() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_map_lit(w, r) }
+	return sum(w)+n
+}
+
+fn loop_arr_lit() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = [w.ps[1], w.one]
+		push(c[0].list, [r, r+1, r+2])
+		push(c[1].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_arr_lit(w: W, r: int) -> int {
+	var n = 0
+	let c = [w.ps[1], w.one]
+	push(c[0].list, [r, r+1, r+2])
+	push(c[1].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_arr_lit() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_arr_lit(w, r) }
+	return sum(w)+n
+}
+
+fn loop_struct_lit() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let b = Box { p: w.one }
+		push(b.p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_struct_lit(w: W, r: int) -> int {
+	var n = 0
+	let b = Box { p: w.one }
+	push(b.p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_struct_lit() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_struct_lit(w, r) }
+	return sum(w)+n
+}
+
+fn loop_variant() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let t = Tag.Has(w.one)
+		match t {
+			Has(p) => push(p.list, [r, r+1, r+2])
+			No => n += 1
+		}
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_variant(w: W, r: int) -> int {
+	var n = 0
+	let t = Tag.Has(w.one)
+	match t {
+		Has(p) => push(p.list, [r, r+1, r+2])
+		No => n += 1
+	}
+	n += churn(r)
+	return n
+}
+
+fn call_variant() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_variant(w, r) }
+	return sum(w)+n
+}
+
+fn loop_variant_stored() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let q = P { n: r, list: [] }
+		w.tag = Tag.Has(q)
+		push(q.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_variant_stored(w: W, r: int) -> int {
+	var n = 0
+	let q = P { n: r, list: [] }
+	w.tag = Tag.Has(q)
+	push(q.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_variant_stored() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_variant_stored(w, r) }
+	return sum(w)+n
+}
+
+fn loop_match_old() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		match w.tag {
+			Has(p) => push(p.list, [r, r+1, r+2])
+			No => w.tag = Tag.Has(P { n: 1, list: [] })
+		}
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_match_old(w: W, r: int) -> int {
+	var n = 0
+	match w.tag {
+		Has(p) => push(p.list, [r, r+1, r+2])
+		No => w.tag = Tag.Has(P { n: 1, list: [] })
+	}
+	n += churn(r)
+	return n
+}
+
+fn call_match_old() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_match_old(w, r) }
+	return sum(w)+n
+}
+
+fn loop_match_value() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let p = match r%2==0 { true => w.one, false => w.ps[1] }
+		push(p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_match_value(w: W, r: int) -> int {
+	var n = 0
+	let p = match r%2==0 { true => w.one, false => w.ps[1] }
+	push(p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_match_value() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_match_value(w, r) }
+	return sum(w)+n
+}
+
+fn loop_match_new() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let q = P { n: r, list: [] }
+		let p = match r%2==0 { true => w.one, false => q }
+		push(p.list, [r, r+1, r+2])
+		w.ps[r%3] = q
+		push(p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_match_new(w: W, r: int) -> int {
+	var n = 0
+	let q = P { n: r, list: [] }
+	let p = match r%2==0 { true => w.one, false => q }
+	push(p.list, [r, r+1, r+2])
+	w.ps[r%3] = q
+	push(p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_match_new() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_match_new(w, r) }
+	return sum(w)+n
+}
+
+fn loop_optional() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		if let p = w.maybe {
+			push(p.list, [r, r+1, r+2])
+		} else {
+			w.maybe = P { n: 2, list: [] }
+		}
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_optional(w: W, r: int) -> int {
+	var n = 0
+	if let p = w.maybe {
+		push(p.list, [r, r+1, r+2])
+	} else {
+		w.maybe = P { n: 2, list: [] }
+	}
+	n += churn(r)
+	return n
+}
+
+fn call_optional() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_optional(w, r) }
+	return sum(w)+n
+}
+
+fn loop_or_else() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let p = w.maybe??w.one
+		push(p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_or_else(w: W, r: int) -> int {
+	var n = 0
+	let p = w.maybe??w.one
+	push(p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_or_else() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_or_else(w, r) }
+	return sum(w)+n
+}
+
+fn loop_or_new() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let q = P { n: r, list: [] }
+		let p = w.none??q
+		push(p.list, [r, r+1, r+2])
+		w.one = p
+		push(q.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_or_new(w: W, r: int) -> int {
+	var n = 0
+	let q = P { n: r, list: [] }
+	let p = w.none??q
+	push(p.list, [r, r+1, r+2])
+	w.one = p
+	push(q.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_or_new() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_or_new(w, r) }
+	return sum(w)+n
+}
+
+fn loop_each() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		for p in w.ps {
+			push(p.list, [r, r+1, r+2])
+		}
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_each(w: W, r: int) -> int {
+	var n = 0
+	for p in w.ps {
+		push(p.list, [r, r+1, r+2])
+	}
+	n += churn(r)
+	return n
+}
+
+fn call_each() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_each(w, r) }
+	return sum(w)+n
+}
+
+fn loop_each_copy() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		for p in copy(w.ps) {
+			push(p.list, [r, r+1, r+2])
+		}
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_each_copy(w: W, r: int) -> int {
+	var n = 0
+	for p in copy(w.ps) {
+		push(p.list, [r, r+1, r+2])
+	}
+	n += churn(r)
+	return n
+}
+
+fn call_each_copy() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_each_copy(w, r) }
+	return sum(w)+n
+}
+
+fn loop_each_keep() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		var last: P? = none
+		for p in w.ps { last = p }
+		if let p = last { push(p.list, [r, r+1, r+2]) }
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_each_keep(w: W, r: int) -> int {
+	var n = 0
+	var last: P? = none
+	for p in w.ps { last = p }
+	if let p = last { push(p.list, [r, r+1, r+2]) }
+	n += churn(r)
+	return n
+}
+
+fn call_each_keep() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_each_keep(w, r) }
+	return sum(w)+n
+}
+
+fn loop_keys() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		for k in keys(w.m) {
+			push(w.m[k].list, [r, r+1, r+2])
+		}
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_keys(w: W, r: int) -> int {
+	var n = 0
+	for k in keys(w.m) {
+		push(w.m[k].list, [r, r+1, r+2])
+	}
+	n += churn(r)
+	return n
+}
+
+fn call_keys() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_keys(w, r) }
+	return sum(w)+n
+}
+
+fn loop_closure_call() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let f: fn(P) -> P = p => p
+		push(f(w.one).list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_closure_call(w: W, r: int) -> int {
+	var n = 0
+	let f: fn(P) -> P = p => p
+	push(f(w.one).list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_closure_call() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_closure_call(w, r) }
+	return sum(w)+n
+}
+
+fn loop_closure_capt() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let p = w.one
+		let f: fn(int) -> P = k => p
+		push(f(1).list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_closure_capt(w: W, r: int) -> int {
+	var n = 0
+	let p = w.one
+	let f: fn(int) -> P = k => p
+	push(f(1).list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_closure_capt() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_closure_capt(w, r) }
+	return sum(w)+n
+}
+
+fn loop_closure_stores() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let f: fn([int]) -> int = a => keep_list(w.one, a)
+		n += f([r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_closure_stores(w: W, r: int) -> int {
+	var n = 0
+	let f: fn([int]) -> int = a => keep_list(w.one, a)
+	n += f([r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_closure_stores() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_closure_stores(w, r) }
+	return sum(w)+n
+}
+
+fn loop_closure_keeps() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let seen: [P] = []
+		let f: fn(P) -> int = p => keep(seen, p)
+		n += f(w.one)
+		push(seen[0].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_closure_keeps(w: W, r: int) -> int {
+	var n = 0
+	let seen: [P] = []
+	let f: fn(P) -> int = p => keep(seen, p)
+	n += f(w.one)
+	push(seen[0].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_closure_keeps() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_closure_keeps(w, r) }
+	return sum(w)+n
+}
+
+fn loop_fn_field() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let h = Fns { f: p => p }
+		push(h.f(w.one).list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_fn_field(w: W, r: int) -> int {
+	var n = 0
+	let h = Fns { f: p => p }
+	push(h.f(w.one).list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_fn_field() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_fn_field(w, r) }
+	return sum(w)+n
+}
+
+fn loop_func_value() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let f: fn(P) -> P = same
+		push(f(w.one).list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_func_value(w: W, r: int) -> int {
+	var n = 0
+	let f: fn(P) -> P = same
+	push(f(w.one).list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_func_value() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_func_value(w, r) }
+	return sum(w)+n
+}
+
+fn loop_user_same() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		push(same(w.one).list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_user_same(w: W, r: int) -> int {
+	var n = 0
+	push(same(w.one).list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_user_same() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_user_same(w, r) }
+	return sum(w)+n
+}
+
+fn loop_user_inner() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		push(inner(w.one), [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_user_inner(w: W, r: int) -> int {
+	var n = 0
+	push(inner(w.one), [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_user_inner() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_user_inner(w, r) }
+	return sum(w)+n
+}
+
+fn loop_user_keep() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let seen: [P] = []
+		n += keep(seen, w.one)
+		push(seen[0].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_user_keep(w: W, r: int) -> int {
+	var n = 0
+	let seen: [P] = []
+	n += keep(seen, w.one)
+	push(seen[0].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_user_keep() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_user_keep(w, r) }
+	return sum(w)+n
+}
+
+fn loop_user_link() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let q = P { n: r, list: [] }
+		link(w, q)
+		push(q.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_user_link(w: W, r: int) -> int {
+	var n = 0
+	let q = P { n: r, list: [] }
+	link(w, q)
+	push(q.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_user_link() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_user_link(w, r) }
+	return sum(w)+n
+}
+
+fn loop_user_swap() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let a = Box { p: w.one }
+		let b = Box { p: P { n: r, list: [] } }
+		trade(a, b)
+		push(b.p.list, [r, r+1, r+2])
+		push(a.p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_user_swap(w: W, r: int) -> int {
+	var n = 0
+	let a = Box { p: w.one }
+	let b = Box { p: P { n: r, list: [] } }
+	trade(a, b)
+	push(b.p.list, [r, r+1, r+2])
+	push(a.p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_user_swap() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_user_swap(w, r) }
+	return sum(w)+n
+}
+
+fn loop_user_deep() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let q = P { n: r, list: [] }
+		deep(w, q, 3)
+		push(q.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_user_deep(w: W, r: int) -> int {
+	var n = 0
+	let q = P { n: r, list: [] }
+	deep(w, q, 3)
+	push(q.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_user_deep() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_user_deep(w, r) }
+	return sum(w)+n
+}
+
+fn loop_user_result() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let q = make(w, r)
+		push(q.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_user_result(w: W, r: int) -> int {
+	var n = 0
+	let q = make(w, r)
+	push(q.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_user_result() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_user_result(w, r) }
+	return sum(w)+n
+}
+
+fn loop_user_fails() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		if let q = may(w, r) {
+			push(q.list, [r, r+1, r+2])
+		}
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_user_fails(w: W, r: int) -> int {
+	var n = 0
+	if let q = may(w, r) {
+		push(q.list, [r, r+1, r+2])
+	}
+	n += churn(r)
+	return n
+}
+
+fn call_user_fails() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_user_fails(w, r) }
+	return sum(w)+n
+}
+
+fn loop_later_link() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let q: [[int]] = []
+		push(q, [r, r+1, r+2])
+		push(q, [r])
+		w.ps[1].list = q
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_later_link(w: W, r: int) -> int {
+	var n = 0
+	let q: [[int]] = []
+	push(q, [r, r+1, r+2])
+	push(q, [r])
+	w.ps[1].list = q
+	n += churn(r)
+	return n
+}
+
+fn call_later_link() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_later_link(w, r) }
+	return sum(w)+n
+}
+
+fn loop_later_outer() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		var q: [[int]] = []
+		for j in 0..3 {
+			push(q, [r, j, r*j])
+			if j==1 {
+				w.ps[j].list = q
+				q = []
+			}
+		}
+		n += len(q)
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_later_outer(w: W, r: int) -> int {
+	var n = 0
+	var q: [[int]] = []
+	for j in 0..3 {
+		push(q, [r, j, r*j])
+		if j==1 {
+			w.ps[j].list = q
+			q = []
+		}
+	}
+	n += len(q)
+	n += churn(r)
+	return n
+}
+
+fn call_later_outer() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_later_outer(w, r) }
+	return sum(w)+n
+}
+
+fn loop_while_cond() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let seen: [P] = []
+		while keep(seen, w.one)<3 {
+			push(seen[0].list, [r, r+1, r+2])
+		}
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_while_cond(w: W, r: int) -> int {
+	var n = 0
+	let seen: [P] = []
+	while keep(seen, w.one)<3 {
+		push(seen[0].list, [r, r+1, r+2])
+	}
+	n += churn(r)
+	return n
+}
+
+fn call_while_cond() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_while_cond(w, r) }
+	return sum(w)+n
+}
+
+fn loop_text_field() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let s = "text "+str(r)
+		w.names[r%3] = s
+		w.title = w.names[r%3]
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_text_field(w: W, r: int) -> int {
+	var n = 0
+	let s = "text "+str(r)
+	w.names[r%3] = s
+	w.title = w.names[r%3]
+	n += churn(r)
+	return n
+}
+
+fn call_text_field() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_text_field(w, r) }
+	return sum(w)+n
+}
+
+fn loop_text_join() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		w.title = join(slice(w.names, 0, 2), ",")
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_text_join(w: W, r: int) -> int {
+	var n = 0
+	w.title = join(slice(w.names, 0, 2), ",")
+	n += churn(r)
+	return n
+}
+
+fn call_text_join() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_text_join(w, r) }
+	return sum(w)+n
+}
+
+fn loop_text_split() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		w.names = split("a "+str(r)+" b", " ")
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_text_split(w: W, r: int) -> int {
+	var n = 0
+	w.names = split("a "+str(r)+" b", " ")
+	n += churn(r)
+	return n
+}
+
+fn call_text_split() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_text_split(w, r) }
+	return sum(w)+n
+}
+
+fn loop_text_keys() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		w.names = keys({"k "+str(r): r, "l": 1, "m": 2})
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_text_keys(w: W, r: int) -> int {
+	var n = 0
+	w.names = keys({"k "+str(r): r, "l": 1, "m": 2})
+	n += churn(r)
+	return n
+}
+
+fn call_text_keys() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_text_keys(w, r) }
+	return sum(w)+n
+}
+
+fn loop_text_pick() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		w.title = match r%2==0 { true => "even "+str(r), false => w.names[0] }
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_text_pick(w: W, r: int) -> int {
+	var n = 0
+	w.title = match r%2==0 { true => "even "+str(r), false => w.names[0] }
+	n += churn(r)
+	return n
+}
+
+fn call_text_pick() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_text_pick(w, r) }
+	return sum(w)+n
+}
+
+fn loop_text_unique() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		w.names = unique(["a "+str(r), "b", "a "+str(r), "c", "d"])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_text_unique(w: W, r: int) -> int {
+	var n = 0
+	w.names = unique(["a "+str(r), "b", "a "+str(r), "c", "d"])
+	n += churn(r)
+	return n
+}
+
+fn call_text_unique() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_text_unique(w, r) }
+	return sum(w)+n
+}
+
+fn loop_enum_text() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		w.word = Word.Is("word "+str(r))
+		match w.word {
+			Is(s) => w.title = s
+			Not => n += 1
+		}
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_enum_text(w: W, r: int) -> int {
+	var n = 0
+	w.word = Word.Is("word "+str(r))
+	match w.word {
+		Is(s) => w.title = s
+		Not => n += 1
+	}
+	n += churn(r)
+	return n
+}
+
+fn call_enum_text() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_enum_text(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_field() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let b = Box { p: P { n: r, list: [] } }
+		b.p = w.one
+		push(b.p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_field(w: W, r: int) -> int {
+	var n = 0
+	let b = Box { p: P { n: r, list: [] } }
+	b.p = w.one
+	push(b.p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_field() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_field(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_index() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = [P { n: r, list: [] }, P { n: r, list: [] }]
+		c[1] = w.one
+		push(c[1].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_index(w: W, r: int) -> int {
+	var n = 0
+	let c = [P { n: r, list: [] }, P { n: r, list: [] }]
+	c[1] = w.one
+	push(c[1].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_index() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_index(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_map() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let m: {int: P} = {}
+		m[1] = w.one
+		push(m[1].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_map(w: W, r: int) -> int {
+	var n = 0
+	let m: {int: P} = {}
+	m[1] = w.one
+	push(m[1].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_map() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_map(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_push() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c: [P] = []
+		push(c, w.one)
+		push(c[0].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_push(w: W, r: int) -> int {
+	var n = 0
+	let c: [P] = []
+	push(c, w.one)
+	push(c[0].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_push() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_push(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_insert() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c: [P] = [P { n: r, list: [] }]
+		insert(c, 0, w.one)
+		push(c[0].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_insert(w: W, r: int) -> int {
+	var n = 0
+	let c: [P] = [P { n: r, list: [] }]
+	insert(c, 0, w.one)
+	push(c[0].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_insert() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_insert(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_array() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = array(2, w.one)
+		push(c[1].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_array(w: W, r: int) -> int {
+	var n = 0
+	let c = array(2, w.one)
+	push(c[1].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_array() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_array(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_lists() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let b = P { n: 1, list: [] }
+		b.list = w.one.list
+		push(b.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_lists(w: W, r: int) -> int {
+	var n = 0
+	let b = P { n: 1, list: [] }
+	b.list = w.one.list
+	push(b.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_lists() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_lists(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_deep() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let b = [Box { p: P { n: r, list: [] } }]
+		b[0].p = w.ps[2]
+		let c = b[0]
+		push(c.p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_deep(w: W, r: int) -> int {
+	var n = 0
+	let b = [Box { p: P { n: r, list: [] } }]
+	b[0].p = w.ps[2]
+	let c = b[0]
+	push(c.p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_deep() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_deep(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_var() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		var p = P { n: r, list: [] }
+		if r>3 { p = w.one }
+		push(p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_var(w: W, r: int) -> int {
+	var n = 0
+	var p = P { n: r, list: [] }
+	if r>3 { p = w.one }
+	push(p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_var() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_var(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_pop() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c: [P] = []
+		push(c, w.ps[1])
+		let p = pop(c)
+		push(p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_pop(w: W, r: int) -> int {
+	var n = 0
+	let c: [P] = []
+	push(c, w.ps[1])
+	let p = pop(c)
+	push(p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_pop() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_pop(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_remove() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c: [P] = []
+		push(c, w.ps[1])
+		let p = remove(c, 0)
+		push(p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_remove(w: W, r: int) -> int {
+	var n = 0
+	let c: [P] = []
+	push(c, w.ps[1])
+	let p = remove(c, 0)
+	push(p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_remove() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_remove(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_get() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let m: {int: P} = {}
+		let p = get(m, 1, w.one)
+		push(p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_get(w: W, r: int) -> int {
+	var n = 0
+	let m: {int: P} = {}
+	let p = get(m, 1, w.one)
+	push(p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_get() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_get(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_else() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let q = P { n: r, list: [] }
+		let p = w.none??w.one
+		push(p.list, [r, r+1, r+2])
+		n += len(q.list)
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_else(w: W, r: int) -> int {
+	var n = 0
+	let q = P { n: r, list: [] }
+	let p = w.none??w.one
+	push(p.list, [r, r+1, r+2])
+	n += len(q.list)
+	n += churn(r)
+	return n
+}
+
+fn call_into_else() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_else(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_else_young() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let q: P? = match r%2==0 { true => P { n: r, list: [] }, false => none }
+		let p = q??w.one
+		push(p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_else_young(w: W, r: int) -> int {
+	var n = 0
+	let q: P? = match r%2==0 { true => P { n: r, list: [] }, false => none }
+	let p = q??w.one
+	push(p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_else_young() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_else_young(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_user() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let b = Box { p: P { n: r, list: [] } }
+		put(b, w.one)
+		push(b.p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_user(w: W, r: int) -> int {
+	var n = 0
+	let b = Box { p: P { n: r, list: [] } }
+	put(b, w.one)
+	push(b.p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_user() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_user(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_user_out() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let b = wrap(w.one)
+		push(b.p.list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_user_out(w: W, r: int) -> int {
+	var n = 0
+	let b = wrap(w.one)
+	push(b.p.list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_user_out() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_user_out(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_sort_func() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c = [w.one, P { n: r, list: [] }]
+		sort_by(c, more)
+		push(c[0].list, [r, r+1, r+2])
+		push(c[1].list, [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_sort_func(w: W, r: int) -> int {
+	var n = 0
+	let c = [w.one, P { n: r, list: [] }]
+	sort_by(c, more)
+	push(c[0].list, [r, r+1, r+2])
+	push(c[1].list, [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_sort_func() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_sort_func(w, r) }
+	return sum(w)+n
+}
+
+fn loop_into_slice() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let c: [[[int]]] = [w.one.list]
+		let d = slice(c, 0, 1)
+		push(d[0], [r, r+1, r+2])
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_into_slice(w: W, r: int) -> int {
+	var n = 0
+	let c: [[[int]]] = [w.one.list]
+	let d = slice(c, 0, 1)
+	push(d[0], [r, r+1, r+2])
+	n += churn(r)
+	return n
+}
+
+fn call_into_slice() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_into_slice(w, r) }
+	return sum(w)+n
+}
+
+fn loop_young_only() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 {
+		let b = Box { p: P { n: r, list: [] } }
+		push(b.p.list, [r, r+1, r+2])
+		let c = [b.p]
+		push(c[0].list, [r, r+1, r+2])
+		n += len(b.p.list)
+		n += churn(r)
+	}
+	return sum(w)+n
+}
+
+fn round_young_only(w: W, r: int) -> int {
+	var n = 0
+	let b = Box { p: P { n: r, list: [] } }
+	push(b.p.list, [r, r+1, r+2])
+	let c = [b.p]
+	push(c[0].list, [r, r+1, r+2])
+	n += len(b.p.list)
+	n += churn(r)
+	return n
+}
+
+fn call_young_only() -> long {
+	let w = new()
+	var n = 0
+	for r in 0..40 { n += round_young_only(w, r) }
+	return sum(w)+n
+}
+
+test "slice" {
+	assert loop_slice()==123471274
+	assert call_slice()==123471274
+}
+
+test "slice syntax" {
+	assert loop_slice_syntax()==939824033
+	assert call_slice_syntax()==939824033
+}
+
+test "copy" {
+	assert loop_copy()==939824033
+	assert call_copy()==939824033
+}
+
+test "filter" {
+	assert loop_filter()==392841486
+	assert call_filter()==392841486
+}
+
+test "map same" {
+	assert loop_map_same()==123471274
+	assert call_map_same()==123471274
+}
+
+test "map field" {
+	assert loop_map_field()==123471274
+	assert call_map_field()==123471274
+}
+
+test "map wrap" {
+	assert loop_map_wrap()==123471274
+	assert call_map_wrap()==123471274
+}
+
+test "map call" {
+	assert loop_map_call()==940049559
+	assert call_map_call()==940049559
+}
+
+test "map push" {
+	assert loop_map_push()==123471594
+	assert call_map_push()==123471594
+}
+
+test "sort by" {
+	assert loop_sort_by()==561037642
+	assert call_sort_by()==561037642
+}
+
+test "sort by 2" {
+	assert loop_sort_by_2()==561037642
+	assert call_sort_by_2()==561037642
+}
+
+test "sort by func" {
+	assert loop_sort_by_func()==561037642
+	assert call_sort_by_func()==561037642
+}
+
+test "sort by keeps" {
+	assert loop_sort_by_keeps()==705583506
+	assert call_sort_by_keeps()==705583506
+}
+
+test "any keeps" {
+	assert loop_any_keeps()==123471274
+	assert call_any_keeps()==123471274
+}
+
+test "count stores" {
+	assert loop_count_stores()==55324148
+	assert call_count_stores()==55324148
+}
+
+test "reverse" {
+	assert loop_reverse()==561037642
+	assert call_reverse()==561037642
+}
+
+test "array of" {
+	assert loop_array_of()==123471274
+	assert call_array_of()==123471274
+}
+
+test "array stored" {
+	assert loop_array_stored()==360953903
+	assert call_array_stored()==360953903
+}
+
+test "pop" {
+	assert loop_pop()==561037642
+	assert call_pop()==561037642
+}
+
+test "remove" {
+	assert loop_remove()==866578455
+	assert call_remove()==866578455
+}
+
+test "get" {
+	assert loop_get()==914020247
+	assert call_get()==914020247
+}
+
+test "get default" {
+	assert loop_get_default()==660488262
+	assert call_get_default()==660488262
+}
+
+test "push new" {
+	assert loop_push_new()==423843420
+	assert call_push_new()==423843420
+}
+
+test "insert new" {
+	assert loop_insert_new()==454612498
+	assert call_insert_new()==454612498
+}
+
+test "push inner" {
+	assert loop_push_inner()==953789451
+	assert call_push_inner()==953789451
+}
+
+test "field new" {
+	assert loop_field_new()==342525410
+	assert call_field_new()==342525410
+}
+
+test "index new" {
+	assert loop_index_new()==235116895
+	assert call_index_new()==235116895
+}
+
+test "map new" {
+	assert loop_map_new()==783796653
+	assert call_map_new()==783796653
+}
+
+test "map int" {
+	assert loop_map_int()==111634100
+	assert call_map_int()==111634100
+}
+
+test "map key" {
+	assert loop_map_key()==573379342
+	assert call_map_key()==573379342
+}
+
+test "map read" {
+	assert loop_map_read()==907786207
+	assert call_map_read()==907786207
+}
+
+test "map lit" {
+	assert loop_map_lit()==123471274
+	assert call_map_lit()==123471274
+}
+
+test "arr lit" {
+	assert loop_arr_lit()==449838340
+	assert call_arr_lit()==449838340
+}
+
+test "struct lit" {
+	assert loop_struct_lit()==660488262
+	assert call_struct_lit()==660488262
+}
+
+test "variant" {
+	assert loop_variant()==660488262
+	assert call_variant()==660488262
+}
+
+test "variant stored" {
+	assert loop_variant_stored()==342525452
+	assert call_variant_stored()==342525452
+}
+
+test "match old" {
+	assert loop_match_old()==308125959
+	assert call_match_old()==308125959
+}
+
+test "match value" {
+	assert loop_match_value()==24298096
+	assert call_match_value()==24298096
+}
+
+test "match new" {
+	assert loop_match_new()==809831515
+	assert call_match_new()==809831515
+}
+
+test "optional" {
+	assert loop_optional()==596809101
+	assert call_optional()==596809101
+}
+
+test "or else" {
+	assert loop_or_else()==660488262
+	assert call_or_else()==660488262
+}
+
+test "or new" {
+	assert loop_or_new()==705789750
+	assert call_or_new()==705789750
+}
+
+test "each" {
+	assert loop_each()==947112181
+	assert call_each()==947112181
+}
+
+test "each copy" {
+	assert loop_each_copy()==947112181
+	assert call_each_copy()==947112181
+}
+
+test "each keep" {
+	assert loop_each_keep()==561037642
+	assert call_each_keep()==561037642
+}
+
+test "keys" {
+	assert loop_keys()==190118759
+	assert call_keys()==190118759
+}
+
+test "closure call" {
+	assert loop_closure_call()==660488262
+	assert call_closure_call()==660488262
+}
+
+test "closure capt" {
+	assert loop_closure_capt()==660488262
+	assert call_closure_capt()==660488262
+}
+
+test "closure stores" {
+	assert loop_closure_stores()==660488302
+	assert call_closure_stores()==660488302
+}
+
+test "closure keeps" {
+	assert loop_closure_keeps()==660488302
+	assert call_closure_keeps()==660488302
+}
+
+test "fn field" {
+	assert loop_fn_field()==660488262
+	assert call_fn_field()==660488262
+}
+
+test "func value" {
+	assert loop_func_value()==660488262
+	assert call_func_value()==660488262
+}
+
+test "user same" {
+	assert loop_user_same()==660488262
+	assert call_user_same()==660488262
+}
+
+test "user inner" {
+	assert loop_user_inner()==660488262
+	assert call_user_inner()==660488262
+}
+
+test "user keep" {
+	assert loop_user_keep()==660488302
+	assert call_user_keep()==660488302
+}
+
+test "user link" {
+	assert loop_user_link()==859539428
+	assert call_user_link()==859539428
+}
+
+test "user swap" {
+	assert loop_user_swap()==660488262
+	assert call_user_swap()==660488262
+}
+
+test "user deep" {
+	assert loop_user_deep()==342525410
+	assert call_user_deep()==342525410
+}
+
+test "user result" {
+	assert loop_user_result()==71571430
+	assert call_user_result()==71571430
+}
+
+test "user fails" {
+	assert loop_user_fails()==335845275
+	assert call_user_fails()==335845275
+}
+
+test "later link" {
+	assert loop_later_link()==106506920
+	assert call_later_link()==106506920
+}
+
+test "later outer" {
+	assert loop_later_outer()==254814767
+	assert call_later_outer()==254814767
+}
+
+test "while cond" {
+	assert loop_while_cond()==821272117
+	assert call_while_cond()==821272117
+}
+
+test "text field" {
+	assert loop_text_field()==334181589
+	assert call_text_field()==334181589
+}
+
+test "text join" {
+	assert loop_text_join()==334176415
+	assert call_text_join()==334176415
+}
+
+test "text split" {
+	assert loop_text_split()==334181087
+	assert call_text_split()==334181087
+}
+
+test "text keys" {
+	assert loop_text_keys()==334132103
+	assert call_text_keys()==334132103
+}
+
+test "text pick" {
+	assert loop_text_pick()==334157110
+	assert call_text_pick()==334157110
+}
+
+test "text unique" {
+	assert loop_text_unique()==334116088
+	assert call_text_unique()==334116088
+}
+
+test "enum text" {
+	assert loop_enum_text()==334202452
+	assert call_enum_text()==334202452
+}
+
+test "into field" {
+	assert loop_into_field()==660488262
+	assert call_into_field()==660488262
+}
+
+test "into index" {
+	assert loop_into_index()==660488262
+	assert call_into_index()==660488262
+}
+
+test "into map" {
+	assert loop_into_map()==660488262
+	assert call_into_map()==660488262
+}
+
+test "into push" {
+	assert loop_into_push()==660488262
+	assert call_into_push()==660488262
+}
+
+test "into insert" {
+	assert loop_into_insert()==660488262
+	assert call_into_insert()==660488262
+}
+
+test "into array" {
+	assert loop_into_array()==660488262
+	assert call_into_array()==660488262
+}
+
+test "into lists" {
+	assert loop_into_lists()==660488262
+	assert call_into_lists()==660488262
+}
+
+test "into deep" {
+	assert loop_into_deep()==939824033
+	assert call_into_deep()==939824033
+}
+
+test "into var" {
+	assert loop_into_var()==128372653
+	assert call_into_var()==128372653
+}
+
+test "into pop" {
+	assert loop_into_pop()==123471274
+	assert call_into_pop()==123471274
+}
+
+test "into remove" {
+	assert loop_into_remove()==123471274
+	assert call_into_remove()==123471274
+}
+
+test "into get" {
+	assert loop_into_get()==660488262
+	assert call_into_get()==660488262
+}
+
+test "into else" {
+	assert loop_into_else()==660488262
+	assert call_into_else()==660488262
+}
+
+test "into else young" {
+	assert loop_into_else_young()==213651097
+	assert call_into_else_young()==213651097
+}
+
+test "into user" {
+	assert loop_into_user()==660488262
+	assert call_into_user()==660488262
+}
+
+test "into user out" {
+	assert loop_into_user_out()==660488262
+	assert call_into_user_out()==660488262
+}
+
+test "into sort func" {
+	assert loop_into_sort_func()==660488262
+	assert call_into_sort_func()==660488262
+}
+
+test "into slice" {
+	assert loop_into_slice()==660488262
+	assert call_into_slice()==660488262
+}
+
+test "young only" {
+	assert loop_young_only()==334121276
+	assert call_young_only()==334121276
+}
+
+fn main() {
+	print("ok")
+}

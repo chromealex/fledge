@@ -97,6 +97,16 @@ static tn_arr *chain(int depth) {
 }
 
 int main(int argc, char **argv) {
+    tn_group range = {0};
+    range.lo = INT64_MIN;
+    range.hi = INT64_MAX;
+    range.parts = 2;
+    if (tn_part_bound(&range, 0) != INT64_MIN || tn_part_bound(&range, 1) != -1 ||
+        tn_part_bound(&range, 2) != INT64_MAX) { puts("FAIL full range partition"); return 1; }
+    range.lo = -5;
+    range.hi = 5;
+    range.parts = 3;
+    if (tn_part_bound(&range, 1) != -2 || tn_part_bound(&range, 2) != 1) { puts("FAIL uneven partition"); return 1; }
     int deep = argc > 1 && !strcmp(argv[1], "deep");
     tn_init();
     tn_gspare_n = 1 << 20; // free chunks go back at once, so that the memory counted below is only what is kept

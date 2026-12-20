@@ -1,0 +1,88 @@
+struct Item {
+	name: str
+	tags: [str]
+}
+
+struct Cell {
+	on: [fn(int) -> str]
+	last: Item
+}
+
+fn text(i: int) -> str {
+	return "text number "+str(i)+" that is long enough"
+}
+
+fn item(i: int) -> Item {
+	return Item { name: text(i), tags: [text(i)] }
+}
+
+// gives its argument back only after a few calls: the result and the parameter are one
+fn walk(a: [Item], n: int) -> [Item] {
+	if n==0 { return a }
+	let b = walk(a, n-1)
+	push(b, item(n))
+	return b
+}
+
+// the parameter is replaced by a part of itself
+fn deep(c: Cell, i: int) {
+	var at = c.last
+	while len(at.tags)<3 {
+		push(at.tags, text(i))
+	}
+	at = Item { name: text(i), tags: at.tags }
+	c.last = at
+}
+
+fn later(c: Cell, i: int) {
+	let got = item(i)
+	push(c.on, k => got.name+str(k))
+}
+
+fn sorted(a: [Item]) -> [Item] {
+	let b = a[0..len(a)]
+	sort_by(b, x => x.name)
+	return b
+}
+
+fn good(s: str) -> bool {
+	return starts_with(s, "text number ")
+}
+
+test "a list that grows from its own parts, sorted copies, a kept function value" {
+	let c = Cell { on: [], last: item(0) }
+	let all = [item(0)]
+	var out: [Item] = []
+	var bad = 0
+	for r in 1..300 {
+		let few = walk([], r%4)
+		let same = walk(all, r%2)
+		if len(same)>0 { push(same[0].tags, text(r)) }
+		for x in few { push(all, x) }
+		for x in sorted(all) { if len(x.tags)<4 { push(x.tags, text(r)) } }
+		deep(c, r)
+		if r%10==0 { later(c, r) }
+		out = filter(few, x => len(x.tags)>0)
+		for x in out { push(x.tags, text(r)) }
+		let box = [out]
+		push(box[0], item(r))
+		var other = out
+		other = sorted(all)
+		push(other[0].tags, text(r))
+		let m = { "a": all, "b": few }
+		if len(m["a"])>0 { m["a"][len(all)-1].name = text(r) }
+		c.last.tags = map(all, x => x.name)
+		for x in all { for t in x.tags { if !good(t) { bad++ } } }
+		for x in all { if !good(x.name) { bad++ } }
+		for f in c.on { if !good(f(1)) { bad++ } }
+		for x in out { for t in x.tags { if !good(t) { bad++ } } }
+		if !good(c.last.name) { bad++ }
+	}
+	assert bad==0
+	assert len(all)==601
+	assert len(out)==4
+}
+
+fn main() {
+	print("ok")
+}

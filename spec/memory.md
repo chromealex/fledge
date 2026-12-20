@@ -26,6 +26,26 @@ Memory is given back by regions, never one value at a time:
   listed in their region and freed with it. The region is always that of the array or map they belong to. Builds
   with `--emit-c` and `-fsanitize=address` stop with a message where that is not so; tests/memory.sh makes them.
 
+- **Calls that store into their arguments.** A function whose only stores into data it did not make are of such
+  values (texts, numbers, literals) is called from a keep loop like a store: the loop gives it the arena of the
+  oldest data it passes (`tn_ks`), and the function puts what it stores into that data there. So
+  `for line in lines { add(totals, parse(line)) }` frees each parsed line.
+- **Made in this round.** A store, push or call keeps nothing when everything that its place or the arguments it stores
+  into lead to was made in the same round: `let c = Ctx { .. }; fill(c)` frees `c` and all that `fill` put into it.
+  The compiler follows each way one value gets into another, through functions and recursion too; a struct
+  that holds one array from before the loop counts as old. Unknown, so old: module-level variables, captured
+  values, results of function values, data of other threads.
+- **Long temporaries.** A text read by `read_file` (or trimmed, replaced, upper- or lower-cased from one) that only
+  one `split`, `trim`, `replace`, `upper` or `lower` sees is freed right after that call. Files of 2 MB and more are
+  read into pages of their own, which go back to the system when they are freed.
+- **Split loops.** `for x in split(s, sep)` makes each piece in its round, without the array of all pieces; a
+  piece that the round stores into older data is kept like any value made in the round.
+- **Returns from keep loops.** A `return` inside keep loops ends their arenas when the value is a number, a
+  plain value, a text (copied below them first), data from outside them, `{}`, or an array, struct or enum value
+  written in the `return` itself with numbers and texts in it (made below them). The last is also what `?` and
+  `fail` give back. A loop with a `return` of other data made in a round is no keep loop.
+- **Results of standard C.** `encoding` writes its results in place in a Fledge text, and the libsodium
+  functions of `crypto` read their texts in place: no copies of large data.
 - **Replaced values.** A store in such a loop that replaces a text, array, map, struct or enum in older data
   (`w.labels[i] = ...`, `w.focus = Ent { ... }`, `m[k] = ...`, `w.ents = []`) frees the old value with its parts
   when this run of the loop made it, and the memory is used again from the next round on. Memory then stays flat
@@ -40,18 +60,31 @@ Memory is given back by regions, never one value at a time:
     began, or by an earlier call, are never freed;
   - what a round read stays valid until the round ends, also a value it replaced: that is freed at the start of the
     next round, with the parts it has then; values of the round are gone then, and functions it
-    called cannot keep anything (a call that stores into older data makes the loop an ordinary one).
-  Texts of more than 4 KB and items of old arrays and maps that are not overwritten (`pop`, `remove`) are not
-  freed this way.
+    called keep nothing of it: a loop that calls a function storing into older data (`Keep::calls`) frees no
+    replaced values.
+  What `pop` and `remove` take out of older data is freed like a replaced value, with the key of a map entry; or it
+  moves, when it is stored into one other place. In `let x = pop(a)` followed by `if keep { push(b, x) }`, when
+  that push is the only use of x, the item moves on the true branch and is discarded on the false branch.
+  Texts of more than 4 KB are not freed this way.
+- **New values made by calls.** A literal is made directly in the arena of the place that it is stored into. The value of
+  a call is moved there when the round ends with it: `w.row = map(a, f)`, `w.grid[i] = array(n, 0)`,
+  `w.names = split(s, ",")`, `w.box = make_box(r)`, also for a value that is several of these. Small data is copied, the
+  data of a large array only changes its owner. The same holds for a variable stored once in the same loop body.
+  With `let b = array(n, 0)`, then `b[0] = 1` and `w.row = b`, b is made there and stays the same data as
+  `w.row`, so later changes through either show in both. This needs a value that has no other name:
+  - `array` with plain items or texts; `copy`, slices, `filter`, `unique`, `keys`, `range` and `split` with such items
+    (items that are arrays or structs belong to the other array too); `map` with a function that makes each item;
+  - a function of the program that cannot give back something older: no parameter, no module-level variable that it or
+    a function it calls uses, and no C function can give it data of a type in the result, and no two parts of the result
+    have the same type, unless they are texts or plain values.
 
 A loop that stores anything else into older data (a young array held in a variable, a call to a function that
-keeps what it gets, a `parallel for` whose slots or items get texts, arrays or structs) frees nothing per round, as before. What it made stays until an enclosing region ends, or
-until the program ends.
+keeps what it gets in other ways, a `parallel for` whose slots or items get texts, arrays or structs) frees nothing per round,
+as before. What it made stays until an enclosing region ends or the program ends.
 
 This matters for functions that a loop calls each frame, and for callbacks from C alike. `g.items = []` in such a
 function leaves the old array behind at every call: 4 KB for 500 ints, about 0.8 GB an hour at 60 frames a second. So
-does a loop that replaces the array itself but also calls a function that stores into older data, and a local array
-that grows in a function it was passed to.
+does a loop that replaces the array itself but also calls a function that stores into older data.
 A function or callback that stores into older data also keeps what it makes for itself.
 
 These ways keep memory flat (tests/memory/frame_calls.fdg):
@@ -115,6 +148,8 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
 
 ## Limits
 
+- These loops still free nothing per round: one that calls a function value; one that calls a function which stores a
+  struct or array from a variable or a call into data older than the loop (`push(all.nodes, parse(line))`).
 - A value stored into a long-lived container stays as long as the container when the store is not in a keep loop
   (see "Replaced values"), or when the loop also stores a value of its type read from older data.
 - Values that a loop inside another such loop replaces in data older than both (levels outside, frames inside) are freed
@@ -122,19 +157,72 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
   such a value: a variable or the array of a `for x in` whose type is or contains a type that is freed, or a function
   value. Then they are freed at the next round of the outer loop, and until then memory grows with the rounds of the
   inner one. A loop in a function of its own frees them in each of its rounds.
-- `+=` on a text in a field, an array item or a map value (`d.text += "..."`) makes a new text each time, so building a
-  long text that way takes time and memory that grow with the square of its length. Collect it in a local variable,
-  which grows in place, or in an array and `join` it at the end, and store the result.
+- A function that gets data of the type that it returns (`fn smooth(a: [int]) -> [int]`) may return what it got. A loop that
+  stores its value into older data then frees nothing per round. Copy the value into an array of the round and store
+  that (`let b = array(0, 0)`, `for x in smooth(a) { push(b, x) }`), or let the function change an array in place.
+- A counted loop whose only work is `d.text += piece` grows the text in a local buffer. Nested counted loops
+  work too. The receiver must be a variable. Bounds and pieces can use literals, variables, `str` and `len`.
+  Field reads (even through another name), arithmetic, `chr` and parsing prevent this. Programs with globals,
+  callbacks, concurrency, exports or active struct invariants keep each store in the loop.
+  Other field appends and appends to individual array or map items can copy every prefix and use quadratic
+  space. For those, build the text in a local variable or collect an array and `join` it at the end.
 - Texts of more than 64 KB come from `malloc` and are freed only at exit.
 - The interpreter (`--interpret`) frees loop rounds and functions, but has no keep loops yet: it asks
   `Facts::cleans` only. Its hook is `own::plan`, as in the backends; with keep loops it needs `Keep::drops` and
-  `Keep::reuse` too (tn_side_enter_f, tn_side_round, tn_drop_in, tn_keep_new, tn_map_put_drop).
+  `Keep::reuse` too (tn_side_enter_f, tn_side_round, tn_drop_in, tn_keep_new, tn_map_put_drop, tn_map_del_drop, tn_keep_made).
 
 ## For the compiler
 
-`src/own.rs` finds the keep loops and the target arena of each store. The backends ask `Keep` at three places:
+`src/links.rs` knows which values may be connected: classes of variables and values in each function, and a summary
+of each function for its callers (`Sum`). With `FLEDGE_TEST_NO_LINKS=1` in the environment of the compiler it
+answers "old" to everything; only for tests that compare both.
+`src/own.rs` finds the keep loops and the target arena of each store. The backends ask `Keep` at four places:
 the loop (`tn_side_enter`, a release per round, `tn_side_exit`), each store into older data (`tn_keep_str`,
-`tn_set_in`, `tn_append_in`, `tn_map_put_in`, `*_in` allocations of literals) and each push (`tn_grow_in`).
+`tn_set_in`, `tn_append_in`, `tn_map_put_in`, `*_in` allocations of literals), each push (`tn_grow_in`), and each
+call of a function of `Facts::pkeep` (`tn_ks = side` before it; the function takes it first, and
+`own::Target::Outer` stands for it).
 Loops that free replaced values (`Keep::reuse`) enter with `tn_side_enter_f`, call `tn_side_round` at the start of
 each round, call `tn_drop_in` with the shape of the old value (`own::shape`) before a store of `Keep::drops`, and
-keep texts with `tn_keep_new`, map values with `tn_map_put_drop`. Threads that share data will need counts or a shared arena only at these points.
+keep texts with `tn_keep_new`, map values with `tn_map_put_drop`. `Keep::made` lists the stored values that
+`tn_keep_made` moves, `Keep::outs` each `pop` and `remove` that calls `tn_drop_in` or `tn_map_del_drop`. Threads that share data will need counts or a shared arena only at these points.
+
+What a round frees is safe because nothing older can point at it. That rests on these rules; each has a program that
+reads freed memory without it (`tests/ok/keep_rules.fdg` has a test with the number of each of 1 to 9):
+
+1. `param_keepers` takes a function only if everything it stores into data of its parameters is made by the store
+   itself (a text that is copied, a literal, a call that takes the arena). A value that exists already cannot move to
+   another arena, so a loop around a call that stores one frees nothing the call made.
+2. A function that keeps in any other way takes no arena, and neither does any function on the way to it.
+3. `target`: a store goes into the arena of the oldest data that it may reach, over all arguments that a call stores
+   into. Memory that lives too long is waste; memory that lives too short would be a fault.
+4. `round`: a value counts as made in this round only if everything in its class is. A new struct that holds an old
+   array is old.
+5. A loop in such a function frees its own rounds, and what it stores for the caller goes into the arena the caller
+   gave (`Target::Outer`), never into the one of the loop.
+6. A function takes `tn_ks` before anything else and passes it on by setting it again right before each call, after
+   the arguments: no call in between can take it.
+7. `calls` sees every call of a statement, also in conditions, arguments and arms. One that is missed would store
+   into the arena of the round.
+8. A loop frees a replaced value only when no called function may have shared it.
+9. A function that stores into data no argument leads to, or calls a function value that may, is `wild`: a loop
+   around it frees only what the calls cannot have kept.
+10. At run time, data that grows does so in the arena it is in (`tn_home`), because the target of 3 can be older than
+    the array or map itself (`tests/ok/keep_map_choice.fdg`); the key and the value still go to the target: an older
+    arena is safe for them.
+11. After a runtime error that is caught, `tn_sides` and `tn_ks` are as they were before (`tn_sides_back`): side
+    arenas are in stack frames that are gone.
+12. Hot reload (`src/hot.rs`) refuses a change of a summary or of `pkeep` of a function that running code may call
+    (`tests/hot.sh`, "edit").
+13. A store is made safe only where `src/own.rs` sees it: in the code of the loop, or in a function that the loop calls
+    and gives the arena. What parts of `parallel` store into slots, and what a function does that is handed over by
+    name, counts as kept (`tests/ok/keep_by_name.fdg`, `tests/ok/parallel_slots_loop.fdg`).
+14. A loop and its target are on the same thread. `tn_ks` never goes to a part, a task or a function value.
+15. `return` out of keep loops copies what it gives back below them, or their arenas become part of the current one
+    (`exits`, `below`, `tn_side_drop`).
+16. What is freed before its round ends (`tn_drop_text`, the `_own` functions) was made by the expression itself, and
+    nothing else names it (`fresh_text`).
+17. A null target means the current arena.
+
+What is not known counts as kept, so that a case that was forgotten costs memory and no data. `src/fast.rs` names
+every expression, built-in and operation of threads that keeps nothing. It leaves a store to `src/own.rs` only by
+writing it down (`Look::trust`), and a loop in which `own::plan` has no place for one of these frees nothing.

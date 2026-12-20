@@ -1,0 +1,32 @@
+fn text(i: int) -> str {
+	return "text number "+str(i)+" that is long enough"
+}
+
+// A store into a map that is sometimes older than all rounds and sometimes made in this one: what the map outgrows
+// and its new entries have to stay where the map is.
+fn rounds(n0: int) -> int {
+	let old: {str: str} = {}
+	var n = n0
+	for r in 0..8 {
+		let young: {str: str} = {}
+		for k in 0..2 {
+			let pick = match (r+k)%5 { 0 => old, _ => young }
+			for i in 0..3000 {
+				let junk = text(i+1)
+				pick[text(i%2500)] = text(i+r)
+			}
+		}
+		n += len(young)
+	}
+	for k in keys(old) { assert starts_with(old[k], "text number ") }
+	return n+len(old)
+}
+
+fn main() {
+	var t = 0
+	for i in 0..20 {
+		let waste = text(i)
+		t = (t+rounds(i))%1000003+len(waste)-len(waste)
+	}
+	assert t==450190
+}
