@@ -1022,6 +1022,11 @@ impl Parser {
         if self.cur().nl || !matches!(self.cur().t, T::Id(_)) {
             return Ok(None);
         }
+        // Let where_clause diagnose a foreign bound after a fallible return.
+        // An error type named where still works without the identifier and colon.
+        if clauses && self.at_any_word(&["where"]) && matches!(self.next().t, T::Id(_)) && matches!(self.t[self.i + 2].t, T::P(":")) {
+            return Ok(None);
+        }
         // Only a function result can end in a contract. In "int!requires {"
         // the brace opens the body, so requires must name the error type.
         if clauses && self.at_any_word(&["requires", "ensures"]) {
@@ -1666,7 +1671,8 @@ impl Parser {
             } else {
                 arm.body.push(self.stmt(true)?);
             }
-            let block = self.t[self.i - 1].t == T::P("}");
+            // A map or struct expression ending in } is still a value arm.
+            let block = arm.value.is_none() && self.t[self.i - 1].t == T::P("}");
             let more = self.semicolons(",") | self.eat(",");
             arm.sp = st.to(self.prev());
             arms.push(arm);
