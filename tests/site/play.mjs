@@ -62,11 +62,13 @@ try {
 		await page.focus("#tokens .scroll");
 		await page.keyboard.press("ArrowRight");
 		const tip = await page.locator("#tokens .tip").first().textContent();
+		await page.locator("#tab-channels").click();
+		const channels = await open(page) === "channels" && await page.locator("#channels .chart[data-chart]").count() === 2;
 		const plain = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
 		await plain.goto(at, { timeout: T });
 		const all = (await Promise.all((await plain.locator(".panel").all()).map(x => x.isVisible()))).every(Boolean);
-		const ok = byLink === "memory" && byKey === "tokens #tokens" && !off && tip.includes("Fledge") && all;
-		console.log(JSON.stringify({ name: "bench", mode: "tabs", exit: ok ? 0 : 1, out: ok ? "" : JSON.stringify({ byLink, byKey, off, tip, all }), state: "done" }));
+		const ok = channels && byLink === "memory" && byKey === "tokens #tokens" && !off && tip.includes("Fledge") && all;
+		console.log(JSON.stringify({ name: "bench", mode: "tabs", exit: ok ? 0 : 1, out: ok ? "" : JSON.stringify({ byLink, byKey, off, tip, all, channels }), state: "done" }));
 		if (!ok) code = 1;
 	}
 	// on a phone no page is wider than the screen

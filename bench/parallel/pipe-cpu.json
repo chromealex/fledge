@@ -1,0 +1,945 @@
+{
+  "machine": "macOS-15.6-arm64-arm-64bit",
+  "load_before": [
+    21.29150390625,
+    23.0947265625,
+    23.078125
+  ],
+  "runs": 5,
+  "size": 2000000,
+  "fledge": "fledge 1.0.0 (70deceb19a)",
+  "go": "go version go1.27.5 darwin/arm64",
+  "results": [
+    {
+      "workers": 1,
+      "median": {
+        "Fledge release": {
+          "wall_ms": 164.6565,
+          "cpu_ms": 261.40499999999975,
+          "user_ms": 245.854,
+          "system_ms": 15.834000000000014
+        },
+        "Fledge fast": {
+          "wall_ms": 226.058584,
+          "cpu_ms": 350.0480000000001,
+          "user_ms": 330.93800000000016,
+          "system_ms": 18.869999999999997
+        },
+        "Go": {
+          "wall_ms": 267.153166,
+          "cpu_ms": 261.64300000000003,
+          "user_ms": 257.50100000000043,
+          "system_ms": 4.630999999999997
+        }
+      },
+      "samples": [
+        {
+          "round": 0,
+          "language": "Fledge release",
+          "wall_ms": 603.529834,
+          "user_ms": 254.60000000000005,
+          "system_ms": 16.683000000000003,
+          "cpu_ms": 271.2830000000001
+        },
+        {
+          "round": 0,
+          "language": "Fledge fast",
+          "wall_ms": 577.286083,
+          "user_ms": 345.888,
+          "system_ms": 19.674999999999997,
+          "cpu_ms": 365.563
+        },
+        {
+          "round": 0,
+          "language": "Go",
+          "wall_ms": 293.928667,
+          "user_ms": 257.393,
+          "system_ms": 4.6800000000000175,
+          "cpu_ms": 262.073
+        },
+        {
+          "round": 1,
+          "language": "Fledge fast",
+          "wall_ms": 226.058584,
+          "user_ms": 330.93800000000016,
+          "system_ms": 19.10999999999996,
+          "cpu_ms": 350.0480000000001
+        },
+        {
+          "round": 1,
+          "language": "Go",
+          "wall_ms": 267.328875,
+          "user_ms": 257.6109999999998,
+          "system_ms": 4.630999999999997,
+          "cpu_ms": 262.2419999999998
+        },
+        {
+          "round": 1,
+          "language": "Fledge release",
+          "wall_ms": 164.6565,
+          "user_ms": 245.854,
+          "system_ms": 15.834000000000014,
+          "cpu_ms": 261.68800000000005
+        },
+        {
+          "round": 2,
+          "language": "Go",
+          "wall_ms": 267.153166,
+          "user_ms": 257.12,
+          "system_ms": 4.523,
+          "cpu_ms": 261.64300000000003
+        },
+        {
+          "round": 2,
+          "language": "Fledge release",
+          "wall_ms": 166.334291,
+          "user_ms": 251.27599999999984,
+          "system_ms": 15.896000000000022,
+          "cpu_ms": 267.17199999999985
+        },
+        {
+          "round": 2,
+          "language": "Fledge fast",
+          "wall_ms": 224.796083,
+          "user_ms": 328.24600000000004,
+          "system_ms": 18.311999999999994,
+          "cpu_ms": 346.55800000000005
+        },
+        {
+          "round": 3,
+          "language": "Fledge release",
+          "wall_ms": 163.55975,
+          "user_ms": 244.22800000000012,
+          "system_ms": 15.465000000000007,
+          "cpu_ms": 259.69300000000015
+        },
+        {
+          "round": 3,
+          "language": "Fledge fast",
+          "wall_ms": 230.923667,
+          "user_ms": 338.65599999999984,
+          "system_ms": 18.869999999999997,
+          "cpu_ms": 357.52599999999984
+        },
+        {
+          "round": 3,
+          "language": "Go",
+          "wall_ms": 266.185459,
+          "user_ms": 256.13699999999983,
+          "system_ms": 4.7159999999999975,
+          "cpu_ms": 260.85299999999984
+        },
+        {
+          "round": 4,
+          "language": "Fledge fast",
+          "wall_ms": 231.359959,
+          "user_ms": 338.6480000000001,
+          "system_ms": 18.342999999999996,
+          "cpu_ms": 356.9910000000001
+        },
+        {
+          "round": 4,
+          "language": "Go",
+          "wall_ms": 268.499583,
+          "user_ms": 258.05300000000034,
+          "system_ms": 4.803000000000002,
+          "cpu_ms": 262.85600000000034
+        },
+        {
+          "round": 4,
+          "language": "Fledge release",
+          "wall_ms": 165.012916,
+          "user_ms": 245.9509999999998,
+          "system_ms": 15.453999999999969,
+          "cpu_ms": 261.40499999999975
+        },
+        {
+          "round": 5,
+          "language": "Go",
+          "wall_ms": 266.360167,
+          "user_ms": 257.50100000000043,
+          "system_ms": 4.1360000000000285,
+          "cpu_ms": 261.63700000000046
+        },
+        {
+          "round": 5,
+          "language": "Fledge release",
+          "wall_ms": 164.547875,
+          "user_ms": 242.9269999999999,
+          "system_ms": 15.989000000000031,
+          "cpu_ms": 258.91599999999994
+        },
+        {
+          "round": 5,
+          "language": "Fledge fast",
+          "wall_ms": 225.593917,
+          "user_ms": 329.25199999999944,
+          "system_ms": 19.073000000000008,
+          "cpu_ms": 348.3249999999995
+        }
+      ],
+      "vs_go": {
+        "Fledge release": {
+          "wall_delta_ms": -102.496666,
+          "cpu_delta_ms": -0.23800000000028376,
+          "wall_wins": 5,
+          "cpu_wins": 4,
+          "both_wins": 4
+        },
+        "Fledge fast": {
+          "wall_delta_ms": -41.094582,
+          "cpu_delta_ms": 88.40500000000009,
+          "wall_wins": 5,
+          "cpu_wins": 0,
+          "both_wins": 0
+        }
+      }
+    },
+    {
+      "workers": 4,
+      "median": {
+        "Fledge release": {
+          "wall_ms": 242.632209,
+          "cpu_ms": 579.6079999999986,
+          "user_ms": 519.8899999999984,
+          "system_ms": 62.44099999999997
+        },
+        "Fledge fast": {
+          "wall_ms": 279.111042,
+          "cpu_ms": 771.8469999999988,
+          "user_ms": 708.864000000002,
+          "system_ms": 63.511000000000315
+        },
+        "Go": {
+          "wall_ms": 436.966792,
+          "cpu_ms": 1179.1540000000005,
+          "user_ms": 849.3390000000005,
+          "system_ms": 329.81499999999994
+        }
+      },
+      "samples": [
+        {
+          "round": 0,
+          "language": "Fledge release",
+          "wall_ms": 247.858041,
+          "user_ms": 533.0890000000004,
+          "system_ms": 63.36299999999995,
+          "cpu_ms": 596.4520000000003
+        },
+        {
+          "round": 0,
+          "language": "Fledge fast",
+          "wall_ms": 277.791709,
+          "user_ms": 704.4959999999998,
+          "system_ms": 63.365,
+          "cpu_ms": 767.8609999999998
+        },
+        {
+          "round": 0,
+          "language": "Go",
+          "wall_ms": 420.461166,
+          "user_ms": 824.7390000000001,
+          "system_ms": 324.24299999999994,
+          "cpu_ms": 1148.982
+        },
+        {
+          "round": 1,
+          "language": "Fledge fast",
+          "wall_ms": 281.7495,
+          "user_ms": 723.5139999999998,
+          "system_ms": 62.71600000000011,
+          "cpu_ms": 786.2299999999999
+        },
+        {
+          "round": 1,
+          "language": "Go",
+          "wall_ms": 433.659041,
+          "user_ms": 849.3390000000005,
+          "system_ms": 329.81499999999994,
+          "cpu_ms": 1179.1540000000005
+        },
+        {
+          "round": 1,
+          "language": "Fledge release",
+          "wall_ms": 249.007542,
+          "user_ms": 540.8249999999999,
+          "system_ms": 62.44099999999997,
+          "cpu_ms": 603.2659999999998
+        },
+        {
+          "round": 2,
+          "language": "Go",
+          "wall_ms": 419.342833,
+          "user_ms": 822.3819999999993,
+          "system_ms": 318.2799999999999,
+          "cpu_ms": 1140.6619999999991
+        },
+        {
+          "round": 2,
+          "language": "Fledge release",
+          "wall_ms": 242.632209,
+          "user_ms": 513.0400000000002,
+          "system_ms": 63.46300000000005,
+          "cpu_ms": 576.5030000000003
+        },
+        {
+          "round": 2,
+          "language": "Fledge fast",
+          "wall_ms": 279.038542,
+          "user_ms": 695.132000000001,
+          "system_ms": 66.55999999999995,
+          "cpu_ms": 761.6920000000009
+        },
+        {
+          "round": 3,
+          "language": "Fledge release",
+          "wall_ms": 237.564625,
+          "user_ms": 494.23799999999926,
+          "system_ms": 63.08000000000003,
+          "cpu_ms": 557.3179999999993
+        },
+        {
+          "round": 3,
+          "language": "Fledge fast",
+          "wall_ms": 277.024625,
+          "user_ms": 690.7420000000002,
+          "system_ms": 63.511000000000315,
+          "cpu_ms": 754.2530000000005
+        },
+        {
+          "round": 3,
+          "language": "Go",
+          "wall_ms": 759.721542,
+          "user_ms": 816.4470000000001,
+          "system_ms": 310.83399999999983,
+          "cpu_ms": 1127.281
+        },
+        {
+          "round": 4,
+          "language": "Fledge fast",
+          "wall_ms": 279.111042,
+          "user_ms": 712.7769999999991,
+          "system_ms": 59.06999999999974,
+          "cpu_ms": 771.8469999999988
+        },
+        {
+          "round": 4,
+          "language": "Go",
+          "wall_ms": 436.966792,
+          "user_ms": 861.0940000000014,
+          "system_ms": 335.1820000000001,
+          "cpu_ms": 1196.2760000000014
+        },
+        {
+          "round": 4,
+          "language": "Fledge release",
+          "wall_ms": 242.384625,
+          "user_ms": 519.8899999999984,
+          "system_ms": 59.71800000000016,
+          "cpu_ms": 579.6079999999986
+        },
+        {
+          "round": 5,
+          "language": "Go",
+          "wall_ms": 518.215417,
+          "user_ms": 850.1189999999995,
+          "system_ms": 340.87800000000004,
+          "cpu_ms": 1190.9969999999994
+        },
+        {
+          "round": 5,
+          "language": "Fledge release",
+          "wall_ms": 245.31075,
+          "user_ms": 536.6759999999999,
+          "system_ms": 59.28500000000003,
+          "cpu_ms": 595.961
+        },
+        {
+          "round": 5,
+          "language": "Fledge fast",
+          "wall_ms": 282.358375,
+          "user_ms": 708.864000000002,
+          "system_ms": 67.22399999999995,
+          "cpu_ms": 776.0880000000019
+        }
+      ],
+      "vs_go": {
+        "Fledge release": {
+          "wall_delta_ms": -194.334583,
+          "cpu_delta_ms": -599.5460000000019,
+          "wall_wins": 5,
+          "cpu_wins": 5,
+          "both_wins": 5
+        },
+        "Fledge fast": {
+          "wall_delta_ms": -157.85575,
+          "cpu_delta_ms": -407.3070000000016,
+          "wall_wins": 5,
+          "cpu_wins": 5,
+          "both_wins": 5
+        }
+      }
+    },
+    {
+      "workers": 8,
+      "median": {
+        "Fledge release": {
+          "wall_ms": 281.418666,
+          "cpu_ms": 888.0759999999999,
+          "user_ms": 739.4490000000005,
+          "system_ms": 148.62699999999938
+        },
+        "Fledge fast": {
+          "wall_ms": 325.239417,
+          "cpu_ms": 1104.8010000000002,
+          "user_ms": 942.0719999999995,
+          "system_ms": 163.39499999999953
+        },
+        "Go": {
+          "wall_ms": 511.915,
+          "cpu_ms": 1982.5179999999998,
+          "user_ms": 1032.4589999999994,
+          "system_ms": 950.0590000000004
+        }
+      },
+      "samples": [
+        {
+          "round": 0,
+          "language": "Fledge release",
+          "wall_ms": 781.167458,
+          "user_ms": 782.8809999999997,
+          "system_ms": 142.598,
+          "cpu_ms": 925.4789999999998
+        },
+        {
+          "round": 0,
+          "language": "Fledge fast",
+          "wall_ms": 342.698875,
+          "user_ms": 1010.387999999999,
+          "system_ms": 166.96899999999994,
+          "cpu_ms": 1177.356999999999
+        },
+        {
+          "round": 0,
+          "language": "Go",
+          "wall_ms": 528.207459,
+          "user_ms": 1088.4570000000017,
+          "system_ms": 986.9529999999997,
+          "cpu_ms": 2075.4100000000017
+        },
+        {
+          "round": 1,
+          "language": "Fledge fast",
+          "wall_ms": 325.239417,
+          "user_ms": 942.0719999999995,
+          "system_ms": 162.72900000000055,
+          "cpu_ms": 1104.8010000000002
+        },
+        {
+          "round": 1,
+          "language": "Go",
+          "wall_ms": 517.619625,
+          "user_ms": 1058.1719999999991,
+          "system_ms": 982.9319999999999,
+          "cpu_ms": 2041.103999999999
+        },
+        {
+          "round": 1,
+          "language": "Fledge release",
+          "wall_ms": 281.418666,
+          "user_ms": 739.4490000000005,
+          "system_ms": 148.62699999999938,
+          "cpu_ms": 888.0759999999999
+        },
+        {
+          "round": 2,
+          "language": "Go",
+          "wall_ms": 510.445167,
+          "user_ms": 1029.9779999999998,
+          "system_ms": 938.6030000000005,
+          "cpu_ms": 1968.5810000000004
+        },
+        {
+          "round": 2,
+          "language": "Fledge release",
+          "wall_ms": 297.732791,
+          "user_ms": 791.7699999999996,
+          "system_ms": 157.50499999999957,
+          "cpu_ms": 949.2749999999992
+        },
+        {
+          "round": 2,
+          "language": "Fledge fast",
+          "wall_ms": 340.9435,
+          "user_ms": 1006.6710000000007,
+          "system_ms": 169.74599999999995,
+          "cpu_ms": 1176.4170000000006
+        },
+        {
+          "round": 3,
+          "language": "Fledge release",
+          "wall_ms": 287.485459,
+          "user_ms": 766.5149999999983,
+          "system_ms": 153.09600000000057,
+          "cpu_ms": 919.6109999999989
+        },
+        {
+          "round": 3,
+          "language": "Fledge fast",
+          "wall_ms": 318.646667,
+          "user_ms": 922.0670000000019,
+          "system_ms": 167.07999999999944,
+          "cpu_ms": 1089.1470000000013
+        },
+        {
+          "round": 3,
+          "language": "Go",
+          "wall_ms": 513.639083,
+          "user_ms": 1032.4589999999994,
+          "system_ms": 950.0590000000004,
+          "cpu_ms": 1982.5179999999998
+        },
+        {
+          "round": 4,
+          "language": "Fledge fast",
+          "wall_ms": 322.1395,
+          "user_ms": 936.2349999999999,
+          "system_ms": 163.39499999999953,
+          "cpu_ms": 1099.6299999999994
+        },
+        {
+          "round": 4,
+          "language": "Go",
+          "wall_ms": 511.915,
+          "user_ms": 1040.5359999999994,
+          "system_ms": 974.1949999999999,
+          "cpu_ms": 2014.7309999999993
+        },
+        {
+          "round": 4,
+          "language": "Fledge release",
+          "wall_ms": 278.975625,
+          "user_ms": 737.6840000000016,
+          "system_ms": 137.35199999999992,
+          "cpu_ms": 875.0360000000014
+        },
+        {
+          "round": 5,
+          "language": "Go",
+          "wall_ms": 510.110417,
+          "user_ms": 1031.3900000000017,
+          "system_ms": 932.1219999999996,
+          "cpu_ms": 1963.5120000000013
+        },
+        {
+          "round": 5,
+          "language": "Fledge release",
+          "wall_ms": 269.262167,
+          "user_ms": 693.1109999999946,
+          "system_ms": 136.88800000000077,
+          "cpu_ms": 829.9989999999955
+        },
+        {
+          "round": 5,
+          "language": "Fledge fast",
+          "wall_ms": 331.853584,
+          "user_ms": 974.5940000000032,
+          "system_ms": 162.71599999999964,
+          "cpu_ms": 1137.310000000003
+        }
+      ],
+      "vs_go": {
+        "Fledge release": {
+          "wall_delta_ms": -230.49633400000005,
+          "cpu_delta_ms": -1094.442,
+          "wall_wins": 5,
+          "cpu_wins": 5,
+          "both_wins": 5
+        },
+        "Fledge fast": {
+          "wall_delta_ms": -186.67558300000002,
+          "cpu_delta_ms": -877.7169999999996,
+          "wall_wins": 5,
+          "cpu_wins": 5,
+          "both_wins": 5
+        }
+      }
+    },
+    {
+      "workers": 16,
+      "median": {
+        "Fledge release": {
+          "wall_ms": 297.538667,
+          "cpu_ms": 1656.8279999999972,
+          "user_ms": 1060.3149999999957,
+          "system_ms": 596.5130000000016
+        },
+        "Fledge fast": {
+          "wall_ms": 355.418417,
+          "cpu_ms": 2185.159000000006,
+          "user_ms": 1374.0440000000049,
+          "system_ms": 805.8939999999985
+        },
+        "Go": {
+          "wall_ms": 581.963084,
+          "cpu_ms": 3012.3779999999983,
+          "user_ms": 1180.3349999999996,
+          "system_ms": 1821.625000000001
+        }
+      },
+      "samples": [
+        {
+          "round": 0,
+          "language": "Fledge release",
+          "wall_ms": 298.606375,
+          "user_ms": 1065.5730000000005,
+          "system_ms": 614.5530000000008,
+          "cpu_ms": 1680.1260000000013
+        },
+        {
+          "round": 0,
+          "language": "Fledge fast",
+          "wall_ms": 339.330125,
+          "user_ms": 1281.9330000000023,
+          "system_ms": 764.9209999999993,
+          "cpu_ms": 2046.8540000000016
+        },
+        {
+          "round": 0,
+          "language": "Go",
+          "wall_ms": 587.896583,
+          "user_ms": 1182.112999999994,
+          "system_ms": 1835.0670000000005,
+          "cpu_ms": 3017.1799999999944
+        },
+        {
+          "round": 1,
+          "language": "Fledge fast",
+          "wall_ms": 332.372041,
+          "user_ms": 1245.5770000000043,
+          "system_ms": 728.3810000000007,
+          "cpu_ms": 1973.958000000005
+        },
+        {
+          "round": 1,
+          "language": "Go",
+          "wall_ms": 585.406125,
+          "user_ms": 1194.4370000000006,
+          "system_ms": 1821.625000000001,
+          "cpu_ms": 3016.0620000000017
+        },
+        {
+          "round": 1,
+          "language": "Fledge release",
+          "wall_ms": 356.028666,
+          "user_ms": 1399.754999999999,
+          "system_ms": 877.0099999999985,
+          "cpu_ms": 2276.7649999999976
+        },
+        {
+          "round": 2,
+          "language": "Go",
+          "wall_ms": 577.192291,
+          "user_ms": 1179.3049999999994,
+          "system_ms": 1709.434999999999,
+          "cpu_ms": 2888.7399999999984
+        },
+        {
+          "round": 2,
+          "language": "Fledge release",
+          "wall_ms": 293.316667,
+          "user_ms": 1015.4369999999985,
+          "system_ms": 570.094000000001,
+          "cpu_ms": 1585.5309999999995
+        },
+        {
+          "round": 2,
+          "language": "Fledge fast",
+          "wall_ms": 355.418417,
+          "user_ms": 1411.8580000000022,
+          "system_ms": 805.3080000000001,
+          "cpu_ms": 2217.1660000000024
+        },
+        {
+          "round": 3,
+          "language": "Fledge release",
+          "wall_ms": 307.284458,
+          "user_ms": 1109.926999999999,
+          "system_ms": 674.278000000001,
+          "cpu_ms": 1784.205
+        },
+        {
+          "round": 3,
+          "language": "Fledge fast",
+          "wall_ms": 361.101708,
+          "user_ms": 1445.8899999999985,
+          "system_ms": 855.8050000000002,
+          "cpu_ms": 2301.694999999999
+        },
+        {
+          "round": 3,
+          "language": "Go",
+          "wall_ms": 581.963084,
+          "user_ms": 1180.3349999999996,
+          "system_ms": 1832.0429999999988,
+          "cpu_ms": 3012.3779999999983
+        },
+        {
+          "round": 4,
+          "language": "Fledge fast",
+          "wall_ms": 347.8105,
+          "user_ms": 1354.4660000000022,
+          "system_ms": 805.8939999999985,
+          "cpu_ms": 2160.3600000000006
+        },
+        {
+          "round": 4,
+          "language": "Go",
+          "wall_ms": 594.347583,
+          "user_ms": 1218.1769999999972,
+          "system_ms": 1835.6540000000016,
+          "cpu_ms": 3053.8309999999988
+        },
+        {
+          "round": 4,
+          "language": "Fledge release",
+          "wall_ms": 293.127334,
+          "user_ms": 1030.891000000004,
+          "system_ms": 582.5350000000001,
+          "cpu_ms": 1613.426000000004
+        },
+        {
+          "round": 5,
+          "language": "Go",
+          "wall_ms": 580.409084,
+          "user_ms": 1173.0400000000004,
+          "system_ms": 1710.722999999998,
+          "cpu_ms": 2883.762999999998
+        },
+        {
+          "round": 5,
+          "language": "Fledge release",
+          "wall_ms": 297.538667,
+          "user_ms": 1060.3149999999957,
+          "system_ms": 596.5130000000016,
+          "cpu_ms": 1656.8279999999972
+        },
+        {
+          "round": 5,
+          "language": "Fledge fast",
+          "wall_ms": 423.581541,
+          "user_ms": 1374.0440000000049,
+          "system_ms": 811.1150000000009,
+          "cpu_ms": 2185.159000000006
+        }
+      ],
+      "vs_go": {
+        "Fledge release": {
+          "wall_delta_ms": -284.424417,
+          "cpu_delta_ms": -1355.550000000001,
+          "wall_wins": 5,
+          "cpu_wins": 5,
+          "both_wins": 5
+        },
+        "Fledge fast": {
+          "wall_delta_ms": -226.544667,
+          "cpu_delta_ms": -827.2189999999923,
+          "wall_wins": 5,
+          "cpu_wins": 5,
+          "both_wins": 5
+        }
+      }
+    },
+    {
+      "workers": 28,
+      "median": {
+        "Fledge release": {
+          "wall_ms": 317.898375,
+          "cpu_ms": 2226.597000000005,
+          "user_ms": 1112.987000000004,
+          "system_ms": 1131.228
+        },
+        "Fledge fast": {
+          "wall_ms": 372.438208,
+          "cpu_ms": 2990.197000000002,
+          "user_ms": 1489.8239999999987,
+          "system_ms": 1500.3730000000032
+        },
+        "Go": {
+          "wall_ms": 675.372667,
+          "cpu_ms": 3898.264000000012,
+          "user_ms": 1314.3480000000025,
+          "system_ms": 2596.3100000000027
+        }
+      },
+      "samples": [
+        {
+          "round": 0,
+          "language": "Fledge release",
+          "wall_ms": 315.332916,
+          "user_ms": 1123.154999999997,
+          "system_ms": 1082.366999999998,
+          "cpu_ms": 2205.521999999995
+        },
+        {
+          "round": 0,
+          "language": "Fledge fast",
+          "wall_ms": 366.558542,
+          "user_ms": 1438.284000000003,
+          "system_ms": 1524.6760000000031,
+          "cpu_ms": 2962.9600000000064
+        },
+        {
+          "round": 0,
+          "language": "Go",
+          "wall_ms": 653.988625,
+          "user_ms": 1271.4779999999948,
+          "system_ms": 2665.433,
+          "cpu_ms": 3936.9109999999946
+        },
+        {
+          "round": 1,
+          "language": "Fledge fast",
+          "wall_ms": 393.583209,
+          "user_ms": 1647.1730000000023,
+          "system_ms": 1939.7619999999947,
+          "cpu_ms": 3586.9349999999968
+        },
+        {
+          "round": 1,
+          "language": "Go",
+          "wall_ms": 658.502375,
+          "user_ms": 1314.3480000000025,
+          "system_ms": 2579.718,
+          "cpu_ms": 3894.0660000000025
+        },
+        {
+          "round": 1,
+          "language": "Fledge release",
+          "wall_ms": 325.891,
+          "user_ms": 1175.1390000000015,
+          "system_ms": 1282.8380000000052,
+          "cpu_ms": 2457.9770000000067
+        },
+        {
+          "round": 2,
+          "language": "Go",
+          "wall_ms": 675.372667,
+          "user_ms": 1313.6899999999941,
+          "system_ms": 2445.374000000001,
+          "cpu_ms": 3759.0639999999953
+        },
+        {
+          "round": 2,
+          "language": "Fledge release",
+          "wall_ms": 313.89375,
+          "user_ms": 1108.1489999999974,
+          "system_ms": 1065.4799999999937,
+          "cpu_ms": 2173.628999999991
+        },
+        {
+          "round": 2,
+          "language": "Fledge fast",
+          "wall_ms": 357.79675,
+          "user_ms": 1401.803000000001,
+          "system_ms": 1343.3100000000024,
+          "cpu_ms": 2745.1130000000035
+        },
+        {
+          "round": 3,
+          "language": "Fledge release",
+          "wall_ms": 305.07875,
+          "user_ms": 1070.0860000000034,
+          "system_ms": 1131.228,
+          "cpu_ms": 2201.3140000000035
+        },
+        {
+          "round": 3,
+          "language": "Fledge fast",
+          "wall_ms": 380.051417,
+          "user_ms": 1556.3819999999992,
+          "system_ms": 1649.3129999999994,
+          "cpu_ms": 3205.694999999999
+        },
+        {
+          "round": 3,
+          "language": "Go",
+          "wall_ms": 688.132208,
+          "user_ms": 1332.0939999999978,
+          "system_ms": 2866.934999999998,
+          "cpu_ms": 4199.028999999996
+        },
+        {
+          "round": 4,
+          "language": "Fledge fast",
+          "wall_ms": 372.438208,
+          "user_ms": 1489.8239999999987,
+          "system_ms": 1500.3730000000032,
+          "cpu_ms": 2990.197000000002
+        },
+        {
+          "round": 4,
+          "language": "Go",
+          "wall_ms": 657.899833,
+          "user_ms": 1301.9540000000093,
+          "system_ms": 2596.3100000000027,
+          "cpu_ms": 3898.264000000012
+        },
+        {
+          "round": 4,
+          "language": "Fledge release",
+          "wall_ms": 340.224292,
+          "user_ms": 1255.4529999999886,
+          "system_ms": 1492.2279999999973,
+          "cpu_ms": 2747.680999999986
+        },
+        {
+          "round": 5,
+          "language": "Go",
+          "wall_ms": 676.437792,
+          "user_ms": 1340.0000000000034,
+          "system_ms": 2812.2019999999993,
+          "cpu_ms": 4152.202000000003
+        },
+        {
+          "round": 5,
+          "language": "Fledge release",
+          "wall_ms": 317.898375,
+          "user_ms": 1112.987000000004,
+          "system_ms": 1113.6100000000013,
+          "cpu_ms": 2226.597000000005
+        },
+        {
+          "round": 5,
+          "language": "Fledge fast",
+          "wall_ms": 347.2715,
+          "user_ms": 1336.0169999999982,
+          "system_ms": 1254.8109999999965,
+          "cpu_ms": 2590.827999999995
+        }
+      ],
+      "vs_go": {
+        "Fledge release": {
+          "wall_delta_ms": -357.474292,
+          "cpu_delta_ms": -1671.6670000000067,
+          "wall_wins": 5,
+          "cpu_wins": 5,
+          "both_wins": 5
+        },
+        "Fledge fast": {
+          "wall_delta_ms": -302.934459,
+          "cpu_delta_ms": -908.06700000001,
+          "wall_wins": 5,
+          "cpu_wins": 5,
+          "both_wins": 5
+        }
+      }
+    }
+  ],
+  "load_after": [
+    20.81591796875,
+    22.787109375,
+    22.96484375
+  ],
+  "date": "2026-12-20"
+}

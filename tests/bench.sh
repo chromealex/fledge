@@ -148,6 +148,30 @@ points = list(losses.chart_rows(json.loads(Path("bench/summary.json").read_text(
 assert any(r.table == "interpreters / tokens" for r in points)
 assert all(not k.lower().startswith("fledge") for r in points for k in r.others)
 
+# A partial update changes only the named columns and worker counts.
+import summary
+from unittest.mock import patch
+sample = {"date": "2026-12-18 17:00", "load_before": 10, "load_after": 15,
+          "again": ["Fledge release, Fledge fast, Go at 28: 2026-12-20 14:31, load 17.4"]}
+dates, loads, newer = summary.parallel_dates(sample)
+assert summary.date_span(dates) == "2026-12-18 – 2026-12-20" and max(loads) == 17.4
+assert set(newer) == {(name, "28") for name in ("Fledge release", "Fledge fast", "Go")}
+# The channel charts must match the measured rounds, including the sum of user and system CPU time.
+report = summary.load("parallel/pipe-cpu.json")
+g = summary.channel_group()
+assert list(g["tests"]) == [f"pipe-{n}" for n in (1, 4, 8, 16, 28)]
+for key, field in [("wall", "wall_ms"), ("process", "cpu_ms")]:
+    for col in g["languages"]:
+        assert g["metrics"][key]["series"][col["id"]] == [row["median"][col["name"]][field] for row in report["results"]]
+report["results"][0]["median"]["Go"]["cpu_ms"] += 1
+with patch.object(summary, "load", return_value=report):
+    try:
+        summary.channel_group()
+    except ValueError as exc:
+        assert "cpu_ms" in str(exc)
+    else:
+        raise AssertionError("incorrect CPU median passed")
+
 # Discard every first launch and check even slower samples before reporting an embedded workload.
 from embed import run
 from unittest.mock import patch

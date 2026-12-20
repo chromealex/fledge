@@ -88,9 +88,7 @@ PARALLEL = ["psum", "pmap", "pipe", "ptree", "psort", "wcount", "utree"]
 # the charts go away once all are measured after that date
 CHANGED = "2026-12-19 13:00"
 OLD = "* Fledge was measured before the latest changes to channels and parallel loops; these programs are being measured again."
-STALE = ("Fledge's numbers of all {n} parallel programs are stale: they were measured on 18 December, before changes to channels and "
-         "parallel loops{pipe}, and are being measured again.")
-PIPE = " (pipe took about 4.2 to 4.7 s on 19 December on a busy Mac, which is not a value for the table)"
+STALE = "Earlier Fledge build for {n} parallel programs. See the dates in each table."
 # notes under the charts of the website (bench/summary.json) until the final run; README.md says the same above its charts
 PRELIMINARY = "Preliminary: measured while other programs were running; everything is measured again before 1.0."
 CLOCK = ("The ten programs: a single run can be wrong by 50 to 120 ms, because macOS corrected the time during the measurements and "
@@ -149,6 +147,29 @@ def metric(langs, values, tests, unit, title, axis, source, notes=()):
             "series": series, "average": avg, "notes": [*([] if unit == "tokens" or final() else [PRELIMINARY]), *notes], "source": source}
 
 
+def parallel_dates(meta):
+    """The full measurement and any later per-column runs recorded by parallel/bench.py."""
+    dates = [meta["date"]]
+    loads = [meta[k] for k in ("load_before", "load_after")]
+    updates = {}
+    for note in meta.get("again", []):
+        m = re.fullmatch(r"(.+) at ([\d, ]+): (\d{4}-\d\d-\d\d \d\d:\d\d), load ([\d.]+)", note)
+        if not m:
+            continue
+        names, workers, date, load = m.groups()
+        dates.append(date)
+        loads.append(float(load))
+        for name in names.split(", "):
+            for count in workers.split(", "):
+                updates[name, count] = date
+    return dates, loads, updates
+
+
+def date_span(dates):
+    first, last = min(dates)[:10], max(dates)[:10]
+    return first if first == last else f"{first} – {last}"
+
+
 def programs_group(id, name, table, langs, suites, first):
     """CPU, memory and tokens of one group; first: the programs of the suite from bench/programs.json"""
     d = load("programs.json")[table]
@@ -156,7 +177,9 @@ def programs_group(id, name, table, langs, suites, first):
     par = {w: r for w, r in par.items() if r.get(table)}
     counts = load("tokens.json")["files"]
     cpu, mem, tok = ({l[0]: {} for l in langs} for _ in range(3))
-    threads = {w: {"date": r["meta"][table]["date"][:10], "seconds": {}} for w, r in par.items()}
+    timing = {w: parallel_dates(r["meta"][table]) for w, r in par.items()}
+    threads = {w: {"date": date_span(ds), "seconds": {}, "updates": par[w]["meta"][table].get("again", [])}
+               for w, (ds, _, _) in timing.items()}
     for lang, _, cols, ext, _, _ in langs:
         for p in first:
             cpu[lang][p] = pick(d["time_s"][p], cols)
@@ -175,22 +198,26 @@ def programs_group(id, name, table, langs, suites, first):
     f = cpu["fledge"]
     order = [sorted(first, key=lambda t: (f[t], t)), sorted(par, key=lambda t: (f[t], t))]
     meta = [r["meta"][table] for r in par.values()]
-    loads = [m[k] for m in meta for k in ("load_before", "load_after")]
+    dates = [d for ds, _, _ in timing.values() for d in ds]
+    loads = [n for _, ns, _ in timing.values() for n in ns]
     suites = [{"id": "programs", "name": suites[0], "measured": measured(d), "tests": order[0]},
               {"id": "parallel", "name": suites[1], "tests": order[1],
-               "measured": f"Apple M3 Ultra, macOS 15.6, {min(m['date'] for m in meta)[:10]}, load {min(loads):.0f}-{max(loads):.0f}, best of {meta[0]['runs']}"}]
+               "measured": f"Apple M3 Ultra, macOS 15.6, {date_span(dates)}, load {min(loads):.0f}-{max(loads):.0f}, best of {meta[0]['runs']}"}]
     tests = order[0] + order[1]
     start = "Time from start to end of the process" + ("." if table == "compiled" else ", with checking and compiling.")
     src = ["bench/programs.json", "bench/parallel/results"]
-    old = [t for t in par if par[t]["meta"][table]["date"] < CHANGED]
-    stale = lambda pipe="": [STALE.format(n=len(old), pipe=pipe)] if old else []
+    base = "Fledge release" if table == "compiled" else "Fledge run"
+    old = [t for t in par if timing[t][2].get((base, "28"), par[t]["meta"][table]["date"]) < CHANGED]
+    notes = [STALE.format(n=len(old))] if old else []
+    if any(updates for _, _, updates in timing.values()):
+        notes.append("Dates vary by language. The worker tables list the columns measured again.")
     clock = [] if final() else [CLOCK]
     return {"id": id, "name": name, "baseline": "fledge", "thread_runs": threads, **({"old": OLD, "old_tests": old} if old else {}),
             "languages": [{"id": l[0], "name": l[1], "mode": l[4], "usual": l[5]} for l in langs],
             "suites": suites, "metrics": {
-                "cpu": metric(langs, cpu, tests, "s", "run time", "time from start to end" if table == "compiled" else "time from start to end, compiling included", src, [*stale(PIPE if table == "compiled" else ""), *clock, start]),
+                "cpu": metric(langs, cpu, tests, "s", "run time", "time from start to end" if table == "compiled" else "time from start to end, compiling included", src, [*notes, *clock, start]),
                 "memory": metric(langs, mem, tests, "MB", "peak memory", "most memory in use at one time", src,
-                                 stale() if table == "compiled" else [*stale(), "Python and PHP start processes for the parallel programs, which were not measured together, so they have no points there."]),
+                                 notes if table == "compiled" else [*notes, "Python and PHP start processes for the parallel programs, which were not measured together, so they have no points there."]),
                 "tokens": metric(langs, tok, tests, "tokens", "size of the source", "tokens (o200k_base) without comments", ["bench/tokens.json"],
                                  ["Without comments and blank lines."]),
             }}, {t: {"name": t, "what": WHAT[t], "source": f"bench/parallel/fledge/{t}.fdg" if t in par else f"bench/{t}/{t}.fdg"} for t in tests}
@@ -345,6 +372,41 @@ def same_tests(m, langs, show, what):
     return " ".join(f"On the same {n} tests {', '.join(p)}." for n, p in parts.items())
 
 
+def channel_group():
+    """A paired comparison. Keep medians separate from the best-of-three tables."""
+    path = "parallel/pipe-cpu.json"
+    d = load(path)
+    rows = d["results"]
+    counts = [row["workers"] for row in rows]
+    if counts != [1, 4, 8, 16, 28]:
+        raise ValueError(f"{path}: missing or duplicate worker count")
+    ids = [f"pipe-{n}" for n in counts]
+    langs = [("fledge", "Fledge release"), ("fledge-fast", "Fledge fast"), ("go", "Go")]
+    metrics = {}
+    for key, field, title, axis in [
+            ("wall", "wall_ms", "elapsed time", "start to finish"),
+            ("process", "cpu_ms", "process CPU time", "user + system across all threads")]:
+        values = {k: {} for k, _ in langs}
+        for test, row in zip(ids, rows):
+            for k, col in langs:
+                samples = [s for s in row["samples"] if s["language"] == col]
+                if sorted(s["round"] for s in samples) != list(range(d["runs"] + 1)):
+                    raise ValueError(f"{path}: incomplete series for {test} {col}")
+                measured = [s for s in samples if s["round"]]
+                med = statistics.median(s["wall_ms"] if key == "wall" else s["user_ms"] + s["system_ms"] for s in measured)
+                if med != row["median"][col][field] or not math.isfinite(med) or med <= 0:
+                    raise ValueError(f"{path}: inconsistent {test} {col} {field}")
+                values[k][test] = med
+        metrics[key] = metric(langs, values, ids, "ms", title, axis, ["bench/" + path, "bench/parallel/pipe_cpu.py"], [
+            "The warm-up is excluded. Go sets GOMAXPROCS to the worker count. Fledge can use additional cores for the producer and collector."])
+    details = f"{d['date']}, {d['machine']}, {d['fledge']}, {d['go']}, median of {d['runs']}"
+    return {"id": "pipe", "name": "Channels", "baseline": "fledge", "metrics": metrics,
+            "languages": [{"id": k, "name": name, "readme": True} for k, name in langs],
+            "suites": [{"name": f"pipe · {d['size']:,} messages", "tests": ids, "measured": details}],
+            "tests": {t: {"name": f"{n} worker" + ("s" if n != 1 else ""), "source": "bench/parallel/fledge/pipe.fdg"}
+                      for n, t in zip(counts, ids)}}
+
+
 def build():
     compilers, t1 = programs_group("compilers", "Compilers", "compiled", COMPILERS,
                                    ["ten programs", "parallel programs, 28 threads"], PROGRAMS)
@@ -374,7 +436,7 @@ def build():
     for m in (g, g2):
         for l in m["languages"]:
             l["readme"] = l["usual"]
-    return {"format": 1, "tolerance": TOL, "groups": [compilers, interpreters], "tests": {**t1, **t2, **t3, **t4},
+    return {"format": 1, "tolerance": TOL, "groups": [compilers, interpreters], "channels": channel_group(), "tests": {**t1, **t2, **t3, **t4},
             "left_out": LEFT_OUT if len(g["suites"]) > 1 else [REAL if "shaders/real" in l["what"] else l for l in LEFT_OUT]}
 
 
@@ -840,7 +902,7 @@ def when():
     d = final()
     if d:
         return f"Measured on {d['date']} at commit {d['commit']} on a quiet {d['machine']}."
-    return "**All numbers here are preliminary.** They were measured on 18 December 2026 on an Apple M3 Ultra while other programs were running; single runs can be wrong by about 0.1 s ([why](bench/README.md#the-clock-of-macos)), which reaches the averages too. All will be measured again before 1.0."
+    return "**All numbers here are preliminary.** These measurements used an Apple M3 Ultra while other programs were running. See each chart for dates. Earlier runs can be wrong by about 0.1 s ([why](bench/README.md#the-clock-of-macos)), which reaches the averages too. All will be measured again before 1.0."
 
 
 def main_readme(data):

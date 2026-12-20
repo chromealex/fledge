@@ -65,6 +65,7 @@ def thread_tables(group, langs, link):
         old = " · earlier Fledge build" if name in group.get("old_tests", []) else ""
         src = esc(link(f"bench/parallel/results/{name}.json"))
         title = f'{esc(name)} · {esc(run["date"])}{old}'
+        updates = "".join(f'<p class="src-line">{esc(note)}</p>' for note in run.get("updates", []))
         cols = "".join(f'<th class="num" scope="col">{int(n)}</th>' for n in counts)
         rows = []
         for _, lang in langs:
@@ -73,7 +74,7 @@ def thread_tables(group, langs, link):
                 continue
             cells = "".join(f'<td class="num">{esc(fmt(values[n], "s")) if values.get(n) else "–"}</td>' for n in counts)
             rows.append(f'<tr><th scope="row">{esc(lang["name"])}</th>{cells}</tr>')
-        out.append(f'<details id="{esc(group["id"])}-threads-{esc(name)}"><summary>{title}</summary>'
+        out.append(f'<details id="{esc(group["id"])}-threads-{esc(name)}"><summary>{title}</summary>{updates}'
                    f'<div class="table"><table><thead><tr><th scope="col">Workers</th>{cols}</tr></thead>'
                    f'<tbody>{"".join(rows)}</tbody></table></div><a href="{src}">Source data</a></details>')
     if not out:
@@ -128,7 +129,9 @@ def chart(group, key, heading, tests, link):
         on = n == base or len([1 for _, x in langs[:[x["id"] for _, x in langs].index(n)] if x.get("readme")]) < FIRST and l.get("readme")
         legend.append(f'<li><button type="button" class="{css}" data-id="{esc(n)}" data-on="{int(bool(on))}" aria-pressed="true" title="{esc(l.get("mode") or "")}" disabled><svg width="26" height="12" viewBox="-13 -6 26 12" aria-hidden="true"><path class="l" d="M-13,0H13"/><path class="m" d="{shape}"/></svg><span><b>{esc(l["name"])}</b> <span class="avg">{esc(say)}</span></span></button></li>')
     lines = "".join(s for _, s in sorted(lines, key=lambda t: t[0]))  # Fledge on top
-    cell = lambda v: f'<td class="num">{esc(fmt(v, unit)) if v is not None else "–"}</td>'
+    def number(v):
+        return f"{v:,.2f} ms" if group["id"] == "pipe" else fmt(v, unit)
+    cell = lambda v: f'<td class="num">{esc(number(v)) if v is not None else "–"}</td>'
     def test(t):
         t = tests[t]
         a = f'<a href="{esc(link(t["source"]))}">{esc(t["name"])}</a>' if t.get("source") else esc(t["name"])
@@ -144,7 +147,7 @@ def chart(group, key, heading, tests, link):
         labels_old = ", ".join(esc(t) for t, flagged in zip(ids, old) if flagged)
         warning = f'<p class="note history">Earlier Fledge build · {labels_old}</p>'
     data = {"dates": dates, "old": old, "base": base, "tests": [tests[t]["name"] for t in ids], "x": xs,
-            "lines": [{"id": l["id"], "name": l["name"], "css": f"s{i % 8 + 1}", "text": [fmt(v, unit) if v is not None else None for v in series[l["id"]]], "v": series[l["id"]]} for i, l in langs]}
+            "lines": [{"id": l["id"], "name": l["name"], "css": f"s{i % 8 + 1}", "text": [number(v) if v is not None else None for v in series[l["id"]]], "v": series[l["id"]]} for i, l in langs]}
     blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     return f"""<section class="chart" data-chart="{gid}">{head}
 <p class="axis-name">{esc(m["title"][0].upper() + m["title"][1:])} ({esc(m["axis"])}), {"log scale, " if log else ""}lower is better</p>{warning}
@@ -175,6 +178,12 @@ def page(summary, link, tables):
                 t = g["metrics"][x]["title"] if len(here) > 1 else ""
                 charts += chart(g, x, g["name"] + (f": {t}" if t else ""), summary["tests"], link) + "\n"
         out.append(f'<section class="panel" id="{k}"><h2 id="h-{k}">{title}</h2>\n{charts}\n</section>')
+    if "channels" in summary:
+        g = summary["channels"]
+        tabs += '<a id="tab-channels" href="#channels" aria-controls="channels">Channels</a>'
+        plots = "".join(chart(g, key, heading, g["tests"], link)
+                        for key, heading in [("wall", "Pipe · Elapsed time"), ("process", "Pipe · Process CPU time")])
+        out.append(f'<section class="panel" id="channels"><h2>Channels</h2>{plots}</section>')
     left = "".join(f"<li><strong>{esc(x['what'])}:</strong> {esc(x['why'])}</li>" for x in summary.get("left_out", []))
     return f"""<h1>Benchmarks</h1>
 <p>Fledge and other languages on the same programs, losses included. Lower is better everywhere. The number beside a language is its average relative to Fledge: the geometric mean over the tests that both have, with ties within {summary["tolerance"]:.0%} counted as equal; 2× means twice as much as Fledge, below 1× that Fledge loses. <a href="{esc(tables)}">All benchmark tables</a>.</p>

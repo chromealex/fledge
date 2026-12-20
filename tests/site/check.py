@@ -90,7 +90,10 @@ summary = os.path.join(root, "bench/summary.json")
 if os.path.isfile(summary):
     text = open(os.path.join(site, "bench/index.html"), encoding="utf-8").read()
     shown = dict(re.findall(r'data-chart="([^"]+)".*?<script type="application/json">(.*?)</script>', text, re.S))
-    for g in json.load(open(summary, encoding="utf-8"))["groups"]:
+    data = json.load(open(summary, encoding="utf-8"))
+    if 'href="#channels"' not in text or 'id="channels"' not in text:
+        bad.append("bench/index.html: missing channels tab")
+    for g in [*data["groups"], data["channels"]]:
         for name, run in g.get("thread_runs", {}).items():
             anchor = f'{g["id"]}-threads-{name}'
             if f'id="{anchor}"' not in text or run["date"] not in text:

@@ -531,13 +531,13 @@ The same parallel programs in Fledge and other compiled languages, each with its
 
 | | Fledge release | C | C++ | Rust | Go | Java | Kotlin | C# | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| psum | 🟢 **0.151** | 🟢 **0.149** | 0.154 | 0.156 | 0.22 | 🔴 0.417 | 0.346 | 0.264 | 0.221 | 🟢 **0.15** |
-| pmap | 0.104 | 🟢 **0.0347** | 0.0394 | 0.0412 | 🟢 **0.0347** | 0.15 | 🔴 0.224 | 0.105 | 0.0389 | 🟢 **0.0338** |
-| pipe | 🔴 28.2 | 18.8 | 6.3 | 🟢 **0.607** | 🟢 **0.615** | 0.832 | 1.02 | 1.61 | 🟢 **0.623** | 12 |
-| ptree | 🟢 **0.0429** | 1.35 | 0.558 | 0.321 | 0.124 | 0.163 | 0.344 | 1.66 | 🔴 4.96 | 2.54 |
-| psort | 🟢 **0.151** | 0.751 | 0.196 | 0.176 | 0.302 | 0.467 | 🔴 0.869 | 0.379 | 0.215 | 0.219 |
-| wcount | 2.16 | 1.42 | 🔴 5.12 | 1.94 | 2.9 | 2.02 | 2.5 | 1.88 | 🟢 **1.04** | 1.1 |
-| utree | 0.181 | 0.193 | 🟢 **0.166** | 🟢 **0.165** | 0.193 | 0.257 | 🔴 0.377 | 🔴 0.37 | 0.2 | 0.304 |
+| psum | 0.151 | 0.149 | 0.154 | 🟢 **0.142** | 0.216 | 🔴 0.417 | 0.346 | 0.264 | 0.221 | 0.15 |
+| pmap | 0.108 | 🟢 **0.0347** | 0.0394 | 0.0474 | 0.0366 | 0.15 | 🔴 0.224 | 0.105 | 0.0389 | 🟢 **0.0338** |
+| pipe | 🟢 **0.289** | 🔴 18.8 | 6.3 | 0.861 | 0.643 | 0.832 | 1.02 | 1.61 | 0.623 | 12 |
+| ptree | 🟢 **0.0492** | 1.35 | 0.558 | 0.367 | 0.181 | 0.163 | 0.344 | 1.66 | 🔴 4.96 | 2.54 |
+| psort | 🟢 **0.145** | 0.751 | 0.196 | 0.178 | 0.311 | 0.467 | 🔴 0.869 | 0.379 | 0.215 | 0.219 |
+| wcount | 2.97 | 1.42 | 🔴 5.12 | 2.47 | 3.72 | 2.02 | 2.5 | 1.88 | 🟢 **1.04** | 1.1 |
+| utree | 0.201 | 0.193 | 🟢 **0.166** | 🟢 **0.169** | 0.209 | 0.257 | 🔴 0.377 | 🔴 0.37 | 0.2 | 0.304 |
 | mandelbrot | 0.629 | 🔴 11.1 | 0.222 | 🟢 **0.121** | 1.47 | 0.504 | – | 0.333 | 0.128 | – |
 | spectralnorm | 0.0836 | 0.0767 | 🔴 1.15 | 🟢 **0.0519** | 0.207 | 0.205 | – | 0.106 | 0.875 | – |
 | fannkuchredux | 0.923 | 1.46 | 1.68 | 🟢 **0.816** | 4.19 | 1.23 | – | 0.9 | 🔴 24.2 | – |
@@ -545,8 +545,10 @@ The same parallel programs in Fledge and other compiled languages, each with its
 <!-- /parallel -->
 
 - psum adds up Collatz steps, pmap fills an array, pipe sends 2 million small messages through channels, ptree builds trees, psort sorts 50 million numbers, wcount counts words, utree is an uneven tree of tasks. The last rows are tasks of the Benchmarks Game with its published programs.
-- Fledge is ahead on trees (its memory comes in regions) and on sorting (a radix sort), and level with C and Rust on psum.
-- Fledge is last on pipe: its channels have one lock, and 28 workers fight over it. (Measured before batch 3, the changes of 19 December; being measured again.) It is also behind on pmap, where more than 4 threads make it slower, on wcount, and on mandelbrot, where the faster published programs work on several points at once, which the compilers turn into vector code.
+- On 20 December 2026 we repeated the seven workloads above for Fledge, Rust and Go on the same Mac.
+  The other columns retain earlier results. Background programs were running. See the [dates and worker counts](parallel/README.md).
+- Fledge release finished pipe in about 0.29 s with 28 workers. It still trails C and Go on pmap and Rust on wcount.
+  The [channel charts](https://chromealex.github.io/fledge/bench/#channels) compare elapsed time and total CPU time separately.
 - A limit is not a number used: some published programs have one thread (C mandelbrot, C++ spectral-norm, Swift fannkuch-redux) or set four or eight themselves (Go's three).
 
 All thread counts, memory, the scripting languages, the method and its limits: [bench/parallel](parallel/README.md).

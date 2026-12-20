@@ -461,9 +461,11 @@ def num(x):
 
 
 def caption(meta):
-    loads = [m.get("load_before", 0) for m in meta] + [m.get("load_after", 0) for m in meta]
-    dates = sorted(m["date"] for m in meta)
-    return (f"Apple M3 Ultra (20P+8E), macOS {platform.mac_ver()[0]}, {dates[0][:10]}, load {min(loads):.0f}-{max(loads):.0f}"
+    from summary import date_span, parallel_dates
+    timing = [parallel_dates(m) for m in meta]
+    loads = [n for _, ns, _ in timing for n in ns]
+    dates = [d for ds, _, _ in timing for d in ds]
+    return (f"Apple M3 Ultra (20P+8E), macOS {platform.mac_ver()[0]}, {date_span(dates)}, load {min(loads):.0f}-{max(loads):.0f}"
             f", best of {meta[0].get('runs', 3)}")
 
 

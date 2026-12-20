@@ -17,7 +17,7 @@ one language?
 can be interpreted too. What used to be Lua and C++ is then written once.
 
 <!-- goal -->
-Today, in preliminary numbers: on average C++ takes 1.64 times Fledge's run time, C 1.70, Rust 1.25 and Go 1.50. Compiling is not there yet: an optimised build of 3,000 lines takes 418 ms, in C 200 ms and in Rust 686 ms. More in [Benchmarks](#benchmarks).
+Today, in preliminary numbers: on average C++ takes 2.08 times Fledge's run time, C 2.16, Rust 1.66 and Go 2.00. Compiling is not there yet: an optimised build of 3,000 lines takes 418 ms, in C 200 ms and in Rust 686 ms. More in [Benchmarks](#benchmarks).
 <!-- /goal -->
 
 You can use Fledge on its own, without AIVERSE. **Fledge 1.0 is in preview.**
@@ -161,7 +161,7 @@ language has fewer programs, the chart says how many, and the average counts onl
 
 <!-- summary -->
 
-**All numbers here are preliminary.** They were measured on 18 December 2026 on an Apple M3 Ultra while other programs were running; single runs can be wrong by about 0.1 s ([why](bench/README.md#the-clock-of-macos)), which reaches the averages too. All will be measured again before 1.0.
+**All numbers here are preliminary.** These measurements used an Apple M3 Ultra while other programs were running. See each chart for dates. Earlier runs can be wrong by about 0.1 s ([why](bench/README.md#the-clock-of-macos)), which reaches the averages too. All will be measured again before 1.0.
 
 ### Compilers
 
@@ -172,11 +172,11 @@ Programs built with `fledge build --release`, against other compiled languages.
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-cpu-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-cpu-narrow.svg">
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-cpu-dark.svg">
-  <img alt="Compilers, run time, 17 tests. Average, Fledge = 1: Rust 1.25x, Go 1.50x, Zig fast 1.59x, C++ 1.64x, C 1.70x, Java 2.00x, Zig 2.01x, Swift 2.03x, Kotlin 2.53x, C# 2.66x." src="bench/charts/summary-compilers-cpu.svg">
+  <img alt="Compilers, run time, 17 tests. Average, Fledge = 1: Rust 1.66x, Go 2.00x, Zig 2.01x, Zig fast 2.02x, C++ 2.08x, C 2.16x, Java 2.54x, Swift 2.58x, Kotlin 3.20x, C# 3.38x." src="bench/charts/summary-compilers-cpu.svg">
  </picture>
 </a>
 
-On the same 10 tests Zig fast takes 0.87 of Zig's time. \* Fledge was measured before the latest changes to channels and parallel loops; these programs are being measured again.
+On the same 10 tests Zig fast takes 0.87 of Zig's time.
 
 <details><summary><b>Compile</b>: time to build</summary>
 
@@ -226,7 +226,7 @@ MSL is compiled further than the others, to Apple's AIR; rust-gpu runs cargo and
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-memory-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-memory-narrow.svg">
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-memory-dark.svg">
-  <img alt="Compilers, peak memory, 17 tests. Average, Fledge = 1: C 0.77x, Zig 0.88x, Rust 0.88x, Zig fast 0.96x, C++ 1.02x, Swift 1.46x, Go 1.61x, C# 4.87x, Java 6.67x, Kotlin 8.93x." src="bench/charts/summary-compilers-memory.svg">
+  <img alt="Compilers, peak memory, 17 tests. Average, Fledge = 1: C 0.74x, Rust 0.85x, Zig 0.88x, Zig fast 0.92x, C++ 0.98x, Swift 1.40x, Go 1.54x, C# 4.67x, Java 6.41x, Kotlin 8.57x." src="bench/charts/summary-compilers-memory.svg">
  </picture>
 </a>
 
@@ -256,11 +256,11 @@ Programs run from source with `fledge run` (compiled in memory) and `fledge run 
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-cpu-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="bench/charts/summary-interpreters-cpu-narrow.svg">
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-cpu-dark.svg">
-  <img alt="Interpreters, run time, 18 tests. Average, Fledge run = 1: Fledge interp 2.80x, Bun 2.87x, LuaJIT 3.38x, PyPy 4.29x, Node.js 5.01x, PHP 7.66x, PHP JIT 8.46x, Ruby 15x, Lua 16x, Python 18x." src="bench/charts/summary-interpreters-cpu.svg">
+  <img alt="Interpreters, run time, 18 tests. Average, Fledge run = 1: Fledge interp 2.81x, LuaJIT 3.38x, Bun 3.43x, PyPy 4.29x, Node.js 6.00x, PHP JIT 8.46x, PHP 9.17x, Ruby 15x, Lua 16x, Python 22x." src="bench/charts/summary-interpreters-cpu.svg">
  </picture>
 </a>
 
-On the same 11 tests PyPy takes 0.17 of Python's time, PHP JIT takes 0.73 of PHP's time. \* Fledge was measured before the latest changes to channels and parallel loops; these programs are being measured again.
+On the same 11 tests PyPy takes 0.17 of Python's time, PHP JIT takes 0.73 of PHP's time.
 
 <details><summary><b>Memory</b>: peak memory</summary>
 
@@ -269,7 +269,7 @@ On the same 11 tests PyPy takes 0.17 of Python's time, PHP JIT takes 0.73 of PHP
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-memory-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="bench/charts/summary-interpreters-memory-narrow.svg">
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-memory-dark.svg">
-  <img alt="Interpreters, peak memory, 18 tests. Average, Fledge run = 1: Fledge interp 0.99x, LuaJIT 1.06x, Lua 1.18x, Python 2.21x, Ruby 2.65x, PHP 3.29x, PHP JIT 3.32x, PyPy 4.20x, Bun 4.79x, Node.js 5.51x." src="bench/charts/summary-interpreters-memory.svg">
+  <img alt="Interpreters, peak memory, 18 tests. Average, Fledge run = 1: Fledge interp 0.98x, LuaJIT 1.06x, Lua 1.18x, Python 2.21x, Ruby 2.65x, PHP 3.29x, PHP JIT 3.32x, PyPy 4.20x, Bun 4.55x, Node.js 5.23x." src="bench/charts/summary-interpreters-memory.svg">
  </picture>
 </a>
 
@@ -296,11 +296,11 @@ No GPU chart: these languages have no programs for the GPU, so there is nothing 
 
 <!-- numbers -->
 
-- **Run time, compiled.** Fledge is the fastest on average over 17 programs; next is Rust with 1.25 times its time. Another language is faster in 7 of them. ([bench/summary.json](bench/summary.json))
-- **Run time, run from source.** Fledge is the fastest on average over 18 programs; next is Bun with 2.87 times its time. Another language is faster in 2 of them. That is `fledge run`, which compiles in memory; `fledge run --interpret` is level with Bun (2.80 against 2.87 over 18) and level with LuaJIT (3.37 against 3.38 over 11). ([bench/summary.json](bench/summary.json))
+- **Run time, compiled.** Fledge is the fastest on average over 17 programs; next is Rust with 1.66 times its time. Another language is faster in 7 of them. ([bench/summary.json](bench/summary.json))
+- **Run time, run from source.** Fledge is the fastest on average over 18 programs; next is LuaJIT with 3.38 times its time. Another language is faster in 1 of them. That is `fledge run`, which compiles in memory; `fledge run --interpret` is ahead of Bun (2.81 against 3.43 over 18) and level with LuaJIT (3.37 against 3.38 over 11). ([bench/summary.json](bench/summary.json))
 - **Tokens**, which an agent reads and writes. Fledge has the shortest source on average over 17 programs; next is C# with 1.18 times its tokens. Another language is shorter in 8 of them. Over the ten single programs alone, C# and Kotlin are level with Fledge or shorter. ([bench/summary.json](bench/summary.json))
 - **Tokens, against languages that run from source.** On average over 18 programs, with Fledge = 1: Ruby 0.79 (over 11), Python 0.92, Lua 1.06 (over 11), Node.js 1.36, PHP 1.62. Another language is shorter in 12 of them. ([bench/summary.json](bench/summary.json))
-- **Memory.** On average over 17 programs, with Fledge = 1: C 0.77, Zig 0.88 (over 10), Rust 0.88, Zig fast 0.96, C++ level, Swift 1.46, Go 1.61, C# 4.87, Java 6.67, Kotlin 8.93. Another language is better in 10 of them. ([bench/summary.json](bench/summary.json))
+- **Memory.** On average over 17 programs, with Fledge = 1: C 0.74, Rust 0.85, Zig 0.88 (over 10), Zig fast 0.92, C++ level, Swift 1.40, Go 1.54, C# 4.67, Java 6.41, Kotlin 8.57. Another language is better in 11 of them. ([bench/summary.json](bench/summary.json))
 - **Parallel ECS.** 64 systems over 100,000 entities on an M3 Ultra: 0.64 s on 28 cores, 2.0 s on one thread. On 28 cores Rust with rayon takes 1.2 s, C++ with a task graph written by hand 1.31 s. ([bench/jobs/README.md](bench/jobs/README.md))
 - **Checking.** `fledge check` takes 16 ms for a program of about 750 lines, `cargo check` 176 ms for the same program in Rust ([bench/flagship/README.md](bench/flagship/README.md)). A generated program of a million lines takes 1.7 s ([bench/scale/README.md](bench/scale/README.md)).
 - **Building.** A program of 3,000 lines: debug build 63 ms, in C 122, in Rust 287; optimised build 418 ms, in C 200, in Rust 686; the same after a change in one file 398 ms, in C 123, in Rust 204. ([bench/README.md](bench/README.md))

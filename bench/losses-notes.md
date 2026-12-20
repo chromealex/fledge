@@ -11,9 +11,9 @@ The ratios above describe the values shown on the pages. A cause still needs a c
   runtime. These are size losses. Times in seconds are 0.393 against Java's 0.688 for fib and 0.157 against
   0.207 for sieve. Go takes 0.152 and tuned ARM assembly 0.118 for sieve. Rerun on a steady clock.
 - **Concurrency.** In the public Hanabi sieve, 1,000 filters occupy 1,000 OS threads. The 31.9 s against Go's
-  0.0503 s includes scheduling and channel handoffs. The parallel pipe at 28 workers takes 28.2 s against Rust's
-  0.607 s. It takes 1.23 s with one worker. The ratio 1.23 / 28.2 rounds to 0.0 in the speedup table.
-  Measure the channel changes at each thread count. Relative speedup alone does not establish a faster program.
+  0.0503 s includes scheduling and channel handoffs. In the 20 December parallel pipe run, Fledge release took 0.289 s
+  at 28 workers, Go 0.643 s and Rust 0.861 s. In the separate paired runs at one worker, Fledge fast
+  used more process CPU time than Go. See the [channel measurements](parallel/pipe-cpu.json).
 - **Build.** A release build goes through the C compiler. Each changed unit can include runtime code.
   On minidb one edit cost 398 ms against C's 123 ms. Compare clean, cached and one-file builds separately.
 - **HTTP.** Compiled JSON latency at p99 is 0.98 ms against Zig's 0.65 ms. Check the same request mix,

@@ -78,7 +78,7 @@ def main():
         raise SystemExit("pipe requires both Fledge builds and Go")
     commands = {col: built[col][0] for col in COLUMNS}
     results = []
-    report = dict(machine=platform.platform(), load_before=os.getloadavg(), runs=args.runs,
+    report = dict(date=time.strftime("%Y-%m-%d"), machine=platform.platform(), load_before=os.getloadavg(), runs=args.runs,
                   size=bench.OWN["pipe"]["full"], fledge=bench.sh([bench.FLEDGE, "--version"]).strip(),
                   go=bench.sh(["go", "version"]).strip(), results=results)
     for n in bench.THREADS:
