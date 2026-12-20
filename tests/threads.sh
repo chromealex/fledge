@@ -7,6 +7,7 @@
 # else may have an array of slots (tests/threads_slots.py), the errors of
 # tests/threads/check and tests/threads/runtime, and with --tsan ThreadSanitizer on the C of each.
 # Usage: tests/threads.sh [path to fledge] [--tsan]
+#        tests/threads.sh PATH --stress N: repeat channel and ring tests N times
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 here=$(cd "$(dirname "$0")" && pwd)
 export FLEDGE_SELF_CHECK=1 # the compiler stops when its two views of what parts store differ (src/conc.rs, `both`)
@@ -18,6 +19,23 @@ bad=0
 fail() { echo "FAIL $*"; bad=1; }
 . "$here/lib/limit.sh"
 
+if [ "$2" = --stress ]; then
+    for f in "$here"/ok/{channel_stress,rings}.fdg; do
+        python3 "$here/../tools/tests_to_main.py" "$f" "$dir/all.fdg" || { fail "prepare $f"; continue; }
+        "$fledge" build --release "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 || { fail "build $f: $(head -c 600 "$dir/log")"; continue; }
+        for on in "" 0,1 0; do
+            [ -n "$on" ] && { command -v taskset >/dev/null || continue; }
+            start=$(date +%s)
+            n=${3:-20}; [ "$on" = 0 ] && case "$f" in *rings*) n=3 ;; esac # a full or empty ring spins: slow on one core
+            for i in $(seq "$n"); do
+                limit 120 ${on:+taskset -c $on} "$dir/all" >"$dir/out" 2>&1 || { fail "stress $(basename "$f") cores=${on:-all} run $i: exit $? $(tail -5 "$dir/out")"; break; }
+            done
+            echo "$(basename "$f") cores=${on:-all}: $i runs, $(($(date +%s) - start)) s"
+        done
+    done
+    exit $bad
+fi
+
 fill=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *) command -v clang >/dev/null && fill=1 ;; esac
 [ -n "$fill" ] || echo "SKIP threads with filled malloc: no clang, or Windows"
 cat >"$dir/fill.h" <<'END'
@@ -28,7 +46,7 @@ static void *fill_malloc(size_t n) { void *p = (malloc)(n); if (p) memset(p, '7'
 #define malloc(n) fill_malloc(n)
 END
 
-for f in "$here"/ok/{parallel,parallel_items,parallel_items_nested,tasks,channels,shared,shared_names,items_in_place,thread_values,shared_data,rings,job_graphs,job_aliases,function_values,function_values_cycles}.fdg "$here"/memory/parallel_rounds.fdg; do
+for f in "$here"/ok/{parallel,parallel_items,parallel_items_nested,tasks,channels,shared,shared_names,items_in_place,thread_values,shared_data,rings,job_graphs,job_aliases,function_values,function_values_cycles,channel_stress}.fdg "$here"/memory/parallel_rounds.fdg; do
     grep -q '^test ' "$f" && for n in 1 2 8 128; do # `fledge test` refuses a program without tests (FDG0031)
         for mode in "" --interpret; do
             out=$(FLEDGE_THREADS=$n limit 120 "$fledge" test $mode "$f") || fail "test $mode $f ($n threads): $(echo "$out" | head -c 600)"
