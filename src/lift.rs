@@ -20,6 +20,63 @@ pub fn lift(p: &mut Prog) {
     }
 }
 
+/// A direct call with a known, capture-free function argument can use a
+/// private copy of the callee. Call the lifted function with its original
+/// environment, so effects and escapes come from its actual body rather
+/// than the conservative summary of an unknown function value.
+pub fn direct_arguments(p: &mut Prog) {
+    let mut copies = std::collections::HashMap::new();
+    let original = p.funcs.len();
+    // Bound code growth even for a large function called with thousands
+    // of different lambdas. Further callers keep the original dispatch.
+    const LIMIT: u8 = 8;
+    let mut count = vec![0u8; original];
+    let mut indirect = std::collections::HashSet::new();
+    for caller in 0..original {
+        let mut body = std::mem::take(&mut p.funcs[caller].body);
+        each_expr(&mut body, &mut |e| {
+            let EK::Call(name, _, args, Callee::User(id)) = &mut e.k else { return };
+            if *id == caller || *id >= original || p.funcs[*id].ext.is_some() { return; }
+            for (param, arg) in args.iter().enumerate() {
+                let EK::Closure(target, caps) = &arg.k else { continue };
+                if !caps.is_empty() || *target >= original || !matches!(arg.ty, Ty::Fn(..)) { continue; }
+                let key = (*id, param, *target);
+                if indirect.contains(&(*id, param)) || count[*id] >= LIMIT && !copies.contains_key(&key) { continue; }
+                let index = copies.entry(key).or_insert_with(|| {
+                    let mut f = p.funcs[*id].clone();
+                    let mut changed = false;
+                    each_expr(&mut f.body, &mut |x| {
+                        let EK::CallFn(g, a) = &mut x.k else { return };
+                        if crate::fast::var(g) != Some(param) || g.ty != arg.ty { return; }
+                        // Parameters are immutable. Never substitute a different
+                        // local or an alias of the parameter.
+                        let mut passed = vec![(**g).clone()];
+                        passed.append(a);
+                        x.k = EK::Call(p.funcs[*target].name.clone(), g.sp, passed, Callee::User(*target));
+                        changed = true;
+                    });
+                    if !changed {
+                        indirect.insert((*id, param));
+                        return None;
+                    }
+                    count[*id] += 1;
+                    let at = p.funcs.len();
+                    f.name = format!("{} direct'{at}", f.name);
+                    p.homes.push(p.homes[*id].clone());
+                    p.funcs.push(f);
+                    Some(at)
+                });
+                if let Some(at) = *index {
+                    *id = at;
+                    *name = p.funcs[at].name.clone();
+                    break;
+                }
+            }
+        });
+        p.funcs[caller].body = body;
+    }
+}
+
 /// Lift the inline function `e` of `parent`, if it is one; the new function gets index `at + made.len()`.
 fn lambda(e: &mut Expr, parent: &Func, at: usize, made: &mut Vec<Func>) {
     let EK::Closure(LAMBDA, v) = &mut e.k else { return };

@@ -155,7 +155,11 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
 
 ## Limits
 
-- These loops still free nothing per round: one that calls a function value; one that calls a function which stores a
+- When a direct call passes a capture-free function literal, the compiler can specialize the callee and
+  check the effects of that function. For example, grouping by `x => len(x)` need not keep a round alive.
+  A function that saves its arguments still retains them. Reload, tracing, profiling and coverage keep
+  the original indirect call.
+- These loops still free nothing per round: one that calls an unknown function value; one that calls a function which stores a
   struct or array from a variable or a call into data older than the loop (`push(all.nodes, parse(line))`).
 - A value stored into a long-lived container stays as long as the container when the store is not in a keep loop
   (see "Replaced values"), or when the loop also stores a value of its type read from older data.

@@ -1,7 +1,5 @@
 # What still grows with the rounds of a loop (tests/growth.py): mode, bytes kept per round, case.
-release 547 std, collections.group_by
 release 2454 std, sqlite.query_now
-run 547 std, collections.group_by
 run 2453 std, sqlite.query_now
 interpret 440 dict, copy, element
 interpret 440 dict, copy, field
@@ -203,7 +201,6 @@ interpret 684 ints, unique, local
 interpret 684 ints, unique, map value
 interpret 684 ints, unique, queue
 interpret 683 ints, unique, stack
-interpret 547 std, collections.group_by
 interpret 2454 std, sqlite.query_now
 interpret 42 str, function, element
 interpret 43 str, function, field
