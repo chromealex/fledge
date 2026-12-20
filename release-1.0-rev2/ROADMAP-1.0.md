@@ -192,6 +192,8 @@ The notes below update the 19 December entries. The checkboxes still require evi
   for a leading update followed by a calculation that keeps nothing.
   [Isolated callbacks](../tests/rounds/isolated.fdg) stay flat in both interpreters and native builds.
   In AWFY Richards, each new scheduler can reuse the previous scheduler's memory.
+  [Scalar inputs](../tests/rounds/isolated_scalar.fdg) also allow reuse. The rounds test now
+  checks both interpreters on these two programs, as well as a release build.
   Check system callbacks and long-running servers separately.
 - 06. [Array initialization](../spec/values.md) distinguishes new slots from explicit sharing. The
   [memory tests](../tests/memory/fresh_grid.fdg) and [growth checks](../tests/growth.py) cover repeated

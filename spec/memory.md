@@ -12,9 +12,11 @@ Memory is given back by regions, never one value at a time:
 
 - **Loop rounds.** When nothing a round made can be reached after it, the next round starts where the last one
   started (one compare and one store per round).
-  A call with no arguments or captures can run a callback on its own data and return a number.
-  Its temporary data can then be freed with the round. This rule needs fixed code without globals,
-  threads or foreign functions. See tests/rounds/isolated.fdg.
+  A function without captures can take numbers, booleans or plain enums, run callbacks on its own
+  data and return a scalar. Its temporary data can then be freed with the round. The function can
+  also take no arguments. This rule needs fixed code without globals or threads. The only foreign
+  calls allowed here are numeric functions of the standard math module.
+  See tests/rounds/isolated.fdg and tests/rounds/isolated_scalar.fdg.
 - **Functions** that return a number, bool or plain enum free everything they made when they return.
 - **Keep loops.** A round that stores values into data that is older than the round (an outer array, map,
   struct or variable) still frees everything else. Such a round runs in a side arena, and every store puts its

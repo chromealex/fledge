@@ -70,7 +70,8 @@ than main, and main keeps building.
   crossed the short-run threshold within the test margin. Both interpreters stayed below it
   through 64,000 SQLite calls and 6,400 process calls in the longer checks.
   Isolated calls with private callbacks stay flat through 40,000 rounds in both interpreters.
-  This requires fixed code without globals, threads or foreign functions.
+  This includes calls with scalar inputs and standard math functions. Keep the guards for fixed
+  code, global state, threads and other foreign functions.
   Check system callbacks separately.
   The growth test does not replace a long-running server test.
 - Embedded reload can discard superseded code and its constants between calls. See spec/hot.md for limits.

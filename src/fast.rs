@@ -524,15 +524,20 @@ impl Facts {
     pub fn heap(p: &Prog) -> Facts {
         Facts::with(p, Vals(vec![false; p.structs.len()], vec![false; p.enums.len()]))
     }
-    /// In a fixed program without globals, threads or foreign code, a function
-    /// with no inputs cannot reach the caller's data, even through an indirect call.
-    /// A scalar result carries nothing out. Let the caller free the round.
+    /// A function with only scalar inputs and no captures cannot reach the caller's
+    /// data in a fixed program without shared state. Even indirect calls then
+    /// operate on private data. The standard math functions take only numbers.
     pub fn closed_calls(mut self, p: &Prog, fixed: bool) -> Self {
-        if fixed && p.globals.is_empty() && !p.funcs.iter().any(|f| f.ext.is_some() || f.may(has::CONC)) {
-            for (f, info) in p.funcs.iter().zip(&mut self.funcs) {
-                if f.nparams == 0 && f.env.off.is_empty() && scalar(&f.ret_ty) && f.ret_ty != Ty::Ptr {
-                    info.keeps = false;
-                }
+        let foreign = |f: &Func| f.ext.as_ref().is_some_and(|x| {
+            p.std_at(f.sp) != Some("math") || !(crate::inline::libm(x) || crate::inline::pure(x))
+        });
+        if !fixed || !p.globals.is_empty() || p.funcs.iter().any(|f| f.may(has::CONC) || foreign(f)) {
+            return self;
+        }
+        let number = |t: &Ty| scalar(t) && *t != Ty::Ptr;
+        for (f, info) in p.funcs.iter().zip(&mut self.funcs) {
+            if info.keeps && f.env.off.is_empty() && number(&f.ret_ty) && f.locals[..f.nparams].iter().all(number) {
+                info.keeps = false;
             }
         }
         self
@@ -1493,27 +1498,37 @@ fn isolated_callback_rounds() {
 struct Handler {{ read: fn([int]) -> int }}
 fn call(h: Handler) -> int {{ return h.read(array(64, 1)) }}
 fn isolated() -> int {{ return call(Handler {{ read: row => {body} }}) }}
+fn offset(n: int, b: bool) -> int {{
+    if b {{ return call(Handler {{ read: row => n+{body} }}) }}
+    return 0
+}}
 fn main() {{
     for i in 0..10 {{ print(isolated()) }}
+    for i in 0..10 {{ print(offset(i, true)) }}
 }}
 "#);
         let name = "callback.fdg";
         let mut files = crate::modules::Files::read(name, [(name.into(), source)].into()).unwrap();
         let p = files.front().ok().unwrap();
         let main = p.funcs.iter().find(|f| f.name == "main").unwrap();
-        let round = main.body.iter().find_map(|s| match &s.k {
+        let rounds: Vec<_> = main.body.iter().filter_map(|s| match &s.k {
             SK::For(_, _, _, _, b, _) => Some(b),
             _ => None,
-        }).unwrap();
+        }).collect();
+        assert_eq!(rounds.len(), 2);
         let call = p.funcs.iter().position(|f| f.name == "call").unwrap();
         for facts in [Facts::new(&p), Facts::heap(&p)] {
             let facts = facts.closed_calls(&p, fixed);
-            assert_eq!(facts.cleans(None, round), clean);
+            for round in &rounds {
+                assert_eq!(facts.cleans(None, round), clean, "{prefix}");
+            }
             assert!(facts.info(call).0.keeps);
         }
     }
     check("", "len(row)", true, true);
     check("", "len(row)", false, false);
+    check("use math", "len(row)+int(math.cos(0.0))", true, true);
+    check("extern fn cos(x: f64) -> f64", "len(row)+int(cos(0.0))", true, false);
     check("var saved: [int] = []\nfn save(a: [int]) -> int { saved = a\nreturn len(a) }", "save(row)", true, false);
     check("link \"c\"\nextern fn getpid() -> int", "len(row)", true, false);
 }

@@ -1,0 +1,26 @@
+// A callback captures a number computed from this round's arguments.
+// rounds: 10000, flat
+// check interpreters
+use math
+
+struct Job {
+	read: fn([int]) -> int
+}
+
+fn apply(j: Job) -> int {
+	return j.read(array(512, 7))
+}
+
+fn compute(i: int, x: f64) -> int {
+	let bias = i%2+int(math.cos(x))
+	return apply(Job { read: row => pop(row)+bias })
+}
+
+fn main() {
+	let n = int(args()[0])
+	var total = 0
+	for i in 0..n {
+		total += compute(i, 0.0)
+	}
+	assert total==8*n+n/2
+}

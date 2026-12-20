@@ -2,6 +2,7 @@
 # Programs of tests/rounds whose loops run for ever in real use (servers, frames): peak memory after N and after 4 N
 # rounds. The line `// rounds: N, flat` says that it stays the same; `// rounds: N, grows: why` is growth that is known
 # (spec/memory.md, "Limits"). Both are checked, so a repair has to change the line.
+# Add // check interpreters for the same check in the VM and tree interpreter.
 # Usage: tests/rounds.sh [path to fledge] [name...]
 here=$(realpath "$(dirname "$0")")
 fledge=$(realpath "${1:-$here/../target/release/fledge}")
@@ -32,18 +33,32 @@ _, status, r = os.wait4(p.pid, 0)
 print(r.ru_maxrss // (1024 if sys.platform == "darwin" else 1) if status == 0 else "failed")
 EOF
 }
+compare() {
+    local label=$1 a b is
+    shift
+    a=$(peak "$@" "$count")
+    b=$(peak "$@" $((4 * count)))
+    if ! [[ $a =~ ^[0-9]+$ && $b =~ ^[0-9]+$ ]]; then
+        echo "FAIL $label does not run"
+        bad=1
+        return
+    fi
+    # KB. The allocator and the threads of a server vary by some MB.
+    [ $((b - a)) -gt 10000 ] && is=grows || is=flat
+    echo "$label: $((a / 1024)) MB after $count rounds, $((b / 1024)) MB after $((4 * count)): $is"
+    [ "$is" = "$want" ] || { echo "FAIL $label: $is, but the program says $want"; bad=1; }
+}
 for f in "$here"/rounds/*.fdg; do
     n=$(basename "$f" .fdg)
     [ $# = 0 ] || [[ " $* " == *" $n "* ]] || continue
     want=$(sed -n 's|^// rounds: [0-9]*, \([a-z]*\).*|\1|p' "$f")
     count=$(sed -n 's|^// rounds: \([0-9]*\),.*|\1|p' "$f")
     "$fledge" build --release "$f" -o "$dir/$n" > "$dir/log" 2>&1 || { echo "FAIL build $n: $(cat "$dir/log")"; bad=1; continue; }
-    a=$(peak "$dir/$n" "$count") b=$(peak "$dir/$n" $((4 * count)))
-    if [ "$a" = failed ] || [ "$b" = failed ]; then echo "FAIL $n does not run"; bad=1; continue; fi
-    # KB; the allocator and the threads of a server vary by some MB
-    [ $((b - a)) -gt 10000 ] && is=grows || is=flat
-    echo "$n: $((a / 1024)) MB after $count rounds, $((b / 1024)) MB after $((4 * count)): $is"
-    [ "$is" = "$want" ] || { echo "FAIL $n: $is, but the program says $want"; bad=1; }
+    compare "$n" "$dir/$n"
+    if grep -q '^// check interpreters$' "$f"; then
+        compare "$n VM" env -u FLEDGE_TREE "$fledge" run --interpret "$f"
+        compare "$n Tree" env FLEDGE_TREE=1 "$fledge" run --interpret "$f"
+    fi
 done
 [ $bad = 0 ] && echo "rounds ok"
 exit $bad

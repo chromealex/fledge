@@ -1,5 +1,6 @@
 // A callback can change its own data, but the caller sees only a number.
 // rounds: 10000, flat
+// check interpreters
 struct Step {
 	run: fn([int]) -> int
 }
