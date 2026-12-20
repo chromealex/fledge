@@ -52,7 +52,8 @@ than main, and main keeps building.
   A Fledge function named checked or unchecked must be renamed. Use @export(checked) to keep an existing C symbol.
 - Locked fetch works on a read-only project with vendored dependencies and an empty cache.
 - The memory tests have no known growth entries for run or release. Replacing a field of a fresh local in a
-  counted loop removed 40 interpreter entries. Check the other 320 and system callbacks separately. The growth test does not replace a long-running server test.
+  counted loop removed 40 interpreter entries. A direct setter on the same kind of local removed 40 more.
+  Check the other 280 and system callbacks separately. The growth test does not replace a long-running server test.
 
 ## In main since the morning of 19 Dec
 

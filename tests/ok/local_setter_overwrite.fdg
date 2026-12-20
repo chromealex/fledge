@@ -1,0 +1,77 @@
+struct Holder {
+	row: [int]
+}
+
+fn set_row(dst: Holder, value: [int]) {
+	dst.row = value
+}
+
+fn result(n: int) -> [int] {
+	let dst = Holder { row: [-1] }
+	for i in 0..n {
+		set_row(dst, [i, i+1])
+	}
+	let scratch = array(4096, -2)
+	assert scratch[0]==-2
+	return dst.row
+}
+
+test "a setter preserves the final row and the initial row of an empty loop" {
+	assert result(0)[0]==-1
+	assert result(1)[1]==1
+	assert result(5000)[1]==5000
+	let original = [9]
+	let dst = Holder { row: original }
+	for i in 0..3000 {
+		set_row(dst, [i])
+	}
+	assert dst.row[0]==2999&&original[0]==9
+}
+
+fn expose(dst: Holder, history: [Holder], n: int) -> int {
+	push(history, dst)
+	return n
+}
+
+test "a bound or the argument can read the previous row through another name" {
+	let history: [Holder] = []
+	let dst = Holder { row: [0] }
+	for i in 0..expose(dst, history, 4000) {
+		set_row(dst, [i+history[0].row[0]+1])
+	}
+	assert dst.row[0]==8002000
+	let h = Holder { row: [1] }
+	for i in 0..3000 {
+		set_row(h, map([1], x => h.row[0]+x))
+	}
+	assert h.row[0]==3001
+}
+
+fn remember(rows: [[int]], i: int) -> [int] {
+	let row = [i]
+	push(rows, row)
+	return row
+}
+
+fn accumulate(dst: Holder, value: [int]) {
+	dst.row = [value[0]+dst.row[0]]
+}
+
+test "a helper can retain an argument or use an earlier result" {
+	let rows: [[int]] = []
+	let dst = Holder { row: [] }
+	for i in 0..3000 {
+		set_row(dst, remember(rows, i))
+	}
+	for i in 0..3000 {
+		assert rows[i][0]==i
+	}
+	let sum = Holder { row: [1] }
+	for i in 0..3000 {
+		accumulate(sum, [1])
+	}
+	assert sum.row[0]==3001
+}
+
+fn main() {
+}

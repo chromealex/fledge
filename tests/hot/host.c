@@ -54,6 +54,14 @@ static void reload(const char *what, const char *src) {
     fledge_free_error(err);
 }
 
+// An old caller can start its loop after a reload changed how the setter uses the field.
+#define ROW_RUN \
+    "struct Row {\n\tx: [int]\n}\n" \
+    "fn run(n: int) -> int {\n\ttick(12345)\n\tlet r = Row { x: [1] }\n" \
+    "\tfor i in 0..n {\n\t\tput(r, [1])\n\t}\n\treturn r.x[0]\n}\n"
+#define SET_ROW ROW_RUN "fn put(r: Row, v: [int]) {\n\tr.x = v\n}\n"
+#define ADD_ROW ROW_RUN "fn put(r: Row, v: [int]) {\n\tv[0] = r.x[0] + v[0]\n\tr.x = v\n}\n"
+
 static fledge_value tick(void *user, const fledge_value *args, int32_t n) {
     switch (args[0].i) {
     case 2: reload("bad", BAD); break;
@@ -61,6 +69,7 @@ static fledge_value tick(void *user, const fledge_value *args, int32_t n) {
     case 4: reload("header", HEADER); break;
     case 5: reload("keeps", KEEPS); break;
     case 6: reload("v2", V2); break;
+    case 12345: reload("replace setter", ADD_ROW); break;
     }
     return fledge_int(0);
 }
@@ -84,6 +93,14 @@ int main(void) {
     printf("twice: %lld\n", (long long)r.i);
     fledge_call(prog, "run", (fledge_value[]){fledge_int(2)}, 1, &r, &err);
     printf("run again: %lld\n", (long long)r.i);
+    fledge_free(prog);
+
+    prog = fledge_compile(SET_ROW, &err);
+    if (!prog) {
+        printf("compile setter: %s\n", err);
+        return 1;
+    }
+    call("after setter change", "run", fledge_int(4000), 1);
     fledge_free(prog);
 
     prog = fledge_compile(MODULE, &err);

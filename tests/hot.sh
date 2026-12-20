@@ -27,6 +27,8 @@ v2: 0
 run: 307010
 twice: 42
 run again: 200004
+replace setter: 0
+after setter change: 4001
 module only: 1
 own is_nan: 0
 own is_nan: 42
