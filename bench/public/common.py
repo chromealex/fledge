@@ -194,13 +194,14 @@ def measure(suite, runs=5, tasks=None, compiled_only=False):
                 r[key][col] = {"s": round(best[0], 4), "mb": round(best[1] / 1024, 1), "runs": n}
             print(t, col, best, n, flush=True)
         r["load_after"] = round(os.getloadavg()[0], 1)
-        if compiled_only:
-            missing = set(res.get(t, {}).get("compiled", {})) - set(r["compiled"])
-            if missing or not r["compiled"]:
-                sys.exit(f"{t}: incomplete comparison, keeping the previous row. Missing {sorted(missing)}")
-            if res.get(t, {}).get("interp"):
-                meta = {k: v for k, v in r.items() if k not in ("compiled", "interp")}
-                r = dict(res[t], compiled=r["compiled"], compiled_run=meta)
+        # A missing tool or a wrong answer must not remove a previous rival from the charts.
+        for key in (("compiled",) if compiled_only else ("compiled", "interp")):
+            missing = set(res.get(t, {}).get(key, {})) - set(r[key])
+            if missing or (key == "compiled" and not r[key]):
+                sys.exit(f"{t}: incomplete comparison, keeping the previous row. Missing {key}: {sorted(missing)}")
+        if compiled_only and res.get(t, {}).get("interp"):
+            meta = {k: v for k, v in r.items() if k not in ("compiled", "interp")}
+            r = dict(res[t], compiled=r["compiled"], compiled_run=meta)
         res[t] = r
         json.dump(res, open(path, "w"), indent=1)
 

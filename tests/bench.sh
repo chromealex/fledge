@@ -292,6 +292,17 @@ with patch.object(public_bench, "run", return_value=(b"42", None)), \
             raise AssertionError("an incomplete comparison replaced a valid result")
         assert json.loads(path.read_text(encoding="utf-8"))["test"] == updated
 
+    # A full rerun must keep both sets of rivals, even when the new compiler time is better.
+    for outputs in [(b"42", b"wrong"), (b"wrong", b"42")]:
+        with patch.object(public_bench, "timed", side_effect=[(0.1, 2048, out) for out in outputs]):
+            try:
+                public_bench.measure(suite, 1, ["test"])
+            except SystemExit as exc:
+                assert "incomplete comparison" in str(exc)
+            else:
+                raise AssertionError("a failed rival disappeared on a full rerun")
+            assert json.loads(path.read_text(encoding="utf-8"))["test"] == updated
+
 # Discard every first launch and check even slower samples before reporting an embedded workload.
 from embed import run
 from unittest.mock import patch
