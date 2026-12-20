@@ -50,10 +50,14 @@ All six programs use the same batch sizes, queue capacities and pauses. The orde
 After one warm-up process per program, the chart takes the median of 12 per-process p99 values.
 The JSON in `target/parallel/channel-latency/all/results.json` includes each p50, p95 and p99 in nanoseconds.
 The chart shows microseconds per batch.
-The chart uses the full repeat at 21:13 MSK on 20 December, with a one-minute system load of 12.9 at the start.
-In the [earlier run](https://github.com/chromealex/fledge/blob/40a8f626b9c3c48a64fa20ceff22bc347e43ed78/bench/parallel/channel-latency.json)
-there were 60 compiler processes at the start and 54 at the end. Both runs used the same binaries and settings.
-Keep the runs separate. OS thread scheduling affects latency. Repeat on an idle host before release.
+The run started at 22:44 MSK on 20 December 2026 with Fledge `fdeb7e2c`.
+The one-minute system load was 6.6 at the start and 8.7 before the last round. The highest sample was 8.7.
+Other processes were using the CPU. Repeat on an idle host before release.
+
+The [21:13 run](https://github.com/chromealex/fledge/blob/aa235891bf498a1c60137e24fccdfc670d728d52/bench/parallel/channel-latency.json)
+used an earlier Fledge runtime. The benchmark sources and the Go, Rust, C and C++ binaries have the same hashes in both runs.
+The [first run](https://github.com/chromealex/fledge/blob/40a8f626b9c3c48a64fa20ceff22bc347e43ed78/bench/parallel/channel-latency.json)
+started with 60 compiler processes. Compare revisions in alternating order on the same host to limit scheduling effects.
 
 For the case with a 2 ms pause, each process measures only
 100 batches. The 99th observation in sorted order determines its p99.
