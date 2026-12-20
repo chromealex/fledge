@@ -122,6 +122,11 @@ extern "C" {
     fn tn_map_copy(m: P, s: i64) -> P;
     fn tn_sort_keys(a: P, size: i64, keys: P, kind: i64);
     fn tn_mark() -> P;
+    fn tn_side_enter_f(s: P);
+    fn tn_side_round(s: P);
+    fn tn_side_exit(s: P);
+    fn tn_drop_in(s: P, old: P, shape: *const i32);
+    fn tn_keep_new(text: P, s: P) -> P;
     fn tn_release(m: P);
     fn tn_objc_pool();
     fn tn_sorter_new(a: P, size: i64) -> P;
@@ -1236,6 +1241,64 @@ impl<'a> C<'a> {
         self.facts.cleans(cond, body)
     }
 
+    /// One string field is the only persistent store. A later round can
+    /// read the previous string. LastRounds would release it too early.
+    fn text_round(&self, body: &[Stmt]) -> bool {
+        use crate::fast::var;
+        let [Stmt { k: SK::Assign(l, None, r), .. }, Stmt { k: SK::Assign(total, _, call), .. }] = body else { return false };
+        if !self.fixed_code || l.ty != Ty::Str || var(total).is_none() || !matches!(total.ty, Ty::Int | Ty::Long) { return false; }
+        let EK::Field(owner, ..) = &l.k else { return false };
+        if !matches!(owner.ty, Ty::Struct(_)) || self.p.is_value(&owner.ty) { return false; }
+        fn read(x: &Expr) -> bool {
+            match &x.k {
+                EK::Int(_) | EK::Str(_) | EK::Var(..) => true,
+                EK::Field(o, ..) => read(o),
+                EK::Index(a, i) => matches!(a.ty, Ty::Arr(_)) && read(a) && read(i),
+                EK::Bin(_, a, b) => read(a) && read(b),
+                EK::Call(_, _, a, Callee::Builtin(B::Len | B::Slice | B::Str)) => a.iter().all(read),
+                _ => false,
+            }
+        }
+        let call = if let EK::Widen(x) = &call.k { x } else { call };
+        let EK::Call(_, _, args, Callee::User(id)) = &call.k else { return false };
+        let (info, _) = self.facts.info(*id);
+        !info.keeps && !info.objc && args.iter().all(|a| var(a).is_some()) && read(owner) && read(r)
+    }
+
+    /// The same side arena as compiled loops. Before-loop strings are
+    /// borrowed, each later store has its own copy until the next round.
+    fn text_loop(&mut self, from: &Expr, end: &Expr, body: &[Stmt], id: usize, ln: i64) -> S {
+        let SK::Assign(l, _, r) = &body[0].k else { unreachable!() };
+        let EK::Field(owner, _, _, field) = &l.k else { unreachable!() };
+        let Ty::Struct(s) = owner.ty else { unreachable!() };
+        let off = self.p.structs[s].at.off[*field] as usize;
+        let (a, z, item, value, tail) = (self.expr(from), self.expr(end), self.expr(owner), self.expr(r), self.stmt(&body[1], &body[..1]));
+        let shape = crate::own::shape(self.p, &Ty::Str, &Default::default());
+        Box::new(move |m| unsafe {
+            let (mut i, z) = (a(m), z(m));
+            if i >= z { return Flow::Next; }
+            let mut slot = [0u64; 16]; // tn_side, as in clif.rs
+            let side = slot.as_mut_ptr().cast();
+            tn_side_enter_f(side);
+            let mark = tn_mark();
+            while i < z {
+                m.tick(ln);
+                m.put(id, i);
+                let place = ptr(item(m)).add(off).cast::<P>();
+                let text = ptr(value(m));
+                tn_drop_in(side, rd(place), shape.as_ptr());
+                wr(place, tn_keep_new(text, side));
+                let flow = tail(m);
+                debug_assert!(matches!(flow, Flow::Next));
+                tn_release(mark);
+                tn_side_round(side);
+                i += 1;
+            }
+            tn_side_exit(side);
+            Flow::Next
+        })
+    }
+
     /// A parameter may have other names. Before the assignment, permit no
     /// way to reach the previous grid through *any* of them. Afterwards only
     /// scalar values may leave the new grid. As with a local overwrite the
@@ -1595,6 +1658,9 @@ impl<'a> C<'a> {
             }
             SK::For(_, _, from, z, body, id) => {
                 let ln = s.sp.line as i64;
+                if from.ty == Ty::Int && z.ty == Ty::Int && self.text_round(body) {
+                    return self.text_loop(from, z, body, *id, ln);
+                }
                 let before = self.leaves;
                 let clean = self.cleans(None, body);
                 let period = self.last_rounds(body, prior, from, z, *id);

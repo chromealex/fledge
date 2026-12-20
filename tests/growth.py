@@ -276,6 +276,8 @@ def value_cases():
         yield name, "var t = 0", body, "t"
     yield ("a function invokes a private callback field", "let h = Handler { read: row => len(row) }\n\tvar t = 0",
            "t += apply_row(h, i)", "t")
+    yield ("a function replaces a text on a row", 'let p = Panel { rows: map(range(0, 3), x => Label { text: "start" }) }\n\tvar t = 0',
+           "t += label_width(p, i)", "t")
 
 
 # The program tells its own peak, so that what the compiler needed before does not count. On macOS that is the footprint:
@@ -333,6 +335,20 @@ def programs(fledge, d):
 
 fn apply_row(h: Handler, i: int) -> int {
 	return h.read(array(10, i))
+}
+
+struct Label {
+	text: str
+}
+
+struct Panel {
+	rows: [Label]
+}
+
+fn label_width(p: Panel, i: int) -> int {
+	let row = p.rows[i%3]
+	row.text = str(i)+slice(row.text, len(row.text)-2, len(row.text))
+	return len(row.text)
 }
 """)
         for k, (ty, empty, _, _) in TYPES.items():

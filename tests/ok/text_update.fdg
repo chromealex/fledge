@@ -1,0 +1,92 @@
+struct Label {
+	text: str
+}
+
+struct Panel {
+	rows: [Label]
+	saved: [str]
+}
+
+fn width(row: Label) -> int {
+	return len(row.text)
+}
+
+fn change(p: Panel, i: int) -> int {
+	let row = p.rows[i%3]
+	row.text = str(i)+slice(row.text, len(row.text)-2, len(row.text))
+	return width(row)
+}
+
+fn save(p: Panel, row: Label) -> int {
+	push(p.saved, row.text)
+	return width(row)
+}
+
+fn history(p: Panel, i: int) -> int {
+	let row = p.rows[i%3]
+	row.text = str(i)+slice(row.text, len(row.text)-2, len(row.text))
+	return save(p, row)
+}
+
+fn observe(p: Panel, i: int) -> int {
+	let row = p.rows[i%3]
+	let old = row.text
+	row.text = str(i)
+	push(p.saved, old)
+	return width(row)
+}
+
+fn labels(n: int) {
+	let original = join(["seed", "xy"], "")
+	let a = Label { text: original }
+	let b = Label { text: "z!" }
+	let panel = Panel { rows: [a, b, a], saved: [] }
+	var total: long = 0
+	for i in 0..n {
+		total += change(panel, i)
+	}
+	let before = a.text
+	var next = 0
+	for i in 0..3072 {
+		next += change(panel, i)
+	}
+	assert a.text=="3071xy"&&b.text=="3070z!"&&original=="seedxy"
+	assert next>0
+	if n==0 {
+		assert total==0&&before==original
+	} else {
+		assert n==4097&&before=="4095xy"
+	}
+}
+
+fn preserve() {
+	let a = Label { text: "init!!" }
+	let p = Panel { rows: [a, a, a], saved: [] }
+	var total = 0
+	for i in 0..1024 {
+		total += history(p, i)
+	}
+	assert total>0&&len(p.saved)==1024
+	for i in 0..1024 {
+		assert p.saved[i]==str(i)+"!!"
+	}
+	for i in 0..1024 {
+		total += observe(p, i)
+	}
+	assert p.saved[1024]=="1023!!"
+	for i in 1..1024 {
+		assert p.saved[1024+i]==str(i-1)
+	}
+}
+
+test "text updates keep aliases and saved versions across helper calls" {
+	labels(0)
+	labels(4097)
+	preserve()
+}
+
+fn main() {
+	labels(0)
+	labels(4097)
+	preserve()
+}

@@ -1,5 +1,5 @@
 // As frame.fdg, and the called function replaces a text in data that is older than the loop.
-// rounds: 20000, grows: a called function frees nothing that it replaces
+// rounds: 20000, flat
 use json
 
 struct Item {

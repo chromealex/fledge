@@ -186,8 +186,9 @@ The notes below update the 19 December entries. The checkboxes still require evi
   Writes to a field or cell of a fresh element removed 80 more entries.
   Periodic writes to private maps and bounded queues removed the last 80. The initial storage and
   the last live entries survive. A [private callback field](../tests/rounds/frame_value.fdg) now
-  stays flat in both interpreters and native builds. The growth suite now covers 839 cases.
-  [Replacing text through a call](../tests/rounds/frame_replace.fdg) still grows.
+  stays flat in both interpreters and native builds. The growth suite now covers 840 cases.
+  [Replacing text through a call](../tests/rounds/frame_replace.fdg) also stays flat in all five modes
+  for a leading update followed by a calculation that keeps nothing.
   Check system callbacks and long-running servers separately.
 - 06. [Array initialization](../spec/values.md) distinguishes new slots from explicit sharing. The
   [memory tests](../tests/memory/fresh_grid.fdg) and [growth checks](../tests/growth.py) cover repeated

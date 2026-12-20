@@ -65,6 +65,12 @@ Memory is given back by regions, never one value at a time:
   In compiled loops a two-argument call whose entire body is `w.field = value` can become a direct store
   on a local object. This follows the same rules for sharing and freeing. Additional statements (including
   invariant checks), hot reload, tracing, profiling and coverage keep the call intact.
+  A counted loop can also accumulate a number returned by a helper that first reads an element
+  from an array field and replaces a text field on that element. The index must be the counter
+  or its remainder by a positive constant. The compiler can lift this store into the loop.
+  Both interpreters use the same arena for the store if the remaining call keeps nothing.
+  The new text can read the previous value. A helper that saves the text elsewhere still keeps it.
+  See tests/rounds/frame_replace.fdg. Hot reload and embedding keep the original call.
   What `pop` and `remove` take out of older data is freed like a replaced value, with the key of a map entry; or it
   moves, when it is stored into one other place. In `let x = pop(a)` followed by `if keep { push(b, x) }`, when
   that push is the only use of x, the item moves on the true branch and is discarded on the false branch.

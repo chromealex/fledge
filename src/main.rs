@@ -585,6 +585,7 @@ fn main() {
     if matches!(cmd, "run" | "build" | "test") && hot.is_none() && !fledge::trace()
         && !fledge::profile::on() && !cover && lcov.is_none() {
         fledge::lift::direct_arguments(&mut prog);
+        fledge::own::text_updates(&mut prog);
         if !interpret { fledge::own::direct_setters(&mut prog); }
     }
     match cmd {

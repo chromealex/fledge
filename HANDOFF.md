@@ -64,8 +64,9 @@ than main, and main keeps building.
   Both interpreters passed all 838 cases on the local memory branch.
   On the integrated build, VM zip.read and zip.read_max exceeded the short-run threshold
   within the test margin. Both were below it on repeat and through 64,000 calls.
-  The growth suite now covers 839 cases. The new private callback field in frame_value stays flat.
-  Replacing a text through a call in frame_replace still grows. Check system callbacks separately.
+  The growth suite now covers 840 cases. The private callback field in frame_value stays flat.
+  A leading text update in frame_replace also stays flat in all five modes through 320,000 rounds.
+  Check system callbacks separately.
   The growth test does not replace a long-running server test.
 - Embedded reload can discard superseded code and its constants between calls. See spec/hot.md for limits.
   Check suspended coroutines across two programs in tests/hot.sh before changing this rule.

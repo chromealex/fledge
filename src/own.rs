@@ -13,6 +13,75 @@ use crate::names::Quickly;
 use crate::fast::{Ids, blocks, chain, declares, exprs, own_vars, parts, plain, scalar, var, Facts, Vals};
 use std::collections::{HashMap, HashSet};
 
+/// Expose a leading text update to the usual loop analysis. The helper
+/// selects one reference from a local collection and updates its field.
+/// Its remaining work stays a call. Both actual arguments and the repeated
+/// selection must be simple reads, and the update must have no other effect.
+pub fn text_updates(p: &mut Prog) {
+    fn value(x: &Expr, item: usize) -> bool {
+        match &x.k {
+            EK::Int(_) | EK::Str(_) | EK::Var(_, 1) => true,
+            EK::Field(o, ..) => var(o) == Some(item) && matches!(x.ty, Ty::Str | Ty::Int),
+            EK::Bin(_, a, b) => value(a, item) && value(b, item),
+            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Slice | B::Str)) => a.iter().all(|v| value(v, item)),
+            _ => false,
+        }
+    }
+    fn update(p: &Prog, f: &Func) -> Option<(usize, Expr, Stmt)> {
+        if f.nparams != 2 || f.locals.get(1) != Some(&Ty::Int) || p.is_value(&f.locals[0]) { return None; }
+        let [first, store, ..] = &f.body[..] else { return None };
+        let SK::Let(_, _, _, false, _, selected, item) = &first.k else { return None };
+        let EK::Index(a, index) = &selected.k else { return None };
+        let direct = var(index) == Some(1) || matches!(&index.k, EK::Bin(Op::Rem, i, k)
+            if var(i) == Some(1) && matches!(k.k, EK::Int(n) if n > 0));
+        if !direct || !matches!(&a.k, EK::Field(o, ..) if var(o) == Some(0)) || !matches!(a.ty, Ty::Arr(_))
+            || p.is_value(&selected.ty) { return None; }
+        let SK::Assign(l, None, r) = &store.k else { return None };
+        if l.ty != Ty::Str || !matches!(&l.k, EK::Field(o, ..) if var(o) == Some(*item)) || !value(r, *item) { return None; }
+        Some((*item, selected.clone(), store.clone()))
+    }
+    let updates: HashMap<_, _> = p.funcs.iter().enumerate().filter_map(|(id, f)| update(p, f).map(|u| (id, u))).collect();
+    if updates.is_empty() { return; }
+    let mut copies = HashMap::new();
+    for caller in 0..p.funcs.len() {
+        let local = own_vars(&p.funcs[caller].body);
+        if local.is_empty() { continue; }
+        let mut body = std::mem::take(&mut p.funcs[caller].body);
+        for s in &mut body {
+            let SK::For(.., b, i) = &mut s.k else { continue };
+            let [acc] = &mut b[..] else { continue };
+            let SK::Assign(total, _, e) = &mut acc.k else { continue };
+            if var(total).is_none() || !matches!(total.ty, Ty::Int | Ty::Long) { continue; }
+            let e = if let EK::Widen(x) = &mut e.k { x } else { e };
+            let EK::Call(name, _, args, Callee::User(id)) = &mut e.k else { continue };
+            let Some((item, selected, store)) = updates.get(id) else { continue };
+            if *id == caller || args.len() != 2 || !var(&args[0]).is_some_and(|v| local.contains(&v)) || var(&args[1]) != Some(*i) { continue; }
+            let mut selected = selected.clone();
+            crate::lift::expr(&mut selected, &mut |x| {
+                if let Some(v) = var(x) { *x = args[v].clone(); }
+            }, &mut |_| {});
+            let mut store = store.clone();
+            crate::lift::each_expr(std::slice::from_mut(&mut store), &mut |x| {
+                if let Some(v) = var(x) { *x = if v == *item { selected.clone() } else { args[v].clone() }; }
+            });
+            let rest = *copies.entry(*id).or_insert_with(|| {
+                let mut f = p.funcs[*id].clone();
+                f.body.remove(1);
+                let at = p.funcs.len();
+                f.name = format!("{} after_update'{at}", f.name);
+                p.homes.push(p.homes[*id].clone());
+                p.funcs.push(f);
+                at
+            });
+            *name = p.funcs[rest].name.clone();
+            *id = rest;
+            b.insert(0, store);
+            p.funcs[caller].has |= has::STORE | has::INDEX;
+        }
+        p.funcs[caller].body = body;
+    }
+}
+
 /// Expose a trivial setter on a local object to the loop planner. Both arguments
 /// occur exactly once, in order. A check inserted by contracts or any other
 /// statement in the setter keeps the call intact. The usual alias and escape

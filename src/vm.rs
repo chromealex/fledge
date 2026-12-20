@@ -967,6 +967,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                 self.patch_all(yes, start);
                 self.end_loop(l, check, mark);
             }
+            SK::For(_, _, from, z, body, _) if from.ty == Ty::Int && z.ty == Ty::Int && self.c.text_round(body) => self.tree(s),
             SK::For(_, _, from, z, body, id) => {
                 let clean = self.c.cleans(None, body);
                 let pool = clean && self.c.facts.objc_body(None, body);
