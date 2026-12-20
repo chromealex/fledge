@@ -31,3 +31,23 @@ These are favorable and unfavorable cases for sharing, not an estimate of name f
 The script builds the variants under target/intern. It copies the compiler sources there to keep standard
 modules on the same C calling path as the original compiler. A user module would copy the whole input at
 each call to an external C string function. No application uses the trial caches.
+
+## Trial on 20 December 2026
+
+Fledge 5693b596, Apple M3 Ultra, macOS arm64. Eleven pairs after warm-up.
+Other applications used the machine. Repeat on the release commit on an idle machine.
+The times are CPU milliseconds. Peak resident memory is in KiB.
+
+| Input | CPU before | CPU with sharing | Peak before | Peak with sharing |
+|---|---:|---:|---:|---:|
+| Identifiers, repeated | 34.39 | 19.17 | 46,224 | 36,432 |
+| Identifiers, unique | 33.23 | 36.42 | 46,176 | 50,944 |
+| Literals, repeated | 48.06 | 49.04 | 46,880 | 37,568 |
+| Literals, unique | 49.14 | 66.44 | 46,864 | 51,712 |
+| JSON, repeated | 24.11 | 23.40 | 22,736 | 14,608 |
+| JSON, unique | 23.64 | 31.24 | 22,800 | 31,616 |
+| CSV, repeated | 17.97 | 18.68 | 21,008 | 12,816 |
+| CSV, unique | 17.52 | 24.71 | 20,944 | 29,760 |
+
+Sharing repeated identifiers cut CPU time by 44%. Every repeated input needed less memory.
+Every unique input cost both CPU and memory. Keep the trial caches out of the default builds.
