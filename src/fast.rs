@@ -525,16 +525,18 @@ impl Facts {
         Facts::with(p, Vals(vec![false; p.structs.len()], vec![false; p.enums.len()]))
     }
     /// Scalars and immutable text give a capture-free function no way to
-    /// change its caller's data. In fixed code without shared state even
-    /// an indirect call can then change only private objects.
+    /// retain temporary objects in its arguments. A scalar global can
+    /// record a side effect but cannot keep a reference to those objects.
     pub fn closed_calls(mut self, p: &Prog, fixed: bool) -> Self {
         let foreign = |f: &Func| f.ext.as_ref().is_some_and(|x| {
             p.std_at(f.sp) != Some("math") || !(crate::inline::libm(x) || crate::inline::pure(x))
         });
-        if !fixed || !p.globals.is_empty() || p.funcs.iter().any(|f| f.may(has::CONC) || foreign(f)) {
+        let number = |t: &Ty| scalar(t) && *t != Ty::Ptr;
+        let globals_ok = p.globals.is_empty() || p.structs.iter().find(|s| s.name == GLOBALS)
+            .is_some_and(|s| s.tys.len() == p.globals.len() && s.tys.iter().all(number));
+        if !fixed || !globals_ok || p.funcs.iter().any(|f| f.may(has::CONC) || foreign(f)) {
             return self;
         }
-        let number = |t: &Ty| scalar(t) && *t != Ty::Ptr;
         for (i, f) in p.funcs.iter().enumerate() {
             let info = &mut self.funcs[i];
             if !info.keeps || !f.env.off.is_empty() || !number(&f.ret_ty)
@@ -1552,6 +1554,8 @@ fn main() {{
     check("", "len(row)", false, false);
     check("use math", "len(row)+int(math.cos(0.0))", true, true);
     check("extern fn cos(x: f64) -> f64", "len(row)+int(cos(0.0))", true, false);
+    check("let bonus: int = 1\nvar visits = 0\nfn visit() -> int { visits += 1\nreturn bonus }", "len(row)+visit()", true, true);
+    check("var count = 0\nvar saved = \"\"\nfn save(a: [int]) -> int { saved = str(a[0])\nreturn len(a) }", "save(row)", true, false);
     check("var saved: [int] = []\nfn save(a: [int]) -> int { saved = a\nreturn len(a) }", "save(row)", true, false);
     check("link \"c\"\nextern fn getpid() -> int", "len(row)", true, false);
 }

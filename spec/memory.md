@@ -17,8 +17,10 @@ Memory is given back by regions, never one value at a time:
   Its temporary data can be freed with the round. If the function has no direct tail call, it
   can also free this data on return. For example, a loop can append each score to an array
   without keeping the working data used to score each text. See tests/rounds/isolated_text.fdg.
-  This rule needs fixed code without globals or threads. The only foreign calls allowed here
-  are numeric functions of the standard math module.
+  This rule needs fixed code without threads. Globals may hold numbers, booleans or plain
+  enums. For example, a callback can update a global counter without keeping its work array.
+  See tests/rounds/isolated_counter.fdg. Only numeric calls to the standard math module
+  are allowed as foreign calls.
 - **Functions** that return a number, bool or plain enum free everything they made when they return.
 - **Keep loops.** A round that stores values into data that is older than the round (an outer array, map,
   struct or variable) still frees everything else. Such a round runs in a side arena, and every store puts its

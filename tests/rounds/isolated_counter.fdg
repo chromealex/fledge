@@ -1,0 +1,38 @@
+// A callback updates a global counter. Only the scores must survive.
+// rounds: 10000, flat
+// check interpreters
+var visits = 0
+let bonus: int = 1
+
+struct Job {
+	read: fn([int]) -> int
+}
+
+fn apply(j: Job) -> int {
+	return j.read(array(512, 7))
+}
+
+fn visit(row: [int]) -> int {
+	visits += 1
+	return pop(row)
+}
+
+fn score(label: str, i: int) -> int {
+	let value = apply(Job { read: row => visit(row)+len(label)+i })
+	return value+bonus
+}
+
+fn main() {
+	let n = int(args()[0])
+	let scores: [int] = []
+	let label = join(["a", "bc"], "")
+	for i in 0..n {
+		push(scores, score(label, i))
+	}
+	assert visits==n
+	assert len(scores)==n
+	for i in 0..n {
+		assert scores[i]==i+11
+	}
+	assert label=="abc"
+}
