@@ -1,0 +1,32 @@
+// The callback reads a shared configuration. Only the score and the counter survive each call.
+// rounds: 10000, flat
+// check interpreters
+struct Config {
+	scale: int
+	bias: int
+	visits: int
+}
+
+fn apply(read: fn([int]) -> int) -> int {
+	return read(array(512, 7))
+}
+
+fn score(cfg: Config, i: int) -> int {
+	let part = apply(row => pop(row)*cfg.scale+cfg.bias)
+	cfg.visits += 1
+	return part+i
+}
+
+fn main() {
+	let n = int(args()[0])
+	let cfg = Config { scale: 3, bias: 4, visits: 0 }
+	let scores: [int] = []
+	for i in 0..n {
+		push(scores, score(cfg, i))
+	}
+	assert len(scores)==n
+	for i in 0..n {
+		assert scores[i]==i+25
+	}
+	assert cfg.scale==3&&cfg.bias==4&&cfg.visits==n
+}

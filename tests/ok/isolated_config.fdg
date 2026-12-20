@@ -1,0 +1,36 @@
+// A caller-owned field really can keep a callback's scratch row.
+struct Config {
+	saved: [int]
+}
+
+fn apply(read: fn([int]) -> int) -> int {
+	return read(array(512, 7))
+}
+
+fn remember(cfg: Config, row: [int], i: int) -> int {
+	row[0] = i
+	cfg.saved = row
+	return row[511]
+}
+
+fn score(cfg: Config, i: int) -> int {
+	let part = apply(row => remember(cfg, row, i))
+	return part+i
+}
+
+test "a callback can keep each work array in a field of a caller-owned struct" {
+	let cfg = Config { saved: [] }
+	let scores: [int] = []
+	let rows: [[int]] = []
+	for i in 0..64 {
+		push(scores, score(cfg, i))
+		push(rows, cfg.saved)
+	}
+	for i in 0..64 {
+		assert len(rows[i])==512&&rows[i][0]==i&&rows[i][511]==7
+		assert scores[i]==i+7
+	}
+}
+
+fn main() {
+}

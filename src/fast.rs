@@ -541,6 +541,10 @@ impl Facts {
             p.std_at(f.sp) != Some("math") || !(crate::inline::libm(x) || crate::inline::pure(x))
         });
         let number = |t: &Ty| scalar(t) && *t != Ty::Ptr;
+        // A callback can change numeric fields in a caller's struct. No
+        // field may hold a reference, even to a nested struct or text.
+        let input = |t: &Ty| number(t) || *t == Ty::Str
+            || matches!(t, Ty::Struct(i) if p.structs[*i].tys.iter().all(number));
         let globals_ok = p.globals.is_empty() || p.structs.iter().find(|s| s.name == GLOBALS)
             .is_some_and(|s| s.tys.len() == p.globals.len() && s.tys.iter().all(number));
         if !fixed || !globals_ok || p.funcs.iter().any(|f| f.may(has::CONC) || foreign(f)) {
@@ -549,7 +553,7 @@ impl Facts {
         for (i, f) in p.funcs.iter().enumerate() {
             let info = &mut self.funcs[i];
             if !info.keeps || !f.env.off.is_empty() || !number(&f.ret_ty)
-                || !f.locals[..f.nparams].iter().all(|t| number(t) || *t == Ty::Str) {
+                || !f.locals[..f.nparams].iter().all(input) {
                 continue;
             }
             info.keeps = false;
@@ -1509,6 +1513,37 @@ fn bound_vars(e: &Expr, out: &mut Vec<usize>) {
         out.extend(ps.iter().map(|p| p.2));
     }
     parts(e, &mut |x| bound_vars(x, out));
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+#[test]
+fn isolated_struct_parameters() {
+    for (field, clean) in [("int", true), ("ptr", false), ("[int]", false), ("str", false), ("Nested", false)] {
+        let source = format!(r#"
+struct Nested {{ value: int }}
+struct Config {{
+    count: int
+    extra: {field}
+}}
+fn apply(read: fn([int]) -> int) -> int {{ return read(array(64, 1)) }}
+fn score(cfg: Config) -> int {{
+    let part = apply(row => pop(row)+cfg.count)
+    cfg.count += 1
+    return part+1
+}}
+fn main() {{}}
+"#);
+        let name = "config.fdg";
+        let mut files = crate::modules::Files::read(name, [(name.into(), source)].into()).unwrap();
+        let p = files.front().ok().unwrap();
+        let id = p.funcs.iter().position(|f| f.name == "score").unwrap();
+        for fixed in [false, true] {
+            for facts in [Facts::new(&p).closed_calls(&p, fixed), Facts::interpreted(&p, fixed)] {
+                assert_eq!(facts.tidy[id], fixed && clean, "{field}, fixed={fixed}");
+                assert_eq!(facts.info(id).0.keeps, !(fixed && clean), "{field}, fixed={fixed}");
+            }
+        }
+    }
 }
 
 #[cfg(all(test, not(target_family = "wasm")))]
