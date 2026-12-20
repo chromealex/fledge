@@ -98,8 +98,46 @@ fn main() {
 }
 ```
 
-The fields beside the `ptr` (`b.n`) may be read anywhere. A mark for C libraries that allow threads is planned before the 1.0 freeze;
-until then such an object has one task too. The databases of `sqlite` and `postgres` are made for threads and may be shared.
+The fields beside the `ptr` (`b.n`) may be read anywhere. The databases of `sqlite` and `postgres` are made for
+threads and may be shared.
+
+## A thread-safe C library (experimental)
+
+In the file that binds one library, add `threadsafe` after its `link` and use a separate empty struct as a
+tag for each kind of handle. The library author promises that the same object supports concurrent calls.
+
+```
+link "counter" threadsafe
+
+struct Counter {}
+
+extern fn open() -> shared_ptr[Counter] = "counter_open"
+extern fn add(c: shared_ptr[Counter], n: int) = "counter_add"
+extern fn read(c: shared_ptr[Counter]) -> int = "counter_read"
+extern fn release(c: shared_ptr[Counter]) = "counter_free"
+
+fn main() {
+    let c = open()
+    parallel for i in 0..1000 { add(c, 1) }
+    assert read(c)==1000
+    release(c)
+}
+```
+
+The C ABI of `shared_ptr[Counter]` is `void *`. A task may receive it and return it. Copies refer to the same
+C object. The tag is part of the type and occupies no storage. A client importing `counter` spells the type
+`shared_ptr[counter.Counter]`. See `tests/ffi/shared` for a working binding and its C implementation.
+
+- Only the binding file may declare C functions with that tag. It has exactly one `link`. The declaration is
+  a promise about the C symbols it binds. The linker resolves symbols normally.
+- The other arguments and result of such a function can be numbers, bools, strings or tagged handles.
+  Ordinary `ptr`, arrays, Objective-C objects and callbacks cannot be mixed into this signature.
+  Ordinary `ptr` values from the very same library still stay on their thread. There is no conversion
+  between `ptr` and a tagged handle, or between two tags.
+- The C code must synchronize access, validate null handles as needed and keep the object alive. The caller
+  must wait for **all** users before releasing it, including tasks, jobs and callbacks. Fledge supplies no
+  reference count or automatic destructor. Marking an unsafe library, or calling through a dangling handle,
+  gives undefined behavior.
 
 Undefined: wrong types in an `extern fn`; C that keeps the address of a str or array after the call, or writes past its end; a `ptr` used after `free`. C may call a function value it got, also from another thread while the program runs (spec/concurrency.md). The compiler does not see threads that C starts itself, so what such a function value captured, also a `ptr`, must be safe to use there; `fledge run --interpret` cannot give one to C. Structs by value and variadic functions (`printf`) are not possible: wrap them in a small C function. C that crashes or calls `exit` ends the program without a Fledge error.
 

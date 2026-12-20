@@ -36,6 +36,20 @@ done
 "$fledge" spec c | grep -q '^# c: calling C' || fail "spec c"
 "$fledge" spec nope | grep -qE '"there is no page `nope`;.* modules: (.*, )?c(,|;)' || fail "spec nope"
 
+# Typed C handles share one object, including through a captured struct.
+for mode in "" --interpret; do
+    FLEDGE_THREADS=8 "$fledge" run $mode shared/main.fdg > "$dir/out" 2>&1 && [ "$(cat "$dir/out")" = 3000 ] ||
+        fail "shared C handle run $mode: $(head -c 500 "$dir/out")"
+done
+for mode in "" --release; do
+    "$fledge" build $mode shared/main.fdg -o "$dir/shared" > "$dir/log" 2>&1 ||
+        { fail "shared C handle build $mode: $(head -c 500 "$dir/log")"; continue; }
+    for n in 1 8 128; do
+        FLEDGE_THREADS=$n "$dir/shared" > "$dir/out" 2>&1 && [ "$(cat "$dir/out")" = 3000 ] ||
+            fail "shared C handle $mode with $n threads: $(head -c 500 "$dir/out")"
+    done
+done
+
 # errors
 cd "$dir" || exit 1
 err() { # file text, command, expected part of the output
@@ -43,6 +57,22 @@ err() { # file text, command, expected part of the output
     "$fledge" $2 e.fdg > out 2>&1
     grep -qF "$3" out || { fail "$2 $1: $(cat out)"; }
 }
+# A declaration does not lift the restrictions on ordinary C pointers.
+tag='link "tiny" threadsafe\nstruct Tag {}\n'
+err 'link "tiny"\nstruct Tag {}\nextern fn f() -> shared_ptr[Tag]\nfn main() {}\n' check FDG0012
+err "${tag}link \"other\"\nfn main() {}\n" check FDG0012
+err "${tag}struct Mixed { p: ptr }\nextern fn f() -> shared_ptr[Mixed]\nfn main() {}\n" check FDG0012
+err "${tag}extern fn f(p: ptr) -> shared_ptr[Tag]\nfn main() {}\n" check FDG0012
+err "${tag}extern fn f(c: shared_ptr[Tag]) -> ptr\nfn main() {}\n" check FDG0012
+err "${tag}extern fn f(cb: fn(shared_ptr[Tag]) -> int)\nfn main() {}\n" check FDG0012
+err "${tag}extern fn f() -> shared_ptr[Tag]\nextern fn other() -> ptr = \"f\"\nfn main() {}\n" check FDG0006
+err "${tag}struct Other {}\nextern fn f() -> shared_ptr[Tag]\nextern fn g(p: shared_ptr[Other])\nfn main() { g(f()) }\n" check FDG0006
+err "${tag}extern fn f() -> ptr\nfn take(p: ptr) {}\nfn main() { let t = spawn take(f())\n wait(t) }\n" check FDG0012
+err "${tag}extern fn f() -> ptr\nextern fn g(p: shared_ptr[Tag])\nfn main() { g(f()) }\n" check FDG0006
+err "${tag}struct Mixed { c: shared_ptr[Tag], p: ptr }\nfn take(m: Mixed) {}\nfn wrong(m: Mixed) { let t = spawn take(m)\n wait(t) }\nfn main() {}\n" check FDG0012
+err "${tag}struct Box { h: shared_ptr[Tag] }\nextern fn f(cb: fn(Box) -> int)\nfn main() {}\n" check FDG0012
+printf '%b' "$tag" > tagged.fdg
+err 'use tagged\nextern fn f() -> shared_ptr[tagged.Tag]\nfn main() {}\n' check FDG0012
 err 'extern fn nosuch(x: int) -> int\nfn main() { print(nosuch(1)) }\n' run '"code":"FDG0009","message":"C function `nosuch` of `extern fn nosuch` was not found'
 err 'extern fn nosuch(x: int) -> int\nfn main() { print(nosuch(1)) }\n' 'run --interpret' '"code":"FDG0009","message":"C function `nosuch` of `extern fn nosuch` was not found'
 err 'link "nosuchlib"\nfn main() { print(1) }\n' run '"code":"FDG0009","message":"C library `nosuchlib`'

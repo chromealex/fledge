@@ -1,0 +1,26 @@
+use counter
+
+struct Work {
+	handle: shared_ptr[counter.Counter]
+}
+
+fn part(w: Work) -> int {
+	for i in 0..1000 {
+		counter.add(w.handle, 1)
+	}
+	return 1000
+}
+
+fn main() {
+	let h = counter.open()
+	let w = Work { handle: h }
+	let a = spawn part(w)
+	let b = spawn part(w)
+	parallel for i in 0..1000 {
+		counter.add(h, 1)
+	}
+	let expected = wait(a)+wait(b)+1000
+	assert counter.read(h)==expected
+	print(counter.read(h))
+	counter.release(h)
+}

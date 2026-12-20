@@ -19,11 +19,13 @@ The compiler checks these rules in Fledge code. Calls into C have limits describ
   a sum (`total += ...`).
 - **The only data shared on purpose** are channels, atomic counters and values in a `mutex`, and each has
   safe operations only; also frozen values, which nothing can change, and rings and atomic arrays (below).
-- **C objects stay on their thread.** A value with a `ptr` in it cannot go to another thread in any of these ways,
+- **Raw C pointers stay on their thread.** A value with a `ptr` in it cannot go to another thread in any of these ways,
   and a line of `parallel { }` cannot give one back (FDG0012), nor can a function value that captured it be called on
   another thread or leave the parallel code that made it: nothing knows whether the C library allows that, or who still uses the object. One task owns the object and
   the others send it requests through a channel; `fledge spec c` has the example. `sqlite.Db` and `postgres.Db` are made
-  for threads and may be shared. A mark for other such C libraries is planned before the 1.0 freeze.
+  for threads and may be shared. An explicit `link "counter.c" threadsafe` allows an experimental
+  `shared_ptr[Counter]` across tasks. The library must synchronize access, and the owner must join users before
+  freeing the object. Ordinary `ptr` stays confined even in that binding. See `fledge spec c`.
 
 The compiler follows data through names, fields, items, calls, results and captured values: after `let w = [xs]`,
 `w[0][0] += 1` in parallel code is a change of `xs` (FDG0011). It cannot look into two things: C code, and functions

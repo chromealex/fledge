@@ -345,6 +345,10 @@ impl<'a> Checker<'a> {
             if tys.iter().any(has_err) {
                 return Ty::Err;
             }
+            if k == SHARED_PTR && !matches!(tys[0], Ty::Struct(i) if self.shared_tags.contains(&i)) {
+                self.err("FDG0012", sp, "`shared_ptr[Tag]` needs an empty tag struct from a file with `link \"library\" threadsafe`");
+                return Ty::Err;
+            }
             if tys[0] == Ty::Ptr {
                 self.err("FDG0012", sp, "a ptr cannot go to another thread");
                 return Ty::Err;

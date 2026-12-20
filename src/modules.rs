@@ -965,7 +965,7 @@ impl Files {
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls, homes: _ } = p;
+            let Prog { consts, funcs, structs, enums, links, threadsafe_links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls, homes: _ } = p;
             prog.globals.extend(globals);
             prog.contracts.extend(contracts);
             prog.ifaces.extend(ifaces);
@@ -974,6 +974,7 @@ impl Files {
             prog.gstructs.extend(gstructs);
             prog.attrs.extend(attrs);
             prog.links.extend(links);
+            prog.threadsafe_links.extend(threadsafe_links);
             prog.consts.extend(consts);
             prog.funcs.extend(funcs);
             prog.structs.extend(structs);

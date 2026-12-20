@@ -749,7 +749,7 @@ pub fn ty_name(p: &Prog, t: &Ty) -> String {
         Ty::Param(..) => "T".into(),
         Ty::Handle(ATOMIC, _) => "atomic".into(),
         Ty::Handle(TASK, t) if **t == Ty::Void => "task".into(),
-        Ty::Handle(k, t) => format!("{}[{}]", ["task", "chan", "mutex"].get(*k as usize).unwrap_or(&"?"), name(t)),
+        Ty::Handle(k, t) => format!("{}[{}]", ["task", "chan", "mutex", "atomic", "atomics", "ring", "graph", "shared_ptr"].get(*k as usize).unwrap_or(&"?"), name(t)),
         Ty::Err => "unknown".into(),
         t => crate::check::type_name(t).into(),
     }
