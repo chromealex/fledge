@@ -12,6 +12,19 @@ bench/marks.py and bench/charts.py; each workload also gets a speedup curve.
 `bench.py` builds, checks and times everything (see its docstring); `ref.py` is the definition of every workload
 in plain serial Python and prints the expected output at any size.
 
+## Pipe time and CPU
+
+On macOS or Linux with Go and a release compiler, run `python3 bench/parallel/pipe_cpu.py` from the
+repository root. It builds the same two Fledge programs and Go program as `bench.py`. Each processes
+two million messages. The order rotates. Every checksum must agree with the serial reference,
+including the warm-up. The report in `target/parallel/pipe-cpu.json` includes all samples.
+Round zero is excluded from the medians of the next seven rounds. Use `--runs N` to change this count.
+
+Wall time includes starting and waiting for the executable. CPU time adds user and system time
+across its threads for each run before taking the median. More than one core can run at once.
+`THREADS` counts workers. Fledge can also run the producer and collector on separate cores.
+Go limits simultaneous Go execution with `GOMAXPROCS`. Compare both times at each worker count.
+
 ## Rules for the programs
 
 - Same algorithm in every language, identical output (checked against `ref.py` at the check size and against each

@@ -186,6 +186,34 @@ else:
     raise AssertionError("a wrong output was timed")
 # Only the first launch is discarded. A failed rerun cannot keep the old sample.
 from parallel import bench as parallel
+# CPU is the median of each run's user + system, even when those components peak in different rounds.
+from parallel import pipe_cpu
+commands = {k: [k] for k in pipe_cpu.COLUMNS}
+seen = []
+def pipe_time(command, env):
+    assert command[1] == "2000000" and env["THREADS"] == env["FLEDGE_THREADS"] == env["GOMAXPROCS"] == "4"
+    i = len(seen) // 3
+    seen.append(command[0])
+    user, system = [(999, 999), (1, 10), (2, 1), (12, 2)][i]
+    return b"4294963218502592", dict(wall_ms=[999, 3, 5, 1][i], cpu_ms=user+system, user_ms=user, system_ms=system)
+with patch.object(pipe_cpu, "timed", side_effect=pipe_time):
+    row = pipe_cpu.measure(commands, 4, 3)
+assert seen[::3] == ["Fledge release", "Fledge fast", "Go", "Fledge release"]
+assert len(row["samples"]) == 12
+for values in row["median"].values():
+    assert values == dict(wall_ms=3, cpu_ms=11, user_ms=2, system_ms=2)
+for bad_round in (0, 1, 2):
+    seen.clear()
+    def wrong_pipe(command, env):
+        answer, times = pipe_time(command, env)
+        return (b"incorrect" if len(seen) == 3*bad_round + 2 else answer), times
+    try:
+        with patch.object(pipe_cpu, "timed", side_effect=wrong_pipe):
+            pipe_cpu.measure(commands, 4, 3)
+    except ValueError as exc:
+        assert "incorrect" in str(exc)
+    else:
+        raise AssertionError("an incorrect pipe sample was accepted")
 from contextlib import redirect_stdout
 import io
 built = {"C": (["test"], "source.c")}
