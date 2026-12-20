@@ -3,11 +3,10 @@
   "win": [
    "bf-bench (0.911 vs Rust 0.969)"
   ],
-  "tie": [
-   "primes (0.0635 vs C++ 0.0616)"
-  ],
+  "tie": [],
   "loss": [
-   "bf-mandel (9.8 vs C# 8.54)"
+   "bf-mandel (9.8 vs C# 8.54)",
+   "primes (0.056 vs Go 0.0518)"
   ]
  },
  "compiled mb": {
@@ -16,7 +15,7 @@
   "loss": [
    "bf-bench (1.3 vs C 1.2)",
    "bf-mandel (1.7 vs C 1.5)",
-   "primes (126 vs C++ 70.2)"
+   "primes (100 vs C++ 71.1)"
   ]
  },
  "interp s": {

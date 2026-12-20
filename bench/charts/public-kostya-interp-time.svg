@@ -42,5 +42,5 @@
 <rect x="170" y="406" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="417">4.89 s</text>
 <rect x="170" y="422" width="435.4" height="13" rx="2" fill="#e3d38f"/><text x="610.4" y="433">0.756 s</text>
 <rect x="170" y="438" width="440.0" height="13" rx="2" fill="#b5656b"/><text x="615.0" y="449">2.2 s</text>
-<text class="m" x="700" y="512" text-anchor="end" font-size="10">M3 Ultra, macOS 15.6, 2026-12-18, load 21-57, best of 5, measured under load</text>
+<text class="m" x="700" y="512" text-anchor="end" font-size="10">M3 Ultra, macOS 15.6, 2026-12-18, load 21-57, best of 1–5, measured under load</text>
 </svg>

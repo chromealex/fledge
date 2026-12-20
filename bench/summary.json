@@ -1147,7 +1147,7 @@
    "suites": [
     {
      "name": "kostya/benchmarks",
-     "measured": "Apple M3 Ultra, 2026-12-18, load 21–57, best of 5",
+     "measured": "Apple M3 Ultra, 2026-12-18 – 2026-12-20, load 18–57, best of 5",
      "tests": ["bf-bench", "bf-mandel", "primes"]
     }
    ],
@@ -1165,30 +1165,30 @@
      "better": "lower",
      "tests": ["bf-bench", "bf-mandel", "primes"],
      "series": {
-      "fledge": [0.9114, 9.8003, 0.0635],
-      "fledge-fast": [1.5174, 17.8039, 0.0933],
+      "fledge": [0.9114, 9.8003, 0.056],
+      "fledge-fast": [1.5174, 17.8039, 0.0742],
       "c": [1.05, 21.3757, null],
-      "cpp": [1.0074, 9.8717, 0.0616],
-      "rust": [0.9689, 13.9168, 0.163],
-      "go": [1.093, 11.8216, 0.0849],
-      "java": [1.0609, 17.6593, 0.3499],
+      "cpp": [1.0074, 9.8717, 0.0566],
+      "rust": [0.9689, 13.9168, 0.1199],
+      "go": [1.093, 11.8216, 0.0518],
+      "java": [1.0609, 17.6593, 0.1706],
       "csharp": [1.3333, 8.5373, null],
       "swift": [1.8647, 19.6865, null]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 3},
-      "fledge-fast": {"ratio": 1.644, "tests": 3},
+      "fledge-fast": {"ratio": 1.588, "tests": 3},
       "c": {"ratio": 1.585, "tests": 2},
       "cpp": {"ratio": 1.034, "tests": 3},
-      "rust": {"ratio": 1.571, "tests": 3},
-      "go": {"ratio": 1.246, "tests": 3},
-      "java": {"ratio": 2.261, "tests": 3},
+      "rust": {"ratio": 1.479, "tests": 3},
+      "go": {"ratio": 1.102, "tests": 3},
+      "java": {"ratio": 1.856, "tests": 3},
       "csharp": {"ratio": 1.129, "tests": 2},
       "swift": {"ratio": 2.027, "tests": 2}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
      "source": ["bench/public/kostya/results.json", "bench/public/kostya/README.md"],
-     "score": {"wins": 1, "ties": 1, "losses": 1}
+     "score": {"wins": 1, "ties": 0, "losses": 2}
     },
     "memory": {
      "title": "peak memory",
@@ -1198,12 +1198,12 @@
      "better": "lower",
      "tests": ["bf-bench", "bf-mandel", "primes"],
      "series": {
-      "fledge": [1.3, 1.7, 126.5],
-      "fledge-fast": [1.3, 1.7, 126.5],
+      "fledge": [1.3, 1.7, 100.3],
+      "fledge-fast": [1.3, 1.7, 100.3],
       "c": [1.2, 1.5, null],
-      "cpp": [1.3, 2.0, 70.2],
-      "rust": [1.3, 1.7, 73.8],
-      "go": [4.4, 5.9, 82.4],
+      "cpp": [1.3, 2.0, 71.1],
+      "rust": [1.3, 1.7, 74.8],
+      "go": [4.4, 5.9, 83.1],
       "java": [45.1, 52.5, 169.6],
       "csharp": [42.0, 44.3, null],
       "swift": [2.5, 2.6, null]
@@ -1212,10 +1212,10 @@
       "fledge": {"ratio": 1.0, "tests": 3},
       "fledge-fast": {"ratio": 1.0, "tests": 3},
       "c": {"ratio": 0.902, "tests": 2},
-      "cpp": {"ratio": 0.868, "tests": 3},
-      "rust": {"ratio": 0.836, "tests": 3},
-      "go": {"ratio": 1.971, "tests": 3},
-      "java": {"ratio": 11.283, "tests": 3},
+      "cpp": {"ratio": 0.941, "tests": 3},
+      "rust": {"ratio": 0.907, "tests": 3},
+      "go": {"ratio": 2.135, "tests": 3},
+      "java": {"ratio": 12.191, "tests": 3},
       "csharp": {"ratio": 29.016, "tests": 2},
       "swift": {"ratio": 1.715, "tests": 2}
      },

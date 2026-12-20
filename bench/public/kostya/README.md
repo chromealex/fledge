@@ -36,35 +36,35 @@ In Python, mandel.b takes 31 minutes, so it is not measured again with the other
 
 <!-- results -->
 
-**Measured under load** (other jobs ran on the machine; load average in the last table): to be re-measured on an idle machine. Single runs can be wrong by 50 to 120 ms: [the clock of macOS](../../README.md#the-clock-of-macos).
+**Measured under load** (other jobs ran on the machine; load average in the last table): to be re-measured on an idle machine. Earlier runs on December 18 may be off by 50 to 120 ms. See [the clock of macOS](../../README.md#the-clock-of-macos).
 
 ### compiled: run time, seconds
 
-<!-- chart: public-kostya-compiled-time unit=" s" title="kostya/benchmarks, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 21-57, best of 5, measured under load" -->
+<!-- chart: public-kostya-compiled-time unit=" s" title="kostya/benchmarks, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 18-57, best of 5, measured under load" -->
 ![kostya/benchmarks, compiled: run time, seconds](../../charts/public-kostya-compiled-time.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | C# | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | brainfuck bench.b | 🟢 **0.911** | 1.52 | 1.05 | 1.01 | 0.969 | 1.09 | 1.06 | 1.33 | 🔴 1.86 |
 | brainfuck mandel.b | 9.8 | 17.8 | 🔴 21.4 | 9.87 | 13.9 | 11.8 | 17.7 | 🟢 **8.54** | 19.7 |
-| primes 5M, prefix 32338 | 🟢 **0.0635** | 0.0933 | – | 🟢 **0.0616** | 0.163 | 0.0849 | 🔴 0.35 | – | – |
+| primes 5M, prefix 32338 | 0.056 | 0.0742 | – | 0.0566 | 0.12 | 🟢 **0.0518** | 🔴 0.171 | – | – |
 
 ### compiled: peak memory, MB
 
-<!-- chart: public-kostya-compiled-memory unit=" MB" title="kostya/benchmarks, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 21-57, best of 5, measured under load" -->
+<!-- chart: public-kostya-compiled-memory unit=" MB" title="kostya/benchmarks, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 18-57, best of 5, measured under load" -->
 ![kostya/benchmarks, compiled: peak memory, MB](../../charts/public-kostya-compiled-memory.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | C# | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | brainfuck bench.b | 1.3 | 1.3 | 🟢 **1.2** | 1.3 | 1.3 | 4.4 | 🔴 45.1 | 42 | 2.5 |
 | brainfuck mandel.b | 1.7 | 1.7 | 🟢 **1.5** | 2 | 1.7 | 5.9 | 🔴 52.5 | 44.3 | 2.6 |
-| primes 5M, prefix 32338 | 126 | 126 | – | 🟢 **70.2** | 73.8 | 82.4 | 🔴 170 | – | – |
+| primes 5M, prefix 32338 | 100 | 100 | – | 🟢 **71.1** | 74.8 | 83.1 | 🔴 170 | – | – |
 
 ### interpreters: run time, seconds
 
 **The Ruby column is not right, its times are too slow.** It was measured on 18 December 2026 with an x86-64 Ruby 3.4.2, which this Mac translates with Rosetta; all other languages ran as ARM64 programs. It will be measured again before 1.0.
 
-<!-- chart: public-kostya-interp-time unit=" s" title="kostya/benchmarks, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 21-57, best of 5, measured under load" -->
+<!-- chart: public-kostya-interp-time unit=" s" title="kostya/benchmarks, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 21-57, best of 1–5, measured under load" -->
 ![kostya/benchmarks, interpreters: run time, seconds](../../charts/public-kostya-interp-time.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | Ruby |
@@ -77,7 +77,7 @@ In Python, mandel.b takes 31 minutes, so it is not measured again with the other
 
 **The Ruby column is not right, its times are too slow.** It was measured on 18 December 2026 with an x86-64 Ruby 3.4.2, which this Mac translates with Rosetta; all other languages ran as ARM64 programs. It will be measured again before 1.0.
 
-<!-- chart: public-kostya-interp-memory unit=" MB" title="kostya/benchmarks, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 21-57, best of 5, measured under load" -->
+<!-- chart: public-kostya-interp-memory unit=" MB" title="kostya/benchmarks, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 21-57, best of 1–5, measured under load" -->
 ![kostya/benchmarks, interpreters: peak memory, MB](../../charts/public-kostya-interp-memory.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | Ruby |
@@ -90,8 +90,11 @@ In Python, mandel.b takes 31 minutes, so it is not measured again with the other
 
 | task | started | load before | load after |
 |---|---|---:|---:|
-| bf-bench | 2026-12-18 16:32 | 21.2 | 20.9 |
-| bf-mandel | 2026-12-18 16:51 | 🟢 **22.5** | 🔴 57.4 |
-| primes | 2026-12-18 17:50 | 🟢 **48.7** | 🔴 57.4 |
+| bf-bench compiled | 2026-12-18 16:32 | 21.2 | 20.9 |
+| bf-bench interp | 2026-12-18 16:32 | 21.2 | 20.9 |
+| bf-mandel compiled | 2026-12-18 16:51 | 🟢 **22.5** | 🔴 57.4 |
+| bf-mandel interp | 2026-12-18 16:51 | 🟢 **22.5** | 🔴 57.4 |
+| primes compiled | 2026-12-20 21:48 | 17.6 | 17.6 |
+| primes interp | 2026-12-18 17:50 | 🟢 **48.7** | 🔴 57.4 |
 
 <!-- /results -->

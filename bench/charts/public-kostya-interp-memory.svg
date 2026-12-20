@@ -42,5 +42,5 @@
 <rect x="170" y="406" width="102.9" height="13" rx="2" fill="#c9b458"/><text x="277.9" y="417">247 MB</text>
 <rect x="170" y="422" width="126.2" height="13" rx="2" fill="#e3d38f"/><text x="301.2" y="433">303 MB</text>
 <rect x="170" y="438" width="85.4" height="13" rx="2" fill="#b5656b"/><text x="260.4" y="449">205 MB</text>
-<text class="m" x="700" y="512" text-anchor="end" font-size="10">M3 Ultra, macOS 15.6, 2026-12-18, load 21-57, best of 5, measured under load</text>
+<text class="m" x="700" y="512" text-anchor="end" font-size="10">M3 Ultra, macOS 15.6, 2026-12-18, load 21-57, best of 1–5, measured under load</text>
 </svg>
