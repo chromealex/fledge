@@ -662,25 +662,21 @@ test "double" {
 
 fledge fix: no
 
-## FDG0032 one value for all places of an array
+## FDG0032 shared array initializer
 
-`array(n, x)` with a named array, map or struct, or one that a call gives, would put the same one into all places. `copy(x)` gives each its own (one level deep; of a struct write `S { ... }`); `map(range(0, n), i => x)` shares it.
+Give each slot a shallow copy or a new literal. To share a row explicitly, use `map(range(0, n), i => row)`.
 
 ```wrong
 fn main() {
-	let row = [0, 0]
-	let grid = array(2, row)
-	grid[0][0] = 1
-	print(grid[1][0])
+	let row = [0]
+	print(array(2, row)[0][0])
 }
 ```
 
 ```right
 fn main() {
-	let row = [0, 0]
-	let grid = array(2, copy(row))
-	grid[0][0] = 1
-	print(grid[1][0])
+	let row = [0]
+	print(array(2, copy(row))[0][0])
 }
 ```
 
@@ -1437,7 +1433,7 @@ fledge fix: no
 
 ## FDG1034 duplicate item
 
-Give each parallel write its own struct or row. For example, `array(n, [0])` constructs a new row for each index.
+Each parallel write needs a distinct struct or row.
 
 ```wrong
 struct P {
