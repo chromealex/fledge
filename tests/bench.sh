@@ -113,6 +113,28 @@ assert rows[0].load == "14-31" and rows[1].others == {"Java": 1.5}
 assert rows[4].result(rows[4].fledge["Fledge interp"]) == "loss"
 assert rows[4].gap() == 1000 / 1003
 assert any("public" in p.parts for p in losses.default_files())
+
+# Discard every first launch and check even slower samples before reporting an embedded workload.
+from embed import run
+from unittest.mock import patch
+from types import SimpleNamespace
+import json
+def sample(check, ms):
+    return SimpleNamespace(stdout=json.dumps(dict(ms=ms, load_ms=0, check=check)))
+engines = {"Fledge interp": ["a"], "Lua": ["b"]}
+run.WORK = [("events", "test")]
+samples = [sample(0, 0), sample(0, 0), sample(1, 1), sample(1, 2), sample(1, 3), sample(1, 4)]
+with patch.object(run.subprocess, "run", side_effect=samples) as calls:
+    result = run.measure(engines, 2)
+    assert [c.args[0][-1] for c in calls.call_args_list] == ["load", "load"] + ["events"] * 4
+    assert [t for t, _ in result["events", "Fledge interp"]] == [1, 4]
+with patch.object(run.subprocess, "run", side_effect=samples[:-1] + [sample(2, 4)]):
+    try:
+        run.measure(engines, 2)
+    except ValueError as e:
+        assert "events run 2" in str(e)
+    else:
+        raise AssertionError("an incorrect sample was accepted")
 PY
 for f in bench/flagship/repair.py bench/zero/repair/repair.py; do
     python3 $f --check || { echo "FAIL $f --check"; bad=1; }

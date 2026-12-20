@@ -4,10 +4,13 @@ game-script work. Builds host.c once per engine, runs each workload in a fresh p
 that all engines computed the same, and prints a markdown table of times and one of peak memory.
 
     python3 bench/embed/run.py [N] [--lib target/release/libfledge.a]
+    python3 bench/embed/run.py 11 --compare target/libfledge-before.a
+
+The comparison alternates the order of the two Fledge builds. It prints medians, for tuning only.
 
 Run it through the slot wrapper: ../job --bench python3 bench/embed/run.py 5
 """
-import json, os, subprocess, sys, tempfile
+import json, os, statistics, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -33,15 +36,18 @@ def brew(name):
         return None
 
 
-def build(tmp, lib):
+def build(tmp, lib, compare=None):
     cc = os.environ.get("CC", "cc")
     host = os.path.join(HERE, "host.c")
     out = {}
     libs = ["-lm", "-lpthread"] + (["-ldl"] if sys.platform.startswith("linux") else [])
-    exe = os.path.join(tmp, "fledge")
-    subprocess.run([cc, "-O2", "-DENGINE_FLEDGE", "-I" + os.path.join(ROOT, "include"), host, lib, "-o", exe] + libs, check=True)
-    out["Fledge interp"] = [exe]
-    out["Fledge JIT"] = [exe, "jit"]
+    for name, archive in ([("before", compare), ("after", lib)] if compare else [("Fledge", lib)]):
+        exe = os.path.join(tmp, name.lower())
+        subprocess.run([cc, "-O2", "-DENGINE_FLEDGE", "-I" + os.path.join(ROOT, "include"), host, archive, "-o", exe] + libs, check=True)
+        out[name + " interp"] = [exe]
+        out[name + " JIT"] = [exe, "jit"]
+    if compare:
+        return out
     # both linked statically, as libfledge.a is
     for name, pkg, inc, a in [("Lua 5.5", "lua@5.5", "include/lua5.5", "liblua.a"), ("LuaJIT", "luajit", "include/luajit-2.1", "libluajit-5.1.a")]:
         pre = brew(pkg)
@@ -53,34 +59,52 @@ def build(tmp, lib):
     return out
 
 
+def measure(engines, n):
+    def run(engine, task):
+        cmd = engines[engine]
+        r = subprocess.run(cmd[:1] + [HERE, task] + cmd[1:], capture_output=True, text=True, check=True)
+        return json.loads(r.stdout)
+
+    # Exclude first launch checks of new binaries, including the Lua hosts.
+    for e in engines:
+        run(e, "load")
+    samples = {}
+    for w, _ in WORK:
+        check = None
+        for i in range(n):
+            for e in (reversed(engines) if i % 2 else engines):
+                if w == "update_view" and e.startswith("Lua"):
+                    continue
+                j = run(e, w)
+                if check is not None and check != j["check"]:
+                    raise ValueError(f"{e} {w} run {i + 1}: got {j['check']}, expected {check}")
+                check = j["check"]
+                t = j["load_ms"] if w == "load" else j["ms"]
+                samples.setdefault((w, e), []).append((t, j))
+    return samples
+
+
 def main():
     args = sys.argv[1:]
     n = int(args[0]) if args and args[0].isdigit() else 3
+    if n < 1:
+        sys.exit("need at least one run")
     lib = os.path.join(ROOT, "target", "release", "libfledge.a")
     if "--lib" in args:
         lib = args[args.index("--lib") + 1]
+    compare = args[args.index("--compare") + 1] if "--compare" in args else None
     with tempfile.TemporaryDirectory() as tmp:
-        engines = build(tmp, lib)
-        res = {}
+        engines = build(tmp, lib, compare)
+        samples = measure(engines, n)
+    if compare:
+        print(f"Median of {n} runs per build in ms, alternating order")
+        print("task mode before after change")
         for w, _ in WORK:
-            for e, cmd in engines.items():
-                if w == "update_view" and not e.startswith("Fledge"):
-                    continue
-                best = None
-                for _ in range(n):
-                    r = subprocess.run(cmd[:1] + [HERE, w] + cmd[1:], capture_output=True, text=True)
-                    if r.returncode != 0:
-                        print(f"{e} {w}: {r.stderr.strip()}", file=sys.stderr)
-                        break
-                    j = json.loads(r.stdout)
-                    t = j["load_ms"] if w == "load" else j["ms"]
-                    if best is None or t < best[0]:
-                        best = (t, j)
-                if best:
-                    res[(w, e)] = best
-            checks = {res[(w, e)][1]["check"] for e in engines if (w, e) in res}
-            if len(checks) > 1:
-                print(f"WARNING {w}: engines disagree: {checks}", file=sys.stderr)
+            for mode in ("interp", "JIT"):
+                a, b = [statistics.median(t for t, _ in samples[w, name + " " + mode]) for name in ("before", "after")]
+                print(f"{w} {mode} {a:.3f} {b:.3f} {(b / a - 1) * 100:+.1f}%")
+        return
+    res = {key: min(values, key=lambda x: x[0]) for key, values in samples.items()}
     def table(chart, title, names, cell):
         print(f"<!-- chart: {chart} unit=\"{' ms' if 'memory' not in chart else ' MB'}\" title=\"{title}\" -->")
         print("| workload | " + " | ".join(names) + " |")
