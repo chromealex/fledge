@@ -8,6 +8,6 @@ fn texts(n: int) -> [str] {
 	for i in 0..n {
 		push(v, str((i*101)%n))
 	}
-	sort_by(v, x => -len(x))
+	sort_by(v, below)
 	return v
 }

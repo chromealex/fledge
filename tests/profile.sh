@@ -36,7 +36,7 @@ for line in open("o.folded"):
     s[stack] += int(ns)
 assert s["main;light;heavy"] > 0 and s["main;heavy"] > s["main;light;heavy"], s.most_common(9)
 assert any(k.startswith("main;fib;fib;fib;fib") for k in s), s.most_common(9)
-assert any(k.startswith("main;texts") for k in s), s.most_common(9)
+assert any(k.startswith("main;texts;below") for k in s), s.most_common(9)
 # fib calls only itself
 assert not any(a == "fib" and b != "fib" for k in s for a, b in zip(k.split(";"), k.split(";")[1:])), s.most_common(9)
 j = json.load(open("o.json"))
