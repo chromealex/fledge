@@ -531,6 +531,30 @@ impl Graph {
                 into.entry(u.to).or_default().push(f);
             }
         }
+        Self::distances(from, &into)
+    }
+    /// Follow checked references outwards. Like callees(), omit separate field and variant entries.
+    fn dependencies(&self, d: usize, top: usize) -> Vec<J> {
+        let mut edges: HashMap<usize, Vec<usize>> = HashMap::new();
+        for u in &self.uses {
+            if let Some(f) = u.from {
+                let target = &self.defs[u.to];
+                if target.to > target.from {
+                    edges.entry(f).or_default().push(u.to);
+                }
+            }
+        }
+        let mut found: Vec<_> = Self::distances(&BTreeSet::from([d]), &edges).into_iter()
+            .filter(|&(id, _)| id != d).map(|(id, steps)| (steps, id)).collect();
+        found.sort_unstable();
+        found.into_iter().map(|(steps, id)| self.step(id, top, steps)).collect()
+    }
+    fn step(&self, d: usize, top: usize, steps: usize) -> J {
+        let J::Obj(mut e) = self.entry(d, top, false) else { unreachable!() };
+        e.push(("steps".into(), num(steps)));
+        J::Obj(e)
+    }
+    fn distances(from: &BTreeSet<usize>, into: &HashMap<usize, Vec<usize>>) -> BTreeMap<usize, usize> {
         let mut seen: BTreeMap<usize, usize> = from.iter().map(|d| (*d, 0)).collect();
         let mut todo: std::collections::VecDeque<usize> = from.iter().copied().collect();
         while let Some(d) = todo.pop_front() {
@@ -631,7 +655,7 @@ fn context_file(name: &str, path: &str) -> R {
     Ok(ok(v))
 }
 
-pub const QUERIES: &[&str] = &["defs", "uses", "callers", "callees", "tests"];
+pub const QUERIES: &[&str] = &["defs", "uses", "callers", "callees", "dependencies", "tests"];
 pub fn query(what: &str, name: &str, path: &str) -> R {
     let Some(what) = QUERIES.iter().copied().find(|q| *q == what) else {
         return bad(format!("there is no query `{what}`; there are {}", QUERIES.join(", ")));
@@ -669,6 +693,7 @@ pub fn query(what: &str, name: &str, path: &str) -> R {
             lines.into_values().map(one).collect()
         }
         "callers" => g.callers(d).iter().map(|c| caller(&g, top, c)).collect(),
+        "dependencies" => g.dependencies(d, top),
         "callees" => g.callees(d).into_iter().map(|t| g.entry(t, top, true)).collect(),
         _ => g.tests(&BTreeSet::from([d])).into_iter().map(|t| g.entry(t, top, false)).collect(),
     };
@@ -820,15 +845,10 @@ pub fn impact(c: &Changed, path: &str) -> R {
     let reach = g.reach(&set);
     let mut hit: Vec<(usize, usize)> = reach.iter().map(|(d, n)| (*n, *d)).filter(|x| x.0 > 0 && g.defs[x.1].kind != "test").collect();
     hit.sort();
-    let step = |&(n, d): &(usize, usize)| {
-        let J::Obj(mut e) = g.entry(d, top, false) else { unreachable!() };
-        e.push(("steps".into(), num(n)));
-        J::Obj(e)
-    };
     let mains: BTreeSet<&str> = reach.keys().filter(|d| g.defs[**d].name == "main").map(|d| g.files[g.defs[*d].file].name.as_str()).collect();
     let mut v = vec![
         ("changed", J::Arr(set.iter().map(|d| g.entry(*d, top, false)).collect())),
-        ("affected", J::Arr(hit.iter().map(step).collect())),
+        ("affected", J::Arr(hit.into_iter().map(|(n, d)| g.step(d, top, n)).collect())),
         ("tests", J::Arr(g.tests(&set).into_iter().map(|t| g.entry(t, top, false)).collect())),
         ("programs", J::Arr(mains.into_iter().map(s).collect())),
     ];
@@ -1253,7 +1273,7 @@ pub const HELP: &str = "Questions about a program, answers as JSON (fledge spec 
 PATH is a file, or a folder with all programs in it; the working folder if left out.
 
   fledge context NAME|FILE|FILE:LINE [PATH]   code, what it needs, callers, tests; of a file: its headers
-  fledge query defs|uses|callers|callees|tests NAME [PATH]
+  fledge query defs|uses|callers|callees|dependencies|tests NAME [PATH]
   fledge api [--docs] MODULE|FILE|FOLDER      public headers
   fledge impact NAME|FILE... [--in PATH]      what a change reaches, and its tests
   git diff | fledge impact - [--in PATH]      the same for a diff

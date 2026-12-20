@@ -35,6 +35,7 @@ Every answer has `ok`. Exit codes: 0; 1 when `ok` is false or the name is unknow
 | `query uses` | `name kind file at uses:[{file at in text}]`, one entry per line; `in`: the function or `test NAME` |
 | `query callers`, `tests` | `callers` or `tests`: `[{name file at}]`; callers with the lines of the calls |
 | `query callees` | `callees:[{name file at head}]` |
+| `query dependencies` | `dependencies:[{name file at steps}]` lists direct and indirect dependencies once, nearest first. `steps` counts the shortest chain of references. Cycles exclude the starting name. |
 | `api` | `module` or `file`, `api:[head]`; a folder: `modules:{name:[head]}`, without folders named `internal`; a standard module: also its `page` |
 | `impact` | `changed affected:[{name file at steps}] tests programs:[file]` |
 | `verify` | `programs errors unformatted tests:{selected of passed failed}`, `warnings` if any |
@@ -93,7 +94,7 @@ has the answer. `grep`: `grep -rnw NAME`, plus the definition for the first row.
 | is everything fine | `verify` | 34 | – | – |
 | one section of a page (`tools`, fmt) | `spec --json tools fmt` | 374 | 3,110 | – |
 
-The tool list of `fledge mcp` costs 511 tokens, once per session.
+The tool list of `fledge mcp` is sent once per session.
 
 `grep` is enough for a name that is unique, and cheaper for long lists of uses. The commands are worth more when a name means
 several things, for fields and variants, for callers by function, for tests and changes through several steps, and for

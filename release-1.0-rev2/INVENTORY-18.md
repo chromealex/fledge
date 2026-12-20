@@ -12,6 +12,7 @@
 | One function with what it needs | `fledge context NAME` | in 1.0 |
 | The headers of a file or module | `fledge context FILE`, `fledge api`, `fledge outline` | in 1.0 |
 | Definitions, uses, callers, tests | `fledge query`, from the checker, also through interfaces and operators | in 1.0 |
+| Direct and indirect dependencies of a definition | `fledge query dependencies NAME` and the same query through MCP | in 1.0 |
 | What a change reaches | `fledge impact` for names, lines or a diff | in 1.0 |
 | One answer to "is it right?" | `fledge verify`: check, format, tests; `--changed` runs only the tests a change reaches | in 1.0 |
 | These as tools of a client | `fledge mcp` over stdio; reads only, unless started with `--allow-write` or `--allow-run` | in 1.0 |
