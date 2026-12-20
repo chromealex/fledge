@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include "runtime.h"
+#include "archive.h"
 
 extern char *fdg_translate(const char *, const char *, bool *);
 extern void fdg_release_text(char *);
@@ -35,7 +36,8 @@ static int fail(char *out, int capacity, NSString *message) {
     return 0;
 }
 
-int fdg_metal_prepare(void *ctx, const char *source, const char *entry, char *error, int capacity) {
+int fdg_metal_prepare_cached(void *ctx, const char *source, const char *entry, const char *directory,
+                             char *error, int capacity) {
     @autoreleasepool {
         if (error && capacity > 0) *error = 0;
         if (!ctx || !source || !entry || !*entry) return fail(error, capacity, @"Missing source, entry or device");
@@ -44,11 +46,24 @@ int fdg_metal_prepare(void *ctx, const char *source, const char *entry, char *er
         NSData *name = [NSData dataWithBytes:entry length:strlen(entry)];
         if ([bytes isEqualToData:k->sourceKey] && [name isEqualToData:k->entryKey]) return 2;
         NSString *fn = [NSString stringWithUTF8String:entry];
-        if (!fn || ![NSString stringWithUTF8String:source]) return fail(error, capacity, @"Expected UTF-8");
+        NSString *src = [NSString stringWithUTF8String:source];
+        if (!fn || !src) return fail(error, capacity, @"Expected UTF-8");
+        BOOL reusable = selfContained(src);
+        NSURL *base = nil;
+        if (@available(macOS 11.0, *)) {
+            if (reusable) base = cacheBase(k->device, directory, bytes, name);
+            id<MTLComputePipelineState> hit = base ? loadArchive(k->device, base, fn) : nil;
+            if (hit) {
+                k->pipeline = hit;
+                k->sourceKey = bytes;
+                k->entryKey = name;
+                return 3;
+            }
+        }
         bool ok = false;
         char *text = fdg_translate(source, entry, &ok);
-        NSString *msl = [NSString stringWithUTF8String:text];
-        fdg_release_text(text);
+        NSString *msl = text ? [NSString stringWithUTF8String:text] : nil;
+        if (text) fdg_release_text(text);
         if (!ok || !msl) return fail(error, capacity, msl);
         NSError *err = nil;
         id<MTLLibrary> lib = [k->device newLibraryWithSource:msl options:nil error:&err];
@@ -57,12 +72,19 @@ int fdg_metal_prepare(void *ctx, const char *source, const char *entry, char *er
         if (!f || f.functionType != MTLFunctionTypeKernel) return fail(error, capacity, @"Missing Metal compute entry");
         id<MTLComputePipelineState> p = [k->device newComputePipelineStateWithFunction:f error:&err];
         if (!p) return fail(error, capacity, err.localizedDescription);
+        if (@available(macOS 11.0, *)) {
+            if (base) saveArchive(k->device, base, msl, f);
+        }
         // Keep the previous working pipeline if a reload fails.
         k->pipeline = p;
-        k->sourceKey = bytes;
-        k->entryKey = name;
+        k->sourceKey = reusable ? bytes : nil;
+        k->entryKey = reusable ? name : nil;
         return 1;
     }
+}
+
+int fdg_metal_prepare(void *ctx, const char *source, const char *entry, char *error, int capacity) {
+    return fdg_metal_prepare_cached(ctx, source, entry, NULL, error, capacity);
 }
 
 int fdg_metal_run(void *ctx, float *values, int count, int groupSize) {

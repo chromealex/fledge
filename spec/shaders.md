@@ -60,7 +60,10 @@ For a file with several entries, `--entry` selects one on every target. A missin
 [Godot](https://github.com/chromealex/fledge/tree/main/editors/godot) can load the SPIR-V bytes
 directly into a local RenderingDevice and cache the compute pipeline.
 The [macOS example](https://github.com/chromealex/fledge/tree/main/editors/metal) compiles trusted
-Fledge source inside the host and caches the latest Metal pipeline. Unity has a C# wrapper.
+Fledge source inside the host. In Unity on macOS, call `FledgeMetal.Preload` during loading and
+poll the ticket once per frame. Keep the previous pipeline until its replacement is ready.
+An optional private directory stores Metal binary archives across launches. A cache miss or
+a damaged entry falls back to compilation. Keep only trusted source and cache files.
 The [Unreal C++ example](https://github.com/chromealex/fledge/tree/main/editors/unreal/FledgeShaders/Examples/Mac) runs the bridge on a worker.
 Both examples dispatch one float buffer and read it back. They do not replace the engine renderer.
 On a cache miss the graphics driver still has to prepare the pipeline.

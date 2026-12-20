@@ -61,3 +61,67 @@ using (var kernel = new Fledge.Shaders.FledgeMetal())
 Keep one instance across edits and await each operation before disposing it.
 This runs on a separate Metal queue with CPU readback. It does not create a Unity ComputeShader asset.
 To test both paths, set `FLEDGE_METAL` to the absolute path of the library before running the smoke test.
+
+### Preload variants and keep a disk cache
+
+With the ticket API in `libFledgeMetal.dylib`, start preparing each known variant
+during loading. Keep its ticket for as many dispatches as needed. Each ticket has
+its own pipeline, so switching variants does not evict another one. The original
+`RunAsync` example above remains available.
+
+This method belongs in a Unity script on macOS. Call it from the Unity thread
+with the trusted text of `scale.fdg`. The async loop yields to Unity while
+the native queue compiles the kernel. The second call can load the same
+variant from disk after the first ticket has been disposed.
+
+```csharp
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using Fledge.Shaders;
+using UnityEngine;
+
+public static class ScaleExample
+{
+    public static async Task<float[]> Run(string source)
+    {
+        string cache = Path.Combine(Application.persistentDataPath, "FledgeMetal");
+        Directory.CreateDirectory(cache);
+        using (var ticket = FledgeMetal.Preload(source, "scale", cache))
+        {
+            while (true)
+            {
+                var state = ticket.Poll(out string error);
+                if (state == FledgeMetal.Preparation.Failed)
+                    throw new InvalidOperationException(error);
+                if (state != FledgeMetal.Preparation.Pending)
+                {
+                    Debug.Log(state); // Compiled or ArchiveHit
+                    break;
+                }
+                await Task.Yield();
+            }
+            return await ticket.ExecuteAsync(new float[] { 1, 2, 3, 4 }, 4);
+        }
+    }
+}
+```
+
+- Pass an absolute path to a trusted directory. Omit it or use `null` or
+  `""` to disable the disk cache. `ArchiveHit` reports a native archive hit
+  for a newly prepared ticket. The existing `RunAsync` property `Result.Reused`
+  reports reuse within that instance.
+- `Poll` reports preparation status without waiting for compilation.
+  Use `ExecuteAsync` after `Compiled` or `ArchiveHit`. It copies the input and
+  waits for GPU readback on a worker. `TryExecute` updates the array in place
+  and waits for readback on the caller's thread. It returns false for a pending
+  or failed ticket or a dispatch error.
+- Keep one operation at a time per ticket. You can dispose a ticket during
+  preparation. Await outstanding dispatches before disposing their tickets.
+  At shutdown, dispose all tickets and call `FledgeMetal.Drain()` before
+  unloading the library. Draining waits for native work and can block a frame.
+
+The macOS smoke test with `FLEDGE_METAL` requires a GPU that supports Metal
+archives. It checks two variants, repeated execution, a failed entry, disk reuse,
+disabled caching and release during preparation. Look for
+`FLEDGE_METAL_PRELOAD_ARCHIVE_OK` in the Unity editor log.
