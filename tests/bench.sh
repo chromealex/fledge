@@ -202,6 +202,23 @@ assert seen[::3] == ["Fledge release", "Fledge fast", "Go", "Fledge release"]
 assert len(row["samples"]) == 12
 for values in row["median"].values():
     assert values == dict(wall_ms=3, cpu_ms=11, user_ms=2, system_ms=2)
+assert all(not any(d.values()) for d in row["vs_go"].values())
+seen.clear()
+def mixed_pipe(command, env):
+    i = len(seen) // 3
+    seen.append(command[0])
+    wall, cpu = {
+        "Fledge release": [(1, 1), (3, 5), (5, 3), (3, 3)],
+        "Fledge fast": [(1, 1), (4, 4), (5, 6), (7, 8)],
+        "Go": [(9, 9), (4, 4), (4, 4), (4, 4)],
+    }[command[0]][i]
+    return b"4294963218502592", dict(wall_ms=wall, cpu_ms=cpu, user_ms=cpu, system_ms=0)
+with patch.object(pipe_cpu, "timed", side_effect=mixed_pipe):
+    diffs = pipe_cpu.measure(commands, 4, 3)["vs_go"]
+assert diffs == {
+    "Fledge release": dict(wall_delta_ms=-1, cpu_delta_ms=-1, wall_wins=2, cpu_wins=2, both_wins=1),
+    "Fledge fast": dict(wall_delta_ms=1, cpu_delta_ms=2, wall_wins=0, cpu_wins=0, both_wins=0),
+}
 for bad_round in (0, 1, 2):
     seen.clear()
     def wrong_pipe(command, env):

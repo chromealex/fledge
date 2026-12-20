@@ -51,7 +51,19 @@ def measure(commands, workers, runs):
         measured = [s for s in samples if s["language"] == col and s["round"]]
         medians[col] = {key: statistics.median(s[key] for s in measured)
                         for key in ("wall_ms", "cpu_ms", "user_ms", "system_ms")}
-    return dict(workers=workers, median=medians, samples=samples)
+    # Compare like rounds even though the launch order rotates.
+    paired = {(s["round"], s["language"]): s for s in samples if s["round"]}
+    vs_go = {}
+    for col in COLUMNS[:-1]:
+        pairs = [(paired[i, col], paired[i, "Go"]) for i in range(1, runs + 1)]
+        vs_go[col] = dict(
+            wall_delta_ms=medians[col]["wall_ms"] - medians["Go"]["wall_ms"],
+            cpu_delta_ms=medians[col]["cpu_ms"] - medians["Go"]["cpu_ms"],
+            wall_wins=sum(f["wall_ms"] < g["wall_ms"] for f, g in pairs),
+            cpu_wins=sum(f["cpu_ms"] < g["cpu_ms"] for f, g in pairs),
+            both_wins=sum(f["wall_ms"] < g["wall_ms"] and f["cpu_ms"] < g["cpu_ms"] for f, g in pairs),
+        )
+    return dict(workers=workers, median=medians, samples=samples, vs_go=vs_go)
 
 
 def main():
@@ -74,6 +86,9 @@ def main():
         results.append(row)
         for col, values in row["median"].items():
             print(f"{n:2d} {col:14s} wall {values['wall_ms']:8.2f} ms  CPU {values['cpu_ms']:8.2f} ms", flush=True)
+        for col, delta in row["vs_go"].items():
+            print(f"   {col} minus Go  wall {delta['wall_delta_ms']:+.2f} ms  CPU {delta['cpu_delta_ms']:+.2f} ms"
+                  f"  lower on both {delta['both_wins']}/{args.runs}", flush=True)
     report["load_after"] = os.getloadavg()
     args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 

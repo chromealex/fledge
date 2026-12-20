@@ -20,6 +20,10 @@ two million messages. The order rotates. Every checksum must agree with the seri
 including the warm-up. The report in `target/parallel/pipe-cpu.json` includes all samples.
 Round zero is excluded from the medians of the next seven rounds. Use `--runs N` to change this count.
 
+For each build, `vs_go` reports the difference between medians in milliseconds (Fledge minus Go).
+Negative means Fledge used less time. It also counts rounds with lower wall time, lower CPU time
+and both in the same round. Equal times do not count as wins. The warm-up never counts.
+
 Wall time includes starting and waiting for the executable. CPU time adds user and system time
 across its threads for each run before taking the median. More than one core can run at once.
 `THREADS` counts workers. Fledge can also run the producer and collector on separate cores.
