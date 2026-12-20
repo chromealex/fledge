@@ -43,3 +43,8 @@ fn main() {
 	print(all)
 	print(neg16(40000))
 }
+
+test "pass an extern fn that reads an array" {
+	let average = mean
+	assert average([1.0, 3.0], 2)==2.0
+}

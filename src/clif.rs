@@ -728,10 +728,8 @@ struct G<'b, 'a> {
 }
 
 impl<'a> G<'_, 'a> {
-    fn func(&mut self, f: &'a Func, tidy: bool) {
-        // which function it is: its place in the list, without going through the list for each function
-        let at = (f as *const Func as usize).wrapping_sub(self.p.funcs.as_ptr() as usize) / std::mem::size_of::<Func>();
-        let at = self.p.funcs.get(at).filter(|g| std::ptr::eq(*g, f)).map(|_| at);
+    // C wrappers also load the item pointer from an array header.
+    fn entry(&mut self) -> Block {
         let entry = self.b.create_block();
         self.b.append_block_params_for_function_params(entry);
         self.b.switch_to_block(entry);
@@ -740,6 +738,13 @@ impl<'a> G<'_, 'a> {
             let r = self.b.func.dfg.alias_regions.insert(AliasRegionData { user_id: m as u32, description: name.into() });
             debug_assert_eq!(r.as_u32(), m as u32);
         }
+        entry
+    }
+    fn func(&mut self, f: &'a Func, tidy: bool) {
+        // which function it is: its place in the list, without going through the list for each function
+        let at = (f as *const Func as usize).wrapping_sub(self.p.funcs.as_ptr() as usize) / std::mem::size_of::<Func>();
+        let at = self.p.funcs.get(at).filter(|g| std::ptr::eq(*g, f)).map(|_| at);
+        let entry = self.entry();
         for t in &f.locals {
             let v = self.b.declare_var(ct(t));
             self.vars.push(v);
@@ -828,10 +833,7 @@ impl<'a> G<'_, 'a> {
     /// The Fledge function of an `extern fn`, for when it is passed by name.
     fn wrapper(&mut self, i: usize) {
         let f = &self.p.funcs[i];
-        let entry = self.b.create_block();
-        self.b.append_block_params_for_function_params(entry);
-        self.b.switch_to_block(entry);
-        self.b.seal_block(entry);
+        let entry = self.entry();
         let a = self.b.block_params(entry).to_vec();
         let r = self.c_call(i, &a, &vec![ANY; a.len()], f.sp.line);
         self.b.ins().return_(&r.into_iter().collect::<Vec<_>>());
