@@ -37,13 +37,24 @@ if [ -n "$embed" ]; then
     esac
     # without debug data and the LLVM bitcode that rustc keeps beside the machine code (two thirds of a dist build);
     # the symbols stay, the linker needs them
-    strip -S "$stage/$name/$exe"
+    case "$target" in
+        aarch64-*-windows-*)
+            # Some Rust COFF members cannot be rewritten by llvm-objcopy.
+            # Work on a second file so the original archive stays usable.
+            if llvm-objcopy --strip-debug --remove-section .llvmbc --remove-section .llvmcmd "$stage/$name/$exe" "$stage/stripped.a"; then
+                mv "$stage/stripped.a" "$stage/$name/$exe"
+            else
+                echo "dist: llvm-objcopy could not strip libfledge.a, keeping the original archive" >&2
+            fi ;;
+        *) strip -S "$stage/$name/$exe" ;;
+    esac
     case "$target" in
         *apple*)
             rust=$(rustc --print sysroot)
             DYLD_FALLBACK_LIBRARY_PATH=$rust/lib "$rust/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/rust-objcopy" \
                 --remove-section __LLVM,__bitcode --remove-section __LLVM,__cmdline "$stage/$name/$exe" ||
                 echo "dist: no working rust-objcopy, so libfledge.a keeps its LLVM bitcode (it is larger, nothing else)" >&2 ;;
+        aarch64-*-windows-*) ;;
         *) objcopy --remove-section .llvmbc --remove-section .llvmcmd "$stage/$name/$exe" ;;
     esac
     chmod 644 "$stage/$name/$exe"

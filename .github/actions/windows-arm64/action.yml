@@ -11,7 +11,9 @@ runs:
       id: msys2
       with:
         msystem: CLANGARM64
-        install: mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-gcc-compat
+        install: >-
+          mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-gcc-compat
+          mingw-w64-clang-aarch64-openssl mingw-w64-clang-aarch64-sqlite3
     - shell: bash
       env:
         MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}

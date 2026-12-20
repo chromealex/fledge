@@ -99,7 +99,9 @@ Vendored in `vendor/`, built into Fledge, nothing to install: stb_image 2.30 and
 miniaudio 0.11.25 (`audio`; it loads CoreAudio, or ALSA or PulseAudio on Linux, when a device opens).
 
 Windows: libcurl is `libcurl-x64.dll` (curl.se/windows) or `libcurl-4.dll` (MSYS2, Git for Windows) on PATH;
-OpenSSL 3 is `libssl-3-x64.dll` and `libcrypto-3-x64.dll` on PATH. Both are also found in the folder of Git for Windows.
+OpenSSL 3 uses `libssl-3-x64.dll` and `libcrypto-3-x64.dll` on x64, or `libssl-3-arm64.dll` and `libcrypto-3-arm64.dll`
+on ARM64. Add their folder to PATH. On ARM64 the MSYS2 CLANGARM64 packages `mingw-w64-clang-aarch64-openssl`
+and `mingw-w64-clang-aarch64-sqlite3` provide OpenSSL and SQLite respectively.
 
 tests/data.sh skips the tests of a module whose library is missing, and starts a PostgreSQL server of its own
 (initdb into a temporary folder, no root) when `initdb` and `pg_ctl` are installed.

@@ -1562,7 +1562,7 @@ fn build_lib(p: &ast::Prog, file: &str, dir: &std::path::Path, out: Option<&str>
         // the optional archive of standard module dependencies into the result.
         let ar = which("llvm-ar").ok_or("llvm-ar is not installed (MSYS2 CLANGARM64)")?;
         let archive = dir.join("static.a");
-        run(std::process::Command::new(ar).arg("rcsL").arg(&archive).args(&objs))?;
+        run(std::process::Command::new(ar).arg("qcsL").arg(&archive).args(&objs))?;
         std::fs::copy(&archive, &out).map_err(|e| e.to_string())?;
     } else {
         // one object in which only the exported names are global: the runtime of two Fledge libraries, or a

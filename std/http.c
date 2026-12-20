@@ -891,6 +891,9 @@ static void h_tls_open(void) {
         { "/opt/homebrew/opt/openssl@3/lib/libssl.3.dylib", "/opt/homebrew/opt/openssl@3/lib/libcrypto.3.dylib" },
         { "/usr/local/opt/openssl@3/lib/libssl.3.dylib", "/usr/local/opt/openssl@3/lib/libcrypto.3.dylib" },
         { "libssl.3.dylib", "libcrypto.3.dylib" },
+#elif defined(_WIN32) && defined(__aarch64__)
+        { "libssl-3-arm64.dll", "libcrypto-3-arm64.dll" },
+        { "libssl-4-arm64.dll", "libcrypto-4-arm64.dll" },
 #elif defined(_WIN32)
         // on PATH (MSYS2, Git Bash, the installers of slproweb.com), else in the folders of Git and of OpenSSL
         { "libssl-3-x64.dll", "libcrypto-3-x64.dll" },
@@ -908,7 +911,7 @@ static void h_tls_open(void) {
         l = c ? nc_dlopen(names[i][0]) : 0;
     }
     if (!l) {
-        snprintf(tls.error, sizeof tls.error, "OpenSSL 3 was not found: on macOS brew install openssl@3; on Linux apt install libssl3; on Windows put libssl-3-x64.dll and libcrypto-3-x64.dll on PATH");
+        snprintf(tls.error, sizeof tls.error, "OpenSSL 3 was not found: on macOS brew install openssl@3; on Linux apt install libssl3; on Windows put the matching libssl and libcrypto DLLs on PATH");
         return;
     }
 #define T_SYM(h, f, n) if (!(*(void **)&tls.f = nc_dlsym(h, n))) { snprintf(tls.error, sizeof tls.error, "OpenSSL is too old: TLS needs 3.0 or newer (no %s)", n); return; }

@@ -243,7 +243,7 @@ fn open_lib(name: &str, dirs: &[String]) -> Result<String, String> {
     tried.push(format!("lib{name}.{EXT}"));
     if WIN {
         // zlib1.dll, libpng16-16.dll: names with a version; DLLs are found on PATH and next to the program
-        let files = [format!("{name}.dll"), format!("lib{name}-1.dll"), format!("{name}1.dll")];
+        let files = [format!("{name}.dll"), format!("lib{name}-1.dll"), format!("{name}1.dll"), format!("lib{name}-0.dll")];
         tried.extend(dirs.iter().flat_map(|d| files.iter().map(move |f| format!("{d}/../bin/{f}"))));
         tried.extend(files);
     }
@@ -357,7 +357,16 @@ fn win_link(lib: &str) -> Result<Vec<String>, String> {
     if !dirs.is_empty() {
         return Ok(dirs.iter().map(|d| format!("-L{d}")).chain([format!("-l{lib}")]).collect());
     }
-    Ok(vec![sys::loaded_path(&file).unwrap_or(format!("-l{lib}"))])
+    let path = sys::loaded_path(&file);
+    if let Some(bin) = path.as_deref().and_then(|p| Path::new(p).parent()).filter(|p| p.ends_with("bin")) {
+        // MSYS2 packages the MinGW import library next to bin even without
+        // pkg-config. Prefer it to passing a DLL directly to the linker.
+        let import = bin.join("../lib").join(format!("lib{lib}.dll.a"));
+        if import.is_file() {
+            return Ok(vec![import.to_string_lossy().into_owned()]);
+        }
+    }
+    Ok(vec![path.unwrap_or(format!("-l{lib}"))])
 }
 
 const LINUX_DIRS: &[&str] = &["/usr/local/lib", "/usr/lib", "/usr/lib64", "/lib", "/lib64", "/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/lib/aarch64-linux-gnu"];

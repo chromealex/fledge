@@ -26,10 +26,13 @@ F
 want=$("$fledge" run f.fdg)
 [ "$want" = 1914.3669566943547 ] || fail "f.fdg prints $want"
 "$fledge" build --release --emit-c f.c f.fdg -o f > /dev/null || fail "build f.fdg with --emit-c"
-fma=; grep -qw fma /proc/cpuinfo 2>/dev/null && fma=-mfma # x86-64: without it there is nothing to fuse
 for cc in cc gcc clang; do
     command -v $cc > /dev/null || { echo "SKIP emit_c with $cc: no $cc"; continue; }
-    case "$($cc -dumpmachine)" in *msvc*) echo "SKIP $cc: the kept C needs MinGW on Windows"; continue ;; esac
+    fma=
+    case "$($cc -dumpmachine)" in
+        *msvc*) echo "SKIP $cc: the kept C needs MinGW on Windows"; continue ;;
+        x86_64-*) grep -qw fma /proc/cpuinfo 2>/dev/null && fma=-mfma ;;
+    esac
     rm -f q q.exe
     $cc -O2 $fma -w f.c -o q -lm -pthread || { fail "$cc does not build the kept C"; continue; }
     [ "$(./q)" = "$want" ] || fail "$cc gives other last bits: $(./q), not $want"
