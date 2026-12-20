@@ -964,28 +964,28 @@
   "load_before": 16.3,
   "compiled": {
    "Fledge release": {
-    "s": 1.0995,
-    "mb": 4211.4,
+    "s": 0.249,
+    "mb": 1.7,
     "runs": 5
    },
    "Fledge fast": {
-    "s": 1.7493,
-    "mb": 4211.4,
+    "s": 0.6935,
+    "mb": 1.7,
     "runs": 5
    },
    "C++": {
-    "s": 2.8454,
-    "mb": 7.3,
+    "s": 2.873,
+    "mb": 7.6,
     "runs": 5
    },
    "Java": {
-    "s": 0.5499,
-    "mb": 234.6,
+    "s": 0.5877,
+    "mb": 260.7,
     "runs": 5
    },
    "C#": {
-    "s": 0.5048,
-    "mb": 44.6,
+    "s": 0.5253,
+    "mb": 44.8,
     "runs": 5
    }
   },
@@ -1037,7 +1037,14 @@
    }
   },
   "under_load": true,
-  "load_after": 15.5
+  "load_after": 15.5,
+  "compiled_run": {
+   "date": "2026-12-20 19:59",
+   "load_before": 27.2,
+   "native": true,
+   "under_load": true,
+   "load_after": 27.6
+  }
  },
  "Towers": {
   "date": "2026-12-18 19:19",
