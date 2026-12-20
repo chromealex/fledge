@@ -54,6 +54,33 @@ def colours(group):
     return {**num, **own}
 
 
+def thread_tables(group, langs, link):
+    """Keep the original times at every worker count beside the 28-thread chart."""
+    out = []
+    for name, run in group.get("thread_runs", {}).items():
+        times = run["seconds"]
+        counts = sorted({n for row in times.values() for n in row}, key=int)
+        if not counts:
+            continue
+        old = " · earlier Fledge build" if name in group.get("old_tests", []) else ""
+        src = esc(link(f"bench/parallel/results/{name}.json"))
+        title = f'{esc(name)} · {esc(run["date"])}{old}'
+        cols = "".join(f'<th class="num" scope="col">{int(n)}</th>' for n in counts)
+        rows = []
+        for _, lang in langs:
+            values = times.get(lang["id"])
+            if not values:
+                continue
+            cells = "".join(f'<td class="num">{esc(fmt(values[n], "s")) if values.get(n) else "–"}</td>' for n in counts)
+            rows.append(f'<tr><th scope="row">{esc(lang["name"])}</th>{cells}</tr>')
+        out.append(f'<details id="{esc(group["id"])}-threads-{esc(name)}"><summary>{title}</summary>'
+                   f'<div class="table"><table><thead><tr><th scope="col">Workers</th>{cols}</tr></thead>'
+                   f'<tbody>{"".join(rows)}</tbody></table></div><a href="{src}">Source data</a></details>')
+    if not out:
+        return ""
+    return '<h4>Run time by worker count</h4>' + "".join(out)
+
+
 def chart(group, key, heading, tests, link):
     """One chart with its legend and table; link(path) gives the address of a file on GitHub."""
     m = group["metrics"].get(key)
@@ -109,17 +136,25 @@ def chart(group, key, heading, tests, link):
     rows = "".join(f'<tr><th scope="row">{test(t)}</th>' + "".join(cell(series[l["id"]][k]) for _, l in langs) + "</tr>" for k, t in enumerate(ids))
     measured = "" if key == "tokens" else " ".join(f'{s["name"][0].upper() + s["name"][1:]}: {s["measured"]}.' for s, has in zip(m.get("suites") or group["suites"], suites) if has)
     source = ", ".join(f'<a href="{esc(link(s))}">{esc(s)}</a>' for s in m["source"])
-    data = {"base": base, "tests": [tests[t]["name"] for t in ids], "x": xs,
+    runs = group.get("thread_runs", {}) if key == "cpu" else {}
+    dates = [runs.get(t, {}).get("date") for t in ids]
+    old = [t in group.get("old_tests", []) and key in ("cpu", "memory") for t in ids]
+    warning = ""
+    if any(old):
+        labels_old = ", ".join(esc(t) for t, flagged in zip(ids, old) if flagged)
+        warning = f'<p class="note history">Earlier Fledge build · {labels_old}</p>'
+    data = {"dates": dates, "old": old, "base": base, "tests": [tests[t]["name"] for t in ids], "x": xs,
             "lines": [{"id": l["id"], "name": l["name"], "css": f"s{i % 8 + 1}", "text": [fmt(v, unit) if v is not None else None for v in series[l["id"]]], "v": series[l["id"]]} for i, l in langs]}
     blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     return f"""<section class="chart" data-chart="{gid}">{head}
-<p class="axis-name">{esc(m["title"][0].upper() + m["title"][1:])} ({esc(m["axis"])}), {"log scale, " if log else ""}lower is better</p>
+<p class="axis-name">{esc(m["title"][0].upper() + m["title"][1:])} ({esc(m["axis"])}), {"log scale, " if log else ""}lower is better</p>{warning}
 <div class="plot"><div class="scroll" tabindex="0" role="group" aria-label="{esc(group["name"])}: {esc(m["title"])} of {len(ids)} tests. Arrow keys go through the tests; the table below has every value.">
 <svg class="yaxis" width="{AXIS}" height="{full}" aria-hidden="true">{axis}</svg><svg class="area" width="{w}" height="{full}" aria-hidden="true"><g class="grid">{grid}</g><line class="cross" y1="{TOP}" y2="{TOP + H}" visibility="hidden"/><g class="xaxis">{labels}</g>{lines}</svg>
 </div><div class="tip" hidden></div></div>
 <ul class="legend" aria-label="Languages, with the average relative to Fledge">{"".join(legend)}<li><button type="button" class="all" hidden>Show all</button></li></ul>
 <p class="src-line">{esc(" ".join(x for x in [measured, m.get("same_tests") or ""] + m["notes"] if x))} Data and tables: {source}.</p>
 <details><summary>Table of the values</summary><div class="table"><table><thead><tr><th scope="col">Test</th>{"".join(f'<th scope="col" class="num">{esc(l["name"])}</th>' for _, l in langs)}</tr></thead><tbody>{rows}</tbody></table></div></details>
+{thread_tables(group, langs, link) if runs else ""}
 <script type="application/json">{blob}</script>
 </section>"""
 

@@ -156,6 +156,7 @@ def programs_group(id, name, table, langs, suites, first):
     par = {w: r for w, r in par.items() if r.get(table)}
     counts = load("tokens.json")["files"]
     cpu, mem, tok = ({l[0]: {} for l in langs} for _ in range(3))
+    threads = {w: {"date": r["meta"][table]["date"][:10], "seconds": {}} for w, r in par.items()}
     for lang, _, cols, ext, _, _ in langs:
         for p in first:
             cpu[lang][p] = pick(d["time_s"][p], cols)
@@ -167,6 +168,7 @@ def programs_group(id, name, table, langs, suites, first):
             if not v or v.get("differs"):
                 continue
             cpu[lang][w] = v["s"].get("28")
+            threads[w]["seconds"][lang] = v["s"]
             if lang not in ("python", "php"):  # LEFT_OUT
                 mem[lang][w] = v["mb"].get("28")
             tok[lang][w] = counts.get(v.get("src"))
@@ -183,7 +185,7 @@ def programs_group(id, name, table, langs, suites, first):
     old = [t for t in par if par[t]["meta"][table]["date"] < CHANGED]
     stale = lambda pipe="": [STALE.format(n=len(old), pipe=pipe)] if old else []
     clock = [] if final() else [CLOCK]
-    return {"id": id, "name": name, "baseline": "fledge", **({"old": OLD, "old_tests": old} if old else {}),
+    return {"id": id, "name": name, "baseline": "fledge", "thread_runs": threads, **({"old": OLD, "old_tests": old} if old else {}),
             "languages": [{"id": l[0], "name": l[1], "mode": l[4], "usual": l[5]} for l in langs],
             "suites": suites, "metrics": {
                 "cpu": metric(langs, cpu, tests, "s", "run time", "time from start to end" if table == "compiled" else "time from start to end, compiling included", src, [*stale(PIPE if table == "compiled" else ""), *clock, start]),
