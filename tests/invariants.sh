@@ -262,6 +262,8 @@ store() {
         code=$?
         if [ "$1" = order ]; then
             [ "$code" = 0 ] && [ "$out" = $'3 1 2 1 4 1 3\nend' ] || fail "side effects $m: $out"
+        elif [ "$1" = sort_trace ]; then
+            [ "$code" = 0 ] && [ "$out" = $'3 3 1 1 8 1 3\nend' ] || fail "sort key effects $m: $out"
         elif [ "$#" = 1 ] && [ "$1" != alias_order ]; then
             [ "$code" = 0 ] && [ "$out" = end ] || fail "$1 $m: $out"
         elif [ "$1" = alias_order ]; then
@@ -270,7 +272,11 @@ store() {
             [ "$code" = 101 ] && [ "$out" = "$want" ] || fail "$1 $m: exit $code, got $out, want $want"
         fi
     done
-    [ "$(./unchecked "$1" -8 | tail -1)" = end ] || fail "$1 checked in default release"
+    if [ "$1" = sort_trace ]; then
+        [ "$(./unchecked "$1" -8)" = $'3 3 1 1 8 1 3\nend' ] || fail "sort key effects unchecked"
+    else
+        [ "$(./unchecked "$1" -8 | tail -1)" = end ] || fail "$1 checked in default release"
+    fi
 }
 for k in local global param field item map each indirect_inner; do store "$k" 'x>=0 of Inner failed: x = -8' 3; done
 store alias 'x>=0 of Inner failed: x = -7' 3
@@ -293,10 +299,12 @@ done
 for k in indirect_named indirect_forward container_param container_forward container_map container_previous container_replace container_push grow_original grow_new grow_parent_changed container_parent_changed; do
     store "$k" 'r.x<=5 of Box failed: r.x = 8' 8
 done
-for k in insert_new insert_old reverse_alias remove_moved remove_alias pop_alias pop_moved map_remove shuffle_helper; do
+for k in insert_new insert_old reverse_alias remove_moved remove_alias pop_alias pop_moved map_remove shuffle_helper sort_field sort_ties sort_named sort_saved; do
     store "$k" 'r.x<=5 of Box failed: r.x = 8' 8
 done
 store shuffle_valid
+store sort_trace
+store sort_empty
 for k in rhs_replaced rhs_removed arg_replaced arg_removed arg_index; do
     store "$k" 'r.x<=5 of Box failed: r.x = 8' 8
 done
