@@ -120,6 +120,12 @@ fn replace_child(refs: [Inner], child: Inner) {
 	refs[0] = child
 }
 
+fn shuffle_children(refs: [Inner], child: Inner) {
+	insert(refs, 0, child)
+	reverse(refs)
+	remove(refs, 0)
+}
+
 fn main() {
 	let a = args()
 	let n = int(a[1])
@@ -385,6 +391,71 @@ fn main() {
 			replace_child(refs, parent.r)
 			parent = Box { r: Inner { x: 2 } }
 			refs[0].x = -n
+		}
+		"insert_new" => {
+			let refs: [Inner] = []
+			insert(refs, 0, o.r)
+			refs[0].x = -n
+		}
+		"insert_old" => {
+			let refs = [o.r]
+			insert(refs, 0, Inner { x: 1 })
+			refs[1].x = -n
+		}
+		"reverse_alias" => {
+			let other = Box { r: Inner { x: 2 } }
+			let refs = [o.r, other.r]
+			reverse(refs)
+			refs[0].x = -n
+		}
+		"remove_moved" => {
+			let other = Box { r: Inner { x: 2 } }
+			let refs = [o.r, other.r]
+			remove(refs, 0)
+			refs[0].x = -n
+		}
+		"remove_alias" => {
+			let refs = [o.r]
+			let saved = remove(refs, 0)
+			push(refs, Inner { x: 1 })
+			saved.x = -n
+		}
+		"pop_alias" => {
+			let refs = [o.r]
+			var saved = pop(refs)
+			if n>0 {
+				saved = Inner { x: 1 }
+			}
+			saved.x = -n
+		}
+		"pop_moved" => {
+			let other = Box { r: Inner { x: 2 } }
+			let refs = [o.r, other.r]
+			pop(refs)
+			refs[0].x = -n
+		}
+		"map_remove" => {
+			let other = Box { r: Inner { x: 2 } }
+			let refs = { "a": o.r, "b": other.r }
+			remove(refs, "a")
+			refs["b"].x = -n
+		}
+		"shuffle_helper" => {
+			let other = Box { r: Inner { x: 2 } }
+			let refs = [o.r]
+			shuffle_children(refs, other.r)
+			refs[0].x = -n
+		}
+		"shuffle_valid" => {
+			let refs = [o.r]
+			insert(refs, index(log), Inner { x: 1 })
+			let first = remove(refs, index(log))
+			first.x = -n
+			assert len(log)==2&&first.x==8&&refs[0].x==1
+			var last = pop(refs)
+			last = first
+			last.x = -n
+			assert len(refs)==0&&o.r.x==1&&last.x==8
 		}
 		"grow_once" => {
 			let from = [o.r]

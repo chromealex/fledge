@@ -293,6 +293,10 @@ done
 for k in indirect_named indirect_forward container_param container_forward container_map container_previous container_replace container_push grow_original grow_new grow_parent_changed container_parent_changed; do
     store "$k" 'r.x<=5 of Box failed: r.x = 8' 8
 done
+for k in insert_new insert_old reverse_alias remove_moved remove_alias pop_alias pop_moved map_remove shuffle_helper; do
+    store "$k" 'r.x<=5 of Box failed: r.x = 8' 8
+done
+store shuffle_valid
 store grow_once
 store grow_detached
 store indirect_reassigned

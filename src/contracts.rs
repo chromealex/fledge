@@ -701,6 +701,12 @@ struct Calls {
     next: usize,
 }
 
+/// Standalone mutations that can be replayed on an owner's table after
+/// the real operation succeeds. Nested expressions stay conservative.
+fn mirrored(op: Callee) -> bool {
+    matches!(op, Callee::Builtin(B::Push | B::Pop | B::Insert | B::Remove | B::Reverse))
+}
+
 /// Keep a parallel table only while every use preserves its correspondence
 /// with the actual container. A bare use may escape or reorder the items.
 fn candidates(b: &[Stmt], mut indexed: Ids, tables: &HashMap<usize, Ids>) -> (Ids, Ids, Ids) {
@@ -734,9 +740,10 @@ fn candidates(b: &[Stmt], mut indexed: Ids, tables: &HashMap<usize, Ids>) -> (Id
             match &s.k {
                 SK::Let(_, _, _, false, _, Expr { k: EK::Array(_) | EK::Map(_), .. }, id) => { indexed.insert(*id); }
                 SK::Assign(Expr { k: EK::Index(x, _), .. }, None, _) => written.extend(crate::fast::var(x)),
-                SK::Expr(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Push)), .. }) if matches!(a[0].k, EK::Var(..)) => {
+                SK::Expr(Expr { k: EK::Call(_, _, a, op), .. })
+                | SK::Let(.., Expr { k: EK::Call(_, _, a, op), .. }, _) if mirrored(*op) && matches!(a[0].k, EK::Var(..)) => {
                     written.extend(crate::fast::var(&a[0]));
-                    used(&a[1], changed, written, tables);
+                    for arg in &a[1..] { used(arg, changed, written, tables); }
                     continue;
                 }
                 _ => {}
@@ -1126,6 +1133,35 @@ impl Stores<'_> {
         self.owners(l, before, after, false);
     }
 
+    /// The table and the container take exactly the same steps. Capture the
+    /// position before the value, and keep the extracted checks with the item
+    /// in `let x = remove(...)`, even if the caller changes that position later.
+    fn mirror(&mut self, op: Callee, name: &str, a: &mut [Expr], result: Option<usize>, sp: Span,
+              before: &mut Vec<Stmt>, after: &mut Vec<Stmt>) {
+        if !mirrored(op) { return; }
+        let Some(table) = crate::fast::var(&a[0]).and_then(|id| self.tables.get(&id)).cloned() else { return };
+        let mut args = vec![table];
+        if matches!(op, Callee::Builtin(B::Insert | B::Remove)) {
+            self.save(&mut a[1], before, true);
+            args.push(a[1].clone());
+        }
+        if matches!(op, Callee::Builtin(B::Push | B::Insert)) {
+            args.push(self.check_list(a.last_mut().unwrap(), before, None));
+        }
+        let takes = matches!(op, Callee::Builtin(B::Pop | B::Remove)) && matches!(a[0].ty, Ty::Arr(_));
+        let ty = if takes { Self::list() } else { Ty::Void };
+        let call = Expr { ty: ty.clone(), ..ex(EK::Call(name.into(), sp, args, op), sp) };
+        if let Some(id) = result.filter(|_| takes) {
+            let at = self.locals.len();
+            self.locals.push(ty.clone());
+            let name = format!("owners'{at}");
+            self.dynamic.insert(id, Expr { ty, ..ex(EK::Var(name.clone(), at), sp) });
+            after.push(st(SK::Let(name, sp, sp, true, None, call, at), sp));
+        } else {
+            after.push(st(SK::Expr(call), sp));
+        }
+    }
+
     fn each(&mut self, source: Expr, out: &mut Vec<Stmt>, to: Option<Expr>) {
         let sp = source.sp;
         let id = self.locals.len();
@@ -1214,6 +1250,7 @@ impl Stores<'_> {
                 SK::Match(m) => self.operand(&mut m.on, false),
                 _ => {}
             }
+            let result = if let SK::Let(.., id) = &s.k { Some(*id) } else { None };
             match &mut s.k {
                 SK::Assign(Expr { k: EK::Var(_, id), .. }, None, e) => self.binding(*id, e, b, false),
                 SK::Assign(l, None, r) => self.replace(l, r, b, &mut after),
@@ -1224,20 +1261,16 @@ impl Stores<'_> {
                 | SK::Expr(Expr { k: EK::Call(n, _, args, op), .. }) if
                     matches!(op, Callee::Builtin(B::Push | B::Pop | B::Insert | B::Remove | B::Reverse | B::Sort | B::SortBy))
                     || ["shader_assign_", "shader_set_", "shader_put_"].iter().any(|p| n.starts_with(p)) => {
-                    if matches!(op, Callee::Builtin(B::Push)) {
-                        if let Some(table) = crate::fast::var(&args[0]).and_then(|id| self.tables.get(&id)).cloned() {
-                            let slot = self.check_list(&mut args[1], b, None);
-                            let push = EK::Call("push".into(), s.sp, vec![table, slot], Callee::Builtin(B::Push));
-                            after.push(st(SK::Expr(Expr { ty: Ty::Void, ..ex(push, s.sp) }), s.sp));
-                        }
-                    }
+                    self.mirror(*op, n, args, result, s.sp, b, &mut after);
                     if let Some(x) = args.first_mut() {
                         self.owners(x, b, &mut after, false);
                     }
                 }
                 _ => {}
             }
-            if let SK::Let(_, _, _, true, _, e, id) = &mut s.k { self.binding(*id, e, b, true); }
+            if let SK::Let(_, _, _, true, _, e, id) = &mut s.k {
+                if !self.dynamic.contains_key(id) { self.binding(*id, e, b, true); }
+            }
             b.push(s);
             b.extend(after.drain(..).rev());
         }
