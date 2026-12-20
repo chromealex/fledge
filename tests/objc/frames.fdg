@@ -66,11 +66,13 @@ fn main() {
 			objc.method(k, "local:", "i@:q", objc.take(local_block(h)))
 			objc.register(k)
 			let o = objc.new("FledgeFrames")
+			let refs = objc.retain_count(o)
 			if what=="local" {
 				locals(g, o, objc.sel("local:"), n)
 			} else {
 				frames(o, objc.sel("tick:"), n)
 			}
+			assert objc.retain_count(o)==refs
 		}
 		err(e) => print(e)
 	}

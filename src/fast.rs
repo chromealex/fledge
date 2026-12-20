@@ -177,6 +177,38 @@ pub enum Back {
     /// it gives an object and keeps nothing: what it made is freed when it returns to C (tn_cb_frees)
     Frees,
 }
+/// A callback can store a value without storing every object that Objective-C lent it.
+/// Follow direct arguments, including through recursive helpers. Only tests of the address
+/// need no reference. A copy, a return, a capture or any unknown use still takes one.
+fn needs_object(p: &Prog, f: usize, k: usize) -> bool {
+    fn used(e: &Expr, k: usize, todo: &mut Vec<(usize, usize)>) -> bool {
+        if let EK::Call(_, _, args, Callee::User(id)) = &e.k {
+            return args.iter().enumerate().any(|(i, a)| {
+                if var(a) != Some(k) { return used(a, k, todo); }
+                todo.push((*id, i));
+                false
+            });
+        }
+        let mut found = var(e) == Some(k);
+        parts(e, &mut |a| found |= used(a, k, todo));
+        found
+    }
+    fn body(b: &[Stmt], k: usize, todo: &mut Vec<(usize, usize)>) -> bool {
+        b.iter().any(|s| exprs(s).iter().any(|(e, _)| used(e, k, todo)) || blocks(s).into_iter().any(|b| body(b, k, todo)))
+    }
+    let mut todo = vec![(f, k)];
+    let mut seen = HashSet::new();
+    while let Some((id, arg)) = todo.pop() {
+        if !seen.insert((id, arg)) { continue; }
+        let f = &p.funcs[id];
+        if let Some(ext) = &f.ext {
+            if !matches!(ext.sym.as_str(), "fdg_objc_is_nil" | "fdg_objc_key") { return true; }
+        } else if body(&f.body, arg, &mut todo) {
+            return true;
+        }
+    }
+    false
+}
 /// Looks at one function body; `calls` collects the functions it calls.
 struct Look<'a> {
     own: HashSet<usize>,
@@ -533,7 +565,8 @@ impl Facts {
         let mut back = vec![Back::No; n];
         for (i, f) in p.funcs.iter().enumerate().filter(|(i, _)| called[*i]) {
             if funcs[i].keeps || !stores[i].is_empty() {
-                back[i] = Back::Takes(f.locals[..f.nparams].iter().enumerate().filter(|(_, t)| **t == Ty::Obj).map(|(k, _)| k).collect());
+                let args: Vec<_> = (0..f.nparams).filter(|&k| f.locals[k] == Ty::Obj && needs_object(p, i, k)).collect();
+                if !args.is_empty() { back[i] = Back::Takes(args); }
             } else if f.ret_ty == Ty::Obj && f.name.ends_with(" lambda") {
                 back[i] = Back::Frees;
             }
