@@ -4,6 +4,8 @@
 //! Output: a Fledge file (structs, constants, typed wrappers) and a C file next to it (one small function per
 //! COM method or DLL function, which calls through the vtable or GetProcAddress with the C types of Windows x64).
 //! The Fledge side writes C structs into scratch memory of the standard module `com` and turns HRESULTs into errors.
+mod plugin;
+
 use crate::winmd::{self, Arg, Meta, Sig};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
@@ -1740,6 +1742,9 @@ const USAGE: &str = "usage: fledge bind OUT.fdg --winmd FILE.winmd|FOLDER [--win
   Writes OUT.fdg and OUT.c next to it; `use OUT` in a program. See `fledge spec bind`.";
 
 pub fn main(args: &[String]) -> Result<String, String> {
+    if args.iter().any(|a| a == "--plugin") {
+        return plugin::generate(args);
+    }
     let mut winmds = vec![];
     let mut out = None;
     let mut roots = vec![];

@@ -2,6 +2,9 @@
 
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
+For experimental native plugins generated from an interface, see `fledge spec interfaces`
+and `fledge bind adapter.fdg --plugin api.fdg Transform`.
+
 `fledge bind` writes Fledge bindings for Windows APIs from Microsoft's metadata, Windows.Win32.winmd as
 Microsoft's crate windows-bindgen carries it (the source of windows-rs). Nothing in the language changes: the bindings are a Fledge file of
 structs, constants and wrapper functions, and a C file of one small function per COM method or DLL function.
