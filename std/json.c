@@ -302,6 +302,41 @@ static double js_scale(uint64_t w, int e) {
     memcpy(&p, &b, 8);
     return (double)m * p;
 }
+// Read exact decimal fractions without a wide integer division. For k=1..64,
+// inv[k-1] = floor(2^(64 + floor(log2(10^k))) / 10^k), a 64-bit lower bound.
+// The product is short of the true numerator by less than w. Fall back if the
+// interval straddles a rounding midpoint. A tie is impossible for a strict bound.
+static int js_fraction(uint64_t w, int k, double *out) {
+    static const uint64_t inv[] = {
+        0xccccccccccccccccULL, 0xa3d70a3d70a3d70aULL, 0x83126e978d4fdf3bULL, 0xd1b71758e219652bULL,
+        0xa7c5ac471b478423ULL, 0x8637bd05af6c69b5ULL, 0xd6bf94d5e57a42bcULL, 0xabcc77118461cefcULL,
+        0x89705f4136b4a597ULL, 0xdbe6fecebdedd5beULL, 0xafebff0bcb24aafeULL, 0x8cbccc096f5088cbULL,
+        0xe12e13424bb40e13ULL, 0xb424dc35095cd80fULL, 0x901d7cf73ab0acd9ULL, 0xe69594bec44de15bULL,
+        0xb877aa3236a4b449ULL, 0x9392ee8e921d5d07ULL, 0xec1e4a7db69561a5ULL, 0xbce5086492111aeaULL,
+        0x971da05074da7beeULL, 0xf1c90080baf72cb1ULL, 0xc16d9a0095928a27ULL, 0x9abe14cd44753b52ULL,
+        0xf79687aed3eec551ULL, 0xc612062576589ddaULL, 0x9e74d1b791e07e48ULL, 0xfd87b5f28300ca0dULL,
+        0xcad2f7f5359a3b3eULL, 0xa2425ff75e14fc31ULL, 0x81ceb32c4b43fcf4ULL, 0xcfb11ead453994baULL,
+        0xa6274bbdd0fadd61ULL, 0x84ec3c97da624ab4ULL, 0xd4ad2dbfc3d07787ULL, 0xaa242499697392d2ULL,
+        0x881cea14545c7575ULL, 0xd9c7dced53c72255ULL, 0xae397d8aa96c1b77ULL, 0x8b61313bbabce2c6ULL,
+        0xdf01e85f912e37a3ULL, 0xb267ed1940f1c61cULL, 0x8eb98a7a9a5b04e3ULL, 0xe45c10c42a2b3b05ULL,
+        0xb6b00d69bb55c8d1ULL, 0x9226712162ab070dULL, 0xe9d71b689dde71afULL, 0xbb127c53b17ec159ULL,
+        0x95a8637627989aadULL, 0xef73d256a5c0f77cULL, 0xbf8fdb78849a5f96ULL, 0x993fe2c6d07b7fabULL,
+        0xf53304714d9265dfULL, 0xc428d05aa4751e4cULL, 0x9ced737bb6c4183dULL, 0xfb158592be068d2eULL,
+        0xc8de047564d20a8bULL, 0xa0b19d2ab70e6ed6ULL, 0x808e17555f3ebf11ULL, 0xcdb02555653131b6ULL,
+        0xa48ceaaab75a8e2bULL, 0x83a3eeeef9153e89ULL, 0xd29fe4b18e88640eULL, 0xa87fea27a539e9a5ULL,
+    };
+    int shift = 64 + ((k * 217706) >> 16); // floor(k*log2(10)), exact for 1..64
+    unsigned __int128 z = (unsigned __int128)w * inv[k - 1];
+    int drop = 75 - __builtin_clzll((uint64_t)(z >> 64) | 1);
+    if (!(z >> 64)) drop = 11;
+    unsigned __int128 half = (unsigned __int128)1 << (drop - 1);
+    unsigned __int128 rem = z & (2 * half - 1);
+    if (rem < half && rem + w > half) return 0;
+    uint64_t mantissa = (uint64_t)(z >> drop) + (rem >= half);
+    uint64_t bits = ((uint64_t)(1022 + 52 + drop - shift) << 52) + mantissa;
+    memcpy(out, &bits, sizeof bits);
+    return 1;
+}
 // The number at i into *out; returns the place after it. -1 for what is not a number in JSON, and for numbers with
 // more than 19 digits or a large exponent.
 int64_t fdg_json_number(const char *s, int64_t n, int64_t i, double *out, int64_t room) {
@@ -321,7 +356,11 @@ int64_t fdg_json_number(const char *s, int64_t n, int64_t i, double *out, int64_
         if (dot == 0) return -1;
         digits += dot;
     }
-    if (digits > 19) return -1; // w may have wrapped
+    if (digits > 19 && s[d] == '0') {
+        digits--;
+        for (int64_t j = d+2; j < i && s[j] == '0'; j++) digits--;
+    }
+    if (digits > 19 || dot > 10000) return -1; // w may have wrapped
     int e = 0;
     if (i < n && (s[i] | 32) == 'e') {
         i++;
@@ -336,6 +375,7 @@ int64_t fdg_json_number(const char *s, int64_t n, int64_t i, double *out, int64_
     double v;
     if (w == 0) v = 0;
     else if (w <= (uint64_t)1 << 53 && e >= -22 && e <= 22) v = e < 0 ? (double)w / tens[-e] : (double)w * tens[e];
+    else if (e < 0 && e >= -64 && js_fraction(w, -e, &v)) {}
     else if (e >= -27 && e <= 27) v = js_scale(w, e);
     else return -1;
     *out = neg ? -v : v;
@@ -351,4 +391,109 @@ int64_t fdg_json_whole(const char *s, int64_t n, int64_t i, int64_t *out, int64_
     if (i == d || i - d > 18 || (s[d] == '0' && i - d > 1) || (i < n && (s[i] == '.' || (s[i] | 32) == 'e'))) return -1;
     *out = neg ? -w : w;
     return i;
+}
+
+// Speculative path for arrays of records with numeric fields. Consume only
+// complete rows. The generated reader retries everything else at the original
+// byte, including escapes, long numbers, missing keys and malformed input.
+static inline int64_t js_ws(const char *s, int64_t n, int64_t i) {
+    while (i < n && (s[i] == ' ' || s[i] == '\n' || s[i] == '\r' || s[i] == '\t')) i++;
+    return i;
+}
+static inline int64_t js_ascii_end(const char *s, int64_t n, int64_t i) {
+    for (; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c == '"') return i;
+        if (c < 32 || c >= 128 || c == '\\') break;
+    }
+    return -1;
+}
+static int64_t js_discard(const char *s, int64_t n, int64_t i, int depth) {
+    if (i >= n || depth <= 0) return -1;
+    char c = s[i];
+    if (c == '"') {
+        int64_t end = js_ascii_end(s, n, i+1);
+        return end < 0 ? -1 : end+1;
+    }
+    if (c == 'n' || c == 't' || c == 'f') {
+        int len = c == 'f' ? 5 : 4;
+        const char *word = c == 'f' ? "false" : c == 't' ? "true" : "null";
+        return n - i >= len && !memcmp(s+i, word, len) ? i+len : -1;
+    }
+    if (c != '[' && c != '{') {
+        double v;
+        return fdg_json_number(s, n, i, &v, 1);
+    }
+    char close = c == '[' ? ']' : '}';
+    i = js_ws(s, n, i+1);
+    if (i < n && s[i] == close) return i+1;
+    for (;;) {
+        if (c == '{') {
+            if (i >= n || s[i] != '"' || (i = js_ascii_end(s, n, i+1)) < 0) return -1;
+            i = js_ws(s, n, i+1);
+            if (i >= n || s[i] != ':') return -1;
+            i = js_ws(s, n, i+1);
+        }
+        i = js_discard(s, n, i, depth-1);
+        if (i < 0 || (i = js_ws(s, n, i)) >= n) return -1;
+        if (s[i] == close) return i+1;
+        if (s[i] != ',') return -1;
+        i = js_ws(s, n, i+1);
+    }
+}
+// Schema is a comma-separated list of field names. A negative depth means
+// the previous item has already been consumed and a comma is required.
+int64_t fdg_json_rows(const char *s, int64_t n, int64_t i, const char *schema, int64_t len,
+                      double *out, int64_t room, int64_t depth) {
+    if (i < 0 || i >= n || n > INT32_MAX || room <= 0 || room > INT32_MAX || depth < -498 || depth > 498) return 0;
+    int64_t start[32], size[32];
+    int fields = 0;
+    for (int64_t j = 0; j < len;) {
+        if (fields == 32) return 0;
+        start[fields] = j;
+        while (j < len && schema[j] != ',') ++j;
+        size[fields] = j - start[fields];
+        fields++;
+        j++;
+    }
+    if (!fields) return 0;
+    uint32_t all = UINT32_MAX >> (32-fields);
+    int64_t count = 0, end = 0;
+    int limit = 499 - (depth < 0 ? -depth : depth);
+    if (limit > 32) limit = 32;
+    while (room >= fields) {
+        i = js_ws(s, n, i);
+        if (count || depth < 0) {
+            if (i >= n || s[i] != ',') break;
+            i = js_ws(s, n, i+1);
+        }
+        if (i >= n || s[i++] != '{') break;
+        uint32_t seen = 0;
+        for (;;) {
+            i = js_ws(s, n, i);
+            if (i >= n || s[i++] != '"') goto done;
+            int64_t key = i;
+            i = js_ascii_end(s, n, i);
+            if (i < 0) goto done;
+            int f = 0;
+            while (f < fields && (size[f] != i-key || memcmp(s+key, schema+start[f], i-key))) ++f;
+            i = js_ws(s, n, i+1);
+            if (i >= n || s[i++] != ':') goto done;
+            i = js_ws(s, n, i);
+            if (f < fields) {
+                i = fdg_json_number(s, n, i, out+f, 1);
+                seen |= 1U << f;
+            } else i = js_discard(s, n, i, limit);
+            if (i < 0 || (i = js_ws(s, n, i)) >= n) goto done;
+            if (s[i] == '}') break;
+            if (s[i++] != ',') goto done;
+        }
+        if (seen != all) break;
+        end = ++i;
+        count++;
+        out += fields;
+        room -= fields;
+    }
+done:
+    return (count << 32) | end;
 }

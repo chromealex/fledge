@@ -407,7 +407,28 @@ impl<'a> Gen<'a> {
         match t {
             Ty::Arr(x) => {
                 let rd = self.rd(x);
-                let _ = write!(b, "    let a: {tn} = []\n    if json.open(r, '[') {{\n        while json.next_item(r) {{\n            push(a, {rd})\n        }}\n    }}\n    return a\n");
+                let mut batch = String::new();
+                if let Ty::Struct(i) = **x {
+                    let st = &self.p.structs[i];
+                    let width = st.fields.len();
+                    // Contract lowering has already replaced invariants by functions at the struct span.
+                    // Read those one at a time to keep their checks and exact error positions.
+                    if (1..=32).contains(&width) && st.tys.iter().all(|t| matches!(t, Ty::Float | Ty::F32))
+                        && !self.p.funcs.iter().any(|f| f.sp == st.sp) {
+                        let schema = st.fields.iter().map(|f| f.0.as_str()).collect::<Vec<_>>().join(",");
+                        let fields = st.fields.iter().enumerate().map(|(i, f)| {
+                            let n = format!("values[j*{width}+{i}]");
+                            let v = if st.tys[i] == Ty::F32 { format!("f32({n})") } else { n };
+                            format!("{}: {v}", f.0)
+                        }).collect::<Vec<_>>().join(", ");
+                        let row = self.tname(x);
+                        let _ = write!(batch, "        let values = array(256, 0.0)\n        while true {{\n            let count = json._numeric_rows(r, \"{schema}\", values)\n            if count==0 {{\n                if !json.next_item(r) {{ break }}\n                push(a, {rd})\n            }}\n            for j in 0..count {{\n                push(a, {row} {{ {fields} }})\n            }}\n        }}\n");
+                    }
+                }
+                if batch.is_empty() {
+                    let _ = write!(batch, "        while json.next_item(r) {{\n            push(a, {rd})\n        }}\n");
+                }
+                let _ = write!(b, "    let a: {tn} = []\n    if json.open(r, '[') {{\n{batch}    }}\n    return a\n");
             }
             Ty::Map(k, v) => {
                 let key = match **k {

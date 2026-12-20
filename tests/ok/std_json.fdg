@@ -256,3 +256,24 @@ fn main() {
 	let u = json.read(Address, "{\"city\": \"Oslo\", \"zip\": \"0150\"}")?
 	print(json.write(u))
 }
+
+struct Reading {
+	voltage: f64
+	load: f32
+}
+
+test "arrays of numeric records, skipped fields and fallback in the middle" {
+	let row = "{\"load\":0.25,\"voltage\":1e-45,\"extra\":{\"nested\":[false,{},null,\"ok\"]}}"
+	let escaped = "{\"volt\\u0061ge\":-2,\"load\":0.5}"
+	let duplicate = "{\"voltage\":1,\"load\":1,\"voltage\":2}"
+	let many = join(array(300, row), ",")
+	let values = json.read([Reading], "["+many+","+escaped+","+duplicate+","+many+"]")?
+	assert len(values)==602
+	assert values[0].voltage==1e-45&&values[0].load==0.25
+	assert values[300].voltage==-2.0&&values[300].load==0.5
+	assert values[301].voltage==2.0&&values[601].voltage==1e-45
+	for broken in ["{}", "{\"load\":1}", "{\"load\":1,\"voltage\":01}", "{\"load\":1,\"voltage\":0,\"x\":[true,]}", "{\"load\":1,\"voltage\":0,\"x\":1e9999}"] {
+		if let a = json.read([Reading], "["+row+","+broken+"]") { assert false }
+	}
+	if let a = json.read([Reading], "["+row+",]") { assert false }
+}
