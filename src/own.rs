@@ -406,7 +406,10 @@ pub fn plan(p: &Prog, facts: &Facts, f: &Func, me: usize) -> Keep {
             // or made there (`strict`)
             if let (None, Target::Loop(n)) = (site.call, t) {
                 if !w.keeps_as_is(site.value, keep[n]) {
-                    k.made.insert(site.value, shape(p, &site.value.ty, &HashSet::new()));
+                    // A shallow copy owns its outer array only. Its rows
+                    // already live in the enclosing arena or an older one.
+                    let borrowed = shallow_copy(site.value).map(|(_, row)| format!("{row:?}")).into_iter().collect();
+                    k.made.insert(site.value, shape(p, &site.value.ty, &borrowed));
                 }
             }
             match (site.push, site.call) {
@@ -658,6 +661,10 @@ fn frees(p: &Prog, w: &Walk, k: &mut Keep, keep: &[*const Stmt], own: &Ids) -> H
         // what a call made for this store, and a variable born for it, has no other place
         if !k.made.contains_key(&(site.value as *const Expr)) {
             aliases(site.value, &w.born, &mut shared);
+        } else if let Some((_, row)) = shallow_copy(site.value) {
+            // A row can now be reached from two grids. Neither an outer
+            // replacement nor a direct row assignment can release it.
+            shared.insert(format!("{row:?}"));
         }
         if let Some(key) = site.key {
             aliases(key, &w.born, &mut shared);
@@ -787,6 +794,15 @@ fn aliases(e: &Expr, born: &HashSet<usize>, shared: &mut HashSet<String>) {
         }
         _ => {}
     }
+}
+
+/// A copy of a grid of numbers shares only the row pointers. Restrict
+/// the rows to scalars so there are no other reachable heap types.
+fn shallow_copy(e: &Expr) -> Option<(&Expr, &Ty)> {
+    let EK::Call(_, _, a, Callee::Builtin(B::Copy)) = &e.k else { return None };
+    let Ty::Arr(row) = &e.ty else { return None };
+    if !matches!(&**row, Ty::Arr(t) if scalar(t)) { return None; }
+    Some((&a[0], row))
 }
 
 /// Kinds of shapes, as in tn_drop_v of src/runtime.c
@@ -1203,7 +1219,7 @@ impl<'a> Walk<'a> {
     }
     /// Is a value stored from keep loop `l` safe in the arena below it? Also one that the round made (`made`).
     fn keepable(&self, e: &Expr, l: *const Stmt) -> bool {
-        self.keeps_as_is(e, l) || self.made(e)
+        self.keeps_as_is(e, l) || self.made(e) || shallow_copy(e).is_some_and(|(source, _)| self.old(source, l))
     }
     fn keeps_as_is(&self, e: &Expr, l: *const Stmt) -> bool {
         // a str is copied, an objc.id gets a reference of the older arena (tn_keep_obj)

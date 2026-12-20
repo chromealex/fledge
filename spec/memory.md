@@ -81,6 +81,10 @@ Memory is given back by regions, never one value at a time:
     a function it calls uses, and no C function can give it data of a type in the result, and no two parts of the result
     have the same type, unless they are texts or plain values.
 
+For a shallow `copy(grid)` of an older array of scalar arrays, the outer array alone can move.
+Its rows are shared. Replacing the outer array reclaims its own storage, while replacements of
+individual rows of this type keep the rows alive.
+
 A loop that stores anything else into older data (a young array held in a variable, a call to a function that
 keeps what it gets in other ways, a `parallel for` whose slots or items get texts, arrays or structs) frees nothing per round,
 as before. What it made stays until an enclosing region ends or the program ends.

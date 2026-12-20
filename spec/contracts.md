@@ -68,7 +68,9 @@ struct Range {
   also update the caller's checks. The items in the literal must be names or direct fields of names. The keys must
   be names or literals. Assigning `refs[i] = other.r` replaces its checks, including on a new
   map key. An alias saved before replacement still checks the original parent. The index of
-  `refs[next()].x = n` runs once and the check uses the selected parent.
+  `refs[next()].x = n` runs once and the check uses the selected parent even when the right side
+  removes the item or replaces it. The same holds for the first argument of a direct call such as
+  `change(refs[next()], f(refs))` used as a statement or a local initializer.
 - Limits: no invariants on generic structs or checks on writes by C. There are no back pointers.
   Checks of enclosing structs can be lost when a container escapes, is passed to a function
   outside the cases above, is sorted or is resized in a nested expression.

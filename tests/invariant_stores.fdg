@@ -126,6 +126,16 @@ fn shuffle_children(refs: [Inner], child: Inner) {
 	remove(refs, 0)
 }
 
+fn replace_then_return(refs: [Inner], n: int) -> int {
+	refs[0] = Inner { x: 1 }
+	return n
+}
+
+fn empty_then_return(refs: [Inner], n: int) -> int {
+	pop(refs)
+	return n
+}
+
 fn main() {
 	let a = args()
 	let n = int(a[1])
@@ -456,6 +466,31 @@ fn main() {
 			last = first
 			last.x = -n
 			assert len(refs)==0&&o.r.x==1&&last.x==8
+		}
+		"rhs_replaced" => {
+			let refs = [o.r]
+			refs[0].x = replace_then_return(refs, -n)
+		}
+		"rhs_removed" => {
+			let refs = [o.r]
+			refs[index(log)].x += empty_then_return(refs, -n-1)
+		}
+		"arg_replaced" => {
+			let refs = [o.r]
+			change(refs[0], replace_then_return(refs, -n))
+		}
+		"arg_removed" => {
+			let refs = [o.r]
+			change(refs[0], empty_then_return(refs, -n))
+		}
+		"arg_index" => {
+			let refs = [o.r]
+			write_one(refs[index(log)], -n)
+		}
+		"arg_valid" => {
+			let refs = [o.r]
+			write_one(refs[index(log)], empty_then_return(refs, 4))
+			assert len(refs)==0&&len(log)==1&&o.r.x==4
 		}
 		"grow_once" => {
 			let from = [o.r]
