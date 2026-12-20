@@ -631,6 +631,56 @@ pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, us
     l.errs
 }
 
+/// Keep a removed reference and its enclosing checks together, even in
+/// change(pop(refs), n) or let x = remove(refs, i).x. Make only the first
+/// unconditional operation a local initializer. Moving the right operand
+/// of && or an argument after the first would change program behaviour.
+fn first_removal(body: &mut Vec<Stmt>, locals: &mut Vec<Ty>, structs: &[Struct]) {
+    fn first<'a>(e: &'a mut Expr, outer: bool, structs: &[Struct]) -> Option<&'a mut Expr> {
+        if !outer && matches!(&e.k, EK::Call(_, _, a, Callee::Builtin(B::Pop | B::Remove))
+            if matches!(a[0].ty, Ty::Arr(_)) && matches!(a[0].k, EK::Var(..))) {
+            return (matches!(e.ty, Ty::Arr(_) | Ty::Map(..)) ||
+                matches!(e.ty, Ty::Struct(i) if !structs[i].by_value)).then_some(e);
+        }
+        let x = match &mut e.k {
+            EK::Field(x, ..) | EK::Index(x, _) | EK::Bin(_, x, _) | EK::Not(x) | EK::Neg(x) => x.as_mut(),
+            EK::Call(_, _, args, Callee::User(_) | Callee::Builtin(B::Len)) => args.first_mut()?,
+            _ => return None,
+        };
+        first(x, false, structs)
+    }
+    for mut s in std::mem::take(body) {
+        let v = match &mut s.k {
+            SK::If(e, yes, no) => {
+                first_removal(yes, locals, structs);
+                first_removal(no, locals, structs);
+                first(e, false, structs)
+            }
+            SK::For(.., b, _) | SK::While(_, b) | SK::Each(.., b, _) => {
+                first_removal(b, locals, structs);
+                None
+            }
+            SK::Match(m) => {
+                for arm in &mut m.arms { first_removal(&mut arm.body, locals, structs); }
+                first(&mut m.on, false, structs)
+            }
+            SK::Let(.., e, _) | SK::Expr(e) => first(e, true, structs),
+            SK::Return(Some(e)) | SK::Assert(e) | SK::Assign(Expr { k: EK::Var(..), .. }, None, e) => first(e, false, structs),
+            _ => None,
+        };
+        if let Some(e) = v {
+            let at = locals.len();
+            locals.push(e.ty.clone());
+            let name = format!("removed'{at}");
+            let sp = e.sp;
+            let item = Expr { ty: e.ty.clone(), rg: e.rg, ..ex(EK::Var(name.clone(), at), sp) };
+            let init = std::mem::replace(e, item);
+            body.push(st(SK::Let(name, sp, sp, false, None, init, at), sp));
+        }
+        body.push(s);
+    }
+}
+
 /// A store can target an inferred local, a global, a loop item or the result of a call. Only now do we
 /// know its struct, even when two modules define the same name. Check all owners from the inside out.
 pub(crate) fn stores(p: &mut Prog) {
@@ -644,6 +694,11 @@ pub(crate) fn stores(p: &mut Prog) {
     }
     if checks.is_empty() {
         return;
+    }
+    for f in &mut p.funcs {
+        if f.ext.is_none() && f.locals.iter().any(|t| matches!(t, Ty::Arr(x) if matches!(**x, Ty::Struct(_) | Ty::Arr(_) | Ty::Map(..)))) {
+            first_removal(&mut f.body, &mut f.locals, &p.structs);
+        }
     }
     let mut calls = Calls { templates: mutators(&p.funcs), next: p.funcs.len(), ..Default::default() };
     // A container may be forwarded only when the callee can maintain its

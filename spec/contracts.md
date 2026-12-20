@@ -65,7 +65,9 @@ struct Range {
   the corresponding parent for each item through subscripts and `len`. Standalone `push`, `insert`,
   `pop`, `remove` and `reverse` statements keep the checks with the corresponding items.
   A `let` or `var` initialized directly by `pop(refs)` or `remove(refs, i)` keeps the checks of
-  the extracted item, even after another item takes its place. The same applies
+  the extracted item, even after another item takes its place. This also works for the first
+  operation in expressions such as `change(pop(refs), n)`, `let x = remove(refs, i).x`
+  or `saved = pop(refs)` where saved is a local. The same applies
   to a direct call such as `set_first(refs)` when the function uses the parameter only in
   these ways or passes it on to another such function. Indexed replacements in the function
   also update the caller's checks. The items in the literal must be names or direct fields of names. The keys must
@@ -76,7 +78,7 @@ struct Range {
   `change(refs[next()], f(refs))` used as a statement or a local initializer.
 - Limits: no invariants on generic structs or checks on writes by C. There are no back pointers.
   Checks of enclosing structs can be lost when a container escapes, is passed to a function
-  outside the cases above, is sorted or is resized in a nested expression.
+  outside the cases above, is sorted or is resized in other nested expressions.
   They can also be lost through other function values (including a closure that captures data), a function with
   inline or parallel code, a complex receiver, or a recursive call that
   adds new enclosing structs each time. The checks on the object being changed still apply. Bind a
