@@ -48,6 +48,10 @@ fn main() {
     let mut b = new();
     unaligned(&mut b);
     b.file("src/runtime.c").opt_level(2).pic(true);
+    if std::env::var("TARGET").as_deref() == Ok("aarch64-pc-windows-gnullvm") {
+        // Keep the frame chain for fledge profile across JIT -> runtime -> callback.
+        b.flag("-fno-omit-frame-pointer");
+    }
     // std/lib/*.c: C code that includes vendored libraries (vendor/). It is only part of the runtime library,
     // which every build links; it is not pasted into release builds, so it may be large.
     let lib = dir.join("lib");

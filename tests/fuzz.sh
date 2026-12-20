@@ -8,8 +8,8 @@ case "$(uname -s)" in
 MINGW* | MSYS* | CYGWIN*)
     # MinGW has no ASan or UBSan: the fuzzers run without them, and still check every answer and frame
     echo "SKIP ASan and UBSan of the fuzzers: MinGW has neither"
-    gcc -g -O1 -w "$here/fuzz/http_server.c" -o "$dir/fuzz" -lws2_32 || { echo "FAIL cannot build the fuzzer"; exit 1; }
-    gcc -g -O1 -w "$here/fuzz/websocket_frames.c" -o "$dir/wsfuzz" -lws2_32 || { echo "FAIL cannot build the websocket fuzzer"; exit 1; } ;;
+    gcc -g -O1 -w "$here/fuzz/http_server.c" -o "$dir/fuzz" -lws2_32 -lpthread || { echo "FAIL cannot build the fuzzer"; exit 1; }
+    gcc -g -O1 -w "$here/fuzz/websocket_frames.c" -o "$dir/wsfuzz" -lws2_32 -lpthread || { echo "FAIL cannot build the websocket fuzzer"; exit 1; } ;;
 *)
     cc=$(command -v clang || command -v cc)
     cov=-fsanitize-coverage=trace-pc-guard # clang only; without it the mutator still runs, but blind

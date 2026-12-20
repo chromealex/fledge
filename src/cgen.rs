@@ -139,6 +139,10 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
     emit_with(p, runtime, std, one, None, false, None)
 }
 
+fn wide_member(t: &Ty) -> &'static str {
+    if t.is_128() { " TN_WIDE_MEMBER" } else { "" }
+}
+
 /// The top of a program in one file of C (`--emit-c`). People compile it with flags of their own: a * b + c must have
 /// two roundings there too, as with the -ffp-contract=off of our builds.
 const ONE_FILE: &str = "#define TN_ONE
@@ -566,7 +570,8 @@ impl<'a> C<'a> {
                     let _ = write!(o, "typedef struct {{ int32_t tag; ");
                     for (_, k, j) in fs {
                         let t = self.dty(&e.variants[k].tys[j]);
-                        let _ = write!(o, "{t} v{k}_{j}; ");
+                        let attr = wide_member(&e.variants[k].tys[j]);
+                        let _ = write!(o, "{t} v{k}_{j}{attr}; ");
                     }
                     let _ = writeln!(o, "}} E{i};");
                     // the runtime and own::shape copy by the compiler's layout: size and places must be those of C
@@ -587,7 +592,8 @@ impl<'a> C<'a> {
             let si = p.structs.iter().position(|x| std::ptr::eq(x, s)).unwrap();
             for i in &s.vat.order {
                 let t = self.dty(&s.tys[*i]);
-                let _ = write!(o, "{t} {}; ", self.fld(si, *i));
+                let attr = wide_member(&s.tys[*i]);
+                let _ = write!(o, "{t} {}{attr}; ", self.fld(si, *i));
             }
             o.push_str(if s.tys.is_empty() { "int64_t pad; };\n" } else { "};\n" });
             // own::shape frees structs by these sizes
@@ -616,7 +622,8 @@ impl<'a> C<'a> {
                 let _ = write!(o, "typedef struct {{ int32_t tag; ");
                 for j in &v.vat.order {
                     let t = self.dty(&v.tys[*j]);
-                    let _ = write!(o, "{t} f{j}; ");
+                    let attr = wide_member(&v.tys[*j]);
+                    let _ = write!(o, "{t} f{j}{attr}; ");
                 }
                 let _ = writeln!(o, "}} V{i}_{k};");
                 let _ = writeln!(o, "_Static_assert((sizeof(V{i}_{k}) + 7) / 8 == {}, \"layout\");", (v.vat.size + 7) / 8);

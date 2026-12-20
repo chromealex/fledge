@@ -292,6 +292,13 @@ typedef struct { tn_len len, cap; void *p; } tn_arr;
 #define TN_STR 10
 typedef __int128 tn_i128 __attribute__((aligned(8)));
 typedef unsigned __int128 tn_u128 __attribute__((aligned(8)));
+// Clang's Windows ARM64 record layout ignores reduced alignment on the typedef.
+// A field attribute keeps wide values at the same offsets as the VM and JIT.
+#if defined(_WIN32) && defined(__aarch64__)
+#define TN_WIDE_MEMBER __attribute__((packed, aligned(8)))
+#else
+#define TN_WIDE_MEMBER
+#endif
 #define TN_WIDE(X) X(i128, tn_i128, 11) X(u128, tn_u128, 12)
 #define TN_I128_MIN ((tn_i128)((tn_u128)1 << 127))
 
