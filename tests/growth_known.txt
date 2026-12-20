@@ -71,7 +71,6 @@ interpret 171 ints, function, map value
 interpret 171 ints, function, queue
 interpret 245 ints, json, element
 interpret 245 ints, json, field of element
-interpret 245 ints, json, global
 interpret 245 ints, json, inner array
 interpret 246 ints, json, map value
 interpret 245 ints, json, queue

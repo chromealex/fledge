@@ -187,10 +187,28 @@ fn expr_all(e: &Expr, out: &mut (HashSet<usize>, HashSet<usize>)) {
     });
 }
 
+/// A generated JSON reader has private scratch space, so its native
+/// scanners need not be pure. The caller's input and match arms must
+/// still be pure and cannot leave the assignment.
+fn reader_match(p: &Prog, e: &Expr, facts: &crate::fast::Facts) -> bool {
+    let EK::Match(m) = &e.k else { return false };
+    let EK::Call(_, _, args, Callee::User(id)) = &m.on.k else { return false };
+    let [input] = args.as_slice() else { return false };
+    let f = &p.funcs[*id];
+    p.std_at(f.sp) == Some(crate::derive::PATH) &&
+        f.name.starts_with(&crate::derive::func(crate::derive::Kind::Read, "")) &&
+        input.ty == Ty::Str && facts.expr(input).pure &&
+        m.arms.iter().all(|a| a.body.is_empty() && a.value.as_ref().is_some_and(|x| facts.expr(x).pure))
+}
+
 /// In fixed interpreter code, can this initializer run without observing
 /// a global or leaving the enclosing assignment? Purity alone permits reads
 /// of globals. Inspect called functions too, without recursing on call depth.
-pub(crate) fn independent_initializer(p: &Prog, e: &Expr) -> bool {
+pub(crate) fn independent_initializer(p: &Prog, e: &Expr, facts: &crate::fast::Facts) -> bool {
+    let info = facts.expr(e);
+    if !info.makes || info.keeps || info.objc { return false; }
+    let json = !info.pure;
+    if json && !reader_match(p, e, facts) { return false; }
     let (mut seen, mut todo) = (HashSet::new(), vec![None]);
     while let Some(target) = todo.pop() {
         let mut ok = true;
@@ -211,7 +229,16 @@ pub(crate) fn independent_initializer(p: &Prog, e: &Expr) -> bool {
             None => visit_expr(e, &mut check),
             Some(i) => {
                 let Some(f) = p.funcs.get(i) else { return false };
-                if f.ext.is_some() { return false; }
+                if json && !matches!(p.std_at(f.sp), Some("json" | crate::derive::PATH)) { return false; }
+                if let Some(ext) = &f.ext {
+                    // In this reader only: scan the input or fill the reader's
+                    // own scratch space. No callbacks and no retained pointers.
+                    // The interpreter resolves built-ins before native symbols.
+                    if !json || p.std_at(f.sp) != Some("json") ||
+                        !matches!(ext.sym.as_str(), "fdg_json_plain" | "fdg_json_closing" | "fdg_json_unescape" |
+                            "fdg_json_whole" | "fdg_json_number" | "fdg_json_rows") ||
+                        !crate::stdlib::STD_SYMS.iter().any(|s| s.0 == ext.sym) { return false; }
+                }
                 visit(&f.body, &mut check);
             }
         }

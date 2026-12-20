@@ -1,0 +1,133 @@
+use json
+
+var row = [-1]
+var history: [[int]] = []
+
+fn parse_many(text: str, n: int) {
+	for i in 0..n {
+		row = json.read([int], text)??[]
+	}
+}
+
+test "a repeated parse preserves earlier aliases on both success and failure" {
+	row = [-1]
+	let old = row
+	parse_many("[5]", 0)
+	assert row[0]==-1
+	parse_many("[1, 2, -3]", 4000)
+	let first = row
+	parse_many("[2147483648]", 4000)
+	assert len(row)==0
+	parse_many("[1,", 4000)
+	assert len(row)==0
+	parse_many("[4, 5]", 4000)
+	let other = array(4096, -2)
+	assert old[0]==-1&&first[0]==1&&first[2]==-3&&other[0]==-2
+	assert row[0]==4&&row[1]==5
+}
+
+fn next_text() -> str {
+	return "["+str(row[0]+1)+"]"
+}
+
+test "the input and fallback may read the previous global" {
+	row = [0]
+	for i in 0..2000 {
+		row = json.read([int], next_text())??[]
+	}
+	assert row[0]==2000
+	for i in 0..2000 {
+		row = json.read([int], "bad")??[row[0]+1]
+	}
+	assert row[0]==4000
+}
+
+fn retain(i: int) -> str {
+	push(history, row)
+	return "["+str(i)+"]"
+}
+
+test "argument evaluation may save each previous array" {
+	history = []
+	row = [-1]
+	for i in 0..2000 {
+		row = json.read([int], retain(i))??[]
+	}
+	assert len(history)==2000&&row[0]==1999
+	for i in 0..2000 { assert history[i][0]==i-1 }
+}
+
+// Same spelling as the generated integer array reader.
+fn read_Aint(text: str) -> [int]! {
+	return [row[0]+len(text)]
+}
+
+test "a user function with the generated name can read global state" {
+	row = [1]
+	for i in 0..2000 {
+		row = read_Aint("x")??[]
+	}
+	assert row[0]==2001
+}
+
+struct Sample {
+	values: [int]
+	title: str
+}
+
+var words: [str] = []
+var grid: [[int]] = []
+var sample = Sample { values: [], title: "" }
+var data: [f64] = []
+
+test "generated readers handle text, nested rows, floating point and records" {
+	let source = "[\"new\", \"es\\u0063aped\"]"
+	for i in 0..2000 {
+		words = json.read([str], source)??["error"]
+	}
+	for i in 0..2000 {
+		grid = match json.read([[int]], "[[1],[2,3]]") {
+			ok(xs) => xs
+			err(_) => [[-1]]
+		}
+	}
+	for i in 0..2000 {
+		sample = json.read(Sample, "{\"values\":[3,4],\"title\":\"title\"}")??Sample { values: [], title: "error" }
+	}
+	for i in 0..2000 {
+		data = json.read([f64], "[1.5,-2.5]")??[]
+	}
+	assert words[0]=="new"&&words[1]=="escaped"
+	assert grid[0][0]==1&&grid[1][1]==3
+	assert sample.values[1]==4&&sample.title=="title"
+	assert data[0]==1.5&&data[1]==-2.5
+}
+
+fn keep(items: [[int]], value: [int]) -> [int] {
+	push(items, value)
+	return value
+}
+
+test "a match arm can export the result or leave before overwriting" {
+	let kept: [[int]] = []
+	for i in 0..2000 {
+		row = match json.read([int], "["+str(i)+"]") {
+			ok(xs) => keep(kept, xs)
+			err(_) => []
+		}
+	}
+	assert len(kept)==2000
+	for i in 0..2000 { assert kept[i][0]==i }
+	let inputs = ["[7]", "[9]", "bad", "[11]"]
+	for i in 0..4 {
+		row = match json.read([int], inputs[i]) {
+			ok(xs) => xs
+			err(_) => break
+		}
+	}
+	let other = [99]
+	assert row[0]==9&&other[0]==99
+}
+
+fn main() {
+}
