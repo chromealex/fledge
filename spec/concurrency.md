@@ -9,7 +9,7 @@ section) rest on the same rule.
 ## The rule
 
 Two threads never change the same data, and one thread never sees data that another changes.
-The compiler makes sure of it; there is nothing to remember:
+The compiler checks these rules in Fledge code. Calls into C have limits described below.
 
 - **Values that go to another thread are copied**: arguments of `spawn`, the result of `wait`, values sent on a
   channel, values put into or taken out of a lock. Slots and sums of `parallel` are not copied: parts write
