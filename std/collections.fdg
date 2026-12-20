@@ -1024,10 +1024,36 @@ fn lru_peek[K: key, V](l: LRU[K, V], k: K) -> V? {
 	return l._vals[l._idx.vals[s]]
 }
 
+// The LRU index only grows until the cache is full. Close each hole
+// before the next lookup, so evictions never need to rebuild the table.
+fn _lru_forget[K: key](t: _Tab[K, int], k: K) {
+	var hole = _find(t, k)
+	let cs = t.ctrl
+	let mask = long(len(cs))-1
+	var i = (hole+1)&mask
+	while cs[i]!=0 {
+		let home = hash(t.keys[i])&mask
+		if ((hole-home)&mask)<((i-home)&mask) {
+			cs[hole] = cs[i]
+			t.keys[hole] = t.keys[i]
+			t.vals[hole] = t.vals[i]
+			hole = i
+		}
+		i = (i+1)&mask
+	}
+	cs[hole] = 0
+	t.n -= 1
+	t.used -= 1
+}
+
 fn lru_put[K: key, V](l: LRU[K, V], k: K, v: V) {
-	let s = _find(l._idx, k)
-	if s>=0 {
-		let i = l._idx.vals[s]
+	// Once full, leave space for short probes when moving keys after an eviction.
+	if l._idx.n==l._cap&&l._idx.n*4>len(l._idx.ctrl) {
+		_rehash(l._idx, k, 0)
+	}
+	let s = _put(l._idx, k, -1)
+	let i = l._idx.vals[s]
+	if i>=0 {
 		l._vals[i] = v
 		if l._head!=i {
 			_lru_unlink(l, i)
@@ -1035,14 +1061,16 @@ fn lru_put[K: key, V](l: LRU[K, V], k: K, v: V) {
 		}
 		return
 	}
-	if l._idx.n>=l._cap {
+	if len(l._keys)>=l._cap {
 		let t = l._tail
-		_lru_unlink(l, t)
-		_del(l._idx, l._keys[t])
+		if t!=l._head {
+			_lru_unlink(l, t)
+			_lru_front(l, t)
+		}
+		l._idx.vals[s] = t
+		_lru_forget(l._idx, l._keys[t])
 		l._keys[t] = k
 		l._vals[t] = v
-		_put(l._idx, k, t)
-		_lru_front(l, t)
 		return
 	}
 	let j = len(l._keys)
@@ -1050,7 +1078,7 @@ fn lru_put[K: key, V](l: LRU[K, V], k: K, v: V) {
 	push(l._vals, v)
 	push(l._prev, -1)
 	push(l._next, -1)
-	_put(l._idx, k, j)
+	l._idx.vals[s] = j
 	_lru_front(l, j)
 }
 
