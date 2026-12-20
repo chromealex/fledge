@@ -898,20 +898,20 @@ impl<'c, 'a> Bc<'c, 'a> {
     }
 
     fn block(&mut self, b: &[Stmt]) {
-        for s in b {
+        for (i, s) in b.iter().enumerate() {
             if self.no {
                 return;
             }
             let top = self.top;
             self.line = s.sp.line as u32;
-            self.stmt(s);
+            self.stmt(s, b[..i].last());
             self.top = top;
         }
     }
 
     /// A statement of the tree interpreter.
     fn tree(&mut self, s: &Stmt) {
-        let x = self.c.stmt(s);
+        let x = self.c.stmt(s, None);
         self.code.stmts.push(x);
         let i = self.code.stmts.len() as u32 - 1;
         let at = self.emit(I::St(i, NONE, NONE));
@@ -921,7 +921,7 @@ impl<'c, 'a> Bc<'c, 'a> {
         }
     }
 
-    fn stmt(&mut self, s: &Stmt) {
+    fn stmt(&mut self, s: &Stmt, prev: Option<&Stmt>) {
         let leaves = |e: &Expr| matches!(e.k, EK::Match(_));
         match &s.k {
             SK::Let(_, _, _, _, _, e, id) if !leaves(e) => {
@@ -969,6 +969,7 @@ impl<'c, 'a> Bc<'c, 'a> {
             SK::For(_, _, from, z, body, id) => {
                 let clean = self.c.cleans(None, body);
                 let pool = clean && self.c.facts.objc_body(None, body);
+                let rounds = clean || self.c.overwrites_local(body, prev, from, z);
                 // the loop variable cannot change in the body, so it is the counter
                 let i = *id as R;
                 self.ex(from, Some(i));
@@ -981,7 +982,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                 } else {
                     z
                 };
-                let mark = self.mark(clean || self.c.overwrites_local(body));
+                let mark = self.mark(rounds);
                 let skip = self.emit(I::JGe(i, end, NONE));
                 let start = self.here();
                 self.release(mark, pool);

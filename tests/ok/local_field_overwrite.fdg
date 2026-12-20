@@ -1,0 +1,89 @@
+struct GridState {
+	cells: [[int]]
+}
+
+fn final_grid(n: int) -> [[int]] {
+	let state = GridState { cells: [[-1]] }
+	for i in 0..n {
+		state.cells = [[i, 1], [i, 2]]
+	}
+	let other = array(4096, -2)
+	assert other[0]==-2
+	return state.cells
+}
+
+test "a fresh local keeps its last grid including after an empty loop" {
+	assert final_grid(0)[0][0]==-1
+	assert final_grid(1)[1][1]==2
+	assert final_grid(10000)[0][0]==9999
+	let old = [[42]]
+	let state = GridState { cells: old }
+	for i in 0..1000 {
+		state.cells = [[i]]
+	}
+	assert old[0][0]==42&&state.cells[0][0]==999
+}
+
+fn share(views: [GridState], state: GridState, bound: int) -> int {
+	push(views, state)
+	return bound
+}
+
+test "the previous grid is reachable through an alias made before the loop or by a bound" {
+	let state = GridState { cells: [[0]] }
+	let view = state
+	for i in 0..4000 {
+		state.cells = [[view.cells[0][0]+1]]
+	}
+	assert state.cells[0][0]==4000
+	let views: [GridState] = []
+	let upper = GridState { cells: [[1]] }
+	for i in 0..share(views, upper, 4000) {
+		upper.cells = [[views[0].cells[0][0]+1]]
+	}
+	assert upper.cells[0][0]==4001
+	let lower = GridState { cells: [[2]] }
+	for i in share(views, lower, 0)..4000 {
+		lower.cells = [[views[1].cells[0][0]+1]]
+	}
+	assert lower.cells[0][0]==4002
+}
+
+test "a closure can read the previous field and a new grid can share its rows" {
+	let state = GridState { cells: [[1]] }
+	for i in 0..4000 {
+		state.cells = map([1], x => [state.cells[0][0]+x])
+	}
+	assert state.cells[0][0]==4001
+	let world = GridState { cells: [[-1]] }
+	for i in 0..4000 {
+		world.cells = [[i], world.cells[0]]
+	}
+	assert world.cells[0][0]==3999&&world.cells[1][0]==3998
+}
+
+fn retain(all: [[[int]]], i: int) -> [[int]] {
+	let cells = [[i]]
+	push(all, cells)
+	return cells
+}
+
+test "a call can retain each grid by another path" {
+	let all: [[[int]]] = []
+	let state = GridState { cells: [] }
+	for i in 0..4000 {
+		state.cells = retain(all, i)
+	}
+	for i in 0..4000 {
+		assert all[i][0][0]==i
+	}
+	assert state.cells[0][0]==3999
+	let alias = state
+	for i in 0..4000 {
+		alias.cells = [[state.cells[0][0]+1]]
+	}
+	assert state.cells[0][0]==7999
+}
+
+fn main() {
+}
