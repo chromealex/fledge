@@ -1,0 +1,84 @@
+var last = [-1]
+var rows = [[-1]]
+var saved: [[int]] = []
+
+fn fill(n: int) {
+	for i in 0..n { last = array(4096, i) }
+}
+
+test "initial and final global rows survive empty and repeated loops" {
+	last = [-1]
+	let initial = last
+	fill(0)
+	assert last[0]==-1
+	fill(1)
+	let first = last
+	fill(2000)
+	let other = array(4096, -2)
+	assert initial[0]==-1&&first[4095]==0&&other[0]==-2
+	assert last[0]==1999&&last[4095]==1999
+}
+
+fn read_old() -> int {
+	return last[0]
+}
+
+fn next_row(i: int) -> [int] {
+	return [read_old()+1, i]
+}
+
+test "pure functions and inline functions can observe the previous global" {
+	last = [1]
+	for i in 0..2000 {
+		last = next_row(i)
+	}
+	assert last[0]==2001&&last[1]==1999
+	for i in 0..2000 {
+		last = map([1], x => last[0]+x)
+	}
+	assert last[0]==4001
+	let read: fn() -> int = () => last[0]
+	for i in 0..2000 {
+		last = [read()+1]
+	}
+	assert last[0]==6001
+}
+
+fn export_last(i: int) -> [int] {
+	push(saved, last)
+	return [i]
+}
+
+test "a helper can retain each previous result in a different global" {
+	saved = []
+	last = [-1]
+	for i in 0..4000 { last = export_last(i) }
+	assert len(saved)==4000&&last[0]==3999
+	for i in 0..4000 { assert saved[i][0]==i-1 }
+}
+
+test "a loop may reuse an old row inside a new grid" {
+	rows = [[-1]]
+	for i in 0..4000 {
+		rows = [[i], rows[0]]
+	}
+	assert rows[0][0]==3999&&rows[1][0]==3998
+	let old = rows[0]
+	for i in 0..4000 {
+		rows = [[i], old]
+	}
+	old[0] = 8
+	assert rows[0][0]==3999&&rows[1][0]==8
+}
+
+test "a match may leave before replacing the old value" {
+	last = [-1]
+	for i in 0..2000 {
+		last = match i { 19 => break, _ => [i] }
+	}
+	let other = [99]
+	assert last[0]==18&&other[0]==99
+}
+
+fn main() {
+}
