@@ -243,6 +243,10 @@ Measurements are in README.md and bench/*/README.md.
 
 ### Upgrading from 0.5
 
+- `array(2, [0])` now creates two independent rows. Passing an existing row as `array(2, row)` gives
+  FDG0032. Use `array(2, copy(row))` for a shallow copy per slot or `map(range(0, 2), i => row)` to
+  share it. Calls in the initializer still run once, even for an empty array. See `fledge spec values`.
+
 - A leading `_` no longer makes a name private. Move what must stay private into a folder `internal/`; using it from outside
   is FDG0029 (`fledge spec packages`).
 - `random.f64` gives other values for the same seed: it takes the xoshiro256+ output that the generator's authors advise

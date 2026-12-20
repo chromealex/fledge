@@ -183,8 +183,10 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
   must not keep memory elsewhere or take Objective-C objects. The final round stays live, so the last
   result remains available after the loop. Empty loops keep the original value.
   This also works for a single field of a local initialized with a fresh struct literal immediately
-  before the loop. Neither bound nor the right side may refer to that local. Earlier aliases, a helper
-  that sets the field or a different array slot each round need the compiled backends for reuse.
+  before the loop. Neither bound nor the right side may refer to that local. In a run without hot reload,
+  the loop can also call a function whose entire body sets one field of its first argument to its second
+  argument. Embedded programs keep the conservative behaviour because the host may replace the function.
+  Earlier aliases or a different array slot each round need the compiled backends for reuse.
 - A counted loop can also replace a `[[int]]` field of a struct parameter and then work with the
   new cells. For example, each round can assign `s.rows = [[i], [i]]`, increment `s.rows[0][0]` and
   add that cell to a local total. The interpreter checks the whole body. The initializer must build

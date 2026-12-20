@@ -50,9 +50,12 @@ than main, and main keeps building.
 - PostgreSQL pools are released on close and failed open. Keep transactions on a single thread.
 - Integer modes are experimental. Run tests/modes.sh, tests/hot.sh, tests/export.sh and tests/shaders.sh together.
   A Fledge function named checked or unchecked must be renamed. Use @export(checked) to keep an existing C symbol.
+- `array(2, [0])` now builds independent rows. For a shared row use `map(range(0, 2), i => row)`.
+  In both interpreters an integer grid can be replaced in a loop with a scalar update. See spec/memory.md.
 - Locked fetch works on a read-only project with vendored dependencies and an empty cache.
 - The memory tests have no known growth entries for run or release. Replacing a field of a fresh local in a
-  counted loop removed 40 interpreter entries. Check the other 320 and system callbacks separately. The growth test does not replace a long-running server test.
+  counted loop removed 40 interpreter entries. A direct setter on the same kind of local removed 40 more.
+  Check the other 280 and system callbacks separately. The growth test does not replace a long-running server test.
 
 ## In main since the morning of 19 Dec
 
@@ -82,7 +85,6 @@ than main, and main keeps building.
 | Memory: new values that calls give back (first step) | 21 Dec |
 | Memory: functions that store into the data of their parameters (second step) | 22 or 23 Dec |
 | Memory: loops that call function values, replacing inside a called function, the rest | until 28 Dec, new dates after the second step |
-| `array(n, x)`: each place gets its own value | 22 Dec |
 | Handles in servers that run for long | 22 Dec |
 | Objects kept by Objective-C callbacks | before the freeze |
 | Intel Mac: texture tables fail on CI's virtual GPU; one part of the tests fails and hangs, the test is not known yet | before the freeze |

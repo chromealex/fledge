@@ -172,10 +172,14 @@ The notes below update the 19 December entries. The checkboxes still require evi
   [archive trial](https://github.com/chromealex/fledge/actions/runs/50607980467) passed on ae084d49.
   All six targets built and installed. Rerun both workflows on the release commit.
 - 04, 11. PostgreSQL releases closed pools and rejects stale handles. The
-  [growth list](../tests/growth_known.txt) has 320 interpreter entries and none for run or release.
+  [growth list](../tests/growth_known.txt) has 280 interpreter entries and none for run or release.
   Known callbacks, unused fresh SQLite queries and independent local overwrites removed 46 more entries.
-  Replacing a field of a fresh private local in a counted loop removed another 40.
+  Replacing a field of a fresh private local in a counted loop removed another 40. A direct setter removed
+  40 more in both interpreters. Hot reload can change what a setter does, so it cannot use this shortcut.
   Check system callbacks and long-running servers separately.
+- 06. [Array initialization](../spec/values.md) distinguishes new slots from explicit sharing. The
+  [memory tests](../tests/memory/fresh_grid.fdg) and [growth checks](../tests/growth.py) cover repeated
+  grid replacement. Preserve aliases and calls when extending the interpreter checks.
 - 06. [Integer modes](../spec/numbers.md#checked-and-unchecked) are experimental. Named C exports can
   keep their existing symbols. Test local choices of named mutators across assignments and loop iterations.
 - 05, 06. [Cooperative cancellation](../spec/concurrency.md#cooperative-cancellation) and

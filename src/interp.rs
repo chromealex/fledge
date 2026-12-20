@@ -1069,6 +1069,8 @@ fn caught(m: &mut M, body: &S) -> Flow {
 struct C<'a> {
     p: &'a Prog,
     facts: Facts,
+    /// Only a program that cannot reload may rely on the exact body of a callee.
+    fixed_code: bool,
     lits: HashMap<String, usize>,
     tags: HashMap<usize, usize>,
     /// the value of the statement being compiled, where a `match` may leave through `pend`
@@ -1276,8 +1278,6 @@ impl<'a> C<'a> {
     /// since its result is still reachable through the local after the loop.
     fn overwrites_local(&self, body: &[Stmt], prev: Option<&Stmt>, from: &Expr, end: &Expr) -> bool {
         if body.len() > 1 { return self.overwrites_grid(body); }
-        let [Stmt { k: SK::Assign(l, None, r), .. }] = body else { return false };
-        if !matches!(l.ty, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) { return false; }
         fn independent(e: &Expr, id: usize) -> bool {
             // A match with statements may leave before the write or read
             // the old value in an arm body, which `parts` does not visit.
@@ -1287,18 +1287,34 @@ impl<'a> C<'a> {
             crate::fast::parts(e, &mut |x| ok = ok && independent(x, id));
             ok
         }
-        let id = match &l.k {
-            EK::Var(_, id) => *id,
-            // A fresh struct immediately before this loop has had no chance
-            // to escape. The bounds must not give it to another name either.
-            EK::Field(x, ..) => {
-                let Some(SK::Let(.., init, id)) = prev.map(|s| &s.k) else { return false };
-                if !matches!(init.k, EK::Struct(..)) || crate::fast::var(x) != Some(*id) ||
-                    self.p.is_value(&x.ty) || !independent(from, *id) || !independent(end, *id) { return false; }
-                *id
+        let [s] = body else { return false };
+        let (owner, field, ty, r) = match &s.k {
+            SK::Assign(l, None, r) => match &l.k {
+                EK::Var(..) => (l, false, &l.ty, r),
+                EK::Field(x, ..) => (x.as_ref(), true, &l.ty, r),
+                _ => return false,
+            },
+            // A direct call whose entire body is owner.field = value has
+            // the same effects. Keep the actual call for traces and errors.
+            SK::Expr(Expr { k: EK::Call(_, _, args, Callee::User(g)), .. }) if self.fixed_code => {
+                let [owner, value] = args.as_slice() else { return false };
+                let f = &self.p.funcs[*g];
+                let [Stmt { k: SK::Assign(l, None, r), .. }] = f.body.as_slice() else { return false };
+                let EK::Field(x, ..) = &l.k else { return false };
+                if f.nparams != 2 || crate::fast::var(x) != Some(0) || crate::fast::var(r) != Some(1) { return false; }
+                (owner, true, &l.ty, value)
             }
             _ => return false,
         };
+        if !matches!(ty, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) { return false; }
+        let Some(id) = crate::fast::var(owner) else { return false };
+        if field {
+            // A fresh struct immediately before this loop has had no chance
+            // to escape. The bounds must not give it to another name either.
+            let Some(SK::Let(.., init, local)) = prev.map(|s| &s.k) else { return false };
+            if !matches!(init.k, EK::Struct(..)) || id != *local || self.p.is_value(&owner.ty)
+                || !independent(from, id) || !independent(end, id) { return false; }
+        }
         let info = self.facts.expr(r);
         info.makes && !info.keeps && !info.objc && independent(r, id)
     }
@@ -2823,12 +2839,15 @@ impl Program {
     }
     /// A program that may not do what `deny` lists, with room for `room` functions.
     pub fn sandboxed(p: &Prog, tests: bool, room: usize, deny: &Deny) -> Program {
+        Program::build(p, tests, room, deny, false)
+    }
+    fn build(p: &Prog, tests: bool, room: usize, deny: &Deny, fixed_code: bool) -> Program {
         let prog = Program {
             funcs: (0..room.max(p.funcs.len())).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect(),
             codes: (0..room.max(p.funcs.len())).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect(),
             all: UnsafeCell::new(vec![]),
         };
-        let mut c = C { p, facts: Facts::heap(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0, deny };
+        let mut c = C { p, fixed_code, facts: Facts::heap(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0, deny };
         for i in 0..p.funcs.len() {
             let f = if p.funcs[i].is_test && !tests { Fun { nlocals: 0, body: Box::new(|_| Flow::Next), nparams: 0, code: None } } else { c.compiled(i) };
             unsafe { prog.put(i, f) };
@@ -2860,7 +2879,7 @@ impl Program {
     /// # Safety
     /// Not at the same time as another `install` or `set_native`.
     pub unsafe fn install(&self, p: &Prog, which: &[usize], deny: &Deny) {
-        let mut c = C { p, facts: Facts::heap(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0, deny };
+        let mut c = C { p, fixed_code: false, facts: Facts::heap(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0, deny };
         let made: Vec<(usize, Fun)> = which.iter().map(|&i| (i, c.compiled(i))).collect();
         for (i, f) in made {
             self.put(i, f);
@@ -2958,7 +2977,8 @@ pub fn run(p: &Prog, prog_args: &[CString], time: bool, hot: Option<(&str, crate
     load(p);
     on_big_stack(|| {
         let t = std::time::Instant::now();
-        let prog = Program::with_room(p, false, p.funcs.len() + if hot.is_some() { crate::hot::room().0 } else { 0 });
+        let room = p.funcs.len() + if hot.is_some() { crate::hot::room().0 } else { 0 };
+        let prog = Program::build(p, false, room, &Deny::default(), hot.is_none());
         if time {
             eprintln!("codegen: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
         }
@@ -2999,7 +3019,7 @@ pub fn run(p: &Prog, prog_args: &[CString], time: bool, hot: Option<(&str, crate
 pub fn test(p: &Prog, each: &mut (dyn FnMut(&mut dyn FnMut(usize) -> *const c_char) + Send)) {
     load(p);
     on_big_stack(|| {
-        let prog = Program::new(p, true);
+        let prog = Program::build(p, true, p.funcs.len(), &Deny::default(), true);
         let mut m = prog.machine(STACK - (1 << 20));
         start_threads(&prog);
         unsafe { tn_init() };
