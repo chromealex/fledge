@@ -6005,22 +6005,35 @@ TN int tn_tasks_over(void) {
     }
 }
 
-// Lets other threads take mu for a moment: a channel that is full or empty often is not for long, and sleeping
-// costs two calls of the system.
-static void tn_spin(pthread_mutex_t *mu) {
-    pthread_mutex_unlock(mu);
-    for (int i = 0; i < 32; i++) tn_pause();
-    pthread_mutex_lock(mu);
-}
-// Channels: a ring of n values, each with the arena of its copy (none for plain values).
+// Bounded multi-producer, multi-consumer queue based on D. Vyukov's algorithm. A producer
+// reserves a position at tail, a consumer at head. A cell starts free at sequence 0. Filling it
+// adds 1 and emptying it advances to the next multiple of 2 * cap. Release and acquire on the
+// sequence protect the slot, including ownership of the copied value's arena.
+// The low bit of tail closes the channel against new reservations. Receivers drain earlier
+// reservations even when the sender is still writing. Only sleeping, waking and closing need mu.
 typedef struct { int64_t v[2]; tn_arena *a; } tn_slot;
+typedef struct { uint64_t seq; tn_slot s; } tn_cell;
+typedef struct { tn_waiter *list; int asleep, awake; } tn_chan_side; // asleep: how many are in list, or about to be
 typedef struct {
     pthread_mutex_t mu;
-    int64_t cap, head, n;
-    int closed;
-    tn_slot *ring;
-    tn_waiter *recv, *send;
+    uint64_t cap, mask; // mask: cap - 1 when cap is a power of two, else 0
+    int spin;           // more than one core
+    tn_cell *ring;
+    char pad0[128];     // what senders and receivers change lies on lines of its own
+    uint64_t tail;      // 2 * values sent, + 1 when closed
+    char pad1[128];
+    uint64_t head;      // values received
+    char pad2[128];
+    tn_chan_side side[2];    // who waits to receive, and to send
 } tn_chan;
+// Store each sequence relative to its cell's first turn. A new channel can use zeroed pages
+// without writing every cell of a large, mostly empty ring.
+static tn_cell *tn_chan_cell(tn_chan *c, uint64_t *turn) {
+    uint64_t pos = *turn >> 1;
+    uint64_t index = c->mask || c->cap == 1 ? pos & c->mask : pos % c->cap;
+    *turn -= 2 * index;
+    return &c->ring[index];
+}
 static tn_chan *tn_chan_new(int64_t n, int64_t line) {
     if (n < 1 || n > INT32_MAX) {
         char m[120];
@@ -6028,11 +6041,125 @@ static tn_chan *tn_chan_new(int64_t n, int64_t line) {
         tn_conc_fail("FDG1005", m, line);
     }
     tn_chan *c = tn_handle(sizeof *c);
-    c->ring = calloc((size_t)n, sizeof(tn_slot));
+    c->ring = calloc((size_t)n, sizeof(tn_cell));
     if (!c->ring) tn_panic(10, line, 0, 0);
     tn_mutex_init(&c->mu);
-    c->cap = n;
+    c->cap = (uint64_t)n;
+    c->mask = n & (n - 1) ? 0 : (uint64_t)n - 1;
+    c->spin = tn_cores() > 1;
     return c;
+}
+// 1: s is in the channel; 0: it is full; -1: it is closed
+static int tn_chan_put(tn_chan *c, const tn_slot *s) {
+    uint64_t t = __atomic_load_n(&c->tail, __ATOMIC_RELAXED);
+    for (int k = 1;; ) {
+        if (t & 1) return -1;
+        uint64_t turn = t;
+        tn_cell *x = tn_chan_cell(c, &turn);
+        int64_t d = (int64_t)(__atomic_load_n(&x->seq, __ATOMIC_ACQUIRE) - turn);
+        if (!d) {
+            if (__atomic_compare_exchange_n(&c->tail, &t, t + 2, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+                x->s = *s;
+                __atomic_store_n(&x->seq, turn + 1, __ATOMIC_RELEASE);
+                return 1;
+            }
+            for (int i = 0; i < k; i++) tn_pause();
+            if (k < 64) k *= 2;
+            t = __atomic_load_n(&c->tail, __ATOMIC_RELAXED);
+        } else {
+            uint64_t u = __atomic_load_n(&c->tail, __ATOMIC_RELAXED);
+            if (d < 0 && u == t) return 0;
+            t = u;
+        }
+    }
+}
+// 1: *s is the next value; 0: there is none now; -1: there is none and the channel is closed
+static int tn_chan_take(tn_chan *c, tn_slot *s) {
+    uint64_t h = __atomic_load_n(&c->head, __ATOMIC_RELAXED);
+    for (int k = 1;; ) {
+        uint64_t turn = 2 * h + 1;
+        tn_cell *x = tn_chan_cell(c, &turn);
+        int64_t d = (int64_t)(__atomic_load_n(&x->seq, __ATOMIC_ACQUIRE) - turn);
+        if (!d) {
+            if (__atomic_compare_exchange_n(&c->head, &h, h + 1, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+                *s = x->s;
+                __atomic_store_n(&x->seq, turn - 1 + 2 * c->cap, __ATOMIC_RELEASE);
+                return 1;
+            }
+            for (int i = 0; i < k; i++) tn_pause();
+            if (k < 64) k *= 2;
+            h = __atomic_load_n(&c->head, __ATOMIC_RELAXED);
+        } else {
+            uint64_t u = __atomic_load_n(&c->head, __ATOMIC_RELAXED);
+            if (d < 0 && u == h) return __atomic_load_n(&c->tail, __ATOMIC_ACQUIRE) == 2 * h + 1 ? -1 : 0;
+            h = u;
+        }
+    }
+}
+// After something happened that a thread of side `put` may wait for (a value came, a place got free).
+// Why no wake-up is lost. Let E be such an event; a thread S of that side sleeps or is about to.
+//  - A thread goes to sleep with: asleep + 1, awake - 1, fence, try again, and only then it sleeps. Here: E, fence,
+//    then asleep and awake are read. Of two fences one comes first. If it is the one of S, we see its asleep; if it
+//    is ours, the second try of S sees E. mu is held from the count to the sleep, so S is in `list` when we look.
+//  - We wake nobody when asleep > 0 but awake > 0: some thread A is looking for work and has not yet done its
+//    awake - 1 as we see it. If A then goes to sleep, its fence comes after ours, and its second try sees E.
+//    If A finds something, perhaps not what E brought, it calls this function itself after its awake - 1, and what
+//    E brought is then still there for the next one, or somebody took it.
+//  - A thread that is woken counts as awake from the moment it is woken, so the second case holds for it too.
+//  - If the cell at the head is claimed but not written yet, the thread that writes it calls this function after it.
+static void tn_chan_tell(tn_chan *c, int put) {
+    tn_chan_side *w = &c->side[put];
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if (TN_LIKELY(!__atomic_load_n(&w->asleep, __ATOMIC_RELAXED)) || __atomic_load_n(&w->awake, __ATOMIC_RELAXED)) return;
+    pthread_mutex_lock(&c->mu);
+    uint64_t t = put ? __atomic_load_n(&c->tail, __ATOMIC_RELAXED) & ~(uint64_t)1 : 2 * __atomic_load_n(&c->head, __ATOMIC_RELAXED) + 1;
+    tn_cell *cell = tn_chan_cell(c, &t);
+    if (w->list && !__atomic_load_n(&w->awake, __ATOMIC_RELAXED) && (int64_t)(__atomic_load_n(&cell->seq, __ATOMIC_ACQUIRE) - t) >= 0) {
+        __atomic_add_fetch(&w->awake, 1, __ATOMIC_RELAXED); // for the thread that wakes
+        __atomic_sub_fetch(&w->asleep, 1, __ATOMIC_RELAXED);
+        tn_wake(&w->list, 0);
+    }
+    pthread_mutex_unlock(&c->mu);
+}
+// How long a thread looks again before it sleeps: some 20 us. `pause` takes ten times as long as `yield` or more. Only
+// a few threads of a side do so at a time, and none on a single core, where the other side cannot run meanwhile.
+#define TN_SEARCH 4
+#define TN_ROUNDS 200
+#if defined(__x86_64__) || defined(__i386__)
+#define TN_PAUSES 3
+#else
+#define TN_PAUSES 32
+#endif
+// Puts (put) or takes *s, and waits until that is possible. -1: the channel is closed; -2: a deadlock.
+static int tn_chan_wait(tn_chan *c, tn_slot *s, int put, int64_t line) {
+    tn_chan_side *w = &c->side[put];
+    int r = 0, spin = __atomic_add_fetch(&w->awake, 1, __ATOMIC_RELAXED) <= TN_SEARCH && c->spin;
+    for (;;) {
+        // a channel that is full or empty often is not for long, and sleeping costs two calls of the system
+        for (int k = 0; k < TN_ROUNDS && !r && spin; k++) {
+            for (int i = 0; i < TN_PAUSES; i++) tn_pause();
+            r = put ? tn_chan_put(c, s) : tn_chan_take(c, s);
+        }
+        int late = 0, dead = 0;
+        if (r) __atomic_sub_fetch(&w->awake, 1, __ATOMIC_RELAXED);
+        else {
+            pthread_mutex_lock(&c->mu);
+            __atomic_add_fetch(&w->asleep, 1, __ATOMIC_RELAXED);
+            __atomic_sub_fetch(&w->awake, 1, __ATOMIC_RELAXED);
+            __atomic_thread_fence(__ATOMIC_SEQ_CST);
+            r = put ? tn_chan_put(c, s) : tn_chan_take(c, s);
+            // a closed channel gets no more values, but one may still be on its way into its cell
+            late = !r && __atomic_load_n(&c->tail, __ATOMIC_RELAXED) & 1;
+            dead = !r && !late && tn_sleep(&w->list, &c->mu, put ? "send" : "receive", line);
+            if (r || late || dead) __atomic_sub_fetch(&w->asleep, 1, __ATOMIC_RELAXED); // else who woke this thread did it
+            if (late) __atomic_add_fetch(&w->awake, 1, __ATOMIC_RELAXED);
+            pthread_mutex_unlock(&c->mu);
+        }
+        if (dead) return -2;
+        if (r) { tn_chan_tell(c, put); return r; } // there may be work for one more
+        if (late) sched_yield(); // the sender that is not done may need this core
+        spin = c->spin;
+    }
 }
 // a copy of the item at p, of type 0 of d, for another thread
 // A value struct or enum of more than 16 bytes (`n Z`, see src/conc.rs) is kept in a box of its own in a slot.
@@ -6078,38 +6205,36 @@ static tn_slot tn_slot_of(tn_desc *d, const void *p, int move) {
 }
 static void tn_slot_drop(tn_slot *s) { if (s->a) { tn_arena_free(s->a); free(s->a); s->a = 0; } }
 static void tn_send(tn_chan *c, tn_arr *x, const tn_str *desc, int64_t line, int move) {
-    tn_desc d;
-    tn_desc_of(&d, desc);
-    tn_slot s = tn_slot_of(&d, x->p, move);
-    tn_desc_done(&d);
-    pthread_mutex_lock(&c->mu);
-    for (int k = 0; k < 200 && !c->closed && c->n == c->cap; k++) tn_spin(&c->mu);
-    while (!c->closed && c->n == c->cap) {
-        if (tn_sleep(&c->send, &c->mu, "send", line)) { pthread_mutex_unlock(&c->mu); tn_slot_drop(&s); tn_dl_raise(line); }
+    tn_slot s;
+    if (desc->len == 3 && desc->d[0] == 'n' && desc->d[1] == ' ' && desc->d[2] >= '1' && desc->d[2] <= '8') { // `n 1` to `n 8`: most values
+        memset(&s, 0, sizeof s);
+        memcpy(s.v, x->p, (size_t)(desc->d[2] - '0'));
+    } else {
+        tn_desc d;
+        tn_desc_of(&d, desc);
+        s = tn_slot_of(&d, x->p, move);
+        tn_desc_done(&d);
     }
-    if (c->closed) {
-        pthread_mutex_unlock(&c->mu);
-        tn_slot_drop(&s);
-        tn_conc_fail("FDG1019", "send on a closed channel", line);
-    }
-    c->ring[(c->head + c->n) % c->cap] = s;
-    c->n++;
-    tn_wake(&c->recv, 0);
-    pthread_mutex_unlock(&c->mu);
+    int r = tn_chan_put(c, &s);
+    if (!r) r = tn_chan_wait(c, &s, 1, line);
+    if (r > 0) { tn_chan_tell(c, 0); return; }
+    tn_slot_drop(&s);
+    if (r == -2) tn_dl_raise(line);
+    tn_conc_fail("FDG1019", "send on a closed channel", line);
+}
+// the next value; 0 when c is closed and empty
+static int tn_chan_next(tn_chan *c, tn_slot *s, int64_t line) {
+    int r = tn_chan_take(c, s);
+    if (!r) r = tn_chan_wait(c, s, 0, line);
+    if (r == -2) tn_dl_raise(line);
+    if (r < 0) return 0;
+    tn_chan_tell(c, 1);
+    return 1;
 }
 // the next value, copied to `to` as type t of d; 0 when c is closed and empty
 static int tn_receive(tn_chan *c, tn_desc *d, int t, char *to, int64_t line) {
-    pthread_mutex_lock(&c->mu);
-    for (int k = 0; k < 200 && !c->n && !c->closed; k++) tn_spin(&c->mu);
-    while (!c->n && !c->closed) {
-        if (tn_sleep(&c->recv, &c->mu, "receive", line)) { pthread_mutex_unlock(&c->mu); tn_dl_raise(line); }
-    }
-    if (!c->n) { pthread_mutex_unlock(&c->mu); return 0; }
-    tn_slot s = c->ring[c->head];
-    c->head = (c->head + 1) % c->cap;
-    c->n--;
-    tn_wake(&c->send, 0);
-    pthread_mutex_unlock(&c->mu);
+    tn_slot s;
+    if (!tn_chan_next(c, &s, line)) return 0;
     if (tn_boxed(d, t)) memcpy(to, (char *)s.v[0], (size_t)tn_desc_size(d, t));
     else if (s.a && tn_movable(d, t, (tn_arr *)s.v[0])) { tn_ptr_put(to, (int64_t)tn_take_data((tn_arr *)s.v[0], d->ent[t][1])); } // no second copy
     else if (s.a) { TN_COPY(.from = s.a, .d = d); tn_cp_item(d, t, to, (char *)s.v); TN_COPIED(); }
@@ -6119,10 +6244,14 @@ static int tn_receive(tn_chan *c, tn_desc *d, int t, char *to, int64_t line) {
 }
 static void tn_close(tn_chan *c, int64_t line) {
     pthread_mutex_lock(&c->mu);
-    if (c->closed) { pthread_mutex_unlock(&c->mu); tn_conc_fail("FDG1019", "close of a channel that is closed already", line); }
-    c->closed = 1;
-    tn_wake(&c->recv, 1);
-    tn_wake(&c->send, 1);
+    if (__atomic_fetch_or(&c->tail, 1, __ATOMIC_SEQ_CST) & 1) { pthread_mutex_unlock(&c->mu); tn_conc_fail("FDG1019", "close of a channel that is closed already", line); }
+    for (int k = 0; k < 2; k++) {
+        for (tn_waiter *x = c->side[k].list; x; x = x->next) {
+            __atomic_add_fetch(&c->side[k].awake, 1, __ATOMIC_RELAXED);
+            __atomic_sub_fetch(&c->side[k].asleep, 1, __ATOMIC_RELAXED);
+        }
+        tn_wake(&c->side[k].list, 1);
+    }
     pthread_mutex_unlock(&c->mu);
 }
 
