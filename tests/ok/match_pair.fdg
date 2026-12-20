@@ -1,0 +1,50 @@
+// The tag selects a layout. Only that arm may read the payload.
+enum Entry {
+	Code(int, str)
+	Pair(long, f32, bool)
+}
+
+fn take(xs: [Entry]) -> Entry {
+	return pop(xs)
+}
+
+fn classify(xs: [Entry]) -> int {
+	var total = 0
+	while len(xs)>0 {
+		match take(xs) {
+			Pair(n, f, ready) => {
+				if !ready { continue }
+				assert n==5000000000
+				assert f==1.5
+				total += 7
+			}
+			Code(n, text) => {
+				if n<0 { break }
+				total += n+len(text)
+			}
+		}
+	}
+	return total
+}
+
+test "two variants evaluate the scrutinee once and keep loop control" {
+	let a: [Entry] = [Code(10, "unused"), Code(-1, "stop"), Pair(5000000000, 1.5, true), Pair(0, 0.0, false), Code(3, "abc")]
+	assert classify(a)==13
+	assert len(a)==1
+}
+
+fn optional_text(xs: [str?]) -> str {
+	if let label = pop(xs) {
+		return label
+	} else {
+		return "missing"
+	}
+}
+
+test "pop once and return from either arm" {
+	let labels: [str?] = ["first", none, "last"]
+	assert optional_text(labels)=="last"
+	assert optional_text(labels)=="missing"
+	assert optional_text(labels)=="first"
+	assert len(labels)==0
+}

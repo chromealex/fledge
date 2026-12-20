@@ -3,7 +3,7 @@
 //! types of its operands and no value carries a type at run time. Calls between such functions take no
 //! memory but the registers of the callee, right above those of the caller.
 //!
-//! What is rare or large (texts, maps, most built-ins, `match`) stays a closure of the tree interpreter in
+//! What is rare or large (texts, maps, most built-ins, complex matches) stays a closure of the tree interpreter in
 //! interp.rs, which runs on the same registers: an instruction calls it. A function where a `match` inside an
 //! expression may leave (`x?`) is a closure as a whole.
 use super::*;
@@ -921,6 +921,42 @@ impl<'c, 'a> Bc<'c, 'a> {
         }
     }
 
+    /// Two explicit variants, including both arms of an if let. Read the
+    /// discriminant once and load only the selected variant's fields.
+    fn two_arms(&mut self, m: &Match) -> bool {
+        let Ty::Enum(en, 0) = m.on.ty else { return false };
+        let [first, second] = m.arms.as_slice() else { return false };
+        let ([Key::Int(a)], [Key::Int(b)]) = (first.keys.as_slice(), second.keys.as_slice()) else { return false };
+        if self.c.p.enums[en].variants.len() != 2 || m.arms.iter().any(|arm| arm.rest || arm.value.is_some()) {
+            return false;
+        }
+        let on = self.ex(&m.on, None);
+        let tag = self.tmp();
+        self.emit(I::LdF(tag, on, 0, KI32));
+        let other = self.emit(I::JNeK(tag, *a as i32, NONE));
+        self.variant_body(first, en, *a as usize, on);
+        if second.body.is_empty() {
+            self.patch(other, self.here());
+        } else {
+            let end = self.emit(I::J(NONE));
+            self.patch(other, self.here());
+            self.variant_body(second, en, *b as usize, on);
+            self.patch(end, self.here());
+        }
+        true
+    }
+
+    fn variant_body(&mut self, arm: &Arm, en: usize, k: usize, on: R) {
+        for &(pos, id) in &arm.binds {
+            let v = &self.c.p.enums[en].variants[k];
+            let off = v.at.off[pos] as u32;
+            let ty = kind(&v.tys[pos]);
+            let d = id as R;
+            self.emit(if ty == KU64 { I::LdF64(d, on, off) } else { I::LdF(d, on, off, ty) });
+        }
+        self.block(&arm.body);
+    }
+
     fn stmt(&mut self, s: &Stmt, prior: &[Stmt]) {
         let prev = prior.last();
         let leaves = |e: &Expr| matches!(e.k, EK::Match(_));
@@ -936,6 +972,7 @@ impl<'c, 'a> Bc<'c, 'a> {
             SK::Expr(e) if !leaves(e) => {
                 self.ex(e, None);
             }
+            SK::Match(m) if self.two_arms(m) => {}
             SK::If(c, x, y) => {
                 let no = self.cond(c, false);
                 self.block(x);
