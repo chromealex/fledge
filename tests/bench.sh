@@ -10,6 +10,11 @@ git ls-files README.md 'bench/*.py' 'bench/*.json' 'bench/*.md' 'bench/charts/*'
 tar cf - bench/public/{clbg,plb2,kostya,hanabi,awfy}/results.json | tar xf - -C "$tmp" || exit 1
 bad=0
 python3 bench/parallel/test_channel_latency.py || bad=1
+# Ruby 4 predefines Set. Check that the unmodified Havlak uses SOM's storage.
+if command -v ruby >/dev/null && ruby -e 'exit(RUBY_VERSION.to_i >= 4 ? 0 : 1)'; then
+    (cd bench/public/awfy/programs/Ruby && ruby -r ../../som_set.rb harness.rb Havlak 1 1) >"$tmp/havlak.log" &&
+        grep -q 'Total Runtime:' "$tmp/havlak.log" || { echo "FAIL Ruby Havlak"; bad=1; }
+fi
 (cd "$tmp" && python3 bench/charts.py) || { echo "FAIL bench/charts.py"; exit 1; }
 for f in README.md bench/README.md bench/summary.json $(git ls-files 'bench/charts/*'); do
     cmp -s "$f" "$tmp/$f" || { echo "FAIL $f is not what python3 bench/charts.py writes: run it and commit"; bad=1; }

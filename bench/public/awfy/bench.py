@@ -56,6 +56,12 @@ CPP = os.path.join(P, "C++", "src")
 CS = os.path.join(OUT, "csharp")
 
 
+def ruby_cmd(t):
+    # Only Havlak instantiates SOM's Set. Keep the upstream files unchanged.
+    setup = ["-r", os.path.join(HERE, "som_set.rb")] if t == "Havlak" else []
+    return in_dir(os.path.join(P, "Ruby"), "ruby", "--yjit", *setup, "harness.rb")
+
+
 def cpp_build(t):
     # benchmarks/C++/build.sh: clang++ -O3 -flto -march=native -ffp-contract=off -std=c++17 (-mcpu on arm64)
     srcs = [os.path.join(CPP, f) for f in ("harness.cpp", "deltablue.cpp", "memory/object_tracker.cpp", "richards.cpp")]
@@ -100,7 +106,7 @@ COLUMNS = {
     "Bun": Column(lambda t: in_dir(os.path.join(P, "JavaScript"), "bun", "harness.js"), None, has("bun"), "interp"),
     "Python": Column(lambda t: in_dir(os.path.join(P, "Python"), "python3", "harness.py"), None, None, "interp"),
     "PyPy": Column(lambda t: in_dir(os.path.join(P, "Python"), "pypy3", "harness.py"), None, has("pypy3"), "interp"),
-    "Ruby": Column(lambda t: in_dir(os.path.join(P, "Ruby"), "ruby", "--yjit", "harness.rb"), None, None, "interp"),
+    "Ruby": Column(ruby_cmd, None, None, "interp"),
     "Lua": Column(lambda t: in_dir(os.path.join(P, "Lua"), "lua", "harness.lua"), None, has("lua"), "interp"),
     "LuaJIT": Column(lambda t: in_dir(os.path.join(P, "Lua"), "luajit", "harness.lua"), None, has("luajit"), "interp"),
 }
