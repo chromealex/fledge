@@ -176,6 +176,40 @@ fn main() {
   are reported then. `exit(code)` in a task ends the program.
 - `spawn f(x)` alone as a statement is fine for a function that returns nothing; otherwise keep the task.
 
+### Cooperative cancellation
+
+`cancel(t)` asks a task to stop. It returns true for the first request before the task
+publishes its result. Later requests return false. A request can race with a normal
+return. Use `wait(t)` to observe completion and get the task's actual result.
+
+```fledge
+fn process_items(items: [int]) -> int {
+    var count = 0
+    for x in items {
+        if cancelled() { break }
+        if x>0 { count += 1 }
+    }
+    return count
+}
+
+fn main() {
+    let t = spawn process_items([1, 2, 3])
+    cancel(t)
+    print(wait(t))
+}
+```
+
+- `cancelled()` stays true after a request. It is false outside a task. Parallel
+  parts and graph jobs see the request of the task that started them. A new
+  `spawn` has its own request.
+- Check before work and at intervals in long loops. Finish cleanup and return
+  normally. The task releases its working memory on exit as usual. The result
+  stays available to repeated calls of `wait`.
+- A request does not interrupt a blocking call, a channel wait or a lock.
+  For a receiver, arrange for the sender to close its channel when work stops.
+  Tasks that never check can run to completion. The operation is separate from
+  `jobs.cancel`, which removes future calls of a timer.
+
 ## Channels
 
 ```
@@ -424,7 +458,7 @@ Habits from other languages are FDG0003, with a fix where one is clear:
 
 ## Limits of the design
 
-- No `select`, no timeouts on `receive`, no cancelling of a task. No grain size for `parallel for` (it makes
+- No `select`, no timeouts on `receive`, no forced cancellation of a task. No grain size for `parallel for` (it makes
   up to 8 parts per thread). A channel of an enum serves several kinds of
   message; a task ends when it returns.
 - `extern fn` (C code) is outside the rule: C code that keeps pointers across threads is its own business.

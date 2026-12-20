@@ -5789,7 +5789,11 @@ static void tn_mutex_init(pthread_mutex_t *mu) {
 // The queue and the users of groups are under a spin lock, held for a few instructions; the mutex tn_q.mu is
 // only for sleeping: workers without work (tn_q.work) and owners that wait for the last parts (tn_q.done).
 // Both spin a while first, since waking a thread costs more than most parts of deep recursion.
+// The cancellation request belongs to a spawn, including parts run by helpers.
+// Save and restore it when a waiting thread helps an unrelated group.
+TN_VAR __thread int *tn_stop_request;
 typedef struct tn_group {
+    int *stop_request;
     struct tn_group *next;
     void *cl, *owner;
     int lines, keeps;
@@ -5863,6 +5867,8 @@ static void tn_work_on(tn_group *g) {
     // a worker that runs parts can go on (see tn_awake); the owner counts already, also while it waits for the
     // parts of others, so that a part that sleeps (in lock, receive) is no deadlock while others work
     if (!own) __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
+    int *previous_request = tn_stop_request;
+    tn_stop_request = g->stop_request;
     tn_in_part++;
     for (;;) {
         int64_t p = __atomic_fetch_add(&g->take, 1, __ATOMIC_RELAXED);
@@ -5896,6 +5902,7 @@ static void tn_work_on(tn_group *g) {
         if (__atomic_add_fetch(&g->done, 1, __ATOMIC_SEQ_CST) == g->parts && !own) tn_q_wake_owners();
     }
     tn_in_part--;
+    tn_stop_request = previous_request;
     if (!own) tn_awake_less();
     if (loaned && loan.chunk) {
         tn_q_lock();
@@ -5965,6 +5972,7 @@ static int tn_group_ended(tn_group *g) {
 static void tn_group_run(tn_group *g) {
     pthread_once(&tn_q_once, tn_q_init);
     g->owner = &tn_held_n;
+    g->stop_request = tn_stop_request;
     g->stop = g->parts;
     tn_q_lock();
     tn_group **p = &tn_q.q;
@@ -6096,6 +6104,7 @@ typedef struct tn_task {
     int64_t line;
     int state;        // 0 runs, 1 done, 2 failed
     int waited, told;
+    int stop_request; // atomic, only the task decides how to finish
     tn_arr *res;
     char *err;
     tn_waiter *waiters;
@@ -6136,6 +6145,7 @@ static void tn_task_body(tn_task *t) {
     tn_arena_set(&t->a);
     tn_role = 1;
     tn_my_task = t->line;
+    tn_stop_request = &t->stop_request;
     tn_desc d;
     int has = t->res_desc->len > 0;
     if (has) tn_desc_of(&d, t->res_desc);
@@ -6147,6 +6157,7 @@ static void tn_task_body(tn_task *t) {
     tn_arena_set(&own);
     tn_arena_free(&task);
     pthread_mutex_lock(&tn_tk_mu);
+    tn_stop_request = 0;
     if (tn_task_waiter.mu) tn_waiter_drop(&tn_task_waiter);
     t->err = err;
     t->state = err ? 2 : 1;
@@ -6216,6 +6227,14 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
         tn_conc_fail("FDG1021", "the system gives no more threads for spawn", line);
     }
     return t;
+}
+// Order requests with publication of the result. A request never changes
+// the result or releases the task's arena on behalf of the running task.
+static int tn_task_cancel(tn_task *t) {
+    pthread_mutex_lock(&tn_tk_mu);
+    int first = !t->state && !__atomic_exchange_n(&t->stop_request, 1, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&tn_tk_mu);
+    return first;
 }
 static void tn_task_error(tn_task *t) {
     char note[256];
@@ -7293,6 +7312,8 @@ TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
     case 3: return (int64_t)tn_spawn((void *)a, (tn_str *)b, (tn_str *)c, d);
     case 4: return (int64_t)tn_wait((tn_task *)a, (tn_str *)b, c);
     case 5: tn_join_all(a); return 0;
+    case 39: return tn_task_cancel((tn_task *)a);
+    case 40: return tn_stop_request && __atomic_load_n(tn_stop_request, __ATOMIC_ACQUIRE);
     case 6: return (int64_t)tn_chan_new(a, b);
     case 7: case 35: tn_send((tn_chan *)a, (tn_arr *)b, (tn_str *)c, d, op == 35); return 0;
     case 8: case 9: {

@@ -1,0 +1,4 @@
+// expect FDG0006 "needs a task"
+fn main() {
+	print(cancel(1))
+}

@@ -94,6 +94,8 @@ pub mod op {
     pub const HAND: i128 = 37;
     /// stops when a struct stands twice in items a to b-1 of an array (FDG1034)
     pub const DISTINCT: i128 = 38;
+    pub const CANCEL: i128 = 39;
+    pub const CANCELLED: i128 = 40;
     /// built-ins of the program, by name, and how many arguments they take
     pub const NAMES: &[(&str, i128, usize)] = &[
         ("wait", WAIT, 1), ("channel", CHAN_NEW, 1), ("send", SEND, 2), ("receive", RECV, 1), ("close", CLOSE, 1),
@@ -101,7 +103,7 @@ pub mod op {
         ("atomic_cas", ATOMIC_CAS, 3), ("mutex", MUTEX_NEW, 1),
         ("freeze", FREEZE, 1), ("atomics", ATOMICS_NEW, 1), ("ring", RING_NEW, 1), ("ring_push", RING_PUSH, 2),
         ("ring_pop", RING_POP, 1), ("ring_read", RING_READ, 2), ("ring_write", RING_WRITE, 2), ("graph", GRAPH_NEW, 0),
-        ("job", JOB, 2), ("run", RUN, 1),
+        ("job", JOB, 2), ("run", RUN, 1), ("cancel", CANCEL, 1), ("cancelled", CANCELLED, 0),
     ];
 }
 pub const TASK: u8 = 0;

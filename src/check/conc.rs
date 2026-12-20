@@ -92,6 +92,8 @@ impl Checker<'_> {
                 Ty::Handle(TASK, Box::new(a[1].ty.clone()))
             }
             op::WAIT => handle(self, a, TASK).unwrap_or(Ty::Err),
+            op::CANCEL => handle(self, a, TASK).map_or(Ty::Err, |_| Ty::Bool),
+            op::CANCELLED => Ty::Bool,
             op::CHAN_NEW => {
                 self.want(&mut a[1], &Ty::Int, "the number of values a channel holds");
                 match hint {
