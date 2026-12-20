@@ -86,7 +86,11 @@ class Gen:
             return r.choice([lambda: (str(r.randrange(9)),) * 2, lambda: self.call('tick()'), lambda: ('len(ga)',) * 2])()
         if t == A:
             k = r.randrange(6)
-            if k == 0: return self.pair(lambda *x: '[' + ', '.join(x) + ']', *[e(I) for _ in range(r.randrange(3))])
+            if k == 0:
+                size = r.randrange(3)
+                # The reference map may have no type hint for an empty row (seed 14118).
+                if not size: return ('[]', 'range(0, 0)')
+                return self.pair(lambda *x: '[' + ', '.join(x) + ']', *[e(I) for _ in range(size)])
             if k == 1: return self.array(e(I))
             if k == 2: return ('copy(ga)',) * 2
             if k == 3: return self.new(self.call(f'made({r.randrange(9)})'))
