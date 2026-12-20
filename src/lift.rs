@@ -27,6 +27,11 @@ pub fn lift(p: &mut Prog) {
 pub fn direct_arguments(p: &mut Prog) {
     let mut copies = std::collections::HashMap::new();
     let original = p.funcs.len();
+    // Bound code growth even for a large function called with thousands
+    // of different lambdas. Further callers keep the original dispatch.
+    const LIMIT: u8 = 8;
+    let mut count = vec![0u8; original];
+    let mut indirect = std::collections::HashSet::new();
     for caller in 0..original {
         let mut body = std::mem::take(&mut p.funcs[caller].body);
         each_expr(&mut body, &mut |e| {
@@ -35,7 +40,9 @@ pub fn direct_arguments(p: &mut Prog) {
             for (param, arg) in args.iter().enumerate() {
                 let EK::Closure(target, caps) = &arg.k else { continue };
                 if !caps.is_empty() || *target >= original || !matches!(arg.ty, Ty::Fn(..)) { continue; }
-                let index = copies.entry((*id, param, *target)).or_insert_with(|| {
+                let key = (*id, param, *target);
+                if indirect.contains(&(*id, param)) || count[*id] >= LIMIT && !copies.contains_key(&key) { continue; }
+                let index = copies.entry(key).or_insert_with(|| {
                     let mut f = p.funcs[*id].clone();
                     let mut changed = false;
                     each_expr(&mut f.body, &mut |x| {
@@ -48,7 +55,11 @@ pub fn direct_arguments(p: &mut Prog) {
                         x.k = EK::Call(p.funcs[*target].name.clone(), g.sp, passed, Callee::User(*target));
                         changed = true;
                     });
-                    if !changed { return None; }
+                    if !changed {
+                        indirect.insert((*id, param));
+                        return None;
+                    }
+                    count[*id] += 1;
                     let at = p.funcs.len();
                     f.name = format!("{} direct'{at}", f.name);
                     p.homes.push(p.homes[*id].clone());
