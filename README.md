@@ -20,8 +20,8 @@ can be interpreted too. What used to be Lua and C++ is then written once.
 Today, in preliminary numbers: on average C++ takes 1.64 times Fledge's run time, C 1.70, Rust 1.25 and Go 1.50. Compiling is not there yet: an optimised build of 3,000 lines takes 418 ms, in C 200 ms and in Rust 686 ms. More in [Benchmarks](#benchmarks).
 <!-- /goal -->
 
-You can use Fledge on its own, without AIVERSE. **Nothing is released yet**: version 1.0 is planned for the end of December 2026, and
-until then you build it from source.
+You can use Fledge on its own, without AIVERSE. **Fledge 1.0 is in preview.**
+Build it from source until the [release checks](release-1.0-rev2/ROADMAP-1.0.md) pass.
 
 ```
 struct Item {
