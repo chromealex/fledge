@@ -53,14 +53,17 @@ struct Range {
 - A mutable alias of a field keeps the checks of the object it currently selects. Reassigning it to a
   fresh array clears those checks. An earlier `let` still checks the object it selected.
 - A direct call such as `change(o.r)` or `change(row.items[i])` can carry the parent checks into the
-  called function. A store there checks the parent before the next statement. A nested `pop` or
+  called function. A store there checks the parent before the next statement. A chain of direct
+  calls keeps these checks, including recursion forwarding the same kinds of owners in the same
+  parameter positions. Repeated calls use the objects of each call. A nested `pop` or
   `remove` of such a field checks its parent where the expression runs, including in a short-circuit test.
 - Local literals such as `let refs = [a.r, b.r]` or `let refs = { "a": a.r, "b": b.r }` keep
   the corresponding parent for each item when the container is used only for indexed reads.
   The index of `refs[next()].x = n` runs once and the check uses the selected parent.
 - Limits: no invariants on generic structs or checks on writes by C. There are no back pointers.
   Checks of enclosing structs can be lost when an alias goes through a container that escapes or changes membership, a function
-  value, multiple calls, a function with inline or parallel code, or a complex receiver. Bind a
+  value, a function with inline or parallel code, a complex receiver, or a recursive call that
+  adds new enclosing structs each time. The checks on the object being changed still apply. Bind a
   selected field to a local `let` before passing it. Prefer a separate statement for a mutation
   inside a match value or an inline function.
 - `json.read` and `config.read` give a value that breaks the invariant as their error (`T!`), with the

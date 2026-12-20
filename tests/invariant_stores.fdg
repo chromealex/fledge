@@ -61,6 +61,43 @@ fn take_one(m: More) -> int {
 	return pop(m.xs)
 }
 
+fn relay(r: Inner, n: int) {
+	let other = r
+	change(other, n)
+}
+
+fn forward(r: Inner, n: int) {
+	relay(r, n)
+}
+
+fn through(r: Inner, n: int, depth: int) {
+	if depth==0 {
+		forward(r, n)
+	} else {
+		through(r, n, depth-1)
+	}
+}
+
+fn pass_array(xs: [int], n: int, depth: int) {
+	if depth==0 {
+		add_then_repair(xs, n)
+	} else {
+		pass_array(xs, n, depth-1)
+	}
+}
+
+fn pop_value(xs: [int]) -> int {
+	return 1+pop(xs)
+}
+
+fn read_one(xs: [int]) -> int {
+	return pop_value(xs)
+}
+
+fn write_one(r: Inner, n: int) {
+	set_child(r, n)
+}
+
 fn main() {
 	let a = args()
 	let n = int(a[1])
@@ -188,6 +225,32 @@ fn main() {
 			push(ys, n)
 			push(ys, n)
 			assert len(first.xs)==1&&len(ys)==2
+		}
+		"chain" => forward(o.r, -n)
+		"chain_recursive" => through(o.r, -n, 4)
+		"chain_reuse" => {
+			let other = Box { r: Inner { x: 2 } }
+			write_one(o.r, 3)
+			write_one(other.r, -n)
+		}
+		"chain_alias" => {
+			let bag = Bag { xs: [1] }
+			var ys: [int] = []
+			ys = bag.xs
+			pass_array(ys, n, 3)
+		}
+		"chain_nested" => {
+			let more = More { xs: [1] }
+			print(read_one(more.xs))
+		}
+		"indirect_inner" => {
+			let f: fn(Inner, int) = set_child
+			f(o.r, n)
+		}
+		"indirect_valid" => {
+			let f: fn(Inner, int) = set_child
+			f(o.r, 4)
+			assert o.r.x==4
 		}
 		"owner_param" => change(o.r, -n)
 		"owner_param_item" => {

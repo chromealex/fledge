@@ -645,16 +645,42 @@ pub(crate) fn stores(p: &mut Prog) {
     if checks.is_empty() {
         return;
     }
-    let templates: HashMap<_, _> = p.funcs.iter().enumerate().filter(|(_, f)| f.ext.is_none() && !f.is_test && f.nparams > 0 && !f.may(has::INLINE | has::CONC) && mutates(&f.body)).map(|(i, f)| (i, f.clone())).collect();
-    let base = p.funcs.len();
-    let mut derived = vec![];
-    for f in p.funcs.iter_mut().filter(|f| f.ext.is_none()) {
+    let mut calls = Calls { templates: mutators(&p.funcs), next: p.funcs.len(), ..Default::default() };
+    let mut i = 0;
+    while i < p.funcs.len() || !calls.todo.is_empty() {
+        let bindings = if i < p.funcs.len() {
+            Bindings::default()
+        } else {
+            let (f, bindings) = calls.todo.pop_front().unwrap();
+            p.funcs.push(f);
+            bindings
+        };
+        let f = &mut p.funcs[i];
+        i += 1;
+        if f.ext.is_some() { continue; }
         let (candidates, indexed) = candidates(&f.body);
-        let mut stores = Stores { checks: &checks, structs: &p.structs, locals: &mut f.locals, aliases: HashMap::new(), candidates, indexed, tables: HashMap::new(), dynamic: HashMap::new(), templates: &templates, base, derived: &mut derived };
+        let mut stores = Stores { checks: &checks, structs: &p.structs, locals: &mut f.locals, aliases: bindings.aliases,
+            candidates, indexed, tables: HashMap::new(), dynamic: bindings.dynamic, path: bindings.path, calls: &mut calls };
         stores.block(&mut f.body);
         if (!stores.dynamic.is_empty() || !stores.tables.is_empty()) && f.has != 0 { f.has |= has::INLINE | has::STORE; }
     }
-    p.funcs.extend(derived);
+}
+
+#[derive(Default)]
+struct Bindings {
+    aliases: HashMap<usize, Vec<Stmt>>,
+    dynamic: HashMap<usize, Expr>,
+    path: Vec<usize>,
+}
+
+/// Allocate the id before descending. Equal signatures (including recursive
+/// calls) share code, but pass their own receiver values at every call.
+#[derive(Default)]
+struct Calls {
+    templates: HashMap<usize, Func>,
+    known: HashMap<(usize, Vec<(usize, Option<usize>)>), (usize, String)>,
+    todo: std::collections::VecDeque<(Func, Bindings)>,
+    next: usize,
 }
 
 /// An immutable binding does not guarantee fixed membership. Keep a second
@@ -690,12 +716,39 @@ fn candidates(b: &[Stmt]) -> (Ids, Ids) {
 
 type Ids = std::collections::HashSet<usize>;
 
-fn mutates(b: &[Stmt]) -> bool {
-    b.iter().any(|s| {
-        matches!(&s.k, SK::Assign(Expr { k: EK::Field(..) | EK::Index(..), .. }, ..))
-            || crate::fast::exprs(s).iter().any(|(e, _)| matches!(e.k, EK::Call(_, _, _, Callee::Builtin(B::Push | B::Pop | B::Insert | B::Remove | B::Reverse | B::Sort | B::SortBy))))
-            || crate::fast::blocks(s).into_iter().any(mutates)
-    })
+/// Propagate writes back through direct calls, including a helper whose
+/// only effect is a call to another helper. Do not copy read-only callees.
+fn mutators(funcs: &[Func]) -> HashMap<usize, Func> {
+    fn scan(e: &Expr, i: usize, callers: &mut [Vec<usize>], writes: &mut bool) {
+        match &e.k {
+            EK::Call(_, _, _, Callee::User(id)) => callers[*id].push(i),
+            EK::Call(_, _, _, Callee::Builtin(B::Push | B::Pop | B::Insert | B::Remove | B::Reverse | B::Sort | B::SortBy)) => *writes = true,
+            _ => {}
+        }
+        crate::fast::parts(e, &mut |x| scan(x, i, callers, writes));
+    }
+    fn body(b: &[Stmt], i: usize, callers: &mut [Vec<usize>], writes: &mut bool) {
+        for s in b {
+            *writes |= matches!(&s.k, SK::Assign(Expr { k: EK::Field(..) | EK::Index(..), .. }, ..));
+            for (e, _) in crate::fast::exprs(s) { scan(e, i, callers, writes); }
+            for part in crate::fast::blocks(s) { body(part, i, callers, writes); }
+        }
+    }
+    let mut callers = vec![vec![]; funcs.len()];
+    let mut todo = vec![];
+    for (i, f) in funcs.iter().enumerate() {
+        if f.is_test || f.nparams == 0 || f.may(has::INLINE | has::CONC) || f.ext.is_some() { continue; }
+        let mut writes = false;
+        body(&f.body, i, &mut callers, &mut writes);
+        if writes { todo.push(i); }
+    }
+    let mut found = HashMap::new();
+    while let Some(i) = todo.pop() {
+        if found.contains_key(&i) { continue; }
+        found.insert(i, funcs[i].clone());
+        todo.append(&mut callers[i]);
+    }
+    found
 }
 
 struct Stores<'a> {
@@ -708,9 +761,8 @@ struct Stores<'a> {
     indexed: Ids,
     tables: HashMap<usize, Expr>,
     dynamic: HashMap<usize, Expr>,
-    templates: &'a HashMap<usize, Func>,
-    base: usize,
-    derived: &'a mut Vec<Func>,
+    calls: &'a mut Calls,
+    path: Vec<usize>,
 }
 
 impl Stores<'_> {
@@ -781,7 +833,7 @@ impl Stores<'_> {
     }
 
     fn operand(&mut self, e: &mut Expr, outer: bool) {
-        if self.base == 0 || matches!(e.k, EK::Fun(..) | EK::Closure(..)) { return; }
+        if matches!(e.k, EK::Fun(..) | EK::Closure(..)) { return; }
         for x in crate::conc::kids(e) { self.operand(x, false); }
         if !outer || matches!(e.k, EK::Call(_, _, _, Callee::User(_))) { self.delegate(e); }
     }
@@ -792,7 +844,7 @@ impl Stores<'_> {
     fn delegate(&mut self, e: &mut Expr) {
         let EK::Call(name, _, args, op) = &mut e.k else { return };
         let n = match op {
-            Callee::User(id) if self.templates.contains_key(id) => self.templates[id].nparams,
+            Callee::User(id) if self.calls.templates.contains_key(id) => self.calls.templates[id].nparams,
             Callee::Builtin(B::Pop | B::Remove) if e.ty != Ty::Void => args.len(),
             _ => return,
         };
@@ -827,8 +879,25 @@ impl Stores<'_> {
             }
         }
         if extra.is_empty() { return; }
+        let k = self.calls.next;
+        let mut path = self.path.clone();
         let mut f = match op {
-            Callee::User(id) => self.templates[id].clone(),
+            Callee::User(id) => {
+                let key = (*id, extra.iter().map(|(i, e, _)| (*i, if let Ty::Struct(t) = e.ty { Some(t) } else { None })).collect());
+                if let Some((at, target)) = self.calls.known.get(&key) {
+                    args.extend(extra.into_iter().map(|(_, x, _)| x));
+                    *name = target.clone();
+                    *op = Callee::User(*at);
+                    return;
+                }
+                // A recursion that grows a new parent chain at every step
+                // has no finite set of signatures. Keep the ordinary call.
+                if path.contains(id) { return; }
+                path.push(*id);
+                let f = self.calls.templates[id].clone();
+                self.calls.known.insert(key, (k, format!("{} owner'{k}", f.name)));
+                f
+            }
             Callee::Builtin(_) => {
                 // Use a helper as the operand, so short-circuiting, the order
                 // of arguments and the point of an early return stay intact.
@@ -845,7 +914,7 @@ impl Stores<'_> {
             }
             _ => unreachable!(),
         };
-        let k = self.base + self.derived.len();
+        self.calls.next += 1;
         f.name = format!("{} owner'{k}", f.name);
         let shift = |v: &mut usize| if *v >= n { *v += extra.len(); };
         walk(&mut f.body, &mut |x| if let EK::Var(_, i) = &mut x.k { shift(i); }, &mut |i| shift(i));
@@ -872,15 +941,7 @@ impl Stores<'_> {
         }
         *name = f.name.clone();
         *op = Callee::User(k);
-        // Never specialize recursively. A call through a parameter or an
-        // arbitrary chain of calls has no proof about its original receivers.
-        let empty = HashMap::new();
-        let (candidates, indexed) = candidates(&f.body);
-        let mut stores = Stores { checks: self.checks, structs: self.structs, locals: &mut f.locals, aliases,
-            candidates, indexed, tables: HashMap::new(), dynamic, templates: &empty, base: 0, derived: self.derived };
-        stores.block(&mut f.body);
-        if (!stores.dynamic.is_empty() || !stores.tables.is_empty()) && f.has != 0 { f.has |= has::INLINE | has::STORE; }
-        self.derived.push(f);
+        self.calls.todo.push_back((f, Bindings { aliases, dynamic, path }));
     }
 
     /// A var may select a different owner at every assignment. Keep its checks as
