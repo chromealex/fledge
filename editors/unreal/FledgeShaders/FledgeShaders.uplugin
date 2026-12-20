@@ -1,0 +1,15 @@
+{
+    "FileVersion": 3,
+    "Version": 1,
+    "VersionName": "0.1.0",
+    "FriendlyName": "Fledge Shaders",
+    "Description": "Generate Unreal compute shader sources from Fledge files.",
+    "Category": "Rendering",
+    "CanContainContent": false,
+    "IsBetaVersion": true,
+    "EnabledByDefault": false,
+    "Modules": [
+        { "Name": "FledgeShaders", "Type": "Editor", "LoadingPhase": "PostConfigInit" },
+        { "Name": "FledgeShadersEditor", "Type": "Editor", "LoadingPhase": "Default" }
+    ]
+}
