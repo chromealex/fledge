@@ -126,6 +126,20 @@ test "the loop inside reads the item" {
 	}
 }
 
+test "empty parallel ranges at the limits of long" {
+	let hi: long = 9223372036854775807
+	let lo: long = -9223372036854775808
+	var count: long = 0
+	parallel for i in hi..lo { count += 1 }
+	assert count==0
+	let es = world(2)
+	parallel for i in hi..lo { es[i].hits += 1 }
+	assert es[0].hits==0&&es[1].hits==0
+	parallel for i in hi-3..hi { count += 1 }
+	parallel for i in lo..lo+2 { count += 1 }
+	assert count==5
+}
+
 fn main() {
 	print("ok")
 }

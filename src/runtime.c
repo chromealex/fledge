@@ -5573,7 +5573,9 @@ static char *tn_part_guarded(tn_group *g, int64_t p) {
         tn_nest = before;
         return e;
     }
-    int64_t n = g->hi - g->lo, a = g->lo + (int64_t)((__int128)n * p / g->parts), b = g->lo + (int64_t)((__int128)n * (p + 1) / g->parts);
+    // The distance between two long bounds can exceed INT64_MAX. Only the endpoints fit in a long.
+    __int128 n = (__int128)g->hi - g->lo;
+    int64_t a = (int64_t)(g->lo + n * p / g->parts), b = (int64_t)(g->lo + n * (p + 1) / g->parts);
     return tn_run_guarded(g->cl, 3, a, b, g->nred ? (int64_t)&g->accs[p] : 0);
 }
 // Takes parts of g until none is left. The owner keeps what its parts make in its own memory, another thread
@@ -5740,7 +5742,8 @@ static void tn_group_run(tn_group *g) {
 }
 // parallel for: items lo to hi-1, nred sums; gives the sums as an array, or null
 static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int keeps) {
-    int64_t n = hi - lo, threads = tn_cores();
+    __int128 n = (__int128)hi - lo;
+    int64_t threads = tn_cores();
     // bit 0: a part keeps memory that it made; bit 1: it does in the interpreter, which has value structs on the heap;
     // bits above: a slot array is also read under another name (src/conc.rs), so one thread runs it
     int serial = keeps >> 2;
@@ -6848,7 +6851,7 @@ static void tn_distinct(tn_arr *a, int64_t from, int64_t to, const tn_str *what)
     // a part with an index outside of the array reports it, or has an `if` around its change
     if (from < 0) from = 0;
     if (to > a->len) to = a->len;
-    if (to - from < 2) return;
+    if (to <= from || to - from < 2) return;
     void *const *p = (void *const *)a->p + from;
     int64_t k = tn_twice(p, to - from), line = atoll(what->d), i = 0;
     if (k == -1) return;
