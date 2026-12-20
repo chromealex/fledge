@@ -1,0 +1,5 @@
+{
+  "name": "Fledge.Shaders.Runtime",
+  "includePlatforms": ["Editor", "macOSStandalone"],
+  "autoReferenced": true
+}

@@ -1,0 +1,8 @@
+{
+  "name": "dev.fledge.shaders",
+  "displayName": "Fledge Compute Shaders",
+  "version": "0.1.0",
+  "unity": "6000.0",
+  "description": "Compile a Fledge compute entry into a Unity compute shader in the Editor.",
+  "license": "MIT"
+}

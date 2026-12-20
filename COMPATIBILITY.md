@@ -75,7 +75,10 @@ edition = "2028"
 
 The C interface of `@export` libraries (`fledge build --lib` and the generated headers) is still experimental
 in the preview. The final 1.0 release requires a stable ABI and compatibility tests with an independently
-built client. The following rules apply until that freeze. libfledge (include/fledge.h) is experimental too.
+built client. The candidate is version 1. Each generated library provides an `abi_version` query with
+its library prefix. The number covers the C calling and lifetime conventions on the same target.
+The host also needs a compatible version of the library's own API. See `fledge spec export`.
+The following rules apply until the freeze. libfledge (include/fledge.h) is experimental too.
 
 - Promised: a library and the header made by the same build work together, and two Fledge libraries
   link into one program (only exported names are global).

@@ -520,6 +520,12 @@ struct E<'a> {
 }
 
 pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
+    selected(p, t, None)
+}
+
+/// Resolve the target names before filtering. Picking the second of two entries
+/// called run must still emit tint_run even when the first is absent.
+pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<String, String> {
     let structs = struct_map(p, true);
     let mut es = vec![];
     for e in entries(p, &structs, true) {
@@ -527,6 +533,15 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
     }
     if es.is_empty() {
         return Err("this file has no shader: mark an entry point with @vertex, @fragment or @compute(64)".into());
+    }
+    let all: Vec<_> = es.iter().map(|en| en.func).collect();
+    if let Some(name) = entry {
+        let target = names(p, all.iter().copied(), t);
+        let exact = target.values().any(|n| n == name);
+        es.retain(|en| if exact { target[&en.func] == name } else { p.funcs[en.func].name == name });
+        if es.is_empty() {
+            return Err(format!("there is no entry point `{name}`"));
+        }
     }
     // GLSL ES: an f16 is a float, so it cannot be in a buffer that the other targets share
     if let Target::Glsl(_) = t {
@@ -649,7 +664,7 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
     }
     // the functions of the main file keep their names
     let (own, others): (Vec<usize>, Vec<usize>) = order.iter().partition(|f| p.homes.get(**f).is_none_or(|h| h.is_empty()));
-    e.fnames = names(p, es.iter().map(|x| x.func).chain(own).chain(others), t);
+    e.fnames = names(p, all.into_iter().chain(own).chain(others), t);
     e.globs.extend(e.fnames.values().cloned());
     for &f in &order {
         e.auto = e.frag.contains(&f);

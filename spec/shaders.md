@@ -6,6 +6,9 @@ GPU code in Fledge: a subset of the language, checked by the same compiler, that
 `fledge shader FILE --target msl|wgsl|spirv|hlsl|glsl|webgl2 [--entry NAME] [-o OUT]` writes the code for Metal,
 WebGPU, Vulkan, Direct3D or OpenGL ES / WebGL2 (see GLSL ES below). `fledge run` and `fledge test` run the same functions on the CPU, so a test can check a shader.
 
+Use `--target spirv --entry scale --entry-main -o scale.spv` for a host that expects `main`.
+This renames only the exported SPIR-V entry. Without `--entry-main` it keeps its name.
+
 ```
 struct Params {
 	width: int
@@ -35,6 +38,32 @@ test "the center is in the set" {
 	assert out[6]==50.0
 }
 ```
+
+## Game editors
+
+The experimental editor plugins build a compute shader from a local `.fdg` file.
+Try the [four-value example](https://github.com/chromealex/fledge/blob/main/editors/shaders/scale.fdg) with entry `scale`.
+One group doubles the four floats in the storage buffer. The expected output is 2, 4, 6, 8.
+
+| Editor | Install and build | Output |
+|---|---|---|
+| Unity 6 | [Package Manager](https://github.com/chromealex/fledge/tree/main/editors/unity) | HLSL in a `.compute` asset |
+| Unreal Engine 5 | [Project plugin](https://github.com/chromealex/fledge/tree/main/editors/unreal/FledgeShaders) | HLSL in a `.usf` file |
+| Godot 4 | [Editor add-on](https://github.com/chromealex/fledge/tree/main/editors/godot) | SPIR-V through SPIRV-Cross to a `.glsl` resource |
+
+Choose the compiler and entry in the editor and rebuild after source changes.
+These tools generate compute code. The game binds resources and dispatches work.
+For a file with several entries, `--entry` selects one on every target. A missing name leaves the output untouched.
+
+## Runtime compute
+
+[Godot](https://github.com/chromealex/fledge/tree/main/editors/godot) can load the SPIR-V bytes
+directly into a local RenderingDevice and cache the compute pipeline.
+The [macOS example](https://github.com/chromealex/fledge/tree/main/editors/metal) compiles trusted
+Fledge source inside the host and caches the latest Metal pipeline. Unity has a C# wrapper.
+The [Unreal C++ example](https://github.com/chromealex/fledge/tree/main/editors/unreal/FledgeShaders/Examples/Mac) runs the bridge on a worker.
+Both examples dispatch one float buffer and read it back. They do not replace the engine renderer.
+On a cache miss the graphics driver still has to prepare the pipeline.
 
 ## Types
 

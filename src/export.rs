@@ -803,6 +803,8 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
         h.push_str(t);
     }
     let _ = writeln!(h, "\n/* the library: {pre}init is optional (the first call does it); see spec/export.md */");
+    let _ = writeln!(h, "#define FLEDGE_{}ABI_VERSION {ABI_VERSION}u", pre.to_uppercase());
+    let _ = writeln!(h, "uint32_t {pre}abi_version(void); /* compare before calling the library */");
     let _ = writeln!(h, "void {pre}init(void);\nvoid {pre}keep(void); /* what calls on this thread made so far stays until {pre}thread_end */");
     let _ = writeln!(h, "void {pre}thread_end(void); /* frees all memory of this thread; call before it ends */");
     let _ = writeln!(h, "const char *{pre}error(void); /* after a call on this thread: NULL, the text of `fail`, or the JSON of a runtime error */");
@@ -829,6 +831,7 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
     }
     c.push_str(&g.code);
     c.push_str(&wraps);
+    let _ = writeln!(c, "{api} uint32_t {pre}abi_version(void) {{ return {ABI_VERSION}u; }}");
     let _ = writeln!(c, "{api} void {pre}init(void) {{ tn_lib_init(); }}");
     let _ = writeln!(c, "{api} void {pre}keep(void) {{ tn_lib_keep(); }}");
     let _ = writeln!(c, "{api} void {pre}thread_end(void) {{ tn_lib_thread_end(); }}");
@@ -855,11 +858,16 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
     (h, c)
 }
 
+/// The ABI of generated C entry points, independent of the compiler version.
+/// Bump only for an incompatible change (spec/export.md).
+pub const ABI_VERSION: u32 = 1;
+pub const LIB_FUNCTIONS: [&str; 7] = ["abi_version", "init", "keep", "thread_end", "error", "error_code", "on_error"];
+
 /// The C names the library gives: for the list of exported symbols of the linker. `prefix`: of the functions of
 /// the library (`geo_`), `names`: of the exported functions (`--prefix`).
 pub fn symbols(p: &Prog, prefix: &str, names: &str) -> Vec<String> {
     let mut v: Vec<String> = exports(p).into_iter().map(|x| format!("{names}{}", x.1)).collect();
-    for s in ["init", "keep", "thread_end", "error", "error_code", "on_error"] {
+    for s in LIB_FUNCTIONS {
         v.push(format!("{prefix}{s}"));
     }
     v

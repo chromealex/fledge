@@ -25,6 +25,9 @@ check() { # name, program, wanted output
 }
 
 cd "$here/export" || exit 1
+# Compile once against the independent ABI snapshot before generating either header.
+abi_flags="-std=c11 -pedantic-errors -Wall -Wextra -Werror"
+$cc $abi_flags -Iabi-v1 -c abi_client.c -o "$dir/abi.o" || { fail "C11 ABI client"; exit 1; }
 for kind in static shared; do
     out=$dir/$kind
     mkdir -p "$out"
@@ -37,6 +40,9 @@ for kind in static shared; do
         link="-L$out -lgeo"
         [ -z "$win" ] && link="$link -Wl,-rpath,$out"
     fi
+    # The same source checks the new header too, including offsets and alignment.
+    $cc $abi_flags -I"$out" -c abi_client.c -o "$out/current.o" || fail "$kind: generated C ABI layout"
+    $cc "$dir/abi.o" $link -pthread -o "$out/abi" && "$out/abi" || fail "$kind: independent C11 ABI client"
     # the DLL is found next to the program on Windows
     $cc $flags -I"$out" host.c $link -pthread -o "$out/host" > "$dir/log" 2>&1 || { fail "$kind: C host does not build: $(head -c 1500 "$dir/log")"; continue; }
     check "$kind C host" "$out/host" want.txt
@@ -108,7 +114,7 @@ if "$fledge" build --release --lib static --prefix g2_ geo.fdg -o "$dir/pre/libg
         n=$(nm -g "$dir/pre/libgeo.a" | grep -E ' (T|D|B|S) ' | grep -cvE ' _?g2_')
         [ "$n" = 0 ] || fail "--prefix: $n global symbols without g2_"
     fi
-    printf '#include "static/geo.h"\n#include "pre/geo.h"\n#include <stdio.h>\nint main(void) {\n\tVec3 a = { 1, 2, 3 };\n\tg2_Vec3 b = { 1, 2, 3 };\n\tprintf("%%d %%d %%g\\n", add(1, 2), g2_add(3, 4), g2_vadd(b, b).z + vadd(a, a).z);\n\tg2_keep();\n\tg2_thread_end();\n\treturn 0;\n}\n' > "$dir/pre.c"
+    printf '#include "static/geo.h"\n#include "pre/geo.h"\n#include <stdio.h>\nint main(void) {\n\tVec3 a = { 1, 2, 3 };\n\tg2_Vec3 b = { 1, 2, 3 };\n\tprintf("%%d %%d %%g\\n", add(1, 2), g2_add(3, 4), g2_vadd(b, b).z + vadd(a, a).z);\n\tif (g2_abi_version() != FLEDGE_G2_ABI_VERSION || geo_abi_version() != FLEDGE_GEO_ABI_VERSION) return 1;\n\tg2_keep();\n\tg2_thread_end();\n\treturn 0;\n}\n' > "$dir/pre.c"
     link=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["link"]))' "$dir/log")
     $cc $flags -I"$dir" "$dir/pre.c" "$dir/pre/libgeo.a" "$dir/static/libgeo.a" $link -pthread -o "$dir/pre/both" > "$dir/log" 2>&1 || fail "--prefix: host of both does not build: $(head -c 1500 "$dir/log")"
     [ "$("$dir/pre/both" | tr -d '\r')" = "3 7 12" ] || fail "--prefix: both libraries: $("$dir/pre/both" 2>&1)"
@@ -134,9 +140,9 @@ fi
 [ -z "$win" ] && ! command -v nm > /dev/null && echo "SKIP export symbols: no nm"
 if [ -z "$win" ] && command -v nm > /dev/null; then
     n=$(nm -g "$dir/static/libgeo.a" | grep -cE ' (T|D|B|S) ')
-    [ "$n" = 49 ] || fail "static: $n global symbols, not 49: $(nm -g "$dir/static/libgeo.a" | grep -E ' (T|D|B|S) ' | grep -v '_\?geo_' | head -5)"
+    [ "$n" = 50 ] || fail "static: $n global symbols, not 50: $(nm -g "$dir/static/libgeo.a" | grep -E ' (T|D|B|S) ' | grep -v '_\?geo_' | head -5)"
     if [ -n "$mac" ]; then n=$(nm -gU "$dir/shared/libgeo.dylib" | wc -l); else n=$(nm -D --defined-only "$dir/shared/libgeo.so" | grep -c ' T '); fi
-    [ "$n" -eq 49 ] || fail "shared: $n exported symbols, not 49"
+    [ "$n" -eq 50 ] || fail "shared: $n exported symbols, not 50"
 fi
 # headers: strict C11 and C++11, included twice
 printf '#include "geo.h"\n#include "geo.h"\nint main(void) { return add(1, 2) - 3; }\n' > "$dir/t.c"
@@ -200,6 +206,7 @@ err '@export fn f(m: {str: int}) -> int {\n\treturn 1\n}\n' check '"code":"FDG00
 err '@export fn f() -> [[int]] {\n\treturn []\n}\n' check 'C gets arrays of numbers, bool, value structs or str, not [[int]]'
 err '@export fn f[T](x: T) -> T {\n\treturn x\n}\n' check 'a generic function cannot be exported'
 err '@export(a, b) fn f() {\n}\n' check '@export takes at most one C name'
+err '@export(e_abi_version) fn f() {\n}\n' 'build --lib static' 'is also a function of the library itself'
 err '@export(tn_x) fn f() {\n}\n' check 'belong to the Fledge runtime'
 err '@export(g) fn f() {\n}\n@export fn g() {\n}\n' check 'the C name `g` is exported twice'
 err 'struct P {\n\tx: int\n}\nfn h(p: P) {\n\tp.x = 1\n}\n@export fn f(ps: [P]) {\n}\n' check 'the items of [P] are not in place'
