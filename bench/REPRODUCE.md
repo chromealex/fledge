@@ -71,6 +71,14 @@ On a shared machine put each group into the bench queue on its own: `job --bench
    correct its dates and loads by hand. Marks and charts are drawn again.
 5. **`--write`** copies the changed READMEs, the new charts and the variance (below) into the repository.
 
+## Checking repeated runs
+
+For new runs of core, parallel and embed, the first launch of each built program is a check. It is excluded
+from the sample. This avoids counting the system check of new binaries on macOS. A timed process still starts
+from scratch. Each repetition must give the same answer. The scripting group starts each engine on hello first.
+The minidb tables use the same launcher and median for the run time of the optimised program in every language.
+These changes apply on the next measurement of each table. See the date on each page.
+
 ## Reading the marks
 
 🟢 is the best value of a row and 🔴 the worst; lower is better except in tables marked `higher` (requests per

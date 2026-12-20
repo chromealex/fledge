@@ -131,6 +131,7 @@ def run(exe, threads=None):
     return float(t), int(kb), float(joules), r.stdout.strip()
 
 import native
+from samples import checked_times, record
 from marks import LEGEND, mark_row  # 🟢 best and 🔴 worst value of each row
 
 from marks import TOL
@@ -235,7 +236,7 @@ def scripting():
                 s, m, _, o = run([*c, os.path.join(HERE, b, f"{b}.{e}")])
                 t.setdefault(k, []).append(s)
                 kb.setdefault(k, []).append(m)
-                out[k] = o
+                record(out, k, o, b)
         if len(set(out.values())) != 1:
             sys.exit(f"{b}: outputs differ: {out}")
         print(f"{b}: " + ", ".join(f"{k} {statistics.median(v):.3g} s" for k, v in t.items()), file=sys.stderr, flush=True)
@@ -271,13 +272,15 @@ for b in [] if BUILD_ONLY else PICK or BENCH:
         if p:
             built = langs.build(lang, p, os.path.join(TMP, b + "-" + lang.replace(" ", "").replace("#", "s")))
             exe[lang], lsize[lang] = built.cmd, built.size
-    for _ in range(RUNS):            # interleaved, so slow moments hit everyone
+    for i in range(RUNS + 1):        # interleave and exclude the first launch of each binary
         for lang in [*exe, ONE]:
             s, m, j, o = run(exe[lang], None) if lang != ONE else run(exe["fledge --release"], "1")
+            record(out, lang, o, b)
+            if i == 0:
+                continue
             t.setdefault(lang, []).append(s)
             kb.setdefault(lang, []).append(m)
             jl.setdefault(lang, []).append(j)
-            out[lang] = o
     if len(set(out.values())) != 1:
         sys.exit(f"{b}: outputs differ: {out}")
     spread = {k: noise(v) for k, v in t.items()}
@@ -347,7 +350,7 @@ def big_bench():
     def cold():
         shutil.rmtree(cache, ignore_errors=True)
         fl("build", "--release", main["fledge"], "-o", out["fledge"])()
-    run = lambda c: (lambda: subprocess.run(c, check=True, capture_output=True))
+    command = lambda c: (lambda: subprocess.run(c, check=True, capture_output=True))
     edits = [0]
     def edit(l):
         """a new function at the end of the report file, so that one file must be compiled again"""
@@ -360,22 +363,22 @@ def big_bench():
         return f
     inc = os.path.join(TMP, "rust-inc")
     modes = {
-        "check only": {"fledge": run([FLEDGE, "check", main["fledge"]]), "rust": run(R + ["--emit=metadata", main["rust"], "-o", out["rust"] + ".rmeta"]),
+        "check only": {"fledge": command([FLEDGE, "check", main["fledge"]]), "rust": command(R + ["--emit=metadata", main["rust"], "-o", out["rust"] + ".rmeta"]),
                        "c": lambda: parallel([["clang", *C, "-fsyntax-only", f] for f in files["c"]]),
                        "c++": lambda: parallel([["clang++", *CPP, "-fsyntax-only", f] for f in files["c++"]])},
-        "debug build": {"fledge": run([FLEDGE, "build", main["fledge"], "-o", out["fledge"]]), "rust": run(R + [main["rust"], "-o", out["rust"]]),
+        "debug build": {"fledge": command([FLEDGE, "build", main["fledge"], "-o", out["fledge"]]), "rust": command(R + [main["rust"], "-o", out["rust"]]),
                         "c": lambda: compile_parallel("clang", files["c"], C + ["-O0"], out["c"]),
                         "c++": lambda: compile_parallel("clang++", files["c++"], CPP + ["-O0"], out["c++"])},
-        "optimised build": {"fledge": cold, "rust": run(R + ["-Copt-level=3", main["rust"], "-o", out["rust"]]),
+        "optimised build": {"fledge": cold, "rust": command(R + ["-Copt-level=3", main["rust"], "-o", out["rust"]]),
                             "c": lambda: compile_parallel("clang", files["c"], C + ["-O3"], out["c"]),
                             "c++": lambda: compile_parallel("clang++", files["c++"], CPP + ["-O3"], out["c++"])},
         "optimised build again, nothing changed": {"fledge": fl("build", "--release", main["fledge"], "-o", out["fledge"]),
-                            "rust": run(R + ["-Copt-level=3", "-Cincremental=" + inc, main["rust"], "-o", out["rust"]])},
+                            "rust": command(R + ["-Copt-level=3", "-Cincremental=" + inc, main["rust"], "-o", out["rust"]])},
         "optimised build after a change in one file": {
             "fledge": lambda: (edit("fledge"), fl("build", "--release", main["fledge"], "-o", out["fledge"])()),
-            "rust": lambda: (edit("rust"), run(R + ["-Copt-level=3", "-Cincremental=" + inc, main["rust"], "-o", out["rust"]])()),
-            "c": lambda: (lambda f: (run(["clang", *C, "-O3", "-c", f, "-o", f + ".o"])(), run(["clang", *[x + ".o" for x in files["c"]], "-o", out["c"]])()))(edit("c")),
-            "c++": lambda: (lambda f: (run(["clang++", *CPP, "-O3", "-c", f, "-o", f + ".o"])(), run(["clang++", *[x + ".o" for x in files["c++"]], "-o", out["c++"]])()))(edit("c++"))},
+            "rust": lambda: (edit("rust"), command(R + ["-Copt-level=3", "-Cincremental=" + inc, main["rust"], "-o", out["rust"]])()),
+            "c": lambda: (lambda f: (command(["clang", *C, "-O3", "-c", f, "-o", f + ".o"])(), command(["clang", *[x + ".o" for x in files["c"]], "-o", out["c"]])()))(edit("c")),
+            "c++": lambda: (lambda f: (command(["clang++", *CPP, "-O3", "-c", f, "-o", f + ".o"])(), command(["clang++", *[x + ".o" for x in files["c++"]], "-o", out["c++"]])()))(edit("c++"))},
     }
     def timed(f):
         t = time.perf_counter()
@@ -387,14 +390,13 @@ def big_bench():
         for l, f in ls.items():
             if "nothing changed" in m or "one file" in m:
                 (fl("build", "--release", main["fledge"], "-o", out["fledge"]) if l == "fledge" else
-                 run(R + ["-Copt-level=3", "-Cincremental=" + inc, main["rust"], "-o", out["rust"]]) if l == "rust" else (lambda: None))()
+                 command(R + ["-Copt-level=3", "-Cincremental=" + inc, main["rust"], "-o", out["rust"]]) if l == "rust" else (lambda: None))()
             vals[l] = statistics.median(timed(f) for _ in range(RUNS))
         rows.append((m, vals))
         if m == "optimised build":
-            o = {sh([out[l]])[1] for l in out}
-            if len(o) != 1:
-                sys.exit("big program: outputs differ")
-            rows.append(("run time of the optimised program", {l: statistics.median(timed(run([out[l]])) for _ in range(RUNS)) for l in out}))
+            want = sh([out["rust"]])[1]
+            rows.append(("run time of the optimised program", {l: statistics.median(checked_times(run, exe, want, RUNS))
+                                                              for l, exe in out.items()}))
     note = ", ".join(f"{lines[l]} lines of {l}" for l in out)
     table(f"Build time of bench/big, milliseconds ({note}; median of {RUNS})", rows, ["fledge", "rust", "c", "c++"], 1000, chart="compile-time", unit_name=" ms")
     return rows
@@ -504,9 +506,7 @@ def big_langs(ref_rows):
         if l == "Zig fast":
             continue
         b = langs.build(l, os.path.join(BIG, {"C#": "cs", "C# AOT": "cs", "Java": "java", "Kotlin": "kt", "Go": "go", "Swift": "swift", "Zig": "zig"}[l]), out(l, "run"))
-        if run(b.cmd)[2] != want:
-            sys.exit(f"big program: {l} prints something else")
-        vals[l] = STAT([run(b.cmd)[0] for _ in range(RUNS)])
+        vals[l] = statistics.median(checked_times(run, b.cmd, want, RUNS))
     rows.append(("run time of the optimised program", vals))
     ref = {name: v for name, v in ref_rows}
     rows = [(m, {**{k: ref.get(m, {}).get(k) for k in ("fledge", "rust") if ref.get(m, {}).get(k) is not None}, **v}) for m, v in rows]

@@ -152,6 +152,42 @@ assert all(not k.lower().startswith("fledge") for r in points for k in r.others)
 from embed import run
 from unittest.mock import patch
 from types import SimpleNamespace
+from samples import record, checked_times
+seen = {}
+record(seen, "test", b"match", "sample")
+record(seen, "test", b"match", "sample")
+try:
+    record(seen, "test", b"changed", "sample")
+except ValueError:
+    pass
+else:
+    raise AssertionError("an earlier output was lost")
+runs = iter([(99, 2, 0.1, "same"), (1, 2, 0.2, "same"), (2, 2, 0.3, "same")])
+assert checked_times(lambda _: next(runs), "fake", "same", 2) == [1, 2]
+runs = iter([(99, 2, 0.1, "same"), (1, 2, 0.2, "wrong"), (2, 2, 0.3, "same")])
+try:
+    checked_times(lambda _: next(runs), "fake", "same", 2)
+except ValueError:
+    pass
+else:
+    raise AssertionError("a wrong output was timed")
+# Only the first launch is discarded. A failed rerun cannot keep the old sample.
+from parallel import bench as parallel
+from contextlib import redirect_stdout
+import io
+built = {"C": (["test"], "source.c")}
+with patch.object(parallel, "HERE", sys.argv[1]), patch.object(parallel, "prepare", return_value=built), \
+        patch.object(parallel.os, "getloadavg", return_value=(0, 0, 0), create=True), redirect_stdout(io.StringIO()):
+    good = lambda n: (n, n, b"answer", None)
+    with patch.object(parallel, "once", side_effect=[good(1), good(2), good(3), good(4), good(5)]):
+        parallel.measure("psum", "compiled", 2, [1, 4], [])
+    path = Path(sys.argv[1]) / "results" / "psum.json"
+    assert json.loads(path.read_text())["compiled"]["C"]["s"] == {"1": 2, "4": 4}
+    with patch.object(parallel, "once", side_effect=[good(1), (None, None, None, "failed")]):
+        parallel.measure("psum", "compiled", 1, [1], [])
+    row = json.loads(path.read_text())["compiled"]["C"]
+    assert row["s"] == row["mb"] == {"4": 4}
+
 def sample(check, ms):
     return SimpleNamespace(stdout=json.dumps(dict(ms=ms, load_ms=0, check=check)))
 engines = {"Fledge interp": ["a"], "Lua": ["b"]}

@@ -22,7 +22,8 @@ JAVA = os.path.join(BREW, "openjdk@27", "bin")
 PYTHON = shutil.which("python3.15") or os.path.join(BREW, "python@3.15", "bin", "python3.15")
 THREADS = [1, 4, 8, 16, 28]
 sys.path.insert(0, os.path.join(ROOT, "bench"))
-from marks import mark_row  # noqa: E402
+from marks import TOL, mark_row, ties  # noqa: E402
+from samples import record  # noqa: E402
 
 # full: the compiled table; small: the scripting table; check: quick correctness size (ref.py computes it)
 OWN = {
@@ -388,9 +389,9 @@ def measure(w, table, runs, threads, only):
         r.setdefault(col, {"s": {}, "mb": {}, "src": None})
     for t in threads:
         best = {}
-        for _ in range(runs):  # versions interleaved, best of runs
+        for i in range(runs + 1):  # first launch of each column is a check only
             for col in built:
-                if fixed(w, col) and t != 28:
+                if (i == 0 and col in outs) or (fixed(w, col) and t != 28):
                     continue
                 cmd = clbg_recipe(col, w, t)[1] if (w in CLBG and col == "Java") else built[col][0]
                 if col in ("Java", "Kotlin") and w not in CLBG:
@@ -403,13 +404,18 @@ def measure(w, table, runs, threads, only):
                 if col in best and best[col] is None:
                     continue
                 o = text(o) if w not in ("mandelbrot",) else o
-                outs.setdefault(col, o)
+                record(outs, col, o, w)
+                if i == 0:
+                    continue
                 b = best.get(col)
                 best[col] = (s, mb) if b is None else (min(b[0], s), min(b[1], mb))
         for col, b in best.items():
             if b:
                 r[col]["s"][str(t)] = round(b[0], 4)
                 r[col]["mb"][str(t)] = round(b[1], 1)
+            else:
+                r[col]["s"].pop(str(t), None)
+                r[col]["mb"].pop(str(t), None)
         print(f"{w} {table} threads={t}: " + ", ".join(f"{c} {b[0]:.3g}" for c, b in best.items() if b), flush=True)
     ref = next(iter(outs.values()), None)
     for col, o in outs.items():
@@ -542,16 +548,15 @@ def tables():
                           and not x.get("differs")}
                 if f and others:
                     best = min(others, key=others.get) if w != "http" else max(others, key=others.get)
-                    worse = f > others[best] * 1.03 if w != "http" else f < others[best] * 0.97
-                    if worse:
+                    worse = f > others[best] if w != "http" else f < others[best]
+                    if worse and not ties(f, others[best], TOL, w == "http"):
                         summary.setdefault(table, []).append(f"{w} @{t}: {fl} {num(f)} vs {best} {num(others[best])}")
     text_ = "\n".join(parts)
     readme = os.path.join(HERE, "README.md")
     r = open(readme).read()
     a, b = r.index("<!-- results -->") + len("<!-- results -->"), r.index("<!-- /results -->")
     open(readme, "w").write(r[:a] + "\n\n" + text_ + "\n" + r[b:])
-    # the tables are already marked with marks.mark_row (also the higher-is-better ones, which bench/marks.py run
-    # over the file would not recognise); charts.py draws the bars
+    # Tables already have marks from mark_row. Draw their charts.
     subprocess.run([sys.executable, os.path.join(ROOT, "bench", "charts.py"), readme], check=True)
     short_table(res)
     json.dump(summary, open(os.path.join(HERE, "results", "losses.json"), "w"), indent=1)
