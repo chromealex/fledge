@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import ci_jobs
 import release_evidence as re_
 from release_evidence import Bad, load, plan_errors, roadmap, validate
 
@@ -224,7 +225,10 @@ class Evidence(unittest.TestCase):
         self.assertIn("after says tag", errors())
 
     def test_all_green(self):
-        good = {"headSha": A, "event": "workflow_dispatch", "status": "completed", "conclusion": "success", "jobs": [{"name": "linux", "conclusion": "success"}, {"name": "mac", "conclusion": "success"}]}
+        required = ci_jobs.plan("workflow_dispatch", "refs/heads/main", "", "all")
+        jobs = [{"name": ci_jobs.shown(k, n), "conclusion": "success"} for k in required for n in required[k]]
+        good = {"headSha": A, "headBranch": "main", "event": "workflow_dispatch", "status": "completed",
+                "conclusion": "success", "jobs": jobs}
 
         def job(end):
             return {**good, "jobs": good["jobs"] + [{"name": "win", "conclusion": end}]}
@@ -235,6 +239,12 @@ class Evidence(unittest.TestCase):
                         (6, "win still running"), (7, "completed success"), (8, "in_progress"), (9, "completed cancelled")):
             with self.assertRaisesRegex(re_.Bad, want):
                 re_.all_green(A, [n] if n else [], runs.get)
+
+        # A filtered dispatch on another branch can have the same commit.
+        for change, want in (({"headBranch": "other"}, "main"),
+                             ({"jobs": [j for j in jobs if j["name"] != "oldest macOS arm64"]}, "oldest macOS arm64")):
+            with self.assertRaisesRegex(re_.Bad, want):
+                re_.all_green(A, [1], lambda n: {**good, **change})
 
     def test_repeated_keys(self):
         with self.assertRaises(Bad):

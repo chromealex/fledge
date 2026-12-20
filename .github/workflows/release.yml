@@ -140,6 +140,10 @@ jobs:
         with:
           name: fledge-${{ matrix.target }}
           path: dist
+      # This runner has none of the libraries installed by the build job.
+      - name: libzip for the macOS archive tests
+        if: runner.os == 'macOS' && matrix.part != 'language'
+        run: brew list --versions libzip >/dev/null 2>&1 || brew install libzip
       - name: the compiler from the archive
         run: |
           python3 --version || { mkdir -p ~/bin && printf '#!/bin/sh\nexec python "$@"\n' > ~/bin/python3 && cygpath -w ~/bin >> "$GITHUB_PATH"; }

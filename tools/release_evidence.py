@@ -47,6 +47,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import ci_jobs
+
 ROOT = Path(__file__).resolve().parent.parent
 PLAN = "release-1.0-rev2/ACCEPTANCE.json"
 ROADMAP = "release-1.0-rev2/ROADMAP-1.0.md"
@@ -251,6 +253,7 @@ def gh_runs(commit):
 def all_green(commit, runs, ci=gh_run):
     """The number of a CI run of `commit` in which every job is green. A run of a branch leaves jobs out without a trace
     and one of main skips some, so only a run started by hand counts: it has them all."""
+    required = ci_jobs.plan("workflow_dispatch", "refs/heads/main", "", "all")
     why = []
     for n in runs:
         r = ci(n)
@@ -259,10 +262,15 @@ def all_green(commit, runs, ci=gh_run):
             why.append(f"{n} is of {str(r.get('headSha'))[:12]}")
         elif r.get("event") != "workflow_dispatch":
             why.append(f"{n} was not started by hand, so it has not every job")
+        elif r.get("headBranch") != "main":
+            why.append(f"{n} was not run on main")
         elif bad or not r.get("jobs") or r.get("status") != "completed" or r.get("conclusion") != "success":
             why.append(f"{n}: " + (", ".join(bad) or f"{r.get('status')} {r.get('conclusion')}"))
         else:
-            return n
+            missing = ci_jobs.complete(required, {j["name"]: j["conclusion"] for j in r["jobs"]})
+            if not missing:
+                return n
+            why.append(f"{n}: " + ", ".join(missing))
     raise Bad(f"no completely green CI run of {commit[:12]}: " + ("; ".join(why) or "there is no run"))
 
 
