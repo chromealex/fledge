@@ -162,13 +162,16 @@ int main(void) {
     fl_fn_Vec3__Vec3 mv = mover(b);
     Vec3 moved = mv.fn(mv.ctx, a);
     printf("mover: %g %g %g\n", moved.x, moved.y, moved.z);
-    // kept: the counter and its array stay over the calls after it
+    // The counter keeps its array and map across calls on the host thread.
     fl_fn_void__long c = counter();
     geo_keep();
     for (int i = 0; i < 3; i++) greet(fl_cstr("between"));
     long long c1 = (long long)c.fn(c.ctx), c2 = (long long)c.fn(c.ctx);
     greet(fl_cstr("between"));
     long long c3 = (long long)c.fn(c.ctx);
+    geo_keep();
+    for (int i = 0; i < 3; i++) greet(fl_cstr("between"));
+    if (c.fn(c.ctx) != 6) return 1;
     printf("counter: %lld %lld %lld\n", c1, c2, c3);
 
     printf("ptr_echo: %d\n", ptr_echo(&calls) == (void *)&calls);

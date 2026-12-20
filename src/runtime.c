@@ -7753,6 +7753,9 @@ TN void tn_lib_globals_ready(void) {
 // A call from the host, or (top = 0) of a function value that C got: that one frees nothing, as the function value
 // itself is memory of an earlier call.
 TN void tn_lib_enter(tn_lib_frame *f, int top) {
+    // A function value can grow a captured map or array in another arena.
+    // Use the same owner tracking as for callbacks from C (tn_outside).
+    if (!top) __atomic_store_n(&tn_cb_ran, 1, __ATOMIC_RELAXED);
     if (!tn_lib_ready) {
         tn_lib_init();
         tn_lib_ready = 1;

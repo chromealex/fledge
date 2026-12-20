@@ -227,14 +227,17 @@ enum Problem { TooBig, Negative }
 	return (s, v) => tag+":"+s+"="+str(v)
 }
 
-fn tick(seen: [long]) -> long {
-	push(seen, long(len(seen)))
-	return sum(seen)
+fn tick(seen: [long], counts: {int: long}) -> long {
+	let i = len(seen)
+	push(seen, long(i))
+	counts[i] = sum(seen)
+	return counts[i]
 }
 
 @export fn counter() -> fn() -> long {
 	let seen: [long] = []
-	return () => tick(seen)
+	let counts: {int: long} = {}
+	return () => tick(seen, counts)
 }
 
 @export fn mover(d: Vec3) -> fn(Vec3) -> Vec3 {
