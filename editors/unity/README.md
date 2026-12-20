@@ -41,3 +41,23 @@ Set `UNITY_EDITOR` and `FLEDGE_BIN` to absolute executable paths and run
 `bash editors/unity/Tests~/smoke.sh`. The test prints its temporary project path.
 It checks import, regeneration and a missing kernel. When compute is available
 it dispatches the shader and verifies all four results.
+
+## Runtime compilation on a Mac
+
+Build the [Metal bridge](../metal) and put `libFledgeMetal.dylib` in `Assets/Plugins` for macOS.
+The package includes the C# wrapper in Runtime. Use only a trusted, self-contained kernel.
+An async method in the game can pass the text of `scale.fdg` directly.
+
+```csharp
+using (var kernel = new Fledge.Shaders.FledgeMetal())
+{
+    var data = new float[] { 1, 2, 3, 4 };
+    var first = await kernel.RunAsync(source, "scale", data, 4);
+    var again = await kernel.RunAsync(source, "scale", data, 4);
+    UnityEngine.Debug.Log(again.Reused); // True
+}
+```
+
+Keep one instance across edits and await each operation before disposing it.
+This runs on a separate Metal queue with CPU readback. It does not create a Unity ComputeShader asset.
+To test both paths, set `FLEDGE_METAL` to the absolute path of the library before running the smoke test.

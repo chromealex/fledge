@@ -55,6 +55,16 @@ Choose the compiler and entry in the editor and rebuild after source changes.
 These tools generate compute code. The game binds resources and dispatches work.
 For a file with several entries, `--entry` selects one on every target. A missing name leaves the output untouched.
 
+## Runtime compute
+
+[Godot](https://github.com/chromealex/fledge/tree/main/editors/godot) can load the SPIR-V bytes
+directly into a local RenderingDevice and cache the compute pipeline.
+The [macOS example](https://github.com/chromealex/fledge/tree/main/editors/metal) compiles trusted
+Fledge source inside the host and caches the latest Metal pipeline. Unity has a C# wrapper.
+The [Unreal C++ example](https://github.com/chromealex/fledge/tree/main/editors/unreal/FledgeShaders/Examples/Mac) runs the bridge on a worker.
+Both examples dispatch one float buffer and read it back. They do not replace the engine renderer.
+On a cache miss the graphics driver still has to prepare the pipeline.
+
 ## Types
 
 | Type | Meaning |

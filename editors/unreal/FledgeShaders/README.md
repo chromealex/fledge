@@ -77,3 +77,7 @@ In an Unreal Editor development build, run `Automation RunTests Fledge.Shaders.C
 console to test the actual plugin's argument and HLSL checks. For an end-to-end check, generate the sample,
 retry with `missing` and confirm the original file is unchanged, then register and dispatch the shader as above.
 The final editor build and GPU dispatch require a local UE5 installation.
+
+For runtime compilation on macOS, see the [standalone Metal example](Examples/Mac).
+It uses a worker with a private command queue and sends one float buffer back to the CPU.
+This example does not change the editor plugin or the Unreal renderer.
