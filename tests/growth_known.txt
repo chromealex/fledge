@@ -5,7 +5,6 @@ interpret 440 dict, copy, field by a function
 interpret 440 dict, copy, field of element
 interpret 440 dict, copy, global
 interpret 440 dict, copy, inner array
-interpret 440 dict, copy, local
 interpret 440 dict, copy, map value
 interpret 440 dict, copy, queue
 interpret 441 dict, copy, stack
@@ -15,7 +14,6 @@ interpret 440 dict, function, field by a function
 interpret 440 dict, function, field of element
 interpret 440 dict, function, global
 interpret 440 dict, function, inner array
-interpret 440 dict, function, local
 interpret 440 dict, function, map value
 interpret 440 dict, function, queue
 interpret 440 dict, function, stack
@@ -25,7 +23,6 @@ interpret 441 dict, literal, field by a function
 interpret 441 dict, literal, field of element
 interpret 440 dict, literal, global
 interpret 441 dict, literal, inner array
-interpret 441 dict, literal, local
 interpret 440 dict, literal, map value
 interpret 440 dict, literal, queue
 interpret 440 dict, literal, stack
@@ -35,7 +32,6 @@ interpret 96 enum, array inside, field by a function
 interpret 96 enum, array inside, field of element
 interpret 96 enum, array inside, global
 interpret 96 enum, array inside, inner array
-interpret 96 enum, array inside, local
 interpret 96 enum, array inside, map value
 interpret 96 enum, array inside, queue
 interpret 96 enum, array inside, stack
@@ -45,7 +41,6 @@ interpret 64 enum, function, field by a function
 interpret 64 enum, function, field of element
 interpret 64 enum, function, global
 interpret 64 enum, function, inner array
-interpret 64 enum, function, local
 interpret 64 enum, function, map value
 interpret 64 enum, function, queue
 interpret 64 enum, function, stack
@@ -55,7 +50,6 @@ interpret 64 enum, literal, field by a function
 interpret 64 enum, literal, field of element
 interpret 64 enum, literal, global
 interpret 64 enum, literal, inner array
-interpret 64 enum, literal, local
 interpret 64 enum, literal, map value
 interpret 64 enum, literal, queue
 interpret 64 enum, literal, stack
@@ -65,7 +59,6 @@ interpret 192 grid, arrays, field by a function
 interpret 192 grid, arrays, field of element
 interpret 192 grid, arrays, global
 interpret 192 grid, arrays, inner array
-interpret 192 grid, arrays, local
 interpret 192 grid, arrays, map value
 interpret 192 grid, arrays, queue
 interpret 192 grid, arrays, stack
@@ -75,7 +68,6 @@ interpret 43 grid, copy, field by a function
 interpret 43 grid, copy, field of element
 interpret 43 grid, copy, global
 interpret 43 grid, copy, inner array
-interpret 43 grid, copy, local
 interpret 43 grid, copy, map value
 interpret 43 grid, copy, queue
 interpret 43 grid, copy, stack
@@ -85,7 +77,6 @@ interpret 107 grid, literal, field by a function
 interpret 107 grid, literal, field of element
 interpret 107 grid, literal, global
 interpret 107 grid, literal, inner array
-interpret 107 grid, literal, local
 interpret 107 grid, literal, map value
 interpret 107 grid, literal, queue
 interpret 107 grid, literal, stack
@@ -95,7 +86,6 @@ interpret 224 grid, map, field by a function
 interpret 224 grid, map, field of element
 interpret 224 grid, map, global
 interpret 224 grid, map, inner array
-interpret 224 grid, map, local
 interpret 224 grid, map, map value
 interpret 224 grid, map, queue
 interpret 224 grid, map, stack
@@ -105,7 +95,6 @@ interpret 75 ints, array, field by a function
 interpret 75 ints, array, field of element
 interpret 75 ints, array, global
 interpret 75 ints, array, inner array
-interpret 75 ints, array, local
 interpret 75 ints, array, map value
 interpret 75 ints, array, queue
 interpret 75 ints, array, stack
@@ -115,7 +104,6 @@ interpret 75 ints, copy, field by a function
 interpret 75 ints, copy, field of element
 interpret 75 ints, copy, global
 interpret 75 ints, copy, inner array
-interpret 75 ints, copy, local
 interpret 75 ints, copy, map value
 interpret 75 ints, copy, queue
 interpret 75 ints, copy, stack
@@ -125,7 +113,6 @@ interpret 75 ints, filter, field by a function
 interpret 75 ints, filter, field of element
 interpret 75 ints, filter, global
 interpret 75 ints, filter, inner array
-interpret 75 ints, filter, local
 interpret 75 ints, filter, map value
 interpret 75 ints, filter, queue
 interpret 75 ints, filter, stack
@@ -135,7 +122,6 @@ interpret 171 ints, function, field by a function
 interpret 171 ints, function, field of element
 interpret 171 ints, function, global
 interpret 171 ints, function, inner array
-interpret 171 ints, function, local
 interpret 171 ints, function, map value
 interpret 171 ints, function, queue
 interpret 171 ints, function, stack
@@ -145,7 +131,6 @@ interpret 245 ints, json, field by a function
 interpret 245 ints, json, field of element
 interpret 245 ints, json, global
 interpret 245 ints, json, inner array
-interpret 245 ints, json, local
 interpret 246 ints, json, map value
 interpret 245 ints, json, queue
 interpret 245 ints, json, stack
@@ -155,7 +140,6 @@ interpret 64 ints, literal, field by a function
 interpret 64 ints, literal, field of element
 interpret 64 ints, literal, global
 interpret 64 ints, literal, inner array
-interpret 64 ints, literal, local
 interpret 64 ints, literal, map value
 interpret 64 ints, literal, queue
 interpret 64 ints, literal, stack
@@ -165,7 +149,6 @@ interpret 75 ints, map, field by a function
 interpret 75 ints, map, field of element
 interpret 75 ints, map, global
 interpret 75 ints, map, inner array
-interpret 75 ints, map, local
 interpret 75 ints, map, map value
 interpret 75 ints, map, queue
 interpret 75 ints, map, stack
@@ -175,7 +158,6 @@ interpret 75 ints, range, field by a function
 interpret 75 ints, range, field of element
 interpret 75 ints, range, global
 interpret 75 ints, range, inner array
-interpret 75 ints, range, local
 interpret 75 ints, range, map value
 interpret 75 ints, range, queue
 interpret 75 ints, range, stack
@@ -185,7 +167,6 @@ interpret 75 ints, slice, field by a function
 interpret 75 ints, slice, field of element
 interpret 75 ints, slice, global
 interpret 75 ints, slice, inner array
-interpret 75 ints, slice, local
 interpret 75 ints, slice, map value
 interpret 75 ints, slice, queue
 interpret 75 ints, slice, stack
@@ -195,7 +176,6 @@ interpret 684 ints, unique, field by a function
 interpret 683 ints, unique, field of element
 interpret 684 ints, unique, global
 interpret 683 ints, unique, inner array
-interpret 684 ints, unique, local
 interpret 684 ints, unique, map value
 interpret 684 ints, unique, queue
 interpret 683 ints, unique, stack
@@ -205,7 +185,6 @@ interpret 42 str, function, field by a function
 interpret 42 str, function, field of element
 interpret 43 str, function, global
 interpret 43 str, function, inner array
-interpret 43 str, function, local
 interpret 43 str, function, map value
 interpret 43 str, function, queue
 interpret 42 str, function, stack
@@ -215,7 +194,6 @@ interpret 64 str, interpolation, field by a function
 interpret 64 str, interpolation, field of element
 interpret 64 str, interpolation, global
 interpret 64 str, interpolation, inner array
-interpret 64 str, interpolation, local
 interpret 64 str, interpolation, map value
 interpret 64 str, interpolation, queue
 interpret 64 str, interpolation, stack
@@ -225,7 +203,6 @@ interpret 43 str, join, field by a function
 interpret 43 str, join, field of element
 interpret 43 str, join, global
 interpret 43 str, join, inner array
-interpret 43 str, join, local
 interpret 43 str, join, map value
 interpret 43 str, join, queue
 interpret 43 str, join, stack
@@ -235,7 +212,6 @@ interpret 53 str, replace, field by a function
 interpret 53 str, replace, field of element
 interpret 53 str, replace, global
 interpret 53 str, replace, inner array
-interpret 53 str, replace, local
 interpret 53 str, replace, map value
 interpret 53 str, replace, queue
 interpret 53 str, replace, stack
@@ -245,7 +221,6 @@ interpret 43 str, slice, field by a function
 interpret 43 str, slice, field of element
 interpret 43 str, slice, global
 interpret 43 str, slice, inner array
-interpret 43 str, slice, local
 interpret 43 str, slice, map value
 interpret 43 str, slice, queue
 interpret 43 str, slice, stack
@@ -255,7 +230,6 @@ interpret 53 str, str, field by a function
 interpret 53 str, str, field of element
 interpret 53 str, str, global
 interpret 53 str, str, inner array
-interpret 53 str, str, local
 interpret 53 str, str, map value
 interpret 53 str, str, queue
 interpret 53 str, str, stack
@@ -265,7 +239,6 @@ interpret 43 str, upper, field by a function
 interpret 43 str, upper, field of element
 interpret 43 str, upper, global
 interpret 43 str, upper, inner array
-interpret 43 str, upper, local
 interpret 43 str, upper, map value
 interpret 43 str, upper, queue
 interpret 43 str, upper, stack
@@ -275,7 +248,6 @@ interpret 107 strs, array, field by a function
 interpret 106 strs, array, field of element
 interpret 107 strs, array, global
 interpret 106 strs, array, inner array
-interpret 107 strs, array, local
 interpret 107 strs, array, map value
 interpret 106 strs, array, queue
 interpret 107 strs, array, stack
@@ -285,7 +257,6 @@ interpret 75 strs, copy, field by a function
 interpret 75 strs, copy, field of element
 interpret 75 strs, copy, global
 interpret 75 strs, copy, inner array
-interpret 75 strs, copy, local
 interpret 75 strs, copy, map value
 interpret 75 strs, copy, queue
 interpret 75 strs, copy, stack
@@ -295,7 +266,6 @@ interpret 75 strs, filter, field by a function
 interpret 75 strs, filter, field of element
 interpret 75 strs, filter, global
 interpret 75 strs, filter, inner array
-interpret 75 strs, filter, local
 interpret 75 strs, filter, map value
 interpret 75 strs, filter, queue
 interpret 75 strs, filter, stack
@@ -305,7 +275,6 @@ interpret 85 strs, function, field by a function
 interpret 85 strs, function, field of element
 interpret 85 strs, function, global
 interpret 85 strs, function, inner array
-interpret 85 strs, function, local
 interpret 85 strs, function, map value
 interpret 85 strs, function, queue
 interpret 85 strs, function, stack
@@ -315,7 +284,6 @@ interpret 43 strs, keys, field by a function
 interpret 43 strs, keys, field of element
 interpret 43 strs, keys, global
 interpret 43 strs, keys, inner array
-interpret 43 strs, keys, local
 interpret 43 strs, keys, map value
 interpret 43 strs, keys, queue
 interpret 43 strs, keys, stack
@@ -325,7 +293,6 @@ interpret 85 strs, literal, field by a function
 interpret 85 strs, literal, field of element
 interpret 85 strs, literal, global
 interpret 85 strs, literal, inner array
-interpret 85 strs, literal, local
 interpret 85 strs, literal, map value
 interpret 85 strs, literal, queue
 interpret 85 strs, literal, stack
@@ -335,7 +302,6 @@ interpret 340 strs, map, field by a function
 interpret 340 strs, map, field of element
 interpret 340 strs, map, global
 interpret 340 strs, map, inner array
-interpret 340 strs, map, local
 interpret 340 strs, map, map value
 interpret 340 strs, map, queue
 interpret 340 strs, map, stack
@@ -345,7 +311,6 @@ interpret 352 strs, split, field by a function
 interpret 352 strs, split, field of element
 interpret 352 strs, split, global
 interpret 352 strs, split, inner array
-interpret 352 strs, split, local
 interpret 352 strs, split, map value
 interpret 352 strs, split, queue
 interpret 352 strs, split, stack
@@ -355,7 +320,6 @@ interpret 96 struct, array inside, field by a function
 interpret 96 struct, array inside, field of element
 interpret 96 struct, array inside, global
 interpret 96 struct, array inside, inner array
-interpret 96 struct, array inside, local
 interpret 96 struct, array inside, map value
 interpret 96 struct, array inside, queue
 interpret 96 struct, array inside, stack
@@ -365,7 +329,6 @@ interpret 64 struct, function, field by a function
 interpret 64 struct, function, field of element
 interpret 64 struct, function, global
 interpret 64 struct, function, inner array
-interpret 64 struct, function, local
 interpret 64 struct, function, map value
 interpret 64 struct, function, queue
 interpret 64 struct, function, stack
@@ -375,7 +338,6 @@ interpret 64 struct, literal, field by a function
 interpret 64 struct, literal, field of element
 interpret 64 struct, literal, global
 interpret 64 struct, literal, inner array
-interpret 64 struct, literal, local
 interpret 64 struct, literal, map value
 interpret 64 struct, literal, queue
 interpret 64 struct, literal, stack
@@ -385,7 +347,6 @@ interpret 96 struct, map inside, field by a function
 interpret 96 struct, map inside, field of element
 interpret 96 struct, map inside, global
 interpret 96 struct, map inside, inner array
-interpret 96 struct, map inside, local
 interpret 96 struct, map inside, map value
 interpret 96 struct, map inside, queue
 interpret 96 struct, map inside, stack
@@ -395,7 +356,6 @@ interpret 96 struct, slice inside, field by a function
 interpret 96 struct, slice inside, field of element
 interpret 96 struct, slice inside, global
 interpret 96 struct, slice inside, inner array
-interpret 96 struct, slice inside, local
 interpret 96 struct, slice inside, map value
 interpret 96 struct, slice inside, queue
 interpret 96 struct, slice inside, stack
