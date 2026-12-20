@@ -1,0 +1,101 @@
+// Signed fixed-point values. All products fit in the double-width intermediate.
+
+value struct Q16 {
+	raw: int
+}
+
+fn raw16(x: long) -> Q16 {
+	if x>2147483647 {
+		return Q16 { raw: 2147483647 }
+	}
+	if x<-2147483648 {
+		return Q16 { raw: -2147483648 }
+	}
+	return Q16 { raw: int(x) }
+}
+
+fn q16(n: int) -> Q16 {
+	return raw16(long(n)*65536)
+}
+
+fn ratio16(n: int, d: int) -> Q16 {
+	return raw16(long(n)*65536/long(d))
+}
+
+fn -(x: Q16) -> Q16 {
+	return raw16(-long(x.raw))
+}
+
+fn +(x: Q16, y: Q16) -> Q16 {
+	return raw16(long(x.raw)+long(y.raw))
+}
+
+fn -(x: Q16, y: Q16) -> Q16 {
+	return raw16(long(x.raw)-long(y.raw))
+}
+
+fn *(x: Q16, y: Q16) -> Q16 {
+	return raw16(long(x.raw)*long(y.raw)/65536)
+}
+
+fn /(x: Q16, y: Q16) -> Q16 {
+	return ratio16(x.raw, y.raw)
+}
+
+fn ==(x: Q16, y: Q16) -> bool {
+	return x.raw==y.raw
+}
+
+fn <(x: Q16, y: Q16) -> bool {
+	return x.raw<y.raw
+}
+
+value struct Q32 {
+	raw: long
+}
+
+fn raw32(x: i128) -> Q32 {
+	if x>9223372036854775807 {
+		return Q32 { raw: 9223372036854775807 }
+	}
+	if x<-9223372036854775808 {
+		return Q32 { raw: -9223372036854775808 }
+	}
+	return Q32 { raw: long(x) }
+}
+
+fn q32(n: int) -> Q32 {
+	return raw32(i128(n)*4294967296)
+}
+
+fn ratio32(n: long, d: long) -> Q32 {
+	return raw32(i128(n)*4294967296/i128(d))
+}
+
+fn -(x: Q32) -> Q32 {
+	return raw32(-i128(x.raw))
+}
+
+fn +(x: Q32, y: Q32) -> Q32 {
+	return raw32(i128(x.raw)+i128(y.raw))
+}
+
+fn -(x: Q32, y: Q32) -> Q32 {
+	return raw32(i128(x.raw)-i128(y.raw))
+}
+
+fn *(x: Q32, y: Q32) -> Q32 {
+	return raw32(i128(x.raw)*i128(y.raw)/4294967296)
+}
+
+fn /(x: Q32, y: Q32) -> Q32 {
+	return ratio32(x.raw, y.raw)
+}
+
+fn ==(x: Q32, y: Q32) -> bool {
+	return x.raw==y.raw
+}
+
+fn <(x: Q32, y: Q32) -> bool {
+	return x.raw<y.raw
+}

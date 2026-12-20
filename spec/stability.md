@@ -74,6 +74,7 @@ What may change in 1.x even when stable:
 | `crypto` | stable | |
 | `csv` | experimental | no `csv.read` into structs yet |
 | `encoding` | stable | |
+| `fixed` | experimental | signed Q16.16 and Q32.32 values |
 | `fs` | stable | |
 | `html` | stable | |
 | `http` | stable | |
@@ -147,6 +148,7 @@ Modules: functions may be added, renamed or take other arguments in those marked
 | `postgres` | names and options | values go to the server as parameters, not as text of the query |
 | `prop` | names, which cases are drawn | a failure names a seed that repeats it |
 | `reflect` | names, the binary format | |
+| `fixed` | constructor names | integer scaling, rounding toward zero and saturation |
 | `js` | names | handles stay until they are released |
 | `llm` | follows the interfaces of the providers | a key goes only to the address of the provider, or to the `base_url` that you set |
 | `vector` | names, shared with shaders | results are the same in every mode |

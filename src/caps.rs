@@ -43,6 +43,7 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("config", "reader", READ),
     ("collections", "*", 0),
     ("csv", "open", READ),
+    ("fixed", "*", 0),
     ("fs", "list walk info exists is_dir lines", READ),
     ("fs", "make_dir remove rename temp_file temp_dir", WRITE),
     ("fs", "copy", READ | WRITE),
