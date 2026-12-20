@@ -36,10 +36,17 @@ fn main() {
 	reject(dir+"version"+ext, "incompatible plugin version")
 	reject(dir+"size"+ext, "incompatible plugin table size")
 	reject(dir+"sig"+ext, "incompatible plugin signature")
+	reject(dir+"changed"+ext, "incompatible plugin signature")
 	reject(dir+"method"+ext, "missing plugin method")
 	reject(dir+"create"+ext, "cannot create plugin object")
 	let path = dir+"one"+ext
 	reject(path+"\0suffix", "expected an absolute plugin path and a valid output buffer")
+	let old = adapter.open(dir+"v1"+ext)?
+	let independent: api.Transform = old
+	assert api.apply(independent, 5000000000)?==5000000000
+	assert api.score(independent, 0.25, -2)?==2.25
+	assert api.count(independent)?==1
+	adapter.close(old)?
 	let a = adapter.open(path)?
 	let b = adapter.open(dir+"two"+ext)?
 	let all: [api.Transform] = [Local { bias: 9 }, a, b]

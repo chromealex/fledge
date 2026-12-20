@@ -7,6 +7,17 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cp "$here"/plugins/* "$tmp/"
 cd "$tmp"
+dir=$(pwd -P)
+compiler=${CC:-cc}
+libs=()
+case $(uname -s) in
+    Darwin) ext=.dylib; flags=(-dynamiclib -fPIC) ;;
+    MINGW*|MSYS*|CYGWIN*) ext=.dll; flags=(-shared); dir=$(cygpath -m "$dir"); compiler=${CC:-gcc} ;;
+    *) ext=.so; flags=(-shared -fPIC); libs=(-ldl -pthread) ;;
+esac
+# An independently compiled provider must work unchanged with today's adapter.
+cxx=${CXX:-$(command -v c++ || command -v g++ || command -v clang++)}
+"$cxx" -std=c++11 -O2 -Wall -Wextra -Werror "${flags[@]}" provider_v1.cpp -o "v1$ext"
 bind() { "$fledge" bind adapter.fdg --plugin api.fdg Transform; }
 reject() {
     if "$fledge" bind failed.fdg --plugin bad.fdg Transform >out 2>&1; then
@@ -43,14 +54,13 @@ for src in api adapter host; do "$fledge" fmt --check "$src.fdg"; done
 "$fledge" check host.fdg
 "$fledge" build host.fdg -o fast
 "$fledge" build --release host.fdg -o native
-dir=$(pwd -P)
-compiler=${CC:-cc}
-libs=()
-case $(uname -s) in
-    Darwin) ext=.dylib; flags=(-dynamiclib -fPIC) ;;
-    MINGW*|MSYS*|CYGWIN*) ext=.dll; flags=(-shared); dir=$(cygpath -m "$dir"); compiler=${CC:-gcc} ;;
-    *) ext=.so; flags=(-shared -fPIC); libs=(-ldl -pthread) ;;
-esac
+# A real same-size ABI mismatch from a renamed method. The loader must
+# reject it before calling create, even though its C parameter types match.
+mkdir changed
+sed 's/fn apply(/fn apply_v2(/' api.fdg >changed/api.fdg
+"$fledge" bind changed/adapter.fdg --plugin changed/api.fdg Transform
+cp provider.c changed/
+"$compiler" -std=c11 -O2 -Wall -Wextra -Werror "${flags[@]}" changed/provider.c -o "changed$ext"
 for variant in one:ONE two:SECOND query:NO_QUERY version:BAD_VERSION size:BAD_SIZE sig:BAD_SIGNATURE method:BAD_METHOD create:FAIL_CREATE; do
     "$compiler" -std=c11 -O2 -Wall -Wextra -Werror "${flags[@]}" -D"${variant#*:}" provider.c -o "${variant%:*}$ext"
 done
