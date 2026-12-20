@@ -67,7 +67,7 @@ than main, and main keeps building.
 | Own deflate: in or out, after its measurement | 20 Dec, evening |
 | PNG writer: the second and last measurement decides; if it fails, after 1.0 | 20 Dec, evening |
 | Third trial run of the release (release.yml by hand, makes no release) | after the Linux and Windows repairs |
-| Complete sharing check, then the memory growth of the `parallel for` repair | 21 Dec |
+| Verify sharing checks across platforms and measure memory growth after the `parallel for` repair | 21 Dec |
 | Memory: new values that calls give back (first step) | 21 Dec |
 | Memory: functions that store into the data of their parameters (second step) | 22 or 23 Dec |
 | Memory: loops that call function values, replacing inside a called function, the rest | until 28 Dec, new dates after the second step |
@@ -88,7 +88,8 @@ the hot reload repair and a workaround for zlib 1.2.11 in the test data generato
   ends. The way around is `pop`. Fix before the 1.0 freeze.
 - A loop that stores a value in a second place and replaces it later may grow. Loops under `--interpret` need not be flat.
 - An object of a user's own C library stays in one task (FDG0012); other tasks talk to it through a channel.
-- Until the complete sharing check is in main: inside `parallel for`, store only directly through the loop's own item.
+- Parallel loops can update an item's fields through helpers. The compiler checks aliases and rejects changes to
+  shared data. Duplicate items in a loop that updates them give FDG1034. See spec/concurrency.md for limits.
 - Release builds of chains with thousands of links take seconds. The playground will allow 85 `else if`, 50 links in other
   chains and 50 levels of nesting.
 - Shader helpers take storage, workgroup and uniform arrays by name. They cannot return buffers or take local arrays,

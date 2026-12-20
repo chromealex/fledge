@@ -110,6 +110,9 @@ Data can form cycles only through arrays, maps and structs, because they are sha
 frees whole chunks without looking at the values in them, so a cycle costs nothing: it is freed with the region
 that made it, or with the arena that a keep loop stored it into. No type needs a rule of its own.
 
+Data with a cycle in it cannot be copied to another thread (`spawn f(x)`, `send`, `wait`, `lock`): the copy follows the
+cycle and stops with FDG1009, "stack overflow". Pass indices into an array instead of references.
+
 ## Limits
 
 - A value stored into a long-lived container stays as long as the container when the store is not in a keep loop

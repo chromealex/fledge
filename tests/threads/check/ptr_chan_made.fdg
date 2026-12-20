@@ -1,0 +1,5 @@
+// expect FDG0012 "a ptr" only
+fn main() {
+	let c: chan[ptr] = channel(1)
+	print(len(c))
+}

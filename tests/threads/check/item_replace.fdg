@@ -1,0 +1,21 @@
+// expect FDG0011 "may be the item of another part"
+struct Ent {
+	name: str
+	x: f64
+	path: [int]
+	target: Ent?
+	f: fn(f64) -> f64
+}
+
+fn make() -> [Ent] {
+	return map(range(0, 9), i => Ent { name: "a", x: 0.0, path: [], target: none, f: v => v+1.0 })
+}
+
+fn main() {
+	let es = make()
+	let one = es[0]
+	parallel for i in 0..8 {
+		es[i] = one
+		es[i].x = 1.0
+	}
+}

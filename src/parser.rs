@@ -1526,7 +1526,7 @@ impl Parser {
                 (ex(EK::Int(0), a.sp), a, true)
             };
             let body = self.block()?;
-            return Ok(SK::Conc(Box::new(Conc::For { name, nsp, a, b, each, body, id: 0, end: 0, sums: vec![], keeps: false })));
+            return Ok(SK::Conc(Box::new(Conc::For { name, nsp, a, b, each, body, id: 0, end: 0, sums: vec![], keeps: Default::default(), own: Default::default() })));
         }
         let open = self.cur().sp;
         let mut lines = vec![];
@@ -1556,7 +1556,7 @@ impl Parser {
         if empty {
             self.errs.push(Diag::new("FDG0012", open, "`parallel { }` needs lines: let a = f(x)"));
         }
-        Ok(SK::Conc(Box::new(Conc::Block { lines, keeps: false })))
+        Ok(SK::Conc(Box::new(Conc::Block { lines, keeps: Default::default() })))
     }
 
     /// One of these names, which are no keywords.

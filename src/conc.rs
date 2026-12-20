@@ -136,7 +136,7 @@ pub fn lower(p: &mut Prog, run: bool) -> bool {
     });
     let spawns = found.iter().any(|x| x.0);
     // before any function is lowered, as a body may call each of them
-    let mut stores: HashMap<usize, _> = (0..p.funcs.len()).filter(|i| found[*i].1).map(|i| (i, crate::check::all_part_stores(p, &p.funcs[i].body))).collect();
+    let mut stores: HashMap<usize, _> = (0..p.funcs.len()).filter(|i| found[*i].1).map(|i| (i, crate::check::all_part_stores(p, &p.funcs[i]))).collect();
     for i in 0..p.funcs.len() {
         let f = &p.funcs[i];
         if f.ext.is_some() || !found[i].1 && !(spawns && (f.name == "main" || f.is_test)) {
@@ -432,8 +432,8 @@ impl Low<'_> {
         let sp = s.sp;
         match s.k {
             SK::Conc(c) => match *c {
-                Conc::For { a, b, each, body, id, .. } => self.par_for(a, b, each, body, id, sp, out),
-                Conc::Block { lines, .. } => self.par_lines(lines, sp, out),
+                Conc::For { a, b, each, body, id, own, keeps, .. } => self.par_for(a, b, each, body, id, own.into_inner(), keeps.into_inner(), sp, out),
+                Conc::Block { lines, keeps } => self.par_lines(lines, keeps.into_inner(), sp, out),
                 Conc::Lock { m, body, id, .. } => self.lock(m, body, id, sp, out),
             },
             SK::Each(_, _, c, body, id) if matches!(c.ty, Ty::Handle(CHAN, _)) => self.receive_all(c, body, id, sp, out),
@@ -711,7 +711,7 @@ impl Low<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn par_for(&mut self, a: Expr, b: Expr, each: bool, body: Vec<Stmt>, id: usize, sp: Span, out: &mut Vec<Stmt>) {
+    fn par_for(&mut self, a: Expr, b: Expr, each: bool, body: Vec<Stmt>, id: usize, own: Option<Own>, seen: Option<u8>, sp: Span, out: &mut Vec<Stmt>) {
         let mut decl = vec![id];
         declared(&body, &mut decl);
         // the sums: `total += e` of a long or u64 from outside
@@ -732,11 +732,24 @@ impl Low<'_> {
         });
         let (lo, hi, acc) = (self.local(Ty::Long), self.local(Ty::Long), self.local(Ty::Arr(Box::new(st.clone()))));
         let rs: Vec<usize> = sums.iter().map(|_| self.local(st.clone())).collect();
+        let mut check = None;
         let (from, to) = if each {
             let items = self.local(b.ty.clone());
             let n = ex(EK::Call("len".into(), sp, vec![var(items, &b.ty, sp)], Callee::Builtin(B::Len)), sp, Ty::Int);
+            let t = b.ty.clone();
             out.push(let_(items, b, false));
+            if let Some((_, name)) = own {
+                check = Some(distinct(var(items, &t, sp), long(int(0, sp)), long(n.clone()), &name, sp));
+            }
             (long(int(0, sp)), long(n))
+        } else if let Some((Some((v, _)), name)) = own {
+            // by its number: the body may name it only in a loop of its own, which is a function by now
+            let es = var(v, &self.ty(v), sp);
+            let (from, to) = (self.local(Ty::Long), self.local(Ty::Long));
+            out.push(let_(from, long(a), false));
+            out.push(let_(to, long(b), false));
+            check = Some(distinct(es, var(from, &Ty::Long, sp), var(to, &Ty::Long, sp), &name, sp));
+            (var(from, &Ty::Long, sp), var(to, &Ty::Long, sp))
         } else {
             (long(a), long(b))
         };
@@ -805,7 +818,7 @@ impl Low<'_> {
         });
         // a slot of data keeps it in both; what goes into the item itself may be memory in the interpreter only
         let stores = self.stores.0.get(&id).copied().unwrap_or(0);
-        let keeps = if keeps { 3 } else { stores };
+        let keeps = both(if keeps { 3 } else { stores }, seen, sp);
         let mut flags = int(sums.len() as i128 | (keeps as i128) << 8, sp);
         for &o in &slot_arrs {
             let t = self.ty(o);
@@ -816,6 +829,7 @@ impl Low<'_> {
             }
         }
         let cl = self.outline(part, &[lo, hi, acc], "parallel for");
+        out.extend(check);
         let call = conc(op::PAR_FOR, vec![from, to, cl, flags], sp, if sums.is_empty() { Ty::Void } else { at.clone() });
         if sums.is_empty() {
             out.push(stmt(SK::Expr(call), sp));
@@ -830,7 +844,7 @@ impl Low<'_> {
     }
 
     /// `parallel { }`: deep in recursion the lines as they are, else closures for the runtime
-    fn par_lines(&mut self, lines: Vec<Line>, sp: Span, out: &mut Vec<Stmt>) {
+    fn par_lines(&mut self, lines: Vec<Line>, seen: Option<u8>, sp: Span, out: &mut Vec<Stmt>) {
         let plain: Vec<Stmt> = lines
             .iter()
             .map(|l| match &l.name {
@@ -839,10 +853,10 @@ impl Low<'_> {
             })
             .collect();
         let mut par = vec![];
-        self.par_lines_conc(lines, sp, &mut par);
+        self.par_lines_conc(lines, seen, sp, &mut par);
         out.push(stmt(SK::If(conc(op::DEEP, vec![], sp, Ty::Bool), plain, par), sp));
     }
-    fn par_lines_conc(&mut self, lines: Vec<Line>, sp: Span, out: &mut Vec<Stmt>) {
+    fn par_lines_conc(&mut self, lines: Vec<Line>, seen: Option<u8>, sp: Span, out: &mut Vec<Stmt>) {
         let mut cls = vec![];
         let stores = lines.first().and_then(|l| self.stores.1.get(&l.sp.s)).copied().unwrap_or(0);
         let mut keeps = false;
@@ -866,7 +880,7 @@ impl Low<'_> {
         }
         let ft = Ty::Fn(vec![], Box::new(Ty::Void));
         let arr = ex(EK::Array(cls), sp, Ty::Arr(Box::new(ft)));
-        out.push(stmt(SK::Expr(conc(op::PAR_LINES, vec![arr, int(if keeps { 3 } else { stores as i128 }, sp), text(at.join(" "), sp)], sp, Ty::Void)), sp));
+        out.push(stmt(SK::Expr(conc(op::PAR_LINES, vec![arr, int(both(if keeps { 3 } else { stores }, seen, sp) as i128, sp), text(at.join(" "), sp)], sp, Ty::Void)), sp));
         for ((n, nsp), id, slot, t, lsp) in named {
             let v = item(var(slot, &Ty::Arr(Box::new(t.clone())), lsp), &t);
             out.push(stmt(SK::Let(n, nsp, lsp, false, None, v, id), lsp));
@@ -1222,6 +1236,23 @@ fn look_expr(e: &Expr, f: &mut dyn FnMut(&Expr), id: &mut dyn FnMut(usize)) {
 }
 pub fn each_expr_mut(b: &mut [Stmt], f: &mut dyn FnMut(&mut Expr)) {
     walk(b, f, &mut |_| {});
+}
+/// What parts store in memory from outside, so that it outlives the part: `stores` goes by the types, `seen` is what the
+/// check for shared data met (src/check/shared.rs). The first must cover the second. Should it ever not, the memory is
+/// kept all the same, and with FLEDGE_SELF_CHECK set, as in our tests, the compiler stops.
+fn both(stores: u8, seen: Option<u8>, sp: Span) -> u8 {
+    let seen = seen.unwrap_or(0);
+    if seen & !stores == 0 {
+        return stores;
+    }
+    if std::env::var_os("FLEDGE_SELF_CHECK").is_some() {
+        panic!("line {}: parts store memory ({seen}) that the memory rule does not see ({stores})", sp.line);
+    }
+    3
+}
+/// Stops when a struct stands twice in items from to to-1 of `es`, which the parts change in place (FDG1034).
+fn distinct(es: Expr, from: Expr, to: Expr, name: &str, sp: Span) -> Stmt {
+    stmt(SK::Expr(conc(op::DISTINCT, vec![es, from, to, text(format!("{} {name}", sp.line), sp)], sp, Ty::Void)), sp)
 }
 /// Calls `f` for every statement in `b`, also those in blocks and in arms of matches.
 fn each_stmt(b: &[Stmt], f: &mut dyn FnMut(&Stmt)) {

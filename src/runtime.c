@@ -1140,6 +1140,22 @@ TN int32_t tn_finish(void) {
 // For a program embedded in another one (see embed.rs): no signal handlers and no change to stdout. Errors
 // come back from tn_catch like from tn_try, but output stays on stdout.
 TN_VAR int tn_embedded;
+// What a module of std finds out on its first use and keeps for the process (several threads may be first at once):
+//   static int state; if (tn_once(&state)) { ...; tn_once_end(&state, 1); }
+// tn_once gives 1 to the one thread that does the work; the others wait for it. After that it is one atomic read.
+// tn_once_end with 0: it did not work, so the next call tries again.
+TN __attribute__((noinline)) int tn_once_first(int *state) {
+    for (;;) {
+        int was = 0;
+        if (__atomic_compare_exchange_n(state, &was, 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE)) return 1;
+        if (was == 2) return 0;
+#ifndef __wasi__ // no threads there
+        sched_yield();
+#endif
+    }
+}
+TN int tn_once(int *state) { return __atomic_load_n(state, __ATOMIC_ACQUIRE) != 2 && tn_once_first(state); }
+TN void tn_once_end(int *state, int ok) { __atomic_store_n(state, ok ? 2 : 0, __ATOMIC_RELEASE); }
 TN void tn_init_embedded(void) { static int done = 0; if (!done) { tn_bytes_init(); done = 1; } tn_embedded = 1; }
 // The end of tn_catch. A function of its own: when a coroutine waited, f ended on another thread, and the compiler may
 // keep the address of a thread's variable for a whole function.
@@ -5557,7 +5573,9 @@ static char *tn_part_guarded(tn_group *g, int64_t p) {
         tn_nest = before;
         return e;
     }
-    int64_t n = g->hi - g->lo, a = g->lo + (int64_t)((__int128)n * p / g->parts), b = g->lo + (int64_t)((__int128)n * (p + 1) / g->parts);
+    // The distance between two long bounds can exceed INT64_MAX. Only the endpoints fit in a long.
+    __int128 n = (__int128)g->hi - g->lo;
+    int64_t a = (int64_t)(g->lo + n * p / g->parts), b = (int64_t)(g->lo + n * (p + 1) / g->parts);
     return tn_run_guarded(g->cl, 3, a, b, g->nred ? (int64_t)&g->accs[p] : 0);
 }
 // Takes parts of g until none is left. The owner keeps what its parts make in its own memory, another thread
@@ -5724,7 +5742,8 @@ static void tn_group_run(tn_group *g) {
 }
 // parallel for: items lo to hi-1, nred sums; gives the sums as an array, or null
 static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int keeps) {
-    int64_t n = hi - lo, threads = tn_cores();
+    __int128 n = (__int128)hi - lo;
+    int64_t threads = tn_cores();
     // bit 0: a part keeps memory that it made; bit 1: it does in the interpreter, which has value structs on the heap;
     // bits above: a slot array is also read under another name (src/conc.rs), so one thread runs it
     int serial = keeps >> 2;
@@ -6787,10 +6806,71 @@ static void tn_graph_run(tn_graph *g, int64_t line) {
     }
 }
 
+// The position of an item of p that stands there before too, or -1. Items mostly lie in the order they were made in.
+static int64_t tn_twice_far(void *const *p, int64_t n) {
+    uint64_t cap = 16;
+    while (cap < (uint64_t)n * 2) cap *= 2;
+    void **t = calloc((size_t)cap, sizeof *t);
+    if (!t) return -2;
+    int64_t r = -1;
+    for (int64_t i = 0; i < n && r < 0; i++) {
+        uint64_t j = ((uint64_t)(uintptr_t)p[i] >> 3) * 0x9E3779B97F4A7C15ull >> 20 & (cap - 1);
+        while (t[j] && t[j] != p[i]) j = (j + 1) & (cap - 1);
+        if (t[j]) r = i;
+        t[j] = p[i];
+    }
+    free(t);
+    return r;
+}
+static int64_t tn_twice(void *const *p, int64_t n) {
+    int64_t k = 1;
+    while (k < n && (uintptr_t)p[k] > (uintptr_t)p[k - 1]) k++;
+    if (k >= n) return -1;
+    uintptr_t lo = (uintptr_t)p[0], hi = lo;
+    for (int64_t i = 1; i < n; i++) {
+        uintptr_t x = (uintptr_t)p[i];
+        if (x < lo) lo = x;
+        if (x > hi) hi = x;
+    }
+    uint64_t bits = (uint64_t)((hi - lo) >> 3) + 1;
+    if (bits > (uint64_t)n * 128 + 4096) return tn_twice_far(p, n);
+    uint64_t *seen = calloc((size_t)(bits / 64 + 1), 8);
+    if (!seen) return -2;
+    int64_t r = -1;
+    for (int64_t i = 0; i < n && r < 0; i++) {
+        uint64_t x = (uint64_t)(((uintptr_t)p[i] - lo) >> 3), m = 1ull << (x & 63);
+        if (seen[x >> 6] & m) r = i;
+        seen[x >> 6] |= m;
+    }
+    free(seen);
+    return r;
+}
+// `parallel for` changes items from to to-1 of a in place: no struct may stand there twice. what: "LINE NAME".
+static void tn_distinct(tn_arr *a, int64_t from, int64_t to, const tn_str *what) {
+    if (!a) return;
+    // a part with an index outside of the array reports it, or has an `if` around its change
+    if (from < 0) from = 0;
+    if (to > a->len) to = a->len;
+    if (to <= from || to - from < 2) return;
+    void *const *p = (void *const *)a->p + from;
+    int64_t k = tn_twice(p, to - from), line = atoll(what->d), i = 0;
+    if (k == -1) return;
+    if (k < 0) tn_panic(10, line, 0, 0);
+    while (p[i] != p[k]) i++;
+    char m[400];
+    // a text of the program has no zero byte at its end
+    const char *name = (const char *)memchr(what->d, ' ', (size_t)what->len) + 1;
+    int n = (int)(what->d + what->len - name);
+    snprintf(m, sizeof m, "items %lld and %lld of %.*s are the same struct, and the parts of this `parallel for` change their items in place, so two parts would change it at the same time; give each item a struct of its own (a new one with the same values), or use `for`",
+             (long long)(from + i), (long long)(from + k), n > 80 ? 80 : n, name);
+    tn_conc_fail("FDG1034", m, line);
+}
+
 // The operations; the numbers are those of `op` in src/ast.rs.
 TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
     switch (op) {
     case 0: return (int64_t)tn_par_for(a, b, (void *)c, d & 255, (int)(d >> 8));
+    case 38: tn_distinct((tn_arr *)a, b, c, (tn_str *)d); return 0;
     case 37: return (int64_t)tn_hand((void *)a); // a function value for C code that calls it on other threads
     case 36: { // the same array data under two names?
         tn_arr *x = (tn_arr *)a, *y = (tn_arr *)b;
@@ -6924,8 +7004,9 @@ static void tn_lib_protect(char *p, size_t n, int on) {
         return;
     }
 #if !defined(_WIN32) && !defined(__wasi__) // no mprotect on Windows (VirtualProtect is not worth it here) or wasm
-    static size_t pg;
-    if (!pg) { long k = sysconf(_SC_PAGESIZE); pg = k > 0 ? (size_t)k : 4096; }
+    static size_t page; // the host may call from several threads
+    size_t pg = __atomic_load_n(&page, __ATOMIC_RELAXED);
+    if (!pg) { long k = sysconf(_SC_PAGESIZE); pg = k > 0 ? (size_t)k : 4096; __atomic_store_n(&page, pg, __ATOMIC_RELAXED); }
     lo = (char *)(((uintptr_t)p + pg - 1) & ~(uintptr_t)(pg - 1));
     hi = (char *)((uintptr_t)(p + n) & ~(uintptr_t)(pg - 1));
     if (hi <= lo) lo = hi = p + n;

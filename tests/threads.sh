@@ -1,13 +1,15 @@
 #!/bin/bash
-# Tests of spec/concurrency.md beyond tests/run.sh: the thread tests of tests/ok with 1, 2, 8 and 128 threads and
-# again and again (an order of threads that fails shows up sooner or later), the same C with every malloc filled
-# with digits (memory read before it is written), many types sent between threads (tests/threads_desc.py), which
-# values stay on their thread (tests/threads_ptr.py), who
-# else may have an array of slots (tests/threads_slots.py), the errors of tests/threads/check and tests/threads/runtime, and with
-# --tsan ThreadSanitizer on the C of each.
+# Tests of spec/concurrency.md beyond tests/run.sh: the thread tests of tests/ok with 1, 2, 8 and 128 threads
+# and again and again (an order of threads that fails shows up sooner or later), the same C with every malloc
+# filled with digits (memory read before it is written), many types sent between threads
+# (tests/threads_desc.py), which values stay on their thread (tests/threads_ptr.py), what parts may store in
+# items (tests/threads_items.py) and not through other values (tests/threads_holders.py), who
+# else may have an array of slots (tests/threads_slots.py), the errors of
+# tests/threads/check and tests/threads/runtime, and with --tsan ThreadSanitizer on the C of each.
 # Usage: tests/threads.sh [path to fledge] [--tsan]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 here=$(cd "$(dirname "$0")" && pwd)
+export FLEDGE_SELF_CHECK=1 # the compiler stops when its two views of what parts store differ (src/conc.rs, `both`)
 tsan=0; [ "$2" = --tsan ] && tsan=1
 [ $tsan = 1 ] || echo "SKIP ThreadSanitizer: only with --tsan"
 dir=$(mktemp -d)
@@ -26,7 +28,7 @@ static void *fill_malloc(size_t n) { void *p = (malloc)(n); if (p) memset(p, '7'
 #define malloc(n) fill_malloc(n)
 END
 
-for f in "$here"/ok/{parallel,parallel_items,parallel_items_nested,tasks,channels,shared,thread_values,shared_data,rings,job_graphs,job_aliases,function_values,function_values_cycles}.fdg "$here"/memory/parallel_rounds.fdg; do
+for f in "$here"/ok/{parallel,parallel_items,parallel_items_nested,tasks,channels,shared,shared_names,items_in_place,thread_values,shared_data,rings,job_graphs,job_aliases,function_values,function_values_cycles}.fdg "$here"/memory/parallel_rounds.fdg; do
     grep -q '^test ' "$f" && for n in 1 2 8 128; do # `fledge test` refuses a program without tests (FDG0031)
         for mode in "" --interpret; do
             out=$(FLEDGE_THREADS=$n limit 120 "$fledge" test $mode "$f") || fail "test $mode $f ($n threads): $(echo "$out" | head -c 600)"
@@ -102,9 +104,20 @@ END
     "$fledge" build --release --emit-c "$dir/all.c" "$dir/first.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
     clang -O1 -g -fsanitize=thread -w "$dir/all.c" -o "$dir/tsan" -lm -lpthread >"$dir/log" 2>&1 || fail "tsan build of first: $(head -c 600 "$dir/log")"
     for i in 1 2 3 4 5; do TSAN_OPTIONS=halt_on_error=1 limit 120 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan first parallel: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
+    # the first use of a module by several threads at once: what it finds out then, it keeps for all
+    first_use() { # name, flags of the linker, use lines, expression of i that is a text
+        printf '%b\n\nfn main() {\n\tlet out = array(64, "")\n\tparallel for i in 0..64 { out[i] = %s }\n\tassert len(unique(out))==1\n}\n' "$3" "$4" >"$dir/use.fdg"
+        "$fledge" build --release --emit-c "$dir/all.c" "$dir/use.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
+        clang -O1 -g -fsanitize=thread -w "$dir/all.c" -o "$dir/tsan" -lm -lpthread $2 >"$dir/log" 2>&1 || { fail "tsan build of $1: $(head -c 600 "$dir/log")"; return; }
+        for i in 1 2 3 4 5 6 7 8; do TSAN_OPTIONS=halt_on_error=1 limit 120 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan first use of $1: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
+    }
+    first_use terminal "" "use terminal" 'terminal.color("text", "red")'
+    sodium=$(pkg-config --libs libsodium 2>/dev/null || { [ -d /opt/homebrew/opt/libsodium ] && echo "-L/opt/homebrew/lib -lsodium"; })
+    if [ -n "$sodium" ]; then first_use crypto "$sodium" "use crypto" 'crypto.sha256("text")'; else echo "SKIP first use of crypto: no libsodium"; fi
+    if [ "$(uname -s)" = Darwin ]; then first_use objc "-lobjc -framework Foundation" "use objc\\n\\nfn known(name: str) -> str {\\n\\tlet s = objc.sel(name)\\n\\treturn name\\n}" 'known("length"+str(i%1))'; fi
 fi
 
-for t in threads_ptr threads_slots; do
+for t in threads_ptr threads_share threads_holders threads_items threads_slots; do
     out=$(python3 "$here/$t.py" "$fledge") || fail "$t: $(echo "$out" | head -20 | cut -c1-400)"
 done
 
@@ -183,6 +196,9 @@ for f in "$here"/threads/check/*.fdg; do
     "$fledge" check "$dir/a.fdg" >"$dir/out" && { fail "accepted: $f"; continue; }
     grep -q "\"code\":\"$code\"" "$dir/out" || { fail "$f: want $code, got $(head -c 400 "$dir/out")"; continue; }
     [ -z "$text" ] || grep -qF -- "$text" "$dir/out" || fail "$f: message without \"$text\": $(head -c 400 "$dir/out")"
+    if echo "$head" | grep -q ' only$'; then # one error, not a second one that follows from it
+        [ "$(grep -o '"code":' "$dir/out" | wc -l)" -eq 1 ] || fail "$f: more than one error: $(head -c 400 "$dir/out")"
+    fi
     if echo "$head" | grep -q ' fix$'; then
         grep -q '"fix"' "$dir/out" || fail "$f: no fix"
         after=$(sed -n 's,^// after: ,,p' "$f")

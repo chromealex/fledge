@@ -19,6 +19,7 @@ Rust without lifetimes, borrows or methods (traits: `interface`, experimental); 
 | iterators | `map(xs, v => v * 2)`, `filter(xs, v => v > 1)`, `sum(xs)` |
 | `entry(k).or_insert(0)` | `get(m, "a", 0)` |
 | `thread::spawn`, rayon | `let t = spawn work(5)`, `wait(t)`, `parallel for i in 0..n { show(i) }` |
+| `Send`, `Sync`, `iter_mut().par_bridge()` | a compile error (FDG0011, FDG0012): `let n = atomic(0)`, `lock mu as v { }`, a channel, or `parallel for q in ps { q.x += 1.0 }`, where each part changes its own `q` |
 
 ## Habits that are wrong in Fledge
 
