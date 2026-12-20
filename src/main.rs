@@ -886,11 +886,6 @@ fn temp_dir(t0: Instant) -> std::path::PathBuf {
     dir
 }
 
-extern "C" {
-    #[link_name = "_exit"]
-    fn libc_exit(code: i32) -> !;
-}
-
 /// `fledge run`: compile `prog` in memory and run its main; `prog_args` go to the program. With `hot`, the main
 /// file, functions are replaced when the files of the program change (`--hot`, src/hot.rs): calls go through a
 /// table of code addresses, and each reload compiles the program into a module of its own.

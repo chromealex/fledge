@@ -475,7 +475,7 @@ fn prepare(p: &Prog, home: &dyn Fn(Span) -> Option<usize>) -> Option<Pre> {
     let roots = if conc && !sure { (0..p.funcs.len()).filter(|i| mine(*i)).collect() } else { look.clone() };
     let mut all: Vec<One> = p.funcs.iter().map(|_| One::default()).collect();
     let mut calls: Vec<u32> = vec![];
-    let mut one = |i: usize, o: &mut One, calls: &mut Vec<u32>| {
+    let one = |i: usize, o: &mut One, calls: &mut Vec<u32>| {
         let f = &p.funcs[i];
         o.from = calls.len();
         if f.ext.is_some() {
