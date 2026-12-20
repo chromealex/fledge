@@ -1124,94 +1124,100 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.4; median of 3 runs. Upper an
 
 ## vector
 
-`particles`: particles moved in steps: add, scale, normalize, dot and a bounce per particle and step.
-`transform`: each frame a model matrix from a quaternion, a camera (`look_at`) and a projection, then points
-projected. Compiled: 200k particles x 100 steps, 1M points x 100 frames, all in f32: the components of Fledge's
-`vec3` and `mat4` are f32 (`float`), C uses structs of `float` by value (with -ffp-contract=off, as Fledge), Rust
-glam's Vec3, Mat4 and Quat. The sums at the end are f64 in every language. Interpreters: 1/5 of both counts, each
-language with a small vector class (Lua a metatable, Ruby a Struct).
+`particles` moves 200,000 particles for 100 steps. Each step adds and scales vectors, normalizes velocity,
+takes a dot product and checks for a bounce. `transform` projects a million points across 100 frames. Each
+frame builds a model matrix from a quaternion, a view matrix with `look_at` and a projection matrix.
 
-`vec3` and `mat4` are the built-in vector types, the same as in shaders (`a + b * dt`, `v.y = -v.y`), and values
-(spec/values.md): an array of vec3 holds the numbers inline, and operators work in registers, so the release build
-is as fast as C. Before f32 and value structs it took 0.52 s and 0.46 s (vec3 on the heap, f64).
-Rust with glam is 3 times slower in `particles` (not looked into).
+The compiled programs use f32 components. Fledge stores the built-in `vec3` and `mat4` values inline in
+arrays (spec/values.md). The benchmark allocates those arrays at the known input size. C passes structs of
+`float` by value and uses `-ffp-contract=off`, as Fledge does. Rust uses glam's Vec3, Mat4 and Quat.
+All programs accumulate sums in f64.
 
-Output check: the compiled versions print the same numbers, except that clang and rustc join sin and cos of one
-angle into one sincos call on macOS, whose last bit can differ from sinf and cosf, which every Fledge mode calls;
-`transform` then differs in the 10th digit, so outputs are compared with a relative tolerance of 1e-6.
-Python, PHP, Node.js, Bun, Lua, LuaJIT and Ruby compute in f64 (none of them has f32 vectors; Math.fround in
-JS would not give the bits of sinf either): their output is checked against Fledge's with a tolerance of 1e-5.
+On macOS, clang and rustc can combine sin and cos into a single sincos call. Fledge calls sinf and cosf
+separately in every mode. The last bits of `transform` can therefore differ. The compiled checks use a
+relative tolerance of 1e-6.
 
-Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust) and interpreters (bench/modules/interpreters.py: `fledge run --interpret`, `fledge run` (JIT) for reference, Python 3.15, PHP 8.6, Node.js 22, Bun, Lua 5.5, LuaJIT 2.1, Ruby 4.0). Apple M3 Ultra, macOS 15.6, rustc 1.99.1, Apple clang 17, 2026-12-18, load 15 (other agents); best of 5 runs (`bench.py 5 --min`), re-measured after all merges.
+The interpreter table uses one fifth of both counts and includes the Fledge JIT for reference. Python, PHP,
+Node.js, Bun, Lua, LuaJIT and Ruby use f64 and small vector classes (a metatable in Lua and a Struct in Ruby).
+The checks against Fledge use a relative tolerance of 1e-5.
+
+Run with `python3 bench/modules/vector/bench.py 5 --min`. Time and memory are the best of five runs.
+The source is revision `e2f10974`. The compiler was built from these sources before the commit, so its
+version string still shows `aa235891bf`. The run took place on 2026-12-20 from 21:51:07 to 21:52:07 MSK
+on an Apple M3 Ultra with macOS 15.6. Unity and other test processes were active in the background.
+The load averages were 11.0 for the compiled tables and 10.8 for the interpreter tables.
+
+The toolchains were Apple clang 17, rustc 1.99.1 and glam 0.29.3. The other runtimes were Python 3.15.2,
+PHP 8.6.1, Node.js 26.14.0, Bun 1.4.5, Lua 5.5.1, LuaJIT 2.1 and Ruby 4.0.10.
 
 ### vector: run time, seconds
 
-<!-- chart: vector-run-time unit=" s" title="vector: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 15.1" -->
+<!-- chart: vector-run-time unit=" s" title="vector: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-20, load 11.0" -->
 ![vector: run time, seconds](../charts/vector-run-time.svg)
 
 | | fledge --release | fledge | c | rust glam |
 |---|---:|---:|---:|---:|
-| particles, 200k x 100 | 🟢 **0.0243** | 🔴 0.0762 | 0.0252 | 🔴 0.0762 |
-| transform, 1000k x 100 | 0.1 | 🔴 0.265 | 🟢 **0.0953** | 0.115 |
+| particles, 200k x 100 | 🟢 **0.023** | 🔴 0.0755 | 0.0246 | 🔴 0.0745 |
+| transform, 1000k x 100 | 🟢 **0.0944** | 🔴 0.263 | 🟢 **0.0941** | 0.112 |
 
 ### vector: peak memory, MB
 
-<!-- chart: vector-memory unit=" MB" title="vector: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 15.1" -->
+<!-- chart: vector-memory unit=" MB" title="vector: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-20, load 11.0" -->
 ![vector: peak memory, MB](../charts/vector-memory.svg)
 
 | | fledge --release | fledge | c | rust glam |
 |---|---:|---:|---:|---:|
-| particles | 🔴 11.9 | 🔴 11.9 | 🟢 **5.8** | 6.0 |
-| transform | 🔴 14.8 | 🔴 14.8 | 🟢 **12.6** | 🟢 **12.9** |
+| particles | 🟢 **5.9** | 🔴 8.1 | 🟢 **5.8** | 6.0 |
+| transform | 🟢 **12.7** | 🔴 14.1 | 🟢 **12.6** | 🟢 **12.9** |
 
 ### vector: size of the program, KB
 
-<!-- chart: vector-size unit=" KB" title="vector: size of the program, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 15.1" -->
+<!-- chart: vector-size unit=" KB" title="vector: size of the program, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-20, load 11.0" -->
 ![vector: size of the program, KB](../charts/vector-size.svg)
 
 | | fledge --release | fledge | c | rust glam |
 |---|---:|---:|---:|---:|
-| vec | 69 | 70 | 🟢 **33** | 🔴 443 |
+| vec | 73 | 73 | 🟢 **33** | 🔴 443 |
 
 ### vector: size of the source
 
-<!-- chart: vector-source unit="" title="vector: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 15.1" -->
+<!-- chart: vector-source unit="" title="vector: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-20, load 11.0" -->
 ![vector: size of the source](../charts/vector-source.svg)
 
 | | fledge --release | c | rust glam |
 |---|---:|---:|---:|
 | lines | 64 | 🔴 95 | 🟢 **49** |
-| tokens | 🟢 **695** | 🔴 2104 | 836 |
+| tokens | 🟢 **710** | 🔴 2104 | 836 |
 
 ### vector, interpreters: run time, seconds
 
-<!-- chart: vector-interp-run-time unit=" s" title="vector, interpreters: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.9" -->
+<!-- chart: vector-interp-run-time unit=" s" title="vector, interpreters: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-20, load 10.8" -->
 ![vector, interpreters: run time, seconds](../charts/vector-interp-run-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| particles, 40k x 20 | 0.213 | 🟢 **0.0126** | 0.843 | 0.609 | 0.196 | 0.0801 | 🔴 2.22 | 0.115 | 1.25 |
-| transform, 200k x 20 | 0.491 | 🟢 **0.0208** | 0.969 | 0.499 | 0.101 | 0.0382 | 0.745 | 0.0287 | 🔴 1.55 |
+| particles, 40k x 20 | 0.207 | 🟢 **0.013** | 0.838 | 0.597 | 0.103 | 0.0795 | 🔴 2.21 | 0.113 | 1.23 |
+| transform, 200k x 20 | 0.503 | 🟢 **0.0215** | 0.96 | 0.497 | 0.0869 | 0.0379 | 0.747 | 0.0286 | 🔴 1.55 |
 
 ### vector, interpreters: peak memory, MB
 
-<!-- chart: vector-interp-memory unit=" MB" title="vector, interpreters: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.9" -->
+<!-- chart: vector-interp-memory unit=" MB" title="vector, interpreters: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-20, load 10.8" -->
 ![vector, interpreters: peak memory, MB](../charts/vector-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| particles | 93.3 | 🟢 **15.7** | 23.9 | 33.3 | 🔴 136.9 | 67.5 | 51.3 | 47.8 | 23.7 |
-| transform | 🟢 **14.6** | 16.8 | 43.1 | 47.1 | 🔴 93.0 | 45.4 | 33.9 | 37.4 | 30.9 |
+| particles | 🟢 **10.2** | 17.9 | 23.9 | 32.9 | 🔴 127.7 | 67.6 | 53.4 | 47.9 | 23.0 |
+| transform | 🟢 **13.3** | 20.1 | 43.0 | 47.3 | 🔴 106.0 | 45.6 | 33.9 | 37.4 | 31.0 |
 
 ### vector, interpreters: size of the source
 
-<!-- chart: vector-interp-source unit="" title="vector, interpreters: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.9" -->
+<!-- chart: vector-interp-source unit="" title="vector, interpreters: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-20, load 10.8" -->
 ![vector, interpreters: size of the source](../charts/vector-interp-source.svg)
 
 | | fledge interp | python | php | node | lua | ruby |
 |---|---:|---:|---:|---:|---:|---:|
 | lines | 🟢 **64** | 🟢 **65** | 67 | 🟢 **64** | 🔴 78 | 72 |
-| tokens | 🟢 **695** | 1488 | 🔴 2091 | 1645 | 1652 | 1440 |
+| tokens | 🟢 **710** | 1488 | 🔴 2091 | 1645 | 1652 | 1440 |
 
 ## image
 
