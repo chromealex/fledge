@@ -185,6 +185,12 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
   This also works for a single field of a local initialized with a fresh struct literal immediately
   before the loop. Neither bound nor the right side may refer to that local. Earlier aliases, a helper
   that sets the field or a different array slot each round need the compiled backends for reuse.
+- A counted loop can also replace a `[[int]]` field of a struct parameter and then work with the
+  new cells. For example, each round can assign `s.rows = [[i], [i]]`, increment `s.rows[0][0]` and
+  add that cell to a local total. The interpreter checks the whole body. The initializer must build
+  a fresh grid from scalar inputs without reading the old grid, even through another parameter.
+  Only assignments to cells or scalar locals and assertions using those cells or scalars may follow.
+  Calls that could save a row and writes to other containers rule out this reuse.
 
 ## For the compiler
 

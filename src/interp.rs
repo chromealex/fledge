@@ -1202,10 +1202,80 @@ impl<'a> C<'a> {
         self.facts.cleans(cond, body)
     }
 
+    /// A parameter may have other names. Before the assignment, permit no
+    /// way to reach the previous grid through *any* of them. Afterwards only
+    /// scalar values may leave the new grid. As with a local overwrite the
+    /// final round (and anything allocated before the loop) must stay alive.
+    fn overwrites_grid(&self, body: &[Stmt]) -> bool {
+        let [Stmt { k: SK::Assign(l, None, r), .. }, tail @ ..] = body else { return false };
+        if tail.is_empty() || !matches!(&l.ty, Ty::Arr(t) if matches!(&**t, Ty::Arr(u) if **u == Ty::Int)) {
+            return false;
+        }
+        let EK::Field(x, _, _, field) = &l.k else { return false };
+        let Some(owner) = crate::fast::var(x) else { return false };
+        if !matches!(x.ty, Ty::Struct(_)) || self.p.is_value(&x.ty) { return false; }
+
+        // Before the write, only scalar locals and constants. In the tail
+        // also allow cells of precisely this field, checking both indices.
+        fn number(e: &Expr, grid: Option<(usize, usize)>) -> bool {
+            if !matches!(e.ty, Ty::Int | Ty::Bool) { return false; }
+            match &e.k {
+                EK::Int(_) | EK::Bool(_) | EK::Var(..) => true,
+                EK::Bin(_, l, r) => number(l, grid) && number(r, grid),
+                EK::Neg(x) | EK::Not(x) | EK::Inv(x) => number(x, grid),
+                EK::Index(row, j) => {
+                    let EK::Index(rows, i) = &row.k else { return false };
+                    let EK::Field(x, _, _, field) = &rows.k else { return false };
+                    matches!(grid, Some((id, f)) if f == *field && crate::fast::var(x) == Some(id))
+                        && number(i, grid) && number(j, grid)
+                }
+                _ => false,
+            }
+        }
+        fn fresh(e: &Expr) -> bool {
+            match &e.k {
+                EK::Array(items) => items.iter().all(fresh),
+                EK::Call(_, _, a, Callee::Builtin(B::Array)) => number(&a[0], None) && number(&a[1], None),
+                _ => number(e, None),
+            }
+        }
+        // A computed row is lowered to map(array(n, closure), make => make()).
+        // Check the actual captures AND the lifted constructor. In particular
+        // a pure call could read an alias, and a call in a capture could keep one.
+        fn mapped(p: &Prog, e: &Expr) -> bool {
+            let EK::Call(_, _, a, Callee::Builtin(B::Map)) = &e.k else { return false };
+            let EK::Call(_, _, items, Callee::Builtin(B::Array)) = &a[0].k else { return false };
+            let EK::Fun(params, row) = &a[1].k else { return false };
+            if !number(&items[0], None) { return false; }
+            if number(&items[1], None) { return fresh(row); }
+            let EK::Closure(id, captures) = &items[1].k else { return false };
+            let EK::Call(_, _, args, Callee::User(target)) = &row.k else { return false };
+            if id != target || params.len() != 1 || args.len() != 1 ||
+                crate::fast::var(&args[0]) != Some(params[0].2) || !captures.iter().all(fresh) { return false; }
+            let f = &p.funcs[*id];
+            let [Stmt { k: SK::Return(Some(value)), .. }] = &f.body[..] else { return false };
+            let saved = |x: &Expr| matches!(&x.k, EK::Cap(v, _) if crate::fast::var(v) == Some(0));
+            match &value.k {
+                EK::Array(xs) => xs.iter().all(|x| matches!(x.k, EK::Int(_)) || saved(x)),
+                EK::Call(_, _, a, Callee::Builtin(B::Copy)) => saved(&a[0]),
+                _ => false,
+            }
+        }
+        let info = self.facts.expr(r);
+        if !info.makes || info.keeps || info.objc || !(fresh(r) || mapped(self.p, r)) { return false; }
+        let grid = Some((owner, *field));
+        tail.iter().all(|s| match &s.k {
+            SK::Assign(l, _, r) => number(l, grid) && number(r, grid),
+            SK::Assert(x) => number(x, grid),
+            _ => false,
+        })
+    }
+
     /// A counted loop with one unconditional overwrite can release the
     /// preceding round before the next one starts. Keep the final round,
     /// since its result is still reachable through the local after the loop.
     fn overwrites_local(&self, body: &[Stmt], prev: Option<&Stmt>, from: &Expr, end: &Expr) -> bool {
+        if body.len() > 1 { return self.overwrites_grid(body); }
         let [Stmt { k: SK::Assign(l, None, r), .. }] = body else { return false };
         if !matches!(l.ty, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) { return false; }
         fn independent(e: &Expr, id: usize) -> bool {

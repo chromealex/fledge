@@ -1,0 +1,80 @@
+struct Table {
+	rows: [[int]]
+}
+
+fn replace_rows(t: Table, start: int, n: int) -> int {
+	var total = 0
+	for i in start..n {
+		t.rows = [[i], [i]]
+		t.rows[0][0] += 1
+		total += t.rows[0][0]-t.rows[1][0]
+	}
+	return total
+}
+
+test "a parameter keeps the final grid and the initial row stays live" {
+	let old = [42]
+	let t = Table { rows: [old] }
+	let view = t
+	assert replace_rows(t, 3, 0)==0&&view.rows[0][0]==42
+	assert replace_rows(t, 3, 4)==1&&view.rows[0][0]==4
+	let first = view.rows
+	assert replace_rows(t, 3, 4000)==3997
+	let other = array(4096, -1)
+	assert old[0]==42&&first[0][0]==4&&first[1][0]==3
+	assert other[0]==-1&&view.rows[0][0]==4000&&view.rows[1][0]==3999
+}
+
+fn through_alias(t: Table, view: Table, n: int) {
+	for i in 0..n {
+		t.rows = [[i], [view.rows[1][0]+2]]
+		t.rows[0][0] += 1
+		assert t.rows[1][0]==2*i+2
+	}
+}
+
+test "a second parameter can read the previous field before the overwrite" {
+	let t = Table { rows: [[0], [0]] }
+	through_alias(t, t, 4000)
+	assert t.rows[1][0]==8000
+}
+
+fn record(t: Table, saved: [[int]]) -> int {
+	push(saved, t.rows[0])
+	return 0
+}
+
+test "a call in an index can export each row before its update" {
+	let t = Table { rows: [] }
+	let saved: [[int]] = []
+	for i in 0..4000 {
+		t.rows = [[i]]
+		t.rows[record(t, saved)][0] += 3
+		assert t.rows[0][0]==i+3
+	}
+	assert len(saved)==4000
+	for i in 0..4000 {
+		assert saved[i][0]==i+3
+	}
+}
+
+test "a tail can keep the row in a container or another local" {
+	let t = Table { rows: [] }
+	let saved: [[[int]]] = []
+	var first = [-1]
+	for i in 0..4000 {
+		t.rows = [[i]]
+		t.rows[0][0] += 1
+		push(saved, t.rows)
+	}
+	for i in 0..4000 {
+		t.rows = [[i]]
+		if i==0 { first = t.rows[0] }
+		t.rows[0][0] += 4
+	}
+	assert first[0]==4
+	for i in 0..4000 { assert saved[i][0][0]==i+1 }
+}
+
+fn main() {
+}

@@ -55,6 +55,7 @@ PLACES = {
 }
 # loops of their own: the body of a round, which adds to t
 BODIES = {
+    "a function: fresh rows replace a field with literals": "d.grid = [[i], [i]]\n\t\td.grid[0][0] += 1\n\t\tt += d.grid[0][0]-d.grid[1][0]",
     "a function pushes to a local array": "let r: [str] = []\n\t\tfill(r, i)\n\t\tt += len(r)",
     "a function sets a field of a local struct": "let w = W_str { v: \"\" }\n\t\tput_str(w, \"e\"+str(i))\n\t\tt += len(w.v)",
     "a function pushes to a field of a local struct": "let p = P { n: 0, xs: [] }\n\t\tadd(p, i)\n\t\tt += len(p.xs)",
