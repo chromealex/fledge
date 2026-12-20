@@ -59,12 +59,12 @@ def digest(b):
     return hashlib.md5(b).hexdigest() if b is not None else None
 
 
-def prepare(suite):
+def prepare(suite, tasks=None, compiled_only=False):
     os.makedirs(suite.OUT, exist_ok=True)
     usable = {}
-    for t in suite.TASKS:
+    for t in tasks or suite.TASKS:
         for col, c in suite.COLUMNS.items():
-            if not c.has(t):
+            if (compiled_only and c.kind == "interp") or not c.has(t):
                 continue
             ok = True
             for b in [] if builds.sealed(suite.OUT) else c.build(t):
@@ -154,8 +154,8 @@ SLOW = 30.0  # seconds: slower runs are not repeated
 LONG = 3.0  # slower ones are repeated twice
 
 
-def measure(suite, runs=5, tasks=None):
-    cmds = prepare(suite)
+def measure(suite, runs=5, tasks=None, compiled_only=False):
+    cmds = prepare(suite, tasks, compiled_only)
     path = os.path.join(suite.HERE, "results.json")
     res = json.load(open(path)) if os.path.exists(path) else {}
     for t in tasks or list(suite.TASKS):
@@ -194,6 +194,13 @@ def measure(suite, runs=5, tasks=None):
                 r[key][col] = {"s": round(best[0], 4), "mb": round(best[1] / 1024, 1), "runs": n}
             print(t, col, best, n, flush=True)
         r["load_after"] = round(os.getloadavg()[0], 1)
+        if compiled_only:
+            missing = set(res.get(t, {}).get("compiled", {})) - set(r["compiled"])
+            if missing or not r["compiled"]:
+                sys.exit(f"{t}: incomplete comparison, keeping the previous row. Missing {sorted(missing)}")
+            if res.get(t, {}).get("interp"):
+                meta = {k: v for k, v in r.items() if k not in ("compiled", "interp")}
+                r = dict(res[t], compiled=r["compiled"], compiled_run=meta)
         res[t] = r
         json.dump(res, open(path, "w"), indent=1)
 
@@ -224,13 +231,12 @@ def tables(suite, title):
     """writes the part of README.md between <!-- results --> and <!-- /results -->; returns the summary"""
     res = json.load(open(os.path.join(suite.HERE, "results.json")))
     order = [t for t in suite.TASKS if t in res]
-    loads = [res[t]["load_before"] for t in order] + [res[t]["load_after"] for t in order]
-    dates = sorted(res[t]["date"] for t in order)
-    loaded = any(res[t].get("under_load") for t in order)
-    span = dates[0][:10]
-    if span != dates[-1][:10]:
-        span += " to " + dates[-1][:10]
-    machine = f"M3 Ultra, macOS {platform.mac_ver()[0]}, {span}, load {min(loads):.0f}-{max(loads):.0f}"
+    # A fresh comparison of compilers must not redate the interpreter runs.
+    records = [(t, res[t]) for t in order]
+    if any("compiled_run" in r for _, r in records):
+        records = [(t + " " + mode, res[t].get(mode + "_run", res[t]))
+                   for t in order for mode in ("compiled", "interp") if res[t][mode]]
+    loaded = any(r.get("under_load") for _, r in records)
     compiled = [c for c, x in suite.COLUMNS.items() if x.kind != "interp"]
     interp = [c for c, x in suite.COLUMNS.items() if x.kind == "interp"]
     if getattr(suite, "COLLAPSE", False):
@@ -256,9 +262,14 @@ def tables(suite, title):
         rows = [(label(t), res[t][key]) for t in order if res[t][key]]
         if not rows:
             continue
+        info = [res[t].get(key + "_run", res[t]) for t in order if res[t][key]]
+        loads = [r[k] for r in info for k in ("load_before", "load_after")]
+        dates = sorted(r["date"][:10] for r in info)
+        span = dates[0] if dates[0] == dates[-1] else f"{dates[0]} to {dates[-1]}"
+        machine = f"M3 Ultra, macOS {platform.mac_ver()[0]}, {span}, load {min(loads):.0f}-{max(loads):.0f}"
         runs = [v["runs"] for _, row in rows for v in row.values()]
         count = str(min(runs)) if min(runs) == max(runs) else f"{min(runs)}–{max(runs)}"
-        cap = f"{machine}, best of {count}" + (", measured under load" if loaded else "")
+        cap = f"{machine}, best of {count}" + (", measured under load" if any(r.get("under_load") for r in info) else "")
         for what, unit, name in (("s", " s", "run time, seconds"), ("mb", " MB", "peak memory, MB")):
             chart = f"public-{suite.NAME}-{key}-{'time' if what == 's' else 'memory'}"
             kind = "compiled" if key == "compiled" else "interpreters"
@@ -275,7 +286,7 @@ def tables(suite, title):
                     counts[r].append(f"{t} ({v[fl][what]:.3g} vs {best} {v[best][what]:.3g})")
             summary[f"{key} {what}"] = counts
     json.dump(summary, open(os.path.join(suite.HERE, "summary.json"), "w"), indent=1)
-    loads_txt = "\n".join(f"| {t} | {res[t]['date']} | {res[t]['load_before']} | {res[t]['load_after']} |" for t in order)
+    loads_txt = "\n".join(f"| {t} | {r['date']} | {r['load_before']} | {r['load_after']} |" for t, r in records)
     note = ("**Measured under load** (other jobs ran on the machine; load average in the last table): to be re-measured "
             "on an idle machine. Earlier runs on December 18 may be off by 50 to 120 ms. See [the clock of macOS](../../README.md#the-clock-of-macos).\n\n") if loaded else ""
     text = note + "\n".join(parts) + "\n### System load during the runs\n\n| task | started | load before | load after |\n|---|---|---:|---:|\n" + loads_txt + "\n"
@@ -298,7 +309,8 @@ def main(suite, title):
         prepare(suite)
         builds.seal(suite.OUT)
     elif a and a[0] == "measure":
-        measure(suite, int(next((x for x in a[1:] if x.isdigit()), 5)), [x for x in a[1:] if x in suite.TASKS] or None)
+        tasks = [x for x in a[1:] if x in suite.TASKS]
+        measure(suite, int(next((x for x in a[1:] if x.isdigit()), 5)), tasks, "--compiled-only" in a)
     elif a and a[0] == "tables":
         tables(suite, title)
     else:

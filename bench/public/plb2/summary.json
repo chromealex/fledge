@@ -1,9 +1,10 @@
 {
  "compiled s": {
-  "win": [],
+  "win": [
+   "nqueen (1.44 vs Rust 2.18)"
+  ],
   "tie": [],
   "loss": [
-   "nqueen (2.19 vs Rust 2.11)",
    "matmul (0.573 vs Rust 0.496)",
    "sudoku (2.41 vs C 1.7)",
    "bedcov (1.51 vs C 0.7)"
@@ -11,10 +12,9 @@
  },
  "compiled mb": {
   "win": [],
-  "tie": [
-   "nqueen (1.2 vs C 1.2)"
-  ],
+  "tie": [],
   "loss": [
+   "nqueen (1.3 vs C 1.2)",
    "matmul (54.9 vs C 52.8)",
    "sudoku (1.3 vs C 1.2)",
    "bedcov (427 vs C 62.3)"

@@ -4,42 +4,42 @@
   "load_before": 17.5,
   "compiled": {
    "Fledge release": {
-    "s": 2.1852,
-    "mb": 1.2,
+    "s": 1.4435,
+    "mb": 1.3,
     "runs": 5
    },
    "Fledge fast": {
-    "s": 2.5075,
-    "mb": 1.2,
+    "s": 2.5103,
+    "mb": 1.3,
     "runs": 5
    },
    "C": {
-    "s": 2.1664,
+    "s": 2.1857,
     "mb": 1.2,
     "runs": 5
    },
    "Rust": {
-    "s": 2.1133,
+    "s": 2.1758,
     "mb": 1.4,
     "runs": 5
    },
    "Go": {
-    "s": 2.401,
+    "s": 2.3911,
     "mb": 3.9,
     "runs": 5
    },
    "Java": {
-    "s": 2.4334,
+    "s": 2.4084,
     "mb": 36.1,
     "runs": 5
    },
    "C#": {
-    "s": 2.7334,
+    "s": 2.3767,
     "mb": 35.7,
     "runs": 5
    },
    "Swift": {
-    "s": 3.7811,
+    "s": 2.4471,
     "mb": 1.5,
     "runs": 5
    }
@@ -92,7 +92,14 @@
    }
   },
   "under_load": true,
-  "load_after": 52.8
+  "load_after": 52.8,
+  "compiled_run": {
+   "date": "2026-12-20 19:29",
+   "load_before": 33.4,
+   "native": true,
+   "under_load": true,
+   "load_after": 18.1
+  }
  },
  "matmul": {
   "date": "2026-12-18 14:55",

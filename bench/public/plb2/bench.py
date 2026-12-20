@@ -2,7 +2,7 @@
 """plb2 (https://github.com/attractivechaos/plb2): nqueen, matmul, sudoku, bedcov. Fledge ports in fdg/, the
 suite's own programs in programs/ (unchanged).
 
-Usage: bench.py verify [--small] | measure [RUNS] [TASK...] | tables
+Usage: bench.py verify [--small] | measure [RUNS] [--compiled-only] [TASK...] | tables
 """
 import os, re, shutil, sys
 

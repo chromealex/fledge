@@ -200,6 +200,40 @@ with patch.object(summary, "load", return_value=sample), patch.object(summary, "
     assert metrics["time"]["score"] == {"wins": 0, "ties": 1, "losses": 0}
     assert metrics["memory"]["series"]["go"] == [4] and metrics["memory"]["score"]["wins"] == 1
 
+sample["task"]["compiled_run"] = {"date": "2026-12-20", "load_before": 7, "load_after": 8}
+sample["task"]["interp"] = {"Fledge interp": {"s": 2, "mb": 3, "runs": 1}}
+with patch.object(summary, "load", return_value=sample), patch.object(summary, "final", return_value={}):
+    c, i = summary.public_groups()[:2]
+    assert "2026-12-20, load 7–8" in c["suites"][0]["measured"]
+    assert "2026-12-18, load 2–3" in i["suites"][0]["measured"]
+
+# A compiler comparison must preserve the interpreter row, including its measurement date.
+from public import common as public_bench
+from types import SimpleNamespace
+import contextlib, io
+suite = SimpleNamespace(OUT=sys.argv[1], HERE=sys.argv[1], TASKS={"test": {"full": [], "interp": []}},
+                        COLUMNS={"C": public_bench.Column(lambda _: ["c"]),
+                                 "Python": public_bench.Column(lambda _: ["python3"], kind="interp")}, REFERENCE=["C"])
+path = Path(sys.argv[1]) / "results.json"
+original = {"date": "2026-12-18", "interp": {"Python": {"s": 2}}, "compiled": {"C": {"s": 1}}}
+path.write_text(json.dumps({"test": original}), encoding="utf-8")
+with patch.object(public_bench, "run", return_value=(b"42", None)), \
+        patch.object(public_bench.os, "getloadavg", return_value=(4, 0, 0), create=True), contextlib.redirect_stdout(io.StringIO()):
+    with patch.object(public_bench, "timed", return_value=(0.5, 2048, b"42")) as timed:
+        public_bench.measure(suite, 1, ["test"], compiled_only=True)
+    updated = json.loads(path.read_text(encoding="utf-8"))["test"]
+    assert timed.call_count == 1 and updated["compiled"]["C"]["s"] == 0.5
+    assert updated["date"] == original["date"] and updated["interp"] == original["interp"]
+    assert updated["compiled_run"]["load_before"] == 4 and updated["compiled_run"]["native"]
+    with patch.object(public_bench, "timed", return_value=(0.1, 2048, b"wrong")):
+        try:
+            public_bench.measure(suite, 1, ["test"], compiled_only=True)
+        except SystemExit as exc:
+            assert "incomplete comparison" in str(exc)
+        else:
+            raise AssertionError("an incomplete comparison replaced a valid result")
+        assert json.loads(path.read_text(encoding="utf-8"))["test"] == updated
+
 # Discard every first launch and check even slower samples before reporting an embedded workload.
 from embed import run
 from unittest.mock import patch

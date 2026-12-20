@@ -50,8 +50,8 @@ interpreter tables). Every loss is listed in QUEUE.md as a final-tuning input.
 |---|---|---:|---:|---:|---|
 | [Benchmarks Game](clbg/README.md) | compiled, time | 0 | 1 | 9 | nbody (1.9 vs Rust 1.35); fannkuchredux (1.54 vs Rust 0.805); spectralnorm (0.084 vs Rust 0.0503) ... |
 | [Benchmarks Game](clbg/README.md) | compiled, memory | 1 | 2 | 7 | fannkuchredux (2.5 vs Swift 1.5); spectralnorm (4.6 vs C++ 1.6); binarytrees (9.96e+03 vs C 136) ... |
-| [plb2](plb2/README.md) | compiled, time | 0 | 0 | 4 | nqueen (2.19 vs Rust 2.11); matmul (0.573 vs Rust 0.496); sudoku (2.41 vs C 1.7) ... |
-| [plb2](plb2/README.md) | compiled, memory | 0 | 1 | 3 | matmul (54.9 vs C 52.8); sudoku (1.3 vs C 1.2); bedcov (427 vs C 62.3) |
+| [plb2](plb2/README.md) | compiled, time | 1 | 0 | 3 | matmul (0.573 vs Rust 0.496); sudoku (2.41 vs C 1.7); bedcov (1.51 vs C 0.7) |
+| [plb2](plb2/README.md) | compiled, memory | 0 | 0 | 4 | nqueen (1.3 vs C 1.2); matmul (54.9 vs C 52.8); sudoku (1.3 vs C 1.2) ... |
 | [plb2](plb2/README.md) | interpreters, time | 0 | 0 | 4 | nqueen (73.8 vs Bun 3.82); matmul (26.1 vs LuaJIT 2.43); sudoku (26.4 vs Bun 3) ... |
 | [plb2](plb2/README.md) | interpreters, memory | 1 | 0 | 3 | nqueen (5 vs LuaJIT 1.7); sudoku (5.1 vs LuaJIT 3.1); bedcov (1.06e+03 vs Node.js 314) |
 | [kostya/benchmarks](kostya/README.md) | compiled, time | 1 | 1 | 1 | bf-mandel (9.8 vs C# 8.54) |

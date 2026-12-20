@@ -438,8 +438,9 @@ def public_groups():
                 rows[task] = chosen
                 labels.extend(lang for lang in chosen if lang not in labels)
                 runs.extend(x["runs"] for x in chosen.values())
-                dates.append(row["date"])
-                loads.extend((row["load_before"], row["load_after"]))
+                info = row.get(mode + "_run", row)
+                dates.append(info["date"])
+                loads.extend((info["load_before"], info["load_after"]))
             if not rows:
                 continue
             if folder == "hanabi":
