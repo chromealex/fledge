@@ -48,3 +48,8 @@ test "pop once and return from either arm" {
 	assert optional_text(labels)=="first"
 	assert len(labels)==0
 }
+
+fn main() {
+	let labels: [str?] = ["ready"]
+	print(optional_text(labels))
+}
