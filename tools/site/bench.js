@@ -16,7 +16,12 @@ const fromHash = () => {
 	const h = location.hash.slice(1);
 	const i = panels.findIndex(p => h && (p.id === h || p.contains(document.getElementById(h))));
 	if (i >= 0 || !tabs.some(t => t.getAttribute("aria-selected") === "true")) pick(Math.max(i, 0));
-	if (i >= 0 && h.includes("-")) document.getElementById(h)?.scrollIntoView();
+	if (i >= 0 && h.includes("-")) {
+		const target = document.getElementById(h);
+		const suite = target?.closest(".suite-results");
+		if (suite) suite.open = true;
+		target?.scrollIntoView();
+	}
 };
 tabs.forEach((t, i) => {
 	t.addEventListener("click", e => { e.preventDefault(); go(i); });

@@ -162,6 +162,30 @@ def chart(group, key, heading, tests, link):
 </section>"""
 
 
+def public_panel(summary, link):
+    """Compare only implementations of the same suite at the same input size."""
+    out = ['<section id="public" class="panel"><h2>Public suites</h2>',
+           '<p>Open a suite to compare run time and peak memory. Each row scores run time against the fastest '
+           'other language on each task. Missing results do not count. The ports can use different algorithms. '
+           'Input sizes can differ between the compiled and interpreter tables.</p>',
+           '<p class="note">Preliminary measurements on a shared Mac. The December 18 clock could be off by '
+           '50–120 ms per run. Translated Ruby runs are omitted. '
+           f'<a href="{esc(link("bench/public/README.md"))}">Sources and porting rules</a></p>']
+    for mode, heading in [("compiled", "Compiled · Fledge release"), ("interp", "Interpreters · Fledge interp")]:
+        out.append(f'<h3>{heading}</h3>')
+        for g in summary["public"]:
+            if g["mode"] != mode:
+                continue
+            score = g["metrics"]["time"]["score"]
+            label = " · ".join(f"{score[k]} {one if score[k] == 1 else k}"
+                               for k, one in [("wins", "win"), ("ties", "tie"), ("losses", "loss")])
+            plots = "".join(chart(g, key, title, g["tests"], link)
+                            for key, title in [("time", "Run time"), ("memory", "Peak memory")])
+            out.append(f'<details class="suite-results"><summary><strong>{esc(g["name"])}</strong>'
+                       f'<span>{label}</span></summary>{plots}</details>')
+    return "".join(out) + "</section>"
+
+
 def page(summary, link, tables):
     """The body of the page; tables: address of the page with all tables."""
     found = {k: m for g in summary["groups"] for k, m in g["metrics"].items() if k not in SAME_TAB or SAME_TAB[k] not in g["metrics"]}
@@ -184,6 +208,9 @@ def page(summary, link, tables):
         plots = "".join(chart(g, key, heading, g["tests"], link)
                         for key, heading in [("wall", "Pipe · Elapsed time"), ("process", "Pipe · Process CPU time")])
         out.append(f'<section class="panel" id="channels"><h2>Channels</h2>{plots}</section>')
+    if summary.get("public"):
+        tabs += '<a id="tab-public" href="#public" aria-controls="public">Public suites</a>'
+        out.append(public_panel(summary, link))
     left = "".join(f"<li><strong>{esc(x['what'])}:</strong> {esc(x['why'])}</li>" for x in summary.get("left_out", []))
     return f"""<h1>Benchmarks</h1>
 <p>Fledge and other languages on the same programs, losses included. Lower is better everywhere. The number beside a language is its average relative to Fledge: the geometric mean over the tests that both have, with ties within {summary["tolerance"]:.0%} counted as equal; 2× means twice as much as Fledge, below 1× that Fledge loses. <a href="{esc(tables)}">All benchmark tables</a>.</p>

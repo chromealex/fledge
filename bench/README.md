@@ -59,12 +59,20 @@ Not in the summary:
 
 <!-- left out -->
 - bench/modules: most languages use a library there, often written in C, and few tests have every language.
-- Benchmarks Game programs of bench/parallel and bench/public: the published programs use other algorithms and hand tuning than the Fledge ports, and some languages have none.
+- Benchmarks Game variants in bench/parallel: the published programs use other algorithms and hand tuning than the Fledge ports, and some languages have none.
 - http of bench/parallel: measured in requests per second, not in time.
 - bench/flagship, bench/big, bench/generics, bench/f32, bench/threads, bench/jobs: only Rust, C or C++ to compare with, or another unit; bench/big has build times.
 - bench/shaders/real: its ports were corrected on 19 December 2026 and their GPU times are to be measured again.
 - peak memory of Python and PHP in the parallel programs: they start processes, and only the first one was measured.
 <!-- /left out -->
+
+### Public suites on the website
+
+[Public suites](https://chromealex.github.io/fledge/bench/#public) compares five [external suites](public/README.md).
+Each chart uses one suite and one input class. The compiled baseline is Fledge release. The interpreter baseline
+is Fledge interp. A win means the baseline beats every measured non-Fledge language outside the 3% tie band.
+Missing results do not count. The charts omit Ruby runs translated by Rosetta. Where a language has more than
+one program, its fastest program supplies both time and memory.
 
 ### bench/summary.json
 
@@ -73,6 +81,7 @@ Not in the summary:
 | field | meaning |
 |---|---|
 | `groups[]` | `compilers` and `interpreters`: `id`, `name`, `baseline` (the language with average 1) |
+| `public[]` | one group per external suite and input class, with its own tests and a win, tie and loss count for each metric |
 | `groups[].old`, `old_tests` | a note on tests where Fledge's numbers are out of date and are being measured again, and those tests; missing without any |
 | `groups[].languages[]` | `id`, `name`, `mode`; `usual`: the usual mode of its language; `readme`: shown in the README |
 | `groups[].suites[]` | the groups of tests along the x axis: `id`, `name`, `measured` (machine, date, load, runs), `tests` |

@@ -93,7 +93,9 @@ if os.path.isfile(summary):
     data = json.load(open(summary, encoding="utf-8"))
     if 'href="#channels"' not in text or 'id="channels"' not in text:
         bad.append("bench/index.html: missing channels tab")
-    for g in [*data["groups"], data["channels"]]:
+    if 'href="#public"' not in text or 'id="public"' not in text:
+        bad.append("bench/index.html: missing public suites")
+    for g in [*data["groups"], data["channels"], *data["public"]]:
         for name, run in g.get("thread_runs", {}).items():
             anchor = f'{g["id"]}-threads-{name}'
             if f'id="{anchor}"' not in text or run["date"] not in text:

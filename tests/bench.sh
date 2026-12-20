@@ -7,6 +7,7 @@ command -v python3 > /dev/null || { echo "SKIP bench.sh: no python3"; exit 0; }
 tmp=$(mktemp -d); trap 'rm -rf "${tmp:?}"' EXIT
 git ls-files README.md 'bench/*.py' 'bench/*.json' 'bench/*.md' 'bench/charts/*' | grep -vE '^bench/(public|modules|zero)/' |
     tar cf - -T - | tar xf - -C "$tmp"
+tar cf - bench/public/{clbg,plb2,kostya,hanabi,awfy}/results.json | tar xf - -C "$tmp" || exit 1
 bad=0
 (cd "$tmp" && python3 bench/charts.py) || { echo "FAIL bench/charts.py"; exit 1; }
 for f in README.md bench/README.md bench/summary.json $(git ls-files 'bench/charts/*'); do
@@ -171,6 +172,33 @@ with patch.object(summary, "load", return_value=report):
         assert "cpu_ms" in str(exc)
     else:
         raise AssertionError("incorrect CPU median passed")
+
+# Every public result has one input class. Prefer the fastest variant for both time and memory.
+groups = summary.public_groups()
+assert len(groups) == 9
+for group in groups:
+    _, folder, mode = group["id"].split("-")
+    data = summary.load(f"public/{folder}/results.json")
+    assert group["languages"][0]["name"] == ("Fledge release" if mode == "compiled" else "Fledge interp")
+    for key, field in [("time", "s"), ("memory", "mb")]:
+        m = group["metrics"][key]
+        assert m["tests"] == [t for t, row in data.items() if row[mode]]
+        for col in group["languages"]:
+            for i, t in enumerate(m["tests"]):
+                matches = [v for k, v in data[t][mode].items() if k.split(" #")[0] == col["name"]]
+                if col["name"] == "Ruby" and not data[t].get("native"):
+                    matches = []
+                want = min(matches, key=lambda x: x["s"])[field] if matches else None
+                assert m["series"][col["id"]][i] == want, (folder, mode, key, col, t)
+sample = {"task": {"compiled": {"Fledge release": {"s": 2, "mb": 3, "runs": 1},
+                                "Fledge fast": {"s": 1, "mb": 1, "runs": 1},
+                                "Go #1": {"s": 3, "mb": 2, "runs": 1},
+                                "Go #2": {"s": 2.01, "mb": 4, "runs": 1}},
+                   "interp": {}, "date": "2026-12-18", "load_before": 2, "load_after": 3}}
+with patch.object(summary, "load", return_value=sample), patch.object(summary, "final", return_value={}):
+    metrics = summary.public_groups()[0]["metrics"]
+    assert metrics["time"]["score"] == {"wins": 0, "ties": 1, "losses": 0}
+    assert metrics["memory"]["series"]["go"] == [4] and metrics["memory"]["score"]["wins"] == 1
 
 # Discard every first launch and check even slower samples before reporting an embedded workload.
 from embed import run

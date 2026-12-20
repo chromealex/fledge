@@ -101,7 +101,7 @@ PARALLEL_AS = {"zig": [], "zig-fast": ["Zig"]}
 WGSL_ORIGINALS = {"bloom_down", "bloom_up", "tonemap", "taa", "scan"}
 LEFT_OUT = [
     {"what": "bench/modules", "why": "most languages use a library there, often written in C, and few tests have every language"},
-    {"what": "Benchmarks Game programs of bench/parallel and bench/public",
+    {"what": "Benchmarks Game variants in bench/parallel",
      "why": "the published programs use other algorithms and hand tuning than the Fledge ports, and some languages have none"},
     {"what": "http of bench/parallel", "why": "measured in requests per second, not in time"},
     {"what": "bench/flagship, bench/big, bench/generics, bench/f32, bench/threads, bench/jobs",
@@ -407,6 +407,67 @@ def channel_group():
                       for n, t in zip(counts, ids)}}
 
 
+PUBLIC_SUITES = [("clbg", "Computer Language Benchmarks Game"), ("plb2", "plb2"),
+                 ("kostya", "kostya/benchmarks"), ("hanabi", "Hanabi PLB"), ("awfy", "Are We Fast Yet")]
+
+
+def public_groups():
+    """Keep distinct inputs and language baselines for each public suite and mode."""
+    groups = []
+    for folder, name in PUBLIC_SUITES:
+        path = f"public/{folder}/results.json"
+        raw = load(path)
+        for mode, base in (("compiled", "Fledge release"), ("interp", "Fledge interp")):
+            rows, labels, runs, dates, loads = {}, [base], [], [], []
+            notes = []
+            for task, row in raw.items():
+                if not row[mode]:
+                    continue
+                chosen = {}
+                for col, result in row[mode].items():
+                    lang = col.split(" #")[0]
+                    if lang == "Ruby" and not row.get("native"):
+                        continue  # The old x86-64 build ran under Rosetta.
+                    if any(not math.isfinite(result[k]) or result[k] <= 0 for k in ("s", "mb", "runs")):
+                        raise ValueError(f"{path}: invalid result for {task} {col}")
+                    # As in public/common.py, keep memory from the fastest program.
+                    if lang not in chosen or result["s"] < chosen[lang]["s"]:
+                        chosen[lang] = result
+                if base not in chosen:
+                    raise ValueError(f"{path}: missing {base} for {task}")
+                rows[task] = chosen
+                labels.extend(lang for lang in chosen if lang not in labels)
+                runs.extend(x["runs"] for x in chosen.values())
+                dates.append(row["date"])
+                loads.extend((row["load_before"], row["load_after"]))
+            if not rows:
+                continue
+            if folder == "hanabi":
+                notes.append("For each language with multiple programs we show the fastest program and its memory.")
+            langs = [("fledge" if label == base else label.lower().replace("++", "pp").replace("#", "sharp").replace(" ", "-"), label)
+                     for label in labels]
+            count = str(min(runs)) if min(runs) == max(runs) else f"{min(runs)}–{max(runs)}"
+            measured = f"Apple M3 Ultra, {date_span(dates)}, load {min(loads):.0f}–{max(loads):.0f}, best of {count}"
+            metrics = {}
+            for key, field, unit, title, axis in (("time", "s", "s", "run time", "time from start to end"),
+                                                  ("memory", "mb", "MB", "peak memory", "peak resident size")):
+                values = {k: {t: row[label][field] for t, row in rows.items() if label in row} for k, label in langs}
+                m = metric(langs, values, list(rows), unit, title, axis, ["bench/" + path, f"bench/public/{folder}/README.md"], notes)
+                score = dict(wins=0, ties=0, losses=0)
+                for t in rows:
+                    other = [values[k][t] for k, label in langs if not label.startswith("Fledge ") and t in values[k]]
+                    if other:
+                        v, best = values["fledge"][t], min(other)
+                        score["ties" if ties(v, best, TOL, False) else "wins" if v < best else "losses"] += 1
+                m["score"] = score
+                metrics[key] = m
+            groups.append({"id": f"public-{folder}-{mode}", "mode": mode, "name": name, "baseline": "fledge",
+                           "languages": [{"id": k, "name": label, "readme": True} for k, label in langs],
+                           "suites": [{"name": name, "measured": measured, "tests": list(rows)}],
+                           "tests": {t: {"name": t} for t in rows}, "metrics": metrics})
+    return groups
+
+
 def build():
     compilers, t1 = programs_group("compilers", "Compilers", "compiled", COMPILERS,
                                    ["ten programs", "parallel programs, 28 threads"], PROGRAMS)
@@ -436,7 +497,7 @@ def build():
     for m in (g, g2):
         for l in m["languages"]:
             l["readme"] = l["usual"]
-    return {"format": 1, "tolerance": TOL, "groups": [compilers, interpreters], "channels": channel_group(), "tests": {**t1, **t2, **t3, **t4},
+    return {"format": 1, "tolerance": TOL, "groups": [compilers, interpreters], "channels": channel_group(), "public": public_groups(), "tests": {**t1, **t2, **t3, **t4},
             "left_out": LEFT_OUT if len(g["suites"]) > 1 else [REAL if "shaders/real" in l["what"] else l for l in LEFT_OUT]}
 
 

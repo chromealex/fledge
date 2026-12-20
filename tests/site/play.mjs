@@ -64,11 +64,19 @@ try {
 		const tip = await page.locator("#tokens .tip").first().textContent();
 		await page.locator("#tab-channels").click();
 		const channels = await open(page) === "channels" && await page.locator("#channels .chart[data-chart]").count() === 2;
+		await page.locator("#tab-public").click();
+		const groups = page.locator("#public .suite-results");
+		const suites = await open(page) === "public" && await groups.count() === 9;
+		await groups.first().locator(":scope > summary").click();
+		const first = await groups.first().locator(".plot").first().isVisible();
+		await page.goto(at.split("#")[0] + "#public-hanabi-interp-memory");
+		await page.waitForSelector("#public-hanabi-interp-memory", { timeout: T });
+		const linked = await open(page) === "public";
 		const plain = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
 		await plain.goto(at, { timeout: T });
 		const all = (await Promise.all((await plain.locator(".panel").all()).map(x => x.isVisible()))).every(Boolean);
-		const ok = channels && byLink === "memory" && byKey === "tokens #tokens" && !off && tip.includes("Fledge") && all;
-		console.log(JSON.stringify({ name: "bench", mode: "tabs", exit: ok ? 0 : 1, out: ok ? "" : JSON.stringify({ byLink, byKey, off, tip, all, channels }), state: "done" }));
+		const ok = suites && first && linked && channels && byLink === "memory" && byKey === "tokens #tokens" && !off && tip.includes("Fledge") && all;
+		console.log(JSON.stringify({ name: "bench", mode: "tabs", exit: ok ? 0 : 1, out: ok ? "" : JSON.stringify({ byLink, byKey, off, tip, all, channels, suites, first, linked }), state: "done" }));
 		if (!ok) code = 1;
 	}
 	// on a phone no page is wider than the screen

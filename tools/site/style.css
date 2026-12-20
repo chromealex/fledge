@@ -190,6 +190,13 @@ footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .88r
 .tabs a { padding: .5rem 1rem; color: var(--fg); text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -1px; }
 .tabs a:hover { background: var(--soft); }
 .tabs a[aria-selected="true"] { border-bottom-color: var(--accent); font-weight: 600; }
+.suite-results { border-bottom: 1px solid var(--line); }
+.suite-results > summary { cursor: pointer; padding: .8rem .5rem; }
+.suite-results > summary:hover, .suite-results[open] > summary { background: var(--soft); }
+.suite-results > summary span { float: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) {
+  .suite-results > summary span { display: block; float: none; font-size: .88rem; padding-left: 1.1rem; }
+}
 .chart { margin: 1.2rem 0 2.5rem; }
 .chart .axis-name { margin: 0 0 .3rem; font-size: .88rem; color: var(--muted); }
 .chart .plot { position: relative; }
