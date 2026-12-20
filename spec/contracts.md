@@ -56,7 +56,10 @@ struct Range {
   called function. A store there checks the parent before the next statement. A chain of direct
   calls keeps these checks, including recursion forwarding the same kinds of owners in the same
   parameter positions. Repeated calls use the objects of each call. A local `let f = change`
-  or another immutable name for it keeps these checks in `f(o.r)`. A nested `pop` or
+  or another immutable name for it keeps these checks in `f(o.r)`. A local function variable can also
+  select a named function by assignment or a `match` arm. A call of that variable as a statement,
+  a local initializer, an assignment to a local or a return value uses the selected function's checks.
+  Copying the variable keeps its current selection, also in a loop. A nested `pop` or
   `remove` of such a field checks its parent where the expression runs, including in a short-circuit test.
 - Local literals such as `let refs = [a.r, b.r]` or `let refs = { "a": a.r, "b": b.r }` keep
   the corresponding parent for each item through subscripts and `len`. Standalone `push`, `insert`,
@@ -74,7 +77,7 @@ struct Range {
 - Limits: no invariants on generic structs or checks on writes by C. There are no back pointers.
   Checks of enclosing structs can be lost when a container escapes, is passed to a function
   outside the cases above, is sorted or is resized in a nested expression.
-  They can also be lost through a function value with a dynamic target, a function with
+  They can also be lost through other function values (including a closure that captures data), a function with
   inline or parallel code, a complex receiver, or a recursive call that
   adds new enclosing structs each time. The checks on the object being changed still apply. Bind a
   selected field to a local `let` before passing it. Prefer a separate statement for a mutation

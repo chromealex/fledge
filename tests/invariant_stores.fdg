@@ -136,6 +136,27 @@ fn empty_then_return(refs: [Inner], n: int) -> int {
 	return n
 }
 
+fn set_result(r: Inner, n: int) -> int {
+	r.x = n
+	return n
+}
+
+fn read_result(r: Inner, n: int) -> int {
+	return r.x
+}
+
+fn returned(o: Box, n: int) -> int {
+	var f = read_result
+	if n>0 {
+		f = set_result
+	}
+	return f(o.r, n)
+}
+
+fn bounded(r: Inner, n: int) {
+	set_child(r, min(n, 5))
+}
+
 fn main() {
 	let a = args()
 	let n = int(a[1])
@@ -505,6 +526,91 @@ fn main() {
 			o.r = Inner { x: 2 }
 			refs[0].x = -n
 			assert refs[0].x==8&&o.r.x==2
+		}
+		"choice_loop" => {
+			var f = bounded
+			for i in 0..2 {
+				f(o.r, -n)
+				if i==0 { f = change }
+			}
+		}
+		"choice_loop_copy" => {
+			var f = bounded
+			var other = bounded
+			for i in 0..3 {
+				f(o.r, -n)
+				f = other
+				other = match i {
+					0 => change
+					_ => f
+				}
+			}
+		}
+		"choice_loop_valid" => {
+			var f = bounded
+			for i in 0..2 {
+				f(o.r, -n)
+				if i==1 { f = change }
+			}
+			assert o.r.x==5
+		}
+		"choice_assign" => {
+			var f = read_result
+			if n<0 {
+				f = set_result
+			}
+			var got = 0
+			got = f(o.r, -n)
+			assert got==8
+		}
+		"choice_var" => {
+			var f = bounded
+			if n<0 {
+				f = change
+			}
+			f(o.r, -n)
+		}
+		"choice_match" => {
+			let f: fn(Inner, int) = match index(log) {
+				0 => change
+				_ => bounded
+			}
+			f(o.r, -n)
+		}
+		"choice_snapshot" => {
+			var f = change
+			let saved = f
+			f = bounded
+			saved(o.r, -n)
+		}
+		"choice_result" => {
+			var f = read_result
+			if n<0 {
+				f = set_result
+			}
+			let got = f(o.r, -n)
+			assert got==8
+		}
+		"choice_return" => {
+			let got = returned(o, -n)
+			assert got==8
+		}
+		"choice_once" => {
+			var f: fn(Inner, int) = match index(log) {
+				0 => bounded
+				_ => change
+			}
+			f(o.r, -n+index(log))
+			assert len(log)==2&&o.r.x==5
+			f = (x, v) => set_child(x, min(v, 3))
+			f(o.r, -n)
+			assert o.r.x==3
+		}
+		"choice_fallback" => {
+			var f = set_result
+			f = read_result
+			let got = f(o.r, -n)
+			assert got==1&&o.r.x==1
 		}
 		"indirect_reassigned" => {
 			var f = change
