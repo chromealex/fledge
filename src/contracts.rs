@@ -676,7 +676,7 @@ pub(crate) fn stores(p: &mut Prog) {
         if f.ext.is_some() { continue; }
         let (candidates, indexed, written) = candidates(&f.body, Ids::new(), &calls.tables);
         let mut stores = Stores { checks: &checks, structs: &p.structs, locals: &mut f.locals, aliases: bindings.aliases,
-            candidates, indexed, written, tables: bindings.tables, named: HashMap::new(), dynamic: bindings.dynamic, path: bindings.path, calls: &mut calls };
+            candidates, indexed, written, tables: bindings.tables, named: HashMap::new(), choices: HashMap::new(), dynamic: bindings.dynamic, path: bindings.path, calls: &mut calls };
         stores.block(&mut f.body);
         if (!stores.dynamic.is_empty() || !stores.tables.is_empty()) && f.has != 0 { f.has |= has::INLINE | has::STORE; }
     }
@@ -808,6 +808,7 @@ struct Stores<'a> {
     tables: HashMap<usize, Expr>,
     dynamic: HashMap<usize, Expr>,
     named: HashMap<usize, usize>,
+    choices: HashMap<usize, (Expr, Vec<usize>)>,
     calls: &'a mut Calls,
     path: Vec<usize>,
 }
@@ -1226,6 +1227,74 @@ impl Stores<'_> {
             params.iter().zip(args).all(|(p, a)| crate::fast::var(a) == Some(p.2))).then_some(*id)
     }
 
+    /// Keep a local tag alongside a function value. Only a forwarding
+    /// closure whose entire call is known gets a tag. All other values use
+    /// the original indirect call, including after a reassignment.
+    fn select(&mut self, id: usize, e: &mut Expr, init: bool, before: &mut Vec<Stmt>, after: &mut Vec<Stmt>) {
+        if !matches!(&e.ty, Ty::Fn(args, _) if args.iter().any(|a| self.reference(a))) { return; }
+        let sp = e.sp;
+        let number = |n| Expr { ty: Ty::Int, ..ex(EK::Int(n), sp) };
+        let (slot, mut targets) = if init {
+            let at = self.locals.len();
+            self.locals.push(Ty::Int);
+            let name = format!("target'{at}");
+            before.push(st(SK::Let(name.clone(), sp, sp, true, None, number(-1), at), sp));
+            (Expr { ty: Ty::Int, ..ex(EK::Var(name, at), sp) }, vec![])
+        } else {
+            let Some(v) = self.choices.get(&id) else { return };
+            v.clone()
+        };
+        let mut tag = |value: &Expr| {
+            let chosen = if let Some(i) = self.named_target(value).filter(|i| self.calls.templates.contains_key(i)) {
+                if !targets.contains(&i) { targets.push(i); }
+                number(i as i128)
+            } else if let Some((saved, ids)) = crate::fast::var(value).and_then(|k| self.choices.get(&k)) {
+                for &i in ids {
+                    if !targets.contains(&i) { targets.push(i); }
+                }
+                saved.clone()
+            } else {
+                number(-1)
+            };
+            st(SK::Assign(slot.clone(), None, chosen), sp)
+        };
+        if let EK::Match(m) = &mut e.k {
+            // Use the arm already taken. Never evaluate the scrutinee again.
+            for a in &mut m.arms {
+                if let Some(v) = &a.value { a.body.push(tag(v)); }
+            }
+        } else {
+            after.push(tag(e));
+        }
+        self.choices.insert(id, (slot, targets));
+    }
+
+    /// Select the direct copy that carries the enclosing checks. Evaluate
+    /// the arguments only in the selected arm, in their original order.
+    fn dispatch(&mut self, e: &Expr, value: bool) -> Option<Match> {
+        let EK::CallFn(f, args) = &e.k else { return None };
+        let (on, targets) = self.choices.get(&crate::fast::var(f)?)?.clone();
+        let sp = e.sp;
+        let arm = |keys: Vec<Key>, mut body: Vec<Stmt>, call| {
+            let result = if value { Some(call) } else { body.push(st(SK::Expr(call), sp)); None };
+            Arm { pats: vec![], rest: keys.is_empty(), keys, body, value: result, sp, binds: vec![] }
+        };
+        let mut arms = vec![];
+        for i in targets {
+            let name = self.calls.templates[&i].name.clone();
+            let mut direct = Expr { ty: e.ty.clone(), ..ex(EK::Call(name, f.sp, args.clone(), Callee::User(i)), sp) };
+            let mut body = vec![];
+            self.first_item(&mut direct, &mut body);
+            self.delegate(&mut direct);
+            if matches!(direct.k, EK::Call(_, _, _, Callee::User(k)) if k != i) {
+                arms.push(arm(vec![Key::Int(i as i64)], body, direct));
+            }
+        }
+        if arms.is_empty() { return None; }
+        arms.push(arm(vec![], vec![], e.clone()));
+        Some(Match { on, arms })
+    }
+
     fn arms(&mut self, m: &mut Match) {
         for a in &mut m.arms {
             self.block(&mut a.body);
@@ -1290,6 +1359,20 @@ impl Stores<'_> {
             }
             if let SK::Let(_, _, _, true, _, e, id) = &mut s.k {
                 if !self.dynamic.contains_key(id) { self.binding(*id, e, b, true); }
+            }
+            match &mut s.k {
+                SK::Let(.., e, id) if !self.named.contains_key(id) => self.select(*id, e, true, b, &mut after),
+                SK::Assign(Expr { k: EK::Var(_, id), .. }, None, e) => self.select(*id, e, false, b, &mut after),
+                _ => {}
+            }
+            match &mut s.k {
+                SK::Expr(e) => {
+                    if let Some(m) = self.dispatch(e, false) { s.k = SK::Match(m); }
+                }
+                SK::Let(.., e, _) | SK::Return(Some(e)) => {
+                    if let Some(m) = self.dispatch(e, true) { e.k = EK::Match(Box::new(m)); }
+                }
+                _ => {}
             }
             b.push(s);
             b.extend(after.drain(..).rev());
