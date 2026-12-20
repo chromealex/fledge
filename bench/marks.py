@@ -43,13 +43,23 @@ def mark_row(cells, higher_better=False, tol=TOL):
         out.append(f"{BEST} **{c}**" if good else f"{WORST} {c}" if bad else c)
     return out
 
+def direction(chart, before_header):
+    """The chart flag or the comment directly above a Markdown header sets the direction."""
+    options = re.sub(r'"[^"]*"', '', chart)
+    return "higher" in options.split() or before_header.strip() == "<!-- higher is better -->"
+
 def mark_file(path):
     lines = open(path, encoding="utf-8").read().split("\n")
-    higher, in_table = False, False
+    higher, in_table, chart = False, False, ""
     for i, line in enumerate(lines):
+        if line.startswith("<!-- chart:"):
+            chart = line
+        elif line.startswith("#"):
+            chart = ""
         if re.match(r"^\|[-:| ]+\|$", line.strip()):           # separator under a header
             in_table = True
-            higher = i >= 2 and "higher is better" in lines[i - 2]
+            higher = direction(chart, lines[i - 2] if i >= 2 else "")
+            chart = ""
             continue
         if in_table and line.startswith("|"):
             parts = line.strip().strip("|").split("|")

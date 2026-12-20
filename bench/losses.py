@@ -130,7 +130,7 @@ def scan(path):
         if not line.startswith("|") or not re.fullmatch(r"\|[-:| ]+\|", lines[i]):
             continue
         cols = cells(line)[1:]
-        higher = bool(re.search(r"\shigher\b", chart) or (i >= 2 and "higher is better" in lines[i-2]))
+        higher = marks.direction(chart, lines[i - 2] if i >= 2 else "")
         unit = attr(chart, "unit")
         table = attr(chart, "title") or heading
         if not chart and heading != section and section:

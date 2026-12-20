@@ -14,6 +14,7 @@ Without arguments: everything that is made from the data files: bench/summary.js
 README.md that shows them, and the tables of the ten programs in bench/README.md (bench/summary.py).
 """
 import html, os, re, sys
+import marks
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLEDGE = "#f76707"
@@ -83,7 +84,7 @@ def svg(title, rows, cols, unit="", caption="", higher_better=False):
             ratio = best / v[c] if higher_better else v[c] / best
             w = max(2.0, plot_w * min(ratio, hi) / hi)
             y = y0 + i * (bar + gap)
-            weight = ' font-weight="600"' if ratio <= 1.03 else ""  # ties with the best, see marks.py
+            weight = ' font-weight="600"' if marks.ties(v[c], best, marks.TOL, higher_better) else ""
             o.append(f'<rect x="{label_w}" y="{y}" width="{w:.1f}" height="{bar}" rx="2" fill="{colour(c, i)}"/>'
                      f'<text x="{label_w + w + 5:.1f}" y="{y + bar - 2}"{weight}>{fmt(v[c])}{unit}</text>')
     if caption:
@@ -111,12 +112,12 @@ def charts_in(path):
         unit = (re.search(r'unit="([^"]*)"', opts) or [None, ""])[1]
         title = (re.search(r'title="([^"]*)"', opts) or [None, name])[1]
         caption = (re.search(r'caption="([^"]*)"', opts) or [None, ""])[1]
-        higher = "higher" in opts
         j = i + 1
         if j < len(lines) and lines[j].startswith("![") and f"charts/{name}.svg" in lines[j]:
             j += 1  # the old image line: written again below
         while j < len(lines) and not lines[j].startswith("|"):
             j += 1
+        higher = marks.direction(opts, lines[j - 1])
         k = j
         while k < len(lines) and lines[k].startswith("|"):
             k += 1

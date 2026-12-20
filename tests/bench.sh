@@ -112,6 +112,34 @@ assert [(r.kind, r.unit, r.result(r.primary()[1])) for r in rows] == [
 assert rows[0].load == "14-31" and rows[1].others == {"Java": 1.5}
 assert rows[4].result(rows[4].fledge["Fledge interp"]) == "loss"
 assert rows[4].gap() == 1000 / 1003
+import charts, marks
+p.write_text("""<!-- chart: throughput unit=" req/s" title="Requests per second" -->
+![Requests per second](charts/throughput.svg)
+
+<!-- higher is better -->
+| | Fledge | Rust |
+|---|---:|---:|
+| json | 10 | 8 |
+<!-- chart: speedup unit="x" higher title="Speedup" -->
+| | Fledge | Rust |
+|---|---:|---:|
+| sort | 2 | 4 |
+<!-- chart: size unit=" KB" title="Code with higher cost" -->
+| | Fledge | Rust |
+|---|---:|---:|
+| size | 1 | 2 |
+""", encoding="utf-8")
+charts.HERE = str(p.parent)
+marks.mark_file(p)
+charts.charts_in(p)
+table = p.read_text(encoding="utf-8")
+assert "🟢 **10**" in table and "🟢 **4**" in table and "🟢 **1**" in table
+for chart, good in (("throughput", "higher"), ("speedup", "higher"), ("size", "lower")):
+    svg = (p.parent / "charts" / (chart + ".svg")).read_text(encoding="utf-8")
+    assert good + " is better" in svg
+assert [r.higher for r in losses.scan(p)] == [True, True, False]
+svg = charts.svg("GPU", [("one", {"A": 0.341, "B": 0.331})], ["A", "B"], " ms", "", False)
+assert 'font-weight="600">0.341 ms' in svg
 assert any("public" in p.parts for p in losses.default_files())
 import json
 points = list(losses.chart_rows(json.loads(Path("bench/summary.json").read_text(encoding="utf-8"))))
