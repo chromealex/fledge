@@ -142,6 +142,10 @@ region "fledge: after growth, the record" "$pick//"
 region "fledge: at the end of a task, part or message, the record" "$pick//; $blind"
 region "fledge: at a release, the record" "$pick/a = 0;/; $blind"
 
+# Library calls on a host thread can end and start again.
+$cc -O1 $san -w -Isrc -Ivendor tests/export/thread_memory.c -o "$tmp/thread_memory" $link -lm -pthread 2> "$tmp/thread_memory.log" || fail "cc thread_memory.c: $(head -c 300 "$tmp/thread_memory.log")"
+ASAN_OPTIONS=$leak_opt "$tmp/thread_memory" || fail "thread_memory.c"
+
 # the table by which keep loops find long texts (tn_text_put)
 $cc -O1 $san -w -Isrc -Ivendor tests/memory_c/texts.c -o "$tmp/texts" $link -lm -pthread 2> "$tmp/texts.log" || fail "cc texts.c: $(head -c 300 "$tmp/texts.log")"
 out=$(ASAN_OPTIONS=detect_leaks=0 "$tmp/texts" 2>&1); [ "$out" = "texts table: passed" ] || fail "texts.c: $(head -c 400 <<< "$out")"

@@ -5201,14 +5201,9 @@ static void tn_left_free(void) {
     for (void *p = tn_left_blocks, *n; p; p = n) { n = *(void **)p; free(p); }
     tn_left_blocks = 0;
 }
-// Frees what a thread that ends still holds for later: its arena, the chunks and lists kept for the next loop, and the
-// copies of large texts for C.
-static __attribute__((unused)) void tn_thread_memory(void) {
-    tn_arena a;
-    tn_arena_get(&a);
-    tn_arena_free(&a);
-    tn_arena_set(&a);
-    tn_left_free();
+// Release reusable buffers after the last live arena on a thread is gone.
+// A host ending its library calls does not own the other thread resources.
+static void tn_thread_buffers(void) {
     for (tn_chunk *c = tn_spare, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
     tn_spare = 0;
     for (tn_frees *f = tn_fspare, *n; f; f = n) {
@@ -5220,6 +5215,17 @@ static __attribute__((unused)) void tn_thread_memory(void) {
     tn_fspare = 0;
     free(tn_texts.at); tn_texts = (tn_text_table){ 0, 0, 0 }; tn_ar.text_lo = tn_ar.text_span = 0;
     for (int i = 0; i < TN_CSTR_SLOTS; i++) { free(tn_cstr_ring[i].p); tn_cstr_ring[i].p = 0; tn_cstr_ring[i].cap = 0; }
+    tn_cstr_next = 0;
+}
+// Frees what a thread that ends still holds for later: its arena, the chunks and lists kept for the next loop, and the
+// copies of large texts for C.
+static __attribute__((unused)) void tn_thread_memory(void) {
+    tn_arena a;
+    tn_arena_get(&a);
+    tn_arena_free(&a);
+    tn_arena_set(&a);
+    tn_left_free();
+    tn_thread_buffers();
 }
 // an empty arena for a message: its first chunk is small
 static void tn_arena_sized(tn_arena *a, size_t size) {
@@ -7700,8 +7706,7 @@ TN void tn_lib_thread_end(void) {
     tn_lib_swap();
     tn_release(0);
     memset(&tn_lib_other, 0, sizeof tn_lib_other);
-    for (tn_chunk *c = tn_spare, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
-    tn_spare = 0;
+    tn_thread_buffers();
     tn_lib_ready = 0;
     __atomic_sub_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
 }
