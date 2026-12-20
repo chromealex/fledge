@@ -1118,6 +1118,16 @@ fn block_of(v: Vec<S>) -> S {
     }
 }
 
+fn independent(e: &Expr, id: usize) -> bool {
+    // A match with statements may leave before the write or read
+    // the old value in an arm body, which `parts` does not visit.
+    if matches!(e.k, EK::Var(_, v) if v == id) ||
+        matches!(&e.k, EK::Match(m) if m.arms.iter().any(|a| !a.body.is_empty())) { return false; }
+    let mut ok = true;
+    crate::fast::parts(e, &mut |x| ok = ok && independent(x, id));
+    ok
+}
+
 impl<'a> C<'a> {
     fn lit(&mut self, s: &str) -> V {
         if let Some(p) = self.lits.get(s) {
@@ -1273,20 +1283,30 @@ impl<'a> C<'a> {
         })
     }
 
+    /// A push followed by an optional, discarded pop on a private stack.
+    /// Only a round which restores the length and did not grow the backing
+    /// store may be released. No initializer or bound may share the stack.
+    fn local_stack(&self, body: &[Stmt], prev: Option<&Stmt>, from: &Expr, end: &Expr) -> Option<usize> {
+        let [first, second] = body else { return None };
+        let SK::Expr(Expr { k: EK::Call(_, _, push, Callee::Builtin(B::Push)), .. }) = &first.k else { return None };
+        let SK::If(test, yes, no) = &second.k else { return None };
+        let EK::Bin(Op::Gt, size, limit) = &test.k else { return None };
+        let EK::Call(_, _, len, Callee::Builtin(B::Len)) = &size.k else { return None };
+        let [Stmt { k: SK::Expr(Expr { k: EK::Call(_, _, pop, Callee::Builtin(B::Pop)), .. }), .. }] = &yes[..] else { return None };
+        let Some(SK::Let(.., init, id)) = prev.map(|s| &s.k) else { return None };
+        if !matches!(&init.k, EK::Array(xs) if xs.is_empty()) || !no.is_empty() ||
+            !matches!(limit.k, EK::Int(_) | EK::Var(..)) || limit.ty != Ty::Int ||
+            [push, len, pop].iter().any(|a| crate::fast::var(&a[0]) != Some(*id)) ||
+            !independent(from, *id) || !independent(end, *id) || !independent(&push[1], *id) { return None; }
+        let info = self.facts.expr(&push[1]);
+        (info.makes && !info.keeps && !info.objc).then_some(*id)
+    }
+
     /// A counted loop with one unconditional overwrite can release the
     /// preceding round before the next one starts. Keep the final round,
     /// since its result is still reachable through the local after the loop.
     fn overwrites_local(&self, body: &[Stmt], prev: Option<&Stmt>, from: &Expr, end: &Expr) -> bool {
         if body.len() > 1 { return self.overwrites_grid(body); }
-        fn independent(e: &Expr, id: usize) -> bool {
-            // A match with statements may leave before the write or read
-            // the old value in an arm body, which `parts` does not visit.
-            if matches!(e.k, EK::Var(_, v) if v == id) ||
-                matches!(&e.k, EK::Match(m) if m.arms.iter().any(|a| !a.body.is_empty())) { return false; }
-            let mut ok = true;
-            crate::fast::parts(e, &mut |x| ok = ok && independent(x, id));
-            ok
-        }
         let [s] = body else { return false };
         let (owner, field, ty, r) = match &s.k {
             SK::Assign(l, None, r) => match &l.k {
@@ -1473,10 +1493,28 @@ impl<'a> C<'a> {
                 let before = self.leaves;
                 let clean = self.cleans(None, body);
                 let rounds = clean || self.overwrites_local(body, prev, from, z);
+                let stack = if rounds { None } else { self.local_stack(body, prev, from, z) };
                 let pool = clean && self.facts.objc_body(None, body);
                 let unsigned = from.ty == Ty::U64;
                 let (a, z, body, id) = (self.expr(from), self.expr(z), self.block(body), *id);
                 let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
+                let body: S = if let Some(q) = stack {
+                    Box::new(move |m| {
+                        let a = m.var(q);
+                        let n = unsafe { len(a) };
+                        // A full stack may allocate a new buffer even when
+                        // the element is immediately popped. Keep that round.
+                        let spare = n < unsafe { *(ptr(a) as *const i32).add(1) as i64 };
+                        let mark = spare.then(|| unsafe { tn_mark() });
+                        let flow = body(m);
+                        if let Some(mark) = mark {
+                            if flow == Flow::Next && unsafe { len(a) } == n {
+                                unsafe { tn_release(mark) };
+                            }
+                        }
+                        flow
+                    })
+                } else { body };
                 Box::new(move |m| {
                     let (mut i, z) = (a(m), z(m));
                     let mark = if rounds { unsafe { tn_mark() } } else { std::ptr::null_mut() };
