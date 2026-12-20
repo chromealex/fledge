@@ -1627,7 +1627,7 @@ static int tn_since(const void *p, const tn_chunk *c) {
 TN void tn_side_exit(tn_side *s) {
     TN_LENT(s, "at the end of a loop");
     if (__builtin_expect(__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED) != 0, 0)) tn_loose_since((char *)(s->bottom + 1));
-    tn_drop_after((char *)(s->bottom + 1));
+    if (tn_bigs) tn_drop_after((char *)(s->bottom + 1));
     for (;;) {
         tn_chunk *c = tn_now_chunk;
         TN_POISON(c + 1, c->end - (char *)(c + 1));

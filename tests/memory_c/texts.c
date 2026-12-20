@@ -78,6 +78,26 @@ int main(void) {
         tn_release(mark);
     }
     tn_side_exit(&loop);
+    // Exiting an empty inner arena leaves the outer table alone. Drop a live inner text only.
+    tn_side inner;
+    tn_side_enter(&loop);
+    tn_side_enter(&inner);
+    tn_side_exit(&inner);
+    if (tn_bigs || tn_texts.n) { puts("FAIL empty inner loop"); return 1; }
+    tn_str *outer = tn_text(2 << 20);
+    outer->d[0] = 'x';
+    tn_bigrec *record = tn_bigs;
+    for (int i = 0; i < 2; i++) {
+        tn_side_enter(&inner);
+        if (i) {
+            tn_text(2 << 20);
+            if (tn_texts.n != 2) { puts("FAIL missing inner text"); return 1; }
+        }
+        tn_side_exit(&inner);
+        if (tn_bigs != record || tn_texts.n != 1 || outer->d[0] != 'x') { puts("FAIL outer text"); return 1; }
+    }
+    tn_side_exit(&loop);
+    if (tn_bigs || tn_texts.n) { puts("FAIL text after exit"); return 1; }
     puts("texts table: passed");
     return 0;
 }
