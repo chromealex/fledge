@@ -23,6 +23,10 @@ enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
 ```
 
 - `?` in sql takes the next item of values: `[sqlite.Text(name), sqlite.Int(age)]`. Never build SQL with `+`.
+- An unused immutable local initialized directly by `sqlite.query(...)?` or `sqlite.query_now(...)?`
+  releases the fresh statement immediately on success. Preparation errors still propagate. The query
+  takes no steps. A reference anywhere in the function, including a capture, keeps the usual rule:
+  read to the end or call `sqlite.stop(q)` when leaving early.
 - Each SQL text is prepared once and kept with its db, so a loop of the same `run` is fast. Put many writes into
   one transaction: one `begin` and `commit` around 100,000 inserts instead of 100,000 commits.
 - **One `Db` for all threads.** Tasks, handlers of `http`, `websocket` and `jobs` and parallel code may use the same
