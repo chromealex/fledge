@@ -36,10 +36,16 @@ still hold a row of the previous array.
 
 Both interpreters can reclaim the preceding round of a counted loop such as
 `for i in 0..n { log = [str(i)] }` when the assignment is the entire body. They keep the last result
-and leave the original intact if the loop is empty. The right side must be pure, keep nothing elsewhere
+and leave the original intact if the loop is empty. The right side must keep nothing elsewhere
 and have no access to globals, including through other functions. A helper returning `[log[0]]` needs
-the previous value even though it has no side effects. Indirect calls, external functions, early exits
+the previous value even though it has no side effects. Indirect calls, user externs, early exits
 from the assignment and hot reload rule out this optimization.
+
+The right side must be pure, with one exception. A `match` on a generated `json.read` result,
+including `json.read([int], text) ?? []`, may use the standard reader's private scratch space.
+The input and arm values must still be pure, with no statements in the arms. The interpreter
+checks that the entire call graph stays within generated readers and the standard JSON module,
+including a fixed set of built-in scanners. A user function with the same name does not qualify.
 
 ## How it is compiled
 

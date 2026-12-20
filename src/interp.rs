@@ -1332,9 +1332,7 @@ impl<'a> C<'a> {
             // run once before the mark. No value made in the loop can ever
             // be read through another path before the next overwrite.
             if !self.fixed_code { return false; }
-            let info = self.facts.expr(r);
-            return info.makes && info.pure && !info.keeps && !info.objc &&
-                crate::check::global::independent_initializer(self.p, r);
+            return crate::check::global::independent_initializer(self.p, r, &self.facts);
         }
         let Some(id) = crate::fast::var(owner) else { return false };
         if field {
