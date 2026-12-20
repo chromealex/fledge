@@ -881,6 +881,22 @@ impl Stores<'_> {
         after.push(st(SK::Expr(check), sp));
     }
 
+    /// The caller can replace or remove the first argument's slot in a
+    /// later argument. For a standalone direct call, select the item and
+    /// its checks together before evaluating anything to its right.
+    fn first_item(&mut self, e: &mut Expr, before: &mut Vec<Stmt>) {
+        let EK::Call(_, _, args, Callee::User(id)) = &mut e.k else { return };
+        if !self.calls.templates.contains_key(id) { return; }
+        let Some(arg) = args.first_mut() else { return };
+        let EK::Index(x, _) = &arg.k else { return };
+        if !crate::fast::var(x).is_some_and(|id| self.tables.contains_key(&id)) { return; }
+        self.operand(arg, false);
+        let mut checks = vec![];
+        self.owners(arg, before, &mut checks, true);
+        self.save(arg, before, true);
+        self.aliases.insert(crate::fast::var(arg).unwrap(), checks);
+    }
+
     fn operand(&mut self, e: &mut Expr, outer: bool) {
         if matches!(e.k, EK::Fun(..) | EK::Closure(..)) { return; }
         for x in crate::conc::kids(e) { self.operand(x, false); }
@@ -1130,7 +1146,8 @@ impl Stores<'_> {
                 return;
             }
         }
-        self.owners(l, before, after, false);
+        // The right side can replace the selected item or remove it.
+        self.owners(l, before, after, true);
     }
 
     /// The table and the container take exactly the same steps. Capture the
@@ -1244,7 +1261,10 @@ impl Stores<'_> {
                 _ => {}
             }
             match &mut s.k {
-                SK::Let(.., e, _) | SK::Expr(e) => self.operand(e, true),
+                SK::Let(.., e, _) | SK::Expr(e) => {
+                    self.first_item(e, b);
+                    self.operand(e, true);
+                }
                 SK::Return(Some(e)) | SK::If(e, ..) | SK::While(e, ..) | SK::Assert(e) | SK::Each(_, _, e, ..) => self.operand(e, false),
                 SK::Assign(l, _, r) | SK::For(_, _, l, r, ..) => { self.operand(l, false); self.operand(r, false); }
                 SK::Match(m) => self.operand(&mut m.on, false),
@@ -1254,7 +1274,7 @@ impl Stores<'_> {
             match &mut s.k {
                 SK::Assign(Expr { k: EK::Var(_, id), .. }, None, e) => self.binding(*id, e, b, false),
                 SK::Assign(l, None, r) => self.replace(l, r, b, &mut after),
-                SK::Assign(l, ..) => self.owners(l, b, &mut after, false),
+                SK::Assign(l, ..) => self.owners(l, b, &mut after, true),
                 SK::Let(_, _, _, false, _, e @ Expr { k: EK::Array(_) | EK::Map(_), .. }, id) => self.table(*id, e, b),
                 SK::Let(_, _, _, false, _, e @ Expr { k: EK::Field(..) | EK::Index(..) | EK::Var(..), .. }, id) => self.alias(*id, e, b),
                 SK::Let(.., Expr { k: EK::Call(n, _, args, op), .. }, _)
@@ -1263,7 +1283,7 @@ impl Stores<'_> {
                     || ["shader_assign_", "shader_set_", "shader_put_"].iter().any(|p| n.starts_with(p)) => {
                     self.mirror(*op, n, args, result, s.sp, b, &mut after);
                     if let Some(x) = args.first_mut() {
-                        self.owners(x, b, &mut after, false);
+                        self.owners(x, b, &mut after, true);
                     }
                 }
                 _ => {}

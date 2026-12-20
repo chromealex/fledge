@@ -297,6 +297,10 @@ for k in insert_new insert_old reverse_alias remove_moved remove_alias pop_alias
     store "$k" 'r.x<=5 of Box failed: r.x = 8' 8
 done
 store shuffle_valid
+for k in rhs_replaced rhs_removed arg_replaced arg_removed arg_index; do
+    store "$k" 'r.x<=5 of Box failed: r.x = 8' 8
+done
+store arg_valid
 store grow_once
 store grow_detached
 store indirect_reassigned
