@@ -5,12 +5,12 @@
 use vector
 
 fn particles(n: int, steps: int) {
-	let pos: [vec3] = []
-	let vel: [vec3] = []
+	let pos = array(n, vec3(0.0))
+	let vel = array(n, vec3(0.0))
 	for i in 0..n {
 		let f = float(i)
-		push(pos, vec3(f*0.001, 1.0+f*0.0001, -f*0.002))
-		push(vel, vec3(1.0, f*0.0003, 0.5))
+		pos[i] = vec3(f*0.001, 1.0+f*0.0001, -f*0.002)
+		vel[i] = vec3(1.0, f*0.0003, 0.5)
 	}
 	let g = vec3(0.0, -9.81, 0.0)
 	let dt: f32 = 0.001
@@ -39,10 +39,10 @@ fn particles(n: int, steps: int) {
 }
 
 fn transform(n: int, frames: int) {
-	let pts: [vec3] = []
+	let pts = array(n, vec3(0.0))
 	for i in 0..n {
 		let f = float(i)
-		push(pts, vec3(f*0.0001-5.0, float(i%100)*0.1-5.0, float(i%37)*0.2-3.0))
+		pts[i] = vec3(f*0.0001-5.0, float(i%100)*0.1-5.0, float(i%37)*0.2-3.0)
 	}
 	let axis = normalize(vec3(0.3, 1.0, 0.2))
 	let proj = vector.perspective(1.0, 16.0/9.0, 0.1, 100.0)
