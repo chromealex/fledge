@@ -18,31 +18,31 @@ fn ball(random: som.Random) -> Ball {
 	return Ball { x: x, y: y, x_vel: x_vel, y_vel: y_vel }
 }
 
+const LIMIT = 500
+
 fn bounce(b: Ball) -> bool {
-	let x_limit = 500
-	let y_limit = 500
 	var bounced = false
-	b.x += b.x_vel
-	b.y += b.y_vel
-	if b.x>x_limit {
-		b.x = x_limit
+	let x = b.x+b.x_vel
+	b.x = x
+	let y = b.y+b.y_vel
+	b.y = y
+	if x>LIMIT {
+		b.x = LIMIT
 		b.x_vel = -abs(b.x_vel)
 		bounced = true
-	}
-	if b.x<0 {
+	} else if x<0 {
 		b.x = 0
 		b.x_vel = abs(b.x_vel)
 		bounced = true
 	}
-	if b.y>y_limit {
-		b.y = y_limit
+	if y>LIMIT {
+		b.y = LIMIT
 		b.y_vel = -abs(b.y_vel)
-		bounced = true
-	}
-	if b.y<0 {
+		return true
+	} else if y<0 {
 		b.y = 0
 		b.y_vel = abs(b.y_vel)
-		bounced = true
+		return true
 	}
 	return bounced
 }
