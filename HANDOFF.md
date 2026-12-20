@@ -41,7 +41,14 @@ than main, and main keeps building.
 - The callback fix covers unused Objective-C arguments and address checks through helpers. The frame memory limit below
   still applies. Shader tests cover nested buffer arguments and check the output against the CPU on Metal.
 - Benchmark rankings compare the same metric and mode, count ties and show gaps within 3% separately.
-- Check CI on the combined commit. Then run the archive trial with `draft=false`. A trial does not tag or publish.
+- [Manual CI](https://github.com/chromealex/fledge/actions/runs/50603774110) and the
+  [archive trial](https://github.com/chromealex/fledge/actions/runs/50607980467) passed on ae084d49.
+  All six targets built and installed. Repeat on the frozen commit. A trial does not tag or publish.
+- PostgreSQL pools are released on close and failed open. Keep transactions on a single thread.
+- Integer modes are experimental. Run tests/modes.sh, tests/hot.sh, tests/export.sh and tests/shaders.sh together.
+  A Fledge function named checked or unchecked must be renamed. Use @export(checked) to keep an existing C symbol.
+- The memory tests have no known growth entries for run or release. Check the remaining interpreter entries and
+  system callbacks separately. The growth test does not replace a long-running server test.
 
 ## In main since the morning of 19 Dec
 
@@ -67,21 +74,16 @@ than main, and main keeps building.
 | Speed measurements, README with the compile time chart | 20 Dec |
 | Own deflate: in or out, after its measurement | 20 Dec, evening |
 | PNG writer: the second and last measurement decides; if it fails, after 1.0 | 20 Dec, evening |
-| Third trial run of the release (release.yml by hand, makes no release) | after the Linux and Windows repairs |
+| Repeat the archive trial on the frozen commit | after manual CI |
 | Verify sharing checks across platforms and measure memory growth after the `parallel for` repair | 21 Dec |
 | Memory: new values that calls give back (first step) | 21 Dec |
 | Memory: functions that store into the data of their parameters (second step) | 22 or 23 Dec |
 | Memory: loops that call function values, replacing inside a called function, the rest | until 28 Dec, new dates after the second step |
 | `array(n, x)`: each place gets its own value | 22 Dec |
-| `checked` / `unchecked` | 22 Dec |
 | Handles in servers that run for long | 22 Dec |
-| `postgres` frees its pools | before the freeze |
 | Objects kept by Objective-C callbacks | before the freeze |
 | Intel Mac: texture tables fail on CI's virtual GPU; one part of the tests fails and hangs, the test is not known yet | before the freeze |
 | `std` moves to internal/, then the freeze, 24 h of random tests, bench/final.sh, evidence, signing | after all of the above |
-
-The second trial release (19 Dec) failed on both Linux systems. The next trial includes the ARM clang 14 repair,
-the hot reload repair and a workaround for zlib 1.2.11 in the test data generator. Check the Windows archive too.
 
 ## Current preview limits
 

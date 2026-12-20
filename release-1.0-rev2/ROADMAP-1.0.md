@@ -165,19 +165,22 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 The notes below update the 19 December entries. The checkboxes still require evidence on the release commit.
 
-- 01, 23, 24. [CI on a6941bb4](https://github.com/chromealex/fledge/actions/runs/50597324561) passed the push checks.
-  The acceptance tool requires a manual run on main with the full matrix, including both oldest macOS jobs.
-  The archive tests on Intel macOS now install libzip on the test runner too.
-- 04, 11. Setters on local objects and shallow copies of scalar grids removed 98 more entries
-  from [the growth list](../tests/growth_known.txt). There are two entries each for run and release
-  (collections.group_by and sqlite.query_now), and 402 for interpret. Check system callbacks separately.
+- 01, 23, 24. [Manual CI](https://github.com/chromealex/fledge/actions/runs/50603774110) and the
+  [archive trial](https://github.com/chromealex/fledge/actions/runs/50607980467) passed on ae084d49.
+  All six targets built and installed. Rerun both workflows on the release commit.
+- 04, 11. PostgreSQL releases closed pools and rejects stale handles. The
+  [growth list](../tests/growth_known.txt) has 360 interpreter entries and none for run or release.
+  Known callbacks, unused fresh SQLite queries and independent local overwrites removed 46 more entries.
+  Check system callbacks and long-running servers separately.
+- 06. [Integer modes](../spec/numbers.md#checked-and-unchecked) are experimental. Named C exports can
+  keep their existing symbols. Test local choices of named mutators across assignments and loop iterations.
 - 05, 06. [Cooperative cancellation](../spec/concurrency.md#cooperative-cancellation) and
   [tagged C handles](../spec/modules/c.md#a-thread-safe-c-library-experimental) have local tests.
   A cancellation request does not interrupt a blocking call. [Parallel row fills](../spec/concurrency.md#rows-changed-in-place)
   check for repeated rows in the selected range. Only a direct call on a row of numbers or booleans is supported.
   The fixed module and parallel access checks are in main. [Invariants](../spec/contracts.md) now follow
   immutable names of functions, indexed parameters and standalone push, insert, remove, pop and reverse.
-  The owner is captured before a later operand can replace the selected item. Check dynamic function values,
+  The owner is captured before a later operand can replace the selected item. Check unknown closures,
   escaped containers, sorting and nested changes to the length.
 - 07, 08. C11 clients check the exported functions. The experimental
   [interface adapter](../spec/interfaces.md#vtables-and-plugins) checks the version, method table and lifetime
