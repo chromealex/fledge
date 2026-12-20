@@ -16,8 +16,8 @@ The owner moved all work planned for 1.1 into 1.0 except the compiler written in
 The [roadmap](release-1.0-rev2/ROADMAP-1.0.md) and ACCEPTANCE.json list the work by stage.
 Every new item needs evidence before the tag. A planned feature can still be missing from the current preview.
 
-- Since `17664c7d`, local checks have removed 1,402 of 1,482 entries from `tests/growth_known.txt`.
-  Recheck the remaining cases on CI.
+- Since `17664c7d`, local checks have removed all 1,482 entries from `tests/growth_known.txt`.
+  Recheck growth on the release commit.
 - Finish memory in system callbacks. Check sharing before adding
   parallel row fills or marking C libraries safe for concurrent calls.
 - Work on fixed-point numbers, invariants, cancellation, shader helpers and the tools in parallel.
@@ -60,7 +60,9 @@ than main, and main keeps building.
   Independent assignments to globals removed 40 more, including a generated JSON reader in fixed code.
   A periodic store to a private array removed 40 more. The last full period of values stays live.
   Writes to a field or cell of a fresh element removed another 80.
-  Check the remaining 80 and system callbacks separately. The growth test does not replace a long-running server test.
+  Bounded private queues and periodic writes to private maps removed the last 80.
+  All 838 cases stayed below the threshold locally in both interpreters.
+  Check system callbacks separately. The growth test does not replace a long-running server test.
 
 ## In main since the morning of 19 Dec
 

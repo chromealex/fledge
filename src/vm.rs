@@ -904,14 +904,14 @@ impl<'c, 'a> Bc<'c, 'a> {
             }
             let top = self.top;
             self.line = s.sp.line as u32;
-            self.stmt(s, b[..i].last());
+            self.stmt(s, &b[..i]);
             self.top = top;
         }
     }
 
     /// A statement of the tree interpreter.
     fn tree(&mut self, s: &Stmt) {
-        let x = self.c.stmt(s, None);
+        let x = self.c.stmt(s, &[]);
         self.code.stmts.push(x);
         let i = self.code.stmts.len() as u32 - 1;
         let at = self.emit(I::St(i, NONE, NONE));
@@ -921,7 +921,8 @@ impl<'c, 'a> Bc<'c, 'a> {
         }
     }
 
-    fn stmt(&mut self, s: &Stmt, prev: Option<&Stmt>) {
+    fn stmt(&mut self, s: &Stmt, prior: &[Stmt]) {
+        let prev = prior.last();
         let leaves = |e: &Expr| matches!(e.k, EK::Match(_));
         match &s.k {
             SK::Let(_, _, _, _, _, e, id) if !leaves(e) => {
@@ -969,7 +970,7 @@ impl<'c, 'a> Bc<'c, 'a> {
             SK::For(_, _, from, z, body, id) => {
                 let clean = self.c.cleans(None, body);
                 let pool = clean && self.c.facts.objc_body(None, body);
-                let period = self.c.element_period(body, prev, from, z, *id);
+                let period = self.c.last_rounds(body, prior, from, z, *id);
                 let rounds = clean || period.is_some() || self.c.overwrites_local(body, prev, from, z);
                 let stack = if rounds { None } else { self.c.local_stack(body, prev, from, z) };
                 // the loop variable cannot change in the body, so it is the counter
@@ -987,14 +988,25 @@ impl<'c, 'a> Bc<'c, 'a> {
                 let mark = self.mark(rounds);
                 // Both operands are int. Compute end - period as long even for
                 // an empty range ending at the smallest int.
-                let retain_from = period.map(|k| {
+                let build_until = period.filter(|p| p.build > 0).map(|p| {
+                    let last = self.tmp();
+                    self.emit(I::AddLK(last, i, p.build));
+                    last
+                });
+                let retain_from = period.map(|p| {
                     let first = self.tmp();
-                    self.emit(I::AddLK(first, end, -k));
+                    self.emit(I::AddLK(first, end, -p.keep));
                     first
                 });
                 let skip = self.emit(I::JGe(i, end, NONE));
                 let start = self.here();
                 let keep = retain_from.map(|first| self.emit(I::JGt(i, first, NONE)));
+                // Advance the mark while the backing store can still grow.
+                if let (Some(last), Some(m)) = (build_until, mark) {
+                    let ready = self.emit(I::JGt(i, last, NONE));
+                    self.emit(I::Mark(m));
+                    self.patch(ready, self.here());
+                }
                 self.release(mark, pool);
                 if let Some(j) = keep { self.patch(j, self.here()); }
                 self.loops.push(Loop { breaks: vec![], conts: vec![] });
