@@ -290,6 +290,14 @@ for k in owner_param array_owner array_capture map_owner chain chain_recursive c
 for k in array_rebind array_previous array_transferred map_insert_owner map_rebind map_previous; do
     store "$k" 'r.x<=5 of Box failed: r.x = 8' 8
 done
+for k in indirect_named indirect_forward container_param container_forward container_map container_previous container_replace container_push grow_original grow_new grow_parent_changed container_parent_changed; do
+    store "$k" 'r.x<=5 of Box failed: r.x = 8' 8
+done
+store grow_once
+store grow_detached
+store indirect_reassigned
+store grow_valid
+store container_valid
 store array_replace_once
 store map_detached
 store escaped_valid
