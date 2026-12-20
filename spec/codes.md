@@ -1437,14 +1437,15 @@ fledge fix: no
 
 ## FDG1034 duplicate item
 
-Give each parallel write its own struct or row. For rows, construct a separate array for each index with `map`.
+Give each parallel write its own struct or row. For example, `array(n, [0])` constructs a new row for each index.
 
 ```wrong
 struct P {
 	x: int
 }
 fn main() {
-	parallel for p in array(2, P { x: 0 }) { p.x++ }
+	let same = P { x: 0 }
+	parallel for p in [same, same] { p.x++ }
 }
 ```
 
@@ -1453,7 +1454,7 @@ struct P {
 	x: int
 }
 fn main() {
-	parallel for p in [P { x: 0 }, P { x: 0 }] { p.x++ }
+	parallel for p in array(2, P { x: 0 }) { p.x++ }
 }
 ```
 
