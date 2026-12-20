@@ -25,9 +25,20 @@ All measurements of Fledge, with the programs, the method and the rows that Fled
 | [jobs](jobs/README.md) | shared memory and graphs of jobs |
 | [embed](embed/README.md) | Fledge inside a C program against Lua and LuaJIT |
 | [generics](generics/README.md) | generic code against hand-written code |
+| [fixed](fixed/README.md) | Q32.32 arithmetic with saturation in Fledge, C and Rust |
 | [f32](f32/README.md) | f32 against f64 |
 | [scale](scale/README.md) | the compiler and the language server on very large programs |
 | [rattle](rattle/README.md) | source size and mistakes found, against Rust checked by Rattle |
+
+## Fixed-point feedback
+
+Each program runs a chain of ten million updates on one thread. Each product and sum saturates
+at the signed 64-bit limits. The charts show the median of eight runs after a warm-up.
+See the [sources, checks and tables](fixed/README.md).
+
+![Q32.32 elapsed time](charts/fixed-elapsed.svg)
+
+![Q32.32 CPU time](charts/fixed-cpu.svg)
 
 ## Summary charts
 

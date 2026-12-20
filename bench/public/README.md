@@ -54,8 +54,8 @@ interpreter tables). Every loss is listed in QUEUE.md as a final-tuning input.
 | [plb2](plb2/README.md) | compiled, memory | 0 | 0 | 4 | nqueen (1.3 vs C 1.2); matmul (54.9 vs C 52.8); sudoku (1.3 vs C 1.2) ... |
 | [plb2](plb2/README.md) | interpreters, time | 0 | 0 | 4 | nqueen (73.8 vs Bun 3.82); matmul (26.1 vs LuaJIT 2.43); sudoku (26.4 vs Bun 3) ... |
 | [plb2](plb2/README.md) | interpreters, memory | 1 | 0 | 3 | nqueen (5 vs LuaJIT 1.7); sudoku (5.1 vs LuaJIT 3.1); bedcov (1.06e+03 vs Node.js 314) |
-| [kostya/benchmarks](kostya/README.md) | compiled, time | 1 | 1 | 1 | bf-mandel (9.8 vs C# 8.54) |
-| [kostya/benchmarks](kostya/README.md) | compiled, memory | 0 | 0 | 3 | bf-bench (1.3 vs C 1.2); bf-mandel (1.7 vs C 1.5); primes (100 vs C++ 71) |
+| [kostya/benchmarks](kostya/README.md) | compiled, time | 0 | 1 | 2 | bf-bench (3.18 vs Rust 0.884); bf-mandel (9.8 vs C# 8.54) |
+| [kostya/benchmarks](kostya/README.md) | compiled, memory | 0 | 0 | 3 | bf-bench (1.6 vs C 1.2); bf-mandel (1.7 vs C 1.5); primes (100 vs C++ 71) |
 | [kostya/benchmarks](kostya/README.md) | interpreters, time | 0 | 0 | 3 | bf-bench (21.5 vs Bun 2.44); bf-mandel (226 vs Node.js 28.7); primes (0.445 vs Bun 0.269) |
 | [kostya/benchmarks](kostya/README.md) | interpreters, memory | 2 | 1 | 0 |  |
 | [hanabi1224 PLB](hanabi/README.md) | compiled, time | 2 | 1 | 1 | coro-prime-sieve (31.9 vs Go 0.0503) |
