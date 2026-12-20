@@ -182,7 +182,9 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
   the previous round before the next one begins. The right side must be independent of that local and
   must not keep memory elsewhere or take Objective-C objects. The final round stays live, so the last
   result remains available after the loop. Empty loops keep the original value.
-  General keep loops that update older containers still require the compiled backends.
+  This also works for a single field of a local initialized with a fresh struct literal immediately
+  before the loop. Neither bound nor the right side may refer to that local. Earlier aliases, a helper
+  that sets the field or a different array slot each round need the compiled backends for reuse.
 
 ## For the compiler
 
