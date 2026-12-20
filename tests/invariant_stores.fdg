@@ -563,6 +563,40 @@ fn main() {
 			got = f(o.r, -n)
 			assert got==8
 		}
+		"nested_removed" => {
+			let plain = Inner { x: 2 }
+			let refs = [o.r, plain]
+			change(remove(refs, index(log)), -n)
+		}
+		"nested_popped" => {
+			let refs = [o.r]
+			change(pop(refs), -n)
+		}
+		"nested_moved" => {
+			let plain = Inner { x: 2 }
+			let refs = [plain, o.r]
+			let value = remove(refs, index(log)).x
+			assert value==2&&len(log)==1
+			refs[0].x = -n
+		}
+		"nested_saved" => {
+			let refs = [o.r]
+			var other = Inner { x: 3 }
+			other = pop(refs)
+			push(refs, Inner { x: 2 })
+			other.x = -n
+		}
+		"nested_valid" => {
+			let plain = Inner { x: 2 }
+			let refs = [o.r, plain]
+			let value = remove(refs, index(log)).x
+			assert value==1&&len(log)==1
+			refs[0].x = -n
+			assert o.r.x==1&&plain.x==8
+			let other = [o.r]
+			assert n<0||pop(other).x==0
+			assert len(other)==1
+		}
 		"choice_var" => {
 			var f = bounded
 			if n<0 {
