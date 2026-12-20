@@ -10,14 +10,17 @@ cd "$tmp"
 dir=$(pwd -P)
 compiler=${CC:-cc}
 libs=()
+provider_flags=()
 case $(uname -s) in
     Darwin) ext=.dylib; flags=(-dynamiclib -fPIC) ;;
-    MINGW*|MSYS*|CYGWIN*) ext=.dll; flags=(-shared); dir=$(cygpath -m "$dir"); compiler=${CC:-gcc} ;;
+    MINGW*|MSYS*|CYGWIN*) ext=.dll; flags=(-shared); provider_flags=(-static); dir=$(cygpath -m "$dir"); compiler=${CC:-gcc} ;;
     *) ext=.so; flags=(-shared -fPIC); libs=(-ldl -pthread) ;;
 esac
 # An independently compiled provider must work unchanged with today's adapter.
 cxx=${CXX:-$(command -v c++ || command -v g++ || command -v clang++)}
-"$cxx" -std=c++11 -O2 -Wall -Wextra -Werror "${flags[@]}" provider_v1.cpp -o "v1$ext"
+# Windows loads dependencies only from the plugin directory and System32.
+# Link the test provider's C++ runtime into its DLL.
+"$cxx" -std=c++11 -O2 -Wall -Wextra -Werror "${flags[@]}" ${provider_flags[@]+"${provider_flags[@]}"} provider_v1.cpp -o "v1$ext"
 bind() { "$fledge" bind adapter.fdg --plugin api.fdg Transform; }
 reject() {
     if "$fledge" bind failed.fdg --plugin bad.fdg Transform >out 2>&1; then
