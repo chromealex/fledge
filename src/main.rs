@@ -582,9 +582,10 @@ fn main() {
         fail("FDG0017", format!("this program links JavaScript ({}): build it with `fledge build --target wasm32-browser` and run the .mjs in a page or node", names.join(", ")));
     }
     // Keep actual calls visible to reload, tracing, profiling and coverage.
-    if matches!(cmd, "run" | "build" | "test") && hot.is_none() && !interpret && !fledge::trace()
+    if matches!(cmd, "run" | "build" | "test") && hot.is_none() && !fledge::trace()
         && !fledge::profile::on() && !cover && lcov.is_none() {
-        fledge::own::direct_setters(&mut prog);
+        fledge::lift::direct_arguments(&mut prog);
+        if !interpret { fledge::own::direct_setters(&mut prog); }
     }
     match cmd {
         "check" => {
