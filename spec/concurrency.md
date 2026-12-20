@@ -69,8 +69,9 @@ fn main() {
 - The function can read and write elements of that row, use `len` and do scalar arithmetic.
   It cannot resize the row, access other rows or call another user function.
 - Before any part runs, the loop checks that no two indices in its range refer to the same
-  row, even on one thread. For example, `array(100, [0])` repeats one row and gives FDG1034
-  when filling all 100 rows. A repeated row outside the range is fine.
+  row, even on one thread. For example, `array(100, [0])` has 100 independent rows. With
+  `let r = [0]`, `map(range(0, 100), i => r)` repeats one row and gives FDG1034 when filling all
+  100 rows. A repeated row outside the range is fine.
 
 ### Items changed in place
 

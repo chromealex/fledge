@@ -46,5 +46,32 @@ for f in "$here"/*.fdg; do
         done
     done
 done
+# An implicit shared fill must be diagnosed even when the element type
+# only becomes known at a generic call. Both choices belong in the message.
+for value in row table item maybe 'make()' 'items[0]' 'repeat(row)'; do
+    expr="array(2, $value)"
+    [ "$value" = 'repeat(row)' ] && expr=$value
+    cat > "$dir/shared.fdg" <<FDG
+struct Item { n: int }
+fn make() -> [int] { return [1] }
+fn repeat[T](x: T) -> [T] { return array(2, x) }
+fn main() {
+    let row = [1]
+    let table = {"key": 1}
+    let item = Item { n: 1 }
+    let maybe: [int]? = row
+    let items = [row]
+    print(len($expr))
+}
+FDG
+    out=$("$fledge" check "$dir/shared.fdg" 2>&1) && fail "accepted shared fill of $value"
+    case "$out" in
+        *FDG0032*"map(range("* ) ;;
+        *) fail "shared fill of $value: $out" ;;
+    esac
+    if [ "$value" = row ]; then
+        case "$out" in *'copy(row)'*) ;; *) fail "missing copy of row: $out" ;; esac
+    fi
+done
 [ $bad = 0 ] && echo "semantics: all passed"
 exit $bad

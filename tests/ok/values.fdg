@@ -169,7 +169,8 @@ test "arrays of points hold them in place" {
 	assert any(ps, p => p.x==30.0)&&all(ps, p => p.mass==1.0)
 	assert count(ps, p => p.z<0.0)==8
 	assert sum(map(ps, p => p.mass))==9.0
-	let same = array(4, pt(2.0))
+	let initial = pt(2.0)
+	let same = map(range(0, 4), i => initial)
 	assert len(same)==4&&same[3].y==4.0
 	var total = 0.0
 	for p in ps {

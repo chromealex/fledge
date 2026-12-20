@@ -260,7 +260,7 @@ fn matching(m: &mut Match, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut
         }
     }
 }
-fn expr(e: &mut Expr, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
+pub(crate) fn expr(e: &mut Expr, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
     match &mut e.k {
         EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) | EK::Func(_) | EK::Known | EK::Generic(..) => {}
         EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) | EK::Cap(x, _) => expr(x, f, id),

@@ -71,7 +71,8 @@ fn churn() -> int {
 }
 
 test "array items" {
-	let a = array(4, zero())
+	let initial = zero()
+	let a = map(range(0, 4), i => initial)
 	var n = 0
 	for i in 0..4 {
 		n += len("item "+str(i))
@@ -100,7 +101,9 @@ test "array items" {
 
 test "pushed items, arrays in arrays" {
 	var a: [P] = []
-	let grid = [array(2, zero()), array(2, zero())]
+	let first = zero()
+	let second = zero()
+	let grid = [[first, first], [second, second]]
 	for i in 0..4 {
 		let s = "push "+str(i)
 		push(a, P { x: float(i), y: float(len(s)) })
@@ -112,7 +115,8 @@ test "pushed items, arrays in arrays" {
 }
 
 test "fields and nested structs" {
-	let h = Holder { p: zero(), box: Box { a: zero(), b: zero() }, all: array(4, zero()) }
+	let initial = zero()
+	let h = Holder { p: zero(), box: Box { a: zero(), b: zero() }, all: map(range(0, 4), i => initial) }
 	for i in 0..4 {
 		let s = "field "+str(i)
 		h.p = P { x: float(i), y: float(len(s)) }
@@ -153,7 +157,8 @@ test "globals" {
 }
 
 test "function results, and a function that stores" {
-	let a = array(4, zero())
+	let initial = zero()
+	let a = map(range(0, 4), i => initial)
 	let h = Holder { p: zero(), box: Box { a: zero(), b: zero() }, all: [] }
 	var last = zero()
 	for i in 0..4 {

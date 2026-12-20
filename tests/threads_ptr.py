@@ -143,7 +143,7 @@ WAYS = {
     "function value in a struct, array, map": ("let h: TT = VV\n\tlet c = [{1: Call { f: () => see(h) }}]\n\tlet out = array(4, 0)\n\tparallel for i in 0..4 { out[i] = c[0][1].f() }", "struct Call {\n\tf: fn() -> int\n}\n\n"),
     "generic function": ("print(sent(VV))", "fn one[T](x: T) -> int { return 1 }\n\nfn sent[T](x: T) -> int { return wait(spawn one(x)) }\n\n"),
     "channel in a generic function": ("print(sent(VV))", "fn sent[T](x: T) -> int {\n\tlet c: chan[T] = channel(1)\n\tsend(c, x)\n\treturn 1\n}\n\n"),
-    "slot": ("let o: [TT] = array(4, VV)\n\tparallel for i in 0..4 { o[i] = VV }", ""),
+    "slot": ("let initial: TT = VV\n\tlet o: [TT] = map(range(0, 4), i => initial)\n\tparallel for i in 0..4 { o[i] = VV }", ""),
     "http handler": ("let h: TT = VV\n\tif let s = http.start(0, r => http.text(200, str(see(h)))) { http.stop(s) }", ""),
     "websocket handler": ("let h: TT = VV\n\tif let s = websocket.start(0, c => print(see(h))) { websocket.stop(s) }", ""),
     "timer, again and again": ("let h: TT = VV\n\tlet j = jobs.every(0.1, () => print(see(h)))\n\tprint(jobs.cancel(j))", ""),

@@ -3,7 +3,8 @@ struct P {
 	n: int
 }
 fn main() {
-	let ps = array(10, P { n: 0 })
+	let p = P { n: 0 }
+	let ps = map(array(10, 0), i => p)
 	parallel for i in 0..10 {
 		ps[i].n = i
 	}

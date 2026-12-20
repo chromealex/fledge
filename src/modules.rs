@@ -767,6 +767,7 @@ impl Files {
         // values first: the copies of parallel code are made for the layouts of compiled code; then again for the
         // functions that lowering made (the same answers)
         crate::values::decide(&mut prog);
+        crate::anew::anew(&mut prog);
         if crate::conc::lower(&mut prog, true) {
             crate::values::decide(&mut prog);
         } else {

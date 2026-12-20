@@ -193,7 +193,7 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 | `push(a, x)` | adds to the end |
 | `pop(a)` | removes and returns the last item |
 | `insert(a, i, x)`, `remove(a, i)` | puts x at index i (0 to len), moving later items; removes and returns item i |
-| `array(n, x)` | new array with n copies of x (a struct or array x is shared, not copied) |
+| `array(n, x)` | n fresh values of x. Names inside stay shared (spec/values.md) |
 | `x[a..b]` | new array of items a to b-1, or str of those bytes; `x[a..]` to the end, `x[..b]` from 0; also `slice(x, a, b)` |
 | `s[i]` | byte of a str, as int |
 | `chr(n)` | one-byte str |

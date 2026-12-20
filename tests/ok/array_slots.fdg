@@ -1,0 +1,84 @@
+struct Box {
+	n: int
+	row: [int]
+}
+
+struct Slot {
+	fresh: [int]?
+	from_box: [int]
+	tags: {str: [int]}
+}
+
+fn bump(b: Box) -> int {
+	b.n += 1
+	return b.n
+}
+
+fn replace(b: Box) -> int {
+	b.row = [9]
+	return bump(b)
+}
+
+test "length first, then all reads and calls in source order, once even at length zero" {
+	let b = Box { n: 1, row: [3] }
+	let xs = array(bump(b), [b.n, bump(b), b.n, b.row[0], replace(b), b.row[0]])
+	assert len(xs)==2&&b.n==4
+	for row in xs {
+		assert row[0]==2&&row[1]==3&&row[2]==3
+		assert row[3]==3&&row[4]==4&&row[5]==9
+	}
+	xs[0][0] = 77
+	assert xs[1][0]==2
+	let empty = array(0, [bump(b), bump(b)])
+	assert len(empty)==0&&b.n==6
+	let none_here = array(0, map(range(0, 3), i => [i, bump(b)]))
+	assert len(none_here)==0&&b.n==9
+}
+
+test "map prepares only once, including fresh maps, options and nested arrays" {
+	let shared = [4]
+	let b = Box { n: 0, row: shared }
+	let rows = array(2, map(range(0, 2), i => Slot { fresh: [bump(b)], from_box: b.row, tags: {str(i): [bump(b)], "old": shared} }))
+	assert b.n==4
+	if let a = rows[0][0].fresh {
+		assert a[0]==1
+		push(a, 7)
+	} else {
+		assert false
+	}
+	if let a = rows[1][0].fresh {
+		assert len(a)==1&&a[0]==1
+	} else {
+		assert false
+	}
+	push(rows[0][0].tags["0"], 8)
+	rows[0][0].tags["new"] = []
+	assert len(rows[1][0].tags)==2&&len(rows[1][0].tags["0"])==1
+	assert rows[1][0].tags["0"][0]==2&&rows[1][1].tags["1"][0]==4
+	push(rows[0][0].tags["old"], 8)
+	assert rows[1][1].from_box[1]==8&&shared[1]==8
+	let cube = array(2, array(2, [bump(b), b.n]))
+	assert b.n==5
+	cube[0][1][0] = 12
+	assert cube[1][1][0]==5&&cube[0][0][0]==5
+}
+
+test "copy is a snapshot, an inner name remains shared" {
+	let row = [1]
+	let b = Box { n: 0, row: row }
+	let grid = array(2, [b.row, [replace(b)], b.row])
+	push(grid[0][0], 2)
+	assert row[1]==2&&grid[1][0][1]==2
+	assert grid[1][2][0]==9
+	let copies = array(2, copy(grid[0]))
+	copies[0][0] = []
+	assert copies[1][0][1]==2
+	row[0] = 6
+	assert copies[1][0][0]==6
+	let n = -2
+	let empty = map(range(0, n), i => row)
+	assert len(empty)==0
+}
+
+fn main() {
+}
