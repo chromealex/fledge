@@ -46,10 +46,13 @@ struct Range {
   A function that assigns through a struct parameter also checks it on return.
 - A store checks the structs on its path from the inside out. For `o.r.lo = 9` that means `r`, then `o`.
   For `rs[next()].lo += 1` it means the selected item. The index is evaluated once, before the right side.
-  A call such as `push(o.items, x)` as a statement also checks `o`.
+  A built-in such as `push(o.items, x)` as a statement or `let x = pop(o.items)` checks `o` too.
+- A local `let` keeps the enclosing structs of a shared field or item. After `let items = o.items`,
+  `push(items, x)` checks the same `o` even if the variable now names a different object.
+  The same applies to a chain of such names and to items of a `for` loop. A value struct is a copy.
 - Limits: no invariants on generic structs. No checks on writes by C or on a built-in mutation inside a
-  larger expression. There are no back pointers. After `let r = o.r`, a write to `r.lo` checks `r`
-  but does not find every struct that also holds it.
+  larger expression. There are no back pointers. An alias passed through a call, a mutable variable or
+  another container need not retain checks of its enclosing structs.
 - `json.read` and `config.read` give a value that breaks the invariant as their error (`T!`), with the
   message of FDG1028 (not in release builds without `--contracts=all`).
 - The `"line"` of a false `requires` is the line of the call, `"clause_line"` that of the clause (with

@@ -646,7 +646,7 @@ pub(crate) fn stores(p: &mut Prog) {
         return;
     }
     for f in p.funcs.iter_mut().filter(|f| f.ext.is_none()) {
-        Stores { checks: &checks, structs: &p.structs, locals: &mut f.locals }.block(&mut f.body);
+        Stores { checks: &checks, structs: &p.structs, locals: &mut f.locals, aliases: HashMap::new() }.block(&mut f.body);
     }
 }
 
@@ -654,19 +654,21 @@ struct Stores<'a> {
     checks: &'a HashMap<usize, (usize, String)>,
     structs: &'a [Struct],
     locals: &'a mut Vec<Ty>,
+    /// Checks of the enclosing structs, keyed by local id, never by the spelling of a name.
+    aliases: HashMap<usize, Vec<Stmt>>,
 }
 
 impl Stores<'_> {
     /// Evaluate a receiver or subscript once, in its original left-to-right order, before the right side.
-    fn save(&mut self, e: &mut Expr, before: &mut Vec<Stmt>) {
-        if matches!(e.k, EK::Var(..) | EK::Int(_) | EK::Str(_)) {
+    fn save(&mut self, e: &mut Expr, before: &mut Vec<Stmt>, capture: bool) {
+        if matches!(e.k, EK::Int(_) | EK::Str(_)) || !capture && matches!(e.k, EK::Var(..)) {
             return;
         }
         let id = self.locals.len();
         let name = format!("place'{id}");
         let sp = e.sp;
         self.locals.push(e.ty.clone());
-        let v = Expr { k: EK::Var(name.clone(), id), ty: e.ty.clone(), rg: e.rg, ..var(&name, sp) };
+        let v = Expr { ty: e.ty.clone(), rg: e.rg, ..ex(EK::Var(name.clone(), id), sp) };
         let init = std::mem::replace(e, v);
         before.push(st(SK::Let(name, sp, sp, false, None, init, id), sp));
     }
@@ -675,10 +677,10 @@ impl Stores<'_> {
     fn place(&mut self, e: &mut Expr, before: &mut Vec<Stmt>) {
         match &mut e.k {
             EK::Field(x, ..) if matches!(x.ty, Ty::Struct(i) if self.structs[i].by_value) => self.place(x, before),
-            EK::Field(x, ..) => self.save(x, before),
+            EK::Field(x, ..) => self.save(x, before, false),
             EK::Index(x, i) => {
-                self.save(x, before);
-                self.save(i, before);
+                self.save(x, before, false);
+                self.save(i, before, false);
             }
             _ => {}
         }
@@ -686,23 +688,43 @@ impl Stores<'_> {
 
     /// In `boxes[next()].r.lo = rhs()` keep the selected box (if it has an invariant), then r. The
     /// right side may replace either of them. A second lookup would check the wrong value.
-    fn owners(&mut self, target: &mut Expr, before: &mut Vec<Stmt>, after: &mut Vec<Stmt>) {
+    fn owners(&mut self, target: &mut Expr, before: &mut Vec<Stmt>, after: &mut Vec<Stmt>, capture: bool) {
         let x = match &mut target.k {
+            EK::Var(_, id) => {
+                if let Some(checks) = self.aliases.get(id) {
+                    after.extend(checks.iter().cloned());
+                }
+                return;
+            }
             EK::Field(x, ..) | EK::Index(x, _) => x,
             _ => return,
         };
-        self.owners(x, before, after);
+        self.owners(x, before, after, capture);
         let Ty::Struct(i) = x.ty else { return };
         let Some((id, name)) = self.checks.get(&i) else { return };
         if self.structs[i].by_value {
             self.place(x, before);
         } else {
-            self.save(x, before);
+            self.save(x, before, capture);
         }
         let sp = target.sp;
         let mut check = ex(EK::Call(name.clone(), sp, vec![(**x).clone()], Callee::User(*id)), sp);
         check.ty = Ty::Struct(i);
         after.push(st(SK::Expr(check), sp));
+    }
+
+    /// `let xs = boxes[next()].items` selects the box now. Reuse that same object when xs
+    /// is changed, even if the variable holding the box was reassigned. Copies have no owner.
+    fn alias(&mut self, id: usize, e: &mut Expr, before: &mut Vec<Stmt>) {
+        if !matches!(self.locals[id], Ty::Arr(_) | Ty::Map(..))
+            && !matches!(self.locals[id], Ty::Struct(i) if !self.structs[i].by_value) {
+            return;
+        }
+        let mut checks = vec![];
+        self.owners(e, before, &mut checks, true);
+        if !checks.is_empty() {
+            self.aliases.insert(id, checks);
+        }
     }
 
     fn arms(&mut self, m: &mut Match) {
@@ -719,7 +741,11 @@ impl Stores<'_> {
                     self.block(x);
                     self.block(y);
                 }
-                SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => self.block(x),
+                SK::While(_, x) | SK::For(.., x, _) => self.block(x),
+                SK::Each(_, _, e, x, id) => {
+                    self.alias(*id, e, b);
+                    self.block(x);
+                }
                 SK::Match(m) => self.arms(m),
                 SK::Conc(c) => match &mut **c {
                     Conc::For { body, .. } | Conc::Lock { body, .. } => self.block(body),
@@ -733,12 +759,14 @@ impl Stores<'_> {
                 _ => {}
             }
             match &mut s.k {
-                SK::Assign(l, ..) => self.owners(l, b, &mut after),
-                SK::Expr(Expr { k: EK::Call(n, _, args, op), .. }) if
+                SK::Assign(l, ..) => self.owners(l, b, &mut after, false),
+                SK::Let(_, _, _, false, _, e @ Expr { k: EK::Field(..) | EK::Index(..) | EK::Var(..), .. }, id) => self.alias(*id, e, b),
+                SK::Let(.., Expr { k: EK::Call(n, _, args, op), .. }, _)
+                | SK::Expr(Expr { k: EK::Call(n, _, args, op), .. }) if
                     matches!(op, Callee::Builtin(B::Push | B::Pop | B::Insert | B::Remove | B::Reverse | B::Sort | B::SortBy))
                     || ["shader_assign_", "shader_set_", "shader_put_"].iter().any(|p| n.starts_with(p)) => {
                     if let Some(x) = args.first_mut() {
-                        self.owners(x, b, &mut after);
+                        self.owners(x, b, &mut after, false);
                     }
                 }
                 _ => {}

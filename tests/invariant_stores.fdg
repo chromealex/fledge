@@ -18,6 +18,16 @@ value struct Limit {
 	invariant x>=0
 }
 
+struct More {
+	xs: [int]
+	invariant len(xs)>0
+}
+
+struct Row {
+	xs: [Inner]
+	invariant xs[0].x<=5
+}
+
 let shared = Inner { x: 1 }
 
 fn index(log: [int]) -> int {
@@ -68,6 +78,41 @@ fn main() {
 		"bag" => {
 			let b = Bag { xs: [1] }
 			push(b.xs, n)
+		}
+		"alias_push" => {
+			let b = Bag { xs: [1] }
+			let ys = b.xs
+			let zs = ys
+			push(zs, n)
+		}
+		"alias_pop" => {
+			let b = More { xs: [1] }
+			let ys = b.xs
+			let z = pop(ys)
+			print(z)
+		}
+		"alias_parent" => {
+			let child = o.r
+			child.x = -n
+		}
+		"alias_loop" => {
+			let row = Row { xs }
+			for child in row.xs {
+				child.x = -n
+			}
+		}
+		"alias_saved" => {
+			var b = Bag { xs: [1] }
+			let ys = b.xs
+			b = Bag { xs: [] }
+			push(ys, n)
+			print(len(b.xs))
+		}
+		"alias_order" => {
+			let bags = [Bag { xs: [] }]
+			let ys = bags[index(log)].xs
+			push(ys, n)
+			print($"{len(log)} {len(ys)}")
 		}
 		"original" => xs[index(log)].x += right(log, xs)
 		"value" => vs[index(log)].x += n

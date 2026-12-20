@@ -262,6 +262,8 @@ store() {
         code=$?
         if [ "$1" = order ]; then
             [ "$code" = 0 ] && [ "$out" = $'3 1 2 1 4 1 3\nend' ] || fail "side effects $m: $out"
+        elif [ "$1" = alias_order ]; then
+            [ "$code" = 0 ] && [ "$out" = $'1 1\nend' ] || fail "alias side effects $m: $out"
         else
             [ "$code" = 101 ] && [ "$out" = "$want" ] || fail "$1 $m: exit $code, got $out, want $want"
         fi
@@ -275,6 +277,12 @@ store outer 'r.x<=5 of Box failed: r.x = 8' 8
 store bag 'len(xs)<2 of Bag failed: len(xs) = 2' 13
 store value 'x>=0 of Limit failed: x = -7' 18
 store order
+store alias_push 'len(xs)<2 of Bag failed: len(xs) = 2' 13
+store alias_saved 'len(xs)<2 of Bag failed: len(xs) = 2' 13
+store alias_pop 'len(xs)>0 of More failed: len(xs) = 0' 23
+store alias_parent 'r.x<=5 of Box failed: r.x = 8' 8
+store alias_loop 'xs[0].x<=5 of Row failed: len(xs) = 1' 28
+store alias_order
 
 [ $bad = 0 ] && echo "invariants: $n cases passed"
 exit $bad
