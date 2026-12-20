@@ -443,8 +443,7 @@ static int64_t js_discard(const char *s, int64_t n, int64_t i, int depth) {
 }
 // Schema is a comma-separated list of field names. A negative depth means
 // the previous item has already been consumed and a comma is required.
-int64_t fdg_json_rows(const char *s, int64_t n, int64_t i, const char *schema, int64_t len,
-                      double *out, int64_t room, int64_t depth) {
+int64_t fdg_json_rows(const char *s, int64_t n, int64_t i, const char *schema, int64_t len, double *out, int64_t room, int64_t depth) {
     if (i < 0 || i >= n || n > INT32_MAX || room <= 0 || room > INT32_MAX || depth < -498 || depth > 498) return 0;
     int64_t start[32], size[32];
     int fields = 0;
