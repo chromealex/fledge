@@ -56,6 +56,10 @@ jobs:
         run: |
           case "$RUNNER_OS" in
             Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev libsqlite3-dev clang ;; # as the job oldest-linux of ci.yml
+            macOS)
+              # growth.sh exercises both zip and inflate. The SDK only provides zlib.
+              brew list --versions libzip >/dev/null 2>&1 || brew install libzip
+              ;;
             *) true ;;
           esac
       - name: version matches the tag
