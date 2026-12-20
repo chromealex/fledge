@@ -1,0 +1,91 @@
+fn first_clear(word: int, start: int, end: int) -> int {
+	var i = start
+	while i<end {
+		if word&(1<<i)==0 {
+			break
+		}
+		i += 1
+	}
+	return i
+}
+
+fn first_set(word: int, start: int, end: int) -> int {
+	var i = start
+	while i<end&&word&(1<<i)==0 {
+		i += 1
+	}
+	return i
+}
+
+fn reference(word: int, start: int, end: int) -> int {
+	for i in start..end {
+		if (word>>i)&1!=0 {
+			return i
+		}
+	}
+	return max(start, end)
+}
+
+test "bit scans wrap the shift count and stop at the bound" {
+	for word in [0, -1, 1, -2, 0x12345678, -2147483648, 2147483647] {
+		for start in -34..35 {
+			for width in [-1, 0, 1, 7, 31, 32, 33, 65] {
+				let end = start+width
+				assert first_set(word, start, end)==reference(word, start, end)
+				assert first_clear(word, start, end)==reference(~word, start, end)
+			}
+		}
+	}
+	assert first_set(1, 2147483646, 2147483647)==2147483647
+	assert first_clear(0, -2147483648, -2147483647)==-2147483648
+}
+
+test "both ways to stop at a set bit or a clear bit" {
+	let word = 31
+	let end = 31
+	var i = 0
+	while i<end&&word&(1<<i)!=0 {
+		i += 1
+	}
+	assert i==5
+	let mask = 64
+	while i<end {
+		if mask&(1<<i)!=0 {
+			break
+		}
+		i += 1
+	}
+	assert i==6
+}
+
+test "a changing word, a wider mask and extra effects keep their meaning" {
+	var i = 1
+	let end = 39
+	while i<end&&i&(1<<i)==0 {
+		i += 1
+	}
+	assert i==37
+	let word: long = 1
+	let one: long = 1
+	let bound = 60
+	var j = 31
+	while j<bound&&word&(one<<j)==0 {
+		j += 1
+	}
+	assert j==bound
+	var count = 0
+	var k = 0
+	let mask = 8
+	while k<end {
+		if mask&(1<<k)!=0 {
+			break
+		}
+		count += 1
+		k += 1
+	}
+	assert k==3&&count==3
+}
+
+fn main() {
+	print("ok")
+}

@@ -1431,6 +1431,12 @@ impl<'a> C<'a> {
                 self.line("}".into());
             }
             SK::While(c, b) => {
+                if self.dbg.is_none() && self.keep.of_round(s).is_empty() && self.keep.of_loop(s).is_none() {
+                    if let Some(scan) = bit_scan(c, b, self.locals) {
+                        self.line(scan);
+                        return;
+                    }
+                }
                 let steady = if self.facts.expr(c).resizes { None } else { self.facts.steady(b) };
                 let heads = steady.map(|s| self.read_heads(b, &s)).unwrap_or(self.heads.len());
                 let (free, exit) = self.cleaner(s, Some(c), b);
@@ -2566,6 +2572,38 @@ impl<'a> C<'a> {
         };
         self.tmp(ty, v)
     }
+}
+
+/// A bounded scan for the first clear or set bit. Only the index may change.
+/// The mask and the end must be locals independent of it.
+fn bit_scan(cond: &Expr, body: &[Stmt], locals: &[Ty]) -> Option<String> {
+    let (bound, test, stop, step) = match (&cond.k, body) {
+        (EK::Bin(Op::And, bound, test), [step]) => (&**bound, &**test, Op::Ne, step),
+        (_, [Stmt { k: SK::If(test, yes, no), .. }, step])
+            if no.is_empty() && matches!(yes.as_slice(), [Stmt { k: SK::Break, .. }]) => (cond, test, Op::Eq, step),
+        _ => return None,
+    };
+    let EK::Bin(Op::Lt, index, end) = &bound.k else { return None };
+    let SK::Assign(dst, Some(Op::Add), one) = &step.k else { return None };
+    let EK::Bin(op @ (Op::Eq | Op::Ne), bits, zero) = &test.k else { return None };
+    let EK::Bin(Op::BitAnd, word, bit) = &bits.k else { return None };
+    let EK::Bin(Op::Shl, base, shift) = &bit.k else { return None };
+    let (i, end, word) = (var(index)?, var(end)?, var(word)?);
+    if i == end || i == word || var(shift)? != i || var(dst)? != i
+        || [i, end, word].iter().any(|&v| locals[v] != Ty::Int)
+        || bit.ty != Ty::Int || !matches!(base.k, EK::Int(1)) || !matches!(zero.k, EK::Int(0)) || !matches!(one.k, EK::Int(1))
+    {
+        return None;
+    }
+    // Shifts wrap every 32 positions, including negative indices. Two copies
+    // of the word cover a full turn. Clamp in 64 bits before narrowing.
+    let inv = if *op == stop { "~" } else { "" };
+    Some(format!("if (v{i} < v{end}) {{
+        uint32_t bits = {inv}(uint32_t)v{word};
+        uint64_t scan = (((uint64_t)bits << 32) | bits) >> (v{i} & 31);
+        int64_t next = scan ? (int64_t)v{i} + __builtin_ctzll(scan) : v{end};
+        v{i} = next < v{end} ? (int32_t)next : v{end};
+    }}"))
 }
 
 fn copy(k: usize) -> String {
