@@ -497,6 +497,9 @@ struct E<'a> {
     auto: bool,
     /// resources of the entry being written: Fledge name to global name
     rename: HashMap<String, String>,
+    /// Array parameter names in this function to the entry parameters they refer to.
+    bindings: HashMap<String, usize>,
+    instances: HashMap<buffers::Instance, String>,
     /// function names in the output
     fnames: HashMap<usize, String>,
     locals: Vec<Ty>,
@@ -535,7 +538,7 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
             }
         }
     }
-    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), fnames: HashMap::new(), locals: vec![], ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new() };
+    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new() };
     e.globs = (0..p.structs.len()).map(|i| e.sname(i)).collect();
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
@@ -651,7 +654,14 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
     for &f in &order {
         e.auto = e.frag.contains(&f);
         match es.iter().find(|x| x.func == f) {
-            Some(en) => e.entry(en),
+            Some(en) => {
+                let plan = buffers::plan(p, en, &|_, _, c| match c {
+                    Callee::User(j) if !p.funcs[*j].name.starts_with("shader_") => Some(*j),
+                    _ => None,
+                }).map_err(|d| d.msg)?;
+                e.entry(en, plan);
+            }
+            None if p.funcs[f].params.iter().any(|x| matches!(x.2, TyEx::Arr(_))) => {}
             None => e.func(f),
         }
     }
@@ -949,13 +959,16 @@ impl E<'_> {
     }
 
     fn func(&mut self, fi: usize) {
-        let p = self.p;
-        let f = &p.funcs[fi];
+        let f = &self.p.funcs[fi];
+        self.rename.clear();
+        let ps = f.params.iter().enumerate().map(|(i, x)| self.decl(&x.0, &f.locals[i])).collect();
+        self.function(fi, self.fnames[&fi].clone(), ps);
+    }
+
+    fn function(&mut self, fi: usize, name: String, ps: Vec<String>) {
+        let f = &self.p.funcs[fi];
         self.locals = f.locals.clone();
         self.ret = f.ret_ty.clone();
-        self.rename.clear();
-        let ps: Vec<String> = f.params.iter().enumerate().map(|(i, x)| self.decl(&x.0, &f.locals[i])).collect();
-        let name = self.fnames[&fi].clone();
         if self.msl() {
             // as SPIRV-Cross does: Metal's compiler keeps a big helper called four times as calls otherwise
             let _ = writeln!(self.out, "inline __attribute__((always_inline)) {} {name}({}) {{", if f.ret_ty == Ty::Void { "void".into() } else { self.ty(&f.ret_ty) }, ps.join(", "));
@@ -975,7 +988,57 @@ impl E<'_> {
         }
     }
 
-    fn entry(&mut self, en: &Entry) {
+    // WGSL helpers use the resource globals directly. Metal passes pointers
+    // qualified by the address space and access of the actual entry binding.
+    fn buffer_helpers(&mut self, en: &Entry, plan: &buffers::Plan) {
+        let globals = std::mem::take(&mut self.rename);
+        let atomic = std::mem::take(&mut self.atomic);
+        let tables = std::mem::take(&mut self.tables);
+        let mesh = std::mem::take(&mut self.mesh);
+        let auto = self.auto;
+        for inst in &plan.helpers {
+            self.bindings = inst.bindings(self.p);
+            self.rename.clear();
+            self.atomic.clear();
+            let f = &self.p.funcs[inst.0];
+            self.auto = self.frag.contains(&inst.0);
+            let name = self.instances[inst].clone();
+            let mut ps = vec![];
+            for (i, (n, _, _)) in f.params.iter().enumerate() {
+                let Some(&j) = self.bindings.get(n) else {
+                    ps.push(self.decl(n, &f.locals[i]));
+                    continue;
+                };
+                let x = &en.params[j];
+                if atomic.contains(&x.name) {
+                    self.atomic.insert(n.clone());
+                }
+                if self.msl() {
+                    let space = match x.kind {
+                        PKind::Workgroup(_) => "threadgroup",
+                        PKind::UniformArr(_) => "constant",
+                        _ if plan.written.contains(&x.name) => "device",
+                        _ => "const device",
+                    };
+                    let G::Buf(el) = &x.g else { unreachable!() };
+                    ps.push(format!("{space} {}* {}", self.item(el, n), self.id(n)));
+                } else {
+                    self.rename.insert(n.clone(), globals[&x.name].clone());
+                }
+            }
+            self.function(inst.0, name, ps);
+        }
+        self.auto = auto;
+        self.rename = globals;
+        self.atomic = atomic;
+        self.tables = tables;
+        self.mesh = mesh;
+        self.bindings = plan.entry.clone();
+        self.locals = self.p.funcs[en.func].locals.clone();
+        self.ret = self.p.funcs[en.func].ret_ty.clone();
+    }
+
+    fn entry(&mut self, en: &Entry, plan: buffers::Plan) {
         let p = self.p;
         let f = &p.funcs[en.func];
         self.locals = f.locals.clone();
@@ -987,20 +1050,17 @@ impl E<'_> {
         let mut ps = vec![];
         let mut pre = vec![];
         let mut inputs = vec![];
-        // buffers that the entry writes to
-        let mut written = HashSet::new();
-        for s in &f.body {
-            mark_written(s, &mut written);
+        // Reserve helper names before issuing any parameter declarations.
+        for (k, inst) in plan.helpers.iter().enumerate() {
+            let name = self.global(&self.fnames[&inst.0].clone(), &format!("buf{k}"));
+            self.instances.insert(inst.clone(), name);
         }
-        // atomics and images that the entry also reads
-        let (mut atomic, mut read) = (HashSet::new(), HashSet::new());
+        let written = &plan.written;
+        let mut read = HashSet::new();
         for s in &f.body {
             lower::walk_stmt(s, &mut |e| {
                 if let EK::Call(n, _, a, _) = &e.k {
                     if let Some(EK::Var(v, _)) = a.first().map(|x| &x.k) {
-                        if n.starts_with("shader_x_at") {
-                            atomic.insert(v.clone());
-                        }
                         if n.starts_with("shader_tex_load_image2d") {
                             read.insert(v.clone());
                         }
@@ -1008,8 +1068,7 @@ impl E<'_> {
                 }
             }, &mut |_| {});
         }
-        written.extend(atomic.iter().cloned());
-        self.atomic = atomic;
+        self.atomic = plan.atomic.clone();
         self.tables = en.params.iter().filter_map(|x| if let PKind::Table(n) = x.kind { Some((x.name.clone(), n)) } else { None }).collect();
         if m {
             for n in en.params.iter().filter_map(|x| if let PKind::Table(n) = x.kind { Some(n) } else { None }) {
@@ -1129,6 +1188,9 @@ impl E<'_> {
                 }
             }
         }
+        if !plan.helpers.is_empty() {
+            self.buffer_helpers(en, &plan);
+        }
         // naga takes the id of the workgroup as one value of the whole dispatch, but an index made from it must be marked:
         // what comes from a variable it marks
         for x in en.params.iter().filter(|x| !m && !self.tables.is_empty() && x.kind == PKind::Builtin("workgroup_id".into())) {
@@ -1189,6 +1251,8 @@ impl E<'_> {
         self.rename.clear();
         self.atomic.clear();
         self.mesh.clear();
+        self.bindings.clear();
+        self.instances.clear();
     }
 
     /// The type of an item of the array `name`: atomic if atomics use it.
@@ -1674,8 +1738,18 @@ impl E<'_> {
                 if let Some(r) = name.strip_prefix("shader_") {
                     return self.helper(r, args, &e.ty);
                 }
-                let a: Vec<String> = args.iter().map(|x| strip(&self.ex(x)).to_string()).collect();
-                format!("{}({})", self.fnames.get(j).cloned().unwrap_or(name), a.join(", "))
+                let callee = &self.p.funcs[*j];
+                let specialized = callee.params.iter().any(|x| matches!(x.2, TyEx::Arr(_)));
+                let target = if specialized {
+                    let inst = buffers::call(self.p, *j, args, &self.bindings).expect("checked shader buffer arguments");
+                    self.instances[&inst].clone()
+                } else {
+                    self.fnames.get(j).cloned().unwrap_or(name)
+                };
+                let a: Vec<String> = args.iter().enumerate()
+                    .filter(|(i, _)| m || !specialized || !matches!(callee.params[*i].2, TyEx::Arr(_)))
+                    .map(|(_, x)| strip(&self.ex(x)).to_string()).collect();
+                format!("{target}({})", a.join(", "))
             }
             EK::Call(_, _, args, Callee::Builtin(b)) => {
                 let a: Vec<String> = args.iter().map(|x| strip(&self.ex(x)).to_string()).collect();
@@ -1959,31 +2033,4 @@ fn strip(x: &str) -> &str {
         }
     }
     x
-}
-
-fn mark_written(s: &Stmt, out: &mut HashSet<String>) {
-    fn root(e: &Expr) -> Option<&str> {
-        match &e.k {
-            EK::Var(n, _) => Some(n),
-            EK::Field(x, ..) | EK::Index(x, _) => root(x),
-            _ => None,
-        }
-    }
-    match &s.k {
-        SK::Assign(p, ..) => {
-            if let Some(r) = root(p) {
-                out.insert(r.to_string());
-            }
-        }
-        SK::Expr(Expr { k: EK::Call(n, _, a, _), .. }) if n.starts_with("shader_set") || n.starts_with("shader_put") || n.starts_with("shader_assign") => {
-            if let Some(r) = a.first().and_then(root) {
-                out.insert(r.to_string());
-            }
-        }
-        SK::If(_, a, b) => {
-            a.iter().chain(b).for_each(|s| mark_written(s, out));
-        }
-        SK::While(_, b) | SK::For(_, _, _, _, b, _) | SK::Each(_, _, _, b, _) => b.iter().for_each(|s| mark_written(s, out)),
-        _ => {}
-    }
 }

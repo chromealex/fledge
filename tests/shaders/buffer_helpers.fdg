@@ -1,0 +1,51 @@
+// A helper reads the same binding twice and also reads two different ones.
+fn fetch(xs: [int], i: int) -> int {
+	return xs[i]
+}
+
+fn combine(a: [int], b: [int], i: int) -> int {
+	return fetch(a, i)*2+fetch(b, i)
+}
+
+fn copy_to(result: [int], src: [int], extra: [int], i: int, weights: [ivec4]) {
+	result[i] = combine(src, extra, i)+weights[0].x
+}
+
+fn add_pair(dst: [int], src: [int], i: int) {
+	dst[i] += combine(src, src, i)
+}
+
+fn bump(counters: [int]) {
+	atomic_add(counters[0], 1)
+}
+
+@compute(4)
+fn blend(@builtin(global_invocation_id) id: uvec3, first: [int], second: [int], dst: [int], @uniform(1) bias: [ivec4], counts: [int], @workgroup(4) scratch: [int]) {
+	let i = int(id.x)
+	copy_to(scratch, first, second, i, bias)
+	copy_to(dst, scratch, first, i, bias)
+	add_pair(dst, second, i)
+	bump(counts)
+}
+
+fn main() {
+	let a = [1, 2, 3, 4]
+	let b = [5, 6, 7, 8]
+	let dst = array(4, 0)
+	let counts = [0]
+	let scratch = array(4, 0)
+	for i in 0..4 {
+		blend(uvec3(i, 0, 0), a, b, dst, [ivec4(2, 0, 0, 0)], counts, scratch)
+	}
+	for item in dst {
+		print(item)
+	}
+	print(counts[0])
+}
+
+test "buffer arguments keep their roles through nested calls" {
+	let dst = array(4, 0)
+	let counts = [0]
+	blend(uvec3(0, 0, 0), [1], [5], dst, [ivec4(2, 0, 0, 0)], counts, array(4, 0))
+	assert dst[0]==36&&counts[0]==1
+}

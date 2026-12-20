@@ -159,8 +159,10 @@ The names are those of WGSL. Parameters, in this order of binding:
   `front_facing` (bool).
 - `@location(n) x: T`: a vertex attribute, or a fragment input.
 - A struct whose fields all have `@location` or `@builtin`: the input of a fragment shader, which the vertex shader returns.
-- `[T]`: a storage buffer; read-only on the GPU if the entry point never writes to it. Only entry points take arrays:
-  a function that they call gets items, `area(tris[i])`, so code that walks a buffer stands in the entry point.
+- `[T]`: a storage buffer. It is read-only if neither the entry point nor its helpers write to it.
+  Pass a storage, workgroup or uniform array to a helper by name, as in `sum(xs, n)` for
+  `fn sum(a: [float], n: int) -> float`. The helper may pass it on. The binding stays with the entry point.
+  A uniform stays read-only. Helpers cannot return a buffer or take a local array, texture table or mesh output.
 - textures, images and samplers; `@format(f)` before an image2d gives its storage format.
 - `@uniform(n) lights: [Light]`: a uniform buffer of exactly n items, read-only (EXPERIMENTAL). An item is a multiple of 16
   bytes: vec4, ivec4, uvec4, mat3, mat4, or a struct, whose error adds the padding (FDG0014). At most 65536 bytes; WebGL2
