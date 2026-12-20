@@ -1,8 +1,18 @@
 // The C interface from C++: the same calls as host.rs, host.swift and Host.cs; every host prints want.txt.
 #include "geo.h"
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <string>
+
+// Check both headers independently. Equal struct sizes alone can hide a field reordering.
+static_assert(sizeof(Shape) == 1 && Shape_Capsule == 2, "Shape ABI");
+static_assert(sizeof(Vec3) == 12 && offsetof(Vec3, y) == 4 && offsetof(Vec3, z) == 8, "Vec3 ABI");
+static_assert(sizeof(Body) == 32 && offsetof(Body, mass) == 0 && offsetof(Body, pos) == 8 &&
+              offsetof(Body, id) == 20 && offsetof(Body, alive) == 24 && offsetof(Body, shape) == 25, "Body ABI");
+static_assert(sizeof(fl_str) == 16 && offsetof(fl_str, len) == 8, "text ABI");
+static_assert(sizeof(fl_arr_Vec3) == 16 && offsetof(fl_arr_Vec3, len) == 8, "array ABI");
+static_assert(sizeof(fl_fn_int__int) == 16 && offsetof(fl_fn_int__int, ctx) == 8, "callback ABI");
 
 static std::string text(fl_str s) { return std::string(s.ptr, (size_t)s.len); }
 
