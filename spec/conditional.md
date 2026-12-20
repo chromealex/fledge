@@ -1,7 +1,8 @@
 # Conditional compilation and build constants
 
-EXPERIMENTAL: may change in a 1.x release. For code that exists only on some
-platforms, backends or builds: Metal or Vulkan, iOS haptics, a fixed-point build, a debug overlay.
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
+For code that exists only on some platforms, backends or builds: Metal or Vulkan, iOS haptics, a fixed-point build, a debug overlay.
 
 ```text
 const TRACE = feature("trace")           // true with `fledge run --feature trace`

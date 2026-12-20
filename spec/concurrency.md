@@ -1,7 +1,8 @@
 # Concurrency: parallel, spawn, channels
 
-EXPERIMENTAL: may change in a 1.x release (`fledge spec stability`). Works in every mode; tests in
-tests/ok/{parallel,tasks,channels,shared,shared_data,job_graphs}.fdg.
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
+Works in every mode; tests in tests/ok/{parallel,tasks,channels,shared,shared_data,job_graphs}.fdg.
 The language part (`parallel`, `spawn`, channels, locks) and the threads of modules (`http.serve`, `jobs`; last
 section) rest on the same rule.
 
@@ -210,7 +211,9 @@ that does B, and by what it starts later. The same in every mode (tests/ok/memor
 Anything else has no order: `sleep`, the clock and `print` give none. Prints of two tasks may come in any order, each line
 whole; `len(r)` of a ring is the value of some moment and may have changed when it is used.
 
-## Sharing without copies: freeze (EXPERIMENTAL)
+## Sharing without copies: freeze
+
+Experimental in 1.0 (`fledge spec stability`).
 
 ```text
 let table = freeze(load_table())   // a deep copy in read-only memory, once
@@ -257,7 +260,9 @@ call keeps the move.
 `parallel` code may use them (counters, histograms, bins of a sort, visited flags). An index out of range is
 FDG1001.
 
-## Rings: the real-time path (EXPERIMENTAL)
+## Rings: the real-time path
+
+Experimental in 1.0 (`fledge spec stability`).
 
 A `ring[T]` is a queue of a fixed size for plain values (numbers, bool, enums without values, structs of these).
 Its operations never allocate, lock, wait or call the system, so one end of it may be an audio callback, a render
@@ -278,7 +283,9 @@ real-time thread. A full or empty ring does not wait: the caller decides (drop, 
 module reads and writes a ring with `tn_ring_take(r, to, n)` and `tn_ring_give(r, from, n)`, which have the same
 guarantees.
 
-## Job graphs (EXPERIMENTAL)
+## Job graphs
+
+Experimental in 1.0 (`fledge spec stability`).
 
 A graph holds jobs, functions that run on the threads of the pool every time the graph runs. It is built once
 and run every frame, as the systems of an ECS:

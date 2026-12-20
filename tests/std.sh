@@ -2,6 +2,7 @@
 # Errors of the standard modules that only the compiler finds. Their other tests are tests/ok/std_*.fdg.
 # Usage: tests/std.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
+src=$(realpath "$(dirname "$0")/..")
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
@@ -31,6 +32,30 @@ printf 'use json\nfn main() {\n    let z = json.read(5, "")\n}\n' > bad.fdg
 printf 'fn write(x: int) -> str {\n    return "mine"\n}\n' > json.fdg
 printf 'use json\nfn main() {\n    print(json.write(1))\n}\n' > mine.fdg
 [ "$("$fledge" run mine.fdg)" = mine ] || fail "own json.fdg"
+
+# time.monotonic never goes back. CLOCK_MONOTONIC of macOS does when the system corrects the wall clock, which is too
+# rare for the reads below to find it. So the modules have no clock of their own besides tn_monotonic of src/runtime.c
+out=$(grep -nE 'CLOCK_MONOTONIC|CLOCK_UPTIME_RAW|QueryPerformanceCounter|GetTickCount64|mach_absolute_time' "$src"/std/*.c)
+[ -z "$out" ] || fail "a clock besides tn_monotonic: $out"
+cat > back.fdg <<'X'
+use time
+fn main() {
+    var last = time.monotonic()
+    var back = 0
+    var worst: long = 0
+    for _ in 0..50_000_000 {
+        let t = time.monotonic()
+        if t < last {
+            back += 1
+            worst = max(worst, last - t)
+        }
+        last = t
+    }
+    print($"{back} steps back, {worst} ns at most")
+}
+X
+out=$("$fledge" run back.fdg | tr -d '\r')
+[ "$out" = "0 steps back, 0 ns at most" ] || fail "time.monotonic: $out"
 
 # cli.parse prints the help, or the error to stderr, and exits
 printf 'use cli\nfn main() {\n    let o = cli.options("t", "about")\n    cli.arg(o, "x", "")\n    print(cli.parse(o).values["x"])\n}\n' > c.fdg

@@ -41,3 +41,20 @@ output of every program is compared.
 <!-- tables -->
 Not measured yet.
 <!-- /tables -->
+
+## What `fledge check` pays for its certain errors
+
+An index that is always out of range (FDG0030), a contract that a call always breaks (FDG0024) and a loop that always runs
+past the end (FDG2006) are found by a walk over the functions that have an index or a contract. Instructions of `check` for
+16,000 generated functions, against a compiler without FDG0030 and FDG2006 (in billions, least of 5 runs):
+
+| Each function has | without | with | |
+|---|---|---|---|
+| an inline function, no index | 7.48 | 7.48 | 0% |
+| an index | 5.49 | 5.90 | +7.5% |
+| an index and an inline function | 7.14 | 8.20 | +15% |
+
+The last row is the worst case, made for this measurement. `run` and `build` turn inline functions into functions of their own
+before they look at indexes, and `check` must report the same errors, so it does that work too, but only in programs that have
+an index or a contract. The 458 programs of this repository pay 0.5% (median). `tests/check_cost.sh` fails when `check` takes
+5% more instructions than its stored numbers.

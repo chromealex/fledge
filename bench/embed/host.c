@@ -10,14 +10,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
-#include <time.h>
+#include "../clock.h"
 
 typedef struct { float x, z, tx, tz; int32_t hp; bool alive; } Unit;
 enum { UNITS = 10000, TICKS = 100, CALLS = 5000000, FROM_HOST = 1000000, EVENTS = 1000000, FIELD_TICKS = 200, W = 64 };
 static Unit units[UNITS];
 static int64_t logged;
 
-static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+static double now(void) { struct timespec t; clock_gettime(STEADY, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static long peak_kb(void) {
     struct rusage r; getrusage(RUSAGE_SELF, &r);
 #ifdef __APPLE__

@@ -1,6 +1,6 @@
-# Phones: iOS and Android (experimental)
+# Phones: iOS and Android
 
-EXPERIMENTAL: these targets may change in any 1.x release.
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 ```
 fledge build --target aarch64-apple-ios file.fdg       # an iPhone or iPad

@@ -49,7 +49,7 @@ impl Checker<'_> {
                     Stmt { k: SK::Assign(var, None, g.val.clone()), sp: g.sp.to(g.val.sp) }
                 })
                 .collect();
-            p.funcs.push(Func { name: init_name(f), sp, params: vec![], ret: None, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
+            p.funcs.push(Func { name: init_name(f), sp, params: vec![], ret: None, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default(), has: 0 });
         }
         self.nfuncs = p.funcs.len();
     }

@@ -1,6 +1,8 @@
 # vk: Vulkan
 
-EXPERIMENTAL. The Vulkan C API, generated from the registry vk.xml (tools/vkgen.py): Vulkan 1.0–1.3 and the
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
+The Vulkan C API, generated from the registry vk.xml (tools/vkgen.py): Vulkan 1.0–1.3 and the
 extensions surface, swapchain, debug_utils, portability, xlib/wayland/win32/android/metal surfaces,
 acceleration_structure, ray_query, deferred_host_operations, push_descriptor, robustness2. 64-bit only.
 The loader is opened at run time (`FLEDGE_VULKAN_LIB` names another one); nothing to link. Not in `--interpret`.

@@ -32,7 +32,15 @@ fn describe(p: &mut Prog) {
         EK::Call(_, _, a, Callee::Builtin(B::Conc)) => matches!(a[0].k, EK::Int(op::SPAWN)) && matches!(a[1].k, EK::CallFn(..)),
         _ => false,
     };
-    let mut any = false;
+    // nothing gives one away
+    let mut any = p.funcs.iter().any(|f| f.ext.as_ref().is_some_and(|x| HANDS.contains(&x.sym.as_str())));
+    for f in p.funcs.iter().filter(|f| f.may(has::CONC)) {
+        each_expr(&f.body, &mut |e| any |= hands(p, e));
+    }
+    if !any {
+        return;
+    }
+    any = false;
     // all functions of the program, which a host may call too, and those of the standard modules that they reach
     let mut seen: Vec<bool> = p.funcs.iter().map(|f| f.ext.is_none() && p.std_at(f.sp).is_none()).collect();
     let mut todo: Vec<usize> = (0..seen.len()).filter(|i| seen[*i]).collect();
@@ -109,24 +117,16 @@ fn describe(p: &mut Prog) {
     }
 }
 
-/// Parallel code, inline functions and copied structs look different after the passes of `prepare`: `certain` must see
-/// what `run` sees, else it misses what they change and refuses correct programs.
-pub fn lowers(p: &Prog) -> bool {
-    p.structs.iter().any(|s| s.by_value)
-        || crate::modules::parallel(p.funcs.iter().collect(), p.funcs.len() >= 1000, |f| {
-            let mut any = false;
-            each_stmt(&f.body, &mut |s| any |= matches!(s.k, SK::Conc(_)));
-            each_expr(&f.body, &mut |e| any |= matches!(e.k, EK::Closure(LAMBDA, _) | EK::Call(_, _, _, Callee::Builtin(B::Conc))));
-            any
-        })
-        .contains(&true)
-}
-
-pub fn lower(p: &mut Prog) {
+/// Gives whether there was anything to lower. `run`: the program goes on to the backends, which know handles only as
+/// addresses.
+pub fn lower(p: &mut Prog, run: bool) -> bool {
     describe(p);
     // which functions have anything to lower, and whether there is a `spawn`; on all cores for a large program
     let found = crate::modules::parallel(p.funcs.iter().collect(), p.funcs.len() >= 1000, |f| {
         let (mut spawns, mut any) = (false, false);
+        if !f.may(has::CONC) {
+            return (false, false);
+        }
         each_expr(&f.body, &mut |e| {
             spawns |= is_op(e, op::SPAWN);
             any |= matches!(e.k, EK::Call(_, _, _, Callee::Builtin(B::Conc)));
@@ -158,8 +158,12 @@ pub fn lower(p: &mut Prog) {
         }
         p.funcs[i].body = body;
     }
-    for f in &mut p.funcs {
+    for f in p.funcs.iter_mut().filter(|f| f.may(has::CONC)) {
         moves(f);
+    }
+    let any = found.iter().any(|x| x.1) || spawns;
+    if !run {
+        return any;
     }
     // handles are addresses for the backends
     let many = p.funcs.len() >= 1000;
@@ -172,6 +176,7 @@ pub fn lower(p: &mut Prog) {
     });
     p.structs.iter_mut().for_each(|s| s.tys.iter_mut().for_each(plain));
     p.enums.iter_mut().for_each(|e| e.variants.iter_mut().for_each(|v| v.tys.iter_mut().for_each(plain)));
+    any
 }
 
 fn plain(t: &mut Ty) {
@@ -649,6 +654,7 @@ impl Low<'_> {
             locals: vec![fty.clone(), out],
             ret_ty: Ty::Void,
             env,
+            has: 0,
         });
         let cl = ex(EK::Closure(self.p.funcs.len() - 1, caps), sp, fty);
         conc(op::SPAWN, vec![cl, text(env_desc, sp), text(res, sp), int(sp.line as i128, sp)], sp, ty)
@@ -700,7 +706,7 @@ impl Low<'_> {
         }, &mut |id| *id = map[id]);
         let name = format!("{} {what}", parent.name);
         let cl: Vec<Expr> = caps.iter().zip(&ctys).map(|(c, t)| var(*c, t, sp)).collect();
-        self.p.funcs.push(Func { name, sp, params: vec![], ret: None, body, is_test: false, ext: None, nparams: 1 + params.len(), locals, ret_ty: Ty::Void, env });
+        self.p.funcs.push(Func { name, sp, params: vec![], ret: None, body, is_test: false, ext: None, nparams: 1 + params.len(), locals, ret_ty: Ty::Void, env, has: 0 });
         ex(EK::Closure(self.p.funcs.len() - 1, cl), sp, fty)
     }
 

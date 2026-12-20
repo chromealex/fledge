@@ -194,15 +194,8 @@ static int64_t sq_ids;
 void **tn_work_slot(int32_t which, void (*end)(void *));
 
 // waits on cv until the time `until` (see sq_ms) at most; 0 when that time is over
-static int64_t sq_ms(void) {
-#ifdef _WIN32
-    return (int64_t)GetTickCount64();
-#else
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
-#endif
-}
+int64_t tn_monotonic(void); // the clock of the runtime, in nanoseconds
+static int64_t sq_ms(void) { return tn_monotonic() / 1000000; }
 static int sq_wait(pthread_cond_t *cv, pthread_mutex_t *mu, int64_t until) {
     int64_t left = until - sq_ms();
     if (left <= 0) return 0;

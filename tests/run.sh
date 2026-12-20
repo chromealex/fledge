@@ -58,12 +58,16 @@ for f in tests/ok/*.fdg; do
         sed "s#/tmp/#$(cygpath -m "$tmp/w")/#g" "$f" > "$tmp/w/${f##*/}"
         f=$tmp/w/${f##*/}
     fi
-    out=$(limit "$fledge" test "$f") || fail "test $f: $out"
+    # a program without tests only runs: `fledge test` refuses it (FDG0031)
+    tests=; grep -q '^test ' "$f" && tests=1
+    [ -z "$tests" ] || out=$(limit "$fledge" test "$f") || fail "test $f: $out"
     python3 tools/tests_to_main.py "$f" "$tmp/all.fdg"
     limit "$fledge" run "$tmp/all.fdg" >"$tmp/run" 2>&1 || fail "run $f: $(cat "$tmp/run")"
     # the interpreter gives the same results as the compiled code
-    out2=$(limit "$fledge" test --interpret "$f") || fail "test --interpret $f: $out2"
-    [ "$out" = "$out2" ] || fail "test --interpret $f: report differs"
+    if [ -n "$tests" ]; then
+        out2=$(limit "$fledge" test --interpret "$f") || fail "test --interpret $f: $out2"
+        [ "$out" = "$out2" ] || fail "test --interpret $f: report differs"
+    fi
     limit "$fledge" run --interpret "$tmp/all.fdg" >"$tmp/out" 2>&1 || fail "run --interpret $f: $(head -c 600 "$tmp/out")"
     cmp -s "$tmp/run" "$tmp/out" || fail "run --interpret $f: output differs from run"
     for mode in "" --release; do

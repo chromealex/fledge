@@ -67,6 +67,7 @@ for p in spec/*.md spec/modules/*.md; do
     case $n in README | stability | codes) continue ;; esac
     grep -qE "^\| \`?$n\`? \|" spec/stability.md || fail "$n has no row in spec/stability.md"
 done
+python3 tests/stability.py || bad=1
 
 [ $bad = 0 ] && echo "spec ok"
 exit $bad

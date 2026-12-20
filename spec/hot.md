@@ -1,7 +1,8 @@
-# Hot reload (EXPERIMENTAL)
+# Hot reload
+
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 Hot reload puts changed functions into a program while it runs. Variables, data and open files stay.
-It is experimental: names, JSON and limits may change in any 1.x release.
 
 ```
 fledge watch --hot game.fdg ARGS              # machine code (as `fledge run`)

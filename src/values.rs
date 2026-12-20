@@ -43,8 +43,12 @@ pub fn decide(p: &mut Prog) {
     // the functions one by one (on all cores for a large program): the structs they change, the enums they receive
     let found = crate::modules::parallel(p.funcs.iter().filter(|f| f.ext.is_none()).collect(), p.funcs.len() >= 1000, |f| {
         let (mut ch, mut en) = (vec![], vec![]);
-        block(&f.body, p, &mut ch);
-        threads(&f.body, p, &mut en);
+        if f.may(has::STORE) {
+            block(&f.body, p, &mut ch);
+        }
+        if f.may(has::CONC) {
+            threads(&f.body, p, &mut en);
+        }
         (ch, en)
     });
     for (ch, en) in found {

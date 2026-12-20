@@ -27,7 +27,7 @@ static void *fill_malloc(size_t n) { void *p = (malloc)(n); if (p) memset(p, '7'
 END
 
 for f in "$here"/ok/{parallel,parallel_items,parallel_items_nested,tasks,channels,shared,thread_values,shared_data,rings,job_graphs,job_aliases,function_values,function_values_cycles}.fdg "$here"/memory/parallel_rounds.fdg; do
-    for n in 1 2 8 128; do
+    grep -q '^test ' "$f" && for n in 1 2 8 128; do # `fledge test` refuses a program without tests (FDG0031)
         for mode in "" --interpret; do
             out=$(FLEDGE_THREADS=$n limit 120 "$fledge" test $mode "$f") || fail "test $mode $f ($n threads): $(echo "$out" | head -c 600)"
         done

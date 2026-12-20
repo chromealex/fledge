@@ -1,7 +1,8 @@
 # Operators and interfaces
 
-EXPERIMENTAL: details may change in a 1.x release. Fledge has no methods: every
-function is called as `f(x, ...)`. An operator is a function named by the operator; an interface is a list of
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
+Fledge has no methods: every function is called as `f(x, ...)`. An operator is a function named by the operator; an interface is a list of
 functions that a type provides.
 
 ## Operators of your types

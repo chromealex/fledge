@@ -124,7 +124,16 @@ blockquote { margin: 1rem 0; padding: .2rem 1rem; border-left: 4px solid var(--l
 .src { margin-top: 2.5rem; font-size: .88rem; color: var(--muted); }
 .note { background: var(--soft); border: 1px solid var(--line); border-left: 4px solid var(--nu); padding: .5rem .8rem; border-radius: 6px; }
 .kicker { color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-size: .8rem; margin: 0; }
+/* long paths and links break instead of widening the page; code blocks scroll in their box */
+main p, main li, main h1, main h2, main h3, main h4 { overflow-wrap: anywhere; }
+.two > * { min-width: 0; }
 .tag { color: var(--muted); font-size: .82rem; }
+a.exp, em.exp { display: inline-block; font-style: normal; font-weight: 600; font-size: .78rem; line-height: 1.5; padding: 0 .45rem; border: 1px solid var(--nu); border-radius: 1rem; color: var(--nu); text-decoration: none; white-space: nowrap; }
+a.exp:hover { background: var(--soft); }
+.exp-line { margin: 0 0 .5rem; }
+nav.side li { display: flex; align-items: center; justify-content: space-between; gap: .3rem; }
+nav.side li a:first-child { flex: 1; }
+nav.side a.exp { font-size: .68rem; font-weight: 500; padding: 0 .35rem; color: var(--nu); border-radius: 1rem; }
 ul.codes { list-style: none; padding: 0; columns: 2 26rem; }
 ul.codes li { break-inside: avoid; padding: .15rem 0; }
 ul.sigs { list-style: none; padding: 0; }

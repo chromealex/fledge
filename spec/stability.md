@@ -6,6 +6,8 @@ The rules around this list (semver, deprecation, editions, codes, patch releases
 output on every 1.x release. Changing it needs 2.0. **Experimental** may change in a 1.x release; the
 change is listed in the CHANGELOG, with a `fledge fix` rewrite where one is possible.
 
+This page is the one list: the pages of experimental parts say so in their first line, and other documents point here.
+
 What may change in 1.x even when stable:
 
 - New built-ins, module functions, types, warnings and error fixes. A function of yours with the name of a new
@@ -33,21 +35,26 @@ What may change in 1.x even when stable:
 | `tools` | stable | `check fix fmt test run build outline spec explain`, `--release`, `--interpret`, exit codes; `eval`, `repl`, `watch`, `init`, `doctor`, `completion`, `test --filter --in --list --coverage --lcov`, `--time`, `--emit-c` and `FLEDGE_*` variables are experimental |
 | `lint` | experimental | the rules and codes FDG21xx of `fledge lint`, `// skip` |
 | `profile` | experimental | `fledge profile`, its JSON, `fledge_set_profiling` and `fledge_profile_*` |
-| `concurrency` | experimental | `parallel`, `spawn`, channels, `mutex`, `atomic`, `freeze`, rings, job graphs; the no-data-race rule stays |
+| `concurrency` | experimental | `parallel`, `spawn` and `wait`, channels, `mutex`, `atomic`, the rule for shared data |
+| `freeze` (in `concurrency`) | experimental | values that all threads read without a copy |
+| rings (in `concurrency`) | experimental | `ring`, `ring_write`, `ring_read` |
+| atomic arrays (in `concurrency`) | experimental | `atomics` and the operations on one item |
+| job graphs (in `concurrency`) | experimental | `graph`, `job`, `run` |
 | `agents` | experimental | `context`, `query`, `api`, `impact`, `verify`, `mcp`, `fix --preview`, `spec --json`; their JSON may gain fields |
 | `shaders` | experimental | GPU functions, vector and matrix types, targets |
 | `editors` | experimental | `fledge lsp`, the VS Code extension and the TextMate grammar |
 | `embedding` | experimental | libfledge C API (include/fledge.h) |
 | `export` | experimental | `@export fn`, `@c struct`, `fledge build --lib`, debug libraries (FDG1031), `--prefix` |
 | `memory` | experimental | how regions free memory; only "no collector, no pauses" is promised |
-| `values` | experimental | `value struct`, and which structs are kept as values (results never depend on it). What is shared or copied and the order of evaluation belong to the core and are stable |
+| `values` | stable | what is shared and what is copied, the order of evaluation. Which structs are kept as values may change; results never depend on it |
+| `value struct` (in `values`) | experimental | structs that are copied |
 | `wasm` | experimental | `--target wasm32-wasi` and `wasm32-browser`, the JS glue |
 | `interop` | experimental | JavaScript from Fledge and back: `link "x.js"`, `@export fn` with `--target wasm32-browser` |
 | `mobile` | experimental | `--target` for iOS and Android, libraries for apps (`--lib`, `--jni`, the browser) |
 | `hot` | experimental | `fledge watch --hot`, `run --hot` and `fledge_reload`: what can be replaced while a program runs |
 | `packages` | experimental | `fledge add`, `remove`, `update`, `fetch`, `vendor`, `hash`, `publish`, `yank`, `search`; fledge.toml and fledge.lock |
 | `permissions` | experimental | `allow` lines, `--allow`, `fledge_allow`, capability names; FDG0018 and FDG1027 |
-| `globals` | experimental | module-level `var` and `let`, set before `main` and each test |
+| `globals` | stable | module-level `var` and `let`, set before `main` and each test |
 | `conditional` | experimental | `target.os`, `target.arch`, `feature("x")`, top-level `if`, `--feature` |
 | `contracts` | experimental | `requires`, `ensures`, `invariant`, `--no-contracts`, `--contracts=all`; FDG0024, FDG1028 |
 | `debugging` | experimental | `build -g`, `--trace`, `fledge dap`, lldb formatters |
@@ -98,3 +105,47 @@ What may change in 1.x even when stable:
 | `websocket` | experimental | |
 | `window` | experimental | `open_gpu` and `native` (Vulkan surfaces) newest |
 | `zip` | stable | |
+
+## Experimental parts: what may change
+
+Everywhere: the codes of errors keep their meaning, a change is in the CHANGELOG, and `fledge fix` rewrites what it can.
+
+| Part | May change in 1.x | Stays |
+|---|---|---|
+| `lint` | which rules there are, and what each one reports | `// skip` for a line; a lint never stops a build |
+| `concurrency` | names and arguments of the built-ins, which programs the compiler refuses, texts of errors | the goal is that no program that compiles has a data race; what goes to another thread is a copy |
+| `freeze`, rings, atomic arrays (in `concurrency`) | names and arguments of the built-ins, limits | a frozen value cannot change |
+| job graphs (in `concurrency`) | how a job is added and cancelled (cancelling tasks is planned for 1.1) | jobs that share data give the results of running them in the order in which they were added |
+| `agents` | fields of the JSON, commands | `fledge mcp` only reads, and only inside its folder |
+| `shaders` | built-in names, which targets a feature needs | one source for all targets; what a target cannot do is a compile error |
+| `editors` | features and settings of the extension | the language server speaks LSP |
+| `embedding` | functions and structs of include/fledge.h | a script cannot pass the limits of memory, steps and time that the host sets (a single built-in ends first) |
+| `export` | names of generated functions, layout of `@c` structs, the header | a library and the header of one build belong together; planned to become stable in 1.1 |
+| `memory` | when memory is freed, and how much is used | no collector, no pauses |
+| `value struct` (in `values`) | what a `value struct` may hold, and the warnings about copies | storing one makes a copy |
+| `wasm`, `interop` | the JavaScript glue, names of the targets | what compiles gives the results of the other targets; what cannot work there (`spawn`) is a compile error |
+| `mobile` | options of `build`, oldest systems, files of the projects | results are those of the other targets |
+| `hot` | which changes can be taken over while a program runs | what cannot be taken over is reported, and the old code goes on |
+| `packages` | the registry and its commands, new fields of the files | fledge.lock fixes the exact contents of every package |
+| `permissions` | names of permissions, finer ones | a package that uses what it does not declare does not compile |
+| `conditional` | more names under `target` | a part that is not chosen is not in the program |
+| `contracts` | more places where an invariant is checked, texts of messages | a false clause that is checked gives FDG1028; clauses change nothing |
+| `debugging` | what the debugger shows, format of `--trace` | a program gives the same output with and without `-g` |
+| `interfaces` | which types may implement one; plugins add types when a program runs (planned for 1.1) | a call reaches the function of the type that the value holds |
+| `bind` | names and forms in generated files | a generated file is ordinary code: it keeps working until it is made again |
+
+Modules: functions may be added, renamed or take other arguments in those marked experimental.
+
+| Module | May change in 1.x | Stays |
+|---|---|---|
+| `audio`, `window` | names and options | a sound is f32 samples, a picture is RGBA |
+| `vk`, `webgl`, `webgpu` | what the bindings hold as their sources grow | names follow the source |
+| `com`, `objc` | how ownership of objects is written | an object that a value holds is released, and not before |
+| `csv`, `mail`, `websocket` | names and options | the formats: RFC 4180, SMTP, RFC 6455 |
+| `inflate` | names and options | a limit on the size holds |
+| `postgres` | names and options | values go to the server as parameters, not as text of the query |
+| `prop` | names, which cases are drawn | a failure names a seed that repeats it |
+| `reflect` | names, the binary format | |
+| `js` | names | handles stay until they are released |
+| `llm` | follows the interfaces of the providers | a key goes only to the address of the provider, or to the `base_url` that you set |
+| `vector` | names, shared with shaders | results are the same in every mode |

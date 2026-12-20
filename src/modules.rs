@@ -670,7 +670,7 @@ impl Files {
     pub fn certain(&mut self, prog: &Prog) -> Vec<Diag> {
         let home = |s: Span| Some(&self.all[self.at(s.s)]).filter(|f| !f.std).map(|f| f.line);
         let (errs, warns) = crate::bounds::out_of_range(prog, &home);
-        let errs = if errs.is_empty() && self.contracts != 0 { crate::refute::refute(prog, &|s| home(s).is_some()).into_iter().collect() } else { errs };
+        let errs = if errs.is_empty() && self.contracts != 0 && prog.funcs.iter().any(|f| f.may(has::CONTRACT)) { crate::refute::refute(prog, &|s| home(s).is_some()).into_iter().collect() } else { errs };
         self.warns.extend(warns);
         errs
     }
@@ -726,8 +726,21 @@ impl Files {
     pub fn checked(&mut self) -> Result<Prog, Vec<Diag>> {
         let mut prog = self.check_all()?;
         // the errors of `@export` and `@c` (src/export.rs) depend on which structs are values
-        if !self.gpu && (prog.attrs.iter().any(|a| a.name == "export" || a.name == "c") || crate::conc::lowers(&prog)) {
+        if !self.gpu && prog.attrs.iter().any(|a| a.name == "export" || a.name == "c") {
             return self.prepare(prog);
+        }
+        // `certain` must see what `run` sees, else it misses what parallel code, inline functions and copied structs
+        // change and refuses correct programs. It needs no layouts and no types of handles, so this is less than `prepare`
+        let need = crate::bounds::needs(&prog, &|s| Some(0).filter(|_| !self.all[self.at(s.s)].std));
+        if need.any && !self.gpu {
+            if need.lift {
+                crate::lift::lift(&mut prog);
+            }
+            crate::values::copies(&mut prog);
+            if need.conc {
+                crate::values::decide(&mut prog);
+                crate::conc::lower(&mut prog, false);
+            }
         }
         self.other_mains(&mut prog);
         if !prog.attrs.is_empty() {
@@ -749,8 +762,9 @@ impl Files {
         // values first: the copies of parallel code are made for the layouts of compiled code; then again for the
         // functions that lowering made (the same answers)
         crate::values::decide(&mut prog);
-        crate::conc::lower(&mut prog);
-        crate::values::decide(&mut prog);
+        if crate::conc::lower(&mut prog, true) {
+            crate::values::decide(&mut prog);
+        }
         phase("values and threads", &mut t);
         self.selector_refs(&mut prog);
         // `@export fn` needs the value structs: arrays of them are C arrays
@@ -966,7 +980,7 @@ impl Files {
             good.push(ok);
         }
         // requires, ensures and invariants become ordinary code: src/contracts.rs
-        errs.extend(crate::contracts::lower(&mut prog, &self.src, self.contracts, &|s| self.at(s), self.derived));
+        errs.extend(crate::contracts::lower(&mut prog, &self.src, self.contracts, &|s| self.at(s), &|f, name| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file), self.derived));
         // vector types and shaders become ordinary structs and calls: src/shader/lower.rs
         if crate::shader::wanted(&prog) {
             let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);

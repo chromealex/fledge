@@ -127,7 +127,7 @@ ${t}print(first(xs))" 4 'requires len(xs) > 0 of first always fails here: len(xs
 refuted "${t}let r = Range { lo: 5, hi: 1 }
 ${t}print(r.lo)" 1 'invariant lo <= hi of Range always fails here: lo = 5, hi = 1'
 refuted "${t}print(width(Range { lo: 1, hi: 200 }))" 1 'requires r.hi-r.lo < 100 of width always fails here: r.hi-r.lo = 199'
-refuted "${t}shrink(Range { lo: 1, hi: 2 })" 1 'invariant lo <= hi of Range always fails here after shrink changed r: r.lo = 3, r.hi = 2'
+refuted "${t}shrink(Range { lo: 1, hi: 2 })" 1 'invariant lo <= hi of Range always fails here when shrink returned: r.lo = 3, r.hi = 2'
 # branches that are certainly taken, and what comes after those that may be
 refuted "${t}let n = 4
 ${t}if n > 3 {

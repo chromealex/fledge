@@ -26,7 +26,7 @@ ARGS = ["--since", "2026-03-14T06"]
 RUNS = int(next((a for a in sys.argv[1:] if a.isdigit()), "5"))
 TMP = tempfile.mkdtemp(prefix="flagship-")
 atexit.register(shutil.rmtree, TMP, ignore_errors=True)
-for s in signal.SIGTERM, signal.SIGHUP:
+for s in {signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM)}:  # Windows has no SIGHUP
     signal.signal(s, lambda n, _: sys.exit(128 + n))  # so that the folder goes also after a kill
 ENV = dict(os.environ, PATH=os.path.expanduser("~/.cargo/bin") + ":" + os.environ["PATH"])
 for k in ("ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"):

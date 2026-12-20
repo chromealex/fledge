@@ -326,6 +326,17 @@ def differs(res):
     return sorted(set(bad))
 
 
+def only_slow(res, bad):
+    """Is the one difference that an interpreter took too long? Nothing is wrong then that a smaller program would show."""
+    return all(m in ("vm", "tree") and res.get(m, ("",))[0] == "timeout" for m in bad)
+
+
+def varies(src, r, modes, times=5):
+    """The first mode whose own result is not the same each time, or None."""
+    runs = [r.run(src, modes)[0] or {} for _ in range(times)]
+    return next((m for m in modes if any(m in a and m in runs[0] and not same(a[m], runs[0][m]) for a in runs)), None)
+
+
 def signature(res, bad):
     """Short name of a finding, to group duplicates."""
     parts = []
@@ -436,7 +447,8 @@ def worker(k, args, seeds_start):
     try:
         while clock.goes_on(args.hours, not args.active, stats["start"], stats["reducing"]):
             seed += args.jobs
-            if seeds and seed % 4 == 1:
+            mutated = bool(seeds) and seed % 4 == 1
+            if mutated:
                 src = mutate_seed(random.Random(seed), seeds)
             else:
                 src = gen.Gen(seed, not args.no_modules).make()
@@ -472,6 +484,17 @@ def worker(k, args, seeds_start):
                     bad = []
                 elif again:
                     res, bad = dict(res, **again), differs(again)
+            # A changed number in a seed file with tasks or rings can make the result depend on which thread is first. Not so
+            # in the generator's programs, which have one result: there a mode that disagrees with itself is a finding.
+            if bad and mutated and not any(res[m][0] in ("crash", "build failed") for m in bad) and (m := varies(src, r, sorted({"jit"} | {m for m in bad if m in MODES}))):
+                stats["varies"] = stats.get("varies", 0) + 1
+                d = os.path.join(args.out, "varies")
+                os.makedirs(d, exist_ok=True)
+                with open(os.path.join(d, f"{seed}.fdg"), "w") as fh:
+                    fh.write(src)
+                with open(os.path.join(d, f"{seed}.txt"), "w") as fh:
+                    fh.write(f"{m} does not always give the same result\n" + show(res))
+                bad = []
             if bad:
                 stats["findings"] += 1
                 t0 = clock.active()
@@ -503,7 +526,7 @@ def save(args, seed, src, res, bad, r):
         fh.write(src)
     with open(os.path.join(d, f"{seed}.txt"), "w") as fh:
         fh.write(show(res))
-    if first and not args.no_reduce:
+    if first and not args.no_reduce and not only_slow(res, bad):
         import reduce
         small = reduce.reduce(src, r, bad, seconds=900)
         with open(os.path.join(d, "small.fdg"), "w") as fh:
@@ -547,7 +570,7 @@ def reduce_loop(args):
         bad = differs(res) if res else []
         with open(os.path.join(d, "replay.txt"), "w") as fh:
             fh.write(f"differs: {bad}\n" + (show(res) if res else "rejected"))
-        if bad:
+        if bad and not only_slow(res, bad):
             import reduce
             with open(os.path.join(d, "small.fdg"), "w") as fh:
                 fh.write(reduce.reduce(src, r, bad, seconds=900))

@@ -88,7 +88,7 @@ open(LAUNCH + ".c", "w").write("""
 #include <stdio.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
-#include <time.h>
+#include "clock.h"
 #include <unistd.h>
 #ifdef __APPLE__
 #include <libproc.h>
@@ -98,7 +98,7 @@ int main(int argc, char **argv) {
     struct rusage r;
     int status;
     double joules = 0;
-    clock_gettime(CLOCK_MONOTONIC, &a);
+    clock_gettime(STEADY, &a);
     pid_t p = fork();
     if (p == 0) { execv(argv[2], argv + 2); _exit(127); }
 #if defined(__APPLE__) && defined(RUSAGE_INFO_V6)
@@ -108,7 +108,7 @@ int main(int argc, char **argv) {
     if (proc_pid_rusage(p, RUSAGE_INFO_V6, (rusage_info_t *)&e) == 0) joules = (double)e.ri_energy_nj * 1e-9;
 #endif
     wait4(p, &status, 0, &r);
-    clock_gettime(CLOCK_MONOTONIC, &b);
+    clock_gettime(STEADY, &b);
     FILE *f = fopen(argv[1], "w");
 #ifdef __APPLE__
     r.ru_maxrss /= 1024; // bytes on macOS, KB elsewhere
@@ -117,7 +117,7 @@ int main(int argc, char **argv) {
     fclose(f);
     return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
 }""")
-sh(["cc", "-O2", LAUNCH + ".c", "-o", LAUNCH])
+sh(["cc", "-O2", "-I", HERE, LAUNCH + ".c", "-o", LAUNCH])
 
 def run(exe, threads=None):
     """seconds, peak memory in KB, joules, output; exe is a path or a command list"""

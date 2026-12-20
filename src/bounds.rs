@@ -172,7 +172,7 @@ type Map<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<Fx>>;
 struct Scan {
     eff: Eff,
     /// variable: goes only up, only down (both false when it changes in another way)
-    vars: Map<usize, (bool, bool)>,
+    vars: Vec<(usize, (bool, bool))>,
     breaks: bool,
     /// a round, or the loop, may end before its end
     leaves: bool,
@@ -192,9 +192,9 @@ struct Round {
 
 struct Walk<'a> {
     p: &'a Prog,
-    home: &'a dyn Fn(Span) -> Option<usize>,
-    eff: Vec<Eff>,
-    special: Vec<Special>,
+    home: &'a (dyn Fn(Span) -> Option<usize> + Sync),
+    eff: &'a [Eff],
+    special: &'a [Special],
     /// the program starts threads
     threads: bool,
     // of the function that is walked
@@ -228,14 +228,15 @@ struct Walk<'a> {
 /// The indexes that are always out of range. `home`: for a place in a file of the program, not in a standard
 /// module, the line before the first one of that file.
 /// Then warnings: loops whose last round goes past the end (FDG2006).
-pub fn out_of_range(p: &Prog, home: &dyn Fn(Span) -> Option<usize>) -> (Vec<Diag>, Vec<Diag>) {
+pub fn out_of_range(p: &Prog, home: &(dyn Fn(Span) -> Option<usize> + Sync)) -> (Vec<Diag>, Vec<Diag>) {
     let Some(pre) = prepare(p, home) else { return (vec![], vec![]) };
-    let mut w = Walk {
+    let (eff, special, threads) = (&pre.eff[..], &pre.special[..], pre.threads);
+    let walk = || Walk {
         p,
         home,
-        eff: pre.eff,
-        special: pre.special,
-        threads: pre.threads,
+        eff,
+        special,
+        threads,
         f: 0,
         vars: vec![],
         s: vec![],
@@ -256,20 +257,26 @@ pub fn out_of_range(p: &Prog, home: &dyn Fn(Span) -> Option<usize>) -> (Vec<Diag
         bad: vec![],
         good: vec![],
     };
+    // each function on its own, on all cores for a large program
+    let many = pre.look.len() >= 1000;
+    let all = crate::modules::parallel_with(pre.look, many, walk, |w, i| {
+        w.func(i);
+        let good = std::mem::take(&mut w.good);
+        let mut bad = std::mem::take(&mut w.bad);
+        let mut seen = vec![];
+        // a clause of a contract stands at every return: all of them must fail
+        bad.retain(|d| !good.contains(&d.span.s) && !seen.contains(&d.span.s) && {
+            seen.push(d.span.s);
+            true
+        });
+        (i, bad, std::mem::take(&mut w.late))
+    });
     // with the place of the function: copies of a generic function have the same
     let (mut found, mut late): (Vec<(usize, Diag)>, Vec<(usize, Diag)>) = (vec![], vec![]);
-    for i in pre.look {
-        w.func(i);
-        late.extend(w.late.drain(..).map(|d| (p.funcs[i].sp.s, d)));
-        let good = std::mem::take(&mut w.good);
-        let mut seen = vec![];
-        for d in std::mem::take(&mut w.bad) {
-            // a clause of a contract stands at every return: all of them must fail
-            if !good.contains(&d.span.s) && !seen.contains(&d.span.s) {
-                seen.push(d.span.s);
-                found.push((p.funcs[i].sp.s, d));
-            }
-        }
+    for (i, b, l) in all {
+        let at = p.funcs[i].sp.s;
+        found.extend(b.into_iter().map(|d| (at, d)));
+        late.extend(l.into_iter().map(|d| (at, d)));
     }
     (agreed(p, &found), agreed(p, &late))
 }
@@ -317,7 +324,19 @@ fn inner<'a>(s: &'a Stmt, f: &mut dyn FnMut(Inner<'a>)) {
             f(Inner::B(b));
         }
         SK::Match(_) | SK::Return(None) | SK::Break | SK::Continue => {}
-        SK::Conc(_) => {} // not there after conc.rs
+        // not there after conc.rs
+        SK::Conc(c) => match &**c {
+            Conc::For { a, b, body, .. } => {
+                f(Inner::E(a));
+                f(Inner::E(b));
+                f(Inner::B(body));
+            }
+            Conc::Block { lines, .. } => lines.iter().for_each(|l| f(Inner::E(&l.e))),
+            Conc::Lock { m, body, .. } => {
+                f(Inner::E(m));
+                f(Inner::B(body));
+            }
+        },
     }
     match (match_of(s), whole) {
         (Some(m), _) => {
@@ -354,6 +373,26 @@ fn holds(b: &[Stmt], sp: Span) -> bool {
     })
 }
 
+/// What a program that is only checked needs before `Files::certain` (src/modules.rs).
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Needs {
+    /// an index in a function of the program, or a contract: without one there is nothing to find
+    pub any: bool,
+    /// inline functions, which src/lift.rs makes functions of their own
+    pub lift: bool,
+    /// parallel code, which src/conc.rs lowers
+    pub conc: bool,
+}
+pub fn needs(p: &Prog, home: &dyn Fn(Span) -> Option<usize>) -> Needs {
+    let has = |b: u8| p.funcs.iter().any(|f| f.may(b));
+    Needs {
+        any: has(has::CONTRACT) || p.funcs.iter().any(|f| f.may(has::INDEX) && !f.is_test && home(f.sp).is_some()),
+        lift: has(has::INLINE),
+        // src/conc.rs copies functions that go to other threads, too
+        conc: has(has::CONC) || p.funcs.iter().any(|f| f.ext.as_ref().is_some_and(|x| crate::conc::HANDS.contains(&x.sym.as_str()))),
+    }
+}
+
 struct Pre {
     special: Vec<Special>,
     eff: Vec<Eff>,
@@ -371,14 +410,24 @@ fn prepare(p: &Prog, home: &dyn Fn(Span) -> Option<usize>) -> Option<Pre> {
         to: usize,
         index: bool,
         threads: bool,
-        /// not lowered (conc::lowers): what it changes is not known
+        /// not lowered (conc::lower): what it changes is not known
         raw: bool,
     }
     fn expr(e: &Expr, o: &mut One, calls: &mut Vec<u32>) {
         match &e.k {
             EK::Int(_) | EK::Var(..) | EK::Str(_) | EK::Float(_) | EK::Bool(_) => return,
             EK::Match(m) => m.arms.iter().for_each(|a| block(&a.body, o, calls)),
-            EK::Index(..) => o.index = true,
+            EK::Index(l, r) => {
+                o.index = true;
+                expr(l, o, calls);
+                return expr(r, o, calls);
+            }
+            // most expressions; without the closure of `parts`
+            EK::Bin(_, l, r) => {
+                expr(l, o, calls);
+                return expr(r, o, calls);
+            }
+            EK::Field(x, ..) | EK::Widen(x) => return expr(x, o, calls),
             EK::Call(_, _, a, Callee::Builtin(b)) => {
                 o.eff.add(eff_builtin(*b, a));
                 o.index |= *b == B::Slice;
@@ -405,53 +454,70 @@ fn prepare(p: &Prog, home: &dyn Fn(Span) -> Option<usize>) -> Option<Pre> {
             });
         }
     }
+    let special: Vec<Special> = p.funcs.iter().map(|f| special(&f.name)).collect();
+    let mine = |i: usize| home(p.funcs[i].sp).is_some();
+    let look: Vec<usize> = (0..p.funcs.len()).filter(|i| p.funcs[*i].may(has::INDEX) && !p.funcs[*i].is_test && mine(*i)).collect();
+    if look.is_empty() {
+        return None;
+    }
     // C functions of standard modules store items; one that gets a function may call it
     let calls_back = |f: &Func| f.locals[..f.nparams].iter().any(|t| matches!(t, Ty::Fn(..)));
-    let special: Vec<Special> = p.funcs.iter().map(|f| special(&f.name)).collect();
-    let mut all: Vec<One> = Vec::with_capacity(p.funcs.len());
-    let mut calls: Vec<u32> = Vec::with_capacity(4 * p.funcs.len());
-    for f in &p.funcs {
-        let mut o = One { from: calls.len(), ..One::default() };
+    // often a function of the program itself starts threads
+    let sure = (0..p.funcs.len()).any(|i| {
+        let mut o = One::default();
+        p.funcs[i].may(has::CONC) && mine(i) && {
+            block(&p.funcs[i].body, &mut o, &mut vec![]);
+            o.threads
+        }
+    });
+    // else that can depend on all that its functions call; the rest only on those with an index
+    let conc = p.funcs.iter().any(|f| if f.ext.is_some() { calls_back(f) } else { f.may(has::CONC) });
+    let roots = if conc && !sure { (0..p.funcs.len()).filter(|i| mine(*i)).collect() } else { look.clone() };
+    let mut all: Vec<One> = p.funcs.iter().map(|_| One::default()).collect();
+    let mut calls: Vec<u32> = vec![];
+    let mut one = |i: usize, o: &mut One, calls: &mut Vec<u32>| {
+        let f = &p.funcs[i];
+        o.from = calls.len();
         if f.ext.is_some() {
             o.threads = calls_back(f);
-            o.eff = if o.threads || home(f.sp).is_some() { ANYTHING } else { Eff { item: !0, ..Eff::default() } };
+            o.eff = if o.threads || mine(i) { ANYTHING } else { Eff { item: !0, ..Eff::default() } };
         } else {
-            block(&f.body, &mut o, &mut calls);
+            block(&f.body, o, calls);
             // `v[i]` of a vector is a call
             o.index |= calls[o.from..].iter().any(|f| matches!(special.get(*f as usize), Some(Special::Lanes(_))));
         }
         o.to = calls.len();
-        all.push(o);
-    }
-    let mine: Vec<bool> = p.funcs.iter().map(|f| home(f.sp).is_some()).collect();
-    let look: Vec<usize> = (0..all.len()).filter(|i| all[*i].index && mine[*i] && !p.funcs[*i].is_test).collect();
-    if look.is_empty() {
-        return None;
-    }
-    if all.iter().any(|o| o.raw) {
-        return None;
-    }
-    // what the functions of the program call, called functions first, so that mostly one round is enough
-    let mut order = Vec::with_capacity(all.len());
+    };
+    // what these functions call, called functions first, so that mostly one round is enough
+    let mut order = Vec::with_capacity(roots.len());
     let mut state = vec![false; all.len()];
-    for i in (0..all.len()).filter(|i| mine[*i]) {
-        let mut stack = vec![(i, 0)];
+    let mut stack = vec![];
+    for i in roots {
+        if state[i] {
+            continue;
+        }
+        state[i] = true;
+        one(i, &mut all[i], &mut calls);
+        stack.push((i, 0));
         while let Some((f, k)) = stack.pop() {
-            if k == 0 && std::mem::replace(&mut state[f], true) {
-                continue;
-            }
-            match calls[all[f].from..all[f].to].get(k) {
+            match calls[all[f].from..all[f].to].get(k).map(|g| *g as usize) {
                 Some(g) => {
                     stack.push((f, k + 1));
-                    if state.get(*g as usize) == Some(&false) {
-                        stack.push((*g as usize, 0));
+                    if state.get(g) == Some(&false) {
+                        state[g] = true;
+                        one(g, &mut all[g], &mut calls);
+                        stack.push((g, 0));
                     }
                 }
                 None => order.push(f),
             }
         }
     }
-    let threads = order.iter().any(|f| all[*f].threads);
+    if order.iter().any(|f| all[*f].raw) {
+        return None;
+    }
+    let look: Vec<usize> = look.into_iter().filter(|i| all[*i].index).collect();
+    let threads = sure || order.iter().any(|f| all[*f].threads);
     loop {
         let mut changed = false;
         for &f in &order {
@@ -543,8 +609,16 @@ impl Walk<'_> {
         x
     }
     fn eff_in(&self, e: &Expr, x: &mut Eff) {
+        if self.eff[self.f] == Eff::default() {
+            return; // the function changes nothing anywhere, also in what it calls
+        }
         match &e.k {
             EK::Int(_) | EK::Var(..) | EK::Str(_) | EK::Float(_) | EK::Bool(_) => return,
+            EK::Bin(_, l, r) | EK::Index(l, r) => {
+                self.eff_in(l, x);
+                return self.eff_in(r, x);
+            }
+            EK::Field(y, ..) | EK::Widen(y) => return self.eff_in(y, x),
             EK::Match(m) => m.arms.iter().for_each(|a| self.eff_block(&a.body, x)),
             EK::Call(_, _, a, Callee::Builtin(b)) => x.add(eff_builtin(*b, a)),
             EK::Call(_, _, _, Callee::User(f)) | EK::Func(f) => x.add(self.eff[*f]),
@@ -571,8 +645,10 @@ impl Walk<'_> {
                     out.eff.add(eff_store(l));
                     if let EK::Var(_, id) = l.k {
                         let (up, down) = step(id, l, *op, r);
-                        let v = out.vars.entry(id).or_insert((true, true));
-                        *v = (v.0 && up, v.1 && down);
+                        match out.vars.iter_mut().find(|v| v.0 == id) {
+                            Some((_, v)) => *v = (v.0 && up, v.1 && down),
+                            None => out.vars.push((id, (up, down))),
+                        }
                     }
                 }
                 SK::Break => {
@@ -644,6 +720,9 @@ impl Walk<'_> {
         }
         let low = self.s[by as usize].lo as i128;
         let mut best = self.s[bx as usize].hi as i128 - low;
+        if self.s[bx as usize].edges == NONE {
+            return best + more;
+        }
         let mut todo = [(0 as S, 0i128); 16];
         todo[0] = (bx, 0);
         let (mut n, mut left) = (1, 32);
@@ -957,11 +1036,13 @@ impl Walk<'_> {
     }
     /// The statement is over: what its checks have shown holds from here on.
     fn commit(&mut self) {
-        for (x, y, c) in std::mem::take(&mut self.pend) {
+        for k in 0..self.pend.len() {
             if !self.dead {
+                let (x, y, c) = self.pend[k];
                 self.add_le(x, y, c);
             }
         }
+        self.pend.clear();
     }
 
     // numbers
@@ -1100,7 +1181,7 @@ impl Walk<'_> {
         s
     }
     fn evs(&mut self, v: &[Expr]) -> Vec<S> {
-        v.iter().map(|x| self.ev(x)).collect()
+        if v.is_empty() { vec![] } else { v.iter().map(|x| self.ev(x)).collect() }
     }
     fn fresh(&mut self, e: &Expr) -> S {
         self.typed(&e.ty)
@@ -1291,7 +1372,9 @@ impl Walk<'_> {
                 let l = self.len_of(a, x);
                 if num(&i.ty) {
                     self.index(at, l, e.sp, a, false);
-                    self.pend.push((ZERO, at, 0));
+                    if self.rg(at).0 < 0 {
+                        self.pend.push((ZERO, at, 0));
+                    }
                     self.pend.push((at, l, -1));
                 }
                 match &a.ty {
@@ -1614,7 +1697,7 @@ impl Walk<'_> {
                 let mut n = Scan::default();
                 self.eff_in(c, &mut n.eff);
                 self.scan(body, false, &mut n);
-                self.enter(&n);
+                self.enter(&mut n);
                 let mark = self.trail.len();
                 let outer = self.round.take();
                 if self.loops < DEEP {
@@ -1642,7 +1725,7 @@ impl Walk<'_> {
                 }
                 let mut n = Scan::default();
                 self.scan(body, false, &mut n);
-                self.enter(&n);
+                self.enter(&mut n);
                 let mark = self.trail.len();
                 let i = self.typed(&a.ty);
                 if num(&a.ty) && num(&b.ty) {
@@ -1673,7 +1756,7 @@ impl Walk<'_> {
                 let mut n = Scan::default();
                 self.scan(body, false, &mut n);
                 let l = matches!(a.ty, Ty::Arr(_) | Ty::Str).then(|| self.len_of(a, x));
-                self.enter(&n);
+                self.enter(&mut n);
                 let mark = self.trail.len();
                 if let Some(l) = l {
                     let one = self.konst(1);
@@ -1748,11 +1831,10 @@ impl Walk<'_> {
     }
     /// Before a loop: forget what it changes. Its variables get new symbols; one that only goes up or down stays
     /// on that side of where it began.
-    fn enter(&mut self, n: &Scan) {
+    fn enter(&mut self, n: &mut Scan) {
         self.kill(n.eff);
-        let mut vars: Vec<(usize, (bool, bool))> = n.vars.iter().map(|x| (*x.0, *x.1)).collect();
-        vars.sort_unstable();
-        for (v, (up, down)) in vars {
+        n.vars.sort_unstable();
+        for &(v, (up, down)) in &n.vars {
             let old = self.vars[v];
             if old == UNSET {
                 continue; // declared in the loop

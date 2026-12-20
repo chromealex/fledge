@@ -869,6 +869,13 @@
      ],
      "after": "tag",
      "jobs": "release"
+    },
+    {
+     "id": "24.5",
+     "what": "The website is not marked as a preview: PREVIEW = False in tools/site.py",
+     "needs": [
+      "file"
+     ]
     }
    ]
   }

@@ -20,14 +20,6 @@ int64_t fdg_time_now(void) {
     return (int64_t)((((uint64_t)f.dwHighDateTime << 32 | f.dwLowDateTime) - 116444736000000000ULL) / 10000);
 }
 
-int64_t fdg_time_monotonic(void) {
-    static LARGE_INTEGER f;
-    LARGE_INTEGER c;
-    if (!f.QuadPart) QueryPerformanceFrequency(&f);
-    QueryPerformanceCounter(&c);
-    return (int64_t)(c.QuadPart / f.QuadPart * 1000000000 + c.QuadPart % f.QuadPart * 1000000000 / f.QuadPart);
-}
-
 void fdg_time_sleep(int64_t ms) {
     if (ms > 0) Sleep(ms > 0x7fffffff ? 0x7fffffff : (DWORD)ms);
 }
@@ -38,18 +30,15 @@ int64_t fdg_time_now(void) {
     return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
-int64_t fdg_time_monotonic(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
-}
-
 void fdg_time_sleep(int64_t ms) {
     if (ms <= 0) return;
     struct timespec t = {(time_t)(ms / 1000), (long)(ms % 1000) * 1000000};
     while (nanosleep(&t, &t) && errno == EINTR) {}
 }
 #endif
+
+int64_t tn_monotonic(void); // the clock of the runtime, in nanoseconds
+int64_t fdg_time_monotonic(void) { return tn_monotonic(); }
 
 static int64_t tm_fdiv(int64_t a, int64_t b) { return a / b - (a % b < 0); }
 

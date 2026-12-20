@@ -73,15 +73,18 @@ our test makes its data (no fault of Fledge). The finished Windows archive is be
 
 ## Stable and experimental
 
-`spec/stability.md` is the list (the owner agreed on 19 Dec; the page is in batch 5). Stable: the core of the language,
+`spec/stability.md` is the list (the owner agreed on 19 Dec; the page came with batch 5). Stable: the core of the language,
 errors, functions, strings, numbers, generics, values, globals, the tools and most standard modules. Threads (`parallel`,
 `spawn`, channels, `mutex`, `atomic`) are stable only if the complete sharing check is in main before the freeze;
 otherwise experimental until 1.1. Experimental: `freeze`, rings, atomic arrays, job graphs, value structs, interfaces,
 contracts, the C interface, packages and permissions, conditional code, shaders, `checked`/`unchecked`, and the modules
 marked so in the list.
+`tests/stability.py` keeps the marks of the pages the same. When threads become stable: set the row `concurrency` to stable,
+take out its row of what may change, the mark in spec/concurrency.md and "(*experimental*)" in README.md.
 
 ## The owner's decisions of 19 Dec
 
+- AIVERSE shaders: for 1.0 a random sample of 60 ports is the proof, about ten of them compared with the originals.
 - `array(n, x)`: what is written new inside is made for each place; a name inside stays shared; a bare `array(2, row)` is a
   compile error that shows both ways.
 - `checked`/`unchecked`: all of it in 1.0. Memory in frames that the system calls: 1.1.
@@ -112,6 +115,11 @@ marked so in the list.
 6. Plugins and vtables.
 7. Task cancellation, a stable C interface, the rest of contract invariants, shader helpers that take buffers,
    `fill(rows[i])` in parallel, texts that grow in struct fields.
+   Invariants are then checked at every change of a struct; that needs a pass after type checking (spec/contracts.md says
+   what 1.0 checks).
+8. In the JIT, no overflow check on an index `i*n+j` where n*n fits in an int and i and j are below n. Not built. At most
+   about -50% cycles for matmul32 in `fledge run`, next to nothing in release builds. It removes a safety check, so it
+   needs a fuzzer of its own (QUEUE.md, 19 Dec).
 
 ## AIVERSE ports
 

@@ -44,7 +44,7 @@ The file is plain text to commit: a line `--- name`, the text, an empty line; a 
 `fledge test --filter TEXT FILE` runs the tests with TEXT in their name; `--in shapes.fdg` those of the file
 shapes.fdg (in any folder; `lib/shapes.fdg` names it more exactly). Both may be given several times: a test must fit one
 TEXT and one file. Other tests are not compiled, and counted: `{"ok":true,"passed":2,"failed":0,"skipped":40}`.
-When none fits, the command fails (FDG0000, exit code 2).
+When none fits, or the program has no test at all, nothing was tested: the command fails (FDG0031, exit code 2).
 `fledge test --list FILE` runs nothing and prints `{"ok":true,"tests":[{"name":"adds","at":"12"},...]}`, with
 `file` for tests that are not in the main file. It follows `--filter` and `--in` too.
 
@@ -78,8 +78,8 @@ it writes nothing and fails; a `.gitignore` or `AGENTS.md` that is there stays (
 
 `fledge doctor` looks at what Fledge can use here, and changes, writes and downloads nothing:
 `{"ok":true,"checks":[{"name":"c-compiler","status":"ok","found":"/usr/bin/cc (...)"},...]}`. `status` is `ok`; `missing`:
-something does not work, and `fix` says what to do (then `"ok":false`, exit code 1); or `optional`: needed only for what
-`fix` names. It looks at the compiler and PATH, the C compilers, the macOS SDK and Metal compiler, wasi-sdk, lldb-dap, git,
+something does not work, and `fix` says what to do (then `"ok":false`, exit code 1); `old`: found, but a GCC before 11 or a
+clang before 14 on Linux, which Fledge does not support (`found` and `fix`); or `optional`: needed only for what `fix` names. It looks at the compiler and PATH, the C compilers, the macOS SDK and Metal compiler, wasi-sdk, lldb-dap, git,
 the cache, and the fledge.toml and fledge.lock of this folder. The home folder is shown as `~`, of `FLEDGE_*` variables only
 the names, and credentials in URLs as `***`. `--text` prints lines for people.
 
@@ -209,7 +209,7 @@ Loops run 5 to 20 times slower than machine code.
 - `--time` before FILE prints how long each step took, on standard error.
 
 Exit codes: 0 success; 1 compile errors or failed tests; 2 wrong usage, or the command failed (FDG0000: missing
-file, no `main`, no C compiler); 101 runtime error; a program's own `exit(code)`.
+file, no `main`, no C compiler; FDG0031: no test); 101 runtime error; a program's own `exit(code)`.
 
 macOS versions: `fledge` itself needs macOS 11.0 or later (tested on 15; 11 to 14 are supported by design but untested).
 A program from `build`, with or without `--release`, on Apple silicon or Intel, needs the macOS major version it was

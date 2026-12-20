@@ -182,7 +182,7 @@ pub fn lower(p: &mut Prog, at: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &st
             });
             let body = vec![stmt(SK::Match(Match { on: var(&f.params[0].0, fsp), arms: arms.collect() }), fsp)];
             let params = f.params.iter().map(|q| (q.0.clone(), q.1, subst(&q.2, &me))).collect();
-            let d = Func { name: f.name.clone(), sp: fsp, params, ret: f.ret.as_ref().map(|r| subst(r, &me)), body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() };
+            let d = Func { name: f.name.clone(), sp: fsp, params, ret: f.ret.as_ref().map(|r| subst(r, &me)), body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default(), has: 0 };
             p.ifaces[i].members[m].dispatch = Some(p.funcs.len());
             p.funcs.push(d);
         }
@@ -207,7 +207,7 @@ pub fn lower(p: &mut Prog, at: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &st
             if not {
                 e = ex(EK::Not(Box::new(e)), sp);
             }
-            let g = Func { name: n.into(), sp, params: params.clone(), ret: ret.clone(), body: vec![stmt(SK::Return(Some(e)), sp)], is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() };
+            let g = Func { name: n.into(), sp, params: params.clone(), ret: ret.clone(), body: vec![stmt(SK::Return(Some(e)), sp)], is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default(), has: 0 };
             p.funcs.push(g);
         }
     }

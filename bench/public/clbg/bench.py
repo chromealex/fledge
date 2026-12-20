@@ -400,7 +400,7 @@ def launcher():
     code = open(src).read()
     c = code[code.index('open(LAUNCH + ".c", "w").write("""') + 34:code.index('}""")') + 1]
     open(LAUNCH + ".c", "w").write(c.replace("\\\\n", "\\n").replace("execv(", "execvp("))  # interpreters by name
-    subprocess.run(["cc", "-O2", LAUNCH + ".c", "-o", LAUNCH], check=True)
+    subprocess.run(["cc", "-O2", "-I", os.path.join(ROOT, "bench"), LAUNCH + ".c", "-o", LAUNCH], check=True)
 
 
 def timed(cmd, n, stdin):
@@ -410,7 +410,7 @@ def timed(cmd, n, stdin):
                            stderr=subprocess.PIPE)
     if r.returncode:
         return None
-    t, kb = open(LAUNCH + ".out").read().split()
+    t, kb = open(LAUNCH + ".out").read().split()[:2]  # and the energy
     return float(t), int(kb)
 
 

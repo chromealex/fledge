@@ -34,6 +34,12 @@ test "clocks" {
 	let b = time.monotonic()
 	assert b-a>=19_000_000
 	assert time.now()>time.make(2025, 1, 1, 0, 0, 0)
+	var last = b
+	for _ in 0..200_000 { // tests/std.sh reads it 50 million times
+		let t = time.monotonic()
+		assert t>=last
+		last = t
+	}
 }
 test "parse" {
 	let t = time.make(2026, 3, 9, 7, 5, 3)

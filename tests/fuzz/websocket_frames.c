@@ -22,6 +22,7 @@ void tn_release(char *m) { (void)m; }
 void tn_thread_new(void) {}
 void tn_thread_lost(void) {}
 void tn_thread_init(void) {}
+int64_t tn_monotonic(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec; }
 void tn_thread_end(void) {}
 void tn_fn_keep(void *f) { (void)f; }
 void tn_fn_drop(void *f) { (void)f; }
@@ -64,9 +65,6 @@ static int socketpair(int domain, int type, int proto, int sv[2]) {
 #define write(fd, p, n) nc_send((fd), (p), (n))
 #define read(fd, p, n) nc_recv((fd), (p), (n))
 #define close(fd) nc_close(fd)
-static int64_t f_now_ns(void) { return nc_ms() * 1000000; }
-#else
-static int64_t f_now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec; }
 #endif
 
 static uint64_t rng = 88172645463325252ull;
@@ -132,10 +130,10 @@ int main(int argc, char **argv) {
     enum { CAP = 1 << 18 };
     unsigned char *d = malloc(CAP), *pay = malloc(70000);
     for (int i = 0; i < 70000; i++) pay[i] = (unsigned char)rnd();
-    int64_t t0 = f_now_ns();
+    int64_t t0 = tn_monotonic();
     long runs = 0;
     for (;; runs++) {
-        if ((runs & 63) == 0 && (double)(f_now_ns() - t0) / 1e9 > seconds) break;
+        if ((runs & 63) == 0 && (double)(tn_monotonic() - t0) / 1e9 > seconds) break;
         // a row of frames
         size_t n = 0;
         int frames = 1 + (int)(rnd() % 6);

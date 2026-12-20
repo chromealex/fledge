@@ -172,6 +172,12 @@ fn fail(code: &str, m: String) -> ! {
     exit(1)
 }
 
+/// `fledge test` without anything to run is an error: "ok" would say that the program was tested.
+fn no_tests(m: &str) -> ! {
+    println!("{{\"ok\":false,\"passed\":0,\"failed\":0,\"errors\":[{{\"code\":\"FDG0031\",\"message\":{}}}]}}", esc(m));
+    exit(2)
+}
+
 /// For `fledge run`, cut off everything after the file name: it belongs to the program, even if it looks like a flag.
 fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString> {
     let (mut i, mut words) = (0, 0);
@@ -613,6 +619,10 @@ fn main() {
             if list_only {
                 return list_tests(&files, &prog);
             }
+            // a report of `fledge verify` (--only) may have none
+            if pick.only.is_none() && !prog.funcs.iter().any(|f| f.is_test && !files.all[files.at(f.sp.s)].std) {
+                no_tests(&format!("there is no test in {file} or the files it uses, so nothing was run; write `test \"name\" {{ assert 1+1==2 }}`, or run the program with `fledge run {file}`"));
+            }
             let cover = (cover || lcov.is_some()).then(|| fledge::cover::Cover::new(&files, &mut prog));
             // each test: its number in prog.funcs, and what it gives: an error or null
             let report = |run: &mut dyn FnMut(usize) -> *const std::ffi::c_char| {
@@ -851,8 +861,8 @@ impl Pick {
                 out += 1;
             }
         }
-        if left == 0 && named {
-            die(format!("none of the {out} tests fits --filter and --in; `fledge test --list FILE` shows them"));
+        if left == 0 && out > 0 && named {
+            no_tests(&format!("none of the {out} tests fits --filter and --in, so nothing was run; `fledge test --list FILE` shows them"));
         }
         out
     }

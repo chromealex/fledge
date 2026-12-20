@@ -50,7 +50,6 @@ static __attribute__((unused)) void nc_startup(void) {
     static volatile LONG done;
     if (!done) { WSADATA d; WSAStartup(MAKEWORD(2, 2), &d); done = 1; }
 }
-static __attribute__((unused)) int64_t nc_ms(void) { return (int64_t)GetTickCount64(); }
 static __attribute__((unused)) void nc_wall(int64_t *sec, int64_t *nsec) {
     FILETIME f;
     GetSystemTimeAsFileTime(&f); // 100 ns since 1601
@@ -142,11 +141,6 @@ static __attribute__((unused)) void nc_join(nc_thread t) { WaitForSingleObject(t
 #define NC_REUSE SO_REUSEADDR
 typedef pthread_t nc_thread;
 static __attribute__((unused)) void nc_startup(void) {}
-static __attribute__((unused)) int64_t nc_ms(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
 static __attribute__((unused)) void nc_wall(int64_t *sec, int64_t *nsec) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); *sec = t.tv_sec; *nsec = t.tv_nsec; }
 static __attribute__((unused)) void nc_gmtime(time_t t, struct tm *g) { gmtime_r(&t, g); }
 static __attribute__((unused)) int nc_pid(void) { return (int)getpid(); }
@@ -307,7 +301,8 @@ typedef struct {
     void *ssl;
     pthread_mutex_t lock;
 } w_io;
-static int64_t w_ms(void) { return nc_ms(); }
+int64_t tn_monotonic(void); // the clock of the runtime, in nanoseconds
+static int64_t w_ms(void) { return tn_monotonic() / 1000000; }
 // Waits until io can go on after TLS asked for it (-2 read, -3 write). 0 when the time (ms, -1 none) is up.
 static int w_wait(w_io *io, int want, int64_t deadline) {
     int ms = 1000; // also wakes now and then, in case the other thread took what this one waits for

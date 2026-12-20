@@ -35,6 +35,7 @@ impl Checker<'_> {
 
     /// The type of a B::Conc call; `a[0]` is the operation.
     pub(super) fn conc_builtin(&mut self, a: &mut [Expr], hint: Option<&Ty>) -> Ty {
+        self.has |= has::CONC;
         let EK::Int(o) = a[0].k else { unreachable!() };
         let sp = a[0].sp;
         let o1 = match o {

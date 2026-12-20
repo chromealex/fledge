@@ -43,7 +43,7 @@ NOT_RUN = {
     "FDG1032": "needs Windows and the bindings `fledge bind` writes (tests/com.sh)",
 }
 # codes that only a build or a shader for another target gives: the command that shows them
-BUILD = {"FDG0017": ["build", "--target", "wasm32-wasi"], "FDG0023": ["shader", "--target", "wgsl"]}
+BUILD = {"FDG0017": ["build", "--target", "wasm32-wasi"], "FDG0023": ["shader", "--target", "wgsl"], "FDG0031": ["test"]}
 
 bad = False
 

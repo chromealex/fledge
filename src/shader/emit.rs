@@ -509,7 +509,7 @@ struct E<'a> {
     mesh: HashMap<String, bool>,
     /// the name of the entry point being written
     cur: String,
-    /// the module variables of WGSL written so far
+    /// the names of functions, structs and, in WGSL, of the module variables written so far
     globs: HashSet<String>,
     /// the tables of textures of the entry point being written, and the lengths of all that have their struct in MSL
     tables: HashMap<String, u32>,
@@ -536,6 +536,7 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
         }
     }
     let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), fnames: HashMap::new(), locals: vec![], ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new() };
+    e.globs = (0..p.structs.len()).map(|i| e.sname(i)).collect();
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
         if buf.contains(&s.name) {
@@ -646,6 +647,7 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
     // the functions of the main file keep their names
     let (own, others): (Vec<usize>, Vec<usize>) = order.iter().partition(|f| p.homes.get(**f).is_none_or(|h| h.is_empty()));
     e.fnames = names(p, es.iter().map(|x| x.func).chain(own).chain(others), t);
+    e.globs.extend(e.fnames.values().cloned());
     for &f in &order {
         e.auto = e.frag.contains(&f);
         match es.iter().find(|x| x.func == f) {
@@ -667,10 +669,13 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
 /// Is `n` a word that a name of the target cannot be? For WGSL also all that its specification reserves, such as `unorm`;
 /// C++ keeps the names that start with `_` and a capital letter, or `__`.
 fn reserved(n: &str, msl: bool) -> bool {
+    // as sets: every name of the shader is looked up
+    static WORDS: [std::sync::OnceLock<HashSet<&str>>; 2] = [const { std::sync::OnceLock::new() }; 2];
+    let word = WORDS[msl as usize].get_or_init(|| if msl { MSL_WORDS.iter().copied().collect() } else { WGSL_WORDS.iter().chain(naga::keywords::wgsl::RESERVED).copied().collect() }).contains(n);
     if msl {
-        MSL_WORDS.contains(&n) || n.starts_with("__") || n.starts_with('_') && n[1..].starts_with(|c: char| c.is_ascii_uppercase())
+        word || n.starts_with("__") || n.starts_with('_') && n[1..].starts_with(|c: char| c.is_ascii_uppercase())
     } else {
-        n.starts_with("__") || naga_word(n) || WGSL_WORDS.contains(&n) || naga::keywords::wgsl::RESERVED.contains(&n)
+        n.starts_with("__") || naga_word(n) || word
     }
 }
 
@@ -760,7 +765,7 @@ impl E<'_> {
     }
     /// Is `x` the name of a function, a struct or a module variable of the target?
     fn taken(&self, x: &str) -> bool {
-        self.globs.contains(x) || self.fnames.values().any(|f| f == x) || (0..self.p.structs.len()).any(|i| self.sname(i) == x)
+        self.globs.contains(x)
     }
     /// A name for the module variable that holds the parameter `param` of `entry`.
     fn global(&mut self, entry: &str, param: &str) -> String {

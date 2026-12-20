@@ -67,7 +67,7 @@ Keywords: `fn struct test let var if else while for in return break continue ass
 `a, b: int` gives fields or parameters one type; `Point { x, y }` is `Point { x: x, y: y }`.
 
 A `const` is a literal or an expression of literals, operators and earlier constants; `const N: long = 5` gives a type.
-Module-level `var x = 0` and `let t = make()` are globals, set once before `main` and each test: spec/globals.md (EXPERIMENTAL).
+Module-level `var x = 0` and `let t = make()` are globals, set once before `main` and each test: spec/globals.md.
 `target.os`, `feature("gpu")` and a top-level `if` on them: spec/conditional.md (EXPERIMENTAL).
 
 ## Several files

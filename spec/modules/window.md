@@ -1,5 +1,7 @@
 # window: a window, keys, mouse and 2D drawing
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 A window shows its RGBA pixels (as in `image`). It needs SDL2 (`brew install sdl2`, `apt install libsdl2-2.0-0`;
 or FLEDGE_SDL2=path), loaded when one opens.
 

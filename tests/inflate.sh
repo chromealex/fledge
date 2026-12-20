@@ -1,7 +1,8 @@
 #!/bin/bash
 # The decompressor std/inflate.c: hand-made streams, checksums, a short differential fuzz run against zlib with and
 # without sanitizers and vector code, and the same streams through the reference decoder and the module inflate.
-# Usage: tests/inflate.sh [path to fledge]; INFLATE_FUZZ=600 fuzzes for 600 seconds per build instead of 5
+# Usage: tests/inflate.sh [path to fledge]; INFLATE_FUZZ=600 fuzzes for 600 seconds per build instead of 5;
+# INFLATE_KEEP=DIR keeps the streams of a failure
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 cd "$(dirname "$0")/.." || exit 1
 . tests/lib/skip.sh
@@ -24,7 +25,15 @@ for flags in "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all" "-O
 	"$tmp/check" cases tests/inflate/cases.txt || fail "cases ($flags)"
 	[ $zlib = -lz ] || continue
 	"$tmp/check" sums || fail "sums ($flags)"
-	(cd "$tmp" && ./check fuzz "$secs" $((seed + n))) || fail "fuzz ($flags), seed $((seed + n))"
+	# a fixed seed, so that every machine tries the same choices, and a new one
+	for s in 1 $((seed + n)); do
+		(cd "$tmp" && ./check fuzz "$secs" $s > log.fuzz 2>&1); code=$?
+		tail -1 "$tmp/log.fuzz"
+		[ $code = 0 ] && continue
+		# one line, because tests/run.sh shows the lines with FAIL only
+		fail "fuzz ($flags), seed $s, exit $code: $(grep -v "^done" "$tmp/log.fuzz" | head -c 6000 | tr '\n' ' ')"
+		[ -n "$INFLATE_KEEP" ] && mkdir -p "$INFLATE_KEEP" && cp "$tmp"/crash-* "$INFLATE_KEEP" 2> /dev/null
+	done
 done
 if [ $zlib = -lz ]; then
 	mkdir "$tmp/corpus"
