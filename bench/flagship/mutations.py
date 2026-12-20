@@ -153,7 +153,7 @@ mk("sort_shared", "threads", "sorting data that other threads read (Fledge: no c
    [("let t = copy(a.users[ids[i]].times)", "let t = a.users[ids[i]].times")],
    [("let mut t = u.times.clone();", "let mut t = u.times;")], at_f="sort(t)", at_r="u.times")
 mk("shared_merge", "threads", "merging into one shared result from a parallel loop",
-   [("\tlet parts = array(CHUNKS, new_access_part())\n\tparallel for c in 0..CHUNKS {\n\t\tparts[c] = scan_access(lines, n*c/CHUNKS, n*(c+1)/CHUNKS, o)\n\t}\n\tlet all = new_access_part()\n\tfor p in parts {\n\t\tmerge_access(all, p)\n\t}",
+   [("\tlet empty_part = new_access_part()\n\tlet parts = map(range(0, CHUNKS), i => empty_part)\n\tparallel for c in 0..CHUNKS {\n\t\tparts[c] = scan_access(lines, n*c/CHUNKS, n*(c+1)/CHUNKS, o)\n\t}\n\tlet all = new_access_part()\n\tfor p in parts {\n\t\tmerge_access(all, p)\n\t}",
      "\tlet all = new_access_part()\n\tparallel for c in 0..CHUNKS {\n\t\tmerge_access(all, scan_access(lines, n*c/CHUNKS, n*(c+1)/CHUNKS, o))\n\t}")],
    [("    Ok(lines\n        .par_chunks(chunk)\n        .map(|c| scan_access(c, o))\n        .reduce(AccessPart::default, AccessPart::merge))",
      "    let mut all = AccessPart::default();\n    lines\n        .par_chunks(chunk)\n        .for_each(|c| all = std::mem::take(&mut all).merge(scan_access(c, o)));\n    Ok(all)")],
