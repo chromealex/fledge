@@ -63,7 +63,12 @@ try {
 		await page.keyboard.press("ArrowRight");
 		const tip = await page.locator("#tokens .tip").first().textContent();
 		await page.locator("#tab-channels").click();
-		const channels = await open(page) === "channels" && await page.locator("#channels .chart[data-chart]").count() === 2;
+		const channelPlots = page.locator("#channels .chart[data-chart]");
+		const channels = await open(page) === "channels" && await channelPlots.count() === 2
+			&& await channelPlots.evaluateAll(plots => plots.every(plot =>
+				["fledge", "fledge-fast", "go", "rust", "c", "cpp"].every(id =>
+					plot.querySelector(`.legend button[data-id="${id}"][aria-pressed=true]`)
+					&& plot.querySelector(`.line[data-id="${id}"]`))));
 		await page.locator("#tab-public").click();
 		const groups = page.locator("#public .suite-results");
 		const suites = await open(page) === "public" && await groups.count() === 9;

@@ -14,7 +14,8 @@ if __package__:
 else:
     import bench
 
-COLUMNS = ("Fledge release", "Fledge fast", "Go")
+FLEDGE = ("Fledge release", "Fledge fast")
+COLUMNS = (*FLEDGE, "Go", "Rust", "C", "C++")
 # python3 bench/parallel/ref.py pipe 2000000
 EXPECTED = {2_000_000: b"4294963218502592"}
 
@@ -54,7 +55,7 @@ def measure(commands, workers, runs):
     # Compare like rounds even though the launch order rotates.
     paired = {(s["round"], s["language"]): s for s in samples if s["round"]}
     vs_go = {}
-    for col in COLUMNS[:-1]:
+    for col in FLEDGE:
         pairs = [(paired[i, col], paired[i, "Go"]) for i in range(1, runs + 1)]
         vs_go[col] = dict(
             wall_delta_ms=medians[col]["wall_ms"] - medians["Go"]["wall_ms"],
@@ -75,12 +76,14 @@ def main():
         parser.error("requires POSIX child CPU accounting and at least one measured round")
     built = bench.prepare("pipe", COLUMNS)
     if set(built) != set(COLUMNS):
-        raise SystemExit("pipe requires both Fledge builds and Go")
+        raise SystemExit("missing pipe builds: " + ", ".join(sorted(set(COLUMNS) - set(built))))
     commands = {col: built[col][0] for col in COLUMNS}
     results = []
     report = dict(date=time.strftime("%Y-%m-%d"), machine=platform.platform(), load_before=os.getloadavg(), runs=args.runs,
                   size=bench.OWN["pipe"]["full"], fledge=bench.sh([bench.FLEDGE, "--version"]).strip(),
-                  go=bench.sh(["go", "version"]).strip(), results=results)
+                  go=bench.sh(["go", "version"]).strip(), rust=bench.sh(["rustc", "--version"]).strip(),
+                  c=bench.sh(["clang", "--version"]).splitlines()[0],
+                  cpp=bench.sh(["clang++", "--version"]).splitlines()[0], results=results)
     for n in bench.THREADS:
         row = measure(commands, n, args.runs)
         results.append(row)

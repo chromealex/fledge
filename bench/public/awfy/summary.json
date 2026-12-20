@@ -2,7 +2,8 @@
  "compiled s": {
   "win": [
    "DeltaBlue (0.142 vs C++ 0.164)",
-   "Json (0.254 vs C++ 0.312)"
+   "Json (0.254 vs C++ 0.312)",
+   "Storage (0.249 vs C# 0.525)"
   ],
   "tie": [
    "Mandelbrot (0.298 vs C++ 0.294)"
@@ -17,7 +18,6 @@
    "Permute (0.179 vs C++ 0.142)",
    "Queens (0.0988 vs C++ 0.0837)",
    "Sieve (0.294 vs C++ 0.269)",
-   "Storage (1.1 vs C# 0.505)",
    "Towers (0.268 vs C++ 0.0951)"
   ]
  },
@@ -26,7 +26,8 @@
    "Bounce (1.2 vs C++ 1.3)",
    "List (1.2 vs C++ 1.4)",
    "Mandelbrot (1.2 vs C++ 1.3)",
-   "NBody (1.2 vs C++ 1.3)"
+   "NBody (1.2 vs C++ 1.3)",
+   "Storage (1.7 vs C++ 7.6)"
   ],
   "tie": [],
   "loss": [
@@ -38,7 +39,6 @@
    "Permute (1.7 vs C++ 1.4)",
    "Queens (14.2 vs C++ 1.4)",
    "Sieve (1.5 vs C++ 1.3)",
-   "Storage (4.21e+03 vs C++ 7.3)",
    "Towers (754 vs C++ 1.5)"
   ]
  },

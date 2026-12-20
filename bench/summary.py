@@ -381,7 +381,7 @@ def channel_group():
     if counts != [1, 4, 8, 16, 28]:
         raise ValueError(f"{path}: missing or duplicate worker count")
     ids = [f"pipe-{n}" for n in counts]
-    langs = [("fledge", "Fledge release"), ("fledge-fast", "Fledge fast"), ("go", "Go")]
+    langs = [("fledge", "Fledge release"), ("fledge-fast", "Fledge fast"), ("go", "Go"), ("rust", "Rust"), ("c", "C"), ("cpp", "C++")]
     metrics = {}
     for key, field, title, axis in [
             ("wall", "wall_ms", "elapsed time", "start to finish"),
@@ -398,8 +398,11 @@ def channel_group():
                     raise ValueError(f"{path}: inconsistent {test} {col} {field}")
                 values[k][test] = med
         metrics[key] = metric(langs, values, ids, "ms", title, axis, ["bench/" + path, "bench/parallel/pipe_cpu.py"], [
-            "The warm-up is excluded. Go sets GOMAXPROCS to the worker count. Fledge can use additional cores for the producer and collector."])
-    details = f"{d['date']}, {d['machine']}, {d['fledge']}, {d['go']}, median of {d['runs']}"
+            "Each queue holds 1,024 messages. Rust uses crossbeam-channel, C uses pthreads and C++ uses oneTBB.",
+            "The warm-up is excluded. Go sets GOMAXPROCS to the worker count. The other programs can also run the producer and collector on separate cores."])
+    clang = d["c"] if d["cpp"] == d["c"] else d["c"] + ", " + d["cpp"]
+    details = (f"{d['date']}, {d['machine']}, {d['fledge']}, {d['go']}, {d['rust']}, {clang}, median of {d['runs']}. "
+               f"System load {d['load_before'][0]:.1f} at start and {d['load_after'][0]:.1f} at end")
     return {"id": "pipe", "name": "Channels", "baseline": "fledge", "metrics": metrics,
             "languages": [{"id": k, "name": name, "readme": True} for k, name in langs],
             "suites": [{"name": f"pipe · {d['size']:,} messages", "tests": ids, "measured": details}],

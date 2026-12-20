@@ -207,7 +207,14 @@ def page(summary, link, tables):
         tabs += '<a id="tab-channels" href="#channels" aria-controls="channels">Channels</a>'
         plots = "".join(chart(g, key, heading, g["tests"], link)
                         for key, heading in [("wall", "Pipe · Elapsed time"), ("process", "Pipe · Process CPU time")])
-        out.append(f'<section class="panel" id="channels"><h2>Channels</h2>{plots}</section>')
+        programs = [("Fledge", "fledge/pipe.fdg"), ("Go", "go/pipe.go"), ("Rust", "rust/src/bin/pipe.rs"),
+                    ("C", "c/pipe.c"), ("C++", "cpp/pipe.cpp")]
+        sources = " · ".join(f'<a href="{esc(link("bench/parallel/" + path))}">{name}</a>' for name, path in programs)
+        out.append(f'<section class="panel" id="channels"><h2>Channels</h2>'
+                   '<p>One producer sends messages to a pool of workers. Each worker mixes a number 100 times '
+                   'and sends it to one collector. Every run must match the same checksum. '
+                   'Elapsed time measures how long the run takes. CPU time adds the work of all threads.</p>'
+                   f'<p>Source code · {sources}</p>{plots}</section>')
     if summary.get("public"):
         tabs += '<a id="tab-public" href="#public" aria-controls="public">Public suites</a>'
         out.append(public_panel(summary, link))

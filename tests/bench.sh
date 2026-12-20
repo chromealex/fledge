@@ -160,6 +160,7 @@ assert set(newer) == {(name, "28") for name in ("Fledge release", "Fledge fast",
 # The channel charts must match the measured rounds, including the sum of user and system CPU time.
 report = summary.load("parallel/pipe-cpu.json")
 g = summary.channel_group()
+assert [col["id"] for col in g["languages"]] == ["fledge", "fledge-fast", "go", "rust", "c", "cpp"]
 assert list(g["tests"]) == [f"pipe-{n}" for n in (1, 4, 8, 16, 28)]
 for key, field in [("wall", "wall_ms"), ("process", "cpu_ms")]:
     for col in g["languages"]:
@@ -172,6 +173,18 @@ with patch.object(summary, "load", return_value=report):
         assert "cpu_ms" in str(exc)
     else:
         raise AssertionError("incorrect CPU median passed")
+
+for name in ("Rust", "C", "C++"):
+    partial = summary.load("parallel/pipe-cpu.json")
+    samples = partial["results"][-1]["samples"]
+    samples.remove(next(s for s in samples if s["language"] == name and s["round"] == 1))
+    with patch.object(summary, "load", return_value=partial):
+        try:
+            summary.channel_group()
+        except ValueError as exc:
+            assert f"incomplete series for pipe-28 {name}" in str(exc)
+        else:
+            raise AssertionError(f"missing channel sample accepted for {name}")
 
 # Every public result has one input class. Prefer the fastest variant for both time and memory.
 groups = summary.public_groups()
@@ -274,30 +287,33 @@ else:
 from parallel import bench as parallel
 # CPU is the median of each run's user + system, even when those components peak in different rounds.
 from parallel import pipe_cpu
+assert tuple(col["name"] for col in summary.channel_group()["languages"]) == pipe_cpu.COLUMNS
 commands = {k: [k] for k in pipe_cpu.COLUMNS}
+width = len(commands)
 seen = []
 def pipe_time(command, env):
     assert command[1] == "2000000" and env["THREADS"] == env["FLEDGE_THREADS"] == env["GOMAXPROCS"] == "4"
-    i = len(seen) // 3
+    i = len(seen) // width
     seen.append(command[0])
     user, system = [(999, 999), (1, 10), (2, 1), (12, 2)][i]
     return b"4294963218502592", dict(wall_ms=[999, 3, 5, 1][i], cpu_ms=user+system, user_ms=user, system_ms=system)
 with patch.object(pipe_cpu, "timed", side_effect=pipe_time):
     row = pipe_cpu.measure(commands, 4, 3)
-assert seen[::3] == ["Fledge release", "Fledge fast", "Go", "Fledge release"]
-assert len(row["samples"]) == 12
+for i in range(4):
+    assert seen[i*width:(i+1)*width] == list(pipe_cpu.COLUMNS[i:] + pipe_cpu.COLUMNS[:i])
+assert len(row["samples"]) == 4 * width
 for values in row["median"].values():
     assert values == dict(wall_ms=3, cpu_ms=11, user_ms=2, system_ms=2)
 assert all(not any(d.values()) for d in row["vs_go"].values())
 seen.clear()
 def mixed_pipe(command, env):
-    i = len(seen) // 3
+    i = len(seen) // width
     seen.append(command[0])
     wall, cpu = {
         "Fledge release": [(1, 1), (3, 5), (5, 3), (3, 3)],
         "Fledge fast": [(1, 1), (4, 4), (5, 6), (7, 8)],
         "Go": [(9, 9), (4, 4), (4, 4), (4, 4)],
-    }[command[0]][i]
+    }.get(command[0], [(5, 5)] * 4)[i]
     return b"4294963218502592", dict(wall_ms=wall, cpu_ms=cpu, user_ms=cpu, system_ms=0)
 with patch.object(pipe_cpu, "timed", side_effect=mixed_pipe):
     diffs = pipe_cpu.measure(commands, 4, 3)["vs_go"]
@@ -309,7 +325,7 @@ for bad_round in (0, 1, 2):
     seen.clear()
     def wrong_pipe(command, env):
         answer, times = pipe_time(command, env)
-        return (b"incorrect" if len(seen) == 3*bad_round + 2 else answer), times
+        return (b"incorrect" if len(seen) == width*bad_round + 2 else answer), times
     try:
         with patch.object(pipe_cpu, "timed", side_effect=wrong_pipe):
             pipe_cpu.measure(commands, 4, 3)

@@ -17,21 +17,23 @@ in plain serial Python and prints the expected output at any size.
 
 The [channel charts](https://chromealex.github.io/fledge/bench/#channels) use
 [paired samples](pipe-cpu.json) from 20 December 2026 with five measured rounds.
+These numbers are preliminary. Other programs used the machine during the run.
 The time and memory tables below use the best of three runs in a separate experiment.
 
-On macOS or Linux with Go and a release compiler, run `python3 bench/parallel/pipe_cpu.py` from the
-repository root. It builds the same two Fledge programs and Go program as `bench.py`. Each processes
+With the toolchains below, run `python3 bench/parallel/pipe_cpu.py --runs 5` from the
+repository root. It builds both Fledge modes, Go, Rust (crossbeam-channel), C (pthreads) and C++
+(oneTBB) with the recipes in `bench.py`. Each processes
 two million messages. The order rotates. Every checksum must agree with the serial reference,
 including the warm-up. The report in `target/parallel/pipe-cpu.json` includes all samples.
-Round zero is excluded from the medians of the next seven rounds. Use `--runs N` to change this count.
+Round zero is the warm-up. The charts use the median of rounds 1 to 5. Without `--runs N` the script measures seven rounds.
 
-For each build, `vs_go` reports the difference between medians in milliseconds (Fledge minus Go).
+For each Fledge build, `vs_go` reports the difference between medians in milliseconds (Fledge minus Go).
 Negative means Fledge used less time. It also counts rounds with lower wall time, lower CPU time
 and both in the same round. Equal times do not count as wins. The warm-up never counts.
 
 Wall time includes starting and waiting for the executable. CPU time adds user and system time
 across its threads for each run before taking the median. More than one core can run at once.
-`THREADS` counts workers. Fledge can also run the producer and collector on separate cores.
+`THREADS` counts workers. Fledge, C, C++ and Rust can run the producer and collector on separate cores.
 Go limits simultaneous Go execution with `GOMAXPROCS`. Compare both times at each worker count.
 
 ## Fledge channel latency
