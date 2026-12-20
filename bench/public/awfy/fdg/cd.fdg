@@ -388,7 +388,7 @@ fn tree_insert[K, V](t: RedBlackTree[K, V], key: K, value: V) -> InsertResult[K,
 	var x = t.root
 	while x!=none {
 		let xn = deref(x)
-		y = xn
+		y = x
 		let comparison_result = t.compare_to(key, xn.key)
 		if comparison_result<0 {
 			x = xn.left
