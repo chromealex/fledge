@@ -50,8 +50,9 @@ than main, and main keeps building.
 - PostgreSQL pools are released on close and failed open. Keep transactions on a single thread.
 - Integer modes are experimental. Run tests/modes.sh, tests/hot.sh, tests/export.sh and tests/shaders.sh together.
   A Fledge function named checked or unchecked must be renamed. Use @export(checked) to keep an existing C symbol.
-- The memory tests have no known growth entries for run or release. Check the remaining interpreter entries and
-  system callbacks separately. The growth test does not replace a long-running server test.
+- Locked fetch works on a read-only project with vendored dependencies and an empty cache.
+- The memory tests have no known growth entries for run or release. Replacing a field of a fresh local in a
+  counted loop removed 40 interpreter entries. Check the other 320 and system callbacks separately. The growth test does not replace a long-running server test.
 
 ## In main since the morning of 19 Dec
 
@@ -144,7 +145,7 @@ The trial on `claude/selfhost-probe` stays separate. Do not merge it into 1.0.
 
 - Methods of the engine, about 2,300 lines: the output is the same as that of the C++ originals on random input, in every
   mode. Nine mistakes by agents, none of which compiled and gave a wrong result; the second batch (about 875 lines) had no
-  compile errors. One compiler fault found: two exported types of one name; its repair is on the branch above.
+  compile errors. The fix for two exported types of one name is in main.
 - Shaders: 1,034 of 1,039 blocks use only features Fledge has, 5 are left out by decision. 64 are ported and valid, 25
   compared with the originals on Metal.
 - The engine's repository is read-only, and its code never goes into this repository.
