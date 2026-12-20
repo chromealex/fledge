@@ -20,6 +20,14 @@ pub fn anew(p: &mut Prog) {
             let x = a.pop().unwrap();
             let n = a.pop().unwrap();
             if simple(&x) {
+                // Small literal rows need no temporary index array. Bound both
+                // dimensions and exclude nested expressions to avoid code growth.
+                if let EK::Int(count @ 1..=4) = n.k {
+                    if matches!(&x.k, EK::Array(row) if row.len() <= 8 && row.iter().all(|v| matches!(v.k, EK::Var(..) | EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_)))) {
+                        e.k = EK::Array(vec![x; count as usize]);
+                        return;
+                    }
+                }
                 // A plain literal needs no saved environment. Leave the constructor
                 // visible to the ownership pass, including inside assignment loops.
                 let zero = ex(EK::Int(0), e.sp, Ty::Int);
@@ -33,9 +41,10 @@ pub fn anew(p: &mut Prog) {
             // The initializer of this inner array is evaluated after n, before
             // the size check, just as in an ordinary array call.
             let ctor = m.constructor(x);
+            let EK::Closure(target, _) = ctor.k else { unreachable!() };
             let ty = Ty::Arr(Box::new(ctor.ty.clone()));
             let list = call("array", B::Array, vec![n, ctor], e.sp, ty);
-            *e = Expr { paren: e.paren, ..fill(list, e.ty.clone(), &mut f.locals) };
+            *e = Expr { paren: e.paren, ..fill(list, e.ty.clone(), &mut f.locals, target) };
         });
         let made = m.made;
         p.funcs.extend(made);
@@ -97,13 +106,15 @@ fn call(name: &str, b: B, args: Vec<Expr>, sp: Span, ty: Ty) -> Expr {
 }
 
 /// map(prepared, make => make())
-fn fill(list: Expr, ty: Ty, locals: &mut Vec<Ty>) -> Expr {
+fn fill(list: Expr, ty: Ty, locals: &mut Vec<Ty>, target: usize) -> Expr {
     let Ty::Arr(t) = &list.ty else { unreachable!() };
     let Ty::Arr(out) = &ty else { unreachable!() };
     let (sp, id) = (list.sp, locals.len());
     locals.push((**t).clone());
     let make = ex(EK::Var("_".into(), id), sp, (**t).clone());
-    let body = ex(EK::CallFn(Box::new(make), vec![]), sp, (**out).clone());
+    // Every element is the same known closure, with its own captured inputs.
+    // Pass its environment explicitly so the ownership pass sees its effects.
+    let body = ex(EK::Call("array item".into(), sp, vec![make], Callee::User(target)), sp, (**out).clone());
     let f = ex(EK::Fun(vec![("_".into(), sp, id)], Box::new(body)), sp, Ty::Void);
     call("map", B::Map, vec![list, f], sp, ty)
 }
@@ -173,7 +184,8 @@ impl Maker<'_> {
         let EK::Call(_, _, a, _) = &mut check.k else { unreachable!() };
         let ctor = self.constructor(a.pop().unwrap());
         let local = ex(EK::Var("make".into(), 0), sp, ctor.ty.clone());
-        a.push(ex(EK::CallFn(Box::new(local.clone()), vec![]), sp, ty.clone()));
+        let EK::Closure(target, _) = ctor.k else { unreachable!() };
+        a.push(ex(EK::Call("array item".into(), sp, vec![local.clone()], Callee::User(target)), sp, ty.clone()));
         let id = self.start + self.made.len();
         let name = format!("{} check_array{}", self.name, self.made.len());
         self.made.push(Func {
@@ -192,7 +204,7 @@ impl Maker<'_> {
         });
         let saved = ctor.ty.clone();
         let make = r.capture(ex(EK::Call(name, sp, vec![ctor], Callee::User(id)), sp, saved));
-        ex(EK::CallFn(Box::new(make), vec![]), sp, ty)
+        ex(EK::Call("array item".into(), sp, vec![make], Callee::User(target)), sp, ty)
     }
 
     fn again(&mut self, mut e: Expr, r: &mut Recipe) -> Expr {
@@ -227,17 +239,22 @@ impl Maker<'_> {
             EK::Call(_, _, a, Callee::Builtin(B::Map)) => {
                 // A nested array was already lowered. Reuse its prepared inputs,
                 // never its resulting rows.
-                if matches!(&a[0].k, EK::Call(_, _, v, Callee::Builtin(B::Array)) if matches!(v[1].k, EK::Closure(i, _) if i >= self.start)) {
-                    let list = r.capture(a.remove(0));
-                    return fill(list, ty, &mut r.locals);
+                if let EK::Call(_, _, v, Callee::Builtin(B::Array)) = &a[0].k {
+                    if let EK::Closure(target, _) = v[1].k {
+                        if target >= self.start {
+                            let list = r.capture(a.remove(0));
+                            return fill(list, ty, &mut r.locals, target);
+                        }
+                    }
                 }
                 let EK::Fun(_, body) = &mut a[1].k else { unreachable!() };
                 if self.fresh(body) {
                     let x = std::mem::replace(&mut **body, ex(EK::Known, sp, Ty::Void));
                     **body = self.constructor(x);
+                    let EK::Closure(target, _) = body.k else { unreachable!() };
                     e.ty = Ty::Arr(Box::new(body.ty.clone()));
                     let list = r.capture(e);
-                    return fill(list, ty, &mut r.locals);
+                    return fill(list, ty, &mut r.locals, target);
                 }
                 return call("copy", B::Copy, vec![r.capture(e)], sp, ty);
             }

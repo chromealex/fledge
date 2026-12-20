@@ -1,0 +1,29 @@
+// Every loop replaces the same field. tests/memory.sh checks peak memory
+// separately for compiled code and compares the output under sanitizers.
+struct State {
+	cells: [[int]]
+}
+
+fn replace(s: State, n: int) {
+	for i in 0..n {
+		s.cells = array(2, [i])
+		s.cells[0][0] += 1
+		assert s.cells[1][0]==i
+	}
+	for i in 0..n {
+		s.cells = array(2, [i+1])
+		s.cells[0][0] += 1
+		assert s.cells[1][0]==i+1
+	}
+	for i in 0..n {
+		s.cells = array(2, array(1, i+1))
+		s.cells[0][0] += 1
+		assert s.cells[1][0]==i+1
+	}
+}
+
+fn main() {
+	let s = State { cells: [] }
+	replace(s, 1500000)
+	print(s.cells[1][0])
+}

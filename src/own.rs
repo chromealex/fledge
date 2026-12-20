@@ -1183,7 +1183,18 @@ impl<'a> Walk<'a> {
                 B::Map => {
                     matches!(&e.ty, Ty::Arr(t) if one(t))
                         || match &a[1].k {
-                            EK::Fun(_, x) => self.new_value(x, depth + 1),
+                            EK::Fun(params, x) => {
+                                // anew::fill calls the same constructor on every item.
+                                // Its result can move only if its body makes every part:
+                                // a captured reference is still shared, just as above.
+                                if let (EK::Call(_, _, items, Callee::Builtin(B::Array)), EK::Call(_, _, args, Callee::User(g))) = (&a[0].k, &x.k) {
+                                    if matches!(items[1].k, EK::Closure(i, _) if i == *g)
+                                        && params.len() == 1 && args.len() == 1 && var(&args[0]) == Some(params[0].2) {
+                                        return matches!(&self.p.funcs[*g].body[..], [Stmt { k: SK::Return(Some(v)), .. }] if self.new_value(v, depth + 1));
+                                    }
+                                }
+                                self.new_value(x, depth + 1)
+                            }
                             EK::Closure(g, _) | EK::Func(g) => {
                                 matches!(&self.p.funcs[*g].body[..], [Stmt { k: SK::Return(Some(x)), .. }] if self.new_value(x, depth + 1))
                             }
