@@ -71,14 +71,15 @@
 <rect x="170" y="856" width="440.0" height="13" rx="2" fill="#4b5d8f"/><text x="615.0" y="867">3.39 s</text>
 <rect x="170" y="872" width="440.0" height="13" rx="2" fill="#93a3c8"/><text x="615.0" y="883">1.51 s</text>
 <text x="160" y="979.0" text-anchor="end" font-weight="600">Bounce 1 x 1500</text>
-<rect x="170" y="902" width="398.9" height="13" rx="2" fill="#ffd8a8"/><text x="573.9" y="913">0.264 s</text>
-<rect x="170" y="918" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="929" font-weight="600">0.0364 s</text>
-<rect x="170" y="934" width="117.1" height="13" rx="2" fill="#7fa36b"/><text x="292.1" y="945">0.0775 s</text>
-<rect x="170" y="950" width="64.2" height="13" rx="2" fill="#d1a3b5"/><text x="239.2" y="961">0.0425 s</text>
-<rect x="170" y="966" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="977">1.85 s</text>
-<rect x="170" y="982" width="104.1" height="13" rx="2" fill="#e3d38f"/><text x="279.1" y="993">0.0689 s</text>
-<rect x="170" y="1014" width="440.0" height="13" rx="2" fill="#4b5d8f"/><text x="615.0" y="1025">0.697 s</text>
-<rect x="170" y="1030" width="147.2" height="13" rx="2" fill="#93a3c8"/><text x="322.2" y="1041">0.0974 s</text>
+<rect x="170" y="902" width="392.7" height="13" rx="2" fill="#ffd8a8"/><text x="567.7" y="913">0.272 s</text>
+<rect x="170" y="918" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="929" font-weight="600">0.0381 s</text>
+<rect x="170" y="934" width="95.6" height="13" rx="2" fill="#7fa36b"/><text x="270.6" y="945">0.0662 s</text>
+<rect x="170" y="950" width="64.1" height="13" rx="2" fill="#d1a3b5"/><text x="239.1" y="961">0.0444 s</text>
+<rect x="170" y="966" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="977">1.89 s</text>
+<rect x="170" y="982" width="87.3" height="13" rx="2" fill="#e3d38f"/><text x="262.3" y="993">0.0605 s</text>
+<rect x="170" y="998" width="284.4" height="13" rx="2" fill="#b5656b"/><text x="459.4" y="1009">0.197 s</text>
+<rect x="170" y="1014" width="440.0" height="13" rx="2" fill="#4b5d8f"/><text x="615.0" y="1025">0.708 s</text>
+<rect x="170" y="1030" width="147.2" height="13" rx="2" fill="#93a3c8"/><text x="322.2" y="1041">0.102 s</text>
 <text x="160" y="1137.0" text-anchor="end" font-weight="600">List 1 x 1500</text>
 <rect x="170" y="1060" width="440.0" height="13" rx="2" fill="#ffd8a8"/><text x="615.0" y="1071">1.37 s</text>
 <rect x="170" y="1076" width="103.3" height="13" rx="2" fill="#f76707"/><text x="278.3" y="1087">0.092 s</text>
@@ -90,50 +91,55 @@
 <rect x="170" y="1172" width="440.0" height="13" rx="2" fill="#4b5d8f"/><text x="615.0" y="1183">0.647 s</text>
 <rect x="170" y="1188" width="92.9" height="13" rx="2" fill="#93a3c8"/><text x="267.9" y="1199">0.0828 s</text>
 <text x="160" y="1295.0" text-anchor="end" font-weight="600">Mandelbrot 1 x 500</text>
-<rect x="170" y="1218" width="196.8" height="13" rx="2" fill="#ffd8a8"/><text x="371.8" y="1229">0.136 s</text>
-<rect x="170" y="1234" width="63.1" height="13" rx="2" fill="#f76707"/><text x="238.1" y="1245">0.0436 s</text>
-<rect x="170" y="1250" width="128.2" height="13" rx="2" fill="#7fa36b"/><text x="303.2" y="1261">0.0886 s</text>
-<rect x="170" y="1266" width="69.5" height="13" rx="2" fill="#d1a3b5"/><text x="244.5" y="1277">0.048 s</text>
-<rect x="170" y="1282" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="1293">0.957 s</text>
-<rect x="170" y="1298" width="132.1" height="13" rx="2" fill="#e3d38f"/><text x="307.1" y="1309">0.0913 s</text>
-<rect x="170" y="1330" width="440.0" height="13" rx="2" fill="#4b5d8f"/><text x="615.0" y="1341">0.316 s</text>
-<rect x="170" y="1346" width="55.0" height="13" rx="2" fill="#93a3c8"/><text x="230.0" y="1357" font-weight="600">0.038 s</text>
+<rect x="170" y="1218" width="182.6" height="13" rx="2" fill="#ffd8a8"/><text x="357.6" y="1229">0.246 s</text>
+<rect x="170" y="1234" width="62.8" height="13" rx="2" fill="#f76707"/><text x="237.8" y="1245">0.0846 s</text>
+<rect x="170" y="1250" width="106.9" height="13" rx="2" fill="#7fa36b"/><text x="281.9" y="1261">0.144 s</text>
+<rect x="170" y="1266" width="92.0" height="13" rx="2" fill="#d1a3b5"/><text x="267.0" y="1277">0.124 s</text>
+<rect x="170" y="1282" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="1293">1.64 s</text>
+<rect x="170" y="1298" width="120.2" height="13" rx="2" fill="#e3d38f"/><text x="295.2" y="1309">0.162 s</text>
+<rect x="170" y="1314" width="440.0" height="13" rx="2" fill="#b5656b"/><text x="615.0" y="1325">1.2 s</text>
+<rect x="170" y="1330" width="339.2" height="13" rx="2" fill="#4b5d8f"/><text x="514.2" y="1341">0.457 s</text>
+<rect x="170" y="1346" width="55.0" height="13" rx="2" fill="#93a3c8"/><text x="230.0" y="1357" font-weight="600">0.0741 s</text>
 <text x="160" y="1453.0" text-anchor="end" font-weight="600">NBody 1 x 250000</text>
-<rect x="170" y="1376" width="396.6" height="13" rx="2" fill="#ffd8a8"/><text x="571.6" y="1387">0.137 s</text>
-<rect x="170" y="1392" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="1403" font-weight="600">0.019 s</text>
-<rect x="170" y="1408" width="207.8" height="13" rx="2" fill="#7fa36b"/><text x="382.8" y="1419">0.0718 s</text>
-<rect x="170" y="1424" width="109.1" height="13" rx="2" fill="#d1a3b5"/><text x="284.1" y="1435">0.0377 s</text>
-<rect x="170" y="1440" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="1451">1.54 s</text>
-<rect x="170" y="1456" width="301.1" height="13" rx="2" fill="#e3d38f"/><text x="476.1" y="1467">0.104 s</text>
-<rect x="170" y="1488" width="440.0" height="13" rx="2" fill="#4b5d8f"/><text x="615.0" y="1499">0.604 s</text>
-<rect x="170" y="1504" width="80.2" height="13" rx="2" fill="#93a3c8"/><text x="255.2" y="1515">0.0277 s</text>
+<rect x="170" y="1376" width="227.2" height="13" rx="2" fill="#ffd8a8"/><text x="402.2" y="1387">0.247 s</text>
+<rect x="170" y="1392" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="1403" font-weight="600">0.0598 s</text>
+<rect x="170" y="1408" width="133.4" height="13" rx="2" fill="#7fa36b"/><text x="308.4" y="1419">0.145 s</text>
+<rect x="170" y="1424" width="101.2" height="13" rx="2" fill="#d1a3b5"/><text x="276.2" y="1435">0.11 s</text>
+<rect x="170" y="1440" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="1451">2.3 s</text>
+<rect x="170" y="1456" width="137.0" height="13" rx="2" fill="#e3d38f"/><text x="312.0" y="1467">0.149 s</text>
+<rect x="170" y="1472" width="440.0" height="13" rx="2" fill="#b5656b"/><text x="615.0" y="1483">0.762 s</text>
+<rect x="170" y="1488" width="440.0" height="13" rx="2" fill="#4b5d8f"/><text x="615.0" y="1499">0.847 s</text>
+<rect x="170" y="1504" width="55.9" height="13" rx="2" fill="#93a3c8"/><text x="230.9" y="1515" font-weight="600">0.0608 s</text>
 <text x="160" y="1611.0" text-anchor="end" font-weight="600">Permute 1 x 1000</text>
-<rect x="170" y="1534" width="440.0" height="13" rx="2" fill="#ffd8a8"/><text x="615.0" y="1545">0.33 s</text>
-<rect x="170" y="1550" width="62.9" height="13" rx="2" fill="#f76707"/><text x="237.9" y="1561">0.0312 s</text>
-<rect x="170" y="1566" width="191.6" height="13" rx="2" fill="#7fa36b"/><text x="366.6" y="1577">0.0951 s</text>
-<rect x="170" y="1582" width="109.4" height="13" rx="2" fill="#d1a3b5"/><text x="284.4" y="1593">0.0543 s</text>
-<rect x="170" y="1598" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="1609">2.7 s</text>
-<rect x="170" y="1614" width="354.6" height="13" rx="2" fill="#e3d38f"/><text x="529.6" y="1625">0.176 s</text>
-<rect x="170" y="1646" width="440.0" height="13" rx="2" fill="#4b5d8f"/><text x="615.0" y="1657">0.782 s</text>
-<rect x="170" y="1662" width="55.0" height="13" rx="2" fill="#93a3c8"/><text x="230.0" y="1673" font-weight="600">0.0273 s</text>
+<rect x="170" y="1534" width="440.0" height="13" rx="2" fill="#ffd8a8"/><text x="615.0" y="1545">0.348 s</text>
+<rect x="170" y="1550" width="71.4" height="13" rx="2" fill="#f76707"/><text x="246.4" y="1561">0.0362 s</text>
+<rect x="170" y="1566" width="161.8" height="13" rx="2" fill="#7fa36b"/><text x="336.8" y="1577">0.0821 s</text>
+<rect x="170" y="1582" width="112.8" height="13" rx="2" fill="#d1a3b5"/><text x="287.8" y="1593">0.0572 s</text>
+<rect x="170" y="1598" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="1609">2.73 s</text>
+<rect x="170" y="1614" width="335.1" height="13" rx="2" fill="#e3d38f"/><text x="510.1" y="1625">0.17 s</text>
+<rect x="170" y="1630" width="440.0" height="13" rx="2" fill="#b5656b"/><text x="615.0" y="1641">0.331 s</text>
+<rect x="170" y="1646" width="440.0" height="13" rx="2" fill="#4b5d8f"/><text x="615.0" y="1657">0.801 s</text>
+<rect x="170" y="1662" width="55.0" height="13" rx="2" fill="#93a3c8"/><text x="230.0" y="1673" font-weight="600">0.0279 s</text>
 <text x="160" y="1769.0" text-anchor="end" font-weight="600">Queens 1 x 1000</text>
-<rect x="170" y="1692" width="365.1" height="13" rx="2" fill="#ffd8a8"/><text x="540.1" y="1703">0.227 s</text>
-<rect x="170" y="1708" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="1719" font-weight="600">0.0342 s</text>
-<rect x="170" y="1724" width="140.7" height="13" rx="2" fill="#7fa36b"/><text x="315.7" y="1735">0.0875 s</text>
-<rect x="170" y="1740" width="66.7" height="13" rx="2" fill="#d1a3b5"/><text x="241.7" y="1751">0.0415 s</text>
-<rect x="170" y="1756" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="1767">1.15 s</text>
-<rect x="170" y="1772" width="175.3" height="13" rx="2" fill="#e3d38f"/><text x="350.3" y="1783">0.109 s</text>
-<rect x="170" y="1804" width="440.0" height="13" rx="2" fill="#4b5d8f"/><text x="615.0" y="1815">0.512 s</text>
-<rect x="170" y="1820" width="66.1" height="13" rx="2" fill="#93a3c8"/><text x="241.1" y="1831">0.0411 s</text>
+<rect x="170" y="1692" width="370.3" height="13" rx="2" fill="#ffd8a8"/><text x="545.3" y="1703">0.239 s</text>
+<rect x="170" y="1708" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="1719" font-weight="600">0.0355 s</text>
+<rect x="170" y="1724" width="109.7" height="13" rx="2" fill="#7fa36b"/><text x="284.7" y="1735">0.0708 s</text>
+<rect x="170" y="1740" width="67.9" height="13" rx="2" fill="#d1a3b5"/><text x="242.9" y="1751">0.0438 s</text>
+<rect x="170" y="1756" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="1767">1.17 s</text>
+<rect x="170" y="1772" width="152.5" height="13" rx="2" fill="#e3d38f"/><text x="327.5" y="1783">0.0984 s</text>
+<rect x="170" y="1788" width="367.2" height="13" rx="2" fill="#b5656b"/><text x="542.2" y="1799">0.237 s</text>
+<rect x="170" y="1804" width="440.0" height="13" rx="2" fill="#4b5d8f"/><text x="615.0" y="1815">0.528 s</text>
+<rect x="170" y="1820" width="65.4" height="13" rx="2" fill="#93a3c8"/><text x="240.4" y="1831">0.0422 s</text>
 <text x="160" y="1927.0" text-anchor="end" font-weight="600">Sieve 1 x 3000</text>
-<rect x="170" y="1850" width="282.0" height="13" rx="2" fill="#ffd8a8"/><text x="457.0" y="1861">0.221 s</text>
-<rect x="170" y="1866" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="1877" font-weight="600">0.0431 s</text>
-<rect x="170" y="1882" width="145.5" height="13" rx="2" fill="#7fa36b"/><text x="320.5" y="1893">0.114 s</text>
-<rect x="170" y="1898" width="93.4" height="13" rx="2" fill="#d1a3b5"/><text x="268.4" y="1909">0.0732 s</text>
-<rect x="170" y="1914" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="1925">1.93 s</text>
-<rect x="170" y="1930" width="132.7" height="13" rx="2" fill="#e3d38f"/><text x="307.7" y="1941">0.104 s</text>
-<rect x="170" y="1962" width="440.0" height="13" rx="2" fill="#4b5d8f"/><text x="615.0" y="1973">0.667 s</text>
-<rect x="170" y="1978" width="67.0" height="13" rx="2" fill="#93a3c8"/><text x="242.0" y="1989">0.0525 s</text>
+<rect x="170" y="1850" width="224.0" height="13" rx="2" fill="#ffd8a8"/><text x="399.0" y="1861">0.279 s</text>
+<rect x="170" y="1866" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="1877" font-weight="600">0.0685 s</text>
+<rect x="170" y="1882" width="118.0" height="13" rx="2" fill="#7fa36b"/><text x="293.0" y="1893">0.147 s</text>
+<rect x="170" y="1898" width="101.2" height="13" rx="2" fill="#d1a3b5"/><text x="276.2" y="1909">0.126 s</text>
+<rect x="170" y="1914" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="1925">2.63 s</text>
+<rect x="170" y="1930" width="106.8" height="13" rx="2" fill="#e3d38f"/><text x="281.8" y="1941">0.133 s</text>
+<rect x="170" y="1946" width="440.0" height="13" rx="2" fill="#b5656b"/><text x="615.0" y="1957">0.884 s</text>
+<rect x="170" y="1962" width="440.0" height="13" rx="2" fill="#4b5d8f"/><text x="615.0" y="1973">0.874 s</text>
+<rect x="170" y="1978" width="66.8" height="13" rx="2" fill="#93a3c8"/><text x="241.8" y="1989">0.0832 s</text>
 <text x="160" y="2085.0" text-anchor="end" font-weight="600">Storage 1 x 1000</text>
 <rect x="170" y="2008" width="217.7" height="13" rx="2" fill="#ffd8a8"/><text x="392.7" y="2019">0.475 s</text>
 <rect x="170" y="2024" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="2035" font-weight="600">0.12 s</text>
@@ -154,5 +160,5 @@
 <rect x="170" y="2262" width="381.1" height="13" rx="2" fill="#b5656b"/><text x="556.1" y="2273">0.282 s</text>
 <rect x="170" y="2278" width="440.0" height="13" rx="2" fill="#4b5d8f"/><text x="615.0" y="2289">0.699 s</text>
 <rect x="170" y="2294" width="58.6" height="13" rx="2" fill="#93a3c8"/><text x="233.6" y="2305">0.0434 s</text>
-<text class="m" x="700" y="2368" text-anchor="end" font-size="10">M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 8-19, best of 3–5, measured under load</text>
+<text class="m" x="700" y="2368" text-anchor="end" font-size="10">M3 Ultra, macOS 15.6, 2026-12-20, load 8-81, best of 3–5, measured under load</text>
 </svg>

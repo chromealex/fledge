@@ -181,6 +181,9 @@ def public_panel(summary, link):
                                for k, one in [("wins", "win"), ("ties", "tie"), ("losses", "loss")])
             plots = "".join(chart(g, key, title, g["tests"], link)
                             for key, title in [("time", "Run time"), ("memory", "Peak memory")])
+            if any(t.get("source") for t in g["tests"].values()):
+                plots = ('<p class="note">Linked task names in the tables open every run, including slower samples. '
+                         'The charts show the lowest time and lowest peak memory separately.</p>') + plots
             out.append(f'<details class="suite-results"><summary><strong>{esc(g["name"])}</strong>'
                        f'<span>{label}</span></summary>{plots}</details>')
     return "".join(out) + "</section>"

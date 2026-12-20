@@ -472,6 +472,7 @@ def public_groups():
         for mode, base in (("compiled", "Fledge release"), ("interp", "Fledge interp")):
             rows, labels, runs, dates, loads = {}, [base], [], [], []
             notes = []
+            tests = {}
             for task, row in raw.items():
                 if not row[mode]:
                     continue
@@ -491,6 +492,10 @@ def public_groups():
                 labels.extend(lang for lang in chosen if lang not in labels)
                 runs.extend(x["runs"] for x in chosen.values())
                 info = row.get(mode + "_run", row)
+                tests[task] = {"name": task}
+                # A compiler-only rerun replaces the sample link for that mode too.
+                if info.get("samples_file"):
+                    tests[task]["source"] = f'bench/public/{folder}/{info["samples_file"]}'
                 dates.append(info["date"])
                 loads.extend((info["load_before"], info["load_after"]))
             if not rows:
@@ -517,7 +522,7 @@ def public_groups():
             groups.append({"id": f"public-{folder}-{mode}", "mode": mode, "name": name, "baseline": "fledge",
                            "languages": [{"id": k, "name": label, "readme": True} for k, label in langs],
                            "suites": [{"name": name, "measured": measured, "tests": list(rows)}],
-                           "tests": {t: {"name": t} for t in rows}, "metrics": metrics})
+                           "tests": tests, "metrics": metrics})
     return groups
 
 

@@ -119,7 +119,7 @@ pause saw it go back by 89 ms at one of them. The small C programs that time the
 there can be wrong by 50 to 120 ms**, too long or too short:
 
 - the [ten programs](#ten-programs) and the [scripting tables](#fledge-as-a-scripting-language) on this page, and the averages made from them
-- [public](public/README.md): clbg, plb2, kostya, hanabi and awfy
+- [public](public/README.md) runs from 18 December in clbg, plb2, kostya and hanabi
 - [Fledge vs Zero](#fledge-vs-zero) and [embed](embed/README.md)
 
 A median of several runs hardly moves by one such run; a table with the best of several runs can show one that is too short. Which

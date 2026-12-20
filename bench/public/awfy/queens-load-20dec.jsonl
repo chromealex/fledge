@@ -1,0 +1,70 @@
+{"suite": "awfy", "task": "Queens", "column": "Fledge release", "size": "full", "repeat": 1, "status": "ok", "s": 0.19461, "rss_kib": 14576, "load": 70.8}
+{"suite": "awfy", "task": "Queens", "column": "Fledge release", "size": "full", "repeat": 2, "status": "ok", "s": 0.22862, "rss_kib": 14624, "load": 70.8}
+{"suite": "awfy", "task": "Queens", "column": "Fledge release", "size": "full", "repeat": 3, "status": "ok", "s": 0.182681, "rss_kib": 14576, "load": 70.8}
+{"suite": "awfy", "task": "Queens", "column": "Fledge release", "size": "full", "repeat": 4, "status": "ok", "s": 0.20892, "rss_kib": 14576, "load": 70.8}
+{"suite": "awfy", "task": "Queens", "column": "Fledge release", "size": "full", "repeat": 5, "status": "ok", "s": 0.213443, "rss_kib": 14640, "load": 70.8}
+{"suite": "awfy", "task": "Queens", "column": "Fledge fast", "size": "full", "repeat": 1, "status": "ok", "s": 0.677018, "rss_kib": 14624, "load": 70.8}
+{"suite": "awfy", "task": "Queens", "column": "Fledge fast", "size": "full", "repeat": 2, "status": "ok", "s": 0.418901, "rss_kib": 14576, "load": 70.8}
+{"suite": "awfy", "task": "Queens", "column": "Fledge fast", "size": "full", "repeat": 3, "status": "ok", "s": 0.415368, "rss_kib": 14592, "load": 70.8}
+{"suite": "awfy", "task": "Queens", "column": "Fledge fast", "size": "full", "repeat": 4, "status": "ok", "s": 0.396208, "rss_kib": 14576, "load": 70.8}
+{"suite": "awfy", "task": "Queens", "column": "Fledge fast", "size": "full", "repeat": 5, "status": "ok", "s": 0.341674, "rss_kib": 14576, "load": 70.8}
+{"suite": "awfy", "task": "Queens", "column": "C++", "size": "full", "repeat": 1, "status": "ok", "s": 0.162944, "rss_kib": 1920, "load": 70.8}
+{"suite": "awfy", "task": "Queens", "column": "C++", "size": "full", "repeat": 2, "status": "ok", "s": 0.119632, "rss_kib": 1760, "load": 70.8}
+{"suite": "awfy", "task": "Queens", "column": "C++", "size": "full", "repeat": 3, "status": "ok", "s": 0.197558, "rss_kib": 1696, "load": 70.8}
+{"suite": "awfy", "task": "Queens", "column": "C++", "size": "full", "repeat": 4, "status": "ok", "s": 0.161023, "rss_kib": 1824, "load": 70.0}
+{"suite": "awfy", "task": "Queens", "column": "C++", "size": "full", "repeat": 5, "status": "ok", "s": 0.128351, "rss_kib": 1920, "load": 70.0}
+{"suite": "awfy", "task": "Queens", "column": "Java", "size": "full", "repeat": 1, "status": "ok", "s": 0.501746, "rss_kib": 56160, "load": 70.0}
+{"suite": "awfy", "task": "Queens", "column": "Java", "size": "full", "repeat": 2, "status": "ok", "s": 0.441215, "rss_kib": 56064, "load": 70.0}
+{"suite": "awfy", "task": "Queens", "column": "Java", "size": "full", "repeat": 3, "status": "ok", "s": 0.405, "rss_kib": 64336, "load": 70.0}
+{"suite": "awfy", "task": "Queens", "column": "Java", "size": "full", "repeat": 4, "status": "ok", "s": 0.350764, "rss_kib": 56384, "load": 70.0}
+{"suite": "awfy", "task": "Queens", "column": "Java", "size": "full", "repeat": 5, "status": "ok", "s": 0.323986, "rss_kib": 56688, "load": 70.0}
+{"suite": "awfy", "task": "Queens", "column": "C#", "size": "full", "repeat": 1, "status": "ok", "s": 0.629195, "rss_kib": 46928, "load": 70.0}
+{"suite": "awfy", "task": "Queens", "column": "C#", "size": "full", "repeat": 2, "status": "ok", "s": 0.514535, "rss_kib": 47216, "load": 70.0}
+{"suite": "awfy", "task": "Queens", "column": "C#", "size": "full", "repeat": 3, "status": "ok", "s": 0.473029, "rss_kib": 47136, "load": 70.0}
+{"suite": "awfy", "task": "Queens", "column": "C#", "size": "full", "repeat": 4, "status": "ok", "s": 0.540227, "rss_kib": 47696, "load": 70.0}
+{"suite": "awfy", "task": "Queens", "column": "C#", "size": "full", "repeat": 5, "status": "ok", "s": 0.495327, "rss_kib": 47344, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Fledge interp", "size": "interp", "repeat": 1, "status": "ok", "s": 0.381048, "rss_kib": 8112, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Fledge interp", "size": "interp", "repeat": 2, "status": "ok", "s": 0.370504, "rss_kib": 8080, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Fledge interp", "size": "interp", "repeat": 3, "status": "ok", "s": 0.394783, "rss_kib": 8192, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Fledge interp", "size": "interp", "repeat": 4, "status": "ok", "s": 0.359613, "rss_kib": 8256, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Fledge interp", "size": "interp", "repeat": 5, "status": "ok", "s": 0.441131, "rss_kib": 8368, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Fledge run", "size": "interp", "repeat": 1, "status": "ok", "s": 0.099251, "rss_kib": 10144, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Fledge run", "size": "interp", "repeat": 2, "status": "ok", "s": 0.081249, "rss_kib": 10464, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Fledge run", "size": "interp", "repeat": 3, "status": "ok", "s": 0.060625, "rss_kib": 10352, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Fledge run", "size": "interp", "repeat": 4, "status": "ok", "s": 0.078338, "rss_kib": 10336, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Fledge run", "size": "interp", "repeat": 5, "status": "ok", "s": 0.074713, "rss_kib": 10144, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Node.js", "size": "interp", "repeat": 1, "status": "ok", "s": 0.467485, "rss_kib": 46128, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Node.js", "size": "interp", "repeat": 2, "status": "ok", "s": 0.106769, "rss_kib": 46416, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Node.js", "size": "interp", "repeat": 3, "status": "ok", "s": 0.119962, "rss_kib": 46736, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Node.js", "size": "interp", "repeat": 4, "status": "ok", "s": 0.097943, "rss_kib": 45392, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Node.js", "size": "interp", "repeat": 5, "status": "ok", "s": 0.107439, "rss_kib": 45440, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Bun", "size": "interp", "repeat": 1, "status": "ok", "s": 0.063506, "rss_kib": 39104, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Bun", "size": "interp", "repeat": 2, "status": "ok", "s": 0.070513, "rss_kib": 39152, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Bun", "size": "interp", "repeat": 3, "status": "ok", "s": 0.071136, "rss_kib": 39088, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Bun", "size": "interp", "repeat": 4, "status": "ok", "s": 0.066652, "rss_kib": 38592, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Bun", "size": "interp", "repeat": 5, "status": "ok", "s": 0.065253, "rss_kib": 40688, "load": 70.5}
+{"suite": "awfy", "task": "Queens", "column": "Python", "size": "interp", "repeat": 1, "status": "ok", "s": 1.270903, "rss_kib": 10176, "load": 67.0}
+{"suite": "awfy", "task": "Queens", "column": "Python", "size": "interp", "repeat": 2, "status": "ok", "s": 1.207826, "rss_kib": 8864, "load": 67.0}
+{"suite": "awfy", "task": "Queens", "column": "Python", "size": "interp", "repeat": 3, "status": "ok", "s": 1.176818, "rss_kib": 9120, "load": 67.0}
+{"suite": "awfy", "task": "Queens", "column": "Python", "size": "interp", "repeat": 4, "status": "ok", "s": 1.177612, "rss_kib": 9632, "load": 67.0}
+{"suite": "awfy", "task": "Queens", "column": "Python", "size": "interp", "repeat": 5, "status": "ok", "s": 1.170068, "rss_kib": 9152, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "PyPy", "size": "interp", "repeat": 1, "status": "ok", "s": 0.20633, "rss_kib": 35072, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "PyPy", "size": "interp", "repeat": 2, "status": "ok", "s": 0.109855, "rss_kib": 34672, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "PyPy", "size": "interp", "repeat": 3, "status": "ok", "s": 0.100183, "rss_kib": 34656, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "PyPy", "size": "interp", "repeat": 4, "status": "ok", "s": 0.100048, "rss_kib": 34656, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "PyPy", "size": "interp", "repeat": 5, "status": "ok", "s": 0.098771, "rss_kib": 34832, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "Ruby", "size": "interp", "repeat": 1, "status": "ok", "s": 0.251817, "rss_kib": 17024, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "Ruby", "size": "interp", "repeat": 2, "status": "ok", "s": 0.23664, "rss_kib": 16720, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "Ruby", "size": "interp", "repeat": 3, "status": "ok", "s": 0.237121, "rss_kib": 16512, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "Ruby", "size": "interp", "repeat": 4, "status": "ok", "s": 0.241121, "rss_kib": 17264, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "Ruby", "size": "interp", "repeat": 5, "status": "ok", "s": 0.239697, "rss_kib": 16384, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "Lua", "size": "interp", "repeat": 1, "status": "ok", "s": 0.683381, "rss_kib": 2160, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "Lua", "size": "interp", "repeat": 2, "status": "ok", "s": 0.525579, "rss_kib": 2112, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "Lua", "size": "interp", "repeat": 3, "status": "ok", "s": 0.522415, "rss_kib": 2176, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "Lua", "size": "interp", "repeat": 4, "status": "ok", "s": 0.538255, "rss_kib": 2112, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "Lua", "size": "interp", "repeat": 5, "status": "ok", "s": 0.519965, "rss_kib": 2112, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "LuaJIT", "size": "interp", "repeat": 1, "status": "ok", "s": 0.056294, "rss_kib": 2032, "load": 62.9}
+{"suite": "awfy", "task": "Queens", "column": "LuaJIT", "size": "interp", "repeat": 2, "status": "ok", "s": 0.04701, "rss_kib": 2000, "load": 58.9}
+{"suite": "awfy", "task": "Queens", "column": "LuaJIT", "size": "interp", "repeat": 3, "status": "ok", "s": 0.052692, "rss_kib": 2128, "load": 58.9}
+{"suite": "awfy", "task": "Queens", "column": "LuaJIT", "size": "interp", "repeat": 4, "status": "ok", "s": 0.170682, "rss_kib": 1936, "load": 58.9}
+{"suite": "awfy", "task": "Queens", "column": "LuaJIT", "size": "interp", "repeat": 5, "status": "ok", "s": 0.044777, "rss_kib": 1936, "load": 58.9}

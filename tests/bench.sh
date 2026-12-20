@@ -242,6 +242,24 @@ assert len(groups) == 9
 for group in groups:
     _, folder, mode = group["id"].split("-")
     data = summary.load(f"public/{folder}/results.json")
+    # Rebuild each linked measurement from its individual launches.
+    for t, test in group["tests"].items():
+        info = data[t].get(mode + "_run", data[t])
+        if "samples_file" not in info:
+            assert "source" not in test
+            continue
+        path = Path("bench/public") / folder / info["samples_file"]
+        assert test["source"] == path.as_posix()
+        samples = [json.loads(line) for line in path.read_text().splitlines()]
+        size = "full" if mode == "compiled" else "interp"
+        rows = [r for r in samples if r["size"] == size]
+        assert {r["column"] for r in rows} == set(data[t][mode])
+        for col, result in data[t][mode].items():
+            runs = [r for r in rows if r["column"] == col]
+            assert all((r["suite"], r["task"], r["status"]) == (folder, t, "ok") for r in runs)
+            assert [r["repeat"] for r in runs] == list(range(1, result["runs"] + 1))
+            assert round(min(r["s"] for r in runs), 4) == result["s"]
+            assert round(min(r["rss_kib"] for r in runs) / 1024, 1) == result["mb"]
     assert group["languages"][0]["name"] == ("Fledge release" if mode == "compiled" else "Fledge interp")
     for key, field in [("time", "s"), ("memory", "mb")]:
         m = group["metrics"][key]
@@ -272,6 +290,13 @@ with patch.object(summary, "load", return_value=sample), patch.object(summary, "
 
 # A compiler comparison must preserve the interpreter row, including its measurement date.
 from public import common as public_bench
+# System load and clock corrections are independent. Check both dates on a partial rerun.
+old = ("test interp", {"date": "2026-12-18 17:00"})
+busy = ("test compiled", {"date": "2026-12-20 21:00", "under_load": True})
+for records, clock, load in [([old], True, False), ([busy], False, True), ([busy, old], True, True)]:
+    note = public_bench.measurement_note(records)
+    assert ("December 18" in note) == clock and ("under load" in note) == load
+
 from types import SimpleNamespace
 import contextlib, io
 suite = SimpleNamespace(OUT=sys.argv[1], HERE=sys.argv[1], TASKS={"test": {"full": [], "interp": []}},

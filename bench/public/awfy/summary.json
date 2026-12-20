@@ -3,42 +3,43 @@
   "win": [
    "DeltaBlue (0.119 vs C++ 0.164)",
    "Havlak (0.503 vs Java 0.572)",
-   "Sieve (0.242 vs C++ 0.275)",
    "Storage (0.252 vs Java 0.633)"
   ],
   "tie": [
    "Json (0.321 vs C++ 0.315)",
-   "Mandelbrot (0.298 vs C++ 0.294)"
+   "Sieve (0.344 vs C++ 0.348)"
   ],
   "loss": [
    "Richards (0.679 vs Java 0.562)",
    "CD (0.488 vs C++ 0.318)",
-   "Bounce (0.1 vs C++ 0.0898)",
+   "Bounce (0.102 vs C++ 0.0911)",
    "List (0.304 vs C++ 0.162)",
-   "NBody (0.1 vs C++ 0.0598)",
-   "Permute (0.179 vs C++ 0.142)",
-   "Queens (0.0988 vs C++ 0.0837)",
+   "Mandelbrot (0.449 vs C++ 0.417)",
+   "NBody (0.169 vs C++ 0.0987)",
+   "Permute (0.183 vs C++ 0.143)",
+   "Queens (0.101 vs C++ 0.0859)",
    "Towers (0.142 vs C++ 0.0949)"
   ]
  },
  "compiled mb": {
   "win": [
    "Json (1.8 vs C++ 6.9)",
-   "Bounce (1.2 vs C++ 1.3)",
    "List (1.3 vs C++ 1.8)",
-   "Mandelbrot (1.2 vs C++ 1.3)",
-   "NBody (1.2 vs C++ 1.3)",
    "Storage (1.7 vs C++ 8.1)"
   ],
-  "tie": [],
+  "tie": [
+   "NBody (1.3 vs C++ 1.3)",
+   "Permute (1.8 vs C++ 1.8)"
+  ],
   "loss": [
    "DeltaBlue (46.1 vs C++ 26.6)",
    "Richards (3.5 vs C++ 1.8)",
    "CD (223 vs C++ 12.8)",
    "Havlak (398 vs C++ 38.1)",
-   "Permute (1.7 vs C++ 1.4)",
-   "Queens (14.2 vs C++ 1.4)",
-   "Sieve (1.8 vs C++ 1.2)",
+   "Bounce (1.3 vs C++ 1.2)",
+   "Mandelbrot (1.3 vs C++ 1.2)",
+   "Queens (14.2 vs C++ 1.7)",
+   "Sieve (2.1 vs C++ 1.2)",
    "Towers (4 vs C++ 1.7)"
   ]
  },
@@ -51,13 +52,13 @@
    "Json (0.401 vs Bun 0.0508)",
    "CD (1.2 vs Bun 0.088)",
    "Havlak (1.24 vs Bun 0.142)",
-   "Bounce (0.264 vs Bun 0.0425)",
+   "Bounce (0.272 vs Bun 0.0444)",
    "List (1.37 vs Bun 0.049)",
-   "Mandelbrot (0.136 vs LuaJIT 0.038)",
-   "NBody (0.137 vs LuaJIT 0.0277)",
-   "Permute (0.33 vs LuaJIT 0.0273)",
-   "Queens (0.227 vs LuaJIT 0.0411)",
-   "Sieve (0.221 vs LuaJIT 0.0525)",
+   "Mandelbrot (0.246 vs LuaJIT 0.0741)",
+   "NBody (0.247 vs LuaJIT 0.0608)",
+   "Permute (0.348 vs LuaJIT 0.0279)",
+   "Queens (0.239 vs LuaJIT 0.0422)",
+   "Sieve (0.279 vs LuaJIT 0.0832)",
    "Storage (0.475 vs Bun 0.13)",
    "Towers (0.324 vs LuaJIT 0.0434)"
   ]
@@ -71,13 +72,13 @@
    "Json (8.9 vs LuaJIT 6)",
    "CD (192 vs LuaJIT 8.2)",
    "Havlak (307 vs Python 44.9)",
-   "Bounce (5.4 vs LuaJIT 2.2)",
+   "Bounce (7.4 vs LuaJIT 2.2)",
    "List (6.7 vs LuaJIT 1.8)",
-   "Mandelbrot (4.7 vs Lua 1.5)",
-   "NBody (5 vs Lua 1.5)",
-   "Permute (4.7 vs Lua 1.9)",
-   "Queens (6 vs Lua 1.9)",
-   "Sieve (4.9 vs LuaJIT 3.3)",
+   "Mandelbrot (6.5 vs Lua 1.5)",
+   "NBody (6.8 vs Lua 1.5)",
+   "Permute (6.6 vs LuaJIT 1.8)",
+   "Queens (8 vs LuaJIT 1.9)",
+   "Sieve (7.3 vs LuaJIT 3.2)",
    "Storage (7.7 vs LuaJIT 4.3)",
    "Towers (7 vs Lua 2)"
   ]

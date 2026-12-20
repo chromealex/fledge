@@ -5,7 +5,8 @@ Fledge's authors did not write. Each directory has its source (URL, commit, lice
 unchanged, the Fledge ports, how they were made, and tables with charts.
 
 **Preliminary.** Single runs can be wrong by 50 to 120 ms, because macOS corrected the time during the
-measurements ([why](../README.md#the-clock-of-macos)); the final run uses another clock. This concerns clbg, plb2, kostya, hanabi and awfy.
+measurements ([why](../README.md#the-clock-of-macos)); the final run uses another clock. This affects the December 18 results in
+clbg, plb2, kostya and hanabi. All 14 Are We Fast Yet tasks have since been timed with the steady clock.
 
 | suite | what | Fledge ports |
 |---|---|---|
@@ -62,8 +63,8 @@ interpreter tables). Every loss is listed in QUEUE.md as a final-tuning input.
 | [hanabi1224 PLB](hanabi/README.md) | compiled, memory | 1 | 0 | 3 | nsieve (40.3 vs C++ 6.1); merkletrees (50.2 vs Rust 32); coro-prime-sieve (39.8 vs Rust 3.3) |
 | [hanabi1224 PLB](hanabi/README.md) | interpreters, time | 1 | 0 | 3 | merkletrees (0.73 vs Bun 0.0689); lru (0.282 vs PyPy 0.0848); coro-prime-sieve (35.9 vs Bun 0.0737) |
 | [hanabi1224 PLB](hanabi/README.md) | interpreters, memory | 1 | 1 | 2 | merkletrees (398 vs PHP 42.4); coro-prime-sieve (147 vs Bun 35.6) |
-| [Are We Fast Yet](awfy/README.md) | compiled, time | 4 | 2 | 8 | Richards (0.679 vs Java 0.562); CD (0.488 vs C++ 0.318); Bounce (0.1 vs C++ 0.0898) ... |
-| [Are We Fast Yet](awfy/README.md) | compiled, memory | 6 | 0 | 8 | DeltaBlue (46.1 vs C++ 26.6); Richards (3.5 vs C++ 1.8); CD (223 vs C++ 12.8) ... |
+| [Are We Fast Yet](awfy/README.md) | compiled, time | 3 | 2 | 9 | Richards (0.679 vs Java 0.562); CD (0.488 vs C++ 0.318); Bounce (0.102 vs C++ 0.0911) ... |
+| [Are We Fast Yet](awfy/README.md) | compiled, memory | 3 | 2 | 9 | DeltaBlue (46.1 vs C++ 26.6); Richards (3.5 vs C++ 1.8); CD (223 vs C++ 12.8) ... |
 | [Are We Fast Yet](awfy/README.md) | interpreters, time | 0 | 0 | 14 | DeltaBlue (0.393 vs Bun 0.0681); Richards (3.1 vs Bun 0.117); Json (0.401 vs Bun 0.0508) ... |
 | [Are We Fast Yet](awfy/README.md) | interpreters, memory | 0 | 0 | 14 | DeltaBlue (37.2 vs Ruby 27.5); Richards (9.8 vs Lua 2.1); Json (8.9 vs LuaJIT 6) ... |
 | [TechEmpower test types](techempower/README.md) | requests/s | 2 | 0 | 4 | db (58,232 vs 92,842 req/s); queries (4,409 vs 7,130 req/s); fortunes (58,606 vs 82,810 req/s) ... |

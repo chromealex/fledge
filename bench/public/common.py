@@ -236,6 +236,15 @@ ROSETTA = ("**The Ruby column is not right, its times are too slow.** It was mea
            "with Rosetta; all other languages ran as ARM64 programs. It will be measured again before 1.0.\n\n")
 
 
+def measurement_note(records):
+    notes = []
+    if any(r.get("under_load") for _, r in records):
+        notes.append("**Measured under load.** Other jobs ran on this machine. See the last table for load averages. Repeat on an idle machine.")
+    if any(r["date"].startswith("2026-12-18") for _, r in records):
+        notes.append("Runs on December 18 may be off by 50 to 120 ms. See [the clock of macOS](../../README.md#the-clock-of-macos).")
+    return " ".join(notes) + "\n\n" if notes else ""
+
+
 def tables(suite, title):
     """writes the part of README.md between <!-- results --> and <!-- /results -->; returns the summary"""
     res = json.load(open(os.path.join(suite.HERE, "results.json")))
@@ -245,7 +254,6 @@ def tables(suite, title):
     if any("compiled_run" in r for _, r in records):
         records = [(t + " " + mode, res[t].get(mode + "_run", res[t]))
                    for t in order for mode in ("compiled", "interp") if res[t][mode]]
-    loaded = any(r.get("under_load") for _, r in records)
     compiled = [c for c, x in suite.COLUMNS.items() if x.kind != "interp"]
     interp = [c for c, x in suite.COLUMNS.items() if x.kind == "interp"]
     if getattr(suite, "COLLAPSE", False):
@@ -296,8 +304,7 @@ def tables(suite, title):
             summary[f"{key} {what}"] = counts
     json.dump(summary, open(os.path.join(suite.HERE, "summary.json"), "w"), indent=1)
     loads_txt = "\n".join(f"| {t} | {r['date']} | {r['load_before']} | {r['load_after']} |" for t, r in records)
-    note = ("**Measured under load** (other jobs ran on the machine; load average in the last table): to be re-measured "
-            "on an idle machine. Earlier runs on December 18 may be off by 50 to 120 ms. See [the clock of macOS](../../README.md#the-clock-of-macos).\n\n") if loaded else ""
+    note = measurement_note(records)
     text = note + "\n".join(parts) + "\n### System load during the runs\n\n| task | started | load before | load after |\n|---|---|---:|---:|\n" + loads_txt + "\n"
     readme = os.path.join(suite.HERE, "README.md")
     r = open(readme).read()
