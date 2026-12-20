@@ -416,7 +416,22 @@ def latency_group():
     if all("load" in r for r in runs):
         details += f". System load {runs[0]['load'][0]:.1f} at start and {runs[-1]['load'][0]:.1f} before the last round"
         details += f". Highest sampled one-minute load {max(r['load'][0] for r in runs):.1f}"
-    return {"id": "rtt", "name": "Channel latency", "baseline": "fledge", "metrics": {"p99": p99},
+    cpu = {}
+    if any("process" in r for r in runs):
+        if any(set(r.get("process", {})) != names for r in runs):
+            raise ValueError(f"{path}: incomplete CPU round")
+        for key, name in CHANNEL_LANGS:
+            times = []
+            for run in runs:
+                sample = run["process"][name]
+                if (set(sample) != {"user_ms", "system_ms"}
+                        or any(not math.isfinite(v) or v < 0 for v in sample.values())
+                        or sum(sample.values()) <= 0):
+                    raise ValueError(f"{path}: invalid CPU time for {name}")
+                if run["round"]:
+                    times.append(sample["user_ms"] + sample["system_ms"])
+            cpu[key] = {"min": min(times), "median": statistics.median(times), "max": max(times)}
+    return {"id": "rtt", "name": "Channel latency", "baseline": "fledge", "metrics": {"p99": p99}, "process_ms": cpu,
             "languages": [{"id": k, "name": name, "readme": True} for k, name in CHANNEL_LANGS],
             "suites": [{"name": "Queue capacity × messages per batch", "tests": ids, "measured": details}], "tests": tests}
 

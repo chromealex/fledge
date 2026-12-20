@@ -66,6 +66,11 @@ try {
 		const channelPlots = page.locator("#channels .chart[data-chart]");
 		const channels = await open(page) === "channels" && await channelPlots.count() === 3
 			&& await page.locator('#channels [data-chart="rtt-p99"]').count() === 1
+			&& await page.locator("#channels #rtt-cpu-ms tbody tr").evaluateAll(rows => {
+				const times = rows.map(row => Array.from(row.querySelectorAll("td"), cell => Number(cell.textContent)));
+				return times.length === 6 && times.every(([low, median, high], i) =>
+					low > 0 && low <= median && median <= high && (!i || times[i - 1][1] <= median));
+			})
 			&& await channelPlots.evaluateAll(plots => plots.every(plot =>
 				["fledge", "fledge-fast", "go", "rust", "c", "cpp"].every(id =>
 					plot.querySelector(`.legend button[data-id="${id}"][aria-pressed=true]`)

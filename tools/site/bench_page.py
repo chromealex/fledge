@@ -54,6 +54,24 @@ def colours(group):
     return {**num, **own}
 
 
+def round_trip_cpu(group):
+    cpu = group.get("process_ms")
+    if not cpu:
+        return ""
+    rows = []
+    for lang in sorted(group["languages"], key=lambda lang: cpu[lang["id"]]["median"]):
+        times = cpu[lang["id"]]
+        cells = "".join(f'<td class="num">{times[k]:.2f}</td>' for k in ("min", "median", "max"))
+        rows.append(f'<tr><th scope="row">{esc(lang["name"])}</th>{cells}</tr>')
+    return ('<h3 id="rtt-process">Round trip · Process CPU time</h3>'
+            '<p>Each run covers all eight profiles. Times include startup and sorting. '
+            'The median uses the sum of user and system CPU time per process, excluding the warm-up.</p>'
+            '<div class="table"><table id="rtt-cpu-ms"><thead><tr><th scope="col">Language</th>'
+            '<th class="num" scope="col">Min (ms)</th><th class="num" scope="col">Median (ms)</th>'
+            '<th class="num" scope="col">Max (ms)</th></tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table></div>')
+
+
 def thread_tables(group, langs, link):
     """Keep the original times at every worker count beside the 28-thread chart."""
     out = []
@@ -255,8 +273,8 @@ def page(summary, link, tables):
                    'Labels show queue capacity × messages per batch.</p>'
                    '<p class="note">Preliminary results. A separate '
                    '<a href="https://github.com/chromealex/fledge/blob/40a8f626b9c3c48a64fa20ceff22bc347e43ed78/bench/parallel/channel-latency.json">run under heavy load</a> '
-                   'used the same binaries. Other builds can delay the thread that receives a message.</p>'
-                   f'<p>Latency source code · {probes}</p>{rtt}</section>')
+                   'used an earlier build. Other builds can delay the thread that receives a message.</p>'
+                   f'<p>Latency source code · {probes}</p>{rtt}{round_trip_cpu(latency)}</section>')
     if summary.get("public"):
         tabs += '<a id="tab-public" href="#public" aria-controls="public">Public suites</a>'
         out.append(public_panel(summary, link))

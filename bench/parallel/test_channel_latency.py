@@ -41,6 +41,28 @@ class ChannelLatency(unittest.TestCase):
             with self.assertRaises(ValueError):
                 latency.parse(bad)
 
+    @unittest.skipUnless(latency.os.name == "posix", "uses child CPU counters")
+    def test_process_cpu_is_a_delta_per_child(self):
+        import json
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        header = "capacity messages gap_ms samples p50_ns p95_ns p99_ns"
+        output = "\n".join([header, *[" ".join(map(str, case)) + " 10 20 30" for case in latency.CASES]])
+        counters = (SimpleNamespace(ru_utime=i / 4, ru_stime=i / 8) for i in itertools.count())
+        manifest, out = Mock(), Mock()
+        manifest.read_text.return_value = '{"sha256": {}}'
+        with patch.object(latency, "manifest", return_value=manifest), \
+                patch.object(latency, "fingerprints", return_value={}), \
+                patch.object(latency.subprocess, "check_output", return_value=output), \
+                patch.object(latency.platform, "platform", return_value="test"), \
+                patch("resource.getrusage", side_effect=counters), patch("builtins.print"):
+            latency.measure(1, out, latency.ALL_PROGRAMS)
+        rounds = json.loads(out.write_text.call_args[0][0])["rounds"]
+        self.assertEqual(len(rounds), 13)
+        for run in rounds:
+            self.assertEqual(run["process"], {name: dict(user_ms=250, system_ms=125)
+                                              for name in latency.ALL_PROGRAMS})
+
     def test_skip_warmup_and_compare_like_rounds(self):
         def sample(i, fledge, go):
             return dict(round=i, results={

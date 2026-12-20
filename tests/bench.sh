@@ -167,7 +167,7 @@ import json
 points = list(losses.chart_rows(json.loads(Path("bench/summary.json").read_text(encoding="utf-8"))))
 assert any(r.table == "interpreters / tokens" for r in points)
 assert any(r.table == "public-awfy-compiled / time" and r.task == "Sieve" for r in points)
-for name, count in (("rtt / p99", 8), ("pipe / process", 5), ("pipe / wall", 5)):
+for name, count in (("rtt / p99", 8), ("rtt / process", 1), ("pipe / process", 5), ("pipe / wall", 5)):
     for suffix in ("", " (fast)"):
         assert len([r for r in points if r.table == name + suffix]) == count
 assert all(not k.lower().startswith("fledge") for r in points for k in r.others)
@@ -218,9 +218,20 @@ for col in g["languages"]:
     samples = [r["results"][col["name"]] for r in data["rounds"][1:]]
     expected = [statistics.median(v["p99_ns"] for v in row) / 1000 for row in zip(*samples)]
     assert latency["metrics"]["p99"]["series"][col["id"]] == expected
-for error in ("round", "median", "order", "unbalanced"):
+    times = [sum(r["process"][col["name"]].values()) for r in data["rounds"][1:]]
+    assert latency["process_ms"][col["id"]] == dict(min=min(times), median=statistics.median(times), max=max(times))
+data["rounds"][0]["process"]["Go"]["user_ms"] = 1e6
+with patch.object(summary, "load", return_value=data):
+    assert summary.latency_group()["process_ms"] == latency["process_ms"]
+for error in ("round", "median", "order", "unbalanced", "missing CPU", "negative CPU", "invalid CPU"):
     broken = summary.load("parallel/channel-latency.json")
-    if error == "round":
+    if error == "missing CPU":
+        del broken["rounds"][2]["process"]["Rust"]
+    elif error == "negative CPU":
+        broken["rounds"][2]["process"]["Go"]["system_ms"] = -1
+    elif error == "invalid CPU":
+        broken["rounds"][1]["process"]["C"]["user_ms"] = float("nan")
+    elif error == "round":
         broken["rounds"].pop()
     elif error == "median":
         broken["rows"][0]["median"]["Go"]["p99_ns"] += 1
@@ -234,7 +245,7 @@ for error in ("round", "median", "order", "unbalanced"):
         except ValueError:
             pass
         else:
-            raise AssertionError(f"invalid p99 {error} accepted")
+            raise AssertionError(f"invalid channel data for {error} accepted")
 
 # Every public result has one input class. Prefer the fastest variant for both time and memory.
 groups = summary.public_groups()

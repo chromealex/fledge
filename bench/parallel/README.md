@@ -16,16 +16,19 @@ in plain serial Python and prints the expected output at any size.
 ## Pipe time and CPU
 
 The [channel charts](https://chromealex.github.io/fledge/bench/#channels) use
-[paired samples](pipe-cpu.json) from 20 December 2026 with five measured rounds.
+[paired samples](pipe-cpu.json) from 21 December 2026 with six measured rounds.
+We used Fledge `f83f8424a8` and the relative path `bench/parallel/fledge/pipe.fdg` for both builds.
+The first session measured 1, 4 and 8 workers. The second measured 16 and 28.
+The one-minute load rose from 9.84 at the start to 32.29 at the end.
 These numbers are preliminary. Other programs used the machine during the run.
 The time and memory tables below use the best of three runs in a separate experiment.
 
-With the toolchains below, run `python3 bench/parallel/pipe_cpu.py --runs 5` from the
+With the toolchains below, run `python3 bench/parallel/pipe_cpu.py --runs 6` from the
 repository root. It builds both Fledge modes, Go, Rust (crossbeam-channel), C (pthreads) and C++
 (oneTBB) with the recipes in `bench.py`. Each processes
 two million messages. The order rotates. Every checksum must agree with the serial reference,
 including the warm-up. The report in `target/parallel/pipe-cpu.json` includes all samples.
-Round zero is the warm-up. The charts use the median of rounds 1 to 5. Without `--runs N` the script measures seven rounds.
+Round zero is the warm-up. The charts use the median of rounds 1 to 6. Without `--runs N` the script measures seven rounds.
 
 For each Fledge build, `vs_go` reports the difference between medians in milliseconds (Fledge minus Go).
 Negative means Fledge used less time. It also counts rounds with lower wall time, lower CPU time
@@ -50,13 +53,13 @@ All six programs use the same batch sizes, queue capacities and pauses. The orde
 After one warm-up process per program, the chart takes the median of 12 per-process p99 values.
 The JSON in `target/parallel/channel-latency/all/results.json` includes each p50, p95 and p99 in nanoseconds.
 The chart shows microseconds per batch.
-The run started at 22:44 MSK on 20 December 2026 with local Fledge build `fdeb7e2c`.
-To reproduce its sources, start at `87068bb0` and apply `e5fc82e9` and `b7df3725` in order.
-The one-minute system load was 6.6 at the start and 8.7 before the last round. The highest sample was 8.7.
-Other processes were using the CPU. Repeat on an idle host before release.
+On POSIX the CPU table adds user and system time per process before taking the median.
+It includes startup, sorting and all eight profiles. Round zero is excluded.
+The run started at 01:57 MSK on 21 December 2026 with Fledge `f83f8424a8`.
+The one-minute load was 13.54 at the start and 12.92 before the last round.
+Repeat on an idle host before release.
 
-The [21:13 run](https://github.com/chromealex/fledge/blob/aa235891bf498a1c60137e24fccdfc670d728d52/bench/parallel/channel-latency.json)
-used an earlier Fledge runtime. The benchmark sources and the Go, Rust, C and C++ binaries have the same hashes in both runs.
+The [22:44 run](https://github.com/chromealex/fledge/blob/e9280ec823631167fb4d95089122347df672369d/bench/parallel/channel-latency.json) on 20 December used an earlier Fledge build.
 The [first run](https://github.com/chromealex/fledge/blob/40a8f626b9c3c48a64fa20ceff22bc347e43ed78/bench/parallel/channel-latency.json)
 started with 60 compiler processes. Compare revisions in alternating order on the same host to limit scheduling effects.
 

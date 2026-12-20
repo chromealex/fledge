@@ -119,6 +119,9 @@ def measure(blocks, out, programs):
     for block in range(blocks):
         schedule.extend(reversed(orders) if block % 2 else orders)
     env = dict(os.environ, **SETTINGS)
+    # Account for the child process, including both threads and every profile.
+    if os.name == "posix":
+        import resource
     stamp = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     rounds = []
     for i, order in enumerate(schedule):
@@ -126,7 +129,14 @@ def measure(blocks, out, programs):
         if hasattr(os, "getloadavg"):
             run["load"] = os.getloadavg()
         for name in order:
+            if os.name == "posix":
+                before = resource.getrusage(resource.RUSAGE_CHILDREN)
             text = subprocess.check_output([programs[name]], env=env, text=True, timeout=120)
+            if os.name == "posix":
+                after = resource.getrusage(resource.RUSAGE_CHILDREN)
+                run.setdefault("process", {})[name] = dict(
+                    user_ms=(after.ru_utime - before.ru_utime) * 1000,
+                    system_ms=(after.ru_stime - before.ru_stime) * 1000)
             run["results"][name] = parse(text)
         rounds.append(run)
     rows = summarize(rounds, programs)

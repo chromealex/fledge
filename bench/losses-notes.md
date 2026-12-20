@@ -13,7 +13,7 @@ The ratios above describe the values shown on the pages. A cause still needs a c
 - **Concurrency.** In the public Hanabi sieve, 1,000 filters occupy 1,000 OS threads. The 31.9 s against Go's
   0.0503 s includes scheduling and channel handoffs. In the 20 December parallel pipe run, Fledge release took 0.289 s
   at 28 workers, Go 0.643 s and Rust 0.861 s. In the separate paired runs at one worker, Fledge fast
-  used more process CPU time than Go. See the [channel measurements](parallel/pipe-cpu.json).
+  used more process CPU time than Go. See the [channel measurements](https://github.com/chromealex/fledge/blob/e9280ec823631167fb4d95089122347df672369d/bench/parallel/pipe-cpu.json).
 - **Build.** A release build goes through the C compiler. Each changed unit can include runtime code.
   On minidb one edit cost 398 ms against C's 123 ms. Compare clean, cached and one-file builds separately.
 - **HTTP.** Compiled JSON latency at p99 is 0.98 ms against Zig's 0.65 ms. Check the same request mix,

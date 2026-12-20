@@ -196,6 +196,15 @@ def chart_rows(summary):
                     yield Row("bench/summary.json", i + 1, table + " (fast)", task, m["title"], m["unit"],
                               m["better"] == "higher", "?", {labels["fledge-fast"]: fast}, others)
 
+    # The RTT CPU table has one observation per process across all eight profiles.
+    latency = summary["latency"]
+    if cpu := latency.get("process_ms"):
+        labels = {lang["id"]: lang["name"] for lang in latency["languages"]}
+        others = {labels[k]: v["median"] for k, v in cpu.items() if not k.startswith("fledge")}
+        for key, suffix in (("fledge", ""), ("fledge-fast", " (fast)")):
+            yield Row("bench/summary.json", 1, "rtt / process" + suffix, "all profiles", "Process CPU time",
+                      "ms", False, "?", {labels[key]: cpu[key]["median"]}, others)
+
 
 def strict_results(rows):
     counts = Counter()
