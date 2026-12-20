@@ -1140,6 +1140,22 @@ TN int32_t tn_finish(void) {
 // For a program embedded in another one (see embed.rs): no signal handlers and no change to stdout. Errors
 // come back from tn_catch like from tn_try, but output stays on stdout.
 TN_VAR int tn_embedded;
+// What a module of std finds out on its first use and keeps for the process (several threads may be first at once):
+//   static int state; if (tn_once(&state)) { ...; tn_once_end(&state, 1); }
+// tn_once gives 1 to the one thread that does the work; the others wait for it. After that it is one atomic read.
+// tn_once_end with 0: it did not work, so the next call tries again.
+TN __attribute__((noinline)) int tn_once_first(int *state) {
+    for (;;) {
+        int was = 0;
+        if (__atomic_compare_exchange_n(state, &was, 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE)) return 1;
+        if (was == 2) return 0;
+#ifndef __wasi__ // no threads there
+        sched_yield();
+#endif
+    }
+}
+TN int tn_once(int *state) { return __atomic_load_n(state, __ATOMIC_ACQUIRE) != 2 && tn_once_first(state); }
+TN void tn_once_end(int *state, int ok) { __atomic_store_n(state, ok ? 2 : 0, __ATOMIC_RELEASE); }
 TN void tn_init_embedded(void) { static int done = 0; if (!done) { tn_bytes_init(); done = 1; } tn_embedded = 1; }
 // The end of tn_catch. A function of its own: when a coroutine waited, f ended on another thread, and the compiler may
 // keep the address of a thread's variable for a whole function.
@@ -6985,8 +7001,9 @@ static void tn_lib_protect(char *p, size_t n, int on) {
         return;
     }
 #if !defined(_WIN32) && !defined(__wasi__) // no mprotect on Windows (VirtualProtect is not worth it here) or wasm
-    static size_t pg;
-    if (!pg) { long k = sysconf(_SC_PAGESIZE); pg = k > 0 ? (size_t)k : 4096; }
+    static size_t page; // the host may call from several threads
+    size_t pg = __atomic_load_n(&page, __ATOMIC_RELAXED);
+    if (!pg) { long k = sysconf(_SC_PAGESIZE); pg = k > 0 ? (size_t)k : 4096; __atomic_store_n(&page, pg, __ATOMIC_RELAXED); }
     lo = (char *)(((uintptr_t)p + pg - 1) & ~(uintptr_t)(pg - 1));
     hi = (char *)((uintptr_t)(p + n) & ~(uintptr_t)(pg - 1));
     if (hi <= lo) lo = hi = p + n;

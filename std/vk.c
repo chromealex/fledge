@@ -18,10 +18,11 @@ static const unsigned char fdg_vk_level[] = {0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 2, 1,
 typedef void *(*fdg_vk_gpa)(void *, const char *);
 static fdg_vk_gpa fdg_vk_gipa, fdg_vk_gdpa;
 static void *fdg_vk_lib;
+int tn_once(int *state); // src/runtime.c
+void tn_once_end(int *state, int ok);
 
 // Opens the Vulkan loader (FLEDGE_VULKAN_LIB names another library) and loads the global commands.
-_Bool fdg_vk_open(void) {
-    if (fdg_vk_gipa) return 1;
+static _Bool fdg_vk_load(void) {
     const char *names[] = {
         getenv("FLEDGE_VULKAN_LIB"),
 #if defined(_WIN32)
@@ -51,6 +52,13 @@ _Bool fdg_vk_open(void) {
         if (fdg_vk_level[i] == 0) fdg_vk_fp[i] = fdg_vk_gipa(0, fdg_vk_names[i]);
     }
     return 1;
+}
+_Bool fdg_vk_open(void) {
+    static int once;
+    if (!tn_once(&once)) return 1;
+    _Bool ok = fdg_vk_load();
+    tn_once_end(&once, ok); // not found: the next call looks again
+    return ok;
 }
 
 // Instance and device commands of this instance; device commands go through the loader's trampolines until

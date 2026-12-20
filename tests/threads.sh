@@ -104,6 +104,17 @@ END
     "$fledge" build --release --emit-c "$dir/all.c" "$dir/first.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
     clang -O1 -g -fsanitize=thread -w "$dir/all.c" -o "$dir/tsan" -lm -lpthread >"$dir/log" 2>&1 || fail "tsan build of first: $(head -c 600 "$dir/log")"
     for i in 1 2 3 4 5; do TSAN_OPTIONS=halt_on_error=1 limit 120 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan first parallel: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
+    # the first use of a module by several threads at once: what it finds out then, it keeps for all
+    first_use() { # name, flags of the linker, use lines, expression of i that is a text
+        printf '%b\n\nfn main() {\n\tlet out = array(64, "")\n\tparallel for i in 0..64 { out[i] = %s }\n\tassert len(unique(out))==1\n}\n' "$3" "$4" >"$dir/use.fdg"
+        "$fledge" build --release --emit-c "$dir/all.c" "$dir/use.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
+        clang -O1 -g -fsanitize=thread -w "$dir/all.c" -o "$dir/tsan" -lm -lpthread $2 >"$dir/log" 2>&1 || { fail "tsan build of $1: $(head -c 600 "$dir/log")"; return; }
+        for i in 1 2 3 4 5 6 7 8; do TSAN_OPTIONS=halt_on_error=1 limit 120 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan first use of $1: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
+    }
+    first_use terminal "" "use terminal" 'terminal.color("text", "red")'
+    sodium=$(pkg-config --libs libsodium 2>/dev/null || { [ -d /opt/homebrew/opt/libsodium ] && echo "-L/opt/homebrew/lib -lsodium"; })
+    if [ -n "$sodium" ]; then first_use crypto "$sodium" "use crypto" 'crypto.sha256("text")'; else echo "SKIP first use of crypto: no libsodium"; fi
+    if [ "$(uname -s)" = Darwin ]; then first_use objc "-lobjc -framework Foundation" "use objc\\n\\nfn known(name: str) -> str {\\n\\tlet s = objc.sel(name)\\n\\treturn name\\n}" 'known("length"+str(i%1))'; fi
 fi
 
 for t in threads_ptr threads_share threads_holders threads_items threads_slots; do

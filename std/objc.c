@@ -140,6 +140,27 @@ static void *fdg_objc_fn(const char *name) { return dlsym(RTLD_DEFAULT, name); }
 void *fledge_objc_send, *fledge_objc_send_stret;
 #endif
 // (FDG_OBJC is undefined, so 0, on other systems)
+#if FDG_OBJC
+int tn_once(int *state); // src/runtime.c
+void tn_once_end(int *state, int ok);
+// the functions and the class that the helpers below need, found on the first use
+static void *(*fdg_objc_reg)(const char *);
+static const char *(*fdg_objc_name)(void *);
+static void *fdg_objc_malloc_block, *fdg_objc_retain_sel;
+static void fdg_objc_ready(void) {
+    static int once;
+    if (!tn_once(&once)) return;
+    fledge_objc_send = fdg_objc_fn("objc_msgSend");
+#if defined(__x86_64__)
+    fledge_objc_send_stret = fdg_objc_fn("objc_msgSend_stret");
+#endif
+    fdg_objc_reg = (void *(*)(const char *))fdg_objc_fn("sel_registerName");
+    fdg_objc_name = (const char *(*)(void *))fdg_objc_fn("sel_getName");
+    fdg_objc_malloc_block = fdg_objc_fn("_NSConcreteMallocBlock");
+    fdg_objc_retain_sel = fdg_objc_reg("retainCount");
+    tn_once_end(&once, 1);
+}
+#endif
 
 // Messages whose result is a struct (tools/objc_bindgen.py). `extern fn` returns one value, so these helpers put
 // the registers of the result into an array that Fledge made, whose address the binding passes as the last
@@ -225,10 +246,9 @@ void tn_objc_pop(void *t);
 // as for blocks of Objective-C. Released for the last time, the block is freed (not f).
 void *fdg_objc_block(void *f) {
 #if FDG_OBJC
-    static void *isa;
-    if (!isa) isa = fdg_objc_fn("_NSConcreteMallocBlock");
+    fdg_objc_ready();
     struct fdg_objc_block *b = calloc(1, sizeof *b);
-    b->isa = isa;
+    b->isa = fdg_objc_malloc_block;
     b->flags = (1 << 24) | 2; // BLOCK_NEEDS_FREE, one reference
     b->invoke = (void *)fdg_objc_invoke;
     b->desc = &fdg_objc_desc;
@@ -245,27 +265,18 @@ void *fdg_objc_block(void *f) {
 // str at a reused address is never mistaken. Threads may race on an entry: each reads one pointer and checks it.
 void *fdg_objc_sel(const char *s, int64_t n) {
 #if FDG_OBJC
-    static void *(*reg)(const char *);
-    static const char *(*name)(void *);
     static struct { const char *at; void *sel; } cache[512];
-    if (!reg) {
-        name = (const char *(*)(void *))fdg_objc_fn("sel_getName");
-        fledge_objc_send = fdg_objc_fn("objc_msgSend");
-#if defined(__x86_64__)
-        fledge_objc_send_stret = fdg_objc_fn("objc_msgSend_stret");
-#endif
-        reg = (void *(*)(const char *))fdg_objc_fn("sel_registerName");
-    }
+    fdg_objc_ready();
     size_t h = ((uintptr_t)s >> 3 ^ (uintptr_t)s >> 12) & 511;
     void *sel = __atomic_load_n(&cache[h].sel, __ATOMIC_ACQUIRE);
     if (sel && __atomic_load_n(&cache[h].at, __ATOMIC_RELAXED) == s) {
-        const char *k = name(sel);
+        const char *k = fdg_objc_name(sel);
         if (memcmp(k, s, (size_t)n) == 0 && k[n] == 0) return sel;
     }
     char b[256], *c = n < 256 ? b : malloc((size_t)n + 1);
     memcpy(c, s, (size_t)n);
     c[n] = 0;
-    sel = reg(c);
+    sel = fdg_objc_reg(c);
     if (c != b) free(c);
     __atomic_store_n(&cache[h].at, s, __ATOMIC_RELAXED);
     __atomic_store_n(&cache[h].sel, sel, __ATOMIC_RELEASE);
@@ -322,9 +333,8 @@ void *fdg_objc_pool(void) { return tn_objc_push(); }
 void fdg_objc_drain(void *p) { tn_objc_pop(p); }
 int64_t fdg_objc_retain_count(void *o) {
 #if FDG_OBJC
-    static void *rc;
-    if (!rc) rc = ((void *(*)(const char *))fdg_objc_fn("sel_registerName"))("retainCount");
-    return o ? ((int64_t(*)(void *, void *))fdg_objc_fn("objc_msgSend"))(o, rc) : 0;
+    fdg_objc_ready();
+    return o ? ((int64_t(*)(void *, void *))fledge_objc_send)(o, fdg_objc_retain_sel) : 0;
 #else
     (void)o;
     return 0;
@@ -385,16 +395,14 @@ typedef struct { uint64_t v[3]; } fdg_objc_u3;
 typedef struct { uint64_t v[4]; } fdg_objc_u4;
 typedef struct { uint64_t v[6]; } fdg_objc_u6;
 static void *fdg_objc_send(void) {
-    static void *f;
-    if (!f) f = fdg_objc_fn("objc_msgSend");
-    return f;
+    fdg_objc_ready();
+    return fledge_objc_send;
 }
 #if defined(__x86_64__)
 // x86-64 returns structs of more than 16 bytes through objc_msgSend_stret
 static void *fdg_objc_send_big(void) {
-    static void *f;
-    if (!f) f = fdg_objc_fn("objc_msgSend_stret");
-    return f;
+    fdg_objc_ready();
+    return fledge_objc_send_stret;
 }
 #else
 #define fdg_objc_send_big fdg_objc_send
