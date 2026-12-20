@@ -415,7 +415,7 @@ pub mod has {
     pub const CONTRACT: u8 = 4;
     /// an inline function, which src/lift.rs makes a function of its own
     pub const INLINE: u8 = 8;
-    /// parallel code, for src/conc.rs
+    /// parallel code or stream loops, for src/conc.rs
     pub const CONC: u8 = 16;
     /// an assignment to a field or an item, or a call that changes a vector in place
     pub const STORE: u8 = 32;

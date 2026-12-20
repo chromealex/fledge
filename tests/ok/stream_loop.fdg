@@ -179,6 +179,22 @@ test "return and ? stop the stream" {
 	assert join(o.log, " ")=="stop"
 }
 
+fn nested_error(a: Count, b: Count) -> int! {
+	for x in run(a) {
+		for y in b { return odd(x+y)? }
+	}
+	return 0
+}
+
+test "a nested error stops only the temporary stream" {
+	let a = count(3)
+	let b = count(3)
+	if let x = nested_error(a, b) { assert false } else e { assert e=="even 2" }
+	assert join(a.log, " ")=="stop"
+	assert len(b.log)==0
+	assert (next(b)??0)==2
+}
+
 fn nested(a: Count, b: Count) -> str {
 	for x in run(a) {
 		for y in run(b) {

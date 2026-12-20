@@ -90,6 +90,8 @@ impl Checker<'_> {
         block.iter_mut().for_each(|s| self.stmt(s));
         self.scopes.pop();
         block.insert(0, st(SK::Let(STREAM.into(), at, at, false, None, q, id)));
+        // conc::lower inserts stop before early returns, even in a single-threaded function.
+        self.has |= has::CONC;
         Some(SK::If(yes(), block, vec![]))
     }
 
