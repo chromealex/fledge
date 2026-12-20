@@ -36,6 +36,8 @@ versions class by class and method by method:
   calls a named function.
 - Exceptions of the originals (failed checks, "not implemented") print a message and exit with status 1; Json's
   ParseException is a Fledge error (`T!E`) passed up with `?`.
+- Queens creates its benchmark object inside each inner iteration. The four arrays are still allocated for each
+  of the ten searches. The object and its arrays can be reclaimed as soon as the count and checksum are checked.
 - Towers passes the optional disk link from pop to push. The same link moves between piles.
   Each move still detaches the disk, checks its size, links it to the new pile and increments the count.
 - Each benchmark is its own program with the suite's harness (run.py): `<name>.fdg ITERATIONS INNER` runs

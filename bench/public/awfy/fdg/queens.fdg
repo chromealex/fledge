@@ -64,8 +64,9 @@ fn verify_result(q: Queens, result: bool) -> bool {
 	return result&&q.count==1130&&q.checksum==20884
 }
 
-fn inner_benchmark_loop(q: Queens, inner_iterations: int) -> bool {
+fn inner_benchmark_loop(inner_iterations: int) -> bool {
 	for i in 0..inner_iterations {
+		let q = Queens { free_maxs: [], free_rows: [], free_mins: [], queen_rows: [], count: 0, checksum: 0 }
 		if !verify_result(q, benchmark(q)) {
 			return false
 		}
@@ -78,9 +79,8 @@ fn main() {
 	let a = args()
 	let iterations = if_arg(a, 0, 1)
 	let inner = if_arg(a, 1, 1)
-	let q = Queens { free_maxs: [], free_rows: [], free_mins: [], queen_rows: [], count: 0, checksum: 0 }
 	for i in 0..iterations {
-		if !inner_benchmark_loop(q, inner) {
+		if !inner_benchmark_loop(inner) {
 			print("Queens: Benchmark failed with incorrect result")
 			exit(1)
 		}
