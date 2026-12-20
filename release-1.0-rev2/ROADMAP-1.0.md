@@ -196,7 +196,8 @@ The notes below update the 19 December entries. The checkboxes still require evi
   The fixed module and parallel access checks are in main. [Invariants](../spec/contracts.md) now follow
   immutable names of functions, indexed parameters and standalone push, insert, remove, pop and reverse.
   The owner is captured before a later operand can replace the selected item. Check unknown closures,
-  escaped containers, sorting and nested changes to the length.
+  escaped containers and nested changes to the length. A standalone sort with a key or inline
+  comparator keeps the checks in stable order. Direct named comparators still need coverage.
 - 07, 08. C11 clients check the exported functions. The experimental
   [interface adapter](../spec/interfaces.md#vtables-and-plugins) checks the version, method table and lifetime
   of native plugins. A C++ provider tests an independent declaration of the ABI. Repeat tests/plugins.sh and

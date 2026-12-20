@@ -763,9 +763,9 @@ fn mirrored(op: Callee) -> bool {
     matches!(op, Callee::Builtin(B::Push | B::Pop | B::Insert | B::Remove | B::Reverse))
 }
 
-/// A key is evaluated once per element before the sort, unlike a comparator.
-fn keyed_sort(a: &[Expr]) -> bool {
-    matches!(a[0].k, EK::Var(..)) && matches!(&a[1].k, EK::Fun(params, _) if params.len() == 1)
+/// A callback in expression form can sort positions. Leave direct runtime comparators alone.
+fn inline_sort(a: &[Expr]) -> bool {
+    matches!(a[0].k, EK::Var(..)) && matches!(&a[1].k, EK::Fun(params, _) if matches!(params.len(), 1 | 2))
 }
 
 /// Keep a parallel table only while every use preserves its correspondence
@@ -801,7 +801,7 @@ fn candidates(b: &[Stmt], mut indexed: Ids, tables: &HashMap<usize, Ids>) -> (Id
             match &s.k {
                 SK::Let(_, _, _, false, _, Expr { k: EK::Array(_) | EK::Map(_), .. }, id) => { indexed.insert(*id); }
                 SK::Assign(Expr { k: EK::Index(x, _), .. }, None, _) => written.extend(crate::fast::var(x)),
-                SK::Expr(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::SortBy)), .. }) if keyed_sort(a) => {
+                SK::Expr(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::SortBy)), .. }) if inline_sort(a) => {
                     used(&a[1], changed, written, tables);
                     continue;
                 }
@@ -1218,10 +1218,9 @@ impl Stores<'_> {
     }
 
     /// Sort the indices once. Apply that same stable permutation to
-    /// both arrays, including ties. Keep the original callback and evaluate it
-    /// exactly once per item, in input order, before either array changes.
+    /// both arrays, including ties, without replaying the callback.
     fn sort(&mut self, a: &[Expr], out: &mut Vec<Stmt>, sp: Span) -> bool {
-        if !keyed_sort(a) { return false; }
+        if !inline_sort(a) { return false; }
         let Some(table) = crate::fast::var(&a[0]).and_then(|i| self.tables.get(&i)).cloned() else { return false };
         let xs = a[0].clone();
         let int = |k| Expr { ty: Ty::Int, ..ex(k, sp) };
@@ -1230,18 +1229,42 @@ impl Stores<'_> {
             let Ty::Arr(t) = &v.ty else { unreachable!() };
             Expr { ty: (**t).clone(), ..ex(EK::Index(Box::new(v.clone()), Box::new(i)), sp) }
         };
-        let EK::Fun(_, body) = &a[1].k else { unreachable!() };
-        let mut keys = builtin("map", B::Map, a.to_vec(), Ty::Arr(Box::new(body.ty.clone())));
+        let EK::Fun(params, body) = &a[1].k else { unreachable!() };
+        // Compute keys in input order. For a comparator, use the same pair
+        // requests as the original inline sort, reading from a snapshot.
+        let mut keys = if params.len() == 1 {
+            builtin("map", B::Map, a.to_vec(), Ty::Arr(Box::new(body.ty.clone())))
+        } else {
+            builtin("copy", B::Copy, vec![xs.clone()], xs.ty.clone())
+        };
         self.save(&mut keys, out, true);
         let zero = int(EK::Int(0));
         let end = builtin("len", B::Len, vec![xs.clone()], Ty::Int);
         let mut order = builtin("range", B::Range, vec![zero.clone(), end.clone()], Ty::Arr(Box::new(Ty::Int)));
         self.save(&mut order, out, true);
-        let k = self.locals.len();
-        self.locals.push(Ty::Int);
-        let param = format!("key'{k}");
-        let at_key = index(&keys, int(EK::Var(param.clone(), k)));
-        let key = ex(EK::Fun(vec![(param, sp, k)], Box::new(at_key)), sp);
+        let mut indices = vec![];
+        let mut items = vec![];
+        for (_, _, id) in params {
+            let k = self.locals.len();
+            self.locals.push(Ty::Int);
+            let name = format!("position'{k}");
+            items.push((*id, index(&keys, int(EK::Var(name.clone(), k)))));
+            indices.push((name, sp, k));
+        }
+        let compare = if params.len() == 1 {
+            items.remove(0).1
+        } else {
+            let mut expr = (**body).clone();
+            walk_expr(&mut expr, &mut |x| {
+                if let EK::Var(_, id) = x.k {
+                    if let Some((_, item)) = items.iter().find(|(old, _)| *old == id) {
+                        *x = item.clone();
+                    }
+                }
+            }, &mut |_| {});
+            expr
+        };
+        let key = ex(EK::Fun(indices, Box::new(compare)), sp);
         let sort = builtin("sort_by", B::SortBy, vec![order.clone(), key], Ty::Void);
         out.push(st(SK::Expr(sort), sp));
         let at = self.locals.len();
@@ -1249,9 +1272,13 @@ impl Stores<'_> {
         let name = format!("sorted'{at}");
         let i = int(EK::Var(name.clone(), at));
         let mut body = vec![];
-        for v in [xs, table] {
-            let mut copy = builtin("copy", B::Copy, vec![v.clone()], v.ty.clone());
-            self.save(&mut copy, out, true);
+        for (n, v) in [xs, table].into_iter().enumerate() {
+            let mut copy = if n == 0 && params.len() == 2 {
+                keys.clone()
+            } else {
+                builtin("copy", B::Copy, vec![v.clone()], v.ty.clone())
+            };
+            self.save(&mut copy, out, false);
             let from = index(&copy, index(&order, i.clone()));
             body.push(st(SK::Assign(index(&v, i.clone()), None, from), sp));
         }

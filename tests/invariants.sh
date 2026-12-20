@@ -302,6 +302,10 @@ done
 for k in insert_new insert_old reverse_alias remove_moved remove_alias pop_alias pop_moved map_remove shuffle_helper sort_field sort_ties sort_named sort_saved; do
     store "$k" 'r.x<=5 of Box failed: r.x = 8' 8
 done
+for k in compare_ties compare_reverse compare_forward; do
+    store "$k" 'r.x<=5 of Box failed: r.x = 8' 8
+done
+store compare_effects
 store shuffle_valid
 store sort_trace
 store sort_empty

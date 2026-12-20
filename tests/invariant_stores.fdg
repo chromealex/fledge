@@ -125,6 +125,10 @@ fn logged_key(log: [int], child: Inner) -> int {
 	return child.x
 }
 
+fn sort_children(refs: [Inner]) {
+	sort_by(refs, (a, b) => a.x<b.x)
+}
+
 fn text_key(child: Inner) -> str {
 	return $"{child.x}"
 }
@@ -479,6 +483,42 @@ fn main() {
 			let refs = { "a": o.r, "b": other.r }
 			remove(refs, "a")
 			refs["b"].x = -n
+		}
+		"compare_ties" => {
+			let plain = Inner { x: 1 }
+			let high = Inner { x: 3 }
+			let refs = [high, plain, o.r]
+			sort_by(refs, (a, b) => a.x<b.x)
+			refs[0].x = -n
+			assert plain.x==-n&&refs[2].x==3
+			refs[1].x = -n
+		}
+		"compare_reverse" => {
+			let high = Inner { x: 3 }
+			let refs = [o.r, high]
+			let desc = true
+			sort_by(refs, (a, b) => (a.x<b.x&&!desc)||(a.x>b.x&&desc))
+			let child = remove(refs, 1)
+			child.x = -n
+		}
+		"compare_forward" => {
+			let high = Inner { x: 3 }
+			let refs = [high, o.r]
+			sort_children(refs)
+			refs[0].x = -n
+		}
+		"compare_effects" => {
+			let high = Inner { x: 3 }
+			let refs = [high, o.r]
+			sort_by(refs, (a, b) => logged_key(log, a)<logged_key(log, b))
+			assert len(log)==2&&log[0]==1&&log[1]==3
+			refs[1].x = -n
+			assert high.x==-n&&o.r.x==1
+			remove(refs, 0)
+			sort_by(refs, (a, b) => logged_key(log, a)<logged_key(log, b))
+			pop(refs)
+			sort_by(refs, (a, b) => logged_key(log, a)<logged_key(log, b))
+			assert len(log)==2&&len(refs)==0
 		}
 		"sort_field" => {
 			let plain = Inner { x: 2 }
