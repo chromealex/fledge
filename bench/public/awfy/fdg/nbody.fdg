@@ -112,6 +112,9 @@ fn advance(s: NBodySystem, dt: f64) {
 	let bodies = s.bodies
 	for i in 0..len(bodies) {
 		let i_body = bodies[i]
+		var vx = i_body.vx
+		var vy = i_body.vy
+		var vz = i_body.vz
 		for j in i+1..len(bodies) {
 			let j_body = bodies[j]
 			let dx = i_body.x-j_body.x
@@ -120,13 +123,16 @@ fn advance(s: NBodySystem, dt: f64) {
 			let d_squared = dx*dx+dy*dy+dz*dz
 			let distance = sqrt(d_squared)
 			let mag = dt/(d_squared*distance)
-			i_body.vx = i_body.vx-(dx*j_body.mass*mag)
-			i_body.vy = i_body.vy-(dy*j_body.mass*mag)
-			i_body.vz = i_body.vz-(dz*j_body.mass*mag)
+			vx -= (dx*j_body.mass*mag)
+			vy -= (dy*j_body.mass*mag)
+			vz -= (dz*j_body.mass*mag)
 			j_body.vx = j_body.vx+(dx*i_body.mass*mag)
 			j_body.vy = j_body.vy+(dy*i_body.mass*mag)
 			j_body.vz = j_body.vz+(dz*i_body.mass*mag)
 		}
+		i_body.vx = vx
+		i_body.vy = vy
+		i_body.vz = vz
 	}
 	for b in bodies {
 		b.x = b.x+dt*b.vx
