@@ -6,7 +6,8 @@ tables, the best available run or interpreter value for scripting, and direct Me
 See the separate counts below for each mode. A fast build can win while release loses.
 
 A narrow result differs by at most 3% of the larger number, as in `marks.py`. Strict first place includes narrow
-wins. Equal values share first place at the precision shown. The 3% rule also accepts narrow losses.
+wins. For 1.0, run `python3 bench/losses.py --require-first`. Equality and narrow losses block release.
+The 3% tolerance applies only to the marks on the pages.
 Gap is Fledge divided by the best rival, inverted for rates, speedup and scores where higher is better.
 
 These are table rows, including repeated summaries and thread counts. They are not independent trials.
@@ -62,7 +63,7 @@ is outside this comparison. Size includes managed packages without their runtime
 ## Website charts, counted separately
 
 Each chart compares its baseline with every other language in summary.json, including alternate
-builds and engines. For interpreters the baseline is Fledge run. These rows overlap the tables
+builds and engines. Both channel builds count separately. Public suites use their own baselines. These rows overlap the tables
 above. Use `--charts --json` for each chart point. The index starts at one within each chart.
 
 | Chart | all | win | narrow win | equal | narrow loss | loss |
@@ -76,7 +77,31 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | interpreters / cpu | 18 | 17 | 0 | 0 | 0 | 1 |
 | interpreters / memory | 18 | 13 | 0 | 0 | 0 | 5 |
 | interpreters / tokens | 18 | 5 | 1 | 0 | 0 | 12 |
-| **Total** | 119 | 53 | 3 | 2 | 7 | 54 |
+| pipe / process | 5 | 4 | 1 | 0 | 0 | 0 |
+| pipe / process (fast) | 5 | 5 | 0 | 0 | 0 | 0 |
+| pipe / wall | 5 | 5 | 0 | 0 | 0 | 0 |
+| pipe / wall (fast) | 5 | 5 | 0 | 0 | 0 | 0 |
+| public-awfy-compiled / memory | 14 | 5 | 0 | 0 | 0 | 9 |
+| public-awfy-compiled / time | 14 | 4 | 0 | 0 | 1 | 9 |
+| public-awfy-interp / memory | 14 | 0 | 0 | 0 | 0 | 14 |
+| public-awfy-interp / time | 14 | 0 | 0 | 0 | 0 | 14 |
+| public-clbg-compiled / memory | 10 | 1 | 0 | 2 | 0 | 7 |
+| public-clbg-compiled / time | 10 | 0 | 1 | 0 | 0 | 9 |
+| public-hanabi-compiled / memory | 4 | 1 | 0 | 0 | 0 | 3 |
+| public-hanabi-compiled / time | 4 | 2 | 0 | 0 | 1 | 1 |
+| public-hanabi-interp / memory | 4 | 1 | 1 | 0 | 0 | 2 |
+| public-hanabi-interp / time | 4 | 1 | 0 | 0 | 0 | 3 |
+| public-kostya-compiled / memory | 3 | 0 | 0 | 0 | 0 | 3 |
+| public-kostya-compiled / time | 3 | 1 | 0 | 0 | 1 | 1 |
+| public-kostya-interp / memory | 3 | 2 | 0 | 0 | 1 | 0 |
+| public-kostya-interp / time | 3 | 0 | 0 | 0 | 0 | 3 |
+| public-plb2-compiled / memory | 4 | 0 | 0 | 0 | 0 | 4 |
+| public-plb2-compiled / time | 4 | 1 | 0 | 0 | 0 | 3 |
+| public-plb2-interp / memory | 4 | 1 | 0 | 0 | 0 | 3 |
+| public-plb2-interp / time | 4 | 0 | 0 | 0 | 0 | 4 |
+| rtt / p99 | 8 | 0 | 0 | 0 | 0 | 8 |
+| rtt / p99 (fast) | 8 | 0 | 0 | 0 | 0 | 8 |
+| **Total** | 275 | 92 | 6 | 4 | 11 | 162 |
 
 ## Each Fledge column against other languages
 

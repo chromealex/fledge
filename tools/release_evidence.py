@@ -452,6 +452,9 @@ def main(a):
         show(plan, res)
     errs = general + ci_bad + [f"{k}: {e}" for k, v in res.items() for e in v]
     if check:
+        ranks = subprocess.run([sys.executable, "bench/losses.py", "--require-first"], cwd=ROOT, capture_output=True, text=True)
+        if ranks.returncode:
+            errs.append("24.2: benchmarks must all win: " + (ranks.stdout or ranks.stderr).strip()[:600])
         later = [i["id"] for s in plan.get("stages", {}).values() for i in s.get("items", []) if "after" in i and not tag]
         moved = [i["id"] for s in plan.get("stages", {}).values() for i in s.get("items", []) if "deferred" in i]
         print(json.dumps({"ok": not errs, "commit": commit, "proven": sum(not v for v in res.values()) - len(moved) - len(later) if res else 0,

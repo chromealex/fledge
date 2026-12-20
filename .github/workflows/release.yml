@@ -251,6 +251,9 @@ jobs:
           # the section of this version in CHANGELOG.md
           awk -v v="$v" '/^## /{p = index($0, "[" v "]") || index($0, " " v " ") || $0 ~ (" " v "$")} p' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "Fledge $v" > notes.md
+      - name: require first place before drafting 1.0
+        if: env.VERSION == '1.0.0'
+        run: python3 bench/losses.py --require-first
       - name: draft release (not published)
         env:
           GH_TOKEN: ${{ github.token }}

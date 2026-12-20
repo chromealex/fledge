@@ -141,8 +141,10 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
   compile error that shows both ways.
 - `checked`/`unchecked`: all of it in 1.0. Memory in frames that the system calls moved into 1.0 on 20 Dec.
 - The goal for agents: no mistakes at all.
-- Token goal: fewer than any language. First place in every benchmark table, honest wins only; a tie within 3% counts;
-  rows that can't be won get a note with numbers. Memory below C and Rust.
+- Before 1.0, beat the best rival in every benchmark comparison. Run `python3 bench/losses.py --require-first`.
+  Equal results and losses within 3% block the tag. Report the reason for every remaining gap.
+  Use the main mode of each table, the baseline of each chart and both builds for channels.
+  Memory must be below C and Rust. Token counts must be below every rival.
 - README has only the two summary charts (compiled, interpreted) with CPU, GPU, memory, tokens and compile time;
   everything else is on the bench page.
 - The four ideas taken from Rattle are in 1.0. Rattle itself in a Linux VM: after the release (`bench/rattle/vm/vm.sh`;

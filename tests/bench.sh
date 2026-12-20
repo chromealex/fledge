@@ -114,6 +114,19 @@ assert [(r.kind, r.unit, r.result(r.primary()[1])) for r in rows] == [
 assert rows[0].load == "14-31" and rows[1].others == {"Java": 1.5}
 assert rows[4].result(rows[4].fledge["Fledge interp"]) == "loss"
 assert rows[4].gap() == 1000 / 1003
+# The release needs strict wins in both directions. A display tie cannot hide a loss.
+import contextlib, io
+with contextlib.redirect_stdout(io.StringIO()):
+    assert losses.require_first([rows[0]], [rows[4]]) == 0
+    for i in [1, 3, 5]:
+        assert losses.require_first([rows[i]], [rows[4]]) == 1
+        assert losses.require_first([rows[0]], [rows[i]]) == 1
+    try:
+        losses.require_first([], [rows[4]])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("empty benchmark report passed")
 import charts, marks
 p.write_text("""<!-- chart: throughput unit=" req/s" title="Requests per second" -->
 ![Requests per second](charts/throughput.svg)
@@ -148,6 +161,10 @@ assert losses.metric("Debug build, a new program, seconds", "fib", "") == ("Buil
 import json
 points = list(losses.chart_rows(json.loads(Path("bench/summary.json").read_text(encoding="utf-8"))))
 assert any(r.table == "interpreters / tokens" for r in points)
+assert any(r.table == "public-awfy-compiled / time" and r.task == "Sieve" for r in points)
+for name, count in (("rtt / p99", 8), ("pipe / process", 5), ("pipe / wall", 5)):
+    for suffix in ("", " (fast)"):
+        assert len([r for r in points if r.table == name + suffix]) == count
 assert all(not k.lower().startswith("fledge") for r in points for k in r.others)
 
 # A partial update changes only the named columns and worker counts.

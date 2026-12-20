@@ -160,7 +160,8 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 ## 24. Final acceptance (P0)
 
-- [ ] Acceptance: All criteria evidenced on exact release SHA; full tests, clean benchmarks, readiness report, explicit owner approval before tag/publish.
+- [ ] Acceptance: All criteria evidenced on exact release SHA; full tests, clean benchmarks with strict wins in every comparison, readiness report, explicit owner approval before tag/publish.
+- Run `python3 bench/losses.py --require-first` on all tables and charts. Ties and narrow losses block 1.0.
 - Workstream: `proposed: release-acceptance`
 - State, 19 Dec: open. Closes last, on the release commit: the suite on every platform, the benchmarks on a quiet Mac, the readiness report, the owner's yes. tools/release_evidence.py and ACCEPTANCE.json are in main.
 

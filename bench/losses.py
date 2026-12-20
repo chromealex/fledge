@@ -173,19 +173,48 @@ def scan(path):
 
 
 def chart_rows(summary):
-    # A chart often combines two tables. Keep it separate and use its own Fledge baseline.
-    for group in summary["groups"]:
+    # Keep chart comparisons separate. Some also appear in the Markdown tables.
+    for group in [*summary["groups"], summary["channels"], summary["latency"], *summary["public"]]:
         for name, m in group["metrics"].items():
             labels = {l["id"]: l["name"] for l in m.get("languages", group["languages"])}
             base = group["baseline"]
+            table = f"{group['id']} / {name}"
+            if not m["tests"] or any(len(v) != len(m["tests"]) for v in m["series"].values()):
+                raise ValueError(f"{table}: incomplete chart")
             for i, task in enumerate(m["tests"]):
                 others = {labels[k]: values[i] for k, values in m["series"].items()
                           if not k.startswith("fledge") and values[i] is not None}
                 value = m["series"][base][i]
-                if value is not None and others:
-                    table = f"{group['id']} / {name}"
-                    yield Row("bench/summary.json", i + 1, table, task, m["title"], m["unit"],
-                              False, "?", {labels[base]: value}, others)
+                if value is None or not others:
+                    raise ValueError(f"{table} / {task}: missing baseline or competitor")
+                yield Row("bench/summary.json", i + 1, table, task, m["title"], m["unit"],
+                          m["better"] == "higher", "?", {labels[base]: value}, others)
+                if group["id"] in ("pipe", "rtt"):
+                    fast = m["series"]["fledge-fast"][i]
+                    if fast is None:
+                        raise ValueError(f"{table} / {task}: missing fast result")
+                    yield Row("bench/summary.json", i + 1, table + " (fast)", task, m["title"], m["unit"],
+                              m["better"] == "higher", "?", {labels["fledge-fast"]: fast}, others)
+
+
+def strict_results(rows):
+    counts = Counter()
+    for r in rows:
+        mode, value = r.primary()
+        if not all(math.isfinite(x) for x in [*r.fledge.values(), *r.others.values()]):
+            raise ValueError(f"{r.source}:{r.line}: non-finite result for {mode}")
+        counts[r.result(value)] += 1
+    if not counts:
+        raise ValueError("no comparisons")
+    return dict(total=sum(counts.values()), won=counts["win"] + counts["narrow win"],
+                equal=counts["equal"], lost=counts["loss"] + counts["narrow loss"])
+
+
+def require_first(rows, charts):
+    results = {"tables": strict_results(rows), "charts": strict_results(charts)}
+    ok = all(r["total"] == r["won"] for r in results.values())
+    print(json.dumps({"ok": ok, **results}))
+    return 0 if ok else 1
 
 
 def group(rows, key):
@@ -217,7 +246,8 @@ tables, the best available run or interpreter value for scripting, and direct Me
 See the separate counts below for each mode. A fast build can win while release loses.
 
 A narrow result differs by at most 3% of the larger number, as in `marks.py`. Strict first place includes narrow
-wins. Equal values share first place at the precision shown. The 3% rule also accepts narrow losses.
+wins. For 1.0, run `python3 bench/losses.py --require-first`. Equality and narrow losses block release.
+The 3% tolerance applies only to the marks on the pages.
 Gap is Fledge divided by the best rival, inverted for rates, speedup and scores where higher is better.
 
 These are table rows, including repeated summaries and thread counts. They are not independent trials.
@@ -234,7 +264,7 @@ is outside this comparison. Size includes managed packages without their runtime
     if charts:
         print("## Website charts, counted separately\n")
         print("Each chart compares its baseline with every other language in summary.json, including alternate")
-        print("builds and engines. For interpreters the baseline is Fledge run. These rows overlap the tables")
+        print("builds and engines. Both channel builds count separately. Public suites use their own baselines. These rows overlap the tables")
         print("above. Use `--charts --json` for each chart point. The index starts at one within each chart.\n")
         scoreboard(charts, lambda r: r.table, "Chart")
     print("## Each Fledge column against other languages\n")
@@ -272,14 +302,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--charts", action="store_true", help="only summary.json, in JSON format")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--require-first", action="store_true", help="fail unless every table and chart comparison is a strict win")
     parser.add_argument("files", nargs="*", type=Path)
     args = parser.parse_args()
+    if args.require_first and (args.files or args.json or args.charts):
+        parser.error("--require-first always checks all tables and charts")
     if args.files and args.charts:
         parser.error("--charts reads only summary.json")
     charts = [] if args.files else list(chart_rows(json.loads((HERE / "summary.json").read_text(encoding="utf-8"))))
     files = dict.fromkeys(p.resolve() for p in (args.files or default_files()))
     rows = charts if args.charts else [r for p in files for r in scan(p)]
     sys.stdout.reconfigure(encoding="utf-8")
+    if args.require_first:
+        import summary
+        if (HERE / "summary.json").read_text(encoding="utf-8") != summary.dump(summary.build()) + "\n":
+            parser.error("bench/summary.json is stale")
+        return require_first(rows, charts)
     if args.json or args.charts:
         json.dump([dict(vars(r), mode=r.primary()[0], result=r.result(r.primary()[1]),
                         modes={c: r.result(v) for c, v in r.fledge.items()}) for r in rows], sys.stdout, indent=2)
@@ -289,4 +327,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

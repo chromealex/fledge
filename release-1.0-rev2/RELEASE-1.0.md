@@ -1,7 +1,7 @@
 # Fledge 1.0: release criteria
 
-1.0 ships when every box below is checked. A row in a benchmark table that Fledge still loses does not block
-1.0; a regression (something that got slower, bigger or wrong compared with the previous merge) does.
+1.0 ships when every box below is checked. A benchmark loss, an equal result or a regression blocks 1.0.
+Repeat the comparisons on a quiet machine on the exact release commit.
 
 ## Must have
 
@@ -53,12 +53,13 @@
 
 ## Also in 1.0 (owner, 18 Dec, 13:43 UTC): tag waits for these
 
-- [ ] **First place in every benchmark table** (bench/LOSSES.md: 99 speed rows). Honest wins only: no benchmark-specific
-      code, no weaker checks; a tie inside the tolerance counts. A row that can't be won honestly (hardware limit, hand
-      asm) is reported with the reason, not faked.
-- [ ] **Memory below C and Rust everywhere** (bench/LOSSES.md: 130 peak-memory rows): streaming APIs for csv, sqlite
+- [ ] **Beat every rival in every benchmark**. Run `python3 bench/losses.py --require-first` before tagging.
+      Check each table's main result, each chart's baseline and both Fledge builds for channels.
+      A smaller loss than the 3% display tolerance still blocks release. Report every gap in bench/LOSSES.md.
+      No benchmark-specific shortcuts or weaker checks. Keep workloads and result validation equivalent.
+- [ ] **Memory below C and Rust everywhere** (bench/LOSSES.md): streaming APIs for csv, sqlite
       and regex (row and match iterators), zero-copy strings, smaller runtime.
-- [ ] **Program and source size** (bench/LOSSES.md: 100 size rows), with the same rules.
+- [ ] **Program and source size** (bench/LOSSES.md), with the same rules.
 - [ ] **Full Metal**: Objective-C interop on x86-64 macOS too, automatic ownership (no manual retain/release),
       selector calls as fast as Objective-C.
 - [ ] **All AIVERSE shaders**: every feature that their 1,039 blocks need (f16, ray queries, mesh shaders, automatic mip
