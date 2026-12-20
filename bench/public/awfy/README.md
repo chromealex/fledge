@@ -38,6 +38,8 @@ versions class by class and method by method:
   ParseException is a Fledge error (`T!E`) passed up with `?`.
 - NBody keeps the first body's velocity in local variables while it visits the remaining bodies.
   It writes that velocity back after the last pair. The pair order and the energy checks are unchanged.
+- CD keeps the optional link to the current node as the parent during insertion.
+  It avoids wrapping the same node again at every level of the tree.
 - List stores each element's value and next link together in one enum variant. The other variant marks the end.
   The length comparison still follows both lists one link at a time. The length and sum use separate recursive calls.
 - Permute passes the same array to each recursive call. Each frame computes the last index once.
@@ -71,6 +73,9 @@ this setup and the original result checks.
 The December 21 results use interleaved rounds. Each round visits every remaining program once.
 The order reverses in the next round. Compiled programs and interpreters use different input sizes.
 
+- [List](list-tag-21dec.jsonl), [CD](cd-tag-21dec.jsonl), [Towers](towers-tag-21dec.jsonl)
+  and [Bounce](bounce-tag-21dec.jsonl) used the compiler sources and ports at `355cedea`.
+  The VM reads the tag and branches in one instruction for matches with two explicit variants.
 - [List](list-21dec.jsonl), [Permute](permute-21dec.jsonl), [Towers](towers-21dec.jsonl)
   and [Bounce](bounce-21dec.jsonl) used the compiler sources and ports at `b30cd3e9`.
 - [Queens](queens-21dec.jsonl), [Mandelbrot](mandelbrot-21dec.jsonl), [Sieve](sieve-21dec.jsonl), [NBody](nbody-21dec.jsonl).
@@ -109,17 +114,17 @@ The compiler used for these two runs was built at `2845b4ea`.
 | DeltaBlue 10 x 12000 | 🟢 **0.119** | 0.178 | 0.164 | 0.224 | 🔴 0.384 |
 | Richards 10 x 100 | 0.679 | 🔴 1.27 | 0.645 | 🟢 **0.562** | 0.803 |
 | Json 10 x 100 | 🟢 **0.321** | 🔴 0.69 | 🟢 **0.315** | 0.555 | 0.542 |
-| CD 10 x 250 | 0.488 | 🔴 0.667 | 🟢 **0.318** | 0.369 | 0.635 |
+| CD 10 x 250 | 0.456 | 0.614 | 🟢 **0.309** | 0.355 | 🔴 0.663 |
 | Havlak 10 x 1500 | 🟢 **0.503** | 0.723 | 1.2 | 0.572 | 🔴 1.44 |
-| Bounce 10 x 1500 | 0.101 | 🔴 0.288 | 🟢 **0.0905** | 0.134 | 0.257 |
-| List 10 x 1500 | 0.174 | 0.389 | 🟢 **0.163** | 0.232 | 🔴 0.451 |
+| Bounce 10 x 1500 | 0.101 | 🔴 0.287 | 🟢 **0.0898** | 0.133 | 0.262 |
+| List 10 x 1500 | 0.175 | 0.392 | 🟢 **0.164** | 0.23 | 🔴 0.456 |
 | Mandelbrot 10 x 500 | 0.391 | 0.453 | 🟢 **0.375** | 🔴 0.502 | 0.472 |
 | NBody 10 x 250000 | 0.119 | 0.129 | 🟢 **0.087** | 0.262 | 🔴 0.437 |
 | Permute 10 x 1000 | 0.159 | 0.252 | 🟢 **0.142** | 0.256 | 🔴 0.318 |
 | Queens 10 x 1000 | 0.14 | 0.338 | 🟢 **0.108** | 0.264 | 🔴 0.361 |
 | Sieve 10 x 3000 | 🟢 **0.301** | 0.464 | 0.345 | 🔴 0.483 | 0.429 |
 | Storage 10 x 1000 | 🟢 **0.252** | 0.752 | 🔴 3.51 | 0.633 | 0.699 |
-| Towers 10 x 600 | 0.143 | 0.314 | 🟢 **0.0967** | 0.175 | 🔴 0.392 |
+| Towers 10 x 600 | 0.142 | 0.311 | 🟢 **0.0971** | 0.177 | 🔴 0.395 |
 
 ### compiled: peak memory, MB
 
@@ -131,17 +136,17 @@ The compiler used for these two runs was built at `2845b4ea`.
 | DeltaBlue 10 x 12000 | 46.1 | 45.6 | 🟢 **26.6** | 🔴 160 | 63.3 |
 | Richards 10 x 100 | 3.5 | 3.4 | 🟢 **1.8** | 🔴 45 | 39.8 |
 | Json 10 x 100 | 🟢 **1.8** | 🟢 **1.8** | 6.9 | 🔴 206 | 48.8 |
-| CD 10 x 250 | 223 | 🔴 240 | 🟢 **12.8** | 186 | 46.6 |
+| CD 10 x 250 | 🔴 186 | 🔴 189 | 🟢 **12.3** | 🔴 186 | 46.2 |
 | Havlak 10 x 1500 | 398 | 378 | 🟢 **38.1** | 🔴 553 | 68.2 |
-| Bounce 10 x 1500 | 1.3 | 1.3 | 🟢 **1.2** | 🔴 66.9 | 44.6 |
-| List 10 x 1500 | 🟢 **1.3** | 🟢 **1.3** | 1.7 | 🔴 47.2 | 44.2 |
+| Bounce 10 x 1500 | 1.3 | 1.3 | 🟢 **1.2** | 🔴 67.1 | 44.3 |
+| List 10 x 1500 | 🟢 **1.3** | 🟢 **1.3** | 1.8 | 🔴 47.3 | 44.1 |
 | Mandelbrot 10 x 500 | 1.3 | 1.3 | 🟢 **1.2** | 🔴 38 | 36.7 |
 | NBody 10 x 250000 | 🟢 **1.3** | 🟢 **1.3** | 🟢 **1.3** | 🔴 43.6 | 37 |
 | Permute 10 x 1000 | 1.8 | 1.8 | 🟢 **1.7** | 🔴 41 | 36.8 |
 | Queens 10 x 1000 | 🟢 **1.3** | 🟢 **1.3** | 1.7 | 🔴 54.4 | 45.8 |
 | Sieve 10 x 3000 | 2 | 2 | 🟢 **1.2** | 🔴 167 | 45.6 |
 | Storage 10 x 1000 | 🟢 **1.7** | 🟢 **1.7** | 8.1 | 🔴 249 | 46.1 |
-| Towers 10 x 600 | 4 | 4 | 🟢 **1.7** | 🔴 42.7 | 39 |
+| Towers 10 x 600 | 4 | 4 | 🟢 **1.7** | 🔴 42.8 | 39.2 |
 
 ### interpreters: run time, seconds
 
@@ -153,17 +158,17 @@ The compiler used for these two runs was built at `2845b4ea`.
 | DeltaBlue 1 x 12000 | 0.393 | 🟢 **0.0363** | 0.09 | 0.0681 | 🔴 0.765 | 0.191 | 0.209 | 0.431 | 0.23 |
 | Richards 1 x 100 | 3.1 | 0.164 | 0.154 | 🟢 **0.117** | 🔴 5.6 | 0.199 | 0.883 | 2.82 | 0.527 |
 | Json 1 x 100 | 0.401 | 0.131 | 0.0764 | 🟢 **0.0508** | 🔴 1.11 | 0.334 | 0.378 | 0.656 | 0.111 |
-| CD 1 x 250 | 1.2 | 0.101 | 0.117 | 🟢 **0.088** | 🔴 2.86 | 0.588 | 0.592 | 1.52 | 0.415 |
+| CD 1 x 250 | 1.01 | 0.0904 | 0.114 | 🟢 **0.0832** | 🔴 2.79 | 0.578 | 0.579 | 1.48 | 0.414 |
 | Havlak 1 x 1500 | 1.24 | 🟢 **0.122** | 0.152 | 0.142 | 🔴 5.06 | 0.59 | 0.924 | 3.39 | 1.51 |
-| Bounce 1 x 1500 | 0.263 | 🟢 **0.0371** | 0.0662 | 0.0448 | 🔴 1.87 | 0.0598 | 0.192 | 0.706 | 0.101 |
-| List 1 x 1500 | 0.417 | 🟢 **0.0467** | 0.0792 | 0.0499 | 🔴 1.48 | 0.229 | 0.183 | 0.646 | 0.0835 |
+| Bounce 1 x 1500 | 0.268 | 🟢 **0.0371** | 0.0659 | 0.0442 | 🔴 1.83 | 0.0614 | 0.197 | 0.71 | 0.0997 |
+| List 1 x 1500 | 0.361 | 🟢 **0.0479** | 0.0778 | 0.05 | 🔴 1.49 | 0.231 | 0.184 | 0.646 | 0.0835 |
 | Mandelbrot 1 x 500 | 0.206 | 0.0654 | 0.134 | 0.0809 | 🔴 1.24 | 0.12 | 1.04 | 0.384 | 🟢 **0.0525** |
 | NBody 1 x 250000 | 0.19 | 🟢 **0.0322** | 0.0972 | 0.0766 | 🔴 2.13 | 0.137 | 0.776 | 0.748 | 0.0407 |
 | Permute 1 x 1000 | 0.286 | 🟢 **0.0339** | 0.0796 | 0.0557 | 🔴 2.73 | 0.173 | 0.328 | 0.797 | 0.0581 |
 | Queens 1 x 1000 | 0.314 | 🟢 **0.0593** | 0.119 | 0.0777 | 🔴 1.56 | 0.135 | 0.34 | 0.67 | 0.0723 |
 | Sieve 1 x 3000 | 0.313 | 🟢 **0.0644** | 0.142 | 0.142 | 🔴 2.59 | 0.138 | 0.822 | 0.832 | 0.0741 |
 | Storage 1 x 1000 | 0.475 | 🟢 **0.12** | 0.157 | 0.13 | 🔴 2.15 | 0.48 | 0.67 | 1.6 | 0.495 |
-| Towers 1 x 600 | 0.322 | 🟢 **0.04** | 0.0771 | 0.0443 | 🔴 1.84 | 0.152 | 0.288 | 0.703 | 0.0452 |
+| Towers 1 x 600 | 0.276 | 🟢 **0.0404** | 0.0758 | 0.0441 | 🔴 1.86 | 0.156 | 0.289 | 0.717 | 0.044 |
 
 ### interpreters: peak memory, MB
 
@@ -175,17 +180,17 @@ The compiler used for these two runs was built at `2845b4ea`.
 | DeltaBlue 1 x 12000 | 37.2 | 43.4 | 🔴 81.8 | 69.2 | 🟢 **28.2** | 61.9 | 🟢 **27.5** | 42.9 | 36 |
 | Richards 1 x 100 | 9.8 | 14 | 🔴 45.8 | 37.1 | 9.1 | 34.6 | 17.6 | 🟢 **2.1** | 2.7 |
 | Json 1 x 100 | 8.9 | 17.4 | 52.8 | 67 | 10.8 | 🔴 71.4 | 19.1 | 14.1 | 🟢 **6** |
-| CD 1 x 250 | 192 | 🔴 220 | 69.7 | 57.3 | 17.8 | 77 | 20.6 | 22.2 | 🟢 **8.2** |
+| CD 1 x 250 | 153 | 🔴 181 | 67.4 | 57.7 | 17.6 | 77.4 | 20.6 | 22.5 | 🟢 **9.2** |
 | Havlak 1 x 1500 | 🔴 307 | 🔴 306 | 135 | 109 | 🟢 **44.9** | 134 | 50.2 | 79.1 | 70.3 |
-| Bounce 1 x 1500 | 7.4 | 9.2 | 🔴 44.5 | 40.3 | 9.3 | 33 | 18.1 | 3.1 | 🟢 **2.1** |
-| List 1 x 1500 | 6.7 | 8.5 | 🔴 42.3 | 33.4 | 8.6 | 40.4 | 15.5 | 2 | 🟢 **1.8** |
+| Bounce 1 x 1500 | 7.3 | 9.1 | 🔴 44.7 | 40.3 | 9.4 | 33 | 17.9 | 3 | 🟢 **2.2** |
+| List 1 x 1500 | 6.7 | 8.5 | 🔴 42 | 33.4 | 8.8 | 40.5 | 15 | 2 | 🟢 **1.8** |
 | Mandelbrot 1 x 500 | 6.4 | 8.6 | 🔴 42.5 | 31.2 | 9.3 | 32.3 | 15.3 | 🟢 **1.5** | 1.7 |
 | NBody 1 x 250000 | 6.9 | 8.9 | 🔴 44.3 | 42.3 | 9.3 | 33 | 16.7 | 🟢 **1.5** | 1.7 |
 | Permute 1 x 1000 | 6.6 | 8.5 | 🔴 40.1 | 33.1 | 8.7 | 38.6 | 16 | 2 | 🟢 **1.9** |
 | Queens 1 x 1000 | 6.5 | 8.8 | 🔴 45.3 | 38.4 | 9.2 | 34.2 | 16.3 | 2.3 | 🟢 **1.9** |
 | Sieve 1 x 3000 | 7.3 | 8.5 | 45.3 | 46.6 | 11.2 | 35.2 | 🔴 125 | 8 | 🟢 **3.3** |
 | Storage 1 x 1000 | 7.7 | 9.8 | 58.3 | 54.7 | 9.5 | 🔴 146 | 17.1 | 22.5 | 🟢 **4.3** |
-| Towers 1 x 600 | 7 | 8.7 | 🔴 41.3 | 34.4 | 8.8 | 38.9 | 16.3 | 🟢 **2** | 🟢 **2** |
+| Towers 1 x 600 | 7 | 8.7 | 🔴 40.9 | 34.4 | 8.8 | 38.9 | 16.2 | 🟢 **2** | 🟢 **2** |
 
 ### System load during the runs
 
@@ -194,16 +199,16 @@ The compiler used for these two runs was built at `2845b4ea`.
 | DeltaBlue | 2026-12-20 22:21 | 🟢 **10.1** | 🔴 12.1 |
 | Richards | 2026-12-20 21:37 | 🟢 **10.6** | 🔴 14.8 |
 | Json | 2026-12-20 22:21 | 🔴 11.2 | 🟢 **10.1** |
-| CD | 2026-12-20 22:21 | 🟢 **12.1** | 🔴 15.9 |
+| CD | 2026-12-21 01:38 | 🔴 18.0 | 🟢 **15.2** |
 | Havlak | 2026-12-20 22:28 | 🔴 18.8 | 🟢 **15.5** |
-| Bounce | 2026-12-21 01:19 | 11.1 | 11.0 |
-| List | 2026-12-21 01:18 | 🔴 12.2 | 🟢 **10.1** |
+| Bounce | 2026-12-21 01:40 | 🟢 **15.6** | 🔴 18.2 |
+| List | 2026-12-21 01:38 | 🔴 20.8 | 🟢 **18.0** |
 | Mandelbrot | 2026-12-21 00:39 | 46.3 | 46.1 |
 | NBody | 2026-12-21 00:41 | 🔴 45.1 | 🟢 **42.8** |
 | Permute | 2026-12-21 01:18 | 10.1 | 9.9 |
 | Queens | 2026-12-21 00:38 | 46.7 | 46.3 |
 | Sieve | 2026-12-21 00:39 | 🔴 46.1 | 🟢 **43.4** |
 | Storage | 2026-12-20 21:38 | 🔴 14.8 | 🟢 **13.2** |
-| Towers | 2026-12-21 01:19 | 🟢 **9.9** | 🔴 11.1 |
+| Towers | 2026-12-21 01:40 | 15.7 | 15.6 |
 
 <!-- /results -->
