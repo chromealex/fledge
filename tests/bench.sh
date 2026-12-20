@@ -361,6 +361,26 @@ with patch.object(public_bench, "run", return_value=(b"42", None)), \
         assert second["s"] == (last[0] if last else None)
         assert json.loads(path.read_text())["test"] == updated
 
+    # A slow column stops independently. A later bad answer removes the whole column.
+    assert list(public_bench.schedule(["a", "b"], 2, False)) == [("a", 0), ("a", 1), ("b", 0), ("b", 1)]
+    raw = io.StringIO()
+    slow = (5, 2048, b"42")
+    fast = (1, 1024, b"42")
+    with patch.object(public_bench, "timed", side_effect=[slow, fast, fast, slow, fast, slow, fast]):
+        public_bench.measure(suite, 4, ["test"], samples=raw, interleave=True)
+    paired = json.loads(path.read_text())["test"]
+    assert paired["interleaved"] and paired["compiled"]["C"]["runs"] == 3 and paired["interp"]["Python"]["runs"] == 4
+    pairs = [(r["column"], r["repeat"]) for r in map(json.loads, raw.getvalue().splitlines())]
+    assert pairs == [("C", 1), ("Python", 1), ("Python", 2), ("C", 2), ("Python", 3), ("C", 3), ("Python", 4)]
+    with patch.object(public_bench, "timed", side_effect=[fast, fast, (1, 1024, b"bad"), fast]):
+        try:
+            public_bench.measure(suite, 2, ["test"], interleave=True)
+        except SystemExit as exc:
+            assert "incomplete comparison" in str(exc)
+        else:
+            raise AssertionError("an invalid second sample survived an interleaved comparison")
+        assert json.loads(path.read_text())["test"] == paired
+
 # Discard every first launch and check even slower samples before reporting an embedded workload.
 from embed import run
 from unittest.mock import patch

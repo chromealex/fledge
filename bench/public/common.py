@@ -157,7 +157,23 @@ SLOW = 30.0  # seconds: slower runs are not repeated
 LONG = 3.0  # slower ones are repeated twice
 
 
-def measure(suite, runs=5, tasks=None, compiled_only=False, samples=None):
+def schedule(columns, runs, interleave):
+    """Keep the original column order by default. In paired rounds reverse
+    the order, then rotate the next pair so another program starts."""
+    names = list(columns)
+    if not interleave:
+        for col in names:
+            for i in range(runs):
+                yield col, i
+    elif names:
+        for i in range(runs):
+            start = (i // 2) % len(names)
+            order = names[start:] + names[:start]
+            for col in reversed(order) if i % 2 else order:
+                yield col, i
+
+
+def measure(suite, runs=5, tasks=None, compiled_only=False, samples=None, interleave=False):
     cmds = prepare(suite, tasks, compiled_only)
     path = os.path.join(suite.HERE, "results.json")
     res = json.load(open(path)) if os.path.exists(path) else {}
@@ -175,32 +191,39 @@ def measure(suite, runs=5, tasks=None, compiled_only=False, samples=None):
             if got is None:
                 sys.exit(f"{t}: the reference program failed at {size}: {err[-300:]}")
             want[size] = norm(t, got)
+        active, best = {}, {}
+        if interleave:
+            r["interleaved"] = True
         for col, cmd in cmds[t].items():
             kind = suite.COLUMNS[col].kind
             key, size = ("interp", "interp") if kind == "interp" else ("compiled", "full")
             old = res.get(t, {}).get(key, {}).get(col)
             if old and (t, col) in getattr(suite, "KEEP", ()):
                 r[key][col] = old
+            else:
+                active[col] = (key, size, cmd)
+        for col, i in schedule(active, runs, interleave):
+            if col not in active:
                 continue
-            best, n = None, 0
-            for i in range(runs):
-                x = timed(suite.OUT, cmd, suite.TASKS[t][size], suite.TASKS[t].get("stdin"))
-                status = "failed" if x is None else "ok" if norm(t, x[2]) == want[size] else "wrong output"
-                if samples is not None:
-                    row = dict(suite=suite.NAME, task=t, column=col, size=size, repeat=i + 1, status=status,
-                               s=x[0] if x else None, rss_kib=x[1] if x else None, load=round(os.getloadavg()[0], 1))
-                    print(json.dumps(row), file=samples, flush=True)
-                if status != "ok":
-                    print(f"DROPPED {t} {col}: {status}", flush=True)
-                    best = None
-                    break
-                n += 1
-                best = x[:2] if best is None else (min(best[0], x[0]), min(best[1], x[1]))
-                if best[0] > SLOW or best[0] > LONG and n >= 3:
-                    break  # a run this long is measured once, or three times (noted in the README)
-            if best:
-                r[key][col] = {"s": round(best[0], 4), "mb": round(best[1] / 1024, 1), "runs": n}
-            print(t, col, best, n, flush=True)
+            key, size, cmd = active[col]
+            x = timed(suite.OUT, cmd, suite.TASKS[t][size], suite.TASKS[t].get("stdin"))
+            status = "failed" if x is None else "ok" if norm(t, x[2]) == want[size] else "wrong output"
+            if samples is not None:
+                row = dict(suite=suite.NAME, task=t, column=col, size=size, repeat=i + 1, status=status,
+                           s=x[0] if x else None, rss_kib=x[1] if x else None, load=round(os.getloadavg()[0], 1))
+                print(json.dumps(row), file=samples, flush=True)
+            if status != "ok":
+                print(f"DROPPED {t} {col}: {status}", flush=True)
+                del active[col]
+                r[key].pop(col, None)
+                continue
+            secs, kb = best.get(col, x[:2])
+            best[col] = min(secs, x[0]), min(kb, x[1])
+            n = i + 1
+            r[key][col] = {"s": round(best[col][0], 4), "mb": round(best[col][1] / 1024, 1), "runs": n}
+            if n == runs or best[col][0] > SLOW or best[col][0] > LONG and n >= 3:
+                del active[col]
+                print(t, col, best[col], n, flush=True)
         r["load_after"] = round(os.getloadavg()[0], 1)
         # A missing tool or a wrong answer must not remove a previous rival from the charts.
         for key in (("compiled",) if compiled_only else ("compiled", "interp")):
@@ -329,7 +352,7 @@ def main(suite, title):
         runs = int(next((x for x in a[1:] if x.isdigit()), 5))
         log = os.environ.get("BENCH_PUBLIC_SAMPLES")
         with open(log, "x", encoding="utf-8") if log else nullcontext() as samples:
-            measure(suite, runs, tasks, "--compiled-only" in a, samples)
+            measure(suite, runs, tasks, "--compiled-only" in a, samples, "--interleave" in a)
     elif a and a[0] == "tables":
         tables(suite, title)
     else:

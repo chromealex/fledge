@@ -31,6 +31,11 @@ next to each table; marks as in bench/marks.py (3% tolerance). How far to trust 
   The Hanabi tables omit the remaining translated runs. The website omits translated Ruby runs in every suite.
 - `measure` compares the output of every run with the reference program's, and drops a column whose output differs.
 
+For the suites using `common.py`, use `measure --interleave` to spread each program's runs
+across the measurement window. Each round visits every remaining program once. The second round
+of each pair reverses the order. The next pair starts one position later. The same time limits
+and output checks apply. Set `BENCH_PUBLIC_SAMPLES` to a new file to preserve the order and load.
+
 ## Tests
 
 Every Fledge port is also a test: `bench/public/tests.txt` lists each with a small input and its expected output
