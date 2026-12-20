@@ -1,0 +1,34 @@
+struct Label {
+	text: str
+}
+
+fn apply(f: fn([int]) -> int) -> int {
+	return f(array(512, 7))
+}
+
+fn save(alias: Label, i: int, row: [int]) -> int {
+	if len(row)>0 {
+		alias.text = join([str(i), str(pop(row))], "-")
+	}
+	return len(row)
+}
+
+fn score(cfg: Label, i: int) -> int {
+	let length = apply(row => save(cfg, i, row))
+	return length+i
+}
+
+test "text saved by a callback through an alias survives the next call" {
+	let cfg = Label { text: "" }
+	let labels: [str] = []
+	for i in 0..128 {
+		assert score(cfg, i)==511+i
+		push(labels, cfg.text)
+	}
+	for i in 0..128 {
+		assert labels[i]==str(i)+"-7"
+	}
+}
+
+fn main() {
+}

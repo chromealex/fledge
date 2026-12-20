@@ -1,0 +1,31 @@
+// The callback reads a text field. The numeric counter changes on every call.
+// rounds: 10000, flat
+// check interpreters
+struct Config {
+	label: str
+	visits: int
+}
+
+fn apply(read: fn([int]) -> int) -> int {
+	return read(array(512, 7))
+}
+
+fn score(cfg: Config, i: int) -> int {
+	let part = apply(row => pop(row)+len(cfg.label))
+	cfg.visits += 1
+	return part+i
+}
+
+fn main() {
+	let n = int(args()[0])
+	let cfg = Config { label: join(["one", "two"], "-"), visits: 0 }
+	let scores: [int] = []
+	for i in 0..n {
+		push(scores, score(cfg, i))
+	}
+	assert len(scores)==n
+	for i in 0..n {
+		assert scores[i]==i+14
+	}
+	assert cfg.label=="one-two"&&cfg.visits==n
+}

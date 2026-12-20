@@ -14,9 +14,10 @@ Memory is given back by regions, never one value at a time:
   started (one compare and one store per round).
   A function without captures can take numbers, booleans, plain enums or immutable text, run
   callbacks on private data and return a scalar. The function can also take no arguments.
-  A parameter can also be a struct whose fields hold only numbers, booleans or plain enums.
-  A callback can update these fields without keeping its work array. This rule excludes
-  pointers, text fields and nested structs. See tests/rounds/isolated_config.fdg.
+  A struct parameter can hold numbers, booleans, plain enums and text. A callback can
+  update the numeric fields. If any function writes a text field of that struct type, even
+  through another name, this rule no longer applies. Pointers and nested structs are excluded.
+  See tests/rounds/isolated_config.fdg and tests/rounds/isolated_label.fdg.
   It can free temporary data with the round or on return. Native builds preserve direct
   tail calls so that recursion can run without growing the stack. Both interpreters can free
   the data on return even for a direct tail call. A loop can append each score to an array

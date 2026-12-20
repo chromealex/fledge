@@ -541,15 +541,32 @@ impl Facts {
             p.std_at(f.sp) != Some("math") || !(crate::inline::libm(x) || crate::inline::pure(x))
         });
         let number = |t: &Ty| scalar(t) && *t != Ty::Ptr;
-        // A callback can change numeric fields in a caller's struct. No
-        // field may hold a reference, even to a nested struct or text.
-        let input = |t: &Ty| number(t) || *t == Ty::Str
-            || matches!(t, Ty::Struct(i) if p.structs[*i].tys.iter().all(number));
         let globals_ok = p.globals.is_empty() || p.structs.iter().find(|s| s.name == GLOBALS)
             .is_some_and(|s| s.tys.len() == p.globals.len() && s.tys.iter().all(number));
         if !fixed || !globals_ok || p.funcs.iter().any(|f| f.may(has::CONC) || foreign(f)) {
             return self;
         }
+        // A text field cannot hold scratch data if the whole program only
+        // reads it. Check writes through aliases and callbacks by struct type.
+        fn writes(body: &[Stmt], changed: &mut [bool]) {
+            for s in body {
+                if let SK::Assign(dst, ..) = &s.k {
+                    if let EK::Field(base, ..) = &dst.k {
+                        if let Ty::Struct(i) = base.ty {
+                            if dst.ty == Ty::Str { changed[i] = true; }
+                        }
+                    }
+                }
+                for b in blocks(s) { writes(b, changed); }
+            }
+        }
+        let mut changed = vec![false; p.structs.len()];
+        if p.structs.iter().any(|s| s.tys.contains(&Ty::Str)) {
+            for f in &p.funcs { writes(&f.body, &mut changed); }
+        }
+        let input = |t: &Ty| number(t) || *t == Ty::Str
+            || matches!(t, Ty::Struct(i) if p.structs[*i].tys.iter()
+                .all(|field| number(field) || *field == Ty::Str && !changed[*i]));
         for (i, f) in p.funcs.iter().enumerate() {
             let info = &mut self.funcs[i];
             if !info.keeps || !f.env.off.is_empty() || !number(&f.ret_ty)
@@ -1518,7 +1535,7 @@ fn bound_vars(e: &Expr, out: &mut Vec<usize>) {
 #[cfg(all(test, not(target_family = "wasm")))]
 #[test]
 fn isolated_struct_parameters() {
-    for (field, clean) in [("int", true), ("ptr", false), ("[int]", false), ("str", false), ("Nested", false)] {
+    for (field, clean) in [("int", true), ("ptr", false), ("[int]", false), ("str", true), ("str", false), ("Nested", false)] {
         let source = format!(r#"
 struct Nested {{ value: int }}
 struct Config {{
@@ -1533,6 +1550,13 @@ fn score(cfg: Config) -> int {{
 }}
 fn main() {{}}
 "#);
+        let source = if field == "str" && !clean {
+            source + r#"
+fn save(alias: Config, n: int) {
+    if n > 0 { alias.extra += str(n) }
+}
+"#
+        } else { source };
         let name = "config.fdg";
         let mut files = crate::modules::Files::read(name, [(name.into(), source)].into()).unwrap();
         let p = files.front().ok().unwrap();
