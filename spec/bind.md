@@ -8,6 +8,7 @@ structs, constants and wrapper functions, and a C file of one small function per
 Runtime support is the standard module `com` (`fledge spec com`).
 
 ```sh
+# tools/winmd.sh is in the repository: https://github.com/chromealex/fledge/tree/main/tools
 bash tools/winmd.sh                    # downloads the metadata once (9 MB), prints its path
 fledge bind gfx.fdg --winmd PATH ID3D12Device D3D12CreateDevice "D3D12_*"
 ```

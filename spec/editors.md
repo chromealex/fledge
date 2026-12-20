@@ -21,7 +21,8 @@ Positions count UTF-16 units, as LSP wants; `fledge check` counts characters.
 
 ## VS Code
 
-editors/vscode is the extension: highlighting, the language server, format on save, tabs.
+editors/vscode is the extension: highlighting, the language server, format on save, tabs. It comes from the repository,
+not with a release: https://github.com/chromealex/fledge/tree/main/editors/vscode
 
 ```text
 cd editors/vscode
@@ -36,7 +37,8 @@ It runs `fledge lsp`, so `fledge` must be on the PATH, or set `fledge.path` to i
 
 ## Other editors
 
-editors/textmate/fledge.tmLanguage.json is a TextMate grammar (scope `source.fledge`) for editors that read
+editors/textmate/fledge.tmLanguage.json (from the repository: https://github.com/chromealex/fledge/tree/main/editors/textmate)
+is a TextMate grammar (scope `source.fledge`) for editors that read
 them: Sublime Text, TextMate, JetBrains IDEs (TextMate Bundles), Zed and others. Strings as in C#: `"..."`,
 `$"..{x}.."` with the value highlighted as code, `@"..."` and `$@"..."` over several lines.
 

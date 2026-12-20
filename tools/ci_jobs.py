@@ -18,9 +18,10 @@ MATRIX = {
     "install-macos": ["macos-arm64"],
     "mobile": ["ios-simulator", "android-emulator", "wasm"],
     "oldest-macos": ["arm64", "x86-64"],
+    "oldest-linux": ["x86-64", "arm64"],
 }
 # the others, with the name that GitHub shows
-SINGLE = {"oldest-linux": "oldest Linux", "tsan": "thread sanitizer", "objc-macos-x86-64": "objc macos-x86-64"}
+SINGLE = {"tsan": "thread sanitizer", "objc-macos-x86-64": "objc macos-x86-64"}
 MAC_JOBS = ["test-macos", "install-macos", "oldest-macos", "objc-macos-x86-64"]
 
 
@@ -29,7 +30,7 @@ def system(job, name):
 
 
 def shown(job, name):
-    return {"install": "install ", "install-macos": "install ", "oldest-macos": "oldest macOS "}.get(job, "") + name
+    return {"install": "install ", "install-macos": "install ", "oldest-macos": "oldest macOS ", "oldest-linux": "oldest Linux "}.get(job, "") + name
 
 
 def plan(event, ref, message, systems):

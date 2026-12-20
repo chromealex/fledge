@@ -1,5 +1,5 @@
 # Release archives: builds fledge for macOS (arm64, x64), Linux (x64, arm64) and Windows (x64), packs each with
-# tools/dist.sh (binary, LICENSE, README.md, CHANGELOG.md) plus a .sha256, installs every archive with install.sh /
+# tools/dist.sh (binary, LICENSE, README.md, CHANGELOG.md; libfledge.a for C programs in an archive of its own) plus a .sha256, installs every archive with install.sh /
 # install.ps1 on a clean runner and runs a hello-world project (tools/install_check.sh), then makes a DRAFT release.
 # A tag push v* drafts the release of that tag; workflow_dispatch builds and checks, and drafts only if asked.
 # Nothing is published: the owner reviews the draft and publishes it.
@@ -55,7 +55,7 @@ jobs:
       - name: C libraries for the tests
         run: |
           case "$RUNNER_OS" in
-            Linux) sudo apt-get install -y zlib1g-dev clang ;;
+            Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev libsqlite3-dev clang ;; # as the job oldest-linux of ci.yml
             *) true ;;
           esac
       - name: version matches the tag
@@ -104,6 +104,7 @@ jobs:
         run: |
           exe=target/${{ matrix.target }}/dist/fledge; [ "$RUNNER_OS" = Windows ] && exe=$exe.exe
           bash tools/dist.sh "$exe" dist ${{ matrix.target }}
+          bash tools/dist.sh --embed target/${{ matrix.target }}/dist/libfledge.a dist ${{ matrix.target }}
           ls -l dist
       - uses: actions/upload-artifact@v4
         with:
@@ -140,8 +141,12 @@ jobs:
           python3 --version || { mkdir -p ~/bin && printf '#!/bin/sh\nexec python "$@"\n' > ~/bin/python3 && cygpath -w ~/bin >> "$GITHUB_PATH"; }
           mkdir -p target/release
           cd dist
-          if [ "$RUNNER_OS" = Windows ]; then unzip -q fledge-${{ matrix.target }}.zip; else tar -xzf fledge-${{ matrix.target }}.tar.gz; fi
-          mv fledge-${{ matrix.target }}/fledge* ../target/release/
+          # python3, as Git Bash has no unzip
+          for a in fledge-${{ matrix.target }} fledge-embed-${{ matrix.target }}; do
+            if [ "$RUNNER_OS" = Windows ]; then python3 -m zipfile -e $a.zip .; else tar -xzf $a.tar.gz; fi
+          done
+          # libfledge.a beside the compiler, where the tests of the C interface look for it
+          mv fledge-${{ matrix.target }}/fledge* fledge-embed-${{ matrix.target }}/libfledge.a ../target/release/
           cd .. && rm -r dist && target/release/fledge --version
       - name: tests
         timeout-minutes: 50
@@ -180,6 +185,8 @@ jobs:
           path: dist
       - name: install and run hello world
         run: bash tools/install_check.sh dist/fledge-${{ matrix.target }}.${{ matrix.ext }}
+      - name: build the C example from the embed archive
+        run: bash tools/embed_check.sh dist/fledge-embed-${{ matrix.target }}.${{ matrix.ext }}
 
   # the oldest Linux that README.md promises: glibc 2.34, with its own gcc 11
   install-oldest-linux:
@@ -201,7 +208,7 @@ jobs:
           name: fledge-${{ matrix.target }}
           path: dist
       - name: install and run hello world
-        run: bash tools/oldest_linux.sh dist/fledge-${{ matrix.target }}.tar.gz
+        run: bash tools/oldest_linux.sh dist/fledge-${{ matrix.target }}.tar.gz dist/fledge-embed-${{ matrix.target }}.tar.gz
 
   draft:
     if: inputs.check_release == '' && (github.ref_type == 'tag' || inputs.draft)

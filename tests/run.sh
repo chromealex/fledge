@@ -89,7 +89,7 @@ for s in $scripts; do
     if [ $code != 0 ]; then
         [ -n "$FAILED_LIST" ] && echo "$s" >>"$FAILED_LIST"
         case $code in 124 | 137) [ $took -ge "$secs" ] && { fail "$s: stopped, it took longer than $secs s (TEST_LIMIT)"; tail -20 "$tmp/log"; } ;; esac
-        fail "$s: $(grep -m 12 "FAIL\|^[A-Za-z.]*Error: " "$tmp/log" || tail -5 "$tmp/log")"
+        fail "$s (exit $code): $(grep -m 12 "FAIL\|^[A-Za-z.]*Error: " "$tmp/log" || tail -5 "$tmp/log")"
         [ "$s" = tests/memory.sh ] && cat "$tmp/log"
     fi
     echo "time $took s  $s"

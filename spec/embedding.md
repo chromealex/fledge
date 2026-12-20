@@ -3,9 +3,10 @@
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 libfledge runs Fledge code inside another program. The header is `include/fledge.h`.
-`cargo build --release` makes `target/release/libfledge.a` (and a shared library next to it).
-Link the static library with `-lm`; on Linux also with `-lpthread -ldl`.
-`examples/embed/host.c` is a full example, and `bash examples/embed/build.sh` builds it.
+A release has it ready in `fledge-embed-TARGET.tar.gz` (Windows: `.zip`): `libfledge.a`, `fledge.h`, the full example
+`host.c`, and `EMBED.txt` with the command that builds it on that system, system libraries included.
+From a checkout, `cargo build --release` makes `target/release/libfledge.a` (and a shared library next to it), and
+`bash examples/embed/build.sh` builds `examples/embed/host.c`.
 
 ## Compile and call
 
@@ -148,7 +149,7 @@ cannot reach memory through a made-up number.
 
 C functions. `fledge_extern(c, "fn set_pos(id: int, x: f64, z: f64)", set_pos)` lets Fledge call a C function
 directly, with the types of `extern fn` (`fledge spec c`) and host structs by address: no fledge_values in between.
-`python3 tools/fledge_bind.py api.h` writes `fledge_bind_api(c)` with `fledge_type` and `fledge_extern` for each
+`python3 fledge_bind.py api.h` (in the release archive, or tools/ of a checkout) writes `fledge_bind_api(c)` with `fledge_type` and `fledge_extern` for each
 struct and function of a C header, and lists what it leaves out.
 
 Calls back. A host function may call `fledge_call`; the inner call has the same limits.

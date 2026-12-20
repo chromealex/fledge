@@ -17,3 +17,8 @@ case "$(uname -s)" in
        grep -q "checksum mismatch" "$out/log" || { echo "FAIL install.sh: $(cat "$out/log")"; exit 1; } ;;
 esac
 bash tools/install_check.sh "$a" || { echo "FAIL tools/install_check.sh"; exit 1; }
+# the archive for C and C++ programs: its example builds from its files alone
+lib=$(dirname "$fledge")/libfledge.a
+[ -f "$lib" ] || { echo "FAIL no $lib"; exit 1; }
+a=$(bash tools/dist.sh --embed "$lib" "$out") || { echo "FAIL tools/dist.sh --embed"; exit 1; }
+bash tools/embed_check.sh "$a" || { echo "FAIL tools/embed_check.sh"; exit 1; }
