@@ -12,6 +12,9 @@ Memory is given back by regions, never one value at a time:
 
 - **Loop rounds.** When nothing a round made can be reached after it, the next round starts where the last one
   started (one compare and one store per round).
+  A call with no arguments or captures can run a callback on its own data and return a number.
+  Its temporary data can then be freed with the round. This rule needs fixed code without globals,
+  threads or foreign functions. See tests/rounds/isolated.fdg.
 - **Functions** that return a number, bool or plain enum free everything they made when they return.
 - **Keep loops.** A round that stores values into data that is older than the round (an outer array, map,
   struct or variable) still frees everything else. Such a round runs in a side arena, and every store puts its

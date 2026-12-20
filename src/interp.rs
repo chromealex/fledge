@@ -3060,7 +3060,7 @@ impl Program {
             codes: (0..room.max(p.funcs.len())).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect(),
             all: UnsafeCell::new(vec![]),
         };
-        let mut c = C { p, fixed_code, facts: Facts::heap(p), lits: HashMap::new(), tags: HashMap::new(), constants: vec![], own: HashMap::new(), top: std::ptr::null(), leaves: 0, deny };
+        let mut c = C { p, fixed_code, facts: Facts::heap(p).closed_calls(p, fixed_code), lits: HashMap::new(), tags: HashMap::new(), constants: vec![], own: HashMap::new(), top: std::ptr::null(), leaves: 0, deny };
         for i in 0..p.funcs.len() {
             let f = if p.funcs[i].is_test && !tests { Fun { _constants: vec![], nlocals: 0, body: Box::new(|_| Flow::Next), nparams: 0, code: None } } else { c.compiled(i) };
             unsafe { prog.put(i, f) };

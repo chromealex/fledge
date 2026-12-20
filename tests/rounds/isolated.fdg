@@ -1,0 +1,23 @@
+// A callback can change its own data, but the caller sees only a number.
+// rounds: 10000, flat
+struct Step {
+	run: fn([int]) -> int
+}
+
+fn invoke(s: Step) -> int {
+	return s.run(array(512, 7))
+}
+
+fn isolated() -> int {
+	let bias = len(args())
+	return invoke(Step { run: row => pop(row)+bias })
+}
+
+fn main() {
+	let n = int(args()[0])
+	var total = 0
+	for i in 0..n {
+		total += isolated()
+	}
+	assert total==8*n
+}

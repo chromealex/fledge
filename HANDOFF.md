@@ -69,6 +69,8 @@ than main, and main keeps building.
   In the combined run sqlite.close in VM and sqlite.open, process.run and process.pipe in Tree
   crossed the short-run threshold within the test margin. Both interpreters stayed below it
   through 64,000 SQLite calls and 6,400 process calls in the longer checks.
+  Isolated calls with private callbacks stay flat through 40,000 rounds in both interpreters.
+  This requires fixed code without globals, threads or foreign functions.
   Check system callbacks separately.
   The growth test does not replace a long-running server test.
 - Embedded reload can discard superseded code and its constants between calls. See spec/hot.md for limits.

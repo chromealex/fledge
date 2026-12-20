@@ -523,6 +523,19 @@ impl Facts {
     pub fn heap(p: &Prog) -> Facts {
         Facts::with(p, Vals(vec![false; p.structs.len()], vec![false; p.enums.len()]))
     }
+    /// In a fixed program without globals, threads or foreign code, a function
+    /// with no inputs cannot reach the caller's data, even through an indirect call.
+    /// A scalar result carries nothing out. Let the caller free the round.
+    pub fn closed_calls(mut self, p: &Prog, fixed: bool) -> Self {
+        if fixed && p.globals.is_empty() && !p.funcs.iter().any(|f| f.ext.is_some() || f.may(has::CONC)) {
+            for (f, info) in p.funcs.iter().zip(&mut self.funcs) {
+                if f.nparams == 0 && f.env.off.is_empty() && scalar(&f.ret_ty) && f.ret_ty != Ty::Ptr {
+                    info.keeps = false;
+                }
+            }
+        }
+        self
+    }
     fn with(p: &Prog, values: Vals) -> Facts {
         // every function by itself, then what the functions it calls add
         let n = p.funcs.len();
@@ -1469,4 +1482,37 @@ fn bound_vars(e: &Expr, out: &mut Vec<usize>) {
         out.extend(ps.iter().map(|p| p.2));
     }
     parts(e, &mut |x| bound_vars(x, out));
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+#[test]
+fn isolated_callback_rounds() {
+    fn check(prefix: &str, body: &str, fixed: bool, clean: bool) {
+        let source = format!(r#"{prefix}
+struct Handler {{ read: fn([int]) -> int }}
+fn call(h: Handler) -> int {{ return h.read(array(64, 1)) }}
+fn isolated() -> int {{ return call(Handler {{ read: row => {body} }}) }}
+fn main() {{
+    for i in 0..10 {{ print(isolated()) }}
+}}
+"#);
+        let name = "callback.fdg";
+        let mut files = crate::modules::Files::read(name, [(name.into(), source)].into()).unwrap();
+        let p = files.front().ok().unwrap();
+        let main = p.funcs.iter().find(|f| f.name == "main").unwrap();
+        let round = main.body.iter().find_map(|s| match &s.k {
+            SK::For(_, _, _, _, b, _) => Some(b),
+            _ => None,
+        }).unwrap();
+        let call = p.funcs.iter().position(|f| f.name == "call").unwrap();
+        for facts in [Facts::new(&p), Facts::heap(&p)] {
+            let facts = facts.closed_calls(&p, fixed);
+            assert_eq!(facts.cleans(None, round), clean);
+            assert!(facts.info(call).0.keeps);
+        }
+    }
+    check("", "len(row)", true, true);
+    check("", "len(row)", false, false);
+    check("var saved: [int] = []\nfn save(a: [int]) -> int { saved = a\nreturn len(a) }", "save(row)", true, false);
+    check("link \"c\"\nextern fn getpid() -> int", "len(row)", true, false);
 }

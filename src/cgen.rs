@@ -161,7 +161,7 @@ const ONE_FILE: &str = "#define TN_ONE
 /// `lib`: a library for C hosts (src/export.rs): no `main`, and a unit with the exported functions.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Option<&'a crate::debuginfo::Debug>, trace: bool, lib: Option<(&crate::export::Lib, &str)>) -> Units {
-    let (facts, names, starts) = (Facts::new(p), names(p), starts(p));
+    let (facts, names, starts) = (Facts::new(p).closed_calls(p, lib.is_none()), names(p), starts(p));
     // one for each thread: functions and units are made on all cores for a large program
     let new_c = || C {
         p,

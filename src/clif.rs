@@ -199,7 +199,7 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>, 
             Some(id)
         })
         .collect();
-    let facts = Facts::new(p);
+    let facts = Facts::new(p).closed_calls(p, hot.is_none());
     let by_id = ids.iter().enumerate().filter_map(|(i, id)| Some((id.as_ref()?.as_u32(), i))).collect();
     let uses = p.funcs.iter().any(|f| f.ext.as_ref().is_some_and(|x| x.sym == "fdg_random_bits"));
     let rnd = uses.then(|| {
