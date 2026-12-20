@@ -37,6 +37,9 @@ than main, and main keeps building.
 - Keep stream cleanup on early returns even in functions without threads. The memory checks now cover the new stream
   calls. Four CSV and SQLite cases stopped growing in all three modes.
 - The image fuzzer runs with all its undefined behaviour checks. The HTTP upload test lets the OS pick the port.
+- The callback fix covers unused Objective-C arguments and address checks through helpers. The frame memory limit below
+  still applies. Shader tests cover nested buffer arguments and check the output against the CPU on Metal.
+- Benchmark rankings compare the same metric and mode, count ties and show gaps within 3% separately.
 - Check CI on the combined commit. Then run the archive trial with `draft=false`. A trial does not tag or publish.
 
 ## In main since the morning of 19 Dec
@@ -88,7 +91,8 @@ the hot reload repair and a workaround for zlib 1.2.11 in the test data generato
 - Until the complete sharing check is in main: inside `parallel for`, store only directly through the loop's own item.
 - Release builds of chains with thousands of links take seconds. The playground will allow 85 `else if`, 50 links in other
   chains and 50 levels of nesting.
-- Shaders: no pointers in GPU buffers, no Metal-only draw encoding, no helper functions that take buffers.
+- Shader helpers take storage, workgroup and uniform arrays by name. They cannot return buffers or take local arrays,
+  texture tables or mesh outputs. GPU buffers cannot contain pointers. Metal-only draw encoding is still missing.
 - Only the macOS binaries are signed.
 
 ## Stable and experimental

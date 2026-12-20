@@ -93,6 +93,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   file only when it is not the main file, repeated errors are folded.
 - Questions about a program, answered in short JSON (experimental, `fledge spec agents`): `fledge context`, `query`, `api`,
   `impact`, `verify`, `fix --preview`, `spec --json`; `fledge mcp` serves them to agents, reading only unless allowed more.
+- `fledge query dependencies` and MCP list the names a definition uses, nearest first, with the shortest distance to each.
 - `fledge fix` no longer changes files of fetched packages.
 - `fledge run --interpret` and `test --interpret`: a bytecode interpreter that makes no machine code; also for
   `eval`, `repl` and `watch`.
@@ -107,6 +108,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
     get to it, or in a function that other stages call too: use `sample_level`.
 - Fixed: an `f16` from a vertex to a fragment shader was not interpolated on Metal.
 - Functions, constants, structs and entry points of shaders may have the same name in several files.
+- Shader helpers can pass storage, workgroup and uniform arrays to other helpers. Uniforms stay read-only.
 - Experimental: tables of textures in shaders, `[texture2d; N]` (Metal with argument buffers of tier 2, SPIR-V, HLSL).
 - `fledge build --release --emit-c FILE` keeps the generated C; `--native` targets this processor only.
 - libfledge: embed the compiler in a C program (include/fledge.h, spec/embedding.md).
@@ -133,6 +135,8 @@ Measurements are in README.md and bench/*/README.md.
 - Release builds compile their C in parallel units, cache object files and keep the runtime as a precompiled header:
   rebuilding after a small change is quick.
 - Small functions of standard modules are inlined in all backends.
+- Objective-C callbacks no longer retain unused arguments or objects used only for `is_nil` and `key`.
+  Hot reload asks for a restart if the callback needs to retain different arguments.
 - Loops that store into older data free what they do not keep, in both backends; long texts and file buffers are
   freed with their region (spec/memory.md).
 - A value replaced in long-lived data (`m[k] = v` in a loop) is freed when the loop made it.
