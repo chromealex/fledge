@@ -26,7 +26,9 @@ m = re.search(r"^// ---- simd begin.*?^// ---- simd end", runtime, re.S | re.M)
 write("simd.h", open(os.path.join(here, "prelude.h")).read() + m.group(0) + "\n")
 write("part_encoding.c", renamed(read("std", "encoding.c")))
 if os.path.exists(os.path.join(root, "std", "crypto.c")):
-    write("part_crypto.c", renamed(read("std", "crypto.c")))
+    # Newer modules cache CPU features with the runtime's one-time initialization.
+    once = re.search(r"^TN [^\n]*int tn_once_first\(.*?^TN void tn_once_end[^\n]*", runtime, re.M | re.S)
+    write("part_crypto.c", (once.group(0) + "\n" if once else "") + renamed(read("std", "crypto.c")))
 if os.path.exists(os.path.join(root, "std", "lib", "jpeg.c")):
     write("part_jpeg.c", renamed(read("std", "lib", "jpeg.c")))
 if os.path.exists(os.path.join(root, "std", "lib", "png.c")):

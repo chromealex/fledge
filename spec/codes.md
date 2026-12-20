@@ -244,9 +244,7 @@ fledge fix: no
 
 ## FDG0011 data race
 
-`parallel` code changes data another thread may read, under its own name or another one (a field, an item, the result of a
-function). Write a slot of an array made before it, add to a `long` sum, or change a copy. Structs of numbers can be a
-`value struct`: the items of an array of them may be changed in place, `es[i].x += 1`.
+Parallel code changes shared data, possibly through another name. Write one slot per item or use a copy.
 
 ```wrong
 fn main() {
@@ -270,8 +268,7 @@ fledge fix: no
 
 ## FDG0012 misuse of threads
 
-Wrong use of `spawn`, `parallel`, channels or locks: `break` or `return` in `parallel for`, a `ptr` or function value sent to a thread,
-a handler, timer or spawned function value that uses a global or changes what it captured. See `fledge spec concurrency`.
+Check `spawn`, channels, locks and captures. A `parallel for` cannot break or return. See `fledge spec concurrency`.
 
 ```wrong
 fn main() {
@@ -1412,29 +1409,25 @@ fn main() {
 
 fledge fix: no
 
-## FDG1034 the same struct twice in a parallel loop
+## FDG1034 duplicate item
 
-`parallel for` changes its items in place, and one struct is two of them. Give each item its own struct. `array(n, P {..})` is one struct n times: `map(range(0, n), i => P {..})`.
+Give each parallel write its own struct.
 
 ```wrong
-struct Ent {
-	x: f64
+struct P {
+	x: int
 }
 fn main() {
-	let e = Ent { x: 0.0 }
-	let es = [e, e]
-	parallel for e in es { e.x += 1.0 }
+	parallel for p in array(2, P { x: 0 }) { p.x++ }
 }
 ```
 
 ```right
-struct Ent {
-	x: f64
+struct P {
+	x: int
 }
 fn main() {
-	let e = Ent { x: 0.0 }
-	let es = [e, Ent { x: e.x }]
-	parallel for e in es { e.x += 1.0 }
+	parallel for p in [P { x: 0 }, P { x: 0 }] { p.x++ }
 }
 ```
 
