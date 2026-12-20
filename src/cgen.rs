@@ -32,6 +32,8 @@ pub struct C<'a> {
     tidy: Option<&'a Ty>,
     /// map lookup that `m[k] = ...` can use again: variables of the map and key, and the address of the value
     found: Option<(usize, usize, String)>,
+    /// Map argument to has, the next guarded read, and the number of the pointer.
+    probe: Option<(*const Expr, *const Expr, usize)>,
     /// the loops around the current statement: a label after each, and whether it is used
     loops: Vec<(usize, bool)>,
     /// inside a C `switch` of the innermost loop, where `break` would leave only the switch
@@ -179,6 +181,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         unchecked: HashSet::new(),
         tidy: None,
         found: None,
+        probe: None,
         loops: vec![],
         in_switch: false,
         slot: None,
@@ -908,7 +911,19 @@ impl<'a> C<'a> {
         self.o.push('\n');
     }
     fn block(&mut self, b: &[Stmt]) {
-        for s in b {
+        let mut it = b.iter();
+        while let Some(s) = it.next() {
+            if let Some((map, read)) = it.as_slice().first().and_then(|next| guarded_read(s, next)) {
+                if !self.keep.discard.contains_key(&(s as *const Stmt)) {
+                    self.n += 1;
+                    self.line(format!("void *hit{} = 0;", self.n));
+                    let old = self.probe.replace((map, read, self.n));
+                    self.stmt(s);
+                    self.stmt(it.next().unwrap());
+                    self.probe = old;
+                    continue;
+                }
+            }
             self.stmt(s);
         }
     }
@@ -1116,6 +1131,47 @@ impl<'a> C<'a> {
         }
     }
 
+    /// A nested loop that only reads local data and builds values directly in an outer
+    /// arena needs no arena of its own. Leave the ownership plan of every store intact.
+    fn no_round_data(&self, b: &[Stmt]) -> bool {
+        fn reads(e: &Expr) -> bool {
+            match &e.k {
+                EK::Var(..) | EK::Int(_) | EK::Bool(_) | EK::Float(_) | EK::Str(_) => true,
+                EK::Field(x, ..) | EK::Not(x) => reads(x),
+                EK::Index(x, k) => reads(x) && reads(k),
+                EK::Call(_, _, args, Callee::Builtin(B::Has | B::Get | B::Len)) => args.iter().all(reads),
+                _ => false,
+            }
+        }
+        // Kept constructors pass the target on to their fields. A nonempty map
+        // evaluates its entries in the current arena, so it stays out.
+        fn older(e: &Expr) -> bool {
+            match &e.k {
+                EK::Struct(_, fields) => fields.iter().all(|i| older(&i.val)),
+                EK::Map(xs) => xs.is_empty(),
+                _ => reads(e),
+            }
+        }
+        b.iter().all(|s| {
+            let at = s as *const Stmt;
+            if self.keep.discard.contains_key(&at) || self.keep.drops.contains_key(&at) { return false; }
+            match (&s.k, self.keep.stores.get(&at)) {
+                (SK::If(c, x, y), None) => reads(c) && self.no_round_data(x) && self.no_round_data(y),
+                (SK::Let(.., r, _) | SK::Assign(Expr { k: EK::Var(..), .. }, None, r), None) => reads(r),
+                // A borrowed collection or struct assigned to a local only changes a pointer.
+                // Keep the store in the plan: it also tells alias analysis what may be shared.
+                (SK::Assign(Expr { k: EK::Var(..), .. }, None, r), Some(_)) => {
+                    matches!(r.ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_)) && reads(r)
+                        && !self.keep.made.contains_key(&(r as *const Expr))
+                }
+                (SK::Assign(l, None, r), Some(Target::Loop(n))) if self.sides.contains(n) => {
+                    matches!(&l.k, EK::Index(m, _) if matches!(m.ty, Ty::Map(..))) && reads(l)
+                        && !self.boxed(self.p.place(l)) && !self.keep.made.contains_key(&(r as *const Expr)) && older(r)
+                }
+                _ => false,
+            }
+        })
+    }
     /// For a loop that can free what each round made: sets the mark, and gives the code for the start of a round
     /// and after the loop.
     /// The second string goes after the loop: for a keep loop (own.rs) it leaves the side arena.
@@ -1123,6 +1179,14 @@ impl<'a> C<'a> {
         let side = self.keep.of_loop(s);
         // keep loops around this one that free what its rounds replaced
         let inner: String = self.keep.of_round(s).iter().map(|k| format!(" tn_side_round(&sv{k});")).collect();
+        if let Some(k) = side {
+            // A lazy split allocates its next piece outside the body.
+            let simple = matches!(s.k, SK::For(..)) || matches!(&s.k, SK::Each(_, _, a, ..) if !own::lazy_split(a));
+            if simple && !self.sides.is_empty() && inner.is_empty() && !self.keep.reuse.contains(&k)
+                && !self.keep.over.contains(&k) && !self.facts.objc_body(cond, body) && self.no_round_data(body) {
+                return (String::new(), String::new());
+            }
+        }
         if side.is_none() && !self.facts.cleans(cond, body) {
             return (inner, String::new());
         }
@@ -1902,7 +1966,11 @@ impl<'a> C<'a> {
                 let kv = self.expr(k);
                 let key = self.key(&k.ty, &kv);
                 let ty = self.map_ty(self.p.place(e));
-                self.tmp(&e.ty, format!("{}*({ty} *)tn_map_at({m}, {key}, {ln})", if self.boxed(&e.ty) { "*" } else { "" }))
+                let mut at = format!("tn_map_at({m}, {key}, {ln})");
+                if let Some((_, read, n)) = self.probe {
+                    if std::ptr::eq(read, e) { at = format!("(hit{n} ? hit{n} : {at})"); }
+                }
+                self.tmp(&e.ty, format!("{}*({ty} *){at}", if self.boxed(&e.ty) { "*" } else { "" }))
             }
             EK::Map(v) => {
                 let to = self.keep_to.take();
@@ -2580,7 +2648,13 @@ impl<'a> C<'a> {
             B::Split => format!("tn_split({}, {}, {ln})", a[0], a[1]),
             B::Join => format!("tn_join({}, {})", a[0], a[1]),
             B::Find => format!("tn_find({}, {})", a[0], a[1]),
-            B::Has => format!("tn_map_find({}, {}) != 0", a[0], self.key(&args[1].ty, &a[1])),
+            B::Has => {
+                let p = format!("tn_map_find({}, {})", a[0], self.key(&args[1].ty, &a[1]));
+                match self.probe {
+                    Some((m, _, n)) if std::ptr::eq(m, &args[0]) => format!("(hit{n} = {p}) != 0"),
+                    _ => format!("{p} != 0"),
+                }
+            }
             B::Get => {
                 self.n += 1;
                 let Ty::Map(_, t) = &args[0].ty else { unreachable!() };
@@ -2627,6 +2701,26 @@ fn bit_scan(cond: &Expr, body: &[Stmt], locals: &[Ty]) -> Option<String> {
         int64_t next = scan ? (int64_t)v{i} + __builtin_ctzll(scan) : v{end};
         v{i} = next < v{end} ? (int32_t)next : v{end};
     }}"))
+}
+
+/// In `if !has(m,k) { ... }; x = m[k]`, a hit reaches the read without executing the body.
+/// On a miss the body may change either argument, so keep the full checked lookup there.
+fn guarded_read(s: &Stmt, next: &Stmt) -> Option<(*const Expr, *const Expr)> {
+    let SK::If(test, _, no) = &s.k else { return None };
+    if !no.is_empty() { return None; }
+    let EK::Not(call) = &test.k else { return None };
+    let EK::Call(_, _, args, Callee::Builtin(B::Has)) = &call.k else { return None };
+    let read = match &next.k {
+        SK::Let(.., e, _) | SK::Assign(Expr { k: EK::Var(..), .. }, None, e) => e,
+        _ => return None,
+    };
+    let EK::Index(m, k) = &read.k else { return None };
+    let same = match (&args[0].k, &m.k) {
+        (EK::Var(_, i), EK::Var(_, j)) => i == j,
+        (EK::Field(a, .., i), EK::Field(b, .., j)) => i == j && var(a)? == var(b)?,
+        _ => false,
+    };
+    (same && var(&args[1])? == var(k)?).then_some((&args[0], read))
 }
 
 fn copy(k: usize) -> String {

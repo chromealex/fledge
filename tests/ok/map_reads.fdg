@@ -1,0 +1,100 @@
+struct Directory {
+	table: {str: int}
+}
+
+test "initialise an absent key and read a present one" {
+	let d = Directory { table: {} }
+	var made = 0
+	var total = 0
+	for i in 0..400 {
+		let k = str(i%50)
+		if !has(d.table, k) {
+			d.table[k] = i
+			made += 1
+		}
+		let x = d.table[k]
+		total += x
+	}
+	assert made==50&&total==9800
+}
+
+test "a miss may change the map and key" {
+	var m = {1: 10}
+	var k = 2
+	if !has(m, k) {
+		m = {3: 30}
+		k = 3
+	}
+	let x = m[k]
+	assert x==30
+	let a = Directory { table: { "q": 7 } }
+	let b = Directory { table: { "q": 9 } }
+	let key = "q"
+	if !has(a.table, key) {
+		a.table[key] = 4
+	}
+	let value = b.table[key]
+	assert value==9
+}
+
+test "a nonempty else branch may invalidate the old slot" {
+	let m = {0: 12}
+	let k = 0
+	if !has(m, k) {
+		m[k] = 32
+	} else {
+		for i in 0..100 {
+			m[i] = i
+		}
+	}
+	let x = m[k]
+	assert x==0
+}
+
+struct Node {
+	children: {int: Node}
+	count: int
+}
+
+test "nested inserts place every child in the outer arena" {
+	let root = Node { children: {}, count: 0 }
+	for i in 0..200 {
+		var n = root
+		for k in [i%8, i%25, i%40] {
+			if !has(n.children, k) {
+				n.children[k] = Node { children: {}, count: 0 }
+			}
+			n = n.children[k]
+		}
+		n.count += 1
+	}
+	for i in 0..200 {
+		assert root.children[i%8].children[i%25].children[i%40].count==1
+	}
+}
+
+test "a write through an alias separates the test and read" {
+	let m = {0: 12}
+	let k = 0
+	if !has(m, k) {
+		m[k] = 77
+	}
+	let alias = m
+	alias[0] = 9
+	let x = m[k]
+	assert x==9
+}
+
+test "nested loops keep strings and split pieces after the iteration" {
+	let words: {str: str} = {}
+	for n in 0..50 {
+		for part in split("x,y,z", ",") {
+			words[part] = part+str(n)
+		}
+	}
+	assert words["x"]=="x49"&&words["z"]=="z49"
+}
+
+fn main() {
+	print("map reads")
+}
