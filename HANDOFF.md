@@ -16,7 +16,7 @@ The owner moved all work planned for 1.1 into 1.0 except the compiler written in
 The [roadmap](release-1.0-rev2/ROADMAP-1.0.md) and ACCEPTANCE.json list the work by stage.
 Every new item needs evidence before the tag. A planned feature can still be missing from the current preview.
 
-- Since `17664c7d`, local checks have removed 1,242 of 1,482 entries from `tests/growth_known.txt`.
+- Since `17664c7d`, local checks have removed 1,281 of 1,482 entries from `tests/growth_known.txt`.
   Recheck the remaining cases on CI.
 - Finish memory in system callbacks. Check sharing before adding
   parallel row fills or marking C libraries safe for concurrent calls.
@@ -57,7 +57,8 @@ than main, and main keeps building.
 - The memory tests have no known growth entries for run or release. Replacing a field of a fresh local in a
   counted loop removed 40 interpreter entries. A direct setter on the same kind of local removed 40 more.
   Both interpreters now reclaim discarded pushes on private stacks, removing another 40 entries.
-  Check the remaining 240 and system callbacks separately. The growth test does not replace a long-running server test.
+  Independent assignments to globals in fixed interpreter code removed 39 more. The JSON reader still grows.
+  Check the remaining 201 and system callbacks separately. The growth test does not replace a long-running server test.
 
 ## In main since the morning of 19 Dec
 
