@@ -58,6 +58,22 @@ test "vectors are values" {
 	assert many[2].x==5.0
 }
 
+test "filled vectors and matrices keep independent lanes" {
+	var v = vec3(1.0, -2.0, 3.0)
+	let points = array(4097, v)
+	v.x = 8.0
+	points[0].y = 7.0
+	assert points[0].x==1.0&&points[1].y==-2.0&&points[4096].z==3.0
+	push(points, v)
+	assert len(points)==4098&&points[4097].x==8.0
+	let ms = array(128, vector.identity())
+	ms[0][1].y = 0.0
+	assert ms[0][1].y==0.0&&ms[127][1].y==1.0
+	let empty = array(0, v)
+	push(empty, v)
+	assert len(empty)==1&&empty[0].x==8.0
+}
+
 test "cross product follows the right hand" {
 	let x = vec3(1.0, 0.0, 0.0)
 	let y = vec3(0.0, 1.0, 0.0)

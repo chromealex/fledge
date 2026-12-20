@@ -400,6 +400,7 @@ impl Look<'_> {
             B::Checked => (true, true, Some(2)),
         };
         let makes = !matches!(b, B::Globals | B::Wrap | B::Checked | B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::Contract | B::Line | B::CallLine | B::WriteFile | B::FileExists | B::Snap)
+            && !(b == B::F32 && a[0].ty != Ty::Str)
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse)
             && !(b == B::Copy && plain(&a[0].ty, self.values));

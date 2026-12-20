@@ -753,6 +753,16 @@ impl<'a> C<'a> {
             let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{ {} }}", c_call(x, self.ln(f.sp.line), js));
             return;
         }
+        // A prelude fill pushes n independent copies. Compiled vectors and matrices
+        // live inline, so one array fill copies every lane. The original loop
+        // over 0..n returns an empty array when n is negative.
+        if self.dbg.is_none() && !self.trace && f.sp.e == 0 && f.nparams == 2 && f.name.starts_with("shader_fill_") && p.is_value(&f.locals[1]) {
+            let s = self.sig(i, f);
+            let size = self.size(&f.locals[1]);
+            let ln = self.ln(f.sp.line);
+            let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{ return tn_arr_fill(v0 > 0 ? v0 : 0, &v1, {size}, {ln}); }}");
+            return;
+        }
         for k in (0..=unroll(i, f)).rev() {
             // copy k of a recursive function calls copy k + 1, and the last one calls the function itself
             let s = self.sig(i, f);
