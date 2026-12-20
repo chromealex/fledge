@@ -262,6 +262,8 @@ store() {
         code=$?
         if [ "$1" = order ]; then
             [ "$code" = 0 ] && [ "$out" = $'3 1 2 1 4 1 3\nend' ] || fail "side effects $m: $out"
+        elif [ "$1" = mutable_fresh ] || [ "$1" = nested_short ] || [ "$1" = owner_param_once ] || [ "$1" = array_owner_once ] || [ "$1" = map_replaced ] || [ "$1" = array_grown ]; then
+            [ "$code" = 0 ] && [ "$out" = end ] || fail "$1 $m: $out"
         elif [ "$1" = alias_order ]; then
             [ "$code" = 0 ] && [ "$out" = $'1 1\nend' ] || fail "alias side effects $m: $out"
         else
@@ -283,6 +285,17 @@ store alias_pop 'len(xs)>0 of More failed: len(xs) = 0' 23
 store alias_parent 'r.x<=5 of Box failed: r.x = 8' 8
 store alias_loop 'xs[0].x<=5 of Row failed: len(xs) = 1' 28
 store alias_order
+for k in mutable_rebind mutable_snapshot owner_param_alias; do store "$k" 'len(xs)<2 of Bag failed: len(xs) = 2' 13; done
+for k in owner_param array_owner array_capture map_owner; do store "$k" 'r.x<=5 of Box failed: r.x = 8' 8; done
+store array_owner_once
+store map_replaced
+store array_grown
+store owner_param_item 'xs[0].x<=5 of Row failed: len(xs) = 1' 28
+store nested_pop 'len(xs)>0 of More failed: len(xs) = 0' 23
+store nested_return 'len(xs)>0 of More failed: len(xs) = 0' 23
+store owner_param_once
+store mutable_fresh
+store nested_short
 
 [ $bad = 0 ] && echo "invariants: $n cases passed"
 exit $bad

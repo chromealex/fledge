@@ -1035,7 +1035,7 @@ fn before_returns(b: &mut Vec<Stmt>, join: &dyn Fn() -> Stmt) {
 }
 
 /// The direct parts of an expression, except those of a match.
-fn kids(e: &mut Expr) -> Vec<&mut Expr> {
+pub(crate) fn kids(e: &mut Expr) -> Vec<&mut Expr> {
     match &mut e.k {
         EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) | EK::Cap(x, _) | EK::Fun(_, x) | EK::Generic(_, x) => vec![&mut **x],
         EK::Bin(_, l, r) | EK::Index(l, r) => vec![&mut **l, &mut **r],

@@ -47,6 +47,20 @@ fn change(r: Inner, n: int) {
 	r.x = 1
 }
 
+fn set_child(r: Inner, n: int) {
+	r.x = n
+}
+
+fn add_then_repair(xs: [int], n: int) {
+	push(xs, n)
+	print("too late")
+	pop(xs)
+}
+
+fn take_one(m: More) -> int {
+	return pop(m.xs)
+}
+
 fn main() {
 	let a = args()
 	let n = int(a[1])
@@ -113,6 +127,96 @@ fn main() {
 			let ys = bags[index(log)].xs
 			push(ys, n)
 			print($"{len(log)} {len(ys)}")
+		}
+		"array_owner" => {
+			let other = Box { r: Inner { x: 2 } }
+			let refs = [o.r, other.r]
+			refs[index(log)].x = -n
+		}
+		"array_capture" => {
+			let other = Box { r: Inner { x: 2 } }
+			let refs = [o.r, other.r]
+			var i = index(log)
+			let child = refs[i]
+			i = 1
+			assert i==1&&len(log)==1
+			child.x = -n
+		}
+		"array_owner_once" => {
+			let refs = [o.r]
+			refs[index(log)].x = 4
+			assert len(log)==1&&o.r.x==4
+		}
+		"map_owner" => {
+			let other = Box { r: Inner { x: 2 } }
+			let refs = { "a": o.r, "b": other.r }
+			let key = "b"
+			change(refs[key], -n)
+		}
+		"map_replaced" => {
+			let refs = { "a": o.r }
+			refs["b"] = Inner { x: 2 }
+			refs["b"].x = -n
+			assert o.r.x==1&&refs["b"].x==8
+		}
+		"array_grown" => {
+			let refs = [o.r]
+			push(refs, Inner { x: 2 })
+			refs[1].x = -n
+			assert o.r.x==1&&refs[1].x==8
+		}
+		"mutable_rebind" => {
+			let first = Bag { xs: [] }
+			let next = Bag { xs: [1] }
+			var ys = first.xs
+			if n<0 {
+				ys = next.xs
+			}
+			push(ys, n)
+		}
+		"mutable_snapshot" => {
+			let first = Bag { xs: [1] }
+			var ys = first.xs
+			let saved = ys
+			ys = []
+			push(saved, n)
+		}
+		"mutable_fresh" => {
+			let first = Bag { xs: [1] }
+			var ys = first.xs
+			ys = []
+			push(ys, n)
+			push(ys, n)
+			assert len(first.xs)==1&&len(ys)==2
+		}
+		"owner_param" => change(o.r, -n)
+		"owner_param_item" => {
+			let row = Row { xs }
+			change(row.xs[index(log)], -n)
+		}
+		"owner_param_once" => {
+			let row = Row { xs }
+			set_child(row.xs[index(log)], 3)
+			assert len(log)==1&&row.xs[0].x==3
+		}
+		"owner_param_alias" => {
+			let b = Bag { xs: [1] }
+			var ys: [int] = []
+			ys = b.xs
+			add_then_repair(ys, n)
+		}
+		"nested_pop" => {
+			let more = More { xs: [1] }
+			print(1+pop(more.xs))
+		}
+		"nested_return" => {
+			let more = More { xs: [1] }
+			print(take_one(more))
+		}
+		"nested_short" => {
+			let more = More { xs: [1] }
+			assert n<0||pop(more.xs)>0
+			assert len(more.xs)==1
 		}
 		"original" => xs[index(log)].x += right(log, xs)
 		"value" => vs[index(log)].x += n

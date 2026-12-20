@@ -50,9 +50,19 @@ struct Range {
 - A local `let` keeps the enclosing structs of a shared field or item. After `let items = o.items`,
   `push(items, x)` checks the same `o` even if the variable now names a different object.
   The same applies to a chain of such names and to items of a `for` loop. A value struct is a copy.
-- Limits: no invariants on generic structs. No checks on writes by C or on a built-in mutation inside a
-  larger expression. There are no back pointers. An alias passed through a call, a mutable variable or
-  another container need not retain checks of its enclosing structs.
+- A mutable alias of a field keeps the checks of the object it currently selects. Reassigning it to a
+  fresh array clears those checks. An earlier `let` still checks the object it selected.
+- A direct call such as `change(o.r)` or `change(row.items[i])` can carry the parent checks into the
+  called function. A store there checks the parent before the next statement. A nested `pop` or
+  `remove` of such a field checks its parent where the expression runs, including in a short-circuit test.
+- Local literals such as `let refs = [a.r, b.r]` or `let refs = { "a": a.r, "b": b.r }` keep
+  the corresponding parent for each item when the container is used only for indexed reads.
+  The index of `refs[next()].x = n` runs once and the check uses the selected parent.
+- Limits: no invariants on generic structs or checks on writes by C. There are no back pointers.
+  Checks of enclosing structs can be lost when an alias goes through a container that escapes or changes membership, a function
+  value, multiple calls, a function with inline or parallel code, or a complex receiver. Bind a
+  selected field to a local `let` before passing it. Prefer a separate statement for a mutation
+  inside a match value or an inline function.
 - `json.read` and `config.read` give a value that breaks the invariant as their error (`T!`), with the
   message of FDG1028 (not in release builds without `--contracts=all`).
 - The `"line"` of a false `requires` is the line of the call, `"clause_line"` that of the clause (with
