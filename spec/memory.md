@@ -186,7 +186,14 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
   before the loop. Neither bound nor the right side may refer to that local. In a run without hot reload,
   the loop can also call a function whose entire body sets one field of its first argument to its second
   argument. Embedded programs keep the conservative behaviour because the host may replace the function.
-  Earlier aliases or a different array slot each round need the compiled backends for reuse.
+  Earlier aliases rule out this field optimization.
+- For a private array the interpreters can also reclaim earlier rounds of
+  `for i in 0..n { a[i%k] = value }` with a positive integer constant `k`. The start must be known to
+  be nonnegative and the counter an `int`. An array literal, `array` or `map` must create the local
+  immediately before the loop. The bounds and value must have no access to that array. The same
+  restrictions on the value apply as for global writes below. Each index check and write still runs.
+  The last `k` rounds stay live, including when the loop ends partway through a pass over the array.
+  In a shorter loop every round stays live. Earlier values in untouched slots remain available.
 - In fixed interpreter code a counted loop can also overwrite a [global](globals.md#memory) directly.
   Its only statement must assign an independent value. The check follows calls and captures because
   even a pure helper can read the previous global. The only exception to the purity requirement is

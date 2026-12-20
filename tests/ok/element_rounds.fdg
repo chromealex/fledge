@@ -1,0 +1,103 @@
+fn fill(n: int) -> [[int]] {
+	let a = map(range(0, 7), x => [-x-1])
+	for i in 0..n { a[i%5] = [i] }
+	return a
+}
+
+test "all live slots survive a partial last pass, short loops and empty ranges" {
+	for n in [-2147483648, -1, 0, 1, 4, 5, 6, 9, 10, 11, 4003] {
+		let a = fill(n)
+		let other = array(4096, -2)
+		assert other[0]==-2
+		for j in 0..7 {
+			if j<n&&j<5 {
+				assert a[j][0]==j+(n-1-j)/5*5
+			} else {
+				assert a[j][0]==-j-1
+			}
+		}
+	}
+}
+
+test "nonzero starts, one destination and a shared initial row" {
+	let old = [42]
+	let a = [old, old, old, old]
+	for i in 7..4002 { a[i%3] = [i] }
+	let b = array(1, [0])
+	for i in 0..4003 { b[i%1] = [i] }
+	let c = [[-1]]
+	for i in 2147483640..2147483647 { c[i%1] = [i] }
+	old[0] = 9
+	assert a[0][0]==3999&&a[1][0]==4000&&a[2][0]==4001&&a[3][0]==9
+	assert b[0][0]==4002&&c[0][0]==2147483646
+}
+
+fn publish(all: [[[int]]], a: [[int]], bound: int) -> int {
+	push(all, a)
+	return bound
+}
+
+test "a bound may export a reference before the first store" {
+	let all: [[[int]]] = []
+	let a = [[0], [0], [0]]
+	for i in 0..publish(all, a, 3000) {
+		a[i%3] = [all[0][i%3][0]+1]
+	}
+	let b = [[0], [0], [0]]
+	for i in publish(all, b, 0)..3000 {
+		b[i%3] = [all[1][(i+2)%3][0]+1]
+	}
+	assert len(all)==2&&a[2][0]==1000&&b[2][0]==3000
+}
+
+fn save(all: [[int]], i: int) -> [int] {
+	let row = [i]
+	push(all, row)
+	return row
+}
+
+fn slot(log: [int], i: int) -> int {
+	push(log, i)
+	return i%2
+}
+
+test "results retained by a helper, reads through the array and observable indices" {
+	let saved: [[int]] = []
+	let a = [[0], [0]]
+	for i in 0..4000 { a[i%2] = save(saved, i) }
+	let b = [[0], [0]]
+	for i in 0..4000 { b[i%2] = [b[(i+1)%2][0]+1] }
+	let log: [int] = []
+	let c = [[0], [0]]
+	for i in 0..4000 { c[slot(log, i)] = [i] }
+	assert len(saved)==4000&&len(log)==4000
+	for i in 0..4000 { assert saved[i][0]==i&&log[i]==i }
+	assert a[0][0]==3998&&b[1][0]==4000&&c[1][0]==3999
+}
+
+fn leave() -> [[int]] {
+	let a = [[-1], [-1], [-1]]
+	for i in 0..4000 {
+		a[i%3] = match i { 5 => return a, _ => [i] }
+	}
+	return []
+}
+
+test "a match can leave or skip a planned replacement" {
+	let a = [[-1], [-1], [-1]]
+	for i in 0..4000 {
+		a[i%3] = match i { 4 => break, _ => [i] }
+	}
+	let b = [[-1], [-1], [-1]]
+	for i in 0..4000 {
+		b[i%3] = match i { 3999 => continue, _ => [i] }
+	}
+	let c = leave()
+	let other = array(4096, -1)
+	assert a[0][0]==3&&a[1][0]==1&&a[2][0]==2
+	assert b[0][0]==3996&&b[1][0]==3997&&b[2][0]==3998
+	assert c[0][0]==3&&c[1][0]==4&&c[2][0]==2&&other[0]==-1
+}
+
+fn main() {
+}

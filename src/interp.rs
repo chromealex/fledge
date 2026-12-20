@@ -1283,6 +1283,26 @@ impl<'a> C<'a> {
         })
     }
 
+    /// With i % k as the only destination, a successful loop writes every
+    /// used slot again in its last k rounds. Until then only the array
+    /// header and bounds are read: the outer array is private, and even a
+    /// read of it in an initializer or a possible early exit rules this out.
+    /// Keep all the real assignments, including their ordinary index checks.
+    fn element_period(&self, body: &[Stmt], prev: Option<&Stmt>, from: &Expr, end: &Expr, counter: usize) -> Option<i32> {
+        let [Stmt { k: SK::Assign(l, None, r), .. }] = body else { return None };
+        let EK::Index(a, index) = &l.k else { return None };
+        let EK::Bin(Op::Rem, i, divisor) = &index.k else { return None };
+        let EK::Int(k) = divisor.k else { return None };
+        let Some(SK::Let(.., init, local)) = prev.map(|s| &s.k) else { return None };
+        if !self.fixed_code || from.ty != Ty::Int || end.ty != Ty::Int || from.rg.0 < 0 ||
+            !(1..=i32::MAX as i128).contains(&k) || crate::fast::var(i) != Some(counter) ||
+            !matches!(a.ty, Ty::Arr(_)) || crate::fast::var(a) != Some(*local) ||
+            !matches!(init.k, EK::Array(_) | EK::Call(_, _, _, Callee::Builtin(B::Array | B::Map))) ||
+            !independent(from, *local) || !independent(end, *local) || !independent(r, *local) ||
+            !crate::check::global::independent_initializer(self.p, r, &self.facts) { return None; }
+        Some(k as i32)
+    }
+
     /// A push followed by an optional, discarded pop on a private stack.
     /// Only a round which restores the length and did not grow the backing
     /// store may be released. No initializer or bound may share the stack.
@@ -1499,7 +1519,8 @@ impl<'a> C<'a> {
                 let ln = s.sp.line as i64;
                 let before = self.leaves;
                 let clean = self.cleans(None, body);
-                let rounds = clean || self.overwrites_local(body, prev, from, z);
+                let period = self.element_period(body, prev, from, z, *id);
+                let rounds = clean || period.is_some() || self.overwrites_local(body, prev, from, z);
                 let stack = if rounds { None } else { self.local_stack(body, prev, from, z) };
                 let pool = clean && self.facts.objc_body(None, body);
                 let unsigned = from.ty == Ty::U64;
@@ -1529,7 +1550,8 @@ impl<'a> C<'a> {
                     while less(i) {
                         m.tick(ln);
                         m.put(id, i);
-                        if rounds {
+                        // Release the prefix once more before the first retained store.
+                        if rounds && period.is_none_or(|k| i <= z - k as V) {
                             unsafe { tn_release(mark) };
                             if pool {
                                 unsafe { tn_objc_pool() };

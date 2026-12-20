@@ -969,7 +969,8 @@ impl<'c, 'a> Bc<'c, 'a> {
             SK::For(_, _, from, z, body, id) => {
                 let clean = self.c.cleans(None, body);
                 let pool = clean && self.c.facts.objc_body(None, body);
-                let rounds = clean || self.c.overwrites_local(body, prev, from, z);
+                let period = self.c.element_period(body, prev, from, z, *id);
+                let rounds = clean || period.is_some() || self.c.overwrites_local(body, prev, from, z);
                 let stack = if rounds { None } else { self.c.local_stack(body, prev, from, z) };
                 // the loop variable cannot change in the body, so it is the counter
                 let i = *id as R;
@@ -984,9 +985,18 @@ impl<'c, 'a> Bc<'c, 'a> {
                     z
                 };
                 let mark = self.mark(rounds);
+                // Both operands are int. Compute end - period as long even for
+                // an empty range ending at the smallest int.
+                let retain_from = period.map(|k| {
+                    let first = self.tmp();
+                    self.emit(I::AddLK(first, end, -k));
+                    first
+                });
                 let skip = self.emit(I::JGe(i, end, NONE));
                 let start = self.here();
+                let keep = retain_from.map(|first| self.emit(I::JGt(i, first, NONE)));
                 self.release(mark, pool);
+                if let Some(j) = keep { self.patch(j, self.here()); }
                 self.loops.push(Loop { breaks: vec![], conts: vec![] });
                 // The stack keeps its buffer on pop. Save its old length
                 // and capacity (the second i32 of tn_arr) across the body.
