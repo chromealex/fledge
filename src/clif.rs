@@ -2215,6 +2215,43 @@ impl<'a> G<'_, 'a> {
             _ => None,
         }
     }
+    /// Divide by a positive power of two using constant shifts of the two words.
+    /// Cranelift can lower a shift of the whole i128 as a variable shift.
+    fn wide_div_pow2(&mut self, a: Value, b: Value, unsigned: bool) -> Option<Value> {
+        let dfg = &self.b.func.dfg;
+        let InstructionData::Binary { opcode: Opcode::Iconcat, args: [lo, hi] } = dfg.insts[dfg.value_def(b).inst()?] else {
+            return None;
+        };
+        let d = (self.constant(hi)? as u128) << 64 | self.constant(lo)? as u64 as u128;
+        if !d.is_power_of_two() || !unsigned && d > i128::MAX as u128 {
+            return None;
+        }
+        let k = d.trailing_zeros() as i64;
+        if k == 0 {
+            return Some(a);
+        }
+        // A signed shift rounds down. Add d-1 only to negative dividends to round toward zero.
+        let sum = if unsigned {
+            a
+        } else {
+            let (_, hi) = self.b.ins().isplit(a);
+            let sign = self.b.ins().sshr_imm_u(hi, 63);
+            let lo = self.b.ins().band_imm_u(sign, (d - 1) as i64);
+            let hi = self.b.ins().band_imm_u(sign, ((d - 1) >> 64) as i64);
+            let bias = self.b.ins().iconcat(lo, hi);
+            self.b.ins().iadd(a, bias)
+        };
+        let (lo, hi) = self.b.ins().isplit(sum);
+        let shift = |g: &mut Self, k| if unsigned { g.b.ins().ushr_imm_u(hi, k) } else { g.b.ins().sshr_imm_u(hi, k) };
+        let (lo, hi) = if k < 64 {
+            let lo = self.b.ins().ushr_imm_u(lo, k);
+            let carry = self.b.ins().ishl_imm_u(hi, 64 - k);
+            (self.b.ins().bor(lo, carry), shift(self, k))
+        } else {
+            (shift(self, k - 64), if unsigned { self.int(0) } else { shift(self, 63) })
+        };
+        Some(self.b.ins().iconcat(lo, hi))
+    }
     /// `old op r`, where `old` is stored as a `t`.
     fn update(&mut self, op: Op, t: &Ty, old: Value, r: &'a Expr, ln: usize) -> Value {
         let v = self.expr(r);
@@ -2357,6 +2394,11 @@ impl<'a> G<'_, 'a> {
             _ => {}
         }
         if t.is_128() && matches!(op, Op::Div | Op::Rem) {
+            if op == Op::Div {
+                if let Some(q) = self.wide_div_pow2(a, b, t.unsigned()) {
+                    return q;
+                }
+            }
             let (o, l) = (self.int((op == Op::Rem) as i64), self.int(ln as i64));
             return self.rt(if *t == Ty::I128 { "tn_div_i128" } else { "tn_div_u128" }, &[a, b, o, l]).unwrap();
         }

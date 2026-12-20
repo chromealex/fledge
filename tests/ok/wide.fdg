@@ -59,6 +59,29 @@ test "arithmetic" {
 	f <<= 2
 	assert f==2545233920000
 }
+test "wide division by powers of two rounds toward zero" {
+	let signed: [i128] = [LOW, LOW+1, -4294967297, -4294967296, -4294967295, -1, 0, 1, 4294967297, PRIME]
+	for x in signed {
+		assert x/1==x&&x/2==x/id(2)
+		assert x/4294967296==x/id(4294967296)
+		assert x/0x8000000000000000==x/id(0x8000000000000000)
+		assert x/0x10000000000000000==x/id(0x10000000000000000)
+		assert x/0x40000000000000000000000000000000==x/id(0x40000000000000000000000000000000)
+		assert x/LOW==x/id(LOW)&&x/-2==x/id(-2)
+		assert x/0x10000000000000001==x/id(0x10000000000000001)
+		var q = x
+		q /= 4294967296
+		assert q==x/id(4294967296)
+	}
+	let unsigned: [u128] = [0, 1, 4294967297, u128(PRIME), u128(LOW), TOP]
+	for x in unsigned {
+		assert x/1==x&&x/2==x/un(2)
+		assert x/0x8000000000000000==x/un(0x8000000000000000)
+		assert x/0x10000000000000000==x/un(0x10000000000000000)
+		assert x/0x80000000000000000000000000000000==x/un(0x80000000000000000000000000000000)
+	}
+}
+
 test "conversions" {
 	let l: i128 = 9223372036854775807
 	assert long(l)==9223372036854775807&&int(id(-5))==-5&&long(id(-9223372036854775808))<0&&long(un(7))==7
