@@ -175,5 +175,30 @@ test "both a captured scalar and an inner array can read the previous grid" {
 	assert alias.grid[0][0]==16001
 }
 
+test "repeated words preserve signed bits, references and empty options" {
+	let source = Box { n: 1, row: [7] }
+	for n in [0, 1, 2, 3, 5, 15, 64, 511, 512, 513] {
+		let words: [u64] = array(n, 0xFE12_3456_789A_BCDE)
+		let ints: [long] = array(n, -9223372036854775808)
+		let real = array(n, -1.25)
+		let refs = array(n, "value")
+		let opts: [Box?] = array(n, none)
+		assert len(words)==n&&len(ints)==n&&len(real)==n&&len(refs)==n&&len(opts)==n
+		for i in 0..n {
+			assert words[i]==0xFE12_3456_789A_BCDE&&ints[i]==-9223372036854775808
+			assert real[i]==-1.25&&opts[i]==none&&refs[i]=="value"
+		}
+		push(words, 17)
+		assert len(words)==n+1&&words[n]==17
+		if n>0 {
+			refs[0] = "edited"
+			opts[0] = source
+			if n>1 {
+				assert opts[n-1]==none&&refs[n-1]=="value"
+			}
+		}
+	}
+}
+
 fn main() {
 }

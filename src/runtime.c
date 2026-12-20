@@ -2325,6 +2325,15 @@ __attribute__((noinline)) static tn_arr *tn_arr_fill_with(int64_t n, const void 
 }
 // array(n, value); x is the address of one item. Inlined, so that clang knows the length and can leave out checks.
 TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t line) {
+    // A small array of words fits in one allocation. Copy each item straight
+    // from x so a constant length can turn into a few stores.
+    if (size == 8 && (uint64_t)n <= TN_SMALL / 8) {
+        tn_arr *a = tn_alloc((int64_t)sizeof(tn_arr) + n * 8);
+        a->len = a->cap = (int32_t)n;
+        a->p = n ? a + 1 : 0;
+        for (int64_t i = 0; i < n; i++) memcpy((char *)a->p + i * 8, x, 8);
+        return a;
+    }
     uint64_t b[2] = { 0, 0 };
     if (size > 16) return tn_arr_fill_with(n, x, size, line); // a value struct (spec/values.md)
     memcpy(b, x, (size_t)size);
