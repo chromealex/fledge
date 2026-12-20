@@ -561,6 +561,28 @@ def public_groups():
                         score["ties" if ties(v, best, TOL, False) else "wins" if v < best else "losses"] += 1
                 m["score"] = score
                 metrics[key] = m
+            # Compare median process CPU separately from the fastest wall time.
+            cpu = {k: {} for k, _ in langs}
+            by_label = {label: k for k, label in langs}
+            for t, test in tests.items():
+                for col, sample in test.get("repeats", {}).items():
+                    label = col.split(" #")[0]
+                    if "cpu_ms" in sample and label in rows[t]:
+                        values = cpu[by_label[label]]
+                        values[t] = min(sample["cpu_ms"], values.get(t, math.inf))
+            if cpu["fledge"]:
+                tasks = list(cpu["fledge"])
+                sources = [tests[t]["source"] for t in tasks]
+                m = metric(langs, cpu, tasks, "ms", "median process CPU time", "user plus system time",
+                           sources, ["For multiple implementations the lowest median CPU time is shown."])
+                info = [raw[t].get(mode + "_run", raw[t]) for t in tasks]
+                days = date_span([x["date"] for x in info])
+                load_range = [x[k] for x in info for k in ("load_before", "load_after")]
+                counts = [s["count"] for t in tasks for s in tests[t]["repeats"].values()]
+                repeats = str(min(counts)) if min(counts) == max(counts) else f"{min(counts)}–{max(counts)}"
+                desc = f"Apple M3 Ultra, {days}, load {min(load_range):.0f}–{max(load_range):.0f}, median of {repeats}"
+                m["suites"] = [{"name": name, "measured": desc, "tests": tasks}]
+                metrics["process"] = m
             groups.append({"id": f"public-{folder}-{mode}", "mode": mode, "name": name, "baseline": "fledge",
                            "languages": [{"id": k, "name": label, "readme": True} for k, label in langs],
                            "suites": [{"name": name, "measured": measured, "tests": list(rows)}],

@@ -94,6 +94,13 @@ try {
 					return ordered;
 				});
 			}));
+		const cpuCharts = page.locator('#public [data-chart$="-process"]');
+		for (const section of await cpuCharts.all()) {
+			const id = await section.getAttribute("data-chart");
+			await page.goto(at.split("#")[0] + "#" + id);
+			await section.locator(".plot").waitFor({ state: "visible", timeout: T });
+			await section.locator('button[data-id="fledge"]').waitFor({ state: "visible", timeout: T });
+		}
 		await page.goto(at.split("#")[0] + "#public-hanabi-interp-memory");
 		await page.waitForSelector("#public-hanabi-interp-memory", { timeout: T });
 		const linked = await open(page) === "public";

@@ -284,6 +284,18 @@ for group in groups:
             assert test["interleaved"] == info.get("interleaved", False)
             assert round(min(r["rss_kib"] for r in runs) / 1024, 1) == result["mb"]
     assert group["languages"][0]["name"] == ("Fledge release" if mode == "compiled" else "Fledge interp")
+    cpu_tasks = [t for t, test in group["tests"].items()
+                 if any("cpu_ms" in x for x in test.get("repeats", {}).values())]
+    cpu = group["metrics"].get("process")
+    assert bool(cpu) == bool(cpu_tasks)
+    if cpu:
+        assert cpu["tests"] == cpu_tasks and cpu["unit"] == "ms"
+        assert cpu["source"] == [group["tests"][t]["source"] for t in cpu_tasks]
+        for col in group["languages"]:
+            for index, t in enumerate(cpu_tasks):
+                candidates = [s["cpu_ms"] for k, s in group["tests"][t]["repeats"].items()
+                              if k.split(" #")[0] == col["name"]]
+                assert cpu["series"].get(col["id"], [None]*len(cpu_tasks))[index] == min(candidates, default=None)
     for key, field in [("time", "s"), ("memory", "mb")]:
         m = group["metrics"][key]
         assert m["tests"] == [t for t, row in data.items() if row[mode]]
@@ -310,6 +322,18 @@ with patch.object(summary, "load", return_value=sample), patch.object(summary, "
     c, i = summary.public_groups()[:2]
     assert "2026-12-20, load 7–8" in c["suites"][0]["measured"]
     assert "2026-12-18, load 2–3" in i["suites"][0]["measured"]
+
+# The fastest program by elapsed time can be different from the one with the lowest median CPU.
+sample["task"]["compiled_run"]["samples_file"] = "mock.jsonl"
+fake = {k: {"count": 3, "cpu_ms": v}
+        for k, v in [("Fledge release", 2), ("Fledge fast", 1), ("Go #1", 1.8), ("Go #2", 2.2)]}
+with patch.object(summary, "load", return_value=sample), patch.object(summary, "final", return_value={}), \
+        patch.object(summary, "repeat_times", return_value=fake):
+    c, i = summary.public_groups()[:2]
+    cpu = c["metrics"]["process"]
+    assert cpu["series"] == {"fledge": [2], "fledge-fast": [1], "go": [1.8]}
+    assert "2026-12-20, load 7–8, median of 3" in cpu["suites"][0]["measured"]
+    assert "process" not in i["metrics"]
 
 # A compiler comparison must preserve the interpreter row, including its measurement date.
 from public import common as public_bench

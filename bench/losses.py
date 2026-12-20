@@ -176,6 +176,8 @@ def chart_rows(summary):
     # Keep chart comparisons separate. Some also appear in the Markdown tables.
     for group in [*summary["groups"], summary["channels"], summary["latency"], *summary["public"]]:
         for name, m in group["metrics"].items():
+            if name == "process" and group["id"].startswith("public-"):
+                continue  # Count all builds from the repeat tables below, including this baseline.
             labels = {l["id"]: l["name"] for l in m.get("languages", group["languages"])}
             base = group["baseline"]
             table = f"{group['id']} / {name}"

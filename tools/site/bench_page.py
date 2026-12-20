@@ -214,7 +214,7 @@ def repeat_table(group, link):
 def public_panel(summary, link):
     """Compare only implementations of the same suite at the same input size."""
     out = ['<section id="public" class="panel"><h2>Public suites</h2>',
-           '<p>Open a suite to compare run time and peak memory. Each row scores run time against the fastest '
+           '<p>Compare elapsed time, peak memory and, where recorded, process CPU time. Each row scores run time against the fastest '
            'other language on each task. Missing results do not count. The ports can use different algorithms. '
            'Input sizes can differ between the compiled and interpreter tables.</p>',
            '<p class="note">Preliminary measurements on a shared Mac. The December 18 clock could be off by '
@@ -229,7 +229,8 @@ def public_panel(summary, link):
             label = " · ".join(f"{score[k]} {one if score[k] == 1 else k}"
                                for k, one in [("wins", "win"), ("ties", "tie"), ("losses", "loss")])
             plots = "".join(chart(g, key, title, g["tests"], link)
-                            for key, title in [("time", "Run time"), ("memory", "Peak memory")])
+                            for key, title in [("time", "Run time"), ("process", "Median CPU time"),
+                                               ("memory", "Peak memory")] if key in g["metrics"])
             if any(t.get("source") for t in g["tests"].values()):
                 plots = ('<p class="note">Linked task names in the tables open every run, including slower samples. '
                          'The charts show the lowest time and lowest peak memory separately.</p>') + plots
