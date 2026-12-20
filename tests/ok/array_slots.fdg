@@ -134,5 +134,46 @@ test "a captured row survives repeated stores of a partly fresh value" {
 	assert s.rows[1][0][0]==9&&s.rows[0][1][0]==4000
 }
 
+struct Rows {
+	grid: [[int]]
+}
+
+fn save_previous(view: Rows, history: [[int]], i: int) -> int {
+	push(history, view.grid[0])
+	return i+1
+}
+
+test "a captured call can retain the previous row once per round" {
+	let s = Rows { grid: [[-1]] }
+	let history: [[int]] = []
+	let view = s
+	for i in 0..4000 {
+		s.grid = array(2, [save_previous(view, history, i)])
+		s.grid[0][0] += 1
+		assert s.grid[1][0]==i+1
+	}
+	assert len(history)==4000&&history[0][0]==-1
+	for i in 1..4000 {
+		assert history[i][0]==i+1
+	}
+	assert view.grid[0][0]==4001
+}
+
+test "both a captured scalar and an inner array can read the previous grid" {
+	let s = Rows { grid: [[1]] }
+	let alias = s
+	for i in 0..4000 {
+		s.grid = array(2, [alias.grid[0][0]+1])
+		s.grid[0][0] += 1
+		assert s.grid[1][0]==2*i+2
+	}
+	for i in 0..4000 {
+		s.grid = array(2, array(1, alias.grid[0][0]+1))
+		s.grid[0][0] += 1
+		assert s.grid[1][0]==8002+2*i
+	}
+	assert alias.grid[0][0]==16001
+}
+
 fn main() {
 }
