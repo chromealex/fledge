@@ -143,6 +143,10 @@ struct Pair[A, B] {
 	b: B
 }
 
+fn repeated[T](x: T) -> [T] {
+	return [x, x]
+}
+
 fn same[T](x: T) -> T {
 	return x
 }
@@ -347,7 +351,7 @@ class Gen:
         if p and p[0] == "arr":
             x = p[1]
             fs += [lambda t, d: f"map({ex(t, d)}, {self.fun(x, x, d)})", lambda t, d: f"filter({ex(t, d)}, {self.fun(x, 'bool', d)})",
-                   lambda t, d: f"{ex(t, d)}[0..1]", lambda t, d: f"copy({ex(t, d)})", lambda t, d: f"array(2, {ex(x, d)})"]
+                   lambda t, d: f"{ex(t, d)}[0..1]", lambda t, d: f"copy({ex(t, d)})", lambda t, d: f"array(2, {ex(x, d)})" if x in PRIM or x == "V" else f"repeated[{x}]({ex(x, d)})"]
         if t in ("a.R", "b.R"):
             fs += [lambda t, d: f"({ex(t, d)}+{ex(t, d)})"] * 2
         if t == "int":

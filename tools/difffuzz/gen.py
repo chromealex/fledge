@@ -236,7 +236,7 @@ def call_world(w):
         for r in g.recs:
             t = t*3+rsum(r)
         return (t+(a(g.opt)*31 if g.opt is not None else 0)) % 1000000007
-    return {"CallR": R, "call_r": call_r, "call_g": call_g, "call_add": call_add, "call_rsum": rsum, "call_sum": call_sum, "call_put": lambda g, v: setattr(g, "items", v), "call_same": lambda v: v, "array": lambda n, x: [x]*n, "call_len": lambda v: len(v)+len(v[0]), "CallA": lambda n: ("a", n), "CallB": lambda n: ("b", n), "call_act": call_act,
+    return {"CallR": R, "call_r": call_r, "call_g": call_g, "call_add": call_add, "call_rsum": rsum, "call_sum": call_sum, "call_put": lambda g, v: setattr(g, "items", v), "call_same": lambda v: v, "g_repeat": lambda n, x: [x]*n, "call_len": lambda v: len(v)+len(v[0]), "CallA": lambda n: ("a", n), "CallB": lambda n: ("b", n), "call_act": call_act,
             "map": lambda a, f: [f(x) for x in a], "remove": lambda a, i: a.pop(i)}
 
 
@@ -765,7 +765,8 @@ class Gen:
         if c == 9 and t in (INT, STR):
             return f"unique({self.expr(arr(t), d + 1)})"
         if c == 10:
-            return f"array({self.r.randint(0, 4)}, {self.expr(t, d + 1)})"
+            fill = f"g_repeat[{tn(t)}]" if isinstance(t, tuple) else "array"
+            return f"{fill}({self.r.randint(0, 4)}, {self.expr(t, d + 1)})"
         if c == 11 and t in (INT, STR, LONG):
             ms = self.vars(lambda v: isinstance(v["t"], tuple) and v["t"][0] == "map" and v["t"][1] == t)
             if ms:
@@ -1580,7 +1581,7 @@ class Gen:
         if where == "global" and t[0] != "struct":
             where = "var"  # the first value of a global must not use names of a function
         ty = {"item": f"[{tn(t)}]", "map": f"{{int: {tn(t)}}}", "var": tn(t), "opt": f"{tn(t)}?"}.get(where)
-        init = {"item": f"array({size}, {first})", "map": "{}", "var": first, "opt": "none"}.get(where, first)
+        init = {"item": f"g_repeat[{tn(t)}]({size}, {first})", "map": "{}", "var": first, "opt": "none"}.get(where, first)
         path = o  # what is stored into
         if where in ("field", "deep"):
             # a struct that a statement changes, so not a value struct; `deep`: a struct in it is replaced
@@ -1962,12 +1963,12 @@ class Gen:
                                "\t\t\tif part == \"\" { return n }", "\t\t\tn += len(part)", "\t\t} else { return n }", "\t}", "\thttp.close(s)", "\treturn n", "}"]
             size = self.pick([0, 1, 100, 5000, 60000])
             self.extra += [f"fn {h}run() -> ! {{", f"\tlet server = http.start(0, r => http.text(200, conn_body({size})))?",
-                           "\tlet url = \"http://127.0.0.1:\"+str(server.port)+\"/\"", f"\tfor i in 0..{ri(1, 4)} {{", "\t\tlet s = http.open(http.request(\"GET\", url))?",
+                           "\tlet local_url = \"http://127.0.0.1:\"+str(server.port)+\"/\"", f"\tfor i in 0..{ri(1, 4)} {{", "\t\tlet s = http.open(http.request(\"GET\", local_url))?",
                            "\t\tvar ts: [task[int]] = []", f"\t\tfor _ in 0..{tasks} {{ push(ts, spawn conn_read(s, 1000000)) }}", "\t\tvar n = 0",
                            "\t\tfor t in ts { n += wait(t) }", "\t\tprint(n)", "\t\thttp.close(s)"]
             if self.chance(0.7):
-                self.extra += ["\t\tlet cut = http.open(http.request(\"GET\", url))?", f"\t\tvar us: [task[int]] = []", f"\t\tfor k in 0..{tasks} {{ push(us, spawn conn_read(cut, 1+k*{ri(0, 9)})) }}",
-                               *(["\t\thttp.close(cut)"] if self.chance(0.5) else []), "\t\tlet next = http.open(http.request(\"GET\", url))?", "\t\tfor t in us { wait(t) }",
+                self.extra += ["\t\tlet cut = http.open(http.request(\"GET\", local_url))?", f"\t\tvar us: [task[int]] = []", f"\t\tfor k in 0..{tasks} {{ push(us, spawn conn_read(cut, 1+k*{ri(0, 9)})) }}",
+                               *(["\t\thttp.close(cut)"] if self.chance(0.5) else []), "\t\tlet next = http.open(http.request(\"GET\", local_url))?", "\t\tfor t in us { wait(t) }",
                                "\t\thttp.close(cut)", "\t\tprint(conn_read(next, 1000000))"]
             self.extra += ["\t}", "\thttp.stop(server)", "}"]
         else:
@@ -1978,13 +1979,13 @@ class Gen:
                                "fn conn_say(ws: websocket.Socket, n: int) -> int {", "\tfor i in 0..n {", "\t\tif let _ = websocket.send(ws, \"m\"+str(i%10)) {} else { return i }", "\t}", "\treturn n", "}",
                                "fn conn_hear(ws: websocket.Socket, n: int) -> int {", "\tvar got = 0", "\tfor i in 0..n {", "\t\tif let m = websocket.receive(ws) { got += len(m) } else { return got }", "\t}", "\treturn got", "}"]
             n = ri(1, 60)
-            self.extra += [f"fn {h}run() -> ! {{", "\tlet server = websocket.start(0, ws => conn_echo(ws))?", "\tlet url = \"ws://127.0.0.1:\"+str(server.port)+\"/\"",
-                           f"\tfor i in 0..{ri(1, 4)} {{", "\t\tlet ws = websocket.connect(url)?", "\t\tvar ts: [task[int]] = []", "\t\tvar us: [task[int]] = []",
+            self.extra += [f"fn {h}run() -> ! {{", "\tlet server = websocket.start(0, ws => conn_echo(ws))?", "\tlet local_url = \"ws://127.0.0.1:\"+str(server.port)+\"/\"",
+                           f"\tfor i in 0..{ri(1, 4)} {{", "\t\tlet ws = websocket.connect(local_url)?", "\t\tvar ts: [task[int]] = []", "\t\tvar us: [task[int]] = []",
                            f"\t\tfor _ in 0..{tasks} {{", f"\t\t\tpush(ts, spawn conn_hear(ws, {n}))", f"\t\t\tpush(us, spawn conn_say(ws, {n}))", "\t\t}",
                            "\t\tvar a = 0", "\t\tfor t in ts { a += wait(t) }", "\t\tfor t in us { a += wait(t) }", "\t\tprint(a)", "\t\twebsocket.close(ws)", "\t\tprint(websocket.is_open(ws))"]
             if self.chance(0.7):
-                self.extra += ["\t\tlet cut = websocket.connect(url)?", f"\t\tlet x = spawn conn_hear(cut, 1000000)", f"\t\tlet y = spawn conn_say(cut, {ri(1, 200)})", f"\t\tconn_say(cut, {ri(0, 50)})",
-                               "\t\twebsocket.close(cut)", "\t\tlet next = websocket.connect(url)?", "\t\twait(x)", "\t\twait(y)", "\t\twebsocket.close(cut)", "\t\tprint(websocket.is_open(next))", "\t\twebsocket.close(next)"]
+                self.extra += ["\t\tlet cut = websocket.connect(local_url)?", f"\t\tlet x = spawn conn_hear(cut, 1000000)", f"\t\tlet y = spawn conn_say(cut, {ri(1, 200)})", f"\t\tconn_say(cut, {ri(0, 50)})",
+                               "\t\twebsocket.close(cut)", "\t\tlet next = websocket.connect(local_url)?", "\t\twait(x)", "\t\twait(y)", "\t\twebsocket.close(cut)", "\t\tprint(websocket.is_open(next))", "\t\twebsocket.close(next)"]
             self.extra += ["\t}", "\twebsocket.stop(server)", "}"]
         self.emit(f"if let _ = {h}run() {{}} else e {{")
         self.emit("\tprint(e)")
@@ -2650,7 +2651,7 @@ class Gen:
         def maker(f):
             n, k = many(), ri(0, 9)
             subs = [f"map(range(0, {n}), i => rep_sub(i+r+{k}))", "copy(w.items)", "copy(w.more)", "w.items[0..]", "w.items[0..1]", "slice(w.items, 0, len(w.items))", "filter(w.items, x => x.n%3 != 7)",
-                    f"array({n}, rep_sub(r+{k}))", f"array({n}, w.a)", f"map(range(0, {n}), i => w.a)", f"map(w.items, x => x)", f"map(w.items, x => RepSub {{ n: x.n, name: x.name, tags: x.tags }})",
+                    f"g_repeat({n}, rep_sub(r+{k}))", f"g_repeat({n}, w.a)", f"map(range(0, {n}), i => w.a)", f"map(w.items, x => x)", f"map(w.items, x => RepSub {{ n: x.n, name: x.name, tags: x.tags }})",
                     f"rep_make({n}, r+{k})", "rep_same(w.items)", "rep_same(w.more)", f"rep_same(rep_make({n}, r))", "rep_either(w.items, r)", f"rep_either(rep_make({n}, r), r)", "rep_pair(w.items).x", f"rep_new_pair({n}).y",
                     f"[rep_sub(r+{k}), w.a]", "[rep_one(w.items, r), rep_one(w.items, r+1)]", f"rep_same([rep_sub(r), rep_sub(r+{k})])"]
             subs += [f"rep_same({o})" for o, g in made if g == "items"] + [f"map({o}, x => x)" for o, g in made if g == "items"]
@@ -2780,7 +2781,7 @@ class Gen:
                 body.append(f"let {x} = HoldRec {{ n: k, a: {src} }}")
                 vals[x] = ("rec", f)
             elif kind == "enum":
-                body.append(f"let {x} = One({src})")
+                body.append(f"let {x} = HoldEnum.One({src})")
                 vals[x] = ("enum", f)
             elif kind == "deep":  # a third new value holds the one in between
                 body += [f"let {x}i = [{src}]", f"let {x} = [{x}i]"]
@@ -2814,7 +2815,7 @@ class Gen:
             at, also, x = ri(0, 4), pick([0, 0, 0, 2, 3]), pick(["b", "c"])
             f = vals[x][1]
             r, val, g = pick([("r1", x, f), ("r2", "[b, c]", lambda b: [b, b.other]), ("r2", "[b, c]", lambda b: [b, b.other]), ("r2", f"[{x}]", lambda b, f=f: [f(b)]), ("r3", f"HoldRec {{ n: k, a: {x} }}", f),
-                              ("r4", f"One({x})", f), ("r5", "[[b], [c]]", lambda b: [[b], [b.other]]), ("r6", x, f), ("r7", "HoldBox { r: HoldRec { n: k, a: b }, all: [c, b] }", lambda b: (b, [b.other, b]))])
+                              ("r4", f"HoldEnum.One({x})", f), ("r5", "[[b], [c]]", lambda b: [[b], [b.other]]), ("r6", x, f), ("r7", "HoldBox { r: HoldRec { n: k, a: b }, all: [c, b] }", lambda b: (b, [b.other, b]))])
             m = len(M[r])
             line = f"{r}[(k+{at})%{m}] = {val}"
             stores.append((f"if k%{also} == 1 {{ {line} }}" if also else line, r, at, m, also, g))
@@ -2823,7 +2824,7 @@ class Gen:
             stores = pick([
                 [(f"r6[(k+{e1})%3] = b", "r6", e1, 3, 0, lambda b: b), (f"r1[(k+{e2})%3] = c", "r1", e2, 3, 0, lambda b: b.other)],
                 [(f"r2[(k+{e1})%{len(M['r2'])}] = [b, c]", "r2", e1, len(M["r2"]), 0, lambda b: [b, b.other])],
-                [(f"r4[(k+{e1})%{len(M['r4'])}] = One(c)", "r4", e1, len(M["r4"]), 0, lambda b: b.other), (f"r3[(k+{e2})%{len(M['r3'])}] = HoldRec {{ n: k, a: b }}", "r3", e2, len(M["r3"]), 0, lambda b: b)],
+                [(f"r4[(k+{e1})%{len(M['r4'])}] = HoldEnum.One(c)", "r4", e1, len(M["r4"]), 0, lambda b: b.other), (f"r3[(k+{e2})%{len(M['r3'])}] = HoldRec {{ n: k, a: b }}", "r3", e2, len(M["r3"]), 0, lambda b: b)],
                 [(f"r5[(k+{e1})%{len(M['r5'])}] = [[c], [b]]", "r5", e1, len(M["r5"]), 0, lambda b: [[b.other], [b]])],
             ])
         self.r.shuffle(stores)
@@ -3065,7 +3066,8 @@ class Gen:
         # each step: lines, and what it does to the list in Python
         how = pick(["array", "array", "array", "literal", "call", "map"])
         if how == "array":
-            start, model = f"array({n}, {empty})", lambda r: [0]*n
+            fill = "g_repeat" if k == "rec" else "array"
+            start, model = f"{fill}({n}, {empty})", lambda r: [0]*n
         elif how == "literal":
             m = ri(1, 3)
             start, model = "["+", ".join(item(f"{e}+{i}") for i in range(m))+"]", lambda r: [ev(r)+i for i in range(m)]
@@ -3471,7 +3473,7 @@ class Gen:
             if w == "items":
                 return [(f"for {v} in {pick(['g.items', 'g.other', 'g.rec.xs'])} {{", None, pick([["g.items = hold_big(f, 2)"], ["g.other = hold_big(f+3, 3)"], ["g.rec = call_r(f)"]])+[f"call_add(g, len({v}))"])]
             if w == "filled":  # one value in n places, though nobody reads it out of data
-                return pick([[f"g.rows = array(3, {made()})"], [f"let {v} = {made()}", f"g.rows = array(3, {v})"], [f"g.rec.kids = array(2, {made()})"], [f"g.rows = array(3, g.items)"]])+[f"g.rows[(f+{ri(0, 2)})%3] = {made()}"]*ri(0, 1)+(change() if chance(0.5) else [])
+                return pick([[f"g.rows = g_repeat(3, {made()})"], [f"let {v} = {made()}", f"g.rows = g_repeat(3, {v})"], [f"g.rec.kids = g_repeat(2, {made()})"], [f"g.rows = g_repeat(3, g.items)"]])+[f"g.rows[(f+{ri(0, 2)})%3] = {made()}"]*ri(0, 1)+(change() if chance(0.5) else [])
             if w == "slice":
                 return [f"let {v} = {pick(['g.rows', 'g.rec.kids'])}[0..2]"]+change()+[look(f"{v}[1]")]+(["g.rows[0] = "+v+"[0]"] if chance(0.4) else [])
             if w == "early":
@@ -4542,6 +4544,10 @@ fn g_pick[T](c: bool, a: T, b: T) -> T {
 		return a
 	}
 	return b
+}
+// A shared fill evaluates the argument exactly once, including at length zero.
+fn g_repeat[T](n: int, value: T) -> [T] {
+	return map(array(n, 0), i => value)
 }
 fn g_first[T](a: [T]) -> T? {
 	if len(a) == 0 {

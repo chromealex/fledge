@@ -70,7 +70,7 @@ WAYS = {
     "filter": "let {y} = filter([{x}], z => len(z) > 0)[0]",
     "slice": "let {y} = [{x}, {x}][1..][0]",
     "shallow": "let {y} = copy([{x}])[0]",
-    "repeated": "let {y} = array(2, {x})[1]",
+    "repeated": "let {y} = map(array(2, 0), z => {x})[1]",
     "closure": "let {y}f = give({x})\nlet {y} = {y}f()",
     "option": "let {y}o: [int]? = {x}\nif let {y} = {y}o {{|}}",
     "default": "let {y}o: [int]? = {x}\nlet {y} = {y}o ?? [0]",
