@@ -114,6 +114,40 @@ test "many senders and receivers" {
 	}
 }
 
+fn send_range(c: chan[int], first: int) {
+	for i in 0..500 {
+		send(c, first+i)
+	}
+}
+
+fn drain(c: chan[int]) -> [int] {
+	let xs: [int] = []
+	for x in c {
+		push(xs, x)
+	}
+	return xs
+}
+
+test "each reservation delivers one distinct item" {
+	let c: chan[int] = channel(17)
+	let ps = map(range(0, 7), p => spawn send_range(c, 500*p))
+	let rs = map(range(0, 11), r => spawn drain(c))
+	for p in ps {
+		wait(p)
+	}
+	close(c)
+	let seen = array(3500, false)
+	for r in rs {
+		for x in wait(r) {
+			assert !seen[x]
+			seen[x] = true
+		}
+	}
+	for got in seen {
+		assert got
+	}
+}
+
 test "values of a closed channel are still received" {
 	let c: chan[int] = channel(3)
 	send(c, 1)
