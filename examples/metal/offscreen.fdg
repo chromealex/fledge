@@ -31,5 +31,18 @@ test "the compute kernel squares" {
 	assert out[0]==0.0&&out[7]==147.0&&out[999]==2994003.0
 }
 
+test "a table of textures, or an error that says why there is none" {
+	let g = gpu.open("shaders.metal")?
+	match gpu.pick_from_table(g) {
+		ok(v) => {
+			assert v[0]==1.0&&v[1]==2.0&&v[2]==3.0&&v[3]==4.0
+		}
+		err(e) => {
+			print(e)
+			assert contains(e, "they need tier 2")
+		}
+	}
+}
+
 fn main() {
 }

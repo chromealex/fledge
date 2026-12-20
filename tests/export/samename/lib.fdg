@@ -1,0 +1,51 @@
+// Types of one name from several files: the header puts the file in front (ma_Vec3, mb_Vec3); a name that only one
+// type has stays as it is (Grid). Files of one name have their folder too (x_mc_Vec3), also when a type is called mc_Vec3.
+use ea
+use eb
+use ma
+use mb
+use x/mc as p
+use y/mc as q
+
+value struct Vec3 {
+	a: int
+}
+
+value struct mc_Vec3 {
+	z: int
+}
+
+value struct Grid {
+	w: int
+}
+
+@export fn fa(v: ma.Vec3) -> f32 {
+	return v.x+v.y+v.z
+}
+
+@export fn fb(v: mb.Vec3) -> long {
+	return v.x*v.z
+}
+
+@export fn fl(v: Vec3, g: Grid) -> int {
+	return v.a+g.w
+}
+
+@export fn mode_a(m: ea.Mode) -> int {
+	return match m {
+		Fast => 1
+		Slow => 2
+	}
+}
+
+@export fn mode_b(m: eb.Mode) -> int {
+	return match m {
+		Up => 10
+		Down => 20
+		Left => 30
+	}
+}
+
+@export fn fm(v: p.Vec3, w: q.Vec3, u: mc_Vec3) -> int {
+	return v.x*100+w.x*10+u.z
+}

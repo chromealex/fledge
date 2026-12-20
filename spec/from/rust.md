@@ -10,6 +10,7 @@ Rust without lifetimes, borrows or methods (traits: `interface`, experimental); 
 | `Result<i32, String>`, `Err(e)` | `int!`, `fail("bad")`; `parse(s)?` |
 | methods | `fn norm(p: Point) -> f64 { return p.x }` |
 | `#[derive(Copy, Clone)] struct`, `Vec<S>` of structs | `value struct V { x: f64, y: f64 }`: copied where stored; change items in place, `ps[0].x += 1.0` (spec/values.md) |
+| `vec![0; n]`, `vec![vec![0; 4]; n]` | `array(n, 0)`, `map(range(0, n), i => array(4, 0))` |
 | `&[i32]`, `&mut`, `mod` | `fn f(xs: [int]) { }`, `use util` |
 | traits | `fn top[T: ord](a: [T]) -> T { return a[0] }` |
 | `trait`, `impl Trait for T`, `dyn Trait` (experimental, `fledge spec interfaces`) | `interface Sized { fn size(x: Self) -> int }`, `impl Sized for Point { fn size(p: Point) -> int { return 2 } }` |

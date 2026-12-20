@@ -36,8 +36,12 @@ fn main() {
 }
 ```
 
-Callbacks (blocks, methods): objects they get are lent, and kept if stored. What a callback stores stays until the
-program ends; take objects in a function that returns none, so they go each time. The function value must live while
+Callbacks (blocks, methods): one that stores a text, list, map, struct or object in older data, or adds to an older list or
+map, keeps all that it makes itself and every object it gets, stored or not, until the program ends. What it replaces stays
+too: `g.items = []` and 500 ints each frame keep 4 KB a frame. So empty a list, `while len(g.items)>0 { pop(g.items) }`, and
+refill it (numbers stay flat, texts still grow), and make what is only for the frame in a function that stores nothing, which
+frees it: `g.title = $"total {total(5000)}"` (example: `fledge spec memory`).
+Take objects in a function that returns none, so they go each time. The function value must live while
 it can be called: a named function, or one made in `main`. A block of another type:
 `extern fn my_block(f: fn(objc.id, long)) -> ptr = "fdg_objc_block"`, then `objc.take(my_block(f))`. Cycles of objects leak, as under ARC.
 

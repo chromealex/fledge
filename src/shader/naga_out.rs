@@ -42,7 +42,15 @@ pub fn spirv(wgsl: &str) -> Result<Vec<u8>, String> {
     // nor are loops bounded (a counter in every loop) or workgroup memory set to zero first, as in the MSL
     opt.force_loop_bounding = false;
     opt.zero_initialize_workgroup_memory = naga::back::spv::ZeroInitializeWorkgroupMemoryMode::None;
-    let words = naga::back::spv::write_vec(&m, &info, &opt, None).map_err(|e| format!("SPIR-V: {e}"))?;
+    let mut words = naga::back::spv::write_vec(&m, &info, &opt, None).map_err(|e| format!("SPIR-V: {e}"))?;
+    // naga declares ShaderNonUniform, but not what an index into an array of textures needs besides: the capabilities
+    // SampledImageArrayDynamicIndexing (29) and, with a NonUniform index, SampledImageArrayNonUniformIndexing (5307).
+    // OpCapability (17) has 2 words; the capabilities come first, after the 5 words of the header.
+    if wgsl.contains("enable wgpu_binding_array;") {
+        const CAPABILITY: u32 = 2 << 16 | 17;
+        let non_uniform = words[5..].chunks(2).take_while(|c| c[0] == CAPABILITY).any(|c| c[1] == 5301);
+        words.splice(5..5, [CAPABILITY, 29].into_iter().chain(if non_uniform { vec![CAPABILITY, 5307] } else { vec![] }));
+    }
     Ok(words.iter().flat_map(|w| w.to_le_bytes()).collect())
 }
 

@@ -2,7 +2,8 @@
 # Tests of spec/concurrency.md beyond tests/run.sh: the thread tests of tests/ok with 1, 2, 8 and 128 threads and
 # again and again (an order of threads that fails shows up sooner or later), the same C with every malloc filled
 # with digits (memory read before it is written), many types sent between threads (tests/threads_desc.py), which
-# values stay on their thread (tests/threads_ptr.py), the errors of tests/threads/check and tests/threads/runtime, and with
+# values stay on their thread (tests/threads_ptr.py), who
+# else may have an array of slots (tests/threads_slots.py), the errors of tests/threads/check and tests/threads/runtime, and with
 # --tsan ThreadSanitizer on the C of each.
 # Usage: tests/threads.sh [path to fledge] [--tsan]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
@@ -103,7 +104,9 @@ END
     for i in 1 2 3 4 5; do TSAN_OPTIONS=halt_on_error=1 limit 120 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan first parallel: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
 fi
 
-out=$(python3 "$here/threads_ptr.py" "$fledge") || fail "threads_ptr: $(echo "$out" | head -20 | cut -c1-400)"
+for t in threads_ptr threads_slots; do
+    out=$(python3 "$here/$t.py" "$fledge") || fail "$t: $(echo "$out" | head -20 | cut -c1-400)"
+done
 
 # types of many shapes between threads, in the modes that read the layout texts from the data of the program
 python3 "$here/threads_desc.py" "$dir/desc.fdg"
@@ -114,6 +117,60 @@ for mode in "" --release; do
     "$fledge" build $mode "$dir/desc.fdg" -o "$dir/desc" >"$dir/log" 2>&1 || { fail "threads_desc build $mode: $(head -c 300 "$dir/log")"; continue; }
     limit 120 "$dir/desc" >"$dir/out" 2>&1 || fail "threads_desc build $mode: $(tail -1 "$dir/out" | head -c 300)"
 done
+
+# an error from another thread says where its part, job or task began: the line in its file, and that file by name
+mkdir "$dir/files"
+printf '// a file before the others\nfn small(n: int) -> int {\n\tassert n<5\n\treturn n\n}\n' >"$dir/files/lib.fdg"
+cat >"$dir/files/work.fdg" <<'END'
+use lib
+fn block() {
+	parallel {
+		let a = lib.small(1)
+		let b = lib.small(7)
+	}
+}
+fn jobs() {
+	let g = graph()
+	job(g, () => lib.small(1))
+	job(g, () => lib.small(8))
+	run(g)
+}
+fn task() { print(wait(spawn lib.small(9))) }
+fn stuck() {
+	let ch: chan[int] = channel(1)
+	receive(ch)
+}
+END
+cat >"$dir/files/main.fdg" <<'END'
+use lib
+use work
+fn main() {
+	let k = trim(read_input())
+	if k=="block" { work.block() }
+	if k=="jobs" { work.jobs() }
+	if k=="task" { work.task() }
+	if k=="stuck" { work.stuck() }
+	if k=="here" { wait(spawn lib.small(9)) }
+}
+END
+cd "$dir/files" || exit 1
+"$fledge" build main.fdg -o "$dir/fast" >"$dir/log" 2>&1 && "$fledge" build --release main.fdg -o "$dir/rel" >"$dir/log" 2>&1 || fail "build of files: $(head -c 600 "$dir/log")"
+while IFS='|' read -r k want; do
+    for c in "$fledge run main.fdg" "$fledge run --interpret main.fdg" "$dir/fast" "$dir/rel"; do
+        limit 120 $c <<<"$k" >"$dir/out" 2>&1
+        grep -qF -- "$want" "$dir/out" || fail "place of an error in $k, ${c#"$dir"/}: want $want, got $(head -c 400 "$dir/out")"
+    done
+done <<'END'
+block|assertion failed (in line 5 of work.fdg, the first line of `parallel` that failed)","file":"lib.fdg","at":"3"
+jobs|assertion failed (in the job of line 11 of work.fdg, the first job that failed)","file":"lib.fdg","at":"3"
+task|assertion failed (in the task of `spawn` at line 14 of work.fdg)","file":"lib.fdg","at":"3"
+stuck|main waits in receive at line 17 of work.fdg","file":"work.fdg","at":"17"
+here|assertion failed (in the task of `spawn` at line 9)","file":"lib.fdg","at":"3"
+END
+# the text has no full path, "file" has the one of the command as before
+cd "$here/.." || exit 1
+limit 120 "$fledge" run "$dir/files/main.fdg" <<<block >"$dir/out" 2>&1
+grep -qF -- '(in line 5 of work.fdg, the first' "$dir/out" && grep -qF -- 'files/lib.fdg","at":"3"' "$dir/out" || fail "place of an error, full path: $(head -c 400 "$dir/out")"
 
 # check/: the first line says `// expect CODE ["text"] [fix]`; `// after: LINE` is a line that `fledge fix` writes
 cp -R "$here/threads/check/lib" "$dir/" # modules that some of them use

@@ -1,0 +1,29 @@
+// Small arrays that grow in data older than the loop round: the room that they leave is used again. In wasm32 the header
+// of an array has 12 bytes, so tests/wasm.sh runs this with other addresses.
+struct Box {
+	id: int
+	names: [str]
+}
+
+fn go() -> int {
+	let w = map(range(0, 4), k => Box { id: k, names: ["none"] })
+	var bad = 0
+	for r in 0..4000 {
+		let k = r%4
+		w[k] = Box { id: r, names: ["box "+str(r)] }
+		push(w[k].names, "more "+str(r))
+		w[(r+1)%4].id += 0
+		if w[k].id!=r||w[k].names[0]!="box "+str(r)||w[k].names[1]!="more "+str(r) { bad += 1 }
+		if r>=4 {
+			let o = w[(r+1)%4]
+			if o.id!=r-3||o.names[0]!="box "+str(r-3)||o.names[1]!="more "+str(r-3) { bad += 1 }
+		}
+	}
+	return bad
+}
+
+test "small arrays that grow in older data" {
+	assert go()==0
+}
+
+fn main() {}

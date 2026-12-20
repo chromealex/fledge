@@ -12,6 +12,7 @@ Strings are as in C#. No classes, exceptions, properties, LINQ or `null` for eve
 | `struct` (by value), `S[]` of structs | `value struct V { x: f64, y: f64 }`: copied where stored; change items in place, `ps[0].x += 1.0` (spec/values.md) |
 | interface (experimental, `fledge spec interfaces`) | `interface Sized { fn size(x: Self) -> int }`, `impl Sized for Point { fn size(p: Point) -> int { return 2 } }` |
 | `operator +` (experimental) | `fn +(a: Point, b: Point) -> Point { return Point { x: a.x + b.x, y: a.y + b.y } }` |
+| `new int[n]`, `new int[n, 4]` | `array(n, 0)`, `map(range(0, n), i => array(4, 0))` |
 | LINQ `Where`, `Select`, `Sum`, `Any` | `map(filter(xs, v => v > 1), v => v * 2)`, `sum(xs)`, `any(xs, v => v > 2)` |
 | `TryGetValue` | `get(m, "a", 0)` |
 | `switch` expression | `let q = match n { 1 => "one", _ => "many" }` |

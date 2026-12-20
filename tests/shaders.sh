@@ -24,6 +24,7 @@ have spirv-val || echo "SKIP SPIR-V check: no spirv-val"
 have glslangValidator || echo "SKIP HLSL and GLSL ES checks: no glslangValidator"
 if [ $metal = 1 ]; then
     clang -fobjc-arc -O2 "$here/host/metalrun.m" -framework Metal -framework Foundation -o "$dir/metalrun" || fail "metalrun does not build"
+    echo "GPU: $("$dir/metalrun" --device)"
 fi
 
 for f in "$here"/*.fdg; do
@@ -215,9 +216,13 @@ out=$("$fledge" shader "$dir/table1.fdg" --target hlsl); case $out in *NonUnifor
 if have spirv-dis; then
     for v in table:1 table1:0; do
         "$fledge" shader "$dir/${v%:*}.fdg" --target spirv -o "$dir/table.spv" >/dev/null
-        got=$(spirv-dis "$dir/table.spv" | grep -c 'OpDecorate .* NonUniform$')
+        spirv-dis "$dir/table.spv" >"$dir/table.dis"
+        got=$(grep -c 'OpDecorate .* NonUniform$' "$dir/table.dis")
         [ "$got" -gt 0 ] && got=1
         [ "$got" = "${v#*:}" ] || fail "${v%:*}, SPIR-V: NonUniform $got"
+        # the module declares what it asks of the GPU
+        caps="$(grep -c 'OpCapability SampledImageArrayDynamicIndexing' "$dir/table.dis") $(grep -c 'OpCapability SampledImageArrayNonUniformIndexing' "$dir/table.dis")"
+        [ "$caps" = "1 ${v#*:}" ] || fail "${v%:*}, SPIR-V: capabilities $caps"
     done
 fi
 if have glslangValidator; then

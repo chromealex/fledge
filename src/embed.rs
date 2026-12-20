@@ -163,6 +163,14 @@ pub(crate) struct Shape {
     pub(crate) names: HashMap<String, usize>,
     /// per function: its types, when they cross
     pub(crate) sigs: Vec<Option<Sig>>,
+    /// for runtime errors: the lines and names of its files (Prog::files), if there are several
+    files: Option<CString>,
+}
+impl Shape {
+    fn new(prog: Prog, names: HashMap<String, usize>, sigs: Vec<Option<Sig>>) -> Box<Shape> {
+        let files = (!prog.files.is_empty()).then(|| CString::new(prog.files.as_str()).unwrap_or_default());
+        Box::new(Shape { prog, names, sigs, files })
+    }
 }
 impl Program {
     /// The shape of the program now. It lives as long as the program.
@@ -198,6 +206,7 @@ extern "C" {
     fn tn_view_add(p: *const u8, n: i64);
     fn tn_views_mark() -> i64;
     fn tn_views_release(m: i64);
+    fn tn_swap_files(t: *const c_char) -> *const c_char;
 }
 
 /// Memory that holds what Fledge gives the host until the next call: texts, structs and arrays copied out of the
@@ -907,7 +916,7 @@ fn compile(cx: &Context, src: &str) -> Result<Program, String> {
     let stop = Box::new(Stop { stop: AtomicBool::new(false), late: AtomicBool::new(false), micros: AtomicU64::new(0) });
     let jit = if jit { Some(crate::embed_jit::Jit::new(&prog, &natives, &sigs, &names, &deny, &*stop as *const Stop as usize)?) } else { None };
     let zero = || AtomicU64::new(0);
-    let shape = Box::new(Shape { prog, names, sigs });
+    let shape = Shape::new(prog, names, sigs);
     Ok(Program {
         shape: std::sync::atomic::AtomicPtr::new(&*shape as *const Shape as *mut Shape),
         shapes: Mutex::new(vec![shape]),
@@ -977,7 +986,7 @@ pub extern "C" fn fledge_reload(p: *mut Program, source: *const c_char, error_ou
             p.code.set_native_shared(i, n.sig.params.len(), n.body);
         }
     }
-    let shape = Box::new(Shape { prog: plan.prog, names, sigs });
+    let shape = Shape::new(plan.prog, names, sigs);
     let mut all = p.shapes.lock().unwrap_or_else(|e| e.into_inner());
     p.shape.store(&*shape as *const Shape as *mut Shape, std::sync::atomic::Ordering::Release);
     all.push(shape);
@@ -1078,6 +1087,8 @@ pub(crate) struct Enter {
     temps: Option<usize>,
     /// the capabilities of the program around this call
     caps: Option<Option<String>>,
+    /// the table of the files of the program around this call
+    files: *const c_char,
 }
 /// The capabilities the runtime checks now (crate::set_caps), so that calls of one program in a row set them once.
 static CAPS: Mutex<Option<String>> = Mutex::new(None);
@@ -1101,12 +1112,14 @@ pub(crate) fn enter(p: &Program) -> Enter {
         interp::limit_memory(p.memory.load(Relaxed).min(i64::MAX as u64) as i64);
     }
     let caps = swap_caps(&p.shape().prog.caps);
-    Enter { one, caps, mark: interp::mark(), views: unsafe { tn_views_mark() }, temps }
+    let files = unsafe { tn_swap_files(p.shape().files.as_ref().map_or(std::ptr::null(), |f| f.as_ptr())) };
+    Enter { one, caps, files, mark: interp::mark(), views: unsafe { tn_views_mark() }, temps }
 }
 /// The call ends: nothing that it made can be reached any more, as Fledge has no global variables.
 pub(crate) fn leave(e: Enter) {
     interp::release(e.mark);
     unsafe { tn_views_release(e.views) };
+    unsafe { tn_swap_files(e.files) };
     if let (None, Some(c)) = (&e.one, &e.caps) {
         swap_caps(c); // back to the program whose host function made this call
     }

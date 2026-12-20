@@ -951,6 +951,9 @@ impl<'a> Checker<'a> {
         let ty = if one {
             self.expr(&mut args[0], None);
             let t = args[0].ty.clone();
+            if kind == Kind::Encode && has_err(&t) {
+                return Some(Ty::Arr(Box::new(Ty::U8)));
+            }
             let value = kind == Kind::Write && matches!(t, Ty::Enum(i, _) if self.homes.1[i] == file && self.enums[i].0 == "Value");
             if value || has_err(&t) {
                 // the function of json.fdg; its argument is checked already
@@ -962,6 +965,10 @@ impl<'a> Checker<'a> {
             t
         } else {
             match type_of(&args[0]) {
+                Some(TyEx::Opt(_, at)) if kind != Kind::Any => {
+                    self.err("FDG0006", at, format!("`{n}` gives a T!, and a value is wrapped only once, so T cannot be a `T?`; put the `T?` into a struct"));
+                    Ty::Err
+                }
                 Some(t) => self.ty(&t),
                 None => {
                     self.expr(&mut args[0], None);
@@ -1190,6 +1197,13 @@ impl<'a> Checker<'a> {
         self.errs.push(Diag::new("FDG0003", sp, msg).fix(sp.s, sp.e, format!("{full}({})", list.join(", "))));
         Some((coll.is_some() || builtin).then_some(full))
     }
+    /// The built-in that `math.sqrt` is, with `use math` or `use math as m`: the standard module leaves these five to
+    /// the built-ins; a file math.fdg of the program does not.
+    fn math_builtin<'n>(&self, n: &'n str) -> Option<&'n str> {
+        let (m, b) = n.split_once('.').filter(|x| matches!(x.1, "max" | "min" | "abs" | "sqrt" | "floor"))?;
+        self.files.all[self.at].uses.iter().any(|u| u.name == m && u.path == "math" && u.file.is_some_and(|f| self.files.all[f].std)).then_some(b)
+    }
+
     fn err(&mut self, code: &'static str, sp: Span, m: impl Into<String>) {
         self.errs.push(Diag::new(code, sp, m));
     }
@@ -2420,6 +2434,10 @@ impl<'a> Checker<'a> {
             self.err("FDG0006", m.on.sp, format!("`match` works on an enum, int, str or bool, found {}", self.name(&on)));
         }
         let mut seen: HashSet<Key> = HashSet::new();
+        // the types of an interface are a closed set in 1.0 only: plugins (1.1) may add more (spec/interfaces.md)
+        // (the dispatch functions that src/iface.rs makes bind `__self` and cover the types of this program)
+        let made = m.arms.iter().any(|a| a.pats.iter().any(|p| matches!(&p.k, PK::Name(_, _, _, Some(b)) if b.iter().any(|x| x.0 == "__self"))));
+        let open = !made && matches!(&on, Ty::Enum(i, 0) if self.ifs.list.iter().any(|f| f.en == Some(*i)));
         let total = match on {
             Ty::Enum(i, _) => self.enums[i].1.len(),
             Ty::Bool => 2,
@@ -2432,7 +2450,7 @@ impl<'a> Checker<'a> {
             self.scopes.push(vec![]);
             let many = a.pats.len() > 1;
             for p in &mut a.pats {
-                if known && (rest || seen.len() == total) {
+                if known && (rest || seen.len() == total && !(open && matches!(p.k, PK::Rest))) {
                     let d = Diag::new("FDG0008", p.sp, "this arm is never reached: the arms above match everything");
                     self.errs.push(if many || !matches!(p.k, PK::Rest) { d } else { d.fix(a.sp.s, a.sp.e, "") });
                     sure = false;
@@ -2488,10 +2506,6 @@ impl<'a> Checker<'a> {
             }
             self.scopes.pop();
         }
-        // the types of an interface are a closed set in 1.0 only: plugins (1.1) may add more (spec/interfaces.md)
-        // (the dispatch functions that src/iface.rs makes bind `__self` and cover the types of this program)
-        let made = m.arms.iter().any(|a| a.pats.iter().any(|p| matches!(&p.k, PK::Name(_, _, _, Some(b)) if b.iter().any(|x| x.0 == "__self"))));
-        let open = !made && matches!(&on, Ty::Enum(i, 0) if self.ifs.list.iter().any(|f| f.en == Some(*i)));
         if open && !rest {
             self.err("FDG0008", sp.to(m.on.sp), "a `match` on a value of an interface needs `_ => ...`: more types may implement it later");
         } else if sure && !rest && seen.len() < total {
@@ -3325,6 +3339,10 @@ impl<'a> Checker<'a> {
                 if let Some(t) = self.conc_call(n, args, callee, e.sp, hint) {
                     return t;
                 }
+                // not looked up again: a name of the program's own, such as `fn max`, is another function
+                if let Some(b) = self.math_builtin(n) {
+                    *n = b.to_string().into();
+                }
                 if let Some(&(_, b, cnt)) = BUILTINS.iter().find(|b| b.0 == n) {
                     *callee = Callee::Builtin(b);
                     let other = match b {
@@ -4144,6 +4162,7 @@ impl<'a> Checker<'a> {
             };
             let Some((i, want, ret)) = found else {
                 let mut d = Diag::new("FDG0005", sp, format!("unknown function `{name}`"));
+                let name = self.math_builtin(name).unwrap_or(name);
                 if BUILTINS.iter().any(|b| b.0 == name && b.2 == ps.len()) {
                     let x = args.join(", ");
                     d.msg = format!("`{name}` is a built-in and cannot be passed by name; call it in an inline function");
@@ -4488,8 +4507,8 @@ impl<'a> Checker<'a> {
                 if matches!(b, B::Long | B::U64) {
                     widen(&mut a[0], &Ty::Long);
                 }
-                if !a[0].ty.is_integer() && !matches!(a[0].ty, Ty::Float | Ty::F32 | Ty::Str | Ty::Err) {
-                    self.err("FDG0006", a[0].sp, format!("`{n}` takes a number or str, found {}", self.name(&a[0].ty)));
+                if !a[0].ty.is_integer() && !matches!(a[0].ty, Ty::Float | Ty::F32 | Ty::Str | Ty::Bool | Ty::Err) {
+                    self.err("FDG0006", a[0].sp, format!("`{n}` takes a number, bool or str, found {}", self.name(&a[0].ty)));
                 }
                 match b {
                     B::Int => Ty::Int,
@@ -4845,7 +4864,7 @@ impl<'a> Checker<'a> {
     }
 }
 
-/// A type written where a value stands: `User`, `[User]`, `{str: User}`.
+/// A type written where a value stands: `User`, `[User]`, `{str: User}`, `Box[User]`.
 fn type_of(e: &Expr) -> Option<TyEx> {
     match &e.k {
         EK::Var(n, _) => Some(TyEx::Name(n.clone(), e.sp)),
@@ -4854,6 +4873,12 @@ fn type_of(e: &Expr) -> Option<TyEx> {
             let EK::Var(m, _) = &x.k else { return None };
             Some(TyEx::Name(format!("{m}.{n}"), e.sp))
         }
+        EK::Call(n, _, a, Callee::Unresolved) if n == "?" && a.len() == 1 => Some(TyEx::Opt(Box::new(type_of(&a[0])?), e.sp)),
+        // an instance of a generic struct; types are written with a capital
+        EK::Index(g, a) => match type_of(g)? {
+            TyEx::Name(n, sp) if n.rsplit('.').next().is_some_and(|n| n.starts_with(|c: char| c.is_ascii_uppercase())) => Some(TyEx::Gen(n, sp, vec![type_of(a)?])),
+            _ => None,
+        },
         EK::Array(a) if a.len() == 1 => Some(TyEx::Arr(Box::new(type_of(&a[0])?))),
         EK::Map(m) if m.len() == 1 => Some(TyEx::Map(Box::new(type_of(&m[0].0)?), m[0].0.sp, Box::new(type_of(&m[0].1)?))),
         _ => None,

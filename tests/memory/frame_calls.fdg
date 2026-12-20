@@ -1,0 +1,64 @@
+// A loop whose frames are functions that change long-lived data: the ways of spec/memory.md that keep memory flat. An array
+// emptied with `pop` keeps its room, and one that only grows takes what it holds. Without that: 1 to 2 GB.
+struct Game {
+	items: [int]
+	title: str
+	frames: long
+}
+fn fill(a: [int], n: int) {
+	for i in 0..n {
+		push(a, i)
+	}
+}
+fn empty(a: [int]) {
+	while len(a)>0 {
+		pop(a)
+	}
+}
+fn own_loop() -> int {
+	let a: [int] = []
+	for i in 0..5000 {
+		push(a, i)
+	}
+	return len(a)
+}
+// a frame that changes the game
+fn frame(g: Game, what: str, i: long) {
+	g.frames += 1
+	if what=="grow" {
+		push(g.items, int(i))
+	} else if what=="pop_500" {
+		empty(g.items)
+		fill(g.items, 500)
+	} else if what=="pop_5000" {
+		empty(g.items)
+		fill(g.items, 5000)
+	} else if what=="title" {
+		g.title = $"frame {i}"
+	}
+}
+fn frames(g: Game, what: str, n: int) {
+	for r in 0..n {
+		frame(g, what, r)
+	}
+}
+fn locals(n: int) -> long {
+	var t = long(0)
+	for r in 0..n {
+		t += own_loop()
+	}
+	return t
+}
+fn main() {
+	let g = Game { items: [], title: "", frames: 0 }
+	frames(g, "grow", 100000)
+	print(len(g.items))
+	frames(g, "pop_500", 300000)
+	print(len(g.items))
+	frames(g, "pop_5000", 30000)
+	print(len(g.items))
+	frames(g, "title", 300000)
+	print(g.title)
+	print(locals(30000))
+	print(g.frames)
+}

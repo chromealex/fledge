@@ -33,3 +33,14 @@ item: 20'
 if [ $code != 0 ] || [ "$(cat "$dir/out")" != "$want" ]; then
     echo "FAIL host: exit $code"; diff <(echo "$want") "$dir/out"; exit 1
 fi
+
+# the place of an error: the line in its file, and that file, also after a call of another program
+cc -O2 -Wall -Wno-unused-parameter -I"$root/include" "$root/tests/embed/files.c" "$lib" $libs -o "$dir/files" || { echo "FAIL build files"; exit 1; }
+printf '// a file before the others\nfn small(n: int) -> int {\n\tassert n<5\n\treturn n\n}\n' > "$dir/other.fdg"
+(cd "$dir" && ./files 2>&1 | tr -d '\r') > "$dir/out"
+want='other file: {"ok":false,"runtime_error":{"code":"FDG1008","message":"assertion failed","file":"other.fdg","at":"3","left":"7","right":"5"}}
+main file: {"ok":false,"runtime_error":{"code":"FDG1001","message":"index 1 is out of range for length 1","at":"8"}}
+one file: {"ok":false,"runtime_error":{"code":"FDG1001","message":"index 1 is out of range for length 1","at":"3"}}
+other file, after a call from the host: {"ok":false,"runtime_error":{"code":"FDG1008","message":"assertion failed","file":"other.fdg","at":"3","left":"8","right":"5"}}'
+for mode in "the interpreter" "machine code"; do echo "$mode"; echo "$want"; done > "$dir/want"
+cmp -s "$dir/want" "$dir/out" || { echo "FAIL places of errors:"; diff "$dir/want" "$dir/out"; exit 1; }

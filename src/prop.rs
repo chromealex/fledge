@@ -13,6 +13,7 @@ extern "C" {
     fn fledge_prop_wanted() -> i64;
     fn fledge_prop_rejected() -> i32;
     fn tn_quiet(on: i32);
+    fn tn_tasks_over() -> i32;
     fn tn_mark() -> *mut u8;
     fn tn_release(m: *mut u8);
 }
@@ -63,7 +64,12 @@ impl Runner<'_> {
     /// One run of the test; its error, if any.
     fn once(&mut self) -> Option<String> {
         let r = (self.run)();
-        (!r.is_null()).then(|| unsafe { CStr::from_ptr(r) }.to_string_lossy().into_owned())
+        let err = (!r.is_null()).then(|| unsafe { CStr::from_ptr(r) }.to_string_lossy().into_owned());
+        if err.is_some() {
+            // the next run sets the globals again, which its tasks may still read
+            unsafe { tn_tasks_over() };
+        }
+        err
     }
     /// The choices of the last run.
     fn used() -> Vec<u64> {

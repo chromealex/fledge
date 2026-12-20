@@ -30,6 +30,7 @@
 //                     mask, user id, opaque (0: its triangles are candidates), number of triangles; then all triangles
 //   table:N           a table of N textures (a buffer index): the next N texture resources are in it, as an argument
 //                     buffer of array<texture2d<float>, N> holds them
+//   metalrun --device   prints what the GPU says it can do
 // Options before FILE: --then ENTRY@N also dispatches the kernel ENTRY after the first one, with the
 // threadgroup counts that buffer N holds (an indirect dispatch: 3 uint32); --repeat N runs N times and prints the median GPU time in ms (GPU timestamps);
 // --r32 makes the render targets r32float (for a fragment shader that writes one float); --instances N draws N
@@ -80,6 +81,16 @@ int main(int argc, char **argv) {
             else break;
         }
         if (argc == 2 && !strcmp(argv[1], "--name")) { puts(MTLCreateSystemDefaultDevice().name.UTF8String ?: ""); return 0; }
+        if (argc == 2 && !strcmp(argv[1], "--device")) {
+            id<MTLDevice> d = MTLCreateSystemDefaultDevice();
+            if (!d) { printf("no Metal device\n"); return 0; }
+            printf("%s, macOS %s, argument buffers of tier %d, families", d.name.UTF8String, NSProcessInfo.processInfo.operatingSystemVersionString.UTF8String,
+                   d.argumentBuffersSupport == MTLArgumentBuffersTier2 ? 2 : 1);
+            struct { const char *n; int f; } fs[] = {{"Apple5", 1005}, {"Apple7", 1007}, {"Apple9", 1009}, {"Mac2", 2002}, {"Common3", 3003}, {"Metal3", 5001}};
+            for (int k = 0; k < 6; k++) if ([d supportsFamily:(MTLGPUFamily)fs[k].f]) printf(" %s", fs[k].n);
+            printf(", ray tracing %d, unified memory %d\n", d.supportsRaytracing, d.hasUnifiedMemory);
+            return 0;
+        }
         if (argc - a < 3) { fprintf(stderr, "usage: see metalrun.m\n"); return 2; }
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
         // textures that the CPU fills or reads: a GPU with its own memory has no shared ones
@@ -117,6 +128,8 @@ int main(int argc, char **argv) {
             NSUInteger before = bufs.count + texs.count + smps.count, texsBefore = texs.count;
             if (!strncmp(r, "table:", 6)) {
                 slots = atoi(r + 6);
+                // the host writes the ids of the textures itself, which only argument buffers of tier 2 allow; on tier 1 every read gives 0
+                if (dev.argumentBuffersSupport < MTLArgumentBuffersTier2) { printf("SKIP: this GPU has no tables of textures (argument buffers of tier 1, not 2)\n"); return 77; }
                 slot = 0;
                 table = [dev newBufferWithLength:slots * sizeof(MTLResourceID) options:MTLResourceStorageModeShared];
                 [bufs addObject:table];

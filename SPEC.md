@@ -74,7 +74,7 @@ Module-level `var x = 0` and `let t = make()` are globals, set once before `main
 
 `use shapes` at the top of a file gives it the items of shapes.fdg: `shapes.area(x)`, `shapes.Circle(1.0)`, `[shapes.Shape]`.
 `use net/http` gives the name `http`, `use net/http as web` the name `web`. Paths always start in the folder of the main file. Files may use each other.
-Without such a file, `use json` gives the standard module json; `fledge spec json` prints its page. C functions: `extern fn` and `link`, see `fledge spec c`. Windows COM: `fledge spec com`, `fledge spec bind`.
+Without such a file, `use json` gives the standard module json; a standard module also works without the line: `math.sin(x)` (not `c`, `com`, `objc`, `vk`, `js`, `webgl`, `webgpu`, which ask for ffi). `fledge spec json` prints its page. C functions: `extern fn` and `link`, see `fledge spec c`. Windows COM: `fledge spec com`, `fledge spec bind`.
 Packages from git (EXPERIMENTAL): `fledge add URL`, then `use NAME`; `fledge spec packages`.
 `allow net:api.example.com, read:./data` at the top of the main file limits what the program may do (EXPERIMENTAL): `fledge spec permissions`.
 GPU shaders, vectors and matrices (`vec3`, `mat4`, `@compute(64) fn`): `fledge spec shaders`.
@@ -185,9 +185,9 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 |---|---|
 | `print(x)` | writes a number, bool or str and a line break |
 | `str(x)` | text of a number, bool or str; of a `[u8]`, a str of those bytes |
-| `int(x)` | long or u64 (FDG1017 if too large), f64 (rounds towards zero, limited to the int range) or decimal str to int |
+| `int(x)` | long or u64 (FDG1017 if too large), f64 (rounds towards zero, limited to the int range), bool (1 or 0) or decimal str to int |
 | `long(x)`, `u64(x)` | the same; between each other they keep the bits: `u64(-1)` is the largest u64 |
-| `f64(x)`, `f32(x)` | any number or decimal str to f64 or f32 |
+| `f64(x)`, `f32(x)` | any number, bool or decimal str to f64 or f32 |
 | `is_int(s)`, `is_long(s)`, `is_f64(s)` | whether `int(s)`, `long(s)`, `f64(s)` accept it; outer whitespace is fine |
 | `len(x)` | items in an array, keys in a map, or bytes in a str; an int |
 | `push(a, x)` | adds to the end |

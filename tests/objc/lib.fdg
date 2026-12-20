@@ -1,8 +1,44 @@
-// A library function that leaves an object in its region until the next call (tests/objc.sh builds it with lib.c)
+// Library functions for lib.c (tests/objc.sh): turn leaves an object in its region until the next call, grown an array
+// that a callback grew, after an error too
 use objc
 
 @export
 fn turn(i: int) -> str {
 	let o = objc.new("NSObject")
 	return "round "+str(i)+" "+str(objc.retain_count(o))
+}
+
+extern fn msg_each(o: objc.id, s: ptr, b: objc.id) = "objc_msgSend"
+extern fn each_block(f: fn(objc.id, long, ptr)) -> ptr = "fdg_objc_block"
+
+struct Data {
+	nums: [int]
+}
+fn fill(d: Data, stop: bool) {
+	let few = [1, 2, 3]
+	for i in 0..20000 {
+		push(d.nums, i)
+		if stop&&i==15000 {
+			push(d.nums, few[i%5000+3])
+		}
+	}
+}
+
+@export
+fn grown(stop: bool) -> long {
+	let d = Data { nums: [] }
+	let list = objc.send1(objc.cls("NSArray"), "arrayWithObject:", objc.nsstr("x"))
+	var t = long(0)
+	for r in 0..2 {
+		d.nums = []
+		let f: fn(objc.id, long, ptr) = (o, i, s) => fill(d, stop&&r==1)
+		msg_each(list, objc.sel("enumerateObjectsUsingBlock:"), objc.take(each_block(f)))
+		t += len(d.nums)
+	}
+	// data of other kinds behind and in the place of what ended
+	let names: [str] = []
+	for i in 0..200 {
+		push(names, $"name {i}")
+	}
+	return t
 }

@@ -13,6 +13,7 @@
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 extern char **environ;
@@ -238,8 +239,19 @@ int32_t fdg_process_run(const char *cmd, const char *args, int32_t n, const char
     posix_spawn_file_actions_adddup2(&fa, err[1], 2);
     int fds[6] = {in[0], in[1], out[0], out[1], err[0], err[1]};
     for (int i = 0; i < 6; i++) posix_spawn_file_actions_addclose(&fa, fds[i]);
+    // the signals of a program that a shell starts: this thread may block them (those of servers do), or the program
+    // may be one that ignores SIGPIPE
+    posix_spawnattr_t at;
+    sigset_t none, dfl;
+    sigemptyset(&none);
+    sigemptyset(&dfl); sigaddset(&dfl, SIGPIPE);
+    posix_spawnattr_init(&at);
+    posix_spawnattr_setsigmask(&at, &none);
+    posix_spawnattr_setsigdefault(&at, &dfl);
+    posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
     pid_t pid;
-    int r = posix_spawnp(&pid, cmd, &fa, 0, argv, environ);
+    int r = posix_spawnp(&pid, cmd, &fa, &at, argv, environ);
+    posix_spawnattr_destroy(&at);
     posix_spawn_file_actions_destroy(&fa);
     free(argv);
     close(in[0]);
@@ -252,7 +264,14 @@ int32_t fdg_process_run(const char *cmd, const char *args, int32_t n, const char
         close(err[0]);
         return -1;
     }
-    void (*old)(int) = signal(SIGPIPE, SIG_IGN);
+    // A program that ends before it has read its input must not end this one. Only this pipe or thread is concerned:
+    // other threads may run programs at the same time.
+#ifdef F_SETNOSIGPIPE
+    fcntl(in[1], F_SETNOSIGPIPE, 1);
+#else
+    sigset_t was;
+    int quiet = pthread_sigmask(SIG_BLOCK, &dfl, &was) == 0 && !sigismember(&was, SIGPIPE);
+#endif
     int64_t sent = 0;
     if (in_len == 0) {
         close(in[1]);
@@ -291,7 +310,13 @@ int32_t fdg_process_run(const char *cmd, const char *args, int32_t n, const char
             }
         }
     }
-    signal(SIGPIPE, old);
+#ifndef F_SETNOSIGPIPE
+    if (quiet) {
+        struct timespec now = { 0, 0 };
+        while (sigtimedwait(&dfl, 0, &now) < 0 && errno == EINTR) {}
+        pthread_sigmask(SIG_SETMASK, &was, 0);
+    }
+#endif
     if (in[1] >= 0) close(in[1]);
     close(out[0]);
     close(err[0]);
