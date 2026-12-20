@@ -30,9 +30,12 @@ unbuffered). Outputs are compared before timing; primes is compared without comm
 
 ## Results
 
-The compiled primes run at 22:43 on 20 December gave an unusually high time for Fledge release.
-Its best of five was 141.1 ms. In a separate alternating check the same code took 50.0 to 53.4 ms.
-The table keeps the full six-column run. Repeat all six on an idle machine before drawing conclusions.
+The [30 compiled primes runs](primes-20dec.jsonl) at 23:04 MSK on 20 December used identical copies
+of the executables on the internal SSD. All five runs per program count, including the first.
+Fledge release took 207.5 ms on the first run and 50.3 to 54.8 ms on the next four.
+Go and Fledge were within 1% at their best. The host was busy.
+The [earlier run](https://github.com/chromealex/fledge/blob/ae806a8f/bench/public/kostya/results.json)
+gave 141.1 ms for Fledge release with the same binary. The cause of the difference is unknown.
 
 Everything at the suite's sizes; runs over 30 s are measured once, from the next measurement on runs over 3 s three times.
 In Python, mandel.b takes 31 minutes, so it is not measured again with the others: its number, 1856 s, is one run of 18 December
@@ -44,25 +47,25 @@ In Python, mandel.b takes 31 minutes, so it is not measured again with the other
 
 ### compiled: run time, seconds
 
-<!-- chart: public-kostya-compiled-time unit=" s" title="kostya/benchmarks, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 6-57, best of 5, measured under load" -->
+<!-- chart: public-kostya-compiled-time unit=" s" title="kostya/benchmarks, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 13-57, best of 5, measured under load" -->
 ![kostya/benchmarks, compiled: run time, seconds](../../charts/public-kostya-compiled-time.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | C# | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | brainfuck bench.b | 🟢 **0.911** | 1.52 | 1.05 | 1.01 | 0.969 | 1.09 | 1.06 | 1.33 | 🔴 1.86 |
 | brainfuck mandel.b | 9.8 | 17.8 | 🔴 21.4 | 9.87 | 13.9 | 11.8 | 17.7 | 🟢 **8.54** | 19.7 |
-| primes 5M, prefix 32338 | 0.141 | 0.0722 | – | 0.0569 | 0.118 | 🟢 **0.0506** | 🔴 0.169 | – | – |
+| primes 5M, prefix 32338 | 🟢 **0.0503** | 0.071 | – | 0.0569 | 0.118 | 🟢 **0.0507** | 🔴 0.169 | – | – |
 
 ### compiled: peak memory, MB
 
-<!-- chart: public-kostya-compiled-memory unit=" MB" title="kostya/benchmarks, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 6-57, best of 5, measured under load" -->
+<!-- chart: public-kostya-compiled-memory unit=" MB" title="kostya/benchmarks, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 13-57, best of 5, measured under load" -->
 ![kostya/benchmarks, compiled: peak memory, MB](../../charts/public-kostya-compiled-memory.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | C# | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | brainfuck bench.b | 1.3 | 1.3 | 🟢 **1.2** | 1.3 | 1.3 | 4.4 | 🔴 45.1 | 42 | 2.5 |
 | brainfuck mandel.b | 1.7 | 1.7 | 🟢 **1.5** | 2 | 1.7 | 5.9 | 🔴 52.5 | 44.3 | 2.6 |
-| primes 5M, prefix 32338 | 99.9 | 100 | – | 🟢 **71** | 75.6 | 83 | 🔴 170 | – | – |
+| primes 5M, prefix 32338 | 100 | 100 | – | 🟢 **71** | 76.2 | 82.8 | 🔴 169 | – | – |
 
 ### interpreters: run time, seconds
 
@@ -98,7 +101,7 @@ In Python, mandel.b takes 31 minutes, so it is not measured again with the other
 | bf-bench interp | 2026-12-18 16:32 | 21.2 | 20.9 |
 | bf-mandel compiled | 2026-12-18 16:51 | 🟢 **22.5** | 🔴 57.4 |
 | bf-mandel interp | 2026-12-18 16:51 | 🟢 **22.5** | 🔴 57.4 |
-| primes compiled | 2026-12-20 22:43 | 5.8 | 5.8 |
+| primes compiled | 2026-12-20 23:04 | 13.1 | 12.8 |
 | primes interp | 2026-12-18 17:50 | 🟢 **48.7** | 🔴 57.4 |
 
 <!-- /results -->
