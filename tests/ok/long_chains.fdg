@@ -1,0 +1,1634 @@
+// Chains of 99, 100 and 101 `if` with `else` between them: from 100 on a release build writes them side by side (src/cgen.rs,
+// fn chain). Each kind of condition and each way out of a branch is there.
+
+fn same(n: int, i: int, log: [int]) -> bool {
+	push(log, i)
+	return n==i
+}
+
+fn find(n: int, i: int, log: [int]) -> int? {
+	push(log, i)
+	if n==i { return n }
+	return none
+}
+
+fn c99(n: int, log: [int]) -> str {
+	var out = ""
+	for k in 0..3 {
+		if same(n, 0, log) {
+			return "r"+str(n)
+		} else if n==1 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="2a" {
+			out += "stop2"
+			break
+		} else if n==3&&k>=0 {
+			out += "next"
+			continue
+		} else if n==4 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 5, log) {
+			out += "some"+str(v+5)
+		} else if n==6&&10/(n-6+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 7, log) {
+			return "r"+str(n)
+		} else if n==8 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="9a" {
+			out += "stop9"
+			break
+		} else if n==10&&k>=0 {
+			out += "next"
+			continue
+		} else if n==11 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 12, log) {
+			out += "some"+str(v+12)
+		} else if n==13&&10/(n-13+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 14, log) {
+			return "r"+str(n)
+		} else if n==15 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="16a" {
+			out += "stop16"
+			break
+		} else if n==17&&k>=0 {
+			out += "next"
+			continue
+		} else if n==18 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 19, log) {
+			out += "some"+str(v+19)
+		} else if n==20&&10/(n-20+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 21, log) {
+			return "r"+str(n)
+		} else if n==22 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="23a" {
+			out += "stop23"
+			break
+		} else if n==24&&k>=0 {
+			out += "next"
+			continue
+		} else if n==25 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 26, log) {
+			out += "some"+str(v+26)
+		} else if n==27&&10/(n-27+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 28, log) {
+			return "r"+str(n)
+		} else if n==29 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="30a" {
+			out += "stop30"
+			break
+		} else if n==31&&k>=0 {
+			out += "next"
+			continue
+		} else if n==32 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 33, log) {
+			out += "some"+str(v+33)
+		} else if n==34&&10/(n-34+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 35, log) {
+			return "r"+str(n)
+		} else if n==36 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="37a" {
+			out += "stop37"
+			break
+		} else if n==38&&k>=0 {
+			out += "next"
+			continue
+		} else if n==39 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 40, log) {
+			out += "some"+str(v+40)
+		} else if n==41&&10/(n-41+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 42, log) {
+			return "r"+str(n)
+		} else if n==43 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="44a" {
+			out += "stop44"
+			break
+		} else if n==45&&k>=0 {
+			out += "next"
+			continue
+		} else if n==46 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 47, log) {
+			out += "some"+str(v+47)
+		} else if n==48&&10/(n-48+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 49, log) {
+			return "r"+str(n)
+		} else if n==50 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="51a" {
+			out += "stop51"
+			break
+		} else if n==52&&k>=0 {
+			out += "next"
+			continue
+		} else if n==53 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 54, log) {
+			out += "some"+str(v+54)
+		} else if n==55&&10/(n-55+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 56, log) {
+			return "r"+str(n)
+		} else if n==57 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="58a" {
+			out += "stop58"
+			break
+		} else if n==59&&k>=0 {
+			out += "next"
+			continue
+		} else if n==60 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 61, log) {
+			out += "some"+str(v+61)
+		} else if n==62&&10/(n-62+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 63, log) {
+			return "r"+str(n)
+		} else if n==64 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="65a" {
+			out += "stop65"
+			break
+		} else if n==66&&k>=0 {
+			out += "next"
+			continue
+		} else if n==67 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 68, log) {
+			out += "some"+str(v+68)
+		} else if n==69&&10/(n-69+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 70, log) {
+			return "r"+str(n)
+		} else if n==71 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="72a" {
+			out += "stop72"
+			break
+		} else if n==73&&k>=0 {
+			out += "next"
+			continue
+		} else if n==74 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 75, log) {
+			out += "some"+str(v+75)
+		} else if n==76&&10/(n-76+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 77, log) {
+			return "r"+str(n)
+		} else if n==78 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="79a" {
+			out += "stop79"
+			break
+		} else if n==80&&k>=0 {
+			out += "next"
+			continue
+		} else if n==81 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 82, log) {
+			out += "some"+str(v+82)
+		} else if n==83&&10/(n-83+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 84, log) {
+			return "r"+str(n)
+		} else if n==85 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="86a" {
+			out += "stop86"
+			break
+		} else if n==87&&k>=0 {
+			out += "next"
+			continue
+		} else if n==88 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 89, log) {
+			out += "some"+str(v+89)
+		} else if n==90&&10/(n-90+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 91, log) {
+			return "r"+str(n)
+		} else if n==92 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="93a" {
+			out += "stop93"
+			break
+		} else if n==94&&k>=0 {
+			out += "next"
+			continue
+		} else if n==95 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 96, log) {
+			out += "some"+str(v+96)
+		} else if n==97&&10/(n-97+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 98, log) {
+			return "r"+str(n)
+		} else {
+			out += "last"
+		}
+		out += "."
+	}
+	return out
+}
+
+fn c100(n: int, log: [int]) -> str {
+	var out = ""
+	for k in 0..3 {
+		if same(n, 0, log) {
+			return "r"+str(n)
+		} else if n==1 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="2a" {
+			out += "stop2"
+			break
+		} else if n==3&&k>=0 {
+			out += "next"
+			continue
+		} else if n==4 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 5, log) {
+			out += "some"+str(v+5)
+		} else if n==6&&10/(n-6+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 7, log) {
+			return "r"+str(n)
+		} else if n==8 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="9a" {
+			out += "stop9"
+			break
+		} else if n==10&&k>=0 {
+			out += "next"
+			continue
+		} else if n==11 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 12, log) {
+			out += "some"+str(v+12)
+		} else if n==13&&10/(n-13+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 14, log) {
+			return "r"+str(n)
+		} else if n==15 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="16a" {
+			out += "stop16"
+			break
+		} else if n==17&&k>=0 {
+			out += "next"
+			continue
+		} else if n==18 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 19, log) {
+			out += "some"+str(v+19)
+		} else if n==20&&10/(n-20+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 21, log) {
+			return "r"+str(n)
+		} else if n==22 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="23a" {
+			out += "stop23"
+			break
+		} else if n==24&&k>=0 {
+			out += "next"
+			continue
+		} else if n==25 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 26, log) {
+			out += "some"+str(v+26)
+		} else if n==27&&10/(n-27+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 28, log) {
+			return "r"+str(n)
+		} else if n==29 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="30a" {
+			out += "stop30"
+			break
+		} else if n==31&&k>=0 {
+			out += "next"
+			continue
+		} else if n==32 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 33, log) {
+			out += "some"+str(v+33)
+		} else if n==34&&10/(n-34+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 35, log) {
+			return "r"+str(n)
+		} else if n==36 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="37a" {
+			out += "stop37"
+			break
+		} else if n==38&&k>=0 {
+			out += "next"
+			continue
+		} else if n==39 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 40, log) {
+			out += "some"+str(v+40)
+		} else if n==41&&10/(n-41+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 42, log) {
+			return "r"+str(n)
+		} else if n==43 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="44a" {
+			out += "stop44"
+			break
+		} else if n==45&&k>=0 {
+			out += "next"
+			continue
+		} else if n==46 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 47, log) {
+			out += "some"+str(v+47)
+		} else if n==48&&10/(n-48+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 49, log) {
+			return "r"+str(n)
+		} else if n==50 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="51a" {
+			out += "stop51"
+			break
+		} else if n==52&&k>=0 {
+			out += "next"
+			continue
+		} else if n==53 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 54, log) {
+			out += "some"+str(v+54)
+		} else if n==55&&10/(n-55+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 56, log) {
+			return "r"+str(n)
+		} else if n==57 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="58a" {
+			out += "stop58"
+			break
+		} else if n==59&&k>=0 {
+			out += "next"
+			continue
+		} else if n==60 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 61, log) {
+			out += "some"+str(v+61)
+		} else if n==62&&10/(n-62+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 63, log) {
+			return "r"+str(n)
+		} else if n==64 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="65a" {
+			out += "stop65"
+			break
+		} else if n==66&&k>=0 {
+			out += "next"
+			continue
+		} else if n==67 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 68, log) {
+			out += "some"+str(v+68)
+		} else if n==69&&10/(n-69+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 70, log) {
+			return "r"+str(n)
+		} else if n==71 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="72a" {
+			out += "stop72"
+			break
+		} else if n==73&&k>=0 {
+			out += "next"
+			continue
+		} else if n==74 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 75, log) {
+			out += "some"+str(v+75)
+		} else if n==76&&10/(n-76+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 77, log) {
+			return "r"+str(n)
+		} else if n==78 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="79a" {
+			out += "stop79"
+			break
+		} else if n==80&&k>=0 {
+			out += "next"
+			continue
+		} else if n==81 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 82, log) {
+			out += "some"+str(v+82)
+		} else if n==83&&10/(n-83+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 84, log) {
+			return "r"+str(n)
+		} else if n==85 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="86a" {
+			out += "stop86"
+			break
+		} else if n==87&&k>=0 {
+			out += "next"
+			continue
+		} else if n==88 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 89, log) {
+			out += "some"+str(v+89)
+		} else if n==90&&10/(n-90+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 91, log) {
+			return "r"+str(n)
+		} else if n==92 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="93a" {
+			out += "stop93"
+			break
+		} else if n==94&&k>=0 {
+			out += "next"
+			continue
+		} else if n==95 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 96, log) {
+			out += "some"+str(v+96)
+		} else if n==97&&10/(n-97+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 98, log) {
+			return "r"+str(n)
+		} else if n==99 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else {
+			out += "last"
+		}
+		out += "."
+	}
+	return out
+}
+
+fn c101(n: int, log: [int]) -> str {
+	var out = ""
+	for k in 0..3 {
+		if same(n, 0, log) {
+			return "r"+str(n)
+		} else if n==1 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="2a" {
+			out += "stop2"
+			break
+		} else if n==3&&k>=0 {
+			out += "next"
+			continue
+		} else if n==4 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 5, log) {
+			out += "some"+str(v+5)
+		} else if n==6&&10/(n-6+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 7, log) {
+			return "r"+str(n)
+		} else if n==8 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="9a" {
+			out += "stop9"
+			break
+		} else if n==10&&k>=0 {
+			out += "next"
+			continue
+		} else if n==11 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 12, log) {
+			out += "some"+str(v+12)
+		} else if n==13&&10/(n-13+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 14, log) {
+			return "r"+str(n)
+		} else if n==15 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="16a" {
+			out += "stop16"
+			break
+		} else if n==17&&k>=0 {
+			out += "next"
+			continue
+		} else if n==18 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 19, log) {
+			out += "some"+str(v+19)
+		} else if n==20&&10/(n-20+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 21, log) {
+			return "r"+str(n)
+		} else if n==22 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="23a" {
+			out += "stop23"
+			break
+		} else if n==24&&k>=0 {
+			out += "next"
+			continue
+		} else if n==25 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 26, log) {
+			out += "some"+str(v+26)
+		} else if n==27&&10/(n-27+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 28, log) {
+			return "r"+str(n)
+		} else if n==29 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="30a" {
+			out += "stop30"
+			break
+		} else if n==31&&k>=0 {
+			out += "next"
+			continue
+		} else if n==32 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 33, log) {
+			out += "some"+str(v+33)
+		} else if n==34&&10/(n-34+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 35, log) {
+			return "r"+str(n)
+		} else if n==36 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="37a" {
+			out += "stop37"
+			break
+		} else if n==38&&k>=0 {
+			out += "next"
+			continue
+		} else if n==39 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 40, log) {
+			out += "some"+str(v+40)
+		} else if n==41&&10/(n-41+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 42, log) {
+			return "r"+str(n)
+		} else if n==43 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="44a" {
+			out += "stop44"
+			break
+		} else if n==45&&k>=0 {
+			out += "next"
+			continue
+		} else if n==46 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 47, log) {
+			out += "some"+str(v+47)
+		} else if n==48&&10/(n-48+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 49, log) {
+			return "r"+str(n)
+		} else if n==50 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="51a" {
+			out += "stop51"
+			break
+		} else if n==52&&k>=0 {
+			out += "next"
+			continue
+		} else if n==53 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 54, log) {
+			out += "some"+str(v+54)
+		} else if n==55&&10/(n-55+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 56, log) {
+			return "r"+str(n)
+		} else if n==57 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="58a" {
+			out += "stop58"
+			break
+		} else if n==59&&k>=0 {
+			out += "next"
+			continue
+		} else if n==60 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 61, log) {
+			out += "some"+str(v+61)
+		} else if n==62&&10/(n-62+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 63, log) {
+			return "r"+str(n)
+		} else if n==64 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="65a" {
+			out += "stop65"
+			break
+		} else if n==66&&k>=0 {
+			out += "next"
+			continue
+		} else if n==67 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 68, log) {
+			out += "some"+str(v+68)
+		} else if n==69&&10/(n-69+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 70, log) {
+			return "r"+str(n)
+		} else if n==71 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="72a" {
+			out += "stop72"
+			break
+		} else if n==73&&k>=0 {
+			out += "next"
+			continue
+		} else if n==74 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 75, log) {
+			out += "some"+str(v+75)
+		} else if n==76&&10/(n-76+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 77, log) {
+			return "r"+str(n)
+		} else if n==78 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="79a" {
+			out += "stop79"
+			break
+		} else if n==80&&k>=0 {
+			out += "next"
+			continue
+		} else if n==81 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 82, log) {
+			out += "some"+str(v+82)
+		} else if n==83&&10/(n-83+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 84, log) {
+			return "r"+str(n)
+		} else if n==85 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="86a" {
+			out += "stop86"
+			break
+		} else if n==87&&k>=0 {
+			out += "next"
+			continue
+		} else if n==88 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 89, log) {
+			out += "some"+str(v+89)
+		} else if n==90&&10/(n-90+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 91, log) {
+			return "r"+str(n)
+		} else if n==92 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="93a" {
+			out += "stop93"
+			break
+		} else if n==94&&k>=0 {
+			out += "next"
+			continue
+		} else if n==95 {
+			let xs = map(range(0, 3), x => "t"+str(x+n))
+			out += join(xs, ",")
+		} else if let v = find(n, 96, log) {
+			out += "some"+str(v+96)
+		} else if n==97&&10/(n-97+1)==10 {
+			var t: [str] = []
+			for q in 0..3 { push(t, out+str(q)) }
+			out = t[2]
+		} else if same(n, 98, log) {
+			return "r"+str(n)
+		} else if n==99 {
+			if k==1 { out += "b" } else { out += "c" }
+		} else if str(n)+"a"=="100a" {
+			out += "stop100"
+			break
+		} else {
+			out += "last"
+		}
+		out += "."
+	}
+	return out
+}
+
+// what a chain of `count` gives for n
+fn wanted(n: int, count: int) -> str {
+	if n>=count { return "last.last.last." }
+	let one = match n%7 {
+		0 => return "r"+str(n)
+		2 => return "stop"+str(n)
+		3 => return "nextnextnext"
+		1 => return "c.b.c."
+		4 => "t"+str(n)+",t"+str(n+1)+",t"+str(n+2)+"."
+		5 => "some"+str(2*n)+"."
+		_ => return "2.2.2."
+	}
+	return one+one+one
+}
+
+// a condition that would stop the program is not reached after one that was true
+fn stops(n: int) -> int {
+	let none_here: [int] = []
+	if n==0 {
+		return 0
+	} else if n==1 {
+		return 2
+	} else if n==2 {
+		return 4
+	} else if n==3 {
+		return 6
+	} else if n==4 {
+		return 8
+	} else if n==5 {
+		return 10
+	} else if n==6 {
+		return 12
+	} else if n==7 {
+		return 14
+	} else if n==8 {
+		return 16
+	} else if n==9 {
+		return 18
+	} else if n==10 {
+		return 20
+	} else if n==11 {
+		return 22
+	} else if n==12 {
+		return 24
+	} else if n==13 {
+		return 26
+	} else if n==14 {
+		return 28
+	} else if n==15 {
+		return 30
+	} else if n==16 {
+		return 32
+	} else if n==17 {
+		return 34
+	} else if n==18 {
+		return 36
+	} else if n==19 {
+		return 38
+	} else if n==20 {
+		return 40
+	} else if n==21 {
+		return 42
+	} else if n==22 {
+		return 44
+	} else if n==23 {
+		return 46
+	} else if n==24 {
+		return 48
+	} else if n==25 {
+		return 50
+	} else if n==26 {
+		return 52
+	} else if n==27 {
+		return 54
+	} else if n==28 {
+		return 56
+	} else if n==29 {
+		return 58
+	} else if n==30 {
+		return 60
+	} else if n==31 {
+		return 62
+	} else if n==32 {
+		return 64
+	} else if n==33 {
+		return 66
+	} else if n==34 {
+		return 68
+	} else if n==35 {
+		return 70
+	} else if n==36 {
+		return 72
+	} else if n==37 {
+		return 74
+	} else if n==38 {
+		return 76
+	} else if n==39 {
+		return 78
+	} else if n==40 {
+		return 80
+	} else if n==41 {
+		return 82
+	} else if n==42 {
+		return 84
+	} else if n==43 {
+		return 86
+	} else if n==44 {
+		return 88
+	} else if n==45 {
+		return 90
+	} else if n==46 {
+		return 92
+	} else if n==47 {
+		return 94
+	} else if n==48 {
+		return 96
+	} else if n==49 {
+		return 98
+	} else if n==50 {
+		return 100
+	} else if n==51 {
+		return 102
+	} else if n==52 {
+		return 104
+	} else if n==53 {
+		return 106
+	} else if n==54 {
+		return 108
+	} else if n==55 {
+		return 110
+	} else if n==56 {
+		return 112
+	} else if n==57 {
+		return 114
+	} else if n==58 {
+		return 116
+	} else if n==59 {
+		return 118
+	} else if n==60 {
+		return 120
+	} else if n==61 {
+		return 122
+	} else if n==62 {
+		return 124
+	} else if n==63 {
+		return 126
+	} else if n==64 {
+		return 128
+	} else if n==65 {
+		return 130
+	} else if n==66 {
+		return 132
+	} else if n==67 {
+		return 134
+	} else if n==68 {
+		return 136
+	} else if n==69 {
+		return 138
+	} else if n==70 {
+		return 140
+	} else if n==71 {
+		return 142
+	} else if n==72 {
+		return 144
+	} else if n==73 {
+		return 146
+	} else if n==74 {
+		return 148
+	} else if n==75 {
+		return 150
+	} else if n==76 {
+		return 152
+	} else if n==77 {
+		return 154
+	} else if n==78 {
+		return 156
+	} else if n==79 {
+		return 158
+	} else if n==80 {
+		return 160
+	} else if n==81 {
+		return 162
+	} else if n==82 {
+		return 164
+	} else if n==83 {
+		return 166
+	} else if n==84 {
+		return 168
+	} else if n==85 {
+		return 170
+	} else if n==86 {
+		return 172
+	} else if n==87 {
+		return 174
+	} else if n==88 {
+		return 176
+	} else if n==89 {
+		return 178
+	} else if n==90 {
+		return 180
+	} else if n==91 {
+		return 182
+	} else if n==92 {
+		return 184
+	} else if n==93 {
+		return 186
+	} else if n==94 {
+		return 188
+	} else if n==95 {
+		return 190
+	} else if n==96 {
+		return 192
+	} else if n==97 {
+		return 194
+	} else if n==98 {
+		return 196
+	} else if none_here[n]==1 {
+		return 1
+	}
+	return 0
+}
+
+fn chains(count: int, f: fn(int, [int]) -> str) {
+	for n in 0..104 {
+		let log: [int] = []
+		assert f(n, log)==wanted(n, count)
+		// the conditions before the one that was true ran in their order, and no later one
+		let rounds = rounds_of(n, count)
+		let ran = filter(range(0, count), i => (i%7==0||i%7==5)&&i<=n)
+		assert len(log)==len(ran)*rounds
+		for i in 0..len(ran) { assert log[i]==ran[i] }
+	}
+}
+
+fn rounds_of(n: int, count: int) -> int {
+	if n<count&&(n%7==0||n%7==2) { return 1 }
+	return 3
+}
+
+test "99, 100 and 101 in a row" {
+	chains(99, c99)
+	chains(100, c100)
+	chains(101, c101)
+}
+
+test "no later condition runs" {
+	for n in 0..99 { assert stops(n)==n*2 }
+}
+
+fn risky(n: int, log: [int]) -> bool! {
+	push(log, n)
+	if n==99 { fail("reached") }
+	return false
+}
+
+// a condition with `?` returns its error from the function
+fn tries(n: int, log: [int]) -> int! {
+	if n==0 {
+		return 0
+	} else if n==1 {
+		return 1
+	} else if n==2 {
+		return 2
+	} else if n==3 {
+		return 3
+	} else if n==4 {
+		return 4
+	} else if n==5 {
+		return 5
+	} else if n==6 {
+		return 6
+	} else if n==7 {
+		return 7
+	} else if n==8 {
+		return 8
+	} else if n==9 {
+		return 9
+	} else if n==10 {
+		return 10
+	} else if n==11 {
+		return 11
+	} else if n==12 {
+		return 12
+	} else if n==13 {
+		return 13
+	} else if n==14 {
+		return 14
+	} else if n==15 {
+		return 15
+	} else if n==16 {
+		return 16
+	} else if n==17 {
+		return 17
+	} else if n==18 {
+		return 18
+	} else if n==19 {
+		return 19
+	} else if n==20 {
+		return 20
+	} else if n==21 {
+		return 21
+	} else if n==22 {
+		return 22
+	} else if n==23 {
+		return 23
+	} else if n==24 {
+		return 24
+	} else if n==25 {
+		return 25
+	} else if n==26 {
+		return 26
+	} else if n==27 {
+		return 27
+	} else if n==28 {
+		return 28
+	} else if n==29 {
+		return 29
+	} else if n==30 {
+		return 30
+	} else if n==31 {
+		return 31
+	} else if n==32 {
+		return 32
+	} else if n==33 {
+		return 33
+	} else if n==34 {
+		return 34
+	} else if n==35 {
+		return 35
+	} else if n==36 {
+		return 36
+	} else if n==37 {
+		return 37
+	} else if n==38 {
+		return 38
+	} else if n==39 {
+		return 39
+	} else if n==40 {
+		return 40
+	} else if n==41 {
+		return 41
+	} else if n==42 {
+		return 42
+	} else if n==43 {
+		return 43
+	} else if n==44 {
+		return 44
+	} else if n==45 {
+		return 45
+	} else if n==46 {
+		return 46
+	} else if n==47 {
+		return 47
+	} else if n==48 {
+		return 48
+	} else if n==49 {
+		return 49
+	} else if n==50 {
+		return 50
+	} else if n==51 {
+		return 51
+	} else if n==52 {
+		return 52
+	} else if n==53 {
+		return 53
+	} else if n==54 {
+		return 54
+	} else if n==55 {
+		return 55
+	} else if n==56 {
+		return 56
+	} else if n==57 {
+		return 57
+	} else if n==58 {
+		return 58
+	} else if n==59 {
+		return 59
+	} else if n==60 {
+		return 60
+	} else if n==61 {
+		return 61
+	} else if n==62 {
+		return 62
+	} else if n==63 {
+		return 63
+	} else if n==64 {
+		return 64
+	} else if n==65 {
+		return 65
+	} else if n==66 {
+		return 66
+	} else if n==67 {
+		return 67
+	} else if n==68 {
+		return 68
+	} else if n==69 {
+		return 69
+	} else if n==70 {
+		return 70
+	} else if n==71 {
+		return 71
+	} else if n==72 {
+		return 72
+	} else if n==73 {
+		return 73
+	} else if n==74 {
+		return 74
+	} else if n==75 {
+		return 75
+	} else if n==76 {
+		return 76
+	} else if n==77 {
+		return 77
+	} else if n==78 {
+		return 78
+	} else if n==79 {
+		return 79
+	} else if n==80 {
+		return 80
+	} else if n==81 {
+		return 81
+	} else if n==82 {
+		return 82
+	} else if n==83 {
+		return 83
+	} else if n==84 {
+		return 84
+	} else if n==85 {
+		return 85
+	} else if n==86 {
+		return 86
+	} else if n==87 {
+		return 87
+	} else if n==88 {
+		return 88
+	} else if n==89 {
+		return 89
+	} else if n==90 {
+		return 90
+	} else if n==91 {
+		return 91
+	} else if n==92 {
+		return 92
+	} else if n==93 {
+		return 93
+	} else if n==94 {
+		return 94
+	} else if n==95 {
+		return 95
+	} else if n==96 {
+		return 96
+	} else if n==97 {
+		return 97
+	} else if n==98 {
+		return 98
+	} else if risky(n, log)? {
+		return -1
+	} else if n==100 {
+		return 100
+	}
+	return 7
+}
+
+test "a condition with an error" {
+	let log: [int] = []
+	for n in 0..99 { assert tries(n, log)??-5==n }
+	assert len(log)==0
+	assert tries(99, log)??-5==-5
+	assert tries(100, log)??-5==100
+	assert tries(101, log)??-5==7
+	assert join(map(log, x => str(x)), " ")=="99 100 101"
+}
+
+// Even below the parser limit Clang used to reject these nested switch and case blocks.
+fn last_match(n: int, log: [int]) -> int {
+	if let v = find(n, 0, log) {
+		return v
+	} else if let v = find(n, 1, log) {
+		return v
+	} else if let v = find(n, 2, log) {
+		return v
+	} else if let v = find(n, 3, log) {
+		return v
+	} else if let v = find(n, 4, log) {
+		return v
+	} else if let v = find(n, 5, log) {
+		return v
+	} else if let v = find(n, 6, log) {
+		return v
+	} else if let v = find(n, 7, log) {
+		return v
+	} else if let v = find(n, 8, log) {
+		return v
+	} else if let v = find(n, 9, log) {
+		return v
+	} else if let v = find(n, 10, log) {
+		return v
+	} else if let v = find(n, 11, log) {
+		return v
+	} else if let v = find(n, 12, log) {
+		return v
+	} else if let v = find(n, 13, log) {
+		return v
+	} else if let v = find(n, 14, log) {
+		return v
+	} else if let v = find(n, 15, log) {
+		return v
+	} else if let v = find(n, 16, log) {
+		return v
+	} else if let v = find(n, 17, log) {
+		return v
+	} else if let v = find(n, 18, log) {
+		return v
+	} else if let v = find(n, 19, log) {
+		return v
+	} else if let v = find(n, 20, log) {
+		return v
+	} else if let v = find(n, 21, log) {
+		return v
+	} else if let v = find(n, 22, log) {
+		return v
+	} else if let v = find(n, 23, log) {
+		return v
+	} else if let v = find(n, 24, log) {
+		return v
+	} else if let v = find(n, 25, log) {
+		return v
+	} else if let v = find(n, 26, log) {
+		return v
+	} else if let v = find(n, 27, log) {
+		return v
+	} else if let v = find(n, 28, log) {
+		return v
+	} else if let v = find(n, 29, log) {
+		return v
+	} else if let v = find(n, 30, log) {
+		return v
+	} else if let v = find(n, 31, log) {
+		return v
+	} else if let v = find(n, 32, log) {
+		return v
+	} else if let v = find(n, 33, log) {
+		return v
+	} else if let v = find(n, 34, log) {
+		return v
+	} else if let v = find(n, 35, log) {
+		return v
+	} else if let v = find(n, 36, log) {
+		return v
+	} else if let v = find(n, 37, log) {
+		return v
+	} else if let v = find(n, 38, log) {
+		return v
+	} else if let v = find(n, 39, log) {
+		return v
+	} else if let v = find(n, 40, log) {
+		return v
+	} else if let v = find(n, 41, log) {
+		return v
+	} else if let v = find(n, 42, log) {
+		return v
+	} else if let v = find(n, 43, log) {
+		return v
+	} else if let v = find(n, 44, log) {
+		return v
+	} else if let v = find(n, 45, log) {
+		return v
+	} else if let v = find(n, 46, log) {
+		return v
+	} else if let v = find(n, 47, log) {
+		return v
+	} else if let v = find(n, 48, log) {
+		return v
+	} else if let v = find(n, 49, log) {
+		return v
+	} else if let v = find(n, 50, log) {
+		return v
+	} else if let v = find(n, 51, log) {
+		return v
+	} else if let v = find(n, 52, log) {
+		return v
+	} else if let v = find(n, 53, log) {
+		return v
+	} else if let v = find(n, 54, log) {
+		return v
+	} else if let v = find(n, 55, log) {
+		return v
+	} else if let v = find(n, 56, log) {
+		return v
+	} else if let v = find(n, 57, log) {
+		return v
+	} else if let v = find(n, 58, log) {
+		return v
+	} else if let v = find(n, 59, log) {
+		return v
+	} else if let v = find(n, 60, log) {
+		return v
+	} else if let v = find(n, 61, log) {
+		return v
+	} else if let v = find(n, 62, log) {
+		return v
+	} else if let v = find(n, 63, log) {
+		return v
+	} else if let v = find(n, 64, log) {
+		return v
+	} else if let v = find(n, 65, log) {
+		return v
+	} else if let v = find(n, 66, log) {
+		return v
+	} else if let v = find(n, 67, log) {
+		return v
+	} else if let v = find(n, 68, log) {
+		return v
+	} else if let v = find(n, 69, log) {
+		return v
+	} else if let v = find(n, 70, log) {
+		return v
+	} else if let v = find(n, 71, log) {
+		return v
+	} else if let v = find(n, 72, log) {
+		return v
+	} else if let v = find(n, 73, log) {
+		return v
+	} else if let v = find(n, 74, log) {
+		return v
+	} else if let v = find(n, 75, log) {
+		return v
+	} else if let v = find(n, 76, log) {
+		return v
+	} else if let v = find(n, 77, log) {
+		return v
+	} else if let v = find(n, 78, log) {
+		return v
+	} else if let v = find(n, 79, log) {
+		return v
+	} else if let v = find(n, 80, log) {
+		return v
+	} else if let v = find(n, 81, log) {
+		return v
+	} else if let v = find(n, 82, log) {
+		return v
+	} else if let v = find(n, 83, log) {
+		return v
+	} else if let v = find(n, 84, log) {
+		return v
+	} else if let v = find(n, 85, log) {
+		return v
+	} else if let v = find(n, 86, log) {
+		return v
+	} else if let v = find(n, 87, log) {
+		return v
+	} else if let v = find(n, 88, log) {
+		return v
+	} else if let v = find(n, 89, log) {
+		return v
+	} else if let v = find(n, 90, log) {
+		return v
+	} else if let v = find(n, 91, log) {
+		return v
+	} else if let v = find(n, 92, log) {
+		return v
+	} else if let v = find(n, 93, log) {
+		return v
+	} else if let v = find(n, 94, log) {
+		return v
+	} else if let v = find(n, 95, log) {
+		return v
+	} else if let v = find(n, 96, log) {
+		return v
+	} else if let v = find(n, 97, log) {
+		return v
+	} else if let v = find(n, 98, log) {
+		return v
+	} else if let v = find(n, 99, log) {
+		return v
+	} else if let v = find(n, 100, log) {
+		return v
+	} else if let v = find(n, 101, log) {
+		return v
+	} else if let v = find(n, 102, log) {
+		return v
+	} else if let v = find(n, 103, log) {
+		return v
+	} else if let v = find(n, 104, log) {
+		return v
+	} else if let v = find(n, 105, log) {
+		return v
+	} else if let v = find(n, 106, log) {
+		return v
+	} else if let v = find(n, 107, log) {
+		return v
+	} else if let v = find(n, 108, log) {
+		return v
+	} else if let v = find(n, 109, log) {
+		return v
+	} else if let v = find(n, 110, log) {
+		return v
+	} else if let v = find(n, 111, log) {
+		return v
+	} else if let v = find(n, 112, log) {
+		return v
+	} else if let v = find(n, 113, log) {
+		return v
+	} else if let v = find(n, 114, log) {
+		return v
+	} else if let v = find(n, 115, log) {
+		return v
+	} else if let v = find(n, 116, log) {
+		return v
+	} else if let v = find(n, 117, log) {
+		return v
+	} else if let v = find(n, 118, log) {
+		return v
+	} else if let v = find(n, 119, log) {
+		return v
+	} else if let v = find(n, 120, log) {
+		return v
+	} else if let v = find(n, 121, log) {
+		return v
+	} else if let v = find(n, 122, log) {
+		return v
+	} else if let v = find(n, 123, log) {
+		return v
+	} else if let v = find(n, 124, log) {
+		return v
+	} else if let v = find(n, 125, log) {
+		return v
+	} else if let v = find(n, 126, log) {
+		return v
+	} else if let v = find(n, 127, log) {
+		return v
+	} else if let v = find(n, 128, log) {
+		return v
+	} else if let v = find(n, 129, log) {
+		return v
+	} else if let v = find(n, 130, log) {
+		return v
+	} else if let v = find(n, 131, log) {
+		return v
+	} else if let v = find(n, 132, log) {
+		return v
+	} else if let v = find(n, 133, log) {
+		return v
+	} else if let v = find(n, 134, log) {
+		return v
+	} else if let v = find(n, 135, log) {
+		return v
+	} else if let v = find(n, 136, log) {
+		return v
+	} else if let v = find(n, 137, log) {
+		return v
+	} else if let v = find(n, 138, log) {
+		return v
+	} else if let v = find(n, 139, log) {
+		return v
+	}
+	return -1
+}
+
+test "all conditions are if let" {
+	for n in 0..141 {
+		let log: [int] = []
+		if n<140 {
+			assert last_match(n, log)==n
+			assert len(log)==n+1
+		} else {
+			assert last_match(n, log)==-1
+			assert len(log)==140
+		}
+		for i in 0..len(log) { assert log[i]==i }
+	}
+}
+
+fn main() {
+	print("ok")
+}

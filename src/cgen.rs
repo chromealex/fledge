@@ -1224,13 +1224,48 @@ impl<'a> C<'a> {
         self.tmp(&Ty::Str, format!("{f}({v}, {t})"))
     }
 
-    fn stmt(&mut self, s: &Stmt) {
+    /// `if (c) {`, where `a` is the code of the branch.
+    fn test(&mut self, c: &Expr, a: &[Stmt]) {
+        let c = self.expr(c);
+        // a false contract (src/contracts.rs) is rare: its message goes out of the way
+        let c = if crate::fast::stops(a) { format!("__builtin_expect(!!({c}), 0)") } else { c };
+        self.line(format!("if ({c}) {{"));
+    }
+    /// One switch and one case block per `if let` exceed Clang's default 256 levels even within the parser limit.
+    /// Keep the tests in order. The first branch taken skips all the remaining tests.
+    fn chain(&mut self, mut s: &Stmt) {
+        self.n += 1;
+        let n = self.n;
+        while let Some(next) = next_link(s) {
+            self.mark(s);
+            match &s.k {
+                SK::If(c, a, _) => {
+                    self.test(c, a);
+                    self.block(a);
+                    self.line(format!("goto past{n}; }}"));
+                }
+                SK::Match(m) => self.matching(m, "", Some(n)),
+                _ => unreachable!(),
+            }
+            s = next;
+        }
+        // The last link still has its ordinary else branch, including any ownership cleanup.
+        self.stmt(s);
+        self.line(format!("past{n}:;"));
+    }
+    fn mark(&mut self, s: &Stmt) {
         if let Some(d) = self.dbg {
             if !self.o.is_empty() && !self.o.ends_with('\n') {
                 self.o.push('\n');
             }
             self.o.push_str(&d.directive(s.sp.line));
         }
+    }
+    fn stmt(&mut self, s: &Stmt) {
+        if matches!(s.k, SK::If(..) | SK::Match(_)) && long_chain(s) {
+            return self.chain(s);
+        }
+        self.mark(s);
         match &s.k {
             SK::Conc(_) => unreachable!("lowered by conc.rs"),
             SK::Let(_, _, _, _, _, e, id) => {
@@ -1384,10 +1419,7 @@ impl<'a> C<'a> {
                 self.expr(e);
             }
             SK::If(c, a, b) => {
-                let c = self.expr(c);
-                // a false contract (src/contracts.rs) is rare: its message goes out of the way
-                let c = if crate::fast::stops(a) { format!("__builtin_expect(!!({c}), 0)") } else { c };
-                self.line(format!("if ({c}) {{"));
+                self.test(c, a);
                 self.block(a);
                 if let Some(&(v, t, _)) = self.keep.discard.get(&(s as *const Stmt)) {
                     self.line("} else {".into());
@@ -1553,7 +1585,7 @@ impl<'a> C<'a> {
                 let c = self.expr(e);
                 self.line(format!("if (__builtin_expect(!{c}, 0)) tn_panic(8, {ln}, 0, 0);"));
             }
-            SK::Match(m) => self.matching(m, ""),
+            SK::Match(m) => self.matching(m, "", None),
         }
     }
     /// The counters of a loop (fast::counters) and the test, made from `form` with {v} and {d}, under which none
@@ -1629,8 +1661,9 @@ impl<'a> C<'a> {
             self.line(format!("end{n}:;"));
         }
     }
-    /// `out` is the variable that gets the value, or empty.
-    fn matching(&mut self, m: &Match, out: &str) {
+    /// `out` is the variable that gets the value, or empty. `past`: this is an `if let` of a chain (fn chain), and what is
+    /// after its `else` follows behind it.
+    fn matching(&mut self, m: &Match, out: &str, past: Option<usize>) {
         let x = self.expr(&m.on);
         // a copy: an arm may assign to the variable that held the value
         let x = self.tmp(&m.on.ty, x);
@@ -1674,7 +1707,14 @@ impl<'a> C<'a> {
                     self.line(format!("v{id} = ((V{}_{v} *){x})->f{i};", of.unwrap()));
                 }
             }
-            self.arm(a, out);
+            match past {
+                None => self.arm(a, out),
+                Some(n) if std::ptr::eq(a, &m.arms[0]) => {
+                    self.block(&a.body);
+                    self.line(format!("goto past{n};"));
+                }
+                Some(_) => {}
+            }
             self.line("break;\n}".into());
         }
         if !m.arms.iter().any(|a| a.rest) {
@@ -2000,7 +2040,7 @@ impl<'a> C<'a> {
                 self.n += 1;
                 let (o, t) = (format!("t{}", self.n), self.ty(&e.ty));
                 self.line(format!("{t} {o};"));
-                self.matching(m, &o);
+                self.matching(m, &o, None);
                 o
             }
             EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name == crate::modules::SEL_LITERAL && matches!(args[0].k, EK::Str(_)) => {
@@ -2556,6 +2596,25 @@ pub fn text_type(b: B) -> i64 {
         B::Long | B::IsLong => 1,
         _ => 2,
     }
+}
+/// The `if` or `if let` after the `else` of `s`. An `if let` is a `match` with two arms here; another `match` like that,
+/// with only the next one in its second arm, means the same.
+fn next_link(s: &Stmt) -> Option<&Stmt> {
+    let two = |m: &Match| m.arms.len() == 2 && m.on.ty != Ty::Str;
+    let other = match &s.k {
+        SK::If(_, _, b) => b,
+        SK::Match(m) if two(m) => &m.arms[1].body,
+        _ => return None,
+    };
+    match &other[..] {
+        [x @ Stmt { k: SK::If(..), .. }] => Some(x),
+        [x @ Stmt { k: SK::Match(m), .. }] if two(m) => Some(x),
+        _ => None,
+    }
+}
+/// Whether there are 100 `if` in a row, with `else` between them, so that they are written side by side.
+fn long_chain(s: &Stmt) -> bool {
+    std::iter::successors(Some(s), |s| next_link(s)).take(100).count() == 100
 }
 /// The `op` argument of tn_fold
 pub fn fold_op(b: B) -> i64 {
