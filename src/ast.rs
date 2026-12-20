@@ -94,6 +94,8 @@ pub mod op {
     pub const HAND: i128 = 37;
     /// stops when a struct stands twice in items a to b-1 of an array (FDG1034)
     pub const DISTINCT: i128 = 38;
+    /// stops when two parts of a range would fill the same row (FDG1034)
+    pub const DISTINCT_ROWS: i128 = 41;
     /// built-ins of the program, by name, and how many arguments they take
     pub const NAMES: &[(&str, i128, usize)] = &[
         ("wait", WAIT, 1), ("channel", CHAN_NEW, 1), ("send", SEND, 2), ("receive", RECV, 1), ("close", CLOSE, 1),
@@ -327,7 +329,7 @@ impl SK {
         }
     }
 }
-/// A `parallel for` whose parts change fields of their own items in place (src/check/items.rs, which sets it): the
+/// A `parallel for` whose parts change their own structs or rows (src/check/items.rs, src/check/conc.rs): the
 /// local id of the array and the place of one `es[i]` (none in `for e in es`), and the name of the array.
 pub type Own = (Option<(usize, Span)>, String);
 /// A statement of spec/concurrency.md.

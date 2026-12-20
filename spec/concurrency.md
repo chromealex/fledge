@@ -37,10 +37,38 @@ Where it cannot tell two things apart it takes them for one, so it refuses some 
 | a part changes what its item points to: `push(e.path, p)`, `e.seen[k] = v`, `e.team.score += 1` | a new value, stored in the item: `e.path = path_of(e)` |
 | a part reads a field that the loop changes in another item: `e.x += e.target.x` | the old values, read before the loop: `let xs = map(es, e => e.x)` |
 | a part changes its item and gives it to another thread, and a field of the item may point to another item: `send(c, e)`, `e.x += 1.0` | send the values that are needed, `send(c, e.x)`, or copies made before the loop |
-| each part changes its own row or range of an array: `fill(rows[i])`, `fill(a, from, to)` | a slot per item or row, `rows[i] = filled(i)` |
+| each part changes a range of one array: `fill(a, from, to)` | a slot per item or row, `rows[i] = filled(i)` |
 | two lines of `parallel { }` change two arrays or fields: `scale(a)`, `scale(b)` | `let a = scaled(a0)`, `let b = scaled(b0)` |
 | a struct holds shared data and data of the part of one type: `Work { seen: [], data: data }` | `data: copy(data)`, or pass `data` beside the struct |
 | a part changes its own struct and links shared data into it afterwards (the order of lines isn't looked at): `x.sub.n = i`, `x.sub = old[0].sub` | `x.sub = Sub { n: old[0].sub.n }`, a new value |
+
+### Rows changed in place
+
+A range loop can call a function on its own row of a matrix of numbers or booleans.
+
+```fledge
+fn fill(row: [int]) {
+    for j in 0..len(row) {
+        row[j] = j+42
+    }
+}
+
+fn main() {
+    let rows = map(range(0, 100), i => array(10, i))
+    parallel for i in 0..len(rows) {
+        fill(rows[i])
+    }
+    assert rows[99][9]==51
+}
+```
+
+- The loop body is a single direct call. Pass the row as `rows[i]` with the loop index itself.
+  Other arguments may be numbers or booleans passed by name or as literals.
+- The function can read and write elements of that row, use `len` and do scalar arithmetic.
+  It cannot resize the row, access other rows or call another user function.
+- Before any part runs, the loop checks that no two indices in its range refer to the same
+  row, even on one thread. For example, `array(100, [0])` repeats one row and gives FDG1034
+  when filling all 100 rows. A repeated row outside the range is fine.
 
 ### Items changed in place
 
@@ -111,8 +139,8 @@ fn main() {
   body only `out[i]` may touch it. After the loop it is a normal array.
 - `total += e`: `total` is a `var` from outside of type `long` or `u64`. Parts are added at the end. For an
   `int` or `f64` total, write slots and `sum` them after the loop.
-- Calls are fine, also of your functions, as long as they do not change data from outside: a function that
-  pushes to or assigns into a parameter may only get values made in the body.
+- Calls can change values made in the body. For values from outside, see the rules above for
+  changing rows and struct items in place.
 - What a part makes and stores through the loop's own item (`e.name = "unit "+str(i)`), also in a nested loop, stays
   until the region that the loop is in ends (spec/memory.md), also after another value has replaced it. So a loop of
   frames that does this grows, with 200 new texts a frame by 10 to 25 KB a frame. Memory stays flat when the parts
