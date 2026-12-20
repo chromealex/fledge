@@ -1,6 +1,8 @@
 // The C interface from Swift, which reads geo.h itself through a module map; prints want.txt.
 import Geo
 
+precondition(geo_abi_version() == 1)
+
 // a copy: what Fledge gives lives until the next call on this thread
 func text(_ s: fl_str) -> String {
     return String(decoding: UnsafeRawBufferPointer(start: s.ptr, count: Int(s.len)), as: UTF8.self)

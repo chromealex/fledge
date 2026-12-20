@@ -17,6 +17,7 @@ static_assert(sizeof(fl_fn_int__int) == 16 && offsetof(fl_fn_int__int, ctx) == 8
 static std::string text(fl_str s) { return std::string(s.ptr, (size_t)s.len); }
 
 int main() {
+    if (geo_abi_version() != 1u) return 1;
     std::printf("numbers: %d %lld %g\n", add(20, 22), (long long)mul_long(3000000000LL, 2), mix(1, 2.5, 1.0f, true));
     std::string name = "Жук";
     std::string g = text(greet(fl_str{ name.data(), (int64_t)name.size() })); // a copy: the text lives until the next call

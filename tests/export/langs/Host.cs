@@ -24,6 +24,7 @@ unsafe struct FnInt { public delegate* unmanaged[Cdecl]<void*, int, int> Fn; pub
 
 static unsafe class Host {
     const string Lib = "geo";
+    [DllImport(Lib)] static extern uint geo_abi_version();
     [DllImport(Lib)] static extern int add(int a, int b);
     [DllImport(Lib)] static extern long mul_long(long a, long b);
     [DllImport(Lib)] static extern double mix(ulong a, double b, float c, byte d);
@@ -61,6 +62,7 @@ static unsafe class Host {
     }
 
     static void Main() {
+        if (geo_abi_version() != 1) throw new InvalidOperationException("Incompatible Fledge ABI");
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         Console.OutputEncoding = new UTF8Encoding(false);
         Console.WriteLine($"numbers: {add(20, 22)} {mul_long(3000000000, 2)} {mix(1, 2.5, 1, 1)}");

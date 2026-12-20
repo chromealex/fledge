@@ -150,6 +150,26 @@ $cc -std=c11 -Wall -Wextra -Wpedantic -Werror -I"$dir/static" -c "$dir/t.c" -o "
 cp "$dir/t.c" "$dir/t.cpp"
 [ -n "$cxx" ] && { $cxx -std=c++11 -Wall -Wextra -Wpedantic -Werror -I"$dir/static" -c "$dir/t.cpp" -o "$dir/t2.o" || fail "header is not strict C++11"; }
 
+# Packing can change the alignment of Vec3 without changing its size.
+# An old or edited header can also swap two fields of the same size.
+printf '#pragma pack(push, 1)\n#include "geo.h"\n#pragma pack(pop)\n' > "$dir/packed.c"
+sed 's/float x; float y;/float y; float x;/' "$dir/static/geo.h" > "$dir/swapped.c"
+reject_layout() {
+    local file=$1 pattern=$2
+    shift 2
+    if "$@" -I"$dir/static" -c "$dir/$file" -o "$dir/layout.o" > "$dir/log" 2>&1; then
+        fail "header accepted $file"
+    elif ! grep -Fq "$pattern" "$dir/log"; then
+        fail "unexpected error for $file: $(head -c 800 "$dir/log")"
+    fi
+}
+reject_layout packed.c 'FL_ALIGNOF(Vec3)' $cc -std=c11
+reject_layout swapped.c 'offsetof(Vec3, x)' $cc -std=c11
+if [ -n "$cxx" ]; then
+    cp "$dir/packed.c" "$dir/packed.cpp"
+    reject_layout packed.cpp 'FL_ALIGNOF(Vec3)' "$cxx" -std=c++11
+fi
+
 # a library of two files that uses a standard module, linked together with another Fledge library: two runtimes
 # side by side
 cd two || exit 1

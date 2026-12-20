@@ -181,6 +181,8 @@ Measurements are in README.md and bench/*/README.md.
 
 ### Fixes
 
+- Exported structs with mutable fields and nested values now use the natural C alignment. A pair of
+  f32 coordinates followed by an int takes 12 bytes. Generated headers check alignment and field offsets.
 - A `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
 - Release builds call sin and cos by their own names, so results match `fledge run` on macOS.
 - `audio.mix` gave different last bits in `run` and `build --release` on ARM64: the C of the standard modules was built

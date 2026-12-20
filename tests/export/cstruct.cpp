@@ -23,7 +23,13 @@ static_assert(offsetof(MyParticle, x) == offsetof(Particle, x) && offsetof(MyPar
               "offsets");
 static_assert(sizeof(MyPair) == sizeof(Pair) && offsetof(MyPair, p) == offsetof(Pair, p) && offsetof(MyPair, b) == offsetof(Pair, b), "pair");
 
+static_assert(sizeof(Frame2) == 12 && alignof(Frame2) == 4 && offsetof(Frame2, frame) == 8, "frame layout");
+
 int main() {
+    if (cstruct_abi_version() != FLEDGE_CSTRUCT_ABI_VERSION) return 1;
+    Frame2 frame = { { 1.5f, -2.0f }, 41 };
+    Frame2 next = advance_frame(frame);
+    if (frame.frame != 41 || next.frame != 42 || next.pos.x != 1.5f || next.pos.y != -2.0f) return 1;
     std::vector<MyParticle> ps = { { true, 1.0, 1, 0.5f, 1 }, { false, 2.0, 2, 1.5f, 2 } };
     double t = push_all(fl_arr_Particle{ reinterpret_cast<Particle *>(ps.data()), (int64_t)ps.size() }, 0.5);
     std::printf("push_all: %g | %d %g %d %g %d\n", t, ps[0].alive, ps[0].x, ps[0].id, ps[0].w, ps[0].kind);

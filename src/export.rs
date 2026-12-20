@@ -373,9 +373,9 @@ impl Gen<'_> {
         }
         self.structs.push(i);
     }
-    fn typedef(&mut self, name: &str, body: String) {
+    fn typedef(&mut self, name: &str, body: String, align: &str) {
         if self.seen.insert(name.to_string()) {
-            self.types.push(format!("#ifndef FL_TYPE_{name}\n#define FL_TYPE_{name}\ntypedef {body} {name};\n#endif\n"));
+            self.types.push(format!("#ifndef FL_TYPE_{name}\n#define FL_TYPE_{name}\ntypedef {body} {name};\nFL_STATIC_ASSERT(FL_ALIGNOF({name}) == FL_ALIGNOF({align}));\n#endif\n"));
         }
     }
     /// The C type of `k` in the header.
@@ -388,11 +388,11 @@ impl Gen<'_> {
             K::Void => "void".into(),
             K::Arr(t) => {
                 let (it, n) = (self.item(t), format!("fl_arr_{}", self.mangle(t)));
-                self.typedef(&n, format!("struct {{ {it} *ptr; int64_t len; }}"));
+                self.typedef(&n, format!("struct {{ {it} *ptr; int64_t len; }}"), "int64_t");
                 n
             }
             K::Strs => {
-                self.typedef("fl_arr_str", "struct { fl_str *ptr; int64_t len; }".into());
+                self.typedef("fl_arr_str", "struct { fl_str *ptr; int64_t len; }".into(), "int64_t");
                 "fl_arr_str".into()
             }
             K::Fn(ps, r) => {
@@ -400,7 +400,7 @@ impl Gen<'_> {
                 let n = format!("fl_fn_{}__{}", if ms.is_empty() { "void".into() } else { ms.join("_") }, self.kmangle(r));
                 let rt = self.cty(r);
                 let pt: String = ps.iter().map(|k| format!(", {}", self.cty(k))).collect();
-                self.typedef(&n, format!("struct {{ {rt} (*fn)(void *ctx{pt}); void *ctx; }}"));
+                self.typedef(&n, format!("struct {{ {rt} (*fn)(void *ctx{pt}); void *ctx; }}"), "void *");
                 n
             }
         }
@@ -768,9 +768,11 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
     h.push_str(" * Rules (spec/export.md): call from any thread; a str, array or function value you get stays valid during the next\n");
     let _ = writeln!(h, " * call on the same thread and is freed when the call after it starts, unless {pre}keep() keeps it until {pre}thread_end(). */");
     let _ = writeln!(h, "#ifndef {guard}\n#define {guard}\n#include <stdint.h>\n#include <stddef.h>\n#ifndef __cplusplus\n#include <stdbool.h>\n#endif\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n");
+    h.push_str("#ifndef FL_STATIC_ASSERT\n#ifdef __cplusplus\n#define FL_STATIC_ASSERT(x) static_assert(x, #x)\n#else\n#define FL_STATIC_ASSERT(x) _Static_assert(x, #x)\n#endif\n#endif\n\n");
+    h.push_str("#ifndef FL_ALIGNOF\n#ifdef __cplusplus\n#define FL_ALIGNOF(T) alignof(T)\n#else\n#define FL_ALIGNOF(T) _Alignof(T)\n#endif\n#endif\n");
     h.push_str("#ifndef FL_TYPE_fl_str\n#define FL_TYPE_fl_str\n/* a text: len bytes at ptr, then a zero byte. Given to Fledge, len -1 means up to the zero byte. */\n");
     h.push_str("typedef struct { const char *ptr; int64_t len; } fl_str;\nstatic inline fl_str fl_cstr(const char *s) { fl_str r; r.ptr = s; r.len = -1; return r; }\n#endif\n");
-    h.push_str("#ifndef FL_STATIC_ASSERT\n#ifdef __cplusplus\n#define FL_STATIC_ASSERT(x) static_assert(x, #x)\n#else\n#define FL_STATIC_ASSERT(x) _Static_assert(x, #x)\n#endif\n#endif\n\n");
+    h.push_str("FL_STATIC_ASSERT(FL_ALIGNOF(fl_str) == FL_ALIGNOF(int64_t));\n");
     let mut body = String::new();
     // enums and structs, each after those it holds
     for e in g.enums.clone() {
@@ -795,8 +797,18 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
         }
         let how = if st.c { "in the order of the Fledge struct (@c)" } else { "largest first, as Fledge keeps them" };
         let _ = writeln!(body, "typedef struct {n} {{ {fs}}} {n}; /* fields: {how} */");
-        let (size, align) = (st.vat.size, st.vat.align.max(1));
+        // The allocator can raise the alignment of a mutable struct to eight.
+        // Its C value has the alignment of its most aligned field, even when nested.
+        let align = st.tys.iter().map(|t| match t {
+            Ty::Struct(j) => p.structs[*j].vat.align,
+            _ => t.size(),
+        }).max().unwrap_or(1);
+        let size = st.vat.size;
         let _ = writeln!(body, "FL_STATIC_ASSERT(sizeof({n}) == {});", (size + align - 1) / align * align);
+        let _ = writeln!(body, "FL_STATIC_ASSERT(FL_ALIGNOF({n}) == {align});");
+        for i in &st.vat.order {
+            let _ = writeln!(body, "FL_STATIC_ASSERT(offsetof({n}, {}) == {});", st.fields[*i].0, st.vat.off[*i]);
+        }
     }
     h.push_str(&body);
     for t in &g.types {
@@ -825,9 +837,6 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
             let _ = writeln!(c, "static inline {it} *fl_inp_{n}({n} v) {{ {it} *r = tn_alloc(sizeof *r); memcpy(r, &v, sizeof *r); return r; }}");
         }
         let _ = writeln!(c, "FL_STATIC_ASSERT(sizeof({n}) == sizeof({it}));");
-        for i in &p.structs[s].vat.order {
-            let _ = writeln!(c, "FL_STATIC_ASSERT(offsetof({n}, {}) == {});", p.structs[s].fields[*i].0, p.structs[s].vat.off[*i]);
-        }
     }
     c.push_str(&g.code);
     c.push_str(&wraps);

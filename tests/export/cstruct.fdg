@@ -15,6 +15,22 @@
 	b: u16
 }
 
+// The outer struct changes in Fledge. Its C alignment is still four.
+@c struct Position2 {
+	x: f32
+	y: f32
+}
+
+@c struct Frame2 {
+	pos: Position2
+	frame: int
+}
+
+@export fn advance_frame(s: Frame2) -> Frame2 {
+	s.frame++
+	return s
+}
+
 @export fn push_all(ps: [Particle], dx: f64) -> f64 {
 	var total = 0.0
 	for i in 0..len(ps) {

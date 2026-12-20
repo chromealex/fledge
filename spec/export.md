@@ -57,7 +57,7 @@ Fledge libraries, static or shared, can be linked into one program.
 | `int long u64 f64 f32` | `int32_t int64_t uint64_t double float` |
 | `bool`, `ptr` | `bool`, `void *` |
 | enum without values `Shape` | `typedef uint8_t Shape` (uint16_t past 256 variants) and constants `Shape_Ball` |
-| struct of numbers, bool, ptr, such enums and value structs | a C struct of the same name (two of one name: see Names), by value; fields largest first, in the order Fledge keeps them; `_Static_assert` checks the size |
+| struct of numbers, bool, ptr, such enums and value structs | a C struct of the same name (two of one name: see Names), by value, in the field order Fledge keeps |
 | `str` | `fl_str { const char *ptr; int64_t len; }`; given to Fledge, `len` -1 means up to the zero byte, and `fl_cstr(s)` makes one; from Fledge, a zero byte follows |
 | `[T]`, T a number, bool, such an enum or a value struct | `fl_arr_T { T *ptr; int64_t len; }`, such as `fl_arr_f32`, `fl_arr_Vec3` |
 | `[str]` | `fl_arr_str { fl_str *ptr; int64_t len; }` |
@@ -66,6 +66,9 @@ Fledge libraries, static or shared, can be linked into one program.
 | result `T?` | `int32_t f(..., T *out)`: 0 and `*out` a value, 1 none; `out` may be NULL |
 | result `T!`, `T!E`, `!` | `int32_t f(..., T *out)`: 0 done, 1 an error of `fail` (`physics_error()` is its text, `physics_error_code()` the variant of E or -1) |
 
+- Use the default packing when including a generated header. It checks each struct's size, alignment and
+  field offsets in the host. An `@c struct` keeps declaration order. Other structs can reorder fields.
+  A mutable struct passed by value uses the alignment of its most aligned C field.
 - An array parameter is C memory, not a copy: Fledge reads and changes the items in place. A `push`, `insert` or
   other growth copies the items into Fledge memory first; C keeps its own length.
 - A struct whose fields are changed somewhere in the program is still passed by value. Arrays of it are not

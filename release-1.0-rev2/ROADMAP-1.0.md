@@ -46,7 +46,10 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - [ ] Acceptance: Stable exported C ABI on ARM64/x64, ownership, callbacks, versioning, C++/Rust/Swift/C# and plugins with vtables.
 - Added 20 Dec: Freeze the generated C ABI after checking an independently built client. A plugin adds a type unknown at host build time. Test dispatch, version mismatch and lifetime.
 - Workstream: `c-export`
-- State, 19 Dec: open. Done: layout, callbacks and ownership (tests/export.sh; on Linux x64 and arm64 in run 50497222649). Missing: hosts in Rust, Swift and C# (tests/export_langs.sh) and the sentence on versions in spec/export.md, both on claude/release-gaps.
+- Open. The C11 and C++ clients build against independent declarations. The C++, Rust, Swift and C# hosts
+  check the ABI version before the first call with data. The generated header checks field offsets, size
+  and alignment. See [versioning](../spec/export.md#checking-the-generated-c-abi). Repeat tests/export.sh,
+  tests/export_langs.sh and tests/plugins.sh on the release targets before freezing version 1.
 
 ## 08. Embedding and sandbox (P0)
 

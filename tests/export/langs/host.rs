@@ -37,6 +37,7 @@ struct FnInt {
 }
 
 extern "C" {
+    fn geo_abi_version() -> u32;
     fn add(a: i32, b: i32) -> i32;
     fn mul_long(a: i64, b: i64) -> i64;
     fn mix(a: u64, b: f64, c: f32, d: bool) -> f64;
@@ -74,6 +75,7 @@ extern "C" fn next(ctx: *mut c_void, x: i32) -> i32 {
 
 fn main() {
     unsafe {
+        assert_eq!(geo_abi_version(), 1);
         println!("numbers: {} {} {}", add(20, 22), mul_long(3_000_000_000, 2), mix(1, 2.5, 1.0, true));
         let g = text(greet(give("Жук")));
         println!("text: {} {}", g, g.len() - 2);

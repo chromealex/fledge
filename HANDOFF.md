@@ -44,6 +44,9 @@ than main, and main keeps building.
 - [Manual CI](https://github.com/chromealex/fledge/actions/runs/50603774110) and the
   [archive trial](https://github.com/chromealex/fledge/actions/runs/50607980467) passed on ae084d49.
   All six targets built and installed. Repeat on the frozen commit. A trial does not tag or publish.
+- Read-only globals are in main. See spec/globals.md and tests/export/{tables,badinit,reenter,retry}.
+- Generated C headers check layout in the host. The independent clients and the nested mutable struct
+  passed on macOS ARM64 and x86-64 under Rosetta. Check native CI on both architectures before the ABI freeze.
 - PostgreSQL pools are released on close and failed open. Keep transactions on a single thread.
 - Integer modes are experimental. Run tests/modes.sh, tests/hot.sh, tests/export.sh and tests/shaders.sh together.
   A Fledge function named checked or unchecked must be renamed. Use @export(checked) to keep an existing C symbol.
@@ -68,9 +71,8 @@ than main, and main keeps building.
 
 | What | When |
 |---|---|
-| Branch claude/project-thread-rr80bp (what the AIVERSE ports needed) | reviewed parts tonight, read-only globals next |
 | Review the remaining task error paths and output write errors | 20 Dec |
-| All systems in CI, long `else if` chains and playground limits, smaller and faster builds, Objective-C callbacks | 20 Dec |
+| All systems in CI, playground limits, smaller and faster builds, Objective-C callbacks | 20 Dec |
 | Speed measurements, README with the compile time chart | 20 Dec |
 | Own deflate: in or out, after its measurement | 20 Dec, evening |
 | PNG writer: the second and last measurement decides; if it fails, after 1.0 | 20 Dec, evening |

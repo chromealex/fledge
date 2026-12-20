@@ -15,6 +15,7 @@ struct fl_fn_int__int { int32_t (*fn)(void *, int32_t); void *ctx; };
 inline fl_str fl_cstr(const char *s) { return {s, -1}; }
 
 extern "C" {
+    uint32_t geo_abi_version(void);
     int32_t add(int32_t, int32_t);
     int64_t mul_long(int64_t, int64_t);
     double mix(uint64_t, double, float, bool);
