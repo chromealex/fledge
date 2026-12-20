@@ -6,7 +6,7 @@
 //!   which becomes `let ret'1: T = value`, the checks with `result` bound to it, `return ret'1`; and at the end of
 //!   a function without a result. No extra call, so no extra cost in the JIT. `old(x)` is a `let` at the start.
 //! - `invariant` of struct S: a function `S'inv(it') -> S` checks it and gives the value back; every literal of
-//!   S is wrapped in a call of it.
+//!   S is wrapped in a call of it. After type checking, stores to fields call the same check.
 //!
 //! `?contract(text, label, value, ...)` is turned by the checker into one message (check.rs `contract_text`).
 use crate::ast::*;
@@ -605,27 +605,555 @@ pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, us
     }
     // every literal of a struct with an invariant goes through its check, except in the readers
     if !invs.all.is_empty() {
-        let wrap = |b: &mut Vec<Stmt>| {
-            walk(b, &mut |e| {
-                let EK::Struct(n, _) = &e.k else { return };
-                if Some(at(e.sp.s)) == derived {
-                    return;
-                }
-                // `shapes.Range` of another file is checked by `shapes.Range'inv`
-                let check = invs.find(at(e.sp.s), n).map(|_| format!("{n}'inv"));
-                if let Some(c) = check {
-                    let sp = e.sp;
-                    let lit = std::mem::replace(e, ex(EK::Bool(false), sp));
-                    *e = call(&c, sp, vec![lit]);
-                }
-            }, &mut |_| {});
+        let mut wrap_literal = |e: &mut Expr| {
+            let EK::Struct(n, _) = &e.k else { return };
+            if Some(at(e.sp.s)) == derived {
+                return;
+            }
+            // `shapes.Range` of another file is checked by `shapes.Range'inv`
+            let check = invs.find(at(e.sp.s), n).map(|_| format!("{n}'inv"));
+            if let Some(c) = check {
+                let sp = e.sp;
+                let lit = std::mem::replace(e, ex(EK::Bool(false), sp));
+                *e = call(&c, sp, vec![lit]);
+            }
         };
+        for g in &mut p.globals {
+            walk_expr(&mut g.val, &mut wrap_literal, &mut |_| {});
+        }
         for f in &mut p.funcs {
-            wrap(&mut f.body);
+            walk(&mut f.body, &mut wrap_literal, &mut |_| {});
         }
         for (_, f) in &mut p.gfuncs {
-            wrap(&mut f.body);
+            walk(&mut f.body, &mut wrap_literal, &mut |_| {});
         }
     }
     l.errs
+}
+
+/// A store can target an inferred local, a global, a loop item or the result of a call. Only now do we
+/// know its struct, even when two modules define the same name. Check all owners from the inside out.
+pub(crate) fn stores(p: &mut Prog) {
+    let mut checks = HashMap::new();
+    for (i, f) in p.funcs.iter().enumerate() {
+        if let Ty::Struct(s) = f.ret_ty {
+            if f.name.ends_with("'inv") {
+                checks.insert(s, (i, f.name.clone()));
+            }
+        }
+    }
+    if checks.is_empty() {
+        return;
+    }
+    let mut calls = Calls { templates: mutators(&p.funcs), next: p.funcs.len(), ..Default::default() };
+    let mut i = 0;
+    while i < p.funcs.len() || !calls.todo.is_empty() {
+        let bindings = if i < p.funcs.len() {
+            Bindings::default()
+        } else {
+            let (f, bindings) = calls.todo.pop_front().unwrap();
+            p.funcs.push(f);
+            bindings
+        };
+        let f = &mut p.funcs[i];
+        i += 1;
+        if f.ext.is_some() { continue; }
+        let (candidates, indexed, written) = candidates(&f.body);
+        let mut stores = Stores { checks: &checks, structs: &p.structs, locals: &mut f.locals, aliases: bindings.aliases,
+            candidates, indexed, written, tables: HashMap::new(), dynamic: bindings.dynamic, path: bindings.path, calls: &mut calls };
+        stores.block(&mut f.body);
+        if (!stores.dynamic.is_empty() || !stores.tables.is_empty()) && f.has != 0 { f.has |= has::INLINE | has::STORE; }
+    }
+}
+
+#[derive(Default)]
+struct Bindings {
+    aliases: HashMap<usize, Vec<Stmt>>,
+    dynamic: HashMap<usize, Expr>,
+    path: Vec<usize>,
+}
+
+/// Allocate the id before descending. Equal signatures (including recursive
+/// calls) share code, but pass their own receiver values at every call.
+#[derive(Default)]
+struct Calls {
+    templates: HashMap<usize, Func>,
+    known: HashMap<(usize, Vec<(usize, Option<usize>)>), (usize, String)>,
+    todo: std::collections::VecDeque<(Func, Bindings)>,
+    next: usize,
+}
+
+/// A literal can have a matching table of parents while every use goes
+/// through a subscript or len. A bare use can escape or reorder the items.
+fn candidates(b: &[Stmt]) -> (Ids, Ids, Ids) {
+    fn used(e: &Expr, changed: &mut Ids) {
+        match &e.k {
+            EK::Var(_, id) => { changed.insert(*id); }
+            EK::Index(x, i) if matches!(x.k, EK::Var(..)) => used(i, changed),
+            EK::Call(_, _, a, Callee::Builtin(B::Len)) if matches!(a.first().map(|x| &x.k), Some(EK::Var(..))) => {}
+            _ => crate::fast::parts(e, &mut |part| used(part, changed)),
+        }
+    }
+    fn find(b: &[Stmt], out: &mut Ids, indexed: &mut Ids, changed: &mut Ids, written: &mut Ids) {
+        for s in b {
+            if let SK::Let(_, _, _, true, _, e, id) | SK::Assign(Expr { k: EK::Var(_, id), .. }, None, e) = &s.k {
+                if matches!(e.k, EK::Field(..) | EK::Index(..) | EK::Var(..)) { out.insert(*id); }
+            }
+            match &s.k {
+                SK::Let(_, _, _, false, _, Expr { k: EK::Array(_) | EK::Map(_), .. }, id) => { indexed.insert(*id); }
+                SK::Assign(Expr { k: EK::Index(x, _), .. }, None, _) => written.extend(crate::fast::var(x)),
+                _ => {}
+            }
+            for (e, _) in crate::fast::exprs(s) { used(e, changed); }
+            for part in crate::fast::blocks(s) { find(part, out, indexed, changed, written); }
+        }
+    }
+    let (mut out, mut indexed, mut changed) = (Ids::new(), Ids::new(), Ids::new());
+    let mut written = Ids::new();
+    find(b, &mut out, &mut indexed, &mut changed, &mut written);
+    indexed.retain(|i| !changed.contains(i));
+    (out, indexed, written)
+}
+
+type Ids = std::collections::HashSet<usize>;
+
+/// Propagate writes back through direct calls, including a helper whose
+/// only effect is a call to another helper. Do not copy read-only callees.
+fn mutators(funcs: &[Func]) -> HashMap<usize, Func> {
+    fn scan(e: &Expr, i: usize, callers: &mut [Vec<usize>], writes: &mut bool) {
+        match &e.k {
+            EK::Call(_, _, _, Callee::User(id)) => callers[*id].push(i),
+            EK::Call(_, _, _, Callee::Builtin(B::Push | B::Pop | B::Insert | B::Remove | B::Reverse | B::Sort | B::SortBy)) => *writes = true,
+            _ => {}
+        }
+        crate::fast::parts(e, &mut |x| scan(x, i, callers, writes));
+    }
+    fn body(b: &[Stmt], i: usize, callers: &mut [Vec<usize>], writes: &mut bool) {
+        for s in b {
+            *writes |= matches!(&s.k, SK::Assign(Expr { k: EK::Field(..) | EK::Index(..), .. }, ..));
+            for (e, _) in crate::fast::exprs(s) { scan(e, i, callers, writes); }
+            for part in crate::fast::blocks(s) { body(part, i, callers, writes); }
+        }
+    }
+    let mut callers = vec![vec![]; funcs.len()];
+    let mut todo = vec![];
+    for (i, f) in funcs.iter().enumerate() {
+        if f.is_test || f.nparams == 0 || f.may(has::INLINE | has::CONC) || f.ext.is_some() { continue; }
+        let mut writes = false;
+        body(&f.body, i, &mut callers, &mut writes);
+        if writes { todo.push(i); }
+    }
+    let mut found = HashMap::new();
+    while let Some(i) = todo.pop() {
+        if found.contains_key(&i) { continue; }
+        found.insert(i, funcs[i].clone());
+        todo.append(&mut callers[i]);
+    }
+    found
+}
+
+struct Stores<'a> {
+    checks: &'a HashMap<usize, (usize, String)>,
+    structs: &'a [Struct],
+    locals: &'a mut Vec<Ty>,
+    /// Checks of the enclosing structs, keyed by local id, never by the spelling of a name.
+    aliases: HashMap<usize, Vec<Stmt>>,
+    candidates: Ids,
+    indexed: Ids,
+    written: Ids,
+    tables: HashMap<usize, Expr>,
+    dynamic: HashMap<usize, Expr>,
+    calls: &'a mut Calls,
+    path: Vec<usize>,
+}
+
+impl Stores<'_> {
+    /// Evaluate a receiver or subscript once, in its original left-to-right order, before the right side.
+    fn save(&mut self, e: &mut Expr, before: &mut Vec<Stmt>, capture: bool) {
+        if matches!(e.k, EK::Int(_) | EK::Str(_)) || !capture && matches!(e.k, EK::Var(..)) {
+            return;
+        }
+        let id = self.locals.len();
+        let name = format!("place'{id}");
+        let sp = e.sp;
+        self.locals.push(e.ty.clone());
+        let v = Expr { ty: e.ty.clone(), rg: e.rg, ..ex(EK::Var(name.clone(), id), sp) };
+        let init = std::mem::replace(e, v);
+        before.push(st(SK::Let(name, sp, sp, false, None, init, id), sp));
+    }
+
+    /// Taking a temporary of a value struct would write to a copy. Fix only the path to its storage.
+    fn place(&mut self, e: &mut Expr, before: &mut Vec<Stmt>) {
+        match &mut e.k {
+            EK::Field(x, ..) if matches!(x.ty, Ty::Struct(i) if self.structs[i].by_value) => self.place(x, before),
+            EK::Field(x, ..) => self.save(x, before, false),
+            EK::Index(x, i) => {
+                self.save(x, before, false);
+                self.save(i, before, false);
+            }
+            _ => {}
+        }
+    }
+
+    /// In `boxes[next()].r.lo = rhs()` keep the selected box (if it has an invariant), then r. The
+    /// right side may replace either of them. A second lookup would check the wrong value.
+    fn owners(&mut self, target: &mut Expr, before: &mut Vec<Stmt>, after: &mut Vec<Stmt>, capture: bool) {
+        let x = match &mut target.k {
+            EK::Var(_, id) => {
+                if let Some(mut slot) = self.dynamic.get(id).cloned() {
+                    if capture { self.save(&mut slot, before, true); }
+                    self.each(slot, after, None);
+                }
+                if let Some(checks) = self.aliases.get(id) {
+                    after.extend(checks.iter().cloned());
+                }
+                return;
+            }
+            EK::Index(x, i) => {
+                if let Some(table) = crate::fast::var(x).and_then(|k| self.tables.get(&k)).cloned() {
+                    self.save(i, before, capture);
+                    let mut selected = Expr { ty: Self::list(), ..ex(EK::Index(Box::new(table), i.clone()), target.sp) };
+                    // A saved alias outlives subsequent replacements at this index.
+                    if capture { self.save(&mut selected, before, true); }
+                    self.each(selected, after, None);
+                }
+                x
+            }
+            EK::Field(x, ..) => x,
+            _ => return,
+        };
+        self.owners(x, before, after, capture);
+        let Ty::Struct(i) = x.ty else { return };
+        let Some((id, name)) = self.checks.get(&i) else { return };
+        if self.structs[i].by_value {
+            self.place(x, before);
+        } else {
+            self.save(x, before, capture);
+        }
+        let sp = target.sp;
+        let mut check = ex(EK::Call(name.clone(), sp, vec![(**x).clone()], Callee::User(*id)), sp);
+        check.ty = Ty::Struct(i);
+        after.push(st(SK::Expr(check), sp));
+    }
+
+    fn operand(&mut self, e: &mut Expr, outer: bool) {
+        if matches!(e.k, EK::Fun(..) | EK::Closure(..)) { return; }
+        for x in crate::conc::kids(e) { self.operand(x, false); }
+        if !outer || matches!(e.k, EK::Call(_, _, _, Callee::User(_))) { self.delegate(e); }
+    }
+
+    /// A direct call can change a subobject and repair it again before returning.
+    /// Pass its enclosing checks to a local copy of that function, so they run
+    /// after the store itself. The user's function and its public ABI stay as-is.
+    fn delegate(&mut self, e: &mut Expr) {
+        let EK::Call(name, _, args, op) = &mut e.k else { return };
+        let n = match op {
+            Callee::User(id) if self.calls.templates.contains_key(id) => self.calls.templates[id].nparams,
+            Callee::Builtin(B::Pop | B::Remove) if e.ty != Ty::Void => args.len(),
+            _ => return,
+        };
+        if args.len() != n { return; }
+        let mut extra = vec![];
+        for (i, arg) in args.iter_mut().enumerate() {
+            if !matches!(arg.ty, Ty::Arr(_) | Ty::Map(..)) &&
+                !matches!(arg.ty, Ty::Struct(t) if !self.structs[t].by_value) {
+                continue;
+            }
+            // Only already selected receivers. Never hoist an index or call
+            // over another argument, or evaluate a receiver twice.
+            if !matches!(&arg.k, EK::Var(..)) &&
+                !matches!(&arg.k, EK::Field(x, ..) if matches!(x.k, EK::Var(..))) &&
+                !matches!(&arg.k, EK::Index(x, _) if matches!(&x.k, EK::Field(y, ..) if matches!(y.k, EK::Var(..)))) &&
+                !matches!(&arg.k, EK::Index(x, i) if matches!(x.k, EK::Var(..)) && matches!(i.k, EK::Var(..) | EK::Int(_) | EK::Str(_))) {
+                continue;
+            }
+            let mut selected = vec![];
+            let mut before = vec![];
+            self.owners(arg, &mut before, &mut selected, false);
+            debug_assert!(before.is_empty());
+            for check in selected {
+                match check.k {
+                    SK::Expr(Expr { k: EK::Call(check, sp, mut a, callee), .. }) => {
+                        let owner = a.remove(0);
+                        extra.push((i, owner, Some((check, sp, callee))));
+                    }
+                    SK::Each(.., list, _, _) => extra.push((i, list, None)),
+                    _ => unreachable!(),
+                }
+            }
+        }
+        if extra.is_empty() { return; }
+        let k = self.calls.next;
+        let mut path = self.path.clone();
+        let mut f = match op {
+            Callee::User(id) => {
+                let key = (*id, extra.iter().map(|(i, e, _)| (*i, if let Ty::Struct(t) = e.ty { Some(t) } else { None })).collect());
+                if let Some((at, target)) = self.calls.known.get(&key) {
+                    args.extend(extra.into_iter().map(|(_, x, _)| x));
+                    *name = target.clone();
+                    *op = Callee::User(*at);
+                    return;
+                }
+                // A recursion that grows a new parent chain at every step
+                // has no finite set of signatures. Keep the ordinary call.
+                if path.contains(id) { return; }
+                path.push(*id);
+                let f = self.calls.templates[id].clone();
+                self.calls.known.insert(key, (k, format!("{} owner'{k}", f.name)));
+                f
+            }
+            Callee::Builtin(_) => {
+                // Use a helper as the operand, so short-circuiting, the order
+                // of arguments and the point of an early return stay intact.
+                let sp = e.sp;
+                let params: Vec<_> = (0..n).map(|k| (format!("arg'{k}"), sp, TyEx::Name("".into(), sp))).collect();
+                let mut locals: Vec<_> = args.iter().map(|a| a.ty.clone()).collect();
+                let refs = params.iter().enumerate().map(|(i, a)| Expr { ty: locals[i].clone(), ..ex(EK::Var(a.0.clone(), i), sp) }).collect();
+                let value = Expr { ty: e.ty.clone(), ..ex(EK::Call(name.clone(), sp, refs, *op), sp) };
+                let ret = Expr { ty: e.ty.clone(), ..ex(EK::Var("item'".into(), n), sp) };
+                locals.push(e.ty.clone());
+                let body = vec![st(SK::Let("item'".into(), sp, sp, false, None, value, n), sp), st(SK::Return(Some(ret)), sp)];
+                Func { name: name.clone(), sp, params, ret: None, body, is_test: false, ext: None, nparams: n, locals,
+                    ret_ty: e.ty.clone(), env: Layout::default(), has: 0 }
+            }
+            _ => unreachable!(),
+        };
+        self.calls.next += 1;
+        f.name = format!("{} owner'{k}", f.name);
+        let shift = |v: &mut usize| if *v >= n { *v += extra.len(); };
+        walk(&mut f.body, &mut |x| if let EK::Var(_, i) = &mut x.k { shift(i); }, &mut |i| shift(i));
+        let mut aliases: HashMap<usize, Vec<Stmt>> = HashMap::new();
+        let mut dynamic = HashMap::new();
+        for (param, owner, check) in extra {
+            let at = f.nparams;
+            let sp = owner.sp;
+            let hidden = format!("owner'{at}");
+            let local = Expr { ty: owner.ty.clone(), ..ex(EK::Var(hidden.clone(), at), sp) };
+            let written = if let Some((check, site, callee)) = check {
+                let Ty::Struct(t) = owner.ty else { unreachable!() };
+                let call = Expr { ty: owner.ty.clone(), ..ex(EK::Call(check, site, vec![local], callee), site) };
+                aliases.entry(param).or_default().push(st(SK::Expr(call), site));
+                TyEx::Name(self.structs[t].name.clone(), sp)
+            } else {
+                dynamic.insert(param, local);
+                TyEx::Arr(Box::new(TyEx::Fn(vec![], None)))
+            };
+            f.params.push((hidden, sp, written));
+            f.locals.insert(at, owner.ty.clone());
+            f.nparams += 1;
+            args.push(owner);
+        }
+        *name = f.name.clone();
+        *op = Callee::User(k);
+        self.calls.todo.push_back((f, Bindings { aliases, dynamic, path }));
+    }
+
+    /// A var may select a different owner at every assignment. Keep its checks as
+    /// function values in the same scope. Each one closes over the original
+    /// receiver, just like a local let. An empty list means no enclosing struct.
+    fn binding(&mut self, id: usize, e: &mut Expr, before: &mut Vec<Stmt>, init: bool) {
+        if init {
+            if !self.candidates.contains(&id) || !self.shared(id) { return; }
+        } else if !self.dynamic.contains_key(&id) {
+            return;
+        }
+        let previous = self.dynamic.get(&id).cloned();
+        let slot = self.check_list(e, before, previous);
+        self.dynamic.insert(id, slot);
+    }
+
+    fn list() -> Ty {
+        Ty::Arr(Box::new(Ty::Fn(vec![], Box::new(Ty::Void))))
+    }
+
+    fn check_list(&mut self, e: &mut Expr, before: &mut Vec<Stmt>, previous: Option<Expr>) -> Expr {
+        let sp = e.sp;
+        let mut checks = vec![];
+        self.owners(e, before, &mut checks, true);
+        let ty = Ty::Fn(vec![], Box::new(Ty::Void));
+        let list = Ty::Arr(Box::new(ty.clone()));
+        let mut direct = vec![];
+        let mut inherited = None;
+        for check in checks.into_iter().rev() {
+            match check.k {
+                SK::Expr(call) => {
+                    let end = self.locals.len() as i128;
+                    let mark = Expr { ty: Ty::Int, ..ex(EK::Int(end), sp) };
+                    let fun = Expr { ty: ty.clone(), ..ex(EK::Fun(vec![], Box::new(call)), sp) };
+                    direct.push(Expr { ty: ty.clone(), ..ex(EK::Closure(LAMBDA, vec![fun, mark.clone(), mark]), sp) });
+                }
+                SK::Each(.., source, _, _) => inherited = Some(source),
+                _ => unreachable!(),
+            }
+        }
+        let init = previous.is_none();
+        let slot = previous.unwrap_or_else(|| {
+            let at = self.locals.len();
+            self.locals.push(list.clone());
+            let name = format!("owners'{at}");
+            Expr { ty: list.clone(), ..ex(EK::Var(name, at), sp) }
+        });
+        // A direct rebind of another alias can share its list, which is immutable.
+        let value = if direct.is_empty() && inherited.is_some() {
+            inherited.take().unwrap()
+        } else {
+            Expr { ty: list, ..ex(EK::Array(direct), sp) }
+        };
+        if init {
+            let EK::Var(n, i) = &slot.k else { unreachable!() };
+            before.push(st(SK::Let(n.clone(), sp, sp, true, None, value, *i), sp));
+        } else {
+            before.push(st(SK::Assign(slot.clone(), None, value), sp));
+        }
+        if let Some(source) = inherited {
+            self.each(source, before, Some(slot.clone()));
+        }
+        slot
+    }
+
+    fn table(&mut self, id: usize, e: &mut Expr, before: &mut Vec<Stmt>) {
+        if !self.indexed.contains(&id) { return; }
+        // Capture without moving a computed element or key before an earlier
+        // access. Subscripts into the original table still run exactly once.
+        let simple = |x: &Expr| matches!(&x.k, EK::Var(..)) ||
+            matches!(&x.k, EK::Field(v, ..) if matches!(v.k, EK::Var(..)));
+        let relevant = |x: &Expr| {
+            let v = if let EK::Field(v, ..) = &x.k {
+                if matches!(v.ty, Ty::Struct(t) if self.checks.contains_key(&t)) { return true; }
+                &**v
+            } else { x };
+            crate::fast::var(v).is_some_and(|i| self.aliases.contains_key(&i) || self.dynamic.contains_key(&i))
+        };
+        let (k, ty) = match (&mut e.k, &e.ty) {
+            (EK::Array(xs), Ty::Arr(t)) if xs.iter().all(simple) && (self.written.contains(&id) || xs.iter().any(relevant)) && self.reference(t) => {
+                let v = xs.iter_mut().map(|x| self.check_list(x, before, None)).collect();
+                (EK::Array(v), Ty::Arr(Box::new(Self::list())))
+            }
+            (EK::Map(xs), Ty::Map(k, t)) if xs.iter().all(|(k,x)| matches!(k.k, EK::Int(_) | EK::Str(_) | EK::Var(..)) && simple(x))
+                    && (self.written.contains(&id) || xs.iter().any(|(_,x)| relevant(x))) && self.reference(t) => {
+                let v = xs.iter_mut().map(|(key,x)| (key.clone(), self.check_list(x, before, None))).collect();
+                (EK::Map(v), Ty::Map(k.clone(), Box::new(Self::list())))
+            }
+            _ => return,
+        };
+        let sp = e.sp;
+        let at = self.locals.len();
+        self.locals.push(ty.clone());
+        let name = format!("table'{at}");
+        before.push(st(SK::Let(name.clone(), sp, sp, false, None, Expr { ty: ty.clone(), ..ex(k, sp) }, at), sp));
+        self.tables.insert(id, Expr { ty, ..ex(EK::Var(name, at), sp) });
+    }
+
+    /// Replacing an item changes the selected owner. Do not fetch the old
+    /// entry (a new map key does not have one). Evaluate the key once before
+    /// the right side, and publish its new checks only after a successful store.
+    fn replace(&mut self, l: &mut Expr, r: &mut Expr, before: &mut Vec<Stmt>, after: &mut Vec<Stmt>) {
+        if let EK::Index(x, i) = &mut l.k {
+            if let Some(table) = crate::fast::var(x).and_then(|k| self.tables.get(&k)).cloned() {
+                self.save(i, before, true);
+                let slot = Expr { ty: Self::list(), ..ex(EK::Index(Box::new(table), i.clone()), l.sp) };
+                let owners = self.check_list(r, before, None);
+                after.push(st(SK::Assign(slot, None, owners), l.sp));
+                return;
+            }
+        }
+        self.owners(l, before, after, false);
+    }
+
+    fn each(&mut self, source: Expr, out: &mut Vec<Stmt>, to: Option<Expr>) {
+        let sp = source.sp;
+        let id = self.locals.len();
+        let name = format!("owner'{id}");
+        let ty = Ty::Fn(vec![], Box::new(Ty::Void));
+        self.locals.push(ty.clone());
+        let item = Expr { ty, ..ex(EK::Var(name.clone(), id), sp) };
+        let action = match to {
+            Some(dest) => EK::Call("push".into(), sp, vec![dest, item], Callee::Builtin(B::Push)),
+            None => EK::CallFn(Box::new(item), vec![]),
+        };
+        let body = vec![st(SK::Expr(Expr { ty: Ty::Void, ..ex(action, sp) }), sp)];
+        out.push(st(SK::Each(name, sp, source, body, id), sp));
+    }
+
+    fn shared(&self, id: usize) -> bool {
+        self.reference(&self.locals[id])
+    }
+
+    fn reference(&self, t: &Ty) -> bool {
+        matches!(t, Ty::Arr(_) | Ty::Map(..))
+            || matches!(t, Ty::Struct(i) if !self.structs[*i].by_value)
+    }
+
+    /// `let xs = boxes[next()].items` selects the box now. Reuse that same object when xs
+    /// is changed, even if the variable holding the box was reassigned. Copies have no owner.
+    fn alias(&mut self, id: usize, e: &mut Expr, before: &mut Vec<Stmt>) {
+        if !self.shared(id) {
+            return;
+        }
+        let mut checks = vec![];
+        self.owners(e, before, &mut checks, true);
+        if !checks.is_empty() {
+            self.aliases.insert(id, checks);
+        }
+    }
+
+    fn arms(&mut self, m: &mut Match) {
+        for a in &mut m.arms {
+            self.block(&mut a.body);
+        }
+    }
+
+    fn block(&mut self, b: &mut Vec<Stmt>) {
+        let mut after = vec![];
+        for mut s in std::mem::take(b) {
+            match &mut s.k {
+                SK::If(_, x, y) => {
+                    self.block(x);
+                    self.block(y);
+                }
+                SK::While(_, x) | SK::For(.., x, _) => self.block(x),
+                SK::Each(_, _, e, x, id) => {
+                    self.alias(*id, e, b);
+                    self.block(x);
+                }
+                SK::Match(m) => self.arms(m),
+                SK::Conc(c) => match &mut **c {
+                    Conc::For { body, .. } | Conc::Lock { body, .. } => self.block(body),
+                    Conc::Block { .. } => {}
+                },
+                SK::Assign(_, _, e) | SK::Let(.., e, _) | SK::Expr(e) | SK::Return(Some(e)) => {
+                    if let EK::Match(m) = &mut e.k {
+                        self.arms(m);
+                    }
+                }
+                _ => {}
+            }
+            match &mut s.k {
+                SK::Let(.., e, _) | SK::Expr(e) => self.operand(e, true),
+                SK::Return(Some(e)) | SK::If(e, ..) | SK::While(e, ..) | SK::Assert(e) | SK::Each(_, _, e, ..) => self.operand(e, false),
+                SK::Assign(l, _, r) | SK::For(_, _, l, r, ..) => { self.operand(l, false); self.operand(r, false); }
+                SK::Match(m) => self.operand(&mut m.on, false),
+                _ => {}
+            }
+            match &mut s.k {
+                SK::Assign(Expr { k: EK::Var(_, id), .. }, None, e) => self.binding(*id, e, b, false),
+                SK::Assign(l, None, r) => self.replace(l, r, b, &mut after),
+                SK::Assign(l, ..) => self.owners(l, b, &mut after, false),
+                SK::Let(_, _, _, false, _, e @ Expr { k: EK::Array(_) | EK::Map(_), .. }, id) => self.table(*id, e, b),
+                SK::Let(_, _, _, false, _, e @ Expr { k: EK::Field(..) | EK::Index(..) | EK::Var(..), .. }, id) => self.alias(*id, e, b),
+                SK::Let(.., Expr { k: EK::Call(n, _, args, op), .. }, _)
+                | SK::Expr(Expr { k: EK::Call(n, _, args, op), .. }) if
+                    matches!(op, Callee::Builtin(B::Push | B::Pop | B::Insert | B::Remove | B::Reverse | B::Sort | B::SortBy))
+                    || ["shader_assign_", "shader_set_", "shader_put_"].iter().any(|p| n.starts_with(p)) => {
+                    if let Some(x) = args.first_mut() {
+                        self.owners(x, b, &mut after, false);
+                    }
+                }
+                _ => {}
+            }
+            if let SK::Let(_, _, _, true, _, e, id) = &mut s.k { self.binding(*id, e, b, true); }
+            b.push(s);
+            b.extend(after.drain(..).rev());
+        }
+    }
 }
