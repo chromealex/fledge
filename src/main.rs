@@ -105,6 +105,7 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
   fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl, glsl, webgl2
                        [--entry NAME]   only this entry point (GLSL has one per text)
                        [--entry-main]   export that SPIR-V entry as main
+  fledge bind OUT.fdg --plugin API.fdg Interface  Native plugin adapter and C header (experimental)
   fledge bind OUT.fdg --winmd W NAME...  Fledge bindings of Win32/COM NAMEs from Windows metadata
   fledge lsp                      language server for editors, over standard input and output
   fledge dap                      debug adapter for editors (DAP over lldb-dap); launch a .fdg `program`

@@ -155,18 +155,54 @@ What is promised: calls on a value of an interface reach the function of the typ
 get an instance per type, and a default is used where an impl leaves a function out. Not promised: how a value
 of an interface is kept in memory. It is opaque, also to C (it cannot cross `extern fn` or an export).
 
-In 1.0 the program is compiled as a whole, so all types of an interface are known: a value of `Shape` holds a
+In 1.0 the program is compiled as a whole, so all Fledge types of an interface are known: a value of `Shape` holds a
 tag of its type, and `area` of a `Shape` switches on it and calls `area` of that type, which compilers make a
 jump table or a few compares, and can inline. Operators are calls of their functions, inlined like any small
 function.
 
 ## Vtables and plugins
 
-Planned for 1.0, unavailable in this preview: types from a plugin (a library loaded at run time) implementing an interface of the program.
-Values of an interface then carry a table of functions (a vtable) where the type is not known when the program
-is compiled. Source stays the same: that is why a `match` on an interface value needs `_`, and why the layout is
-not promised. There is no inheritance, of structs or of interfaces, and none is planned: an interface lists
-functions, and a type implements each interface on its own.
+Experimental native plugin adapters are available through `fledge bind`. The host knows one adapter
+type at compile time. The concrete object behind it and its table of functions come from a shared
+library loaded at run time. An interface value can hold a local type or the adapter. Both use the
+same calls, for example `api.apply(t, 10)?` on a value `t: api.Transform`.
+
+Run `fledge bind adapter.fdg --plugin api.fdg Transform` next to `api.fdg`. This reads the
+`interface Transform` declaration and writes three files in the same directory.
+
+- `adapter.fdg` implements `api.Transform` for `adapter.External`. Use `adapter.open(path)?`
+  to obtain one, pass it wherever an `api.Transform` is expected, and call `adapter.close(value)?`
+  once when finished. Keep the original value to close it. Handle errors on all exit paths.
+- `adapter.c` is the loader linked by the adapter. Build the host as usual with `fledge build`.
+- `adapter.h` is the provider's C header. Implement and export `fdg_plugin_query` in a shared library
+  for the host OS and architecture. Return a pointer to a static `FdgPlugin` with `FDG_PLUGIN_ABI`,
+  `sizeof(FdgPlugin)`, `FDG_PLUGIN_SIGNATURE`, factories `create` and `destroy` and one function
+  pointer per method in declaration order. The loader checks these fields before calling `create`.
+  The signature covers the interface name, method names, order and types. It excludes argument names
+  and semantics. Regenerate and rebuild both sides when changing the interface.
+
+A provider allocates one object per successful `create`, returning NULL for failure. Each method takes
+the object, its scalar arguments and an output pointer. Write the result and return 1 for success.
+Other return values report a method error. Never retain the output pointer. `destroy` must release
+the object and finish all work in the library before returning. Do not throw exceptions across the ABI.
+`close` invalidates every copy before calling `destroy` and releasing the loader reference. A second
+close or a call through an old interface value returns an error, even after reopening. Loading, calling
+and closing run on the same thread. A recursive call or close on a busy instance fails.
+
+The first version accepts 1 to 128 named methods, each taking `Self` first, then up to four `int`,
+`long` or `f64` arguments, with a result `int!`, `long!` or `f64!`. The error carries a string.
+Operators, default bodies and other signatures are unsupported. Use simple ASCII identifiers for the
+modules, interface and methods. Reserve module name `c` for the standard library. Check the host and generated code together with `fledge check`.
+
+Use only **trusted** native libraries. Loading can run code before any version checks. The C table,
+its pointers and the object's behavior must be valid. Treat the raw handle as opaque. An absolute
+path is required, starting with `/` on macOS and Linux or a drive letter such as `C:/` on Windows.
+This adapter requires a native C toolchain and dynamic loading. It is not for WebAssembly, mobile
+targets or sandboxed runs. The provider ABI is experimental.
+
+Run `bash tests/plugins.sh` for a complete example. It builds `tests/plugins/host.fdg` before
+compiling two providers from `tests/plugins/provider.c` with different object layouts, then checks
+dispatch, mismatched versions, missing functions and use after close.
 
 ## Errors
 

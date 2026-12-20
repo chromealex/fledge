@@ -1,0 +1,74 @@
+use api
+use adapter
+
+struct Local {
+	bias: long
+}
+
+impl api.Transform for Local {
+	fn apply(s: Local, x: long) -> long! {
+		return x+s.bias
+	}
+
+	fn score(s: Local, x: f64, n: int) -> f64! {
+		return x
+	}
+
+	fn count(s: Local) -> int! {
+		return 0
+	}
+}
+
+fn reject(path: str, reason: str) {
+	if let _ = adapter.open(path) {
+		assert false
+	} else e {
+		assert e==reason
+	}
+}
+
+fn main() {
+	let dir = args()[0]+"/"
+	let ext = args()[1]
+	reject("one"+ext, "expected an absolute plugin path and a valid output buffer")
+	reject(dir+"missing"+ext, "cannot load plugin")
+	reject(dir+"query"+ext, "missing fdg_plugin_query")
+	reject(dir+"version"+ext, "incompatible plugin version")
+	reject(dir+"size"+ext, "incompatible plugin table size")
+	reject(dir+"sig"+ext, "incompatible plugin signature")
+	reject(dir+"method"+ext, "missing plugin method")
+	reject(dir+"create"+ext, "cannot create plugin object")
+	let path = dir+"one"+ext
+	reject(path+"\0suffix", "expected an absolute plugin path and a valid output buffer")
+	let a = adapter.open(path)?
+	let b = adapter.open(dir+"two"+ext)?
+	let all: [api.Transform] = [Local { bias: 9 }, a, b]
+	assert api.apply(all[0], 10)?==19
+	assert api.apply(all[1], 10)?==20
+	assert api.apply(all[2], 10)?==13
+	assert api.score(all[1], 0.5, 2)?==3.0
+	assert api.score(all[2], 0.5, 2)?==5.5
+	assert api.count(all[1])?==1
+	assert api.count(all[2])?==1
+	if let _ = api.apply(all[1], 0) {
+		fail("ignored method failure")
+	} else e {
+		assert e=="plugin method failed"
+	}
+	adapter.close(a)?
+	let c = adapter.open(path)?
+	if let _ = api.apply(all[1], 1) {
+		fail("stale handle")
+	} else e {
+		assert e=="plugin closed or not on owner thread"
+	}
+	if let _ = adapter.close(a) {
+		fail("double close")
+	}
+	assert api.count(c)?==0
+	assert api.apply(all[2], 1)?==4
+	assert api.count(all[2])?==2
+	adapter.close(b)?
+	adapter.close(c)?
+	print("plugins ok")
+}
