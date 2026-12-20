@@ -184,12 +184,12 @@
   "load_before": 48.7,
   "compiled": {
    "Fledge release": {
-    "s": 0.1411,
-    "mb": 99.9,
+    "s": 0.0503,
+    "mb": 100.0,
     "runs": 5
    },
    "Fledge fast": {
-    "s": 0.0722,
+    "s": 0.071,
     "mb": 100.3,
     "runs": 5
    },
@@ -200,17 +200,17 @@
    },
    "Rust": {
     "s": 0.1182,
-    "mb": 75.6,
+    "mb": 76.2,
     "runs": 5
    },
    "Go": {
-    "s": 0.0506,
-    "mb": 83.0,
+    "s": 0.0507,
+    "mb": 82.8,
     "runs": 5
    },
    "Java": {
-    "s": 0.1685,
-    "mb": 169.6,
+    "s": 0.1688,
+    "mb": 168.6,
     "runs": 5
    }
   },
@@ -254,11 +254,11 @@
   "under_load": true,
   "load_after": 57.4,
   "compiled_run": {
-   "date": "2026-12-20 22:43",
-   "load_before": 5.8,
+   "date": "2026-12-20 23:04",
+   "load_before": 13.1,
    "native": true,
    "under_load": true,
-   "load_after": 5.8
+   "load_after": 12.8
   }
  }
 }
