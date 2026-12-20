@@ -113,12 +113,15 @@ assert rows[0].load == "14-31" and rows[1].others == {"Java": 1.5}
 assert rows[4].result(rows[4].fledge["Fledge interp"]) == "loss"
 assert rows[4].gap() == 1000 / 1003
 assert any("public" in p.parts for p in losses.default_files())
+import json
+points = list(losses.chart_rows(json.loads(Path("bench/summary.json").read_text(encoding="utf-8"))))
+assert any(r.table == "interpreters / tokens" for r in points)
+assert all(not k.lower().startswith("fledge") for r in points for k in r.others)
 
 # Discard every first launch and check even slower samples before reporting an embedded workload.
 from embed import run
 from unittest.mock import patch
 from types import SimpleNamespace
-import json
 def sample(check, ms):
     return SimpleNamespace(stdout=json.dumps(dict(ms=ms, load_ms=0, check=check)))
 engines = {"Fledge interp": ["a"], "Lua": ["b"]}

@@ -59,6 +59,25 @@ is outside this comparison. Size includes managed packages without their runtime
 | bench/threads/README.md | 12 | 5 | 0 | 1 | 1 | 5 |
 | **Total** | 1210 | 439 | 24 | 34 | 55 | 658 |
 
+## Website charts, counted separately
+
+Each chart compares its baseline with every other language in summary.json, including alternate
+builds and engines. For interpreters the baseline is Fledge run. These rows overlap the tables
+above. Use `--charts --json` for each chart point. The index starts at one within each chart.
+
+| Chart | all | win | narrow win | equal | narrow loss | loss |
+|---|---:|---:|---:|---:|---:|---:|
+| compilers / compile | 4 | 2 | 0 | 0 | 0 | 2 |
+| compilers / cpu | 17 | 6 | 0 | 0 | 1 | 10 |
+| compilers / gpu | 5 | 0 | 0 | 0 | 3 | 2 |
+| compilers / gpu_compile | 5 | 3 | 0 | 1 | 0 | 1 |
+| compilers / memory | 17 | 2 | 1 | 1 | 1 | 12 |
+| compilers / tokens | 17 | 5 | 2 | 0 | 2 | 8 |
+| interpreters / cpu | 18 | 16 | 0 | 0 | 0 | 2 |
+| interpreters / memory | 18 | 13 | 0 | 0 | 0 | 5 |
+| interpreters / tokens | 18 | 5 | 1 | 0 | 0 | 12 |
+| **Total** | 119 | 52 | 4 | 2 | 7 | 54 |
+
 ## Each Fledge column against other languages
 
 | Column | all | win | narrow win | equal | narrow loss | loss |
