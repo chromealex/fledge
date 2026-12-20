@@ -3444,6 +3444,17 @@ impl<'a> G<'_, 'a> {
                 while v.len() < 5 {
                     v.push(self.int(0));
                 }
+                // A scalar receive in the runtime library need not parse a descriptor
+                // for each message. Keep the optional and all argument evaluations.
+                if let (EK::Int(op::RECV), Ty::Enum(w, 0)) = (&args[0].k, ty) {
+                    let some = &self.p.enums[*w].variants[0];
+                    let (size, off) = (some.vat.size, i64::from(some.vat.off[0]));
+                    let t = &some.tys[0];
+                    if matches!(t, Ty::Int | Ty::Long | Ty::U64) && off >= 4 && size - off == t.size() {
+                        v[2] = self.int(size);
+                        v[4] = self.int(off);
+                    }
+                }
                 let r = self.rt("tn_conc", &v).unwrap();
                 match ty {
                     Ty::Void => return None,

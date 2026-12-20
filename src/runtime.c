@@ -7487,6 +7487,19 @@ TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
         return v;
     }
     case 8: case 9: {
+#ifdef TN_LIB
+        if (op == 8 && d) { // Cranelift: b is the size of Some, d its integer payload offset
+            static const int32_t none[2] = { 1, 0 };
+            // As for the descriptor below, charge even a closed receive before it waits.
+            char *blk = tn_alloc(b);
+            memset(blk, 0, (size_t)b);
+            tn_slot s;
+            if (!tn_chan_next((tn_chan *)a, &s, c)) return (int64_t)none;
+            memcpy(blk + d, s.v, (size_t)(b - d));
+            tn_slot_drop(&s);
+            return (int64_t)blk;
+        }
+#endif
         tn_desc ds;
         tn_desc_of(&ds, (tn_str *)b);
         int64_t r;

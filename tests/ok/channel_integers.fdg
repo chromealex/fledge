@@ -62,6 +62,36 @@ test "all bits of long and u64 survive a send" {
 	assert n==2
 }
 
+struct Pair {
+	first: u64?
+	second: u64?
+}
+
+fn next_word(c: chan[u64]) -> u64? {
+	return receive(c)
+}
+
+fn on_empty(calls: [int]) -> u64 {
+	push(calls, 1)
+	return 7
+}
+
+test "optional integer receives keep independent values across close" {
+	let c: chan[u64] = channel(2)
+	let all: u64 = 0xFFFF_FFFF_FFFF_FFFF
+	send(c, all)
+	send(c, 0)
+	let pair = Pair { first: next_word(c), second: next_word(c) }
+	close(c)
+	let last = next_word(c)
+	let calls: [int] = []
+	assert (pair.first??on_empty(calls))==all
+	assert (pair.second??on_empty(calls))==0
+	assert len(calls)==0
+	assert (last??on_empty(calls))==7
+	assert len(calls)==1
+}
+
 fn main() {
 	print("ok")
 }
