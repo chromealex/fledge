@@ -383,6 +383,32 @@ fn file_of(starts: &[usize], line: usize) -> usize {
     starts.partition_point(|s| *s < line).saturating_sub(1)
 }
 
+// A generated check or an inlined expression can come from another file.
+// Keep the cached file of the function for lines that are actually in it.
+fn encoded_line(starts: &[usize], base: (usize, usize), line: usize) -> usize {
+    if starts.is_empty() || line == 0 { return line; }
+    let (file, before) = base;
+    if file != 0 && line > before && starts.get(file).is_none_or(|&end| line <= end) {
+        return file << 24 | (line - before);
+    }
+    let k = file_of(starts, line);
+    (k + 1) << 24 | (line - starts[k])
+}
+
+#[test]
+fn lines_of_inlined_checks_keep_their_own_file() {
+    let starts = &[0, 10, 24];
+    let base = (2, 10);
+    assert_eq!(encoded_line(starts, base, 0), 0);
+    assert_eq!(encoded_line(starts, base, 6), (1 << 24) | 6);
+    assert_eq!(encoded_line(starts, base, 10), (1 << 24) | 10);
+    assert_eq!(encoded_line(starts, base, 11), (2 << 24) | 1);
+    assert_eq!(encoded_line(starts, base, 24), (2 << 24) | 14);
+    assert_eq!(encoded_line(starts, base, 25), (3 << 24) | 1);
+    assert_eq!(encoded_line(starts, (0, 0), 25), (3 << 24) | 1);
+    assert_eq!(encoded_line(&[], (0, 0), 25), 25);
+}
+
 /// The words of C text that can be names.
 fn idents(t: &str) -> impl Iterator<Item = &str> {
     t.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|w| w.starts_with("f_"))
@@ -676,7 +702,7 @@ impl<'a> C<'a> {
     /// A line for the runtime. With several files it is the line in its file plus the file in the high bits,
     /// so that the code of one file stays the same when lines are added to another (tn_place reads it).
     pub fn ln(&self, line: usize) -> usize {
-        if self.starts.is_empty() { line } else { self.base.0 << 24 | (line - self.base.1) }
+        encoded_line(self.starts, self.base, line)
     }
     /// Start a new unit.
     fn reset(&mut self) {
