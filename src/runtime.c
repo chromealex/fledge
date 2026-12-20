@@ -6372,7 +6372,7 @@ typedef struct { tn_waiter *list; int asleep, awake; } tn_chan_side; // asleep: 
 typedef struct {
     pthread_mutex_t mu;
     uint64_t cap, mask; // mask: cap - 1 when cap is a power of two, else 0
-    int spin;           // more than one core
+    int spin;           // nonzero on multiple cores, their count on Apple silicon
     tn_cell *ring;
     char pad0[128];     // what senders and receivers change lies on lines of its own
     uint64_t tail;      // 2 * values sent, + 1 when closed
@@ -6410,7 +6410,8 @@ static tn_chan *tn_chan_new(int64_t n, int64_t line) {
 #if defined(__APPLE__) && defined(__aarch64__)
     // Spawned tasks may run on different cores even when FLEDGE_THREADS
     // disables the helpers of the parallel pool.
-    c->spin = sysconf(_SC_NPROCESSORS_ONLN) > 1;
+    long cores = sysconf(_SC_NPROCESSORS_ONLN);
+    c->spin = cores > 1 && cores <= INT32_MAX ? (int)cores : 0;
 #else
     c->spin = tn_cores() > 1;
 #endif
@@ -6431,12 +6432,19 @@ enum { TN_CHAN_FIRST = 1, TN_CHAN_LIMIT = 64 };
 enum { TN_CHAN_BURST = 16, TN_CHAN_BUFFER = 4 * TN_CHAN_BURST };
 // Consecutive operations by this thread, not reservations. Sending a
 // reply breaks a run of receives and conversely. Wrap only resets a hint.
-TN_VAR __thread uint64_t tn_chan_run[2];
-TN_VAR __thread int tn_chan_contended;
+typedef struct {
+    uint64_t run[2], last_ns;
+    uintptr_t last_channel;
+    unsigned history; // one bit per operation, newest first from the low end (put = 1)
+    int contended;
+} tn_chan_flow;
+TN_VAR __thread tn_chan_flow tn_chan_local;
 static inline void tn_chan_op(int put) {
-    tn_chan_run[!put] = 0;
-    tn_chan_run[put]++;
-    tn_chan_contended = 0;
+    tn_chan_flow *t = &tn_chan_local;
+    t->run[!put] = 0;
+    t->run[put]++;
+    t->history = (t->history << 1) | put;
+    t->contended = 0;
 }
 #else
 static inline void tn_chan_op(int put) { (void)put; }
@@ -6445,7 +6453,7 @@ static int tn_chan_busy(tn_chan *c, int put, int k) {
     if (k < 512) return 0;
 #if defined(__APPLE__) && defined(__aarch64__)
     if (c->cap >= TN_CHAN_BUFFER) {
-        tn_chan_contended = 1;
+        tn_chan_local.contended = 1;
         return 1;
     }
 #endif
@@ -6553,7 +6561,7 @@ static int tn_chan_rest(tn_chan *c, int put) {
     // A burst followed by a reply is latency sensitive. Require several
     // buffers of one-way traffic unless this operation repeatedly lost
     // its reservation to peers that can continue making progress.
-    if (!tn_chan_contended && tn_chan_run[put] < 4 * c->cap) return 0;
+    if (!tn_chan_local.contended && tn_chan_local.run[put] < 4 * c->cap) return 0;
     uint64_t tail = __atomic_load_n(&c->tail, __ATOMIC_RELAXED);
     if (tail & 1) return 0;
     uint64_t pos = put ? tail >> 1 : __atomic_load_n(&c->head, __ATOMIC_RELAXED);
@@ -6571,6 +6579,40 @@ static int tn_chan_rest(tn_chan *c, int put) {
     struct timespec ts = { 0, (long)(delay < 50000 ? delay : 50000) };
     nanosleep(&ts, 0);
     return 1;
+}
+
+// Receivers that send a reply between reads can keep putting one another
+// to sleep. Give a sole receiver a little longer on a busy channel when
+// the threads can run together. The hints only affect polling.
+// Keep one normal retry under mu before parking, as for any other wait.
+static int tn_chan_retry_receive(tn_chan *c, tn_slot *s, tn_chan_side *w) {
+    // Require two consecutive send/receive turns. A stream, even one
+    // ending with a single reply, goes straight to the normal wait.
+    tn_chan_flow *t = &tn_chan_local;
+    if ((t->history & 0xfu) != 0xau || t->contended
+            || __atomic_load_n(&w->awake, __ATOMIC_RELAXED) != 1
+            || __atomic_load_n(&w->asleep, __ATOMIC_RELAXED)) return 0;
+    // Include sleeping tasks so a long chain of senders can yield cores.
+    int64_t active = __atomic_load_n(&tn_awake, __ATOMIC_RELAXED);
+    if (active > c->spin || __atomic_load_n(&tn_tasks_parked, __ATOMIC_RELAXED) > c->spin - active) return 0;
+    enum { budget_ns = 8000 };
+    uint64_t start = (uint64_t)tn_monotonic();
+    // Never dereference a remembered address. Reuse can at most
+    // give a new channel the same bounded retry.
+    uint64_t last = t->last_channel == (uintptr_t)c ? t->last_ns : 0;
+    t->last_channel = (uintptr_t)c;
+    t->last_ns = start;
+    // Give the peer roughly a wake-up interval when recent waits have
+    // followed one another closely. Cap the retries even if the clock stalls.
+    if (!last || start - last >= 32 * budget_ns) return 0;
+    for (int k = 0; k < 16 * TN_ROUNDS; k++) {
+        for (int i = 0; i < TN_PAUSES; i++) tn_pause();
+        int r = tn_chan_take(c, s, 1);
+        if (r || t->contended) return r;
+        if ((k & 31) == 31 && ((uint64_t)tn_monotonic() - start >= budget_ns
+                || __atomic_load_n(&w->awake, __ATOMIC_RELAXED) > 1)) break;
+    }
+    return 0;
 }
 #endif
 // Puts (put) or takes *s, and waits until that is possible. -1: the channel is closed; -2: a deadlock.
@@ -6590,6 +6632,9 @@ static int tn_chan_wait(tn_chan *c, tn_slot *s, int put, int64_t line) {
             for (int i = 0; i < TN_PAUSES; i++) tn_pause();
             r = put ? tn_chan_put(c, s, 1) : tn_chan_take(c, s, 1);
         }
+#if defined(__APPLE__) && defined(__aarch64__)
+        if (spin && !r && !put) r = tn_chan_retry_receive(c, s, w);
+#endif
         int late = 0, dead = 0;
         if (r) __atomic_sub_fetch(&w->awake, 1, __ATOMIC_RELAXED);
         else {
