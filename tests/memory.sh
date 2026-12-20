@@ -194,7 +194,7 @@ fn main() {
 }
 F
 "$fledge" build --release "$tmp/endless.fdg" -o "$tmp/endless" --emit-c "$tmp/endless.c" > /dev/null 2>&1 || fail "build endless.fdg"
-sed 's/f_main(); tn_flush();/f_main(); tn_flush(); printf("%lld\\n", (long long)tn_texts.cap);/' "$tmp/endless.c" > "$tmp/endless_x.c"
+sed 's/f_main(); return/f_main(); tn_flush(); printf("%lld\\n", (long long)tn_texts.cap); return/' "$tmp/endless.c" > "$tmp/endless_x.c"
 $cc -O1 -fwrapv -w "$tmp/endless_x.c" -o "$tmp/endless_x" $link -lm -pthread 2> "$tmp/endless.log" || fail "cc endless: $(head -c 300 "$tmp/endless.log")"
 for n in 100 400 1600; do out=$("$tmp/endless_x" $n 2>&1 | tr '\n' ' '); [ "$out" = "0 64 " ] || fail "endless, $n rounds: wanted 0 wrong and 64 slots, got $out"; done
 
