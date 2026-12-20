@@ -316,6 +316,20 @@ test "arrays in loops with match" {
 	assert n==8
 }
 
+fn record(xs: [int], n: int) {
+	match n { 1 => return, _ => {} }
+	let value = match n { 2 => return, _ => n }
+	push(xs, value)
+}
+
+test "a comma ends a bare return in a match arm" {
+	let xs: [int] = []
+	record(xs, 1)
+	record(xs, 2)
+	record(xs, 3)
+	assert len(xs)==1&&xs[0]==3
+}
+
 fn main() {
 	print(Color.Red)
 	print(START)

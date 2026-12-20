@@ -156,6 +156,47 @@ test "invariants" {
 	assert rs[1].hi==5
 }
 
+enum requires { TooSmall }
+enum ensures { TooLarge }
+
+struct Checked {
+	x: int!requires
+	y: int!ensures
+}
+
+interface Reader {
+	fn read(x: Self) -> int!requires
+}
+
+fn positive(x: int) -> int!requires {
+	if x<=0 {
+		fail(TooSmall)
+	}
+	return x
+}
+
+fn limit(x: int!requires) -> !ensures {
+	if (x??0)>10 {
+		fail(TooLarge)
+	}
+}
+
+fn bounded(x: int) -> int!ensures requires x>0 {
+	return x
+}
+
+fn condition(x: int) -> int! requires ({"key": x})["key"]>0
+	ensures result==x {
+	return x
+}
+
+test "contract words as error types" {
+	let v = Checked { x: positive(2), y: bounded(3) }
+	assert (v.x??0)==2&&(v.y??0)==3
+	limit(v.x)?
+	assert (condition(1)??0)==1
+}
+
 fn main() {
 	print(isqrt(99))
 	let r = Range { lo: 0, hi: 1 }

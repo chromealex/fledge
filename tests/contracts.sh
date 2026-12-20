@@ -244,6 +244,18 @@ for m in run interpret tree fast all; do
     [ "$out" = "$want" ] || fail "json.read $m: $out"
 done
 
+# Two contract words can also mean a condition calling a function.
+cat > words.fdg <<'FLEDGE'
+fn ensures(x: bool) -> bool { return x }
+fn a(x: bool) -> int!requires ensures (x) { return 1 }
+fn b(x: bool) -> int! requires ensures(x) { return 2 }
+fn c(x: bool) -> int! requires
+	ensures(x) { return 3 }
+FLEDGE
+"$fledge" check words.fdg >/dev/null || fail "contract with a call"
+"$fledge" fmt words.fdg >/dev/null || fail "fmt contract with a call"
+"$fledge" check words.fdg >/dev/null || fail "contract with a call after fmt"
+
 # fmt indents clauses on lines of their own
 printf 'fn f(n: int) -> int\nrequires n > 0\n    ensures result > n {\nreturn n + 1\n}\n' > m.fdg
 "$fledge" fmt m.fdg >/dev/null
