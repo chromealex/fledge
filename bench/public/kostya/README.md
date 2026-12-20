@@ -10,7 +10,7 @@ covered by plb2; base64 and json measure libraries, which bench/modules already 
 - https://github.com/kostya/benchmarks, commit `83852b246c4f6342ba676d3f2eabc21c3089ef18` (2026-11-26), cloned to
   `upstream/` (not in git). The programs used are copied unchanged to `programs/`, with the suite's notify helpers
   (`common/libnotify`, `common/rust`, `common/go`): each program tells a listener on localhost:9001 when it starts and
-  stops; with nobody listening, as here, that is one failed connect.
+  stops. The harness accepts these connections and reads the messages.
 - Licence: MIT, Copyright (c) 2014 Konstantin Makarchev (`LICENSE` here).
 
 ## Columns and builds
@@ -30,6 +30,10 @@ unbuffered). Outputs are compared before timing; primes is compared without comm
 
 ## Results
 
+The compiled primes run at 22:43 on 20 December gave an unusually high time for Fledge release.
+Its best of five was 141.1 ms. In a separate alternating check the same code took 50.0 to 53.4 ms.
+The table keeps the full six-column run. Repeat all six on an idle machine before drawing conclusions.
+
 Everything at the suite's sizes; runs over 30 s are measured once, from the next measurement on runs over 3 s three times.
 In Python, mandel.b takes 31 minutes, so it is not measured again with the others: its number, 1856 s, is one run of 18 December
 2026, 16:51, commit b1cbebe5 (CPython 3.10, load 23). bench/final.sh measures the other languages once on mandel.b.
@@ -40,25 +44,25 @@ In Python, mandel.b takes 31 minutes, so it is not measured again with the other
 
 ### compiled: run time, seconds
 
-<!-- chart: public-kostya-compiled-time unit=" s" title="kostya/benchmarks, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 18-57, best of 5, measured under load" -->
+<!-- chart: public-kostya-compiled-time unit=" s" title="kostya/benchmarks, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 6-57, best of 5, measured under load" -->
 ![kostya/benchmarks, compiled: run time, seconds](../../charts/public-kostya-compiled-time.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | C# | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | brainfuck bench.b | 🟢 **0.911** | 1.52 | 1.05 | 1.01 | 0.969 | 1.09 | 1.06 | 1.33 | 🔴 1.86 |
 | brainfuck mandel.b | 9.8 | 17.8 | 🔴 21.4 | 9.87 | 13.9 | 11.8 | 17.7 | 🟢 **8.54** | 19.7 |
-| primes 5M, prefix 32338 | 0.056 | 0.0742 | – | 0.0566 | 0.12 | 🟢 **0.0518** | 🔴 0.171 | – | – |
+| primes 5M, prefix 32338 | 0.141 | 0.0722 | – | 0.0569 | 0.118 | 🟢 **0.0506** | 🔴 0.169 | – | – |
 
 ### compiled: peak memory, MB
 
-<!-- chart: public-kostya-compiled-memory unit=" MB" title="kostya/benchmarks, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 18-57, best of 5, measured under load" -->
+<!-- chart: public-kostya-compiled-memory unit=" MB" title="kostya/benchmarks, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 6-57, best of 5, measured under load" -->
 ![kostya/benchmarks, compiled: peak memory, MB](../../charts/public-kostya-compiled-memory.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | C# | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | brainfuck bench.b | 1.3 | 1.3 | 🟢 **1.2** | 1.3 | 1.3 | 4.4 | 🔴 45.1 | 42 | 2.5 |
 | brainfuck mandel.b | 1.7 | 1.7 | 🟢 **1.5** | 2 | 1.7 | 5.9 | 🔴 52.5 | 44.3 | 2.6 |
-| primes 5M, prefix 32338 | 100 | 100 | – | 🟢 **71.1** | 74.8 | 83.1 | 🔴 170 | – | – |
+| primes 5M, prefix 32338 | 99.9 | 100 | – | 🟢 **71** | 75.6 | 83 | 🔴 170 | – | – |
 
 ### interpreters: run time, seconds
 
@@ -94,7 +98,7 @@ In Python, mandel.b takes 31 minutes, so it is not measured again with the other
 | bf-bench interp | 2026-12-18 16:32 | 21.2 | 20.9 |
 | bf-mandel compiled | 2026-12-18 16:51 | 🟢 **22.5** | 🔴 57.4 |
 | bf-mandel interp | 2026-12-18 16:51 | 🟢 **22.5** | 🔴 57.4 |
-| primes compiled | 2026-12-20 21:48 | 17.6 | 17.6 |
+| primes compiled | 2026-12-20 22:43 | 5.8 | 5.8 |
 | primes interp | 2026-12-18 17:50 | 🟢 **48.7** | 🔴 57.4 |
 
 <!-- /results -->
