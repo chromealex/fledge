@@ -67,8 +67,10 @@ and capabilities that the program was compiled with: a `use` of a file or `link`
 The embedded interpreter keeps the first and current descriptions of the program. A call or coroutine
 can keep an intermediate one until it finishes. A reload can discard superseded function bodies when
 no embedded calls are active, no waiting coroutines use its code and the program has no saved profile samples.
-A function removed from the source keeps its slot and code. New functions and literals can still increase
-memory use. To start over, finish all calls and coroutines, free the program and compile it again.
+When the last function using a constant goes away, the interpreter releases its text, variant tag
+or function value without captures. A function removed from the source keeps its slot, code and constants.
+Adding new functions can still increase memory use. To start over, finish all calls and coroutines,
+free the program and compile it again.
 
 ## Cost
 

@@ -2,6 +2,7 @@
 #include "fledge.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "check failed at %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 static fledge_program *inner;
@@ -17,7 +18,7 @@ static fledge_value bridge(void *u, const fledge_value *args, int n) {
     return res;
 }
 static const char outer_code[] =
-    "fn task(x: int) -> int {\n\tlet v = bridge(x)\n\treturn 100 + v + outer_step()\n}\n"
+    "fn task(x: int) -> int {\n\tlet label = \"outer\"\n\tlet v = bridge(x)\n\treturn 95 + len(label) + v + outer_step()\n}\n"
     "fn outer_step() -> int {\n\treturn 1\n}\n";
 static const char inner_code[] =
     "fn process(x: int) -> int {\n\tlet v = pause_event(x)\n\treturn 10 + v + inner_step()\n}\n"
@@ -60,6 +61,17 @@ int main(void) {
     CHECK(v.i == 200 + 20 + 9 + 33 + 66);
     fledge_free(outer);
     fledge_free(inner);
+
+    // Keep a borrowed result across a reload and an owned one across program destruction.
+    fledge_program *titles = fledge_compile("fn title() -> str { return \"before\" }", NULL);
+    CHECK(titles);
+    CHECK(fledge_call(titles, "title", NULL, 0, &v, NULL) == 0);
+    CHECK(fledge_reload(titles, "fn title() -> str { return \"after\" }", NULL) == 0);
+    CHECK(v.kind == FLEDGE_STR && v.len == 6 && !memcmp(v.s, "before", 6));
+    CHECK(fledge_call_owned(titles, "title", NULL, 0, &v, NULL) == 0);
+    fledge_free(titles);
+    CHECK(v.kind == FLEDGE_STR && v.len == 5 && !memcmp(v.s, "after", 5));
+    fledge_free_string(v.s, v.len);
     puts("cross-program reload: ok");
     return 0;
 }

@@ -10,6 +10,7 @@ use crate::fast::{appended, chain, growing, only_reads, scalar, Facts};
 mod vm;
 use std::cell::{Cell, UnsafeCell};
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicPtr, Ordering};
 use std::ffi::{c_char, CString};
 
@@ -479,6 +480,8 @@ fn arith(op: Op, t: &Ty, a: V, b: V, line: i64) -> V {
 
 /// A compiled function.
 struct Fun {
+    /// Bytecode and tree expressions both hold raw pointers into these blocks.
+    _constants: Vec<Constant>,
     nlocals: usize,
     body: S,
     nparams: usize,
@@ -1071,8 +1074,10 @@ struct C<'a> {
     facts: Facts,
     /// Only a program that cannot reload may rely on the exact body of a callee.
     fixed_code: bool,
-    lits: HashMap<String, usize>,
-    tags: HashMap<usize, usize>,
+    lits: HashMap<String, Constant>,
+    tags: HashMap<usize, Constant>,
+    /// Owners for the function being built. Other functions may share the same data.
+    constants: Vec<Constant>,
     /// the value of the statement being compiled, where a `match` may leave through `pend`
     top: *const Expr,
     /// number of `match` expressions so far that leave by unwinding
@@ -1095,11 +1100,13 @@ impl Deny {
     }
 }
 
-/// Constant data that lives as long as the program: never freed.
-fn leak(bytes: &[u8]) -> usize {
+/// Aligned constant data, with room for a trailing zero.
+type Constant = Arc<[u64]>;
+
+fn constant(bytes: &[u8]) -> Constant {
     let mut v = vec![0u64; bytes.len().div_ceil(8) + 1];
     unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), v.as_mut_ptr() as *mut u8, bytes.len()) };
-    Box::leak(v.into_boxed_slice()).as_ptr() as usize
+    v.into()
 }
 
 fn block_of(v: Vec<S>) -> S {
@@ -1137,16 +1144,22 @@ fn independent(e: &Expr, id: usize) -> bool {
 }
 
 impl<'a> C<'a> {
-    fn lit(&mut self, s: &str) -> V {
-        if let Some(p) = self.lits.get(s) {
-            return *p as V;
-        }
-        let p = leak(&[&(s.len() as i32).to_ne_bytes(), s.as_bytes()].concat());
-        self.lits.insert(s.to_string(), p);
+    fn keep(&mut self, data: Constant) -> V {
+        let p = data.as_ptr() as usize;
+        self.constants.push(data);
         p as V
     }
+    fn lit(&mut self, s: &str) -> V {
+        let data = self.lits.get(s).cloned().unwrap_or_else(|| {
+            let data = constant(&[&(s.len() as i32).to_ne_bytes(), s.as_bytes()].concat());
+            self.lits.insert(s.to_string(), data.clone());
+            data
+        });
+        self.keep(data)
+    }
     fn tag(&mut self, t: usize) -> V {
-        *self.tags.entry(t).or_insert_with(|| leak(&(t as i32).to_ne_bytes())) as V
+        let data = self.tags.entry(t).or_insert_with(|| constant(&(t as i32).to_ne_bytes())).clone();
+        self.keep(data)
     }
     fn names(&mut self, t: &Ty) -> P {
         match t {
@@ -1162,6 +1175,7 @@ impl<'a> C<'a> {
             if let Some(code) = vm::compile(self, i) {
                 let c: *const vm::Code = &*code;
                 return Fun {
+                    _constants: std::mem::take(&mut self.constants),
                     nlocals: code.frame,
                     body: Box::new(move |m| {
                         vm::run(m, unsafe { &*c });
@@ -1180,7 +1194,7 @@ impl<'a> C<'a> {
         if let Some(x) = &f.ext {
             if let Some(&cap) = self.deny.funcs.get(&i) {
                 let (n, line) = (f.nparams, f.sp.line as i64);
-                return Fun { nparams: n, code: None, nlocals: n, body: Box::new(move |_| fail(27, line, cap, 0)) };
+                return Fun { _constants: vec![], nparams: n, code: None, nlocals: n, body: Box::new(move |_| fail(27, line, cap, 0)) };
             }
             return ext(x.clone(), f.nparams, f.sp.line as i64);
         }
@@ -1209,7 +1223,7 @@ impl<'a> C<'a> {
         } else {
             body
         };
-        Fun { nlocals, body, nparams: f.nparams, code: None }
+        Fun { _constants: std::mem::take(&mut self.constants), nlocals, body, nparams: f.nparams, code: None }
     }
 
     fn block(&mut self, b: &[Stmt]) -> S {
@@ -2170,7 +2184,7 @@ impl<'a> C<'a> {
             EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) | EK::Generic(..) => unreachable!(),
             // a function value: the index of the function, then the captured values, as in machine code
             EK::Closure(f, caps) if caps.is_empty() => {
-                let at = Box::leak(Box::new(*f as u64)) as *mut u64 as usize as V;
+                let at = self.keep(Arc::from([*f as u64]));
                 Box::new(move |_| at)
             }
             EK::Closure(f, caps) => {
@@ -2980,9 +2994,9 @@ impl Program {
             codes: (0..room.max(p.funcs.len())).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect(),
             all: UnsafeCell::new(vec![]),
         };
-        let mut c = C { p, fixed_code, facts: Facts::heap(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0, deny };
+        let mut c = C { p, fixed_code, facts: Facts::heap(p), lits: HashMap::new(), tags: HashMap::new(), constants: vec![], own: HashMap::new(), top: std::ptr::null(), leaves: 0, deny };
         for i in 0..p.funcs.len() {
-            let f = if p.funcs[i].is_test && !tests { Fun { nlocals: 0, body: Box::new(|_| Flow::Next), nparams: 0, code: None } } else { c.compiled(i) };
+            let f = if p.funcs[i].is_test && !tests { Fun { _constants: vec![], nlocals: 0, body: Box::new(|_| Flow::Next), nparams: 0, code: None } } else { c.compiled(i) };
             unsafe { prog.put(i, f) };
         }
         prog
@@ -3021,7 +3035,7 @@ impl Program {
     /// # Safety
     /// Not at the same time as another `install` or `set_native`.
     pub unsafe fn install(&self, p: &Prog, which: &[usize], deny: &Deny) {
-        let mut c = C { p, fixed_code: false, facts: Facts::heap(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0, deny };
+        let mut c = C { p, fixed_code: false, facts: Facts::heap(p), lits: HashMap::new(), tags: HashMap::new(), constants: vec![], own: HashMap::new(), top: std::ptr::null(), leaves: 0, deny };
         let made: Vec<(usize, Fun)> = which.iter().map(|&i| (i, c.compiled(i))).collect();
         for (i, f) in made {
             self.put(i, f);
@@ -3049,6 +3063,7 @@ impl Program {
         self.put(
             f,
             Fun {
+                _constants: vec![],
                 nparams: n,
                 code: None,
                 nlocals: n,
@@ -3099,6 +3114,37 @@ impl Program {
             Err(unsafe { std::ffi::CStr::from_ptr(e) }.to_string_lossy().into_owned())
         }
     }
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+#[test]
+fn shared_literals_follow_the_last_referencing_function() {
+    let source = "fn first() -> str { return \"same\" }\nfn second() -> str { return \"same\" }\n";
+    let name = "constants.fdg";
+    let mut files = crate::modules::Files::read(name, HashMap::from([(name.into(), source.into())])).unwrap();
+    let prog = files.front().ok().unwrap();
+    let p = Program::new(&prog, false);
+    let literal = |i: usize| {
+        let f = unsafe { &*p.funcs[i].load(Ordering::Acquire) };
+        Arc::downgrade(&f._constants[0])
+    };
+    let original = literal(0);
+    assert!(original.ptr_eq(&literal(1)));
+    unsafe {
+        p.install(&prog, &[0], &Deny::default());
+        p.discard_replaced();
+    }
+    assert!(original.upgrade().is_some());
+    let latest = literal(0);
+    unsafe {
+        p.install(&prog, &[1], &Deny::default());
+        assert!(original.upgrade().is_some());
+        p.discard_replaced();
+    }
+    assert!(original.upgrade().is_none());
+    assert!(latest.upgrade().is_some());
+    drop(p);
+    assert!(latest.upgrade().is_none());
 }
 
 #[cfg(all(test, not(target_family = "wasm")))]
@@ -3401,6 +3447,7 @@ fn as_f32(x: f64) -> f64 {
 fn ext(x: Ext, n: usize, line: i64) -> Fun {
     let addr = symbol(&x.sym);
     Fun {
+        _constants: vec![],
         nparams: n,
         code: None,
         nlocals: n,
