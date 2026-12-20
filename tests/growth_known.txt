@@ -1,26 +1,6 @@
 # What still grows with the rounds of a loop (tests/growth.py): mode, bytes kept per round, case.
-release 43 grid, copy, element
-release 43 grid, copy, field
-release 43 grid, copy, field by a function
-release 43 grid, copy, field of element
-release 43 grid, copy, global
-release 43 grid, copy, inner array
-release 43 grid, copy, local
-release 43 grid, copy, map value
-release 43 grid, copy, queue
-release 43 grid, copy, stack
 release 547 std, collections.group_by
 release 2454 std, sqlite.query_now
-run 43 grid, copy, element
-run 43 grid, copy, field
-run 43 grid, copy, field by a function
-run 43 grid, copy, field of element
-run 43 grid, copy, global
-run 43 grid, copy, inner array
-run 43 grid, copy, local
-run 43 grid, copy, map value
-run 43 grid, copy, queue
-run 43 grid, copy, stack
 run 547 std, collections.group_by
 run 2453 std, sqlite.query_now
 interpret 440 dict, copy, element

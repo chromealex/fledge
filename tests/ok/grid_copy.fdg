@@ -1,0 +1,42 @@
+test "copy in a loop shares old rows and owns the outer array" {
+	let row = [0]
+	let source = array(1024, row)
+	var result: [[int]] = []
+	for i in 0..1000 {
+		result = copy(source)
+		result[0][0] = i
+		assert source[1023][0]==i
+		result[1] = [i+1]
+		assert source[1][0]==i
+	}
+	assert result[1][0]==1000&&result[2][0]==999
+	row[0] = 9
+	assert result[1023][0]==9
+}
+
+test "a replacement in the source cannot invalidate the shared row" {
+	let source = [[0]]
+	var previous: [[int]] = []
+	for i in 0..4000 {
+		if i>0 {
+			assert previous[0][0]==i-1
+		}
+		previous = copy(source)
+		source[0] = [i+1]
+		assert previous[0][0]==i
+	}
+	assert previous[0][0]==3999&&source[0][0]==4000
+}
+
+test "the rows of a temporary grid must survive its round" {
+	var result: [[int]] = []
+	for i in 0..4000 {
+		let local = [[i]]
+		result = copy(local)
+		local[0][0] += 1
+	}
+	assert result[0][0]==4000
+}
+
+fn main() {
+}
