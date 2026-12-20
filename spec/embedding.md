@@ -67,7 +67,7 @@ The new code keeps the limits, host functions and capabilities that the program 
 ## How calls run
 
 Programs run in the interpreter (`fledge run --interpret`), unless the host asks for machine code (below).
-One call runs at a time. Calls from other threads wait.
+One call runs at a time. Calls from other threads wait, even for a different program.
 The standard modules leave what the host has set for SIGPIPE as it is.
 Calls use at most 1 MB of the caller's stack; `fledge_set_stack` changes that. Deeper recursion stops with FDG1009.
 `exit` inside a call is a runtime error (FDG1016). `print` writes to standard output.
@@ -164,6 +164,9 @@ int r = fledge_co_resume(co, fledge_none(), &out, &err);      // 2: waits, out i
 
 Each coroutine has a stack (the program's stack room and 256 KB) and memory of its own; `fledge_co_free` ends
 one that waits, with a runtime error from its `fledge_yield`. Time limits do not apply to coroutines; the others do.
+Each resume may come from another thread, also when the script waits inside nested calls, a `sort_by` or a
+transaction of `sqlite`. Only one thread at a time may use a given coroutine handle.
+Waiting while a loop or function around it holds Objective-C objects is a runtime error.
 
 Machine code. `fledge_context_jit(c, 1)` compiles later programs with the Cranelift backend of `fledge run`
 (`FLEDGE_EMBED_JIT=1` turns it on for new contexts). Calls then cost what a C call costs. Limits of memory and

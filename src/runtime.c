@@ -1141,6 +1141,15 @@ TN int32_t tn_finish(void) {
 // come back from tn_catch like from tn_try, but output stays on stdout.
 TN_VAR int tn_embedded;
 TN void tn_init_embedded(void) { static int done = 0; if (!done) { tn_bytes_init(); done = 1; } tn_embedded = 1; }
+// The end of tn_catch. A function of its own: when a coroutine waited, f ended on another thread, and the compiler may
+// keep the address of a thread's variable for a whole function.
+__attribute__((noinline)) static const char *tn_catch_end(int failed, int was, int32_t calls, void *sides) {
+    const char *r = 0;
+    if (failed) { tn_caught(); r = tn_err; if (!was) tn_unlock_to(0); tn_sides_back(sides); }
+    tn_catching = was;
+    tn_tr_n = calls;
+    return r;
+}
 // A host function may call into Fledge again: the inner call catches its own errors, then the outer one is back.
 TN const char *tn_catch(void (*f)(void)) {
     sigjmp_buf outer;
@@ -1149,10 +1158,9 @@ TN const char *tn_catch(void (*f)(void)) {
     void *sides = tn_sides_now();
     if (was) memcpy(outer, tn_jmp, sizeof outer);
     tn_catching = 1;
-    const char *volatile r = 0;
-    if (sigsetjmp(tn_jmp, 0) == 0) f(); else { tn_caught(); r = tn_err; if (!was) tn_unlock_to(0); tn_sides_back(sides); }
-    tn_catching = was;
-    tn_tr_n = calls;
+    volatile int failed = 1;
+    if (sigsetjmp(tn_jmp, 0) == 0) { f(); failed = 0; }
+    const char *r = tn_catch_end(failed, was, calls, sides);
     if (was) memcpy(tn_jmp, outer, sizeof outer);
     else fflush(tn_o());
     return r;
@@ -7326,6 +7334,10 @@ typedef struct tn_co {
     tn_lent *loans;
     tn_text_table texts;
     uintptr_t text_lo, text_span;
+    sigjmp_buf *guard;
+    const char *traps;
+    tn_doing work, *doing; // a piece of work of its own: its transactions go on on another thread
+    int64_t pools;
 } tn_co;
 #define TN_SWAP(a, b) do { __typeof__(a) t_ = (a); (a) = (b); (b) = t_; } while (0)
 static void tn_co_swap(tn_co *c) {
@@ -7336,10 +7348,13 @@ static void tn_co_swap(tn_co *c) {
     TN_SWAP(c->views, tn_views); TN_SWAP(c->nviews, tn_nviews); TN_SWAP(c->capviews, tn_capviews);
     TN_SWAP(c->sides, tn_sides); TN_SWAP(c->loans, tn_loans);
     TN_SWAP(c->texts, tn_texts); TN_SWAP(c->text_lo, tn_ar.text_lo); TN_SWAP(c->text_span, tn_ar.text_span);
+    TN_SWAP(c->guard, tn_guard); TN_SWAP(c->doing, tn_doing_now);
+    TN_SWAP(c->traps, tn_traps);
 }
 #undef TN_SWAP
 static void tn_co_body(tn_co *c) {
     c->f(c->arg);
+    tn_work_end(&c->work);
     tn_release(0); // all the coroutine made: its arena goes back to the spare chunks of the thread
     c->done = 1;
 }
@@ -7359,7 +7374,7 @@ static void tn_co_start(unsigned hi, unsigned lo) {
 TN tn_co *tn_co_new(void (*f)(void *), void *arg, int64_t stack) {
     tn_co *c = calloc(1, sizeof *c);
     if (!c) return 0;
-    c->f = f; c->arg = arg;
+    c->f = f; c->arg = arg; c->doing = &c->work;
 #ifdef _WIN32
     c->fiber = CreateFiber((SIZE_T)stack, tn_co_start, c);
     if (!c->fiber) { free(c); return 0; }
@@ -7382,6 +7397,9 @@ TN tn_co *tn_co_new(void (*f)(void *), void *arg, int64_t stack) {
 // Run c until it yields or ends; gives 1 when it has ended.
 TN int64_t tn_co_resume(tn_co *c) {
     if (c->done) return 1;
+#ifdef __APPLE__
+    c->pools = tn_npools;
+#endif
     tn_co_swap(c);
 #ifdef _WIN32
     if (!IsThreadAFiber()) ConvertThreadToFiber(0);
@@ -7393,6 +7411,12 @@ TN int64_t tn_co_resume(tn_co *c) {
     tn_co_swap(c);
     return c->done;
 }
+// Inside c: whether it has Objective-C pools open, which belong to this thread and end in the order they began.
+#ifdef __APPLE__
+TN int32_t tn_co_pools(tn_co *c) { return tn_npools > c->pools; }
+#else
+TN int32_t tn_co_pools(tn_co *c) { (void)c; return 0; }
+#endif
 // Inside c: back to the one who resumed it.
 TN void tn_co_yield(tn_co *c) {
 #ifdef _WIN32

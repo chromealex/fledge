@@ -1272,9 +1272,29 @@ struct Env {
     /// the step counter of the call, `M::fuel`, and what to do when it runs out
     fuel: *mut i64,
     refuel: extern "C" fn(&mut Env, i64),
+    calls: *mut Calls,
+}
+/// The callers of the bytecode functions that run (vm_frames in vm.c).
+#[repr(C)]
+pub(super) struct Calls {
+    frames: *mut u8,
+    cap: usize,
+    pub(super) top: usize,
+    fuel: i64,
+}
+impl Calls {
+    pub(super) const fn new() -> Calls {
+        Calls { frames: std::ptr::null_mut(), cap: 0, top: 0, fuel: 0 }
+    }
+}
+impl Drop for Calls {
+    fn drop(&mut self) {
+        unsafe { fvm_frames_free(self) }
+    }
 }
 #[allow(improper_ctypes)]
 extern "C" {
+    fn fvm_frames_free(f: *mut Calls);
     fn fvm_exec(e: &mut Env, c: *const CCode, base: usize) -> V;
     /// the same, counting steps for limits (see vm_loop.h)
     fn fvm_exec_counted(e: &mut Env, c: *const CCode, base: usize) -> V;
@@ -1580,6 +1600,7 @@ pub(super) fn run(m: &mut M, c: &Code) {
         ret: 0,
         fuel: &mut m.fuel,
         refuel: cb_refuel,
+        calls: m.calls,
     };
     let (base, depth) = (m.base, m.depth);
     // only a call with limits counts steps: without them bytecode runs as fast as before

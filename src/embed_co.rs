@@ -13,6 +13,7 @@ extern "C" {
     fn tn_co_new(f: extern "C" fn(*mut c_void), arg: *mut c_void, stack: i64) -> *mut c_void;
     fn tn_co_resume(c: *mut c_void) -> i64;
     fn tn_co_yield(c: *mut c_void);
+    fn tn_co_pools(c: *mut c_void) -> i32;
     fn tn_co_free(c: *mut c_void);
 }
 
@@ -34,6 +35,8 @@ pub struct Co {
     state: State,
     /// calls inside the coroutine while it is stopped (1: its own)
     depth: u32,
+    /// the function of the `sort_by` that it is in
+    comparing: interp::Comparing,
     /// set by fledge_co_free: the next fledge_yield ends the coroutine with an error
     cancel: bool,
     /// what resume gives in, and what yield or the end gives out, with their texts
@@ -108,6 +111,7 @@ pub extern "C" fn fledge_co_new(p: *mut Program, name: *const c_char, args: *con
         raw: std::ptr::null_mut(),
         state: State::New,
         depth: 1,
+        comparing: Default::default(),
         cancel: false,
         inbox: FledgeValue::none(),
         in_keep: Keep::default(),
@@ -156,7 +160,9 @@ pub extern "C" fn fledge_co_resume(co: *mut Co, in_: FledgeValue, result: *mut F
     DEPTH.set(c.depth);
     NOW.set(co);
     c.state = State::Running;
+    c.comparing.swap();
     let done = unsafe { tn_co_resume(c.raw) } != 0;
+    c.comparing.swap();
     c.depth = DEPTH.get();
     DEPTH.set(depth);
     NOW.set(now);
@@ -188,6 +194,9 @@ pub extern "C" fn fledge_yield(v: FledgeValue) -> FledgeValue {
     let Some(c) = (unsafe { co.as_mut() }) else {
         return FledgeValue { kind: FLEDGE_ERROR, s: c"fledge_yield outside a coroutine".as_ptr(), len: -1, ..FledgeValue::none() };
     };
+    if unsafe { tn_co_pools(c.raw) } != 0 {
+        interp::unhandled(b"a coroutine cannot wait while a loop or function around it holds Objective-C objects");
+    }
     c.out_keep.clear();
     c.out = kept(&v, &mut c.out_keep);
     unsafe { tn_co_yield(c.raw) };

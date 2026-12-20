@@ -2,7 +2,7 @@
 // jumps back) for the limits of embedded programs, without it the code is as fast as it was before limits.
 // Run code c with registers from `base` on; gives its value.
 V FVM_NAME(fvm_env *e, const fvm_code *c, size_t base) {
-    vm_frames *VF = &vm_fr; // read once: a thread-local costs a call on macOS
+    vm_frames *VF = e->fr;
     // opcode + 128 is a jump back (vm.rs lower): counted, it takes a step first (LB_ below), else it is the same
 #define L(n) [O_##n] = &&L_##n,
 #if FVM_COUNTED
@@ -199,7 +199,7 @@ L_CALL_GO: {
     }
     if (VF->top >= limit) fail(9, 0, 0, 0);
     if (VF->top == VF->cap) {
-        VF->cap = VF->cap ? VF->cap * 2 : 1024;
+        VF->cap = VF->cap ? VF->cap * 2 : 32;
         VF->frames = realloc(VF->frames, VF->cap * sizeof(frame));
     }
     VF->frames[VF->top++] = (frame){c, ip, base, mark};

@@ -41,7 +41,6 @@ extern "C" {
     fn fprof_root() -> i64;
     fn fprof_self() -> u64;
     fn fprof_tick(f: Option<extern "C" fn(*mut c_void, *const Out, u64, i64)>, u: *mut c_void, only: u64);
-    fn fvm_thread() -> *const c_void;
     fn atexit(f: extern "C" fn()) -> i32;
 }
 /// Systems whose threads profile.c can look at.
@@ -465,12 +464,12 @@ impl Embedded {
         self.on.load(Relaxed)
     }
     /// A call of function `f` starts on this thread; it ends when the result is dropped.
-    pub(crate) fn call(&self, f: usize) -> Running {
+    pub(crate) fn call(&self, f: usize, vm: *const c_void) -> Running {
         let tid = unsafe { fprof_self() };
         TID.store(tid, Relaxed);
         let before = std::mem::replace(&mut *NOW.lock().unwrap_or_else(|e| e.into_inner()), self as *const Embedded as usize);
         let mut old = Target { vm: std::ptr::null(), tid: 0, root: 0, on: 0 };
-        unsafe { fprof_target(&Target { vm: fvm_thread(), tid, root: f as i64, on: 1 }, &mut old) };
+        unsafe { fprof_target(&Target { vm, tid, root: f as i64, on: 1 }, &mut old) };
         Running { old, before }
     }
     /// The profile as folded stacks or for speedscope.app. `of`: the number of a function by its code.

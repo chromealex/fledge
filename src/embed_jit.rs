@@ -243,7 +243,7 @@ impl Jit {
         let old = unsafe { tn_embed_set_traps(self.traps) };
         let before = JCALL.replace((entry, words.as_ptr(), &mut out));
         let e = unsafe { tn_catch(jit_one) };
-        JCALL.set(before);
+        after_call(before);
         unsafe { tn_embed_set_traps(old) };
         if e.is_null() {
             Ok(of_raw(out, ret))
@@ -256,6 +256,10 @@ impl Jit {
 thread_local! {
     /// the entry, the words and the place for the result of the call that starts
     static JCALL: Cell<(usize, *const u64, *mut u64)> = const { Cell::new((0, std::ptr::null(), std::ptr::null_mut())) };
+}
+#[inline(never)] // as `after_call` in interp.rs
+fn after_call(before: (usize, *const u64, *mut u64)) {
+    JCALL.set(before);
 }
 extern "C" fn jit_one() {
     let (f, a, o) = JCALL.get();
