@@ -1013,8 +1013,38 @@ pub extern "C" fn fledge_reload(p: *mut Program, source: *const c_char, error_ou
     0
 }
 
+fn host_result(r: FledgeValue, ret: &Sh, name: &str) -> Result<V, V> {
+    if r.kind == FLEDGE_ERROR {
+        Err(interp::text(if r.s.is_null() { b"error" } else { unsafe { CStr::from_ptr(r.s) }.to_bytes() }))
+    } else {
+        to_fledge(&r, ret).map_err(|why| interp::text(format!("host function `{name}` gave a value that {why}").as_bytes()))
+    }
+}
+
+/// A short list of scalar arguments needs no scratch buffers or copies of the arguments.
+fn scalar_host<const N: usize>(name: String, f: HostFn, user: usize, sig: Sig) -> Box<dyn Fn(&[V]) -> V> {
+    Box::new(move |args| {
+        let vals: [FledgeValue; N] = std::array::from_fn(|i| scalar(args[i], &sig.params[i]).unwrap());
+        let r = f(user as *mut c_void, vals.as_ptr(), N as i32);
+        match host_result(r, &sig.ret, &name) {
+            Ok(v) => v,
+            Err(msg) => interp::raise(msg),
+        }
+    })
+}
+
 /// The code of host function `name`, which takes and gives values as `sig` says.
 fn native(name: String, f: HostFn, user: usize, sig: Sig) -> Box<dyn Fn(&[V]) -> V> {
+    if sig.params.iter().all(|t| matches!(t, Sh::Int | Sh::Long | Sh::F32 | Sh::F64 | Sh::Bool | Sh::Handle(_))) {
+        match sig.params.len() {
+            0 => return scalar_host::<0>(name, f, user, sig),
+            1 => return scalar_host::<1>(name, f, user, sig),
+            2 => return scalar_host::<2>(name, f, user, sig),
+            3 => return scalar_host::<3>(name, f, user, sig),
+            4 => return scalar_host::<4>(name, f, user, sig),
+            _ => {}
+        }
+    }
     Box::new(move |args| {
         let mut keep = Keep::default();
         let mut small = [FledgeValue::none(); 8];
@@ -1044,11 +1074,7 @@ fn native(name: String, f: HostFn, user: usize, sig: Sig) -> Box<dyn Fn(&[V]) ->
         let r = f(user as *mut c_void, vals.as_ptr(), vals.len() as i32);
         // an error jumps over this frame: free what it holds first, and make the message in memory of the
         // runtime, which the call frees
-        let out = if r.kind == FLEDGE_ERROR {
-            Err(interp::text(if r.s.is_null() { b"error" } else { unsafe { CStr::from_ptr(r.s) }.to_bytes() }))
-        } else {
-            to_fledge(&r, &sig.ret).map_err(|why| interp::text(format!("host function `{name}` gave a value that {why}").as_bytes()))
-        };
+        let out = host_result(r, &sig.ret, &name);
         drop((keep, big));
         match out {
             Ok(v) => v,
@@ -1458,6 +1484,20 @@ mod ffi_safety_tests {
         assert_eq!(fails(p, c"f", std::ptr::null(), 0).0, 101);
         fledge_free(p);
         fledge_context_free(c);
+    }
+
+    #[test]
+    fn scalar_callback_arities() {
+        extern "C" fn add(_: *mut c_void, args: *const FledgeValue, n: i32) -> FledgeValue {
+            let args = unsafe { std::slice::from_raw_parts(args, n as usize) };
+            FledgeValue { kind: FLEDGE_INT, i: args.iter().map(|v| v.i).sum(), ..FledgeValue::none() }
+        }
+        let args = [-17, 7, 0, 3, 5, 6, 9, 1, 8];
+        for n in 0..=args.len() {
+            let sig = Sig { params: vec![Sh::Int; n], ret: Sh::Int };
+            let f = native("add".into(), add, 0, sig);
+            assert_eq!(f(&args[..n]), args[..n].iter().sum());
+        }
     }
 
     #[test]
