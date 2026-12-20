@@ -139,6 +139,31 @@ a str or a `[str]`), Apple M3 Ultra, 18 December 2026, median of 5 runs, measure
 about 40, so these are rough): release 27 ms (67 ns a call), debug 39 ms (98 ns, 1.5 times), debug with
 `--asan` 330 ms (12 times, mostly ASan itself).
 
+## Checking the generated C ABI
+
+Version 1 is the candidate for the 1.0 freeze. Each library exposes a query that takes no arguments,
+allocates nothing and leaves the last error and borrowed results intact. Compare it before the first
+call that passes Fledge data. For a library built from `physics.fdg` the check is
+
+```c
+#include "physics.h"
+
+int compatible(void) {
+    return physics_abi_version() == FLEDGE_PHYSICS_ABI_VERSION;
+}
+```
+
+The query returns `uint32_t`. A missing query or a different number means the host must stop before
+calling an export. With `--prefix geo_` the names are `geo_abi_version` and `FLEDGE_GEO_ABI_VERSION`.
+The number describes Fledge's C representation for the target. Library authors still need to version
+their own functions and data types. Changing a parameter or adding a field to an exported struct can
+break a host even if the compiler and ABI number stay the same.
+
+An incompatible change to the calling convention, value layouts, callback representation, error
+protocol or lifetime rules requires a new ABI number. Adding a separately named entry point leaves
+old clients compatible. During the preview use matching builds as described in `fledge spec compatibility`.
+The freeze requires running the independent clients for every supported architecture.
+
 ## Names: --prefix
 
 Structs and enums keep their names. Where two that the library exports have the same one, each gets the name of its file
