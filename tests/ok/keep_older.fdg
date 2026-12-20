@@ -1,0 +1,98 @@
+// Structs and arrays made in a loop round that hold data from before the loop, filled by helper functions: what
+// the helpers store must live as long as the older data (spec/memory.md).
+struct Out {
+	toks: [str]
+	rows: [[str]]
+	at: {str: str}
+}
+
+struct App {
+	out: Out
+	n: int
+}
+
+fn fill(o: Out, r: int) {
+	for i in 0..3 {
+		push(o.toks, "t"+str(r)+"."+str(i))
+	}
+	o.at["k"+str(r)] = "v"+str(r)
+	push(o.rows[r%2], "r"+str(r))
+	push(o.rows, ["new "+str(r)])
+}
+
+fn fill_app(a: App, r: int) {
+	a.n += 1
+	fill(a.out, r)
+}
+
+fn add(a: [str], s: str) {
+	push(a, s+"!")
+}
+
+fn churn(r: int) -> int {
+	var n = 0
+	let a: [str] = []
+	for i in 0..50 {
+		push(a, "XXXXXXXX"+str(i*r))
+		n += len(a[i])
+	}
+	return n
+}
+
+test "a struct of the round holds older arrays" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let at: {str: str} = {}
+	var n = 0
+	for r in 0..4 {
+		let o = Out { toks: old, rows: rows, at: at }
+		fill(o, r)
+		n += churn(r)
+	}
+	assert n>0
+	assert join(old, " ")=="t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t2.0 t2.1 t2.2 t3.0 t3.1 t3.2"
+	assert join(map(rows, x => join(x, "+")), " ")=="r0+r2 r1+r3 new 0 new 1 new 2 new 3"
+	assert join(map(keys(at), k => k+at[k]), " ")=="k0v0 k1v1 k2v2 k3v3"
+}
+
+test "two levels, and a struct in a struct" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	var n = 0
+	var r = 0
+	while r<4 {
+		let a = App { out: Out { toks: old, rows: rows, at: {} }, n: 0 }
+		fill_app(a, r)
+		fill_app(a, r+1)
+		n += churn(r)+a.n
+		r += 1
+	}
+	assert n>0
+	assert len(old)==24
+	assert old[0]+" "+old[5]+" "+old[23]=="t0.0 t1.2 t4.2"
+	assert rows[2][0]+" "+rows[9][0]=="new 0 new 4"
+}
+
+test "arrays in arrays, inner loops" {
+	let old: [str] = []
+	let log: [[str]] = []
+	var n = 0
+	for r in 0..3 {
+		let both = [old, []]
+		push(log, [])
+		for i in 0..2 {
+			let pair = [both[i], log[r]]
+			for p in pair {
+				add(p, str(r)+"/"+str(i))
+			}
+			n += churn(i)
+		}
+	}
+	assert n>0
+	assert join(old, " ")=="0/0! 1/0! 2/0!"
+	assert join(map(log, x => join(x, ",")), " ")=="0/0!,0/1! 1/0!,1/1! 2/0!,2/1!"
+}
+
+fn main() {
+	print("ok")
+}

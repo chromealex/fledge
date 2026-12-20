@@ -1,0 +1,77 @@
+// Functions that store into their arguments, handed over in every way: a loop around them must not free what they
+// stored (spec/memory.md, rule 13).
+struct P {
+	n: int
+	last: str
+}
+
+fn text(i: int) -> str {
+	return "text number "+str(i)+" that is long enough"
+}
+
+fn cmp(a: P, b: P) -> bool {
+	a.last = text(b.n)
+	return a.n<b.n
+}
+
+fn mark(a: P) -> bool {
+	a.last = text(a.n)
+	return a.n%2==0
+}
+
+fn items() -> [P] {
+	return map(range(0, 50), i => P { n: i*37%50, last: "" })
+}
+
+fn right(ps: [P]) -> bool {
+	return all(ps, p => p.last==""||starts_with(p.last, "text number ")&&ends_with(p.last, " long enough"))
+}
+
+fn sorts(ps: [P], f: fn(P, P) -> bool) {
+	for r in 0..200 {
+		let junk = text(r)
+		sort_by(ps, f)
+	}
+}
+
+test "sort_by with a name, a closure, a variable, a parameter" {
+	let a = items()
+	for r in 0..200 {
+		let junk = text(r)
+		sort_by(a, cmp)
+	}
+	assert right(a)
+	let b = items()
+	for r in 0..200 {
+		let junk = text(r)
+		sort_by(b, (x, y) => cmp(x, y)&&r>=0)
+	}
+	assert right(b)
+	let c = items()
+	let f = cmp
+	for r in 0..200 {
+		let junk = text(r)
+		sort_by(c, f)
+	}
+	assert right(c)
+	let d = items()
+	sorts(d, cmp)
+	assert right(d)
+}
+
+test "filter, map and count" {
+	let a = items()
+	var n = 0
+	for r in 0..200 {
+		let junk = text(r)
+		n += len(filter(a, mark))+len(map(a, mark))+count(a, p => mark(p))
+	}
+	assert n==200*(25+50+25)
+	assert right(a)
+}
+
+fn main() {
+	let a = items()
+	sorts(a, cmp)
+	print(right(a))
+}

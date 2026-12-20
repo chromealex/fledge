@@ -1,0 +1,474 @@
+// Texts in loops that free what they replace: shared between places, as map keys, in enums and popped lists, large ones.
+// The checksum is what `--interpret` gives, which frees no replaced values.
+struct S {
+	a: [int]
+	name: str
+	other: str
+}
+
+enum Job {
+	Idle
+	Text(str)
+	Work([int], str)
+}
+
+struct Deep {
+	s: S
+	m: {str: str}
+	job: Job
+}
+
+struct W {
+	slots: [S]
+	title: str
+	names: [str]
+	lists: [[str]]
+	m: {str: S}
+	tm: {str: str}
+	jobs: [Job]
+	deep: [Deep]
+	nm: {int: [str]}
+}
+
+fn s(k: int, name: str) -> S { return S { a: [k, k+1], name: name, other: name } }
+
+fn deep(k: int, name: str) -> Deep {
+	let m: {str: str} = {}
+	m[name] = name
+	m[$"x{k}"] = name
+	return Deep { s: s(k, name), m: m, job: Job.Work([k, k], name) }
+}
+
+fn job(k: int, name: str) -> Job {
+	if k%3==0 { return Job.Idle }
+	if k%3==1 { return Job.Text(name) }
+	return Job.Work([k], name)
+}
+
+fn big(k: int) -> str {
+	var x = ""
+	for i in 0..2500 { x += $"{k} " }
+	return x
+}
+
+fn world() -> W {
+	let w = W { slots: [], title: "start", names: [], lists: [], m: {}, tm: {}, jobs: [], deep: [], nm: {} }
+	for k in 0..6 {
+		push(w.slots, s(k, $"first{k}"))
+		push(w.names, $"name{k}")
+		push(w.lists, [$"l{k}", "x"])
+		push(w.jobs, job(k, $"j{k}"))
+		push(w.deep, deep(k, $"d{k}"))
+		w.m[$"k{k}"] = s(k, $"v{k}")
+		w.tm[$"k{k}"] = $"t{k}"
+		w.nm[k] = [$"n{k}"]
+	}
+	return w
+}
+
+fn h(t: int, x: str) -> int {
+	var r = t
+	for i in 0..len(x) { r = (r*31+x[i])%1000003 }
+	return r
+}
+
+fn hs(t: int, x: S) -> int {
+	var r = h(h(t, x.name), x.other)
+	for q in x.a { r = (r*31+q)%1000003 }
+	return r
+}
+
+fn hj(t: int, j: Job) -> int {
+	match j {
+		Idle => { return t+1 }
+		Text(x) => { return h(t, x) }
+		Work(a, x) => {
+			var r = h(t, x)
+			for q in a { r = (r*31+q)%1000003 }
+			return r
+		}
+	}
+}
+
+fn look(w: W) -> int {
+	var t = h(0, w.title)
+	for x in w.slots { t = hs(t, x) }
+	for x in w.names { t = h(t, x) }
+	for l in w.lists { for x in l { t = h(t, x) } }
+	for x in w.jobs { t = hj(t, x) }
+	for d in w.deep {
+		t = hj(hs(t, d.s), d.job)
+		for k in keys(d.m) { t = h(h(t, k), d.m[k]) }
+	}
+	for k in keys(w.m) { t = hs(h(t, k), w.m[k]) }
+	for k in keys(w.tm) { t = h(h(t, k), w.tm[k]) }
+	for k in 0..6 { for x in w.nm[k] { t = h(t, x) } }
+	return t
+}
+
+fn churn(k: int) -> int {
+	var t = 0
+	for j in 0..8 {
+		let x = $"churn {j} {k} and more"
+		t += h(len(x), x)%100
+	}
+	return t
+}
+
+fn title_in_slot(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		w.title = $"title {k}"
+		w.slots[k%3] = s(k, w.title)
+		t += churn(k)
+	}
+	return t
+}
+
+fn slot_to_title(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		w.slots[k%3] = s(k, $"slot {k}")
+		w.title = w.slots[k%3].name
+		t += churn(k)
+	}
+	return t
+}
+
+fn title_twice(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		let t2 = $"both {k}"
+		let b = s(k, t2)
+		w.slots[k%3] = b
+		w.title = t2
+		w.names[k%6] = b.name
+		t += churn(k)
+	}
+	return t
+}
+
+fn key_shared(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		let key = $"key {k%7}"
+		w.m[key] = s(k, key)
+		w.tm[key] = key
+		w.names[k%6] = key
+		if k%5==4 { remove(w.m, key) }
+		if k%5==3 { remove(w.tm, key) }
+		t += churn(k)
+	}
+	return t
+}
+
+fn key_taken(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		let key = $"key {k%7}"
+		w.tm[key] = $"v {k}"
+		w.title = w.tm[key]
+		let old = keys(w.tm)[0]
+		remove(w.tm, old)
+		w.names[k%6] = old
+		t += churn(k)
+	}
+	return t
+}
+
+fn name_popped(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		push(w.names, $"pushed {k}")
+		let x = pop(w.names)
+		w.title = x
+		w.slots[k%3] = s(k, x)
+		t += churn(k)
+	}
+	return t
+}
+
+fn list_popped(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		push(w.lists, [$"a {k}", w.title])
+		let x = pop(w.lists)
+		w.title = x[0]
+		w.lists[k%4] = x
+		t += churn(k)
+	}
+	return t
+}
+
+fn list_first(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		push(w.lists, [$"a {k}", $"b {k}"])
+		let x = pop(w.lists)
+		w.title = x[0]
+		t += len(x[1])
+		t += churn(k)
+	}
+	return t
+}
+
+fn jobs(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		w.title = $"job {k}"
+		w.jobs[k%6] = job(k, w.title)
+		if k%4==3 {
+			match w.jobs[k%6] {
+				Work(a, x) => { w.names[0] = x }
+				_ => {}
+			}
+		}
+		t += churn(k)
+	}
+	return t
+}
+
+fn job_moves(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		push(w.jobs, job(k, $"moving {k}"))
+		let x = pop(w.jobs)
+		w.jobs[k%5] = x
+		t += churn(k)
+	}
+	return t
+}
+
+fn deep_one(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		w.title = $"deep {k}"
+		w.deep[k%4] = deep(k, w.title)
+		t += churn(k)
+	}
+	return t
+}
+
+fn deep_part(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		let d = deep(k, $"part {k}")
+		w.deep[k%4] = d
+		w.slots[k%3] = d.s
+		w.title = d.m[$"x{k}"]
+		t += churn(k)
+	}
+	return t
+}
+
+fn deep_split(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		w.deep[k%4] = deep(k, $"split {k}")
+		w.jobs[k%6] = w.deep[k%4].job
+		w.slots[k%2] = w.deep[k%4].s
+		t += churn(k)
+	}
+	return t
+}
+
+fn deep_pop(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		push(w.deep, deep(k, $"gone {k}"))
+		let d = pop(w.deep)
+		w.slots[k%3] = d.s
+		t += len(d.m)
+		t += churn(k)
+	}
+	return t
+}
+
+fn deep_pop_both(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		push(w.deep, deep(k, $"gone {k}"))
+		let d = pop(w.deep)
+		w.slots[k%3] = d.s
+		w.deep[k%4] = d
+		t += churn(k)
+	}
+	return t
+}
+
+fn split_text(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		w.lists[k%6] = split($"a{k} b{k} c", " ")
+		w.title = w.lists[k%6][1]
+		w.nm[k%6] = w.lists[(k+1)%6]
+		t += churn(k)
+	}
+	return t
+}
+
+fn copied_list(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		w.names[k%6] = $"cp {k}"
+		w.lists[k%6] = copy(w.names)
+		w.nm[k%6] = slice(w.names, 1, 4)
+		t += churn(k)
+	}
+	return t
+}
+
+fn sorted_names(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		push(w.names, $"s {k%9}")
+		sort(w.names)
+		let x = remove(w.names, 2)
+		w.title = x
+		w.lists[k%6] = [x, x]
+		t += churn(k)
+	}
+	return t
+}
+
+fn map_of_lists(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		w.nm[k%6] = [$"m {k}", w.title]
+		w.title = w.nm[k%6][0]
+		if k%4==2 { w.nm[(k+1)%6] = w.nm[k%6] }
+		t += churn(k)
+	}
+	return t
+}
+
+fn text_grows(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		w.title += $"{k}"
+		if len(w.title)>60 { w.title = $"new {k}" }
+		w.slots[k%3] = s(k, w.title)
+		t += churn(k)
+	}
+	return t
+}
+
+fn big_text(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		w.title = big(k)
+		w.slots[k%3] = s(k, w.title)
+		w.names[k%6] = w.slots[(k+1)%3].name
+		t += churn(k)
+	}
+	return t
+}
+
+fn inner_rounds(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		for j in 0..3 {
+			let b = s(j, $"in {k} {j}")
+			w.slots[j] = b
+			w.title = b.other
+			t += churn(j)
+		}
+		w.deep[k%4] = deep(k, w.title)
+		t += churn(k)
+	}
+	return t
+}
+
+fn return_mid(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		w.slots[k%3] = s(k, $"mid {k}")
+		if k>n-2 { return h(0, w.slots[k%3].name) }
+		t += churn(k)
+	}
+	return t
+}
+
+fn all() -> [str] {
+	let out: [str] = []
+	for n in [1, 7, 50, 300] {
+		let w_title_in_slot = world()
+		let r_title_in_slot = title_in_slot(w_title_in_slot, n)
+		push(out, $"title_in_slot {r_title_in_slot} {look(w_title_in_slot)}")
+		let w_slot_to_title = world()
+		let r_slot_to_title = slot_to_title(w_slot_to_title, n)
+		push(out, $"slot_to_title {r_slot_to_title} {look(w_slot_to_title)}")
+		let w_title_twice = world()
+		let r_title_twice = title_twice(w_title_twice, n)
+		push(out, $"title_twice {r_title_twice} {look(w_title_twice)}")
+		let w_key_shared = world()
+		let r_key_shared = key_shared(w_key_shared, n)
+		push(out, $"key_shared {r_key_shared} {look(w_key_shared)}")
+		let w_key_taken = world()
+		let r_key_taken = key_taken(w_key_taken, n)
+		push(out, $"key_taken {r_key_taken} {look(w_key_taken)}")
+		let w_name_popped = world()
+		let r_name_popped = name_popped(w_name_popped, n)
+		push(out, $"name_popped {r_name_popped} {look(w_name_popped)}")
+		let w_list_popped = world()
+		let r_list_popped = list_popped(w_list_popped, n)
+		push(out, $"list_popped {r_list_popped} {look(w_list_popped)}")
+		let w_list_first = world()
+		let r_list_first = list_first(w_list_first, n)
+		push(out, $"list_first {r_list_first} {look(w_list_first)}")
+		let w_jobs = world()
+		let r_jobs = jobs(w_jobs, n)
+		push(out, $"jobs {r_jobs} {look(w_jobs)}")
+		let w_job_moves = world()
+		let r_job_moves = job_moves(w_job_moves, n)
+		push(out, $"job_moves {r_job_moves} {look(w_job_moves)}")
+		let w_deep_one = world()
+		let r_deep_one = deep_one(w_deep_one, n)
+		push(out, $"deep_one {r_deep_one} {look(w_deep_one)}")
+		let w_deep_part = world()
+		let r_deep_part = deep_part(w_deep_part, n)
+		push(out, $"deep_part {r_deep_part} {look(w_deep_part)}")
+		let w_deep_split = world()
+		let r_deep_split = deep_split(w_deep_split, n)
+		push(out, $"deep_split {r_deep_split} {look(w_deep_split)}")
+		let w_deep_pop = world()
+		let r_deep_pop = deep_pop(w_deep_pop, n)
+		push(out, $"deep_pop {r_deep_pop} {look(w_deep_pop)}")
+		let w_deep_pop_both = world()
+		let r_deep_pop_both = deep_pop_both(w_deep_pop_both, n)
+		push(out, $"deep_pop_both {r_deep_pop_both} {look(w_deep_pop_both)}")
+		let w_split_text = world()
+		let r_split_text = split_text(w_split_text, n)
+		push(out, $"split_text {r_split_text} {look(w_split_text)}")
+		let w_copied_list = world()
+		let r_copied_list = copied_list(w_copied_list, n)
+		push(out, $"copied_list {r_copied_list} {look(w_copied_list)}")
+		let w_sorted_names = world()
+		let r_sorted_names = sorted_names(w_sorted_names, n)
+		push(out, $"sorted_names {r_sorted_names} {look(w_sorted_names)}")
+		let w_map_of_lists = world()
+		let r_map_of_lists = map_of_lists(w_map_of_lists, n)
+		push(out, $"map_of_lists {r_map_of_lists} {look(w_map_of_lists)}")
+		let w_text_grows = world()
+		let r_text_grows = text_grows(w_text_grows, n)
+		push(out, $"text_grows {r_text_grows} {look(w_text_grows)}")
+		let w_big_text = world()
+		let r_big_text = big_text(w_big_text, n)
+		push(out, $"big_text {r_big_text} {look(w_big_text)}")
+		let w_inner_rounds = world()
+		let r_inner_rounds = inner_rounds(w_inner_rounds, n)
+		push(out, $"inner_rounds {r_inner_rounds} {look(w_inner_rounds)}")
+		let w_return_mid = world()
+		let r_return_mid = return_mid(w_return_mid, n)
+		push(out, $"return_mid {r_return_mid} {look(w_return_mid)}")
+	}
+	return out
+}
+
+test "texts in older data" {
+	assert hash(join(all(), "\n"))==-299133311658788009
+}
+
+fn main() {
+	print(hash(join(all(), "\n")))
+}

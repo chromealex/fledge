@@ -1,0 +1,100 @@
+enum Tree {
+	Leaf(str)
+	Two([Tree], [str])
+	Nil
+}
+
+struct Node {
+	name: str
+	kids: [Node]
+	at: {str: [str]}
+}
+
+struct Both {
+	a: Node
+	b: Node
+}
+
+fn text(i: int) -> str {
+	return "text number "+str(i)+" that is long enough"
+}
+
+fn node(i: int) -> Node {
+	return Node { name: text(i), kids: [], at: {} }
+}
+
+// the parameters change places in the recursion
+fn swap(a: Node, b: Node, n: int) -> Node {
+	if n==0 { return a }
+	return swap(b, a, n-1)
+}
+
+fn both(a: Node, b: Node) -> Both {
+	return Both { a: a, b: b }
+}
+
+fn inner(t: Tree) -> [str] {
+	match t {
+		Two(_, s) => return s
+		_ => return []
+	}
+}
+
+fn either(m: {str: [str]}, k: str, other: [str]) -> [str] {
+	return get(m, k, other)
+}
+
+fn check(old: Node, spare: [str], trees: [Tree], rounds: int) -> int {
+	var bad = 0
+	for k in 0..len(old.kids) {
+		if !starts_with(old.kids[k].name, "text number ") { bad++ }
+	}
+	for s in spare { if !starts_with(s, "text number ") { bad++ } }
+	for t in trees {
+		for s in inner(t) { if !starts_with(s, "text number ") { bad++ } }
+	}
+	for v in keys(old.at) { for s in old.at[v] { if !ends_with(s, "enough") { bad++ } } }
+	return bad
+}
+
+test "swapped parameters, the other value of `get`, items of enums, slices and maps" {
+	let old = node(0)
+	let spare: [str] = []
+	let trees = [Two([], []), Nil]
+	var last = node(1)
+	var bad = 0
+	for r in 0..400 {
+		// through swapped parameters
+		let young = node(r)
+		let one = swap(old, young, r%2)
+		push(one.kids, node(r))
+		let two = swap(young, old, r%2)
+		push(two.kids, node(r+1))
+		// through a struct made here
+		let pair = both(young, old)
+		let pick = match r%3 { 0 => pair.a, 1 => pair.b, _ => last }
+		push(pick.kids, node(r+2))
+		pick.at[str(r%7)] = [text(r)]
+		// the other one of `get`, and the item of an enum
+		push(either(young.at, "none", spare), text(r))
+		push(inner(trees[0]), text(r))
+		// slices and maps share items
+		let some = old.kids[0..min(len(old.kids), 2)]
+		for x in some { push(x.kids, node(r)) }
+		let names = map(old.kids, x => x)
+		names[0].name = text(r)
+		push(filter(names, x => len(x.kids)>0)[0].kids, node(r))
+		if r%5==0 { last = young }
+		push(last.kids, node(r))
+		for x in last.kids { if !starts_with(x.name, "text number ") { bad++ } }
+		for x in old.kids[0].kids { if !starts_with(x.name, "text number ") { bad++ } }
+		bad += check(old, spare, trees, r)
+	}
+	assert bad==0
+	assert len(old.kids)==533
+	assert len(spare)==400
+}
+
+fn main() {
+	print("ok")
+}

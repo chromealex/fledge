@@ -1,0 +1,24 @@
+// expect FDG1029 "frozen"
+// a frozen array in a new struct: the struct moves, the array is shared
+struct Inner { a: [int] }
+
+struct S {
+	inner: Inner
+	n: int
+}
+
+struct W { slots: [S] }
+
+fn part(k: int) -> Inner { return freeze(Inner { a: [k, k] }) }
+
+fn made(k: int) -> S { return S { inner: part(k), n: k } }
+
+fn main() {
+	let w = W { slots: [made(0), made(1)] }
+	for k in 0..20 {
+		w.slots[k%2] = made(k)
+		w.slots[k%2].n = k+1
+	}
+	if w.slots[1].n==20 { w.slots[1].inner.a[0] = 5 }
+	print(w.slots[1].inner.a[0])
+}

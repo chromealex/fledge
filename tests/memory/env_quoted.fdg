@@ -1,0 +1,17 @@
+// config.parse_env of 40,000 quoted values: each value is built in a keep loop and returned from inside it
+// (`return join(parts, "")`). The loop must leave its side arena on that return, else every value keeps a
+// chunk (650 MB before).
+use config
+
+fn main() {
+	var parts: [str] = []
+	for i in 0..40000 {
+		push(parts, "KEY_"+str(i)+"=\"quoted value "+str(i)+" with \\\"escapes\\\" and spaces\"\n")
+	}
+	let m = config.parse_env(join(parts, ""))?
+	var total = 0
+	for k in keys(m) {
+		total += len(m[k])
+	}
+	print(str(len(m))+" "+str(total))
+}

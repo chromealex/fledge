@@ -3,6 +3,7 @@
 //! None of it may change what a program does, so most of this file finds out what code cannot do.
 use crate::ast::*;
 use crate::cgen::C;
+use crate::links::Links;
 use std::collections::HashSet;
 
 /// What is known about a function or an expression.
@@ -87,12 +88,9 @@ pub(crate) fn blocks(s: &Stmt) -> Vec<&[Stmt]> {
     }
 }
 /// The variables that a statement declares, not those in its blocks
-pub(crate) fn declares(s: &Stmt) -> Vec<usize> {
-    let mut v: Vec<usize> = match_of(s).map_or(vec![], |m| m.arms.iter().flat_map(|a| a.binds.iter().map(|b| b.1)).collect());
-    if let SK::Let(.., id) | SK::For(.., id) | SK::Each(.., id) = &s.k {
-        v.push(*id);
-    }
-    v
+pub(crate) fn declares(s: &Stmt) -> impl Iterator<Item = usize> + '_ {
+    let one = if let SK::Let(.., id) | SK::For(.., id) | SK::Each(.., id) = &s.k { Some(*id) } else { None };
+    match_of(s).into_iter().flat_map(|m| m.arms.iter().flat_map(|a| a.binds.iter().map(|b| b.1))).chain(one)
 }
 /// The expressions of a statement, not those in its blocks, and whether they are always computed
 pub(crate) fn exprs(s: &Stmt) -> Vec<(&Expr, bool)> {
@@ -127,12 +125,29 @@ pub(crate) fn fresh(e: &Expr) -> bool {
         _ => false,
     }
 }
+/// A text that nothing else can know: one just read from a file, or made from such a text by a function that
+/// returns a new text or the one it got
+pub fn fresh_text(e: &Expr) -> bool {
+    match &e.k {
+        EK::Call(_, _, _, Callee::Builtin(B::ReadFile)) => true,
+        EK::Call(_, _, a, Callee::Builtin(B::Trim | B::Replace | B::Upper | B::Lower)) => fresh_text(&a[0]),
+        _ => false,
+    }
+}
 pub(crate) fn var(e: &Expr) -> Option<usize> {
     if let EK::Var(_, id) = e.k { Some(id) } else { None }
 }
 
+/// Variables, by number
+pub(crate) type Ids = HashSet<usize, crate::names::Quickly>;
 /// Variables whose every value was made by this run of the function.
-pub(crate) fn own_data(b: &[Stmt], good: &mut HashSet<usize>, bad: &mut HashSet<usize>) {
+pub(crate) fn own_vars(b: &[Stmt]) -> Ids {
+    let (mut own, mut bad) = (Ids::default(), Ids::default());
+    own_data(b, &mut own, &mut bad);
+    own.retain(|v| !bad.contains(v));
+    own
+}
+fn own_data(b: &[Stmt], good: &mut Ids, bad: &mut Ids) {
     for s in b {
         bad.extend(declares(s));
         match &s.k {
@@ -165,7 +180,15 @@ pub struct Facts {
     /// functions that free what they made when they return
     pub tidy: Vec<bool>,
     /// which structs are values (spec/values.md)
-    values: Vals,
+    pub values: Vals,
+    /// functions that keep only by storing into the data of their parameters (and of what they reach), with values
+    /// that can be put into any older arena. A keep loop may call them: the call gets the arena of the round's
+    /// older data through `tn_ks`, and their stores go there (src/own.rs).
+    pub pkeep: Vec<bool>,
+    /// functions that call one of `pkeep`
+    pub asks: Vec<bool>,
+    /// what may be reached from what, for `keeps` of calls and stores
+    pub links: Links,
     back: Vec<Back>,
 }
 /// A function value as a callback of Objective-C (spec/modules/objc.md), which lends it its objects.
@@ -211,17 +234,25 @@ fn needs_object(p: &Prog, f: usize, k: usize) -> bool {
 }
 /// Looks at one function body; `calls` collects the functions it calls.
 struct Look<'a> {
-    own: HashSet<usize>,
+    own: Ids,
     calls: Vec<usize>,
     /// infos of functions that are already known, else None
     known: &'a dyn Fn(usize) -> Info,
-    /// stores into older data do not count as keeping (src/own.rs makes them safe)
-    free: bool,
+    /// the stores into older data, and the calls of functions in `pkeep`, that do not count as keeping because
+    /// src/own.rs makes them safe: the addresses of the statements and calls. It has to know each of them
+    /// (`own::plan`, `own::seen`), else nothing is freed. None: they count.
+    trust: Option<Vec<usize>>,
+    pkeep: &'a [bool],
     /// the value structs (spec/values.md), which hold no pointers and need no memory of the arena
     values: &'a Vals,
     /// a function of parallel code: its stores into captured values are slots of its caller, which B::Conc counts
     caps_mine: bool,
     stores: &'a [Vec<usize>],
+    /// is all that a place or an argument leads to made inside what is looked at (src/links.rs)? Then a store
+    /// there keeps nothing.
+    young: &'a dyn Fn(&Expr) -> bool,
+    /// which arguments the functions store into; none while that is not known yet
+    links: Option<&'a Links>,
 }
 impl Look<'_> {
     fn block(&mut self, b: &[Stmt]) -> Info {
@@ -245,7 +276,8 @@ impl Look<'_> {
                 };
                 let grows = matches!(&l.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
                 let makes = i.makes || grows || l.ty == Ty::Str && op.is_some();
-                Info { pure: i.pure && mine, makes, keeps: i.keeps || !mine && !self.free && (grows || !plain(&l.ty, self.values)), ..i }
+                let keeps = !mine && (grows || !plain(&l.ty, self.values)) && !(self.young)(l) && !self.trusted(s);
+                Info { pure: i.pure && mine, makes, keeps: i.keeps || keeps, ..i }
             }
             // a false contract (src/contracts.rs) stops the program: what its message makes needs no freeing
             SK::If(c, x, y) if stops(x) => self.expr(c).and(Info { fails: true, ..NOTHING }).and(self.block(y)),
@@ -286,16 +318,23 @@ impl Look<'_> {
             EK::Struct(..) | EK::Variant(..) if plain(&e.ty, self.values) => Info { fails: true, ..cost(4) },
             EK::Array(_) | EK::Struct(..) | EK::Variant(..) => Info { fails: true, ..made(20) },
             EK::Map(_) => Info { fails: true, ..made(400) },
-            EK::Call(_, _, _, Callee::User(f)) => {
+            EK::Call(_, _, a, Callee::User(f)) => {
                 self.calls.push(*f);
-                (self.known)(*f).and(cost(8))
+                let mut i = (self.known)(*f);
+                if let (true, Some(l)) = (i.keeps, self.links) {
+                    let s = &l.sums[*f];
+                    i.keeps = s.wild || a.iter().zip(&s.writes).any(|(x, w)| *w && !(self.young)(x));
+                    i.keeps = i.keeps && !(self.pkeep.get(*f) == Some(&true) && self.trusted(e));
+                }
+                i.and(cost(8))
             }
             EK::Func(f) => {
                 self.calls.push(*f);
                 (self.known)(*f)
             }
             EK::Call(_, _, a, Callee::Builtin(b)) => {
-                let i = self.builtin(*b, a);
+                let mut i = self.builtin(*b, a);
+                i.keeps = i.keeps && !(*b == B::Push && self.trusted(e));
                 Info { fails: i.fails || matches!(&e.ty, Ty::Arr(t) if t.small()), ..i }
             }
             // what a function value does is not known here
@@ -303,7 +342,16 @@ impl Look<'_> {
             EK::Closure(_, a) if a.is_empty() => NOTHING,
             EK::Closure(..) => made(20),
             EK::Cap(..) => cost(2),
-            _ => NOTHING,
+            EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) | EK::Widen(_) | EK::Not(_) | EK::Inv(_) => NOTHING,
+            // inline functions, whose body `parts` gives, and what is gone after checking
+            EK::Fun(..) | EK::Match(_) | EK::Fmt(_) | EK::Known | EK::Generic(..) => NOTHING,
+        })
+    }
+    /// Does src/own.rs make this store or call safe? It is told so, see `trust`.
+    fn trusted<T>(&mut self, at: &T) -> bool {
+        self.trust.as_mut().is_some_and(|v| {
+            v.push(at as *const T as usize);
+            true
         })
     }
     fn builtin(&mut self, b: B, a: &[Expr]) -> Info {
@@ -354,8 +402,17 @@ impl Look<'_> {
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse)
             && !(b == B::Copy && plain(&a[0].ty, self.values));
-        // own.rs makes pushes into older arrays safe, not inserts
-        Info { pure, fails, cost, makes, keeps: (b == B::Push && !self.free || b == B::Insert) && !mine, resizes: matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine, objc: false }
+        // every built-in is named here: what stores into its first argument, and what stores nothing
+        let keeps = match b {
+            B::Push | B::Insert => !mine && !(self.young)(&a[0]),
+            B::Print | B::Str | B::Len | B::Pop | B::Array | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::F32 | B::Sqrt | B::Floor | B::Slice | B::Chr => false,
+            B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::IsInt | B::IsLong | B::IsFloat | B::Exit | B::Snap => false,
+            B::Abs | B::Min | B::Max | B::Sort | B::SortBy | B::Split | B::Join | B::Find | B::Has | B::Get | B::Remove | B::Keys => false,
+            B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum | B::Range | B::Reverse | B::Unique | B::Contains | B::Replace | B::Trim | B::Upper | B::Lower => false,
+            B::StartsWith | B::EndsWith | B::Copy | B::Hash | B::Unhandled | B::Globals | B::Contract | B::Line | B::CallLine => false,
+            B::Conc => true, // not here, see above
+        };
+        Info { pure, fails, cost, makes, keeps, resizes: matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine, objc: false }
     }
 }
 impl Look<'_> {
@@ -396,7 +453,12 @@ impl Look<'_> {
             op::JOB | op::RUN => i = Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true, objc: false },
             // ring_read writes the items of its array
             op::RING_READ => i.resizes = false,
-            _ => {}
+            // these copy what they are given, or take no more than numbers and their own handles
+            op::SPAWN | op::JOIN_ALL | op::CHAN_NEW | op::SEND | op::SEND_MOVE | op::CLOSE | op::ATOMIC_NEW | op::MUTEX_NEW | op::UNLOCK | op::HAND => {}
+            op::ATOMICS_NEW | op::ATOMICS_ADD | op::ATOMICS_GET | op::ATOMICS_SET | op::ATOMICS_CAS => {}
+            op::RING_NEW | op::RING_PUSH | op::RING_WRITE | op::GRAPH_NEW | op::SAME => {}
+            // an operation that is not named here may keep anything
+            _ => i.keeps = true,
         }
         i
     }
@@ -464,11 +526,12 @@ impl Facts {
         let mut calls = vec![vec![]; n];
         let mut funcs: Vec<Info> = vec![];
         let stores: Vec<Vec<usize>> = p.funcs.iter().map(|f| cap_stores(f, &values)).collect();
+        let caps_mine: Vec<bool> = p.funcs.iter().zip(&stores).map(|(f, s)| !s.is_empty() || f.name.ends_with(" parallel for") || f.name.ends_with(" parallel line")).collect();
+        let owns: Vec<Ids> = p.funcs.iter().map(|f| own_vars(&f.body)).collect();
         for (i, f) in p.funcs.iter().enumerate() {
-            let (mut own, mut bad) = (HashSet::new(), HashSet::new());
-            own_data(&f.body, &mut own, &mut bad);
-            own.retain(|v| !bad.contains(v));
-            let mut l = Look { own, calls: vec![], known: &|_| NOTHING, free: false, caps_mine: !stores[i].is_empty() || f.name.ends_with(" parallel for") || f.name.ends_with(" parallel line"), stores: &stores, values: &values };
+            let own = owns[i].clone();
+            // what it keeps besides stores and calls, which src/links.rs looks at
+            let mut l = Look { own, calls: vec![], known: &|_| NOTHING, trust: None, pkeep: &[], caps_mine: caps_mine[i], stores: &stores, values: &values, young: &|_| true, links: None };
             funcs.push(match &f.ext {
                 // C may do anything but change Fledge data in other ways than writing into the items of an array.
                 // Texts are copied for C and from C, and numbers of a smaller C type are checked.
@@ -508,8 +571,14 @@ impl Facts {
                 funcs[i].fails = true; // recursion may be too deep
             }
         }
+        let wild: Vec<bool> = funcs.iter().map(|i| i.keeps).collect();
+        let links = Links::new(p, &wild, &caps_mine, &owns, &calls);
+        funcs.iter_mut().zip(&links.sums).for_each(|(i, s)| i.keeps = s.wild || s.writes.contains(&true));
         let mut tidy = vec![false; n];
         for what in 0..6 {
+            if what == 3 {
+                continue; // what a function keeps is known from its calls (links.rs)
+            }
             if what == 4 {
                 for (i, f) in p.funcs.iter().enumerate() {
                     // `return f(x)` stays a jump, so that recursion needs no stack; a function that takes Objective-C
@@ -561,7 +630,11 @@ impl Facts {
                 blocks(s).into_iter().for_each(|b| marks(b, called));
             }
         }
-        p.funcs.iter().for_each(|f| marks(&f.body, &mut called));
+        // (most programs have none, so that nothing has to be looked through)
+        let objs = |f: &Func| f.ret_ty == Ty::Obj || f.locals[..f.nparams].contains(&Ty::Obj);
+        if p.funcs.iter().any(objs) {
+            p.funcs.iter().for_each(|f| marks(&f.body, &mut called));
+        }
         let mut back = vec![Back::No; n];
         for (i, f) in p.funcs.iter().enumerate().filter(|(i, _)| called[*i]) {
             if funcs[i].keeps || !stores[i].is_empty() {
@@ -571,7 +644,48 @@ impl Facts {
                 back[i] = Back::Frees;
             }
         }
-        Facts { funcs, stores, tidy, values, back }
+        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], asks: vec![], links };
+        f.pkeep = f.param_keepers(p, owns);
+        f.asks = f.links.calls.iter().map(|c| c.iter().any(|g| f.pkeep[*g])).collect();
+        f
+    }
+    /// The functions that keep only through stores into their parameters' data (see `pkeep`): the largest set
+    /// where each one, with the calls of the others allowed, keeps nothing else, and stores only values that
+    /// `own::dyn_ok` accepts.
+    fn param_keepers(&self, p: &Prog, owns: Vec<Ids>) -> Vec<bool> {
+        let n = p.funcs.len();
+        let mut pk: Vec<bool> = (0..n)
+            .map(|i| {
+                let f = &p.funcs[i];
+                self.funcs[i].keeps && f.ext.is_none() && !f.is_test && f.name != "main" && self.stores[i].is_empty() && !f.name.ends_with(" parallel for") && !f.name.ends_with(" parallel line") && crate::own::dyn_ok(f, &owns[i], &self.values, &|e| self.links.young(i, e))
+            })
+            .collect();
+        // look again at a function when one that it calls has left the set
+        let mut callers = vec![vec![]; n];
+        let mut first = true;
+        let mut todo: Vec<usize> = (0..n).filter(|i| pk[*i]).collect();
+        while !todo.is_empty() {
+            let mut gone = vec![];
+            for i in std::mem::take(&mut todo) {
+                if !pk[i] {
+                    continue;
+                }
+                let mut l = Look { own: owns[i].clone(), calls: vec![], known: &|f| self.funcs[f], trust: Some(vec![]), pkeep: &pk, caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young(i, e), links: Some(&self.links) };
+                let keeps = l.block(&p.funcs[i].body).keeps || first && !l.trust.is_some_and(|t| crate::own::seen(&p.funcs[i].body, &t));
+                if first {
+                    l.calls.iter().for_each(|g| callers[*g].push(i));
+                }
+                if keeps {
+                    pk[i] = false;
+                    gone.push(i);
+                }
+            }
+            first = false;
+            for g in gone {
+                todo.append(&mut callers[g]);
+            }
+        }
+        pk
     }
     /// What is known about function `i`, and whether it frees what it made when it returns (hot reload, src/hot.rs).
     pub fn info(&self, i: usize) -> (Info, bool) {
@@ -592,40 +706,39 @@ impl Facts {
     }
     /// The same for a loop body that frees its rounds: a pool per round.
     pub fn objc_body(&self, cond: Option<&Expr>, body: &[Stmt]) -> bool {
-        let mut l = Look { own: HashSet::new(), calls: vec![], known: &|f| self.funcs[f], free: false, caps_mine: false, stores: &self.stores, values: &self.values };
+        let mut l = Look { own: Ids::default(), calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|_| false, links: None };
         let i = l.block(body);
         cond.map_or(i, |c| i.and(l.expr(c))).objc
     }
     /// True when a loop can free at the start of every round what the round before made. A `return` in the loop
     /// may still give such a thing back, because it ends the loop first.
     pub fn cleans(&self, cond: Option<&Expr>, body: &[Stmt]) -> bool {
-        let (mut own, mut bad) = (HashSet::new(), HashSet::new());
-        own_data(body, &mut own, &mut bad);
-        own.retain(|v| !bad.contains(v));
+        let own = own_vars(body);
         if sets_outer(body, &mut HashSet::new(), &self.values) {
             return false;
         }
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: false, caps_mine: false, stores: &self.stores, values: &self.values };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young_in(crate::links::name(body), e), links: Some(&self.links) };
         let i = l.block(body);
         let i = cond.map_or(i, |c| i.and(l.expr(c)));
         i.makes && !i.keeps
     }
-    /// What `cleans` asks, except that stores into older data are allowed: (makes, keeps otherwise).
-    pub fn cleans_but_stores(&self, cond: Option<&Expr>, body: &[Stmt]) -> (bool, bool) {
-        let (mut own, mut bad) = (HashSet::new(), HashSet::new());
-        own_data(body, &mut own, &mut bad);
-        own.retain(|v| !bad.contains(v));
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: true, caps_mine: false, stores: &self.stores, values: &self.values };
-        let i = l.block(body);
-        let i = cond.map_or(i, |c| i.and(l.expr(c)));
-        (i.makes, i.keeps)
+    /// For a loop that does not clean: would it, if the stores into older data were made safe that this gives (their
+    /// addresses, see `Look::trust`)? `older`: a variable of the body whose data counts as older than the loop (`born`
+    /// in own.rs).
+    pub fn cleans_but_stores(&self, cond: Option<&Expr>, body: &[Stmt], older: Option<usize>) -> Option<Vec<usize>> {
+        let mut own = own_vars(body);
+        own.retain(|v| Some(*v) != older);
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], trust: Some(vec![]), pkeep: &self.pkeep, caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young_in(crate::links::name(body), e), links: Some(&self.links) };
+        let keeps = l.block(body).keeps || cond.is_some_and(|c| l.expr(c).keeps);
+        if keeps { None } else { l.trust }
+    }
+    pub fn values(&self) -> &Vals {
+        &self.values
     }
     /// What a loop body leaves alone, or None when it may change the length of some array from outside.
     pub fn steady(&self, body: &[Stmt]) -> Option<Steady> {
-        let (mut own, mut bad) = (HashSet::new(), HashSet::new());
-        own_data(body, &mut own, &mut bad);
-        own.retain(|v| !bad.contains(v));
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: false, caps_mine: false, stores: &self.stores, values: &self.values };
+        let own = own_vars(body);
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|_| false, links: None };
         if l.block(body).resizes {
             return None;
         }
@@ -635,7 +748,7 @@ impl Facts {
     }
     /// For an expression in a place where no local array may be changed, such as an inline function.
     pub fn expr(&self, e: &Expr) -> Info {
-        Look { own: HashSet::new(), calls: vec![], known: &|f| self.funcs[f], free: false, caps_mine: false, stores: &self.stores, values: &self.values }.expr(e)
+        Look { own: Ids::default(), calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|_| false, links: None }.expr(e)
     }
 }
 

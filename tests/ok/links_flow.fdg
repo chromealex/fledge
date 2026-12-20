@@ -1,0 +1,145 @@
+// More ways for older data to get into values made in a round: module-level variables, results and errors of
+// functions, array(n, v), slices, captured values, sorting (src/links.rs).
+
+struct OutG1 {
+	toks: [str]
+}
+
+var table: [str] = []
+
+fn shared_list_g1() -> [str] {
+	return table
+}
+
+fn attach_g1(o: OutG1) {
+	o.toks = table
+}
+
+fn fill_g1(o: OutG1, i: int) {
+	push(o.toks, "tok"+str(i))
+}
+
+test "a function gives out a module-level list; another puts it into its argument" {
+	for i in 0..50000 {
+		let o = OutG1 { toks: shared_list_g1() }
+		fill_g1(o, i)
+		let p = OutG1 { toks: [] }
+		attach_g1(p)
+		fill_g1(p, i+1)
+		let junk = "junk"+str(i)
+	}
+	assert table[0]+" "+table[1]+" "+table[70000]+" "+str(len(table))=="tok0 tok1 tok35000 100000"
+}
+
+struct BoxG2 {
+	xs: [int]
+}
+
+fn add_g2(b: BoxG2, n: int) {
+	push(b.xs, n)
+}
+
+test "numbers only: the list is older, its buffer grows during the round" {
+	let old: [int] = []
+	for i in 0..300000 {
+		let b = BoxG2 { xs: old }
+		add_g2(b, i)
+		let junk = array(100, 7)
+		assert junk[5]==7
+	}
+	assert str(old[0])+" "+str(old[1000])+" "+str(old[299999])=="0 1000 299999"
+}
+
+struct OutG3 {
+	toks: [str]
+}
+
+enum BadG3 { Full([str]), Empty }
+
+fn give_g3(l: [str], i: int) -> int!BadG3 {
+	if i>=0 { fail(Full(l)) }
+	return 1
+}
+
+fn fill_g3(l: [str], i: int) { push(l, "t"+str(i)) }
+
+test "array(n, v) shares v; + shares the items; an error value carries a list" {
+	let old: [str] = []
+	let first = [OutG3 { toks: old }]
+	for i in 0..30000 {
+		let a = array(2, OutG3 { toks: old })
+		fill_g3(a[1].toks, i)
+		let b = first[0..1]
+		fill_g3(b[0].toks, i)
+		if let x = give_g3(old, i) { print(x) } else e {
+			match e {
+				Full(l) => fill_g3(l, i)
+				Empty => {}
+			}
+		}
+		let junk = "junk"+str(i)
+	}
+	assert old[0]+" "+old[2]+" "+old[80000]+" "+str(len(old))=="t0 t0 t26666 90000"
+}
+
+struct OutG4 {
+	toks: [str]
+	more: [str]
+}
+
+fn swap_g4(a: OutG4, b: OutG4) {
+	let t = a.toks
+	a.toks = b.toks
+	b.toks = t
+}
+
+fn pick_g4(m: {str: [str]}, i: int) {
+	push(m["x"], "t"+str(i))
+}
+
+fn last_g4(xs: [OutG4]) -> OutG4 { return xs[len(xs)-1] }
+
+test "an older list in a young map, in a closure's capture, in an optional; a swap inside the helper" {
+	let old: [str] = []
+	let keep = OutG4 { toks: old, more: [] }
+	for i in 0..30000 {
+		let m: {str: [str]} = {}
+		m["x"] = old
+		pick_g4(m, i)
+		let y = OutG4 { toks: [], more: [] }
+		let z = OutG4 { toks: old, more: [] }
+		swap_g4(y, z)
+		push(y.toks, "s"+str(i))
+		let w = last_g4([y, keep])
+		push(w.more, "w"+str(i))
+		let junk = "junk"+str(i)
+	}
+	assert old[0]+" "+old[3]+" "+old[50000]+" "+keep.more[20000]+" "+str(len(old))=="t0 s1 t25000 w20000 60000"
+}
+
+fn each_g5(n: int, f: fn(int)) {
+	for i in 0..n { f(i) }
+}
+
+fn pair_g5(a: [str], b: [str]) -> [[str]] { return [a, b] }
+
+test "a closure keeps the list that a variable had when it was made (captures are values); sorting changes who is who" {
+	let old: [str] = []
+	for i in 0..20000 {
+		var to: [str] = []
+		let f: fn(int) = k => push(to, "c"+str(k))
+		to = old
+		each_g5(2, f)
+		let p = pair_g5([], old)
+		push(p[0], "x"+str(i))
+		push(p[1], "p"+str(i))
+		sort_by(p, l => -len(l))
+		push(p[0], "q"+str(i))
+		let junk = "junk"+str(i)
+	}
+	assert old[0]+" "+old[30000]+" "+str(len(old))=="p0 q15000 39999"
+}
+
+fn main() {
+	print("ok")
+}
