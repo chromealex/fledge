@@ -18,6 +18,13 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 
 ### Language
 
+- `for r in q` loops over any struct whose module has `next(q) -> T?`: `sqlite.query`, `postgres.query`,
+  `csv.open`, `fs.lines`, `regex.scan` and your own (`fledge spec streams`). Each gives its rows in constant memory, and
+  `err(q)` tells an error in the middle from the end.
+- Breaking: the field `err` of a `csv.Reader` is now the function `csv.err(r)`, so that a loop over the rows frees
+  each row; its text starts with `csv: `. `fledge fix` rewrites `r.err`. The line it
+  names counts from the start of the file, also after the first MB.
+- Fixed: a `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
 - Optional values `T?` and results `T!` / `T!E`: `none`, `if let`, `??`, `?`, `fail`; an unhandled error is FDG1018.
 - Breaking: a leading `_` in a name means nothing, everything in a file is public. Code in a folder `internal` is
   private to its module or package (FDG0029, `fledge spec packages`): move what `_` kept private there. The C functions and
@@ -202,6 +209,8 @@ Measurements are in README.md and bench/*/README.md.
   structs; a type whose every value holds another one, without end, is an error that says so. `json.read(Box[int], text)`
   takes an instance of a generic struct, and `fn f() -> Box[int]!` can be written.
 - A `match` on an interface value may name every type and have its `_`.
+- A `match` on an interface value may name every type and have its `_`. Two types of one name from
+  several files get the file name in front in the C header of a library (`ma_Vec3`, `mb_Vec3`).
 
 ### Upgrading from 0.5
 
@@ -214,6 +223,11 @@ Measurements are in README.md and bench/*/README.md.
   and vector code that should be f32.
 - `{` and `}` in plain strings are now literal: drop doubled braces; use `$"..."` where you interpolate.
 - `fledge fmt` indents with tabs; run it once over your files.
+- The error of a `csv.Reader` is a function; `fledge fix FILE` rewrites it. Its text now starts with `csv: `.
+
+  | Before | Now |
+  |---|---|
+  | `if r.err!="" { print(r.err) }` | `if csv.err(r)!="" { print(csv.err(r)) }` |
 
 ## Earlier versions
 

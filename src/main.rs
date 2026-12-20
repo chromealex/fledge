@@ -17,7 +17,7 @@ use cranelift_object::{ObjectBuilder, ObjectModule};
 use diag::esc;
 use modules::Files;
 use std::collections::HashMap;
-use std::process::exit;
+use fledge::exit;
 use std::time::Instant;
 
 const RUNTIME_C: &str = include_str!("runtime.c");
@@ -97,6 +97,8 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
   fledge watch FILE [run|test|check] [ARGS]  run again whenever a file of the program changes
   fledge watch --hot FILE [ARGS]  EXPERIMENTAL: put changed functions into the running program
   fledge lint [--fix] [--skip CODES] FILE...  find code that runs but is surely not meant (spec/lint.md)
+  fledge profile FILE [ARGS]      run the program and tell where its time goes (spec/profile.md); --text: as a table;
+                       -o OUT.json for speedscope.app, -o OUT folded stacks; --seconds N stops it then
   fledge init [DIR]               start a program: fledge.toml, main.fdg with a test, .gitignore, AGENTS.md
   fledge doctor [--text]          what this machine has for Fledge, what is missing and how to get it; changes nothing
   fledge completion SHELL         a script that completes commands; SHELL: bash, zsh, fish, powershell
@@ -338,6 +340,10 @@ fn main() {
     if args.len() > 2 && args[0] == "fix" && args[1] == "--migrate-float" {
         return migrate_float(&args[2..]);
     }
+    if args.first().is_some_and(|a| a == "profile") {
+        // runs as `fledge run`, with what src/profile.rs turns on
+        fledge::profile::options(&mut args).unwrap_or_else(|e| die(e));
+    }
     let prog_args = split_prog_args(&mut args);
     let mut args: Vec<String> = args.into_iter().map(|a| a.to_string_lossy().into_owned()).collect();
     let is_test = args.first().is_some_and(|a| a == "test");
@@ -533,7 +539,11 @@ fn main() {
         return;
     }
 
+    if hot {
+        fledge::hot::compiling();
+    }
     let mut files = read(file, &HashMap::new());
+    let hot = hot.then(|| (file, fledge::hot::texts(&files)));
     // spec/contracts.md: a release build keeps only `requires` unless asked for all
     files.contracts = if no_contracts { 0 } else if release && !all_contracts { 1 } else { 2 };
     // the shader backends need only the signatures of the prelude (src/shader/prelude.rs)
@@ -589,9 +599,12 @@ fn main() {
             }
             exit(0) // freeing the program would take longer
         }
-        "run" if interpret => interp::run(&prog, &prog_args, time, hot.then_some(file)),
+        "run" if interpret => interp::run(&prog, &prog_args, time, hot),
         "run" => {
-            run_jit(&prog, &prog_args, time, hot.then_some(file));
+            if fledge::profile::on() {
+                fledge::profile::program(&files, &prog);
+            }
+            run_jit(&prog, &prog_args, time, hot);
             exit(0) // freeing the program and its code would take longer
         }
         "test" => {
@@ -871,12 +884,12 @@ extern "C" {
 /// `fledge run`: compile `prog` in memory and run its main; `prog_args` go to the program. With `hot`, the main
 /// file, functions are replaced when the files of the program change (`--hot`, src/hot.rs): calls go through a
 /// table of code addresses, and each reload compiles the program into a module of its own.
-pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, hot: Option<&str>) {
+pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, hot: Option<(&str, fledge::hot::Texts)>) {
     use std::sync::atomic::{AtomicPtr, Ordering};
     let i = need_main(prog);
     let t = Instant::now();
     // lives as long as the process: code of other threads may still call through it
-    let table: &'static [AtomicPtr<u8>] = match hot {
+    let table: &'static [AtomicPtr<u8>] = match &hot {
         Some(_) => Box::leak((0..prog.funcs.len() + fledge::hot::room().0).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect()),
         None => &[],
     };
@@ -887,7 +900,7 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, ho
             }
         }
     };
-    let (m, c) = jit(prog, false, hot.map(|_| table.as_ptr() as usize));
+    let (m, c) = jit(prog, false, hot.as_ref().map(|_| table.as_ptr() as usize));
     unsafe { tn_set_traps(m.get_finalized_data(c.traps).0) };
     fill(&m, &c, &mut (0..table.len().min(c.ids.len())));
     if time {
@@ -901,10 +914,11 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, ho
     let t = Instant::now();
     std::thread::scope(|s| {
         let (stop, stopped) = std::sync::mpsc::channel::<()>();
-        if let Some(file) = hot {
+        if let Some((file, seen)) = hot {
+            fledge::hot::started();
             let cur = prog.clone();
             s.spawn(move || {
-                fledge::hot::watch(file, cur, table.len(), true, stopped, &mut |plan| {
+                fledge::hot::watch(file, seen, cur, table.len(), true, stopped, &mut |plan| {
                     let (m, c) = jit(&plan.prog, false, Some(table.as_ptr() as usize));
                     // without room for its traps errors of the new code would have no line; hot::watch counts the reloads
                     assert!(unsafe { tn_add_traps(m.get_finalized_data(c.traps).0) } != 0);
@@ -918,8 +932,12 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, ho
             set_files(prog);
             fledge::set_trace(prog);
             tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
+            if fledge::profile::on() {
+                fledge::profile::start(&|i| c.ids[i].map(|id| m.get_finalized_function(id) as u64));
+            }
             f();
             tn_flush();
+            fledge::profile::report();
         }
         drop(stop);
     });

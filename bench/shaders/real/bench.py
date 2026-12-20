@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real shaders: well-known shaders of open projects against their Fledge ports (bench/shaders/real/README.md).
 
-Usage: bench/shaders/real/bench.py [runs] [--only a,b] [--sizes 1080p] [--no-gpu] [--cols slang,rust-gpu] [--test] [--sources] [--errors]
+Usage: bench/shaders/real/bench.py [runs] [--only a,b] [--sizes 1080p] [--no-gpu] [--cols slang,rust-gpu] [--test] [--sources] [--errors] [--keep]
 
 macOS with Metal; needs naga, glslangValidator, spirv-cross, node with gpt-tokenizer (as bench/shaders).
 
@@ -12,7 +12,7 @@ Resources are bound by the names the MSL gives them. GPU time: Metal's GPU times
 one dispatch or draw, the median of `REPEAT`, then the best of the runs (other agents load the CPU, not the GPU).
 The output of every version is compared with the original's.
 """
-import array, json, os, re, shutil, subprocess, sys, tempfile, time
+import array, atexit, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 
 import numpy as np
 
@@ -43,6 +43,13 @@ ERRORS = "--errors" in ARGS
 GPU = GPU and not SOURCES
 REPEAT = 2 if TEST else 30
 TMP = tempfile.mkdtemp(prefix="realshaders-")
+# up to 900 MB of inputs and pictures: removed at the end, also after an error, Ctrl-C or `kill`; --keep leaves it
+if "--keep" in ARGS:
+    print(f"kept: {TMP}", file=sys.stderr)
+else:
+    atexit.register(shutil.rmtree, TMP, ignore_errors=True)
+    for _sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(_sig, lambda n, _: sys.exit(128 + n))
 COLS = ["fledge", "fledge via SPIR-V", "original", "hlsl", "slang", "slang via SPIR-V", "rust-gpu"]
 # a test run on a machine without slangc or the rust-gpu builder (tools.py) leaves their columns out and says so
 MISSING = []
@@ -130,7 +137,7 @@ def build(s):
         entry = s[col].get("spv_entry", "main" if s[col]["lang"] == "glsl" else s[col].get("entry", "main"))
         out[col] = (spirv_cross(spv, entry, f"{w}.{col}.metal", True), None)
     # Slang (slangc's own MSL; and SPIR-V through SPIRV-Cross) and rust-gpu ports, where they exist; their resources
-    # are declared in the order of the Fledge parameters, so they take the same binding numbers
+    # are declared in the order of the Fledge parameters, so they take the same binding numbers (or `port_bindings` has them)
     slang = os.path.join(PORTS, f"{name}.slang")
     if os.path.exists(slang) and (not ONLY_COLS or {"slang", "slang via SPIR-V"} & set(ONLY_COLS)):
         cc["slang"] = [SLANGC, slang, "-target", "metal", "-line-directive-mode", "none", "-o", w + ".slang.metal"]
@@ -204,7 +211,8 @@ def bind(s, col, path, entry, args, run_dir):
             continue
         # by name, or by kind and binding (alias "buffer:4") where SPIRV-Cross names a block _NN
         if col in ("fledge via SPIR-V", "slang via SPIR-V", "rust-gpu"):
-            n = BINDINGS[s["name"]].get(idx, name)
+            names = BINDINGS[s["name"]] if col == "fledge via SPIR-V" else {**BINDINGS[s["name"]], **s.get("port_bindings", {})}
+            n = names.get(idx, name)
         elif col == "slang":
             # slangc names a global `x` x_N in the entry point
             n = re.sub(r"_\d+$", "", name)
@@ -376,7 +384,7 @@ def main():
     sh(["clang", "-fobjc-arc", "-O2", os.path.join(ROOT, "tests", "shaders", "host", "metalrun.m"), "-framework", "Metal",
         "-framework", "Foundation", "-o", METALRUN])
     sh([FLEDGE, "shader", os.path.join(PORTS, "fullscreen.fdg"), "--target", "msl", "-o", os.path.join(TMP, "fullscreen.metal")])
-    if "slang" not in MISSING:
+    if "slang" not in MISSING and not SOURCES:
         sh([SLANGC, os.path.join(PORTS, "fullscreen.slang"), "-target", "metal", "-line-directive-mode", "none", "-o",
             os.path.join(TMP, "fullscreen.slang.metal")])
     gpu, errors, comp, toks, nlines = [], [], [], [], []
@@ -435,7 +443,6 @@ def main():
         nlines.append((s["name"], {c: lines(f) for c, f in files.items()}))
     if TEST or ONLY_COLS:
         print(f"real shaders: {len(gpu)} agree with their originals")
-        shutil.rmtree(TMP, ignore_errors=True)
         return
     # rows of earlier calls (--only) are kept in results.json; the tables are in the order of SHADERS
     store = os.path.join(HERE, "results.json")

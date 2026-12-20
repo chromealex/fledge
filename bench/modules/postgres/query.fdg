@@ -7,11 +7,13 @@ fn main() {
 	var names: long = 0
 	var score = 0.0
 	for k in 0..4 {
-		for r in postgres.rows(db, "select id, name, age, score from users", [])? {
+		let q = postgres.query(db, "select id, name, age, score from users", [])?
+		for r in q {
 			names += len(postgres.as_text(r[1]))
 			ages += postgres.as_int(r[2])
 			score += postgres.as_float(r[3])
 		}
+		if postgres.err(q)!="" { fail(postgres.err(q)) }
 	}
 	print(ages)
 	print(names)

@@ -71,6 +71,21 @@ _Bool fdg_sqlite_blank(const char *p) {
 }
 void fdg_sqlite_copy(uint8_t *to, const void *from, int64_t n) { if (n > 0) memcpy(to, from, (size_t)n); }
 
+// Keeps the text s of an error in to, which the query made, so that `next` stores no new text (spec/streams.md):
+// its length; a longer text ends in "..."
+int64_t fdg_sqlite_keep(uint8_t *to, int64_t cap, const char *s) {
+    int64_t n = (int64_t)strlen(s);
+    if (n > cap) {
+        n = cap - 3;
+        while (n > 0 && ((unsigned char)s[n] & 0xc0) == 0x80) n--; // no half of a UTF-8 letter
+        memcpy(to + n, "...", 3);
+        memcpy(to, s, (size_t)n);
+        return n + 3;
+    }
+    memcpy(to, s, (size_t)n);
+    return n;
+}
+
 // ---------- prepared statements of a database by SQL text ----------
 // Kept here and not in a Fledge map of the Db, so that sqlite.run and sqlite.rows store nothing into the Db and a
 // loop of them frees its texts each round. Up to SQ_KEEP statements; then the oldest makes room.

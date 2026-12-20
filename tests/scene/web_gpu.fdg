@@ -1,0 +1,241 @@
+// The test scene on WebGPU in a browser: fledge build --target wasm32-browser web_gpu.fdg (tests/scene.sh)
+use c
+use encoding
+use js
+use page
+use scene
+use webgpu
+
+const DEPTH = "depth32float"
+const HDR = "rgba16float"
+
+struct Pipes {
+	shadow: ptr
+	solid: ptr
+	// the solid pipeline of the variant without a depth test
+	always: ptr
+	glass: ptr
+	unblended: ptr
+	// glass without a depth test
+	glass_always: ptr
+	post: ptr
+}
+
+fn main() {
+	let gpu = webgpu.gpu()
+	if c.is_null(gpu) {
+		print("no WebGPU")
+		return
+	}
+	page.fetch_text("scene.wgsl", code => js.then(webgpu.gpu_request_adapter(gpu), a => adapter(a, code), e => page.failed(e)))
+}
+
+fn adapter(a: ptr, code: str) {
+	if c.is_null(a) {
+		print("no WebGPU adapter")
+		return
+	}
+	js.then(webgpu.adapter_request_device(a), d => start(js.keep(d), code), e => page.failed(e))
+}
+
+fn start(device: ptr, code: str) {
+	// an error of any call below ends up here, and the picture counts for nothing
+	webgpu.device_push_error_scope(device, "validation")
+	let m = webgpu.device_create_shader_module(device, webgpu.shader_module_descriptor(code))
+	let p = Pipes {
+		shadow: pipeline(device, m, "shadow_vs", "", "", "less", true, false)
+		solid: pipeline(device, m, "scene_vs", "scene_fs", HDR, "less", true, false)
+		always: pipeline(device, m, "scene_vs", "scene_fs", HDR, "always", true, false)
+		glass: pipeline(device, m, "scene_vs", "scene_fs", HDR, "less", false, true)
+		unblended: pipeline(device, m, "scene_vs", "scene_fs", HDR, "less", false, false)
+		glass_always: pipeline(device, m, "scene_vs", "scene_fs", HDR, "always", false, true)
+		post: pipeline(device, m, "post_vs", "post_fs", "rgba8unorm", "", false, false)
+	}
+	next(device, p, 0)
+}
+
+// compare "" is a pass without depth
+fn pipeline(device: ptr, m: ptr, vs: str, fs: str, color: str, compare: str, write: bool, blend: bool) -> ptr {
+	let v = webgpu.vertex_state(m)
+	js.set_str(v, "entryPoint", vs)
+	if vs!="post_vs" {
+		let attrs = [webgpu.vertex_attribute("float32x3", 0, 0), webgpu.vertex_attribute("float32x3", 12, 1), webgpu.vertex_attribute("float32x2", 24, 2)]
+		js.set(v, "buffers", js.list([webgpu.vertex_buffer_layout(long(scene.VERTEX*4), attrs)]))
+	}
+	let d = webgpu.render_pipeline_descriptor(js.from_str("auto"), v)
+	if fs!="" {
+		let t = webgpu.color_target_state(color)
+		if blend {
+			let mix = webgpu.blend_component()
+			js.set_str(mix, "srcFactor", "src-alpha")
+			js.set_str(mix, "dstFactor", "one-minus-src-alpha")
+			js.set(t, "blend", webgpu.blend_state(mix, webgpu.blend_component()))
+		}
+		let f = webgpu.fragment_state(m, [t])
+		js.set_str(f, "entryPoint", fs)
+		js.set(d, "fragment", f)
+	}
+	if compare!="" {
+		let ds = webgpu.depth_stencil_state(DEPTH)
+		js.set_bool(ds, "depthWriteEnabled", write)
+		js.set_str(ds, "depthCompare", compare)
+		js.set(d, "depthStencil", ds)
+	}
+	return js.keep(webgpu.device_create_render_pipeline(device, d))
+}
+
+fn buffer(device: ptr, data: [f32], usage: int) -> ptr {
+	let b = webgpu.device_create_buffer(device, webgpu.buffer_descriptor(long(len(data)*4), usage|webgpu.BUFFER_USAGE_COPY_DST))
+	webgpu.queue_write_buffer_f32(webgpu.device_queue(device), b, 0, data)
+	return b
+}
+
+fn texture(device: ptr, format: str, w: int, h: int, usage: int) -> ptr {
+	return webgpu.device_create_texture(device, webgpu.texture_descriptor(js.parse($"[{w}, {h}]"), format, usage))
+}
+
+// a texture with its mip levels, as a view
+fn upload(device: ptr, levels: [[u8]]) -> ptr {
+	let d = webgpu.texture_descriptor(js.parse($"[{scene.TEXTURE}, {scene.TEXTURE}]"), "rgba8unorm", webgpu.TEXTURE_USAGE_TEXTURE_BINDING|webgpu.TEXTURE_USAGE_COPY_DST)
+	js.set_num(d, "mipLevelCount", f64(len(levels)))
+	let t = webgpu.device_create_texture(device, d)
+	for i in 0..len(levels) {
+		let n = scene.TEXTURE>>i
+		let to = webgpu.texel_copy_texture_info(t)
+		js.set_num(to, "mipLevel", f64(i))
+		let l = webgpu.texel_copy_buffer_layout()
+		js.set_num(l, "bytesPerRow", f64(n*4))
+		webgpu.queue_write_texture(webgpu.device_queue(device), to, levels[i], l, js.parse($"[{n}, {n}]"))
+	}
+	return webgpu.texture_create_view(t)
+}
+
+// a bind group of these resources at bindings 0, 1, ...
+fn group(device: ptr, pipe: ptr, items: [ptr]) -> ptr {
+	let entries: [ptr] = []
+	for i in 0..len(items) {
+		push(entries, webgpu.bind_group_entry(i, items[i]))
+	}
+	return webgpu.device_create_bind_group(device, webgpu.bind_group_descriptor(webgpu.render_pipeline_get_bind_group_layout(pipe, 0), entries))
+}
+
+fn object(objects: ptr, i: int) -> ptr {
+	let b = webgpu.buffer_binding(objects)
+	js.set_num(b, "offset", f64(i*scene.OBJECT))
+	js.set_num(b, "size", f64(scene.OBJECT))
+	return b
+}
+
+fn begin(enc: ptr, colors: [ptr], depth: ptr) -> ptr {
+	let d = webgpu.render_pass_descriptor(colors)
+	if !c.is_null(depth) {
+		let a = webgpu.render_pass_depth_stencil_attachment(depth)
+		js.set_num(a, "depthClearValue", 1.0)
+		js.set_str(a, "depthLoadOp", "clear")
+		js.set_str(a, "depthStoreOp", "store")
+		js.set(d, "depthStencilAttachment", a)
+	}
+	return webgpu.command_encoder_begin_render_pass(enc, d)
+}
+
+// draws variant i, shows it and goes on with the next one
+fn next(device: ptr, p: Pipes, i: int) {
+	let names = scene.variants()
+	if i==len(names) {
+		js.then(webgpu.device_pop_error_scope(device), e => finish(e), e => page.failed(e))
+		return
+	}
+	let out = js.keep(draw(device, p, scene.make(names[i])))
+	js.then(webgpu.buffer_map_async(out, webgpu.MAP_MODE_READ), v => drawn(device, p, i, out), e => page.failed(e))
+}
+
+fn drawn(device: ptr, p: Pipes, i: int, out: ptr) {
+	let px: [u8] = array(scene.WIDTH*scene.HEIGHT*4, 0)
+	js.read_u8s(js.construct(js.global("Uint8Array"), [webgpu.buffer_get_mapped_range(out)]), px)
+	print($"picture {scene.variants()[i]} {encoding.base64(str(px))}")
+	next(device, p, i+1)
+}
+
+fn finish(e: ptr) {
+	if !c.is_null(e) {
+		print("error: "+js.get_str(e, "message"))
+		return
+	}
+	print("done")
+}
+
+// the buffer that gets the picture: RGBA, row by row from the top
+fn draw(device: ptr, p: Pipes, s: scene.Scene) -> ptr {
+	let uniform = webgpu.BUFFER_USAGE_UNIFORM
+	let vertices = buffer(device, s.vertices, webgpu.BUFFER_USAGE_VERTEX)
+	let frame = webgpu.buffer_binding(buffer(device, s.frame, uniform))
+	let objects = buffer(device, s.objects, uniform)
+	let post = webgpu.buffer_binding(buffer(device, s.post, uniform))
+	let indices = webgpu.device_create_buffer(device, webgpu.buffer_descriptor(long(len(s.indices)*2), webgpu.BUFFER_USAGE_INDEX|webgpu.BUFFER_USAGE_COPY_DST))
+	webgpu.queue_write_buffer_u16(webgpu.device_queue(device), indices, 0, s.indices)
+	let textures = [upload(device, s.textures[0]), upload(device, s.textures[1])]
+	let both = webgpu.TEXTURE_USAGE_RENDER_ATTACHMENT|webgpu.TEXTURE_USAGE_TEXTURE_BINDING
+	let map = webgpu.texture_create_view(texture(device, DEPTH, scene.SHADOW, scene.SHADOW, both))
+	let hdr = webgpu.texture_create_view(texture(device, HDR, scene.WIDTH, scene.HEIGHT, both))
+	let depth = webgpu.texture_create_view(texture(device, DEPTH, scene.WIDTH, scene.HEIGHT, webgpu.TEXTURE_USAGE_RENDER_ATTACHMENT))
+	let picture = texture(device, "rgba8unorm", scene.WIDTH, scene.HEIGHT, webgpu.TEXTURE_USAGE_RENDER_ATTACHMENT|webgpu.TEXTURE_USAGE_COPY_SRC)
+	let sd = webgpu.sampler_descriptor()
+	for k in ["magFilter", "minFilter", "mipmapFilter"] {
+		js.set_str(sd, k, "linear")
+	}
+	for k in ["addressModeU", "addressModeV"] {
+		js.set_str(sd, k, "repeat")
+	}
+	let smp = webgpu.device_create_sampler_all(device, sd)
+	let cd = webgpu.sampler_descriptor()
+	js.set_str(cd, "compare", "less-equal")
+	let cmp = webgpu.device_create_sampler_all(device, cd)
+	let enc = webgpu.device_create_command_encoder(device)
+	let solid = len(s.draws)-s.glass
+	let no_colors: [ptr] = []
+
+	for shadows in [true, false] {
+		let sky = scene.sky()
+		let color = webgpu.render_pass_color_attachment(hdr, "clear", "store")
+		js.set(color, "clearValue", webgpu.color_dict(sky[0], sky[1], sky[2], 1.0))
+		let pass = match shadows { true => begin(enc, no_colors, map), false => begin(enc, [color], depth) }
+		webgpu.render_pass_encoder_set_vertex_buffer(pass, 0, vertices)
+		webgpu.render_pass_encoder_set_index_buffer(pass, indices, "uint16")
+		for i in 0..len(s.draws) {
+			if shadows&&(i>=solid||!s.shadows) {
+				break
+			}
+			let d = s.draws[i]
+			var pipe = p.shadow
+			if !shadows {
+				if i<solid {
+					pipe = match s.depth_test { true => p.solid, false => p.always }
+				} else if !s.blend {
+					pipe = p.unblended
+				} else {
+					pipe = match s.depth_test { true => p.glass, false => p.glass_always }
+				}
+			}
+			var items = [frame, object(objects, i)]
+			if !shadows {
+				items = [frame, object(objects, i), textures[d.texture], smp, map, cmp]
+			}
+			webgpu.render_pass_encoder_set_pipeline(pass, pipe)
+			webgpu.render_pass_encoder_set_bind_group(pass, 0, group(device, pipe, items))
+			webgpu.render_pass_encoder_draw_indexed_all(pass, d.count, d.instances, d.first, 0, 0)
+		}
+		webgpu.render_pass_encoder_end(pass)
+	}
+
+	let pass = begin(enc, [webgpu.render_pass_color_attachment(webgpu.texture_create_view(picture), "clear", "store")], c.null())
+	webgpu.render_pass_encoder_set_pipeline(pass, p.post)
+	webgpu.render_pass_encoder_set_bind_group(pass, 0, group(device, p.post, [post, hdr, smp]))
+	webgpu.render_pass_encoder_draw(pass, 3)
+	webgpu.render_pass_encoder_end(pass)
+	let out = webgpu.device_create_buffer(device, webgpu.buffer_descriptor(long(scene.WIDTH*scene.HEIGHT*4), webgpu.BUFFER_USAGE_MAP_READ|webgpu.BUFFER_USAGE_COPY_DST))
+	let dst = webgpu.texel_copy_buffer_info(out)
+	js.set_num(dst, "bytesPerRow", f64(scene.WIDTH*4))
+	webgpu.command_encoder_copy_texture_to_buffer(enc, webgpu.texel_copy_texture_info(picture), dst, js.parse($"[{scene.WIDTH}, {scene.HEIGHT}]"))
+	webgpu.queue_submit(webgpu.device_queue(device), [webgpu.command_encoder_finish(enc)])
+	return out
+}

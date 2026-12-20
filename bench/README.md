@@ -4,6 +4,7 @@ All measurements of Fledge, with the programs, the method and the rows that Fled
 
 - [All tables](#all-tables): what is measured where
 - [Summary charts](#summary-charts): how the two charts of the main README are made
+- [How good the numbers are now](#how-good-the-numbers-are-now)
 - [Measuring again](#measuring-again)
 - The tables on this page: [ten programs](#ten-programs), [threads](#threads), [Fledge vs Zero](#fledge-vs-zero),
   [shaders](#shaders), [Fledge as a scripting language](#fledge-as-a-scripting-language)
@@ -72,7 +73,7 @@ Not in the summary:
 | field | meaning |
 |---|---|
 | `groups[]` | `compilers` and `interpreters`: `id`, `name`, `baseline` (the language with average 1) |
-| `groups[].old` | a note on tests whose numbers are out of date and are being measured again; missing without any |
+| `groups[].old`, `old_tests` | a note on tests where Fledge's numbers are out of date and are being measured again, and those tests; missing without any |
 | `groups[].languages[]` | `id`, `name`, `mode`; `usual`: the usual mode of its language; `readme`: shown in the README |
 | `groups[].suites[]` | the groups of tests along the x axis: `id`, `name`, `measured` (machine, date, load, runs), `tests` |
 | `groups[].metrics` | `cpu` (s), `gpu` (ms), `memory` (MB), `tokens`; without `gpu`, the group has `no_gpu`, the reason |
@@ -84,6 +85,26 @@ Not in the summary:
 | `tests` | per test: `name`, `what` it does, `source` (the Fledge program) |
 | `left_out[]` | `what` is not in the summary and `why` |
 | `tolerance` | values closer than this count as equal (bench/marks.py) |
+
+## How good the numbers are now
+
+**All numbers here are preliminary**: most were measured on 18 December 2026 while other programs were running, and all are
+measured again before 1.0.
+
+### The clock of macOS
+
+On macOS `CLOCK_MONOTONIC` jumps when the system corrects the time over the network. On 19 December 2026 the log of this Mac
+has 12 such corrections between 11:24 and 20:08, of 51 to 123 ms and in both directions; a program that read the clock without a
+pause saw it go back by 89 ms at one of them. The small C programs that time the following tables used that clock, so **a single run
+there can be wrong by 50 to 120 ms**, too long or too short:
+
+- the [ten programs](#ten-programs) and the [scripting tables](#fledge-as-a-scripting-language) on this page, and the averages made from them
+- [public](public/README.md): clbg, plb2, kostya, hanabi and awfy
+- [Fledge vs Zero](#fledge-vs-zero) and [embed](embed/README.md)
+
+A median of several runs hardly moves by one such run; a table with the best of several runs can show one that is too short. Which
+values are affected can't be told afterwards. The final run uses `CLOCK_UPTIME_RAW`, which does not follow corrections. The other
+tables are timed in Python with `perf_counter`, which does not either; memory, energy and tokens don't depend on a clock.
 
 ## Measuring again
 
@@ -213,7 +234,7 @@ Swift `swiftc -typecheck`, `-Onone`, `-O` (whole module, so a change builds ever
 
 The generated program of 2,000 functions used before is gone: clang computed most of it while compiling, so it measured little real work.
 
-Apple M3 Ultra, macOS 15.6, best of 5 runs (`python3 bench/run.py 5 --min PROGRAM`, one program per call, other jobs running, load 14-31), 18 December 2026, all branches merged; rustc 1.99.1, Apple clang 17. Run time in seconds:
+Apple M3 Ultra, macOS 15.6, best of 5 runs (`python3 bench/run.py 5 --min PROGRAM`, one program per call, other jobs running, load 14-31), 18 December 2026, all branches merged; rustc 1.99.1, Apple clang 17. Single runs can be wrong by 50 to 120 ms: [the clock of macOS](#the-clock-of-macos). Run time in seconds:
 
 <!-- chart: run-time-m3 unit=" s" title="Run time, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 14-31, best of 5" -->
 ![Run time, Apple M3 Ultra](charts/run-time-m3.svg)
@@ -405,7 +426,7 @@ n-body (floats), words, trees, sort, text and pipeline (heap, maps, records) do 
 either (heap, floats, files, regex, SQLite, threads).
 
 `python3 bench/zero/bench.py 5`: best of 5, all versions interleaved, M3 Ultra, macOS 15.6, 18 December 2026,
-load 24-34 (other jobs running). Run time in seconds:
+load 24-34 (other jobs running). Single runs can be wrong by 50 to 120 ms: [the clock of macOS](#the-clock-of-macos). Run time in seconds:
 
 <!-- chart: zero-run unit=" s" title="Fledge vs Zero 0.3.4: run time" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 24-34, best of 5" -->
 ![Fledge vs Zero 0.3.4: run time](charts/zero-run.svg)
@@ -599,6 +620,7 @@ Apple M3 Ultra, macOS 15.6, 18 December 2026, all branches merged, `python3 benc
 5 runs, start-up median of 20; this mode has no `--min`). Other jobs were running, with a load of 8-11. Node.js 22.23,
 Bun 1.4.5, Deno 2.9.9, PHP 8.6.1, CPython 3.15.2, PyPy 8.1.1 (Python 3.12), Ruby 4.0.10 (arm64, Homebrew) with YJIT,
 Lua 5.5.1 (`LUA=lua`; Lua 5.4 is no longer installed), LuaJIT 2.1.
+Single runs can be wrong by 50 to 120 ms: [the clock of macOS](#the-clock-of-macos).
 Fledge interp is the bytecode interpreter. Run time in seconds:
 
 <!-- chart: scripting-run-time unit=" s" title="Run time from source" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 8-11, median of 5" -->

@@ -18,6 +18,7 @@ import sys
 
 import bench
 
+bench.ONLY_COLS = ["fledge", "original"]  # the others need tools that this comparison does without
 ARCH = os.environ.get("ARCH", "applegpu_g15d")
 OUT = os.environ.get("KEEP") or os.path.join(bench.TMP, "native")
 

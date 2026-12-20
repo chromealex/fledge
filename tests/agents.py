@@ -420,7 +420,9 @@ def mcp(d, outside):
     if os.path.exists(f"{d}/made.txt"):
         fail("a test wrote a file")
     write(d, {"t.fdg": 'test "read" {\n\tassert contains(read_file("main.fdg"), "use shapes")\n}\n'})
-    same("a test may read the folder", m.call("verify", path="t.fdg")["ok"], True)
+    v = m.call("verify", path="t.fdg")
+    if not v.get("ok"):
+        fail("a test may read the folder:", v)
     os.remove(f"{d}/t.fdg")
     m.end()
 

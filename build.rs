@@ -12,6 +12,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/runtime.c");
     println!("cargo:rerun-if-changed=src/vm.c");
     println!("cargo:rerun-if-changed=src/vm_loop.h");
+    println!("cargo:rerun-if-changed=src/profile.c");
     println!("cargo:rerun-if-changed=std");
     // Without this cc-rs targets the version of the installed SDK (say macOS 26), while rustc targets 11.0,
     // so the runtime would claim to need a newer macOS than the compiler that links it.
@@ -76,7 +77,7 @@ fn main() {
     // the loop of the bytecode interpreter, see vm.rs
     // At a fixed place within a cache line: otherwise any change elsewhere in the program moves the loop, and its
     // speed with it, by up to 8% (same instructions).
-    new().file("src/vm.c").opt_level(3).pic(true).flag("-ffp-contract=off").flag_if_supported("-falign-functions=64").compile("fledgevm");
+    new().file("src/vm.c").file("src/profile.c").opt_level(3).pic(true).flag("-ffp-contract=off").flag_if_supported("-falign-functions=64").compile("fledgevm");
     if wasm {
         // setjmp and longjmp of wasi-sdk; a copy, since its folder would also give its own libc to the linker,
         // which must use the one of Rust

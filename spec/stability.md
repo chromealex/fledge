@@ -26,11 +26,13 @@ What may change in 1.x even when stable:
 | `licenses` | stable | what a built program has to carry; the list grows with the modules |
 | `errors` | stable | `T?`, `T!`, `?`, `??`, `fail`, `if let` |
 | `functions` | stable | function values and inline functions |
+| `streams` | stable | `for r in q` over a struct with `next(q) -> T?`, when `stop(q)` is called |
 | `strings` | stable | `"..."`, `$"..."`, `@"..."` |
 | `numbers` | stable | integer and float types, conversions, printing |
 | `generics` | stable | `fn f[T: ord]`, `struct Pair[A, B]` |
 | `tools` | stable | `check fix fmt test run build outline spec explain`, `--release`, `--interpret`, exit codes; `eval`, `repl`, `watch`, `init`, `doctor`, `completion`, `test --filter --in --list --coverage --lcov`, `--time`, `--emit-c` and `FLEDGE_*` variables are experimental |
 | `lint` | experimental | the rules and codes FDG21xx of `fledge lint`, `// skip` |
+| `profile` | experimental | `fledge profile`, its JSON, `fledge_set_profiling` and `fledge_profile_*` |
 | `concurrency` | experimental | `parallel`, `spawn`, channels, `mutex`, `atomic`, `freeze`, rings, job graphs; the no-data-race rule stays |
 | `agents` | experimental | `context`, `query`, `api`, `impact`, `verify`, `mcp`, `fix --preview`, `spec --json`; their JSON may gain fields |
 | `shaders` | experimental | GPU functions, vector and matrix types, targets |

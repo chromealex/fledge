@@ -1,4 +1,27 @@
 {
+ "elsewhere": {
+  "win_align": "Windows"
+ },
+ "job_lists": {
+  "release": [
+   "build aarch64-apple-darwin",
+   "build x86_64-apple-darwin",
+   "build x86_64-unknown-linux-gnu",
+   "build aarch64-unknown-linux-gnu",
+   "build x86_64-pc-windows-gnu",
+   "test x86_64-apple-darwin language",
+   "test x86_64-apple-darwin std",
+   "test x86_64-apple-darwin graphics",
+   "test x86_64-pc-windows-gnu language",
+   "test x86_64-pc-windows-gnu std",
+   "test x86_64-pc-windows-gnu graphics",
+   "install aarch64-apple-darwin",
+   "install x86_64-apple-darwin",
+   "install x86_64-unknown-linux-gnu",
+   "install aarch64-unknown-linux-gnu",
+   "install x86_64-pc-windows-gnu"
+  ]
+ },
  "stages": {
   "01": {
    "acceptance": "Integrate existing branches; full suite green on exact head.",
@@ -14,7 +37,7 @@
      "id": "01.2",
      "what": "The full test suite passes on the commit, on this Mac",
      "needs": [
-      "run"
+      "suite"
      ]
     },
     {
@@ -358,7 +381,8 @@
      "what": "Clean install, run, test and release build on Linux x64, Linux arm64, macOS arm64, macOS x64 and Windows x64",
      "needs": [
       "ci"
-     ]
+     ],
+     "jobs": "release"
     },
     {
      "id": "10.2",
@@ -451,12 +475,32 @@
    ]
   },
   "13": {
-   "acceptance": "1040/1040 blocks; f16, ray query and mesh.",
+   "acceptance": "1,034 of 1,039 blocks use only features that exist (text search), 5 are left out by the owner's decision; proof by a random sample: 62 drawn blocks ported and valid for every target (HLSL with glslang only), 23 of them compared with the original on Metal; f16, ray query and mesh.",
    "items": [
     {
      "id": "13.1",
-     "what": "1040 of 1040 blocks compile and validate",
+     "what": "Every feature that AIVERSE's shader blocks need exists, except the five places left out (text search); on this commit the random sample holds: 62 drawn blocks ported and valid for every target (HLSL with glslang only), 23 of them compared with the original on Metal",
      "needs": [
+      "run",
+      "file"
+     ],
+     "note": "file: the seed, the list of the 60 blocks and their results",
+     "decision": [
+      {
+       "file": "RELEASE-1.0.md",
+       "text": "every feature they need exists, except five places left out (pointers in GPU buffers, draws\n  encoded on the GPU; rewrites are documented)"
+      },
+      {
+       "file": "RELEASE-1.0.md",
+       "text": "Proof: 60 blocks drawn at random before anybody looks at them are ported,\n  compile and validate; about ten are also drawn and compared with the original"
+      }
+     ]
+    },
+    {
+     "id": "13.3",
+     "what": "The five places have rewrites that are documented and tested",
+     "needs": [
+      "file",
       "run"
      ]
     },
@@ -773,7 +817,8 @@
      "what": "Five desktop archives with SHA-256, installed on clean runners",
      "needs": [
       "ci"
-     ]
+     ],
+     "jobs": "release"
     },
     {
      "id": "23.2",
@@ -798,7 +843,7 @@
      "id": "24.1",
      "what": "The full test suite passes on the release commit on every platform",
      "needs": [
-      "run",
+      "suite",
       "ci"
      ]
     },
@@ -815,6 +860,15 @@
      "needs": [
       "file"
      ]
+    },
+    {
+     "id": "24.4",
+     "what": "The release run of the tag itself is green: build, tests and install of all five targets, before anyone publishes",
+     "needs": [
+      "ci"
+     ],
+     "after": "tag",
+     "jobs": "release"
     }
    ]
   }

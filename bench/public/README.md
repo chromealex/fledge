@@ -4,6 +4,9 @@ Well-known suites that other languages are measured with, so Fledge's numbers ca
 Fledge's authors did not write. Each directory has its source (URL, commit, licence), the other languages' programs
 unchanged, the Fledge ports, how they were made, and tables with charts.
 
+**Preliminary.** Single runs can be wrong by 50 to 120 ms, because macOS corrected the time during the
+measurements ([why](../README.md#the-clock-of-macos)); the final run uses another clock. This concerns clbg, plb2, kostya, hanabi and awfy.
+
 | suite | what | Fledge ports |
 |---|---|---|
 | [clbg](clbg/README.md) | Computer Language Benchmarks Game: 10 tasks, official sizes and outputs, the fastest published C, C++, Rust, Go, Java, C#, Swift programs and the scripting languages | 10 |

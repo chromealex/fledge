@@ -19,6 +19,9 @@ test "names and long paths" {
 	assert join(csv.next(r)??[], "+")=="a+b"
 	assert join(csv.next(r)??[], "+")=="c+d"
 	assert csv.next(r)==none
+	let l = fs.lines(file)?
+	assert (fs.next(l)??"?")=="a,b"
+	fs.stop(l)
 	image.write(dir+"/b.png", image.new(2, 3, 0xFF000080))?
 	assert image.read(dir+"/b.png")?.height==3
 	log.to_file(dir+"/c.log")?

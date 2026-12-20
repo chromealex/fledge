@@ -1,0 +1,31 @@
+// The test scene on WebGL 2 in a browser: fledge build --target wasm32-browser web_gl.fdg (tests/scene.sh)
+use c
+use encoding
+use gl
+use js
+use page
+use scene
+use webgl
+
+fn main() {
+	page.fetch_text("scene.glsl", src => run(src))
+}
+
+fn run(src: str) {
+	let canvas = js.call1(js.global("document"), "getElementById", js.from_str("gl"))
+	let g = webgl.context(canvas)
+	if c.is_null(g) {
+		print("error: no WebGL 2")
+		return
+	}
+	// RGBA16F as a render target
+	if c.is_null(webgl.get_extension(g, "EXT_color_buffer_float")) {
+		print("error: no EXT_color_buffer_float")
+		return
+	}
+	let p = gl.programs(g, src)
+	for v in scene.variants() {
+		print($"picture {v} {encoding.base64(str(gl.draw(g, p, scene.make(v))))}")
+	}
+	print("done")
+}

@@ -8,6 +8,7 @@ Close to Go. Errors are a result type, not `(T, error)`; no methods or `defer`; 
 | `nil` | `int?` and `return none` |
 | `v, err := f(); if err != nil { return err }` | `let v = parse(s)?` |
 | `fmt.Errorf("x %d", n)` | `fn f(k: int) -> int! { fail($"x {k}") }` |
+| `for rows.Next()`, `iter.Seq` | `use fs`, `let l = fs.lines(path)?`, `for line in l { show(len(line)) }`, `if fs.err(l)!="" { fail(fs.err(l)) }`; your own: fledge spec streams |
 | `for i, x := range xs` | `for i in 0..len(xs) { show(xs[i]) }`; `for v in xs { }` |
 | `func (p P) Norm() float64` | `fn norm(p: Point) -> f64 { return p.x }` |
 | a struct by value, `[]P` of structs | `value struct V { x: f64, y: f64 }`: copied where stored; change items in place, `ps[0].x += 1.0` (spec/values.md); a plain struct is shared, like a pointer |

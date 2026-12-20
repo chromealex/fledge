@@ -158,7 +158,7 @@ test "threads share the rows of one query" {
 	assert !ended(late)
 	sqlite.close(db)
 	assert ended(late)
-	assert contains(late.err, "is closed")
+	assert contains(sqlite.err(late), "is closed")
 	sqlite.stop(late)
 	sqlite.stop(late)
 }

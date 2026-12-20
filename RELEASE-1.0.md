@@ -90,6 +90,10 @@
 Tagging v1.0.0 and publishing the GitHub release need the owner's approval; everything up to that is prepared on
 branches and merged into the integration branch.
 
+The run of release.yml for the tag builds every archive again, so the files of the draft are not those that were tried
+before. Before anyone publishes, `tools/release_evidence.py check EVIDENCE.json --tag v1.0.0` must pass: all `build` and
+`install` jobs of the run for the tag are green, and the tag has the commit and the version that were checked.
+
 ### macOS signing and notarization (release day, on the owner's Mac)
 
 CI (release.yml) builds every archive **unsigned** and makes a draft release. The two macOS archives are then

@@ -155,6 +155,8 @@ pub struct Program {
     hosts: Vec<Host>,
     types: Vec<HostType>,
     caps: Vec<Item>,
+    /// set by fledge_set_profiling
+    profile: crate::profile::Embedded,
 }
 
 /// What fledge_reload replaces.
@@ -920,6 +922,7 @@ fn compile(cx: &Context, src: &str) -> Result<Program, String> {
     Ok(Program {
         shape: std::sync::atomic::AtomicPtr::new(&*shape as *const Shape as *mut Shape),
         shapes: Mutex::new(vec![shape]),
+        profile: Default::default(),
         code,
         jit,
         last: Mutex::new(Keep::default()),
@@ -1073,10 +1076,19 @@ pub(crate) fn run(p: &Program, i: usize, vals: &[V], ret: &Sh, co: bool) -> Resu
             }
             r
         }
+        None if p.profile.on() && !co => profiled(p, i, vals, gauge.as_mut()),
         None => p.code.call(i, vals, p.room.load(Relaxed) as usize, gauge.as_mut()),
     };
     p.used.store(gauge.map_or(0, |g| g.used()), Relaxed);
     r
+}
+
+/// The same with fledge_set_profiling on; out of line, so that calls without it only read the flag.
+#[cold]
+#[inline(never)]
+fn profiled(p: &Program, i: usize, vals: &[V], gauge: Option<&mut Gauge>) -> Result<V, String> {
+    let _running = p.profile.call(i);
+    p.code.call(i, vals, p.room.load(Relaxed) as usize, gauge)
 }
 
 /// A call starts on this thread: the outermost one waits for other threads and sets the limits of `p`.
@@ -1282,6 +1294,46 @@ pub extern "C" fn fledge_steps(p: *mut Program) -> u64 {
 #[no_mangle]
 pub extern "C" fn fledge_is_jit(p: *mut Program) -> i32 {
     unsafe { p.as_ref() }.is_some_and(|p| p.jit.is_some()) as i32
+}
+
+/// EXPERIMENTAL: measure where calls of `p` spend their time (spec/profile.md), starting with an empty profile, or
+/// stop. Gives 0, or 1 when it cannot: for machine code, or on this system.
+#[no_mangle]
+pub extern "C" fn fledge_set_profiling(p: *mut Program, on: i32) -> i32 {
+    match unsafe { p.as_ref() } {
+        Some(p) if on == 0 || crate::profile::WORKS && p.jit.is_none() => {
+            p.profile.set(on != 0);
+            0
+        }
+        _ => 1,
+    }
+}
+/// The profile as folded stacks with nanoseconds. Gives the bytes it needs with the final 0, or 0 when there is
+/// none; copies it to `out` only when `capacity` is enough.
+#[no_mangle]
+pub extern "C" fn fledge_profile_folded(p: *mut Program, out: *mut c_char, capacity: usize) -> usize {
+    profile_text(p, out, capacity, false)
+}
+/// The same for speedscope.app.
+#[no_mangle]
+pub extern "C" fn fledge_profile_speedscope(p: *mut Program, out: *mut c_char, capacity: usize) -> usize {
+    profile_text(p, out, capacity, true)
+}
+fn profile_text(p: *mut Program, out: *mut c_char, capacity: usize, scope: bool) -> usize {
+    let Some(p) = (unsafe { p.as_ref() }) else { return 0 };
+    let numbers = p.code.numbers();
+    let funcs = &p.shape().prog.funcs;
+    let t = p.profile.text(&|i| funcs.get(i).map_or("?".into(), |f| f.name.clone()), &|c| numbers.get(&c).copied(), scope);
+    if t.is_empty() {
+        return 0;
+    }
+    if !out.is_null() && capacity > t.len() {
+        unsafe {
+            std::ptr::copy_nonoverlapping(t.as_ptr(), out as *mut u8, t.len());
+            *out.add(t.len()) = 0;
+        }
+    }
+    t.len() + 1
 }
 
 #[no_mangle]

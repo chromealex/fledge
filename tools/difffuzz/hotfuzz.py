@@ -75,12 +75,13 @@ def program(r, name):
         call = "step(all, more, old, i)" if not deep else "between(all, more, old, i)"
         rounds = r0
         return HEAD + f"""
-fn step(all: [Node], more: [Node], old: Node, i: int) {{
+fn step(all: [Node], more: [Node], old: Node, i: int) -> int {{
 	{body}
+	return {k}
 }}
 
-fn between(all: [Node], more: [Node], old: Node, i: int) {{
-	step(all, more, old, i)
+fn between(all: [Node], more: [Node], old: Node, i: int) -> int {{
+	return step(all, more, old, i)
 }}
 
 fn version() -> int {{
@@ -91,12 +92,19 @@ fn main() {{
 	let all = [node(0)]
 	let old = node(7)
 	var since = 0
+	var seen = 1
 	for i in 1..3000 {{
 		let more = [node(i)]
 		let waste = map(range(0, 20), k => text(k*i))
-		{call}
+		// new code never goes back to old code, and no function stays behind
+		let v = version()
+		if v < seen {{ print("SELFCHECK failed: the old code came back") }}
+		seen = v
+		let did = {call}
+		if did < seen {{ print("SELFCHECK failed: old and new code together") }}
+		seen = did
 		if i == 3 {{ fs.copy("next", "{name}")? }}
-		if version() == 1 {{ time.sleep(2) }} else {{ since++ }}
+		if seen == 1 {{ time.sleep(2) }} else {{ since++ }}
 		for x in all {{ if !good(x) {{ print("SELFCHECK failed: all") }} }}
 		if !good(old) || !good(more[0]) || len(waste) != 20 {{ print("SELFCHECK failed: old") }}
 		if since > {rounds} {{
@@ -133,10 +141,10 @@ def main():
         seed = a.seed * 1000 + st["inputs"]
         r = random.Random(seed)
         old, new = program(r, "p.fdg")
+        mode = r.choice([[], [], ["--interpret"]])
         for n, s in (("p.fdg", old), ("next", new)):
             with open(os.path.join(work, n), "w") as fh:
                 fh.write(s)
-        mode = r.choice([[], [], ["--interpret"]])
         rc, out, err = clock.run(["sh", "-c", 'cd "$0" && exec "$@"', work, fledge, "run", "--hot", *mode, "p.fdg"], timeout=60, env=ENV)
         st["inputs"] += 1
         st["restart"] += rc == 75

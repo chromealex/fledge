@@ -195,7 +195,7 @@ def levels(tmp, rust):
             for v in [v for v in pr if v != "fledge --release"]:
                 at = {x: run(v, p, x, k) for x in range(1, 10)}
                 near = min(at, key=lambda x: abs(at[x][1] / own[1] - 1) if at[x][1] > own[1] else abs(own[1] / at[x][1] - 1))
-                for what, x in (("default", 6), ("nearest", near)):
+                for what, x in (("default", 6), ("nearest", near), ("highest", 9)):
                     s, ms = at[x]
                     cells.append(f"{s} in {ms:.2f} ms" + (f" (level {x})" if what == "nearest" else ""))
                     ratios.setdefault((v, what), []).append((s / own[0], ms / own[1]))
@@ -203,7 +203,7 @@ def levels(tmp, rust):
             print(f"{n}: done", file=sys.stderr, flush=True)
         if not rows:
             continue
-        heads = ["Fledge", *[f"{name[v]}, {w}" for v in pr if v in name for w in ("level 6, its default", "level nearest in time")]]
+        heads = ["Fledge, its only level", *[f"{name[v]}, {w}" for v in pr if v in name for w in ("level 6, its default", "level nearest in time", "level 9, its highest")]]
         say(f"\n### PNG, {part}, opaque, the others given RGB: bytes and time of one write\n\n| | " + " | ".join(heads) + " |\n|---|" + "---:|" * len(heads))
         for r in rows:
             say(r)

@@ -1289,7 +1289,9 @@ static void h_answer(h_conn *c, h_worker *w, h_req *q) {
 
 // Checks a chunked body in b[0..n) from st->ck_r on, and keeps how far it got, so that each byte is looked at
 // once however the body comes. move: decodes it in place, from the start (only when all of it is there).
-// The length of the body; -1 when more is needed; -2 when it is wrong; -3 when it is too large.
+// The length of the body; -1 when more is needed; -2 when it is wrong; -3 when it is too large. Every limit is on
+// what came so far, so the answer is the same however the bytes are cut (tests/pieces.sh).
+#define H_CHUNK_LINE 4096      // a chunk's size and extensions, without CRLF
 static long h_chunks(char *b, size_t n, size_t *ck_r, size_t *ck_w, size_t max, int move) {
     size_t r = *ck_r, w = *ck_w;
     for (;;) {
@@ -1303,16 +1305,16 @@ static long h_chunks(char *b, size_t n, size_t *ck_r, size_t *ck_w, size_t max, 
         if (r >= n) return -1;
         if (r == s) return -2;
         size_t e = r;
-        while (e < n && (b[e] == ' ' || b[e] == '\t')) e++;
+        while (e < n && (b[e] == ' ' || b[e] == '\t')) if (e++ - s >= H_CHUNK_LINE) return -2;
         if (e < n && b[e] == ';') {
             while (e < n && b[e] != '\r') {
                 unsigned char ch = (unsigned char)b[e];
                 if ((ch < 0x20 && ch != '\t') || ch == 0x7f) return -2;
-                if (e - s > 4096) return -2;
+                if (e - s >= H_CHUNK_LINE) return -2;
                 e++;
             }
         }
-        if (e + 1 >= n) return e - s > 4096 ? -2 : -1;
+        if (e + 1 >= n) return -1;
         if (b[e] != '\r' || b[e + 1] != '\n') return -2;
         r = e + 2;
         if (size == 0) { // trailer fields, then an empty line; checked like headers, then dropped
@@ -1477,7 +1479,8 @@ static void h_requests(h_conn *c, h_worker *w) {
             long body = h_chunks(end, n - head, &r, &wn, srv->max_body, 0);
             c->ck_r = r; c->ck_w = wn;
             if (body == -2) { h_simple(c, w, 400, "Bad Request: chunked body\n", 1); break; }
-            if (body == -3 || (body == -1 && n - head > srv->max_body * 2 + H_MAX_HEAD)) { h_simple(c, w, 413, "Content Too Large\n", 1); break; }
+            // the bytes on the wire have a limit too: those that came so far, or all of the body's
+            if (body == -3 || (body != -2 && (body == -1 ? n - head : c->ck_r) > srv->max_body * 2 + H_MAX_HEAD)) { h_simple(c, w, 413, "Content Too Large\n", 1); break; }
             if (body == -1) {
                 if (wait_continue && n == head) { h_puts(&c->out, "HTTP/1.1 100 Continue\r\n\r\n"); c->continued = 1; }
                 break;
@@ -1597,8 +1600,9 @@ static int h_serve_conn(h_worker *w, h_conn *c) {
     while (!c->closing) {
         if (c->out.n - c->out_at > H_OUT_MAX) break; // answers pile up: read again once they are sent
         if (c->in.cap - c->in.n < 16384) {
-            size_t cap = c->in.cap ? c->in.cap * 2 : 16384;
-            if (cap > s->max_body * 2 + H_MAX_HEAD * 4) return 0;
+            size_t cap = c->in.cap ? c->in.cap * 2 : 16384, most = s->max_body * 2 + H_MAX_HEAD * 4;
+            if (cap > most) cap = most; // above every limit of h_requests, which answers first
+            if (cap - c->in.n < 16384) return 0;
             char *p = realloc(c->in.p, cap);
             if (!p) return 0;
             c->in.p = p; c->in.cap = cap;

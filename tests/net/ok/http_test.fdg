@@ -15,6 +15,10 @@ fn handle(r: http.Request) -> http.Response {
 		let parts = array(n/10, "0123456789")
 		return http.text(200, join(parts, ""))
 	}
+	if r.path=="/moved" {
+		let h = {"location": "/big?n=100000"}
+		return http.Response { status: 302, headers: h, body: join(array(20000, "moved"), "") }
+	}
 	if r.path=="/bytes" {
 		return http.Response { status: 200, headers: {"content-type": "application/octet-stream"}, body: "a"+chr(0)+"b"+chr(255) }
 	}
@@ -82,6 +86,15 @@ test "large bodies both ways" {
 	let big = http.get(base(s)+"/big?n=3000000")?
 	assert len(big.body)==3000000
 	assert slice(big.body, 2999990, 3000000)=="0123456789"
+	// around the size from which a body is written into its text at once
+	for n in [65530, 65540, 100000] {
+		let b = http.get(base(s)+"/big?n="+str(n))?.body
+		assert len(b)==n
+		assert slice(b, n-10, n)=="0123456789"
+		assert !contains(b, chr(0))
+	}
+	// the body of a redirect is not part of the answer
+	assert len(http.get(base(s)+"/moved")?.body)==100000
 	let r = http.request("POST", base(s)+"/echo")
 	r.body = join(array(200000, "abcde"), "")
 	let e = http.send(r)?

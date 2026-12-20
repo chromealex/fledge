@@ -346,6 +346,13 @@ impl Files {
             None => self.local(path),
         }
     }
+    /// Where the files should be that a `use` did not find.
+    pub fn absent(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.all.iter().flat_map(|f| &f.uses).filter(|u| u.file.is_none()).map(|u| self.shown(&u.path)).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
     fn local(&self, path: &str) -> String {
         let p = match path.strip_prefix('@').and_then(|p| p.split_once('/')) {
             Some((id, sub)) => match self.pkgs.as_ref().and_then(|k| k.pkgs.get(id)) {
@@ -969,7 +976,8 @@ impl Files {
         // interfaces and operators become enums, functions and generic functions: src/iface.rs
         if !prog.ifaces.is_empty() || !prog.impls.is_empty() || prog.funcs.iter().any(|f| is_op_name(&f.name)) {
             let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);
-            errs.extend(crate::iface::lower(&mut prog, &|s| self.at(s), &uses));
+            let label = |f: usize| last(&self.all[f].path).to_string();
+            errs.extend(crate::iface::lower(&mut prog, &|s| self.at(s), &uses, &label));
         }
         // Names cannot be resolved reliably when a whole item failed to parse, or in files that use such a file.
         if !one || good[0] || uses.is_some() {

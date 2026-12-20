@@ -71,6 +71,7 @@ shader(
     name="deferred", group="lighting", what="deferred lighting of a G-buffer by 6 point lights (Phong)",
     up=[SASCHA + (["shaders/glsl/deferred/deferred.frag", "shaders/hlsl/deferred/deferred.frag"],)],
     entry="deferred", stage="frag", kind="render", sizes=SCREENS, target=lambda s: s, res=deferred_res,
+    port_bindings={4: "lights", 5: "view"},  # the Slang and Rust ports have two buffers, the Fledge port one uniform block
     original={"lang": "glsl", "file": f"{UP}/sascha-deferred/deferred.frag.glsl"},
     hlsl={"lang": "hlsl", "file": f"{UP}/sascha-deferred/deferred.frag.hlsl", "entry": "main"},
     alias={"original": {"samplerposition": "position", "samplerpositionSmplr": "smp", "samplerNormal": "normals", "samplerNormalSmplr": "smp",

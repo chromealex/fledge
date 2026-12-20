@@ -2648,6 +2648,10 @@ impl Program {
         self.codes[i].store(code, Ordering::Release);
         self.funcs[i].store(at, Ordering::Release);
     }
+    /// The number of each function by its bytecode, as vm.c names it (src/profile.rs).
+    pub fn numbers(&self) -> HashMap<u64, usize> {
+        self.codes.iter().enumerate().map(|(i, c)| (c.load(Ordering::Acquire) as u64, i)).filter(|(c, _)| *c != 0).collect()
+    }
     /// How many functions the table has room for.
     pub fn room(&self) -> usize {
         self.funcs.len()
@@ -2744,9 +2748,9 @@ pub fn on_big_stack<R: Send>(f: impl FnOnce() -> R + Send) -> R {
     })
 }
 
-/// `fledge run --interpret`; with `hot`, the main file, its functions are reloaded when its files change
-/// (`--hot`, src/hot.rs).
-pub fn run(p: &Prog, prog_args: &[CString], time: bool, hot: Option<&str>) {
+/// `fledge run --interpret`; with `hot`, the main file and the texts of all files, its functions are reloaded when
+/// they change (`--hot`, src/hot.rs).
+pub fn run(p: &Prog, prog_args: &[CString], time: bool, hot: Option<(&str, crate::hot::Texts)>) {
     let i = crate::need_main(p);
     load(p);
     on_big_stack(|| {
@@ -2763,9 +2767,10 @@ pub fn run(p: &Prog, prog_args: &[CString], time: bool, hot: Option<&str>) {
         start_threads(&prog);
         std::thread::scope(|s| {
             let (stop, stopped) = std::sync::mpsc::channel::<()>();
-            if let Some(file) = hot {
+            if let Some((file, seen)) = hot {
+                crate::hot::started();
                 let (prog, cur) = (&prog, p.clone());
-                s.spawn(move || crate::hot::watch(file, cur, prog.room(), false, stopped, &mut |plan| unsafe { prog.install(&plan.prog, &plan.install, &Deny::default()) }));
+                s.spawn(move || crate::hot::watch(file, seen, cur, prog.room(), false, stopped, &mut |plan| unsafe { prog.install(&plan.prog, &plan.install, &Deny::default()) }));
             }
             unsafe {
                 tn_init();
@@ -2860,7 +2865,7 @@ pub fn raise(msg: V) -> ! {
 fn load(p: &Prog) {
     if let Err(e) = prepare(p) {
         println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0009\",\"message\":{}}}]}}", crate::diag::esc(&e));
-        std::process::exit(1)
+        crate::exit(1)
     }
 }
 
