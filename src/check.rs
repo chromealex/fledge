@@ -4507,6 +4507,9 @@ impl<'a> Checker<'a> {
     /// a name, or a call gives it. `top`: e is x itself; further in, a name is meant to be shared (spec/values.md).
     /// What is written new, src/anew.rs makes for each place.
     fn one_for_all(&mut self, n: &Expr, e: &Expr, top: bool) {
+        if let Some(lit) = crate::anew::checked_literal(e) {
+            return self.one_for_all(n, lit, top);
+        }
         match &e.k {
             EK::Array(v) => return v.iter().for_each(|x| self.one_for_all(n, x, false)),
             // a `T?` around the value is not written

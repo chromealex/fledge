@@ -80,5 +80,41 @@ test "copy is a snapshot, an inner name remains shared" {
 	assert len(empty)==0
 }
 
+struct Cell {
+	n: int
+	invariant n>=0
+}
+
+test "a checked initializer evaluates once and leaves independent cells" {
+	let b = Box { n: 0, row: [] }
+	let a = array(2, Cell { n: bump(b) })
+	a[0].n = 9
+	assert a[1].n==1&&b.n==1
+	let none_here = array(0, Cell { n: bump(b) })
+	assert b.n==2&&len(none_here)==0
+	let outer = array(2, [Cell { n: bump(b) }])
+	outer[0][0].n = 4
+	assert outer[1][0].n==3&&b.n==3
+}
+
+fn shallow(copies: [[[int]]]) {
+	copies[0][0][0] = 9
+	assert copies[1][0][0]==9
+	copies[0][0] = [7]
+	assert copies[1][0][0]==9
+}
+
+test "shallow operations share the input items and own the result container" {
+	shallow(array(2, copy([[1]])))
+	shallow(array(2, filter([[1]], x => true)))
+	shallow(array(2, map([[1]], x => x)))
+	let named = [[1]]
+	shallow(array(2, copy(named)))
+	assert named[0][0]==9
+	let fresh = array(2, map([1], x => [x]))
+	fresh[0][0][0] = 7
+	assert fresh[1][0][0]==1
+}
+
 fn main() {
 }

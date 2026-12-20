@@ -25,6 +25,10 @@ Tests: sharing.fdg, copies.fdg and order.fdg in tests/semantics, with the same o
   a number, a str or a value struct there. A user function returning an array, map or shared struct, or a
   reference alone as in `array(2, row)`, gives FDG0032. Use `array(2, copy(row))` for a shallow copy in each
   place or `map(range(0, 2), i => row)` to share one row. The same rules apply to concrete generic types.
+  The input of a shallow operation such as `copy`, `filter` or `map` is evaluated once. With
+  `array(2, copy([[1]]))`, each slot has its own outer array and both contain the same inner `[1]`.
+  The same holds for `filter([[1]], x => true)` and `map([[1]], x => x)`. A new array in the result of
+  the callback, as in `array(2, map([1], x => [x]))`, is fresh in each slot.
   Channels, locks and functions are shared.
 - `sort`, `sort_by` and `reverse` change the array itself. `sort_by` keeps the order of items with equal keys.
 - An inline function captures the value that a variable has when the function is made: `var k = 10`, `let f = t => t+k`,

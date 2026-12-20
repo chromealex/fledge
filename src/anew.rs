@@ -19,6 +19,17 @@ pub fn anew(p: &mut Prog) {
             }
             let x = a.pop().unwrap();
             let n = a.pop().unwrap();
+            if simple(&x) {
+                // A plain literal needs no saved environment. Leave the constructor
+                // visible to the ownership pass, including inside assignment loops.
+                let zero = ex(EK::Int(0), e.sp, Ty::Int);
+                let list = call("array", B::Array, vec![n, zero], e.sp, Ty::Arr(Box::new(Ty::Int)));
+                let id = f.locals.len();
+                f.locals.push(Ty::Int);
+                let body = ex(EK::Fun(vec![("_".into(), e.sp, id)], Box::new(x)), e.sp, Ty::Void);
+                *e = Expr { paren: e.paren, ..call("map", B::Map, vec![list, body], e.sp, e.ty.clone()) };
+                return;
+            }
             // The initializer of this inner array is evaluated after n, before
             // the size check, just as in an ordinary array call.
             let ctor = m.constructor(x);
@@ -29,6 +40,26 @@ pub fn anew(p: &mut Prog) {
         let made = m.made;
         p.funcs.extend(made);
     }
+}
+
+/// No field or subscript reads, calls or arithmetic. A later expression
+/// must never change a value between its source read and the first slot.
+fn simple(e: &Expr) -> bool {
+    match &e.k {
+        EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => true,
+        EK::Array(v) | EK::Variant(_, _, v) => v.iter().all(simple),
+        EK::Struct(_, v) => v.iter().all(|i| simple(&i.val)),
+        EK::Map(v) => v.iter().all(|(k, x)| simple(k) && simple(x)),
+        _ => false,
+    }
+}
+
+/// contracts::lower wraps literals with an internal S'inv(S { ... }) call.
+/// The apostrophe cannot occur in a user function name.
+pub(crate) fn checked_literal(e: &Expr) -> Option<&Expr> {
+    let EK::Call(name, _, a, Callee::User(_)) = &e.k else { return None };
+    let [lit @ Expr { k: EK::Struct(..), .. }] = a.as_slice() else { return None };
+    (name.ends_with("'inv") && lit.ty == e.ty).then_some(lit)
 }
 
 /// The explicit shared fill needs just one array. A plain local is read
@@ -94,6 +125,9 @@ impl Recipe {
 
 impl Maker<'_> {
     fn fresh(&self, x: &Expr) -> bool {
+        if let Some(lit) = checked_literal(x) {
+            return self.fresh(lit);
+        }
         match &x.k {
             EK::Array(_) | EK::Map(_) => true,
             EK::Struct(_, _) => matches!(x.ty, Ty::Struct(i) if !self.values[i]),
@@ -132,6 +166,35 @@ impl Maker<'_> {
         ex(EK::Closure(id, recipe.args), sp, f)
     }
 
+    /// Check the initialized value in place, before any later argument and
+    /// even if there are no slots. Keep its saved inputs, not the struct.
+    fn checked(&mut self, mut check: Expr, r: &mut Recipe) -> Expr {
+        let (ty, sp) = (check.ty.clone(), check.sp);
+        let EK::Call(_, _, a, _) = &mut check.k else { unreachable!() };
+        let ctor = self.constructor(a.pop().unwrap());
+        let local = ex(EK::Var("make".into(), 0), sp, ctor.ty.clone());
+        a.push(ex(EK::CallFn(Box::new(local.clone()), vec![]), sp, ty.clone()));
+        let id = self.start + self.made.len();
+        let name = format!("{} check_array{}", self.name, self.made.len());
+        self.made.push(Func {
+            name: name.clone(),
+            sp,
+            params: vec![],
+            ret: None,
+            body: vec![Stmt { k: SK::Expr(check), sp }, Stmt { k: SK::Return(Some(local)), sp }],
+            is_test: false,
+            ext: None,
+            nparams: 1,
+            locals: vec![ctor.ty.clone()],
+            ret_ty: ctor.ty.clone(),
+            env: Layout::default(),
+            has: 0,
+        });
+        let saved = ctor.ty.clone();
+        let make = r.capture(ex(EK::Call(name, sp, vec![ctor], Callee::User(id)), sp, saved));
+        ex(EK::CallFn(Box::new(make), vec![]), sp, ty)
+    }
+
     fn again(&mut self, mut e: Expr, r: &mut Recipe) -> Expr {
         if matches!(e.k, EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_)) {
             return e;
@@ -140,6 +203,9 @@ impl Maker<'_> {
         if !self.fresh(&e) {
             let x = r.capture(e);
             return if matches!(ty, Ty::Struct(i) if self.copies[i]) { call("copy", B::Copy, vec![x], sp, ty) } else { x };
+        }
+        if checked_literal(&e).is_some() {
+            return self.checked(e, r);
         }
         match &mut e.k {
             EK::Array(v) | EK::Variant(_, _, v) => {

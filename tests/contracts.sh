@@ -78,6 +78,7 @@ fn main() {
 		}
 		"changed" => shrink(Range { lo: 1, hi: 2 })
 		"hidden" => print(hidden(10))
+		"empty-array" => print(len(array(0, Range { lo: 5, hi: 1 })))
 		_ => print("ok")
 	}
 }
@@ -113,10 +114,12 @@ check optional 'ensures result < len(xs) of find failed: result = 2, len(xs) = 2
 check error 'ensures result != 13 of parse failed: result = 13, s = \"13\"' 33
 check str 'requires starts_with(name, \"A\") of greet failed: name = \"bob\"' 59 41
 check literal 'invariant lo <= hi of Range failed: lo = 5, hi = 1' 4
+check empty-array 'invariant lo <= hi of Range failed: lo = 5, hi = 1' 4
 check hidden 'ensures result > n of hidden failed: result = 5, n = 10' 45
 check changed 'invariant lo <= hi of Range failed: lo = 3, hi = 2' 4
 
 # --no-contracts: the same program runs on
+[ "$(./off empty-array | tail -1)" = 0 ] || fail "--no-contracts empty array"
 [ "$(./off requires | tail -1)" = 0 ] || fail "--no-contracts: $(./off requires)"
 [ "$(./off ensures | tail -1)" = -5 ] || fail "--no-contracts ensures"
 for m in "" --interpret; do
