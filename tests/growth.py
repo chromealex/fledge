@@ -274,6 +274,8 @@ def value_cases():
                 yield f"{kind}, {way}, {place}", put(before), put(store), size.replace("X", put(last)) if last else "t"
     for name, body in BODIES.items():
         yield name, "var t = 0", body, "t"
+    yield ("a function invokes a private callback field", "let h = Handler { read: row => len(row) }\n\tvar t = 0",
+           "t += apply_row(h, i)", "t")
 
 
 # The program tells its own peak, so that what the compiler needed before does not count. On macOS that is the footprint:
@@ -324,6 +326,15 @@ def programs(fledge, d):
     for kind in [*TYPES, "a function"]:
         cases = [c for c in value_cases() if c[0].startswith(kind + (", " if kind in TYPES else ""))]
         own = []
+        if kind == "a function":
+            own.append("""struct Handler {
+	read: fn([int]) -> int
+}
+
+fn apply_row(h: Handler, i: int) -> int {
+	return h.read(array(10, i))
+}
+""")
         for k, (ty, empty, _, _) in TYPES.items():
             own.append(f"struct W_{k} {{\n\tv: {ty}\n}}\n\nvar g_{k}: {ty} = {empty}\n\nfn none_{k}() -> {ty} {{\n\tlet e: {ty} = {empty}\n\treturn e\n}}\n\nfn put_{k}(w: W_{k}, v: {ty}) {{ w.v = v }}\n")
         yield cases, source(["json"], HEAD + "\n" + "\n".join(own), cases,

@@ -20,8 +20,35 @@ pub fn lift(p: &mut Prog) {
     }
 }
 
-/// A direct call with a known, capture-free function argument can use a
-/// private copy of the callee. Call the lifted function with its original
+/// A fresh local whose sole use is a call argument cannot already have
+/// another name in the caller. Include captures and assignment targets
+/// when counting uses. A repeated call in a loop is still one use site.
+fn private_callbacks(body: &mut [Stmt]) -> std::collections::HashMap<usize, (usize, usize)> {
+    let mut fields = std::collections::HashMap::new();
+    for s in body.iter() {
+        let SK::Let(_, _, _, false, _, init, local) = &s.k else { continue };
+        let EK::Struct(_, inits) = &init.k else { continue };
+        for item in inits {
+            let EK::Closure(target, caps) = &item.val.k else { continue };
+            if caps.is_empty() && matches!(item.val.ty, Ty::Fn(..)) {
+                fields.insert(*local, (item.idx, *target));
+                break;
+            }
+        }
+    }
+    if !fields.is_empty() {
+        let mut used = crate::fast::Ids::default();
+        each_expr(body, &mut |x| {
+            if let Some(id) = crate::fast::var(x) {
+                if fields.contains_key(&id) && !used.insert(id) { fields.remove(&id); }
+            }
+        });
+    }
+    fields
+}
+
+/// A direct call with a known, capture-free function argument or field
+/// can use a private copy of the callee. Call the lifted function with its original
 /// environment, so effects and escapes come from its actual body rather
 /// than the conservative summary of an unknown function value.
 pub fn direct_arguments(p: &mut Prog) {
@@ -34,29 +61,48 @@ pub fn direct_arguments(p: &mut Prog) {
     let mut indirect = std::collections::HashSet::new();
     for caller in 0..original {
         let mut body = std::mem::take(&mut p.funcs[caller].body);
+        let fields = private_callbacks(&mut body);
         each_expr(&mut body, &mut |e| {
             let EK::Call(name, _, args, Callee::User(id)) = &mut e.k else { return };
             if *id == caller || *id >= original || p.funcs[*id].ext.is_some() { return; }
             for (param, arg) in args.iter().enumerate() {
-                let EK::Closure(target, caps) = &arg.k else { continue };
-                if !caps.is_empty() || *target >= original || !matches!(arg.ty, Ty::Fn(..)) { continue; }
-                let key = (*id, param, *target);
-                if indirect.contains(&(*id, param)) || count[*id] >= LIMIT && !copies.contains_key(&key) { continue; }
+                let (field, target) = match &arg.k {
+                    EK::Closure(target, caps) if caps.is_empty() && matches!(arg.ty, Ty::Fn(..)) => (None, *target),
+                    EK::Var(_, local) => {
+                        let Some(&(field, target)) = fields.get(local) else { continue };
+                        (Some(field), target)
+                    }
+                    _ => continue,
+                };
+                if target >= original { continue; }
+                let key = (*id, param, field, target);
+                if indirect.contains(&(*id, param, field)) || count[*id] >= LIMIT && !copies.contains_key(&key) { continue; }
                 let index = copies.entry(key).or_insert_with(|| {
                     let mut f = p.funcs[*id].clone();
-                    let mut changed = false;
+                    let (mut uses, mut other, mut calls) = (0, 0, 0);
+                    let owner = |e: &Expr| crate::fast::var(e) == Some(param) && e.ty == arg.ty;
                     each_expr(&mut f.body, &mut |x| {
+                        if let Some(idx) = field {
+                            if crate::fast::var(x) == Some(param) { uses += 1; }
+                            if matches!(&x.k, EK::Field(o, .., i) if owner(o) && *i != idx) { other += 1; }
+                        }
                         let EK::CallFn(g, a) = &mut x.k else { return };
-                        if crate::fast::var(g) != Some(param) || g.ty != arg.ty { return; }
-                        // Parameters are immutable. Never substitute a different
-                        // local or an alias of the parameter.
+                        match field {
+                            None if owner(g) => {}
+                            Some(idx) if matches!(&g.k, EK::Field(o, .., i) if owner(o) && *i == idx) => {}
+                            _ => return,
+                        }
+                        // Preserve the actual environment as the first argument.
                         let mut passed = vec![(**g).clone()];
                         passed.append(a);
-                        x.k = EK::Call(p.funcs[*target].name.clone(), g.sp, passed, Callee::User(*target));
-                        changed = true;
+                        x.k = EK::Call(p.funcs[target].name.clone(), g.sp, passed, Callee::User(target));
+                        calls += 1;
                     });
-                    if !changed {
-                        indirect.insert((*id, param));
+                    // Every use of a struct parameter must select another
+                    // field or invoke this one. This excludes passing or
+                    // capturing the owner and assigning the callback itself.
+                    if calls == 0 || field.is_some() && uses != other + calls {
+                        indirect.insert((*id, param, field));
                         return None;
                     }
                     count[*id] += 1;

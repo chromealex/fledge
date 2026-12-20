@@ -1,5 +1,5 @@
 // As frame.fdg, and the frame calls a function value.
-// rounds: 20000, grows: what a function value stores is not known
+// rounds: 20000, flat
 use json
 
 struct Item {

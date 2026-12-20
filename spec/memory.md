@@ -157,6 +157,9 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
 
 - When a direct call passes a capture-free function literal, the compiler can specialize the callee and
   check the effects of that function. For example, grouping by `x => len(x)` need not keep a round alive.
+  A fresh struct can carry the function in a field. Its immutable local must appear only at that
+  call site. The callee may invoke the field and access other fields. Passing the struct on or
+  replacing the function keeps the indirect call. See tests/rounds/frame_value.fdg.
   A function that saves its arguments still retains them. Reload, tracing, profiling and coverage keep
   the original indirect call.
 - These loops still free nothing per round: one that calls an unknown function value; one that calls a function which stores a

@@ -55,5 +55,57 @@ test "the original call remains available after distinct specializations" {
 	assert apply(a, x => x[0]+11)==22
 }
 
+struct Handler {
+	bias: int
+	read: fn([int]) -> int
+}
+
+fn respond(h: Handler, i: int) -> int {
+	let row = [i]
+	return h.read(row)+h.bias
+}
+
+fn change_handler(h: Handler, i: int) -> int {
+	let alias = h
+	alias.read = x => x[0]+10
+	return h.read([i])
+}
+
+fn replace_handler(h: Handler, i: int) -> int {
+	let first = h.read([i])
+	h.read = x => x[0]*2
+	return first+h.read([i])
+}
+
+test "private owners keep distinct callbacks and their effects" {
+	let a = Handler { bias: 2, read: x => len(x) }
+	let b = Handler { bias: 3, read: x => x[0] }
+	let extra = 20
+	let c = Handler { bias: 4, read: x => x[0]+extra }
+	assert respond(a, 5)==3
+	assert respond(b, 5)==8
+	assert respond(c, 5)==29
+	let start = len(saved)
+	let h = Handler { bias: 1, read: x => remember(x) }
+	for i in 0..2048 {
+		assert respond(h, i)==i%2+1
+	}
+	for i in 0..2048 {
+		assert saved[start+i][0]==i
+	}
+}
+
+test "replacing a callback by either name affects the next call" {
+	let a = Handler { bias: 1, read: x => len(x) }
+	let alias = a
+	alias.read = x => x[0]
+	assert respond(a, 7)==8
+	let b = Handler { bias: 2, read: x => len(x) }
+	assert change_handler(b, 7)==17
+	let c = Handler { bias: 1, read: x => len(x) }
+	assert replace_handler(c, 7)==15
+	assert replace_handler(Handler { bias: 0, read: x => x[0] }, 8)==24
+}
+
 fn main() {
 }
