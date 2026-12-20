@@ -334,7 +334,13 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
             let mut parts = t.split(DEF);
             u.push_str(parts.next().unwrap());
             while let (Some(i), Some(rest)) = (parts.next(), parts.next()) {
-                u.push_str(if open(i.parse::<usize>().unwrap()) { "" } else { "static " });
+                let i = i.parse::<usize>().unwrap();
+                if !open(i) {
+                    u.push_str("static ");
+                    if lib.is_none() && dbg.is_none() && !trace && enum_reader(p, &p.funcs[i], sizes[at[i]]) {
+                        u.push_str("inline ");
+                    }
+                }
                 u.push_str(rest);
             }
             if one || dbg.is_some() { head.all() + &u } else { needs.head(&head, &u) + &u }
@@ -413,6 +419,79 @@ fn lines_of_inlined_checks_keep_their_own_file() {
     assert_eq!(encoded_line(starts, base, 25), (3 << 24) | 1);
     assert_eq!(encoded_line(starts, (0, 0), 25), (3 << 24) | 1);
     assert_eq!(encoded_line(&[], (0, 0), 25), 25);
+}
+
+/// In a small leaf, a caller may already know the tag of the argument.
+/// Hint at inlining so the C compiler can share that check with the caller.
+fn enum_reader(p: &Prog, f: &Func, bytes: usize) -> bool {
+    if bytes > 2000 {
+        return false;
+    }
+    let Some(m) = f.body.first().and_then(fast::match_of) else { return false };
+    let Some(arg) = fast::var(&m.on) else { return false };
+    if arg >= f.nparams || !matches!(m.on.ty, Ty::Enum(_, 0)) || p.is_value(&m.on.ty) {
+        return false;
+    }
+    fn leaf(e: &Expr) -> bool {
+        match e.k {
+            EK::Call(_, _, _, Callee::Builtin(B::Print | B::Exit | B::Len)) => {}
+            EK::Call(..) | EK::CallFn(..) | EK::Func(_) | EK::Fun(..) | EK::Closure(..) => return false,
+            _ => {}
+        }
+        let mut ok = true;
+        fast::parts(e, &mut |x| ok = ok && leaf(x));
+        ok
+    }
+    fn short(body: &[Stmt]) -> bool {
+        body.iter().all(|s| {
+            !matches!(s.k, SK::For(..) | SK::While(..) | SK::Each(..))
+                && fast::exprs(s).into_iter().all(|(e, _)| leaf(e))
+                && fast::blocks(s).into_iter().all(short)
+        })
+    }
+    short(&f.body)
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+#[test]
+fn inline_enum_reader() {
+    let source = r#"
+enum Item { End, More(int, Item) }
+fn head(x: Item) -> int {
+    match x {
+        End => return 0
+        More(v, _) => return v
+    }
+}
+fn total(x: Item) -> int {
+    match x {
+        End => return 0
+        More(v, y) => return v+total(y)
+    }
+}
+fn twice(x: Item) -> int {
+    match x {
+        End => return 0
+        More(_, _) => return head(x)*2
+    }
+}
+fn main() {
+    let x = More(4, End)
+    print(head(x)+total(x)+twice(x))
+}
+"#;
+    let name = "reader.fdg";
+    let mut files = crate::modules::Files::read(name, [(name.into(), source.into())].into()).unwrap();
+    let p = files.front().ok().unwrap();
+    let c = emit(&p, "", "", true);
+    let u = &c.units[0];
+    assert!(u.contains("static inline int32_t f_head("));
+    assert!(u.contains("->tag"));
+    assert!(!u.contains("static inline int32_t f_total("));
+    assert!(!u.contains("static inline int32_t f_twice("));
+    assert!(!enum_reader(&p, p.funcs.iter().find(|f| f.name == "head").unwrap(), 2001));
+    let traced = emit_with(&p, "", "", true, None, true, None);
+    assert!(!traced.units[0].contains("static inline int32_t f_head("));
 }
 
 /// The words of C text that can be names.
