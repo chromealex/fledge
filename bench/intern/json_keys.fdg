@@ -1,0 +1,27 @@
+use json
+
+fn main() {
+	let text = read_file(args()[0])
+	let r = json.reader(text)
+	let names: [str] = []
+	json.open(r, '[')
+	while json.next_item(r) {
+		json.open(r, '{')
+		while json.next_key(r) {
+			push(names, r.key)
+			assert json.int_of(r)==0
+		}
+	}
+	json.done(r)
+	assert r.err==""
+	var i = 3
+	for name in names {
+		for c in name {
+			assert c==text[i]
+			i += 1
+		}
+		i += 7
+	}
+	assert i==len(text)+2
+	print(len(names))
+}
