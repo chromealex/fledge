@@ -51,6 +51,11 @@ Sizes: the inner iterations of the suite's rebench.conf; compiled languages run 
 count for slower VMs), interpreters 1. Every implementation checks its own results; `bench.py verify` runs all of
 them, and `tests/public.sh` runs every Fledge port with a small size in all four modes.
 
+The December 20 rerun of Json, DeltaBlue, CD and Havlak uses native Ruby 4.0 with YJIT.
+Ruby 4 defines a built-in Set. For Havlak, the Ruby process loads [som_set.rb](som_set.rb) before
+the harness so the suite can define its own Set with Vector storage. The measured command includes
+this setup and the original result checks.
+
 ## Results
 
 <!-- results -->
@@ -59,16 +64,16 @@ them, and `tests/public.sh` runs every Fledge port with a small size in all four
 
 ### compiled: run time, seconds
 
-<!-- chart: public-awfy-compiled-time unit=" s" title="Are We Fast Yet, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 11-21, best of 3–5, measured under load" -->
+<!-- chart: public-awfy-compiled-time unit=" s" title="Are We Fast Yet, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 10-21, best of 3–5, measured under load" -->
 ![Are We Fast Yet, compiled: run time, seconds](../../charts/public-awfy-compiled-time.svg)
 
 | | Fledge release | Fledge fast | C++ | Java | C# |
 |---|---:|---:|---:|---:|---:|
-| DeltaBlue 10 x 12000 | 🟢 **0.142** | 0.212 | 0.164 | 0.214 | 🔴 0.388 |
+| DeltaBlue 10 x 12000 | 🟢 **0.119** | 0.178 | 0.164 | 0.224 | 🔴 0.384 |
 | Richards 10 x 100 | 0.679 | 🔴 1.27 | 0.645 | 🟢 **0.562** | 0.803 |
-| Json 10 x 100 | 🟢 **0.254** | 0.512 | 0.312 | 🔴 0.552 | 🔴 0.538 |
-| CD 10 x 250 | 0.604 | 🔴 0.802 | 🟢 **0.3** | 0.343 | 0.647 |
-| Havlak 10 x 1500 | 0.828 | 1.14 | 1.16 | 🟢 **0.507** | 🔴 1.36 |
+| Json 10 x 100 | 🟢 **0.321** | 🔴 0.69 | 🟢 **0.315** | 0.555 | 0.542 |
+| CD 10 x 250 | 0.488 | 🔴 0.667 | 🟢 **0.318** | 0.369 | 0.635 |
+| Havlak 10 x 1500 | 🟢 **0.503** | 0.723 | 1.2 | 0.572 | 🔴 1.44 |
 | Bounce 10 x 1500 | 0.1 | 🔴 0.286 | 🟢 **0.0898** | 0.128 | 0.26 |
 | List 10 x 1500 | 0.306 | 🔴 0.838 | 🟢 **0.16** | 0.225 | 0.457 |
 | Mandelbrot 10 x 500 | 🟢 **0.298** | 🔴 0.364 | 🟢 **0.294** | 0.331 | 0.325 |
@@ -81,16 +86,16 @@ them, and `tests/public.sh` runs every Fledge port with a small size in all four
 
 ### compiled: peak memory, MB
 
-<!-- chart: public-awfy-compiled-memory unit=" MB" title="Are We Fast Yet, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 11-21, best of 3–5, measured under load" -->
+<!-- chart: public-awfy-compiled-memory unit=" MB" title="Are We Fast Yet, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 10-21, best of 3–5, measured under load" -->
 ![Are We Fast Yet, compiled: peak memory, MB](../../charts/public-awfy-compiled-memory.svg)
 
 | | Fledge release | Fledge fast | C++ | Java | C# |
 |---|---:|---:|---:|---:|---:|
-| DeltaBlue 10 x 12000 | 🔴 258 | 🔴 258 | 🟢 **22.1** | 158 | 66.9 |
+| DeltaBlue 10 x 12000 | 46.1 | 45.6 | 🟢 **26.6** | 🔴 160 | 63.3 |
 | Richards 10 x 100 | 3.5 | 3.4 | 🟢 **1.8** | 🔴 45 | 39.8 |
-| Json 10 x 100 | 🔴 428 | 🔴 428 | 🟢 **4.1** | 205 | 48.1 |
-| CD 10 x 250 | 1.88e+03 | 🔴 1.98e+03 | 🟢 **7.5** | 185 | 45.5 |
-| Havlak 10 x 1500 | 🔴 2.85e+03 | 🔴 2.9e+03 | 🟢 **29.9** | 554 | 68.2 |
+| Json 10 x 100 | 🟢 **1.8** | 🟢 **1.8** | 6.9 | 🔴 206 | 48.8 |
+| CD 10 x 250 | 223 | 🔴 240 | 🟢 **12.8** | 186 | 46.6 |
+| Havlak 10 x 1500 | 398 | 378 | 🟢 **38.1** | 🔴 553 | 68.2 |
 | Bounce 10 x 1500 | 🟢 **1.2** | 🟢 **1.2** | 1.3 | 🔴 66.8 | 44 |
 | List 10 x 1500 | 🟢 **1.2** | 🟢 **1.2** | 1.4 | 🔴 47.2 | 43.8 |
 | Mandelbrot 10 x 500 | 🟢 **1.2** | 🟢 **1.2** | 1.3 | 🔴 39.8 | 35.8 |
@@ -103,16 +108,16 @@ them, and `tests/public.sh` runs every Fledge port with a small size in all four
 
 ### interpreters: run time, seconds
 
-<!-- chart: public-awfy-interp-time unit=" s" title="Are We Fast Yet, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 11-20, best of 3–5, measured under load" -->
+<!-- chart: public-awfy-interp-time unit=" s" title="Are We Fast Yet, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 10-19, best of 3–5, measured under load" -->
 ![Are We Fast Yet, interpreters: run time, seconds](../../charts/public-awfy-interp-time.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | Ruby | Lua | LuaJIT |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| DeltaBlue 1 x 12000 | 0.675 | 🟢 **0.0352** | 0.109 | 0.0589 | 🔴 0.742 | 0.222 | – | 0.409 | 0.205 |
+| DeltaBlue 1 x 12000 | 0.393 | 🟢 **0.0363** | 0.09 | 0.0681 | 🔴 0.765 | 0.191 | 0.209 | 0.431 | 0.23 |
 | Richards 1 x 100 | 3.1 | 0.164 | 0.154 | 🟢 **0.117** | 🔴 5.6 | 0.199 | 0.883 | 2.82 | 0.527 |
-| Json 1 x 100 | 0.409 | 0.0669 | 0.0978 | 🟢 **0.05** | 🔴 1.1 | 0.33 | – | 0.632 | 0.106 |
-| CD 1 x 250 | 1.7 | 0.0972 | 0.13 | 🟢 **0.0831** | 🔴 2.72 | 0.581 | – | 1.46 | 0.379 |
-| Havlak 1 x 1500 | 1.99 | 0.131 | 0.156 | 🟢 **0.122** | 🔴 4.42 | 0.568 | – | 3.06 | 1.28 |
+| Json 1 x 100 | 0.401 | 0.131 | 0.0764 | 🟢 **0.0508** | 🔴 1.11 | 0.334 | 0.378 | 0.656 | 0.111 |
+| CD 1 x 250 | 1.2 | 0.101 | 0.117 | 🟢 **0.088** | 🔴 2.86 | 0.588 | 0.592 | 1.52 | 0.415 |
+| Havlak 1 x 1500 | 1.24 | 🟢 **0.122** | 0.152 | 0.142 | 🔴 5.06 | 0.59 | 0.924 | 3.39 | 1.51 |
 | Bounce 1 x 1500 | 0.264 | 🟢 **0.0364** | 0.0775 | 0.0425 | 🔴 1.85 | 0.0689 | – | 0.697 | 0.0974 |
 | List 1 x 1500 | 🔴 1.93 | 0.0917 | 0.0954 | 🟢 **0.0482** | 1.48 | 0.239 | – | 0.65 | 0.0835 |
 | Mandelbrot 1 x 500 | 0.136 | 0.0436 | 0.0886 | 0.048 | 🔴 0.957 | 0.0913 | – | 0.316 | 🟢 **0.038** |
@@ -125,16 +130,16 @@ them, and `tests/public.sh` runs every Fledge port with a small size in all four
 
 ### interpreters: peak memory, MB
 
-<!-- chart: public-awfy-interp-memory unit=" MB" title="Are We Fast Yet, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 11-20, best of 3–5, measured under load" -->
+<!-- chart: public-awfy-interp-memory unit=" MB" title="Are We Fast Yet, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 10-19, best of 3–5, measured under load" -->
 ![Are We Fast Yet, interpreters: peak memory, MB](../../charts/public-awfy-interp-memory.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | Ruby | Lua | LuaJIT |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| DeltaBlue 1 x 12000 | 35.3 | 39.3 | 🔴 75.8 | 69.2 | 🟢 **28.8** | 67.1 | – | 37.6 | 36 |
+| DeltaBlue 1 x 12000 | 37.2 | 43.4 | 🔴 81.8 | 69.2 | 🟢 **28.2** | 61.9 | 🟢 **27.5** | 42.9 | 36 |
 | Richards 1 x 100 | 9.8 | 14 | 🔴 45.8 | 37.1 | 9.1 | 34.6 | 17.6 | 🟢 **2.1** | 2.7 |
-| Json 1 x 100 | 49.4 | 56.8 | 47.5 | 67.4 | 11.7 | 🔴 70.6 | – | 14.2 | 🟢 **6.3** |
-| CD 1 x 250 | 190 | 🔴 216 | 62.6 | 57.4 | 19.2 | 78.1 | – | 17.8 | 🟢 **9.1** |
-| Havlak 1 x 1500 | 🔴 305 | 🔴 303 | 91.1 | 110 | 🟢 **44.7** | 97.2 | – | 78.8 | 62.8 |
+| Json 1 x 100 | 8.9 | 17.4 | 52.8 | 67 | 10.8 | 🔴 71.4 | 19.1 | 14.1 | 🟢 **6** |
+| CD 1 x 250 | 192 | 🔴 220 | 69.7 | 57.3 | 17.8 | 77 | 20.6 | 22.2 | 🟢 **8.2** |
+| Havlak 1 x 1500 | 🔴 307 | 🔴 306 | 135 | 109 | 🟢 **44.9** | 134 | 50.2 | 79.1 | 70.3 |
 | Bounce 1 x 1500 | 5.4 | 7.1 | 39 | 🔴 40.3 | 9.8 | 38.5 | – | 2.4 | 🟢 **2.2** |
 | List 1 x 1500 | 5.4 | 6.4 | 37.5 | 34.3 | 9 | 🔴 46.1 | – | 1.9 | 🟢 **1.8** |
 | Mandelbrot 1 x 500 | 4.7 | 6.5 | 🔴 38.3 | 31.1 | 9.2 | 🔴 37.8 | – | 🟢 **1.5** | 1.8 |
@@ -149,16 +154,16 @@ them, and `tests/public.sh` runs every Fledge port with a small size in all four
 
 | task | started | load before | load after |
 |---|---|---:|---:|
-| DeltaBlue compiled | 2026-12-18 18:36 | 🔴 18.9 | 🟢 **17.6** |
-| DeltaBlue interp | 2026-12-18 18:36 | 🔴 18.9 | 🟢 **17.6** |
+| DeltaBlue compiled | 2026-12-20 22:21 | 🟢 **10.1** | 🔴 12.1 |
+| DeltaBlue interp | 2026-12-20 22:21 | 🟢 **10.1** | 🔴 12.1 |
 | Richards compiled | 2026-12-20 21:37 | 🟢 **10.6** | 🔴 14.8 |
 | Richards interp | 2026-12-20 21:37 | 🟢 **10.6** | 🔴 14.8 |
-| Json compiled | 2026-12-18 18:38 | 🔴 18.2 | 🟢 **16.8** |
-| Json interp | 2026-12-18 18:38 | 🔴 18.2 | 🟢 **16.8** |
-| CD compiled | 2026-12-18 18:39 | 19.3 | 19.6 |
-| CD interp | 2026-12-18 18:39 | 19.3 | 19.6 |
-| Havlak compiled | 2026-12-18 18:40 | 🔴 19.7 | 🟢 **17.1** |
-| Havlak interp | 2026-12-18 18:40 | 🔴 19.7 | 🟢 **17.1** |
+| Json compiled | 2026-12-20 22:21 | 🔴 11.2 | 🟢 **10.1** |
+| Json interp | 2026-12-20 22:21 | 🔴 11.2 | 🟢 **10.1** |
+| CD compiled | 2026-12-20 22:21 | 🟢 **12.1** | 🔴 15.9 |
+| CD interp | 2026-12-20 22:21 | 🟢 **12.1** | 🔴 15.9 |
+| Havlak compiled | 2026-12-20 22:28 | 🔴 18.8 | 🟢 **15.5** |
+| Havlak interp | 2026-12-20 22:28 | 🔴 18.8 | 🟢 **15.5** |
 | Bounce compiled | 2026-12-18 19:13 | 12.8 | 12.8 |
 | Bounce interp | 2026-12-18 19:13 | 12.8 | 12.8 |
 | List compiled | 2026-12-18 19:14 | 🟢 **12.8** | 🔴 13.4 |

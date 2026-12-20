@@ -1,18 +1,18 @@
 {
  "compiled s": {
   "win": [
-   "DeltaBlue (0.142 vs C++ 0.164)",
-   "Json (0.254 vs C++ 0.312)",
+   "DeltaBlue (0.119 vs C++ 0.164)",
+   "Havlak (0.503 vs Java 0.572)",
    "Sieve (0.242 vs C++ 0.275)",
    "Storage (0.252 vs Java 0.633)"
   ],
   "tie": [
+   "Json (0.321 vs C++ 0.315)",
    "Mandelbrot (0.298 vs C++ 0.294)"
   ],
   "loss": [
    "Richards (0.679 vs Java 0.562)",
-   "CD (0.604 vs C++ 0.3)",
-   "Havlak (0.828 vs Java 0.507)",
+   "CD (0.488 vs C++ 0.318)",
    "Bounce (0.1 vs C++ 0.0898)",
    "List (0.306 vs C++ 0.16)",
    "NBody (0.1 vs C++ 0.0598)",
@@ -23,6 +23,7 @@
  },
  "compiled mb": {
   "win": [
+   "Json (1.8 vs C++ 6.9)",
    "Bounce (1.2 vs C++ 1.3)",
    "List (1.2 vs C++ 1.4)",
    "Mandelbrot (1.2 vs C++ 1.3)",
@@ -31,11 +32,10 @@
   ],
   "tie": [],
   "loss": [
-   "DeltaBlue (258 vs C++ 22.1)",
+   "DeltaBlue (46.1 vs C++ 26.6)",
    "Richards (3.5 vs C++ 1.8)",
-   "Json (428 vs C++ 4.1)",
-   "CD (1.88e+03 vs C++ 7.5)",
-   "Havlak (2.85e+03 vs C++ 29.9)",
+   "CD (223 vs C++ 12.8)",
+   "Havlak (398 vs C++ 38.1)",
    "Permute (1.7 vs C++ 1.4)",
    "Queens (14.2 vs C++ 1.4)",
    "Sieve (1.8 vs C++ 1.2)",
@@ -46,11 +46,11 @@
   "win": [],
   "tie": [],
   "loss": [
-   "DeltaBlue (0.675 vs Bun 0.0589)",
+   "DeltaBlue (0.393 vs Bun 0.0681)",
    "Richards (3.1 vs Bun 0.117)",
-   "Json (0.409 vs Bun 0.05)",
-   "CD (1.7 vs Bun 0.0831)",
-   "Havlak (1.99 vs Bun 0.122)",
+   "Json (0.401 vs Bun 0.0508)",
+   "CD (1.2 vs Bun 0.088)",
+   "Havlak (1.24 vs Bun 0.142)",
    "Bounce (0.264 vs Bun 0.0425)",
    "List (1.93 vs Bun 0.0482)",
    "Mandelbrot (0.136 vs LuaJIT 0.038)",
@@ -66,11 +66,11 @@
   "win": [],
   "tie": [],
   "loss": [
-   "DeltaBlue (35.3 vs Python 28.8)",
+   "DeltaBlue (37.2 vs Ruby 27.5)",
    "Richards (9.8 vs Lua 2.1)",
-   "Json (49.4 vs LuaJIT 6.3)",
-   "CD (190 vs LuaJIT 9.1)",
-   "Havlak (305 vs Python 44.7)",
+   "Json (8.9 vs LuaJIT 6)",
+   "CD (192 vs LuaJIT 8.2)",
+   "Havlak (307 vs Python 44.9)",
    "Bounce (5.4 vs LuaJIT 2.2)",
    "List (5.4 vs LuaJIT 1.8)",
    "Mandelbrot (4.7 vs Lua 1.5)",
