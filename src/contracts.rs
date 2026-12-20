@@ -658,9 +658,9 @@ pub(crate) fn stores(p: &mut Prog) {
         let f = &mut p.funcs[i];
         i += 1;
         if f.ext.is_some() { continue; }
-        let (candidates, indexed) = candidates(&f.body);
+        let (candidates, indexed, written) = candidates(&f.body);
         let mut stores = Stores { checks: &checks, structs: &p.structs, locals: &mut f.locals, aliases: bindings.aliases,
-            candidates, indexed, tables: HashMap::new(), dynamic: bindings.dynamic, path: bindings.path, calls: &mut calls };
+            candidates, indexed, written, tables: HashMap::new(), dynamic: bindings.dynamic, path: bindings.path, calls: &mut calls };
         stores.block(&mut f.body);
         if (!stores.dynamic.is_empty() || !stores.tables.is_empty()) && f.has != 0 { f.has |= has::INLINE | has::STORE; }
     }
@@ -683,35 +683,36 @@ struct Calls {
     next: usize,
 }
 
-/// An immutable binding does not guarantee fixed membership. Keep a second
-/// table only for literals used exclusively through subscripts, with no
-/// replacements, escapes, or size changes.
-fn candidates(b: &[Stmt]) -> (Ids, Ids) {
+/// A literal can have a matching table of parents while every use goes
+/// through a subscript or len. A bare use can escape or reorder the items.
+fn candidates(b: &[Stmt]) -> (Ids, Ids, Ids) {
     fn used(e: &Expr, changed: &mut Ids) {
         match &e.k {
             EK::Var(_, id) => { changed.insert(*id); }
             EK::Index(x, i) if matches!(x.k, EK::Var(..)) => used(i, changed),
+            EK::Call(_, _, a, Callee::Builtin(B::Len)) if matches!(a.first().map(|x| &x.k), Some(EK::Var(..))) => {}
             _ => crate::fast::parts(e, &mut |part| used(part, changed)),
         }
     }
-    fn find(b: &[Stmt], out: &mut Ids, indexed: &mut Ids, changed: &mut Ids) {
+    fn find(b: &[Stmt], out: &mut Ids, indexed: &mut Ids, changed: &mut Ids, written: &mut Ids) {
         for s in b {
             if let SK::Let(_, _, _, true, _, e, id) | SK::Assign(Expr { k: EK::Var(_, id), .. }, None, e) = &s.k {
                 if matches!(e.k, EK::Field(..) | EK::Index(..) | EK::Var(..)) { out.insert(*id); }
             }
             match &s.k {
                 SK::Let(_, _, _, false, _, Expr { k: EK::Array(_) | EK::Map(_), .. }, id) => { indexed.insert(*id); }
-                SK::Assign(Expr { k: EK::Index(x, _), .. }, ..) => changed.extend(crate::fast::var(x)),
+                SK::Assign(Expr { k: EK::Index(x, _), .. }, None, _) => written.extend(crate::fast::var(x)),
                 _ => {}
             }
             for (e, _) in crate::fast::exprs(s) { used(e, changed); }
-            for part in crate::fast::blocks(s) { find(part, out, indexed, changed); }
+            for part in crate::fast::blocks(s) { find(part, out, indexed, changed, written); }
         }
     }
     let (mut out, mut indexed, mut changed) = (Ids::new(), Ids::new(), Ids::new());
-    find(b, &mut out, &mut indexed, &mut changed);
+    let mut written = Ids::new();
+    find(b, &mut out, &mut indexed, &mut changed, &mut written);
     indexed.retain(|i| !changed.contains(i));
-    (out, indexed)
+    (out, indexed, written)
 }
 
 type Ids = std::collections::HashSet<usize>;
@@ -759,6 +760,7 @@ struct Stores<'a> {
     aliases: HashMap<usize, Vec<Stmt>>,
     candidates: Ids,
     indexed: Ids,
+    written: Ids,
     tables: HashMap<usize, Expr>,
     dynamic: HashMap<usize, Expr>,
     calls: &'a mut Calls,
@@ -810,7 +812,9 @@ impl Stores<'_> {
             EK::Index(x, i) => {
                 if let Some(table) = crate::fast::var(x).and_then(|k| self.tables.get(&k)).cloned() {
                     self.save(i, before, capture);
-                    let selected = Expr { ty: Self::list(), ..ex(EK::Index(Box::new(table), i.clone()), target.sp) };
+                    let mut selected = Expr { ty: Self::list(), ..ex(EK::Index(Box::new(table), i.clone()), target.sp) };
+                    // A saved alias outlives subsequent replacements at this index.
+                    if capture { self.save(&mut selected, before, true); }
                     self.each(selected, after, None);
                 }
                 x
@@ -1021,12 +1025,12 @@ impl Stores<'_> {
             crate::fast::var(v).is_some_and(|i| self.aliases.contains_key(&i) || self.dynamic.contains_key(&i))
         };
         let (k, ty) = match (&mut e.k, &e.ty) {
-            (EK::Array(xs), Ty::Arr(t)) if xs.iter().all(simple) && xs.iter().any(relevant) && self.reference(t) => {
+            (EK::Array(xs), Ty::Arr(t)) if xs.iter().all(simple) && (self.written.contains(&id) || xs.iter().any(relevant)) && self.reference(t) => {
                 let v = xs.iter_mut().map(|x| self.check_list(x, before, None)).collect();
                 (EK::Array(v), Ty::Arr(Box::new(Self::list())))
             }
-            (EK::Map(xs), Ty::Map(k, t)) if xs.iter().all(|(k,x)| matches!(k.k, EK::Int(_) | EK::Str(_)) && simple(x))
-                    && xs.iter().any(|(_,x)| relevant(x)) && self.reference(t) => {
+            (EK::Map(xs), Ty::Map(k, t)) if xs.iter().all(|(k,x)| matches!(k.k, EK::Int(_) | EK::Str(_) | EK::Var(..)) && simple(x))
+                    && (self.written.contains(&id) || xs.iter().any(|(_,x)| relevant(x))) && self.reference(t) => {
                 let v = xs.iter_mut().map(|(key,x)| (key.clone(), self.check_list(x, before, None))).collect();
                 (EK::Map(v), Ty::Map(k.clone(), Box::new(Self::list())))
             }
@@ -1038,6 +1042,22 @@ impl Stores<'_> {
         let name = format!("table'{at}");
         before.push(st(SK::Let(name.clone(), sp, sp, false, None, Expr { ty: ty.clone(), ..ex(k, sp) }, at), sp));
         self.tables.insert(id, Expr { ty, ..ex(EK::Var(name, at), sp) });
+    }
+
+    /// Replacing an item changes the selected owner. Do not fetch the old
+    /// entry (a new map key does not have one). Evaluate the key once before
+    /// the right side, and publish its new checks only after a successful store.
+    fn replace(&mut self, l: &mut Expr, r: &mut Expr, before: &mut Vec<Stmt>, after: &mut Vec<Stmt>) {
+        if let EK::Index(x, i) = &mut l.k {
+            if let Some(table) = crate::fast::var(x).and_then(|k| self.tables.get(&k)).cloned() {
+                self.save(i, before, true);
+                let slot = Expr { ty: Self::list(), ..ex(EK::Index(Box::new(table), i.clone()), l.sp) };
+                let owners = self.check_list(r, before, None);
+                after.push(st(SK::Assign(slot, None, owners), l.sp));
+                return;
+            }
+        }
+        self.owners(l, before, after, false);
     }
 
     fn each(&mut self, source: Expr, out: &mut Vec<Stmt>, to: Option<Expr>) {
@@ -1117,6 +1137,7 @@ impl Stores<'_> {
             }
             match &mut s.k {
                 SK::Assign(Expr { k: EK::Var(_, id), .. }, None, e) => self.binding(*id, e, b, false),
+                SK::Assign(l, None, r) => self.replace(l, r, b, &mut after),
                 SK::Assign(l, ..) => self.owners(l, b, &mut after, false),
                 SK::Let(_, _, _, false, _, e @ Expr { k: EK::Array(_) | EK::Map(_), .. }, id) => self.table(*id, e, b),
                 SK::Let(_, _, _, false, _, e @ Expr { k: EK::Field(..) | EK::Index(..) | EK::Var(..), .. }, id) => self.alias(*id, e, b),

@@ -58,11 +58,14 @@ struct Range {
   parameter positions. Repeated calls use the objects of each call. A nested `pop` or
   `remove` of such a field checks its parent where the expression runs, including in a short-circuit test.
 - Local literals such as `let refs = [a.r, b.r]` or `let refs = { "a": a.r, "b": b.r }` keep
-  the corresponding parent for each item when the container is used only for indexed reads.
-  The index of `refs[next()].x = n` runs once and the check uses the selected parent.
+  the corresponding parent for each item when the container is used only through subscripts
+  and `len`. The items in the literal must be names or direct fields of names. The keys must
+  be names or literals. Assigning `refs[i] = other.r` replaces its checks, including on a new
+  map key. An alias saved before replacement still checks the original parent. The index of
+  `refs[next()].x = n` runs once and the check uses the selected parent.
 - Limits: no invariants on generic structs or checks on writes by C. There are no back pointers.
-  Checks of enclosing structs can be lost when an alias goes through a container that escapes or changes membership, a function
-  value, a function with inline or parallel code, a complex receiver, or a recursive call that
+  Checks of enclosing structs can be lost when a container escapes, is passed as a whole,
+  or is resized or reordered by a built-in. They can also be lost through a function value, a function with inline or parallel code, a complex receiver, or a recursive call that
   adds new enclosing structs each time. The checks on the object being changed still apply. Bind a
   selected field to a local `let` before passing it. Prefer a separate statement for a mutation
   inside a match value or an inline function.

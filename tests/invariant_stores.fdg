@@ -202,6 +202,66 @@ fn main() {
 			refs[1].x = -n
 			assert o.r.x==1&&refs[1].x==8
 		}
+		"array_rebind" => {
+			let other = Box { r: Inner { x: 2 } }
+			let refs = [o.r]
+			refs[0] = other.r
+			refs[0].x = -n
+		}
+		"array_previous" => {
+			let refs = [o.r]
+			let before = refs[0]
+			refs[0] = Inner { x: 1 }
+			before.x = -n
+		}
+		"array_transferred" => {
+			let child = Inner { x: 2 }
+			let refs = [child, child]
+			refs[0] = o.r
+			refs[1] = refs[0]
+			refs[0] = child
+			forward(refs[1], -n)
+		}
+		"array_replace_once" => {
+			let other = Box { r: Inner { x: 2 } }
+			let refs = [o.r]
+			refs[index(log)] = other.r
+			assert len(log)==1&&len(refs)==1
+			refs[0].x = 4
+			assert other.r.x==4&&o.r.x==1
+		}
+		"map_insert_owner" => {
+			let refs: {str: Inner} = {}
+			refs["first"] = o.r
+			let saved = refs["first"]
+			saved.x = -n
+		}
+		"map_rebind" => {
+			let other = Box { r: Inner { x: 2 } }
+			let key = "a"
+			let refs = {key: o.r}
+			refs[key] = other.r
+			write_one(refs[key], -n)
+		}
+		"map_previous" => {
+			let refs = { "a": o.r }
+			let before = refs["a"]
+			refs["a"] = Inner { x: 1 }
+			before.x = -n
+		}
+		"map_detached" => {
+			let refs = { "a": o.r }
+			refs["a"] = Inner { x: 1 }
+			refs["a"].x = -n
+			assert o.r.x==1&&refs["a"].x==8
+		}
+		"escaped_valid" => {
+			let refs = [o.r]
+			let alias = refs
+			alias[0] = Inner { x: 2 }
+			refs[0].x = -n
+			assert o.r.x==1&&refs[0].x==8
+		}
 		"mutable_rebind" => {
 			let first = Bag { xs: [] }
 			let next = Bag { xs: [1] }
