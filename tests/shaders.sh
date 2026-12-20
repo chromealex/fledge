@@ -192,6 +192,19 @@ for t in msl wgsl hlsl spirv glsl; do
         grep -Eq ' (gloss_run|run)\(' "$dir/only" && fail "$t kept an unselected entry"
     fi
 done
+if "$fledge" shader "$here/samename.fdg" --target spirv --entry tint_run --entry-main -o "$dir/main.spv"; then
+    if have spirv-val; then spirv-val "$dir/main.spv" || fail "invalid --entry-main output"; fi
+    if have spirv-dis; then
+        spirv-dis "$dir/main.spv" >"$dir/main.dis" && [ "$(grep -c OpEntryPoint "$dir/main.dis")" = 1 ] &&
+            grep -Eq 'OpEntryPoint GLCompute .* "main"' "$dir/main.dis" || fail "missing SPIR-V main"
+    fi
+else
+    fail "could not export tint_run as main"
+fi
+for args in "--target spirv" "--target hlsl --entry tint_run"; do
+    "$fledge" shader "$here/samename.fdg" $args --entry-main -o "$dir/badmain" >"$dir/log" 2>&1 &&
+        fail "invalid --entry-main accepted with $args"
+done
 # entry points of one name in two files: each is there, and --entry picks by the name in the target
 for e in run tint_run; do
     out=$("$fledge" shader "$here/samename.fdg" --target glsl --entry "$e")

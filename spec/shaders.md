@@ -6,6 +6,9 @@ GPU code in Fledge: a subset of the language, checked by the same compiler, that
 `fledge shader FILE --target msl|wgsl|spirv|hlsl|glsl|webgl2 [--entry NAME] [-o OUT]` writes the code for Metal,
 WebGPU, Vulkan, Direct3D or OpenGL ES / WebGL2 (see GLSL ES below). `fledge run` and `fledge test` run the same functions on the CPU, so a test can check a shader.
 
+Use `--target spirv --entry scale --entry-main -o scale.spv` for a host that expects `main`.
+This renames only the exported SPIR-V entry. Without `--entry-main` it keeps its name.
+
 ```
 struct Params {
 	width: int
