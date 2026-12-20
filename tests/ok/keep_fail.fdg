@@ -1,0 +1,106 @@
+// What `?`, `fail` and `return` give back out of loops that free their rounds (spec/memory.md, "Returns from keep
+// loops"): texts made in the round are copied out of it.
+struct Bad {
+	why: str
+	at: int
+	seen: [str]
+}
+
+fn part(i: int, stop: int) -> str! {
+	if i==stop {
+		fail("no part "+str(i))
+	}
+	return "part "+str(i)
+}
+
+fn passes(stop: int) -> str! {
+	var last = ""
+	for i in 0..300 {
+		let p = part(i, stop)?
+		last = p+" of "+str(i)
+	}
+	return last
+}
+
+fn fails(stop: int) -> str! {
+	var last = ""
+	for i in 0..300 {
+		let p = "round "+str(i)
+		for j in 0..3 {
+			let q = p+"."+str(j)
+			last = q+"!"
+			if i==stop&&j==1 {
+				fail("stopped in "+q+" after "+last)
+			}
+		}
+	}
+	return last
+}
+
+fn bad(stop: int) -> Bad {
+	var last = ""
+	for i in 0..300 {
+		let p = "round "+str(i)
+		last = p+"!"
+		if i==stop {
+			return Bad { why: p+" "+last, at: i, seen: [p, last, "literal"] }
+		}
+	}
+	return Bad { why: last, at: -1, seen: [] }
+}
+
+fn found(stop: int) -> [str]? {
+	var last = ""
+	for i in 0..300 {
+		let p = "round "+str(i)
+		last = p+"!"
+		if i==stop {
+			return [p, last]
+		}
+	}
+	return none
+}
+
+// memory that a wrong result would share
+fn junk() -> int {
+	var n = 0
+	for i in 0..500 {
+		n += len("junk "+str(i)+" junk")
+	}
+	return n
+}
+
+test "errors and values out of loops that free their rounds" {
+	var got: [str] = []
+	for i in 0..40 {
+		push(got, passes(i*9)??"none")
+		if let e = why(i) {
+			push(got, e)
+		}
+		let b = bad(i)
+		push(got, b.why+str(b.at)+join(b.seen, ","))
+		if let f = found(i) {
+			push(got, join(f, ","))
+		}
+		assert junk()>0
+	}
+	assert len(got)==160
+	assert got[1]=="stopped in round 0.1 after round 0.1!"
+	assert got[2]=="round 0 round 0!0round 0,round 0!,literal"
+	assert got[3]=="round 0,round 0!"
+	assert got[159]=="round 39,round 39!"
+	assert got[156]=="part 299 of 299"
+	assert bad(-1).why=="round 299!"
+	assert found(-1)==none
+}
+
+fn why(i: int) -> str? {
+	match fails(i) {
+		ok(_) => { return none }
+		err(e) => { return e }
+	}
+}
+
+fn main() {
+	print((why(7)??"")+" "+bad(9).why+" "+str(junk()))
+}

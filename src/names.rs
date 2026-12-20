@@ -21,6 +21,8 @@ impl Hasher for Quick {
         self.0 ^ self.0 >> 32
     }
 }
+/// Maps and sets of numbers (variables, addresses) that the analyses ask often
+pub type Quickly = BuildHasherDefault<Quick>;
 type HashMap<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<Quick>>;
 
 /// For each file, the names of the files it uses.

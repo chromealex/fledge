@@ -1,0 +1,300 @@
+// Loops in functions that store into the data of their parameters or of the module, and replace it again in each round:
+// what they replace is freed in the arena of the caller, also when the caller's own loop frees its rounds. What others
+// still show must stay: names of the function itself, what it returns, what was there before the loop.
+struct World {
+	pos: [int]
+	name: str
+	ents: [[int]]
+	tags: {str: str}
+	log: [str]
+}
+
+var last: [str] = []
+var title = ""
+
+fn text(i: int) -> str { return "text number "+str(i)+" that is long enough" }
+
+fn world() -> World { return World { pos: [], name: text(0), ents: array(5, []), tags: {}, log: [] } }
+
+fn run(w: World, n: int) {
+	for i in 0..n {
+		w.pos = [i, i+1, 3, 4]
+		w.name = text(i)
+		w.ents[i%5] = [i, 2, 3]
+		w.tags["k"+str(i%3)] = text(i)
+	}
+}
+
+test "called once, and in loops that free" {
+	let w = world()
+	run(w, 300)
+	assert w.pos[0]==299&&w.name==text(299)&&w.ents[4][0]==299&&w.tags["k0"]==text(297)
+	var n = 0
+	for l in 0..20 {
+		let before = w.name
+		let pos = w.pos
+		run(w, 30+l)
+		assert before==text(if_first(l, 299, 28+l))&&pos[0]==if_first(l, 299, 28+l)&&w.name==text(29+l)
+		n += len(text(l))+len(w.tags)
+	}
+	assert n>0&&w.ents[3][0]==48&&w.tags["k1"]==text(46)
+}
+
+fn if_first(l: int, a: int, b: int) -> int {
+	if l==0 { return a }
+	return b
+}
+
+// names of the function itself that show texts of the parameter's data, which the next rounds replace
+fn both(w: World, n: int) -> str {
+	let mine = World { pos: [], name: "", ents: [], tags: {}, log: [] }
+	var seen = ""
+	let all: [str] = []
+	for i in 0..n {
+		w.name = text(i)
+		mine.name = w.name
+		mine.tags[w.name] = w.name
+		if i%10==0 {
+			seen = w.name
+			push(all, w.name)
+		}
+		w.log = [w.name, mine.name]
+		w.name = mine.name
+	}
+	for i in 0..n { assert mine.tags[text(i)]==text(i) }
+	for i in 0..len(all) { assert all[i]==text(i*10) }
+	assert seen==text((n-1)/10*10)&&mine.name==text(n-1)
+	return mine.name+seen
+}
+
+test "texts that two names share" {
+	let w = world()
+	assert both(w, 95)==text(94)+text(90)
+	for l in 0..5 {
+		let s = both(w, 20+l)
+		assert s==text(19+l)+text((19+l)/10*10)&&w.log[0]==text(19+l)&&w.log[1]==text(19+l)
+	}
+}
+
+// leaves the loop in the middle, with data of the parameter
+fn until(w: World, k: int) -> str {
+	for i in 0..1000 {
+		w.name = text(i)
+		w.pos = [i, i]
+		for j in 0..3 {
+			w.log = [text(i+j)]
+			if i==k&&j==1 { return w.name }
+		}
+	}
+	return ""
+}
+
+fn first(w: World, k: int) -> [int] {
+	for i in 0..1000 {
+		w.pos = [i, i]
+		if i==k { return w.pos }
+	}
+	return []
+}
+
+fn checked(w: World, k: int) -> int! {
+	for i in 0..1000 {
+		w.name = text(i)
+		if i==k { fail(w.name) }
+	}
+	return 1
+}
+
+test "return and fail in the loop, then more rounds" {
+	let w = world()
+	var n = 0
+	for l in 0..30 {
+		let s = until(w, 5+l)
+		let p = first(w, 7+l)
+		let e = match checked(w, l) {
+			ok(x) => ""
+			err(x) => x
+		}
+		run(w, 20)
+		assert s==text(5+l)&&p[0]==7+l&&w.log[0]==text(6+l)&&w.name==text(19)&&e==text(l)
+		n += len(s)
+	}
+	assert n>0
+}
+
+// a function that has no loop passes the arena on, and one that calls another in its loop
+fn step(w: World, i: int) {
+	w.pos = [i]
+	w.name = text(i)
+}
+
+fn frames(w: World, n: int) {
+	step(w, 1)
+	run(w, n)
+	step(w, 2)
+	run(w, n+1)
+}
+
+fn levels(w: World, n: int) {
+	for l in 0..n {
+		frames(w, 10+l)
+		w.name = w.name+"!"
+		step(w, l)
+	}
+}
+
+test "functions that pass the arena on" {
+	let w = world()
+	levels(w, 12)
+	for l in 0..6 {
+		frames(w, 10)
+		assert w.name==text(10)&&w.pos[0]==10
+		levels(w, 3+l)
+		assert w.name==text(2+l)&&w.pos[0]==2+l
+	}
+}
+
+// variables of the module
+fn titles(n: int) {
+	for i in 0..n {
+		last = [text(i), title]
+		title = text(i+1)
+	}
+}
+
+test "variables of the module" {
+	titles(100)
+	assert last[0]==text(99)&&last[1]==text(99)&&title==text(100)
+	for l in 0..10 {
+		titles(10+l)
+		let t = title
+		titles(3)
+		assert t==text(10+l)&&last[0]==text(2)&&last[1]==text(2)
+	}
+}
+
+// arrays that grow, shrink and are taken from in the caller's data, with large ones
+fn queue(w: World, n: int) {
+	for i in 0..n {
+		push(w.log, text(i))
+		if len(w.log)>20 { remove(w.log, 0) }
+		push(w.ents, array(if_first(i%50, 3000, 4), i))
+		if len(w.ents)>8 { pop(w.ents) }
+		w.pos = array(2000, i)
+		remove(w.tags, "t"+str(i-5))
+		w.tags["t"+str(i)] = text(i)
+	}
+}
+
+test "queues and large arrays" {
+	let w = world()
+	for l in 0..8 {
+		queue(w, 200)
+		assert len(w.log)==20&&w.log[19]==text(199)&&w.log[0]==text(180)&&len(w.ents)==8&&w.pos[1999]==199&&len(w.tags)==5&&w.tags["t195"]==text(195)
+		for i in 0..200 { remove(w.tags, "t"+str(i)) }
+	}
+}
+
+test "on another thread" {
+	let sums = array(6, 0)
+	parallel for i in 0..6 {
+		let w = world()
+		for l in 0..5 {
+			run(w, 50)
+			queue(w, 40)
+		}
+		sums[i] = len(w.log)+w.pos[0]+len(both(w, 30))
+	}
+	for i in 0..6 { assert sums[i]==20+39+len(text(29))+len(text(20)) }
+}
+
+fn main() {}
+
+struct InRow { a: [int], name: str, more: [str] }
+struct InWorld { slots: [InRow], rows: [[str]] }
+
+fn in_fill(w: InWorld, k: int) -> [int] {
+	for j in 0..20 { w.rows[j%4] = ["text of fill "+str(k+j), "second text "+str(j)] }
+	return [k, len(w.rows[1][0]), k+2]
+}
+
+fn in_name(w: InWorld, k: int) -> str {
+	for j in 0..6 { w.rows[(j+k)%4] = ["text of name "+str(k*j)] }
+	return w.rows[k%4][0]+"!"
+}
+
+test "called while a value that is kept is made" {
+	let w = InWorld { slots: [], rows: [[], [], [], []] }
+	for i in 0..4 { push(w.slots, InRow { a: [], name: "", more: [] }) }
+	var n = 0
+	for k in 0..300 {
+		w.slots[k%4] = InRow { a: in_fill(w, k), name: in_name(w, k), more: ["more "+str(k), in_name(w, k+1)] }
+		let waste = map(range(0, 30), i => "waste text "+str(i*k))
+		n += len(waste[3])
+	}
+	for k in 296..300 {
+		let r = w.slots[k%4]
+		assert len(r.a)==3&&r.a[0]==k&&r.a[1]==len("text of fill "+str(k+17))&&r.a[2]==k+2
+		assert r.name=="text of name "+str(k*4)+"!"&&r.more[0]=="more "+str(k)
+	}
+	assert n>0
+}
+
+struct BackEnt { id: int, bag: [str], tags: {int: [int]} }
+struct BackWorld { ents: [BackEnt], rows: [[str]] }
+
+fn back_part(w: BackWorld, k: int) -> [str] {
+	for j in 0..40 {
+		w.rows[j%3] = ["row text "+str(j+k), "second "+str(j)]
+		if j==20+k%9 { return w.rows[j%3] }
+	}
+	return w.rows[0]
+}
+
+fn back_item(w: BackWorld, k: int) -> BackEnt {
+	for e in w.ents {
+		e.bag = ["bag text "+str(e.id+k), "more "+str(k)]
+		e.tags[k%4] = [k, e.id]
+		if e.id==k%5 { return e }
+	}
+	return w.ents[0]
+}
+
+fn back_let(w: BackWorld, k: int) -> [str] {
+	for j in 0..40 {
+		let e = w.ents[j%5]
+		e.bag = ["let text "+str(j+k)]
+		let bag = e.bag
+		if j==30 { return bag }
+	}
+	return []
+}
+
+fn back_made(w: BackWorld, k: int) -> [str] {
+	for j in 0..40 {
+		w.rows[j%3] = ["made text "+str(j)]
+		let mine = map(range(0, 3), i => "mine "+str(i+j+k))
+		if j==25 { return mine }
+	}
+	return []
+}
+
+test "a loop that stores into a parameter and returns from its middle" {
+	let w = BackWorld { ents: map(range(0, 5), i => BackEnt { id: i, bag: [], tags: {} }), rows: [[], [], []] }
+	var n = 0
+	for k in 0..400 {
+		let a = back_part(w, k)
+		let e = back_item(w, k)
+		let m = back_made(w, k)
+		let waste = map(range(0, 40), i => "waste text "+str(i*k))
+		n += len(waste[7])
+		assert a[0]=="row text "+str(20+k%9+k)||a[0]=="made text "+str(24)||len(a)==1
+		assert e.id==k%5&&e.bag[0]=="bag text "+str(e.id+k)&&e.tags[k%4][0]==k
+		assert len(m)==3&&m[2]=="mine "+str(27+k)
+		let b = back_let(w, k)
+		let waste2 = map(range(0, 40), i => "waste text "+str(i+k))
+		n += len(waste2[7])
+		assert b[0]=="let text "+str(30+k)
+	}
+	assert n>0
+}

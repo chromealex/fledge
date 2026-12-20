@@ -1,0 +1,17 @@
+// expect FDG1029 "frozen"
+// a loop stores frozen values that a call made: they stay frozen, also when the loop moves new values
+struct S {
+	a: [int]
+	n: int
+}
+
+struct W { slots: [S] }
+
+fn cold(k: int) -> S { return freeze(S { a: [k, k], n: k }) }
+
+fn main() {
+	let w = W { slots: [cold(0), cold(1)] }
+	for k in 0..20 { w.slots[k%2] = cold(k) }
+	w.slots[1].n = 5
+	print(w.slots[1].n)
+}

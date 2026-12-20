@@ -1,0 +1,176 @@
+// One program for each rule in spec/memory.md, "For the compiler": without the rule, memory that is still used is
+// freed (tests/memory.sh runs them under ASan).
+struct Ctx {
+	list: [str]
+	rows: [[str]]
+	last: str
+}
+
+fn ctx() -> Ctx {
+	return Ctx { list: [], rows: [], last: "" }
+}
+
+fn text(i: int) -> str {
+	return "text number "+str(i)+" that is long enough"
+}
+
+fn good(a: [str]) -> bool {
+	for i in 0..len(a) {
+		if a[i]!=text(i) { return false }
+	}
+	return true
+}
+
+// 1: the stored array was made before the store, so it cannot be put into another arena
+fn row(c: Ctx, i: int) {
+	let t = [text(i)]
+	push(c.rows, t)
+}
+
+test "1: a function that stores a young array of its own" {
+	let c = ctx()
+	for i in 0..3000 {
+		row(c, i)
+		let junk = text(i+1)
+	}
+	for i in 0..3000 { assert c.rows[i][0]==text(i) }
+}
+
+// 2: `insert` keeps in a way that takes no arena, so neither `low` nor its callers do
+fn top(c: Ctx, i: int) {
+	mid(c, i)
+}
+
+fn mid(c: Ctx, i: int) {
+	low(c, i)
+}
+
+fn low(c: Ctx, i: int) {
+	insert(c.list, len(c.list), text(i))
+}
+
+test "2: a function whose callee's callee keeps in another way" {
+	let c = ctx()
+	for i in 0..3000 {
+		top(c, i)
+		let junk = text(i+1)
+	}
+	assert good(c.list)
+}
+
+fn both(a: [str], b: [str], i: int) {
+	push(a, text(i))
+	push(b, text(i))
+}
+
+test "3: a call that stores into old and into young data" {
+	let old: [str] = []
+	var n = 0
+	for i in 0..3000 {
+		let young: [str] = []
+		both(young, old, i)
+		n += len(young)
+	}
+	assert good(old)&&n==3000
+}
+
+fn put(c: Ctx, i: int) {
+	push(c.list, text(i))
+}
+
+test "4: a struct of this round that holds an old array" {
+	let old: [str] = []
+	for i in 0..3000 {
+		let c = Ctx { list: old, rows: [], last: "" }
+		put(c, i)
+		let junk = text(i+1)
+	}
+	assert good(old)
+}
+
+// 5: the loop frees its rounds, the store goes to the arena of the caller's data
+fn many(c: Ctx, from: int) {
+	for i in from..from+10 {
+		let junk = text(i+1)
+		push(c.list, text(i))
+	}
+}
+
+test "5: a loop in a function that stores into its caller's data" {
+	let c = ctx()
+	for i in 0..300 {
+		many(c, i*10)
+		let junk = text(i)
+	}
+	assert good(c.list)
+}
+
+// 6: the function hands the arena of its caller on
+fn through(c: Ctx, i: int) {
+	put(c, i)
+}
+
+test "6: a function that only calls one that stores" {
+	let c = ctx()
+	for i in 0..3000 {
+		through(c, i)
+		let junk = text(i+1)
+	}
+	assert good(c.list)
+}
+
+fn count(c: Ctx, i: int) -> int {
+	push(c.list, text(i))
+	return len(c.list)
+}
+
+test "7: calls in a condition, in an argument and in an arm" {
+	let c = ctx()
+	var n = 0
+	while count(c, len(c.list))<3000 {
+		let junk = text(n)
+		n = max(n, count(c, len(c.list)))
+		n = match n%2 { 0 => count(c, len(c.list)), _ => n }
+	}
+	assert good(c.list)
+}
+
+// 8: the text in `last` goes into the list as it is, so replacing `last` must not free it
+fn note(c: Ctx) {
+	push(c.list, c.last)
+}
+
+test "8: a replaced value that a called function shared" {
+	let c = ctx()
+	for i in 0..3000 {
+		c.last = text(i)
+		note(c)
+		let junk = text(i+1)
+	}
+	assert good(c.list)
+}
+
+let kept: [str] = []
+
+// 9: stores into data that no argument leads to
+fn remember(i: int) {
+	push(kept, text(i))
+}
+
+test "9: a function that stores into a module-level array, and one that a function value stores into" {
+	let mine: [str] = []
+	let f: fn(int) = i => push(mine, text(i))
+	for i in 0..3000 {
+		remember(i)
+		let junk = text(i+1)
+	}
+	for i in 0..3000 {
+		f(i)
+		let junk = text(i+1)
+	}
+	assert good(kept)&&good(mine)
+}
+
+fn main() {
+	print("ok")
+}

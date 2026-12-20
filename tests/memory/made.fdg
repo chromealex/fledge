@@ -1,0 +1,75 @@
+// A long-lived place gets a new value in each round, made by a call or held by a variable first; and lists that items
+// go into and come out of. What was replaced or taken out is freed, so memory stays flat.
+// (tests/ok/replaced_made.fdg and replaced_taken.fdg check that the values stay right.)
+struct Box {
+	n: int
+	a: [int]
+}
+
+struct World {
+	lists: [[int]]
+	maps: {int: [int]}
+	row: [int]
+	box: Box
+	words: [str]
+	table: {int: int}
+	grid: [[int]]
+	queue: [Box]
+	done: [Box]
+	texts: [str]
+	names: {str: Box}
+}
+
+var last: [int] = []
+
+fn make(n: int) -> [int] {
+	let b: [int] = []
+	for i in 0..10 {
+		push(b, i+n)
+	}
+	return b
+}
+
+fn box(n: int) -> Box {
+	return Box { n: n, a: make(n) }
+}
+
+fn main() {
+	let base = range(0, 10)
+	let w = World { lists: [[0], [0]], maps: {}, row: [], box: box(0), words: [], table: {}, grid: [], queue: [], done: [], texts: [], names: {} }
+	var sum: long = 0
+	for r in 0..400000 {
+		let v = array(10, 0)
+		v[3] = r
+		w.lists[r%2] = v
+		let s = copy(base)
+		sort(s)
+		w.maps[r%100] = s
+		w.row = map(base, x => x+r)
+		w.box = box(r)
+		last = make(r)
+		let m: {int: int} = {}
+		for j in 0..5 {
+			m[j] = r
+		}
+		w.table = m
+		sum += w.lists[r%2][3]+w.maps[r%100][9]+w.row[1]+w.box.a[2]+last[0]+w.table[4]
+	}
+	for r in 0..200000 {
+		w.words = split("a,b,c,d", ",")
+		w.grid = map(range(0, 3), y => array(5, r+y))
+		push(w.queue, Box { n: r, a: array(5, r) })
+		let b = pop(w.queue)
+		if r%3==0 {
+			push(w.done, b)
+		}
+		if len(w.done)>9 {
+			w.box = remove(w.done, 0)
+		}
+		push(w.texts, "text "+str(r))
+		sum += len(pop(w.texts))+w.grid[2][4]+len(w.words)+w.box.n
+		w.names["box "+str(r)] = Box { n: r, a: [r, 1, 2] }
+		remove(w.names, "box "+str(r-5))
+	}
+	print(sum+len(w.names))
+}
