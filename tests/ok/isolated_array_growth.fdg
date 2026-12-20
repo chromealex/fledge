@@ -1,0 +1,37 @@
+struct Bucket {
+	data: [long]
+}
+
+fn extend(bucket: Bucket, n: int) -> long {
+	let next = long(n)
+	if n%2==0 {
+		push(bucket.data,next)
+	} else {
+		insert(bucket.data,len(bucket.data),next)
+	}
+	return bucket.data[n]
+}
+
+fn read(work: fn([long]) -> long) -> long {
+	return work(array(128,long(0)))
+}
+
+fn update(data: [long], n: int) -> long {
+	let b = Bucket { data }
+	let result = read(xs => extend(b,n)+xs[0])
+	return result
+}
+
+test "growing a numeric array through an alias keeps the new buffer" {
+	let data: [long] = []
+	for i in 0..2048 {
+		assert update(data,i)==i
+	}
+	for i in 0..2048 {
+		assert data[i]==i
+	}
+	assert len(data)==2048
+}
+
+fn main() {
+}

@@ -1,0 +1,19 @@
+fn apply(read: fn([long]) -> long) -> long {
+	return read(array(4096, long(1)))
+}
+
+fn update(state: [long]) -> long {
+	let next = apply(row => state[0]+row[0]+long(len(row)))
+	state[0] = next
+	return next
+}
+
+fn main() {
+	let state = [long(0)]
+	let alias = state
+	for i in 0..4096 {
+		assert update(state)==long(i+1)*4097
+		assert alias[0]==long(i+1)*4097
+	}
+	print(alias[0])
+}

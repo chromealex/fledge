@@ -564,7 +564,30 @@ impl Facts {
         if p.structs.iter().any(|s| s.tys.contains(&Ty::Str)) {
             for f in &p.funcs { writes(&f.body, &mut changed); }
         }
+        // A numeric array can retain scratch storage only by replacing its
+        // buffer. Check growth by array type throughout this closed program,
+        // including aliases, lifted closures and calls in nested expressions.
+        fn growth(e: &Expr, grows: &mut HashSet<Ty>) {
+            if let EK::Call(_, _, args, Callee::Builtin(B::Push | B::Insert)) = &e.k {
+                if let Ty::Arr(item) = &args[0].ty {
+                    grows.insert((**item).clone());
+                }
+            }
+            parts(e, &mut |x| growth(x, grows));
+        }
+        fn scan(body: &[Stmt], grows: &mut HashSet<Ty>) {
+            for s in body {
+                for (e, _) in exprs(s) { growth(e, grows); }
+                for b in blocks(s) { scan(b, grows); }
+            }
+        }
+        let mut grows = HashSet::new();
+        if p.funcs.iter().zip(&self.funcs).any(|(f, i)| i.keeps && f.locals[..f.nparams].iter()
+            .any(|t| matches!(t, Ty::Arr(item) if number(item)))) {
+            for f in &p.funcs { scan(&f.body, &mut grows); }
+        }
         let input = |t: &Ty| number(t) || *t == Ty::Str
+            || matches!(t, Ty::Arr(item) if number(item) && !grows.contains(&**item))
             || matches!(t, Ty::Struct(i) if p.structs[*i].tys.iter()
                 .all(|field| number(field) || *field == Ty::Str && !changed[*i]));
         for (i, f) in p.funcs.iter().enumerate() {
@@ -1634,4 +1657,39 @@ fn main() {{
     check("var count = 0\nvar saved = \"\"\nfn save(a: [int]) -> int { saved = str(a[0])\nreturn len(a) }", "save(row)", true, false);
     check("var saved: [int] = []\nfn save(a: [int]) -> int { saved = a\nreturn len(a) }", "save(row)", true, false);
     check("link \"c\"\nextern fn getpid() -> int", "len(row)", true, false);
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+#[test]
+fn isolated_array_parameters() {
+    for (field, extra, clean) in [
+        ("long", "", true),
+        ("long", "fn other(xs: [int]) { push(xs, 1) }", true),
+        ("long", "fn extend(xs: [long]) { let alias = xs\n push(alias, 1) }", false),
+        ("long", "fn extend(xs: [long]) { if len(xs)==0 { insert(xs, 0, 1) } }", false),
+        ("long", "struct Box { xs: [long] }\nfn extend(b: Box) { push(b.xs, 1) }", false),
+        ("[long]", "", false),
+        ("str", "", false),
+        ("ptr", "", false),
+    ] {
+        let source = format!(r#"
+fn apply(read: fn([int]) -> int) -> int {{ return read(array(64, 1)) }}
+fn score(xs: [{field}]) -> int {{
+    let part = apply(row => len(row)+len(xs))
+    return part+1
+}}
+{extra}
+fn main() {{}}
+"#);
+        let name = "array.fdg";
+        let mut files = crate::modules::Files::read(name, [(name.into(), source)].into()).unwrap();
+        let p = files.front().unwrap_or_else(|_| panic!("invalid {field} {extra}"));
+        let i = p.funcs.iter().position(|f| f.name == "score").unwrap();
+        for fixed in [false, true] {
+            for facts in [Facts::new(&p).closed_calls(&p, fixed), Facts::interpreted(&p, fixed)] {
+                assert_eq!(facts.tidy[i], fixed && clean, "{field} {extra}, fixed={fixed}");
+                assert_eq!(facts.info(i).0.keeps, !(fixed && clean), "{field} {extra}, fixed={fixed}");
+            }
+        }
+    }
 }
