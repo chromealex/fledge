@@ -99,5 +99,134 @@ test "a match can leave or skip a planned replacement" {
 	assert c[0][0]==3&&c[1][0]==4&&c[2][0]==2&&other[0]==-1
 }
 
+struct Cell {
+	value: [int]
+	tag: int
+}
+
+test "periodic updates of fresh fields and nested rows retain the final values" {
+	for n in [-1, 0, 1, 3, 5, 6, 11, 4003] {
+		let a = map(range(0, 7), x => Cell { value: [-x-1], tag: x })
+		for i in 0..n { a[i%5].value = [i] }
+		let b = map(range(0, 7), x => map(range(0, 3), y => [-x-y]))
+		for i in 0..n { b[i%5][1] = [i] }
+		let spare = array(4096, -2)
+		assert spare[0]==-2
+		for j in 0..7 {
+			var want = -j-1
+			if j<n&&j<5 { want = j+(n-1-j)/5*5 }
+			assert a[j].value[0]==want&&a[j].tag==j
+			assert b[j][1][0]==want&&b[j][0][0]==-j&&b[j][2][0]==-j-2
+		}
+	}
+}
+
+test "outer arrays can share their children with other locals" {
+	let c = Cell { value: [0], tag: 4 }
+	let a = map(range(0, 3), x => c)
+	for i in 0..4003 { a[i%3].value = [c.value[0]+1] }
+	let row = [[0]]
+	let b = [row, row, row]
+	for i in 0..4003 { b[i%3][0] = [row[0][0]+1] }
+	assert c.value[0]==4003&&row[0][0]==4003
+	assert a[2].value[0]==4003&&b[2][0][0]==4003
+}
+
+test "a changing column and nested reads can keep an earlier value" {
+	let a = [[[0], [1]], [[2], [3]]]
+	for i in 0..4003 { a[i%2][i/2%2] = [i] }
+	let b = [Cell { value: [0], tag: 0 }, Cell { value: [0], tag: 1 }]
+	for i in 0..4003 { b[i%2].value = [b[(i+1)%2].value[0]+1] }
+	let spare = array(4096, -2)
+	assert a[0][0][0]==4000&&a[0][1][0]==4002
+	assert a[1][0][0]==4001&&a[1][1][0]==3999
+	assert b[0].value[0]==4003&&b[1].value[0]==4002&&spare[0]==-2
+}
+
+test "a full queue grows once more before the oldest entry is removed" {
+	for n in [-1, 0, 1, 7, 8, 9, 15, 16, 17, 18, 4099] {
+		let q: [[int]] = []
+		for i in 0..n {
+			push(q, [i, i+1])
+			if len(q)>8 { remove(q, 0) }
+		}
+		let spare = array(4096, -2)
+		assert spare[0]==-2
+		assert len(q)==min(8, max(0, n))
+		for j in 0..len(q) {
+			assert q[j][0]==n-len(q)+j&&q[j][1]==n-len(q)+j+1
+		}
+	}
+}
+
+test "periodic map writes preserve order and keys outside the period" {
+	for n in [0, 5, 6, 14, 21, 22, 4003] {
+		let m: {int: [int]} = {}
+		m[100] = [-1]
+		for i in 5..n { m[i%9] = [i] }
+		let spare = array(4096, -2)
+		let keysInOrder = keys(m)
+		assert spare[0]==-2&&keysInOrder[0]==100&&m[100][0]==-1
+		assert len(m)==1+min(9, max(0, n-5))
+		for j in 1..len(m) {
+			let at = j+4
+			assert keysInOrder[j]==at%9
+			assert m[at%9][0]==at+(n-1-at)/9*9
+		}
+	}
+}
+
+test "a short loop near the highest int keeps its first storage" {
+	let q: [[int]] = []
+	for i in 2147483640..2147483647 {
+		push(q, [i])
+		if len(q)>8 { remove(q, 0) }
+	}
+	let m: {int: [int]} = {}
+	for i in 2147483640..2147483647 { m[i%2] = [i] }
+	assert len(q)==7&&q[0][0]==2147483640&&q[6][0]==2147483646
+	assert len(m)==2&&m[0][0]==2147483646&&m[1][0]==2147483645
+}
+
+fn last_number(q: [[int]]) -> int {
+	if len(q)==0 { return 0 }
+	return q[len(q)-1][0]
+}
+
+fn publish_map(all: [{int: [int]}], m: {int: [int]}) -> [int] {
+	push(all, m)
+	return [0]
+}
+
+test "preparation can export a map and the pushed value can read an earlier element" {
+	let all: [{int: [int]}] = []
+	let m: {int: [int]} = {}
+	m[2] = publish_map(all, m)
+	for i in 0..4003 { m[i%3] = [all[0][(i+2)%3][0]+1] }
+	let saved: [[[int]]] = []
+	let q: [[int]] = []
+	for i in 0..publish(saved, q, 4003) {
+		push(q, [last_number(saved[0])+1])
+		if len(q)>4 { remove(q, 0) }
+	}
+	assert m[0][0]==4003&&all[0][2][0]==4002
+	assert q[0][0]==4000&&q[3][0]==4003
+}
+
+test "discarding a different item keeps the oldest pushed value" {
+	let q: [[int]] = []
+	for i in 0..4003 {
+		push(q, [i])
+		if len(q)>4 { remove(q, 1) }
+	}
+	let m: {int: [int]} = {}
+	for i in 0..4003 {
+		m[i%3] = match i { 4002 => break, _ => [i] }
+	}
+	let spare = array(4096, -2)
+	assert q[0][0]==0&&q[1][0]==4000&&q[3][0]==4002
+	assert m[0][0]==3999&&m[2][0]==4001&&spare[0]==-2
+}
+
 fn main() {
 }

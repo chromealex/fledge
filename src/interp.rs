@@ -1118,6 +1118,14 @@ fn block_of(v: Vec<S>) -> S {
     }
 }
 
+/// For periodic stores, keep the prefix that builds the backing storage
+/// and the suffix containing every value that can be read after the loop.
+#[derive(Clone, Copy)]
+struct LastRounds {
+    build: i32,
+    keep: i32,
+}
+
 fn independent(e: &Expr, id: usize) -> bool {
     // A match with statements may leave before the write or read
     // the old value in an arm body, which `parts` does not visit.
@@ -1205,7 +1213,7 @@ impl<'a> C<'a> {
     }
 
     fn block(&mut self, b: &[Stmt]) -> S {
-        let v: Vec<S> = b.iter().enumerate().map(|(i, s)| self.stmt(s, b[..i].last())).collect();
+        let v: Vec<S> = b.iter().enumerate().map(|(i, s)| self.stmt(s, &b[..i])).collect();
         block_of(v)
     }
 
@@ -1283,24 +1291,79 @@ impl<'a> C<'a> {
         })
     }
 
-    /// With i % k as the only destination, a successful loop writes every
-    /// used slot again in its last k rounds. Until then only the array
-    /// header and bounds are read: the outer array is private, and even a
-    /// read of it in an initializer or a possible early exit rules this out.
-    /// Keep all the real assignments, including their ordinary index checks.
-    fn element_period(&self, body: &[Stmt], prev: Option<&Stmt>, from: &Expr, end: &Expr, counter: usize) -> Option<i32> {
+    /// A successful loop visits all destinations in its last k rounds.
+    /// No access through another name, possible early exit or value kept
+    /// elsewhere may make an earlier assignment observable.
+    fn last_rounds(&self, body: &[Stmt], before: &[Stmt], from: &Expr, end: &Expr, counter: usize) -> Option<LastRounds> {
+        use crate::fast::var;
+        if !self.fixed_code || from.ty != Ty::Int || end.ty != Ty::Int || from.rg.0 < 0 { return None; }
+        let private = |id, r: &Expr| independent(from, id) && independent(end, id) && independent(r, id)
+            && crate::check::global::independent_initializer(self.p, r, &self.facts);
+        let period = |index: &Expr| {
+            let EK::Bin(Op::Rem, i, divisor) = &index.k else { return None };
+            let EK::Int(k) = divisor.k else { return None };
+            ((1..=i32::MAX as i128).contains(&k) && var(i) == Some(counter)).then_some(k as i32)
+        };
+
+        // Only a discarded remove from the front. During the middle
+        // rounds the queue shifts raw slots and never follows their pointers.
+        // Its largest push needs k + 1 slots, even for a power of two.
+        if let [first, second] = body {
+            let SK::Let(.., init, local) = &before.last()?.k else { return None };
+            let SK::Expr(Expr { k: EK::Call(_, _, push, Callee::Builtin(B::Push)), .. }) = &first.k else { return None };
+            let SK::If(test, yes, no) = &second.k else { return None };
+            let EK::Bin(Op::Gt, size, limit) = &test.k else { return None };
+            let EK::Call(_, _, len, Callee::Builtin(B::Len)) = &size.k else { return None };
+            let EK::Int(k) = limit.k else { return None };
+            let [Stmt { k: SK::Expr(Expr { k: EK::Call(_, _, rm, Callee::Builtin(B::Remove)), .. }), .. }] = &yes[..] else { return None };
+            if !matches!(&init.k, EK::Array(xs) if xs.is_empty()) || !no.is_empty() ||
+                !(1..i32::MAX as i128).contains(&k) || !matches!(rm[1].k, EK::Int(0)) ||
+                [push, len, rm].iter().any(|a| var(&a[0]) != Some(*local)) || !private(*local, &push[1]) { return None; }
+            return Some(LastRounds { build: k as i32 + 1, keep: k as i32 });
+        }
+
         let [Stmt { k: SK::Assign(l, None, r), .. }] = body else { return None };
-        let EK::Index(a, index) = &l.k else { return None };
-        let EK::Bin(Op::Rem, i, divisor) = &index.k else { return None };
-        let EK::Int(k) = divisor.k else { return None };
-        let Some(SK::Let(.., init, local)) = prev.map(|s| &s.k) else { return None };
-        if !self.fixed_code || from.ty != Ty::Int || end.ty != Ty::Int || from.rg.0 < 0 ||
-            !(1..=i32::MAX as i128).contains(&k) || crate::fast::var(i) != Some(counter) ||
-            !matches!(a.ty, Ty::Arr(_)) || crate::fast::var(a) != Some(*local) ||
-            !matches!(init.k, EK::Array(_) | EK::Call(_, _, _, Callee::Builtin(B::Array | B::Map))) ||
-            !independent(from, *local) || !independent(end, *local) || !independent(r, *local) ||
-            !crate::check::global::independent_initializer(self.p, r, &self.facts) { return None; }
-        Some(k as i32)
+        // After one period every key exists. Updating a value in place
+        // does not change the map's storage or inspect the previous value.
+        if let EK::Index(m, index) = &l.k {
+            if matches!(&m.ty, Ty::Map(k, _) if **k == Ty::Int) {
+                let id = var(m)?;
+                let k = period(index)?;
+                let declaration = match before {
+                    [.., decl, Stmt { k: SK::Assign(lhs, None, value), .. }]
+                        if matches!(&lhs.k, EK::Index(x, key) if var(x) == Some(id) && matches!(key.k, EK::Int(_)))
+                            && independent(value, id) => decl,
+                    _ => before.last()?,
+                };
+                if !matches!(&declaration.k, SK::Let(.., init, local) if *local == id && matches!(init.k, EK::Map(_)))
+                    || !private(id, r) { return None; }
+                return Some(LastRounds { build: k, keep: k });
+            }
+        }
+        let SK::Let(.., init, local) = &before.last()?.k else { return None };
+
+        // For a field or cell we also need the object at a[i % k] to be
+        // private. A fresh outer array can still contain borrowed objects.
+        // Accept only direct constructors, never names or user calls.
+        let fresh = |e: &Expr| matches!(e.k, EK::Struct(..) | EK::Array(_) |
+            EK::Call(_, _, _, Callee::Builtin(B::Array | B::Map)));
+        let private_items = || match &init.k {
+            EK::Array(xs) => xs.iter().all(fresh),
+            EK::Call(_, _, args, Callee::Builtin(B::Map)) =>
+                matches!(&args[1].k, EK::Fun(_, value) if fresh(value)),
+            EK::Call(_, _, args, Callee::Builtin(B::Array)) => fresh(&args[1]),
+            _ => false,
+        };
+        let item = match &l.k {
+            EK::Field(x, ..) if !self.p.is_value(&x.ty) && private_items() => x.as_ref(),
+            EK::Index(row, col) if matches!(row.k, EK::Index(..)) && matches!(row.ty, Ty::Arr(_))
+                && matches!(col.k, EK::Int(_)) && private_items() => row.as_ref(),
+            _ => l,
+        };
+        let EK::Index(a, index) = &item.k else { return None };
+        let k = period(index)?;
+        if !matches!(a.ty, Ty::Arr(_)) || var(a) != Some(*local) || !fresh(init) || !private(*local, r) { return None; }
+        Some(LastRounds { build: 0, keep: k })
     }
 
     /// A push followed by an optional, discarded pop on a private stack.
@@ -1442,7 +1505,8 @@ impl<'a> C<'a> {
         }
     }
 
-    fn stmt(&mut self, s: &Stmt, prev: Option<&Stmt>) -> S {
+    fn stmt(&mut self, s: &Stmt, prior: &[Stmt]) -> S {
+        let prev = prior.last();
         match &s.k {
             SK::Conc(_) => unreachable!("lowered by conc.rs"),
             SK::Let(_, _, _, _, _, e, id) if self.own.contains_key(id) => {
@@ -1519,7 +1583,7 @@ impl<'a> C<'a> {
                 let ln = s.sp.line as i64;
                 let before = self.leaves;
                 let clean = self.cleans(None, body);
-                let period = self.element_period(body, prev, from, z, *id);
+                let period = self.last_rounds(body, prior, from, z, *id);
                 let rounds = clean || period.is_some() || self.overwrites_local(body, prev, from, z);
                 let stack = if rounds { None } else { self.local_stack(body, prev, from, z) };
                 let pool = clean && self.facts.objc_body(None, body);
@@ -1545,13 +1609,15 @@ impl<'a> C<'a> {
                 } else { body };
                 Box::new(move |m| {
                     let (mut i, z) = (a(m), z(m));
-                    let mark = if rounds { unsafe { tn_mark() } } else { std::ptr::null_mut() };
+                    let mut mark = if rounds { unsafe { tn_mark() } } else { std::ptr::null_mut() };
+                    let build_until = period.filter(|p| p.build > 0).map(|p| i + p.build as V);
                     let less = |i: V| if unsigned { (i as u64) < (z as u64) } else { i < z };
                     while less(i) {
                         m.tick(ln);
                         m.put(id, i);
                         // Release the prefix once more before the first retained store.
-                        if rounds && period.is_none_or(|k| i <= z - k as V) {
+                        if rounds && period.is_none_or(|p| i <= z - p.keep as V) {
+                            if build_until.is_some_and(|last| i <= last) { mark = unsafe { tn_mark() }; }
                             unsafe { tn_release(mark) };
                             if pool {
                                 unsafe { tn_objc_pool() };
