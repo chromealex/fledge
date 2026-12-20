@@ -50,8 +50,12 @@ All six programs use the same batch sizes, queue capacities and pauses. The orde
 After one warm-up process per program, the chart takes the median of 12 per-process p99 values.
 The JSON in `target/parallel/channel-latency/all/results.json` includes each p50, p95 and p99 in nanoseconds.
 The chart shows microseconds per batch.
-The 20 December run shared the machine with 60 compiler processes at the start and 54 at the end.
-Repeat on an idle host before drawing conclusions about the size of the gaps. For the case with a 2 ms pause, each process measures only
+The chart uses the full repeat at 21:13 MSK on 20 December, with a one-minute system load of 12.9 at the start.
+In the [earlier run](https://github.com/chromealex/fledge/blob/40a8f626b9c3c48a64fa20ceff22bc347e43ed78/bench/parallel/channel-latency.json)
+there were 60 compiler processes at the start and 54 at the end. Both runs used the same binaries and settings.
+Keep the runs separate. OS thread scheduling affects latency. Repeat on an idle host before release.
+
+For the case with a 2 ms pause, each process measures only
 100 batches. The 99th observation in sorted order determines its p99.
 
 ### Compare Fledge revisions

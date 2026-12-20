@@ -787,20 +787,20 @@
     "better": "lower",
     "tests": ["rtt-1-1-0", "rtt-64-1-0", "rtt-1024-1-0", "rtt-1024-1-2", "rtt-64-32-0", "rtt-64-128-0", "rtt-1024-32-0", "rtt-1024-128-0"],
     "series": {
-     "fledge": [2291.1875, 1659.6665, 1862.2085, 4136.1665, 3127.021, 2972.604, 845.4375, 697.1665],
-     "fledge-fast": [1581.3125, 1744.729, 1436.5625, 3462.9375, 1897.2495, 3368.7085, 1089.6875, 918.396],
-     "go": [0.5625, 0.521, 0.5625, 13.521, 2.042, 31.458, 1.792, 15.354],
-     "rust": [163.333, 217.6875, 173.125, 4448.396, 773.2085, 900.8335, 309.25, 822.9165],
-     "c": [1856.0, 1814.5, 1453.0, 3223.0, 1223.5, 2857.5, 932.5, 1172.5],
-     "cpp": [1201.833, 1343.604, 1624.5835, 2801.0, 1908.979, 4148.5835, 1910.7915, 1862.9375]
+     "fledge": [20.2915, 16.6875, 15.0625, 25.438, 17.8125, 30.8955, 15.25, 17.7915],
+     "fledge-fast": [17.563, 19.0625, 15.958, 28.979, 16.7915, 32.1045, 18.813, 20.313],
+     "go": [1.75, 1.4165, 1.2085, 2.8755, 4.5625, 9.2505, 2.8125, 9.875],
+     "rust": [1.375, 1.0, 0.729, 32.4795, 1.896, 6.7915, 5.104, 6.5],
+     "c": [17.5, 16.5, 14.0, 35.5, 20.0, 29.0, 14.0, 18.5],
+     "cpp": [15.1875, 14.6465, 14.542, 28.625, 18.8545, 60.0415, 13.5, 15.25]
     },
     "average": {
      "fledge": {"ratio": 1.0, "tests": 8},
-     "fledge-fast": {"ratio": 0.927, "tests": 8},
-     "go": {"ratio": 0.001, "tests": 8},
-     "rust": {"ratio": 0.272, "tests": 8},
-     "c": {"ratio": 0.885, "tests": 8},
-     "cpp": {"ratio": 1.032, "tests": 8}
+     "fledge-fast": {"ratio": 1.064, "tests": 8},
+     "go": {"ratio": 0.164, "tests": 8},
+     "rust": {"ratio": 0.171, "tests": 8},
+     "c": {"ratio": 1.015, "tests": 8},
+     "cpp": {"ratio": 1.014, "tests": 8}
     },
     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Each process skips the first exchange. The chart shows the median of the process p99 values.", "The sender waits for one reply per batch. A pause before sending is outside the measurement."],
     "source": ["bench/parallel/channel-latency.json", "bench/parallel/channel_latency.py"]
@@ -818,7 +818,7 @@
    {
     "name": "Queue capacity × messages per batch",
     "tests": ["rtt-1-1-0", "rtt-64-1-0", "rtt-1024-1-0", "rtt-1024-1-2", "rtt-64-32-0", "rtt-64-128-0", "rtt-1024-32-0", "rtt-1024-128-0"],
-    "measured": "2026-12-20, macOS-15.6-arm64-arm-64bit-Mach-O, 12 measured rounds. System load 35.9 at start and 46.2 before the last round. Highest sampled one-minute load 54.2"
+    "measured": "2026-12-20, macOS-15.6-arm64-arm-64bit, 12 measured rounds. System load 12.9 at start and 12.3 before the last round. Highest sampled one-minute load 12.9"
    }
   ],
   "tests": {

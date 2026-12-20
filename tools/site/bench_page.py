@@ -225,8 +225,9 @@ def page(summary, link, tables):
                    '<p>For latency, one sender times a batch from the first send until the receiver confirms every message. '
                    'The 99th percentile is the time by which 99% of batches have completed. '
                    'Labels show queue capacity × messages per batch.</p>'
-                   '<p class="note">Preliminary results under heavy load. Other builds ran during the latency test. '
-                   'Waiting for an OS thread to run can dominate the measured time.</p>'
+                   '<p class="note">Preliminary results. A separate '
+                   '<a href="https://github.com/chromealex/fledge/blob/40a8f626b9c3c48a64fa20ceff22bc347e43ed78/bench/parallel/channel-latency.json">run under heavy load</a> '
+                   'used the same binaries. Other builds can delay the thread that receives a message.</p>'
                    f'<p>Latency source code · {probes}</p>{rtt}</section>')
     if summary.get("public"):
         tabs += '<a id="tab-public" href="#public" aria-controls="public">Public suites</a>'
