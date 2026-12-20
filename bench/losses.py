@@ -18,6 +18,7 @@ LOAD = re.compile(r"\bload (?:average |up to |about |~)?(\d+(?:\.\d+)?(?:[-–]\
 
 def default_files():
     yield HERE / "README.md"
+    yield HERE / "compile.md"
     for pattern in ("*/README.md", "shaders/*/README.md", "public/*/README.md"):
         for path in sorted(HERE.glob(pattern)):
             if "untuned" not in path.parts:
@@ -49,7 +50,7 @@ def metric(table, row, unit):
             return kind.title(), kind
         if name.endswith(", ms"):
             unit = "ms"
-        elif "thread" in name or re.fullmatch(r"\d+ threads?", label):
+        elif name.endswith(", seconds") or "thread" in name or re.fullmatch(r"\d+ threads?", label):
             unit = "s"
         else:
             return "Agent tasks", "count"

@@ -141,6 +141,8 @@ assert [r.higher for r in losses.scan(p)] == [True, True, False]
 svg = charts.svg("GPU", [("one", {"A": 0.341, "B": 0.331})], ["A", "B"], " ms", "", False)
 assert 'font-weight="600">0.341 ms' in svg
 assert any("public" in p.parts for p in losses.default_files())
+assert any(p.name == "compile.md" for p in losses.default_files())
+assert losses.metric("Debug build, a new program, seconds", "fib", "") == ("Build", "s")
 import json
 points = list(losses.chart_rows(json.loads(Path("bench/summary.json").read_text(encoding="utf-8"))))
 assert any(r.table == "interpreters / tokens" for r in points)
