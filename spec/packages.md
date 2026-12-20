@@ -3,17 +3,11 @@
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 Find a package in the [public index](https://chromealex.github.io/fledge-index/) or with `fledge search slug`.
-To turn a title into a URL label, run `fledge add slug` and save this as `main.fdg`.
+Run `fledge add slug` in the project directory. Put `use slug` at the top of your file.
+In `main`, `print(slug.make("Fledge 1.0!"))` prints `fledge-1-0`.
+See [the package example](https://github.com/chromealex/fledge-slug/tree/v0.1.0#readme) for a complete program.
 
-```fdg
-use slug
-
-fn main() {
-	print(slug.make("Fledge 1.0!"))
-}
-```
-
-`fledge run main.fdg` prints `fledge-1-0`. Commit both `fledge.toml` and `fledge.lock`.
+Commit both `fledge.toml` and `fledge.lock`.
 For a build without the network, run `fledge vendor` while online and take `deps/` with the project.
 Then run `fledge fetch --locked --offline` before building.
 
