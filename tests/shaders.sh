@@ -302,13 +302,69 @@ fn k(@builtin(global_invocation_id) id: uvec3) {
     print(1)
 }
 F
-expect FDG0013 "an array, except a parameter" <<'F'
+# Buffer helpers use the existing bindings. The same array may be both read and written.
+cat >"$dir/buf.fdg" <<'F'
 fn sum(xs: [float]) -> float {
     return xs[0]
 }
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
     out[0] = sum(out)
+}
+@compute(64)
+fn other(xs: [float], ys: [float]) {
+    ys[0] = sum(xs)
+}
+F
+"$fledge" shader "$dir/buf.fdg" --target wgsl -o "$dir/buf.wgsl" >/dev/null || fail "two entries with the same helper"
+grep -Fq 'var<storage, read_write> k_out:' "$dir/buf.wgsl" || fail "buffer read and written"
+grep -Fq 'var<storage, read> other_xs:' "$dir/buf.wgsl" || fail "same helper reads a different buffer"
+grep -Fq '@binding(0) var<storage, read> blend_first:' "$dir/buffer_helpers.wgsl" || fail "buffer helper read access"
+grep -Fq '@binding(2) var<storage, read_write> blend_dst:' "$dir/buffer_helpers.wgsl" || fail "nested helper write access"
+grep -Fq '@binding(4) var<storage, read_write> blend_counts: array<atomic<i32>>' "$dir/buffer_helpers.wgsl" || fail "atomic write through a helper"
+grep -Fq 'const device int* first [[buffer(0)]]' "$dir/buffer_helpers.metal" || fail "Metal helper read access"
+grep -Fq 'device atomic_int* counts [[buffer(4)]]' "$dir/buffer_helpers.metal" || fail "Metal helper atomic binding"
+expect FDG0007 'writes to the @uniform(n) array' <<'F'
+fn update(xs: [vec4]) {
+    xs[0] = vec4(0.0)
+}
+fn forward(items: [vec4]) {
+    update(items)
+}
+@compute(1)
+fn k(@uniform(1) data: [vec4]) {
+    forward(data)
+}
+F
+expect FDG0013 'a GPU helper takes a buffer by its parameter name' <<'F'
+fn first(xs: [int]) -> int {
+    return xs[0]
+}
+@compute(1)
+fn k(out: [int]) {
+    let a = array(3, 0)
+    out[0] = first(a)
+}
+F
+expect FDG0013 'hides a parameter' <<'F'
+fn pick(xs: [int]) -> int {
+    return xs[0]
+}
+@compute(1)
+fn k(out: [int]) {
+    if out[0]>0 {
+        let out = array(3, 0)
+        let a = pick(out)
+    }
+}
+F
+expect FDG0013 'an array, except a parameter' <<'F'
+fn leak(xs: [float]) -> [float] {
+    return xs
+}
+@compute(1)
+fn k(out: [float]) {
+    out[0] = leak(out)[0]
 }
 F
 # a long is an i64 on the GPU, which WGSL does not have

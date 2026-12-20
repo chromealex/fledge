@@ -44,7 +44,7 @@
 <rect x="170" y="546" width="215.9" height="13" rx="2" fill="#ffc078"/><text x="390.9" y="557">1.4 s</text>
 <rect x="170" y="562" width="163.4" height="13" rx="2" fill="#9c7b6b"/><text x="338.4" y="573">1.06 s</text>
 <rect x="170" y="578" width="152.7" height="13" rx="2" fill="#6c86c4"/><text x="327.7" y="589" font-weight="600">0.99 s</text>
-<rect x="170" y="594" width="157.3" height="13" rx="2" fill="#5f9e8f"/><text x="332.3" y="605">1.02 s</text>
+<rect x="170" y="594" width="157.3" height="13" rx="2" fill="#5f9e8f"/><text x="332.3" y="605" font-weight="600">1.02 s</text>
 <rect x="170" y="610" width="155.7" height="13" rx="2" fill="#a0a4ab"/><text x="330.7" y="621" font-weight="600">1.01 s</text>
 <text class="m" x="700" y="684" text-anchor="end" font-size="10">Intel Xeon 2.1 GHz, Linux, older Fledge</text>
 </svg>

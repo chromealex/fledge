@@ -4,6 +4,7 @@
 //! built-in functions become calls of prelude functions named `shader_...` (lower.rs). So the ordinary checker
 //! and every CPU backend run shader code unchanged. The GPU backends (msl.rs, wgsl.rs, and SPIR-V and HLSL
 //! through naga) read the checked program and turn those calls back into operators.
+mod buffers;
 pub mod emit;
 pub mod layout;
 pub mod lower;

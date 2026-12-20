@@ -67,6 +67,144 @@ for b in bad:
     print("FAIL", b)
 sys.exit(bool(bad))
 PY
+# Rank actual values, including unmarked cells and rows where another Fledge mode is fastest.
+python3 - "$tmp" <<'PY' || bad=1
+from pathlib import Path
+import sys
+sys.path.insert(0, "bench")
+import losses
+p = Path(sys.argv[1]) / "rows.md"
+p.write_text("""## Ten programs
+### Against Java
+<!-- chart: time unit=" s" title="Run time" caption="load 14-31" -->
+| | Fledge fast | Fledge release | Java |
+|---|---:|---:|---:|
+| fib | 0.39 | 0.393 | 0.688 |
+| sieve | 🟢 **1** | 2 | 1.5 |
+<!-- chart: size unit=" KB" title="Program size" -->
+| | Fledge release | Java |
+|---|---:|---:|
+| fib | 52 | 0.793 |
+<!-- chart: memory unit=" MB" title="Peak memory" -->
+| | Fledge release | Java |
+|---|---:|---:|
+| fib | 100 | 97 |
+<!-- chart: speed unit=" req/s" higher title="Throughput" -->
+| | Fledge interp | Fledge run | JS |
+|---|---:|---:|---:|
+| request | 1 | 1,003 | 1e3 |
+| tie | 50 | 50 | 50 |
+| none | – | n/a | 2 |
+### Size of the source: lines / tokens
+| | Fledge | Rust |
+|---|---:|---:|
+| demo | 7 / 100 | 8 / 50 |
+### GPU time, ms
+| | Fledge via SPIR-V | GLSL |
+|---|---:|---:|
+| demo | 1 | 2 |
+""", encoding="utf-8")
+rows = list(losses.scan(p))
+assert [(r.kind, r.unit, r.result(r.primary()[1])) for r in rows] == [
+    ("Run time", "s", "win"), ("Run time", "s", "loss"), ("Program size", "KB", "loss"),
+    ("Memory", "MB", "narrow loss"), ("Throughput", "req/s", "narrow win"), ("Throughput", "req/s", "equal"),
+    ("Lines", "lines", "win"), ("Tokens", "tokens", "loss"), ("GPU time", "ms", "win")]
+assert rows[0].load == "14-31" and rows[1].others == {"Java": 1.5}
+assert rows[4].result(rows[4].fledge["Fledge interp"]) == "loss"
+assert rows[4].gap() == 1000 / 1003
+import charts, marks
+p.write_text("""<!-- chart: throughput unit=" req/s" title="Requests per second" -->
+![Requests per second](charts/throughput.svg)
+
+<!-- higher is better -->
+| | Fledge | Rust |
+|---|---:|---:|
+| json | 10 | 8 |
+<!-- chart: speedup unit="x" higher title="Speedup" -->
+| | Fledge | Rust |
+|---|---:|---:|
+| sort | 2 | 4 |
+<!-- chart: size unit=" KB" title="Code with higher cost" -->
+| | Fledge | Rust |
+|---|---:|---:|
+| size | 1 | 2 |
+""", encoding="utf-8")
+charts.HERE = str(p.parent)
+marks.mark_file(p)
+charts.charts_in(p)
+table = p.read_text(encoding="utf-8")
+assert "🟢 **10**" in table and "🟢 **4**" in table and "🟢 **1**" in table
+for chart, good in (("throughput", "higher"), ("speedup", "higher"), ("size", "lower")):
+    svg = (p.parent / "charts" / (chart + ".svg")).read_text(encoding="utf-8")
+    assert good + " is better" in svg
+assert [r.higher for r in losses.scan(p)] == [True, True, False]
+svg = charts.svg("GPU", [("one", {"A": 0.341, "B": 0.331})], ["A", "B"], " ms", "", False)
+assert 'font-weight="600">0.341 ms' in svg
+assert any("public" in p.parts for p in losses.default_files())
+assert any(p.name == "compile.md" for p in losses.default_files())
+assert losses.metric("Debug build, a new program, seconds", "fib", "") == ("Build", "s")
+import json
+points = list(losses.chart_rows(json.loads(Path("bench/summary.json").read_text(encoding="utf-8"))))
+assert any(r.table == "interpreters / tokens" for r in points)
+assert all(not k.lower().startswith("fledge") for r in points for k in r.others)
+
+# Discard every first launch and check even slower samples before reporting an embedded workload.
+from embed import run
+from unittest.mock import patch
+from types import SimpleNamespace
+from samples import record, checked_times
+seen = {}
+record(seen, "test", b"match", "sample")
+record(seen, "test", b"match", "sample")
+try:
+    record(seen, "test", b"changed", "sample")
+except ValueError:
+    pass
+else:
+    raise AssertionError("an earlier output was lost")
+runs = iter([(99, 2, 0.1, "same"), (1, 2, 0.2, "same"), (2, 2, 0.3, "same")])
+assert checked_times(lambda _: next(runs), "fake", "same", 2) == [1, 2]
+runs = iter([(99, 2, 0.1, "same"), (1, 2, 0.2, "wrong"), (2, 2, 0.3, "same")])
+try:
+    checked_times(lambda _: next(runs), "fake", "same", 2)
+except ValueError:
+    pass
+else:
+    raise AssertionError("a wrong output was timed")
+# Only the first launch is discarded. A failed rerun cannot keep the old sample.
+from parallel import bench as parallel
+from contextlib import redirect_stdout
+import io
+built = {"C": (["test"], "source.c")}
+with patch.object(parallel, "HERE", sys.argv[1]), patch.object(parallel, "prepare", return_value=built), \
+        patch.object(parallel.os, "getloadavg", return_value=(0, 0, 0), create=True), redirect_stdout(io.StringIO()):
+    good = lambda n: (n, n, b"answer", None)
+    with patch.object(parallel, "once", side_effect=[good(1), good(2), good(3), good(4), good(5)]):
+        parallel.measure("psum", "compiled", 2, [1, 4], [])
+    path = Path(sys.argv[1]) / "results" / "psum.json"
+    assert json.loads(path.read_text())["compiled"]["C"]["s"] == {"1": 2, "4": 4}
+    with patch.object(parallel, "once", side_effect=[good(1), (None, None, None, "failed")]):
+        parallel.measure("psum", "compiled", 1, [1], [])
+    row = json.loads(path.read_text())["compiled"]["C"]
+    assert row["s"] == row["mb"] == {"4": 4}
+
+def sample(check, ms):
+    return SimpleNamespace(stdout=json.dumps(dict(ms=ms, load_ms=0, check=check)))
+engines = {"Fledge interp": ["a"], "Lua": ["b"]}
+run.WORK = [("events", "test")]
+samples = [sample(0, 0), sample(0, 0), sample(1, 1), sample(1, 2), sample(1, 3), sample(1, 4)]
+with patch.object(run.subprocess, "run", side_effect=samples) as calls:
+    result = run.measure(engines, 2)
+    assert [c.args[0][-1] for c in calls.call_args_list] == ["load", "load"] + ["events"] * 4
+    assert [t for t, _ in result["events", "Fledge interp"]] == [1, 4]
+with patch.object(run.subprocess, "run", side_effect=samples[:-1] + [sample(2, 4)]):
+    try:
+        run.measure(engines, 2)
+    except ValueError as e:
+        assert "events run 2" in str(e)
+    else:
+        raise AssertionError("an incorrect sample was accepted")
+PY
 for f in bench/flagship/repair.py bench/zero/repair/repair.py; do
     python3 $f --check || { echo "FAIL $f --check"; bad=1; }
 done

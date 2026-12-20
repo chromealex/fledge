@@ -67,11 +67,17 @@ pub fn check<'a>(p: &'a Prog, entries: &[emit::Entry], file_of: &'a dyn Fn(usize
             c.errs.push(Diag::new("FDG0013", sp, m));
         }
     }
-    for e in entries.iter().filter(|e| e.stage == emit::Stage::Fragment) {
-        let f = &p.funcs[e.func];
-        let mut written = HashSet::new();
-        for s in &f.body {
-            roots(s, &mut written);
+    for e in entries {
+        let resolve = |i: usize, n: &str, _: &Callee| lower::find(&c.idx, uses, file_of(p.funcs[i].sp.s), n);
+        let written = match buffers::plan(p, e, &resolve) {
+            Ok(plan) => plan.written,
+            Err(d) => {
+                c.errs.push(d);
+                continue;
+            }
+        };
+        if e.stage != emit::Stage::Fragment {
+            continue;
         }
         let args: Vec<bool> = e
             .params
@@ -85,31 +91,6 @@ pub fn check<'a>(p: &'a Prog, entries: &[emit::Entry], file_of: &'a dyn Fn(usize
         c.func(e.func, args, false);
     }
     c.errs
-}
-
-/// Names that `s` assigns to, or changes with an atomic.
-fn roots(s: &Stmt, out: &mut HashSet<String>) {
-    fn root(mut e: &Expr, out: &mut HashSet<String>) {
-        while let EK::Index(a, _) | EK::Field(a, ..) = &e.k {
-            e = a;
-        }
-        if let EK::Var(n, _) = &e.k {
-            out.insert(n.clone());
-        }
-    }
-    lower::walk_stmt(s, &mut |e| {
-        if let EK::Call(n, _, a, _) = &e.k {
-            if let (true, Some(x)) = (n.starts_with("atomic_"), a.first()) {
-                root(x, out);
-            }
-        }
-    }, &mut |_| {});
-    match &s.k {
-        SK::If(_, a, b) => a.iter().chain(b).for_each(|s| roots(s, out)),
-        SK::While(_, b) | SK::For(_, _, _, _, b, _) | SK::Each(_, _, _, b, _) => b.iter().for_each(|s| roots(s, out)),
-        SK::Assign(a, ..) => root(a, out),
-        _ => {}
-    }
 }
 
 impl Pass<'_> {

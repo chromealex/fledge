@@ -89,7 +89,8 @@ takes one lists it in its arena and releases it when the region ends. So the rul
   after its objects; a loop or function that frees nothing has none, and objects stay as long as other data does;
 - a copy for another thread has a reference of that thread's region;
 - a callback from C runs in an arena of its own, so what it stores does not end with the code below it; it takes a
-  reference of its object arguments when it may store something.
+  reference of its object arguments when it may store something. It skips arguments that it never uses or
+  only tests with `objc.is_nil` or `objc.key`, including through direct calls.
   Large data that it makes for an older array or map goes into a table instead of a region (tn_loose_add in
   src/runtime.c), which frees it when a loop replaces the array or map and when their region ends. Blocks of up to
   4 KB that an array outgrows in a callback stay until the program ends, like all that callbacks store; see the ways
