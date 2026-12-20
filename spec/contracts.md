@@ -41,12 +41,16 @@ struct Range {
 - For `-> T?` and `-> T!`, `result` is the T, and `ensures` is checked only when there is one; a none or an
   error goes back unchecked. `-> !` and functions without a result have no `result`.
 - `invariant COND` among the fields of a struct names the fields directly. It is checked when a struct
-  literal is made, and when a function that assigns to a field of a parameter of that struct returns
-  (`r.lo -= 1` inside `fn widen(r: Range)`), also under another name of it, and for a struct of another file.
-  Not in generic structs. A function that only reads it, or passes it on, checks nothing.
-- Not checked: changes of a struct in a local variable or a global, of one inside a struct, array or map
-  (`o.r.lo = 9`, `rs[0].lo = 9`, `for r in rs`), and by C code. Planned for 1.1.
-  `json.read` and `config.read` give a value that breaks the invariant as their error (`T!`), with the
+  literal is made and after each store to a field. A later repair is too late. This includes local and
+  global variables, aliases, parameters, loop items, value structs and structs of another file.
+  A function that assigns through a struct parameter also checks it on return.
+- A store checks the structs on its path from the inside out. For `o.r.lo = 9` that means `r`, then `o`.
+  For `rs[next()].lo += 1` it means the selected item. The index is evaluated once, before the right side.
+  A call such as `push(o.items, x)` as a statement also checks `o`.
+- Limits: no invariants on generic structs. No checks on writes by C or on a built-in mutation inside a
+  larger expression. There are no back pointers. After `let r = o.r`, a write to `r.lo` checks `r`
+  but does not find every struct that also holds it.
+- `json.read` and `config.read` give a value that breaks the invariant as their error (`T!`), with the
   message of FDG1028 (not in release builds without `--contracts=all`).
 - The `"line"` of a false `requires` is the line of the call, `"clause_line"` that of the clause (with
   `"clause_file"` in another file). It is the clause's own line when the call is not known: a call through a
@@ -70,7 +74,7 @@ remain independent.
 
 ## Checked when the program is compiled
 
-`check`, `run`, `build` and the language server report a clause that fails in every run as FDG0024, at the call:
+`check`, `run`, `build` and the language server report a clause that fails in every run as FDG0024 at the call or store. For example,
 `print(isqrt(-4))` in `main` gives `requires n >= 0 of isqrt always fails here: n = -4`.
 
 This is a check for simple cases, not verification. The compiler follows `main` and the functions it calls with
@@ -87,9 +91,9 @@ certain. So no message does not mean that the contracts hold: they are still che
 
 ## Cost
 
-The checks are plain code in the function: `requires` at its start, `ensures` and invariants of changed
-parameters before each `return`. A false clause jumps to cold code, so a check that holds costs its own
-comparisons and nothing more; a call of a function with `requires` also stores its line. Programs in
+The compiler inserts `requires` at entry, `ensures` and invariants of changed parameters before each
+`return`, and calls to invariant checks at construction and after stores. A call of a function with
+`requires` also stores its line. The table predates checks after stores. Programs in
 bench/contracts, best of 9 runs, Apple M3 Ultra, load ~35, 2026-12-18 (seconds):
 
 | program | what is checked | release | `--contracts=all` | `--no-contracts` | run (JIT) | run `--no-contracts` |

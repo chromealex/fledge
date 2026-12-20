@@ -3,6 +3,7 @@
 # another one, other names of them, functions that only read or pass on, structs of one name in two files.
 # Usage: tests/invariants.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
+here=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 cd "$dir" || exit 1
@@ -50,7 +51,7 @@ case_() {
         case $out in *changed*) fail "$1 says changed: $out" ;; esac
     done
 }
-broken='"code":"FDG1028","message":"invariant lo <= hi && lo >= LEAST of R failed when f returned: r.lo = 9, r.hi = 2'
+broken='"code":"FDG1028","message":"invariant lo <= hi && lo >= LEAST of R failed: lo = 9, hi = 2","file":"geo.fdg","at":"6"'
 main='
 fn main() {
 	let r = geo.make()
@@ -110,8 +111,8 @@ fn main() {
 	print(r2.hi)
 }
 E
-# the same struct, not yet repaired, read or passed on in every way
-case_ only_read "5 5 5 5 5 5 5 ok " <<'E'
+# A later repair does not hide a failed check at the store.
+case_ only_read '"code":"FDG1028","message":"invariant lo <= hi && lo >= LEAST of R failed: lo = 5, hi = 2","file":"geo.fdg","at":"6"' <<'E'
 use geo
 
 interface Shown {
@@ -168,6 +169,9 @@ fn main() {
 	print("ok")
 }
 E
+# The same reads and calls with a valid range. With contracts off the old program still runs too.
+sed 's/r.lo = geo.late(5)/r.hi = 5; r.lo = geo.late(5)/' only_read.fdg | tr ';' '\n' > reads.fdg
+case_ reads_valid "5 5 5 5 5 5 5 ok " < reads.fdg
 # structs of one name
 case_ same_name "6 " <<'E'
 use geo
@@ -195,8 +199,8 @@ fn main() {
 	print(a.lo+b.lo)
 }
 E
-# spec/contracts.md, "Not checked"
-case_ not_checked "end " <<'E'
+# The first local store alone is enough. Separate cases below exercise the other paths.
+case_ local_store '"code":"FDG1028","message":"invariant lo < 5 of Own failed: lo = 9","at":"5"' <<'E'
 use geo
 
 struct Own {
@@ -230,10 +234,47 @@ fn main() {
 	print("end")
 }
 E
-# certain: a compile error, in the file that calls
+for mode in "" --interpret; do
+    [ "$("$fledge" run $mode --no-contracts only_read.fdg | tr '\n' ' ')" = "5 5 5 5 5 5 5 ok " ] || fail "only_read $mode --no-contracts"
+    [ "$("$fledge" run $mode --no-contracts local_store.fdg)" = end ] || fail "local_store $mode --no-contracts"
+done
+# Certain failure points at the store, before the function returns.
 printf 'use geo\n\nfn f(r: geo.R) {\n\tr.lo = 9\n}\n\nfn main() {\n\tf(geo.make())\n}\n' > sure.fdg
 out=$("$fledge" check sure.fdg)
-case $out in *'"code":"FDG0024"'*'when f returned: r.lo = 9, r.hi = 2'*) ;; *) fail "certain: $out" ;; esac
+case $out in *'"code":"FDG0024"'*'invariant lo <= hi && lo >= LEAST of R always fails here: lo = 9, hi = 2","at":"4:2-6"'*) ;; *) fail "certain: $out" ;; esac
+
+cp "$here/invariant_stores.fdg" stores.fdg
+"$fledge" build stores.fdg -o stores >/dev/null || fail "build stores"
+"$fledge" build --release --contracts=all stores.fdg -o release >/dev/null || fail "build stores with checks"
+"$fledge" build --release stores.fdg -o unchecked >/dev/null || fail "build stores without checks"
+store() {
+    local m out code want
+    n=$((n + 1))
+    want="{\"ok\":false,\"runtime_error\":{\"code\":\"FDG1028\",\"message\":\"invariant $2\",\"at\":\"$3\"}}"
+    for m in run interpret tree fast release; do
+        case $m in
+            run) out=$("$fledge" run stores.fdg "$1" -8 2>&1) ;;
+            interpret) out=$("$fledge" run --interpret stores.fdg "$1" -8 2>&1) ;;
+            tree) out=$(FLEDGE_TREE=1 "$fledge" run --interpret stores.fdg "$1" -8 2>&1) ;;
+            fast) out=$(./stores "$1" -8 2>&1) ;;
+            release) out=$(./release "$1" -8 2>&1) ;;
+        esac
+        code=$?
+        if [ "$1" = order ]; then
+            [ "$code" = 0 ] && [ "$out" = $'3 1 2 1 4 1 3\nend' ] || fail "side effects $m: $out"
+        else
+            [ "$code" = 101 ] && [ "$out" = "$want" ] || fail "$1 $m: exit $code, got $out, want $want"
+        fi
+    done
+    [ "$(./unchecked "$1" -8 | tail -1)" = end ] || fail "$1 checked in default release"
+}
+for k in local global param field item map each; do store "$k" 'x>=0 of Inner failed: x = -8' 3; done
+store alias 'x>=0 of Inner failed: x = -7' 3
+store original 'x>=0 of Inner failed: x = -1' 3
+store outer 'r.x<=5 of Box failed: r.x = 8' 8
+store bag 'len(xs)<2 of Bag failed: len(xs) = 2' 13
+store value 'x>=0 of Limit failed: x = -7' 18
+store order
 
 [ $bad = 0 ] && echo "invariants: $n cases passed"
 exit $bad

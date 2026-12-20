@@ -1,0 +1,82 @@
+struct Inner {
+	x: int
+	invariant x>=0
+}
+
+struct Box {
+	r: Inner
+	invariant r.x<=5
+}
+
+struct Bag {
+	xs: [int]
+	invariant len(xs)<2
+}
+
+value struct Limit {
+	x: int
+	invariant x>=0
+}
+
+let shared = Inner { x: 1 }
+
+fn index(log: [int]) -> int {
+	push(log, 1)
+	return 0
+}
+
+fn right(log: [int], xs: [Inner]) -> int {
+	push(log, 2)
+	xs[0] = Inner { x: 1 }
+	return -2
+}
+
+fn change(r: Inner, n: int) {
+	r.x = n
+	print("too late")
+	r.x = 1
+}
+
+fn main() {
+	let a = args()
+	let n = int(a[1])
+	let r = Inner { x: 1 }
+	let xs = [r]
+	let o = Box { r }
+	let log: [int] = []
+	let vs = [Limit { x: 1 }]
+	match a[0] {
+		"local" => r.x = n
+		"alias" => {
+			let q = r
+			q.x += n
+		}
+		"global" => shared.x = n
+		"param" => change(r, n)
+		"field" => o.r.x = n
+		"item" => xs[0].x = n
+		"map" => {
+			let m = { "r": r }
+			m["r"].x = n
+		}
+		"each" => {
+			for v in xs {
+				v.x = n
+			}
+		}
+		"outer" => o.r.x = -n
+		"bag" => {
+			let b = Bag { xs: [1] }
+			push(b.xs, n)
+		}
+		"original" => xs[index(log)].x += right(log, xs)
+		"value" => vs[index(log)].x += n
+		"order" => {
+			xs[index(log)].x += right(log, xs)+5
+			vs[index(log)].x += 2
+			print($"{len(log)} {log[0]} {log[1]} {log[2]} {r.x} {xs[0].x} {vs[0].x}")
+		}
+		_ => print("unknown")
+	}
+	print("end")
+}

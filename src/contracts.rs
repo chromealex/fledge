@@ -6,7 +6,7 @@
 //!   which becomes `let ret'1: T = value`, the checks with `result` bound to it, `return ret'1`; and at the end of
 //!   a function without a result. No extra call, so no extra cost in the JIT. `old(x)` is a `let` at the start.
 //! - `invariant` of struct S: a function `S'inv(it') -> S` checks it and gives the value back; every literal of
-//!   S is wrapped in a call of it.
+//!   S is wrapped in a call of it. After type checking, stores to fields call the same check.
 //!
 //! `?contract(text, label, value, ...)` is turned by the checker into one message (check.rs `contract_text`).
 use crate::ast::*;
@@ -605,27 +605,146 @@ pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, us
     }
     // every literal of a struct with an invariant goes through its check, except in the readers
     if !invs.all.is_empty() {
-        let wrap = |b: &mut Vec<Stmt>| {
-            walk(b, &mut |e| {
-                let EK::Struct(n, _) = &e.k else { return };
-                if Some(at(e.sp.s)) == derived {
-                    return;
-                }
-                // `shapes.Range` of another file is checked by `shapes.Range'inv`
-                let check = invs.find(at(e.sp.s), n).map(|_| format!("{n}'inv"));
-                if let Some(c) = check {
-                    let sp = e.sp;
-                    let lit = std::mem::replace(e, ex(EK::Bool(false), sp));
-                    *e = call(&c, sp, vec![lit]);
-                }
-            }, &mut |_| {});
+        let mut wrap_literal = |e: &mut Expr| {
+            let EK::Struct(n, _) = &e.k else { return };
+            if Some(at(e.sp.s)) == derived {
+                return;
+            }
+            // `shapes.Range` of another file is checked by `shapes.Range'inv`
+            let check = invs.find(at(e.sp.s), n).map(|_| format!("{n}'inv"));
+            if let Some(c) = check {
+                let sp = e.sp;
+                let lit = std::mem::replace(e, ex(EK::Bool(false), sp));
+                *e = call(&c, sp, vec![lit]);
+            }
         };
+        for g in &mut p.globals {
+            walk_expr(&mut g.val, &mut wrap_literal, &mut |_| {});
+        }
         for f in &mut p.funcs {
-            wrap(&mut f.body);
+            walk(&mut f.body, &mut wrap_literal, &mut |_| {});
         }
         for (_, f) in &mut p.gfuncs {
-            wrap(&mut f.body);
+            walk(&mut f.body, &mut wrap_literal, &mut |_| {});
         }
     }
     l.errs
+}
+
+/// A store can target an inferred local, a global, a loop item or the result of a call. Only now do we
+/// know its struct, even when two modules define the same name. Check all owners from the inside out.
+pub(crate) fn stores(p: &mut Prog) {
+    let mut checks = HashMap::new();
+    for (i, f) in p.funcs.iter().enumerate() {
+        if let Ty::Struct(s) = f.ret_ty {
+            if f.name.ends_with("'inv") {
+                checks.insert(s, (i, f.name.clone()));
+            }
+        }
+    }
+    if checks.is_empty() {
+        return;
+    }
+    for f in p.funcs.iter_mut().filter(|f| f.ext.is_none()) {
+        Stores { checks: &checks, structs: &p.structs, locals: &mut f.locals }.block(&mut f.body);
+    }
+}
+
+struct Stores<'a> {
+    checks: &'a HashMap<usize, (usize, String)>,
+    structs: &'a [Struct],
+    locals: &'a mut Vec<Ty>,
+}
+
+impl Stores<'_> {
+    /// Evaluate a receiver or subscript once, in its original left-to-right order, before the right side.
+    fn save(&mut self, e: &mut Expr, before: &mut Vec<Stmt>) {
+        if matches!(e.k, EK::Var(..) | EK::Int(_) | EK::Str(_)) {
+            return;
+        }
+        let id = self.locals.len();
+        let name = format!("place'{id}");
+        let sp = e.sp;
+        self.locals.push(e.ty.clone());
+        let v = Expr { k: EK::Var(name.clone(), id), ty: e.ty.clone(), rg: e.rg, ..var(&name, sp) };
+        let init = std::mem::replace(e, v);
+        before.push(st(SK::Let(name, sp, sp, false, None, init, id), sp));
+    }
+
+    /// Taking a temporary of a value struct would write to a copy. Fix only the path to its storage.
+    fn place(&mut self, e: &mut Expr, before: &mut Vec<Stmt>) {
+        match &mut e.k {
+            EK::Field(x, ..) if matches!(x.ty, Ty::Struct(i) if self.structs[i].by_value) => self.place(x, before),
+            EK::Field(x, ..) => self.save(x, before),
+            EK::Index(x, i) => {
+                self.save(x, before);
+                self.save(i, before);
+            }
+            _ => {}
+        }
+    }
+
+    /// In `boxes[next()].r.lo = rhs()` keep the selected box (if it has an invariant), then r. The
+    /// right side may replace either of them. A second lookup would check the wrong value.
+    fn owners(&mut self, target: &mut Expr, before: &mut Vec<Stmt>, after: &mut Vec<Stmt>) {
+        let x = match &mut target.k {
+            EK::Field(x, ..) | EK::Index(x, _) => x,
+            _ => return,
+        };
+        self.owners(x, before, after);
+        let Ty::Struct(i) = x.ty else { return };
+        let Some((id, name)) = self.checks.get(&i) else { return };
+        if self.structs[i].by_value {
+            self.place(x, before);
+        } else {
+            self.save(x, before);
+        }
+        let sp = target.sp;
+        let mut check = ex(EK::Call(name.clone(), sp, vec![(**x).clone()], Callee::User(*id)), sp);
+        check.ty = Ty::Struct(i);
+        after.push(st(SK::Expr(check), sp));
+    }
+
+    fn arms(&mut self, m: &mut Match) {
+        for a in &mut m.arms {
+            self.block(&mut a.body);
+        }
+    }
+
+    fn block(&mut self, b: &mut Vec<Stmt>) {
+        let mut after = vec![];
+        for mut s in std::mem::take(b) {
+            match &mut s.k {
+                SK::If(_, x, y) => {
+                    self.block(x);
+                    self.block(y);
+                }
+                SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => self.block(x),
+                SK::Match(m) => self.arms(m),
+                SK::Conc(c) => match &mut **c {
+                    Conc::For { body, .. } | Conc::Lock { body, .. } => self.block(body),
+                    Conc::Block { .. } => {}
+                },
+                SK::Assign(_, _, e) | SK::Let(.., e, _) | SK::Expr(e) | SK::Return(Some(e)) => {
+                    if let EK::Match(m) = &mut e.k {
+                        self.arms(m);
+                    }
+                }
+                _ => {}
+            }
+            match &mut s.k {
+                SK::Assign(l, ..) => self.owners(l, b, &mut after),
+                SK::Expr(Expr { k: EK::Call(n, _, args, op), .. }) if
+                    matches!(op, Callee::Builtin(B::Push | B::Pop | B::Insert | B::Remove | B::Reverse | B::Sort | B::SortBy))
+                    || ["shader_assign_", "shader_set_", "shader_put_"].iter().any(|p| n.starts_with(p)) => {
+                    if let Some(x) = args.first_mut() {
+                        self.owners(x, b, &mut after);
+                    }
+                }
+                _ => {}
+            }
+            b.push(s);
+            b.extend(after.drain(..).rev());
+        }
+    }
 }
