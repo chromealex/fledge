@@ -2,10 +2,31 @@
 
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
-The [public index](https://chromealex.github.io/fledge-index/) is live. It can be empty during the preview.
-For a [sample package](https://github.com/chromealex/fledge-example-package), run
+Find a package in the [public index](https://chromealex.github.io/fledge-index/) or with `fledge search slug`.
+To turn a title into a URL label, run `fledge add slug` and save this as `main.fdg`.
+
+```fdg
+use slug
+
+fn main() {
+	print(slug.make("Fledge 1.0!"))
+}
+```
+
+`fledge run main.fdg` prints `fledge-1-0`. Commit both `fledge.toml` and `fledge.lock`.
+For a build without the network, run `fledge vendor` while online and take `deps/` with the project.
+Then run `fledge fetch --locked --offline` before building.
+
+Four standard modules also have independently versioned packages.
+Install with `fledge add fledge_html` and write `use fledge_html as html` to keep calls such as
+`html.escape(s)`. Plain `use html` still loads the built-in module unless a local file shadows it.
+The other packages are `fledge_url`, `fledge_fixed` and `fledge_vector`.
+Choose one source for a named type throughout an API. For example, the built-in `fixed.Q16`
+and a package's `Q16` are distinct types. Only the documented functions are supported.
+A leading underscore does not hide a helper.
+
+You can also install [a sample package](https://github.com/chromealex/fledge-example-package) directly with
 `fledge add https://github.com/chromealex/fledge-example-package.git@v0.1.0`.
-Use a package by name once it appears in `fledge search`.
 
 A package is a git repository with a `fledge.toml` and a file named after the package at its top: `use geom` loads
 `geom.fdg` of the package `geom`, `use geom/shapes` its `shapes.fdg`. Versions are git tags `v1.2.3` (or `1.2.3`).

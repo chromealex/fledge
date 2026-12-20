@@ -168,22 +168,28 @@ The notes below update the 19 December entries. The checkboxes still require evi
 - 01, 23, 24. [CI on a6941bb4](https://github.com/chromealex/fledge/actions/runs/50597324561) passed the push checks.
   The acceptance tool requires a manual run on main with the full matrix, including both oldest macOS jobs.
   The archive tests on Intel macOS now install libzip on the test runner too.
-- 04, 11. The growth list dropped 978 entries. It still has 51 in run, 51 in release and 402 in interpret.
-  Recheck memory in callbacks and loops that replace fields through another function.
+- 04, 11. Setters on local objects and shallow copies of scalar grids removed 98 more entries
+  from [the growth list](../tests/growth_known.txt). There are two entries each for run and release
+  (collections.group_by and sqlite.query_now), and 402 for interpret. Check system callbacks separately.
 - 05, 06. [Cooperative cancellation](../spec/concurrency.md#cooperative-cancellation) and
   [tagged C handles](../spec/modules/c.md#a-thread-safe-c-library-experimental) have local tests.
   A cancellation request does not interrupt a blocking call. [Parallel row fills](../spec/concurrency.md#rows-changed-in-place)
   check for repeated rows in the selected range. Only a direct call on a row of numbers or booleans is supported.
   The fixed module and parallel access checks are in main. [Invariants](../spec/contracts.md) now follow
-  immutable names of functions, indexed container parameters and push. Check the remaining cases with
-  dynamic function values, containers that escape and operations that reorder items.
-- 07, 09, 10. C11 clients test both forms of the versioned C library. The experimental
+  immutable names of functions, indexed parameters and standalone push, insert, remove, pop and reverse.
+  The owner is captured before a later operand can replace the selected item. Check dynamic function values,
+  escaped containers, sorting and nested changes to the length.
+- 07, 08. C11 clients check the exported functions. The experimental
   [interface adapter](../spec/interfaces.md#vtables-and-plugins) checks the version, method table and lifetime
-  of native plugins with scalar methods. Repeat tests/plugins.sh on the release platforms before the ABI freeze.
-  The public index still needs a real package for the install and offline test.
+  of native plugins. A C++ provider tests an independent declaration of the ABI. Repeat tests/plugins.sh and
+  tests/export.sh on the release platforms before the ABI freeze. The context test runs without pthreads.
+- 09. The [public index](https://github.com/chromealex/fledge-index/tree/main/packages) has slug and
+  four standalone modules. Run `python3 tools/check_public_packages.py` with the release compiler to check
+  search, version resolution, source hashes and both builds with only vendored dependencies.
 - 13–15. Shader helpers take buffers. The JIT checks bounded index arithmetic against the other modes.
-  The [interning experiment](../bench/intern/README.md) compares repeated and unique inputs. Measure time and
-  peak memory before choosing which changes to keep.
+  The [interning trial](../bench/intern/README.md) saved memory on repeated names. Unique data took more
+  CPU time and memory in all four cases. Keep the trial caches out of default builds.
+- 17. The import graph test covers a cycle of 151 modules, a shared generic and edits with a warm cache.
 - 18, 22. Dependency queries work in the CLI and MCP. Rebuild the docs and check the published site on the final commit.
 
 ## Execution and dependencies

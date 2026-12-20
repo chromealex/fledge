@@ -70,3 +70,15 @@ Errors in a module are the module's bug: users cannot fix them, and `fledge fix`
 A runtime error inside a module names the file `<std>/NAME.fdg`.
 
 The module `c` (std/c.fdg, std/c.c) is the example: pointers for programs that call C.
+
+## Standalone packages
+
+From the repository root, run `python3 tools/std_packages.py NEW_DIRECTORY 0.1.0` to stage
+HTML, URL, fixed-point and vector packages. Pick a new version for changes. The script needs a
+new directory and writes source, tests, documentation, a license and a manifest for each module.
+No repository, tag or index entry is created. Run `fledge test checks.fdg` inside each directory.
+The tests in `tests/index_repo.sh` exercise this export without network access.
+
+For the release check, run `python3 tools/check_public_packages.py` from the root with a release
+compiler. It contacts the public index, checks the hashes of the five initial packages and runs
+a program built from vendored sources with an empty cache. It never writes to the live index.
