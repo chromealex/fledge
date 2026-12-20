@@ -109,76 +109,78 @@ typedef struct { int64_t count, cap; pg_statement e[]; } pg_statements;
 // One connection: the statements prepared on it (0: none; in malloc'd memory, since calls run in request memory
 // that is released after each request); the thread whose query holds it until its last row, else 0; in use
 typedef struct { pg_statements *names; uint64_t holder; unsigned char busy; } pg_slot;
-typedef struct {
-#ifdef _WIN32
-    SRWLOCK lock;
-    CONDITION_VARIABLE cond;
-#else
-    pthread_mutex_t lock;
-    pthread_cond_t cond;
-#endif
-    int64_t n, last;        // last: the number of the last statement, of all connections
-    int32_t closed;
+// A Db can outlive close. Its handle is a number that is never reused. Waiters
+// look it up again after waking, so they do not keep the pool alive.
+typedef struct pg_pool {
+    struct pg_pool *next;
+    uintptr_t id;
+    int64_t n, last;
+    int closed;
     pg_slot c[];
-} fdg_postgres_slots_t;
+} pg_pool;
 
-static uint64_t pg_thread(void) {
+static pg_pool *pg_pools;
+static uintptr_t pg_last_id;
 #ifdef _WIN32
-    return (uint64_t)GetCurrentThreadId();
+static SRWLOCK pg_mutex = SRWLOCK_INIT;
+static CONDITION_VARIABLE pg_cond = CONDITION_VARIABLE_INIT;
+static void pg_lock(void) { AcquireSRWLockExclusive(&pg_mutex); }
+static void pg_unlock(void) { ReleaseSRWLockExclusive(&pg_mutex); }
+static void pg_wait(void) { SleepConditionVariableSRW(&pg_cond, &pg_mutex, INFINITE, 0); }
+static void pg_wake(void) { WakeAllConditionVariable(&pg_cond); }
+static uint64_t pg_thread(void) { return (uint64_t)GetCurrentThreadId(); }
 #else
-    return (uint64_t)(uintptr_t)pthread_self();
+static pthread_mutex_t pg_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t pg_cond = PTHREAD_COND_INITIALIZER;
+static void pg_lock(void) { pthread_mutex_lock(&pg_mutex); }
+static void pg_unlock(void) { pthread_mutex_unlock(&pg_mutex); }
+static void pg_wait(void) { pthread_cond_wait(&pg_cond, &pg_mutex); }
+static void pg_wake(void) { pthread_cond_broadcast(&pg_cond); }
+static uint64_t pg_thread(void) { return (uint64_t)(uintptr_t)pthread_self(); }
 #endif
-}
 
+static pg_pool *pg_lookup(void *id) {
+    for (pg_pool *s = pg_pools; s; s = s->next)
+        if (s->id == (uintptr_t)id) return s;
+    return NULL;
+}
 void *fdg_postgres_slots(int64_t n) {
-    fdg_postgres_slots_t *s = calloc(1, sizeof *s + (size_t)n * sizeof *s->c);
-    if (!s) return 0;
+    if (n <= 0 || (uint64_t)n > (SIZE_MAX - sizeof(pg_pool)) / sizeof(pg_slot)) return NULL;
+    pg_pool *s = calloc(1, sizeof *s + (size_t)n * sizeof *s->c);
+    if (!s) return NULL;
     s->n = n;
-#ifdef _WIN32
-    InitializeSRWLock(&s->lock);
-    InitializeConditionVariable(&s->cond);
-#else
-    pthread_mutex_init(&s->lock, 0);
-    pthread_cond_init(&s->cond, 0);
-#endif
-    return s;
+    pg_lock();
+    if (pg_last_id == UINTPTR_MAX) { pg_unlock(); free(s); return NULL; }
+    s->id = ++pg_last_id;
+    s->next = pg_pools;
+    pg_pools = s;
+    pg_unlock();
+    return (void *)s->id;
 }
-// a free connection's index (lowest first, so a single thread keeps using connection 0); -1 when queries of this
-// thread hold all of them, since it would wait for itself
+// -2: closed. -1: this thread would wait for its own queries.
 int64_t fdg_postgres_take(void *p) {
-    fdg_postgres_slots_t *s = p;
-#ifdef _WIN32
-    AcquireSRWLockExclusive(&s->lock);
-#else
-    pthread_mutex_lock(&s->lock);
-#endif
+    pg_lock();
     for (;;) {
+        pg_pool *s = pg_lookup(p);
+        if (!s || s->closed) { pg_unlock(); return -2; }
         for (int64_t i = 0; i < s->n; i++)
             if (!s->c[i].busy) {
                 s->c[i].busy = 1;
-#ifdef _WIN32
-                ReleaseSRWLockExclusive(&s->lock);
-#else
-                pthread_mutex_unlock(&s->lock);
-#endif
+                pg_unlock();
                 return i;
             }
         int64_t mine = 0;
         while (mine < s->n && s->c[mine].holder == pg_thread()) mine++;
-        if (mine == s->n) {
-#ifdef _WIN32
-            ReleaseSRWLockExclusive(&s->lock);
-#else
-            pthread_mutex_unlock(&s->lock);
-#endif
-            return -1;
-        }
-#ifdef _WIN32
-        SleepConditionVariableSRW(&s->cond, &s->lock, INFINITE, 0);
-#else
-        pthread_cond_wait(&s->cond, &s->lock);
-#endif
+        if (mine == s->n) { pg_unlock(); return -1; }
+        pg_wait();
     }
+}
+// The caller has the connection. close waits for it before freeing the pool.
+static pg_pool *pg_taken(void *p) {
+    pg_lock();
+    pg_pool *s = pg_lookup(p);
+    pg_unlock();
+    return s;
 }
 // The hash only makes the search fast: two texts with one hash are two statements. tests/postgres_names.sh
 // builds this file with a PG_HASH that is the same for all texts.
@@ -193,16 +195,17 @@ static inline uint64_t pg_hash(const char *s) {
 // Statements of connection i, which the caller has taken. Each has a number, never used twice in a pool, and its name on the server is made of that: find gives the number of sql, or 0 when it is not prepared yet;
 // number gives a new one; mark keeps it for sql; forget drops all of them.
 int64_t fdg_postgres_find(void *p, int64_t i, const char *sql) {
-    fdg_postgres_slots_t *s = p;
+    pg_pool *s = pg_taken(p);
+    if (!s) return 0;
     const pg_statements *t = s->c[i].names;
     uint64_t h = PG_HASH(sql);
     for (int64_t k = 0; t && k < t->count; k++)
         if (t->e[k].hash == h && !strcmp(t->e[k].sql, sql)) return t->e[k].number;
     return 0;
 }
-int64_t fdg_postgres_number(void *p) { return __atomic_add_fetch(&((fdg_postgres_slots_t *)p)->last, 1, __ATOMIC_RELAXED); }
+int64_t fdg_postgres_number(void *p) { return __atomic_add_fetch(&pg_taken(p)->last, 1, __ATOMIC_RELAXED); }
 void fdg_postgres_mark(void *p, int64_t i, int64_t number, const char *sql) {
-    fdg_postgres_slots_t *s = p;
+    pg_pool *s = pg_taken(p);
     pg_statements *l = s->c[i].names;
     if (!l || l->count == l->cap) {
         int64_t c = l ? 2 * l->cap : 8;
@@ -218,58 +221,63 @@ void fdg_postgres_mark(void *p, int64_t i, int64_t number, const char *sql) {
     memcpy(t, sql, n);
     l->e[l->count++] = (pg_statement){PG_HASH(sql), number, t};
 }
-void fdg_postgres_forget(void *p, int64_t i) {
-    pg_slot *c = &((fdg_postgres_slots_t *)p)->c[i];
+static void pg_forget(pg_slot *c) {
     for (int64_t k = 0; c->names && k < c->names->count; k++) free(c->names->e[k].sql);
     free(c->names);
-    c->names = 0;
+    c->names = NULL;
 }
-// The pool is closed; tx: the connection of its open transaction, or -1. Forgets the statements of all connections;
-// those of one that another thread is using in a call go when that call gives it back. The pool itself stays, as
-// copies of the Db and open queries still have it.
-void fdg_postgres_closed(void *p, int64_t tx) {
-    fdg_postgres_slots_t *s = p;
-#ifdef _WIN32
-    AcquireSRWLockExclusive(&s->lock);
-#else
-    pthread_mutex_lock(&s->lock);
-#endif
+void fdg_postgres_forget(void *p, int64_t i) {
+    pg_forget(&pg_taken(p)->c[i]);
+}
+// The first closer stops new calls. A paused query and a transaction on
+// this thread need no waiting. Only finish libpq connections after the
+// last active call has returned or paused between rows.
+_Bool fdg_postgres_closed(void *p, int64_t tx) {
+    pg_lock();
+    pg_pool *s = pg_lookup(p);
+    if (!s || s->closed) { pg_unlock(); return 0; }
     s->closed = 1;
-    for (int64_t i = 0; i < s->n; i++)
-        if (!s->c[i].busy || s->c[i].holder || i == tx) fdg_postgres_forget(s, i);
-#ifdef _WIN32
-    ReleaseSRWLockExclusive(&s->lock);
-#else
-    pthread_mutex_unlock(&s->lock);
-#endif
+    pg_wake();
+    for (;;) {
+        int active = 0;
+        for (int64_t i = 0; i < s->n; i++) {
+            pg_slot *c = &s->c[i];
+            if (c->busy && !c->holder && i != tx) active = 1;
+            else pg_forget(c);
+        }
+        if (!active) break;
+        pg_wait();
+    }
+    pg_pool **link = &pg_pools;
+    while (*link != s) link = &(*link)->next;
+    *link = s->next;
+    pg_unlock();
+    free(s);
+    return 1;
+}
+// Claim a paused connection for next or stop. A transaction already owns it.
+_Bool fdg_postgres_resume(void *p, int64_t i) {
+    pg_lock();
+    pg_pool *s = pg_lookup(p);
+    int ok = s && !s->closed && s->c[i].busy;
+    if (ok) s->c[i].holder = 0;
+    pg_unlock();
+    return ok;
 }
 void fdg_postgres_hold(void *p, int64_t i) {
-    fdg_postgres_slots_t *s = p;
-#ifdef _WIN32
-    AcquireSRWLockExclusive(&s->lock);
+    pg_lock();
+    pg_pool *s = pg_lookup(p);
     s->c[i].holder = pg_thread();
-    ReleaseSRWLockExclusive(&s->lock);
-#else
-    pthread_mutex_lock(&s->lock);
-    s->c[i].holder = pg_thread();
-    pthread_mutex_unlock(&s->lock);
-#endif
+    if (s->closed) pg_wake();
+    pg_unlock();
 }
 void fdg_postgres_give(void *p, int64_t i) {
-    fdg_postgres_slots_t *s = p;
-#ifdef _WIN32
-    AcquireSRWLockExclusive(&s->lock);
-    if (s->closed) fdg_postgres_forget(s, i);
-    s->c[i].busy = 0;
-    s->c[i].holder = 0;
-    ReleaseSRWLockExclusive(&s->lock);
-    WakeConditionVariable(&s->cond);
-#else
-    pthread_mutex_lock(&s->lock);
-    if (s->closed) fdg_postgres_forget(s, i);
-    s->c[i].busy = 0;
-    s->c[i].holder = 0;
-    pthread_mutex_unlock(&s->lock);
-    pthread_cond_signal(&s->cond);
-#endif
+    pg_lock();
+    pg_pool *s = pg_lookup(p);
+    if (s) {
+        s->c[i].busy = 0;
+        s->c[i].holder = 0;
+        pg_wake();
+    }
+    pg_unlock();
 }

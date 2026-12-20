@@ -197,6 +197,22 @@ test "NaN and infinity" {
 	}
 }
 
+test "close with a transaction and pending rows" {
+	if let db = connect() {
+		postgres.begin(db)?
+		let q = postgres.query(db, "select generate_series(1, 10)", [])?
+		let alias = db
+		postgres.close(alias)
+		postgres.close(db)
+		postgres.stop(q)
+		postgres.stop(q)
+		assert contains(postgres.err(q), "is closed")
+		if let _ = postgres.next(q) { assert false }
+		if let _ = postgres.rollback(db) { assert false } else e { assert contains(e, "closed") }
+		if let _ = postgres.begin(alias) { assert false } else e { assert contains(e, "closed") }
+	}
+}
+
 test "transactions roll back" {
 	if let db = connect() {
 		t_transactions_roll_back(db)?

@@ -12,11 +12,14 @@ static int bad = 0;
 static void is(const char *what, int64_t got, int64_t want) {
     if (got != want) { printf("FAIL %s: %lld, want %lld\n", what, (long long)got, (long long)want); bad = 1; }
 }
-// Kept reachable for the leak check because of a known fault, to be repaired before 1.0: std/postgres.c never frees a pool,
-// also not after postgres.close. The repair makes this a local variable again.
-static void *s;
+static void *close_pool(void *p) {
+    return fdg_postgres_closed(p, 2) ? p : NULL;
+}
+static void *take_slot(void *p) {
+    return fdg_postgres_take(p) == -2 ? p : NULL;
+}
 int main(void) {
-    s = fdg_postgres_slots(2);
+    void *s = fdg_postgres_slots(2);
     void *p = fdg_postgres_slots(4);
     const char *a = "delete from a", *b = "delete from b";
     is("the hash is weak", PG_HASH(a) == PG_HASH(b), 1);
@@ -41,12 +44,35 @@ int main(void) {
     for (int64_t i = 0; i < 3; i++) is("take", fdg_postgres_take(p), i);
     fdg_postgres_hold(p, 1); // a query that still has rows
     for (int64_t i = 0; i < 4; i++) fdg_postgres_mark(p, i, fdg_postgres_number(p), a);
-    fdg_postgres_closed(p, 2); // 2: a transaction
+    pthread_t closer;
+    if (pthread_create(&closer, NULL, close_pool, p)) return 1;
+    pg_lock();
+    while (!pg_lookup(p)->closed) pg_wait();
+    pg_unlock();
+    is("closed to new calls", fdg_postgres_take(p), -2);
     is("in a call", fdg_postgres_find(p, 0, a) != 0, 1);
     for (int64_t i = 1; i < 4; i++) is("closed", fdg_postgres_find(p, i, a), 0);
     fdg_postgres_give(p, 0);
+    void *result;
+    if (pthread_join(closer, &result) || result != p) return 1;
     is("the call is over", fdg_postgres_find(p, 0, a), 0);
-    free(p); // the pool is one block, and nothing else is left of it
+    is("already closed", fdg_postgres_closed(p, -1), 0);
+    is("drop other pool", fdg_postgres_closed(s, -1), 1);
+    for (int k = 0; k < 1000; k++) {
+        void *q = fdg_postgres_slots(1);
+        is("stale handle", fdg_postgres_take(p), -2);
+        is("first slot", fdg_postgres_take(q), 0);
+        fdg_postgres_hold(q, 0);
+        is("next row", fdg_postgres_resume(q, 0), 1);
+        fdg_postgres_hold(q, 0);
+        pthread_t waiter;
+        if (k == 0 && pthread_create(&waiter, NULL, take_slot, q)) return 1;
+        is("close paused query", fdg_postgres_closed(q, -1), 1);
+        if (k == 0 && (pthread_join(waiter, &result) || result != q)) return 1;
+        is("paused after close", fdg_postgres_resume(q, 0), 0);
+        p = q;
+    }
+    is("no pool left", pg_pools == NULL, 1);
     return bad;
 }
 C

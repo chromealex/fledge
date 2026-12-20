@@ -42,7 +42,8 @@ extern fn _find(s: ptr, i: long, sql: str) -> long = "fdg_postgres_find"
 extern fn _number(s: ptr) -> long = "fdg_postgres_number"
 extern fn _mark(s: ptr, i: long, number: long, sql: str) = "fdg_postgres_mark"
 extern fn _forget(s: ptr, i: long) = "fdg_postgres_forget"
-extern fn _all_closed(s: ptr, tx: long) = "fdg_postgres_closed"
+extern fn _all_closed(s: ptr, tx: long) -> bool = "fdg_postgres_closed"
+extern fn _resume(s: ptr, i: long) -> bool = "fdg_postgres_resume"
 
 // A value of a column or a `$1` parameter.
 enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
@@ -57,7 +58,6 @@ struct Db {
 	_tx: int
 	// a query of the open transaction still has rows to read
 	_reading: bool
-	_closed: bool
 }
 
 const _MAX = 8
@@ -67,8 +67,12 @@ const _OK = 0
 // "host=/tmp dbname=shop"; the pool keeps up to 8 connections.
 fn open(url: str) -> Db! {
 	let conns: [ptr] = array(_MAX, _null())
-	let db = Db { url: url, _conns: conns, _slots: _slots(_MAX), _tx: -1, _reading: false, _closed: false }
-	_ready(db, 0)?
+	let db = Db { url: url, _conns: conns, _slots: _slots(_MAX), _tx: -1, _reading: false }
+	if _is_null(db._slots) { fail("postgres: out of memory") }
+	if let _ = _ready(db, 0) { } else e {
+		close(db)
+		fail(e)
+	}
 	return db
 }
 
@@ -97,14 +101,13 @@ fn _ready(db: Db, i: int) -> ! {
 
 // Closes all connections; db cannot be used after this.
 fn close(db: Db) {
+	if !_all_closed(db._slots, long(db._tx)) { return }
 	for i in 0..len(db._conns) {
 		if !_is_null(db._conns[i]) {
 			PQfinish(db._conns[i])
 			db._conns[i] = _null()
 		}
 	}
-	db._closed = true
-	_all_closed(db._slots, long(db._tx))
 }
 
 fn _hex(s: str) -> str {
@@ -134,8 +137,8 @@ fn _digit(c: int) -> int {
 
 // The connection of a call: the one of the open transaction, else a free one, which _release gives back.
 fn _conn(db: Db) -> int! {
-	if db._closed { fail("postgres: the pool of "+db.url+" is closed") }
 	if db._tx>=0 {
+		if !_resume(db._slots, long(db._tx)) { fail("postgres: the pool of "+db.url+" is closed") }
 		if db._reading { fail("postgres: a query of this transaction still has rows to read: read them or stop it") }
 		return db._tx
 	}
@@ -144,6 +147,7 @@ fn _conn(db: Db) -> int! {
 
 fn _free(db: Db) -> int! {
 	let i = int(_take(db._slots))
+	if i==-2 { fail("postgres: the pool of "+db.url+" is closed") }
 	if i<0 { fail("postgres: all "+str(_MAX)+" connections still have rows to read for queries of this thread: read them or stop them") }
 	return i
 }
@@ -291,7 +295,7 @@ fn _send(db: Db, i: int, sql: str, values: [Value]) -> ! {
 // The next row of a query, its columns in the order of the SELECT; none at the end or after an error (err).
 fn next(q: Rows) -> [Value]? {
 	if q._done { return none }
-	if q._db._closed {
+	if !_resume(q._db._slots, long(q._i)) {
 		q._bad = 2
 		q._done = true
 		return none
@@ -309,6 +313,7 @@ fn next(q: Rows) -> [Value]? {
 			push(row, _value(r, 0, j, PQftype(r, j)))
 		}
 		PQclear(r)
+		if q._i!=q._db._tx { _hold(q._db._slots, long(q._i)) }
 		return row
 	}
 	if st!=1&&st!=2 {
@@ -316,7 +321,7 @@ fn next(q: Rows) -> [Value]? {
 		q._len = _keep(q._text, long(_TEXT), PQresultErrorMessage(r))
 	}
 	PQclear(r)
-	stop(q)
+	_drain(q)
 	return none
 }
 
@@ -332,6 +337,15 @@ fn err(q: Rows) -> str {
 // Ends a query before its last row (the rows left are read and dropped); the end of the rows does this too.
 fn stop(q: Rows) {
 	if q._done { return }
+	if !_resume(q._db._slots, long(q._i)) {
+		q._bad = 2
+		q._done = true
+		return
+	}
+	_drain(q)
+}
+
+fn _drain(q: Rows) {
 	let c = q._db._conns[q._i]
 	var r = PQgetResult(c)
 	while !_is_null(r) {
@@ -391,7 +405,6 @@ fn columns(db: Db, sql: str) -> [str]! {
 // Starts a transaction on one connection of the pool, which all calls use until commit or rollback.
 // A transaction belongs to the Db, not to a thread: threads that share a Db should not use transactions.
 fn begin(db: Db) -> ! {
-	if db._closed { fail("postgres: the pool of "+db.url+" is closed") }
 	let i = _free(db)?
 	db._tx = i
 	if let _ = run(db, "BEGIN", []) { } else e {

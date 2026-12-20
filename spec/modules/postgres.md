@@ -12,7 +12,7 @@ Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 | `postgres.query(db, sql, values)`, `postgres.next(q)`, `postgres.err(q)`, `postgres.stop(q)` | rows one by one, as in sqlite: `for r in q { }`, then look at `postgres.err(q)` |
 | `postgres.columns(db, sql)` | `[str]!`: the column names of a SELECT |
 | `postgres.begin(db)`, `postgres.commit(db)`, `postgres.rollback(db)` | `!`: a transaction on one connection |
-| `postgres.close(db)` | closes all connections |
+| `postgres.close(db)` | waits for active calls, closes all connections and frees the pool. Safe to repeat |
 | `postgres.as_int(v)`, `postgres.as_float(v)`, `postgres.as_text(v)`, `postgres.is_null(v)` | as in sqlite |
 | `postgres.version()` | libpq's version as int: 170012 |
 
