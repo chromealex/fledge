@@ -2988,23 +2988,23 @@ unsafe fn c_fn<R>(addr: usize, i: &[i64; 8], f: &[f64; 8], s: &[i64; STACK_WORDS
 
 /// Windows x64 passes the first four parameters in rcx, rdx, r8, r9 or xmm0 to xmm3 by position and type, and the
 /// rest on the stack, where an int and a float look the same. So one type of call for each mix of the first four.
-#[cfg(windows)]
+#[cfg(all(windows, target_arch = "x86_64"))]
 trait Slot {
     fn of(bits: u64) -> Self;
 }
-#[cfg(windows)]
+#[cfg(all(windows, target_arch = "x86_64"))]
 impl Slot for i64 {
     fn of(bits: u64) -> Self {
         bits as i64
     }
 }
-#[cfg(windows)]
+#[cfg(all(windows, target_arch = "x86_64"))]
 impl Slot for f64 {
     fn of(bits: u64) -> Self {
         f64::from_bits(bits)
     }
 }
-#[cfg(windows)]
+#[cfg(all(windows, target_arch = "x86_64"))]
 unsafe fn call4<A: Slot, B: Slot, C: Slot, D: Slot>(addr: usize, p: &[u64; 8], float_ret: bool) -> u64 {
     let (a, b, c, d) = (A::of(p[0]), B::of(p[1]), C::of(p[2]), D::of(p[3]));
     let rest = [p[4] as i64, p[5] as i64, p[6] as i64, p[7] as i64];
@@ -3016,7 +3016,7 @@ unsafe fn call4<A: Slot, B: Slot, C: Slot, D: Slot>(addr: usize, p: &[u64; 8], f
         f(a, b, c, d, rest[0], rest[1], rest[2], rest[3]) as u64
     }
 }
-#[cfg(windows)]
+#[cfg(all(windows, target_arch = "x86_64"))]
 unsafe fn win_call(addr: usize, p: &[u64; 8], floats: u8, float_ret: bool) -> u64 {
     type I = i64;
     type F = f64;
@@ -3111,7 +3111,7 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
                     }
                     _ => v as i64,
                 };
-                if ni < if cfg!(windows) { 8 } else { INT_REGS } {
+                if ni < if cfg!(all(windows, target_arch = "x86_64")) { 8 } else { INT_REGS } {
                     (i[ni], ni) = (word, ni + 1);
                 } else {
                     (stack[ns], ns) = (word, ns + 1);
@@ -3121,11 +3121,11 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
         if cfg!(all(target_arch = "aarch64", target_vendor = "apple")) && ns > before && t.size() < 8 {
             crate::die(format!("`fledge run --interpret` cannot call `{}`: a parameter of less than 8 bytes goes on the stack; use `fledge run` or `fledge build`", x.sym));
         }
-        if k < 8 && cfg!(windows) {
+        if k < 8 && cfg!(all(windows, target_arch = "x86_64")) {
             pos[k] = if matches!(t, Ty::Float | Ty::F32) { f[nf - 1].to_bits() } else { i[ni - 1] as u64 };
         }
     }
-    #[cfg(windows)]
+    #[cfg(all(windows, target_arch = "x86_64"))]
     let (i, f) = {
         let r = unsafe { win_call(addr, &pos, floats, matches!(x.ret, Ty::Float | Ty::F32)) };
         ([r as i64; 8], [f64::from_bits(r); 8]) // the result, read below as the first of either kind
@@ -3136,14 +3136,14 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
         let r = unsafe { w(i.as_ptr(), f.as_ptr()) };
         ([r as i64; 8], [f64::from_bits(r); 8])
     };
-    #[cfg(not(windows))]
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
     let _ = (pos, floats);
     unsafe {
         if matches!(x.ret, Ty::Float | Ty::F32) {
-            let r = if cfg!(any(windows, target_family = "wasm")) { f[0] } else { c_fn::<f64>(addr, &i, &f, &stack, ns) };
+            let r = if cfg!(any(all(windows, target_arch = "x86_64"), target_family = "wasm")) { f[0] } else { c_fn::<f64>(addr, &i, &f, &stack, ns) };
             fv(if x.ret == Ty::F32 { f32::from_bits(r.to_bits() as u32) as f64 } else { r })
         } else {
-            let r = if cfg!(any(windows, target_family = "wasm")) { i[0] } else { c_fn::<i64>(addr, &i, &f, &stack, ns) };
+            let r = if cfg!(any(all(windows, target_arch = "x86_64"), target_family = "wasm")) { i[0] } else { c_fn::<i64>(addr, &i, &f, &stack, ns) };
             match x.ret {
                 Ty::Void => 0,
                 Ty::Int => r as i32 as V,
