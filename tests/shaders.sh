@@ -173,6 +173,25 @@ F
 out=$("$fledge" check "$dir/gpu2/main.fdg")
 [ "$out" = '{"ok":true}' ] || fail "twofiles gpu: $out"
 
+# A wrong name must not overwrite the last shader that the editor built.
+for t in msl wgsl hlsl spirv glsl; do
+    echo previous > "$dir/previous"
+    if "$fledge" shader "$here/samename.fdg" --target "$t" --entry absent -o "$dir/previous" >"$dir/log" 2>&1 ||
+        ! grep -q "no entry point" "$dir/log" || [ "$(cat "$dir/previous")" != previous ]; then
+        fail "$t accepted a missing entry or overwrote the output"
+    fi
+    "$fledge" shader "$here/samename.fdg" --target "$t" --entry tint_run -o "$dir/only" >"$dir/log" 2>&1 ||
+        { fail "$t --entry tint_run: $(head -c 400 "$dir/log")"; continue; }
+    if [ "$t" = spirv ]; then
+        if have spirv-dis; then
+            spirv-dis "$dir/only" >"$dir/dis" && [ "$(grep -c OpEntryPoint "$dir/dis")" = 1 ] &&
+                grep -q 'OpEntryPoint GLCompute .*"tint_run"' "$dir/dis" || fail "spirv did not select tint_run"
+        fi
+    elif [ "$t" != glsl ]; then
+        grep -q ' tint_run(' "$dir/only" || fail "$t lost the selected name"
+        grep -Eq ' (gloss_run|run)\(' "$dir/only" && fail "$t kept an unselected entry"
+    fi
+done
 # entry points of one name in two files: each is there, and --entry picks by the name in the target
 for e in run tint_run; do
     out=$("$fledge" shader "$here/samename.fdg" --target glsl --entry "$e")

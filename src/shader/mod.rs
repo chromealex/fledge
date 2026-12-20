@@ -295,37 +295,24 @@ impl Target {
 /// point (GLSL has one per text; without it, the texts of all follow each other).
 /// An error of FDG0023 starts with `FDG0023: `.
 pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, String> {
+    let source = match t {
+        Target::Hlsl | Target::Spirv => Target::Wgsl,
+        _ => t,
+    };
+    let (code, entries) = emit::selected(p, source, entry)?;
     match t {
         Target::Glsl(v) => {
-            // the WGSL for GLSL ES: an f16 is a float there
-            let w = emit::emit(p, Target::Glsl(v))?;
-            lacks(&w, "GLSL ES", "--target msl, spirv or hlsl")?;
-            let structs = emit::struct_map(p, true);
-            let mut es = vec![];
-            let all: Vec<_> = emit::entries(p, &structs, true).into_iter().flatten().collect();
-            let names = emit::entry_names(p, &all);
-            // the name in the target says which one; a name that it cannot have, the one in the program
-            let exact = all.iter().any(|e| entry == Some(&names[&e.func]));
-            for e in &all {
-                let name = &names[&e.func];
-                if entry.is_none_or(|n| if exact { n == name } else { n == p.funcs[e.func].name }) {
-                    es.push((name.clone(), e.stage));
-                }
-            }
-            if es.is_empty() {
-                return Err(format!("there is no entry point `{}`", entry.unwrap_or("")));
-            }
-            naga_out::glsl(&w, &es, v).map(String::into_bytes)
+            lacks(&code, "GLSL ES", "--target msl, spirv or hlsl")?;
+            naga_out::glsl(&code, &entries, v).map(String::into_bytes)
         }
-        Target::Msl => Ok(emit::emit(p, Target::Msl)?.into_bytes()),
+        Target::Msl => Ok(code.into_bytes()),
         Target::Wgsl => {
-            let w = emit::emit(p, Target::Wgsl)?;
-            lacks(&w, "WGSL (WebGPU)", "--target msl, spirv or hlsl")?;
-            naga_out::validate(&w)?;
-            Ok(w.into_bytes())
+            lacks(&code, "WGSL (WebGPU)", "--target msl, spirv or hlsl")?;
+            naga_out::validate(&code)?;
+            Ok(code.into_bytes())
         }
-        Target::Spirv => naga_out::spirv(&emit::emit(p, Target::Wgsl)?),
-        Target::Hlsl => naga_out::hlsl(&emit::emit(p, Target::Wgsl)?).map(String::into_bytes),
+        Target::Spirv => naga_out::spirv(&code),
+        Target::Hlsl => naga_out::hlsl(&code).map(String::into_bytes),
     }
 }
 

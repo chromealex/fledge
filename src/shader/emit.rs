@@ -520,6 +520,12 @@ struct E<'a> {
 }
 
 pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
+    selected(p, t, None).map(|(code, _)| code)
+}
+
+/// Resolve the target names before filtering. Picking the second of two entries
+/// called run must still emit tint_run even when the first is absent.
+pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String, Vec<(String, Stage)>), String> {
     let structs = struct_map(p, true);
     let mut es = vec![];
     for e in entries(p, &structs, true) {
@@ -527,6 +533,15 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
     }
     if es.is_empty() {
         return Err("this file has no shader: mark an entry point with @vertex, @fragment or @compute(64)".into());
+    }
+    let all: Vec<_> = es.iter().map(|en| en.func).collect();
+    if let Some(name) = entry {
+        let target = names(p, all.iter().copied(), t);
+        let exact = target.values().any(|n| n == name);
+        es.retain(|en| if exact { target[&en.func] == name } else { p.funcs[en.func].name == name });
+        if es.is_empty() {
+            return Err(format!("there is no entry point `{name}`"));
+        }
     }
     // GLSL ES: an f16 is a float, so it cannot be in a buffer that the other targets share
     if let Target::Glsl(_) = t {
@@ -649,7 +664,7 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
     }
     // the functions of the main file keep their names
     let (own, others): (Vec<usize>, Vec<usize>) = order.iter().partition(|f| p.homes.get(**f).is_none_or(|h| h.is_empty()));
-    e.fnames = names(p, es.iter().map(|x| x.func).chain(own).chain(others), t);
+    e.fnames = names(p, all.into_iter().chain(own).chain(others), t);
     e.globs.extend(e.fnames.values().cloned());
     for &f in &order {
         e.auto = e.frag.contains(&f);
@@ -673,7 +688,8 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
         let at = e.out.find("using namespace metal;\n\n").map_or(0, |i| i + "using namespace metal;\n\n".len());
         e.out.insert_str(at, "template <typename P, typename T> static inline bool fledge_cas(P p, T c, T v) {\n    return atomic_compare_exchange_weak_explicit(p, &c, v, memory_order_relaxed, memory_order_relaxed);\n}\n\n");
     }
-    Ok(e.out)
+    let stages = es.iter().map(|en| (e.fnames[&en.func].clone(), en.stage)).collect();
+    Ok((e.out, stages))
 }
 
 /// Is `n` a word that a name of the target cannot be? For WGSL also all that its specification reserves, such as `unorm`;

@@ -1,0 +1,14 @@
+// Dispatch one group of four threads on a buffer of four floats.
+@compute(4)
+fn scale(@builtin(global_invocation_id) id: uvec3, values: [float]) {
+	let i = int(id.x)
+	if i<4 { values[i] *= 2.0 }
+}
+
+test "one group doubles four values" {
+	let values: [float] = [1.0, 2.0, 3.0, 4.0]
+	for i in 0..4 {
+		scale(uvec3(i, 0, 0), values)
+	}
+	assert values[0]==2.0&&values[1]==4.0&&values[2]==6.0&&values[3]==8.0
+}
