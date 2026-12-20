@@ -2,6 +2,7 @@
 README.md. `python3 bench/charts.py` without arguments runs it; nothing here is measured or typed by hand.
 
 Reads:  bench/programs.json             the ten programs and hello (written by bench/run.py --save)
+        bench/parallel/pipe-cpu.json, bench/parallel/channel-latency.json   paired channel measurements
         bench/parallel/results/*.json   the parallel programs (written by bench/parallel/bench.py)
         bench/tokens.json               source sizes in o200k_base tokens (written by node bench/tokens.cjs --save)
         bench/shaders/README.md, bench/shaders/real/results.json   GPU times
@@ -372,6 +373,54 @@ def same_tests(m, langs, show, what):
     return " ".join(f"On the same {n} tests {', '.join(p)}." for n, p in parts.items())
 
 
+CHANNEL_LANGS = [("fledge", "Fledge release"), ("fledge-fast", "Fledge fast"), ("go", "Go"), ("rust", "Rust"), ("c", "C"), ("cpp", "C++")]
+
+
+def latency_group():
+    """Each point is a median of per-process percentiles, in microseconds."""
+    from parallel import channel_latency as latency
+    path = "parallel/channel-latency.json"
+    d = load(path)
+    runs, n = d["rounds"], d["measured_rounds"]
+    names = {name for _, name in CHANNEL_LANGS}
+    if n < 1 or [r["round"] for r in runs] != list(range(n + 1)):
+        raise ValueError(f"{path}: missing latency round")
+    for run in runs:
+        if set(run["results"]) != names or sorted(run["order"]) != sorted(names):
+            raise ValueError(f"{path}: incomplete latency round")
+        for series in run["results"].values():
+            if len(series) != len(latency.CASES) or any(not 0 < v["p50_ns"] <= v["p95_ns"] <= v["p99_ns"] for v in series):
+                raise ValueError(f"{path}: invalid percentiles")
+    orders = latency.launch_orders(latency.ALL_PROGRAMS)
+    if n % len(orders) or d["settings"] != latency.SETTINGS:
+        raise ValueError(f"{path}: incomplete block or wrong thread settings")
+    for start in range(1, n + 1, len(orders)):
+        if sorted(tuple(r["order"]) for r in runs[start:start+len(orders)]) != sorted(orders):
+            raise ValueError(f"{path}: unbalanced launch order")
+    if latency.summarize(runs, latency.ALL_PROGRAMS) != d["rows"]:
+        raise ValueError(f"{path}: inconsistent latency summary")
+    tests, values = {}, {k: {} for k, _ in CHANNEL_LANGS}
+    for row in d["rows"]:
+        cap, msgs, gap, count = (row[k] for k in latency.CONFIG)
+        test = f"rtt-{cap}-{msgs}-{gap}"
+        label = f"{cap} × {msgs}" + (f" · {gap} ms gap" if gap else "")
+        tests[test] = {"name": label, "what": f"{count:,} exchanges per run", "source": "bench/parallel/channel_latency.fdg"}
+        for k, name in CHANNEL_LANGS:
+            values[k][test] = row["median"][name]["p99_ns"] / 1000
+    ids = list(tests)
+    p99 = metric(CHANNEL_LANGS, values, ids, "µs", "p99 round-trip latency", "µs per batch",
+                 ["bench/" + path, "bench/parallel/channel_latency.py"], [
+                     "Each process skips the first exchange. The chart shows the median of the process p99 values.",
+                     "The sender waits for one reply per batch. A pause before sending is outside the measurement."])
+    details = f"{d['start'][:10]}, {d['machine']}, {n} measured rounds"
+    if all("load" in r for r in runs):
+        details += f". System load {runs[0]['load'][0]:.1f} at start and {runs[-1]['load'][0]:.1f} before the last round"
+        details += f". Highest sampled one-minute load {max(r['load'][0] for r in runs):.1f}"
+    return {"id": "rtt", "name": "Channel latency", "baseline": "fledge", "metrics": {"p99": p99},
+            "languages": [{"id": k, "name": name, "readme": True} for k, name in CHANNEL_LANGS],
+            "suites": [{"name": "Queue capacity × messages per batch", "tests": ids, "measured": details}], "tests": tests}
+
+
 def channel_group():
     """A paired comparison. Keep medians separate from the best-of-three tables."""
     path = "parallel/pipe-cpu.json"
@@ -381,7 +430,7 @@ def channel_group():
     if counts != [1, 4, 8, 16, 28]:
         raise ValueError(f"{path}: missing or duplicate worker count")
     ids = [f"pipe-{n}" for n in counts]
-    langs = [("fledge", "Fledge release"), ("fledge-fast", "Fledge fast"), ("go", "Go"), ("rust", "Rust"), ("c", "C"), ("cpp", "C++")]
+    langs = CHANNEL_LANGS
     metrics = {}
     for key, field, title, axis in [
             ("wall", "wall_ms", "elapsed time", "start to finish"),
@@ -501,7 +550,7 @@ def build():
     for m in (g, g2):
         for l in m["languages"]:
             l["readme"] = l["usual"]
-    return {"format": 1, "tolerance": TOL, "groups": [compilers, interpreters], "channels": channel_group(), "public": public_groups(), "tests": {**t1, **t2, **t3, **t4},
+    return {"format": 1, "tolerance": TOL, "groups": [compilers, interpreters], "channels": channel_group(), "latency": latency_group(), "public": public_groups(), "tests": {**t1, **t2, **t3, **t4},
             "left_out": LEFT_OUT if len(g["suites"]) > 1 else [REAL if "shaders/real" in l["what"] else l for l in LEFT_OUT]}
 
 

@@ -9,6 +9,7 @@ git ls-files README.md 'bench/*.py' 'bench/*.json' 'bench/*.md' 'bench/charts/*'
     tar cf - -T - | tar xf - -C "$tmp"
 tar cf - bench/public/{clbg,plb2,kostya,hanabi,awfy}/results.json | tar xf - -C "$tmp" || exit 1
 bad=0
+python3 bench/parallel/test_channel_latency.py || bad=1
 (cd "$tmp" && python3 bench/charts.py) || { echo "FAIL bench/charts.py"; exit 1; }
 for f in README.md bench/README.md bench/summary.json $(git ls-files 'bench/charts/*'); do
     cmp -s "$f" "$tmp/$f" || { echo "FAIL $f is not what python3 bench/charts.py writes: run it and commit"; bad=1; }
@@ -185,6 +186,33 @@ for name in ("Rust", "C", "C++"):
             assert f"incomplete series for pipe-28 {name}" in str(exc)
         else:
             raise AssertionError(f"missing channel sample accepted for {name}")
+
+# The p99 chart excludes warm-ups and converts nanoseconds to microseconds once.
+import statistics
+data = summary.load("parallel/channel-latency.json")
+latency = summary.latency_group()
+assert len(latency["tests"]) == 8
+for col in g["languages"]:
+    samples = [r["results"][col["name"]] for r in data["rounds"][1:]]
+    expected = [statistics.median(v["p99_ns"] for v in row) / 1000 for row in zip(*samples)]
+    assert latency["metrics"]["p99"]["series"][col["id"]] == expected
+for error in ("round", "median", "order", "unbalanced"):
+    broken = summary.load("parallel/channel-latency.json")
+    if error == "round":
+        broken["rounds"].pop()
+    elif error == "median":
+        broken["rows"][0]["median"]["Go"]["p99_ns"] += 1
+    elif error == "order":
+        broken["rounds"][1]["order"].pop()
+    else:
+        broken["rounds"][1]["order"] = broken["rounds"][2]["order"]
+    with patch.object(summary, "load", return_value=broken):
+        try:
+            summary.latency_group()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"invalid p99 {error} accepted")
 
 # Every public result has one input class. Prefer the fastest variant for both time and memory.
 groups = summary.public_groups()

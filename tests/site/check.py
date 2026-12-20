@@ -95,7 +95,7 @@ if os.path.isfile(summary):
         bad.append("bench/index.html: missing channels tab")
     if 'href="#public"' not in text or 'id="public"' not in text:
         bad.append("bench/index.html: missing public suites")
-    for g in [*data["groups"], data["channels"], *data["public"]]:
+    for g in [*data["groups"], data["channels"], data["latency"], *data["public"]]:
         for name, run in g.get("thread_runs", {}).items():
             anchor = f'{g["id"]}-threads-{name}'
             if f'id="{anchor}"' not in text or run["date"] not in text:

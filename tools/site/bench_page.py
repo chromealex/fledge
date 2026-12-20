@@ -209,12 +209,25 @@ def page(summary, link, tables):
                         for key, heading in [("wall", "Pipe · Elapsed time"), ("process", "Pipe · Process CPU time")])
         programs = [("Fledge", "fledge/pipe.fdg"), ("Go", "go/pipe.go"), ("Rust", "rust/src/bin/pipe.rs"),
                     ("C", "c/pipe.c"), ("C++", "cpp/pipe.cpp")]
-        sources = " · ".join(f'<a href="{esc(link("bench/parallel/" + path))}">{name}</a>' for name, path in programs)
+        def source_links(items):
+            return " · ".join(f'<a href="{esc(link("bench/parallel/" + path))}">{name}</a>' for name, path in items)
+        sources = source_links(programs)
+        probes = source_links([("Fledge", "channel_latency.fdg"), ("Go", "go/channel_latency.go"),
+                               ("Rust", "rust/src/bin/channel_latency.rs"), ("C", "c/channel_latency.c"),
+                               ("C++", "cpp/channel_latency.cpp")])
+        latency = summary["latency"]
+        rtt = chart(latency, "p99", "Round trip · p99 latency", latency["tests"], link)
         out.append(f'<section class="panel" id="channels"><h2>Channels</h2>'
                    '<p>One producer sends messages to a pool of workers. Each worker mixes a number 100 times '
                    'and sends it to one collector. Every run must match the same checksum. '
                    'Elapsed time measures how long the run takes. CPU time adds the work of all threads.</p>'
-                   f'<p>Source code · {sources}</p>{plots}</section>')
+                   f'<p>Source code · {sources}</p>{plots}'
+                   '<p>For latency, one sender times a batch from the first send until the receiver confirms every message. '
+                   'The 99th percentile is the time by which 99% of batches have completed. '
+                   'Labels show queue capacity × messages per batch.</p>'
+                   '<p class="note">Preliminary results under heavy load. Other builds ran during the latency test. '
+                   'Waiting for an OS thread to run can dominate the measured time.</p>'
+                   f'<p>Latency source code · {probes}</p>{rtt}</section>')
     if summary.get("public"):
         tabs += '<a id="tab-public" href="#public" aria-controls="public">Public suites</a>'
         out.append(public_panel(summary, link))

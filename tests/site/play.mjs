@@ -64,7 +64,8 @@ try {
 		const tip = await page.locator("#tokens .tip").first().textContent();
 		await page.locator("#tab-channels").click();
 		const channelPlots = page.locator("#channels .chart[data-chart]");
-		const channels = await open(page) === "channels" && await channelPlots.count() === 2
+		const channels = await open(page) === "channels" && await channelPlots.count() === 3
+			&& await page.locator('#channels [data-chart="rtt-p99"]').count() === 1
 			&& await channelPlots.evaluateAll(plots => plots.every(plot =>
 				["fledge", "fledge-fast", "go", "rust", "c", "cpp"].every(id =>
 					plot.querySelector(`.legend button[data-id="${id}"][aria-pressed=true]`)

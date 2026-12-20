@@ -36,7 +36,25 @@ across its threads for each run before taking the median. More than one core can
 `THREADS` counts workers. Fledge, C, C++ and Rust can run the producer and collector on separate cores.
 Go limits simultaneous Go execution with `GOMAXPROCS`. Compare both times at each worker count.
 
-## Fledge channel latency
+## Channel latency
+
+The [p99 chart](https://chromealex.github.io/fledge/bench/#channels) uses
+[round trips](channel-latency.json) with one sender and one receiver. Run both commands from the repository root.
+
+```
+python3 bench/parallel/channel_latency.py build --all
+python3 bench/parallel/channel_latency.py measure --all
+```
+
+All six programs use the same batch sizes, queue capacities and pauses. The order rotates and reverses.
+After one warm-up process per program, the chart takes the median of 12 per-process p99 values.
+The JSON in `target/parallel/channel-latency/all/results.json` includes each p50, p95 and p99 in nanoseconds.
+The chart shows microseconds per batch.
+The 20 December run shared the machine with 60 compiler processes at the start and 54 at the end.
+Repeat on an idle host before drawing conclusions about the size of the gaps. For the case with a 2 ms pause, each process measures only
+100 batches. The 99th observation in sorted order determines its p99.
+
+### Compare Fledge revisions
 
 Run this separately from the throughput comparison. Build each revision from the repository root
 with `target/release/fledge build --release bench/parallel/channel_latency.fdg -o target/latency`.

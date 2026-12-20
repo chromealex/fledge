@@ -66,11 +66,14 @@ than main, and main keeps building.
   within the test margin. Both were below it on repeat and through 64,000 calls.
   The growth suite now covers 840 cases. The private callback field in frame_value stays flat.
   A leading text update in frame_replace also stays flat in all five modes through 320,000 rounds.
+  In the combined run sqlite.close in VM and sqlite.open, process.run and process.pipe in Tree
+  crossed the short-run threshold within the test margin. Both interpreters stayed below it
+  through 64,000 SQLite calls and 6,400 process calls in the longer checks.
   Check system callbacks separately.
   The growth test does not replace a long-running server test.
 - Embedded reload can discard superseded code and its constants between calls. See spec/hot.md for limits.
   Check suspended coroutines across two programs in tests/hot.sh before changing this rule.
-- The paired channel measurements now include Rust, C and C++ alongside Go and both Fledge builds.
+- The channel charts compare both Fledge builds with Go, Rust, C and C++ on elapsed time, CPU and p99.
   Repeat on a quiet machine before the freeze.
 
 ## In main since the morning of 19 Dec

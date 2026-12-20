@@ -706,20 +706,20 @@
     "better": "lower",
     "tests": ["pipe-1", "pipe-4", "pipe-8", "pipe-16", "pipe-28"],
     "series": {
-     "fledge": [166.48025, 249.886416, 276.990917, 419.149958, 294.805375],
-     "fledge-fast": [227.154083, 279.180875, 328.42625, 403.780292, 343.473958],
-     "go": [267.451667, 444.5975, 510.181166, 675.718667, 659.585125],
-     "rust": [734.27675, 592.668042, 678.414666, 689.570167, 604.741458],
-     "c": [670.603791, 980.658834, 1650.60875, 1687.728666, 17504.727166],
-     "cpp": [811.899292, 723.776542, 5710.55225, 6981.564042, 11263.922834]
+     "fledge": [167.124959, 217.96125, 282.676, 301.1045, 303.463208],
+     "fledge-fast": [183.863125, 244.815375, 292.020459, 306.580125, 320.318625],
+     "go": [268.062125, 404.920583, 492.635792, 570.01525, 662.078209],
+     "rust": [710.457, 526.591917, 642.124, 696.01075, 916.085417],
+     "c": [729.101333, 1406.450333, 1670.093333, 6103.8545, 17262.308542],
+     "cpp": [897.932291, 541.094417, 5429.299708, 3322.102083, 8560.018125]
     },
     "average": {
      "fledge": {"ratio": 1.0, "tests": 5},
-     "fledge-fast": {"ratio": 1.152, "tests": 5},
-     "go": {"ratio": 1.802, "tests": 5},
-     "rust": {"ratio": 2.44, "tests": 5},
-     "c": {"ratio": 7.422, "tests": 5},
-     "cpp": {"ratio": 11.313, "tests": 5}
+     "fledge-fast": {"ratio": 1.061, "tests": 5},
+     "go": {"ratio": 1.846, "tests": 5},
+     "rust": {"ratio": 2.769, "tests": 5},
+     "c": {"ratio": 11.391, "tests": 5},
+     "cpp": {"ratio": 9.557, "tests": 5}
     },
     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Each queue holds 1,024 messages. Rust uses crossbeam-channel, C uses pthreads and C++ uses oneTBB.", "The warm-up is excluded. Go sets GOMAXPROCS to the worker count. The other programs can also run the producer and collector on separate cores."],
     "source": ["bench/parallel/pipe-cpu.json", "bench/parallel/pipe_cpu.py"]
@@ -732,20 +732,20 @@
     "better": "lower",
     "tests": ["pipe-1", "pipe-4", "pipe-8", "pipe-16", "pipe-28"],
     "series": {
-     "fledge": [263.33500000000055, 617.5370000000022, 733.5099999999954, 2230.7989999999336, 2127.3440000000505],
-     "fledge-fast": [349.59900000000044, 785.3999999999955, 963.3500000000197, 2569.3310000000056, 2933.2320000000323],
-     "go": [262.73200000000065, 1212.2730000000033, 1863.2360000000006, 3178.5580000000664, 4243.175000000121],
-     "rust": [2146.0629999999987, 3381.836, 5975.403999999998, 6164.99600000003, 11285.717999999975],
-     "c": [1124.1470000000024, 3728.1479999999974, 11899.232999999982, 11807.699999999953, 115437.36000000018],
-     "cpp": [1806.043, 3638.1749999999897, 24508.897999999986, 56740.37600000003, 161621.03999999998]
+     "fledge": [260.5430000000002, 476.3430000000035, 840.0949999999909, 1648.2140000000243, 2704.947999999945],
+     "fledge-fast": [248.4420000000025, 580.5959999999999, 807.7849999999955, 1750.2870000000428, 3334.1389999999933],
+     "go": [263.8240000000014, 1127.9339999999963, 1921.9439999999963, 3087.8969999999413, 4297.846999999933],
+     "rust": [2087.4379999999987, 3099.9099999999976, 6102.384000000001, 11085.702000000027, 12494.001999999966],
+     "c": [1218.9379999999978, 5840.364999999995, 12245.698000000004, 43270.64100000005, 114152.07200000015],
+     "cpp": [1955.2049999999986, 2928.761999999999, 23240.928999999993, 46275.188999999984, 160026.3110000002]
     },
     "average": {
      "fledge": {"ratio": 1.0, "tests": 5},
-     "fledge-fast": {"ratio": 1.286, "tests": 5},
-     "go": {"ratio": 1.699, "tests": 5},
-     "rust": {"ratio": 5.564, "tests": 5},
-     "c": {"ratio": 10.373, "tests": 5},
-     "cpp": {"ratio": 19.2, "tests": 5}
+     "fledge-fast": {"ratio": 1.079, "tests": 5},
+     "go": {"ratio": 1.744, "tests": 5},
+     "rust": {"ratio": 6.518, "tests": 5},
+     "c": {"ratio": 15.608, "tests": 5},
+     "cpp": {"ratio": 18.419, "tests": 5}
     },
     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Each queue holds 1,024 messages. Rust uses crossbeam-channel, C uses pthreads and C++ uses oneTBB.", "The warm-up is excluded. Go sets GOMAXPROCS to the worker count. The other programs can also run the producer and collector on separate cores."],
     "source": ["bench/parallel/pipe-cpu.json", "bench/parallel/pipe_cpu.py"]
@@ -763,7 +763,7 @@
    {
     "name": "pipe · 2,000,000 messages",
     "tests": ["pipe-1", "pipe-4", "pipe-8", "pipe-16", "pipe-28"],
-    "measured": "2026-12-20, macOS-15.6-arm64-arm-64bit, fledge 1.0.0 (7664925a60), go version go1.27.5 darwin/arm64, rustc 1.99.1 (58cf8f9c3 2026-10-13), Apple clang version 17.0.0 (clang-1700.6.4.2), median of 5. System load 22.1 at start and 30.7 at end"
+    "measured": "2026-12-20, macOS-15.6-arm64-arm-64bit, fledge 1.0.0 (bb2c4bf2c7), go version go1.27.5 darwin/arm64, rustc 1.99.1 (58cf8f9c3 2026-10-13), Apple clang version 17.0.0 (clang-1700.6.4.2), median of 5. System load 15.9 at start and 28.2 at end"
    }
   ],
   "tests": {
@@ -772,6 +772,64 @@
    "pipe-8": {"name": "8 workers", "source": "bench/parallel/fledge/pipe.fdg"},
    "pipe-16": {"name": "16 workers", "source": "bench/parallel/fledge/pipe.fdg"},
    "pipe-28": {"name": "28 workers", "source": "bench/parallel/fledge/pipe.fdg"}
+  }
+ },
+ "latency": {
+  "id": "rtt",
+  "name": "Channel latency",
+  "baseline": "fledge",
+  "metrics": {
+   "p99": {
+    "title": "p99 round-trip latency",
+    "axis": "µs per batch",
+    "unit": "µs",
+    "scale": "log",
+    "better": "lower",
+    "tests": ["rtt-1-1-0", "rtt-64-1-0", "rtt-1024-1-0", "rtt-1024-1-2", "rtt-64-32-0", "rtt-64-128-0", "rtt-1024-32-0", "rtt-1024-128-0"],
+    "series": {
+     "fledge": [2291.1875, 1659.6665, 1862.2085, 4136.1665, 3127.021, 2972.604, 845.4375, 697.1665],
+     "fledge-fast": [1581.3125, 1744.729, 1436.5625, 3462.9375, 1897.2495, 3368.7085, 1089.6875, 918.396],
+     "go": [0.5625, 0.521, 0.5625, 13.521, 2.042, 31.458, 1.792, 15.354],
+     "rust": [163.333, 217.6875, 173.125, 4448.396, 773.2085, 900.8335, 309.25, 822.9165],
+     "c": [1856.0, 1814.5, 1453.0, 3223.0, 1223.5, 2857.5, 932.5, 1172.5],
+     "cpp": [1201.833, 1343.604, 1624.5835, 2801.0, 1908.979, 4148.5835, 1910.7915, 1862.9375]
+    },
+    "average": {
+     "fledge": {"ratio": 1.0, "tests": 8},
+     "fledge-fast": {"ratio": 0.927, "tests": 8},
+     "go": {"ratio": 0.001, "tests": 8},
+     "rust": {"ratio": 0.272, "tests": 8},
+     "c": {"ratio": 0.885, "tests": 8},
+     "cpp": {"ratio": 1.032, "tests": 8}
+    },
+    "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Each process skips the first exchange. The chart shows the median of the process p99 values.", "The sender waits for one reply per batch. A pause before sending is outside the measurement."],
+    "source": ["bench/parallel/channel-latency.json", "bench/parallel/channel_latency.py"]
+   }
+  },
+  "languages": [
+   {"id": "fledge", "name": "Fledge release", "readme": true},
+   {"id": "fledge-fast", "name": "Fledge fast", "readme": true},
+   {"id": "go", "name": "Go", "readme": true},
+   {"id": "rust", "name": "Rust", "readme": true},
+   {"id": "c", "name": "C", "readme": true},
+   {"id": "cpp", "name": "C++", "readme": true}
+  ],
+  "suites": [
+   {
+    "name": "Queue capacity × messages per batch",
+    "tests": ["rtt-1-1-0", "rtt-64-1-0", "rtt-1024-1-0", "rtt-1024-1-2", "rtt-64-32-0", "rtt-64-128-0", "rtt-1024-32-0", "rtt-1024-128-0"],
+    "measured": "2026-12-20, macOS-15.6-arm64-arm-64bit-Mach-O, 12 measured rounds. System load 35.9 at start and 46.2 before the last round. Highest sampled one-minute load 54.2"
+   }
+  ],
+  "tests": {
+   "rtt-1-1-0": {"name": "1 × 1", "what": "5,000 exchanges per run", "source": "bench/parallel/channel_latency.fdg"},
+   "rtt-64-1-0": {"name": "64 × 1", "what": "5,000 exchanges per run", "source": "bench/parallel/channel_latency.fdg"},
+   "rtt-1024-1-0": {"name": "1024 × 1", "what": "5,000 exchanges per run", "source": "bench/parallel/channel_latency.fdg"},
+   "rtt-1024-1-2": {"name": "1024 × 1 · 2 ms gap", "what": "100 exchanges per run", "source": "bench/parallel/channel_latency.fdg"},
+   "rtt-64-32-0": {"name": "64 × 32", "what": "500 exchanges per run", "source": "bench/parallel/channel_latency.fdg"},
+   "rtt-64-128-0": {"name": "64 × 128", "what": "500 exchanges per run", "source": "bench/parallel/channel_latency.fdg"},
+   "rtt-1024-32-0": {"name": "1024 × 32", "what": "500 exchanges per run", "source": "bench/parallel/channel_latency.fdg"},
+   "rtt-1024-128-0": {"name": "1024 × 128", "what": "500 exchanges per run", "source": "bench/parallel/channel_latency.fdg"}
   }
  },
  "public": [
@@ -1484,22 +1542,22 @@
      "better": "lower",
      "tests": ["DeltaBlue", "Richards", "Json", "CD", "Havlak", "Bounce", "List", "Mandelbrot", "NBody", "Permute", "Queens", "Sieve", "Storage", "Towers"],
      "series": {
-      "fledge": [0.1421, 0.9, 0.2536, 0.6036, 0.8284, 0.1, 0.3056, 0.2976, 0.1002, 0.1793, 0.0988, 0.2939, 0.249, 0.268],
-      "fledge-fast": [0.2117, 1.4913, 0.5119, 0.8022, 1.1414, 0.2861, 0.8376, 0.3643, 0.1086, 0.2397, 0.2663, 0.3586, 0.6935, 0.4012],
-      "cpp": [0.1643, 0.6388, 0.3124, 0.2998, 1.1624, 0.0898, 0.1597, 0.2945, 0.0598, 0.1425, 0.0837, 0.2691, 2.873, 0.0951],
-      "java": [0.2141, 0.5505, 0.5525, 0.3431, 0.507, 0.1279, 0.2252, 0.3307, 0.1462, 0.2514, 0.152, 0.2982, 0.5877, 0.1724],
-      "csharp": [0.3877, 0.7905, 0.5378, 0.6469, 1.357, 0.2601, 0.4574, 0.3245, 0.4098, 0.3259, 0.3029, 0.298, 0.5253, 0.388]
+      "fledge": [0.1421, 0.9, 0.2536, 0.6036, 0.8284, 0.1, 0.3056, 0.2976, 0.1002, 0.1793, 0.0988, 0.2416, 0.249, 0.268],
+      "fledge-fast": [0.2117, 1.4913, 0.5119, 0.8022, 1.1414, 0.2861, 0.8376, 0.3643, 0.1086, 0.2397, 0.2663, 0.3679, 0.6935, 0.4012],
+      "cpp": [0.1643, 0.6388, 0.3124, 0.2998, 1.1624, 0.0898, 0.1597, 0.2945, 0.0598, 0.1425, 0.0837, 0.2754, 2.873, 0.0951],
+      "java": [0.2141, 0.5505, 0.5525, 0.3431, 0.507, 0.1279, 0.2252, 0.3307, 0.1462, 0.2514, 0.152, 0.3085, 0.5877, 0.1724],
+      "csharp": [0.3877, 0.7905, 0.5378, 0.6469, 1.357, 0.2601, 0.4574, 0.3245, 0.4098, 0.3259, 0.3029, 0.3088, 0.5253, 0.388]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 14},
-      "fledge-fast": {"ratio": 1.704, "tests": 14},
-      "cpp": {"ratio": 0.951, "tests": 14},
-      "java": {"ratio": 1.094, "tests": 14},
-      "csharp": {"ratio": 1.755, "tests": 14}
+      "fledge-fast": {"ratio": 1.731, "tests": 14},
+      "cpp": {"ratio": 0.966, "tests": 14},
+      "java": {"ratio": 1.113, "tests": 14},
+      "csharp": {"ratio": 1.786, "tests": 14}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
      "source": ["bench/public/awfy/results.json", "bench/public/awfy/README.md"],
-     "score": {"wins": 3, "ties": 1, "losses": 10}
+     "score": {"wins": 4, "ties": 1, "losses": 9}
     },
     "memory": {
      "title": "peak memory",
@@ -1509,18 +1567,18 @@
      "better": "lower",
      "tests": ["DeltaBlue", "Richards", "Json", "CD", "Havlak", "Bounce", "List", "Mandelbrot", "NBody", "Permute", "Queens", "Sieve", "Storage", "Towers"],
      "series": {
-      "fledge": [257.6, 2177.5, 427.5, 1877.7, 2852.9, 1.2, 1.2, 1.2, 1.2, 1.7, 14.2, 1.5, 1.7, 753.9],
-      "fledge-fast": [257.8, 2177.5, 427.5, 1981.0, 2902.5, 1.2, 1.2, 1.2, 1.2, 1.7, 14.2, 1.6, 1.7, 753.9],
-      "cpp": [22.1, 1.7, 4.1, 7.5, 29.9, 1.3, 1.4, 1.3, 1.3, 1.4, 1.4, 1.3, 7.6, 1.5],
-      "java": [157.7, 47.7, 204.6, 184.9, 553.9, 66.8, 47.2, 39.8, 41.5, 40.9, 54.7, 88.5, 260.7, 42.6],
-      "csharp": [66.9, 39.2, 48.1, 45.5, 68.2, 44.0, 43.8, 35.8, 35.9, 37.0, 44.9, 44.7, 44.8, 38.5]
+      "fledge": [257.6, 2177.5, 427.5, 1877.7, 2852.9, 1.2, 1.2, 1.2, 1.2, 1.7, 14.2, 1.8, 1.7, 753.9],
+      "fledge-fast": [257.8, 2177.5, 427.5, 1981.0, 2902.5, 1.2, 1.2, 1.2, 1.2, 1.7, 14.2, 1.9, 1.7, 753.9],
+      "cpp": [22.1, 1.7, 4.1, 7.5, 29.9, 1.3, 1.4, 1.3, 1.3, 1.4, 1.4, 1.2, 7.6, 1.5],
+      "java": [157.7, 47.7, 204.6, 184.9, 553.9, 66.8, 47.2, 39.8, 41.5, 40.9, 54.7, 104.9, 260.7, 42.6],
+      "csharp": [66.9, 39.2, 48.1, 45.5, 68.2, 44.0, 43.8, 35.8, 35.9, 37.0, 44.9, 44.8, 44.8, 38.5]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 14},
       "fledge-fast": {"ratio": 1.008, "tests": 14},
-      "cpp": {"ratio": 0.107, "tests": 14},
-      "java": {"ratio": 3.249, "tests": 14},
-      "csharp": {"ratio": 1.638, "tests": 14}
+      "cpp": {"ratio": 0.105, "tests": 14},
+      "java": {"ratio": 3.246, "tests": 14},
+      "csharp": {"ratio": 1.617, "tests": 14}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
      "source": ["bench/public/awfy/results.json", "bench/public/awfy/README.md"],
