@@ -198,6 +198,9 @@ footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .88r
   .suite-results > summary span { display: block; float: none; font-size: .88rem; padding-left: 1.1rem; }
 }
 .chart { margin: 1.2rem 0 2.5rem; }
+.repeat-times table { font-variant-numeric: tabular-nums; }
+.repeat-times td:nth-child(4) { font-weight: 650; }
+.repeat-times th[scope="row"] { background: none; font-weight: 400; }
 .chart .axis-name { margin: 0 0 .3rem; font-size: .88rem; color: var(--muted); }
 .chart .plot { position: relative; }
 .chart .scroll { display: flex; overflow-x: auto; }

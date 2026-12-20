@@ -30,7 +30,14 @@ unbuffered). Outputs are compared before timing; primes is compared without comm
 
 ## Results
 
-The [latest 43 compiled bench.b runs](bf-bench-recursive-c690b956.jsonl) cover all nine implementations.
+The [December 21 interleaved series](bf-bench-interleaved-21dec.jsonl) used the same nine binaries as
+the first December 21 series. The harness verified all 17 executable and library files before launch.
+Each round ran each remaining program once, reversing the order every other round.
+All 43 answers matched. The machine was busy, with load averages between
+29.1 and 41.3 during the runs. The tables use this complete series.
+The interpreter measurements are unchanged.
+
+The [first 43 compiled bench.b runs](bf-bench-recursive-c690b956.jsonl) cover all nine implementations.
 The Fledge release compiler now defers temporary arenas in recursive walks over borrowed data.
 Every output matched. External load was high and varied between programs.
 The interpreter results are unchanged.
@@ -64,23 +71,23 @@ In Python, mandel.b takes 31 minutes, so it is not measured again with the other
 
 ### compiled: run time, seconds
 
-<!-- chart: public-kostya-compiled-time unit=" s" title="kostya/benchmarks, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 13-59, best of 3–5, measured under load" -->
+<!-- chart: public-kostya-compiled-time unit=" s" title="kostya/benchmarks, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 13-57, best of 3–5, measured under load" -->
 ![kostya/benchmarks, compiled: run time, seconds](../../charts/public-kostya-compiled-time.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | C# | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| brainfuck bench.b | 1.54 | 🔴 9.24 | 🟢 **1.41** | 2.18 | 1.58 | 2.3 | 1.75 | 1.59 | 2.29 |
+| brainfuck bench.b | 1.5 | 🔴 9.26 | 🟢 **1.38** | 1.4 | 🟢 **1.35** | 1.49 | 1.79 | 1.68 | 2.37 |
 | brainfuck mandel.b | 9.8 | 17.8 | 🔴 21.4 | 9.87 | 13.9 | 11.8 | 17.7 | 🟢 **8.54** | 19.7 |
 | primes 5M, prefix 32338 | 🟢 **0.0503** | 0.071 | – | 0.0569 | 0.118 | 🟢 **0.0507** | 🔴 0.169 | – | – |
 
 ### compiled: peak memory, MB
 
-<!-- chart: public-kostya-compiled-memory unit=" MB" title="kostya/benchmarks, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 13-59, best of 3–5, measured under load" -->
+<!-- chart: public-kostya-compiled-memory unit=" MB" title="kostya/benchmarks, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 13-57, best of 3–5, measured under load" -->
 ![kostya/benchmarks, compiled: peak memory, MB](../../charts/public-kostya-compiled-memory.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | C# | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| brainfuck bench.b | 1.3 | 1.6 | 🟢 **1.2** | 🟢 **1.2** | 1.3 | 4.6 | 🔴 43.9 | 🔴 43.2 | 2.5 |
+| brainfuck bench.b | 1.3 | 1.6 | 🟢 **1.2** | 1.3 | 1.3 | 4.6 | 🔴 45.4 | 42.9 | 2.6 |
 | brainfuck mandel.b | 1.7 | 1.7 | 🟢 **1.5** | 2 | 1.7 | 5.9 | 🔴 52.5 | 44.3 | 2.6 |
 | primes 5M, prefix 32338 | 100 | 100 | – | 🟢 **71** | 76.2 | 82.8 | 🔴 169 | – | – |
 
@@ -114,7 +121,7 @@ In Python, mandel.b takes 31 minutes, so it is not measured again with the other
 
 | task | started | load before | load after |
 |---|---|---:|---:|
-| bf-bench compiled | 2026-12-21 00:02 | 🟢 **54.4** | 🔴 58.9 |
+| bf-bench compiled | 2026-12-21 00:33 | 🟢 **27.9** | 🔴 40.7 |
 | bf-bench interp | 2026-12-18 16:32 | 21.2 | 20.9 |
 | bf-mandel compiled | 2026-12-18 16:51 | 🟢 **22.5** | 🔴 57.4 |
 | bf-mandel interp | 2026-12-18 16:51 | 🟢 **22.5** | 🔴 57.4 |

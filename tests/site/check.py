@@ -95,6 +95,9 @@ if os.path.isfile(summary):
         bad.append("bench/index.html: missing channels tab")
     if 'href="#public"' not in text or 'id="public"' not in text:
         bad.append("bench/index.html: missing public suites")
+    expected = sum(any("repeats" in t for t in g["tests"].values()) for g in data["public"])
+    if text.count('class="repeat-times"') != expected:
+        bad.append("bench/index.html: missing repeat tables")
     for g in data["public"]:
         for t in g["tests"].values():
             if t.get("source") and t["source"] not in text:

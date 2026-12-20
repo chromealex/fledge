@@ -463,6 +463,26 @@ PUBLIC_SUITES = [("clbg", "Computer Language Benchmarks Game"), ("plb2", "plb2")
                  ("kostya", "kostya/benchmarks"), ("hanabi", "Hanabi PLB"), ("awfy", "Are We Fast Yet")]
 
 
+def repeat_times(folder, task, mode, filename, results):
+    """Keep the spread of measured times separate from the best-run rankings."""
+    size = "full" if mode == "compiled" else "interp"
+    with open(os.path.join(HERE, "public", folder, filename), encoding="utf-8") as f:
+        rows = [r for r in map(json.loads, f) if r["size"] == size]
+    if {r["column"] for r in rows} != set(results):
+        raise ValueError(f"{filename}: missing or extra programs for {task} {mode}")
+    times = {}
+    for name, result in results.items():
+        runs = [r for r in rows if r["column"] == name]
+        seconds = [r["s"] for r in runs]
+        if (not runs or [r["repeat"] for r in runs] != list(range(1, result["runs"] + 1))
+                or any((r["suite"], r["task"], r["status"]) != (folder, task, "ok") for r in runs)
+                or any(not math.isfinite(x) or x <= 0 for x in seconds)
+                or round(min(seconds), 4) != result["s"]):
+            raise ValueError(f"{filename}: inconsistent runs for {task} {name}")
+        times[name] = dict(count=len(seconds), low=min(seconds), median=statistics.median(seconds), high=max(seconds))
+    return times
+
+
 def public_groups():
     """Keep distinct inputs and language baselines for each public suite and mode."""
     groups = []
@@ -496,6 +516,8 @@ def public_groups():
                 # A compiler-only rerun replaces the sample link for that mode too.
                 if info.get("samples_file"):
                     tests[task]["source"] = f'bench/public/{folder}/{info["samples_file"]}'
+                    tests[task]["repeats"] = repeat_times(folder, task, mode, info["samples_file"], row[mode])
+                    tests[task]["interleaved"] = info.get("interleaved", False)
                 dates.append(info["date"])
                 loads.extend((info["load_before"], info["load_after"]))
             if not rows:

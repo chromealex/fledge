@@ -75,14 +75,28 @@ try {
 		const suites = await open(page) === "public" && await groups.count() === 9;
 		await groups.first().locator(":scope > summary").click();
 		const first = await groups.first().locator(".plot").first().isVisible();
+		await page.goto(at.split("#")[0] + "#public-kostya-compiled-time");
+		const spread = page.locator('[data-chart="public-kostya-compiled-time"] .repeat-times');
+		await spread.locator("summary").click();
+		const repeats = await spread.locator("table").isVisible() && await spread.locator("tbody").count() > 0
+			&& await spread.locator("tbody").evaluateAll(groups => groups.every(group => {
+				const rows = [...group.querySelectorAll("tr")].slice(1);
+				let last = 0;
+				return rows.length > 0 && rows.every(row => {
+					const [runs, low, median, high] = [...row.cells].slice(1).map(cell => Number(cell.textContent.replaceAll(",", "")));
+					const ordered = runs > 0 && low <= median && median <= high && last <= median;
+					last = median;
+					return ordered;
+				});
+			}));
 		await page.goto(at.split("#")[0] + "#public-hanabi-interp-memory");
 		await page.waitForSelector("#public-hanabi-interp-memory", { timeout: T });
 		const linked = await open(page) === "public";
 		const plain = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
 		await plain.goto(at, { timeout: T });
 		const all = (await Promise.all((await plain.locator(".panel").all()).map(x => x.isVisible()))).every(Boolean);
-		const ok = suites && first && linked && channels && byLink === "memory" && byKey === "tokens #tokens" && !off && tip.includes("Fledge") && all;
-		console.log(JSON.stringify({ name: "bench", mode: "tabs", exit: ok ? 0 : 1, out: ok ? "" : JSON.stringify({ byLink, byKey, off, tip, all, channels, suites, first, linked }), state: "done" }));
+		const ok = suites && first && repeats && linked && channels && byLink === "memory" && byKey === "tokens #tokens" && !off && tip.includes("Fledge") && all;
+		console.log(JSON.stringify({ name: "bench", mode: "tabs", exit: ok ? 0 : 1, out: ok ? "" : JSON.stringify({ byLink, byKey, off, tip, all, channels, suites, first, repeats, linked }), state: "done" }));
 		if (!ok) code = 1;
 	}
 	// on a phone no page is wider than the screen

@@ -158,8 +158,33 @@ def chart(group, key, heading, tests, link):
 <p class="src-line">{esc(" ".join(x for x in [measured, m.get("same_tests") or ""] + m["notes"] if x))} Data and tables: {source}.</p>
 <details><summary>Table of the values</summary><div class="table"><table><thead><tr><th scope="col">Test</th>{"".join(f'<th scope="col" class="num">{esc(l["name"])}</th>' for _, l in langs)}</tr></thead><tbody>{rows}</tbody></table></div></details>
 {thread_tables(group, langs, link) if runs else ""}
+{repeat_table(group, link) if key == "time" and "mode" in group else ""}
 <script type="application/json">{blob}</script>
 </section>"""
+
+
+def repeat_table(group, link):
+    """Show the slower repeats too, without changing how the chart is scored."""
+    bodies = []
+    for test in group["tests"].values():
+        times = test.get("repeats")
+        if not times:
+            continue
+        order = "interleaved rounds" if test["interleaved"] else "one program at a time"
+        src = esc(link(test["source"]))
+        rows = [f'<tr><th scope="rowgroup" colspan="5"><a href="{src}">{esc(test["name"])}</a> · {order}</th></tr>']
+        for name, r in sorted(times.items(), key=lambda item: item[1]["median"]):
+            cells = "".join(f'<td class="num">{1000 * r[k]:,.2f}</td>' for k in ("low", "median", "high"))
+            rows.append(f'<tr><th scope="row">{esc(name)}</th><td class="num">{r["count"]}</td>{cells}</tr>')
+        bodies.append("<tbody>" + "".join(rows) + "</tbody>")
+    if not bodies:
+        return ""
+    return ('<details class="repeat-times"><summary>Run times across repeats</summary>'
+            '<p>Times in milliseconds, sorted by median within each task. The chart uses the fastest run. '
+            'Open a task to see its individual samples.</p><div class="table"><table><thead><tr>'
+            '<th scope="col">Program</th><th scope="col" class="num">Runs</th><th scope="col" class="num">Fastest</th>'
+            '<th scope="col" class="num">Median</th><th scope="col" class="num">Slowest</th></tr></thead>'
+            + "".join(bodies) + "</table></div></details>")
 
 
 def public_panel(summary, link):

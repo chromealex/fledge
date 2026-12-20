@@ -7,7 +7,7 @@ command -v python3 > /dev/null || { echo "SKIP bench.sh: no python3"; exit 0; }
 tmp=$(mktemp -d); trap 'rm -rf "${tmp:?}"' EXIT
 git ls-files README.md 'bench/*.py' 'bench/*.json' 'bench/*.md' 'bench/charts/*' | grep -vE '^bench/(public|modules|zero)/' |
     tar cf - -T - | tar xf - -C "$tmp"
-tar cf - bench/public/{clbg,plb2,kostya,hanabi,awfy}/results.json | tar xf - -C "$tmp" || exit 1
+tar cf - bench/public/{clbg,plb2,kostya,hanabi,awfy}/results.json bench/public/*/*.jsonl | tar xf - -C "$tmp" || exit 1
 bad=0
 python3 bench/parallel/test_channel_latency.py || bad=1
 # Ruby 4 predefines Set. Check that the unmodified Havlak uses SOM's storage.
@@ -259,6 +259,10 @@ for group in groups:
             assert all((r["suite"], r["task"], r["status"]) == (folder, t, "ok") for r in runs)
             assert [r["repeat"] for r in runs] == list(range(1, result["runs"] + 1))
             assert round(min(r["s"] for r in runs), 4) == result["s"]
+            seconds = [r["s"] for r in runs]
+            assert test["repeats"][col] == dict(count=len(seconds), low=min(seconds),
+                                                 median=statistics.median(seconds), high=max(seconds))
+            assert test["interleaved"] == info.get("interleaved", False)
             assert round(min(r["rss_kib"] for r in runs) / 1024, 1) == result["mb"]
     assert group["languages"][0]["name"] == ("Fledge release" if mode == "compiled" else "Fledge interp")
     for key, field in [("time", "s"), ("memory", "mb")]:
