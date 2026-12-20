@@ -86,6 +86,8 @@ fn sun() -> Body {
 	return body(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
 }
 
+const BODY_COUNT = 5
+
 struct NBodySystem {
 	bodies: [Body]
 }
@@ -110,12 +112,16 @@ fn create_bodies() -> [Body] {
 
 fn advance(s: NBodySystem, dt: f64) {
 	let bodies = s.bodies
-	for i in 0..len(bodies) {
+	if len(bodies)!=BODY_COUNT {
+		print("Unexpected number of bodies")
+		exit(1)
+	}
+	for i in 0..BODY_COUNT {
 		let i_body = bodies[i]
 		var vx = i_body.vx
 		var vy = i_body.vy
 		var vz = i_body.vz
-		for j in i+1..len(bodies) {
+		for j in i+1..BODY_COUNT {
 			let j_body = bodies[j]
 			let dx = i_body.x-j_body.x
 			let dy = i_body.y-j_body.y

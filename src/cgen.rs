@@ -354,6 +354,76 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     Units { units, head: shared_head, header }
 }
 
+/// A small fixed triangle of pairs. Unrolling its outer loop exposes the
+/// independent arithmetic to clang without changing bounds or evaluation order.
+fn small_pairs(p: &Prog, lo: &Expr, hi: &Expr, id: usize, body: &[Stmt]) -> bool {
+    let (EK::Int(0), EK::Int(n @ 2..=8)) = (&lo.k, &hi.k) else { return false };
+    if body.len() > 16 {
+        return false;
+    }
+    fn arithmetic(p: &Prog, e: &Expr) -> bool {
+        match &e.k {
+            EK::Int(_) | EK::Float(_) | EK::Var(..) | EK::Bin(..) | EK::Field(..) | EK::Index(..)
+            | EK::Neg(_) | EK::Call(_, _, _, Callee::Builtin(B::Sqrt)) => {}
+            EK::Call(_, _, _, Callee::Builtin(B::Copy)) if p.value(&e.ty).is_some() => {}
+            _ => return false,
+        }
+        let mut ok = true;
+        fast::parts(e, &mut |x| ok = ok && arithmetic(p, x));
+        ok
+    }
+    let simple = |s: &Stmt| {
+        matches!(s.k, SK::Let(..) | SK::Assign(..)) && fast::match_of(s).is_none()
+            && fast::exprs(s).iter().all(|(e, _)| arithmetic(p, e))
+    };
+    let mut found = false;
+    for s in body {
+        if let SK::For(_, _, a, b, inner, _) = &s.k {
+            let EK::Bin(Op::Add, i, one) = &a.k else { return false };
+            if found || fast::var(i) != Some(id) || !matches!(one.k, EK::Int(1)) || !matches!(b.k, EK::Int(m) if m == *n)
+                || inner.len() > 16 || !inner.iter().all(simple) {
+                return false;
+            }
+            found = true;
+        } else if !simple(s) {
+            return false;
+        }
+    }
+    found
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+#[test]
+fn hints_for_small_fixed_pairs() {
+    fn hint(source: &str) -> bool {
+        let name = "pairs.fdg";
+        let mut files = crate::modules::Files::read(name, [(name.into(), source.into())].into()).unwrap();
+        let p = files.front().unwrap_or_else(|errs| panic!("{}", crate::diag::report(&files, &errs)));
+        let c = emit(&p, "", "", true);
+        c.units[0].contains("TN_UNROLL\nfor (")
+    }
+    let source = r#"
+value struct Point {
+    x: f64
+}
+fn main() {
+    let a = [Point { x: 0.0 }, Point { x: 1.0 }, Point { x: 2.0 }, Point { x: 3.0 }]
+    for i in 0..4 {
+        for j in i+1..4 {
+            let other = a[j]
+            a[i].x += sqrt(other.x)
+        }
+    }
+    print(a[0].x)
+}
+"#;
+    assert!(hint(source));
+    assert!(!hint(&source.replace("..4", "..16")));
+    assert!(!hint(&source.replace("i+1..", "i+2..")));
+    assert!(!hint(&source.replace("i+1..4", "i+1..3")));
+    assert!(!hint(&source.replace("a[i].x +=", "print(i)\n            a[i].x +=")));
+}
+
 /// Names of the functions in C: their own names where possible, so that a unit stays the same when
 /// functions elsewhere come and go.
 fn names(p: &Prog) -> Vec<String> {
@@ -1674,7 +1744,8 @@ impl<'a> C<'a> {
             SK::For(_, _, a, b, body, id) => {
                 let by_len = matches!(b.k, EK::Call(_, _, _, Callee::Builtin(B::Len)));
                 let plan = if self.caching { None } else { cache::plan(body, self.locals, &self.p.structs) };
-                let unroll = by_len && !self.caching && (plan.is_some() || cache::inside(body, self.locals, &self.p.structs));
+                let unroll = !self.caching && (by_len && (plan.is_some() || cache::inside(body, self.locals, &self.p.structs))
+                    || small_pairs(self.p, a, b, *id, body));
                 let unroll = if unroll { "TN_UNROLL\n" } else { "" };
                 let a = self.expr(a);
                 let of = &b.ty;
