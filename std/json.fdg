@@ -13,6 +13,7 @@ extern fn _take(out: ptr) -> str = "fdg_json_take"
 extern fn _plain(s: str, n: long, i: long) -> long = "fdg_json_plain"
 extern fn _closing(s: str, n: long, i: long) -> long = "fdg_json_closing"
 extern fn _unescape(s: str, n: long, i: long, end: long, ok: [long], room: long) -> str = "fdg_json_unescape"
+extern fn _rows(s: str, n: long, i: long, keys: str, count: long, values: [f64], room: long, depth: long) -> long = "fdg_json_rows"
 extern fn _number(s: str, n: long, i: long, out: [f64], room: long) -> long = "fdg_json_number"
 extern fn _whole(s: str, n: long, i: long, out: [long], room: long) -> long = "fdg_json_whole"
 
@@ -732,4 +733,16 @@ fn at(v: Value, i: int) -> Value {
 		}
 		_ => return Null
 	}
+}
+
+// Generated readers consume complete rows and retry other cases one value at a time.
+fn _numeric_rows(r: Reader, keys: str, values: [f64]) -> int {
+	if r.from!=""||r.err!="" { return 0 }
+	var depth = r.depth
+	if !r.first { depth = -depth }
+	let packed = _rows(r.s, len(r.s), r.i, keys, len(keys), values, len(values), depth)
+	if packed==0 { return 0 }
+	r.i = int(packed&2147483647)
+	r.first = false
+	return int(packed>>32)
 }
