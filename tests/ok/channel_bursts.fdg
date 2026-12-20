@@ -1,0 +1,36 @@
+// Alternate full buffers with a reply that must arrive before the next burst.
+fn read_bursts(c: chan[u64], replies: chan[int], width: int) -> int {
+	var seen = 0
+	for x in c {
+		assert x==0xFFFF_FFFF_FFFF_FFFF-u64(seen)
+		seen += 1
+		if seen%width==0 {
+			send(replies, seen)
+		}
+	}
+	assert cancelled()
+	return seen
+}
+
+test "bursts, replies, stop request and close" {
+	for cap in [63, 64, 65, 257] {
+		let c: chan[u64] = channel(cap)
+		let replies: chan[int] = channel(1)
+		let width = 2*cap+1
+		let reader = spawn read_bursts(c, replies, width)
+		for batch in 0..12 {
+			for i in 0..width {
+				send(c, 0xFFFF_FFFF_FFFF_FFFF-u64(batch*width+i))
+			}
+			assert (receive(replies)??-1)==(batch+1)*width
+		}
+		assert cancel(reader)
+		close(c)
+		assert wait(reader)==12*width
+		close(replies)
+	}
+}
+
+fn main() {
+	print("ok")
+}
