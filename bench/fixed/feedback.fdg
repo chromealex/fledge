@@ -1,0 +1,17 @@
+// Q32.32 feedback. Both the product and the sum saturate separately.
+use fixed
+
+fn main() {
+	let a = args()
+	let steps = int(a[0])
+	let gain = fixed.Q32 { raw: long(a[1]) }
+	var x = fixed.Q32 { raw: long(a[2]) }
+	var checksum: long = 0
+	for i in 0..steps {
+		let drive = fixed.Q32 { raw: (long(i)*3571&4294967295)-2147483648 }
+		x = x*gain+drive
+		checksum = checksum^x.raw
+	}
+	print(x.raw)
+	print(checksum)
+}
