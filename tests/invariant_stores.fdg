@@ -527,6 +527,42 @@ fn main() {
 			refs[0].x = -n
 			assert refs[0].x==8&&o.r.x==2
 		}
+		"choice_loop" => {
+			var f = bounded
+			for i in 0..2 {
+				f(o.r, -n)
+				if i==0 { f = change }
+			}
+		}
+		"choice_loop_copy" => {
+			var f = bounded
+			var other = bounded
+			for i in 0..3 {
+				f(o.r, -n)
+				f = other
+				other = match i {
+					0 => change
+					_ => f
+				}
+			}
+		}
+		"choice_loop_valid" => {
+			var f = bounded
+			for i in 0..2 {
+				f(o.r, -n)
+				if i==1 { f = change }
+			}
+			assert o.r.x==5
+		}
+		"choice_assign" => {
+			var f = read_result
+			if n<0 {
+				f = set_result
+			}
+			var got = 0
+			got = f(o.r, -n)
+			assert got==8
+		}
 		"choice_var" => {
 			var f = bounded
 			if n<0 {

@@ -303,9 +303,10 @@ done
 store arg_valid
 store grow_once
 store grow_detached
-for k in choice_var choice_match choice_snapshot choice_result choice_return; do
+for k in choice_var choice_match choice_snapshot choice_result choice_return choice_loop choice_loop_copy choice_assign; do
     store "$k" 'r.x<=5 of Box failed: r.x = 8' 8
 done
+store choice_loop_valid
 store choice_once
 store choice_fallback
 store indirect_reassigned
