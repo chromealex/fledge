@@ -81,19 +81,29 @@ for f in tests/ok/*.fdg; do
     [ $((SECONDS-from)) -lt 10 ] || echo "time $((SECONDS-from)) s  $name"
 done
 echo "time $((SECONDS-all)) s  tests/ok"
-for s in $scripts; do
-    s=tests/$s.sh; from=$SECONDS
-    echo "run  $s"
-    limit bash "$s" "$fledge" >"$tmp/log" 2>&1; code=$?
+run_script() {
+    local s=tests/$1.sh from=$SECONDS code took
+    shift
+    echo "run  $s${1:+ $1}"
+    limit bash "$s" "$fledge" "$@" >"$tmp/log" 2>&1; code=$?
     took=$((SECONDS-from))
     if [ $code != 0 ]; then
         [ -n "$FAILED_LIST" ] && echo "$s" >>"$FAILED_LIST"
-        case $code in 124 | 137) [ $took -ge "$secs" ] && { fail "$s: stopped, it took longer than $secs s (TEST_LIMIT)"; tail -20 "$tmp/log"; } ;; esac
-        fail "$s (exit $code): $(grep -m 12 "FAIL\|^[A-Za-z.]*Error: " "$tmp/log" || tail -5 "$tmp/log")"
+        case $code in 124 | 137) [ $took -ge "$secs" ] && { fail "$s${1:+ $1}: stopped, it took longer than $secs s (TEST_LIMIT)"; tail -20 "$tmp/log"; } ;; esac
+        fail "$s${1:+ $1} (exit $code): $(grep -m 12 "FAIL\|^[A-Za-z.]*Error: " "$tmp/log" || tail -5 "$tmp/log")"
         [ "$s" = tests/memory.sh ] && cat "$tmp/log"
     fi
-    echo "time $took s  $s"
+    echo "time $took s  $s${1:+ $1}"
     grep -a '^SKIP' "$tmp/log" | sed "s#^#$s: #" >> "$tmp/skips"
+}
+for s in $scripts; do
+    # On Windows, building every program with debug info can exceed one script's 900 s.
+    if [ -n "$win" ] && [ "$s" = debug ]; then
+        run_script debug --first
+        run_script debug --second
+    else
+        run_script "$s"
+    fi
 done
 echo "$(grep -c . "$tmp/skips") SKIP lines (not tested here):"
 cat "$tmp/skips"
