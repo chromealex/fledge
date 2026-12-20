@@ -1,0 +1,42 @@
+// A separate prefix at every append would hold more than 500 MB.
+struct Log {
+	text: str
+}
+fn add(log: Log, n: int, piece: str) {
+	for i in 0..n {
+		for j in 0..100 {
+			log.text += piece
+		}
+	}
+}
+fn digits(log: Log) {
+	for i in 0..10 {
+		log.text += str(i)
+	}
+}
+fn both(a: Log, b: Log) {
+	for i in 0..3 {
+		a.text += b.text
+	}
+}
+fn check() -> int {
+	let a = Log { text: "a" }
+	let alias = a
+	digits(alias)
+	let before = a.text
+	add(alias, 0, "x")
+	assert before=="a0123456789"&&a.text==before
+	add(alias, 100, before)
+	assert before=="a0123456789"
+	assert len(a.text)==110011&&ends_with(a.text, before)
+	let small = Log { text: "abc" }
+	both(small, small)
+	assert small.text=="abcabcabcabcabcabcabcabc"
+	return len(a.text)
+}
+test "a text field grows without changing snapshots or hiding reads through another parameter" {
+	assert check()==110011
+}
+fn main() {
+	print(check())
+}

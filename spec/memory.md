@@ -157,9 +157,11 @@ that made it, or with the arena that a keep loop stored it into. No type needs a
 - A function that gets data of the type that it returns (`fn smooth(a: [int]) -> [int]`) may return what it got. A loop that
   stores its value into older data then frees nothing per round. Copy the value into an array of the round and store
   that (`let b = array(0, 0)`, `for x in smooth(a) { push(b, x) }`), or let the function change an array in place.
-- `+=` on a text in a field, an array item or a map value (`d.text += "..."`) makes a new text each time, so building a
-  long text that way takes time and memory that grow with the square of its length. Collect it in a local variable,
-  which grows in place, or in an array and `join` it at the end, and store the result.
+- A counted loop whose only work is `d.text += piece` grows the text in a local buffer. Nested counted loops
+  work too. The receiver must be a variable. The bounds and piece may use numbers, texts and simple conversions.
+  Reading a field (even through another name) or calling a function of the program prevents this.
+  Other field appends and appends to individual array or map items can copy every prefix and use quadratic
+  space. For those, build the text in a local variable or collect an array and `join` it at the end.
 - Texts of more than 64 KB come from `malloc` and are freed only at exit.
 - The interpreter (`--interpret`) frees loop rounds and functions, but has no keep loops yet: it asks
   `Facts::cleans` only. Its hook is `own::plan`, as in the backends; with keep loops it needs `Keep::drops` and

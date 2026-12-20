@@ -163,3 +163,63 @@ pub fn inside(body: &[Stmt], locals: &[Ty], structs: &[Struct]) -> bool {
         _ => false,
     })
 }
+
+/// A counted loop whose only work is appending text to one field can use the
+/// growing buffer of a local on all CPU backends. Even an alias of the receiver
+/// cannot see the intermediate values: neither the bounds nor the pieces read
+/// fields or call user code. The buffer starts unowned, so old snapshots survive.
+pub fn grow_fields(p: &mut Prog) {
+    fn piece(e: &Expr) -> bool {
+        match &e.k {
+            EK::Int(_) | EK::Huge(_) | EK::Bool(_) | EK::Float(_) | EK::Str(_) => true,
+            EK::Var(..) => scalar(&e.ty) || e.ty == Ty::Str,
+            EK::Neg(x) | EK::Inv(x) | EK::Not(x) | EK::Widen(x) => piece(x),
+            EK::Bin(_, x, y) => piece(x) && piece(y),
+            EK::Fmt(v) | EK::Call(_, _, v, Callee::Builtin(B::Str | B::Len | B::Chr | B::Int | B::Long)) => v.iter().all(piece),
+            _ => false,
+        }
+    }
+    // A nest of one or more loops, with no other way out or other writes.
+    fn append(s: &mut Stmt) -> Option<&mut Vec<Stmt>> {
+        let SK::For(_, _, a, b, body, _) = &mut s.k else { return None };
+        if !piece(a) || !piece(b) || body.len() != 1 { return None; }
+        match &body[0].k {
+            SK::For(..) => append(&mut body[0]),
+            SK::Assign(l, Some(Op::Add), r) if l.ty == Ty::Str && piece(r) &&
+                matches!(&l.k, EK::Field(x, ..) if matches!(x.k, EK::Var(..))) => Some(body),
+            _ => None,
+        }
+    }
+    fn block(b: &mut Vec<Stmt>, locals: &mut Vec<Ty>) {
+        if !b.iter().any(|s| matches!(s.k, SK::For(..) | SK::If(..) | SK::While(..) | SK::Each(..))) { return; }
+        for mut s in std::mem::take(b) {
+            if let Some(inner) = append(&mut s) {
+                let SK::Assign(l, ..) = &mut inner[0].k else { unreachable!() };
+                let sp = l.sp;
+                let expr = |k, ty: Ty| Expr { k, sp, rg: ty.rg(), ty, paren: false, height: 1 };
+                let stmt = |k| Stmt { k, sp };
+                let id = locals.len();
+                locals.extend([Ty::Str, Ty::Bool]);
+                let tmp = expr(EK::Var("field text".into(), id), Ty::Str);
+                let changed = expr(EK::Var("field changed".into(), id + 1), Ty::Bool);
+                let field = std::mem::replace(l, tmp.clone());
+                b.push(stmt(SK::Let("field text".into(), sp, sp, true, None, field.clone(), id)));
+                b.push(stmt(SK::Let("field changed".into(), sp, sp, true, None, expr(EK::Bool(false), Ty::Bool), id + 1)));
+                inner.push(stmt(SK::Assign(changed.clone(), None, expr(EK::Bool(true), Ty::Bool))));
+                b.push(s);
+                // No store if one of the ranges was empty.
+                b.push(stmt(SK::If(changed, vec![stmt(SK::Assign(field, None, tmp))], vec![])));
+                continue;
+            }
+            match &mut s.k {
+                SK::For(.., body, _) | SK::Each(.., body, _) | SK::While(_, body) => block(body, locals),
+                SK::If(_, x, y) => { block(x, locals); block(y, locals); }
+                _ => {}
+            }
+            b.push(s);
+        }
+    }
+    for f in p.funcs.iter_mut().filter(|f| f.may(has::STORE)) {
+        block(&mut f.body, &mut f.locals);
+    }
+}
