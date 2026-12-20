@@ -113,6 +113,7 @@ Everywhere: the codes of errors keep their meaning, a change is in the CHANGELOG
 | Part | May change in 1.x | Stays |
 |---|---|---|
 | `lint` | which rules there are, and what each one reports | `// skip` for a line; a lint never stops a build |
+| `profile` | sampling, the JSON report and the C profiling functions | program output goes to stdout, the report to stderr |
 | `concurrency` | names and arguments of the built-ins, which programs the compiler refuses, texts of errors | the goal is that no program that compiles has a data race; what goes to another thread is a copy |
 | `freeze`, rings, atomic arrays (in `concurrency`) | names and arguments of the built-ins, limits | a frozen value cannot change |
 | job graphs (in `concurrency`) | how a job is added and cancelled (cancelling tasks is planned for 1.1) | jobs that share data give the results of running them in the order in which they were added |

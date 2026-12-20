@@ -1,4 +1,6 @@
-# Profiling (experimental)
+# Profiling
+
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 `fledge profile FILE [ARGS]` runs a program as `fledge run` does and tells where its processor time went. The output
 of the program stays as it is; the result is the last line of standard error:

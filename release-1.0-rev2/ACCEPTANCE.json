@@ -19,7 +19,9 @@
    "install x86_64-apple-darwin",
    "install x86_64-unknown-linux-gnu",
    "install aarch64-unknown-linux-gnu",
-   "install x86_64-pc-windows-gnu"
+   "install x86_64-pc-windows-gnu",
+   "install x86_64-unknown-linux-gnu with glibc 2.34",
+   "install aarch64-unknown-linux-gnu with glibc 2.34"
   ]
  },
  "stages": {
