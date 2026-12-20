@@ -55,17 +55,23 @@ struct Range {
 - A direct call such as `change(o.r)` or `change(row.items[i])` can carry the parent checks into the
   called function. A store there checks the parent before the next statement. A chain of direct
   calls keeps these checks, including recursion forwarding the same kinds of owners in the same
-  parameter positions. Repeated calls use the objects of each call. A nested `pop` or
+  parameter positions. Repeated calls use the objects of each call. A local `let f = change`
+  or another immutable name for it keeps these checks in `f(o.r)`. A nested `pop` or
   `remove` of such a field checks its parent where the expression runs, including in a short-circuit test.
 - Local literals such as `let refs = [a.r, b.r]` or `let refs = { "a": a.r, "b": b.r }` keep
-  the corresponding parent for each item when the container is used only through subscripts
-  and `len`. The items in the literal must be names or direct fields of names. The keys must
+  the corresponding parent for each item through subscripts and `len`. A `push(refs, a.r)`
+  statement adds the new item's checks and keeps those of earlier items. The same applies
+  to a direct call such as `set_first(refs)` when the function uses the parameter only in
+  these ways or passes it on to another such function. Indexed replacements in the function
+  also update the caller's checks. The items in the literal must be names or direct fields of names. The keys must
   be names or literals. Assigning `refs[i] = other.r` replaces its checks, including on a new
   map key. An alias saved before replacement still checks the original parent. The index of
   `refs[next()].x = n` runs once and the check uses the selected parent.
 - Limits: no invariants on generic structs or checks on writes by C. There are no back pointers.
-  Checks of enclosing structs can be lost when a container escapes, is passed as a whole,
-  or is resized or reordered by a built-in. They can also be lost through a function value, a function with inline or parallel code, a complex receiver, or a recursive call that
+  Checks of enclosing structs can be lost when a container escapes, is passed to a function
+  outside the cases above, or is resized or reordered by a built-in other than `push`.
+  They can also be lost through a function value with a dynamic target, a function with
+  inline or parallel code, a complex receiver, or a recursive call that
   adds new enclosing structs each time. The checks on the object being changed still apply. Bind a
   selected field to a local `let` before passing it. Prefer a separate statement for a mutation
   inside a match value or an inline function.

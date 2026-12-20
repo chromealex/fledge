@@ -98,6 +98,28 @@ fn write_one(r: Inner, n: int) {
 	set_child(r, n)
 }
 
+fn set_first(refs: [Inner], n: int) {
+	refs[0].x = n
+	print("too late")
+	refs[0].x = 1
+}
+
+fn through_array(refs: [Inner], n: int) {
+	set_first(refs, n)
+}
+
+fn set_key(refs: {str: Inner}, n: int) {
+	refs["item"].x = n
+}
+
+fn append_child(refs: [Inner], child: Inner) {
+	push(refs, child)
+}
+
+fn replace_child(refs: [Inner], child: Inner) {
+	refs[0] = child
+}
+
 fn main() {
 	let a = args()
 	let n = int(a[1])
@@ -302,6 +324,101 @@ fn main() {
 		"chain_nested" => {
 			let more = More { xs: [1] }
 			print(read_one(more.xs))
+		}
+		"indirect_named" => {
+			let f = change
+			f(o.r, -n)
+		}
+		"indirect_forward" => {
+			let f = change
+			let g = f
+			g(o.r, -n)
+		}
+		"container_param" => {
+			let refs = [o.r]
+			set_first(refs, -n)
+		}
+		"container_forward" => {
+			let refs = [o.r]
+			through_array(refs, -n)
+		}
+		"container_map" => {
+			let refs = { "item": o.r }
+			set_key(refs, -n)
+		}
+		"container_previous" => {
+			let refs = [o.r]
+			let saved = refs[0]
+			replace_child(refs, Inner { x: 1 })
+			saved.x = -n
+		}
+		"container_replace" => {
+			let refs = [r]
+			replace_child(refs, o.r)
+			refs[0].x = -n
+		}
+		"container_push" => {
+			let refs: [Inner] = []
+			append_child(refs, o.r)
+			refs[0].x = -n
+		}
+		"grow_original" => {
+			let refs = [o.r]
+			push(refs, Inner { x: 1 })
+			refs[0].x = -n
+		}
+		"grow_new" => {
+			let refs: [Inner] = []
+			push(refs, o.r)
+			refs[0].x = -n
+		}
+		"grow_parent_changed" => {
+			var parent = Box { r: Inner { x: 1 } }
+			let refs: [Inner] = []
+			push(refs, parent.r)
+			parent = Box { r: Inner { x: 2 } }
+			refs[0].x = -n
+		}
+		"container_parent_changed" => {
+			var parent = Box { r: Inner { x: 1 } }
+			let refs = [o.r]
+			replace_child(refs, parent.r)
+			parent = Box { r: Inner { x: 2 } }
+			refs[0].x = -n
+		}
+		"grow_once" => {
+			let from = [o.r]
+			let refs: [Inner] = []
+			push(refs, from[index(log)])
+			refs[0].x = 4
+			assert len(log)==1&&len(refs)==1&&o.r.x==4
+		}
+		"grow_detached" => {
+			let refs: [Inner] = []
+			push(refs, o.r)
+			o.r = Inner { x: 2 }
+			refs[0].x = -n
+			assert refs[0].x==8&&o.r.x==2
+		}
+		"indirect_reassigned" => {
+			var f = change
+			f = set_child
+			f(o.r, 4)
+			assert o.r.x==4
+		}
+		"grow_valid" => {
+			let refs = [o.r]
+			for i in 0..50 {
+				push(refs, Inner { x: i })
+			}
+			refs[50].x = -n
+			assert len(refs)==51&&o.r.x==1&&refs[50].x==8
+		}
+		"container_valid" => {
+			let refs = [o.r]
+			replace_child(refs, Inner { x: 1 })
+			refs[0].x = -n
+			assert refs[0].x==8&&o.r.x==1
 		}
 		"indirect_inner" => {
 			let f: fn(Inner, int) = set_child
