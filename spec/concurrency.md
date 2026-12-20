@@ -24,7 +24,7 @@ changes captured data and goes to another thread. Until then, do not write such 
   and a line of `parallel { }` cannot give one back (FDG0012), nor can a function value that captured it be called on
   another thread or leave the parallel code that made it: nothing knows whether the C library allows that, or who still uses the object. One task owns the object and
   the others send it requests through a channel; `fledge spec c` has the example. `sqlite.Db` and `postgres.Db` are made
-  for threads and may be shared. A mark for other such C libraries may come in 1.1.
+  for threads and may be shared. A mark for other such C libraries is planned before the 1.0 freeze.
 
 So code within this rule has no data races, and `parallel` gives the same results as the same code without it.
 Global variables belong to the main thread, but for a `let` that the program only reads, such as a lookup table

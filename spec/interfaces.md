@@ -160,9 +160,9 @@ tag of its type, and `area` of a `Shape` switches on it and calls `area` of that
 jump table or a few compares, and can inline. Operators are calls of their functions, inlined like any small
 function.
 
-## 1.1: vtables and plugins
+## Vtables and plugins
 
-Reserved for 1.1: types from a plugin (a library loaded at run time) implementing an interface of the program.
+Planned for 1.0, unavailable in this preview: types from a plugin (a library loaded at run time) implementing an interface of the program.
 Values of an interface then carry a table of functions (a vtable) where the type is not known when the program
 is compiled. Source stays the same: that is why a `match` on an interface value needs `_`, and why the layout is
 not promised. There is no inheritance, of structs or of interfaces, and none is planned: an interface lists

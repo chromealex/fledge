@@ -246,6 +246,25 @@ class Evidence(unittest.TestCase):
         road = roadmap((root / re_.ROADMAP).read_text(encoding="utf-8"))
         self.assertEqual(plan_errors(plan, road, lambda p: (root / p).read_text(encoding="utf-8")), [])
 
+    def test_expanded_scope(self):
+        plan = load((re_.ROOT / re_.PLAN).read_text(encoding="utf-8"), "plan")
+        items = {i["id"]: i for s in plan["stages"].values() for i in s["items"]}
+        # Only the matched AI benchmark and the large engine demo may wait for 1.x.
+        self.assertEqual({k for k, i in items.items() if "deferred" in i},
+                         {"19.1", "19.2", "20.1", "20.2", "20.3"})
+        for key in ("04.4", "04.5", "05.4", "05.6", "05.7", "06.5", "06.6", "07.3", "07.5",
+                    "09.13", "10.5", "13.4", "14.5", "15.4", "18.5"):
+            with self.subTest(item=key):
+                self.assertIn("run", items[key]["needs"])
+                self.assertNotIn("after", items[key])
+        for key in ("14.5", "15.4"):
+            self.assertIn("bench", items[key]["needs"])
+        for key in ("10.1", "23.1", "24.4"):
+            self.assertEqual(items[key]["jobs"], "release")
+        jobs = plan["job_lists"]["release"]
+        for action in ("build", "install"):
+            self.assertTrue(any(j.startswith(action + " aarch64-pc-windows-") for j in jobs))
+
 
 if __name__ == "__main__":
     unittest.main()

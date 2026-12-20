@@ -103,7 +103,7 @@ Parts marked *experimental* may still change in 1.x. `fledge spec stability` lis
 - A replacement for Lua with types, hot reload and a sandbox.
 - A parallel ECS: systems run as a graph of jobs on all cores ([bench/jobs](bench/jobs/README.md)).
 - A skill for agents that comes with the language.
-- Planned for 1.1: fixed-point numbers.
+- Planned for 1.0: fixed-point numbers (Q16.16 and Q32.32).
 
 AIVERSE (version 6.0) starts moving to Fledge after Fledge 1.0.
 

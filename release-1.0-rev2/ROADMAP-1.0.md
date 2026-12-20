@@ -22,31 +22,31 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 ## 04. Memory safety (P0)
 
-- [ ] Acceptance: Sanitizers where supported; lifetime, FFI, closure and long-running leak tests.
+- [ ] Acceptance: Sanitizers, FFI, closures, long-running loops, field updates and system callback lifetimes.
+- Added 20 Dec: Repeat iOS and MTKView callbacks. Replace lists, maps and text. Check retained values after return, nested loops, writes through arguments and text growth in fields.
 - Workstream: `memory-footprint`
 - State, 19 Dec: open. Done: tests/memory.sh with ASan, tests/ok/replaced.fdg, keep_lent.fdg and task_ends.fdg, tests/objc.sh, embed.sh and export.sh. Missing: the fuzz campaign on the repaired memory code; one ASan message in a larger objc test that is not explained; nested loops, and loops that free what calls stored; a leak test that runs for hours.
 
 ## 05. Concurrency safety (P0)
 
-**Task cancellation moved to 1.1 (the owner, 19 Dec).**
-
-- [ ] Acceptance: Document memory model; atomics, races, nested parallel, cancellation, errors; 1–128 threads.
+- [ ] Acceptance: Memory model, races, nested parallelism, task cancellation, parallel row fills, C thread safety and errors on 1–128 threads.
+- Added 20 Dec: Exercise cancellation before and during work and its race with completion. Keep unmarked C handles confined. Check disjoint rows and reject shared mutable rows.
 - Workstream: `ecs-concurrency`
-- State, 19 Dec: open. Done: tests/threads.sh with several thread counts, the CI job `thread sanitizer` (green in run 50497222649). Missing: the memory model in spec/concurrency.md; the check of data shared under a second name; one SQLite database for many threads, and the same rule for Postgres; the rule for C pointers; tasks, channels, mutexes and atomics are never freed; a run with 128 threads. Cancellation: moved to 1.1 by the owner.
+- State, 19 Dec: open. Done: tests/threads.sh with several thread counts, the CI job `thread sanitizer` (green in run 50497222649). Missing: the memory model in spec/concurrency.md; the check of data shared under a second name; one SQLite database for many threads, and the same rule for Postgres; the rule for C pointers; tasks, channels, mutexes and atomics are never freed; a run with 128 threads.
 
 ## 06. Language semantics freeze (P0)
 
-- [ ] Acceptance: Stable/experimental classification; numeric edge cases, SIMD, aliasing and deterministic compilation.
+- [ ] Acceptance: Stability, numeric edge cases, fixed-point numbers, SIMD, invariants, aliasing and deterministic compilation.
+- Added 20 Dec: Compare fixed-point results across platforms and modes. Check each mutation of a structure after type checking, including writes through another name. Evaluate the target once.
 - Workstream: `spec-freeze`
 - State, 19 Dec: open. Done: tests/semantics.sh, tests/determinism.sh, the tables of spec/stability.md, contracts (tests/contracts.sh, tests/static_contracts.sh). Missing: the owner's decision on the status of each feature; value and reference semantics with aliasing in spec/values.md; tests for shared value structs and the sign of zero; the line of vector integer overflow; a list of the vector operations that are compared; invariants of structs from other files; semantics.sh twice more on Windows.
 
 ## 07. Native ABI (P0)
 
-**Experimental in 1.0, stable in 1.1 (the owner, 19 Dec).**
-
-- [ ] Acceptance: ARM64/x64 calling conventions, layout, callbacks, ownership, versioning and C++/Rust/Swift/C#.
+- [ ] Acceptance: Stable exported C ABI on ARM64/x64, ownership, callbacks, versioning, C++/Rust/Swift/C# and plugins with vtables.
+- Added 20 Dec: Freeze the generated C ABI after checking an independently built client. A plugin adds a type unknown at host build time. Test dispatch, version mismatch and lifetime.
 - Workstream: `c-export`
-- State, 19 Dec: open. Done: layout, callbacks and ownership (tests/export.sh; on Linux x64 and arm64 in run 50497222649). Missing: hosts in Rust, Swift and C# (tests/export_langs.sh) and the sentence on versions in spec/export.md, both on claude/release-gaps. A stable interface: moved to 1.1 by the owner.
+- State, 19 Dec: open. Done: layout, callbacks and ownership (tests/export.sh; on Linux x64 and arm64 in run 50497222649). Missing: hosts in Rust, Swift and C# (tests/export_langs.sh) and the sentence on versions in spec/export.md, both on claude/release-gaps.
 
 ## 08. Embedding and sandbox (P0)
 
@@ -56,13 +56,15 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 ## 09. Package security (P0)
 
-- [ ] Acceptance: Lockfiles, offline, transitive conflicts, monorepo, integrity, path traversal and dependency confusion.
+- [ ] Acceptance: Public package index, lockfiles, offline use, transitive conflicts, integrity, path traversal and dependency confusion.
+- Added 20 Dec: Check index validation, public search and installation by name in a clean project. Test the locked build offline. Live changes still require approval.
 - Workstream: `proposed: package-security`
 - State, 19 Dec: open. Done: tests/package_security.sh, packages.sh, registry.sh, index_repo.sh, fs_links.sh and package_capabilities.sh; on Linux in run 50497222649. Missing: a green Windows run of them; letter case and Unicode in names; flushing and locks of the package store; a threat model judged by someone other than its author.
 
 ## 10. Platform acceptance (P0)
 
-- [ ] Acceptance: Clean install and runtime on macOS/Linux arm64/x64, Windows x64; iOS/Android/Web cross-build and runtime.
+- [ ] Acceptance: Clean install and runtime on macOS, Linux and Windows on arm64 and x64. iOS, Android and Web cross-build and runtime.
+- Added 20 Dec: Verify the native Windows ARM64 executable and target architecture on an ARM64 runner. Exercise the JIT, interpreter and release build.
 - Workstream: `mobile-web / ci-main`
 - State, 19 Dec: open. Done: the installer, then run, test and a release build on clean runners of Linux x64, Linux arm64, macOS arm64 and Windows x64; the jobs for the Android emulator, the iOS simulator and WebAssembly (all in run 50492599130 of main). Missing: the clean install on Intel Macs, which only release.yml has; a green Windows job of the whole suite.
 
@@ -80,19 +82,22 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 ## 13. AIVERSE shaders (P0)
 
-- [ ] Acceptance: 1,034 of 1,039 blocks use only features that exist (text search), 5 are left out by the owner's decision; proof by a random sample: 62 drawn blocks ported and valid for every target (HLSL with glslang only), 23 of them compared with the original on Metal; f16, ray query and mesh.
+- [ ] Acceptance: 1,034 of 1,039 blocks use only features that exist (text search), 5 are left out by the owner's decision; proof by a random sample: 62 drawn blocks ported and valid for every target (HLSL with glslang only), 23 of them compared with the original on Metal; f16, ray query and mesh, plus shader helpers taking buffers.
+- Added 20 Dec: Test helpers with read-only and writable buffers, including invalid accesses and bindings. Compare output on supported targets.
 - Workstream: `shaders-aiverse`
 - State, 19 Dec: open. Done: f16, ray queries, mesh shaders, arrays in structs, mip levels, gradients, depth output, the proof script, texture tables (EXPERIMENTAL, not run on D3D12). 1,034 of 1,039 blocks use only features that exist (text search); 64 ported, 64 valid, 25 compared with the original on Metal (62 drawn at random, 2 chosen for texture tables; HLSL with glslang only, one not at all). Missing: the proof on the release commit. The criterion is now the one in RELEASE-1.0.md: all needed features but five places, proof by a random sample.
 
 ## 14. Runtime performance (P1)
 
-- [ ] Acceptance: All speed tables, cold start, p99, allocator, scaling, energy and shader compile; honest exceptions.
+- [ ] Acceptance: All speed tables, cold start, p99, allocator, scaling, energy and shader compile; honest exceptions. Prove JIT index arithmetic before dropping overflow checks.
+- Added 20 Dec: For i*n+j prove bounds on both indices and that n*n fits. Otherwise retain checks. Fuzz overflow edges, negative values and invalidated assumptions against checked execution.
 - Workstream: `final-tuning / win-*`
 - State, 19 Dec: open. Done as measurements: threads (bench/parallel, bench/threads), shader compile time (bench/shaders), latency of http (bench/modules). Missing: all tables on the release commit; tables for cold start, the allocator and energy; a reason for each lost row of bench/LOSSES.md (four have one).
 
 ## 15. Memory footprint (P1)
 
-- [ ] Acceptance: Peak memory tables, streaming, zero-copy, RSS floor; no weaker checks.
+- [ ] Acceptance: Peak memory tables, streaming, zero-copy, RSS floor; no weaker checks. Measure string interning.
+- Added 20 Dec: Measure identifiers, equal literals, JSON keys and CSV headers separately. Check lifetime and memory with unique as well as duplicate inputs. Keep beneficial cases.
 - Workstream: `memory-footprint / win-*`
 - State, 19 Dec: open. Missing: the tables of peak memory on the release commit; the RSS floor; tests/stream.sh and the documentation of streaming; zero-copy is only a proposal.
 
@@ -110,7 +115,8 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 ## 18. AI-native tooling (P1)
 
-- [ ] Acceptance: context, query, api, impact, verify, fix preview, spec JSON, explain, MCP, AGENTS.md; inventory first.
+- [ ] Acceptance: context, query, api, impact, verify, fix preview, spec JSON, explain, MCP, AGENTS.md; inventory first. Expand the agent API.
+- Added 20 Dec: Use the inventory to define the new operations and JSON contract. Verify CLI and MCP parity on multi-file programs, including errors and read-only defaults.
 - Workstream: `proposed: ai-tooling`
 - State, 19 Dec: open. Done: context, query, api, impact, verify, fix --preview, spec --json, explain, MCP, AGENTS.md (tests/agents.sh, explain.sh, spec.sh, devtools.sh; on Linux in run 50497222649). Missing: only the inventory, release-1.0-rev2/INVENTORY.md on claude/release-gaps.
 
@@ -144,7 +150,8 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 ## 23. Release engineering (P0)
 
-- [ ] Acceptance: Clean runner install, five desktop archives, SHA256, macOS signing/notarization, reproduce.sh.
+- [ ] Acceptance: Clean runner install, six desktop archives, SHA256, macOS signing/notarization, reproduce.sh.
+- Added 20 Dec: Add the Windows ARM64 archive and checksum. Require native build and clean installation in the rehearsal and the tag run.
 - Workstream: `release-extras / release-eng`
 - State, 19 Dec: open. Done: release.yml builds five archives with SHA-256 and installs each on a clean runner. Missing: a green rehearsal on main (its four runs were on a branch, none green); a step that signs and notarizes the macOS programs, which needs the owner's Apple account; bench/reproduce.sh run whole.
 
@@ -160,8 +167,16 @@ Run 01–05 immediately; freeze semantics and ABI (06–08) before final compati
 
 ## Release boundaries
 
-1.1: plugins/vtables, public registry, expanded AI API, Windows ARM64. 1.2: additional platforms (including proposed RISC-V), distributed compilation. 1.3: GPU compute. 1.4: whole-program optimization/PGO. 2.0: breaking semantics only if needed. Full AIVERSE port follows 1.0.
+On 20 Dec the owner brought the 1.1 work into 1.0 except the compiler written in Fledge.
+The new checks in the stages above are required before the tag. The updates dated 19 Dec describe the earlier build.
+Stages 19 and 20 remain in 1.x. Porting the full AIVERSE engine follows 1.0.
+
+1.1 keeps the compiler written in Fledge. 1.2 adds platforms (including proposed RISC-V) and distributed
+compilation. 1.3 covers GPU compute. 1.4 covers whole-program optimization and PGO.
+Breaking changes wait for 2.0.
 
 ## Schedule
 
-Original target: 22 December ±1 day, subject to acceptance. Expanded scope planning estimate: RC 3–5 days, stable public release 10–20 days, production-ready AIVERSE integration 20–40 days; not commitments. Re-estimate after inventory and CI. No fabricated benchmark wins or reduced safety checks.
+Re-estimate after the first native Windows ARM64 run, the plugin and ABI checks, and the callback memory tests.
+The previous schedule predates the 20 Dec expansion. Freeze only after all implementation work is in main.
+Repeat the full suite, fuzzing and benchmarks on the frozen commit.

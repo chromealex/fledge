@@ -1,12 +1,12 @@
-# fledge-index (prepared, not published)
+# fledge-index (development copy)
 
 The package index of [Fledge](https://github.com/chromealex/fledge): one JSON file per package in `packages/`.
 Packages live in their own git repositories; a version is a git tag. Fledge reads this index sparsely, one file
 at a time, from `https://raw.githubusercontent.com/chromealex/fledge-index/main/` (the default of `fledge add NAME`;
 override with `FLEDGE_INDEX` or `[registry] index` in fledge.toml). The format is in `fledge spec packages`.
 
-Status: EXPERIMENTAL and prepared locally. The GitHub repository, its Pages site and the workflows are not
-created or enabled yet; that happens at release time with the owner's approval.
+Status: EXPERIMENTAL. The [public index](https://github.com/chromealex/fledge-index) and
+[search site](https://chromealex.github.io/fledge-index/) are live. Changes here apply to the development copy only.
 
 ## Add a package or a version
 

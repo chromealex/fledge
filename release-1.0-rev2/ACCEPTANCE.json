@@ -9,6 +9,7 @@
    "build x86_64-unknown-linux-gnu",
    "build aarch64-unknown-linux-gnu",
    "build x86_64-pc-windows-gnu",
+   "build aarch64-pc-windows-msvc",
    "test x86_64-apple-darwin language",
    "test x86_64-apple-darwin std",
    "test x86_64-apple-darwin graphics",
@@ -20,6 +21,7 @@
    "install x86_64-unknown-linux-gnu",
    "install aarch64-unknown-linux-gnu",
    "install x86_64-pc-windows-gnu",
+   "install aarch64-pc-windows-msvc",
    "install x86_64-unknown-linux-gnu with glibc 2.34",
    "install aarch64-unknown-linux-gnu with glibc 2.34"
   ]
@@ -108,7 +110,7 @@
    ]
   },
   "04": {
-   "acceptance": "Sanitizers where supported; lifetime, FFI, closure and long-running leak tests.",
+   "acceptance": "Sanitizers, FFI, closures, long-running loops, field updates and system callback lifetimes.",
    "items": [
     {
      "id": "04.1",
@@ -131,11 +133,26 @@
      "needs": [
       "run"
      ]
+    },
+    {
+     "id": "04.4",
+     "what": "System callbacks release replaced collections and text without freeing values still held by the host",
+     "needs": [
+      "run",
+      "ci"
+     ]
+    },
+    {
+     "id": "04.5",
+     "what": "Long loops with nested calls, aliases and growing text fields retain only live data",
+     "needs": [
+      "run"
+     ]
     }
    ]
   },
   "05": {
-   "acceptance": "Document memory model; atomics, races, nested parallel, cancellation, errors; 1–128 threads.",
+   "acceptance": "Memory model, races, nested parallelism, task cancellation, parallel row fills, C thread safety and errors on 1–128 threads.",
    "items": [
     {
      "id": "05.1",
@@ -160,15 +177,12 @@
     },
     {
      "id": "05.4",
-     "what": "Cancellation",
+     "what": "Cancel running tasks, observe completion and reclaim resources without a hang or a double release",
      "needs": [
-      "run"
-     ],
-     "deferred": {
-      "to": "1.1",
-      "file": "release-1.0-rev2/ROADMAP-1.0.md",
-      "text": "**Task cancellation moved to 1.1 (the owner, 19 Dec).**"
-     }
+      "file",
+      "run",
+      "ci"
+     ]
     },
     {
      "id": "05.5",
@@ -176,11 +190,27 @@
      "needs": [
       "run"
      ]
+    },
+    {
+     "id": "05.6",
+     "what": "A declared thread-safe C library works across tasks. Unmarked objects remain confined and unsafe sharing is rejected",
+     "needs": [
+      "file",
+      "run"
+     ]
+    },
+    {
+     "id": "05.7",
+     "what": "Parallel fill(rows[i]) works on disjoint rows. Aliased rows cannot race",
+     "needs": [
+      "run",
+      "ci"
+     ]
     }
    ]
   },
   "06": {
-   "acceptance": "Stable/experimental classification; numeric edge cases, SIMD, aliasing and deterministic compilation.",
+   "acceptance": "Stability, numeric edge cases, fixed-point numbers, SIMD, invariants, aliasing and deterministic compilation.",
    "items": [
     {
      "id": "06.1",
@@ -209,11 +239,28 @@
      "needs": [
       "run"
      ]
+    },
+    {
+     "id": "06.5",
+     "what": "Standard module for Q16.16 and Q32.32 with identical rounding, overflow and division behavior in every mode and on every desktop platform",
+     "needs": [
+      "file",
+      "run",
+      "ci"
+     ]
+    },
+    {
+     "id": "06.6",
+     "what": "Every mutation of a struct with an invariant is checked, including locals, nested values, indexed targets and aliases",
+     "needs": [
+      "file",
+      "run"
+     ]
     }
    ]
   },
   "07": {
-   "acceptance": "ARM64/x64 calling conventions, layout, callbacks, ownership, versioning and C++/Rust/Swift/C#.",
+   "acceptance": "Stable exported C ABI on ARM64/x64, ownership, callbacks, versioning, C++/Rust/Swift/C# and plugins with vtables.",
    "items": [
     {
      "id": "07.1",
@@ -232,9 +279,11 @@
     },
     {
      "id": "07.3",
-     "what": "Versioning of the C interface is documented, and that it is experimental in 1.0 and stable in 1.1",
+     "what": "The exported C ABI is stable in 1.0. Document its versioning and verify a separately built client against the frozen header and layout",
      "needs": [
-      "file"
+      "file",
+      "run",
+      "ci"
      ]
     },
     {
@@ -242,6 +291,15 @@
      "what": "Called from C++, Rust, Swift and C#",
      "needs": [
       "run"
+     ]
+    },
+    {
+     "id": "07.5",
+     "what": "A dynamically loaded plugin implements an interface via a vtable. Test dispatch, lifetime and rejection of incompatible versions",
+     "needs": [
+      "file",
+      "run",
+      "ci"
      ]
     }
    ]
@@ -287,7 +345,7 @@
    ]
   },
   "09": {
-   "acceptance": "Lockfiles, offline, transitive conflicts, monorepo, integrity, path traversal and dependency confusion.",
+   "acceptance": "Public package index, lockfiles, offline use, transitive conflicts, integrity, path traversal and dependency confusion.",
    "items": [
     {
      "id": "09.1",
@@ -372,15 +430,23 @@
      "needs": [
       "run"
      ]
+    },
+    {
+     "id": "09.13",
+     "what": "The public index validates changes and supports search, add by name and a reproducible offline build from the lock",
+     "needs": [
+      "file",
+      "run"
+     ]
     }
    ]
   },
   "10": {
-   "acceptance": "Clean install and runtime on macOS/Linux arm64/x64, Windows x64; iOS/Android/Web cross-build and runtime.",
+   "acceptance": "Clean install and runtime on macOS, Linux and Windows on arm64 and x64. iOS, Android and Web cross-build and runtime.",
    "items": [
     {
      "id": "10.1",
-     "what": "Clean install, run, test and release build on Linux x64, Linux arm64, macOS arm64, macOS x64 and Windows x64",
+     "what": "Clean install, run, test and release build on Linux x64, Linux arm64, macOS arm64, macOS x64 and Windows x64 and Windows arm64",
      "needs": [
       "ci"
      ],
@@ -404,6 +470,14 @@
      "id": "10.4",
      "what": "Web: cross build and run",
      "needs": [
+      "run"
+     ]
+    },
+    {
+     "id": "10.5",
+     "what": "Native Windows ARM64 installation, execution, tests and release compilation on ARM64 hardware",
+     "needs": [
+      "ci",
       "run"
      ]
     }
@@ -477,7 +551,7 @@
    ]
   },
   "13": {
-   "acceptance": "1,034 of 1,039 blocks use only features that exist (text search), 5 are left out by the owner's decision; proof by a random sample: 62 drawn blocks ported and valid for every target (HLSL with glslang only), 23 of them compared with the original on Metal; f16, ray query and mesh.",
+   "acceptance": "1,034 of 1,039 blocks use only features that exist (text search), 5 are left out by the owner's decision; proof by a random sample: 62 drawn blocks ported and valid for every target (HLSL with glslang only), 23 of them compared with the original on Metal; f16, ray query and mesh, plus shader helpers taking buffers.",
    "items": [
     {
      "id": "13.1",
@@ -512,11 +586,19 @@
      "needs": [
       "run"
      ]
+    },
+    {
+     "id": "13.4",
+     "what": "Shader helper functions accept buffers and preserve access restrictions, bindings and results across supported targets",
+     "needs": [
+      "file",
+      "run"
+     ]
     }
    ]
   },
   "14": {
-   "acceptance": "All speed tables, cold start, p99, allocator, scaling, energy and shader compile; honest exceptions.",
+   "acceptance": "All speed tables, cold start, p99, allocator, scaling, energy and shader compile; honest exceptions. Prove JIT index arithmetic before dropping overflow checks.",
    "items": [
     {
      "id": "14.1",
@@ -545,11 +627,19 @@
      "needs": [
       "file"
      ]
+    },
+    {
+     "id": "14.5",
+     "what": "JIT index proofs preserve all observable errors and values under dedicated differential fuzzing. Measure the effect on general workloads",
+     "needs": [
+      "run",
+      "bench"
+     ]
     }
    ]
   },
   "15": {
-   "acceptance": "Peak memory tables, streaming, zero-copy, RSS floor; no weaker checks.",
+   "acceptance": "Peak memory tables, streaming, zero-copy, RSS floor; no weaker checks. Measure string interning.",
    "items": [
     {
      "id": "15.1",
@@ -571,6 +661,15 @@
      "what": "No check was weakened for it",
      "needs": [
       "run"
+     ]
+    },
+    {
+     "id": "15.4",
+     "what": "Compare time and RSS with and without interning for compiler identifiers, equal literals, JSON keys and CSV headers. Record which cases benefit",
+     "needs": [
+      "bench",
+      "run",
+      "file"
      ]
     }
    ]
@@ -635,7 +734,7 @@
    ]
   },
   "18": {
-   "acceptance": "context, query, api, impact, verify, fix preview, spec JSON, explain, MCP, AGENTS.md; inventory first.",
+   "acceptance": "context, query, api, impact, verify, fix preview, spec JSON, explain, MCP, AGENTS.md; inventory first. Expand the agent API.",
    "items": [
     {
      "id": "18.1",
@@ -663,6 +762,14 @@
      "what": "AGENTS.md",
      "needs": [
       "file"
+     ]
+    },
+    {
+     "id": "18.5",
+     "what": "Expanded agent API beyond the existing inventory with documented JSON and matching CLI and MCP results on multi-file programs",
+     "needs": [
+      "file",
+      "run"
      ]
     }
    ]
@@ -812,11 +919,11 @@
    ]
   },
   "23": {
-   "acceptance": "Clean runner install, five desktop archives, SHA256, macOS signing/notarization, reproduce.sh.",
+   "acceptance": "Clean runner install, six desktop archives, SHA256, macOS signing/notarization, reproduce.sh.",
    "items": [
     {
      "id": "23.1",
-     "what": "Five desktop archives with SHA-256, installed on clean runners",
+     "what": "Six desktop archives with SHA-256, installed on clean runners",
      "needs": [
       "ci"
      ],
@@ -865,7 +972,7 @@
     },
     {
      "id": "24.4",
-     "what": "The release run of the tag itself is green: build, tests and install of all five targets, before anyone publishes",
+     "what": "The release run of the tag itself is green: build, tests and install of all six targets, before anyone publishes",
      "needs": [
       "ci"
      ],
