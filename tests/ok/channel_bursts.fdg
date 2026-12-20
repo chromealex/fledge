@@ -31,6 +31,36 @@ test "bursts, replies, stop request and close" {
 	}
 }
 
+fn reply_words(input: chan[int], out: chan[[str]]) {
+	for x in input {
+		if x<0 {
+			close(out)
+			return
+		}
+		let words = [str(x)]
+		send(out, words)
+		push(words, "after")
+	}
+}
+
+test "alternating requests receive a copy or a close" {
+	for cap in [1, 3, 64, 1024] {
+		let input: chan[int] = channel(cap)
+		let out: chan[[str]] = channel(cap)
+		let worker = spawn reply_words(input, out)
+		for i in 0..256 {
+			send(input, i)
+			let got = receive(out)??[]
+			assert len(got)==1
+			assert got[0]==str(i)
+		}
+		send(input, -1)
+		assert len(receive(out)??[])==0
+		close(input)
+		wait(worker)
+	}
+}
+
 fn main() {
 	print("ok")
 }
