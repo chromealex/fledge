@@ -38,6 +38,8 @@ versions class by class and method by method:
   ParseException is a Fledge error (`T!E`) passed up with `?`.
 - NBody keeps the first body's velocity in local variables while it visits the remaining bodies.
   It writes that velocity back after the last pair. The pair order and the energy checks are unchanged.
+- List stores each element's value and next link together in one enum variant. The other variant marks the end.
+  The length comparison still follows both lists one link at a time. The length and sum use separate recursive calls.
 - Queens creates its benchmark object inside each inner iteration. The four arrays are still allocated for each
   of the ten searches. The object and its arrays can be reclaimed as soon as the count and checksum are checked.
 - Towers passes the optional disk link from pop to push. The same link moves between piles.
