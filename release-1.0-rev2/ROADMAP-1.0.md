@@ -172,12 +172,15 @@ The notes below update the 19 December entries. The checkboxes still require evi
   Recheck memory in callbacks and loops that replace fields through another function.
 - 05, 06. [Cooperative cancellation](../spec/concurrency.md#cooperative-cancellation) and
   [tagged C handles](../spec/modules/c.md#a-thread-safe-c-library-experimental) have local tests.
-  A cancellation request does not interrupt a blocking call. Row fills still need separate checks.
+  A cancellation request does not interrupt a blocking call. [Parallel row fills](../spec/concurrency.md#rows-changed-in-place)
+  check for repeated rows in the selected range. Only a direct call on a row of numbers or booleans is supported.
   The fixed module and parallel access checks are in main. [Invariants](../spec/contracts.md) now follow
   immutable names of functions, indexed container parameters and push. Check the remaining cases with
   dynamic function values, containers that escape and operations that reorder items.
-- 07, 09, 10. C11 clients test both forms of the versioned C library. Check dynamic plugins and the native Windows
-  ARM64 build before the ABI freeze. The public index still needs a real package for the install and offline test.
+- 07, 09, 10. C11 clients test both forms of the versioned C library. The experimental
+  [interface adapter](../spec/interfaces.md#vtables-and-plugins) checks the version, method table and lifetime
+  of native plugins with scalar methods. Repeat tests/plugins.sh on the release platforms before the ABI freeze.
+  The public index still needs a real package for the install and offline test.
 - 13–15. Shader helpers take buffers. The JIT checks bounded index arithmetic against the other modes.
   The [interning experiment](../bench/intern/README.md) compares repeated and unique inputs. Measure time and
   peak memory before choosing which changes to keep.
