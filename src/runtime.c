@@ -6339,7 +6339,13 @@ typedef struct {
     uint64_t tail;      // 2 * values sent, + 1 when closed
     char pad1[128];
     uint64_t head;      // values received
+#if defined(__APPLE__) && defined(__aarch64__)
+    // Reuse the gap before the waiters without growing a channel.
+    char pad2[128 - 4 * sizeof(uint64_t)];
+    uint64_t last_pos[2], last_ns[2];
+#else
     char pad2[128];
+#endif
     tn_chan_side side[2];    // who waits to receive, and to send
 } tn_chan;
 // Store each sequence relative to its cell's first turn. A new channel can use zeroed pages
@@ -6379,11 +6385,33 @@ enum { TN_CHAN_FIRST = 128, TN_CHAN_LIMIT = 32768 };
 #else
 enum { TN_CHAN_FIRST = 1, TN_CHAN_LIMIT = 64 };
 #endif
-// If the same side already has a full group of waiters, join the shared
-// search after three lost reservations. The counts need only be estimates:
-// the last try under mu never gives up on contention before sleeping.
-static int tn_chan_busy(tn_chan_side *w, int k) {
-    return k >= 512 && __atomic_load_n(&w->awake, __ATOMIC_RELAXED) + __atomic_load_n(&w->asleep, __ATOMIC_RELAXED) >= TN_SEARCH;
+// Join the shared search after three lost reservations on a busy side.
+// Large rings can also let a burst run before retrying. The final try
+// under mu never gives up on contention before sleeping.
+#if defined(__APPLE__) && defined(__aarch64__)
+enum { TN_CHAN_BURST = 16, TN_CHAN_BUFFER = 4 * TN_CHAN_BURST };
+// Consecutive operations by this thread, not reservations. Sending a
+// reply breaks a run of receives and conversely. Wrap only resets a hint.
+TN_VAR __thread uint64_t tn_chan_run[2];
+TN_VAR __thread int tn_chan_contended;
+static inline void tn_chan_op(int put) {
+    tn_chan_run[!put] = 0;
+    tn_chan_run[put]++;
+    tn_chan_contended = 0;
+}
+#else
+static inline void tn_chan_op(int put) { (void)put; }
+#endif
+static int tn_chan_busy(tn_chan *c, int put, int k) {
+    if (k < 512) return 0;
+#if defined(__APPLE__) && defined(__aarch64__)
+    if (c->cap >= TN_CHAN_BUFFER) {
+        tn_chan_contended = 1;
+        return 1;
+    }
+#endif
+    tn_chan_side *w = &c->side[put];
+    return __atomic_load_n(&w->awake, __ATOMIC_RELAXED) + __atomic_load_n(&w->asleep, __ATOMIC_RELAXED) >= TN_SEARCH;
 }
 // 1: s is in the channel; 0: full or busy; -1: it is closed
 static int tn_chan_put(tn_chan *c, const tn_slot *s, int optimistic) {
@@ -6399,7 +6427,7 @@ static int tn_chan_put(tn_chan *c, const tn_slot *s, int optimistic) {
                 __atomic_store_n(&x->seq, turn + 1, __ATOMIC_RELEASE);
                 return 1;
             }
-            if (optimistic && tn_chan_busy(&c->side[1], k)) return 0;
+            if (optimistic && tn_chan_busy(c, 1, k)) return 0;
             for (int i = 0; i < k; i++) tn_pause();
             if (k < TN_CHAN_LIMIT) k *= 2;
             t = __atomic_load_n(&c->tail, __ATOMIC_RELAXED);
@@ -6423,7 +6451,7 @@ static int tn_chan_take(tn_chan *c, tn_slot *s, int optimistic) {
                 __atomic_store_n(&x->seq, turn - 1 + 2 * c->cap, __ATOMIC_RELEASE);
                 return 1;
             }
-            if (optimistic && tn_chan_busy(&c->side[0], k)) return 0;
+            if (optimistic && tn_chan_busy(c, 0, k)) return 0;
             for (int i = 0; i < k; i++) tn_pause();
             if (k < TN_CHAN_LIMIT) k *= 2;
             h = __atomic_load_n(&c->head, __ATOMIC_RELAXED);
@@ -6473,9 +6501,49 @@ static void tn_chan_tell(tn_chan *c, int put) {
 #else
 #define TN_PAUSES 32
 #endif
+#if defined(__APPLE__) && defined(__aarch64__)
+// A fast stream can keep both ends polling after almost every message.
+// If this side has made a burst of progress since its last wait, let the
+// other threads run for at most half a buffer at the observed rate.
+// These samples can race or belong to different waits. They only affect
+// one bounded delay, never a reservation, notification or decision to park.
+static int tn_chan_rest(tn_chan *c, int put) {
+    tn_chan_side *w = &c->side[put];
+    if (!c->spin || c->cap < TN_CHAN_BUFFER || __atomic_load_n(&w->awake, __ATOMIC_RELAXED)
+            || __atomic_load_n(&w->asleep, __ATOMIC_RELAXED)) return 0;
+    // A burst followed by a reply is latency sensitive. Require several
+    // buffers of one-way traffic unless this operation repeatedly lost
+    // its reservation to peers that can continue making progress.
+    if (!tn_chan_contended && tn_chan_run[put] < 4 * c->cap) return 0;
+    uint64_t tail = __atomic_load_n(&c->tail, __ATOMIC_RELAXED);
+    if (tail & 1) return 0;
+    uint64_t pos = put ? tail >> 1 : __atomic_load_n(&c->head, __ATOMIC_RELAXED);
+    uint64_t now = (uint64_t)tn_monotonic();
+    uint64_t count = pos - __atomic_load_n(&c->last_pos[put], __ATOMIC_RELAXED);
+    uint64_t last = __atomic_load_n(&c->last_ns[put], __ATOMIC_RELAXED);
+    __atomic_store_n(&c->last_pos[put], pos, __ATOMIC_RELAXED);
+    __atomic_store_n(&c->last_ns[put], now, __ATOMIC_RELAXED);
+    // Ignore stale samples. With elapsed below 1 ms and cap <= INT32_MAX
+    // the product fits even for the largest channel.
+    uint64_t elapsed = now - last;
+    if (!last || !elapsed || elapsed >= 1000000 || count < TN_CHAN_BURST || count > INT32_MAX) return 0;
+    uint64_t delay = elapsed * c->cap / count / 2;
+    if (!delay) return 0;
+    struct timespec ts = { 0, (long)(delay < 50000 ? delay : 50000) };
+    nanosleep(&ts, 0);
+    return 1;
+}
+#endif
 // Puts (put) or takes *s, and waits until that is possible. -1: the channel is closed; -2: a deadlock.
 static int tn_chan_wait(tn_chan *c, tn_slot *s, int put, int64_t line) {
     tn_chan_side *w = &c->side[put];
+#if defined(__APPLE__) && defined(__aarch64__)
+    // Not registered yet: no thread relies on us to wake another waiter.
+    if (tn_chan_rest(c, put)) {
+        int got = put ? tn_chan_put(c, s, 1) : tn_chan_take(c, s, 1);
+        if (got) return got;
+    }
+#endif
     int r = 0, spin = __atomic_add_fetch(&w->awake, 1, __ATOMIC_RELAXED) <= TN_SEARCH && c->spin;
     for (;;) {
         // a channel that is full or empty often is not for long, and sleeping costs two calls of the system
@@ -6563,6 +6631,7 @@ static void tn_send(tn_chan *c, tn_arr *x, const tn_str *desc, int64_t line, int
         s = tn_slot_of(&d, x->p, move);
         tn_desc_done(&d);
     }
+    tn_chan_op(1);
     int r = tn_chan_put(c, &s, 1);
     if (!r) r = tn_chan_wait(c, &s, 1, line);
     if (r > 0) { tn_chan_tell(c, 0); return; }
@@ -6572,6 +6641,7 @@ static void tn_send(tn_chan *c, tn_arr *x, const tn_str *desc, int64_t line, int
 }
 // the next value; 0 when c is closed and empty
 static int tn_chan_next(tn_chan *c, tn_slot *s, int64_t line) {
+    tn_chan_op(0);
     int r = tn_chan_take(c, s, 1);
     if (!r) r = tn_chan_wait(c, s, 0, line);
     if (r == -2) tn_dl_raise(line);
