@@ -1,0 +1,64 @@
+fn fill(a: [int], start: int, limit: int, step: int, shift: int) -> int {
+	var i = start
+	while i<limit {
+		a[i+shift] = i
+		i += step
+	}
+	return i
+}
+
+fn update(a: [int], b: [int], start: int, last: int, step: int) -> int {
+	var i = start
+	while i<=last {
+		a[i-1] += i
+		b[i-1] = a[i-1]+1
+		i += step
+	}
+	return i
+}
+
+test "positive steps preserve untouched slots and the index after overshooting" {
+	for n in [0, 1, 2, 15, 32, 63] {
+		for step in [1, 2, 3, 7, 37] {
+			for shift in [-5, 0, 4] {
+				let a = array(n, -100)
+				let end = fill(a, -shift, n-shift, step, shift)
+				assert end==((n+step-1)/step)*step-shift
+				for j in 0..n {
+					if j%step==0 {
+						assert a[j]==j-shift
+					} else {
+						assert a[j]==-100
+					}
+				}
+			}
+			let a = array(n, 2)
+			let end = update(a, a, 1, n, step)
+			assert end==1+((n+step-1)/step)*step
+			for j in 0..n {
+				if j%step==0 {
+					assert a[j]==4+j
+				} else {
+					assert a[j]==2
+				}
+			}
+		}
+	}
+}
+
+test "empty ranges, near overflow and changing steps keep their meaning" {
+	let a = [0, 0, 0, 0, 0, 0]
+	assert fill(a, 0, 0, 0, 0)==0
+	assert fill(a, 4, 2, -1, 0)==4
+	assert fill(a, 2147483646, 2147483647, 1, -2147483646)==2147483647
+	assert a[0]==2147483646
+	var i = 1
+	while i<6 {
+		a[i] = i
+		i += i
+	}
+	assert i==8&&a[1]==1&&a[2]==2&&a[3]==0&&a[4]==4&&a[5]==0
+}
+
+fn main() {
+}

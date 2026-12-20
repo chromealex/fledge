@@ -884,6 +884,32 @@ impl C<'_> {
         self.heads.iter().find(|h| h.0 == a).map(|h| h.1)
     }
 
+    /// An ascending int loop with array stores and one final index update.
+    /// For a positive step every visited index is in [start, end). The last
+    /// update may overshoot, so check end - 1 + step in 64 bits as well.
+    pub fn in_stride(&mut self, cond: &Expr, body: &[Stmt], s: &Steady) -> Option<(String, Sure, *const Expr)> {
+        let EK::Bin(op @ (Op::Lt | Op::Le), index, limit) = &cond.k else { return None };
+        let (last, stores) = body.split_last()?;
+        let SK::Assign(dst, Some(Op::Add), step) = &last.k else { return None };
+        let i = var(index)?;
+        let fixed = |e: &Expr| e.ty == Ty::Int && (matches!(e.k, EK::Int(_)) || var(e).is_some_and(|v| !s.changed.contains(&v)));
+        if self.locals[i] != Ty::Int || var(dst)? != i || !fixed(limit) || !fixed(step) || stores.is_empty() {
+            return None;
+        }
+        for store in stores {
+            let SK::Assign(place, _, value) = &store.k else { return None };
+            let EK::Index(a, _) = &place.k else { return None };
+            if var(a).is_none() || !matches!(a.ty, Ty::Arr(_)) || !value.is_simple() {
+                return None;
+            }
+        }
+        let start = format!("v{i}");
+        let end = format!("((int64_t){} + {})", self.expr(limit), i32::from(*op == Op::Le));
+        let delta = self.expr(step);
+        let (fits, sure) = self.in_range(i, &start, &end, body, s)?;
+        let guard = format!("{delta} > 0 && {end} - 1 + {delta} <= INT32_MAX && {fits}");
+        Some((guard, sure, step as *const Expr))
+    }
     /// For a small innermost loop `for v in a..b`: the condition under which all its items `x[v + c]` are in range.
     /// The loop then stands twice, and the one for this case has no checks, which lets C compilers use vectors.
     pub fn in_range(&mut self, v: usize, a: &str, b: &str, body: &[Stmt], s: &Steady) -> Option<(String, Sure)> {

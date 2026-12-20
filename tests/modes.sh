@@ -418,6 +418,14 @@ fn back(xs: [int], k: int) -> int {
 	}
 	return s
 }
+fn stride(xs: [int], start: int, last: int, by: int, offset: int) -> int {
+	var i = start
+	while i<=last {
+		xs[i-offset] = i
+		i += by
+	}
+	return i
+}
 fn main() {
 	let a = args()
 	let m = 2147483647-len(a)+1
@@ -446,6 +454,11 @@ fn main() {
 			}
 			print(n)
 		}
+		"stride" => print(stride(xs, m, m, 1, m))
+		"overshoot" => print(stride(xs, m-1, m-1, 2, m-1))
+		"past" => print(stride(xs, 0, 4, 2, 0))
+		"backward" => print(stride(xs, 0, 1, -1, 0))
+		"offset" => print(stride(xs, m, m, 1, -1))
 		"loop" => print(sum_to(xs, 0, 4))
 		"loop1" => print(sum_to(xs, 1, 3))
 		"grid" => print(grid(xs, m, 3))
@@ -514,6 +527,11 @@ store FDG1001
 var FDG1001
 let FDG1001
 while FDG1001
+stride FDG1017
+overshoot FDG1017
+past FDG1001
+backward FDG1001
+offset FDG1017
 loop FDG1001
 loop1 FDG1001
 grid FDG1001
