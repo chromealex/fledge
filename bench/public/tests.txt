@@ -36,6 +36,7 @@ awfy/fdg/list.fdg | 10 1500 | - | awfy/expected/list.out | full
 awfy/fdg/mandelbrot.fdg | 1 30 | - | awfy/expected/mandelbrot.out
 awfy/fdg/nbody.fdg | 1 1000 | - | awfy/expected/nbody.out
 awfy/fdg/permute.fdg | 1 3 | - | awfy/expected/permute.out
+awfy/fdg/permute.fdg | 10 1000 | - | awfy/expected/permute.out | full
 awfy/fdg/queens.fdg | 1 3 | - | awfy/expected/queens.out
 awfy/fdg/queens.fdg | 10 1000 | - | awfy/expected/queens.out | full
 awfy/fdg/sieve.fdg | 1 3 | - | awfy/expected/sieve.out

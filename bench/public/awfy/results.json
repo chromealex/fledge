@@ -405,168 +405,170 @@
   "load_after": 15.5
  },
  "Bounce": {
-  "date": "2026-12-20 23:55",
-  "load_before": 19.7,
+  "date": "2026-12-21 01:19",
+  "load_before": 11.1,
   "compiled": {
    "Fledge release": {
-    "s": 0.1016,
+    "s": 0.1012,
     "mb": 1.3,
     "runs": 5
    },
    "Fledge fast": {
-    "s": 0.2905,
+    "s": 0.2882,
     "mb": 1.3,
     "runs": 5
    },
    "C++": {
-    "s": 0.0911,
+    "s": 0.0905,
     "mb": 1.2,
     "runs": 5
    },
    "Java": {
-    "s": 0.1351,
-    "mb": 66.5,
+    "s": 0.1336,
+    "mb": 66.9,
     "runs": 5
    },
    "C#": {
-    "s": 0.2562,
-    "mb": 44.4,
+    "s": 0.2574,
+    "mb": 44.6,
     "runs": 5
    }
   },
   "interp": {
    "Fledge interp": {
-    "s": 0.2718,
+    "s": 0.2626,
     "mb": 7.4,
     "runs": 5
    },
    "Fledge run": {
-    "s": 0.0381,
-    "mb": 9.3,
+    "s": 0.0371,
+    "mb": 9.2,
     "runs": 5
    },
    "Node.js": {
     "s": 0.0662,
-    "mb": 45.2,
+    "mb": 44.5,
     "runs": 5
    },
    "Bun": {
-    "s": 0.0444,
+    "s": 0.0448,
     "mb": 40.3,
     "runs": 5
    },
    "Python": {
-    "s": 1.8893,
-    "mb": 9.4,
+    "s": 1.8731,
+    "mb": 9.3,
     "runs": 5
    },
    "PyPy": {
-    "s": 0.0605,
-    "mb": 32.9,
+    "s": 0.0598,
+    "mb": 33.0,
     "runs": 5
    },
    "Ruby": {
-    "s": 0.197,
-    "mb": 17.5,
+    "s": 0.1922,
+    "mb": 18.1,
     "runs": 5
    },
    "Lua": {
-    "s": 0.7082,
+    "s": 0.7061,
     "mb": 3.1,
     "runs": 5
    },
    "LuaJIT": {
-    "s": 0.1016,
-    "mb": 2.2,
+    "s": 0.1008,
+    "mb": 2.1,
     "runs": 5
    }
   },
   "native": true,
   "under_load": true,
-  "load_after": 17.5,
-  "samples_file": "bounce-20dec.jsonl"
+  "interleaved": true,
+  "load_after": 11.0,
+  "samples_file": "bounce-21dec.jsonl"
  },
  "List": {
-  "date": "2026-12-20 23:14",
-  "load_before": 8.9,
+  "date": "2026-12-21 01:18",
+  "load_before": 12.2,
   "compiled": {
    "Fledge release": {
-    "s": 0.3042,
+    "s": 0.1737,
     "mb": 1.3,
     "runs": 5
    },
    "Fledge fast": {
-    "s": 0.8303,
+    "s": 0.3894,
     "mb": 1.3,
     "runs": 5
    },
    "C++": {
-    "s": 0.1623,
-    "mb": 1.8,
+    "s": 0.1629,
+    "mb": 1.7,
     "runs": 5
    },
    "Java": {
-    "s": 0.2314,
-    "mb": 47.0,
+    "s": 0.2318,
+    "mb": 47.2,
     "runs": 5
    },
    "C#": {
-    "s": 0.4464,
-    "mb": 44.0,
+    "s": 0.4507,
+    "mb": 44.2,
     "runs": 5
    }
   },
   "interp": {
    "Fledge interp": {
-    "s": 1.3719,
+    "s": 0.4166,
     "mb": 6.7,
     "runs": 5
    },
    "Fledge run": {
-    "s": 0.092,
+    "s": 0.0467,
     "mb": 8.5,
     "runs": 5
    },
    "Node.js": {
-    "s": 0.0788,
-    "mb": 42.5,
+    "s": 0.0792,
+    "mb": 42.3,
     "runs": 5
    },
    "Bun": {
-    "s": 0.049,
+    "s": 0.0499,
     "mb": 33.4,
     "runs": 5
    },
    "Python": {
-    "s": 1.4839,
-    "mb": 8.8,
+    "s": 1.4822,
+    "mb": 8.6,
     "runs": 5
    },
    "PyPy": {
-    "s": 0.2292,
-    "mb": 40.5,
+    "s": 0.2285,
+    "mb": 40.4,
     "runs": 5
    },
    "Ruby": {
-    "s": 0.1825,
-    "mb": 15.8,
+    "s": 0.1833,
+    "mb": 15.5,
     "runs": 5
    },
    "Lua": {
-    "s": 0.647,
+    "s": 0.6465,
     "mb": 2.0,
     "runs": 5
    },
    "LuaJIT": {
-    "s": 0.0828,
+    "s": 0.0835,
     "mb": 1.8,
     "runs": 5
    }
   },
   "native": true,
-  "under_load": false,
-  "load_after": 7.7,
-  "samples_file": "list-20dec.jsonl"
+  "under_load": true,
+  "interleaved": true,
+  "load_after": 10.1,
+  "samples_file": "list-21dec.jsonl"
  },
  "Mandelbrot": {
   "date": "2026-12-21 00:39",
@@ -735,86 +737,87 @@
   "samples_file": "nbody-21dec.jsonl"
  },
  "Permute": {
-  "date": "2026-12-20 23:55",
-  "load_before": 21.7,
+  "date": "2026-12-21 01:18",
+  "load_before": 10.1,
   "compiled": {
    "Fledge release": {
-    "s": 0.1834,
+    "s": 0.159,
     "mb": 1.8,
     "runs": 5
    },
    "Fledge fast": {
-    "s": 0.2677,
+    "s": 0.2515,
     "mb": 1.8,
     "runs": 5
    },
    "C++": {
-    "s": 0.1432,
-    "mb": 1.8,
+    "s": 0.142,
+    "mb": 1.7,
     "runs": 5
    },
    "Java": {
-    "s": 0.2593,
-    "mb": 42.0,
+    "s": 0.2561,
+    "mb": 41.0,
     "runs": 5
    },
    "C#": {
-    "s": 0.325,
-    "mb": 37.4,
+    "s": 0.3178,
+    "mb": 36.8,
     "runs": 5
    }
   },
   "interp": {
    "Fledge interp": {
-    "s": 0.3481,
+    "s": 0.2858,
     "mb": 6.6,
     "runs": 5
    },
    "Fledge run": {
-    "s": 0.0362,
+    "s": 0.0339,
     "mb": 8.5,
     "runs": 5
    },
    "Node.js": {
-    "s": 0.0821,
-    "mb": 40.8,
+    "s": 0.0796,
+    "mb": 40.1,
     "runs": 5
    },
    "Bun": {
-    "s": 0.0572,
-    "mb": 32.6,
+    "s": 0.0557,
+    "mb": 33.1,
     "runs": 5
    },
    "Python": {
-    "s": 2.7315,
-    "mb": 8.9,
+    "s": 2.7272,
+    "mb": 8.7,
     "runs": 5
    },
    "PyPy": {
-    "s": 0.1703,
+    "s": 0.1733,
     "mb": 38.6,
     "runs": 5
    },
    "Ruby": {
-    "s": 0.3309,
-    "mb": 16.1,
+    "s": 0.328,
+    "mb": 16.0,
     "runs": 5
    },
    "Lua": {
-    "s": 0.8006,
-    "mb": 2.1,
+    "s": 0.7974,
+    "mb": 2.0,
     "runs": 5
    },
    "LuaJIT": {
-    "s": 0.0279,
-    "mb": 1.8,
+    "s": 0.0581,
+    "mb": 1.9,
     "runs": 5
    }
   },
   "native": true,
   "under_load": true,
-  "load_after": 19.7,
-  "samples_file": "permute-20dec.jsonl"
+  "interleaved": true,
+  "load_after": 9.9,
+  "samples_file": "permute-21dec.jsonl"
  },
  "Queens": {
   "date": "2026-12-21 00:38",
@@ -1064,85 +1067,86 @@
   "load_after": 13.2
  },
  "Towers": {
-  "date": "2026-12-20 23:14",
-  "load_before": 9.4,
+  "date": "2026-12-21 01:19",
+  "load_before": 9.9,
   "compiled": {
    "Fledge release": {
-    "s": 0.1418,
+    "s": 0.1433,
     "mb": 4.0,
     "runs": 5
    },
    "Fledge fast": {
-    "s": 0.3125,
+    "s": 0.3141,
     "mb": 4.0,
     "runs": 5
    },
    "C++": {
-    "s": 0.0949,
+    "s": 0.0967,
     "mb": 1.7,
     "runs": 5
    },
    "Java": {
-    "s": 0.172,
-    "mb": 42.9,
+    "s": 0.1753,
+    "mb": 42.7,
     "runs": 5
    },
    "C#": {
-    "s": 0.3922,
-    "mb": 38.9,
+    "s": 0.392,
+    "mb": 39.0,
     "runs": 5
    }
   },
   "interp": {
    "Fledge interp": {
-    "s": 0.3242,
+    "s": 0.3215,
     "mb": 7.0,
     "runs": 5
    },
    "Fledge run": {
-    "s": 0.0407,
+    "s": 0.04,
     "mb": 8.7,
     "runs": 5
    },
    "Node.js": {
-    "s": 0.076,
-    "mb": 40.5,
+    "s": 0.0771,
+    "mb": 41.3,
     "runs": 5
    },
    "Bun": {
-    "s": 0.0444,
-    "mb": 34.1,
+    "s": 0.0443,
+    "mb": 34.4,
     "runs": 5
    },
    "Python": {
-    "s": 1.8369,
-    "mb": 9.0,
+    "s": 1.8434,
+    "mb": 8.8,
     "runs": 5
    },
    "PyPy": {
-    "s": 0.1517,
-    "mb": 39.1,
+    "s": 0.1516,
+    "mb": 38.9,
     "runs": 5
    },
    "Ruby": {
-    "s": 0.2823,
-    "mb": 15.8,
+    "s": 0.2876,
+    "mb": 16.3,
     "runs": 5
    },
    "Lua": {
-    "s": 0.6993,
+    "s": 0.7031,
     "mb": 2.0,
     "runs": 5
    },
    "LuaJIT": {
-    "s": 0.0434,
+    "s": 0.0452,
     "mb": 2.0,
     "runs": 5
    }
   },
   "native": true,
-  "under_load": false,
-  "load_after": 8.9,
-  "samples_file": "towers-20dec.jsonl"
+  "under_load": true,
+  "interleaved": true,
+  "load_after": 11.1,
+  "samples_file": "towers-21dec.jsonl"
  }
 }
