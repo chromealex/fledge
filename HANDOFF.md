@@ -61,7 +61,9 @@ than main, and main keeps building.
   A periodic store to a private array removed 40 more. The last full period of values stays live.
   Writes to a field or cell of a fresh element removed another 80.
   Bounded private queues and periodic writes to private maps removed the last 80.
-  All 838 cases stayed below the threshold locally in both interpreters.
+  Both interpreters passed all 838 cases on the local memory branch.
+  On the integrated build, VM zip.read and zip.read_max exceeded the short-run threshold
+  within the test margin. Both were below it on repeat and through 64,000 calls.
   Check system callbacks separately. The growth test does not replace a long-running server test.
 
 ## In main since the morning of 19 Dec
