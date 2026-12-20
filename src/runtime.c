@@ -6337,7 +6337,13 @@ static tn_chan *tn_chan_new(int64_t n, int64_t line) {
     tn_mutex_init(&c->mu);
     c->cap = (uint64_t)n;
     c->mask = n & (n - 1) ? 0 : (uint64_t)n - 1;
+#if defined(__APPLE__) && defined(__aarch64__)
+    // Spawned tasks may run on different cores even when FLEDGE_THREADS
+    // disables the helpers of the parallel pool.
+    c->spin = sysconf(_SC_NPROCESSORS_ONLN) > 1;
+#else
     c->spin = tn_cores() > 1;
+#endif
     return c;
 }
 #define TN_SEARCH 4
