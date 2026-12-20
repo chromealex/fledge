@@ -1,0 +1,106 @@
+enum Work {
+	Value(int)
+	Group([Work])
+	Label(int)
+}
+
+struct Output {
+	values: [int]
+	labels: [str]
+	total: int
+}
+
+fn label(out: Output, i: int) {
+	let pieces = split("x,y,"+str(i), ",")
+	push(out.labels, "saved "+pieces[2])
+}
+
+fn walk(work: [Work], out: Output) {
+	for item in work {
+		match item {
+			Value(n) => {
+				out.total += n
+				push(out.values, n)
+			}
+			Group(children) => walk(children, out)
+			Label(i) => label(out, i)
+		}
+	}
+}
+
+fn output() -> Output {
+	return Output { values: [], labels: [], total: 0 }
+}
+
+test "recursive scalar writes and helper allocations survive the call" {
+	let out = output()
+	let items: [Work] = []
+	for i in 0..20000 {
+		push(items, Value(i))
+	}
+	walk([Group([Label(2), Group(items), Label(7)]), Value(8)], out)
+	assert len(out.values)==20001
+	assert out.values[19999]==19999&&out.values[20000]==8
+	assert out.total==199990008
+	assert len(out.labels)==2&&out.labels[0]=="saved 2"&&out.labels[1]=="saved 7"
+}
+
+test "the caller lends its arena to every recursion depth" {
+	let out = output()
+	for i in 0..500 {
+		let items = [Group([Group([Value(i), Label(i)])])]
+		walk(items, out)
+	}
+	assert len(out.values)==500&&len(out.labels)==500
+	for i in 0..500 {
+		assert out.values[i]==i
+		assert out.labels[i]=="saved "+str(i)
+	}
+}
+
+test "a recursive call grows arrays of different ages" {
+	let saved = output()
+	let items: [Work] = []
+	for i in 0..17000 {
+		push(items, Value(i))
+	}
+	for i in 0..4 {
+		let fresh = output()
+		let target = match i%2 {
+			0 => saved
+			_ => fresh
+		}
+		walk([Group(items), Label(i)], target)
+		assert target.values[16999]==16999
+		assert target.labels[len(target.labels)-1]=="saved "+str(i)
+	}
+	assert len(saved.values)==34000&&saved.values[33999]==16999
+	assert len(saved.labels)==2&&saved.labels[1]=="saved 2"
+}
+
+fn store_text(items: [Work], out: Output) {
+	for item in items {
+		match item {
+			Group(children) => store_text(children, out)
+			Label(i) => push(out.labels, "local "+str(i))
+			Value(n) => out.total += n
+		}
+	}
+}
+
+test "recursive pushes that make text still keep it" {
+	let out = output()
+	for i in 0..100 {
+		store_text([Group([Label(i)]), Value(2)], out)
+	}
+	assert out.total==200&&len(out.labels)==100
+	for i in 0..100 {
+		assert out.labels[i]=="local "+str(i)
+	}
+}
+
+fn main() {
+	let out = output()
+	walk([Group([Value(4), Label(1)])], out)
+	print(out.labels[0])
+}

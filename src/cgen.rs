@@ -46,6 +46,8 @@ pub struct C<'a> {
     caching: bool,
     /// loops of the current function that keep values in older data, see own.rs
     keep: Keep,
+    /// Only standalone calls can make temporary data in this recursive function.
+    call_arenas: bool,
     /// for the next struct, array or enum literal: the saved arena (`{n}`) it is made in
     keep_to: Option<Target>,
     /// the keep loops around the current statement, outermost first
@@ -188,6 +190,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         cached: None,
         caching: false,
         keep: Keep::default(),
+        call_arenas: false,
         keep_to: None,
         sides: vec![],
         names: &names,
@@ -786,6 +789,7 @@ impl<'a> C<'a> {
             self.grow.clear();
             growing(&f.body, false, &mut self.grow);
             self.keep = own::plan(self.p, &self.facts, f, i);
+            self.call_arenas = self.dbg.is_none() && !self.trace && self.can_defer_arenas(f, i);
             if self.keep.takes {
                 self.line("tn_side *ks = tn_ks; tn_ks = 0;".into());
             }
@@ -1131,6 +1135,50 @@ impl<'a> C<'a> {
         }
     }
 
+    /// A recursive walk over borrowed data can pass the caller's arena through
+    /// unchanged. Only a separate helper call or array growth needs a side arena.
+    /// No local value may point into it after that statement.
+    fn can_defer_arenas(&self, f: &Func, me: usize) -> bool {
+        fn read(e: &Expr) -> bool {
+            match &e.k {
+                EK::Var(..) | EK::Int(_) | EK::Bool(_) | EK::Float(_) => true,
+                EK::Field(x, ..) | EK::Not(x) | EK::Widen(x) | EK::Neg(x) => read(x),
+                EK::Index(a, i) => matches!(a.ty, Ty::Arr(_) | Ty::Str) && read(a) && read(i),
+                EK::Bin(_, a, b) => scalar(&a.ty) && scalar(&b.ty) && read(a) && read(b),
+                EK::Call(_, _, args, Callee::Builtin(B::Len)) => args.iter().all(read),
+                _ => false,
+            }
+        }
+        fn walk(b: &[Stmt], c: &C, me: usize, recursive: &mut bool) -> bool {
+            let outer = |t: Option<&Target>| matches!(t, Some(Target::OuterOr(_)));
+            b.iter().all(|s| match &s.k {
+                SK::Each(.., a, body, _) | SK::While(a, body) => read(a) && walk(body, c, me, recursive),
+                SK::For(.., a, z, body, _) => read(a) && read(z) && walk(body, c, me, recursive),
+                SK::Let(.., x, _) => read(x),
+                SK::Assign(l, _, r) => scalar(&l.ty) && read(l) && read(r),
+                SK::If(t, x, y) => read(t) && walk(x, c, me, recursive) && walk(y, c, me, recursive),
+                SK::Match(m) => read(&m.on) && m.arms.iter().all(|a| a.value.is_none() && walk(&a.body, c, me, recursive)),
+                SK::Expr(e) => match &e.k {
+                    EK::Call(_, _, args, Callee::User(id)) => {
+                        *recursive |= *id == me;
+                        e.ty == Ty::Void && c.p.funcs[*id].ext.is_none() && args.iter().all(read)
+                            && outer(c.keep.calls.get(&(e as *const Expr)))
+                    }
+                    EK::Call(_, _, args, Callee::Builtin(B::Push)) => {
+                        scalar(&args[1].ty) && args.iter().all(read) && outer(c.keep.pushes.get(&(e as *const Expr)))
+                    }
+                    _ => false,
+                },
+                _ => false,
+            })
+        }
+        let k = &self.keep;
+        let mut recursive = false;
+        k.takes && !k.loops.is_empty() && f.ret_ty == Ty::Void && !self.facts.tidy[me]
+            && !self.facts.objc(me) && matches!(self.facts.back(me), fast::Back::No)
+            && k.stores.is_empty() && k.reuse.is_empty() && k.outs.is_empty() && k.made.is_empty()
+            && k.discard.is_empty() && k.drops.is_empty() && walk(&f.body, self, me, &mut recursive) && recursive
+    }
     /// A nested loop that only reads local data and builds values directly in an outer
     /// arena needs no arena of its own. Leave the ownership plan of every store intact.
     fn no_round_data(&self, b: &[Stmt]) -> bool {
@@ -1176,6 +1224,7 @@ impl<'a> C<'a> {
     /// and after the loop.
     /// The second string goes after the loop: for a keep loop (own.rs) it leaves the side arena.
     fn cleaner(&mut self, s: &Stmt, cond: Option<&Expr>, body: &[Stmt]) -> (String, String) {
+        if self.call_arenas { return (String::new(), String::new()); }
         let side = self.keep.of_loop(s);
         // keep loops around this one that free what its rounds replaced
         let inner: String = self.keep.of_round(s).iter().map(|k| format!(" tn_side_round(&sv{k});")).collect();
@@ -1488,6 +1537,14 @@ impl<'a> C<'a> {
                 };
                 self.drop_old(s, keep, &place);
                 self.line(format!("{place} = {v};"));
+            }
+            SK::Expr(e) if self.call_arenas && matches!(e.k, EK::Call(_, _, _, Callee::User(id)) if id != self.next.0) => {
+                // All arguments are borrowed. Keep the helper's temporary allocations
+                // apart from its writes, with exactly the target chosen by own.rs.
+                let Target::OuterOr(k) = self.keep.calls[&(e as *const Expr)] else { unreachable!() };
+                self.line(format!("{{ tn_side sv{k}; tn_side_enter(&sv{k}); char *mark = tn_mark();"));
+                self.expr(e);
+                self.line(format!("tn_release(mark); tn_side_exit(&sv{k}); }}"));
             }
             SK::Expr(e) => {
                 self.expr(e);
@@ -2169,7 +2226,11 @@ impl<'a> C<'a> {
                 let call = format!("{}{}({})", self.names[*f], if *f == self.next.0 && !self.part { &self.next.1 } else { "" }, a.join(", "));
                 if let Some(t) = self.keep.of_call(e) {
                     // the arena for what the function stores into older data (Facts::pkeep); it takes it first
-                    self.line(format!("tn_ks = {t};"));
+                    if self.call_arenas && *f == self.next.0 {
+                        self.line("tn_ks = ks;".into());
+                    } else {
+                        self.line(format!("tn_ks = {t};"));
+                    }
                 }
                 if e.ty == Ty::Void {
                     self.line(format!("{call};"));
@@ -2202,7 +2263,12 @@ impl<'a> C<'a> {
                     let Ty::Arr(t) = &args[0].ty else { unreachable!() };
                     let x = self.expr(&args[0]);
                     let v = self.kept(&args[1], t, k);
-                    self.line(format!("if (__builtin_expect({x}->len == {x}->cap, 0)) tn_grow_in({x}, {}, {k});", self.size(t)));
+                    let grow = format!("tn_grow_in({x}, {}, {k});", self.size(t));
+                    let grow = if self.call_arenas {
+                        let Target::OuterOr(n) = k else { unreachable!() };
+                        format!("{{ tn_side sv{n}; tn_side_enter(&sv{n}); {grow} tn_side_exit(&sv{n}); }}")
+                    } else { grow };
+                    self.line(format!("if (__builtin_expect({x}->len == {x}->cap, 0)) {grow}"));
                     self.line(format!("(({} *){x}->p)[{x}->len++] = {v};", self.item_ty(t)));
                     return String::new();
                 }
