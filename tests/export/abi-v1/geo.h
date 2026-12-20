@@ -5,14 +5,8 @@
 #include <stdint.h>
 
 #define FLEDGE_GEO_ABI_VERSION 1u
-uint32_t geo_abi_version(void);
-const char *geo_error(void);
-int32_t geo_error_code(void);
-void geo_keep(void);
-void geo_thread_end(void);
-
 typedef uint8_t Shape;
-enum { Shape_Capsule = 2 };
+enum { Shape_Ball = 0, Shape_Box = 1, Shape_Capsule = 2 };
 typedef struct Vec3 { float x, y, z; } Vec3;
 typedef struct Body { double mass; Vec3 pos; int32_t id; bool alive; Shape shape; } Body;
 typedef struct { const char *ptr; int64_t len; } fl_str;
@@ -20,14 +14,20 @@ typedef struct { Vec3 *ptr; int64_t len; } fl_arr_Vec3;
 typedef struct { int32_t *ptr; int64_t len; } fl_arr_int;
 typedef struct { int32_t (*fn)(void *, int32_t); void *ctx; } fl_fn_int__int;
 
-int32_t add(int32_t, int32_t);
-int64_t mul_long(int64_t, int64_t);
-double mix(uint64_t, double, float, bool);
-fl_str greet(fl_str);
-Body heavier(Body, Body);
-void scale_all(fl_arr_Vec3, float);
-int32_t parse_pos(fl_str, int32_t *);
-int32_t item(fl_arr_int, int32_t);
-int32_t apply(fl_fn_int__int, int32_t);
-fl_fn_int__int adder(int32_t);
+typedef struct { double *ptr; int64_t len; } fl_arr_f64;
+typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
+typedef struct { bool *ptr; int64_t len; } fl_arr_bool;
+typedef struct { Shape *ptr; int64_t len; } fl_arr_Shape;
+typedef struct { fl_str *ptr; int64_t len; } fl_arr_str;
+typedef struct { int64_t *ptr; int64_t len; } fl_arr_long;
+typedef struct { fl_str (*fn)(void *, fl_str); void *ctx; } fl_fn_str__str;
+typedef struct { void (*fn)(void *, Vec3, int32_t); void *ctx; } fl_fn_Vec3_int__void;
+typedef struct { int64_t (*fn)(void *, int64_t, int64_t); void *ctx; } fl_fn_long_long__long;
+typedef struct { fl_str (*fn)(void *, fl_str, double); void *ctx; } fl_fn_str_f64__str;
+typedef struct { int64_t (*fn)(void *); void *ctx; } fl_fn_void__long;
+typedef struct { Vec3 (*fn)(void *, Vec3); void *ctx; } fl_fn_Vec3__Vec3;
+
+#define ABI(result, name, ...) result name(__VA_ARGS__);
+#include "exports.inc"
+#undef ABI
 #endif

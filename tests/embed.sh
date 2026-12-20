@@ -44,3 +44,8 @@ one file: {"ok":false,"runtime_error":{"code":"FDG1001","message":"index 1 is ou
 other file, after a call from the host: {"ok":false,"runtime_error":{"code":"FDG1008","message":"assertion failed","file":"other.fdg","at":"3","left":"8","right":"5"}}'
 for mode in "the interpreter" "machine code"; do echo "$mode"; echo "$want"; done > "$dir/want"
 cmp -s "$dir/want" "$dir/out" || { echo "FAIL places of errors:"; diff "$dir/want" "$dir/out"; exit 1; }
+
+# Also runs on Windows where embed_limits.sh needs unavailable POSIX APIs.
+cc -O2 -Wall -Wextra -Werror -I"$root/include" "$root/tests/embed/contexts.c" "$lib" $libs -o "$dir/contexts" || exit 1
+"$dir/contexts" || exit 1
+FLEDGE_TREE=1 "$dir/contexts" || exit 1
