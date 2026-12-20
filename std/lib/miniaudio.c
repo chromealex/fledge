@@ -9,6 +9,7 @@
 #define MA_NO_RESOURCE_MANAGER
 #define MA_NO_GENERATION
 #include "miniaudio/miniaudio.h"
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -208,11 +209,29 @@ void fdgma_sound_take(fdgma_sound *x, float *to) {
 }
 
 // Writes a 16-bit WAV file; 0 on failure.
+// miniaudio's own file writing does not tell when the end of a file could not be written: closing gives no result.
+typedef struct { FILE *f; int err; } fdgma_file;
+static ma_result fdgma_put(ma_encoder *e, const void *p, size_t n, size_t *done) {
+    fdgma_file *o = e->pUserData;
+    size_t k = fwrite(p, 1, n, o->f);
+    if (k < n && !o->err) o->err = errno ? errno : EIO;
+    if (done) *done = k;
+    return k < n ? MA_IO_ERROR : MA_SUCCESS;
+}
+static ma_result fdgma_seek(ma_encoder *e, ma_int64 to, ma_seek_origin from) {
+    fdgma_file *o = e->pUserData;
+    // only places in the header
+    if (fseek(o->f, (long)to, from == ma_seek_origin_start ? SEEK_SET : from == ma_seek_origin_end ? SEEK_END : SEEK_CUR) == 0) return MA_SUCCESS;
+    if (!o->err) o->err = errno ? errno : EIO;
+    return MA_BAD_SEEK;
+}
 int fdgma_write_wav(const char *path, const float *s, int64_t frames, int channels, int rate) {
     ma_encoder enc;
     ma_encoder_config c = ma_encoder_config_init(ma_encoding_format_wav, ma_format_s16, (ma_uint32)channels, (ma_uint32)rate);
-    ma_result r = ma_encoder_init_file(path, &c, &enc);
-    if (r != MA_SUCCESS) { fdgma_fail(path, r); return 0; }
+    fdgma_file o = { fopen(path, "wb"), 0 };
+    if (!o.f) { snprintf(fdgma_err, sizeof fdgma_err, "%s: %s", path, strerror(errno)); return 0; }
+    ma_result r = ma_encoder_init(fdgma_put, fdgma_seek, &o, &c, &enc);
+    if (r != MA_SUCCESS) { fclose(o.f); fdgma_fail(path, r); return 0; }
     int16_t buf[4096];
     int64_t n = frames * channels, at = 0;
     while (at < n && r == MA_SUCCESS) {
@@ -224,7 +243,9 @@ int fdgma_write_wav(const char *path, const float *s, int64_t frames, int channe
         r = ma_encoder_write_pcm_frames(&enc, buf, (ma_uint64)(k / channels), NULL);
         at += k;
     }
-    ma_encoder_uninit(&enc);
+    ma_encoder_uninit(&enc); // writes the sizes into the header
+    if (fclose(o.f) != 0 && !o.err) o.err = errno ? errno : EIO;
+    if (o.err) { snprintf(fdgma_err, sizeof fdgma_err, "%s: %s", path, strerror(o.err)); return 0; }
     if (r != MA_SUCCESS) { fdgma_fail(path, r); return 0; }
     fdgma_err[0] = 0;
     return 1;

@@ -177,6 +177,8 @@ Measurements are in README.md and bench/*/README.md.
 - Release builds call sin and cos by their own names, so results match `fledge run` on macOS.
 - `audio.mix` gave different last bits in `run` and `build --release` on ARM64: the C of the standard modules was built
   with fused multiply-add in one and without it in the other. Now `a * b + c` has two roundings everywhere.
+- A program now reports a failure writing to standard output, such as a full disk. It exits with 1 if it would have returned 0.
+- `audio.write` now reports incomplete WAV files, including errors when closing the file.
 - The http server no longer stalls on a large upload after a large answer.
 - Image decoding on Linux x86-64 read the size too early.
 - Many fixes found by the differential fuzzer (JIT, release C, bytecode interpreter must agree) and by the http and

@@ -259,7 +259,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
             if c.dbg.is_some() {
                 c.o.push_str(crate::debuginfo::NOWHERE);
             }
-            let _ = writeln!(c.o, "int main(int argc, char **argv) {{ tn_init(); {files}tn_set_args(argc, argv); {}(); tn_flush(); return 0; }}", c.names[main]);
+            let _ = writeln!(c.o, "int main(int argc, char **argv) {{ tn_init(); {files}tn_set_args(argc, argv); {}(); return tn_finish(); }}", c.names[main]);
             // functions for JavaScript (spec/interop.md), only in builds for the browser
             let exp: Vec<String> = p.attrs.iter().filter(|a| a.name == "export").filter_map(|a| {
                 let i = p.funcs.iter().position(|f| f.sp == a.on && f.ext.is_none())?;
