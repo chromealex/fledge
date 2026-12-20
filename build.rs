@@ -2,7 +2,7 @@ use std::fmt::Write;
 
 /// AVX code of gcc on Win64: see UNALIGNED in src/lib.rs.
 fn unaligned(b: &mut cc::Build) {
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") && std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") {
         b.flag("-Wa,-muse-unaligned-vector-move");
     }
 }
@@ -20,7 +20,7 @@ fn main() {
         std::env::set_var("MACOSX_DEPLOYMENT_TARGET", "11.0");
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("gnu") {
-        panic!("Fledge on Windows builds with MinGW-w64: rustup default stable-x86_64-pc-windows-gnu, with gcc on PATH (see README)");
+        panic!("Fledge on Windows builds with MinGW-w64: stable-x86_64-pc-windows-gnu with gcc or stable-aarch64-pc-windows-gnullvm with MSYS2 CLANGARM64 (see README)");
     }
     // The C code of the standard modules, std/NAME.c, is part of the runtime library.
     let dir = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("std");
@@ -74,6 +74,11 @@ fn main() {
         syms.extend(exported(&std::fs::read_to_string(c).unwrap()));
     }
     b.compile("fledgert");
+    if std::env::var("TARGET").as_deref() == Ok("aarch64-pc-windows-gnullvm") {
+        // ARM64 COFF does not have a partial linker. Only the vendored objects
+        // may be added to a static library alongside the private runtime unit.
+        new().files(&libs).include("vendor").opt_level(2).warnings(false).cargo_metadata(false).compile("fledgevendor");
+    }
     // the loop of the bytecode interpreter, see vm.rs
     // At a fixed place within a cache line: otherwise any change elsewhere in the program moves the loop, and its
     // speed with it, by up to 8% (same instructions).

@@ -69,10 +69,12 @@ if [ -z "$cc" ]; then skip errors.c "no compiler"
 elif "$cc" -O2 -Wall "$src/../errors.c" -L"$dir/lib" -lgeo $rpath -lm -lpthread -o "$dir/errors" > "$dir/log" 2>&1; then errors errors.c "$dir/errors"
 else fail "errors.c does not build: $(head -c 1500 "$dir/log")"; fi
 if [ -n "$win" ]; then
+    arch=x86_64; cet=-Wl,-cetcompat
+    if gcc -dumpmachine | grep -q '^aarch64-'; then arch=aarch64; cet=; fi
     clang="/c/Program Files/LLVM/bin/clang.exe" # finds the linker and the libraries of Visual Studio by itself
     if [ ! -x "$clang" ]; then skip "errors.c with Control Flow Guard" "no LLVM for Visual Studio"
-    elif "$clang" --target=x86_64-pc-windows-msvc -O2 -Xclang -cfguard "$(cygpath -m "$src/../errors.c")" "$(cygpath -m "$dir/lib/libgeo.dll.a")" \
-        -Wl,-guard:cf -Wl,-cetcompat -o "$(cygpath -m "$dir/errors_cfg.exe")" > "$dir/log" 2>&1; then
+    elif "$clang" --target="$arch-pc-windows-msvc" -O2 -Xclang -cfguard "$(cygpath -m "$src/../errors.c")" "$(cygpath -m "$dir/lib/libgeo.dll.a")" \
+        -Wl,-guard:cf $cet -o "$(cygpath -m "$dir/errors_cfg.exe")" > "$dir/log" 2>&1; then
         errors "errors.c with Control Flow Guard" "$dir/errors_cfg.exe"
         grep -q "Guard on" "$dir/log" || fail "errors.c: Control Flow Guard is not on"
     else fail "errors.c with Control Flow Guard does not build: $(head -c 1500 "$dir/log")"; fi

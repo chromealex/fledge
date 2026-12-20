@@ -87,4 +87,15 @@ out=$(./fast$exe | norm) || fail "./fast"
 "$fledge" build --release hello.fdg -o rel || fail "fledge build --release"
 out=$(./rel$exe | norm) || fail "./rel"
 [ "$out" = "$exp" ] || fail "release build printed: $out"
+if [ -n "$win" ]; then
+    # A successful run by itself does not distinguish native ARM64 and emulated x64.
+    case "$(gcc -dumpmachine)" in
+        aarch64-*) machine=ARM64; target=aarch64-pc-windows-gnullvm ;;
+        x86_64-*) machine=X64; target=x86_64-pc-windows-gnu ;;
+        *) fail "unexpected target of gcc" ;;
+    esac
+    [ "${RUNNER_ARCH:-$machine}" = "$machine" ] || fail "compiler and runner architectures differ"
+    grep -q "Fledge: fledge-$target from" "$work/install.log" || fail "installer chose another architecture"
+    python "$root/tools/windows_pe.py" "$machine" "$fledge" fast.exe rel.exe
+fi
 echo "install check passed"

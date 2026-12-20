@@ -462,6 +462,56 @@ impl cranelift::codegen::inline::Inline for Inliner<'_, '_> {
     }
 }
 
+/// Cranelift's object writer supports ARM64 COFF ADDR64, but not GOT or ADRP/ADD relocations.
+/// Non-PIC and far symbol references select ADDR64. Include function pointers and the trap tables.
+pub fn far_symbols(ctx: &mut Context) {
+    for gv in ctx.func.global_values.values_mut() {
+        if let GlobalValueData::Symbol { colocated, .. } = gv {
+            *colocated = false;
+        }
+    }
+    for f in ctx.func.dfg.ext_funcs.values_mut() {
+        f.colocated = false;
+    }
+}
+
+// Exercise ARM64 COFF on arm Macs and Linux too. Taking the address of a local
+// function and of a local constant forces both kinds of symbol references.
+#[cfg(all(test, target_arch = "aarch64"))]
+#[test]
+fn arm64_coff_symbols() {
+    use cranelift_object::{ObjectBuilder, ObjectModule};
+    let isa = cranelift::codegen::isa::lookup("aarch64-pc-windows-gnullvm".parse().unwrap()).unwrap()
+        .finish(settings::Flags::new(settings::builder())).unwrap();
+    let mut m = ObjectModule::new(ObjectBuilder::new(isa, "arm64", cranelift_module::default_libcall_names()).unwrap());
+    let mut ctx = m.make_context();
+    let mut sig = m.make_signature();
+    sig.params.extend([AbiParam::new(I), AbiParam::new(I)]);
+    let user = m.declare_function("user", Linkage::Import, &sig).unwrap();
+    let id = m.declare_function("entry", Linkage::Export, &ctx.func.signature).unwrap();
+    let table = m.declare_data("table", Linkage::Local, false, false).unwrap();
+    let mut desc = DataDescription::new();
+    desc.define_zeroinit(8);
+    m.define_data(table, &desc).unwrap();
+    let mut fb = FunctionBuilderContext::new();
+    let mut b = FunctionBuilder::new(&mut ctx.func, &mut fb);
+    let block = b.create_block();
+    b.switch_to_block(block);
+    b.seal_block(block);
+    let callee = m.declare_func_in_func(user, b.func);
+    let f = m.declare_func_in_func(id, b.func);
+    let g = m.declare_data_in_func(table, b.func);
+    let func = b.ins().func_addr(I, f);
+    let data = b.ins().symbol_value(I, g);
+    b.ins().call(callee, &[func, data]);
+    b.ins().return_(&[]);
+    b.finalize(m.target_config());
+    far_symbols(&mut ctx);
+    m.define_function(id, &mut ctx).unwrap();
+    let bytes = m.finish().emit().unwrap();
+    assert_eq!(&bytes[..2], &0xaa64u16.to_le_bytes());
+}
+
 fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut FunctionBuilderContext) -> Code<'a> {
     let f = &p.funcs[i];
     ctx.clear();
@@ -477,6 +527,9 @@ fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut Fu
     g.b.finalize(env.isa.frontend_config());
     if env.inl.iter().any(|f| f.is_some()) {
         let _ = ctx.inline(Inliner(env));
+    }
+    if cfg!(all(windows, target_arch = "aarch64")) {
+        far_symbols(ctx);
     }
     if let Err(e) = ctx.compile(env.isa, &mut Default::default()) {
         panic!("internal compiler error in `{}`: {:?}", f.name, e.inner);

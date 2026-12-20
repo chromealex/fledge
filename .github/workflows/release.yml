@@ -1,4 +1,4 @@
-# Release archives: builds fledge for macOS (arm64, x64), Linux (x64, arm64) and Windows (x64), packs each with
+# Release archives: builds fledge for macOS (arm64, x64), Linux (x64, arm64) and Windows (x64, arm64), packs each with
 # tools/dist.sh (binary, LICENSE, README.md, CHANGELOG.md; libfledge.a for C programs in an archive of its own) plus a .sha256, installs every archive with install.sh /
 # install.ps1 on a clean runner and runs a hello-world project (tools/install_check.sh), then makes a DRAFT release.
 # A tag push v* drafts the release of that tag; workflow_dispatch builds and checks, and drafts only if asked.
@@ -39,6 +39,7 @@ jobs:
           - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
           - { target: x86_64-pc-windows-gnu, os: windows-latest, parts: true }
+          - { target: aarch64-pc-windows-gnullvm, os: windows-11-arm, parts: true }
     defaults:
       run:
         shell: bash
@@ -46,8 +47,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         if: runner.os != 'Windows'
-      - name: Rust for MinGW (Windows)
-        if: runner.os == 'Windows'
+      - uses: ./.github/actions/windows-arm64
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        with:
+          rust: 'true'
+      - name: Rust for MinGW (Windows x64)
+        if: runner.os == 'Windows' && runner.arch == 'X64'
         run: |
           rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
           rustup default stable-x86_64-pc-windows-gnu
@@ -122,12 +127,12 @@ jobs:
     if: ${{ !cancelled() && inputs.check_release == '' }}
     needs: build
     name: test ${{ matrix.target }} ${{ matrix.part }}
-    runs-on: ${{ matrix.target == 'x86_64-apple-darwin' && 'macos-15-intel' || 'windows-latest' }}
+    runs-on: ${{ matrix.target == 'x86_64-apple-darwin' && 'macos-15-intel' || matrix.target == 'aarch64-pc-windows-gnullvm' && 'windows-11-arm' || 'windows-latest' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        target: [x86_64-apple-darwin, x86_64-pc-windows-gnu]
+        target: [x86_64-apple-darwin, x86_64-pc-windows-gnu, aarch64-pc-windows-gnullvm]
         part: [language, std, graphics]
     defaults:
       run:
@@ -136,6 +141,10 @@ jobs:
       PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/windows-arm64
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        with:
+          rust: 'true'
       - uses: actions/download-artifact@v4
         with:
           name: fledge-${{ matrix.target }}
@@ -178,11 +187,14 @@ jobs:
           - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04, ext: tar.gz }
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm, ext: tar.gz }
           - { target: x86_64-pc-windows-gnu, os: windows-latest, ext: zip }
+          - { target: aarch64-pc-windows-gnullvm, os: windows-11-arm, ext: zip }
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/windows-arm64
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
       - uses: actions/download-artifact@v4
         with:
           name: fledge-${{ matrix.target }}
@@ -255,10 +267,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm, windows-latest]
+        os: [macos-latest, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm]
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/windows-arm64
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
       - run: bash tools/install_check.sh --release ${{ inputs.check_release }}

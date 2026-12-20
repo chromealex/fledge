@@ -10,6 +10,11 @@
 #if defined(_WIN32) && !defined(__USE_MINGW_ANSI_STDIO)
 #define __USE_MINGW_ANSI_STDIO 1 // printf as C99 says, not as msvcrt does
 #endif
+#if defined(_WIN32) && defined(__aarch64__) && !defined(__USE_MINGW_SETJMP_NON_SEH)
+// Ask MinGW for its matched ARM64 pair. The UCRT has no x64-style _setjmp
+// on ARM64, and SEH cannot unwind through JIT frames.
+#define __USE_MINGW_SETJMP_NON_SEH 1
+#endif
 #include <stddef.h>
 #include <setjmp.h>
 #ifndef __wasi__
@@ -103,8 +108,8 @@ static inline __attribute__((always_inline, unused)) float tn_max_f32(float x, f
 #ifdef _WIN32
 // setjmp that does not unwind: longjmp then works across JIT code, which has no unwind tables, and from the
 // exception handler.
-#undef setjmp
 #if defined(__x86_64__)
+#undef setjmp
 // Own code, since longjmp of the C library ends a process that has Control Flow Guard (.NET has) when the target is in
 // a library without its tables, as ours are: STATUS_STACK_BUFFER_OVERRUN. The same record as _JUMP_BUFFER; its first
 // field, unused without unwinding, holds the shadow stack pointer (0: the thread has none), and longjmp drops what is above it.
@@ -194,8 +199,6 @@ TN_JMP_FN __attribute__((noreturn)) void tn_longjmp(jmp_buf b, int v) {
 _Static_assert(sizeof(jmp_buf) >= 256, "tn_setjmp writes 256 bytes");
 #define setjmp(b) tn_setjmp(b)
 #define longjmp(b, v) tn_longjmp((b), (v))
-#else
-#define setjmp(b) _setjmp((b), NULL)
 #endif
 #define sigjmp_buf jmp_buf
 #define sigsetjmp(b, mask) setjmp(b)
@@ -1004,16 +1007,23 @@ static int tn_trap_at(char *pc, void *u) {
     return 0;
 }
 #ifdef _WIN32
+#if defined(__aarch64__) || defined(_M_ARM64)
+#define TN_WIN_PC(e) ((e)->ContextRecord->Pc)
+#define TN_WIN_SP(e) ((e)->ContextRecord->Sp)
+#else
+#define TN_WIN_PC(e) ((e)->ContextRecord->Rip)
+#define TN_WIN_SP(e) ((e)->ContextRecord->Rsp)
+#endif
 // The first handler of every exception: illegal instructions of the trap table, stack overflows, bad accesses.
 static LONG CALLBACK tn_exception(EXCEPTION_POINTERS *e) {
     DWORD c = e->ExceptionRecord->ExceptionCode;
-    if (c == EXCEPTION_ILLEGAL_INSTRUCTION) tn_trap_at((char *)e->ContextRecord->Rip, 0);
+    if (c == EXCEPTION_ILLEGAL_INSTRUCTION) tn_trap_at((char *)TN_WIN_PC(e), 0);
     else if (c == EXCEPTION_STACK_OVERFLOW) tn_overflow();
     else if (c == EXCEPTION_ACCESS_VIOLATION) {
         // -1: the processor does not say the address (one that no pointer can have)
         uintptr_t at = e->ExceptionRecord->NumberParameters >= 2 ? (uintptr_t)e->ExceptionRecord->ExceptionInformation[1] : (uintptr_t)-1;
         if (tn_frozen((void *)at)) tn_frozen_fault();
-        if (at != (uintptr_t)-1 && tn_is_overflow(at, (uintptr_t)e->ContextRecord->Rsp)) tn_overflow(); // the guard page was used up before
+        if (at != (uintptr_t)-1 && tn_is_overflow(at, (uintptr_t)TN_WIN_SP(e))) tn_overflow(); // the guard page was used up before
         tn_bad(at, at != (uintptr_t)-1);
     }
     return EXCEPTION_CONTINUE_SEARCH;
@@ -7268,7 +7278,7 @@ static int tn_foreign(const void *p) {
 // handler turns them into runtime errors as tn_init's does, and leaves other ones to the handler of the host.
 #ifdef _WIN32
 static LONG CALLBACK tn_embed_exception(EXCEPTION_POINTERS *e) {
-    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_ILLEGAL_INSTRUCTION && tn_catching) tn_trap_at((char *)e->ContextRecord->Rip, 0);
+    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_ILLEGAL_INSTRUCTION && tn_catching) tn_trap_at((char *)TN_WIN_PC(e), 0);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 TN void tn_embed_traps(void) {

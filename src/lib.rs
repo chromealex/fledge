@@ -119,7 +119,14 @@ pub fn set_caps(spec: Option<&str>) {
 }
 
 /// C compilers to try, in order. Windows: MinGW-w64 gcc, which has the POSIX parts the runtime needs (unistd.h).
-pub const CCS: &[&str] = if cfg!(windows) { &["gcc", "x86_64-w64-mingw32-gcc"] } else { &["cc", "clang", "gcc"] };
+pub const CCS: &[&str] = if cfg!(all(windows, target_arch = "aarch64")) {
+    // A plain clang on PATH may be MSVC, or an x64 compiler under emulation.
+    &["aarch64-w64-mingw32-clang", "aarch64-w64-mingw32-gcc"]
+} else if cfg!(windows) {
+    &["gcc", "x86_64-w64-mingw32-gcc"]
+} else {
+    &["cc", "clang", "gcc"]
+};
 /// Linker flags that drop functions and data nothing refers to (the runtime has many a program does not use).
 pub const GC_SECTIONS: &[&str] = if cfg!(target_os = "macos") {
     &["-Wl,-dead_strip"]
@@ -134,7 +141,7 @@ pub const GC_SECTIONS: &[&str] = if cfg!(target_os = "macos") {
 pub const STACK: &[&str] = if cfg!(windows) { &["-Wl,--stack,8388608", "-Wl,--no-insert-timestamp", "-lws2_32"] } else { &[] };
 /// gcc on Win64 aligns the stack to 16 bytes only (gcc bug 54412), but loads and stores 32-byte AVX values there with
 /// instructions that need 32: the assembler writes the unaligned ones (binutils 2.38). Also in build.rs.
-pub const UNALIGNED: &[&str] = if cfg!(windows) { &["-Wa,-muse-unaligned-vector-move"] } else { &[] };
+pub const UNALIGNED: &[&str] = if cfg!(all(windows, target_arch = "x86_64")) { &["-Wa,-muse-unaligned-vector-move"] } else { &[] };
 
 /// Run the first C compiler of `cmds` that is installed.
 pub fn cc(cmds: &[&str], args: &[String]) -> Result<(), String> {

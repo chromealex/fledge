@@ -13,6 +13,20 @@ fail() { echo "FAIL win_align $*"; bad=1; }
 code() { objdump -d --no-show-raw-insn "$1" > "$dir/code" && grep -q ymm "$dir/code"; } # false without AVX code
 aligned() { grep -E 'vmov(ap[sd]|dqa[0-9]*) .*%[yz]mm' "$dir/code" | grep '('; }
 
+# ARM64 does not have AVX. Exercise the same vector program in each build
+# mode and check that all executable images are native, including fledge.
+if gcc -dumpmachine | grep -q '^aarch64-'; then
+    [ -f "$fledge.exe" ] && fledge=$fledge.exe
+    python3 tools/windows_pe.py ARM64 "$fledge" || fail "compiler architecture"
+    python3 tools/tests_to_main.py tests/ok/std_encoding.fdg "$dir/p.fdg" || exit 1
+    for mode in "" -g --release; do
+        "$fledge" build $mode "$dir/p.fdg" -o "$dir/p.exe" > "$dir/log" 2>&1 || { fail "build $mode: $(head -c 300 "$dir/log")"; continue; }
+        python3 tools/windows_pe.py ARM64 "$dir/p.exe" || fail "build $mode architecture"
+        "$dir/p.exe" || fail "run $mode"
+    done
+    exit $bad
+fi
+
 # the search finds them where the flag is missing
 cat > "$dir/c.c" <<'C'
 #include <immintrin.h>

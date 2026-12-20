@@ -31,7 +31,7 @@ cp "$root/LICENSE" "$root/THIRD-PARTY-NOTICES" "$stage/$name/"
 if [ -n "$embed" ]; then
     # the system libraries that the Rust standard library and the runtime need
     case "$target" in
-        *windows*) libs="-lm -lws2_32 -luserenv -lntdll -lbcrypt -lsynchronization -ladvapi32 -lshell32" out_exe=host.exe note="cc is the gcc of MinGW-w64. The library does not link with MSVC." ;;
+        *windows*) libs="-lm -lws2_32 -luserenv -lntdll -lbcrypt -lsynchronization -ladvapi32 -lshell32" out_exe=host.exe note="Use MinGW-w64 gcc on x64, or MSYS2 CLANGARM64 on ARM64. The library does not link with MSVC." ;;
         *linux*) libs="-lm -lpthread -ldl" out_exe=host note="Needs glibc 2.34 or newer." ;;
         *) libs="-lm" out_exe=host note="cc comes with the Xcode command line tools." ;;
     esac

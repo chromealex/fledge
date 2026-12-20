@@ -69,7 +69,9 @@ vulkan() {
 }
 
 d3d12() {
-	local dxc=${DXC:-$(ls "/c/Program Files (x86)/Windows Kits/10"/bin/10.*/x64/dxc.exe 2>/dev/null | sort -V | tail -1)} e options
+	local arch=x64
+	if gcc -dumpmachine | grep -q '^aarch64-'; then arch=arm64; fi
+	local dxc=${DXC:-$(ls "/c/Program Files (x86)/Windows Kits/10"/bin/10.*/"$arch"/dxc.exe 2>/dev/null | sort -V | tail -1)} e options
 	[ -n "$dxc" ] || { skip "no dxc.exe of a Windows SDK"; return; }
 	cp "$here"/../examples/d3d12/{triangle.fdg,d3d.fdg,d3d.c} .
 	shader hlsl scene.hlsl

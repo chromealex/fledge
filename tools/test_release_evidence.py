@@ -246,6 +246,17 @@ class Evidence(unittest.TestCase):
         road = roadmap((root / re_.ROADMAP).read_text(encoding="utf-8"))
         self.assertEqual(plan_errors(plan, road, lambda p: (root / p).read_text(encoding="utf-8")), [])
 
+    def test_windows_arm64_workflow(self):
+        yml = (re_.ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        arm = "aarch64-pc-windows-gnullvm"
+        for options in ("parts: true", "ext: zip"):
+            self.assertIn(f"target: {arm}, os: windows-11-arm, {options}", yml)
+        parts = yml.split("\n  test:\n")[1].split("\n  install:\n")[0]
+        self.assertIn(f"matrix.target == '{arm}' && 'windows-11-arm'", parts)
+        self.assertIn(arm, parts.split("target: [")[1].split("]")[0].split(", "))
+        self.assertIn("part: [language, std, graphics]", parts)
+        self.assertIn(f"fledge-{arm}", (re_.ROOT / "install.ps1").read_text(encoding="utf-8"))
+
     def test_expanded_scope(self):
         plan = load((re_.ROOT / re_.PLAN).read_text(encoding="utf-8"), "plan")
         items = {i["id"]: i for s in plan["stages"].values() for i in s["items"]}
@@ -262,8 +273,11 @@ class Evidence(unittest.TestCase):
         for key in ("10.1", "23.1", "24.4"):
             self.assertEqual(items[key]["jobs"], "release")
         jobs = plan["job_lists"]["release"]
-        for action in ("build", "install"):
-            self.assertTrue(any(j.startswith(action + " aarch64-pc-windows-") for j in jobs))
+        arm = "aarch64-pc-windows-gnullvm"
+        self.assertIn(f"build {arm}", jobs)
+        self.assertIn(f"install {arm}", jobs)
+        for part in ("language", "std", "graphics"):
+            self.assertIn(f"test {arm} {part}", jobs)
 
 
 if __name__ == "__main__":

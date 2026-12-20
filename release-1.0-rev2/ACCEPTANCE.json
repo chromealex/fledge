@@ -9,19 +9,22 @@
    "build x86_64-unknown-linux-gnu",
    "build aarch64-unknown-linux-gnu",
    "build x86_64-pc-windows-gnu",
-   "build aarch64-pc-windows-msvc",
+   "build aarch64-pc-windows-gnullvm",
    "test x86_64-apple-darwin language",
    "test x86_64-apple-darwin std",
    "test x86_64-apple-darwin graphics",
    "test x86_64-pc-windows-gnu language",
    "test x86_64-pc-windows-gnu std",
    "test x86_64-pc-windows-gnu graphics",
+   "test aarch64-pc-windows-gnullvm language",
+   "test aarch64-pc-windows-gnullvm std",
+   "test aarch64-pc-windows-gnullvm graphics",
    "install aarch64-apple-darwin",
    "install x86_64-apple-darwin",
    "install x86_64-unknown-linux-gnu",
    "install aarch64-unknown-linux-gnu",
    "install x86_64-pc-windows-gnu",
-   "install aarch64-pc-windows-msvc",
+   "install aarch64-pc-windows-gnullvm",
    "install x86_64-unknown-linux-gnu with glibc 2.34",
    "install aarch64-unknown-linux-gnu with glibc 2.34"
   ]
@@ -46,7 +49,7 @@
     },
     {
      "id": "01.3",
-     "what": "The full test suite passes in CI on Linux x64, Linux arm64, macOS arm64 and Windows x64",
+     "what": "The full test suite passes in CI on Linux x64, Linux arm64, macOS arm64, Windows x64 and Windows arm64",
      "needs": [
       "ci"
      ]

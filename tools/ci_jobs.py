@@ -12,9 +12,10 @@ import json, os, re, subprocess, sys
 
 # the jobs of ci.yml with a matrix: their names there
 MATRIX = {
-    "test": ["linux-x86-64", "linux-arm64", "windows-x64", "windows-x64-std", "windows-x64-graphics"],
+    "test": ["linux-x86-64", "linux-arm64", "windows-x64", "windows-x64-std", "windows-x64-graphics",
+             "windows-arm64", "windows-arm64-std", "windows-arm64-graphics"],
     "test-macos": ["macos-arm64", "macos-x86-64", "macos-x86-64-std"],
-    "install": ["linux-x86-64", "linux-arm64", "windows-x64"],
+    "install": ["linux-x86-64", "linux-arm64", "windows-x64", "windows-arm64"],
     "install-macos": ["macos-arm64"],
     "mobile": ["ios-simulator", "android-emulator", "wasm"],
     "oldest-macos": ["arm64", "x86-64"],
@@ -83,6 +84,11 @@ def test():
     yml = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.github/workflows/ci.yml"), encoding="utf-8").read().split("\njobs:\n")[1]
     jobs = dict(re.findall(r"^  ([a-z0-9-]+):\n(.*?)(?=^  [a-z0-9-]+:\n|\Z)", yml, re.M | re.S))
     assert set(jobs) == set(p) | {"plan", "complete"}, f"ci.yml has {sorted(jobs)}, tools/ci_jobs.py {sorted(p)}"
+    for suffix, part in [("", "language"), ("-std", "std"), ("-graphics", "graphics")]:
+        name = "windows-arm64" + suffix
+        assert name in p["test"] and f'"{name}":"windows-11-arm"' in jobs["test"]
+        assert f'"{name}":"{part}"' in jobs["test"]
+    assert "windows-arm64" in p["install"] and '"windows-arm64":"windows-11-arm"' in jobs["install"]
     for j in p:
         text = jobs[j]
         assert re.search(r"^    needs: (plan$|\[plan, )", text, re.M), f"job {j} of ci.yml does not wait for plan"

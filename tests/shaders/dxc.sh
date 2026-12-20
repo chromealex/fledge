@@ -3,14 +3,16 @@
 # the HLSL names, which tests/shaders.sh cannot do elsewhere: glslang has no 16-bit buffers, ray queries,
 # mesh shaders or int64_t. A missing dxc is a failure, not a skip. Then the f16, ray query, mesh, logic, uniform array, rewrite, loop and name samples run on
 # WARP and must agree with the CPU (tests/shaders/gpu.py); where WARP lacks a feature it says `compiled, not run`.
-# CI runs it on windows-x64 as a step of its own, not from tests/run.sh. DXC=PATH gives another dxc.
+# CI runs it on Windows as a step of its own, not from tests/run.sh. DXC=PATH gives another dxc.
 # Usage: tests/shaders/dxc.sh [path to fledge]
 cd "$(dirname "$0")/../.." || exit 1
 fledge=${1:-target/release/fledge}
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
 kits="/c/Program Files (x86)/Windows Kits/10"
-dxc=${DXC:-$(ls "$kits"/bin/10.*/x64/dxc.exe 2>/dev/null | sort -V | tail -1)}
+arch=x64
+if gcc -dumpmachine | grep -q '^aarch64-'; then arch=arm64; fi
+dxc=${DXC:-$(ls "$kits"/bin/10.*/"$arch"/dxc.exe 2>/dev/null | sort -V | tail -1)}
 [ -n "$dxc" ] && [ -x "$dxc" ] || { echo "FAIL dxc.sh: no dxc.exe in the Windows SDK"; exit 1; }
 echo "$dxc: $("$dxc" --version 2>&1 | head -1)"
 dir=$(mktemp -d)
@@ -35,8 +37,8 @@ echo "dxc compiled $n entry points"
 
 # the host, with the MSVC of the runner
 vs=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath | tr -d '\r')
-printf '@call "%s\\VC\\Auxiliary\\Build\\vcvars64.bat" >nul\r\n@cd /d "%s"\r\n@cl /nologo /std:c++17 /EHsc /O2 "%s" d3d12.lib dxgi.lib\r\n' \
-    "$vs" "$(cygpath -w "$dir")" "$(cygpath -wa tests/shaders/host/d3d12run.cpp)" >"$dir/build.bat"
+printf '@call "%s\\VC\\Auxiliary\\Build\\vcvarsall.bat" %s >nul\r\n@cd /d "%s"\r\n@cl /nologo /std:c++17 /EHsc /O2 "%s" d3d12.lib dxgi.lib\r\n' \
+    "$vs" "$arch" "$(cygpath -w "$dir")" "$(cygpath -wa tests/shaders/host/d3d12run.cpp)" >"$dir/build.bat"
 cmd //c "$(cygpath -w "$dir/build.bat")" >"$dir/log" 2>&1 || fail "d3d12run does not build: $(head -c 3000 "$dir/log")"
 if [ -f "$dir/d3d12run.exe" ]; then
     for s in half rayquery mesh logic uniforms fixed bigbuffer culldraws loops samename; do

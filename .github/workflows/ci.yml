@@ -1,4 +1,4 @@
-# Builds the compiler and runs the whole suite (tests/run.sh: tests/ok and every tests/*.sh) on Linux (x86-64, arm64), macOS (arm64) and Windows (x64).
+# Builds the compiler and runs the whole suite (tests/run.sh: tests/ok and every tests/*.sh) on Linux (x86-64, arm64), macOS (arm64) and Windows (x64, arm64).
 # Windows is slow, so each part of tests/parts is a job of its own there. Every job builds the compiler itself: with the
 # cache that takes about 3 minutes, and waiting for a common build would take longer. Intel Macs run the parts language
 # and std, and the Metal tests in a job of their own.
@@ -58,7 +58,7 @@ jobs:
     if: needs.plan.outputs.test != '[]'
     concurrency:
       group: test-${{ matrix.name }}-${{ needs.plan.outputs.group }}
-    runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm"}')[matrix.name] || 'windows-latest' }}
+    runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm","windows-arm64":"windows-11-arm","windows-arm64-std":"windows-11-arm","windows-arm64-graphics":"windows-11-arm"}')[matrix.name] || 'windows-latest' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -66,7 +66,7 @@ jobs:
         name: ${{ fromJSON(needs.plan.outputs.test) }}
     env: &test-env
       # the part of tests/parts that the job runs; none: all of them
-      PART: ${{ fromJSON('{"macos-x86-64":"language","macos-x86-64-std":"std","windows-x64":"language","windows-x64-std":"std","windows-x64-graphics":"graphics"}')[matrix.name] }}
+      PART: ${{ fromJSON('{"macos-x86-64":"language","macos-x86-64-std":"std","windows-x64":"language","windows-x64-std":"std","windows-x64-graphics":"graphics","windows-arm64":"language","windows-arm64-std":"std","windows-arm64-graphics":"graphics"}')[matrix.name] }}
     defaults: &test-defaults
       run:
         shell: bash # Git Bash on Windows
@@ -75,8 +75,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         if: runner.os != 'Windows'
       # Windows: the GNU toolchain of Rust and MinGW-w64 gcc (preinstalled on the runner), see README
-      - name: Rust for MinGW (Windows)
-        if: runner.os == 'Windows'
+      - uses: ./.github/actions/windows-arm64
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        with:
+          rust: 'true'
+      - name: Rust for MinGW (Windows x64)
+        if: runner.os == 'Windows' && runner.arch == 'X64'
         run: |
           rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
           rustup default stable-x86_64-pc-windows-gnu
@@ -136,7 +140,7 @@ jobs:
           retention-days: 3
       # the output of tests/asm_ref.sh: which vector code this processor ran against its plain version
       - name: vector code
-        if: ${{ !cancelled() && env.PART != 'std' && matrix.name != 'windows-x64' && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && env.PART != 'std' && matrix.name != 'windows-x64' && matrix.name != 'windows-arm64' && steps.build.outcome == 'success' }}
         run: bash tests/asm_ref.sh
       # the archive of a release (tools/dist.sh), installed on a clean runner by the job install below
       - name: pack
@@ -284,7 +288,7 @@ jobs:
     if: ${{ !cancelled() && needs.test.result != 'cancelled' && needs.plan.outputs.install != '[]' }}
     concurrency:
       group: install-${{ matrix.name }}-${{ needs.plan.outputs.group }}
-    runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm","windows-x64":"windows-latest"}')[matrix.name] }}
+    runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm","windows-x64":"windows-latest","windows-arm64":"windows-11-arm"}')[matrix.name] }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -293,6 +297,8 @@ jobs:
     defaults: *test-defaults
     steps: &install-steps
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/windows-arm64
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
       - uses: actions/download-artifact@v4
         with:
           name: dist-${{ matrix.name }}

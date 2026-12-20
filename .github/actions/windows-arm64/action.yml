@@ -1,0 +1,35 @@
+name: Windows ARM64 toolchain
+description: Native MinGW-w64 and optional Rust for the compiler and archive tests
+inputs:
+  rust:
+    description: Install the matching Rust toolchain
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: msys2/setup-msys2@v2
+      id: msys2
+      with:
+        msystem: CLANGARM64
+        install: mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-gcc-compat
+    - shell: bash
+      env:
+        MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+      run: |
+        echo "$MSYS2_LOCATION\clangarm64\bin" >> "$GITHUB_PATH"
+        python3 --version || { mkdir -p ~/bin && printf '#!/bin/sh\nexec python "$@"\n' > ~/bin/python3 && cygpath -w ~/bin >> "$GITHUB_PATH"; }
+    - shell: bash
+      run: |
+        test "$RUNNER_ARCH" = ARM64
+        aarch64-w64-mingw32-clang -dumpmachine | grep -q '^aarch64-.*windows-gnu'
+        gcc -dumpmachine | grep -q '^aarch64-.*windows-gnu'
+        llvm-ar --version
+    - if: inputs.rust == 'true'
+      shell: bash
+      run: |
+        rustup toolchain install stable-aarch64-pc-windows-gnullvm --profile minimal
+        rustup default stable-aarch64-pc-windows-gnullvm
+        rustc -vV | grep -q '^host: aarch64-pc-windows-gnullvm'
+        echo "CC_aarch64_pc_windows_gnullvm=aarch64-w64-mingw32-clang" >> "$GITHUB_ENV"
+        echo "AR_aarch64_pc_windows_gnullvm=llvm-ar" >> "$GITHUB_ENV"
+        echo "CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_LINKER=aarch64-w64-mingw32-clang" >> "$GITHUB_ENV"

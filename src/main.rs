@@ -1041,7 +1041,8 @@ fn headers(args: &[String]) {
 }
 
 fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), String> {
-    let mut m = ObjectModule::new(ObjectBuilder::new(isa(true, false), "fledge", default_libcall_names()).unwrap());
+    let arm_coff = cfg!(all(windows, target_arch = "aarch64"));
+    let mut m = ObjectModule::new(ObjectBuilder::new(isa(!arm_coff, false), "fledge", default_libcall_names()).unwrap());
     let c = clif::compile(&mut m, p, false, None, &[], (0, 0));
     // int main(int argc, char **argv) { tn_init(); tn_set_traps(table); tn_set_args(argc, argv); fledge_main(); return tn_finish(); }
     let mut ctx = m.make_context();
@@ -1115,6 +1116,9 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
         }
     }
     b.finalize(m.target_config());
+    if arm_coff {
+        clif::far_symbols(&mut ctx);
+    }
     m.define_function(id, &mut ctx).unwrap();
     let (o, a) = (dir.join("o.o"), dir.join("rt.a"));
     std::fs::write(&o, m.finish().emit().unwrap()).map_err(|e| e.to_string())?;
@@ -1229,7 +1233,10 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
     for (name, code) in stdlib::STD_C.iter().filter(|m| p.native.std.iter().any(|n| n == m.0)) {
         std_c += &format!("\n// std/{name}.c\n{code}");
     }
-    let c = cgen::emit_with(p, RUNTIME_C, &std_c, asan, dbg.map(|d| d.0), fledge::trace() && lib.is_none(), lib);
+    // LLD for ARM64 COFF has no relocatable link (-r). Keep the runtime and Fledge
+    // definitions private to the single translation unit in a static library.
+    let one = asan || (cfg!(all(windows, target_arch = "aarch64")) && cross.is_none() && lib.is_some_and(|(l, _)| !l.shared));
+    let c = cgen::emit_with(p, RUNTIME_C, &std_c, one, dbg.map(|d| d.0), fledge::trace() && lib.is_none(), lib);
     if let Some(keep) = keep {
         // the whole program in one file
         std::fs::write(keep, &cgen::emit_with(p, RUNTIME_C, &std_c, true, dbg.map(|d| d.0), fledge::trace() && lib.is_none(), lib).units[0]).map_err(|e| format!("cannot write {keep}: {e}"))?;
@@ -1284,7 +1291,7 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
         flags.push("-fvisibility=hidden".into());
         if !cfg!(windows) {
             flags.push("-fPIC".into());
-        } else {
+        } else if cfg!(target_arch = "x86_64") {
             // MinGW reaches variables of other units through .refptr COMDAT sections, which the linker merges by
             // name across libraries: two Fledge libraries would share one runtime's variables. The small model
             // reaches them directly (the library is far below 2 GB).
@@ -1392,14 +1399,18 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
     if time {
         eprintln!("compile: {:.3} ms, {} of {} units, {} at a time", t.elapsed().as_secs_f64() * 1e3, todo.len(), texts.len(), jobs.min(todo.len()));
     }
-    if !asan {
+    if !one {
         objs.push(rt); // else the runtime is in the one unit
     }
     let mut rt_a = None;
     if !p.native.std.is_empty() {
         // vendored libraries of standard modules (std/lib/*.c); the linker takes only what is missing
         let a = dir.join("rt.a");
-        std::fs::write(&a, RUNTIME_A).map_err(|e| e.to_string())?;
+        #[cfg(all(windows, target_arch = "aarch64"))]
+        let deps = if one { include_bytes!(concat!(env!("OUT_DIR"), "/libfledgevendor.a")).as_slice() } else { RUNTIME_A };
+        #[cfg(not(all(windows, target_arch = "aarch64")))]
+        let deps = RUNTIME_A;
+        std::fs::write(&a, deps).map_err(|e| e.to_string())?;
         rt_a = Some(a);
     }
     Ok(Objects { objs, cc, rt_a, header: c.header, cflags: vec![], ar: None })
@@ -1546,6 +1557,13 @@ fn build_lib(p: &ast::Prog, file: &str, dir: &std::path::Path, out: Option<&str>
             cmd.arg("-pthread");
         }
         run(&mut cmd)?;
+    } else if win && cfg!(target_arch = "aarch64") {
+        // The Fledge object is already private (see compile_objects). L flattens
+        // the optional archive of standard module dependencies into the result.
+        let ar = which("llvm-ar").ok_or("llvm-ar is not installed (MSYS2 CLANGARM64)")?;
+        let archive = dir.join("static.a");
+        run(std::process::Command::new(ar).arg("rcsL").arg(&archive).args(&objs))?;
+        std::fs::copy(&archive, &out).map_err(|e| e.to_string())?;
     } else {
         // one object in which only the exported names are global: the runtime of two Fledge libraries, or a
         // function of the host, cannot clash with it
