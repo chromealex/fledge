@@ -29,6 +29,18 @@ across its threads for each run before taking the median. More than one core can
 `THREADS` counts workers. Fledge can also run the producer and collector on separate cores.
 Go limits simultaneous Go execution with `GOMAXPROCS`. Compare both times at each worker count.
 
+## Fledge channel latency
+
+Run this separately from the throughput comparison. Build each revision from the repository root
+with `target/release/fledge build --release bench/parallel/channel_latency.fdg -o target/latency`.
+Run `target/latency` on an idle machine. Omit `--release` for the fast build. Alternate the revisions
+over several runs and compare the same rows.
+
+A sender measures the time from the first send until the reply for the whole batch. A worker
+checks each value and replies after the last one. The gap before a batch, the first exchange
+on each channel and sorting are outside the samples. The last three columns are nearest-rank
+percentiles in nanoseconds. A batch of 128 on a channel of 64 needs the receiver to make progress.
+
 ## Rules for the programs
 
 - Same algorithm in every language, identical output (checked against `ref.py` at the check size and against each

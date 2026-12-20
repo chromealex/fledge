@@ -1,0 +1,46 @@
+use time
+
+fn answer(input: chan[int], out: chan[int], size: int) {
+	var i = 0
+	for x in input {
+		assert x==i
+		i += 1
+		if i%size==0 { send(out, i) }
+	}
+}
+
+fn probe(cap: int, size: int, gap: int, n: int) {
+	let c: chan[int] = channel(cap)
+	let d: chan[int] = channel(cap)
+	let t = spawn answer(c,d,size)
+	let vals: [long] = []
+	for i in 0..n+1 {
+		if gap>0 { time.sleep(gap) }
+		let start = time.monotonic()
+		for j in 0..size { send(c, i*size+j) }
+		let got = receive(d)??-1
+		let elapsed = time.monotonic()-start
+		assert got==(i+1)*size
+		if i>0 { push(vals,elapsed) }
+	}
+	close(c)
+	wait(t)
+	close(d)
+	assert len(vals)==n
+	sort(vals)
+	let p50 = vals[(50*n-1)/100]
+	let p95 = vals[(95*n-1)/100]
+	let p99 = vals[(99*n-1)/100]
+	print($"{cap} {size} {gap} {n} {p50} {p95} {p99}")
+}
+fn main() {
+	print("capacity messages gap_ms samples p50_ns p95_ns p99_ns")
+	probe(1,1,0,5000)
+	probe(64,1,0,5000)
+	probe(1024,1,0,5000)
+	probe(1024,1,2,100)
+	probe(64,32,0,500)
+	probe(64,128,0,500)
+	probe(1024,32,0,500)
+	probe(1024,128,0,500)
+}
