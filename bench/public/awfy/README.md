@@ -36,6 +36,8 @@ versions class by class and method by method:
   calls a named function.
 - Exceptions of the originals (failed checks, "not implemented") print a message and exit with status 1; Json's
   ParseException is a Fledge error (`T!E`) passed up with `?`.
+- NBody keeps the first body's velocity in local variables while it visits the remaining bodies.
+  It writes that velocity back after the last pair. The pair order and the energy checks are unchanged.
 - Queens creates its benchmark object inside each inner iteration. The four arrays are still allocated for each
   of the ten searches. The object and its arrays can be reclaimed as soon as the count and checksum are checked.
 - Towers passes the optional disk link from pop to push. The same link moves between piles.
@@ -62,7 +64,14 @@ this setup and the original result checks.
 
 ## Results
 
-The latest runs of [Bounce](bounce-20dec.jsonl), [Mandelbrot](mandelbrot-20dec.jsonl),
+The December 21 repeat uses interleaved rounds for [Queens](queens-21dec.jsonl), [Mandelbrot](mandelbrot-21dec.jsonl), [Sieve](sieve-21dec.jsonl), [NBody](nbody-21dec.jsonl).
+These runs used the compiler from `0c16caaf` with the ports from `4763811b` and `b787d8b3`.
+The harness checks every launch. The charts take the best time and memory separately.
+The website also shows the median and range of each program's run times.
+Background activity can affect close results.
+
+
+The December 20 runs of [Bounce](bounce-20dec.jsonl), [Mandelbrot](mandelbrot-20dec.jsonl),
 [NBody](nbody-20dec.jsonl), [Permute](permute-20dec.jsonl), [Queens](queens-20dec.jsonl)
 and [Sieve](sieve-20dec.jsonl) include the time and peak memory of every launch.
 The tables take each minimum separately. These six tasks used the compiler from `aa1133b3`,
@@ -70,7 +79,7 @@ the steady clock and the same 14 implementations for every task. Other applicati
 The first diagnostic series of [Queens](queens-load-20dec.jsonl), [Permute](permute-load-20dec.jsonl),
 [Bounce](bounce-load-20dec.jsonl), [Mandelbrot](mandelbrot-load-20dec.jsonl),
 [NBody](nbody-load-20dec.jsonl) and [Sieve](sieve-load-20dec.jsonl) ran under heavy load.
-The tables use the entire second series. A large external build restarted during the second group.
+The December 20 figures use the entire second series. A large external build restarted during the second group.
 Treat small differences with caution. No samples were pooled across series.
 
 The 20 December runs of [Towers](towers-20dec.jsonl) and [List](list-20dec.jsonl) include each
@@ -83,7 +92,7 @@ The compiler used for these two runs was built at `2845b4ea`.
 
 ### compiled: run time, seconds
 
-<!-- chart: public-awfy-compiled-time unit=" s" title="Are We Fast Yet, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-20, load 8-81, best of 3–5, measured under load" -->
+<!-- chart: public-awfy-compiled-time unit=" s" title="Are We Fast Yet, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 8-47, best of 3–5, measured under load" -->
 ![Are We Fast Yet, compiled: run time, seconds](../../charts/public-awfy-compiled-time.svg)
 
 | | Fledge release | Fledge fast | C++ | Java | C# |
@@ -95,17 +104,17 @@ The compiler used for these two runs was built at `2845b4ea`.
 | Havlak 10 x 1500 | 🟢 **0.503** | 0.723 | 1.2 | 0.572 | 🔴 1.44 |
 | Bounce 10 x 1500 | 0.102 | 🔴 0.29 | 🟢 **0.0911** | 0.135 | 0.256 |
 | List 10 x 1500 | 0.304 | 🔴 0.83 | 🟢 **0.162** | 0.231 | 0.446 |
-| Mandelbrot 10 x 500 | 0.449 | 🔴 0.555 | 🟢 **0.417** | 🔴 0.56 | 0.513 |
-| NBody 10 x 250000 | 0.169 | 0.148 | 🟢 **0.0987** | 0.297 | 🔴 0.365 |
+| Mandelbrot 10 x 500 | 0.391 | 0.453 | 🟢 **0.375** | 🔴 0.502 | 0.472 |
+| NBody 10 x 250000 | 0.119 | 0.129 | 🟢 **0.087** | 0.262 | 🔴 0.437 |
 | Permute 10 x 1000 | 0.183 | 0.268 | 🟢 **0.143** | 0.259 | 🔴 0.325 |
-| Queens 10 x 1000 | 0.101 | 0.271 | 🟢 **0.0859** | 0.156 | 🔴 0.3 |
-| Sieve 10 x 3000 | 🟢 **0.344** | 🔴 0.459 | 🟢 **0.348** | 🔴 0.466 | 0.402 |
+| Queens 10 x 1000 | 0.14 | 0.338 | 🟢 **0.108** | 0.264 | 🔴 0.361 |
+| Sieve 10 x 3000 | 🟢 **0.301** | 0.464 | 0.345 | 🔴 0.483 | 0.429 |
 | Storage 10 x 1000 | 🟢 **0.252** | 0.752 | 🔴 3.51 | 0.633 | 0.699 |
 | Towers 10 x 600 | 0.142 | 0.312 | 🟢 **0.0949** | 0.172 | 🔴 0.392 |
 
 ### compiled: peak memory, MB
 
-<!-- chart: public-awfy-compiled-memory unit=" MB" title="Are We Fast Yet, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-20, load 8-81, best of 3–5, measured under load" -->
+<!-- chart: public-awfy-compiled-memory unit=" MB" title="Are We Fast Yet, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 8-47, best of 3–5, measured under load" -->
 ![Are We Fast Yet, compiled: peak memory, MB](../../charts/public-awfy-compiled-memory.svg)
 
 | | Fledge release | Fledge fast | C++ | Java | C# |
@@ -117,17 +126,17 @@ The compiler used for these two runs was built at `2845b4ea`.
 | Havlak 10 x 1500 | 398 | 378 | 🟢 **38.1** | 🔴 553 | 68.2 |
 | Bounce 10 x 1500 | 1.3 | 1.3 | 🟢 **1.2** | 🔴 66.5 | 44.4 |
 | List 10 x 1500 | 🟢 **1.3** | 🟢 **1.3** | 1.8 | 🔴 47 | 44 |
-| Mandelbrot 10 x 500 | 1.3 | 1.3 | 🟢 **1.2** | 🔴 37.9 | 🔴 36.9 |
-| NBody 10 x 250000 | 🟢 **1.3** | 🟢 **1.3** | 🟢 **1.3** | 🔴 41.3 | 36.8 |
+| Mandelbrot 10 x 500 | 1.3 | 1.3 | 🟢 **1.2** | 🔴 38 | 36.7 |
+| NBody 10 x 250000 | 🟢 **1.3** | 🟢 **1.3** | 🟢 **1.3** | 🔴 43.6 | 37 |
 | Permute 10 x 1000 | 🟢 **1.8** | 🟢 **1.8** | 🟢 **1.8** | 🔴 42 | 37.4 |
-| Queens 10 x 1000 | 14.2 | 14.2 | 🟢 **1.7** | 🔴 54.8 | 45.3 |
-| Sieve 10 x 3000 | 2.1 | 2.1 | 🟢 **1.2** | 🔴 167 | 46.1 |
+| Queens 10 x 1000 | 🟢 **1.3** | 🟢 **1.3** | 1.7 | 🔴 54.4 | 45.8 |
+| Sieve 10 x 3000 | 2 | 2 | 🟢 **1.2** | 🔴 167 | 45.6 |
 | Storage 10 x 1000 | 🟢 **1.7** | 🟢 **1.7** | 8.1 | 🔴 249 | 46.1 |
 | Towers 10 x 600 | 4 | 4 | 🟢 **1.7** | 🔴 42.9 | 38.9 |
 
 ### interpreters: run time, seconds
 
-<!-- chart: public-awfy-interp-time unit=" s" title="Are We Fast Yet, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-20, load 8-81, best of 3–5, measured under load" -->
+<!-- chart: public-awfy-interp-time unit=" s" title="Are We Fast Yet, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 8-47, best of 3–5, measured under load" -->
 ![Are We Fast Yet, interpreters: run time, seconds](../../charts/public-awfy-interp-time.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | Ruby | Lua | LuaJIT |
@@ -139,17 +148,17 @@ The compiler used for these two runs was built at `2845b4ea`.
 | Havlak 1 x 1500 | 1.24 | 🟢 **0.122** | 0.152 | 0.142 | 🔴 5.06 | 0.59 | 0.924 | 3.39 | 1.51 |
 | Bounce 1 x 1500 | 0.272 | 🟢 **0.0381** | 0.0662 | 0.0444 | 🔴 1.89 | 0.0605 | 0.197 | 0.708 | 0.102 |
 | List 1 x 1500 | 1.37 | 0.092 | 0.0788 | 🟢 **0.049** | 🔴 1.48 | 0.229 | 0.182 | 0.647 | 0.0828 |
-| Mandelbrot 1 x 500 | 0.246 | 0.0846 | 0.144 | 0.124 | 🔴 1.64 | 0.162 | 1.2 | 0.457 | 🟢 **0.0741** |
-| NBody 1 x 250000 | 0.247 | 🟢 **0.0598** | 0.145 | 0.11 | 🔴 2.3 | 0.149 | 0.762 | 0.847 | 🟢 **0.0608** |
+| Mandelbrot 1 x 500 | 0.206 | 0.0654 | 0.134 | 0.0809 | 🔴 1.24 | 0.12 | 1.04 | 0.384 | 🟢 **0.0525** |
+| NBody 1 x 250000 | 0.19 | 🟢 **0.0322** | 0.0972 | 0.0766 | 🔴 2.13 | 0.137 | 0.776 | 0.748 | 0.0407 |
 | Permute 1 x 1000 | 0.348 | 0.0362 | 0.0821 | 0.0572 | 🔴 2.73 | 0.17 | 0.331 | 0.801 | 🟢 **0.0279** |
-| Queens 1 x 1000 | 0.239 | 🟢 **0.0355** | 0.0708 | 0.0438 | 🔴 1.17 | 0.0984 | 0.237 | 0.528 | 0.0422 |
-| Sieve 1 x 3000 | 0.279 | 🟢 **0.0685** | 0.147 | 0.126 | 🔴 2.63 | 0.133 | 0.884 | 0.874 | 0.0832 |
+| Queens 1 x 1000 | 0.314 | 🟢 **0.0593** | 0.119 | 0.0777 | 🔴 1.56 | 0.135 | 0.34 | 0.67 | 0.0723 |
+| Sieve 1 x 3000 | 0.313 | 🟢 **0.0644** | 0.142 | 0.142 | 🔴 2.59 | 0.138 | 0.822 | 0.832 | 0.0741 |
 | Storage 1 x 1000 | 0.475 | 🟢 **0.12** | 0.157 | 0.13 | 🔴 2.15 | 0.48 | 0.67 | 1.6 | 0.495 |
 | Towers 1 x 600 | 0.324 | 🟢 **0.0407** | 0.076 | 0.0444 | 🔴 1.84 | 0.152 | 0.282 | 0.699 | 0.0434 |
 
 ### interpreters: peak memory, MB
 
-<!-- chart: public-awfy-interp-memory unit=" MB" title="Are We Fast Yet, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-20, load 8-81, best of 3–5, measured under load" -->
+<!-- chart: public-awfy-interp-memory unit=" MB" title="Are We Fast Yet, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 8-47, best of 3–5, measured under load" -->
 ![Are We Fast Yet, interpreters: peak memory, MB](../../charts/public-awfy-interp-memory.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | Ruby | Lua | LuaJIT |
@@ -161,11 +170,11 @@ The compiler used for these two runs was built at `2845b4ea`.
 | Havlak 1 x 1500 | 🔴 307 | 🔴 306 | 135 | 109 | 🟢 **44.9** | 134 | 50.2 | 79.1 | 70.3 |
 | Bounce 1 x 1500 | 7.4 | 9.3 | 🔴 45.2 | 40.3 | 9.4 | 32.9 | 17.5 | 3.1 | 🟢 **2.2** |
 | List 1 x 1500 | 6.7 | 8.5 | 🔴 42.5 | 33.4 | 8.8 | 40.5 | 15.8 | 2 | 🟢 **1.8** |
-| Mandelbrot 1 x 500 | 6.5 | 8.6 | 🔴 41.6 | 31.2 | 9.1 | 32.2 | 16 | 🟢 **1.5** | 1.7 |
-| NBody 1 x 250000 | 6.8 | 8.9 | 🔴 43.8 | 42.2 | 9.5 | 32.9 | 15.9 | 🟢 **1.5** | 1.7 |
+| Mandelbrot 1 x 500 | 6.4 | 8.6 | 🔴 42.5 | 31.2 | 9.3 | 32.3 | 15.3 | 🟢 **1.5** | 1.7 |
+| NBody 1 x 250000 | 6.9 | 8.9 | 🔴 44.3 | 42.3 | 9.3 | 33 | 16.7 | 🟢 **1.5** | 1.7 |
 | Permute 1 x 1000 | 6.6 | 8.5 | 🔴 40.8 | 32.6 | 8.9 | 38.6 | 16.1 | 2.1 | 🟢 **1.8** |
-| Queens 1 x 1000 | 8 | 9.9 | 🔴 44 | 39.4 | 8.8 | 33.7 | 15.5 | 2.1 | 🟢 **1.9** |
-| Sieve 1 x 3000 | 7.3 | 8.6 | 45.5 | 46.8 | 11.1 | 35 | 🔴 123 | 7.9 | 🟢 **3.2** |
+| Queens 1 x 1000 | 6.5 | 8.8 | 🔴 45.3 | 38.4 | 9.2 | 34.2 | 16.3 | 2.3 | 🟢 **1.9** |
+| Sieve 1 x 3000 | 7.3 | 8.5 | 45.3 | 46.6 | 11.2 | 35.2 | 🔴 125 | 8 | 🟢 **3.3** |
 | Storage 1 x 1000 | 7.7 | 9.8 | 58.3 | 54.7 | 9.5 | 🔴 146 | 17.1 | 22.5 | 🟢 **4.3** |
 | Towers 1 x 600 | 7 | 8.7 | 🔴 40.5 | 34.1 | 9 | 39.1 | 15.8 | 🟢 **2** | 🟢 **2** |
 
@@ -180,11 +189,11 @@ The compiler used for these two runs was built at `2845b4ea`.
 | Havlak | 2026-12-20 22:28 | 🔴 18.8 | 🟢 **15.5** |
 | Bounce | 2026-12-20 23:55 | 🔴 19.7 | 🟢 **17.5** |
 | List | 2026-12-20 23:14 | 🔴 8.9 | 🟢 **7.7** |
-| Mandelbrot | 2026-12-20 23:56 | 🟢 **42.0** | 🔴 70.2 |
-| NBody | 2026-12-20 23:57 | 🟢 **70.2** | 🔴 81.2 |
+| Mandelbrot | 2026-12-21 00:39 | 46.3 | 46.1 |
+| NBody | 2026-12-21 00:41 | 🔴 45.1 | 🟢 **42.8** |
 | Permute | 2026-12-20 23:55 | 🔴 21.7 | 🟢 **19.7** |
-| Queens | 2026-12-20 23:54 | 🔴 22.9 | 🟢 **21.7** |
-| Sieve | 2026-12-20 23:58 | 🔴 81.2 | 🟢 **70.5** |
+| Queens | 2026-12-21 00:38 | 46.7 | 46.3 |
+| Sieve | 2026-12-21 00:39 | 🔴 46.1 | 🟢 **43.4** |
 | Storage | 2026-12-20 21:38 | 🔴 14.8 | 🟢 **13.2** |
 | Towers | 2026-12-20 23:14 | 🔴 9.4 | 🟢 **8.9** |
 
