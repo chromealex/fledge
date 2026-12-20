@@ -133,6 +133,7 @@ WAYS = {
     "function value, returned": ("let f = made(VV)\n\tprint(wait(spawn f()))", "fn made(h: TT) -> fn() -> int { return () => see(h) }\n\n"),
     "channel": ("let h: TT = VV\n\tlet c: chan[TT] = channel(1)\n\tsend(c, h)", ""),
     "mutex": ("let h: TT = VV\n\tlet m = mutex(h)\n\tlock m as x { print(see(x)) }", ""),
+    "cancellation": ("let t = spawn give()\n\tprint(cancel(t))\n\tprint(see(wait(t)))", "fn give() -> TT {\n\tprint(cancelled())\n\treturn VV\n}\n\n"),
     "result of a task": ("let t = spawn give()\n\tprint(see(wait(t)))", "fn give() -> TT { return VV }\n\n"),
     "result of a line": ("parallel {\n\t\tlet a = give()\n\t\tlet b = 1\n\t}\n\tprint(see(a)+b)", "fn give() -> TT { return VV }\n\n"),
     "function value from a line": ("parallel {\n\t\tlet f = made()\n\t\tlet b = 1\n\t}\n\tprint(f()+b)", "fn made() -> fn() -> int {\n\tlet h: TT = VV\n\treturn () => see(h)\n}\n\n"),
@@ -172,6 +173,7 @@ def program(t, v, way):
 # lines above; "" for what brings no value of the program there.
 STATEMENTS = {"For": "parallel for", "Block": "parallel lines", "Lock": "mutex"}
 BUILTINS = {"channel": "channel", "send": "channel", "receive": "channel", "close": "", "wait": "result of a task", "mutex": "mutex", "freeze": "freeze",
+            "cancel": "cancellation", "cancelled": "cancellation",
             "graph": "", "job": "job", "run": "", "ring": "ring", "ring_push": "ring", "ring_pop": "ring", "ring_read": "ring", "ring_write": "ring",
             "atomic": "", "atomic_add": "", "atomic_get": "", "atomic_set": "", "atomic_cas": "", "atomics": ""}  # atomics hold a long
 HANDED = {"fdg_http_serve": "http handler", "fdg_http_start": "http handler", "fdg_jobs_add": "timer", "fdg_websocket_serve": "websocket handler", "fdg_websocket_start": "websocket handler"}
