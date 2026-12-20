@@ -152,7 +152,20 @@ assert all(not k.lower().startswith("fledge") for r in points for k in r.others)
 from embed import run
 from unittest.mock import patch
 from types import SimpleNamespace
-from samples import record, checked_times
+from samples import record, checked_times, paired_medians
+order = []
+def paired(command):
+    order.append(command)
+    return (999 if len(order) <= 2 else len(order)), "answer"
+assert paired_medians(paired, {"a": 1, "b": 2}, 2) == {"a": 4.5, "b": 4.5}
+assert order == [1, 2, 2, 1, 1, 2]
+runs = iter([(99, "same"), (1, "wrong"), (2, "same")])
+try:
+    paired_medians(lambda _: next(runs), {"x": []}, 2)
+except ValueError:
+    pass
+else:
+    raise AssertionError("an intermediate mismatched result was lost")
 seen = {}
 record(seen, "test", b"match", "sample")
 record(seen, "test", b"match", "sample")
