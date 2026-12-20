@@ -136,6 +136,21 @@ if "$fledge" build --release --lib static cstruct.fdg -o "$dir/c/libcstruct.a" >
 else
     fail "build cstruct: $(head -c 800 "$dir/log")"
 fi
+# A call into the same library must leave the outer C text valid, including on failure.
+if [ -n "$cxx" ]; then
+    for mode in debug release; do
+        vdir=$dir/visit-$mode
+        mkdir -p "$vdir"
+        opt=
+        [ "$mode" = release ] && opt=--release
+        if "$fledge" build $opt --lib static visit.fdg -o "$vdir/libvisit.a" > "$dir/log" 2>&1 &&
+           $cxx -std=c++11 $flags -I"$vdir" visit.cpp "$vdir/libvisit.a" -lm -pthread -o "$vdir/host" >> "$dir/log" 2>&1; then
+            "$vdir/host" || fail "nested C calls ($mode)"
+        else
+            fail "build nested C calls ($mode): $(head -c 1000 "$dir/log")"
+        fi
+    done
+fi
 # only the exported names are seen from outside of the libraries
 [ -z "$win" ] && ! command -v nm > /dev/null && echo "SKIP export symbols: no nm"
 if [ -z "$win" ] && command -v nm > /dev/null; then
