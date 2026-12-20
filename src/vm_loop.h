@@ -181,6 +181,7 @@ L_LDB: {
 }
 L_LEN: r[ip->a] = LEN(r[ip->b]); STEP();
 L_SQRT: r[ip->a] = FV(sqrt(F(r[ip->b]))); STEP();
+L_HASH: r[ip->a] = tn_hash64((int64_t)r[ip->b], ip->c); STEP();
 L_ROUNDF: r[ip->a] = FV((double)(float)F(r[ip->b])); STEP();
 L_ITOF: r[ip->a] = FV((double)(int64_t)r[ip->b]); STEP();
 L_CALL:

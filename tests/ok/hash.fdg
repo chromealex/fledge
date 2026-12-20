@@ -1,0 +1,19 @@
+// The same key has the same hash in every mode, including inside a generic function.
+enum Color { Red, Green, Blue }
+
+fn key_hash[K: key](x: K) -> long {
+	return hash(x)
+}
+
+test "hash of each kind of key" {
+	assert key_hash(-37)==-3633236979697150645
+	assert key_hash(long(-4000000000))==-5452213957287664205
+	assert key_hash(u64(0xffffffffffffffff))==998462993079277670
+	assert key_hash("")==-2910722463627940701
+	assert key_hash("ab"+"cdefghijk")==-2236537825917139900
+	assert key_hash(Green)==3026680018442020259
+}
+
+fn main() {
+	print("ok")
+}
