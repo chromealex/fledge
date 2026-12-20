@@ -77,6 +77,61 @@ pub fn direct_arguments(p: &mut Prog) {
     }
 }
 
+/// A fresh SQLite statement belongs to its Rows, outside the Fledge arena.
+/// An unused binding of `sqlite.query(...)?` cannot be stopped by the user.
+/// Close it on the success path, without stepping it or changing the error
+/// path. Run after lift, so each capture is a visible use at the closure site.
+pub(crate) fn close_unused_queries(p: &mut Prog) {
+    let sqlite = |f: &Func| p.std_at(f.sp) == Some("sqlite");
+    let Some((stop, f)) = p.funcs.iter().enumerate().find(|(_, f)| f.name == "stop" && sqlite(f)) else { return };
+    let [Ty::Struct(s)] = &f.locals[..f.nparams] else { return };
+    // The checked stop parameter identifies Rows by type id even when
+    // module qualification has changed its internal spelling.
+    if p.std_at(p.structs[*s].sp) != Some("sqlite") { return; }
+    let rows = Ty::Struct(*s);
+    let opens: Vec<usize> = p.funcs.iter().enumerate().filter_map(|(id, f)| {
+        (sqlite(f) && matches!(f.name.as_str(), "query" | "query_now")).then_some(id)
+    }).collect();
+    fn visit(b: &mut [Stmt], reads: &[bool], opens: &[usize], stop: usize, rows: &Ty) {
+        for s in b {
+            let m = match &mut s.k {
+                SK::While(_, body) | SK::For(.., body, _) | SK::Each(.., body, _) => {
+                    visit(body, reads, opens, stop, rows);
+                    continue;
+                }
+                SK::If(_, a, b) => {
+                    visit(a, reads, opens, stop, rows);
+                    visit(b, reads, opens, stop, rows);
+                    continue;
+                }
+                SK::Match(m) => { for a in &mut m.arms { visit(&mut a.body, reads, opens, stop, rows); } continue; }
+                SK::Let(_, _, _, false, _, Expr { k: EK::Match(m), ty, .. }, id) if ty == rows && !reads[*id] => m,
+                _ => continue,
+            };
+            let EK::Call(_, _, _, Callee::User(id)) = &m.on.k else { continue };
+            if !opens.contains(id) { continue; }
+            // Only the checker's successful unwrap, never an arbitrary
+            // match or a fallback that could return somebody else's Rows.
+            let [ok, err] = m.arms.as_mut_slice() else { continue };
+            if !ok.pats.is_empty() || !ok.body.is_empty() || err.value.is_some() || !matches!(ok.keys.as_slice(), [Key::Int(0)]) { continue; }
+            let ([(0, bound)], Some(value)) = (ok.binds.as_slice(), &ok.value) else { continue };
+            if crate::fast::var(value) != Some(*bound) || value.ty != *rows { continue; }
+            let sp = value.sp;
+            let k = EK::Call("stop".into(), sp, vec![value.clone()], Callee::User(stop));
+            let call = Expr { k, sp, ty: Ty::Void, rg: Ty::Void.rg(), height: 1, paren: false };
+            ok.body.push(Stmt { k: SK::Expr(call), sp });
+        }
+    }
+    for f in &mut p.funcs {
+        if !f.locals.contains(&rows) { continue; }
+        let mut reads = vec![false; f.locals.len()];
+        each_expr(&mut f.body, &mut |e| {
+            if let EK::Var(_, id) = e.k { reads[id] = true; }
+        });
+        visit(&mut f.body, &reads, &opens, stop, &rows);
+    }
+}
+
 /// Lift the inline function `e` of `parent`, if it is one; the new function gets index `at + made.len()`.
 fn lambda(e: &mut Expr, parent: &Func, at: usize, made: &mut Vec<Func>) {
     let EK::Closure(LAMBDA, v) = &mut e.k else { return };

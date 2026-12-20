@@ -1,0 +1,59 @@
+use sqlite
+
+// Same name and result type as the standard module. This returns a borrowed query.
+fn query_now(q: sqlite.Rows) -> sqlite.Rows! {
+	return q
+}
+
+fn ignored(db: sqlite.Db, sql: str) -> int! {
+	let unused = sqlite.query(db, sql, [])?
+	return 1
+}
+
+test "an unused fresh query still prepares, but never steps" {
+	let db = sqlite.open(":memory:")?
+	sqlite.run(db, "create table t(a)", [])?
+	for i in 0..2000 {
+		let unused = sqlite.query_now(db, "insert into t values(7) returning a", [])?
+		assert ignored(db, "select 1")?==1
+	}
+	assert sqlite.as_int(sqlite.rows(db, "select count(*) from t", [])?[0][0])==0
+	if let _ = ignored(db, "select missing from t") { assert false } else e { assert contains(e, "no such column") }
+	sqlite.close(db)
+}
+
+test "aliases, captures and a user query_now keep the original cursor" {
+	let db = sqlite.open(":memory:")?
+	let q = sqlite.query(db, "select 7 union all select 8", [])?
+	let alias = q
+	let unused = query_now(q)?
+	assert sqlite.as_int((sqlite.next(alias)??[sqlite.Null])[0])==7
+	assert sqlite.as_int((sqlite.next(q)??[sqlite.Null])[0])==8
+	sqlite.stop(q)
+	sqlite.stop(alias)
+	assert sqlite.next(q)==none
+	let next = sqlite.query_now(db, "select 9", [])?
+	let read: fn() -> long = () => sqlite.as_int((sqlite.next(next)??[sqlite.Null])[0])
+	assert read()==9
+	assert read()==0
+	sqlite.close(db)
+}
+
+test "deferred errors survive stop and reuse of a statement" {
+	let db = sqlite.open(":memory:")?
+	let q = sqlite.query_now(db, "select 1 union all select abs(?)", [sqlite.Int(-9223372036854775807-1)])?
+	let keep = [q]
+	for i in 0..20 {
+		let unused = sqlite.query_now(db, "select 1 union all select abs(?)", [sqlite.Int(4)])?
+	}
+	assert sqlite.as_int((sqlite.next(keep[0])??[sqlite.Null])[0])==1
+	assert sqlite.next(keep[0])==none
+	assert contains(sqlite.err(q), "integer overflow")
+	sqlite.stop(q)
+	sqlite.stop(keep[0])
+	sqlite.close(db)
+	assert contains(sqlite.err(q), "integer overflow")
+}
+
+fn main() {
+}

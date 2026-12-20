@@ -757,6 +757,7 @@ impl Files {
     fn prepare(&self, mut prog: Prog) -> Result<Prog, Vec<Diag>> {
         let mut t = std::time::Instant::now();
         crate::lift::lift(&mut prog);
+        crate::lift::close_unused_queries(&mut prog);
         crate::values::copies(&mut prog);
         phase("lift", &mut t);
         // values first: the copies of parallel code are made for the layouts of compiled code; then again for the
