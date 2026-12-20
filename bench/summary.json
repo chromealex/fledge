@@ -1252,7 +1252,7 @@
    "suites": [
     {
      "name": "Hanabi PLB",
-     "measured": "Apple M3 Ultra, 2026-12-18, load 23–89, best of 1–5",
+     "measured": "Apple M3 Ultra, 2026-12-18 – 2026-12-20, load 24–89, best of 1–5",
      "tests": ["nsieve", "merkletrees", "lru", "coro-prime-sieve"]
     }
    ],
@@ -1271,28 +1271,28 @@
      "better": "lower",
      "tests": ["nsieve", "merkletrees", "lru", "coro-prime-sieve"],
      "series": {
-      "fledge": [0.2743, 0.1197, 0.1258, 31.9106],
-      "fledge-fast": [0.3128, 0.2286, 0.1469, 34.7738],
+      "fledge": [0.2743, 0.1197, 0.1156, 31.9106],
+      "fledge-fast": [0.3128, 0.2286, 0.1456, 34.7738],
       "c": [0.2689, null, null, null],
       "cpp": [0.3686, null, null, null],
-      "rust": [0.2876, 1.335, 0.0949, 0.0566],
-      "go": [0.2821, 0.5404, 0.2326, 0.0503],
+      "rust": [0.2876, 1.335, 0.1224, 0.0566],
+      "go": [0.2821, 0.5404, 0.3102, 0.0503],
       "java": [0.4673, 0.2875, null, 0.9617],
-      "csharp": [0.3083, 0.4488, 0.3997, 2.2157]
+      "csharp": [0.3083, 0.4488, 0.3652, 2.2157]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 4},
-      "fledge-fast": {"ratio": 1.29, "tests": 4},
+      "fledge-fast": {"ratio": 1.315, "tests": 4},
       "c": {"ratio": 1.0, "tests": 1},
       "cpp": {"ratio": 1.344, "tests": 1},
-      "rust": {"ratio": 0.354, "tests": 4},
-      "go": {"ratio": 0.339, "tests": 4},
+      "rust": {"ratio": 0.385, "tests": 4},
+      "go": {"ratio": 0.372, "tests": 4},
       "java": {"ratio": 0.498, "tests": 3},
-      "csharp": {"ratio": 0.982, "tests": 4}
+      "csharp": {"ratio": 0.981, "tests": 4}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For each language with multiple programs we show the fastest program and its memory."],
      "source": ["bench/public/hanabi/results.json", "bench/public/hanabi/README.md"],
-     "score": {"wins": 1, "ties": 1, "losses": 2}
+     "score": {"wins": 2, "ties": 1, "losses": 1}
     },
     "memory": {
      "title": "peak memory",
@@ -1302,28 +1302,28 @@
      "better": "lower",
      "tests": ["nsieve", "merkletrees", "lru", "coro-prime-sieve"],
      "series": {
-      "fledge": [40.3, 50.2, 37.9, 39.8],
-      "fledge-fast": [40.3, 50.2, 37.8, 39.9],
+      "fledge": [40.3, 50.2, 1.4, 39.8],
+      "fledge-fast": [40.3, 50.2, 1.4, 39.9],
       "c": [69.5, null, null, null],
       "cpp": [6.1, null, null, null],
       "rust": [69.7, 32.0, 1.5, 3.3],
       "go": [73.2, 38.0, 4.1, 7.6],
       "java": [104.0, 507.2, null, 95.5],
-      "csharp": [110.0, 339.3, 44.8, 86.7]
+      "csharp": [110.0, 339.3, 44.9, 86.7]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 4},
       "fledge-fast": {"ratio": 1.0, "tests": 4},
       "c": {"ratio": 1.725, "tests": 1},
       "cpp": {"ratio": 0.151, "tests": 1},
-      "rust": {"ratio": 0.245, "tests": 4},
-      "go": {"ratio": 0.411, "tests": 4},
+      "rust": {"ratio": 0.559, "tests": 4},
+      "go": {"ratio": 0.936, "tests": 4},
       "java": {"ratio": 3.97, "tests": 3},
-      "csharp": {"ratio": 2.625, "tests": 4}
+      "csharp": {"ratio": 5.992, "tests": 4}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For each language with multiple programs we show the fastest program and its memory."],
      "source": ["bench/public/hanabi/results.json", "bench/public/hanabi/README.md"],
-     "score": {"wins": 0, "ties": 0, "losses": 4}
+     "score": {"wins": 1, "ties": 0, "losses": 3}
     }
    }
   },
@@ -1340,12 +1340,13 @@
     {"id": "node.js", "name": "Node.js", "readme": true},
     {"id": "bun", "name": "Bun", "readme": true},
     {"id": "lua", "name": "Lua", "readme": true},
-    {"id": "php", "name": "PHP", "readme": true}
+    {"id": "php", "name": "PHP", "readme": true},
+    {"id": "ruby", "name": "Ruby", "readme": true}
    ],
    "suites": [
     {
      "name": "Hanabi PLB",
-     "measured": "Apple M3 Ultra, 2026-12-18, load 23–89, best of 1–5",
+     "measured": "Apple M3 Ultra, 2026-12-18 – 2026-12-20, load 24–89, best of 1–5",
      "tests": ["nsieve", "merkletrees", "lru", "coro-prime-sieve"]
     }
    ],
@@ -1364,24 +1365,26 @@
      "better": "lower",
      "tests": ["nsieve", "merkletrees", "lru", "coro-prime-sieve"],
      "series": {
-      "fledge": [0.3003, 0.7298, 0.2751, 35.9181],
-      "fledge-run": [0.0633, 0.0607, 0.0435, 30.6464],
-      "python": [1.2359, 6.3224, 0.417, 0.5406],
-      "pypy": [0.401, 0.2358, 0.1586, null],
-      "node.js": [null, 0.1173, 0.2834, 0.2015],
-      "bun": [null, 0.0689, 0.211, 0.0737],
+      "fledge": [0.3003, 0.7298, 0.2821, 35.9181],
+      "fledge-run": [0.0633, 0.0607, 0.0409, 30.6464],
+      "python": [1.2359, 6.3224, 0.431, 0.5406],
+      "pypy": [0.401, 0.2358, 0.0848, null],
+      "node.js": [null, 0.1173, 0.2323, 0.2015],
+      "bun": [null, 0.0689, 0.1921, 0.0737],
       "lua": [null, 1.7083, null, null],
-      "php": [null, 0.3334, null, null]
+      "php": [null, 0.3334, null, null],
+      "ruby": [null, null, 0.1562, null]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 4},
-      "fledge-run": {"ratio": 0.221, "tests": 4},
-      "python": {"ratio": 0.95, "tests": 4},
-      "pypy": {"ratio": 0.629, "tests": 3},
-      "node.js": {"ratio": 0.097, "tests": 3},
-      "bun": {"ratio": 0.053, "tests": 3},
+      "fledge-run": {"ratio": 0.216, "tests": 4},
+      "python": {"ratio": 0.952, "tests": 4},
+      "pypy": {"ratio": 0.506, "tests": 3},
+      "node.js": {"ratio": 0.091, "tests": 3},
+      "bun": {"ratio": 0.051, "tests": 3},
       "lua": {"ratio": 2.341, "tests": 1},
-      "php": {"ratio": 0.457, "tests": 1}
+      "php": {"ratio": 0.457, "tests": 1},
+      "ruby": {"ratio": 0.554, "tests": 1}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For each language with multiple programs we show the fastest program and its memory."],
      "source": ["bench/public/hanabi/results.json", "bench/public/hanabi/README.md"],
@@ -1395,28 +1398,30 @@
      "better": "lower",
      "tests": ["nsieve", "merkletrees", "lru", "coro-prime-sieve"],
      "series": {
-      "fledge": [14.4, 397.5, 11.2, 147.4],
-      "fledge-run": [16.0, 18.9, 12.3, 117.6],
-      "python": [322.7, 53.5, 18.4, 36.5],
-      "pypy": [135.6, 105.1, 39.1, null],
-      "node.js": [null, 78.3, 40.2, 51.1],
-      "bun": [null, 62.1, 61.4, 35.6],
+      "fledge": [14.4, 397.5, 9.8, 147.4],
+      "fledge-run": [16.0, 18.9, 11.4, 117.6],
+      "python": [322.7, 53.5, 9.9, 36.5],
+      "pypy": [135.6, 105.1, 32.5, null],
+      "node.js": [null, 78.3, 45.7, 51.1],
+      "bun": [null, 62.1, 58.2, 35.6],
       "lua": [null, 50.8, null, null],
-      "php": [null, 42.4, null, null]
+      "php": [null, 42.4, null, null],
+      "ruby": [null, null, 15.5, null]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 4},
-      "fledge-run": {"ratio": 0.464, "tests": 4},
-      "python": {"ratio": 1.052, "tests": 4},
-      "pypy": {"ratio": 2.056, "tests": 3},
-      "node.js": {"ratio": 0.626, "tests": 3},
-      "bun": {"ratio": 0.591, "tests": 3},
+      "fledge-run": {"ratio": 0.471, "tests": 4},
+      "python": {"ratio": 0.93, "tests": 4},
+      "pypy": {"ratio": 2.021, "tests": 3},
+      "node.js": {"ratio": 0.683, "tests": 3},
+      "bun": {"ratio": 0.607, "tests": 3},
       "lua": {"ratio": 0.128, "tests": 1},
-      "php": {"ratio": 0.107, "tests": 1}
+      "php": {"ratio": 0.107, "tests": 1},
+      "ruby": {"ratio": 1.582, "tests": 1}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For each language with multiple programs we show the fastest program and its memory."],
      "source": ["bench/public/hanabi/results.json", "bench/public/hanabi/README.md"],
-     "score": {"wins": 2, "ties": 0, "losses": 2}
+     "score": {"wins": 1, "ties": 1, "losses": 2}
     }
    }
   },

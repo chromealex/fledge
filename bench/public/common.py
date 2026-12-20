@@ -227,8 +227,10 @@ def tables(suite, title):
     loads = [res[t]["load_before"] for t in order] + [res[t]["load_after"] for t in order]
     dates = sorted(res[t]["date"] for t in order)
     loaded = any(res[t].get("under_load") for t in order)
-    cap = f"M3 Ultra, macOS {platform.mac_ver()[0]}, {dates[0][:10]}, load {min(loads):.0f}-{max(loads):.0f}, best of 5" + \
-        (", measured under load" if loaded else "")
+    span = dates[0][:10]
+    if span != dates[-1][:10]:
+        span += " to " + dates[-1][:10]
+    machine = f"M3 Ultra, macOS {platform.mac_ver()[0]}, {span}, load {min(loads):.0f}-{max(loads):.0f}"
     compiled = [c for c, x in suite.COLUMNS.items() if x.kind != "interp"]
     interp = [c for c, x in suite.COLUMNS.items() if x.kind == "interp"]
     if getattr(suite, "COLLAPSE", False):
@@ -243,12 +245,20 @@ def tables(suite, title):
                     if lang not in merged or v["s"] < merged[lang]["s"]:
                         merged[lang] = dict(v, program=c.split(" #")[1] if " #" in c else None)
                 res[t][key] = merged
+    # Do not combine translated Ruby results with native measurements.
+    if any(row.get("native") and "Ruby" in row["interp"] for row in res.values()):
+        for row in res.values():
+            if not row.get("native"):
+                row["interp"].pop("Ruby", None)
     parts, summary = [], {}
     for key, cols, label, fl in (("compiled", compiled, suite.LABEL_FULL, "Fledge release"),
                                  ("interp", interp, suite.LABEL_INTERP, "Fledge interp")):
         rows = [(label(t), res[t][key]) for t in order if res[t][key]]
         if not rows:
             continue
+        runs = [v["runs"] for _, row in rows for v in row.values()]
+        count = str(min(runs)) if min(runs) == max(runs) else f"{min(runs)}–{max(runs)}"
+        cap = f"{machine}, best of {count}" + (", measured under load" if loaded else "")
         for what, unit, name in (("s", " s", "run time, seconds"), ("mb", " MB", "peak memory, MB")):
             chart = f"public-{suite.NAME}-{key}-{'time' if what == 's' else 'memory'}"
             kind = "compiled" if key == "compiled" else "interpreters"
@@ -267,7 +277,7 @@ def tables(suite, title):
     json.dump(summary, open(os.path.join(suite.HERE, "summary.json"), "w"), indent=1)
     loads_txt = "\n".join(f"| {t} | {res[t]['date']} | {res[t]['load_before']} | {res[t]['load_after']} |" for t in order)
     note = ("**Measured under load** (other jobs ran on the machine; load average in the last table): to be re-measured "
-            "on an idle machine. Single runs can be wrong by 50 to 120 ms: [the clock of macOS](../../README.md#the-clock-of-macos).\n\n") if loaded else ""
+            "on an idle machine. Earlier runs on December 18 may be off by 50 to 120 ms. See [the clock of macOS](../../README.md#the-clock-of-macos).\n\n") if loaded else ""
     text = note + "\n".join(parts) + "\n### System load during the runs\n\n| task | started | load before | load after |\n|---|---|---:|---:|\n" + loads_txt + "\n"
     readme = os.path.join(suite.HERE, "README.md")
     r = open(readme).read()

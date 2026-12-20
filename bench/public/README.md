@@ -26,8 +26,8 @@ next to each table; marks as in bench/marks.py (3% tolerance). How far to trust 
   it was falling from 76 when techempower started.
 - plb2, kostya, hanabi and awfy were **measured under load** (load average up to 89), and are to be measured again on
   an idle machine. Small differences in them mean nothing.
-- The Ruby numbers of plb2, kostya, hanabi and awfy are too slow: that Ruby was an x86-64 program under Rosetta. They will
-  be measured again with an ARM64 one; `measure` now stops when a language is not an ARM64 program on an ARM64 Mac.
+- The December 18 Ruby runs used Rosetta. Hanabi LRU was measured again on December 20 with ARM64 Ruby and a steady clock.
+  The Hanabi tables omit the remaining translated runs. The website omits translated Ruby runs in every suite.
 - `measure` compares the output of every run with the reference program's, and drops a column whose output differs.
 
 ## Tests
@@ -58,10 +58,10 @@ interpreter tables). Every loss is listed in QUEUE.md as a final-tuning input.
 | [kostya/benchmarks](kostya/README.md) | compiled, memory | 0 | 0 | 3 | bf-bench (1.3 vs C 1.2); bf-mandel (1.7 vs C 1.5); primes (126 vs C++ 70.2) |
 | [kostya/benchmarks](kostya/README.md) | interpreters, time | 0 | 0 | 3 | bf-bench (21.5 vs Bun 2.44); bf-mandel (226 vs Node.js 28.7); primes (0.445 vs Bun 0.269) |
 | [kostya/benchmarks](kostya/README.md) | interpreters, memory | 2 | 1 | 0 |  |
-| [hanabi1224 PLB](hanabi/README.md) | compiled, time | 1 | 1 | 2 | lru (0.126 vs Rust 0.0949); coro-prime-sieve (31.9 vs Go 0.0503) |
-| [hanabi1224 PLB](hanabi/README.md) | compiled, memory | 0 | 0 | 4 | nsieve (40.3 vs C++ 6.1); merkletrees (50.2 vs Rust 32); lru (37.9 vs Rust 1.5) ... |
-| [hanabi1224 PLB](hanabi/README.md) | interpreters, time | 1 | 0 | 3 | merkletrees (0.73 vs Bun 0.0689); lru (0.275 vs PyPy 0.159); coro-prime-sieve (35.9 vs Bun 0.0737) |
-| [hanabi1224 PLB](hanabi/README.md) | interpreters, memory | 2 | 0 | 2 | merkletrees (398 vs Ruby 40.2); coro-prime-sieve (147 vs Ruby 30.2) |
+| [hanabi1224 PLB](hanabi/README.md) | compiled, time | 2 | 1 | 1 | coro-prime-sieve (31.9 vs Go 0.0503) |
+| [hanabi1224 PLB](hanabi/README.md) | compiled, memory | 1 | 0 | 3 | nsieve (40.3 vs C++ 6.1); merkletrees (50.2 vs Rust 32); coro-prime-sieve (39.8 vs Rust 3.3) |
+| [hanabi1224 PLB](hanabi/README.md) | interpreters, time | 1 | 0 | 3 | merkletrees (0.73 vs Bun 0.0689); lru (0.282 vs PyPy 0.0848); coro-prime-sieve (35.9 vs Bun 0.0737) |
+| [hanabi1224 PLB](hanabi/README.md) | interpreters, memory | 1 | 1 | 2 | merkletrees (398 vs PHP 42.4); coro-prime-sieve (147 vs Bun 35.6) |
 | [Are We Fast Yet](awfy/README.md) | compiled, time | 2 | 1 | 11 | Richards (0.9 vs Java 0.55); CD (0.604 vs C++ 0.3); Havlak (0.828 vs Java 0.507) ... |
 | [Are We Fast Yet](awfy/README.md) | compiled, memory | 4 | 0 | 10 | DeltaBlue (258 vs C++ 22.1); Richards (2.18e+03 vs C++ 1.7); Json (428 vs C++ 4.1) ... |
 | [Are We Fast Yet](awfy/README.md) | interpreters, time | 0 | 0 | 14 | DeltaBlue (0.675 vs Bun 0.0589); Richards (3.68 vs Bun 0.0931); Json (0.409 vs Bun 0.05) ... |
