@@ -786,6 +786,12 @@ static int tn_is_overflow(uintptr_t at, uintptr_t sp) {
 #ifdef __APPLE__
     hi = (uintptr_t)pthread_get_stackaddr_np(pthread_self());
     lo = hi - pthread_get_stacksize_np(pthread_self());
+#elif defined(_WIN32) && defined(__aarch64__)
+    // Windows on ARM64 has no x86 GS segment. The API reports the reserved
+    // stack range, including the guard page, for the current thread or fiber.
+    ULONG_PTR low, high;
+    GetCurrentThreadStackLimits(&low, &high);
+    lo = (uintptr_t)low; hi = (uintptr_t)high;
 #elif defined(_WIN32)
     hi = (uintptr_t)__readgsqword(0x08);   // NT_TIB.StackBase
     lo = (uintptr_t)__readgsqword(0x1478); // TEB.DeallocationStack
