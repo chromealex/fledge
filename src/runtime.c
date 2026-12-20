@@ -6340,10 +6340,24 @@ static tn_chan *tn_chan_new(int64_t n, int64_t line) {
     c->spin = tn_cores() > 1;
     return c;
 }
-// 1: s is in the channel; 0: it is full; -1: it is closed
-static int tn_chan_put(tn_chan *c, const tn_slot *s) {
+#define TN_SEARCH 4
+// On Apple silicon a short yield loop lets many peers retry before the owner
+// publishes the slot. Back off only after failed reservations.
+#if defined(__APPLE__) && defined(__aarch64__)
+enum { TN_CHAN_FIRST = 128, TN_CHAN_LIMIT = 32768 };
+#else
+enum { TN_CHAN_FIRST = 1, TN_CHAN_LIMIT = 64 };
+#endif
+// If the same side already has a full group of waiters, join the shared
+// search after three lost reservations. The counts need only be estimates:
+// the last try under mu never gives up on contention before sleeping.
+static int tn_chan_busy(tn_chan_side *w, int k) {
+    return k >= 512 && __atomic_load_n(&w->awake, __ATOMIC_RELAXED) + __atomic_load_n(&w->asleep, __ATOMIC_RELAXED) >= TN_SEARCH;
+}
+// 1: s is in the channel; 0: full or busy; -1: it is closed
+static int tn_chan_put(tn_chan *c, const tn_slot *s, int optimistic) {
     uint64_t t = __atomic_load_n(&c->tail, __ATOMIC_RELAXED);
-    for (int k = 1;; ) {
+    for (int k = TN_CHAN_FIRST;; ) {
         if (t & 1) return -1;
         uint64_t turn = t;
         tn_cell *x = tn_chan_cell(c, &turn);
@@ -6354,8 +6368,9 @@ static int tn_chan_put(tn_chan *c, const tn_slot *s) {
                 __atomic_store_n(&x->seq, turn + 1, __ATOMIC_RELEASE);
                 return 1;
             }
+            if (optimistic && tn_chan_busy(&c->side[1], k)) return 0;
             for (int i = 0; i < k; i++) tn_pause();
-            if (k < 64) k *= 2;
+            if (k < TN_CHAN_LIMIT) k *= 2;
             t = __atomic_load_n(&c->tail, __ATOMIC_RELAXED);
         } else {
             uint64_t u = __atomic_load_n(&c->tail, __ATOMIC_RELAXED);
@@ -6364,10 +6379,10 @@ static int tn_chan_put(tn_chan *c, const tn_slot *s) {
         }
     }
 }
-// 1: *s is the next value; 0: there is none now; -1: there is none and the channel is closed
-static int tn_chan_take(tn_chan *c, tn_slot *s) {
+// 1: *s is the next value; 0: empty or busy; -1: there is none and the channel is closed
+static int tn_chan_take(tn_chan *c, tn_slot *s, int optimistic) {
     uint64_t h = __atomic_load_n(&c->head, __ATOMIC_RELAXED);
-    for (int k = 1;; ) {
+    for (int k = TN_CHAN_FIRST;; ) {
         uint64_t turn = 2 * h + 1;
         tn_cell *x = tn_chan_cell(c, &turn);
         int64_t d = (int64_t)(__atomic_load_n(&x->seq, __ATOMIC_ACQUIRE) - turn);
@@ -6377,8 +6392,9 @@ static int tn_chan_take(tn_chan *c, tn_slot *s) {
                 __atomic_store_n(&x->seq, turn - 1 + 2 * c->cap, __ATOMIC_RELEASE);
                 return 1;
             }
+            if (optimistic && tn_chan_busy(&c->side[0], k)) return 0;
             for (int i = 0; i < k; i++) tn_pause();
-            if (k < 64) k *= 2;
+            if (k < TN_CHAN_LIMIT) k *= 2;
             h = __atomic_load_n(&c->head, __ATOMIC_RELAXED);
         } else {
             uint64_t u = __atomic_load_n(&c->head, __ATOMIC_RELAXED);
@@ -6410,7 +6426,7 @@ static void tn_chan_tell(tn_chan *c, int put) {
         // normal queue order, so its peer can make progress before it runs again.
         if (c->cap == 1 && !w->list->next) {
             tn_slot *s = w->list->slot;
-            if ((put ? tn_chan_put(c, s) : tn_chan_take(c, s)) > 0) w->list->slot = 0;
+            if ((put ? tn_chan_put(c, s, 0) : tn_chan_take(c, s, 0)) > 0) w->list->slot = 0;
         }
         __atomic_add_fetch(&w->awake, 1, __ATOMIC_RELAXED); // for the thread that wakes
         __atomic_sub_fetch(&w->asleep, 1, __ATOMIC_RELAXED);
@@ -6420,7 +6436,6 @@ static void tn_chan_tell(tn_chan *c, int put) {
 }
 // How long a thread looks again before it sleeps: some 20 us. `pause` takes ten times as long as `yield` or more. Only
 // a few threads of a side do so at a time, and none on a single core, where the other side cannot run meanwhile.
-#define TN_SEARCH 4
 #define TN_ROUNDS 200
 #if defined(__x86_64__) || defined(__i386__)
 #define TN_PAUSES 3
@@ -6435,7 +6450,7 @@ static int tn_chan_wait(tn_chan *c, tn_slot *s, int put, int64_t line) {
         // a channel that is full or empty often is not for long, and sleeping costs two calls of the system
         for (int k = 0; k < TN_ROUNDS && !r && spin; k++) {
             for (int i = 0; i < TN_PAUSES; i++) tn_pause();
-            r = put ? tn_chan_put(c, s) : tn_chan_take(c, s);
+            r = put ? tn_chan_put(c, s, 1) : tn_chan_take(c, s, 1);
         }
         int late = 0, dead = 0;
         if (r) __atomic_sub_fetch(&w->awake, 1, __ATOMIC_RELAXED);
@@ -6444,7 +6459,7 @@ static int tn_chan_wait(tn_chan *c, tn_slot *s, int put, int64_t line) {
             __atomic_add_fetch(&w->asleep, 1, __ATOMIC_RELAXED);
             __atomic_sub_fetch(&w->awake, 1, __ATOMIC_RELAXED);
             __atomic_thread_fence(__ATOMIC_SEQ_CST);
-            r = put ? tn_chan_put(c, s) : tn_chan_take(c, s);
+            r = put ? tn_chan_put(c, s, 0) : tn_chan_take(c, s, 0);
             // a closed channel gets no more values, but one may still be on its way into its cell
             late = !r && __atomic_load_n(&c->tail, __ATOMIC_RELAXED) & 1;
             int parked = !r && !late ? tn_sleep_slot(&w->list, &c->mu, put ? "send" : "receive", line, s) : 0;
@@ -6517,7 +6532,7 @@ static void tn_send(tn_chan *c, tn_arr *x, const tn_str *desc, int64_t line, int
         s = tn_slot_of(&d, x->p, move);
         tn_desc_done(&d);
     }
-    int r = tn_chan_put(c, &s);
+    int r = tn_chan_put(c, &s, 1);
     if (!r) r = tn_chan_wait(c, &s, 1, line);
     if (r > 0) { tn_chan_tell(c, 0); return; }
     tn_slot_drop(&s);
@@ -6526,7 +6541,7 @@ static void tn_send(tn_chan *c, tn_arr *x, const tn_str *desc, int64_t line, int
 }
 // the next value; 0 when c is closed and empty
 static int tn_chan_next(tn_chan *c, tn_slot *s, int64_t line) {
-    int r = tn_chan_take(c, s);
+    int r = tn_chan_take(c, s, 1);
     if (!r) r = tn_chan_wait(c, s, 0, line);
     if (r == -2) tn_dl_raise(line);
     if (r < 0) return 0;
