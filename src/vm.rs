@@ -970,6 +970,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                 let clean = self.c.cleans(None, body);
                 let pool = clean && self.c.facts.objc_body(None, body);
                 let rounds = clean || self.c.overwrites_local(body, prev, from, z);
+                let stack = if rounds { None } else { self.c.local_stack(body, prev, from, z) };
                 // the loop variable cannot change in the body, so it is the counter
                 let i = *id as R;
                 self.ex(from, Some(i));
@@ -987,7 +988,25 @@ impl<'c, 'a> Bc<'c, 'a> {
                 let start = self.here();
                 self.release(mark, pool);
                 self.loops.push(Loop { breaks: vec![], conts: vec![] });
+                // The stack keeps its buffer on pop. Save its old length
+                // and capacity (the second i32 of tn_arr) across the body.
+                let saved = stack.map(|q| {
+                    let (n, cap, mark) = (self.tmp(), self.tmp(), self.tmp());
+                    self.emit(I::Len(n, q as R));
+                    self.emit(I::LdF(cap, q as R, 4, kind(&Ty::Int)));
+                    self.emit(I::Mark(mark));
+                    (q as R, n, cap, mark)
+                });
                 self.block(body);
+                if let Some((q, n, cap, mark)) = saved {
+                    let after = self.tmp();
+                    let full = self.emit(I::JGe(n, cap, NONE));
+                    self.emit(I::Len(after, q));
+                    let kept = self.emit(I::JNe(n, after, NONE));
+                    self.emit(I::Rel(mark, false));
+                    self.patch(full, self.here());
+                    self.patch(kept, self.here());
+                }
                 let l = self.loops.pop().unwrap();
                 let next = self.here();
                 self.emit(I::For(i, end, start));

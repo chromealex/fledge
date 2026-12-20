@@ -193,6 +193,12 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
   a fresh grid from scalar inputs without reading the old grid, even through another parameter.
   Only assignments to cells or scalar locals and assertions using those cells or scalars may follow.
   Calls that could save a row and writes to other containers rule out this reuse.
+- Both interpreters can also reclaim discarded pushes on a private stack. The counted loop must
+  immediately follow an empty array literal bound to a local `q`. Its body must be
+  `push(q, value)` followed by `if len(q)>limit { pop(q) }` with an integer literal or local limit.
+  The bounds and value must be independent of `q`, and the value must neither keep data elsewhere
+  nor take Objective-C objects. A round stays live if the stack kept the item or grew its buffer.
+  Removing the first element instead keeps the newest item alive, so this rule does not cover queues.
 
 ## For the compiler
 
