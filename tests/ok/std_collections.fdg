@@ -130,6 +130,74 @@ test "lru" {
 	assert get(l, "c")??-1==-1&&get(l, "a")??0==5
 }
 
+test "LRU evictions keep a probe chain across the end of the index" {
+	let keys: [int] = []
+	var x = 0
+	while len(keys)<32 {
+		if hash(x)&63==63 {
+			push(keys, x)
+		}
+		x += 1
+	}
+	for cap in [1, 3, 7, 16] {
+		let cache = collections.lru[int, int](cap)
+		for j in 0..len(keys) {
+			put(cache, keys[j], j)
+			put(cache, keys[j], j+100)
+			let n = min(j+1, cap)
+			let order = collections.lru_keys(cache)
+			assert len(cache)==n&&len(order)==n
+			for i in 0..n {
+				assert order[i]==keys[j-i]
+				assert peek(cache, keys[j-i])??-1==j-i+100
+			}
+			if j>=cap {
+				assert !has(cache, keys[j-cap])
+			}
+		}
+	}
+}
+
+test "LRU updates and reads agree with a list at different capacities" {
+	let rng = Rng { s: 208 }
+	for requested in [-2, 0, 1, 2, 5, 15, 17, 41] {
+		let cap = max(1, requested)
+		let cache = collections.lru[str, int](requested)
+		let order: [str] = []
+		let values: {str: int} = {}
+		for round in 0..500 {
+			let key = str(next(rng, 3*cap+1))
+			let at = find(order, key)
+			if next(rng, 4)==0 {
+				if at<0 {
+					assert get(cache, key)??-1==-1
+				} else {
+					assert get(cache, key)??-1==values[key]
+					remove(order, at)
+					insert(order, 0, key)
+				}
+			} else {
+				put(cache, key, round)
+				if at>=0 {
+					remove(order, at)
+				} else if len(order)==cap {
+					let lost = pop(order)
+					assert !has(cache, lost)
+				}
+				insert(order, 0, key)
+				values[key] = round
+			}
+			assert len(cache)==len(order)
+			if round%31==0 {
+				let got = collections.lru_keys(cache)
+				for i in 0..len(order) {
+					assert got[i]==order[i]&&peek(cache, got[i])??-1==values[got[i]]
+				}
+			}
+		}
+	}
+}
+
 test "array helpers" {
 	let a = [1, 3, 3, 5, 8]
 	assert collections.binary_search(a, 5)==3&&collections.binary_search(a, 4)==-1
