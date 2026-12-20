@@ -662,6 +662,30 @@ test "double" {
 
 fledge fix: no
 
+## FDG0032 one value for all places of an array
+
+`array(n, x)` with a named array, map or struct, or one that a call gives, would put the same one into all places. `copy(x)` gives each its own (one level deep; of a struct write `S { ... }`); `map(range(0, n), i => x)` shares it.
+
+```wrong
+fn main() {
+	let row = [0, 0]
+	let grid = array(2, row)
+	grid[0][0] = 1
+	print(grid[1][0])
+}
+```
+
+```right
+fn main() {
+	let row = [0, 0]
+	let grid = array(2, copy(row))
+	grid[0][0] = 1
+	print(grid[1][0])
+}
+```
+
+fledge fix: no
+
 ## FDG1001 index out of range
 
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.

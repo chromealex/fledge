@@ -39,7 +39,7 @@ fn main() {
 	let text = read_file(args()[0])
 	let parts = int(process.env("THREADS")??"28")
 	let empty: {str: int} = {}
-	let maps = array(parts, empty)
+	let maps = map(array(parts, 0), i => empty)
 	parallel for p in 0..parts {
 		maps[p] = count_part(text, int(long(len(text))*p/parts), int(long(len(text))*(p+1)/parts))
 	}

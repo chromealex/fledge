@@ -91,7 +91,8 @@ def program(r):
 	s = ""
 	if let g = receive(cm) {{ for i in 0..11 {{ s += {s_}(g[i])+"," }} }}
 	print("map "+s)
-	let out = array(40, {mk_}(0))
+	let initial = {mk_}(0)
+	let out = map(range(0, 40), i => initial)
 	parallel for i in 0..40 {{ out[i] = {mk_}(i) }}
 	s = ""
 	for v in out {{ s += {s_}(v)+"," }}

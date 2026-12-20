@@ -1,0 +1,116 @@
+struct S2 { xs: [str], n: int }
+struct W { rows: [[str]], lists: [[[str]]], items: [str], more: [str], ss: [S2], by: {int: [str]}, wrap: [S2], n: int }
+fn t(i: int) -> str { return "text number "+str(i)+" that is long enough" }
+fn ts(i: int) -> [str] { return [t(i), t(i+1)] }
+fn junk(i: int) -> int { let w = map(range(0, 60), k => ts(k*7+i))
+	return len(w[9][1]) }
+fn new() -> W { return W { rows: [], lists: [], items: [], more: [], ss: [], by: {}, wrap: [], n: 0 } }
+fn sh(x: [str]) -> str { return join(x, ",") }
+fn out(what: str, w: W) {
+	print(what+" "+str(w.n)+" "+sh(w.items)+" / "+sh(w.more)+" / "+join(map(w.rows, r => sh(r)), "|"))
+	print(join(map(w.lists, l => join(map(l, r => sh(r)), "|")), "#")+" / "+join(map(w.ss, s => sh(s.xs)), "|")+" / "+join(map(w.wrap, s => sh(s.xs)), "|"))
+	for k in keys(w.by) { print(str(k)+sh(w.by[k])) }
+}
+fn arr_lit(w: W, n: int) { for k in 0..n {
+	w.rows = array(3, [t(k), t(k+1)])
+	w.rows[0] = [t(k+2)]
+	w.n += junk(k)
+	w.n += len(w.rows[1][0]) } }
+fn arr_keep(w: W, n: int) { for k in 0..n {
+	if k%4==0 { w.rows = array(3, [t(k), t(k+1)]) }
+	if k%4==1 { w.rows[0] = [t(k+2)] }
+	w.n += junk(k)
+	w.n += len(w.rows[1][0]) } }
+fn arr_made(w: W, n: int) { for k in 0..n {
+	if k%4==0 { w.rows = array(3, copy(ts(k))) }
+	if k%4==1 { w.rows[2] = ts(k) }
+	w.n += junk(k)
+	w.n += len(w.rows[1][0]) } }
+fn arr_let(w: W, n: int) { for k in 0..n {
+	if k%4==0 { let a = array(3, copy(ts(k)))
+		w.rows = a }
+	if k%4==1 { w.rows[2] = [t(k)] }
+	w.n += junk(k)
+	w.n += len(w.rows[1][0]) } }
+fn arr_nest(w: W, n: int) { for k in 0..n {
+	if k%4==0 { w.lists = [array(2, [t(k)]), array(2, [])] }
+	if k%4==1 { w.lists[0][0] = [t(k+3)] }
+	if k%4==2 { push(w.lists[0][1], t(k)) }
+	w.n += junk(k)
+	w.n += len(w.lists[0][1][0]) } }
+fn lit_let(w: W, n: int) { for k in 0..n {
+	if k%3==0 { w.items = [t(k), t(k+1)] }
+	let o = [w.items]
+	push(w.lists, o)
+	if k%3==1 { w.items = [t(k+5)] }
+	if len(w.lists)>4 { remove(w.lists, 0) }
+	w.n += junk(k) } }
+fn lit_struct(w: W, n: int) { for k in 0..n {
+	if k%3==0 { w.items = [t(k), t(k+1)] }
+	let o = S2 { xs: w.items, n: k }
+	push(w.ss, o)
+	if k%3==1 { w.items = [t(k+5)] }
+	if len(w.ss)>4 { remove(w.ss, 0) }
+	w.n += junk(k) } }
+fn lit_push(w: W, n: int) { for k in 0..n {
+	if k%3==0 { w.items = [t(k), t(k+1)] }
+	let o: [[str]] = []
+	push(o, w.items)
+	push(w.lists, o)
+	if k%3==1 { w.items = [t(k+5)] }
+	if len(w.lists)>4 { remove(w.lists, 0) }
+	w.n += junk(k) } }
+fn lit_map(w: W, n: int) { for k in 0..n {
+	if k%3==0 { w.items = [t(k), t(k+1)] }
+	let o: {int: [str]} = {}
+	o[1] = w.items
+	w.by = o
+	if k%3==1 { w.items = [t(k+5)] }
+	w.n += junk(k)
+	w.n += len(w.by[1][0]) } }
+fn filt(w: W, n: int) { for k in 0..n {
+	push(w.ss, S2 { xs: ts(k), n: k })
+	w.wrap = filter(w.ss, s => s.n%2==0)
+	if len(w.ss)>5 { w.ss[0] = S2 { xs: [t(k)], n: k } }
+	if len(w.ss)>8 { remove(w.ss, 1) }
+	w.n += junk(k) } }
+fn maps(w: W, n: int) { for k in 0..n {
+	w.rows = [ts(k), ts(k+1)]
+	w.ss = map(w.rows, r => S2 { xs: r, n: k })
+	w.rows[0] = [t(k)]
+	w.n += junk(k) } }
+fn main() {
+	let w0 = new()
+	arr_lit(w0, 202)
+	out("arr_lit", w0)
+	let w1 = new()
+	arr_keep(w1, 202)
+	out("arr_keep", w1)
+	let w2 = new()
+	arr_made(w2, 202)
+	out("arr_made", w2)
+	let w3 = new()
+	arr_let(w3, 202)
+	out("arr_let", w3)
+	let w4 = new()
+	arr_nest(w4, 202)
+	out("arr_nest", w4)
+	let w5 = new()
+	lit_let(w5, 202)
+	out("lit_let", w5)
+	let w6 = new()
+	lit_struct(w6, 202)
+	out("lit_struct", w6)
+	let w7 = new()
+	lit_push(w7, 202)
+	out("lit_push", w7)
+	let w8 = new()
+	lit_map(w8, 202)
+	out("lit_map", w8)
+	let w9 = new()
+	filt(w9, 202)
+	out("filt", w9)
+	let w10 = new()
+	maps(w10, 202)
+	out("maps", w10)
+}

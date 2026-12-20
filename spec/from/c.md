@@ -9,7 +9,7 @@ No pointers, manual memory, headers, macros or classes; a bad index or int overf
 | `char*`, `std::string` | `str`, immutable bytes: `s[0]` is an int, `s[0..2]` a str |
 | unsigned arithmetic that wraps, `-fwrapv` | `unchecked(n*31+k)`, `unchecked { n += k }` (spec/numbers.md) |
 | `int a[n]`, `std::vector<int>` | `var a = array(n, 0)`; `push(xs, 4)` |
-| `std::vector<S> v(n)`, `int t[n][4]` | `map(range(0, n), i => Point { x: 0.0, y: 0.0 })`, `map(range(0, n), i => array(4, 0))`, not push in a loop: item j is there before it is set. `array(n, x)` is for numbers, texts and value structs: an array or plain struct would be one shared by all places |
+| `std::vector<S> v(n)`, `int t[n][4]` | `array(n, Point { x: 0.0, y: 0.0 })`, `array(n, array(4, 0))`. Each point or row is independent. A name inside a new struct stays shared. |
 | `std::map`, `unordered_map` | `{str: int}` (insertion order); sorted: `use collections` |
 | classes | `struct P { x: f64, y: f64 }`, `fn norm(p: P) -> f64 { return p.x }` |
 | `struct` by value, `std::vector<S>` of structs | `value struct V { x: f64, y: f64 }`: copied where stored; change items in place, `ps[0].x += 1.0` (spec/values.md) |

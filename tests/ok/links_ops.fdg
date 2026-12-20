@@ -582,7 +582,8 @@ fn loop_array_of() -> long {
 	let w = new()
 	var n = 0
 	for r in 0..40 {
-		let c = array(3, w.ps[1])
+		let shared = w.ps[1]
+		let c = map(range(0, 3), i => shared)
 		push(c[2].list, [r, r+1, r+2])
 		n += churn(r)
 	}
@@ -591,7 +592,8 @@ fn loop_array_of() -> long {
 
 fn round_array_of(w: W, r: int) -> int {
 	var n = 0
-	let c = array(3, w.ps[1])
+	let shared = w.ps[1]
+	let c = map(range(0, 3), i => shared)
 	push(c[2].list, [r, r+1, r+2])
 	n += churn(r)
 	return n
@@ -609,7 +611,7 @@ fn loop_array_stored() -> long {
 	var n = 0
 	for r in 0..40 {
 		let c: [[int]] = [[0]]
-		let d = array(2, c)
+		let d = map(range(0, 2), i => c)
 		push(d[1], [r, r+1, r+2])
 		w.ps[0].list = d[0]
 		n += churn(r)
@@ -620,7 +622,7 @@ fn loop_array_stored() -> long {
 fn round_array_stored(w: W, r: int) -> int {
 	var n = 0
 	let c: [[int]] = [[0]]
-	let d = array(2, c)
+	let d = map(range(0, 2), i => c)
 	push(d[1], [r, r+1, r+2])
 	w.ps[0].list = d[0]
 	n += churn(r)
@@ -2224,7 +2226,8 @@ fn loop_into_array() -> long {
 	let w = new()
 	var n = 0
 	for r in 0..40 {
-		let c = array(2, w.one)
+		let shared = w.one
+		let c = map(range(0, 2), i => shared)
 		push(c[1].list, [r, r+1, r+2])
 		n += churn(r)
 	}
@@ -2233,7 +2236,8 @@ fn loop_into_array() -> long {
 
 fn round_into_array(w: W, r: int) -> int {
 	var n = 0
-	let c = array(2, w.one)
+	let shared = w.one
+	let c = map(range(0, 2), i => shared)
 	push(c[1].list, [r, r+1, r+2])
 	n += churn(r)
 	return n

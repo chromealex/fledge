@@ -18,7 +18,14 @@ Tests: sharing.fdg, copies.fdg and order.fdg in tests/semantics, with the same o
 
 - A store into a variable (`xs = ys`, `s += "c"`) changes this name only, never the data that it named before.
 - `copy(x)`, a slice `a[i..j]`, `map`, `filter` and `keys` give a new array or map with the same items: the outer one
-  is new, items that are arrays, maps or structs are still shared. `array(3, [0])` has one inner array, three times.
+  is new, items that are arrays, maps or structs are still shared.
+- `array(n, x)` makes every array, map and struct that is written in `x` anew for each place: `array(2, array(3, 0))` has
+  two rows. A name inside is shared: `array(10, Unit { hp: 100, team: red })` has ten units and one `red`. A call runs
+  once, even at length zero. The size comes first, then reads and calls from left to right. A call may give
+  a number, a str or a value struct there. A user function returning an array, map or shared struct, or a
+  reference alone as in `array(2, row)`, gives FDG0032. Use `array(2, copy(row))` for a shallow copy in each
+  place or `map(range(0, 2), i => row)` to share one row. The same rules apply to concrete generic types.
+  Channels, locks and functions are shared.
 - `sort`, `sort_by` and `reverse` change the array itself. `sort_by` keeps the order of items with equal keys.
 - An inline function captures the value that a variable has when the function is made: `var k = 10`, `let f = t => t+k`,
   `k = 20`, then `f(1)` is 11. Captured arrays, maps and structs are shared, as with any other name.

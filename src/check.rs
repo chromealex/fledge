@@ -4503,6 +4503,70 @@ impl<'a> Checker<'a> {
         out(&l.ty)
     }
 
+    /// FDG0032: `array(n, x)` would put one array, map or struct into all places, and the text does not show it: x is
+    /// a name, or a call gives it. `top`: e is x itself; further in, a name is meant to be shared (spec/values.md).
+    /// What is written new, src/anew.rs makes for each place.
+    fn one_for_all(&mut self, n: &Expr, e: &Expr, top: bool) {
+        match &e.k {
+            EK::Array(v) => return v.iter().for_each(|x| self.one_for_all(n, x, false)),
+            // a `T?` around the value is not written
+            EK::Variant(i, _, v) => return v.iter().for_each(|x| self.one_for_all(n, x, top && self.wraps.get(*i).is_some_and(Option::is_some))),
+            EK::Struct(_, v) => return v.iter().for_each(|i| self.one_for_all(n, &i.val, false)),
+            EK::Map(v) => return v.iter().for_each(|(_, x)| self.one_for_all(n, x, false)),
+            EK::Call(_, _, a, Callee::Builtin(B::Map)) => {
+                if let Some(Expr { k: EK::Fun(_, x), .. }) = a.get(1) {
+                    self.one_for_all(n, x, false);
+                }
+                return;
+            }
+            // new arrays and maps; what was written in an inner `array` is checked there
+            EK::Call(_, _, _, Callee::Builtin(B::Array | B::Copy | B::Filter | B::Slice | B::Range | B::Keys | B::Split | B::Unique)) => return,
+            _ => {}
+        }
+        let call = matches!(e.k, EK::Call(..) | EK::CallFn(..) | EK::Match(_));
+        if !(call || top) || !self.one_thing(&e.ty, &mut vec![]) {
+            return;
+        }
+        let (n, mut x) = (self.text(n.sp).to_string(), self.text(e.sp).to_string());
+        while let (true, Some(y)) = (e.paren, x.strip_prefix('(').and_then(|y| y.strip_suffix(')'))) {
+            x = y.trim().to_string();
+        }
+        let m = match (call, &e.ty) {
+            (true, _) if top => format!("`{x}` runs once, so all places would hold the same {0}; for one each write `map(range(0, {n}), i => {x})`, to share one `let one = {x}` and `map(range(0, {n}), i => one)`", self.kind_word(&e.ty)),
+            (true, _) => format!("`{x}` runs once, so all places would share the {0} that it gives; for one each write `map(range(0, {n}), i => ...)` instead of `array({n}, ...)`, to share one give it a name first: `let one = {x}`", self.kind_word(&e.ty)),
+            // `copy` takes no struct
+            (_, Ty::Struct(i)) => {
+                let fs: Vec<String> = self.structs[*i].1.iter().map(|f| format!("{0}: {x}.{0}", f.0)).collect();
+                format!("all places would hold the same struct `{x}`; for one each write `array({n}, {} {{ {} }})`, to share it `map(range(0, {n}), i => {x})`", self.name(&e.ty), fs.join(", "))
+            }
+            (_, Ty::Arr(_) | Ty::Map(..)) => format!("all places would hold the same {0} `{x}`; for a copy each (one level deep) write `array({n}, copy({x}))`, to share it `map(range(0, {n}), i => {x})`", self.kind_word(&e.ty)),
+            _ => format!("all places would hold the same data of `{x}`; to share it write `map(range(0, {n}), i => {x})`, or write the new value here"),
+        };
+        self.err("FDG0032", e.sp, m);
+    }
+    fn kind_word(&self, t: &Ty) -> &'static str {
+        match t {
+            Ty::Arr(_) => "array",
+            Ty::Map(..) => "map",
+            Ty::Struct(_) => "struct",
+            _ => "data",
+        }
+    }
+    /// Whether a second name for a value of type `t` shows changes made through the first: arrays, maps, structs, and
+    /// enums that hold one. Not for a `value struct`, which is copied, nor for channels, locks, functions and the like,
+    /// which are there to be shared.
+    fn one_thing(&self, t: &Ty, seen: &mut Vec<usize>) -> bool {
+        match t {
+            Ty::Arr(_) | Ty::Map(..) => true,
+            Ty::Struct(i) => !self.structs[*i].2 && !crate::values::is_vector(&self.structs[*i].0) && !self.shared_types.contains(i),
+            Ty::Enum(i, 0) if !seen.contains(i) => {
+                seen.push(*i);
+                self.enums[*i].1.iter().any(|v| v.1.iter().any(|t| self.one_thing(t, seen)))
+            }
+            _ => false,
+        }
+    }
+
     fn builtin(&mut self, b: B, n: &str, nsp: Span, a: &mut [Expr], hint: Option<&Ty>) -> Ty {
         let arg = |k: usize| format!("argument {k} of `{n}`");
         match b {
@@ -4565,10 +4629,12 @@ impl<'a> Checker<'a> {
                 match hint {
                     Some(Ty::Arr(t)) => {
                         self.want(&mut a[1], t, "the array value");
+                        self.one_for_all(&a[0], &a[1], true);
                         return Ty::Arr(t.clone());
                     }
                     _ => self.expr(&mut a[1], None),
                 }
+                self.one_for_all(&a[0], &a[1], true);
                 if a[1].ty == Ty::Void {
                     self.err("FDG0006", a[1].sp, "this call returns nothing");
                     return Ty::Err;

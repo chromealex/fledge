@@ -78,13 +78,13 @@ PLAIN = {"ring"}  # takes copies of plain data only
 FLAT_ONLY = {"Cell", "Box[Cell]"}
 # arrays with one struct twice, and how to make them
 TWICE = {
-    "literal": "let c = Cell { n: 0 }\n\tlet es = [c, Cell { n: 0 }, c]", "array": "let es = array(300, Cell { n: 0 })",
+    "literal": "let c = Cell { n: 0 }\n\tlet es = [c, Cell { n: 0 }, c]", "array of one name": "let c = Cell { n: 0 }\n\tlet es = map(array(300, 0), i => c)",
     "map": "let c = Cell { n: 0 }\n\tlet es = map(range(0, 300), i => c)", "push": "let es = cells()\n\tpush(es, es[3])", "insert": "let es = cells()\n\tinsert(es, 0, es[3])",
     "item": "let es = cells()\n\tes[200] = es[0]", "function": "let es = cells()\n\tput(es, es[7])", "filter": "let c = cells()\n\tlet es = filter([c[1], c[2], c[1]], x => x.n >= 0)",
     "slice": "let c = cells()\n\tc[2] = c[1]\n\tlet es = slice(c, 1, 5)", "sort": "let es = cells()\n\tes[9] = es[1]\n\tsort_by(es, x => x.n)", "two arrays": "let c = cells()\n\tlet es = [c[1]]\n\tfor x in c { push(es, x) }",
     "map of arrays": "let c = cells()\n\tlet m = {1: [c[1]], 2: [c[1]]}\n\tlet es: [Cell] = []\n\tfor k in keys(m) {\n\t\tfor x in m[k] { push(es, x) }\n\t}", "copy keeps it": "let c = Cell { n: 0 }\n\tlet es = copy([c, c])",
 }
-ONCE = {"made": "let es = cells()", "copies": "let c = Cell { n: 0 }\n\tlet es = map(range(0, 300), i => Cell { n: c.n })", "reversed": "let es = cells()\n\treverse(es)", "empty": "let es: [Cell] = []", "one": "let es = [Cell { n: 0 }]"}
+ONCE = {"array": "let es = array(300, Cell { n: 0 })", "made": "let es = cells()", "copies": "let c = Cell { n: 0 }\n\tlet es = map(range(0, 300), i => Cell { n: c.n })", "reversed": "let es = cells()\n\treverse(es)", "empty": "let es: [Cell] = []", "one": "let es = [Cell { n: 0 }]"}
 
 
 def program(t, v, way, change):

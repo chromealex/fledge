@@ -1,6 +1,6 @@
 test "copy in a loop shares old rows and owns the outer array" {
 	let row = [0]
-	let source = array(1024, row)
+	let source = map(range(0, 1024), i => row)
 	var result: [[int]] = []
 	for i in 0..1000 {
 		result = copy(source)

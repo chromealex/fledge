@@ -412,7 +412,8 @@ fn read_access(o: Options) -> AccessPart! {
 	}
 	let lines = split(read_file(path), "\n")
 	let n = len(lines)
-	let parts = array(CHUNKS, new_access_part())
+	let empty_part = new_access_part()
+	let parts = map(range(0, CHUNKS), i => empty_part)
 	parallel for c in 0..CHUNKS {
 		parts[c] = scan_access(lines, n*c/CHUNKS, n*(c+1)/CHUNKS, o)
 	}
@@ -521,7 +522,8 @@ fn read_app(o: Options) -> AppPart! {
 	if n==0 {
 		fail("app.csv is empty")
 	}
-	let parts = array(CHUNKS, new_app_part())
+	let empty_part = new_app_part()
+	let parts = map(range(0, CHUNKS), i => empty_part)
 	// row 0 is the header
 	parallel for c in 0..CHUNKS {
 		parts[c] = scan_app(rows, 1+(n-1)*c/CHUNKS, 1+(n-1)*(c+1)/CHUNKS, o)
@@ -640,7 +642,7 @@ fn country_rows(a: AccessPart, users: {str: UserInfo}, limit: int) -> [CountryOu
 fn session_rows(a: AccessPart) -> SessionOut {
 	let ids = keys(a.users)
 	let empty: [long] = []
-	let lens = array(len(ids), empty)
+	let lens = map(range(0, len(ids)), i => empty)
 	parallel for i in 0..len(ids) {
 		let t = copy(a.users[ids[i]].times)
 		sort(t)

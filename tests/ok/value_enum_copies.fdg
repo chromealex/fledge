@@ -154,7 +154,8 @@ fn copies[T](make: fn(int) -> T, show: fn(T) -> str) {
 		assert show(c[i])==show(make(i))
 		assert show(wait(spawn same(xs[i])))==show(make(i))
 	}
-	let out = array(64, make(0))
+	let initial = make(0)
+	let out = map(range(0, 64), i => initial)
 	parallel for i in 0..64 { out[i] = make(i) }
 	for i in 0..64 { assert show(out[i])==show(make(i)) }
 }

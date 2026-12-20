@@ -89,7 +89,7 @@ fn _rehash[K: key, V](t: _Tab[K, V], k: K, v: V) {
 		cap *= 2
 	}
 	let ks = array(int(cap), k)
-	let vs = array(int(cap), v)
+	let vs = map(array(int(cap), 0), i => v)
 	let cs: [u8] = array(int(cap), 0)
 	let mask = cap-1
 	for j in 0..len(ocs) {
@@ -254,11 +254,11 @@ fn deque_of[T](items: [T]) -> Deque[T] {
 fn _deque_grow[T](d: Deque[T], x: T) {
 	let cap: long = len(d._buf)
 	if cap==0 {
-		d._buf = array(8, x)
+		d._buf = map(array(8, 0), i => x)
 		d._head = 0
 		return
 	}
-	let b = array(int(cap*2), x)
+	let b = map(array(int(cap*2), 0), i => x)
 	let mask = cap-1
 	for i in 0..cap {
 		b[i] = d._buf[(d._head+i)&mask]
