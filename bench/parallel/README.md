@@ -50,7 +50,8 @@ All six programs use the same batch sizes, queue capacities and pauses. The orde
 After one warm-up process per program, the chart takes the median of 12 per-process p99 values.
 The JSON in `target/parallel/channel-latency/all/results.json` includes each p50, p95 and p99 in nanoseconds.
 The chart shows microseconds per batch.
-The run started at 22:44 MSK on 20 December 2026 with Fledge `fdeb7e2c`.
+The run started at 22:44 MSK on 20 December 2026 with local Fledge build `fdeb7e2c`.
+To reproduce its sources, start at `87068bb0` and apply `e5fc82e9` and `b7df3725` in order.
 The one-minute system load was 6.6 at the start and 8.7 before the last round. The highest sample was 8.7.
 Other processes were using the CPU. Repeat on an idle host before release.
 
