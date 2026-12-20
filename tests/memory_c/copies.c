@@ -41,6 +41,7 @@ static tn_str *text(const char *s) {
 static tn_str *nested, *closure; // an array of such arrays; a function value that holds one
 static tn_arr *value;            // one item of that type
 static tn_chan *chan;
+static int waiting(void) { return chan->tail / 2 != chan->head; } // single-threaded here
 static tn_mx *mx;
 static tn_str *big, *empty;     // big: more than TN_SMALL
 static void run_send(void *cl) { (void)cl; tn_send(chan, value, nested, 1, 0); }
@@ -138,8 +139,8 @@ int main(int argc, char **argv) {
             mx = tn_mutex(value, nested);
             for (size_t k = 0; k < sizeof all / sizeof *all; k++)
                 for (int n = 0; n < 40 && !bad; n++) {
-                    if (all[k].f == run_send && chan->n) run_receive(0);
-                    if (all[k].f == run_receive && !chan->n) run_send(0);
+                    if (all[k].f == run_send && waiting()) run_receive(0);
+                    if (all[k].f == run_receive && !waiting()) run_send(0);
                     left = n;
                     if (!try(all[k].name, all[k].f, 0)) break;
                     if (n == 39) fail(all[k].name, "never ends well", 0);
