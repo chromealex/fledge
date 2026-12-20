@@ -1,0 +1,47 @@
+struct Item {
+	id: int
+	tags: [str]
+}
+
+fn relay_items(input: chan[Item], output: chan[Item]) {
+	for item in input {
+		item.id += 1
+		send(output, item)
+	}
+	close(output)
+}
+
+fn send_items(c: chan[Item]) {
+	for i in 0..96 {
+		send(c, Item { id: i, tags: [str(i)] })
+	}
+	close(c)
+}
+
+test "single-slot chain drains copies before close and reuses workers" {
+	for round in 0..3 {
+		let first: chan[Item] = channel(1)
+		var last = first
+		let workers: [task] = []
+		for step in 0..16 {
+			let next: chan[Item] = channel(1)
+			push(workers, spawn relay_items(last, next))
+			last = next
+		}
+		let source = spawn send_items(first)
+		var n = 0
+		for item in last {
+			assert item.id==n+16
+			assert item.tags[0]==str(n)
+			n += 1
+		}
+		assert n==96
+		wait(source)
+		for t in workers {
+			wait(t)
+		}
+	}
+}
+
+fn main() {
+}

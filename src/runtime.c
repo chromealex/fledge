@@ -5504,12 +5504,22 @@ typedef struct tn_waiter {
     pthread_cond_t cv;
     pthread_mutex_t *mu;
     int woken, dead, role;
+    void *slot;     // for a channel: owned by the waiter under mu until signalled
     const char *op;
     int64_t line, task;
 } tn_waiter;
 TN_VAR int64_t tn_awake TN_INIT(1);
 TN_VAR pthread_mutex_t tn_dl_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER);
 TN_VAR tn_waiter *tn_sleepers;
+// A single snapshot for tn_tasks_over: a task can wake and park on another
+// object while we walk the list. Transitions hold that object's mutex.
+TN_VAR int tn_tasks_parked;
+static void tn_waiter_signal(tn_waiter *w) {
+    if (w->role == 1) __atomic_sub_fetch(&tn_tasks_parked, 1, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&w->woken, 1, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
+    pthread_cond_signal(&w->cv);
+}
 TN_VAR char tn_dl_msg[2048];
 TN_VAR __thread int tn_role;       // 0: main or a thread of a module, 1: a task, 2: a worker of `parallel`
 TN_VAR __thread int64_t tn_my_task; // line of the spawn of the task on this thread
@@ -5518,7 +5528,7 @@ static void tn_dl_found(tn_waiter *self) {
     size_t k = (size_t)snprintf(tn_dl_msg, sizeof tn_dl_msg, "deadlock: every thread waits and none can go on:");
     tn_waiter *victim = 0;
     for (tn_waiter *w = tn_sleepers; w; w = w->all) {
-        if (w->woken) continue;
+        if (__atomic_load_n(&w->woken, __ATOMIC_RELAXED)) continue;
         if (!victim && w->role == 0) victim = w;
         if (k < sizeof tn_dl_msg - 400) {
             if (w->role == 1) k += (size_t)snprintf(tn_dl_msg + k, sizeof tn_dl_msg - k, " the task of spawn at line %s waits in %s at line %s;", tn_line_of(w->task).d, w->op, tn_line_of(w->line).d);
@@ -5532,33 +5542,49 @@ static void tn_dl_found(tn_waiter *self) {
     int other = !self || victim->mu != self->mu;
     if (other) pthread_mutex_lock(victim->mu);
     victim->dead = 1;
-    __atomic_store_n(&victim->woken, 1, __ATOMIC_RELAXED);
-    __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
-    pthread_cond_signal(&victim->cv);
+    tn_waiter_signal(victim);
     if (other) pthread_mutex_unlock(victim->mu);
+}
+// A task can park on a different channel for every value. Register it on its first
+// wait and keep the entry until it ends, with woken set while it runs. The deadlock
+// detector reads op, mu and line only after every thread has parked (tn_awake).
+TN_VAR __thread tn_waiter tn_task_waiter;
+static void tn_waiter_drop(tn_waiter *w) {
+    pthread_mutex_lock(&tn_dl_mu);
+    for (tn_waiter **q = &tn_sleepers; *q; q = &(*q)->all) if (*q == w) { *q = w->all; break; }
+    pthread_mutex_unlock(&tn_dl_mu);
+    pthread_cond_destroy(&w->cv);
+    w->mu = 0;
 }
 // Sleeps in the list *l until woken; the caller holds mu. Returns 1 for a deadlock: then the caller unlocks mu
 // and calls tn_dl_raise.
-static int tn_sleep(tn_waiter **l, pthread_mutex_t *mu, const char *op, int64_t line) {
-    tn_waiter w;
-    memset(&w, 0, sizeof w);
-    pthread_cond_init(&w.cv, 0);
-    w.mu = mu; w.op = op; w.line = line; w.role = tn_role; w.task = tn_my_task;
+// Returns 2 if the waker completed the channel transfer under mu.
+static int tn_sleep_slot(tn_waiter **l, pthread_mutex_t *mu, const char *op, int64_t line, void *slot) {
+    tn_waiter local = {0};
+    tn_waiter *w = tn_role == 1 ? &tn_task_waiter : &local;
+    if (!w->mu) {
+        pthread_cond_init(&w->cv, 0);
+        w->role = tn_role; w->task = tn_my_task;
+        pthread_mutex_lock(&tn_dl_mu);
+        w->all = tn_sleepers;
+        tn_sleepers = w;
+        pthread_mutex_unlock(&tn_dl_mu);
+    }
+    w->mu = mu; w->op = op; w->line = line;
+    w->next = 0; w->dead = 0; w->slot = slot;
+    __atomic_store_n(&w->woken, 0, __ATOMIC_RELAXED);
     tn_waiter **p = l;
     while (*p) p = &(*p)->next;
-    *p = &w;
-    pthread_mutex_lock(&tn_dl_mu);
-    w.all = tn_sleepers;
-    tn_sleepers = &w;
-    pthread_mutex_unlock(&tn_dl_mu);
-    if (__atomic_sub_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST) == 0) tn_dl_found(&w);
-    while (!w.woken) pthread_cond_wait(&w.cv, mu);
-    pthread_mutex_lock(&tn_dl_mu);
-    for (tn_waiter **q = &tn_sleepers; *q; q = &(*q)->all) if (*q == &w) { *q = w.all; break; }
-    pthread_mutex_unlock(&tn_dl_mu);
-    for (tn_waiter **q = l; *q; q = &(*q)->next) if (*q == &w) { *q = w.next; break; }
-    pthread_cond_destroy(&w.cv);
-    return w.dead;
+    *p = w;
+    if (w->role == 1) __atomic_add_fetch(&tn_tasks_parked, 1, __ATOMIC_SEQ_CST);
+    if (__atomic_sub_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST) == 0) tn_dl_found(w);
+    while (!__atomic_load_n(&w->woken, __ATOMIC_RELAXED)) pthread_cond_wait(&w->cv, mu);
+    if (w->dead) for (tn_waiter **q = l; *q; q = &(*q)->next) if (*q == w) { *q = w->next; break; }
+    if (w == &local) tn_waiter_drop(w);
+    return slot && !w->slot ? 2 : w->dead;
+}
+static int tn_sleep(tn_waiter **l, pthread_mutex_t *mu, const char *op, int64_t line) {
+    return tn_sleep_slot(l, mu, op, line, 0);
 }
 __attribute__((noreturn)) static void tn_dl_raise(int64_t line) { tn_conc_fail("FDG1020", tn_dl_msg, line); }
 // wakes the first waiter of *l, or all; the caller holds the mutex of the list
@@ -5566,9 +5592,7 @@ static void tn_wake(tn_waiter **l, int all) {
     while (*l) {
         tn_waiter *w = *l;
         *l = w->next;
-        __atomic_store_n(&w->woken, 1, __ATOMIC_RELAXED); // tn_tasks_over looks at it
-        __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
-        pthread_cond_signal(&w->cv);
+        tn_waiter_signal(w);
         if (!all) break;
     }
 }
@@ -6070,6 +6094,7 @@ static void tn_task_body(tn_task *t) {
     tn_arena_set(&own);
     tn_arena_free(&task);
     pthread_mutex_lock(&tn_tk_mu);
+    if (tn_task_waiter.mu) tn_waiter_drop(&tn_task_waiter);
     t->err = err;
     t->state = err ? 2 : 1;
     tn_wake(&t->waiters, 1);
@@ -6189,13 +6214,10 @@ static void tn_join_all(int64_t line) {
 // that are left sleep: nobody can wake them. 0 when a task still runs after 10 seconds.
 TN int tn_tasks_over(void) {
     for (int64_t until = tn_monotonic() + 10000000000LL;; sched_yield()) {
-        int runs = 0, asleep = 0;
+        int runs = 0;
         pthread_mutex_lock(&tn_tk_mu);
         for (tn_task *t = tn_tasks; t; t = t->all) runs += !t->state;
-        pthread_mutex_lock(&tn_dl_mu);
-        for (tn_waiter *w = tn_sleepers; w; w = w->all) asleep += w->role == 1 && !__atomic_load_n(&w->woken, __ATOMIC_RELAXED);
-        pthread_mutex_unlock(&tn_dl_mu);
-        int over = runs <= asleep;
+        int over = runs == __atomic_load_n(&tn_tasks_parked, __ATOMIC_SEQ_CST);
         if (over) for (tn_task *t = tn_tasks; t; t = t->all) t->told = 1;
         pthread_mutex_unlock(&tn_tk_mu);
         if (over || tn_monotonic() > until) return over;
@@ -6312,6 +6334,12 @@ static void tn_chan_tell(tn_chan *c, int put) {
     uint64_t t = put ? __atomic_load_n(&c->tail, __ATOMIC_RELAXED) & ~(uint64_t)1 : 2 * __atomic_load_n(&c->head, __ATOMIC_RELAXED) + 1;
     tn_cell *cell = tn_chan_cell(c, &t);
     if (w->list && !__atomic_load_n(&w->awake, __ATOMIC_RELAXED) && (int64_t)(__atomic_load_n(&cell->seq, __ATOMIC_ACQUIRE) - t) >= 0) {
+        // While the waiter sleeps we own its slot. Complete its operation in the
+        // normal queue order, so its peer can make progress before it runs again.
+        if (c->cap == 1 && !w->list->next) {
+            tn_slot *s = w->list->slot;
+            if ((put ? tn_chan_put(c, s) : tn_chan_take(c, s)) > 0) w->list->slot = 0;
+        }
         __atomic_add_fetch(&w->awake, 1, __ATOMIC_RELAXED); // for the thread that wakes
         __atomic_sub_fetch(&w->asleep, 1, __ATOMIC_RELAXED);
         tn_wake(&w->list, 0);
@@ -6347,8 +6375,13 @@ static int tn_chan_wait(tn_chan *c, tn_slot *s, int put, int64_t line) {
             r = put ? tn_chan_put(c, s) : tn_chan_take(c, s);
             // a closed channel gets no more values, but one may still be on its way into its cell
             late = !r && __atomic_load_n(&c->tail, __ATOMIC_RELAXED) & 1;
-            dead = !r && !late && tn_sleep(&w->list, &c->mu, put ? "send" : "receive", line);
+            int parked = !r && !late ? tn_sleep_slot(&w->list, &c->mu, put ? "send" : "receive", line, s) : 0;
+            dead = parked == 1;
             if (r || late || dead) __atomic_sub_fetch(&w->asleep, 1, __ATOMIC_RELAXED); // else who woke this thread did it
+            if (parked == 2) {
+                __atomic_sub_fetch(&w->awake, 1, __ATOMIC_RELAXED);
+                r = 1;
+            }
             if (late) __atomic_add_fetch(&w->awake, 1, __ATOMIC_RELAXED);
             pthread_mutex_unlock(&c->mu);
         }
