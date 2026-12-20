@@ -135,6 +135,7 @@ L_JGT: JUMP(r[ip->a] > r[ip->b]);
 L_JGE: JUMP(r[ip->a] >= r[ip->b]);
 L_JEQK: JUMP(r[ip->a] == (V)ip->i);
 L_JNEK: JUMP(r[ip->a] != (V)ip->i);
+L_JTAGNE: JUMP(ld(KI32, P(r[ip->a])) != (V)ip->i);
 L_JLTK: JUMP(r[ip->a] < (V)ip->i);
 L_JLEK: JUMP(r[ip->a] <= (V)ip->i);
 L_JGTK: JUMP(r[ip->a] > (V)ip->i);

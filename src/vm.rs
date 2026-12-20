@@ -111,6 +111,8 @@ enum I {
     JLeK(R, i32, u32),
     JGtK(R, i32, u32),
     JGeK(R, i32, u32),
+    /// Jump if the boxed enum's tag differs from the first arm's tag.
+    JTagNe(R, i32, u32),
     /// jump if a op b, floats, and if not a op b
     JFEq(R, R, u32),
     JFNe(R, R, u32),
@@ -326,6 +328,7 @@ impl<'c, 'a> Bc<'c, 'a> {
             I::J(t) | I::Jz(_, t) | I::Jnz(_, t) | I::For(_, _, t) | I::Next(_, _, _, _, t) | I::JAndZ(_, _, t) | I::JAndNz(_, _, t) => *t = to,
             I::JEq(_, _, t) | I::JNe(_, _, t) | I::JLt(_, _, t) | I::JLe(_, _, t) | I::JGt(_, _, t) | I::JGe(_, _, t) => *t = to,
             I::JEqK(_, _, t) | I::JNeK(_, _, t) | I::JLtK(_, _, t) | I::JLeK(_, _, t) | I::JGtK(_, _, t) | I::JGeK(_, _, t) => *t = to,
+            I::JTagNe(_, _, t) => *t = to,
             I::JFEq(_, _, t) | I::JFNe(_, _, t) | I::JFLt(_, _, t) | I::JFLe(_, _, t) | I::JFGt(_, _, t) | I::JFGe(_, _, t) => *t = to,
             I::JFNEq(_, _, t) | I::JFNNe(_, _, t) | I::JFNLt(_, _, t) | I::JFNLe(_, _, t) | I::JFNGt(_, _, t) | I::JFNGe(_, _, t) => *t = to,
             _ => unreachable!(),
@@ -931,9 +934,7 @@ impl<'c, 'a> Bc<'c, 'a> {
             return false;
         }
         let on = self.ex(&m.on, None);
-        let tag = self.tmp();
-        self.emit(I::LdF(tag, on, 0, KI32));
-        let other = self.emit(I::JNeK(tag, *a as i32, NONE));
+        let other = self.emit(I::JTagNe(on, *a as i32, NONE));
         self.variant_body(first, en, *a as usize, on);
         if second.body.is_empty() {
             self.patch(other, self.here());
@@ -1487,7 +1488,8 @@ mod o {
     pub const TOINT: u8 = 106;
     pub const ROUNDF: u8 = 107;
     pub const HASH: u8 = 108;
-    pub const COUNT: i64 = 109;
+    pub const JTAGNE: u8 = 109;
+    pub const COUNT: i64 = 110;
     // opcode + 128 marks a jump back (lower)
     const _: () = assert!(COUNT <= 128);
 }
@@ -1569,6 +1571,7 @@ fn lower(ops: &[I]) -> Vec<Ins> {
             I::JLeK(a, i, t) => jk(o::JEQK + 3, a, i, t),
             I::JGtK(a, i, t) => jk(o::JEQK + 4, a, i, t),
             I::JGeK(a, i, t) => jk(o::JEQK + 5, a, i, t),
+            I::JTagNe(a, i, t) => jk(o::JTAGNE, a, i, t),
             I::JFEq(a, b, t) => jmp(o::JFEQ, a, b, t),
             I::JFNe(a, b, t) => jmp(o::JFEQ + 1, a, b, t),
             I::JFLt(a, b, t) => jmp(o::JFEQ + 2, a, b, t),
@@ -1613,7 +1616,7 @@ fn lower(ops: &[I]) -> Vec<Ins> {
         let jump = matches!(
             op,
             I::J(_) | I::For(..) | I::Jz(..) | I::Jnz(..) | I::JAndZ(..) | I::JAndNz(..) | I::JEq(..) | I::JNe(..) | I::JLt(..) | I::JLe(..) | I::JGt(..) | I::JGe(..)
-                | I::JEqK(..) | I::JNeK(..) | I::JLtK(..) | I::JLeK(..) | I::JGtK(..) | I::JGeK(..) | I::JFEq(..) | I::JFNe(..) | I::JFLt(..) | I::JFLe(..)
+                | I::JEqK(..) | I::JNeK(..) | I::JLtK(..) | I::JLeK(..) | I::JGtK(..) | I::JGeK(..) | I::JTagNe(..) | I::JFEq(..) | I::JFNe(..) | I::JFLt(..) | I::JFLe(..)
                 | I::JFGt(..) | I::JFGe(..) | I::JFNEq(..) | I::JFNNe(..) | I::JFNLt(..) | I::JFNLe(..) | I::JFNGt(..) | I::JFNGe(..)
         );
         if jump && x.t as usize <= pc {

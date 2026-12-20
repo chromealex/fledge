@@ -49,6 +49,23 @@ test "pop once and return from either arm" {
 	assert len(labels)==0
 }
 
+fn sum_codes(xs: [Entry]) -> int {
+	var total = 0
+	while len(xs)>0 {
+		match take(xs) {
+			Code(n, _) => total += n
+			Pair(_, _, _) => {}
+		}
+	}
+	return total
+}
+
+test "a tag mismatch skips the first arm even when the second arm is empty" {
+	let a: [Entry] = [Code(2, "a"), Pair(5000000000, 1.5, true), Code(3, "b")]
+	assert sum_codes(a)==5
+	assert len(a)==0
+}
+
 fn main() {
 	let labels: [str?] = ["ready"]
 	print(optional_text(labels))
