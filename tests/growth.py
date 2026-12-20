@@ -449,7 +449,11 @@ def main():
     for k, b in sorted(kept.items()):
         if verdict(k[1], b, known.get(k)):
             bad.append(f"FAIL {k[1]}, {k[0]}: {verdict(k[1], b, known.get(k))}")
-    print("\n".join(bad) or f"growth: ok, {len(kept) - len(grows)} of {len(kept)} cases flat, {len(grows)} known to grow")
+    # The pass threshold has a margin. Keep the measurements and the list distinct.
+    listed = len(kept.keys() & known.keys())
+    print("\n".join(bad) or f"growth: ok, {len(kept) - len(grows)} of {len(kept)} cases flat, {len(grows)} above threshold, {listed} listed")
+    for mode, name in sorted(grows.keys() - known.keys()):
+        print(f"above threshold, unlisted: {name}, {mode}: {kept[mode, name]:.2f} bytes per round (threshold {limit(name):g})")
     return bool(bad)
 
 

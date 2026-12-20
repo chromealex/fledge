@@ -453,16 +453,22 @@ fn continued(w: World) -> int {
 	return bad
 }
 
-// array() puts one array into every item
+// Explicit sharing must survive a store. An array literal must stay independent.
 fn one_in_all(w: World) -> int {
 	var bad = 0
 	var n = 0
 	for r in 0..60 {
-		w.rows[r%4] = array(3, [r, r])
+		let row = [r, r]
+		w.rows[r%4] = map(range(0, 3), i => row)
 		n += junk(r)
 		w.rows[r%4][0][1] = r+5
 		if w.rows[r%4][2][1]!=r+5 { bad += 1 }
 		n += junk(r)
+		if row[1]!=r+5 { bad += 1 }
+		w.rows[r%4] = array(3, [r, r])
+		n += junk(r)
+		w.rows[r%4][0][1] = r+7
+		if w.rows[r%4][2][1]!=r||row[1]!=r+5 { bad += 1 }
 	}
 	if n==0 { bad += 1000 }
 	return bad
