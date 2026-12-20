@@ -2079,7 +2079,6 @@ fn new_caps(new: &Lock, old: Option<&Lock>) -> Vec<String> {
     new.pkgs.iter().flat_map(|p| p.caps.iter().filter(|c| !had(p, c)).map(|c| format!("{}: {c}", p.name)).collect::<Vec<_>>()).collect()
 }
 
-/// Resolve, fetch everything, check hashes, write fledge.lock. Returns the lock and the fetched names.
 /// The capabilities that the fledge.toml of a package in `dir` declares; without one, none.
 fn own_caps(dir: &Path) -> R<Vec<String>> {
     match std::fs::read_to_string(dir.join("fledge.toml")) {
@@ -2094,13 +2093,14 @@ fn tree_caps(l: &Lock) -> Vec<String> {
     crate::caps::NAMES.iter().map(|n| (n.0, of(n.0))).filter(|x| !x.1.is_empty()).map(|(c, who)| format!("{c}: {who}")).collect()
 }
 
+/// Resolve, fetch everything, check hashes, write fledge.lock. Returns the lock and the fetched names.
 fn lock_and_fetch(ctx: &mut Ctx, p: &Project, deps: &[Dep], how: How) -> R<(Lock, Vec<String>)> {
     let old = old_lock(&p.root)?;
     if ctx.offline && !old.as_ref().is_some_and(|l| fits(l, deps)) {
         return Err("offline: a valid matching fledge.lock is required".into());
     }
     let reuse = ctx.offline || how == How::Keep;
-    let mut lock = match &old {
+    let lock = match &old {
         Some(l) if reuse && fits(l, deps) => Lock { root: l.root.clone(), pkgs: l.pkgs.clone() },
         _ => {
             let mut r = Resolver::new(ctx, p.index.clone());
@@ -2119,6 +2119,13 @@ fn lock_and_fetch(ctx: &mut Ctx, p: &Project, deps: &[Dep], how: How) -> R<(Lock
             new
         }
     };
+    let (lock, fetched) = fetch_files(ctx, p, lock)?;
+    write_whole(&p.root.join("fledge.lock"), write_lock(&lock).as_bytes())?;
+    Ok((lock, fetched))
+}
+
+/// Verify or populate the cache without resolving dependencies or writing the project.
+fn fetch_files(ctx: &mut Ctx, p: &Project, mut lock: Lock) -> R<(Lock, Vec<String>)> {
     let mut fetched = vec![];
     for i in 0..lock.pkgs.len() {
         let mut pk = lock.pkgs[i].clone();
@@ -2134,7 +2141,6 @@ fn lock_and_fetch(ctx: &mut Ctx, p: &Project, deps: &[Dep], how: How) -> R<(Lock
         }
         lock.pkgs[i] = pk;
     }
-    write_whole(&p.root.join("fledge.lock"), write_lock(&lock).as_bytes())?;
     Ok((lock, fetched))
 }
 
@@ -2341,14 +2347,15 @@ fn update(ctx: &mut Ctx, args: &[String]) -> R<()> {
 
 fn fetch(ctx: &mut Ctx, locked: bool) -> R<()> {
     let p = project(false)?;
-    let old = old_lock(&p.root)?;
-    if locked {
-        let l = old.as_ref().ok_or("--locked: there is no fledge.lock")?;
-        if !fits(l, &p.m.deps) {
+    let (lock, fetched) = if locked {
+        let lock = old_lock(&p.root)?.ok_or("--locked: there is no fledge.lock")?;
+        if !fits(&lock, &p.m.deps) {
             return Err("--locked: fledge.toml does not match fledge.lock; run `fledge fetch` without --locked".into());
         }
-    }
-    let (lock, fetched) = lock_and_fetch(ctx, &p, &p.m.deps, How::Keep)?;
+        fetch_files(ctx, &p, lock)?
+    } else {
+        lock_and_fetch(ctx, &p, &p.m.deps, How::Keep)?
+    };
     ok(&[("packages", J::N(lock.pkgs.len() as f64)), ("fetched", strs(&fetched))]);
     Ok(())
 }

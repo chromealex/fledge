@@ -177,6 +177,18 @@ files of each package by hash. Once fetched, everything works offline: `fledge f
 `FLEDGE_OFFLINE=1`) uses only the cache. `fledge vendor` copies the packages to `deps/ID/`; the compiler takes deps/
 before the cache, and fetch checks its hashes, so a project with deps/ committed builds with no network and no cache.
 
+### Trying a new compiler offline
+
+Keep the old compiler until the new one passes your tests. Copy the project with its manifest, lock and
+`deps/` to a clean folder. Use an empty `FLEDGE_HOME`. Run `fledge fetch --locked --offline`, then build and
+test. With a matching version 1 lock and complete vendored files, this checks the package hashes and
+declared capabilities without changing the project's files. A missing or mismatched lock fails. Only run
+`fetch` without `--locked` when you intend to allow changes to the lock.
+
+The regression test uses a Git package and its transitive index dependency from an earlier compiler build.
+It covers this source project with its original lock. Packages are experimental. Other lock versions,
+older cache layouts and binary compatibility are outside this check.
+
 ## Indexes
 
 The index is `FLEDGE_INDEX`, else `[registry] index` of fledge.toml, else the default

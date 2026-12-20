@@ -1,0 +1,5 @@
+use units
+
+fn total(x: int) -> int {
+	return units.double_it(x)+2
+}

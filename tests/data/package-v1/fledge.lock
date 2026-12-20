@@ -1,0 +1,25 @@
+# fledge.lock: written by fledge (EXPERIMENTAL, spec/packages.md); do not edit by hand
+version = "1"
+
+[root]
+scales = { spec = "git+../scales@1.0.0", id = "scales" }
+
+[[package]]
+id = "scales"
+name = "scales"
+version = "1.0.0"
+source = "git+../scales"
+tag = "v1.0.0"
+rev = "ee626f7e3e3aefe12fd9fe254b72207b6f91a24c"
+hash = "sha256-fecf72cb9416866e74e8341b0364607f03f80772dd456a81ba532e3fa0bb80c9"
+deps = { units = "units" }
+
+[[package]]
+id = "units"
+name = "units"
+version = "1.0.0"
+source = "index+git+../index"
+tag = "v1.0.0"
+rev = "e97fa02ea9a04ab58c752e1bfa17ae20266f5312"
+dl = "git+../units"
+hash = "sha256-5b341030491f77482da719aca50db069b91ba48e1e0345434b7a510ad112e8fa"
