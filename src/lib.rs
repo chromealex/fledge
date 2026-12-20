@@ -40,6 +40,7 @@ pub mod jit;
 pub mod interp;
 pub mod lexer;
 pub mod lift;
+pub mod links;
 pub mod lint;
 pub mod lsp;
 pub mod mcp;

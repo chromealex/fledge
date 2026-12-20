@@ -1,0 +1,247 @@
+// A new array with a name that the loop stores into older data at the end, and that gets more values in between by ways
+// that are not stores of the loop itself: parts of parallel code, insert. What they put in must live as long as the array.
+struct Item {
+	name: str
+	tags: [str]
+}
+
+fn text(i: int) -> str { return "text number "+str(i)+" that is long enough" }
+
+fn junk(k: int) -> int { return len(join(map(range(0, 20), i => text(i*7+k)), "")) }
+
+fn two(i: int) -> [str] { return [text(i), text(i+1)] }
+
+fn many(i: int) -> [str] { return map(range(0, 30), j => text(i+j)) }
+
+fn put_first(a: [str], i: int) { insert(a, 0, text(i)) }
+
+test "slots of parallel code" {
+	let rows: [[str]] = array(4, [])
+	var n = 0
+	for k in 0..40 {
+		let b = array(30, "")
+		parallel for i in 0..30 { b[i] = text(i+k) }
+		rows[k%4] = b
+		n += junk(k)
+	}
+	for k in 0..4 {
+		for i in 0..30 { assert rows[k][i]==text(i+36+k) }
+	}
+	assert n>0
+}
+
+test "slots of parallel code, filled several times, in a part itself" {
+	let all: [[str]] = array(8, [])
+	parallel for k in 0..8 {
+		let b = array(50, "")
+		for r in 0..5 {
+			parallel for i in 0..50 { b[i] = text(i+r+k) }
+			let other = map(range(0, 20), i => text(i*7+r))
+		}
+		all[k] = b
+	}
+	for k in 0..8 {
+		for i in 0..50 { assert all[k][i]==text(i+4+k) }
+	}
+}
+
+test "structs and lists in slots" {
+	let rows: [[Item]] = array(3, [])
+	var n = 0
+	for k in 0..30 {
+		let b = array(20, Item { name: "", tags: [] })
+		parallel for i in 0..20 { b[i] = Item { name: text(i), tags: [text(k), text(i+k)] } }
+		rows[k%3] = b
+		n += junk(k)
+	}
+	for k in 0..3 {
+		for i in 0..20 { assert rows[k][i].name==text(i)&&rows[k][i].tags[0]==text(27+k)&&rows[k][i].tags[1]==text(i+27+k) }
+	}
+	assert n>0
+}
+
+test "insert into a new array and into a literal" {
+	let rows: [[str]] = array(4, [])
+	let lists: [[str]] = array(4, [])
+	let its = [Item { name: "", tags: [] }, Item { name: "", tags: [] }]
+	var n = 0
+	for k in 0..12 {
+		let b = array(3, "")
+		insert(b, 1, text(k*10))
+		rows[k%4] = b
+		n += junk(k)
+	}
+	for k in 0..12 {
+		let c = [text(k)]
+		insert(c, 0, text(k+100))
+		lists[k%4] = c
+		n += junk(k)
+	}
+	for k in 0..12 {
+		let tags = [text(k)]
+		insert(tags, 1, text(k+5))
+		its[k%2].tags = tags
+		n += junk(k)
+	}
+	for k in 0..4 { assert join(rows[k], ",")==","+text((8+k)*10)+",,"&&lists[k][0]==text(108+k)&&lists[k][1]==text(8+k) }
+	assert its[0].tags[0]==text(10)&&its[0].tags[1]==text(15)&&its[1].tags[1]==text(16)&&n>0
+}
+
+test "insert of structs, in loops in loops" {
+	let boxes: [[Item]] = array(2, [])
+	var n = 0
+	for a in 0..6 {
+		for k in 0..6 {
+			let b: [Item] = [Item { name: text(a), tags: [] }]
+			for j in 0..3 { insert(b, 0, Item { name: text(j+k), tags: [text(a+j)] }) }
+			boxes[k%2] = b
+			n += junk(k)
+		}
+	}
+	for k in 0..2 { assert len(boxes[k])==4&&boxes[k][0].name==text(6+k)&&boxes[k][0].tags[0]==text(7)&&boxes[k][3].name==text(5) }
+	assert n>0
+}
+
+test "parts in parts, and lines" {
+	let lists: [[[str]]] = array(4, [])
+	let pairs: [[str]] = array(3, [])
+	var n = 0
+	for k in 0..24 {
+		let b: [[str]] = array(3, [])
+		parallel for i in 0..3 {
+			let c = array(4, "")
+			parallel for j in 0..4 { c[j] = text(i*4+j+k) }
+			b[i] = c
+		}
+		lists[k%4] = b
+		parallel {
+			let x = many(k)
+			let y = many(k+1)
+		}
+		insert(x, 0, y[0])
+		pairs[k%3] = x
+		n += junk(k)
+	}
+	for k in 0..4 {
+		for i in 0..12 { assert lists[k][i/4][i%4]==text(i+20+k) }
+	}
+	for k in 0..3 { assert pairs[k][0]==text(22+k)&&pairs[k][1]==text(21+k)&&pairs[k][30]==text(50+k) }
+	assert n>0
+}
+
+test "values of parallel lines, stored at once" {
+	let pairs: [[[str]]] = array(2, [])
+	var n = 0
+	for k in 0..24 {
+		parallel {
+			let p = two(k)
+			let q = two(k+1)
+		}
+		pairs[k%2] = [p, q]
+		n += junk(k)
+	}
+	for k in 0..2 { assert pairs[k][0][0]==text(22+k)&&pairs[k][0][1]==text(23+k)&&pairs[k][1][1]==text(24+k) }
+	assert n>0
+}
+
+test "values of parallel lines in a new array" {
+	let lists: [[[str]]] = array(3, [])
+	let more: [[[str]]] = array(3, [])
+	var n = 0
+	for k in 0..24 {
+		let b: [[str]] = [[], []]
+		parallel {
+			let p = two(k)
+			let q = two(k+1)
+		}
+		b[0] = p
+		lists[k%3] = b
+		n += junk(k)+len(q)
+	}
+	for k in 0..24 {
+		let b: [[str]] = [[]]
+		parallel {
+			let p = two(k)
+			let q = two(k+1)
+		}
+		push(b, q)
+		more[k%3] = b
+		n += junk(k)+len(p)
+	}
+	for k in 0..3 { assert lists[k][0][0]==text(21+k)&&lists[k][0][1]==text(22+k)&&more[k][1][0]==text(22+k)&&more[k][1][1]==text(23+k) }
+	assert n>0
+}
+
+test "a value of a parallel line, stored by itself" {
+	let one: [[str]] = array(3, [])
+	var n = 0
+	for k in 0..24 {
+		parallel {
+			let x = two(k)
+			let y = two(k+1)
+		}
+		one[k%3] = x
+		n += junk(k)+len(y)
+	}
+	for k in 0..3 { assert one[k][0]==text(21+k)&&one[k][1]==text(22+k) }
+	assert n>0
+}
+
+test "insert through a second name, and by a function" {
+	let rows: [[str]] = array(4, [])
+	let more: [[str]] = array(4, [])
+	var n = 0
+	for k in 0..24 {
+		let b = [text(k)]
+		let c = b
+		insert(c, 0, text(k+1))
+		rows[k%4] = b
+		let d = [text(k)]
+		put_first(d, k+2)
+		more[k%4] = d
+		insert(d, 1, text(k+3))
+		n += junk(k)
+	}
+	for k in 0..4 { assert rows[k][0]==text(21+k)&&rows[k][1]==text(20+k)&&join(more[k], ",")==text(22+k)+","+text(23+k)+","+text(20+k) }
+	assert n>0
+}
+
+test "a new array in a second new value" {
+	let rows: [[str]] = array(3, [])
+	let lists: [[[str]]] = array(5, [])
+	let its = [Item { name: "", tags: [] }, Item { name: "", tags: [] }]
+	var n = 0
+	for k in 0..40 {
+		let b = many(k)
+		let o = [b]
+		rows[k%3] = b
+		lists[k%5] = o
+		let c = [text(k)]
+		let i = Item { name: text(k), tags: c }
+		its[k%2] = i
+		rows[(k+1)%3] = c
+		n += junk(k)+len(rows[0])+len(lists[0])
+	}
+	for k in 0..5 { assert len(lists[k])==1&&lists[k][0][29]==text(64+k)&&lists[k][0][0]==text(35+k) }
+	assert rows[0][0]==text(39)&&rows[1][0]==text(39)&&rows[2][0]==text(38)&&its[0].tags[0]==text(38)&&its[1].tags[0]==text(39)&&n>0
+}
+
+test "a value taken out of an array, in a second new value" {
+	let from: [[str]] = []
+	for i in 0..40 { push(from, many(i)) }
+	let rows: [[str]] = array(3, [])
+	let lists: [[[str]]] = array(5, [])
+	var n = 0
+	for k in 0..40 {
+		let b = pop(from)
+		let o = [b]
+		lists[k%5] = o
+		rows[k%3] = b
+		n += junk(k)
+	}
+	for k in 0..5 { assert lists[k][0][29]==text(33-k) }
+	assert rows[0][0]==text(0)&&rows[1][0]==text(2)&&rows[2][0]==text(1)&&n>0
+}
+
+fn main() {
+}

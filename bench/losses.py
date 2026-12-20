@@ -1,126 +1,292 @@
 #!/usr/bin/env python3
-"""Lists every benchmark row where Fledge is not marked 🟢 (bench/marks.py), sorted by its gap to the best.
+"""Rank numeric cross-language benchmark rows. Run from any directory."""
 
-Usage: bench/losses.py [FILE.md ...] > bench/LOSSES.md   (default: bench/README.md, bench/*/README.md, bench/shaders/*/README.md)
-Compiled tables: the Fledge column is `fledge --release` (or `Fledge release`, or `Fledge`/`fledge` when it is the
-only one). Tables with interpreters (a `fledge interp` column): the best of the Fledge columns. Gap = Fledge / best
-(best / Fledge for tables marked `higher`). The load is read from the chart caption ("load N") or from the text
-above the table.
-"""
-import glob, os, re, sys
+import argparse
+from collections import Counter
+from dataclasses import dataclass
+import json
+import math
+from pathlib import Path
+import re
+import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-GREEN = "🟢"
+import marks
 
-def num(cell):
-    m = re.search(r"-?\d+(?:\.\d+)?(?:e[+-]?\d+)?", cell.replace(",", ""))
-    return float(m.group()) if m else None
+HERE = Path(__file__).resolve().parent
+LOAD = re.compile(r"\bload (?:average |up to |about |~)?(\d+(?:\.\d+)?(?:[-–]\d+(?:\.\d+)?)?)", re.I)
+
+
+def default_files():
+    yield HERE / "README.md"
+    yield HERE / "compile.md"
+    for pattern in ("*/README.md", "shaders/*/README.md", "public/*/README.md"):
+        for path in sorted(HERE.glob(pattern)):
+            if "untuned" not in path.parts:
+                yield path
+
 
 def cells(line):
-    return [c.strip() for c in line.strip().strip("|").split("|")]
+    return [marks.plain(c) for c in line.strip().strip("|").split("|")]
 
-def fledge_cols(cols):
-    low = [c.lower().replace("**", "") for c in cols]
-    if any("interp" in c for c in low):  # interpreters / scripting: best Fledge mode
-        return [i for i, c in enumerate(low) if c.startswith("fledge") and "1 thread" not in c and "no-asm" not in c]
-    for want in ("fledge --release", "fledge release"):
-        if want in low:
-            return [low.index(want)]
-    return [i for i, c in enumerate(low) if c in ("fledge", "fledge, hand-written")][:1]
 
-own = []  # rows won by another mode of Fledge than the one compared
+def attr(chart, key):
+    match = re.search(fr'\b{key}="([^"]*)"', chart)
+    return match[1].strip() if match else ""
+
+
+def metric(table, row, unit):
+    # The chart, not the surrounding section, determines the unit.
+    name = table.lower()
+    label = row.lower()
+    if unit == "MB" or "server memory" in name:
+        return "Memory", "MB"
+    if unit == "KB" or "binary, kb" in label:
+        return "Program size", "KB"
+    if unit in ("tokens", "lines"):
+        return unit.title(), unit
+    if not unit:
+        if "tokens" in label or label == "lines" or "tokens" in name or "lines" in name:
+            kind = "lines" if label == "lines" or name.endswith("lines") else "tokens"
+            return kind.title(), kind
+        if name.endswith(", ms"):
+            unit = "ms"
+        elif name.endswith(", seconds") or "thread" in name or re.fullmatch(r"\d+ threads?", label):
+            unit = "s"
+        else:
+            return "Agent tasks", "count"
+    if unit == "x":
+        return "Speedup", unit
+    if unit.endswith("/s"):
+        return "Throughput", unit
+    if name.startswith("start-up") or label.startswith("start and load"):
+        return "Startup", unit
+    if "latency" in name or "p99" in label or "p50" in label:
+        return "Latency", unit
+    if "gpu time" in name:
+        return "GPU time", unit
+    if not label.startswith("run time") and re.search(r"\b(build|check|compile)\b", name + " " + label):
+        return "Build", unit
+    return "Run time", unit
+
+
+@dataclass
+class Row:
+    source: str
+    line: int
+    table: str
+    task: str
+    kind: str
+    unit: str
+    higher: bool
+    load: str
+    fledge: dict
+    others: dict
+
+    def best(self, values):
+        return (max if self.higher else min)(values.values())
+
+    def primary(self):
+        for label in ("fledge release", "fledge --release", "fledge release after", "fledge"):
+            for mode, value in self.fledge.items():
+                if mode.lower() == label:
+                    return mode, value
+        value = self.best(self.fledge)
+        return next((k, v) for k, v in self.fledge.items() if v == value)
+
+    def result(self, value):
+        target = self.best(self.others)
+        if value == target:
+            return "equal"
+        close = marks.ties(value, target, marks.TOL, self.higher)
+        if (value > target) == self.higher:
+            return "narrow win" if close else "win"
+        return "narrow loss" if close else "loss"
+
+    def gap(self):
+        value = self.primary()[1]
+        target = self.best(self.others)
+        a, b = (target, value) if self.higher else (value, target)
+        return a / b if b else float("inf") if a else 1
+
 
 def scan(path):
-    L = open(path).read().split("\n")
-    out, h2, h3, chart, load_text, i = [], "", "", None, None, 0
-    while i < len(L):
-        l = L[i]
-        if l.startswith("## "):
-            h2, h3, chart, load_text = l[3:].strip(), "", None, None
-        elif l.startswith("### "):
-            h3, chart = l[4:].strip(), None
-        elif l.startswith("<!-- chart:"):
-            chart = l
-        m = re.search(r"load (?:about |~)?(\d+(?:\.\d+)?(?:[-–]\d+)?)", l)
-        if m and not l.startswith("|"):
-            load_text = m.group(1)
-        if l.startswith("|") and i + 1 < len(L) and L[i + 1].startswith("|---"):
-            cols = cells(l)[1:]
-            higher = bool(chart and re.search(r"\shigher\b", chart))
-            cap = re.search(r"load (?:about |~)?(\d+(?:\.\d+)?)", chart or "")
-            load = cap.group(1) if cap else load_text or "?"
-            title = re.search(r'title="([^"]*)"', chart or "")
-            name = h3 or (title.group(1) if title else h2)
-            if title and h3 and h2 and not h3.lower().startswith(h2.lower().split()[0] if h2 else "\0"):
-                name = f"{h2}: {h3}"
-            fc = [] if "xeon" in (chart or "") else fledge_cols(cols)  # the old Xeon table was not measured again
-            j = i + 2
-            while j < len(L) and L[j].startswith("|"):
-                row = cells(L[j])
-                rname, vals = row[0].replace("**", ""), row[1:]
-                marked = any(GREEN in v or "🔴" in v for v in vals)
-                if fc and marked and not any(GREEN in vals[k] for k in fc if k < len(vals)):
-                    fv = [(num(vals[k]), cols[k]) for k in fc if k < len(vals) and num(vals[k]) is not None]
-                    others = [(num(v), cols[k]) for k, v in enumerate(vals) if k not in fc and num(v) is not None]
-                    if fv and others:
-                        f = (max if higher else min)(fv)
-                        b = (max if higher else min)(others)
-                        bests = [c for v, c in others if v == b[0]]
-                        if b[0] and f[0] and all(c.lower().startswith("fledge") for c in bests):
-                            rest = [x for x in others if not x[1].lower().startswith("fledge")]
-                            r = (max if higher else min)(rest) if rest else (None, "–")
-                            first = r[0] is None or (f[0] >= r[0] if higher else f[0] <= r[0])
-                            own.append((os.path.relpath(path, ROOT), name, rname, f[0], b[0], bests[0], r, first))
-                            counts = False
-                        else:
-                            counts = True
-                        if counts and b[0] and f[0]:
-                            gap = b[0] / f[0] if higher else f[0] / b[0]
-                            out.append((gap, os.path.relpath(path, ROOT), name, rname, f, b[0], bests, load, higher))
-                j += 1
-            i = j
+    lines = path.read_text(encoding="utf-8").splitlines()
+    source = path.relative_to(HERE.parent).as_posix() if path.is_relative_to(HERE.parent) else path.as_posix()
+    section = heading = chart = ""
+    load = "?"
+    i = 0
+    while i + 1 < len(lines):
+        line = lines[i]
+        i += 1
+        if line.startswith("#"):
+            heading = line.lstrip("# ").strip()
+            chart = ""
+            if line.startswith("## "):
+                section, load = heading, "?"
+        if line.startswith("<!-- chart:"):
+            chart = line
+        match = LOAD.search(line)
+        if match and not line.startswith("|"):
+            load = match[1]
+        if not line.startswith("|") or not re.fullmatch(r"\|[-:| ]+\|", lines[i]):
+            continue
+        cols = cells(line)[1:]
+        higher = marks.direction(chart, lines[i - 2] if i >= 2 else "")
+        unit = attr(chart, "unit")
+        table = attr(chart, "title") or heading
+        if not chart and heading != section and section:
+            table = f"{section}: {heading}"
+        skip = "xeon" in chart.lower() or "largest difference" in heading.lower() or "Why they differ" in cols
+        chart = ""
+        if skip or not any(c.lower().startswith("fledge") for c in cols):
             continue
         i += 1
-    return out
+        while i < len(lines) and lines[i].startswith("|"):
+            task, *data = cells(lines[i])
+            i += 1
+            if len(data) != len(cols):
+                raise ValueError(f"{path}:{i}: wrong number of columns")
+            # Image ratios for groups are ranges. Only compare single pictures.
+            if "smallest" in cols and any(re.search(r"\d-\d", v) for v in data):
+                continue
+            score = higher
+            if task in ("compiles at first try", "correct output in the end") and all(
+                    re.fullmatch(r"\d+ / \d+", v) for v in data) and len({v.split("/")[-1] for v in data}) == 1:
+                score = True
+                samples = [("", [v.split("/")[0] for v in data])]
+            elif "lines / tokens" in task or ("lines / tokens" in table and "/" in data[0]):
+                parts = [[s.strip() for s in v.split("/")] for v in data]
+                samples = [(u, [p[k] if len(p) == 2 else "" for p in parts])
+                           for k, u in enumerate(("lines", "tokens"))]
+            else:
+                samples = [(unit, data)]
+            for sample_unit, sample in samples:
+                values = {c: n for c, v in zip(cols, sample) if (n := marks.number(v)) is not None}
+                own = {c: v for c, v in values.items() if c.lower().startswith("fledge")}
+                others = {c: v for c, v in values.items() if c not in own}
+                if not own or not others:
+                    continue
+                kind, u = metric(table, task, sample_unit)
+                if "smallest" in cols:
+                    kind, u = "Image size", "ratio"
+                yield Row(source, i, table, task, kind, u, score, load, own, others)
 
-files = sys.argv[1:] or [os.path.join(HERE, "README.md"), *sorted(glob.glob(os.path.join(HERE, "*", "README.md"))),
-                         *sorted(glob.glob(os.path.join(HERE, "shaders", "*", "README.md")))]
-files = list(dict.fromkeys(os.path.realpath(f) for f in files))
-rows = sorted((r for f in files for r in scan(f)), key=lambda r: -r[0])
 
-def kind(name, rname):
-    t = (name + " " + rname).lower()
-    for k, words in (("memory", ("memory", " mb")), ("size", ("size", " kb", "binary", "tokens", "lines")),
-                     ("build", ("build", "compile", "check")), ("throughput", ("per second", "throughput", "mb/s", "ops/s", "requests"))):
-        if any(w in t for w in words):
-            return k
-    return "time"
-print("# Losses: rows where Fledge is not the best\n")
-print("Made by `python3 bench/losses.py > bench/LOSSES.md` from the tables of bench/README.md, bench/modules/README.md and")
-print("bench/*/README.md. Fledge = `fledge --release` in compiled tables, the best Fledge mode (run, interp) in")
-print("interpreter and scripting tables. Gap = Fledge / best (best / Fledge where higher is better). Rows within the")
-print("tie tolerance of marks.py are 🟢 and not listed. Load = load average while the table was measured.\n")
-print("Baseline for 1.0: every table measured again on 18 December 2026 after all feature branches were merged")
-print("(integration commit 3a139f9), Apple M3 Ultra, macOS 15.6, with other software and agents running; best of 5")
-print("where the runner has --min, else median of 5 (scripting, generics, f32, shaders, jobs, llm, mail, websocket).")
-print("Not measured again: the old 2-core Xeon table (left out here), source tokens of the module tables.\n")
-print(f"{len(rows)} rows in all. Three lists: speed (run time, throughput, latency, build time), memory, size.\n")
-groups = [("Speed: run time, throughput, latency, build time", ("time", "throughput", "build")), ("Peak memory", ("memory",)),
-          ("Size of the program or source", ("size",))]
-for title, kinds in groups:
-    part = [r for r in rows if kind(r[2], r[3]) in kinds]
-    print(f"## {title} ({len(part)} rows)\n")
-    print("| # | gap | table | row | Fledge | best | best is | load |\n|---:|---:|---|---|---:|---:|---|---:|")
-    for n, (gap, f, name, rname, fv, bv, bests, load, higher) in enumerate(part, 1):
-        fcol = f" ({fv[1]})" if "interp" in fv[1].lower() or "run" in fv[1].lower() else ""
-        print(f"| {n} | {gap:.2f}x | {f}: {name} | {rname} | {fv[0]:g}{fcol} | {bv:g} | {', '.join(bests)} | {load} |")
+def chart_rows(summary):
+    # A chart often combines two tables. Keep it separate and use its own Fledge baseline.
+    for group in summary["groups"]:
+        for name, m in group["metrics"].items():
+            labels = {l["id"]: l["name"] for l in m.get("languages", group["languages"])}
+            base = group["baseline"]
+            for i, task in enumerate(m["tests"]):
+                others = {labels[k]: values[i] for k, values in m["series"].items()
+                          if not k.startswith("fledge") and values[i] is not None}
+                value = m["series"][base][i]
+                if value is not None and others:
+                    table = f"{group['id']} / {name}"
+                    yield Row("bench/summary.json", i + 1, table, task, m["title"], m["unit"],
+                              False, "?", {labels[base]: value}, others)
+
+
+def group(rows, key):
+    groups = {}
+    for row in rows:
+        groups.setdefault(key(row), []).append(row)
+    return sorted(groups.items())
+
+
+def describe(results):
+    counts = Counter(results)
+    return f"{sum(counts.values())} | {counts['win']} | {counts['narrow win']} | {counts['equal']} | {counts['narrow loss']} | {counts['loss']}"
+
+
+def scoreboard(rows, key, title):
+    print(f"| {title} | all | win | narrow win | equal | narrow loss | loss |")
+    print("|---|---:|---:|---:|---:|---:|---:|")
+    for name, subset in group(rows, key):
+        print(f"| {name} | {describe(r.result(r.primary()[1]) for r in subset)} |")
+    print(f"| **Total** | {describe(r.result(r.primary()[1]) for r in rows)} |\n")
+
+
+def report(rows, charts):
+    print("""# Benchmark standings
+
+Generated by `python3 bench/losses.py > bench/LOSSES.md`. Use `--json` for all rows, modes and rivals.
+Each row compares Fledge with the best other language in that table. The main column is release for compiled
+tables, the best available run or interpreter value for scripting, and direct Metal where both shader paths appear.
+See the separate counts below for each mode. A fast build can win while release loses.
+
+A narrow result differs by at most 3% of the larger number, as in `marks.py`. Strict first place includes narrow
+wins. Equal values share first place at the precision shown. The 3% rule also accepts narrow losses.
+Gap is Fledge divided by the best rival, inverted for rates, speedup and scores where higher is better.
+
+These are table rows, including repeated summaries and thread counts. They are not independent trials.
+Data comes from the checked-in pages, including `public/*` and `shaders/real`. See each page for dates and
+conditions. Early runs used a clock that could jump. Small differences under load need a fresh run.
+A missing result, a range, an error bound or a table with no rival cannot establish a win. The old Xeon table
+is outside this comparison. Size includes managed packages without their runtime. See the notes below.
+
+## Results by metric
+""")
+    scoreboard(rows, lambda r: r.kind, "Metric")
+    print("## Results by page\n")
+    scoreboard(rows, lambda r: r.source, "Page")
+    if charts:
+        print("## Website charts, counted separately\n")
+        print("Each chart compares its baseline with every other language in summary.json, including alternate")
+        print("builds and engines. For interpreters the baseline is Fledge run. These rows overlap the tables")
+        print("above. Use `--charts --json` for each chart point. The index starts at one within each chart.\n")
+        scoreboard(charts, lambda r: r.table, "Chart")
+    print("## Each Fledge column against other languages\n")
+    print("| Column | all | win | narrow win | equal | narrow loss | loss |")
+    print("|---|---:|---:|---:|---:|---:|---:|")
+    for mode in sorted({c.lower() for r in rows for c in r.fledge}):
+        print(f"| {mode} | {describe(r.result(v) for r in rows for c, v in r.fledge.items() if c.lower() == mode)} |")
+    print("\n## Strict memory target\n")
+    for lang in ("C", "Rust"):
+        pairs = [(r, min(values)) for r in rows if r.kind == "Memory"
+                 if (values := [v for k, v in r.others.items() if re.search(fr'(?<!\w){lang}(?![\w+#])', k, re.I)])]
+        below = sum(r.primary()[1] < v for r, v in pairs)
+        print(f"- Below {lang} in {below} of {len(pairs)} rows that include it.")
     print()
-print(f"## Won by another Fledge mode ({len(own)} rows)\n")
-print("The best value is Fledge's, but of another mode than the one compared above: the fast build, one thread, or code")
-print("written out by hand. The last column says whether the compared mode alone would be first too.\n")
-print("| table | row | compared | best | best is | best of the others | compared mode first |\n|---|---|---:|---:|---|---|---|")
-for f, name, rname, fv, bv, c, (rv, rc), first in own:
-    print(f"| {f}: {name} | {rname} | {fv:g} | {bv:g} | {c} | {'–' if rv is None else f'{rv:g} ({rc})'} | {'yes' if first else 'no'} |")
-print()
-print(open(os.path.join(HERE, "losses-notes.md")).read().rstrip())
+    for kind, subset in group(rows, lambda r: r.kind):
+        losses = [r for r in subset if r.result(r.primary()[1]) in ("loss", "narrow loss")]
+        if not losses:
+            continue
+        print(f"## {kind} below first place ({len(losses)} rows)\n")
+        print("| gap | unit | table and source line | row | Fledge | mode | rival | best is | load |")
+        print("|---:|---|---|---|---:|---|---:|---|---|")
+        for r in sorted(losses, key=Row.gap, reverse=True):
+            mode, value = r.primary()
+            target = r.best(r.others)
+            best = ", ".join(c for c, v in r.others.items() if v == target)
+            narrow = " (tie)" if r.result(value) == "narrow loss" else ""
+            gap = f"{r.gap():.3f}x" if math.isfinite(r.gap()) else "rounded to zero"
+            print(f"| {gap}{narrow} | {r.unit} | {r.source}:{r.line} {r.table} | {r.task} | "
+                  f"{value:g} | {mode} | {target:g} | {best} | {r.load} |")
+        print()
+    print((HERE / "losses-notes.md").read_text(encoding="utf-8").rstrip())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--charts", action="store_true", help="only summary.json, in JSON format")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("files", nargs="*", type=Path)
+    args = parser.parse_args()
+    if args.files and args.charts:
+        parser.error("--charts reads only summary.json")
+    charts = [] if args.files else list(chart_rows(json.loads((HERE / "summary.json").read_text(encoding="utf-8"))))
+    files = dict.fromkeys(p.resolve() for p in (args.files or default_files()))
+    rows = charts if args.charts else [r for p in files for r in scan(p)]
+    sys.stdout.reconfigure(encoding="utf-8")
+    if args.json or args.charts:
+        json.dump([dict(vars(r), mode=r.primary()[0], result=r.result(r.primary()[1]),
+                        modes={c: r.result(v) for c, v in r.fledge.items()}) for r in rows], sys.stdout, indent=2)
+        print()
+    else:
+        report(rows, charts)
+
+
+if __name__ == "__main__":
+    main()

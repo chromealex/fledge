@@ -1,0 +1,10 @@
+// expect FDG0011 "data of `xs`"
+fn main() {
+	let xs = [1, 2]
+	parallel for i in 0..4 {
+		let give: fn() -> [int] = () => xs
+		let a = give()
+		a[0] = i
+	}
+	print(xs[0])
+}

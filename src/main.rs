@@ -104,6 +104,7 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
   fledge completion SHELL         a script that completes commands; SHELL: bash, zsh, fish, powershell
   fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl, glsl, webgl2
                        [--entry NAME]   only this entry point (GLSL has one per text)
+                       [--entry-main]   export that SPIR-V entry as main
   fledge bind OUT.fdg --winmd W NAME...  Fledge bindings of Win32/COM NAMEs from Windows metadata
   fledge lsp                      language server for editors, over standard input and output
   fledge dap                      debug adapter for editors (DAP over lldb-dap); launch a .fdg `program`
@@ -353,9 +354,11 @@ fn main() {
     let prog_args = split_prog_args(&mut args);
     let mut args: Vec<String> = args.into_iter().map(|a| a.to_string_lossy().into_owned()).collect();
     let is_test = args.first().is_some_and(|a| a == "test");
+    let entry_main = args.first().is_some_and(|a| a == "shader");
     let mut flag = |n: &str| args.iter().position(|a| a == n).map(|i| args.remove(i)).is_some();
     let (release, time, help) = (flag("--release"), flag("--time"), flag("--help"));
     let native = flag("--native");
+    let entry_main = entry_main && flag("--entry-main");
     let debug = flag("-g");
     if flag("--trace") || debug {
         fledge::TRACE.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -585,7 +588,12 @@ fn main() {
         "shader" => {
             let t = target.as_deref().unwrap_or_else(|| die("shader needs --target msl, wgsl, spirv, hlsl or glsl".into()));
             let t = fledge::shader::Target::parse(t).unwrap_or_else(|| die(format!("there is no target `{t}`; there are msl, wgsl, spirv, hlsl, glsl (GLSL ES 3.00 where it can, else 3.10), webgl2 (GLSL ES 3.00) and gles310")));
-            let code = fledge::shader::compile(&prog, t, entry.as_deref()).unwrap_or_else(|e| match e.strip_prefix("FDG0023: ") {
+            let result = match (entry_main, t, entry.as_deref()) {
+                (true, fledge::shader::Target::Spirv, Some(name)) => fledge::shader::spirv_main(&prog, name),
+                (true, _, _) => die("--entry-main needs --target spirv and --entry NAME".into()),
+                (false, target, name) => fledge::shader::compile(&prog, target, name),
+            };
+            let code = result.unwrap_or_else(|e| match e.strip_prefix("FDG0023: ") {
                 Some(m) => fail("FDG0023", m.to_string()),
                 None => fail("FDG0000", e),
             });

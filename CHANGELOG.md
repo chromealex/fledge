@@ -39,6 +39,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - `f32` is a full type next to `f64`; `float` means f32 and `double` f64. Short synonyms for integer types
   (`byte`, `short`, `uint`, `ulong`, `i32`, `i64`, ...).
 - Value structs and value enums: small structs, `T?`, `T!E` and enums of numbers are passed and stored without boxes.
+- Experimental module `fixed` provides signed Q16.16 and Q32.32 arithmetic. Results round toward zero and saturate on overflow.
 - Built-in `vec2`..`vec4` and `mat2`..`mat4` with operators, the same on the CPU and in shaders.
 - Programs of several files with `use`; a program file that hides a standard module warns (FDG2001).
 - A standard module works without its `use` line: `math.sin(x)`. A name of the file's own, and a file of the program,
@@ -93,6 +94,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   file only when it is not the main file, repeated errors are folded.
 - Questions about a program, answered in short JSON (experimental, `fledge spec agents`): `fledge context`, `query`, `api`,
   `impact`, `verify`, `fix --preview`, `spec --json`; `fledge mcp` serves them to agents, reading only unless allowed more.
+- `fledge query dependencies` and MCP list the names a definition uses, nearest first, with the shortest distance to each.
 - `fledge fix` no longer changes files of fetched packages.
 - `fledge run --interpret` and `test --interpret`: a bytecode interpreter that makes no machine code; also for
   `eval`, `repl` and `watch`.
@@ -107,6 +109,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
     get to it, or in a function that other stages call too: use `sample_level`.
 - Fixed: an `f16` from a vertex to a fragment shader was not interpolated on Metal.
 - Functions, constants, structs and entry points of shaders may have the same name in several files.
+- Shader helpers can pass storage, workgroup and uniform arrays to other helpers. Uniforms stay read-only.
 - Experimental: tables of textures in shaders, `[texture2d; N]` (Metal with argument buffers of tier 2, SPIR-V, HLSL).
 - `fledge build --release --emit-c FILE` keeps the generated C; `--native` targets this processor only.
 - libfledge: embed the compiler in a C program (include/fledge.h, spec/embedding.md).
@@ -133,6 +136,8 @@ Measurements are in README.md and bench/*/README.md.
 - Release builds compile their C in parallel units, cache object files and keep the runtime as a precompiled header:
   rebuilding after a small change is quick.
 - Small functions of standard modules are inlined in all backends.
+- Objective-C callbacks no longer retain unused arguments or objects used only for `is_nil` and `key`.
+  Hot reload asks for a restart if the callback needs to retain different arguments.
 - Loops that store into older data free what they do not keep, in both backends; long texts and file buffers are
   freed with their region (spec/memory.md).
 - A value replaced in long-lived data (`m[k] = v` in a loop) is freed when the loop made it.
@@ -198,6 +203,15 @@ Measurements are in README.md and bench/*/README.md.
   the program changes may be read.
 - A value with a `ptr` in it stays on its thread everywhere: parallel code and function values for `spawn`, servers and
   timers refuse it too (FDG0012). One task owns the C object, the others ask it through a channel (`fledge spec c`).
+- Data races are compile errors (FDG0011) also when the data has another name: through fields, items, calls, results and
+  captured values, in `parallel`, `spawn` of a function value, servers and timers. Some programs without a race are
+  refused too; spec/concurrency.md lists them with the way to write them, and the error names it.
+- `parallel for e in es { step(e) }` may store new values in the fields of its own item, also of ordinary structs; what
+  other items may point to too is not changed in place. A struct that stands twice in `es` stops the loop before it
+  starts (FDG1034).
+- Empty `parallel for` ranges stay empty even when the bounds are the largest and smallest `long`.
+- `crypto`, `objc` and `vk.open` synchronize initialization across threads. Concurrent color detection in `terminal`
+  keeps the setting chosen by the program.
 - An `http.Stream`, a `websocket.Socket` and the file of `log` may be used and closed by several tasks at once.
 - One `sqlite.Db` serves all threads: transactions of tasks and handlers never mix, one left open is rolled back, and
   `sqlite.last_id` is that of the task. A `Db` may go through channels and into tasks.

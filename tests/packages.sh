@@ -191,6 +191,16 @@ printf 'use vecs\n\nfn main() {\n\tprint(vecs.dot(5, 6))\n}\n' > main.fdg
 ok update "$fledge" update
 grep -q '^vecs = "1.1.0"' fledge.toml || fail "update from index: $(cat fledge.toml)"
 case $("$fledge" search vector) in *'"name":"vecs"'*) ;; *) fail "search: $("$fledge" search vector)";; esac
+# The program must still build from the lock when both the index and source disappear.
+cp fledge.lock "$dir/index.lock" || exit 1
+mv "$dir/index" "$dir/index-away" && mv "$dir/src/vecs" "$dir/vecs-away" || exit 1
+ok "locked index fetch offline" "$fledge" fetch --locked --offline
+# Only 1.1.0 has twice. Use it to check which version the compiler picked.
+printf 'use vecs\n\nfn main() {\n\tprint(vecs.twice(7))\n}\n' > main.fdg
+FLEDGE_OFFLINE=1 "$fledge" build --release main.fdg -o "$dir/app3/bin" > "$dir/log" 2>&1 &&
+    [ "$("$dir/app3/bin")" = 14 ] || fail "offline build from the index lock: $(cat "$dir/log")"
+cmp -s "$dir/index.lock" fledge.lock || fail "offline build changed the index lock"
+mv "$dir/vecs-away" "$dir/src/vecs" && mv "$dir/index-away" "$dir/index" || exit 1
 # yanked versions are not picked by add or update
 sed 's/"yanked":false}]}/"yanked":true}]}/' "$dir/index/packages/vecs.json" > "$dir/y" && mv "$dir/y" "$dir/index/packages/vecs.json"
 mkdir -p "$dir/app4" && cd "$dir/app4"

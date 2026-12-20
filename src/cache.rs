@@ -163,3 +163,94 @@ pub fn inside(body: &[Stmt], locals: &[Ty], structs: &[Struct]) -> bool {
         _ => false,
     })
 }
+
+/// A counted loop whose only work is appending text to one field can use the
+/// growing buffer of a local on all CPU backends. Even an alias of the receiver
+/// cannot see the intermediate values: neither the bounds nor the pieces read
+/// fields or call user code. The buffer starts unowned, so old snapshots survive.
+pub fn grow_fields(p: &mut Prog) {
+    // With callbacks, globals, an exported entry point or invariant checks,
+    // a partial update can be observed. Concurrent programs skip this pass
+    // in Files::prepare as well (handlers can recover from a runtime error).
+    if !p.globals.is_empty() || p.attrs.iter().any(|a| matches!(a.name.as_str(), "export" | "c"))
+        || p.funcs.iter().any(|f| f.name.ends_with("'inv") || f.ext.is_some() && f.locals[..f.nparams].iter().any(|t| matches!(t, Ty::Fn(..)))) {
+        return;
+    }
+    fn piece(e: &Expr) -> bool {
+        match &e.k {
+            EK::Int(_) | EK::Huge(_) | EK::Bool(_) | EK::Float(_) | EK::Str(_) => true,
+            EK::Var(..) => scalar(&e.ty) || e.ty == Ty::Str,
+            // Arithmetic, parsing and chr can fail after earlier successful appends.
+            EK::Widen(x) => piece(x),
+            EK::Call(_, _, v, Callee::Builtin(B::Str | B::Len)) => v.iter().all(piece),
+            _ => false,
+        }
+    }
+    // A nest of one or more loops, with no other way out or other writes.
+    fn append(s: &mut Stmt) -> Option<&mut Vec<Stmt>> {
+        let SK::For(_, _, a, b, body, _) = &mut s.k else { return None };
+        if !piece(a) || !piece(b) || body.len() != 1 { return None; }
+        match &body[0].k {
+            SK::For(..) => append(&mut body[0]),
+            SK::Assign(l, Some(Op::Add), r) if l.ty == Ty::Str && piece(r) &&
+                matches!(&l.k, EK::Field(x, ..) if matches!(x.k, EK::Var(..))) => Some(body),
+            _ => None,
+        }
+    }
+    fn block(b: &mut Vec<Stmt>, locals: &mut Vec<Ty>) {
+        if !b.iter().any(|s| matches!(s.k, SK::For(..) | SK::If(..) | SK::While(..) | SK::Each(..))) { return; }
+        for mut s in std::mem::take(b) {
+            if let Some(inner) = append(&mut s) {
+                let SK::Assign(l, ..) = &mut inner[0].k else { unreachable!() };
+                let sp = l.sp;
+                let expr = |k, ty: Ty| Expr { k, sp, rg: ty.rg(), ty, paren: false, height: 1 };
+                let stmt = |k| Stmt { k, sp };
+                let id = locals.len();
+                locals.extend([Ty::Str, Ty::Bool]);
+                let tmp = expr(EK::Var("field text".into(), id), Ty::Str);
+                let changed = expr(EK::Var("field changed".into(), id + 1), Ty::Bool);
+                let field = std::mem::replace(l, tmp.clone());
+                b.push(stmt(SK::Let("field text".into(), sp, sp, true, None, field.clone(), id)));
+                b.push(stmt(SK::Let("field changed".into(), sp, sp, true, None, expr(EK::Bool(false), Ty::Bool), id + 1)));
+                inner.push(stmt(SK::Assign(changed.clone(), None, expr(EK::Bool(true), Ty::Bool))));
+                b.push(s);
+                // No store if one of the ranges was empty.
+                b.push(stmt(SK::If(changed, vec![stmt(SK::Assign(field, None, tmp))], vec![])));
+                continue;
+            }
+            match &mut s.k {
+                SK::For(.., body, _) | SK::Each(.., body, _) | SK::While(_, body) => block(body, locals),
+                SK::If(_, x, y) => { block(x, locals); block(y, locals); }
+                _ => {}
+            }
+            b.push(s);
+        }
+    }
+    for f in p.funcs.iter_mut().filter(|f| f.may(has::STORE)) {
+        block(&mut f.body, &mut f.locals);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::Files;
+
+    #[test]
+    fn only_unobserved_text_updates_can_wait() {
+        fn deferred(piece: &str, extra: &str, clause: &str) -> bool {
+            let code = format!("struct Log {{ text: str\n{clause} }}\n{extra}\nfn add(o: Log, n: int) {{ for i in 0..n {{ o.text += {piece} }} }}\nfn main() {{}}\n");
+            let mut files = Files::read("grow.fdg", HashMap::from([("grow.fdg".into(), code)])).unwrap();
+            let p = files.front().unwrap_or_else(|_| panic!("cannot check {piece} {extra} {clause}"));
+            let add = p.funcs.iter().find(|f| f.name == "add").unwrap();
+            add.body.iter().any(|s| matches!(&s.k, SK::Let(n, ..) if n == "field text"))
+        }
+        assert!(deferred("str(i)", "", ""));
+        for piece in ["chr(i)", "str(10/(n-i-1))", "str(i+n)", "str(int(str(i)))"] {
+            assert!(!deferred(piece, "", ""));
+        }
+        assert!(!deferred("str(i)", "let state = Log { text: \"\" }", ""));
+        assert!(!deferred("str(i)", "", "invariant len(text)<8"));
+        assert!(!deferred("str(i)", "fn hold() { let m = mutex(0) }", ""));
+    }
+}

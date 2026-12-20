@@ -429,6 +429,17 @@ panics 'print(len(map(range(0, 3000000), i => (3000000 - i) * 800 - 1000 / (i - 
 panics 'let q: [u8] = map(filter(range(0, 3000000), i => i % 7 == 0), i => i / 11000)' FDG1017 '256 does not fit in u8'
 run_panics
 
+# A map in a match expression needs the same separator with or without parentheses.
+prog 'let v = match 1 { 1 => {0:0}, _ => {1:1} }' > a.fdg
+"$fledge" check a.fdg || bad=1
+wrong 'let v = match 1 { 1 => {0:0} _ => {1:1} }' FDG0002 'after an arm'
+wrong 'let v = match 1 { 1 => ({0:0}) _ => {1:1} }' FDG0002 'after an arm'
+# A real error type can still be named where.
+printf 'enum where { A }\nfn f() -> int!where { return 1 }\nfn main() {}\n' > a.fdg
+"$fledge" check a.fdg || bad=1
+file 'fn f[T](x: T) -> T! where T: Ord { return x }\nfn main() {}\n' 'fn f[T: ord](x: T) -> T! { return x }\nfn main() {}\n'
+file 'fn f[T](x: [T]) -> [T]! where T: Ord { return x }\nfn main() {}\n' 'fn f[T: ord](x: [T]) -> [T]! { return x }\nfn main() {}\n'
+
 # generics: habits of Rust, TypeScript, Java and C#, and errors without a fix
 file 'fn f<T>(x: T) -> T {\n    return x\n}\nfn main() {\n    print(f<int>(1))\n}\n' 'fn f[T](x: T) -> T {\n    return x\n}\nfn main() {\n    print(f[int](1))\n}\n'
 file 'fn f<T: Ord + Copy>(a: T, b: T) -> bool {\n    return a < b\n}\nfn main() {\n}\n' 'fn f[T: ord](a: T, b: T) -> bool {\n    return a < b\n}\nfn main() {\n}\n'

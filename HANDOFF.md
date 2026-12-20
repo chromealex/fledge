@@ -16,7 +16,8 @@ The owner moved all work planned for 1.1 into 1.0 except the compiler written in
 The [roadmap](release-1.0-rev2/ROADMAP-1.0.md) and ACCEPTANCE.json list the work by stage.
 Every new item needs evidence before the tag. A planned feature can still be missing from the current preview.
 
-- First fix memory in system callbacks and the remaining loop and field cases. Check sharing before adding
+- Loop and field lifetime fixes removed 978 growth exceptions locally. Recheck the remaining cases on CI.
+- Finish memory in system callbacks. Check sharing before adding
   parallel row fills or marking C libraries safe for concurrent calls.
 - Work on fixed-point numbers, invariants, cancellation, shader helpers and the tools in parallel.
 - Agree on the C ABI, then check plugins with types unknown to the host. Exercise Windows ARM64 before freezing the ABI.
@@ -37,6 +38,9 @@ than main, and main keeps building.
 - Keep stream cleanup on early returns even in functions without threads. The memory checks now cover the new stream
   calls. Four CSV and SQLite cases stopped growing in all three modes.
 - The image fuzzer runs with all its undefined behaviour checks. The HTTP upload test lets the OS pick the port.
+- The callback fix covers unused Objective-C arguments and address checks through helpers. The frame memory limit below
+  still applies. Shader tests cover nested buffer arguments and check the output against the CPU on Metal.
+- Benchmark rankings compare the same metric and mode, count ties and show gaps within 3% separately.
 - Check CI on the combined commit. Then run the archive trial with `draft=false`. A trial does not tag or publish.
 
 ## In main since the morning of 19 Dec
@@ -64,7 +68,7 @@ than main, and main keeps building.
 | Own deflate: in or out, after its measurement | 20 Dec, evening |
 | PNG writer: the second and last measurement decides; if it fails, after 1.0 | 20 Dec, evening |
 | Third trial run of the release (release.yml by hand, makes no release) | after the Linux and Windows repairs |
-| Complete sharing check, then the memory growth of the `parallel for` repair | 21 Dec |
+| Verify sharing checks across platforms and measure memory growth after the `parallel for` repair | 21 Dec |
 | Memory: new values that calls give back (first step) | 21 Dec |
 | Memory: functions that store into the data of their parameters (second step) | 22 or 23 Dec |
 | Memory: loops that call function values, replacing inside a called function, the rest | until 28 Dec, new dates after the second step |
@@ -85,10 +89,12 @@ the hot reload repair and a workaround for zlib 1.2.11 in the test data generato
   ends. The way around is `pop`. Fix before the 1.0 freeze.
 - A loop that stores a value in a second place and replaces it later may grow. Loops under `--interpret` need not be flat.
 - An object of a user's own C library stays in one task (FDG0012); other tasks talk to it through a channel.
-- Until the complete sharing check is in main: inside `parallel for`, store only directly through the loop's own item.
+- Parallel loops can update an item's fields through helpers. The compiler checks aliases and rejects changes to
+  shared data. Duplicate items in a loop that updates them give FDG1034. See spec/concurrency.md for limits.
 - Release builds of chains with thousands of links take seconds. The playground will allow 85 `else if`, 50 links in other
   chains and 50 levels of nesting.
-- Shaders: no pointers in GPU buffers, no Metal-only draw encoding, no helper functions that take buffers.
+- Shader helpers take storage, workgroup and uniform arrays by name. They cannot return buffers or take local arrays,
+  texture tables or mesh outputs. GPU buffers cannot contain pointers. Metal-only draw encoding is still missing.
 - Only the macOS binaries are signed.
 
 ## Stable and experimental

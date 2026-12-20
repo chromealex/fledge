@@ -1,0 +1,23 @@
+// expect FDG0011 "this changes it in a struct that may be the item of another part"
+struct Ent {
+	name: str
+	x: f64
+	path: [int]
+	target: Ent?
+	f: fn(f64) -> f64
+}
+
+fn make() -> [Ent] {
+	return map(range(0, 9), i => Ent { name: "a", x: 0.0, path: [], target: none, f: v => v+1.0 })
+}
+
+fn main() {
+	let es = make()
+	parallel for e in es {
+		e.x += 1.0
+		match e.target {
+			some(t) => { t.x = 1.0 }
+			none => {}
+		}
+	}
+}

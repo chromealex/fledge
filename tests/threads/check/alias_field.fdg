@@ -1,0 +1,14 @@
+// expect FDG0011 "`b` (made at line 8) is from outside"
+struct Box {
+	v: [int]
+}
+
+fn main() {
+	let xs = [1, 2]
+	let b = Box { v: xs }
+	parallel for i in 0..4 {
+		let a = b.v
+		a[0] += i
+	}
+	print(xs[0])
+}

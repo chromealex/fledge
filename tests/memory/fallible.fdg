@@ -1,0 +1,29 @@
+// A loop that keeps a text in a variable and calls functions that can fail: the hidden return of `?` and that of
+// `fail` hold an error text, and must not stop the loop from freeing its rounds.
+fn part(i: int) -> str! {
+	if i<0 {
+		fail("no part "+str(i))
+	}
+	return "data: some text "+str(i)+"\nmore "+str(i)+" of it\nand res"
+}
+
+fn lines(m: int) -> long! {
+	var n: long = 0
+	var rest = ""
+	for k in 0..m {
+		let p = part(k)?
+		if p=="" {
+			fail("empty part "+str(k))
+		}
+		let ls = split(rest+p, "\n")
+		rest = ls[len(ls)-1]
+		for i in 0..len(ls)-1 {
+			n += len(ls[i])
+		}
+	}
+	return n+len(rest)
+}
+
+fn main() {
+	print(lines(1000000)??-1)
+}

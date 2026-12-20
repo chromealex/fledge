@@ -5,6 +5,7 @@
 # cover keep their checks.
 # Usage: tests/counters.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
+script_dir=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 cd "$dir" || exit 1
@@ -146,5 +147,6 @@ break-fits stops 2147483644 1000 2147483647
 break-over stops 2147483645 1000 FDG1017
 CASES
 done
+python3 "$script_dir/linear_index.py" "$fledge" || bad=1
 [ $bad = 0 ] && echo "counter tests passed"
 exit $bad

@@ -315,7 +315,7 @@ impl Parser {
                 return Err(Diag::new("FDG0002", self.cur().sp, "expected `fn` after `extern`: extern fn strlen(s: str) -> long"));
             }
             let (name, sp) = self.ident("a function name")?;
-            let (params, ret) = self.signature()?;
+            let (params, ret) = self.signature(false)?;
             let mut sym = name.clone();
             if self.eat("=") {
                 let t = self.bump();
@@ -341,7 +341,7 @@ impl Parser {
                 return Err(Diag::new("FDG0002", self.cur().sp, format!("an operator cannot be generic; write one for each type: fn {name}(a: Fixed, b: Fixed) -> Fixed")));
             }
             let mut tps = if is_op_name(&name) { None } else { self.type_params()? };
-            let (params, ret) = self.signature()?;
+            let (params, ret) = self.signature(true)?;
             self.where_clause(&mut tps);
             self.canonical(&tps);
             self.clauses(sp, &mut p.contracts)?;
@@ -684,7 +684,7 @@ impl Parser {
             if self.at("[") || self.at("<") {
                 return Err(Diag::new("FDG0002", self.cur().sp, "a function of an interface or impl takes no type parameters"));
             }
-            let (params, ret) = self.signature()?;
+            let (params, ret) = self.signature(false)?;
             let mut body = vec![];
             let has = self.at("{") || !sigs;
             if has {
@@ -701,7 +701,7 @@ impl Parser {
 
     /// `(a: int, b: str) -> T` of a function
     #[allow(clippy::type_complexity)]
-    fn signature(&mut self) -> R<(Vec<(String, Span, TyEx)>, Option<TyEx>)> {
+    fn signature(&mut self, clauses: bool) -> R<(Vec<(String, Span, TyEx)>, Option<TyEx>)> {
         let mut params = vec![];
         self.expect("(", "after the function name")?;
         while !self.at(")") {
@@ -731,7 +731,7 @@ impl Parser {
             }
         }
         self.expect(")", "after the parameters")?;
-        let ret = if self.eat("->") { Some(self.ty()?) } else { None };
+        let ret = if self.eat("->") { Some(self.ty_before_clauses(clauses)?) } else { None };
         Ok((params, ret))
     }
 
@@ -993,12 +993,16 @@ impl Parser {
 
     /// A type, with `?` and `!` after it: `int?`, `str!`, `int!ParseError`; or `!` and `!E` for a result without a value.
     fn ty(&mut self) -> R<TyEx> {
+        self.ty_before_clauses(false)
+    }
+
+    fn ty_before_clauses(&mut self, clauses: bool) -> R<TyEx> {
         let st = self.cur().sp;
         let mut t = if self.eat("!") {
-            let e = self.error_ty()?;
+            let e = self.error_ty(clauses)?;
             TyEx::Res(None, e, st.to(self.prev()))
         } else {
-            self.base_ty()?
+            self.base_ty(clauses)?
         };
         loop {
             if self.at("?") && !self.cur().nl {
@@ -1006,7 +1010,7 @@ impl Parser {
                 t = TyEx::Opt(Box::new(t), st.to(self.prev()));
             } else if self.at("!") && !self.cur().nl && matches!(t, TyEx::Name(..) | TyEx::Arr(_) | TyEx::Map(..) | TyEx::Opt(..) | TyEx::Gen(..)) {
                 self.bump();
-                let e = self.error_ty()?;
+                let e = self.error_ty(clauses)?;
                 t = TyEx::Res(Some(Box::new(t)), e, st.to(self.prev()));
             } else {
                 return Ok(t);
@@ -1014,12 +1018,34 @@ impl Parser {
         }
     }
     /// The error type after `!`, if a name follows on this line.
-    fn error_ty(&mut self) -> R<Option<Box<TyEx>>> {
-        // `-> int! ensures ...`: a contract, not the error type
-        if matches!(&self.cur().t, T::Id(x) if x != "requires" && x != "ensures") && !self.cur().nl {
-            return Ok(Some(Box::new(self.base_ty()?)));
+    fn error_ty(&mut self, clauses: bool) -> R<Option<Box<TyEx>>> {
+        if self.cur().nl || !matches!(self.cur().t, T::Id(_)) {
+            return Ok(None);
         }
-        Ok(None)
+        // Let where_clause diagnose a foreign bound after a fallible return.
+        // An error type named where still works without the identifier and colon.
+        if clauses && self.at_any_word(&["where"]) && matches!(self.next().t, T::Id(_)) && matches!(self.t[self.i + 2].t, T::P(":")) {
+            return Ok(None);
+        }
+        // Only a function result can end in a contract. In "int!requires {"
+        // the brace opens the body, so requires must name the error type.
+        if clauses && self.at_any_word(&["requires", "ensures"]) {
+            let name = match &self.next().t {
+                T::P("{" | "?") => true,
+                // In "int!requires ensures result > 0" two names cannot
+                // start an expression. Keep "requires ensures(x)" a call.
+                T::Id(n) if n == "requires" || n == "ensures" => match &self.t[self.i + 2].t {
+                    T::Id(n) => !matches!(n.as_str(), "requires" | "ensures" | "as"),
+                    T::Int(_) | T::Float(_) | T::Str(_) | T::Fmt(..) | T::Kw("true" | "false") | T::P("!" | "~") => true,
+                    _ => false,
+                },
+                _ => false,
+            };
+            if !name {
+                return Ok(None);
+            }
+        }
+        Ok(Some(Box::new(self.base_ty(clauses)?)))
     }
     /// The `; N` of `[T; N]`, an array of fixed length: a field of a struct that a shader reads has one, and a
     /// table of textures.
@@ -1039,7 +1065,7 @@ impl Parser {
         }
         Ok(())
     }
-    fn base_ty(&mut self) -> R<TyEx> {
+    fn base_ty(&mut self, clauses: bool) -> R<TyEx> {
         if self.eat("{") {
             let sp = self.cur().sp;
             let k = self.ty()?;
@@ -1083,7 +1109,7 @@ impl Parser {
                 }
             }
             self.expect(")", "after the parameter types")?;
-            let r = if self.eat("->") { Some(Box::new(self.ty()?)) } else { None };
+            let r = if self.eat("->") { Some(Box::new(self.ty_before_clauses(clauses)?)) } else { None };
             self.nest -= 1;
             return Ok(TyEx::Fn(ps, r));
         }
@@ -1241,7 +1267,7 @@ impl Parser {
             if self.cur().t == T::Eof {
                 return Err(Diag::new("FDG0002", open, "this `{` is never closed"));
             }
-            v.push(self.stmt()?);
+            v.push(self.stmt(false)?);
             if !self.semicolons("\n") && !self.at("}") && !self.cur().nl {
                 return Err(self.junk());
             }
@@ -1279,7 +1305,7 @@ impl Parser {
         e
     }
 
-    fn stmt(&mut self) -> R<Stmt> {
+    fn stmt(&mut self, arm: bool) -> R<Stmt> {
         let st = self.cur().sp;
         if self.at_const() {
             self.errs.push(Diag::new("FDG0003", st, "`const` works only at the top level; write `let` here").fix(st.s, st.e, "let"));
@@ -1336,7 +1362,7 @@ impl Parser {
                 let b = if self.eat("else") {
                     if self.at("if") {
                         self.deeper()?;
-                        let s = self.stmt()?;
+                        let s = self.stmt(false)?;
                         self.nest -= 1;
                         vec![s]
                     } else {
@@ -1370,7 +1396,7 @@ impl Parser {
             }
             T::Kw("return") => {
                 self.bump();
-                if self.at("}") || self.cur().nl || self.at(";") {
+                if self.at("}") || self.cur().nl || self.at(";") || arm && self.at(",") {
                     SK::Return(None)
                 } else {
                     SK::Return(Some(self.value()?))
@@ -1488,7 +1514,7 @@ impl Parser {
             other.1 = self.prev();
             if self.at("if") {
                 self.deeper()?;
-                other.2 = vec![self.stmt()?];
+                other.2 = vec![self.stmt(false)?];
                 self.nest -= 1;
             } else {
                 if matches!(self.cur().t, T::Id(_)) {
@@ -1526,7 +1552,7 @@ impl Parser {
                 (ex(EK::Int(0), a.sp), a, true)
             };
             let body = self.block()?;
-            return Ok(SK::Conc(Box::new(Conc::For { name, nsp, a, b, each, body, id: 0, end: 0, sums: vec![], keeps: false })));
+            return Ok(SK::Conc(Box::new(Conc::For { name, nsp, a, b, each, body, id: 0, end: 0, sums: vec![], keeps: Default::default(), own: Default::default() })));
         }
         let open = self.cur().sp;
         let mut lines = vec![];
@@ -1556,7 +1582,7 @@ impl Parser {
         if empty {
             self.errs.push(Diag::new("FDG0012", open, "`parallel { }` needs lines: let a = f(x)"));
         }
-        Ok(SK::Conc(Box::new(Conc::Block { lines, keeps: false })))
+        Ok(SK::Conc(Box::new(Conc::Block { lines, keeps: Default::default() })))
     }
 
     /// One of these names, which are no keywords.
@@ -1643,9 +1669,10 @@ impl Parser {
             } else if value && !matches!(self.cur().t, T::Kw("return" | "break" | "continue")) {
                 arm.value = Some(self.expr()?);
             } else {
-                arm.body.push(self.stmt()?);
+                arm.body.push(self.stmt(true)?);
             }
-            let block = self.t[self.i - 1].t == T::P("}");
+            // A map or struct expression ending in } is still a value arm.
+            let block = arm.value.is_none() && self.t[self.i - 1].t == T::P("}");
             let more = self.semicolons(",") | self.eat(",");
             arm.sp = st.to(self.prev());
             arms.push(arm);

@@ -91,6 +91,14 @@ if os.path.isfile(summary):
     text = open(os.path.join(site, "bench/index.html"), encoding="utf-8").read()
     shown = dict(re.findall(r'data-chart="([^"]+)".*?<script type="application/json">(.*?)</script>', text, re.S))
     for g in json.load(open(summary, encoding="utf-8"))["groups"]:
+        for name, run in g.get("thread_runs", {}).items():
+            anchor = f'{g["id"]}-threads-{name}'
+            if f'id="{anchor}"' not in text or run["date"] not in text:
+                bad.append(f"bench/index.html: missing thread counts or date for {anchor}")
+            cpu = g["metrics"]["cpu"]
+            for lang, times in run["seconds"].items():
+                if times.get("28") != cpu["series"][lang][cpu["tests"].index(name)]:
+                    bad.append(f"bench/index.html: 28 workers differ from chart for {anchor} {lang}")
         for k, m in g["metrics"].items():
             have = json.loads(shown.pop(f"{g['id']}-{k}", '{"lines": []}').replace("<\\/", "</"))
             if {x["id"]: x["v"] for x in have["lines"]} != m["series"]:

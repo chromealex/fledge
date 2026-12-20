@@ -1,5 +1,5 @@
 // A program that asks a server again and again: the body goes out as JSON, the answer is dropped.
-// rounds: 1000, grows: the called functions store into data of the round
+// rounds: 1000, flat
 use http
 use json
 

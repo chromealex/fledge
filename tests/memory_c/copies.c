@@ -41,6 +41,7 @@ static tn_str *text(const char *s) {
 static tn_str *nested, *closure; // an array of such arrays; a function value that holds one
 static tn_arr *value;            // one item of that type
 static tn_chan *chan;
+static int waiting(void) { return chan->tail / 2 != chan->head; } // single-threaded here
 static tn_mx *mx;
 static tn_str *big, *empty;     // big: more than TN_SMALL
 static void run_send(void *cl) { (void)cl; tn_send(chan, value, nested, 1, 0); }
@@ -97,6 +98,16 @@ static tn_arr *chain(int depth) {
 }
 
 int main(int argc, char **argv) {
+    tn_group range = {0};
+    range.lo = INT64_MIN;
+    range.hi = INT64_MAX;
+    range.parts = 2;
+    if (tn_part_bound(&range, 0) != INT64_MIN || tn_part_bound(&range, 1) != -1 ||
+        tn_part_bound(&range, 2) != INT64_MAX) { puts("FAIL full range partition"); return 1; }
+    range.lo = -5;
+    range.hi = 5;
+    range.parts = 3;
+    if (tn_part_bound(&range, 1) != -2 || tn_part_bound(&range, 2) != 1) { puts("FAIL uneven partition"); return 1; }
     int deep = argc > 1 && !strcmp(argv[1], "deep");
     tn_init();
     tn_gspare_n = 1 << 20; // free chunks go back at once, so that the memory counted below is only what is kept
@@ -128,8 +139,8 @@ int main(int argc, char **argv) {
             mx = tn_mutex(value, nested);
             for (size_t k = 0; k < sizeof all / sizeof *all; k++)
                 for (int n = 0; n < 40 && !bad; n++) {
-                    if (all[k].f == run_send && chan->n) run_receive(0);
-                    if (all[k].f == run_receive && !chan->n) run_send(0);
+                    if (all[k].f == run_send && waiting()) run_receive(0);
+                    if (all[k].f == run_receive && !waiting()) run_send(0);
                     left = n;
                     if (!try(all[k].name, all[k].f, 0)) break;
                     if (n == 39) fail(all[k].name, "never ends well", 0);

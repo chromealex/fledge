@@ -1,0 +1,21 @@
+// expect FDG0011 "make a new Team and store it in the item: `e.team = ...`"
+struct Team {
+	score: int
+}
+
+struct Ent {
+	x: int
+	path: [int]
+	seen: {int: int}
+	team: Team
+}
+
+fn make() -> [Ent] {
+	let team = Team { score: 0 }
+	return map(range(0, 9), i => Ent { x: i, path: [], seen: {}, team: team })
+}
+
+fn main() {
+	let es = make()
+	parallel for e in es { e.team.score += 1 }
+}

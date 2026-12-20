@@ -1,0 +1,512 @@
+// Data from before a loop inside values made in a round, filled by the program or by functions that it calls: it
+// must still be there after the loop (src/links.rs, spec/memory.md).
+
+struct Out {
+	toks: [str]
+	n: int
+}
+
+struct App {
+	out: Out
+	at: {str: [str]}
+}
+
+enum Box {
+	full([str])
+	empty
+}
+
+interface Sink {
+	fn add(x: Self, s: str)
+}
+
+impl Sink for Out {
+	fn add(x: Self, s: str) {
+		push(x.toks, s+"!")
+	}
+}
+
+fn churn(r: int) -> int {
+	var n = 0
+	let a: [str] = []
+	for i in 0..60 {
+		push(a, "XXXXXXXX"+str(i*r))
+		n += len(a[i])
+	}
+	return n
+}
+
+fn fill(o: Out, r: int) {
+	for i in 0..3 {
+		push(o.toks, "t"+str(r)+"."+str(i))
+	}
+}
+
+fn fill_arr(a: [str], r: int) {
+	push(a, "a"+str(r)+"-")
+}
+
+fn two(o: Out, r: int) {
+	fill(o, r)
+	fill_arr(o.toks, r)
+}
+
+fn wrap(a: [str]) -> Out {
+	return Out { toks: a, n: 0 }
+}
+
+fn pick(a: [[str]], i: int) -> [str] {
+	return a[i]
+}
+
+fn rec(o: Out, d: int, r: int) -> Out {
+	push(o.toks, "r"+str(d)+"."+str(r))
+	if d>0 {
+		return rec(o, d-1, r)
+	}
+	return o
+}
+
+fn gfill[T](a: [T], v: T) {
+	push(a, v)
+}
+
+fn grow(b: Box, r: int) {
+	match b {
+		full(a) => push(a, "e"+str(r)+"-")
+		empty => {}
+	}
+}
+
+fn use(s: Sink, r: int) {
+	add(s, "i"+str(r))
+}
+
+fn call(f: fn(int), r: int) {
+	f(r)
+}
+
+fn swap(o: Out, p: Out, r: int) {
+	o.toks = ["s"+str(r)]
+	p.toks = o.toks
+}
+
+
+test "struct" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let o = Out { toks: old, n: r }
+		fill(o, r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t2.0 t2.1 t2.2 t3.0 t3.1 t3.2 t4.0 t4.1 t4.2 t5.0 t5.1 t5.2"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t2.0 t2.1 t2.2 t3.0 t3.1 t3.2 t4.0 t4.1 t4.2 t5.0 t5.1 t5.2"
+}
+
+test "two" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let o = Out { toks: old, n: r }
+		two(o, r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="t0.0 t0.1 t0.2 a0- t1.0 t1.1 t1.2 a1- t2.0 t2.1 t2.2 a2- t3.0 t3.1 t3.2 a3- t4.0 t4.1 t4.2 a4- t5.0 t5.1 t5.2 a5-"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="t0.0 t0.1 t0.2 a0- t1.0 t1.1 t1.2 a1- t2.0 t2.1 t2.2 a2- t3.0 t3.1 t3.2 a3- t4.0 t4.1 t4.2 a4- t5.0 t5.1 t5.2 a5-"
+}
+
+test "nested" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let a = App { out: Out { toks: old, n: 0 }, at: {} }
+		fill(a.out, r)
+		two(a.out, r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="t0.0 t0.1 t0.2 t0.0 t0.1 t0.2 a0- t1.0 t1.1 t1.2 t1.0 t1.1 t1.2 a1- t2.0 t2.1 t2.2 t2.0 t2.1 t2.2 a2- t3.0 t3.1 t3.2 t3.0 t3.1 t3.2 a3- t4.0 t4.1 t4.2 t4.0 t4.1 t4.2 a4- t5.0 t5.1 t5.2 t5.0 t5.1 t5.2 a5-"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="t0.0 t0.1 t0.2 t0.0 t0.1 t0.2 a0- t1.0 t1.1 t1.2 t1.0 t1.1 t1.2 a1- t2.0 t2.1 t2.2 t2.0 t2.1 t2.2 a2- t3.0 t3.1 t3.2 t3.0 t3.1 t3.2 a3- t4.0 t4.1 t4.2 t4.0 t4.1 t4.2 a4- t5.0 t5.1 t5.2 t5.0 t5.1 t5.2 a5-"
+}
+
+test "map" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let m: {str: [str]} = { "x": old }
+		fill_arr(m["x"], r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="a0- a1- a2- a3- a4- a5-"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="a0- a1- a2- a3- a4- a5-"
+}
+
+test "map2" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let m: {str: [str]} = {}
+		m["x"] = old
+		fill_arr(m["x"], r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="a0- a1- a2- a3- a4- a5-"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="a0- a1- a2- a3- a4- a5-"
+}
+
+test "array" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let w = [old, rows[r%2]]
+		fill_arr(w[0], r)
+		fill_arr(w[1], r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="a0- a1- a2- a3- a4- a5-"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")=="a0- a2- a4- / a1- a3- a5-"
+	assert join(keep.toks, " ")=="a0- a1- a2- a3- a4- a5-"
+}
+
+test "pushed" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let w: [[str]] = []
+		push(w, old)
+		fill_arr(w[0], r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="a0- a1- a2- a3- a4- a5-"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="a0- a1- a2- a3- a4- a5-"
+}
+
+test "assigned" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let o = Out { toks: [], n: r }
+		o.toks = old
+		fill(o, r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t2.0 t2.1 t2.2 t3.0 t3.1 t3.2 t4.0 t4.1 t4.2 t5.0 t5.1 t5.2"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t2.0 t2.1 t2.2 t3.0 t3.1 t3.2 t4.0 t4.1 t4.2 t5.0 t5.1 t5.2"
+}
+
+test "enum" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let b = Box.full(old)
+		grow(b, r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="e0- e1- e2- e3- e4- e5-"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="e0- e1- e2- e3- e4- e5-"
+}
+
+test "wrapcall" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let o = wrap(old)
+		fill(o, r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t2.0 t2.1 t2.2 t3.0 t3.1 t3.2 t4.0 t4.1 t4.2 t5.0 t5.1 t5.2"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t2.0 t2.1 t2.2 t3.0 t3.1 t3.2 t4.0 t4.1 t4.2 t5.0 t5.1 t5.2"
+}
+
+test "wrapdirect" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let o = wrap(old)
+		push(o.toks, "d"+str(r))
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="d0 d1 d2 d3 d4 d5"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="d0 d1 d2 d3 d4 d5"
+}
+
+test "pick" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let a = pick(rows, r%2)
+		fill_arr(a, r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")==""
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")=="a0- a2- a4- / a1- a3- a5-"
+	assert join(keep.toks, " ")==""
+}
+
+test "pickdirect" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let a = pick(rows, r%2)
+		push(a, "d"+str(r))
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")==""
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")=="d0 d2 d4 / d1 d3 d5"
+	assert join(keep.toks, " ")==""
+}
+
+test "rec" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let o = rec(Out { toks: old, n: 0 }, 3, r)
+		push(o.toks, "q"+str(r))
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="r3.0 r2.0 r1.0 r0.0 q0 r3.1 r2.1 r1.1 r0.1 q1 r3.2 r2.2 r1.2 r0.2 q2 r3.3 r2.3 r1.3 r0.3 q3 r3.4 r2.4 r1.4 r0.4 q4 r3.5 r2.5 r1.5 r0.5 q5"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="r3.0 r2.0 r1.0 r0.0 q0 r3.1 r2.1 r1.1 r0.1 q1 r3.2 r2.2 r1.2 r0.2 q2 r3.3 r2.3 r1.3 r0.3 q3 r3.4 r2.4 r1.4 r0.4 q4 r3.5 r2.5 r1.5 r0.5 q5"
+}
+
+test "generic" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let o = Out { toks: old, n: 0 }
+		gfill(o.toks, "g"+str(r))
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="g0 g1 g2 g3 g4 g5"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="g0 g1 g2 g3 g4 g5"
+}
+
+test "iface" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let o = Out { toks: old, n: 0 }
+		use(o, r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="i0! i1! i2! i3! i4! i5!"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="i0! i1! i2! i3! i4! i5!"
+}
+
+test "closure" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let o = Out { toks: old, n: 0 }
+		call(i => push(o.toks, "c"+str(i)), r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="c0 c1 c2 c3 c4 c5"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="c0 c1 c2 c3 c4 c5"
+}
+
+test "closure2" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let o = Out { toks: old, n: 0 }
+		call(i => fill(o, i), r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t2.0 t2.1 t2.2 t3.0 t3.1 t3.2 t4.0 t4.1 t4.2 t5.0 t5.1 t5.2"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t2.0 t2.1 t2.2 t3.0 t3.1 t3.2 t4.0 t4.1 t4.2 t5.0 t5.1 t5.2"
+}
+
+test "swap" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let o = Out { toks: old, n: 0 }
+		swap(o, keep, r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")==""
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="s5"
+}
+
+test "each" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let o = Out { toks: old, n: 0 }
+		for w in [o] {
+			fill(w, r)
+		}
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t2.0 t2.1 t2.2 t3.0 t3.1 t3.2 t4.0 t4.1 t4.2 t5.0 t5.1 t5.2"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t2.0 t2.1 t2.2 t3.0 t3.1 t3.2 t4.0 t4.1 t4.2 t5.0 t5.1 t5.2"
+}
+
+test "inner" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let o = Out { toks: old, n: 0 }
+		for i in 0..2 {
+			fill(o, i)
+		}
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t0.0 t0.1 t0.2 t1.0 t1.1 t1.2"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t0.0 t0.1 t0.2 t1.0 t1.1 t1.2 t0.0 t0.1 t0.2 t1.0 t1.1 t1.2"
+}
+
+test "ifval" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let a = match r%2==0 { true => rows[0], false => old }
+		fill_arr(a, r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="a1- a3- a5-"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")=="a0- a2- a4- / "
+	assert join(keep.toks, " ")=="a1- a3- a5-"
+}
+
+test "insert" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let o = Out { toks: old, n: 0 }
+		insert(o.toks, 0, "n"+str(r))
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="n5 n4 n3 n2 n1 n0"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="n5 n4 n3 n2 n1 n0"
+}
+
+test "index" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let o = Out { toks: old, n: 0 }
+		if len(old)==0 {
+			fill(o, r)
+		}
+		o.toks[0] = "x"+str(r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="x5 t0.1 t0.2"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="x5 t0.1 t0.2"
+}
+
+test "addassign" {
+	let old: [str] = []
+	let rows: [[str]] = [[], []]
+	let keep = Out { toks: old, n: 0 }
+	var n = 0
+	for r in 0..6 {
+		let o = Out { toks: old, n: 0 }
+		if len(old)==0 {
+			fill(o, r)
+		}
+		o.toks[1] += "+"+str(r)
+		n += churn(r)
+	}
+	assert n==3627
+	assert join(old, " ")=="t0.0 t0.1+0+1+2+3+4+5 t0.2"
+	assert join(rows[0], " ")+" / "+join(rows[1], " ")==" / "
+	assert join(keep.toks, " ")=="t0.0 t0.1+0+1+2+3+4+5 t0.2"
+}
+
+fn main() {
+	print("ok")
+}

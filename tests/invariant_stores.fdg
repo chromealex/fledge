@@ -1,0 +1,354 @@
+struct Inner {
+	x: int
+	invariant x>=0
+}
+
+struct Box {
+	r: Inner
+	invariant r.x<=5
+}
+
+struct Bag {
+	xs: [int]
+	invariant len(xs)<2
+}
+
+value struct Limit {
+	x: int
+	invariant x>=0
+}
+
+struct More {
+	xs: [int]
+	invariant len(xs)>0
+}
+
+struct Row {
+	xs: [Inner]
+	invariant xs[0].x<=5
+}
+
+let shared = Inner { x: 1 }
+
+fn index(log: [int]) -> int {
+	push(log, 1)
+	return 0
+}
+
+fn right(log: [int], xs: [Inner]) -> int {
+	push(log, 2)
+	xs[0] = Inner { x: 1 }
+	return -2
+}
+
+fn change(r: Inner, n: int) {
+	r.x = n
+	print("too late")
+	r.x = 1
+}
+
+fn set_child(r: Inner, n: int) {
+	r.x = n
+}
+
+fn add_then_repair(xs: [int], n: int) {
+	push(xs, n)
+	print("too late")
+	pop(xs)
+}
+
+fn take_one(m: More) -> int {
+	return pop(m.xs)
+}
+
+fn relay(r: Inner, n: int) {
+	let other = r
+	change(other, n)
+}
+
+fn forward(r: Inner, n: int) {
+	relay(r, n)
+}
+
+fn through(r: Inner, n: int, depth: int) {
+	if depth==0 {
+		forward(r, n)
+	} else {
+		through(r, n, depth-1)
+	}
+}
+
+fn pass_array(xs: [int], n: int, depth: int) {
+	if depth==0 {
+		add_then_repair(xs, n)
+	} else {
+		pass_array(xs, n, depth-1)
+	}
+}
+
+fn pop_value(xs: [int]) -> int {
+	return 1+pop(xs)
+}
+
+fn read_one(xs: [int]) -> int {
+	return pop_value(xs)
+}
+
+fn write_one(r: Inner, n: int) {
+	set_child(r, n)
+}
+
+fn main() {
+	let a = args()
+	let n = int(a[1])
+	let r = Inner { x: 1 }
+	let xs = [r]
+	let o = Box { r }
+	let log: [int] = []
+	let vs = [Limit { x: 1 }]
+	match a[0] {
+		"local" => r.x = n
+		"alias" => {
+			let q = r
+			q.x += n
+		}
+		"global" => shared.x = n
+		"param" => change(r, n)
+		"field" => o.r.x = n
+		"item" => xs[0].x = n
+		"map" => {
+			let m = { "r": r }
+			m["r"].x = n
+		}
+		"each" => {
+			for v in xs {
+				v.x = n
+			}
+		}
+		"outer" => o.r.x = -n
+		"bag" => {
+			let b = Bag { xs: [1] }
+			push(b.xs, n)
+		}
+		"alias_push" => {
+			let b = Bag { xs: [1] }
+			let ys = b.xs
+			let zs = ys
+			push(zs, n)
+		}
+		"alias_pop" => {
+			let b = More { xs: [1] }
+			let ys = b.xs
+			let z = pop(ys)
+			print(z)
+		}
+		"alias_parent" => {
+			let child = o.r
+			child.x = -n
+		}
+		"alias_loop" => {
+			let row = Row { xs }
+			for child in row.xs {
+				child.x = -n
+			}
+		}
+		"alias_saved" => {
+			var b = Bag { xs: [1] }
+			let ys = b.xs
+			b = Bag { xs: [] }
+			push(ys, n)
+			print(len(b.xs))
+		}
+		"alias_order" => {
+			let bags = [Bag { xs: [] }]
+			let ys = bags[index(log)].xs
+			push(ys, n)
+			print($"{len(log)} {len(ys)}")
+		}
+		"array_owner" => {
+			let other = Box { r: Inner { x: 2 } }
+			let refs = [o.r, other.r]
+			refs[index(log)].x = -n
+		}
+		"array_capture" => {
+			let other = Box { r: Inner { x: 2 } }
+			let refs = [o.r, other.r]
+			var i = index(log)
+			let child = refs[i]
+			i = 1
+			assert i==1&&len(log)==1
+			child.x = -n
+		}
+		"array_owner_once" => {
+			let refs = [o.r]
+			refs[index(log)].x = 4
+			assert len(log)==1&&o.r.x==4
+		}
+		"map_owner" => {
+			let other = Box { r: Inner { x: 2 } }
+			let refs = { "a": o.r, "b": other.r }
+			let key = "b"
+			change(refs[key], -n)
+		}
+		"map_replaced" => {
+			let refs = { "a": o.r }
+			refs["b"] = Inner { x: 2 }
+			refs["b"].x = -n
+			assert o.r.x==1&&refs["b"].x==8
+		}
+		"array_grown" => {
+			let refs = [o.r]
+			push(refs, Inner { x: 2 })
+			refs[1].x = -n
+			assert o.r.x==1&&refs[1].x==8
+		}
+		"array_rebind" => {
+			let other = Box { r: Inner { x: 2 } }
+			let refs = [o.r]
+			refs[0] = other.r
+			refs[0].x = -n
+		}
+		"array_previous" => {
+			let refs = [o.r]
+			let before = refs[0]
+			refs[0] = Inner { x: 1 }
+			before.x = -n
+		}
+		"array_transferred" => {
+			let child = Inner { x: 2 }
+			let refs = [child, child]
+			refs[0] = o.r
+			refs[1] = refs[0]
+			refs[0] = child
+			forward(refs[1], -n)
+		}
+		"array_replace_once" => {
+			let other = Box { r: Inner { x: 2 } }
+			let refs = [o.r]
+			refs[index(log)] = other.r
+			assert len(log)==1&&len(refs)==1
+			refs[0].x = 4
+			assert other.r.x==4&&o.r.x==1
+		}
+		"map_insert_owner" => {
+			let refs: {str: Inner} = {}
+			refs["first"] = o.r
+			let saved = refs["first"]
+			saved.x = -n
+		}
+		"map_rebind" => {
+			let other = Box { r: Inner { x: 2 } }
+			let key = "a"
+			let refs = {key: o.r}
+			refs[key] = other.r
+			write_one(refs[key], -n)
+		}
+		"map_previous" => {
+			let refs = { "a": o.r }
+			let before = refs["a"]
+			refs["a"] = Inner { x: 1 }
+			before.x = -n
+		}
+		"map_detached" => {
+			let refs = { "a": o.r }
+			refs["a"] = Inner { x: 1 }
+			refs["a"].x = -n
+			assert o.r.x==1&&refs["a"].x==8
+		}
+		"escaped_valid" => {
+			let refs = [o.r]
+			let alias = refs
+			alias[0] = Inner { x: 2 }
+			refs[0].x = -n
+			assert o.r.x==1&&refs[0].x==8
+		}
+		"mutable_rebind" => {
+			let first = Bag { xs: [] }
+			let next = Bag { xs: [1] }
+			var ys = first.xs
+			if n<0 {
+				ys = next.xs
+			}
+			push(ys, n)
+		}
+		"mutable_snapshot" => {
+			let first = Bag { xs: [1] }
+			var ys = first.xs
+			let saved = ys
+			ys = []
+			push(saved, n)
+		}
+		"mutable_fresh" => {
+			let first = Bag { xs: [1] }
+			var ys = first.xs
+			ys = []
+			push(ys, n)
+			push(ys, n)
+			assert len(first.xs)==1&&len(ys)==2
+		}
+		"chain" => forward(o.r, -n)
+		"chain_recursive" => through(o.r, -n, 4)
+		"chain_reuse" => {
+			let other = Box { r: Inner { x: 2 } }
+			write_one(o.r, 3)
+			write_one(other.r, -n)
+		}
+		"chain_alias" => {
+			let bag = Bag { xs: [1] }
+			var ys: [int] = []
+			ys = bag.xs
+			pass_array(ys, n, 3)
+		}
+		"chain_nested" => {
+			let more = More { xs: [1] }
+			print(read_one(more.xs))
+		}
+		"indirect_inner" => {
+			let f: fn(Inner, int) = set_child
+			f(o.r, n)
+		}
+		"indirect_valid" => {
+			let f: fn(Inner, int) = set_child
+			f(o.r, 4)
+			assert o.r.x==4
+		}
+		"owner_param" => change(o.r, -n)
+		"owner_param_item" => {
+			let row = Row { xs }
+			change(row.xs[index(log)], -n)
+		}
+		"owner_param_once" => {
+			let row = Row { xs }
+			set_child(row.xs[index(log)], 3)
+			assert len(log)==1&&row.xs[0].x==3
+		}
+		"owner_param_alias" => {
+			let b = Bag { xs: [1] }
+			var ys: [int] = []
+			ys = b.xs
+			add_then_repair(ys, n)
+		}
+		"nested_pop" => {
+			let more = More { xs: [1] }
+			print(1+pop(more.xs))
+		}
+		"nested_return" => {
+			let more = More { xs: [1] }
+			print(take_one(more))
+		}
+		"nested_short" => {
+			let more = More { xs: [1] }
+			assert n<0||pop(more.xs)>0
+			assert len(more.xs)==1
+		}
+		"original" => xs[index(log)].x += right(log, xs)
+		"value" => vs[index(log)].x += n
+		"order" => {
+			xs[index(log)].x += right(log, xs)+5
+			vs[index(log)].x += 2
+			print($"{len(log)} {log[0]} {log[1]} {log[2]} {r.x} {xs[0].x} {vs[0].x}")
+		}
+		_ => print("unknown")
+	}
+	print("end")
+}

@@ -1,5 +1,5 @@
 // A connection that stays open: the handler reads a message as JSON and answers, in a loop of its own.
-// rounds: 1000, grows: the called functions store into data of the round
+// rounds: 1000, flat
 use json
 use websocket
 

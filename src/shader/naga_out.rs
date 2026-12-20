@@ -31,8 +31,14 @@ pub fn validate(wgsl: &str) -> Result<(), String> {
     module(wgsl).map(|_| ())
 }
 
-pub fn spirv(wgsl: &str) -> Result<Vec<u8>, String> {
-    let (m, info) = module(wgsl)?;
+pub fn spirv(wgsl: &str, entry_main: bool) -> Result<Vec<u8>, String> {
+    let (mut m, info) = module(wgsl)?;
+    if entry_main {
+        let [entry] = m.entry_points.as_mut_slice() else {
+            return Err("--entry-main needs one shader entry".into());
+        };
+        entry.name = "main".into();
+    }
     let mut opt = naga::back::spv::Options::default();
     // mesh shaders (SPV_EXT_mesh_shader) need SPIR-V 1.4
     opt.lang_version = if wgsl.contains("enable wgpu_mesh_shader;") { (1, 4) } else { (1, 3) };

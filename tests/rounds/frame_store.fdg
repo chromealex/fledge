@@ -1,5 +1,5 @@
 // As frame_replace.fdg, with the store in the loop itself.
-// rounds: 20000, grows: the called functions store into data of the round
+// rounds: 20000, flat
 use json
 
 struct Item {

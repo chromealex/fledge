@@ -1,0 +1,11 @@
+// expect FDG1029 "frozen"
+struct W { rows: [[int]] }
+
+fn cold(k: int) -> [int] { return freeze(array(5000, k)) }
+
+fn main() {
+	let w = W { rows: [[0], [0]] }
+	for k in 0..20 { w.rows[k%2] = cold(k) }
+	w.rows[1][3] = 5
+	print(w.rows[1][3])
+}

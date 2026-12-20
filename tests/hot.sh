@@ -218,4 +218,27 @@ PY
         watcher=
     done
 done
+# --- what running loops rely on to free memory (src/hot.rs): an edit that changes it starts the program again
+edit() { # what the reason must say, body of `add` before, after
+    { printf 'use time\n\nstruct Node {\n\tname: str\n}\n\nfn node(i: int) -> Node {\n\treturn Node { name: "node number "+str(i) }\n}\n\n'
+      printf 'fn add(all: [Node], more: [Node], i: int) {\n\t%s\n}\n\n' "$2"
+      printf 'fn main() {\n\tlet all = [node(0)]\n\tfor i in 1..2000 {\n\t\tlet more = [node(i)]\n\t\tlet waste = split("a b c "+str(i), " ")\n'
+      printf '\t\tadd(all, more, i)\n\t\ttime.sleep(5)\n\t\tassert starts_with(all[len(all)-1].name, "node number ")&&len(waste)==4\n'
+      printf '\t\tif i==3 { write_file("running", "") }\n\t}\n}\n'; } > e.fdg
+    "$fledge" run --hot $flag e.fdg > out 2> err &
+    watcher=$!
+    for _ in $(seq 100); do [ -e running ] && break; sleep 0.1; done; rm -f running
+    python3 - "$2" "$3" <<'PY'
+import sys
+s = open("e.fdg").read()
+open("e.fdg", "w").write(s.replace("\t" + sys.argv[1] + "\n", "\t" + sys.argv[2] + "\n"))
+PY
+    wait $watcher; code=$?
+    watcher=
+    [ $code = 75 ] && grep -qF "$1" err || fail "run --hot $flag, \`$2\` becomes \`$3\`: exit $code, $(head -c 600 err)"
+}
+for flag in "" --interpret; do
+    edit 'now stores something into its arguments that was made earlier' 'push(all, Node { name: "node number "+str(i) })' $'let x = node(i)\n\tpush(all, x)'
+    edit 'stores into other arguments than before' 'push(more, Node { name: "node number "+str(i) })' 'push(all, Node { name: "node number "+str(i) })'
+done
 exit $bad

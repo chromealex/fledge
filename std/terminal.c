@@ -28,20 +28,23 @@ _Bool fdg_terminal_isatty(int32_t fd) { return isatty(fd) == 1; }
 // 0: no colours, 1: colours; -1 until set, then decided by NO_COLOR, FORCE_COLOR and whether stdout is a terminal
 static int fdg_terminal_colors = -1;
 _Bool fdg_terminal_color_on(void) {
-    if (fdg_terminal_colors < 0) {
+    int on = __atomic_load_n(&fdg_terminal_colors, __ATOMIC_RELAXED);
+    if (on < 0) {
         const char *no = getenv("NO_COLOR"), *force = getenv("FORCE_COLOR"), *term = getenv("TERM");
-        if (no && *no) fdg_terminal_colors = 0;
-        else if (force && *force && strcmp(force, "0") != 0) fdg_terminal_colors = 1;
-        else fdg_terminal_colors = isatty(1) && !(term && strcmp(term, "dumb") == 0);
+        if (no && *no) on = 0;
+        else if (force && *force && strcmp(force, "0") != 0) on = 1;
+        else on = isatty(1) && !(term && strcmp(term, "dumb") == 0);
 #ifdef _WIN32
         DWORD m; // colours need escape sequences on
         HANDLE o = GetStdHandle(STD_OUTPUT_HANDLE);
-        if (fdg_terminal_colors && GetConsoleMode(o, &m)) SetConsoleMode(o, m | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+        if (on && GetConsoleMode(o, &m)) SetConsoleMode(o, m | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
 #endif
+        int unset = -1; // what another thread has set meanwhile stays
+        if (!__atomic_compare_exchange_n(&fdg_terminal_colors, &unset, on, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) on = unset;
     }
-    return fdg_terminal_colors;
+    return on;
 }
-void fdg_terminal_set_color(_Bool on) { fdg_terminal_colors = on; }
+void fdg_terminal_set_color(_Bool on) { __atomic_store_n(&fdg_terminal_colors, on, __ATOMIC_RELAXED); }
 
 // columns (which 0) or rows (which 1) of the terminal; COLUMNS / LINES, else 80 x 24
 int32_t fdg_terminal_size(int32_t which) {

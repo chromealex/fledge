@@ -135,6 +135,8 @@ pub struct Program {
     pub(crate) jit: Option<crate::embed_jit::Jit>,
     /// the values the last call gave, until the next call
     last: Mutex<Keep>,
+    // Calls run one at a time under ONE. Scalar returns need no lock on an empty Keep.
+    has_copy: AtomicBool,
     /// bytes of stack a call may use
     pub(crate) room: AtomicU64,
     /// limits of each call, 0 for none: bytes of memory, steps, microseconds
@@ -370,15 +372,30 @@ fn str_bytes<'a>(s: *const c_char, len: i64) -> &'a [u8] {
         unsafe { CStr::from_ptr(s).to_bytes() }
     }
 }
-/// A host value from a Fledge value of shape `t`. `copy`: into `keep`, for a value that outlives the call (a
-/// result); else structs and arrays are given in place (arguments of a host function). Texts are always copied.
-pub(crate) fn from_fledge(v: V, t: &Sh, keep: &mut Keep, copy: bool) -> FledgeValue {
+/// Scalar results fit in the host value itself. They never borrow from Keep.
+#[inline]
+fn scalar(v: V, t: &Sh) -> Option<FledgeValue> {
     let mut r = FledgeValue::none();
     let at = v as usize as *const u8;
     match t {
         Sh::Int | Sh::Long => (r.kind, r.i) = (FLEDGE_INT, v as i64),
         Sh::F64 | Sh::F32 => (r.kind, r.f) = (FLEDGE_FLOAT, interp::float(v)),
         Sh::Bool => (r.kind, r.i) = (FLEDGE_BOOL, v as i64),
+        Sh::Handle(_) => (r.kind, r.i) = (FLEDGE_HANDLE, unsafe { rd::<i64>(at) }),
+        Sh::Void | Sh::Num(_) => {}
+        Sh::Str | Sh::Struct(_) | Sh::Arr(_) => return None,
+    }
+    Some(r)
+}
+/// A host value from a Fledge value of shape `t`. `copy`: into `keep`, for a value that outlives the call (a
+/// result); else structs and arrays are given in place (arguments of a host function). Texts are always copied.
+pub(crate) fn from_fledge(v: V, t: &Sh, keep: &mut Keep, copy: bool) -> FledgeValue {
+    if let Some(r) = scalar(v, t) {
+        return r;
+    }
+    let mut r = FledgeValue::none();
+    let at = v as usize as *const u8;
+    match t {
         Sh::Str => {
             let b = unsafe { interp::bytes(v) };
             // a NUL inside stays: `len` counts all bytes
@@ -394,7 +411,6 @@ pub(crate) fn from_fledge(v: V, t: &Sh, keep: &mut Keep, copy: bool) -> FledgeVa
             };
             (r.kind, r.s) = (FLEDGE_STRUCT, s as *const c_char);
         }
-        Sh::Handle(_) => (r.kind, r.i) = (FLEDGE_HANDLE, unsafe { rd::<i64>(at) }),
         Sh::Arr(item) => {
             let n = unsafe { rd::<i32>(at) } as usize;
             let items: *const u8 = unsafe { rd(at.add(8)) };
@@ -430,7 +446,7 @@ pub(crate) fn from_fledge(v: V, t: &Sh, keep: &mut Keep, copy: bool) -> FledgeVa
                 _ => std::ptr::null(),
             };
         }
-        Sh::Void | Sh::Num(_) => {}
+        _ => unreachable!(),
     }
     r
 }
@@ -926,6 +942,7 @@ fn compile(cx: &Context, src: &str) -> Result<Program, String> {
         code,
         jit,
         last: Mutex::new(Keep::default()),
+        has_copy: AtomicBool::new(false),
         room: AtomicU64::new(1 << 20),
         memory: zero(),
         steps: zero(),
@@ -996,24 +1013,68 @@ pub extern "C" fn fledge_reload(p: *mut Program, source: *const c_char, error_ou
     0
 }
 
+fn host_result(r: FledgeValue, ret: &Sh, name: &str) -> Result<V, V> {
+    if r.kind == FLEDGE_ERROR {
+        Err(interp::text(if r.s.is_null() { b"error" } else { unsafe { CStr::from_ptr(r.s) }.to_bytes() }))
+    } else {
+        to_fledge(&r, ret).map_err(|why| interp::text(format!("host function `{name}` gave a value that {why}").as_bytes()))
+    }
+}
+
+/// A short list of scalar arguments needs no scratch buffers or copies of the arguments.
+fn scalar_host<const N: usize>(name: String, f: HostFn, user: usize, sig: Sig) -> Box<dyn Fn(&[V]) -> V> {
+    Box::new(move |args| {
+        let vals: [FledgeValue; N] = std::array::from_fn(|i| scalar(args[i], &sig.params[i]).unwrap());
+        let r = f(user as *mut c_void, vals.as_ptr(), N as i32);
+        match host_result(r, &sig.ret, &name) {
+            Ok(v) => v,
+            Err(msg) => interp::raise(msg),
+        }
+    })
+}
+
 /// The code of host function `name`, which takes and gives values as `sig` says.
 fn native(name: String, f: HostFn, user: usize, sig: Sig) -> Box<dyn Fn(&[V]) -> V> {
+    if sig.params.iter().all(|t| matches!(t, Sh::Int | Sh::Long | Sh::F32 | Sh::F64 | Sh::Bool | Sh::Handle(_))) {
+        match sig.params.len() {
+            0 => return scalar_host::<0>(name, f, user, sig),
+            1 => return scalar_host::<1>(name, f, user, sig),
+            2 => return scalar_host::<2>(name, f, user, sig),
+            3 => return scalar_host::<3>(name, f, user, sig),
+            4 => return scalar_host::<4>(name, f, user, sig),
+            _ => {}
+        }
+    }
     Box::new(move |args| {
         let mut keep = Keep::default();
         let mut small = [FledgeValue::none(); 8];
         let mut big = vec![];
         let vals: &mut [FledgeValue] = if args.len() <= small.len() { &mut small[..args.len()] } else { big.resize(args.len(), FledgeValue::none()); &mut big };
+        // A callback can return one of its text arguments. Keep every copy through to_fledge.
+        let mut bytes = [0u8; 128];
+        let mut room = bytes.as_mut_slice();
         for (k, (v, t)) in args.iter().zip(&sig.params).enumerate() {
-            vals[k] = from_fledge(*v, t, &mut keep, false);
+            if let Some(value) = scalar(*v, t) {
+                vals[k] = value;
+            } else if let Sh::Str = t {
+                let b = unsafe { interp::bytes(*v) };
+                let s = if b.len() < room.len() {
+                    let (buf, tail) = room.split_at_mut(b.len() + 1);
+                    room = tail;
+                    buf[..b.len()].copy_from_slice(b);
+                    buf.as_ptr()
+                } else {
+                    keep.bytes(b).cast_const()
+                };
+                vals[k] = FledgeValue { kind: FLEDGE_STR, s: s.cast(), len: b.len() as i64, ..FledgeValue::none() };
+            } else {
+                vals[k] = from_fledge(*v, t, &mut keep, false);
+            }
         }
         let r = f(user as *mut c_void, vals.as_ptr(), vals.len() as i32);
         // an error jumps over this frame: free what it holds first, and make the message in memory of the
         // runtime, which the call frees
-        let out = if r.kind == FLEDGE_ERROR {
-            Err(interp::text(if r.s.is_null() { b"error" } else { unsafe { CStr::from_ptr(r.s) }.to_bytes() }))
-        } else {
-            to_fledge(&r, &sig.ret).map_err(|why| interp::text(format!("host function `{name}` gave a value that {why}").as_bytes()))
-        };
+        let out = host_result(r, &sig.ret, &name);
         drop((keep, big));
         match out {
             Ok(v) => v,
@@ -1221,9 +1282,19 @@ pub(crate) fn finish(p: &Program, r: Result<V, String>, ret: &Sh, result: *mut F
     match r {
         Ok(v) => {
             if !result.is_null() {
-                let mut last = p.last.lock().unwrap_or_else(|e| e.into_inner());
-                last.clear();
-                let r = from_fledge(v, ret, &mut last, true);
+                if !p.has_copy.load(Relaxed) {
+                    if let Some(r) = scalar(v, ret) {
+                        unsafe { *result = r };
+                        return 0;
+                    }
+                }
+                let r = {
+                    let mut last = p.last.lock().unwrap_or_else(|e| e.into_inner());
+                    last.clear();
+                    let value = from_fledge(v, ret, &mut last, true);
+                    p.has_copy.store(!last.bufs.is_empty(), Relaxed);
+                    value
+                };
                 unsafe { *result = r };
             }
             0
@@ -1416,6 +1487,58 @@ mod ffi_safety_tests {
     }
 
     #[test]
+    fn scalar_callback_arities() {
+        extern "C" fn add(_: *mut c_void, args: *const FledgeValue, n: i32) -> FledgeValue {
+            let args = unsafe { std::slice::from_raw_parts(args, n as usize) };
+            FledgeValue { kind: FLEDGE_INT, i: args.iter().map(|v| v.i).sum(), ..FledgeValue::none() }
+        }
+        let args = [-17, 7, 0, 3, 5, 6, 9, 1, 8];
+        for n in 0..=args.len() {
+            let sig = Sig { params: vec![Sh::Int; n], ret: Sh::Int };
+            let f = native("add".into(), add, 0, sig);
+            assert_eq!(f(&args[..n]), args[..n].iter().sum());
+        }
+    }
+
+    #[test]
+    fn host_can_return_a_text_argument_with_interior_zeros() {
+        extern "C" fn pick(_: *mut c_void, args: *const FledgeValue, n: i32) -> FledgeValue {
+            if n != 2 {
+                return FledgeValue::none();
+            }
+            let a = unsafe { std::slice::from_raw_parts(args, 2) };
+            for v in a {
+                if v.kind != FLEDGE_STR || v.s.is_null() || unsafe { *v.s.add(v.len as usize) } != 0 {
+                    return FledgeValue::none();
+                }
+            }
+            if str_bytes(a[0].s, a[0].len) != b"a\0b" {
+                return FledgeValue::none();
+            }
+            a[1]
+        }
+        let c = fledge_context_new();
+        let null = std::ptr::null_mut;
+        assert_eq!(fledge_context_host(c, c"fn pick(a: str, b: str) -> str".as_ptr(), Some(pick), std::ptr::null_mut()), 0);
+        let source = c"fn echo(a: str, b: str) -> str { return pick(a, b) }";
+        for jit in 0..=i32::from(crate::embed_jit::AVAILABLE) {
+            assert_eq!(fledge_context_jit(c, jit), 0);
+            let p = fledge_context_compile(c, source.as_ptr(), null());
+            assert!(!p.is_null());
+            for n in [0, 3, 123, 124, 512] {
+                let bytes = b"x\0y".repeat(171);
+                let args = [str_value(b"a\0b"), str_value(&bytes[..n])];
+                let mut v = FledgeValue::none();
+                assert_eq!(fledge_call(p, c"echo".as_ptr(), args.as_ptr(), 2, &mut v, null()), 0);
+                assert_eq!(v.kind, FLEDGE_STR);
+                assert_eq!(str_bytes(v.s, v.len), &bytes[..n]);
+            }
+            fledge_free(p);
+        }
+        fledge_context_free(c);
+    }
+
+    #[test]
     fn rejects_null_callback() {
         assert_eq!(fledge_host(c"fn missing() -> int".as_ptr(), None, std::ptr::null_mut()), 1);
         let c = fledge_context_new();
@@ -1439,6 +1562,34 @@ mod ffi_safety_tests {
         assert_eq!(unsafe { std::slice::from_raw_parts(first.s.cast::<u8>(), 4) }, b"a\0b\0");
         fledge_free_string(first.s, first.len);
         fledge_free_string(std::ptr::null(), 0);
+    }
+
+    #[test]
+    fn scalar_calls_release_the_previous_result_copy() {
+        let p = program("fn echo(s: str) -> str { return s }\nfn list() -> [int] { return [1] }\nfn two() -> int { return 2 }");
+        let (mut text, mut result) = (FledgeValue::none(), FledgeValue::none());
+        let null = std::ptr::null_mut;
+        let has_copy = || {
+            let prog = unsafe { &*p };
+            let live = !prog.last.lock().unwrap().bufs.is_empty();
+            assert_eq!(live, prog.has_copy.load(Relaxed));
+            live
+        };
+        assert_eq!(fledge_call(p, c"echo".as_ptr(), &str_value(b"a\0b"), 1, &mut text, null()), 0);
+        assert!(has_copy());
+        assert_eq!(unsafe { std::slice::from_raw_parts(text.s.cast::<u8>(), 4) }, b"a\0b\0");
+        for _ in 0..2 {
+            assert_eq!(fledge_call(p, c"two".as_ptr(), std::ptr::null(), 0, &mut result, null()), 0);
+            assert_eq!((result.kind, result.i), (FLEDGE_INT, 2));
+            assert!(!has_copy());
+        }
+        assert_eq!(fledge_call(p, c"list".as_ptr(), std::ptr::null(), 0, &mut result, null()), 0);
+        assert!(has_copy());
+        assert_eq!((result.kind, result.len), (FLEDGE_ARRAY, 1));
+        assert_eq!(unsafe { *result.s.cast::<i32>() }, 1);
+        assert_eq!(fledge_call_owned(p, c"two".as_ptr(), std::ptr::null(), 0, &mut result, null()), 0);
+        assert!(!has_copy());
+        fledge_free(p);
     }
 
     #[test]

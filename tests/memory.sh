@@ -96,14 +96,20 @@ fn rows() -> [{str: int}] {
 	return [{}, {}]
 }
 
-fn young() -> int {
+// gives a text, so that its memory goes at the end of the task and not of the function
+fn young() -> str {
+	let old: {str: int} = {}
 	var n = 0
 	for r in 0..3 {
-		let a = rows()[0]
+		// older than the loop in the first round, of the round itself in the others
+		let a = match r {
+			0 => old
+			_ => rows()[0]
+		}
 		for i in 0..2 { a[str(i)] = i }
 		n += len(a)
 	}
-	return n
+	return str(n)
 }
 
 fn older() -> int {
@@ -119,7 +125,7 @@ fn older() -> int {
 
 fn main() {
 	let t = spawn young()
-	print(wait(t)+older())
+	print(int(wait(t))+older())
 }
 F
 "$fledge" build --release "$tmp/regions.fdg" -o "$tmp/regions" --emit-c "$tmp/regions.c" > /dev/null 2>&1 || fail "build regions.fdg"
@@ -130,11 +136,11 @@ region() { # wanted message or number, sed script for the C
     got=$(ASAN_OPTIONS=detect_leaks=0:abort_on_error=0 "$tmp/regions_x" 2>&1)
     grep -qF "$1" <<< "$got" || fail "regions: wanted '$1' with '$2', got: $(head -c 300 <<< "$got")"
 }
-pick='s/if (!m->cap) a = tn_home(m, a);'; blind='s/define TN_RECORD(r) tn_record_check(r)/define TN_RECORD(r) ((void)(r))/'
+pick='s/\(if (m->n == m->cap) \)\{0,1\}a = tn_home(m, a);'; blind='s/define TN_RECORD(r) tn_record_check(r)/define TN_RECORD(r) ((void)(r))/'
 region 7996 ""
 region "fledge: after growth, the record" "$pick//"
 region "fledge: at the end of a task, part or message, the record" "$pick//; $blind"
-region "fledge: at a release, the record" "$pick/if (!m->cap) a = 0;/; $blind"
+region "fledge: at a release, the record" "$pick/a = 0;/; $blind"
 
 # the table by which keep loops find long texts (tn_text_put)
 $cc -O1 $san -w -Isrc -Ivendor tests/memory_c/texts.c -o "$tmp/texts" $link -lm -pthread 2> "$tmp/texts.log" || fail "cc texts.c: $(head -c 300 "$tmp/texts.log")"

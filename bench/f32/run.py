@@ -6,22 +6,31 @@ C and C++ are built with -ffp-contract=off, as Fledge builds its C, so that all 
 Lua, PHP and Ruby have no 32-bit float, so the interpreters table has no column for them.
 
 Usage: bench/f32/run.py [--runs 5] [--base PATH]    prints markdown tables (see bench/f32/README.md)
+  --compare-index PREVIOUS [--index-only] compares the previous and current compiler on matmul32.
   --base PATH [--base-tree DIR]: also the f64 programs of bench/ with another fledge binary (and the sources of
   its tree, written before `float` became f32), to see that f64 did not get slower.
 """
-import argparse, os, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, atexit, os, shutil, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 from marks import mark_row, LEGEND
+from samples import paired_medians
 
 FLEDGE = os.path.join(HERE, "..", "..", "target", "release", "fledge")
 a = argparse.ArgumentParser()
 a.add_argument("--runs", type=int, default=5)
+a.add_argument("--compare-index", help="previous compiler for paired matmul32 checks on stderr")
+a.add_argument("--index-only", action="store_true", help="stop after the paired index check")
 a.add_argument("--base")
 a.add_argument("--base-tree")
 o = a.parse_args()
+if o.index_only and not o.compare_index:
+    a.error("--index-only requires --compare-index")
+if o.runs < 1:
+    a.error("--runs must be positive")
 TMP = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, TMP)
 # program: (argument of the compiled table, argument of the interpreters table)
 PROGS = {"nbody32": ("5000000", "100000"), "matmul32": ("800", "200")}
 
@@ -61,24 +70,33 @@ def interps(p):
 
 
 def measure(cmds, arg):
-    t, out = {}, {}
-    for _ in range(o.runs):  # interleaved, so slow moments hit everyone
-        for k, c in cmds.items():
-            s, out[k] = timed(c + ([arg] if arg else []))
-            t.setdefault(k, []).append(s)
-    if len(set(out.values())) != 1:
-        sys.exit(f"outputs differ: {out}")
-    return {k: statistics.median(v) for k, v in t.items()}, {k: (max(v) - min(v)) / statistics.median(v) / 2 for k, v in t.items()}
+    args = [arg] if arg else []
+    return paired_medians(timed, {k: cmd + args for k, cmd in cmds.items()}, o.runs)
+
+
+def index_check(previous):
+    src = os.path.join(HERE, "matmul32.fdg")
+    commands = {}
+    for name, f in (("before", previous), ("after", FLEDGE)):
+        exe = os.path.join(TMP, "matmul-" + name)
+        sh([f, "build", src, "-o", exe])
+        commands["build " + name] = [exe]
+        commands["run " + name] = [f, "run", src]
+    for n in PROGS["matmul32"]:
+        print(f"matmul32({n}) median seconds, {o.runs} runs: {measure(commands, n)}", file=sys.stderr, flush=True)
 
 
 def table(name, title, rows, cols):
     print(f'\n<!-- chart: {name} unit=" s" title="{title}" caption="{os.uname().machine} {os.uname().sysname}, {time.strftime("%Y-%m-%d")}" -->')
     print("| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
-    for label, (t, spread) in rows:
-        tol = max([0.03] + list(spread.values()))
-        print(f"| {label} | " + " | ".join(mark_row([f"{t[c]:.3g}" if c in t else "–" for c in cols], tol=tol)) + " |")
+    for label, t in rows:
+        print(f"| {label} | " + " | ".join(mark_row([f"{t[c]:.3g}" if c in t else "–" for c in cols])) + " |")
 
 
+if o.compare_index:
+    index_check(o.compare_index)
+    if o.index_only:
+        sys.exit(0)
 print(LEGEND)
 comp, intr = [], []
 for p, (big, small) in PROGS.items():

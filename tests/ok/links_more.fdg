@@ -1,0 +1,223 @@
+// More flows for src/links.rs, see links_ops.fdg: module variables, generic functions, recursion, other threads, nested
+// loops, and a comparison for sort_by that stores.
+struct P {
+	n: int
+	list: [[int]]
+}
+
+struct Node {
+	kids: [Node]
+	list: [int]
+}
+
+struct It {
+	ps: [P]
+	at: int
+}
+
+struct Pair[T] {
+	a: T
+	b: T
+}
+
+var state: P = P { n: 0, list: [] }
+var many: [P] = []
+
+fn total(p: P) -> long {
+	var s: long = p.n
+	for l in p.list {
+		for x in l { s = (s*31+x)%1000000007 }
+	}
+	return s
+}
+
+fn churn(r: int) -> int {
+	let a: [[int]] = []
+	for k in 0..60 { push(a, [k, r, 999]) }
+	return len(a)
+}
+
+fn current() -> P { return state }
+
+fn set_current(p: P) { state = p }
+
+fn global_read() -> long {
+	var n = 0
+	for r in 0..40 {
+		let g = current()
+		push(g.list, [r, r+1])
+		push(state.list, [r, 5])
+		n += churn(r)
+	}
+	return total(state)+n
+}
+
+fn global_write() -> long {
+	var n = 0
+	for r in 0..40 {
+		let p = P { n: r, list: [] }
+		set_current(p)
+		push(p.list, [r, 7])
+		many = [p]
+		push(p.list, [r, 8])
+		n += churn(r)
+	}
+	return total(state)+total(many[0])+n
+}
+
+fn first[T](a: T, b: T) -> T { return a }
+
+fn swap[T](p: Pair[T]) {
+	let t = p.a
+	p.a = p.b
+	p.b = t
+}
+
+fn generic(old: P) -> long {
+	var n = 0
+	for r in 0..40 {
+		let q = P { n: r, list: [] }
+		push(first(old, q).list, [r, 1])
+		let pair = Pair { a: q, b: old }
+		swap(pair)
+		push(pair.a.list, [r, 2])
+		push(pair.b.list, [r, 3])
+		n += churn(r)+len(q.list)
+	}
+	return total(old)+n
+}
+
+fn grow(t: Node, depth: int) {
+	push(t.list, depth)
+	if depth>0 {
+		let k = Node { kids: [], list: [depth] }
+		grow(k, depth-1)
+		push(t.kids, k)
+		if len(t.kids)>1 { push(t.kids[0].list, depth) }
+	}
+}
+
+fn weigh(t: Node) -> long {
+	var s: long = 0
+	for x in t.list { s = (s*31+x)%1000000007 }
+	for k in t.kids { s = (s*7+weigh(k))%1000000007 }
+	return s
+}
+
+fn recursion() -> long {
+	let t = Node { kids: [], list: [] }
+	var n = 0
+	for r in 0..20 {
+		grow(t, 3)
+		n += churn(r)
+	}
+	return weigh(t)+n
+}
+
+fn even(a: [P], p: P, k: int) {
+	if k==0 { push(a, p) } else { odd(a, p, k-1) }
+}
+
+fn odd(a: [P], p: P, k: int) {
+	if k==0 { push(a, p) } else { even(a, p, k-1) }
+}
+
+fn mutual(old: P) -> long {
+	var n = 0
+	for r in 0..40 {
+		let c: [P] = []
+		even(c, old, 5)
+		push(c[0].list, [r, 4])
+		n += churn(r)
+	}
+	return total(old)+n
+}
+
+fn threads(old: [P]) -> long {
+	var n = 0
+	for r in 0..10 {
+		let got = parallel_make(len(old), r)
+		for i in 0..len(old) { push(old[i].list, got[i]) }
+		push(got[0], 77)
+		n += churn(r)
+	}
+	var s: long = n
+	for p in old { s = (s*7+total(p))%1000000007 }
+	return s
+}
+
+fn parallel_make(n: int, r: int) -> [[int]] {
+	let out: [[int]] = array(n, [])
+	parallel for i in 0..n {
+		out[i] = [i, r, i*r]
+	}
+	return out
+}
+
+fn swaps(a: P, b: P) -> long {
+	var n = 0
+	for r in 0..40 {
+		let t = a.list
+		a.list = b.list
+		b.list = t
+		push(t, [r, 9])
+		push(a.list, [r, 10])
+		n += churn(r)
+	}
+	return total(a)*3+total(b)+n
+}
+
+fn nested(old: P) -> long {
+	var n = 0
+	for r in 0..12 {
+		let row: [[int]] = []
+		for j in 0..6 {
+			let cell = [r, j]
+			push(row, cell)
+			push(cell, r*j)
+			n += churn(j)
+		}
+		push(old.list, row[2])
+		push(row[2], 5)
+		push(row[3], 6)
+		n += len(row[3])
+	}
+	return total(old)+n
+}
+
+fn noisy(a: P, b: P) -> bool {
+	if len(a.list)<30 { push(a.list, [a.n, b.n]) }
+	return a.n<b.n
+}
+
+fn comparator(old: [P]) -> long {
+	var n = 0
+	for r in 0..20 {
+		let c = copy(old)
+		sort_by(c, noisy)
+		let d = [P { n: 9, list: [] }, P { n: 3, list: [] }, old[1]]
+		sort_by(d, noisy)
+		push(d[0].list, [r, 1])
+		n += churn(r)+len(c)
+	}
+	var s: long = n
+	for p in old { s = (s*7+total(p))%1000000007 }
+	return s
+}
+
+test "more flows of data" {
+	let old = P { n: 1, list: [] }
+	assert comparator([P { n: 5, list: [] }, P { n: 2, list: [] }, P { n: 4, list: [] }])==360072047
+	assert global_read()==661619951
+	assert global_write()==74376624
+	assert generic(old)==880937567
+	assert recursion()==552845235
+	assert mutual(old)==858841641
+	assert threads([P { n: 1, list: [] }, P { n: 2, list: [] }, P { n: 3, list: [] }])==407315201
+	assert swaps(P { n: 1, list: [] }, P { n: 2, list: [] })==3136195783
+	assert nested(old)==50475164
+}
+
+fn main() {
+	print("ok")
+}

@@ -96,6 +96,7 @@ impl Checker<'_> {
                 self.want(&mut a[1], &Ty::Int, "the number of values a channel holds");
                 match hint {
                     Some(t @ Ty::Handle(CHAN, _)) => t.clone(),
+                    Some(t) if has_err(t) => return Ty::Err, // its type is an error already
                     _ => {
                         self.err("FDG0006", sp, "`channel(n)` needs a known type: let c: chan[int] = channel(10)");
                         Ty::Err
@@ -204,6 +205,7 @@ impl Checker<'_> {
                         }
                         t.clone()
                     }
+                    Some(t) if has_err(t) => return Ty::Err,
                     _ => {
                         self.err("FDG0006", sp, "`ring(n)` needs a known type: let r: ring[f32] = ring(4096)");
                         Ty::Err
@@ -458,14 +460,14 @@ pub(super) fn visit_expr<'a>(e: &'a Expr, f: &mut dyn FnMut(Node<'a>)) {
     }
 }
 
-/// What the parts of the parallel code in b store in items (part_stores): of each `parallel for` by the local id of its
+/// What the parts of the parallel code in f store in items (part_stores): of each `parallel for` by the local id of its
 /// variable, of each `parallel { }` by the place of its first line.
-pub(crate) fn all_part_stores(p: &Prog, b: &[Stmt]) -> (HashMap<usize, u8>, HashMap<usize, u8>) {
+pub(crate) fn all_part_stores(p: &Prog, f: &Func) -> (HashMap<usize, u8>, HashMap<usize, u8>) {
     let (mut loops, mut blocks) = (HashMap::new(), HashMap::new());
-    visit(b, &mut |n| {
+    visit(&f.body, &mut |n| {
         let Node::S(s) = n else { return };
         let SK::Conc(c) = &s.k else { return };
-        let k = || part_stores(p, &|f| visit_stmt(s, f));
+        let k = || part_stores(p, f, &|f| visit_stmt(s, f));
         match &**c {
             Conc::For { id, .. } => _ = loops.insert(*id, k()),
             Conc::Block { lines, .. } if !lines.is_empty() => _ = blocks.insert(lines[0].sp.s, k()),
@@ -474,12 +476,12 @@ pub(crate) fn all_part_stores(p: &Prog, b: &[Stmt]) -> (HashMap<usize, u8>, Hash
     });
     (loops, blocks)
 }
-/// Does a part of parallel code store memory that it makes in an item of `parallel for x in items`, its own or that of a
+/// Does a part of parallel code in `host` store memory that it makes in an item of a `parallel for`, its own or that of a
 /// loop inside it: bit 0 in compiled code, bit 1 in the interpreter, which has value structs on the heap too? Such
 /// memory must outlive the part. No other way leads to data from outside, except slots, which src/conc.rs sees. It goes
 /// by the types that the items lead to, in the code (`walk` visits it) and all functions that it names; arrays, maps and
 /// structs made there count only when they are stored.
-fn part_stores<'a>(p: &'a Prog, walk: &dyn Fn(&mut dyn FnMut(Node<'a>))) -> u8 {
+fn part_stores<'a>(p: &'a Prog, host: &Func, walk: &dyn Fn(&mut dyn FnMut(Node<'a>))) -> u8 {
     let mut todo: Vec<Ty> = vec![];
     let mut stores: Vec<(&Expr, bool)> = vec![]; // the place or the array, and whether that grows
     let (mut seen, mut calls) = (HashSet::new(), vec![None]);
@@ -495,8 +497,10 @@ fn part_stores<'a>(p: &'a Prog, walk: &dyn Fn(&mut dyn FnMut(Node<'a>))) -> u8 {
             }
             Node::S(Stmt { k: SK::Assign(l, ..), .. }) => here.push((l, false)),
             Node::S(Stmt { k: SK::Conc(c), .. }) => {
-                if let Conc::For { b, each: true, .. } = &**c {
-                    if let Ty::Arr(t) = &b.ty {
+                // the items of `parallel for i in a..b` are those of an array that it changes in place (items.rs)
+                if let Conc::For { b, each, own, .. } = &**c {
+                    let at = own.get().and_then(|o| o.0).map(|o| &f.map_or(host, |f| &p.funcs[f]).locals[o.0]);
+                    if let Some(Ty::Arr(t)) = at.or(each.then_some(&b.ty)) {
                         todo.push((**t).clone());
                     }
                 }
@@ -652,7 +656,7 @@ fn effects(p: &Prog, ls: &[Locals]) -> Vec<Vec<bool>> {
             if let Node::E(Expr { k: EK::Call(_, _, _, Callee::User(g)), .. }) = x {
                 calls.push(*g);
             }
-            changed(x, &none, &mut |r, _, _| {
+            changed(x, &none, None, &mut |r, _, _| {
                 for &b in &l.of[r] {
                     if b < f.nparams {
                         mine[b] = true;
@@ -689,7 +693,7 @@ fn effects(p: &Prog, ls: &[Locals]) -> Vec<Vec<bool>> {
         let f = &p.funcs[fi];
         let l = &ls[fi];
         let mut hit = vec![];
-        visit(&f.body, &mut |n| changed(n, &ch, &mut |r, _, _| hit.push(r)));
+        visit(&f.body, &mut |n| changed(n, &ch, None, &mut |r, _, _| hit.push(r)));
         let mut more = false;
         for r in hit {
             for &b in &l.of[r] {
@@ -744,7 +748,7 @@ impl FnFx {
                             visit_expr(body, &mut |n| {
                                 m |= fx.risky(n);
                                 let mut hit = |r: usize| m |= !own.contains(&r) || l.of[r].iter().any(|b| !own.contains(b) || ps.contains(b));
-                                changed(n, ch, &mut |r, _, _| hit(r));
+                                changed(n, ch, None, &mut |r, _, _| hit(r));
                             });
                             if m {
                                 new_types.push(e.ty.clone());
@@ -781,7 +785,7 @@ impl FnFx {
 
 /// The changes that node `n` makes to data: `f(root local, span, the function that changes it, if not an
 /// assignment)`. Plain assignments of names are not included.
-fn changed(n: Node, ch: &[Vec<bool>], f: &mut dyn FnMut(usize, Span, Option<&str>)) {
+fn changed(n: Node, ch: &[Vec<bool>], own: Option<&Own>, f: &mut dyn FnMut(usize, Span, Option<&str>)) {
     match n {
         Node::S(Stmt { k: SK::Assign(l, _, _), sp }) if !matches!(l.k, EK::Var(..)) => {
             if let Some(r) = root(l) {
@@ -802,7 +806,7 @@ fn changed(n: Node, ch: &[Vec<bool>], f: &mut dyn FnMut(usize, Span, Option<&str
             }
             Callee::User(g) if *g < ch.len() => {
                 for (k, x) in a.iter().enumerate() {
-                    if ch[*g].get(k) == Some(&true) {
+                    if ch[*g].get(k) == Some(&true) && !is_item(x, own) {
                         if let Some(r) = root(x) {
                             f(r, *sp, Some(name))
                         }
@@ -812,6 +816,20 @@ fn changed(n: Node, ch: &[Vec<bool>], f: &mut dyn FnMut(usize, Span, Option<&str
             _ => {}
         },
         _ => {}
+    }
+}
+
+/// The items of its own that a part changes in place (src/check/items.rs): `es[i]`, and other names for it.
+struct Own {
+    es: usize,
+    i: usize,
+    names: Vec<usize>,
+}
+fn is_item(e: &Expr, own: Option<&Own>) -> bool {
+    match (&e.k, own) {
+        (EK::Index(a, k), Some(o)) => matches!(a.k, EK::Var(_, v) if v == o.es) && matches!(k.k, EK::Var(_, v) if v == o.i),
+        (EK::Var(_, v), Some(o)) => o.names.contains(v),
+        _ => false,
     }
 }
 
@@ -831,6 +849,18 @@ pub(super) fn races(p: &Prog) -> Vec<Diag> {
     }
     let ls: Vec<Locals> = crate::modules::parallel(p.funcs.iter().collect(), p.funcs.len() >= super::MIN_PARALLEL, Locals::new);
     let ch = effects(p, &ls);
+    let own = |i: usize, c: &Conc| {
+        let Conc::For { body, id, end, .. } = c else { return false };
+        let l = &ls[i];
+        let item = |o: usize| o == *id || !(*id..*end).contains(&o) && matches!(&l.f.locals[o], Ty::Arr(t) if matches!(**t, Ty::Struct(_)));
+        let mut y = false;
+        visit(body, &mut |n| changed(n, &ch, None, &mut |r, _, _| y |= l.of[r].iter().any(|o| item(*o))));
+        y
+    };
+    errs.extend(super::items::own(p, &par, &own));
+    if !errs.is_empty() {
+        return errs;
+    }
     let bv: Vec<bool> = p.structs.iter().map(|s| s.by_value).collect();
     let fx = FnFx::new(p, &ls, &ch);
     for (fi, f) in p.funcs.iter().enumerate() {
@@ -841,9 +871,19 @@ pub(super) fn races(p: &Prog) -> Vec<Diag> {
         visit(&f.body, &mut |n| {
             let Node::S(Stmt { k: SK::Conc(c), sp }) = n else { return };
             match &**c {
-                Conc::For { body, id, end, each, .. } => {
+                Conc::For { body, id, end, each, own, .. } => {
                     let inside = |v: usize| v >= *id && v < *end;
-                    par_body(p, &fx, body, &inside, Some((*id, *each, *sp)), l, &ch, &bv, &mut errs);
+                    let mut own = own.get().and_then(|o| o.0).map(|o| Own { es: o.0, i: *id, names: vec![] });
+                    if own.is_some() {
+                        visit(body, &mut |n| {
+                            if let Node::S(Stmt { k: SK::Let(_, _, _, false, _, e, v), .. }) = n {
+                                if is_item(e, own.as_ref()) {
+                                    own.iter_mut().for_each(|o| o.names.push(*v));
+                                }
+                            }
+                        });
+                    }
+                    par_body(p, &fx, body, &inside, Some((*id, *each, *sp)), own.as_ref(), l, &ch, &bv, &mut errs);
                     jumps(body, 0, &mut errs);
                 }
                 Conc::Block { lines, .. } => {
@@ -853,7 +893,7 @@ pub(super) fn races(p: &Prog) -> Vec<Diag> {
                         }
                         let inside = |v: usize| v >= ln.start && v < ln.end;
                         let one = [Stmt { k: SK::Expr(ln.e.clone()), sp: ln.sp }];
-                        par_body(p, &fx, &one, &inside, None, l, &ch, &bv, &mut errs);
+                        par_body(p, &fx, &one, &inside, None, None, l, &ch, &bv, &mut errs);
                         jumps(&one, 1, &mut errs);
                     }
                 }
@@ -915,7 +955,7 @@ fn jumps<'a>(b: &'a [Stmt], depth: usize, errs: &mut Vec<Diag>) {
 
 /// The checks of one body of `parallel for` (`lp` is its loop variable, whether it loops over items, and the
 /// statement) or one line of `parallel { }`.
-fn par_body(p: &Prog, fx: &FnFx, body: &[Stmt], inside: &dyn Fn(usize) -> bool, lp: Option<(usize, bool, Span)>, l: &Locals, ch: &[Vec<bool>], bv: &[bool], errs: &mut Vec<Diag>) {
+fn par_body(p: &Prog, fx: &FnFx, body: &[Stmt], inside: &dyn Fn(usize) -> bool, lp: Option<(usize, bool, Span)>, own: Option<&Own>, l: &Locals, ch: &[Vec<bool>], bv: &[bool], errs: &mut Vec<Diag>) {
     let f = l.f;
     let first = errs.len();
     // `ts[i].pos.x += 1.0` in `parallel for i in a..b`, for an array of value structs, which holds them inline: each
@@ -985,6 +1025,13 @@ fn par_body(p: &Prog, fx: &FnFx, body: &[Stmt], inside: &dyn Fn(usize) -> bool, 
             _ => None,
         };
         if let Some((place, op, sp)) = assign {
+            let mut x = place;
+            while let EK::Field(y, ..) = &x.k {
+                x = y;
+            }
+            if !matches!(place.k, EK::Index(..)) && is_item(x, own) {
+                return; // a field of its own item, see src/check/items.rs
+            }
             match &place.k {
                 EK::Var(_, v) if !inside(*v) => {
                     let t = &f.locals[*v];
@@ -1028,7 +1075,8 @@ fn par_body(p: &Prog, fx: &FnFx, body: &[Stmt], inside: &dyn Fn(usize) -> bool, 
                         let m = format!("{name}{made} gets slots only at the loop variable of a range: {}[i] with `parallel for i in a..b`; other items belong to other parts", l.names.get(&o).map_or("out", |n| n.0));
                         bad(errs, Diag::new("FDG0011", *sp, m), o);
                     } else if !fresh(l, out, at) && !shared_slots(p, l, out, body, inside) {
-                        let m = format!("{name}{made} is not a fresh array: slots of `parallel for` go into an array made in this function (array(n, x), [], map, copy) that nothing else has yet, or into an array of plain values (numbers, value structs of numbers) when the body reads no other data that could hold it; write let {0} = copy({0}) before the loop", l.names.get(&o).map_or("out", |n| n.0));
+                        let by = given_at(l, out, at).filter(|u| u.line > 0).map_or(String::new(), |u| format!(" (line {} gives it to something else)", u.line));
+                        let m = format!("{name}{made} is not a fresh array{by}: slots of `parallel for` go into an array made in this function (array(n, x), [], map, copy) that nothing else has yet, or into an array of plain values (numbers, value structs of numbers) when the body reads no other data that could hold it; write let {0} = copy({0}) before the loop", l.names.get(&o).map_or("out", |n| n.0));
                         bad(errs, Diag::new("FDG0011", *sp, m), o);
                     } else {
                         slots.push((out, a.sp));
@@ -1043,12 +1091,14 @@ fn par_body(p: &Prog, fx: &FnFx, body: &[Stmt], inside: &dyn Fn(usize) -> bool, 
             }
             return;
         }
-        changed(n, ch, &mut |r, sp, by| {
+        changed(n, ch, own, &mut |r, sp, by| {
             if by.is_some_and(|b| b.starts_with("shader_assign_")) {
                 return; // an assignment, above
             }
             if let (Some(o), Some(by)) = (outside(r), by) {
-                let m = if changes_first(BUILTINS.iter().find(|b| b.0 == by).map_or(B::Print, |b| b.1)) {
+                let m = if let Some(way) = lp.and_then(|lp| item_field(n, lp.0)) {
+                    format!("`{by}` changes what an item of {}{} holds, and another item may hold the same: {way}", l.name(o), l.made(o))
+                } else if changes_first(BUILTINS.iter().find(|b| b.0 == by).map_or(B::Print, |b| b.1)) {
                     format!("`{by}` changes {}{}, which is from outside of parallel code; collect values in slots, or in an array made in the body", l.name(o), l.made(o))
                 } else {
                     format!("`{by}` changes its argument {}{}, which is from outside of parallel code; give it a copy (copy(x)) or a value made in the body", l.name(o), l.made(o))
@@ -1124,6 +1174,15 @@ fn par_body(p: &Prog, fx: &FnFx, body: &[Stmt], inside: &dyn Fn(usize) -> bool, 
     });
 }
 
+/// `push(es[i].path, x)` with the loop variable i: what to write instead.
+fn item_field(n: Node, i: usize) -> Option<String> {
+    let Node::E(Expr { k: EK::Call(_, _, a, Callee::Builtin(_)), .. }) = n else { return None };
+    let EK::Field(x, field, ..) = &a.first()?.k else { return None };
+    let EK::Index(es, k) = &x.k else { return None };
+    let (EK::Var(es, _), EK::Var(k, v)) = (&es.k, &k.k) else { return None };
+    let what = if matches!(a[0].ty, Ty::Map(..)) { "map" } else { "array" };
+    (*v == i).then(|| format!("make a new {what} and store it in the item: `{es}[{k}].{field} = ...`"))
+}
 /// Can `parallel for` write slots of `out`, an array that other names may share: its items are plain (so a slot
 /// is a store of bytes in place), and the body reads no other data that could hold out (an array of another type
 /// that holds such arrays, a struct, a map, a function value). Another name of the same type may be out itself:
@@ -1155,7 +1214,7 @@ pub(crate) fn plain(p: &Prog, t: &Ty, seen: &mut Vec<usize>) -> bool {
             p.structs[*i].tys.iter().all(|f| plain(p, f, seen))
         }
         Ty::Enum(_, k) => *k > 0,
-        Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Fn(..) | Ty::Ptr | Ty::Handle(..) | Ty::Void | Ty::Err => false,
+        Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Fn(..) | Ty::Ptr | Ty::Obj | Ty::Handle(..) | Ty::Void | Ty::Err => false,
         _ => true,
     }
 }
@@ -1182,7 +1241,13 @@ fn holds(p: &Prog, t: &Ty, x: &Ty, seen: &mut Vec<Ty>) -> bool {
 /// `out[i]`. When the loop is in another loop that does not make `out`, the uses after it count too: the next round
 /// comes after them.
 fn fresh(l: &Locals, out: usize, at: Span) -> bool {
-    let Some(init) = l.init.get(&out) else { return false };
+    given_at(l, out, at).is_none()
+}
+/// None for a fresh array, else the use that gives the array to something else; a span without a line when `out` is not
+/// made here by a value of its own. Only the uses in `ok` are harmless, any other one counts.
+fn given_at(l: &Locals, out: usize, at: Span) -> Option<Span> {
+    let elsewhere = Some(Span { s: 0, e: 0, line: 0 });
+    let Some(init) = l.init.get(&out) else { return elsewhere };
     let made = match &init.k {
         EK::Array(_) => true,
         EK::Call(_, _, _, Callee::Builtin(b)) => matches!(b, B::Array | B::Map | B::Copy | B::Range | B::Filter | B::Keys | B::Split | B::Unique),
@@ -1191,7 +1256,7 @@ fn fresh(l: &Locals, out: usize, at: Span) -> bool {
         _ => false,
     };
     if !made || out < l.f.nparams {
-        return false;
+        return elsewhere;
     }
     let is_out = |x: &Expr| matches!(x.k, EK::Var(_, v) if v == out);
     let mut ok: Vec<Span> = vec![];
@@ -1199,6 +1264,14 @@ fn fresh(l: &Locals, out: usize, at: Span) -> bool {
     let mut kept: Vec<Span> = vec![]; // uses in function values that may stay
     let mut now: Vec<*const Expr> = vec![]; // function values that a built-in calls and forgets
     let mut again: Vec<Span> = vec![]; // uses in a loop around this one
+    // `for x in out` reads it and keeps at most its items
+    visit(&l.f.body, &mut |n| {
+        if let Node::S(Stmt { k: SK::Each(_, _, x, ..), .. }) = n {
+            if is_out(x) {
+                ok.push(x.sp)
+            }
+        }
+    });
     visit(&l.f.body, &mut |n| match n {
         Node::S(Stmt { k: SK::While(_, b) | SK::For(_, _, _, _, b, _) | SK::Each(_, _, _, b, _), .. }) if again.is_empty() => {
             let (mut here, mut makes, mut all, mut last) = (false, false, vec![], vec![]);
@@ -1223,8 +1296,8 @@ fn fresh(l: &Locals, out: usize, at: Span) -> bool {
         Node::E(e) => match &e.k {
             EK::Var(_, v) if *v == out => uses.push(e.sp),
             EK::Index(a, _) if is_out(a) => ok.push(a.sp),
-            EK::Call(_, _, a, Callee::Builtin(b)) => {
-                if matches!(b, B::Len | B::Push) && is_out(&a[0]) {
+            EK::Call(_, _, a, Callee::Builtin(b)) if matches!(b, B::Len | B::Push | B::Sum | B::Min | B::Max | B::Any | B::All | B::Count | B::Find | B::Contains | B::Map | B::Filter | B::Copy | B::Join) => {
+                if is_out(&a[0]) {
                     ok.push(a[0].sp)
                 }
                 if matches!(b, B::Any | B::All | B::Count | B::Find | B::Map | B::Filter) {
@@ -1243,7 +1316,7 @@ fn fresh(l: &Locals, out: usize, at: Span) -> bool {
             _ => {}
         },
     });
-    uses.iter().all(|u| (u.s >= at.s && !again.contains(u)) || (ok.contains(u) && !kept.contains(u)))
+    uses.into_iter().find(|u| (u.s < at.s || again.contains(u)) && (!ok.contains(u) || kept.contains(u)))
 }
 
 /// The function of a `job(g, f)` call and the span of the call.
@@ -1276,11 +1349,11 @@ pub(super) const WAY: &str = "; let one task own the C object, and the others se
 /// Where in a value of type t a ptr is: "a ptr" or "a ptr (Box.p)". A C library may not allow calls from several
 /// threads, and nothing counts who still uses its object, so a ptr stays on its thread. None for the types whose C side
 /// is made for several threads (`Prog::is_database`, `Prog::is_shared`): a mark for such types of programs can be added there.
-pub(super) fn ptr_in(p: &Prog, t: &Ty, seen: &mut Vec<Ty>) -> Option<String> {
-    if seen.contains(t) {
+pub(super) fn ptr_in<'a>(p: &'a Prog, t: &'a Ty, seen: &mut Vec<&'a Ty>) -> Option<String> {
+    if !matches!(t, Ty::Ptr | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) || seen.contains(&t) {
         return None;
     }
-    seen.push(t.clone());
+    seen.push(t);
     match t {
         Ty::Ptr => Some("a ptr".into()),
         Ty::Arr(x) => ptr_in(p, x, seen),
@@ -1304,10 +1377,15 @@ pub(super) fn ptr_in(p: &Prog, t: &Ty, seen: &mut Vec<Ty>) -> Option<String> {
 pub(super) fn ptr_uses(p: &Prog, locals: &[Ty], b: &[Stmt], outside: &dyn Fn(usize) -> bool) -> Vec<(String, Span, String)> {
     let mut fine: Vec<Span> = vec![];
     let mut all = vec![];
+    let mut seen = vec![]; // one for all calls: this runs for each field and name in parallel code
     visit(b, &mut |n| {
         let Node::E(e) = n else { return };
         match &e.k {
-            EK::Field(..) | EK::Index(..) if ptr_in(p, &e.ty, &mut vec![]).is_none() => {
+            EK::Field(..) | EK::Index(..) => {
+                seen.clear();
+                if ptr_in(p, &e.ty, &mut seen).is_some() {
+                    return;
+                }
                 let mut x = e;
                 while let EK::Field(y, ..) | EK::Index(y, _) = &x.k {
                     x = y;
@@ -1315,7 +1393,8 @@ pub(super) fn ptr_uses(p: &Prog, locals: &[Ty], b: &[Stmt], outside: &dyn Fn(usi
                 fine.push(x.sp);
             }
             EK::Var(name, v) if outside(*v) => {
-                if let Some(what) = locals.get(*v).and_then(|t| ptr_in(p, t, &mut vec![])) {
+                seen.clear();
+                if let Some(what) = locals.get(*v).and_then(|t| ptr_in(p, t, &mut seen)) {
                     all.push((name.clone(), e.sp, what));
                 }
             }
@@ -1401,7 +1480,7 @@ pub(crate) fn jobs(p: &mut Prog) {
                     add(-1, true);
                 }
                 let mut hits = vec![];
-                changed(n, &ch, &mut |r, _, _| hits.push((r, false)));
+                changed(n, &ch, None, &mut |r, _, _| hits.push((r, false)));
                 grown(n, &gr, &mut |r| hits.push((r, true)));
                 for (r, g) in hits {
                     if own.contains(&r) {

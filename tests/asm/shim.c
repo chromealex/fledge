@@ -25,6 +25,11 @@
 char *sh_module_room(int64_t n) { (void)n; abort(); }
 void sh_module_room_end(char *p, int64_t k) { (void)p; (void)k; abort(); }
 #if __has_include("part_crypto.c")
+#ifdef _WIN32
+#define sched_yield() SwitchToThread()
+#else
+#include <sched.h>
+#endif
 #include "part_crypto.c"
 #define HAS_CRYPTO 1
 #endif
@@ -105,7 +110,7 @@ int32_t sh_has(int32_t part) {
     switch (part) {
 #ifdef HAS_CRYPTO
     case 0: return 1;
-    case 1: cr_level = -1; return cr_sha_level() != 0; // SHA instructions
+    case 1: return cr_sha_level() != 0; // SHA instructions
 #endif
 #ifdef HAS_JPEG
     case 2: return 1;
@@ -193,8 +198,9 @@ _Bool sh_is_utf8(const uint8_t *s, int32_t n, int32_t sp) { return en_is_utf8(pl
 // ---- std/crypto.c: the state after n blocks; level 0 the C version, else the SHA instructions
 void sh_sha256(int32_t level, uint32_t *state, const uint8_t *p, int32_t blocks, int32_t pp) {
 #ifdef HAS_CRYPTO
-    cr_level = level ? -1 : 0;
-    cr_sha256_blocks(state, place(0, p, (size_t)blocks * 64, pp), blocks);
+    const uint8_t *input = place(0, p, (size_t)blocks * 64, pp);
+    if (level) cr_sha256_blocks(state, input, blocks);
+    else cr_sha256_c(state, input, blocks);
 #endif
 }
 

@@ -1,0 +1,19 @@
+// expect FDG0011 "let old = map(es, e => e.x)"
+struct Ent {
+	name: str
+	x: f64
+	path: [int]
+	target: Ent?
+	f: fn(f64) -> f64
+}
+
+fn make() -> [Ent] {
+	return map(range(0, 9), i => Ent { name: "a", x: 0.0, path: [], target: none, f: v => v+1.0 })
+}
+
+fn near(e: Ent, es: [Ent]) -> f64 { return es[0].x+e.x }
+
+fn main() {
+	let es = make()
+	parallel for e in es { e.x = near(e, es) }
+}

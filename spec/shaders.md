@@ -6,6 +6,9 @@ GPU code in Fledge: a subset of the language, checked by the same compiler, that
 `fledge shader FILE --target msl|wgsl|spirv|hlsl|glsl|webgl2 [--entry NAME] [-o OUT]` writes the code for Metal,
 WebGPU, Vulkan, Direct3D or OpenGL ES / WebGL2 (see GLSL ES below). `fledge run` and `fledge test` run the same functions on the CPU, so a test can check a shader.
 
+Use `--target spirv --entry scale --entry-main -o scale.spv` for a host that expects `main`.
+This renames only the exported SPIR-V entry. Without `--entry-main` it keeps its name.
+
 ```
 struct Params {
 	width: int
@@ -35,6 +38,35 @@ test "the center is in the set" {
 	assert out[6]==50.0
 }
 ```
+
+## Game editors
+
+The experimental editor plugins build a compute shader from a local `.fdg` file.
+Try the [four-value example](https://github.com/chromealex/fledge/blob/main/editors/shaders/scale.fdg) with entry `scale`.
+One group doubles the four floats in the storage buffer. The expected output is 2, 4, 6, 8.
+
+| Editor | Install and build | Output |
+|---|---|---|
+| Unity 6 | [Package Manager](https://github.com/chromealex/fledge/tree/main/editors/unity) | HLSL in a `.compute` asset |
+| Unreal Engine 5 | [Project plugin](https://github.com/chromealex/fledge/tree/main/editors/unreal/FledgeShaders) | HLSL in a `.usf` file |
+| Godot 4 | [Editor add-on](https://github.com/chromealex/fledge/tree/main/editors/godot) | SPIR-V through SPIRV-Cross to a `.glsl` resource |
+
+Choose the compiler and entry in the editor and rebuild after source changes.
+These tools generate compute code. The game binds resources and dispatches work.
+For a file with several entries, `--entry` selects one on every target. A missing name leaves the output untouched.
+
+## Runtime compute
+
+[Godot](https://github.com/chromealex/fledge/tree/main/editors/godot) can load the SPIR-V bytes
+directly into a local RenderingDevice and cache the compute pipeline.
+The [macOS example](https://github.com/chromealex/fledge/tree/main/editors/metal) compiles trusted
+Fledge source inside the host. In Unity on macOS, call `FledgeMetal.Preload` during loading and
+poll the ticket once per frame. Keep the previous pipeline until its replacement is ready.
+An optional private directory stores Metal binary archives across launches. A cache miss or
+a damaged entry falls back to compilation. Keep only trusted source and cache files.
+The [Unreal C++ example](https://github.com/chromealex/fledge/tree/main/editors/unreal/FledgeShaders/Examples/Mac) runs the bridge on a worker.
+Both examples dispatch one float buffer and read it back. They do not replace the engine renderer.
+On a cache miss the graphics driver still has to prepare the pipeline.
 
 ## Types
 
@@ -159,8 +191,10 @@ The names are those of WGSL. Parameters, in this order of binding:
   `front_facing` (bool).
 - `@location(n) x: T`: a vertex attribute, or a fragment input.
 - A struct whose fields all have `@location` or `@builtin`: the input of a fragment shader, which the vertex shader returns.
-- `[T]`: a storage buffer; read-only on the GPU if the entry point never writes to it. Only entry points take arrays:
-  a function that they call gets items, `area(tris[i])`, so code that walks a buffer stands in the entry point.
+- `[T]`: a storage buffer. It is read-only if neither the entry point nor its helpers write to it.
+  Pass a storage, workgroup or uniform array to a helper by name, as in `sum(xs, n)` for
+  `fn sum(a: [float], n: int) -> float`. The helper may pass it on. The binding stays with the entry point.
+  A uniform stays read-only. Helpers cannot return a buffer or take a local array, texture table or mesh output.
 - textures, images and samplers; `@format(f)` before an image2d gives its storage format.
 - `@uniform(n) lights: [Light]`: a uniform buffer of exactly n items, read-only (EXPERIMENTAL). An item is a multiple of 16
   bytes: vec4, ivec4, uvec4, mat3, mat4, or a struct, whose error adds the padding (FDG0014). At most 65536 bytes; WebGL2

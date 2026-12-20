@@ -1,0 +1,395 @@
+// New values with a name of their own (`let b = ...`) that a loop stores into older data, against everything else that
+// may happen to them: closures that hold them, parts stored elsewhere, second names, popped values that are given back,
+// the same data twice in one value, stores under a condition. The checksum is what `--interpret` gives, which frees no
+// replaced values.
+let TABLE = [1, 2, 3, 4]
+
+struct S {
+	a: [int]
+	name: str
+}
+
+struct Two {
+	l: S
+	r: S
+}
+
+struct W {
+	slots: [S]
+	arrs: [[int]]
+	m: {str: S}
+	fs: [fn() -> int]
+	best: S?
+	two: Two
+	last: [int]
+}
+
+struct Grid {
+	rows: [[int]]
+}
+
+fn s(k: int) -> S { return S { a: [k, k+1, k+2], name: $"s{k}" } }
+
+fn world() -> W {
+	let w = W { slots: [], arrs: [], m: {}, fs: [], best: none, two: Two { l: s(1), r: s(2) }, last: [] }
+	for k in 0..8 {
+		push(w.slots, s(k))
+		push(w.arrs, [k, k, k])
+		push(w.fs, () => k)
+		w.m[$"k{k}"] = s(k)
+	}
+	return w
+}
+
+fn sum(a: [int]) -> int {
+	var t = 0
+	for x in a { t = (t*31+x)%1000003 }
+	return t
+}
+
+fn look(w: W) -> int {
+	var t = 0
+	for x in w.slots { t = (t*7+sum(x.a)+len(x.name))%1000003 }
+	for x in w.arrs { t = (t*7+sum(x))%1000003 }
+	for f in w.fs { t = (t*7+f())%1000003 }
+	for k in keys(w.m) {
+		let x = w.m[k]
+		t = (t+sum(x.a)*3+len(k)+len(x.name))%1000003
+	}
+	if let b = w.best { t = (t*7+sum(b.a)+len(b.name))%1000003 }
+	return (t*7+sum(w.two.l.a)+sum(w.two.r.a)+sum(w.last))%1000003
+}
+
+// memory that rounds before gave back is written again here
+fn churn(k: int) -> int {
+	var t = 0
+	for j in 0..6 {
+		let a = array(3+j, k+j)
+		let q = S { a: a, name: $"churn{j}" }
+		t += sum(q.a)%1000+len(q.name)
+	}
+	return t%100
+}
+
+fn closure_holds(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		let b = s(k)
+		w.fs[k%8] = () => sum(b.a)
+		w.slots[k%3] = b
+		t += churn(k)
+	}
+	return t
+}
+
+fn array_holds(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		let b = array(3, k)
+		w.arrs[k%8] = b
+		w.fs[k%5] = () => sum(b)
+		t += churn(k)
+	}
+	return t
+}
+
+fn part_stored(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		let b = s(k)
+		w.slots[k%3] = b
+		w.arrs[k%8] = b.a
+		t += churn(k)
+	}
+	return t
+}
+
+fn let_again(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		let b = s(k)
+		let c = b
+		w.slots[k%3] = b
+		w.m[$"k{k%8}"] = c
+		t += churn(k)
+	}
+	return t
+}
+
+fn let_before(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		let b = s(k)
+		let c = b.a
+		w.slots[k%3] = b
+		w.last = c
+		t += churn(k)
+	}
+	return t
+}
+
+fn give(w: W, k: int) -> [int] {
+	for j in 0..20 {
+		push(w.arrs, array(4, j))
+		w.slots[j%3] = s(j)
+		if j==k { return pop(w.arrs) }
+	}
+	return [0]
+}
+
+fn popped_out(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		let g = give(w, k%9)
+		t += churn(k)+sum(g)%1000
+		while len(w.arrs)>8 { pop(w.arrs) }
+	}
+	return t%1000003
+}
+
+fn give_slot(w: W, n: int) -> S {
+	for k in 0..n {
+		let b = s(k)
+		w.slots[2] = b
+		if k==n-1 { return b }
+	}
+	return s(0)
+}
+
+fn returned(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		let g = give_slot(w, 4+k%3)
+		w.slots[2] = s(k)
+		t += churn(k)+sum(g.a)%1000+len(g.name)
+	}
+	return t%1000003
+}
+
+fn keeps_popped(w: W, n: int) -> int {
+	var t = 0
+	var old: [int] = []
+	for k in 0..n {
+		push(w.arrs, array(3, k))
+		let x = pop(w.arrs)
+		old = x
+		w.last = array(3, k+1)
+		t += churn(k)+sum(old)%1000
+	}
+	return (t+sum(old))%1000003
+}
+
+fn pop_to_map(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		push(w.slots, s(k))
+		let x = pop(w.slots)
+		w.m[$"k{k%5}"] = x
+		t += churn(k)
+	}
+	return t
+}
+
+fn pop_twice(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		push(w.slots, s(k))
+		push(w.slots, s(k+1))
+		w.two = Two { l: pop(w.slots), r: pop(w.slots) }
+		t += churn(k)
+	}
+	return t
+}
+
+fn table() -> [int] { return TABLE }
+
+fn constant(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		w.arrs[k%8] = table()
+		w.last = TABLE
+		w.arrs[(k+1)%8] = copy(TABLE)
+		w.arrs[(k+1)%8][0] = k
+		t += churn(k)+sum(TABLE)%1000
+	}
+	return t%1000003
+}
+
+fn same_twice(k: int) -> Two {
+	let x = s(k)
+	return Two { l: x, r: x }
+}
+
+fn doubled(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		w.two = same_twice(k)
+		w.slots[k%3] = w.two.l
+		t += churn(k)
+	}
+	return t
+}
+
+fn rows(k: int) -> [[int]] {
+	let x = [k, k]
+	return [x, x, x]
+}
+
+fn same_rows(g: Grid, w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		g.rows = rows(k)
+		g.rows[0] = [k]
+		w.last = g.rows[1]
+		t += churn(k)+sum(g.rows[2])%1000
+	}
+	return t%1000003
+}
+
+fn maybe(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		let b = s(k)
+		if k%3==0 { w.slots[k%2] = b } else { t += sum(b.a)%1000 }
+		push(b.a, k)
+		b.name = $"late{k}"
+		t += churn(k)
+	}
+	return t%1000003
+}
+
+fn grown_after(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		let b = S { a: [], name: "" }
+		w.slots[k%4] = b
+		for j in 0..k%20 { push(b.a, j) }
+		b.name += $"{k}"
+		b.name += "x"
+		t += churn(k)
+	}
+	return t%1000003
+}
+
+fn pick(a: S?, k: int) -> S { return a??s(k) }
+
+fn through_match(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		w.slots[k%3] = pick(w.best, k)
+		if k%4==0 { w.best = s(k) } else if k%4==2 { w.best = w.slots[k%3] }
+		t += churn(k)
+	}
+	return t%1000003
+}
+
+fn mapped(w: W, g: Grid, n: int) -> int {
+	var t = 0
+	let one = [9, 9]
+	for k in 0..n {
+		g.rows = map(range(0, 4), i => [i, k])
+		w.last = g.rows[k%4]
+		if k%2==0 { g.rows = map(range(0, 4), i => one) }
+		g.rows[1] = [k]
+		t += churn(k)+sum(one)%1000
+	}
+	return (t+sum(g.rows[0]))%1000003
+}
+
+fn removed(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		insert(w.slots, 1, s(k))
+		let x = remove(w.slots, 1)
+		w.m[x.name] = x
+		remove(w.m, x.name)
+		t += churn(k)+sum(x.a)%1000+len(x.name)
+	}
+	return t%1000003
+}
+
+fn swap_places(w: W, n: int) -> int {
+	var t = 0
+	for k in 0..n {
+		let a = w.slots[k%8]
+		w.slots[k%8] = w.slots[(k+3)%8]
+		w.slots[(k+3)%8] = a
+		w.slots[k%2] = s(k)
+		t += churn(k)
+	}
+	return t
+}
+
+fn all() -> [str] {
+	let out: [str] = []
+	for n in [1, 5, 40, 300] {
+		let w_closure = world()
+		let vclosure = closure_holds(w_closure, n)
+		push(out, $"closure {vclosure} {look(w_closure)}")
+		let w_array = world()
+		let varray = array_holds(w_array, n)
+		push(out, $"array {varray} {look(w_array)}")
+		let w_part = world()
+		let vpart = part_stored(w_part, n)
+		push(out, $"part {vpart} {look(w_part)}")
+		let w_again = world()
+		let vagain = let_again(w_again, n)
+		push(out, $"again {vagain} {look(w_again)}")
+		let w_before = world()
+		let vbefore = let_before(w_before, n)
+		push(out, $"before {vbefore} {look(w_before)}")
+		let w_popped = world()
+		let vpopped = popped_out(w_popped, n)
+		push(out, $"popped {vpopped} {look(w_popped)}")
+		let w_returned = world()
+		let vreturned = returned(w_returned, n)
+		push(out, $"returned {vreturned} {look(w_returned)}")
+		let w_keeps = world()
+		let vkeeps = keeps_popped(w_keeps, n)
+		push(out, $"keeps {vkeeps} {look(w_keeps)}")
+		let w_tomap = world()
+		let vtomap = pop_to_map(w_tomap, n)
+		push(out, $"tomap {vtomap} {look(w_tomap)}")
+		let w_twice = world()
+		let vtwice = pop_twice(w_twice, n)
+		push(out, $"twice {vtwice} {look(w_twice)}")
+		let w_const = world()
+		let vconst = constant(w_const, n)
+		push(out, $"const {vconst} {look(w_const)}")
+		let w_doubled = world()
+		let vdoubled = doubled(w_doubled, n)
+		push(out, $"doubled {vdoubled} {look(w_doubled)}")
+		let w_rows = world()
+		let g_rows = Grid { rows: [] }
+		let vrows = same_rows(g_rows, w_rows, n)
+		push(out, $"rows {vrows} {look(w_rows)}")
+		let w_maybe = world()
+		let vmaybe = maybe(w_maybe, n)
+		push(out, $"maybe {vmaybe} {look(w_maybe)}")
+		let w_grown = world()
+		let vgrown = grown_after(w_grown, n)
+		push(out, $"grown {vgrown} {look(w_grown)}")
+		let w_match = world()
+		let vmatch = through_match(w_match, n)
+		push(out, $"match {vmatch} {look(w_match)}")
+		let w_mapped = world()
+		let g_mapped = Grid { rows: [] }
+		let vmapped = mapped(w_mapped, g_mapped, n)
+		push(out, $"mapped {vmapped} {look(w_mapped)}")
+		let w_removed = world()
+		let vremoved = removed(w_removed, n)
+		push(out, $"removed {vremoved} {look(w_removed)}")
+		let w_swap = world()
+		let vswap = swap_places(w_swap, n)
+		push(out, $"swap {vswap} {look(w_swap)}")
+	}
+	return out
+}
+
+test "new values with a name" {
+	assert hash(join(all(), "\n"))==-6127061633990024651
+}
+
+fn main() {
+	print(hash(join(all(), "\n")))
+}

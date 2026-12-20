@@ -41,12 +41,35 @@ struct Range {
 - For `-> T?` and `-> T!`, `result` is the T, and `ensures` is checked only when there is one; a none or an
   error goes back unchecked. `-> !` and functions without a result have no `result`.
 - `invariant COND` among the fields of a struct names the fields directly. It is checked when a struct
-  literal is made, and when a function that assigns to a field of a parameter of that struct returns
-  (`r.lo -= 1` inside `fn widen(r: Range)`), also under another name of it, and for a struct of another file.
-  Not in generic structs. A function that only reads it, or passes it on, checks nothing.
-- Not checked: changes of a struct in a local variable or a global, of one inside a struct, array or map
-  (`o.r.lo = 9`, `rs[0].lo = 9`, `for r in rs`), and by C code. Planned for 1.1.
-  `json.read` and `config.read` give a value that breaks the invariant as their error (`T!`), with the
+  literal is made and after each store to a field. A later repair is too late. This includes local and
+  global variables, aliases, parameters, loop items, value structs and structs of another file.
+  A function that assigns through a struct parameter also checks it on return.
+- A store checks the structs on its path from the inside out. For `o.r.lo = 9` that means `r`, then `o`.
+  For `rs[next()].lo += 1` it means the selected item. The index is evaluated once, before the right side.
+  A built-in such as `push(o.items, x)` as a statement or `let x = pop(o.items)` checks `o` too.
+- A local `let` keeps the enclosing structs of a shared field or item. After `let items = o.items`,
+  `push(items, x)` checks the same `o` even if the variable now names a different object.
+  The same applies to a chain of such names and to items of a `for` loop. A value struct is a copy.
+- A mutable alias of a field keeps the checks of the object it currently selects. Reassigning it to a
+  fresh array clears those checks. An earlier `let` still checks the object it selected.
+- A direct call such as `change(o.r)` or `change(row.items[i])` can carry the parent checks into the
+  called function. A store there checks the parent before the next statement. A chain of direct
+  calls keeps these checks, including recursion forwarding the same kinds of owners in the same
+  parameter positions. Repeated calls use the objects of each call. A nested `pop` or
+  `remove` of such a field checks its parent where the expression runs, including in a short-circuit test.
+- Local literals such as `let refs = [a.r, b.r]` or `let refs = { "a": a.r, "b": b.r }` keep
+  the corresponding parent for each item when the container is used only through subscripts
+  and `len`. The items in the literal must be names or direct fields of names. The keys must
+  be names or literals. Assigning `refs[i] = other.r` replaces its checks, including on a new
+  map key. An alias saved before replacement still checks the original parent. The index of
+  `refs[next()].x = n` runs once and the check uses the selected parent.
+- Limits: no invariants on generic structs or checks on writes by C. There are no back pointers.
+  Checks of enclosing structs can be lost when a container escapes, is passed as a whole,
+  or is resized or reordered by a built-in. They can also be lost through a function value, a function with inline or parallel code, a complex receiver, or a recursive call that
+  adds new enclosing structs each time. The checks on the object being changed still apply. Bind a
+  selected field to a local `let` before passing it. Prefer a separate statement for a mutation
+  inside a match value or an inline function.
+- `json.read` and `config.read` give a value that breaks the invariant as their error (`T!`), with the
   message of FDG1028 (not in release builds without `--contracts=all`).
 - The `"line"` of a false `requires` is the line of the call, `"clause_line"` that of the clause (with
   `"clause_file"` in another file). It is the clause's own line when the call is not known: a call through a
@@ -70,7 +93,7 @@ remain independent.
 
 ## Checked when the program is compiled
 
-`check`, `run`, `build` and the language server report a clause that fails in every run as FDG0024, at the call:
+`check`, `run`, `build` and the language server report a clause that fails in every run as FDG0024 at the call or store. For example,
 `print(isqrt(-4))` in `main` gives `requires n >= 0 of isqrt always fails here: n = -4`.
 
 This is a check for simple cases, not verification. The compiler follows `main` and the functions it calls with
@@ -87,9 +110,9 @@ certain. So no message does not mean that the contracts hold: they are still che
 
 ## Cost
 
-The checks are plain code in the function: `requires` at its start, `ensures` and invariants of changed
-parameters before each `return`. A false clause jumps to cold code, so a check that holds costs its own
-comparisons and nothing more; a call of a function with `requires` also stores its line. Programs in
+The compiler inserts `requires` at entry, `ensures` and invariants of changed parameters before each
+`return`, and calls to invariant checks at construction and after stores. A call of a function with
+`requires` also stores its line. The table predates checks after stores. Programs in
 bench/contracts, best of 9 runs, Apple M3 Ultra, load ~35, 2026-12-18 (seconds):
 
 | program | what is checked | release | `--contracts=all` | `--no-contracts` | run (JIT) | run `--no-contracts` |

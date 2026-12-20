@@ -9,15 +9,14 @@ section) rest on the same rule.
 ## The rule
 
 Two threads never change the same data, and one thread never sees data that another changes.
-The compiler makes sure of most of it. Not checked yet (the check comes before 1.0): a change in parallel code of an
-array, map or struct that has a second name there, such as a field, an item or a captured value; a function value that
-changes captured data and goes to another thread. Until then, do not write such code.
+The compiler checks these rules in Fledge code. Calls into C have limits described below.
 
 - **Values that go to another thread are copied**: arguments of `spawn`, the result of `wait`, values sent on a
   channel, values put into or taken out of a lock. Slots and sums of `parallel` are not copied: parts write
   them in place. (Moving a value that nothing uses afterwards, instead of copying it, is left for later.)
 - **Parallel code only reads what was there before it.** Inside `parallel` nothing may change a variable, array,
-  map or struct from outside, except the slot of its own item (`out[i] = ...`) and a sum (`total += ...`).
+  map or struct from outside, except the slot of its own item (`out[i] = ...`), fields of its own item (below) and
+  a sum (`total += ...`).
 - **The only data shared on purpose** are channels, atomic counters and values in a `mutex`, and each has
   safe operations only; also frozen values, which nothing can change, and rings and atomic arrays (below).
 - **C objects stay on their thread.** A value with a `ptr` in it cannot go to another thread in any of these ways,
@@ -26,7 +25,63 @@ changes captured data and goes to another thread. Until then, do not write such 
   the others send it requests through a channel; `fledge spec c` has the example. `sqlite.Db` and `postgres.Db` are made
   for threads and may be shared. A mark for other such C libraries is planned before the 1.0 freeze.
 
-So code within this rule has no data races, and `parallel` gives the same results as the same code without it.
+The compiler follows data through names, fields, items, calls, results and captured values: after `let w = [xs]`,
+`w[0][0] += 1` in parallel code is a change of `xs` (FDG0011). It cannot look into two things: C code, and functions
+that C code calls from a thread of its own (an `extern fn` of the program that gets a function value). There the
+program has to keep the rule itself.
+
+Where it cannot tell two things apart it takes them for one, so it refuses some programs that have no race:
+
+| Refused | Write instead |
+|---|---|
+| a part changes what its item points to: `push(e.path, p)`, `e.seen[k] = v`, `e.team.score += 1` | a new value, stored in the item: `e.path = path_of(e)` |
+| a part reads a field that the loop changes in another item: `e.x += e.target.x` | the old values, read before the loop: `let xs = map(es, e => e.x)` |
+| a part changes its item and gives it to another thread, and a field of the item may point to another item: `send(c, e)`, `e.x += 1.0` | send the values that are needed, `send(c, e.x)`, or copies made before the loop |
+| each part changes its own row or range of an array: `fill(rows[i])`, `fill(a, from, to)` | a slot per item or row, `rows[i] = filled(i)` |
+| two lines of `parallel { }` change two arrays or fields: `scale(a)`, `scale(b)` | `let a = scaled(a0)`, `let b = scaled(b0)` |
+| a struct holds shared data and data of the part of one type: `Work { seen: [], data: data }` | `data: copy(data)`, or pass `data` beside the struct |
+| a part changes its own struct and links shared data into it afterwards (the order of lines isn't looked at): `x.sub.n = i`, `x.sub = old[0].sub` | `x.sub = Sub { n: old[0].sub.n }`, a new value |
+
+### Items changed in place
+
+Each part may change its own item of an array of structs, also in a function that gets it:
+
+```fledge
+struct Team {
+	speed: f64
+}
+
+struct Ent {
+	x: f64
+	v: f64
+	team: Team
+}
+
+fn step(e: Ent, dt: f64) { e.x += e.v * dt * e.team.speed }
+
+fn main() {
+	let team = Team { speed: 2.0 }
+	let es = map(range(0, 1000), i => Ent { x: f64(i), v: 1.0, team: team })
+	parallel for e in es { step(e, 0.1) }
+	parallel for i in 0..len(es) { step(es[i], 0.1) }
+}
+```
+
+- A part may store anything in a field of its item: a number, a text, a new array or struct, or one that others have too.
+  What it made stays after the loop. Only a C object stays on its thread (FDG0012).
+- The contents of an array, map or struct that the item points to do not change: `push(e.path, 1)` is FDG0011, as two
+  items may hold the same array, and the loop does not look for that. Make a new one and store it: `e.path = ...`.
+- The loop changes **and reads** these fields only through the item itself: `e.x`, `es[i].x`, or a parameter that gets
+  exactly `e`. `e.target.x` or `es[i + 1].x` may be the item of another part, so its value would depend on which part is
+  first. Other fields of any struct may be read: `e.team.speed`, `e.target.name`. `print(t)`, `copy(t)` and `==` read
+  all fields.
+- No struct stands twice among the items. The loop looks at that before it starts, with any number of threads, and
+  stops with FDG1034, which names both positions. It looks at all items of its range, also at those that the body
+  skips. Nothing to write for it; a million items made in order take about 0.3 ms, in any other order 1 to 2 ms.
+
+For a million small items whose loop does little, a `value struct` is faster: its items lie in the array itself.
+
+So there are no data races in what the compiler accepts, and `parallel` gives the same results as the same code without it.
 Global variables belong to the main thread, but for a `let` that the program only reads, such as a lookup table
 (spec/globals.md), and inline functions copy what they capture (spec/functions.md), which is what makes this cheap to check. `parallel`, `spawn` and `lock` are contextual words; the new built-ins (`wait`, `send`, `receive`, `close`, ...) can be
 replaced by functions of yours, as other built-ins can.
@@ -52,8 +107,8 @@ fn main() {
 - The body may read every visible name. It may change only its own `let`/`var` names and what it makes itself.
 - `out[i] = v`: `i` must be the loop variable of a range, and `out` an array made in this function (by
   `array`, `[]`, a literal, `map` or `copy`) that was not given to anything before the loop: no `let b = out`,
-  no call `f(out)`, not stored in a field. In the body only `out[i]` may touch it. After the loop it is a
-  normal array.
+  no call `f(out)`, not stored in a field. Reading it is fine: `for x in out`, `len(out)`, `sum(out)`. In the
+  body only `out[i]` may touch it. After the loop it is a normal array.
 - `total += e`: `total` is a `var` from outside of type `long` or `u64`. Parts are added at the end. For an
   `int` or `f64` total, write slots and `sum` them after the loop.
 - Calls are fine, also of your functions, as long as they do not change data from outside: a function that
@@ -64,8 +119,7 @@ fn main() {
   write slots and a plain loop stores them: `parallel for i in 0..n { names[i] = ... }`, then `for i in 0..n {
   es[i].name = names[i] }`, with `names` made in each frame. That is for compiled code (`run`, `build`, `build
   --release`): with `--interpret` such loops grow too, also a plain loop that stores new texts in older items, by 6 to
-  18 KB a frame. Numbers, and value structs in compiled code, take nothing. Store through the loop's variable itself,
-  not through another value that holds the item.
+  18 KB a frame. Numbers, and value structs in compiled code, take nothing.
 - No `break` or `return`; `continue` ends one item.
 - A runtime error in an item stops the loop; the error of the first failing item (in order) is reported,
   the same as without `parallel`. `print` writes whole lines; their order may differ from run to run.
@@ -332,8 +386,8 @@ fn main() {
 - A runtime error in a job skips the jobs that wait for it; the others finish; `run` then reports the error of
   the first failing job (in the order added). A job that waits for another job through a channel may wait
   forever: order such jobs with `after`.
-- A job may not use global variables, also not through the functions it calls (FDG0012): they belong to the main
-  thread. Give it the data in an array or struct that it captures.
+- A job may read a `let` global that nothing changes, but use no other global variables, also not through the
+  functions it calls (FDG0012): they belong to the main thread. Give it the data in an array or struct that it captures.
 - A job captures its values when it is added, like any inline function: arrays, maps and structs are shared,
   numbers are copied. Give a job values that change between runs in an array (`dt[0]`) or an atomic.
 - `job` and `run` are not allowed in `parallel` code, and a graph cannot go to another thread (FDG0012). Graphs
@@ -387,13 +441,20 @@ The built-ins are one `B::Conc` whose first argument is the operation (`ast::op`
 - Effects: which parameters each function changes (assigns an item or field, `push`, `pop`, `sort`, `sort_by`,
   `reverse`, `remove`, `insert`, or passes on to a parameter that changes), a fixed point over all functions.
   A name made from a place (`let y = p.items`, `for x in p.items`) counts as that place.
-- In a parallel body every name from outside is read-only, deeply (FDG0011 at the first write, with the name
-  and its line). Allowed: `out[i] = v` for the loop variable of a range when `out` is fresh (made in this
-  function by `array`, `[]`, `map`, `copy`, ... and before the loop only indexed, measured or pushed to; a function value made before the loop that uses `out`
-  makes it not fresh, `let f: fn(int) -> int = i => out[i]`, but for one given directly to `map`, `filter`, `any`,
-  `all`, `count` or `find`; when a loop around this one does not make `out`, what stands after it counts too), and
-  `total += e` for an outside `long` or `u64` (all sums of a loop have one type). In the body, slot arrays and
-  sums are not read otherwise, but for `out[i]` itself. `break`, `return` and `?` are FDG0012.
+- src/check/shared.rs looks at the data behind the names (FDG0011 and FDG0012 for changes under another name). It
+  begins at the code for other threads, follows what that calls, and goes up to callers only from functions that hand
+  data of their caller over; so a program without threads pays next to nothing. Units of one call level are looked
+  at on all cores. The check has its price: for a program of 19,200 functions with 1,600 parallel
+  loops, `fledge check` takes about 2% more instructions than the compiler before it, and about 16% more when these
+  loops reach nearly every function.
+- In a parallel body every name from outside is read-only, deeply (FDG0011 at the first write, with the name and its
+  line). Allowed: `out[i] = v` for the loop variable of a range when `out` is fresh (made in this function by
+  `array`, `[]`, `map`, `copy`, ... and before the loop only indexed, measured or pushed to; a function value made
+  before the loop that uses `out` makes it not fresh, `let f: fn(int) -> int = i => out[i]`, but for one given
+  directly to `map`, `filter`, `any`, `all`, `count` or `find`; when a loop around this one does not make `out`,
+  what stands after it counts too), and `total += e` for an outside `long` or `u64` (all sums of a loop have one
+  type). In the body, slot arrays and sums are not read otherwise, but for `out[i]` itself. `break`, `return` and
+  `?` are FDG0012.
 - EXPERIMENTAL: `out[i] = v` also into an array that is not fresh (a parameter, a capture of a
   job) when its items are plain (numbers, bool, value structs of these) and the body reads no other data that
   could hold `out` (an array of arrays, a struct, a map, a function value). Other names of out's type may be
@@ -470,8 +531,8 @@ tests/threads/check and runtime, `--tsan` for ThreadSanitizer on the C of `--rel
 Servers and jobs follow the rule above without any new syntax.
 
 A function that a module calls gets its own fresh values (a request, a socket), works on them, and returns.
-There are no global variables in Fledge, and captured values are copies, so such a function reaches nothing that another
-thread can change: its arguments, constants, and what it makes itself. Threads therefore share no Fledge
+It may not use global variables but for a `let` that nothing changes, and captured values are copies, so it reaches nothing
+that another thread can change: its arguments, constants, and what it makes itself. Threads therefore share no Fledge
 data, and a program has no data races without any locks. State that lives longer (users, counters, sessions)
 goes into a `mutex` or channel given to the server, or into a file or database (`sqlite`, `postgres`).
 

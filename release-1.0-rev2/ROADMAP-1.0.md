@@ -161,6 +161,25 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - Workstream: `proposed: release-acceptance`
 - State, 19 Dec: open. Closes last, on the release commit: the suite on every platform, the benchmarks on a quiet Mac, the readiness report, the owner's yes. tools/release_evidence.py and ACCEPTANCE.json are in main.
 
+## Integration update, 20 December
+
+The notes below update the 19 December entries. The checkboxes still require evidence on the release commit.
+
+- 01, 23, 24. [CI on a6941bb4](https://github.com/chromealex/fledge/actions/runs/50597324561) passed the push checks.
+  The acceptance tool requires a manual run on main with the full matrix, including both oldest macOS jobs.
+  The archive tests on Intel macOS now install libzip on the test runner too.
+- 04, 11. The growth list dropped 978 entries. It still has 51 in run, 51 in release and 402 in interpret.
+  Recheck memory in callbacks and loops that replace fields through another function.
+- 05, 06. Parallel access checks and the fixed module are in main. Task cancellation, thread-safe C libraries and
+  disjoint row fills remain open. [Invariants](../spec/contracts.md) now check field stores and direct calls.
+  A function value, passing a container or resizing it can still lose an enclosing check.
+- 07, 09, 10. C11 clients test both forms of the versioned C library. Check dynamic plugins and the native Windows
+  ARM64 build before the ABI freeze. The public index still needs a real package for the install and offline test.
+- 13–15. Shader helpers take buffers. The JIT checks bounded index arithmetic against the other modes.
+  The [interning experiment](../bench/intern/README.md) compares repeated and unique inputs. Measure time and
+  peak memory before choosing which changes to keep.
+- 18, 22. Dependency queries work in the CLI and MCP. Rebuild the docs and check the published site on the final commit.
+
 ## Execution and dependencies
 
 Run 01–05 immediately; freeze semantics and ABI (06–08) before final compatibility acceptance. Run 09–22 concurrently where independent, integrating against current main. Stage 23 can prepare artifacts early; stage 24 follows all other stages. Each stage records architecture/API, changed files, tests, limitations and next steps. Use claude/* branches, no force push, full green suite before merge. No tag or publication without owner approval.

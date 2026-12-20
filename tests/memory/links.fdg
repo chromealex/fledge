@@ -1,0 +1,314 @@
+// Rounds that make a struct and fill it through functions: each round frees what it made, peak memory stays flat
+// (src/links.rs). Without that every shape here keeps tens of megabytes.
+struct Node {
+	kind: int
+	text: str
+	kids: [Node]
+}
+
+struct Ctx {
+	toks: [int]
+	names: [str]
+	rows: [[int]]
+	at: {str: int}
+	by_id: {int: str}
+	nodes: [Node]
+	out: str
+	last: Node
+	n: int
+}
+
+fn ctx() -> Ctx {
+	return Ctx { toks: [], names: [], rows: [], at: {}, by_id: {}, nodes: [], out: "", last: Node { kind: 0, text: "", kids: [] }, n: 0 }
+}
+
+fn fill_helper_push(c: Ctx) {
+	for i in 0..2000 {
+		push(c.names, "name "+str(i))
+	}
+}
+fn shape_helper_push(rounds: int) -> long {
+	var n: long = 0
+	for r in 0..rounds {
+		let c = ctx()
+		fill_helper_push(c)
+		n += len(c.names)
+	}
+	return n
+}
+
+fn add_two_levels(c: Ctx, i: int) {
+	push(c.names, "name "+str(i))
+	push(c.toks, i)
+}
+fn fill_two_levels(c: Ctx) {
+	for i in 0..2000 {
+		add_two_levels(c, i)
+	}
+}
+fn shape_two_levels(rounds: int) -> long {
+	var n: long = 0
+	for r in 0..rounds {
+		let c = ctx()
+		fill_two_levels(c)
+		n += len(c.names)
+	}
+	return n
+}
+
+fn fill_maps(c: Ctx) {
+	for i in 0..1000 {
+		c.at["name "+str(i%300)] = i
+		c.by_id[i] = "id "+str(i)
+	}
+}
+fn shape_maps(rounds: int) -> long {
+	var n: long = 0
+	for r in 0..rounds {
+		let c = ctx()
+		fill_maps(c)
+		n += len(c.at)
+	}
+	return n
+}
+
+fn fill_insert(c: Ctx) {
+	for i in 0..500 {
+		insert(c.names, 0, "name "+str(i))
+	}
+}
+fn shape_insert(rounds: int) -> long {
+	var n: long = 0
+	for r in 0..rounds {
+		let c = ctx()
+		fill_insert(c)
+		n += len(c.names)
+	}
+	return n
+}
+
+fn fill_array_in_array(c: Ctx) {
+	for i in 0..100 {
+		push(c.rows, [])
+		for j in 0..30 {
+			push(c.rows[i], j)
+		}
+	}
+}
+fn shape_array_in_array(rounds: int) -> long {
+	var n: long = 0
+	for r in 0..rounds {
+		let c = ctx()
+		fill_array_in_array(c)
+		n += len(c.rows)
+	}
+	return n
+}
+
+fn fill_node_literal(c: Ctx) {
+	for i in 0..1000 {
+		push(c.nodes, Node { kind: i, text: "node "+str(i), kids: [] })
+	}
+}
+fn shape_node_literal(rounds: int) -> long {
+	var n: long = 0
+	for r in 0..rounds {
+		let c = ctx()
+		fill_node_literal(c)
+		n += len(c.nodes)
+	}
+	return n
+}
+
+fn fill_node_variable(c: Ctx) {
+	for i in 0..1000 {
+		let d = Node { kind: i, text: "node "+str(i), kids: [] }
+		push(c.nodes, d)
+	}
+}
+fn shape_node_variable(rounds: int) -> long {
+	var n: long = 0
+	for r in 0..rounds {
+		let c = ctx()
+		fill_node_variable(c)
+		n += len(c.nodes)
+	}
+	return n
+}
+
+fn leaf_node_from_call(i: int) -> Node {
+	return Node { kind: i, text: "node "+str(i), kids: [] }
+}
+fn fill_node_from_call(c: Ctx) {
+	for i in 0..1000 {
+		push(c.nodes, leaf_node_from_call(i))
+	}
+}
+fn shape_node_from_call(rounds: int) -> long {
+	var n: long = 0
+	for r in 0..rounds {
+		let c = ctx()
+		fill_node_from_call(c)
+		n += len(c.nodes)
+	}
+	return n
+}
+
+fn parse_tree_parser(c: Ctx, depth: int) -> Node {
+	c.n += 1
+	let d = Node { kind: depth, text: "n"+str(c.n), kids: [] }
+	if depth>0 {
+		push(d.kids, parse_tree_parser(c, depth-1))
+		push(d.kids, parse_tree_parser(c, depth-1))
+	}
+	return d
+}
+fn shape_tree_parser(rounds: int) -> long {
+	var n: long = 0
+	for r in 0..rounds {
+		let c = ctx()
+		let t = parse_tree_parser(c, 8)
+		n += len(t.kids)+c.n
+	}
+	return n
+}
+
+fn step_field_struct(c: Ctx, i: int) {
+	c.last = Node { kind: i, text: "node "+str(i), kids: [] }
+}
+fn fill_field_struct(c: Ctx) {
+	for i in 0..1000 {
+		step_field_struct(c, i)
+	}
+}
+fn shape_field_struct(rounds: int) -> long {
+	var n: long = 0
+	for r in 0..rounds {
+		let c = ctx()
+		fill_field_struct(c)
+		n += len(c.last.text)
+	}
+	return n
+}
+
+struct App {
+	ctx: Ctx
+	hits: int
+}
+fn fill_struct_in_struct(a: App) {
+	for i in 0..1000 {
+		push(a.ctx.names, "name "+str(i))
+		a.hits += 1
+	}
+}
+fn shape_struct_in_struct(rounds: int) -> long {
+	var n: long = 0
+	for r in 0..rounds {
+		let a = App { ctx: ctx(), hits: 0 }
+		fill_struct_in_struct(a)
+		n += len(a.ctx.names)
+	}
+	return n
+}
+
+fn handle_handler(path: str, f: fn(Ctx, str)) -> str {
+	let c = ctx()
+	f(c, path)
+	return join(c.names, ",")
+}
+fn shape_handler(rounds: int) -> long {
+	var n: long = 0
+	for r in 0..rounds {
+		let body = handle_handler("/a/"+str(r), (c, p) => push(c.names, p+" page of some length, repeated here"))
+		n += len(body)
+	}
+	return n
+}
+
+fn serve_handler_result(path: str) -> str! {
+	let c = ctx()
+	for i in 0..200 {
+		push(c.names, path+str(i))
+	}
+	if len(path)>1000 {
+		fail("too long: "+path)
+	}
+	return join(c.names, ",")
+}
+fn shape_handler_result(rounds: int) -> long {
+	var n: long = 0
+	for r in 0..rounds {
+		match serve_handler_result("/a/"+str(r)) {
+			ok(s) => n += len(s)
+			err(e) => n += len(str(e))
+		}
+	}
+	return n
+}
+
+fn note_long_lived_helper(c: Ctx, i: int) {
+	let t = split("a,b,c "+str(i), ",")
+	if i%1000==0 {
+		push(c.names, t[2])
+	}
+	c.n += len(t)
+}
+fn shape_long_lived_helper(rounds: int) -> long {
+	var n: long = 0
+	let all = ctx()
+	for r in 0..rounds {
+		note_long_lived_helper(all, r)
+		n += 1
+	}
+	return n
+}
+
+fn step_long_lived_replace(c: Ctx, i: int) {
+	c.last = Node { kind: i, text: "node "+str(i), kids: [] }
+	c.out = "state "+str(i)
+}
+fn shape_long_lived_replace(rounds: int) -> long {
+	var n: long = 0
+	let all = ctx()
+	for r in 0..rounds {
+		step_long_lived_replace(all, r)
+		n += 1
+	}
+	return n
+}
+
+fn fill_sort_copy(c: Ctx) {
+	for i in 0..1000 {
+		push(c.toks, (i*7919)%1000)
+	}
+	sort(c.toks)
+}
+fn shape_sort_copy(rounds: int) -> long {
+	var n: long = 0
+	for r in 0..rounds {
+		let c = ctx()
+		fill_sort_copy(c)
+		let m = map(filter(c.toks, x => x>10), x => x*2)
+		n += len(m)
+	}
+	return n
+}
+
+fn main() {
+	print(shape_helper_push(3000))
+	print(shape_two_levels(3000))
+	print(shape_maps(3000))
+	print(shape_insert(3000))
+	print(shape_array_in_array(3000))
+	print(shape_node_literal(3000))
+	print(shape_node_variable(3000))
+	print(shape_node_from_call(3000))
+	print(shape_tree_parser(3000))
+	print(shape_field_struct(3000))
+	print(shape_struct_in_struct(3000))
+	print(shape_handler(3000))
+	print(shape_handler_result(3000))
+	print(shape_long_lived_helper(90000))
+	print(shape_long_lived_replace(90000))
+	print(shape_sort_copy(3000))
+}

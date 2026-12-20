@@ -1,0 +1,65 @@
+// Loops whose only new value goes into a text variable, and copies of maps stored into older data
+struct W {
+	m: {str: int}
+	t: str
+}
+
+fn none() -> str {
+	let e = ""
+	return e
+}
+
+fn loud(text: str, n: int) -> str {
+	var v = none()
+	for i in 0..n { v = upper(text) }
+	return v
+}
+
+test "a text variable that each round sets" {
+	assert loud("a banana", 100)=="A BANANA"&&loud("x", 0)==""
+	var v = "start"
+	var seen = ""
+	let all: [str] = []
+	for i in 0..200 {
+		let before = v
+		v = $"round {i} of many"
+		if i%50==0 {
+			seen = v
+			push(all, v)
+		}
+		if i>0 { assert before==$"round {i-1} of many" }
+	}
+	assert v=="round 199 of many"&&seen=="round 150 of many"&&join(all, ",")=="round 0 of many,round 50 of many,round 100 of many,round 150 of many"
+	var longer = ""
+	for i in 0..60 { longer = replace("a-b-c", "-", str(i)+longer[0..min(len(longer), 4000)]) }
+	assert len(longer)>4000&&longer[0..3]=="a59"
+	var last = ""
+	for i in 0..50 {
+		last = str(i)+"!"
+		if i==30 { break }
+	}
+	assert last=="30!"
+}
+
+test "copies of maps" {
+	let base: {str: int} = {"one": 1, "two": 2}
+	let w = W { m: {}, t: "" }
+	let ms: [{str: int}] = array(5, {})
+	let names: [{int: str}] = array(3, {})
+	let by: {int: str} = {}
+	for i in 0..100 {
+		base["k"+str(i%7)] = i
+		w.m = copy(base)
+		ms[i%5] = copy(base)
+		w.m["own"] = i
+		by[i%40] = "name "+str(i)
+		names[i%3] = copy(by)
+		remove(names[i%3], i%40)
+	}
+	assert len(w.m)==10&&w.m["own"]==99&&w.m["k1"]==99&&!has(base, "own")
+	for i in 0..5 { assert len(ms[i])==9&&ms[i]["one"]==1&&ms[i]["k"+str((95+i)%7)]==95+i }
+	for i in 0..3 { assert len(names[i])==39 }
+	assert names[0][18]=="name 98"&&names[0][20]=="name 60"&&names[1][18]=="name 58"&&names[2][17]=="name 97"&&!has(names[0], 19)&&!has(names[1], 17)&&!has(names[2], 18)
+}
+
+fn main() {}

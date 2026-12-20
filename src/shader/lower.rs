@@ -293,7 +293,7 @@ fn take(e: &mut Expr) -> Expr {
 fn is_place(e: &Expr) -> bool {
     matches!(e.k, EK::Var(..) | EK::Field(..) | EK::Index(..))
 }
-fn root(e: &Expr) -> Option<&str> {
+pub(super) fn root(e: &Expr) -> Option<&str> {
     match &e.k {
         EK::Var(n, _) => Some(n),
         EK::Field(x, ..) | EK::Index(x, _) => root(x),
@@ -741,7 +741,7 @@ impl Lower<'_> {
         if gpu && f.ext.is_some() {
             self.err("FDG0013", f.sp, "a C function cannot run on the GPU");
         }
-        // buffers only as parameters of entry points
+        // Entry buffers can be forwarded to helpers.
         let entry = gpu && self.entries.contains(&f.sp.s);
         self.stage = if entry { self.stages.get(&f.sp.s).copied() } else { None };
         self.img_fmt.clear();
@@ -768,7 +768,10 @@ impl Lower<'_> {
                     checks.push(length_check(mk(EK::Var(name.clone(), 0), sp), &name, n, &format!("{name}, a table of {n} textures,"), sp));
                     G::Arr(Box::new(G::Tex), n)
                 }
-                None => self.ty(&mut f.params[i].2, entry),
+                None => {
+                    let array = matches!(f.params[i].2, TyEx::Arr(_));
+                    self.ty(&mut f.params[i].2, entry || array)
+                },
             };
             // the arrays of fixed length in a uniform; in a storage buffer, those of the first item
             if entry {
@@ -832,7 +835,7 @@ impl Lower<'_> {
         if self.gpu {
             let bad = match (&g, &*t) {
                 (G::Other, _) => Some("this type"),
-                (G::Buf(i), _) if !buf || !matches!(**i, G::V(..) | G::M(_) | G::St(_)) => Some("an array, except a parameter of an entry point (write the code that reads it there, or pass the items, as f(xs[i])),"),
+                (G::Buf(i), _) if !buf || !matches!(**i, G::V(..) | G::M(_) | G::St(_)) => Some("an array, except a parameter bound to an entry buffer (pass an item, as f(xs[i])),"),
                 (G::St(_), _) if !buf && !super::layout::lengths(&g, &self.structs).is_empty() => Some("a struct with an array of fixed length, except as a parameter of an entry point (use its fields there, as p.items[i]),"),
                 _ => None,
             };
@@ -1619,6 +1622,17 @@ impl Lower<'_> {
         if let Some((r, ext)) = self.func_of(&name) {
             if ext {
                 self.no_gpu(nsp, "a C function");
+            }
+            // A local array can hide a buffer parameter of the same name.
+            // Specializing that argument would silently bind the outer buffer.
+            if self.gpu {
+                for (a, ty) in args.iter().zip(&ts) {
+                    if let (EK::Var(n, _), G::Buf(_)) = (&a.k, ty) {
+                        if self.params.contains(n) && self.scopes[1..].iter().any(|scope| scope.contains_key(n)) {
+                            self.err("FDG0013", a.sp, format!("local array `{n}` hides a parameter; a GPU helper takes the buffer, or an item of a local array"));
+                        }
+                    }
+                }
             }
             // f16 parameters take float literals, rounded; not f32 values
             if let Some(ps) = self.funcs.get(&(self.file, name.clone())).map(|f| f.0.clone()) {

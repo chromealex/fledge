@@ -114,7 +114,7 @@ check error 'ensures result != 13 of parse failed: result = 13, s = \"13\"' 33
 check str 'requires starts_with(name, \"A\") of greet failed: name = \"bob\"' 59 41
 check literal 'invariant lo <= hi of Range failed: lo = 5, hi = 1' 4
 check hidden 'ensures result > n of hidden failed: result = 5, n = 10' 45
-check changed 'invariant lo <= hi of Range failed when shrink returned: r.lo = 3, r.hi = 2' 4
+check changed 'invariant lo <= hi of Range failed: lo = 3, hi = 2' 4
 
 # --no-contracts: the same program runs on
 [ "$(./off requires | tail -1)" = 0 ] || fail "--no-contracts: $(./off requires)"
@@ -243,6 +243,18 @@ for m in run interpret tree fast all; do
     esac
     [ "$out" = "$want" ] || fail "json.read $m: $out"
 done
+
+# Two contract words can also mean a condition calling a function.
+cat > words.fdg <<'FLEDGE'
+fn ensures(x: bool) -> bool { return x }
+fn a(x: bool) -> int!requires ensures (x) { return 1 }
+fn b(x: bool) -> int! requires ensures(x) { return 2 }
+fn c(x: bool) -> int! requires
+	ensures(x) { return 3 }
+FLEDGE
+"$fledge" check words.fdg >/dev/null || fail "contract with a call"
+"$fledge" fmt words.fdg >/dev/null || fail "fmt contract with a call"
+"$fledge" check words.fdg >/dev/null || fail "contract with a call after fmt"
 
 # fmt indents clauses on lines of their own
 printf 'fn f(n: int) -> int\nrequires n > 0\n    ensures result > n {\nreturn n + 1\n}\n' > m.fdg

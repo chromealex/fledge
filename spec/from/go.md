@@ -15,6 +15,7 @@ Close to Go. Errors are a result type, not `(T, error)`; no methods or `defer`; 
 | `make([]int, n)`, a table `[][]int` with its loop | `array(n, 0)`, `map(range(0, n), i => array(4, 0))` |
 | `switch` | `match n { 1 => show(1), _ => show(2) }` |
 | `go`, `chan`, `WaitGroup`, `Mutex` | `let t = spawn work(5)`, `wait(t)` is its result, `let c: chan[int] = channel(10)`, `let mu = mutex(0)`, `lock mu as v { v += 1 }` |
+| a variable or struct that several goroutines change (`go test -race`) | a compile error (FDG0011, FDG0012): `let n = atomic(0)`, `lock mu as v { }`, a channel, or `parallel for q in ps { q.x += 1.0 }`, where each part changes its own `q` |
 | `package`, `import` | `use util` loads util.fdg; files in a folder named internal are private as in Go, all else is public, `x` as well as `X` |
 | interfaces (experimental, `fledge spec interfaces`; implemented explicitly) | `interface Sized { fn size(x: Self) -> int }`, `impl Sized for Point { fn size(p: Point) -> int { return 2 } }` |
 

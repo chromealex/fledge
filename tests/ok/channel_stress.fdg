@@ -1,0 +1,129 @@
+// Channels under stress: a lost wake-up hangs, a lost or doubled value gives another sum.
+struct Msg {
+	from: int
+	n: int
+	name: str
+	data: [int]
+}
+
+fn pause(n: int) -> int {
+	var h = n
+	for i in 0..n%3000 {
+		h = h*31%65_537
+	}
+	return h
+}
+
+fn echo(c: chan[int], d: chan[int], seed: int) -> int {
+	var n = 0
+	for x in c {
+		n += 1+pause(x*7+seed)/100_000
+		send(d, x)
+	}
+	return n
+}
+
+// one value at a time, one to three waiters, close while they wait
+test "one value, one waiter" {
+	var all = 0
+	for round in 0..60 {
+		let c: chan[int] = channel(1+round%2)
+		let d: chan[int] = channel(1)
+		let ws = map(range(0, 1+round%3), w => spawn echo(c, d, w*991+round))
+		var total = pause(round*401)/100_000
+		for i in 0..100 {
+			send(c, i)
+			total += pause(i*13+round*7)/100_000+(receive(d)??-1_000_000)
+		}
+		assert(total==4950)
+		close(c)
+		for w in ws {
+			all += wait(w)
+		}
+	}
+	assert(all==6000)
+}
+
+fn produce(c: chan[Msg], from: int, n: int) {
+	for i in 0..n {
+		send(c, Msg { from: from, n: i, name: "m"+str(i), data: [i, from] })
+	}
+}
+
+// values that own memory, in order for each sender
+fn consume(c: chan[Msg]) -> int {
+	var last = [-1, -1, -1]
+	var n = 0
+	for m in c {
+		if m.n<=last[m.from]||m.name!="m"+str(m.n)||m.data[0]!=m.n||m.data[1]!=m.from {
+			return -1_000_000
+		}
+		last[m.from] = m.n
+		n += 1
+	}
+	return n
+}
+
+test "order of each sender, values with memory" {
+	for cap in [1, 2, 3, 64, 1_000_000] {
+		for takers in 1..4 {
+			let c: chan[Msg] = channel(cap)
+			let ps = map([0, 1, 2], k => spawn produce(c, k, 700))
+			let rs = map(range(0, takers), k => spawn consume(c))
+			for p in ps {
+				wait(p)
+			}
+			close(c)
+			var n = 0
+			for r in rs {
+				n += wait(r)
+			}
+			assert(n==2100)
+		}
+	}
+}
+
+fn put(c: chan[long], n: int) {
+	for i in 0..n {
+		send(c, i)
+	}
+}
+
+fn take(c: chan[long]) -> long {
+	var t: long = 0
+	for x in c {
+		t += x
+	}
+	return t
+}
+
+test "many senders and receivers" {
+	for cap in [1, 5, 1024] {
+		let c: chan[long] = channel(cap)
+		let ps = map(range(0, 12), k => spawn put(c, 2000))
+		let rs = map(range(0, 12), k => spawn take(c))
+		for p in ps {
+			wait(p)
+		}
+		close(c)
+		var t: long = 0
+		for r in rs {
+			t += wait(r)
+		}
+		assert(t==23_988_000)
+	}
+}
+
+test "values of a closed channel are still received" {
+	let c: chan[int] = channel(3)
+	send(c, 1)
+	send(c, 2)
+	close(c)
+	assert((receive(c)??0)==1)
+	assert((receive(c)??0)==2)
+	assert((receive(c)??-1)==-1)
+}
+
+fn main() {
+	print("ok")
+}

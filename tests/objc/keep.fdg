@@ -143,5 +143,77 @@ test "loops keep texts across callbacks, in both directions" {
 	}
 }
 
+struct Frame {
+	items: [int]
+	counts: {int: int}
+	title: str
+	view: objc.id
+}
+fn draw(frame: Frame, delegate: objc.id, view: objc.id) {
+	assert !objc.is_nil(delegate)
+	let n = frame.items[0]+1
+	frame.items = [n, n+1]
+	frame.counts = {n: n+2}
+	frame.title = $"frame {n}"
+	frame.view = view
+}
+fn send_frame(delegate: objc.id) {
+	let view = objc.new("NSMutableArray")
+	objc.send1(view, "addObject:", objc.nsstr("live view"))
+	msg_block(delegate, objc.sel("drawInMTKView:"), view)
+}
+
+test "a method keeps its view and preserves earlier snapshots without retaining its delegate" {
+	let f = Frame { items: [0], counts: {}, title: "", view: objc.nil() }
+	let k = objc.subclass("NSObject", "FledgeDrawingDelegate", [])?
+	objc.method(k, "drawInMTKView:", "v@:@", objc.block2((self, view) => draw(f, self, view)))
+	objc.register(k)
+	let d = objc.new("FledgeDrawingDelegate")
+	let refs = objc.retain_count(d)
+	send_frame(d)
+	let old = f.items
+	let counts = f.counts
+	let title = f.title
+	let view = f.view
+	for i in 0..500 {
+		send_frame(d)
+	}
+	assert work(10000)>0
+	assert objc.retain_count(d)==refs
+	assert old[0]==1&&old[1]==2&&counts[1]==3&&title=="frame 1"
+	assert f.items[0]==501&&f.items[1]==502&&f.counts[501]==503&&f.title=="frame 501"
+	assert objc.text(objc.send(view, "firstObject"))=="live view"
+	assert objc.text(objc.send(f.view, "firstObject"))=="live view"
+}
+
+fn note_address(s: Seen, o: objc.id, depth: int) {
+	if depth>0 {
+		note_address(s, o, depth-1)
+	} else {
+		s.text = str(objc.key(o))
+		s.n += 1
+	}
+}
+fn send_address(d: objc.id, slot: ptr) -> long {
+	let o = objc.new("NSMutableData")
+	init_weak(slot, o)
+	msg_block(d, objc.sel("note:"), o)
+	return objc.key(o)
+}
+
+test "testing an object through recursive calls leaves no reference in the callback" {
+	let s = Seen { last: objc.nil(), text: "", n: 0 }
+	let k = objc.subclass("NSObject", "FledgeAddressDelegate", [])?
+	objc.method(k, "note:", "v@:@", objc.block2((self, o) => note_address(s, o, 3)))
+	objc.register(k)
+	let d = objc.new("FledgeAddressDelegate")
+	let slot = c.alloc(8)
+	for i in 0..500 {
+		let addr = send_address(d, slot)
+		assert !alive(slot)&&s.text==str(addr)&&s.n==i+1
+	}
+	c.free(slot)
+}
+
 fn main() {
 }

@@ -173,6 +173,38 @@ F
 out=$("$fledge" check "$dir/gpu2/main.fdg")
 [ "$out" = '{"ok":true}' ] || fail "twofiles gpu: $out"
 
+# A wrong name must not overwrite the last shader that the editor built.
+for t in msl wgsl hlsl spirv glsl; do
+    echo previous > "$dir/previous"
+    if "$fledge" shader "$here/samename.fdg" --target "$t" --entry absent -o "$dir/previous" >"$dir/log" 2>&1 ||
+        ! grep -q "no entry point" "$dir/log" || [ "$(cat "$dir/previous")" != previous ]; then
+        fail "$t accepted a missing entry or overwrote the output"
+    fi
+    "$fledge" shader "$here/samename.fdg" --target "$t" --entry tint_run -o "$dir/only" >"$dir/log" 2>&1 ||
+        { fail "$t --entry tint_run: $(head -c 400 "$dir/log")"; continue; }
+    if [ "$t" = spirv ]; then
+        if have spirv-dis; then
+            spirv-dis "$dir/only" >"$dir/dis" && [ "$(grep -c OpEntryPoint "$dir/dis")" = 1 ] &&
+                grep -q 'OpEntryPoint GLCompute .*"tint_run"' "$dir/dis" || fail "spirv did not select tint_run"
+        fi
+    elif [ "$t" != glsl ]; then
+        grep -q ' tint_run(' "$dir/only" || fail "$t lost the selected name"
+        grep -Eq ' (gloss_run|run)\(' "$dir/only" && fail "$t kept an unselected entry"
+    fi
+done
+if "$fledge" shader "$here/samename.fdg" --target spirv --entry tint_run --entry-main -o "$dir/main.spv"; then
+    if have spirv-val; then spirv-val "$dir/main.spv" || fail "invalid --entry-main output"; fi
+    if have spirv-dis; then
+        spirv-dis "$dir/main.spv" >"$dir/main.dis" && [ "$(grep -c OpEntryPoint "$dir/main.dis")" = 1 ] &&
+            grep -Eq 'OpEntryPoint GLCompute .* "main"' "$dir/main.dis" || fail "missing SPIR-V main"
+    fi
+else
+    fail "could not export tint_run as main"
+fi
+for args in "--target spirv" "--target hlsl --entry tint_run"; do
+    "$fledge" shader "$here/samename.fdg" $args --entry-main -o "$dir/badmain" >"$dir/log" 2>&1 &&
+        fail "invalid --entry-main accepted with $args"
+done
 # entry points of one name in two files: each is there, and --entry picks by the name in the target
 for e in run tint_run; do
     out=$("$fledge" shader "$here/samename.fdg" --target glsl --entry "$e")
@@ -302,13 +334,69 @@ fn k(@builtin(global_invocation_id) id: uvec3) {
     print(1)
 }
 F
-expect FDG0013 "an array, except a parameter" <<'F'
+# Buffer helpers use the existing bindings. The same array may be both read and written.
+cat >"$dir/buf.fdg" <<'F'
 fn sum(xs: [float]) -> float {
     return xs[0]
 }
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
     out[0] = sum(out)
+}
+@compute(64)
+fn other(xs: [float], ys: [float]) {
+    ys[0] = sum(xs)
+}
+F
+"$fledge" shader "$dir/buf.fdg" --target wgsl -o "$dir/buf.wgsl" >/dev/null || fail "two entries with the same helper"
+grep -Fq 'var<storage, read_write> k_out:' "$dir/buf.wgsl" || fail "buffer read and written"
+grep -Fq 'var<storage, read> other_xs:' "$dir/buf.wgsl" || fail "same helper reads a different buffer"
+grep -Fq '@binding(0) var<storage, read> blend_first:' "$dir/buffer_helpers.wgsl" || fail "buffer helper read access"
+grep -Fq '@binding(2) var<storage, read_write> blend_dst:' "$dir/buffer_helpers.wgsl" || fail "nested helper write access"
+grep -Fq '@binding(4) var<storage, read_write> blend_counts: array<atomic<i32>>' "$dir/buffer_helpers.wgsl" || fail "atomic write through a helper"
+grep -Fq 'const device int* first [[buffer(0)]]' "$dir/buffer_helpers.metal" || fail "Metal helper read access"
+grep -Fq 'device atomic_int* counts [[buffer(4)]]' "$dir/buffer_helpers.metal" || fail "Metal helper atomic binding"
+expect FDG0007 'writes to the @uniform(n) array' <<'F'
+fn update(xs: [vec4]) {
+    xs[0] = vec4(0.0)
+}
+fn forward(items: [vec4]) {
+    update(items)
+}
+@compute(1)
+fn k(@uniform(1) data: [vec4]) {
+    forward(data)
+}
+F
+expect FDG0013 'a GPU helper takes a buffer by its parameter name' <<'F'
+fn first(xs: [int]) -> int {
+    return xs[0]
+}
+@compute(1)
+fn k(out: [int]) {
+    let a = array(3, 0)
+    out[0] = first(a)
+}
+F
+expect FDG0013 'hides a parameter' <<'F'
+fn pick(xs: [int]) -> int {
+    return xs[0]
+}
+@compute(1)
+fn k(out: [int]) {
+    if out[0]>0 {
+        let out = array(3, 0)
+        let a = pick(out)
+    }
+}
+F
+expect FDG0013 'an array, except a parameter' <<'F'
+fn leak(xs: [float]) -> [float] {
+    return xs
+}
+@compute(1)
+fn k(out: [float]) {
+    out[0] = leak(out)[0]
 }
 F
 # a long is an i64 on the GPU, which WGSL does not have

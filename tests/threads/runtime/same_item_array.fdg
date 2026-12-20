@@ -1,4 +1,4 @@
-// expect FDG0011 "p"
+// expect FDG1034 "items 0 and 1 of ps are the same struct"
 struct P {
 	n: int
 }

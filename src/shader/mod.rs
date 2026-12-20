@@ -4,6 +4,7 @@
 //! built-in functions become calls of prelude functions named `shader_...` (lower.rs). So the ordinary checker
 //! and every CPU backend run shader code unchanged. The GPU backends (msl.rs, wgsl.rs, and SPIR-V and HLSL
 //! through naga) read the checked program and turn those calls back into operators.
+mod buffers;
 pub mod emit;
 pub mod layout;
 pub mod lower;
@@ -290,6 +291,11 @@ impl Target {
     }
 }
 
+/// A single entry for hosts that always load SPIR-V under the name main.
+pub fn spirv_main(p: &Prog, entry: &str) -> Result<Vec<u8>, String> {
+    naga_out::spirv(&emit::selected(p, Target::Wgsl, Some(entry))?, true)
+}
+
 /// Shader code of the checked program `p` for `t`: text, or the bytes of SPIR-V. `entry`: only this entry
 /// point (GLSL has one per text; without it, the texts of all follow each other).
 /// An error of FDG0023 starts with `FDG0023: `.
@@ -316,15 +322,15 @@ pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, Stri
             }
             naga_out::glsl(&w, &es, v).map(String::into_bytes)
         }
-        Target::Msl => Ok(emit::emit(p, Target::Msl)?.into_bytes()),
+        Target::Msl => Ok(emit::selected(p, Target::Msl, entry)?.into_bytes()),
         Target::Wgsl => {
-            let w = emit::emit(p, Target::Wgsl)?;
+            let w = emit::selected(p, Target::Wgsl, entry)?;
             lacks(&w, "WGSL (WebGPU)", "--target msl, spirv or hlsl")?;
             naga_out::validate(&w)?;
             Ok(w.into_bytes())
         }
-        Target::Spirv => naga_out::spirv(&emit::emit(p, Target::Wgsl)?),
-        Target::Hlsl => naga_out::hlsl(&emit::emit(p, Target::Wgsl)?).map(String::into_bytes),
+        Target::Spirv => naga_out::spirv(&emit::selected(p, Target::Wgsl, entry)?, false),
+        Target::Hlsl => naga_out::hlsl(&emit::selected(p, Target::Wgsl, entry)?).map(String::into_bytes),
     }
 }
 

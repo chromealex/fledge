@@ -1,0 +1,13 @@
+// expect FDG0011 "data of `xs`"
+fn same(a: [int]) -> [int] {
+	return a
+}
+
+fn main() {
+	let xs = [3, 1]
+	parallel for i in 0..4 {
+		let a = same(xs)
+		sort(a)
+	}
+	print(xs[0])
+}

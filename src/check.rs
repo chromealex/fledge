@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 mod conc;
+mod items;
 pub(crate) use conc::all_part_stores;
 mod shared;
 mod generic;
@@ -800,6 +801,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     crate::modules::phase("functions", &mut t);
     c.generics(p, nstructs + c.gstruct.is_some() as usize);
     crate::modules::phase("generics", &mut t);
+    if c.errs.is_empty() && !files.gpu {
+        crate::contracts::stores(p);
+    }
     if c.errs.is_empty() && c.gstruct.is_some() {
         let e = global::order(p);
         c.errs.extend(e);

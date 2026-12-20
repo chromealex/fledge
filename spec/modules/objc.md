@@ -7,6 +7,8 @@ whole frameworks from the SDK headers (`examples/metal/`).
 
 An object is an `objc.id`. Its region (spec/memory.md) releases it: at the end of the function or loop round that
 took it, or when the field that keeps it is overwritten. Programs call no retain, release or autorelease pool.
+An `objc.id` may go to another thread, which gets a reference of its own. Whether both may use the object at the same
+time is up to the framework: Apple's docs say it for each class (most of AppKit belongs to the main thread).
 
 | Call | Result |
 |---|---|
@@ -39,7 +41,8 @@ fn main() {
 ```
 
 Callbacks (blocks, methods): one that stores a text, list, map, struct or object in older data, or adds to an older list or
-map, keeps all that it makes itself and every object it gets, stored or not, until the program ends. What it replaces stays
+map, keeps what it makes and objects it may store until the program ends. It takes no reference to unused object
+arguments or ones only tested with `objc.is_nil` or `objc.key`, even through direct calls. What it replaces stays
 too: `g.items = []` and 500 ints each frame keep 4 KB a frame. So empty a list, `while len(g.items)>0 { pop(g.items) }`, and
 refill it (numbers stay flat, texts still grow), and make what is only for the frame in a function that stores nothing, which
 frees it: `g.title = $"total {total(5000)}"` (example: `fledge spec memory`).

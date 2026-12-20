@@ -244,7 +244,7 @@ fledge fix: no
 
 ## FDG0011 data race
 
-`parallel` code changes data another thread may read. Write a slot of an array made before it, or add to a `long` sum.
+Parallel code changes shared data, possibly through another name. Write one slot per item or use a copy.
 
 ```wrong
 fn main() {
@@ -268,7 +268,7 @@ fledge fix: no
 
 ## FDG0012 misuse of threads
 
-Wrong use of `spawn`, `parallel`, channels or locks: `break` or `return` in `parallel for`, a `ptr` or function value sent to a thread. See `fledge spec concurrency`.
+Check `spawn`, channels, locks and captures. A `parallel for` cannot break or return. See `fledge spec concurrency`.
 
 ```wrong
 fn main() {
@@ -1404,6 +1404,30 @@ fn main() {
 extern fn strlen(s: str) -> long
 fn main() {
 	print(strlen("ab"))
+}
+```
+
+fledge fix: no
+
+## FDG1034 duplicate item
+
+Give each parallel write its own struct.
+
+```wrong
+struct P {
+	x: int
+}
+fn main() {
+	parallel for p in array(2, P { x: 0 }) { p.x++ }
+}
+```
+
+```right
+struct P {
+	x: int
+}
+fn main() {
+	parallel for p in [P { x: 0 }, P { x: 0 }] { p.x++ }
 }
 ```
 

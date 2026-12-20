@@ -137,7 +137,7 @@ pub fn jni(header: &str, stem: &str, class: &str) -> Result<(String, String), St
     let _ = writeln!(java, "public final class {cls} {{\n    static {{ System.loadLibrary(\"{stem}\"); }}\n    private {cls}() {{}}\n");
     let mut skipped = vec![];
     let mangled = format!("Java_{}_", jni_name(class));
-    let lib_fns = ["init", "keep", "thread_end", "error", "error_code", "on_error"].map(|f| format!("{stem}_{f}"));
+    let lib_fns = fledge::export::LIB_FUNCTIONS.map(|f| format!("{stem}_{f}"));
     for (ret, name, ps) in &protos {
         if name == &format!("{stem}_error") {
             let _ = writeln!(c, "JNIEXPORT jstring JNICALL {mangled}error(JNIEnv *env, jclass cls) {{\n\t(void)cls;\n\tconst char *e = {name}();\n\treturn e ? (*env)->NewStringUTF(env, e) : NULL;\n}}\n");
@@ -241,7 +241,7 @@ pub fn js(header: &str, stem: &str, wasm_file: &str) -> (String, String, Vec<Str
     let mut fns = String::new();
     let mut names = vec![];
     let mut skipped = vec![];
-    let lib_fns = ["init", "keep", "thread_end", "error", "error_code", "on_error"].map(|f| format!("{stem}_{f}"));
+    let lib_fns = fledge::export::LIB_FUNCTIONS.map(|f| format!("{stem}_{f}"));
     // the typed array of a C item type
     let typed = |ci: &str| match ci {
         "float" => "Float32Array",

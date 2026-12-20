@@ -43,7 +43,7 @@ for (const c of document.querySelectorAll("[data-chart]")) {
 		cross.setAttribute("x1", data.x[k]);
 		cross.setAttribute("x2", data.x[k]);
 		const head = document.createElement("strong"), rows = document.createElement("div");
-		head.textContent = data.tests[k];
+		head.textContent = [data.tests[k], data.dates[k], data.old[k] && "earlier Fledge build"].filter(Boolean).join(" · ");
 		const on = data.lines.filter(l => !off.has(l.id) && l.v[k] !== null).sort((a, b) => a.v[k] - b.v[k]);
 		for (const l of on) {
 			const key = document.createElement("i"), val = document.createElement("b"), name = document.createElement("span"), ratio = document.createElement("em");
