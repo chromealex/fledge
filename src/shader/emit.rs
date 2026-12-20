@@ -520,12 +520,12 @@ struct E<'a> {
 }
 
 pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
-    selected(p, t, None).map(|(code, _)| code)
+    selected(p, t, None)
 }
 
 /// Resolve the target names before filtering. Picking the second of two entries
 /// called run must still emit tint_run even when the first is absent.
-pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String, Vec<(String, Stage)>), String> {
+pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<String, String> {
     let structs = struct_map(p, true);
     let mut es = vec![];
     for e in entries(p, &structs, true) {
@@ -688,8 +688,7 @@ pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<(Stri
         let at = e.out.find("using namespace metal;\n\n").map_or(0, |i| i + "using namespace metal;\n\n".len());
         e.out.insert_str(at, "template <typename P, typename T> static inline bool fledge_cas(P p, T c, T v) {\n    return atomic_compare_exchange_weak_explicit(p, &c, v, memory_order_relaxed, memory_order_relaxed);\n}\n\n");
     }
-    let stages = es.iter().map(|en| (e.fnames[&en.func].clone(), en.stage)).collect();
-    Ok((e.out, stages))
+    Ok(e.out)
 }
 
 /// Is `n` a word that a name of the target cannot be? For WGSL also all that its specification reserves, such as `unorm`;
