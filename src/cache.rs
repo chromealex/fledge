@@ -169,13 +169,20 @@ pub fn inside(body: &[Stmt], locals: &[Ty], structs: &[Struct]) -> bool {
 /// cannot see the intermediate values: neither the bounds nor the pieces read
 /// fields or call user code. The buffer starts unowned, so old snapshots survive.
 pub fn grow_fields(p: &mut Prog) {
+    // With callbacks, globals, an exported entry point or invariant checks,
+    // a partial update can be observed. Concurrent programs skip this pass
+    // in Files::prepare as well (handlers can recover from a runtime error).
+    if !p.globals.is_empty() || p.attrs.iter().any(|a| matches!(a.name.as_str(), "export" | "c"))
+        || p.funcs.iter().any(|f| f.name.ends_with("'inv") || f.ext.is_some() && f.locals[..f.nparams].iter().any(|t| matches!(t, Ty::Fn(..)))) {
+        return;
+    }
     fn piece(e: &Expr) -> bool {
         match &e.k {
             EK::Int(_) | EK::Huge(_) | EK::Bool(_) | EK::Float(_) | EK::Str(_) => true,
             EK::Var(..) => scalar(&e.ty) || e.ty == Ty::Str,
-            EK::Neg(x) | EK::Inv(x) | EK::Not(x) | EK::Widen(x) => piece(x),
-            EK::Bin(_, x, y) => piece(x) && piece(y),
-            EK::Fmt(v) | EK::Call(_, _, v, Callee::Builtin(B::Str | B::Len | B::Chr | B::Int | B::Long)) => v.iter().all(piece),
+            // Arithmetic, parsing and chr can fail after earlier successful appends.
+            EK::Widen(x) => piece(x),
+            EK::Call(_, _, v, Callee::Builtin(B::Str | B::Len)) => v.iter().all(piece),
             _ => false,
         }
     }
@@ -221,5 +228,29 @@ pub fn grow_fields(p: &mut Prog) {
     }
     for f in p.funcs.iter_mut().filter(|f| f.may(has::STORE)) {
         block(&mut f.body, &mut f.locals);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::Files;
+
+    #[test]
+    fn only_unobserved_text_updates_can_wait() {
+        fn deferred(piece: &str, extra: &str, clause: &str) -> bool {
+            let code = format!("struct Log {{ text: str\n{clause} }}\n{extra}\nfn add(o: Log, n: int) {{ for i in 0..n {{ o.text += {piece} }} }}\nfn main() {{}}\n");
+            let mut files = Files::read("grow.fdg", HashMap::from([("grow.fdg".into(), code)])).unwrap();
+            let p = files.front().unwrap_or_else(|_| panic!("cannot check {piece} {extra} {clause}"));
+            let add = p.funcs.iter().find(|f| f.name == "add").unwrap();
+            add.body.iter().any(|s| matches!(&s.k, SK::Let(n, ..) if n == "field text"))
+        }
+        assert!(deferred("str(i)", "", ""));
+        for piece in ["chr(i)", "str(10/(n-i-1))", "str(i+n)", "str(int(str(i)))"] {
+            assert!(!deferred(piece, "", ""));
+        }
+        assert!(!deferred("str(i)", "let state = Log { text: \"\" }", ""));
+        assert!(!deferred("str(i)", "", "invariant len(text)<8"));
+        assert!(!deferred("str(i)", "fn hold() { let m = mutex(0) }", ""));
     }
 }
