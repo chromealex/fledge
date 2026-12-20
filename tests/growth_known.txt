@@ -265,8 +265,6 @@ release 342 std, collections.sorted_map_values
 release 494 std, config.parse_env
 release 1212 std, config.parse_toml
 release 343 std, config.reader
-release 292 std, csv.open
-release 235 std, fs.list
 release 87539 std, inflate.feed
 release 87648 std, inflate.next
 release 320 std, json.bad
@@ -735,7 +733,6 @@ run 342 std, collections.sorted_map_values
 run 493 std, config.parse_env
 run 1211 std, config.parse_toml
 run 342 std, config.reader
-run 292 std, csv.open
 run 87532 std, inflate.feed
 run 87630 std, inflate.next
 run 320 std, json.bad
@@ -1225,7 +1222,6 @@ interpret 342 std, collections.sorted_map_values
 interpret 494 std, config.parse_env
 interpret 1211 std, config.parse_toml
 interpret 342 std, config.reader
-interpret 288 std, csv.open
 interpret 87534 std, inflate.feed
 interpret 87623 std, inflate.next
 interpret 320 std, json.bad

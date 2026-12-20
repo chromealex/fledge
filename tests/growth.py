@@ -168,8 +168,8 @@ fn recent() -> collections.LRU[str, int] {
 # bytes by which the peak varies from run to run: hashes of passwords work in 64 MB, and some modules take memory from the
 # system, which keeps more or less of it when the machine is busy
 ROOM = {"crypto.hash_password": 8 << 20, "crypto.verify_password": 8 << 20, "zip": 1 << 20, "image": 1 << 20, "sqlite": 1 << 20, "inflate": 1 << 20, "fs.walk": 1 << 20}
-# fewer rounds for slow ones
-FEW = {"crypto": 2000, "crypto.hash_password": 12, "crypto.verify_password": 12, "process": 100, "zip.compress": 3000, "image": 600, "zip": 400, "fs": 1000, "csv.open": 1000, "sqlite.open": 1000, "sqlite.close": 1000,
+# Fewer rounds for slow calls. csv.open and fs.list need more rounds to get past allocator warmup.
+FEW = {"crypto": 2000, "crypto.hash_password": 12, "crypto.verify_password": 12, "process": 100, "zip.compress": 3000, "image": 600, "zip": 400, "fs": 1000, "csv.open": 16000, "fs.list": 16000, "sqlite.open": 1000, "sqlite.close": 1000,
        "log": 4000, "inflate": 4000}
 
 HEAD = """

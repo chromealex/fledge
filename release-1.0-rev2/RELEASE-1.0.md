@@ -5,7 +5,7 @@
 
 ## Must have
 
-- [ ] **CI green** on all four platforms (Linux x64, Linux arm64, macOS arm64, Windows x64) on the release commit,
+- [ ] **CI green** on Linux, macOS and Windows (x64 and arm64) on the release commit,
       including the net, data, llm, threads and memory suites.
 - [x] **Windows networking**: http, websocket, mail (and so llm) work on Windows and run in CI (branch
       claude/windows-net).
@@ -17,7 +17,7 @@
 - [ ] **Docs complete**: spec pages, module pages, migration pages for agents (`fledge spec from-<lang>`,
       claude/docs-from), error code list (every FDG code has a page), README install section.
 - [ ] **Release builds**: `fledge --version` prints 1.0.0; a release workflow builds macOS arm64 and x64,
-      Linux x64 and arm64, Windows x64 archives with SHA-256 checksums (claude/release-eng).
+      Linux x64 and arm64, Windows x64 and arm64 archives with SHA-256 checksums (claude/release-eng).
 - [ ] **Install works from scratch** on each platform: `curl | sh` installer, PowerShell installer, Homebrew
       formula draft; checked on clean CI runners, then `fledge run`, `fledge test` and `fledge build --release` on a
       hello-world project.
@@ -30,7 +30,7 @@
 ## Also in 1.0 (owner, 18 Dec)
 
 - [ ] **Value structs** (`value struct`, copy on assignment, flat fields; claude/mutable-value-structs).
-- [ ] **Interfaces and operators** (`interface`/`impl`, closed-set dispatch, operator functions, bounds; claude/interfaces).
+- [ ] **Interfaces and operators** (`interface`/`impl`, dispatch for known types and plugins, operator functions, bounds; claude/interfaces).
 - [ ] **C API** `@export` + `--lib`, with debug checks for stale results, `--prefix`, `@c` (claude/c-export).
 - [ ] **Debugger**: `build -g`, `--trace`, `fledge dap`, lldb formatters (claude/debugger).
 - [ ] **Script embedding** replacing Lua, with limits and hot reload (claude/script-embedding, claude/embed-limits).
@@ -67,16 +67,30 @@
       (62 drawn at random, 2 chosen for texture tables; HLSL with glslang only, one not at all: experiments/aiverse/README.md).
       Texture tables are EXPERIMENTAL and not run on D3D12. The rest is ported when AIVERSE moves, after 1.0.
 
+## Added on 20 December
+
+The owner moved the 1.1 work into 1.0 except the compiler written in Fledge.
+Each item below blocks the tag. The stage numbers refer to [the roadmap](ROADMAP-1.0.md).
+
+- [ ] 04, 11: reclaim memory in system callbacks and long-running loops, including growing text in fields.
+- [ ] 05: cancel running tasks, enforce sharing rules for row fills and let a C library declare thread safety.
+- [ ] 06: deterministic Q16.16 and Q32.32 arithmetic and invariant checks on every change of a struct.
+- [ ] 07: stable exported C ABI and plugin implementations of interfaces loaded at run time through vtables.
+- [ ] 09: a working public package index with search, installation and validation. Get approval for live changes.
+- [ ] 10, 23: native Windows ARM64 builds, tests, archive, checksum and installation on a clean runner.
+- [ ] 13: shader helper functions taking buffers.
+- [ ] 14, 15: prove safe JIT index arithmetic with a dedicated fuzzer. Measure interning separately for
+      compiler identifiers, equal literals, JSON keys and CSV headers. Keep it where the measurements justify it.
+- [ ] 18: expand the agent API, document its JSON and test it through the CLI and MCP.
+
 ## Explicitly after 1.0
 
-- **1.1: plugins.** Interface values dispatched through vtables, so plugins and dynamic libraries can add
-  implementations (the owner, 18 Dec). 1.0 dispatches over the program's closed set and keeps the layout of
-  interface values opaque, so 1.1 adds vtables without breaking source code.
+- **1.1: compiler written in Fledge.** The Rust compiler ships in 1.0.
 - **After 1.0: porting AIVERSE** to Fledge (the owner, 18 Dec). Estimates are in experiments/aiverse/README.md.
 - Token-saving syntax proposals (claude/tokens): each needs the owner's decision; additive ones can land in 1.x,
   anything breaking waits for 2.0.
 - Official submissions to public benchmarks (TechEmpower, Benchmarks Game).
-- Package registry / remote dependencies, editors other than VS Code (beyond the TextMate grammar).
+- Editors other than VS Code (beyond the TextMate grammar).
 - Windows code signing (no certificate).
 
 ## Release itself
@@ -92,15 +106,15 @@ All original requirements remain in force. The 24-stage roadmap in this director
 - [ ] Compiler semantic parity across JIT, C/AOT, bytecode and interpreter; no known miscompiles or unexplained crashes; regression corpus and deterministic builds.
 - [ ] Memory safety audit: ASan/UBSan/TSan/LSan where supported, lifetime/FFI tests, long-running leak tests.
 - [ ] Concurrency model documented; atomics, races, nested parallelism and error propagation tested on 1–128 threads where hardware permits.
-- [ ] C ABI, experimental in 1.0 and stable in 1.1 (the owner, 19 Dec): calling conventions, layout, callbacks, ownership, versioning and C++/Rust/Swift/C# interoperability.
+- [ ] Stable C ABI for `@export` libraries: calling conventions, layout, callbacks, ownership, versioning and C++/Rust/Swift/C# interoperability.
 - [ ] Embedding permissions, FFI bypass tests, VM isolation, host-requested termination and hot reload. No mandatory global memory caps or watchdogs.
-- [ ] Package integrity, lockfiles, offline builds, transitive resolution and malicious archive/path tests. Public registry remains deferred.
+- [ ] Package integrity, lockfiles, offline builds, transitive resolution and malicious archive/path tests. Check the public package index end to end.
 - [ ] Compiler scale: 100k/1M lines, incremental rebuild, cache invalidation, import graphs, generics and LSP latency.
 - [ ] Developer tools: init, doctor, fmt --check, lint, test filtering, coverage, profiling, machine-readable reports and completion; inventory existing implementations first.
 - [ ] AI-native tooling: context, query, api, impact, verify, fix preview, spec JSON, explain, MCP and AGENTS.md.
 - Moved to 1.x (the owner, 19 Dec): AI benchmark: tokens, first-pass success, repair iterations, elapsed time, API hallucinations, cost and regressions versus Rust, Go, Python, TypeScript, C++ and Zig.
 - Moved to 1.x (the owner, 19 Dec): AIVERSE integration demo (not full port): 1M ECS entities, 10k scripts, jobs, SIMD, networking, serialization, hot reload, native callbacks, debugger, 3D scenes on Metal/Vulkan/D3D12 and 1040 shader blocks.
-- [ ] Platform acceptance: macOS arm64/x64, Linux arm64/x64, Windows x64; iOS/Android arm64 and WebAssembly cross-build and runtime; graphics where applicable.
+- [ ] Platform acceptance: macOS arm64/x64, Linux arm64/x64, Windows arm64/x64; iOS/Android arm64 and WebAssembly cross-build and runtime; graphics where applicable.
 - [ ] Performance: cold start, p99 latency, allocator, scaling, energy where measurable, shader compilation, incremental build; equivalent semantics and reproducible measurements.
 - [ ] Release artifacts verified on clean machines, signed/notarized macOS, checksums, docs, compatibility policy, final readiness report and owner approval.
 
@@ -119,4 +133,4 @@ Every stage requires implementation, tests, commit and handoff documenting archi
 - [ ] No data races through function values: a function that changes captured data or globals cannot go to another thread, an HTTP handler or a job; compile error (claude/semantics).
 - [ ] An index that is provably always out of range is a compile error; possible ones stay run-time checks (claude/static-contracts).
 - [ ] PNG writing picks stronger compression for patterned images, if it costs little time (claude/win-media).
-- Moved to 1.1 (the owner, 19 Dec): cancelling running tasks in threads.
+- [ ] Cancel running tasks in threads and release their resources (restored on 20 Dec).

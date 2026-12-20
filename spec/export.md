@@ -4,8 +4,8 @@ Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 `@export` marks a function that C and C++ call. `fledge build --release --lib static|shared` makes a library
 of the program and a header for it. The program needs no `main`; a `main` it has is not exported.
-This is how a C or C++ program moves code to Fledge piece by piece. The C interface is planned
-to be stable in 1.1: until then names, layouts and the header may change in any 1.x release.
+This is how a C or C++ program moves code to Fledge piece by piece. The exported ABI must be stable before 1.0 ships.
+Until it is frozen, use the library and header from the same build.
 
 ```
 // physics.fdg

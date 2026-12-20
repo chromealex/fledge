@@ -6,8 +6,23 @@ the owner's decisions, what waits on the owner, the rules, and how to resume. Ol
 - The plan: `release-1.0-rev2/` (RELEASE-1.0.md, ROADMAP-1.0.md, ACCEPTANCE.json). Where it contradicts this file, the
   owner's decisions here win.
 - The work queue, with one line for each branch that waits: `~/Projects/fledge-wt/QUEUE.md` on the owner's Mac.
-- **Estimate for 1.0: 2 to 6 January.** The biggest risk is the memory work. Before the release: a freeze, 24 hours of
-  random tests without a finding on the final commit, final benchmarks, signing, a readiness report.
+- **Re-estimate 1.0 after the scope change on 20 Dec.** The 2 to 6 January estimate covered the old scope.
+  Before release: a freeze, 24 hours of random tests without a finding on the final commit, final benchmarks,
+  signing and a readiness report.
+
+## Scope change on 20 Dec
+
+The owner moved all work planned for 1.1 into 1.0 except the compiler written in Fledge.
+The [roadmap](release-1.0-rev2/ROADMAP-1.0.md) and ACCEPTANCE.json list the work by stage.
+Every new item needs evidence before the tag. A planned feature can still be missing from the current preview.
+
+- First fix memory in system callbacks and the remaining loop and field cases. Check sharing before adding
+  parallel row fills or marking C libraries safe for concurrent calls.
+- Work on fixed-point numbers, invariants, cancellation, shader helpers and the tools in parallel.
+- Agree on the C ABI, then check plugins with types unknown to the host. Exercise Windows ARM64 before freezing the ABI.
+- Measure interning and the JIT index proof separately. Keep the overflow check whenever the proof fails.
+- Include the public package index, the expanded agent API and Windows ARM64 from the roadmap's release boundaries.
+  Changes to the live index still need separate approval. The AI benchmark and the large AIVERSE demo stay in 1.x.
 
 ## Now: everything goes into main
 
@@ -57,17 +72,17 @@ than main, and main keeps building.
 | `checked` / `unchecked` | 22 Dec |
 | Handles in servers that run for long | 22 Dec |
 | `postgres` frees its pools | before the freeze |
-| Objects kept by Objective-C callbacks | 23 Dec, else 1.1 |
+| Objects kept by Objective-C callbacks | before the freeze |
 | Intel Mac: texture tables fail on CI's virtual GPU; one part of the tests fails and hangs, the test is not known yet | before the freeze |
 | `std` moves to internal/, then the freeze, 24 h of random tests, bench/final.sh, evidence, signing | after all of the above |
 
 The second trial release (19 Dec) failed on both Linux systems. The next trial includes the ARM clang 14 repair,
 the hot reload repair and a workaround for zlib 1.2.11 in the test data generator. Check the Windows archive too.
 
-## Known limits of 1.0
+## Current preview limits
 
 - Memory in frames that the system calls (iOS, MTKView): lists, maps and texts replaced there live until the program
-  ends. The way around is `pop`. First memory item of 1.1.
+  ends. The way around is `pop`. Fix before the 1.0 freeze.
 - A loop that stores a value in a second place and replaces it later may grow. Loops under `--interpret` need not be flat.
 - An object of a user's own C library stays in one task (FDG0012); other tasks talk to it through a channel.
 - Until the complete sharing check is in main: inside `parallel for`, store only directly through the loop's own item.
@@ -81,9 +96,9 @@ the hot reload repair and a workaround for zlib 1.2.11 in the test data generato
 `spec/stability.md` is the list (the owner agreed on 19 Dec; the page came with batch 5). Stable: the core of the language,
 errors, functions, strings, numbers, generics, values, globals, the tools and most standard modules. Threads (`parallel`,
 `spawn`, channels, `mutex`, `atomic`) are stable only if the complete sharing check is in main before the freeze;
-otherwise experimental until 1.1. Experimental: `freeze`, rings, atomic arrays, job graphs, value structs, interfaces,
+otherwise keep the preview mark and finish the check before the freeze. Experimental: `freeze`, rings, atomic arrays, job graphs, value structs, interfaces,
 contracts, the C interface, packages and permissions, conditional code, shaders, `checked`/`unchecked`, and the modules
-marked so in the list.
+marked so in the list. The exported C ABI must pass stage 07 before its preview mark changes.
 `tests/stability.py` keeps the marks of the pages the same. When threads become stable: set the row `concurrency` to stable,
 take out its row of what may change, the mark in spec/concurrency.md and "(*experimental*)" in README.md.
 
@@ -92,7 +107,7 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
 - AIVERSE shaders: for 1.0 a random sample of 60 ports is the proof, about ten of them compared with the originals.
 - `array(n, x)`: what is written new inside is made for each place; a name inside stays shared; a bare `array(2, row)` is a
   compile error that shows both ways.
-- `checked`/`unchecked`: all of it in 1.0. Memory in frames that the system calls: 1.1.
+- `checked`/`unchecked`: all of it in 1.0. Memory in frames that the system calls moved into 1.0 on 20 Dec.
 - The goal for agents: no mistakes at all.
 - Token goal: fewer than any language. First place in every benchmark table, honest wins only; a tie within 3% counts;
   rows that can't be won get a note with numbers. Memory below C and Rust.
@@ -111,20 +126,9 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
 
 ## Plan for 1.1
 
-1. Memory in frames that the system calls, then what is left of the memory steps.
-2. A compiler written in Fledge. Nothing starts before 1.0. First a part that compiles itself (2 to 4 days), then the front
-   end and the C backend (6 to 12 days); these are guesses. Figures and a trial port: claude/selfhost-probe (don't merge it).
-3. Fixed-point numbers as types of a standard module (Q16.16 and Q32.32, the same results on every platform).
-4. String interning where it pays: identifiers in the compiler, equal literals, JSON keys, CSV headers. Measure each.
-5. A mark that a C library may be used from several threads.
-6. Plugins and vtables.
-7. Task cancellation, a stable C interface, the rest of contract invariants, shader helpers that take buffers,
-   `fill(rows[i])` in parallel, texts that grow in struct fields.
-   Invariants are then checked at every change of a struct; that needs a pass after type checking (spec/contracts.md says
-   what 1.0 checks).
-8. In the JIT, no overflow check on an index `i*n+j` where n*n fits in an int and i and j are below n. Not built. At most
-   about -50% cycles for matmul32 in `fledge run`, next to nothing in release builds. It removes a safety check, so it
-   needs a fuzzer of its own (QUEUE.md, 19 Dec).
+The compiler written in Fledge stays in 1.1. Start after 1.0. First build a subset that compiles itself,
+then the front end and C backend. The estimates of 2 to 4 and 6 to 12 days are guesses.
+The trial on `claude/selfhost-probe` stays separate. Do not merge it into 1.0.
 
 ## AIVERSE ports
 
@@ -140,7 +144,7 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
 1. On the Mac: `xcrun notarytool store-credentials fledge-notary --apple-id <Apple ID> --team-id 2CGDESX4ZX` (an
    app-specific password, never in chat). Without it macOS binaries are signed but not notarized.
 2. Whether WARP and phone emulators are enough, or a Windows PC with a GPU is available.
-3. Our own ChaCha20 (default: no), and an update of the checks in fledge-index.
+3. Our own ChaCha20 (default: no), and approval for changes to the live fledge-index.
 4. The written go-ahead to tag v1.0.0 and publish, after the readiness report.
 
 ## Rules

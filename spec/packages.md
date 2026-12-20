@@ -2,7 +2,10 @@
 
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
-Nothing here is hosted yet: the default index (below) is planned, not live.
+The [public index](https://chromealex.github.io/fledge-index/) is live. It can be empty during the preview.
+For a [sample package](https://github.com/chromealex/fledge-example-package), run
+`fledge add https://github.com/chromealex/fledge-example-package.git@v0.1.0`.
+Use a package by name once it appears in `fledge search`.
 
 A package is a git repository with a `fledge.toml` and a file named after the package at its top: `use geom` loads
 `geom.fdg` of the package `geom`, `use geom/shapes` its `shapes.fdg`. Versions are git tags `v1.2.3` (or `1.2.3`).
@@ -162,7 +165,7 @@ before the cache, and fetch checks its hashes, so a project with deps/ committed
 ## Indexes
 
 The index is `FLEDGE_INDEX`, else `[registry] index` of fledge.toml, else the default
-`https://raw.githubusercontent.com/chromealex/fledge-index/main/` (planned; not created yet). Forms: `https://...` and
+`https://raw.githubusercontent.com/chromealex/fledge-index/main/` (experimental). Forms: `https://...` and
 `file://...` read single files (sparse: only the packages needed); `git+URL` reads a clone of the index repository.
 
 Files of an index:
@@ -185,14 +188,14 @@ Files of an index:
   `"yanked": true`.
 - `search.json`: `[{"name", "description", "version"}]` for `fledge search`.
 
-### The GitHub index (planned default)
+### The GitHub index
 
 A public repository `chromealex/fledge-index` with the files above, read sparsely from raw.githubusercontent.com.
 Packages stay in their own repositories, versions are their tags. Publishing is a pull request that adds a version
 to `packages/NAME.json` (`fledge publish` prints it); a GitHub Actions workflow checks it with a Fledge program:
 the JSON shape, the name rules, that no published version changed or vanished, and the hash, by fetching the tag
 with `fledge hash URL@TAG`. Yanking is a pull request that sets `yanked`. A GitHub Pages site with a search page and
-search.json is built from the index on each merge. The repository contents are in fledge-index/.
+search.json is built from the index on each merge. The local fledge-index/ folder is a development copy. The live index has its own repository.
 
 ### The registry server (later option)
 

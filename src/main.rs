@@ -87,7 +87,7 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
                                   --all: also of the files that FILE uses
   fledge outline --calls NAME FILE  where a function, type or constant is used, as JSON
   fledge context NAME|FILE [PATH]  a definition with what it needs, its callers and tests; or the headers of a file
-  fledge query defs|uses|callers|callees|tests NAME [PATH]  where a name is defined and used, as JSON
+  fledge query defs|uses|callers|callees|dependencies|tests NAME [PATH]  where a name is defined and used, as JSON
   fledge api MODULE|FILE|FOLDER   public headers, as JSON
   fledge impact NAME|FILE|-       what a change reaches, and its tests; `-` reads a diff from standard input
   fledge verify [PATH] [--changed NAME|FILE|-]  check, formatting and tests in one call

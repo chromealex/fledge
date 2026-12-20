@@ -34,7 +34,7 @@ Do not read whole files you only call into. These answer in short JSON, for a fi
 
 - `fledge context NAME`: the code of a definition, the headers it needs, its callers and tests. `NAME` is `area`,
   `shapes.area`, `Item.price` or `shapes.fdg:12`. `fledge context FILE` gives only the headers of a file.
-- `fledge query uses NAME` (also `defs`, `callers`, `callees`, `tests`): exact, from the checker. `grep` is fine, and cheaper, for a
+- `fledge query uses NAME` (also `defs`, `callers`, `callees`, `dependencies`, `tests`): exact, from the checker. `grep` is fine, and cheaper, for a
   name that is unique.
 - `fledge api json` (or a file or folder): public headers. `fledge impact NAME`: what a change reaches, before you make it.
 

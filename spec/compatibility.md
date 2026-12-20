@@ -73,9 +73,9 @@ edition = "2028"
 
 ## Binary interface of `@export` libraries
 
-The C interface of `@export` libraries (`fledge build --lib`, with its generated headers) is experimental in 1.0. The
-plan is to make it stable in 1.1; until that release says so, the rules here hold. libfledge (include/fledge.h) is
-experimental too.
+The C interface of `@export` libraries (`fledge build --lib` and the generated headers) is still experimental
+in the preview. The final 1.0 release requires a stable ABI and compatibility tests with an independently
+built client. The following rules apply until that freeze. libfledge (include/fledge.h) is experimental too.
 
 - Promised: a library and the header made by the same build work together, and two Fledge libraries
   link into one program (only exported names are global).
@@ -83,7 +83,7 @@ experimental too.
   version, even a patch release. After upgrading Fledge, rebuild the library and recompile the host with its
   new header. The layout of `fl_*` types, the order of struct fields and the names of the error functions may change.
 - Fledge code has no binary interface of its own: a program is always built from source, so there is nothing to
-  keep compatible between Fledge modules. The layout of interface values is opaque, so 1.1 can add vtables.
+  keep compatible between Fledge modules. The layout of interface values is opaque, so plugins can add implementations through vtables.
 
 ## Patch releases
 

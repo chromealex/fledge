@@ -20,8 +20,8 @@ can be interpreted too. What used to be Lua and C++ is then written once.
 Today, in preliminary numbers: on average C++ takes 1.64 times Fledge's run time, C 1.70, Rust 1.25 and Go 1.50. Compiling is not there yet: an optimised build of 3,000 lines takes 418 ms, in C 200 ms and in Rust 686 ms. More in [Benchmarks](#benchmarks).
 <!-- /goal -->
 
-You can use Fledge on its own, without AIVERSE. **Nothing is released yet**: version 1.0 is planned for the end of December 2026, and
-until then you build it from source.
+You can use Fledge on its own, without AIVERSE. **Fledge 1.0 is in preview.**
+Build it from source until the [release checks](release-1.0-rev2/ROADMAP-1.0.md) pass.
 
 ```
 struct Item {
@@ -85,8 +85,8 @@ Parts marked *experimental* may still change in 1.x. `fledge spec stability` lis
 - **Threads** (*experimental*). `parallel for`, `spawn` and channels. The compiler refuses many programs in which two threads
   change the same data. That check is not complete yet, its completion is planned for 1.0; C code that you call is not checked ([spec/concurrency.md](spec/concurrency.md)).
 - **Packages** (*experimental*). Git repositories with locked versions. A package declares what its code does outside itself (files,
-  network, C code), and code that does more does not compile. C code is not limited, and there is no hosted index yet
-  ([spec/packages.md](spec/packages.md)).
+  network, C code), and code that does more does not compile. C code is not limited. See the [package index](https://chromealex.github.io/fledge-index/)
+  and [the package guide](spec/packages.md).
 
 **Tools**
 
@@ -103,7 +103,7 @@ Parts marked *experimental* may still change in 1.x. `fledge spec stability` lis
 - A replacement for Lua with types, hot reload and a sandbox.
 - A parallel ECS: systems run as a graph of jobs on all cores ([bench/jobs](bench/jobs/README.md)).
 - A skill for agents that comes with the language.
-- Planned for 1.1: fixed-point numbers.
+- Planned for 1.0: fixed-point numbers (Q16.16 and Q32.32).
 
 AIVERSE (version 6.0) starts moving to Fledge after Fledge 1.0.
 

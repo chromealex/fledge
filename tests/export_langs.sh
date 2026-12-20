@@ -15,6 +15,12 @@ win=; lib=libgeo.so
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) win=1; lib=geo.dll ;; Darwin) lib=libgeo.dylib ;; esac
 src=$here/export/langs
 mkdir -p "$dir/lib" "$dir/cs" "$dir/mod"
+# Build the independent client object before Fledge emits its header. Only the link step sees the library.
+cxx=$(command -v c++ || command -v g++ || command -v clang++)
+if [ -n "$cxx" ]; then
+    "$cxx" -std=c++11 -O1 -Wall -Wextra -I"$src/abi-v1" -c "$src/host.cpp" -o "$dir/client.o" > "$dir/log" 2>&1 ||
+        { fail "C++ ABI client does not compile: $(head -c 1500 "$dir/log")"; exit 1; }
+fi
 "$fledge" build --release --lib shared "$here/export/geo.fdg" -o "$dir/lib/$lib" > "$dir/log" 2>&1 || { fail "build --lib shared: $(head -c 800 "$dir/log")"; exit 1; }
 
 # runs a host; evens() makes 400 MB, so a host that stays below 250 MB shows that geo_thread_end frees
@@ -40,10 +46,17 @@ PY
 }
 
 rpath="-Wl,-rpath,$dir/lib"; [ -n "$win" ] && { rpath=; export PATH="$dir/lib:$PATH"; }
-cxx=$(command -v c++ || command -v g++ || command -v clang++)
 if [ -z "$cxx" ]; then skip C++ "no compiler"
 elif "$cxx" -std=c++11 -O1 -Wall -Wextra -I"$dir/lib" "$src/host.cpp" -L"$dir/lib" -lgeo $rpath -o "$dir/hostpp" > "$dir/log" 2>&1; then check C++ "$dir/hostpp"
 else fail "C++ host does not build: $(head -c 1500 "$dir/log")"; fi
+
+if [ -n "$cxx" ]; then
+    if "$cxx" "$dir/client.o" -L"$dir/lib" -lgeo $rpath -o "$dir/client" > "$dir/log" 2>&1; then
+        check "C++ 1.0 ABI" "$dir/client"
+    else
+        fail "C++ ABI client does not link: $(head -c 1500 "$dir/log")"
+    fi
+fi
 
 # errors.c: many runtime errors; on Windows also in a process with Control Flow Guard, which refuses the longjmp of the C library
 printf 'in a row: 1000\nrounding up: 1000 1\nthreads: 8000\ncallback: 21 2\n' > "$dir/want_errors"

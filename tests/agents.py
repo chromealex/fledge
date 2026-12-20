@@ -262,12 +262,34 @@ def interfaces(d):
     same("a name with _ in api", run(d, "api", "under.fdg")["api"], ["fn _helper() -> int"])
 
 
+def dependencies(d):
+    # Two paths to leaf(), two calls on the same line, recursion, and a declaration outside the graph.
+    write(d, {"graph.fdg": "fn leaf() -> int { return 1 }\nfn middle() -> int { return leaf()+leaf() }\nfn unused() {}\n",
+              "main.fdg": "use graph\nfn root(n: int) -> int {\n\tif n>0 { return root(n-1) }\n\treturn graph.middle()+graph.leaf()\n}\nfn main() { print(root(1)) }\n"})
+    cli = run(d, "query", "dependencies", "main")
+    same("dependency depths", [(x["name"], x["steps"]) for x in cli["dependencies"]],
+         [("root", 1), ("leaf", 2), ("middle", 2)])
+    same("dependency files", [x.get("file", cli["file"]) for x in cli["dependencies"]],
+         ["main.fdg", "graph.fdg", "graph.fdg"])
+    same("no dependencies", run(d, "query", "dependencies", "graph.leaf")["dependencies"], [])
+    same("indirect", names(run(d, "query", "dependencies", "middle")["dependencies"]), ["leaf"])
+    run(d, "query", "dependencies", "missing", code=1)
+    m = Mcp(d)
+    tools = m.ask("tools/list")["result"]["tools"]
+    schema = next(x["inputSchema"] for x in tools if x["name"] == "query")
+    same("dependency query advertised", "dependencies" in schema["properties"]["what"]["enum"], True)
+    same("same dependency answer", m.call("query", what="dependencies", name="main"), cli)
+    m.call("query", error=True, what="dependencies", name="missing")
+    m.end()
+
+
 def broken(d):
     write(d, {"a.fdg": "fn f() -> int {\n\treturn 1\n}\n\nfn main() {\n\tlet mut x = f();\n\tprint(x + 1)\n}\n\ntest \"f\" {\n\tprint(\"no newline\")\n\tassert f()==2\n}\n"})
     before = open(f"{d}/a.fdg").read()
     p = run(d, "fix", "--preview", "a.fdg")
     same("fix --preview", (p["ok"], p["written"], p["edits"]), (True, False, [{"file": "a.fdg", "at": "6", "old": "\tlet mut x = f();", "new": "\tvar x = f()"}]))
     same("the file after a preview", open(f"{d}/a.fdg").read(), before)
+    same("partial dependencies", run(d, "query", "dependencies", "f")["partial"], ["a.fdg"])
     same("partial", run(d, "query", "callers", "f")["partial"], ["a.fdg"])
     v = run(d, "verify", code=1)
     same("verify with errors", (v["errors"][0]["file"], "fix" in v["errors"][0], v["unformatted"], v["tests"]["skipped"]), ("a.fdg", True, ["a.fdg"], 1))
@@ -436,6 +458,7 @@ with tempfile.TemporaryDirectory() as t:
     write(f"{t}/p", {"notes.txt": "s3cret"})
     try:
         commands(f"{t}/p")
+        dependencies(f"{t}/dep")
         broken(f"{t}/b")
         interfaces(f"{t}/i")
         mcp(f"{t}/p", f"{t}/out")

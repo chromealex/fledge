@@ -27,7 +27,7 @@ const FLAG: &str = r#"{"type":"boolean"}"#;
 const LIST: &str = r#"{"type":"array","items":{"type":"string"}}"#;
 const TOOLS: &[Tool] = &[
     ("context", "Code of a definition, headers it needs, callers, tests; of a file: its headers. Use before reading files", &[("name", TEXT), ("path", TEXT)], 1),
-    ("query", "All places of a name, from the checker; tests: those that reach it", &[("what", r#"{"enum":["defs","uses","callers","callees","tests"]}"#), ("name", TEXT), ("path", TEXT)], 2),
+    ("query", "Checked uses of a name. Dependencies include indirect uses. Tests reach the name.", &[("what", r#"{"enum":["defs","uses","callers","callees","dependencies","tests"]}"#), ("name", TEXT), ("path", TEXT)], 2),
     ("api", "Public headers of a standard module, file or folder", &[("name", TEXT), ("docs", FLAG)], 1),
     ("impact", "What a change of names, files or a unified diff reaches, and its tests", &[("changed", LIST), ("diff", TEXT), ("path", TEXT)], 0),
     ("verify", "Errors with fixes, formatting, tests; changed or diff: only tests they reach", &[("path", TEXT), ("changed", LIST), ("diff", TEXT)], 0),

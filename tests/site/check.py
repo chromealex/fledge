@@ -81,6 +81,10 @@ for rel in pages:
     if "(EXPERIMENTAL)</h1>" in text or "Experimental in 1.0: may change" in text:
         bad.append(f"{rel}: the mark of the Markdown page is shown beside the label")
 
+# The package guide and the public index are separate sites.
+if 'href="https://chromealex.github.io/fledge-index/"' not in open(os.path.join(site, "index.html"), encoding="utf-8").read():
+    bad.append("index.html: no public package index link")
+
 # /bench shows every value of bench/summary.json, and nothing else
 summary = os.path.join(root, "bench/summary.json")
 if os.path.isfile(summary):
