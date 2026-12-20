@@ -2065,13 +2065,43 @@ static uint64_t tn_shortest_f32(float x, int *ex) {
         return n;
     }
 }
+// Format subnormal binary64 values without depending on libc rounding or flush-to-zero mode.
+// m * 2^-1074 in units of 10^-324 is m * 5^324 / 2^750. Only its
+// integral part is needed. The 12 words hold 5^324, least significant first.
+static uint64_t tn_scaled_subnormal(uint64_t m) {
+    static const uint64_t power[] = {
+        0xf1c4aa25ce566d71ULL, 0xa72283d04e93ca53ULL, 0x3d0538e2551a73eaULL,
+        0x6a58de608da4303fULL, 0x49cf61a60e660221ULL, 0xb9d1a14c8d058fc1ULL,
+        0xc85c69324bab157dULL, 0x9b92b8d0518c8b9eULL, 0xbd855df90d8a0e21ULL,
+        0x8da29289b3ea59a1ULL, 0x3752d80f4584d506ULL, 0x00013c33b72569c6ULL,
+    };
+    tn_u128 product = 0;
+    for (int i = 0; i < 12; i++) product = (tn_u128)m * power[i] + (product >> 64);
+    return (uint64_t)(product >> (750 - 11 * 64));
+}
+static uint64_t tn_shortest_subnormal(uint64_t m, int *ex) {
+    // Decimal integers inside the two rounding midpoints read back as m.
+    // Neither midpoint is integral: its numerator is odd, its denominator 2^751.
+    uint64_t lo = tn_scaled_subnormal(2*m - 1) / 2, hi = tn_scaled_subnormal(2*m + 1) / 2;
+    uint64_t twice = tn_scaled_subnormal(2*m);
+    *ex = -308;
+    for (uint64_t unit = 10000000000000000ULL;; unit /= 10, --*ex) {
+        uint64_t digits = (twice + unit) / (unit * 2);
+        if (digits * unit > lo && digits * unit <= hi) return digits;
+    }
+}
 static int tn_fmt_as(char *b, double x, int f32) {
     if (x != x) return sprintf(b, "nan");
     if (x - x != 0) return sprintf(b, x > 0 ? "inf" : "-inf");
     char *o = b, d[24];
-    if (signbit(x)) { *o++ = '-'; x = -x; }
-    if (x == 0) { memcpy(o, "0.0", 4); return (int)(o + 3 - b); }
-    int ex, p = tn_digits_of(d, f32 ? tn_shortest_f32((float)x, &ex) : tn_shortest(x, &ex)), e = ex + p - 1; // x is d[0].d[1]... * 10^e
+    uint64_t bits;
+    memcpy(&bits, &x, sizeof bits);
+    if (bits >> 63) { *o++ = '-'; bits &= UINT64_MAX >> 1; x = -x; }
+    if (!bits) { memcpy(o, "0.0", 4); return (int)(o + 3 - b); }
+    int ex;
+    uint64_t digits = f32 ? tn_shortest_f32((float)x, &ex)
+        : bits < (1ULL << 52) ? tn_shortest_subnormal(bits, &ex) : tn_shortest(x, &ex);
+    int p = tn_digits_of(d, digits), e = ex + p - 1; // x is d[0].d[1]... * 10^e
     if (e < -4 || (e >= p && e >= 15)) { // like %g, but whole numbers below 1e15 get all their digits
         *o++ = d[0];
         if (p > 1) { *o++ = '.'; memcpy(o, d + 1, (size_t)p - 1); o += p - 1; }
