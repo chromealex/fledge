@@ -215,6 +215,9 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
             let how = if b.keeps { "now stores into or grows data made before it was called" } else { "no longer stores into or grows data made before it was called" };
             return Err(why("fn", &new.funcs[i].name, &format!("{how}; loops of running code free memory by that (spec/memory.md)")));
         }
+        if fo.back(i) != fnew.back(i) {
+            return Err(why("fn", &new.funcs[i].name, "changes the lifetime of Objective-C callback objects"));
+        }
         if strict && (a.pure != b.pure || a.fails != b.fails || a.makes != b.makes || a.resizes != b.resizes || ta != tb) {
             return Err(why("fn", &new.funcs[i].name, "changes data, makes memory or may fail where it did not before (or the reverse); compiled callers rely on that"));
         }
