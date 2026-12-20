@@ -1,0 +1,25 @@
+// State survives each callback. Only the array of scores grows.
+// rounds: 10000, flat
+// check interpreters
+fn apply(read: fn([int]) -> int) -> int {
+	return read(array(512, 7))
+}
+
+fn score(state: [int]) -> long {
+	let n = apply(row => state[0]+pop(row))
+	state[0] = n
+	return long(n)
+}
+
+fn main() {
+	let n = int(args()[0])
+	let state = [1]
+	let scores: [long] = []
+	for i in 0..n {
+		push(scores, score(state))
+	}
+	assert len(scores)==n&&state[0]==1+7*n
+	for i in 0..n {
+		assert scores[i]==long(1+7*(i+1))
+	}
+}

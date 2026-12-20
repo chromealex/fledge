@@ -21,7 +21,7 @@ Memory is given back by regions, never one value at a time:
   The function can also take arrays of numbers, booleans or plain enums. A callback can
   update their items in place. If any function uses `push` or `insert` on an array with the
   same item type, the array can keep a new buffer and this rule does not apply.
-  See tests/memory/numeric_callback.fdg and tests/ok/isolated_array_growth.fdg.
+  See tests/rounds/isolated_array.fdg and tests/ok/isolated_array_growth.fdg.
   It can free temporary data with the round or on return. Native builds preserve direct
   tail calls so that recursion can run without growing the stack. Both interpreters can free
   the data on return even for a direct tail call. A loop can append each score to an array
