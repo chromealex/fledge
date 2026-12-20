@@ -431,7 +431,7 @@ fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> 
             ctx.clear();
             ctx.func.signature = sig(env.isa, p, &p.funcs[i]);
             let b = FunctionBuilder::new(&mut ctx.func, &mut fb);
-            let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: own::plan(p, &env.facts, &p.funcs[i], i), svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, pools: HashSet::new() };
+            let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: own::plan(p, &env.facts, &p.funcs[i], i), svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, pools: HashSet::new() };
             g.func(&p.funcs[i], env.facts.tidy[i]);
             let plain = g.data.is_empty() && g.mark.is_none() && g.keep.loops.is_empty();
             g.b.finalize(env.isa.frontend_config());
@@ -468,7 +468,7 @@ fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut Fu
     ctx.clear();
     ctx.func.signature = sig(env.isa, p, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
-    let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f, i) }, svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, pools: HashSet::new() };
+    let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f, i) }, svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, pools: HashSet::new() };
     if f.ext.is_some() {
         g.wrapper(i);
     } else {
@@ -616,6 +616,29 @@ impl Mem {
     }
 }
 
+/// The int local n whose square this statement always computes. Only direct operands, never
+/// a short-circuited expression. A normal continuation means that multiplication did not trap.
+fn checked_square(s: &Stmt) -> Option<usize> {
+    let square = match &s.k {
+        SK::Let(.., e, _) => match &e.k {
+            EK::Call(_, _, args, Callee::Builtin(B::Array)) => args.first()?,
+            _ => e,
+        },
+        SK::For(_, _, _, z, ..) => z,
+        _ => return None,
+    };
+    let EK::Bin(Op::Mul, a, b) = &square.k else { return None };
+    let n = fast::var(a)?;
+    (square.ty == Ty::Int && a.ty == Ty::Int && b.ty == Ty::Int && fast::var(b) == Some(n)).then_some(n)
+}
+
+/// A local int is never aliased. Reject any write, even on a different path or a later iteration.
+fn writes_int(s: &Stmt, id: usize) -> bool {
+    matches!(&s.k, SK::Assign(l, ..) if fast::var(l) == Some(id))
+        || fast::declares(s).any(|x| x == id)
+        || fast::blocks(s).into_iter().flatten().any(|x| writes_int(x, id))
+}
+
 struct G<'b, 'a> {
     /// with --trace: the depth of tn_tr to go back to when the function returns (spec/debugging.md)
     tr: Option<Variable>,
@@ -636,6 +659,8 @@ struct G<'b, 'a> {
     frees: bool,
     /// (continue target, break target)
     loops: Vec<(Block, Block)>,
+    /// (loop variable, limit) of enclosing int loops with 0 <= variable < limit and limit² in int.
+    counters: Vec<(usize, usize)>,
     /// loops that keep values in older data (own.rs), and the address of the saved arena of each
     keep: Keep,
     svs: HashMap<usize, Value>,
@@ -1468,9 +1493,38 @@ impl<'a> G<'_, 'a> {
     }
 
     fn block(&mut self, b: &'a [Stmt]) {
+        // A square proved in one branch never reaches a sibling or the code after the branch.
+        let mut square = None;
         for s in b {
+            let outer = self.counters.len();
+            if let SK::For(_, _, start, limit, body, id) = &s.k {
+                if let Some(n) = fast::var(limit) {
+                    if start.ty == Ty::Int && limit.ty == Ty::Int && matches!(start.k, EK::Int(0))
+                        && (square == Some(n) || self.counters.iter().any(|&(_, bound)| bound == n))
+                        && !body.iter().any(|x| writes_int(x, n) || writes_int(x, *id))
+                    {
+                        self.counters.push((*id, n));
+                    }
+                }
+            }
             self.stmt(s);
+            self.counters.truncate(outer);
+            square = checked_square(s).or(square).filter(|&n| !writes_int(s, n));
         }
+    }
+
+    /// The largest product is (n-1)*n and the largest sum is n²-1. Neither can overflow.
+    /// This proof says nothing about the actual array length. Its bounds check stays.
+    fn linear_index(&mut self, l: &'a Expr, r: &'a Expr) -> Option<Value> {
+        let EK::Bin(Op::Mul, i, n) = &l.k else { return None };
+        if [l, i, n, r].iter().any(|x| x.ty != Ty::Int) { return None }
+        let limit = fast::var(n)?;
+        if !self.counters.contains(&(fast::var(i)?, limit)) || !self.counters.contains(&(fast::var(r)?, limit)) {
+            return None;
+        }
+        let (i, n, j) = (self.peek(i), self.peek(n), self.peek(r));
+        let product = self.b.ins().imul(i, n);
+        Some(self.b.ins().iadd(product, j))
     }
     fn stmt(&mut self, s: &'a Stmt) {
         if crate::profile::on() {
@@ -2483,6 +2537,9 @@ impl<'a> G<'_, 'a> {
                 self.concat(&v)
             }
             EK::Bin(op, l, r) => {
+                if *op == Op::Add && e.ty == Ty::Int && !self.counters.is_empty() {
+                    if let Some(v) = self.linear_index(l, r) { return Some(v) }
+                }
                 let a = self.peek(l);
                 let b = self.peek(r);
                 if op.is_cmp() { self.cmp(*op, &l.ty, a, b) } else { self.arith(*op, &e.ty, a, b, l.rg, r.rg, ln) }
