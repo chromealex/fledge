@@ -1,11 +1,4 @@
 # What still grows with the rounds of a loop (tests/growth.py): mode, bytes kept per round, case.
-release 440 dict, copy, field by a function
-release 440 dict, function, field by a function
-release 441 dict, literal, field by a function
-release 96 enum, array inside, field by a function
-release 64 enum, function, field by a function
-release 64 enum, literal, field by a function
-release 192 grid, arrays, field by a function
 release 43 grid, copy, element
 release 43 grid, copy, field
 release 43 grid, copy, field by a function
@@ -16,47 +9,8 @@ release 43 grid, copy, local
 release 43 grid, copy, map value
 release 43 grid, copy, queue
 release 43 grid, copy, stack
-release 107 grid, literal, field by a function
-release 224 grid, map, field by a function
-release 75 ints, array, field by a function
-release 75 ints, copy, field by a function
-release 75 ints, filter, field by a function
-release 171 ints, function, field by a function
-release 245 ints, json, field by a function
-release 64 ints, literal, field by a function
-release 75 ints, map, field by a function
-release 75 ints, range, field by a function
-release 75 ints, slice, field by a function
-release 683 ints, unique, field by a function
 release 547 std, collections.group_by
 release 2454 std, sqlite.query_now
-release 21 str, function, field by a function
-release 43 str, interpolation, field by a function
-release 43 str, join, field by a function
-release 53 str, replace, field by a function
-release 43 str, slice, field by a function
-release 32 str, str, field by a function
-release 43 str, upper, field by a function
-release 85 strs, array, field by a function
-release 75 strs, copy, field by a function
-release 75 strs, filter, field by a function
-release 64 strs, function, field by a function
-release 43 strs, keys, field by a function
-release 64 strs, literal, field by a function
-release 340 strs, map, field by a function
-release 352 strs, split, field by a function
-release 96 struct, array inside, field by a function
-release 64 struct, function, field by a function
-release 64 struct, literal, field by a function
-release 96 struct, map inside, field by a function
-release 96 struct, slice inside, field by a function
-run 440 dict, copy, field by a function
-run 439 dict, function, field by a function
-run 440 dict, literal, field by a function
-run 96 enum, array inside, field by a function
-run 64 enum, function, field by a function
-run 64 enum, literal, field by a function
-run 192 grid, arrays, field by a function
 run 43 grid, copy, element
 run 43 grid, copy, field
 run 43 grid, copy, field by a function
@@ -67,40 +21,8 @@ run 43 grid, copy, local
 run 43 grid, copy, map value
 run 43 grid, copy, queue
 run 43 grid, copy, stack
-run 107 grid, literal, field by a function
-run 224 grid, map, field by a function
-run 75 ints, array, field by a function
-run 75 ints, copy, field by a function
-run 75 ints, filter, field by a function
-run 171 ints, function, field by a function
-run 245 ints, json, field by a function
-run 64 ints, literal, field by a function
-run 75 ints, map, field by a function
-run 75 ints, range, field by a function
-run 75 ints, slice, field by a function
-run 683 ints, unique, field by a function
 run 547 std, collections.group_by
 run 2453 std, sqlite.query_now
-run 42 str, function, field by a function
-run 64 str, interpolation, field by a function
-run 43 str, join, field by a function
-run 53 str, replace, field by a function
-run 43 str, slice, field by a function
-run 53 str, str, field by a function
-run 43 str, upper, field by a function
-run 107 strs, array, field by a function
-run 75 strs, copy, field by a function
-run 75 strs, filter, field by a function
-run 85 strs, function, field by a function
-run 43 strs, keys, field by a function
-run 85 strs, literal, field by a function
-run 340 strs, map, field by a function
-run 352 strs, split, field by a function
-run 96 struct, array inside, field by a function
-run 64 struct, function, field by a function
-run 64 struct, literal, field by a function
-run 96 struct, map inside, field by a function
-run 96 struct, slice inside, field by a function
 interpret 440 dict, copy, element
 interpret 440 dict, copy, field
 interpret 440 dict, copy, field by a function

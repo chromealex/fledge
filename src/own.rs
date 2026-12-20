@@ -13,6 +13,53 @@ use crate::names::Quickly;
 use crate::fast::{Ids, blocks, chain, declares, exprs, own_vars, parts, plain, scalar, var, Facts, Vals};
 use std::collections::{HashMap, HashSet};
 
+/// Expose a trivial setter on a local object to the loop planner. Both arguments
+/// occur exactly once, in order. A check inserted by contracts or any other
+/// statement in the setter keeps the call intact. The usual alias and escape
+/// checks for direct field stores still decide whether the old value can go.
+pub fn direct_setters(p: &mut Prog) {
+    let setters: HashMap<usize, Expr> = p.funcs.iter().enumerate().filter_map(|(id, f)| {
+        if f.nparams != 2 || f.ret_ty != Ty::Void { return None; }
+        let [Stmt { k: SK::Assign(l, None, r), .. }] = f.body.as_slice() else { return None };
+        let EK::Field(x, ..) = &l.k else { return None };
+        if var(x) != Some(0) || var(r) != Some(1) || p.is_value(&x.ty) || p.is_value(&l.ty) ||
+            l.ty != r.ty || !matches!(l.ty, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) {
+            return None;
+        }
+        Some((id, l.clone()))
+    }).collect();
+    if setters.is_empty() { return; }
+    fn block(b: &mut [Stmt], setters: &HashMap<usize, Expr>, local: &Ids, looping: bool, has: &mut u8) {
+        for s in b {
+            match &mut s.k {
+                SK::For(.., body, _) | SK::Each(.., body, _) | SK::While(_, body) => block(body, setters, local, true, has),
+                SK::If(_, a, b) => {
+                    block(a, setters, local, looping, has);
+                    block(b, setters, local, looping, has);
+                }
+                SK::Match(m) => for arm in &mut m.arms { block(&mut arm.body, setters, local, looping, has); },
+                SK::Expr(Expr { k: EK::Call(_, _, a, Callee::User(id)), .. }) if looping && a.len() == 2 => {
+                    let Some(l) = setters.get(id) else { continue };
+                    if !var(&a[0]).is_some_and(|v| local.contains(&v)) || a[1].ty != l.ty { continue; }
+                    let mut l = l.clone();
+                    let EK::Field(x, _, field, _) = &mut l.k else { unreachable!() };
+                    let r = a.pop().unwrap();
+                    **x = a.pop().unwrap();
+                    *field = s.sp;
+                    l.sp = s.sp;
+                    s.k = SK::Assign(l, None, r);
+                    *has |= has::STORE;
+                }
+                _ => {}
+            }
+        }
+    }
+    for f in &mut p.funcs {
+        let local = own_vars(&f.body);
+        if !local.is_empty() { block(&mut f.body, &setters, &local, false, &mut f.has); }
+    }
+}
+
 /// Added to the address of an expression in `Keep::asked`, where it is asked for as a value that moves (`Keep::made`) or
 /// as one that is taken out (`Keep::outs`): the same call may also be one of `Keep::calls`
 const MADE: usize = 1;

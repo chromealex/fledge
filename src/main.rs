@@ -581,6 +581,11 @@ fn main() {
         let names: Vec<&str> = prog.native.js.iter().map(|j| j.0.as_str()).collect();
         fail("FDG0017", format!("this program links JavaScript ({}): build it with `fledge build --target wasm32-browser` and run the .mjs in a page or node", names.join(", ")));
     }
+    // Keep actual calls visible to reload, tracing, profiling and coverage.
+    if matches!(cmd, "run" | "build" | "test") && hot.is_none() && !interpret && !fledge::trace()
+        && !fledge::profile::on() && !cover && lcov.is_none() {
+        fledge::own::direct_setters(&mut prog);
+    }
     match cmd {
         "check" => {
             println!("{{\"ok\":true{warns}}}");

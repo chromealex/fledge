@@ -59,8 +59,10 @@ struct Range {
   or another immutable name for it keeps these checks in `f(o.r)`. A nested `pop` or
   `remove` of such a field checks its parent where the expression runs, including in a short-circuit test.
 - Local literals such as `let refs = [a.r, b.r]` or `let refs = { "a": a.r, "b": b.r }` keep
-  the corresponding parent for each item through subscripts and `len`. A `push(refs, a.r)`
-  statement adds the new item's checks and keeps those of earlier items. The same applies
+  the corresponding parent for each item through subscripts and `len`. Standalone `push`, `insert`,
+  `pop`, `remove` and `reverse` statements keep the checks with the corresponding items.
+  A `let` or `var` initialized directly by `pop(refs)` or `remove(refs, i)` keeps the checks of
+  the extracted item, even after another item takes its place. The same applies
   to a direct call such as `set_first(refs)` when the function uses the parameter only in
   these ways or passes it on to another such function. Indexed replacements in the function
   also update the caller's checks. The items in the literal must be names or direct fields of names. The keys must
@@ -69,7 +71,7 @@ struct Range {
   `refs[next()].x = n` runs once and the check uses the selected parent.
 - Limits: no invariants on generic structs or checks on writes by C. There are no back pointers.
   Checks of enclosing structs can be lost when a container escapes, is passed to a function
-  outside the cases above, or is resized or reordered by a built-in other than `push`.
+  outside the cases above, is sorted or is resized in a nested expression.
   They can also be lost through a function value with a dynamic target, a function with
   inline or parallel code, a complex receiver, or a recursive call that
   adds new enclosing structs each time. The checks on the object being changed still apply. Bind a
