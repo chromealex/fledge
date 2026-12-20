@@ -143,6 +143,7 @@ enum I {
     LdB(R, R, R),
     Len(R, R),
     Sqrt(R, R),
+    Hash(R, R, bool),
     IToF(R, R),
     /// stop unless the value fits in type u16
     Fit(R, u16),
@@ -690,6 +691,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                 self.emit(match (b, &args[0].ty) {
                     (B::Len, _) => I::Len(d, a),
                     (B::Sqrt, _) => I::Sqrt(d, a),
+                    (B::Hash, t) => I::Hash(d, a, *t == Ty::Str),
                     (B::Int, Ty::Long) => I::ToInt(d, a),
                     (B::Int | B::Long, _) => I::Mov(d, a),
                     _ => I::IToF(d, a),
@@ -799,6 +801,7 @@ impl<'c, 'a> Bc<'c, 'a> {
         match b {
             B::Len => matches!(a.ty, Ty::Arr(_) | Ty::Str),
             B::Sqrt => a.ty == Ty::Float,
+            B::Hash => matches!(a.ty, Ty::Int | Ty::Long | Ty::U64 | Ty::Str) || a.ty.is_plain_enum(),
             B::Float => matches!(a.ty, Ty::Int | Ty::Long),
             B::Int => matches!(a.ty, Ty::Int | Ty::Long),
             B::Long => matches!(a.ty, Ty::Int | Ty::Long),
@@ -1384,7 +1387,8 @@ mod o {
     pub const APPEND: u8 = 105;
     pub const TOINT: u8 = 106;
     pub const ROUNDF: u8 = 107;
-    pub const COUNT: i64 = 108;
+    pub const HASH: u8 = 108;
+    pub const COUNT: i64 = 109;
     // opcode + 128 marks a jump back (lower)
     const _: () = assert!(COUNT <= 128);
 }
@@ -1494,6 +1498,7 @@ fn lower(ops: &[I]) -> Vec<Ins> {
             I::LdB(a, b, c) => abc(o::LDB, a, b, c),
             I::Len(a, b) => abc(o::LEN, a, b, 0),
             I::Sqrt(a, b) => abc(o::SQRT, a, b, 0),
+            I::Hash(a, b, string) => abc(o::HASH, a, b, string as R),
             I::IToF(a, b) => abc(o::ITOF, a, b, 0),
             I::Call(f, b, a) => jmp(o::CALL, a, b, f),
             I::Ret(a) => abc(o::RET, a, 0, 0),

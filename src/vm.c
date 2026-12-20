@@ -47,6 +47,7 @@ void tn_objc_pool(void); // the autorelease pool of a region, after tn_mark (spe
 void tn_release(void *m);
 void *tn_append(void *s, int64_t own, void *x);
 void *tn_alloc(int64_t n);
+int64_t tn_hash64(int64_t k, int64_t s);
 void *tn_arr_new(int64_t n, int64_t size, int64_t line);
 
 // The same order as in vm.rs.
@@ -57,7 +58,7 @@ void *tn_arr_new(int64_t n, int64_t size, int64_t line);
     X(FOR) X(NEXT) X(LDF) X(LDF64) X(STF) X(STF64) X(LDX) X(LDX64) X(STX) X(STX64) X(LDB) X(LEN) X(SQRT) X(ITOF) \
     X(CALL) X(RET) X(RET0) X(EX) X(ST) X(MARK) X(REL) X(ADDFX) X(ADDFF) X(SUBFF) X(MULLK) \
     X(DIVL) X(REML) X(DIVI) X(REMI) X(DIVLK) X(REMLK) X(DIVIK) X(REMIK) X(NEW) X(NEWA) X(SETA) \
-    X(ADDFRF) X(SUBFRF) X(MULFRF) X(DIVFRF) X(SUBFFR) X(DIVFFR) X(ADDFFF) X(SUBFFF) X(MULFFF) X(DIVFFF) X(MULADDF) X(JANDZ) X(JANDNZ) X(APPEND) X(TOINT) X(ROUNDF)
+    X(ADDFRF) X(SUBFRF) X(MULFRF) X(DIVFRF) X(SUBFFR) X(DIVFFR) X(ADDFFF) X(SUBFFF) X(MULFFF) X(DIVFFF) X(MULADDF) X(JANDZ) X(JANDNZ) X(APPEND) X(TOINT) X(ROUNDF) X(HASH)
 #define FVM_ENUM(n) O_##n,
 enum { FVM_OPS(FVM_ENUM) O_COUNT };
 int64_t fvm_nops(void) { return O_COUNT; }
