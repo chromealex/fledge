@@ -265,10 +265,7 @@ release 342 std, collections.sorted_map_values
 release 494 std, config.parse_env
 release 1212 std, config.parse_toml
 release 343 std, config.reader
-release 139 std, csv.next
 release 292 std, csv.open
-release 235 std, csv.parse
-release 117 std, csv.row
 release 235 std, fs.list
 release 87539 std, inflate.feed
 release 87648 std, inflate.next
@@ -325,7 +322,6 @@ release 277 std, reflect.put_str
 release 277 std, reflect.put_u128
 release 277 std, reflect.put_u64
 release 257 std, regex.replace
-release 257 std, sqlite.next
 release 2454 std, sqlite.query_now
 release 544 std, url.build
 release 192 std, url.parse
@@ -739,10 +735,7 @@ run 342 std, collections.sorted_map_values
 run 493 std, config.parse_env
 run 1211 std, config.parse_toml
 run 342 std, config.reader
-run 139 std, csv.next
 run 292 std, csv.open
-run 235 std, csv.parse
-run 117 std, csv.row
 run 87532 std, inflate.feed
 run 87630 std, inflate.next
 run 320 std, json.bad
@@ -798,7 +791,6 @@ run 277 std, reflect.put_str
 run 277 std, reflect.put_u128
 run 277 std, reflect.put_u64
 run 257 std, regex.replace
-run 257 std, sqlite.next
 run 2453 std, sqlite.query_now
 run 544 std, url.build
 run 192 std, url.parse
@@ -1233,10 +1225,7 @@ interpret 342 std, collections.sorted_map_values
 interpret 494 std, config.parse_env
 interpret 1211 std, config.parse_toml
 interpret 342 std, config.reader
-interpret 139 std, csv.next
 interpret 288 std, csv.open
-interpret 235 std, csv.parse
-interpret 117 std, csv.row
 interpret 87534 std, inflate.feed
 interpret 87623 std, inflate.next
 interpret 320 std, json.bad
@@ -1292,7 +1281,6 @@ interpret 277 std, reflect.put_str
 interpret 277 std, reflect.put_u128
 interpret 277 std, reflect.put_u64
 interpret 256 std, regex.replace
-interpret 256 std, sqlite.next
 interpret 2454 std, sqlite.query_now
 interpret 544 std, url.build
 interpret 192 std, url.parse

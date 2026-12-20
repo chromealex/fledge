@@ -7,6 +7,12 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/t.c" <<'C'
 #include "std/window.c"
 #include <pthread.h>
+#include <time.h>
+int64_t tn_monotonic(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
 void tn_cap_need(int32_t kind, const char *what) { (void)kind; (void)what; }
 static int which;
 static void use(void *w) {

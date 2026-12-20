@@ -69,6 +69,7 @@ VALUES = {
     "{str: str}": '{"a": "1", "b": "2"}', "vec3": "vec3(0.0, 1.0, 0.5)", "vec4": "vec4(0.0, 0.0, 0.0, 1.0)", "mat4": "vector.identity()",
     "json.Value": 'json.parse("[1,{\\"a\\":[true,null]}]")?', "json.Reader": 'json.reader("[1, 2]")', "json.ptr": "json.writer()",
     "csv.Reader": 'csv.reader("a,b\\n1,2\\n")',
+    "regex.Scan": 'regex.scan("a+", "baab")',
     "url.Url": 'url.parse("https://a.b/c?d=e#f")?', "image.Image": "image.new(8, 8, 0)",
     "inflate.Stream": "inflate.open(inflate.Format.Gzip, 1000)?", "inflate.Format": "inflate.Format.Gzip",
     "cli.Options": 'cli.options("p", "about")', "log.Level": "log.Level.Debug", "reflect.Reader": "reflect.reader(array(64, 0))",
@@ -98,6 +99,8 @@ CALLS = {
 }
 # whole rounds, for what must be closed again or needs a step before
 ROUND = {
+    **{f"fs.{name}": 'let lines = fs.lines("lines.txt")?\n\t\t' + action + 'fs.stop(lines)' for name, action in {
+        "lines": "", "next": "let row = fs.next(lines)\n\t\t", "err": "let message = fs.err(lines)\n\t\t", "stop": ""}.items()},
     "csv.open": 'fs.write("a.csv", "a,b\\n1,2\\n")?\n\t\tlet r = csv.open("a.csv")?\n\t\tfor k in 0..3 { csv.next(r) }',
     "fs.info": 'fs.write("a", "b")?\n\t\tlet z = fs.info("a")?', "fs.remove": 'fs.write("a", "b")?\n\t\tfs.remove("a")?',
     "fs.copy": 'fs.write("a", "b")?\n\t\tfs.copy("a", "c")?', "fs.rename": 'fs.write("a", "b")?\n\t\tfs.rename("a", "c")?',
@@ -114,6 +117,7 @@ ROUND = {
     "sqlite.close": 'let z = sqlite.open(":memory:")?\n\t\tsqlite.close(z)',
     "sqlite.query": 'let z = sqlite.query(d.db, "select a from t", [])?\n\t\tsqlite.stop(z)',
     "sqlite.next": 'let z = sqlite.query(d.db, "select a from t", [])?\n\t\tlet r = sqlite.next(z)\n\t\tsqlite.stop(z)',
+    "sqlite.err": 'let z = sqlite.query(d.db, "select a from t", [])?\n\t\tlet message = sqlite.err(z)\n\t\tsqlite.stop(z)',
     "sqlite.stop": 'let z = sqlite.query(d.db, "select a from t", [])?\n\t\tsqlite.stop(z)',
     "sqlite.commit": "sqlite.begin(d.db)?\n\t\tsqlite.commit(d.db)?",
     "sqlite.begin": "sqlite.begin(d.db)?\n\t\tsqlite.rollback(d.db)?",
@@ -135,7 +139,8 @@ DATA = {"json": ("value: json.Value", 'value: json.parse("[1,{\\"a\\":[true,null
     "image": ("img: image.Image\n\tpng: [u8]", 'img: image.new(8, 8, 0), png: image.encode(image.new(8, 8, 0), "png", 1)?'),
     "sqlite": ("db: sqlite.Db", "db: memory()?"),
 }
-SETUP = {"crypto": 'let hash = crypto.hash_password("a=1")?\n\tlet keys = crypto.sign_keys()\n\tlet key = crypto.key()\n\tlet box = crypto.encrypt(key, "a")?\n\tlet signed = crypto.sign(keys.secret, "a")?\n\t'}
+SETUP = {"fs": 'fs.write("lines.txt", "one\\ntwo\\n")?\n\t',
+         "crypto": 'let hash = crypto.hash_password("a=1")?\n\tlet keys = crypto.sign_keys()\n\tlet key = crypto.key()\n\tlet box = crypto.encrypt(key, "a")?\n\tlet signed = crypto.sign(keys.secret, "a")?\n\t'}
 # functions for the cases of a module
 HELP = {
     "sqlite": """

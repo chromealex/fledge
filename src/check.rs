@@ -1780,7 +1780,8 @@ impl<'a> Checker<'a> {
         self.locals.clear();
         self.unwrapped.clear();
         self.ranges.clear();
-        self.scopes = vec![vec![]];
+        self.scopes.clear();
+        self.scopes.push(vec![]);
         self.ret = f.ret_ty.clone();
         self.loops = 0;
         self.has = has::KNOWN;
@@ -1819,9 +1820,11 @@ impl<'a> Checker<'a> {
             self.err("FDG0008", f.sp, format!("`{}` can end without returning {}", f.name, self.name(&f.ret_ty)));
         }
         f.has = self.has;
-        f.locals = self.locals.clone();
-        let vars: Vec<bool> = self.locals.iter().map(|t| self.by_value(t)).collect();
-        if vars.contains(&true) {
+        // Move the checked types into the function. Keep the checker's buffer for the next one.
+        f.locals.clear();
+        f.locals.append(&mut self.locals);
+        if f.locals.iter().any(|t| self.by_value(t)) {
+            let vars: Vec<bool> = f.locals.iter().map(|t| self.by_value(t)).collect();
             for (sp, n, init) in crate::values::lost(&f.body, &vars) {
                 let from = init.map(|i| self.text(i).to_string()).map(|t| format!(", a copy of `{t}`,")).unwrap_or_default();
                 let m = format!("this changes `{n}`{from} and nothing reads `{n}` afterwards, so the change is lost: a value struct is copied where it is stored. Change the original in place (`items[i].x = ...`), or store `{n}` back");
