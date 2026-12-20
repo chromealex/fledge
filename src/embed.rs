@@ -1087,8 +1087,7 @@ pub(crate) fn run(p: &Program, i: usize, vals: &[V], ret: &Sh, co: bool) -> Resu
 #[cold]
 #[inline(never)]
 fn profiled(p: &Program, i: usize, vals: &[V], gauge: Option<&mut Gauge>) -> Result<V, String> {
-    let _running = p.profile.call(i);
-    p.code.call(i, vals, p.room.load(Relaxed) as usize, gauge)
+    p.code.call_with_profile(i, vals, p.room.load(Relaxed) as usize, gauge, Some(&p.profile))
 }
 
 /// A call starts on this thread: the outermost one waits for other threads and sets the limits of `p`.
@@ -1128,6 +1127,7 @@ pub(crate) fn enter(p: &Program) -> Enter {
     Enter { one, caps, files, mark: interp::mark(), views: unsafe { tn_views_mark() }, temps }
 }
 /// The call ends: nothing that it made can be reached any more, as Fledge has no global variables.
+#[inline(never)] // as `after_call` in interp.rs
 pub(crate) fn leave(e: Enter) {
     interp::release(e.mark);
     unsafe { tn_views_release(e.views) };

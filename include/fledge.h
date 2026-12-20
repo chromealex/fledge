@@ -149,7 +149,8 @@ int32_t fledge_context_jit(fledge_context *c, int32_t on);
 /* 1 when p runs as machine code. */
 int32_t fledge_is_jit(fledge_program *p);
 
-/* A coroutine: a call that can stop in a host function and go on later, on a stack of its own. */
+/* A coroutine: a call that can stop in a host function and go on later, on a stack of its own.
+ * Another thread may resume it. Only one thread at a time may use the same coroutine handle. */
 typedef struct fledge_co fledge_co;
 /* A coroutine that will call name with n values; texts are copied, host structs and arrays must stay. */
 fledge_co *fledge_co_new(fledge_program *p, const char *name, const fledge_value *args, int32_t n, char **error);
