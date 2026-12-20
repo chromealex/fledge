@@ -5090,15 +5090,23 @@ static void tn_copies_end(int frees) {
     tn_copies = 0;
 }
 static int tn_plain(const tn_desc *d, int t) { return d->ent[t][0] == 'n' || d->ent[t][0] == 'h'; }
-static int tn_desc_size(const tn_desc *d, int t) { return d->ent[t][0] == 'n' ? d->ent[t][1] : 8; }
+// The interpreter and compiled code both store pointers in fields and arrays at their native width.
+// The runtime carries them in int64_t slots. Copy only the pointer bytes, even on wasm32.
+static int64_t tn_ptr_get(const void *from) {
+    void *p;
+    memcpy(&p, from, sizeof p);
+    return (int64_t)(uintptr_t)p;
+}
+static void tn_ptr_put(void *to, int64_t v) {
+    void *p = (void *)(uintptr_t)v;
+    memcpy(to, &p, sizeof p);
+}
+static int tn_desc_size(const tn_desc *d, int t) { return d->ent[t][0] == 'n' ? d->ent[t][1] : (int)sizeof(void *); }
 static int64_t tn_cp_val(const tn_desc *d, int t, int64_t v);
 // copies the item of type t at `from` to `to`, deeply, into the memory of this thread
 static void tn_cp_item(const tn_desc *d, int t, char *to, const char *from) {
     if (tn_plain(d, t)) { memcpy(to, from, (size_t)tn_desc_size(d, t)); return; }
-    int64_t v;
-    memcpy(&v, from, 8);
-    v = tn_cp_val(d, t, v);
-    memcpy(to, &v, 8);
+    tn_ptr_put(to, tn_cp_val(d, t, tn_ptr_get(from)));
 }
 static int64_t tn_cp_fields_at(const tn_desc *d, const int *y, int64_t v, char *p) {
     int z = y[0], n = y[1];
@@ -6005,7 +6013,7 @@ static tn_slot tn_slot_of(tn_desc *d, const void *p, int move) {
     tn_slot s;
     memset(&s, 0, sizeof s);
     if (tn_plain(d, 0) && !tn_boxed(d, 0)) { memcpy(s.v, p, (size_t)tn_desc_size(d, 0)); return s; }
-    if (!tn_boxed(d, 0) && tn_frozen(*(void *const *)p)) { memcpy(s.v, p, 8); return s; } // shared as it is
+    if (!tn_boxed(d, 0) && tn_frozen(*(void *const *)p)) { s.v[0] = tn_ptr_get(p); return s; } // shared as it is
     tn_arena own, a;
     s.a = malloc(sizeof(tn_arena)); // first: without memory there is no arena that is lost
     if (!s.a) tn_panic(10, 0, 0, 0);
@@ -6060,7 +6068,7 @@ static int tn_receive(tn_chan *c, tn_desc *d, int t, char *to, int64_t line) {
     tn_wake(&c->send, 0);
     pthread_mutex_unlock(&c->mu);
     if (tn_boxed(d, t)) memcpy(to, (char *)s.v[0], (size_t)tn_desc_size(d, t));
-    else if (s.a && tn_movable(d, t, (tn_arr *)s.v[0])) { tn_arr *h = tn_take_data((tn_arr *)s.v[0], d->ent[t][1]); memcpy(to, &h, 8); } // no second copy
+    else if (s.a && tn_movable(d, t, (tn_arr *)s.v[0])) { tn_ptr_put(to, (int64_t)tn_take_data((tn_arr *)s.v[0], d->ent[t][1])); } // no second copy
     else if (s.a) { TN_COPY(.from = s.a, .d = d); tn_cp_item(d, t, to, (char *)s.v); TN_COPIED(); }
     else memcpy(to, s.v, (size_t)tn_desc_size(d, t));
     tn_slot_drop(&s);
@@ -6194,10 +6202,7 @@ static tn_str *tn_fz_str(tn_str *s) {
 }
 static void tn_fz_item(const tn_desc *d, int t, char *to, const char *from) {
     if (tn_plain(d, t)) { memcpy(to, from, (size_t)tn_desc_size(d, t)); return; }
-    int64_t v;
-    memcpy(&v, from, 8);
-    v = tn_fz_val(d, t, v);
-    memcpy(to, &v, 8);
+    tn_ptr_put(to, tn_fz_val(d, t, tn_ptr_get(from)));
 }
 static int64_t tn_fz_fields(const tn_desc *d, const int *y, int64_t v) {
     int z = y[0], n = y[1];
@@ -6374,7 +6379,7 @@ static int tn_ring_get(tn_ring *r, void *p) {
                 if (r->boxed) {
                     void *b = tn_alloc(r->size);
                     memcpy(b, r->data + c * r->size, (size_t)r->size);
-                    *(void **)p = b;
+                    tn_ptr_put(p, (int64_t)b);
                 } else memcpy(p, r->data + c * r->size, (size_t)r->size);
                 __atomic_store_n(&r->seq[c], 2 * (pos + r->cap), __ATOMIC_RELEASE);
                 return 1;
@@ -6389,12 +6394,12 @@ static int64_t tn_ring_len(tn_ring *r) {
 }
 // ring_write(r, xs): as many items of xs as fit, in order; ring_read(r, out): fills out from the start
 static int64_t tn_ring_write(tn_ring *r, tn_arr *xs) {
-    int64_t k = 0, s = r->boxed ? 8 : r->size;
+    int64_t k = 0, s = r->boxed ? (int)sizeof(void *) : r->size;
     while (k < xs->len && tn_ring_put(r, (char *)xs->p + k * s)) k++;
     return k;
 }
 static int64_t tn_ring_read(tn_ring *r, tn_arr *out) {
-    int64_t k = 0, s = r->boxed ? 8 : r->size;
+    int64_t k = 0, s = r->boxed ? (int)sizeof(void *) : r->size;
     while (k < out->len && tn_ring_get(r, (char *)out->p + k * s)) k++;
     return k;
 }
@@ -6534,9 +6539,7 @@ static void tn_reach_add(tn_reach *r, void *p, int job, int w) {
 static void tn_reach_val(tn_reach *r, const tn_desc *d, int t, int64_t v, int job, int w);
 static void tn_reach_item(tn_reach *r, const tn_desc *d, int t, const char *at, int job, int w) {
     if (tn_plain(d, t)) return;
-    int64_t v;
-    memcpy(&v, at, 8);
-    tn_reach_val(r, d, t, v, job, w);
+    tn_reach_val(r, d, t, tn_ptr_get(at), job, w);
 }
 static void tn_reach_fields(tn_reach *r, const tn_desc *d, const int *y, int64_t v, int job, int w) {
     for (int k = 0; k < y[1]; k++) tn_reach_item(r, d, y[3 + 2 * k], (char *)v + y[2 + 2 * k], job, w);
@@ -7148,7 +7151,7 @@ static int tn_lib_is_foreign(const void *p) {
 TN tn_arr *tn_lib_strs(const void *p, int64_t len) {
     if (len < 0 || len > INT32_MAX) tn_panic(5, 0, len, 0);
     const struct { const char *ptr; int64_t len; } *x = p;
-    tn_arr *a = tn_arr_new(len, 8, 0);
+    tn_arr *a = tn_arr_new(len, sizeof(tn_str *), 0);
     for (int64_t i = 0; i < len; i++) ((tn_str **)a->p)[i] = tn_lib_str(x[i].ptr, x[i].len);
     return a;
 }

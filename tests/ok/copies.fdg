@@ -1,0 +1,133 @@
+// values that mutexes, channels, rings and freeze copy: plain fields of each size after texts, arrays, maps and handles
+struct P {
+	name: str
+	n: int
+	b: bool
+	m: {str: int}
+	k: u8
+	opt: str?
+	l: long
+}
+
+struct Pair {
+	one: P
+	n: int
+	two: [P]
+	x: f64
+}
+
+struct Ch {
+	c: chan[int]
+	n: int
+}
+
+struct Dot {
+	x: int
+	y: long
+	z: f64
+	u: long
+	v: long
+	w: long
+}
+
+fn dot(n: int) -> Dot { return Dot { x: n, y: n*10, z: 0.5, u: n, v: n+1, w: n+2 } }
+
+enum E {
+	No
+	Two(str, int)
+	Arr([str], bool)
+}
+
+fn p(s: str, n: int) -> P { return P { name: s, n: n, b: true, m: {"a": n}, k: n+1, opt: s+"?", l: long(n)*3000000000 } }
+
+fn show(x: P) -> str { return $"{x.name} {x.n} {x.b} {x.m["a"]} {x.k} {x.opt??"-"} {x.l}" }
+
+fn pair(n: int) -> Pair { return Pair { one: p("one", n), n: n, two: [p("two", n+1), p("three", n+2)], x: 1.5 } }
+
+fn show_pair(x: Pair) -> str { return $"{show(x.one)} {x.n} {show(x.two[0])} {show(x.two[1])} {x.x}" }
+
+fn show_e(x: E) -> str {
+	return match x {
+		No => "no"
+		Two(a, n) => $"{a} {n}"
+		Arr(a, b) => $"{join(a, "+")} {b}"
+	}
+}
+
+test "a mutex of structs" {
+	let m = mutex([p("a", 5), p("b", 6)])
+	lock m as held {
+		assert show(held[0])=="a 5 true 5 6 a? 15000000000"
+		assert show(held[1])=="b 6 true 6 7 b? 18000000000"
+		held[0].n = 7
+		held[1] = p("c", 8)
+	}
+	lock m as held {
+		assert show(held[0])=="a 7 true 5 6 a? 15000000000"
+		assert show(held[1])==show(p("c", 8))
+	}
+	let one = mutex(pair(3))
+	for i in 3..6 {
+		lock one as held {
+			assert show_pair(held)==show_pair(pair(i))
+			held.one = p("one", i+1)
+			held.n = i+1
+			held.two = pair(i+1).two
+		}
+	}
+}
+
+test "channels of structs, arrays and enums" {
+	let c: chan[Pair] = channel(2)
+	send(c, pair(8))
+	send(c, pair(9))
+	if let q = receive(c) { assert show_pair(q)==show_pair(pair(8)) } else { assert false }
+	if let q = receive(c) { assert show_pair(q)==show_pair(pair(9)) } else { assert false }
+	let d: chan[[str]] = channel(1)
+	send(d, ["q", "r"])
+	if let q = receive(d) { assert join(q, ",")=="q,r" } else { assert false }
+	let big: chan[[int]] = channel(1)
+	send(big, range(0, 5000))
+	if let q = receive(big) { assert len(q)+q[4999]==9999 } else { assert false }
+	let es: chan[E] = channel(3)
+	send(es, No)
+	send(es, Two("t", 4))
+	send(es, Arr(["u", "v"], true))
+	close(es)
+	var all = ""
+	for x in es { all += show_e(x)+";" }
+	assert all=="no;t 4;u+v true;"
+}
+
+test "frozen values" {
+	let z = freeze([pair(1), pair(2)])
+	assert show_pair(z[0])==show_pair(pair(1))
+	assert show_pair(z[1])==show_pair(pair(2))
+	let c: chan[[Pair]] = channel(1)
+	send(c, z)
+	if let q = receive(c) { assert show_pair(q[1])==show_pair(pair(2)) } else { assert false }
+}
+
+test "handles in structs" {
+	let m = mutex([Ch { c: channel(1), n: 3 }, Ch { c: channel(1), n: 4 }])
+	lock m as held { send(held[1].c, 11) }
+	lock m as held {
+		assert held[0].n+held[1].n==7
+		assert (receive(held[1].c)??0)==11
+	}
+}
+
+test "rings of structs" {
+	let r: ring[Dot] = ring(4)
+	let dots = [dot(1), dot(2), dot(3)]
+	let first = dots[0] // a second name: the array holds references
+	first.u = 8
+	assert dots[0].u==8
+	assert ring_write(r, dots)==3
+	let out = [dot(0), dot(0), dot(0)]
+	assert ring_read(r, out)==3
+	assert $"{out[0].x} {out[1].y} {out[2].x} {out[2].w}"=="1 20 3 5"
+}
+
+fn main() {
+}
