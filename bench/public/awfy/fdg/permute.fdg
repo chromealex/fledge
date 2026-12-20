@@ -13,30 +13,31 @@ fn benchmark(p: Permute) -> int {
 	p.count = 0
 	p.checksum = 0
 	p.v = [0, 1, 2, 3, 4, 5, 6]
-	permute(p, 7)
+	permute(p, p.v, 7)
 	return p.checksum
 }
 
-fn permute(p: Permute, n: int) {
+fn permute(p: Permute, v: [int], n: int) {
 	p.count += 1
 	if n!=1 {
-		permute(p, n-1)
-		var i = n-2
+		let last = n-1
+		permute(p, v, last)
+		var i = last-1
 		while i>=0 {
-			swap(p, n-1, i)
-			permute(p, n-1)
-			swap(p, n-1, i)
+			swap(v, last, i)
+			permute(p, v, last)
+			swap(v, last, i)
 			i -= 1
 		}
 	} else {
-		p.checksum = ((p.checksum*31)+p.v[0])&65535
+		p.checksum = ((p.checksum*31)+v[0])&65535
 	}
 }
 
-fn swap(p: Permute, i: int, j: int) {
-	let tmp = p.v[i]
-	p.v[i] = p.v[j]
-	p.v[j] = tmp
+fn swap(v: [int], i: int, j: int) {
+	let tmp = v[i]
+	v[i] = v[j]
+	v[j] = tmp
 }
 
 fn verify_result(p: Permute, result: int) -> bool {
