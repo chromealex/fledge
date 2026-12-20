@@ -90,6 +90,8 @@ struct Env<'a> {
     ids: &'a [Option<FuncId>],
     /// the C function of each `extern fn`
     ext: &'a [Option<FuncId>],
+    /// The standard modules whose libm imports have known semantics.
+    std: Vec<bool>,
     facts: &'a Facts,
     /// bodies of functions that calls inline (see `bodies`), and the program function of each FuncId
     inl: Vec<Option<cranelift::codegen::ir::Function>>,
@@ -211,7 +213,7 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>, 
         (s, start, m.declare_function("fdg_random_again", Linkage::Import, &sig).unwrap())
     });
     let call_line = m.declare_data("tn_call_line", Linkage::Import, true, false).unwrap();
-    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd, hot, poll, call_line };
+    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, std: crate::inline::in_std(p), facts: &facts, inl: vec![], by_id, rnd, hot, poll, call_line };
     env.inl = bodies(p, &env);
     let mut codes = generate(p, &env);
     codes.retain(|c| !outside.contains(&c.0));
@@ -423,10 +425,9 @@ fn generate<'a>(p: &'a Prog, env: &Env) -> Vec<(usize, Code<'a>)> {
 /// cannot trap, whose line would be lost, and use no literals or alias regions, which are the caller's own.
 fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> {
     let (mut ctx, mut fb) = (Context::new(), FunctionBuilderContext::new());
-    let std = crate::inline::in_std(p);
     (0..p.funcs.len())
         .map(|i| {
-            if env.ids[i].is_none() || !crate::inline::leaf(p, &std, i) {
+            if env.ids[i].is_none() || !crate::inline::leaf(p, &env.std, i) {
                 return None;
             }
             ctx.clear();
@@ -891,6 +892,13 @@ impl<'a> G<'_, 'a> {
                 _ => v,
             });
         }
+        if self.env.std[i] && crate::inline::libm(x) {
+            match x.sym.as_str() {
+                "ceil" | "ceilf" => return Some(self.b.ins().ceil(c[0])),
+                "trunc" | "truncf" => return Some(self.b.ins().trunc(c[0])),
+                _ => {}
+            }
+        }
         if let Some(v) = self.random(&x.sym, &c) {
             return v;
         }
@@ -898,6 +906,18 @@ impl<'a> G<'_, 'a> {
         let r = self.fref(id);
         let mine = c_sig(self.env.isa, x);
         let call = if self.env.decls.get_function_decl(id).signature == mine {
+            // The same pure libm call on the same SSA value in this block already has a result.
+            // Bound the search even for generated functions with very large blocks.
+            if self.env.std[i] && crate::inline::pure(x) {
+                let dfg = &self.b.func.dfg;
+                for inst in self.b.func.layout.block_insts(self.b.current_block().unwrap()).rev().take(32) {
+                    if let InstructionData::Call { func_ref, .. } = dfg.insts[inst] {
+                        if func_ref == r && dfg.inst_args(inst) == c.as_slice() {
+                            return Some(dfg.inst_results(inst)[0]);
+                        }
+                    }
+                }
+            }
             self.b.ins().call(r, &c)
         } else {
             let at = self.b.ins().func_addr(I, r);

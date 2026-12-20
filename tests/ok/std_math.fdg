@@ -31,6 +31,36 @@ test "rounding" {
 	assert math.trunc(1.9)==1.0&&math.trunc(-1.9)==-1.0
 	assert int(math.round(7.6))==8
 }
+test "rounding preserves signed zero and nonfinite values" {
+	for x in [-0.0, -0.75] {
+		assert 1.0/math.ceil(x)==-math.INF&&1.0/math.trunc(x)==-math.INF
+		assert 1.0/f64(math.ceil(f32(x)))==-math.INF&&1.0/f64(math.trunc(f32(x)))==-math.INF
+	}
+	for x in [0.0, -math.INF, math.INF, 4503599627370496.0] {
+		assert math.ceil(x)==x&&math.trunc(x)==x
+		assert math.ceil(f32(x))==f32(x)&&math.trunc(f32(x))==f32(x)
+	}
+	let n = math.NAN
+	assert math.is_nan(math.ceil(n))&&math.is_nan(math.trunc(n))
+	assert math.is_nan(f64(math.ceil(f32(n))))&&math.is_nan(f64(math.trunc(f32(n))))
+	assert math.ceil(f32(1.25))==2.0&&math.trunc(f32(1.25))==1.0
+}
+test "trig results are local to the argument and path" {
+	for i in 0..4 {
+		var x = 0.0
+		if i%2==1 { x = math.PI/2.0 }
+		let a = math.sin(x)
+		let b = math.cos(x)
+		let sum = a*math.sin(x)+b*math.cos(x)
+		assert near(sum,1.0)
+		let y = f32(x)
+		let sf = math.sin(y)
+		let cf = math.cos(y)
+		assert abs(sf*math.sin(y)+cf*math.cos(y)-1.0)<0.00001
+		x = math.PI/2.0-x
+		assert near(math.sin(x),b)&&near(math.cos(x),a)
+	}
+}
 test "clamp" {
 	assert math.clamp(5.0, 0.0, 1.0)==1.0&&math.clamp(-5.0, 0.0, 1.0)==0.0&&math.clamp(0.5, 0.0, 1.0)==0.5
 	assert math.clamp(15, 0, 10)==10&&math.clamp(-3, 0, 10)==0&&math.clamp("m", "a", "k")=="k"
