@@ -72,6 +72,31 @@ def table():
         src.append(f"fn one_{t}(a: [{t}]) {{\n\tfor x in a {{\n\t\tprint($\"{{unchecked(-x)}} {{{size}}}\")\n\t}}\n}}")
         main.append(f"one_{t}(e_{t}())")
         want += [f"{wrap(-v, t)} {wrap(abs(v), t)}" for v in e]
+    # Loop-carried values under a mask. Empty loops keep all their high bits.
+    # A shift reads high bits, so it cannot use a narrow accumulator.
+    for t in ("long", "u64"):
+        masks = [0, 0xA1234567, 2**32-1, 2**32, -1 if t == "long" else 2**63+1]
+        src.append(f"fn masked_{t}(xs: [{t}]) {{\n\tfor a in xs {{\n\t\tfor n in [-1, 0, 1, 2, 7] {{")
+        for j, mask in enumerate(masks):
+            src.append(f"\t\t\tvar x{j} = a\n\t\t\tvar y{j} = a\n\t\t\tvar z{j} = a")
+            src.append(f"\t\t\tfor i in 0..n {{ x{j} = (x{j}*x{j}-a+23)&({mask}) }}")
+            src.append(f"\t\t\tfor i in 0..n {{ y{j} = ({mask})&(a-y{j}*17) }}")
+            src.append(f"\t\t\tfor i in 0..n {{ z{j} = ((z{j}>>32)+a)&({mask}) }}")
+            src.append(f"\t\t\tprint(x{j})\n\t\t\tprint(y{j})\n\t\t\tprint(z{j})")
+        src.append("\t\t}\n\t}\n}")
+        main.append(f"masked_{t}(e_{t}())")
+        for a in edges(t):
+            for n in (-1, 0, 1, 2, 7):
+                for mask in masks:
+                    x = y = z = a
+                    for _ in range(n):
+                        x = wrap((x*x-a+23) & mask, t)
+                        y = wrap((a-y*17) & mask, t)
+                        z = wrap(((z>>32)+a) & mask, t)
+                    want += [str(x), str(y), str(z)]
+    src.append("fn leaf(x: u64) -> u64 { print(x)\n return x }")
+    main.append("var w: u64 = 7\n\tfor i in 0..2 { w = (leaf(w)+leaf(1))&0 }\n\tprint(w)")
+    want += ["7", "1", "0", "1", "0"]
     # conversions between all types, and into each small type by every way to store
     for a in TYPES:
         for b in TYPES:
@@ -143,6 +168,11 @@ def stops():
             for k, v in (("high", hi), ("low", lo)):
                 if b != t and not fits(v, b):
                     case(f"conv_{k}_{t}_{b}", f"a: {t}", lit(v), f"\tprint(checked({b}(a)))", f"{v} does not fit in {b}", 1)
+    # A mask must not hide a checked overflow in the loop.
+    for t in ("long", "u64"):
+        hi = TYPES[t][1]
+        body = "\tvar v = x\n\tfor i in 0..2 { v = (checked(v+1)*v)&0 }\n\tprint(v)"
+        case(f"masked_{t}", f"x: {t}", lit(hi), body, message(t, hi+1), 2)
     # the store after `checked` arithmetic still checks, and `unchecked(x)` in a store does not cover the store
     case("store_u8", "a: int", "300", "\tlet x: [u8] = [0]\n\tx[0] = unchecked(a+0)\n\tprint(x[0])", "300 does not fit in u8", 2)
     src.append("fn main() {\n\tmatch args()[0] {\n" + "\n".join(f"\t\t\"{n}\" => {n}({a})" for n, a in names) + "\n\t\t_ => print(\"?\")\n\t}\n}")

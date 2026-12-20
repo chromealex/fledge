@@ -693,6 +693,35 @@ fn writes_int(s: &Stmt, id: usize) -> bool {
         || fast::blocks(s).into_iter().flatten().any(|x| writes_int(x, id))
 }
 
+/// A single masked update may carry only its low word around a for loop.
+/// Every read of the accumulator flows through wrapping +, - or *, whose
+/// low bits depend only on low bits. Calls (including checked arithmetic),
+/// shifts, other statements and assignments to the loop index do not qualify.
+fn word_update(body: &[Stmt], index: usize) -> Option<(usize, &Expr, u32)> {
+    fn valid(e: &Expr, id: usize, reads: &mut bool) -> bool {
+        if !matches!(e.ty, Ty::Long | Ty::U64) { return false }
+        match &e.k {
+            EK::Int(_) => true,
+            EK::Var(_, i) => { *reads |= *i == id; true }
+            EK::Widen(x) => x.ty == Ty::Int && matches!(x.k, EK::Var(..)),
+            EK::Bin(Op::Add | Op::Sub | Op::Mul, l, r) => valid(l, id, reads) && valid(r, id, reads),
+            _ => false,
+        }
+    }
+    let [Stmt { k: SK::Assign(l, None, r), .. }] = body else { return None };
+    let id = fast::var(l)?;
+    if id == index || l.ty != r.ty || !matches!(l.ty, Ty::Long | Ty::U64) { return None }
+    let EK::Bin(Op::BitAnd, a, b) = &r.k else { return None };
+    let (mask, x) = match (&a.k, &b.k) {
+        (EK::Int(m), _) => (*m, b),
+        (_, EK::Int(m)) => (*m, a),
+        _ => return None,
+    };
+    let mask = u32::try_from(mask).ok()?;
+    let mut reads = false;
+    (valid(x, id, &mut reads) && reads).then_some((id, x, mask))
+}
+
 struct G<'b, 'a> {
     /// with --trace: the depth of tn_tr to go back to when the function returns (spec/debugging.md)
     tr: Option<Variable>,
@@ -1811,13 +1840,28 @@ impl<'a> G<'_, 'a> {
                 let var = self.vars[*id];
                 self.b.def_var(var, a);
                 let (inner, next, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+                let word = if self.tr.is_some() || crate::profile::on() { None } else { word_update(body, *id) };
+                let word = word.map(|(id, x, mask)| {
+                    let tmp = self.b.declare_var(types::I32);
+                    let init = self.b.use_var(self.vars[id]);
+                    let lo = self.b.ins().ireduce(types::I32, init);
+                    self.b.def_var(tmp, lo);
+                    (id, x, mask, tmp, self.b.create_block())
+                });
                 let less = if from.ty == Ty::U64 { IntCC::UnsignedLessThan } else { IntCC::SignedLessThan };
                 let c = self.b.ins().icmp(less, a, z);
                 self.b.ins().brif(c, inner, &[], end, &[]);
                 self.b.switch_to_block(inner);
                 self.round(s, mark, sv);
                 self.loops.push((next, end));
-                self.block(body);
+                if let Some((id, x, mask, tmp, _)) = word {
+                    let old = self.b.use_var(tmp);
+                    let lo = self.low(x, Some((id, old)));
+                    let v = self.b.ins().band_imm_u(lo, mask as i64);
+                    self.b.def_var(tmp, v);
+                } else {
+                    self.block(body);
+                }
                 self.loops.pop();
                 self.b.ins().jump(next, &[]);
                 self.b.switch_to_block(next);
@@ -1827,8 +1871,17 @@ impl<'a> G<'_, 'a> {
                 let i = self.b.ins().iadd_imm_s(i, 1);
                 self.b.def_var(var, i);
                 let c = self.b.ins().icmp(less, i, z);
-                self.b.ins().brif(c, inner, &[], end, &[]);
+                self.b.ins().brif(c, inner, &[], word.map_or(end, |w| w.4), &[]);
                 self.b.seal_block(inner);
+                // Only a nonempty loop overwrites the original high bits.
+                if let Some((id, _, _, tmp, done)) = word {
+                    self.b.switch_to_block(done);
+                    self.b.seal_block(done);
+                    let lo = self.b.use_var(tmp);
+                    let v = self.b.ins().uextend(I, lo);
+                    self.b.def_var(self.vars[id], v);
+                    self.b.ins().jump(end, &[]);
+                }
                 self.b.switch_to_block(end);
                 self.b.seal_block(end);
                 self.release(mark);
@@ -2174,13 +2227,14 @@ impl<'a> G<'_, 'a> {
         }
         x
     }
-    /// The low 32 bits of the long `e`, in 32-bit steps: only they count for + - *.
-    fn low(&mut self, e: &'a Expr) -> Value {
+    /// The low 32 bits of a long or u64, with an optional loop-carried word.
+    fn low(&mut self, e: &'a Expr, word: Option<(usize, Value)>) -> Value {
         match &e.k {
+            EK::Var(_, i) if word.is_some_and(|(id, _)| id == *i) => word.unwrap().1,
             EK::Int(v) => self.b.ins().iconst(types::I32, *v as i32 as i64),
             EK::Widen(x) if x.ty == Ty::Int => self.expr(x),
-            EK::Bin(op @ (Op::Add | Op::Sub | Op::Mul), l, r) if e.ty == Ty::Long => {
-                let (a, b) = (self.low(l), self.low(r));
+            EK::Bin(op @ (Op::Add | Op::Sub | Op::Mul), l, r) if matches!(e.ty, Ty::Long | Ty::U64) => {
+                let (a, b) = (self.low(l, word), self.low(r, word));
                 // as a u64, which has no check
                 self.arith(*op, &Ty::U64, a, b, ANY, ANY, 0)
             }
@@ -2199,7 +2253,7 @@ impl<'a> G<'_, 'a> {
         }
         let v = match x.ty {
             Ty::Int => self.expr(x),
-            Ty::Long => self.low(x),
+            Ty::Long => self.low(x, None),
             _ => {
                 let v = self.expr(x);
                 self.b.ins().ireduce(types::I32, v)
