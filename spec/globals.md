@@ -30,14 +30,21 @@ fn tick() {
 
 ## Memory
 
-Globals live as long as the program. A store into a global is a store into older data (spec/memory.md): what is
-stored stays until the program ends, and a loop or function that stores into a global does not free its rounds.
-Replacing a value (`log = []`) does not free the old one; reuse arrays and maps when a loop runs for hours.
+Globals live as long as the program. A [store into older data](memory.md) may keep memory for the rest
+of the run. Replacing a global does not by itself prove that the old value can be freed. A caller might
+still hold a row of the previous array.
+
+Both interpreters can reclaim the preceding round of a counted loop such as
+`for i in 0..n { log = [str(i)] }` when the assignment is the entire body. They keep the last result
+and leave the original intact if the loop is empty. The right side must be pure, keep nothing elsewhere
+and have no access to globals, including through other functions. A helper returning `[log[0]]` needs
+the previous value even though it has no side effects. Indirect calls, external functions, early exits
+from the assignment and hot reload rule out this optimization.
 
 ## How it is compiled
 
 The globals of all files are the fields of one struct, which the runtime allocates once with zeros
 (`tn_globals`); every use is a field of it. The values are set by one function per file, called at the start of
-`main` and of each test. The memory regions see an ordinary store into older data, so no backend has rules of its
-own. Cost: one load of the block's address per use (a static in release builds), nothing when a program has no
-globals.
+`main` and of each test. The compiler sees a store into older data.
+Each use loads the block address once. Release builds use a static address. Programs without globals
+pay no cost.

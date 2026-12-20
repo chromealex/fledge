@@ -187,6 +187,39 @@ fn expr_all(e: &Expr, out: &mut (HashSet<usize>, HashSet<usize>)) {
     });
 }
 
+/// In fixed interpreter code, can this initializer run without observing
+/// a global or leaving the enclosing assignment? Purity alone permits reads
+/// of globals. Inspect called functions too, without recursing on call depth.
+pub(crate) fn independent_initializer(p: &Prog, e: &Expr) -> bool {
+    let (mut seen, mut todo) = (HashSet::new(), vec![None]);
+    while let Some(target) = todo.pop() {
+        let mut ok = true;
+        let mut check = |node| match node {
+            // A match arm in the initializer can leave the loop before the
+            // write. A return inside a callee only leaves that callee.
+            Node::S(_) if target.is_none() => ok = false,
+            Node::E(x) => match &x.k {
+                EK::Call(_, _, _, Callee::Builtin(B::Globals | B::Conc)) | EK::CallFn(..) => ok = false,
+                EK::Call(_, _, _, Callee::User(f)) | EK::Func(f) | EK::Closure(f, _) => {
+                    if seen.insert(*f) { todo.push(Some(*f)); }
+                }
+                _ => {}
+            },
+            _ => {}
+        };
+        match target {
+            None => visit_expr(e, &mut check),
+            Some(i) => {
+                let Some(f) = p.funcs.get(i) else { return false };
+                if f.ext.is_some() { return false; }
+                visit(&f.body, &mut check);
+            }
+        }
+        if !ok { return false; }
+    }
+    true
+}
+
 /// Every global each function reads or writes, also through the functions it calls.
 fn reach(p: &Prog) -> Vec<HashSet<usize>> {
     let direct: Vec<(HashSet<usize>, HashSet<usize>)> = p

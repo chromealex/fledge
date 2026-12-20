@@ -1327,6 +1327,15 @@ impl<'a> C<'a> {
             _ => return false,
         };
         if !matches!(ty, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) { return false; }
+        if field && matches!(owner.k, EK::Call(_, _, _, Callee::Builtin(B::Globals))) {
+            // A store to a mutable global on the main thread. The bounds
+            // run once before the mark. No value made in the loop can ever
+            // be read through another path before the next overwrite.
+            if !self.fixed_code { return false; }
+            let info = self.facts.expr(r);
+            return info.makes && info.pure && !info.keeps && !info.objc &&
+                crate::check::global::independent_initializer(self.p, r);
+        }
         let Some(id) = crate::fast::var(owner) else { return false };
         if field {
             // A fresh struct immediately before this loop has had no chance

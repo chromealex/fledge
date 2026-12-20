@@ -187,6 +187,10 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
   the loop can also call a function whose entire body sets one field of its first argument to its second
   argument. Embedded programs keep the conservative behaviour because the host may replace the function.
   Earlier aliases or a different array slot each round need the compiled backends for reuse.
+- In fixed interpreter code a counted loop can also overwrite a [global](globals.md#memory) directly.
+  Its only statement must assign a pure, independent value. The check follows calls and captures
+  because even a pure helper can read the previous global. An arm that can leave before the write,
+  an indirect call or an external function rules out this reuse.
 - A counted loop can also replace a `[[int]]` field of a struct parameter and then work with the
   new cells. For example, each round can assign `s.rows = [[i], [i]]`, increment `s.rows[0][0]` and
   add that cell to a local total. The interpreter checks the whole body. The initializer must build
