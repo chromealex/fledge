@@ -6,6 +6,9 @@ extern fn malloc(n: long) -> ptr
 extern fn free(p: ptr)
 extern fn memset(p: ptr, c: int, n: long) -> ptr
 
+// Keep the allocation and the write the same size when the fuzzer changes numbers.
+const BUFFER_BYTES: long = 64
+
 struct Buffer {
 	p: ptr
 	n: long
@@ -18,11 +21,11 @@ struct Job {
 
 // the only code that touches the buffer
 fn owner(jobs: chan[Job]) -> int {
-	let b = Buffer { p: malloc(64), n: 64 }
+	let b = Buffer { p: malloc(BUFFER_BYTES), n: BUFFER_BYTES }
 	var done = 0
 	while true {
 		if let j = receive(jobs) {
-			memset(b.p, j.byte, b.n)
+			if b.n>0 { memset(b.p, j.byte, b.n) }
 			done++
 			send(j.answer, j.byte*2)
 		} else {
@@ -48,7 +51,7 @@ fn main() {
 	close(jobs)
 	print(wait(o))
 
-	let b = Buffer { p: malloc(64), n: 64 }
+	let b = Buffer { p: malloc(BUFFER_BYTES), n: BUFFER_BYTES }
 	let all = [b]
 	let sizes: [long] = array(4, 0)
 	parallel for i in 0..4 {
