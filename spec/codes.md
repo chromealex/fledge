@@ -1411,7 +1411,7 @@ fledge fix: no
 
 ## FDG1034 duplicate item
 
-Give each parallel write its own struct.
+Give each parallel write its own struct or row. For rows, construct a separate array for each index with `map`.
 
 ```wrong
 struct P {

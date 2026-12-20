@@ -1,0 +1,12 @@
+// expect FDG1034 "items 1 and 3 of rows are the same row"
+fn fill(row: [int]) {
+	row[0] = 9
+}
+
+fn main() {
+	let shared = [1]
+	let rows = [[0], shared, [2], shared]
+	parallel for i in 1..4 {
+		fill(rows[i])
+	}
+}

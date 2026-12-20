@@ -1,0 +1,12 @@
+// expect FDG0011
+fn fill(row: [int], other: [int]) {
+	row[0] = other[0]
+}
+
+fn main() {
+	let rows = [[0], [1], [2]]
+	let alias = rows[0]
+	parallel for i in 0..len(rows) {
+		fill(rows[i], alias)
+	}
+}

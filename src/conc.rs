@@ -1250,9 +1250,10 @@ fn both(stores: u8, seen: Option<u8>, sp: Span) -> u8 {
     }
     3
 }
-/// Stops when a struct stands twice in items from to to-1 of `es`, which the parts change in place (FDG1034).
+/// Stops when a struct or row stands twice in items from to to-1 of `es`, which the parts change in place (FDG1034).
 fn distinct(es: Expr, from: Expr, to: Expr, name: &str, sp: Span) -> Stmt {
-    stmt(SK::Expr(conc(op::DISTINCT, vec![es, from, to, text(format!("{} {name}", sp.line), sp)], sp, Ty::Void)), sp)
+    let op = if matches!(&es.ty, Ty::Arr(t) if matches!(**t, Ty::Arr(_))) { op::DISTINCT_ROWS } else { op::DISTINCT };
+    stmt(SK::Expr(conc(op, vec![es, from, to, text(format!("{} {name}", sp.line), sp)], sp, Ty::Void)), sp)
 }
 /// Calls `f` for every statement in `b`, also those in blocks and in arms of matches.
 fn each_stmt(b: &[Stmt], f: &mut dyn FnMut(&Stmt)) {

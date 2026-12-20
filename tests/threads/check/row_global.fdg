@@ -1,0 +1,14 @@
+// expect FDG0012
+var calls = 0
+
+fn fill(row: [int]) {
+	calls += 1
+	row[0] = 1
+}
+
+fn main() {
+	let rows = [[0], [1], [2]]
+	parallel for i in 0..len(rows) {
+		fill(rows[i])
+	}
+}

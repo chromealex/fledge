@@ -1,0 +1,11 @@
+// expect FDG0011
+fn fill(row: [int]) {
+	push(row, 1)
+}
+
+fn main() {
+	let rows = [[0], [1], [2]]
+	parallel for i in 0..len(rows) {
+		fill(rows[i])
+	}
+}

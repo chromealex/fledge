@@ -835,6 +835,47 @@ fn is_item(e: &Expr, own: Option<&Own>) -> bool {
     }
 }
 
+/// In `fill(rows[i], i)` prove that the selected row is the only shared
+/// object the part can access. The runtime checks row identity before any
+/// part starts. Neither the matrix nor a second view of a row may reach the
+/// helper, even just for reading. A resize also needs different memory rules.
+fn row_owner(p: &Prog, body: &[Stmt], index: usize, changes: &[Vec<bool>]) -> Option<crate::ast::Own> {
+    fn scalar(t: &Ty) -> bool {
+        t.is_integer() || t.small() || t.is_float() || *t == Ty::Bool
+    }
+    let [Stmt { k: SK::Expr(Expr { k: EK::Call(_, _, args, Callee::User(id)), .. }), .. }] = body else { return None };
+    let f = p.funcs.get(*id)?;
+    if f.ext.is_some() || f.ret_ty != Ty::Void { return None; }
+    let mut row = None;
+    for (j, arg) in args.iter().enumerate() {
+        if scalar(&arg.ty) && matches!(arg.k, EK::Var(..) | EK::Int(_) | EK::Float(_) | EK::Bool(_)) { continue; }
+        let EK::Index(a, k) = &arg.k else { return None };
+        let EK::Var(name, v) = &a.k else { return None };
+        if row.is_some() || *v >= index || !matches!(k.k, EK::Var(_, i) if i == index) ||
+            !matches!(&arg.ty, Ty::Arr(t) if scalar(t)) || !matches!(a.ty, Ty::Arr(_)) ||
+            changes.get(*id)?.get(j) != Some(&true) {
+            return None;
+        }
+        row = Some((j, *v, a.sp, name));
+    }
+    let (param, v, sp, name) = row?;
+    let mut safe = true;
+    visit(&f.body, &mut |node| {
+        safe &= match node {
+            Node::S(s) => !matches!(s.k, SK::Conc(..)),
+            Node::E(e) => match &e.k {
+                EK::Var(_, id) if *id == param => true,
+                EK::Call(_, _, _, Callee::Builtin(B::Len | B::Int | B::Long | B::U64 | B::Float | B::F32 |
+                    B::Sqrt | B::Floor | B::Max | B::Min | B::Abs)) => true,
+                EK::Var(..) | EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Bin(..) | EK::Neg(_) |
+                    EK::Not(_) | EK::Inv(_) | EK::Widen(_) | EK::Index(..) | EK::Match(_) => scalar(&e.ty),
+                _ => false,
+            }
+        };
+    });
+    safe.then(|| (Some((v, sp)), name.clone()))
+}
+
 /// FDG0011 and FDG0012 of parallel code: what it may change (spec/concurrency.md, "The rule").
 pub(super) fn races(p: &Prog) -> Vec<Diag> {
     let mut errs = vec![];
@@ -875,6 +916,9 @@ pub(super) fn races(p: &Prog) -> Vec<Diag> {
             match &**c {
                 Conc::For { body, id, end, each, own, .. } => {
                     let inside = |v: usize| v >= *id && v < *end;
+                    if !*each && own.get().is_none() {
+                        if let Some(row) = row_owner(p, body, *id, &ch) { _ = own.set(row); }
+                    }
                     let mut own = own.get().and_then(|o| o.0).map(|o| Own { es: o.0, i: *id, names: vec![] });
                     if own.is_some() {
                         visit(body, &mut |n| {

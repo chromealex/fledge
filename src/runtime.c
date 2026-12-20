@@ -7276,8 +7276,8 @@ static int64_t tn_twice(void *const *p, int64_t n) {
     free(seen);
     return r;
 }
-// `parallel for` changes items from to to-1 of a in place: no struct may stand there twice. what: "LINE NAME".
-static void tn_distinct(tn_arr *a, int64_t from, int64_t to, const tn_str *what) {
+// `parallel for` changes items from to to-1 of a in place: no struct or row may stand there twice. what: "LINE NAME".
+static void tn_distinct(tn_arr *a, int64_t from, int64_t to, const tn_str *what, int rows) {
     if (!a) return;
     // a part with an index outside of the array reports it, or has an `if` around its change
     if (from < 0) from = 0;
@@ -7292,6 +7292,11 @@ static void tn_distinct(tn_arr *a, int64_t from, int64_t to, const tn_str *what)
     // a text of the program has no zero byte at its end
     const char *name = (const char *)memchr(what->d, ' ', (size_t)what->len) + 1;
     int n = (int)(what->d + what->len - name);
+    if (rows) {
+        snprintf(m, sizeof m, "items %lld and %lld of %.*s are the same row; give each part a separate array or use `for`",
+                 (long long)(from + i), (long long)(from + k), n > 80 ? 80 : n, name);
+        tn_conc_fail("FDG1034", m, line);
+    }
     snprintf(m, sizeof m, "items %lld and %lld of %.*s are the same struct, and the parts of this `parallel for` change their items in place, so two parts would change it at the same time; give each item a struct of its own (a new one with the same values), or use `for`",
              (long long)(from + i), (long long)(from + k), n > 80 ? 80 : n, name);
     tn_conc_fail("FDG1034", m, line);
@@ -7301,7 +7306,7 @@ static void tn_distinct(tn_arr *a, int64_t from, int64_t to, const tn_str *what)
 TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
     switch (op) {
     case 0: return (int64_t)tn_par_for(a, b, (void *)c, d & 255, (int)(d >> 8));
-    case 38: tn_distinct((tn_arr *)a, b, c, (tn_str *)d); return 0;
+    case 38: case 41: tn_distinct((tn_arr *)a, b, c, (tn_str *)d, op == 41); return 0;
     case 37: return (int64_t)tn_hand((void *)a); // a function value for C code that calls it on other threads
     case 36: { // the same array data under two names?
         tn_arr *x = (tn_arr *)a, *y = (tn_arr *)b;
