@@ -26,6 +26,7 @@ pub const MODULES: &[Module] = &[
     module!("crypto"),
     module!("csv"),
     module!("encoding"),
+    module!("fixed"),
     module!("fs"),
     module!("html"),
     module!("http"),
