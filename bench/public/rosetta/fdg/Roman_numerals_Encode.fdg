@@ -12,8 +12,6 @@ fn roman(n: int) -> str {
 	return out
 }
 
-fn main() {
-	for n in [1990, 2008, 1666] {
-		print($"{n} = {roman(n)}")
-	}
+for n in [1990, 2008, 1666] {
+	print($"{n} = {roman(n)}")
 }

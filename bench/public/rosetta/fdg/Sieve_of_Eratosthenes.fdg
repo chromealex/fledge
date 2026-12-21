@@ -14,6 +14,4 @@ fn primes(limit: int) -> [int] {
 	return out
 }
 
-fn main() {
-	print(join(map(primes(100), p => str(p)), " "))
-}
+print(join(map(primes(100), p => str(p)), " "))

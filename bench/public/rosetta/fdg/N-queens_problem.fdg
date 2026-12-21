@@ -1,4 +1,4 @@
-fn solve(n: int, row: int, cols: [int]) -> int {
+fn solve(n, row: int, cols: [int]) -> int {
 	if row==n {
 		return 1
 	}
@@ -6,9 +6,7 @@ fn solve(n: int, row: int, cols: [int]) -> int {
 	for c in 0..n {
 		var safe = true
 		for r in 0..row {
-			if cols[r]==c||abs(cols[r]-c)==row-r {
-				safe = false
-			}
+			safe = safe&&cols[r]!=c&&abs(cols[r]-c)!=row-r
 		}
 		if safe {
 			cols[row] = c
@@ -18,8 +16,6 @@ fn solve(n: int, row: int, cols: [int]) -> int {
 	return count
 }
 
-fn main() {
-	for n in 1..11 {
-		print($"{n}: {solve(n, 0, array(n, 0))}")
-	}
+for n in 1..11 {
+	print($"{n}: {solve(n, 0, array(n, 0))}")
 }

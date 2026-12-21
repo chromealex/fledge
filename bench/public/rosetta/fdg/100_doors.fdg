@@ -1,15 +1,13 @@
-fn main() {
-	let open = array(101, false)
-	for pass in 1..101 {
-		var d = pass
-		while d<=100 {
-			open[d] = !open[d]
-			d += pass
-		}
+let open = array(101, false)
+for pass in 1..101 {
+	var d = pass
+	while d<=100 {
+		open[d] = !open[d]
+		d += pass
 	}
-	for d in 1..101 {
-		if open[d] {
-			print($"door {d} is open")
-		}
+}
+for d in 1..101 {
+	if open[d] {
+		print($"door {d} is open")
 	}
 }

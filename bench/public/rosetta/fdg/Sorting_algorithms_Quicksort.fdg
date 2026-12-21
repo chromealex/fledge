@@ -3,19 +3,14 @@ fn quicksort(a: [int]) -> [int] {
 		return a
 	}
 	let pivot = a[len(a)/2]
-	let less = quicksort(filter(a, x => x<pivot))
-	let same = filter(a, x => x==pivot)
-	let more = quicksort(filter(a, x => x>pivot))
-	var out = less
-	for x in same {
+	var out = quicksort(filter(a, x => x<pivot))
+	for x in filter(a, x => x==pivot) {
 		push(out, x)
 	}
-	for x in more {
+	for x in quicksort(filter(a, x => x>pivot)) {
 		push(out, x)
 	}
 	return out
 }
 
-fn main() {
-	print(join(map(quicksort([4, 65, 2, -31, 0, 99, 2, 83, 782, 1]), x => str(x)), " "))
-}
+print(join(map(quicksort([4, 65, 2, -31, 0, 99, 2, 83, 782, 1]), x => str(x)), " "))

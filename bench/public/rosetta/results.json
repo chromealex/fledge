@@ -1,6 +1,6 @@
 {
  "100_doors": {
-  "Fledge": 83,
+  "Fledge": 70,
   "Python": {
    "min": 21,
    "median": 43.0,
@@ -28,7 +28,7 @@
   }
  },
  "Ackermann_function": {
-  "Fledge": 108,
+  "Fledge": 79,
   "Python": {
    "min": 52,
    "median": 69,
@@ -61,7 +61,7 @@
   }
  },
  "Binary_search": {
-  "Fledge": 144,
+  "Fledge": 117,
   "Python": {
    "min": 75,
    "median": 96,
@@ -94,7 +94,7 @@
   }
  },
  "Caesar_cipher": {
-  "Fledge": 160,
+  "Fledge": 125,
   "Python": {
    "min": 107,
    "median": 114.0,
@@ -127,7 +127,7 @@
   }
  },
  "FizzBuzz": {
-  "Fledge": 79,
+  "Fledge": 44,
   "Python": {
    "min": 30,
    "median": 58.0,
@@ -160,7 +160,7 @@
   }
  },
  "Greatest_common_divisor": {
-  "Fledge": 71,
+  "Fledge": 36,
   "Python": {
    "min": 4,
    "median": 21,
@@ -193,7 +193,7 @@
   }
  },
  "Levenshtein_distance": {
-  "Fledge": 189,
+  "Fledge": 150,
   "Python": {
    "min": 141,
    "median": 231,
@@ -226,7 +226,7 @@
   }
  },
  "N-queens_problem": {
-  "Fledge": 159,
+  "Fledge": 140,
   "Python": {
    "min": 39,
    "median": 132,
@@ -254,7 +254,7 @@
   }
  },
  "Roman_numerals_Encode": {
-  "Fledge": 177,
+  "Fledge": 170,
   "Python": {
    "min": 12,
    "median": 345.0,
@@ -287,7 +287,7 @@
   }
  },
  "Sieve_of_Eratosthenes": {
-  "Fledge": 114,
+  "Fledge": 106,
   "Python": {
    "min": 28,
    "median": 180.5,
@@ -320,7 +320,7 @@
   }
  },
  "Sorting_algorithms_Quicksort": {
-  "Fledge": 161,
+  "Fledge": 139,
   "Python": {
    "min": 64,
    "median": 85.0,
@@ -353,7 +353,7 @@
   }
  },
  "Towers_of_Hanoi": {
-  "Fledge": 87,
+  "Fledge": 73,
   "Python": {
    "min": 89,
    "median": 205,
