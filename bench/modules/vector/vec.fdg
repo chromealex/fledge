@@ -5,13 +5,8 @@
 use vector
 
 fn particles(n: int, steps: int) {
-	let pos = array(n, vec3(0.0))
-	let vel = array(n, vec3(0.0))
-	for i in 0..n {
-		let f = float(i)
-		pos[i] = vec3(f*0.001, 1.0+f*0.0001, -f*0.002)
-		vel[i] = vec3(1.0, f*0.0003, 0.5)
-	}
+	let pos = map(range(0, n), i => vec3(float(i)*0.001, 1.0+float(i)*0.0001, -float(i)*0.002))
+	let vel = map(range(0, n), i => vec3(1.0, float(i)*0.0003, 0.5))
 	let g = vec3(0.0, -9.81, 0.0)
 	let dt: f32 = 0.001
 	for s in 0..steps {
@@ -27,30 +22,20 @@ fn particles(n: int, steps: int) {
 			pos[i] = p
 		}
 	}
-	var sx = 0.0
-	var sy = 0.0
-	var sz = 0.0
-	for p in pos {
-		sx += f64(p.x)
-		sy += f64(p.y)
-		sz += f64(p.z)
-	}
-	print(str(long(sx*1000.0))+" "+str(long(sy*1000.0))+" "+str(long(sz*1000.0)))
+	let sx = sum(pos, p => f64(p.x))
+	let sy = sum(pos, p => f64(p.y))
+	let sz = sum(pos, p => f64(p.z))
+	print($"{long(sx*1000.0)} {long(sy*1000.0)} {long(sz*1000.0)}")
 }
 
 fn transform(n: int, frames: int) {
-	let pts = array(n, vec3(0.0))
-	for i in 0..n {
-		let f = float(i)
-		pts[i] = vec3(f*0.0001-5.0, float(i%100)*0.1-5.0, float(i%37)*0.2-3.0)
-	}
+	let pts = map(range(0, n), i => vec3(float(i)*0.0001-5.0, float(i%100)*0.1-5.0, float(i%37)*0.2-3.0))
 	let axis = normalize(vec3(0.3, 1.0, 0.2))
 	let proj = vector.perspective(1.0, 16.0/9.0, 0.1, 100.0)
 	var acc = 0.0
 	for fr in 0..frames {
 		let t = float(fr)*0.01
-		let q = vector.quat_axis_angle(axis, t)
-		let model = vector.translation(vec3(0.0, 0.0, -10.0-t))*vector.rotation(q)
+		let model = vector.translation(vec3(0.0, 0.0, -10.0-t))*vector.rotation(vector.quat_axis_angle(axis, t))
 		let view = vector.look_at(vec3(t, 2.0, 5.0), vec3(0.0, 0.0, -10.0), vec3(0.0, 1.0, 0.0))
 		let mvp = proj*(view*model)
 		for p in pts {
@@ -63,9 +48,5 @@ fn transform(n: int, frames: int) {
 
 fn main() {
 	let a = args()
-	if a[0]=="particles" {
-		particles(int(a[1]), int(a[2]))
-	} else {
-		transform(int(a[1]), int(a[2]))
-	}
+	match a[0] { "particles" => particles(int(a[1]), int(a[2])), _ => transform(int(a[1]), int(a[2])) }
 }
