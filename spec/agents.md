@@ -43,7 +43,7 @@ Every answer has `ok`. Exit codes: 0; 1 when `ok` is false or the name is unknow
 | `impact` | `changed affected:[{name file at steps}] tests programs:[file]` |
 | `verify` | `programs errors unformatted tests:{selected of passed failed}`, `warnings` if any |
 | `fix --preview` | `fixed written edits:[{file at old new}]`, `errors` that are left |
-| `rename` | `name kind file at new renamed written edits:[{file at old new}]`; `renamed` counts the places |
+| `rename` | `name kind file at new with:[{file at}] renamed written edits:[{file at old new}]`; `renamed` counts the places |
 | `spec --json` | `pages:[{page title tokens}]`; `page sections:[{section text}]`; `page section text` |
 
 `kind` is fn, test, struct, enum, const, var, field or variant. Errors and failed tests look as in `fledge spec tools`,
@@ -63,11 +63,11 @@ Each program runs its tests in a process of its own, for at most `--timeout` sec
 of all programs of `PATH`. Then it checks them again. Nothing is written without `--write`, and nothing at all when:
 
 - a program gets errors it did not have: `"ok":false` with the `errors` (exit 1), for example when `NEW` is taken;
-- a use would then mean another definition, or the name is used where it is not written (an operator, an `impl`
-  of an interface): FDG0000 (exit 2). Rename the function of an interface and its `impl`s by hand, then `verify`;
+- a use would then mean another definition, or the name is used where it is not written (an operator): FDG0000 (exit 2);
 - `NEW` is no name or a keyword, `NAME` is a test, `main`, or in a standard module or a package: FDG0000.
 
-Comments and strings are not changed, except names inside `$"{...}"`.
+A function of an interface is renamed with the functions of that name in its `impl`s, and the other way round;
+`with` lists their places. Comments and strings are not changed, except names inside `$"{...}"`.
 
 ## MCP
 

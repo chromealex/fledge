@@ -253,10 +253,14 @@ def interfaces(d):
     same("tests of a function of an impl", tests("draw.fdg:17"), ["dynamic", "static"])
     same("tests of an operator", tests("+"), ["plus"])
     run(d, "rename", "+", "plus", code=2)
-    # a function of an impl alone: the interface would lose it, so nothing is renamed
-    r = run(d, "rename", "draw.fdg:17", "size", "--write", code=1)
-    same("a rename that breaks an impl", (r["ok"], r["written"], r["errors"][0]["file"]), (False, False, "draw.fdg"))
-    if "size" in open(f"{d}/draw.fdg").read():
+    # a function of an impl goes with the interface's and the other impls'
+    r = run(d, "rename", "draw.fdg:17", "size")
+    same("rename of a function of an impl", (r["renamed"], r["with"], sorted({(e["file"], e["at"]) for e in r["edits"]})),
+         (5, [{"file": "draw.fdg", "at": "4"}, {"file": "draw.fdg", "at": "11"}], [("draw.fdg", "11"), ("draw.fdg", "17"), ("draw.fdg", "23"), ("draw.fdg", "4"), ("main.fdg", "10")]))
+    same("the same from the interface", run(d, "rename", "draw.fdg:4", "size")["edits"], r["edits"])
+    r = run(d, "rename", "draw.fdg:4", "name", "--write", code=1)
+    same("a rename to a taken name of the interface", (r["ok"], r["written"]), (False, False))
+    if "fn name(c: kinds.Circle)" in open(f"{d}/draw.fdg").read():
         fail("a refused rename was written")
     same("verify of a change behind an interface", run(d, "verify", "--changed", "pi", "main.fdg")["tests"]["selected"], 1)
     u = run(d, "query", "uses", "Shape")

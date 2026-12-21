@@ -214,6 +214,8 @@ struct Graph {
     by_name: HashMap<String, usize>,
     defs: Vec<Def>,
     uses: Vec<Use>,
+    /// a function of an interface and a function of an `impl` of it with the same name
+    family: Vec<(usize, usize)>,
 }
 
 fn p(t: &[Tok], k: usize, x: &str) -> bool {
@@ -361,6 +363,26 @@ impl Graph {
             };
             if kind != "test" {
                 ids.entry((k, name)).or_default().push(id);
+            }
+        }
+        // the functions of an interface and those of its impls, which a rename changes together
+        let def_at = |g: &Graph, sp: Span| {
+            if sp.e <= sp.s || sp.e > files.src.len() {
+                return None;
+            }
+            let k = files.at(sp.s);
+            let (defs, at) = (&g.files[map[k].0].defs, sp.s - files.all[k].base);
+            defs.binary_search_by_key(&at, |d| g.defs[*d].at).ok().map(|i| defs[i])
+        };
+        for im in &prog.impls {
+            let Some(i) = im.of else { continue };
+            for m in &prog.ifaces[i].members {
+                let Some(a) = def_at(self, m.f.sp) else { continue };
+                for f in im.fns.iter().filter_map(|f| prog.funcs.get(*f)).filter(|f| f.sp.e > f.sp.s && f.sp.e <= files.src.len() && files.src[f.sp.s..f.sp.e] == files.src[m.f.sp.s..m.f.sp.e]) {
+                    if let Some(b) = def_at(self, f.sp) {
+                        self.family.push((a, b));
+                    }
+                }
             }
         }
         let members = crate::lsp::member_uses(files, &prog);
@@ -825,13 +847,29 @@ pub fn rename(name: &str, new: &str, path: &str, write: bool) -> R {
     if old == "main" && x.kind == "fn" {
         return refuse("`main` is where a program starts".into());
     }
-    // every place: the definition and the uses, by file
-    let mut at: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
-    match word_in(&g.files[x.file], x.at, x.at + old.len(), &old)[..] {
-        [o] => drop(at.entry(x.file).or_default().insert(o)),
-        _ => return refuse(format!("cannot find the name of `{name}` in its file")),
+    // a function of an interface goes with those of its impls
+    let mut all = BTreeSet::from([d]);
+    loop {
+        let more: Vec<usize> = g.family.iter().filter(|(a, b)| all.contains(a) != all.contains(b)).map(|(a, b)| if all.contains(a) { *b } else { *a }).collect();
+        if more.is_empty() {
+            break;
+        }
+        all.extend(more);
     }
-    let uses: BTreeSet<(usize, usize, usize)> = g.uses.iter().filter(|u| u.to == d).map(|u| (u.file, u.s, u.e)).collect();
+    // every place: the definitions and the uses, by file
+    let mut at: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+    for &t in &all {
+        let y = &g.defs[t];
+        let f = &g.files[y.file];
+        if f.std || !writable(Path::new(&f.shown)) || f.shown.starts_with('@') {
+            return refuse(format!("`{name}` goes with {} in {}, which is not changed here", g.full(t), f.name));
+        }
+        match word_in(f, y.at, y.at + old.len(), &old)[..] {
+            [o] => drop(at.entry(y.file).or_default().insert(o)),
+            _ => return refuse(format!("cannot find the name of `{}` in its file", g.full(t))),
+        }
+    }
+    let uses: BTreeSet<(usize, usize, usize)> = g.uses.iter().filter(|u| all.contains(&u.to)).map(|u| (u.file, u.s, u.e)).collect();
     for &(file, us, ue) in &uses {
         let found = word_in(&g.files[file], us, ue, &old);
         // the name itself, or the last of `a.b.name`; a call of another function of the same name comes after it
@@ -864,6 +902,14 @@ pub fn rename(name: &str, new: &str, path: &str, write: bool) -> R {
         over.insert(f.shown.clone(), text);
     }
     v.push(("new", s(new)));
+    if all.len() > 1 {
+        // the others: the interface's function and the impls'
+        let with = all.iter().filter(|t| **t != d).map(|t| {
+            let y = &g.defs[*t];
+            obj(vec![("file", s(g.files[y.file].name.clone())), ("at", s(g.line(y.file, y.at).to_string()))])
+        });
+        v.push(("with", J::Arr(with.collect())));
+    }
     v.push(("renamed", num(places)));
     // check the result: no program gets errors, and the uses are the same
     let h = Graph::over(path, "", &over)?;
@@ -878,16 +924,17 @@ pub fn rename(name: &str, new: &str, path: &str, write: bool) -> R {
         };
         errors = Some(parse(&crate::diag::report(&files, &e)).unwrap_or(J::Null).get("errors").clone());
     } else {
-        // where the definition is now
-        let shift: usize = at[&x.file].iter().filter(|o| **o < x.at).count();
-        let now = x.at + shift * new.len() - shift * old.len();
-        let file = h.by_name.get(&g.files[x.file].name).copied();
-        let e = file.and_then(|f| h.files[f].defs.iter().copied().find(|e| h.defs[*e].at == now));
+        // where each definition is now, and whether it has the same uses
         let count = |g: &Graph, d: usize| g.uses.iter().filter(|u| u.to == d).map(|u| (u.file, u.line)).collect::<BTreeSet<_>>().len();
-        let lost = match e {
-            None => true,
-            Some(e) => count(&h, e) != count(&g, d) || h.uses.len() != g.uses.len(),
-        };
+        let lost = h.uses.len() != g.uses.len()
+            || all.iter().any(|&t| {
+                let y = &g.defs[t];
+                let shift = at[&y.file].iter().filter(|o| **o < y.at).count();
+                let now = y.at + shift * new.len() - shift * old.len();
+                let file = h.by_name.get(&g.files[y.file].name).copied();
+                let e = file.and_then(|f| h.files[f].defs.iter().copied().find(|e| h.defs[*e].at == now));
+                e.is_none_or(|e| count(&h, e) != count(&g, t))
+            });
         if lost {
             return refuse(format!("after renaming `{name}` to `{new}` other code would mean another definition, or this one would lose uses; choose another name"));
         }
