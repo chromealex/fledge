@@ -80,6 +80,16 @@ jobs:
         with:
           rust: 'true'
           libs: 'true'
+      # the same C libraries on Windows x64 (UCRT64: the MSYS2 of the image has no MINGW64 packages any more);
+      # tools/win_test_libs.sh puts only their DLLs on PATH
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        if: runner.os == 'Windows' && runner.arch == 'X64' && env.PART != 'graphics'
+        with:
+          msystem: UCRT64
+          release: false
+          update: true # the package list of the image may be old
+          install: mingw-w64-ucrt-x86_64-libzip mingw-w64-ucrt-x86_64-libsodium
       - name: Rust for MinGW (Windows x64)
         if: runner.os == 'Windows' && runner.arch == 'X64'
         run: |
@@ -96,7 +106,11 @@ jobs:
               # growth.sh exercises both zip and inflate. The SDK only provides zlib.
               brew list --versions libzip >/dev/null 2>&1 || brew install libzip
               ;;
-            Windows) echo "zlib is not installed on Windows: no test links it"; which gcc; gcc --version ;;
+            Windows)
+              which gcc; gcc --version
+              # libzip, libsodium and libpq with their DLLs; the PostgreSQL of the x64 image ($PGBIN) for the server
+              [ "$PART" = graphics ] || bash tools/win_test_libs.sh "${{ steps.msys2.outputs.msys2-location }}"
+              ;;
           esac
       - name: build
         id: build
