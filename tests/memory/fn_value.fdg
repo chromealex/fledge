@@ -1,0 +1,19 @@
+// A loop calls a function that stores what a function value makes (tests/ok/keep_fn_value.fdg): about 140 MB before.
+struct All {
+	cur: [int]
+}
+
+fn fill(all: All, f: fn(int) -> [int], i: int) {
+	all.cur = f(i)
+}
+
+fn main() {
+	let all = All { cur: [] }
+	var s: long = 0
+	let g: fn(int) -> [int] = i => [i, i+1, i+2, i+3, i+4, i+5, i+6, i+7]
+	for i in 0..2000000 {
+		fill(all, g, i)
+		s += all.cur[7]
+	}
+	print(s)
+}

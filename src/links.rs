@@ -379,12 +379,13 @@ impl<'a> Walk<'a> {
                 self.expr(f, x);
                 Some(OLD)
             }
-            // a function value of a quiet type stores nothing anywhere and gives back a number
+            // a function value of a quiet type stores nothing anywhere and gives back a number, or data that it made
+            // (fast.rs, `Facts::with`)
             EK::CallFn(g, a) if self.h.quiet.contains(&g.ty) => {
                 std::iter::once(&**g).chain(a).for_each(|x| {
                     self.expr(f, x);
                 });
-                None
+                holds.then(|| self.made())
             }
             // what any other function value does is not known
             EK::CallFn(g, a) => {

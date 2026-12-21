@@ -1517,6 +1517,8 @@ fn new_value(p: &Prog, values: &Vals, e: &Expr, depth: usize) -> bool {
             let reach = |t: &Ty| holds(p, t, &of, &mut HashSet::new());
             !f.locals[..f.nparams].iter().any(reach) && !calls(p, *g).iter().any(|t| reach(t))
         }
+        // as a call of a function: of each function that the program makes a value of this type of (`fresh_fn`)
+        EK::CallFn(g, _) => fresh_fn(p, values, &g.ty) && one_place(p, &e.ty, true, &mut HashSet::new()),
         // what a `match` takes out of a new value is a part of it
         EK::Match(m) => {
             new_value(p, values, &m.on, depth + 1)
@@ -1532,6 +1534,82 @@ fn new_value(p: &Prog, values: &Vals, e: &Expr, depth: usize) -> bool {
     }
 }
 
+/// For each type of function value, the functions that the program makes values of it of, each with the types of what it
+/// captures; None when C or JavaScript may give one too (of exported functions' parameters, of what C functions give).
+pub type Makers = HashMap<Ty, Option<Vec<(usize, Vec<Ty>)>>>;
+pub fn makers(p: &Prog) -> Makers {
+    fn go(e: &Expr, out: &mut Makers) {
+        let made = match &e.k {
+            EK::Func(f) => Some((*f, vec![])),
+            EK::Closure(f, caps) => Some((*f, caps.iter().map(|c| c.ty.clone()).collect())),
+            _ => None,
+        };
+        if let Some(m) = made {
+            if let Some(v) = out.entry(e.ty.clone()).or_insert_with(|| Some(vec![])) {
+                v.push(m);
+            }
+        }
+        parts(e, &mut |x| go(x, out));
+    }
+    fn block(b: &[Stmt], out: &mut Makers) {
+        for s in b {
+            exprs(s).iter().for_each(|e| go(e.0, out));
+            blocks(s).into_iter().for_each(|b| block(b, out));
+        }
+    }
+    // the types of function values in a type, also in the fields of its structs and the values of its enums
+    fn fns(p: &Prog, t: &Ty, out: &mut HashSet<Ty>, seen: &mut HashSet<Ty>) {
+        if !seen.insert(t.clone()) {
+            return;
+        }
+        match t {
+            Ty::Fn(ps, r) => {
+                out.insert(t.clone());
+                ps.iter().for_each(|x| fns(p, x, out, seen));
+                fns(p, r, out, seen);
+            }
+            Ty::Arr(x) => fns(p, x, out, seen),
+            Ty::Map(k, v) => {
+                fns(p, k, out, seen);
+                fns(p, v, out, seen);
+            }
+            Ty::Struct(i) => p.structs[*i].tys.iter().for_each(|x| fns(p, x, out, seen)),
+            Ty::Enum(i, _) => p.enums[*i].variants.iter().flat_map(|v| v.tys.iter()).for_each(|x| fns(p, x, out, seen)),
+            _ => {}
+        }
+    }
+    let mut out = Makers::new();
+    p.funcs.iter().for_each(|f| block(&f.body, &mut out));
+    p.globals.iter().for_each(|g| go(&g.val, &mut out));
+    let (mut foreign, mut seen) = (HashSet::new(), HashSet::new());
+    for (i, _) in crate::export::exports(p) {
+        p.funcs[i].locals[..p.funcs[i].nparams].iter().for_each(|t| fns(p, t, &mut foreign, &mut seen));
+    }
+    p.funcs.iter().filter(|f| f.ext.is_some()).for_each(|f| fns(p, &f.ret_ty, &mut foreign, &mut seen));
+    for t in foreign {
+        out.insert(t, None);
+    }
+    out
+}
+/// Does a call of a function value of type `t` give back data that it made, as `new_value` asks of a call of a function: the
+/// program makes values of `t` only of its own functions, and none of them can reach data of the result's type through
+/// its parameters, what it captures, module-level variables or C code?
+pub fn fresh_fn(p: &Prog, values: &Vals, t: &Ty) -> bool {
+    let (Ty::Fn(_, r), Some(Some(fs))) = (t, values.2.get(t)) else { return false };
+    let mut of = HashSet::new();
+    if fs.is_empty() || scalar(r) || !one_place(p, r, true, &mut of) {
+        return false;
+    }
+    let reach = |t: &Ty| holds(p, t, &of, &mut HashSet::new());
+    fs.iter().all(|(h, caps)| {
+        let f = &p.funcs[*h];
+        // the first parameter of a function made from an inline function is the function value itself: what it gives is
+        // made anew by this same rule
+        let params = &f.locals[..f.nparams];
+        let params = if params.first() == Some(t) { &params[1..] } else { params };
+        f.ext.is_none() && !caps.iter().any(reach) && !params.iter().any(reach) && !calls(p, *h).iter().any(|t| reach(t))
+    })
+}
 /// `let b = [..]` directly in the body of a function, then one store of b into other data after it, also directly in the
 /// body (`all.cur = b`): b and the store's address, when b is used only so. Then a function that stores into the data of
 /// its parameters (`Facts::pkeep`) makes b in the arena of that data (`Walk::born_outer`), as `born` does in a loop.
