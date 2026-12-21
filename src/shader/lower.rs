@@ -327,6 +327,12 @@ pub struct Lower<'a> {
     gpu: bool,
     /// depth of inline functions, whose parameters have no types before checking
     in_fun: usize,
+    /// the type of the items an inline function about to be lowered gets (the array of map, sum, ...), and the
+    /// type of the value of the last one lowered
+    fun_item: G,
+    fun_value: G,
+    /// the array that the built-in map being lowered gives
+    mapped: Option<G>,
     /// where the entry points start
     entries: HashSet<usize>,
     /// stage of each entry point, by where it starts
@@ -439,6 +445,9 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         funcs: HashMap::new(),
         file: 0,
         in_fun: 0,
+        fun_item: G::Other,
+        fun_value: G::Other,
+        mapped: None,
         consts: HashMap::new(),
         scopes: vec![],
         params: HashSet::new(),
@@ -1571,12 +1580,14 @@ impl Lower<'_> {
             }
             EK::Fun(ps, body) => {
                 self.no_gpu(sp, "an inline function");
-                let sc = ps.iter().map(|p| (p.0.clone(), G::Other)).collect();
+                let item = std::mem::replace(&mut self.fun_item, G::Other);
+                let sc = ps.iter().map(|p| (p.0.clone(), item.clone())).collect();
                 self.scopes.push(sc);
                 self.in_fun += 1;
-                self.ex(body);
+                let v = self.ex(body);
                 self.in_fun -= 1;
                 self.scopes.pop();
+                self.fun_value = v;
                 G::Other
             }
             EK::Match(m) => {
@@ -1609,6 +1620,7 @@ impl Lower<'_> {
         let before = self.errs.len();
         let had = matches!(&e.k, EK::Call(_, _, a, _) if !a.is_empty());
         let g = self.call_inner(e);
+        let g = self.mapped.take().unwrap_or(g);
         // after an error, the checker should not report the same call again
         if self.errs.len() > before && had && matches!(&e.k, EK::Call(_, _, a, _) if a.is_empty()) {
             *e = mk(EK::Known, e.sp);
@@ -1622,8 +1634,22 @@ impl Lower<'_> {
         let (name, nsp) = (name.clone(), *nsp);
         let mut at = G::Other;
         let mut ts: Vec<G> = Vec::with_capacity(args.len());
+        // the items of the array are what an inline function of map, sum, sort_by, ... gets, and map gives an array
+        // of its values
+        let each = matches!(name.as_str(), "map" | "filter" | "any" | "all" | "count" | "sum" | "sort_by");
+        let mut made = None;
         for a in args.iter_mut() {
+            let fun = matches!(a.k, EK::Fun(..));
+            if each && fun && ts.len() == 1 {
+                if let G::Buf(t) = &ts[0] {
+                    self.fun_item = (**t).clone();
+                }
+                self.fun_value = G::Other;
+            }
             ts.push(self.ex(a));
+            if each && fun && ts.len() == 2 && name == "map" && self.fun_value.is_value() {
+                made = Some(G::Buf(Box::new(std::mem::replace(&mut self.fun_value, G::Other))));
+            }
             if ts.len() == 1 {
                 at = std::mem::replace(&mut self.index_ty, G::Other);
             }
@@ -1654,6 +1680,7 @@ impl Lower<'_> {
             }
             return r;
         }
+        self.mapped = made;
         let lit = |e: &Expr| matches!(e.k, EK::Int(_));
         let args = std::mem::take(args);
         let mut rewrite = |l: &mut Self, helper: String, args: Vec<Expr>| {

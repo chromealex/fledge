@@ -493,9 +493,10 @@ fn main() {
     let v = vec3(1.0) + vec2(1.0)
 }
 F
+# map, sum, ... give the items of an array of vectors to an inline function; a function value alone has no such type
 expect FDG0006 "parameter of an inline function" <<'F'
 fn main() {
-    let w = map([vec2(1.0)], v => v + vec2(2.0))
+    let f: fn(vec2) -> vec2 = v => v + vec2(2.0)
 }
 F
 expect FDG0006 "vec3 needs 3 numbers" <<'F'
