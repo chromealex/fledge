@@ -54,6 +54,10 @@ Memory is given back by regions, never one value at a time:
   The compiler follows each way one value gets into another, through functions and recursion too; a struct
   that holds one array from before the loop counts as old. Unknown, so old: module-level variables, captured
   values, results of function values, data of other threads.
+- **Calls of function values.** A round that calls a function value frees what it made when no function that the
+  program makes a value of that type keeps anything, and the type gives back a number, bool or nothing:
+  `on(lines[i])` in a loop over the lines of a stream, as `llm.stream` calls `on_text`. Values that C or
+  JavaScript give have unknown functions, so their types do not count. See tests/memory/stream_callback.fdg.
 - **Long temporaries.** A text read by `read_file` (or trimmed, replaced, upper- or lower-cased from one) that only
   one `split`, `trim`, `replace`, `upper` or `lower` sees is freed right after that call. Files of 2 MB and more are
   read into pages of their own, which go back to the system when they are freed.
