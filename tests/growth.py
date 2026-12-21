@@ -73,7 +73,7 @@ VALUES = {
     "{str: str}": '{"a": "1", "b": "2"}', "vec3": "vec3(0.0, 1.0, 0.5)", "vec4": "vec4(0.0, 0.0, 0.0, 1.0)", "mat4": "vector.identity()",
     "json.Value": 'json.parse("[1,{\\"a\\":[true,null]}]")?', "json.Reader": 'json.reader("[1, 2]")', "json.ptr": "json.writer()",
     "csv.Reader": 'csv.reader("a,b\\n1,2\\n")',
-    "regex.Scan": 'regex.scan("a+", "baab")',
+    "regex.Scan": 'regex.scan("a+", "baab")', "unicode.Scan": 'unicode.scan("aé")',
     "url.Url": 'url.parse("https://a.b/c?d=e#f")?', "image.Image": "image.new(8, 8, 0)",
     "inflate.Stream": "inflate.open(inflate.Format.Gzip, 1000)?", "inflate.Format": "inflate.Format.Gzip",
     "cli.Options": 'cli.options("p", "about")', "log.Level": "log.Level.Debug", "reflect.Reader": "reflect.reader(array(64, 0))",

@@ -10,7 +10,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__wasi__) && !defined(__EMSCRIPTEN__) // big blocks from mmap, given back at once
+#define JS_MAP 1
 #include <sys/mman.h>
 #endif
 
@@ -35,7 +36,7 @@ typedef struct {
 static js_block *js_new(size_t cap) {
     js_block *b;
     size_t mapped = 0;
-#ifndef _WIN32
+#ifdef JS_MAP
     if (cap >= JS_MOST) {
         mapped = (sizeof *b + cap + 16383) & ~(size_t)16383;
         b = mmap(0, mapped, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -60,7 +61,7 @@ void *fdg_json_out(void) {
     return o;
 }
 static void js_free(js_block *b) {
-#ifndef _WIN32
+#ifdef JS_MAP
     if (b->mapped) { munmap(b, b->mapped); return; }
 #endif
     free(b);
