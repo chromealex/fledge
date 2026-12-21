@@ -269,89 +269,89 @@
   "interp_label": "Json 1 x 100"
  },
  "CD": {
-  "date": "2026-12-21 01:38",
-  "load_before": 18.0,
+  "date": "2026-12-21 11:13",
+  "load_before": 38.3,
   "compiled": {
    "Fledge release": {
-    "s": 0.4564,
-    "mb": 186.03125,
+    "s": 0.2567,
+    "mb": 3.765625,
     "runs": 5
    },
    "Fledge fast": {
-    "s": 0.6135,
-    "mb": 188.703125,
+    "s": 0.6194,
+    "mb": 191.546875,
     "runs": 5
    },
    "C++": {
-    "s": 0.3086,
-    "mb": 12.28125,
+    "s": 0.3133,
+    "mb": 9.75,
     "runs": 5
    },
    "Java": {
-    "s": 0.3552,
-    "mb": 185.921875,
+    "s": 0.3599,
+    "mb": 184.65625,
     "runs": 5
    },
    "C#": {
-    "s": 0.6629,
-    "mb": 46.1875,
+    "s": 0.6511,
+    "mb": 45.9375,
     "runs": 5
    }
   },
   "interp": {
    "Fledge interp": {
-    "s": 1.0107,
-    "mb": 153.171875,
+    "s": 1.016,
+    "mb": 153.1875,
     "runs": 5
    },
    "Fledge run": {
-    "s": 0.0904,
-    "mb": 180.625,
+    "s": 0.0909,
+    "mb": 181.375,
     "runs": 5
    },
    "Node.js": {
-    "s": 0.1136,
-    "mb": 67.359375,
+    "s": 0.114,
+    "mb": 67.5625,
     "runs": 5
    },
    "Bun": {
-    "s": 0.0832,
-    "mb": 57.703125,
+    "s": 0.0864,
+    "mb": 57.484375,
     "runs": 5
    },
    "Python": {
-    "s": 2.7866,
-    "mb": 17.640625,
+    "s": 2.7848,
+    "mb": 17.65625,
     "runs": 5
    },
    "PyPy": {
-    "s": 0.5777,
-    "mb": 77.40625,
+    "s": 0.6013,
+    "mb": 77.390625,
     "runs": 5
    },
    "Ruby": {
-    "s": 0.5786,
-    "mb": 20.578125,
+    "s": 0.587,
+    "mb": 20.375,
     "runs": 5
    },
    "Lua": {
-    "s": 1.4781,
-    "mb": 22.484375,
+    "s": 1.5109,
+    "mb": 21.65625,
     "runs": 5
    },
    "LuaJIT": {
-    "s": 0.4145,
-    "mb": 9.21875,
+    "s": 0.4296,
+    "mb": 9.03125,
     "runs": 5
    }
   },
   "native": true,
   "under_load": true,
-  "interleaved": true,
-  "load_after": 15.2,
-  "samples_file": "cd-tag-21dec.jsonl",
   "compiled_label": "CD 10 x 250",
-  "interp_label": "CD 1 x 250"
+  "interp_label": "CD 1 x 250",
+  "interleaved": true,
+  "load_after": 21.6,
+  "samples_file": "cd-all-21dec.jsonl"
  },
  "Havlak": {
   "date": "2026-12-20 22:28",

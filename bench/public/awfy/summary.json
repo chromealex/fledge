@@ -4,6 +4,7 @@
    "DeltaBlue (0.124 vs C++ 0.172)",
    "Richards (0.445 vs Java 0.562)",
    "Json (0.301 vs C++ 0.321)",
+   "CD (0.257 vs C++ 0.313)",
    "Havlak (0.503 vs Java 0.572)",
    "Sieve (0.301 vs C++ 0.345)",
    "Storage (0.252 vs Java 0.633)"
@@ -14,7 +15,6 @@
    "Queens (0.113 vs C++ 0.111)"
   ],
   "loss": [
-   "CD (0.456 vs C++ 0.309)",
    "Bounce (0.122 vs C++ 0.107)",
    "List (0.179 vs C++ 0.168)",
    "NBody (0.0721 vs C++ 0.0595)",
@@ -25,6 +25,7 @@
   "win": [
    "Richards (1.27 vs C++ 1.81)",
    "Json (1.77 vs C++ 7.09)",
+   "CD (3.77 vs C++ 9.75)",
    "List (1.27 vs C++ 1.89)",
    "Permute (1.75 vs C++ 2.09)",
    "Queens (1.27 vs C++ 1.72)",
@@ -37,7 +38,6 @@
   ],
   "loss": [
    "DeltaBlue (44.5 vs C++ 25.9)",
-   "CD (186 vs C++ 12.3)",
    "Havlak (398 vs C++ 38.1)",
    "Sieve (2.05 vs C++ 1.25)",
    "Towers (4.05 vs C++ 1.72)"
@@ -50,7 +50,7 @@
    "DeltaBlue (0.393 vs Bun 0.0681)",
    "Richards (1.82 vs Bun 0.0971)",
    "Json (0.401 vs Bun 0.0508)",
-   "CD (1.01 vs Bun 0.0832)",
+   "CD (1.02 vs Bun 0.0864)",
    "Havlak (1.24 vs Bun 0.142)",
    "Bounce (0.286 vs Bun 0.0676)",
    "List (0.373 vs Bun 0.0728)",
@@ -70,7 +70,7 @@
    "DeltaBlue (37.2 vs Ruby 27.5)",
    "Richards (7.56 vs Lua 2.08)",
    "Json (8.9 vs LuaJIT 6)",
-   "CD (153 vs LuaJIT 9.22)",
+   "CD (153 vs LuaJIT 9.03)",
    "Havlak (307 vs Python 44.9)",
    "Bounce (7.17 vs LuaJIT 2.16)",
    "List (6.61 vs LuaJIT 1.81)",

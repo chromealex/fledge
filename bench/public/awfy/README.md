@@ -78,6 +78,10 @@ this setup and the original result checks.
 The December 21 results use interleaved rounds. Each round visits every remaining program once.
 The order reverses in the next round. Compiled programs and interpreters use different input sizes.
 
+- [CD](cd-all-21dec.jsonl) used the release backend with per-iteration cleanup (commit `8d787f04`).
+  The compiler was built from the patch on `59c50b02` and reports that base revision.
+  All ports used the same inputs as before. Both groups ran under load for up to five
+  interleaved rounds. Run `python3 bench/public/awfy/bench.py measure --interleave 5 CD` to repeat it.
 - [Mandelbrot](mandelbrot-all-21dec.jsonl) used the escape bit port with compiler `413db53a`.
   Both groups ran under load for up to five interleaved rounds. Each launch records
   elapsed time, process CPU time and peak memory.
@@ -141,7 +145,7 @@ The compiler used for these two runs was built at `2845b4ea`.
 | DeltaBlue 10 x 12000 | 🟢 **0.124** | 0.192 | 0.172 | 0.235 | 🔴 0.402 |
 | Richards 10 x 100 | 🟢 **0.445** | 🔴 0.853 | 0.643 | 0.562 | 0.792 |
 | Json 10 x 100 | 🟢 **0.301** | 🔴 0.677 | 0.321 | 0.595 | 0.559 |
-| CD 10 x 250 | 0.456 | 0.614 | 🟢 **0.309** | 0.355 | 🔴 0.663 |
+| CD 10 x 250 | 🟢 **0.257** | 0.619 | 0.313 | 0.36 | 🔴 0.651 |
 | Havlak 10 x 1500 | 🟢 **0.503** | 0.723 | 1.2 | 0.572 | 🔴 1.44 |
 | Bounce 10 x 1500 | 0.122 | 0.275 | 🟢 **0.107** | 0.206 | 🔴 0.298 |
 | List 10 x 1500 | 0.179 | 0.404 | 🟢 **0.168** | 0.238 | 🔴 0.461 |
@@ -163,7 +167,7 @@ The compiler used for these two runs was built at `2845b4ea`.
 | DeltaBlue 10 x 12000 | 44.53125 | 44.828125 | 🟢 **25.90625** | 🔴 157.796875 | 64.953125 |
 | Richards 10 x 100 | 🟢 **1.265625** | 🟢 **1.265625** | 1.8125 | 🔴 47.984375 | 39.25 |
 | Json 10 x 100 | 🟢 **1.765625** | 🟢 **1.75** | 7.09375 | 🔴 449.4375 | 48.90625 |
-| CD 10 x 250 | 🔴 186.03125 | 🔴 188.703125 | 🟢 **12.28125** | 🔴 185.921875 | 46.1875 |
+| CD 10 x 250 | 🟢 **3.765625** | 🔴 191.546875 | 9.75 | 184.65625 | 45.9375 |
 | Havlak 10 x 1500 | 397.6 | 377.7 | 🟢 **38.1** | 🔴 552.9 | 68.2 |
 | Bounce 10 x 1500 | 🟢 **1.265625** | 🟢 **1.265625** | 🟢 **1.25** | 🔴 67.234375 | 45.765625 |
 | List 10 x 1500 | 🟢 **1.265625** | 🟢 **1.265625** | 1.890625 | 🔴 45.453125 | 44.0625 |
@@ -185,7 +189,7 @@ The compiler used for these two runs was built at `2845b4ea`.
 | DeltaBlue 1 x 12000 | 0.393 | 🟢 **0.0363** | 0.09 | 0.0681 | 🔴 0.765 | 0.191 | 0.209 | 0.431 | 0.23 |
 | Richards 1 x 100 | 1.82 | 🟢 **0.0958** | 0.132 | 🟢 **0.0971** | 🔴 5.42 | 0.189 | 0.86 | 2.69 | 0.543 |
 | Json 1 x 100 | 0.401 | 0.131 | 0.0764 | 🟢 **0.0508** | 🔴 1.11 | 0.334 | 0.378 | 0.656 | 0.111 |
-| CD 1 x 250 | 1.01 | 0.0904 | 0.114 | 🟢 **0.0832** | 🔴 2.79 | 0.578 | 0.579 | 1.48 | 0.414 |
+| CD 1 x 250 | 1.02 | 0.0909 | 0.114 | 🟢 **0.0864** | 🔴 2.78 | 0.601 | 0.587 | 1.51 | 0.43 |
 | Havlak 1 x 1500 | 1.24 | 🟢 **0.122** | 0.152 | 0.142 | 🔴 5.06 | 0.59 | 0.924 | 3.39 | 1.51 |
 | Bounce 1 x 1500 | 0.286 | 🟢 **0.0389** | 0.104 | 0.0676 | 🔴 2.25 | 0.074 | 0.256 | 0.854 | 0.126 |
 | List 1 x 1500 | 0.373 | 🟢 **0.0575** | 0.105 | 0.0728 | 🔴 1.57 | 0.314 | 0.204 | 0.685 | 0.0967 |
@@ -207,7 +211,7 @@ The compiler used for these two runs was built at `2845b4ea`.
 | DeltaBlue 1 x 12000 | 37.2 | 43.4 | 🔴 81.8 | 69.2 | 🟢 **28.2** | 61.9 | 🟢 **27.5** | 42.9 | 36 |
 | Richards 1 x 100 | 7.5625 | 14.75 | 🔴 45.46875 | 36.890625 | 9.234375 | 34.453125 | 16.59375 | 🟢 **2.078125** | 2.71875 |
 | Json 1 x 100 | 8.9 | 17.4 | 52.8 | 67 | 10.8 | 🔴 71.4 | 19.1 | 14.1 | 🟢 **6** |
-| CD 1 x 250 | 153.171875 | 🔴 180.625 | 67.359375 | 57.703125 | 17.640625 | 77.40625 | 20.578125 | 22.484375 | 🟢 **9.21875** |
+| CD 1 x 250 | 153.1875 | 🔴 181.375 | 67.5625 | 57.484375 | 17.65625 | 77.390625 | 20.375 | 21.65625 | 🟢 **9.03125** |
 | Havlak 1 x 1500 | 🔴 307.1 | 🔴 305.7 | 134.8 | 109.4 | 🟢 **44.9** | 134.5 | 50.2 | 79.1 | 70.3 |
 | Bounce 1 x 1500 | 7.171875 | 9.203125 | 🔴 45.515625 | 40.5 | 10.109375 | 33.046875 | 18.75 | 3.609375 | 🟢 **2.15625** |
 | List 1 x 1500 | 6.609375 | 8.75 | 🔴 43.140625 | 33.9375 | 9.015625 | 40.484375 | 15.609375 | 2.25 | 🟢 **1.8125** |
@@ -229,8 +233,8 @@ The compiler used for these two runs was built at `2845b4ea`.
 | Richards interp | 2026-12-21 03:18 | 🔴 14.5 | 🟢 **12.9** |
 | Json compiled | 2026-12-21 02:56 | 19.4 | 19.5 |
 | Json interp | 2026-12-20 22:21 | 🔴 11.2 | 🟢 **10.1** |
-| CD compiled | 2026-12-21 01:38 | 🔴 18.0 | 🟢 **15.2** |
-| CD interp | 2026-12-21 01:38 | 🔴 18.0 | 🟢 **15.2** |
+| CD compiled | 2026-12-21 11:13 | 🔴 38.3 | 🟢 **21.6** |
+| CD interp | 2026-12-21 11:13 | 🔴 38.3 | 🟢 **21.6** |
 | Havlak compiled | 2026-12-20 22:28 | 🔴 18.8 | 🟢 **15.5** |
 | Havlak interp | 2026-12-20 22:28 | 🔴 18.8 | 🟢 **15.5** |
 | Bounce compiled | 2026-12-21 02:17 | 🟢 **24.6** | 🔴 26.4 |

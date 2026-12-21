@@ -1853,14 +1853,14 @@
     },
     "CD": {
      "name": "CD 10 x 250",
-     "date": "2026-12-21 01:38",
-     "source": "bench/public/awfy/cd-tag-21dec.jsonl",
+     "date": "2026-12-21 11:13",
+     "source": "bench/public/awfy/cd-all-21dec.jsonl",
      "repeats": {
-      "Fledge release": {"count": 5, "low": 0.456352, "median": 0.459129, "high": 0.463998},
-      "Fledge fast": {"count": 5, "low": 0.613536, "median": 0.617419, "high": 0.760604},
-      "C++": {"count": 5, "low": 0.308604, "median": 0.312284, "high": 0.315351},
-      "Java": {"count": 5, "low": 0.355166, "median": 0.362358, "high": 0.367241},
-      "C#": {"count": 5, "low": 0.66286, "median": 0.667707, "high": 0.711549}
+      "Fledge release": {"count": 5, "low": 0.256669, "median": 0.259264, "high": 0.345217, "cpu_ms": 255.197},
+      "Fledge fast": {"count": 5, "low": 0.619393, "median": 0.703928, "high": 0.990766, "cpu_ms": 609.183},
+      "C++": {"count": 5, "low": 0.313287, "median": 0.316159, "high": 0.362381, "cpu_ms": 309.136},
+      "Java": {"count": 5, "low": 0.359855, "median": 0.376063, "high": 0.695908, "cpu_ms": 575.103},
+      "C#": {"count": 5, "low": 0.651086, "median": 0.660878, "high": 0.869616, "cpu_ms": 666.772}
      },
      "interleaved": true
     },
@@ -1980,22 +1980,22 @@
      "better": "lower",
      "tests": ["DeltaBlue", "Richards", "Json", "CD", "Havlak", "Bounce", "List", "Mandelbrot", "NBody", "Permute", "Queens", "Sieve", "Storage", "Towers"],
      "series": {
-      "fledge": [0.1238, 0.4452, 0.3013, 0.4564, 0.5033, 0.1221, 0.1792, 0.3738, 0.0721, 0.1935, 0.1131, 0.3008, 0.2524, 0.1284],
-      "fledge-fast": [0.1915, 0.8529, 0.6771, 0.6135, 0.7232, 0.2751, 0.4035, 0.425, 0.1005, 0.2936, 0.191, 0.4641, 0.7516, 0.3173],
-      "cpp": [0.1718, 0.6429, 0.3212, 0.3086, 1.1984, 0.1073, 0.1681, 0.3719, 0.0595, 0.1994, 0.1112, 0.345, 3.5121, 0.0984],
-      "java": [0.235, 0.5618, 0.5945, 0.3552, 0.5716, 0.2065, 0.2383, 0.4425, 0.1535, 0.3578, 0.2673, 0.4834, 0.6328, 0.18],
-      "csharp": [0.4018, 0.792, 0.5593, 0.6629, 1.4398, 0.2978, 0.4611, 0.4176, 0.4183, 0.4025, 0.3782, 0.4291, 0.6988, 0.4003]
+      "fledge": [0.1238, 0.4452, 0.3013, 0.2567, 0.5033, 0.1221, 0.1792, 0.3738, 0.0721, 0.1935, 0.1131, 0.3008, 0.2524, 0.1284],
+      "fledge-fast": [0.1915, 0.8529, 0.6771, 0.6194, 0.7232, 0.2751, 0.4035, 0.425, 0.1005, 0.2936, 0.191, 0.4641, 0.7516, 0.3173],
+      "cpp": [0.1718, 0.6429, 0.3212, 0.3133, 1.1984, 0.1073, 0.1681, 0.3719, 0.0595, 0.1994, 0.1112, 0.345, 3.5121, 0.0984],
+      "java": [0.235, 0.5618, 0.5945, 0.3599, 0.5716, 0.2065, 0.2383, 0.4425, 0.1535, 0.3578, 0.2673, 0.4834, 0.6328, 0.18],
+      "csharp": [0.4018, 0.792, 0.5593, 0.6511, 1.4398, 0.2978, 0.4611, 0.4176, 0.4183, 0.4025, 0.3782, 0.4291, 0.6988, 0.4003]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 14},
-      "fledge-fast": {"ratio": 1.772, "tests": 14},
-      "cpp": {"ratio": 1.271, "tests": 14},
-      "java": {"ratio": 1.576, "tests": 14},
-      "csharp": {"ratio": 2.348, "tests": 14}
+      "fledge-fast": {"ratio": 1.848, "tests": 14},
+      "cpp": {"ratio": 1.325, "tests": 14},
+      "java": {"ratio": 1.644, "tests": 14},
+      "csharp": {"ratio": 2.444, "tests": 14}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
      "source": ["bench/public/awfy/results.json", "bench/public/awfy/README.md"],
-     "score": {"wins": 6, "ties": 3, "losses": 5}
+     "score": {"wins": 7, "ties": 3, "losses": 4}
     },
     "memory": {
      "title": "peak memory",
@@ -2005,22 +2005,22 @@
      "better": "lower",
      "tests": ["DeltaBlue", "Richards", "Json", "CD", "Havlak", "Bounce", "List", "Mandelbrot", "NBody", "Permute", "Queens", "Sieve", "Storage", "Towers"],
      "series": {
-      "fledge": [44.53125, 1.265625, 1.765625, 186.03125, 397.6, 1.265625, 1.265625, 1.265625, 1.265625, 1.75, 1.265625, 2.046875, 1.7, 4.046875],
-      "fledge-fast": [44.828125, 1.265625, 1.75, 188.703125, 377.7, 1.265625, 1.265625, 1.265625, 1.265625, 1.75, 1.265625, 2.015625, 1.7, 4.046875],
-      "cpp": [25.90625, 1.8125, 7.09375, 12.28125, 38.1, 1.25, 1.890625, 1.25, 1.265625, 2.09375, 1.71875, 1.25, 8.1, 1.71875],
-      "java": [157.796875, 47.984375, 449.4375, 185.921875, 552.9, 67.234375, 45.453125, 37.984375, 41.84375, 40.359375, 54.546875, 167.328125, 249.3, 42.640625],
-      "csharp": [64.953125, 39.25, 48.90625, 46.1875, 68.2, 45.765625, 44.0625, 36.671875, 36.15625, 38.03125, 46.171875, 45.609375, 46.1, 39.0625]
+      "fledge": [44.53125, 1.265625, 1.765625, 3.765625, 397.6, 1.265625, 1.265625, 1.265625, 1.265625, 1.75, 1.265625, 2.046875, 1.7, 4.046875],
+      "fledge-fast": [44.828125, 1.265625, 1.75, 191.546875, 377.7, 1.265625, 1.265625, 1.265625, 1.265625, 1.75, 1.265625, 2.015625, 1.7, 4.046875],
+      "cpp": [25.90625, 1.8125, 7.09375, 9.75, 38.1, 1.25, 1.890625, 1.25, 1.265625, 2.09375, 1.71875, 1.25, 8.1, 1.71875],
+      "java": [157.796875, 47.984375, 449.4375, 184.65625, 552.9, 67.234375, 45.453125, 37.984375, 41.84375, 40.359375, 54.546875, 167.328125, 249.3, 42.640625],
+      "csharp": [64.953125, 39.25, 48.90625, 45.9375, 68.2, 45.765625, 44.0625, 36.671875, 36.15625, 38.03125, 46.171875, 45.609375, 46.1, 39.0625]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 14},
-      "fledge-fast": {"ratio": 0.996, "tests": 14},
-      "cpp": {"ratio": 0.821, "tests": 14},
-      "java": {"ratio": 22.958, "tests": 14},
-      "csharp": {"ratio": 10.698, "tests": 14}
+      "fledge-fast": {"ratio": 1.319, "tests": 14},
+      "cpp": {"ratio": 1.067, "tests": 14},
+      "java": {"ratio": 30.318, "tests": 14},
+      "csharp": {"ratio": 14.129, "tests": 14}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
      "source": ["bench/public/awfy/results.json", "bench/public/awfy/README.md"],
-     "score": {"wins": 6, "ties": 3, "losses": 5}
+     "score": {"wins": 7, "ties": 3, "losses": 4}
     },
     "process": {
      "title": "median process CPU time",
@@ -2028,28 +2028,28 @@
      "unit": "ms",
      "scale": "log",
      "better": "lower",
-     "tests": ["DeltaBlue", "Richards", "Json", "List", "Mandelbrot", "NBody", "Queens", "Towers"],
+     "tests": ["DeltaBlue", "Richards", "Json", "CD", "List", "Mandelbrot", "NBody", "Queens", "Towers"],
      "series": {
-      "fledge": [127.655, 444.669, 298.67, 176.6535, 357.57, 71.222, 104.254, 127.4155],
-      "fledge-fast": [189.099, 847.751, 671.746, 400.2715, 429.624, 102.047, 189.5135, 314.677],
-      "cpp": [168.5205, 636.893, 318.387, 166.6395, 375.225, 59.038, 106.7925, 97.257],
-      "java": [762.6965, 630.692, 904.237, 264.8725, 463.356, 191.87, 269.787, 210.0795],
-      "csharp": [446.3255, 802.272, 579.204, 462.69, 402.885, 403.242, 406.755, 403.229]
+      "fledge": [127.655, 444.669, 298.67, 255.197, 176.6535, 357.57, 71.222, 104.254, 127.4155],
+      "fledge-fast": [189.099, 847.751, 671.746, 609.183, 400.2715, 429.624, 102.047, 189.5135, 314.677],
+      "cpp": [168.5205, 636.893, 318.387, 309.136, 166.6395, 375.225, 59.038, 106.7925, 97.257],
+      "java": [762.6965, 630.692, 904.237, 575.103, 264.8725, 463.356, 191.87, 269.787, 210.0795],
+      "csharp": [446.3255, 802.272, 579.204, 666.772, 462.69, 402.885, 403.242, 406.755, 403.229]
      },
      "average": {
-      "fledge": {"ratio": 1.0, "tests": 8},
-      "fledge-fast": {"ratio": 1.802, "tests": 8},
-      "cpp": {"ratio": 1.03, "tests": 8},
-      "java": {"ratio": 2.212, "tests": 8},
-      "csharp": {"ratio": 2.662, "tests": 8}
+      "fledge": {"ratio": 1.0, "tests": 9},
+      "fledge-fast": {"ratio": 1.859, "tests": 9},
+      "cpp": {"ratio": 1.048, "tests": 9},
+      "java": {"ratio": 2.216, "tests": 9},
+      "csharp": {"ratio": 2.657, "tests": 9}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For multiple implementations the lowest median CPU time is shown."],
-     "source": ["bench/public/awfy/deltablue-cpu-21dec.jsonl", "bench/public/awfy/richards-cpu-21dec.jsonl", "bench/public/awfy/json-cpu-21dec.jsonl", "bench/public/awfy/list-cpu-21dec.jsonl", "bench/public/awfy/mandelbrot-all-21dec.jsonl", "bench/public/awfy/nbody-cpu-21dec.jsonl", "bench/public/awfy/queens-all-21dec.jsonl", "bench/public/awfy/towers-cpu-21dec.jsonl"],
+     "source": ["bench/public/awfy/deltablue-cpu-21dec.jsonl", "bench/public/awfy/richards-cpu-21dec.jsonl", "bench/public/awfy/json-cpu-21dec.jsonl", "bench/public/awfy/cd-all-21dec.jsonl", "bench/public/awfy/list-cpu-21dec.jsonl", "bench/public/awfy/mandelbrot-all-21dec.jsonl", "bench/public/awfy/nbody-cpu-21dec.jsonl", "bench/public/awfy/queens-all-21dec.jsonl", "bench/public/awfy/towers-cpu-21dec.jsonl"],
      "suites": [
       {
        "name": "Are We Fast Yet",
        "measured": "Apple M3 Ultra, 2026-12-21, load 9–50, median of 5–6",
-       "tests": ["DeltaBlue", "Richards", "Json", "List", "Mandelbrot", "NBody", "Queens", "Towers"]
+       "tests": ["DeltaBlue", "Richards", "Json", "CD", "List", "Mandelbrot", "NBody", "Queens", "Towers"]
       }
      ]
     }
@@ -2100,18 +2100,18 @@
     "Json": {"name": "Json 1 x 100", "date": "2026-12-20 22:21"},
     "CD": {
      "name": "CD 1 x 250",
-     "date": "2026-12-21 01:38",
-     "source": "bench/public/awfy/cd-tag-21dec.jsonl",
+     "date": "2026-12-21 11:13",
+     "source": "bench/public/awfy/cd-all-21dec.jsonl",
      "repeats": {
-      "Fledge interp": {"count": 5, "low": 1.010744, "median": 1.027293, "high": 1.036573},
-      "Fledge run": {"count": 5, "low": 0.090354, "median": 0.092846, "high": 0.094062},
-      "Node.js": {"count": 5, "low": 0.113555, "median": 0.11569, "high": 0.116965},
-      "Bun": {"count": 5, "low": 0.083217, "median": 0.086584, "high": 0.089239},
-      "Python": {"count": 5, "low": 2.786582, "median": 2.809563, "high": 2.832306},
-      "PyPy": {"count": 5, "low": 0.577749, "median": 0.581987, "high": 0.619924},
-      "Ruby": {"count": 5, "low": 0.578558, "median": 0.580404, "high": 0.591132},
-      "Lua": {"count": 5, "low": 1.478068, "median": 1.504683, "high": 1.522016},
-      "LuaJIT": {"count": 5, "low": 0.41453, "median": 0.424985, "high": 0.442591}
+      "Fledge interp": {"count": 5, "low": 1.016031, "median": 1.037026, "high": 1.111099, "cpu_ms": 1020.426},
+      "Fledge run": {"count": 5, "low": 0.090941, "median": 0.094386, "high": 0.119902, "cpu_ms": 118.683},
+      "Node.js": {"count": 5, "low": 0.114044, "median": 0.118217, "high": 0.345545, "cpu_ms": 172.916},
+      "Bun": {"count": 5, "low": 0.08642, "median": 0.096361, "high": 0.168399, "cpu_ms": 188.991},
+      "Python": {"count": 5, "low": 2.784779, "median": 2.822094, "high": 3.180252, "cpu_ms": 2792.92},
+      "PyPy": {"count": 5, "low": 0.601257, "median": 0.671314, "high": 0.743491, "cpu_ms": 595.989},
+      "Ruby": {"count": 5, "low": 0.586984, "median": 0.596062, "high": 0.654815, "cpu_ms": 581.958},
+      "Lua": {"count": 5, "low": 1.510908, "median": 1.526958, "high": 1.537878, "cpu_ms": 1508.298},
+      "LuaJIT": {"count": 5, "low": 0.429608, "median": 0.438194, "high": 0.508841, "cpu_ms": 428.911}
      },
      "interleaved": true
     },
@@ -2263,26 +2263,26 @@
      "better": "lower",
      "tests": ["DeltaBlue", "Richards", "Json", "CD", "Havlak", "Bounce", "List", "Mandelbrot", "NBody", "Permute", "Queens", "Sieve", "Storage", "Towers"],
      "series": {
-      "fledge": [0.3925, 1.8167, 0.4007, 1.0107, 1.2379, 0.2858, 0.3732, 0.1994, 0.1618, 0.3113, 0.1262, 0.3134, 0.4752, 0.3012],
-      "fledge-run": [0.0363, 0.0958, 0.1313, 0.0904, 0.1222, 0.0389, 0.0575, 0.0538, 0.0194, 0.0474, 0.0367, 0.0644, 0.1205, 0.0556],
-      "node.js": [0.09, 0.1319, 0.0764, 0.1136, 0.152, 0.104, 0.1049, 0.1073, 0.0568, 0.1097, 0.1167, 0.1424, 0.1574, 0.1146],
-      "bun": [0.0681, 0.0971, 0.0508, 0.0832, 0.1422, 0.0676, 0.0728, 0.0765, 0.0431, 0.0775, 0.0744, 0.1421, 0.13, 0.0543],
-      "python": [0.7653, 5.4213, 1.1142, 2.7866, 5.0648, 2.252, 1.5747, 1.2089, 1.5376, 3.4684, 1.5754, 2.59, 2.15, 1.9624],
-      "pypy": [0.1911, 0.1885, 0.3342, 0.5777, 0.5901, 0.074, 0.3142, 0.1102, 0.0924, 0.2119, 0.1436, 0.1377, 0.4801, 0.1968],
-      "ruby": [0.2089, 0.8603, 0.3775, 0.5786, 0.9242, 0.2559, 0.2038, 1.0231, 0.5231, 0.4155, 0.3341, 0.8224, 0.6698, 0.312],
-      "lua": [0.4308, 2.6945, 0.6561, 1.4781, 3.3881, 0.8541, 0.6849, 0.3771, 0.6202, 0.9869, 0.6801, 0.8315, 1.604, 0.77],
-      "luajit": [0.2302, 0.5435, 0.1107, 0.4145, 1.5139, 0.1261, 0.0967, 0.056, 0.0297, 0.0456, 0.0532, 0.0741, 0.4955, 0.0537]
+      "fledge": [0.3925, 1.8167, 0.4007, 1.016, 1.2379, 0.2858, 0.3732, 0.1994, 0.1618, 0.3113, 0.1262, 0.3134, 0.4752, 0.3012],
+      "fledge-run": [0.0363, 0.0958, 0.1313, 0.0909, 0.1222, 0.0389, 0.0575, 0.0538, 0.0194, 0.0474, 0.0367, 0.0644, 0.1205, 0.0556],
+      "node.js": [0.09, 0.1319, 0.0764, 0.114, 0.152, 0.104, 0.1049, 0.1073, 0.0568, 0.1097, 0.1167, 0.1424, 0.1574, 0.1146],
+      "bun": [0.0681, 0.0971, 0.0508, 0.0864, 0.1422, 0.0676, 0.0728, 0.0765, 0.0431, 0.0775, 0.0744, 0.1421, 0.13, 0.0543],
+      "python": [0.7653, 5.4213, 1.1142, 2.7848, 5.0648, 2.252, 1.5747, 1.2089, 1.5376, 3.4684, 1.5754, 2.59, 2.15, 1.9624],
+      "pypy": [0.1911, 0.1885, 0.3342, 0.6013, 0.5901, 0.074, 0.3142, 0.1102, 0.0924, 0.2119, 0.1436, 0.1377, 0.4801, 0.1968],
+      "ruby": [0.2089, 0.8603, 0.3775, 0.587, 0.9242, 0.2559, 0.2038, 1.0231, 0.5231, 0.4155, 0.3341, 0.8224, 0.6698, 0.312],
+      "lua": [0.4308, 2.6945, 0.6561, 1.5109, 3.3881, 0.8541, 0.6849, 0.3771, 0.6202, 0.9869, 0.6801, 0.8315, 1.604, 0.77],
+      "luajit": [0.2302, 0.5435, 0.1107, 0.4296, 1.5139, 0.1261, 0.0967, 0.056, 0.0297, 0.0456, 0.0532, 0.0741, 0.4955, 0.0537]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 14},
       "fledge-run": {"ratio": 0.154, "tests": 14},
       "node.js": {"ratio": 0.277, "tests": 14},
       "bun": {"ratio": 0.201, "tests": 14},
-      "python": {"ratio": 5.243, "tests": 14},
-      "pypy": {"ratio": 0.539, "tests": 14},
-      "ruby": {"ratio": 1.188, "tests": 14},
-      "lua": {"ratio": 2.36, "tests": 14},
-      "luajit": {"ratio": 0.348, "tests": 14}
+      "python": {"ratio": 5.24, "tests": 14},
+      "pypy": {"ratio": 0.541, "tests": 14},
+      "ruby": {"ratio": 1.189, "tests": 14},
+      "lua": {"ratio": 2.362, "tests": 14},
+      "luajit": {"ratio": 0.349, "tests": 14}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Only the compiled programs were rerun for these tasks. Earlier interpreter results for DeltaBlue (2026-12-20), Json (2026-12-20), List (2026-12-21), Towers (2026-12-21)."],
      "source": ["bench/public/awfy/results.json", "bench/public/awfy/README.md"],
@@ -2296,25 +2296,25 @@
      "better": "lower",
      "tests": ["DeltaBlue", "Richards", "Json", "CD", "Havlak", "Bounce", "List", "Mandelbrot", "NBody", "Permute", "Queens", "Sieve", "Storage", "Towers"],
      "series": {
-      "fledge": [37.2, 7.5625, 8.9, 153.171875, 307.1, 7.171875, 6.609375, 6.59375, 6.734375, 6.40625, 6.671875, 7.28125, 7.7, 6.84375],
-      "fledge-run": [43.4, 14.75, 17.4, 180.625, 305.7, 9.203125, 8.75, 8.78125, 8.953125, 8.578125, 8.796875, 8.53125, 9.8, 8.734375],
-      "node.js": [81.8, 45.46875, 52.8, 67.359375, 134.8, 45.515625, 43.140625, 42.703125, 42.921875, 41.1875, 45.203125, 45.328125, 58.3, 42.34375],
-      "bun": [69.2, 36.890625, 67.0, 57.703125, 109.4, 40.5, 33.9375, 31.203125, 43.1875, 31.625, 37.859375, 46.578125, 54.7, 34.328125],
-      "python": [28.2, 9.234375, 10.8, 17.640625, 44.9, 10.109375, 9.015625, 9.28125, 8.984375, 9.6875, 9.1875, 11.234375, 9.5, 8.953125],
-      "pypy": [61.9, 34.453125, 71.4, 77.40625, 134.5, 33.046875, 40.484375, 32.34375, 32.484375, 39.0, 34.421875, 35.21875, 146.4, 39.1875],
-      "ruby": [27.5, 16.59375, 19.1, 20.578125, 50.2, 18.75, 15.609375, 15.890625, 14.59375, 16.5, 16.359375, 124.703125, 17.1, 16.84375],
-      "lua": [42.9, 2.078125, 14.1, 22.484375, 79.1, 3.609375, 2.25, 1.484375, 1.5, 2.296875, 2.28125, 7.984375, 22.5, 2.078125],
-      "luajit": [36.0, 2.71875, 6.0, 9.21875, 70.3, 2.15625, 1.8125, 1.75, 1.734375, 1.875, 1.859375, 3.265625, 4.3, 2.015625]
+      "fledge": [37.2, 7.5625, 8.9, 153.1875, 307.1, 7.171875, 6.609375, 6.59375, 6.734375, 6.40625, 6.671875, 7.28125, 7.7, 6.84375],
+      "fledge-run": [43.4, 14.75, 17.4, 181.375, 305.7, 9.203125, 8.75, 8.78125, 8.953125, 8.578125, 8.796875, 8.53125, 9.8, 8.734375],
+      "node.js": [81.8, 45.46875, 52.8, 67.5625, 134.8, 45.515625, 43.140625, 42.703125, 42.921875, 41.1875, 45.203125, 45.328125, 58.3, 42.34375],
+      "bun": [69.2, 36.890625, 67.0, 57.484375, 109.4, 40.5, 33.9375, 31.203125, 43.1875, 31.625, 37.859375, 46.578125, 54.7, 34.328125],
+      "python": [28.2, 9.234375, 10.8, 17.65625, 44.9, 10.109375, 9.015625, 9.28125, 8.984375, 9.6875, 9.1875, 11.234375, 9.5, 8.953125],
+      "pypy": [61.9, 34.453125, 71.4, 77.390625, 134.5, 33.046875, 40.484375, 32.34375, 32.484375, 39.0, 34.421875, 35.21875, 146.4, 39.1875],
+      "ruby": [27.5, 16.59375, 19.1, 20.375, 50.2, 18.75, 15.609375, 15.890625, 14.59375, 16.5, 16.359375, 124.703125, 17.1, 16.84375],
+      "lua": [42.9, 2.078125, 14.1, 21.65625, 79.1, 3.609375, 2.25, 1.484375, 1.5, 2.296875, 2.28125, 7.984375, 22.5, 2.078125],
+      "luajit": [36.0, 2.71875, 6.0, 9.03125, 70.3, 2.15625, 1.8125, 1.75, 1.734375, 1.875, 1.859375, 3.265625, 4.3, 2.015625]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 14},
       "fledge-run": {"ratio": 1.328, "tests": 14},
-      "node.js": {"ratio": 4.058, "tests": 14},
-      "bun": {"ratio": 3.555, "tests": 14},
+      "node.js": {"ratio": 4.059, "tests": 14},
+      "bun": {"ratio": 3.554, "tests": 14},
       "python": {"ratio": 0.929, "tests": 14},
       "pypy": {"ratio": 3.835, "tests": 14},
-      "ruby": {"ratio": 1.683, "tests": 14},
-      "lua": {"ratio": 0.461, "tests": 14},
+      "ruby": {"ratio": 1.681, "tests": 14},
+      "lua": {"ratio": 0.46, "tests": 14},
       "luajit": {"ratio": 0.318, "tests": 14}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Only the compiled programs were rerun for these tasks. Earlier interpreter results for DeltaBlue (2026-12-20), Json (2026-12-20), List (2026-12-21), Towers (2026-12-21)."],
@@ -2327,36 +2327,36 @@
      "unit": "ms",
      "scale": "log",
      "better": "lower",
-     "tests": ["Richards", "Mandelbrot", "NBody", "Queens"],
+     "tests": ["Richards", "CD", "Mandelbrot", "NBody", "Queens"],
      "series": {
-      "fledge": [1795.98, 187.603, 127.176, 129.0065],
-      "fledge-run": [108.521, 52.204, 17.577, 31.145],
-      "node.js": [146.451, 102.441, 65.303, 120.5565],
-      "bun": [120.189, 82.807, 51.963, 76.5065],
-      "python": [5320.343, 1196.987, 1592.417, 1474.6035],
-      "pypy": [185.942, 106.964, 90.884, 138.2965],
-      "ruby": [855.318, 987.992, 521.692, 317.9455],
-      "lua": [2757.735, 360.745, 617.519, 632.821],
-      "luajit": [538.12, 48.73, 27.547, 58.426]
+      "fledge": [1795.98, 1020.426, 187.603, 127.176, 129.0065],
+      "fledge-run": [108.521, 118.683, 52.204, 17.577, 31.145],
+      "node.js": [146.451, 172.916, 102.441, 65.303, 120.5565],
+      "bun": [120.189, 188.991, 82.807, 51.963, 76.5065],
+      "python": [5320.343, 2792.92, 1196.987, 1592.417, 1474.6035],
+      "pypy": [185.942, 595.989, 106.964, 90.884, 138.2965],
+      "ruby": [855.318, 581.958, 987.992, 521.692, 317.9455],
+      "lua": [2757.735, 1508.298, 360.745, 617.519, 632.821],
+      "luajit": [538.12, 428.911, 48.73, 27.547, 58.426]
      },
      "average": {
-      "fledge": {"ratio": 1.0, "tests": 4},
-      "fledge-run": {"ratio": 0.154, "tests": 4},
-      "node.js": {"ratio": 0.382, "tests": 4},
-      "bun": {"ratio": 0.291, "tests": 4},
-      "python": {"ratio": 7.212, "tests": 4},
-      "pypy": {"ratio": 0.461, "tests": 4},
-      "ruby": {"ratio": 2.244, "tests": 4},
-      "lua": {"ratio": 2.896, "tests": 4},
-      "luajit": {"ratio": 0.296, "tests": 4}
+      "fledge": {"ratio": 1.0, "tests": 5},
+      "fledge-run": {"ratio": 0.146, "tests": 5},
+      "node.js": {"ratio": 0.325, "tests": 5},
+      "bun": {"ratio": 0.266, "tests": 5},
+      "python": {"ratio": 5.941, "tests": 5},
+      "pypy": {"ratio": 0.483, "tests": 5},
+      "ruby": {"ratio": 1.706, "tests": 5},
+      "lua": {"ratio": 2.531, "tests": 5},
+      "luajit": {"ratio": 0.317, "tests": 5}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For multiple implementations the lowest median CPU time is shown."],
-     "source": ["bench/public/awfy/richards-cpu-21dec.jsonl", "bench/public/awfy/mandelbrot-all-21dec.jsonl", "bench/public/awfy/nbody-cpu-21dec.jsonl", "bench/public/awfy/queens-all-21dec.jsonl"],
+     "source": ["bench/public/awfy/richards-cpu-21dec.jsonl", "bench/public/awfy/cd-all-21dec.jsonl", "bench/public/awfy/mandelbrot-all-21dec.jsonl", "bench/public/awfy/nbody-cpu-21dec.jsonl", "bench/public/awfy/queens-all-21dec.jsonl"],
      "suites": [
       {
        "name": "Are We Fast Yet",
        "measured": "Apple M3 Ultra, 2026-12-21, load 9–50, median of 3–6",
-       "tests": ["Richards", "Mandelbrot", "NBody", "Queens"]
+       "tests": ["Richards", "CD", "Mandelbrot", "NBody", "Queens"]
       }
      ]
     }
