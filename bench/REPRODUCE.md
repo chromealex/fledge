@@ -46,6 +46,7 @@ On a shared machine put each group into the bench queue on its own: `job --bench
    | scale | `bench/scale/run.py --fledge --others --runs 3` | best of 3 | `tables/scale.md`, for bench/scale/README.md |
    | untuned | `bench/untuned/bench.py GROUP 5 --min`, one group at a time (`untuned:json+csv`) | best of 5 | `tables/untuned-*.md`, for bench/untuned/README.md; sets of files that were not fetched are named there |
    | public | `bench/public/SUITE/bench.py measure 5`, then `tables` (`public:clbg+awfy`) | best of 5 | bench/public/*/README.md |
+   | objc | `bench/objc/run.py --runs 5` (macOS) | median of 5 | bench/objc/README.md |
    | variance | `bench/reproduce.py variance` | 3 sessions of 10 | below |
 
    The columns of C#, Java, Kotlin, Go, Swift and Zig (bench/langs.py) come with core, flagship and modules, for every
