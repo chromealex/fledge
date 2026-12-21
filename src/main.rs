@@ -88,9 +88,11 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
   fledge outline --calls NAME FILE  where a function, type or constant is used, as JSON
   fledge context NAME|FILE [PATH]  a definition with what it needs, its callers and tests; or the headers of a file
   fledge query defs|uses|callers|callees|dependencies|tests NAME [PATH]  where a name is defined and used, as JSON
+  fledge query type FILE:LINE:COL  what stands at a place, its type and where it is defined
   fledge api MODULE|FILE|FOLDER   public headers, as JSON
   fledge impact NAME|FILE|-       what a change reaches, and its tests; `-` reads a diff from standard input
   fledge verify [PATH] [--changed NAME|FILE|-]  check, formatting and tests in one call
+  fledge rename NAME NEW [PATH]   the edits of a checked rename, as JSON; --write saves them
   fledge mcp [--root DIR]         the same for agents, as an MCP server; reads only (--allow-write, --allow-run)
   fledge eval CODE [ARGS]         run statements and print the value of the last one
   fledge repl                     read code from standard input; definitions stay
@@ -236,7 +238,7 @@ fn fmt(args: &[String]) {
 }
 
 /// Commands of `fledge`; any other first word that names a file runs it.
-const COMMANDS: &[&str] = &["check", "fix", "fmt", "test", "run", "build", "outline", "spec", "explain", "lsp", "dap", "context", "query", "api", "impact", "verify", "mcp"];
+const COMMANDS: &[&str] = &["check", "fix", "fmt", "test", "run", "build", "outline", "spec", "explain", "lsp", "dap", "context", "query", "api", "impact", "verify", "rename", "mcp"];
 
 fn is_script(a: &std::ffi::OsStr) -> bool {
     let s = a.to_string_lossy();
