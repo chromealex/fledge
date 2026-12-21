@@ -182,6 +182,54 @@ L_STF64: { uint64_t x = (uint64_t)r[ip->b]; memcpy(P(r[ip->a]) + ip->i, &x, 8); 
     if ((unsigned __int128)i_ >= (unsigned __int128)n_) fail(1, LINE(), (int64_t)i_, n_); DATA(a_) + (size_t)i_ * (size); })
 L_LDX: r[ip->a] = ld(ip->k, ITEM(r[ip->b], r[ip->c], SIZE[ip->k])); STEP();
 L_LDX64: { uint64_t x; memcpy(&x, ITEM(r[ip->b], r[ip->c], 8), 8); r[ip->a] = (V)x; STEP(); }
+// Counted execution still visits every original branch, including its line and fuel check.
+L_STSTRIDE:
+#if FVM_COUNTED
+    goto L_STX;
+#else
+{
+    V arr = r[ip->a], idx = r[ip->b], value = r[ip->c], step = r[ip->i], end = r[ip->t];
+    // One range check for a positive stride. The final index fits in int64_t
+    // because both the array length and step fit in int32_t.
+    if (!(idx >= 0 && idx < end && end <= LEN(arr) && step > 0 && step <= INT32_MAX)) goto L_STX;
+    int64_t i = (int64_t)idx, stop = (int64_t)end, delta = (int64_t)step;
+    int k = ip->k;
+    char *data = DATA(arr);
+    do {
+        if (k == KU8 || k == KI8) ((uint8_t *)data)[i] = (uint8_t)value;
+        else st(k, data + (size_t)i * SIZE[k], value);
+        i += delta;
+    } while (i < stop);
+    r[ip->b] = i;
+    ip += 3;
+    NEXT();
+}
+#endif
+L_FORFILTER:
+#if FVM_COUNTED
+    goto L_FOR;
+#else
+{
+    const fvm_ins *load = c->ops + ip->t;
+    V idx = r[ip->a], end = r[ip->b];
+    // The body may have replaced the array. Only read it if another load will run.
+    if (idx < 0 || idx >= end || idx + 1 >= end || end > LEN(r[load->b])) goto L_FOR;
+    int64_t i = (int64_t)idx, stop = (int64_t)end;
+    const char *data = DATA(r[load->b]);
+    int k = load->k;
+    while (++i < stop) {
+        V item = k == KU8 ? (uint8_t)data[i] : ld(k, data + (size_t)i * SIZE[k]);
+        r[load->a] = item;
+        if (item) {
+            r[ip->a] = i;
+            ip = load + 2;
+            NEXT();
+        }
+    }
+    r[ip->a] = i;
+    STEP();
+}
+#endif
 L_STX: st(ip->k, ITEM(r[ip->a], r[ip->b], SIZE[ip->k]), r[ip->c]); STEP();
 L_STX64: { uint64_t x = (uint64_t)r[ip->c]; memcpy(ITEM(r[ip->a], r[ip->b], 8), &x, 8); STEP(); }
 L_ADDFX: { char *p = ITEM(r[ip->a], r[ip->b], 8); double x; memcpy(&x, p, 8); x += F(r[ip->c]); memcpy(p, &x, 8); STEP(); }

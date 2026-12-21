@@ -1,0 +1,67 @@
+fn mark(a: [bool], from: long, step: long, end: long, value: bool) -> long {
+	var k = from
+	while k<end {
+		a[k] = value
+		k += step
+	}
+	return k
+}
+
+fn score(a: [bool], n: int) -> int {
+	var total = 0
+	for i in 0..n {
+		if a[i] {
+			total += i+1
+		}
+	}
+	return total
+}
+
+fn copy_at(a: [int], step: long, value: int) -> long {
+	var k: long = 0
+	let n = len(a)
+	while k<n {
+		a[k] = value
+		k += step
+	}
+	return k
+}
+
+test "strided writes preserve the final index and skipped elements" {
+	let a = array(13, false)
+	assert mark(a, 2, 3, 12, true)==14
+	assert score(a, 13)==30
+	assert score(a, 0)==0
+	assert mark(a, 12, 1, 13, true)==13
+	assert score(a, 13)==43
+	assert mark(a, 7, 0, 7, false)==7
+	assert mark(a, 13, -1, 13, false)==13
+	assert score(a, 13)==43
+	assert mark(a, 0, 1, 13, false)==13
+	assert score(a, 13)==0
+	assert mark(a, 0, 1, 13, true)==13
+	assert score(a, 13)==91
+}
+
+test "strided writes respect item width" {
+	let a = [1, 2, 3, 4, 5]
+	assert copy_at(a, 2, -300)==6
+	assert a[0]==-300&&a[1]==2&&a[2]==-300&&a[3]==4&&a[4]==-300
+}
+
+fn count_before_reset(a: [bool], n: int) -> int {
+	var flags = a
+	var count = 0
+	for i in 0..n {
+		if flags[i] {
+			count += 1
+			flags = []
+		}
+	}
+	return count
+}
+
+test "the last iteration may replace the array" {
+	assert count_before_reset([true], 1)==1
+	assert count_before_reset([false, false, true], 3)==1
+}

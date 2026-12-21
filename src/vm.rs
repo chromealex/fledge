@@ -1507,7 +1507,9 @@ mod o {
     pub const JTAGNE: u8 = 109;
     pub const JTAGNE64: u8 = 110;
     pub const MOV2: u8 = 111;
-    pub const COUNT: i64 = 112;
+    pub const STSTRIDE: u8 = 112;
+    pub const FORFILTER: u8 = 113;
+    pub const COUNT: i64 = 114;
     // opcode + 128 marks a jump back (lower)
     const _: () = assert!(COUNT <= 128);
 }
@@ -1639,6 +1641,26 @@ fn lower(ops: &[I]) -> Vec<Ins> {
                     x.i = i32::from(s);
                 }
             }
+            // Store a fixed value at each index, then add a step and test the bound.
+            // Keep the add and branch available for other entries and for counted execution.
+            I::StX(arr, idx, val, _) => {
+                if let [I::AddL(dst, src, step), I::JLt(test, end, target), ..] = &ops[pc + 1..] {
+                    if *target as usize == pc && idx == *dst && idx == *src && idx == *test && ![arr, val, *step, *end].contains(&idx) {
+                        x.op = o::STSTRIDE;
+                        x.i = i32::from(*step);
+                        x.t = u32::from(*end);
+                    }
+                }
+            }
+            // A for loop whose first branch skips the current item. The load may not
+            // overwrite the counter, bound or array used in the next round.
+            I::For(idx, end, start) if (start as usize) < pc => {
+                if let [I::LdX(dst, arr, sub, _), I::Jz(test, skip), ..] = &ops[start as usize..pc] {
+                    if *skip as usize == pc && *sub == idx && dst == test && ![idx, end, *arr].contains(dst) && idx != end && idx != *arr {
+                        x.op = o::FORFILTER;
+                    }
+                }
+            }
             I::JTagNe(a, _, t) if t as usize > pc => {
                 if let Some(&I::LdF64(d, b, off)) = ops.get(t as usize) {
                     if a == b && off <= u16::MAX as u32 {
@@ -1663,6 +1685,26 @@ fn lower(ops: &[I]) -> Vec<Ins> {
         }
     }
     ins
+}
+
+#[test]
+fn array_loops_keep_targets_and_reject_aliases() {
+    let store = |arr, val, step, end| lower(&[I::J(3), I::StX(arr, 2, val, KI32), I::AddL(2, 2, step), I::JLt(2, end, 1), I::Ret(2)]);
+    let code = store(1, 3, 4, 5);
+    assert_eq!((code[0].t, code[1].op, code[1].i, code[1].t), (3, o::STSTRIDE, 4, 5));
+    assert_eq!((code[2].op, code[3].op, code[3].t), (o::ADDL, 128 + o::JEQ + 2, 1));
+    for args in [(2, 3, 4, 5), (1, 2, 4, 5), (1, 3, 2, 5), (1, 3, 4, 2)] {
+        assert_eq!(store(args.0, args.1, args.2, args.3)[1].op, o::STX);
+    }
+    let code = lower(&[I::StX(1, 2, 3, KU8), I::AddI(2, 2, 4), I::JLt(2, 5, 0), I::Ret(2)]);
+    assert_eq!(code[0].op, o::STX);
+
+    let filter = |dst, idx, end, arr, skip| lower(&[I::LdX(dst, arr, idx, KU8), I::Jz(dst, skip), I::Mov(6, idx), I::For(idx, end, 0), I::Ret(6)]);
+    let code = filter(1, 2, 3, 4, 3);
+    assert_eq!((code[0].op, code[1].op, code[1].t, code[3].op, code[3].t), (o::LDX, o::JZ, 3, 128 + o::FORFILTER, 0));
+    for args in [(2, 2, 3, 4, 3), (3, 2, 3, 4, 3), (4, 2, 3, 4, 3), (1, 2, 2, 4, 3), (1, 2, 3, 2, 3), (1, 2, 3, 4, 4)] {
+        assert_eq!(filter(args.0, args.1, args.2, args.3, args.4)[3].op, 128 + o::FOR);
+    }
 }
 
 #[test]

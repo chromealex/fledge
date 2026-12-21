@@ -1473,6 +1473,41 @@ pub extern "C" fn fledge_free_error(e: *mut c_char) {
 mod ffi_safety_tests {
     use super::*;
 
+    #[test]
+    fn array_loops_keep_counted_steps() {
+        let p = program("fn turn(n: int) -> int {
+    let a = array(n, false)
+    let yes = true
+    let step = long(2)
+    var k = long(1)
+    while k<n {
+        a[k] = yes
+        k += step
+    }
+    var s = 0
+    for i in 0..n {
+        if a[i] {
+            s += i
+        }
+    }
+    return s
+}");
+        let arg = FledgeValue { kind: FLEDGE_INT, i: 10, ..FledgeValue::none() };
+        // One call, six tests of the while condition and ten for increments.
+        for limit in 1..=18 {
+            fledge_set_steps(p, limit);
+            let (code, message) = fails(p, c"turn", &arg, 1);
+            if limit < 17 {
+                assert_eq!(code, 101);
+                assert!(message.contains("FDG1024"), "{message}");
+            } else {
+                assert_eq!(code, 0);
+            }
+            assert_eq!(fledge_steps(p), limit.min(17));
+        }
+        fledge_free(p);
+    }
+
     fn program(source: &str) -> *mut Program {
         let source = CString::new(source).unwrap();
         let p = fledge_compile(source.as_ptr(), std::ptr::null_mut());
