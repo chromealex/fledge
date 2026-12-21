@@ -13,6 +13,7 @@
 use crate::ast::*;
 use crate::fast::{Ids, declares, parts, var};
 use crate::names::Quickly;
+use std::collections::HashSet;
 
 type HashMap<K, V> = std::collections::HashMap<K, V, Quickly>;
 
@@ -83,10 +84,12 @@ const NONE: u32 = u32::MAX;
 struct Holds {
     structs: Vec<bool>,
     enums: Vec<bool>,
+    /// types of function values whose calls keep nothing and give back nothing that holds memory (`Facts::quiet`)
+    quiet: HashSet<Ty>,
 }
 impl Holds {
-    fn new(p: &Prog) -> Holds {
-        let mut h = Holds { structs: vec![false; p.structs.len()], enums: vec![false; p.enums.len()] };
+    fn new(p: &Prog, quiet: &HashSet<Ty>) -> Holds {
+        let mut h = Holds { structs: vec![false; p.structs.len()], enums: vec![false; p.enums.len()], quiet: quiet.clone() };
         loop {
             let mut changed = false;
             for (i, s) in p.structs.iter().enumerate() {
@@ -376,7 +379,14 @@ impl<'a> Walk<'a> {
                 self.expr(f, x);
                 Some(OLD)
             }
-            // what a function value does is not known
+            // a function value of a quiet type stores nothing anywhere and gives back a number
+            EK::CallFn(g, a) if self.h.quiet.contains(&g.ty) => {
+                std::iter::once(&**g).chain(a).for_each(|x| {
+                    self.expr(f, x);
+                });
+                None
+            }
+            // what any other function value does is not known
             EK::CallFn(g, a) => {
                 let v: Vec<_> = std::iter::once(&**g).chain(a).map(|x| self.expr(f, x)).collect();
                 self.joined(v, OLD);
@@ -537,9 +547,9 @@ fn base(e: &Expr) -> &Expr {
 
 impl Links {
     /// `wild[i]`: function i keeps memory in other ways than stores and calls (`Facts`)
-    pub fn new(p: &Prog, wild: &[bool], caps_mine: &[bool], owns: &[Ids], calls: &[Vec<usize>]) -> Links {
+    pub fn new(p: &Prog, wild: &[bool], caps_mine: &[bool], owns: &[Ids], calls: &[Vec<usize>], quiet: &HashSet<Ty>) -> Links {
         let on = std::env::var_os("FLEDGE_TEST_NO_LINKS").is_none();
-        let h = Holds::new(p);
+        let h = Holds::new(p, quiet);
         let n = p.funcs.len();
         let ours = |i: usize| p.homes.get(i).is_some_and(|h| h.starts_with("std:")) && p.funcs[i].ext.as_ref().is_some_and(|x| READ.contains(&x.sym.as_str()));
         let mut sums: Vec<Sum> = p.funcs.iter().zip(wild).enumerate().map(|(i, (f, w))| ext(&h, f, *w, ours(i))).collect();

@@ -1,0 +1,20 @@
+// Lines of a stream given to a callback, as llm.stream does: the callback keeps nothing, so each round of the loop
+// frees its lines (src/fast.rs, `quiet`). 20,000 rounds of 300 lines.
+fn run(on: fn(str)) {
+	var rest = ""
+	for k in 0..20000 {
+		let lines = split(rest+join(map(range(0, 300), j => "data: hello world piece "+str(j)), "\n")+"\n"+str(k), "\n")
+		rest = lines[len(lines)-1]
+		for i in 0..len(lines)-1 {
+			on(lines[i])
+		}
+	}
+}
+
+fn count(c: [long], t: str) {
+	c[0] += len(t)
+}
+
+let c: [long] = [0]
+run(t => count(c, t))
+print(c[0])

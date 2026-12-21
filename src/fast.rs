@@ -166,6 +166,7 @@ pub fn scalar(t: &Ty) -> bool {
 }
 
 /// Which structs and which enums are values (spec/values.md).
+#[derive(Clone)]
 pub struct Vals(pub Vec<bool>, pub Vec<bool>);
 
 /// A scalar, or a value struct or enum (spec/values.md): nothing in it points into memory that a region frees.
@@ -190,6 +191,8 @@ pub struct Facts {
     /// what may be reached from what, for `keeps` of calls and stores
     pub links: Links,
     back: Vec<Back>,
+    /// types of function values whose calls keep nothing (see `Look::quiet`)
+    pub quiet: HashSet<Ty>,
 }
 /// A function value as a callback of Objective-C (spec/modules/objc.md), which lends it its objects.
 #[derive(Clone, PartialEq)]
@@ -253,6 +256,8 @@ struct Look<'a> {
     young: &'a dyn Fn(&Expr) -> bool,
     /// which arguments the functions store into; none while that is not known yet
     links: Option<&'a Links>,
+    /// types of function values whose calls keep nothing: no function of that type that is made a value keeps
+    quiet: &'a HashSet<Ty>,
 }
 impl Look<'_> {
     fn block(&mut self, b: &[Stmt]) -> Info {
@@ -337,8 +342,9 @@ impl Look<'_> {
                 i.keeps = i.keeps && !(*b == B::Push && self.trusted(e));
                 Info { fails: i.fails || matches!(&e.ty, Ty::Arr(t) if t.small()), ..i }
             }
-            // what a function value does is not known here
-            EK::Call(..) | EK::CallFn(..) => Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true, objc: false },
+            // what a function value does is not known here, only whether any function that can be one keeps
+            EK::CallFn(g, _) => Info { pure: false, fails: true, cost: None, makes: true, keeps: !self.quiet.contains(&g.ty), resizes: true, objc: false },
+            EK::Call(..) => Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true, objc: false },
             EK::Closure(_, a) if a.is_empty() => NOTHING,
             EK::Closure(..) => made(20),
             EK::Cap(..) => cost(2),
@@ -607,7 +613,30 @@ impl Facts {
         }
         self
     }
+    /// A call of a function value keeps nothing when no function of its type that the program makes a value keeps.
+    /// That is found from the most hopeful start: every type is quiet, then each round drops the types of which a
+    /// function keeps, until none is dropped. Then each function made a value of a quiet type keeps nothing, also
+    /// through the calls of function values in it.
     fn with(p: &Prog, values: Vals) -> Facts {
+        let (made, called) = made_values(p);
+        // function values that C or JavaScript make: of exported functions' parameters, of what C functions give
+        let mut foreign = HashSet::new();
+        for (i, _) in crate::export::exports(p) {
+            p.funcs[i].locals[..p.funcs[i].nparams].iter().for_each(|t| fn_types(t, &mut foreign));
+        }
+        p.funcs.iter().filter(|f| f.ext.is_some()).for_each(|f| fn_types(&f.ret_ty, &mut foreign));
+        let mut quiet: HashSet<Ty> = made.iter().map(|(t, _)| t.clone()).filter(|t| matches!(t, Ty::Fn(_, r) if scalar(r)) && called.contains(t) && !foreign.contains(t)).collect();
+        loop {
+            let f = Facts::with_quiet(p, values.clone(), quiet.clone());
+            let loud: HashSet<Ty> = made.iter().filter(|(_, g)| f.funcs[*g].keeps || !f.stores[*g].is_empty()).map(|(t, _)| t.clone()).collect();
+            if loud.iter().all(|t| !quiet.contains(t)) {
+                return f;
+            }
+            quiet.retain(|t| !loud.contains(t));
+        }
+    }
+    fn with_quiet(p: &Prog, values: Vals, quiet: HashSet<Ty>) -> Facts {
+        let quiet = &quiet;
         // every function by itself, then what the functions it calls add
         let n = p.funcs.len();
         let mut calls = vec![vec![]; n];
@@ -618,7 +647,7 @@ impl Facts {
         for (i, f) in p.funcs.iter().enumerate() {
             let own = owns[i].clone();
             // what it keeps besides stores and calls, which src/links.rs looks at
-            let mut l = Look { own, calls: vec![], known: &|_| NOTHING, trust: None, pkeep: &[], caps_mine: caps_mine[i], stores: &stores, values: &values, young: &|_| true, links: None };
+            let mut l = Look { own, calls: vec![], known: &|_| NOTHING, trust: None, pkeep: &[], caps_mine: caps_mine[i], stores: &stores, values: &values, young: &|_| true, links: None, quiet };
             funcs.push(match &f.ext {
                 // C may do anything but change Fledge data in other ways than writing into the items of an array.
                 // Texts are copied for C and from C, and numbers of a smaller C type are checked.
@@ -659,7 +688,7 @@ impl Facts {
             }
         }
         let wild: Vec<bool> = funcs.iter().map(|i| i.keeps).collect();
-        let links = Links::new(p, &wild, &caps_mine, &owns, &calls);
+        let links = Links::new(p, &wild, &caps_mine, &owns, &calls, quiet);
         funcs.iter_mut().zip(&links.sums).for_each(|(i, s)| i.keeps = s.wild || s.writes.contains(&true));
         let mut tidy = vec![false; n];
         for what in 0..6 {
@@ -731,7 +760,7 @@ impl Facts {
                 back[i] = Back::Frees;
             }
         }
-        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], asks: vec![], links };
+        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], asks: vec![], links, quiet: quiet.clone() };
         f.pkeep = f.param_keepers(p, owns);
         f.asks = f.links.calls.iter().map(|c| c.iter().any(|g| f.pkeep[*g])).collect();
         f
@@ -757,7 +786,7 @@ impl Facts {
                 if !pk[i] {
                     continue;
                 }
-                let mut l = Look { own: owns[i].clone(), calls: vec![], known: &|f| self.funcs[f], trust: Some(vec![]), pkeep: &pk, caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young(i, e), links: Some(&self.links) };
+                let mut l = Look { own: owns[i].clone(), calls: vec![], known: &|f| self.funcs[f], trust: Some(vec![]), pkeep: &pk, caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young(i, e), links: Some(&self.links), quiet: &self.quiet };
                 let keeps = l.block(&p.funcs[i].body).keeps || first && !l.trust.is_some_and(|t| crate::own::seen(&p.funcs[i].body, &t));
                 if first {
                     l.calls.iter().for_each(|g| callers[*g].push(i));
@@ -793,7 +822,7 @@ impl Facts {
     }
     /// The same for a loop body that frees its rounds: a pool per round.
     pub fn objc_body(&self, cond: Option<&Expr>, body: &[Stmt]) -> bool {
-        let mut l = Look { own: Ids::default(), calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|_| false, links: None };
+        let mut l = Look { own: Ids::default(), calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|_| false, links: None, quiet: &self.quiet };
         let i = l.block(body);
         cond.map_or(i, |c| i.and(l.expr(c))).objc
     }
@@ -804,7 +833,7 @@ impl Facts {
         if sets_outer(body, &mut HashSet::new(), &self.values) {
             return false;
         }
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young_in(crate::links::name(body), e), links: Some(&self.links) };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young_in(crate::links::name(body), e), links: Some(&self.links), quiet: &self.quiet };
         let i = l.block(body);
         let i = cond.map_or(i, |c| i.and(l.expr(c)));
         i.makes && !i.keeps
@@ -815,7 +844,7 @@ impl Facts {
     pub fn cleans_but_stores(&self, cond: Option<&Expr>, body: &[Stmt], older: Option<usize>) -> Option<Vec<usize>> {
         let mut own = own_vars(body);
         own.retain(|v| Some(*v) != older);
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], trust: Some(vec![]), pkeep: &self.pkeep, caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young_in(crate::links::name(body), e), links: Some(&self.links) };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], trust: Some(vec![]), pkeep: &self.pkeep, caps_mine: false, stores: &self.stores, values: &self.values, young: &|e| self.links.young_in(crate::links::name(body), e), links: Some(&self.links), quiet: &self.quiet };
         let keeps = l.block(body).keeps || cond.is_some_and(|c| l.expr(c).keeps);
         if keeps { None } else { l.trust }
     }
@@ -825,7 +854,7 @@ impl Facts {
     /// What a loop body leaves alone, or None when it may change the length of some array from outside.
     pub fn steady(&self, body: &[Stmt]) -> Option<Steady> {
         let own = own_vars(body);
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|_| false, links: None };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|_| false, links: None, quiet: &self.quiet };
         if l.block(body).resizes {
             return None;
         }
@@ -835,8 +864,51 @@ impl Facts {
     }
     /// For an expression in a place where no local array may be changed, such as an inline function.
     pub fn expr(&self, e: &Expr) -> Info {
-        Look { own: Ids::default(), calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|_| false, links: None }.expr(e)
+        Look { own: Ids::default(), calls: vec![], known: &|f| self.funcs[f], trust: None, pkeep: &[], caps_mine: false, stores: &self.stores, values: &self.values, young: &|_| false, links: None, quiet: &self.quiet }.expr(e)
     }
+}
+
+/// The function types in a type
+fn fn_types(t: &Ty, out: &mut HashSet<Ty>) {
+    match t {
+        Ty::Fn(ps, r) => {
+            out.insert(t.clone());
+            ps.iter().for_each(|x| fn_types(x, out));
+            fn_types(r, out);
+        }
+        Ty::Arr(x) => fn_types(x, out),
+        Ty::Map(k, v) => {
+            fn_types(k, out);
+            fn_types(v, out);
+        }
+        _ => {}
+    }
+}
+
+/// The functions that the program makes function values, with the type of the value (a call of a function value
+/// can only reach one of them), and the types of the function values that it calls.
+fn made_values(p: &Prog) -> (Vec<(Ty, usize)>, HashSet<Ty>) {
+    type Out = (Vec<(Ty, usize)>, HashSet<Ty>);
+    fn go(e: &Expr, out: &mut Out) {
+        match &e.k {
+            EK::Func(f) | EK::Closure(f, _) => out.0.push((e.ty.clone(), *f)),
+            EK::CallFn(g, _) => {
+                out.1.insert(g.ty.clone());
+            }
+            _ => {}
+        }
+        parts(e, &mut |x| go(x, out));
+    }
+    fn block(b: &[Stmt], out: &mut Out) {
+        for s in b {
+            exprs(s).iter().for_each(|e| go(e.0, out));
+            blocks(s).into_iter().for_each(|b| block(b, out));
+        }
+    }
+    let mut out = (vec![], HashSet::new());
+    p.funcs.iter().for_each(|f| block(&f.body, &mut out));
+    p.globals.iter().for_each(|g| go(&g.val, &mut out));
+    out
 }
 
 /// How many copies of a small recursive function to put into itself: a call costs more than the rest of its work.

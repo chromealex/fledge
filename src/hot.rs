@@ -213,6 +213,10 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
     // (the facts that the running code was made with)
     let facts = |p: &Prog| if strict { Facts::new(p) } else { Facts::heap(p) };
     let (fo, fnew) = (facts(old), facts(&new));
+    // running loops free their rounds around calls of function values of these types
+    if fo.quiet != fnew.quiet {
+        return Err(why("fn", "", "makes a function value that stores what it gets, of a type whose calls stored nothing before (or the reverse); loops of running code free memory by that (spec/memory.md)"));
+    }
     for &i in &kept {
         let ((a, ta), (b, tb)) = (fo.info(i), fnew.info(i));
         if a.keeps != b.keeps {
