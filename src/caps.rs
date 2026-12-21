@@ -112,7 +112,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("inflate", "_new _free _null _is_null _guess _all _step _copy _used _made _status _text _exact _into_text", 0),
     ("js", "*", FFI),
     ("json", "_out _raw _text _int _item _field _key _end _take \
-        _plain _closing _unescape _rows _number _whole", 0),
+        _plain _closing _unescape _rows _number _whole _same _slot", 0),
     ("jobs", "_add _cancel wait count", 0),
     ("llm", "_getenv", ENV),
     ("llm", "_net", LLM),
