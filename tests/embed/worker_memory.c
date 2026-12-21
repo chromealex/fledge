@@ -83,6 +83,8 @@ int main(void) {
     }
     for (int i = 0; i < 6; i++) START(ts[i], work, &many);
     for (int i = 0; i < 6; i++) join_worker(ts[i]);
+    CHECK(tn_embed_chunk && !tn_embed_chunk->before && tn_embed_views);
+    CHECK(tn_embed_chunk->end - (char *)tn_embed_chunk == (1 << 20));
     // A reentrant call with a host array waits on one thread and finishes on another.
     fledge_value input = fledge_int(10000);
     co = fledge_co_new(p, "outer", &input, 1, &err);
@@ -93,5 +95,6 @@ int main(void) {
     }
     fledge_co_free(co);
     fledge_free(p);
+    CHECK(!tn_embed_chunk && !tn_embed_views);
     return 0;
 }

@@ -8039,7 +8039,24 @@ TN void tn_view_add(const void *p, int64_t n) {
     }
     tn_views[tn_nviews].a = p; tn_views[tn_nviews].b = (const char *)p + n; tn_nviews++;
 }
-TN int64_t tn_views_mark(void) { return tn_nviews; }
+// ONE in embed.rs serialises all access to this cache. Hold at most one
+// ordinary chunk and one initial view table, independent of the thread count.
+static tn_chunk *tn_embed_chunk;
+static tn_span *tn_embed_views;
+TN int64_t tn_views_mark(int outer) {
+    if (outer && !tn_now_chunk && !tn_loaning && !tn_nviews) {
+        if (tn_embed_chunk && !tn_spare) {
+            tn_spare = tn_embed_chunk;
+            tn_embed_chunk = 0;
+        }
+        if (tn_embed_views && !tn_views) {
+            tn_views = tn_embed_views;
+            tn_capviews = 16;
+            tn_embed_views = 0;
+        }
+    }
+    return tn_nviews;
+}
 TN void tn_views_release(int64_t m) { if (m < tn_nviews) tn_nviews = (int)m; }
 // An external thread can end as soon as its outer call returns. Recycle
 // spare chunks through the bounded pool used when a runtime thread exits.
@@ -8048,11 +8065,26 @@ TN void tn_embed_recycle(void) {
     while (tn_spare) {
         tn_chunk *c = tn_spare;
         tn_spare = c->before;
-        tn_chunk_free(c);
+        if (!tn_embed_chunk && c->end - (char *)c == (1 << 20)) {
+            c->before = 0;
+            tn_embed_chunk = c;
+        } else tn_chunk_free(c);
     }
-    free(tn_views);
-    tn_views = 0;
-    tn_capviews = 0;
+    if (tn_views) {
+        if (tn_capviews == 16 && !tn_embed_views) tn_embed_views = tn_views;
+        else free(tn_views);
+        tn_views = 0;
+        tn_capviews = 0;
+    }
+}
+TN void tn_embed_trim(void) {
+    if (tn_embed_chunk) {
+        TN_UNPOISON(tn_embed_chunk, 1 << 20);
+        free(tn_embed_chunk);
+        tn_embed_chunk = 0;
+    }
+    free(tn_embed_views);
+    tn_embed_views = 0;
 }
 static int tn_foreign(const void *p) {
     for (int i = tn_nviews; i--;) if ((const char *)p >= tn_views[i].a && (const char *)p < tn_views[i].b) return 1;

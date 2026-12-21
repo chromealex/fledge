@@ -223,7 +223,8 @@ pub(crate) unsafe fn text<'a>(s: *const c_char) -> &'a str {
 #[allow(clashing_extern_declarations)]
 extern "C" {
     fn tn_view_add(p: *const u8, n: i64);
-    fn tn_views_mark() -> i64;
+    fn tn_views_mark(outer: i32) -> i64;
+    fn tn_embed_trim();
     fn tn_views_release(m: i64);
     fn tn_embed_recycle();
     fn tn_swap_files(t: *const c_char) -> *const c_char;
@@ -1225,7 +1226,7 @@ pub(crate) fn enter<'a>(p: &Program, shape: &'a Shape) -> Enter<'a> {
     }
     let caps = swap_caps(&shape.prog.caps);
     let files = unsafe { tn_swap_files(shape.files.as_ref().map_or(std::ptr::null(), |f| f.as_ptr())) };
-    Enter { _shape: shape, one, caps, files, mark: interp::mark(), views: unsafe { tn_views_mark() }, temps }
+    Enter { _shape: shape, one, caps, files, mark: interp::mark(), views: unsafe { tn_views_mark(i32::from(outer)) }, temps }
 }
 /// The call ends: nothing that it made can be reached any more, as Fledge has no global variables.
 #[inline(never)] // as `after_call` in interp.rs
@@ -1454,6 +1455,10 @@ pub extern "C" fn fledge_free(p: *mut Program) {
     if !p.is_null() {
         LAST_FN.set((0, 0));
         drop(unsafe { Box::from_raw(p) });
+        // A host can free another program from a callback. Never wait for its own call.
+        if let Ok(_idle) = ONE.try_lock() {
+            unsafe { tn_embed_trim() };
+        }
     }
 }
 
