@@ -23,25 +23,25 @@ is outside this comparison. Size includes managed packages without their runtime
 | Metric | all | win | narrow win | equal | narrow loss | loss |
 |---|---:|---:|---:|---:|---:|---:|
 | Agent tasks | 12 | 6 | 2 | 4 | 0 | 0 |
-| Build | 34 | 24 | 0 | 2 | 0 | 8 |
+| Build | 34 | 24 | 2 | 2 | 0 | 6 |
 | GPU time | 10 | 0 | 0 | 0 | 6 | 4 |
 | Image size | 10 | 1 | 2 | 0 | 0 | 7 |
 | Latency | 10 | 3 | 0 | 0 | 2 | 5 |
 | Lines | 108 | 32 | 1 | 4 | 2 | 69 |
 | Memory | 287 | 66 | 4 | 11 | 13 | 193 |
 | Program size | 98 | 21 | 0 | 4 | 0 | 73 |
-| Run time | 449 | 236 | 12 | 6 | 21 | 174 |
+| Run time | 449 | 236 | 13 | 6 | 20 | 174 |
 | Speedup | 20 | 10 | 0 | 1 | 1 | 8 |
 | Startup | 3 | 0 | 0 | 0 | 0 | 3 |
 | Throughput | 13 | 3 | 0 | 0 | 1 | 9 |
 | Tokens | 162 | 76 | 5 | 1 | 10 | 70 |
-| **Total** | 1216 | 478 | 26 | 33 | 56 | 623 |
+| **Total** | 1216 | 478 | 29 | 33 | 55 | 621 |
 
 ## Results by page
 
 | Page | all | win | narrow win | equal | narrow loss | loss |
 |---|---:|---:|---:|---:|---:|---:|
-| bench/README.md | 152 | 61 | 2 | 5 | 14 | 70 |
+| bench/README.md | 152 | 61 | 5 | 5 | 13 | 68 |
 | bench/embed/README.md | 21 | 5 | 1 | 0 | 0 | 15 |
 | bench/f32/README.md | 4 | 2 | 1 | 0 | 1 | 0 |
 | bench/fixed/README.md | 6 | 6 | 0 | 0 | 0 | 0 |
@@ -61,7 +61,7 @@ is outside this comparison. Size includes managed packages without their runtime
 | bench/shaders/README.md | 30 | 11 | 0 | 7 | 4 | 8 |
 | bench/shaders/real/README.md | 28 | 10 | 4 | 0 | 6 | 8 |
 | bench/threads/README.md | 12 | 5 | 0 | 1 | 1 | 5 |
-| **Total** | 1216 | 478 | 26 | 33 | 56 | 623 |
+| **Total** | 1216 | 478 | 29 | 33 | 55 | 621 |
 
 ## Website charts, counted separately
 
@@ -137,7 +137,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | fledge interp | 338 | 108 | 2 | 1 | 4 | 223 |
 | fledge jit | 16 | 5 | 0 | 0 | 0 | 11 |
 | fledge json | 2 | 0 | 0 | 0 | 2 | 0 |
-| fledge release | 270 | 75 | 4 | 6 | 19 | 166 |
+| fledge release | 270 | 75 | 7 | 6 | 18 | 164 |
 | fledge release after | 6 | 1 | 0 | 0 | 1 | 4 |
 | fledge release before | 6 | 0 | 0 | 0 | 0 | 6 |
 | fledge release, 1 thread | 20 | 4 | 0 | 1 | 2 | 13 |
@@ -151,7 +151,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 - Below C in 13 of 98 rows that include it.
 - Below Rust in 48 of 140 rows that include it.
 
-## Build below first place (8 rows)
+## Build below first place (6 rows)
 
 | gap | unit | table and source line | row | Fledge | mode | rival | best is | load |
 |---:|---|---|---|---:|---|---:|---|---|
@@ -159,8 +159,6 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 2.580x | ms | bench/generics/README.md:39 Build time of the benchmark, milliseconds | optimised build | 178 | Fledge | 69 | C | 9-13 |
 | 2.090x | ms | bench/README.md:227 Build time of bench/big (minidb, 3,000 lines) | optimised build | 418 | Fledge | 200 | C | 23 |
 | 1.951x | ms | bench/README.md:252 Build time of minidb against C#, Java, Kotlin, Go, Swift, Zig | optimised build after a change in one file | 398 | Fledge | 204 | Rust | 23 |
-| 1.057x | ms | bench/README.md:468 Fledge vs Zero 0.3.4: build time | collatz, 5M | 56 | Fledge release | 53 | C | 24-34 |
-| 1.054x | ms | bench/README.md:467 Fledge vs Zero 0.3.4: build time | fib(42) | 59 | Fledge release | 56 | C | 24-34 |
 | 1.034x | ms | bench/README.md:600 Shaders: compile time, ms | pbr | 6 | fledge | 5.8 | wgsl | ? |
 | 1.034x | ms | bench/shaders/README.md:80 shaders: compile time, ms | pbr | 6 | fledge | 5.8 | wgsl | 10.7 |
 
@@ -523,8 +521,6 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 22.807x | KB | bench/README.md:406 Program size against C#, Java, Kotlin, Go, Swift, Zig | n-body, 5M steps | 52 | Fledge release | 2.28 | Java | 14-31 |
 | 10.486x | KB | bench/modules/README.md:727 llm (compiled): size | binary, KB | 367 | fledge --release | 35 | c | 15 |
 | 7.061x | KB | bench/modules/README.md:662 mail (compiled): size | binary, KB | 233 | fledge --release | 33 | c | 12 |
-| 5.535x | KB | bench/README.md:477 Fledge vs Zero 0.3.4: program size | fib(42) | 181 | Fledge release | 32.7 | C | 24-34 |
-| 5.031x | KB | bench/README.md:478 Fledge vs Zero 0.3.4: program size | collatz, 5M | 164 | Fledge release | 32.6 | C | 24-34 |
 | 2.727x | KB | bench/modules/README.md:1989 postgres: Compiled: size of the program, KB | lookup | 90 | fledge --release | 33 | c | 12 |
 | 2.647x | KB | bench/modules/README.md:1988 postgres: Compiled: size of the program, KB | insert | 90 | fledge --release | 34 | c | 12 |
 | 2.647x | KB | bench/modules/README.md:1990 postgres: Compiled: size of the program, KB | query | 90 | fledge --release | 34 | c | 12 |
@@ -543,6 +539,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 2.091x | KB | bench/README.md:306 Size of the built program, Apple M3 Ultra | words | 69 | Fledge release | 33 | C | 14-31 |
 | 2.088x | KB | bench/modules/README.md:1779 zip: Compiled: size of the program, KB | compress | 71 | fledge --release | 34 | c | 16 |
 | 1.636x | KB | bench/modules/README.md:1667 crypto: Compiled: size of the program, KB | hash | 54 | fledge --release | 33 | c | 11 |
+| 1.623x | KB | bench/README.md:477 Fledge vs Zero 0.3.4: program size | fib(42) | 54.2 | Fledge release | 33.4 | C | 11-20 |
 | 1.621x | KB | bench/README.md:310 Size of the built program, Apple M3 Ultra | pipeline | 53 | Fledge release | 32.7 | C | 14-31 |
 | 1.606x | KB | bench/modules/README.md:1398 audio: size of the program, KB | snd | 53 | fledge --release | 33 | c | 20.6 |
 | 1.606x | KB | bench/modules/README.md:1668 crypto: Compiled: size of the program, KB | password | 53 | fledge --release | 33 | c | 11 |
@@ -551,6 +548,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.590x | KB | bench/README.md:301 Size of the built program, Apple M3 Ultra | fib(42) | 52 | Fledge release | 32.7 | C, ASM ARM, ASM ARM opt | 14-31 |
 | 1.590x | KB | bench/README.md:302 Size of the built program, Apple M3 Ultra | sieve, 50M | 52 | Fledge release | 32.7 | C | 14-31 |
 | 1.590x | KB | bench/README.md:303 Size of the built program, Apple M3 Ultra | matrix multiply, 800x800 | 52 | Fledge release | 32.7 | C | 14-31 |
+| 1.590x | KB | bench/README.md:478 Fledge vs Zero 0.3.4: program size | collatz, 5M | 53.1 | Fledge release | 33.4 | C | 11-20 |
 | 1.588x | KB | bench/modules/README.md:1666 crypto: Compiled: size of the program, KB | encrypt | 54 | fledge --release | 34 | c | 11 |
 | 1.576x | KB | bench/modules/README.md:109 c, compiled: size of the program, KB | calls | 52 | fledge --release | 33 | c | 9.1 |
 | 1.576x | KB | bench/modules/README.md:890 random: program size | shuffle | 52 | fledge --release | 33 | c | 11.4 |
@@ -568,7 +566,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.062x | KB | bench/shaders/README.md:133 shaders: SPIR-V, KB | reduce | 1.7 | fledge via SPIR-V | 1.6 | hlsl | 10.7 |
 | 1.050x | KB | bench/shaders/README.md:134 shaders: SPIR-V, KB | particles | 2.1 | fledge via SPIR-V | 2 | rust-gpu | 10.7 |
 
-## Run time below first place (195 rows)
+## Run time below first place (194 rows)
 
 | gap | unit | table and source line | row | Fledge | mode | rival | best is | load |
 |---:|---|---|---|---:|---|---:|---|---|
@@ -766,7 +764,6 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.005x (tie) | s | bench/modules/README.md:2245 process: run time, compiled | spawn | 2.18 | fledge --release | 2.17 | rust | 10.1 |
 | 1.003x (tie) | s | bench/modules/README.md:785 Calls into modules: run time before and after inlining | random/ints | 0.0616 | fledge release after | 0.0614 | c | 20 |
 | 1.003x (tie) | s | bench/modules/README.md:1161 vector: run time, seconds | transform, 1000k x 100 | 0.0944 | fledge --release | 0.0941 | c | 11.0 |
-| 1.003x (tie) | s | bench/README.md:457 Fledge vs Zero 0.3.4: run time | collatz, 5M | 0.652 | Fledge release | 0.65 | C | 24-34 |
 
 ## Speedup below first place (9 rows)
 
@@ -813,7 +810,6 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 2.128x | tokens | bench/modules/README.md:2107 json: Size of the source: lines / tokens | parse | 166 | fledge | 78 | python | 26.8 |
 | 1.930x | tokens | bench/public/rosetta/README.md:26 Rosetta Code: tokens per task | 100 doors | 83 | Fledge | 43 | Python | ? |
 | 1.894x | tokens | bench/public/rosetta/README.md:36 Rosetta Code: tokens per task | Sorting algorithms Quicksort | 161 | Fledge | 85 | Python | ? |
-| 1.849x | tokens | bench/public/multipl-e/README.md:43 MultiPL-E HumanEval: tokens of the 154 completions | tokens of all completions | 13073 | Fledge | 7070 | Python | ? |
 | 1.794x | tokens | bench/modules/README.md:460 http server (interpreters): size | source: lines / tokens | 287 | fledge run | 160 | bun | 11 |
 | 1.738x | tokens | bench/modules/README.md:2170 config: Size of the source: lines / tokens | toml | 146 | fledge | 84 | python | 9.4 |
 | 1.698x | tokens | bench/parallel/README.md:262 compiled: tokens of the source | fannkuchredux | 657 | Fledge release | 387 | Swift | 10-50 |
@@ -823,6 +819,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.565x | tokens | bench/public/rosetta/README.md:27 Rosetta Code: tokens per task | Ackermann function | 108 | Fledge | 69 | Python | ? |
 | 1.553x | tokens | bench/modules/README.md:1121 unicode: Size of the source: lines / tokens | case | 59 | fledge | 38 | ruby | 15.6 |
 | 1.531x | tokens | bench/modules/README.md:226 regex: Size of the source: lines / tokens | ignorecase | 49 | fledge | 32 | ruby | 14.9 |
+| 1.528x | tokens | bench/public/multipl-e/README.md:46 MultiPL-E HumanEval: tokens of the 154 completions | tokens of all completions | 10751 | Fledge | 7036 | Python | ? |
 | 1.460x | tokens | bench/modules/README.md:989 encoding: Size of the source: lines / tokens | numbers | 165 | fledge | 113 | ruby | 13.8 |
 | 1.455x | tokens | bench/public/rosetta/README.md:29 Rosetta Code: tokens per task | Caesar cipher | 160 | Fledge | 110 | JavaScript | ? |
 | 1.439x | tokens | bench/modules/README.md:2499 collections: Size of the source: lines / tokens | set | 141 | fledge | 98 | ruby | 12.9 |
@@ -885,9 +882,9 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.025x (tie) | tokens | bench/shaders/real/README.md:246 source, tokens (o200k_base) | tonemap | 978 | fledge | 954 | slang | 33 |
 | 1.022x (tie) | tokens | bench/shaders/real/README.md:248 source, tokens (o200k_base) | nbody | 371 | fledge | 363 | slang | 33 |
 | 1.020x (tie) | tokens | bench/README.md:336 Size of the source in tokens | total | 2174 | Fledge | 2132 | Kotlin | 14-31 |
-| 1.014x (tie) | tokens | bench/README.md:509 Compiler messages per mistake, tokens | median | 73 | Fledge JSON | 72 | Zero text | 24-34 |
+| 1.014x (tie) | tokens | bench/README.md:509 Compiler messages per mistake, tokens | median | 73 | Fledge JSON | 72 | Zero text | 11-20 |
 | 1.011x (tie) | tokens | bench/README.md:332 Size of the source in tokens | sort | 178 | Fledge | 176 | Kotlin | 14-31 |
-| 1.006x (tie) | tokens | bench/README.md:510 Compiler messages per mistake, tokens | mean | 80.4 | Fledge JSON | 79.9 | Zero text | 24-34 |
+| 1.006x (tie) | tokens | bench/README.md:510 Compiler messages per mistake, tokens | mean | 80.4 | Fledge JSON | 79.9 | Zero text | 11-20 |
 | 1.002x (tie) | tokens | bench/shaders/real/README.md:239 source, tokens (o200k_base) | shadow | 508 | fledge | 507 | slang | 33 |
 
 ## Why some rows are not won
