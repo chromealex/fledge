@@ -86,4 +86,5 @@ test "standard modules without use" {
 	assert json.quote("a")=="\"a\""
 	assert regex.count("a", "banana")==3
 	assert later(1)==2
+	assert len(args)==len(args())
 }

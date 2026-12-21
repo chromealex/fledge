@@ -1,6 +1,6 @@
-# Short forms: scripts, one-value functions, `c ? a : b`, standard modules without `use`
+# Short forms: scripts, one-value functions, `c ? a : b`, standard modules without `use`, `args`
 
-Four ways to write less, for small programs and small functions. Each is the same as a longer form, and every
+Five ways to write less, for small programs and small functions. Each is the same as a longer form, and every
 backend runs it the same way.
 
 ## A script: statements without `fn main`
@@ -81,3 +81,7 @@ fn main() {
   `use time as clock`.
 - Not when the program has its own file of that name (json.fdg): `use json` loads that file, as always.
 - A `use` line of its own still works, and is needed for `use json as j`.
+
+## `args` without parentheses
+
+`args` is `args()`, the arguments of the program: `read_file(args[0])`. A name `args` of the file's own comes first.

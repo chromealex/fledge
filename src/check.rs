@@ -3075,6 +3075,11 @@ impl<'a> Checker<'a> {
                     }
                     return self.named(e, &name, i, &ps, &ret);
                 }
+                if n == "args" && !self.funcs.contains_key("args") {
+                    // the arguments of the program are a value too: args[0] is args()[0] (spec/short.md)
+                    e.k = EK::Call("args".into(), sp, vec![], Callee::Unresolved);
+                    return self.infer_inner(e, hint);
+                }
                 let mut d = Diag::new("FDG0005", sp, format!("unknown name `{n}`"));
                 if self.funcs.contains_key(n) {
                     d.msg = format!("`{n}` is a function; call it with ( )");
