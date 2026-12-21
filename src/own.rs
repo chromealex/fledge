@@ -546,8 +546,17 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, young: &dyn Fn(&Expr
     collect(&f.body, false, &mut sites);
     // `let b = [..]` for the one store that takes it: made in the caller's arena (`Walk::born_outer`)
     let tops: HashSet<usize> = (0..f.body.len()).filter_map(|i| born_top(p, values, f, i).map(|(v, _)| v)).collect();
+    fn root(e: &Expr) -> Option<usize> {
+        match &e.k {
+            EK::Var(_, x) => Some(*x),
+            EK::Field(x, ..) | EK::Index(x, _) => root(x),
+            _ => None,
+        }
+    }
     sites.iter().all(|(place, whole, value, key, boxed, looped)| {
-        let mine = *whole || var(place).is_some_and(|v| own.contains(&v)) || young(place);
+        // the data of such a b is the caller's: what goes into it must be fit for the caller's arena
+        let born = root(place).is_some_and(|v| tops.contains(&v));
+        let mine = !born && (*whole || var(place).is_some_and(|v| own.contains(&v)) || young(place));
         // a value that a call made new (`made`) moves to the caller's arena (tn_keep_made); not in a loop, which would
         // then no longer free its own rounds (only the arena below a loop of the function takes such a value)
         let ok = |e: &Expr| strict(e, values) || !*looped && (new_value(p, values, e, 0) && movable(p, &e.ty) || var(e).is_some_and(|v| tops.contains(&v)));
@@ -1217,7 +1226,8 @@ impl<'a> Walk<'a> {
     /// The arena that takes the stores of a site: the saved arena of a keep loop (an index into `keep`), or the
     /// caller's in a function that `takes` one
     fn target(&self, site: &Site, keep: &[*const Stmt], own: &Ids, takes: bool) -> Option<Target> {
-        if site.whole && site.root.is_some_and(|v| self.outer.contains(&v)) {
+        // b of `born_outer`, and every store into its data: they go where b is
+        if site.root.is_some_and(|v| self.outer.contains(&v)) {
             return takes.then_some(Target::Outer);
         }
         let ks: Vec<usize> = site.around.iter().filter_map(|l| keep.iter().position(|k| k == l)).collect();
@@ -1522,9 +1532,6 @@ fn new_value(p: &Prog, values: &Vals, e: &Expr, depth: usize) -> bool {
     }
 }
 
-/// Is variable `v` used only in these ways, apart from the store `at` of its value: a number, text or other plain value is
-/// read out of its data, something is stored or pushed into its data (a site of its own), or one of a few built-ins that
-/// only read or reorder its items? So no other name, function, closure, parallel part or second place gets its data.
 /// `let b = [..]` directly in the body of a function, then one store of b into other data after it, also directly in the
 /// body (`all.cur = b`): b and the store's address, when b is used only so. Then a function that stores into the data of
 /// its parameters (`Facts::pkeep`) makes b in the arena of that data (`Walk::born_outer`), as `born` does in a loop.
@@ -1570,6 +1577,9 @@ fn born_top<'a>(p: &Prog, values: &Vals, f: &'a Func, i: usize) -> Option<(usize
     let keyed = matches!(&place.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
     (n == 1 && !keyed && !matches!(place.k, EK::Var(..)) && only_used(&f.body, *v, at, values)).then_some((*v, at))
 }
+/// Is variable `v` used only in these ways, apart from the store `at` of its value: a number, text or other plain value is
+/// read out of its data, something is stored or pushed into its data (a site of its own), or one of a few built-ins that
+/// only read or reorder its items? So no other name, function, closure, parallel part or second place gets its data.
 fn only_used(b: &[Stmt], v: usize, at: *const Stmt, values: &Vals) -> bool {
     fn root(e: &Expr) -> Option<usize> {
         match &e.k {
