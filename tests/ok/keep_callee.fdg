@@ -232,6 +232,42 @@ test "a variable of the callee stored twice" {
 	assert all.rows[1][1]==3
 }
 
+// b gets its items after the store
+fn put_late(all: All, i: int) {
+	let b: [[int]] = []
+	all.parts = b
+	push(b, [i, i+1, i+2])
+	push(b, [i*2])
+}
+
+// an item of b is older data: it must not go when b is replaced
+fn put_old(all: All, i: int) {
+	let b: [[int]] = []
+	push(b, all.rows[0])
+	push(b, [i])
+	all.parts = b
+}
+
+test "a variable of the callee gets items after its store" {
+	let all = world()
+	var s = 0
+	for i in 1..3000 {
+		put_late(all, i)
+		assert len(all.parts)==2&&all.parts[0][2]==i+2&&all.parts[1][0]==i*2
+		s += all.parts[0][1]
+	}
+	assert s==4501499
+}
+
+test "a variable of the callee holds older data" {
+	let all = world()
+	all.rows[0] = [5, 6, 7]
+	for i in 1..3000 {
+		put_old(all, i)
+		assert all.parts[0][2]==7&&all.parts[1][0]==i&&all.rows[0][1]==6
+	}
+}
+
 fn main() {
 	print("keep callee")
 }
