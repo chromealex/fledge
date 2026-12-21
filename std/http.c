@@ -342,6 +342,11 @@ static void h_curl_open(void) {
 #endif
     };
     void *l = 0;
+#ifdef __APPLE__
+    // a program that links libcurl (std/mail.fdg and std/llm.fdg do on macOS) has it already: dlopen would also load
+    // the 260 libraries that the dynamic linker put off at start, 3 MB more
+    if (dlsym(RTLD_DEFAULT, "curl_easy_init")) l = RTLD_DEFAULT;
+#endif
     for (size_t i = 0; i < sizeof names / sizeof *names && !l; i++) l = nc_dlopen(names[i]);
 #ifdef _WIN32
     if (!l) { curl.error = "libcurl was not found: on Windows put libcurl-x64.dll (curl.se/windows) on PATH or next to the program; Git for Windows has one"; return; }
