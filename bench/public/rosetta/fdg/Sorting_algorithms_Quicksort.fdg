@@ -1,15 +1,9 @@
 fn quicksort(a: [int]) -> [int] {
-	if len(a)<=1 {
-		return a
-	}
-	let pivot = a[len(a)/2]
-	var out = quicksort(filter(a, x => x<pivot))
-	for x in filter(a, x => x==pivot) {
-		push(out, x)
-	}
-	for x in quicksort(filter(a, x => x>pivot)) {
-		push(out, x)
-	}
+	if len(a)<=1 { return a }
+	let p = a[len(a)/2]
+	var out = quicksort(filter(a, x => x<p))
+	for x in filter(a, x => x==p) { push(out, x) }
+	for x in quicksort(filter(a, x => x>p)) { push(out, x) }
 	return out
 }
 

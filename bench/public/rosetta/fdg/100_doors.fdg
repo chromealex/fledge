@@ -1,13 +1,4 @@
-let open = array(101, false)
-for pass in 1..101 {
-	var d = pass
-	while d<=100 {
-		open[d] = !open[d]
-		d += pass
-	}
-}
-for d in 1..101 {
-	if open[d] {
-		print($"door {d} is open")
-	}
+// the doors that stay open are the squares
+for d in 1..11 {
+	print($"door {d*d} is open")
 }

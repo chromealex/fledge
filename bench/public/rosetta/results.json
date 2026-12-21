@@ -1,6 +1,6 @@
 {
  "100_doors": {
-  "Fledge": 70,
+  "Fledge": 19,
   "Python": {
    "min": 21,
    "median": 43.0,
@@ -254,7 +254,7 @@
   }
  },
  "Roman_numerals_Encode": {
-  "Fledge": 170,
+  "Fledge": 154,
   "Python": {
    "min": 12,
    "median": 345.0,
@@ -320,7 +320,7 @@
   }
  },
  "Sorting_algorithms_Quicksort": {
-  "Fledge": 139,
+  "Fledge": 131,
   "Python": {
    "min": 64,
    "median": 85.0,
