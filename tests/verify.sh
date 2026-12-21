@@ -1,9 +1,9 @@
 #!/bin/bash
 # Proof of contracts (spec/verify.md): @verify functions whose contracts hold build, also over arrays, with
-# forall, exists and decreases of recursion, with T?, T!, enums with values and value structs; a clause that may
-# fail is FDG0033 with values; arrays that may be one are not told apart; what this version cannot prove is
-# FDG0034; without z3 the warning FDG2112, and the program still runs; loop clauses parse and do not change
-# programs without @verify.
+# forall, exists and decreases of recursion, with T?, T!, enums with values, value structs and maps; a clause
+# that may fail is FDG0033 with values; arrays and maps that may be one are not told apart; what this version
+# cannot prove is FDG0034; without z3 the warning FDG2112, and the program still runs; loop clauses parse and
+# do not change programs without @verify.
 # Usage: tests/verify.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 dir=$(mktemp -d)
@@ -513,6 +513,84 @@ if [ $z3 = 1 ]; then
 fi
 out=$(FLEDGE_VERIFY=off "$fledge" run values.fdg 2>&1)
 [ "$out" = "$(printf '4\n4\n1\n5')" ] || fail "value structs run: $out"
+
+# maps with int and enum keys: literals, m[k], has, get, remove, keys, and two that may be one
+cat > maps.fdg <<'FLEDGE'
+enum Color { Red, Green, Blue }
+
+@verify
+fn squares(n: int) -> {int: int}
+	requires n >= 0 && n <= 1000 {
+	let m: {int: int} = {}
+	for i in 0..n
+		invariant len(m) == i
+		invariant forall j in 0..i: has(m, j) && m[j] == j * j
+		invariant forall j in i..n: !has(m, j) {
+		m[i] = i * i
+	}
+	assert n == 0 || m[n - 1] == (n - 1) * (n - 1)
+	return m
+}
+
+@verify
+fn lookup(m: {int: int}, k: int) -> int
+	requires has(m, k)
+	ensures result == m[k] {
+	return m[k]
+}
+
+@verify
+fn fill() -> int {
+	let m = {1: 10, 2: 20, 1: 30}
+	assert len(m) == 2 && m[1] == 30
+	remove(m, 2)
+	assert len(m) == 1 && !has(m, 2)
+	return get(m, 5, 7)
+}
+
+@verify
+fn named() -> int {
+	let m = {Color.Red: "r", Color.Blue: "b"}
+	assert has(m, Color.Red) && !has(m, Color.Green)
+	let ks = keys(m)
+	var n = 0
+	for i in 0..len(ks)
+		invariant n == i {
+		assert has(m, ks[i])
+		n += 1
+	}
+	return n
+}
+
+@verify
+fn any_key(m: {int: int}, k: int) -> int {
+	return m[k]
+}
+
+@verify
+fn both(a: {int: int}, b: {int: int}) -> int {
+	a[1] = 5
+	b[1] = 6
+	assert a[1] == 5
+	return 0
+}
+
+fn main() {
+	print(len(squares(4)))
+	print(lookup({3: 4}, 3))
+	print(fill())
+	print(named())
+}
+FLEDGE
+out=$("$fledge" check maps.fdg 2>&1)
+if [ $z3 = 1 ]; then
+    n=$(echo "$out" | grep -o '"code":"FDG0033"' | wc -l | tr -d ' ')
+    [ "$n" = 2 ] || fail "maps: exactly the two wrong places: $out"
+    echo "$out" | grep -q '`m\[k\]` may read a key that is not in the map: not proved, for example with len(m) = 0' || fail "a missing key: $out"
+    echo "$out" | grep -q 'assert a\[1\] == 5 may fail' || fail "two parameters may be one map: $out"
+fi
+out=$(FLEDGE_VERIFY=off "$fledge" run maps.fdg 2>&1)
+[ "$out" = "$(printf '4\n4\n7\n2')" ] || fail "maps run: $out"
 
 cat > unsup.fdg <<'FLEDGE'
 @verify

@@ -43,17 +43,32 @@ enum S {
     Sum(usize),
     /// a value struct: no term of its own, `parts` are its fields
     Val(usize),
+    /// a map with int or enum keys, shared as an array is: `seq` are its values (MAP_INT: ints, enums or the
+    /// identities of structs, MAP_BOOL: bools, MAP_STR: strs, not looked into), `has` its keys, `len` how many
+    Map(u8),
 }
+const MAP_INT: u8 = 0;
+const MAP_BOOL: u8 = 1;
+const MAP_STR: u8 = 2;
 impl S {
+    /// shared data with an identity: an array or a map
     fn arr(self) -> bool {
-        matches!(self, S::ArrI | S::ArrB)
+        matches!(self, S::ArrI | S::ArrB | S::Map(_))
     }
     fn smt(self) -> &'static str {
         match self {
             S::Bool => "Bool",
-            S::ArrI => "(Array Int Int)",
-            S::ArrB => "(Array Int Bool)",
+            S::ArrI | S::Map(MAP_INT | MAP_STR) => "(Array Int Int)",
+            S::ArrB | S::Map(_) => "(Array Int Bool)",
             _ => "Int",
+        }
+    }
+    /// what an item of an array or a value of a map is
+    fn item(self) -> S {
+        match self {
+            S::ArrB | S::Map(MAP_BOOL) => S::Bool,
+            S::Map(MAP_STR) => S::Str,
+            _ => S::Int,
         }
     }
 }
@@ -66,9 +81,11 @@ struct Term {
     seq: String,
     len: String,
     parts: Vec<Term>,
+    /// the keys of a map: an SMT array from keys to Bool
+    has: String,
 }
 fn t(s: impl Into<String>, k: S) -> Term {
-    Term { s: s.into(), k, seq: String::new(), len: String::new(), parts: vec![] }
+    Term { s: s.into(), k, seq: String::new(), len: String::new(), parts: vec![], has: String::new() }
 }
 /// `x` and the values in it, all the way down.
 fn flat(x: &Term) -> Vec<Term> {
@@ -194,6 +211,13 @@ impl<'a> Gen<'a> {
             // a value struct holds numbers, bools, enums without values and value structs, never itself
             Ty::Struct(si) => self.p.structs[*si].tys.iter().all(|t| matches!(self.sort_in(t, seen), Some(S::Int | S::Bool | S::Val(_)))).then_some(S::Val(*si)),
             Ty::Enum(ei, k) if *k != 0 && self.p.enums[*ei].variants.iter().all(|v| v.args.is_empty()) => Some(S::Int),
+            Ty::Arr(x) if matches!(**x, Ty::Enum(..)) && self.sort_in(x, seen) == Some(S::Int) => Some(S::ArrI),
+            Ty::Map(key, v) if self.sort_in(key, seen) == Some(S::Int) => match self.sort_in(v, seen)? {
+                S::Int | S::Obj(_) => Some(S::Map(MAP_INT)),
+                S::Bool => Some(S::Map(MAP_BOOL)),
+                S::Str => Some(S::Map(MAP_STR)),
+                _ => None,
+            },
             Ty::Enum(ei, 0) if !seen.contains(ei) => {
                 seen.push(*ei);
                 let ok = self.p.enums[*ei].variants.iter().flat_map(|v| &v.tys).all(|t| self.sort_in(t, seen).is_some_and(|k| !k.arr()));
@@ -384,7 +408,8 @@ impl<'a> Gen<'a> {
         if k.arr() {
             let (id, seq, len) = (self.konst("Int"), self.konst(k.smt()), self.konst("Int"));
             self.defs.push(format!("(and (<= 0 {len}) (<= {len} {}))", i32::MAX));
-            return Term { s: id, k, seq, len, parts: vec![] };
+            let has = if let S::Map(_) = k { self.konst("(Array Int Bool)") } else { String::new() };
+            return Term { s: id, k, seq, len, has, parts: vec![] };
         }
         let n = self.konst(k.smt());
         if let Some((lo, hi)) = ty.and_then(range) {
@@ -407,11 +432,12 @@ impl<'a> Gen<'a> {
     fn name(&mut self, x: Term) -> Term {
         match x.k {
             S::Str => x,
-            S::ArrI | S::ArrB => {
+            S::ArrI | S::ArrB | S::Map(_) => {
                 let s = self.name_of(&x.s, "Int");
                 let seq = self.name_of(&x.seq, x.k.smt());
                 let len = self.name_of(&x.len, "Int");
-                Term { s, k: x.k, seq, len, parts: vec![] }
+                let has = self.name_of(&x.has, "(Array Int Bool)");
+                Term { s, k: x.k, seq, len, has, parts: vec![] }
             }
             S::Sum(_) => {
                 let s = self.name_of(&x.s, "Int");
@@ -442,7 +468,8 @@ impl<'a> Gen<'a> {
     fn link(&mut self, st: &mut St, a: &Term) {
         for b in self.arrays(st) {
             if b.k == a.k && b.s != a.s {
-                st.pc.push(format!("(=> (= {} {}) (and (= {} {}) (= {} {})))", a.s, b.s, a.seq, b.seq, a.len, b.len));
+                let has = if let S::Map(_) = a.k { format!(" (= {} {})", a.has, b.has) } else { String::new() };
+                st.pc.push(format!("(=> (= {} {}) (and (= {} {}) (= {} {}){has}))", a.s, b.s, a.seq, b.seq, a.len, b.len));
             }
         }
     }
@@ -454,19 +481,21 @@ impl<'a> Gen<'a> {
             }
         }
     }
-    /// The array with identity `id` now has these items and length, under every name that may be it.
-    fn mutate(&mut self, st: &mut St, id: &str, k: S, seq: String, len: String) {
-        let (seq, len) = (self.name_of(&seq, k.smt()), self.name_of(&len, "Int"));
+    /// The array or map with identity `id` now has these items, length and keys (`has`, of a map), under every
+    /// name that may be it.
+    fn mutate(&mut self, st: &mut St, id: &str, k: S, seq: String, len: String, has: String) {
+        let (seq, len, has) = (self.name_of(&seq, k.smt()), self.name_of(&len, "Int"), self.name_of(&has, "(Array Int Bool)"));
         let ids: Vec<usize> = st.env.iter().filter(|(_, x)| x.k == k).map(|(i, _)| *i).collect();
         for i in ids {
             let x = st.env[&i].clone();
             let y = if x.s == id {
-                Term { seq: seq.clone(), len: len.clone(), ..x }
+                Term { seq: seq.clone(), len: len.clone(), has: has.clone(), ..x }
             } else {
                 let c = format!("(= {} {id})", x.s);
                 let s2 = self.name_of(&format!("(ite {c} {seq} {})", x.seq), k.smt());
                 let l2 = self.name_of(&format!("(ite {c} {len} {})", x.len), "Int");
-                Term { seq: s2, len: l2, ..x }
+                let h2 = if has.is_empty() { has.clone() } else { self.name_of(&format!("(ite {c} {has} {})", x.has), "(Array Int Bool)") };
+                Term { seq: s2, len: l2, has: h2, ..x }
             };
             st.env.insert(i, y);
         }
@@ -513,10 +542,10 @@ impl<'a> Gen<'a> {
             }
             EK::Index(a, i) => {
                 let (a, i) = (self.clause(a, get, old)?, self.clause(i, get, old)?);
-                if !a.k.arr() {
+                if !a.k.arr() || a.k.item() == S::Str {
                     return self.unsupported(e.sp, "this index");
                 }
-                t(format!("(select {} {})", a.seq, i.s), if a.k == S::ArrB { S::Bool } else { S::Int })
+                t(format!("(select {} {})", a.seq, i.s), a.k.item())
             }
             EK::Bin(op, a, b) => {
                 let (a, b) = (self.clause(a, get, old)?, self.clause(b, get, old)?);
@@ -535,6 +564,13 @@ impl<'a> Gen<'a> {
                         return self.unsupported(e.sp, "`len` of this value");
                     }
                     t(a.len, S::Int)
+                }
+                ("has", 2) => {
+                    let (m, k) = (self.clause(&args[0], get, old)?, self.clause(&args[1], get, old)?);
+                    if !matches!(m.k, S::Map(_)) {
+                        return self.unsupported(e.sp, "`has` of this value");
+                    }
+                    t(format!("(select {} {})", m.has, k.s), S::Bool)
                 }
                 ("abs", 1) => {
                     let a = self.clause(&args[0], get, old)?;
@@ -587,19 +623,36 @@ impl<'a> Gen<'a> {
     }
     /// Reading item i of a, of type ty.
     fn item(&mut self, st: &mut St, a: &Term, i: &str, ty: &Ty) -> Term {
-        let k = if a.k == S::ArrB { S::Bool } else { S::Int };
-        let v = self.name(t(format!("(select {} {i})", a.seq), k));
-        if let Some((lo, hi)) = range(ty) {
-            st.pc.push(format!("(and (<= {0} {1}) (<= {1} {2}))", num(lo), v.s, num(hi)));
-        }
+        let v = self.name(t(format!("(select {} {i})", a.seq), a.k.item()));
+        self.ranged(&mut st.pc, &v, ty);
         v
     }
     /// A new array, apart from all others.
     fn new_array(&mut self, st: &mut St, k: S, seq: String, len: String) -> Term {
+        self.new_ref(st, Term { seq, len, ..t("", k) })
+    }
+    /// A new array or map with the contents of x, apart from all others.
+    fn new_ref(&mut self, st: &mut St, x: Term) -> Term {
         let id = self.konst("Int");
-        let a = self.name(Term { s: id, k, seq, len, parts: vec![] });
+        let a = self.name(Term { s: id, ..x });
         self.apart(st, &a);
         a
+    }
+    /// The value of key `key` of map m, of type ty.
+    fn map_read(&mut self, st: &mut St, m: &Term, key: &str, ty: &Ty, or: Option<&Term>) -> Option<Term> {
+        if m.k.item() == S::Str {
+            return Some(t("", S::Str));
+        }
+        let k = self.sort(ty)?;
+        let x = format!("(select {} {key})", m.seq);
+        let x = match or {
+            Some(d) => format!("(ite (select {} {key}) {x} {})", m.has, d.s),
+            None => x,
+        };
+        let v = self.name(t(x, k));
+        self.ranged(&mut st.pc, &v, ty);
+        self.assume_objs(st, &v);
+        Some(v)
     }
 
     /// An expression of the body. Obligations hold under the path condition of `st` and `extra`.
@@ -747,11 +800,31 @@ impl<'a> Gen<'a> {
             }
             EK::Index(a, i) => {
                 let (x, y) = (self.ex(st, extra, a)?, self.ex(st, extra, i)?);
+                if let S::Map(_) = x.k {
+                    let m = format!("`{}` may read a key that is not in the map", text(self.src, e.sp));
+                    self.obl(st, extra, format!("(select {} {})", x.has, y.s), e.sp, m);
+                    return self.map_read(st, &x, &y.s, &e.ty, None).or_else(|| self.unsupported(e.sp, "a value of this map"));
+                }
                 if !x.k.arr() {
                     return self.unsupported(e.sp, "this index");
                 }
                 self.inside(st, extra, &x, &y, e.sp);
                 self.item(st, &x, &y.s, &e.ty)
+            }
+            EK::Map(kvs) => {
+                let Some(k @ S::Map(_)) = self.sort(&e.ty) else { return self.unsupported(e.sp, "a map of these keys or values") };
+                let mut has = "((as const (Array Int Bool)) false)".to_string();
+                let mut seq = self.konst(k.smt());
+                let mut len = "0".to_string();
+                for (a, b) in kvs {
+                    let (key, v) = (self.ex(st, extra, a)?, self.ex(st, extra, b)?);
+                    len = self.name_of(&format!("(ite (select {has} {0}) {len} (+ {len} 1))", key.s), "Int");
+                    if k.item() != S::Str {
+                        seq = self.name_of(&format!("(store {seq} {} {})", key.s, v.s), k.smt());
+                    }
+                    has = self.name_of(&format!("(store {has} {} true)", key.s), "(Array Int Bool)");
+                }
+                self.new_ref(st, Term { seq, len, has, ..t("", k) })
             }
             EK::Array(items) => {
                 let Some(k) = self.sort(&e.ty) else { return self.unsupported(e.sp, "an array of these items") };
@@ -795,7 +868,7 @@ impl<'a> Gen<'a> {
                     let m = format!("`{}` may make the array longer than the int range", text(self.src, e.sp));
                     self.obl(st, extra, format!("(< {} {})", a.len, i32::MAX), e.sp, m);
                     let (seq, len) = (format!("(store {} {} {})", a.seq, a.len, v.s), format!("(+ {} 1)", a.len));
-                    self.mutate(st, &a.s, a.k, seq, len);
+                    self.mutate(st, &a.s, a.k, seq, len, String::new());
                     t("", S::Str)
                 }
                 Callee::Builtin(B::Pop) => {
@@ -804,7 +877,7 @@ impl<'a> Gen<'a> {
                     self.obl(st, extra, format!("(< 0 {})", a.len), e.sp, m);
                     let last = format!("(- {} 1)", a.len);
                     let v = self.item(st, &a, &last, &e.ty);
-                    self.mutate(st, &a.s, a.k, a.seq.clone(), last);
+                    self.mutate(st, &a.s, a.k, a.seq.clone(), last, String::new());
                     v
                 }
                 Callee::Builtin(B::Array) => {
@@ -820,7 +893,32 @@ impl<'a> Gen<'a> {
                     if !a.k.arr() {
                         return self.unsupported(e.sp, "`copy` of this value");
                     }
-                    self.new_array(st, a.k, a.seq, a.len)
+                    self.new_ref(st, a)
+                }
+                Callee::Builtin(b @ (B::Has | B::Get | B::Remove | B::Keys)) if matches!(self.sort(&args[0].ty), Some(S::Map(_))) => {
+                    let m = self.ex(st, extra, &args[0])?;
+                    if *b == B::Keys {
+                        let ks = self.fresh(S::ArrI, None);
+                        let q = format!("q{}", self.n);
+                        self.n += 1;
+                        st.pc.push(format!("(= {} {})", ks.len, m.len));
+                        st.pc.push(format!("(forall (({q} Int)) (=> (and (<= 0 {q}) (< {q} {})) (select {} (select {} {q}))))", m.len, m.has, ks.seq));
+                        return Some(self.new_ref(st, ks));
+                    }
+                    let key = self.ex(st, extra, &args[1])?;
+                    match b {
+                        B::Has => t(format!("(select {} {})", m.has, key.s), S::Bool),
+                        B::Get => {
+                            let d = self.ex(st, extra, &args[2])?;
+                            return self.map_read(st, &m, &key.s, &e.ty, Some(&d)).or_else(|| self.unsupported(e.sp, "a value of this map"));
+                        }
+                        _ => {
+                            let has = format!("(store {} {} false)", m.has, key.s);
+                            let len = format!("(ite (select {0} {1}) (- {2} 1) {2})", m.has, key.s, m.len);
+                            self.mutate(st, &m.s, m.k, m.seq.clone(), len, has);
+                            t("", S::Str)
+                        }
+                    }
                 }
                 Callee::Builtin(B::Range) => {
                     let (a, b) = (self.ex(st, extra, &args[0])?, self.ex(st, extra, &args[1])?);
@@ -889,7 +987,7 @@ impl<'a> Gen<'a> {
                 continue;
             }
             let x = self.fresh(v.k, None);
-            self.mutate(st, &v.s, v.k, x.seq, x.len);
+            self.mutate(st, &v.s, v.k, x.seq, x.len, x.has);
             if let (EK::Var(_, id), Some(pn)) = (&a.k, g.params.get(k)) {
                 if let Some(now) = st.env.get(id) {
                     after.insert(pn.0.clone(), now.clone());
@@ -963,6 +1061,35 @@ impl<'a> Gen<'a> {
                 }
                 EK::Index(a, i) => {
                     let (Some(arr), Some(i)) = (self.ex(st, &[], a), self.ex(st, &[], i)) else { return };
+                    if let S::Map(_) = arr.k {
+                        // `m[k] op= v` reads m[k] first; `m[k] = v` looks for the key after v
+                        let old = match op {
+                            Some(_) => {
+                                let m = format!("`{}` may read a key that is not in the map", text(self.src, lhs.sp));
+                                self.obl(st, &[], format!("(select {} {})", arr.has, i.s), lhs.sp, m);
+                                match self.map_read(st, &arr, &i.s, &lhs.ty, None) {
+                                    Some(x) => Some(x),
+                                    None => return,
+                                }
+                            }
+                            None => None,
+                        };
+                        let Some(mut x) = self.ex(st, &[], v) else { return };
+                        if let (Some(op), Some(old)) = (op, old) {
+                            let Some(r) = self.compound(st, *op, &old, &x, &lhs.ty, s.sp) else { return };
+                            x = r;
+                        }
+                        // the map as it is now, which v may have changed
+                        let m = match &a.k {
+                            EK::Var(_, id) => st.env.get(id).filter(|m| m.s == arr.s).cloned().unwrap_or(arr),
+                            _ => arr,
+                        };
+                        let seq = if m.k.item() == S::Str { m.seq.clone() } else { format!("(store {} {} {})", m.seq, i.s, x.s) };
+                        let len = format!("(ite (select {0} {1}) {2} (+ {2} 1))", m.has, i.s, m.len);
+                        let has = format!("(store {} {} true)", m.has, i.s);
+                        self.mutate(st, &m.s, m.k, seq, len, has);
+                        return;
+                    }
                     if !arr.k.arr() {
                         self.unsupported(lhs.sp, "a store to this item");
                         return;
@@ -975,7 +1102,7 @@ impl<'a> Gen<'a> {
                         x = r;
                     }
                     let seq = format!("(store {} {} {})", arr.seq, i.s, x.s);
-                    self.mutate(st, &arr.s, arr.k, seq, arr.len.clone());
+                    self.mutate(st, &arr.s, arr.k, seq, arr.len.clone(), String::new());
                 }
                 EK::Field(o, ..) if matches!(self.sort(&o.ty), Some(S::Val(_))) => self.store_val(st, lhs, *op, v, s.sp),
                 EK::Field(o, _, _, fi) => {
@@ -1031,13 +1158,21 @@ impl<'a> Gen<'a> {
             }
             SK::Each(n, _, xs, body, id) => {
                 let Some(a) = self.ex(st, &[], xs) else { return };
-                if !a.k.arr() {
-                    self.unsupported(s.sp, "`for x in` a str");
+                if !matches!(a.k, S::ArrI | S::ArrB) {
+                    self.unsupported(s.sp, "`for x in` a str or a map");
                     return;
                 }
+                // arrays of the same kind may be the one the loop reads
                 let mut ch = vec![];
                 mutated(body, &mut ch);
-                if !ch.is_empty() || calls_with_arrays(body) {
+                let same = ch.iter().any(|c| st.env.get(&c.0).is_none_or(|x| x.k == a.k));
+                let mut passes = false;
+                each_expr(body, &mut |e| {
+                    if let EK::Call(_, _, args, Callee::User(_)) = &e.k {
+                        passes |= args.iter().any(|x| x.ty == xs.ty);
+                    }
+                });
+                if same || passes {
                     self.unsupported(s.sp, "`for x in items` whose body changes or passes on arrays");
                     return;
                 }
@@ -1310,7 +1445,7 @@ impl<'a> Gen<'a> {
             if let Some(a) = h.env.get(&id).cloned() {
                 let x = self.fresh(a.k, None);
                 let len = if grows { x.len } else { a.len.clone() };
-                self.mutate(&mut h, &a.s, a.k, x.seq, len);
+                self.mutate(&mut h, &a.s, a.k, x.seq, len, x.has);
             }
         }
         if touches(body) {
@@ -1470,7 +1605,7 @@ impl<'a> Gen<'a> {
             };
             let v = match k {
                 S::Str => t("", S::Str),
-                S::ArrI | S::ArrB => {
+                S::ArrI | S::ArrB | S::Map(_) => {
                     let v = self.fresh(k, None);
                     self.link(&mut st, &v);
                     self.params.push((format!("len({n})"), v.len.clone()));
@@ -1688,7 +1823,8 @@ fn mutated(b: &[Stmt], out: &mut Vec<(usize, bool)>) {
     each_stmt(b, &mut |s| {
         if let SK::Assign(Expr { k: EK::Index(a, _), .. }, ..) = &s.k {
             if let EK::Var(_, id) = &a.k {
-                out.push((*id, false));
+                // a store to a map may add a key
+                out.push((*id, matches!(a.ty, Ty::Map(..))));
             }
         }
     });
@@ -1706,7 +1842,7 @@ fn calls_with_arrays(b: &[Stmt]) -> bool {
     let mut yes = false;
     each_expr(b, &mut |e| {
         if let EK::Call(_, _, a, Callee::User(_)) = &e.k {
-            yes |= a.iter().any(|x| matches!(x.ty, Ty::Arr(_)));
+            yes |= a.iter().any(|x| matches!(x.ty, Ty::Arr(_) | Ty::Map(..)));
         }
     });
     yes
@@ -1758,6 +1894,9 @@ fn merge(g: &[String], xs: &[&Term]) -> Term {
     if first.k.arr() {
         v.seq = pick(&|x| x.seq.clone());
         v.len = pick(&|x| x.len.clone());
+    }
+    if let S::Map(_) = first.k {
+        v.has = pick(&|x| x.has.clone());
     }
     if let S::Sum(_) | S::Val(_) = first.k {
         v.parts = (0..first.parts.len()).map(|i| merge(g, &xs.iter().map(|x| &x.parts[i]).collect::<Vec<_>>())).collect();
