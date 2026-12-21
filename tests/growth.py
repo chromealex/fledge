@@ -132,7 +132,7 @@ ROUND = {
 SKIP = {
     "audio": "needs a sound device", "c": "for code with pointers", "com": "Windows only", "js": "browser only",
     "llm": "asks a server", "mail": "needs a server", "objc": "macOS only", "postgres": "needs a server", "vk": "needs a GPU",
-    "webgl": "browser only", "webgpu": "browser only", "websocket": "needs a server", "window": "opens a window",
+    "simd": "values of numbers: nothing to keep", "webgl": "browser only", "webgpu": "browser only", "websocket": "needs a server", "window": "opens a window",
     **{f"sqlite.{f}": "only for the module, without the lock it crashes" for f in ["enter", "leave", "leave_after", "stop_now"]},
     "cli.parse": "reads the arguments of the program",
     "http": "needs a server", "jobs": "runs in the background", "prop": "only in tests",
@@ -231,13 +231,17 @@ fn count(m: {str: int}, k: str) { m[k] = 1 }
 def signatures(module):
     """(name, parameter types, result) of each public function of a standard module"""
     for m in re.finditer(r"^fn ([a-z]\w*)(?:\[[^\]]*\])?\((.*)\{$|^fn ([a-z]\w*)(?:\[[^\]]*\])?\((.*?)\{ .*\}$", open(f"{HERE}/../std/{module}.fdg", encoding="utf-8").read(), re.M):
-        types, depth, part = [], 0, ""
+        types, depth, part, untyped = [], 0, "", 0
         text = m[2] or m[4]
         for at, c in enumerate(text):
             end = c == ")" and not depth
             if end or c == "," and not depth:
-                if part.strip():
-                    types.append(part.split(":", 1)[1].strip())
+                # `a, b: f64`: the names before a type take it too
+                if ":" not in part:
+                    untyped += bool(part.strip())
+                elif part.strip():
+                    types += [part.split(":", 1)[1].strip()] * (untyped + 1)
+                    untyped = 0
                 part = ""
                 if end:
                     break

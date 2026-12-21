@@ -52,6 +52,7 @@ Names a page does not list are internal. How a module is made: std/README.md.
 | `encoding` | base64, hex, bytes to numbers | `encoding.base64(data)`, `encoding.from_hex(s)`, `encoding.u32_le(n)` |
 | `unicode` | characters, width, upper and lower case beyond ASCII, NFC | `unicode.chars(s)`, `unicode.upper(s)`, `unicode.nfc(s)` |
 | `math` | sin, cos, pow, log, rounding, constants | `math.sin(x)`, `math.pow(x, y)`, `math.PI` |
+| `simd` | vectors of 2 to 8 numbers for one instruction | `simd.f64x4(a, b, c, d)`, `v * 2.0`, `sum(v)`, `select(lt(a, b), a, b)` |
 | `zip` | gzip, zip archives | `zip.compress(data)`, `zip.extract(path, dir)` |
 | `config` | TOML and .env files | `config.read(Settings, path)` |
 | `collections` | heap, queue, set, ordered map | `collections.set_of(items)`, `collections.heap_of(items)` |
