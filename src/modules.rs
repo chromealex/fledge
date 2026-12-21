@@ -542,6 +542,9 @@ impl Files {
         if top {
             h.end = (text.len(), no.max(1));
         }
+        if !std {
+            self.implicit_uses(text, &mut h);
+        }
         for u in &mut h.uses {
             let k = self.key(&u.1, std, owner(path));
             if !std && !self.visible(path, &k) {
@@ -553,6 +556,49 @@ impl Files {
             u.1 = k;
         }
         h
+    }
+
+    /// A standard module that the file names as `json.parse(...)` with no `use json` is used as if the line were
+    /// there (spec/modules.md): unless the file has a name `json` of its own (a variable, parameter, field or
+    /// function), or the program a file json.fdg, or another `use` already gives that name.
+    fn implicit_uses(&self, text: &str, h: &mut Head) {
+        // most files name no module without `use`: a look at the bytes before each `.` says so without the lexer
+        let b = text.as_bytes();
+        let word = |e: usize| {
+            let s = (0..e).rev().find(|i| !(b[*i].is_ascii_alphanumeric() || b[*i] == b'_')).map_or(0, |i| i + 1);
+            (s == 0 || b[s - 1] != b'.').then(|| &text[s..e])
+        };
+        let maybe = |w: &str| !w.is_empty() && crate::stdlib::get(w).is_some() && !h.uses.iter().any(|u| u.0.as_deref().unwrap_or(last(&u.1)) == w || u.1 == w);
+        if !(h.end.0..b.len()).any(|i| b[i] == b'.' && word(i).is_some_and(maybe)) {
+            return;
+        }
+        let Ok(toks) = lexer::lex_from(text, h.end.0, h.end.1) else { return };
+        let id = |i: usize| match toks.get(i).map(|t| &t.t) {
+            Some(T::Id(n)) => Some(n.as_str()),
+            _ => None,
+        };
+        let p = |i: usize, s: &str| toks.get(i).is_some_and(|t| matches!(&t.t, T::P(x) if *x == s));
+        let kw = |i: usize, s: &str| toks.get(i).is_some_and(|t| matches!(&t.t, T::Kw(x) if *x == s));
+        // names the file gives itself: `let x`, `var x`, `fn x`, `for x`, `x:` (a parameter or field), `x =>`
+        let mut own: HashSet<&str> = HashSet::new();
+        for i in 0..toks.len() {
+            if let Some(n) = id(i) {
+                let before = i > 0 && (["let", "var", "fn", "for", "struct"].iter().any(|k| kw(i - 1, k)) || id(i - 1).is_some_and(|w| matches!(w, "enum" | "const")));
+                if before || p(i + 1, ":") || p(i + 1, "=>") {
+                    own.insert(n);
+                }
+            }
+        }
+        for i in 0..toks.len() {
+            let Some(n) = id(i) else { continue };
+            if !p(i + 1, ".") || i > 0 && p(i - 1, ".") || own.contains(n) || !is_name(n) || crate::stdlib::get(n).is_none() {
+                continue;
+            }
+            if h.uses.iter().any(|u| u.0.as_deref().unwrap_or(last(&u.1)) == n || u.1 == n) || self.is_file(&self.local(n)) {
+                continue;
+            }
+            h.uses.push((None, n.to_string(), toks[i].sp));
+        }
     }
 
     /// One line at the top of a file. `next` is the start of the line that follows.

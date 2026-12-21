@@ -1,4 +1,4 @@
-// spec/short.md: a script without `fn main`, functions of one value and `c ? a : b`
+// spec/short.md: a script without `fn main`, functions of one value, `c ? a : b` and modules without `use`
 interface Shape {
 	fn area(s: Self) -> f64
 }
@@ -77,4 +77,13 @@ test "nested and grouped" {
 	assert b==12
 	let o: int? = none
 	assert (o??5)>4 ? true : false
+}
+
+// a standard module without `use`; a name of the file's own that is spelled the same is that name
+fn later(time: int) -> int = time+1
+
+test "standard modules without use" {
+	assert json.quote("a")=="\"a\""
+	assert regex.count("a", "banana")==3
+	assert later(1)==2
 }

@@ -1,6 +1,6 @@
-# Short forms: scripts, one-value functions, `c ? a : b`
+# Short forms: scripts, one-value functions, `c ? a : b`, standard modules without `use`
 
-Three ways to write less, for small programs and small functions. Each is the same as a longer form, and every
+Four ways to write less, for small programs and small functions. Each is the same as a longer form, and every
 backend runs it the same way.
 
 ## A script: statements without `fn main`
@@ -71,3 +71,13 @@ fn main() {
 - It stands anywhere a value does: in arguments, fields, `$"..."` holes. It is written on one line, or inside `( )`.
 - `x?` alone still passes on a none or an error (spec/errors.md); `?` followed by a value on the same line and
   then `:` is this form.
+
+## A standard module without `use`
+
+`json.parse(text)` in a file without `use json` uses the standard module json, as if the line stood at the top.
+
+- Not when the file has a name of its own that is spelled the same: `let time = 5`, a parameter or field `log: str`,
+  `fn json()`, a lambda `x => ...`. Then `time.now()` is the field or method of that value, and the module needs
+  `use time as clock`.
+- Not when the program has its own file of that name (json.fdg): `use json` loads that file, as always.
+- A `use` line of its own still works, and is needed for `use json as j`.

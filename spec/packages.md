@@ -72,7 +72,8 @@ index = "https://raw.githubusercontent.com/chromealex/fledge-index/main/"
 
 `fledge add` refuses a name of a standard module (`json`, `http`, ...): give it another one with `--as`.
 In the program its own files come first, then packages, then standard modules. In a package its own files come
-first, then its dependencies, then standard modules; a package never sees the files of the program.
+first, then its dependencies, then standard modules; a package never sees the files of the program. A standard
+module that a file names without a `use` line is used all the same (spec/short.md).
 
 ## Versions: minimal version selection
 
