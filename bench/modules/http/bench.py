@@ -84,7 +84,7 @@ def builds():
             out[(mode, prog)] = b
     c = os.path.join(TMP, "c_server")
     sh(["clang", "-O2", "-w", "-o", c, os.path.join(HERE, "server.c"), os.path.join(ROOT, "src", "runtime.c"),
-        os.path.join(ROOT, "std", "http.c"), "-lm", "-lpthread"] + ([] if IS_MAC else ["-ldl"]))
+        os.path.join(ROOT, "std", "http.c"), os.path.join(ROOT, "std", "inflate.c"), "-lm", "-lpthread"] + ([] if IS_MAC else ["-ldl"]))
     out[("c", "server")] = c
     out[("rust", "server")] = os.path.join(rs, "server")
     out[("rust", "download")] = os.path.join(rs, "download")
