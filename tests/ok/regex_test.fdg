@@ -68,6 +68,24 @@ test "replace with groups" {
 	assert regex.replace("(a)", "ab", "${1}1")=="a1b"
 }
 
+test "replace without groups, shorter and longer than the match" {
+	// `to` no longer than the shortest match: written while searching
+	assert regex.replace("\\w+@example\\.com", "to ann@example.com, bob@example.com.", "<e>")=="to <e>, <e>."
+	assert regex.replace("ab+", "xabbbyab", "")=="xy"
+	assert regex.replace("é+", "aééb", "e")=="aeb"
+	// longer: positions first, then the text in its exact length
+	assert regex.replace("b", "abcb", "[bee]")=="a[bee]c[bee]"
+	assert regex.replace("a*", "baac", "-")=="-b-c-"
+	assert regex.replace("x?", "", "<>")=="<>"
+	assert regex.replace("[a-z]", "1a2", "é")=="1é2"
+	let s = "nothing to do"
+	assert regex.replace("\\d", s, "#")==s
+	var big = ""
+	for i in 0..2000 { big += "k"+str(i)+" " }
+	assert len(regex.replace("k(\\d)", big, "K"))==len(big)-2000
+	assert len(regex.replace("k\\d+", big, "<num>"))==2000*6
+}
+
 test "count and scan give what find_all gives" {
 	let texts = ["a1 b22 c333", "", "xyz", "é1é22", "aaa"]
 	let pats = ["\\d+", "(\\w)(\\d*)", "", "a*", "(?i)B(\\d)?", "é"]

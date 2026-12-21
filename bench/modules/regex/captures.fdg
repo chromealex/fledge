@@ -2,10 +2,11 @@ use regex
 
 fn main() {
 	let text = read_file(args()[0]+"/log.txt")
+	var n = 0
 	var total: long = 0
-	let all = regex.find_all("status=5\\d\\d took=(\\d+)ms", text)
-	for m in all {
+	for m in regex.scan("status=5\\d\\d took=(\\d+)ms", text) {
+		n += 1
 		total += int(m.groups[1])
 	}
-	print(str(len(all))+" "+str(total))
+	print(str(n)+" "+str(total))
 }

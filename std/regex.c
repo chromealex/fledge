@@ -692,6 +692,23 @@ static int rx_nullable(rx_node *n) {
     }
     return 1;
 }
+// The fewest bytes a match of n has (a bound below for classes of characters of several lengths); at most 1 << 30.
+static long rx_minlen(rx_node *n) {
+    long k = 0, m;
+    switch (n->kind) {
+    case RX_N_CLASS: {
+        uint8_t b[4];
+        return n->nr ? rx_enc(n->r[0].lo, b) : 0;
+    }
+    case RX_N_CAT: for (int i = 0; i < n->nk; i++) { k += rx_minlen(n->kids[i]); if (k > 1L << 30) k = 1L << 30; } return k;
+    case RX_N_ALT:
+        for (int i = 0; i < n->nk; i++) { m = rx_minlen(n->kids[i]); if (i == 0 || m < k) k = m; }
+        return k;
+    case RX_N_REP: k = rx_minlen(n->kids[0]) * n->min; return k > 1L << 30 ? 1L << 30 : k;
+    case RX_N_GROUP: return rx_minlen(n->kids[0]);
+    }
+    return 0;
+}
 // The longest literal that every match begins with (case-sensitive classes of one code point), in buf.
 static int rx_prefix(rx_node *n, uint8_t *buf, int cap, int *complete) {
     int len = 0;
@@ -1290,6 +1307,7 @@ typedef struct rx_re {
     rx_prog fwd, rev;
     rx_dfa dfwd, drev;
     int nullable;
+    long minlen;            // the fewest bytes a match has
     uint8_t lit[64]; int litn; int literal; // literal: the whole pattern is lit
     long *caps;
     rx_pike pike2, pikeall; // for the whole match only, and for all groups
@@ -1356,6 +1374,7 @@ static rx_re *rx_compile_pattern(const char *pat, size_t plen, const char **err)
         if (c.err) { ps.err = c.err; rx_re_free(re); re = 0; }
         else {
             re->nullable = rx_nullable(root);
+            re->minlen = rx_minlen(root);
             rx_dfa_init(&re->dfwd, &re->fwd, 0);
             re->dfwd.idle_pc = u;
             rx_dfa_init(&re->drev, &re->rev, 1);
@@ -1640,4 +1659,61 @@ int32_t fdg_regex_step(const char *p, int64_t plen, const char *s, int64_t n, in
     if (!r) return 0;
     for (int i = 0; i < 2 * re->ngroups; i++) st[2 + i] = re->caps[i];
     return 1;
+}
+
+// regex.replace with a `to` without groups: s with every match (as fdg_regex_run mode 3 finds them) replaced by to,
+// written once into a text of its own. When to is no longer than the shortest match the result fits in the length
+// of s, and is written while searching; else the positions are kept first and the result made in its exact length.
+// Without any match: "" and fdg_regex_same() is 1 (std/regex.fdg gives back s itself). The pattern is valid.
+static _Thread_local int rx_same;
+int32_t fdg_regex_same(void) { return rx_same; }
+char *tn_module_room(int64_t n);
+void tn_module_room_end(char *p, int64_t k);
+const char *fdg_regex_replace(const char *p, int64_t plen, const char *s, int64_t n, const char *to, int64_t tn) {
+    const char *err;
+    rx_re *re = rx_get(p, (size_t)plen, &err);
+    const uint8_t *t = (const uint8_t *)s;
+    long pos = 0, last = -1;
+    rx_same = 0;
+    if (!re || !rx_next(re, t, (long)n, &pos, &last, 0, re->caps)) { rx_same = 1; return ""; }
+    long a = re->caps[0], b = re->caps[1];
+    if (tn <= re->minlen) {
+        char *o = tn_module_room(n), *w = o;
+        long from = 0;
+        do {
+            if (b - a < tn) goto exact; // never so when minlen is right; but the room must not overflow
+            memcpy(w, s + from, (size_t)(a - from)); w += a - from;
+            memcpy(w, to, (size_t)tn); w += tn;
+            from = b;
+            if (!rx_next(re, t, (long)n, &pos, &last, 0, re->caps)) break;
+            a = re->caps[0]; b = re->caps[1];
+        } while (1);
+        memcpy(w, s + from, (size_t)(n - from)); w += n - from;
+        tn_module_room_end(o, w - o);
+        return o;
+    }
+    if (0) {
+    exact: // from the start again, with the positions kept
+        pos = 0; last = -1;
+        rx_next(re, t, (long)n, &pos, &last, 0, re->caps);
+        a = re->caps[0]; b = re->caps[1];
+    }
+    rx_outn = 0;
+    int64_t size = n;
+    do {
+        if (!rx_keep(re->caps, 2)) { rx_same = 2; return ""; }
+        size += tn - (b - a);
+        if (!rx_next(re, t, (long)n, &pos, &last, 0, re->caps)) break;
+        a = re->caps[0]; b = re->caps[1];
+    } while (1);
+    char *o = tn_module_room(size), *w = o;
+    long from = 0;
+    for (size_t i = 0; i < rx_outn; i += 2) {
+        memcpy(w, s + from, (size_t)(rx_out[i] - from)); w += rx_out[i] - from;
+        memcpy(w, to, (size_t)tn); w += tn;
+        from = (long)rx_out[i + 1];
+    }
+    memcpy(w, s + from, (size_t)(n - from));
+    rx_outn = 0;
+    return o;
 }

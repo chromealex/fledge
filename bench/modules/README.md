@@ -133,7 +133,10 @@ A call from Fledge costs what it costs from C and Rust: about 1 ns, in a loop th
 
 ## regex
 
-Fledge passes the text to C in place and builds a `regex.Match` for each match. ASM: the engine's prefilters
+Fledge passes the text to C in place and builds a `regex.Match` for each match. captures takes the matches one
+by one with `regex.scan`, as Rust's `captures_iter` and Python's `finditer` do (with `find_all` all matches at once:
+132 MB); replace writes the new text once in C, into room of the old length while `to` is no longer than the
+shortest match (before 21 December 2026: in pieces joined at the end, 318 MB). ASM: the engine's prefilters
 use hand-written vector code (src/runtime.c "simd"; NEON here, SSE2/AVX2 on x86-64): a literal prefix
 (`status=5`) is found with a vector memmem, and a pattern whose first bytes are a small set (`(?i)timeout|refused`)
 skips to places where the first three bytes are in the sets of their places (shufti on three bytes).
