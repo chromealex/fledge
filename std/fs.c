@@ -775,8 +775,9 @@ int32_t fdg_fs_is_link(const char *path) {
 }
 
 // fs.remove of a folder that is no link: everything in it, links not followed, then itself. 0 when done; -1 when
-// something could not be removed, with its path in fdg_fs_text(); 2 on Windows, where fs.fdg does it name by name.
-#ifndef _WIN32
+// something could not be removed, with its path in fdg_fs_text(); 2 on Windows and WASI (no dup), where fs.fdg does it
+// name by name.
+#if !defined _WIN32 && !defined __wasi__
 // The names in the folder fd, read before any is removed (a folder that changes while it is read may skip some).
 static char *fs_names(int fd, size_t *n) {
     DIR *d = fdopendir(fd);
@@ -829,7 +830,7 @@ static int fs_rm_dir(int parent, const char *name, size_t at) {
 #endif
 int32_t fdg_fs_remove_tree(const char *path) {
     tn_cap_path(path, 3);
-#ifdef _WIN32
+#if defined _WIN32 || defined __wasi__
     (void)path;
     return 2;
 #else
