@@ -184,6 +184,14 @@ def scan(path):
                         others = {c: v for c, v in others.items() if not one(c)}
                     if not own or not others:
                         continue
+                # bytecode (C#, Java) against the own code of the Fledge program, the rest with each other (marks.py)
+                byte = kind == "Program size" and marks.bytecode_split(cols)
+                if byte:
+                    pick = lambda d, inside: {c: v for c, v in d.items() if (cols.index(c) in byte) == inside}
+                    for inside in (False, True):
+                        if pick(own, inside) and pick(others, inside):
+                            yield Row(source, i, table, task, "Program code" if inside else kind, u, score, load, pick(own, inside), pick(others, inside))
+                    continue
                 yield Row(source, i, table, task, kind, u, score, load, own, others)
 
 
@@ -290,7 +298,9 @@ See the separate counts below for each mode. A fast build can win while release 
 
 For 1.0, run `python3 bench/losses.py --require-first --allow-ties`. Every comparison must win or tie.
 A tie includes equality and either narrow result, up to 3% of the larger magnitude as in `marks.py`.
-Program sizes tie when they take as many pages of 16 KB (macOS on ARM64), as in `marks.py`.
+Program sizes tie when they take as many pages of 16 KB (macOS on ARM64), as in `marks.py`. Against bytecode (C#,
+Java) the row "Program code" compares the own code of the Fledge program (its code, constants and texts, built with
+`--shared-runtime`, bench/sizes.py) instead, as bytecode counts no runtime.
 The tables keep the exact order. Run without `--allow-ties` to check for outright first place.
 Gap is Fledge divided by the best rival, inverted for rates, speedup and scores where higher is better.
 

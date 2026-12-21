@@ -17,13 +17,13 @@
 <line class="ax" x1="555.0" y1="86" x2="555.0" y2="286"/><text class="m" x="555.0" y="300" text-anchor="middle">7x</text>
 <line class="ax" x1="610.0" y1="86" x2="610.0" y2="286"/><text class="m" x="610.0" y="300" text-anchor="middle">8x</text>
 <text x="160" y="135.0" text-anchor="end" font-weight="600">fib(42)</text>
-<rect x="170" y="90" width="58.6" height="13" rx="2" fill="#f76707"/><text x="233.6" y="101">35.6 KB</text>
+<rect x="170" y="90" width="55.5" height="13" rx="2" fill="#f76707"/><text x="230.5" y="101" font-weight="600">33.7 KB</text>
 <rect x="170" y="106" width="63.6" height="13" rx="2" fill="#ffc078"/><text x="238.6" y="117">38.6 KB</text>
 <rect x="170" y="122" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="133">471 KB</text>
 <rect x="170" y="138" width="55.0" height="13" rx="2" fill="#6c86c4"/><text x="230.0" y="149" font-weight="600">33.4 KB</text>
 <rect x="170" y="154" width="88.6" height="13" rx="2" fill="#7b8cde"/><text x="263.6" y="165">53.8 KB</text>
 <text x="160" y="229.0" text-anchor="end" font-weight="600">collatz, 5M</text>
-<rect x="170" y="184" width="58.6" height="13" rx="2" fill="#f76707"/><text x="233.6" y="195">35.6 KB</text>
+<rect x="170" y="184" width="55.3" height="13" rx="2" fill="#f76707"/><text x="230.3" y="195" font-weight="600">33.6 KB</text>
 <rect x="170" y="200" width="63.4" height="13" rx="2" fill="#ffc078"/><text x="238.4" y="211">38.5 KB</text>
 <rect x="170" y="216" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="227">471 KB</text>
 <rect x="170" y="232" width="55.0" height="13" rx="2" fill="#6c86c4"/><text x="230.0" y="243" font-weight="600">33.4 KB</text>

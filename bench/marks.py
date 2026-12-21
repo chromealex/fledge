@@ -29,6 +29,18 @@ def size_table(title, task=""):
 def pages(kb, per_kb=1024):
     return math.ceil(kb * per_kb / PAGE)
 
+# Bytecode (C#, Java) counts only the program, without the runtime it needs; in a table of program sizes it is
+# compared with the own code of the Fledge program (its code, constants and texts, bench/sizes.py) and the rest with
+# each other. Not in pages: neither is laid out on disk.
+BYTECODE = ("C#", "Java")
+OWN_CODE = ("Fledge own code", "fledge own code")
+
+def bytecode_split(cols):
+    """indices of the bytecode group in a size table with an own code column; None without one"""
+    if not cols or not any(c in OWN_CODE for c in cols) or not any(c in BYTECODE for c in cols):
+        return None
+    return [k for k, c in enumerate(cols) if c in BYTECODE or c in OWN_CODE]
+
 def plain(cell):
     return cell.replace(BEST, "").replace(WORST, "").replace("**", "").strip()
 
@@ -42,10 +54,20 @@ def ties(v, target, tol, higher_better):
     """v is as good as target, within the tolerance"""
     return abs(v - target) <= tol * max(abs(target), abs(v))
 
-def mark_row(cells, higher_better=False, tol=TOL, per_kb=None):
+def mark_row(cells, higher_better=False, tol=TOL, per_kb=None, cols=None):
     """cells: the value cells of one row, as text. Returns them marked; rows with fewer than 2 numbers, or whose
     values are all within tol of each other, stay plain. tol: relative, e.g. max(3%, spread of the runs).
-    per_kb: sizes of programs in KB of this many bytes, compared in pages (size_table)."""
+    per_kb: sizes of programs in KB of this many bytes, compared in pages (size_table). cols: the names of the
+    columns, for the bytecode group of a size table (bytecode_split)."""
+    byte = bytecode_split(cols) if per_kb else None
+    if byte:
+        rest = [k for k in range(len(cells)) if k not in byte]
+        out = list(cells)
+        for k, c in zip(rest, mark_row([cells[k] for k in rest], higher_better, tol, per_kb)):
+            out[k] = c
+        for k, c in zip(byte, mark_row([cells[k] for k in byte], higher_better, tol)):
+            out[k] = c
+        return out
     cells = [plain(c) for c in cells]
     nums = [number(c) for c in cells]
     if per_kb:
@@ -70,7 +92,7 @@ def direction(chart, before_header):
 
 def mark_file(path):
     lines = open(path, encoding="utf-8").read().split("\n")
-    higher, in_table, chart, per_kb = False, False, "", None
+    higher, in_table, chart, per_kb, header = False, False, "", None, []
     for i, line in enumerate(lines):
         if line.startswith("<!-- chart:"):
             chart = line
@@ -79,6 +101,7 @@ def mark_file(path):
         if re.match(r"^\|[-:| ]+\|$", line.strip()):           # separator under a header
             in_table = True
             higher = direction(chart, lines[i - 2] if i >= 2 else "")
+            header = [plain(c) for c in lines[i - 1].strip().strip("|").split("|")][1:]
             m = re.search(r'title="([^"]*)"', chart)
             per_kb = size_table(m[1]) if m and 'unit=" KB"' in chart else None
             chart = ""
@@ -87,7 +110,7 @@ def mark_file(path):
             parts = line.strip().strip("|").split("|")
             if plain(parts[0]).lower() in ("total",):           # sums: still compare, they are values too
                 pass
-            lines[i] = "| " + " | ".join([parts[0].strip(), *mark_row(parts[1:], higher, per_kb=per_kb or size_table("", plain(parts[0])))]) + " |"
+            lines[i] = "| " + " | ".join([parts[0].strip(), *mark_row(parts[1:], higher, per_kb=per_kb or size_table("", plain(parts[0])), cols=header)]) + " |"
         else:
             in_table = False
     open(path, "w", encoding="utf-8", newline="\n").write("\n".join(lines))
