@@ -5867,6 +5867,7 @@ typedef struct tn_group {
     int64_t take, done, stop; // atomic: next part, parts done, first part that failed (or parts)
     int users;       // atomic: threads that may still take parts
     int nest;        // of `parallel { }` blocks around the lines
+    int64_t spread;  // parts of a loop are taken spread over the range: the first `spread` ones lie that far apart
     char *err;       // the error of part `stop`, under the spin lock
     tn_arena *loans; int nloans; // under the spin lock
     void *graph;     // a job graph: each part runs a job that is ready (tn_job_part)
@@ -5937,6 +5938,7 @@ static void tn_work_on(tn_group *g) {
     for (;;) {
         int64_t p = __atomic_fetch_add(&g->take, 1, __ATOMIC_RELAXED);
         if (p >= g->parts) break;
+        if (g->spread) p = p % g->spread * (g->parts / g->spread) + p / g->spread;
         char *err = 0;
         if (p < __atomic_load_n(&g->stop, __ATOMIC_RELAXED)) {
             if (g->keeps && !own) {
@@ -6107,6 +6109,10 @@ static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int ke
     memset(&g, 0, sizeof g);
     g.cl = cl; g.lo = lo; g.hi = hi; g.nred = nred; g.keeps = keeps;
     g.parts = n < threads * 8 ? n : threads * 8;
+    // Threads that start side by side in fresh memory wait for each other in the kernel, which gives them its
+    // pages (macOS: 4 times slower with 28 threads). So the first parts taken are the first ones of `threads`
+    // stretches of the range, the next ones the second ones of them, and so on: each thread goes on where it was
+    if (g.parts == threads * 8) g.spread = threads;
     int64_t *sums = 0;
     if (nred) {
         sums = calloc((size_t)(g.parts * nred), 8);
