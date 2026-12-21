@@ -36,8 +36,8 @@
     "Zero": 1.140625
    },
    "size_kb": {
-    "Fledge release": 54.192,
-    "Fledge fast": 72.528,
+    "Fledge release": 35.576,
+    "Fledge fast": 72.52,
     "Rust": 470.584,
     "C": 33.448,
     "Zero": 53.832
@@ -67,7 +67,7 @@
     "Zero": 1.140625
    },
    "size_kb": {
-    "Fledge release": 53.144,
+    "Fledge release": 35.552,
     "Fledge fast": 72.512,
     "Rust": 470.56,
     "C": 33.432,

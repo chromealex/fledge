@@ -267,7 +267,7 @@ Apple M3 Ultra, macOS 15.6, best of 5 runs (`python3 bench/run.py 5 --min PROGRA
 | n-body, 5M steps | 0.123 | 0.124 | 🔴 0.207 | 0.131 | 0.125 | 0.125 | 🔴 0.203 | 🟢 **0.118** | – |
 | collatz, 5M | 0.659 | 0.65 | 0.9 | 0.662 | 0.653 | 0.659 | 0.89 | 🟢 **0.425** | 🔴 3.68 |
 | words | 0.17 | 0.172 | 0.228 | 🔴 0.272 | 🟢 **0.0882** | 0.204 | – | – | – |
-| trees | 🟢 **0.031** | 🟢 **0.031** | 0.053 | 0.183 | 🔴 0.339 | 0.327 | – | – | – |
+| trees | 🟢 **0.031** | 🟢 **0.031** | 0.053 | 0.183 | 🔴 0.339 | 🔴 0.327 | – | – | – |
 | sort | 🟢 **0.0575** | 0.0797 | 0.0753 | 0.283 | 🔴 0.356 | 0.237 | – | – | – |
 | text | 🟢 **0.105** | 🟢 **0.105** | 0.166 | 0.174 | 0.142 | 🔴 0.264 | – | – | – |
 | pipeline | 🟢 **0.0135** | 0.0597 | 🔴 0.121 | 0.0492 | 0.0474 | 0.0705 | – | – | – |
@@ -293,21 +293,21 @@ Peak memory in MB, same runs. Before loops that store into older data got their 
 
 Size of the built program in KB, same builds:
 
-<!-- chart: size-m3 unit=" KB" title="Size of the built program, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 14-31, best of 5; fib, matmul, nbody, sieve, sort, trees: 21 December 2026, load 13-8, median of 7" -->
+<!-- chart: size-m3 unit=" KB" title="Size of the built program, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 14-31, best of 5; fib, matmul, nbody, sieve, sort, trees: 21 December 2026, load 13-8, median of 7; Fledge sizes: 21 December 2026, bench/sizes.py" -->
 ![Size of the built program, Apple M3 Ultra](charts/size-m3.svg)
 
 | | Fledge release | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt | Zero |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fib(42) | 36.5 | 70.8 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.7** | 🟢 **32.7** | 52.6 |
-| sieve, 50M | 35.8 | 71.8 | 🔴 460 | 🟢 **32.7** | 35.4 | 🟢 **32.8** | 🟢 **32.9** | – |
-| matrix multiply, 800x800 | 36 | 92.1 | 🔴 460 | 🟢 **32.7** | 35.3 | 🟢 **32.9** | 🟢 **32.9** | – |
-| n-body, 5M steps | 35.6 | 71.7 | 🔴 460 | 🟢 **32.6** | 35.2 | 49 | 49 | – |
-| collatz, 5M | 51 | 51 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.8** | 🟢 **32.7** | 52.5 |
-| words | 69 | 71 | 🔴 479 | 🟢 **33** | 39 | – | – | – |
-| trees | 56.2 | 72.2 | 🔴 460 | 🟢 **32.8** | 35.4 | – | – | – |
-| sort | 70 | 90.4 | 🔴 480 | 🟢 **32.9** | 37.5 | – | – | – |
-| text | 69 | 70 | 🔴 477 | 🟢 **32.9** | 37.7 | – | – | – |
-| pipeline | 53 | 52 | 🔴 460 | 🟢 **32.7** | 35.4 | – | – | – |
+| fib(42) | 34.7 | 70.8 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.7** | 🟢 **32.7** | 52.6 |
+| sieve, 50M | 34.8 | 71.8 | 🔴 460 | 🟢 **32.7** | 35.4 | 🟢 **32.8** | 🟢 **32.9** | – |
+| matrix multiply, 800x800 | 34.8 | 92.1 | 🔴 460 | 🟢 **32.7** | 35.3 | 🟢 **32.9** | 🟢 **32.9** | – |
+| n-body, 5M steps | 34.8 | 71.7 | 🔴 460 | 🟢 **32.6** | 35.2 | 49 | 49 | – |
+| collatz, 5M | 34.7 | 70.8 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.8** | 🟢 **32.7** | 52.5 |
+| words | 51.4 | 91.3 | 🔴 479 | 🟢 **33** | 39 | – | – | – |
+| trees | 51 | 72.2 | 🔴 460 | 🟢 **32.8** | 35.4 | – | – | – |
+| sort | 68.2 | 90.4 | 🔴 480 | 🟢 **32.9** | 37.5 | – | – | – |
+| text | 51.4 | 91.2 | 🔴 477 | 🟢 **32.9** | 37.7 | – | – | – |
+| pipeline | 51.8 | 71.7 | 🔴 460 | 🟢 **32.7** | 35.4 | – | – | – |
 
 n-body was 0.166 s in release builds before two changes: struct literals of one array literal now share one block, and a loop keeps the fields it changes of one struct in C locals, after checking that no other variable holds the same struct (see src/cache.rs).
 Fledge fast (`fledge build` without `--release`) has no unrolling or vector instructions, so matmul and fib stay behind there.
@@ -395,21 +395,21 @@ Peak memory in MB:
 Size of the built program in KB (C#, Java and Kotlin without their runtime; Fledge, Rust and C as in the size table
 above, built later than the rest, with dead code stripped from Fledge programs):
 
-<!-- chart: langs-size-m3 unit=" KB" title="Program size against C#, Java, Kotlin, Go, Swift, Zig" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 14-31, best of 5; fib, matmul, nbody, sieve, sort, trees: 21 December 2026, load 13-8, median of 7" -->
+<!-- chart: langs-size-m3 unit=" KB" title="Program size against C#, Java, Kotlin, Go, Swift, Zig" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 14-31, best of 5; fib, matmul, nbody, sieve, sort, trees: 21 December 2026, load 13-8, median of 7; Fledge sizes: 21 December 2026, bench/sizes.py" -->
 ![Program size against C#, Java, Kotlin, Go, Swift, Zig](charts/langs-size-m3.svg)
 
 | | Fledge release | Rust | C | C# | C# AOT | Java | Kotlin | Go | Swift | Zig | Zig fast |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| fib(42) | 36.5 | 460 | 32.7 | 4.5 | 1.21e+03 | 🟢 **0.793** | 🔴 5.74e+03 | 2.36e+03 | 49.5 | 516 | 388 |
-| sieve, 50M | 35.8 | 460 | 32.7 | 4.5 | 1.21e+03 | 🟢 **0.838** | 🔴 5.74e+03 | 2.36e+03 | 49.8 | 516 | 388 |
-| matrix multiply, 800x800 | 36 | 460 | 32.7 | 5 | 1.22e+03 | 🟢 **0.973** | 🔴 5.74e+03 | 2.36e+03 | 50.5 | 517 | 388 |
-| n-body, 5M steps | 35.6 | 460 | 32.6 | 6 | 1.22e+03 | 🟢 **2.28** | 🔴 5.74e+03 | 2.36e+03 | 52.4 | 516 | 388 |
-| collatz, 5M | 51 | 460 | 32.7 | 4.5 | 1.21e+03 | 🟢 **0.853** | 🔴 5.74e+03 | 2.36e+03 | 49.5 | 516 | 388 |
-| words | 69 | 479 | 33 | 6.5 | 1.58e+03 | 🟢 **2.01** | 🔴 5.75e+03 | 2.38e+03 | 57.9 | 535 | 405 |
-| trees | 56.2 | 460 | 32.8 | 7 | 1.21e+03 | 🟢 **1.96** | 🔴 5.74e+03 | 2.37e+03 | 51.5 | 517 | 388 |
-| sort | 70 | 480 | 32.9 | 8 | 1.26e+03 | 🟢 **2.41** | 🔴 5.75e+03 | 2.37e+03 | 54.1 | 551 | 421 |
-| text | 69 | 477 | 32.9 | 5.5 | 1.22e+03 | 🟢 **1.54** | 🔴 5.74e+03 | 2.41e+03 | 56.1 | 518 | 389 |
-| pipeline | 53 | 460 | 32.7 | 5.5 | 1.24e+03 | 🟢 **1.39** | 🔴 5.74e+03 | 2.36e+03 | 50.3 | 516 | 388 |
+| fib(42) | 34.7 | 460 | 32.7 | 4.5 | 1.21e+03 | 🟢 **0.793** | 🔴 5.74e+03 | 2.36e+03 | 49.5 | 516 | 388 |
+| sieve, 50M | 34.8 | 460 | 32.7 | 4.5 | 1.21e+03 | 🟢 **0.838** | 🔴 5.74e+03 | 2.36e+03 | 49.8 | 516 | 388 |
+| matrix multiply, 800x800 | 34.8 | 460 | 32.7 | 5 | 1.22e+03 | 🟢 **0.973** | 🔴 5.74e+03 | 2.36e+03 | 50.5 | 517 | 388 |
+| n-body, 5M steps | 34.8 | 460 | 32.6 | 6 | 1.22e+03 | 🟢 **2.28** | 🔴 5.74e+03 | 2.36e+03 | 52.4 | 516 | 388 |
+| collatz, 5M | 34.7 | 460 | 32.7 | 4.5 | 1.21e+03 | 🟢 **0.853** | 🔴 5.74e+03 | 2.36e+03 | 49.5 | 516 | 388 |
+| words | 51.4 | 479 | 33 | 6.5 | 1.58e+03 | 🟢 **2.01** | 🔴 5.75e+03 | 2.38e+03 | 57.9 | 535 | 405 |
+| trees | 51 | 460 | 32.8 | 7 | 1.21e+03 | 🟢 **1.96** | 🔴 5.74e+03 | 2.37e+03 | 51.5 | 517 | 388 |
+| sort | 68.2 | 480 | 32.9 | 8 | 1.26e+03 | 🟢 **2.41** | 🔴 5.75e+03 | 2.37e+03 | 54.1 | 551 | 421 |
+| text | 51.4 | 477 | 32.9 | 5.5 | 1.22e+03 | 🟢 **1.54** | 🔴 5.74e+03 | 2.41e+03 | 56.1 | 518 | 389 |
+| pipeline | 51.8 | 460 | 32.7 | 5.5 | 1.24e+03 | 🟢 **1.39** | 🔴 5.74e+03 | 2.36e+03 | 50.3 | 516 | 388 |
 
 Fledge release is the fastest of these languages, or within noise of the fastest (Go is 3% ahead on sieve), on every
 program but two: Zig with ReleaseFast (no checks) is faster on words (0.158 s against 0.17) and text (0.090 against
@@ -474,8 +474,8 @@ Size of the program in KB (peak memory is 1.14-1.39 MB for all, Zero lowest at 1
 
 | | Fledge release | Fledge fast | Rust | C | Zero |
 |---|---:|---:|---:|---:|---:|
-| fib(42) | 54.2 | 72.5 | 🔴 471 | 🟢 **33.4** | 53.8 |
-| collatz, 5M | 53.1 | 72.5 | 🔴 471 | 🟢 **33.4** | 53.8 |
+| fib(42) | 35.6 | 72.5 | 🔴 471 | 🟢 **33.4** | 53.8 |
+| collatz, 5M | 35.6 | 72.5 | 🔴 471 | 🟢 **33.4** | 53.8 |
 
 Source tokens (o200k_base, `node bench/tokens.cjs`): fib 47 Fledge / 113 Zero, collatz 123 / 224. Zero needs
 explicit types on every local, `world.out.write` of a formatted `Maybe<Span<u8>>` instead of `print`, and `while`
