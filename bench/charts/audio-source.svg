@@ -16,5 +16,5 @@
 <rect x="170" y="130" width="198.2" height="13" rx="2" fill="#f76707"/><text x="373.2" y="141" font-weight="600">304</text>
 <rect x="170" y="146" width="440.0" height="13" rx="2" fill="#6c86c4"/><text x="615.0" y="157">675</text>
 <rect x="170" y="162" width="393.7" height="13" rx="2" fill="#9c7b6b"/><text x="568.7" y="173">604</text>
-<text class="m" x="700" y="236" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 20.6</text>
+<text class="m" x="700" y="236" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 7.5</text>
 </svg>

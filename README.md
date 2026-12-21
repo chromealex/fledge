@@ -200,7 +200,7 @@ One program of about 3,000 lines, written in every language; the programs of the
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-gpu-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-gpu-narrow.svg">
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-gpu-dark.svg">
-  <img alt="Compilers, GPU time of shaders, 5 tests. Average, Fledge = 1: GLSL 0.99x, HLSL 1.00x, MSL 1.00x, rust-gpu 1.01x, Slang 1.04x, WGSL 1.21x." src="bench/charts/summary-compilers-gpu.svg">
+  <img alt="Compilers, GPU time of shaders, 5 tests. Average, Fledge = 1: GLSL 1.00x, HLSL 1.00x, MSL 1.01x, rust-gpu 1.01x, Slang 1.04x, WGSL 1.23x." src="bench/charts/summary-compilers-gpu.svg">
  </picture>
 </a>
 
@@ -211,7 +211,7 @@ The languages are shader languages here. Every version gives the same output. On
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-gpu_compile-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-gpu_compile-narrow.svg">
   <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-gpu_compile-dark.svg">
-  <img alt="Compilers, compile time of shaders, 5 tests. Average, Fledge = 1: WGSL 1.02x, HLSL 4.21x, MSL 6.51x, GLSL 13x, Slang 22x, rust-gpu 96x." src="bench/charts/summary-compilers-gpu_compile.svg">
+  <img alt="Compilers, compile time of shaders, 5 tests. Average, Fledge = 1: WGSL 0.80x, HLSL 3.78x, MSL 6.34x, GLSL 11x, Slang 22x, rust-gpu 148x." src="bench/charts/summary-compilers-gpu_compile.svg">
  </picture>
 </a>
 
@@ -304,7 +304,7 @@ No GPU chart: these languages have no programs for the GPU, so there is nothing 
 - **Parallel ECS.** 64 systems over 100,000 entities on an M3 Ultra: 0.71 s on 28 cores, 0.4 s on one thread. On 28 cores Rust with rayon takes 1.8 s, C++ with a task graph written by hand 1.39 s. ([bench/jobs/README.md](bench/jobs/README.md))
 - **Checking.** `fledge check` takes 16 ms for a program of about 750 lines, `cargo check` 176 ms for the same program in Rust ([bench/flagship/README.md](bench/flagship/README.md)). A generated program of a million lines takes 1.7 s ([bench/scale/README.md](bench/scale/README.md)).
 - **Building.** A program of 3,000 lines: debug build 63 ms, in C 122, in Rust 287; optimised build 418 ms, in C 200, in Rust 686; the same after a change in one file 398 ms, in C 123, in Rust 204. ([bench/README.md](bench/README.md))
-- **Shaders.** Five small shaders written by hand in Metal's language need 1.00 times the GPU time of the Fledge ones. Fledge compiles one to Metal code in 5 to 6 ms. ([bench/shaders/README.md](bench/shaders/README.md))
+- **Shaders.** Five small shaders written by hand in Metal's language need 1.01 times the GPU time of the Fledge ones. Fledge compiles one to Metal code in 6 to 7 ms. ([bench/shaders/README.md](bench/shaders/README.md))
 
 <!-- /numbers -->
 

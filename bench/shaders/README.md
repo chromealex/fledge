@@ -49,41 +49,42 @@ other routes except WGSL: naga puts a counter on every WGSL loop that it cannot 
 Fledge needs the fewest tokens in every shader; Slang and HLSL come closest, as a `cbuffer`'s or a constant
 buffer's fields are global names; WGSL needs many, mostly for `vec3<f32>` and the `@group(0) @binding(n) var<...>` line of every resource; Rust
 needs the most, for the `#[spirv(...)]` attribute of every resource, `#[repr(C)]` structs, `use` lines and casts
-to `usize` for indexing. Compile time: Fledge and naga take about 5 ms, slangc about 120 ms per target, and rust-gpu about 0.5 s (cargo, rustc and the backend for one crate; 0.8 s in `particles`).
+to `usize` for indexing. Compile time: Fledge and naga take 5 to 7 ms, slangc about 130 ms per target, and rust-gpu 0.5 to 2 s (cargo, rustc and the backend for one crate). Most of Fledge's time is starting the process: inside it, checking `pbr` takes 0.7 ms and writing its SPIR-V 0.4 ms, while naga only reads and writes WGSL.
+SPIR-V: Fledge's WGSL puts a function that is called once into its caller and reads a uniform struct with one load, as Slang and spirv-opt do; naga keeps every WGSL function as a SPIR-V function. So `fledge via SPIR-V` is the smallest SPIR-V of every shader.
 
 Apple M3 Ultra, macOS 15.6, naga 31.0.1 (`naga-cli`), glslang 16.6, SPIRV-Cross from Homebrew, slangc 2026.24.1,
-rust-gpu 0.11.0 on nightly-2026-08-15, 2026-12-18, load 11 to 26 (alone in the benchmark queue), 5 runs
+rust-gpu 0.11.0 on nightly-2026-08-15, 2026-12-21 at revision `91948f5c` and the MSL `&&` of the next one, load 12 (alone in the benchmark queue), 5 runs
 (median), every column interleaved in each run.
 
 ### GPU time, ms
 
-<!-- chart: shaders-gpu-time unit=" ms" title="shaders: GPU time, ms" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 10.7" -->
+<!-- chart: shaders-gpu-time unit=" ms" title="shaders: GPU time, ms" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1" -->
 ![shaders: GPU time, ms](../charts/shaders-gpu-time.svg)
 
 | | fledge | fledge via SPIR-V | msl | wgsl | glsl | hlsl | slang | slang via SPIR-V | rust-gpu |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| blur | 🟢 **0.338** | 🟢 **0.337** | 🟢 **0.339** | 🔴 0.662 | 🟢 **0.339** | 🟢 **0.34** | 0.414 | 🟢 **0.337** | 🟢 **0.339** |
-| mandel | 0.343 | 🟢 **0.341** | 0.343 | 🔴 0.48 | 🟢 **0.339** | 0.343 | 0.343 | 🟢 **0.331** | 0.344 |
-| pbr | 🟢 **0.0572** | 🟢 **0.057** | 🟢 **0.0576** | 🟢 **0.0567** | 🔴 0.0584 | 🟢 **0.0574** | 🟢 **0.0564** | 🟢 **0.057** | 🟢 **0.0567** |
-| reduce | 0.159 | 0.161 | 🔴 0.163 | 🟢 **0.153** | 🟢 **0.152** | 🔴 0.163 | 🔴 0.162 | 0.16 | 🔴 0.167 |
-| particles | 0.374 | 0.374 | 0.375 | 0.377 | 0.373 | 0.375 | 0.372 | 0.372 | 0.378 |
+| blur | 🟢 **0.338** | 🟢 **0.339** | 🟢 **0.34** | 🔴 0.665 | 🟢 **0.339** | 🟢 **0.34** | 0.42 | 🟢 **0.338** | 🟢 **0.339** |
+| mandel | 0.342 | 0.342 | 0.342 | 🔴 0.479 | 🟢 **0.339** | 0.342 | 0.342 | 🟢 **0.33** | 0.344 |
+| pbr | 0.0559 | 0.0559 | 0.0559 | 0.0558 | 0.0558 | 0.0557 | 0.0564 | 0.0561 | 0.0559 |
+| reduce | 🟢 **0.147** | 0.152 | 🔴 0.153 | 🟢 **0.149** | 🟢 **0.149** | 🟢 **0.151** | 🟢 **0.147** | 🟢 **0.149** | 🔴 0.157 |
+| particles | 0.366 | 0.365 | 0.366 | 0.366 | 0.369 | 0.366 | 0.366 | 0.366 | 0.373 |
 
 ### compile time, ms
 
-<!-- chart: shaders-compile-time unit=" ms" title="shaders: compile time, ms" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 10.7" -->
+<!-- chart: shaders-compile-time unit=" ms" title="shaders: compile time, ms" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1" -->
 ![shaders: compile time, ms](../charts/shaders-compile-time.svg)
 
 | | fledge | fledge via SPIR-V | msl | wgsl | glsl | hlsl | slang | slang via SPIR-V | rust-gpu |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| blur | 5.6 | 🟢 **5.2** | 99.3 | 5.8 | 61.9 | 20.9 | 126.8 | 129.0 | 🔴 506.3 |
-| mandel | 5.5 | 🟢 **5.0** | 27.8 | 5.5 | 60.9 | 20.2 | 118.2 | 121.9 | 🔴 456.4 |
-| pbr | 6.0 | 🟢 **5.7** | 29.9 | 🟢 **5.8** | 123.6 | 40.3 | 133.7 | 136.4 | 🔴 481.5 |
-| reduce | 5.2 | 🟢 **4.8** | 27.5 | 5.6 | 61.8 | 19.8 | 114.4 | 117.1 | 🔴 453.2 |
-| particles | 5.3 | 🟢 **4.7** | 26.3 | 5.5 | 61.0 | 20.1 | 115.4 | 118.5 | 🔴 828.3 |
+| blur | 7.1 | 7.3 | 108.8 | 🟢 **5.8** | 66.4 | 23.9 | 135.1 | 143.7 | 🔴 519.5 |
+| mandel | 6.1 | 5.8 | 34.6 | 🟢 **4.9** | 62.7 | 20.4 | 169.6 | 139.5 | 🔴 1878.5 |
+| pbr | 6.9 | 6.3 | 32.6 | 🟢 **5.3** | 127.4 | 42.1 | 137.8 | 139.9 | 🔴 614.3 |
+| reduce | 6.3 | 5.7 | 31.2 | 🟢 **5.1** | 62.8 | 20.3 | 153.0 | 128.3 | 🔴 2191.9 |
+| particles | 6.1 | 5.6 | 30.7 | 🟢 **5.0** | 64.1 | 21.3 | 119.7 | 121.0 | 🔴 622.5 |
 
 ### source, tokens (o200k_base)
 
-<!-- chart: shaders-tokens unit="" title="shaders: source, tokens (o200k_base)" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 10.7" -->
+<!-- chart: shaders-tokens unit="" title="shaders: source, tokens (o200k_base)" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1" -->
 ![shaders: source, tokens (o200k_base)](../charts/shaders-tokens.svg)
 
 | | fledge | msl | wgsl | glsl | hlsl | slang | rust-gpu |
@@ -96,7 +97,7 @@ rust-gpu 0.11.0 on nightly-2026-08-15, 2026-12-18, load 11 to 26 (alone in the b
 
 ### source, lines
 
-<!-- chart: shaders-lines unit="" title="shaders: source, lines" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 10.7" -->
+<!-- chart: shaders-lines unit="" title="shaders: source, lines" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1" -->
 ![shaders: source, lines](../charts/shaders-lines.svg)
 
 | | fledge | msl | wgsl | glsl | hlsl | slang | rust-gpu |
@@ -109,26 +110,26 @@ rust-gpu 0.11.0 on nightly-2026-08-15, 2026-12-18, load 11 to 26 (alone in the b
 
 ### MSL given to Metal, KB
 
-<!-- chart: shaders-msl-size unit=" KB" title="shaders: MSL given to Metal, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 10.7" -->
+<!-- chart: shaders-msl-size unit=" KB" title="shaders: MSL given to Metal, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1" -->
 ![shaders: MSL given to Metal, KB](../charts/shaders-msl-size.svg)
 
 | | fledge | fledge via SPIR-V | msl | wgsl | glsl | hlsl | slang | slang via SPIR-V | rust-gpu |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| blur | 🟢 **0.9** | 1.4 | 🟢 **0.9** | 1.6 | 1.2 | 1.4 | 2.0 | 1.8 | 🔴 5.3 |
-| mandel | 🟢 **0.7** | 1.3 | 🟢 **0.7** | 1.4 | 1.3 | 1.1 | 1.6 | 1.5 | 🔴 2.7 |
-| pbr | 🟢 **1.9** | 3.6 | 🟢 **1.9** | 3.0 | 2.9 | 2.5 | 3.0 | 2.7 | 🔴 4.5 |
+| blur | 🟢 **0.9** | 1.2 | 🟢 **0.9** | 1.6 | 1.2 | 1.4 | 2.0 | 1.8 | 🔴 5.3 |
+| mandel | 🟢 **0.7** | 1.0 | 🟢 **0.7** | 1.4 | 1.3 | 1.1 | 1.6 | 1.5 | 🔴 2.7 |
+| pbr | 2.0 | 2.8 | 🟢 **1.9** | 3.0 | 2.9 | 2.5 | 3.0 | 2.7 | 🔴 4.5 |
 | reduce | 🟢 **0.5** | 0.7 | 🟢 **0.5** | 0.9 | 0.6 | 0.8 | 1.1 | 1.0 | 🔴 2.0 |
 | particles | 🟢 **0.7** | 0.9 | 0.8 | 0.9 | 1.1 | 1.1 | 🔴 1.7 | 1.4 | 1.5 |
 
 ### SPIR-V, KB
 
-<!-- chart: shaders-spirv-size unit=" KB" title="shaders: SPIR-V, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 10.7" -->
+<!-- chart: shaders-spirv-size unit=" KB" title="shaders: SPIR-V, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1" -->
 ![shaders: SPIR-V, KB](../charts/shaders-spirv-size.svg)
 
 | | fledge via SPIR-V | wgsl | glsl | hlsl | slang | rust-gpu |
 |---|---:|---:|---:|---:|---:|---:|
-| blur | 2.9 | 3.0 | 2.9 | 🟢 **2.5** | 🟢 **2.5** | 🔴 4.0 |
-| mandel | 2.9 | 🔴 3.1 | 2.9 | 🟢 **2.4** | 🟢 **2.4** | 🟢 **2.4** |
-| pbr | 5.5 | 3.9 | 🔴 6.6 | 4.0 | 🟢 **3.6** | 5.4 |
-| reduce | 1.7 | 🔴 2.0 | 1.8 | 🟢 **1.6** | 1.7 | 1.7 |
-| particles | 2.1 | 2.1 | 🔴 2.9 | 2.4 | 2.5 | 🟢 **2.0** |
+| blur | 🟢 **2.4** | 3.0 | 2.9 | 2.5 | 2.5 | 🔴 4.0 |
+| mandel | 🟢 **2.3** | 🔴 3.1 | 2.9 | 2.4 | 2.4 | 2.4 |
+| pbr | 🟢 **3.4** | 3.9 | 🔴 6.6 | 4.0 | 3.6 | 5.4 |
+| reduce | 🟢 **1.5** | 🔴 2.0 | 1.8 | 1.6 | 1.7 | 1.7 |
+| particles | 🟢 **1.9** | 2.1 | 🔴 2.9 | 2.4 | 2.5 | 2.0 |
