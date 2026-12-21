@@ -9,6 +9,8 @@ there) or a folder (all programs in it), the working folder if left out.
 fledge context area                    # code, what it needs, callers, tests
 fledge context shapes.fdg              # headers of a file, and who uses it
 fledge query uses Item.price src       # also defs, callers, callees, tests (all that reach it)
+fledge query type main.fdg:12:9        # what stands there, its type, where it is defined
+fledge rename Item.price cost          # the edits of a checked rename in all files; --write saves them
 fledge api json                        # public headers of a module, file or folder; --docs adds comments
 fledge impact area Item                # what a change reaches, and its tests
 git diff | fledge impact -             # the same for a diff
@@ -35,11 +37,13 @@ Every answer has `ok`. Exit codes: 0; 1 when `ok` is false or the name is unknow
 | `query uses` | `name kind file at uses:[{file at in text}]`, one entry per line; `in`: the function or `test NAME` |
 | `query callers`, `tests` | `callers` or `tests`: `[{name file at}]`; callers with the lines of the calls |
 | `query callees` | `callees:[{name file at head}]` |
+| `query type FILE:LINE:COL` | `file at text kind type head def:{file at}`; `at` is `LINE:COL` (1-based, a tab is one column); `kind` is local, var, field, call, builtin, variant, item or expr; `type` and `head` only where there is one |
 | `query dependencies` | `dependencies:[{name file at steps}]` lists direct and indirect dependencies once, nearest first. `steps` counts the shortest chain of references. Cycles exclude the starting name. |
 | `api` | `module` or `file`, `api:[head]`; a folder: `modules:{name:[head]}`, without folders named `internal`; a standard module: also its `page` |
 | `impact` | `changed affected:[{name file at steps}] tests programs:[file]` |
 | `verify` | `programs errors unformatted tests:{selected of passed failed}`, `warnings` if any |
 | `fix --preview` | `fixed written edits:[{file at old new}]`, `errors` that are left |
+| `rename` | `name kind file at new renamed written edits:[{file at old new}]`; `renamed` counts the places |
 | `spec --json` | `pages:[{page title tokens}]`; `page sections:[{section text}]`; `page section text` |
 
 `kind` is fn, test, struct, enum, const, var, field or variant. Errors and failed tests look as in `fledge spec tools`,
@@ -53,17 +57,30 @@ Functions of one name in several `impl`s are told apart by line (`shapes.fdg:21`
 Uses come from the checker, not from a text search. Not seen: calls from C, and a test that depends on a file.
 Each program runs its tests in a process of its own, for at most `--timeout` seconds (120).
 
+## Rename
+
+`fledge rename NAME NEW [PATH]` changes the name at its definition and at every use the checker sees, in all files
+of all programs of `PATH`. Then it checks them again. Nothing is written without `--write`, and nothing at all when:
+
+- a program gets errors it did not have: `"ok":false` with the `errors` (exit 1), for example when `NEW` is taken;
+- a use would then mean another definition, or the name is used where it is not written (an operator, an `impl`
+  of an interface): FDG0000 (exit 2). Rename the function of an interface and its `impl`s by hand, then `verify`;
+- `NEW` is no name or a keyword, `NAME` is a test, `main`, or in a standard module or a package: FDG0000.
+
+Comments and strings are not changed, except names inside `$"{...}"`.
+
 ## MCP
 
 `fledge mcp --root DIR` serves the same over standard input and output: tools `context`, `query`, `api`, `impact`,
-`verify`, `fix`, `spec`, `explain`, with the JSON above as text. For example `.mcp.json` of a project:
+`verify`, `fix`, `rename`, `spec`, `explain`, with the JSON above as text: the same answers as the commands, errors too
+(`isError` when the command exits with 2, or when it is a list of errors only). For example `.mcp.json` of a project:
 
 ```json
 {"mcpServers": {"fledge": {"command": "fledge", "args": ["mcp", "--root", "."]}}}
 ```
 
 - It only reads, and only .fdg files whose real path is inside `DIR` (and packages a program uses).
-- `--allow-write`: `fix` with `write` may change .fdg files in `DIR`, each at once or not at all. Packages (folders
+- `--allow-write`: `fix` and `rename` with `write` may change .fdg files in `DIR`, each at once or not at all. Packages (folders
   named `deps`, `~/.fledge`) are never changed.
 - `--allow-run`: `verify` runs tests, 60 seconds at most for each program; without it the answer lists them under
   `not_run`. Whatever their `allow` lines say, tests may only read files in `DIR`, also with `--allow-write`: no other

@@ -13,7 +13,7 @@ standard modules (`std/`), spec (`SPEC.md`, `spec/`) and tests. To write program
 | `src/clif.rs` | Cranelift: `run`, `test`, `build` |
 | `src/cgen.rs` | C for `build --release` |
 | `src/vm.rs`, `vm.c`, `interp.rs` | `--interpret` |
-| `src/query.rs`, `mcp.rs`, `outline.rs` | `context`, `query`, `api`, `impact`, `verify`, `mcp` |
+| `src/query.rs`, `mcp.rs`, `outline.rs` | `context`, `query`, `api`, `impact`, `verify`, `rename`, `mcp` |
 | `std/NAME.fdg`, `std/NAME.c` | a standard module; its page is `spec/modules/NAME.md` |
 | `spec/codes.md` | every error code, with an example that gives it |
 | `tests/ok/*.fdg`, `tests/*.sh` | tests; `tests/run.sh` runs all |
