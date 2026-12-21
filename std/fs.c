@@ -11,7 +11,9 @@
 #include <dirent.h>
 #include <unistd.h>
 #ifdef __APPLE__
+#include <ftw.h>
 #include <sys/attr.h>
+#include <sys/clonefile.h>
 #include <sys/vnode.h>
 #endif
 #else
@@ -182,6 +184,7 @@ static void fs_closedir(fs_dir *d) {
 // the runtime's check of capabilities (spec/permissions.md): stops the program unless it may read (0) or write (1)
 // path; +2: the name itself, not what a link of that name leads to
 void tn_cap_path(const char *path, int32_t how);
+int32_t tn_caps_limited(void);
 
 static _Thread_local char fs_err[256];
 static _Thread_local char *fs_buf;
@@ -746,6 +749,29 @@ bad:
     close(a);
     close(b);
     return -1;
+}
+
+#ifdef __APPLE__
+static int fs_plain(const char *path, const struct stat *st, int kind, struct FTW *at) {
+    (void)path; (void)at;
+    return !(kind == FTW_D && S_ISDIR(st->st_mode)) && !(kind == FTW_F && S_ISREG(st->st_mode));
+}
+#endif
+// macOS: a folder of only folders and plain files becomes a clone (APFS: one call, the data shared until changed),
+// as `cp -c` does, when to does not exist yet. 1 if done; 0 when the caller copies file by file: links (copy follows
+// them), other kinds of files, another volume, limited capabilities, other systems.
+int32_t fdg_fs_clone(const char *from, const char *to) {
+#ifdef __APPLE__
+    tn_cap_path(from, 0);
+    tn_cap_path(to, 1);
+    struct stat st;
+    if (tn_caps_limited() || lstat(from, &st) || !S_ISDIR(st.st_mode) || lstat(to, &st) == 0 || errno != ENOENT) return 0;
+    if (nftw(from, fs_plain, 64, FTW_PHYS) != 0) return 0;
+    return clonefile(from, to, CLONE_NOFOLLOW) == 0;
+#else
+    (void)from; (void)to;
+    return 0;
+#endif
 }
 
 // A new empty file or folder in the temporary folder; fdg_fs_text() gives its path.

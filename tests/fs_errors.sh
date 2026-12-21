@@ -34,6 +34,7 @@ static char *t_strdup(const char *s) { return none() ? 0 : strdup(s); }
 #define strdup t_strdup
 #include FS_C
 void tn_cap_path(const char *path, int32_t how) { (void)path; (void)how; }
+int32_t tn_caps_limited(void) { return 0; }
 static int bad;
 static void is(const char *what, int at, int64_t got, int64_t want, const char *why) {
     if (got == want && (!why || !strcmp(fdg_fs_error(), why))) return;
