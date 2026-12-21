@@ -646,7 +646,11 @@ TN_TLS(int32_t, tn_tr_n, )
 typedef int64_t tn_tr_row[2];
 TN_TLS(tn_tr_row *, tn_tr, )
 #define tn_tr TN_TL(tn_tr)
-TN void tn_set_trace(const char *names) { tn_trace_names = names; }
+static void tn_add_trace(void);
+// tn_raise reaches tn_add_trace only through this, so that a program that keeps no calls does not have its code
+// (volatile: else clang sees the one value it is given and calls tn_add_trace directly)
+TN_VAR void (*volatile tn_trace_add)(void);
+TN void tn_set_trace(const char *names) { tn_trace_names = names; tn_trace_add = tn_add_trace; }
 // at the start of a function: gives the depth to go back to when it returns
 TN int64_t tn_tr_enter(int64_t f) {
     int32_t n = tn_tr_n;
@@ -710,7 +714,8 @@ __attribute__((noreturn, noinline, cold)) static void tn_raise_placed(void) {
     exit(101);
 }
 __attribute__((noreturn, noinline, cold)) static void tn_raise(void) {
-    tn_add_trace();
+    void (*add)(void) = tn_trace_add;
+    if (add) add();
     tn_place();
     tn_raise_placed();
 }
