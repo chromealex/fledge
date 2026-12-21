@@ -28,6 +28,9 @@ fn main() {
 		// walk_info takes the same files, each with the details of what it leads to
 		let found = fs.walk_info(at)?
 		print(len(found)==len(fs.walk(at)?)&&all(found, f => (fs.info(f.path)??fs.Info { size: -1, modified: 0.0, is_dir: false, is_file: false, mode: 0 }).size==f.info.size))
+		var paths: [str] = []
+		for f in fs.files(at)? { push(paths, f.path) }
+		print(join(paths, ",")==join(fs.walk(at)?, ","))
 	} else {
 		if let _ = fs.remove(at) { print("removed") } else { print("refused") }
 	}
@@ -90,6 +93,7 @@ for k in $kinds; do
     fi
     link $k "$dir/top/link" "$dir/top/second" # a link to a link
     run walk "$d/top" "3
+true
 true" "$k walk"
     run remove "$d/top" removed "$k a folder with links in it"; stays "$k a folder with links in it"; gone "$k the folder" "$dir/top"
     ends=("" / //); [ -n "$win" ] && ends+=('\' '/\')

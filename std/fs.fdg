@@ -27,6 +27,10 @@ extern fn _lines_close(l: ptr) = "fdg_fs_lines_close"
 extern fn _next_line(l: ptr) -> long = "fdg_fs_next_line"
 extern fn _line() -> str = "fdg_fs_line"
 extern fn _null(p: ptr) -> bool = "fdg_fs_null"
+extern fn _files(dir: str) -> ptr = "fdg_fs_files"
+extern fn _files_close(w: ptr) = "fdg_fs_files_close"
+extern fn _files_next(w: ptr, out: [long]) -> int = "fdg_fs_files_next"
+extern fn _file() -> str = "fdg_fs_file"
 
 struct Info {
 	size: long
@@ -90,6 +94,46 @@ fn walk_info(dir: str) -> [Found]! {
 		push(out, Found { path: _item(i), info: _info(v) })
 	}
 	return out
+}
+
+// The files of walk_info one by one, in little memory: `for f in fs.files(dir)? { }` (spec/streams.md).
+struct Files {
+	dir: str
+	// for err: the errno when memory ran out; next must store only numbers (spec/streams.md).
+	_errno: int
+	_w: ptr
+	_v: [long]
+	_open: bool
+}
+
+fn files(dir: str) -> Files! {
+	let w = _files(dir)
+	if _null(w) { fail(_why("list", dir)) }
+	return Files { dir: dir, _errno: 0, _w: w, _v: array(5, 0), _open: true }
+}
+
+// The next file with its details; none at the end.
+fn files_next(w: Files) -> Found? {
+	if !w._open { return none }
+	let r = _files_next(w._w, w._v)
+	if r>0 { return Found { path: _file(), info: _info(w._v) } }
+	if r<0 { w._errno = _last_errno() }
+	files_stop(w)
+	return none
+}
+
+// Why the files ended too early, or "".
+fn files_err(w: Files) -> str {
+	if w._errno==0 { return "" }
+	return "fs: cannot list "+w.dir+": "+_system(w._errno)
+}
+
+// Lets the folders go before the last file; the end of the files does this too.
+fn files_stop(w: Files) {
+	if w._open {
+		_files_close(w._w)
+		w._open = false
+	}
 }
 
 fn _info(v: [long]) -> Info {

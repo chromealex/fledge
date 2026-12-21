@@ -298,6 +298,11 @@ static _Thread_local size_t fs_count, fs_room;
 /* Paths remain stable until the next walk; blocks never move. */
 struct fs_path_block { struct fs_path_block *next; size_t used, cap; char data[]; };
 static _Thread_local struct fs_path_block *fs_blocks;
+// where fs_path_alloc takes room: fs_blocks, or the blocks of one folder of fs.files
+static _Thread_local struct fs_path_block **fs_into;
+static void fs_blocks_free(struct fs_path_block *b) {
+    while (b) { struct fs_path_block *x = b->next; free(b); b = x; }
+}
 static void fs_paths_clear(void) {
     /* Keep one ordinary block warm, release oversized and excess blocks. */
     struct fs_path_block *keep = NULL;
@@ -315,16 +320,17 @@ static void fs_paths_clear(void) {
     fs_blocks = keep;
 }
 static char *fs_path_alloc(size_t n) {
-    struct fs_path_block *b = fs_blocks;
+    struct fs_path_block **list = fs_into ? fs_into : &fs_blocks;
+    struct fs_path_block *b = *list;
     if (!b || n > b->cap - b->used) {
         size_t cap = n > 16384 ? n : 16384;
         if (cap > SIZE_MAX - sizeof *b) { errno = ENOMEM; return NULL; }
         b = malloc(sizeof *b + cap);
         if (!b) return NULL;
-        b->next = fs_blocks;
+        b->next = *list;
         b->used = 0;
         b->cap = cap;
-        fs_blocks = b;
+        *list = b;
     }
     char *p = b->data + b->used;
     b->used += n;
@@ -385,8 +391,7 @@ static void fs_entries_free(struct fs_entries *l) {
 }
 
 static int fs_walk(const char *dir, size_t dl, int top);
-// The entries of a folder that are read: sorted, then the files kept and the folders walked.
-static int fs_walk_entries(struct fs_entries *l) {
+static void fs_entries_sort(struct fs_entries *l) {
     struct fs_entry *es = l->es;
     size_t n = l->n;
     if (n <= 16) {
@@ -404,6 +409,11 @@ static int fs_walk_entries(struct fs_entries *l) {
         while (i < n && strcmp(es[i - 1].name, es[i].name) <= 0) ++i;
         if (i < n) qsort(es, n, sizeof *es, fs_entry_cmp);
     }
+}
+// The entries of a folder that are read and sorted: the files kept and the folders walked.
+static int fs_walk_entries(struct fs_entries *l) {
+    struct fs_entry *es = l->es;
+    size_t n = l->n;
     for (size_t i = 0; i < n; i++) {
         if (es[i].folder) {
             if (fs_walk(es[i].name, es[i].len, 0) < 0) return -1; // errno says why
@@ -427,13 +437,11 @@ static int fs_walk_entries(struct fs_entries *l) {
 #ifdef __APPLE__
 // fdg_fs_walk_info on macOS: getattrlistbulk gives the names of a folder with their details, many in one call, as
 // fts and so nftw do; a stat for each file would take twice as long.
-static int fs_walk_bulk(const char *dir, size_t dl, int top) {
+// The entries of dir with their details, sorted, into l (set up empty by the caller); a folder below that cannot
+// be opened has none. -1 with errno, l freed, when dir is the top one and cannot be read, or on any other failure.
+static int fs_read_bulk(const char *dir, size_t dl, int top, struct fs_entries *l) {
     int fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (fd < 0) return top ? -1 : 0;
-    struct fs_entries l;
-    l.es = l.local;
-    l.n = 0;
-    l.cap = sizeof l.local / sizeof l.local[0];
     struct attrlist al = {0};
     al.bitmapcount = ATTR_BIT_MAP_COUNT;
     al.commonattr = ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_NAME | ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_ACCESSMASK;
@@ -476,7 +484,7 @@ static int fs_walk_bulk(const char *dir, size_t dl, int top) {
             if (!(got.commonattr & ATTR_CMN_NAME) || name.attr_length < 1) continue;
             size_t nl = strnlen(nm, (size_t)name.attr_length);
             if (nm[0] == '.' && (nl == 1 || (nl == 2 && nm[1] == '.'))) continue;
-            struct fs_entry *e = fs_entry_add(&l, dir, dl, nm, nl);
+            struct fs_entry *e = fs_entry_add(l, dir, dl, nm, nl);
             if (!e) { bad = errno; break; }
             int all = (got.commonattr & (ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_ACCESSMASK)) ==
                 (ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_ACCESSMASK);
@@ -498,43 +506,47 @@ static int fs_walk_bulk(const char *dir, size_t dl, int top) {
                 } else if (!S_ISLNK(st.st_mode) && type == VDIR) e->folder = 1;
                 else fs_info(&st, e->info);
             }
-            l.n++;
+            l->n++;
         }
         if (bad) break;
     }
     close(fd);
     if (bad) {
-        fs_entries_free(&l);
+        fs_entries_free(l);
         errno = bad; // part of a folder is not given as all of it
         return -1;
     }
+    fs_entries_sort(l);
+    return 0;
+}
+static int fs_walk_bulk(const char *dir, size_t dl, int top) {
+    struct fs_entries l;
+    l.es = l.local;
+    l.n = 0;
+    l.cap = sizeof l.local / sizeof l.local[0];
+    if (fs_read_bulk(dir, dl, top, &l) < 0) return -1;
     int r = fs_walk_entries(&l);
-    bad = errno;
+    int bad = errno;
     fs_entries_free(&l);
     errno = bad;
     return r;
 }
 #endif
 
-static int fs_walk(const char *dir, size_t dl, int top) {
-#ifdef __APPLE__
-    if (fs_with_info) return fs_walk_bulk(dir, dl, top);
-#endif
+// The entries of dir, sorted, into l (set up empty by the caller), as fs_read_bulk; with their details when
+// fs_with_info is set.
+static int fs_read(const char *dir, size_t dl, int top, struct fs_entries *l) {
     DIR *d = opendir(dir);
     if (!d) return top ? -1 : 0;
-    struct fs_entries l;
-    l.es = l.local;
-    l.n = 0;
-    l.cap = sizeof l.local / sizeof l.local[0];
     struct dirent *e;
     while ((e = fs_next(d))) {
         if (e->d_name[0] == '.' &&
             (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
         size_t nl = strlen(e->d_name);
-        struct fs_entry *x = fs_entry_add(&l, dir, dl, e->d_name, nl);
+        struct fs_entry *x = fs_entry_add(l, dir, dl, e->d_name, nl);
         if (!x) {
             closedir(d);
-            fs_entries_free(&l);
+            fs_entries_free(l);
             errno = ENOMEM;
             return -1;
         }
@@ -558,16 +570,28 @@ static int fs_walk(const char *dir, size_t dl, int top) {
             fs_info(&st, x->info);
         }
         x->folder = folder;
-        l.n++;
+        l->n++;
     }
     if (errno) { // part of a folder is not given as all of it
         int bad = errno;
         closedir(d);
-        fs_entries_free(&l);
+        fs_entries_free(l);
         errno = bad;
         return -1;
     }
     closedir(d);
+    fs_entries_sort(l);
+    return 0;
+}
+static int fs_walk(const char *dir, size_t dl, int top) {
+#ifdef __APPLE__
+    if (fs_with_info) return fs_walk_bulk(dir, dl, top);
+#endif
+    struct fs_entries l;
+    l.es = l.local;
+    l.n = 0;
+    l.cap = sizeof l.local / sizeof l.local[0];
+    if (fs_read(dir, dl, top, &l) < 0) return -1;
     int r = fs_walk_entries(&l);
     int bad = errno;
     fs_entries_free(&l);
@@ -599,6 +623,93 @@ void fdg_fs_item_info(int64_t i, int64_t *out) {
 }
 const char *fdg_fs_item(int64_t i) { return i >= 0 && (size_t)i < fs_count ? fs_items[i].path : ""; }
 int64_t fdg_fs_item_len(int64_t i) { return i >= 0 && (size_t)i < fs_count ? (int64_t)fs_items[i].len : 0; }
+
+// ---------- the files below a folder, one by one (fs.files) ----------
+// A folder that is being gone through: its entries, sorted, with their paths in blocks of its own, and the next one.
+struct fs_level { struct fs_entries l; struct fs_path_block *blocks; size_t i; };
+typedef struct { struct fs_level *v; size_t n, cap; } fs_files;
+
+static void fs_level_end(struct fs_level *x) {
+    fs_entries_free(&x->l);
+    fs_blocks_free(x->blocks);
+}
+// The folder dir as the next level; -1 (errno) when the top one cannot be read or memory ran out.
+static int fs_level_push(fs_files *w, const char *dir, size_t dl, int top) {
+    if (w->n == w->cap) {
+        size_t cap = w->cap ? w->cap * 2 : 8;
+        struct fs_level *v = realloc(w->v, cap * sizeof *v);
+        if (!v) { errno = ENOMEM; return -1; }
+        w->v = v;
+        w->cap = cap;
+    }
+    struct fs_level *x = &w->v[w->n];
+    x->l.es = x->l.local;
+    x->l.n = 0;
+    x->l.cap = sizeof x->l.local / sizeof x->l.local[0];
+    x->blocks = 0;
+    x->i = 0;
+    fs_into = &x->blocks;
+    fs_with_info = 1;
+#ifdef __APPLE__
+    int r = fs_read_bulk(dir, dl, top, &x->l);
+#else
+    int r = fs_read(dir, dl, top, &x->l);
+#endif
+    fs_with_info = 0;
+    fs_into = 0;
+    if (r < 0) {
+        int bad = errno;
+        fs_blocks_free(x->blocks);
+        errno = bad;
+        return -1;
+    }
+    w->n++;
+    return 0;
+}
+void *fdg_fs_files(const char *dir) {
+    tn_cap_path(dir, 0);
+    fs_files *w = calloc(1, sizeof *w);
+    if (!w) { errno = ENOMEM; fs_fail(); return 0; }
+    if (fs_level_push(w, dir, strlen(dir), 1) < 0) {
+        fs_fail();
+        free(w->v);
+        free(w);
+        return 0;
+    }
+    return w;
+}
+void fdg_fs_files_close(void *p) {
+    fs_files *w = p;
+    if (!w) return;
+    while (w->n) fs_level_end(&w->v[--w->n]);
+    free(w->v);
+    free(w);
+}
+static _Thread_local const char *fs_file;
+// The next file for fdg_fs_file, its details in out as fdg_fs_item_info gives them: 1; 0 at the end, -1 when
+// memory ran out (errno). Its path stays until the next call.
+int32_t fdg_fs_files_next(void *p, int64_t *out) {
+    fs_files *w = p;
+    while (w->n) {
+        struct fs_level *x = &w->v[w->n - 1];
+        if (x->i == x->l.n) {
+            fs_level_end(x);
+            w->n--;
+            continue;
+        }
+        struct fs_entry *e = &x->l.es[x->i++];
+        if (e->folder) {
+            // a folder below that cannot be read is left out, as walk does
+            if (fs_level_push(w, e->name, e->len, 0) < 0) { fs_fail(); return -1; }
+            continue;
+        }
+        memcpy(out, e->info, sizeof e->info);
+        fs_file = e->name;
+        return 1;
+    }
+    return 0;
+}
+const char *fdg_fs_file(void) { return fs_file ? fs_file : ""; }
 
 const char *fdg_fs_text(void) { return fs_buf ? fs_buf : ""; }
 

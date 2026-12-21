@@ -8,6 +8,7 @@
 | `fs.walk(dir)` | `[str]!`: the paths of all files below a folder, at any depth, sorted; no folders; unreadable folders below are skipped |
 | `fs.info(path)` | `fs.Info!`: size, time of the last change, kind and permissions |
 | `fs.walk_info(dir)` | `[fs.Found]!`: the files of `walk`, each with `path` and `info`, read with the folder: faster than `info` on each path; a file whose details cannot be read (gone, a broken link) is left out |
+| `fs.files(dir)` | `fs.Files!`: the files of `walk_info` one by one, for `for f in fs.files(dir)? { }`, in little memory; `fs.files_next(w)`, `fs.files_stop(w)`, `fs.files_err(w)` |
 | `fs.exists(path)`, `fs.is_dir(path)` | bool |
 | `fs.make_dir(path)` | `!`: makes the folder and those above it; one that exists is fine |
 | `fs.remove(path)` | `!`: removes a file, or a folder with everything in it |

@@ -24,6 +24,20 @@ test "folders and files" {
 		assert f.info.size==i.size&&f.info.modified==i.modified&&f.info.is_file&&!f.info.is_dir&&f.info.mode==i.mode
 	}
 	assert sum(found, f => f.info.size)==7
+	// files: the same files one by one, also after a break and a stop
+	var one: [str] = []
+	for f in fs.files(d)? {
+		push(one, f.path)
+		assert f.info.size==fs.info(f.path)?.size
+	}
+	assert join(one, ",")==join(fs.walk(d)?, ",")
+	let w = fs.files(d)?
+	for f in w { break }
+	assert fs.files_next(w)?.path==found[1].path
+	assert fs.files_err(w)==""
+	fs.files_stop(w)
+	assert fs.files_next(w)==none
+	if let _ = fs.files(fs.join(d, "none")) { assert false } else e { assert contains(e, "cannot list") }
 	let i = fs.info(fs.join(d, "a/x.txt"))?
 	assert i.size==5&&i.is_file&&!i.is_dir&&i.modified>1.7e9
 	assert fs.info(d)?.is_dir

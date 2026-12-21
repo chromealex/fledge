@@ -108,6 +108,8 @@ ROUND = {
     "csv.open": 'fs.write("a.csv", "a,b\\n1,2\\n")?\n\t\tlet r = csv.open("a.csv")?\n\t\tfor k in 0..3 { csv.next(r) }',
     "fs.info": 'fs.write("a", "b")?\n\t\tlet z = fs.info("a")?', "fs.remove": 'fs.write("a", "b")?\n\t\tfs.remove("a")?',
     "fs.copy": 'fs.write("a", "b")?\n\t\tfs.copy("a", "c")?', "fs.read": 'fs.write("a", "b")?\n\t\tfs.read("a", 0, 1)?', "fs.rename": 'fs.write("a", "b")?\n\t\tfs.rename("a", "c")?',
+    "fs.files": 'for f in fs.files(".")? { }', "fs.files_next": 'let w = fs.files(".")?\n\t\tlet f = fs.files_next(w)\n\t\tfs.files_stop(w)',
+    "fs.files_err": 'let w = fs.files(".")?\n\t\tlet m = fs.files_err(w)\n\t\tfs.files_stop(w)', "fs.files_stop": 'let w = fs.files(".")?\n\t\tfs.files_stop(w)',
     "fs.temp_file": "let z = fs.temp_file()?\n\t\tfs.remove(z)?", "fs.temp_dir": "let z = fs.temp_dir()?\n\t\tfs.remove(z)?",
     "inflate.open": "let z = inflate.open(inflate.Format.Auto, 1000)?\n\t\tinflate.close(z)",
     "inflate.close": "let z = inflate.open(inflate.Format.Auto, 1000)?\n\t\tinflate.close(z)",
@@ -171,7 +173,7 @@ fn recent() -> collections.LRU[str, int] {
 }
 # bytes by which the peak varies from run to run: hashes of passwords work in 64 MB, and some modules take memory from the
 # system, which keeps more or less of it when the machine is busy
-ROOM = {"crypto.hash_password": 8 << 20, "crypto.verify_password": 8 << 20, "zip": 1 << 20, "image": 1 << 20, "sqlite": 1 << 20, "inflate": 1 << 20, "fs.walk": 1 << 20, "fs.walk_info": 1 << 20}
+ROOM = {"crypto.hash_password": 8 << 20, "crypto.verify_password": 8 << 20, "zip": 1 << 20, "image": 1 << 20, "sqlite": 1 << 20, "inflate": 1 << 20, "fs.walk": 1 << 20, "fs.walk_info": 1 << 20, "fs.files": 1 << 20}
 # Fewer rounds for slow calls. csv.open and fs.list need more rounds to get past allocator warmup.
 FEW = {"crypto": 2000, "crypto.hash_password": 12, "crypto.verify_password": 12, "process": 100, "zip.compress": 3000, "image": 600, "zip": 400, "fs": 1000, "csv.open": 16000, "fs.list": 16000, "sqlite.open": 1000, "sqlite.close": 1000,
        "log": 4000, "inflate": 4000}
