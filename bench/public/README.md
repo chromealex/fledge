@@ -79,9 +79,9 @@ interpreter tables). Every loss is listed in QUEUE.md as a final-tuning input.
 | [hanabi1224 PLB](hanabi/README.md) | compiled, memory | 1 | 0 | 3 | nsieve (40.4 vs C++ 6.12); merkletrees (50.2 vs Rust 32); coro-prime-sieve (39.8 vs Rust 3.3) |
 | [hanabi1224 PLB](hanabi/README.md) | interpreters, time | 1 | 0 | 3 | merkletrees (0.73 vs Bun 0.0689); lru (0.282 vs PyPy 0.0848); coro-prime-sieve (35.9 vs Bun 0.0737) |
 | [hanabi1224 PLB](hanabi/README.md) | interpreters, memory | 1 | 1 | 2 | merkletrees (398 vs PHP 42.4); coro-prime-sieve (147 vs Bun 35.6) |
-| [Are We Fast Yet](awfy/README.md) | compiled, time | 7 | 3 | 4 | Bounce (0.122 vs C++ 0.107); List (0.179 vs C++ 0.168); NBody (0.0721 vs C++ 0.0595) ... |
-| [Are We Fast Yet](awfy/README.md) | compiled, memory | 7 | 3 | 4 | DeltaBlue (44.5 vs C++ 25.9); Havlak (398 vs C++ 38.1); Sieve (1.7 vs C++ 1.25) ... |
-| [Are We Fast Yet](awfy/README.md) | interpreters, time | 0 | 0 | 14 | DeltaBlue (0.393 vs Bun 0.0681); Richards (1.82 vs Bun 0.0971); Json (0.401 vs Bun 0.0508) ... |
+| [Are We Fast Yet](awfy/README.md) | compiled, time | 7 | 3 | 4 | Bounce (0.0994 vs C++ 0.0884); List (0.179 vs C++ 0.168); NBody (0.0721 vs C++ 0.0595) ... |
+| [Are We Fast Yet](awfy/README.md) | compiled, memory | 7 | 3 | 4 | DeltaBlue (44.5 vs C++ 25.9); Havlak (398 vs C++ 38.1); Sieve (1.77 vs C++ 1.25) ... |
+| [Are We Fast Yet](awfy/README.md) | interpreters, time | 1 | 0 | 13 | DeltaBlue (0.393 vs Bun 0.0681); Richards (1.82 vs Bun 0.0971); Json (0.401 vs Bun 0.0508) ... |
 | [Are We Fast Yet](awfy/README.md) | interpreters, memory | 0 | 0 | 14 | DeltaBlue (37.2 vs Ruby 27.5); Richards (7.56 vs Lua 2.08); Json (8.9 vs LuaJIT 6) ... |
 | [TechEmpower test types](techempower/README.md) | requests/s | 2 | 0 | 4 | db (58,232 vs 92,842 req/s); queries (4,409 vs 7,130 req/s); fortunes (58,606 vs 82,810 req/s) ... |
 

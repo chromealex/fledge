@@ -1,0 +1,70 @@
+{"suite": "awfy", "task": "Sieve", "column": "Fledge release", "size": "full", "repeat": 1, "status": "ok", "s": 0.180535, "rss_kib": 1936, "cpu_us": 176754, "load": 5.7}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge fast", "size": "full", "repeat": 1, "status": "ok", "s": 0.478461, "rss_kib": 1968, "cpu_us": 244314, "load": 5.7}
+{"suite": "awfy", "task": "Sieve", "column": "C++", "size": "full", "repeat": 1, "status": "ok", "s": 0.276298, "rss_kib": 1280, "cpu_us": 267603, "load": 5.7}
+{"suite": "awfy", "task": "Sieve", "column": "Java", "size": "full", "repeat": 1, "status": "ok", "s": 0.358285, "rss_kib": 90976, "cpu_us": 326509, "load": 5.7}
+{"suite": "awfy", "task": "Sieve", "column": "C#", "size": "full", "repeat": 1, "status": "ok", "s": 0.388196, "rss_kib": 46192, "cpu_us": 306999, "load": 5.7}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge interp", "size": "interp", "repeat": 1, "status": "ok", "s": 0.0345, "rss_kib": 6896, "cpu_us": 32075, "load": 5.7}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge run", "size": "interp", "repeat": 1, "status": "ok", "s": 0.033808, "rss_kib": 9056, "cpu_us": 31239, "load": 5.7}
+{"suite": "awfy", "task": "Sieve", "column": "Node.js", "size": "interp", "repeat": 1, "status": "ok", "s": 0.320274, "rss_kib": 45376, "cpu_us": 133203, "load": 5.7}
+{"suite": "awfy", "task": "Sieve", "column": "Bun", "size": "interp", "repeat": 1, "status": "ok", "s": 0.080316, "rss_kib": 48128, "cpu_us": 87110, "load": 5.7}
+{"suite": "awfy", "task": "Sieve", "column": "Python", "size": "interp", "repeat": 1, "status": "ok", "s": 1.936742, "rss_kib": 10880, "cpu_us": 1914055, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "PyPy", "size": "interp", "repeat": 1, "status": "ok", "s": 0.182192, "rss_kib": 35776, "cpu_us": 110335, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Ruby", "size": "interp", "repeat": 1, "status": "ok", "s": 0.685004, "rss_kib": 122800, "cpu_us": 643529, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Lua", "size": "interp", "repeat": 1, "status": "ok", "s": 0.676198, "rss_kib": 6400, "cpu_us": 658681, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "LuaJIT", "size": "interp", "repeat": 1, "status": "ok", "s": 0.054042, "rss_kib": 3408, "cpu_us": 52060, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "LuaJIT", "size": "interp", "repeat": 2, "status": "ok", "s": 0.054002, "rss_kib": 3344, "cpu_us": 51834, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Lua", "size": "interp", "repeat": 2, "status": "ok", "s": 0.657335, "rss_kib": 6288, "cpu_us": 649994, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Ruby", "size": "interp", "repeat": 2, "status": "ok", "s": 0.651848, "rss_kib": 122304, "cpu_us": 641949, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "PyPy", "size": "interp", "repeat": 2, "status": "ok", "s": 0.094297, "rss_kib": 35696, "cpu_us": 91199, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Python", "size": "interp", "repeat": 2, "status": "ok", "s": 1.925837, "rss_kib": 10528, "cpu_us": 1906509, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Bun", "size": "interp", "repeat": 2, "status": "ok", "s": 0.072888, "rss_kib": 48032, "cpu_us": 81286, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Node.js", "size": "interp", "repeat": 2, "status": "ok", "s": 0.08897, "rss_kib": 44336, "cpu_us": 92642, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge run", "size": "interp", "repeat": 2, "status": "ok", "s": 0.033057, "rss_kib": 8720, "cpu_us": 30746, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge interp", "size": "interp", "repeat": 2, "status": "ok", "s": 0.035071, "rss_kib": 6800, "cpu_us": 32710, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "C#", "size": "full", "repeat": 2, "status": "ok", "s": 0.299796, "rss_kib": 45632, "cpu_us": 296532, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Java", "size": "full", "repeat": 2, "status": "ok", "s": 0.298212, "rss_kib": 90528, "cpu_us": 319363, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "C++", "size": "full", "repeat": 2, "status": "ok", "s": 0.269993, "rss_kib": 1280, "cpu_us": 267071, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge fast", "size": "full", "repeat": 2, "status": "ok", "s": 0.24504, "rss_kib": 1840, "cpu_us": 241785, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge release", "size": "full", "repeat": 2, "status": "ok", "s": 0.181673, "rss_kib": 1872, "cpu_us": 178291, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge fast", "size": "full", "repeat": 3, "status": "ok", "s": 0.249179, "rss_kib": 1904, "cpu_us": 245862, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "C++", "size": "full", "repeat": 3, "status": "ok", "s": 0.27094, "rss_kib": 1280, "cpu_us": 268221, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Java", "size": "full", "repeat": 3, "status": "ok", "s": 0.295997, "rss_kib": 90384, "cpu_us": 315798, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "C#", "size": "full", "repeat": 3, "status": "ok", "s": 0.299009, "rss_kib": 46480, "cpu_us": 295221, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge interp", "size": "interp", "repeat": 3, "status": "ok", "s": 0.034893, "rss_kib": 6896, "cpu_us": 32546, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge run", "size": "interp", "repeat": 3, "status": "ok", "s": 0.032289, "rss_kib": 8752, "cpu_us": 29995, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Node.js", "size": "interp", "repeat": 3, "status": "ok", "s": 0.089523, "rss_kib": 44688, "cpu_us": 94160, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Bun", "size": "interp", "repeat": 3, "status": "ok", "s": 0.0737, "rss_kib": 48032, "cpu_us": 80906, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Python", "size": "interp", "repeat": 3, "status": "ok", "s": 1.9196, "rss_kib": 10528, "cpu_us": 1899763, "load": 5.9}
+{"suite": "awfy", "task": "Sieve", "column": "PyPy", "size": "interp", "repeat": 3, "status": "ok", "s": 0.094954, "rss_kib": 35696, "cpu_us": 92354, "load": 5.9}
+{"suite": "awfy", "task": "Sieve", "column": "Ruby", "size": "interp", "repeat": 3, "status": "ok", "s": 0.650116, "rss_kib": 129136, "cpu_us": 636729, "load": 5.9}
+{"suite": "awfy", "task": "Sieve", "column": "Lua", "size": "interp", "repeat": 3, "status": "ok", "s": 0.665339, "rss_kib": 6400, "cpu_us": 657531, "load": 5.9}
+{"suite": "awfy", "task": "Sieve", "column": "LuaJIT", "size": "interp", "repeat": 3, "status": "ok", "s": 0.05239, "rss_kib": 3312, "cpu_us": 50785, "load": 5.9}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge release", "size": "full", "repeat": 3, "status": "ok", "s": 0.177469, "rss_kib": 1904, "cpu_us": 174248, "load": 5.9}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge release", "size": "full", "repeat": 4, "status": "ok", "s": 0.178973, "rss_kib": 1872, "cpu_us": 175960, "load": 5.9}
+{"suite": "awfy", "task": "Sieve", "column": "LuaJIT", "size": "interp", "repeat": 4, "status": "ok", "s": 0.053223, "rss_kib": 3344, "cpu_us": 50992, "load": 5.9}
+{"suite": "awfy", "task": "Sieve", "column": "Lua", "size": "interp", "repeat": 4, "status": "ok", "s": 0.664166, "rss_kib": 6400, "cpu_us": 656307, "load": 5.9}
+{"suite": "awfy", "task": "Sieve", "column": "Ruby", "size": "interp", "repeat": 4, "status": "ok", "s": 0.642955, "rss_kib": 126080, "cpu_us": 634149, "load": 5.9}
+{"suite": "awfy", "task": "Sieve", "column": "PyPy", "size": "interp", "repeat": 4, "status": "ok", "s": 0.092153, "rss_kib": 35856, "cpu_us": 89336, "load": 5.9}
+{"suite": "awfy", "task": "Sieve", "column": "Python", "size": "interp", "repeat": 4, "status": "ok", "s": 1.922916, "rss_kib": 10416, "cpu_us": 1904980, "load": 6.0}
+{"suite": "awfy", "task": "Sieve", "column": "Bun", "size": "interp", "repeat": 4, "status": "ok", "s": 0.073178, "rss_kib": 48064, "cpu_us": 81163, "load": 6.0}
+{"suite": "awfy", "task": "Sieve", "column": "Node.js", "size": "interp", "repeat": 4, "status": "ok", "s": 0.089784, "rss_kib": 44384, "cpu_us": 93804, "load": 6.0}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge run", "size": "interp", "repeat": 4, "status": "ok", "s": 0.032871, "rss_kib": 8912, "cpu_us": 30202, "load": 6.0}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge interp", "size": "interp", "repeat": 4, "status": "ok", "s": 0.03466, "rss_kib": 6768, "cpu_us": 32342, "load": 6.0}
+{"suite": "awfy", "task": "Sieve", "column": "C#", "size": "full", "repeat": 4, "status": "ok", "s": 0.301692, "rss_kib": 45648, "cpu_us": 298790, "load": 6.0}
+{"suite": "awfy", "task": "Sieve", "column": "Java", "size": "full", "repeat": 4, "status": "ok", "s": 0.301168, "rss_kib": 90176, "cpu_us": 321868, "load": 6.0}
+{"suite": "awfy", "task": "Sieve", "column": "C++", "size": "full", "repeat": 4, "status": "ok", "s": 0.275677, "rss_kib": 1280, "cpu_us": 271303, "load": 6.0}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge fast", "size": "full", "repeat": 4, "status": "ok", "s": 0.252172, "rss_kib": 2032, "cpu_us": 247075, "load": 6.0}
+{"suite": "awfy", "task": "Sieve", "column": "C++", "size": "full", "repeat": 5, "status": "ok", "s": 0.274341, "rss_kib": 1280, "cpu_us": 269923, "load": 6.0}
+{"suite": "awfy", "task": "Sieve", "column": "Java", "size": "full", "repeat": 5, "status": "ok", "s": 0.302278, "rss_kib": 90672, "cpu_us": 324159, "load": 6.0}
+{"suite": "awfy", "task": "Sieve", "column": "C#", "size": "full", "repeat": 5, "status": "ok", "s": 0.304326, "rss_kib": 46144, "cpu_us": 299034, "load": 6.0}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge interp", "size": "interp", "repeat": 5, "status": "ok", "s": 0.034686, "rss_kib": 6736, "cpu_us": 32008, "load": 6.0}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge run", "size": "interp", "repeat": 5, "status": "ok", "s": 0.034281, "rss_kib": 8752, "cpu_us": 31611, "load": 6.0}
+{"suite": "awfy", "task": "Sieve", "column": "Node.js", "size": "interp", "repeat": 5, "status": "ok", "s": 0.091609, "rss_kib": 44528, "cpu_us": 95310, "load": 6.0}
+{"suite": "awfy", "task": "Sieve", "column": "Bun", "size": "interp", "repeat": 5, "status": "ok", "s": 0.07282, "rss_kib": 47936, "cpu_us": 80075, "load": 6.0}
+{"suite": "awfy", "task": "Sieve", "column": "Python", "size": "interp", "repeat": 5, "status": "ok", "s": 1.94167, "rss_kib": 10768, "cpu_us": 1921225, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "PyPy", "size": "interp", "repeat": 5, "status": "ok", "s": 0.095369, "rss_kib": 35872, "cpu_us": 92082, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Ruby", "size": "interp", "repeat": 5, "status": "ok", "s": 0.656801, "rss_kib": 127568, "cpu_us": 632581, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Lua", "size": "interp", "repeat": 5, "status": "ok", "s": 0.656665, "rss_kib": 6336, "cpu_us": 648860, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "LuaJIT", "size": "interp", "repeat": 5, "status": "ok", "s": 0.053434, "rss_kib": 3344, "cpu_us": 51744, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge release", "size": "full", "repeat": 5, "status": "ok", "s": 0.177416, "rss_kib": 1808, "cpu_us": 174615, "load": 6.1}
+{"suite": "awfy", "task": "Sieve", "column": "Fledge fast", "size": "full", "repeat": 5, "status": "ok", "s": 0.244918, "rss_kib": 1968, "cpu_us": 238251, "load": 6.1}

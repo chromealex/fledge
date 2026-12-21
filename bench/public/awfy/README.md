@@ -78,6 +78,11 @@ this setup and the original result checks.
 The December 21 results use interleaved rounds. Each round visits every remaining program once.
 The order reverses in the next round. Compiled programs and interpreters use different input sizes.
 
+- [Bounce](bounce-vm-all-21dec.jsonl) and [Sieve](sieve-vm-all-21dec.jsonl) used `9aca684c`.
+  Bounce reads each velocity once. A ball starts inside the box, so crossing a wall reverses
+  the corresponding velocity. Sieve uses the same port with the new interpreter array loops.
+  Both groups ran under load. Run `python3 bench/public/awfy/bench.py measure --interleave 5 Sieve Bounce`
+  to repeat these comparisons. The interpreter changes are in `f61682a1`. The compiler reports its base revision `fee37830`.
 - [Sieve](sieve-all-21dec.jsonl) uses zero-based flag positions and a 64-bit index for multiples.
   All 11,069 marks are made in the original order. Both groups ran under load on `135c8b7a`.
   Run `python3 bench/public/awfy/bench.py measure --interleave 5 Sieve` to repeat it.
@@ -140,7 +145,7 @@ The compiler used for these two runs was built at `2845b4ea`.
 
 ### compiled: run time, seconds
 
-<!-- chart: public-awfy-compiled-time unit=" s" title="Are We Fast Yet, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 9-50, best of 3–6, measured under load" -->
+<!-- chart: public-awfy-compiled-time unit=" s" title="Are We Fast Yet, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 6-50, best of 3–6, measured under load" -->
 ![Are We Fast Yet, compiled: run time, seconds](../../charts/public-awfy-compiled-time.svg)
 
 | | Fledge release | Fledge fast | C++ | Java | C# |
@@ -150,19 +155,19 @@ The compiler used for these two runs was built at `2845b4ea`.
 | Json 10 x 100 | 🟢 **0.301** | 🔴 0.677 | 0.321 | 0.595 | 0.559 |
 | CD 10 x 250 | 🟢 **0.257** | 0.619 | 0.313 | 0.36 | 🔴 0.651 |
 | Havlak 10 x 1500 | 🟢 **0.503** | 0.723 | 1.2 | 0.572 | 🔴 1.44 |
-| Bounce 10 x 1500 | 0.122 | 0.275 | 🟢 **0.107** | 0.206 | 🔴 0.298 |
+| Bounce 10 x 1500 | 0.0994 | 0.214 | 🟢 **0.0884** | 0.131 | 🔴 0.253 |
 | List 10 x 1500 | 0.179 | 0.404 | 🟢 **0.168** | 0.238 | 🔴 0.461 |
 | Mandelbrot 10 x 500 | 🟢 **0.374** | 0.425 | 🟢 **0.372** | 🔴 0.443 | 0.418 |
 | NBody 10 x 250000 | 0.0721 | 0.101 | 🟢 **0.0595** | 0.153 | 🔴 0.418 |
 | Permute 10 x 1000 | 🟢 **0.194** | 0.294 | 🟢 **0.199** | 0.358 | 🔴 0.403 |
 | Queens 10 x 1000 | 🟢 **0.113** | 0.191 | 🟢 **0.111** | 0.267 | 🔴 0.378 |
-| Sieve 10 x 3000 | 🟢 **0.18** | 0.245 | 0.267 | 🔴 0.298 | 🔴 0.299 |
+| Sieve 10 x 3000 | 🟢 **0.177** | 0.245 | 0.27 | 🔴 0.296 | 🔴 0.299 |
 | Storage 10 x 1000 | 🟢 **0.252** | 0.752 | 🔴 3.51 | 0.633 | 0.699 |
 | Towers 10 x 600 | 0.128 | 0.317 | 🟢 **0.0984** | 0.18 | 🔴 0.4 |
 
 ### compiled: peak memory, MB
 
-<!-- chart: public-awfy-compiled-memory unit=" MB" title="Are We Fast Yet, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 9-50, best of 3–6, measured under load" -->
+<!-- chart: public-awfy-compiled-memory unit=" MB" title="Are We Fast Yet, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 6-50, best of 3–6, measured under load" -->
 ![Are We Fast Yet, compiled: peak memory, MB](../../charts/public-awfy-compiled-memory.svg)
 
 | | Fledge release | Fledge fast | C++ | Java | C# |
@@ -172,19 +177,19 @@ The compiler used for these two runs was built at `2845b4ea`.
 | Json 10 x 100 | 🟢 **1.765625** | 🟢 **1.75** | 7.09375 | 🔴 449.4375 | 48.90625 |
 | CD 10 x 250 | 🟢 **3.765625** | 🔴 191.546875 | 9.75 | 184.65625 | 45.9375 |
 | Havlak 10 x 1500 | 397.6 | 377.7 | 🟢 **38.1** | 🔴 552.9 | 68.2 |
-| Bounce 10 x 1500 | 🟢 **1.265625** | 🟢 **1.265625** | 🟢 **1.25** | 🔴 67.234375 | 45.765625 |
+| Bounce 10 x 1500 | 🟢 **1.265625** | 🟢 **1.265625** | 🟢 **1.25** | 🔴 66.34375 | 43.765625 |
 | List 10 x 1500 | 🟢 **1.265625** | 🟢 **1.265625** | 1.890625 | 🔴 45.453125 | 44.0625 |
 | Mandelbrot 10 x 500 | 🟢 **1.265625** | 🟢 **1.265625** | 🟢 **1.25** | 🔴 37.984375 | 36.671875 |
 | NBody 10 x 250000 | 🟢 **1.265625** | 🟢 **1.265625** | 🟢 **1.265625** | 🔴 41.84375 | 36.15625 |
 | Permute 10 x 1000 | 🟢 **1.75** | 🟢 **1.75** | 2.09375 | 🔴 40.359375 | 38.03125 |
 | Queens 10 x 1000 | 🟢 **1.265625** | 🟢 **1.265625** | 1.71875 | 🔴 54.546875 | 46.171875 |
-| Sieve 10 x 3000 | 1.703125 | 1.859375 | 🟢 **1.25** | 🔴 88.421875 | 44.875 |
+| Sieve 10 x 3000 | 1.765625 | 1.796875 | 🟢 **1.25** | 🔴 88.0625 | 44.5625 |
 | Storage 10 x 1000 | 🟢 **1.7** | 🟢 **1.7** | 8.1 | 🔴 249.3 | 46.1 |
 | Towers 10 x 600 | 4.046875 | 4.046875 | 🟢 **1.71875** | 🔴 42.640625 | 39.0625 |
 
 ### interpreters: run time, seconds
 
-<!-- chart: public-awfy-interp-time unit=" s" title="Are We Fast Yet, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 9-50, best of 3–6, measured under load" -->
+<!-- chart: public-awfy-interp-time unit=" s" title="Are We Fast Yet, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 6-50, best of 3–6, measured under load" -->
 ![Are We Fast Yet, interpreters: run time, seconds](../../charts/public-awfy-interp-time.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | Ruby | Lua | LuaJIT |
@@ -194,19 +199,19 @@ The compiler used for these two runs was built at `2845b4ea`.
 | Json 1 x 100 | 0.401 | 0.131 | 0.0764 | 🟢 **0.0508** | 🔴 1.11 | 0.334 | 0.378 | 0.656 | 0.111 |
 | CD 1 x 250 | 1.02 | 0.0909 | 0.114 | 🟢 **0.0864** | 🔴 2.78 | 0.601 | 0.587 | 1.51 | 0.43 |
 | Havlak 1 x 1500 | 1.24 | 🟢 **0.122** | 0.152 | 0.142 | 🔴 5.06 | 0.59 | 0.924 | 3.39 | 1.51 |
-| Bounce 1 x 1500 | 0.286 | 🟢 **0.0389** | 0.104 | 0.0676 | 🔴 2.25 | 0.074 | 0.256 | 0.854 | 0.126 |
+| Bounce 1 x 1500 | 0.193 | 🟢 **0.0301** | 0.065 | 0.0422 | 🔴 1.82 | 0.0601 | 0.193 | 0.702 | 0.0989 |
 | List 1 x 1500 | 0.373 | 🟢 **0.0575** | 0.105 | 0.0728 | 🔴 1.57 | 0.314 | 0.204 | 0.685 | 0.0967 |
 | Mandelbrot 1 x 500 | 0.199 | 🟢 **0.0538** | 0.107 | 0.0765 | 🔴 1.21 | 0.11 | 1.02 | 0.377 | 0.056 |
 | NBody 1 x 250000 | 0.162 | 🟢 **0.0194** | 0.0568 | 0.0431 | 🔴 1.54 | 0.0924 | 0.523 | 0.62 | 0.0297 |
 | Permute 1 x 1000 | 0.311 | 0.0474 | 0.11 | 0.0775 | 🔴 3.47 | 0.212 | 0.415 | 0.987 | 🟢 **0.0456** |
 | Queens 1 x 1000 | 0.126 | 🟢 **0.0367** | 0.117 | 0.0744 | 🔴 1.58 | 0.144 | 0.334 | 0.68 | 0.0532 |
-| Sieve 1 x 3000 | 0.17 | 🟢 **0.0331** | 0.0921 | 0.071 | 🔴 1.92 | 0.0936 | 0.642 | 0.664 | 0.052 |
+| Sieve 1 x 3000 | 0.0345 | 🟢 **0.0323** | 0.089 | 0.0728 | 🔴 1.92 | 0.0922 | 0.643 | 0.657 | 0.0524 |
 | Storage 1 x 1000 | 0.475 | 🟢 **0.12** | 0.157 | 0.13 | 🔴 2.15 | 0.48 | 0.67 | 1.6 | 0.495 |
 | Towers 1 x 600 | 0.301 | 0.0556 | 0.115 | 🟢 **0.0543** | 🔴 1.96 | 0.197 | 0.312 | 0.77 | 🟢 **0.0537** |
 
 ### interpreters: peak memory, MB
 
-<!-- chart: public-awfy-interp-memory unit=" MB" title="Are We Fast Yet, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 9-50, best of 3–6, measured under load" -->
+<!-- chart: public-awfy-interp-memory unit=" MB" title="Are We Fast Yet, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 6-50, best of 3–6, measured under load" -->
 ![Are We Fast Yet, interpreters: peak memory, MB](../../charts/public-awfy-interp-memory.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | Ruby | Lua | LuaJIT |
@@ -216,13 +221,13 @@ The compiler used for these two runs was built at `2845b4ea`.
 | Json 1 x 100 | 8.9 | 17.4 | 52.8 | 67 | 10.8 | 🔴 71.4 | 19.1 | 14.1 | 🟢 **6** |
 | CD 1 x 250 | 153.1875 | 🔴 181.375 | 67.5625 | 57.484375 | 17.65625 | 77.390625 | 20.375 | 21.65625 | 🟢 **9.03125** |
 | Havlak 1 x 1500 | 🔴 307.1 | 🔴 305.7 | 134.8 | 109.4 | 🟢 **44.9** | 134.5 | 50.2 | 79.1 | 70.3 |
-| Bounce 1 x 1500 | 7.171875 | 9.203125 | 🔴 45.515625 | 40.5 | 10.109375 | 33.046875 | 18.75 | 3.609375 | 🟢 **2.15625** |
+| Bounce 1 x 1500 | 7.234375 | 9.25 | 🔴 44.078125 | 40.28125 | 9.25 | 33 | 17.21875 | 3 | 🟢 **2.140625** |
 | List 1 x 1500 | 6.609375 | 8.75 | 🔴 43.140625 | 33.9375 | 9.015625 | 40.484375 | 15.609375 | 2.25 | 🟢 **1.8125** |
 | Mandelbrot 1 x 500 | 6.59375 | 8.78125 | 🔴 42.703125 | 31.203125 | 9.28125 | 32.34375 | 15.890625 | 🟢 **1.484375** | 1.75 |
 | NBody 1 x 250000 | 6.734375 | 8.953125 | 🔴 42.921875 | 🔴 43.1875 | 8.984375 | 32.484375 | 14.59375 | 🟢 **1.5** | 1.734375 |
 | Permute 1 x 1000 | 6.40625 | 8.578125 | 🔴 41.1875 | 31.625 | 9.6875 | 39 | 16.5 | 2.296875 | 🟢 **1.875** |
 | Queens 1 x 1000 | 6.671875 | 8.796875 | 🔴 45.203125 | 37.859375 | 9.1875 | 34.421875 | 16.359375 | 2.28125 | 🟢 **1.859375** |
-| Sieve 1 x 3000 | 6.921875 | 8.453125 | 43.59375 | 46.765625 | 10.28125 | 34.953125 | 🔴 109.984375 | 6.140625 | 🟢 **3.234375** |
+| Sieve 1 x 3000 | 6.578125 | 8.515625 | 43.296875 | 46.8125 | 10.171875 | 34.859375 | 🔴 119.4375 | 6.140625 | 🟢 **3.234375** |
 | Storage 1 x 1000 | 7.7 | 9.8 | 58.3 | 54.7 | 9.5 | 🔴 146.4 | 17.1 | 22.5 | 🟢 **4.3** |
 | Towers 1 x 600 | 6.84375 | 8.734375 | 🔴 42.34375 | 34.328125 | 8.953125 | 39.1875 | 16.84375 | 2.078125 | 🟢 **2.015625** |
 
@@ -240,8 +245,8 @@ The compiler used for these two runs was built at `2845b4ea`.
 | CD interp | 2026-12-21 11:13 | 🔴 38.3 | 🟢 **21.6** |
 | Havlak compiled | 2026-12-20 22:28 | 🔴 18.8 | 🟢 **15.5** |
 | Havlak interp | 2026-12-20 22:28 | 🔴 18.8 | 🟢 **15.5** |
-| Bounce compiled | 2026-12-21 02:17 | 🟢 **24.6** | 🔴 26.4 |
-| Bounce interp | 2026-12-21 02:17 | 🟢 **24.6** | 🔴 26.4 |
+| Bounce compiled | 2026-12-21 12:00 | 🟢 **6.1** | 🔴 6.6 |
+| Bounce interp | 2026-12-21 12:00 | 🟢 **6.1** | 🔴 6.6 |
 | List compiled | 2026-12-21 02:56 | 19.2 | 19.0 |
 | List interp | 2026-12-21 02:15 | 🟢 **22.5** | 🔴 25.8 |
 | Mandelbrot compiled | 2026-12-21 10:07 | 50.2 | 49.2 |
@@ -252,8 +257,8 @@ The compiler used for these two runs was built at `2845b4ea`.
 | Permute interp | 2026-12-21 02:17 | 🟢 **26.4** | 🔴 31.1 |
 | Queens compiled | 2026-12-21 07:34 | 46.3 | 45.4 |
 | Queens interp | 2026-12-21 07:34 | 46.3 | 45.4 |
-| Sieve compiled | 2026-12-21 11:23 | 🔴 11.2 | 🟢 **9.5** |
-| Sieve interp | 2026-12-21 11:23 | 🔴 11.2 | 🟢 **9.5** |
+| Sieve compiled | 2026-12-21 11:59 | 🟢 **5.7** | 🔴 6.1 |
+| Sieve interp | 2026-12-21 11:59 | 🟢 **5.7** | 🔴 6.1 |
 | Storage compiled | 2026-12-20 21:38 | 🔴 14.8 | 🟢 **13.2** |
 | Storage interp | 2026-12-20 21:38 | 🔴 14.8 | 🟢 **13.2** |
 | Towers compiled | 2026-12-21 02:56 | 19.6 | 19.2 |

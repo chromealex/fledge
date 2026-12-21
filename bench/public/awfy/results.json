@@ -437,89 +437,89 @@
   "interp_label": "Havlak 1 x 1500"
  },
  "Bounce": {
-  "date": "2026-12-21 02:17",
-  "load_before": 24.6,
+  "date": "2026-12-21 12:00",
+  "load_before": 6.1,
   "compiled": {
    "Fledge release": {
-    "s": 0.1221,
+    "s": 0.0994,
     "mb": 1.265625,
     "runs": 5
    },
    "Fledge fast": {
-    "s": 0.2751,
+    "s": 0.2137,
     "mb": 1.265625,
     "runs": 5
    },
    "C++": {
-    "s": 0.1073,
+    "s": 0.0884,
     "mb": 1.25,
     "runs": 5
    },
    "Java": {
-    "s": 0.2065,
-    "mb": 67.234375,
+    "s": 0.1312,
+    "mb": 66.34375,
     "runs": 5
    },
    "C#": {
-    "s": 0.2978,
-    "mb": 45.765625,
+    "s": 0.253,
+    "mb": 43.765625,
     "runs": 5
    }
   },
   "interp": {
    "Fledge interp": {
-    "s": 0.2858,
-    "mb": 7.171875,
+    "s": 0.1929,
+    "mb": 7.234375,
     "runs": 5
    },
    "Fledge run": {
-    "s": 0.0389,
-    "mb": 9.203125,
+    "s": 0.0301,
+    "mb": 9.25,
     "runs": 5
    },
    "Node.js": {
-    "s": 0.104,
-    "mb": 45.515625,
+    "s": 0.065,
+    "mb": 44.078125,
     "runs": 5
    },
    "Bun": {
-    "s": 0.0676,
-    "mb": 40.5,
+    "s": 0.0422,
+    "mb": 40.28125,
     "runs": 5
    },
    "Python": {
-    "s": 2.252,
-    "mb": 10.109375,
+    "s": 1.8184,
+    "mb": 9.25,
     "runs": 5
    },
    "PyPy": {
-    "s": 0.074,
-    "mb": 33.046875,
+    "s": 0.0601,
+    "mb": 33.0,
     "runs": 5
    },
    "Ruby": {
-    "s": 0.2559,
-    "mb": 18.75,
+    "s": 0.1925,
+    "mb": 17.21875,
     "runs": 5
    },
    "Lua": {
-    "s": 0.8541,
-    "mb": 3.609375,
+    "s": 0.7015,
+    "mb": 3.0,
     "runs": 5
    },
    "LuaJIT": {
-    "s": 0.1261,
-    "mb": 2.15625,
+    "s": 0.0989,
+    "mb": 2.140625,
     "runs": 5
    }
   },
   "native": true,
   "under_load": true,
-  "interleaved": true,
-  "load_after": 26.4,
-  "samples_file": "bounce-moves-21dec.jsonl",
   "compiled_label": "Bounce 10 x 1500",
-  "interp_label": "Bounce 1 x 1500"
+  "interp_label": "Bounce 1 x 1500",
+  "interleaved": true,
+  "load_after": 6.6,
+  "samples_file": "bounce-vm-all-21dec.jsonl"
  },
  "List": {
   "date": "2026-12-21 02:15",
@@ -956,78 +956,78 @@
   "samples_file": "queens-all-21dec.jsonl"
  },
  "Sieve": {
-  "date": "2026-12-21 11:23",
-  "load_before": 11.2,
+  "date": "2026-12-21 11:59",
+  "load_before": 5.7,
   "compiled": {
    "Fledge release": {
-    "s": 0.1797,
-    "mb": 1.703125,
+    "s": 0.1774,
+    "mb": 1.765625,
     "runs": 5
    },
    "Fledge fast": {
-    "s": 0.2455,
-    "mb": 1.859375,
+    "s": 0.2449,
+    "mb": 1.796875,
     "runs": 5
    },
    "C++": {
-    "s": 0.2672,
+    "s": 0.27,
     "mb": 1.25,
     "runs": 5
    },
    "Java": {
-    "s": 0.2983,
-    "mb": 88.421875,
+    "s": 0.296,
+    "mb": 88.0625,
     "runs": 5
    },
    "C#": {
-    "s": 0.2995,
-    "mb": 44.875,
+    "s": 0.299,
+    "mb": 44.5625,
     "runs": 5
    }
   },
   "interp": {
    "Fledge interp": {
-    "s": 0.1701,
-    "mb": 6.921875,
+    "s": 0.0345,
+    "mb": 6.578125,
     "runs": 5
    },
    "Fledge run": {
-    "s": 0.0331,
-    "mb": 8.453125,
+    "s": 0.0323,
+    "mb": 8.515625,
     "runs": 5
    },
    "Node.js": {
-    "s": 0.0921,
-    "mb": 43.59375,
+    "s": 0.089,
+    "mb": 43.296875,
     "runs": 5
    },
    "Bun": {
-    "s": 0.071,
-    "mb": 46.765625,
+    "s": 0.0728,
+    "mb": 46.8125,
     "runs": 5
    },
    "Python": {
-    "s": 1.9238,
-    "mb": 10.28125,
+    "s": 1.9196,
+    "mb": 10.171875,
     "runs": 5
    },
    "PyPy": {
-    "s": 0.0936,
-    "mb": 34.953125,
+    "s": 0.0922,
+    "mb": 34.859375,
     "runs": 5
    },
    "Ruby": {
-    "s": 0.6425,
-    "mb": 109.984375,
+    "s": 0.643,
+    "mb": 119.4375,
     "runs": 5
    },
    "Lua": {
-    "s": 0.6639,
+    "s": 0.6567,
     "mb": 6.140625,
     "runs": 5
    },
    "LuaJIT": {
-    "s": 0.052,
+    "s": 0.0524,
     "mb": 3.234375,
     "runs": 5
    }
@@ -1037,8 +1037,8 @@
   "compiled_label": "Sieve 10 x 3000",
   "interp_label": "Sieve 1 x 3000",
   "interleaved": true,
-  "load_after": 9.5,
-  "samples_file": "sieve-all-21dec.jsonl"
+  "load_after": 6.1,
+  "samples_file": "sieve-vm-all-21dec.jsonl"
  },
  "Storage": {
   "date": "2026-12-20 21:38",
