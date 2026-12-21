@@ -1,7 +1,6 @@
 // Files, text to number, and arguments. See tests/io.sh for what needs a real process.
-fn path() -> str {
-	return "/tmp/fledge-io-test.txt"
-}
+use fs
+
 fn all_bytes() -> str {
 	var s = ""
 	for i in 0..256 {
@@ -21,30 +20,36 @@ fn stop(code: int) -> int {
 }
 
 test "write, read, replace" {
-	write_file(path(), "one\ntwo\n")
-	assert read_file(path())=="one\ntwo\n"
-	write_file(path(), "x")
-	assert read_file(path())=="x"
-	write_file(path(), "")
-	assert read_file(path())==""
-	assert file_exists(path())
+	let path = fs.temp_file()? // of its own: several runs of this test may go at once
+	write_file(path, "one\ntwo\n")
+	assert read_file(path)=="one\ntwo\n"
+	write_file(path, "x")
+	assert read_file(path)=="x"
+	write_file(path, "")
+	assert read_file(path)==""
+	assert file_exists(path)
+	fs.remove(path)?
 }
 test "files keep every byte" {
+	let path = fs.temp_file()?
 	let s = all_bytes()
-	write_file(path(), s+s)
-	let back = read_file(path())
+	write_file(path, s+s)
+	let back = read_file(path)
 	assert len(back)==512
 	assert back==s+s
 	assert back[256]==0&&back[511]==255
+	fs.remove(path)?
 }
 test "a file larger than one read" {
+	let path = fs.temp_file()?
 	var s = all_bytes()
 	while len(s)<5000000 {
 		s += s
 	}
-	write_file(path(), s)
-	assert read_file(path())==s
-	write_file(path(), "")
+	write_file(path, s)
+	assert read_file(path)==s
+	write_file(path, "")
+	fs.remove(path)?
 }
 struct Page {
 	n: int
@@ -52,12 +57,13 @@ struct Page {
 }
 var last = ""
 
-fn load() -> str {
-	return read_file(path())
+fn load(path: str) -> str {
+	return read_file(path)
 }
 
 // Each length in a loop of its own: a later file must not be what keeps or destroys an earlier one.
 test "texts of files read in a loop stay for as long as something keeps them" {
+	let path = fs.temp_file()?
 	var s = all_bytes()
 	while len(s)<100000 {
 		s += s
@@ -69,18 +75,18 @@ test "texts of files read in a loop stay for as long as something keeps them" {
 		var keys: {str: int} = {}
 		var page = Page { n: 0, text: "" }
 		for r in 0..5 {
-			write_file(path(), slice(s, r, r+size))
-			let d = read_file(path())
+			write_file(path, slice(s, r, r+size))
+			let d = read_file(path)
 			push(list, d)
-			let e = read_file(path())
+			let e = read_file(path)
 			push(pages, Page { n: r, text: e })
-			let f = read_file(path())
+			let f = read_file(path)
 			names[r] = f
-			let g = read_file(path())
+			let g = read_file(path)
 			keys[g] = r
-			let h = load()
+			let h = load(path)
 			page.text = h
-			let k = load()
+			let k = load(path)
 			last = k
 		}
 		for r in 0..5 {
@@ -93,7 +99,8 @@ test "texts of files read in a loop stay for as long as something keeps them" {
 		assert page.text==slice(s, 4, 4+size)
 		assert last==page.text
 	}
-	write_file(path(), "")
+	write_file(path, "")
+	fs.remove(path)?
 }
 test "a file that does not tell its size" {
 	if file_exists("/proc/self/status") { // Linux only
@@ -148,15 +155,17 @@ test "is_float" {
 	assert !is_f64("1e999")&&!is_f64("-1e999")&&!is_f64("1.5"+chr(0))
 }
 test "left to right" {
+	let path = fs.temp_file()?
 	let a: [int] = []
-	write_file(log(a, 1, path()), log(a, 2, "12"))
-	let n = int(read_file(log(a, 3, path())))*10+int(log(a, 4, "5"))
+	write_file(log(a, 1, path), log(a, 2, "12"))
+	let n = int(read_file(log(a, 3, path)))*10+int(log(a, 4, "5"))
 	assert n==125
 	assert a[0]==1&&a[1]==2&&a[2]==3&&a[3]==4
-	assert read_file(path())+log(a, 5, "!")=="12!"
+	assert read_file(path)+log(a, 5, "!")=="12!"
 	var xs = [1, 2]
-	xs[int("1")] += int(read_file(path()))
+	xs[int("1")] += int(read_file(path))
 	assert xs[1]==14
+	fs.remove(path)?
 }
 test "args is a fresh array" {
 	let a = args()
