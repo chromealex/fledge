@@ -1818,6 +1818,39 @@ TN_COLD static int tn_young_lent(const void *p, tn_side *s) {
     for (tn_lent *l = tn_loans; l && tn_young(l->rec, s); l = l->up) if (tn_arena_has(&l->a, p)) return 1;
     return 0;
 }
+// The last block of more than TN_SMALL bytes (from malloc) that this thread freed, kept for the next one of the same
+// size: a loop that makes a large temporary in each round then uses one block, as C that allocates once does.
+// macOS's malloc takes such blocks from regions of the processor that asks: when the thread has moved to another
+// one, the next block comes from another region while the freed one stays in memory, and such a loop held 2 to
+// 4 MB more than its C (bench/modules/audio, tones). Freed with the other buffers of the thread.
+#ifdef __APPLE__
+size_t malloc_size(const void *p);
+TN_TLS(void *, tn_kept, )
+#define tn_kept TN_TL(tn_kept)
+TN_TLS(size_t, tn_kept_n, )
+#define tn_kept_n TN_TL(tn_kept_n)
+static inline void *tn_mem(size_t n) {
+    if (tn_kept_n == n) { void *p = tn_kept; tn_kept = 0; tn_kept_n = 0; return p; }
+    return malloc(n);
+}
+static inline void *tn_mem0(size_t n) { // zeroed
+    if (tn_kept_n == n) { void *p = tn_kept; tn_kept = 0; tn_kept_n = 0; return memset(p, 0, n); }
+    return calloc(1, n);
+}
+static void tn_mem_free(void *p, size_t n) {
+    if (n <= TN_SMALL || !p || malloc_size(p) < n) { free(p); return; }
+    void *old = tn_kept;
+    tn_kept = p;
+    tn_kept_n = n;
+    free(old);
+}
+static void tn_kept_free(void) { free(tn_kept); tn_kept = 0; tn_kept_n = 0; }
+#else
+#define tn_mem malloc
+#define tn_mem0(n) calloc(1, n)
+#define tn_mem_free(p, n) free(p)
+#define tn_kept_free() ((void)0)
+#endif
 // Data of arrays and of strings that still grow. `n` and `old` are sizes in bytes; panics when there is no memory.
 static inline __attribute__((always_inline)) void *tn_data_rs(size_t n, int64_t line, tn_side *rs) {
     if (n <= TN_SMALL) {
@@ -1825,7 +1858,7 @@ static inline __attribute__((always_inline)) void *tn_data_rs(size_t n, int64_t 
         return tn_alloc((int64_t)n);
     }
     tn_lim_take((int64_t)n);
-    void *p = n < TN_MAP ? malloc(n) : tn_big(n);
+    void *p = n < TN_MAP ? tn_mem(n) : tn_big(n);
     if (!p) tn_panic(10, line, 0, 0);
     return p;
 }
@@ -1879,13 +1912,13 @@ static void *tn_resize(void *p, size_t old, size_t n) { return tn_resize_rs(p, o
 // memory for a while
 static void *tn_tmp(size_t n) {
     tn_lim_take((int64_t)n);
-    void *p = n < TN_MAP ? malloc(n) : tn_big(n);
+    void *p = n < TN_MAP ? tn_mem(n) : tn_big(n);
     if (!p) tn_panic(10, 0, 0, 0);
     return p;
 }
 static void tn_tmp_free(void *p, size_t n) {
     if (tn_frozen(p)) tn_frozen_fault();
-    if (n < TN_MAP) free(p); else tn_unmap(p, tn_round(n));
+    if (n < TN_MAP) tn_mem_free(p, n); else tn_unmap(p, tn_round(n));
     tn_lim_give((int64_t)n);
 }
 
@@ -2458,7 +2491,7 @@ TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t li
     tn_lim_take((int64_t)all);
     a->p = 0;
     tn_own_big(a, size);
-    a->p = all < TN_MAP ? calloc(1, all) : tn_big(all); // the same source as in tn_data
+    a->p = all < TN_MAP ? tn_mem0(all) : tn_big(all); // the same source as in tn_data
     if (!a->p) tn_panic(10, line, 0, 0);
     return a;
 }
@@ -5417,6 +5450,7 @@ static void tn_thread_buffers(void) {
         free(f);
     }
     tn_fspare = 0;
+    tn_kept_free();
     free(tn_texts.at); tn_texts = (tn_text_table){ 0, 0, 0 }; tn_ar.text_lo = tn_ar.text_span = 0;
     tn_cstr_clear(tn_cstr_ring);
     tn_cstr_next = 0;
@@ -8562,6 +8596,10 @@ struct tn_tlb {
     char *f_tn_lim_base;
     int f_tn_lim_soft;
     tn_frees *f_tn_fspare;
+#ifdef __APPLE__
+    void *f_tn_kept;
+    size_t f_tn_kept_n;
+#endif
     tn_side *f_tn_sides;
     tn_side *f_tn_ks;
     tn_text_table f_tn_texts;
@@ -8656,6 +8694,10 @@ TN_TLA(int64_t, tn_lim_used, )
 TN_TLA(char *, tn_lim_base, )
 TN_TLA(int, tn_lim_soft, )
 TN_TLA(tn_frees *, tn_fspare, )
+#ifdef __APPLE__
+TN_TLA(void *, tn_kept, )
+TN_TLA(size_t, tn_kept_n, )
+#endif
 TN_TLA(tn_side *, tn_sides, )
 TN_TLA(tn_side *, tn_ks, )
 TN_TLA(tn_text_table, tn_texts, )
