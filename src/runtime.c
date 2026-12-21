@@ -1415,16 +1415,18 @@ TN_TLS(tn_arena_state, tn_ar, )
 #define tn_bigs (tn_ar.bigs)
 #define tn_loaning (tn_ar.loaning)
 #define tn_loans (tn_ar.loans)
-// Chunks of 1 MB that arenas of other threads gave back (see tn_arena_free), for the first chunk of a new arena.
+// Chunks that arenas of other threads gave back (see tn_arena_free), for the first chunk of a new arena and for
+// loans: [0] of 1 MB, [1] of 256 KB, [2] of 64 KB (the sizes a loan grows by, see tn_alloc_slow).
 TN_VAR pthread_mutex_t tn_gspare_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER);
-TN_VAR tn_chunk *tn_gspare;
-TN_VAR int tn_gspare_n;
+TN_VAR tn_chunk *tn_gspare[3];
+TN_VAR int tn_gspare_n[3];
 TN_VAR int tn_all_threads; // see tn_cores
-static tn_chunk *tn_gspare_take(void) {
-    if (!__atomic_load_n(&tn_gspare_n, __ATOMIC_RELAXED)) return 0;
+#define TN_LOAN_FIRST ((size_t)64 << 10)
+static tn_chunk *tn_gspare_take(int k) {
+    if (!__atomic_load_n(&tn_gspare_n[k], __ATOMIC_RELAXED)) return 0;
     pthread_mutex_lock(&tn_gspare_mu);
-    tn_chunk *c = tn_gspare;
-    if (c) { tn_gspare = c->before; __atomic_sub_fetch(&tn_gspare_n, 1, __ATOMIC_RELAXED); } // read without the lock
+    tn_chunk *c = tn_gspare[k];
+    if (c) { tn_gspare[k] = c->before; __atomic_sub_fetch(&tn_gspare_n[k], 1, __ATOMIC_RELAXED); } // read without the lock
     pthread_mutex_unlock(&tn_gspare_mu);
     return c;
 }
@@ -1516,16 +1518,22 @@ TN_COLD static void *tn_alloc_slow(int64_t n) {
     tn_chunk *c = tn_loaning ? 0 : tn_spare; // the spare chunks of this thread may be large ones
     if (c) tn_spare = c->before;
     else if (tn_lib_check && !tn_loaning) c = tn_lib_chunk();
-    else if ((!tn_now_chunk || tn_loaning) && (c = tn_gspare_take())) {}
     else {
-        // the second chunk is large; after a small first one (of a message, see tn_arena_small) 1 MB
-        int large = !tn_loaning && tn_now_chunk && tn_now_chunk->end - (char *)tn_now_chunk >= (1 << 20);
-        size_t size = large ? (size_t)32 << 20 : (size_t)1 << 20;
+        // the second chunk is large; after a small first one (of a message, see tn_arena_small) 1 MB. A loan grows
+        // from 64 KB by four times up to 1 MB: most loans keep a few hundred KB, which the rest of a chunk of
+        // 1 MB would waste (binary trees built in parallel took twice their size)
+        size_t now = tn_now_chunk ? (size_t)(tn_now_chunk->end - (char *)tn_now_chunk) : 0;
+        int large = !tn_loaning && now >= (1 << 20);
+        size_t size = large ? (size_t)32 << 20 : tn_loaning && now < (1 << 20) ? now * 4 : (size_t)1 << 20;
+        if (size < TN_LOAN_FIRST * 4 && tn_loaning) size = TN_LOAN_FIRST * 4;
+        int k = size == (size_t)1 << 20 ? 0 : size == TN_LOAN_FIRST * 4 ? 1 : -1;
+        if ((!tn_now_chunk || tn_loaning) && k >= 0 && (c = tn_gspare_take(k))) goto got;
         c = large ? tn_big(size) : malloc(size);
         if (!c) c = malloc(size = (size_t)1 << 17);
         if (!c) tn_panic(10, 0, 0, 0);
         c->end = (char *)c + size;
     }
+got:
     c->before = tn_now_chunk;
     tn_now_chunk = c;
     char *p = (char *)(c + 1);
@@ -5406,10 +5414,11 @@ static void tn_arena_set(const tn_arena *a) { tn_cur = a->cur; tn_end = a->end; 
 static void tn_chunk_free(tn_chunk *c) {
     size_t n = (size_t)(c->end - (char *)c);
     TN_UNPOISON(c, n);
-    if (n == (size_t)1 << 20) {
+    int k = n == (size_t)1 << 20 ? 0 : n == TN_LOAN_FIRST * 4 ? 1 : n == TN_LOAN_FIRST ? 2 : -1;
+    if (k >= 0) {
         pthread_mutex_lock(&tn_gspare_mu);
-        int keep = __atomic_load_n(&tn_gspare_n, __ATOMIC_RELAXED) < 64 + 16 * __atomic_load_n(&tn_all_threads, __ATOMIC_RELAXED); // the loans of the next parallel code
-        if (keep) { c->before = tn_gspare; tn_gspare = c; __atomic_add_fetch(&tn_gspare_n, 1, __ATOMIC_RELAXED); }
+        int keep = __atomic_load_n(&tn_gspare_n[k], __ATOMIC_RELAXED) < 64 + 16 * __atomic_load_n(&tn_all_threads, __ATOMIC_RELAXED); // the loans of the next parallel code
+        if (keep) { c->before = tn_gspare[k]; tn_gspare[k] = c; __atomic_add_fetch(&tn_gspare_n[k], 1, __ATOMIC_RELAXED); }
         pthread_mutex_unlock(&tn_gspare_mu);
         if (keep) return;
     }
@@ -6192,7 +6201,11 @@ static void tn_work_on(tn_group *g) {
         if (p < __atomic_load_n(&g->stop, __ATOMIC_RELAXED)) {
             if (g->keeps && !own) {
                 // small at first: many parts of deep recursion keep little, and malloc keeps small blocks for reuse
-                if (!loan.chunk) tn_arena_sized(&loan, 64 << 10);
+                if (!loan.chunk) {
+                    tn_chunk *c = tn_gspare_take(2);
+                    if (c) { c->before = 0; loan.chunk = c; loan.cur = (char *)(c + 1); loan.end = c->end; loan.bigs = 0; loan.loans = 0; }
+                    else tn_arena_sized(&loan, TN_LOAN_FIRST);
+                }
                 tn_arena_get(&mine);
                 tn_bigrec *before = loan.bigs;
                 tn_arena_set(&loan);
