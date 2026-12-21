@@ -1,0 +1,103 @@
+// A call of a function value whose functions all make what they give back (src/own.rs, `fresh_fn`) gives new data, as a
+// call of such a function does: a loop that stores it, or a function that the loop calls, frees what it replaced
+// (spec/memory.md, "Calls of function values"). Where a function of the type gives back data that it got or captured,
+// or that a module-level variable holds, nothing of it may be freed.
+struct All {
+	cur: [int]
+	rows: [[int]]
+	keep: [[int]]
+}
+
+let shared = [70, 71, 72]
+
+fn fill(all: All, f: fn(int) -> [int], i: int) {
+	all.cur = f(i)
+}
+
+fn row(i: int) -> [int] {
+	return [i, i+1, i+2]
+}
+
+fn world() -> All {
+	return All { cur: [], rows: [[1], [2]], keep: [] }
+}
+
+test "an inline function that makes its result, called by a function in a loop" {
+	let all = world()
+	let g: fn(int) -> [int] = i => [i, i*2, i*3]
+	var s = 0
+	for i in 1..3000 {
+		fill(all, g, i)
+		assert all.cur[2]==i*3
+		s += all.cur[1]
+	}
+	assert s==8997000
+}
+
+test "a named function as the value, the loop stores its result itself" {
+	let all = world()
+	let g: fn(int) -> [int] = row
+	for i in 1..3000 {
+		all.cur = g(i)
+		assert all.cur[0]==i&&all.cur[2]==i+2
+	}
+}
+
+test "the caller keeps old results" {
+	let all = world()
+	let g: fn(int) -> [int] = i => [i, i*2, i*3]
+	for i in 1..3000 {
+		fill(all, g, i)
+		if i%100==0 {
+			push(all.keep, all.cur)
+		}
+	}
+	assert len(all.keep)==29&&all.keep[5][2]==1800&&all.keep[28][0]==2900
+}
+
+fn by_type(all: All, f: fn([int]) -> [int], i: int) {
+	all.cur = f(all.rows[i%2])
+}
+
+test "a function of the type gives back what it gets" {
+	let all = world()
+	let same: fn([int]) -> [int] = a => a
+	let fresh: fn([int]) -> [int] = a => [a[0], 9]
+	for i in 1..3000 {
+		var f = same
+		if i%3==0 {
+			f = fresh
+		}
+		by_type(all, f, i)
+		assert all.cur[0]==1+i%2
+	}
+	assert all.rows[0][0]==1&&all.rows[1][0]==2&&len(all.rows[1])==1
+}
+
+fn by_cap(all: All, f: fn(int) -> [int], i: int) {
+	all.cur = f(i)
+}
+
+test "a function of the type gives back what it captured, or a module-level value" {
+	let all = world()
+	let mine = [5, 6, 7]
+	let cap: fn(int) -> [int] = i => mine
+	let glob: fn(int) -> [int] = i => shared
+	let fresh: fn(int) -> [int] = i => [i]
+	for i in 1..3000 {
+		var f = fresh
+		if i%3==0 {
+			f = cap
+		} else if i%3==1 {
+			f = glob
+		}
+		by_cap(all, f, i)
+	}
+	assert mine[2]==7&&shared[1]==71&&len(mine)==3
+	by_cap(all, cap, 1)
+	assert all.cur[0]==5
+}
+
+fn main() {
+	print("keep fn value")
+}

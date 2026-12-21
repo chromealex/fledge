@@ -165,9 +165,10 @@ pub fn scalar(t: &Ty) -> bool {
     t.is_integer() || t.small() || t.is_plain_enum() || matches!(t, Ty::Float | Ty::F32 | Ty::Bool | Ty::Ptr | Ty::Void)
 }
 
-/// Which structs and which enums are values (spec/values.md).
+/// Which structs and which enums are values (spec/values.md), and for each type of function value the functions that a value
+/// of it may run, with the types that they capture (`own::makers`).
 #[derive(Clone)]
-pub struct Vals(pub Vec<bool>, pub Vec<bool>);
+pub struct Vals(pub Vec<bool>, pub Vec<bool>, pub crate::own::Makers);
 
 /// A scalar, or a value struct or enum (spec/values.md): nothing in it points into memory that a region frees.
 pub fn plain(t: &Ty, values: &Vals) -> bool {
@@ -531,12 +532,12 @@ fn divides(op: Op, r: &Expr) -> Info {
 
 impl Facts {
     pub fn new(p: &Prog) -> Facts {
-        Facts::with(p, Vals(p.structs.iter().map(|s| s.value).collect(), p.enums.iter().map(|e| e.value).collect()))
+        Facts::with(p, Vals(p.structs.iter().map(|s| s.value).collect(), p.enums.iter().map(|e| e.value).collect(), crate::own::makers(p)))
     }
     /// For the interpreter and the VM, which keep every struct and enum with data on the heap (spec/values.md):
     /// there a struct made in a call or a round of a loop is in memory that the call or the round frees.
     pub fn heap(p: &Prog) -> Facts {
-        Facts::with(p, Vals(vec![false; p.structs.len()], vec![false; p.enums.len()]))
+        Facts::with(p, Vals(vec![false; p.structs.len()], vec![false; p.enums.len()], crate::own::makers(p)))
     }
     /// Native code can turn a final call into a jump if no cleanup follows.
     pub fn closed_calls(self, p: &Prog, fixed: bool) -> Self {
@@ -626,6 +627,7 @@ impl Facts {
         self
     }
     /// A call of a function value keeps nothing when no function of its type that the program makes a value keeps.
+    /// Its type gives back a number, bool or nothing, or data that each such function makes anew (`own::fresh_fn`).
     /// That is found from the most hopeful start: every type is quiet, then each round drops the types of which a
     /// function keeps, until none is dropped. Then each function made a value of a quiet type keeps nothing, also
     /// through the calls of function values in it.
@@ -637,7 +639,7 @@ impl Facts {
             p.funcs[i].locals[..p.funcs[i].nparams].iter().for_each(|t| fn_types(t, &mut foreign));
         }
         p.funcs.iter().filter(|f| f.ext.is_some()).for_each(|f| fn_types(&f.ret_ty, &mut foreign));
-        let mut quiet: HashSet<Ty> = made.iter().map(|(t, _)| t.clone()).filter(|t| matches!(t, Ty::Fn(_, r) if scalar(r)) && called.contains(t) && !foreign.contains(t)).collect();
+        let mut quiet: HashSet<Ty> = made.iter().map(|(t, _)| t.clone()).filter(|t| matches!(t, Ty::Fn(_, r) if scalar(r) || crate::own::fresh_fn(p, &values, t)) && called.contains(t) && !foreign.contains(t)).collect();
         loop {
             let f = Facts::with_quiet(p, values.clone(), quiet.clone());
             let loud: HashSet<Ty> = made.iter().filter(|(_, g)| f.funcs[*g].keeps || !f.stores[*g].is_empty()).map(|(t, _)| t.clone()).collect();
