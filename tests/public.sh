@@ -33,6 +33,8 @@ one() { # src args input want
 }
 # Check undo at every depth, including the last free row.
 "$fledge" test bench/public/plb2/fdg/sudoku.fdg || exit 1
+# Compare tree hits against a full scan on incomplete trees and duplicate starts.
+"$fledge" test bench/public/plb2/fdg/bedcov.fdg || exit 1
 n=0
 while IFS='|' read -r src args input want mark; do
     src=$(echo $src); args=$(echo $args); input=$(echo $input); want=$(echo $want); mark=$(echo $mark)

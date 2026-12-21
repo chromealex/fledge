@@ -310,90 +310,93 @@
   "samples_file": "sudoku-all-21dec.jsonl"
  },
  "bedcov": {
-  "date": "2026-12-18 16:11",
-  "load_before": 19.6,
+  "date": "2026-12-21 09:42",
+  "load_before": 10.1,
   "compiled": {
    "Fledge release": {
-    "s": 1.5082,
-    "mb": 426.7,
-    "runs": 5
+    "s": 0.5682,
+    "mb": 35.9,
+    "runs": 4
    },
    "Fledge fast": {
-    "s": 1.8349,
-    "mb": 426.8,
-    "runs": 5
+    "s": 0.6001,
+    "mb": 35.9,
+    "runs": 4
    },
    "C": {
-    "s": 0.7,
+    "s": 0.7299,
     "mb": 62.3,
-    "runs": 5
+    "runs": 4
    },
    "Go": {
-    "s": 0.8144,
-    "mb": 66.3,
-    "runs": 5
+    "s": 0.8078,
+    "mb": 66.5,
+    "runs": 4
    },
    "Java": {
-    "s": 1.8271,
-    "mb": 834.3,
-    "runs": 5
+    "s": 1.7817,
+    "mb": 833.7,
+    "runs": 4
    },
    "C#": {
-    "s": 1.2732,
+    "s": 1.2861,
     "mb": 105.3,
-    "runs": 5
+    "runs": 4
    },
    "Swift": {
-    "s": 1.1584,
-    "mb": 78.5,
-    "runs": 5
+    "s": 1.0578,
+    "mb": 78.4,
+    "runs": 4
    }
   },
   "interp": {
    "Fledge interp": {
-    "s": 9.0476,
-    "mb": 1056.4,
-    "runs": 5
+    "s": 3.4272,
+    "mb": 41.7,
+    "runs": 3
    },
    "Fledge run": {
-    "s": 1.9525,
-    "mb": 433.9,
-    "runs": 5
+    "s": 0.611,
+    "mb": 44.1,
+    "runs": 4
    },
    "Node.js": {
-    "s": 2.1657,
-    "mb": 313.7,
-    "runs": 5
+    "s": 2.168,
+    "mb": 309.0,
+    "runs": 4
    },
    "Bun": {
-    "s": 1.9267,
-    "mb": 332.4,
-    "runs": 5
+    "s": 1.9019,
+    "mb": 344.2,
+    "runs": 4
    },
    "Python": {
-    "s": 52.3074,
-    "mb": 478.5,
+    "s": 56.3377,
+    "mb": 471.1,
     "runs": 1
    },
    "PyPy": {
-    "s": 5.4398,
-    "mb": 501.9,
-    "runs": 5
+    "s": 5.3999,
+    "mb": 449.9,
+    "runs": 3
    },
    "Ruby": {
-    "s": 9.2706,
-    "mb": 379.2,
-    "runs": 5
+    "s": 6.631,
+    "mb": 332.5,
+    "runs": 3
    },
    "LuaJIT": {
-    "s": 10.4495,
+    "s": 10.4853,
     "mb": 575.8,
-    "runs": 5
+    "runs": 3
    }
   },
+  "native": true,
   "under_load": true,
-  "load_after": 25.4,
   "compiled_label": "bedcov 1,000,000",
-  "interp_label": "bedcov 1,000,000"
+  "interp_label": "bedcov 1,000,000",
+  "interleaved": true,
+  "load_after": 8.5,
+  "samples_file": "bedcov-all-21dec.jsonl"
  }
 }

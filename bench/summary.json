@@ -963,7 +963,7 @@
    "suites": [
     {
      "name": "plb2",
-     "measured": "Apple M3 Ultra, 2026-12-18 – 2026-12-21, load 12–58, best of 3–5",
+     "measured": "Apple M3 Ultra, 2026-12-20 – 2026-12-21, load 8–58, best of 3–5",
      "tests": ["nqueen", "matmul", "sudoku", "bedcov"]
     }
    ],
@@ -1001,7 +1001,21 @@
      },
      "interleaved": true
     },
-    "bedcov": {"name": "bedcov 1,000,000", "date": "2026-12-18 16:11"}
+    "bedcov": {
+     "name": "bedcov 1,000,000",
+     "date": "2026-12-21 09:42",
+     "source": "bench/public/plb2/bedcov-all-21dec.jsonl",
+     "repeats": {
+      "Fledge release": {"count": 4, "low": 0.568186, "median": 0.5720215, "high": 0.579251, "cpu_ms": 565.5495},
+      "Fledge fast": {"count": 4, "low": 0.600062, "median": 0.6138975, "high": 0.617416, "cpu_ms": 606.802},
+      "C": {"count": 4, "low": 0.729926, "median": 0.749601, "high": 0.815888, "cpu_ms": 742.769},
+      "Go": {"count": 4, "low": 0.80781, "median": 0.8540110000000001, "high": 3.315475, "cpu_ms": 849.338},
+      "Java": {"count": 4, "low": 1.781727, "median": 1.8005495, "high": 1.887734, "cpu_ms": 2440.7285},
+      "C#": {"count": 4, "low": 1.286074, "median": 1.2987495, "high": 1.541081, "cpu_ms": 1285.8665},
+      "Swift": {"count": 4, "low": 1.05784, "median": 1.135677, "high": 1.355713, "cpu_ms": 1124.493}
+     },
+     "interleaved": true
+    }
    },
    "metrics": {
     "time": {
@@ -1012,28 +1026,28 @@
      "better": "lower",
      "tests": ["nqueen", "matmul", "sudoku", "bedcov"],
      "series": {
-      "fledge": [1.4435, 0.4301, 1.3084, 1.5082],
-      "fledge-fast": [2.5103, 0.9719, 1.8224, 1.8349],
-      "c": [2.1857, 0.4968, 1.7467, 0.7],
+      "fledge": [1.4435, 0.4301, 1.3084, 0.5682],
+      "fledge-fast": [2.5103, 0.9719, 1.8224, 0.6001],
+      "c": [2.1857, 0.4968, 1.7467, 0.7299],
       "rust": [2.1758, 0.4933, 1.881, null],
-      "go": [2.3911, 0.9917, 2.4663, 0.8144],
-      "java": [2.4084, 1.8319, 2.8643, 1.8271],
-      "csharp": [2.3767, 2.2958, 3.651, 1.2732],
-      "swift": [2.4471, 0.4986, 2.1102, 1.1584]
+      "go": [2.3911, 0.9917, 2.4663, 0.8078],
+      "java": [2.4084, 1.8319, 2.8643, 1.7817],
+      "csharp": [2.3767, 2.2958, 3.651, 1.2861],
+      "swift": [2.4471, 0.4986, 2.1102, 1.0578]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 4},
-      "fledge-fast": {"ratio": 1.606, "tests": 4},
-      "c": {"ratio": 1.02, "tests": 4},
+      "fledge-fast": {"ratio": 1.551, "tests": 4},
+      "c": {"ratio": 1.316, "tests": 4},
       "rust": {"ratio": 1.355, "tests": 3},
-      "go": {"ratio": 1.404, "tests": 4},
-      "java": {"ratio": 2.084, "tests": 4},
-      "csharp": {"ratio": 2.133, "tests": 4},
-      "swift": {"ratio": 1.249, "tests": 4}
+      "go": {"ratio": 1.789, "tests": 4},
+      "java": {"ratio": 2.643, "tests": 4},
+      "csharp": {"ratio": 2.73, "tests": 4},
+      "swift": {"ratio": 1.559, "tests": 4}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
      "source": ["bench/public/plb2/results.json", "bench/public/plb2/README.md"],
-     "score": {"wins": 3, "ties": 0, "losses": 1}
+     "score": {"wins": 4, "ties": 0, "losses": 0}
     },
     "memory": {
      "title": "peak memory",
@@ -1043,28 +1057,28 @@
      "better": "lower",
      "tests": ["nqueen", "matmul", "sudoku", "bedcov"],
      "series": {
-      "fledge": [1.3, 54.9, 1.4, 426.7],
-      "fledge-fast": [1.3, 54.9, 1.3, 426.8],
+      "fledge": [1.3, 54.9, 1.4, 35.9],
+      "fledge-fast": [1.3, 54.9, 1.3, 35.9],
       "c": [1.2, 52.8, 1.2, 62.3],
       "rust": [1.4, 54.5, 1.3, null],
-      "go": [3.9, 56.9, 4.6, 66.3],
-      "java": [36.1, 122.0, 71.6, 834.3],
+      "go": [3.9, 56.9, 4.6, 66.5],
+      "java": [36.1, 122.0, 71.6, 833.7],
       "csharp": [35.7, 87.7, 46.3, 105.3],
-      "swift": [1.5, 53.0, 3.2, 78.5]
+      "swift": [1.5, 53.0, 3.2, 78.4]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 4},
       "fledge-fast": {"ratio": 0.982, "tests": 4},
-      "c": {"ratio": 0.577, "tests": 4},
+      "c": {"ratio": 1.072, "tests": 4},
       "rust": {"ratio": 1.0, "tests": 3},
-      "go": {"ratio": 1.122, "tests": 4},
-      "java": {"ratio": 8.863, "tests": 4},
-      "csharp": {"ratio": 4.35, "tests": 4},
-      "swift": {"ratio": 0.827, "tests": 4}
+      "go": {"ratio": 2.086, "tests": 4},
+      "java": {"ratio": 16.454, "tests": 4},
+      "csharp": {"ratio": 8.077, "tests": 4},
+      "swift": {"ratio": 1.536, "tests": 4}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0."],
      "source": ["bench/public/plb2/results.json", "bench/public/plb2/README.md"],
-     "score": {"wins": 0, "ties": 0, "losses": 4}
+     "score": {"wins": 1, "ties": 0, "losses": 3}
     },
     "process": {
      "title": "median process CPU time",
@@ -1072,34 +1086,34 @@
      "unit": "ms",
      "scale": "log",
      "better": "lower",
-     "tests": ["matmul", "sudoku"],
+     "tests": ["matmul", "sudoku", "bedcov"],
      "series": {
-      "fledge": [425.8055, 1189.036],
-      "fledge-fast": [963.519, 1729.909],
-      "c": [491.65, 1647.543],
-      "rust": [489.7885, 1747.956],
-      "go": [986.201, 2211.649],
-      "java": [1854.2875, 2798.0395],
-      "csharp": [2304.95, 3311.099],
-      "swift": [492.9095, 1818.582]
+      "fledge": [425.8055, 1189.036, 565.5495],
+      "fledge-fast": [963.519, 1729.909, 606.802],
+      "c": [491.65, 1647.543, 742.769],
+      "rust": [489.7885, 1747.956, null],
+      "go": [986.201, 2211.649, 849.338],
+      "java": [1854.2875, 2798.0395, 2440.7285],
+      "csharp": [2304.95, 3311.099, 1285.8665],
+      "swift": [492.9095, 1818.582, 1124.493]
      },
      "average": {
-      "fledge": {"ratio": 1.0, "tests": 2},
-      "fledge-fast": {"ratio": 1.814, "tests": 2},
-      "c": {"ratio": 1.265, "tests": 2},
+      "fledge": {"ratio": 1.0, "tests": 3},
+      "fledge-fast": {"ratio": 1.523, "tests": 3},
+      "c": {"ratio": 1.281, "tests": 3},
       "rust": {"ratio": 1.3, "tests": 2},
-      "go": {"ratio": 2.076, "tests": 2},
-      "java": {"ratio": 3.201, "tests": 2},
-      "csharp": {"ratio": 3.883, "tests": 2},
-      "swift": {"ratio": 1.331, "tests": 2}
+      "go": {"ratio": 1.863, "tests": 3},
+      "java": {"ratio": 3.536, "tests": 3},
+      "csharp": {"ratio": 3.248, "tests": 3},
+      "swift": {"ratio": 1.521, "tests": 3}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For multiple implementations the lowest median CPU time is shown."],
-     "source": ["bench/public/plb2/matmul-cpu-21dec.jsonl", "bench/public/plb2/sudoku-all-21dec.jsonl"],
+     "source": ["bench/public/plb2/matmul-cpu-21dec.jsonl", "bench/public/plb2/sudoku-all-21dec.jsonl", "bench/public/plb2/bedcov-all-21dec.jsonl"],
      "suites": [
       {
        "name": "plb2",
-       "measured": "Apple M3 Ultra, 2026-12-21, load 12–58, median of 3–4",
-       "tests": ["matmul", "sudoku"]
+       "measured": "Apple M3 Ultra, 2026-12-21, load 8–58, median of 3–4",
+       "tests": ["matmul", "sudoku", "bedcov"]
       }
      ]
     }
@@ -1125,7 +1139,7 @@
    "suites": [
     {
      "name": "plb2",
-     "measured": "Apple M3 Ultra, 2026-12-18 – 2026-12-21, load 18–90, best of 1–5",
+     "measured": "Apple M3 Ultra, 2026-12-18 – 2026-12-21, load 8–90, best of 1–5",
      "tests": ["nqueen", "matmul", "sudoku", "bedcov"]
     }
    ],
@@ -1149,7 +1163,22 @@
      },
      "interleaved": true
     },
-    "bedcov": {"name": "bedcov 1,000,000", "date": "2026-12-18 16:11"}
+    "bedcov": {
+     "name": "bedcov 1,000,000",
+     "date": "2026-12-21 09:42",
+     "source": "bench/public/plb2/bedcov-all-21dec.jsonl",
+     "repeats": {
+      "Fledge interp": {"count": 3, "low": 3.427235, "median": 3.440258, "high": 3.516758, "cpu_ms": 3407.771},
+      "Fledge run": {"count": 4, "low": 0.610962, "median": 0.618817, "high": 0.631726, "cpu_ms": 611.3445},
+      "Node.js": {"count": 4, "low": 2.168034, "median": 2.210817, "high": 2.349266, "cpu_ms": 2308.3805},
+      "Bun": {"count": 4, "low": 1.901946, "median": 1.9190335, "high": 2.021844, "cpu_ms": 2090.8175},
+      "Python": {"count": 1, "low": 56.337657, "median": 56.337657, "high": 56.337657, "cpu_ms": 55785.425},
+      "PyPy": {"count": 3, "low": 5.39986, "median": 5.508605, "high": 5.780864, "cpu_ms": 5442.602},
+      "Ruby": {"count": 3, "low": 6.630989, "median": 6.732916, "high": 6.81156, "cpu_ms": 6674.211},
+      "LuaJIT": {"count": 3, "low": 10.485261, "median": 10.567273, "high": 10.681957, "cpu_ms": 10442.027}
+     },
+     "interleaved": true
+    }
    },
    "metrics": {
     "time": {
@@ -1160,28 +1189,28 @@
      "better": "lower",
      "tests": ["nqueen", "matmul", "sudoku", "bedcov"],
      "series": {
-      "fledge": [73.756, 26.1064, 24.132, 9.0476],
-      "fledge-run": [2.567, 2.2477, 1.8497, 1.9525],
-      "node.js": [4.831, 3.0954, 4.537, 2.1657],
-      "bun": [3.8241, 3.1405, 3.4417, 1.9267],
-      "python": [317.5243, 280.625, 111.4587, 52.3074],
-      "pypy": [7.7557, 4.9909, 10.5716, 5.4398],
+      "fledge": [73.756, 26.1064, 24.132, 3.4272],
+      "fledge-run": [2.567, 2.2477, 1.8497, 0.611],
+      "node.js": [4.831, 3.0954, 4.537, 2.168],
+      "bun": [3.8241, 3.1405, 3.4417, 1.9019],
+      "python": [317.5243, 280.625, 111.4587, 56.3377],
+      "pypy": [7.7557, 4.9909, 10.5716, 5.3999],
       "php": [5.2443, null, null, null],
-      "luajit": [4.5517, 2.4322, 5.9796, 10.4495],
+      "luajit": [4.5517, 2.4322, 5.9796, 10.4853],
       "lua": [null, 62.8683, 67.6823, null],
-      "ruby": [null, null, 56.1556, null]
+      "ruby": [null, null, 56.1556, 6.631]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 4},
-      "fledge-run": {"ratio": 0.084, "tests": 4},
-      "node.js": {"ratio": 0.137, "tests": 4},
-      "bun": {"ratio": 0.117, "tests": 4},
-      "python": {"ratio": 5.929, "tests": 4},
-      "pypy": {"ratio": 0.27, "tests": 4},
+      "fledge-run": {"ratio": 0.08, "tests": 4},
+      "node.js": {"ratio": 0.174, "tests": 4},
+      "bun": {"ratio": 0.149, "tests": 4},
+      "python": {"ratio": 7.699, "tests": 4},
+      "pypy": {"ratio": 0.343, "tests": 4},
       "php": {"ratio": 0.071, "tests": 1},
-      "luajit": {"ratio": 0.201, "tests": 4},
+      "luajit": {"ratio": 0.257, "tests": 4},
       "lua": {"ratio": 2.599, "tests": 2},
-      "ruby": {"ratio": 2.327, "tests": 1}
+      "ruby": {"ratio": 2.122, "tests": 2}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Only the compiled programs were rerun for these tasks. Earlier interpreter results for nqueen (2026-12-18), matmul (2026-12-18)."],
      "source": ["bench/public/plb2/results.json", "bench/public/plb2/README.md"],
@@ -1195,32 +1224,32 @@
      "better": "lower",
      "tests": ["nqueen", "matmul", "sudoku", "bedcov"],
      "series": {
-      "fledge": [5.0, 58.8, 7.3, 1056.4],
-      "fledge-run": [6.5, 61.3, 9.8, 433.9],
-      "node.js": [36.1, 94.2, 59.3, 313.7],
-      "bun": [26.2, 82.7, 39.5, 332.4],
-      "python": [9.3, 271.6, 11.3, 478.5],
-      "pypy": [38.7, 92.3, 69.5, 501.9],
+      "fledge": [5.0, 58.8, 7.3, 41.7],
+      "fledge-run": [6.5, 61.3, 9.8, 44.1],
+      "node.js": [36.1, 94.2, 59.3, 309.0],
+      "bun": [26.2, 82.7, 39.5, 344.2],
+      "python": [9.3, 271.6, 11.3, 471.1],
+      "pypy": [38.7, 92.3, 69.5, 449.9],
       "php": [26.5, null, null, null],
       "luajit": [1.7, 72.4, 3.1, 575.8],
       "lua": [null, 85.4, 5.2, null],
-      "ruby": [null, null, 18.9, null]
+      "ruby": [null, null, 18.9, 332.5]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 4},
-      "fledge-run": {"ratio": 0.93, "tests": 4},
-      "node.js": {"ratio": 2.298, "tests": 4},
-      "bun": {"ratio": 1.882, "tests": 4},
-      "python": {"ratio": 1.567, "tests": 4},
-      "pypy": {"ratio": 2.723, "tests": 4},
+      "fledge-run": {"ratio": 1.178, "tests": 4},
+      "node.js": {"ratio": 5.137, "tests": 4},
+      "bun": {"ratio": 4.259, "tests": 4},
+      "python": {"ratio": 3.501, "tests": 4},
+      "pypy": {"ratio": 5.944, "tests": 4},
       "php": {"ratio": 5.3, "tests": 1},
-      "luajit": {"ratio": 0.558, "tests": 4},
+      "luajit": {"ratio": 1.252, "tests": 4},
       "lua": {"ratio": 1.017, "tests": 2},
-      "ruby": {"ratio": 2.589, "tests": 1}
+      "ruby": {"ratio": 4.544, "tests": 2}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "Only the compiled programs were rerun for these tasks. Earlier interpreter results for nqueen (2026-12-18), matmul (2026-12-18)."],
      "source": ["bench/public/plb2/results.json", "bench/public/plb2/README.md"],
-     "score": {"wins": 1, "ties": 0, "losses": 3}
+     "score": {"wins": 2, "ties": 0, "losses": 2}
     },
     "process": {
      "title": "median process CPU time",
@@ -1228,36 +1257,36 @@
      "unit": "ms",
      "scale": "log",
      "better": "lower",
-     "tests": ["sudoku"],
+     "tests": ["sudoku", "bedcov"],
      "series": {
-      "fledge": [22272.324],
-      "fledge-run": [1766.0205],
-      "node.js": [4286.729],
-      "bun": [3199.994],
-      "python": [91981.138],
-      "pypy": [9631.285],
-      "luajit": [4829.787],
-      "lua": [34715.277],
-      "ruby": [25867.725]
+      "fledge": [22272.324, 3407.771],
+      "fledge-run": [1766.0205, 611.3445],
+      "node.js": [4286.729, 2308.3805],
+      "bun": [3199.994, 2090.8175],
+      "python": [91981.138, 55785.425],
+      "pypy": [9631.285, 5442.602],
+      "luajit": [4829.787, 10442.027],
+      "lua": [34715.277, null],
+      "ruby": [25867.725, 6674.211]
      },
      "average": {
-      "fledge": {"ratio": 1.0, "tests": 1},
-      "fledge-run": {"ratio": 0.079, "tests": 1},
-      "node.js": {"ratio": 0.192, "tests": 1},
-      "bun": {"ratio": 0.144, "tests": 1},
-      "python": {"ratio": 4.13, "tests": 1},
-      "pypy": {"ratio": 0.432, "tests": 1},
-      "luajit": {"ratio": 0.217, "tests": 1},
+      "fledge": {"ratio": 1.0, "tests": 2},
+      "fledge-run": {"ratio": 0.119, "tests": 2},
+      "node.js": {"ratio": 0.361, "tests": 2},
+      "bun": {"ratio": 0.297, "tests": 2},
+      "python": {"ratio": 8.222, "tests": 2},
+      "pypy": {"ratio": 0.831, "tests": 2},
+      "luajit": {"ratio": 0.815, "tests": 2},
       "lua": {"ratio": 1.559, "tests": 1},
-      "ruby": {"ratio": 1.161, "tests": 1}
+      "ruby": {"ratio": 1.508, "tests": 2}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For multiple implementations the lowest median CPU time is shown."],
-     "source": ["bench/public/plb2/sudoku-all-21dec.jsonl"],
+     "source": ["bench/public/plb2/sudoku-all-21dec.jsonl", "bench/public/plb2/bedcov-all-21dec.jsonl"],
      "suites": [
       {
        "name": "plb2",
-       "measured": "Apple M3 Ultra, 2026-12-21, load 48–58, median of 1–4",
-       "tests": ["sudoku"]
+       "measured": "Apple M3 Ultra, 2026-12-21, load 8–58, median of 1–4",
+       "tests": ["sudoku", "bedcov"]
       }
      ]
     }
