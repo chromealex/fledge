@@ -52,7 +52,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_enter_ks", &[I, I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None), ("tn_map_del_drop", &[I, I, I, I, I], None),
     ("tn_keep_new", &[I, I], Some(I)), ("tn_keep_made", &[I, I, I], Some(I)), ("tn_map_put_drop", &[I, I, I, I, I], Some(I)), ("tn_map_new_in", &[I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
     ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_objc_pool", &[], None), ("tn_objc_take", &[I, I], Some(I)), ("tn_cb_frees", &[I], None), ("tn_cb_hold", &[I, I], None), ("tn_cb_began", &[I], None), ("tn_keep_obj", &[I, I], Some(I)),
-    ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
+    ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_set_d", &[I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
     ("tn_tr_enter", &[I], Some(I)), ("tn_tr_set", &[I], None), ("tn_tr_line", &[I], None),
 ];
 
@@ -433,7 +433,7 @@ fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> 
             ctx.clear();
             ctx.func.signature = sig(env.isa, p, &p.funcs[i]);
             let b = FunctionBuilder::new(&mut ctx.func, &mut fb);
-            let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: own::plan(p, &env.facts, &p.funcs[i], i), svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, pools: HashSet::new() };
+            let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: own::plan(p, &env.facts, &p.funcs[i], i).hot(env.hot.is_some()), svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, ksd: None, pools: HashSet::new() };
             g.func(&p.funcs[i], env.facts.tidy[i]);
             let plain = g.data.is_empty() && g.mark.is_none() && g.keep.loops.is_empty();
             g.b.finalize(env.isa.frontend_config());
@@ -520,7 +520,7 @@ fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut Fu
     ctx.clear();
     ctx.func.signature = sig(env.isa, p, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
-    let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f, i) }, svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, pools: HashSet::new() };
+    let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f, i).hot(env.hot.is_some()) }, svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, ksd: None, pools: HashSet::new() };
     if f.ext.is_some() {
         g.wrapper(i);
     } else {
@@ -754,6 +754,8 @@ struct G<'b, 'a> {
     keep_to: Option<Target>,
     /// the arena from the caller (own::Target::Outer), in a function that takes one
     ks: Option<Variable>,
+    /// with `ks`, when this function may free there (`Keep::kdrops`): the caller lets it
+    ksd: Option<Variable>,
     /// marks of loops whose rounds get an autorelease pool (objc.id, spec/modules/objc.md)
     pools: HashSet<Value>,
 }
@@ -798,6 +800,13 @@ impl<'a> G<'_, 'a> {
             let x = self.rt("tn_ks_take", &[]).unwrap();
             self.b.def_var(v, x);
             self.ks = Some(v);
+            if !self.keep.kdrops.is_empty() {
+                // whether the caller lets this function free what it replaces there (tn_drop_ks)
+                let d = self.b.declare_var(I);
+                let x = self.rt("tn_ksd_take", &[]).unwrap();
+                self.b.def_var(d, x);
+                self.ksd = Some(d);
+            }
         }
         if tidy {
             self.mark = self.rt("tn_mark", &[]);
@@ -1092,7 +1101,16 @@ impl<'a> G<'_, 'a> {
         if let (Some(t), Some(d)) = (keep, self.keep.of_drop(s)) {
             let d = self.literal(Lit::Shape(shape_lit(d)));
             let sv = self.sv(t);
-            self.rt("tn_drop_in", &[sv, old, d]);
+            match (t, self.ksd) {
+                (Target::Outer, Some(ksd)) => {
+                    let ksd = self.b.use_var(ksd);
+                    self.rt("tn_drop_ks", &[sv, ksd, old, d]);
+                }
+                (Target::Outer, None) => {}
+                _ => {
+                    self.rt("tn_drop_in", &[sv, old, d]);
+                }
+            }
         }
     }
     fn exit(&mut self, sv: Option<Value>) {
@@ -2575,7 +2593,7 @@ impl<'a> G<'_, 'a> {
                 let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
                 if let Some(t) = self.keep.of_call(e) {
                     let sv = self.sv(t);
-                    self.rt("tn_ks_set", &[sv]);
+                    self.rt(if self.keep.lets_drop(e) { "tn_ks_set_d" } else { "tn_ks_set" }, &[sv]);
                 }
                 self.trace_line(e.sp.line);
                 let c = self.call_user(*f, &a);
@@ -2990,7 +3008,7 @@ impl<'a> G<'_, 'a> {
                 let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
                 if let Some(t) = self.keep.of_call(e) {
                     let sv = self.sv(t);
-                    self.rt("tn_ks_set", &[sv]);
+                    self.rt(if self.keep.lets_drop(e) { "tn_ks_set_d" } else { "tn_ks_set" }, &[sv]);
                 }
                 self.trace_line(e.sp.line);
                 let c = self.call_user(*f, &a);
@@ -3056,7 +3074,16 @@ impl<'a> G<'_, 'a> {
                     return self.rt("tn_map_del_drop", &[a[0], k, s, sv, d]);
                 }
                 let v = self.builtin(*b, args, &a, &e.ty, ln).unwrap();
-                self.rt("tn_drop_in", &[sv, v, d]);
+                match (t, self.ksd) {
+                    (Target::Outer, Some(ksd)) => {
+                        let ksd = self.b.use_var(ksd);
+                        self.rt("tn_drop_ks", &[sv, ksd, v, d]);
+                    }
+                    (Target::Outer, None) => {}
+                    _ => {
+                        self.rt("tn_drop_in", &[sv, v, d]);
+                    }
+                }
                 return Some(v);
             }
             EK::Call(..) => unreachable!(),

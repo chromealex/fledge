@@ -1304,7 +1304,7 @@ impl<'a> C<'a> {
             self.keep = own::plan(self.p, &self.facts, f, i);
             self.call_arenas = self.dbg.is_none() && !self.trace && self.can_defer_arenas(f, i);
             if self.keep.takes {
-                self.line("tn_side *ks = tn_ks; tn_ks = 0;".into());
+                self.line("tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;".into());
             }
             self.grow.extend(self.keep.texts.iter().copied());
             let mut own: Vec<_> = self.grow.iter().copied().collect();
@@ -1831,7 +1831,12 @@ impl<'a> C<'a> {
     fn drop_old(&mut self, s: &Stmt, keep: Option<Target>, old: &str) {
         if let (Some(t), Some(d)) = (keep, self.keep.of_drop(s)) {
             let d: Vec<String> = d.iter().map(|x| x.to_string()).collect();
-            self.line(format!("{{ static const int32_t D[] = {{ {} }}; tn_drop_in({t}, (void *)({old}), D); }}", d.join(", ")));
+            let call = match t {
+                // in a function that took the caller's arena: only when the caller lets it
+                Target::Outer => format!("tn_drop_ks(ks, ksd, (void *)({old}), D)"),
+                _ => format!("tn_drop_in({t}, (void *)({old}), D)"),
+            };
+            self.line(format!("{{ static const int32_t D[] = {{ {} }}; {call}; }}", d.join(", ")));
         }
     }
     /// The shape of what a map store frees, as C, or 0
@@ -2764,9 +2769,10 @@ impl<'a> C<'a> {
                 if let Some(t) = self.keep.of_call(e) {
                     // the arena for what the function stores into older data (Facts::pkeep); it takes it first
                     if self.call_arenas && *f == self.next.0 {
-                        self.line("tn_ks = ks;".into());
+                        self.line("tn_ks = ks; tn_ksd = 0;".into());
                     } else {
-                        self.line(format!("tn_ks = {t};"));
+                        let d = self.keep.lets_drop(e) as i32;
+                        self.line(format!("tn_ks = {t}; tn_ksd = {d};"));
                     }
                 }
                 if e.ty == Ty::Void {
@@ -2851,7 +2857,12 @@ impl<'a> C<'a> {
                 }
                 let v = self.builtin(*b, args, &a, &e.ty, ln);
                 let v = self.tmp(&e.ty, v);
-                self.line(format!("{{ static const int32_t D[] = {{ {} }}; tn_drop_in({t}, (void *)({v}), D); }}", d.join(", ")));
+                let call = match t {
+                    // in a function that took the caller's arena: only when the caller lets it
+                    Target::Outer => format!("tn_drop_ks(ks, ksd, (void *)({v}), D)"),
+                    _ => format!("tn_drop_in({t}, (void *)({v}), D)"),
+                };
+                self.line(format!("{{ static const int32_t D[] = {{ {} }}; {call}; }}", d.join(", ")));
                 v
             }
             EK::Call(..) => unreachable!(),

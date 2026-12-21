@@ -783,7 +783,7 @@ impl Facts {
         let mut pk: Vec<bool> = (0..n)
             .map(|i| {
                 let f = &p.funcs[i];
-                self.funcs[i].keeps && f.ext.is_none() && !f.is_test && f.name != "main" && self.stores[i].is_empty() && !f.name.ends_with(" parallel for") && !f.name.ends_with(" parallel line") && crate::own::dyn_ok(f, &owns[i], &self.values, &|e| self.links.young(i, e))
+                self.funcs[i].keeps && f.ext.is_none() && !f.is_test && f.name != "main" && self.stores[i].is_empty() && !f.name.ends_with(" parallel for") && !f.name.ends_with(" parallel line") && crate::own::dyn_ok(p, f, &owns[i], &self.values, &|e| self.links.young(i, e))
             })
             .collect();
         // look again at a function when one that it calls has left the set
