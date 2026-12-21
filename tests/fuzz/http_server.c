@@ -38,6 +38,13 @@ void tn_cap_net(const char *host, int32_t port, int32_t listen) { (void)host; (v
 void tn_cap_url(const char *url, int32_t port) { (void)url; (void)port; }
 int32_t tn_cap_url_ok(const char *url, int32_t port) { (void)url; (void)port; return 1; }
 int32_t tn_cap_take_llm(void) { return 0; }
+// the client unpacks answers with std/inflate.c; the fuzzer feeds only the server
+void *fdg_inflate_new(int32_t format, int64_t limit) { (void)format; (void)limit; return 0; }
+void fdg_inflate_free(void *h) { (void)h; }
+int64_t fdg_inflate_step(void *h, const char *in, int64_t n, int64_t from, uint8_t *out, int64_t room, _Bool last) { (void)h; (void)in; (void)n; (void)from; (void)out; (void)room; (void)last; return 0; }
+int64_t fdg_inflate_used(void *h) { (void)h; return 0; }
+int32_t fdg_inflate_status(void *h) { (void)h; return 3; }
+const char *fdg_inflate_what(int32_t status) { (void)status; return ""; }
 void *tn_module_text(const char *s, int64_t n) {
     if (n < 0 || n > (1 << 30)) abort();
     char *p = keep(malloc((size_t)n + 4));

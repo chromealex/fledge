@@ -43,11 +43,11 @@ void fdg_llm_add_range(void *b, void *src, int64_t from, int64_t to) {
     if (b && s && s->p && 0 <= from && from <= to && (size_t)to <= s->n) l_put(b, s->p + from, (size_t)(to - from));
 }
 static void l_quote_into(l_buf *b, const char *p, const char *end);
-// bytes from..to of buffer src (or all of text s when src is null) added to b as a JSON string
-void fdg_llm_add_quoted(void *b, void *src, int64_t from, int64_t to, const char *s) {
+// bytes from..to of buffer src added to b as a JSON string
+void fdg_llm_add_quoted(void *b, void *src, int64_t from, int64_t to) {
     if (!b) return;
     l_buf *t = src;
-    if (!t) l_quote_into(b, s, s + strlen(s));
+    if (!t) l_quote_into(b, "", "");
     else if (t->p && 0 <= from && from <= to && (size_t)to <= t->n) l_quote_into(b, t->p + from, t->p + to);
     else l_quote_into(b, "", "");
 }
