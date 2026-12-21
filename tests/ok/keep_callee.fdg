@@ -170,3 +170,7 @@ test "what the callee takes out is used by the caller in its round" {
 	}
 	assert s==4501500
 }
+
+fn main() {
+	print("keep callee")
+}

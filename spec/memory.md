@@ -84,7 +84,15 @@ Memory is given back by regions, never one value at a time:
   - what a round read stays valid until the round ends, also a value it replaced: that is freed at the start of the
     next round, with the parts it has then; values of the round are gone then, and functions it
     called keep nothing of it: a loop that calls a function storing into older data (`Keep::calls`) frees no
-    replaced values.
+    replaced values of its own, only those that the function replaces (below).
+- **Replaced in a called function.** A function that stores into its parameters' data and has no keep loop of its own
+  (`fn put(all: All, i: int) { all.cur = parse(i) }`) stores there what a call made, `push(all.q, parse(i))` too:
+  it moves to the arena of the loop that called it. What such a store of a field or an array item replaces, and what
+  `pop` and `remove` take out of an array there, are freed like in the loop itself, when the loop lets the function:
+  nothing that the loop stores into older data has one of the types that the function frees (`push(hist, all.cur)`
+  before the call keeps every `Node`). Not under `--hot`. Called from elsewhere, the function stores as before. Maps,
+  stores with an operator and functions that call another one that stores into older data free nothing this way.
+  See tests/memory/callee.fdg.
   In compiled loops a two-argument call whose entire body is `w.field = value` can become a direct store
   on a local object. This follows the same rules for sharing and freeing. Additional statements (including
   invariant checks), hot reload, tracing, profiling and coverage keep the call intact.
@@ -118,9 +126,10 @@ A loop that stores anything else into older data (a young array held in a variab
 keeps what it gets in other ways, a `parallel for` whose slots or items get texts, arrays or structs) frees nothing per round,
 as before. What it made stays until an enclosing region ends or the program ends.
 
-This matters for functions that a loop calls each frame, and for callbacks from C alike. `g.items = []` in such a
-function leaves the old array behind at every call: 4 KB for 500 ints, about 0.8 GB an hour at 60 frames a second. So
-does a loop that replaces the array itself but also calls a function that stores into older data.
+This matters for callbacks from C, and for functions that a loop calls each frame when the loop cannot let them free
+(see "Replaced in a called function"). `g.items = []` in such a function leaves the old array behind at every call:
+4 KB for 500 ints, about 0.8 GB an hour at 60 frames a second. So does a loop that replaces the array itself but also
+calls a function that stores into older data.
 A function or callback that stores into older data also keeps what it makes for itself.
 
 These ways keep memory flat (tests/memory/frame_calls.fdg):
@@ -192,7 +201,8 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
   A function that saves its arguments still retains them. Reload, tracing, profiling and coverage keep
   the original indirect call.
 - These loops still free nothing per round: one that calls an unknown function value; one that calls a function which stores a
-  struct or array from a variable or a call into data older than the loop (`push(all.nodes, parse(line))`).
+  struct or array from a variable into data older than the loop (`let b = [i]`, `all.cur = b`), or a value made by a call
+  inside a loop of that function. A function with keep loops of its own frees nothing that it replaces outside of them.
 - A value stored into a long-lived container stays as long as the container when the store is not in a keep loop
   (see "Replaced values"), or when the loop also stores a value of its type read from older data.
 - Values that a loop inside another such loop replaces in data older than both (levels outside, frames inside) are freed
