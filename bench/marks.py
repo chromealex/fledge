@@ -29,14 +29,14 @@ def size_table(title, task=""):
 def pages(kb, per_kb=1024):
     return math.ceil(kb * per_kb / PAGE)
 
-# Bytecode (C#, Java) counts only the program, without the runtime it needs; in a table of program sizes it is
-# compared with the own code of the Fledge program (its code, constants and texts, bench/sizes.py) and the rest with
-# each other. Not in pages: neither is laid out on disk.
-BYTECODE = ("C#", "Java")
-OWN_CODE = ("Fledge own code", "fledge own code")
+# C#, Java and Kotlin are measured with the runtime they need (owner's choice of 21 December 2026; bench/langs.py
+# with_runtime). In a table of program sizes they and C# AOT are compared with "Fledge static", the usual release
+# build, which has its runtime inside, and the rest (built against the libraries of the system) with each other.
+BYTECODE = ("C#", "C# AOT", "Java", "Kotlin")
+OWN_CODE = ("Fledge static", "fledge static")
 
 def bytecode_split(cols):
-    """indices of the bytecode group in a size table with an own code column; None without one"""
+    """indices of the group with a runtime in a size table with a column of static Fledge; None without one"""
     if not cols or not any(c in OWN_CODE for c in cols) or not any(c in BYTECODE for c in cols):
         return None
     return [k for k, c in enumerate(cols) if c in BYTECODE or c in OWN_CODE]
@@ -65,7 +65,7 @@ def mark_row(cells, higher_better=False, tol=TOL, per_kb=None, cols=None):
         out = list(cells)
         for k, c in zip(rest, mark_row([cells[k] for k in rest], higher_better, tol, per_kb)):
             out[k] = c
-        for k, c in zip(byte, mark_row([cells[k] for k in byte], higher_better, tol)):
+        for k, c in zip(byte, mark_row([cells[k] for k in byte], higher_better, tol, per_kb)):
             out[k] = c
         return out
     cells = [plain(c) for c in cells]
