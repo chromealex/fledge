@@ -1073,8 +1073,16 @@ impl<'a> C<'a> {
         o.push_str(if self.dbg.is_some() { "#if 0\n" } else { "#if defined(__clang__) && __clang_major__ >= 14\ntypedef unsigned _BitInt(8) tn_u8;\ntypedef signed _BitInt(8) tn_i8;\n" });
         o.push_str("#else\ntypedef uint8_t tn_u8;\ntypedef int8_t tn_i8;\n#endif\n");
         let mut h = Head { start: o, pieces: vec![] };
-        for s in &p.structs {
-            h.add(vec![format!("S_{}", s.name)], format!("typedef struct S_{0} S_{0};\n", s.name));
+        for (si, s) in p.structs.iter().enumerate() {
+            let def = match self.lanes(si) {
+                // clang: a vector of C, whose operations are those of the machine (NEON, SSE); gcc: a struct
+                Some((t, n)) => {
+                    let fs: String = (0..n).map(|i| format!("{t} s{i}; ")).collect();
+                    format!("#if defined(__clang__)\ntypedef {t} S_{0} __attribute__((ext_vector_type({n}), aligned(8)));\n#else\ntypedef struct S_{0} {{ {fs}}} S_{0};\n#endif\n_Static_assert(sizeof(S_{0}) == {1}, \"layout\");\n", s.name, s.vat.size)
+                }
+                None => format!("typedef struct S_{0} S_{0};\n", s.name),
+            };
+            h.add(vec![format!("S_{}", s.name)], def);
         }
         if !p.enums.is_empty() {
             h.add(vec!["tn_enum".into()], "typedef struct { int32_t tag; } tn_enum;\n".into());
@@ -1131,9 +1139,12 @@ impl<'a> C<'a> {
                 }
             }
             let Some(s) = s else { break };
+            let si = p.structs.iter().position(|x| std::ptr::eq(x, s)).unwrap();
+            if self.lanes(si).is_some() {
+                continue;
+            }
             let mut o = String::new();
             let _ = write!(o, "struct S_{} {{ ", s.name);
-            let si = p.structs.iter().position(|x| std::ptr::eq(x, s)).unwrap();
             for i in &s.vat.order {
                 let t = self.dty(&s.tys[*i]);
                 let attr = wide_member(&s.tys[*i]);
@@ -1351,8 +1362,25 @@ impl<'a> C<'a> {
     pub fn fld(&self, s: usize, i: usize) -> String {
         match self.dbg {
             Some(_) => crate::debuginfo::field(&self.p.structs[s], i),
+            None if self.lanes(s).is_some() => format!("s{i}"),
             None => format!("f{i}"),
         }
+    }
+    /// The vectors of the simd module (spec/modules/simd.md): C type and number of their lanes. Not in a debug
+    /// build, whose debugger shows the fields by name.
+    fn lanes(&self, s: usize) -> Option<(&'static str, usize)> {
+        let st = &self.p.structs[s];
+        if self.dbg.is_some() || !st.value || self.p.std_at(st.sp) != Some("simd") || !matches!(st.tys.len(), 2 | 4 | 8) {
+            return None;
+        }
+        let t = match st.tys[0] {
+            Ty::Float => "double",
+            Ty::F32 => "float",
+            Ty::Long => "int64_t",
+            Ty::Int => "int32_t",
+            _ => return None,
+        };
+        st.tys.iter().all(|x| *x == st.tys[0]).then_some((t, st.tys.len()))
     }
     pub fn ty(&self, t: &Ty) -> String {
         match t {
@@ -2688,7 +2716,15 @@ impl<'a> C<'a> {
                 let Ty::Struct(si) = e.ty else { unreachable!() };
                 self.keep_to = None;
                 self.slot = None;
-                let vs: Vec<String> = inits.iter().map(|i| format!(".{} = {}", self.fld(si, i.idx), self.stored(&i.val, &self.p.structs[si].tys[i.idx]))).collect();
+                let mut vs: Vec<(usize, String)> = inits.iter().map(|i| (i.idx, self.stored(&i.val, &self.p.structs[si].tys[i.idx]))).collect();
+                if self.lanes(si).is_some() {
+                    // a vector has no names for designated initializers: the lanes in order
+                    vs.sort_by_key(|v| v.0);
+                    assert!(vs.len() == self.p.structs[si].tys.len());
+                    let vs: Vec<&str> = vs.iter().map(|v| v.1.as_str()).collect();
+                    return self.inline(&e.ty, format!("(S_{}){{ {} }}", self.p.structs[si].name, vs.join(", ")));
+                }
+                let vs: Vec<String> = vs.iter().map(|(i, v)| format!(".{} = {v}", self.fld(si, *i))).collect();
                 self.inline(&e.ty, format!("(S_{}){{ {} }}", self.p.structs[si].name, vs.join(", ")))
             }
             EK::Struct(_, inits) => {
@@ -2750,6 +2786,9 @@ impl<'a> C<'a> {
             }
             EK::Call(_, _, args, Callee::User(f)) => {
                 if let Some(v) = self.in_place(*f, args) {
+                    return v;
+                }
+                if let Some(v) = self.simd_items(*f, args) {
                     return v;
                 }
                 let a: Vec<String> = args.iter().map(|x| self.expr(x)).collect();
@@ -2867,6 +2906,48 @@ impl<'a> C<'a> {
             }
             EK::Call(..) => unreachable!(),
         }
+    }
+
+    /// `simd.f64x4_load(a, i)` and `simd.f64x4_store(v, a, i)` of the simd module: one check for all items, then
+    /// the lanes at once. Out of range, the error is the one of the module's code: of the first item that is not
+    /// there, on the line of its index.
+    fn simd_items(&mut self, f: usize, args: &[Expr]) -> Option<String> {
+        let func = &self.p.funcs[f];
+        if self.p.std_at(func.sp) != Some("simd") {
+            return None;
+        }
+        let store = func.name.ends_with("_store");
+        if !store && !func.name.ends_with("_load") {
+            return None;
+        }
+        let si = self.p.value(if store { &args[0].ty } else { &func.ret_ty })?;
+        let (t, n) = self.lanes(si)?;
+        let mut lines = vec![];
+        crate::lint::walk(&func.body, &mut |x| {
+            if let crate::lint::Node::Expr(e) = x {
+                if matches!(e.k, EK::Index(..)) {
+                    lines.push(self.ln(e.sp.line));
+                }
+            }
+        });
+        assert!(lines.len() == n);
+        let vs: Vec<String> = args.iter().map(|x| { let v = self.expr(x); self.atom(&x.ty, &v) }).collect();
+        let (a, i) = if store { (&vs[1], &vs[2]) } else { (&vs[0], &vs[1]) };
+        self.n += 1;
+        let k = self.n;
+        let ls: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+        self.line(format!("int64_t i{k} = (int64_t){i};"));
+        self.line(format!("if (__builtin_expect((uint64_t)i{k} >= (uint64_t){a}->len || {a}->len - i{k} < {n}, 0)) {{ static const int64_t L[] = {{ {} }}; int64_t k = i{k} < 0 || i{k} >= {a}->len ? 0 : {a}->len - i{k}; tn_panic(1, L[k], i{k} + k, {a}->len); }}", ls.join(", ")));
+        // lane by lane, as items of their type: a store then changes no length or address that clang must read again
+        let name = &self.p.structs[si].name;
+        if store {
+            let ls: String = (0..n).map(|j| format!(" p[{j}] = {}.s{j};", vs[0])).collect();
+            self.line(format!("{{ {t} *p = ({t} *){a}->p + i{k};{ls} }}"));
+            return Some(String::new());
+        }
+        let ls: Vec<String> = (0..n).map(|j| format!("p{k}[{j}]")).collect();
+        self.line(format!("{t} *p{k} = ({t} *){a}->p + i{k};"));
+        Some(format!("((S_{name}){{ {} }})", ls.join(", ")))
     }
 
     /// The prelude functions that change a vector or matrix in place (shader/lower.rs), on a value struct: C

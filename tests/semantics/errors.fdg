@@ -1,4 +1,6 @@
 // spec/numbers.md: which integer operations stop the program, and with what. Run with the name of a case.
+use simd
+
 fn side(l: [int], v: int) -> int { push(l, v)
 	return v }
 fn t1(x: int) -> int { return x+1 }
@@ -38,6 +40,14 @@ fn t23(a: [long]) -> long { return sum(a) }
 fn t24(x: int) -> int { let l: [int] = []
 	let r = side(l, 1)/x+side(l, 2)
 	return r }
+// the first item out of range, in release builds too, where all lanes are checked at once
+fn t25(i: int) -> f64 { let a = [1.0, 2.0, 3.0, 4.0, 5.0]
+	return sum(simd.f64x4_load(a, i)) }
+fn t26(i: int) -> f64 { let a = [1.0, 2.0, 3.0, 4.0, 5.0]
+	store(simd.f64x4(1.0), a, i)
+	return a[4] }
+fn t27(i: int) -> f32 { let a: [f32] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]
+	return sum(simd.f32x8_load(a, i)) }
 fn main() {
 	let k = args()[0]
 	if k=="1" {
@@ -129,5 +139,29 @@ fn main() {
 	}
 	if k=="24" {
 		print(t24(0))
+	}
+	if k=="25" {
+		print(t25(-1))
+	}
+	if k=="25b" {
+		print(t25(3))
+	}
+	if k=="25c" {
+		print(t25(1))
+	}
+	if k=="26" {
+		print(t26(2))
+	}
+	if k=="26b" {
+		print(t26(5))
+	}
+	if k=="26c" {
+		print(t26(1))
+	}
+	if k=="27" {
+		print(t27(4))
+	}
+	if k=="27b" {
+		print(t27(-2147483647-1))
 	}
 }
