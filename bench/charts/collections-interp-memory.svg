@@ -21,44 +21,44 @@
 <line class="ax" x1="555.0" y1="108" x2="555.0" y2="1068"/><text class="m" x="555.0" y="1082" text-anchor="middle">7x</text>
 <line class="ax" x1="610.0" y1="108" x2="610.0" y2="1068"/><text class="m" x="610.0" y="1082" text-anchor="middle">8x</text>
 <text x="160" y="189.0" text-anchor="end" font-weight="600">counter</text>
-<rect x="170" y="112" width="214.2" height="13" rx="2" fill="#ffd8a8"/><text x="389.2" y="123">14.8 MB</text>
-<rect x="170" y="128" width="250.4" height="13" rx="2" fill="#f76707"/><text x="425.4" y="139">17.3 MB</text>
+<rect x="170" y="112" width="166.4" height="13" rx="2" fill="#ffd8a8"/><text x="341.4" y="123">11.5 MB</text>
+<rect x="170" y="128" width="189.6" height="13" rx="2" fill="#f76707"/><text x="364.6" y="139">13.1 MB</text>
 <rect x="170" y="144" width="345.9" height="13" rx="2" fill="#c9b458"/><text x="520.9" y="155">23.9 MB</text>
-<rect x="170" y="160" width="437.1" height="13" rx="2" fill="#7d86b8"/><text x="612.1" y="171">30.2 MB</text>
-<rect x="170" y="176" width="440.0" height="13" rx="2" fill="#7fa36b"/><text x="615.0" y="187">45 MB</text>
-<rect x="170" y="192" width="440.0" height="13" rx="2" fill="#d1a3b5"/><text x="615.0" y="203">46.5 MB</text>
+<rect x="170" y="160" width="435.7" height="13" rx="2" fill="#7d86b8"/><text x="610.7" y="171">30.1 MB</text>
+<rect x="170" y="176" width="440.0" height="13" rx="2" fill="#7fa36b"/><text x="615.0" y="187">45.4 MB</text>
+<rect x="170" y="192" width="440.0" height="13" rx="2" fill="#d1a3b5"/><text x="615.0" y="203">46 MB</text>
 <rect x="170" y="208" width="108.6" height="13" rx="2" fill="#4b5d8f"/><text x="283.6" y="219">7.5 MB</text>
 <rect x="170" y="224" width="55.0" height="13" rx="2" fill="#93a3c8"/><text x="230.0" y="235" font-weight="600">3.8 MB</text>
-<rect x="170" y="240" width="315.5" height="13" rx="2" fill="#b5656b"/><text x="490.5" y="251">21.8 MB</text>
+<rect x="170" y="240" width="322.8" height="13" rx="2" fill="#b5656b"/><text x="497.8" y="251">22.3 MB</text>
 <text x="160" y="347.0" text-anchor="end" font-weight="600">deque</text>
-<rect x="170" y="270" width="140.5" height="13" rx="2" fill="#ffd8a8"/><text x="315.5" y="281">85.3 MB</text>
+<rect x="170" y="270" width="139.6" height="13" rx="2" fill="#ffd8a8"/><text x="314.6" y="281">84.8 MB</text>
 <rect x="170" y="286" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="297" font-weight="600">33.4 MB</text>
-<rect x="170" y="302" width="421.2" height="13" rx="2" fill="#c9b458"/><text x="596.2" y="313">256 MB</text>
-<rect x="170" y="318" width="355.4" height="13" rx="2" fill="#7d86b8"/><text x="530.4" y="329">216 MB</text>
-<rect x="170" y="398" width="117.1" height="13" rx="2" fill="#b5656b"/><text x="292.1" y="409">71.1 MB</text>
+<rect x="170" y="302" width="421.1" height="13" rx="2" fill="#c9b458"/><text x="596.1" y="313">256 MB</text>
+<rect x="170" y="318" width="354.9" height="13" rx="2" fill="#7d86b8"/><text x="529.9" y="329">216 MB</text>
+<rect x="170" y="398" width="117.6" height="13" rx="2" fill="#b5656b"/><text x="292.6" y="409">71.4 MB</text>
 <text x="160" y="505.0" text-anchor="end" font-weight="600">heap</text>
-<rect x="170" y="428" width="75.8" height="13" rx="2" fill="#ffd8a8"/><text x="250.8" y="439">20.8 MB</text>
-<rect x="170" y="444" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="455" font-weight="600">15.1 MB</text>
-<rect x="170" y="460" width="211.6" height="13" rx="2" fill="#c9b458"/><text x="386.6" y="471">58.1 MB</text>
-<rect x="170" y="476" width="141.7" height="13" rx="2" fill="#7d86b8"/><text x="316.7" y="487">38.9 MB</text>
+<rect x="170" y="428" width="74.2" height="13" rx="2" fill="#ffd8a8"/><text x="249.2" y="439">20.5 MB</text>
+<rect x="170" y="444" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="455" font-weight="600">15.2 MB</text>
+<rect x="170" y="460" width="210.2" height="13" rx="2" fill="#c9b458"/><text x="385.2" y="471">58.1 MB</text>
+<rect x="170" y="476" width="141.1" height="13" rx="2" fill="#7d86b8"/><text x="316.1" y="487">39 MB</text>
 <text x="160" y="663.0" text-anchor="end" font-weight="600">lru</text>
-<rect x="170" y="586" width="89.9" height="13" rx="2" fill="#ffd8a8"/><text x="264.9" y="597">25.5 MB</text>
-<rect x="170" y="602" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="613" font-weight="600">15.6 MB</text>
-<rect x="170" y="618" width="245.4" height="13" rx="2" fill="#c9b458"/><text x="420.4" y="629">69.6 MB</text>
-<rect x="170" y="634" width="95.5" height="13" rx="2" fill="#7d86b8"/><text x="270.5" y="645">27.1 MB</text>
-<rect x="170" y="714" width="75.8" height="13" rx="2" fill="#b5656b"/><text x="250.8" y="725">21.5 MB</text>
+<rect x="170" y="586" width="75.2" height="13" rx="2" fill="#ffd8a8"/><text x="250.2" y="597">24.2 MB</text>
+<rect x="170" y="602" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="613" font-weight="600">17.7 MB</text>
+<rect x="170" y="618" width="244.2" height="13" rx="2" fill="#c9b458"/><text x="419.2" y="629">78.6 MB</text>
+<rect x="170" y="634" width="84.5" height="13" rx="2" fill="#7d86b8"/><text x="259.5" y="645">27.2 MB</text>
+<rect x="170" y="714" width="67.4" height="13" rx="2" fill="#b5656b"/><text x="242.4" y="725">21.7 MB</text>
 <text x="160" y="821.0" text-anchor="end" font-weight="600">set</text>
-<rect x="170" y="744" width="84.9" height="13" rx="2" fill="#ffd8a8"/><text x="259.9" y="755">24.4 MB</text>
-<rect x="170" y="760" width="91.6" height="13" rx="2" fill="#f76707"/><text x="266.6" y="771">26.3 MB</text>
-<rect x="170" y="776" width="345.7" height="13" rx="2" fill="#c9b458"/><text x="520.7" y="787">99.3 MB</text>
-<rect x="170" y="792" width="209.9" height="13" rx="2" fill="#7d86b8"/><text x="384.9" y="803">60.3 MB</text>
-<rect x="170" y="808" width="267.3" height="13" rx="2" fill="#7fa36b"/><text x="442.3" y="819">76.8 MB</text>
+<rect x="170" y="744" width="67.2" height="13" rx="2" fill="#ffd8a8"/><text x="242.2" y="755">19.3 MB</text>
+<rect x="170" y="760" width="87.0" height="13" rx="2" fill="#f76707"/><text x="262.0" y="771">25 MB</text>
+<rect x="170" y="776" width="346.0" height="13" rx="2" fill="#c9b458"/><text x="521.0" y="787">99.4 MB</text>
+<rect x="170" y="792" width="210.3" height="13" rx="2" fill="#7d86b8"/><text x="385.3" y="803">60.4 MB</text>
+<rect x="170" y="808" width="268.0" height="13" rx="2" fill="#7fa36b"/><text x="443.0" y="819">77 MB</text>
 <rect x="170" y="824" width="371.1" height="13" rx="2" fill="#d1a3b5"/><text x="546.1" y="835">107 MB</text>
-<rect x="170" y="840" width="119.4" height="13" rx="2" fill="#4b5d8f"/><text x="294.4" y="851">34.3 MB</text>
+<rect x="170" y="840" width="119.7" height="13" rx="2" fill="#4b5d8f"/><text x="294.7" y="851">34.4 MB</text>
 <rect x="170" y="856" width="55.0" height="13" rx="2" fill="#93a3c8"/><text x="230.0" y="867" font-weight="600">15.8 MB</text>
-<rect x="170" y="872" width="206.1" height="13" rx="2" fill="#b5656b"/><text x="381.1" y="883">59.2 MB</text>
+<rect x="170" y="872" width="207.1" height="13" rx="2" fill="#b5656b"/><text x="382.1" y="883">59.5 MB</text>
 <text x="160" y="979.0" text-anchor="end" font-weight="600">sorted_map</text>
-<rect x="170" y="902" width="55.0" height="13" rx="2" fill="#ffd8a8"/><text x="230.0" y="913" font-weight="600">29 MB</text>
-<rect x="170" y="918" width="59.2" height="13" rx="2" fill="#f76707"/><text x="234.2" y="929">31.2 MB</text>
-<text class="m" x="700" y="1104" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 8.3; best of 5 runs</text>
+<rect x="170" y="902" width="55.0" height="13" rx="2" fill="#ffd8a8"/><text x="230.0" y="913" font-weight="600">29.1 MB</text>
+<rect x="170" y="918" width="59.0" height="13" rx="2" fill="#f76707"/><text x="234.0" y="929">31.2 MB</text>
+<text class="m" x="700" y="1104" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 8.4; best of 5 runs</text>
 </svg>
