@@ -182,7 +182,7 @@ The trial on `claude/selfhost-probe` stays separate. Do not merge it into 1.0.
 1. On the Mac: `xcrun notarytool store-credentials fledge-notary --apple-id <Apple ID> --team-id 2CGDESX4ZX` (an
    app-specific password, never in chat). Without it macOS binaries are signed but not notarized.
 2. Whether WARP and phone emulators are enough, or a Windows PC with a GPU is available.
-3. Our own ChaCha20 (default: no), and approval for changes to the live fledge-index.
+3. Approval for changes to the live fledge-index. (Our own ChaCha20: no, decided 21 December; encryption stays libsodium.)
 4. The written go-ahead to tag v1.0.0 and publish, after the readiness report.
 
 ## Rules
