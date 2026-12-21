@@ -76,7 +76,7 @@ Each item below blocks the tag. The stage numbers refer to [the roadmap](ROADMAP
 - [ ] 04, 11: reclaim memory in system callbacks and long-running loops, including growing text in fields.
 - [ ] 05: cancel running tasks, enforce sharing rules for row fills and let a C library declare thread safety.
 - [ ] 06: deterministic Q16.16 and Q32.32 arithmetic and invariant checks on every change of a struct.
-- [ ] 07: stable exported C ABI and plugin implementations of interfaces loaded at run time through vtables.
+- [x] 07: stable exported C ABI and plugin implementations of interfaces loaded at run time through vtables.
 - [ ] 09: a working public package index with search, installation and validation. Get approval for live changes.
 - [ ] 10, 23: native Windows ARM64 builds, tests, archive, checksum and installation on a clean runner.
 - [ ] 13: shader helper functions taking buffers.
@@ -107,7 +107,7 @@ All original requirements remain in force. The 24-stage roadmap in this director
 - [ ] Compiler semantic parity across JIT, C/AOT, bytecode and interpreter; no known miscompiles or unexplained crashes; regression corpus and deterministic builds.
 - [ ] Memory safety audit: ASan/UBSan/TSan/LSan where supported, lifetime/FFI tests, long-running leak tests.
 - [ ] Concurrency model documented; atomics, races, nested parallelism and error propagation tested on 1–128 threads where hardware permits.
-- [ ] Stable C ABI for `@export` libraries: calling conventions, layout, callbacks, ownership, versioning and C++/Rust/Swift/C# interoperability.
+- [x] Stable C ABI for `@export` libraries: calling conventions, layout, callbacks, ownership, versioning and C++/Rust/Swift/C# interoperability.
 - [ ] Embedding permissions, FFI bypass tests, VM isolation, host-requested termination and hot reload. No mandatory global memory caps or watchdogs.
 - [ ] Package integrity, lockfiles, offline builds, transitive resolution and malicious archive/path tests. Check the public package index end to end.
 - [ ] Compiler scale: 100k/1M lines, incremental rebuild, cache invalidation, import graphs, generics and LSP latency.

@@ -43,13 +43,13 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 ## 07. Native ABI (P0)
 
-- [ ] Acceptance: Stable exported C ABI on ARM64/x64, ownership, callbacks, versioning, C++/Rust/Swift/C# and plugins with vtables.
+- [x] Acceptance: Stable exported C ABI on ARM64/x64, ownership, callbacks, versioning, C++/Rust/Swift/C# and plugins with vtables.
 - Added 20 Dec: Freeze the generated C ABI after checking an independently built client. A plugin adds a type unknown at host build time. Test dispatch, version mismatch and lifetime.
 - Workstream: `c-export`
-- Open. The C11 and C++ clients build against independent declarations. The C++, Rust, Swift and C# hosts
-  check the ABI version before the first call with data. The generated header checks field offsets, size
-  and alignment. See [versioning](../spec/export.md#checking-the-generated-c-abi). Repeat tests/export.sh,
-  tests/export_langs.sh and tests/plugins.sh on the release targets before freezing version 1.
+- State, 21 Dec: done. The owner approved the freeze (21 Dec): C ABI 1 and plugin provider ABI 1 stay the same in 1.x;
+  spec/export.md is stable, interfaces and libfledge stay experimental. tests/export.sh, tests/export_langs.sh and
+  tests/plugins.sh passed on macOS arm64 and x86-64, Linux x64 and arm64, Windows x64 and arm64 in run 50730099556
+  (16dec562); Swift is not on the Windows runners. The tests now fail if the frozen client snapshots or ABI numbers change.
 
 ## 08. Embedding and sandbox (P0)
 
