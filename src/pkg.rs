@@ -1981,6 +1981,20 @@ fn project(create: bool) -> R<Project> {
     Ok(Project { root, text, m, index })
 }
 
+/// The turn of this process in the project of the current folder: an exclusive lock on a file of the cache named
+/// after the project's folder, held until the value is dropped. The lock goes with the process, also when it dies.
+fn project_turn() -> R<std::fs::File> {
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let root = cwd.ancestors().find(|d| d.join("fledge.toml").is_file()).unwrap_or(&cwd);
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let dir = home().join("locks");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
+    let path = dir.join(format!("{}.lock", short(&root.to_string_lossy())));
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    f.lock().map_err(|e| format!("cannot lock {}: {e}", path.display()))?;
+    Ok(f)
+}
+
 /// Write a file through a sibling temporary file. Never unlink the old one
 /// on failure; platforms that cannot replace it must report an error.
 fn write_whole(path: &Path, text: &[u8]) -> R<()> {
@@ -2195,6 +2209,9 @@ pub fn cli(cmd: &str, args: &[String]) -> R<()> {
         if i < args.len() { args.remove(i) } else { String::new() }
     });
     let mut ctx = Ctx::new(offline);
+    // add, remove, update, fetch and vendor read fledge.toml and fledge.lock and write them back: two at once in one
+    // project would lose the change of one, so they take turns
+    let _turn = if matches!(cmd, "add" | "remove" | "update" | "fetch" | "vendor") { Some(project_turn()?) } else { None };
     let r = match cmd {
         "add" => add(&mut ctx, &args, alias),
         "remove" => remove(&mut ctx, &args),
