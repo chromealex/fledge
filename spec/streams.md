@@ -18,6 +18,8 @@ fn main() {
 loop, as above. `csv.err(r)`, `fs.err(l)`, `sqlite.err(q)` and `postgres.err(q)` give "" when nothing went wrong, at any time: in the loop, after it,
 after a `break` and after `stop`.
 
+A second stream type of a module, `Q`, has `q_next` and `q_stop` instead (`fs.Files`: `fs.files_next`).
+
 A module of your own needs no more than `next`; `stop` is optional:
 
 ```

@@ -1,4 +1,5 @@
-//! `for r in q { }` over a stream: a struct whose module has `fn next(q: Q) -> T?` (spec/streams.md). The loop
+//! `for r in q { }` over a stream: a struct whose module has `fn next(q: Q) -> T?`, or `q_next` and `q_stop` for
+//! a second stream type `Q` of a module (spec/streams.md). The loop
 //! becomes the one that a program would write:
 //!
 //!     if true {                      // a block; src/conc.rs takes it away
@@ -24,7 +25,10 @@ impl Checker<'_> {
         let m = format!("`for` loops over an array, a str, a range or a value with a `next`, found {name}");
         let own = home == self.at;
         let write = format!("write `fn next(s: {base}) -> T?`, which gives the next value or none");
-        let Some((takes, ret)) = self.over(home, "next", i, &base) else {
+        // a module with more than one stream names the functions of the others after them: `files_next(w: Files)`
+        let other = format!("{}_", base.to_lowercase());
+        let pre = if !matches!(self.over(home, "next", i, &base), Some((true, _))) && matches!(self.over(home, &format!("{other}next"), i, &base), Some((true, _))) { other.as_str() } else { "" };
+        let Some((takes, ret)) = self.over(home, &format!("{pre}next"), i, &base) else {
             let place = if own { String::new() } else { format!(" in {}", self.files.all[home].path.rsplit('/').next().unwrap()) };
             self.err("FDG0006", asp, if self.files.all[home].std { m } else { format!("{m}; {write}{place}") });
             return None;
@@ -36,7 +40,7 @@ impl Checker<'_> {
         // a generic `next` is known only as it is written
         let optional = match &ret {
             Some(t) => matches!(self.wrap_of(t), Some((_, Wrap { err: None, .. }))),
-            None => self.generic_next(home).is_some_and(|f| matches!(f.ret, Some(TyEx::Opt(..)))),
+            None => pre.is_empty() && self.generic_next(home).is_some_and(|f| matches!(f.ret, Some(TyEx::Opt(..)))),
         };
         if !optional {
             let got = ret.map_or(String::new(), |t| format!(", not {}", self.name(&t)));
@@ -57,7 +61,7 @@ impl Checker<'_> {
         };
         // only the loop knows a value that it made itself; a named one may be read on after a `break`
         let named = matches!(a.k, EK::Var(..) | EK::Field(..) | EK::Index(..));
-        let stop = !named && matches!(self.over(home, "stop", i, &base), Some((true, r)) if r.as_ref().is_none_or(|t| *t == Ty::Void));
+        let stop = !named && matches!(self.over(home, &format!("{pre}stop"), i, &base), Some((true, r)) if r.as_ref().is_none_or(|t| *t == Ty::Void));
         // an empty span: these calls are not in the text, so that editors neither show nor rename them
         let at = Span { e: asp.s, ..asp };
         let call = |f: &str| {
@@ -75,7 +79,7 @@ impl Checker<'_> {
         };
         let st = |k| Stmt { k, sp: asp };
         let some = arm("?ok", Some(vec![(n.to_string(), nsp)]), std::mem::take(body));
-        let each = SK::Match(Match { on: call("next"), arms: vec![some, arm("?else", None, vec![st(SK::Break)])] });
+        let each = SK::Match(Match { on: call(&format!("{pre}next")), arms: vec![some, arm("?else", None, vec![st(SK::Break)])] });
         let yes = || made(EK::Bool(true), asp, Ty::Bool);
         self.scopes.push(vec![]);
         let q = std::mem::replace(a, made(EK::Known, asp, Ty::Err));
@@ -85,7 +89,7 @@ impl Checker<'_> {
         self.scopes.last_mut().unwrap().push(Local { name: STREAM.into(), id, mutable: false, kw: None });
         let mut block = vec![st(SK::While(yes(), vec![st(each)]))];
         if stop {
-            block.push(st(SK::Expr(call("stop"))));
+            block.push(st(SK::Expr(call(&format!("{pre}stop")))));
         }
         block.iter_mut().for_each(|s| self.stmt(s));
         self.scopes.pop();
