@@ -1306,8 +1306,31 @@ __attribute__((malloc)) static void *tn_big(size_t n) {
 }
 static void tn_unmap(void *p, size_t n) { (void)n; free(p); }
 #else
-static void tn_unmap(void *p, size_t n) { TN_UNROOT(p, n); munmap(p, n); }
+// A few freed blocks of one TN_BIG each stay mapped for the next tn_big of that size: a loop that makes and drops
+// a text of 1 to 2 MB in each round (a piece of a file, its encryption) then touches no new pages. Any thread takes
+// them; at most TN_BIG_KEPT, so they hold 8 MB at most.
+#define TN_BIG_KEPT 4
+TN_VAR void *tn_big_kept[TN_BIG_KEPT];
+static void tn_unmap_now(void *p, size_t n) { TN_UNROOT(p, n); munmap(p, n); }
+static void tn_unmap(void *p, size_t n) {
+#ifndef TN_ASAN
+    if (n == TN_BIG)
+        for (int i = 0; i < TN_BIG_KEPT; i++) {
+            void *none = 0;
+            if (__atomic_compare_exchange_n(&tn_big_kept[i], &none, p, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) return;
+        }
+#endif
+    TN_UNROOT(p, n);
+    munmap(p, n);
+}
 __attribute__((malloc)) static void *tn_big(size_t n) {
+#ifndef TN_ASAN
+    if (tn_round(n) == TN_BIG)
+        for (int i = 0; i < TN_BIG_KEPT; i++) {
+            void *k = __atomic_exchange_n(&tn_big_kept[i], 0, __ATOMIC_ACQUIRE);
+            if (k) return memset(k, 0, n); // zeroed as from mmap, as far as asked
+        }
+#endif
     n = tn_round(n);
     char *p = mmap(0, n + TN_BIG, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (p == MAP_FAILED) return 0;
@@ -1814,7 +1837,7 @@ static void *tn_resize_rs(void *p, size_t old, size_t n, tn_side *rs) {
         int cur, max;
         if (mach_vm_remap(mach_task_self_, &to, tn_round(old < n ? old : n), 0, TN_VM_FIXED_OVERWRITE, mach_task_self_, (uint64_t)(uintptr_t)p, 0, &cur, &max, 1) != 0)
             memcpy(q, p, old < n ? old : n);
-        tn_unmap(p, tn_round(old));
+        tn_unmap_now(p, tn_round(old)); // its pages may now be q's: never kept for another block
 #else // no mremap: copy the pages
         if (!q) tn_panic(10, 0, 0, 0);
         memcpy(q, p, old < n ? old : n);
