@@ -1360,6 +1360,11 @@ impl<'a> C<'a> {
         let ps: Vec<String> = (0..f.nparams).map(|k| format!("{} v{k}", self.dty(&f.locals[k]))).collect();
         format!("{} {}({})", self.ty(&f.ret_ty), self.names[i], if ps.is_empty() { "void".into() } else { ps.join(", ") })
     }
+    /// A function of std/math that is libm's (see crate::inline::libm): calling it changes nothing else.
+    fn libm_call(&self, f: usize) -> bool {
+        let g = &self.p.funcs[f];
+        !self.trace && g.ext.as_ref().is_some_and(|x| crate::inline::libm(x) || crate::inline::pure(x)) && self.p.std_at(g.sp) == Some("math")
+    }
     pub fn tmp(&mut self, t: &Ty, v: String) -> String {
         self.n += 1;
         let t = self.ty(t);
@@ -2715,6 +2720,10 @@ impl<'a> C<'a> {
                 if e.ty == Ty::Void {
                     self.line(format!("{call};"));
                     String::new()
+                } else if self.libm_call(*f) {
+                    // no side effects: math.pow(x, 1.5)+math.exp(-x) stays one expression, and clang adds each
+                    // result as it comes instead of keeping them all to the end
+                    self.inline(&e.ty, call)
                 } else {
                     self.tmp(&e.ty, call)
                 }
