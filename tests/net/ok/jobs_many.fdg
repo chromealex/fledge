@@ -1,0 +1,72 @@
+// Many jobs at once: those that are due run in batches while others are added and cancelled (std/jobs.c).
+use jobs
+
+fn add(all: atomic, n: long) {
+	atomic_add(all, n)
+}
+
+test "twenty thousand jobs, due now and soon, all run once" {
+	let all = atomic(0)
+	for i in 0..20000 {
+		jobs.after(f64(i%20)/1000.0, () => add(all, 1))
+	}
+	jobs.wait()
+	assert atomic_get(all)==20000
+	assert jobs.count()==0
+}
+
+test "cancelled jobs do not run, and cancel says so once" {
+	let all = atomic(0)
+	let js: [jobs.Job] = []
+	for i in 0..4000 {
+		push(js, jobs.after(0.05, () => add(all, 1)))
+	}
+	assert jobs.count()==4000
+	for k in 0..2000 {
+		assert jobs.cancel(js[2*k])
+	}
+	for k in 0..2000 {
+		assert !jobs.cancel(js[2*k])
+	}
+	jobs.wait()
+	assert atomic_get(all)==2000
+	for j in js {
+		assert !jobs.cancel(j)
+	}
+}
+
+test "a job that is cancelled while due runs at most once" {
+	let all = atomic(0)
+	let js: [jobs.Job] = []
+	for i in 0..5000 {
+		push(js, jobs.after(0.0, () => add(all, 1)))
+	}
+	var stopped = 0
+	for j in js {
+		if jobs.cancel(j) {
+			stopped += 1
+		}
+	}
+	jobs.wait()
+	assert atomic_get(all)+stopped>=5000
+	assert atomic_get(all)<=5000
+	assert jobs.count()==0
+}
+
+test "every jobs between many others" {
+	let ticks = atomic(0)
+	let all = atomic(0)
+	let t = jobs.every(0.002, () => add(ticks, 1))
+	for i in 0..10000 {
+		jobs.after(f64(i%30)/1000.0, () => add(all, 1))
+	}
+	while atomic_get(all)<10000 {
+	}
+	assert jobs.cancel(t)
+	jobs.wait()
+	assert atomic_get(ticks)>=1
+}
+
+fn main() {
+	print("jobs_many")
+}
