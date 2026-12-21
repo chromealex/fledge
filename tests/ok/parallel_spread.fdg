@@ -1,0 +1,72 @@
+// parallel for over a big fresh array (its parts are taken spread over the range), sums of long int arrays
+// (added up on several threads), and float to int in loops that clang turns into vectors.
+fn isqrt_sum(n: int) -> long {
+	var s: long = 0
+	for i in 0..n {
+		s += long(int(sqrt(f64(i))))
+	}
+	return s
+}
+
+test "every slot of a big fresh array once" {
+	let n = 3_000_017
+	let out = array(n, 0)
+	let k = 7
+	parallel for i in 0..n {
+		out[i] = int(sqrt(f64(i)))+k
+	}
+	assert sum(out)==isqrt_sum(n)+long(n)*7
+	assert out[0]==7
+	assert out[n-1]==int(sqrt(f64(n-1)))+7
+}
+
+test "sums of long arrays of every int kind" {
+	let n = 2_500_003
+	let a = array(n, 0)
+	let b: [long] = array(n, 0)
+	let c: [u8] = array(n, 0)
+	let d: [u64] = array(n, u64(0))
+	for i in 0..n {
+		a[i] = i%1000-500
+		b[i] = long(i)*1_000_003
+		c[i] = i%251
+		d[i] = u64(i)*0x9E3779B97F4A7C15
+	}
+	var sa: long = 0
+	var sb: long = 0
+	var sc: long = 0
+	var sd: u64 = 0
+	for i in 0..n {
+		sa += long(a[i])
+		sb += b[i]
+		sc += long(c[i])
+		sd += d[i]
+	}
+	assert sum(a)==sa
+	assert sum(b)==sb
+	assert sum(c)==sc
+	assert sum(d)==sd
+}
+
+test "float to int saturates in a loop" {
+	let xs = [0.0, -0.5, 1.9, -1.9, 2147483647.5, 2147483648.0, -2147483648.9, -2147483649.0, 1e300, -1e300, 0.0/0.0, 9.3e18, -9.3e18]
+	let small = array(len(xs), 0)
+	let big: [long] = array(len(xs), long(0))
+	for i in 0..len(xs) {
+		small[i] = int(xs[i])
+		big[i] = long(xs[i])
+	}
+	let want = [0, 0, 1, -1, 2147483647, 2147483647, -2147483648, -2147483648, 2147483647, -2147483648, 0, 2147483647, -2147483648]
+	for i in 0..len(xs) {
+		assert small[i]==want[i]
+	}
+	assert big[4]==2147483647
+	assert big[8]==9223372036854775807
+	assert big[9]==-9223372036854775808
+	assert big[10]==0
+	assert big[11]==9223372036854775807
+	assert big[12]==-9223372036854775808
+}
+
+fn main() {
+}
