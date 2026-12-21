@@ -796,31 +796,31 @@ The tables of math, random and encoding further down are newer: encoding/numbers
 
 ## math
 
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.6; median of 3 runs. 5 million points through sin, cos, tan, atan2, hypot, asin (trig), and pow, exp, the logarithms and rounding (explog). All compiled versions call libm; Node and Bun have their own sin and cos.
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 7.6; best of 5 runs. 5 million points through sin, cos, tan, atan2, hypot, asin (trig), and pow, exp, the logarithms and rounding (explog). All compiled versions call libm; Node and Bun have their own sin and cos.
 
 ### Compiled: run time, seconds
 
-<!-- chart: math-time unit=" s" title="math: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.7; best of 5 runs" -->
+<!-- chart: math-time unit=" s" title="math: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 7.6; best of 5 runs" -->
 ![math: run time, compiled](../charts/math-time.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| explog | 🔴 0.0892 | 🔴 0.0917 | 🟢 **0.0814** | 0.0856 |
-| trig | 0.0939 | 🔴 0.133 | 🟢 **0.0851** | 0.0879 |
+| explog | 0.0856 | 🔴 0.0903 | 🟢 **0.081** | 0.0855 |
+| trig | 0.0875 | 🔴 0.105 | 🟢 **0.0843** | 0.0872 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: math-memory unit=" MB" title="math: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.7; best of 5 runs" -->
+<!-- chart: math-memory unit=" MB" title="math: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 7.6; best of 5 runs" -->
 ![math: peak memory, compiled](../charts/math-memory.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
 | explog | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.3 | 🟢 **1.2** |
-| trig | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.3 | 🟢 **1.2** |
+| trig | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.4 | 🟢 **1.2** |
 
 ### Compiled: size of the program, KB
 
-<!-- chart: math-size unit=" KB" title="math: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.7; best of 5 runs; Fledge sizes: 21 December 2026, bench/sizes.py" -->
+<!-- chart: math-size unit=" KB" title="math: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 7.6; best of 5 runs" -->
 ![math: program size](../charts/math-size.svg)
 
 | | fledge --release | fledge | rust | c |
@@ -830,23 +830,23 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.6; median of 3 runs. 5 millio
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: math-interp-time unit=" s" title="math: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.7; best of 5 runs" -->
+<!-- chart: math-interp-time unit=" s" title="math: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 7.6; best of 5 runs" -->
 ![math: run time, interpreters](../charts/math-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| explog | 1.45 | 0.0959 | 🔴 2.13 | 0.554 | 0.324 | 0.101 | 0.832 | 🟢 **0.0698** | 1.33 |
-| trig | 1.35 | 0.136 | 🔴 1.9 | 0.469 | 0.24 | 0.13 | 0.715 | 🟢 **0.0944** | 1.21 |
+| explog | 1.11 | 0.0932 | 🔴 2.12 | 0.558 | 0.326 | 0.101 | 0.825 | 🟢 **0.0696** | 1.32 |
+| trig | 1.18 | 0.117 | 🔴 1.91 | 0.47 | 0.244 | 0.13 | 0.708 | 🟢 **0.0933** | 1.21 |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: math-interp-memory unit=" MB" title="math: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.7; best of 5 runs" -->
+<!-- chart: math-interp-memory unit=" MB" title="math: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 7.6; best of 5 runs" -->
 ![math: peak memory, interpreters](../charts/math-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| explog | 5.0 | 9.7 | 10.4 | 22.0 | 🔴 36.7 | 24.9 | 🟢 **1.4** | 1.6 | 13.9 |
-| trig | 4.9 | 8.8 | 10.4 | 22.0 | 🔴 36.9 | 24.3 | 🟢 **1.4** | 1.6 | 13.1 |
+| explog | 6.5 | 12.2 | 10.4 | 22.1 | 🔴 37.1 | 24.8 | 🟢 **1.4** | 1.6 | 13.4 |
+| trig | 6.6 | 12.4 | 10.3 | 22.0 | 🔴 37.3 | 24.3 | 🟢 **1.5** | 1.6 | 14.2 |
 
 ### Size of the source: lines / tokens
 
@@ -1060,33 +1060,33 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.7; median of 3 runs. A millio
 
 ## unicode
 
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.4; median of 3 runs. Upper and lower case of 16 MB in nine scripts (case), NFC of the same text decomposed (nfc), code points, display width and letters (count). Rust: std, unicode-normalization 0.1, unicode-width 0.2. C and Lua have no Unicode tables without a library such as ICU.
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1; best of 5 runs. Upper and lower case of 16 MB in nine scripts (case), NFC of the same text decomposed (nfc), code points, display width and letters (count). Rust: std, unicode-normalization 0.1, unicode-width 0.2. C and Lua have no Unicode tables without a library such as ICU.
 
 ### Compiled: run time, seconds
 
-<!-- chart: unicode-time unit=" s" title="unicode: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 15.6; best of 5 runs" -->
+<!-- chart: unicode-time unit=" s" title="unicode: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1; best of 5 runs" -->
 ![unicode: run time, compiled](../charts/unicode-time.svg)
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| case | 🟢 **0.109** | 0.149 | 🔴 0.215 |
-| count | 🟢 **0.133** | 0.184 | 🔴 0.202 |
-| nfc | 🟢 **0.103** | 0.127 | 🔴 0.198 |
+| case | 🟢 **0.101** | 0.125 | 🔴 0.216 |
+| count | 🟢 **0.134** | 0.188 | 🔴 0.199 |
+| nfc | 🟢 **0.0974** | 0.114 | 🔴 0.195 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: unicode-memory unit=" MB" title="unicode: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 15.6; best of 5 runs" -->
+<!-- chart: unicode-memory unit=" MB" title="unicode: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1; best of 5 runs" -->
 ![unicode: peak memory, compiled](../charts/unicode-memory.svg)
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| case | 🔴 81.5 | 🔴 81.4 | 🟢 **49.5** |
-| count | 🔴 82.4 | 🔴 82.4 | 🟢 **17.5** |
-| nfc | 🔴 67.8 | 🔴 67.8 | 🟢 **36.0** |
+| case | 49.3 | 49.3 | 49.4 |
+| count | 17.3 | 17.3 | 17.5 |
+| nfc | 35.7 | 35.8 | 35.9 |
 
 ### Compiled: size of the program, KB
 
-<!-- chart: unicode-size unit=" KB" title="unicode: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 15.6; best of 5 runs; Fledge sizes: 21 December 2026, bench/sizes.py" -->
+<!-- chart: unicode-size unit=" KB" title="unicode: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1; best of 5 runs" -->
 ![unicode: program size](../charts/unicode-size.svg)
 
 | | fledge --release | fledge | rust |
@@ -1097,25 +1097,25 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.4; median of 3 runs. Upper an
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: unicode-interp-time unit=" s" title="unicode: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 15.6; best of 5 runs" -->
+<!-- chart: unicode-interp-time unit=" s" title="unicode: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1; best of 5 runs" -->
 ![unicode: run time, interpreters](../charts/unicode-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| case | 0.291 | 🟢 **0.151** | 0.192 | 0.254 | 0.287 | 0.18 | 🔴 0.315 |
-| count | 🔴 0.941 | 🟢 **0.192** | 🔴 0.917 | 0.252 | – | – | – |
-| nfc | 0.203 | 🟢 **0.128** | 0.367 | 0.24 | 0.214 | 0.156 | 🔴 1.15 |
+| case | 0.196 | 🟢 **0.129** | 0.194 | 0.256 | 0.289 | 0.18 | 🔴 0.315 |
+| count | 0.748 | 🟢 **0.19** | 🔴 0.9 | 0.247 | – | – | – |
+| nfc | 0.156 | 🟢 **0.117** | 0.363 | 0.237 | 0.216 | 0.155 | 🔴 1.13 |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: unicode-interp-memory unit=" MB" title="unicode: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 15.6; best of 5 runs" -->
+<!-- chart: unicode-interp-memory unit=" MB" title="unicode: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.1; best of 5 runs" -->
 ![unicode: peak memory, interpreters](../charts/unicode-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| case | 101.1 | 90.3 | 🔴 227.4 | 🟢 **54.3** | 129.0 | 86.4 | 78.3 |
-| count | 86.0 | 🔴 91.7 | 68.4 | 🟢 **38.9** | – | – | – |
-| nfc | 71.5 | 77.6 | 🔴 169.4 | 85.7 | 153.7 | 87.8 | 🟢 **52.7** |
+| case | 🟢 **55.2** | 61.5 | 🔴 227.5 | 🟢 **54.1** | 128.9 | 86.3 | 78.5 |
+| count | 🟢 **23.2** | 29.3 | 🔴 68.5 | 38.5 | – | – | – |
+| nfc | 🟢 **41.6** | 47.8 | 🔴 169.5 | 85.6 | 154.4 | 87.8 | 52.2 |
 
 ### Size of the source: lines / tokens
 
@@ -2416,39 +2416,39 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 19.1; median of 3 runs. parse: 1
 
 ## collections
 
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.9; best of 5 runs. One workload per structure, keys from the same seeded generator in every language (x = x * 48271 % 2147483647). set: 2M adds, 2M lookups, 500k removes of ints below 1M. deque: 10M push_back, 3.3M push_front, 5M pop_front, 2M pop_back. heap: 2M pushes, a pop after every second, then all popped. sorted_map: 500k sets, 500k gets, 100k removes, 10k ranges of 1000, then all keys in order. counter: 5M ints below 100k, the 5 most common. lru: capacity 50k, 3M gets of keys below 100k, put on a miss. Rust: std HashSet (SipHash), VecDeque, BinaryHeap, BTreeMap, HashMap, and an LRU in Vecs as in Fledge (std has none). C++: unordered_set, deque, priority_queue, map, unordered_map, list + unordered_map. Interpreters: their own structure (Python set, deque, heapq, Counter, OrderedDict; PHP arrays, SplDoublyLinkedList, SplMinHeap; JS Set, Map; Lua tables; Ruby Set, Array, Hash); none of them has a sorted map, and JS, Lua have no deque or heap. JS has no LRU: the Map idiom (delete, set, keys().next()) took 24 s in Node and was left out. Other compiled languages (bench/langs.py): C# HashSet, LinkedList (.NET has no deque), PriorityQueue, SortedSet of (key, value) by key (SortedDictionary has no range search; GetViewBetween), Dictionary, LinkedList + Dictionary LRU. Java HashSet, ArrayDeque, PriorityQueue, TreeMap, HashMap, LinkedHashMap in access order; Kotlin the same through its own HashSet, ArrayDeque, HashMap and java.util for the rest (boxed Integers). Go map, container/list (no array deque in the standard library), container/heap, github.com/google/btree (no sorted map in the standard library), map + slices.Sort, container/list + map LRU. Swift Set, Dictionary, Deque and Heap from Apple's swift-collections (none in the standard library), no sorted map (neither has one: left out), LRU in arrays as in Rust. Zig std.AutoHashMap, std.Deque, std.PriorityQueue, LRU in arrays with an array hash map (std.AutoHashMap keeps a tombstone per removed key and took 11 s); no sorted map (std.Treap has no lower-bound search: left out). Zig uses std.heap.smp_allocator. Times are whole processes, so JVM and .NET start-up and JIT warm-up count.
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.9; best of 5 runs. One workload per structure, keys from the same seeded generator in every language (x = x * 48271 % 2147483647). set: 2M adds, 2M lookups, 500k removes of ints below 1M. deque: 10M push_back, 3.3M push_front, 5M pop_front, 2M pop_back. heap: 2M pushes, a pop after every second, then all popped. sorted_map: 500k sets, 500k gets, 100k removes, 10k ranges of 1000, then all keys in order. counter: 5M ints below 100k, the 5 most common. lru: capacity 50k, 3M gets of keys below 100k, put on a miss. Rust: std HashSet (SipHash), VecDeque, BinaryHeap, BTreeMap, HashMap, and an LRU in Vecs as in Fledge (std has none). C++: unordered_set, deque, priority_queue, map, unordered_map, list + unordered_map. Interpreters: their own structure (Python set, deque, heapq, Counter, OrderedDict; PHP arrays, SplDoublyLinkedList, SplMinHeap; JS Set, Map; Lua tables; Ruby Set, Array, Hash); none of them has a sorted map, and JS, Lua have no deque or heap. JS has no LRU: the Map idiom (delete, set, keys().next()) took 24 s in Node and was left out. Other compiled languages (bench/langs.py): C# HashSet, LinkedList (.NET has no deque), PriorityQueue, SortedSet of (key, value) by key (SortedDictionary has no range search; GetViewBetween), Dictionary, LinkedList + Dictionary LRU. Java HashSet, ArrayDeque, PriorityQueue, TreeMap, HashMap, LinkedHashMap in access order; Kotlin the same through its own HashSet, ArrayDeque, HashMap and java.util for the rest (boxed Integers). Go map, container/list (no array deque in the standard library), container/heap, github.com/google/btree (no sorted map in the standard library), map + slices.Sort, container/list + map LRU. Swift Set, Dictionary, Deque and Heap from Apple's swift-collections (none in the standard library), no sorted map (neither has one: left out), LRU in arrays as in Rust. Zig std.AutoHashMap, std.Deque, std.PriorityQueue, LRU in arrays with an array hash map (std.AutoHashMap keeps a tombstone per removed key and took 11 s); no sorted map (std.Treap has no lower-bound search: left out). Zig uses std.heap.smp_allocator. Times are whole processes, so JVM and .NET start-up and JIT warm-up count.
 
 ### Compiled: run time, seconds
 
-<!-- chart: collections-time unit=" s" title="collections: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.9; best of 5 runs" -->
+<!-- chart: collections-time unit=" s" title="collections: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.9; best of 5 runs" -->
 ![collections: run time, compiled](../charts/collections-time.svg)
 
 | | fledge --release | fledge | rust | c++ | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| counter | 0.0343 | 0.0492 | 0.0488 | 🟢 **0.0304** | 0.0885 | 0.0531 | 0.132 | 🔴 0.175 | 0.0567 | 0.112 | 0.0745 |
-| deque | 🟢 **0.0305** | 0.0578 | 🟢 **0.031** | 0.0352 | 🔴 0.823 | 🔴 0.813 | 0.124 | 0.17 | 0.505 | 0.164 | 0.0489 |
-| heap | 0.124 | 0.146 | 0.119 | 0.142 | 0.395 | 0.202 | 🔴 0.496 | 🔴 0.506 | 0.362 | 🟢 **0.115** | 0.162 |
-| lru | 🟢 **0.0838** | 0.109 | 0.112 | 🔴 0.256 | 0.187 | 0.174 | 0.149 | 0.151 | 0.189 | 0.184 | 0.159 |
-| set | 🟢 **0.0598** | 0.083 | 0.0782 | 0.219 | 0.0859 | 0.0664 | 🔴 0.225 | 🔴 0.231 | 0.112 | 0.116 | 0.0884 |
-| sorted_map | 🟢 **0.113** | 0.124 | 0.122 | 0.287 | 🔴 0.751 | 0.56 | 0.589 | 0.602 | 0.195 | – | – |
+| counter | 🟢 **0.0581** | 0.0864 | 0.0797 | 0.0611 | 0.173 | 0.102 | 0.355 | 🔴 0.495 | 0.0792 | 0.206 | 0.112 |
+| deque | 0.0796 | 0.11 | 🟢 **0.0397** | 0.0554 | 🔴 1.28 | 🔴 1.25 | 0.252 | 0.37 | 0.936 | 0.203 | 0.0808 |
+| heap | 0.158 | 0.23 | 🟢 **0.153** | 0.215 | 0.561 | 0.319 | 🔴 0.986 | 🔴 1 | 0.623 | 0.192 | 0.242 |
+| lru | 🟢 **0.0805** | 0.1 | 0.12 | 🔴 0.36 | 0.216 | 0.205 | 0.181 | 0.182 | 0.239 | 0.198 | 0.173 |
+| set | 🟢 **0.0612** | 0.086 | 0.0814 | 0.247 | 0.0919 | 0.0685 | 0.268 | 🔴 0.28 | 0.124 | 0.116 | 0.0887 |
+| sorted_map | 🟢 **0.108** | 0.127 | 0.13 | 0.324 | 🔴 0.836 | 0.654 | 0.714 | 0.723 | 0.21 | – | – |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: collections-memory unit=" MB" title="collections: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.9; best of 5 runs" -->
+<!-- chart: collections-memory unit=" MB" title="collections: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.9; best of 5 runs" -->
 ![collections: peak memory, compiled](../charts/collections-memory.svg)
 
 | | fledge --release | fledge | rust | c++ | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| counter | 7.7 | 7.7 | 4.2 | 6.5 | 43.4 | 10.4 | 115.0 | 🔴 159.8 | 6.8 | 6.3 | 🟢 **3.8** |
-| deque | 65.2 | 65.2 | 38.4 | 🟢 **25.5** | 379.0 | 347.6 | 330.6 | 329.5 | 🔴 455.1 | 87.8 | 55.5 |
-| heap | 6.3 | 6.3 | 🟢 **5.3** | 9.0 | 51.3 | 19.7 | 🔴 86.2 | 🔴 87.5 | 19.7 | 9.5 | 8.5 |
-| lru | 6.2 | 6.2 | 7.0 | 12.2 | 57.3 | 26.8 | 🔴 142.5 | 🔴 144.3 | 18.0 | 6.1 | 🟢 **4.9** |
-| set | 17.2 | 17.3 | 🟢 **11.5** | 53.3 | 69.0 | 37.0 | 🔴 157.9 | 🔴 158.4 | 18.1 | 18.2 | 16.6 |
-| sorted_map | 21.8 | 21.8 | 🟢 **8.5** | 21.8 | 66.3 | 31.3 | 🔴 80.5 | 🔴 82.1 | 12.2 | – | – |
+| counter | 7.8 | 7.8 | 4.2 | 6.8 | 44.2 | 11.0 | 115.5 | 🔴 160.9 | 6.9 | 6.3 | 🟢 **3.8** |
+| deque | 65.2 | 65.2 | 38.4 | 🟢 **25.8** | 380.7 | 342.6 | 326.7 | 330.5 | 🔴 457.9 | 88.0 | 55.5 |
+| heap | 5.6 | 5.6 | 🟢 **5.3** | 9.1 | 52.2 | 19.8 | 🔴 88.0 | 🔴 89.8 | 19.0 | 9.5 | 8.5 |
+| lru | 6.2 | 6.2 | 7.0 | 21.3 | 57.5 | 26.8 | 🔴 143.3 | 🔴 144.8 | 18.3 | 6.1 | 🟢 **4.9** |
+| set | 17.2 | 17.2 | 🟢 **11.5** | 53.6 | 69.2 | 37.1 | 🔴 159.2 | 🔴 158.6 | 18.0 | 18.2 | 16.6 |
+| sorted_map | 21.2 | 21.3 | 🟢 **8.7** | 22.1 | 66.5 | 31.3 | 🔴 81.8 | 🔴 82.6 | 12.2 | – | – |
 
 ### Compiled: size of the program, KB
 
-<!-- chart: collections-size unit=" KB" title="collections: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.9; best of 5 runs; Fledge sizes: 21 December 2026, bench/sizes.py" -->
+<!-- chart: collections-size unit=" KB" title="collections: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.9; best of 5 runs" -->
 ![collections: program size](../charts/collections-size.svg)
 
 | | fledge --release | fledge | rust | c++ | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
@@ -2462,31 +2462,31 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.9; best of 5 runs. One worklo
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: collections-interp-time unit=" s" title="collections: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.9; best of 5 runs" -->
+<!-- chart: collections-interp-time unit=" s" title="collections: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.9; best of 5 runs" -->
 ![collections: run time, interpreters](../charts/collections-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| counter | 0.258 | 🟢 **0.0553** | 🔴 1.24 | 0.173 | 0.552 | 0.249 | 0.171 | 0.0758 | 0.494 |
-| deque | 0.784 | 🟢 **0.0616** | 🔴 1.91 | 0.608 | – | – | – | – | 1.23 |
-| heap | 1.15 | 🟢 **0.151** | 🔴 1.76 | 0.618 | – | – | – | – | – |
-| lru | 1.03 | 🟢 **0.117** | 1.09 | 🔴 1.99 | – | – | – | – | 0.521 |
-| set | 0.319 | 0.0873 | 🔴 1.38 | 0.212 | 0.606 | 0.341 | 0.145 | 🟢 **0.0845** | 0.627 |
-| sorted_map | 🔴 0.515 | 🟢 **0.13** | – | – | – | – | – | – | – |
+| counter | 0.498 | 🟢 **0.125** | 🔴 2.69 | 0.452 | 1.03 | 0.492 | 0.259 | 🟢 **0.122** | 0.96 |
+| deque | 1.05 | 🟢 **0.0909** | 🔴 2.69 | 0.89 | – | – | – | – | 1.57 |
+| heap | 1.6 | 🟢 **0.275** | 🔴 3.36 | 1.16 | – | – | – | – | – |
+| lru | 0.918 | 🟢 **0.11** | 1.29 | 🔴 2.09 | – | – | – | – | 0.585 |
+| set | 0.347 | 🟢 **0.0882** | 🔴 1.45 | 0.243 | 0.685 | 0.372 | 0.167 | 🟢 **0.0885** | 0.756 |
+| sorted_map | 🔴 0.516 | 🟢 **0.136** | – | – | – | – | – | – | – |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: collections-interp-memory unit=" MB" title="collections: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.9; best of 5 runs" -->
+<!-- chart: collections-interp-memory unit=" MB" title="collections: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.9; best of 5 runs" -->
 ![collections: peak memory, interpreters](../charts/collections-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| counter | 12.7 | 14.2 | 23.9 | 30.1 | 44.0 | 🔴 46.3 | 7.5 | 🟢 **3.8** | 21.1 |
-| deque | 123.3 | 🟢 **71.4** | 🔴 255.5 | 215.4 | – | – | – | – | 🟢 **71.6** |
-| heap | 26.6 | 🟢 **13.4** | 🔴 58.1 | 38.6 | – | – | – | – | – |
-| lru | 22.7 | 🟢 **12.8** | 🔴 56.3 | 27.0 | – | – | – | – | 21.5 |
-| set | 21.9 | 23.7 | 99.3 | 60.1 | 76.1 | 🔴 106.5 | 34.3 | 🟢 **15.8** | 59.0 |
-| sorted_map | 🟢 **27.9** | 🔴 29.0 | – | – | – | – | – | – | – |
+| counter | 14.6 | 16.9 | 24.4 | 30.9 | 🔴 46.2 | 🔴 45.9 | 8.6 | 🟢 **3.8** | 22.8 |
+| deque | 126.0 | 🟢 **74.0** | 🔴 255.9 | 216.2 | – | – | – | – | 🟢 **72.5** |
+| heap | 20.2 | 🟢 **15.6** | 🔴 58.5 | 39.3 | – | – | – | – | – |
+| lru | 25.4 | 🟢 **15.5** | 🔴 71.9 | 27.1 | – | – | – | – | 22.5 |
+| set | 24.2 | 26.2 | 99.4 | 60.5 | 77.3 | 🔴 106.6 | 34.3 | 🟢 **15.8** | 59.8 |
+| sorted_map | 🟢 **29.1** | 🔴 31.2 | – | – | – | – | – | – | – |
 
 ### Size of the source: lines / tokens
 
