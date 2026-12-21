@@ -1,6 +1,7 @@
 # Fledge 1.0: release criteria
 
-1.0 ships when every box below is checked. A benchmark loss, an equal result or a regression blocks 1.0.
+1.0 ships when every box below is checked. A benchmark loss needs its reason in bench/losses-notes.md (the owner,
+21 Dec); a regression blocks 1.0. The release is a git tag only: nothing is signed, notarized or published.
 Repeat the comparisons on a quiet machine on the exact release commit.
 
 ## Must have
@@ -49,11 +50,13 @@ Repeat the comparisons on a quiet machine on the exact release commit.
 - [ ] **COMPATIBILITY.md**: what 1.0 promises not to break (language, std, CLI, FDG codes), what is experimental,
       editions, deprecation (claude/release-extras).
 - [ ] **Reproducible benchmarks**: `bench/reproduce.sh` regenerates the tables and charts on any machine (claude/release-extras).
-- [ ] **Signed and notarized macOS binaries** (Developer ID, hardened runtime). Windows stays unsigned (the owner, 18 Dec).
+- Moved to 1.x (the owner, 21 Dec: the release is a git tag only): **Signed and notarized macOS binaries** (Developer ID,
+  hardened runtime). Windows stays unsigned (the owner, 18 Dec).
 
 ## Also in 1.0 (owner, 18 Dec, 13:43 UTC): tag waits for these
 
-- [ ] **Beat or tie the best rival in every benchmark**. Run `python3 bench/losses.py --require-first --allow-ties` before tagging.
+- [ ] **Beat or tie the best rival in every benchmark, or give the reason** (the owner, 21 Dec: 1.0 ships with a
+      documented list of losses in bench/losses-notes.md). Run `python3 bench/losses.py --require-first --allow-ties` before tagging.
       Check each table's main result, each chart's baseline and both Fledge builds for channels.
       A difference up to 3% of the larger magnitude counts as a tie. Report every gap in bench/LOSSES.md.
       No benchmark-specific shortcuts or weaker checks. Keep workloads and result validation equivalent.
@@ -96,8 +99,8 @@ Each item below blocks the tag. The stage numbers refer to [the roadmap](ROADMAP
 
 ## Release itself
 
-Tagging v1.0.0 and publishing the GitHub release need the owner's approval; everything up to that is prepared on
-branches and merged into the integration branch.
+Tagging v1.0.0 needs the owner's approval. The release is the tag (the owner, 21 Dec): no GitHub release, no signed
+or notarized binaries and no change to the live fledge-index are published with it.
 
 
 ## Revision 2 — approved 18 December 2026
@@ -117,7 +120,7 @@ All original requirements remain in force. The 24-stage roadmap in this director
 - Moved to 1.x (the owner, 19 Dec): AIVERSE integration demo (not full port): 1M ECS entities, 10k scripts, jobs, SIMD, networking, serialization, hot reload, native callbacks, debugger, 3D scenes on Metal/Vulkan/D3D12 and 1040 shader blocks.
 - [ ] Platform acceptance: macOS arm64/x64, Linux arm64/x64, Windows arm64/x64; iOS/Android arm64 and WebAssembly cross-build and runtime; graphics where applicable.
 - [ ] Performance: cold start, p99 latency, allocator, scaling, energy where measurable, shader compilation, incremental build; equivalent semantics and reproducible measurements.
-- [ ] Release artifacts verified on clean machines, signed/notarized macOS, checksums, docs, compatibility policy, final readiness report and owner approval.
+- [ ] Release artifacts verified on clean machines (signing moved to 1.x on 21 Dec), checksums, docs, compatibility policy, final readiness report and owner approval.
 
 Every stage requires implementation, tests, commit and handoff documenting architecture/API, changed files, results, limitations and next steps. Independent stages may run concurrently. Merge only after green full tests; never force-push main. Experimental features must be explicitly marked. No benchmark-specific shortcuts or weakened checks.
 

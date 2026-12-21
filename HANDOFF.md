@@ -1,4 +1,4 @@
-# Fledge 1.0: handoff (20 Dec 2026)
+# Fledge 1.0: handoff (21 Dec 2026)
 
 The state of the 1.0 effort, for whoever picks it up: what is in main, what is open and when it lands, the known limits,
 the owner's decisions, what waits on the owner, the rules, and how to resume. Older states of this file are in git.
@@ -6,9 +6,10 @@ the owner's decisions, what waits on the owner, the rules, and how to resume. Ol
 - The plan: `release-1.0-rev2/` (RELEASE-1.0.md, ROADMAP-1.0.md, ACCEPTANCE.json). Where it contradicts this file, the
   owner's decisions here win.
 - The work queue, with one line for each branch that waits: `~/Projects/fledge-wt/QUEUE.md` on the owner's Mac.
-- **Re-estimate 1.0 after the scope change on 20 Dec.** The 2 to 6 January estimate covered the old scope.
-  Before release: a freeze, 24 hours of random tests without a finding on the final commit, final benchmarks,
-  signing and a readiness report.
+- **The tag: 3 January 2027 at the earliest, 5 January at the latest** (estimate of 21 Dec, with the owner's decisions
+  of that day). Before it: all work in main by 28 Dec, the freeze on 29 Dec, final benchmarks and CI on the frozen
+  commit, 24 hours of random tests without a finding, the evidence and the readiness report, the owner's yes.
+  The release is a git tag only: nothing is signed, notarized or published.
 
 ## Scope change on 20 Dec
 
@@ -107,11 +108,12 @@ than main, and main keeps building.
 | Verify sharing checks across platforms and measure memory growth after the `parallel for` repair | 21 Dec |
 | Memory: new values that calls give back (first step) | 21 Dec |
 | Memory: functions that store into the data of their parameters (second step) | 22 or 23 Dec |
-| Memory: loops that call function values, replacing inside a called function, the rest | until 28 Dec, new dates after the second step |
+| Memory, third step: loops that call function values, replacing inside a called function, the rest (in 1.0, owner 21 Dec) | 28 Dec |
 | Handles in servers that run for long | 22 Dec |
 | Objects kept by Objective-C callbacks | before the freeze |
 | Intel Mac: texture tables fail on CI's virtual GPU; one part of the tests fails and hangs, the test is not known yet | before the freeze |
-| `std` moves to internal/, then the freeze, 24 h of random tests, bench/final.sh, evidence, signing | after all of the above |
+| A reason in bench/losses-notes.md for every row that is still lost | 28 Dec, again after bench/final.sh |
+| `std` moves to internal/, then the freeze, bench/final.sh, CI, 24 h of random tests, evidence, readiness report | 29 Dec to 2 Jan |
 
 ## Current preview limits
 
@@ -125,14 +127,14 @@ than main, and main keeps building.
   chains and 50 levels of nesting.
 - Shader helpers take storage, workgroup and uniform arrays by name. They cannot return buffers or take local arrays,
   texture tables or mesh outputs. GPU buffers cannot contain pointers. Metal-only draw encoding is still missing.
-- Only the macOS binaries are signed.
+- No binary is signed or notarized: 1.0 is a git tag (owner, 21 Dec).
 
 ## Stable and experimental
 
 `spec/stability.md` is the list (the owner agreed on 19 Dec; the page came with batch 5). Stable: the core of the language,
 errors, functions, strings, numbers, generics, values, globals, the tools and most standard modules. Threads (`parallel`,
-`spawn`, channels, `mutex`, `atomic`) are stable only if the complete sharing check is in main before the freeze;
-otherwise keep the preview mark and finish the check before the freeze. Experimental: `freeze`, rings, atomic arrays, job graphs, value structs, interfaces,
+`spawn`, channels, `mutex`, `atomic`) stay preview (experimental) in 1.0, decided 21 Dec; stable in 1.x after the
+complete sharing check and the runs on 1 to 128 threads. Experimental: `freeze`, rings, atomic arrays, job graphs, value structs, interfaces,
 contracts, the C interface, packages and permissions, conditional code, shaders, `checked`/`unchecked`, and the modules
 marked so in the list. The exported C ABI must pass stage 07 before its preview mark changes.
 `tests/stability.py` keeps the marks of the pages the same. When threads become stable: set the row `concurrency` to stable,
@@ -162,6 +164,16 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
 - From 18 Dec and still valid: value structs and interfaces as recommended, `fs.write`/`fs.append`, no memory caps or
   watchdogs, tag only after the random tests, AIVERSE moves to Fledge after 1.0.
 
+## The owner's decisions of 21 Dec
+
+- Release = git tag only: no signed or notarized binaries and no publication; notarytool and changes to the live fledge-index are not needed.
+- Benchmarks: 1.0 ships with a documented list of losses; every lost row has its reason in bench/losses-notes.md.
+- WARP, software renderers and phone emulators are enough; no Windows PC with a GPU and no Intel Mac with its own GPU.
+- The third step of memory (loops that call function values, replacing inside a called function) is in 1.0.
+- Threads: left to us; they stay preview in 1.0 and become stable in 1.x after the sharing check and 128 threads.
+- No own ChaCha20; encryption stays libsodium. C ABI 1 is frozen. The short forms of spec/short.md are in 1.0.
+- @verify (Z3) goes to 1.1, on claude/verify.
+
 ## Plan for 1.1
 
 The compiler written in Fledge stays in 1.1. Start after 1.0. First build a subset that compiles itself,
@@ -179,11 +191,7 @@ The trial on `claude/selfhost-probe` stays separate. Do not merge it into 1.0.
 
 ## Waiting on the owner
 
-1. On the Mac: `xcrun notarytool store-credentials fledge-notary --apple-id <Apple ID> --team-id 2CGDESX4ZX` (an
-   app-specific password, never in chat). Without it macOS binaries are signed but not notarized.
-2. Whether WARP and phone emulators are enough, or a Windows PC with a GPU is available.
-3. Approval for changes to the live fledge-index. (Our own ChaCha20: no, decided 21 December; encryption stays libsodium.)
-4. The written go-ahead to tag v1.0.0 and publish, after the readiness report.
+1. The written go-ahead to tag v1.0.0, after the readiness report.
 
 ## Rules
 
@@ -194,7 +202,7 @@ The trial on `claude/selfhost-probe` stays separate. Do not merge it into 1.0.
   the owner's other programs alone.
 - Tests run with `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL` unset; never call a real LLM provider.
 - Never git stash. No model identifiers in commits. Corpora kept back for testing stay closed to tuning.
-- Signing: never export the key or print secrets; nothing is signed or sent to Apple before release day.
+- Signing: never export the key or print secrets; nothing is signed or sent to Apple for 1.0 (tag only).
 
 ## Resuming
 
@@ -205,5 +213,6 @@ The trial on `claude/selfhost-probe` stays separate. Do not merge it into 1.0.
 - Final benchmarks: `bench/final.sh`, 8 to 9 hours, from a commit with the steady clock, 20 GB free on KINGSTON.
 - Final random tests: `python3 tools/difffuzz/final.py prepare --commit HASH`, then
   `caffeinate -is python3 tools/difffuzz/final.py run`.
-- Release: RELEASE-1.0.md, "Release itself". release.yml makes a draft; macOS archives are signed and notarized on the Mac
-  with tools/sign_macos.sh.
+- Release: RELEASE-1.0.md, "Release itself". With the owner's yes, push the tag v1.0.0 and check its release run
+  (`release_evidence.py check --tag v1.0.0`). Its draft job is not needed: it still requires every benchmark won or
+  tied and stops there, and nothing is published.

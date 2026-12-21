@@ -150,7 +150,11 @@
      "what": "Long loops with nested calls, aliases and growing text fields retain only live data",
      "needs": [
       "run"
-     ]
+     ],
+     "decision": {
+      "file": "HANDOFF.md",
+      "text": "The third step of memory (loops that call function values, replacing inside a called function) is in 1.0."
+     }
     }
    ]
   },
@@ -220,7 +224,11 @@
      "what": "Each feature is marked stable or experimental",
      "needs": [
       "file"
-     ]
+     ],
+     "decision": {
+      "file": "HANDOFF.md",
+      "text": "Threads: left to us; they stay preview in 1.0 and become stable in 1.x after the sharing check and 128 threads."
+     }
     },
     {
      "id": "06.2",
@@ -440,7 +448,11 @@
      "needs": [
       "file",
       "run"
-     ]
+     ],
+     "decision": {
+      "file": "HANDOFF.md",
+      "text": "Release = git tag only: no signed or notarized binaries and no publication; notarytool and changes to the live fledge-index are not needed."
+     }
     }
    ]
   },
@@ -460,21 +472,33 @@
      "what": "iOS: cross build and run",
      "needs": [
       "run"
-     ]
+     ],
+     "decision": {
+      "file": "HANDOFF.md",
+      "text": "WARP, software renderers and phone emulators are enough; no Windows PC with a GPU and no Intel Mac with its own GPU."
+     }
     },
     {
      "id": "10.3",
      "what": "Android: cross build and run",
      "needs": [
       "run"
-     ]
+     ],
+     "decision": {
+      "file": "HANDOFF.md",
+      "text": "WARP, software renderers and phone emulators are enough; no Windows PC with a GPU and no Intel Mac with its own GPU."
+     }
     },
     {
      "id": "10.4",
      "what": "Web: cross build and run",
      "needs": [
       "run"
-     ]
+     ],
+     "decision": {
+      "file": "HANDOFF.md",
+      "text": "WARP, software renderers and phone emulators are enough; no Windows PC with a GPU and no Intel Mac with its own GPU."
+     }
     },
     {
      "id": "10.5",
@@ -495,7 +519,11 @@
      "needs": [
       "run",
       "ci"
-     ]
+     ],
+     "decision": {
+      "file": "HANDOFF.md",
+      "text": "WARP, software renderers and phone emulators are enough; no Windows PC with a GPU and no Intel Mac with its own GPU."
+     }
     },
     {
      "id": "11.2",
@@ -516,7 +544,11 @@
      "what": "A real scene is drawn",
      "needs": [
       "run"
-     ]
+     ],
+     "decision": {
+      "file": "HANDOFF.md",
+      "text": "WARP, software renderers and phone emulators are enough; no Windows PC with a GPU and no Intel Mac with its own GPU."
+     }
     }
    ]
   },
@@ -528,28 +560,44 @@
      "what": "Vulkan: a real scene",
      "needs": [
       "run"
-     ]
+     ],
+     "decision": {
+      "file": "HANDOFF.md",
+      "text": "WARP, software renderers and phone emulators are enough; no Windows PC with a GPU and no Intel Mac with its own GPU."
+     }
     },
     {
      "id": "12.2",
      "what": "D3D12: a real scene",
      "needs": [
       "ci"
-     ]
+     ],
+     "decision": {
+      "file": "HANDOFF.md",
+      "text": "WARP, software renderers and phone emulators are enough; no Windows PC with a GPU and no Intel Mac with its own GPU."
+     }
     },
     {
      "id": "12.3",
      "what": "WebGPU and WebGL2: a real scene",
      "needs": [
       "run"
-     ]
+     ],
+     "decision": {
+      "file": "HANDOFF.md",
+      "text": "WARP, software renderers and phone emulators are enough; no Windows PC with a GPU and no Intel Mac with its own GPU."
+     }
     },
     {
      "id": "12.4",
      "what": "GLES: a real scene",
      "needs": [
       "run"
-     ]
+     ],
+     "decision": {
+      "file": "HANDOFF.md",
+      "text": "WARP, software renderers and phone emulators are enough; no Windows PC with a GPU and no Intel Mac with its own GPU."
+     }
     }
    ]
   },
@@ -937,7 +985,12 @@
      "what": "macOS binaries are signed and notarized",
      "needs": [
       "run"
-     ]
+     ],
+     "deferred": {
+      "to": "1.x",
+      "file": "HANDOFF.md",
+      "text": "Release = git tag only: no signed or notarized binaries and no publication; notarytool and changes to the live fledge-index are not needed."
+     }
     },
     {
      "id": "23.3",
@@ -961,10 +1014,14 @@
     },
     {
      "id": "24.2",
-     "what": "Benchmarks on the release commit, on a quiet machine. Every comparison must beat or tie its best rival within 3% of the larger magnitude.",
+     "what": "Benchmarks on the release commit, on a quiet machine. Every comparison beats or ties its best rival within 3% of the larger magnitude, or the lost row has its reason in bench/losses-notes.md.",
      "needs": [
       "bench"
-     ]
+     ],
+     "decision": {
+      "file": "HANDOFF.md",
+      "text": "Benchmarks: 1.0 ships with a documented list of losses; every lost row has its reason in bench/losses-notes.md."
+     }
     },
     {
      "id": "24.3",

@@ -226,6 +226,21 @@ The notes below update the 19 December entries. The checkboxes still require evi
 - 17. The import graph test covers a cycle of 151 modules, a shared generic and edits with a warm cache.
 - 18, 22. Dependency queries work in the CLI and MCP. Rebuild the docs and check the published site on the final commit.
 
+## Decisions of 21 December
+
+The owner's decisions of 21 Dec, word for word in HANDOFF.md, change these stages:
+
+- 23, 24. The release is a git tag only. Signing and notarization (23.2) move to 1.x; nothing is published.
+  The archives are still built, tested and installed by release.yml on the tag (23.1, 24.4).
+- 24.2. 1.0 ships with a documented list of losses: a row that is not won or tied has its reason in
+  bench/losses-notes.md. `bench/losses.py --require-first --allow-ties` still shows the remaining rows.
+- 10, 11, 12. WARP, software renderers and phone emulators are enough. Intel Macs are checked on CI's Intel runners
+  and under Rosetta; no Intel Mac with its own GPU is needed.
+- 04. The third step of memory is in 1.0, due 28 Dec.
+- 05, 06. Threads stay preview in 1.0; stable in 1.x after the complete sharing check and the runs on 1 to 128 threads.
+- 07. C ABI 1 is frozen. The short forms of spec/short.md are in 1.0. @verify goes to 1.1 (claude/verify).
+  No own ChaCha20.
+
 ## Execution and dependencies
 
 Run 01–05 immediately; freeze semantics and ABI (06–08) before final compatibility acceptance. Run 09–22 concurrently where independent, integrating against current main. Stage 23 can prepare artifacts early; stage 24 follows all other stages. Each stage records architecture/API, changed files, tests, limitations and next steps. Use claude/* branches, no force push, full green suite before merge. No tag or publication without owner approval.
@@ -242,6 +257,15 @@ Breaking changes wait for 2.0.
 
 ## Schedule
 
-Re-estimate after the first native Windows ARM64 run, the plugin and ABI checks, and the callback memory tests.
-The previous schedule predates the 20 Dec expansion. Freeze only after all implementation work is in main.
-Repeat the full suite, fuzzing and benchmarks on the frozen commit.
+Estimate of 21 Dec, after the owner's decisions of that day:
+
+| When | What |
+|---|---|
+| 22–23 Dec | CI on main green again; native Windows ARM64; a reason for every lost row |
+| by 28 Dec | memory steps 2 and 3, sharing checks, `std` in internal/, all other work in main |
+| 29 Dec | the freeze; bench/final.sh (8 to 9 hours) and CI on the frozen commit |
+| 30–31 Dec | 24 hours of random tests (tools/difffuzz/final.py) without a finding |
+| 1–2 Jan | the evidence (`release_evidence.py check`) and the readiness report (24.3) |
+| 3 Jan, 5 Jan at the latest | the owner's yes, then the tag v1.0.0 and its release run (24.4) |
+
+A finding in the final random tests or a red run on the frozen commit moves the dates: repair, freeze again, repeat.
