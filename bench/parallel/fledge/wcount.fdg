@@ -1,4 +1,4 @@
-// wcount: words of a file counted with a parallel for over THREADS chunks, a map per chunk, merged at the end.
+// wcount: words of a file counted in THREADS chunks at the same time, a map per chunk, merged in pairs.
 use process
 
 struct Entry {
@@ -35,21 +35,27 @@ fn count_part(text: str, lo: int, hi: int) -> {str: int} {
 	return m
 }
 
+// the counts of chunks p to q-1 of parts, the two halves at the same time
+fn count(text: str, p: int, q: int, parts: int) -> {str: int} {
+	if q-p==1 {
+		return count_part(text, int(long(len(text))*p/parts), int(long(len(text))*q/parts))
+	}
+	parallel {
+		let a = count(text, p, (p+q)/2, parts)
+		let b = count(text, (p+q)/2, q, parts)
+	}
+	for w in keys(b) {
+		a[w] = get(a, w, 0)+b[w]
+	}
+	return a
+}
+
 fn main() {
 	let text = read_file(args()[0])
-	let parts = int(process.env("THREADS")??"28")
-	let empty: {str: int} = {}
-	let maps = map(array(parts, 0), i => empty)
-	parallel for p in 0..parts {
-		maps[p] = count_part(text, int(long(len(text))*p/parts), int(long(len(text))*(p+1)/parts))
-	}
-	let counts: {str: int} = {}
+	let counts = count(text, 0, int(process.env("THREADS")??"28"), int(process.env("THREADS")??"28"))
 	var words: long = 0
-	for m in maps {
-		for w in keys(m) {
-			counts[w] = get(counts, w, 0)+m[w]
-			words += m[w]
-		}
+	for w in keys(counts) {
+		words += counts[w]
 	}
 	let top = map(keys(counts), w => Entry { word: w, count: counts[w] })
 	sort_by(top, (x, y) => x.count>y.count||(x.count==y.count&&x.word<y.word))
