@@ -445,37 +445,37 @@ one to one ([fib.0](fib/fib.0), [collatz.0](collatz/collatz.0)); sieve (50 MB of
 n-body (floats), words, trees, sort, text and pipeline (heap, maps, records) do not. minidb and logscope do not
 either (heap, floats, files, regex, SQLite, threads).
 
-`python3 bench/zero/bench.py 5`: best of 5, all versions interleaved, M3 Ultra, macOS 15.6, 18 December 2026,
-load 24-34 (other jobs running). Single runs can be wrong by 50 to 120 ms: [the clock of macOS](#the-clock-of-macos). Run time in seconds:
+`python3 bench/zero/bench.py 7`: best of 7, all versions interleaved, M3 Ultra, macOS 15.6, 21 December 2026,
+load 11-20 (other programs running). Single runs can be wrong by 50 to 120 ms: [the clock of macOS](#the-clock-of-macos). Run time in seconds:
 
-<!-- chart: zero-run unit=" s" title="Fledge vs Zero 0.3.4: run time" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 24-34, best of 5" -->
+<!-- chart: zero-run unit=" s" title="Fledge vs Zero 0.3.4: run time" caption="M3 Ultra, macOS 15.6, 21 December 2026, load 11-20, best of 7" -->
 ![Fledge vs Zero 0.3.4: run time](charts/zero-run.svg)
 
 | | Fledge release | Fledge fast | Rust | C | Zero |
 |---|---:|---:|---:|---:|---:|
-| fib(42) | 🟢 **0.39** | 0.997 | 0.745 | 0.699 | 🔴 1.64 |
-| collatz, 5M | 🟢 **0.652** | 0.887 | 🟢 **0.651** | 🟢 **0.65** | 🔴 3.68 |
+| fib(42) | 🟢 **0.387** | 0.976 | 0.724 | 0.685 | 🔴 1.6 |
+| collatz, 5M | 🟢 **0.626** | 0.86 | 🟢 **0.632** | 🟢 **0.628** | 🔴 3.55 |
 
 Build time in ms (Zero: `zero import` of the source into its graph store plus `zero build`, cache emptied; a
 rebuild from its cache takes ~20 ms):
 
-<!-- chart: zero-build unit=" ms" title="Fledge vs Zero 0.3.4: build time" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 24-34, best of 5" -->
+<!-- chart: zero-build unit=" ms" title="Fledge vs Zero 0.3.4: build time" caption="M3 Ultra, macOS 15.6, 21 December 2026, load 11-20, best of 7" -->
 ![Fledge vs Zero 0.3.4: build time](charts/zero-build.svg)
 
 | | Fledge release | Fledge fast | Rust | C | Zero |
 |---|---:|---:|---:|---:|---:|
-| fib(42) | 59 | 🟢 **44** | 97 | 56 | 🔴 327 |
-| collatz, 5M | 56 | 🟢 **43** | 94 | 53 | 🔴 318 |
+| fib(42) | 51 | 🟢 **44** | 91 | 52 | 🔴 318 |
+| collatz, 5M | 51 | 🟢 **44** | 92 | 52 | 🔴 315 |
 
-Size of the program in KB (peak memory is 1.1-1.4 MB for all, Zero lowest at 1.14):
+Size of the program in KB (peak memory is 1.14-1.39 MB for all, Zero lowest at 1.14):
 
-<!-- chart: zero-size unit=" KB" title="Fledge vs Zero 0.3.4: program size" caption="M3 Ultra, macOS 15.6, 18 December 2026" -->
+<!-- chart: zero-size unit=" KB" title="Fledge vs Zero 0.3.4: program size" caption="M3 Ultra, macOS 15.6, 21 December 2026" -->
 ![Fledge vs Zero 0.3.4: program size](charts/zero-size.svg)
 
 | | Fledge release | Fledge fast | Rust | C | Zero |
 |---|---:|---:|---:|---:|---:|
-| fib(42) | 181 | 164 | 🔴 460 | 🟢 **32.7** | 52.6 |
-| collatz, 5M | 164 | 164 | 🔴 460 | 🟢 **32.6** | 52.5 |
+| fib(42) | 54.2 | 72.5 | 🔴 471 | 🟢 **33.4** | 53.8 |
+| collatz, 5M | 53.1 | 72.5 | 🔴 471 | 🟢 **33.4** | 53.8 |
 
 Source tokens (o200k_base, `node bench/tokens.cjs`): fib 47 Fledge / 113 Zero, collatz 123 / 224. Zero needs
 explicit types on every local, `world.out.write` of a formatted `Maybe<Span<u8>>` instead of `print`, and `while`
