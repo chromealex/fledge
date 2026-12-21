@@ -25,7 +25,8 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - [ ] Acceptance: Sanitizers, FFI, closures, long-running loops, field updates and system callback lifetimes.
 - Added 20 Dec: Repeat iOS and MTKView callbacks. Replace lists, maps and text. Check retained values after return, nested loops, writes through arguments and text growth in fields.
 - Workstream: `memory-footprint`
-- State, 19 Dec: open. Done: tests/memory.sh with ASan, tests/ok/replaced.fdg, keep_lent.fdg and task_ends.fdg, tests/objc.sh, embed.sh and export.sh. Missing: the fuzz campaign on the repaired memory code; one ASan message in a larger objc test that is not explained; nested loops, and loops that free what calls stored; a leak test that runs for hours.
+- 22 Dec: the objc ASan runs (basic, own, keep, grow, held) are clean. The one use of a freed object left, an argument whose owner lets it go inside a callback, crashed main before 1657dd6d (tests/objc/held.fdg, FDG1033) and is fixed there.
+- State, 19 Dec: open. Done: tests/memory.sh with ASan, tests/ok/replaced.fdg, keep_lent.fdg and task_ends.fdg, tests/objc.sh, embed.sh and export.sh. Missing: the fuzz campaign on the repaired memory code; nested loops, and loops that free what calls stored; a leak test that runs for hours.
 
 ## 05. Concurrency safety (P0)
 
@@ -75,7 +76,8 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: Intel and ARM, ownership and selector performance; real scene.
 - Workstream: `metal-full / objc-interop`
-- State, 19 Dec: open. Done: tests/objc.sh on arm64 and, on this Mac, on x86-64 under Rosetta (8ad18a55). Missing: proof on a real Intel Mac with a GPU of its own (Intel or AMD): CI's Intel Macs have only a virtual GPU (Apple Paravirtual device); a leak when a callback grows an array or map of its surroundings; selector calls measured against Objective-C; the real scene (tests/scene.sh) in main.
+- 22 Dec: callbacks grow arrays and maps without a leak (4d7505b6, 239bf8b4; `grow` in tests/objc.sh under leaks and ASan). What Objective-C lends a callback is held until it returns (1657dd6d, tests/objc/held.fdg). Prototype for objects a callback never stores: branch claude/lent-wip.
+- State, 19 Dec: open. Done: tests/objc.sh on arm64 and, on this Mac, on x86-64 under Rosetta (8ad18a55). Missing: proof on a real Intel Mac with a GPU of its own (Intel or AMD): CI's Intel Macs have only a virtual GPU (Apple Paravirtual device); selector calls measured against Objective-C (bench/objc on claude/rel-objc-bench, waiting for its `job --bench` run); the real scene (tests/scene.sh) in main.
 
 ## 12. Graphics acceptance (P0)
 
