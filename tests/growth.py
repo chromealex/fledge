@@ -97,7 +97,7 @@ CALLS = {
     "crypto.verify": "crypto.verify(d.keys.public, d.signed, d.signed)", "crypto.encrypt": 'crypto.encrypt(d.key, "a=1")',
     "crypto.decrypt": "crypto.decrypt(d.key, d.box)", "config.parse_toml": 'config.parse_toml("a = 1\\n[b]\\nc = \\"x\\"\\n")',
     "zip.decompress": "zip.decompress(d.gz)", "zip.decompress_max": "zip.decompress_max(d.gz, 1000)", "inflate.all": "inflate.all(d.gz, inflate.Format.Auto, 1000)",
-    "image.decode": "image.decode(d.png)", "image.encode": 'image.encode(d.img, "png", 1)', "fs.list": 'fs.list(".")', "fs.walk": 'fs.walk(".")',
+    "image.decode": "image.decode(d.png)", "image.encode": 'image.encode(d.img, "png", 1)', "fs.list": 'fs.list(".")', "fs.walk": 'fs.walk(".")', "fs.walk_info": 'fs.walk_info(".")',
     "process.run": 'process.run("true", [])', "process.pipe": 'process.pipe("cat", [], "a")', "process.shell": 'process.shell("true")',
     "process.cd": 'process.cd(".")', "process.set_env": 'process.set_env("GROWTH", "1")', "process.env": 'process.env("PATH")',
 }
@@ -171,7 +171,7 @@ fn recent() -> collections.LRU[str, int] {
 }
 # bytes by which the peak varies from run to run: hashes of passwords work in 64 MB, and some modules take memory from the
 # system, which keeps more or less of it when the machine is busy
-ROOM = {"crypto.hash_password": 8 << 20, "crypto.verify_password": 8 << 20, "zip": 1 << 20, "image": 1 << 20, "sqlite": 1 << 20, "inflate": 1 << 20, "fs.walk": 1 << 20}
+ROOM = {"crypto.hash_password": 8 << 20, "crypto.verify_password": 8 << 20, "zip": 1 << 20, "image": 1 << 20, "sqlite": 1 << 20, "inflate": 1 << 20, "fs.walk": 1 << 20, "fs.walk_info": 1 << 20}
 # Fewer rounds for slow calls. csv.open and fs.list need more rounds to get past allocator warmup.
 FEW = {"crypto": 2000, "crypto.hash_password": 12, "crypto.verify_password": 12, "process": 100, "zip.compress": 3000, "image": 600, "zip": 400, "fs": 1000, "csv.open": 16000, "fs.list": 16000, "sqlite.open": 1000, "sqlite.close": 1000,
        "log": 4000, "inflate": 4000}
