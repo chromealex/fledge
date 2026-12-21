@@ -13,6 +13,7 @@
 | `fs.remove(path)` | `!`: removes a file, or a folder with everything in it |
 | `fs.copy(from, to)` | `!`: copies a file, or a folder with everything in it (on macOS a new folder of plain files is an APFS clone, as `cp -c`) |
 | `fs.rename(from, to)` | `!`: moves or renames |
+| `fs.read(path, at, n)` | `str!`: up to n bytes from byte `at` on (from 0); fewer at the end, "" past it |
 | `fs.write(path, s)`, `fs.append(path, s)` | `!`: replace or add to a file (made if missing); a failure is an error value |
 | `fs.temp_file()`, `fs.temp_dir()` | `str!`: path of a new empty file or folder in the temporary folder |
 | `fs.lines(path)`, `fs.next(l)`, `fs.stop(l)` | `fs.Lines!`; then each line without `\n` or `\r\n`, `str?`, none at the end or after an error; a file of any size: `for line in l { }` |

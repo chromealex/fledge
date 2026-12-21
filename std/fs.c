@@ -688,6 +688,44 @@ int32_t fdg_fs_write(const char *path, const char *text, int64_t n, int32_t appe
     if (close(f) != 0) return (int32_t)fs_fail();
     return 0;
 }
+// fs.read: up to n bytes of path from byte `at` on, written in place into the text that Fledge gets (fewer at
+// the end of the file); fdg_fs_read_failed tells whether it failed (fs_err says why).
+char *tn_module_room(int64_t n);
+void tn_module_room_end(char *p, int64_t k);
+static _Thread_local int fs_read_bad;
+const char *fdg_fs_read(const char *path, int64_t at, int64_t n) {
+    tn_cap_path(path, 0);
+    fs_read_bad = 1;
+    if (at < 0 || n < 0) { errno = EINVAL; fs_fail(); return ""; }
+    int f = open(path, O_RDONLY | O_BINARY);
+    if (f < 0) { fs_fail(); return ""; }
+    struct stat st;
+    if (fstat(f, &st) != 0) { fs_fail(); close(f); return ""; }
+    if (S_ISDIR(st.st_mode)) { errno = EISDIR; fs_fail(); close(f); return ""; }
+    // no more room than the file has, when its size is known
+    if (S_ISREG(st.st_mode)) n = at >= (int64_t)st.st_size ? 0 : (n < (int64_t)st.st_size - at ? n : (int64_t)st.st_size - at);
+#ifdef _WIN32
+    if (_lseeki64(f, at, SEEK_SET) < 0) { fs_fail(); close(f); return ""; }
+#else
+    if (lseek(f, (off_t)at, SEEK_SET) < 0) { fs_fail(); close(f); return ""; }
+#endif
+    char *p = tn_module_room(n);
+    int64_t k = 0;
+    while (k < n) {
+        ssize_t x = read(f, p + k, (size_t)(n - k > (1 << 30) ? 1 << 30 : n - k));
+        if (x < 0) {
+            if (errno == EINTR) continue;
+            fs_fail(); close(f); tn_module_room_end(p, 0); return p;
+        }
+        if (x == 0) break;
+        k += x;
+    }
+    close(f);
+    tn_module_room_end(p, k);
+    fs_read_bad = 0;
+    return p;
+}
+int32_t fdg_fs_read_failed(void) { return fs_read_bad; }
 int32_t fdg_fs_rename(const char *from, const char *to) { tn_cap_path(from, 3); tn_cap_path(to, 3); return rename(from, to) ? (int32_t)fs_fail() : 0; }
 // Is path a link? Folders are removed without following links. -1 when its last part is `.` or `..`, which would lead
 // through a link and cannot be removed anyway.

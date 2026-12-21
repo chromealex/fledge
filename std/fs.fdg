@@ -17,6 +17,8 @@ extern fn _write(path: str, text: str, n: long, append: int) -> int = "fdg_fs_wr
 extern fn _is_link(path: str) -> int = "fdg_fs_is_link"
 extern fn _copy(from: str, to: str) -> int = "fdg_fs_copy"
 extern fn _clone(from: str, to: str) -> int = "fdg_fs_clone"
+extern fn _read(path: str, at: long, n: long) -> str = "fdg_fs_read"
+extern fn _read_failed() -> int = "fdg_fs_read_failed"
 extern fn _temp(folder: int) -> int = "fdg_fs_temp"
 extern fn _last_errno() -> int = "fdg_fs_errno"
 extern fn _system(e: int) -> str = "fdg_fs_system"
@@ -188,6 +190,15 @@ fn copy(from: str, to: str) -> ! {
 	if _copy(from, to)!=0 {
 		fail(_why("copy", from+" to "+to))
 	}
+}
+
+// Up to n bytes of a file from byte `at` on (counted from 0); fewer at its end, "" past it.
+fn read(path: str, at: long, n: long) -> str! {
+	let t = _read(path, at, n)
+	if _read_failed()!=0 {
+		fail(_why("read", path))
+	}
+	return t
 }
 
 // Writes text to a file, replacing it; makes the file if it is not there. Unlike write_file, a failure is an error value.

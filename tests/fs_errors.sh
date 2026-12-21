@@ -35,6 +35,9 @@ static char *t_strdup(const char *s) { return none() ? 0 : strdup(s); }
 #include FS_C
 void tn_cap_path(const char *path, int32_t how) { (void)path; (void)how; }
 int32_t tn_caps_limited(void) { return 0; }
+static char room_buf[1 << 16];
+char *tn_module_room(int64_t n) { return n < (int64_t)sizeof room_buf ? room_buf : malloc((size_t)n + 1); }
+void tn_module_room_end(char *p, int64_t k) { p[k] = 0; }
 static int bad;
 static void is(const char *what, int at, int64_t got, int64_t want, const char *why) {
     if (got == want && (!why || !strcmp(fdg_fs_error(), why))) return;
