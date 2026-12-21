@@ -3284,14 +3284,17 @@ static int tn_threads(void) {
     int known = __atomic_load_n(&tn_pool.threads, __ATOMIC_ACQUIRE);
     if (!known) { // several threads may get here at once, all with the same numbers
         const char *e = getenv("FLEDGE_THREADS");
+        int every = 0; // threads of `parallel for` when they are more than n
 #ifdef __linux__
         cpu_set_t set;
         int n = e ? atoi(e) : sched_getaffinity(0, sizeof set, &set) == 0 ? CPU_COUNT(&set) : 1;
 #elif defined(__APPLE__)
-        // performance cores only: a loop split into equal parts waits for its slowest one
-        int p = 0; size_t sz = sizeof p;
-        if (sysctlbyname("hw.perflevel0.logicalcpu", &p, &sz, 0, 0) != 0 || p < 1) p = (int)sysconf(_SC_NPROCESSORS_ONLN);
+        // A loop that the compiler splits into equal parts waits for its slowest one: performance cores only. `parallel
+        // for` and `parallel { }` take their parts one after the other, so every core helps them: all cores (`every`)
+        int p = 0, all = (int)sysconf(_SC_NPROCESSORS_ONLN); size_t sz = sizeof p;
+        if (sysctlbyname("hw.perflevel0.logicalcpu", &p, &sz, 0, 0) != 0 || p < 1) p = all;
         int n = e ? atoi(e) : p > 0 ? p : 1;
+        if (!e && all > n) every = all;
 #elif defined(__wasi__) && !defined(_REENTRANT)
         int n = 1; // one thread (wasm32-wasip1 has no threads)
         (void)e;
@@ -3303,7 +3306,8 @@ static int tn_threads(void) {
         long c = sysconf(_SC_NPROCESSORS_ONLN);
         int n = e ? atoi(e) : c > 0 ? (int)c : 1;
 #endif
-        __atomic_store_n(&tn_all_threads, n < 1 ? 1 : n > 256 ? 256 : n, __ATOMIC_RELAXED);
+        if (every < n) every = n;
+        __atomic_store_n(&tn_all_threads, every < 1 ? 1 : every > 256 ? 256 : every, __ATOMIC_RELAXED);
         known = n < 1 ? 1 : n > 16 ? 16 : n;
         __atomic_store_n(&tn_pool.threads, known, __ATOMIC_RELEASE); // last: who sees it uses tn_all_threads too
     }
