@@ -3480,6 +3480,19 @@ impl<'a> Checker<'a> {
                         B::Sum => 2,
                         _ => cnt,
                     };
+                    if b == B::Print && argc >= 2 {
+                        // print(a, b) is print($"{a} {b}"), as in Python (spec/short.md)
+                        let mut parts = vec![];
+                        for (i, a) in std::mem::take(args).into_iter().enumerate() {
+                            let at = Span { e: a.sp.s, ..a.sp };
+                            parts.push(crate::parser::ex(EK::Str(if i == 0 { String::new() } else { " ".into() }), at));
+                            parts.push(a);
+                        }
+                        let end = Span { s: e.sp.e, ..e.sp };
+                        parts.push(crate::parser::ex(EK::Str(String::new()), end));
+                        args.push(crate::parser::ex(EK::Fmt(parts), e.sp));
+                        return self.infer_inner(e, hint);
+                    }
                     if cnt != argc && other != argc {
                         for a in args.iter_mut() {
                             self.expr(a, None);

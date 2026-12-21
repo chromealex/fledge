@@ -1,6 +1,6 @@
-# Short forms: scripts, one-value functions, `c ? a : b`, standard modules without `use`, `args`
+# Short forms: scripts, one-value functions, `c ? a : b`, standard modules without `use`, `args`, `print(a, b)`
 
-Five ways to write less, for small programs and small functions. Each is the same as a longer form, and every
+Six ways to write less, for small programs and small functions. Each is the same as a longer form, and every
 backend runs it the same way.
 
 ## A script: statements without `fn main`
@@ -85,3 +85,8 @@ fn main() {
 ## `args` without parentheses
 
 `args` is `args()`, the arguments of the program: `read_file(args[0])`. A name `args` of the file's own comes first.
+
+## `print(a, b)`
+
+`print` of several values writes them on one line with a space between, as Python's `print`:
+`print(len(xs), total)` is `print($"{len(xs)} {total}")`.
