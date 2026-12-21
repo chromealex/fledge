@@ -123,8 +123,11 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   Their checks are much stricter than in earlier versions, with the codes FDG0025 to FDG0027: update before you use packages.
   A package names in `capabilities` what its code does outside itself (files, network, programs, C); code that does
   more does not compile (FDG0028).
-- Experimental: `@export fn` and `fledge build --lib` make a C library and its header from a program (`fledge spec export`);
-  `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings
+- `@export fn` and `fledge build --lib` make a C library and its header from a program (`fledge spec export`). Its C ABI
+  is frozen as version 1 for 1.x: `NAME_abi_version()` returns 1, and a host built against an older 1.x header keeps working.
+  Native plugins (experimental): `fledge bind adapter.fdg --plugin api.fdg Iface` loads implementations of an interface
+  from shared libraries at run time (provider ABI 1).
+- Experimental: `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings
   from Windows metadata.
   Exported types of one name from several files get the name of their file in front (`a_Vec3`).
 - Debugging (experimental): `fledge build -g` for lldb and gdb with formatters for Fledge values, `--trace` lists

@@ -73,18 +73,19 @@ edition = "2028"
 
 ## Binary interface of `@export` libraries
 
-The C interface of `@export` libraries (`fledge build --lib` and the generated headers) is still experimental
-in the preview. The final 1.0 release requires a stable ABI and compatibility tests with an independently
-built client. The candidate is version 1. Each generated library provides an `abi_version` query with
-its library prefix. The number covers the C calling and lifetime conventions on the same target.
-The host also needs a compatible version of the library's own API. See `fledge spec export`.
-The following rules apply until the freeze. libfledge (include/fledge.h) is experimental too.
+The C interface of `@export` libraries (`fledge build --lib` and the generated headers) is frozen as ABI 1 for
+all of 1.x. Each generated library provides an `abi_version` query with its library prefix; in 1.x it returns 1.
+The number covers the C calling convention, the layout of structs and `fl_*` types, the error protocol and the
+lifetime rules on the same target. The host also needs a compatible version of the library's own API.
+See `fledge spec export`. libfledge (include/fledge.h) is still experimental.
 
-- Promised: a library and the header made by the same build work together, and two Fledge libraries
-  link into one program (only exported names are global).
-- Not promised: that a host built against the header of one Fledge version works with a library from another
-  version, even a patch release. After upgrading Fledge, rebuild the library and recompile the host with its
-  new header. The layout of `fl_*` types, the order of struct fields and the names of the error functions may change.
+- Promised: a host compiled against the header of a library from any 1.x release works with that library rebuilt
+  by a later 1.x release, if the library's own exported functions and structs did not change. Two Fledge
+  libraries link into one program (only exported names are global).
+- Promised: a change that breaks this gets ABI 2, only in Fledge 2.0. A host that compares `abi_version` stops
+  before its first call.
+- The provider side of native plugins (`FDG_PLUGIN_ABI` 1 in the header of `fledge bind --plugin`) keeps its
+  table layout and checks for 1.x. Which interfaces can be plugins may still grow (`fledge spec interfaces`).
 - Fledge code has no binary interface of its own: a program is always built from source, so there is nothing to
   keep compatible between Fledge modules. The layout of interface values is opaque, so plugins can add implementations through vtables.
 

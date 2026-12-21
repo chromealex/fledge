@@ -198,7 +198,7 @@ Use only **trusted** native libraries. Loading can run code before any version c
 its pointers and the object's behavior must be valid. Treat the raw handle as opaque. An absolute
 path is required, starting with `/` on macOS and Linux or a drive letter such as `C:/` on Windows.
 This adapter requires a native C toolchain and dynamic loading. It is not for WebAssembly, mobile
-targets or sandboxed runs. The provider ABI is experimental.
+targets or sandboxed runs. Provider ABI 1 (the `FdgPlugin` table and its checks) stays the same in 1.x.
 
 Run `bash tests/plugins.sh` for a complete example. It builds `tests/plugins/host.fdg` before
 compiling two providers from `tests/plugins/provider.c` with different object layouts, then checks
