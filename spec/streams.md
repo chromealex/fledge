@@ -8,19 +8,19 @@ use fs
 
 fn main() {
 	write_file("words.txt", "one\ntwo\n")
-	let l = fs.lines("words.txt")?
-	for line in l { print(line) }
-	if fs.err(l)!="" { fail(fs.err(l)) }
+	for line in fs.lines("words.txt")? { print(line) }
 }
 ```
 
-**An error in the middle ends the loop like the normal end**: `next` gives none for both. So ask `err` after the
-loop, as above. `csv.err(r)`, `fs.err(l)`, `sqlite.err(q)` and `postgres.err(q)` give "" when nothing went wrong, at any time: in the loop, after it,
-after a `break` and after `stop`.
+**An error in the middle is the error of the loop**: after the last item the loop calls `ended(q)` of the module,
+when it has one, which fails if the stream ended by an error (`fs.lines`, `fs.files`, `csv`). In a function that
+returns a `T!` the loop returns that error, as `?` would; elsewhere the program stops with FDG1018. To go on after
+an error, read by hand: `fs.next(l)` and `csv.next(r)` give none at an error too, and `csv.err(r)`, `fs.err(l)`,
+`sqlite.err(q)` and `postgres.err(q)` say why, or "" when nothing went wrong, at any time.
 
-A second stream type of a module, `Q`, has `q_next` and `q_stop` instead (`fs.Files`: `fs.files_next`).
+A second stream type of a module, `Q`, has `q_next`, `q_stop` and `q_ended` instead (`fs.Files`: `fs.files_next`).
 
-A module of your own needs no more than `next`; `stop` is optional:
+A module of your own needs no more than `next`; `stop` and `ended(q) -> !` are optional:
 
 ```
 struct Count { at: int, end: int }

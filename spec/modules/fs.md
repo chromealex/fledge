@@ -8,7 +8,7 @@
 | `fs.walk(dir)` | `[str]!`: the paths of all files below a folder, at any depth, sorted; no folders; unreadable folders below are skipped |
 | `fs.info(path)` | `fs.Info!`: size, time of the last change, kind and permissions |
 | `fs.walk_info(dir)` | `[fs.Found]!`: the files of `walk`, each with `path` and `info`, read with the folder: faster than `info` on each path; a file whose details cannot be read (gone, a broken link) is left out |
-| `fs.files(dir)` | `fs.Files!`: the files of `walk_info` one by one, for `for f in fs.files(dir)? { }`, in little memory; `fs.files_next(w)`, `fs.files_stop(w)`, `fs.files_err(w)` |
+| `fs.files(dir)` | `fs.Files!`: the files of `walk_info` one by one, for `for f in fs.files(dir)? { }`, in little memory; `fs.files_next(w)`, `fs.files_stop(w)`, `fs.files_err(w)`; a `for` fails at an error itself |
 | `fs.exists(path)`, `fs.is_dir(path)` | bool |
 | `fs.make_dir(path)` | `!`: makes the folder and those above it; one that exists is fine |
 | `fs.remove(path)` | `!`: removes a file, or a folder with everything in it |
@@ -18,7 +18,7 @@
 | `fs.write(path, s)`, `fs.append(path, s)` | `!`: replace or add to a file (made if missing); a failure is an error value |
 | `fs.temp_file()`, `fs.temp_dir()` | `str!`: path of a new empty file or folder in the temporary folder |
 | `fs.lines(path)`, `fs.next(l)`, `fs.stop(l)` | `fs.Lines!`; then each line without `\n` or `\r\n`, `str?`, none at the end or after an error; a file of any size: `for line in l { }` |
-| `fs.err(l)` | why the lines ended too early, or "": a loop ends the same way at an error as at the end, so ask after it |
+| `fs.err(l)` | why the lines ended too early, or "": for `fs.next`; a `for` over the lines fails at an error itself (spec/streams.md) |
 | `fs.join(a, b)` | `a/b`, with one `/`; `b` alone if it starts with `/` |
 | `fs.dir(p)`, `fs.base(p)`, `fs.ext(p)` | `a/b.txt` gives `a`, `b.txt`, `.txt`; a path without folder has dir `.` |
 

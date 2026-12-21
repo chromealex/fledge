@@ -76,6 +76,12 @@ test "temporary file" {
 	fs.remove(f)?
 }
 
+fn count_lines(path: str) -> int! {
+	var n = 0
+	for _ in fs.lines(path)? { n += 1 }
+	return n
+}
+
 test "lines of a file one by one" {
 	let f = fs.temp_file()?
 	var parts: [str] = []
@@ -113,18 +119,18 @@ test "lines of a file one by one" {
 	// an error is not the end
 	write_file(f, "a\nb"+chr(0)+"c\nd\n")
 	let z = fs.lines(f)?
-	for line in z {
-		assert line=="a"
-		assert fs.err(z)==""
-	}
+	assert fs.next(z)??""=="a"&&fs.err(z)==""
+	assert fs.next(z)==none
 	assert fs.err(z)=="fs: zero byte in a line of "+f
+	// a `for` gives the error of the loop
+	if let n = count_lines(f) { assert false } else e { assert e=="fs: zero byte in a line of "+f }
 	fs.stop(z)
 	assert fs.err(z)=="fs: zero byte in a line of "+f
 	fs.remove(f)?
 	if fs.is_dir("/private/tmp")||fs.is_dir("/proc/self") { // not on Windows, where a folder does not open
 		let dir = fs.temp_dir()? // Android has no /tmp
 		let d = fs.lines(dir)?
-		for _ in d { assert false }
+		assert fs.next(d)==none
 		assert fs.err(d)=="fs: cannot read "+dir+": Is a directory"
 		fs.remove(dir)?
 	}

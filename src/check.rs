@@ -82,6 +82,8 @@ pub struct Checker<'a> {
     wraps: Vec<Option<Wrap>>,
     /// in `main` or a test, where an error that `?` finds stops the program
     in_main: bool,
+    /// in the `?` of `ended(q)` at the end of a loop over a stream: an error stops the program where it cannot return
+    stream_end: bool,
     /// for Func::has of this function
     has: u8,
     /// the next expression is the whole value of a `let`, `=`, `return` or call statement
@@ -523,6 +525,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         needs: vec![],
         wraps: vec![None; p.enums.len()],
         in_main: false,
+        stream_end: false,
         has: 0,
         top: false,
         funs: 0,
@@ -2888,6 +2891,12 @@ impl<'a> Checker<'a> {
             }
             match n.as_str() {
                 "?" if !method => return self.question(e),
+                "?end" if !method => {
+                    self.stream_end = true;
+                    let t = self.question(e);
+                    self.stream_end = false;
+                    return t;
+                }
                 "??" if !method => return self.otherwise(e, hint),
                 "fail" if !user => {
                     self.err("FDG0002", sp, "`fail(...)` is a statement: it returns the error from the function");
@@ -3674,7 +3683,7 @@ impl<'a> Checker<'a> {
                 let m = self.message(m, qsp);
                 SK::Return(Some(made(EK::Variant(r, 1, vec![m]), qsp, ret.clone())))
             }
-            _ if self.in_main => {
+            _ if self.in_main || self.stream_end => {
                 let m = err.map(|id| self.var(id, qsp));
                 let m = self.message(m, qsp);
                 SK::Expr(made(EK::Call("?".into(), qsp, vec![m], Callee::Builtin(B::Unhandled)), qsp, Ty::Void))
