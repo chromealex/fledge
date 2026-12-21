@@ -1826,12 +1826,13 @@ impl E<'_> {
                     }
                 }
                 let b = if !m && matches!(op, Op::Shl | Op::Shr) { format!("u32({})", strip(&b)) } else { b };
-                // `&&` and `||` with a small right side that reads no memory and calls no function of the program
-                // become `&` and `|`: no branch on the GPU (mandel's loop: 14% faster on Metal), and in WGSL no
-                // branch and variable that naga writes for each short circuit. In MSL `&` of two bools is an int.
-                if matches!(op, Op::And | Op::Or) && self.plain(eb, &mut 12) {
+                // WGSL: `&&` and `||` with a small right side that reads no memory and calls no function of the program
+                // become `&` and `|`, without the branch and variable that naga writes for each short circuit. Not in
+                // MSL: Metal's compiler then orders the float work of a loop like mandel's otherwise, and with fast
+                // math 0.12% of its pixels came out other than those of the hand-written MSL
+                if !m && matches!(op, Op::And | Op::Or) && self.plain(eb, &mut 12) {
                     let o = if *op == Op::And { "&" } else { "|" };
-                    return if m { format!("bool({a} {o} {b})") } else { format!("({a} {o} {b})") };
+                    return format!("({a} {o} {b})");
                 }
                 format!("({a} {} {b})", lower::op_sym(*op))
             }
