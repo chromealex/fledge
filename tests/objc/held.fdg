@@ -1,0 +1,180 @@
+// Objects that Objective-C gives to a callback live until it returns (tn_cb_hold in src/runtime.c), also when the callback
+// makes their only owner let them go. Run by tests/objc.sh. A weak reference tells whether an object is still alive.
+use objc
+use c
+
+extern fn init_weak(slot: ptr, o: objc.id) -> ptr = "objc_initWeak"
+extern fn load_weak(slot: ptr) -> ptr = "objc_loadWeakRetained"
+extern fn msg_give(o: objc.id, s: ptr, d: objc.id) = "objc_msgSend"
+extern fn msg_two(o: objc.id, s: ptr, d: objc.id, e: objc.id) = "objc_msgSend"
+extern fn msg_swap(o: objc.id, s: ptr, d: objc.id) -> ptr = "objc_msgSend"
+extern fn msg_at(o: objc.id, s: ptr, i: long) -> ptr = "objc_msgSend"
+extern fn give_block(f: fn(objc.id, objc.id)) -> ptr = "fdg_objc_block"
+extern fn two_block(f: fn(objc.id, objc.id, objc.id)) -> ptr = "fdg_objc_block"
+extern fn swap_block(f: fn(objc.id, objc.id) -> objc.id) -> ptr = "fdg_objc_block"
+
+struct Seen {
+	good: int
+	count: long
+}
+
+fn alive(slot: ptr) -> bool {
+	return !objc.is_nil(objc.own(load_weak(slot)))
+}
+// other objects and data in the place of what was freed
+fn work() -> int {
+	var k = 0
+	for i in 0..2000 {
+		k += len(objc.text(objc.nsstr($"string {i} over the memory of objects")))
+	}
+	return k
+}
+fn is_lent(o: objc.id) -> bool {
+	return objc.text(o)=="a string that is lent"
+}
+// makes `owner` the only owner of a new string
+fn fill(owner: objc.id, w: ptr) {
+	let s = objc.send1(objc.cls("NSMutableString"), "stringWithString:", objc.nsstr("a string that is lent"))
+	objc.send1(owner, "addObject:", s)
+	init_weak(w, s)
+}
+fn first(owner: objc.id) -> ptr {
+	return msg_at(owner, objc.sel("objectAtIndex:"), 0)
+}
+fn empty(owner: objc.id) -> bool {
+	objc.send(owner, "removeAllObjects")
+	return work()>0
+}
+fn ask(s: Seen, o: objc.id) {
+	if is_lent(o) {
+		s.good += 1
+	}
+}
+
+fn lose(s: Seen, owner: objc.id, o: objc.id) {
+	if empty(owner) {
+		ask(s, o)
+	}
+}
+fn lose_both(s: Seen, owner: objc.id, a: objc.id, b: objc.id) {
+	if empty(owner) {
+		ask(s, a)
+		ask(s, b)
+	}
+}
+// the method gives the object on to another one, and both use it after its owner let it go
+fn lose_inside(s: Seen, me: objc.id, owner: objc.id, o: objc.id) {
+	msg_give(me, objc.sel("lose:"), o)
+	if empty(owner) {
+		ask(s, o)
+	}
+}
+fn class_of(name: str, s: Seen, owner: objc.id) -> objc.id! {
+	let k = objc.subclass("NSObject", name, [])?
+	let lose1: fn(objc.id, objc.id) = (me, o) => lose(s, owner, o)
+	let inside: fn(objc.id, objc.id) = (me, o) => lose_inside(s, me, owner, o)
+	let both: fn(objc.id, objc.id, objc.id) = (me, a, b) => lose_both(s, owner, a, b)
+	objc.method(k, "lose:", "v@:@", objc.take(give_block(lose1)))
+	objc.method(k, "inside:", "v@:@", objc.take(give_block(inside)))
+	objc.method(k, "lose:and:", "v@:@@", objc.take(two_block(both)))
+	objc.register(k)
+	return k
+}
+
+test "an argument whose owner lets it go" {
+	let w = c.alloc(8)
+	let s = Seen { good: 0, count: 0 }
+	let owner = objc.new("NSMutableArray")
+	class_of("FledgeHeld", s, owner)?
+	let o = objc.new("FledgeHeld")
+	fill(owner, w)
+	msg_give(o, objc.sel("lose:"), objc.borrow(first(owner)))
+	assert s.good==1&&!alive(w)
+	fill(owner, w)
+	msg_give(o, objc.sel("inside:"), objc.borrow(first(owner)))
+	assert s.good==3&&!alive(w)
+	fill(owner, w)
+	let p = first(owner)
+	msg_two(o, objc.sel("lose:and:"), objc.borrow(p), objc.borrow(p))
+	assert s.good==5&&!alive(w)
+	c.free(w)
+}
+
+fn lose_self(s: Seen, me: objc.id, owner: objc.id) {
+	if empty(owner)&&objc.is_a(me, "FledgeHeldSelf")&&len(objc.describe(me))>10 {
+		s.good += 1
+	}
+}
+fn own_one(owner: objc.id, w: ptr) {
+	let o = objc.new("FledgeHeldSelf")
+	objc.send1(owner, "addObject:", o)
+	init_weak(w, o)
+}
+test "the receiver, whose owner lets it go" {
+	let w = c.alloc(8)
+	let s = Seen { good: 0, count: 0 }
+	let owner = objc.new("NSMutableArray")
+	let k = objc.subclass("NSObject", "FledgeHeldSelf", [])?
+	let f: fn(objc.id, objc.id) = (me, o) => lose_self(s, me, owner)
+	objc.method(k, "go:", "v@:@", objc.take(give_block(f)))
+	objc.register(k)
+	own_one(owner, w)
+	msg_give(objc.borrow(first(owner)), objc.sel("go:"), objc.nil())
+	assert s.good==1&&!alive(w)
+	c.free(w)
+}
+
+fn lose_and_give(s: Seen, owner: objc.id, o: objc.id) -> objc.id {
+	if empty(owner) {
+		ask(s, o)
+	}
+	return o
+}
+fn swap(s: Seen, k: objc.id, owner: objc.id) {
+	let r = objc.take(msg_swap(k, objc.sel("swap:"), objc.borrow(first(owner))))
+	if work()>0 {
+		ask(s, r)
+	}
+}
+test "an object that the callback gives back after its owner let it go" {
+	let w = c.alloc(8)
+	let s = Seen { good: 0, count: 0 }
+	let owner = objc.new("NSMutableArray")
+	let k = objc.subclass("NSObject", "FledgeHeldSwap", [])?
+	let f: fn(objc.id, objc.id) -> objc.id = (me, o) => lose_and_give(s, owner, o)
+	objc.method(k, "swap:", "@@:@", objc.take(swap_block(f)))
+	objc.register(k)
+	fill(owner, w)
+	swap(s, objc.new("FledgeHeldSwap"), owner)
+	assert s.good==2&&!alive(w)
+	c.free(w)
+}
+
+// Fledge code that calls the function value itself, inside a callback that runs for long: no references pile up
+fn many(s: Seen, o: objc.id, f: fn(objc.id, objc.id)) {
+	let before = objc.retain_count(o)
+	for i in 0..100 {
+		f(o, o)
+	}
+	s.count = objc.retain_count(o)-before
+}
+test "calls of the function value from Fledge hold nothing" {
+	let w = c.alloc(8)
+	let s = Seen { good: 0, count: -1 }
+	let owner = objc.new("NSMutableArray")
+	let k = objc.subclass("NSObject", "FledgeHeldMany", [])?
+	let g: fn(objc.id, objc.id) = (me, o) => ask(s, o)
+	let f: fn(objc.id, objc.id) = (me, o) => many(s, o, g)
+	objc.method(k, "ask:", "v@:@", objc.take(give_block(g)))
+	objc.method(k, "many:", "v@:@", objc.take(give_block(f)))
+	objc.register(k)
+	let o = objc.new("FledgeHeldMany")
+	fill(owner, w)
+	msg_give(o, objc.sel("ask:"), objc.borrow(first(owner)))
+	msg_give(o, objc.sel("many:"), objc.borrow(first(owner)))
+	assert s.good==101&&s.count==0
+	c.free(w)
+}
+
+fn main() {
+}

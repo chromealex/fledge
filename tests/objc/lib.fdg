@@ -1,5 +1,5 @@
 // Library functions for lib.c (tests/objc.sh): turn leaves an object in its region until the next call, grown an array
-// that a callback grew, after an error too
+// that a callback grew, after an error too; lost gives a callback an object whose owner lets it go, gone says whether it is
 use objc
 
 @export
@@ -41,4 +41,46 @@ fn grown(stop: bool) -> long {
 		push(names, $"name {i}")
 	}
 	return t
+}
+
+extern fn init_weak(slot: ptr, o: objc.id) -> ptr = "objc_initWeak"
+extern fn load_weak(slot: ptr) -> ptr = "objc_loadWeakRetained"
+extern fn msg_at(o: objc.id, s: ptr, i: long) -> ptr = "objc_msgSend"
+extern fn msg_lose(o: objc.id, s: ptr, d: objc.id) = "objc_msgSend"
+extern fn lose_block(f: fn(objc.id, objc.id)) -> ptr = "fdg_objc_block"
+
+struct Count {
+	good: int
+}
+fn fill_owner(owner: objc.id, slot: ptr) {
+	let o = objc.new("NSObject")
+	objc.send1(owner, "addObject:", o)
+	init_weak(slot, o)
+}
+fn lose(s: Count, owner: objc.id, o: objc.id, stop: bool) {
+	let few = [1, 2, 3]
+	objc.send(owner, "removeAllObjects")
+	if len(objc.describe(o))>10 {
+		s.good += 1
+	}
+	if stop {
+		s.good += few[len(few)]
+	}
+}
+// slot: 8 bytes for a weak reference; each call has a class of its own, as its method lives in the region of the call
+@export
+fn lost(slot: ptr, call: int, stop: bool) -> int! {
+	let s = Count { good: 0 }
+	let owner = objc.new("NSMutableArray")
+	let f: fn(objc.id, objc.id) = (me, o) => lose(s, owner, o, stop)
+	let k = objc.subclass("NSObject", $"FledgeLost{call}", [])?
+	objc.method(k, "lose:", "v@:@", objc.take(lose_block(f)))
+	objc.register(k)
+	fill_owner(owner, slot)
+	msg_lose(objc.new($"FledgeLost{call}"), objc.sel("lose:"), objc.borrow(msg_at(owner, objc.sel("objectAtIndex:"), 0)))
+	return s.good
+}
+@export
+fn gone(slot: ptr) -> bool {
+	return objc.is_nil(objc.own(load_weak(slot)))
 }

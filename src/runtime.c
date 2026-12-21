@@ -4447,6 +4447,7 @@ TN void *tn_objc_take(void *o, int64_t own) {
 // the result of a callback while its region ends, see tn_cb_leave
 static void *tn_objc_hold(void *o) { tn_objc_find(); return o ? tn_objc.retain(o) : o; }
 static void tn_objc_unhold(void *o) { if (o) tn_objc.autorelease(o); }
+static void tn_objc_drop_one(void *o) { tn_objc.release(o); }
 // an autorelease pool that the current region pops when it ends (a function or a loop round that uses objc)
 TN void tn_objc_pool(void) { tn_own_big(tn_objc_push(), TN_POOL); }
 static void tn_objc_drop(tn_bigrec *r) {
@@ -4477,6 +4478,7 @@ static void tn_objc_unrec(tn_side *s, void *o) {
 #else
 static void *tn_objc_hold(void *o) { return o; }
 static void tn_objc_unhold(void *o) { (void)o; }
+static void tn_objc_drop_one(void *o) { (void)o; }
 TN void *tn_objc_push(void) { return 0; }
 TN void tn_objc_pop(void *t) { (void)t; }
 TN void *tn_objc_take(void *o, int64_t own) { (void)own; return o; }
@@ -5479,7 +5481,7 @@ static void tn_arena_small(tn_arena *a) { tn_arena_sized(a, 1024); }
 // what it keeps outlives the region of the code below it. Tidy functions and loops free in it as anywhere. An arena
 // is used again by later callbacks, of any thread; nested ones take another. The keep loops of the code below (sides)
 // are not those of the callback. Large data that it makes for older arrays and maps: see tn_loose_add.
-typedef struct tn_cb { struct tn_cb *next; tn_arena own, before; tn_side *sides; void *fn, *ret, *mark; sigjmp_buf *guard; int frees; } tn_cb;
+typedef struct tn_cb { struct tn_cb *next; tn_arena own, before; tn_side *sides; void *fn, *ret, *mark; sigjmp_buf *guard; int frees, nheld, held_cap; void **held; } tn_cb;
 TN_VAR pthread_mutex_t tn_cb_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER);
 TN_VAR tn_cb *tn_cb_spare;
 TN_TLS(tn_cb *, tn_cb_top, )
@@ -5518,6 +5520,23 @@ TN void tn_cb_frees(void *fn) {
     tn_cb *c = tn_cb_top;
     if (c && c->fn == fn) { c->frees = 1; c->fn = 0; }
 }
+// The callback is inline function fn, which keeps nothing: a reference to object o, which C gave it, until it returns, as
+// ARC has, since the callback may make the owner of o let it go. Not when Fledge code calls fn, whose caller has the
+// object: tn_cb_began ends the start of the call that C made.
+TN void tn_cb_hold(void *fn, void *o) {
+    tn_cb *c = tn_cb_top;
+    if (!o || !c || c->fn != fn) return;
+    if (c->nheld == c->held_cap) {
+        void **h = realloc(c->held, (size_t)(c->held_cap * 2 + 4) * sizeof *h);
+        if (!h) tn_panic(10, 0, 0, 0);
+        c->held = h; c->held_cap = c->held_cap * 2 + 4;
+    }
+    c->held[c->nheld++] = tn_objc_hold(o);
+}
+TN void tn_cb_began(void *fn) {
+    tn_cb *c = tn_cb_top;
+    if (c && c->fn == fn) c->fn = 0;
+}
 TN void *tn_cb_leave(void *result) {
     tn_cb *c = tn_cb_top;
     if (c->frees) {
@@ -5525,6 +5544,7 @@ TN void *tn_cb_leave(void *result) {
         tn_release(c->mark);
         tn_objc_unhold(result);
     }
+    while (c->nheld) tn_objc_drop_one(c->held[--c->nheld]); // a dealloc may call back, with a tn_cb of its own
     if (tn_lim_max) { tn_lim_settle(); tn_end = tn_now_chunk ? tn_now_chunk->end : 0; } // the next callback may have no limit
     tn_arena_get(&c->own);
     tn_arena_set(&c->before);
