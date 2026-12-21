@@ -88,7 +88,7 @@ interpreter tables). Every loss is listed in QUEUE.md as a final-tuning input.
 <!-- /summary -->
 
 Tokens (MultiPL-E, Rosetta Code): see those READMEs; Fledge needs fewer tokens than Rust, Go and C for the Rosetta
-tasks, more than Python everywhere, and more than Rust and TypeScript for the MultiPL-E completions.
+tasks, more than Python everywhere, and fewer than Rust and TypeScript (a tie) for the MultiPL-E completions.
 
 ## Toolchains
 
