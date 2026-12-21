@@ -1,5 +1,4 @@
 // Ordered map int -> int: 500k sets, 500k gets, 100k removes, 10k range counts, then all keys in order.
-use collections
 
 let m = collections.sorted_map[int, int]()
 var x: long = 1

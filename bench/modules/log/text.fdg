@@ -1,8 +1,6 @@
 // Logs 200,000 messages with a field to a file (a quarter left out by the level); prints the number of lines.
-use fs
-use log
 
-let path = args()[0]+"/text.log"
+let path = args[0]+"/text.log"
 write_file(path, "")
 log.to_file(path)?
 for i in 0..200000 {

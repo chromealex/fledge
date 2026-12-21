@@ -1,4 +1,1 @@
-use regex
-
-let text = read_file(args()[0]+"/log.txt")
-print(len(regex.replace("\\w+@example\\.com", text, "<email>")))
+print(len(regex.replace("\\w+@example\\.com", read_file(args[0]+"/log.txt"), "<email>")))

@@ -1,5 +1,4 @@
 // Reads 10 MB of JSON into structs and writes them back as compact JSON; prints its size in bytes.
-use json
 
 struct Address {
 	city: str
@@ -19,5 +18,5 @@ struct User {
 	note: json.Value
 }
 
-let users = json.read([User], read_file(args()[0]+"/data.json"))?
+let users = json.read([User], read_file(args[0]+"/data.json"))?
 print(len(json.write(users)))

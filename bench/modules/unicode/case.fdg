@@ -1,8 +1,5 @@
 // Upper and lower case of 16 MB of text in nine scripts; prints the lengths in bytes.
-use unicode
 
-let text = read_file(args()[0]+"/text.txt")
-let up = unicode.upper(text)
-let lo = unicode.lower(text)
-print(len(up))
-print(len(lo))
+let text = read_file(args[0]+"/text.txt")
+print(len(unicode.upper(text)))
+print(len(unicode.lower(text)))

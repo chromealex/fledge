@@ -1,10 +1,7 @@
 // 50 million dice of 1 to 100 from a seeded generator; prints ten times their mean.
-use random
 
 random.seed(42)
 let n = 50_000_000
 var sum: long = 0
-for i in 0..n {
-	sum += random.int(1, 100)
-}
+for _ in 0..n { sum += random.int(1, 100) }
 print((sum*10+n/2)/n)

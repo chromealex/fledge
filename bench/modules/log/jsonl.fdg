@@ -1,8 +1,6 @@
 // Logs 200,000 messages with a field to a file as JSON lines; prints the number of lines.
-use fs
-use log
 
-let path = args()[0]+"/json.log"
+let path = args[0]+"/json.log"
 write_file(path, "")
 log.to_file(path)?
 log.json_lines(true)

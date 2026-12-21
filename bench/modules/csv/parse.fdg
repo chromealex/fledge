@@ -1,4 +1,2 @@
-use csv
-
-let rows = csv.parse(read_file(args()[0]+"/sales.csv"))?
+let rows = csv.parse(read_file(args[0]+"/sales.csv"))?
 print($"{len(rows)} {count(rows, r => r[6]!="")}")

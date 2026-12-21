@@ -1,5 +1,4 @@
 // Shuffles 10 million numbers five times and picks from them; prints the sum, which shuffling keeps.
-use random
 
 random.seed(1)
 let items = range(0, 10_000_000)

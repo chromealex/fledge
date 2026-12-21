@@ -1,5 +1,4 @@
 // Writes 4 million u32 (little endian) and f64 (big endian) numbers as bytes, then reads them back.
-use encoding
 
 let n = 4_000_000
 var buf: [u8] = array(n*12, 0)

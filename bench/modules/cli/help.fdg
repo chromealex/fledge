@@ -1,5 +1,4 @@
 // Declares 8 options and makes the --help text, 20,000 times; prints how many texts name --verbose.
-use cli
 
 var n = 0
 for i in 0..20000 {

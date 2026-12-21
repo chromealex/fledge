@@ -1,5 +1,4 @@
 // Counting 5M random ints below 100k, then the five most common counts.
-use collections
 
 let c = collections.counter[int]()
 var x: long = 1
@@ -7,8 +6,4 @@ for _ in 0..5_000_000 {
 	x = x*48271%2147483647
 	add(c, int(x%100_000))
 }
-var out = str(len(c))
-for k in most_common(c, 5) {
-	out += " "+str(get(c, k))
-}
-print(out)
+print(str(len(c))+" "+join(map(most_common(c, 5), k => str(get(c, k))), " "))

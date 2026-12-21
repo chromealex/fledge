@@ -1,8 +1,6 @@
 // Hex of 32 MB and back; prints the length of the text and whether the bytes came back.
-use encoding
 
-let data = read_file(args()[0]+"/data.bin")
+let data = read_file(args[0]+"/data.bin")
 let text = encoding.hex(data)
-let back = encoding.from_hex(text)??""
 print(len(text))
-print(back==data)
+print(encoding.from_hex(text)??""==data)

@@ -1,5 +1,4 @@
 // Powers, logarithms and rounding over 5 million points.
-use math
 
 var s = 0.0
 for i in 0..5_000_000 {

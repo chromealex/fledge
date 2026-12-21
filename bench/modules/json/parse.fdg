@@ -1,7 +1,6 @@
 // Parses 10 MB of JSON into values; prints the number of users, the sum of their ages and the number of tags.
-use json
 
-let v = json.parse(read_file(args()[0]+"/data.json"))?
+let v = json.parse(read_file(args[0]+"/data.json"))?
 var ages: long = 0
 var tags = 0
 match v {

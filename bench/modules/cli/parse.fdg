@@ -1,5 +1,4 @@
 // Parses 100,000 command lines against 8 options; prints a checksum of what it found.
-use cli
 
 let o = cli.options("tool", "a tool with options")
 cli.flag(o, "verbose", "v", "say more")

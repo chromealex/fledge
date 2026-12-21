@@ -1,9 +1,7 @@
 // Parses a million times with offsets; prints the sum of their seconds.
-use fs
-use time
 
 var sum: long = 0
-let l = fs.lines(args()[0]+"/times.txt")?
+let l = fs.lines(args[0]+"/times.txt")?
 for line in l {
 	sum += time.parse(line, "%Y-%m-%dT%H:%M:%S%z")?/1000
 }

@@ -1,6 +1,4 @@
-use csv
-
-let r = csv.open(args()[0]+"/sales.csv")?
+let r = csv.open(args[0]+"/sales.csv")?
 let head = csv.next(r)
 var rows = 0
 var qty: long = 0

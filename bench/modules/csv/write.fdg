@@ -1,5 +1,3 @@
-use csv
-
 let cities = ["Oslo", "Riga", "Lisbon", "Kyoto", "Austin"]
 let notes = ["", "paid", "cash, card", "said \"later\"", "two\nlines"]
 var out = csv.line(["id", "city", "amount", "note"])

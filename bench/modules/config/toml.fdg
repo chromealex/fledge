@@ -1,5 +1,4 @@
 // Reads 2.5 MB of TOML into structs; prints the number of servers, the sum of their ports and of their cpus.
-use config
 
 struct Limits {
 	cpu: int
@@ -22,7 +21,7 @@ struct Fleet {
 	servers: [Server]
 }
 
-let f = config.read(Fleet, args()[0]+"/servers.toml")?
+let f = config.read(Fleet, args[0]+"/servers.toml")?
 let ports = sum(f.servers, s => s.port)
 let cpus = sum(f.servers, s => s.limits.cpu)
 print($"{len(f.servers)} {ports} {cpus}")
