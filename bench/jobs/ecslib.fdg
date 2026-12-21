@@ -1,0 +1,56 @@
+// The ECS frame of bench/jobs/ecs.fdg, as rust/src/lib.rs is for the Rust programs: 64 systems over 100k entities,
+// 16 components of f64. Shared setup, not counted in the tokens of ecs.fdg (the same rule as for lib.rs).
+const N = 100000
+const SYSTEMS = 64
+const FRAMES = 200
+
+struct Sys {
+	w: int
+	a: int
+	b: int
+	k: f64
+}
+
+fn components() -> [[f64]] {
+	let cs: [[f64]] = []
+	for c in 0..16 {
+		let xs = array(N, 0.0)
+		for i in 0..N {
+			xs[i] = f64((i*(c+1))%1000)/1000.0
+		}
+		push(cs, xs)
+	}
+	return cs
+}
+
+fn systems() -> [Sys] {
+	let ss: [Sys] = []
+	for s in 0..SYSTEMS {
+		let w = s%16
+		var a = (s*7+3)%16
+		var b = (s*5+11)%16
+		if a==w {
+			a = (a+1)%16
+		}
+		if b==w {
+			b = (b+2)%16
+		}
+		push(ss, Sys { w: w, a: a, b: b, k: 1.0+f64(s)/64.0 })
+	}
+	return ss
+}
+
+// one item of a system
+fn item(w: f64, a: f64, b: f64, k: f64) -> f64 {
+	return w*0.99+a*0.01*k-b*0.005+0.001
+}
+
+fn checksum(cs: [[f64]]) -> long {
+	var total = 0.0
+	for c in cs {
+		for x in c {
+			total += x
+		}
+	}
+	return long(total*1000.0)
+}

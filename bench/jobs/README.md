@@ -18,7 +18,9 @@ tables below. Run it with `job --bench`.
   `ring_write`/`ring_read` (no allocation); Rust uses crossbeam's `ArrayQueue` one item at a time, because it has
   no bulk operations. The producer and consumer spin on each other, so there is no 1-thread column.
 
-Notes: Rust's ecs files share setup code in rust/src/lib.rs, which is not counted in their tokens.
+Notes: the ecs programs keep the shared setup of the frame (components, systems, the formula of an item, the checksum)
+in a library that the tokens do not count, the same in both languages: rust/src/lib.rs and ecslib.fdg. The tokens are
+those of the program itself: ecs.fdg, rust/src/bin/ecs_*.rs and cpp/ecs.cpp (one file, which counts all of it).
 Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 19.8; 5 runs.
 
 ## Run time, seconds
