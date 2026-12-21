@@ -3,32 +3,19 @@ struct Tree {
 	kids: [Tree]
 }
 
-fn build(depth: int) -> Tree {
-	if depth==0 {
-		return Tree { kids: [] }
-	}
-	return Tree { kids: [build(depth-1), build(depth-1)] }
-}
+fn build(depth: int) -> Tree = Tree { kids: depth==0 ? [] : [build(depth-1), build(depth-1)] }
+fn size(t: Tree) -> int = len(t.kids)==0 ? 1 : 1+size(t.kids[0])+size(t.kids[1])
 
-fn size(t: Tree) -> int {
-	if len(t.kids)==0 {
-		return 1
+let top = 16
+let long = build(top)
+var depth = 4
+while depth<=top {
+	let rounds = 1<<(top-depth+4)
+	var total = 0
+	for i in 0..rounds {
+		total += size(build(depth))
 	}
-	return 1+size(t.kids[0])+size(t.kids[1])
+	print($"{rounds} trees of depth {depth}: {total}")
+	depth += 4
 }
-
-fn main() {
-	let top = 16
-	let long = build(top)
-	var depth = 4
-	while depth<=top {
-		let rounds = 1<<(top-depth+4)
-		var total = 0
-		for i in 0..rounds {
-			total += size(build(depth))
-		}
-		print(str(rounds)+" trees of depth "+str(depth)+": "+str(total))
-		depth += 4
-	}
-	print(size(long))
-}
+print(size(long))

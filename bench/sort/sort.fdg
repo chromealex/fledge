@@ -1,7 +1,6 @@
 // Sorts a million people by score, then by name.
 struct Person {
-	id: int
-	score: int
+	id, score: int
 	name: str
 }
 
@@ -13,15 +12,13 @@ fn check(people: [Person]) -> long {
 	return h
 }
 
-fn main() {
-	let people: [Person] = []
-	var x: long = 42
-	for i in 0..1000000 {
-		x = (x*1103515245+12345)%2147483648
-		push(people, Person { id: i, score: int(x/1024%100000), name: "user"+str(x%900000) })
-	}
-	sort_by(people, p => -p.score)
-	print(check(people))
-	sort_by(people, p => p.name)
-	print(check(people))
+let people: [Person] = []
+var x: long = 42
+for i in 0..1000000 {
+	x = (x*1103515245+12345)%2147483648
+	push(people, Person { id: i, score: int(x/1024%100000), name: "user"+str(x%900000) })
 }
+sort_by(people, p => -p.score)
+print(check(people))
+sort_by(people, p => p.name)
+print(check(people))
