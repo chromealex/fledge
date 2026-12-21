@@ -16,7 +16,7 @@ MATRIX = {
              "windows-arm64", "windows-arm64-std", "windows-arm64-graphics"],
     "test-macos": ["macos-arm64", "macos-x86-64", "macos-x86-64-std"],
     "install": ["linux-x86-64", "linux-arm64", "windows-x64", "windows-arm64"],
-    "install-macos": ["macos-arm64"],
+    "install-macos": ["macos-arm64", "macos-x86-64"],
     "mobile": ["ios-simulator", "android-emulator", "wasm"],
     "oldest-macos": ["arm64", "x86-64"],
     "oldest-linux": ["x86-64", "arm64"],
@@ -69,7 +69,7 @@ def test():
     assert left_out(plan("push", branch, "x [macos]", "")) == []
     assert left_out(plan("workflow_dispatch", branch, "", "all")) == []
     for p in plan("push", branch, "text", ""), plan("pull_request", "refs/pull/1/merge", "", ""):
-        assert sorted(left_out(p)) == sorted(MATRIX["test-macos"] + ["install macos-arm64", "ios-simulator", "objc macos-x86-64"] + oldest)
+        assert sorted(left_out(p)) == sorted(MATRIX["test-macos"] + ["install macos-arm64", "install macos-x86-64", "ios-simulator", "objc macos-x86-64"] + oldest)
     for s in "linux", "windows", "macos":
         p = plan("workflow_dispatch", branch, "", s)
         assert {system(j, n) for j in p for n in p[j]} == {s}, p
