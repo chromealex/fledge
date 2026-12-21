@@ -37,6 +37,16 @@ test "folders and files" {
 	assert fs.files_err(w)==""
 	fs.files_stop(w)
 	assert fs.files_next(w)==none
+	// deeper than the first room for folders
+	var deep = fs.join(d, "deep")
+	for k in 0..12 {
+		deep = fs.join(deep, "d"+str(k))
+		fs.make_dir(deep)?
+		write_file(fs.join(deep, "f"), "x")
+	}
+	var many = 0
+	for f in fs.files(fs.join(d, "deep"))? { many += 1 }
+	assert many==12&&len(fs.walk(fs.join(d, "deep"))?)==12
 	if let _ = fs.files(fs.join(d, "none")) { assert false } else e { assert contains(e, "cannot list") }
 	let i = fs.info(fs.join(d, "a/x.txt"))?
 	assert i.size==5&&i.is_file&&!i.is_dir&&i.modified>1.7e9

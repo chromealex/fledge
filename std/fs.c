@@ -543,6 +543,9 @@ static int fs_level_push(fs_files *w, const char *dir, size_t dl, int top) {
         size_t cap = w->cap ? w->cap * 2 : 8;
         struct fs_level *v = realloc(w->v, cap * sizeof *v);
         if (!v) { errno = ENOMEM; return -1; }
+        // levels move: a level's entries in its own room (as long as it has not grown) move with it
+        for (size_t j = 0; j < w->n; j++)
+            if (v[j].l.cap == sizeof v[j].l.local / sizeof v[j].l.local[0]) v[j].l.es = v[j].l.local;
         w->v = v;
         w->cap = cap;
     }
