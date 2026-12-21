@@ -136,3 +136,24 @@ Measured on the M3 Ultra, best of 7 to 15 interleaved runs, load 10-30; numbers 
 - **llm.stream, peak memory.** A loop that calls a function value cannot free its rounds: the function may keep
   what the round made in data from outside (src/fast.rs counts every call of a function value as keeping). Freeing
   them needs to know where a closure stores, or to run it in the region it was made in; not in 1.0.
+- **Parallel: mandelbrot, spectralnorm, fannkuchredux.** The programs are the plain C ports in bench/public/clbg; the
+  Rust and C entries are the published SIMD ones (8 pixels or 2 doubles at a time). Fledge's speedup with threads is
+  the same as theirs (mandelbrot 18x at 28 threads), so the gap is the one at 1 thread. Fledge has no vector types
+  in scalar loops yet.
+- **Parallel: wcount at 1 to 8 threads (5.62 s against C's 2.55 at 1).** Each part counts its words in a map of its
+  own, and the maps are joined at the end; C and Zig hash into one fixed table with a hand-written hash. From 16
+  threads Fledge is level (1.20 against Swift's 1.04 is the best).
+- **hist (0.77 s against Rust's 0.62).** `atomics` are sequentially consistent by spec/concurrency.md; Rust's
+  `fetch_add(Relaxed)` is the same instruction on ARM, so the gap is the loop around it, under heavy contention
+  on 1024 bins. On one thread Fledge is 14 times faster than either parallel version.
+- **ptree, peak memory (144 MB against Rust's 25).** A node is 36 bytes against Rust's 16 (the layout of structs
+  in the core), and each thread builds in 1 MB loan chunks that are reused but stay partly filled. Not a matter of
+  the parallel runtime.
+- **psort, peak memory (575 MB against Rust's 194).** The sort of a long int array is a radix sort into a second
+  buffer of the same size, which Rust's in-place pdqsort does not need.
+- **Parallel, scripting, peak memory against Lua (12 MB against 1.5).** The interpreter and the JIT start with the
+  compiler in memory (about 7 MB before the program runs); Lua's whole VM is a few hundred KB.
+- **pipe and psum, peak memory (1.8-1.9 MB against 1.5-1.7).** One 16 KB page of stack and the thread-local state
+  for each worker; within a few pages of Rust.
+- **jobs ecs, peak memory (16.2 MB against C++'s 15).** The 16 components are 12.8 MB in every language; the rest is
+  the workers' stacks and the graph. Not investigated further.

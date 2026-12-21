@@ -501,62 +501,56 @@ They are printed as measured.
 N tasks, due after 0 to 99 ms, on one scheduler; then wait for all. Rust: tokio timers on one thread. Python:
 asyncio `call_later`. Node and Bun: `setTimeout`.
 
-Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 11 (other agents); median of 5 runs. PHP, Ruby, Lua and LuaJIT have no timer scheduler in their standard libraries; the interpreter of Fledge cannot give functions to C yet. The floor is 0.1 s, when the last tasks are due.
+Apple M3 Ultra, macOS 15.6, 2026-12-21, load about 18 (other agents); median of 5 runs. PHP, Ruby, Lua and LuaJIT have no timer scheduler in their standard libraries; the interpreter of Fledge cannot give functions to C yet. The floor is 0.1 s, when the last tasks are due.
 
 ### Compiled: run time, seconds
 
-<!-- chart: jobs-compiled-time unit=" s" title="jobs (compiled): run time" caption="Apple M3 Ultra, 2026-12-18, load 11" -->
-![jobs (compiled): run time](../charts/jobs-compiled-time.svg)
+<!-- chart: jobs-compiled-time unit=" s" title="jobs (compiled): run time" caption="Apple M3 Ultra, 2026-12-21, load 18" -->
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| 100,000 tasks | 🟢 **0.120** | 🟢 **0.122** | 🔴 0.167 |
-| 1,000,000 tasks | 🟢 **0.787** | 0.816 | 🔴 0.847 |
+| 100,000 tasks | 🟢 **0.119** | 🟢 **0.119** | 🔴 0.177 |
+| 1,000,000 tasks | 🟢 **0.320** | 🟢 **0.328** | 🔴 0.783 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: jobs-compiled-memory unit=" MB" title="jobs (compiled): peak memory" caption="Apple M3 Ultra, 2026-12-18, load 11" -->
-![jobs (compiled): peak memory](../charts/jobs-compiled-memory.svg)
+<!-- chart: jobs-compiled-memory unit=" MB" title="jobs (compiled): peak memory" caption="Apple M3 Ultra, 2026-12-21, load 18" -->
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| 100,000 tasks | 🟢 **5.2** | 6.0 | 🔴 34.9 |
-| 1,000,000 tasks | 🟢 **12.1** | 16.0 | 🔴 339.1 |
+| 100,000 tasks | 🟢 **17.1** | 🟢 **16.9** | 🔴 33.9 |
+| 1,000,000 tasks | 125.0 | 🟢 **119.8** | 🔴 341.7 |
 
 ### Compiled: size
 
-<!-- chart: jobs-compiled-size unit="" title="jobs (compiled): size" caption="Apple M3 Ultra, 2026-12-18, load 11" -->
-![jobs (compiled): size](../charts/jobs-compiled-size.svg)
+<!-- chart: jobs-compiled-size unit="" title="jobs (compiled): size" caption="Apple M3 Ultra, 2026-12-21, load 18" -->
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| binary, KB | 180 | 🟢 **164** | 🔴 479 |
+| binary, KB | 🟢 **68** | 129 | 🔴 479 |
 | source: lines / tokens | 11 / 61 | 11 / 61 | 15 / 167 |
 
 ### Interpreters: run time, seconds
 
-<!-- chart: jobs-interpreters-time unit=" s" title="jobs (interpreters): run time" caption="Apple M3 Ultra, 2026-12-18, load 11" -->
-![jobs (interpreters): run time](../charts/jobs-interpreters-time.svg)
+<!-- chart: jobs-interpreters-time unit=" s" title="jobs (interpreters): run time" caption="Apple M3 Ultra, 2026-12-21, load 18" -->
 
 | | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 100,000 tasks | 🟢 **0.121** | n/a | 🔴 0.251 | 0.174 | 🟢 **0.123** | n/a | n/a | n/a | n/a |
-| 1,000,000 tasks | 0.747 | n/a | 🔴 3.259 | 🟢 **0.380** | 0.732 | n/a | n/a | n/a | n/a |
+| 100,000 tasks | 🟢 **0.121** | n/a | 🔴 0.350 | 0.172 | 🟢 **0.120** | n/a | n/a | n/a | n/a |
+| 1,000,000 tasks | 🟢 **0.328** | n/a | 🔴 4.041 | 0.352 | 0.692 | n/a | n/a | n/a | n/a |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: jobs-interpreters-memory unit=" MB" title="jobs (interpreters): peak memory" caption="Apple M3 Ultra, 2026-12-18, load 11" -->
-![jobs (interpreters): peak memory](../charts/jobs-interpreters-memory.svg)
+<!-- chart: jobs-interpreters-memory unit=" MB" title="jobs (interpreters): peak memory" caption="Apple M3 Ultra, 2026-12-21, load 18" -->
 
 | | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 100,000 tasks | 🟢 **11.0** | n/a | 44.3 | 🔴 72.3 | 48.2 | n/a | n/a | n/a | n/a |
-| 1,000,000 tasks | 🟢 **20.5** | n/a | 260.8 | 🔴 282.9 | 237.8 | n/a | n/a | n/a | n/a |
+| 100,000 tasks | 🟢 **24.6** | n/a | 37.4 | 🔴 70.7 | 48.2 | n/a | n/a | n/a | n/a |
+| 1,000,000 tasks | 🟢 **132.4** | n/a | 240.4 | 🔴 277.4 | 237.3 | n/a | n/a | n/a | n/a |
 
 ### Interpreters: size
 
-<!-- chart: jobs-interpreters-size unit="" title="jobs (interpreters): size" caption="Apple M3 Ultra, 2026-12-18, load 11" -->
-![jobs (interpreters): size](../charts/jobs-interpreters-size.svg)
+<!-- chart: jobs-interpreters-size unit="" title="jobs (interpreters): size" caption="Apple M3 Ultra, 2026-12-21, load 18" -->
 
 | | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|

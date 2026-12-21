@@ -173,7 +173,7 @@ after is written under each workload: other agents' jobs are held off during a r
 
 ### Run time at 28 threads, seconds
 
-<!-- chart: parallel-compiled-time-28 unit=" s" title="compiled: run time at 28 threads, s" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-21, load 10-50, best of 3" -->
+<!-- chart: parallel-compiled-time-28 unit=" s" title="compiled: run time at 28 threads, s" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-21, load 7-50, best of 3" -->
 ![compiled: run time at 28 threads, s](../charts/parallel-compiled-time-28.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | Kotlin | C# | Swift | Zig |
@@ -184,14 +184,14 @@ after is written under each workload: other agents' jobs are held off during a r
 | ptree 20 | 🟢 **0.047** | 0.0504 | 1.35 | 0.558 | 0.367 | 0.181 | 0.163 | 0.344 | 1.66 | 🔴 4.96 | 2.54 |
 | psort 50_000_000 | 🟢 **0.131** | 🟢 **0.13** | 0.751 | 0.196 | 0.178 | 0.311 | 0.467 | 🔴 0.869 | 0.379 | 0.215 | 0.219 |
 | wcount 50_000_000 | 1.24 | 2.24 | 1.42 | 🔴 5.12 | 2.47 | 3.72 | 2.02 | 2.5 | 1.88 | 🟢 **1.04** | 1.1 |
-| utree 22 | 0.352 | 🔴 0.562 | 0.193 | 🟢 **0.166** | 🟢 **0.169** | 0.209 | 0.257 | 0.377 | 0.37 | 0.2 | 0.304 |
+| utree 22 | 0.193 | 0.246 | 0.193 | 🟢 **0.166** | 🟢 **0.169** | 0.209 | 0.257 | 🔴 0.377 | 🔴 0.37 | 0.2 | 0.304 |
 | mandelbrot 16000 | 0.627 | 0.699 | 🔴 11.1 | 0.222 | 🟢 **0.121** | 1.47 | 0.504 | – | 0.333 | 0.128 | – |
 | spectralnorm 5500 | 0.0725 | 0.135 | 0.0767 | 🔴 1.15 | 🟢 **0.0519** | 0.207 | 0.205 | – | 0.106 | 0.875 | – |
 | fannkuchredux 12 | 0.89 | 1.11 | 1.46 | 1.68 | 🟢 **0.816** | 4.19 | 1.23 | – | 0.9 | 🔴 24.2 | – |
 
 ### Run time at 1 thread, seconds
 
-<!-- chart: parallel-compiled-time-1 unit=" s" title="compiled: run time at 1 thread, s" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-21, load 10-50, best of 3" -->
+<!-- chart: parallel-compiled-time-1 unit=" s" title="compiled: run time at 1 thread, s" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-21, load 7-50, best of 3" -->
 ![compiled: run time at 1 thread, s](../charts/parallel-compiled-time-1.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | Kotlin | C# | Swift | Zig |
@@ -202,14 +202,14 @@ after is written under each workload: other agents' jobs are held off during a r
 | ptree 20 | 0.213 | 0.324 | 1.05 | 0.912 | 0.597 | 0.585 | – | 0.597 | 🔴 1.3 | – | 🟢 **0.167** |
 | psort 50_000_000 | 🟢 **0.272** | 0.305 | 2.67 | 3.29 | 1.3 | 3.89 | – | 3.33 | 🔴 4.42 | – | 1.47 |
 | wcount 50_000_000 | 5.62 | 🔴 10.5 | 🟢 **2.55** | 7.58 | 4.56 | 6.05 | – | 6.49 | 4.32 | 3.85 | 2.84 |
-| utree 22 | 🟢 **3.3** | 4.85 | 🟢 **3.37** | 🟢 **3.35** | 🟢 **3.39** | 3.83 | – | 4 | 🔴 5.72 | – | 🟢 **3.33** |
+| utree 22 | 🟢 **3.27** | 4.76 | 🟢 **3.37** | 🟢 **3.35** | 3.39 | 3.83 | – | 4 | 🔴 5.72 | – | 🟢 **3.33** |
 | mandelbrot 16000 | 11.6 | 🔴 13.2 | – | 4.15 | 🟢 **2.31** | – | – | – | – | – | – |
 | spectralnorm 5500 | 1.16 | 🔴 2.04 | 0.965 | – | 🟢 **0.42** | – | 0.912 | – | 0.89 | – | – |
 | fannkuchredux 12 | 17.6 | 🔴 22.3 | 17 | 17.8 | 🟢 **15.9** | – | 19.1 | – | 17.9 | – | – |
 
 ### Speedup, 28 threads over 1 thread (higher is better)
 
-<!-- chart: parallel-compiled-speedup unit="x" title="compiled: speedup 28 over 1 thread" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-21, load 10-50, best of 3" higher -->
+<!-- chart: parallel-compiled-speedup unit="x" title="compiled: speedup 28 over 1 thread" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-21, load 7-50, best of 3" higher -->
 ![compiled: speedup 28 over 1 thread](../charts/parallel-compiled-speedup.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | Kotlin | C# | Swift | Zig |
@@ -220,14 +220,14 @@ after is written under each workload: other agents' jobs are held off during a r
 | ptree 20 | 4.5 | 🟢 **6.4** | 0.8 | 1.6 | 1.6 | 3.2 | – | 1.7 | 0.8 | – | 🔴 0.1 |
 | psort 50_000_000 | 🔴 2.1 | 2.3 | 3.5 | 🟢 **16.8** | 7.3 | 12.5 | – | 3.8 | 11.7 | – | 6.7 |
 | wcount 50_000_000 | 4.5 | 🟢 **4.7** | 1.8 | 🔴 1.5 | 1.8 | 1.6 | – | 2.6 | 2.3 | 3.7 | 2.6 |
-| utree 22 | 9.4 | 🔴 8.6 | 17.5 | 🟢 **20.2** | 🟢 **20.1** | 18.3 | – | 10.6 | 15.5 | – | 10.9 |
+| utree 22 | 16.9 | 19.3 | 17.5 | 🟢 **20.2** | 🟢 **20.1** | 18.3 | – | 🔴 10.6 | 15.5 | – | 🔴 10.9 |
 | mandelbrot 16000 | 🔴 18.5 | 🟢 **18.9** | – | 🟢 **18.7** | 🟢 **19.1** | – | – | – | – | – | – |
 | spectralnorm 5500 | 🟢 **16.0** | 15.1 | 12.6 | – | 8.1 | – | 🔴 4.4 | – | 8.4 | – | – |
 | fannkuchredux 12 | 🟢 **19.7** | 🟢 **20.1** | 11.6 | 🔴 10.6 | 🟢 **19.5** | – | 15.6 | – | 🟢 **19.9** | – | – |
 
 ### Peak memory at 28 threads, MB
 
-<!-- chart: parallel-compiled-memory unit=" MB" title="compiled: peak memory at 28 threads, MB" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-21, load 10-50, best of 3" -->
+<!-- chart: parallel-compiled-memory unit=" MB" title="compiled: peak memory at 28 threads, MB" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-21, load 7-50, best of 3" -->
 ![compiled: peak memory at 28 threads, MB](../charts/parallel-compiled-memory.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | Kotlin | C# | Swift | Zig |
@@ -238,14 +238,14 @@ after is written under each workload: other agents' jobs are held off during a r
 | ptree | 160.4 | 152.8 | 45.6 | 44.9 | 🟢 **30.3** | 80.4 | 263.9 | 399.9 | 🔴 707.0 | 89.9 | 57.6 |
 | psort | 🔴 575.3 | 🔴 575.2 | 385.9 | 🟢 **195.0** | 🟢 **193.9** | 390.1 | 459.3 | 461.2 | 432.2 | 401.0 | 387.9 |
 | wcount | 🟢 **1471.6** | 🟢 **1473.2** | 🔴 2868.0 | 1871.5 | 1692.0 | 1707.9 | 2334.6 | 🔴 2871.6 | 1805.4 | 🔴 2870.1 | 1686.1 |
-| utree | 3.7 | 3.9 | 4.9 | 6.5 | 🟢 **3.1** | 22.9 | 244.0 | 🔴 597.6 | 45.5 | 81.8 | 8.2 |
+| utree | 4.1 | 4.2 | 4.9 | 6.5 | 🟢 **3.1** | 22.9 | 244.0 | 🔴 597.6 | 45.5 | 81.8 | 8.2 |
 | mandelbrot | 65.2 | 65.2 | 🟢 **1.1** | 33.2 | 33.8 | 35.6 | 🔴 75.3 | – | 🔴 74.1 | 33.7 | – |
 | spectralnorm | 5.0 | 4.8 | 2.6 | 🟢 **1.8** | 3.3 | 5.3 | 🔴 47.4 | – | 37.9 | 3.2 | – |
 | fannkuchredux | 2.9 | 2.9 | 2.5 | 3.1 | 2.7 | 4.3 | 🔴 43.8 | – | 38.2 | 🟢 **1.5** | – |
 
 ### Size of the source, tokens
 
-<!-- chart: parallel-compiled-tokens unit="" title="compiled: tokens of the source" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-21, load 10-50, best of 3" -->
+<!-- chart: parallel-compiled-tokens unit="" title="compiled: tokens of the source" caption="Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18 – 2026-12-21, load 7-50, best of 3" -->
 ![compiled: tokens of the source](../charts/parallel-compiled-tokens.svg)
 
 | | Fledge release | C | C++ | Rust | Go | Java | Kotlin | C# | Swift | Zig |
@@ -349,17 +349,17 @@ word count of a file of n words. Load 16.0–16.2, 2026-12-18 19:44. Java at 1 t
 
 #### utree 22
 
-irregular task tree of depth n (work stealing). Load 15.6–23.5, 2026-12-18 18:32. Ignores the thread limit (one thread or a number of its own), so only shown in the last row: Swift. Java at 1 thread is left out until it is measured again: its first run used two threads. Measured again: Fledge release, Fledge fast, Rust, Go at 28: 2026-12-20 17:31, load 23.5; Fledge release, Fledge fast, Rust, Go at 1, 4, 8, 16: 2026-12-20 17:38, load 15.9; Fledge release, Fledge fast at 1, 4, 8, 16, 28: 2026-12-21 15:27, load 12.5.
+irregular task tree of depth n (work stealing). Load 15.6–23.5, 2026-12-18 18:32. Ignores the thread limit (one thread or a number of its own), so only shown in the last row: Swift. Java at 1 thread is left out until it is measured again: its first run used two threads. Measured again: Fledge release, Fledge fast, Rust, Go at 28: 2026-12-20 17:31, load 23.5; Fledge release, Fledge fast, Rust, Go at 1, 4, 8, 16: 2026-12-20 17:38, load 15.9; Fledge release, Fledge fast at 1, 4, 8, 16, 28: 2026-12-21 15:27, load 12.5; Fledge release, Fledge fast at 1, 4, 8, 16, 28: 2026-12-21 16:22, load 6.8.
 
 ![speedup](../charts/parallel-compiled-utree-speedup.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | Kotlin | C# | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 thread | 🟢 **3.3** | 4.85 | 🟢 **3.37** | 🟢 **3.35** | 🟢 **3.39** | 3.83 | – | 4 | 🔴 5.72 | – | 🟢 **3.33** |
-| 4 threads | 0.957 | 🔴 1.42 | 🟢 **0.842** | 🟢 **0.834** | 🟢 **0.852** | 0.964 | 1.11 | 1.05 | 1.03 | – | 1.31 |
-| 8 threads | 0.511 | 0.679 | 🟢 **0.428** | 🟢 **0.421** | 🟢 **0.432** | 0.491 | 0.51 | 0.587 | 0.612 | – | 🔴 0.897 |
-| 16 threads | 0.242 | 0.352 | 🟢 **0.221** | 🟢 **0.215** | 0.248 | 0.288 | 0.301 | 0.391 | 0.411 | – | 🔴 0.537 |
-| 28 threads | 0.352 | 🔴 0.562 | 0.193 | 🟢 **0.166** | 🟢 **0.169** | 0.209 | 0.257 | 0.377 | 0.37 | 0.2 | 0.304 |
+| 1 thread | 🟢 **3.27** | 4.76 | 🟢 **3.37** | 🟢 **3.35** | 3.39 | 3.83 | – | 4 | 🔴 5.72 | – | 🟢 **3.33** |
+| 4 threads | 0.923 | 🔴 1.33 | 🟢 **0.842** | 🟢 **0.834** | 🟢 **0.852** | 0.964 | 1.11 | 1.05 | 1.03 | – | 🔴 1.31 |
+| 8 threads | 0.518 | 0.77 | 🟢 **0.428** | 🟢 **0.421** | 🟢 **0.432** | 0.491 | 0.51 | 0.587 | 0.612 | – | 🔴 0.897 |
+| 16 threads | 0.239 | 0.451 | 🟢 **0.221** | 🟢 **0.215** | 0.248 | 0.288 | 0.301 | 0.391 | 0.411 | – | 🔴 0.537 |
+| 28 threads | 0.193 | 0.246 | 0.193 | 🟢 **0.166** | 🟢 **0.169** | 0.209 | 0.257 | 🔴 0.377 | 🔴 0.37 | 0.2 | 0.304 |
 
 #### mandelbrot 16000
 

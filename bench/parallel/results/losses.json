@@ -5,7 +5,7 @@
   "ptree @1: Fledge release 0.213 vs Zig 0.167",
   "wcount @1: Fledge release 5.62 vs C 2.55",
   "wcount @28: Fledge release 1.24 vs Swift 1.04",
-  "utree @28: Fledge release 0.352 vs C++ 0.166",
+  "utree @28: Fledge release 0.193 vs C++ 0.166",
   "mandelbrot @1: Fledge release 11.6 vs Rust 2.31",
   "mandelbrot @28: Fledge release 0.627 vs Rust 0.121",
   "spectralnorm @1: Fledge release 1.16 vs Rust 0.42",
