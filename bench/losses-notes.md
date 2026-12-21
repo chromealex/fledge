@@ -202,3 +202,32 @@ llm, postgres on main e18b25d9). Each item says what the other program does diff
   0.385 s for 100 B, 0.138 against 0.144 for 100 KB).
 - **process, interpreters.** `fledge interp` spawns 2,000 processes in 2.49 s against Bun's 1.72; compiled Fledge
   ties Rust (2.45 against 2.48). The interpreter starts each child from a larger process (8.3 MB).
+
+### std modules: 21 December
+
+Measured on claude/win-std and main (M3 Ultra, interleaved runs under the loads of other agents).
+
+- **math explog and trig.** A libm call of std/math stays inside its expression, and `math.sin(x)` with
+  `math.cos(x)` of one value is one `__sincos_stret` in every mode (owner's decision of 21 December,
+  spec/modules/math.md). The loops are now the same instructions as Rust's: explog 0.0856 s, C 0.0855, Rust
+  0.081; trig 0.0875 s, C 0.0872, Rust 0.0843. Both retire the same instructions and Rust takes about 4% fewer
+  cycles; loop alignment (16 to 64 bytes) and the deployment target change nothing.
+- **points.** The counting loop holds the gap (0.092 s against Rust's 0.077): Apple's clang vectorizes it with
+  `ld4` loads of whole points, Rust's LLVM loads x and y in pairs. `-mllvm -enable-interleaved-mem-accesses=false`
+  gives the C program's time, still behind Rust; a flag for all release builds needs its own measurements.
+- **regex captures.** C uses PCRE2's JIT: 0.034 s against Fledge's 0.047 (Rust 0.050).
+- **json parse.** C# AOT's JsonDocument keeps the text and an index into it: 0.028 s and 25.4 MB. Fledge builds
+  the values: 0.033 s and 58 MB (Rust 0.070 s, 67.8 MB).
+- **collections, memory.** Hash tables are at most half full with linear probing, and arrays grow in the region
+  of their loop (spec/memory.md): set 17.2 MB against Rust's 11.5, counter 7.8 against 4.2. Tables filled to 7/8
+  gave set 13.2 MB and counter 4.0 MB but 60-75% more time (set 0.061 -> 0.099 s); groups of tags read 8 or 16
+  at a time, as in Rust's table, would be needed for that. Deque grows in place since 21 December (24.1 MB,
+  C++ 25.7).
+- **Size of the program.** Against C's 33 KB the small programs take 34-37 KB: the same pages of code and data,
+  and a table of about 45 imported functions of the runtime (signals for the messages of errors, threads) where
+  C imports 3. Against Java and C#: KB of class files without their runtimes.
+- **Interpreters.** `fledge run` holds the compiler and its code in the process: 6-12 MB where Lua takes 1.5 MB,
+  and its times include compiling (math 0.093 s against LuaJIT's 0.070, json parse 0.063 against Bun's 0.035).
+- **Size of the source.** The programs are scripts since 21 December (spec/short.md): 2 lines and 6 to 14 tokens
+  fewer each. Ruby, Python, PHP and JS still need fewer for most tasks: closing braces take a line each, a module
+  needs `use`, and a sum over items is a loop where Ruby has `users.sum { |u| u["age"] }`.
