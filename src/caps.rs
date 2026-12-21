@@ -121,7 +121,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("log", "_enabled _set_level _set_json _is_json _why _time _line", 0),
     ("mail", "_send", NET),
     ("math", "sin cos tan asin acos atan atan2 pow exp log log2 log10 ceil trunc round hypot sinf cosf tanf \
-        asinf acosf atanf atan2f powf expf logf log2f log10f ceilf truncf roundf hypotf", 0),
+        asinf acosf atanf atan2f powf expf logf log2f log10f ceilf truncf roundf hypotf _sin2 _cos2 _sin2f _cos2f", 0),
     ("objc", "*", FFI),
     ("postgres", "PQconnectdb PQreset", NET),
     ("postgres", "PQstatus PQfinish PQerrorMessage PQexec PQprepare PQexecPrepared PQresultStatus \

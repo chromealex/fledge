@@ -40,6 +40,12 @@ extern fn truncf(x: f32) -> f32
 extern fn roundf(x: f32) -> f32
 extern fn hypotf(x: f32, y: f32) -> f32
 
+// sin and cos of one value in one function: one call of the system gives both (std/math.c), in every mode
+extern fn _sin2(x: f64) -> f64 = "fdg_math_sin2"
+extern fn _cos2(x: f64) -> f64 = "fdg_math_cos2"
+extern fn _sin2f(x: f32) -> f32 = "fdg_math_sin2f"
+extern fn _cos2f(x: f32) -> f32 = "fdg_math_cos2f"
+
 // also for ints and str: generic, see spec/generics.md
 fn clamp[T: ord](x: T, lo: T, hi: T) -> T {
 	if x<lo {

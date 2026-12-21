@@ -35,11 +35,61 @@ pub fn libm(x: &Ext) -> bool {
     LIBM.iter().any(|m| m.0 == name && m.1 == x.params.len()) && x.ret == t && x.params.iter().all(|p| *p == t)
 }
 
-/// sin and cos of libm under names of their own (see `libm`), but without side effects all the same: C may compute
-/// sin(x) once for two calls, and move it out of a loop.
+/// sin and cos of libm under names of their own (see `libm`), and those of std/math.c (see `sincos`), but without
+/// side effects all the same: C may compute sin(x) once for two calls, and move it out of a loop.
 pub fn pure(x: &Ext) -> bool {
     let t = if x.sym.ends_with('f') { Ty::F32 } else { Ty::Float };
-    ["sin", "cos", "sinf", "cosf"].contains(&x.sym.as_str()) && x.params.len() == 1 && x.params[0] == t && x.ret == t
+    ["sin", "cos", "sinf", "cosf", "fdg_math_sin2", "fdg_math_cos2", "fdg_math_sin2f", "fdg_math_cos2f"].contains(&x.sym.as_str())
+        && x.params.len() == 1 && x.params[0] == t && x.ret == t
+}
+
+/// `math.sin(x)` and `math.cos(x)` of the same `x` in one function both call std/math.c, which gets the two from one
+/// call of the system where it has one (macOS): a release build makes that call once. Done before all backends, so
+/// every mode gives the same bits (spec/modules/math.md).
+pub fn sincos(p: &mut Prog) {
+    let find = |p: &Prog, sym: &str| {
+        p.funcs.iter().position(|f| f.ext.as_ref().is_some_and(|x| x.sym == sym) && p.std_at(f.sp) == Some("math"))
+    };
+    let names = [("sin", "cos", "fdg_math_sin2", "fdg_math_cos2"), ("sinf", "cosf", "fdg_math_sin2f", "fdg_math_cos2f")];
+    let pairs: Vec<[usize; 4]> = names.iter().filter_map(|n| Some([find(p, n.0)?, find(p, n.1)?, find(p, n.2)?, find(p, n.3)?])).collect();
+    let new_names: Vec<[String; 2]> = pairs.iter().map(|q| [p.funcs[q[2]].name.clone(), p.funcs[q[3]].name.clone()]).collect();
+    for f in p.funcs.iter_mut().filter(|f| f.ext.is_none()) {
+        for (q, nn) in pairs.iter().zip(&new_names) {
+            let (mut sins, mut coss) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+            crate::conc::each_expr_mut(&mut f.body, &mut |e| {
+                if let EK::Call(_, _, a, Callee::User(g)) = &e.k {
+                    if let (true, Some(k)) = (a.len() == 1, a.first().and_then(key)) {
+                        if *g == q[0] { sins.insert(k); } else if *g == q[1] { coss.insert(k); }
+                    }
+                }
+            });
+            if sins.is_disjoint(&coss) {
+                continue;
+            }
+            crate::conc::each_expr_mut(&mut f.body, &mut |e| {
+                if let EK::Call(name, _, a, Callee::User(g)) = &mut e.k {
+                    if (*g == q[0] || *g == q[1]) && a.len() == 1 && a.first().and_then(key).is_some_and(|k| sins.contains(&k) && coss.contains(&k)) {
+                        let i = (*g == q[1]) as usize;
+                        *g = q[2 + i];
+                        *name = nn[i].clone();
+                    }
+                }
+            });
+        }
+    }
+}
+/// The same text for the same value: locals, numbers and arithmetic on them; None for anything else.
+fn key(e: &Expr) -> Option<String> {
+    Some(match &e.k {
+        EK::Var(_, i) => format!("v{i}"),
+        EK::Float(v) => format!("f{}", v.to_bits()),
+        EK::Int(v) => format!("i{v}"),
+        EK::Neg(x) => format!("-({})", key(x)?),
+        EK::Widen(x) => format!("w({})", key(x)?),
+        EK::Field(x, _, _, i) => format!("({}).{i}", key(x)?),
+        EK::Bin(op, a, b) => format!("({}{op:?}{})", key(a)?, key(b)?),
+        _ => return None,
+    })
 }
 
 /// The C of a standard module for the program's C file: every `fdg_` function (found as build.rs finds them:
