@@ -210,9 +210,14 @@ for e in run tint_run; do
     out=$("$fledge" shader "$here/samename.fdg" --target glsl --entry "$e")
     [ "$(grep -c '^// fledge entry ' <<<"$out")" = 1 ] && grep -q "^// fledge entry $e compute" <<<"$out" || fail "samename --entry $e: $(head -c 400 <<<"$out")"
 done
-for t in msl wgsl hlsl; do
+for t in msl; do
     out=$("$fledge" shader "$here/samename.fdg" --target $t)
     for w in go tint_go gloss_go same tint_same gloss_same run tint_run gloss_run; do grep -q "[ *]$w(" <<<"$out" || fail "samename $t: no $w"; done
+done
+# WGSL, and HLSL and SPIR-V from it, write a function called once into its caller (emit.rs, inlined): the entry points stay
+for t in wgsl hlsl; do
+    out=$("$fledge" shader "$here/samename.fdg" --target $t)
+    for w in run tint_run; do grep -q "[ *]$w(" <<<"$out" || fail "samename $t: no $w"; done
 done
 # what a function of another file does is checked too: the GPU runs it
 cat >"$dir/gpu2/far.fdg" <<'F'

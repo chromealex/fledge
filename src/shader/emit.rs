@@ -520,6 +520,70 @@ struct E<'a> {
     /// the tables of textures of the entry point being written, and the lengths of all that have their struct in MSL
     tables: HashMap<String, u32>,
     table_types: HashSet<u32>,
+    /// WGSL: functions written into their one caller (`inlined`), the lines their calls put before the statement
+    /// being written, and the names of the function being written, which those lines must not take
+    inline: HashSet<usize>,
+    hoist: Vec<String>,
+    names: HashSet<String>,
+}
+
+/// `b`, or what is in it when it is one block alone, such as `unchecked { ... }`.
+fn unwrapped(b: &[Stmt]) -> &[Stmt] {
+    match b {
+        [s] => always(s).map_or(b, unwrapped),
+        _ => b,
+    }
+}
+
+/// How many times the statements of `body` read the name `n`.
+fn reads(body: &[Stmt], n: &str) -> usize {
+    let mut k = 0;
+    for s in body {
+        lower::walk_stmt(s, &mut |x| k += matches!(&x.k, EK::Var(v, _) if v == n) as usize, &mut |_| {});
+    }
+    k
+}
+
+/// Whether a value of type `g` holds an array, in it or in a struct in it.
+fn has_array(g: &G, structs: &HashMap<String, Vec<(String, G)>>) -> bool {
+    match g {
+        G::Arr(..) | G::Buf(_) => true,
+        G::St(n) => structs.get(n).is_some_and(|fs| fs.iter().any(|f| has_array(&f.1, structs))),
+        _ => false,
+    }
+}
+
+/// Whether `e` indexes an array.
+fn indexes(e: &Expr) -> bool {
+    let mut y = false;
+    lower::walk_expr(e, &mut |x| y |= matches!(x.k, EK::Index(..)));
+    y
+}
+
+/// The names of the parameters and locals of `f`, as written in WGSL or MSL.
+fn names_in(f: &Func) -> HashSet<String> {
+    let mut out: HashSet<String> = f.params.iter().map(|x| x.0.clone()).collect();
+    fn go(b: &[Stmt], out: &mut HashSet<String>) {
+        for s in b {
+            match &s.k {
+                SK::Let(n, ..) => {
+                    out.insert(n.clone());
+                }
+                SK::For(n, _, _, _, body, _) => {
+                    out.insert(n.clone());
+                    go(body, out);
+                }
+                SK::If(_, a, b) => {
+                    go(a, out);
+                    go(b, out);
+                }
+                SK::While(_, b) | SK::Each(_, _, _, b, _) => go(b, out),
+                _ => {}
+            }
+        }
+    }
+    go(&f.body, &mut out);
+    out
 }
 
 /// The names that statements of `body` write, whole or in part (the root of every place assigned to).
@@ -582,7 +646,7 @@ pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<Strin
             }
         }
     }
-    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new() };
+    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), inline: HashSet::new(), hoist: vec![], names: HashSet::new() };
     e.globs = (0..p.structs.len()).map(|i| e.sname(i)).collect();
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
@@ -695,6 +759,9 @@ pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<Strin
     let (own, others): (Vec<usize>, Vec<usize>) = order.iter().partition(|f| p.homes.get(**f).is_none_or(|h| h.is_empty()));
     e.fnames = names(p, all.into_iter().chain(own).chain(others), t);
     e.globs.extend(e.fnames.values().cloned());
+    if t != Target::Msl {
+        e.inline = e.inlined(&order, &es.iter().map(|en| en.func).collect());
+    }
     for &f in &order {
         e.auto = e.frag.contains(&f);
         match es.iter().find(|x| x.func == f) {
@@ -706,6 +773,7 @@ pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<Strin
                 e.entry(en, plan);
             }
             None if p.funcs[f].params.iter().any(|x| matches!(x.2, TyEx::Arr(_))) => {}
+            None if e.inline.contains(&f) => {}
             None => e.func(f),
         }
     }
@@ -1013,6 +1081,7 @@ impl E<'_> {
         let f = &self.p.funcs[fi];
         self.locals = f.locals.clone();
         self.written = written(&f.body);
+        self.names = names_in(f);
         self.ret = f.ret_ty.clone();
         if self.msl() {
             // as SPIRV-Cross does: Metal's compiler keeps a big helper called four times as calls otherwise
@@ -1081,6 +1150,7 @@ impl E<'_> {
         self.bindings = plan.entry.clone();
         self.locals = self.p.funcs[en.func].locals.clone();
         self.written = written(&self.p.funcs[en.func].body);
+        self.names = names_in(&self.p.funcs[en.func]);
         self.ret = self.p.funcs[en.func].ret_ty.clone();
     }
 
@@ -1089,6 +1159,7 @@ impl E<'_> {
         let f = &p.funcs[en.func];
         self.locals = f.locals.clone();
         self.written = written(&f.body);
+        self.names = names_in(f);
         self.ret = f.ret_ty.clone();
         self.rename.clear();
         let name = self.fnames[&en.func].clone();
@@ -1231,6 +1302,13 @@ impl E<'_> {
                         ps.push(text);
                     } else {
                         let _ = writeln!(self.out, "{text}");
+                        // a uniform struct read in several places: one load, and its fields taken from the value. naga
+                        // writes a pointer and a load for each field read from the variable; not with an array in it,
+                        // which a value can only index by constants
+                        if *k == PKind::Uniform && matches!(&x.g, G::St(_)) && reads(&f.body, &x.name) > 1 && !has_array(&x.g, &struct_map(p, true)) {
+                            pre.push(format!("let {id} = {glob};"));
+                            self.rename.insert(x.name.clone(), id.clone());
+                        }
                     }
                 }
             }
@@ -1374,7 +1452,22 @@ impl E<'_> {
             }
         }
     }
+    /// A statement, after the lines of the functions written into it.
     fn stmt(&mut self, s: &Stmt, d: usize) {
+        if self.inline.is_empty() {
+            return self.stmt_in(s, d);
+        }
+        let outer = std::mem::take(&mut self.hoist);
+        let at = self.out.len();
+        self.stmt_in(s, d);
+        let lines = std::mem::replace(&mut self.hoist, outer);
+        if !lines.is_empty() {
+            let pad = "    ".repeat(d);
+            let text: String = lines.iter().map(|l| format!("{pad}{l}\n")).collect();
+            self.out.insert_str(at, &text);
+        }
+    }
+    fn stmt_in(&mut self, s: &Stmt, d: usize) {
         let m = self.msl();
         match &s.k {
             SK::Let(n, _, _, _, _, v, id) if lower::private_array(v) => {
@@ -1479,7 +1572,7 @@ impl E<'_> {
                 self.block(a, d + 1);
                 if !b.is_empty() {
                     self.ind(d);
-                    if b.len() == 1 && matches!(b[0].k, SK::If(..)) {
+                    if b.len() == 1 && matches!(&b[0].k, SK::If(c, ..) if !self.calls_inline(c)) {
                         self.out.push_str("} else ");
                         let at = self.out.len();
                         self.stmt(&b[0], d);
@@ -1804,6 +1897,9 @@ impl E<'_> {
                 if let Some(r) = name.strip_prefix("shader_") {
                     return self.helper(r, args, &e.ty);
                 }
+                if self.inline.contains(j) {
+                    return self.inline_call(*j, args);
+                }
                 let callee = &self.p.funcs[*j];
                 let specialized = callee.params.iter().any(|x| matches!(x.2, TyEx::Arr(_)));
                 let target = if specialized {
@@ -1837,6 +1933,170 @@ impl E<'_> {
                 format!("{f}({})", a.join(", "))
             }
             _ => "/*not for the GPU*/".into(),
+        }
+    }
+
+    /// The functions to write into their caller in WGSL. naga keeps each WGSL function as a SPIR-V function, with
+    /// its type, parameters and call, where the compilers of Slang, and of GLSL with spirv-opt, put a small one into
+    /// its caller; the MSL marks its helpers always_inline. So: a function of `let`s and a `return`, whose
+    /// parameters are values, called once, in a statement that runs once (not the condition of a `while`), whose
+    /// other parts have no atomic and call no function that can write a buffer or an image. Its lines go before
+    /// that statement, so they run even where a short circuit or select() would skip the call: no index in them,
+    /// which such a guard may keep in bounds, and no atomic or call that writes.
+    fn inlined(&self, order: &[usize], entries: &HashSet<usize>) -> HashSet<usize> {
+        let p = self.p;
+        let shorts: HashSet<&str> = lower::ATOMICS.iter().map(|a| a.1).collect();
+        let values = |j: usize| (0..p.funcs[j].params.len()).all(|i| matches!(self.gty(&p.funcs[j].locals[i]), G::V(..) | G::M(_) | G::St(_)));
+        // an atomic, or a call of a function of the program that can write a buffer or an image
+        let writes = |e: &Expr| {
+            let mut w = false;
+            lower::walk_expr(e, &mut |x| match &x.k {
+                EK::Call(n, _, _, c) => match n.strip_prefix("shader_") {
+                    Some(r) => w |= shorts.contains(r.split('_').next().unwrap_or("")),
+                    None => w |= matches!(c, Callee::User(j) if !values(*j)),
+                },
+                _ => {}
+            });
+            w
+        };
+        let mut count: HashMap<usize, usize> = HashMap::new();
+        let mut bad: HashSet<usize> = HashSet::new();
+        fn calls(e: &Expr, out: &mut Vec<usize>) {
+            lower::walk_expr(e, &mut |x| {
+                if let EK::Call(n, _, _, Callee::User(j)) = &x.k {
+                    if !n.starts_with("shader_") {
+                        out.push(*j);
+                    }
+                }
+            });
+        }
+        fn go(b: &[Stmt], count: &mut HashMap<usize, usize>, bad: &mut HashSet<usize>, writes: &dyn Fn(&Expr) -> bool) {
+            for s in b {
+                let mut own: Vec<&Expr> = vec![];
+                let mut blocks: Vec<&[Stmt]> = vec![];
+                let mut whole_bad = false;
+                match &s.k {
+                    SK::Let(_, _, _, _, _, v, _) => {
+                        own.push(v);
+                        // array(N, x) and ray queries are written apart
+                        whole_bad = lower::private_array(v) || matches!(&v.k, EK::Call(c, ..) if c.starts_with("shader_rq_"));
+                    }
+                    SK::Assign(a, _, v) => own.extend([a, v]),
+                    SK::Return(Some(v)) => own.push(v),
+                    SK::Expr(v) => {
+                        own.push(v);
+                        // a call whose value is not used stays a call
+                        if let EK::Call(_, _, _, Callee::User(j)) = &v.k {
+                            bad.insert(*j);
+                        }
+                    }
+                    SK::If(c, x, y) => {
+                        own.push(c);
+                        blocks.extend([&x[..], &y[..]]);
+                    }
+                    SK::For(_, _, x, y, body, _) => {
+                        own.extend([x, y]);
+                        blocks.push(body);
+                    }
+                    SK::While(c, body) | SK::Each(_, _, c, body, _) => {
+                        own.push(c);
+                        whole_bad = true;
+                        blocks.push(body);
+                    }
+                    _ => {
+                        let mut v = vec![];
+                        lower::walk_stmt(s, &mut |x| calls(x, &mut v), &mut |_| {});
+                        for j in v {
+                            *count.entry(j).or_default() += 1;
+                            bad.insert(j);
+                        }
+                        continue;
+                    }
+                }
+                let mut v = vec![];
+                for e in &own {
+                    calls(e, &mut v);
+                }
+                whole_bad |= own.iter().any(|e| writes(e));
+                for j in v {
+                    *count.entry(j).or_default() += 1;
+                    if whole_bad {
+                        bad.insert(j);
+                    }
+                }
+                for b in blocks {
+                    go(b, count, bad, writes);
+                }
+            }
+        }
+        for &f in order {
+            go(&p.funcs[f].body, &mut count, &mut bad, &writes);
+        }
+        order
+            .iter()
+            .copied()
+            .filter(|&j| {
+                let f = &p.funcs[j];
+                let Some((last, lets)) = unwrapped(&f.body).split_last() else { return false };
+                !entries.contains(&j)
+                    && !bad.contains(&j)
+                    && count.get(&j) == Some(&1)
+                    && f.ret_ty != Ty::Void
+                    && values(j)
+                    && matches!(&last.k, SK::Return(Some(v)) if !writes(v) && !indexes(v))
+                    && lets.iter().all(|s| matches!(&s.k, SK::Let(_, _, _, _, _, v, _) if !lower::private_array(v) && !writes(v) && !indexes(v) && !matches!(&v.k, EK::Call(c, ..) if c.starts_with("shader_rq_"))))
+            })
+            .collect()
+    }
+    fn calls_inline(&self, e: &Expr) -> bool {
+        let mut y = false;
+        lower::walk_expr(e, &mut |x| y |= matches!(&x.k, EK::Call(_, _, _, Callee::User(j)) if self.inline.contains(j)));
+        y
+    }
+    /// A call of a function of `inline`: its parameters and lets become lets before the statement, its value is that
+    /// of its `return`.
+    fn inline_call(&mut self, j: usize, args: &[Expr]) -> String {
+        let p = self.p;
+        let f = &p.funcs[j];
+        let a: Vec<String> = args.iter().map(|x| strip(&self.ex(x)).to_string()).collect();
+        let locals = std::mem::replace(&mut self.locals, f.locals.clone());
+        let written = std::mem::take(&mut self.written);
+        let rename = std::mem::take(&mut self.rename);
+        for (i, (n, _, _)) in f.params.iter().enumerate() {
+            let name = self.fresh(n);
+            let t = self.ty(&f.locals[i]);
+            self.hoist.push(format!("let {name}: {t} = {};", a[i]));
+            self.rename.insert(n.clone(), name);
+        }
+        let mut r = String::new();
+        for s in unwrapped(&f.body) {
+            match &s.k {
+                SK::Let(n, _, _, _, _, v, id) => {
+                    let v = self.ex(v);
+                    let name = self.fresh(n);
+                    let t = self.ty(&f.locals[*id]);
+                    self.hoist.push(format!("let {name}: {t} = {};", strip(&v)));
+                    self.rename.insert(n.clone(), name);
+                }
+                SK::Return(Some(v)) => r = self.ex(v),
+                _ => unreachable!("inlined() takes only lets and a return"),
+            }
+        }
+        self.locals = locals;
+        self.written = written;
+        self.rename = rename;
+        format!("({})", strip(&r))
+    }
+    /// A name for a value of an inlined function: `n_1`, a name no function, struct, module variable or name of
+    /// the function being written has.
+    fn fresh(&mut self, n: &str) -> String {
+        loop {
+            self.tmp += 1;
+            let x = format!("{}_{}", self.fid(n), self.tmp);
+            if !self.taken(&x) && !self.names.contains(&x) {
+                self.names.insert(x.clone());
+                return x;
+            }
         }
     }
 
