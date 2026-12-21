@@ -53,11 +53,16 @@ Memory is given back by regions, never one value at a time:
   into lead to was made in the same round: `let c = Ctx { .. }; fill(c)` frees `c` and all that `fill` put into it.
   The compiler follows each way one value gets into another, through functions and recursion too; a struct
   that holds one array from before the loop counts as old. Unknown, so old: module-level variables, captured
-  values, results of function values, data of other threads.
+  values, results of function values (but those below), data of other threads.
 - **Calls of function values.** A round that calls a function value frees what it made when no function that the
   program makes a value of that type keeps anything, and the type gives back a number, bool or nothing:
   `on(lines[i])` in a loop over the lines of a stream, as `llm.stream` calls `on_text`. Values that C or
   JavaScript give have unknown functions, so their types do not count. See tests/memory/stream_callback.fdg.
+  A type that gives back an array, struct or other data counts too when each of those functions makes what it gives
+  back: none of them can reach data of that type through its parameters, what it captures, module-level variables
+  or C code. Its result is then new data, like what such a function gives: `all.cur = f(i)` with
+  `f = i => [i, i*2]` frees the array it replaced, also in a function that the loop calls. One function of the type
+  that gives back what it got or captured (`a => a`) makes the whole type unknown. See tests/memory/fn_value.fdg.
 - **Long temporaries.** A text read by `read_file` (or trimmed, replaced, upper- or lower-cased from one) that only
   one `split`, `trim`, `replace`, `upper` or `lower` sees is freed right after that call. Files of 2 MB and more are
   read into pages of their own, which go back to the system when they are freed.
@@ -92,7 +97,9 @@ Memory is given back by regions, never one value at a time:
   nothing that the loop stores into older data has one of the types that the function frees (`push(hist, all.cur)`
   before the call keeps every `Node`). Not under `--hot`. Called from elsewhere, the function stores as before. Maps,
   stores with an operator and functions that call another one that stores into older data free nothing this way.
-  See tests/memory/callee.fdg.
+  `let b = [..]` directly in the function's body, stored once after that, also directly (`all.cur = b`), and otherwise
+  only read, changed or filled with new values, is made in the loop's arena at once, so it counts like a value that a
+  call made. See tests/memory/callee.fdg.
   In compiled loops a two-argument call whose entire body is `w.field = value` can become a direct store
   on a local object. This follows the same rules for sharing and freeing. Additional statements (including
   invariant checks), hot reload, tracing, profiling and coverage keep the call intact.
@@ -200,9 +207,10 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
   replacing the function keeps the indirect call. See tests/rounds/frame_value.fdg.
   A function that saves its arguments still retains them. Reload, tracing, profiling and coverage keep
   the original indirect call.
-- These loops still free nothing per round: one that calls an unknown function value; one that calls a function which stores a
-  struct or array from a variable into data older than the loop (`let b = [i]`, `all.cur = b`), or a value made by a call
-  inside a loop of that function. A function with keep loops of its own frees nothing that it replaces outside of them.
+- These loops still free nothing per round: one that calls an unknown function value (one that C gives, or of a type
+  that one function gives back data it got); one that calls a function which stores a struct or array from a variable
+  that it declares inside an `if` or a loop, or stores more than once, into data older than the loop, or a value made by
+  a call inside a loop of that function. A function with keep loops of its own frees nothing that it replaces outside of them.
 - A value stored into a long-lived container stays as long as the container when the store is not in a keep loop
   (see "Replaced values"), or when the loop also stores a value of its type read from older data.
 - Values that a loop inside another such loop replaces in data older than both (levels outside, frames inside) are freed
