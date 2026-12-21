@@ -172,12 +172,12 @@ llm, postgres on main e18b25d9). Each item says what the other program does diff
   and the argon2 crate (1.18 against 1.25 for password). The owner decided against cryptography of our own
   (21 December). Encrypt now ties C (0.254 s against 0.250): the runtime keeps freed blocks of 2 MB for the next
   round instead of new pages from the OS.
-- **sqlite.** Query: 0.12 s against C's 0.10 and Swift's 0.069 after connections stopped taking SQLite's own mutex
-  (it was 0.19); Swift uses the SQLite of macOS, C and Fledge Homebrew's 3.55, and C with SQLITE_OPEN_NOMUTEX takes
-  0.073: the rest is a `[Value]` with a copy of the name for each row. Insert: 0.082 s against Zig's 0.067 and C's
-  0.074, the same SQLite calls. Memory: 4.6 to 4.8 MB against C's 4.3 to 4.7, the runtime.
+- **sqlite query.** 0.109 s against Swift's 0.066 and C's 0.097, after connections stopped taking SQLite's own mutex
+  (it was 0.19); insert now ties Zig (0.069 against 0.066). Swift uses the SQLite of macOS, C and Fledge Homebrew's
+  3.55; C with SQLITE_OPEN_NOMUTEX takes 0.073. The rest is a `[Value]` with a copy of the name for each row.
+  Memory: 4.6 to 4.8 MB against C's 4.3 to 4.7, the runtime.
 - **postgres lookup, memory.** 4.9 MB against Rust's 4.2 (tokio-postgres); C with libpq takes 4.5. Time is a win.
-- **websocket, 20,000 round trips of 100 B.** 0.354 s against Rust's 0.278; in the run before it Fledge took 0.401
-  and Rust 0.430. Rerun on a quiet machine. Memory with 100 KB messages: 5.8 MB against Rust's 5.0, the runtime.
+- **websocket, memory with 100 KB messages.** 5.5 MB against Rust's 5.3, the runtime; the times tie (0.383 against
+  0.385 s for 100 B, 0.138 against 0.144 for 100 KB).
 - **process, interpreters.** `fledge interp` spawns 2,000 processes in 2.49 s against Bun's 1.72; compiled Fledge
   ties Rust (2.45 against 2.48). The interpreter starts each child from a larger process (8.3 MB).

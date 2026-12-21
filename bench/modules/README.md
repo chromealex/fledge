@@ -567,31 +567,31 @@ Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 11 (other agents); median of 
 Round trips to an echo server in the same program: send a text message, wait for the echo. Rust: tungstenite with a
 thread per connection, as Fledge. Bun: `Bun.serve` and `WebSocket`.
 
-Apple M3 Ultra, macOS 15.6, 2026-12-21, load about 12 (other agents); median of 5 runs. Only Bun of the interpreters has a websocket server in its standard library; the interpreter of Fledge cannot give functions to C yet.
+Apple M3 Ultra, macOS 15.6, 2026-12-21, load about 13 (other agents); median of 5 runs. Only Bun of the interpreters has a websocket server in its standard library; the interpreter of Fledge cannot give functions to C yet.
 
 ### Compiled: run time, seconds
 
-<!-- chart: websocket-compiled-time unit=" s" title="websocket (compiled): run time" caption="Apple M3 Ultra, 2026-12-21, load 12" -->
+<!-- chart: websocket-compiled-time unit=" s" title="websocket (compiled): run time" caption="Apple M3 Ultra, 2026-12-21, load 13" -->
 ![websocket (compiled): run time](../charts/websocket-compiled-time.svg)
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| 20,000 round trips of 100 B | 🔴 0.354 | 0.342 | 🟢 **0.278** |
-| 2,000 round trips of 100 KB | 🟢 **0.134** | 🟢 **0.134** | 🔴 0.140 |
+| 20,000 round trips of 100 B | 🟢 **0.383** | 🔴 0.400 | 🟢 **0.385** |
+| 2,000 round trips of 100 KB | 🟢 **0.138** | 🟢 **0.139** | 🔴 0.144 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: websocket-compiled-memory unit=" MB" title="websocket (compiled): peak memory" caption="Apple M3 Ultra, 2026-12-21, load 12" -->
+<!-- chart: websocket-compiled-memory unit=" MB" title="websocket (compiled): peak memory" caption="Apple M3 Ultra, 2026-12-21, load 13" -->
 ![websocket (compiled): peak memory](../charts/websocket-compiled-memory.svg)
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| 20,000 round trips of 100 B | 🟢 **2.1** | 🟢 **2.1** | 🔴 2.6 |
-| 2,000 round trips of 100 KB | 5.8 | 🔴 6.0 | 🟢 **5.0** |
+| 20,000 round trips of 100 B | 🟢 **2.1** | 2.2 | 🔴 2.7 |
+| 2,000 round trips of 100 KB | 5.5 | 🔴 5.7 | 🟢 **5.3** |
 
 ### Compiled: size
 
-<!-- chart: websocket-compiled-size unit="" title="websocket (compiled): size" caption="Apple M3 Ultra, 2026-12-21, load 12" -->
+<!-- chart: websocket-compiled-size unit="" title="websocket (compiled): size" caption="Apple M3 Ultra, 2026-12-21, load 13" -->
 ![websocket (compiled): size](../charts/websocket-compiled-size.svg)
 
 | | fledge --release | fledge | rust |
@@ -601,27 +601,27 @@ Apple M3 Ultra, macOS 15.6, 2026-12-21, load about 12 (other agents); median of 
 
 ### Interpreters: run time, seconds
 
-<!-- chart: websocket-interpreters-time unit=" s" title="websocket (interpreters): run time" caption="Apple M3 Ultra, 2026-12-21, load 12" -->
+<!-- chart: websocket-interpreters-time unit=" s" title="websocket (interpreters): run time" caption="Apple M3 Ultra, 2026-12-21, load 13" -->
 ![websocket (interpreters): run time](../charts/websocket-interpreters-time.svg)
 
 | | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 20,000 round trips of 100 B | 🟢 **0.343** | n/a | n/a | n/a | 🔴 0.390 | n/a | n/a | n/a | n/a |
-| 2,000 round trips of 100 KB | 🟢 **0.136** | n/a | n/a | n/a | 🔴 0.173 | n/a | n/a | n/a | n/a |
+| 20,000 round trips of 100 B | 🟢 **0.363** | n/a | n/a | n/a | 🔴 0.391 | n/a | n/a | n/a | n/a |
+| 2,000 round trips of 100 KB | 🟢 **0.153** | n/a | n/a | n/a | 🔴 0.188 | n/a | n/a | n/a | n/a |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: websocket-interpreters-memory unit=" MB" title="websocket (interpreters): peak memory" caption="Apple M3 Ultra, 2026-12-21, load 12" -->
+<!-- chart: websocket-interpreters-memory unit=" MB" title="websocket (interpreters): peak memory" caption="Apple M3 Ultra, 2026-12-21, load 13" -->
 ![websocket (interpreters): peak memory](../charts/websocket-interpreters-memory.svg)
 
 | | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 20,000 round trips of 100 B | 🟢 **15.2** | n/a | n/a | n/a | 🔴 38.5 | n/a | n/a | n/a | n/a |
-| 2,000 round trips of 100 KB | 🟢 **18.3** | n/a | n/a | n/a | 🔴 53.6 | n/a | n/a | n/a | n/a |
+| 20,000 round trips of 100 B | 🟢 **15.0** | n/a | n/a | n/a | 🔴 38.4 | n/a | n/a | n/a | n/a |
+| 2,000 round trips of 100 KB | 🟢 **18.8** | n/a | n/a | n/a | 🔴 53.7 | n/a | n/a | n/a | n/a |
 
 ### Interpreters: size
 
-<!-- chart: websocket-interpreters-size unit="" title="websocket (interpreters): size" caption="Apple M3 Ultra, 2026-12-21, load 12" -->
+<!-- chart: websocket-interpreters-size unit="" title="websocket (interpreters): size" caption="Apple M3 Ultra, 2026-12-21, load 13" -->
 ![websocket (interpreters): size](../charts/websocket-interpreters-size.svg)
 
 | | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
@@ -1837,9 +1837,9 @@ Workloads: insert: 200,000 inserts with parameters in one transaction into a new
 
 | | fledge --release | fledge | rust | c | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| insert | 0.0819 | 0.083 | 0.0711 | 0.0742 | 0.29 | 0.146 | 🔴 0.771 | 🔴 0.776 | 0.142 | 0.093 | 🟢 **0.0666** |
-| lookup | 🟢 **0.468** | 🟢 **0.47** | 🟢 **0.456** | 🟢 **0.465** | 0.591 | 0.509 | 🔴 0.895 | 🔴 0.912 | 0.586 | 0.525 | 🟢 **0.458** |
-| query | 0.186 | 0.202 | 0.124 | 0.0999 | 0.375 | 0.252 | 🔴 1.6 | 0.86 | 0.548 | 🟢 **0.0687** | 0.103 |
+| insert | 0.0688 | 0.0718 | 0.0709 | 0.073 | 0.291 | 0.144 | 🔴 0.777 | 🔴 0.779 | 0.143 | 0.0916 | 🟢 **0.0663** |
+| lookup | 🟢 **0.444** | 🟢 **0.448** | 🟢 **0.443** | 🟢 **0.445** | 0.561 | 0.484 | 🔴 0.87 | 🔴 0.877 | 0.56 | 0.506 | 🟢 **0.443** |
+| query | 0.109 | 0.129 | 0.119 | 0.0971 | 0.368 | 0.246 | 🔴 0.743 | 🔴 0.747 | 0.533 | 🟢 **0.0664** | 0.1 |
 
 ### Interpreters: run time, seconds
 
@@ -1848,9 +1848,9 @@ Workloads: insert: 200,000 inserts with parameters in one transaction into a new
 
 | | fledge interp | fledge run | python | php | node |
 |---|---:|---:|---:|---:|---:|
-| insert | 🔴 0.225 | 🟢 **0.0993** | 0.188 | 0.157 | 0.131 |
-| lookup | 0.577 | 🟢 **0.487** | 0.555 | 🔴 0.905 | 0.527 |
-| query | 🔴 0.673 | 🟢 **0.251** | 0.64 | 0.279 | 0.539 |
+| insert | 🔴 0.214 | 🟢 **0.0913** | 0.19 | 0.154 | 0.13 |
+| lookup | 0.558 | 🟢 **0.464** | 0.536 | 🔴 0.865 | 0.503 |
+| query | 🔴 0.598 | 🟢 **0.187** | 🔴 0.607 | 0.27 | 0.526 |
 
 ### Compiled: peak memory, MB
 
@@ -1859,9 +1859,9 @@ Workloads: insert: 200,000 inserts with parameters in one transaction into a new
 
 | | fledge --release | fledge | rust | c | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| insert | 4.84 | 🟢 **4.8** | 5.27 | 🟢 **4.67** | 63.7 | 19.4 | 🔴 286 | 🔴 286 | 15.8 | 9.62 | 4.98 |
-| lookup | 🟢 **4.39** | 🟢 **4.38** | 4.61 | 🟢 **4.3** | 60.3 | 19 | 🔴 114 | 🔴 115 | 14.9 | 8.34 | 4.61 |
-| query | 4.64 | 4.58 | 5.16 | 🟢 **4.31** | 61.1 | 17.3 | 🔴 202 | 🔴 203 | 15.6 | 8.34 | 4.59 |
+| insert | 🟢 **4.78** | 4.88 | 5.2 | 🟢 **4.67** | 63.9 | 19.2 | 🔴 288 | 🔴 289 | 15.6 | 9.67 | 5.05 |
+| lookup | 4.5 | 🟢 **4.33** | 4.59 | 🟢 **4.36** | 60 | 18.9 | 🔴 114 | 🔴 117 | 14.8 | 8.19 | 4.69 |
+| query | 4.48 | 4.55 | 4.92 | 🟢 **4.31** | 60.9 | 17.2 | 🔴 201 | 🔴 202 | 15.7 | 8.2 | 4.64 |
 
 ### Interpreters: peak memory, MB
 
@@ -1870,9 +1870,9 @@ Workloads: insert: 200,000 inserts with parameters in one transaction into a new
 
 | | fledge interp | fledge run | python | php | node |
 |---|---:|---:|---:|---:|---:|
-| insert | 🟢 **12.1** | 19.6 | 14.9 | 25.7 | 🔴 45.5 |
-| lookup | 🟢 **11.5** | 19.4 | 14.9 | 25.9 | 🔴 43.6 |
-| query | 🟢 **11.8** | 19.5 | 14.6 | 25.5 | 🔴 44.9 |
+| insert | 🟢 **12.1** | 19.7 | 14.8 | 25.8 | 🔴 45.2 |
+| lookup | 🟢 **11.6** | 19.6 | 14.4 | 25.5 | 🔴 43.4 |
+| query | 🟢 **11.7** | 19.8 | 14.4 | 25.4 | 🔴 44.2 |
 
 ### Compiled: size of the program, KB
 
