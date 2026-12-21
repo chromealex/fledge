@@ -163,6 +163,11 @@ fn dirs(name: &str) -> Vec<String> {
     // pkg-config takes tens of milliseconds a run, which `fledge run` would pay before every program: ask it only
     // when the library is in none of the usual places (Homebrew on macOS, the system folders on Linux)
     let found = if MAC {
+        // the system's libcurl, not Homebrew's: it is on every Mac, and std/http.c opens that one when it is not linked
+        #[cfg(target_os = "macos")]
+        if name == "curl" && sys::loadable("/usr/lib/libcurl.4.dylib") {
+            return v;
+        }
         let brew = brew_dirs(name);
         if !brew.is_empty() {
             return brew;
