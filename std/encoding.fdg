@@ -8,6 +8,7 @@ extern fn _from_hex(s: str, n: long) -> str = "fdg_encoding_from_hex"
 extern fn _bad() -> long = "fdg_encoding_bad"
 extern fn _put(b: [u8], at: long, x: u64, size: int, big: int) = "fdg_encoding_put"
 extern fn _cget(data: str, n: long, at: long, size: int, big: bool) -> u64 = "fdg_encoding_get"
+extern fn _bget(b: [u8], at: long, size: int, big: int) -> u64 = "fdg_encoding_bget"
 extern fn _is_utf8(s: str, n: long) -> bool = "fdg_encoding_is_utf8"
 extern fn _f32_bits(x: f64) -> u64 = "fdg_encoding_f32_bits"
 extern fn _f64_bits(x: f64) -> u64 = "fdg_encoding_f64_bits"
@@ -91,6 +92,26 @@ fn put_be(buf: [u8], at: int, x: u64, size: int) {
 	let _first = buf[at]
 	let _end = buf[at+size-1]
 	_put(buf, long(at), x, size, 1)
+}
+// Numbers out of bytes in a buffer, as put_le and put_be wrote them: no str of the whole buffer.
+fn get_le(buf: [u8], at: int, size: int) -> u64 {
+	assert size>=1&&size<=8
+	let _first = buf[at] // FDG1001 outside of buf
+	let _end = buf[at+size-1]
+	return _bget(buf, long(at), size, 0)
+}
+fn get_be(buf: [u8], at: int, size: int) -> u64 {
+	assert size>=1&&size<=8
+	let _first = buf[at]
+	let _end = buf[at+size-1]
+	return _bget(buf, long(at), size, 1)
+}
+// The float of bits from f64_bits or f32_bits.
+fn f64_from_bits(b: u64) -> f64 {
+	return _f64_from(b)
+}
+fn f32_from_bits(b: u64) -> f64 {
+	return _f32_from(b)
 }
 fn f64_bits(x: f64) -> u64 {
 	return _f64_bits(x)

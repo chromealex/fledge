@@ -89,6 +89,12 @@ test "numbers into a buffer" {
 	assert encoding.from_f64_be(s, 4)==-0.5
 	assert encoding.from_f32_le(s, 12)==2.5
 	assert s==encoding.u32_le(258)+encoding.f64_be(-0.5)+encoding.f32_le(2.5)
+	// and back out of the buffer itself
+	assert encoding.get_le(b, 0, 4)==u64(258)
+	assert encoding.get_be(b, 0, 2)==u64(0x0201)
+	assert encoding.f64_from_bits(encoding.get_be(b, 4, 8))==-0.5
+	assert encoding.f32_from_bits(encoding.get_le(b, 12, 4))==2.5
+	assert encoding.get_le(b, 15, 1)==u64(b[15])
 }
 
 test "binary results keep zero bytes" {

@@ -98,7 +98,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("csv", "_file", READ),
     ("csv", "_oserror _row _field _where _system _close _none _is_null", 0),
     ("encoding", "_base64 _hex _from_base64 _from_hex _bad _put _cget _is_utf8 _f32_bits _f64_bits _f32_from \
-        _f64_from", 0),
+        _f64_from _bget", 0),
     ("fs", "_list _walk_all _walk_info _stat _kind _is_link _lines", READ),
     ("fs", "_mkdir _unlink _rmdir _rename _write _temp", WRITE),
     ("fs", "_copy", READ | WRITE),
@@ -137,7 +137,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         gen_in _more", 0),
     ("random", "seed bits f64 _int _shuffle _index", 0),
     ("reflect", "_f64_bits _f64_from _f32_bits _f32_from", 0),
-    ("regex", "_error _groups _group _run _take _count _step", 0),
+    ("regex", "_error _groups _group _run _take _count _step _replace _same", 0),
     ("sqlite", "sqlite3_open_v2", READ | WRITE),
     ("sqlite", "sqlite3_close_v2 sqlite3_errmsg sqlite3_busy_timeout sqlite3_exec sqlite3_prepare_v2 \
         sqlite3_finalize sqlite3_reset sqlite3_clear_bindings sqlite3_step sqlite3_bind_parameter_count \

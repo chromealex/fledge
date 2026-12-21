@@ -365,6 +365,9 @@ uint64_t fdg_encoding_get(const char *s, int64_t n, int64_t at, int32_t size, _B
     for (int32_t i = 0; i < size; i++) v |= (uint64_t)p[i] << 8 * (big ? size - 1 - i : i);
     return v;
 }
+uint64_t fdg_encoding_bget(const uint8_t *b, int64_t at, int32_t size, int32_t big) {
+    return fdg_encoding_get((const char *)b, 0, at, size, big);
+}
 _Bool fdg_encoding_is_utf8(const char *s, int64_t n) { return en_is_utf8((const uint8_t *)s, (size_t)n); }
 
 double fdg_encoding_f32_from(uint64_t b) { uint32_t u = (uint32_t)b; float f; memcpy(&f, &u, 4); return f; }

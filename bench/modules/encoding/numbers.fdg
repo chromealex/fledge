@@ -9,15 +9,14 @@ fn main() {
 		encoding.put_le(buf, at, u64(i)*2654435761&0xFFFFFFFF, 4)
 		encoding.put_be(buf, at+4, encoding.f64_bits(f64(i)*0.5), 8)
 	}
-	let data = str(buf)
 	var ints: long = 0
 	var floats = 0.0
 	for k in 0..n {
 		let at = k*12
-		ints += encoding.from_u32_le(data, at)
-		floats += encoding.from_f64_be(data, at+4)
+		ints += long(encoding.get_le(buf, at, 4))
+		floats += encoding.f64_from_bits(encoding.get_be(buf, at+4, 8))
 	}
-	print(len(data))
+	print(len(buf))
 	print(ints)
 	print(long(floats))
 }
