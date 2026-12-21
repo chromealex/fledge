@@ -29,6 +29,8 @@ pub struct Parser {
     ifaces: Vec<String>,
     /// blocks and expressions of `checked` and `unchecked`
     modes: Vec<Mode>,
+    /// clauses of loops, given to Prog::contracts
+    loops: Vec<Clause>,
     /// statements at the top level, which are the body of `main` (spec/script.md)
     script: Vec<Stmt>,
     /// each top-level `let` and `var`: how many statements stand above it, its global, the span of the word, and the
@@ -199,7 +201,7 @@ impl Parser {
             }
         }
         let ids = names(&t);
-        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], in_field: false, in_param: false, fixed: None, depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None, ifaces, modes: vec![], script: vec![], top_lets: vec![], item_toks: vec![], in_branch: 0, ids }
+        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], in_field: false, in_param: false, fixed: None, depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None, ifaces, modes: vec![], loops: vec![], script: vec![], top_lets: vec![], item_toks: vec![], in_branch: 0, ids }
     }
     fn cur(&self) -> &Tok {
         &self.t[self.i]
@@ -301,6 +303,7 @@ impl Parser {
         self.script_main(&mut p);
         p.attrs = std::mem::take(&mut self.done_attrs);
         p.modes = std::mem::take(&mut self.modes);
+        p.contracts.append(&mut self.loops);
         for (n, sp) in std::mem::take(&mut self.paths) {
             let d = Diag::new("FDG0003", sp, format!("write `{n}.` before a variant"));
             self.errs.push(if p.enums.iter().any(|e| e.name == n) { d.fix(sp.s, sp.e, ".") } else { Diag::new("FDG0002", sp, "there is no `::`; a name of another file is written shapes.area, after `use shapes` at the top, and built-ins are called by their name") });
@@ -1489,6 +1492,21 @@ impl Parser {
         }
     }
 
+    /// `invariant COND` and `decreases X` after the head of a loop at `on` (spec/verify.md). The words are no
+    /// keywords: only here, before the `{` of the body.
+    fn loop_clauses(&mut self, on: Span) -> R<()> {
+        loop {
+            let kind = match &self.cur().t {
+                T::Id(w) if w == "invariant" => LOOP_INV,
+                T::Id(w) if w == "decreases" => DECREASES,
+                _ => return Ok(()),
+            };
+            let sp = self.bump().sp;
+            let e = self.header()?;
+            self.loops.push(Clause { kind, sp: sp.to(e.sp), e, on });
+        }
+    }
+
     fn header(&mut self) -> R<Expr> {
         let old = std::mem::replace(&mut self.no_struct, true);
         let e = self.expr();
@@ -1567,6 +1585,7 @@ impl Parser {
             T::Kw("while") => {
                 self.bump();
                 let c = self.header()?;
+                self.loop_clauses(st)?;
                 SK::While(c, self.block()?)
             }
             T::Kw("for") => {
@@ -1575,6 +1594,7 @@ impl Parser {
                 self.expect("in", "after the loop variable")?;
                 let a = self.header()?;
                 if !self.at("..") {
+                    self.loop_clauses(st)?;
                     if !self.at("{") {
                         return Err(Diag::new("FDG0002", self.cur().sp, format!("`for` needs a range or an array: for i in 0..10 {{ ... }} or for x in items {{ ... }}, found {}", show(&self.cur().t))));
                     }
@@ -1583,6 +1603,7 @@ impl Parser {
                 }
                 self.bump();
                 let b = self.header()?;
+                self.loop_clauses(st)?;
                 SK::For(n, s, a, b, self.block()?, 0)
             }
             T::Kw("return") => {

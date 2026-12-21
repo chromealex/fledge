@@ -59,6 +59,7 @@ What may change in 1.x even when stable:
 | `globals` | stable | module-level `var` and `let`, set before `main` and each test |
 | `conditional` | experimental | `target.os`, `target.arch`, `feature("x")`, top-level `if`, `--feature` |
 | `contracts` | experimental | `requires`, `ensures`, `invariant`, `--no-contracts`, `--contracts=all`; FDG0024, FDG1028 |
+| `verify` | experimental | `@verify`, loop `invariant` and `decreases`, the z3 solver; FDG0033, FDG0034, FDG2112 |
 | `debugging` | experimental | `build -g`, `--trace`, `fledge dap`, lldb formatters |
 | `interfaces` | experimental | operators of your types (`fn +(a: Fixed, b: Fixed)`), `interface` and `impl`; native plugins add types when a program runs (`fledge bind --plugin`, provider ABI 1) |
 | `bind` | experimental | `fledge bind`: Win32/COM bindings from Windows metadata, and what they look like |
@@ -134,6 +135,7 @@ Everywhere: the codes of errors keep their meaning, a change is in the CHANGELOG
 | `conditional` | more names under `target` | a part that is not chosen is not in the program |
 | `checked`, `unchecked` (in `numbers`) | which integer operations accept these modes | bounds and division by zero still checked |
 | `contracts` | more places where an invariant is checked, texts of messages | a false clause that is checked gives FDG1028; clauses change nothing |
+| `verify` | what can be proved, the solver, its limits, texts of messages | a proved clause holds for every input; @verify changes nothing in a program that builds |
 | `debugging` | what the debugger shows, format of `--trace` | a program gives the same output with and without `-g` |
 | `interfaces` | which types may implement one; what a plugin method may take and give (provider ABI 1 itself stays) | a call reaches the function of the type that the value holds |
 | `bind` | names and forms in generated files | a generated file is ordinary code: it keeps working until it is made again |

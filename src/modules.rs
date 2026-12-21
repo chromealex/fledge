@@ -971,7 +971,7 @@ impl Files {
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, threadsafe_links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls, homes: _, modes } = p;
+            let Prog { consts, funcs, structs, enums, links, threadsafe_links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls, homes: _, modes, specs: _ } = p;
             prog.modes.extend(modes);
             prog.globals.extend(globals);
             prog.contracts.extend(contracts);
@@ -1013,6 +1013,11 @@ impl Files {
                 let sound = good[self.at(d.span.s)] && f.uses.iter().all(|u| u.file.is_none_or(|i| good[i]));
                 if sound { self.explain(d, f) } else { None }
             }));
+            // proofs of @verify functions (src/verify.rs), on a program without errors
+            if errs.iter().all(|d| d.code.starts_with("FDG2")) && std::env::var("FLEDGE_VERIFY").map_or(true, |v| v != "off") {
+                errs.extend(crate::verify::run(&prog, &self.src));
+                phase("verify", &mut t);
+            }
         }
         errs.sort_by_key(|e| e.span.s);
         (prog, errs, needs)

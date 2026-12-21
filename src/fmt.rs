@@ -26,6 +26,8 @@ fn format_lf(src: &str) -> String {
     let mut at = At::Code;
     // the code line before ends with an operator, so this one goes on with it
     let mut more = false;
+    // the line before was the head of a loop, or a clause of it, without its `{`
+    let mut loop_head = false;
     let mut lines: Vec<&str> = src.split('\n').collect();
     while lines.len() > 1 && lines.last().is_some_and(|l| l.trim().is_empty()) {
         lines.pop();
@@ -67,6 +69,12 @@ fn format_lf(src: &str) -> String {
         if open.is_empty() && ["requires ", "ensures "].iter().any(|w| code.starts_with(w)) {
             level = 1;
         }
+        // `invariant` and `decreases` on lines of their own below the head of a loop (spec/verify.md)
+        let clause = ["invariant ", "decreases "].iter().any(|w| code.starts_with(w));
+        if clause && loop_head {
+            level += 1;
+        }
+        loop_head = (clause && loop_head || ["while ", "for "].iter().any(|w| code.starts_with(w))) && !code.trim_end().ends_with('{');
         let (_, after) = scan(code, 0, At::Code, &mut open, n);
         at = after;
         for _ in 0..level {

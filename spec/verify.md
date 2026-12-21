@@ -1,0 +1,57 @@
+# Proof of contracts
+
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
+A function marked `@verify` is proved, not only tested: `check`, `run`, `build`, `test`, `fledge verify` and the
+language server ask an SMT solver whether its contracts hold for every input. A clause that is not proved is
+the compile error FDG0033, with values for which it may fail. The solver is z3 (`brew install z3`,
+`apt install z3`), found in PATH or in `FLEDGE_Z3`. Without it the function gets the warning FDG2112, builds,
+and its contracts are checked when it runs, as without `@verify`.
+
+```
+@verify
+fn isqrt(n: int) -> int
+	requires n >= 0 && n <= 1_000_000
+	ensures result*result <= n && (result+1)*(result+1) > n {
+	var r = 0
+	while (r+1)*(r+1) <= n
+		invariant r >= 0 && r*r <= n
+		decreases n - r*r {
+		r += 1
+	}
+	return r
+}
+```
+
+## What is proved
+
+- Each `ensures` at each return, and each `requires` of each call in the function.
+- Each `assert`, which then also helps what follows.
+- No int or long arithmetic leaves its range (an int would stop with FDG1017, a long would wrap), and no `/` or
+  `%` divides by zero.
+- Loops: each `invariant` holds when the loop starts and after every round. `decreases X` of a `while`: X is at
+  least 0 in a round and smaller after it, so the loop ends. A `for i in a..b` always ends.
+
+A loop is known only by its invariants: after it, and in its body, a variable that the body assigns is known only
+by what they say. A call is known only by the contract of the function called, not by its body.
+
+## Loop clauses
+
+`invariant COND` and `decreases X` stand after the head of a `while` or `for`, before `{`, any number of each, on
+lines of their own or on the same line. In `for i in a..b`, `i` in an invariant is the next value of the loop:
+`a` when it starts and `b` when it ends, as in `for i in 0..n invariant s == i * (i - 1) / 2`. The words are no
+keywords; elsewhere they are names. Outside `@verify` functions loop clauses are not checked yet.
+
+## Limits of this version
+
+- Values of the function: int, long and bool; str only passed on (`print`, `str(x)`, `+`). Arrays, maps,
+  structs, enums, `match`, `for x in items`, floats, function values, globals and parallel code are FDG0034 in a
+  `@verify` function: move such code to a function without `@verify` and give it a contract.
+- Clauses use parameters, `result`, `old(x)`, numbers, `+ - * / %`, comparisons, `&& || !`, `abs`, `min` and `max`.
+  Their arithmetic is mathematical: when the program runs, a clause like `result*result <= n` is still computed
+  as an int.
+- A call trusts the `ensures` of the function called. That function is proved too when it is `@verify`;
+  otherwise its `ensures` are checked when it runs, except in `build --release` without `--contracts=all`.
+- Proofs end at the source: the compiler, the C compiler and the runtime are trusted, as in Dafny or Verus.
+- Each obligation may take the solver 10 seconds; one that takes longer is FDG0033 "not proved in time".
+- `FLEDGE_VERIFY=off` leaves out the proofs, for a quick build.

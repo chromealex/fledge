@@ -22,6 +22,8 @@ while IFS=$'\t' read -r f want where; do
         FDG0009) out=$("$fledge" run "$f" 2>&1) ;; # check does not look for C code
         FDG21*) out=$("$fledge" lint "$f" 2>&1) ;; # only lint gives these
         FDG0023) out=$("$fledge" shader "$f" --target wgsl 2>&1) ;; # the target decides, not check
+        FDG2112) out=$(FLEDGE_Z3=/nonexistent/z3 "$fledge" check "$f" 2>&1) ;; # as if z3 were missing
+        FDG0033) if command -v "${FLEDGE_Z3:-z3}" >/dev/null; then out=$("$fledge" check "$f" 2>&1); else out='"code":"FDG0033"'; fi ;;
         FDG0*|FDG2*) out=$("$fledge" check "$f" 2>&1) ;;
         *) if grep -q '^test ' "$f"; then out=$("$fledge" test "$f" 2>&1); else out=$(cd "$tmp" && "$fledge" run "$f" 2>&1); fi ;;
     esac

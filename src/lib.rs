@@ -15,6 +15,7 @@ pub mod complete;
 pub mod clif;
 pub mod conc;
 pub mod contracts;
+pub mod verify;
 pub mod cover;
 pub mod derive;
 pub mod debuginfo;

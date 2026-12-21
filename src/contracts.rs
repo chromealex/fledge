@@ -513,6 +513,8 @@ fn assigns(b: &[Stmt], n: &str) -> bool {
 /// 2 all. `at` gives the file of a place in the source; `derived` is the file of json and config readers.
 pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, used: &dyn Fn(usize, &str) -> Option<usize>, derived: Option<usize>) -> Vec<Diag> {
     let mut all = std::mem::take(&mut p.contracts);
+    p.specs = all.clone();
+    all.retain(|c| c.kind <= INVARIANT);
     match level {
         0 => all.clear(),
         1 => all.retain(|c| c.kind == REQUIRES),
@@ -563,7 +565,7 @@ pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, us
             l.errs.push(Diag::new("FDG0002", c.sp, "an `invariant` in a generic struct is not supported yet"));
         }
     }
-    let shader = |sp: Span| p.attrs.iter().any(|a| a.on == sp);
+    let shader = |sp: Span| p.attrs.iter().any(|a| a.on == sp && a.name != "verify");
     let mut shaders = vec![];
     for f in p.funcs.iter().chain(p.gfuncs.iter().map(|g| &g.1)) {
         shaders.push(shader(f.sp));

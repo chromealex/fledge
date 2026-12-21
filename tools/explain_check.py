@@ -258,7 +258,28 @@ def fmt_page(path, tmp):
         print(f"formatted {path}")
 
 
+# proofs of @verify (spec/verify.md) need z3: FDG2112 is shown as on a machine without it, the others need it
+PROOF = ("FDG0033", "FDG0034")
+NO_Z3 = "FDG2112"
+
+
 def check_entry(code, text, tmp):
+    if code in PROOF and not shutil.which(os.environ.get("FLEDGE_Z3", "z3")):
+        return
+    if code == NO_Z3:
+        old = os.environ.get("FLEDGE_Z3")
+        os.environ["FLEDGE_Z3"] = os.path.join(tmp, "no-z3")
+        try:
+            return check_entry_(code, text, tmp)
+        finally:
+            if old is None:
+                del os.environ["FLEDGE_Z3"]
+            else:
+                os.environ["FLEDGE_Z3"] = old
+    return check_entry_(code, text, tmp)
+
+
+def check_entry_(code, text, tmp):
     if len(text.encode()) > MAX_BYTES:
         fail(f"{code}: {len(text.encode())} bytes, at most {MAX_BYTES}")
     p = parse(code, text)

@@ -682,6 +682,47 @@ fn main() {
 
 fledge fix: no
 
+## FDG0033 not proved
+
+A contract, `assert` or int arithmetic of a `@verify` function may fail; the message gives an input
+(spec/verify.md). Add a `requires`, or correct the code.
+
+```wrong
+@verify
+fn inc(a: int) -> int ensures result>a {
+	return a+1
+}
+```
+
+```right
+@verify
+fn inc(a: int) -> int requires a<1000 ensures result>a {
+	return a+1
+}
+```
+
+fledge fix: no
+
+## FDG0034 not supported in @verify
+
+This version proves code of int, long and bool values (spec/verify.md). Move the rest to a function without `@verify`.
+
+```wrong
+@verify
+fn first(xs: [int]) -> int {
+	return xs[0]
+}
+```
+
+```right
+@verify
+fn first(x: int) -> int {
+	return x
+}
+```
+
+fledge fix: no
+
 ## FDG1001 index out of range
 
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.
@@ -1825,6 +1866,26 @@ fn main() {
 fn main() {
 	let n = long(len(args()))
 	print(n*31)
+}
+```
+
+fledge fix: no
+
+## FDG2112 no SMT solver
+
+A `@verify` function is not proved: z3 was not found (spec/verify.md). Its contracts are checked when it runs.
+Install z3 or set `FLEDGE_Z3`.
+
+```wrong
+@verify
+fn one() -> int ensures result==1 {
+	return 1
+}
+```
+
+```right
+fn one() -> int ensures result==1 {
+	return 1
 }
 ```
 

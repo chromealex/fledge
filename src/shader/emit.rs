@@ -95,6 +95,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             "location" | "builtin" => a.args.len() == 1 && (fields.contains(&(a.on.s, a.on.e)) || entry_params.contains(&(a.on.s, a.on.e))),
             FIXED => true,    // layout.rs checks it
             "export" => true, // src/export.rs checks it
+            "verify" => a.args.is_empty() && p.funcs.iter().any(|f| f.sp == a.on),
             "c" => a.args.is_empty() && (p.structs.iter().any(|s| s.sp == a.on) || p.gstructs.iter().any(|s| s.1.sp == a.on)),
             "workgroup" | "uniform" => entry_params.contains(&(a.on.s, a.on.e)),
             "format" => entry_params.contains(&(a.on.s, a.on.e)) && a.args.len() == 1 && lower::FORMATS.iter().any(|f| f.0 == a.args[0]),
@@ -106,11 +107,12 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                 "export" => "@export stands before a function: @export fn name(...), or @export(name) fn name(...)".to_string(),
                 "vertices" | "triangles" => format!("@{}(n) stands before an output array of a mesh shader: @vertices(64) verts: [VOut], @triangles(124) tris: [uvec3]", a.name),
                 "location" | "builtin" => format!("@{}(...) stands before a field of a struct or a parameter of an entry point", a.name),
+                "verify" => "@verify stands before a function, without arguments: @verify fn name(...)".into(),
                 "c" => "@c stands before a struct, without arguments: @c struct Name { ... }".into(),
                 "workgroup" => "@workgroup(n) stands before an array parameter of a compute shader: @workgroup(256) tile: [float]".into(),
                 "uniform" => UNIFORM_USE.into(),
                 "format" => format!("@format(f) stands before an image2d parameter of an entry point; f is one of {}", lower::FORMATS.iter().map(|f| f.0).collect::<Vec<_>>().join(", ")),
-                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @mesh(x, y, z), @location(n), @builtin(name), @workgroup(n), @uniform(n), @format(f), @vertices(n), @triangles(n), @export and @c"),
+                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @mesh(x, y, z), @location(n), @builtin(name), @workgroup(n), @uniform(n), @format(f), @vertices(n), @triangles(n), @export, @verify and @c"),
             };
             out.push(Err(Diag::new("FDG0015", a.sp, m)));
         }

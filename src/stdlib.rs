@@ -128,6 +128,7 @@ pub const TOPICS: &[(&str, &str)] = &[
     topic!("strings"),
     topic!("tools"),
     topic!("values"),
+    topic!("verify"),
     topic!("wasm"),
 ];
 

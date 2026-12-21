@@ -634,6 +634,9 @@ pub struct Prog {
     pub impls: Vec<Impl>,
     /// `checked` and `unchecked` (src/wrap.rs)
     pub modes: Vec<Mode>,
+    /// every clause as written, also of loops (LOOP_INV, DECREASES), kept for src/verify.rs: contracts::lower
+    /// copies them here before it turns them into code
+    pub specs: Vec<Clause>,
 }
 /// The text of a block `checked { }` or `unchecked { }` or of an expression `checked(x)`, with the word.
 #[derive(Clone, Copy, Debug)]
@@ -646,6 +649,9 @@ pub struct Mode {
 pub const REQUIRES: u8 = 0;
 pub const ENSURES: u8 = 1;
 pub const INVARIANT: u8 = 2;
+/// `invariant COND` and `decreases X` of a loop (spec/verify.md); `on` is the place of `while` or `for`
+pub const LOOP_INV: u8 = 3;
+pub const DECREASES: u8 = 4;
 /// A contract clause (spec/contracts.md): REQUIRES, ENSURES or INVARIANT, the condition, the place of the
 /// whole clause, and the name span of its function or struct.
 #[derive(Clone, Debug)]
