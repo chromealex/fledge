@@ -25,8 +25,13 @@ fn verify_result(result: bool) -> bool {
 }
 
 // RBObject.append
-fn append(packet: Packet, queue_head: Packet?) -> Packet {
-	packet.link = none
+// Move the existing optional link between queues, including when a head changes.
+fn append(packet: Packet?, queue_head: Packet?) -> Packet? {
+	if let item = packet {
+		item.link = none
+	} else {
+		fail_with("missing packet")
+	}
 	if let head = queue_head {
 		var mouse = head
 		var searching = true
@@ -38,7 +43,7 @@ fn append(packet: Packet, queue_head: Packet?) -> Packet {
 			}
 		}
 		mouse.link = packet
-		return head
+		return queue_head
 	}
 	return packet
 }
@@ -64,11 +69,11 @@ struct HandlerTaskDataRecord {
 	device_in: Packet?
 }
 
-fn device_in_add(h: HandlerTaskDataRecord, packet: Packet) {
+fn device_in_add(h: HandlerTaskDataRecord, packet: Packet?) {
 	h.device_in = append(packet, h.device_in)
 }
 
-fn work_in_add(h: HandlerTaskDataRecord, packet: Packet) {
+fn work_in_add(h: HandlerTaskDataRecord, packet: Packet?) {
 	h.work_in = append(packet, h.work_in)
 }
 
@@ -186,29 +191,40 @@ fn task_control_block(
 	}
 }
 
-fn add_input_and_check_priority(t: TaskControlBlock, packet: Packet, old_task: TaskControlBlock) -> TaskControlBlock {
-	if let input = t.input {
-		t.input = append(packet, input)
-	} else {
-		t.input = packet
-		t.state.packet_pending = true
-		if t.priority>old_task.priority {
-			return t
+fn add_input_and_check_priority(target: TaskControlBlock?, packet: Packet?, old: TaskControlBlock?) -> TaskControlBlock? {
+	if let old_task = old {
+		if let t = target {
+			let input = t.input
+			if input!=none {
+				t.input = append(packet, input)
+			} else {
+				t.input = packet
+				t.state.packet_pending = true
+				if t.priority>old_task.priority {
+					return target
+				}
+			}
+			return old
 		}
+	} else {
+		fail_with("no current task")
 	}
-	return old_task
+	return none
 }
 
 fn run_task(t: TaskControlBlock) -> TaskControlBlock? {
 	var message: Packet? = none
-	if is_waiting_with_packet(t.state) {
-		if let m = t.input {
-			message = m
-			t.input = m.link
-			if t.input==none {
-				running(t.state)
+	let state = t.state
+	if is_waiting_with_packet(state) {
+		let input = t.input
+		if let m = input {
+			message = input
+			let next = m.link
+			t.input = next
+			if next==none {
+				running(state)
 			} else {
-				packet_pending(t.state)
+				packet_pending(state)
 			}
 		}
 	}
@@ -237,6 +253,25 @@ fn scheduler() -> Scheduler {
 	}
 }
 
+fn schedule(s: Scheduler) {
+	s.current_task = s.task_list
+	while true {
+		if let current = s.current_task {
+			if is_task_holding_or_waiting(current.state) {
+				s.current_task = current.link
+			} else {
+				s.current_task_identity = current.identity
+				if TRACING {
+					trace(s, s.current_task_identity)
+				}
+				s.current_task = run_task(current)
+			}
+		} else {
+			return
+		}
+	}
+}
+
 // the task functions get the scheduler as the lambdas of the originals do (`this` in Java, `self` in Python);
 // Fledge's inline functions are one expression, so their bodies are the named functions below
 fn create_device(s: Scheduler, identity: int, priority: int, work_packet: Packet?, state: TaskState) {
@@ -247,15 +282,16 @@ fn create_device(s: Scheduler, identity: int, priority: int, work_packet: Packet
 fn device_function(s: Scheduler, work_arg: Packet?, word_arg: TaskDataRecord) -> TaskControlBlock? {
 	let data_record = device_record(word_arg)
 	if let function_work = work_arg {
-		data_record.pending = function_work
+		data_record.pending = work_arg
 		if TRACING {
 			trace(s, function_work.datum)
 		}
 		return hold_self(s)
 	}
-	if let function_work = data_record.pending {
+	let pending = data_record.pending
+	if pending!=none {
 		data_record.pending = none
-		return queue_packet(s, function_work)
+		return queue_packet(s, pending)
 	}
 	return mark_waiting(s)
 }
@@ -269,22 +305,24 @@ fn handler_function(s: Scheduler, work: Packet?, word: TaskDataRecord) -> TaskCo
 	let data_record = handler_record(word)
 	if let w = work {
 		if WORK_PACKET_KIND==w.kind {
-			work_in_add(data_record, w)
+			work_in_add(data_record, work)
 		} else {
-			device_in_add(data_record, w)
+			device_in_add(data_record, work)
 		}
 	}
-	if let work_packet = data_record.work_in {
+	let work_link = data_record.work_in
+	if let work_packet = work_link {
 		let count = work_packet.datum
 		if count>=DATA_SIZE {
 			data_record.work_in = work_packet.link
-			return queue_packet(s, work_packet)
+			return queue_packet(s, work_link)
 		}
-		if let device_packet = data_record.device_in {
+		let device_link = data_record.device_in
+		if let device_packet = device_link {
 			data_record.device_in = device_packet.link
 			device_packet.datum = work_packet.data[count]
 			work_packet.datum = count+1
-			return queue_packet(s, device_packet)
+			return queue_packet(s, device_link)
 		}
 		return mark_waiting(s)
 	}
@@ -310,7 +348,7 @@ fn idler_function(s: Scheduler, work_arg: Packet?, word_arg: TaskDataRecord) -> 
 	return release(s, DEVICE_B)
 }
 
-fn create_packet(s: Scheduler, link: Packet?, identity: int, kind: int) -> Packet {
+fn create_packet(s: Scheduler, link: Packet?, identity: int, kind: int) -> Packet? {
 	return packet(link, identity, kind)
 }
 
@@ -323,7 +361,7 @@ fn create_task(
 	a_block: fn(Packet?, TaskDataRecord) -> TaskControlBlock?,
 	data: TaskDataRecord
 ) {
-	let t = task_control_block(s.task_list, identity, priority, work, state, a_block, data)
+	let t: TaskControlBlock? = task_control_block(s.task_list, identity, priority, work, state, a_block, data)
 	s.task_list = t
 	s.task_table[identity] = t
 }
@@ -349,7 +387,7 @@ fn worker_function(s: Scheduler, work: Packet?, word: TaskDataRecord) -> TaskCon
 			}
 			w.data[i] = 65+data.count-1
 		}
-		return queue_packet(s, w)
+		return queue_packet(s, work)
 	}
 	return mark_waiting(s)
 }
@@ -383,29 +421,41 @@ fn find_task(s: Scheduler, identity: int) -> TaskControlBlock? {
 
 fn hold_self(s: Scheduler) -> TaskControlBlock? {
 	s.hold_count = s.hold_count+1
-	let current = current_task(s)
-	current.state.task_holding = true
-	return current.link
+	if let current = s.current_task {
+		current.state.task_holding = true
+		return current.link
+	}
+	fail_with("no current task")
+	return none
 }
 
-fn queue_packet(s: Scheduler, packet: Packet) -> TaskControlBlock? {
-	if let t = find_task(s, packet.identity) {
-		s.queue_packet_count = s.queue_packet_count+1
-		packet.link = none
-		packet.identity = s.current_task_identity
-		return add_input_and_check_priority(t, packet, current_task(s))
+fn queue_packet(s: Scheduler, link: Packet?) -> TaskControlBlock? {
+	if let packet = link {
+		let target = find_task(s, packet.identity)
+		if target!=none {
+			s.queue_packet_count = s.queue_packet_count+1
+			packet.link = none
+			packet.identity = s.current_task_identity
+			return add_input_and_check_priority(target, link, s.current_task)
+		}
+	} else {
+		fail_with("missing packet")
 	}
 	return none
 }
 
 fn release(s: Scheduler, identity: int) -> TaskControlBlock? {
-	if let t = find_task(s, identity) {
+	let target = find_task(s, identity)
+	if let t = target {
 		t.state.task_holding = false
-		let current = current_task(s)
-		if t.priority>current.priority {
-			return t
+		let task = s.current_task
+		if let current = task {
+			if t.priority>current.priority {
+				return target
+			}
+			return task
 		}
-		return current
+		fail_with("no current task")
 	}
 	return none
 }
@@ -420,34 +470,13 @@ fn trace(s: Scheduler, id: int) {
 }
 
 fn mark_waiting(s: Scheduler) -> TaskControlBlock? {
-	let current = current_task(s)
-	current.state.task_waiting = true
-	return current
-}
-
-fn schedule(s: Scheduler) {
-	s.current_task = s.task_list
-	while s.current_task!=none {
-		let current = current_task(s)
-		if is_task_holding_or_waiting(current.state) {
-			s.current_task = current.link
-		} else {
-			s.current_task_identity = current.identity
-			if TRACING {
-				trace(s, s.current_task_identity)
-			}
-			s.current_task = run_task(current)
-		}
-	}
-}
-
-// s.current_task while a task runs, when it is never NO_TASK
-fn current_task(s: Scheduler) -> TaskControlBlock {
-	if let t = s.current_task {
-		return t
+	let task = s.current_task
+	if let current = task {
+		current.state.task_waiting = true
+		return task
 	}
 	fail_with("no current task")
-	return current_task(s)
+	return none
 }
 
 // the casts of `word` to the task's own record (a ClassCastException in Java if it were another)
