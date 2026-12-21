@@ -6222,11 +6222,13 @@ static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int ke
     tn_group g;
     memset(&g, 0, sizeof g);
     g.cl = cl; g.lo = lo; g.hi = hi; g.nred = nred; g.keeps = keeps;
-    g.parts = n < threads * 8 ? n : threads * 8;
+    // 8 parts a thread, 32 for a long loop: its items may differ much in cost, and the parts that are left at the end
+    // are shorter then
+    g.parts = n < threads * 8 ? n : n >= threads * 32 * 64 ? threads * 32 : threads * 8;
     // Threads that start side by side in fresh memory wait for each other in the kernel, which gives them its
     // pages (macOS: 4 times slower with 28 threads). So the first parts taken are the first ones of `threads`
     // stretches of the range, the next ones the second ones of them, and so on: each thread goes on where it was
-    if (g.parts == threads * 8) g.spread = threads;
+    if (g.parts % threads == 0 && g.parts > threads) g.spread = threads;
     int64_t *sums = 0;
     if (nred) {
         sums = calloc((size_t)(g.parts * nred), 8);
