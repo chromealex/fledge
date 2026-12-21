@@ -62,6 +62,7 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("process", "run pipe shell", PROCESS),
     ("process", "env set_env unset_env", ENV),
     ("process", "cd", READ),
+    ("simd", "*", 0),
     ("sqlite", "open", READ | WRITE),
     ("url", "*", 0),
     ("vector", "*", 0),

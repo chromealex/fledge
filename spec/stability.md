@@ -96,6 +96,7 @@ What may change in 1.x even when stable:
 | `random` | stable | the sequence of a seed may change |
 | `reflect` | experimental | type ids, field lists, binary encode and decode |
 | `regex` | stable | |
+| `simd` | experimental | f64x2, f64x4, f32x4, f32x8, i64x2 and i32x4 with lanes as in spec/numbers.md |
 | `sqlite` | stable | |
 | `terminal` | stable | |
 | `time` | stable | |
@@ -154,3 +155,4 @@ Modules: functions may be added, renamed or take other arguments in those marked
 | `js` | names | handles stay until they are released |
 | `llm` | follows the interfaces of the providers | a key goes only to the address of the provider, or to the `base_url` that you set |
 | `vector` | names, shared with shaders | results are the same in every mode |
+| `simd` | names | results are the same in every mode |

@@ -1,0 +1,474 @@
+// Standard module `simd`: vectors of 2 to 8 numbers that one instruction works on. Page: fledge spec simd
+// f64x2, f64x4, f32x4, f32x8, i64x2 and i32x4 are values like numbers (copied, never shared). Each lane follows the
+// rules of its number type (spec/numbers.md), so every mode gives the same bits; release builds use the vector
+// instructions of the processor. Calls on a vector need no `simd.`: sum(v), lt(a, b), select(m, a, b).
+
+// 2 lanes of f64
+value struct f64x2 {
+	a, b: f64
+}
+
+// which lanes of a f64x2 a comparison chose
+value struct f64x2_mask {
+	a, b: bool
+}
+
+// the vector of these lanes; simd.f64x2(x) has x in every lane
+fn f64x2(a, b: f64) -> f64x2 = f64x2 { a: a, b: b }
+
+fn f64x2_splat(x: f64) -> f64x2 = f64x2 { a: x, b: x }
+
+// items i to i+1 of a
+fn f64x2_load(a: [f64], i: int) -> f64x2 = f64x2 { a: a[i], b: a[i+1] }
+
+// writes the lanes to items i to i+1 of a
+fn f64x2_store(v: f64x2, a: [f64], i: int) {
+	a[i] = v.a
+	a[i+1] = v.b
+}
+
+fn +(x: f64x2, y: f64x2) -> f64x2 = f64x2 { a: x.a+y.a, b: x.b+y.b }
+fn +(x: f64x2, y: f64) -> f64x2 = f64x2 { a: x.a+y, b: x.b+y }
+fn +(x: f64, y: f64x2) -> f64x2 = f64x2 { a: x+y.a, b: x+y.b }
+fn -(x: f64x2, y: f64x2) -> f64x2 = f64x2 { a: x.a-y.a, b: x.b-y.b }
+fn -(x: f64x2, y: f64) -> f64x2 = f64x2 { a: x.a-y, b: x.b-y }
+fn -(x: f64, y: f64x2) -> f64x2 = f64x2 { a: x-y.a, b: x-y.b }
+fn *(x: f64x2, y: f64x2) -> f64x2 = f64x2 { a: x.a*y.a, b: x.b*y.b }
+fn *(x: f64x2, y: f64) -> f64x2 = f64x2 { a: x.a*y, b: x.b*y }
+fn *(x: f64, y: f64x2) -> f64x2 = f64x2 { a: x*y.a, b: x*y.b }
+fn /(x: f64x2, y: f64x2) -> f64x2 = f64x2 { a: x.a/y.a, b: x.b/y.b }
+fn /(x: f64x2, y: f64) -> f64x2 = f64x2 { a: x.a/y, b: x.b/y }
+fn /(x: f64, y: f64x2) -> f64x2 = f64x2 { a: x/y.a, b: x/y.b }
+fn -(x: f64x2) -> f64x2 = f64x2 { a: -x.a, b: -x.b }
+fn ==(x: f64x2, y: f64x2) -> bool = x.a==y.a&&x.b==y.b
+
+// lane i, from 0
+fn [](v: f64x2, i: int) -> f64 = i>=0&&i<2 ? (i==0 ? v.a : v.b) : _f64x2_lane(i)
+
+fn _f64x2_lane(i: int) -> f64 {
+	let none: [f64] = array(2, 0.0)
+	return none[i]
+}
+
+// the sum of the lanes, added from the first
+fn f64x2_sum(v: f64x2) -> f64 = v.a+v.b
+
+fn f64x2_min(x: f64x2, y: f64x2) -> f64x2 = f64x2 { a: min(x.a, y.a), b: min(x.b, y.b) }
+fn f64x2_max(x: f64x2, y: f64x2) -> f64x2 = f64x2 { a: max(x.a, y.a), b: max(x.b, y.b) }
+fn f64x2_abs(v: f64x2) -> f64x2 = f64x2 { a: abs(v.a), b: abs(v.b) }
+fn f64x2_sqrt(v: f64x2) -> f64x2 = f64x2 { a: sqrt(v.a), b: sqrt(v.b) }
+fn f64x2_floor(v: f64x2) -> f64x2 = f64x2 { a: floor(v.a), b: floor(v.b) }
+
+fn f64x2_lt(x: f64x2, y: f64x2) -> f64x2_mask = f64x2_mask { a: x.a<y.a, b: x.b<y.b }
+fn f64x2_le(x: f64x2, y: f64x2) -> f64x2_mask = f64x2_mask { a: x.a<=y.a, b: x.b<=y.b }
+fn f64x2_gt(x: f64x2, y: f64x2) -> f64x2_mask = f64x2_mask { a: x.a>y.a, b: x.b>y.b }
+fn f64x2_ge(x: f64x2, y: f64x2) -> f64x2_mask = f64x2_mask { a: x.a>=y.a, b: x.b>=y.b }
+fn f64x2_eq(x: f64x2, y: f64x2) -> f64x2_mask = f64x2_mask { a: x.a==y.a, b: x.b==y.b }
+fn f64x2_ne(x: f64x2, y: f64x2) -> f64x2_mask = f64x2_mask { a: x.a!=y.a, b: x.b!=y.b }
+
+// lanes of a where the mask is true, else of b
+fn f64x2_mask_select(k: f64x2_mask, x: f64x2, y: f64x2) -> f64x2 = f64x2 { a: k.a ? x.a : y.a, b: k.b ? x.b : y.b }
+
+fn f64x2_mask_any(k: f64x2_mask) -> bool = k.a||k.b
+fn f64x2_mask_all(k: f64x2_mask) -> bool = k.a&&k.b
+// how many lanes are true
+fn f64x2_mask_count(k: f64x2_mask) -> int = int(k.a)+int(k.b)
+// lane i, from 0
+fn [](k: f64x2_mask, i: int) -> bool = i>=0&&i<2 ? (i==0 ? k.a : k.b) : _f64x2_lane(i)==0.0
+fn &(x: f64x2_mask, y: f64x2_mask) -> f64x2_mask = f64x2_mask { a: x.a&&y.a, b: x.b&&y.b }
+fn |(x: f64x2_mask, y: f64x2_mask) -> f64x2_mask = f64x2_mask { a: x.a||y.a, b: x.b||y.b }
+fn ~(x: f64x2_mask) -> f64x2_mask = f64x2_mask { a: !x.a, b: !x.b }
+fn ==(x: f64x2_mask, y: f64x2_mask) -> bool = x.a==y.a&&x.b==y.b
+
+// 4 lanes of f64
+value struct f64x4 {
+	a, b, c, d: f64
+}
+
+// which lanes of a f64x4 a comparison chose
+value struct f64x4_mask {
+	a, b, c, d: bool
+}
+
+// the vector of these lanes; simd.f64x4(x) has x in every lane
+fn f64x4(a, b, c, d: f64) -> f64x4 = f64x4 { a: a, b: b, c: c, d: d }
+
+fn f64x4_splat(x: f64) -> f64x4 = f64x4 { a: x, b: x, c: x, d: x }
+
+// items i to i+3 of a
+fn f64x4_load(a: [f64], i: int) -> f64x4 = f64x4 { a: a[i], b: a[i+1], c: a[i+2], d: a[i+3] }
+
+// writes the lanes to items i to i+3 of a
+fn f64x4_store(v: f64x4, a: [f64], i: int) {
+	a[i] = v.a
+	a[i+1] = v.b
+	a[i+2] = v.c
+	a[i+3] = v.d
+}
+
+fn +(x: f64x4, y: f64x4) -> f64x4 = f64x4 { a: x.a+y.a, b: x.b+y.b, c: x.c+y.c, d: x.d+y.d }
+fn +(x: f64x4, y: f64) -> f64x4 = f64x4 { a: x.a+y, b: x.b+y, c: x.c+y, d: x.d+y }
+fn +(x: f64, y: f64x4) -> f64x4 = f64x4 { a: x+y.a, b: x+y.b, c: x+y.c, d: x+y.d }
+fn -(x: f64x4, y: f64x4) -> f64x4 = f64x4 { a: x.a-y.a, b: x.b-y.b, c: x.c-y.c, d: x.d-y.d }
+fn -(x: f64x4, y: f64) -> f64x4 = f64x4 { a: x.a-y, b: x.b-y, c: x.c-y, d: x.d-y }
+fn -(x: f64, y: f64x4) -> f64x4 = f64x4 { a: x-y.a, b: x-y.b, c: x-y.c, d: x-y.d }
+fn *(x: f64x4, y: f64x4) -> f64x4 = f64x4 { a: x.a*y.a, b: x.b*y.b, c: x.c*y.c, d: x.d*y.d }
+fn *(x: f64x4, y: f64) -> f64x4 = f64x4 { a: x.a*y, b: x.b*y, c: x.c*y, d: x.d*y }
+fn *(x: f64, y: f64x4) -> f64x4 = f64x4 { a: x*y.a, b: x*y.b, c: x*y.c, d: x*y.d }
+fn /(x: f64x4, y: f64x4) -> f64x4 = f64x4 { a: x.a/y.a, b: x.b/y.b, c: x.c/y.c, d: x.d/y.d }
+fn /(x: f64x4, y: f64) -> f64x4 = f64x4 { a: x.a/y, b: x.b/y, c: x.c/y, d: x.d/y }
+fn /(x: f64, y: f64x4) -> f64x4 = f64x4 { a: x/y.a, b: x/y.b, c: x/y.c, d: x/y.d }
+fn -(x: f64x4) -> f64x4 = f64x4 { a: -x.a, b: -x.b, c: -x.c, d: -x.d }
+fn ==(x: f64x4, y: f64x4) -> bool = x.a==y.a&&x.b==y.b&&x.c==y.c&&x.d==y.d
+
+// lane i, from 0
+fn [](v: f64x4, i: int) -> f64 = i>=0&&i<4 ? (i==0 ? v.a : i==1 ? v.b : i==2 ? v.c : v.d) : _f64x4_lane(i)
+
+fn _f64x4_lane(i: int) -> f64 {
+	let none: [f64] = array(4, 0.0)
+	return none[i]
+}
+
+// the sum of the lanes, added from the first
+fn f64x4_sum(v: f64x4) -> f64 = v.a+v.b+v.c+v.d
+
+fn f64x4_min(x: f64x4, y: f64x4) -> f64x4 = f64x4 { a: min(x.a, y.a), b: min(x.b, y.b), c: min(x.c, y.c), d: min(x.d, y.d) }
+fn f64x4_max(x: f64x4, y: f64x4) -> f64x4 = f64x4 { a: max(x.a, y.a), b: max(x.b, y.b), c: max(x.c, y.c), d: max(x.d, y.d) }
+fn f64x4_abs(v: f64x4) -> f64x4 = f64x4 { a: abs(v.a), b: abs(v.b), c: abs(v.c), d: abs(v.d) }
+fn f64x4_sqrt(v: f64x4) -> f64x4 = f64x4 { a: sqrt(v.a), b: sqrt(v.b), c: sqrt(v.c), d: sqrt(v.d) }
+fn f64x4_floor(v: f64x4) -> f64x4 = f64x4 { a: floor(v.a), b: floor(v.b), c: floor(v.c), d: floor(v.d) }
+
+fn f64x4_lt(x: f64x4, y: f64x4) -> f64x4_mask = f64x4_mask { a: x.a<y.a, b: x.b<y.b, c: x.c<y.c, d: x.d<y.d }
+fn f64x4_le(x: f64x4, y: f64x4) -> f64x4_mask = f64x4_mask { a: x.a<=y.a, b: x.b<=y.b, c: x.c<=y.c, d: x.d<=y.d }
+fn f64x4_gt(x: f64x4, y: f64x4) -> f64x4_mask = f64x4_mask { a: x.a>y.a, b: x.b>y.b, c: x.c>y.c, d: x.d>y.d }
+fn f64x4_ge(x: f64x4, y: f64x4) -> f64x4_mask = f64x4_mask { a: x.a>=y.a, b: x.b>=y.b, c: x.c>=y.c, d: x.d>=y.d }
+fn f64x4_eq(x: f64x4, y: f64x4) -> f64x4_mask = f64x4_mask { a: x.a==y.a, b: x.b==y.b, c: x.c==y.c, d: x.d==y.d }
+fn f64x4_ne(x: f64x4, y: f64x4) -> f64x4_mask = f64x4_mask { a: x.a!=y.a, b: x.b!=y.b, c: x.c!=y.c, d: x.d!=y.d }
+
+// lanes of a where the mask is true, else of b
+fn f64x4_mask_select(k: f64x4_mask, x: f64x4, y: f64x4) -> f64x4 = f64x4 { a: k.a ? x.a : y.a, b: k.b ? x.b : y.b, c: k.c ? x.c : y.c, d: k.d ? x.d : y.d }
+
+fn f64x4_mask_any(k: f64x4_mask) -> bool = k.a||k.b||k.c||k.d
+fn f64x4_mask_all(k: f64x4_mask) -> bool = k.a&&k.b&&k.c&&k.d
+// how many lanes are true
+fn f64x4_mask_count(k: f64x4_mask) -> int = int(k.a)+int(k.b)+int(k.c)+int(k.d)
+// lane i, from 0
+fn [](k: f64x4_mask, i: int) -> bool = i>=0&&i<4 ? (i==0 ? k.a : i==1 ? k.b : i==2 ? k.c : k.d) : _f64x4_lane(i)==0.0
+fn &(x: f64x4_mask, y: f64x4_mask) -> f64x4_mask = f64x4_mask { a: x.a&&y.a, b: x.b&&y.b, c: x.c&&y.c, d: x.d&&y.d }
+fn |(x: f64x4_mask, y: f64x4_mask) -> f64x4_mask = f64x4_mask { a: x.a||y.a, b: x.b||y.b, c: x.c||y.c, d: x.d||y.d }
+fn ~(x: f64x4_mask) -> f64x4_mask = f64x4_mask { a: !x.a, b: !x.b, c: !x.c, d: !x.d }
+fn ==(x: f64x4_mask, y: f64x4_mask) -> bool = x.a==y.a&&x.b==y.b&&x.c==y.c&&x.d==y.d
+
+// 4 lanes of f32
+value struct f32x4 {
+	a, b, c, d: f32
+}
+
+// which lanes of a f32x4 a comparison chose
+value struct f32x4_mask {
+	a, b, c, d: bool
+}
+
+// the vector of these lanes; simd.f32x4(x) has x in every lane
+fn f32x4(a, b, c, d: f32) -> f32x4 = f32x4 { a: a, b: b, c: c, d: d }
+
+fn f32x4_splat(x: f32) -> f32x4 = f32x4 { a: x, b: x, c: x, d: x }
+
+// items i to i+3 of a
+fn f32x4_load(a: [f32], i: int) -> f32x4 = f32x4 { a: a[i], b: a[i+1], c: a[i+2], d: a[i+3] }
+
+// writes the lanes to items i to i+3 of a
+fn f32x4_store(v: f32x4, a: [f32], i: int) {
+	a[i] = v.a
+	a[i+1] = v.b
+	a[i+2] = v.c
+	a[i+3] = v.d
+}
+
+fn +(x: f32x4, y: f32x4) -> f32x4 = f32x4 { a: x.a+y.a, b: x.b+y.b, c: x.c+y.c, d: x.d+y.d }
+fn +(x: f32x4, y: f32) -> f32x4 = f32x4 { a: x.a+y, b: x.b+y, c: x.c+y, d: x.d+y }
+fn +(x: f32, y: f32x4) -> f32x4 = f32x4 { a: x+y.a, b: x+y.b, c: x+y.c, d: x+y.d }
+fn -(x: f32x4, y: f32x4) -> f32x4 = f32x4 { a: x.a-y.a, b: x.b-y.b, c: x.c-y.c, d: x.d-y.d }
+fn -(x: f32x4, y: f32) -> f32x4 = f32x4 { a: x.a-y, b: x.b-y, c: x.c-y, d: x.d-y }
+fn -(x: f32, y: f32x4) -> f32x4 = f32x4 { a: x-y.a, b: x-y.b, c: x-y.c, d: x-y.d }
+fn *(x: f32x4, y: f32x4) -> f32x4 = f32x4 { a: x.a*y.a, b: x.b*y.b, c: x.c*y.c, d: x.d*y.d }
+fn *(x: f32x4, y: f32) -> f32x4 = f32x4 { a: x.a*y, b: x.b*y, c: x.c*y, d: x.d*y }
+fn *(x: f32, y: f32x4) -> f32x4 = f32x4 { a: x*y.a, b: x*y.b, c: x*y.c, d: x*y.d }
+fn /(x: f32x4, y: f32x4) -> f32x4 = f32x4 { a: x.a/y.a, b: x.b/y.b, c: x.c/y.c, d: x.d/y.d }
+fn /(x: f32x4, y: f32) -> f32x4 = f32x4 { a: x.a/y, b: x.b/y, c: x.c/y, d: x.d/y }
+fn /(x: f32, y: f32x4) -> f32x4 = f32x4 { a: x/y.a, b: x/y.b, c: x/y.c, d: x/y.d }
+fn -(x: f32x4) -> f32x4 = f32x4 { a: -x.a, b: -x.b, c: -x.c, d: -x.d }
+fn ==(x: f32x4, y: f32x4) -> bool = x.a==y.a&&x.b==y.b&&x.c==y.c&&x.d==y.d
+
+// lane i, from 0
+fn [](v: f32x4, i: int) -> f32 = i>=0&&i<4 ? (i==0 ? v.a : i==1 ? v.b : i==2 ? v.c : v.d) : _f32x4_lane(i)
+
+fn _f32x4_lane(i: int) -> f32 {
+	let none: [f32] = array(4, 0.0)
+	return none[i]
+}
+
+// the sum of the lanes, added from the first
+fn f32x4_sum(v: f32x4) -> f32 = v.a+v.b+v.c+v.d
+
+fn f32x4_min(x: f32x4, y: f32x4) -> f32x4 = f32x4 { a: min(x.a, y.a), b: min(x.b, y.b), c: min(x.c, y.c), d: min(x.d, y.d) }
+fn f32x4_max(x: f32x4, y: f32x4) -> f32x4 = f32x4 { a: max(x.a, y.a), b: max(x.b, y.b), c: max(x.c, y.c), d: max(x.d, y.d) }
+fn f32x4_abs(v: f32x4) -> f32x4 = f32x4 { a: abs(v.a), b: abs(v.b), c: abs(v.c), d: abs(v.d) }
+fn f32x4_sqrt(v: f32x4) -> f32x4 = f32x4 { a: sqrt(v.a), b: sqrt(v.b), c: sqrt(v.c), d: sqrt(v.d) }
+fn f32x4_floor(v: f32x4) -> f32x4 = f32x4 { a: floor(v.a), b: floor(v.b), c: floor(v.c), d: floor(v.d) }
+
+fn f32x4_lt(x: f32x4, y: f32x4) -> f32x4_mask = f32x4_mask { a: x.a<y.a, b: x.b<y.b, c: x.c<y.c, d: x.d<y.d }
+fn f32x4_le(x: f32x4, y: f32x4) -> f32x4_mask = f32x4_mask { a: x.a<=y.a, b: x.b<=y.b, c: x.c<=y.c, d: x.d<=y.d }
+fn f32x4_gt(x: f32x4, y: f32x4) -> f32x4_mask = f32x4_mask { a: x.a>y.a, b: x.b>y.b, c: x.c>y.c, d: x.d>y.d }
+fn f32x4_ge(x: f32x4, y: f32x4) -> f32x4_mask = f32x4_mask { a: x.a>=y.a, b: x.b>=y.b, c: x.c>=y.c, d: x.d>=y.d }
+fn f32x4_eq(x: f32x4, y: f32x4) -> f32x4_mask = f32x4_mask { a: x.a==y.a, b: x.b==y.b, c: x.c==y.c, d: x.d==y.d }
+fn f32x4_ne(x: f32x4, y: f32x4) -> f32x4_mask = f32x4_mask { a: x.a!=y.a, b: x.b!=y.b, c: x.c!=y.c, d: x.d!=y.d }
+
+// lanes of a where the mask is true, else of b
+fn f32x4_mask_select(k: f32x4_mask, x: f32x4, y: f32x4) -> f32x4 = f32x4 { a: k.a ? x.a : y.a, b: k.b ? x.b : y.b, c: k.c ? x.c : y.c, d: k.d ? x.d : y.d }
+
+fn f32x4_mask_any(k: f32x4_mask) -> bool = k.a||k.b||k.c||k.d
+fn f32x4_mask_all(k: f32x4_mask) -> bool = k.a&&k.b&&k.c&&k.d
+// how many lanes are true
+fn f32x4_mask_count(k: f32x4_mask) -> int = int(k.a)+int(k.b)+int(k.c)+int(k.d)
+// lane i, from 0
+fn [](k: f32x4_mask, i: int) -> bool = i>=0&&i<4 ? (i==0 ? k.a : i==1 ? k.b : i==2 ? k.c : k.d) : _f32x4_lane(i)==0.0
+fn &(x: f32x4_mask, y: f32x4_mask) -> f32x4_mask = f32x4_mask { a: x.a&&y.a, b: x.b&&y.b, c: x.c&&y.c, d: x.d&&y.d }
+fn |(x: f32x4_mask, y: f32x4_mask) -> f32x4_mask = f32x4_mask { a: x.a||y.a, b: x.b||y.b, c: x.c||y.c, d: x.d||y.d }
+fn ~(x: f32x4_mask) -> f32x4_mask = f32x4_mask { a: !x.a, b: !x.b, c: !x.c, d: !x.d }
+fn ==(x: f32x4_mask, y: f32x4_mask) -> bool = x.a==y.a&&x.b==y.b&&x.c==y.c&&x.d==y.d
+
+// 8 lanes of f32
+value struct f32x8 {
+	a, b, c, d, e, f, g, h: f32
+}
+
+// which lanes of a f32x8 a comparison chose
+value struct f32x8_mask {
+	a, b, c, d, e, f, g, h: bool
+}
+
+// the vector of these lanes; simd.f32x8(x) has x in every lane
+fn f32x8(a, b, c, d, e, f, g, h: f32) -> f32x8 = f32x8 { a: a, b: b, c: c, d: d, e: e, f: f, g: g, h: h }
+
+fn f32x8_splat(x: f32) -> f32x8 = f32x8 { a: x, b: x, c: x, d: x, e: x, f: x, g: x, h: x }
+
+// items i to i+7 of a
+fn f32x8_load(a: [f32], i: int) -> f32x8 = f32x8 { a: a[i], b: a[i+1], c: a[i+2], d: a[i+3], e: a[i+4], f: a[i+5], g: a[i+6], h: a[i+7] }
+
+// writes the lanes to items i to i+7 of a
+fn f32x8_store(v: f32x8, a: [f32], i: int) {
+	a[i] = v.a
+	a[i+1] = v.b
+	a[i+2] = v.c
+	a[i+3] = v.d
+	a[i+4] = v.e
+	a[i+5] = v.f
+	a[i+6] = v.g
+	a[i+7] = v.h
+}
+
+fn +(x: f32x8, y: f32x8) -> f32x8 = f32x8 { a: x.a+y.a, b: x.b+y.b, c: x.c+y.c, d: x.d+y.d, e: x.e+y.e, f: x.f+y.f, g: x.g+y.g, h: x.h+y.h }
+fn +(x: f32x8, y: f32) -> f32x8 = f32x8 { a: x.a+y, b: x.b+y, c: x.c+y, d: x.d+y, e: x.e+y, f: x.f+y, g: x.g+y, h: x.h+y }
+fn +(x: f32, y: f32x8) -> f32x8 = f32x8 { a: x+y.a, b: x+y.b, c: x+y.c, d: x+y.d, e: x+y.e, f: x+y.f, g: x+y.g, h: x+y.h }
+fn -(x: f32x8, y: f32x8) -> f32x8 = f32x8 { a: x.a-y.a, b: x.b-y.b, c: x.c-y.c, d: x.d-y.d, e: x.e-y.e, f: x.f-y.f, g: x.g-y.g, h: x.h-y.h }
+fn -(x: f32x8, y: f32) -> f32x8 = f32x8 { a: x.a-y, b: x.b-y, c: x.c-y, d: x.d-y, e: x.e-y, f: x.f-y, g: x.g-y, h: x.h-y }
+fn -(x: f32, y: f32x8) -> f32x8 = f32x8 { a: x-y.a, b: x-y.b, c: x-y.c, d: x-y.d, e: x-y.e, f: x-y.f, g: x-y.g, h: x-y.h }
+fn *(x: f32x8, y: f32x8) -> f32x8 = f32x8 { a: x.a*y.a, b: x.b*y.b, c: x.c*y.c, d: x.d*y.d, e: x.e*y.e, f: x.f*y.f, g: x.g*y.g, h: x.h*y.h }
+fn *(x: f32x8, y: f32) -> f32x8 = f32x8 { a: x.a*y, b: x.b*y, c: x.c*y, d: x.d*y, e: x.e*y, f: x.f*y, g: x.g*y, h: x.h*y }
+fn *(x: f32, y: f32x8) -> f32x8 = f32x8 { a: x*y.a, b: x*y.b, c: x*y.c, d: x*y.d, e: x*y.e, f: x*y.f, g: x*y.g, h: x*y.h }
+fn /(x: f32x8, y: f32x8) -> f32x8 = f32x8 { a: x.a/y.a, b: x.b/y.b, c: x.c/y.c, d: x.d/y.d, e: x.e/y.e, f: x.f/y.f, g: x.g/y.g, h: x.h/y.h }
+fn /(x: f32x8, y: f32) -> f32x8 = f32x8 { a: x.a/y, b: x.b/y, c: x.c/y, d: x.d/y, e: x.e/y, f: x.f/y, g: x.g/y, h: x.h/y }
+fn /(x: f32, y: f32x8) -> f32x8 = f32x8 { a: x/y.a, b: x/y.b, c: x/y.c, d: x/y.d, e: x/y.e, f: x/y.f, g: x/y.g, h: x/y.h }
+fn -(x: f32x8) -> f32x8 = f32x8 { a: -x.a, b: -x.b, c: -x.c, d: -x.d, e: -x.e, f: -x.f, g: -x.g, h: -x.h }
+fn ==(x: f32x8, y: f32x8) -> bool = x.a==y.a&&x.b==y.b&&x.c==y.c&&x.d==y.d&&x.e==y.e&&x.f==y.f&&x.g==y.g&&x.h==y.h
+
+// lane i, from 0
+fn [](v: f32x8, i: int) -> f32 = i>=0&&i<8 ? (i==0 ? v.a : i==1 ? v.b : i==2 ? v.c : i==3 ? v.d : i==4 ? v.e : i==5 ? v.f : i==6 ? v.g : v.h) : _f32x8_lane(i)
+
+fn _f32x8_lane(i: int) -> f32 {
+	let none: [f32] = array(8, 0.0)
+	return none[i]
+}
+
+// the sum of the lanes, added from the first
+fn f32x8_sum(v: f32x8) -> f32 = v.a+v.b+v.c+v.d+v.e+v.f+v.g+v.h
+
+fn f32x8_min(x: f32x8, y: f32x8) -> f32x8 = f32x8 { a: min(x.a, y.a), b: min(x.b, y.b), c: min(x.c, y.c), d: min(x.d, y.d), e: min(x.e, y.e), f: min(x.f, y.f), g: min(x.g, y.g), h: min(x.h, y.h) }
+fn f32x8_max(x: f32x8, y: f32x8) -> f32x8 = f32x8 { a: max(x.a, y.a), b: max(x.b, y.b), c: max(x.c, y.c), d: max(x.d, y.d), e: max(x.e, y.e), f: max(x.f, y.f), g: max(x.g, y.g), h: max(x.h, y.h) }
+fn f32x8_abs(v: f32x8) -> f32x8 = f32x8 { a: abs(v.a), b: abs(v.b), c: abs(v.c), d: abs(v.d), e: abs(v.e), f: abs(v.f), g: abs(v.g), h: abs(v.h) }
+fn f32x8_sqrt(v: f32x8) -> f32x8 = f32x8 { a: sqrt(v.a), b: sqrt(v.b), c: sqrt(v.c), d: sqrt(v.d), e: sqrt(v.e), f: sqrt(v.f), g: sqrt(v.g), h: sqrt(v.h) }
+fn f32x8_floor(v: f32x8) -> f32x8 = f32x8 { a: floor(v.a), b: floor(v.b), c: floor(v.c), d: floor(v.d), e: floor(v.e), f: floor(v.f), g: floor(v.g), h: floor(v.h) }
+
+fn f32x8_lt(x: f32x8, y: f32x8) -> f32x8_mask = f32x8_mask { a: x.a<y.a, b: x.b<y.b, c: x.c<y.c, d: x.d<y.d, e: x.e<y.e, f: x.f<y.f, g: x.g<y.g, h: x.h<y.h }
+fn f32x8_le(x: f32x8, y: f32x8) -> f32x8_mask = f32x8_mask { a: x.a<=y.a, b: x.b<=y.b, c: x.c<=y.c, d: x.d<=y.d, e: x.e<=y.e, f: x.f<=y.f, g: x.g<=y.g, h: x.h<=y.h }
+fn f32x8_gt(x: f32x8, y: f32x8) -> f32x8_mask = f32x8_mask { a: x.a>y.a, b: x.b>y.b, c: x.c>y.c, d: x.d>y.d, e: x.e>y.e, f: x.f>y.f, g: x.g>y.g, h: x.h>y.h }
+fn f32x8_ge(x: f32x8, y: f32x8) -> f32x8_mask = f32x8_mask { a: x.a>=y.a, b: x.b>=y.b, c: x.c>=y.c, d: x.d>=y.d, e: x.e>=y.e, f: x.f>=y.f, g: x.g>=y.g, h: x.h>=y.h }
+fn f32x8_eq(x: f32x8, y: f32x8) -> f32x8_mask = f32x8_mask { a: x.a==y.a, b: x.b==y.b, c: x.c==y.c, d: x.d==y.d, e: x.e==y.e, f: x.f==y.f, g: x.g==y.g, h: x.h==y.h }
+fn f32x8_ne(x: f32x8, y: f32x8) -> f32x8_mask = f32x8_mask { a: x.a!=y.a, b: x.b!=y.b, c: x.c!=y.c, d: x.d!=y.d, e: x.e!=y.e, f: x.f!=y.f, g: x.g!=y.g, h: x.h!=y.h }
+
+// lanes of a where the mask is true, else of b
+fn f32x8_mask_select(k: f32x8_mask, x: f32x8, y: f32x8) -> f32x8 = f32x8 { a: k.a ? x.a : y.a, b: k.b ? x.b : y.b, c: k.c ? x.c : y.c, d: k.d ? x.d : y.d, e: k.e ? x.e : y.e, f: k.f ? x.f : y.f, g: k.g ? x.g : y.g, h: k.h ? x.h : y.h }
+
+fn f32x8_mask_any(k: f32x8_mask) -> bool = k.a||k.b||k.c||k.d||k.e||k.f||k.g||k.h
+fn f32x8_mask_all(k: f32x8_mask) -> bool = k.a&&k.b&&k.c&&k.d&&k.e&&k.f&&k.g&&k.h
+// how many lanes are true
+fn f32x8_mask_count(k: f32x8_mask) -> int = int(k.a)+int(k.b)+int(k.c)+int(k.d)+int(k.e)+int(k.f)+int(k.g)+int(k.h)
+// lane i, from 0
+fn [](k: f32x8_mask, i: int) -> bool = i>=0&&i<8 ? (i==0 ? k.a : i==1 ? k.b : i==2 ? k.c : i==3 ? k.d : i==4 ? k.e : i==5 ? k.f : i==6 ? k.g : k.h) : _f32x8_lane(i)==0.0
+fn &(x: f32x8_mask, y: f32x8_mask) -> f32x8_mask = f32x8_mask { a: x.a&&y.a, b: x.b&&y.b, c: x.c&&y.c, d: x.d&&y.d, e: x.e&&y.e, f: x.f&&y.f, g: x.g&&y.g, h: x.h&&y.h }
+fn |(x: f32x8_mask, y: f32x8_mask) -> f32x8_mask = f32x8_mask { a: x.a||y.a, b: x.b||y.b, c: x.c||y.c, d: x.d||y.d, e: x.e||y.e, f: x.f||y.f, g: x.g||y.g, h: x.h||y.h }
+fn ~(x: f32x8_mask) -> f32x8_mask = f32x8_mask { a: !x.a, b: !x.b, c: !x.c, d: !x.d, e: !x.e, f: !x.f, g: !x.g, h: !x.h }
+fn ==(x: f32x8_mask, y: f32x8_mask) -> bool = x.a==y.a&&x.b==y.b&&x.c==y.c&&x.d==y.d&&x.e==y.e&&x.f==y.f&&x.g==y.g&&x.h==y.h
+
+// 2 lanes of long
+value struct i64x2 {
+	a, b: long
+}
+
+// which lanes of a i64x2 a comparison chose
+value struct i64x2_mask {
+	a, b: bool
+}
+
+// the vector of these lanes; simd.i64x2(x) has x in every lane
+fn i64x2(a, b: long) -> i64x2 = i64x2 { a: a, b: b }
+
+fn i64x2_splat(x: long) -> i64x2 = i64x2 { a: x, b: x }
+
+// items i to i+1 of a
+fn i64x2_load(a: [long], i: int) -> i64x2 = i64x2 { a: a[i], b: a[i+1] }
+
+// writes the lanes to items i to i+1 of a
+fn i64x2_store(v: i64x2, a: [long], i: int) {
+	a[i] = v.a
+	a[i+1] = v.b
+}
+
+fn +(x: i64x2, y: i64x2) -> i64x2 = i64x2 { a: x.a+y.a, b: x.b+y.b }
+fn +(x: i64x2, y: long) -> i64x2 = i64x2 { a: x.a+y, b: x.b+y }
+fn +(x: long, y: i64x2) -> i64x2 = i64x2 { a: x+y.a, b: x+y.b }
+fn -(x: i64x2, y: i64x2) -> i64x2 = i64x2 { a: x.a-y.a, b: x.b-y.b }
+fn -(x: i64x2, y: long) -> i64x2 = i64x2 { a: x.a-y, b: x.b-y }
+fn -(x: long, y: i64x2) -> i64x2 = i64x2 { a: x-y.a, b: x-y.b }
+fn *(x: i64x2, y: i64x2) -> i64x2 = i64x2 { a: x.a*y.a, b: x.b*y.b }
+fn *(x: i64x2, y: long) -> i64x2 = i64x2 { a: x.a*y, b: x.b*y }
+fn *(x: long, y: i64x2) -> i64x2 = i64x2 { a: x*y.a, b: x*y.b }
+fn /(x: i64x2, y: i64x2) -> i64x2 = i64x2 { a: x.a/y.a, b: x.b/y.b }
+fn /(x: i64x2, y: long) -> i64x2 = i64x2 { a: x.a/y, b: x.b/y }
+fn /(x: long, y: i64x2) -> i64x2 = i64x2 { a: x/y.a, b: x/y.b }
+fn -(x: i64x2) -> i64x2 = i64x2 { a: -x.a, b: -x.b }
+fn ==(x: i64x2, y: i64x2) -> bool = x.a==y.a&&x.b==y.b
+
+// lane i, from 0
+fn [](v: i64x2, i: int) -> long = i>=0&&i<2 ? (i==0 ? v.a : v.b) : _i64x2_lane(i)
+
+fn _i64x2_lane(i: int) -> long {
+	let none: [long] = array(2, 0)
+	return none[i]
+}
+
+// the sum of the lanes, added from the first
+fn i64x2_sum(v: i64x2) -> long = v.a+v.b
+
+fn i64x2_min(x: i64x2, y: i64x2) -> i64x2 = i64x2 { a: min(x.a, y.a), b: min(x.b, y.b) }
+fn i64x2_max(x: i64x2, y: i64x2) -> i64x2 = i64x2 { a: max(x.a, y.a), b: max(x.b, y.b) }
+fn i64x2_abs(v: i64x2) -> i64x2 = i64x2 { a: abs(v.a), b: abs(v.b) }
+
+fn i64x2_lt(x: i64x2, y: i64x2) -> i64x2_mask = i64x2_mask { a: x.a<y.a, b: x.b<y.b }
+fn i64x2_le(x: i64x2, y: i64x2) -> i64x2_mask = i64x2_mask { a: x.a<=y.a, b: x.b<=y.b }
+fn i64x2_gt(x: i64x2, y: i64x2) -> i64x2_mask = i64x2_mask { a: x.a>y.a, b: x.b>y.b }
+fn i64x2_ge(x: i64x2, y: i64x2) -> i64x2_mask = i64x2_mask { a: x.a>=y.a, b: x.b>=y.b }
+fn i64x2_eq(x: i64x2, y: i64x2) -> i64x2_mask = i64x2_mask { a: x.a==y.a, b: x.b==y.b }
+fn i64x2_ne(x: i64x2, y: i64x2) -> i64x2_mask = i64x2_mask { a: x.a!=y.a, b: x.b!=y.b }
+
+// lanes of a where the mask is true, else of b
+fn i64x2_mask_select(k: i64x2_mask, x: i64x2, y: i64x2) -> i64x2 = i64x2 { a: k.a ? x.a : y.a, b: k.b ? x.b : y.b }
+
+fn i64x2_mask_any(k: i64x2_mask) -> bool = k.a||k.b
+fn i64x2_mask_all(k: i64x2_mask) -> bool = k.a&&k.b
+// how many lanes are true
+fn i64x2_mask_count(k: i64x2_mask) -> int = int(k.a)+int(k.b)
+// lane i, from 0
+fn [](k: i64x2_mask, i: int) -> bool = i>=0&&i<2 ? (i==0 ? k.a : k.b) : _i64x2_lane(i)==0
+fn &(x: i64x2_mask, y: i64x2_mask) -> i64x2_mask = i64x2_mask { a: x.a&&y.a, b: x.b&&y.b }
+fn |(x: i64x2_mask, y: i64x2_mask) -> i64x2_mask = i64x2_mask { a: x.a||y.a, b: x.b||y.b }
+fn ~(x: i64x2_mask) -> i64x2_mask = i64x2_mask { a: !x.a, b: !x.b }
+fn ==(x: i64x2_mask, y: i64x2_mask) -> bool = x.a==y.a&&x.b==y.b
+
+// 4 lanes of int
+value struct i32x4 {
+	a, b, c, d: int
+}
+
+// which lanes of a i32x4 a comparison chose
+value struct i32x4_mask {
+	a, b, c, d: bool
+}
+
+// the vector of these lanes; simd.i32x4(x) has x in every lane
+fn i32x4(a, b, c, d: int) -> i32x4 = i32x4 { a: a, b: b, c: c, d: d }
+
+fn i32x4_splat(x: int) -> i32x4 = i32x4 { a: x, b: x, c: x, d: x }
+
+// items i to i+3 of a
+fn i32x4_load(a: [int], i: int) -> i32x4 = i32x4 { a: a[i], b: a[i+1], c: a[i+2], d: a[i+3] }
+
+// writes the lanes to items i to i+3 of a
+fn i32x4_store(v: i32x4, a: [int], i: int) {
+	a[i] = v.a
+	a[i+1] = v.b
+	a[i+2] = v.c
+	a[i+3] = v.d
+}
+
+fn +(x: i32x4, y: i32x4) -> i32x4 = i32x4 { a: x.a+y.a, b: x.b+y.b, c: x.c+y.c, d: x.d+y.d }
+fn +(x: i32x4, y: int) -> i32x4 = i32x4 { a: x.a+y, b: x.b+y, c: x.c+y, d: x.d+y }
+fn +(x: int, y: i32x4) -> i32x4 = i32x4 { a: x+y.a, b: x+y.b, c: x+y.c, d: x+y.d }
+fn -(x: i32x4, y: i32x4) -> i32x4 = i32x4 { a: x.a-y.a, b: x.b-y.b, c: x.c-y.c, d: x.d-y.d }
+fn -(x: i32x4, y: int) -> i32x4 = i32x4 { a: x.a-y, b: x.b-y, c: x.c-y, d: x.d-y }
+fn -(x: int, y: i32x4) -> i32x4 = i32x4 { a: x-y.a, b: x-y.b, c: x-y.c, d: x-y.d }
+fn *(x: i32x4, y: i32x4) -> i32x4 = i32x4 { a: x.a*y.a, b: x.b*y.b, c: x.c*y.c, d: x.d*y.d }
+fn *(x: i32x4, y: int) -> i32x4 = i32x4 { a: x.a*y, b: x.b*y, c: x.c*y, d: x.d*y }
+fn *(x: int, y: i32x4) -> i32x4 = i32x4 { a: x*y.a, b: x*y.b, c: x*y.c, d: x*y.d }
+fn /(x: i32x4, y: i32x4) -> i32x4 = i32x4 { a: x.a/y.a, b: x.b/y.b, c: x.c/y.c, d: x.d/y.d }
+fn /(x: i32x4, y: int) -> i32x4 = i32x4 { a: x.a/y, b: x.b/y, c: x.c/y, d: x.d/y }
+fn /(x: int, y: i32x4) -> i32x4 = i32x4 { a: x/y.a, b: x/y.b, c: x/y.c, d: x/y.d }
+fn -(x: i32x4) -> i32x4 = i32x4 { a: -x.a, b: -x.b, c: -x.c, d: -x.d }
+fn ==(x: i32x4, y: i32x4) -> bool = x.a==y.a&&x.b==y.b&&x.c==y.c&&x.d==y.d
+
+// lane i, from 0
+fn [](v: i32x4, i: int) -> int = i>=0&&i<4 ? (i==0 ? v.a : i==1 ? v.b : i==2 ? v.c : v.d) : _i32x4_lane(i)
+
+fn _i32x4_lane(i: int) -> int {
+	let none: [int] = array(4, 0)
+	return none[i]
+}
+
+// the sum of the lanes, added from the first
+fn i32x4_sum(v: i32x4) -> int = v.a+v.b+v.c+v.d
+
+fn i32x4_min(x: i32x4, y: i32x4) -> i32x4 = i32x4 { a: min(x.a, y.a), b: min(x.b, y.b), c: min(x.c, y.c), d: min(x.d, y.d) }
+fn i32x4_max(x: i32x4, y: i32x4) -> i32x4 = i32x4 { a: max(x.a, y.a), b: max(x.b, y.b), c: max(x.c, y.c), d: max(x.d, y.d) }
+fn i32x4_abs(v: i32x4) -> i32x4 = i32x4 { a: abs(v.a), b: abs(v.b), c: abs(v.c), d: abs(v.d) }
+
+fn i32x4_lt(x: i32x4, y: i32x4) -> i32x4_mask = i32x4_mask { a: x.a<y.a, b: x.b<y.b, c: x.c<y.c, d: x.d<y.d }
+fn i32x4_le(x: i32x4, y: i32x4) -> i32x4_mask = i32x4_mask { a: x.a<=y.a, b: x.b<=y.b, c: x.c<=y.c, d: x.d<=y.d }
+fn i32x4_gt(x: i32x4, y: i32x4) -> i32x4_mask = i32x4_mask { a: x.a>y.a, b: x.b>y.b, c: x.c>y.c, d: x.d>y.d }
+fn i32x4_ge(x: i32x4, y: i32x4) -> i32x4_mask = i32x4_mask { a: x.a>=y.a, b: x.b>=y.b, c: x.c>=y.c, d: x.d>=y.d }
+fn i32x4_eq(x: i32x4, y: i32x4) -> i32x4_mask = i32x4_mask { a: x.a==y.a, b: x.b==y.b, c: x.c==y.c, d: x.d==y.d }
+fn i32x4_ne(x: i32x4, y: i32x4) -> i32x4_mask = i32x4_mask { a: x.a!=y.a, b: x.b!=y.b, c: x.c!=y.c, d: x.d!=y.d }
+
+// lanes of a where the mask is true, else of b
+fn i32x4_mask_select(k: i32x4_mask, x: i32x4, y: i32x4) -> i32x4 = i32x4 { a: k.a ? x.a : y.a, b: k.b ? x.b : y.b, c: k.c ? x.c : y.c, d: k.d ? x.d : y.d }
+
+fn i32x4_mask_any(k: i32x4_mask) -> bool = k.a||k.b||k.c||k.d
+fn i32x4_mask_all(k: i32x4_mask) -> bool = k.a&&k.b&&k.c&&k.d
+// how many lanes are true
+fn i32x4_mask_count(k: i32x4_mask) -> int = int(k.a)+int(k.b)+int(k.c)+int(k.d)
+// lane i, from 0
+fn [](k: i32x4_mask, i: int) -> bool = i>=0&&i<4 ? (i==0 ? k.a : i==1 ? k.b : i==2 ? k.c : k.d) : _i32x4_lane(i)==0
+fn &(x: i32x4_mask, y: i32x4_mask) -> i32x4_mask = i32x4_mask { a: x.a&&y.a, b: x.b&&y.b, c: x.c&&y.c, d: x.d&&y.d }
+fn |(x: i32x4_mask, y: i32x4_mask) -> i32x4_mask = i32x4_mask { a: x.a||y.a, b: x.b||y.b, c: x.c||y.c, d: x.d||y.d }
+fn ~(x: i32x4_mask) -> i32x4_mask = i32x4_mask { a: !x.a, b: !x.b, c: !x.c, d: !x.d }
+fn ==(x: i32x4_mask, y: i32x4_mask) -> bool = x.a==y.a&&x.b==y.b&&x.c==y.c&&x.d==y.d

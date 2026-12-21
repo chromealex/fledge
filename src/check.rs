@@ -1110,6 +1110,13 @@ impl<'a> Checker<'a> {
             let Ty::Struct(s) = self.funcs.get(&n)?.2 else { return None };
             return Some((self.homes.0[s], self.structs[s].0.split('[').next()?.to_string()));
         }
+        // arithmetic and bit operators of a struct of a standard module with itself or a number give that struct (simd)
+        if let EK::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::BitAnd | Op::BitOr, a, b) = &e.k {
+            return self.peek_struct(a).or_else(|| self.peek_struct(b));
+        }
+        if let EK::Neg(x) | EK::Inv(x) = &e.k {
+            return self.peek_struct(x);
+        }
         let Ty::Struct(s) = self.peek(e)? else { return None };
         Some((self.homes.0[s], self.structs[s].0.split('[').next()?.to_string()))
     }
@@ -3393,6 +3400,13 @@ impl<'a> Checker<'a> {
                 if matches!(callee, Callee::Unresolved) && !n.contains('.') && !args.is_empty() {
                     if let Some(f) = self.dispatch(n, &args[0]) {
                         *n = f;
+                    }
+                }
+                // `simd.f64x4(x)`: a constructor of a module given one value for every lane is `f64x4_splat`
+                if matches!(callee, Callee::Unresolved) && n.contains('.') && args.len() == 1 {
+                    let one = format!("{n}_splat");
+                    if self.funcs.get(n.as_str()).is_some_and(|f| f.1.len() > 1) && self.funcs.get(one.as_str()).is_some() {
+                        *n = one;
                     }
                 }
                 if let Some(t) = self.derived(n, args, callee, sp) {

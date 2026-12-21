@@ -1619,6 +1619,10 @@ TN_TLS(tn_side *, tn_sides, )
 // means the current arena: such a function called from elsewhere stores as usual.
 TN_TLS(tn_side *, tn_ks, )
 #define tn_ks TN_TL(tn_ks)
+// Set with tn_ks when the keep loop lets the function free what its stores replace in that arena (own::Keep::dcalls):
+// nothing in the loop can hold such a value any more. Taken with tn_ks.
+TN_TLS(int64_t, tn_ksd, )
+#define tn_ksd TN_TL(tn_ksd)
 // Texts in blocks of their own (records with a size below 0) that this thread made since its outermost keep loop began:
 // a hash table from block to record, for tn_young_big. It answers in the same time however many blocks a round makes.
 // A block that is missing would be taken for older data, so every place that makes or moves one calls tn_text_made;
@@ -1675,7 +1679,7 @@ static void *tn_sides_now(void) { return tn_sides; }
 // list of the current arena, so the next release of an older mark frees them.
 static void tn_over_end(tn_side *ks);
 static void tn_sides_back(void *s) {
-    tn_sides = s; tn_ks = 0;
+    tn_sides = s; tn_ks = 0; tn_ksd = 0;
     for (tn_side *d = s; d; d = d->up) { // a loop that goes on (the error was in a part it ran) keeps what it borrowed
         tn_side *l = s;
         while (l && l != d->by) l = l->up;
@@ -1683,7 +1687,9 @@ static void tn_sides_back(void *s) {
     }
 }
 TN tn_side *tn_ks_take(void) { tn_side *s = tn_ks; tn_ks = 0; return s; }
-TN void tn_ks_set(tn_side *s) { if (s) TN_LENT(s, "at a call"); tn_ks = s; }
+TN int64_t tn_ksd_take(void) { int64_t d = tn_ksd; tn_ksd = 0; return d; }
+TN void tn_ks_set(tn_side *s) { if (s) TN_LENT(s, "at a call"); tn_ks = s; tn_ksd = 0; }
+TN void tn_ks_set_d(tn_side *s) { tn_ks_set(s); tn_ksd = s != 0; }
 TN void tn_side_enter(tn_side *s) {
     if (!tn_sides && tn_ar.text_lo) tn_text_none();
     s->up = tn_sides; tn_sides = s;
@@ -4503,10 +4509,13 @@ TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) {
     if (d[1] == 1) tn_pend(s, p, 4 + ((tn_str *)p)->len); // a text never changes: no walk for its one block
     else tn_note(s, p, (intptr_t)d + TN_NOTE_VALUE);
 }
+// a store in a function that took the arena ks of its caller replaces p there: freed when the caller let it (tn_ksd)
+TN void tn_drop_ks(tn_side *ks, int64_t ksd, void *p, const int32_t *d) { if (ksd && ks) tn_drop_in(ks, p, d); }
 // a str kept by a loop that frees: always a copy of its own (but literals, which are never freed)
 // (a text made before the loop began is never freed by it, so it needs no copy; one that the loop stored into the arena of
 // the caller is, see tn_side_enter_ks)
 TN tn_str *tn_keep_new(tn_str *x, tn_side *s) {
+    if (!s) return x; // a function that takes the arena of its caller, called from elsewhere
     if (x->len <= 1 || tn_young(x, s) || tn_young_in(x, s) || TN_YOUNG_BIG(x, s) || (tn_loans && tn_young_lent(x, s)) || (s->over && tn_young_in(x, s->over))) return tn_keep_str_slow(x, s);
     return TN_OLD(x);
 }
@@ -4588,7 +4597,8 @@ static void *tn_made_v(tn_side *s, void *p, const int32_t *d, int32_t i) {
     }
     return p;
 }
-TN void *tn_keep_made(void *p, tn_side *s, const int32_t *d) { return tn_made_v(s, p, d, 1); }
+// s is 0 in a function that takes the arena of its caller (tn_ks) when it was called from elsewhere: the value stays
+TN void *tn_keep_made(void *p, tn_side *s, const int32_t *d) { return s ? tn_made_v(s, p, d, 1) : p; }
 
 TN void tn_map_del(tn_map *m, int64_t k, int64_t s) {
     if (!m->len) return;
@@ -8649,6 +8659,7 @@ struct tn_tlb {
 #endif
     tn_side *f_tn_sides;
     tn_side *f_tn_ks;
+    int64_t f_tn_ksd;
     tn_text_table f_tn_texts;
     tn_cstr_slot f_tn_cstr_ring[TN_CSTR_SLOTS];
     unsigned f_tn_cstr_next;
@@ -8748,6 +8759,7 @@ TN_TLA(size_t, tn_kept_n, )
 #endif
 TN_TLA(tn_side *, tn_sides, )
 TN_TLA(tn_side *, tn_ks, )
+TN_TLA(int64_t, tn_ksd, )
 TN_TLA(tn_text_table, tn_texts, )
 TN_TLA(tn_cstr_slot, tn_cstr_ring, [TN_CSTR_SLOTS])
 TN_TLA(unsigned, tn_cstr_next, )

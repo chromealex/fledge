@@ -294,8 +294,9 @@ Peak memory in MB, same runs. Before loops that store into older data got their 
 Size of the built program in KB, same builds. macOS on ARM64 lays a program out on disk in pages of 16 KB, so sizes are
 compared in pages: two programs that take as many pages tie (bench/marks.py).
 Fledge release is built with `--shared-runtime`: the runtime is in a library next to the program and is not counted,
-as the C library of the system is not counted for C. Against C# and Java, whose bytecode counts no runtime either,
-"Fledge own code" counts only the code, constants and texts of the program (bench/sizes.py).
+as the C library of the system is not counted for C. C#, Java and Kotlin are measured with the runtime they need, in the
+smallest standard build: Java and Kotlin with a jlink image of only the modules they use, C# self-contained, trimmed,
+in one file (C# AOT is that already); they are compared with "Fledge static", the usual release build (bench/sizes.py).
 
 <!-- chart: size-m3 unit=" KB" title="Size of the built program, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 14-31, best of 5; fib, matmul, nbody, sieve, sort, trees: 21 December 2026, load 13-8, median of 7; Fledge sizes: 21 December 2026, bench/sizes.py" -->
 ![Size of the built program, Apple M3 Ultra](charts/size-m3.svg)
@@ -402,18 +403,18 @@ above, built later than the rest, with dead code stripped from Fledge programs):
 <!-- chart: langs-size-m3 unit=" KB" title="Program size against C#, Java, Kotlin, Go, Swift, Zig" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 14-31, best of 5; fib, matmul, nbody, sieve, sort, trees: 21 December 2026, load 13-8, median of 7; Fledge sizes: 21 December 2026, bench/sizes.py" -->
 ![Program size against C#, Java, Kotlin, Go, Swift, Zig](charts/langs-size-m3.svg)
 
-| | Fledge release | Fledge own code | Rust | C | C# | C# AOT | Java | Kotlin | Go | Swift | Zig | Zig fast |
+| | Fledge release | Fledge static | Rust | C | C# | C# AOT | Java | Kotlin | Go | Swift | Zig | Zig fast |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| fib(42) | 🟢 **32.9** | 1.58 | 460 | 🟢 **32.7** | 🔴 4.5 | 1.21e+03 | 🟢 **0.793** | 🔴 5.74e+03 | 2.36e+03 | 49.5 | 516 | 388 |
-| sieve, 50M | 🟢 **33.6** | 1.22 | 460 | 🟢 **32.7** | 🔴 4.5 | 1.21e+03 | 🟢 **0.838** | 🔴 5.74e+03 | 2.36e+03 | 49.8 | 516 | 388 |
-| matrix multiply, 800x800 | 🟢 **33.7** | 3.2 | 460 | 🟢 **32.7** | 🔴 5 | 1.22e+03 | 🟢 **0.973** | 🔴 5.74e+03 | 2.36e+03 | 50.5 | 517 | 388 |
-| n-body, 5M steps | 🟢 **32.9** | 🟢 **1.25** | 460 | 🟢 **32.6** | 🔴 6 | 1.22e+03 | 2.28 | 🔴 5.74e+03 | 2.36e+03 | 52.4 | 516 | 388 |
-| collatz, 5M | 🟢 **32.9** | 🟢 **0.191** | 460 | 🟢 **32.7** | 🔴 4.5 | 1.21e+03 | 0.853 | 🔴 5.74e+03 | 2.36e+03 | 49.5 | 516 | 388 |
-| words | 🟢 **36.3** | 🔴 9.79 | 479 | 🟢 **33** | 6.5 | 1.58e+03 | 🟢 **2.01** | 🔴 5.75e+03 | 2.38e+03 | 57.9 | 535 | 405 |
-| trees | 🟢 **33.5** | 🔴 7.73 | 460 | 🟢 **32.8** | 7 | 1.21e+03 | 🟢 **1.96** | 🔴 5.74e+03 | 2.37e+03 | 51.5 | 517 | 388 |
-| sort | 🟢 **36.5** | 🔴 8.22 | 480 | 🟢 **32.9** | 🔴 8 | 1.26e+03 | 🟢 **2.41** | 🔴 5.75e+03 | 2.37e+03 | 54.1 | 551 | 421 |
-| text | 🟢 **34.2** | 2.71 | 477 | 🟢 **32.9** | 🔴 5.5 | 1.22e+03 | 🟢 **1.54** | 🔴 5.74e+03 | 2.41e+03 | 56.1 | 518 | 389 |
-| pipeline | 🟢 **36.3** | 🔴 8.47 | 460 | 🟢 **32.7** | 5.5 | 1.24e+03 | 🟢 **1.39** | 🔴 5.74e+03 | 2.36e+03 | 50.3 | 516 | 388 |
+| fib(42) | 🟢 **32.9** | 🟢 **34.8** | 460 | 🟢 **32.7** | 1.32e+04 | 1.21e+03 | 2.97e+04 | 🔴 3.54e+04 | 🔴 2.36e+03 | 49.5 | 516 | 388 |
+| sieve, 50M | 🟢 **33.6** | 🟢 **34.9** | 460 | 🟢 **32.7** | 1.32e+04 | 1.21e+03 | 2.97e+04 | 🔴 3.54e+04 | 🔴 2.36e+03 | 49.8 | 516 | 388 |
+| matrix multiply, 800x800 | 🟢 **33.7** | 🟢 **34.9** | 460 | 🟢 **32.7** | 1.32e+04 | 1.22e+03 | 2.97e+04 | 🔴 3.54e+04 | 🔴 2.36e+03 | 50.5 | 517 | 388 |
+| n-body, 5M steps | 🟢 **32.9** | 🟢 **34.8** | 460 | 🟢 **32.6** | 1.32e+04 | 1.22e+03 | 2.97e+04 | 🔴 3.54e+04 | 🔴 2.36e+03 | 52.4 | 516 | 388 |
+| collatz, 5M | 🟢 **32.9** | 🟢 **34.8** | 460 | 🟢 **32.7** | 1.32e+04 | 1.21e+03 | 2.97e+04 | 🔴 3.54e+04 | 🔴 2.36e+03 | 49.5 | 516 | 388 |
+| words | 🟢 **36.3** | 🟢 **51.4** | 479 | 🟢 **33** | 1.32e+04 | 1.58e+03 | 2.97e+04 | 🔴 3.54e+04 | 🔴 2.38e+03 | 57.9 | 535 | 405 |
+| trees | 🟢 **33.5** | 🟢 **51.1** | 460 | 🟢 **32.8** | 1.32e+04 | 1.21e+03 | 2.97e+04 | 🔴 3.54e+04 | 🔴 2.37e+03 | 51.5 | 517 | 388 |
+| sort | 🟢 **36.5** | 🟢 **68.3** | 480 | 🟢 **32.9** | 1.32e+04 | 1.26e+03 | 2.97e+04 | 🔴 3.54e+04 | 🔴 2.37e+03 | 54.1 | 551 | 421 |
+| text | 🟢 **34.2** | 🟢 **51.4** | 477 | 🟢 **32.9** | 1.32e+04 | 1.22e+03 | 2.97e+04 | 🔴 3.54e+04 | 🔴 2.41e+03 | 56.1 | 518 | 389 |
+| pipeline | 🟢 **36.3** | 🟢 **51.9** | 460 | 🟢 **32.7** | 1.32e+04 | 1.24e+03 | 2.97e+04 | 🔴 3.54e+04 | 🔴 2.36e+03 | 50.3 | 516 | 388 |
 
 Fledge release is the fastest of these languages, or within noise of the fastest (Go is 3% ahead on sieve), on every
 program but two: Zig with ReleaseFast (no checks) is faster on words (0.158 s against 0.17) and text (0.090 against

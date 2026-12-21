@@ -190,12 +190,12 @@ standard library and is left out. Times are whole processes, so JVM and .NET sta
 <!-- chart: regex-size unit=" KB" title="regex: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 6.9; best of 5 runs; Fledge sizes: 21 December 2026, bench/sizes.py" -->
 ![regex: program size](../charts/regex-size.svg)
 
-|  | fledge --release | fledge | fledge own code | rust | c | C# | C# AOT | Java | Kotlin | Go | Swift |
+| | fledge --release | fledge | fledge static | rust | c | C# | C# AOT | Java | Kotlin | Go | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| captures | 🟢 **35** | 127 | 3.1 | 1731 | 🟢 **34** | 🔴 8 | 1515 | 🟢 **1** | 🔴 5743 | 2786 | 56 |
-| ignorecase | 🟢 **34** | 127 | 🟢 **0.58** | 1730 | 🟢 **34** | 🔴 8 | 1499 | 1 | 🔴 5742 | 2769 | 53 |
-| ips | 🟢 **34** | 127 | 🟢 **0.59** | 1729 | 🟢 **33** | 🔴 8 | 1369 | 1 | 🔴 5742 | 2769 | 53 |
-| replace | 🟢 **36** | 127 | 7.1 | 1732 | 🟢 **33** | 🔴 8 | 1742 | 🟢 **1** | 🔴 5742 | 2769 | 53 |
+| captures | 🟢 **35** | 127 | 🟢 **119** | 1731 | 🟢 **34** | 13279 | 1515 | 29695 | 🔴 35436 | 🔴 2786 | 56 |
+| ignorecase | 🟢 **34** | 127 | 🟢 **103** | 1730 | 🟢 **34** | 13274 | 1499 | 29695 | 🔴 35436 | 🔴 2769 | 53 |
+| ips | 🟢 **34** | 127 | 🟢 **103** | 1729 | 🟢 **33** | 13234 | 1369 | 29695 | 🔴 35436 | 🔴 2769 | 53 |
+| replace | 🟢 **36** | 127 | 🟢 **152** | 1732 | 🟢 **33** | 13327 | 1742 | 29695 | 🔴 35436 | 🔴 2769 | 53 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -393,9 +393,9 @@ Apple M3 Ultra, macOS 15.6, 2026-12-21, load about 11 (other agents). Servers: 1
 <!-- chart: http-compiled-size unit="" title="http server (compiled): size" caption="Apple M3 Ultra, 2026-12-21, load 11; Fledge sizes: 21 December 2026, bench/sizes.py" -->
 ![http server (compiled): size](../charts/http-compiled-size.svg)
 
-|  | fledge --release | fledge | fledge own code | rust | c | C# | C# AOT | Java | Kotlin | Go | Zig |
+| | fledge --release | fledge | fledge static | rust | c | C# | C# AOT | Java | Kotlin | Go | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| binary, KB | 🟢 **34** | 183 | 5.1 | 1067 | 330 | 🔴 20 | 🔴 9084 | 🟢 **3** | 5746 | 🔴 9076 | 575 |
+| binary, KB | 🟢 **34** | 183 | 🟢 **137** | 1067 | 330 | 17379 | 9084 | 48578 | 🔴 54320 | 🔴 9076 | 575 |
 | source: lines / tokens | 18 / 269 | 18 / 269 | – | 27 / 405 | 57 / 766 | 18 / 247 | 18 / 247 | 44 / 439 | 26 / 309 | 35 / 321 | 49 / 776 |
 
 ### Server, interpreters: requests per second
@@ -1871,11 +1871,11 @@ Workloads: insert: 200,000 inserts with parameters in one transaction into a new
 <!-- chart: sqlite-size unit=" KB" title="sqlite: Compiled: size of the program, KB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-21, load 8; median of 5 runs; Fledge sizes: 21 December 2026, bench/sizes.py" -->
 ![sqlite: Compiled: size of the program, KB](../charts/sqlite-size.svg)
 
-|  | fledge --release | fledge | fledge own code | rust | c | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
+| | fledge --release | fledge | fledge static | rust | c | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| insert | 🟢 **39** | 95 | 8.7 | 473 | 🟢 **34** | 🔴 271 | 2861 | 🟢 **2** | 5744 | 🔴 6787 | 53 | 518 |
-| lookup | 🟢 **38** | 94 | 6.2 | 471 | 🟢 **33** | 🔴 270 | 2845 | 🟢 **2** | 5743 | 🔴 6734 | 51 | 517 |
-| query | 🟢 **39** | 95 | 6.9 | 474 | 🟢 **33** | 🔴 270 | 2845 | 🟢 **2** | 5743 | 🔴 6717 | 52 | 517 |
+| insert | 🟢 **39** | 95 | 🟢 **122** | 473 | 🟢 **34** | 15097 | 2861 | 48134 | 🔴 53875 | 🔴 6787 | 53 | 518 |
+| lookup | 🟢 **38** | 94 | 🟢 **106** | 471 | 🟢 **33** | 15097 | 2845 | 48133 | 🔴 53875 | 🔴 6734 | 51 | 517 |
+| query | 🟢 **39** | 95 | 🟢 **106** | 474 | 🟢 **33** | 15089 | 2845 | 48133 | 🔴 53875 | 🔴 6717 | 52 | 517 |
 
 ### Compiled: source tokens
 
@@ -2064,11 +2064,11 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.5; best of 5 runs. 10.5 MB, a
 <!-- chart: json-size unit=" KB" title="json: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.5; best of 5 runs; Fledge sizes: 21 December 2026, bench/sizes.py" -->
 ![json: program size](../charts/json-size.svg)
 
-|  | fledge --release | fledge | fledge own code | rust | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
+| | fledge --release | fledge | fledge static | rust | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| parse | 🟢 **51** | 94 | 🔴 26 | 485 | 6 | 1385 | 🟢 **1** | 🔴 5743 | 3680 | 🟢 **54** | 577 |
-| read | 87 | 111 | 🔴 50 | 545 | 31 | 2341 | 🟢 **4** | 🔴 5749 | 3680 | 🟢 **73** | 597 |
-| write | 84 | 112 | 🔴 56 | 546 | 30 | 2422 | 🟢 **3** | 🔴 5748 | 3680 | 🟢 **72** | 632 |
+| parse | 🟢 **51** | 94 | 🟢 **119** | 485 | 13420 | 1385 | 48366 | 🔴 58191 | 🔴 3680 | 🟢 **54** | 577 |
+| read | 87 | 111 | 🟢 **169** | 545 | 13563 | 2341 | 48369 | 🔴 58196 | 🔴 3680 | 🟢 **73** | 597 |
+| write | 84 | 112 | 🟢 **184** | 546 | 13586 | 2422 | 48368 | 🔴 58196 | 🔴 3680 | 🟢 **72** | 632 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -2443,14 +2443,14 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 8.4; best of 5 runs. One workloa
 <!-- chart: collections-size unit=" KB" title="collections: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 8.4; best of 5 runs; Fledge sizes: 21 December 2026, bench/sizes.py" -->
 ![collections: program size](../charts/collections-size.svg)
 
-|  | fledge --release | fledge | fledge own code | rust | c++ | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
+| | fledge --release | fledge | fledge static | rust | c++ | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| counter | 🟢 **37** | 74 | 🔴 13 | 444 | 🟢 **35** | 6 | 1499 | 🟢 **1** | 🔴 5743 | 2358 | 56 | 535 |
-| deque | 🟢 **33** | 56 | 2.1 | 426 | 🟢 **34** | 🔴 5 | 1207 | 🟢 **1** | 🔴 5742 | 2357 | 438 | 517 |
-| heap | 🟢 **34** | 56 | 1.8 | 426 | 🟢 **34** | 🔴 5 | 1207 | 🟢 **1** | 🔴 5743 | 2358 | 229 | 517 |
-| lru | 🟢 **34** | 56 | 🔴 6.4 | 443 | 🟢 **35** | 6 | 1207 | 🟢 **2** | 🔴 5744 | 2357 | 56 | 538 |
-| set | 🟢 **34** | 55 | 4.7 | 426 | 🟢 **34** | 🔴 5 | 1207 | 🟢 **1** | 🔴 5743 | 2357 | 52 | 517 |
-| sorted_map | 🟢 **34** | 56 | 4.5 | 442 | 🟢 **33** | 🔴 6 | 1223 | 🟢 **2** | 🔴 5743 | 2393 | – | – |
+| counter | 🟢 **37** | 74 | 🟢 **87** | 444 | 🟢 **35** | 13217 | 1499 | 29695 | 🔴 35436 | 🔴 2358 | 56 | 535 |
+| deque | 🟢 **33** | 56 | 🟢 **51** | 426 | 🟢 **34** | 13205 | 1207 | 29695 | 🔴 35436 | 🔴 2357 | 438 | 517 |
+| heap | 🟢 **34** | 56 | 🟢 **51** | 426 | 🟢 **34** | 13205 | 1207 | 29695 | 🔴 35436 | 🔴 2358 | 229 | 517 |
+| lru | 🟢 **34** | 56 | 🟢 **53** | 443 | 🟢 **35** | 13205 | 1207 | 29695 | 🔴 35438 | 🔴 2357 | 56 | 538 |
+| set | 🟢 **34** | 55 | 🟢 **53** | 426 | 🟢 **34** | 13201 | 1207 | 29695 | 🔴 35436 | 🔴 2357 | 52 | 517 |
+| sorted_map | 🟢 **34** | 56 | 🟢 **70** | 442 | 🟢 **33** | 13213 | 1223 | 29695 | 🔴 35437 | 🔴 2393 | – | – |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 

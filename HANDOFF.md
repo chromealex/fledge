@@ -95,6 +95,9 @@ than main, and main keeps building.
 - Windows: zip works, file names in any letters, paths over 260 characters.
 - Builds with GCC 11, clang 14 and glibc 2.34; clear time limits and SKIP lines in tests; CI in parts.
 - The website with docs, playground and all benchmark tables: https://chromealex.github.io/fledge/
+- Memory, steps 1 and 2: new values that calls give back, functions that store into the data of their parameters.
+- Memory, step 3: a function that a keep loop calls frees what it replaces in the caller's data (tests/ok/keep_callee.fdg,
+  tests/memory/callee.fdg: 1 GB before, 1 MB now).
 
 ## Open for 1.0
 
@@ -107,9 +110,7 @@ than main, and main keeps building.
 | PNG writer: the second and last measurement decides; if it fails, after 1.0 | 20 Dec, evening |
 | Repeat the archive trial on the frozen commit | after manual CI |
 | Verify sharing checks across platforms and measure memory growth after the `parallel for` repair | 21 Dec |
-| Memory: new values that calls give back (first step) | 21 Dec |
-| Memory: functions that store into the data of their parameters (second step) | 22 or 23 Dec |
-| Memory, third step: loops that call function values, replacing inside a called function, the rest (in 1.0, owner 21 Dec) | 28 Dec |
+| Memory, the rest of the third step: loops that call unknown function values; a called function that stores a struct or array from its own variable (in 1.0, owner 21 Dec) | 28 Dec |
 | Handles in servers that run for long | 22 Dec |
 | Objects kept by Objective-C callbacks | before the freeze |
 | Intel Mac: texture tables fail on CI's virtual GPU; one part of the tests fails and hangs, the test is not known yet | before the freeze |

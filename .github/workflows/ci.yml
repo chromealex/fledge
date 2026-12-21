@@ -79,6 +79,7 @@ jobs:
         if: runner.os == 'Windows' && runner.arch == 'ARM64'
         with:
           rust: 'true'
+          libs: 'true'
       - name: Rust for MinGW (Windows x64)
         if: runner.os == 'Windows' && runner.arch == 'X64'
         run: |
@@ -303,10 +304,19 @@ jobs:
         with:
           name: dist-${{ matrix.name }}
           path: dist
+      # recorded as release evidence of this commit (tools/release_evidence.py, kind run): 10.5 asks for one from ARM64 hardware
       - name: install and run hello world
         run: |
           for a in dist/fledge-*.tar.gz dist/fledge-*.zip; do [ -f "$a" ] && break; done
-          bash tools/install_check.sh "$a"
+          py=python3; python3 -c 1 2> /dev/null || py=python # Windows x64 may have only `python`
+          sh=$BASH; command -v cygpath > /dev/null && sh=$(cygpath -w "$BASH") # not the bash.exe of WSL in System32
+          $py tools/release_evidence.py run install-${{ matrix.name }} "$RUNNER_TEMP/evidence" -- "$sh" tools/install_check.sh "$a"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: evidence-install-${{ matrix.name }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 90
 
   install-macos:
     name: install ${{ matrix.name }}

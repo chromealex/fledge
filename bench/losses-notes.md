@@ -81,8 +81,8 @@ variant, measured inside the program: making the text 35 against 26 ms, counting
 
 Since 21 December 2026 sizes of built programs are compared in pages of 16 KB (owner's choice; bench/marks.py, bench/losses.py): the small programs below now tie with C, since both take three pages. Since the same day Fledge release in these tables is built with `--shared-runtime` (owner's choice): the runtime
 and the C of the standard modules are in a library next to the program and are not counted, as the C library of the
-system is not counted for C. Against bytecode (C#, Java) the column "own code" counts the code, constants and texts
-of the Fledge program only (row kind "Program code"). What follows explains the exact sizes of static builds.
+system is not counted for C. C#, Java and Kotlin are measured with the runtime they need (jlink image, self-contained .NET) and compared with
+"Fledge static", the usual release build. What follows explains the exact sizes of static builds.
 
 Measured 21 December 2026 on main with the three size changes of that day (M3 Ultra, macOS 15.6, `ls -l`, KB of 1,024 bytes).
 

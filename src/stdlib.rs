@@ -46,6 +46,7 @@ pub const MODULES: &[Module] = &[
     module!("random"),
     module!("reflect"),
     module!("regex"),
+    module!("simd"),
     module!("sqlite"),
     module!("terminal"),
     module!("time"),
