@@ -157,9 +157,142 @@ struct Gen<'a> {
     heap0: HashMap<(usize, usize), String>,
     cur: HashMap<(usize, usize), String>,
     was: HashMap<(usize, usize), String>,
+    /// what each function of the program does to globals
+    fx: &'a [Fx],
+    /// globals by name: at the call, and those that clauses read now and in `old(x)`
+    gentry: HashMap<String, Term>,
+    gnow: HashMap<String, Term>,
+    gwas: HashMap<String, Term>,
 }
 /// The local id under which `match_value` keeps the value of an arm.
 const ARM: usize = usize::MAX - 1;
+/// Global i is kept in St::env as local GLOBAL + i.
+const GLOBAL: usize = usize::MAX / 2;
+
+/// What a function does to globals (spec/globals.md), with what the functions it calls do.
+#[derive(Clone, Default, PartialEq)]
+struct Fx {
+    /// calls a function value: may do anything
+    all: bool,
+    /// globals it reads or changes, or that its clauses name
+    used: Vec<usize>,
+    /// globals it gives a new value, or whose array or map it may change
+    changed: Vec<usize>,
+}
+
+/// Global number i, if e is one.
+fn global(e: &Expr) -> Option<usize> {
+    match &e.k {
+        EK::Field(x, _, _, fi) if matches!(x.k, EK::Call(_, _, _, Callee::Builtin(B::Globals))) => Some(*fi),
+        _ => None,
+    }
+}
+/// The local id of a variable, or of a global (GLOBAL + i).
+fn place(e: &Expr) -> Option<usize> {
+    match &e.k {
+        EK::Var(_, id) => Some(*id),
+        _ => global(e).map(|g| GLOBAL + g),
+    }
+}
+
+/// What each function does to globals.
+fn effects(p: &Prog) -> Vec<Fx> {
+    let names: HashMap<&str, usize> = p.globals.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
+    let shared = |i: usize| p.structs.iter().find(|s| s.name == GLOBALS).and_then(|s| s.tys.get(i)).is_some_and(|t| matches!(t, Ty::Arr(_) | Ty::Map(..)));
+    let mut fx: Vec<Fx> = vec![];
+    for f in &p.funcs {
+        let mut x = Fx::default();
+        // a global array or map that is only read stays as it is
+        let mut reads: Vec<*const Expr> = vec![];
+        each_expr(&f.body, &mut |e| match &e.k {
+            EK::Index(a, _) => reads.push(&**a as *const Expr),
+            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Has | B::Get | B::Keys | B::Copy | B::Contains | B::Str | B::Print)) if !a.is_empty() => reads.push(&a[0] as *const Expr),
+            _ => {}
+        });
+        each_stmt(&f.body, &mut |s| match &s.k {
+            SK::Each(_, _, xs, ..) => reads.push(xs as *const Expr),
+            // a store into an item is a change, not a read
+            SK::Assign(Expr { k: EK::Index(a, _), .. }, ..) => reads.retain(|r| !std::ptr::eq(*r, &**a)),
+            _ => {}
+        });
+        each_expr(&f.body, &mut |e| {
+            if let Some(g) = global(e) {
+                x.used.push(g);
+                if shared(g) && !reads.contains(&(e as *const Expr)) {
+                    x.changed.push(g);
+                }
+            }
+            x.all |= matches!(e.k, EK::CallFn(..));
+        });
+        each_stmt(&f.body, &mut |s| {
+            if let SK::Assign(l, ..) = &s.k {
+                let mut at = l;
+                while let EK::Field(o, ..) | EK::Index(o, _) = &at.k {
+                    if global(at).is_some() {
+                        break;
+                    }
+                    at = o;
+                }
+                if let Some(g) = global(at) {
+                    x.changed.push(g);
+                }
+            }
+        });
+        // globals that its clauses name, by their names
+        let mut loops = vec![];
+        each_stmt(&f.body, &mut |s| {
+            if matches!(s.k, SK::While(..) | SK::For(..) | SK::Each(..)) {
+                loops.push(s.sp.s);
+            }
+        });
+        for c in p.specs.iter().filter(|c| c.on == f.sp || loops.contains(&c.on.s)) {
+            walk(&c.e, &mut |e| {
+                if let EK::Var(n, _) = &e.k {
+                    if let Some(&g) = names.get(n.as_str()) {
+                        if !f.params.iter().any(|q| q.0 == *n) {
+                            x.used.push(g);
+                        }
+                    }
+                }
+            });
+        }
+        fx.push(x);
+    }
+    // with what the functions it calls do
+    let calls: Vec<Vec<usize>> = p.funcs.iter().map(|f| {
+        let mut c = vec![];
+        each_expr(&f.body, &mut |e| {
+            if let EK::Call(_, _, _, Callee::User(i)) = e.k {
+                c.push(i);
+            }
+        });
+        c
+    }).collect();
+    loop {
+        let mut more = false;
+        for f in 0..fx.len() {
+            let mut x = fx[f].clone();
+            for &g in &calls[f] {
+                let y = &fx[g];
+                x.all |= y.all;
+                x.used.extend(y.used.iter().copied());
+                x.changed.extend(y.changed.iter().copied());
+            }
+            x.used.sort();
+            x.used.dedup();
+            x.changed.sort();
+            x.changed.dedup();
+            if x != fx[f] {
+                fx[f] = x;
+                more = true;
+            }
+        }
+        if !more {
+            break;
+        }
+    }
+    fx
+}
 
 fn text(src: &str, sp: Span) -> String {
     src.get(sp.s..sp.e).unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ")
@@ -226,6 +359,24 @@ impl<'a> Gen<'a> {
             }
             _ => sort(ty),
         }
+    }
+    /// The type of local id, or of a global.
+    fn ty_of(&self, id: usize) -> Ty {
+        if (GLOBAL..ARM).contains(&id) {
+            return self.p.structs.iter().find(|s| s.name == GLOBALS).map_or(Ty::Void, |s| s.tys[id - GLOBAL].clone());
+        }
+        self.f.locals[id].clone()
+    }
+    /// The globals known in st, by name.
+    fn gnames(&self, st: &St) -> HashMap<String, Term> {
+        self.p.globals.iter().enumerate().filter_map(|(i, g)| st.env.get(&(GLOBAL + i)).map(|v| (g.name.clone(), v.clone()))).collect()
+    }
+    /// Clauses read globals as they are in st now, and in `old(x)` as at the call.
+    fn clock(&mut self, st: &St) {
+        self.cur = st.heap.clone();
+        self.was = self.heap0.clone();
+        self.gnow = self.gnames(st);
+        self.gwas = self.gentry.clone();
     }
     /// Types of the values of all variants of enum ei, in order: what `parts` of its terms are.
     fn part_tys(&self, ei: usize) -> Vec<Ty> {
@@ -339,7 +490,7 @@ impl<'a> Gen<'a> {
     /// Structs whose fields a value of type ty may lead to, through enums with values.
     fn structs_in(&self, ty: &Ty, out: &mut Vec<usize>) {
         match ty {
-            Ty::Struct(si) if !self.p.structs[*si].by_value => out.push(*si),
+            Ty::Struct(si) if !self.p.structs[*si].by_value && self.p.structs[*si].name != GLOBALS => out.push(*si),
             Ty::Enum(ei, 0) if matches!(self.sort(ty), Some(S::Sum(_))) => {
                 for x in self.part_tys(*ei) {
                     if !matches!(x, Ty::Enum(e, _) if e == *ei) {
@@ -506,7 +657,7 @@ impl<'a> Gen<'a> {
         Some(match &e.k {
             EK::Int(v) => t(num(*v), S::Int),
             EK::Bool(b) => t(b.to_string(), S::Bool),
-            EK::Var(n, _) => match get(n) {
+            EK::Var(n, _) => match get(n).or_else(|| self.gnow.get(n).cloned()) {
                 Some(x) if x.k != S::Str => x,
                 _ => return self.unsupported(e.sp, &format!("the name `{n}` in a clause")),
             },
@@ -554,8 +705,10 @@ impl<'a> Gen<'a> {
             EK::Call(n, _, args, _) => match (n.as_str(), args.len()) {
                 ("old", 1) => {
                     let now = std::mem::replace(&mut self.cur, self.was.clone());
+                    let gnow = std::mem::replace(&mut self.gnow, self.gwas.clone());
                     let r = self.clause(&args[0], old, old);
                     self.cur = now;
+                    self.gnow = gnow;
                     return r;
                 }
                 ("len", 1) => {
@@ -704,6 +857,10 @@ impl<'a> Gen<'a> {
                 }
                 r
             }
+            EK::Field(..) if global(e).is_some() => match st.env.get(&(GLOBAL + global(e).unwrap())) {
+                Some(x) => x.clone(),
+                None => return self.unsupported(e.sp, "this global"),
+            },
             EK::Field(x, _, _, fi) => {
                 let o = self.ex(st, extra, x)?;
                 if let S::Val(_) = o.k {
@@ -960,6 +1117,9 @@ impl<'a> Gen<'a> {
         let pre = st.heap.clone();
         self.cur = pre.clone();
         self.was = pre.clone();
+        let gpre = self.gnames(st);
+        self.gnow = gpre.clone();
+        self.gwas = gpre.clone();
         for c in self.specs(REQUIRES, g.sp) {
             let goal = self.clause(&c.e, &get, &get)?;
             let m = format!("requires {} of {} may fail here", text(self.src, c.e.sp), g.name);
@@ -979,6 +1139,25 @@ impl<'a> Gen<'a> {
         // fields that the function may store to are new after the call
         if touches(&g.body) {
             self.havoc_heaps(st);
+        }
+        // and globals that it may change
+        let fx = &self.fx[i];
+        let gs: Vec<usize> = st.env.keys().copied().filter(|id| *id >= GLOBAL && *id < ARM && (fx.all || fx.changed.contains(&(id - GLOBAL)))).collect();
+        for id in gs {
+            let old = st.env[&id].clone();
+            let ty = self.ty_of(id);
+            if old.k.arr() {
+                // its array may have changed, and it may be another one now
+                let x = self.fresh(old.k, None);
+                self.mutate(st, &old.s, old.k, x.seq, x.len, x.has);
+                let y = self.fresh(old.k, None);
+                self.link(st, &y);
+                st.env.insert(id, y);
+            } else {
+                let y = self.fresh(old.k, Some(&ty));
+                self.assume_objs(st, &y);
+                st.env.insert(id, y);
+            }
         }
         // arrays that the function may change are new after the call
         let mut after = vals.clone();
@@ -1014,6 +1193,8 @@ impl<'a> Gen<'a> {
         let old = |n: &str| vals.get(n).cloned();
         self.cur = st.heap.clone();
         self.was = pre;
+        self.gnow = self.gnames(st);
+        self.gwas = gpre;
         for c in self.specs(ENSURES, g.sp) {
             let fact = self.clause(&c.e, &get, &old)?;
             st.pc.push(match &when {
@@ -1049,6 +1230,24 @@ impl<'a> Gen<'a> {
                 self.names.push((n.clone(), *id));
             }
             SK::Assign(lhs, op, v) => match &lhs.k {
+                _ if global(lhs).is_some() => {
+                    let id = GLOBAL + global(lhs).unwrap();
+                    let Some(mut x) = self.value(st, v) else { return };
+                    if let Some(op) = op {
+                        let Some(old) = st.env.get(&id).cloned() else {
+                            self.unsupported(lhs.sp, "this global");
+                            return;
+                        };
+                        let Some(r) = self.compound(st, *op, &old, &x, &lhs.ty, s.sp) else { return };
+                        x = r;
+                    }
+                    if !st.env.contains_key(&id) {
+                        self.unsupported(lhs.sp, "this global");
+                        return;
+                    }
+                    let x = self.name(x);
+                    st.env.insert(id, x);
+                }
                 EK::Var(_, id) => {
                     let Some(mut x) = self.value(st, v) else { return };
                     if let Some(op) = op {
@@ -1211,14 +1410,14 @@ impl<'a> Gen<'a> {
         let mut path = vec![];
         let mut at = lhs;
         while let EK::Field(o, _, _, fi) = &at.k {
-            if !matches!(self.sort(&o.ty), Some(S::Val(_))) {
+            if global(at).is_some() || !matches!(self.sort(&o.ty), Some(S::Val(_))) {
                 break;
             }
             path.push(*fi);
             at = o;
         }
         path.reverse();
-        let EK::Var(_, id) = at.k else {
+        let Some(id) = place(at) else {
             self.unsupported(lhs.sp, "a store to a value struct that is not a variable");
             return;
         };
@@ -1350,8 +1549,7 @@ impl<'a> Gen<'a> {
         }
     }
     fn ensures(&mut self, st: &St, r: Option<Term>, sp: Span) {
-        self.cur = st.heap.clone();
-        self.was = self.heap0.clone();
+        self.clock(st);
         // parameters as they are now (arrays may have changed), as the check at run time reads them
         let mut names = self.entry.clone();
         for (i, (n, ..)) in self.f.params.iter().enumerate() {
@@ -1422,7 +1620,7 @@ impl<'a> Gen<'a> {
         let mut h = st.clone();
         for id in ids {
             if let Some(old) = h.env.get(&id).cloned() {
-                let v = self.fresh(old.k, Some(&self.f.locals[id].clone()));
+                let v = self.fresh(old.k, Some(&self.ty_of(id)));
                 if v.k.arr() {
                     self.link(&mut h, &v);
                 }
@@ -1468,8 +1666,7 @@ impl<'a> Gen<'a> {
     }
 
     fn invariants(&mut self, st: &St, at: usize, bind: Option<(&str, &Term)>, assume: bool, msg: &str) -> Option<Vec<String>> {
-        self.cur = st.heap.clone();
-        self.was = self.heap0.clone();
+        self.clock(st);
         let mut facts = vec![];
         let m = self.scope(st, bind);
         let get = |n: &str| m.get(n).cloned();
@@ -1487,8 +1684,7 @@ impl<'a> Gen<'a> {
     }
 
     fn measure(&mut self, st: &St, at: usize) -> Option<Vec<(Term, Span, String)>> {
-        self.cur = st.heap.clone();
-        self.was = self.heap0.clone();
+        self.clock(st);
         let m = self.scope(st, None);
         let get = |n: &str| m.get(n).cloned();
         let entry = self.entry.clone();
@@ -1655,6 +1851,40 @@ impl<'a> Gen<'a> {
             self.unsupported(f.sp, &format!("a result of type {:?}", f.ret_ty));
             return st;
         }
+        // globals that it or what it calls may use: any value of their type
+        let mut direct = vec![];
+        each_expr(&f.body, &mut |e| {
+            if let Some(g) = global(e) {
+                direct.push((g, e.sp));
+            }
+        });
+        let fx = self.fx[self.fi].clone();
+        let all: Vec<usize> = if fx.all { (0..self.p.globals.len()).collect() } else { fx.used.clone() };
+        for g in all {
+            let id = GLOBAL + g;
+            let ty = self.ty_of(id);
+            let name = self.p.globals[g].name.clone();
+            let Some(k) = self.sort(&ty) else {
+                // one of a type this version does not know is left out, unless the function itself uses it
+                if let Some((_, sp)) = direct.iter().find(|d| d.0 == g) {
+                    self.unsupported(*sp, &format!("the global `{name}` of type {ty:?}"));
+                    return st;
+                }
+                continue;
+            };
+            let v = self.fresh(k, Some(&ty));
+            if k.arr() {
+                self.link(&mut st, &v);
+            }
+            self.assume_objs(&mut st, &v);
+            if k == S::Int {
+                self.params.push((name.clone(), v.s.clone()));
+            }
+            st.env.insert(id, v.clone());
+            self.gentry.insert(name, v);
+        }
+        self.gnow = self.gentry.clone();
+        self.gwas = self.gentry.clone();
         let entry = self.entry.clone();
         let get = |n: &str| entry.get(n).cloned();
         for c in self.specs(REQUIRES, f.sp) {
@@ -1694,8 +1924,8 @@ impl<'a> Gen<'a> {
 /// Local ids that `b` assigns.
 fn assigned(b: &[Stmt], out: &mut Vec<usize>) {
     each_stmt(b, &mut |s| {
-        if let SK::Assign(Expr { k: EK::Var(_, id), .. }, ..) = &s.k {
-            out.push(*id)
+        if let Some(id) = match &s.k { SK::Assign(l, ..) => place(l), _ => None } {
+            out.push(id)
         }
     });
 }
@@ -1705,11 +1935,11 @@ fn stored_vals(b: &[Stmt], out: &mut Vec<(usize, Ty)>) {
     each_stmt(b, &mut |s| {
         if let SK::Assign(l @ Expr { k: EK::Field(..), .. }, ..) = &s.k {
             let mut at = l;
-            while let EK::Field(o, ..) = &at.k {
+            while let (EK::Field(o, ..), None) = (&at.k, global(at)) {
                 at = o;
             }
-            if let EK::Var(_, id) = &at.k {
-                out.push((*id, at.ty.clone()));
+            if let Some(id) = place(at).filter(|_| !std::ptr::eq(at, l)) {
+                out.push((id, at.ty.clone()));
             }
         }
     });
@@ -1822,16 +2052,16 @@ fn each_expr<'e>(b: &'e [Stmt], f: &mut dyn FnMut(&'e Expr)) {
 fn mutated(b: &[Stmt], out: &mut Vec<(usize, bool)>) {
     each_stmt(b, &mut |s| {
         if let SK::Assign(Expr { k: EK::Index(a, _), .. }, ..) = &s.k {
-            if let EK::Var(_, id) = &a.k {
+            if let Some(id) = place(a) {
                 // a store to a map may add a key
-                out.push((*id, matches!(a.ty, Ty::Map(..))));
+                out.push((id, matches!(a.ty, Ty::Map(..))));
             }
         }
     });
     each_expr(b, &mut |e| {
         if let EK::Call(_, _, a, Callee::Builtin(op @ (B::Push | B::Pop | B::Insert | B::Remove | B::Sort | B::SortBy | B::Reverse))) = &e.k {
-            if let Some(EK::Var(_, id)) = a.first().map(|x| &x.k) {
-                out.push((*id, matches!(op, B::Push | B::Pop | B::Insert | B::Remove)));
+            if let Some(id) = a.first().and_then(place) {
+                out.push((id, matches!(op, B::Push | B::Pop | B::Insert | B::Remove)));
             }
         }
     });
@@ -1988,12 +2218,13 @@ pub fn run(p: &Prog, src: &str) -> Vec<Diag> {
             out.push(Diag::new("FDG0015", a.sp, "@verify stands before a function, without arguments: @verify fn name(...)"));
         }
     }
+    let fx = effects(p);
     let mut gens = vec![];
     for (fi, f) in p.funcs.iter().enumerate() {
         if f.ext.is_some() || !marked.iter().any(|a| a.on == f.sp) {
             continue;
         }
-        let mut g = Gen { p, src, f, fi, decls: vec![], defs: vec![], n: 0, obls: vec![], bad: None, params: vec![], entry: HashMap::new(), names: vec![], loops: vec![], heap0: HashMap::new(), cur: HashMap::new(), was: HashMap::new() };
+        let mut g = Gen { p, src, f, fi, decls: vec![], defs: vec![], n: 0, obls: vec![], bad: None, params: vec![], entry: HashMap::new(), names: vec![], loops: vec![], heap0: HashMap::new(), cur: HashMap::new(), was: HashMap::new(), fx: &fx, gentry: HashMap::new(), gnow: HashMap::new(), gwas: HashMap::new() };
         g.run();
         if let Some(d) = g.bad.take() {
             out.push(d);

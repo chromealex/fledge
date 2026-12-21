@@ -1,9 +1,9 @@
 #!/bin/bash
 # Proof of contracts (spec/verify.md): @verify functions whose contracts hold build, also over arrays, with
-# forall, exists and decreases of recursion, with T?, T!, enums with values, value structs and maps; a clause
-# that may fail is FDG0033 with values; arrays and maps that may be one are not told apart; what this version
-# cannot prove is FDG0034; without z3 the warning FDG2112, and the program still runs; loop clauses parse and
-# do not change programs without @verify.
+# forall, exists and decreases of recursion, with T?, T!, enums with values, value structs, maps and globals; a
+# clause that may fail is FDG0033 with values; arrays and maps that may be one are not told apart; what this
+# version cannot prove is FDG0034; without z3 the warning FDG2112, and the program still runs; loop clauses parse
+# and do not change programs without @verify.
 # Usage: tests/verify.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 dir=$(mktemp -d)
@@ -591,6 +591,95 @@ if [ $z3 = 1 ]; then
 fi
 out=$(FLEDGE_VERIFY=off "$fledge" run maps.fdg 2>&1)
 [ "$out" = "$(printf '4\n4\n7\n2')" ] || fail "maps run: $out"
+
+# globals: in clauses and old(x); a call forgets only the globals that it or what it calls may change
+cat > globals.fdg <<'FLEDGE'
+var frame = 0
+var log: [int] = []
+
+fn bump()
+	requires frame >= 0 && frame < 1000
+	ensures frame == old(frame) + 1 {
+	frame += 1
+}
+
+fn note(x: int) {
+	push(log, x)
+}
+
+fn same(x: int) -> int {
+	return x + 0
+}
+
+@verify
+fn tick() -> int
+	requires frame >= 0 && frame < 100
+	ensures frame == old(frame) + 2 {
+	bump()
+	bump()
+	return frame
+}
+
+@verify
+fn kept(n: int) -> int
+	requires n >= 0 && n < 50 {
+	let before = frame
+	let x = same(n)
+	assert frame == before
+	return x
+}
+
+@verify
+fn count(n: int)
+	requires n >= 0 && n < 100 && frame == 0
+	ensures frame == n {
+	for i in 0..n
+		invariant frame == i {
+		frame += 1
+	}
+}
+
+@verify
+fn changed() -> int
+	requires frame >= 0 && frame < 100 {
+	let before = frame
+	note(1)
+	bump()
+	assert frame == before
+	return 0
+}
+
+@verify
+fn through(n: int) -> int
+	requires len(log) == 0 && n >= 0 && n < 100 {
+	let a = log
+	for i in 0..n
+		invariant len(a) == i {
+		push(a, i)
+	}
+	assert len(log) == 0
+	return 0
+}
+
+fn main() {
+	print(tick())
+	print(kept(3))
+	frame = 0
+	count(5)
+	print(frame)
+	note(2)
+	print(len(log))
+}
+FLEDGE
+out=$("$fledge" check globals.fdg 2>&1)
+if [ $z3 = 1 ]; then
+    n=$(echo "$out" | grep -o '"code":"FDG0033"' | wc -l | tr -d ' ')
+    [ "$n" = 2 ] || fail "globals: exactly the two wrong places: $out"
+    echo "$out" | grep -q 'assert frame == before may fail: not proved, for example with frame = ' || fail "a call that changes a global: $out"
+    echo "$out" | grep -q 'assert len(log) == 0 may fail' || fail "a global array changed through another name: $out"
+fi
+out=$(FLEDGE_VERIFY=off "$fledge" run globals.fdg 2>&1)
+[ "$out" = "$(printf '2\n3\n5\n1')" ] || fail "globals run: $out"
 
 cat > unsup.fdg <<'FLEDGE'
 @verify
