@@ -117,7 +117,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("jobs", "_add _cancel wait count", 0),
     ("llm", "_getenv", ENV),
     ("llm", "_net", LLM),
-    ("llm", "_get _text _count_l _valid _quote _piece _buf _add _whole _drop", 0),
+    ("llm", "_get _text _count_l _valid _quote _piece _buf _add _whole _drop _size _add_range _add_quoted", 0),
     ("log", "_to", WRITE),
     ("log", "_enabled _set_level _set_json _is_json _why _time _line", 0),
     ("mail", "_send", NET),

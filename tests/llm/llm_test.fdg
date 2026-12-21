@@ -190,6 +190,16 @@ test "stream" {
 	assert llm.field(r.raw, "1.text")=="Hi there"
 }
 
+test "stream: two text blocks, one after the other has begun" {
+	let parts: [str] = []
+	let r = llm.stream([llm.user("two texts")], llm.options(), t => push(parts, t))?
+	assert r.text=="a \"b\ncd"
+	assert len(parts)==3
+	assert llm.field(r.raw, "0.text")=="a \"b\nd"
+	assert llm.field(r.raw, "1.text")=="c"
+	assert llm.field(r.raw, "2")==""
+}
+
 test "stream: tool call and errors" {
 	let o = llm.options()
 	o.tools = [weather_tool()]
