@@ -22,56 +22,56 @@
 <line class="ax" x1="555.0" y1="108" x2="555.0" y2="1164"/><text class="m" x="555.0" y="1178" text-anchor="middle">7x</text>
 <line class="ax" x1="610.0" y1="108" x2="610.0" y2="1164"/><text class="m" x="610.0" y="1178" text-anchor="middle">8x</text>
 <text x="160" y="197.0" text-anchor="end" font-weight="600">hello p50</text>
-<rect x="170" y="112" width="59.9" height="13" rx="2" fill="#f76707"/><text x="234.9" y="123">0.49 ms</text>
-<rect x="170" y="128" width="59.9" height="13" rx="2" fill="#f76707"/><text x="234.9" y="139">0.49 ms</text>
-<rect x="170" y="144" width="67.2" height="13" rx="2" fill="#9c7b6b"/><text x="242.2" y="155">0.55 ms</text>
-<rect x="170" y="160" width="59.9" height="13" rx="2" fill="#6c86c4"/><text x="234.9" y="171">0.49 ms</text>
-<rect x="170" y="176" width="78.2" height="13" rx="2" fill="#7a5cad"/><text x="253.2" y="187">0.64 ms</text>
+<rect x="170" y="112" width="61.1" height="13" rx="2" fill="#f76707"/><text x="236.1" y="123">0.5 ms</text>
+<rect x="170" y="128" width="62.3" height="13" rx="2" fill="#f76707"/><text x="237.3" y="139">0.51 ms</text>
+<rect x="170" y="144" width="69.7" height="13" rx="2" fill="#9c7b6b"/><text x="244.7" y="155">0.57 ms</text>
+<rect x="170" y="160" width="62.3" height="13" rx="2" fill="#6c86c4"/><text x="237.3" y="171">0.51 ms</text>
+<rect x="170" y="176" width="80.7" height="13" rx="2" fill="#7a5cad"/><text x="255.7" y="187">0.66 ms</text>
 <rect x="170" y="192" width="66.0" height="13" rx="2" fill="#a991d4"/><text x="241.0" y="203">0.54 ms</text>
-<rect x="170" y="208" width="117.3" height="13" rx="2" fill="#c99a2e"/><text x="292.3" y="219">0.96 ms</text>
-<rect x="170" y="224" width="116.1" height="13" rx="2" fill="#d07fb0"/><text x="291.1" y="235">0.95 ms</text>
-<rect x="170" y="240" width="85.6" height="13" rx="2" fill="#6aa6c0"/><text x="260.6" y="251">0.7 ms</text>
+<rect x="170" y="208" width="123.4" height="13" rx="2" fill="#c99a2e"/><text x="298.4" y="219">1.01 ms</text>
+<rect x="170" y="224" width="122.2" height="13" rx="2" fill="#d07fb0"/><text x="297.2" y="235">1 ms</text>
+<rect x="170" y="240" width="86.8" height="13" rx="2" fill="#6aa6c0"/><text x="261.8" y="251">0.71 ms</text>
 <rect x="170" y="256" width="55.0" height="13" rx="2" fill="#8aa54a"/><text x="230.0" y="267" font-weight="600">0.45 ms</text>
 <text x="160" y="371.0" text-anchor="end" font-weight="600">hello p99</text>
-<rect x="170" y="286" width="75.4" height="13" rx="2" fill="#f76707"/><text x="250.4" y="297">0.85 ms</text>
-<rect x="170" y="302" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="313">160 ms</text>
-<rect x="170" y="318" width="59.4" height="13" rx="2" fill="#9c7b6b"/><text x="234.4" y="329">0.67 ms</text>
-<rect x="170" y="334" width="78.1" height="13" rx="2" fill="#6c86c4"/><text x="253.1" y="345">0.88 ms</text>
-<rect x="170" y="350" width="78.1" height="13" rx="2" fill="#7a5cad"/><text x="253.1" y="361">0.88 ms</text>
-<rect x="170" y="366" width="63.0" height="13" rx="2" fill="#a991d4"/><text x="238.0" y="377">0.71 ms</text>
-<rect x="170" y="382" width="440.0" height="13" rx="2" fill="#c99a2e"/><text x="615.0" y="393">756 ms</text>
-<rect x="170" y="398" width="440.0" height="13" rx="2" fill="#d07fb0"/><text x="615.0" y="409">1070 ms</text>
-<rect x="170" y="414" width="107.3" height="13" rx="2" fill="#6aa6c0"/><text x="282.3" y="425">1.21 ms</text>
-<rect x="170" y="430" width="55.0" height="13" rx="2" fill="#8aa54a"/><text x="230.0" y="441" font-weight="600">0.62 ms</text>
+<rect x="170" y="286" width="79.5" height="13" rx="2" fill="#f76707"/><text x="254.5" y="297">0.94 ms</text>
+<rect x="170" y="302" width="77.0" height="13" rx="2" fill="#f76707"/><text x="252.0" y="313">0.91 ms</text>
+<rect x="170" y="318" width="97.3" height="13" rx="2" fill="#9c7b6b"/><text x="272.3" y="329">1.15 ms</text>
+<rect x="170" y="334" width="88.8" height="13" rx="2" fill="#6c86c4"/><text x="263.8" y="345">1.05 ms</text>
+<rect x="170" y="350" width="85.5" height="13" rx="2" fill="#7a5cad"/><text x="260.5" y="361">1.01 ms</text>
+<rect x="170" y="366" width="71.9" height="13" rx="2" fill="#a991d4"/><text x="246.9" y="377">0.85 ms</text>
+<rect x="170" y="382" width="440.0" height="13" rx="2" fill="#c99a2e"/><text x="615.0" y="393">87.8 ms</text>
+<rect x="170" y="398" width="440.0" height="13" rx="2" fill="#d07fb0"/><text x="615.0" y="409">176 ms</text>
+<rect x="170" y="414" width="110.8" height="13" rx="2" fill="#6aa6c0"/><text x="285.8" y="425">1.31 ms</text>
+<rect x="170" y="430" width="55.0" height="13" rx="2" fill="#8aa54a"/><text x="230.0" y="441" font-weight="600">0.65 ms</text>
 <text x="160" y="545.0" text-anchor="end" font-weight="600">JSON p50</text>
-<rect x="170" y="460" width="64.6" height="13" rx="2" fill="#f76707"/><text x="239.6" y="471">0.54 ms</text>
-<rect x="170" y="476" width="65.8" height="13" rx="2" fill="#f76707"/><text x="240.8" y="487">0.55 ms</text>
-<rect x="170" y="492" width="93.3" height="13" rx="2" fill="#9c7b6b"/><text x="268.3" y="503">0.78 ms</text>
-<rect x="170" y="508" width="72.9" height="13" rx="2" fill="#6c86c4"/><text x="247.9" y="519">0.61 ms</text>
-<rect x="170" y="524" width="123.2" height="13" rx="2" fill="#7a5cad"/><text x="298.2" y="535">1.03 ms</text>
-<rect x="170" y="540" width="80.1" height="13" rx="2" fill="#a991d4"/><text x="255.1" y="551">0.67 ms</text>
-<rect x="170" y="556" width="137.5" height="13" rx="2" fill="#c99a2e"/><text x="312.5" y="567">1.15 ms</text>
-<rect x="170" y="572" width="137.5" height="13" rx="2" fill="#d07fb0"/><text x="312.5" y="583">1.15 ms</text>
-<rect x="170" y="588" width="107.6" height="13" rx="2" fill="#6aa6c0"/><text x="282.6" y="599">0.9 ms</text>
-<rect x="170" y="604" width="55.0" height="13" rx="2" fill="#8aa54a"/><text x="230.0" y="615" font-weight="600">0.46 ms</text>
+<rect x="170" y="460" width="63.2" height="13" rx="2" fill="#f76707"/><text x="238.2" y="471">0.54 ms</text>
+<rect x="170" y="476" width="66.7" height="13" rx="2" fill="#f76707"/><text x="241.7" y="487">0.57 ms</text>
+<rect x="170" y="492" width="92.4" height="13" rx="2" fill="#9c7b6b"/><text x="267.4" y="503">0.79 ms</text>
+<rect x="170" y="508" width="71.4" height="13" rx="2" fill="#6c86c4"/><text x="246.4" y="519">0.61 ms</text>
+<rect x="170" y="524" width="119.4" height="13" rx="2" fill="#7a5cad"/><text x="294.4" y="535">1.02 ms</text>
+<rect x="170" y="540" width="83.1" height="13" rx="2" fill="#a991d4"/><text x="258.1" y="551">0.71 ms</text>
+<rect x="170" y="556" width="131.1" height="13" rx="2" fill="#c99a2e"/><text x="306.1" y="567">1.12 ms</text>
+<rect x="170" y="572" width="134.6" height="13" rx="2" fill="#d07fb0"/><text x="309.6" y="583">1.15 ms</text>
+<rect x="170" y="588" width="107.7" height="13" rx="2" fill="#6aa6c0"/><text x="282.7" y="599">0.92 ms</text>
+<rect x="170" y="604" width="55.0" height="13" rx="2" fill="#8aa54a"/><text x="230.0" y="615" font-weight="600">0.47 ms</text>
 <text x="160" y="719.0" text-anchor="end" font-weight="600">JSON p99</text>
-<rect x="170" y="634" width="82.9" height="13" rx="2" fill="#f76707"/><text x="257.9" y="645">0.98 ms</text>
-<rect x="170" y="650" width="85.5" height="13" rx="2" fill="#f76707"/><text x="260.5" y="661">1.01 ms</text>
-<rect x="170" y="666" width="74.5" height="13" rx="2" fill="#9c7b6b"/><text x="249.5" y="677">0.88 ms</text>
-<rect x="170" y="682" width="95.6" height="13" rx="2" fill="#6c86c4"/><text x="270.6" y="693">1.13 ms</text>
-<rect x="170" y="698" width="147.2" height="13" rx="2" fill="#7a5cad"/><text x="322.2" y="709">1.74 ms</text>
-<rect x="170" y="714" width="82.9" height="13" rx="2" fill="#a991d4"/><text x="257.9" y="725">0.98 ms</text>
-<rect x="170" y="730" width="154.8" height="13" rx="2" fill="#c99a2e"/><text x="329.8" y="741">1.83 ms</text>
-<rect x="170" y="746" width="156.5" height="13" rx="2" fill="#d07fb0"/><text x="331.5" y="757">1.85 ms</text>
-<rect x="170" y="762" width="132.0" height="13" rx="2" fill="#6aa6c0"/><text x="307.0" y="773">1.56 ms</text>
-<rect x="170" y="778" width="55.0" height="13" rx="2" fill="#8aa54a"/><text x="230.0" y="789" font-weight="600">0.65 ms</text>
+<rect x="170" y="634" width="83.4" height="13" rx="2" fill="#f76707"/><text x="258.4" y="645">0.97 ms</text>
+<rect x="170" y="650" width="89.4" height="13" rx="2" fill="#f76707"/><text x="264.4" y="661">1.04 ms</text>
+<rect x="170" y="666" width="96.3" height="13" rx="2" fill="#9c7b6b"/><text x="271.2" y="677">1.12 ms</text>
+<rect x="170" y="682" width="95.4" height="13" rx="2" fill="#6c86c4"/><text x="270.4" y="693">1.11 ms</text>
+<rect x="170" y="698" width="141.8" height="13" rx="2" fill="#7a5cad"/><text x="316.8" y="709">1.65 ms</text>
+<rect x="170" y="714" width="94.5" height="13" rx="2" fill="#a991d4"/><text x="269.5" y="725">1.1 ms</text>
+<rect x="170" y="730" width="440.0" height="13" rx="2" fill="#c99a2e"/><text x="615.0" y="741">574 ms</text>
+<rect x="170" y="746" width="440.0" height="13" rx="2" fill="#d07fb0"/><text x="615.0" y="757">124 ms</text>
+<rect x="170" y="762" width="142.7" height="13" rx="2" fill="#6aa6c0"/><text x="317.7" y="773">1.66 ms</text>
+<rect x="170" y="778" width="55.0" height="13" rx="2" fill="#8aa54a"/><text x="230.0" y="789" font-weight="600">0.64 ms</text>
 <text x="160" y="893.0" text-anchor="end" font-weight="600">TLS p50</text>
-<rect x="170" y="808" width="55.9" height="13" rx="2" fill="#f76707"/><text x="230.9" y="819" font-weight="600">0.62 ms</text>
-<rect x="170" y="824" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="835" font-weight="600">0.61 ms</text>
-<rect x="170" y="856" width="55.0" height="13" rx="2" fill="#6c86c4"/><text x="230.0" y="867" font-weight="600">0.61 ms</text>
+<rect x="170" y="808" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="819" font-weight="600">0.6 ms</text>
+<rect x="170" y="824" width="55.9" height="13" rx="2" fill="#f76707"/><text x="230.9" y="835" font-weight="600">0.61 ms</text>
+<rect x="170" y="856" width="55.9" height="13" rx="2" fill="#6c86c4"/><text x="230.9" y="867" font-weight="600">0.61 ms</text>
 <text x="160" y="1067.0" text-anchor="end" font-weight="600">TLS p99</text>
-<rect x="170" y="982" width="56.4" height="13" rx="2" fill="#f76707"/><text x="231.4" y="993" font-weight="600">1.24 ms</text>
-<rect x="170" y="998" width="56.4" height="13" rx="2" fill="#f76707"/><text x="231.4" y="1009" font-weight="600">1.24 ms</text>
-<rect x="170" y="1030" width="55.0" height="13" rx="2" fill="#6c86c4"/><text x="230.0" y="1041" font-weight="600">1.21 ms</text>
-<text class="m" x="700" y="1200" text-anchor="end" font-size="10">Apple M3 Ultra, 2026-12-18, load 11</text>
+<rect x="170" y="982" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="993" font-weight="600">1.21 ms</text>
+<rect x="170" y="998" width="55.5" height="13" rx="2" fill="#f76707"/><text x="230.5" y="1009" font-weight="600">1.22 ms</text>
+<rect x="170" y="1030" width="55.9" height="13" rx="2" fill="#6c86c4"/><text x="230.9" y="1041" font-weight="600">1.23 ms</text>
+<text class="m" x="700" y="1200" text-anchor="end" font-size="10">Apple M3 Ultra, 2026-12-21, load 11</text>
 </svg>

@@ -133,9 +133,6 @@ Measured on the M3 Ultra, best of 7 to 15 interleaved runs, load 10-30; numbers 
   against Rust, Go, C, JavaScript and Lua, and against Python (1,249 against 1,580).
 - **Tokens, MultiPL-E.** The completions are what a model wrote from SPEC.md before the short forms existed; writing
   them again by hand would no longer measure the model. They need a new run of the same agents.
-- **llm.stream, peak memory.** A loop that calls a function value cannot free its rounds: the function may keep
-  what the round made in data from outside (src/fast.rs counts every call of a function value as keeping). Freeing
-  them needs to know where a closure stores, or to run it in the region it was made in; not in 1.0.
 - **Parallel: mandelbrot, spectralnorm, fannkuchredux.** The programs are the plain C ports in bench/public/clbg; the
   Rust and C entries are the published SIMD ones (8 pixels or 2 doubles at a time). Fledge's speedup with threads is
   the same as theirs (mandelbrot 18x at 28 threads), so the gap is the one at 1 thread. Fledge has no vector types
@@ -172,19 +169,16 @@ llm, postgres on main e18b25d9). Each item says what the other program does diff
   queries of many requests on one connection. More HTTP threads did not help (61,000 against 64,000 requests a second
   for db). The server's memory is a win (36 MB against axum's 45).
 - **http client, memory.** The C entry is `curl -o /dev/null`, which keeps no byte of the body. The Fledge program
-  keeps each 64 MB answer as a text, as the Rust, Go and Zig programs do.
-- **mail.** Fledge and C both send with the system's libcurl: 5.6 MB against C's 4.8 MB for 2,000 messages; the
-  difference is there after the first message and stays flat, so it is the runtime, not mail. Rust's lettre does
-  not use curl (2.1 MB). 200 messages: 0.032 s against C's 0.025 s, the start of the program and of curl; at 2,000
-  messages Fledge is first (0.163 s, C 0.205).
-- **llm stream, memory.** Each line of the stream calls the program's `on_text`. The memory planner does not know
-  what a function value keeps (src/fast.rs, `EK::CallFn`), so a loop that calls one frees nothing until it ends:
-  125 MB against Rust's 9.2. The same loop without the callback stays under 2 MB. The fix is in the planner, not in
-  std/llm.fdg. With 2,000 requests, 5.8 MB against Rust's 3.5 (reqwest without curl); C with curl takes 15.7.
+  keeps each 64 MB answer as a text, as the Rust, Go and Zig programs do: 66 MB, the least of those (Go 196, Rust
+  427). Since 21 December std/http.c has an HTTP/1.1 client of its own (libcurl only for proxies, other schemes and
+  https on Windows), which writes a body of known length straight into its text: 6.4 GB/s, the first.
+- **mail, llm: won, size left.** With the clients of their own, mail takes 1.7 MB (Rust 2.0) and llm calls 2.6
+  (Rust 3.6); llm stream 7.2 MB (Rust 13.7) since the planner frees the rounds of a loop that calls a function value
+  that keeps nothing (d60d6e13). Program size stays above C's, which links the system libcurl as a library.
 - **zip decompress and archive, memory.** Decompress writes the data straight into its text (70 MB, was 107). The
   rest is `split(text, "\" 404 ")` in the program, which copies the 32 MB text into pieces; C counts matches in
-  place. The archive program reads the whole 32 MB log to pack its first 8 MB (64 MB); C reads 8 MB (15 MB).
-  Archive time: 0.115 s against C's 0.109, the same zlib and libzip.
+  place. Archive reads only its 8 MB now (`fs.read` with an offset) and libzip reads the files where they are
+  (31 MB, was 64); C's 15 MB keeps one buffer, while the program holds the 2,000 texts of its files list too.
 - **fs walk and copy, memory.** `fs.walk_info` returns all 20,000 paths with their details as one array (7.3 MB);
   nftw in C and Rust's walkdir look at one entry at a time and keep nothing. The copy program then lists the copy
   with `fs.walk` (8.2 MB against Rust's 3.0). Copy itself is a clone of the folder on macOS (1.3 s, Rust 3.3); Bun

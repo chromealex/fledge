@@ -23,16 +23,16 @@
 <line class="ax" x1="555.0" y1="108" x2="555.0" y2="310"/><text class="m" x="555.0" y="324" text-anchor="middle">7x</text>
 <line class="ax" x1="610.0" y1="108" x2="610.0" y2="310"/><text class="m" x="610.0" y="324" text-anchor="middle">8x</text>
 <text x="160" y="205.0" text-anchor="end" font-weight="600">peak memory, MB</text>
-<rect x="170" y="112" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="123">138 MB</text>
-<rect x="170" y="128" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="139">138 MB</text>
-<rect x="170" y="144" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="155">187 MB</text>
+<rect x="170" y="112" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="123">66 MB</text>
+<rect x="170" y="128" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="139">66 MB</text>
+<rect x="170" y="144" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="155">427 MB</text>
 <rect x="170" y="160" width="55.0" height="13" rx="2" fill="#6c86c4"/><text x="230.0" y="171" font-weight="600">5 MB</text>
-<rect x="170" y="176" width="440.0" height="13" rx="2" fill="#7a5cad"/><text x="615.0" y="187">154 MB</text>
-<rect x="170" y="192" width="440.0" height="13" rx="2" fill="#a991d4"/><text x="615.0" y="203">424 MB</text>
-<rect x="170" y="208" width="440.0" height="13" rx="2" fill="#c99a2e"/><text x="615.0" y="219">796 MB</text>
-<rect x="170" y="224" width="440.0" height="13" rx="2" fill="#d07fb0"/><text x="615.0" y="235">807 MB</text>
+<rect x="170" y="176" width="440.0" height="13" rx="2" fill="#7a5cad"/><text x="615.0" y="187">553 MB</text>
+<rect x="170" y="192" width="440.0" height="13" rx="2" fill="#a991d4"/><text x="615.0" y="203">432 MB</text>
+<rect x="170" y="208" width="440.0" height="13" rx="2" fill="#c99a2e"/><text x="615.0" y="219">808 MB</text>
+<rect x="170" y="224" width="440.0" height="13" rx="2" fill="#d07fb0"/><text x="615.0" y="235">806 MB</text>
 <rect x="170" y="240" width="440.0" height="13" rx="2" fill="#6aa6c0"/><text x="615.0" y="251">196 MB</text>
-<rect x="170" y="256" width="440.0" height="13" rx="2" fill="#c4473a"/><text x="615.0" y="267">275 MB</text>
+<rect x="170" y="256" width="440.0" height="13" rx="2" fill="#c4473a"/><text x="615.0" y="267">301 MB</text>
 <rect x="170" y="272" width="440.0" height="13" rx="2" fill="#8aa54a"/><text x="615.0" y="283">106 MB</text>
-<text class="m" x="700" y="346" text-anchor="end" font-size="10">Apple M3 Ultra, 2026-12-18, load 11</text>
+<text class="m" x="700" y="346" text-anchor="end" font-size="10">Apple M3 Ultra, 2026-12-21, load 11</text>
 </svg>
