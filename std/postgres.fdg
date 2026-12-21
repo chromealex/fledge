@@ -24,6 +24,7 @@ extern fn PQlibVersion() -> int
 extern fn PQsendQuery(c: ptr, sql: str) -> int
 extern fn PQsendQueryPrepared(c: ptr, name: str, n: int, values: ptr, lengths: ptr, formats: ptr, binary: int) -> int
 extern fn PQsetSingleRowMode(c: ptr) -> int
+extern fn _chunks(c: ptr) -> int = "fdg_postgres_chunks"
 extern fn PQgetResult(c: ptr) -> ptr
 extern fn _null() -> ptr = "fdg_postgres_null"
 extern fn _is_null(p: ptr) -> bool = "fdg_postgres_is_null"
@@ -268,6 +269,10 @@ struct Rows {
 	_bad: int
 	_text: [u8]
 	_len: long
+	// the rows that came at once (a chunk of libpq 17, else one row), and the next one to give
+	_r: ptr
+	_at: int
+	_n: int
 }
 
 const _TEXT = 1024
@@ -280,7 +285,7 @@ fn query(db: Db, sql: str, values: [Value]) -> Rows! {
 		fail(e)
 	}
 	if i==db._tx { db._reading = true } else { _hold(db._slots, long(i)) }
-	return Rows { _db: db, _sql: sql, _i: i, _done: false, _bad: 0, _text: array(_TEXT, 0), _len: 0 }
+	return Rows { _db: db, _sql: sql, _i: i, _done: false, _bad: 0, _text: array(_TEXT, 0), _len: 0, _r: _null(), _at: 0, _n: 0 }
 }
 
 fn _send(db: Db, i: int, sql: str, values: [Value]) -> ! {
@@ -296,12 +301,17 @@ fn _send(db: Db, i: int, sql: str, values: [Value]) -> ! {
 		_params_free(a, long(len(values)))
 	}
 	if sent!=1 { fail("postgres: "+trim(PQerrorMessage(c))+" in: "+sql) }
-	PQsetSingleRowMode(c)
+	if _chunks(c)==0 { PQsetSingleRowMode(c) }
 }
 
 // The next row of a query, its columns in the order of the SELECT; none at the end or after an error (err).
 fn next(q: Rows) -> [Value]? {
 	if q._done { return none }
+	// the rest of a chunk, unless the pool was closed meanwhile
+	if q._at<q._n&&!_is_null(q._db._conns[q._i]) {
+		return _row(q)
+	}
+	_drop(q)
 	if !_resume(q._db._slots, long(q._i)) {
 		q._bad = 2
 		q._done = true
@@ -313,15 +323,13 @@ fn next(q: Rows) -> [Value]? {
 		return none
 	}
 	let st = PQresultStatus(r)
-	if st==9 {
-		let m = PQnfields(r)
-		var row: [Value] = []
-		for j in 0..m {
-			push(row, _value(r, 0, j, PQftype(r, j)))
-		}
-		PQclear(r)
+	// one row (PGRES_SINGLE_TUPLE) or a chunk of them (PGRES_TUPLES_CHUNK)
+	if (st==9||st==12)&&PQntuples(r)>0 {
+		q._r = r
+		q._at = 0
+		q._n = PQntuples(r)
 		if q._i!=q._db._tx { _hold(q._db._slots, long(q._i)) }
-		return row
+		return _row(q)
 	}
 	if st!=1&&st!=2 {
 		q._bad = 1
@@ -330,6 +338,26 @@ fn next(q: Rows) -> [Value]? {
 	PQclear(r)
 	_drain(q)
 	return none
+}
+
+fn _row(q: Rows) -> [Value] {
+	let r = q._r
+	let m = PQnfields(r)
+	var row: [Value] = []
+	for j in 0..m {
+		push(row, _value(r, q._at, j, PQftype(r, j)))
+	}
+	q._at += 1
+	return row
+}
+
+fn _drop(q: Rows) {
+	if q._n>0 {
+		PQclear(q._r)
+		q._r = _null()
+		q._at = 0
+		q._n = 0
+	}
 }
 
 // Why the rows ended too early, or "" when nothing went wrong so far; also after stop and close.
@@ -343,6 +371,7 @@ fn err(q: Rows) -> str {
 
 // Ends a query before its last row (the rows left are read and dropped); the end of the rows does this too.
 fn stop(q: Rows) {
+	_drop(q)
 	if q._done { return }
 	if !_resume(q._db._slots, long(q._i)) {
 		q._bad = 2

@@ -128,7 +128,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         PQresultErrorMessage PQclear PQntuples PQnfields PQfname PQftype PQgetvalue PQgetisnull \
         PQcmdTuples PQlibVersion _null _is_null _params _param _params_free _one _allow \
         _slots _take _give _find _number _mark _forget _all_closed _hold _resume _keep \
-        PQsendQuery PQsendQueryPrepared PQsetSingleRowMode PQgetResult", 0),
+        PQsendQuery PQsendQueryPrepared PQsetSingleRowMode _chunks PQgetResult", 0),
     ("process", "_cd", READ),
     ("process", "_run", PROCESS),
     ("process", "_has_env _env _set_env _unset_env", ENV),

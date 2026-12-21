@@ -7,8 +7,27 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <dlfcn.h>
 #include <pthread.h>
 #endif
+
+// Asks libpq 17 or newer for the rows of the query in chunks of up to 256 (fewer results to make and free than one
+// a row); 0 when it is older or on Windows, and the caller asks for single rows. Looked up when called, so that an
+// older libpq still loads.
+int32_t fdg_postgres_chunks(void *conn) {
+#ifndef _WIN32
+    static int (*chunks)(void *, int);
+    static int looked;
+    if (!__atomic_load_n(&looked, __ATOMIC_ACQUIRE)) {
+        *(void **)&chunks = dlsym(RTLD_DEFAULT, "PQsetChunkedRowsMode");
+        __atomic_store_n(&looked, 1, __ATOMIC_RELEASE);
+    }
+    if (chunks && chunks(conn, 256)) return 1;
+#else
+    (void)conn;
+#endif
+    return 0;
+}
 
 // capabilities (spec/permissions.md): the checks stop the program when something is not allowed
 void tn_cap_net(const char *host, int32_t port, int32_t listen);
