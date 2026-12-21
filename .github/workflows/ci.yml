@@ -175,7 +175,7 @@ jobs:
     concurrency:
       group: test-macos-${{ matrix.name }}-${{ needs.plan.outputs.group }}
     runs-on: ${{ matrix.name == 'macos-arm64' && 'macos-latest' || 'macos-15-intel' }}
-    timeout-minutes: 45
+    timeout-minutes: 60 # the whole suite took 44 to 47 minutes on macos-latest on 21 Dec (tests/memory.sh 7 to 11)
     strategy:
       fail-fast: false
       matrix:
