@@ -1201,6 +1201,11 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     }
     libs.extend(fledge::STACK.iter().map(|a| a.to_string()));
     libs.extend(fledge::GC_SECTIONS.iter().map(|a| a.to_string()));
+    if dbg.is_none() && !cfg!(windows) {
+        // without the names of functions that only the program sees (the owner's choice, 21 Dec 2026): 2 KB less
+        // for a small program. Debuggers and profilers get them from a build with -g.
+        libs.push("-Wl,-x".into());
+    }
     let r = std::process::Command::new(&o.cc).args(&o.objs).args(&libs).args(["-lm", "-pthread", "-o", out]).args(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?).output().map_err(|e| e.to_string())?;
     if !r.status.success() {
         return Err(format!("{} failed: {}", o.cc.display(), String::from_utf8_lossy(&r.stderr)));
