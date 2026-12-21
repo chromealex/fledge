@@ -618,12 +618,14 @@ static void tn_place(void) {
 #define TN_TRACE_MAX 1024
 TN_VAR const char *tn_trace_names; // names of the functions by number, each line one
 TN_VAR __thread int32_t tn_tr_n;
-TN_VAR __thread int64_t tn_tr[TN_TRACE_MAX][2];
+// made at the first call that is kept: every thread has its own, and most programs keep none (16 KB a thread)
+TN_VAR __thread int64_t (*tn_tr)[2];
 TN void tn_set_trace(const char *names) { tn_trace_names = names; }
 // at the start of a function: gives the depth to go back to when it returns
 TN int64_t tn_tr_enter(int64_t f) {
     int32_t n = tn_tr_n;
-    if (n < TN_TRACE_MAX) { tn_tr[n][0] = f; tn_tr[n][1] = 0; }
+    if (!tn_tr) tn_tr = calloc(TN_TRACE_MAX, sizeof *tn_tr);
+    if (n < TN_TRACE_MAX && tn_tr) { tn_tr[n][0] = f; tn_tr[n][1] = 0; }
     tn_tr_n = n + 1;
     return n;
 }
@@ -632,11 +634,11 @@ TN void tn_tr_leave(int64_t *n) { tn_tr_n = (int32_t)*n; } // for __attribute__(
 // before a call: its line, in the function that runs now
 TN void tn_tr_line(int64_t line) {
     int32_t n = tn_tr_n - 1;
-    if (n >= 0 && n < TN_TRACE_MAX) tn_tr[n][1] = line;
+    if (n >= 0 && n < TN_TRACE_MAX && tn_tr) tn_tr[n][1] = line;
 }
 // Adds "trace" to the error in tn_err, if calls are kept. Before tn_place, which reads the first "line".
 static void tn_add_trace(void) {
-    if (!tn_trace_names || tn_tr_n <= 0) return;
+    if (!tn_trace_names || tn_tr_n <= 0 || !tn_tr) return;
     char *at = strstr(tn_err, "\"line\":"), *end = strrchr(tn_err, '}');
     if (!end) return;
     long long top = at ? strtoll(at + 7, 0, 10) : 0;
@@ -880,7 +882,7 @@ __attribute__((noreturn)) static void tn_bad(uintptr_t at, int known) {
         k = tn_cat(o, k, cap, "\"", 0);
     }
     // where calls are kept (debug builds, --trace): the function. Not its line: calls of C functions do not note theirs
-    if (tn_trace_names && tn_tr_n > 0 && tn_tr_n <= TN_TRACE_MAX) {
+    if (tn_trace_names && tn_tr_n > 0 && tn_tr_n <= TN_TRACE_MAX && tn_tr) {
         const char *nm = tn_trace_names;
         for (int64_t f = tn_tr[tn_tr_n - 1][0]; f > 0 && *nm; nm++) f -= *nm == '\n';
         if (*nm) {
@@ -5285,6 +5287,7 @@ static __attribute__((unused)) void tn_thread_memory(void) {
     tn_arena_set(&a);
     tn_left_free();
     tn_thread_buffers();
+    free(tn_tr); tn_tr = 0; tn_tr_n = 0;
 }
 // an empty arena for a message: its first chunk is small
 static void tn_arena_sized(tn_arena *a, size_t size) {
