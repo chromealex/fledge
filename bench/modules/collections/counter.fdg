@@ -6,4 +6,4 @@ for _ in 0..5_000_000 {
 	x = x*48271%2147483647
 	add(c, int(x%100_000))
 }
-print(str(len(c))+" "+join(map(most_common(c, 5), k => str(get(c, k))), " "))
+print(len(c), join(map(most_common(c, 5), k => str(get(c, k))), " "))

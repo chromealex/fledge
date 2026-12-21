@@ -31,4 +31,4 @@ for k in m {
 	i += 1
 	check += k*(i%7)
 }
-print($"{len(m)} {found} {sum} {inside} {check}")
+print(len(m), found, sum, inside, check)

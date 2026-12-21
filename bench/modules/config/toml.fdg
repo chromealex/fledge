@@ -1,27 +1,4 @@
-// Reads 2.5 MB of TOML into structs; prints the number of servers, the sum of their ports and of their cpus.
+// Reads 2.5 MB of TOML into values; prints the number of servers, the sum of their ports and of their cpus.
 
-struct Limits {
-	cpu: int
-	mem: int
-}
-
-struct Server {
-	name: str
-	ip: str
-	port: int
-	weight: f64
-	active: bool
-	tags: [str]
-	limits: Limits
-}
-
-struct Fleet {
-	title: str
-	version: int
-	servers: [Server]
-}
-
-let f = config.read(Fleet, args[0]+"/servers.toml")?
-let ports = sum(f.servers, s => s.port)
-let cpus = sum(f.servers, s => s.limits.cpu)
-print($"{len(f.servers)} {ports} {cpus}")
+let servers = json.items(json.get(config.parse_toml(read_file(args[0]+"/servers.toml"))?, "servers"))
+print(len(servers), sum(servers, s => long(json.number_of(json.get(s, "port")))), sum(servers, s => long(json.number_of(json.get(json.get(s, "limits"), "cpu")))))

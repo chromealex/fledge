@@ -7,4 +7,4 @@ for f in r {
 	qty += int(f[4])
 }
 if csv.err(r)!="" { fail(csv.err(r)) }
-print($"{rows} {qty}")
+print(rows, qty)

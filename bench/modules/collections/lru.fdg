@@ -8,4 +8,4 @@ for i in 0..3_000_000 {
 	let k = int(x%100_000)
 	if get(l, k)??-1>=0 { hits += 1 } else { put(l, k, i) }
 }
-print($"{len(l)} {hits}")
+print(len(l), hits)

@@ -16,4 +16,4 @@ while len(h)>0 {
 	prev = v
 	sum += v
 }
-print($"{sum} {sorted}")
+print(sum, sorted)
