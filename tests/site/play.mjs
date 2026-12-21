@@ -38,12 +38,15 @@ try {
 	page.on("request", r => { if (!r.url().startsWith(`http://127.0.0.1:${server.address().port}/`)) logs.push(`request to ${r.url()}`); });
 	await page.goto(`http://127.0.0.1:${server.address().port}/play/index.html`, { timeout: T });
 	await page.waitForFunction(() => document.getElementById("play").dataset.state === "idle", null, { timeout: T });
+	const wasmRequests = () => asked.filter(p => p === "/play/fledge-play.wasm").length;
+	if (wasmRequests()) throw new Error("Playground fetched WebAssembly before the first action");
 	for (const c of cases) {
 		await page.selectOption("#example", String(c.example));
 		await page.evaluate(() => { document.getElementById("play").dataset.state = "idle"; });
 		await page.click(`#${c.mode}`);
 		await page.waitForFunction(() => ["done", "failed"].includes(document.getElementById("play").dataset.state), null, { timeout: T });
 		const r = await page.evaluate(() => ({ exit: +document.getElementById("play").dataset.exit, out: document.getElementById("out").textContent, status: document.getElementById("status").textContent, state: document.getElementById("play").dataset.state }));
+		if (wasmRequests() !== 1) throw new Error("Expected one WebAssembly download across playground actions");
 		console.log(JSON.stringify({ name: c.name, mode: c.mode, ...r }));
 	}
 	// /bench: the tabs by link and by key, a line switched off, and every chart without JavaScript

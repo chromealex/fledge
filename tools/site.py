@@ -12,6 +12,7 @@
 Usage: python3 tools/site.py OUT [--wasm FILE]   (FILE: fledge-play.wasm from tools/play/build.sh; without it /play
 says that it was not built). Only the standard library of Python; the pages are plain HTML and CSS.
 """
+import gzip
 import html
 import json
 import os
@@ -535,11 +536,14 @@ class Site:
         size = ""
         if self.wasm:
             shutil.copyfile(self.wasm, os.path.join(self.out, "play/fledge-play.wasm"))
-            size = f"{os.path.getsize(self.wasm) / 1e6:.1f} MB"
+            with open(self.wasm, "rb") as f:
+                data = f.read()
+            compressed = len(gzip.compress(data, compresslevel=6))
+            size = f" The first action loads WebAssembly (about {compressed / 1e6:.1f} MB with gzip, {len(data) / 1e6:.1f} MB unpacked)."
         opts = "".join(f'<option value="{k}">{esc(e["name"])}</option>' for k, e in enumerate(ex))
         missing = ", ".join(f"<code>{m}</code>" for m in NO_WASM)
         body = f"""<h1>Playground</h1>
-<p class="lead">Write Fledge and run it here. The checker and the interpreter of <code>fledge run --interpret</code> are compiled to WebAssembly and run in your browser{f' ({size}, loaded once)' if size else ''}; your code is not sent anywhere.</p>
+<p class="lead">Run, test, check and format Fledge in your browser. Your code stays on this device.{size}</p>
 <div class="play" id="play" data-wasm="{'fledge-play.wasm' if self.wasm else ''}">
 <div class="bar">
 <label for="example">Example</label>
