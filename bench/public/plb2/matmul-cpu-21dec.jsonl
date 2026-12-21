@@ -1,0 +1,32 @@
+{"suite": "plb2", "task": "matmul", "column": "Fledge release", "size": "full", "repeat": 1, "status": "ok", "s": 0.584769, "rss_kib": 56224, "cpu_us": 425974, "load": 12.2}
+{"suite": "plb2", "task": "matmul", "column": "Fledge fast", "size": "full", "repeat": 1, "status": "ok", "s": 1.223083, "rss_kib": 56240, "cpu_us": 964843, "load": 12.3}
+{"suite": "plb2", "task": "matmul", "column": "C", "size": "full", "repeat": 1, "status": "ok", "s": 0.498254, "rss_kib": 54144, "cpu_us": 491933, "load": 12.3}
+{"suite": "plb2", "task": "matmul", "column": "Rust", "size": "full", "repeat": 1, "status": "ok", "s": 0.761562, "rss_kib": 55808, "cpu_us": 490560, "load": 12.3}
+{"suite": "plb2", "task": "matmul", "column": "Go", "size": "full", "repeat": 1, "status": "ok", "s": 1.166622, "rss_kib": 58416, "cpu_us": 986426, "load": 12.3}
+{"suite": "plb2", "task": "matmul", "column": "Java", "size": "full", "repeat": 1, "status": "ok", "s": 1.852612, "rss_kib": 124928, "cpu_us": 1856237, "load": 12.0}
+{"suite": "plb2", "task": "matmul", "column": "C#", "size": "full", "repeat": 1, "status": "ok", "s": 2.489485, "rss_kib": 90640, "cpu_us": 2296972, "load": 12.0}
+{"suite": "plb2", "task": "matmul", "column": "Swift", "size": "full", "repeat": 1, "status": "ok", "s": 0.723512, "rss_kib": 54304, "cpu_us": 492774, "load": 12.0}
+{"suite": "plb2", "task": "matmul", "column": "Swift", "size": "full", "repeat": 2, "status": "ok", "s": 0.498625, "rss_kib": 54304, "cpu_us": 492554, "load": 12.0}
+{"suite": "plb2", "task": "matmul", "column": "C#", "size": "full", "repeat": 2, "status": "ok", "s": 2.38757, "rss_kib": 89776, "cpu_us": 2363924, "load": 12.6}
+{"suite": "plb2", "task": "matmul", "column": "Java", "size": "full", "repeat": 2, "status": "ok", "s": 1.831915, "rss_kib": 125536, "cpu_us": 1844309, "load": 12.6}
+{"suite": "plb2", "task": "matmul", "column": "Go", "size": "full", "repeat": 2, "status": "ok", "s": 0.996074, "rss_kib": 58304, "cpu_us": 986025, "load": 12.6}
+{"suite": "plb2", "task": "matmul", "column": "Rust", "size": "full", "repeat": 2, "status": "ok", "s": 0.498811, "rss_kib": 55808, "cpu_us": 492388, "load": 12.6}
+{"suite": "plb2", "task": "matmul", "column": "C", "size": "full", "repeat": 2, "status": "ok", "s": 0.496793, "rss_kib": 54048, "cpu_us": 490830, "load": 12.6}
+{"suite": "plb2", "task": "matmul", "column": "Fledge fast", "size": "full", "repeat": 2, "status": "ok", "s": 0.971885, "rss_kib": 56304, "cpu_us": 960987, "load": 12.6}
+{"suite": "plb2", "task": "matmul", "column": "Fledge release", "size": "full", "repeat": 2, "status": "ok", "s": 0.436604, "rss_kib": 56256, "cpu_us": 428262, "load": 12.6}
+{"suite": "plb2", "task": "matmul", "column": "Fledge fast", "size": "full", "repeat": 3, "status": "ok", "s": 0.981688, "rss_kib": 56256, "cpu_us": 965611, "load": 12.6}
+{"suite": "plb2", "task": "matmul", "column": "C", "size": "full", "repeat": 3, "status": "ok", "s": 0.498475, "rss_kib": 54048, "cpu_us": 491367, "load": 12.6}
+{"suite": "plb2", "task": "matmul", "column": "Rust", "size": "full", "repeat": 3, "status": "ok", "s": 0.495099, "rss_kib": 55792, "cpu_us": 489017, "load": 12.6}
+{"suite": "plb2", "task": "matmul", "column": "Go", "size": "full", "repeat": 3, "status": "ok", "s": 0.991664, "rss_kib": 58368, "cpu_us": 982739, "load": 12.6}
+{"suite": "plb2", "task": "matmul", "column": "Java", "size": "full", "repeat": 3, "status": "ok", "s": 1.847892, "rss_kib": 125456, "cpu_us": 1861028, "load": 12.6}
+{"suite": "plb2", "task": "matmul", "column": "C#", "size": "full", "repeat": 3, "status": "ok", "s": 2.338148, "rss_kib": 90592, "cpu_us": 2312928, "load": 12.6}
+{"suite": "plb2", "task": "matmul", "column": "Swift", "size": "full", "repeat": 3, "status": "ok", "s": 0.499252, "rss_kib": 54304, "cpu_us": 493348, "load": 12.6}
+{"suite": "plb2", "task": "matmul", "column": "Fledge release", "size": "full", "repeat": 3, "status": "ok", "s": 0.431157, "rss_kib": 56240, "cpu_us": 425637, "load": 12.6}
+{"suite": "plb2", "task": "matmul", "column": "Fledge release", "size": "full", "repeat": 4, "status": "ok", "s": 0.43014, "rss_kib": 56256, "cpu_us": 424581, "load": 12.3}
+{"suite": "plb2", "task": "matmul", "column": "Swift", "size": "full", "repeat": 4, "status": "ok", "s": 0.499258, "rss_kib": 54304, "cpu_us": 493045, "load": 12.3}
+{"suite": "plb2", "task": "matmul", "column": "C#", "size": "full", "repeat": 4, "status": "ok", "s": 2.295848, "rss_kib": 89856, "cpu_us": 2269439, "load": 12.3}
+{"suite": "plb2", "task": "matmul", "column": "Java", "size": "full", "repeat": 4, "status": "ok", "s": 1.846005, "rss_kib": 125792, "cpu_us": 1852338, "load": 12.3}
+{"suite": "plb2", "task": "matmul", "column": "Go", "size": "full", "repeat": 4, "status": "ok", "s": 0.99644, "rss_kib": 58368, "cpu_us": 986377, "load": 12.3}
+{"suite": "plb2", "task": "matmul", "column": "Rust", "size": "full", "repeat": 4, "status": "ok", "s": 0.493315, "rss_kib": 55792, "cpu_us": 487876, "load": 12.3}
+{"suite": "plb2", "task": "matmul", "column": "C", "size": "full", "repeat": 4, "status": "ok", "s": 0.523114, "rss_kib": 54064, "cpu_us": 494553, "load": 12.3}
+{"suite": "plb2", "task": "matmul", "column": "Fledge fast", "size": "full", "repeat": 4, "status": "ok", "s": 0.972558, "rss_kib": 56240, "cpu_us": 962195, "load": 12.3}

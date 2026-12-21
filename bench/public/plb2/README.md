@@ -47,6 +47,15 @@ where C and all others print 8195494005.
 
 ## Results
 
+The December 21 compiler run used the new matmul port and unchanged sudoku at `5167f77c`.
+The binary was built before the commits and reports `2c06d1e488`. The logs for [matmul](matmul-cpu-21dec.jsonl)
+and [sudoku](sudoku-cpu-21dec.jsonl) cover four interleaved rounds per program with other
+applications running. Each line includes user plus system CPU time in microseconds.
+Run `python3 bench/public/plb2/bench.py measure --compiled-only --interleave 4 matmul sudoku`
+to repeat this comparison. The interpreter results keep the original measurements.
+For matmul this means the earlier port. The installed Zig compiler rejected the unmodified
+matmul source because a local variable is never mutated. There is no Zig timing.
+
 The December 20 compiler run used the same nqueen source and the same default size of 15.
 Fledge release can now turn the inner loop into a bit scan. The timer used CLOCK_UPTIME_RAW.
 The original Zig program did not build with the installed Zig version and has no timing.
@@ -56,30 +65,30 @@ The interpreter results keep their original date, processor and load. Run `bench
 
 <!-- results -->
 
-**Measured under load** (other jobs ran on the machine; load average in the last table): to be re-measured on an idle machine. Earlier runs on December 18 may be off by 50 to 120 ms. See [the clock of macOS](../../README.md#the-clock-of-macos).
+**Measured under load.** Other jobs ran on this machine. See the last table for load averages. Repeat on an idle machine. Runs on December 18 may be off by 50 to 120 ms. See [the clock of macOS](../../README.md#the-clock-of-macos).
 
 ### compiled: run time, seconds
 
-<!-- chart: public-plb2-compiled-time unit=" s" title="plb2, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 18-90, best of 5, measured under load" -->
+<!-- chart: public-plb2-compiled-time unit=" s" title="plb2, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 12-33, best of 4–5, measured under load" -->
 ![plb2, compiled: run time, seconds](../../charts/public-plb2-compiled-time.svg)
 
 | | Fledge release | Fledge fast | C | Rust | Go | Java | C# | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | nqueen 15 | 🟢 **1.44** | 🔴 2.51 | 2.19 | 2.18 | 2.39 | 2.41 | 2.38 | 🔴 2.45 |
-| matmul 1500 | 0.573 | 1.46 | 🟢 **0.5** | 🟢 **0.496** | 0.989 | 1.84 | 🔴 4.04 | 0.642 |
-| sudoku 200 x 20 | 2.41 | 3.43 | 🟢 **1.7** | 1.93 | 2.38 | 2.7 | 🔴 3.63 | 1.91 |
+| matmul 1500 | 🟢 **0.43** | 0.972 | 0.497 | 0.493 | 0.992 | 1.83 | 🔴 2.3 | 0.499 |
+| sudoku 200 x 20 | 1.72 | 2.26 | 🟢 **1.39** | 1.48 | 1.79 | 2.1 | 🔴 2.65 | 1.53 |
 | bedcov 1,000,000 | 1.51 | 🔴 1.83 | 🟢 **0.7** | – | 0.814 | 🔴 1.83 | 1.27 | 1.16 |
 
 ### compiled: peak memory, MB
 
-<!-- chart: public-plb2-compiled-memory unit=" MB" title="plb2, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 18-90, best of 5, measured under load" -->
+<!-- chart: public-plb2-compiled-memory unit=" MB" title="plb2, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 12-33, best of 4–5, measured under load" -->
 ![plb2, compiled: peak memory, MB](../../charts/public-plb2-compiled-memory.svg)
 
 | | Fledge release | Fledge fast | C | Rust | Go | Java | C# | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | nqueen 15 | 1.3 | 1.3 | 🟢 **1.2** | 1.4 | 3.9 | 🔴 36.1 | 🔴 35.7 | 1.5 |
-| matmul 1500 | 54.9 | 55 | 🟢 **52.8** | 🟢 **54.4** | 56.7 | 🔴 122 | 87.6 | 🟢 **53** |
-| sudoku 200 x 20 | 1.3 | 1.3 | 🟢 **1.2** | 1.3 | 4.6 | 🔴 65.9 | 45.2 | 3.2 |
+| matmul 1500 | 54.9 | 54.9 | 🟢 **52.8** | 54.5 | 56.9 | 🔴 122 | 87.7 | 🟢 **53** |
+| sudoku 200 x 20 | 1.3 | 1.3 | 🟢 **1.2** | 1.3 | 4.6 | 🔴 67.6 | 45.6 | 2.7 |
 | bedcov 1,000,000 | 427 | 427 | 🟢 **62.3** | – | 66.3 | 🔴 834 | 105 | 78.5 |
 
 ### interpreters: run time, seconds
@@ -116,9 +125,9 @@ The interpreter results keep their original date, processor and load. Run `bench
 |---|---|---:|---:|
 | nqueen compiled | 2026-12-20 19:29 | 🔴 33.4 | 🟢 **18.1** |
 | nqueen interp | 2026-12-18 14:22 | 🟢 **17.5** | 🔴 52.8 |
-| matmul compiled | 2026-12-18 14:55 | 🟢 **25.2** | 🔴 89.6 |
+| matmul compiled | 2026-12-21 03:19 | 12.2 | 12.3 |
 | matmul interp | 2026-12-18 14:55 | 🟢 **25.2** | 🔴 89.6 |
-| sudoku compiled | 2026-12-18 15:10 | 🔴 89.0 | 🟢 **50.7** |
+| sudoku compiled | 2026-12-21 03:20 | 🔴 12.3 | 🟢 **11.6** |
 | sudoku interp | 2026-12-18 15:10 | 🔴 89.0 | 🟢 **50.7** |
 | bedcov compiled | 2026-12-18 16:11 | 🟢 **19.6** | 🔴 25.4 |
 | bedcov interp | 2026-12-18 16:11 | 🟢 **19.6** | 🔴 25.4 |

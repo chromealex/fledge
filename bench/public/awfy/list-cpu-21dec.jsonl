@@ -1,0 +1,30 @@
+{"suite": "awfy", "task": "List", "column": "Fledge release", "size": "full", "repeat": 1, "status": "ok", "s": 0.180249, "rss_kib": 1296, "cpu_us": 176855, "load": 19.2}
+{"suite": "awfy", "task": "List", "column": "Fledge fast", "size": "full", "repeat": 1, "status": "ok", "s": 0.561074, "rss_kib": 1296, "cpu_us": 400180, "load": 19.2}
+{"suite": "awfy", "task": "List", "column": "C++", "size": "full", "repeat": 1, "status": "ok", "s": 0.17117, "rss_kib": 2000, "cpu_us": 168117, "load": 19.2}
+{"suite": "awfy", "task": "List", "column": "Java", "size": "full", "repeat": 1, "status": "ok", "s": 0.239596, "rss_kib": 49456, "cpu_us": 263924, "load": 19.2}
+{"suite": "awfy", "task": "List", "column": "C#", "size": "full", "repeat": 1, "status": "ok", "s": 0.461062, "rss_kib": 45120, "cpu_us": 455069, "load": 19.3}
+{"suite": "awfy", "task": "List", "column": "C#", "size": "full", "repeat": 2, "status": "ok", "s": 0.473971, "rss_kib": 46112, "cpu_us": 468791, "load": 19.3}
+{"suite": "awfy", "task": "List", "column": "Java", "size": "full", "repeat": 2, "status": "ok", "s": 0.250711, "rss_kib": 46544, "cpu_us": 262798, "load": 19.3}
+{"suite": "awfy", "task": "List", "column": "C++", "size": "full", "repeat": 2, "status": "ok", "s": 0.169504, "rss_kib": 1968, "cpu_us": 166639, "load": 19.3}
+{"suite": "awfy", "task": "List", "column": "Fledge fast", "size": "full", "repeat": 2, "status": "ok", "s": 0.404522, "rss_kib": 1296, "cpu_us": 398976, "load": 19.3}
+{"suite": "awfy", "task": "List", "column": "Fledge release", "size": "full", "repeat": 2, "status": "ok", "s": 0.179978, "rss_kib": 1296, "cpu_us": 176452, "load": 19.3}
+{"suite": "awfy", "task": "List", "column": "Fledge fast", "size": "full", "repeat": 3, "status": "ok", "s": 0.403546, "rss_kib": 1344, "cpu_us": 398721, "load": 19.3}
+{"suite": "awfy", "task": "List", "column": "C++", "size": "full", "repeat": 3, "status": "ok", "s": 0.169268, "rss_kib": 1936, "cpu_us": 166640, "load": 19.3}
+{"suite": "awfy", "task": "List", "column": "Java", "size": "full", "repeat": 3, "status": "ok", "s": 0.241171, "rss_kib": 49440, "cpu_us": 266435, "load": 19.3}
+{"suite": "awfy", "task": "List", "column": "C#", "size": "full", "repeat": 3, "status": "ok", "s": 0.46888, "rss_kib": 46096, "cpu_us": 464513, "load": 19.3}
+{"suite": "awfy", "task": "List", "column": "Fledge release", "size": "full", "repeat": 3, "status": "ok", "s": 0.179222, "rss_kib": 1296, "cpu_us": 175883, "load": 19.3}
+{"suite": "awfy", "task": "List", "column": "Fledge release", "size": "full", "repeat": 4, "status": "ok", "s": 0.180605, "rss_kib": 1296, "cpu_us": 177375, "load": 19.3}
+{"suite": "awfy", "task": "List", "column": "C#", "size": "full", "repeat": 4, "status": "ok", "s": 0.46763, "rss_kib": 45904, "cpu_us": 460267, "load": 19.3}
+{"suite": "awfy", "task": "List", "column": "Java", "size": "full", "repeat": 4, "status": "ok", "s": 0.244377, "rss_kib": 48832, "cpu_us": 265821, "load": 19.3}
+{"suite": "awfy", "task": "List", "column": "C++", "size": "full", "repeat": 4, "status": "ok", "s": 0.168092, "rss_kib": 1968, "cpu_us": 165206, "load": 19.3}
+{"suite": "awfy", "task": "List", "column": "Fledge fast", "size": "full", "repeat": 4, "status": "ok", "s": 0.415465, "rss_kib": 1296, "cpu_us": 407416, "load": 19.3}
+{"suite": "awfy", "task": "List", "column": "C++", "size": "full", "repeat": 5, "status": "ok", "s": 0.169972, "rss_kib": 2064, "cpu_us": 167330, "load": 19.0}
+{"suite": "awfy", "task": "List", "column": "Java", "size": "full", "repeat": 5, "status": "ok", "s": 0.238271, "rss_kib": 49008, "cpu_us": 260942, "load": 19.0}
+{"suite": "awfy", "task": "List", "column": "C#", "size": "full", "repeat": 5, "status": "ok", "s": 0.466813, "rss_kib": 45536, "cpu_us": 460867, "load": 19.0}
+{"suite": "awfy", "task": "List", "column": "Fledge release", "size": "full", "repeat": 5, "status": "ok", "s": 0.179768, "rss_kib": 1296, "cpu_us": 176187, "load": 19.0}
+{"suite": "awfy", "task": "List", "column": "Fledge fast", "size": "full", "repeat": 5, "status": "ok", "s": 0.406046, "rss_kib": 1296, "cpu_us": 400485, "load": 19.0}
+{"suite": "awfy", "task": "List", "column": "Fledge fast", "size": "full", "repeat": 6, "status": "ok", "s": 0.405779, "rss_kib": 1296, "cpu_us": 400363, "load": 19.0}
+{"suite": "awfy", "task": "List", "column": "Fledge release", "size": "full", "repeat": 6, "status": "ok", "s": 0.181844, "rss_kib": 1296, "cpu_us": 177423, "load": 19.0}
+{"suite": "awfy", "task": "List", "column": "C#", "size": "full", "repeat": 6, "status": "ok", "s": 0.472444, "rss_kib": 45840, "cpu_us": 467223, "load": 19.0}
+{"suite": "awfy", "task": "List", "column": "Java", "size": "full", "repeat": 6, "status": "ok", "s": 0.243213, "rss_kib": 49888, "cpu_us": 268785, "load": 19.0}
+{"suite": "awfy", "task": "List", "column": "C++", "size": "full", "repeat": 6, "status": "ok", "s": 0.168438, "rss_kib": 2064, "cpu_us": 166129, "load": 19.0}
