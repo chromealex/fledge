@@ -12,7 +12,10 @@ test "run and capture" {
 	let big = process.shell("yes | head -c 3000000")?
 	assert len(big.out)==3000000
 	let echo = process.pipe("cat", [], big.out)?
-	assert len(echo.out)==3000000
+	assert len(echo.out)==3000000&&echo.out==big.out
+	// zero bytes, and output on both streams at once
+	let z = process.shell("printf 'a\\000b'; head -c 2500000 /dev/zero >&2")?
+	assert z.out=="a"+chr(0)+"b"&&len(z.err)==2500000&&z.err[2499999]==0
 }
 
 test "a program that is not there" {
