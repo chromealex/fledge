@@ -236,6 +236,18 @@ fn open_framework(name: &str) -> Result<(), String> {
     Err(format!("framework `{name}` ({name}.framework) was not found in /System/Library/Frameworks"))
 }
 
+/// The files libNAME-<number>.dll in folder `dir`, newest number first.
+fn win_versioned(dir: &str, name: &str) -> Vec<String> {
+    let pre = format!("lib{name}-").to_ascii_lowercase();
+    let mut found: Vec<(u32, String)> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| {
+        let f = e.file_name().to_string_lossy().to_ascii_lowercase();
+        let n = f.strip_prefix(&pre)?.strip_suffix(".dll")?.parse().ok()?;
+        Some((n, e.path().to_string_lossy().into_owned()))
+    }).collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.into_iter().map(|(_, p)| p).collect()
+}
+
 /// Load library `name` into this process, so that its functions can be found by name.
 /// Returns the file that was loaded, as the system found it.
 fn open_lib(name: &str, dirs: &[String]) -> Result<String, String> {
@@ -246,6 +258,10 @@ fn open_lib(name: &str, dirs: &[String]) -> Result<String, String> {
         let files = [format!("{name}.dll"), format!("lib{name}-1.dll"), format!("{name}1.dll"), format!("lib{name}-0.dll")];
         tried.extend(dirs.iter().flat_map(|d| files.iter().map(move |f| format!("{d}/../bin/{f}"))));
         tried.extend(files);
+        // libsodium-26.dll of MSYS2: any number after the dash, in the same folders
+        let path = std::env::var("PATH").unwrap_or_default();
+        let bins = dirs.iter().map(|d| format!("{d}/../bin")).chain(path.split(';').map(String::from));
+        tried.extend(bins.flat_map(|d| win_versioned(&d, name)));
     }
     if !MAC {
         tried.extend((0..10).map(|k| format!("lib{name}.so.{k}"))); // without the package for developers
@@ -378,4 +394,17 @@ fn has_dev_link(lib: &str, dirs: &[String]) -> bool {
 /// `-l:libNAME.so.1`, which GNU ld and lld understand.
 fn versioned(lib: &str) -> Option<String> {
     LINUX_DIRS.iter().find_map(|d| (0..10).map(|k| format!("lib{lib}.so.{k}")).find(|f| Path::new(d).join(f).exists())).map(|f| format!("-l:{f}"))
+}
+
+#[test]
+fn win_versioned_names() {
+    let d = std::env::temp_dir().join(format!("fledge-dll-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    for f in ["libsodium-23.dll", "libSodium-26.dll", "libsodium-x.dll", "libsodium.dll", "libsodiumx-1.dll"] {
+        std::fs::write(d.join(f), "").unwrap();
+    }
+    let got: Vec<String> = win_versioned(&d.to_string_lossy(), "sodium").iter().map(|p| Path::new(p).file_name().unwrap().to_string_lossy().into_owned()).collect();
+    std::fs::remove_dir_all(&d).unwrap();
+    assert_eq!(got, ["libSodium-26.dll", "libsodium-23.dll"]);
+    assert!(win_versioned("/no/such/folder", "sodium").is_empty());
 }
