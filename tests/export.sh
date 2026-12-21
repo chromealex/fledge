@@ -28,6 +28,19 @@ cd "$here/export" || exit 1
 # Compile once against the independent ABI snapshot before generating either header.
 abi_flags="-std=c11 -pedantic-errors -Wall -Wextra -Werror"
 $cc $abi_flags -Iabi-v1 -c abi_client.c -o "$dir/abi.o" || { fail "C11 ABI client"; exit 1; }
+# ABI 1 is frozen for 1.x (spec/export.md): the snapshots of the clients stay as they are, and so does the number.
+# A test that fails here needs ABI 2, not a new snapshot.
+python3 - <<'PY' || fail "frozen ABI 1: the snapshots in tests/export or the ABI number changed"
+import hashlib
+want = {"abi-v1/geo.h": "8f268cff405991b0", "abi-v1/exports.inc": "307081b760a9525e", "langs/abi-v1/geo.h": "f653b64e11d11c48"}
+for f, h in want.items():
+    got = hashlib.sha256(open(f, "rb").read().replace(b"\r", b"")).hexdigest()[:16]
+    if got != h:
+        raise SystemExit(f"{f}: {got}, frozen {h}")
+src = open("../../src/export.rs", encoding="utf-8").read()
+if "pub const ABI_VERSION: u32 = 1;" not in src:
+    raise SystemExit("src/export.rs: ABI_VERSION is not 1")
+PY
 for kind in static shared; do
     out=$dir/$kind
     mkdir -p "$out"

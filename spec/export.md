@@ -1,11 +1,9 @@
 # Fledge as a C library
 
-Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
-
 `@export` marks a function that C and C++ call. `fledge build --release --lib static|shared` makes a library
 of the program and a header for it. The program needs no `main`; a `main` it has is not exported.
-This is how a C or C++ program moves code to Fledge piece by piece. The exported ABI must be stable before 1.0 ships.
-Until it is frozen, use the library and header from the same build.
+This is how a C or C++ program moves code to Fledge piece by piece. The exported ABI is frozen as version 1
+for all of 1.x (see Checking the generated C ABI).
 
 ```
 // physics.fdg
@@ -67,7 +65,8 @@ Fledge libraries, static or shared, can be linked into one program.
 | result `T!`, `T!E`, `!` | `int32_t f(..., T *out)`: 0 done, 1 an error of `fail` (`physics_error()` is its text, `physics_error_code()` the variant of E or -1) |
 
 - Use the default packing when including a generated header. It checks each struct's size, alignment and
-  field offsets in the host. An `@c struct` keeps declaration order. Other structs can reorder fields.
+  field offsets in the host. An `@c struct` keeps declaration order. Other structs order fields by alignment,
+  largest first, and fields of equal alignment in declaration order. This rule is part of ABI 1.
   A mutable struct passed by value uses the alignment of its most aligned C field.
 - An array parameter is C memory, not a copy: Fledge reads and changes the items in place. A `push`, `insert` or
   other growth copies the items into Fledge memory first; C keeps its own length.
@@ -146,7 +145,7 @@ about 40, so these are rough): release 27 ms (67 ns a call), debug 39 ms (98 ns,
 
 ## Checking the generated C ABI
 
-Version 1 is the candidate for the 1.0 freeze. Each library exposes a query that takes no arguments,
+Version 1 is frozen for 1.x. Each library exposes a query that takes no arguments,
 allocates nothing and leaves the last error and borrowed results intact. Compare it before the first
 call that passes Fledge data. For a library built from `physics.fdg` the check is
 
@@ -164,10 +163,14 @@ The number describes Fledge's C representation for the target. Library authors s
 their own functions and data types. Changing a parameter or adding a field to an exported struct can
 break a host even if the compiler and ABI number stay the same.
 
-An incompatible change to the calling convention, value layouts, callback representation, error
-protocol or lifetime rules requires a new ABI number. Adding a separately named entry point leaves
-old clients compatible. During the preview use matching builds as described in `fledge spec compatibility`.
-The freeze requires running the independent clients for every supported architecture.
+ABI 1 covers the calling convention, the C types of the table above, the layout rule of structs, function
+values, the error protocol (status 0, 1 and 101, `error`, `error_code`, `on_error`) and the lifetime rules
+(`keep`, `thread_end`, two arenas a thread). A host compiled against the header of a 1.x library works with that
+library rebuilt by any later 1.x Fledge, as long as the library's own exports did not change. A change to any of
+these needs ABI 2, which comes only with Fledge 2.0. Adding a separately named entry point leaves old clients
+compatible. tests/export/abi-v1 is a frozen copy of the declarations of tests/export/geo.fdg: tests/export.sh
+compiles a C11 client against it before Fledge writes any header and links it with each new library, and
+tests/export_langs.sh does the same for C++, Rust, Swift and C# hosts.
 
 ## Names: --prefix
 

@@ -20,6 +20,15 @@ esac
 cxx=${CXX:-$(command -v c++ || command -v g++ || command -v clang++)}
 # Windows loads dependencies only from the plugin directory and System32.
 # Link the test provider's C++ runtime into its DLL.
+# Provider ABI 1 is frozen for 1.x (spec/interfaces.md): provider_v1.cpp stays as it is.
+python3 - "$here/plugins/provider_v1.cpp" "$here/../src/bind/plugin.rs" <<'PY' || { echo "FAIL frozen provider ABI 1 changed"; exit 1; }
+import hashlib, sys
+got = hashlib.sha256(open(sys.argv[1], "rb").read().replace(b"\r", b"")).hexdigest()[:16]
+if got != "33c78cc885474d73":
+    raise SystemExit(f"provider_v1.cpp: {got}")
+if "#define FDG_PLUGIN_ABI 1u" not in open(sys.argv[2], encoding="utf-8").read():
+    raise SystemExit("src/bind/plugin.rs: FDG_PLUGIN_ABI is not 1")
+PY
 "$cxx" -std=c++11 -O2 -Wall -Wextra -Werror "${flags[@]}" ${provider_flags[@]+"${provider_flags[@]}"} provider_v1.cpp -o "v1$ext"
 bind() { "$fledge" bind adapter.fdg --plugin api.fdg Transform; }
 reject() {
