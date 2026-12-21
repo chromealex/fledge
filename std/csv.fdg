@@ -37,7 +37,7 @@ fn reader(text: str) -> Reader {
 	return Reader { s: text, i: 0, n: len(text), _bad: 0, _at: 0, _f: _none(), _more: false, _short: false }
 }
 
-// A file is read in pieces of 1 MB and split into rows by std/csv.c, so only the current row is in memory.
+// A file is read in pieces of 64 KB and split into rows by std/csv.c, so only the current row is in memory.
 fn open(path: str) -> Reader! {
 	let f = _file(path)
 	if _is_null(f) { fail("csv: cannot open "+path+": "+_oserror()) }
@@ -49,9 +49,9 @@ fn next(r: Reader) -> [str]? {
 	if r._more {
 		let k = _row(r._f)
 		if k>0 {
-			var fields: [str] = []
-			for i in 0..k {
-				push(fields, _field(r._f, i))
+			var fields: [str] = array(int(k), "")
+			for i in 0..int(k) {
+				fields[i] = _field(r._f, i)
 			}
 			return fields
 		}

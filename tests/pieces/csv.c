@@ -4,6 +4,8 @@ static unsigned long long cut_at;
 #define CSV_PIECE (size_t)cut_at
 #include "std_csv.c" // std/csv.c, which the script copies
 void tn_cap_path(const char *path, int32_t how) { (void)path; (void)how; }
+// the runtime's room for a text that C writes: here plain memory, valid until the next field
+char *tn_module_room(int64_t n) { static char *b; free(b); b = malloc((size_t)n + 1); b[n] = 0; return b; }
 #ifdef _WIN32
 wchar_t *tn_wide(const char *s) { // the runtime's; the one path here is ASCII
     size_t n = strlen(s) + 1;
