@@ -274,6 +274,23 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 
 #define TN_LIKELY(x) __builtin_expect(!!(x), 1)
 #define TN_COLD __attribute__((noinline, cold))
+// Thread-local state. On macOS each `__thread` variable needs a descriptor that dyld writes at the start, so a
+// program that has any gets a page of writable data of its own: 16 KB more on disk. Programs and libraries made
+// by `build` (not the runtime of `fledge run`) keep all of it in one block for each thread instead, made at the
+// first use and found through one pthread key: the same work as the lookup of a `__thread` variable. Each
+// variable keeps its name (a macro); a new one needs its field in `struct tn_tlb` at the end of this file.
+#if defined(__APPLE__) && !defined(TN_LIB)
+#define TN_TLB 1
+#define TN_TLS(T, n, d) static inline __attribute__((always_inline)) T (*tn_tl_##n(void)) d;
+#define TN_TLS_STATIC TN_TLS
+#define TN_INIT_SYNC(...) // a lock with a start value would be writable data too: set in tn_tlb_start
+#define TN_TL(n) (*tn_tl_##n())
+#else
+#define TN_TLS(T, n, d) TN_VAR __thread T n d;
+#define TN_TLS_STATIC(T, n, d) static __thread T n d;
+#define TN_INIT_SYNC TN_INIT
+#define TN_TL(n) n
+#endif
 // Lengths have a type of their own, so that clang knows that storing an int in an array does not change them.
 // (not in debug builds, whose debuggers show a plain int better; the same in memory and in calls)
 #if defined(__clang__) && __clang_major__ >= 14 && !defined(TN_DEBUG)
@@ -509,20 +526,26 @@ TN_VAR sigjmp_buf tn_jmp; // without the signal mask: saving it is a system call
 TN_VAR char tn_buf[1 << 16]; // buffer of stdout
 #define TN_R009 "{\"code\":\"FDG1009\",\"message\":\"stack overflow: recursion is too deep\"}"
 TN_VAR int tn_catching;
-TN_VAR __thread char tn_err[4096]; // per thread: module threads (http.serve, jobs) may fail at the same time
+TN_TLS(char, tn_err, [4096]) // per thread: module threads (http.serve, jobs) may fail at the same time
+#define tn_err TN_TL(tn_err)
 // Set while this thread works on a part of a parallel loop. An error there only ends the part:
 // the loop then runs again from the start on the main thread, which reports the first error.
-TN_VAR __thread jmp_buf *tn_part;
-TN_VAR __thread int tn_in_part;     // inside so many parts of `parallel`
+TN_TLS(jmp_buf *, tn_part, )
+#define tn_part TN_TL(tn_part)
+TN_TLS(int, tn_in_part, )     // inside so many parts of `parallel`
+#define tn_in_part TN_TL(tn_in_part)
 #define TN_IN_PART() do { if (tn_part) longjmp(*tn_part, 1); } while (0)
 // Set while a thread of a module runs a Fledge function, see tn_guarded: a runtime error ends only that call.
-TN_VAR __thread sigjmp_buf *tn_guard; // without the signal mask: macOS restores it for all threads
+TN_TLS(sigjmp_buf *, tn_guard, ) // without the signal mask: macOS restores it for all threads
+#define tn_guard TN_TL(tn_guard)
 // One piece of work: a call of a handler, a timer, a task, a part of `parallel`, a job; else main (or what a thread of
 // foreign code runs). The modules sqlite and postgres keep here which connection it has, so that its transactions are its
 // own; `end` gets that when the work is over, also after a runtime error.
 typedef struct { void *v[2]; void (*end[2])(void *); } tn_doing;
-TN_VAR __thread tn_doing *tn_doing_now;
-TN_VAR __thread tn_doing tn_main_doing;
+TN_TLS(tn_doing *, tn_doing_now, )
+#define tn_doing_now TN_TL(tn_doing_now)
+TN_TLS(tn_doing, tn_main_doing, )
+#define tn_main_doing TN_TL(tn_main_doing)
 TN void **tn_work_slot(int32_t which, void (*end)(void *)) {
     tn_doing *w = tn_doing_now ? tn_doing_now : &tn_main_doing;
     w->end[which] = end;
@@ -617,9 +640,12 @@ static void tn_place(void) {
 // function and the line of the call it makes now. A runtime error then lists them, innermost first.
 #define TN_TRACE_MAX 1024
 TN_VAR const char *tn_trace_names; // names of the functions by number, each line one
-TN_VAR __thread int32_t tn_tr_n;
+TN_TLS(int32_t, tn_tr_n, )
+#define tn_tr_n TN_TL(tn_tr_n)
 // made at the first call that is kept: every thread has its own, and most programs keep none (16 KB a thread)
-TN_VAR __thread int64_t (*tn_tr)[2];
+typedef int64_t tn_tr_row[2];
+TN_TLS(tn_tr_row *, tn_tr, )
+#define tn_tr TN_TL(tn_tr)
 TN void tn_set_trace(const char *names) { tn_trace_names = names; }
 // at the start of a function: gives the depth to go back to when it returns
 TN int64_t tn_tr_enter(int64_t f) {
@@ -671,7 +697,8 @@ static void tn_add_trace(void) {
 static void tn_cb_unwind(void);
 // The copies for other threads that run now, newest first (tn_copy). An error in one leaves the arena it fills.
 struct tn_copy;
-TN_VAR __thread struct tn_copy *tn_copies;
+TN_TLS(struct tn_copy *, tn_copies, )
+#define tn_copies TN_TL(tn_copies)
 static void tn_copies_end(int frees);
 __attribute__((noreturn, noinline, cold)) static void tn_raise_placed(void) {
     if (tn_copies) tn_copies_end(1);
@@ -856,9 +883,18 @@ __attribute__((noreturn)) static void tn_leave(int code) {
 // A bad access ends the process, also in tests, http handlers, jobs and tasks, where other errors end only the call:
 // no memory can be trusted any more. So nothing is freed, flushed or run here; only texts that were ready are written.
 // A pipe that is full and that nobody reads holds it up, as any program that writes to it.
+#ifdef TN_TLB
+static int *tn_bad_again(void);
+#endif
 __attribute__((noreturn)) static void tn_bad(uintptr_t at, int known) {
     static int taken;
+#ifdef TN_TLB
+    int none = 0, *again_at = tn_bad_again(); // no block is made here: this runs in a signal handler
+    if (!again_at) again_at = &none;
+#define again (*again_at)
+#else
     static __thread int again;
+#endif
     static const char few[] = "{\"ok\":false,\"runtime_error\":" TN_BAD_HEAD "}}\n";
     if (again) { tn_write(2, few, sizeof few - 1); tn_leave(101); } // a second one while the code below ran
     again = 1;
@@ -906,6 +942,9 @@ __attribute__((noreturn)) static void tn_bad(uintptr_t at, int known) {
 #endif
     tn_leave(101);
 }
+#ifdef TN_TLB
+#undef again
+#endif
 static void tn_overflow(void) {
 #ifdef _WIN32
     tn_over = 1;
@@ -1325,7 +1364,8 @@ enum {
 // store of cur by the allocation before (trees 8% slower).
 // text_lo, text_span: see tn_text_put.
 typedef struct { char *cur; tn_chunk *now_chunk; char *end; tn_chunk *spare; tn_bigrec *bigs; int loaning; struct tn_lent *loans; uintptr_t text_lo, text_span; } tn_arena_state;
-TN_VAR __thread tn_arena_state tn_ar;
+TN_TLS(tn_arena_state, tn_ar, )
+#define tn_ar TN_TL(tn_ar)
 #define tn_cur (tn_ar.cur)
 #define tn_end (tn_ar.end)
 #define tn_now_chunk (tn_ar.now_chunk)
@@ -1334,7 +1374,7 @@ TN_VAR __thread tn_arena_state tn_ar;
 #define tn_loaning (tn_ar.loaning)
 #define tn_loans (tn_ar.loans)
 // Chunks of 1 MB that arenas of other threads gave back (see tn_arena_free), for the first chunk of a new arena.
-TN_VAR pthread_mutex_t tn_gspare_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER);
+TN_VAR pthread_mutex_t tn_gspare_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER);
 TN_VAR tn_chunk *tn_gspare;
 TN_VAR int tn_gspare_n;
 TN_VAR int tn_all_threads; // see tn_cores
@@ -1351,9 +1391,14 @@ static tn_chunk *tn_gspare_take(void) {
 // where the limit would be passed, so tn_alloc goes to tn_alloc_slow there. Without a limit tn_lim_max is 0 and
 // nothing else changes. tn_lim_used counts all bytes the call holds, except the tn_cur - tn_lim_base last made in
 // the current chunk; a chunk that was left counts up to its end.
-TN_VAR __thread int64_t tn_lim_max, tn_lim_used;
-TN_VAR __thread char *tn_lim_base;
-TN_VAR __thread int tn_lim_soft; // see tn_own_big
+TN_TLS(int64_t, tn_lim_max, )
+#define tn_lim_max TN_TL(tn_lim_max)
+TN_TLS(int64_t, tn_lim_used, )
+#define tn_lim_used TN_TL(tn_lim_used)
+TN_TLS(char *, tn_lim_base, )
+#define tn_lim_base TN_TL(tn_lim_base)
+TN_TLS(int, tn_lim_soft, ) // see tn_own_big
+#define tn_lim_soft TN_TL(tn_lim_soft)
 // tn_end at the end of the chunk, or earlier where the limit is
 __attribute__((unused)) static void tn_lim_cap(void) {
     if (!tn_now_chunk) return;
@@ -1507,7 +1552,8 @@ __attribute__((malloc)) TN void *tn_alloc(int64_t n) {
 typedef struct { void **v; int32_t n, cap; } tn_fstack;
 #define TN_CLASSES (TN_SMALL / 8 + 1) // freed blocks by size, in steps of 8 bytes
 typedef struct tn_frees { tn_fstack free[TN_CLASSES]; void **pend; int64_t np, pcap; int16_t used[TN_CLASSES]; uint8_t listed[TN_CLASSES]; int32_t nused; struct tn_frees *next; } tn_frees;
-TN_VAR __thread tn_frees *tn_fspare; // lists of loops that ended, emptied, for the next loop: no calloc per loop
+TN_TLS(tn_frees *, tn_fspare, ) // lists of loops that ended, emptied, for the next loop: no calloc per loop
+#define tn_fspare TN_TL(tn_fspare)
 #define TN_FREES_ON ((tn_frees *)1)
 typedef struct tn_side { char *cur, *end; tn_chunk *chunk, *bottom; tn_bigrec *bigs; char *cur0; tn_chunk *chunk0; tn_frees *f; int64_t np; struct tn_side *up, *over, *by; char *cur1; tn_chunk *chunk1; tn_frees *f1; int64_t np1; } tn_side;
 _Static_assert(sizeof(tn_side) <= 128, "tn_side must fit the slots in clif.rs and interp.rs");
@@ -1516,11 +1562,13 @@ _Static_assert(_Alignof(tn_side) <= _Alignof(uint64_t), "tn_side must be aligned
 // the marks and lists of this loop (tn_side_enter_ks), and its own ones wait in cur1, chunk1, f1, np1. `by` is the side
 // arena of that loop, whose `over` is ks. Nothing else stores into ks meanwhile: such a loop calls no function that takes it.
 // the side arenas of this thread, innermost first (see tn_home)
-TN_VAR __thread tn_side *tn_sides;
+TN_TLS(tn_side *, tn_sides, )
+#define tn_sides TN_TL(tn_sides)
 // The arena that a keep loop gives to a function that stores into its parameters' data (Facts::pkeep in fast.rs):
 // set right before the call, taken (and cleared) by the function first. A null tn_side * in the functions below
 // means the current arena: such a function called from elsewhere stores as usual.
-TN_VAR __thread tn_side *tn_ks;
+TN_TLS(tn_side *, tn_ks, )
+#define tn_ks TN_TL(tn_ks)
 // Texts in blocks of their own (records with a size below 0) that this thread made since its outermost keep loop began:
 // a hash table from block to record, for tn_young_big. It answers in the same time however many blocks a round makes.
 // A block that is missing would be taken for older data, so every place that makes or moves one calls tn_text_made;
@@ -1529,7 +1577,8 @@ TN_VAR __thread tn_side *tn_ks;
 // All blocks lie in text_lo .. text_lo + text_span (both 0: there are none), so most questions end at that test.
 typedef struct { const void *block; const tn_bigrec *rec; } tn_text_at;
 typedef struct { tn_text_at *at; int64_t cap, n; } tn_text_table; // cap: a power of 2, or 0
-TN_VAR __thread tn_text_table tn_texts;
+TN_TLS(tn_text_table, tn_texts, )
+#define tn_texts TN_TL(tn_texts)
 static int64_t tn_text_home(const void *block) { return (int64_t)((uint64_t)(uintptr_t)block * 0x9E3779B97F4A7C15u >> 24) & (tn_texts.cap - 1); }
 static int64_t tn_text_slot(const void *block) {
     int64_t i = tn_text_home(block);
@@ -1973,12 +2022,16 @@ TN tn_str *tn_chr(int64_t c, int64_t line) { if (c < 0 || c > 255) tn_panic(7, l
 #define TN_CSTR_SLOTS 16
 // One for all C units of a split build: tn_thread_memory frees them when a thread of a module ends.
 typedef struct { char *p; size_t cap; } tn_cstr_slot;
-TN_VAR _Thread_local tn_cstr_slot tn_cstr_ring[TN_CSTR_SLOTS];
-TN_VAR _Thread_local unsigned tn_cstr_next;
-TN_VAR __thread int tn_lib_depth;
+TN_TLS(tn_cstr_slot, tn_cstr_ring, [TN_CSTR_SLOTS])
+#define tn_cstr_ring TN_TL(tn_cstr_ring)
+TN_TLS(unsigned, tn_cstr_next, )
+#define tn_cstr_next TN_TL(tn_cstr_next)
+TN_TLS(int, tn_lib_depth, )
+#define tn_lib_depth TN_TL(tn_lib_depth)
 // A nested call from C must not overwrite the outer call's arguments.
 // Allocate a private set of slots only if the nested call passes a large text.
-TN_VAR _Thread_local tn_cstr_slot *tn_cstr_nested;
+TN_TLS(tn_cstr_slot *, tn_cstr_nested, )
+#define tn_cstr_nested TN_TL(tn_cstr_nested)
 static void tn_cstr_clear(tn_cstr_slot *slots) {
     for (int i = 0; i < TN_CSTR_SLOTS; i++) free(slots[i].p);
     memset(slots, 0, TN_CSTR_SLOTS * sizeof *slots);
@@ -2039,7 +2092,8 @@ TN char *tn_cstr_at(tn_str *s, char *b, int64_t k) {
 // A text that C of a standard module writes for Fledge in place: tn_module_room(n) gives room for n bytes and a
 // zero byte in the current arena, tn_module_room_end(p, k) sets the length to k <= n. When the extern fn returns p,
 // Fledge gets that text itself instead of a copy (tn_from_cstr), also with zero bytes in it.
-TN_VAR __thread tn_str *tn_ctext; // shared by the units of a release build
+TN_TLS(tn_str *, tn_ctext, ) // shared by the units of a release build
+#define tn_ctext TN_TL(tn_ctext)
 TN char *tn_module_room(int64_t n) {
     tn_str *r = tn_text(n + 1);
     r->len = (tn_len)n;
@@ -2393,7 +2447,8 @@ TN_VAR __thread int tn_nviews; // items of the host that a call sees in place (e
 #else
 #define TN_FOREIGN(p) (tn_lib_nforeign && tn_lib_is_foreign(p))
 #endif
-TN_VAR __thread int tn_lib_nforeign;
+TN_TLS(int, tn_lib_nforeign, )
+#define tn_lib_nforeign TN_TL(tn_lib_nforeign)
 static int tn_outside(const void *p);
 static void tn_loose_add(void *owner, int64_t size);
 static inline __attribute__((always_inline)) void tn_grow_rs(tn_arr *a, int64_t size, tn_side *rs) {
@@ -3191,7 +3246,7 @@ TN_VAR struct {
     int next, stop;             // atomic. Parts from `stop` on are not needed.
     unsigned char ready[TN_PARTS];
     int64_t *done, one;         // results: acc, or the address of `one` when the main thread did everything at once
-} tn_pool TN_INIT({ .lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .ended = PTHREAD_COND_INITIALIZER });
+} tn_pool TN_INIT_SYNC({ .lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .ended = PTHREAD_COND_INITIALIZER });
 
 static int tn_threads(void) {
     int known = __atomic_load_n(&tn_pool.threads, __ATOMIC_ACQUIRE);
@@ -3863,7 +3918,7 @@ TN_COLD static tn_side *tn_home(const void *p, tn_side *or) {
 // tn_loose_hi at each release.
 TN_VAR int tn_cb_ran;
 typedef struct tn_loose { struct tn_loose *next; void *owner; int64_t size; } tn_loose;
-TN_VAR pthread_mutex_t tn_loose_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER);
+TN_VAR pthread_mutex_t tn_loose_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER);
 TN_VAR tn_loose **tn_loose_tab; // lists by the 4 KB page of the owner, so that a release finds those in its range
 TN_VAR int64_t tn_loose_cap;
 TN_VAR uintptr_t tn_loose_lo; // no owner is below; none is above tn_loose_hi
@@ -4252,8 +4307,12 @@ static void tn_objc_find(void) {
 }
 // The autorelease pools that this thread pushed through Fledge, oldest first: popping one pops those above it too,
 // so their records must not pop them again (a pool pushed by others, such as the run loop, is not listed).
-TN_VAR __thread void **tn_pools;
-TN_VAR __thread int64_t tn_npools, tn_cpools;
+TN_TLS(void **, tn_pools, )
+#define tn_pools TN_TL(tn_pools)
+TN_TLS(int64_t, tn_npools, )
+#define tn_npools TN_TL(tn_npools)
+TN_TLS(int64_t, tn_cpools, )
+#define tn_cpools TN_TL(tn_cpools)
 static void tn_objc_listed(void *t) {
     if (tn_npools == tn_cpools) {
         int64_t cap = tn_cpools ? tn_cpools * 2 : 16;
@@ -4791,9 +4850,11 @@ TN void tn_thread_new(void) {
 static void tn_awake_less(void);
 TN void tn_thread_lost(void) { tn_awake_less(); }
 // the stack of the signal handler of this thread, held here, where LeakSanitizer sees it
-static __thread void *tn_alt_stack;
+TN_TLS_STATIC(void *, tn_alt_stack, )
+#define tn_alt_stack TN_TL(tn_alt_stack)
 #ifndef _WIN32
-static __thread stack_t tn_alt_before; // the one it had before (AddressSanitizer's), which it gets back at its end
+TN_TLS_STATIC(stack_t, tn_alt_before, ) // the one it had before (AddressSanitizer's), which it gets back at its end
+#define tn_alt_before TN_TL(tn_alt_before)
 #endif
 // Prepares the thread: a stack for the signal handler, so that endless recursion there is FDG1009 and not a crash.
 TN void tn_thread_init(void) {
@@ -4862,7 +4923,8 @@ TN_VAR int tn_ncaps TN_INIT(0);
 TN_VAR tn_capent *tn_capv TN_INIT(0);
 TN_VAR char *tn_caps_given TN_INIT(0);
 // the llm module's next connection: allowed by `llm` without `net` (see fdg_llm_net in std/llm.c)
-TN_VAR __thread int tn_cap_llm_next TN_INIT(0);
+TN_TLS(int, tn_cap_llm_next, )
+#define tn_cap_llm_next TN_TL(tn_cap_llm_next)
 #define TN_CAP_PATH 4096
 #ifdef _WIN32
 #define strncasecmp _strnicmp
@@ -5270,8 +5332,10 @@ static void tn_arena_free(tn_arena *a) {
 }
 // What copies left that a stack overflow ended: their memory, and blocks of malloc, each with the address of the next.
 // The place that catches the error frees it (tn_caught): the handler of the overflow cannot, as free may hang there.
-TN_VAR __thread tn_arena tn_left;
-TN_VAR __thread void *tn_left_blocks;
+TN_TLS(tn_arena, tn_left, )
+#define tn_left TN_TL(tn_left)
+TN_TLS(void *, tn_left_blocks, )
+#define tn_left_blocks TN_TL(tn_left_blocks)
 static void tn_left_free(void) {
     tn_arena_free(&tn_left);
     for (void *p = tn_left_blocks, *n; p; p = n) { n = *(void **)p; free(p); }
@@ -5318,9 +5382,10 @@ static void tn_arena_small(tn_arena *a) { tn_arena_sized(a, 1024); }
 // is used again by later callbacks, of any thread; nested ones take another. The keep loops of the code below (sides)
 // are not those of the callback. Large data that it makes for older arrays and maps: see tn_loose_add.
 typedef struct tn_cb { struct tn_cb *next; tn_arena own, before; tn_side *sides; void *fn, *ret, *mark; sigjmp_buf *guard; int frees; } tn_cb;
-TN_VAR pthread_mutex_t tn_cb_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER);
+TN_VAR pthread_mutex_t tn_cb_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER);
 TN_VAR tn_cb *tn_cb_spare;
-TN_VAR __thread tn_cb *tn_cb_top;
+TN_TLS(tn_cb *, tn_cb_top, )
+#define tn_cb_top TN_TL(tn_cb_top)
 TN void tn_cb_enter(void *fn, void *ret) {
     pthread_mutex_lock(&tn_cb_mu);
     tn_cb *c = tn_cb_spare;
@@ -5647,7 +5712,7 @@ static void tn_call_cl(void *cl, int n, int64_t a, int64_t b, int64_t c) {
 // one for it first. Who takes it to 0 found a deadlock: the main thread gets the error.
 // Channels, mutexes and atomics live until the program ends (they are small, and any thread may still use
 // one): all are in this list.
-TN_VAR pthread_mutex_t tn_handles_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER);
+TN_VAR pthread_mutex_t tn_handles_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER);
 TN_VAR void *tn_handles;
 static void *tn_handle(size_t n) {
     void **h = calloc(1, 16 + n);
@@ -5668,7 +5733,7 @@ typedef struct tn_waiter {
     int64_t line, task;
 } tn_waiter;
 TN_VAR int64_t tn_awake TN_INIT(1);
-TN_VAR pthread_mutex_t tn_dl_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER);
+TN_VAR pthread_mutex_t tn_dl_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER);
 TN_VAR tn_waiter *tn_sleepers;
 // A single snapshot for tn_tasks_over: a task can wake and park on another
 // object while we walk the list. Transitions hold that object's mutex.
@@ -5680,8 +5745,10 @@ static void tn_waiter_signal(tn_waiter *w) {
     pthread_cond_signal(&w->cv);
 }
 TN_VAR char tn_dl_msg[2048];
-TN_VAR __thread int tn_role;       // 0: main or a thread of a module, 1: a task, 2: a worker of `parallel`
-TN_VAR __thread int64_t tn_my_task; // line of the spawn of the task on this thread
+TN_TLS(int, tn_role, )       // 0: main or a thread of a module, 1: a task, 2: a worker of `parallel`
+#define tn_role TN_TL(tn_role)
+TN_TLS(int64_t, tn_my_task, ) // line of the spawn of the task on this thread
+#define tn_my_task TN_TL(tn_my_task)
 static void tn_dl_found(tn_waiter *self) {
     pthread_mutex_lock(&tn_dl_mu);
     size_t k = (size_t)snprintf(tn_dl_msg, sizeof tn_dl_msg, "deadlock: every thread waits and none can go on:");
@@ -5707,7 +5774,8 @@ static void tn_dl_found(tn_waiter *self) {
 // A task can park on a different channel for every value. Register it on its first
 // wait and keep the entry until it ends, with woken set while it runs. The deadlock
 // detector reads op, mu and line only after every thread has parked (tn_awake).
-TN_VAR __thread tn_waiter tn_task_waiter;
+TN_TLS(tn_waiter, tn_task_waiter, )
+#define tn_task_waiter TN_TL(tn_task_waiter)
 static void tn_waiter_drop(tn_waiter *w) {
     pthread_mutex_lock(&tn_dl_mu);
     for (tn_waiter **q = &tn_sleepers; *q; q = &(*q)->all) if (*q == w) { *q = w->all; break; }
@@ -5826,8 +5894,10 @@ TN void tn_thread_end(void) {
 
 // Mutexes that this thread holds, so that an error gives them free.
 typedef struct tn_mx { pthread_mutex_t mu; int held; void *owner; tn_waiter *w; int64_t v[2]; tn_arena *a; } tn_mx;
-TN_VAR __thread tn_mx *tn_held[64];
-TN_VAR __thread int tn_held_n;
+TN_TLS(tn_mx *, tn_held, [64])
+#define tn_held TN_TL(tn_held)
+TN_TLS(int, tn_held_n, )
+#define tn_held_n TN_TL(tn_held_n)
 static void tn_mx_free(tn_mx *m) {
     pthread_mutex_lock(&m->mu);
     m->held = 0; m->owner = 0;
@@ -5897,7 +5967,8 @@ static void tn_mutex_init(pthread_mutex_t *mu) {
 // Both spin a while first, since waking a thread costs more than most parts of deep recursion.
 // The cancellation request belongs to a spawn, including parts run by helpers.
 // Save and restore it when a waiting thread helps an unrelated group.
-TN_VAR __thread int *tn_stop_request;
+TN_TLS(int *, tn_stop_request, )
+#define tn_stop_request TN_TL(tn_stop_request)
 typedef struct tn_group {
     int *stop_request;
     struct tn_group *next;
@@ -5922,7 +5993,7 @@ TN_VAR struct {
     int started, idle;    // idle: workers without a group (spinning or asleep), read as a hint
     int asleep, spinning, waiting; // atomic; waiting: owners asleep in tn_q.done
     int64_t posted;       // atomic: groups put in the queue so far
-} tn_q TN_INIT({ .mu = PTHREAD_MUTEX_INITIALIZER, .work = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER });
+} tn_q TN_INIT_SYNC({ .mu = PTHREAD_MUTEX_INITIALIZER, .work = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER });
 static void tn_q_lock(void) {
     while (__atomic_exchange_n(&tn_q.spin, 1, __ATOMIC_ACQUIRE))
         for (int k = 0; __atomic_load_n(&tn_q.spin, __ATOMIC_RELAXED); k++) {
@@ -5940,7 +6011,8 @@ static void tn_q_wake_owners(void) {
 }
 // `parallel { }` blocks around the running code; deeper ones run their lines one after the other, so that deep
 // recursion splits into pieces of some size, not at every call
-TN_VAR __thread int tn_nest;
+TN_TLS(int, tn_nest, )
+#define tn_nest TN_TL(tn_nest)
 // from this depth on, the lines run as plain code (src/conc.rs asks with op 19): the same on every machine, so
 // that errors read the same; 2^16 pieces are enough for 256 cores
 #define TN_DEEP 16
@@ -6068,7 +6140,7 @@ static void *tn_worker(void *x) {
 }
 // Runs all parts of g with the pool. Raises the error of the first part that failed, after keeping what the
 // others made.
-TN_VAR pthread_once_t tn_q_once TN_INIT(PTHREAD_ONCE_INIT);
+TN_VAR pthread_once_t tn_q_once TN_INIT_SYNC(PTHREAD_ONCE_INIT);
 static void tn_q_init(void) {
     tn_mutex_init(&tn_q.mu);
     __atomic_store_n(&tn_q.started, 1, __ATOMIC_RELAXED);
@@ -6221,8 +6293,8 @@ typedef struct tn_task {
     char *err;
     tn_waiter *waiters;
 } tn_task;
-TN_VAR pthread_mutex_t tn_tk_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER); // of all tasks
-TN_VAR pthread_cond_t tn_tk_cv TN_INIT(PTHREAD_COND_INITIALIZER);
+TN_VAR pthread_mutex_t tn_tk_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER); // of all tasks
+TN_VAR pthread_cond_t tn_tk_cv TN_INIT_SYNC(PTHREAD_COND_INITIALIZER);
 TN_VAR tn_task *tn_tasks, *tn_pending;
 TN_VAR int tn_tk_idle;
 // Keeps the result of t, in `out`, in an arena of its own. Gives 0 or the error, as tn_run_guarded; the current arena is
@@ -6486,7 +6558,8 @@ typedef struct {
     unsigned history; // one bit per operation, newest first from the low end (put = 1)
     int contended;
 } tn_chan_flow;
-TN_VAR __thread tn_chan_flow tn_chan_local;
+TN_TLS(tn_chan_flow, tn_chan_local, )
+#define tn_chan_local TN_TL(tn_chan_local)
 static inline void tn_chan_op(int put) {
     tn_chan_flow *t = &tn_chan_local;
     t->run[!put] = 0;
@@ -6862,9 +6935,9 @@ static void tn_unlock(tn_mx *m, tn_arr *x, const tn_str *desc) {
 // tn_fz_lo..tn_fz_hi is reserved once. Each frozen value is a deep copy on pages of its own after tn_fz_top,
 // which are made read-only when it is done; copies of it for other threads give the address itself (tn_cp_val).
 // Frozen values live until the program ends.
-TN_VAR pthread_mutex_t tn_fz_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER);
+TN_VAR pthread_mutex_t tn_fz_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER);
 TN_VAR char *tn_fz_top, *tn_fz_cur, *tn_fz_end; // under tn_fz_mu: next free page; the value being made; writable until
-TN_VAR pthread_once_t tn_fz_once TN_INIT(PTHREAD_ONCE_INIT);
+TN_VAR pthread_once_t tn_fz_once TN_INIT_SYNC(PTHREAD_ONCE_INIT);
 static size_t tn_page_size(void) {
 #ifdef _WIN32
     SYSTEM_INFO si;
@@ -7678,17 +7751,24 @@ typedef struct {
     unsigned outer_next;
 } tn_lib_frame;
 TN_VAR int tn_lib_state;                // 0 not ready, 1 getting ready, 2 ready
-TN_VAR __thread int tn_lib_ready;       // this thread has made a call
+TN_TLS(int, tn_lib_ready, )       // this thread has made a call
+#define tn_lib_ready TN_TL(tn_lib_ready)
 // tn_lib_depth (calls of exported functions on this thread that have not returned) is defined with the string buffers
-TN_VAR __thread char *tn_lib_base;
+TN_TLS(char *, tn_lib_base, )
+#define tn_lib_base TN_TL(tn_lib_base)
 // debug libraries: which call from the host made each arena, for the message of FDG1031
-TN_VAR __thread uint64_t tn_lib_gen;   // calls from the host on this thread so far
-TN_VAR __thread uint64_t tn_lib_by_gen;
-TN_VAR __thread const char *tn_lib_by; // the exported function whose call made the current arena
-TN_VAR __thread const char *tn_lib_fn; // the exported function being entered (set by its wrapper)
+TN_TLS(uint64_t, tn_lib_gen, )   // calls from the host on this thread so far
+#define tn_lib_gen TN_TL(tn_lib_gen)
+TN_TLS(uint64_t, tn_lib_by_gen, )
+#define tn_lib_by_gen TN_TL(tn_lib_by_gen)
+TN_TLS(const char *, tn_lib_by, ) // the exported function whose call made the current arena
+#define tn_lib_by TN_TL(tn_lib_by)
+TN_TLS(const char *, tn_lib_fn, ) // the exported function being entered (set by its wrapper)
+#define tn_lib_fn TN_TL(tn_lib_fn)
 TN_VAR const char *tn_lib_prefix;      // of the functions of the library, as "geo_"
 typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; char *base; uint64_t gen; const char *by; struct tn_lent *loans; } tn_lib_arena;
-TN_VAR __thread tn_lib_arena tn_lib_other; // the arena of the call before
+TN_TLS(tn_lib_arena, tn_lib_other, ) // the arena of the call before
+#define tn_lib_other TN_TL(tn_lib_other)
 static void tn_lib_swap(void) {
     tn_lib_arena a = tn_lib_other;
     tn_lib_other = (tn_lib_arena){ tn_cur, tn_end, tn_now_chunk, tn_bigs, tn_lib_base, tn_lib_by_gen, tn_lib_by, tn_loans };
@@ -7721,9 +7801,14 @@ typedef struct { char *p; size_t n, used; uint64_t gen; const char *by; int kind
 #define TN_LIB_GRAVES 64
 #define TN_LIB_GRAVE_BYTES ((size_t)256 << 20)
 #define TN_LIB_PROTECT ((size_t)64 << 10)
-TN_VAR __thread tn_lib_grave *tn_lib_graves;
-TN_VAR __thread int tn_lib_ngraves, tn_lib_grave0;
-TN_VAR __thread size_t tn_lib_grave_bytes;
+TN_TLS(tn_lib_grave *, tn_lib_graves, )
+#define tn_lib_graves TN_TL(tn_lib_graves)
+TN_TLS(int, tn_lib_ngraves, )
+#define tn_lib_ngraves TN_TL(tn_lib_ngraves)
+TN_TLS(int, tn_lib_grave0, )
+#define tn_lib_grave0 TN_TL(tn_lib_grave0)
+TN_TLS(size_t, tn_lib_grave_bytes, )
+#define tn_lib_grave_bytes TN_TL(tn_lib_grave_bytes)
 static void tn_lib_protect(char *p, size_t n, int on) {
 #ifdef TN_ASAN
     if (on) TN_POISON(p, n); else TN_UNPOISON(p, n);
@@ -7823,10 +7908,14 @@ TN const void *tn_lib_chk_strs(const void *p, int64_t len, const char *what) {
     for (int64_t i = 0; p && i < len; i++) tn_lib_chk(x[i].ptr, what);
     return p;
 }
-TN_VAR __thread int tn_lib_status;      // of the last call: 0, 1 (an error of `fail`) or 101 (a runtime error)
-TN_VAR __thread int32_t tn_lib_code;    // the variant of an error enum, or -1
-TN_VAR __thread char tn_lib_msg[4096];
-TN_VAR __thread void *tn_lib_foreign[64];
+TN_TLS(int, tn_lib_status, )      // of the last call: 0, 1 (an error of `fail`) or 101 (a runtime error)
+#define tn_lib_status TN_TL(tn_lib_status)
+TN_TLS(int32_t, tn_lib_code, )    // the variant of an error enum, or -1
+#define tn_lib_code TN_TL(tn_lib_code)
+TN_TLS(char, tn_lib_msg, [4096])
+#define tn_lib_msg TN_TL(tn_lib_msg)
+TN_TLS(void *, tn_lib_foreign, [64])
+#define tn_lib_foreign TN_TL(tn_lib_foreign)
 // tn_lib_nforeign: at tn_grow
 TN_VAR void (*tn_lib_handler)(void *, const char *);
 TN_VAR void *tn_lib_handler_ctx;
@@ -7849,7 +7938,8 @@ TN void tn_lib_init(void) {
 // again. Their values go into chunks of their own, which no arena of a thread lists, so they stay until the
 // process ends. An initial value that reaches the library again through C would wait for itself: an error.
 TN_VAR int tn_lib_gstate; // 0 not set, 1 being set, 2 set
-TN_VAR __thread int tn_lib_gmine;
+TN_TLS(int, tn_lib_gmine, )
+#define tn_lib_gmine TN_TL(tn_lib_gmine)
 #define TN_LIB_LOOP "{\"code\":\"FDG1020\",\"message\":\"deadlock: the initial value of a global of the library calls the library again\"}"
 static void tn_lib_gset(void *x) { (void)x; tn_lib_globals(); }
 TN void tn_lib_globals_ready(void) {
@@ -8315,3 +8405,171 @@ TN void tn_co_free(tn_co *c) {
 }
 #endif // __wasi__
 #endif
+
+#ifdef TN_TLB
+// The thread-local state of programs that `build` makes on macOS (see TN_TLB): one field for each variable.
+struct tn_tlb {
+    char f_tn_err[4096];
+    jmp_buf *f_tn_part;
+    int f_tn_in_part;
+    sigjmp_buf *f_tn_guard;
+    tn_doing *f_tn_doing_now;
+    tn_doing f_tn_main_doing;
+    int32_t f_tn_tr_n;
+    tn_tr_row *f_tn_tr;
+    struct tn_copy *f_tn_copies;
+    tn_arena_state f_tn_ar;
+    int64_t f_tn_lim_max;
+    int64_t f_tn_lim_used;
+    char *f_tn_lim_base;
+    int f_tn_lim_soft;
+    tn_frees *f_tn_fspare;
+    tn_side *f_tn_sides;
+    tn_side *f_tn_ks;
+    tn_text_table f_tn_texts;
+    tn_cstr_slot f_tn_cstr_ring[TN_CSTR_SLOTS];
+    unsigned f_tn_cstr_next;
+    int f_tn_lib_depth;
+    tn_cstr_slot *f_tn_cstr_nested;
+    tn_str *f_tn_ctext;
+    int f_tn_lib_nforeign;
+    void **f_tn_pools;
+    int64_t f_tn_npools;
+    int64_t f_tn_cpools;
+    void *f_tn_alt_stack;
+    stack_t f_tn_alt_before;
+    int f_tn_cap_llm_next;
+    tn_arena f_tn_left;
+    void *f_tn_left_blocks;
+    tn_cb *f_tn_cb_top;
+    int f_tn_role;
+    int64_t f_tn_my_task;
+    tn_waiter f_tn_task_waiter;
+    tn_mx *f_tn_held[64];
+    int f_tn_held_n;
+    int *f_tn_stop_request;
+    int f_tn_nest;
+#ifdef __aarch64__
+    tn_chan_flow f_tn_chan_local;
+#endif
+    int f_tn_lib_ready;
+    char *f_tn_lib_base;
+    uint64_t f_tn_lib_gen;
+    uint64_t f_tn_lib_by_gen;
+    const char *f_tn_lib_by;
+    const char *f_tn_lib_fn;
+    tn_lib_arena f_tn_lib_other;
+    tn_lib_grave *f_tn_lib_graves;
+    int f_tn_lib_ngraves;
+    int f_tn_lib_grave0;
+    size_t f_tn_lib_grave_bytes;
+    int f_tn_lib_status;
+    int32_t f_tn_lib_code;
+    char f_tn_lib_msg[4096];
+    void *f_tn_lib_foreign[64];
+    int f_tn_lib_gmine;
+    int f_tn_bad_again;
+};
+TN_VAR pthread_key_t tn_thkey;
+static __attribute__((noinline, cold)) struct tn_tlb *tn_tlb_new(void) {
+    struct tn_tlb *t = calloc(1, sizeof *t);
+    if (!t || pthread_setspecific(tn_thkey, t)) {
+        static const char m[] = "{\"ok\":false,\"runtime_error\":{\"code\":\"FDG1010\",\"message\":\"out of memory\"}}\n";
+        tn_write(2, m, sizeof m - 1);
+        _exit(101);
+    }
+    return t;
+}
+// The block of this thread. `const`: as with `__thread`, clang may keep its address within a function; not inlined,
+// so that it stays one call that clang can keep (a call, as for `__thread` on macOS).
+static __attribute__((noinline, const)) struct tn_tlb *tn_tlb(void) {
+    struct tn_tlb *t = pthread_getspecific(tn_thkey);
+    return TN_LIKELY(t != 0) ? t : tn_tlb_new();
+}
+#define TN_TLA(T, n, d) static inline __attribute__((always_inline)) T (*tn_tl_##n(void)) d { return &tn_tlb()->f_##n; }
+TN_TLA(char, tn_err, [4096])
+TN_TLA(jmp_buf *, tn_part, )
+TN_TLA(int, tn_in_part, )
+TN_TLA(sigjmp_buf *, tn_guard, )
+TN_TLA(tn_doing *, tn_doing_now, )
+TN_TLA(tn_doing, tn_main_doing, )
+TN_TLA(int32_t, tn_tr_n, )
+TN_TLA(tn_tr_row *, tn_tr, )
+TN_TLA(struct tn_copy *, tn_copies, )
+TN_TLA(tn_arena_state, tn_ar, )
+TN_TLA(int64_t, tn_lim_max, )
+TN_TLA(int64_t, tn_lim_used, )
+TN_TLA(char *, tn_lim_base, )
+TN_TLA(int, tn_lim_soft, )
+TN_TLA(tn_frees *, tn_fspare, )
+TN_TLA(tn_side *, tn_sides, )
+TN_TLA(tn_side *, tn_ks, )
+TN_TLA(tn_text_table, tn_texts, )
+TN_TLA(tn_cstr_slot, tn_cstr_ring, [TN_CSTR_SLOTS])
+TN_TLA(unsigned, tn_cstr_next, )
+TN_TLA(int, tn_lib_depth, )
+TN_TLA(tn_cstr_slot *, tn_cstr_nested, )
+TN_TLA(tn_str *, tn_ctext, )
+TN_TLA(int, tn_lib_nforeign, )
+TN_TLA(void **, tn_pools, )
+TN_TLA(int64_t, tn_npools, )
+TN_TLA(int64_t, tn_cpools, )
+TN_TLA(void *, tn_alt_stack, )
+TN_TLA(stack_t, tn_alt_before, )
+TN_TLA(int, tn_cap_llm_next, )
+TN_TLA(tn_arena, tn_left, )
+TN_TLA(void *, tn_left_blocks, )
+TN_TLA(tn_cb *, tn_cb_top, )
+TN_TLA(int, tn_role, )
+TN_TLA(int64_t, tn_my_task, )
+TN_TLA(tn_waiter, tn_task_waiter, )
+TN_TLA(tn_mx *, tn_held, [64])
+TN_TLA(int, tn_held_n, )
+TN_TLA(int *, tn_stop_request, )
+TN_TLA(int, tn_nest, )
+#ifdef __aarch64__
+TN_TLA(tn_chan_flow, tn_chan_local, )
+#endif
+TN_TLA(int, tn_lib_ready, )
+TN_TLA(char *, tn_lib_base, )
+TN_TLA(uint64_t, tn_lib_gen, )
+TN_TLA(uint64_t, tn_lib_by_gen, )
+TN_TLA(const char *, tn_lib_by, )
+TN_TLA(const char *, tn_lib_fn, )
+TN_TLA(tn_lib_arena, tn_lib_other, )
+TN_TLA(tn_lib_grave *, tn_lib_graves, )
+TN_TLA(int, tn_lib_ngraves, )
+TN_TLA(int, tn_lib_grave0, )
+TN_TLA(size_t, tn_lib_grave_bytes, )
+TN_TLA(int, tn_lib_status, )
+TN_TLA(int32_t, tn_lib_code, )
+TN_TLA(char, tn_lib_msg, [4096])
+TN_TLA(void *, tn_lib_foreign, [64])
+TN_TLA(int, tn_lib_gmine, )
+static int *tn_bad_again(void) {
+    struct tn_tlb *t = pthread_getspecific(tn_thkey);
+    return t ? &t->f_tn_bad_again : 0;
+}
+#ifndef TN_UNIT
+// before main and before any thread: the key (the block of a thread ends with it), and the locks of the runtime
+__attribute__((constructor)) static void tn_tlb_start(void) {
+    pthread_key_create(&tn_thkey, free);
+    tn_gspare_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+    tn_pool.lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+    tn_pool.go = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
+    tn_pool.ended = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
+    tn_loose_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+    tn_cb_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+    tn_handles_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+    tn_dl_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+    tn_q.mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+    tn_q.work = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
+    tn_q.done = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
+    tn_q_once = (pthread_once_t)PTHREAD_ONCE_INIT;
+    tn_tk_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+    tn_tk_cv = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
+    tn_fz_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+    tn_fz_once = (pthread_once_t)PTHREAD_ONCE_INIT;
+}
+#endif
+#endif // TN_TLB
