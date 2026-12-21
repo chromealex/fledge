@@ -24,7 +24,7 @@
 <line class="ax" x1="610.0" y1="108" x2="610.0" y2="1260"/><text class="m" x="610.0" y="1274" text-anchor="middle">8x</text>
 <text x="160" y="205.0" text-anchor="end" font-weight="600">counter</text>
 <rect x="170" y="112" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="123">87 KB</text>
-<rect x="170" y="128" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="139">87 KB</text>
+<rect x="170" y="128" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="139">108 KB</text>
 <rect x="170" y="144" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="155">444 KB</text>
 <rect x="170" y="160" width="440.0" height="13" rx="2" fill="#5f9e8f"/><text x="615.0" y="171">35 KB</text>
 <rect x="170" y="176" width="330.0" height="13" rx="2" fill="#7a5cad"/><text x="505.0" y="187">6 KB</text>
@@ -35,8 +35,8 @@
 <rect x="170" y="256" width="440.0" height="13" rx="2" fill="#c4473a"/><text x="615.0" y="267">56 KB</text>
 <rect x="170" y="272" width="440.0" height="13" rx="2" fill="#8aa54a"/><text x="615.0" y="283">535 KB</text>
 <text x="160" y="395.0" text-anchor="end" font-weight="600">deque</text>
-<rect x="170" y="302" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="313">52 KB</text>
-<rect x="170" y="318" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="329">53 KB</text>
+<rect x="170" y="302" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="313">35 KB</text>
+<rect x="170" y="318" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="329">72 KB</text>
 <rect x="170" y="334" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="345">426 KB</text>
 <rect x="170" y="350" width="440.0" height="13" rx="2" fill="#5f9e8f"/><text x="615.0" y="361">34 KB</text>
 <rect x="170" y="366" width="275.0" height="13" rx="2" fill="#7a5cad"/><text x="450.0" y="377">5 KB</text>
@@ -47,8 +47,8 @@
 <rect x="170" y="446" width="440.0" height="13" rx="2" fill="#c4473a"/><text x="615.0" y="457">438 KB</text>
 <rect x="170" y="462" width="440.0" height="13" rx="2" fill="#8aa54a"/><text x="615.0" y="473">517 KB</text>
 <text x="160" y="585.0" text-anchor="end" font-weight="600">heap</text>
-<rect x="170" y="492" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="503">52 KB</text>
-<rect x="170" y="508" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="519">53 KB</text>
+<rect x="170" y="492" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="503">51 KB</text>
+<rect x="170" y="508" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="519">74 KB</text>
 <rect x="170" y="524" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="535">426 KB</text>
 <rect x="170" y="540" width="440.0" height="13" rx="2" fill="#5f9e8f"/><text x="615.0" y="551">34 KB</text>
 <rect x="170" y="556" width="275.0" height="13" rx="2" fill="#7a5cad"/><text x="450.0" y="567">5 KB</text>
@@ -59,8 +59,8 @@
 <rect x="170" y="636" width="440.0" height="13" rx="2" fill="#c4473a"/><text x="615.0" y="647">229 KB</text>
 <rect x="170" y="652" width="440.0" height="13" rx="2" fill="#8aa54a"/><text x="615.0" y="663">517 KB</text>
 <text x="160" y="775.0" text-anchor="end" font-weight="600">lru</text>
-<rect x="170" y="682" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="693">53 KB</text>
-<rect x="170" y="698" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="709">53 KB</text>
+<rect x="170" y="682" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="693">69 KB</text>
+<rect x="170" y="698" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="709">73 KB</text>
 <rect x="170" y="714" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="725">443 KB</text>
 <rect x="170" y="730" width="440.0" height="13" rx="2" fill="#5f9e8f"/><text x="615.0" y="741">35 KB</text>
 <rect x="170" y="746" width="165.0" height="13" rx="2" fill="#7a5cad"/><text x="340.0" y="757">6 KB</text>
@@ -71,8 +71,8 @@
 <rect x="170" y="826" width="440.0" height="13" rx="2" fill="#c4473a"/><text x="615.0" y="837">56 KB</text>
 <rect x="170" y="842" width="440.0" height="13" rx="2" fill="#8aa54a"/><text x="615.0" y="853">538 KB</text>
 <text x="160" y="965.0" text-anchor="end" font-weight="600">set</text>
-<rect x="170" y="872" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="883">52 KB</text>
-<rect x="170" y="888" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="899">53 KB</text>
+<rect x="170" y="872" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="883">35 KB</text>
+<rect x="170" y="888" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="899">73 KB</text>
 <rect x="170" y="904" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="915">426 KB</text>
 <rect x="170" y="920" width="440.0" height="13" rx="2" fill="#5f9e8f"/><text x="615.0" y="931">34 KB</text>
 <rect x="170" y="936" width="275.0" height="13" rx="2" fill="#7a5cad"/><text x="450.0" y="947">5 KB</text>
@@ -83,8 +83,8 @@
 <rect x="170" y="1016" width="440.0" height="13" rx="2" fill="#c4473a"/><text x="615.0" y="1027">52 KB</text>
 <rect x="170" y="1032" width="440.0" height="13" rx="2" fill="#8aa54a"/><text x="615.0" y="1043">517 KB</text>
 <text x="160" y="1155.0" text-anchor="end" font-weight="600">sorted_map</text>
-<rect x="170" y="1062" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="1073">70 KB</text>
-<rect x="170" y="1078" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="1089">53 KB</text>
+<rect x="170" y="1062" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="1073">69 KB</text>
+<rect x="170" y="1078" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="1089">73 KB</text>
 <rect x="170" y="1094" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="1105">442 KB</text>
 <rect x="170" y="1110" width="440.0" height="13" rx="2" fill="#5f9e8f"/><text x="615.0" y="1121">33 KB</text>
 <rect x="170" y="1126" width="165.0" height="13" rx="2" fill="#7a5cad"/><text x="340.0" y="1137">6 KB</text>
@@ -92,5 +92,5 @@
 <rect x="170" y="1158" width="55.0" height="13" rx="2" fill="#c99a2e"/><text x="230.0" y="1169" font-weight="600">2 KB</text>
 <rect x="170" y="1174" width="440.0" height="13" rx="2" fill="#d07fb0"/><text x="615.0" y="1185">5743 KB</text>
 <rect x="170" y="1190" width="440.0" height="13" rx="2" fill="#6aa6c0"/><text x="615.0" y="1201">2393 KB</text>
-<text class="m" x="700" y="1296" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.9; best of 5 runs</text>
+<text class="m" x="700" y="1296" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.9; best of 5 runs; Fledge sizes: 21 December 2026, bench/sizes.py</text>
 </svg>

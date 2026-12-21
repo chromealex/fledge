@@ -26,16 +26,16 @@
    "pipeline": {"Fledge release": 21.1, "Fledge release, 1 thread": 20.3, "Fledge fast": 57.8, "Rust": 20.5, "C": 20.2, "C++": 20.3, "C#": 55.9, "C# AOT": 44.5, "Java": 62.2, "Kotlin": 775, "Go": 23.9, "Swift": 20.6, "Zig": 20.6, "Zig fast": 20.4}
   },
   "size_kb": {
-   "fib": {"Fledge release": 36.52, "Fledge fast": 70.82, "Rust": 459.6, "C": 32.66, "C++": 35.21, "ASM ARM": 32.68, "ASM ARM opt": 32.69, "Zero": 52.6, "C#": 4.5, "C# AOT": 1207.0, "Java": 0.793, "Kotlin": 5742.0, "Go": 2357.0, "Swift": 49.52, "Zig": 516.2, "Zig fast": 387.6},
-   "sieve": {"Fledge release": 35.8, "Fledge fast": 71.8, "Rust": 459.6, "C": 32.7, "C++": 35.35, "ASM ARM": 32.77, "ASM ARM opt": 32.92, "C#": 4.5, "C# AOT": 1207.0, "Java": 0.8379, "Kotlin": 5742.0, "Go": 2357.0, "Swift": 49.79, "Zig": 516.1, "Zig fast": 387.6},
-   "matmul": {"Fledge release": 36.04, "Fledge fast": 92.08, "Rust": 460.0, "C": 32.73, "C++": 35.26, "ASM ARM": 32.86, "ASM ARM opt": 32.86, "C#": 5.0, "C# AOT": 1223.0, "Java": 0.9727, "Kotlin": 5742.0, "Go": 2357.0, "Swift": 50.46, "Zig": 517.0, "Zig fast": 387.6},
-   "nbody": {"Fledge release": 35.65, "Fledge fast": 71.65, "Rust": 460.0, "C": 32.65, "C++": 35.2, "ASM ARM": 49.02, "ASM ARM opt": 48.95, "C#": 6.0, "C# AOT": 1223.0, "Java": 2.279, "Kotlin": 5745.0, "Go": 2357.0, "Swift": 52.37, "Zig": 516.3, "Zig fast": 387.5},
-   "collatz": {"Fledge release": 51, "Fledge fast": 51, "Rust": 460, "C": 32.7, "C++": 35.2, "ASM ARM": 32.8, "ASM ARM opt": 32.7, "Zero": 52.5, "C#": 4.5, "C# AOT": 1210, "Java": 0.853, "Kotlin": 5740, "Go": 2360, "Swift": 49.5, "Zig": 516, "Zig fast": 388},
-   "words": {"Fledge release": 69, "Fledge fast": 71, "Rust": 479, "C": 33, "C++": 39, "C#": 6.5, "C# AOT": 1580, "Java": 2.01, "Kotlin": 5750, "Go": 2380, "Swift": 57.9, "Zig": 535, "Zig fast": 405},
-   "trees": {"Fledge release": 56.18, "Fledge fast": 72.18, "Rust": 459.9, "C": 32.79, "C++": 35.4, "C#": 7.0, "C# AOT": 1207.0, "Java": 1.961, "Kotlin": 5744.0, "Go": 2373.0, "Swift": 51.48, "Zig": 517.1, "Zig fast": 388.4},
-   "sort": {"Fledge release": 70.02, "Fledge fast": 90.38, "Rust": 479.7, "C": 32.9, "C++": 37.51, "C#": 8.0, "C# AOT": 1256.0, "Java": 2.411, "Kotlin": 5747.0, "Go": 2374.0, "Swift": 54.07, "Zig": 551.3, "Zig fast": 421.1},
-   "text": {"Fledge release": 69, "Fledge fast": 70, "Rust": 477, "C": 32.9, "C++": 37.7, "C#": 5.5, "C# AOT": 1220, "Java": 1.54, "Kotlin": 5740, "Go": 2410, "Swift": 56.1, "Zig": 518, "Zig fast": 389},
-   "pipeline": {"Fledge release": 53, "Fledge fast": 52, "Rust": 460, "C": 32.7, "C++": 35.4, "C#": 5.5, "C# AOT": 1240, "Java": 1.39, "Kotlin": 5740, "Go": 2360, "Swift": 50.3, "Zig": 516, "Zig fast": 388}
+   "fib": {"Fledge release": 34.74, "Fledge fast": 70.82, "Rust": 459.6, "C": 32.66, "C++": 35.21, "ASM ARM": 32.68, "ASM ARM opt": 32.69, "Zero": 52.6, "C#": 4.5, "C# AOT": 1207.0, "Java": 0.793, "Kotlin": 5742.0, "Go": 2357.0, "Swift": 49.52, "Zig": 516.2, "Zig fast": 387.6},
+   "sieve": {"Fledge release": 34.8, "Fledge fast": 71.8, "Rust": 459.6, "C": 32.7, "C++": 35.35, "ASM ARM": 32.77, "ASM ARM opt": 32.92, "C#": 4.5, "C# AOT": 1207.0, "Java": 0.8379, "Kotlin": 5742.0, "Go": 2357.0, "Swift": 49.79, "Zig": 516.1, "Zig fast": 387.6},
+   "matmul": {"Fledge release": 34.81, "Fledge fast": 92.08, "Rust": 460.0, "C": 32.73, "C++": 35.26, "ASM ARM": 32.86, "ASM ARM opt": 32.86, "C#": 5.0, "C# AOT": 1223.0, "Java": 0.9727, "Kotlin": 5742.0, "Go": 2357.0, "Swift": 50.46, "Zig": 517.0, "Zig fast": 387.6},
+   "nbody": {"Fledge release": 34.79, "Fledge fast": 71.65, "Rust": 460.0, "C": 32.65, "C++": 35.2, "ASM ARM": 49.02, "ASM ARM opt": 48.95, "C#": 6.0, "C# AOT": 1223.0, "Java": 2.279, "Kotlin": 5745.0, "Go": 2357.0, "Swift": 52.37, "Zig": 516.3, "Zig fast": 387.5},
+   "collatz": {"Fledge release": 34.72, "Fledge fast": 70.81, "Rust": 460, "C": 32.7, "C++": 35.2, "ASM ARM": 32.8, "ASM ARM opt": 32.7, "Zero": 52.5, "C#": 4.5, "C# AOT": 1210, "Java": 0.853, "Kotlin": 5740, "Go": 2360, "Swift": 49.5, "Zig": 516, "Zig fast": 388},
+   "words": {"Fledge release": 51.37, "Fledge fast": 91.32, "Rust": 479, "C": 33, "C++": 39, "C#": 6.5, "C# AOT": 1580, "Java": 2.01, "Kotlin": 5750, "Go": 2380, "Swift": 57.9, "Zig": 535, "Zig fast": 405},
+   "trees": {"Fledge release": 51.04, "Fledge fast": 72.18, "Rust": 459.9, "C": 32.79, "C++": 35.4, "C#": 7.0, "C# AOT": 1207.0, "Java": 1.961, "Kotlin": 5744.0, "Go": 2373.0, "Swift": 51.48, "Zig": 517.1, "Zig fast": 388.4},
+   "sort": {"Fledge release": 68.18, "Fledge fast": 90.38, "Rust": 479.7, "C": 32.9, "C++": 37.51, "C#": 8.0, "C# AOT": 1256.0, "Java": 2.411, "Kotlin": 5747.0, "Go": 2374.0, "Swift": 54.07, "Zig": 551.3, "Zig fast": 421.1},
+   "text": {"Fledge release": 51.38, "Fledge fast": 91.16, "Rust": 477, "C": 32.9, "C++": 37.7, "C#": 5.5, "C# AOT": 1220, "Java": 1.54, "Kotlin": 5740, "Go": 2410, "Swift": 56.1, "Zig": 518, "Zig fast": 389},
+   "pipeline": {"Fledge release": 51.8, "Fledge fast": 71.69, "Rust": 460, "C": 32.7, "C++": 35.4, "C#": 5.5, "C# AOT": 1240, "Java": 1.39, "Kotlin": 5740, "Go": 2360, "Swift": 50.3, "Zig": 516, "Zig fast": 388}
   },
   "noise": {
    "fib": {"ASM ARM": 0.009683, "ASM ARM opt": 0.01492, "C++": 0.007742, "Rust": 0.009254, "Fledge release": 0.00678, "Fledge fast": 0.001329, "C#": 0.008682, "C# AOT": 0.01173, "Java": 0.01446, "Kotlin": 0.01299, "Go": 0.005398, "Swift": 0.005591, "Zig": 0.008457, "Zig fast": 0.01193, "Fledge release, 1 thread": 0.009548, "C": 0.01906},
@@ -45,7 +45,8 @@
    "sort": {"C++": 0.002701, "Rust": 0.02338, "Fledge release": 0.04889, "Fledge fast": 0.04635, "C#": 0.01361, "C# AOT": 0.01028, "Java": 0.01339, "Kotlin": 0.03211, "Go": 0.01682, "Swift": 0.007246, "Zig": 0.0303, "Zig fast": 0.04324, "Fledge release, 1 thread": 0.03939, "C": 0.006732},
    "trees": {"C++": 0.06082, "Rust": 0.008354, "Fledge release": 0.02312, "Fledge fast": 0.01113, "C#": 0.01073, "C# AOT": 0.0114, "Java": 0.0419, "Kotlin": 0.03632, "Go": 0.02538, "Swift": 0.04245, "Zig": 0.02263, "Zig fast": 0.01778, "Fledge release, 1 thread": 0.008191, "C": 0.00978}
   },
-  "again": {"fib": "21 December 2026, load 13-8, median of 7", "matmul": "21 December 2026, load 13-8, median of 7", "nbody": "21 December 2026, load 13-8, median of 7", "sieve": "21 December 2026, load 13-8, median of 7", "sort": "21 December 2026, load 13-8, median of 7", "trees": "21 December 2026, load 13-8, median of 7"}
+  "again": {"fib": "21 December 2026, load 13-8, median of 7", "matmul": "21 December 2026, load 13-8, median of 7", "nbody": "21 December 2026, load 13-8, median of 7", "sieve": "21 December 2026, load 13-8, median of 7", "sort": "21 December 2026, load 13-8, median of 7", "trees": "21 December 2026, load 13-8, median of 7"},
+  "size_measured": "21 December 2026, bench/sizes.py"
  },
  "scripting": {
   "measured": "Apple M3 Ultra, macOS 15.6, 18 December 2026, load 8-11, median of 5",

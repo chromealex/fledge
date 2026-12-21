@@ -122,6 +122,11 @@ def load(path):
         return json.load(f)
 
 
+def size_again(part):
+    """the Fledge columns of the size tables, when bench/sizes.py measured them again later"""
+    return f"; Fledge sizes: {part['size_measured']}" if "size_measured" in part else ""
+
+
 def measured(part):
     """machine, date and load of a part of programs.json, with the programs that were measured again later"""
     again = {}
@@ -860,10 +865,10 @@ def tables():
     return {
         "run-time-m3": (table(c["time_s"], MAIN, label, noise=c.get("noise")), cap(c)),
         "memory-m3": (table(c["memory_mb"], MAIN, label), cap(c)),
-        "size-m3": (table(c["size_kb"], MAIN, label), cap(c)),
+        "size-m3": (table(c["size_kb"], MAIN, label), cap(c) + size_again(c)),
         "langs-run-time-m3": (table(c["time_s"], LANGS, label, noise=c.get("noise")), cap(c)),
         "langs-memory-m3": (table(c["memory_mb"], LANGS, label), cap(c)),
-        "langs-size-m3": (table(c["size_kb"], LANGS, label), cap(c)),
+        "langs-size-m3": (table(c["size_kb"], LANGS, label), cap(c) + size_again(c)),
         "tokens": (token_table(), None),
         "scripting-run-time": (table(only(s["time_s"], False), RUNTIMES, noise=s.get("noise")), cap(s)),
         "scripting-startup": (table(only(s["time_s"], True), RUNTIMES, hello, 1000, s.get("noise")), cap(s)),

@@ -28,14 +28,14 @@ is outside this comparison. Size includes managed packages without their runtime
 | Image size | 10 | 1 | 2 | 0 | 0 | 7 |
 | Latency | 10 | 3 | 0 | 0 | 2 | 5 |
 | Lines | 108 | 34 | 1 | 7 | 2 | 64 |
-| Memory | 287 | 81 | 12 | 13 | 12 | 169 |
-| Program size | 98 | 20 | 0 | 4 | 0 | 74 |
+| Memory | 287 | 82 | 12 | 13 | 12 | 168 |
+| Program size | 98 | 20 | 0 | 4 | 3 | 71 |
 | Run time | 449 | 257 | 17 | 6 | 20 | 149 |
 | Speedup | 20 | 13 | 0 | 1 | 1 | 5 |
 | Startup | 3 | 0 | 0 | 0 | 0 | 3 |
 | Throughput | 13 | 3 | 0 | 0 | 1 | 9 |
 | Tokens | 162 | 87 | 6 | 2 | 8 | 59 |
-| **Total** | 1216 | 529 | 42 | 39 | 52 | 554 |
+| **Total** | 1216 | 530 | 42 | 39 | 55 | 550 |
 
 ## Results by page
 
@@ -48,7 +48,7 @@ is outside this comparison. Size includes managed packages without their runtime
 | bench/flagship/README.md | 21 | 16 | 2 | 1 | 0 | 2 |
 | bench/generics/README.md | 6 | 2 | 0 | 0 | 1 | 3 |
 | bench/jobs/README.md | 12 | 9 | 0 | 1 | 0 | 2 |
-| bench/modules/README.md | 593 | 228 | 19 | 16 | 22 | 308 |
+| bench/modules/README.md | 593 | 228 | 19 | 16 | 25 | 305 |
 | bench/parallel/README.md | 190 | 111 | 5 | 1 | 3 | 70 |
 | bench/public/awfy/README.md | 56 | 23 | 2 | 1 | 4 | 26 |
 | bench/public/clbg/README.md | 20 | 1 | 0 | 3 | 0 | 16 |
@@ -57,11 +57,11 @@ is outside this comparison. Size includes managed packages without their runtime
 | bench/public/multipl-e/README.md | 2 | 0 | 0 | 1 | 0 | 1 |
 | bench/public/plb2/README.md | 16 | 11 | 0 | 0 | 0 | 5 |
 | bench/public/rosetta/README.md | 12 | 4 | 0 | 0 | 0 | 8 |
-| bench/public/techempower/README.md | 7 | 2 | 0 | 0 | 0 | 5 |
+| bench/public/techempower/README.md | 7 | 3 | 0 | 0 | 0 | 4 |
 | bench/shaders/README.md | 30 | 11 | 0 | 7 | 4 | 8 |
 | bench/shaders/real/README.md | 28 | 10 | 4 | 0 | 6 | 8 |
 | bench/threads/README.md | 12 | 6 | 0 | 0 | 1 | 5 |
-| **Total** | 1216 | 529 | 42 | 39 | 52 | 554 |
+| **Total** | 1216 | 530 | 42 | 39 | 55 | 550 |
 
 ## Website charts, counted separately
 
@@ -126,7 +126,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | Column | all | win | narrow win | equal | narrow loss | loss |
 |---|---:|---:|---:|---:|---:|---:|
 | fledge | 547 | 192 | 20 | 25 | 32 | 278 |
-| fledge --release | 282 | 104 | 9 | 11 | 17 | 141 |
+| fledge --release | 282 | 104 | 9 | 11 | 20 | 138 |
 | fledge --release no-asm | 20 | 0 | 4 | 0 | 5 | 11 |
 | fledge --release, 1 thread | 14 | 9 | 1 | 0 | 0 | 4 |
 | fledge after | 6 | 0 | 1 | 0 | 0 | 5 |
@@ -137,7 +137,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | fledge interp | 338 | 125 | 6 | 1 | 3 | 203 |
 | fledge jit | 16 | 5 | 0 | 0 | 0 | 11 |
 | fledge json | 2 | 0 | 0 | 0 | 2 | 0 |
-| fledge release | 270 | 84 | 12 | 9 | 14 | 151 |
+| fledge release | 270 | 85 | 12 | 9 | 14 | 150 |
 | fledge release after | 6 | 1 | 0 | 0 | 1 | 4 |
 | fledge release before | 6 | 0 | 0 | 0 | 0 | 6 |
 | fledge release, 1 thread | 20 | 4 | 0 | 2 | 2 | 12 |
@@ -149,7 +149,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 ## Strict memory target
 
 - Below C in 18 of 98 rows that include it.
-- Below Rust in 61 of 140 rows that include it.
+- Below Rust in 62 of 140 rows that include it.
 
 ## Build below first place (6 rows)
 
@@ -272,7 +272,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.023x (tie) | lines | bench/shaders/real/README.md:259 source, lines | deferred | 44 | fledge | 43 | slang | 33 |
 | 1.019x (tie) | lines | bench/shaders/README.md:106 shaders: source, lines | pbr | 53 | fledge | 52 | glsl, hlsl | 10.7 |
 
-## Memory below first place (181 rows)
+## Memory below first place (180 rows)
 
 | gap | unit | table and source line | row | Fledge | mode | rival | best is | load |
 |---:|---|---|---|---:|---|---:|---|---|
@@ -386,7 +386,6 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.896x | MB | bench/modules/README.md:1961 postgres: Compiled: peak memory, MB | insert | 7.62 | fledge --release | 4.02 | c | 12 |
 | 1.883x | MB | bench/modules/README.md:1079 unicode: peak memory, compiled | nfc | 67.8 | fledge --release | 36 | rust | 15.6 |
 | 1.861x | MB | bench/parallel/README.md:470 scripting: peak memory at 28 threads, MB | pmap | 49.5 | Fledge run | 26.6 | PHP | 11-38 |
-| 1.802x | MB | bench/public/techempower/README.md:69 Results: server memory | memory after the tests, MB (largest server) | 82 | Fledge release | 45.5 | axum (Rust) | 76.1-13.6 |
 | 1.791x | MB | bench/public/awfy/README.md:231 Are We Fast Yet, interpreters: peak memory, MB | Storage 1 x 1000 | 7.7 | Fledge interp | 4.3 | LuaJIT | 6-50 |
 | 1.765x | MB | bench/modules/README.md:1649 crypto: Interpreters: peak memory, MB | encrypt | 161 | fledge run | 91.2 | php | 11 |
 | 1.734x | MB | bench/modules/README.md:1650 crypto: Interpreters: peak memory, MB | hash | 133 | fledge interp | 76.7 | python | 11 |
@@ -462,80 +461,80 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 
 | gap | unit | table and source line | row | Fledge | mode | rival | best is | load |
 |---:|---|---|---|---:|---|---:|---|---|
-| 162.000x | KB | bench/modules/README.md:198 regex: program size | replace | 162 | fledge --release | 1 | Java | 6.9 |
-| 126.000x | KB | bench/modules/README.md:195 regex: program size | captures | 126 | fledge --release | 1 | Java | 6.9 |
+| 152.000x | KB | bench/modules/README.md:198 regex: program size | replace | 152 | fledge --release | 1 | Java | 6.9 |
+| 119.000x | KB | bench/modules/README.md:195 regex: program size | captures | 119 | fledge --release | 1 | Java | 6.9 |
 | 119.000x | KB | bench/modules/README.md:2072 json: program size | parse | 119 | fledge --release | 1 | Java | 12.5 |
-| 108.000x | KB | bench/modules/README.md:196 regex: program size | ignorecase | 108 | fledge --release | 1 | Java | 6.9 |
-| 108.000x | KB | bench/modules/README.md:197 regex: program size | ips | 108 | fledge --release | 1 | Java | 6.9 |
+| 103.000x | KB | bench/modules/README.md:196 regex: program size | ignorecase | 103 | fledge --release | 1 | Java | 6.9 |
+| 103.000x | KB | bench/modules/README.md:197 regex: program size | ips | 103 | fledge --release | 1 | Java | 6.9 |
 | 87.000x | KB | bench/modules/README.md:2451 collections: program size | counter | 87 | fledge --release | 1 | Java | 12.9 |
-| 78.333x | KB | bench/modules/README.md:406 http server (compiled): size | binary, KB | 235 | fledge --release | 3 | Java | 11 |
 | 61.333x | KB | bench/modules/README.md:2074 json: program size | write | 184 | fledge --release | 3 | Java | 12.5 |
-| 59.789x | KB | bench/README.md:407 Program size against C#, Java, Kotlin, Go, Swift, Zig | collatz, 5M | 51 | Fledge release | 0.853 | Java | 14-31 |
-| 52.000x | KB | bench/modules/README.md:2452 collections: program size | deque | 52 | fledge --release | 1 | Java | 12.9 |
-| 52.000x | KB | bench/modules/README.md:2453 collections: program size | heap | 52 | fledge --release | 1 | Java | 12.9 |
-| 52.000x | KB | bench/modules/README.md:2455 collections: program size | set | 52 | fledge --release | 1 | Java | 12.9 |
-| 46.028x | KB | bench/README.md:403 Program size against C#, Java, Kotlin, Go, Swift, Zig | fib(42) | 36.5 | Fledge release | 0.793 | Java | 14-31 |
-| 45.500x | KB | bench/modules/README.md:1878 sqlite: Compiled: size of the program, KB | insert | 91 | fledge --release | 2 | Java | 11 |
-| 44.805x | KB | bench/README.md:411 Program size against C#, Java, Kotlin, Go, Swift, Zig | text | 69 | Fledge release | 1.54 | Java | 14-31 |
-| 44.500x | KB | bench/modules/README.md:1880 sqlite: Compiled: size of the program, KB | query | 89 | fledge --release | 2 | Java | 11 |
-| 42.721x | KB | bench/README.md:404 Program size against C#, Java, Kotlin, Go, Swift, Zig | sieve, 50M | 35.8 | Fledge release | 0.838 | Java | 14-31 |
+| 61.000x | KB | bench/modules/README.md:1878 sqlite: Compiled: size of the program, KB | insert | 122 | fledge --release | 2 | Java | 11 |
+| 53.000x | KB | bench/modules/README.md:1879 sqlite: Compiled: size of the program, KB | lookup | 106 | fledge --release | 2 | Java | 11 |
+| 53.000x | KB | bench/modules/README.md:1880 sqlite: Compiled: size of the program, KB | query | 106 | fledge --release | 2 | Java | 11 |
+| 51.000x | KB | bench/modules/README.md:2453 collections: program size | heap | 51 | fledge --release | 1 | Java | 12.9 |
+| 45.667x | KB | bench/modules/README.md:406 http server (compiled): size | binary, KB | 137 | fledge --release | 3 | Java | 11 |
+| 43.758x | KB | bench/README.md:403 Program size against C#, Java, Kotlin, Go, Swift, Zig | fib(42) | 34.7 | Fledge release | 0.793 | Java | 14-31 |
 | 42.250x | KB | bench/modules/README.md:2073 json: program size | read | 169 | fledge --release | 4 | Java | 12.5 |
-| 38.129x | KB | bench/README.md:412 Program size against C#, Java, Kotlin, Go, Swift, Zig | pipeline | 53 | Fledge release | 1.39 | Java | 14-31 |
-| 36.999x | KB | bench/README.md:405 Program size against C#, Java, Kotlin, Go, Swift, Zig | matrix multiply, 800x800 | 36 | Fledge release | 0.973 | Java | 14-31 |
-| 36.500x | KB | bench/modules/README.md:1879 sqlite: Compiled: size of the program, KB | lookup | 73 | fledge --release | 2 | Java | 11 |
-| 35.000x | KB | bench/modules/README.md:2456 collections: program size | sorted_map | 70 | fledge --release | 2 | Java | 12.9 |
-| 34.328x | KB | bench/README.md:408 Program size against C#, Java, Kotlin, Go, Swift, Zig | words | 69 | Fledge release | 2.01 | Java | 14-31 |
-| 29.046x | KB | bench/README.md:410 Program size against C#, Java, Kotlin, Go, Swift, Zig | sort | 70 | Fledge release | 2.41 | Java | 14-31 |
-| 28.673x | KB | bench/README.md:409 Program size against C#, Java, Kotlin, Go, Swift, Zig | trees | 56.2 | Fledge release | 1.96 | Java | 14-31 |
-| 26.500x | KB | bench/modules/README.md:2454 collections: program size | lru | 53 | fledge --release | 2 | Java | 12.9 |
-| 15.614x | KB | bench/README.md:406 Program size against C#, Java, Kotlin, Go, Swift, Zig | n-body, 5M steps | 35.6 | Fledge release | 2.28 | Java | 14-31 |
-| 10.486x | KB | bench/modules/README.md:724 llm (compiled): size | binary, KB | 367 | fledge --release | 35 | c | 15 |
-| 7.061x | KB | bench/modules/README.md:659 mail (compiled): size | binary, KB | 233 | fledge --release | 33 | c | 12 |
-| 2.818x | KB | bench/modules/README.md:1558 terminal: size of the program, KB | term | 93 | fledge --release | 33 | c | 5.8 |
-| 2.727x | KB | bench/modules/README.md:954 encoding: program size | base64 | 90 | fledge --release | 33 | c | 9.9 |
-| 2.727x | KB | bench/modules/README.md:1176 vector: size of the program, KB | vec | 90 | fledge --release | 33 | c | 6.6 |
-| 2.727x | KB | bench/modules/README.md:1984 postgres: Compiled: size of the program, KB | lookup | 90 | fledge --release | 33 | c | 12 |
-| 2.647x | KB | bench/modules/README.md:1983 postgres: Compiled: size of the program, KB | insert | 90 | fledge --release | 34 | c | 12 |
-| 2.647x | KB | bench/modules/README.md:1985 postgres: Compiled: size of the program, KB | query | 90 | fledge --release | 34 | c | 12 |
-| 2.242x | KB | bench/modules/README.md:955 encoding: program size | hex | 74 | fledge --release | 33 | c | 9.9 |
-| 2.152x | KB | bench/modules/README.md:956 encoding: program size | numbers | 71 | fledge --release | 33 | c | 9.9 |
-| 2.152x | KB | bench/modules/README.md:1775 zip: Compiled: size of the program, KB | decompress | 71 | fledge --release | 33 | c | 16 |
-| 2.128x | KB | bench/README.md:308 Size of the built program, Apple M3 Ultra | sort | 70 | Fledge release | 32.9 | C | 14-31 |
-| 2.121x | KB | bench/modules/README.md:1023 time: program size | parse | 70 | fledge --release | 33 | c | 14.6 |
-| 2.121x | KB | bench/modules/README.md:1481 window: size of the program, KB | draw | 70 | fledge --release | 33 | c | 31.4 |
-| 2.121x | KB | bench/modules/README.md:2199 fs: program size | walk | 70 | fledge --release | 33 | c | 17.1 |
-| 2.118x | KB | bench/modules/README.md:1773 zip: Compiled: size of the program, KB | archive | 72 | fledge --release | 34 | c | 16 |
-| 2.097x | KB | bench/README.md:309 Size of the built program, Apple M3 Ultra | text | 69 | Fledge release | 32.9 | C | 14-31 |
-| 2.091x | KB | bench/README.md:306 Size of the built program, Apple M3 Ultra | words | 69 | Fledge release | 33 | C | 14-31 |
-| 2.088x | KB | bench/modules/README.md:1774 zip: Compiled: size of the program, KB | compress | 71 | fledge --release | 34 | c | 16 |
-| 1.713x | KB | bench/README.md:307 Size of the built program, Apple M3 Ultra | trees | 56.2 | Fledge release | 32.8 | C | 14-31 |
-| 1.636x | KB | bench/modules/README.md:1662 crypto: Compiled: size of the program, KB | hash | 54 | fledge --release | 33 | c | 11 |
-| 1.623x | KB | bench/README.md:477 Fledge vs Zero 0.3.4: program size | fib(42) | 54.2 | Fledge release | 33.4 | C | 11-20 |
-| 1.621x | KB | bench/README.md:310 Size of the built program, Apple M3 Ultra | pipeline | 53 | Fledge release | 32.7 | C | 14-31 |
-| 1.606x | KB | bench/modules/README.md:1393 audio: size of the program, KB | snd | 53 | fledge --release | 33 | c | 20.6 |
+| 41.527x | KB | bench/README.md:404 Program size against C#, Java, Kotlin, Go, Swift, Zig | sieve, 50M | 34.8 | Fledge release | 0.838 | Java | 14-31 |
+| 40.680x | KB | bench/README.md:407 Program size against C#, Java, Kotlin, Go, Swift, Zig | collatz, 5M | 34.7 | Fledge release | 0.853 | Java | 14-31 |
+| 37.266x | KB | bench/README.md:412 Program size against C#, Java, Kotlin, Go, Swift, Zig | pipeline | 51.8 | Fledge release | 1.39 | Java | 14-31 |
+| 35.766x | KB | bench/README.md:405 Program size against C#, Java, Kotlin, Go, Swift, Zig | matrix multiply, 800x800 | 34.8 | Fledge release | 0.973 | Java | 14-31 |
+| 35.000x | KB | bench/modules/README.md:2452 collections: program size | deque | 35 | fledge --release | 1 | Java | 12.9 |
+| 35.000x | KB | bench/modules/README.md:2455 collections: program size | set | 35 | fledge --release | 1 | Java | 12.9 |
+| 34.500x | KB | bench/modules/README.md:2454 collections: program size | lru | 69 | fledge --release | 2 | Java | 12.9 |
+| 34.500x | KB | bench/modules/README.md:2456 collections: program size | sorted_map | 69 | fledge --release | 2 | Java | 12.9 |
+| 33.377x | KB | bench/README.md:411 Program size against C#, Java, Kotlin, Go, Swift, Zig | text | 51.4 | Fledge release | 1.54 | Java | 14-31 |
+| 28.299x | KB | bench/README.md:410 Program size against C#, Java, Kotlin, Go, Swift, Zig | sort | 68.2 | Fledge release | 2.41 | Java | 14-31 |
+| 26.020x | KB | bench/README.md:409 Program size against C#, Java, Kotlin, Go, Swift, Zig | trees | 51 | Fledge release | 1.96 | Java | 14-31 |
+| 25.572x | KB | bench/README.md:408 Program size against C#, Java, Kotlin, Go, Swift, Zig | words | 51.4 | Fledge release | 2.01 | Java | 14-31 |
+| 15.263x | KB | bench/README.md:406 Program size against C#, Java, Kotlin, Go, Swift, Zig | n-body, 5M steps | 34.8 | Fledge release | 2.28 | Java | 14-31 |
+| 7.600x | KB | bench/modules/README.md:724 llm (compiled): size | binary, KB | 266 | fledge --release | 35 | c | 15 |
+| 4.152x | KB | bench/modules/README.md:1984 postgres: Compiled: size of the program, KB | lookup | 137 | fledge --release | 33 | c | 12 |
+| 4.029x | KB | bench/modules/README.md:1983 postgres: Compiled: size of the program, KB | insert | 137 | fledge --release | 34 | c | 12 |
+| 4.029x | KB | bench/modules/README.md:1985 postgres: Compiled: size of the program, KB | query | 137 | fledge --release | 34 | c | 12 |
+| 3.529x | KB | bench/modules/README.md:1773 zip: Compiled: size of the program, KB | archive | 120 | fledge --release | 34 | c | 16 |
+| 3.121x | KB | bench/modules/README.md:1775 zip: Compiled: size of the program, KB | decompress | 103 | fledge --release | 33 | c | 16 |
+| 3.059x | KB | bench/modules/README.md:1774 zip: Compiled: size of the program, KB | compress | 104 | fledge --release | 34 | c | 16 |
+| 2.667x | KB | bench/modules/README.md:2199 fs: program size | walk | 88 | fledge --release | 33 | c | 17.1 |
+| 2.636x | KB | bench/modules/README.md:1023 time: program size | parse | 87 | fledge --release | 33 | c | 14.6 |
+| 2.606x | KB | bench/modules/README.md:659 mail (compiled): size | binary, KB | 86 | fledge --release | 33 | c | 12 |
+| 2.606x | KB | bench/modules/README.md:1481 window: size of the program, KB | draw | 86 | fledge --release | 33 | c | 31.4 |
+| 2.606x | KB | bench/modules/README.md:1558 terminal: size of the program, KB | term | 86 | fledge --release | 33 | c | 5.8 |
+| 2.606x | KB | bench/modules/README.md:1662 crypto: Compiled: size of the program, KB | hash | 86 | fledge --release | 33 | c | 11 |
+| 2.121x | KB | bench/modules/README.md:954 encoding: program size | base64 | 70 | fledge --release | 33 | c | 9.9 |
+| 2.121x | KB | bench/modules/README.md:955 encoding: program size | hex | 70 | fledge --release | 33 | c | 9.9 |
+| 2.091x | KB | bench/modules/README.md:887 random: program size | shuffle | 69 | fledge --release | 33 | c | 11.4 |
+| 2.073x | KB | bench/README.md:308 Size of the built program, Apple M3 Ultra | sort | 68.2 | Fledge release | 32.9 | C | 14-31 |
+| 2.061x | KB | bench/modules/README.md:1393 audio: size of the program, KB | snd | 68 | fledge --release | 33 | c | 20.6 |
+| 2.059x | KB | bench/modules/README.md:1661 crypto: Compiled: size of the program, KB | encrypt | 70 | fledge --release | 34 | c | 11 |
+| 2.030x | KB | bench/modules/README.md:1021 time: program size | format | 67 | fledge --release | 33 | c | 14.6 |
+| 1.636x | KB | bench/modules/README.md:1176 vector: size of the program, KB | vec | 54 | fledge --release | 33 | c | 6.6 |
 | 1.606x | KB | bench/modules/README.md:1663 crypto: Compiled: size of the program, KB | password | 53 | fledge --release | 33 | c | 11 |
 | 1.606x | KB | bench/modules/README.md:1664 crypto: Compiled: size of the program, KB | sign | 53 | fledge --release | 33 | c | 11 |
-| 1.590x | KB | bench/README.md:478 Fledge vs Zero 0.3.4: program size | collatz, 5M | 53.1 | Fledge release | 33.4 | C | 11-20 |
-| 1.588x | KB | bench/modules/README.md:1661 crypto: Compiled: size of the program, KB | encrypt | 54 | fledge --release | 34 | c | 11 |
-| 1.576x | KB | bench/modules/README.md:109 c, compiled: size of the program, KB | calls | 52 | fledge --release | 33 | c | 9.1 |
-| 1.576x | KB | bench/modules/README.md:887 random: program size | shuffle | 52 | fledge --release | 33 | c | 11.4 |
-| 1.576x | KB | bench/modules/README.md:1021 time: program size | format | 52 | fledge --release | 33 | c | 14.6 |
-| 1.560x | KB | bench/README.md:305 Size of the built program, Apple M3 Ultra | collatz, 5M | 51 | Fledge release | 32.7 | C, ASM ARM opt | 14-31 |
-| 1.545x | KB | bench/modules/README.md:822 math: program size | explog | 51 | fledge --release | 33 | c | 12.7 |
-| 1.545x | KB | bench/modules/README.md:823 math: program size | trig | 51 | fledge --release | 33 | c | 12.7 |
-| 1.545x | KB | bench/modules/README.md:885 random: program size | floats | 51 | fledge --release | 33 | c | 11.4 |
-| 1.545x | KB | bench/modules/README.md:886 random: program size | ints | 51 | fledge --release | 33 | c | 11.4 |
-| 1.545x | KB | bench/modules/README.md:1022 time: program size | now | 51 | fledge --release | 33 | c | 14.6 |
+| 1.584x | KB | bench/README.md:310 Size of the built program, Apple M3 Ultra | pipeline | 51.8 | Fledge release | 32.7 | C | 14-31 |
+| 1.562x | KB | bench/README.md:309 Size of the built program, Apple M3 Ultra | text | 51.4 | Fledge release | 32.9 | C | 14-31 |
+| 1.558x | KB | bench/README.md:306 Size of the built program, Apple M3 Ultra | words | 51.4 | Fledge release | 33 | C | 14-31 |
+| 1.555x | KB | bench/README.md:307 Size of the built program, Apple M3 Ultra | trees | 51 | Fledge release | 32.8 | C | 14-31 |
 | 1.528x | KB | bench/shaders/README.md:132 shaders: SPIR-V, KB | pbr | 5.5 | fledge via SPIR-V | 3.6 | slang | 10.7 |
 | 1.208x | KB | bench/shaders/README.md:131 shaders: SPIR-V, KB | mandel | 2.9 | fledge via SPIR-V | 2.4 | hlsl, slang, rust-gpu | 10.7 |
-| 1.183x | KB | bench/modules/README.md:1306 image: size of the program, KB | img | 246 | fledge --release | 208 | c stb | 17.8 |
 | 1.160x | KB | bench/shaders/README.md:130 shaders: SPIR-V, KB | blur | 2.9 | fledge via SPIR-V | 2.5 | hlsl, slang | 10.7 |
-| 1.116x | KB | bench/README.md:301 Size of the built program, Apple M3 Ultra | fib(42) | 36.5 | Fledge release | 32.7 | C, ASM ARM, ASM ARM opt | 14-31 |
-| 1.101x | KB | bench/README.md:303 Size of the built program, Apple M3 Ultra | matrix multiply, 800x800 | 36 | Fledge release | 32.7 | C | 14-31 |
-| 1.095x | KB | bench/README.md:302 Size of the built program, Apple M3 Ultra | sieve, 50M | 35.8 | Fledge release | 32.7 | C | 14-31 |
-| 1.092x | KB | bench/README.md:304 Size of the built program, Apple M3 Ultra | n-body, 5M steps | 35.6 | Fledge release | 32.6 | C | 14-31 |
+| 1.125x | KB | bench/modules/README.md:1306 image: size of the program, KB | img | 234 | fledge --release | 208 | c stb | 17.8 |
+| 1.121x | KB | bench/modules/README.md:956 encoding: program size | numbers | 37 | fledge --release | 33 | c | 9.9 |
+| 1.067x | KB | bench/README.md:304 Size of the built program, Apple M3 Ultra | n-body, 5M steps | 34.8 | Fledge release | 32.6 | C | 14-31 |
+| 1.066x | KB | bench/README.md:477 Fledge vs Zero 0.3.4: program size | fib(42) | 35.6 | Fledge release | 33.4 | C | 11-20 |
+| 1.066x | KB | bench/README.md:478 Fledge vs Zero 0.3.4: program size | collatz, 5M | 35.6 | Fledge release | 33.4 | C | 11-20 |
+| 1.064x | KB | bench/README.md:302 Size of the built program, Apple M3 Ultra | sieve, 50M | 34.8 | Fledge release | 32.7 | C | 14-31 |
+| 1.064x | KB | bench/README.md:303 Size of the built program, Apple M3 Ultra | matrix multiply, 800x800 | 34.8 | Fledge release | 32.7 | C | 14-31 |
 | 1.062x | KB | bench/shaders/README.md:133 shaders: SPIR-V, KB | reduce | 1.7 | fledge via SPIR-V | 1.6 | hlsl | 10.7 |
+| 1.061x | KB | bench/README.md:301 Size of the built program, Apple M3 Ultra | fib(42) | 34.7 | Fledge release | 32.7 | C, ASM ARM, ASM ARM opt | 14-31 |
+| 1.061x | KB | bench/README.md:305 Size of the built program, Apple M3 Ultra | collatz, 5M | 34.7 | Fledge release | 32.7 | C, ASM ARM opt | 14-31 |
+| 1.061x | KB | bench/modules/README.md:109 c, compiled: size of the program, KB | calls | 35 | fledge --release | 33 | c | 9.1 |
+| 1.061x | KB | bench/modules/README.md:822 math: program size | explog | 35 | fledge --release | 33 | c | 12.7 |
+| 1.061x | KB | bench/modules/README.md:823 math: program size | trig | 35 | fledge --release | 33 | c | 12.7 |
 | 1.050x | KB | bench/shaders/README.md:134 shaders: SPIR-V, KB | particles | 2.1 | fledge via SPIR-V | 2 | rust-gpu | 10.7 |
+| 1.030x (tie) | KB | bench/modules/README.md:885 random: program size | floats | 34 | fledge --release | 33 | c | 11.4 |
+| 1.030x (tie) | KB | bench/modules/README.md:886 random: program size | ints | 34 | fledge --release | 33 | c | 11.4 |
+| 1.030x (tie) | KB | bench/modules/README.md:1022 time: program size | now | 34 | fledge --release | 33 | c | 14.6 |
 
 ## Run time below first place (169 rows)
 
@@ -734,13 +733,13 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 
 | gap | unit | table and source line | row | Fledge | mode | rival | best is | load |
 |---:|---|---|---|---:|---|---:|---|---|
-| 1.617x | req/s | bench/public/techempower/README.md:61 TechEmpower test types, local run: requests per second | queries | 4409 | Fledge release | 7130 | axum (Rust) | 76.1-13.6 |
-| 1.594x | req/s | bench/public/techempower/README.md:60 TechEmpower test types, local run: requests per second | db | 58232 | Fledge release | 92842 | axum (Rust) | 76.1-13.6 |
-| 1.413x | req/s | bench/public/techempower/README.md:62 TechEmpower test types, local run: requests per second | fortunes | 58606 | Fledge release | 82810 | axum (Rust) | 76.1-13.6 |
+| 1.545x | req/s | bench/public/techempower/README.md:60 TechEmpower test types, local run: requests per second | db | 64254 | Fledge release | 99269 | axum (Rust) | 6.3-6.8 |
 | 1.390x | MB/s | bench/modules/README.md:490 http client (interpreters): download | 10 x 64 MB | 3962 | fledge interp | 5508 | bun | 11 |
-| 1.302x | req/s | bench/public/techempower/README.md:63 TechEmpower test types, local run: requests per second | updates | 4090 | Fledge release | 5324 | axum (Rust) | 76.1-13.6 |
+| 1.339x | req/s | bench/public/techempower/README.md:61 TechEmpower test types, local run: requests per second | queries | 5349 | Fledge release | 7164 | axum (Rust) | 6.3-6.8 |
+| 1.322x | req/s | bench/public/techempower/README.md:62 TechEmpower test types, local run: requests per second | fortunes | 62900 | Fledge release | 83143 | axum (Rust) | 6.3-6.8 |
 | 1.201x | MB/s | bench/modules/README.md:473 http client (compiled): download | 10 x 64 MB | 3881 | fledge --release | 4662 | C# AOT | 11 |
 | 1.116x | /s | bench/modules/README.md:361 http server (compiled): requests per second | JSON, 10 items | 120874 | fledge --release | 134846 | Zig | 11 |
+| 1.078x | req/s | bench/public/techempower/README.md:63 TechEmpower test types, local run: requests per second | updates | 5001 | Fledge release | 5390 | axum (Rust) | 6.3-6.8 |
 | 1.066x | /s | bench/modules/README.md:360 http server (compiled): requests per second | hello | 131364 | fledge --release | 140097 | Zig | 11 |
 | 1.034x | /s | bench/modules/README.md:417 http server (interpreters): requests per second | hello | 129855 | fledge run | 134219 | php | 11 |
 | 1.003x (tie) | /s | bench/modules/README.md:362 http server (compiled): requests per second | hello, TLS | 104012 | fledge --release | 104374 | c | 11 |
