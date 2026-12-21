@@ -124,3 +124,10 @@ fn grow(r: Range, d: int)
 - Proofs end at the source: the compiler, the C compiler and the runtime are trusted, as in Dafny or Verus.
 - Each obligation may take the solver 10 seconds; one that takes longer is FDG0033 "not proved in time".
 - `FLEDGE_VERIFY=off` leaves out the proofs, for a quick build.
+
+## Cost
+
+Only `@verify` functions cost anything: one z3 process per function, as many at a time as there are cores.
+`fledge check examples/verified.fdg` (4 functions) takes about 0.02 s; 100 such functions about 0.1 s, against
+0.01 s without the proofs (Apple M3 Ultra, load ~15, 2026-12-21). Compiled programs are the same as without
+`@verify`: proved clauses are still checked when they run.

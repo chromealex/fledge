@@ -1559,9 +1559,19 @@ pub fn run(p: &Prog, src: &str) -> Vec<Diag> {
             eprintln!("{s}");
         }
     }
-    let results: Vec<Result<Vec<(String, String)>, String>> = std::thread::scope(|s| {
-        let hs: Vec<_> = scripts.iter().map(|sc| s.spawn(move || solve(sc))).collect();
-        hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("the solver failed".into()))).collect()
+    // one solver per function, at most one per core at a time
+    let par = std::thread::available_parallelism().map_or(4, |n| n.get()).min(scripts.len());
+    let mut results: Vec<Result<Vec<(String, String)>, String>> = vec![Err("the solver failed".into()); scripts.len()];
+    std::thread::scope(|s| {
+        let hs: Vec<_> = (0..par).map(|w| {
+            let scripts = &scripts;
+            s.spawn(move || (w..scripts.len()).step_by(par).map(|i| (i, solve(&scripts[i]))).collect::<Vec<_>>())
+        }).collect();
+        for h in hs {
+            for (i, r) in h.join().unwrap_or_default() {
+                results[i] = r;
+            }
+        }
     });
     let mut seen = std::collections::HashSet::new();
     // without a solver: one warning for all
