@@ -87,19 +87,17 @@ typedef struct {
     unsigned long adler, reserved;
 } zp_zstream;
 
-// A compression stream: input goes through a small buffer, as C may not keep the address of a text between calls, and
-// the output into a list of blocks. The z_stream comes first, so zlib can take it.
-typedef struct zp_block {
-    struct zp_block *next;
-    unsigned char d[];
-} zp_block;
+// A compression stream: input goes through a small buffer, as C may not keep the address of a text between calls.
+// The output goes straight into a text as large as zlib's deflateBound can be (tn_module_room), which Fledge then
+// takes without a copy; only the pages that are written take memory. The z_stream comes first, so zlib can take it.
+char *tn_module_room(int64_t n);
+void tn_module_room_end(char *p, int64_t k);
 typedef struct {
     zp_zstream z;
-    zp_block *first, *last;
-    int64_t given, made; // input bytes given to zlib; output bytes in the blocks before the last one
+    char *out;
+    int64_t given; // input bytes given to zlib
     unsigned char in[65536];
 } zp_stream;
-enum { ZP_BLOCK = 262144 };
 
 int32_t fdg_zip_zsize(void) { return (int32_t)sizeof(zp_zstream); }
 
@@ -109,8 +107,18 @@ void *fdg_zip_stream(void) {
     return s;
 }
 
-// Before each call of deflate: the next part of data[0..n) if zlib has used the last one, and room for output.
-// Returns 0 if memory ran out, 2 once all input is given, else 1.
+// After deflateInit2_ and before the first deflate: the text for the output of n bytes of input. Its size is zlib's
+// bound for any settings with the gzip header (deflateBound), at most what a text can hold.
+void fdg_zip_out_room(zp_stream *s, int64_t n) {
+    int64_t most = INT32_MAX - 8, cap = n + ((n + 7) >> 3) + ((n + 63) >> 6) + 5 + 18;
+    if (n > most || cap > most) cap = most;
+    s->out = tn_module_room(cap);
+    s->z.next_out = (unsigned char *)s->out;
+    s->z.avail_out = (unsigned)cap;
+}
+
+// Before each call of deflate: the next part of data[0..n) if zlib has used the last one. Returns 0 if the output
+// has no more room (over 2 GB), 2 once all input is given, else 1.
 int32_t fdg_zip_feed(zp_stream *s, const char *data, int64_t n) {
     if (s->z.avail_in == 0 && s->given < n) {
         size_t part = n - s->given < (int64_t)sizeof s->in ? (size_t)(n - s->given) : sizeof s->in;
@@ -119,39 +127,23 @@ int32_t fdg_zip_feed(zp_stream *s, const char *data, int64_t n) {
         s->z.avail_in = (unsigned)part;
         s->given += (int64_t)part;
     }
-    if (s->z.avail_out == 0) {
-        zp_block *b = malloc(sizeof *b + ZP_BLOCK);
-        if (!b) return 0;
-        b->next = 0;
-        if (s->last) {
-            s->last->next = b;
-            s->made += ZP_BLOCK;
-        } else s->first = b;
-        s->last = b;
-        s->z.next_out = b->d;
-        s->z.avail_out = ZP_BLOCK;
-    }
+    if (s->z.avail_out == 0) return 0;
     return s->given < n ? 1 : 2;
 }
 
-int64_t fdg_zip_out_len(zp_stream *s) { return s->last ? s->made + (s->z.next_out - s->last->d) : 0; }
-void fdg_zip_out_copy(zp_stream *s, uint8_t *to) {
-    for (zp_block *b = s->first; b; b = b->next) {
-        size_t n = b == s->last ? (size_t)(s->z.next_out - b->d) : ZP_BLOCK;
-        memcpy(to, b->d, n);
-        to += n;
-    }
+// The output, as the text that fdg_zip_out_room made.
+const char *fdg_zip_out_text(zp_stream *s) {
+    tn_module_room_end(s->out, (int64_t)((char *)s->z.next_out - s->out));
+    return s->out;
+}
+// Room for a text of n bytes that C fills (zip_fread), then fdg_zip_room_text gives it to Fledge without a copy.
+void *fdg_zip_room(int64_t n) { return tn_module_room(n); }
+const char *fdg_zip_room_text(char *p, int64_t n) {
+    tn_module_room_end(p, n);
+    return p;
 }
 const char *fdg_zip_msg(zp_stream *s) { return s->z.msg ? s->z.msg : ""; }
-void fdg_zip_stream_free(zp_stream *s) {
-    if (!s) return;
-    for (zp_block *b = s->first; b;) {
-        zp_block *next = b->next;
-        free(b);
-        b = next;
-    }
-    free(s);
-}
+void fdg_zip_stream_free(zp_stream *s) { free(s); }
 
 // A copy of data for libzip's zip_source_buffer, which reads it up to zip_close; fdg_zip_drop frees all copies after that.
 // libzip does not free them itself: on Windows its DLL may use another C library, with a heap of its own.

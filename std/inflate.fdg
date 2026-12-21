@@ -12,7 +12,9 @@ extern fn _copy(to: [u8], from: [u8], n: long) = "fdg_inflate_copy"
 extern fn _used(d: ptr) -> long = "fdg_inflate_used"
 extern fn _made(d: ptr) -> long = "fdg_inflate_made"
 extern fn _status(d: ptr) -> int = "fdg_inflate_status"
-extern fn _text(status: int) -> str = "fdg_inflate_text"
+extern fn _text(status: int) -> str = "fdg_inflate_what"
+extern fn _exact(data: str, n: long) -> long = "fdg_inflate_exact"
+extern fn _into_text(d: ptr, data: str, n: long, size: long) -> str = "fdg_inflate_text"
 
 // What the data is. Auto: gzip or zlib, whichever it begins with.
 enum Format { Deflate, Zlib, Gzip, Auto }
@@ -31,6 +33,22 @@ fn _format(f: Format) -> int {
 fn all(data: str, format: Format, limit: long) -> str! {
 	let most = long(2147483647)
 	let n = long(len(data))
+	// gzip data that ends with its size: decoded straight into the text, with no copy at the end
+	let exact = _exact(data, n)
+	if exact>=0&&exact<most&&(limit==0||exact<=limit) {
+		let d = _new(_format(format), limit)
+		if _is_null(d) { fail("inflate: out of memory") }
+		let text = _into_text(d, data, n, exact)
+		let status = _status(d)
+		let used = _used(d)
+		_free(d)
+		if status==2 {
+			if used<n { fail("inflate: data after the end") }
+			return text
+		}
+		if status!=1 { fail("inflate: "+_text(status)) }
+		// 1: more than the size said, as with members after each other: the general way below
+	}
 	var size = min(_guess(data, n), most)
 	if limit>0 { size = min(size, limit) }
 	let d = _new(_format(format), limit)

@@ -65,6 +65,11 @@ test "errors" {
 	assert error(g[..len(g)-8]+"x"+g[len(g)-7..], inflate.Gzip, 0)=="inflate: incorrect data check"
 	assert error(g[..len(g)-1]+"x", inflate.Gzip, 0)=="inflate: incorrect length check"
 	assert error(g+"xyz", inflate.Gzip, 0)=="inflate: incorrect header check"
+	// the size at the end of gzip data, which says how large the text is made: one too many, one too few, far too many
+	for size in [20, 18, 4000] {
+		assert error(g[..len(g)-4]+chr(size%256)+chr(size/256)+g[len(g)-2..], inflate.Gzip, 0)=="inflate: incorrect length check"
+	}
+	assert error(g+g[..10], inflate.Gzip, 0)=="inflate: the data ends too early"
 	let z = hex(ZLIB)
 	for extra in ["x", "0123456789"] {
 		assert error(z[2..len(z)-4]+extra, inflate.Deflate, 0)=="inflate: data after the end"

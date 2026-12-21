@@ -11,8 +11,10 @@ extern fn deflateEnd(s: ptr) -> int
 extern fn _zsize() -> int = "fdg_zip_zsize"
 extern fn _stream() -> ptr = "fdg_zip_stream"
 extern fn _feed(s: ptr, data: str, n: long) -> int = "fdg_zip_feed"
-extern fn _out_len(s: ptr) -> long = "fdg_zip_out_len"
-extern fn _out_copy(s: ptr, to: [u8]) = "fdg_zip_out_copy"
+extern fn _out_room(s: ptr, n: long) = "fdg_zip_out_room"
+extern fn _out_text(s: ptr) -> str = "fdg_zip_out_text"
+extern fn _room(n: long) -> ptr = "fdg_zip_room"
+extern fn _room_text(p: ptr, n: long) -> str = "fdg_zip_room_text"
 extern fn _msg(s: ptr) -> str = "fdg_zip_msg"
 extern fn _stream_free(s: ptr) = "fdg_zip_stream_free"
 extern fn _copy(data: str, n: long) -> ptr = "fdg_zip_copy"
@@ -32,6 +34,7 @@ extern fn zip_name_locate(z: ptr, name: str, flags: u32) -> long
 extern fn zip_stat_index(z: ptr, i: u64, flags: u32, st: [u64]) -> int
 extern fn zip_fopen_index(z: ptr, i: u64, flags: u32) -> ptr
 extern fn zip_fread(f: ptr, buf: [u8], n: u64) -> long
+extern fn _fread(f: ptr, buf: ptr, n: u64) -> long = "zip_fread"
 extern fn zip_fclose(f: ptr) -> int
 extern fn zip_source_buffer(z: ptr, data: ptr, n: u64, free: int) -> ptr
 extern fn zip_source_free(s: ptr)
@@ -63,11 +66,13 @@ fn compress(data: str) -> str! {
 		_stream_free(s)
 		fail("zip: zlib cannot start")
 	}
+	// before the loop: the text is not made in a round of it
+	_out_room(s, n)
 	var err = ""
 	while err=="" {
 		let fed = _feed(s, data, n)
 		if fed==0 {
-			err = "out of memory"
+			err = "compress: the output is over 2147483647 bytes"
 			break
 		}
 		// 4 (Z_FINISH) once all input is in
@@ -80,17 +85,12 @@ fn compress(data: str) -> str! {
 
 // The output of the stream, which is then freed; err: what went wrong, if anything.
 fn _finish(s: ptr, err: str) -> str! {
-	let out: [u8] = array(_ok_len(s, err), 0)
-	if err=="" { _out_copy(s, out) }
+	var out = ""
+	if err=="" { out = _out_text(s) }
 	deflateEnd(s)
 	_stream_free(s)
 	if err!="" { fail("zip: "+err) }
-	return str(out)
-}
-
-fn _ok_len(s: ptr, err: str) -> int {
-	if err!="" { return 0 }
-	return int(_out_len(s))
+	return out
 }
 
 // The data of gzip or zlib data; several gzip members one after another are joined.
@@ -157,14 +157,15 @@ fn _read_with_stat(z: ptr, i: long, st: [u64], max: long) -> str! {
 	if max>=0&&size>max { fail("zip: "+zip_get_name(z, u64(i), 0)+": the output is over the limit") }
 	let f = zip_fopen_index(z, u64(i), 0)
 	if _is_null(f) { fail("zip: "+zip_get_name(z, u64(i), 0)+": "+zip_strerror(z)) }
-	let b: [u8] = array(int(size), 0)
-	let n = zip_fread(f, b, u64(size))
+	// read straight into the text, with no copy
+	let b = _room(size)
+	let n = _fread(f, b, u64(size))
 	// libzip checks the sum of the data only when it is asked for more than there is
 	let more: [u8] = [0]
 	let end = zip_fread(f, more, u64(1))
 	zip_fclose(f)
 	if n!=size||end!=0 { fail("zip: "+zip_get_name(z, u64(i), 0)+": cannot read, the archive is damaged") }
-	return str(b)
+	return _room_text(b, size)
 }
 
 // The files and folders in the archive at path, in their order there. Folders end in `/`.
