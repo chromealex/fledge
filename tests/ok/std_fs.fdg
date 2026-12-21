@@ -17,6 +17,13 @@ test "folders and files" {
 	assert join(fs.list(fs.join(d, "a"))?, ",")=="b,x.txt"
 	let all = map(fs.walk(d)?, p => slice(p, len(d)+1, len(p)))
 	assert join(all, ",")=="a/b/c/y.txt,a/x.txt"
+	let found = fs.walk_info(d)?
+	assert join(map(found, f => f.path), ",")==join(fs.walk(d)?, ",")
+	for f in found {
+		let i = fs.info(f.path)?
+		assert f.info.size==i.size&&f.info.modified==i.modified&&f.info.is_file&&!f.info.is_dir&&f.info.mode==i.mode
+	}
+	assert sum(found, f => f.info.size)==7
 	let i = fs.info(fs.join(d, "a/x.txt"))?
 	assert i.size==5&&i.is_file&&!i.is_dir&&i.modified>1.7e9
 	assert fs.info(d)?.is_dir
