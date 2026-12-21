@@ -30,5 +30,5 @@
 <rect x="170" y="240" width="123.3" height="13" rx="2" fill="#f76707"/><text x="298.3" y="251">74 KB</text>
 <rect x="170" y="256" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="267">484 KB</text>
 <rect x="170" y="272" width="55.0" height="13" rx="2" fill="#6c86c4"/><text x="230.0" y="283" font-weight="600">33 KB</text>
-<text class="m" x="700" y="346" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.6; best of 5 runs; Fledge sizes: 21 December 2026, bench/sizes.py</text>
+<text class="m" x="700" y="346" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 11.9; best of 5 runs</text>
 </svg>
