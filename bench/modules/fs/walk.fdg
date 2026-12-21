@@ -1,5 +1,10 @@
 // Walks a tree of 20,000 files; prints their number and total size.
 use fs
 
-let files = fs.walk_info(args()[0]+"/tree")?
-print(str(len(files))+" "+str(sum(files, f => f.info.size)))
+var n = 0
+var total: long = 0
+for f in fs.files(args()[0]+"/tree")? {
+	n += 1
+	total += f.info.size
+}
+print(str(n)+" "+str(total))
