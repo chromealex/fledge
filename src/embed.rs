@@ -225,6 +225,7 @@ extern "C" {
     fn tn_view_add(p: *const u8, n: i64);
     fn tn_views_mark() -> i64;
     fn tn_views_release(m: i64);
+    fn tn_embed_recycle();
     fn tn_swap_files(t: *const c_char) -> *const c_char;
 }
 
@@ -1237,6 +1238,7 @@ pub(crate) fn leave(e: Enter<'_>) {
     }
     if e.one.is_some() {
         interp::limit_memory(0);
+        unsafe { tn_embed_recycle() };
     }
     DEPTH.set(DEPTH.get() - 1);
     if let Some(m) = e.temps {

@@ -49,3 +49,8 @@ cmp -s "$dir/want" "$dir/out" || { echo "FAIL places of errors:"; diff "$dir/wan
 cc -O2 -Wall -Wextra -Werror -I"$root/include" "$root/tests/embed/contexts.c" "$lib" $libs -o "$dir/contexts" || exit 1
 "$dir/contexts" || exit 1
 FLEDGE_TREE=1 "$dir/contexts" || exit 1
+
+# Build runtime.c into this host so the test can inspect its own thread-local state.
+cc -O2 -ffp-contract=off -I"$root/include" "$root/tests/embed/worker_memory.c" "$lib" $libs -o "$dir/worker_memory" || exit 1
+"$dir/worker_memory" || exit 1
+FLEDGE_TREE=1 "$dir/worker_memory" || exit 1

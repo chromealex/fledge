@@ -8041,6 +8041,19 @@ TN void tn_view_add(const void *p, int64_t n) {
 }
 TN int64_t tn_views_mark(void) { return tn_nviews; }
 TN void tn_views_release(int64_t m) { if (m < tn_nviews) tn_nviews = (int)m; }
+// An external thread can end as soon as its outer call returns. Recycle
+// spare chunks through the bounded pool used when a runtime thread exits.
+TN void tn_embed_recycle(void) {
+    if (tn_now_chunk || tn_loaning || tn_nviews) return;
+    while (tn_spare) {
+        tn_chunk *c = tn_spare;
+        tn_spare = c->before;
+        tn_chunk_free(c);
+    }
+    free(tn_views);
+    tn_views = 0;
+    tn_capviews = 0;
+}
 static int tn_foreign(const void *p) {
     for (int i = tn_nviews; i--;) if ((const char *)p >= tn_views[i].a && (const char *)p < tn_views[i].b) return 1;
     return 0;
