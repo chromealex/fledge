@@ -23,14 +23,55 @@ fn isqrt(n: int) -> int
 }
 ```
 
+```
+@verify
+fn search(xs: [int], x: int) -> int
+	requires forall i in 0..len(xs) - 1: xs[i] <= xs[i + 1]
+	ensures result == -1 || (0 <= result && result < len(xs) && xs[result] == x) {
+	var lo = 0
+	var hi = len(xs)
+	while lo < hi
+		invariant 0 <= lo && lo <= hi && hi <= len(xs)
+		decreases hi - lo {
+		let mid = lo + (hi - lo) / 2
+		if xs[mid] == x {
+			return mid
+		}
+		if xs[mid] < x {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return -1
+}
+```
+
 ## What is proved
 
 - Each `ensures` at each return, and each `requires` of each call in the function.
 - Each `assert`, which then also helps what follows.
-- No int or long arithmetic leaves its range (an int would stop with FDG1017, a long would wrap), and no `/` or
-  `%` divides by zero.
+- No int or long arithmetic leaves its range (an int would stop with FDG1017, a long would wrap), no `/` or `%`
+  divides by zero, no index is out of range (FDG1001), no `pop` takes from an empty array.
 - Loops: each `invariant` holds when the loop starts and after every round. `decreases X` of a `while`: X is at
-  least 0 in a round and smaller after it, so the loop ends. A `for i in a..b` always ends.
+  least 0 in a round and smaller after it, so the loop ends. A `for` always ends.
+- Recursion: `decreases X` after the signature of a function, as `fn f(n: int) -> int requires n >= 0
+  decreases n`: X is at least 0 and smaller at each call of the function by itself, so it ends. Without it, a
+  recursive function is proved only for the runs that end.
+
+## Quantifiers
+
+`forall i in a..b: COND` holds when COND holds for every i from a to b-1; `exists i in a..b: COND` when it holds
+for one. They are `all(range(a, b), i => COND)` and `any(...)`, so they can stand in any expression and are also
+checked when the program runs. `forall` and `exists` are no keywords; elsewhere they are names.
+
+## Arrays
+
+Arrays of int, long and bool are shared: a change through one name is seen through every name of the same
+array. Two array parameters may be one array, unless the function shows otherwise, so after `a[0] = 1` and
+`b[0] = 2`, `a[0] == 1` is not proved. Arrays made in the function (`[1, 2]`, `array(n, x)`, `copy(xs)`,
+`range(a, b)`) are new. A call changes the arrays it is given when the function called may change them (it stores
+to an item, pushes, pops, or passes the array on); afterwards only its `ensures` are known about them.
 
 A loop is known only by its invariants: after it, and in its body, a variable that the body assigns is known only
 by what they say. A call is known only by the contract of the function called, not by its body.
@@ -44,12 +85,16 @@ keywords; elsewhere they are names. Outside `@verify` functions loop clauses are
 
 ## Limits of this version
 
-- Values of the function: int, long and bool; str only passed on (`print`, `str(x)`, `+`). Arrays, maps,
-  structs, enums, `match`, `for x in items`, floats, function values, globals and parallel code are FDG0034 in a
-  `@verify` function: move such code to a function without `@verify` and give it a contract.
-- Clauses use parameters, `result`, `old(x)`, numbers, `+ - * / %`, comparisons, `&& || !`, `abs`, `min` and `max`.
-  Their arithmetic is mathematical: when the program runs, a clause like `result*result <= n` is still computed
-  as an int.
+- Values of the function: int, long, bool and arrays of them; str only passed on (`print`, `str(x)`, `+`). Maps,
+  structs, enums, `match`, floats, function values, globals and parallel code are FDG0034 in a `@verify`
+  function: move such code to a function without `@verify` and give it a contract.
+- `for x in items` works when its body changes no array; its invariants cannot name the position, so use
+  `for i in 0..len(items)` for them.
+- Clauses use parameters, `result`, `old(x)`, numbers, `+ - * / %`, comparisons, `&& || !`, `len`, items `xs[i]`,
+  `forall`, `exists`, `abs`, `min` and `max`. Their arithmetic is mathematical: when the program runs, a clause
+  like `result*result <= n` is still computed as an int. `old(x)` cannot name a variable of `forall`, as it is
+  taken when the function starts.
+- Recursion through two or more functions is not checked to end.
 - A call trusts the `ensures` of the function called. That function is proved too when it is `@verify`;
   otherwise its `ensures` are checked when it runs, except in `build --release` without `--contracts=all`.
 - Proofs end at the source: the compiler, the C compiler and the runtime are trusted, as in Dafny or Verus.

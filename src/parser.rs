@@ -689,6 +689,10 @@ impl Parser {
             let kind = if word("requires") || word("ensures") {
                 self.bump();
                 if word("requires") { REQUIRES } else { ENSURES }
+            } else if word("decreases") {
+                // of a recursive function (spec/verify.md)
+                self.bump();
+                DECREASES
             } else if word("require") || word("ensure") {
                 // Eiffel
                 let to = if word("require") { "requires" } else { "ensures" };
@@ -2327,6 +2331,32 @@ impl Parser {
         Ok(Some(e))
     }
 
+    /// `forall i in a..b: COND` and `exists i in a..b: COND` (spec/verify.md) are `all(range(a, b), i => COND)` and
+    /// `any(...)`, so they also run. The words are no keywords: only before a name and `in`.
+    fn quantifier(&mut self) -> R<Option<Expr>> {
+        let all = match &self.cur().t {
+            T::Id(w) if w == "forall" => "all",
+            T::Id(w) if w == "exists" => "any",
+            _ => return Ok(None),
+        };
+        let (a, b) = (&self.t[(self.i + 1).min(self.t.len() - 1)], &self.t[(self.i + 2).min(self.t.len() - 1)]);
+        if !matches!(a.t, T::Id(_)) || b.t != T::Kw("in") || a.nl || b.nl {
+            return Ok(None);
+        }
+        let st = self.bump().sp;
+        let (n, nsp) = self.ident("a name")?;
+        self.expect("in", "after the name")?;
+        let lo = self.header()?;
+        self.expect("..", "in the range: forall i in 0..len(xs): xs[i] >= 0")?;
+        let hi = self.header()?;
+        self.expect(":", "before the condition: forall i in 0..len(xs): xs[i] >= 0")?;
+        let c = self.expr()?;
+        let sp = st.to(c.sp);
+        let r = ex(EK::Call("range".into(), st, vec![lo, hi], Callee::Unresolved), sp);
+        let f = ex(EK::Fun(vec![(n, nsp, 0)], Box::new(c)), sp);
+        Ok(Some(ex(EK::Call(all.into(), st, vec![r, f], Callee::Unresolved), sp)))
+    }
+
     /// A $"..." string with values in it, after its first part; it starts at `at`.
     fn format(&mut self, mut text: String, mut inner: String, at: usize, mut sp: Span) -> R<Expr> {
         let start = Span { s: at, ..sp };
@@ -2407,6 +2437,9 @@ impl Parser {
     }
 
     fn primary(&mut self) -> R<Expr> {
+        if let Some(e) = self.quantifier()? {
+            return Ok(e);
+        }
         if matches!(self.cur().t, T::Id(_) | T::P("(" | "|")) {
             if let Some(e) = self.arrow()? {
                 return Ok(e);

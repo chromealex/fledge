@@ -705,19 +705,20 @@ fledge fix: no
 
 ## FDG0034 not supported in @verify
 
-This version proves code of int, long and bool values (spec/verify.md). Move the rest to a function without `@verify`.
+This version proves code of int, long and bool values and arrays of them (spec/verify.md). Move the rest to a
+function without `@verify`.
 
 ```wrong
 @verify
-fn first(xs: [int]) -> int {
-	return xs[0]
+fn size(s: {str: int}) -> int {
+	return len(s)
 }
 ```
 
 ```right
 @verify
-fn first(x: int) -> int {
-	return x
+fn size(s: [int]) -> int {
+	return len(s)
 }
 ```
 

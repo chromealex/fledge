@@ -1,10 +1,10 @@
 //! Proof of contracts (spec/verify.md, EXPERIMENTAL). A function marked `@verify` gets its `requires`, `ensures`,
-//! loop `invariant` and `decreases`, `assert`, the `requires` of what it calls, and the absence of int overflow
-//! and division by zero proved for every input by an SMT solver (z3, found in PATH or in FLEDGE_Z3).
+//! loop `invariant` and `decreases`, `assert`, the `requires` of what it calls, the absence of int overflow,
+//! division by zero and indexes out of range proved for every input by an SMT solver (z3, in PATH or FLEDGE_Z3).
 //!
 //! How: the checked body is executed symbolically. Every value is an SMT term; every assignment makes a fresh
 //! constant, so terms stay small. Each branch keeps its path condition, and the two sides of an `if` are joined
-//! with `ite`. A loop is cut at its head: what the body assigns is forgotten, and only the invariants are known
+//! with `ite`. A loop is cut at its head: what the body changes is forgotten, and only the invariants are known
 //! there. A call is seen through its contract only (modular). Each place that must hold becomes an obligation:
 //! the path condition and the negation of the goal must be unsatisfiable; a model of it is a counterexample.
 //!
@@ -12,8 +12,10 @@
 //!   checks made by src/contracts.rs (`if !(c) { ?contract(..) }`) are left out.
 //! - Arithmetic of clauses is mathematical; of the body it is int or long, and leaving the range is an error,
 //!   also for a long, which would wrap.
-//! - First version: int, long and bool values, if, while, `for i in a..b`, break, continue, return, assert, calls
-//!   of functions. Anything else in a `@verify` function is FDG0034.
+//! - Arrays of int, long and bool are shared, so an array is an identity (an Int), its items (an SMT array) and
+//!   its length. Two arrays with the same identity have the same items; a change through one name changes every
+//!   array whose identity may be the same (`mutate`). New arrays have an identity of their own.
+//! - Anything else in a `@verify` function is FDG0034.
 use crate::ast::*;
 use crate::diag::{Diag, Span};
 use std::collections::HashMap;
@@ -31,14 +33,33 @@ enum S {
     Bool,
     /// a str: only passed on, never looked into
     Str,
+    /// an array of int or long, or of bool
+    ArrI,
+    ArrB,
 }
-#[derive(Clone, Debug)]
+impl S {
+    fn arr(self) -> bool {
+        matches!(self, S::ArrI | S::ArrB)
+    }
+    fn smt(self) -> &'static str {
+        match self {
+            S::Bool => "Bool",
+            S::ArrI => "(Array Int Int)",
+            S::ArrB => "(Array Int Bool)",
+            _ => "Int",
+        }
+    }
+}
+/// A value: `s` is the term, for an array its identity; `seq` and `len` are the items and length of an array.
+#[derive(Clone, Debug, PartialEq)]
 struct Term {
     s: String,
     k: S,
+    seq: String,
+    len: String,
 }
 fn t(s: impl Into<String>, k: S) -> Term {
-    Term { s: s.into(), k }
+    Term { s: s.into(), k, seq: String::new(), len: String::new() }
 }
 fn num(v: i128) -> String {
     if v < 0 { format!("(- {})", -v) } else { v.to_string() }
@@ -77,10 +98,13 @@ struct Loop {
     conts: Vec<St>,
 }
 
+type Get<'x> = &'x dyn Fn(&str) -> Option<Term>;
+
 struct Gen<'a> {
     p: &'a Prog,
     src: &'a str,
     f: &'a Func,
+    fi: usize,
     decls: Vec<String>,
     defs: Vec<String>,
     n: usize,
@@ -104,6 +128,11 @@ fn sort(ty: &Ty) -> Option<S> {
         Ty::Int | Ty::Long => Some(S::Int),
         Ty::Bool => Some(S::Bool),
         Ty::Str => Some(S::Str),
+        Ty::Arr(e) => match **e {
+            Ty::Int | Ty::Long => Some(S::ArrI),
+            Ty::Bool => Some(S::ArrB),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -114,6 +143,12 @@ fn range(ty: &Ty) -> Option<(i128, i128)> {
         _ => None,
     }
 }
+fn item_ty(ty: &Ty) -> Ty {
+    match ty {
+        Ty::Arr(e) => (**e).clone(),
+        _ => Ty::Void,
+    }
+}
 
 impl<'a> Gen<'a> {
     fn unsupported(&mut self, sp: Span, what: &str) -> Option<Term> {
@@ -122,25 +157,48 @@ impl<'a> Gen<'a> {
         }
         None
     }
-    /// A new constant of sort k, in the range of `ty` if it has one.
-    fn fresh(&mut self, k: S, ty: Option<&Ty>) -> Term {
+    fn konst(&mut self, sort: &str) -> String {
         let n = format!("v{}", self.n);
         self.n += 1;
-        let sort = if k == S::Bool { "Bool" } else { "Int" };
         self.decls.push(format!("(declare-const {n} {sort})"));
+        n
+    }
+    /// A new value of sort k, in the range of `ty` if it has one. A new array is not yet tied to others (`link`).
+    fn fresh(&mut self, k: S, ty: Option<&Ty>) -> Term {
+        if k.arr() {
+            let (id, seq, len) = (self.konst("Int"), self.konst(k.smt()), self.konst("Int"));
+            self.defs.push(format!("(and (<= 0 {len}) (<= {len} {}))", i32::MAX));
+            return Term { s: id, k, seq, len };
+        }
+        let n = self.konst(k.smt());
         if let Some((lo, hi)) = ty.and_then(range) {
             self.defs.push(format!("(and (<= {} {n}) (<= {n} {}))", num(lo), num(hi)));
         }
         t(n, k)
     }
     /// A constant that names `x`, so that terms stay small.
-    fn name(&mut self, x: Term) -> Term {
-        if x.k == S::Str || !x.s.starts_with('(') {
-            return x;
+    fn name_of(&mut self, x: &str, sort: &str) -> String {
+        if !x.starts_with('(') {
+            return x.to_string();
         }
-        let v = self.fresh(x.k, None);
-        self.defs.push(format!("(= {} {})", v.s, x.s));
+        let v = self.konst(sort);
+        self.defs.push(format!("(= {v} {x})"));
         v
+    }
+    fn name(&mut self, x: Term) -> Term {
+        match x.k {
+            S::Str => x,
+            S::ArrI | S::ArrB => {
+                let s = self.name_of(&x.s, "Int");
+                let seq = self.name_of(&x.seq, x.k.smt());
+                let len = self.name_of(&x.len, "Int");
+                Term { s, k: x.k, seq, len }
+            }
+            _ => {
+                let s = self.name_of(&x.s, x.k.smt());
+                t(s, x.k)
+            }
+        }
     }
     fn obl(&mut self, st: &St, extra: &[String], goal: String, sp: Span, msg: String) {
         let mut pc = st.pc.clone();
@@ -148,12 +206,50 @@ impl<'a> Gen<'a> {
         self.obls.push(Obl { pc: and(&pc), goal, sp, msg });
     }
 
-    /// A clause as written: names by `get`, `old(x)` by the values at the call.
-    fn clause(&mut self, e: &Expr, get: &dyn Fn(&Gen, &str) -> Option<Term>, old: &HashMap<String, Term>) -> Option<Term> {
+    /// Arrays known in `st` and at the call.
+    fn arrays(&self, st: &St) -> Vec<Term> {
+        st.env.values().chain(self.entry.values()).filter(|x| x.k.arr()).cloned().collect()
+    }
+    /// `a` may be any array that exists: if it is one of them, it has the same items.
+    fn link(&mut self, st: &mut St, a: &Term) {
+        for b in self.arrays(st) {
+            if b.k == a.k && b.s != a.s {
+                st.pc.push(format!("(=> (= {} {}) (and (= {} {}) (= {} {})))", a.s, b.s, a.seq, b.seq, a.len, b.len));
+            }
+        }
+    }
+    /// `a` is a new array, none of those that exist.
+    fn apart(&mut self, st: &mut St, a: &Term) {
+        for b in self.arrays(st) {
+            if b.s != a.s {
+                st.pc.push(format!("(not (= {} {}))", a.s, b.s));
+            }
+        }
+    }
+    /// The array with identity `id` now has these items and length, under every name that may be it.
+    fn mutate(&mut self, st: &mut St, id: &str, k: S, seq: String, len: String) {
+        let (seq, len) = (self.name_of(&seq, k.smt()), self.name_of(&len, "Int"));
+        let ids: Vec<usize> = st.env.iter().filter(|(_, x)| x.k == k).map(|(i, _)| *i).collect();
+        for i in ids {
+            let x = st.env[&i].clone();
+            let y = if x.s == id {
+                Term { seq: seq.clone(), len: len.clone(), ..x }
+            } else {
+                let c = format!("(= {} {id})", x.s);
+                let s2 = self.name_of(&format!("(ite {c} {seq} {})", x.seq), k.smt());
+                let l2 = self.name_of(&format!("(ite {c} {len} {})", x.len), "Int");
+                Term { seq: s2, len: l2, ..x }
+            };
+            st.env.insert(i, y);
+        }
+    }
+
+    /// A clause as written: names by `get`, names in `old(x)` by `old`.
+    fn clause(&mut self, e: &Expr, get: Get, old: Get) -> Option<Term> {
         Some(match &e.k {
             EK::Int(v) => t(num(*v), S::Int),
             EK::Bool(b) => t(b.to_string(), S::Bool),
-            EK::Var(n, _) => match get(self, n) {
+            EK::Var(n, _) => match get(n) {
                 Some(x) if x.k != S::Str => x,
                 _ => return self.unsupported(e.sp, &format!("the name `{n}` in a clause")),
             },
@@ -165,14 +261,25 @@ impl<'a> Gen<'a> {
                 let a = self.clause(a, get, old)?;
                 t(format!("(not {})", a.s), S::Bool)
             }
+            EK::Index(a, i) => {
+                let (a, i) = (self.clause(a, get, old)?, self.clause(i, get, old)?);
+                if !a.k.arr() {
+                    return self.unsupported(e.sp, "this index");
+                }
+                t(format!("(select {} {})", a.seq, i.s), if a.k == S::ArrB { S::Bool } else { S::Int })
+            }
             EK::Bin(op, a, b) => {
                 let (a, b) = (self.clause(a, get, old)?, self.clause(b, get, old)?);
                 bin(*op, &a, &b).or_else(|| self.unsupported(e.sp, "this operator"))?
             }
             EK::Call(n, _, args, _) => match (n.as_str(), args.len()) {
-                ("old", 1) => {
-                    let g = |_: &Gen, n: &str| old.get(n).cloned();
-                    return self.clause(&args[0], &g, old);
+                ("old", 1) => return self.clause(&args[0], old, old),
+                ("len", 1) => {
+                    let a = self.clause(&args[0], get, old)?;
+                    if !a.k.arr() {
+                        return self.unsupported(e.sp, "`len` of this value");
+                    }
+                    t(a.len, S::Int)
                 }
                 ("abs", 1) => {
                     let a = self.clause(&args[0], get, old)?;
@@ -182,6 +289,28 @@ impl<'a> Gen<'a> {
                     let (a, b) = (self.clause(&args[0], get, old)?, self.clause(&args[1], get, old)?);
                     let c = if n == "min" { "<=" } else { ">=" };
                     t(format!("(ite ({c} {0} {1}) {0} {1})", a.s, b.s), S::Int)
+                }
+                // forall i in a..b: c, exists i in a..b: c
+                ("all" | "any", 2) => {
+                    let EK::Call(r, _, ab, _) = &args[0].k else { return self.unsupported(e.sp, "this `all`") };
+                    let EK::Fun(ps, body) = &args[1].k else { return self.unsupported(e.sp, "this `all`") };
+                    if r != "range" || ab.len() != 2 || ps.len() != 1 {
+                        return self.unsupported(e.sp, "`all` or `any` other than of `range(a, b)`");
+                    }
+                    let (lo, hi) = (self.clause(&ab[0], get, old)?, self.clause(&ab[1], get, old)?);
+                    let q = format!("q{}", self.n);
+                    self.n += 1;
+                    let i = ps[0].0.clone();
+                    let qt = t(q.clone(), S::Int);
+                    let g2 = |m: &str| if m == i { Some(qt.clone()) } else { get(m) };
+                    let o2 = |m: &str| if m == i { Some(qt.clone()) } else { old(m) };
+                    let c = self.clause(body, &g2, &o2)?;
+                    let within = format!("(and (<= {} {q}) (< {q} {}))", lo.s, hi.s);
+                    if n == "all" {
+                        t(format!("(forall (({q} Int)) (=> {within} {}))", c.s), S::Bool)
+                    } else {
+                        t(format!("(exists (({q} Int)) (and {within} {}))", c.s), S::Bool)
+                    }
                 }
                 _ => return self.unsupported(e.sp, &format!("`{n}` in a clause")),
             },
@@ -194,6 +323,28 @@ impl<'a> Gen<'a> {
     }
     fn loop_specs(&self, kind: u8, at: usize) -> Vec<&'a Clause> {
         self.p.specs.iter().filter(|c| c.kind == kind && c.on.s == at).collect()
+    }
+
+    /// An index that must be in range.
+    fn inside(&mut self, st: &St, extra: &[String], a: &Term, i: &Term, sp: Span) {
+        let m = format!("`{}` may be out of range", text(self.src, sp));
+        self.obl(st, extra, format!("(and (<= 0 {1}) (< {1} {0}))", a.len, i.s), sp, m);
+    }
+    /// Reading item i of a, of type ty.
+    fn item(&mut self, st: &mut St, a: &Term, i: &str, ty: &Ty) -> Term {
+        let k = if a.k == S::ArrB { S::Bool } else { S::Int };
+        let v = self.name(t(format!("(select {} {i})", a.seq), k));
+        if let Some((lo, hi)) = range(ty) {
+            st.pc.push(format!("(and (<= {0} {1}) (<= {1} {2}))", num(lo), v.s, num(hi)));
+        }
+        v
+    }
+    /// A new array, apart from all others.
+    fn new_array(&mut self, st: &mut St, k: S, seq: String, len: String) -> Term {
+        let id = self.konst("Int");
+        let a = self.name(Term { s: id, k, seq, len });
+        self.apart(st, &a);
+        a
     }
 
     /// An expression of the body. Obligations hold under the path condition of `st` and `extra`.
@@ -232,6 +383,9 @@ impl<'a> Gen<'a> {
                     }
                     return self.unsupported(e.sp, "comparing str");
                 }
+                if x.k.arr() || y.k.arr() {
+                    return self.unsupported(e.sp, "comparing arrays");
+                }
                 if matches!(op, Op::Div | Op::Rem) {
                     let m = format!("`{}` may divide by zero", text(self.src, e.sp));
                     self.obl(st, extra, format!("(not (= {} 0))", y.s), e.sp, m);
@@ -241,6 +395,23 @@ impl<'a> Gen<'a> {
                     self.fits(st, extra, &r, &e.ty, e.sp);
                 }
                 r
+            }
+            EK::Index(a, i) => {
+                let (x, y) = (self.ex(st, extra, a)?, self.ex(st, extra, i)?);
+                if !x.k.arr() {
+                    return self.unsupported(e.sp, "this index");
+                }
+                self.inside(st, extra, &x, &y, e.sp);
+                self.item(st, &x, &y.s, &e.ty)
+            }
+            EK::Array(items) => {
+                let Some(k) = sort(&e.ty) else { return self.unsupported(e.sp, "an array of these items") };
+                let seq = self.konst(k.smt());
+                for (i, it) in items.iter().enumerate() {
+                    let v = self.ex(st, extra, it)?;
+                    st.pc.push(format!("(= (select {seq} {i}) {})", v.s));
+                }
+                self.new_array(st, k, seq, items.len().to_string())
             }
             EK::Call(n, _, args, callee) => match callee {
                 Callee::Builtin(B::Line) => return self.ex(st, extra, &args[1]),
@@ -256,13 +427,57 @@ impl<'a> Gen<'a> {
                     let o = if *b == B::Min { "<=" } else { ">=" };
                     t(format!("(ite ({o} {0} {1}) {0} {1})", a.s, c.s), S::Int)
                 }
-                Callee::Builtin(B::Str) => {
-                    self.ex(st, extra, &args[0])?;
+                Callee::Builtin(B::Str | B::Print) => {
+                    let a = self.ex(st, extra, &args[0])?;
+                    if a.k.arr() && matches!(callee, Callee::Builtin(B::Str)) {
+                        return self.unsupported(e.sp, "`str` of an array");
+                    }
                     t("", S::Str)
                 }
-                Callee::Builtin(B::Print) => {
-                    self.ex(st, extra, &args[0])?;
+                Callee::Builtin(B::Len) => {
+                    let a = self.ex(st, extra, &args[0])?;
+                    if !a.k.arr() {
+                        return self.unsupported(e.sp, "`len` of this value");
+                    }
+                    t(a.len, S::Int)
+                }
+                Callee::Builtin(B::Push) => {
+                    let (a, v) = (self.ex(st, extra, &args[0])?, self.ex(st, extra, &args[1])?);
+                    let m = format!("`{}` may make the array longer than the int range", text(self.src, e.sp));
+                    self.obl(st, extra, format!("(< {} {})", a.len, i32::MAX), e.sp, m);
+                    let (seq, len) = (format!("(store {} {} {})", a.seq, a.len, v.s), format!("(+ {} 1)", a.len));
+                    self.mutate(st, &a.s, a.k, seq, len);
                     t("", S::Str)
+                }
+                Callee::Builtin(B::Pop) => {
+                    let a = self.ex(st, extra, &args[0])?;
+                    let m = format!("`{}` may take from an empty array", text(self.src, e.sp));
+                    self.obl(st, extra, format!("(< 0 {})", a.len), e.sp, m);
+                    let last = format!("(- {} 1)", a.len);
+                    let v = self.item(st, &a, &last, &e.ty);
+                    self.mutate(st, &a.s, a.k, a.seq.clone(), last);
+                    v
+                }
+                Callee::Builtin(B::Array) => {
+                    let (n, v) = (self.ex(st, extra, &args[0])?, self.ex(st, extra, &args[1])?);
+                    let Some(k) = sort(&e.ty).filter(|k| k.arr()) else { return self.unsupported(e.sp, "an array of these items") };
+                    let m = format!("`{}` may have a length below 0", text(self.src, e.sp));
+                    self.obl(st, extra, format!("(<= 0 {})", n.s), e.sp, m);
+                    let seq = format!("((as const {}) {})", k.smt(), v.s);
+                    self.new_array(st, k, seq, n.s)
+                }
+                Callee::Builtin(B::Copy) => {
+                    let a = self.ex(st, extra, &args[0])?;
+                    if !a.k.arr() {
+                        return self.unsupported(e.sp, "`copy` of this value");
+                    }
+                    self.new_array(st, a.k, a.seq, a.len)
+                }
+                Callee::Builtin(B::Range) => {
+                    let (a, b) = (self.ex(st, extra, &args[0])?, self.ex(st, extra, &args[1])?);
+                    let seq = format!("(lambda ((x Int)) (+ {} x))", a.s);
+                    let len = format!("(ite (< {0} {1}) (- {1} {0}) 0)", a.s, b.s);
+                    self.new_array(st, S::ArrI, seq, len)
                 }
                 Callee::User(i) => return self.call(st, extra, *i, args, e),
                 _ => return self.unsupported(e.sp, &format!("`{n}`")),
@@ -283,29 +498,62 @@ impl<'a> Gen<'a> {
     fn call(&mut self, st: &mut St, extra: &[String], i: usize, args: &[Expr], e: &Expr) -> Option<Term> {
         let g = &self.p.funcs[i];
         let mut vals = HashMap::new();
+        let mut terms = vec![];
         for (k, a) in args.iter().enumerate() {
             let v = self.ex(st, extra, a)?;
+            let v = self.name(v);
             if let Some(pn) = g.params.get(k) {
-                vals.insert(pn.0.clone(), self.name(v));
+                vals.insert(pn.0.clone(), v.clone());
             }
+            terms.push(v);
         }
-        let get = |_: &Gen, n: &str| vals.get(n).cloned();
+        let get = |n: &str| vals.get(n).cloned();
         for c in self.specs(REQUIRES, g.sp) {
-            let goal = self.clause(&c.e, &get, &vals)?;
+            let goal = self.clause(&c.e, &get, &get)?;
             let m = format!("requires {} of {} may fail here", text(self.src, c.e.sp), g.name);
             self.obl(st, extra, goal.s, e.sp, m);
         }
+        // recursion goes down
+        if i == self.fi {
+            let entry = self.entry.clone();
+            let at = |n: &str| entry.get(n).cloned();
+            for c in self.specs(DECREASES, g.sp) {
+                let before = self.clause(&c.e, &at, &at)?;
+                let now = self.clause(&c.e, &get, &get)?;
+                let m = format!("decreases {} of {} may not go down in this call", text(self.src, c.e.sp), g.name);
+                self.obl(st, extra, format!("(and (<= 0 {}) (< {} {}))", before.s, now.s, before.s), e.sp, m);
+            }
+        }
+        // arrays that the function may change are new after the call
+        let mut after = vals.clone();
+        for (k, (a, v)) in args.iter().zip(&terms).enumerate() {
+            if !v.k.arr() || !changes(&g.body, k) {
+                continue;
+            }
+            let x = self.fresh(v.k, None);
+            self.mutate(st, &v.s, v.k, x.seq, x.len);
+            if let (EK::Var(_, id), Some(pn)) = (&a.k, g.params.get(k)) {
+                if let Some(now) = st.env.get(id) {
+                    after.insert(pn.0.clone(), now.clone());
+                }
+            }
+        }
         let k = sort(&g.ret_ty);
         let r = match k {
+            Some(k) if k.arr() => {
+                let r = self.fresh(k, None);
+                self.link(st, &r);
+                r
+            }
             Some(k) => self.fresh(k, Some(&g.ret_ty)),
             None if g.ret_ty == Ty::Void => t("", S::Str),
             None => return self.unsupported(e.sp, &format!("a result of type {:?}", g.ret_ty)),
         };
-        let mut with_r = vals.clone();
-        with_r.insert("result".into(), r.clone());
-        let get = |_: &Gen, n: &str| with_r.get(n).cloned();
+        after.insert("result".into(), r.clone());
+        let get = |n: &str| after.get(n).cloned();
+        let old = |n: &str| vals.get(n).cloned();
         for c in self.specs(ENSURES, g.sp) {
-            let fact = self.clause(&c.e, &get, &vals)?;
+            let fact = self.clause(&c.e, &get, &old)?;
             st.pc.push(fact.s);
         }
         Some(r)
@@ -335,30 +583,37 @@ impl<'a> Gen<'a> {
                 st.env.insert(*id, x);
                 self.names.push((n.clone(), *id));
             }
-            SK::Assign(lhs, op, v) => {
-                let EK::Var(_, id) = &lhs.k else {
-                    self.unsupported(lhs.sp, "a store to a field or an item");
-                    return;
-                };
-                let Some(mut x) = self.ex(st, &[], v) else { return };
-                if let Some(op) = op {
-                    let Some(old) = st.env.get(id).cloned() else { return };
-                    if matches!(op, Op::Div | Op::Rem) {
-                        let m = format!("`{}` may divide by zero", text(self.src, s.sp));
-                        self.obl(st, &[], format!("(not (= {} 0))", x.s), s.sp, m);
+            SK::Assign(lhs, op, v) => match &lhs.k {
+                EK::Var(_, id) => {
+                    let Some(mut x) = self.ex(st, &[], v) else { return };
+                    if let Some(op) = op {
+                        let Some(old) = st.env.get(id).cloned() else { return };
+                        let Some(r) = self.compound(st, *op, &old, &x, &lhs.ty, s.sp) else { return };
+                        x = r;
                     }
-                    let Some(r) = bin(*op, &old, &x) else {
-                        self.unsupported(s.sp, "this operator");
-                        return;
-                    };
-                    if matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div) {
-                        self.fits(st, &[], &r, &lhs.ty, s.sp);
-                    }
-                    x = r;
+                    let x = self.name(x);
+                    st.env.insert(*id, x);
                 }
-                let x = self.name(x);
-                st.env.insert(*id, x);
-            }
+                EK::Index(a, i) => {
+                    let (Some(arr), Some(i)) = (self.ex(st, &[], a), self.ex(st, &[], i)) else { return };
+                    if !arr.k.arr() {
+                        self.unsupported(lhs.sp, "a store to this item");
+                        return;
+                    }
+                    self.inside(st, &[], &arr, &i, lhs.sp);
+                    let Some(mut x) = self.ex(st, &[], v) else { return };
+                    if let Some(op) = op {
+                        let old = self.item(st, &arr, &i.s, &lhs.ty);
+                        let Some(r) = self.compound(st, *op, &old, &x, &lhs.ty, s.sp) else { return };
+                        x = r;
+                    }
+                    let seq = format!("(store {} {} {})", arr.seq, i.s, x.s);
+                    self.mutate(st, &arr.s, arr.k, seq, arr.len.clone());
+                }
+                _ => {
+                    self.unsupported(lhs.sp, "a store to a field");
+                }
+            },
             SK::Expr(e) => {
                 self.ex(st, &[], e);
             }
@@ -381,7 +636,27 @@ impl<'a> Gen<'a> {
                 *st = self.join(vec![x, y]);
             }
             SK::While(c, body) => self.while_loop(st, s.sp, c, body),
-            SK::For(n, _, a, b, body, id) => self.for_loop(st, s.sp, n, a, b, body, *id),
+            SK::For(n, _, a, b, body, id) => {
+                let (Some(lo), Some(hi)) = (self.ex(st, &[], a), self.ex(st, &[], b)) else { return };
+                self.counted(st, s.sp, Some(n), lo, hi, body, *id, None);
+            }
+            SK::Each(n, _, xs, body, id) => {
+                let Some(a) = self.ex(st, &[], xs) else { return };
+                if !a.k.arr() {
+                    self.unsupported(s.sp, "`for x in` a str");
+                    return;
+                }
+                let mut ch = vec![];
+                mutated(body, &mut ch);
+                if !ch.is_empty() || calls_with_arrays(body) {
+                    self.unsupported(s.sp, "`for x in items` whose body changes or passes on arrays");
+                    return;
+                }
+                self.names.push((n.clone(), *id));
+                let item = item_ty(&xs.ty);
+                self.counted(st, s.sp, None, t("0", S::Int), t(a.len.clone(), S::Int), body, *id, Some((a, item)));
+                self.names.pop();
+            }
             SK::Return(v) => {
                 let r = match v {
                     Some(v) => match self.ex(st, &[], v) {
@@ -398,9 +673,6 @@ impl<'a> Gen<'a> {
                 if matches!(s.k, SK::Break) { l.breaks.push(st.clone()) } else { l.conts.push(st.clone()) }
                 st.live = false;
             }
-            SK::Each(..) => {
-                self.unsupported(s.sp, "`for x in items`");
-            }
             SK::Match(_) => {
                 self.unsupported(s.sp, "`match`");
             }
@@ -410,15 +682,35 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// `old op= x`
+    fn compound(&mut self, st: &St, op: Op, old: &Term, x: &Term, ty: &Ty, sp: Span) -> Option<Term> {
+        if matches!(op, Op::Div | Op::Rem) {
+            let m = format!("`{}` may divide by zero", text(self.src, sp));
+            self.obl(st, &[], format!("(not (= {} 0))", x.s), sp, m);
+        }
+        let Some(r) = bin(op, old, x) else { return self.unsupported(sp, "this operator") };
+        if matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div) {
+            self.fits(st, &[], &r, ty, sp);
+        }
+        Some(r)
+    }
+
     fn ensures(&mut self, st: &St, r: Option<Term>, sp: Span) {
+        // parameters as they are now (arrays may have changed), as the check at run time reads them
         let mut names = self.entry.clone();
+        for (i, (n, ..)) in self.f.params.iter().enumerate() {
+            if let Some(x) = st.env.get(&i) {
+                names.insert(n.clone(), x.clone());
+            }
+        }
         if let Some(r) = r {
             names.insert("result".into(), r);
         }
-        let get = |_: &Gen, n: &str| names.get(n).cloned();
+        let get = |n: &str| names.get(n).cloned();
         let entry = self.entry.clone();
+        let old = |n: &str| entry.get(n).cloned();
         for c in self.specs(ENSURES, self.f.sp) {
-            let Some(goal) = self.clause(&c.e, &get, &entry) else { return };
+            let Some(goal) = self.clause(&c.e, &get, &old) else { return };
             let line = if sp.line > 0 { format!(" at the return on line {}", sp.line) } else { String::new() };
             let m = format!("ensures {} of {} may fail{line}", text(self.src, c.e.sp), self.f.name);
             self.obl(st, &[], goal.s, c.e.sp, m);
@@ -432,75 +724,88 @@ impl<'a> Gen<'a> {
             return live.pop().unwrap_or(St { env: HashMap::new(), pc: vec!["false".into()], live: false });
         }
         let gs: Vec<String> = live.iter().map(|s| and(&s.pc)).collect();
-        let g: Vec<String> = gs.into_iter().map(|x| self.name(t(x, S::Bool)).s).collect();
+        let g: Vec<String> = gs.into_iter().map(|x| self.name_of(&x, "Bool")).collect();
         let mut env = HashMap::new();
         let ids: Vec<usize> = live[0].env.keys().copied().filter(|k| live.iter().all(|s| s.env.contains_key(k))).collect();
         for id in ids {
             let first = live[0].env[&id].clone();
-            if live.iter().all(|s| s.env[&id].s == first.s) || first.k == S::Str {
+            if live.iter().all(|s| s.env[&id] == first) || first.k == S::Str {
                 env.insert(id, first);
                 continue;
             }
-            let mut x = live.last().unwrap().env[&id].s.clone();
-            for k in (0..live.len() - 1).rev() {
-                x = format!("(ite {} {} {x})", g[k], live[k].env[&id].s);
-            }
-            let v = self.name(t(x, first.k));
+            let pick = |get: &dyn Fn(&Term) -> String| {
+                let mut x = get(&live.last().unwrap().env[&id]);
+                for k in (0..live.len() - 1).rev() {
+                    x = format!("(ite {} {} {x})", g[k], get(&live[k].env[&id]));
+                }
+                x
+            };
+            let v = Term { s: pick(&|x| x.s.clone()), k: first.k, seq: pick(&|x| x.seq.clone()), len: pick(&|x| x.len.clone()) };
+            let v = if first.k.arr() { v } else { Term { seq: String::new(), len: String::new(), ..v } };
+            let v = self.name(v);
             env.insert(id, v);
         }
         let pc = if g.len() == 1 { g[0].clone() } else { format!("(or {})", g.join(" ")) };
         St { env, pc: vec![pc], live: true }
     }
 
-    /// Local ids that `b` assigns.
-    fn assigned(b: &[Stmt], out: &mut Vec<usize>) {
-        for s in b {
-            match &s.k {
-                SK::Assign(l, ..) => {
-                    if let EK::Var(_, id) = &l.k {
-                        out.push(*id)
-                    }
-                }
-                SK::If(_, a, b) => {
-                    Self::assigned(a, out);
-                    Self::assigned(b, out);
-                }
-                SK::While(_, b) | SK::For(.., b, _) | SK::Each(_, _, _, b, _) => Self::assigned(b, out),
-                _ => {}
-            }
-        }
-    }
-
-    /// The state at the head of a loop: what the body assigns is forgotten.
+    /// The state at the head of a loop: what the body assigns or changes is forgotten.
     fn havoc(&mut self, st: &St, body: &[Stmt]) -> St {
         let mut ids = vec![];
-        Self::assigned(body, &mut ids);
+        assigned(body, &mut ids);
         let mut h = st.clone();
         for id in ids {
-            if let Some(old) = h.env.get(&id) {
-                let k = old.k;
-                let v = self.fresh(k, Some(&self.f.locals[id].clone()));
+            if let Some(old) = h.env.get(&id).cloned() {
+                let v = self.fresh(old.k, Some(&self.f.locals[id].clone()));
+                if v.k.arr() {
+                    self.link(&mut h, &v);
+                }
                 h.env.insert(id, v);
+            }
+        }
+        let mut ch = vec![];
+        mutated(body, &mut ch);
+        if calls_with_arrays(body) {
+            ch.extend(h.env.iter().filter(|x| x.1.k.arr()).map(|x| (*x.0, true)));
+        }
+        // each array once: its length is kept when only items are stored
+        let mut done: Vec<usize> = vec![];
+        for &(id, _) in &ch {
+            if done.contains(&id) {
+                continue;
+            }
+            done.push(id);
+            let grows = ch.iter().any(|c| c.0 == id && c.1);
+            if let Some(a) = h.env.get(&id).cloned() {
+                let x = self.fresh(a.k, None);
+                let len = if grows { x.len } else { a.len.clone() };
+                self.mutate(&mut h, &a.s, a.k, x.seq, len);
             }
         }
         h
     }
 
+    fn scope(&self, st: &St, bind: Option<(&str, &Term)>) -> HashMap<String, Term> {
+        let mut m = HashMap::new();
+        for (n, id) in &self.names {
+            if let Some(x) = st.env.get(id) {
+                m.insert(n.clone(), x.clone());
+            }
+        }
+        if let Some((b, v)) = bind {
+            m.insert(b.to_string(), v.clone());
+        }
+        m
+    }
+
     fn invariants(&mut self, st: &St, at: usize, bind: Option<(&str, &Term)>, assume: bool, msg: &str) -> Option<Vec<String>> {
         let mut facts = vec![];
-        let env = st.env.clone();
-        let names = self.names.clone();
-        let get = |_: &Gen, n: &str| {
-            if let Some((b, v)) = bind {
-                if b == n {
-                    return Some(v.clone());
-                }
-            }
-            names.iter().rev().find(|x| x.0 == n).and_then(|x| env.get(&x.1).cloned())
-        };
+        let m = self.scope(st, bind);
+        let get = |n: &str| m.get(n).cloned();
         let entry = self.entry.clone();
+        let old = |n: &str| entry.get(n).cloned();
         for c in self.loop_specs(LOOP_INV, at) {
-            let x = self.clause(&c.e, &get, &entry)?;
+            let x = self.clause(&c.e, &get, &old)?;
             if !assume {
                 let m = format!("invariant {} {msg}", text(self.src, c.e.sp));
                 self.obl(st, &[], x.s.clone(), c.e.sp, m);
@@ -511,13 +816,13 @@ impl<'a> Gen<'a> {
     }
 
     fn measure(&mut self, st: &St, at: usize) -> Option<Vec<(Term, Span, String)>> {
-        let env = st.env.clone();
-        let names = self.names.clone();
-        let get = |_: &Gen, n: &str| names.iter().rev().find(|x| x.0 == n).and_then(|x| env.get(&x.1).cloned());
+        let m = self.scope(st, None);
+        let get = |n: &str| m.get(n).cloned();
         let entry = self.entry.clone();
+        let old = |n: &str| entry.get(n).cloned();
         let mut out = vec![];
         for c in self.loop_specs(DECREASES, at) {
-            let x = self.clause(&c.e, &get, &entry)?;
+            let x = self.clause(&c.e, &get, &old)?;
             out.push((self.name(x), c.e.sp, text(self.src, c.e.sp)));
         }
         Some(out)
@@ -554,32 +859,39 @@ impl<'a> Gen<'a> {
         *st = self.join(out);
     }
 
+    /// `for i in lo..hi` (n is the name of i), or `for x in items` (`each`: the array and the type of its items).
     #[allow(clippy::too_many_arguments)]
-    fn for_loop(&mut self, st: &mut St, sp: Span, n: &str, a: &Expr, b: &Expr, body: &[Stmt], id: usize) {
-        let Some(lo) = self.ex(st, &[], a) else { return };
-        let Some(hi) = self.ex(st, &[], b) else { return };
+    fn counted(&mut self, st: &mut St, sp: Span, n: Option<&str>, lo: Term, hi: Term, body: &[Stmt], id: usize, each: Option<(Term, Ty)>) {
         let (lo, hi) = (self.name(lo), self.name(hi));
-        if self.invariants(st, sp.s, Some((n, &lo)), false, "may be false when the loop starts").is_none() {
+        if self.invariants(st, sp.s, n.map(|n| (n, &lo)), false, "may be false when the loop starts").is_none() {
             return;
         }
         let mut h = self.havoc(st, body);
         let k = self.fresh(S::Int, None);
         h.pc.push(format!("(or (and (<= {0} {1}) (<= {1} {2})) (= {1} {0}))", lo.s, k.s, hi.s));
-        let Some(inv) = self.invariants(&h, sp.s, Some((n, &k)), true, "") else { return };
+        let Some(inv) = self.invariants(&h, sp.s, n.map(|n| (n, &k)), true, "") else { return };
         h.pc.extend(inv);
         let c = format!("(< {} {})", k.s, hi.s);
         let mut bs = h.with(c.clone());
-        bs.env.insert(id, k.clone());
-        self.names.push((n.to_string(), id));
+        let v = match &each {
+            Some((a, ty)) => self.item(&mut bs, a, &k.s, ty),
+            None => k.clone(),
+        };
+        bs.env.insert(id, v);
+        if let Some(n) = n {
+            self.names.push((n.to_string(), id));
+        }
         self.loops.push(Loop { breaks: vec![], conts: vec![] });
         self.block(&mut bs, body);
         let l = self.loops.pop().unwrap();
-        self.names.pop();
+        if n.is_some() {
+            self.names.pop();
+        }
         let next = t(format!("(+ {} 1)", k.s), S::Int);
         let mut ends = l.conts;
         ends.push(bs);
         for e in ends.iter().filter(|e| e.live) {
-            self.invariants(e, sp.s, Some((n, &next)), false, "may not hold after a round of the loop");
+            self.invariants(e, sp.s, n.map(|n| (n, &next)), false, "may not hold after a round of the loop");
         }
         let mut out = l.breaks;
         out.push(h.with(format!("(not {c})")));
@@ -595,10 +907,20 @@ impl<'a> Gen<'a> {
                 self.unsupported(f.params[i].1, &format!("a parameter of type {ty:?}"));
                 return st;
             };
-            let v = if k == S::Str { t("", S::Str) } else { self.fresh(k, Some(&ty)) };
-            if k != S::Str {
-                self.params.push((n.clone(), v.s.clone()));
-            }
+            let v = match k {
+                S::Str => t("", S::Str),
+                S::ArrI | S::ArrB => {
+                    let v = self.fresh(k, None);
+                    self.link(&mut st, &v);
+                    self.params.push((format!("len({n})"), v.len.clone()));
+                    v
+                }
+                _ => {
+                    let v = self.fresh(k, Some(&ty));
+                    self.params.push((n.clone(), v.s.clone()));
+                    v
+                }
+            };
             st.env.insert(i, v.clone());
             self.entry.insert(n.clone(), v);
             self.names.push((n.clone(), i));
@@ -608,9 +930,9 @@ impl<'a> Gen<'a> {
             return st;
         }
         let entry = self.entry.clone();
-        let get = |_: &Gen, n: &str| entry.get(n).cloned();
+        let get = |n: &str| entry.get(n).cloned();
         for c in self.specs(REQUIRES, f.sp) {
-            let Some(x) = self.clause(&c.e, &get, &entry) else { return st };
+            let Some(x) = self.clause(&c.e, &get, &get) else { return st };
             st.pc.push(x.s);
         }
         self.block(&mut st, &f.body);
@@ -643,6 +965,159 @@ impl<'a> Gen<'a> {
     }
 }
 
+/// Local ids that `b` assigns.
+fn assigned(b: &[Stmt], out: &mut Vec<usize>) {
+    for s in b {
+        match &s.k {
+            SK::Assign(l, ..) => {
+                if let EK::Var(_, id) = &l.k {
+                    out.push(*id)
+                }
+            }
+            SK::If(_, a, b) => {
+                assigned(a, out);
+                assigned(b, out);
+            }
+            SK::While(_, b) | SK::For(.., b, _) | SK::Each(_, _, _, b, _) => assigned(b, out),
+            _ => {}
+        }
+    }
+}
+
+/// Every expression of `b`, the left sides of assignments too.
+fn each_expr(b: &[Stmt], f: &mut dyn FnMut(&Expr)) {
+    fn ex(e: &Expr, f: &mut dyn FnMut(&Expr)) {
+        f(e);
+        match &e.k {
+            EK::Widen(a) | EK::Neg(a) | EK::Not(a) | EK::Inv(a) | EK::Field(a, ..) | EK::Fun(_, a) | EK::Cap(a, _) | EK::Generic(_, a) => ex(a, f),
+            EK::Bin(_, a, b) | EK::Index(a, b) => {
+                ex(a, f);
+                ex(b, f);
+            }
+            EK::Call(_, _, a, _) | EK::Array(a) | EK::Fmt(a) | EK::Variant(_, _, a) | EK::Closure(_, a) => a.iter().for_each(|x| ex(x, f)),
+            EK::CallFn(c, a) => {
+                ex(c, f);
+                a.iter().for_each(|x| ex(x, f));
+            }
+            EK::Struct(_, fs) => fs.iter().for_each(|x| ex(&x.val, f)),
+            EK::Map(kv) => kv.iter().for_each(|(k, v)| {
+                ex(k, f);
+                ex(v, f)
+            }),
+            EK::Match(m) => {
+                ex(&m.on, f);
+                for a in &m.arms {
+                    each_expr(&a.body, f);
+                    if let Some(v) = &a.value {
+                        ex(v, f);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    for s in b {
+        match &s.k {
+            SK::Let(.., v, _) | SK::Expr(v) | SK::Assert(v) | SK::Return(Some(v)) => ex(v, f),
+            SK::Assign(l, _, v) => {
+                ex(l, f);
+                ex(v, f);
+            }
+            SK::If(c, a, b) => {
+                ex(c, f);
+                each_expr(a, f);
+                each_expr(b, f);
+            }
+            SK::While(c, b) => {
+                ex(c, f);
+                each_expr(b, f);
+            }
+            SK::For(_, _, a, c, b, _) => {
+                ex(a, f);
+                ex(c, f);
+                each_expr(b, f);
+            }
+            SK::Each(_, _, a, b, _) => {
+                ex(a, f);
+                each_expr(b, f);
+            }
+            SK::Match(m) => {
+                ex(&m.on, f);
+                for a in &m.arms {
+                    each_expr(&a.body, f);
+                    if let Some(v) = &a.value {
+                        ex(v, f);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Local ids of arrays that `b` changes in place: stores to items, push, pop and the like; with true when the
+/// length may change too.
+fn mutated(b: &[Stmt], out: &mut Vec<(usize, bool)>) {
+    for s in b {
+        if let SK::Assign(l, ..) = &s.k {
+            if let EK::Index(a, _) = &l.k {
+                if let EK::Var(_, id) = &a.k {
+                    out.push((*id, false));
+                }
+            }
+        }
+    }
+    each_expr(b, &mut |e| {
+        if let EK::Call(_, _, a, Callee::Builtin(op @ (B::Push | B::Pop | B::Insert | B::Remove | B::Sort | B::SortBy | B::Reverse))) = &e.k {
+            if let Some(EK::Var(_, id)) = a.first().map(|x| &x.k) {
+                out.push((*id, matches!(op, B::Push | B::Pop | B::Insert | B::Remove)));
+            }
+        }
+    });
+    for s in b {
+        match &s.k {
+            SK::If(_, x, y) => {
+                mutated(x, out);
+                mutated(y, out);
+            }
+            SK::While(_, x) | SK::For(.., x, _) | SK::Each(_, _, _, x, _) => mutated(x, out),
+            _ => {}
+        }
+    }
+}
+
+/// Does `b` call a function of the program with an array?
+fn calls_with_arrays(b: &[Stmt]) -> bool {
+    let mut yes = false;
+    each_expr(b, &mut |e| {
+        if let EK::Call(_, _, a, Callee::User(_)) = &e.k {
+            yes |= a.iter().any(|x| matches!(x.ty, Ty::Arr(_)));
+        }
+    });
+    yes
+}
+
+/// May a function with body `b` change its parameter number k (an array)?
+fn changes(b: &[Stmt], k: usize) -> bool {
+    let mut ids = vec![];
+    mutated(b, &mut ids);
+    if ids.iter().any(|x| x.0 == k) {
+        return true;
+    }
+    // passed on, or given another name: as if it changed
+    let mut yes = false;
+    each_expr(b, &mut |e| match &e.k {
+        EK::Call(_, _, a, Callee::User(_)) | EK::CallFn(_, a) => yes |= a.iter().any(|x| matches!(x.k, EK::Var(_, id) if id == k)),
+        _ => {}
+    });
+    for s in b {
+        if let SK::Let(.., v, _) | SK::Assign(_, _, v) = &s.k {
+            yes |= matches!(v.k, EK::Var(_, id) if id == k);
+        }
+    }
+    yes
+}
+
 fn bin(op: Op, a: &Term, b: &Term) -> Option<Term> {
     let o = match op {
         Op::Add => "+",
@@ -660,6 +1135,9 @@ fn bin(op: Op, a: &Term, b: &Term) -> Option<Term> {
         Op::Or => "or",
         _ => return None,
     };
+    if a.k.arr() || b.k.arr() {
+        return None;
+    }
     let k = if op.is_cmp() || matches!(op, Op::And | Op::Or) { S::Bool } else { S::Int };
     Some(t(format!("({o} {} {})", a.s, b.s), k))
 }
@@ -721,10 +1199,12 @@ pub fn run(p: &Prog, src: &str) -> Vec<Diag> {
             out.push(Diag::new("FDG0015", a.sp, "@verify stands before a function, without arguments: @verify fn name(...)"));
         }
     }
-    let funcs: Vec<&Func> = p.funcs.iter().filter(|f| f.ext.is_none() && marked.iter().any(|a| a.on == f.sp)).collect();
     let mut gens = vec![];
-    for f in funcs {
-        let mut g = Gen { p, src, f, decls: vec![], defs: vec![], n: 0, obls: vec![], bad: None, params: vec![], entry: HashMap::new(), names: vec![], loops: vec![] };
+    for (fi, f) in p.funcs.iter().enumerate() {
+        if f.ext.is_some() || !marked.iter().any(|a| a.on == f.sp) {
+            continue;
+        }
+        let mut g = Gen { p, src, f, fi, decls: vec![], defs: vec![], n: 0, obls: vec![], bad: None, params: vec![], entry: HashMap::new(), names: vec![], loops: vec![] };
         g.run();
         if let Some(d) = g.bad.take() {
             out.push(d);

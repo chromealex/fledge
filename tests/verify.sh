@@ -1,6 +1,7 @@
 #!/bin/bash
-# Proof of contracts (spec/verify.md): @verify functions whose contracts hold build; a clause that may fail is
-# FDG0033 with values; what this version cannot prove is FDG0034; without z3 the warning FDG2112, and the program
+# Proof of contracts (spec/verify.md): @verify functions whose contracts hold build, also over arrays, with
+# forall, exists and decreases of recursion; a clause that may fail is FDG0033 with values; arrays that may be one
+# are not told apart; what this version cannot prove is FDG0034; without z3 the warning FDG2112, and the program
 # still runs; loop clauses parse and do not change programs without @verify.
 # Usage: tests/verify.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
@@ -118,17 +119,162 @@ echo "$out" | grep -q 'decreases i may not go down in a round' || fail "decrease
 }
 FLEDGE_VERIFY=off "$fledge" check bad.fdg >/dev/null 2>&1 || fail "FLEDGE_VERIFY=off still proves"
 
+cat > arrays.fdg <<'FLEDGE'
+@verify
+fn sum(xs: [int]) -> long
+	requires forall i in 0..len(xs): xs[i] >= 0
+	ensures result >= 0 {
+	var s: long = 0
+	for i in 0..len(xs)
+		invariant s >= 0 && s <= i * 2147483647 {
+		s += xs[i]
+	}
+	return s
+}
+
+@verify
+fn max_of(xs: [int]) -> int
+	requires len(xs) > 0
+	ensures forall i in 0..len(xs): xs[i] <= result
+	ensures exists i in 0..len(xs): xs[i] == result {
+	var m = xs[0]
+	var at = 0
+	for i in 1..len(xs)
+		invariant 0 <= at && at < len(xs) && xs[at] == m
+		invariant forall j in 0..i: xs[j] <= m {
+		if xs[i] > m {
+			m = xs[i]
+			at = i
+		}
+	}
+	return m
+}
+
+@verify
+fn search(xs: [int], x: int) -> int
+	requires forall i in 0..len(xs) - 1: xs[i] <= xs[i + 1]
+	ensures result == -1 || (0 <= result && result < len(xs) && xs[result] == x) {
+	var lo = 0
+	var hi = len(xs)
+	while lo < hi
+		invariant 0 <= lo && lo <= hi && hi <= len(xs)
+		decreases hi - lo {
+		let mid = lo + (hi - lo) / 2
+		if xs[mid] == x { return mid }
+		if xs[mid] < x { lo = mid + 1 } else { hi = mid }
+	}
+	return -1
+}
+
+@verify
+fn fill(xs: [int], v: int)
+	ensures forall i in 0..len(xs): xs[i] == v
+	ensures len(xs) == old(len(xs)) {
+	for i in 0..len(xs)
+		invariant forall j in 0..i: xs[j] == v {
+		xs[i] = v
+	}
+}
+
+@verify
+fn add(xs: [int], x: int)
+	requires len(xs) < 1000
+	ensures len(xs) == old(len(xs)) + 1 {
+	push(xs, x)
+}
+
+@verify
+fn fact(n: int) -> long requires n >= 0 && n <= 20 decreases n {
+	if n == 0 { return 1 }
+	return 1
+}
+
+@verify
+fn count_down(n: int) -> int requires n >= 0 && n < 100 ensures result == 0 decreases n {
+	if n == 0 { return 0 }
+	return count_down(n - 1)
+}
+
+@verify
+fn bad_index(xs: [int], i: int) -> int {
+	return xs[i]
+}
+
+@verify
+fn bad_rec(n: int) -> int requires n >= 0 && n < 100 decreases n {
+	if n == 0 { return 0 }
+	return bad_rec(n)
+}
+
+@verify
+fn uses_fill(a: [int]) -> int requires len(a) == 3 {
+	fill(a, 7)
+	assert a[0] == 7
+	add(a, 1)
+	assert len(a) == 4
+	return a[3]
+}
+
+@verify
+fn two(a: [int], b: [int]) -> int requires len(a) > 0 && len(b) > 0 {
+	a[0] = 1
+	b[0] = 2
+	assert a[0] == 1
+	return 0
+}
+
+@verify
+fn fresh_ok(a: [int]) -> int requires len(a) > 0 {
+	let b = [0, 0]
+	a[0] = 1
+	b[0] = 2
+	assert a[0] == 1
+	let c = a
+	c[0] = 5
+	assert a[0] == 5
+	return 0
+}
+
+@verify
+fn flags(n: int) -> bool requires n > 0 && n < 100 {
+	let f = array(n, false)
+	f[n - 1] = true
+	return f[n - 1]
+}
+
+fn main() {
+	let xs = [1, 5, 3]
+	print(sum(xs))
+	print(max_of(xs))
+	print(search([1, 2, 3], 2))
+	print(count_down(5))
+	print(uses_fill([0, 0, 0]))
+	print(flags(3))
+	print(two([1], [2]))
+}
+FLEDGE
+out=$("$fledge" check arrays.fdg 2>&1)
+if [ $z3 = 1 ]; then
+    n=$(echo "$out" | grep -o '"code":"FDG0033"' | wc -l | tr -d ' ')
+    [ "$n" = 3 ] || fail "arrays: exactly the three wrong functions: $out"
+    echo "$out" | grep -q '`xs\[i\]` may be out of range: not proved, for example with len(xs) = ' || fail "index: $out"
+    echo "$out" | grep -q 'decreases n of bad_rec may not go down in this call' || fail "recursion: $out"
+    echo "$out" | grep -q 'assert a\[0\] == 1 may fail' || fail "two parameters may be one array: $out"
+fi
+out=$(FLEDGE_VERIFY=off "$fledge" run arrays.fdg 2>&1)
+[ "$out" = "$(printf '9\n5\n1\n0\n1\ntrue\n0')" ] || fail "arrays run: $out"
+
 cat > unsup.fdg <<'FLEDGE'
 @verify
-fn first(xs: [int]) -> int {
-	return xs[0]
+fn size(m: {str: int}) -> int {
+	return len(m)
 }
 fn main() {
-	print(first([1]))
+	print(size({"a": 1}))
 }
 FLEDGE
 out=$("$fledge" check unsup.fdg 2>&1)
-echo "$out" | grep -q '"code":"FDG0034"' || fail "arrays are not supported yet: $out"
+echo "$out" | grep -q '"code":"FDG0034"' || fail "maps are not supported yet: $out"
 
 out=$(FLEDGE_Z3=/nonexistent/z3 "$fledge" check ok.fdg 2>&1) || fail "without z3 the program still checks: $out"
 echo "$out" | grep -q 'FDG2112' || fail "without z3: FDG2112: $out"
