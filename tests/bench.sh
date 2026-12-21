@@ -322,6 +322,9 @@ with patch.object(summary, "load", return_value=sample), patch.object(summary, "
     c, i = summary.public_groups()[:2]
     assert "2026-12-20, load 7–8" in c["suites"][0]["measured"]
     assert "2026-12-18, load 2–3" in i["suites"][0]["measured"]
+    for key in ("time", "memory"):
+        assert "Earlier interpreter results for task (2026-12-18)." in " ".join(i["metrics"][key]["notes"])
+        assert "Earlier interpreter results" not in " ".join(c["metrics"][key]["notes"])
 
 # The fastest program by elapsed time can be different from the one with the lowest median CPU.
 sample["task"]["compiled_run"]["samples_file"] = "mock.jsonl"

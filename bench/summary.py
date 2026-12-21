@@ -542,6 +542,12 @@ def public_groups():
                 loads.extend((info["load_before"], info["load_after"]))
             if not rows:
                 continue
+            if mode == "interp":
+                earlier = [f'{t} ({raw[t]["date"][:10]})' for t in rows
+                           if raw[t].get("compiled_run", {}).get("date", "") > raw[t]["date"]]
+                if earlier:
+                    notes.append("Only the compiled programs were rerun for these tasks. "
+                                 "Earlier interpreter results for " + ", ".join(earlier) + ".")
             if folder == "hanabi":
                 notes.append("For each language with multiple programs we show the fastest program and its memory.")
             langs = [("fledge" if label == base else label.lower().replace("++", "pp").replace("#", "sharp").replace(" ", "-"), label)
