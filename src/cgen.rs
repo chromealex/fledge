@@ -2,7 +2,7 @@
 //! evaluation order stays left to right, and lets clang/gcc -O3 optimise it.
 use crate::ast::*;
 use crate::cache;
-use crate::fast::{self, appended, chain, growing, only_reads, scalar, unroll, Facts, Sure};
+use crate::fast::{appended, chain, growing, only_reads, scalar, unroll, Facts, Sure};
 use crate::own::{self, Keep};
 use std::collections::HashSet;
 use std::fmt::Write;
@@ -758,10 +758,13 @@ impl<'a> C<'a> {
                     self.line("tn_objc_pool();".into());
                 }
             }
-            match self.facts.back(i).clone() {
-                fast::Back::Takes(v) => v.iter().for_each(|k| self.line(format!("tn_objc_take(v{k}, 0);"))),
-                fast::Back::Frees => self.line("tn_cb_frees(v0);".into()),
-                fast::Back::No => {}
+            let back = self.facts.back(i).clone();
+            back.takes.iter().for_each(|k| self.line(format!("tn_objc_take(v{k}, 0);")));
+            back.holds.iter().for_each(|k| self.line(format!("tn_cb_hold(v0, v{k});")));
+            if back.frees {
+                self.line("tn_cb_frees(v0);".into());
+            } else if !back.holds.is_empty() {
+                self.line("tn_cb_began(v0);".into());
             }
             self.block(&f.body);
             if self.tidy == Some(&Ty::Void) {

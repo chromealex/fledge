@@ -169,13 +169,15 @@ pub struct Facts {
     back: Vec<Back>,
 }
 /// A function value as a callback of Objective-C (spec/modules/objc.md), which lends it its objects.
-#[derive(Clone, PartialEq)]
-pub enum Back {
-    No,
-    /// it may keep what it gets: the region takes a reference to these parameters first (tn_objc_take)
-    Takes(Vec<usize>),
+/// What its code does first; the closure is the first parameter.
+#[derive(Clone, Default)]
+pub struct Back {
+    /// it may keep what it gets: its region takes a reference to these parameters (tn_objc_take)
+    pub takes: Vec<usize>,
+    /// it keeps nothing: when C made the call, these are held until it returns (tn_cb_hold)
+    pub holds: Vec<usize>,
     /// it gives an object and keeps nothing: what it made is freed when it returns to C (tn_cb_frees)
-    Frees,
+    pub frees: bool,
 }
 /// Looks at one function body; `calls` collects the functions it calls.
 struct Look<'a> {
@@ -530,13 +532,17 @@ impl Facts {
             }
         }
         p.funcs.iter().for_each(|f| marks(&f.body, &mut called));
-        let mut back = vec![Back::No; n];
+        let mut back = vec![Back::default(); n];
         for (i, f) in p.funcs.iter().enumerate().filter(|(i, _)| called[*i]) {
-            if funcs[i].keeps || !stores[i].is_empty() {
-                back[i] = Back::Takes(f.locals[..f.nparams].iter().enumerate().filter(|(_, t)| **t == Ty::Obj).map(|(k, _)| k).collect());
-            } else if f.ret_ty == Ty::Obj && f.name.ends_with(" lambda") {
-                back[i] = Back::Frees;
-            }
+            let objs: Vec<usize> = (0..f.nparams).filter(|k| f.locals[*k] == Ty::Obj).collect();
+            let lambda = f.name.ends_with(" lambda"); // else made by conc.rs, for threads
+            back[i] = if funcs[i].keeps || !stores[i].is_empty() {
+                Back { takes: objs, ..Back::default() }
+            } else if lambda {
+                Back { holds: objs, frees: f.ret_ty == Ty::Obj, ..Back::default() }
+            } else {
+                Back::default()
+            };
         }
         Facts { funcs, stores, tidy, values, back }
     }

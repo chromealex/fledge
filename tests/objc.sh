@@ -13,8 +13,9 @@ bad=0
 fail() { echo "FAIL $*"; bad=1; }
 
 # the runtime, blocks, classes and structs by value (basic), objects released by their regions (own), in long-lived data
-# and in callbacks (keep), data of the program that callbacks grow (grow): JIT, then both builds, a build with ASan, and `leaks`
-for t in basic own keep grow; do
+# and in callbacks (keep), data of the program that callbacks grow (grow),
+# objects whose owner lets them go in a callback (held): JIT, then both builds, a build with ASan, and `leaks`
+for t in basic own keep grow held; do
     out=$("$fledge" test "$here/objc/$t.fdg") || fail "test objc/$t: $out"
     python3 "$here/../tools/tests_to_main.py" "$here/objc/$t.fdg" "$dir/$t.fdg"
     "$fledge" run "$dir/$t.fdg" > "$dir/want" 2>&1 || fail "run objc/$t: $(cat "$dir/want")"

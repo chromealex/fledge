@@ -12,6 +12,12 @@ int main(void) {
         grown(1);
         if (!lib_error()) return 2;
     }
+    void *weak = 0;
+    for (int i = 0; i < 40; i++) {
+        int good = 0, r = lost(&weak, i, i % 2, &good);
+        if (i % 2 ? r != 101 : r || good != 1) return 3;
+        if (!gone(&weak)) return 4; // released when the callback ended, also by an error
+    }
     struct rusage r;
     getrusage(RUSAGE_SELF, &r);
     fprintf(stderr, "peak %ld MB\n", (long)(r.ru_maxrss >> 20));
