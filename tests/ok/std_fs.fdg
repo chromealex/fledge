@@ -33,7 +33,7 @@ test "folders and files" {
 	assert join(one, ",")==join(fs.walk(d)?, ",")
 	let w = fs.files(d)?
 	for f in w { break }
-	assert fs.files_next(w)?.path==found[1].path
+	if let f = fs.files_next(w) { assert f.path==found[1].path } else { assert false }
 	assert fs.files_err(w)==""
 	fs.files_stop(w)
 	assert fs.files_next(w)==none
