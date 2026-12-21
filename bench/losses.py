@@ -169,6 +169,17 @@ def scan(path):
                 kind, u = metric(table, task, sample_unit)
                 if "smallest" in cols:
                     kind, u = "Image size", "ratio"
+                # The owner's rules of 21 December: the speedup of many threads over one is shown, not ranked (a
+                # fast single thread makes it small); memory is compared at the same number of threads
+                if kind == "Speedup" and "over 1 thread" in table:
+                    continue
+                if kind == "Memory":
+                    one = lambda c: "1 thread" in c
+                    if not all(map(one, own)):
+                        own = {c: v for c, v in own.items() if not one(c)}
+                        others = {c: v for c, v in others.items() if not one(c)}
+                    if not own or not others:
+                        continue
                 yield Row(source, i, table, task, kind, u, score, load, own, others)
 
 
@@ -279,6 +290,8 @@ The tables keep the exact order. Run without `--allow-ties` to check for outrigh
 Gap is Fledge divided by the best rival, inverted for rates, speedup and scores where higher is better.
 
 These are table rows, including repeated summaries and thread counts. They are not independent trials.
+The speedup of 28 threads over 1 is not ranked, and memory is compared at the same number of threads (the
+owner's decision of 21 December).
 Data comes from the checked-in pages, including `public/*` and `shaders/real`. See each page for dates and
 conditions. Early runs used a clock that could jump. Small differences under load need a fresh run.
 The counts include local comparisons. The December 18 [merkletrees](public/hanabi/README.md#fledge-ports)

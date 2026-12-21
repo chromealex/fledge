@@ -11,6 +11,8 @@ The tables keep the exact order. Run without `--allow-ties` to check for outrigh
 Gap is Fledge divided by the best rival, inverted for rates, speedup and scores where higher is better.
 
 These are table rows, including repeated summaries and thread counts. They are not independent trials.
+The speedup of 28 threads over 1 is not ranked, and memory is compared at the same number of threads (the
+owner's decision of 21 December).
 Data comes from the checked-in pages, including `public/*` and `shaders/real`. See each page for dates and
 conditions. Early runs used a clock that could jump. Small differences under load need a fresh run.
 The counts include local comparisons. The December 18 [merkletrees](public/hanabi/README.md#fledge-ports)
@@ -28,14 +30,13 @@ is outside this comparison. Size includes managed packages without their runtime
 | Image size | 10 | 1 | 2 | 0 | 0 | 7 |
 | Latency | 10 | 3 | 2 | 0 | 0 | 5 |
 | Lines | 108 | 37 | 1 | 9 | 2 | 59 |
-| Memory | 287 | 115 | 15 | 16 | 18 | 123 |
+| Memory | 287 | 115 | 16 | 17 | 17 | 122 |
 | Program size | 98 | 20 | 0 | 4 | 2 | 72 |
 | Run time | 449 | 274 | 23 | 3 | 20 | 129 |
-| Speedup | 20 | 12 | 0 | 0 | 2 | 6 |
 | Startup | 3 | 0 | 0 | 0 | 0 | 3 |
 | Throughput | 13 | 5 | 1 | 0 | 0 | 7 |
 | Tokens | 162 | 94 | 7 | 3 | 9 | 49 |
-| **Total** | 1216 | 591 | 55 | 41 | 59 | 470 |
+| **Total** | 1196 | 579 | 56 | 42 | 56 | 463 |
 
 ## Results by page
 
@@ -49,7 +50,7 @@ is outside this comparison. Size includes managed packages without their runtime
 | bench/generics/README.md | 6 | 2 | 0 | 0 | 1 | 3 |
 | bench/jobs/README.md | 12 | 9 | 0 | 1 | 0 | 2 |
 | bench/modules/README.md | 593 | 287 | 29 | 19 | 25 | 233 |
-| bench/parallel/README.md | 190 | 111 | 7 | 0 | 6 | 66 |
+| bench/parallel/README.md | 170 | 99 | 7 | 0 | 4 | 60 |
 | bench/public/awfy/README.md | 56 | 23 | 2 | 1 | 4 | 26 |
 | bench/public/clbg/README.md | 20 | 1 | 0 | 3 | 0 | 16 |
 | bench/public/hanabi/README.md | 16 | 9 | 1 | 0 | 0 | 6 |
@@ -60,8 +61,8 @@ is outside this comparison. Size includes managed packages without their runtime
 | bench/public/techempower/README.md | 7 | 3 | 0 | 0 | 0 | 4 |
 | bench/shaders/README.md | 30 | 11 | 0 | 7 | 4 | 8 |
 | bench/shaders/real/README.md | 28 | 10 | 4 | 0 | 6 | 8 |
-| bench/threads/README.md | 12 | 7 | 0 | 0 | 2 | 3 |
-| **Total** | 1216 | 591 | 55 | 41 | 59 | 470 |
+| bench/threads/README.md | 12 | 7 | 1 | 1 | 1 | 2 |
+| **Total** | 1196 | 579 | 56 | 42 | 56 | 463 |
 
 ## Website charts, counted separately
 
@@ -125,31 +126,31 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 
 | Column | all | win | narrow win | equal | narrow loss | loss |
 |---|---:|---:|---:|---:|---:|---:|
-| fledge | 547 | 228 | 28 | 33 | 32 | 226 |
-| fledge --release | 282 | 129 | 19 | 12 | 22 | 100 |
+| fledge | 547 | 228 | 29 | 34 | 31 | 225 |
+| fledge --release | 282 | 129 | 20 | 13 | 21 | 99 |
 | fledge --release no-asm | 20 | 0 | 4 | 1 | 6 | 9 |
-| fledge --release, 1 thread | 14 | 8 | 2 | 0 | 0 | 4 |
+| fledge --release, 1 thread | 7 | 5 | 0 | 0 | 0 | 2 |
 | fledge after | 6 | 0 | 1 | 0 | 0 | 5 |
 | fledge before | 6 | 0 | 0 | 0 | 0 | 6 |
 | fledge build | 6 | 6 | 0 | 0 | 0 | 0 |
-| fledge fast | 212 | 49 | 3 | 5 | 5 | 150 |
+| fledge fast | 202 | 46 | 2 | 5 | 3 | 146 |
 | fledge fast, hand-written | 3 | 0 | 0 | 0 | 0 | 3 |
-| fledge interp | 338 | 144 | 8 | 1 | 5 | 180 |
+| fledge interp | 328 | 135 | 8 | 1 | 4 | 180 |
 | fledge jit | 16 | 5 | 0 | 0 | 0 | 11 |
 | fledge json | 2 | 0 | 0 | 0 | 2 | 0 |
-| fledge release | 270 | 86 | 15 | 9 | 16 | 144 |
+| fledge release | 260 | 83 | 15 | 9 | 15 | 138 |
 | fledge release after | 6 | 1 | 0 | 0 | 1 | 4 |
 | fledge release before | 6 | 0 | 0 | 0 | 0 | 6 |
-| fledge release, 1 thread | 20 | 4 | 0 | 2 | 2 | 12 |
+| fledge release, 1 thread | 10 | 4 | 0 | 0 | 0 | 6 |
 | fledge release, hand-written | 3 | 0 | 0 | 0 | 1 | 2 |
-| fledge run | 335 | 218 | 4 | 0 | 4 | 109 |
+| fledge run | 325 | 213 | 4 | 0 | 4 | 104 |
 | fledge via spir-v | 30 | 8 | 2 | 2 | 6 | 12 |
 | fledge, hand-written | 3 | 2 | 0 | 0 | 0 | 1 |
 
 ## Strict memory target
 
 - Below C in 23 of 98 rows that include it.
-- Below Rust in 86 of 140 rows that include it.
+- Below Rust in 87 of 140 rows that include it.
 
 ## Build below first place (6 rows)
 
@@ -265,7 +266,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.023x (tie) | lines | bench/shaders/real/README.md:259 source, lines | deferred | 44 | fledge | 43 | slang | 33 |
 | 1.019x (tie) | lines | bench/shaders/README.md:106 shaders: source, lines | pbr | 53 | fledge | 52 | glsl, hlsl | 10.7 |
 
-## Memory below first place (141 rows)
+## Memory below first place (139 rows)
 
 | gap | unit | table and source line | row | Fledge | mode | rival | best is | load |
 |---:|---|---|---|---:|---|---:|---|---|
@@ -352,7 +353,6 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.544x | MB | bench/modules/README.md:2480 collections: peak memory, interpreters | set | 24.4 | fledge interp | 15.8 | luajit | 8.3 |
 | 1.496x | MB | bench/modules/README.md:2438 collections: peak memory, compiled | set | 17.2 | fledge --release | 11.5 | rust | 8.3 |
 | 1.483x | MB | bench/public/awfy/README.md:221 Are We Fast Yet, interpreters: peak memory, MB | Json 1 x 100 | 8.9 | Fledge interp | 6 | LuaJIT | 6-50 |
-| 1.467x | MB | bench/threads/README.md:42 Peak memory, MB | psum | 2.2 | fledge --release | 1.5 | rust rayon, 1 thread | 12.6 |
 | 1.413x | MB | bench/public/awfy/README.md:186 Are We Fast Yet, compiled: peak memory, MB | Sieve 10 x 3000 | 1.76562 | Fledge release | 1.25 | C++ | 6-50 |
 | 1.407x | MB | bench/public/kostya/README.md:92 kostya/benchmarks, compiled: peak memory, MB | primes 5M, prefix 32338 | 99.9844 | Fledge release | 71.0469 | C++ | 13-57 |
 | 1.353x | MB | bench/public/awfy/README.md:219 Are We Fast Yet, interpreters: peak memory, MB | DeltaBlue 1 x 12000 | 37.2 | Fledge interp | 27.5 | Ruby | 6-50 |
@@ -407,7 +407,6 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.003x (tie) | MB | bench/modules/README.md:2060 json: peak memory, compiled | write | 34.1 | fledge --release | 34 | rust | 12.5 |
 | 1.002x (tie) | MB | bench/modules/README.md:943 encoding: peak memory, compiled | numbers | 47 | fledge --release | 46.9 | c | 9.9 |
 | 1.002x (tie) | MB | bench/modules/README.md:941 encoding: peak memory, compiled | base64 | 108 | fledge --release | 107.8 | c | 9.9 |
-| 1.002x (tie) | MB | bench/threads/README.md:43 Peak memory, MB | pmap | 383.6 | fledge --release | 383 | rust rayon, 1 thread | 12.6 |
 | 1.002x (tie) | MB | bench/modules/README.md:1636 crypto: Compiled: peak memory, MB | hash | 65.4 | fledge --release | 65.3 | c | 9 |
 | 1.001x (tie) | MB | bench/modules/README.md:942 encoding: peak memory, compiled | hex | 129.3 | fledge --release | 129.2 | c | 9.9 |
 
@@ -643,19 +642,6 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.003x (tie) | s | bench/parallel/README.md:205 compiled: run time at 1 thread, s | utree 22 | 3.34 | Fledge release | 3.33 | Zig | 7-50 |
 | 1.003x (tie) | s | bench/parallel/README.md:358 Compiled languages: utree 22 | 1 thread | 3.34 | Fledge release | 3.33 | Zig | 15.6–23.5 |
 | 1.002x (tie) | s | bench/modules/README.md:1833 sqlite: Compiled: run time, seconds | lookup | 0.444 | fledge --release | 0.443 | rust, Zig | 8 |
-
-## Speedup below first place (8 rows)
-
-| gap | unit | table and source line | row | Fledge | mode | rival | best is | load |
-|---:|---|---|---|---:|---|---:|---|---|
-| 8.400x | x | bench/parallel/README.md:221 compiled: speedup 28 over 1 thread | psort 50_000_000 | 2 | Fledge release | 16.8 | C++ | 7-50 |
-| 2.471x | x | bench/parallel/README.md:218 compiled: speedup 28 over 1 thread | pmap 100_000_000 | 1.7 | Fledge release | 4.2 | C# | 7-50 |
-| 1.667x | x | bench/parallel/README.md:219 compiled: speedup 28 over 1 thread | pipe 2_000_000 | 0.6 | Fledge release | 1 | Swift | 7-50 |
-| 1.116x | x | bench/parallel/README.md:223 compiled: speedup 28 over 1 thread | utree 22 | 18.1 | Fledge release | 20.2 | C++ | 7-50 |
-| 1.036x | x | bench/parallel/README.md:217 compiled: speedup 28 over 1 thread | psum 20_000_000 | 19.3 | Fledge release | 20 | Rust | 7-50 |
-| 1.032x | x | bench/parallel/README.md:224 compiled: speedup 28 over 1 thread | mandelbrot 16000 | 18.5 | Fledge release | 19.1 | Rust | 7-50 |
-| 1.023x (tie) | x | bench/parallel/README.md:451 scripting: speedup 28 over 1 thread | psum 1_000_000 | 17.1 | Fledge interp | 17.5 | Bun | 11-38 |
-| 1.010x (tie) | x | bench/parallel/README.md:226 compiled: speedup 28 over 1 thread | fannkuchredux 12 | 19.7 | Fledge release | 19.9 | C# | 7-50 |
 
 ## Startup below first place (3 rows)
 
