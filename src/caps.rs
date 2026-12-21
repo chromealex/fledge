@@ -109,7 +109,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("image", "_write", WRITE),
     ("image", "_decode _encode _buf_w _buf_h _buf_len _buf_take _resize _gray _paste _crop _fill _is_null \
         _error", 0),
-    ("inflate", "_new _free _null _is_null _guess _all _step _copy _used _made _status _text", 0),
+    ("inflate", "_new _free _null _is_null _guess _all _step _copy _used _made _status _text _exact _into_text", 0),
     ("js", "*", FFI),
     ("json", "_out _raw _text _int _item _field _key _end _take \
         _plain _closing _unescape _rows _number _whole", 0),
@@ -162,7 +162,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("zip", "zip_open _is_link", READ),
     ("zip", "_mkdir", WRITE),
     ("zip", "zlibVersion deflateInit2_ deflate deflateEnd _zsize _stream \
-        _feed _out_len _out_copy _msg _stream_free _copy _drop _is_null zip_close zip_discard \
+        _feed _out_room _out_text _room _room_text _fread _msg _stream_free _copy _drop _is_null zip_close zip_discard \
         zip_strerror zip_error_init_with_code zip_error_strerror zip_error_fini zip_get_num_entries \
         zip_get_name zip_name_locate zip_stat_index zip_fopen_index zip_fread zip_fclose \
         zip_source_buffer zip_source_free zip_file_add _allow _odd", 0),

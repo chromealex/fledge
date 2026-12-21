@@ -1003,13 +1003,39 @@ static int fi_members(fi_stream *d, const uint8_t **in, const uint8_t *in_end, u
 }
 
 // All data at once: decodes in[0..n) into out[0..cap). 2: done. 1: out is full; call again with the same input and
-// a larger out that begins with the same bytes. Else an error, see fdg_inflate_text.
+// a larger out that begins with the same bytes. Else an error, see fdg_inflate_what.
 int32_t fdg_inflate_all(void *h, const char *in, int64_t n, uint8_t *out, int64_t cap) {
     fi_stream *d = h;
     const uint8_t *p = (const uint8_t *)in + d->used;
     uint8_t *o = out + d->made;
     return fi_members(d, &p, (const uint8_t *)in + n, out, &o, out + cap, 1);
 }
+
+// The same into a text of exactly `size` bytes that Fledge takes without a copy (tn_module_room): for gzip data whose
+// end gives the size. On any status but 2 the text is empty and fdg_inflate_status tells why; on 1 (the size was
+// wrong, as with members after each other) start again with a new stream and fdg_inflate_all.
+char *tn_module_room(int64_t n);
+void tn_module_room_end(char *p, int64_t k);
+const char *fdg_inflate_text(void *h, const char *in, int64_t n, int64_t size) {
+    fi_stream *d = h;
+    char *t = tn_module_room(size);
+    const uint8_t *p = (const uint8_t *)in;
+    uint8_t *o = (uint8_t *)t;
+    int r = fi_members(d, &p, (const uint8_t *)in + n, (uint8_t *)t, &o, (uint8_t *)t + size, 1);
+    tn_module_room_end(t, r == 2 ? (int64_t)d->made : 0);
+    return t;
+}
+// The size that gzip data of one member ends with, or -1 when there is none to believe (deflate makes at most 1032
+// bytes of one).
+static int64_t fi_gzip_size(const char *in, int64_t n) {
+    const uint8_t *p = (const uint8_t *)in;
+    if (n >= 18 && p[0] == 0x1f && p[1] == 0x8b) {
+        int64_t size = (int64_t)((uint32_t)p[n - 4] | (uint32_t)p[n - 3] << 8 | (uint32_t)p[n - 2] << 16 | (uint32_t)p[n - 1] << 24);
+        if (size / 1032 <= n && size + size / 1000 + 64 >= n - 18) return size;
+    }
+    return -1;
+}
+int64_t fdg_inflate_exact(const char *in, int64_t n) { return fi_gzip_size(in, n); }
 
 // Streaming with bounded memory: takes input from in[from..n) and writes at most `room` bytes to out; returns how many.
 // fdg_inflate_used says how much input it has taken in all, fdg_inflate_status: 0 it wants more input, 1 more room,
@@ -1052,15 +1078,12 @@ int32_t fdg_inflate_status(void *h) { // bytes made before an error come first
     return d->given < d->end ? FI_OUT : d->status;
 }
 // What a status over 2 means, in the words of zlib where it has the same error.
-const char *fdg_inflate_text(int32_t status) { return fi_text[status < 0 || status > FI_MEMORY ? 0 : status]; }
+const char *fdg_inflate_what(int32_t status) { return fi_text[status < 0 || status > FI_MEMORY ? 0 : status]; }
 
 // A first size for the output of fdg_inflate_all. gzip data of one member ends with its exact size; a size that
 // the data cannot have (deflate makes at most 1032 bytes of one) is not believed.
 int64_t fdg_inflate_guess(const char *in, int64_t n) {
-    const uint8_t *p = (const uint8_t *)in;
-    if (n >= 18 && p[0] == 0x1f && p[1] == 0x8b) {
-        int64_t size = (int64_t)((uint32_t)p[n - 4] | (uint32_t)p[n - 3] << 8 | (uint32_t)p[n - 2] << 16 | (uint32_t)p[n - 1] << 24);
-        if (size / 1032 <= n && size + size / 1000 + 64 >= n - 18) return size;
-    }
+    int64_t size = fi_gzip_size(in, n);
+    if (size >= 0) return size;
     return n < INT64_MAX / 4 - 1024 ? n * 4 + 1024 : n;
 }

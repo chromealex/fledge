@@ -9,6 +9,9 @@
 // Inputs and outputs end where a page without access begins, at every alignment; with ASan they are malloc blocks of
 // their exact size.
 #include INFLATE_C
+// the runtime's room for a text (src/runtime.c), which fdg_inflate_text fills; not used here
+char *tn_module_room(int64_t n) { char *p = malloc((size_t)n + 1); if (p) p[n] = 0; return p; }
+void tn_module_room_end(char *p, int64_t k) { p[k] = 0; }
 #include <limits.h>
 #include <signal.h>
 #include <stdio.h>
@@ -101,8 +104,8 @@ static int run_cases(const char *name) {
                     if (r > 2 || (r == 2 && at == k)) break;
                 }
             }
-            if (ok ? (r != FI_END || got != l) : strcmp(fdg_inflate_text(r), w)) {
-                printf("FAIL %s (mode %d): %d %s, %zu bytes\n", nm, mode, r, fdg_inflate_text(r), got);
+            if (ok ? (r != FI_END || got != l) : strcmp(fdg_inflate_what(r), w)) {
+                printf("FAIL %s (mode %d): %d %s, %zu bytes\n", nm, mode, r, fdg_inflate_what(r), got);
                 bad = 1;
                 break;
             }
