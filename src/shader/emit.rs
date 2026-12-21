@@ -503,6 +503,9 @@ struct E<'a> {
     /// function names in the output
     fnames: HashMap<usize, String>,
     locals: Vec<Ty>,
+    /// WGSL: names of the current function that some statement writes; a Fledge `let` of any other name that is
+    /// no array becomes a WGSL `let`, a value without storage, which naga turns into fewer SPIR-V instructions
+    written: HashSet<String>,
     ret: Ty,
     /// buffers and workgroup arrays of the entry being written that atomics use: their items are atomic
     atomic: HashSet<String>,
@@ -517,6 +520,32 @@ struct E<'a> {
     /// the tables of textures of the entry point being written, and the lengths of all that have their struct in MSL
     tables: HashMap<String, u32>,
     table_types: HashSet<u32>,
+}
+
+/// The names that statements of `body` write, whole or in part (the root of every place assigned to).
+fn written(body: &[Stmt]) -> HashSet<String> {
+    fn go(b: &[Stmt], out: &mut HashSet<String>) {
+        for s in b {
+            match &s.k {
+                SK::Assign(pl, ..) => {
+                    if let Some(n) = lower::root(pl) {
+                        out.insert(n.to_string());
+                    }
+                }
+                SK::If(_, a, b) => {
+                    go(a, out);
+                    go(b, out);
+                }
+                SK::While(_, b) | SK::For(.., b, _) | SK::Each(_, _, _, b, _) => go(b, out),
+                SK::Match(m) => m.arms.iter().for_each(|a| go(&a.body, out)),
+                SK::Conc(_) => {}
+                _ => {}
+            }
+        }
+    }
+    let mut out = HashSet::new();
+    go(body, &mut out);
+    out
 }
 
 pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
@@ -553,7 +582,7 @@ pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<Strin
             }
         }
     }
-    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new() };
+    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new() };
     e.globs = (0..p.structs.len()).map(|i| e.sname(i)).collect();
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
@@ -983,6 +1012,7 @@ impl E<'_> {
     fn function(&mut self, fi: usize, name: String, ps: Vec<String>) {
         let f = &self.p.funcs[fi];
         self.locals = f.locals.clone();
+        self.written = written(&f.body);
         self.ret = f.ret_ty.clone();
         if self.msl() {
             // as SPIRV-Cross does: Metal's compiler keeps a big helper called four times as calls otherwise
@@ -1050,6 +1080,7 @@ impl E<'_> {
         self.mesh = mesh;
         self.bindings = plan.entry.clone();
         self.locals = self.p.funcs[en.func].locals.clone();
+        self.written = written(&self.p.funcs[en.func].body);
         self.ret = self.p.funcs[en.func].ret_ty.clone();
     }
 
@@ -1057,6 +1088,7 @@ impl E<'_> {
         let p = self.p;
         let f = &p.funcs[en.func];
         self.locals = f.locals.clone();
+        self.written = written(&f.body);
         self.ret = f.ret_ty.clone();
         self.rename.clear();
         let name = self.fnames[&en.func].clone();
@@ -1389,11 +1421,12 @@ impl E<'_> {
                 let t = self.mesh_write(pl, v, d);
                 self.out.push_str(&t);
             }
-            SK::Let(n, _, _, _, _, v, id) => {
+            SK::Let(n, _, _, mutable, _, v, id) => {
                 let t = self.locals[*id].clone();
                 let v = self.ex(v);
                 self.ind(d);
-                let line = if m { format!("{} = {v};", self.decl(n, &t)) } else { format!("var {} = {v};", self.decl(n, &t)) };
+                let kw = if *mutable || self.written.contains(n) || matches!(t, Ty::Arr(_)) { "var" } else { "let" };
+                let line = if m { format!("{} = {v};", self.decl(n, &t)) } else { format!("{kw} {} = {v};", self.decl(n, &t)) };
                 let _ = writeln!(self.out, "{line}");
             }
             SK::Assign(pl, op, v) if matches!(&pl.k, EK::Index(a, _) if matches!(&a.k, EK::Var(x, _) if self.atomic.contains(x))) => {
@@ -1700,6 +1733,11 @@ impl E<'_> {
                     }
                 }
                 let b = if !m && matches!(op, Op::Shl | Op::Shr) { format!("u32({})", strip(&b)) } else { b };
+                // WGSL: `&&` and `||` with a small right side that reads no memory and calls no function of the
+                // program become `&` and `|`; naga writes a branch and a variable for each short circuit otherwise
+                if !m && matches!(op, Op::And | Op::Or) && self.plain(eb, &mut 12) {
+                    return format!("({a} {} {b})", if *op == Op::And { "&" } else { "|" });
+                }
                 format!("({a} {} {b})", lower::op_sym(*op))
             }
             EK::Neg(x) => format!("(-{})", self.ex(x)),
@@ -1801,6 +1839,30 @@ impl E<'_> {
     }
 
     /// A `shader_...` function of the prelude, as an operator or a built-in of the target.
+    /// Whether e is arithmetic, comparisons and math of the prelude on locals, fields and literals, in at most
+    /// `budget` parts: no index (which a short circuit may guard), texture, atomic or call of the program's own.
+    fn plain(&self, e: &Expr, budget: &mut i32) -> bool {
+        *budget -= 1;
+        if *budget < 0 {
+            return false;
+        }
+        match &e.k {
+            EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Var(..) => true,
+            EK::Field(x, ..) | EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) => self.plain(x, budget),
+            EK::Bin(_, a, b) => self.plain(a, budget) && self.plain(b, budget),
+            EK::Call(_, _, a, Callee::Builtin(b)) => {
+                matches!(b, B::Int | B::Float | B::F32 | B::Sqrt | B::Floor | B::Abs | B::Min | B::Max) && a.iter().all(|x| self.plain(x, budget))
+            }
+            EK::Call(_, _, a, Callee::User(j)) => {
+                let n = &self.p.funcs[*j].name;
+                let Some(r) = n.strip_prefix("shader_") else { return false };
+                matches!(r.split('_').next(), Some("add" | "sub" | "mul" | "div" | "rem" | "neg" | "u32" | "copy" | "i64" | "cvt" | "new" | "swz" | "fn"))
+                    && a.iter().all(|x| self.plain(x, budget))
+            }
+            _ => false,
+        }
+    }
+
     fn helper(&mut self, r: &str, args: &[Expr], ty: &Ty) -> String {
         let m = self.msl();
         let parts: Vec<&str> = r.split('_').collect();
