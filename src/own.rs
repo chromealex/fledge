@@ -382,6 +382,8 @@ struct Walk<'a> {
     twice: HashSet<usize>,
     /// variables whose value is made where the one store that takes it keeps its data (see `born`)
     born: HashSet<usize>,
+    /// those of them made in the arena of the caller (`born_outer`)
+    outer: HashSet<usize>,
     /// An item that moves only when a condition holds, by address of the pop.
     conditional: HashMap<*const Expr, (*const Stmt, usize)>,
     /// every `pop` and `remove`, as a site whose value is the call
@@ -420,12 +422,14 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     if loops.is_empty() && !takes {
         return Keep::default();
     }
-    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], twice: HashSet::new(), born: HashSet::new(), conditional: HashMap::new(), takes: vec![] };
+    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], twice: HashSet::new(), born: HashSet::new(), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![] };
     w.block(&f.body, &mut vec![]);
     // variables made by this run of the function: their data is as old as their declaration
     let own = own_vars(&f.body);
     if !takes {
         w.born(f, &own, &loops);
+    } else {
+        w.born_outer(f, &own);
     }
     // candidates: loops that only keep through stores, and make something else that can be freed
     let mut keep: Vec<*const Stmt> = vec![];
@@ -540,11 +544,13 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
 pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, young: &dyn Fn(&Expr) -> bool) -> bool {
     let mut sites = vec![];
     collect(&f.body, false, &mut sites);
+    // `let b = [..]` for the one store that takes it: made in the caller's arena (`Walk::born_outer`)
+    let tops: HashSet<usize> = (0..f.body.len()).filter_map(|i| born_top(p, values, f, i).map(|(v, _)| v)).collect();
     sites.iter().all(|(place, whole, value, key, boxed, looped)| {
         let mine = *whole || var(place).is_some_and(|v| own.contains(&v)) || young(place);
         // a value that a call made new (`made`) moves to the caller's arena (tn_keep_made); not in a loop, which would
         // then no longer free its own rounds (only the arena below a loop of the function takes such a value)
-        let ok = |e: &Expr| strict(e, values) || !*looped && new_value(p, values, e, 0) && movable(p, &e.ty);
+        let ok = |e: &Expr| strict(e, values) || !*looped && (new_value(p, values, e, 0) && movable(p, &e.ty) || var(e).is_some_and(|v| tops.contains(&v)));
         mine || !*boxed && ok(value) && key.is_none_or(|k| strict(k, values))
     })
 }
@@ -1211,6 +1217,9 @@ impl<'a> Walk<'a> {
     /// The arena that takes the stores of a site: the saved arena of a keep loop (an index into `keep`), or the
     /// caller's in a function that `takes` one
     fn target(&self, site: &Site, keep: &[*const Stmt], own: &Ids, takes: bool) -> Option<Target> {
+        if site.whole && site.root.is_some_and(|v| self.outer.contains(&v)) {
+            return takes.then_some(Target::Outer);
+        }
         let ks: Vec<usize> = site.around.iter().filter_map(|l| keep.iter().position(|k| k == l)).collect();
         let level_of = |v: usize| self.decl.get(&v).map_or(0, |d| d.iter().filter(|l| keep.contains(l)).count());
         // how many keep loops are around the data the site stores into, and whether that data may be older than
@@ -1247,6 +1256,23 @@ impl<'a> Walk<'a> {
     /// - the value is a literal, made by a call (`made`) or taken out of older data (`let b = pop(a)`)
     /// - apart from the store b is only used in the ways of `only_used`
     /// A new way to use a variable is not in that list, so it makes the loop free nothing.
+    /// `born` for the body of a function that stores into the data of its parameters, outside its loops (`born_top`):
+    /// b is made in the caller's arena (`tn_ks`) when the store goes there, and is then as old as that data, so that
+    /// the function may free what the store replaces (`kdrops`).
+    fn born_outer(&mut self, f: &'a Func, own: &Ids) {
+        for i in 0..f.body.len() {
+            let Some((v, at)) = born_top(self.p, self.facts.values(), f, i) else { continue };
+            let Some(site) = self.sites.iter().find(|s| std::ptr::eq(s.stmt, at)) else { continue };
+            if site.call.is_some() || site.boxed || site.key.is_some() || !site.around.is_empty() || self.target(site, &[], own, true) != Some(Target::Outer) {
+                continue;
+            }
+            let SK::Let(.., e, _) = &f.body[i].k else { continue };
+            self.decl.insert(v, vec![]);
+            self.born.insert(v);
+            self.outer.insert(v);
+            self.sites.push(Site { stmt: &f.body[i], once: None, push: None, call: None, args: vec![], around: vec![], root: Some(v), whole: true, into: None, value: e, key: None, boxed: false, text: false, place: None });
+        }
+    }
     fn born(&mut self, f: &Func, own: &Ids, loops: &[Could<'a>]) {
         fn count(e: &Expr, n: &mut HashMap<usize, usize>) {
             match &e.k {
@@ -1499,6 +1525,51 @@ fn new_value(p: &Prog, values: &Vals, e: &Expr, depth: usize) -> bool {
 /// Is variable `v` used only in these ways, apart from the store `at` of its value: a number, text or other plain value is
 /// read out of its data, something is stored or pushed into its data (a site of its own), or one of a few built-ins that
 /// only read or reorder its items? So no other name, function, closure, parallel part or second place gets its data.
+/// `let b = [..]` directly in the body of a function, then one store of b into other data after it, also directly in the
+/// body (`all.cur = b`): b and the store's address, when b is used only so. Then a function that stores into the data of
+/// its parameters (`Facts::pkeep`) makes b in the arena of that data (`Walk::born_outer`), as `born` does in a loop.
+fn born_top<'a>(p: &Prog, values: &Vals, f: &'a Func, i: usize) -> Option<(usize, &'a Stmt)> {
+    fn count(e: &Expr, v: usize, n: &mut usize) {
+        match &e.k {
+            EK::Var(_, x) => *n += usize::from(*x == v),
+            _ => parts(e, &mut |x| count(x, v, n)),
+        }
+    }
+    fn lets(b: &[Stmt], v: usize, n: &mut usize) {
+        for s in b {
+            *n += usize::from(matches!(s.k, SK::Let(.., x) if x == v));
+            blocks(s).into_iter().for_each(|b| lets(b, v, n));
+        }
+    }
+    if f.name.contains(" parallel ") {
+        return None;
+    }
+    let SK::Let(.., e, v) = &f.body.get(i)?.k else { return None };
+    let heap = matches!(e.ty, Ty::Arr(_) | Ty::Struct(_)) && !plain(&e.ty, values);
+    let literal = matches!(e.k, EK::Struct(..) | EK::Array(_));
+    if !heap || !(literal || new_value(p, values, e, 0) && movable(p, &e.ty)) || f.locals.get(*v) != Some(&e.ty) {
+        return None;
+    }
+    let mut n = 0;
+    lets(&f.body, *v, &mut n);
+    if n != 1 {
+        return None;
+    }
+    let at = f.body[i + 1..].iter().find(|s| match &s.k {
+        SK::Assign(_, _, r) => stores(r, *v),
+        SK::Expr(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Push)), .. }) => stores(&a[1], *v),
+        _ => false,
+    })?;
+    let (place, value) = match &at.k {
+        SK::Assign(l, None, r) => (l, r),
+        SK::Expr(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Push)), .. }) => (&a[0], &a[1]),
+        _ => return None,
+    };
+    let mut n = 0;
+    count(value, *v, &mut n);
+    let keyed = matches!(&place.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
+    (n == 1 && !keyed && !matches!(place.k, EK::Var(..)) && only_used(&f.body, *v, at, values)).then_some((*v, at))
+}
 fn only_used(b: &[Stmt], v: usize, at: *const Stmt, values: &Vals) -> bool {
     fn root(e: &Expr) -> Option<usize> {
         match &e.k {
