@@ -842,8 +842,7 @@ impl Facts {
 /// How many copies of a small recursive function to put into itself: a call costs more than the rest of its work.
 pub fn unroll(i: usize, f: &Func) -> usize {
     let (mut calls, mut size) = (0, 0);
-    count_calls(&f.body, i, &mut calls, &mut size);
-    if calls == 0 || calls > 3 {
+    if !count_calls(&f.body, i, &mut calls, &mut size, false) || calls == 0 || calls > 3 {
         return 0;
     }
     let (mut k, mut copies, mut total) = (0, 1, 1);
@@ -857,7 +856,9 @@ pub fn unroll(i: usize, f: &Func) -> usize {
     }
     k
 }
-fn count_calls(b: &[Stmt], i: usize, calls: &mut usize, size: &mut usize) {
+/// A short-circuit test inside a loop can skip a whole recursive search.
+/// Keep its call out of the copies that the C compiler may unroll again.
+fn count_calls(b: &[Stmt], i: usize, calls: &mut usize, size: &mut usize, in_loop: bool) -> bool {
     fn expr(e: &Expr, i: usize, calls: &mut usize, size: &mut usize) {
         *size += 1;
         *calls += matches!(e.k, EK::Call(_, _, _, Callee::User(f)) if f == i) as usize;
@@ -867,8 +868,19 @@ fn count_calls(b: &[Stmt], i: usize, calls: &mut usize, size: &mut usize) {
     for s in b {
         *size += 1;
         exprs(s).into_iter().for_each(|e| expr(e.0, i, calls, size));
-        blocks(s).into_iter().for_each(|b| count_calls(b, i, calls, size));
+        if in_loop {
+            if let SK::If(Expr { k: EK::Bin(Op::And | Op::Or, _, rhs), .. }, ..) = &s.k {
+                if matches!(rhs.k, EK::Call(_, _, _, Callee::User(id)) if id == i) {
+                    return false;
+                }
+            }
+        }
+        let nested = in_loop || matches!(s.k, SK::For(..) | SK::Each(..) | SK::While(..));
+        if !blocks(s).into_iter().all(|b| count_calls(b, i, calls, size, nested)) {
+            return false;
+        }
     }
+    true
 }
 
 pub struct Steady {
@@ -1657,6 +1669,59 @@ fn main() {{
     check("var count = 0\nvar saved = \"\"\nfn save(a: [int]) -> int { saved = str(a[0])\nreturn len(a) }", "save(row)", true, false);
     check("var saved: [int] = []\nfn save(a: [int]) -> int { saved = a\nreturn len(a) }", "save(row)", true, false);
     check("link \"c\"\nextern fn getpid() -> int", "len(row)", true, false);
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+#[test]
+fn guarded_search_in_loop() {
+    let source = r#"
+fn any_left(n: int) -> bool {
+    for k in 0..n {
+        if k>0 {
+            if k==1||any_left(k-1) { return true }
+        }
+    }
+    return false
+}
+fn all_left(n: int) -> bool {
+    var k = n
+    while k>0 {
+        k -= 1
+        if k>0&&all_left(k) { return true }
+    }
+    return false
+}
+fn plain(n: int) -> bool {
+    for k in 0..n {
+        if plain(k) { return true }
+    }
+    return false
+}
+fn left(n: int) -> bool {
+    for k in 0..n {
+        if left(k)||k==1 { return true }
+    }
+    return false
+}
+fn outside(n: int) -> bool {
+    for k in 0..n { print(k) }
+    if n==0||outside(n-1) { return true }
+    return false
+}
+fn main() {}
+"#;
+    let name = "guarded.fdg";
+    let mut files = crate::modules::Files::read(name, [(name.into(), source.into())].into()).unwrap();
+    let p = files.front().unwrap_or_else(|errs| panic!("{}", crate::diag::report(&files, &errs)));
+    let copies = |name| {
+        let i = p.funcs.iter().position(|f| f.name == name).unwrap();
+        unroll(i, &p.funcs[i])
+    };
+    assert_eq!(copies("any_left"), 0);
+    assert_eq!(copies("all_left"), 0);
+    for f in ["plain", "left", "outside"] {
+        assert!(copies(f) > 0, "{f}");
+    }
 }
 
 #[cfg(all(test, not(target_family = "wasm")))]

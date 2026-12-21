@@ -34,30 +34,31 @@ fn queens(q: Queens) -> bool {
 
 fn place_queen(q: Queens, c: int) -> bool {
 	q.count += 1
+	let rows = q.free_rows
+	let maxs = q.free_maxs
+	let mins = q.free_mins
+	let last = c+7
 	for r in 0..8 {
-		if get_row_column(q, r, c) {
-			q.queen_rows[r] = c
-			set_row_column(q, r, c, false)
-			if c==7 {
-				return true
+		if rows[r] {
+			let plus = c+r
+			if maxs[plus] {
+				let minus = last-r
+				if mins[minus] {
+					q.queen_rows[r] = c
+					rows[r] = false
+					maxs[plus] = false
+					mins[minus] = false
+					if c==7||place_queen(q, c+1) {
+						return true
+					}
+					rows[r] = true
+					maxs[plus] = true
+					mins[minus] = true
+				}
 			}
-			if place_queen(q, c+1) {
-				return true
-			}
-			set_row_column(q, r, c, true)
 		}
 	}
 	return false
-}
-
-fn get_row_column(q: Queens, r: int, c: int) -> bool {
-	return q.free_rows[r]&&q.free_maxs[c+r]&&q.free_mins[c-r+7]
-}
-
-fn set_row_column(q: Queens, r: int, c: int, v: bool) {
-	q.free_rows[r] = v
-	q.free_maxs[c+r] = v
-	q.free_mins[c-r+7] = v
 }
 
 fn verify_result(q: Queens, result: bool) -> bool {

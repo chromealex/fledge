@@ -918,7 +918,8 @@ impl<'a> C<'a> {
             let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{ return tn_arr_fill(v0 > 0 ? v0 : 0, &v1, {size}, {ln}); }}");
             return;
         }
-        for k in (0..=unroll(i, f)).rev() {
+        let copies = unroll(i, f);
+        for k in (0..=copies).rev() {
             // copy k of a recursive function calls copy k + 1, and the last one calls the function itself
             let s = self.sig(i, f);
             let name = &self.names[i];
@@ -928,7 +929,7 @@ impl<'a> C<'a> {
             } else {
                 let _ = write!(self.o, "{DEF}{i}{DEF}");
             }
-            self.next = (i, if k < unroll(i, f) { next } else { String::new() });
+            self.next = (i, if k < copies { next } else { String::new() });
             let _ = writeln!(self.o, "{s} {{");
             for (k, t) in f.locals.iter().enumerate().skip(f.nparams) {
                 let t = self.dty(t);
