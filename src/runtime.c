@@ -6115,6 +6115,8 @@ static void tn_mutex_init(pthread_mutex_t *mu) {
 // Save and restore it when a waiting thread helps an unrelated group.
 TN_TLS(int *, tn_stop_request, )
 #define tn_stop_request TN_TL(tn_stop_request)
+TN_TLS(int, tn_fnest, ) // parallel for loops around this code that became groups
+#define tn_fnest TN_TL(tn_fnest)
 typedef struct tn_group {
     int *stop_request;
     struct tn_group *next;
@@ -6125,7 +6127,7 @@ typedef struct tn_group {
     void **each;     // closures of the lines
     int64_t take, done, stop; // atomic: next part, parts done, first part that failed (or parts)
     int users;       // atomic: threads that may still take parts
-    int nest;        // of `parallel { }` blocks around the lines
+    int nest;        // of `parallel { }` blocks around the lines, or of parallel for loops around the loop
     int64_t spread;  // parts of a loop are taken spread over the range: the first `spread` ones lie that far apart
     char *err;       // the error of part `stop`, under the spin lock
     tn_arena *loans; int nloans; // under the spin lock
@@ -6179,7 +6181,11 @@ static char *tn_part_guarded(tn_group *g, int64_t p) {
         return e;
     }
     int64_t a = tn_part_bound(g, p), b = tn_part_bound(g, p + 1);
-    return tn_run_guarded(g->cl, 3, a, b, g->nred ? (int64_t)&g->accs[p] : 0);
+    int before = tn_fnest;
+    tn_fnest = g->nest + 1;
+    char *e = tn_run_guarded(g->cl, 3, a, b, g->nred ? (int64_t)&g->accs[p] : 0);
+    tn_fnest = before;
+    return e;
 }
 // Takes parts of g until none is left. The owner keeps what its parts make in its own memory, another thread
 // in a loan arena; parts that keep nothing give their memory back at once. A thread other than the owner is a
@@ -6368,7 +6374,13 @@ static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int ke
     int serial = keeps >> 2;
     keeps = (tn_conc_hook ? keeps >> 1 : keeps) & 1;
     // the sums start at 0: tn_arr_new does not clear, and an empty range must give 0, not what the memory held
-    int one = n <= 0 || serial || threads < 2 || n < 2 || (tn_in_part && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED) && !__atomic_load_n(&tn_graph_wait, __ATOMIC_RELAXED));
+    // In a part while no thread is idle, a loop runs here whole, unless it is one of the first log2(threads) + 6
+    // levels of nested loops: those become groups all the same, which threads take as they end their parts (an
+    // irregular tree of nested loops, bench/parallel utree, was 13% slower on 4 threads when they ran here whole;
+    // with 3 levels more than parallel { } has, as good as C++ with oneTBB)
+    int split = 6;
+    for (int64_t t = threads - 1; t > 0; t >>= 1) split++;
+    int one = n <= 0 || serial || threads < 2 || n < 2 || (tn_in_part && tn_fnest >= split && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED) && !__atomic_load_n(&tn_graph_wait, __ATOMIC_RELAXED));
     tn_arr *acc = 0;
     if (one || n >= 64) {
         acc = nred ? tn_arr_new(nred, 8, 0) : 0;
@@ -6393,7 +6405,7 @@ static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int ke
     }
     tn_group g;
     memset(&g, 0, sizeof g);
-    g.cl = cl; g.lo = lo; g.hi = hi; g.nred = nred; g.keeps = keeps;
+    g.cl = cl; g.lo = lo; g.hi = hi; g.nred = nred; g.keeps = keeps; g.nest = tn_fnest;
     // 8 parts a thread, 32 for a long loop: its items may differ much in cost, and the parts that are left at the end
     // are shorter then. A part of a short loop needs a thousand items or so to be worth taking (bench/jobs ecs: 64 loops
     // of 100k cheap items each at a time, 3 times slower with 32 parts a thread)
@@ -8659,6 +8671,7 @@ struct tn_tlb {
     tn_mx *f_tn_held[64];
     int f_tn_held_n;
     int *f_tn_stop_request;
+    int f_tn_fnest;
     int f_tn_nest;
 #ifdef __aarch64__
     tn_chan_flow f_tn_chan_local;
@@ -8757,6 +8770,7 @@ TN_TLA(tn_waiter, tn_task_waiter, )
 TN_TLA(tn_mx *, tn_held, [64])
 TN_TLA(int, tn_held_n, )
 TN_TLA(int *, tn_stop_request, )
+TN_TLA(int, tn_fnest, )
 TN_TLA(int, tn_nest, )
 #ifdef __aarch64__
 TN_TLA(tn_chan_flow, tn_chan_local, )
