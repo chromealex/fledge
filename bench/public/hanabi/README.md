@@ -45,7 +45,9 @@ Not run: Zig (the suite's programs are written for an older Zig and do not build
 
 `fdg/`: the same steps as the suite's programs.
 
-- nsieve: `[bool]` sieve as in `1.c`.
+- nsieve uses a `[bool]` array. Primes below 16384 mark multiples one block at a time.
+  As in `1.c`, every prime starts at twice its value and marks every multiple below the limit.
+  The upper half needs only a count. Earlier results used a flat sieve in prime order.
 - merkletrees: one struct `Node` with optional children and an optional hash.
   **Local comparison only.** Fledge can reclaim nodes together in a region. The
   [upstream rules](programs/merkletrees/1.java#L1-L13) require individual frees or garbage collection.
@@ -60,58 +62,66 @@ inputs in `tests/public.sh`.
 
 ## Results
 
+The [December 21 nsieve run](nsieve-all-21dec.jsonl) used Fledge `16dec562` with the blocked sieve above.
+All 19 programs ran four times in alternating order under load. To repeat the run, use
+`python3 bench/public/hanabi/bench.py measure --interleave 4 nsieve`.
+The [pinned C++ list](https://github.com/hanabi1224/Programming-Language-Benchmarks/blob/ad18b203dd1769724f4eea94fc3ac1e99f6593e0/bench/bench_cpp.yaml#L18-L20)
+includes only `1.cpp`. In a [separate four-round comparison](nsieve-extra-21dec.jsonl) at input 12,
+the additional [2.cpp](programs/nsieve/2.cpp) took 46.77 ms at best and Fledge release took 138.96 ms.
+That implementation stores only odd numbers and stops marking after the square root.
+
 The December 20 LRU run used CLOCK_UPTIME_RAW and native ARM64 programs.
 The slower C# program took over three seconds per run. It ran three times. All other LRU programs ran five times.
 The tables omit older Ruby runs made under Rosetta. The raw file keeps them.
 
 <!-- results -->
 
-**Measured under load** (other jobs ran on the machine; load average in the last table): to be re-measured on an idle machine. Earlier runs on December 18 may be off by 50 to 120 ms. See [the clock of macOS](../../README.md#the-clock-of-macos).
+**Measured under load.** Other jobs ran on this machine. See the last table for load averages. Repeat on an idle machine. Runs on December 18 may be off by 50 to 120 ms. See [the clock of macOS](../../README.md#the-clock-of-macos).
 
 ### compiled: run time, seconds
 
-<!-- chart: public-hanabi-compiled-time unit=" s" title="hanabi1224 Programming-Language-Benchmarks, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 24-89, best of 1–5, measured under load" -->
+<!-- chart: public-hanabi-compiled-time unit=" s" title="hanabi1224 Programming-Language-Benchmarks, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 13-89, best of 1–5, measured under load" -->
 ![hanabi1224 Programming-Language-Benchmarks, compiled: run time, seconds](../../charts/public-hanabi-compiled-time.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | C# |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| nsieve 12 | 🟢 **0.274** | 0.313 | 🟢 **0.269** | 0.369 | 0.288 | 0.282 | 🔴 0.467 | 0.308 |
+| nsieve 12 | 🟢 **0.143** | 0.199 | 0.238 | 🔴 0.34 | 0.248 | 0.247 | 0.316 | 0.274 |
 | merkletrees 17 | 🟢 **0.12** | 0.229 | – | – | 🔴 1.33 | 0.54 | 0.287 | 0.449 |
 | lru 1000 3000000 | 🟢 **0.116** | 0.146 | – | – | 0.122 | 0.31 | – | 🔴 0.365 |
 | coro-prime-sieve 1000 | 31.9 | 🔴 34.8 | – | – | 0.0566 | 🟢 **0.0503** | 0.962 | 2.22 |
 
 ### compiled: peak memory, MB
 
-<!-- chart: public-hanabi-compiled-memory unit=" MB" title="hanabi1224 Programming-Language-Benchmarks, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 24-89, best of 1–5, measured under load" -->
+<!-- chart: public-hanabi-compiled-memory unit=" MB" title="hanabi1224 Programming-Language-Benchmarks, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 13-89, best of 1–5, measured under load" -->
 ![hanabi1224 Programming-Language-Benchmarks, compiled: peak memory, MB](../../charts/public-hanabi-compiled-memory.svg)
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | C# |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| nsieve 12 | 40.3 | 40.3 | 69.5 | 🟢 **6.1** | 69.7 | 73.2 | 104 | 🔴 110 |
+| nsieve 12 | 40.4 | 40.4 | 69.5 | 🟢 **6.1** | 69.7 | 73.3 | 104 | 🔴 110 |
 | merkletrees 17 | 50.2 | 50.2 | – | – | 🟢 **32** | 38 | 🔴 507 | 339 |
 | lru 1000 3000000 | 🟢 **1.4** | 🟢 **1.4** | – | – | 1.5 | 4.1 | – | 🔴 44.9 |
 | coro-prime-sieve 1000 | 39.8 | 39.9 | – | – | 🟢 **3.3** | 7.6 | 🔴 95.5 | 86.7 |
 
 ### interpreters: run time, seconds
 
-<!-- chart: public-hanabi-interp-time unit=" s" title="hanabi1224 Programming-Language-Benchmarks, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 24-89, best of 1–5, measured under load" -->
+<!-- chart: public-hanabi-interp-time unit=" s" title="hanabi1224 Programming-Language-Benchmarks, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 13-89, best of 1–5, measured under load" -->
 ![hanabi1224 Programming-Language-Benchmarks, interpreters: run time, seconds](../../charts/public-hanabi-interp-time.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | Ruby | Lua | PHP |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| nsieve 10 | 0.3 | 🟢 **0.0633** | – | – | 🔴 1.24 | 0.401 | – | – | – |
+| nsieve 10 | 0.249 | 🟢 **0.0471** | – | – | 0.963 | 0.346 | 🔴 1.95 | – | – |
 | merkletrees 15 | 0.73 | 🟢 **0.0607** | 0.117 | 0.0689 | 🔴 6.32 | 0.236 | – | 1.71 | 0.333 |
 | lru 100 500000 | 0.282 | 🟢 **0.0409** | 0.232 | 0.192 | 🔴 0.431 | 0.0848 | 0.156 | – | – |
 | coro-prime-sieve 1000 | 🔴 35.9 | 30.6 | 0.202 | 🟢 **0.0737** | 0.541 | – | – | – | – |
 
 ### interpreters: peak memory, MB
 
-<!-- chart: public-hanabi-interp-memory unit=" MB" title="hanabi1224 Programming-Language-Benchmarks, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 24-89, best of 1–5, measured under load" -->
+<!-- chart: public-hanabi-interp-memory unit=" MB" title="hanabi1224 Programming-Language-Benchmarks, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 13-89, best of 1–5, measured under load" -->
 ![hanabi1224 Programming-Language-Benchmarks, interpreters: peak memory, MB](../../charts/public-hanabi-interp-memory.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | Ruby | Lua | PHP |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| nsieve 10 | 🟢 **14.4** | 16 | – | – | 🔴 323 | 136 | – | – | – |
+| nsieve 10 | 🟢 **16.4** | 18.6 | – | – | 🔴 341 | 130 | 154 | – | – |
 | merkletrees 15 | 🔴 398 | 🟢 **18.9** | 78.3 | 62.1 | 53.5 | 105 | – | 50.8 | 42.4 |
 | lru 100 500000 | 🟢 **9.8** | 11.4 | 45.7 | 🔴 58.2 | 🟢 **9.9** | 32.5 | 15.5 | – | – |
 | coro-prime-sieve 1000 | 🔴 147 | 118 | 51.1 | 🟢 **35.6** | 🟢 **36.5** | – | – | – | – |
@@ -120,7 +130,7 @@ The tables omit older Ruby runs made under Rosetta. The raw file keeps them.
 
 | task | started | load before | load after |
 |---|---|---:|---:|
-| nsieve | 2026-12-18 17:53 | 46.7 | 47.2 |
+| nsieve | 2026-12-21 08:02 | 🔴 15.1 | 🟢 **12.7** |
 | merkletrees | 2026-12-18 17:55 | 🔴 41.0 | 🟢 **24.2** |
 | lru | 2026-12-20 18:44 | 🟢 **48.7** | 🔴 50.7 |
 | coro-prime-sieve | 2026-12-18 18:01 | 🟢 **57.8** | 🔴 89.1 |

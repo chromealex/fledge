@@ -21,10 +21,11 @@
 <line class="ax" x1="555.0" y1="108" x2="555.0" y2="752"/><text class="m" x="555.0" y="766" text-anchor="middle">7x</text>
 <line class="ax" x1="610.0" y1="108" x2="610.0" y2="752"/><text class="m" x="610.0" y="766" text-anchor="middle">8x</text>
 <text x="160" y="189.0" text-anchor="end" font-weight="600">nsieve 10</text>
-<rect x="170" y="112" width="55.0" height="13" rx="2" fill="#ffd8a8"/><text x="230.0" y="123" font-weight="600">14.4 MB</text>
-<rect x="170" y="128" width="61.1" height="13" rx="2" fill="#f76707"/><text x="236.1" y="139">16 MB</text>
-<rect x="170" y="176" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="187">323 MB</text>
-<rect x="170" y="192" width="440.0" height="13" rx="2" fill="#e3d38f"/><text x="615.0" y="203">136 MB</text>
+<rect x="170" y="112" width="55.0" height="13" rx="2" fill="#ffd8a8"/><text x="230.0" y="123" font-weight="600">16.4 MB</text>
+<rect x="170" y="128" width="62.4" height="13" rx="2" fill="#f76707"/><text x="237.4" y="139">18.6 MB</text>
+<rect x="170" y="176" width="440.0" height="13" rx="2" fill="#c9b458"/><text x="615.0" y="187">341 MB</text>
+<rect x="170" y="192" width="436.0" height="13" rx="2" fill="#e3d38f"/><text x="611.0" y="203">130 MB</text>
+<rect x="170" y="208" width="440.0" height="13" rx="2" fill="#b5656b"/><text x="615.0" y="219">154 MB</text>
 <text x="160" y="347.0" text-anchor="end" font-weight="600">merkletrees 15</text>
 <rect x="170" y="270" width="440.0" height="13" rx="2" fill="#ffd8a8"/><text x="615.0" y="281">398 MB</text>
 <rect x="170" y="286" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="297" font-weight="600">18.9 MB</text>
@@ -48,5 +49,5 @@
 <rect x="170" y="618" width="78.9" height="13" rx="2" fill="#7fa36b"/><text x="253.9" y="629">51.1 MB</text>
 <rect x="170" y="634" width="55.0" height="13" rx="2" fill="#d1a3b5"/><text x="230.0" y="645" font-weight="600">35.6 MB</text>
 <rect x="170" y="650" width="56.4" height="13" rx="2" fill="#c9b458"/><text x="231.4" y="661" font-weight="600">36.5 MB</text>
-<text class="m" x="700" y="788" text-anchor="end" font-size="10">M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-20, load 24-89, best of 1–5, measured under load</text>
+<text class="m" x="700" y="788" text-anchor="end" font-size="10">M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 13-89, best of 1–5, measured under load</text>
 </svg>

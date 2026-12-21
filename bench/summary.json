@@ -1489,12 +1489,31 @@
    "suites": [
     {
      "name": "Hanabi PLB",
-     "measured": "Apple M3 Ultra, 2026-12-18 – 2026-12-20, load 24–89, best of 1–5",
+     "measured": "Apple M3 Ultra, 2026-12-18 – 2026-12-21, load 13–89, best of 1–5",
      "tests": ["nsieve", "merkletrees", "lru", "coro-prime-sieve"]
     }
    ],
    "tests": {
-    "nsieve": {"name": "nsieve 12", "date": "2026-12-18 17:53"},
+    "nsieve": {
+     "name": "nsieve 12",
+     "date": "2026-12-21 08:02",
+     "source": "bench/public/hanabi/nsieve-all-21dec.jsonl",
+     "repeats": {
+      "Fledge release": {"count": 4, "low": 0.142569, "median": 0.1472655, "high": 0.152509, "cpu_ms": 144.5095},
+      "Fledge fast": {"count": 4, "low": 0.199024, "median": 0.201958, "high": 0.4345, "cpu_ms": 196.803},
+      "C #1": {"count": 4, "low": 0.238434, "median": 0.2436375, "high": 0.476821, "cpu_ms": 239.252},
+      "C++ #1": {"count": 4, "low": 0.340109, "median": 0.3412435, "high": 0.530308, "cpu_ms": 336.7195},
+      "Rust #1": {"count": 4, "low": 0.247857, "median": 0.256727, "high": 0.267587, "cpu_ms": 249.361},
+      "Rust #2": {"count": 4, "low": 0.323548, "median": 0.3245405, "high": 0.329412, "cpu_ms": 319.701},
+      "Go #1": {"count": 4, "low": 0.246721, "median": 0.255667, "high": 0.493099, "cpu_ms": 252.947},
+      "Go #2": {"count": 4, "low": 0.518102, "median": 0.5245390000000001, "high": 0.770888, "cpu_ms": 520.944},
+      "Java #1": {"count": 4, "low": 0.316204, "median": 0.3192395, "high": 0.330335, "cpu_ms": 387.6035},
+      "Java #2": {"count": 4, "low": 0.489222, "median": 0.4907805, "high": 0.495354, "cpu_ms": 554.036},
+      "C# #1": {"count": 4, "low": 0.273705, "median": 0.3478, "high": 0.524455, "cpu_ms": 287.1895},
+      "C# #2": {"count": 4, "low": 0.346478, "median": 0.3807895, "high": 0.489325, "cpu_ms": 347.4355}
+     },
+     "interleaved": true
+    },
     "merkletrees": {"name": "merkletrees 17", "date": "2026-12-18 17:55"},
     "lru": {"name": "lru 1000 3000000", "date": "2026-12-20 18:44"},
     "coro-prime-sieve": {"name": "coro-prime-sieve 1000", "date": "2026-12-18 18:01"}
@@ -1508,28 +1527,28 @@
      "better": "lower",
      "tests": ["nsieve", "merkletrees", "lru", "coro-prime-sieve"],
      "series": {
-      "fledge": [0.2743, 0.1197, 0.1156, 31.9106],
-      "fledge-fast": [0.3128, 0.2286, 0.1456, 34.7738],
-      "c": [0.2689, null, null, null],
-      "cpp": [0.3686, null, null, null],
-      "rust": [0.2876, 1.335, 0.1224, 0.0566],
-      "go": [0.2821, 0.5404, 0.3102, 0.0503],
-      "java": [0.4673, 0.2875, null, 0.9617],
-      "csharp": [0.3083, 0.4488, 0.3652, 2.2157]
+      "fledge": [0.1426, 0.1197, 0.1156, 31.9106],
+      "fledge-fast": [0.199, 0.2286, 0.1456, 34.7738],
+      "c": [0.2384, null, null, null],
+      "cpp": [0.3401, null, null, null],
+      "rust": [0.2479, 1.335, 0.1224, 0.0566],
+      "go": [0.2467, 0.5404, 0.3102, 0.0503],
+      "java": [0.3162, 0.2875, null, 0.9617],
+      "csharp": [0.2737, 0.4488, 0.3652, 2.2157]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 4},
-      "fledge-fast": {"ratio": 1.315, "tests": 4},
-      "c": {"ratio": 1.0, "tests": 1},
-      "cpp": {"ratio": 1.344, "tests": 1},
-      "rust": {"ratio": 0.385, "tests": 4},
-      "go": {"ratio": 0.372, "tests": 4},
-      "java": {"ratio": 0.498, "tests": 3},
-      "csharp": {"ratio": 0.981, "tests": 4}
+      "fledge-fast": {"ratio": 1.383, "tests": 4},
+      "c": {"ratio": 1.672, "tests": 1},
+      "cpp": {"ratio": 2.385, "tests": 1},
+      "rust": {"ratio": 0.437, "tests": 4},
+      "go": {"ratio": 0.426, "tests": 4},
+      "java": {"ratio": 0.543, "tests": 3},
+      "csharp": {"ratio": 1.121, "tests": 4}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For each language with multiple programs we show the fastest program and its memory.", "The December 18 merkletrees port uses regions. Its result is local only. Hanabi requires individual frees or garbage collection."],
+     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "The suite lists only 1.cpp for nsieve. In a separate run the unlisted odd-only 2.cpp took 46.77 ms against 138.96 ms for Fledge release. See the suite README.", "For each language with multiple programs we show the fastest program and its memory.", "The December 18 merkletrees port uses regions. Its result is local only. Hanabi requires individual frees or garbage collection."],
      "source": ["bench/public/hanabi/results.json", "bench/public/hanabi/README.md"],
-     "score": {"wins": 2, "ties": 1, "losses": 1}
+     "score": {"wins": 3, "ties": 0, "losses": 1}
     },
     "memory": {
      "title": "peak memory",
@@ -1539,28 +1558,65 @@
      "better": "lower",
      "tests": ["nsieve", "merkletrees", "lru", "coro-prime-sieve"],
      "series": {
-      "fledge": [40.3, 50.2, 1.4, 39.8],
-      "fledge-fast": [40.3, 50.2, 1.4, 39.9],
+      "fledge": [40.4, 50.2, 1.4, 39.8],
+      "fledge-fast": [40.4, 50.2, 1.4, 39.9],
       "c": [69.5, null, null, null],
       "cpp": [6.1, null, null, null],
       "rust": [69.7, 32.0, 1.5, 3.3],
-      "go": [73.2, 38.0, 4.1, 7.6],
+      "go": [73.3, 38.0, 4.1, 7.6],
       "java": [104.0, 507.2, null, 95.5],
       "csharp": [110.0, 339.3, 44.9, 86.7]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 4},
       "fledge-fast": {"ratio": 1.0, "tests": 4},
-      "c": {"ratio": 1.725, "tests": 1},
+      "c": {"ratio": 1.72, "tests": 1},
       "cpp": {"ratio": 0.151, "tests": 1},
       "rust": {"ratio": 0.559, "tests": 4},
       "go": {"ratio": 0.936, "tests": 4},
-      "java": {"ratio": 3.97, "tests": 3},
-      "csharp": {"ratio": 5.992, "tests": 4}
+      "java": {"ratio": 3.967, "tests": 3},
+      "csharp": {"ratio": 5.988, "tests": 4}
      },
-     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For each language with multiple programs we show the fastest program and its memory.", "The December 18 merkletrees port uses regions. Its result is local only. Hanabi requires individual frees or garbage collection."],
+     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "The suite lists only 1.cpp for nsieve. In a separate run the unlisted odd-only 2.cpp took 46.77 ms against 138.96 ms for Fledge release. See the suite README.", "For each language with multiple programs we show the fastest program and its memory.", "The December 18 merkletrees port uses regions. Its result is local only. Hanabi requires individual frees or garbage collection."],
      "source": ["bench/public/hanabi/results.json", "bench/public/hanabi/README.md"],
      "score": {"wins": 1, "ties": 0, "losses": 3}
+    },
+    "process": {
+     "title": "median process CPU time",
+     "axis": "user plus system time",
+     "unit": "ms",
+     "scale": "log",
+     "better": "lower",
+     "tests": ["nsieve"],
+     "series": {
+      "fledge": [144.5095],
+      "fledge-fast": [196.803],
+      "c": [239.252],
+      "cpp": [336.7195],
+      "rust": [249.361],
+      "go": [252.947],
+      "java": [387.6035],
+      "csharp": [287.1895]
+     },
+     "average": {
+      "fledge": {"ratio": 1.0, "tests": 1},
+      "fledge-fast": {"ratio": 1.362, "tests": 1},
+      "c": {"ratio": 1.656, "tests": 1},
+      "cpp": {"ratio": 2.33, "tests": 1},
+      "rust": {"ratio": 1.726, "tests": 1},
+      "go": {"ratio": 1.75, "tests": 1},
+      "java": {"ratio": 2.682, "tests": 1},
+      "csharp": {"ratio": 1.987, "tests": 1}
+     },
+     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For multiple implementations the lowest median CPU time is shown."],
+     "source": ["bench/public/hanabi/nsieve-all-21dec.jsonl"],
+     "suites": [
+      {
+       "name": "Hanabi PLB",
+       "measured": "Apple M3 Ultra, 2026-12-21, load 13–15, median of 4",
+       "tests": ["nsieve"]
+      }
+     ]
     }
    }
   },
@@ -1574,21 +1630,35 @@
     {"id": "fledge-run", "name": "Fledge run", "readme": true},
     {"id": "python", "name": "Python", "readme": true},
     {"id": "pypy", "name": "PyPy", "readme": true},
+    {"id": "ruby", "name": "Ruby", "readme": true},
     {"id": "node.js", "name": "Node.js", "readme": true},
     {"id": "bun", "name": "Bun", "readme": true},
     {"id": "lua", "name": "Lua", "readme": true},
-    {"id": "php", "name": "PHP", "readme": true},
-    {"id": "ruby", "name": "Ruby", "readme": true}
+    {"id": "php", "name": "PHP", "readme": true}
    ],
    "suites": [
     {
      "name": "Hanabi PLB",
-     "measured": "Apple M3 Ultra, 2026-12-18 – 2026-12-20, load 24–89, best of 1–5",
+     "measured": "Apple M3 Ultra, 2026-12-18 – 2026-12-21, load 13–89, best of 1–5",
      "tests": ["nsieve", "merkletrees", "lru", "coro-prime-sieve"]
     }
    ],
    "tests": {
-    "nsieve": {"name": "nsieve 10", "date": "2026-12-18 17:53"},
+    "nsieve": {
+     "name": "nsieve 10",
+     "date": "2026-12-21 08:02",
+     "source": "bench/public/hanabi/nsieve-all-21dec.jsonl",
+     "repeats": {
+      "Fledge interp": {"count": 4, "low": 0.249252, "median": 0.24969, "high": 0.251382, "cpu_ms": 246.072},
+      "Fledge run": {"count": 4, "low": 0.047143, "median": 0.0485575, "high": 0.048759, "cpu_ms": 47.1075},
+      "Python #1": {"count": 4, "low": 2.671688, "median": 2.6800325000000003, "high": 2.70063, "cpu_ms": 2649.5075},
+      "Python #2": {"count": 4, "low": 0.962494, "median": 0.963828, "high": 0.966713, "cpu_ms": 951.2055},
+      "PyPy #1": {"count": 4, "low": 0.346321, "median": 0.347546, "high": 0.361744, "cpu_ms": 342.2675},
+      "PyPy #2": {"count": 4, "low": 0.841831, "median": 0.843, "high": 0.85481, "cpu_ms": 831.3935},
+      "Ruby #1": {"count": 4, "low": 1.952889, "median": 1.970693, "high": 1.981332, "cpu_ms": 1942.486}
+     },
+     "interleaved": true
+    },
     "merkletrees": {"name": "merkletrees 15", "date": "2026-12-18 17:55"},
     "lru": {"name": "lru 100 500000", "date": "2026-12-20 18:44"},
     "coro-prime-sieve": {"name": "coro-prime-sieve 1000", "date": "2026-12-18 18:01"}
@@ -1602,26 +1672,26 @@
      "better": "lower",
      "tests": ["nsieve", "merkletrees", "lru", "coro-prime-sieve"],
      "series": {
-      "fledge": [0.3003, 0.7298, 0.2821, 35.9181],
-      "fledge-run": [0.0633, 0.0607, 0.0409, 30.6464],
-      "python": [1.2359, 6.3224, 0.431, 0.5406],
-      "pypy": [0.401, 0.2358, 0.0848, null],
+      "fledge": [0.2493, 0.7298, 0.2821, 35.9181],
+      "fledge-run": [0.0471, 0.0607, 0.0409, 30.6464],
+      "python": [0.9625, 6.3224, 0.431, 0.5406],
+      "pypy": [0.3463, 0.2358, 0.0848, null],
+      "ruby": [1.9529, null, 0.1562, null],
       "node.js": [null, 0.1173, 0.2323, 0.2015],
       "bun": [null, 0.0689, 0.1921, 0.0737],
       "lua": [null, 1.7083, null, null],
-      "php": [null, 0.3334, null, null],
-      "ruby": [null, null, 0.1562, null]
+      "php": [null, 0.3334, null, null]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 4},
-      "fledge-run": {"ratio": 0.216, "tests": 4},
-      "python": {"ratio": 0.952, "tests": 4},
-      "pypy": {"ratio": 0.506, "tests": 3},
+      "fledge-run": {"ratio": 0.21, "tests": 4},
+      "python": {"ratio": 0.936, "tests": 4},
+      "pypy": {"ratio": 0.513, "tests": 3},
+      "ruby": {"ratio": 2.083, "tests": 2},
       "node.js": {"ratio": 0.091, "tests": 3},
       "bun": {"ratio": 0.051, "tests": 3},
       "lua": {"ratio": 2.341, "tests": 1},
-      "php": {"ratio": 0.457, "tests": 1},
-      "ruby": {"ratio": 0.554, "tests": 1}
+      "php": {"ratio": 0.457, "tests": 1}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For each language with multiple programs we show the fastest program and its memory.", "The December 18 merkletrees port uses regions. Its result is local only. Hanabi requires individual frees or garbage collection."],
      "source": ["bench/public/hanabi/results.json", "bench/public/hanabi/README.md"],
@@ -1635,30 +1705,61 @@
      "better": "lower",
      "tests": ["nsieve", "merkletrees", "lru", "coro-prime-sieve"],
      "series": {
-      "fledge": [14.4, 397.5, 9.8, 147.4],
-      "fledge-run": [16.0, 18.9, 11.4, 117.6],
-      "python": [322.7, 53.5, 9.9, 36.5],
-      "pypy": [135.6, 105.1, 32.5, null],
+      "fledge": [16.4, 397.5, 9.8, 147.4],
+      "fledge-run": [18.6, 18.9, 11.4, 117.6],
+      "python": [341.0, 53.5, 9.9, 36.5],
+      "pypy": [129.9, 105.1, 32.5, null],
+      "ruby": [153.7, null, 15.5, null],
       "node.js": [null, 78.3, 45.7, 51.1],
       "bun": [null, 62.1, 58.2, 35.6],
       "lua": [null, 50.8, null, null],
-      "php": [null, 42.4, null, null],
-      "ruby": [null, null, 15.5, null]
+      "php": [null, 42.4, null, null]
      },
      "average": {
       "fledge": {"ratio": 1.0, "tests": 4},
-      "fledge-run": {"ratio": 0.471, "tests": 4},
-      "python": {"ratio": 0.93, "tests": 4},
-      "pypy": {"ratio": 2.021, "tests": 3},
+      "fledge-run": {"ratio": 0.473, "tests": 4},
+      "python": {"ratio": 0.912, "tests": 4},
+      "pypy": {"ratio": 1.908, "tests": 3},
+      "ruby": {"ratio": 3.85, "tests": 2},
       "node.js": {"ratio": 0.683, "tests": 3},
       "bun": {"ratio": 0.607, "tests": 3},
       "lua": {"ratio": 0.128, "tests": 1},
-      "php": {"ratio": 0.107, "tests": 1},
-      "ruby": {"ratio": 1.582, "tests": 1}
+      "php": {"ratio": 0.107, "tests": 1}
      },
      "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For each language with multiple programs we show the fastest program and its memory.", "The December 18 merkletrees port uses regions. Its result is local only. Hanabi requires individual frees or garbage collection."],
      "source": ["bench/public/hanabi/results.json", "bench/public/hanabi/README.md"],
      "score": {"wins": 1, "ties": 1, "losses": 2}
+    },
+    "process": {
+     "title": "median process CPU time",
+     "axis": "user plus system time",
+     "unit": "ms",
+     "scale": "log",
+     "better": "lower",
+     "tests": ["nsieve"],
+     "series": {
+      "fledge": [246.072],
+      "fledge-run": [47.1075],
+      "python": [951.2055],
+      "pypy": [342.2675],
+      "ruby": [1942.486]
+     },
+     "average": {
+      "fledge": {"ratio": 1.0, "tests": 1},
+      "fledge-run": {"ratio": 0.191, "tests": 1},
+      "python": {"ratio": 3.866, "tests": 1},
+      "pypy": {"ratio": 1.391, "tests": 1},
+      "ruby": {"ratio": 7.894, "tests": 1}
+     },
+     "notes": ["Preliminary: measured while other programs were running; everything is measured again before 1.0.", "For multiple implementations the lowest median CPU time is shown."],
+     "source": ["bench/public/hanabi/nsieve-all-21dec.jsonl"],
+     "suites": [
+      {
+       "name": "Hanabi PLB",
+       "measured": "Apple M3 Ultra, 2026-12-21, load 13–15, median of 4",
+       "tests": ["nsieve"]
+      }
+     ]
     }
    }
   },

@@ -1,5 +1,6 @@
-// hanabi1224/Programming-Language-Benchmarks nsieve: the sieve of Eratosthenes for 10000 << m, << m-1, << m-2,
-// the same steps as algorithm/nsieve/1.c, with a [bool] array.
+// Hanabi nsieve. Visit every multiple starting at 2*p, as in 1.c.
+// Mark short strides one cache block at a time.
+const BLOCK = 65536
 
 fn pad8(n: int) -> str {
 	var s = str(n)
@@ -9,25 +10,65 @@ fn pad8(n: int) -> str {
 	return s
 }
 
-fn nsieve(m: int) {
+fn sieve(m: int) -> int {
 	let flags = array(m, true)
-	var count = 0
-	for i in 2..m {
-		if flags[i] {
-			count += 1
-			var j = i<<1
+	let composite = false
+	let end = min(m, 16384)
+	// next[k] is the first multiple still to visit of primes[k] in a later block.
+	let primes: [int] = []
+	let next: [long] = []
+	var total = 0
+	var low = min(m, BLOCK)
+	for p in 2..end {
+		if flags[p] {
+			total++
+			var j = long(p)+p
+			while j<low {
+				flags[j] = composite
+				j += p
+			}
+			push(primes, p)
+			push(next, j)
+		}
+	}
+	while low<m {
+		let high = low+min(BLOCK, m-low)
+		for k in 0..len(primes) {
+			let p = primes[k]
+			var j = next[k]
+			while j<high {
+				flags[j] = composite
+				j += p
+			}
+			next[k] = j
+		}
+		low = high
+	}
+	// At and above this point 2*p is outside the array. Only counting remains.
+	let half = m-m/2
+	for p in end..half {
+		if flags[p] {
+			total++
+			var j = long(p)+p
 			while j<m {
-				flags[j] = false
-				j += i
+				flags[j] = composite
+				j += p
 			}
 		}
 	}
-	print($"Primes up to {pad8(m)} {pad8(count)}")
+	// Each flag contributes 0 or 1. The sum fits in m, including the earlier primes.
+	var tail: long = 0
+	for p in max(end, half)..m {
+		tail += long(flags[p])
+	}
+	total += int(tail)
+	return total
 }
 
 fn main() {
 	let m = int(args()[0])
 	for i in 0..3 {
-		nsieve(10000<<(m-i))
+		let limit = 10000<<(m-i)
+		print($"Primes up to {pad8(limit)} {pad8(sieve(limit))}")
 	}
 }

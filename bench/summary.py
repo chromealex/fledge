@@ -535,6 +535,8 @@ def public_groups():
                 tests[task] = {"name": info.get(mode + "_label", task),
                                "date": info.get(mode + "_date", info["date"])}
                 # A compiler-only rerun replaces the sample link for that mode too.
+                if info.get(mode + "_note"):
+                    notes.append(info[mode + "_note"])
                 if info.get("samples_file"):
                     tests[task]["source"] = f'bench/public/{folder}/{info["samples_file"]}'
                     tests[task]["repeats"] = repeat_times(folder, task, mode, info["samples_file"], row[mode])

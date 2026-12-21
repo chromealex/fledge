@@ -73,8 +73,8 @@ interpreter tables). Every loss is listed in QUEUE.md as a final-tuning input.
 | [kostya/benchmarks](kostya/README.md) | compiled, memory | 0 | 0 | 3 | bf-bench (1.3 vs C 1.2); bf-mandel (1.7 vs C 1.5); primes (100 vs C++ 71) |
 | [kostya/benchmarks](kostya/README.md) | interpreters, time | 0 | 0 | 3 | bf-bench (21.5 vs Bun 2.44); bf-mandel (226 vs Node.js 28.7); primes (0.445 vs Bun 0.269) |
 | [kostya/benchmarks](kostya/README.md) | interpreters, memory | 2 | 1 | 0 |  |
-| [hanabi1224 PLB](hanabi/README.md) | compiled, time | 2 | 1 | 1 | coro-prime-sieve (31.9 vs Go 0.0503) |
-| [hanabi1224 PLB](hanabi/README.md) | compiled, memory | 1 | 0 | 3 | nsieve (40.3 vs C++ 6.1); merkletrees (50.2 vs Rust 32); coro-prime-sieve (39.8 vs Rust 3.3) |
+| [hanabi1224 PLB](hanabi/README.md) | compiled, time | 3 | 0 | 1 | coro-prime-sieve (31.9 vs Go 0.0503) |
+| [hanabi1224 PLB](hanabi/README.md) | compiled, memory | 1 | 0 | 3 | nsieve (40.4 vs C++ 6.1); merkletrees (50.2 vs Rust 32); coro-prime-sieve (39.8 vs Rust 3.3) |
 | [hanabi1224 PLB](hanabi/README.md) | interpreters, time | 1 | 0 | 3 | merkletrees (0.73 vs Bun 0.0689); lru (0.282 vs PyPy 0.0848); coro-prime-sieve (35.9 vs Bun 0.0737) |
 | [hanabi1224 PLB](hanabi/README.md) | interpreters, memory | 1 | 1 | 2 | merkletrees (398 vs PHP 42.4); coro-prime-sieve (147 vs Bun 35.6) |
 | [Are We Fast Yet](awfy/README.md) | compiled, time | 6 | 2 | 6 | CD (0.456 vs C++ 0.309); Bounce (0.122 vs C++ 0.107); List (0.179 vs C++ 0.168) ... |

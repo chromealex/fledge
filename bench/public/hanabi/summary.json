@@ -1,12 +1,11 @@
 {
  "compiled s": {
   "win": [
+   "nsieve (0.143 vs C 0.238)",
    "merkletrees (0.12 vs Java 0.287)",
    "lru (0.116 vs Rust 0.122)"
   ],
-  "tie": [
-   "nsieve (0.274 vs C 0.269)"
-  ],
+  "tie": [],
   "loss": [
    "coro-prime-sieve (31.9 vs Go 0.0503)"
   ]
@@ -17,14 +16,14 @@
   ],
   "tie": [],
   "loss": [
-   "nsieve (40.3 vs C++ 6.1)",
+   "nsieve (40.4 vs C++ 6.1)",
    "merkletrees (50.2 vs Rust 32)",
    "coro-prime-sieve (39.8 vs Rust 3.3)"
   ]
  },
  "interp s": {
   "win": [
-   "nsieve (0.3 vs PyPy 0.401)"
+   "nsieve (0.249 vs PyPy 0.346)"
   ],
   "tie": [],
   "loss": [
@@ -35,7 +34,7 @@
  },
  "interp mb": {
   "win": [
-   "nsieve (14.4 vs PyPy 136)"
+   "nsieve (16.4 vs PyPy 130)"
   ],
   "tie": [
    "lru (9.8 vs Python 9.9)"

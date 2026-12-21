@@ -23,6 +23,7 @@ plb2/fdg/bedcov.fdg | 10000 | - | plb2/expected/bedcov-10000.out
 kostya/fdg/bf.fdg | @kostya/expected/hello.b | - | kostya/expected/hello.out
 kostya/fdg/primes.fdg | 200000 31 | - | kostya/expected/primes-200000-31.out
 hanabi/fdg/nsieve.fdg | 4 | - | hanabi/expected/nsieve-4_out
+hanabi/fdg/nsieve.fdg | 5 | - | hanabi/expected/nsieve-5_out
 hanabi/fdg/merkletrees.fdg | 9 | - | hanabi/expected/merkletrees-9_out
 hanabi/fdg/lru.fdg | 77 7777 | - | hanabi/expected/lru-77_7777_out
 hanabi/fdg/coro-prime-sieve.fdg | 100 | - | hanabi/expected/coro-prime-sieve-100_out
