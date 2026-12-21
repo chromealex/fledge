@@ -771,7 +771,6 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | gap | unit | table and source line | row | Fledge | mode | rival | best is | load |
 |---:|---|---|---|---:|---|---:|---|---|
 | 2.128x | tokens | bench/modules/README.md:2108 json: Size of the source: lines / tokens | parse | 166 | fledge | 78 | python | 26.8 |
-| 1.849x | tokens | bench/public/multipl-e/README.md:43 MultiPL-E HumanEval: tokens of the 154 completions | tokens of all completions | 13073 | Fledge | 7070 | Python | ? |
 | 1.794x | tokens | bench/modules/README.md:463 http server (interpreters): size | source: lines / tokens | 287 | fledge run | 160 | bun | 11 |
 | 1.738x | tokens | bench/modules/README.md:2171 config: Size of the source: lines / tokens | toml | 146 | fledge | 84 | python | 9.4 |
 | 1.714x | tokens | bench/public/rosetta/README.md:31 Rosetta Code: tokens per task | Greatest common divisor | 36 | Fledge | 21 | Python | ? |
@@ -781,6 +780,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.635x | tokens | bench/public/rosetta/README.md:36 Rosetta Code: tokens per task | Sorting algorithms Quicksort | 139 | Fledge | 85 | Python | ? |
 | 1.628x | tokens | bench/public/rosetta/README.md:26 Rosetta Code: tokens per task | 100 doors | 70 | Fledge | 43 | Python | ? |
 | 1.553x | tokens | bench/modules/README.md:1124 unicode: Size of the source: lines / tokens | case | 59 | fledge | 38 | ruby | 15.6 |
+| 1.528x | tokens | bench/public/multipl-e/README.md:46 MultiPL-E HumanEval: tokens of the 154 completions | tokens of all completions | 10751 | Fledge | 7036 | Python | ? |
 | 1.504x | tokens | bench/modules/README.md:992 encoding: Size of the source: lines / tokens | numbers | 170 | fledge | 113 | ruby | 9.9 |
 | 1.449x | tokens | bench/modules/README.md:228 regex: Size of the source: lines / tokens | captures | 100 | fledge | 69 | ruby | 6.9 |
 | 1.439x | tokens | bench/modules/README.md:2500 collections: Size of the source: lines / tokens | set | 141 | fledge | 98 | ruby | 12.9 |
