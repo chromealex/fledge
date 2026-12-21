@@ -65,3 +65,10 @@ test "the last iteration may replace the array" {
 	assert count_before_reset([true], 1)==1
 	assert count_before_reset([false, false, true], 3)==1
 }
+
+fn main() {
+	let a = array(10, false)
+	assert mark(a, 1, 2, 10, true)==11
+	assert score(a, 10)==30
+	print("ok")
+}
