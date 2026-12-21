@@ -5637,19 +5637,34 @@ static int64_t tn_cp_val(const tn_desc *d, int t, int64_t v) {
 // Function values for C code that calls them on threads of its own (http, jobs, websocket): a copy in memory of
 // its own, which is freed when its last user has dropped it.
 typedef struct { tn_arena a; int64_t users, pad; } tn_given;
-static void *tn_hand(void *f) {
-    tn_arena own, mem;
-    tn_arena_get(&own);
-    tn_arena_small(&mem);
-    tn_arena_set(&mem);
-    TN_COPY(.own = &own);
+static void *tn_hand_in(void *f, tn_arena *mem, tn_arena *own) {
+    tn_arena_set(mem);
+    TN_COPY(.own = own);
     char *p = tn_cp_fn((int64_t)f, (int)sizeof(tn_given), 0);
     TN_COPIED();
     tn_given *g = (tn_given *)p - 1;
     tn_arena_give(&g->a, 0);
     g->users = 1;
-    tn_arena_set(&own);
+    tn_arena_set(own);
     return p;
+}
+static void *tn_hand(void *f) {
+    tn_arena own, mem;
+    tn_arena_get(&own);
+    tn_arena_small(&mem);
+    char *p = tn_hand_in(f, &mem, &own);
+    tn_arena *a = &((tn_given *)p - 1)->a;
+    // a copy that fills a part of its one chunk is made again in a chunk of its size: C code may keep many of them
+    // (a job for each of a million timers)
+    size_t used = (size_t)(a->cur - (char *)(a->chunk + 1));
+    if (a->chunk->before || a->bigs || used > 512) return p;
+    tn_arena_sized(&mem, sizeof(tn_chunk) + used);
+    char *q = tn_hand_in(f, &mem, &own);
+    tn_arena *b = &((tn_given *)q - 1)->a;
+    int fits = !b->chunk->before && !b->bigs;
+    tn_arena gone = *(fits ? a : b); // the tn_given lies in it
+    tn_arena_free(&gone);
+    return fits ? q : p;
 }
 TN void tn_fn_keep(void *f) { __atomic_add_fetch(&((tn_given *)f - 1)->users, 1, __ATOMIC_RELAXED); }
 TN void tn_fn_drop(void *f) {
