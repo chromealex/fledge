@@ -9,22 +9,13 @@ struct Consts {
 	smp: uvec4
 }
 
-fn rcp_lo(a: float) -> float {
-	return bitcast_float(0x7ef07ebb-bitcast_u32(a))
-}
+fn rcp_lo(a: float) -> float { return bitcast_float(0x7ef07ebb-bitcast_u32(a)) }
 
-fn rsq_lo(a: float) -> float {
-	return bitcast_float(0x5f347d74-(bitcast_u32(a)>>1))
-}
-
-fn as_vec2(u: uvec2) -> vec2 {
-	return vec2(bitcast_float(u.x), bitcast_float(u.y))
-}
+fn rsq_lo(a: float) -> float { return bitcast_float(0x5f347d74-(bitcast_u32(a)>>1)) }
 
 // accumulates one tap: off is from the resolve position to the tap
 fn tap(acc: vec4, off: vec2, dir: vec2, len: vec2, lob: float, clp: float, c: vec3) -> vec4 {
-	var v = vec2(off.x*dir.x+off.y*dir.y, off.x*-dir.y+off.y*dir.x)
-	v *= len
+	let v = vec2(off.x*dir.x+off.y*dir.y, off.x*-dir.y+off.y*dir.x)*len
 	let d2 = min(v.x*v.x+v.y*v.y, clp)
 	var wb = 2.0/5.0*d2-1.0
 	var wa = lob*d2-1.0
@@ -38,34 +29,27 @@ fn tap(acc: vec4, off: vec2, dir: vec2, len: vec2, lob: float, clp: float, c: ve
 // adds the direction (xy) and length (z) of one of the 4 bilinear corners, weighed by w;
 // the luma of the + around it: a above, b left, c centre, d right, e below
 fn edge(acc: vec3, w: float, la: float, lb: float, lc: float, ld: float, le: float) -> vec3 {
-	var to = acc
 	let dc = ld-lc
 	let cb = lc-lb
-	var len_x = rcp_lo(max(abs(dc), abs(cb)))
 	let dir_x = ld-lb
-	to.x += dir_x*w
-	len_x = saturate(abs(dir_x)*len_x)
+	var len_x = saturate(abs(dir_x)*rcp_lo(max(abs(dc), abs(cb))))
 	len_x *= len_x
-	to.z += len_x*w
 	let ec = le-lc
 	let ca = lc-la
-	var len_y = rcp_lo(max(abs(ec), abs(ca)))
 	let dir_y = le-la
-	to.y += dir_y*w
-	len_y = saturate(abs(dir_y)*len_y)
+	var len_y = saturate(abs(dir_y)*rcp_lo(max(abs(ec), abs(ca))))
 	len_y *= len_y
-	to.z += len_y*w
-	return to
+	return vec3(acc.x+dir_x*w, acc.y+dir_y*w, acc.z+len_x*w+len_y*w)
 }
 
 fn easu_filter(src: texture2d, smp: sampler, ip: uvec2, c: Consts) -> vec3 {
-	var pp = vec2(ip)*as_vec2(c.con0.xy)+as_vec2(c.con0.zw)
+	var pp = vec2(ip)*bitcast_float(c.con0.xy)+bitcast_float(c.con0.zw)
 	let fp = floor(pp)
 	pp -= fp
-	let p0 = fp*as_vec2(c.con1.xy)+as_vec2(c.con1.zw)
-	let p1 = p0+as_vec2(c.con2.xy)
-	let p2 = p0+as_vec2(c.con2.zw)
-	let p3 = p0+as_vec2(c.con3.xy)
+	let p0 = fp*bitcast_float(c.con1.xy)+bitcast_float(c.con1.zw)
+	let p1 = p0+bitcast_float(c.con2.xy)
+	let p2 = p0+bitcast_float(c.con2.zw)
+	let p3 = p0+bitcast_float(c.con3.xy)
 	//    b c
 	//  e f g h
 	//  i j k l
@@ -87,27 +71,14 @@ fn easu_filter(src: texture2d, smp: sampler, ip: uvec2, c: Consts) -> vec3 {
 	let ijfe = ijfe_b*0.5+(ijfe_r*0.5+ijfe_g)
 	let klhg = klhg_b*0.5+(klhg_r*0.5+klhg_g)
 	let zzon = zzon_b*0.5+(zzon_r*0.5+zzon_g)
-	let bl = bczz.x
-	let cl = bczz.y
-	let il = ijfe.x
-	let jl = ijfe.y
-	let fl = ijfe.z
-	let el = ijfe.w
-	let kl = klhg.x
-	let ll = klhg.y
-	let hl = klhg.z
-	let gl = klhg.w
-	let ol = zzon.z
-	let nl = zzon.w
-	// the direction and length of the edge, bilinear over the 4 corners f g j k
+	// the direction and length of the edge, bilinear over the 4 corners f g j k, from the luma of the + around each
 	var e = vec3(0.0)
-	e = edge(e, (1.0-pp.x)*(1.0-pp.y), bl, el, fl, gl, jl)
-	e = edge(e, pp.x*(1.0-pp.y), cl, fl, gl, hl, kl)
-	e = edge(e, (1.0-pp.x)*pp.y, fl, il, jl, kl, nl)
-	e = edge(e, pp.x*pp.y, gl, jl, kl, ll, ol)
+	e = edge(e, (1.0-pp.x)*(1.0-pp.y), bczz.x, ijfe.w, ijfe.z, klhg.w, ijfe.y)
+	e = edge(e, pp.x*(1.0-pp.y), bczz.y, ijfe.z, klhg.w, klhg.z, klhg.x)
+	e = edge(e, (1.0-pp.x)*pp.y, ijfe.z, ijfe.x, ijfe.y, klhg.x, zzon.w)
+	e = edge(e, pp.x*pp.y, klhg.w, ijfe.y, klhg.x, klhg.y, zzon.z)
 	var dir = e.xy
-	let dir2 = dir*dir
-	var dir_r = dir2.x+dir2.y
+	var dir_r = dir.x*dir.x+dir.y*dir.y
 	let zro = dir_r<1.0/32768.0
 	dir_r = rsq_lo(dir_r)
 	dir_r = select(dir_r, 1.0, zro)
@@ -145,9 +116,7 @@ fn easu_filter(src: texture2d, smp: sampler, ip: uvec2, c: Consts) -> vec3 {
 // the color of output pixel p, squared if the sample asks (the input is in gamma 2)
 fn easu_pixel(src: texture2d, smp: sampler, p: uvec2, c: Consts) -> vec4 {
 	var col = easu_filter(src, smp, p, c)
-	if c.smp.x==1 {
-		col *= col
-	}
+	if c.smp.x==1 { col *= col }
 	return vec4(col, 1.0)
 }
 

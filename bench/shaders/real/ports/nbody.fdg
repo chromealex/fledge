@@ -12,9 +12,6 @@ struct Params {
 	gravity: float
 	power: float
 	soften: float
-	_pad0: float
-	_pad1: float
-	_pad2: float
 }
 
 const SHARED_DATA_SIZE = 512
@@ -24,18 +21,13 @@ const GROUP = 256
 fn nbody(@builtin(global_invocation_id) gid: uvec3, @builtin(local_invocation_id) lid: uvec3, particles: [Particle], p: Params, @workgroup(512) shared: [vec4]) {
 	let index = gid.x
 	let count = u32(p.particle_count)
-	if index>=count {
-		return
-	}
+	if index>=count { return }
 	let position = particles[index].pos
 	var acceleration = vec3(0.0)
 	var i = 0
 	while i<p.particle_count {
-		if u32(i)+lid.x<count {
-			shared[lid.x] = particles[u32(i)+lid.x].pos
-		} else {
-			shared[lid.x] = vec4(0.0)
-		}
+		shared[lid.x] = vec4(0.0)
+		if u32(i)+lid.x<count { shared[lid.x] = particles[u32(i)+lid.x].pos }
 		barrier()
 		for j in 0..GROUP {
 			let other = shared[j]

@@ -10,9 +10,7 @@ struct Light {
 	position: vec3
 	inner_cone_cos: float
 	outer_cone_cos: float
-	kind: int
-	_pad0: int
-	_pad1: int
+	kind: int, _pad0: int, _pad1: int
 }
 
 struct Params {

@@ -4,8 +4,7 @@ struct Bloom {
 	threshold: vec4
 	viewport: vec4
 	scale: vec2
-	aspect: float
-	_pad: float
+	aspect: float, _pad: float
 }
 
 fn soft_threshold(u: Bloom, color: vec3) -> vec3 {
@@ -17,12 +16,8 @@ fn soft_threshold(u: Bloom, color: vec3) -> vec3 {
 }
 
 // 1 / (1 + luma / 4), the luma of Rec. 709
-fn karis_average(color: vec3) -> float {
-	return 1.0/(1.0+dot(color, vec3(0.2126, 0.7152, 0.0722))/4.0)
-}
-
 fn karis(group: vec3) -> vec3 {
-	return group*karis_average(group)
+	return group*(1.0/(1.0+dot(group, vec3(0.2126, 0.7152, 0.0722))/4.0))
 }
 
 fn sample_13_tap(t: texture2d, s: sampler, uv: vec2) -> vec3 {
@@ -39,12 +34,9 @@ fn sample_13_tap(t: texture2d, s: sampler, uv: vec2) -> vec3 {
 	let k = sample(t, s, uv, ivec2(1, 1)).rgb
 	let l = sample(t, s, uv, ivec2(-1, -1)).rgb
 	let m = sample(t, s, uv, ivec2(1, -1)).rgb
-	let group0 = karis((a+b+d+e)*(0.125/4.0))
-	let group1 = karis((b+c+e+f)*(0.125/4.0))
-	let group2 = karis((d+e+g+h)*(0.125/4.0))
-	let group3 = karis((e+f+h+i)*(0.125/4.0))
-	let group4 = karis((j+k+l+m)*(0.5/4.0))
-	return group0+group1+group2+group3+group4
+	return karis((a+b+d+e)*(0.125/4.0))+karis((b+c+e+f)*(0.125/4.0))+
+		karis((d+e+g+h)*(0.125/4.0))+karis((e+f+h+i)*(0.125/4.0))+
+		karis((j+k+l+m)*(0.5/4.0))
 }
 
 @fragment

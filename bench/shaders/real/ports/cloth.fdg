@@ -18,9 +18,7 @@ struct Params {
 	sphere_radius: float
 	sphere_pos: vec4
 	gravity: vec4
-	particle_count: ivec2
-	_pad0: int
-	_pad1: int
+	particle_count: ivec2, _pad0: int, _pad1: int
 }
 
 // the push constant of the sample
@@ -31,6 +29,10 @@ struct Push {
 fn spring_force(p: Params, p0: vec3, p1: vec3, rest_dist: float) -> vec3 {
 	let dist = p0-p1
 	return normalize(dist)*p.spring_stiffness*(length(dist)-rest_dist)
+}
+
+fn at(b: [Particle], i: u32) -> vec3 {
+	return b[i].pos.xyz
 }
 
 // the normal of a corner of the 4 triangles around pos
@@ -45,38 +47,20 @@ fn cloth(@builtin(global_invocation_id) id: uvec3, particle_in: [Particle], part
 	let x = id.x
 	let y = id.y
 	let index = y*w+x
-	if index>w*h {
-		return
-	}
-	let pos = particle_in[index].pos.xyz
+	if index>w*h { return }
+	let pos = at(particle_in, index)
 	let vel = particle_in[index].vel.xyz
 	// gravity, then the springs to the neighbours
 	var force = p.gravity.xyz*p.particle_mass
-	if x>0 {
-		force += spring_force(p, particle_in[index-1].pos.xyz, pos, p.rest_dist_h)
-	}
-	if x<w-1 {
-		force += spring_force(p, particle_in[index+1].pos.xyz, pos, p.rest_dist_h)
-	}
-	if y<h-1 {
-		force += spring_force(p, particle_in[index+w].pos.xyz, pos, p.rest_dist_v)
-	}
-	if y>0 {
-		force += spring_force(p, particle_in[index-w].pos.xyz, pos, p.rest_dist_v)
-	}
-	if x>0&&y<h-1 {
-		force += spring_force(p, particle_in[index+w-1].pos.xyz, pos, p.rest_dist_d)
-	}
-	if x>0&&y>0 {
-		force += spring_force(p, particle_in[index-w-1].pos.xyz, pos, p.rest_dist_d)
-	}
-	if x<w-1&&y<h-1 {
-		force += spring_force(p, particle_in[index+w+1].pos.xyz, pos, p.rest_dist_d)
-	}
-	if x<w-1&&y>0 {
-		force += spring_force(p, particle_in[index-w+1].pos.xyz, pos, p.rest_dist_d)
-	}
-	force += -p.damping*vel
+	if x>0 { force += spring_force(p, at(particle_in, index-1), pos, p.rest_dist_h) }
+	if x<w-1 { force += spring_force(p, at(particle_in, index+1), pos, p.rest_dist_h) }
+	if y<h-1 { force += spring_force(p, at(particle_in, index+w), pos, p.rest_dist_v) }
+	if y>0 { force += spring_force(p, at(particle_in, index-w), pos, p.rest_dist_v) }
+	if x>0&&y<h-1 { force += spring_force(p, at(particle_in, index+w-1), pos, p.rest_dist_d) }
+	if x>0&&y>0 { force += spring_force(p, at(particle_in, index-w-1), pos, p.rest_dist_d) }
+	if x<w-1&&y<h-1 { force += spring_force(p, at(particle_in, index+w+1), pos, p.rest_dist_d) }
+	if x<w-1&&y>0 { force += spring_force(p, at(particle_in, index-w+1), pos, p.rest_dist_d) }
+	force -= p.damping*vel
 	// integrate
 	let f = force*(1.0/p.particle_mass)
 	particle_out[index].pos = vec4(pos+vel*p.delta_t+0.5*f*p.delta_t*p.delta_t, 1.0)
@@ -90,20 +74,12 @@ fn cloth(@builtin(global_invocation_id) id: uvec3, particle_in: [Particle], part
 	if push.calculate_normals==1 {
 		var normal = vec3(0.0)
 		if y>0 {
-			if x>0 {
-				normal += corner(particle_in[index-1].pos.xyz-pos, particle_in[index-w-1].pos.xyz-pos, particle_in[index-w].pos.xyz-pos)
-			}
-			if x<w-1 {
-				normal += corner(particle_in[index-w].pos.xyz-pos, particle_in[index-w+1].pos.xyz-pos, particle_in[index+1].pos.xyz-pos)
-			}
+			if x>0 { normal += corner(at(particle_in, index-1)-pos, at(particle_in, index-w-1)-pos, at(particle_in, index-w)-pos) }
+			if x<w-1 { normal += corner(at(particle_in, index-w)-pos, at(particle_in, index-w+1)-pos, at(particle_in, index+1)-pos) }
 		}
 		if y<h-1 {
-			if x>0 {
-				normal += corner(particle_in[index+w].pos.xyz-pos, particle_in[index+w-1].pos.xyz-pos, particle_in[index-1].pos.xyz-pos)
-			}
-			if x<w-1 {
-				normal += corner(particle_in[index+1].pos.xyz-pos, particle_in[index+w+1].pos.xyz-pos, particle_in[index+w].pos.xyz-pos)
-			}
+			if x>0 { normal += corner(at(particle_in, index+w)-pos, at(particle_in, index+w-1)-pos, at(particle_in, index-1)-pos) }
+			if x<w-1 { normal += corner(at(particle_in, index+1)-pos, at(particle_in, index+w+1)-pos, at(particle_in, index+w)-pos) }
 		}
 		particle_out[index].normal = vec4(normalize(normal), 0.0)
 	}

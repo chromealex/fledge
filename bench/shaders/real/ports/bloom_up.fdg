@@ -3,8 +3,7 @@ struct Bloom {
 	threshold: vec4
 	viewport: vec4
 	scale: vec2
-	aspect: float
-	_pad: float
+	aspect: float, _pad: float
 }
 
 @fragment

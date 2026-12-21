@@ -7,26 +7,17 @@ struct Consts {
 }
 
 // the approximations of ffx_a.h, on the bits of a float
-fn rcp_lo(a: float) -> float {
-	return bitcast_float(0x7ef07ebb-bitcast_u32(a))
-}
+fn rcp_lo(a: vec3) -> vec3 { return bitcast_float(0x7ef07ebb-bitcast_u32(a)) }
 
 fn rcp_med(a: float) -> float {
 	let b = bitcast_float(0x7ef19fff-bitcast_u32(a))
 	return b*(-b*a+2.0)
 }
 
-fn sqrt_lo(a: float) -> float {
-	return bitcast_float((bitcast_u32(a)>>1)+0x1fbc4639)
-}
+fn sqrt_lo(a: float) -> float { return bitcast_float((bitcast_u32(a)>>1)+0x1fbc4639) }
 
-fn min3(x: vec3, y: vec3, z: vec3) -> vec3 {
-	return min(x, min(y, z))
-}
-
-fn max3(x: vec3, y: vec3, z: vec3) -> vec3 {
-	return max(x, max(y, z))
-}
+fn min3(x: vec3, y: vec3, z: vec3) -> vec3 { return min(x, min(y, z)) }
+fn max3(x: vec3, y: vec3, z: vec3) -> vec3 { return max(x, max(y, z)) }
 
 fn cas_filter(src: texture2d, ip: ivec2, peak: float) -> vec4 {
 	//   b
@@ -40,8 +31,7 @@ fn cas_filter(src: texture2d, ip: ivec2, peak: float) -> vec4 {
 	// soft minimum and maximum
 	let mn = min3(min3(d, e, f), b, h)
 	let mx = max3(max3(d, e, f), b, h)
-	let rcp_m = vec3(rcp_lo(mx.x), rcp_lo(mx.y), rcp_lo(mx.z))
-	let amp = saturate(min(mn, 1.0-mx)*rcp_m)
+	let amp = saturate(min(mn, 1.0-mx)*rcp_lo(mx))
 	// shaping the amount of sharpening; the filter uses the green weight
 	let w = sqrt_lo(amp.y)*peak
 	let rcp_weight = rcp_med(1.0+4.0*w)
@@ -54,7 +44,7 @@ fn cas(@builtin(local_invocation_id) lid: uvec3, @builtin(workgroup_id) gid: uve
 	let a = lid.x
 	let x = (a>>1)&7
 	let y = ((a>>3)&6)|(a&1)
-	var p = ivec2(int(x+(gid.x<<4)), int(y+(gid.y<<4)))
+	var p = ivec2(uvec2(x, y)+gid.xy*16)
 	let peak = bitcast_float(c.const1.x)
 	store(dst, p, cas_filter(src, p, peak))
 	p.x += 8

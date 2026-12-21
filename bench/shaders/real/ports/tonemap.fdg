@@ -2,23 +2,15 @@
 // of shadows, midtones and highlights, the fitted ACES curve (Stephen Hill), saturation, and a deband dither.
 struct ColorGrading {
 	balance: mat3
-	saturation: vec3
-	_pad0: float
-	contrast: vec3
-	_pad1: float
-	gamma: vec3
-	_pad2: float
-	gain: vec3
-	_pad3: float
-	lift: vec3
-	_pad4: float
+	saturation: vec3, _pad0: float
+	contrast: vec3, _pad1: float
+	gamma: vec3, _pad2: float
+	gain: vec3, _pad3: float
+	lift: vec3, _pad4: float
 	midtone_range: vec2
 	exposure: float
 	hue: float
-	post_saturation: float
-	_pad5: float
-	_pad6: float
-	_pad7: float
+	post_saturation: float, _pad5: float, _pad6: float, _pad7: float
 }
 
 // half the crossfade between shadows, midtones and highlights
@@ -33,8 +25,8 @@ fn powsafe(color: vec3, power: float) -> vec3 {
 	return pow(abs(color), power)*sign(color)
 }
 
-fn sectional_color_grading(color_in: vec3, g: ColorGrading) -> vec3 {
-	var color = color_in
+fn sectional_color_grading(c: vec3, g: ColorGrading) -> vec3 {
+	var color = c
 	let level = (color.r+color.g+color.b)/3.0
 	// how much of a shadow (x), midtone (y), highlight (z) the color is
 	var levels = vec3(0.0)
@@ -90,8 +82,7 @@ fn tonemap(@builtin(position) pos: vec4, @location(0) uv: vec2, g: ColorGrading,
 	let hdr_color = sample(hdr, s, uv)
 	var color = sectional_color_grading(max(hdr_color.rgb, 0.0), g)
 	color = aces_fitted(color)
-	let luma = luminance(color)
-	color = mix(luma, color, g.post_saturation)
+	color = mix(luminance(color), color, g.post_saturation)
 	// dither in gamma 2.2, against banding
 	color = powsafe(color, 1.0/2.2)
 	color += screen_space_dither(pos.xy)
