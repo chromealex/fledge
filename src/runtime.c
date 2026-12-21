@@ -4454,9 +4454,27 @@ TN tn_arr *tn_map_keys(tn_map *m, int64_t kind, int64_t line) {
 // ---- more array and string functions ----
 
 // op: 0 sum, 1 min, 2 max. The result is raw bits: a long, a u64 or a double.
+// The sum of a long array of ints is added up in parts on the threads of `parallel for`: it wraps, so the order
+// does not matter (unlike a float sum). A part gets a closure of its own kind, as src/conc.rs makes them.
+static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int keeps);
+// set by the interpreter, which runs parallel code on machines of its own
+TN_VAR void (*tn_conc_hook)(void *cl, int64_t n, int64_t a, int64_t b, int64_t c);
+#define TN_PAR_SUM ((int64_t)1 << 21)
+#define TN_X(N, T, K) \
+static void tn_sum_part_##N(void *cl, int64_t lo, int64_t hi, tn_arr *acc) { \
+    const T *p = ((void **)cl)[1]; uint64_t s = 0; \
+    for (int64_t i = lo; i < hi; i++) s += (uint64_t)p[i]; \
+    *(uint64_t *)acc->p += s; \
+}
+TN_INTS(TN_X)
+#undef TN_X
 #define TN_X(N, T, SUM, OUT, BITS) \
 TN OUT tn_fold_##N(tn_arr *a, int64_t op, int64_t line) { \
     int64_t n = a->len; T *p = a->p; \
+    if (op == 0 && TN_PAR_INT(N) && n >= TN_PAR_SUM && !tn_conc_hook) { \
+        void *cl[2] = { (void *)TN_SUM_PART(N), p }; \
+        return BITS(((SUM *)tn_par_for(0, n, cl, 1, 0)->p)[0]); \
+    } \
     if (op == 0) { SUM s = 0; for (int64_t i = 0; i < n; i++) s += (SUM)p[i]; return BITS(s); } \
     if (n == 0) tn_panic(13, line, 0, 0); \
     T r = p[0]; \
@@ -4464,9 +4482,15 @@ TN OUT tn_fold_##N(tn_arr *a, int64_t op, int64_t line) { \
     else for (int64_t i = 1; i < n; i++) r = p[i] > r ? p[i] : r; \
     return BITS(r); \
 }
+#define TN_PAR_INT(N) 1
+#define TN_SUM_PART(N) tn_sum_part_##N
 #define TN_Y(N, T, K) TN_X(N, T, uint64_t, int64_t, (int64_t))
 TN_INTS(TN_Y)
 #undef TN_Y
+#undef TN_PAR_INT
+#undef TN_SUM_PART
+#define TN_PAR_INT(N) 0
+#define TN_SUM_PART(N) 0
 #define TN_Y(N, T, K) TN_X(N, T, tn_u128, T, (T))
 TN_WIDE(TN_Y)
 #undef TN_Y
@@ -4474,6 +4498,8 @@ TN_WIDE(TN_Y)
 #define TN_Y(N, T, K) TN_X(N, T, T, int64_t, tn_bits)
 TN_FLOATS(TN_Y)
 #undef TN_Y
+#undef TN_PAR_INT
+#undef TN_SUM_PART
 #undef TN_X
 TN int64_t tn_fold(tn_arr *a, int64_t op, int64_t kind, int64_t line) {
     switch (kind) {
@@ -5361,8 +5387,6 @@ static void tn_memo_put(tn_memo *m, int64_t v, int64_t to) {
     x[0] = v; x[1] = to;
 }
 typedef struct { tn_memo *memo; int n; int **ent; int *buf; int *ent0[8]; int buf0[48]; } tn_desc; // ent0, buf0: short ones need no malloc
-// set by the interpreter, which runs parallel code on machines of its own
-TN_VAR void (*tn_conc_hook)(void *cl, int64_t n, int64_t a, int64_t b, int64_t c);
 // The number at *p, before e, after spaces; *p moves past it. Not strtol: texts of the program have no zero byte at
 // their end, and what follows one in memory may be a digit.
 static int64_t tn_next_num(const char **p, const char *e) {
