@@ -196,7 +196,7 @@ pub struct Facts {
 }
 /// A function value as a callback of Objective-C (spec/modules/objc.md), which lends it its objects.
 /// What its code does first; the closure is the first parameter.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Back {
     /// it may keep what it gets: its region takes a reference to these parameters (tn_objc_take)
     pub takes: Vec<usize>,
