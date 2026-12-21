@@ -31,59 +31,80 @@ fn genmat() -> Aux {
 	return a
 }
 
-// set choice r; gives the constraint with the fewest choices left, as min<<16 | constraint
-fn update_for(a: Aux, sr: [int], sc: [int], r: int) -> int {
-	var min = 10
-	var min_c = 0
-	for c2 in 0..4 {
-		sc[a.c[r*4+c2]] |= 128
-	}
-	for c2 in 0..4 {
-		let c = a.c[r*4+c2]
-		for r2 in 0..9 {
-			let rr = a.r[c*9+r2]
-			let old = sr[rr]
-			sr[rr] = old+1
-			if old!=0 {
-				continue
+// Only rows going from free to forbidden change column counts. Record them
+// in visit order so equal counts still break ties the same way. A row is
+// recorded at most once on the current path. The extra slot is for a
+// tentative write when all rows are already forbidden.
+// Return the smallest updated count and its column as count<<16 | column.
+fn update_for(a: Aux, sr: [int], sc: [int], r: int, changed: [int], first: [int], step: int) -> int {
+	// A row has at most 4 forbidding columns. Counts are 0..9 plus the used bit.
+	let rows = a.r
+	let cols = a.c
+	unchecked {
+		var min = 10
+		var min_c = 0
+		for c2 in 0..4 {
+			sc[cols[r*4+c2]] |= 128
+		}
+		let start = first[step]
+		var n = start
+		for c2 in 0..4 {
+			let startRow = cols[r*4+c2]*9
+			for r2 in startRow..startRow+9 {
+				let rr = rows[r2]
+				let old = sr[rr]
+				sr[rr] = old+1
+				changed[n] = rr
+				n += int(old==0)
 			}
-			for cc2 in 0..4 {
-				let cc = a.c[rr*4+cc2]
-				sc[cc] -= 1
-				if sc[cc]<min {
-					min = sc[cc]
+		}
+		first[step+1] = n
+		for j in start..n {
+			let col = changed[j]*4
+			for cc2 in col..col+4 {
+				let cc = cols[cc2]
+				let count = sc[cc]-1
+				sc[cc] = count
+				if count<min {
+					min = count
 					min_c = cc
 				}
 			}
 		}
+		return min<<16|min_c
 	}
-	return min<<16|min_c
 }
 
-// take choice r back
-fn update_rev(a: Aux, sr: [int], sc: [int], r: int) {
-	for c2 in 0..4 {
-		sc[a.c[r*4+c2]] &= 127
-	}
-	for c2 in 0..4 {
-		let c = a.c[r*4+c2]
-		for r2 in 0..9 {
-			let rr = a.r[c*9+r2]
-			sr[rr] -= 1
-			if sr[rr]!=0 {
-				continue
+// Undo the same changes when all deeper choices have been undone.
+fn update_rev(a: Aux, sr: [int], sc: [int], r: int, changed: [int], first: [int], step: int) {
+	let rows = a.r
+	let cols = a.c
+	unchecked {
+		for c2 in 0..4 {
+			sc[cols[r*4+c2]] &= 127
+		}
+		for c2 in 0..4 {
+			let startRow = cols[r*4+c2]*9
+			for r2 in startRow..startRow+9 {
+				sr[rows[r2]] -= 1
 			}
-			sc[a.c[rr*4]] += 1
-			sc[a.c[rr*4+1]] += 1
-			sc[a.c[rr*4+2]] += 1
-			sc[a.c[rr*4+3]] += 1
+		}
+		let start = first[step]
+		for j in start..first[step+1] {
+			let col = changed[j]*4
+			sc[cols[col]] += 1
+			sc[cols[col+1]] += 1
+			sc[cols[col+2]] += 1
+			sc[cols[col+3]] += 1
 		}
 	}
 }
 
 fn solve(a: Aux, s: str) -> int {
-	let sr = array(729, 0)
-	let sc = array(324, 9)
+	let changed: [int] = array(730, 0)
+	let first = array(82, 0)
+	let sr: [int] = array(729, 0)
+	let sc: [int] = array(324, 9)
 	let cr = array(81, -1)
 	let cc = array(81, -1)
 	let out: [u8] = array(81, 0)
@@ -91,7 +112,8 @@ fn solve(a: Aux, s: str) -> int {
 	for i in 0..81 {
 		let ch = s[i]
 		if ch>='1'&&ch<='9' {
-			update_for(a, sr, sc, i*9+ch-'1')
+			// Hints stay set. Reuse the first slot until the search starts.
+			update_for(a, sr, sc, i*9+ch-'1', changed, first, 0)
 			hints += 1
 		}
 		out[i] = ch
@@ -124,7 +146,7 @@ fn solve(a: Aux, s: str) -> int {
 			}
 			let c = cc[i]
 			if dir==-1&&cr[i]>=0 {
-				update_rev(a, sr, sc, a.r[c*9+cr[i]])
+				update_rev(a, sr, sc, a.r[c*9+cr[i]], changed, first, i)
 			}
 			var r2 = cr[i]+1
 			while r2<9 {
@@ -134,7 +156,7 @@ fn solve(a: Aux, s: str) -> int {
 				r2 += 1
 			}
 			if r2<9 {
-				cand = update_for(a, sr, sc, a.r[c*9+r2])
+				cand = update_for(a, sr, sc, a.r[c*9+r2], changed, first, i)
 				cr[i] = r2
 				i += 1
 				dir = 1
@@ -193,4 +215,36 @@ fn main() {
 			print("")
 		}
 	}
+}
+
+// A row can share several constraints. Count each conflicting row once.
+test "nested choices restore the exact cover counts" {
+	let a = genmat()
+	let sr: [int] = array(729, 0)
+	let sc: [int] = array(324, 9)
+	let changed: [int] = array(730, 0)
+	let first = array(82, 0)
+	for i in 0..81 {
+		let digit = (i/9*3+i/27+i%9)%9
+		let r = i*9+digit
+		assert sr[r]==0
+		update_for(a, sr, sc, r, changed, first, i)
+		assert sr[r]==4
+		assert first[i+1]==count(sr, x => x!=0)
+	}
+	assert first[81]==729
+	for j in 0..81 {
+		let i = 80-j
+		let digit = (i/9*3+i/27+i%9)%9
+		update_rev(a, sr, sc, i*9+digit, changed, first, i)
+		for c in 0..324 {
+			var free = 0
+			for k in 0..9 {
+				free += int(sr[a.r[c*9+k]]==0)
+			}
+			assert sc[c]&127==free
+		}
+	}
+	assert all(sr, x => x==0)
+	assert all(sc, x => x==9)
 }
