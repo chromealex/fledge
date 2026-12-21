@@ -165,4 +165,6 @@ void fdg_zip_drop(void) {
     }
 }
 
+// the bytes of a text where they are (a text with its length comes in place), for zip_source_buffer in zip.write
+void *fdg_zip_in_place(const char *data, int64_t n) { (void)n; return (void *)data; }
 _Bool fdg_zip_is_null(const void *p) { return p == 0; }

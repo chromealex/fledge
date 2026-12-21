@@ -18,6 +18,7 @@ extern fn _room_text(p: ptr, n: long) -> str = "fdg_zip_room_text"
 extern fn _msg(s: ptr) -> str = "fdg_zip_msg"
 extern fn _stream_free(s: ptr) = "fdg_zip_stream_free"
 extern fn _copy(data: str, n: long) -> ptr = "fdg_zip_copy"
+extern fn _in_place(data: str, n: long) -> ptr = "fdg_zip_in_place"
 extern fn _drop() = "fdg_zip_drop"
 extern fn _is_null(p: ptr) -> bool = "fdg_zip_is_null"
 
@@ -352,7 +353,8 @@ fn write(path: str, files: [File]) -> ! {
 		}
 		let data = f.data
 		let n = len(data)
-		let src = zip_source_buffer(z, _copy(data, long(n)), u64(n), 0)
+		// libzip reads the bytes where they are, up to zip_close below: files holds them until then
+		let src = zip_source_buffer(z, _in_place(data, long(n)), u64(n), 0)
 		if _is_null(src) {
 			let m = zip_strerror(z)
 			_discard(z)
