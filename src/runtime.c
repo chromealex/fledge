@@ -3333,40 +3333,41 @@ static void *tn_helper(void *alt) {
 #ifdef _WIN32
 static DWORD WINAPI tn_helper_win(void *alt) { tn_helper(alt); return 0; }
 #endif
-// Prepares a job. Returns 0 when it cannot run in parallel. Then lo[] and parts are set, and tn_par_go runs it.
-static int tn_par_open(tn_work *f, void *ctx, size_t size, int mode) {
+// Prepares a job for at most `want` helpers besides this thread. Returns 0 when it cannot run in parallel. Then
+// lo[] and parts are set, and tn_par_go runs it. Helpers start when a job first wants them: a short loop starts a few
+// (each costs a thread and its stack), a long one all of them.
+static int tn_par_open(tn_work *f, void *ctx, size_t size, int mode, int64_t want) {
     if (tn_part || tn_guard || tn_threads() < 2 || size > sizeof tn_pool.ctx) return 0;
+    // the first helper is a spare: it runs only instead of this thread (TN_PAR_AWAY)
+    int64_t need = want < tn_pool.threads ? want + 1 : tn_pool.threads;
 #ifdef _WIN32
-    if (!tn_pool.helpers) {
-        for (int i = 0; i < tn_pool.threads; i++) {
-            int *alt = malloc(sizeof(int));
-            if (alt) *alt = i == 0;
-            HANDLE t = alt ? CreateThread(0, (size_t)8 << 20, tn_helper_win, alt, STACK_SIZE_PARAM_IS_A_RESERVATION, 0) : 0;
-            if (!t) { free(alt); break; }
-            CloseHandle(t);
-            tn_pool.helpers++;
-        }
-        if (!tn_pool.helpers) { tn_pool.threads = 1; return 0; }
+    while (tn_pool.helpers < need) {
+        int *alt = malloc(sizeof(int));
+        if (alt) *alt = tn_pool.helpers == 0;
+        HANDLE t = alt ? CreateThread(0, (size_t)8 << 20, tn_helper_win, alt, STACK_SIZE_PARAM_IS_A_RESERVATION, 0) : 0;
+        if (!t) { free(alt); break; }
+        CloseHandle(t);
+        tn_pool.helpers++;
     }
 #else
-    if (!tn_pool.helpers) {
+    if (tn_pool.helpers < need) {
         pthread_attr_t at;
         struct rlimit r;
         size_t stack = getrlimit(RLIMIT_STACK, &r) == 0 && r.rlim_cur != RLIM_INFINITY && r.rlim_cur > 1 << 20 ? (size_t)r.rlim_cur : (size_t)8 << 20;
         pthread_attr_init(&at);
         pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
         pthread_attr_setstacksize(&at, (stack + 65535) & ~(size_t)65535);
-        for (int i = 0; i < tn_pool.threads; i++) {
+        while (tn_pool.helpers < need) {
             pthread_t t;
             int *alt = malloc(65536);
-            if (alt) *alt = i == 0;
+            if (alt) *alt = tn_pool.helpers == 0;
             if (!alt || pthread_create(&t, &at, tn_helper, alt) != 0) { free(alt); break; }
             tn_pool.helpers++;
         }
         pthread_attr_destroy(&at);
-        if (!tn_pool.helpers) { tn_pool.threads = 1; return 0; }
     }
 #endif
+    if (!tn_pool.helpers) { tn_pool.threads = 1; return 0; }
     pthread_mutex_lock(&tn_pool.lock);
     while (tn_pool.busy) {
         // After an error (caught by a test) helpers may still be in an endless loop.
@@ -3443,7 +3444,8 @@ __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t siz
     }
     if (at == n || (mode & TN_PAR_FIRST && acc)) { tn_pool.one = acc; tn_pool.done = &tn_pool.one; return 1; }
     if (rest < worth) return 0; // no more than 50 us are lost
-    if (!tn_par_open(f, ctx, (size_t)size, (int)mode)) return 0;
+    // helpers enough that each has about 200 us of the loop
+    if (!tn_par_open(f, ctx, (size_t)size, (int)mode, rest / 200000)) return 0;
     int parts = 4 * tn_pool.threads, p = at > 0;
     if (parts > TN_PARTS - 1) parts = TN_PARTS - 1;
     if (parts > n - at) parts = (int)(n - at);
@@ -3687,7 +3689,7 @@ static void tn_sort_rest(void *ctx, int64_t p, int64_t e, int64_t *acc, int64_t 
     tn_sort_text((tn_pair *)q->v + lo, (tn_pair *)q->t + lo, n, q->keys, q->at);
 }
 static void tn_sort_step(tn_sort_job *q, tn_work *f) {
-    if (q->tasks > 1 && tn_par_open(f, q, sizeof *q, TN_PAR_ALL)) {
+    if (q->tasks > 1 && tn_par_open(f, q, sizeof *q, TN_PAR_ALL, INT64_MAX)) {
         tn_pool.parts = q->tasks;
         for (int i = 0; i <= q->tasks; i++) tn_pool.lo[i] = i;
         if (tn_par_go()) return;
@@ -4777,7 +4779,7 @@ static void NAME(C *c, tn_arr *a, int par) { \
     if (par && n >= 20000 && tn_threads() > 1) { \
         int64_t steps = 0; \
         while (q.z * 16 < n || steps % 2) { q.z *= 2; steps++; } /* an even number of steps leaves the result in v */ \
-        while (q.z < n && tn_par_open(NAME##_part, &q, sizeof q, TN_PAR_ALL)) { \
+        while (q.z < n && tn_par_open(NAME##_part, &q, sizeof q, TN_PAR_ALL, INT64_MAX)) { \
             tn_pool.parts = (int)((n + q.z - 1) / q.z); \
             for (int i = 0; i <= tn_pool.parts; i++) tn_pool.lo[i] = i; \
             tn_par_go(); \
