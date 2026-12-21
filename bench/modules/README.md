@@ -29,8 +29,8 @@ source did not change. The dates and loads in the text of each section may be ol
 
 **More compiled languages:** json, regex, collections, sqlite and http also have C# (JIT and NativeAOT), Java, Kotlin,
 Go, Swift and Zig, built by [bench/langs.py](../langs.py) and measured later on 18 December 2026, all columns of a
-module again in one interleaved run (http: best of 3). Exceptions: in regex these languages keep that run, while the
-other columns are from a later one, after Fledge's regex engine got faster; program sizes of Fledge, Rust, C and C++ in
+module again in one interleaved run (http: best of 3). Exceptions: regex was measured again, all columns in one run, on
+21 December 2026; program sizes of Fledge, Rust, C and C++ in
 regex, collections, sqlite and json are from later builds, with dead code stripped from Fledge programs. Java, Kotlin and C# sizes are the .jar or .dll only: they need
 an installed JVM (about 300 MB) or .NET runtime (about 70 MB), so a green mark there is not a smaller installation.
 
@@ -145,8 +145,8 @@ skips to places where the first three bytes are in the sets of their places (shu
 takes groups of short matches with a bounded backtracker (before December 2026: a Pike VM, captures 0.112 s and
 replace 0.216 s). url and html have no benchmark: they work on short texts.
 
-Apple M3 Ultra, macOS 15.6 (Darwin 24.6.0), 2026-12-18, best of 5 runs (`--min`); other agents were running (load 15).
-rustc 1.99.1, Apple clang 17.0.0; Python 3.15.2, PHP 8.6.1, Node.js 22.23, Bun 1.4.5, Ruby 4.0.10, Lua 5.5.1,
+Apple M3 Ultra, macOS 15.6 (Darwin 24.6.0), 2026-12-21, best of 5 runs (`--min`), all columns in one run; other agents
+were running (load 7). rustc 1.99.1, Apple clang 17.0.0; Python 3.15.2, PHP 8.6.1, Node.js 22.23, Bun 1.4.5, Ruby 4.0.10, Lua 5.5.1,
 LuaJIT 2.1.
 
 A 100 MB web server log (gen.py). C is PCRE2 with its JIT; Rust the regex crate. ips: count IPv4 addresses with \b;
@@ -155,7 +155,7 @@ source: Python re, PHP preg (PCRE2 with its JIT), JavaScript RegExp (Node.js and
 Lua patterns have no `\b`, `{1,3}`, `|` or `(?i)`: ips uses frontiers (`%f[%w_]`), ignorecase lowers the text and
 counts both words.
 
-Other compiled languages (an earlier run the same day, load 14): C# System.Text.RegularExpressions with
+Other compiled languages: C# System.Text.RegularExpressions with
 [GeneratedRegex] (source-generated, also under NativeAOT); Java java.util.regex; Kotlin kotlin.text.Regex
 (java.util.regex underneath); Go regexp (RE2); Swift Regex (the language's own, Swift 5.7+; ips with
 .wordBoundaryKind(.simple), the \b of the other engines; NSRegularExpression not used). Zig has no regex in its
@@ -163,71 +163,71 @@ standard library and is left out. Times are whole processes, so JVM and .NET sta
 
 ### Compiled: run time, seconds
 
-<!-- chart: regex-time unit=" s" title="regex: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.9; best of 5 runs" -->
+<!-- chart: regex-time unit=" s" title="regex: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 6.9; best of 5 runs" -->
 ![regex: run time, compiled](../charts/regex-time.svg)
 
 | | fledge --release | fledge --release no-asm | fledge | rust | c | C# | C# AOT | Java | Kotlin | Go | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| captures | 0.055 | 0.126 | 0.0564 | 0.0505 | 🟢 **0.0335** | 0.203 | 0.162 | 0.191 | 0.263 | 0.174 | 🔴 2.37 |
-| ignorecase | 0.0415 | 0.104 | 0.0442 | 🟢 **0.0373** | 0.0683 | 0.146 | 0.105 | 0.709 | 0.861 | 3.15 | 🔴 20.1 |
-| ips | 0.113 | 0.135 | 0.116 | 🟢 **0.0982** | 0.135 | 0.603 | 0.404 | 0.745 | 0.816 | 2.52 | 🔴 22.6 |
-| replace | 🟢 **0.0788** | 0.132 | 🟢 **0.0804** | 0.0829 | 0.149 | 0.207 | 0.149 | 0.983 | 1.05 | 2.72 | 🔴 14.4 |
+| captures | 0.0472 | 0.113 | 0.0495 | 0.0492 | 🟢 **0.0342** | 0.201 | 0.158 | 0.195 | 0.273 | 0.176 | 🔴 2.36 |
+| ignorecase | 🟢 **0.0321** | 0.0951 | 🟢 **0.0319** | 0.038 | 0.0656 | 0.144 | 0.101 | 0.708 | 0.866 | 3.11 | 🔴 19.5 |
+| ips | 🟢 **0.095** | 0.119 | 🟢 **0.0957** | 0.0987 | 0.133 | 0.593 | 0.396 | 0.747 | 0.831 | 2.51 | 🔴 22.2 |
+| replace | 🟢 **0.0587** | 0.11 | 🟢 **0.0583** | 0.0815 | 0.148 | 0.207 | 0.143 | 0.979 | 1.04 | 2.64 | 🔴 14.3 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: regex-memory unit=" MB" title="regex: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.9; best of 5 runs" -->
+<!-- chart: regex-memory unit=" MB" title="regex: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 6.9; best of 5 runs" -->
 ![regex: peak memory, compiled](../charts/regex-memory.svg)
 
 | | fledge --release | fledge --release no-asm | fledge | rust | c | C# | C# AOT | Java | Kotlin | Go | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| captures | 130.1 | 130.1 | 130.1 | 🟢 **99.1** | 🟢 **98.0** | 446.1 | 412.8 | 298.5 | 🔴 473.9 | 129.7 | 260.6 |
-| ignorecase | 119.0 | 119.0 | 119.0 | 🟢 **98.9** | 🟢 **98.0** | 426.5 | 395.2 | 255.0 | 🔴 442.7 | 123.5 | 241.1 |
-| ips | 206.9 | 206.9 | 206.9 | 🟢 **99.5** | 🟢 **98.0** | 427.5 | 395.1 | 366.2 | 🔴 524.3 | 211.5 | 405.6 |
-| replace | 318.1 | 318.0 | 318.0 | 🟢 **189.6** | 🟢 **188.3** | 621.2 | 589.7 | 581.8 | 🔴 695.1 | 381.4 | 260.3 |
+| captures | 🟢 **98.0** | 🟢 **97.9** | 🟢 **97.9** | 🟢 **99.1** | 🟢 **98.0** | 446.0 | 412.7 | 301.2 | 🔴 486.5 | 129.8 | 260.6 |
+| ignorecase | 🟢 **97.9** | 🟢 **97.9** | 🟢 **97.9** | 🟢 **99.0** | 🟢 **98.0** | 🔴 426.4 | 395.2 | 254.8 | 🔴 438.9 | 123.5 | 241.1 |
+| ips | 🟢 **97.9** | 🟢 **97.9** | 🟢 **97.9** | 🟢 **99.5** | 🟢 **98.0** | 427.6 | 395.0 | 353.0 | 🔴 524.1 | 211.5 | 405.7 |
+| replace | 🟢 **188.2** | 🟢 **188.2** | 🟢 **188.2** | 🟢 **189.6** | 🟢 **188.3** | 621.6 | 589.8 | 581.9 | 🔴 697.2 | 382.0 | 260.4 |
 
 ### Compiled: size of the program, KB
 
-<!-- chart: regex-size unit=" KB" title="regex: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.9; best of 5 runs" -->
+<!-- chart: regex-size unit=" KB" title="regex: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 6.9; best of 5 runs" -->
 ![regex: program size](../charts/regex-size.svg)
 
 | | fledge --release | fledge | rust | c | C# | C# AOT | Java | Kotlin | Go | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| captures | 105 | 106 | 1731 | 34 | 8 | 1515 | 🟢 **1** | 🔴 5743 | 2786 | 56 |
-| ignorecase | 105 | 106 | 1730 | 34 | 8 | 1499 | 🟢 **1** | 🔴 5742 | 2769 | 53 |
-| ips | 105 | 106 | 1729 | 33 | 8 | 1369 | 🟢 **1** | 🔴 5742 | 2769 | 53 |
-| replace | 106 | 106 | 1732 | 33 | 8 | 1742 | 🟢 **1** | 🔴 5742 | 2769 | 53 |
+| captures | 126 | 144 | 1731 | 34 | 8 | 1515 | 🟢 **1** | 🔴 5743 | 2786 | 56 |
+| ignorecase | 108 | 144 | 1730 | 34 | 8 | 1499 | 🟢 **1** | 🔴 5742 | 2769 | 53 |
+| ips | 108 | 144 | 1729 | 33 | 8 | 1369 | 🟢 **1** | 🔴 5742 | 2769 | 53 |
+| replace | 162 | 144 | 1732 | 33 | 8 | 1742 | 🟢 **1** | 🔴 5742 | 2769 | 53 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: regex-interp-time unit=" s" title="regex: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.9; best of 5 runs" -->
+<!-- chart: regex-interp-time unit=" s" title="regex: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 6.9; best of 5 runs" -->
 ![regex: run time, interpreters](../charts/regex-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| captures | 0.0732 | 0.0607 | 0.143 | 0.0856 | 0.139 | 🟢 **0.0534** | 🔴 0.781 | 0.552 | 0.159 |
-| ignorecase | 0.057 | 0.0485 | 🔴 1.48 | 0.112 | 0.153 | 🟢 **0.0463** | 1.27 | 1.06 | 0.39 |
-| ips | 0.153 | 🟢 **0.121** | 1.12 | 0.177 | 0.187 | 0.22 | 🔴 1.89 | 1.52 | 0.462 |
-| replace | 0.0994 | 🟢 **0.0854** | 2.1 | 0.177 | 0.657 | 0.272 | 🔴 3.38 | 🔴 3.33 | 2.84 |
+| captures | 0.0788 | 0.0581 | 0.145 | 0.0832 | 0.14 | 🟢 **0.0531** | 🔴 0.791 | 0.551 | 0.156 |
+| ignorecase | 🟢 **0.0356** | 0.0381 | 🔴 1.48 | 0.108 | 0.15 | 0.0458 | 1.23 | 1.05 | 0.387 |
+| ips | 🟢 **0.1** | 🟢 **0.102** | 1.11 | 0.177 | 0.181 | 0.221 | 🔴 1.88 | 1.51 | 0.466 |
+| replace | 🟢 **0.0631** | 🟢 **0.0639** | 2.09 | 0.18 | 0.648 | 0.271 | 🔴 3.33 | 🔴 3.28 | 2.8 |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: regex-interp-memory unit=" MB" title="regex: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.9; best of 5 runs" -->
+<!-- chart: regex-interp-memory unit=" MB" title="regex: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 6.9; best of 5 runs" -->
 ![regex: peak memory, interpreters](../charts/regex-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| captures | 134.2 | 141.0 | 204.4 | 139.5 | 🔴 362.0 | 154.6 | 🟢 **105.0** | 258.4 | 127.3 |
-| ignorecase | 123.1 | 129.7 | 213.0 | 🟢 **118.4** | 🔴 364.7 | 127.6 | 201.0 | 🔴 354.8 | 🟢 **118.3** |
-| ips | 211.1 | 217.5 | 255.4 | 118.5 | 🔴 409.0 | 155.2 | 🟢 **105.0** | 258.4 | 147.8 |
-| replace | 322.2 | 328.8 | 338.8 | 211.5 | 443.9 | 219.8 | 🟢 **191.3** | 🔴 532.8 | 200.6 |
+| captures | 🟢 **104.2** | 112.6 | 204.7 | 139.6 | 🔴 362.5 | 154.8 | 🟢 **104.8** | 258.4 | 127.3 |
+| ignorecase | 🟢 **104.2** | 112.5 | 213.2 | 118.7 | 🔴 364.7 | 128.4 | 201.0 | 🔴 354.8 | 118.6 |
+| ips | 🟢 **104.1** | 112.4 | 255.8 | 118.8 | 🔴 407.5 | 155.1 | 108.2 | 258.4 | 148.2 |
+| replace | 🟢 **194.4** | 203.0 | 338.9 | 211.4 | 443.9 | 219.8 | 🟢 **198.2** | 🔴 537.1 | 201.6 |
 
 ### Size of the source: lines / tokens
 
 | | fledge | rust | c | C# | Java | Kotlin | Go | Swift | python | php | js | lua | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| captures | 10 / 99 | 12 / 165 | 35 / 332 | 14 / 131 | 16 / 164 | 11 / 109 | 22 / 150 | 9 / 88 | 7 / 82 | 4 / 75 | 7 / 95 | 7 / 87 | 3 / 69 |
-| ignorecase | 5 / 49 | 7 / 109 | 33 / 290 | 8 / 75 | 9 / 104 | 5 / 62 | 15 / 97 | 3 / 52 | 3 / 49 | 3 / 43 | 2 / 50 | 8 / 75 | 2 / 32 |
-| ips | 5 / 89 | 7 / 140 | 33 / 330 | 8 / 107 | 10 / 149 | 5 / 97 | 15 / 128 | 4 / 93 | 3 / 80 | 3 / 77 | 2 / 85 | 6 / 104 | 2 / 66 |
+| captures | 11 / 100 | 12 / 165 | 35 / 332 | 14 / 131 | 16 / 164 | 11 / 109 | 22 / 150 | 9 / 88 | 7 / 82 | 4 / 75 | 7 / 95 | 7 / 87 | 3 / 69 |
+| ignorecase | 5 / 46 | 7 / 109 | 33 / 290 | 8 / 75 | 9 / 104 | 5 / 62 | 15 / 97 | 3 / 52 | 3 / 49 | 3 / 43 | 2 / 50 | 8 / 75 | 2 / 32 |
+| ips | 5 / 86 | 7 / 140 | 33 / 330 | 8 / 107 | 10 / 149 | 5 / 97 | 15 / 128 | 4 / 93 | 3 / 80 | 3 / 77 | 2 / 85 | 6 / 104 | 2 / 66 |
 | replace | 5 / 58 | 7 / 116 | 30 / 300 | 8 / 85 | 9 / 112 | 5 / 71 | 15 / 106 | 3 / 61 | 3 / 56 | 3 / 56 | 2 / 61 | 3 / 59 | 2 / 42 |
 
 Run from
