@@ -1310,7 +1310,9 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
     }
     flags.extend(fledge::UNALIGNED.iter().map(|a| a.to_string()));
     if native {
-        flags.push("-march=native".into());
+        // on arm64, -march=native of Apple clang leaves out features of the default CPU (AES, SHA2, SHA3, FP16):
+        // -mcpu=native has them all
+        flags.push(if cfg!(target_arch = "aarch64") { "-mcpu=native" } else { "-march=native" }.into());
     }
     if lib.is_some_and(|l| l.0.debug) {
         flags.push("-g".into());
