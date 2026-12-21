@@ -1737,6 +1737,14 @@ static inline __attribute__((always_inline)) void *tn_data_rs(size_t n, int64_t 
     return p;
 }
 static void *tn_data(size_t n, int64_t line) { return tn_data_rs(n, line, 0); }
+#if defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && !defined(MREMAP_MAYMOVE)
+// <mach/mach_vm.h> without the header, which costs every release build time: macOS's mremap. The pages of an
+// array that grows past a few MB move to its new place instead of being copied (VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE;
+// copy 0: the target takes the source's memory; VM_INHERIT_COPY).
+extern unsigned int mach_task_self_;
+extern int mach_vm_remap(unsigned int, uint64_t *, uint64_t, uint64_t, int, unsigned int, uint64_t, int, int *, int *, unsigned int);
+#define TN_VM_FIXED_OVERWRITE 0x4000
+#endif
 static void *tn_resize_rs(void *p, size_t old, size_t n, tn_side *rs) {
     void *q;
     if (tn_frozen(p)) tn_frozen_fault();
@@ -1749,6 +1757,13 @@ static void *tn_resize_rs(void *p, size_t old, size_t n, tn_side *rs) {
         if (q) q = mremap(p, tn_round(old), tn_round(n), MREMAP_MAYMOVE | MREMAP_FIXED, q);
         if (q && q != MAP_FAILED) TN_ROOT(q, tn_round(n));
         if (!q || q == MAP_FAILED) tn_panic(10, 0, 0, 0);
+#elif defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) // macOS: move the pages to the new place, copy nothing
+        if (!q) tn_panic(10, 0, 0, 0);
+        uint64_t to = (uint64_t)(uintptr_t)q;
+        int cur, max;
+        if (mach_vm_remap(mach_task_self_, &to, tn_round(old < n ? old : n), 0, TN_VM_FIXED_OVERWRITE, mach_task_self_, (uint64_t)(uintptr_t)p, 0, &cur, &max, 1) != 0)
+            memcpy(q, p, old < n ? old : n);
+        tn_unmap(p, tn_round(old));
 #else // no mremap: copy the pages
         if (!q) tn_panic(10, 0, 0, 0);
         memcpy(q, p, old < n ? old : n);
