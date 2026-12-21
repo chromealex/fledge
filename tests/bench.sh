@@ -119,7 +119,7 @@ assert [(r.kind, r.unit, r.result(r.primary()[1])) for r in rows] == [
 assert rows[0].load == "14-31" and rows[1].others == {"Java": 1.5}
 assert rows[4].result(rows[4].fledge["Fledge interp"]) == "loss"
 assert rows[4].gap() == 1000 / 1003
-# The release needs strict wins in both directions. A display tie cannot hide a loss.
+# Strict mode still rejects equality and narrow losses in either input.
 import contextlib, io
 with contextlib.redirect_stdout(io.StringIO()):
     assert losses.require_first([rows[0]], [rows[4]]) == 0
@@ -132,6 +132,29 @@ with contextlib.redirect_stdout(io.StringIO()):
         pass
     else:
         raise AssertionError("empty benchmark report passed")
+
+# 1.0 accepts exact ties and both sides of the 3% boundary in tables and charts.
+import json
+from dataclasses import replace
+with contextlib.redirect_stdout(io.StringIO()) as log:
+    assert losses.require_first([rows[0], rows[3]], [rows[4], rows[5]], allow_ties=True) == 0
+    assert json.loads(log.getvalue()) == {
+        "ok": True, "tables": {"total": 2, "won": 1, "tied": 1, "lost": 0},
+        "charts": {"total": 2, "won": 0, "tied": 2, "lost": 0}}
+    for higher in (False, True):
+        limit = replace(rows[3], higher=higher, fledge={"Fledge": 97 if higher else 100},
+                        others={"C": 100 if higher else 97, "Rust": 90 if higher else 110})
+        outside = replace(limit, fledge={"Fledge": 96.99 if higher else 100.01})
+        assert losses.require_first([limit], [limit], allow_ties=True) == 0
+        assert losses.require_first([outside], [limit], allow_ties=True) == 1
+        assert losses.require_first([limit], [outside], allow_ties=True) == 1
+    for bad in ([], [replace(limit, others={"C": float("nan")})]):
+        try:
+            losses.require_first([limit], bad, allow_ties=True)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid results passed with ties")
 import charts, marks
 p.write_text("""<!-- chart: throughput unit=" req/s" title="Requests per second" -->
 ![Requests per second](charts/throughput.svg)

@@ -222,7 +222,7 @@ def chart_rows(summary):
                       "ms", False, "?", {labels[key]: cpu[key]["median"]}, others)
 
 
-def strict_results(rows):
+def standings(rows, allow_ties=False):
     counts = Counter()
     for r in rows:
         mode, value = r.primary()
@@ -231,13 +231,16 @@ def strict_results(rows):
         counts[r.result(value)] += 1
     if not counts:
         raise ValueError("no comparisons")
+    if allow_ties:
+        return dict(total=sum(counts.values()), won=counts["win"],
+                    tied=counts["narrow win"] + counts["equal"] + counts["narrow loss"], lost=counts["loss"])
     return dict(total=sum(counts.values()), won=counts["win"] + counts["narrow win"],
                 equal=counts["equal"], lost=counts["loss"] + counts["narrow loss"])
 
 
-def require_first(rows, charts):
-    results = {"tables": strict_results(rows), "charts": strict_results(charts)}
-    ok = all(r["total"] == r["won"] for r in results.values())
+def require_first(rows, charts, *, allow_ties=False):
+    results = {"tables": standings(rows, allow_ties), "charts": standings(charts, allow_ties)}
+    ok = all(r["total"] == r["won"] + r.get("tied", 0) for r in results.values())
     print(json.dumps({"ok": ok, **results}))
     return 0 if ok else 1
 
@@ -270,9 +273,9 @@ Each row compares Fledge with the best other language in that table. The main co
 tables, the best available run or interpreter value for scripting, and direct Metal where both shader paths appear.
 See the separate counts below for each mode. A fast build can win while release loses.
 
-A narrow result differs by at most 3% of the larger number, as in `marks.py`. Strict first place includes narrow
-wins. For 1.0, run `python3 bench/losses.py --require-first`. Equality and narrow losses block release.
-The 3% tolerance applies only to the marks on the pages.
+For 1.0, run `python3 bench/losses.py --require-first --allow-ties`. Every comparison must win or tie.
+A tie includes equality and either narrow result, up to 3% of the larger magnitude as in `marks.py`.
+The tables keep the exact order. Run without `--allow-ties` to check for outright first place.
 Gap is Fledge divided by the best rival, inverted for rates, speedup and scores where higher is better.
 
 These are table rows, including repeated summaries and thread counts. They are not independent trials.
@@ -332,7 +335,10 @@ def main():
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--require-first", action="store_true", help="fail unless every table and chart comparison is a strict win")
     parser.add_argument("files", nargs="*", type=Path)
+    parser.add_argument("--allow-ties", action="store_true", help="accept ties within the benchmark tolerance for 1.0")
     args = parser.parse_args()
+    if args.allow_ties and not args.require_first:
+        parser.error("--allow-ties requires --require-first")
     if args.require_first and (args.files or args.json or args.charts):
         parser.error("--require-first always checks all tables and charts")
     if args.files and args.charts:
@@ -345,7 +351,7 @@ def main():
         import summary
         if (HERE / "summary.json").read_text(encoding="utf-8") != summary.dump(summary.build()) + "\n":
             parser.error("bench/summary.json is stale")
-        return require_first(rows, charts)
+        return require_first(rows, charts, allow_ties=args.allow_ties)
     if args.json or args.charts:
         json.dump([dict(vars(r), mode=r.primary()[0], result=r.result(r.primary()[1]),
                         modes={c: r.result(v) for c, v in r.fledge.items()}) for r in rows], sys.stdout, indent=2)

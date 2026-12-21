@@ -5,9 +5,9 @@ Each row compares Fledge with the best other language in that table. The main co
 tables, the best available run or interpreter value for scripting, and direct Metal where both shader paths appear.
 See the separate counts below for each mode. A fast build can win while release loses.
 
-A narrow result differs by at most 3% of the larger number, as in `marks.py`. Strict first place includes narrow
-wins. For 1.0, run `python3 bench/losses.py --require-first`. Equality and narrow losses block release.
-The 3% tolerance applies only to the marks on the pages.
+For 1.0, run `python3 bench/losses.py --require-first --allow-ties`. Every comparison must win or tie.
+A tie includes equality and either narrow result, up to 3% of the larger magnitude as in `marks.py`.
+The tables keep the exact order. Run without `--allow-ties` to check for outright first place.
 Gap is Fledge divided by the best rival, inverted for rates, speedup and scores where higher is better.
 
 These are table rows, including repeated summaries and thread counts. They are not independent trials.

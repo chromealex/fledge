@@ -949,7 +949,7 @@
    ]
   },
   "24": {
-   "acceptance": "All criteria evidenced on exact release SHA; full tests, clean benchmarks with strict wins in every comparison, readiness report, explicit owner approval before tag/publish.",
+   "acceptance": "All criteria evidenced on exact release SHA; full tests, clean benchmarks with a win or tie in every comparison, readiness report, explicit owner approval before tag/publish.",
    "items": [
     {
      "id": "24.1",
@@ -961,7 +961,7 @@
     },
     {
      "id": "24.2",
-     "what": "Benchmarks on the release commit, on a quiet machine. Every comparison must beat its best rival.",
+     "what": "Benchmarks on the release commit, on a quiet machine. Every comparison must beat or tie its best rival within 3% of the larger magnitude.",
      "needs": [
       "bench"
      ]

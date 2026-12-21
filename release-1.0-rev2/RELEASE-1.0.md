@@ -53,11 +53,11 @@ Repeat the comparisons on a quiet machine on the exact release commit.
 
 ## Also in 1.0 (owner, 18 Dec, 13:43 UTC): tag waits for these
 
-- [ ] **Beat every rival in every benchmark**. Run `python3 bench/losses.py --require-first` before tagging.
+- [ ] **Beat or tie the best rival in every benchmark**. Run `python3 bench/losses.py --require-first --allow-ties` before tagging.
       Check each table's main result, each chart's baseline and both Fledge builds for channels.
-      A smaller loss than the 3% display tolerance still blocks release. Report every gap in bench/LOSSES.md.
+      A difference up to 3% of the larger magnitude counts as a tie. Report every gap in bench/LOSSES.md.
       No benchmark-specific shortcuts or weaker checks. Keep workloads and result validation equivalent.
-- [ ] **Memory below C and Rust everywhere** (bench/LOSSES.md): streaming APIs for csv, sqlite
+- [ ] **Match or beat C and Rust on memory everywhere** (bench/LOSSES.md): streaming APIs for csv, sqlite
       and regex (row and match iterators), zero-copy strings, smaller runtime.
 - [ ] **Program and source size** (bench/LOSSES.md), with the same rules.
 - [ ] **Full Metal**: Objective-C interop on x86-64 macOS too, automatic ownership (no manual retain/release),

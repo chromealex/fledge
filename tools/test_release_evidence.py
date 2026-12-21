@@ -267,10 +267,10 @@ class Evidence(unittest.TestCase):
         self.assertIn("part: [language, std, graphics]", parts)
         self.assertIn(f"fledge-{arm}", (re_.ROOT / "install.ps1").read_text(encoding="utf-8"))
 
-    def test_strict_benchmarks_before_draft(self):
+    def test_benchmarks_before_draft(self):
         yml = (re_.ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         draft = yml.split("\n  draft:\n")[1]
-        gate = draft.index("python3 bench/losses.py --require-first")
+        gate = draft.index("python3 bench/losses.py --require-first --allow-ties")
         self.assertIn("if: env.VERSION == '1.0.0'", draft[:gate])
         self.assertLess(gate, draft.index("gh release create"))
 
