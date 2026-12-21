@@ -1,36 +1,35 @@
 // ptree: 10 binary trees of depth n, built and counted with parallel { } (fork-join).
 struct Tree {
-	kids: [Tree]
+	left: Tree?
+	right: Tree?
 }
 
 fn build(depth: int) -> Tree {
 	if depth==0 {
-		return Tree { kids: [] }
+		return Tree { left: none, right: none }
 	}
 	parallel {
 		let left = build(depth-1)
 		let right = build(depth-1)
 	}
-	return Tree { kids: [left, right] }
+	return Tree { left: left, right: right }
 }
 
 fn size(t: Tree) -> long {
-	if len(t.kids)==0 {
-		return 1
+	if let l = t.left {
+		if let r = t.right {
+			parallel {
+				let a = size(l)
+				let b = size(r)
+			}
+			return 1+a+b
+		}
 	}
-	parallel {
-		let a = size(t.kids[0])
-		let b = size(t.kids[1])
-	}
-	return 1+a+b
+	return 1
 }
 
 fn main() {
-	let a = args()
-	var depth = 20
-	if len(a)>0 {
-		depth = int(a[0])
-	}
+	let depth = int(args()[0])
 	var total: long = 0
 	for r in 0..10 {
 		total += size(build(depth))
