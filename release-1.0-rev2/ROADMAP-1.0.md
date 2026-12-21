@@ -64,6 +64,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - Added 20 Dec: Check index validation, public search and installation by name in a clean project. Test the locked build offline. Live changes still require approval.
 - Workstream: `proposed: package-security`
 - State, 19 Dec: open. Done: tests/package_security.sh, packages.sh, registry.sh, index_repo.sh, fs_links.sh and package_capabilities.sh; on Linux in run 50497222649. Missing: a green Windows run of them; letter case and Unicode in names; flushing and locks of the package store; a threat model judged by someone other than its author.
+- State, 22 Dec: Windows x64 and arm64 run every package script, the package parts of internal.sh and iface_files.sh too (CI run 50915295412, green there). Names in upper case or with letters outside a-z are refused everywhere with the reason (U+0458, `json`). add, remove, update, fetch and vendor of one project take turns: eight `fledge add` at once had kept one of eight (10cf2b76). Missing: the threat model judged by someone other than its author; these runs on the release commit.
 
 ## 10. Platform acceptance (P0)
 
