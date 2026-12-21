@@ -24,6 +24,24 @@ test "codes of text that is not valid UTF-8" {
 	}
 	assert len(unicode.codes(""))==0
 }
+test "scan gives what codes gives" {
+	var long_text = ""
+	for i in 0..700 { long_text += "aé日😀"+chr(0xFF) }
+	for s in ["", "abc", "a☺"+chr(255), chr(0xE2)+chr(0x98)+"z", long_text] {
+		let c = unicode.codes(s)
+		var k = 0
+		for x in unicode.scan(s) {
+			assert x==c[k]
+			k += 1
+		}
+		assert k==len(c)
+	}
+	var letters = 0
+	for x in unicode.scan("ab1 çd") {
+		if unicode.is_letter(x) { letters += 1 }
+	}
+	assert letters==4
+}
 test "case" {
 	assert unicode.upper("straße")=="STRASSE"&&unicode.lower("ÉTÉ")=="été"
 	assert unicode.upper("привет")=="ПРИВЕТ"&&unicode.lower("ΟΔΟΣ ΣΟΦΙΑ")=="οδος σοφια"

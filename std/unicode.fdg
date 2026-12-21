@@ -53,6 +53,32 @@ fn codes(s: str) -> [int] {
 	return exact
 }
 
+// The code points of a text one by one, from next: what codes gives, a piece at a time, without an array of all.
+struct Scan {
+	_s: str
+	_n: long
+	_at: [long]
+	_buf: [int]
+	_k: int
+	_i: int
+}
+
+fn scan(s: str) -> Scan {
+	return Scan { _s: s, _n: long(_bytes(s)), _at: [0], _buf: array(1024, 0), _k: 0, _i: 0 }
+}
+
+// The next code point of a scan, or none after the last.
+fn next(c: Scan) -> int? {
+	if c._i>=c._k {
+		if c._at[0]>=c._n { return none }
+		c._k = int(_codes(c._s, c._n, c._at, c._buf, 1024))
+		c._i = 0
+	}
+	let x = c._buf[c._i]
+	c._i += 1
+	return x
+}
+
 fn char(code: int) -> str {
 	if code<0x80||code>0x10FFFF||code>=0xD800&&code<=0xDFFF {
 		return chr(code) // FDG1007 for a code that is no character

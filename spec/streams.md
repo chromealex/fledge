@@ -1,7 +1,7 @@
 # Streams: `for r in q`
 
 `for` also loops over a value that gives its items one by one: a struct whose own module has
-`fn next(q: Q) -> T?`. In the standard library: `sqlite.query`, `postgres.query`, `csv.open`, `csv.reader`, `fs.lines`, `regex.scan`.
+`fn next(q: Q) -> T?`. In the standard library: `sqlite.query`, `postgres.query`, `csv.open`, `csv.reader`, `fs.lines`, `regex.scan`, `unicode.scan`.
 
 ```
 use fs
