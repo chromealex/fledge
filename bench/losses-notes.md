@@ -76,3 +76,29 @@ The last line is provisional: that commit (4f879829) has a memory error and is b
 
 Written as in C the row would still be lost, so the program stays the same as in Rust and Go. What is left in that
 variant, measured inside the program: making the text 35 against 26 ms, counting 63 against 54, sorting 7.5 against 2.7.
+
+### Program size
+
+Measured 21 December 2026 on main with the three size changes of that day (M3 Ultra, macOS 15.6, `ls -l`, KB of 1,024 bytes).
+
+**Small programs against C and hand-written assembly** (README fib, sieve, matmul, n-body, collatz, pipeline; modules c,
+math, random floats and ints, time now, collections deque and set). A program on macOS is made of 16 KB pages. C's fib is
+one page of code, one page for the addresses of the functions it imports from libSystem, and 0.7 KB of tables for the
+loader: 32.7 KB. Fledge's fib is now the same two pages and 2.7 KB of tables: 34.7 KB (52 KB on 18 December, 73 KB on
+main of 20 December). A tie needs 33.7 KB. The tables hold one entry for each imported function: C's fib calls
+`printf`, the Fledge runtime 43 functions (the stack of the signal handler that turns endless recursion into FDG1009,
+errors as JSON, the buffer of stdout, the block of each thread). Each costs about 48 bytes, so a tie needs about 22
+fewer. Most of them are stdio; writing stdout without stdio would change the order of output against C code of the
+program that prints with `printf`. Not done for 1.0. What was done: the runtime is compiled into a program of one unit
+(clang drops what the program never reaches, 18-22 KB), thread-local state and locks no longer need a page of writable
+data (16 KB), and release builds have no local symbol names (1.7 KB).
+
+**Larger programs** (README words, trees, sort, text; modules random shuffle, encoding, time format and parse,
+collections heap, lru, sorted_map and counter, crypto, zip, fs, vector, audio, window, terminal, sqlite, postgres, mail,
+http, llm). Their code is more than the first 16 KB page: maps, texts, sorting and the C of the module (deflate, SHA,
+SQLite's client, HTTP). Each further 16 KB of code is a page; C uses the same work from libSystem or a shared library
+that the size does not count. Now words 51.4 KB against C's 33, sort 68.2 against 32.9, zip compress 87 against 34.
+
+**Bytecode and managed code** (README rows 403-412; modules regex, http server, sqlite, json, collections): Java's
+0.8-4 KB and C#'s 4.5-31 KB are class and DLL files without the JVM or .NET runtime they need (see the note
+"Ten programs" above). No native program can be that small.
