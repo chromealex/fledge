@@ -15,7 +15,7 @@ extern fn _run(p: str, pn: long, s: str, n: long, mode: int) -> long = "fdg_rege
 extern fn _take(out: [long]) = "fdg_regex_take"
 extern fn _count(p: str, pn: long, s: str, n: long) -> long = "fdg_regex_count"
 extern fn _step(p: str, pn: long, s: str, n: long, st: [long]) -> int = "fdg_regex_step"
-extern fn _replace(p: str, pn: long, s: str, n: long, to: str, tn: long) -> str = "fdg_regex_replace"
+extern fn _replace(p: str, pn: long, s: str, n: long, to: str, to_n: long) -> str = "fdg_regex_replace"
 extern fn _same() -> int = "fdg_regex_same"
 
 // Stops the program when the pattern is not valid: a mistake in the program, as an index out of range.
