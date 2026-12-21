@@ -373,6 +373,8 @@ pub struct Units {
     pub head: usize,
     /// for `--lib`: the C header
     pub header: String,
+    /// how many of `units` hold the program's own code
+    pub parts: usize,
 }
 
 /// The start of every unit, and the pieces of C that define the types and C names of the program. A unit of a
@@ -630,6 +632,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
             shared[*i] |= home[*i] != u && !copies[u].contains(i);
         }
     }
+    let parts = texts.len();
     let mut units = crate::modules::parallel_with(texts.into_iter().zip(used).zip(copies).collect(), many, new_c, |c, ((t, mut l), mine)| {
             l.sort();
             l.dedup();
@@ -660,7 +663,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     if !std.is_empty() && !one {
         units.push(format!("#define TN_UNIT\n#define FDG_HOME\n{runtime}\n{std}"));
     }
-    Units { units, head: shared_head, header }
+    Units { units, head: shared_head, header, parts }
 }
 
 /// A small fixed triangle of pairs. Unrolling its outer loop exposes the

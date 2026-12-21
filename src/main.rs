@@ -1252,7 +1252,17 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
     // LLD for ARM64 COFF has no relocatable link (-r). Keep the runtime and Fledge
     // definitions private to the single translation unit in a static library.
     let one = asan || (cfg!(all(windows, target_arch = "aarch64")) && cross.is_none() && lib.is_some_and(|(l, _)| !l.shared));
-    let c = cgen::emit_with(p, RUNTIME_C, &std_c, one, dbg.map(|d| d.0), fledge::trace() && lib.is_none(), lib);
+    let mut c = cgen::emit_with(p, RUNTIME_C, &std_c, one, dbg.map(|d| d.0), fledge::trace() && lib.is_none(), lib);
+    // A program of one unit takes the runtime into that unit: clang then sees which parts of the runtime the program
+    // can never reach (stack traces of callbacks it never makes, the state of threads it never starts), and the
+    // program is up to a third smaller. Its run time stays the same; its first build has no precompiled header.
+    let one = one || {
+        let whole = c.parts == 1 && lib.is_none() && dbg.is_none() && cross.is_none();
+        if whole {
+            c = cgen::emit_with(p, RUNTIME_C, &std_c, true, None, fledge::trace(), None);
+        }
+        whole
+    };
     if let Some(keep) = keep {
         // the whole program in one file
         std::fs::write(keep, &cgen::emit_with(p, RUNTIME_C, &std_c, true, dbg.map(|d| d.0), fledge::trace() && lib.is_none(), lib).units[0]).map_err(|e| format!("cannot write {keep}: {e}"))?;
