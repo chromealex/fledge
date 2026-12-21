@@ -250,7 +250,8 @@ fn deque_of[T](items: [T]) -> Deque[T] {
 	return d
 }
 
-// a buffer twice as large, items from index 0; `x` fills the new places
+// a buffer twice as large, grown in place (the array keeps its pages); of the two runs of the ring, the shorter
+// moves, as Rust's VecDeque does. `x` fills the new places
 fn _deque_grow[T](d: Deque[T], x: T) {
 	let cap: long = len(d._buf)
 	if cap==0 {
@@ -258,13 +259,23 @@ fn _deque_grow[T](d: Deque[T], x: T) {
 		d._head = 0
 		return
 	}
-	let b = map(array(int(cap*2), 0), i => x)
-	let mask = cap-1
+	let b = d._buf
 	for i in 0..cap {
-		b[i] = d._buf[(d._head+i)&mask]
+		push(b, x)
 	}
-	d._buf = b
-	d._head = 0
+	let h = d._head
+	if h<=cap-h {
+		// [0, h) goes after the old end
+		for i in 0..h {
+			b[cap+i] = b[i]
+		}
+	} else {
+		// [h, cap) goes to the new end
+		for i in h..cap {
+			b[i+cap] = b[i]
+		}
+		d._head = h+cap
+	}
 }
 
 fn deque_push_back[T](d: Deque[T], x: T) {
