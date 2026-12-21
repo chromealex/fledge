@@ -69,6 +69,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: Clean install and runtime on macOS, Linux and Windows on arm64 and x64. iOS, Android and Web cross-build and runtime.
 - Added 20 Dec: Verify the native Windows ARM64 executable and target architecture on an ARM64 runner. Exercise the JIT, interpreter and release build.
+- State, 22 Dec (Windows ARM64): native on windows-11-arm. CI run 50754605085 green in windows-arm64 (language, std, graphics) and its install job; tools/install_check.sh checks run, run --interpret, test, build and build --release and the PE machine 0xAA64 of fledge.exe and both programs. Since 5cbdd834 each install job keeps a release evidence record (artifact evidence-install-windows-arm64) for 10.5, and zip, crypto and postgres are tested on ARM64. Missing: these on the release commit.
 - Workstream: `mobile-web / ci-main`
 - State, 19 Dec: open. Done: the installer, then run, test and a release build on clean runners of Linux x64, Linux arm64, macOS arm64 and Windows x64; the jobs for the Android emulator, the iOS simulator and WebAssembly (all in run 50492599130 of main). Missing: the clean install on Intel Macs, which only release.yml has; a green Windows job of the whole suite.
 
@@ -157,6 +158,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: Clean runner install, six desktop archives, SHA256, macOS signing/notarization, reproduce.sh.
 - Added 20 Dec: Add the Windows ARM64 archive and checksum. Require native build and clean installation in the rehearsal and the tag run.
+- State, 22 Dec (Windows ARM64): release.yml run 50607980467 on main (ae084d49) green with build, test (language, std, graphics) and install of aarch64-pc-windows-gnullvm.
 - Workstream: `release-extras / release-eng`
 - State, 19 Dec: open. Done: release.yml builds five archives with SHA-256 and installs each on a clean runner. Missing: a green rehearsal on main (its four runs were on a branch, none green); a step that signs and notarizes the macOS programs, which needs the owner's Apple account; bench/reproduce.sh run whole.
 
