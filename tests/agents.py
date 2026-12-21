@@ -252,6 +252,12 @@ def interfaces(d):
     same("tests through an interface", tests("pi"), ["dynamic"])
     same("tests of a function of an impl", tests("draw.fdg:17"), ["dynamic", "static"])
     same("tests of an operator", tests("+"), ["plus"])
+    run(d, "rename", "+", "plus", code=2)
+    # a function of an impl alone: the interface would lose it, so nothing is renamed
+    r = run(d, "rename", "draw.fdg:17", "size", "--write", code=1)
+    same("a rename that breaks an impl", (r["ok"], r["written"], r["errors"][0]["file"]), (False, False, "draw.fdg"))
+    if "size" in open(f"{d}/draw.fdg").read():
+        fail("a refused rename was written")
     same("verify of a change behind an interface", run(d, "verify", "--changed", "pi", "main.fdg")["tests"]["selected"], 1)
     u = run(d, "query", "uses", "Shape")
     same("uses of an interface", (u["kind"], [x["at"] for x in u["uses"] if x.get("file", "draw.fdg") == "draw.fdg"]), ("interface", ["4", "5", "10", "16", "22"]))
@@ -260,6 +266,98 @@ def interfaces(d):
     # a leading _ hides nothing; only internal/ does
     write(d, {"under.fdg": "fn _helper() -> int {\n\treturn 1\n}\n"})
     same("a name with _ in api", run(d, "api", "under.fdg")["api"], ["fn _helper() -> int"])
+
+
+def renames(d):
+    """`fledge rename`: the edits of a checked rename over all files, written only with --write and only when nothing breaks."""
+    write(d, FILES)
+    write(d, {"other.fdg": "fn area(x: int) -> int {\n\treturn x\n}\n\nfn norm1(x: int) -> int {\n\treturn x\n}\n\nfn main() {\n\tlet n = 2\n\tprint($\"{norm1(n)} {area(1)}\")\n}\n"})
+    before = {f: open(f"{d}/{f}").read() for f in ["shapes.fdg", "main.fdg", "other.fdg"]}
+    r = run(d, "rename", "shapes.area", "surface")
+    same("rename", {k: r[k] for k in ["name", "kind", "file", "at", "new", "renamed", "written"]},
+         {"name": "area", "kind": "fn", "file": "shapes.fdg", "at": "17-19", "new": "surface", "renamed": 3, "written": False})
+    same("rename edits", [(e["file"], e["at"]) for e in r["edits"]], [("shapes.fdg", "17"), ("shapes.fdg", "22"), ("shapes.fdg", "30")])
+    same("edit of a call", r["edits"][1]["new"], "\treturn surface(s)*2.0")
+    r = run(d, "rename", "Shape.size", "side")
+    same("rename of a field in two files", (r["renamed"], sorted({e["file"] for e in r["edits"]})), (6, ["main.fdg", "shapes.fdg"]))
+    same("rename of a type", run(d, "rename", "Shape", "Form")["renamed"], 7)
+    same("rename of a variant", run(d, "rename", "Color.red", "crimson")["edits"], [{"file": "shapes.fdg", "at": "10", "old": "\tred", "new": "\tcrimson"}])
+    r = run(d, "rename", "other.norm1", "n")
+    same("rename inside $-strings, beside a local of that name", r["edits"][-1]["new"], '\tprint($"{n(n)} {area(1)}")')
+    # refused: a name taken, an ambiguous or unknown one, no name, a keyword, a test, main, a standard function
+    r = run(d, "rename", "twice", "area", "--write", code=1)
+    same("a taken name", (r["ok"], r["written"], r["errors"][0]["code"]), (False, False, "FDG0004"))
+    same("ambiguous", run(d, "rename", "area", "x", code=1)["errors"][0]["code"], "FDG0005")
+    run(d, "rename", "twise", "x", code=1)
+    for args in [("twice", "1x"), ("twice", "fn"), ("unrelated", "x"), ("main.main", "start"), ("json.parse", "p"), ("twice", "twice"), ("twice",)]:
+        run(d, "rename", *args, code=2)
+    same("nothing written", {f: open(f"{d}/{f}").read() for f in before}, before)
+    r = run(d, "rename", "total", "sum", "main.fdg", "--write")
+    same("written", (r["kind"], r["renamed"], r["written"]), ("var", 4, True))
+    same("uses after the rename", [x["at"] for x in run(d, "query", "uses", "sum", "main.fdg")["uses"]], ["6", "11", "16"])
+    same("tests after the rename", run(d, "verify", "main.fdg")["tests"]["failed"], [])
+
+
+def types(d):
+    """`fledge query type FILE:LINE:COL`."""
+    write(d, FILES)
+    q = lambda place, code=0: run(d, "query", "type", place, code=code)
+    same("type of a variable of the module", q("main.fdg:6:2"), {"ok": True, "file": "main.fdg", "at": "6:2", "text": "total", "kind": "var", "type": "f64", "def": {"file": "main.fdg", "at": "3:5"}})
+    same("type of a call", q("main.fdg:6:20"), {"ok": True, "file": "main.fdg", "at": "6:11", "text": "shapes.twice", "kind": "call", "type": "f64", "head": "fn twice(s: Shape) -> f64", "def": {"file": "shapes.fdg", "at": "21:4"}})
+    same("type of a parameter", {k: q("main.fdg:5:8")[k] for k in ["kind", "type", "def"]}, {"kind": "local", "type": "Shape", "def": {"file": "main.fdg", "at": "5:8"}})
+    same("type of a field", {k: q("shapes.fdg:18:12")[k] for k in ["text", "kind", "type", "def"]}, {"text": "size", "kind": "field", "type": "f64", "def": {"file": "shapes.fdg", "at": "6:2"}})
+    q("main.fdg:2:1", code=1)
+    for place in ["main.fdg:6", "main.fdg:99:1", "main.fdg:6:99", "main.fdg:0:1", "nosuch.fdg:1:1"]:
+        q(place, code=2)
+
+
+def parity(d, outside):
+    """The MCP server gives the answers of the command line, errors too, on a program of several files."""
+    write(d, FILES)
+    m = Mcp(d, "--allow-run")
+    cases = [
+        (["context", "shapes.area"], "context", {"name": "shapes.area"}),
+        (["context", "shapes.fdg"], "context", {"name": "shapes.fdg"}),
+        (["context", "shapes.fdg:18"], "context", {"name": "shapes.fdg:18"}),
+        (["query", "defs", "area"], "query", {"what": "defs", "name": "area"}),
+        (["query", "uses", "Shape.size"], "query", {"what": "uses", "name": "Shape.size"}),
+        (["query", "callers", "add"], "query", {"what": "callers", "name": "add"}),
+        (["query", "callees", "twice"], "query", {"what": "callees", "name": "twice"}),
+        (["query", "tests", "shapes.area"], "query", {"what": "tests", "name": "shapes.area"}),
+        (["query", "dependencies", "main.main"], "query", {"what": "dependencies", "name": "main.main"}),
+        (["query", "type", "main.fdg:6:20"], "query", {"what": "type", "name": "main.fdg:6:20"}),
+        (["query", "uses", "twice", "main.fdg"], "query", {"what": "uses", "name": "twice", "path": "main.fdg"}),
+        (["api", "shapes"], "api", {"name": "shapes"}),
+        (["api", "--docs", "."], "api", {"name": ".", "docs": True}),
+        (["impact", "shapes.area"], "impact", {"changed": ["shapes.area"]}),
+        (["verify", "--changed", "twice"], "verify", {"changed": ["twice"]}),
+        (["rename", "Shape.size", "side"], "rename", {"name": "Shape.size", "new": "side"}),
+        (["fix", "--preview", "main.fdg"], "fix", {"path": "main.fdg"}),
+        (["spec", "--json", "tools", "fmt"], "spec", {"page": "tools", "section": "fmt"}),
+        # errors
+        (["query", "uses", "area"], "query", {"what": "uses", "name": "area"}),
+        (["query", "uses", "twise"], "query", {"what": "uses", "name": "twise"}),
+        (["query", "type", "main.fdg:99:1"], "query", {"what": "type", "name": "main.fdg:99:1"}),
+        (["rename", "twice", "area"], "rename", {"name": "twice", "new": "area"}),
+        (["rename", "twice", "fn"], "rename", {"name": "twice", "new": "fn"}),
+    ]
+    for cli, tool, args in cases:
+        r = subprocess.run([fledge, *cli], cwd=d, capture_output=True, text=True, encoding="utf-8", timeout=120)
+        want = json.loads(r.stdout)
+        got = m.call(tool, error=r.returncode == 2 or (r.returncode == 1 and "errors" in want and len(want) == 2), **args)
+        same(f"mcp = cli for {' '.join(cli)}", got, want)
+    m.end()
+    # read only unless allowed, also for rename
+    m = Mcp(d)
+    before = open(f"{d}/shapes.fdg").read()
+    m.call("rename", error=True, name="twice", new="double", write=True)
+    same("rename without --allow-write", open(f"{d}/shapes.fdg").read(), before)
+    m.call("rename", error=True, name="leak", new="x", path=f"{outside}/out.fdg")
+    m.end()
+    m = Mcp(d, "--allow-write")
+    same("rename with --allow-write", m.call("rename", name="twice", new="double", write=True)["written"], True)
+    same("the renamed call", "shapes.double(s)" in open(f"{d}/main.fdg").read(), True)
+    m.end()
 
 
 def dependencies(d):
@@ -346,7 +444,7 @@ def mcp(d, outside):
     m.p.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')  # gets no answer
     same("ping", m.ask("ping")["result"], {})
     tools = m.ask("tools/list")["result"]["tools"]
-    same("tools", names(tools), ["context", "query", "api", "impact", "verify", "fix", "spec", "explain"])
+    same("tools", names(tools), ["context", "query", "api", "impact", "verify", "fix", "rename", "spec", "explain"])
     same("read only", {t["annotations"]["readOnlyHint"] for t in tools}, {True})
     same("bad JSON", m.raw("{oops")["error"]["code"], -32700)
     same("no request", m.raw("[]")["error"]["code"], -32600)
@@ -402,7 +500,7 @@ def mcp(d, outside):
 
     # --allow-write without --allow-run
     m = Mcp(d, "--allow-write")
-    same("not read only", [t["name"] for t in m.ask("tools/list")["result"]["tools"] if not t["annotations"]["readOnlyHint"]], ["fix"])
+    same("not read only", [t["name"] for t in m.ask("tools/list")["result"]["tools"] if not t["annotations"]["readOnlyHint"]], ["fix", "rename"])
     same("written", m.call("fix", path="w.fdg", write=True, format=True)["written"], True)
     same("the fixed file", open(f"{d}/w.fdg").read(), "fn main() {\n\tvar x = 1\n\tx += 1\n\tprint(x)\n}\n")
     m.call("fix", error=True, path=f"{outside}/out.fdg", write=True)
@@ -462,6 +560,9 @@ with tempfile.TemporaryDirectory() as t:
         broken(f"{t}/b")
         interfaces(f"{t}/i")
         mcp(f"{t}/p", f"{t}/out")
+        renames(f"{t}/r")
+        types(f"{t}/ty")
+        parity(f"{t}/par", f"{t}/out")
     except Exception:
         fail(traceback.format_exc())
     finally:
