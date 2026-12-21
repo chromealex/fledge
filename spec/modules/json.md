@@ -10,6 +10,8 @@
 | `json.pretty(x)` | the same with two spaces of indent, one item per line |
 | `json.get(v, key)` | the value under `key` of an object, else `Null` |
 | `json.at(v, i)` | item `i` of an array, else `Null` |
+| `json.items(v)` | the items of an array, else `[]` |
+| `json.number_of(v)`, `json.str_of(v)` | the number or text of `v`, else `0.0` or `""` |
 | `json.quote(s)` | s as a JSON string, with quotes and escapes |
 
 ```

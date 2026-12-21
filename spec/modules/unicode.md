@@ -9,6 +9,7 @@ and ASCII; this module works on code points with the tables of Unicode 17.
 | `unicode.chars(s)` | `[str]`, one code point each |
 | `unicode.codes(s)` | `[int]`, the code point numbers |
 | `unicode.scan(s)` | the same one by one, for `for c in unicode.scan(s)`, without the array (spec/streams.md) |
+| `unicode.count(s, f)` | how many code points `f` is true of: `unicode.count(s, unicode.is_letter)` |
 | `unicode.char(code)` | str of one code point: `unicode.char(0x263A) == "☺"` |
 | `unicode.upper(s)`, `unicode.lower(s)` | all letters in that case: `unicode.upper("straße") == "STRASSE"` |
 | `unicode.width(s)` | columns in a terminal: 2 for wide CJK and emoji, 0 for combining marks |

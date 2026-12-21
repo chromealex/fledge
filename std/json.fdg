@@ -762,6 +762,30 @@ fn at(v: Value, i: int) -> Value {
 	}
 }
 
+// The items of an array, else none.
+fn items(v: Value) -> [Value] {
+	match v {
+		Arr(a) => return a
+		_ => return []
+	}
+}
+
+// The number, else 0.
+fn number_of(v: Value) -> f64 {
+	match v {
+		Num(n) => return n
+		_ => return 0.0
+	}
+}
+
+// The text of a string, else "".
+fn str_of(v: Value) -> str {
+	match v {
+		Str(t) => return t
+		_ => return ""
+	}
+}
+
 // Generated readers consume complete rows and retry other cases one value at a time.
 fn _numeric_rows(r: Reader, keys: str, values: [f64]) -> int {
 	if r.from!=""||r.err!="" { return 0 }

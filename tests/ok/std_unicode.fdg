@@ -69,6 +69,12 @@ test "classes" {
 	assert unicode.is_space(' ')&&unicode.is_space(0x3000)&&!unicode.is_space('_')
 }
 
+test "count" {
+	assert unicode.count("été 42 日本", unicode.is_letter)==5
+	assert unicode.count("été 42", c => c==0x20)==1
+	assert unicode.count("", unicode.is_digit)==0
+}
+
 fn main() {
 	// a text made in place by C, with a zero byte, also across the units of a release build
 	print(len(unicode.upper("a"+chr(0)+"é"))==4)
