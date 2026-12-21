@@ -318,6 +318,10 @@ fresh; for i in 1 2 3 4 5 6 7 8; do mkdir -p "$dir/par$i"; (cd "$dir/par$i" && "
 for i in 1 2 3 4 5 6 7 8; do (cd "$dir/par1" && "$fledge" add "$dir/src/lib" --as "l$i" > "out$i" 2>&1 || echo "FAILED $(cat "out$i")" > "bad$i") & done; wait
 out=$(cat "$dir"/par*/bad* 2> /dev/null); [ -z "$out" ] || fail "at the same time: $out"
 cd "$dir/par1" || exit 1; ok "the lock after that is whole" "$fledge" fetch
+# they took turns: none of the eight was lost, in fledge.toml and in fledge.lock
+for i in 1 2 3 4 5 6 7 8; do grep -q "^l$i = " fledge.toml && grep -q "l$i" fledge.lock || fail "add --as l$i at the same time was lost: $(cat fledge.toml)"; done
+for i in 1 2 3 4 5 6 7 8; do "$fledge" remove "l$i" > "rm$i" 2>&1 & done; wait
+grep -q "^l[0-9] = " fledge.toml && fail "remove at the same time left: $(cat fledge.toml)"
 ls -A "$FLEDGE_HOME/pkg" | grep -q '^\.fledge' && fail "left over: $(ls -A "$FLEDGE_HOME/pkg")"
 
 # 15. what comes from a host: no paths of this machine, no endless answers, no token for another host, redirects

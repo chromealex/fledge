@@ -177,6 +177,8 @@ and against the index. A tag moved to other files, a changed mirror or a changed
 files of each package by hash. Once fetched, everything works offline: `fledge fetch --offline` (or
 `FLEDGE_OFFLINE=1`) uses only the cache. `fledge vendor` copies the packages to `deps/ID/`; the compiler takes deps/
 before the cache, and fetch checks its hashes, so a project with deps/ committed builds with no network and no cache.
+Several fledge processes may share the cache: each package lands in it whole, by renaming a finished folder. In one
+project, `add`, `remove`, `update`, `fetch` and `vendor` take turns (a lock in `locks/`), so none loses the change of another.
 
 ### Trying a new compiler offline
 
