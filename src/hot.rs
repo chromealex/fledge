@@ -149,7 +149,9 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
             _ => return Err(why("enum", &e.name, "removed, renamed or moved before another enum")),
         }
     }
-    if fingerprint(&old.native) != fingerprint(&new.native) {
+    // the C code of standard modules is in the runtime already: using one more or one less of them links nothing new
+    let link = |n: &crate::ast::Native| (n.libs.clone(), n.cfiles.clone(), n.js.clone(), n.js_syms.clone());
+    if link(&old.native) != link(&new.native) {
         return Err(why("link", "", "C libraries or C files changed"));
     }
     let (was, now) = (names(old), names(&new));
