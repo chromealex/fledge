@@ -54,29 +54,29 @@ fn verify_result(result: int, inner_iterations: int) -> bool {
 }
 
 fn mandelbrot(size: int) -> int {
+	let scale = 2.0
+	let radius_squared = 4.0
 	var sum = 0
 	var byte_acc = 0
 	var bit_num = 0
 	var y = 0
 	while y<size {
-		let ci = (2.0*f64(y)/f64(size))-1.0
+		let ci = (scale*f64(y)/f64(size))-1.0
 		var x = 0
 		while x<size {
 			var zrzr = 0.0
 			var zi = 0.0
 			var zizi = 0.0
-			let cr = (2.0*f64(x)/f64(size))-1.5
+			let cr = (scale*f64(x)/f64(size))-1.5
 			var z = 0
-			var not_done = true
 			var escape = 0
-			while not_done&&z<50 {
+			while escape==0&&z<50 {
 				let zr = zrzr-zizi+cr
-				zi = 2.0*zr*zi+ci
+				zi = scale*zr*zi+ci
 				// preserve recalculation
 				zrzr = zr*zr
 				zizi = zi*zi
-				if zrzr+zizi>4.0 {
-					not_done = false
+				if zrzr+zizi>radius_squared {
 					escape = 1
 				}
 				z += 1
@@ -121,4 +121,13 @@ fn if_arg(a: [str], i: int, default: int) -> int {
 		return int(a[i])
 	}
 	return default
+}
+
+test "bitmap row boundaries" {
+	assert mandelbrot(1)==128
+	assert mandelbrot(7)==1374
+	assert mandelbrot(8)==1421
+	assert mandelbrot(9)==2015
+	assert mandelbrot(13)==3313
+	assert mandelbrot(30)==13243
 }

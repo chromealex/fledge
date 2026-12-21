@@ -13,7 +13,7 @@
   "win": [],
   "tie": [],
   "loss": [
-   "bf-bench (1.3 vs C 1.2)",
+   "bf-bench (1.33 vs C 1.19)",
    "bf-mandel (1.7 vs C 1.5)",
    "primes (100 vs C++ 71)"
   ]

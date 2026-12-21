@@ -495,6 +495,8 @@ def repeat_times(folder, task, mode, filename, results):
         if (not runs or [r["repeat"] for r in runs] != list(range(1, result["runs"] + 1))
                 or any((r["suite"], r["task"], r["status"]) != (folder, task, "ok") for r in runs)
                 or any(not math.isfinite(x) or x <= 0 for x in seconds)
+                or any(type(r.get("rss_kib")) is not int or r["rss_kib"] <= 0 for r in runs)
+                or min(r["rss_kib"] for r in runs) / 1024 != result["mb"]
                 or round(min(seconds), 4) != result["s"]):
             raise ValueError(f"{filename}: inconsistent runs for {task} {name}")
         times[name] = dict(count=len(seconds), low=min(seconds), median=statistics.median(seconds), high=max(seconds))

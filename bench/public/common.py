@@ -237,7 +237,7 @@ def measure(suite, runs=5, tasks=None, compiled_only=False, samples=None, interl
             secs, kb = best.get(col, x[:2])
             best[col] = min(secs, x[0]), min(kb, x[1])
             n = i + 1
-            r[key][col] = {"s": round(best[col][0], 4), "mb": round(best[col][1] / 1024, 1), "runs": n}
+            r[key][col] = {"s": round(best[col][0], 4), "mb": best[col][1] / 1024, "runs": n}
             if n == runs or best[col][0] > SLOW or best[col][0] > LONG and n >= 3:
                 del active[col]
                 print(t, col, best[col], n, flush=True)
@@ -266,8 +266,10 @@ def verdict(fledge, others, tol=0.03):
 def table(rows, cols, what):
     have = [c for c in cols if any(c in v for _, v in rows)]
     out = ["| | " + " | ".join(have) + " |", "|---|" + "---:|" * len(have)]
+    # The release check reads these cells. Keep RSS exact through the conversion from KiB.
+    spec = ".15g" if what == "mb" else ".3g"
     for name, v in rows:
-        cells = [f"{v[c][what]:.3g}" if c in v else "–" for c in have]
+        cells = [format(v[c][what], spec) if c in v else "–" for c in have]
         out.append(f"| {name} | " + " | ".join(mark_row(cells)) + " |")
     return "\n".join(out)
 

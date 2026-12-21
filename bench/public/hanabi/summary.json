@@ -16,7 +16,7 @@
   ],
   "tie": [],
   "loss": [
-   "nsieve (40.4 vs C++ 6.1)",
+   "nsieve (40.4 vs C++ 6.12)",
    "merkletrees (50.2 vs Rust 32)",
    "coro-prime-sieve (39.8 vs Rust 3.3)"
   ]

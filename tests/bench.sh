@@ -309,7 +309,7 @@ for group in groups:
                                             if not name.startswith("Fledge ")}
             assert test["repeats"][col] == expected
             assert test["interleaved"] == info.get("interleaved", False)
-            assert round(min(r["rss_kib"] for r in runs) / 1024, 1) == result["mb"]
+            assert min(r["rss_kib"] for r in runs) / 1024 == result["mb"]
     assert group["languages"][0]["name"] == ("Fledge release" if mode == "compiled" else "Fledge interp")
     cpu_tasks = [t for t, test in group["tests"].items()
                  if any("cpu_ms" in x for x in test.get("repeats", {}).values())]
@@ -385,9 +385,10 @@ original = {"date": "2026-12-18", "interp": {"Python": {"s": 2}}, "compiled": {"
 path.write_text(json.dumps({"test": original}), encoding="utf-8")
 with patch.object(public_bench, "run", return_value=(b"42", None)), \
         patch.object(public_bench.os, "getloadavg", return_value=(4, 0, 0), create=True), contextlib.redirect_stdout(io.StringIO()):
-    with patch.object(public_bench, "timed", return_value=(0.5, 2048, b"42", 100)) as timed:
+    with patch.object(public_bench, "timed", return_value=(0.5, 1296, b"42", 100)) as timed:
         public_bench.measure(suite, 1, ["test"], compiled_only=True)
     updated = json.loads(path.read_text(encoding="utf-8"))["test"]
+    assert updated["compiled"]["C"]["mb"] == 1296 / 1024
     assert timed.call_count == 1 and updated["compiled"]["C"]["s"] == 0.5
     assert updated["date"] == original["date"] and updated["interp"] == original["interp"]
     assert updated["compiled_run"]["load_before"] == 4 and updated["compiled_run"]["native"]
@@ -433,6 +434,19 @@ with patch.object(public_bench, "run", return_value=(b"42", None)), \
         with patch("builtins.open", return_value=io.StringIO(lines)):
             return summary.repeat_times("fixture", "test", "compiled", "samples.jsonl", updated["compiled"])
     assert read_times(sample_rows)["C"]["cpu_ms"] == 12
+    # 1296 vs 1280 KiB is a tie. Rounding to 1.3 vs 1.2 MiB would make it a loss.
+    small = {"Fledge": {"mb": 1296 / 1024}, "C": {"mb": 1280 / 1024}, "Go": {"mb": 4}}
+    table = public_bench.table([("tiny", small)], list(small), "mb")
+    assert table.count(marks.BEST) == 2 and "1.265625" in table and "1.25" in table
+    for invalid in [2049, 0, -1, True, None, "2048"]:
+        broken = [r.copy() for r in sample_rows]
+        broken[1]["rss_kib"] = invalid
+        try:
+            read_times(broken)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"invalid or changed RSS accepted: {invalid}")
     for invalid in [None, -1, 0, float("nan"), True, "2", "missing"]:
         broken = [r.copy() for r in sample_rows]
         if invalid == "missing":

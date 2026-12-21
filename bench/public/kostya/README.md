@@ -87,9 +87,9 @@ In Python, mandel.b takes 31 minutes, so it is not measured again with the other
 
 | | Fledge release | Fledge fast | C | C++ | Rust | Go | Java | C# | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| brainfuck bench.b | 1.3 | 1.6 | 🟢 **1.2** | 1.3 | 1.3 | 4.6 | 🔴 45.4 | 42.9 | 2.6 |
+| brainfuck bench.b | 1.328125 | 1.5625 | 🟢 **1.1875** | 1.34375 | 1.3125 | 4.5625 | 🔴 45.390625 | 42.9375 | 2.578125 |
 | brainfuck mandel.b | 1.7 | 1.7 | 🟢 **1.5** | 2 | 1.7 | 5.9 | 🔴 52.5 | 44.3 | 2.6 |
-| primes 5M, prefix 32338 | 100 | 100 | – | 🟢 **71** | 76.2 | 82.8 | 🔴 169 | – | – |
+| primes 5M, prefix 32338 | 99.984375 | 100.28125 | – | 🟢 **71.046875** | 76.1875 | 82.796875 | 🔴 168.609375 | – | – |
 
 ### interpreters: run time, seconds
 
@@ -115,7 +115,7 @@ In Python, mandel.b takes 31 minutes, so it is not measured again with the other
 |---|---:|---:|---:|---:|---:|---:|---:|
 | brainfuck bench.b | 🟢 **5.8** | 9.4 | 38.9 | 36.9 | 11.8 | 🔴 91.7 | 19.7 |
 | brainfuck mandel.b | 🟢 **6.3** | 8.4 | 46.1 | 37.5 | 14.1 | 🔴 94 | 22 |
-| primes 5M, prefix 32338 | 🟢 **136** | 🟢 **132** | 193 | 🟢 **136** | 247 | 🔴 303 | 205 |
+| primes 5M, prefix 32338 | 🟢 **136.1** | 🟢 **132.1** | 192.6 | 🟢 **136** | 247.2 | 🔴 303.2 | 204.6 |
 
 ### System load during the runs
 
