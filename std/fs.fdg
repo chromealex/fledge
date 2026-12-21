@@ -2,16 +2,13 @@
 
 extern fn _list(dir: str) -> long = "fdg_fs_list"
 extern fn _text() -> str = "fdg_fs_text"
-extern fn _walk_all(dir: str) -> long = "fdg_fs_walk"
-extern fn _item(i: long) -> str = "fdg_fs_item"
-extern fn _walk_info(dir: str) -> long = "fdg_fs_walk_info"
-extern fn _item_info(i: long, out: [long]) = "fdg_fs_item_info"
 extern fn _error() -> str = "fdg_fs_error"
 extern fn _stat(path: str, out: [long]) -> int = "fdg_fs_stat"
 extern fn _kind(path: str) -> int = "fdg_fs_kind"
 extern fn _mkdir(path: str) -> int = "fdg_fs_mkdir"
 extern fn _unlink(path: str) -> int = "fdg_fs_unlink"
 extern fn _rmdir(path: str) -> int = "fdg_fs_rmdir"
+extern fn _remove_tree(path: str) -> int = "fdg_fs_remove_tree"
 extern fn _rename(from: str, to: str) -> int = "fdg_fs_rename"
 extern fn _write(path: str, text: str, n: long, append: int) -> int = "fdg_fs_write"
 extern fn _is_link(path: str) -> int = "fdg_fs_is_link"
@@ -27,7 +24,7 @@ extern fn _lines_close(l: ptr) = "fdg_fs_lines_close"
 extern fn _next_line(l: ptr) -> long = "fdg_fs_next_line"
 extern fn _line() -> str = "fdg_fs_line"
 extern fn _null(p: ptr) -> bool = "fdg_fs_null"
-extern fn _files(dir: str) -> ptr = "fdg_fs_files"
+extern fn _files(dir: str, info: int) -> ptr = "fdg_fs_files"
 extern fn _files_close(w: ptr) = "fdg_fs_files_close"
 extern fn _files_next(w: ptr, out: [long]) -> int = "fdg_fs_files_next"
 extern fn _file() -> str = "fdg_fs_file"
@@ -62,14 +59,17 @@ fn list(dir: str) -> [str]! {
 // The paths of all files below a folder, at any depth, sorted; without the folders themselves.
 // Links to folders are not followed; folders below that cannot be read are skipped.
 fn walk(dir: str) -> [str]! {
-	let n = _walk_all(dir)
-	if n<0 {
-		fail(_why("list", dir))
+	let w = _files(dir, 0)
+	if _null(w) { fail(_why("list", dir)) }
+	let v: [long] = array(5, 0)
+	let out: [str] = []
+	var r = _files_next(w, v)
+	while r>0 {
+		push(out, _file())
+		r = _files_next(w, v)
 	}
-	let out: [str] = array(int(n), "")
-	for i in 0..len(out) {
-		out[i] = _item(i)
-	}
+	_files_close(w)
+	if r<0 { fail(_why("list", dir)) }
 	return out
 }
 
@@ -83,16 +83,17 @@ struct Found {
 // The files below a folder as walk gives them, each with its details as info gives them, read while its folder is
 // open: faster than info on each path. A file that is gone before its details are read is left out.
 fn walk_info(dir: str) -> [Found]! {
-	let n = _walk_info(dir)
-	if n<0 {
-		fail(_why("list", dir))
-	}
+	let w = _files(dir, 1)
+	if _null(w) { fail(_why("list", dir)) }
 	let v: [long] = array(5, 0)
 	let out: [Found] = []
-	for i in 0..n {
-		_item_info(i, v)
-		push(out, Found { path: _item(i), info: _info(v) })
+	var r = _files_next(w, v)
+	while r>0 {
+		push(out, Found { path: _file(), info: _info(v) })
+		r = _files_next(w, v)
 	}
+	_files_close(w)
+	if r<0 { fail(_why("list", dir)) }
 	return out
 }
 
@@ -107,7 +108,7 @@ struct Files {
 }
 
 fn files(dir: str) -> Files! {
-	let w = _files(dir)
+	let w = _files(dir, 1)
 	if _null(w) { fail(_why("list", dir)) }
 	return Files { dir: dir, _errno: 0, _w: w, _v: array(5, 0), _open: true }
 }
@@ -208,6 +209,9 @@ fn remove(path: str) -> ! {
 		fail(_why("remove", path))
 	}
 	if link==0&&is_dir(path) {
+		let r = _remove_tree(path)
+		if r==0 { return }
+		if r<0 { fail(_why("remove", _text())) }
 		for name in list(path)? {
 			remove(join(path, name))?
 		}
