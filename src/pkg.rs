@@ -612,6 +612,16 @@ pub fn is_name(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.starts_with(|c: char| c.is_ascii_lowercase()) && s.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') && !crate::lexer::KEYWORDS.contains(&s) && !is_device(s)
 }
 
+/// Why `s` is no package name, when the reason is not plain to see: upper case, or a character outside a-z that
+/// looks like one (`ј` of Cyrillic, `ｊ` of full width, `é`). Empty when there is nothing to add.
+pub fn not_name_why(s: &str) -> String {
+    if let Some(c) = s.chars().find(|c| !c.is_ascii()) {
+        return format!(" (`{c}` is U+{:04X}: a name has only the letters a-z, digits and _)", c as u32);
+    }
+    let low = s.to_ascii_lowercase();
+    if low != s && is_name(&low) { format!(" (names are in lower case: `{low}`)") } else { String::new() }
+}
+
 /// Names that Windows keeps for devices, also with an ending: no file or folder can have them there.
 pub fn is_device(stem: &str) -> bool {
     let s = stem.to_ascii_uppercase();
@@ -1065,7 +1075,7 @@ impl Ctx {
 
     pub fn index_entry(&mut self, base: &str, name: &str) -> R<J> {
         if !is_name(name) {
-            return Err(format!("`{name}` is not a package name: lower-case letters, digits and _, starting with a letter"));
+            return Err(format!("`{name}` is not a package name{}: lower-case letters, digits and _, starting with a letter", not_name_why(name)));
         }
         match self.index_file(base, &format!("packages/{name}.json"))? {
             Some(j) if j.get("name").str() == Some(name) => Ok(j),
@@ -1171,7 +1181,7 @@ pub fn parse_manifest(text: &str, file: &str) -> R<Manifest> {
     let mut deps = vec![];
     for (k, v) in t.section("dependencies").into_iter().flatten() {
         if !is_name(k) {
-            return Err(format!("{file}: `{k}` cannot be the name of a dependency: lower-case letters, digits and _"));
+            return Err(format!("{file}: `{k}` cannot be the name of a dependency{}: lower-case letters, digits and _", not_name_why(k)));
         }
         let d = match v {
             Val::S(ver) => Dep { local: k.clone(), src: Src::Index(k.clone()), want: Want::Min(V::parse(ver).ok_or_else(|| format!("{file}: {k} = \"{ver}\": a version is MAJOR.MINOR.PATCH"))?) },
@@ -1359,7 +1369,7 @@ pub fn parse_lock(text: &str) -> R<Lock> {
     }
     for (k, _) in l.pkgs.iter().flat_map(|p| &p.deps) {
         if !is_name(k) {
-            return Err(refused(format!("fledge.lock: {k:?} cannot be the name of a dependency")));
+            return Err(refused(format!("fledge.lock: {k:?} cannot be the name of a dependency{}", not_name_why(k))));
         }
     }
     let mut ids = HashSet::new();
@@ -1547,7 +1557,7 @@ impl<'a> Resolver<'a> {
         };
         // the name becomes the id in fledge.lock and a folder in deps/
         if !is_name(&n.name) {
-            return Err(refused(format!("{}: a package cannot be called {:?}; a name has lower-case letters, digits and _, and begins with a letter", src.key(), n.name)));
+            return Err(refused(format!("{}: a package cannot be called {:?}{}; a name has lower-case letters, digits and _, and begins with a letter", src.key(), n.name, not_name_why(&n.name))));
         }
         self.nodes.insert(key, n.clone());
         Ok(n)
@@ -2215,7 +2225,7 @@ fn add(ctx: &mut Ctx, args: &[String], alias: Option<String>) -> R<()> {
     let is_git = !is_name(what);
     if is_git {
         // without an address in it, it may have been meant as a name
-        check_url(what).map_err(|e| if what.contains("://") || what.contains('@') { e } else { refused(format!("`{what}` is neither a git URL nor a package name")) })?;
+        check_url(what).map_err(|e| if what.contains("://") || what.contains('@') { e } else { refused(format!("`{what}` is neither a git URL nor a package name{}", not_name_why(what))) })?;
         at.map_or(Ok(()), check_ref)?;
     }
     let mut r = Resolver::new(ctx, p.index.clone());
@@ -2254,7 +2264,7 @@ fn add(ctx: &mut Ctx, args: &[String], alias: Option<String>) -> R<()> {
     }
     let local = alias.unwrap_or(name);
     if !is_name(&local) {
-        return Err(format!("`{local}` cannot be a name in `use`; give one with --as NAME"));
+        return Err(format!("`{local}` cannot be a name in `use`{}; give one with --as NAME", not_name_why(&local)));
     }
     if crate::stdlib::get(&local).is_some() {
         return Err(format!("`{local}` is the name of a standard module; give the package another name: --as NAME"));
@@ -2484,7 +2494,7 @@ fn publish(ctx: &mut Ctx, dry: bool) -> R<()> {
     let p = project(false)?;
     let name = p.m.name.clone().ok_or("fledge.toml has no [package] name")?;
     if !is_name(&name) {
-        return Err(format!("`{name}` is not a package name: lower-case letters, digits and _, starting with a letter"));
+        return Err(format!("`{name}` is not a package name{}: lower-case letters, digits and _, starting with a letter", not_name_why(&name)));
     }
     if !p.root.join(format!("{name}.fdg")).is_file() {
         return Err(format!("a package needs {name}.fdg at its top: `use {name}` loads it"));
@@ -2696,4 +2706,15 @@ mod rev2_package_safety_tests {
         assert!(index_base("//host/index").is_err());
         assert!(index_base("/index").is_ok());
     }
+}
+
+#[test]
+fn not_name_reasons() {
+    assert_eq!(not_name_why("Json"), " (names are in lower case: `json`)");
+    assert_eq!(not_name_why("\u{458}son"), " (`\u{458}` is U+0458: a name has only the letters a-z, digits and _)");
+    assert!(not_name_why("\u{ff4a}son").contains("U+FF4A"));
+    assert!(not_name_why("je\u{301}").contains("U+0301"));
+    assert_eq!(not_name_why("9x"), "");
+    assert_eq!(not_name_why("Con"), ""); // a device name stays no name in lower case too
+    assert!(!is_name("con") && !is_name("Json") && !is_name("j\u{131}son"));
 }
