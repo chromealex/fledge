@@ -27,8 +27,17 @@ static char *fdg_png_inflate(const char *data, int len, int guess, int *out_len,
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STBI_FAILURE_USERMSG
+// stb itself for size (minsize): half the code of a program that reads pictures, 160 KB of it at -O3 against 79, and
+// the same time to read the JPEG and PNG of bench/modules/image (0.039 and 0.091 s): the work that counts there is
+// Fledge's own, below and in png.c, which stays at the optimization of the build
+#if defined(__clang__)
+#pragma clang attribute push (__attribute__((minsize)), apply_to = function)
+#endif
 #include "stb/stb_image.h"
 #include "stb/stb_image_write.h"
+#if defined(__clang__)
+#pragma clang attribute pop
+#endif
 
 typedef unsigned long fdg_zlib_size;
 static int (*fdg_uncompress)(unsigned char *, fdg_zlib_size *, const unsigned char *, fdg_zlib_size);
