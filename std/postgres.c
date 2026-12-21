@@ -9,6 +9,9 @@
 #else
 #include <dlfcn.h>
 #include <pthread.h>
+#ifndef RTLD_DEFAULT
+#define RTLD_DEFAULT ((void *)0) // glibc defines it only with _GNU_SOURCE
+#endif
 #endif
 
 // Asks libpq 17 or newer for the rows of the query in chunks of up to 256 (fewer results to make and free than one

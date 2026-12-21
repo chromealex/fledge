@@ -157,3 +157,48 @@ Measured on the M3 Ultra, best of 7 to 15 interleaved runs, load 10-30; numbers 
   for each worker; within a few pages of Rust.
 - **jobs ecs, peak memory (16.2 MB against C++'s 15).** The 16 components are 12.8 MB in every language; the rest is
   the workers' stacks and the graph. Not investigated further.
+
+### I/O modules: 21 December
+
+Measured on the M3 Ultra under load 8 to 15 from other agents (sqlite, zip, crypto, fs, process, mail, websocket,
+llm, postgres on main e18b25d9). Each item says what the other program does differently.
+
+- **http server against Zig.** Every server gets one thread (`--threads 1`), but Zig's std.http.Server starts a
+  thread for each connection, so with 64 connections it uses more than one core. Fledge's one thread spends over 90%
+  of its time in `recvfrom`, `sendto` and `kevent` (`sample` of the hello test). "CPU per request" compares the cost
+  of each server, and there Fledge ties or wins.
+- **TechEmpower db, queries, fortunes, updates against axum.** The Fledge server spends most samples in `poll`,
+  waiting for PostgreSQL: one query at a time on each of its 56 connections. axum's tokio-postgres pipelines the
+  queries of many requests on one connection. More HTTP threads did not help (61,000 against 64,000 requests a second
+  for db). The server's memory is a win (36 MB against axum's 45).
+- **http client, memory.** The C entry is `curl -o /dev/null`, which keeps no byte of the body. The Fledge program
+  keeps each 64 MB answer as a text, as the Rust, Go and Zig programs do.
+- **mail.** Fledge and C both send with the system's libcurl: 5.6 MB against C's 4.8 MB for 2,000 messages; the
+  difference is there after the first message and stays flat, so it is the runtime, not mail. Rust's lettre does
+  not use curl (2.1 MB). 200 messages: 0.032 s against C's 0.025 s, the start of the program and of curl; at 2,000
+  messages Fledge is first (0.163 s, C 0.205).
+- **llm stream, memory.** Each line of the stream calls the program's `on_text`. The memory planner does not know
+  what a function value keeps (src/fast.rs, `EK::CallFn`), so a loop that calls one frees nothing until it ends:
+  125 MB against Rust's 9.2. The same loop without the callback stays under 2 MB. The fix is in the planner, not in
+  std/llm.fdg. With 2,000 requests, 5.8 MB against Rust's 3.5 (reqwest without curl); C with curl takes 15.7.
+- **zip decompress and archive, memory.** Decompress writes the data straight into its text (70 MB, was 107). The
+  rest is `split(text, "\" 404 ")` in the program, which copies the 32 MB text into pieces; C counts matches in
+  place. The archive program reads the whole 32 MB log to pack its first 8 MB (64 MB); C reads 8 MB (15 MB).
+  Archive time: 0.115 s against C's 0.109, the same zlib and libzip.
+- **fs walk and copy, memory.** `fs.walk_info` returns all 20,000 paths with their details as one array (7.3 MB);
+  nftw in C and Rust's walkdir look at one entry at a time and keep nothing. The copy program then lists the copy
+  with `fs.walk` (8.2 MB against Rust's 3.0). Copy itself is a clone of the folder on macOS (1.3 s, Rust 3.3); Bun
+  clones too (1.07 s), and its program does not list the copy.
+- **crypto sign and password.** Fledge and C use libsodium; Rust uses ed25519-dalek (1.24 s against 1.62 for sign)
+  and the argon2 crate (1.18 against 1.25 for password). The owner decided against cryptography of our own
+  (21 December). Encrypt now ties C (0.254 s against 0.250): the runtime keeps freed blocks of 2 MB for the next
+  round instead of new pages from the OS.
+- **sqlite query.** 0.109 s against Swift's 0.066 and C's 0.097, after connections stopped taking SQLite's own mutex
+  (it was 0.19); insert now ties Zig (0.069 against 0.066). Swift uses the SQLite of macOS, C and Fledge Homebrew's
+  3.55; C with SQLITE_OPEN_NOMUTEX takes 0.073. The rest is a `[Value]` with a copy of the name for each row.
+  Memory: 4.6 to 4.8 MB against C's 4.3 to 4.7, the runtime.
+- **postgres lookup, memory.** 4.9 MB against Rust's 4.2 (tokio-postgres); C with libpq takes 4.5. Time is a win.
+- **websocket, memory with 100 KB messages.** 5.5 MB against Rust's 5.3, the runtime; the times tie (0.383 against
+  0.385 s for 100 B, 0.138 against 0.144 for 100 KB).
+- **process, interpreters.** `fledge interp` spawns 2,000 processes in 2.49 s against Bun's 1.72; compiled Fledge
+  ties Rust (2.45 against 2.48). The interpreter starts each child from a larger process (8.3 MB).

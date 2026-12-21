@@ -85,8 +85,9 @@ const _ASK: long = -9223372036854775807-1
 fn open(path: str) -> Db! {
 	let out: [ptr] = [_null()]
 	_allow(path)
-	// SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI
-	let r = sqlite3_open_v2(path, out, 2+4+64, _null())
+	// SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI | SQLITE_OPEN_NOMUTEX: one work at a time uses the
+	// connection, from enter to leave (std/sqlite.c), so SQLite's own mutex on every call would only cost time
+	let r = sqlite3_open_v2(path, out, 2+4+64+32768, _null())
 	if r!=0 {
 		let m = _if_null_msg(out[0])
 		sqlite3_close_v2(out[0])

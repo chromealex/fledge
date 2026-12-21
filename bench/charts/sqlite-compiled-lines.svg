@@ -12,10 +12,11 @@
 <rect x="525" y="72" width="12" height="12" rx="2" fill="#c4473a"/><text x="543" y="82">Swift</text>
 <rect x="0" y="94" width="12" height="12" rx="2" fill="#8aa54a"/><text x="18" y="104">Zig</text>
 <line class="ax" x1="170.0" y1="108" x2="170.0" y2="594"/><text class="m" x="170.0" y="608" text-anchor="middle">0x</text>
-<line class="ax" x1="327.1" y1="108" x2="327.1" y2="594"/><text class="m" x="327.1" y="608" text-anchor="middle">1x</text>
-<line class="ax" x1="484.3" y1="108" x2="484.3" y2="594"/><text class="m" x="484.3" y="608" text-anchor="middle">2x</text>
+<line class="ax" x1="306.2" y1="108" x2="306.2" y2="594"/><text class="m" x="306.2" y="608" text-anchor="middle">1x</text>
+<line class="ax" x1="442.4" y1="108" x2="442.4" y2="594"/><text class="m" x="442.4" y="608" text-anchor="middle">2x</text>
+<line class="ax" x1="578.6" y1="108" x2="578.6" y2="594"/><text class="m" x="578.6" y="608" text-anchor="middle">3x</text>
 <text x="160" y="189.0" text-anchor="end" font-weight="600">insert</text>
-<rect x="170" y="112" width="157.1" height="13" rx="2" fill="#f76707"/><text x="332.1" y="123" font-weight="600">15</text>
+<rect x="170" y="112" width="136.2" height="13" rx="2" fill="#f76707"/><text x="311.2" y="123" font-weight="600">13</text>
 <rect x="170" y="128" width="188.6" height="13" rx="2" fill="#9c7b6b"/><text x="363.6" y="139">18</text>
 <rect x="170" y="144" width="314.3" height="13" rx="2" fill="#6c86c4"/><text x="489.3" y="155">30</text>
 <rect x="170" y="160" width="314.3" height="13" rx="2" fill="#7a5cad"/><text x="489.3" y="171">30</text>
@@ -25,24 +26,24 @@
 <rect x="170" y="224" width="261.9" height="13" rx="2" fill="#c4473a"/><text x="436.9" y="235">25</text>
 <rect x="170" y="240" width="356.2" height="13" rx="2" fill="#8aa54a"/><text x="531.2" y="251">34</text>
 <text x="160" y="347.0" text-anchor="end" font-weight="600">lookup</text>
-<rect x="170" y="270" width="157.1" height="13" rx="2" fill="#f76707"/><text x="332.1" y="281" font-weight="600">11</text>
-<rect x="170" y="286" width="171.4" height="13" rx="2" fill="#9c7b6b"/><text x="346.4" y="297">12</text>
-<rect x="170" y="302" width="285.7" height="13" rx="2" fill="#6c86c4"/><text x="460.7" y="313">20</text>
-<rect x="170" y="318" width="200.0" height="13" rx="2" fill="#7a5cad"/><text x="375.0" y="329">14</text>
-<rect x="170" y="334" width="257.1" height="13" rx="2" fill="#c99a2e"/><text x="432.1" y="345">18</text>
-<rect x="170" y="350" width="242.9" height="13" rx="2" fill="#d07fb0"/><text x="417.9" y="361">17</text>
-<rect x="170" y="366" width="414.3" height="13" rx="2" fill="#6aa6c0"/><text x="589.3" y="377">29</text>
-<rect x="170" y="382" width="214.3" height="13" rx="2" fill="#c4473a"/><text x="389.3" y="393">15</text>
-<rect x="170" y="398" width="342.9" height="13" rx="2" fill="#8aa54a"/><text x="517.9" y="409">24</text>
+<rect x="170" y="270" width="136.2" height="13" rx="2" fill="#f76707"/><text x="311.2" y="281" font-weight="600">9</text>
+<rect x="170" y="286" width="181.6" height="13" rx="2" fill="#9c7b6b"/><text x="356.6" y="297">12</text>
+<rect x="170" y="302" width="302.6" height="13" rx="2" fill="#6c86c4"/><text x="477.6" y="313">20</text>
+<rect x="170" y="318" width="211.9" height="13" rx="2" fill="#7a5cad"/><text x="386.9" y="329">14</text>
+<rect x="170" y="334" width="272.4" height="13" rx="2" fill="#c99a2e"/><text x="447.4" y="345">18</text>
+<rect x="170" y="350" width="257.2" height="13" rx="2" fill="#d07fb0"/><text x="432.2" y="361">17</text>
+<rect x="170" y="366" width="438.8" height="13" rx="2" fill="#6aa6c0"/><text x="613.8" y="377">29</text>
+<rect x="170" y="382" width="227.0" height="13" rx="2" fill="#c4473a"/><text x="402.0" y="393">15</text>
+<rect x="170" y="398" width="363.2" height="13" rx="2" fill="#8aa54a"/><text x="538.2" y="409">24</text>
 <text x="160" y="505.0" text-anchor="end" font-weight="600">query</text>
-<rect x="170" y="428" width="157.1" height="13" rx="2" fill="#f76707"/><text x="332.1" y="439" font-weight="600">17</text>
-<rect x="170" y="444" width="157.1" height="13" rx="2" fill="#9c7b6b"/><text x="332.1" y="455" font-weight="600">17</text>
-<rect x="170" y="460" width="221.8" height="13" rx="2" fill="#6c86c4"/><text x="396.8" y="471">24</text>
-<rect x="170" y="476" width="175.6" height="13" rx="2" fill="#7a5cad"/><text x="350.6" y="487">19</text>
-<rect x="170" y="492" width="184.9" height="13" rx="2" fill="#c99a2e"/><text x="359.9" y="503">20</text>
-<rect x="170" y="508" width="194.1" height="13" rx="2" fill="#d07fb0"/><text x="369.1" y="519">21</text>
-<rect x="170" y="524" width="332.8" height="13" rx="2" fill="#6aa6c0"/><text x="507.8" y="535">36</text>
-<rect x="170" y="540" width="157.1" height="13" rx="2" fill="#c4473a"/><text x="332.1" y="551" font-weight="600">17</text>
-<rect x="170" y="556" width="249.6" height="13" rx="2" fill="#8aa54a"/><text x="424.6" y="567">27</text>
-<text class="m" x="700" y="630" text-anchor="end" font-size="10">Apple M3 Ultra, macOS 15.6, 2026-12-18, load 11; best of 5 runs</text>
+<rect x="170" y="428" width="136.2" height="13" rx="2" fill="#f76707"/><text x="311.2" y="439" font-weight="600">17</text>
+<rect x="170" y="444" width="136.2" height="13" rx="2" fill="#9c7b6b"/><text x="311.2" y="455" font-weight="600">17</text>
+<rect x="170" y="460" width="192.3" height="13" rx="2" fill="#6c86c4"/><text x="367.3" y="471">24</text>
+<rect x="170" y="476" width="152.2" height="13" rx="2" fill="#7a5cad"/><text x="327.2" y="487">19</text>
+<rect x="170" y="492" width="160.2" height="13" rx="2" fill="#c99a2e"/><text x="335.2" y="503">20</text>
+<rect x="170" y="508" width="168.2" height="13" rx="2" fill="#d07fb0"/><text x="343.2" y="519">21</text>
+<rect x="170" y="524" width="288.4" height="13" rx="2" fill="#6aa6c0"/><text x="463.4" y="535">36</text>
+<rect x="170" y="540" width="136.2" height="13" rx="2" fill="#c4473a"/><text x="311.2" y="551" font-weight="600">17</text>
+<rect x="170" y="556" width="216.3" height="13" rx="2" fill="#8aa54a"/><text x="391.3" y="567">27</text>
+<text class="m" x="700" y="630" text-anchor="end" font-size="10">Apple M3 Ultra, macOS 15.6, 2026-12-21, load 8; median of 5 runs</text>
 </svg>

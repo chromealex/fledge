@@ -14,7 +14,12 @@
 #include <ftw.h>
 #include <sys/attr.h>
 #include <sys/clonefile.h>
+#if __has_include(<sys/vnode.h>)
 #include <sys/vnode.h>
+#else // the iOS SDK has no sys/vnode.h; the values of enum vtype that getattrlistbulk gives
+#define VREG 1
+#define VDIR 2
+#endif
 #endif
 #else
 // Windows: the functions of POSIX that are used below, for paths in UTF-8 of any length
