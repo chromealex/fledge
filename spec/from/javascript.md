@@ -21,7 +21,6 @@ Static types; no classes, exceptions, `undefined` or globals.
 
 | Habit | Fledge | fix |
 |---|---|---|
-| `let q = ok ? 1 : 2` | `let q = match ok { true => 1, false => 2 }` | yes |
 | `console.log(n, s)`, `` `${n}` `` | `print($"{n} {s}")`, `$"{n}"` | yes |
 | `for (let i = 0; i < n; i++) { }`, `for (const w of words) { }` | `for i in 0..n { }`, `for w in words { }` | yes |
 | `function f(a: number): number { return a }` | `fn f(a: f64) -> f64 { return a }` | yes |

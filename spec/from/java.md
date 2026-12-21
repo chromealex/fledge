@@ -26,5 +26,5 @@ No classes, boxing, exceptions, streams, or `null` for every type: structs, func
 | `for (String w : words) { }`, `for ((i, w) in words.withIndex()) { }` | `for w in words { }`, `for i in 0..len(words) { let w = words[i] }` | yes |
 | `public static int f(int a) { return a }`, `fun f(a: Int): Int { return a }` | `fn f(a: int) -> int { return a }` | yes |
 | `System.out.println(n)`, `Integer.parseInt(s)`, `m.put("b", 2)`, `xs.add(4)` | `print(n)`, `int(s)`, `m["b"] = 2`, `push(xs, 4)` | yes |
-| `let q = ok ? 1 : 2`, `let q = o ?: 0` | `match ok { true => 1, false => 2 }`, `o ?? 0` | yes |
+| `let q = o ?: 0` | `o ?? 0` | yes |
 | `let q = xs.stream().map(v -> v * 2).toList()` | `let q = map(xs, v => v * 2)` | no |

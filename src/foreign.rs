@@ -491,7 +491,7 @@ impl Scan<'_> {
         }
         j
     }
-    /// A value chosen by a condition, after `=` or `return` at i: C's `c ? a : b`, Python's `a if c else b`,
+    /// A value chosen by a condition, after `=` or `return` at i: Python's `a if c else b`,
     /// Kotlin's `if (c) a else b`, Rust's and Swift's `if c { a } else { b }`; Kotlin's `x ?: d`.
     fn choice(&mut self, i: usize) {
         let a = i + 1;
@@ -499,8 +499,8 @@ impl Scan<'_> {
         if a >= b {
             return;
         }
-        let msg = "a value chosen by a condition is written match c { true => a, false => b }";
-        let fix = |c: String, x: String, y: String| (!c.is_empty() && !x.is_empty() && !y.is_empty()).then(|| format!("match {c} {{ true => {x}, false => {y} }}"));
+        let msg = "a value chosen by a condition is written c ? a : b";
+        let fix = |c: String, x: String, y: String| (!c.is_empty() && !x.is_empty() && !y.is_empty()).then(|| format!("{c} ? {x} : {y}"));
         if self.p(a, "if") {
             // if (c) a else b; if c { a } else { b }
             if let Some(k) = (a + 1..self.t.len()).find(|&j| self.p(j, "{") || self.t[j].nl) {
@@ -534,10 +534,8 @@ impl Scan<'_> {
                 let end = self.e(q + 1);
                 return self.say_to(q, q + 1, end, "a value or a default is written x ?? default", Some("??".into()));
             }
-            let Some(c) = self.first_top(q + 1, b, |s, j| s.p(j, ":")) else { return };
-            let f = fix(self.text(a, q), self.text(q + 1, c), self.text(c + 1, b));
-            let end = self.e(b - 1);
-            return self.say_to(a, b - 1, end, msg, f);
+            // `c ? a : b` is Fledge too
+            return;
         }
         // Python: a if c else b
         let Some(el) = self.first_top(q + 1, b, |s, j| s.p(j, "else")) else { return };

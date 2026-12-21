@@ -229,6 +229,8 @@ fn tight(line: &str) -> String {
             t[k].0 == Kind::Punct
                 && TIGHT.contains(&t[k].1)
                 && near(k, -1).is_some_and(ends_value)
+                // `c ? -1 : 1`: a `?` with a blank after it is the ternary one, and a value starts after it
+                && !(k > 0 && t[k - 1].0 == Kind::Blank && near(k, -1).is_some_and(|p| p == (Kind::Punct, "?")))
                 && near(k, 1).is_some_and(|n| n.0 != Kind::Rest)
         })
         .collect();

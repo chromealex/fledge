@@ -28,6 +28,7 @@ What may change in 1.x even when stable:
 | `licenses` | stable | what a built program has to carry; the list grows with the modules |
 | `errors` | stable | `T?`, `T!`, `?`, `??`, `fail`, `if let` |
 | `functions` | stable | function values and inline functions |
+| `short` | stable | scripts without `fn main`, `fn f(x: int) -> int = value`, `c ? a : b` |
 | `streams` | stable | `for r in q` over a struct with `next(q) -> T?`, when `stop(q)` is called |
 | `strings` | stable | `"..."`, `$"..."`, `@"..."` |
 | `numbers` | stable | integer and float types, conversions, printing |

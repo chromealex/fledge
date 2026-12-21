@@ -31,5 +31,4 @@ Strings are as in C#. No classes, exceptions, properties, LINQ or `null` for eve
 | `foreach (var w in words) { }`, `for (int i = 0; i < n; i++) { }` | `for w in words { }`, `for i in 0..n { }` | yes |
 | `static int F(int a) { return a }` | `fn F(a: int) -> int { return a }` | yes |
 | `Console.WriteLine(n)`, `int.Parse(s)`, `s.ToUpper()`, `words.Add("c")`, `words.Count` | `print(n)`, `int(s)`, `upper(s)`, `push(words, "c")`, `len(words)` | yes |
-| `let q = ok ? 1 : 2` | `let q = match ok { true => 1, false => 2 }` | yes |
 | `let q = xs.Where(v => v > 1)` | `let q = filter(xs, v => v > 1)` | no |

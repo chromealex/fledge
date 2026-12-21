@@ -1,0 +1,80 @@
+// spec/short.md: a script without `fn main`, functions of one value and `c ? a : b`
+interface Shape {
+	fn area(s: Self) -> f64
+}
+
+struct Sq {
+	side: f64
+}
+
+impl Shape for Sq {
+	fn area(s: Sq) -> f64 = s.side*s.side
+}
+
+struct V {
+	x, y: int
+}
+
+fn fib(n: int) -> int = n<2 ? n : fib(n-1)+fib(n-2)
+fn add(a, b: V) -> V = V { x: a.x+b.x, y: a.y+b.y }
+fn first[T](xs: [T]) -> T = xs[0]
+fn half(x: int) -> int requires x>=0 = x/2
+fn kind(n: int) -> str = match n {
+	0 => "zero"
+	1 => "one"
+	_ => "many"
+}
+fn sign(x: int) -> str = x>0 ? "plus" : x<0 ? "minus" : "zero"
+fn note(s: str) = push(seen, s)
+
+// used by functions: a global, set before the statements run
+var seen: [str] = []
+let base = 100
+
+fn side(s: str, v: int) -> int {
+	note(s)
+	return v
+}
+
+// only the chosen side runs
+let picked = side("c", 1)==1 ? side("a", 10) : side("b", 20)
+print(picked)
+print(join(seen, ","))
+print(fib(15))
+let v = add(V { x: 1, y: 2 }, V { x: 3, y: 4 })
+print(v.x*10+v.y)
+print(first(["p", "q"])+kind(1)+kind(7))
+print(sign(3)+sign(-3)+sign(0))
+print(half(9)+base)
+print(area(Sq { side: 1.5 }))
+var total: long = 0
+for i in 0..10 {
+	total += i%2==0 ? long(i) : 0
+}
+print(total)
+let n = 4
+let xs = [n>3 ? 1 : 2, n>5 ? 1 : 2]
+print($"{xs[0]}{xs[1]} {n==4 ? "four" : "other"}")
+let grid = (n>2
+	? "wide"
+	: "narrow")
+print(grid)
+if total>10 {
+	print("over")
+}
+
+test "one-value functions" {
+	assert fib(10)==55
+	assert sign(-1)=="minus"
+	assert kind(0)=="zero"
+	assert first([7, 8])==7
+}
+
+test "nested and grouped" {
+	let a = true ? false ? 1 : 2 : 3
+	assert a==2
+	let b = (false ? 1 : 2)+10
+	assert b==12
+	let o: int? = none
+	assert (o??5)>4 ? true : false
+}

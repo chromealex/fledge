@@ -25,6 +25,5 @@ Compiled and statically typed; names have no `$`. An array is a list `[int]` or 
 | `let q = explode(",", s)`, `implode(",", words)` | `split(s, ",")`, `join(words, ",")` | yes |
 | `let q = count(xs)`, `strlen(s)`, `strtoupper(s)`, `intval(s)` | `len(xs)`, `len(s)`, `upper(s)`, `int(s)` | yes |
 | `let q = in_array(3, xs)`, `str_replace("a", "b", s)` | `contains(xs, 3)`, `replace(s, "a", "b")` | yes |
-| `let q = ok ? 1 : 2` | `let q = match ok { true => 1, false => 2 }` | yes |
 | `foreach (words as w) { }` | `for w in words { }` | no |
 | `let q = "a" . s` | `let q = "a" + s` | no |

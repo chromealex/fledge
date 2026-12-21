@@ -29,6 +29,5 @@ Like Swift without classes, protocols or methods, but structs, arrays and maps a
 | `for i in 0..<n { }`, `for (i, w) in words.enumerated() { }` | `for i in 0..n { }`, `for i in 0..len(words) { let w = words[i] }` | yes |
 | `let q = "\(n)"`, `let q: Int? = nil`, `let q = try parse(s)` | `$"{n}"`, `let q: int? = none`, `parse(s)?` | yes |
 | `let q = s.uppercased()`, `s.hasPrefix("a")`, `xs.count` | `upper(s)`, `starts_with(s, "a")`, `len(xs)` | yes |
-| `let q = ok ? 1 : 2` | `let q = match ok { true => 1, false => 2 }` | yes |
 | `let q = xs.map { $0 * 2 }` | `let q = map(xs, v => v * 2)` | no |
 | `guard ok else { return }` | `if !ok { return }` | no |

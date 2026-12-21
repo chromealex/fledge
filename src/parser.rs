@@ -29,6 +29,54 @@ pub struct Parser {
     ifaces: Vec<String>,
     /// blocks and expressions of `checked` and `unchecked`
     modes: Vec<Mode>,
+    /// statements at the top level, which are the body of `main` (spec/script.md)
+    script: Vec<Stmt>,
+    /// each top-level `let` and `var`: how many statements stand above it, its global, the span of the word, and the
+    /// tokens of its value
+    top_lets: Vec<(usize, usize, Span, (usize, usize))>,
+    /// the tokens of the other items, whose names make a top-level `let` a global
+    item_toks: Vec<(usize, usize)>,
+    /// the name of each token that is one, kept for `item_toks` (parsing takes the names out of the tokens), and
+    /// whether it is declared there: a parameter, `let x`, `var x`, `for x`, `x =>`; None for a field name
+    ids: Vec<Option<(Box<str>, bool)>>,
+    /// > 0 inside the branches of a top-level `if target.os == ...`, where only items stand
+    in_branch: usize,
+}
+
+/// The names of the tokens for `Parser::ids`.
+fn names(t: &[Tok]) -> Vec<Option<(Box<str>, bool)>> {
+    let mut open = vec![];
+    let mut out = Vec::with_capacity(t.len());
+    for (k, w) in t.iter().enumerate() {
+        match &w.t {
+            // the parameters of `fn f(` and `fn f[T](`
+            T::P("(") if k >= 2 && (matches!((&t[k - 2].t, &t[k - 1].t), (T::Kw("fn"), T::Id(_))) || matches!(t[k - 1].t, T::P("]")) && open.is_empty()) => open.push("sig"),
+            T::P(b @ ("(" | "[" | "{")) => open.push(*b),
+            T::P(")" | "]" | "}") => {
+                open.pop();
+            }
+            _ => {}
+        }
+        let T::Id(n) = &w.t else {
+            out.push(None);
+            continue;
+        };
+        let prev = if k > 0 { &t[k - 1].t } else { &T::Eof };
+        let next = t.get(k + 1).map_or(&T::Eof, |x| &x.t);
+        let after = matches!(prev, T::P("(" | "," | "{"));
+        if open.last() == Some(&"sig") {
+            // a parameter, also `a` of `a, b: int`
+            out.push(Some((n.as_str().into(), after && matches!(next, T::P(":" | ",")))));
+            continue;
+        }
+        if matches!(next, T::P(":")) && (w.nl || after) && open.last() != Some(&"(") {
+            out.push(None); // a field: `P { x: 1 }`, `struct P { x: int }`
+            continue;
+        }
+        let decl = matches!(prev, T::Kw("let" | "var" | "for")) || matches!(next, T::P("=>"));
+        out.push(Some((n.as_str().into(), decl)));
+    }
+    out
 }
 
 /// The struct of the standard module collections for a type of another language with `n` type arguments.
@@ -150,7 +198,8 @@ impl Parser {
                 }
             }
         }
-        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], in_field: false, in_param: false, fixed: None, depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None, ifaces, modes: vec![] }
+        let ids = names(&t);
+        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], in_field: false, in_param: false, fixed: None, depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None, ifaces, modes: vec![], script: vec![], top_lets: vec![], item_toks: vec![], in_branch: 0, ids }
     }
     fn cur(&self) -> &Tok {
         &self.t[self.i]
@@ -228,7 +277,12 @@ impl Parser {
         let mut p = Prog::default();
         while self.cur().t != T::Eof {
             let start = self.i;
-            if let Err(d) = self.item(&mut p) {
+            let stmts = self.script.len() + self.top_lets.len();
+            let r = self.item(&mut p);
+            if self.script.len() + self.top_lets.len() == stmts {
+                self.item_toks.push((start, self.i));
+            }
+            if let Err(d) = r {
                 self.errs.push(d);
                 self.depth = 0;
                 self.no_struct = false;
@@ -244,6 +298,7 @@ impl Parser {
                 }
             }
         }
+        self.script_main(&mut p);
         p.attrs = std::mem::take(&mut self.done_attrs);
         p.modes = std::mem::take(&mut self.modes);
         for (n, sp) in std::mem::take(&mut self.paths) {
@@ -382,7 +437,7 @@ impl Parser {
             self.where_clause(&mut tps);
             self.canonical(&tps);
             self.clauses(sp, &mut p.contracts)?;
-            let body = self.block()?;
+            let body = self.fn_body(ret.is_some())?;
             let f = Func { name, sp, params, ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default(), has: 0 };
             match tps {
                 Some((tps, ..)) => p.gfuncs.push((tps, f)),
@@ -479,23 +534,102 @@ impl Parser {
                 "write `use shapes` for shapes.fdg, at the top of the file, above everything else"
             };
             self.errs.push(Diag::new("FDG0002", sp.to(self.prev()), m));
-        } else if self.at("if") {
+        } else if self.at("if") && (self.in_branch > 0 || self.at_cfg_if()) {
             self.top_if(p, false)?;
         } else if self.at("let") || self.at("var") {
             let mutable = self.at("var");
-            self.bump();
+            let word = self.bump().sp;
             let (name, sp) = self.ident("a variable name")?;
             let ty = if self.eat(":") { Some(self.ty()?) } else { None };
             self.expect("=", "and a value: a global needs one")?;
+            let from = self.i;
             let val = self.expr()?;
             p.globals.push(Global { name, sp, ty, val, mutable });
+            if self.in_branch == 0 {
+                self.top_lets.push((self.script.len(), p.globals.len() - 1, word, (from, self.i)));
+            }
             if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
                 return Err(self.junk());
             }
+        } else if self.in_branch == 0 && !matches!(self.cur().t, T::P("}" | ")" | "]")) {
+            // a statement: the program is a script, and its statements are the body of `main`
+            let st = self.stmt(false)?;
+            self.script.push(st);
         } else {
             return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn`, `struct`, `enum`, `interface`, `impl`, `const`, `test`, `extern fn` or `link` at the top level, found {}", show(&self.cur().t))));
         }
         Ok(())
+    }
+
+    /// Whether the `if` here is the conditional compilation of items, `if target.os == "ios" {`, or a statement of a
+    /// script: its condition names `target` or `feature(`, or an item follows the `{`.
+    fn at_cfg_if(&self) -> bool {
+        let mut k = self.i + 1;
+        while k + 1 < self.t.len() && !self.t[k].nl && !matches!(self.t[k].t, T::P("{") | T::Eof) {
+            if matches!((&self.t[k].t, &self.t[k + 1].t), (T::Id(a), T::P(b)) if a == "target" && *b == "." || a == "feature" && *b == "(") {
+                return true;
+            }
+            k += 1;
+        }
+        let item = |t: &T| matches!(t, T::Kw("fn" | "struct" | "test") | T::P("@")) || matches!(t, T::Id(w) if matches!(w.as_str(), "enum" | "const" | "extern" | "link" | "interface" | "impl"));
+        matches!(self.t[k].t, T::P("{")) && self.t.get(k + 1).is_some_and(|n| item(&n.t))
+    }
+
+    /// The statements at the top level become `main`, in their order (spec/script.md). A top-level `let` or `var`
+    /// that no function, test or global uses is a local of `main`; the others stay globals, set before `main` runs.
+    fn script_main(&mut self, p: &mut Prog) {
+        let script = std::mem::take(&mut self.script);
+        let lets = std::mem::take(&mut self.top_lets);
+        let Some(first) = script.first().map(|s| s.sp) else { return };
+        if p.funcs.iter().any(|f| f.name == "main" && !f.is_test) {
+            self.errs.push(Diag::new("FDG0002", first, "a file with `fn main` has no statements at the top level; move this into `main`"));
+            return;
+        }
+        // the names the items use, and then the values of the globals among the lets
+        // the names an item uses, less those it declares itself: a parameter `n` is not the script's `n`
+        let names = |t: &[Option<(Box<str>, bool)>], out: &mut std::collections::HashSet<String>| {
+            let own: std::collections::HashSet<&str> = t.iter().flatten().filter(|n| n.1).map(|n| &*n.0).collect();
+            out.extend(t.iter().flatten().filter(|n| !own.contains(&*n.0)).map(|n| n.0.to_string()));
+        };
+        let mut used = std::collections::HashSet::new();
+        for &(a, b) in &self.item_toks {
+            names(&self.ids[a..b], &mut used);
+        }
+        let mut global = vec![false; lets.len()];
+        loop {
+            let mut more = false;
+            for (k, l) in lets.iter().enumerate() {
+                if !global[k] && used.contains(&p.globals[l.1].name) {
+                    global[k] = true;
+                    more = true;
+                    names(&self.ids[l.3 .0..l.3 .1], &mut used);
+                }
+            }
+            if !more {
+                break;
+            }
+        }
+        let n = script.len();
+        let mut at: Vec<Vec<Stmt>> = (0..=n).map(|_| vec![]).collect();
+        let mut gone = vec![false; p.globals.len()];
+        for ((k, g, word, _), _) in lets.into_iter().zip(global).filter(|l| !l.1) {
+            gone[g] = true;
+            let v = &p.globals[g];
+            let k = k.min(n);
+            at[k].push(Stmt { k: SK::Let(v.name.clone(), v.sp, word, v.mutable, v.ty.clone(), v.val.clone(), 0), sp: word.to(v.val.sp) });
+        }
+        let mut body = vec![];
+        for (k, st) in script.into_iter().enumerate() {
+            body.append(&mut at[k]);
+            body.push(st);
+        }
+        body.append(&mut at[n]);
+        let mut k = 0;
+        p.globals.retain(|_| {
+            k += 1;
+            !gone[k - 1]
+        });
+        p.funcs.push(Func { name: "main".into(), sp: first, params: vec![], ret: None, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default(), has: 0 });
     }
 
     /// A top-level `if target.os == "ios" { items } else { items }` (spec/conditional.md): the items of the branch
@@ -523,9 +657,15 @@ impl Parser {
     fn branch(&mut self, p: &mut Prog, take: bool) -> R<()> {
         self.expect("{", "after the condition: if target.os == \"macos\" { fn ... }")?;
         let (mut skip, attrs) = (Prog::default(), self.done_attrs.len());
+        self.in_branch += 1;
         while !self.at("}") && self.cur().t != T::Eof {
-            if take { self.item(p)? } else { self.item(&mut skip)? }
+            let r = if take { self.item(p) } else { self.item(&mut skip) };
+            if r.is_err() {
+                self.in_branch -= 1;
+                r?;
+            }
         }
+        self.in_branch -= 1;
         if !take {
             self.done_attrs.truncate(attrs);
         }
@@ -723,9 +863,9 @@ impl Parser {
             }
             let (params, ret) = self.signature(false)?;
             let mut body = vec![];
-            let has = self.at("{") || !sigs;
+            let has = self.at("{") || self.at("=") || !sigs;
             if has {
-                body = self.block()?;
+                body = self.fn_body(ret.is_some())?;
             } else if !self.semicolons("\n") && !self.at("}") && !self.cur().nl {
                 return Err(self.junk());
             }
@@ -1315,6 +1455,20 @@ impl Parser {
     }
 
     /// Report `;` and skip it. `instead` replaces one that separates things on a line.
+    /// The body of a function: a block, or `= value` for a function that is only that value (spec/functions.md).
+    fn fn_body(&mut self, ret: bool) -> R<Vec<Stmt>> {
+        if !self.at("=") || self.cur().nl {
+            return self.block();
+        }
+        let st = self.bump().sp;
+        let e = self.value()?;
+        let sp = st.to(self.prev());
+        if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl && !self.at("}") {
+            return Err(self.junk());
+        }
+        Ok(vec![Stmt { k: if ret { SK::Return(Some(e)) } else { SK::Expr(e) }, sp }])
+    }
+
     fn semicolons(&mut self, instead: &str) -> bool {
         let found = self.at(";");
         while self.at(";") {
@@ -1821,9 +1975,50 @@ impl Parser {
 
     fn expr(&mut self) -> R<Expr> {
         self.deeper()?;
-        let e = self.bin(1)?;
+        let mut e = self.bin(1)?;
+        if self.at("?") && self.cur().nl && self.depth == 0 {
+            return Err(Diag::new("FDG0002", self.cur().sp, "write `c ? a : b` on one line, or wrap it in ( )"));
+        }
+        if self.at("?") && self.at_ternary() {
+            // `c ? a : b`: a match on the bool c, so every backend already has it
+            let q = self.bump().sp;
+            let a = self.expr()?;
+            let colon = self.expect(":", "between the two values of `c ? a : b`")?;
+            let b = self.expr()?;
+            let sp = e.sp.to(b.sp);
+            let arm = |pk: PK, v: Expr, sp: Span| Arm { pats: vec![Pat { k: pk, sp }], body: vec![], value: Some(v), sp, keys: vec![], rest: false, binds: vec![] };
+            let yes = arm(PK::Lit(ex(EK::Bool(true), q)), a, q);
+            let no = arm(PK::Rest, b, colon);
+            e = ex(EK::Match(Box::new(Match { on: e, arms: vec![yes, no] })), sp);
+        }
         self.nest -= 1;
         Ok(e)
+    }
+    /// Is the `?` here the one of `c ? a : b`, and not `f(x)?`? A value follows on the same line, and then a `:`
+    /// before the expression ends.
+    fn at_ternary(&self) -> bool {
+        let starts = |t: &Tok| !t.nl && matches!(t.t, T::Id(_) | T::Int(_) | T::Float(_) | T::Str(_) | T::Fmt(..) | T::Kw("true" | "false") | T::P("(" | "[" | "!" | "-" | "~"));
+        if !starts(self.next()) {
+            return false;
+        }
+        let (mut depth, mut open) = (0i32, 0);
+        for t in &self.t[self.i + 1..] {
+            if depth == 0 && t.nl && self.depth == 0 {
+                return false;
+            }
+            match t.t {
+                T::P("(" | "[" | "{") => depth += 1,
+                T::P(")" | "]" | "}") if depth == 0 => return false,
+                T::P(")" | "]" | "}") => depth -= 1,
+                T::P("?") if depth == 0 => open += 1,
+                T::P(":") if depth == 0 && open == 0 => return true,
+                T::P(":") if depth == 0 => open -= 1,
+                T::P("," | "=" | "=>") | T::FmtEnd(_) | T::Eof if depth == 0 => return false,
+                T::Eof => return false,
+                _ => {}
+            }
+        }
+        false
     }
 
     fn bin(&mut self, min: u8) -> R<Expr> {
@@ -1938,7 +2133,7 @@ impl Parser {
             if self.cur().nl && self.depth == 0 && !self.at(".") {
                 break;
             }
-            if self.at("?") {
+            if self.at("?") && !self.at_ternary() {
                 // `f(x)?` passes an error on; the checker turns it into a match
                 let q = self.bump().sp;
                 let sp = e.sp.to(q);

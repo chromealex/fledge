@@ -2244,7 +2244,14 @@ impl<'a> Checker<'a> {
                     return;
                 }
                 if !matches!(e.k, EK::Call(..) | EK::CallFn(..)) {
-                    let m = if matches!(e.k, EK::Bin(Op::Eq, ..)) { "this comparison is unused; use `=` to assign" } else { "this value is unused; only calls can stand alone" };
+                    let m = if self.text(s.sp).starts_with('=') {
+                        // `fn f(x: int) = x*x`: the body of a function without a result type
+                        "a function written `= value` returns that value only with its type: fn f(x: int) -> int = x*x"
+                    } else if matches!(e.k, EK::Bin(Op::Eq, ..)) {
+                        "this comparison is unused; use `=` to assign"
+                    } else {
+                        "this value is unused; only calls can stand alone"
+                    };
                     self.err("FDG0008", e.sp, m);
                 } else if matches!(&e.ty, Ty::Handle(TASK, r) if **r != Ty::Void) {
                     let d = Diag::new("FDG0008", e.sp, "the result of this task is unused; keep the task and `wait` for it");
@@ -2640,7 +2647,12 @@ impl<'a> Checker<'a> {
                     });
                 }
                 if !has_err(on) {
-                    let d = Diag::new("FDG0006", sp, format!("the pattern must be {}, found {}", self.name(on), self.name(&e.ty)));
+                    let d = if self.text(sp) == "?" {
+                        // `c ? a : b` is a match on c with the pattern `true` at the `?`
+                        Diag::new("FDG0006", sp, format!("the condition before `?` must be bool, found {}", self.name(on)))
+                    } else {
+                        Diag::new("FDG0006", sp, format!("the pattern must be {}, found {}", self.name(on), self.name(&e.ty)))
+                    };
                     let d = match (on, &e.ty) {
                         (Ty::Int, Ty::Str) => self.as_char(d, e),
                         (Ty::Str, Ty::Int) if self.text(sp).starts_with('\'') => self.conv(d, e, &Ty::Str),

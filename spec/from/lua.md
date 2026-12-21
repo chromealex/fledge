@@ -27,6 +27,6 @@ Static types, `{ }` blocks, arrays from 0, and separate arrays, maps and structs
 | `print(n, s)` | `print($"{n} {s}")` | yes |
 | `let q = tostring(n)`, `tonumber(s)`, `string.format("%d", n)` | `str(n)`, `f64(s)`, `$"{n}"` | yes |
 | `table.insert(xs, 4)`, `table.concat(words, ",")` | `push(xs, 4)`, `join(words, ",")` | yes |
-| `let q = ok and 1 or 2` | `let q = match ok { true => 1, false => 2 }` | no |
+| `let q = ok and 1 or 2` | `let q = ok ? 1 : 2` | no |
 | `let q = s .. "x"` | `let q = s + "x"` | no |
 | `let q = not ok`, `let q = #xs` | `let q = !ok`, `let q = len(xs)` | no |

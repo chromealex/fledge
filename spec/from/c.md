@@ -50,5 +50,4 @@ Link tests with the debug library (`fledge build --lib`, no `--release`): it sto
 | `int q = 5`, `auto q = 5` | `var q: int = 5`, `let q = 5` | yes |
 | `printf("%d %s\n", n, s)` | `print($"{n} {s}")` | yes |
 | `int f(int a) { return a }`, `struct S { int a; }` | `fn f(a: int) -> int { return a }`, `struct S { a: int }` | yes |
-| `let q = n > 0 ? 1 : 2` | `let q = match n > 0 { true => 1, false => 2 }` | yes |
 | `let q = (double)n` | `let q = f64(n)` | no |

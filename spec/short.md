@@ -1,0 +1,73 @@
+# Short forms: scripts, one-value functions, `c ? a : b`
+
+Three ways to write less, for small programs and small functions. Each is the same as a longer form, and every
+backend runs it the same way.
+
+## A script: statements without `fn main`
+
+A file without `fn main` may have statements at the top level. They run in their order, as the body of `main`.
+
+```
+fn fib(n: int) -> int = n<2 ? n : fib(n-1)+fib(n-2)
+
+let n = 30
+print(fib(n))
+for i in 0..3 {
+	print(i)
+}
+```
+
+- Items (`fn`, `struct`, `enum`, `const`, `test`, ...) may stand between the statements; they are not run.
+- A top-level `let` or `var` that a function, a test or a global uses stays a global (spec/globals.md): it is set
+  before `main` runs, in the order of the globals, and so may not use a local of the script. The others are locals
+  of `main`, set where they stand.
+- A file with `fn main` has no statements at the top level (FDG0002).
+- A top-level `if` on `target` or `feature(...)` is conditional compilation (spec/conditional.md); any other `if`
+  is a statement.
+- In a file that another file uses, the statements are that file's own `main`, which runs only when the file is
+  the program itself.
+
+## A function of one value: `fn f(x: int) -> int = value`
+
+```
+struct V {
+	x: f64
+	y: f64
+}
+
+fn add(a: V, b: V) -> V = V { x: a.x+b.x, y: a.y+b.y }
+fn sign(x: int) -> str = match x>0 {
+	true => "plus"
+	false => "minus"
+}
+fn show(v: V) = print($"{v.x},{v.y}")
+
+fn main() {
+	show(add(V { x: 1.0, y: 2.0 }, V { x: 3.0, y: 4.0 }))
+	print(sign(-2))
+}
+```
+
+- `-> T = value` is `-> T { return value }`. The result type is written: nothing infers it.
+- Without `-> T` the value is a call, and the function returns nothing: `fn show(v: V) = print(v.x)`.
+- Generic functions, `requires`, `ensures` and functions of an `impl` take it too: `fn first[T](xs: [T]) -> T = xs[0]`.
+
+## A value chosen by a condition: `c ? a : b`
+
+```
+fn label(n: int) -> str {
+	let kind = n<0 ? "negative" : n==0 ? "zero" : "positive"
+	return $"{n} is {kind}"
+}
+
+fn main() {
+	print(label(-4))
+	print(len([1, 2, 3])>2 ? 1.5 : 0.5)
+}
+```
+
+- `c` must be a bool. Only the chosen side runs. `a` and `b` have one type, as the arms of a `match`.
+- It binds looser than every operator, and groups to the right: `a ? b : c ? d : e` is `a ? b : (c ? d : e)`.
+- It stands anywhere a value does: in arguments, fields, `$"..."` holes. It is written on one line, or inside `( )`.
+- `x?` alone still passes on a none or an error (spec/errors.md); `?` followed by a value on the same line and
+  then `:` is this form.

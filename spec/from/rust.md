@@ -29,7 +29,7 @@ Rust without lifetimes, borrows or methods (traits: `interface`, experimental); 
 | `let mut q = 1`, `let q: Option<i32> = Some(3)`, `let q = parse(s).unwrap()` | `var q = 1`, `let q: int? = 3`, `let q = parse(s)?` | yes |
 | `fn f(a: &str) -> String { a.to_string() }` | `fn f(a: str) -> str { return a }` | yes |
 | `for (i, w) in words.iter().enumerate() { }` | `for i in 0..len(words) { let w = words[i] }` | yes |
-| `let q = n as f64`, `let q = if ok { 1 } else { 2 }` | `f64(n)`, `match ok { true => 1, false => 2 }` | yes |
+| `let q = n as f64`, `let q = if ok { 1 } else { 2 }` | `f64(n)`, `ok ? 1 : 2` | yes |
 | `let q = Point::new(1.0, 2.0)` | `Point { x: 1.0, y: 2.0 }` | yes |
 | `let q = vec![1, 2]`, `let q: Vec<int> = xs.iter().map(\|v\| v * 2).collect()` | `[1, 2]`, `map(xs, v => v * 2)` | no |
 | `impl P { fn len(&self) -> f64 { self.x } }` | `fn len2(p: Point) -> f64 { return p.x }` | no |

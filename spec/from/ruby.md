@@ -23,7 +23,6 @@ Static types, `{ }` blocks, explicit `return`; no classes, symbols or blocks.
 | Habit | Fledge | fix |
 |---|---|---|
 | `let q = s.upcase`, `s.to_i`, `n.to_s`, `xs.size` | `upper(s)`, `int(s)`, `str(n)`, `len(xs)` | yes |
-| `let q = ok ? 1 : 2` | `let q = match ok { true => 1, false => 2 }` | yes |
 | `print(n, s)` | `print($"{n} {s}")` | yes |
 | `let q: int? = nil` | `let q: int? = none` | yes |
 | `xs.each { \|v\| show(v) }` | `for v in xs { show(v) }` | no |
