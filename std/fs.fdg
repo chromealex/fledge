@@ -16,6 +16,7 @@ extern fn _rename(from: str, to: str) -> int = "fdg_fs_rename"
 extern fn _write(path: str, text: str, n: long, append: int) -> int = "fdg_fs_write"
 extern fn _is_link(path: str) -> int = "fdg_fs_is_link"
 extern fn _copy(from: str, to: str) -> int = "fdg_fs_copy"
+extern fn _clone(from: str, to: str) -> int = "fdg_fs_clone"
 extern fn _temp(folder: int) -> int = "fdg_fs_temp"
 extern fn _last_errno() -> int = "fdg_fs_errno"
 extern fn _system(e: int) -> str = "fdg_fs_system"
@@ -177,6 +178,7 @@ fn remove(path: str) -> ! {
 // Copies a file, or a folder with everything in it; replaces files that are there.
 fn copy(from: str, to: str) -> ! {
 	if is_dir(from) {
+		if _clone(from, to)==1 { return }
 		make_dir(to)?
 		for name in list(from)? {
 			copy(join(from, name), join(to, name))?

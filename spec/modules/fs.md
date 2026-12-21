@@ -11,7 +11,7 @@
 | `fs.exists(path)`, `fs.is_dir(path)` | bool |
 | `fs.make_dir(path)` | `!`: makes the folder and those above it; one that exists is fine |
 | `fs.remove(path)` | `!`: removes a file, or a folder with everything in it |
-| `fs.copy(from, to)` | `!`: copies a file, or a folder with everything in it |
+| `fs.copy(from, to)` | `!`: copies a file, or a folder with everything in it (on macOS a new folder of plain files is an APFS clone, as `cp -c`) |
 | `fs.rename(from, to)` | `!`: moves or renames |
 | `fs.write(path, s)`, `fs.append(path, s)` | `!`: replace or add to a file (made if missing); a failure is an error value |
 | `fs.temp_file()`, `fs.temp_dir()` | `str!`: path of a new empty file or folder in the temporary folder |

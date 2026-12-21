@@ -31,6 +31,12 @@ test "folders and files" {
 	fs.rename(fs.join(d, "copy/x.txt"), fs.join(d, "copy/z.txt"))?
 	assert read_file(fs.join(d, "copy/z.txt"))=="hello"&&!fs.exists(fs.join(d, "copy/x.txt"))
 	assert read_file(fs.join(d, "copy/b/c/y.txt"))=="hi"
+	// a change to the copy leaves the original as it was (on macOS the copy may be a clone)
+	fs.write(fs.join(d, "copy/b/c/y.txt"), "changed")?
+	assert read_file(fs.join(d, "a/b/c/y.txt"))=="hi"
+	// into a folder that is there: its other files stay
+	fs.copy(fs.join(d, "a"), fs.join(d, "copy"))?
+	assert read_file(fs.join(d, "copy/b/c/y.txt"))=="hi"&&read_file(fs.join(d, "copy/z.txt"))=="hello"
 	fs.remove(d)?
 	assert !fs.exists(d)
 }

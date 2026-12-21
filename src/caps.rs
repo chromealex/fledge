@@ -101,7 +101,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         _f64_from _bget", 0),
     ("fs", "_list _walk_all _walk_info _stat _kind _is_link _lines", READ),
     ("fs", "_mkdir _unlink _rmdir _rename _write _temp", WRITE),
-    ("fs", "_copy", READ | WRITE),
+    ("fs", "_copy _clone", READ | WRITE),
     ("fs", "_text _item _item_info _error _last_errno _system _line _next_line _lines_close _null", 0),
     ("http", "_send _open _serve _start", NET),
     ("http", "_read _stream_error _close _start_error _port _stop", 0),
