@@ -1,0 +1,61 @@
+// Arrays and maps that grow past 1 MB, where their items move to new pages (on macOS without a copy) and keep
+// their values; two arrays that grow by turns, as a stack does.
+fn stack(n: int) -> long {
+	let a: [long] = []
+	let b: [f64] = []
+	var total: long = 0
+	for i in 0..n {
+		push(a, long(i)*3)
+		push(b, f64(i%100))
+		if i%3==0 {
+			total += pop(a)
+			total += long(pop(b))
+		}
+	}
+	for i in 0..len(a) {
+		total += a[i]%7
+	}
+	return total+long(len(a))+long(len(b))
+}
+
+test "arrays that grow past 1 MB keep their items" {
+	let a: [long] = []
+	for i in 0..600000 {
+		push(a, long(i)*long(i))
+	}
+	assert len(a)==600000
+	assert a[0]==0
+	assert a[131071]==17179607041
+	assert a[262144]==68719476736
+	assert a[599999]==359998800001
+	var s: long = 0
+	for x in a {
+		s += x%1000
+	}
+	assert s==276900000
+	let b = a[100..300000]
+	push(b, 5)
+	assert b[0]==10000&&b[len(b)-1]==5&&len(b)==299901
+}
+
+test "two arrays that grow by turns" {
+	assert stack(400000)==80008133363
+}
+
+test "a map whose entries pass 1 MB" {
+	let m: {int: long} = {}
+	for i in 0..120000 {
+		m[i*7] = long(i)
+	}
+	assert len(m)==120000
+	assert m[0]==0&&m[7*65536]==65536&&m[7*119999]==119999
+	var s: long = 0
+	for k in keys(m) {
+		s += m[k]
+	}
+	assert s==7199940000
+}
+
+fn main() {
+	print(stack(400000))
+}
