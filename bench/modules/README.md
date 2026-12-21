@@ -225,10 +225,10 @@ standard library and is left out. Times are whole processes, so JVM and .NET sta
 
 | | fledge | rust | c | C# | Java | Kotlin | Go | Swift | python | php | js | lua | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| captures | 11 / 100 | 12 / 165 | 35 / 332 | 14 / 131 | 16 / 164 | 11 / 109 | 22 / 150 | 9 / 88 | 7 / 82 | 4 / 75 | 7 / 95 | 7 / 87 | 3 / 69 |
-| ignorecase | 5 / 46 | 7 / 109 | 33 / 290 | 8 / 75 | 9 / 104 | 5 / 62 | 15 / 97 | 3 / 52 | 3 / 49 | 3 / 43 | 2 / 50 | 8 / 75 | 2 / 32 |
-| ips | 5 / 86 | 7 / 140 | 33 / 330 | 8 / 107 | 10 / 149 | 5 / 97 | 15 / 128 | 4 / 93 | 3 / 80 | 3 / 77 | 2 / 85 | 6 / 104 | 2 / 66 |
-| replace | 5 / 58 | 7 / 116 | 30 / 300 | 8 / 85 | 9 / 112 | 5 / 71 | 15 / 106 | 3 / 61 | 3 / 56 | 3 / 56 | 2 / 61 | 3 / 59 | 2 / 42 |
+| captures | 9 / 91 | 12 / 165 | 35 / 332 | 14 / 131 | 16 / 164 | 11 / 109 | 22 / 150 | 9 / 88 | 7 / 82 | 4 / 75 | 7 / 95 | 7 / 87 | 3 / 69 |
+| ignorecase | 3 / 40 | 7 / 109 | 33 / 290 | 8 / 75 | 9 / 104 | 5 / 62 | 15 / 97 | 3 / 52 | 3 / 49 | 3 / 43 | 2 / 50 | 8 / 75 | 2 / 32 |
+| ips | 3 / 80 | 7 / 140 | 33 / 330 | 8 / 107 | 10 / 149 | 5 / 97 | 15 / 128 | 4 / 93 | 3 / 80 | 3 / 77 | 2 / 85 | 6 / 104 | 2 / 66 |
+| replace | 3 / 52 | 7 / 116 | 30 / 300 | 8 / 85 | 9 / 112 | 5 / 71 | 15 / 106 | 3 / 61 | 3 / 56 | 3 / 56 | 2 / 61 | 3 / 59 | 2 / 42 |
 
 Run from
 source: Python re, PHP preg (PCRE2 with its JIT), JavaScript RegExp (Node.js and Bun), Ruby (Onigmo), Lua patterns.
@@ -313,10 +313,10 @@ PHP fgetcsv/fputcsv, Ruby's csv gem. JavaScript and Lua have no CSV reader in th
 
 | | fledge | rust | python | php | ruby |
 |---|---:|---:|---:|---:|---:|
-| parse | 5 / 66 | 8 / 169 | 4 / 65 | 7 / 114 | 3 / 56 |
+| parse | 3 / 57 | 8 / 169 | 4 / 65 | 7 / 114 | 3 / 56 |
 | read | – | 21 / 252 | 15 / 177 | 23 / 294 | 7 / 168 |
-| stream | 16 / 98 | 11 / 135 | 9 / 71 | 10 / 120 | 7 / 58 |
-| write | 10 / 151 | 13 / 216 | 9 / 163 | 9 / 215 | 8 / 147 |
+| stream | 11 / 97 | 11 / 135 | 9 / 71 | 10 / 120 | 7 / 58 |
+| write | 8 / 146 | 13 / 216 | 9 / 163 | 9 / 215 | 8 / 147 |
 
 ## http
 
@@ -852,8 +852,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.6; median of 3 runs. 5 millio
 
 | | fledge | rust | c | python | php | js | lua | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| explog | 9 / 122 | 8 / 133 | 11 / 138 | 8 / 141 | 7 / 129 | 7 / 161 | 9 / 142 | 6 / 96 |
-| trig | 9 / 109 | 8 / 112 | 11 / 127 | 6 / 97 | 7 / 113 | 6 / 113 | 8 / 127 | 6 / 92 |
+| explog | 7 / 116 | 8 / 133 | 11 / 138 | 8 / 141 | 7 / 129 | 7 / 161 | 9 / 142 | 6 / 96 |
+| trig | 7 / 103 | 8 / 112 | 11 / 127 | 6 / 97 | 7 / 113 | 6 / 113 | 8 / 127 | 6 / 92 |
 
 ## random
 
@@ -918,9 +918,9 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.0; median of 3 runs. 50 milli
 
 | | fledge | rust | c | python | php | js | lua | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| floats | 10 / 62 | 11 / 102 | 26 / 333 | 7 / 50 | 8 / 79 | 6 / 60 | 6 / 56 | 5 / 44 |
-| ints | 10 / 59 | 11 / 100 | 34 / 410 | 7 / 50 | 8 / 74 | 6 / 67 | 6 / 57 | 5 / 44 |
-| shuffle | 14 / 77 | 16 / 170 | 46 / 562 | 10 / 74 | 11 / 111 | 17 / 183 | 14 / 149 | 7 / 62 |
+| floats | 8 / 56 | 11 / 102 | 26 / 333 | 7 / 50 | 8 / 79 | 6 / 60 | 6 / 56 | 5 / 44 |
+| ints | 8 / 53 | 11 / 100 | 34 / 410 | 7 / 50 | 8 / 74 | 6 / 67 | 6 / 57 | 5 / 44 |
+| shuffle | 12 / 71 | 16 / 170 | 46 / 562 | 10 / 74 | 11 / 111 | 17 / 183 | 14 / 149 | 7 / 62 |
 
 ## encoding
 
@@ -987,9 +987,9 @@ ASM: base64 and hex have hand-written vector code both ways (std/encoding.c): NE
 
 | | fledge | rust | c | python | php | js | lua | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| base64 | 8 / 63 | 10 / 131 | 56 / 869 | 6 / 68 | 5 / 75 | 5 / 79 | – | 5 / 49 |
-| hex | 8 / 63 | 8 / 115 | 31 / 415 | 6 / 65 | 5 / 73 | 5 / 79 | – | 5 / 51 |
-| numbers | 20 / 170 | 18 / 206 | 29 / 351 | 16 / 150 | 15 / 195 | 13 / 158 | 15 / 142 | 11 / 113 |
+| base64 | 6 / 57 | 10 / 131 | 56 / 869 | 6 / 68 | 5 / 75 | 5 / 79 | – | 5 / 49 |
+| hex | 6 / 57 | 8 / 115 | 31 / 415 | 6 / 65 | 5 / 73 | 5 / 79 | – | 5 / 51 |
+| numbers | 18 / 164 | 18 / 206 | 29 / 351 | 16 / 150 | 15 / 195 | 13 / 158 | 15 / 142 | 11 / 113 |
 
 ## time
 
@@ -1054,9 +1054,9 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.7; median of 3 runs. A millio
 
 | | fledge | rust | c | python | php | js | lua | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| format | 12 / 88 | 12 / 127 | 15 / 149 | 9 / 90 | 9 / 125 | 14 / 333 | 7 / 82 | 7 / 74 |
-| now | 18 / 77 | 18 / 132 | 17 / 146 | 13 / 66 | 15 / 107 | 14 / 88 | – | 10 / 65 |
-| parse | 8 / 83 | 10 / 133 | 22 / 211 | 5 / 80 | 6 / 75 | 6 / 103 | – | 4 / 64 |
+| format | 10 / 82 | 12 / 127 | 15 / 149 | 9 / 90 | 9 / 125 | 14 / 333 | 7 / 82 | 7 / 74 |
+| now | 16 / 71 | 18 / 132 | 17 / 146 | 13 / 66 | 15 / 107 | 14 / 88 | – | 10 / 65 |
+| parse | 9 / 97 | 10 / 133 | 22 / 211 | 5 / 80 | 6 / 75 | 6 / 103 | – | 4 / 64 |
 
 ## unicode
 
@@ -1121,9 +1121,9 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.4; median of 3 runs. Upper an
 
 | | fledge | rust | python | php | js | ruby |
 |---|---:|---:|---:|---:|---:|---:|
-| case | 8 / 59 | 8 / 106 | 6 / 68 | 3 / 63 | 2 / 63 | 2 / 38 |
-| count | 7 / 67 | 8 / 129 | 5 / 80 | 3 / 79 | – | – |
-| nfc | 4 / 35 | 7 / 94 | 3 / 54 | 2 / 39 | 2 / 50 | 1 / 33 |
+| case | 6 / 53 | 8 / 106 | 6 / 68 | 3 / 63 | 2 / 63 | 2 / 38 |
+| count | 9 / 71 | 8 / 129 | 5 / 80 | 3 / 79 | – | – |
+| nfc | 2 / 29 | 7 / 94 | 3 / 54 | 2 / 39 | 2 / 50 | 1 / 33 |
 
 ## vector
 
@@ -2044,70 +2044,70 @@ were building), so differences under ~10% mean little.
 
 ## json
 
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 26.8; best of 5 runs. 10.5 MB, an array of 32,000 user records (gen.py). parse: into dynamic values, then sums. read: straight into structs (json.read([User], text), serde derive; classes or structs filled from parsed values in the interpreters). write: read into structs, then write compact JSON. Lua has no JSON library. Other compiled languages (bench/langs.py): C# System.Text.Json (JsonDocument for parse; records with a source-generated context for read/write, so the same code runs under NativeAOT); Java Jackson 2.20 (readTree; records); Kotlin Jackson with jackson-module-kotlin (data classes); Go encoding/json (into any; structs); Swift Foundation (JSONSerialization; JSONDecoder/JSONEncoder with Codable, encode(to:) written out so that a missing note is written as null); Zig std.json (Value; parseFromSlice into structs; Stringify), with std.heap.smp_allocator. Times are whole processes, so JVM and .NET start-up and JIT warm-up count. 
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.5; best of 5 runs. 10.5 MB, an array of 32,000 user records (gen.py). parse: into dynamic values, then sums. read: straight into structs (json.read([User], text), serde derive; classes or structs filled from parsed values in the interpreters). write: read into structs, then write compact JSON. Lua has no JSON library. Other compiled languages (bench/langs.py): C# System.Text.Json (JsonDocument for parse; records with a source-generated context for read/write, so the same code runs under NativeAOT); Java Jackson 2.20 (readTree; records); Kotlin Jackson with jackson-module-kotlin (data classes); Go encoding/json (into any; structs); Swift Foundation (JSONSerialization; JSONDecoder/JSONEncoder with Codable, encode(to:) written out so that a missing note is written as null); Zig std.json (Value; parseFromSlice into structs; Stringify), with std.heap.smp_allocator. Times are whole processes, so JVM and .NET start-up and JIT warm-up count. 
 
 ### Compiled: run time, seconds
 
-<!-- chart: json-time unit=" s" title="json: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 26.8; best of 5 runs" -->
+<!-- chart: json-time unit=" s" title="json: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.5; best of 5 runs" -->
 ![json: run time, compiled](../charts/json-time.svg)
 
 | | fledge --release | fledge | rust | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| parse | 0.0474 | 0.0702 | 0.0839 | 0.106 | 🟢 **0.0318** | 🔴 0.264 | 🔴 0.267 | 0.127 | 0.142 | 0.0789 |
-| read | 🟢 **0.0289** | 0.0533 | 0.0324 | 0.154 | 0.0693 | 0.281 | 🔴 0.506 | 0.0568 | 0.17 | 0.0357 |
-| write | 0.0572 | 0.0998 | 🟢 **0.0418** | 0.19 | 0.0904 | 0.345 | 🔴 0.566 | 0.0815 | 0.348 | 0.0553 |
+| parse | 0.0334 | 0.0427 | 0.0695 | 0.0942 | 🟢 **0.0282** | 0.206 | 🔴 0.222 | 0.119 | 0.13 | 0.065 |
+| read | 🟢 **0.0236** | 0.0348 | 0.0318 | 0.145 | 0.0628 | 0.238 | 🔴 0.44 | 0.0564 | 0.163 | 0.0342 |
+| write | 🟢 **0.029** | 0.0433 | 0.0383 | 0.174 | 0.084 | 0.285 | 🔴 0.483 | 0.0763 | 0.33 | 0.053 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: json-memory unit=" MB" title="json: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 26.8; best of 5 runs" -->
+<!-- chart: json-memory unit=" MB" title="json: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.5; best of 5 runs" -->
 ![json: peak memory, compiled](../charts/json-memory.svg)
 
 | | fledge --release | fledge | rust | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| parse | 68.6 | 68.8 | 68.2 | 62.0 | 🟢 **25.5** | 🔴 197.2 | 🔴 194.0 | 68.0 | 60.6 | 103.8 |
-| read | 33.4 | 33.5 | 🟢 **26.3** | 78.0 | 42.2 | 144.9 | 🔴 191.8 | 40.5 | 73.3 | 32.0 |
-| write | 77.5 | 77.5 | 🟢 **34.2** | 100.8 | 66.8 | 190.9 | 🔴 208.8 | 57.9 | 126.4 | 45.0 |
+| parse | 58.0 | 58.0 | 67.8 | 61.1 | 🟢 **25.4** | 🔴 193.5 | 🔴 193.6 | 69.1 | 60.2 | 103.8 |
+| read | 🟢 **25.3** | 🟢 **25.2** | 26.1 | 77.4 | 42.3 | 141.4 | 🔴 184.9 | 40.6 | 73.0 | 32.0 |
+| write | 🟢 **34.1** | 🟢 **34.0** | 🟢 **34.0** | 102.1 | 68.0 | 185.5 | 🔴 204.1 | 58.0 | 126.3 | 45.0 |
 
 ### Compiled: size of the program, KB
 
-<!-- chart: json-size unit=" KB" title="json: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 26.8; best of 5 runs" -->
+<!-- chart: json-size unit=" KB" title="json: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.5; best of 5 runs" -->
 ![json: program size](../charts/json-size.svg)
 
 | | fledge --release | fledge | rust | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| parse | 108 | 72 | 485 | 6 | 1385 | 🟢 **1** | 🔴 5743 | 3680 | 54 | 577 |
-| read | 129 | 89 | 545 | 31 | 2341 | 🟢 **4** | 🔴 5749 | 3680 | 73 | 597 |
-| write | 148 | 90 | 546 | 30 | 2422 | 🟢 **3** | 🔴 5748 | 3680 | 72 | 632 |
+| parse | 119 | 127 | 485 | 6 | 1385 | 🟢 **1** | 🔴 5743 | 3680 | 54 | 577 |
+| read | 169 | 128 | 545 | 31 | 2341 | 🟢 **4** | 🔴 5749 | 3680 | 73 | 597 |
+| write | 184 | 146 | 546 | 30 | 2422 | 🟢 **3** | 🔴 5748 | 3680 | 72 | 632 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: json-interp-time unit=" s" title="json: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 26.8; best of 5 runs" -->
+<!-- chart: json-interp-time unit=" s" title="json: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.5; best of 5 runs" -->
 ![json: run time, interpreters](../charts/json-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| parse | 🔴 0.284 | 0.078 | 0.115 | 0.121 | 0.123 | 🟢 **0.0416** | 0.108 |
-| read | 🔴 0.25 | 0.0637 | 0.204 | 0.124 | 0.112 | 🟢 **0.0403** | 0.147 |
-| write | 🔴 0.383 | 0.113 | 0.358 | 0.153 | 0.14 | 🟢 **0.0511** | 0.2 |
+| parse | 🔴 0.232 | 0.063 | 0.0987 | 0.102 | 0.0981 | 🟢 **0.0346** | 0.0916 |
+| read | 🔴 0.202 | 0.058 | 0.177 | 0.118 | 0.101 | 🟢 **0.0367** | 0.134 |
+| write | 0.25 | 0.0701 | 🔴 0.306 | 0.131 | 0.121 | 🟢 **0.0454** | 0.179 |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: json-interp-memory unit=" MB" title="json: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 26.8; best of 5 runs" -->
+<!-- chart: json-interp-memory unit=" MB" title="json: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.5; best of 5 runs" -->
 ![json: peak memory, interpreters](../charts/json-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| parse | 73.3 | 80.5 | 66.7 | 🔴 93.4 | 🔴 95.4 | 🟢 **61.6** | 🟢 **63.5** |
-| read | 🟢 **38.6** | 46.5 | 76.0 | 94.2 | 🔴 103.8 | 71.8 | 79.5 |
-| write | 🟢 **84.8** | 90.9 | 92.3 | 102.7 | 🔴 117.3 | 88.0 | 110.8 |
+| parse | 65.8 | 75.4 | 66.2 | 92.8 | 🔴 100.8 | 🟢 **61.7** | 🟢 **63.6** |
+| read | 🟢 **32.2** | 44.7 | 75.6 | 93.3 | 🔴 102.0 | 72.4 | 79.5 |
+| write | 🟢 **40.8** | 53.8 | 92.1 | 101.8 | 🔴 108.1 | 88.2 | 🔴 107.6 |
 
 ### Size of the source: lines / tokens
 
 | | fledge | rust | C# | Java | Kotlin | Go | Swift | Zig | python | php | js | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| parse | 22 / 166 | 10 / 194 | 12 / 126 | 17 / 171 | 8 / 108 | 26 / 178 | 10 / 106 | 21 / 314 | 4 / 78 | 9 / 102 | 8 / 88 | 3 / 80 |
-| read | 23 / 142 | 29 / 254 | 10 / 178 | 16 / 244 | 12 / 186 | 40 / 263 | 20 / 157 | 36 / 368 | 24 / 164 | 22 / 230 | 28 / 222 | 8 / 164 |
-| write | 21 / 97 | 25 / 195 | 15 / 183 | 15 / 192 | 13 / 162 | 38 / 246 | 33 / 302 | 31 / 338 | 25 / 178 | 16 / 184 | 23 / 192 | 8 / 158 |
+| parse | 20 / 152 | 10 / 194 | 12 / 126 | 17 / 171 | 8 / 108 | 26 / 178 | 10 / 106 | 21 / 314 | 4 / 78 | 9 / 102 | 8 / 88 | 3 / 80 |
+| read | 21 / 128 | 29 / 254 | 10 / 178 | 16 / 244 | 12 / 186 | 40 / 263 | 20 / 157 | 36 / 368 | 24 / 164 | 22 / 230 | 28 / 222 | 8 / 164 |
+| write | 19 / 91 | 25 / 195 | 15 / 183 | 15 / 192 | 13 / 162 | 38 / 246 | 33 / 302 | 31 / 338 | 25 / 178 | 16 / 184 | 23 / 192 | 8 / 158 |
 
 ## config
 
@@ -2167,8 +2167,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.9; median of 3 runs. toml: 2.
 
 | | fledge | rust | python | php | js | lua | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| env | 7 / 74 | 11 / 110 | 15 / 172 | 22 / 251 | 15 / 252 | 16 / 278 | 11 / 176 |
-| toml | 25 / 146 | 33 / 275 | 5 / 84 | – | 8 / 88 | – | – |
+| env | 5 / 65 | 11 / 110 | 15 / 172 | 22 / 251 | 15 / 252 | 16 / 278 | 11 / 176 |
+| toml | 23 / 132 | 33 / 275 | 5 / 84 | – | 8 / 88 | – | – |
 
 ## fs
 
@@ -2350,8 +2350,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.3; median of 3 runs. text: 20
 
 | | fledge | rust | python | php | js | ruby |
 |---|---:|---:|---:|---:|---:|---:|
-| jsonl | 11 / 101 | 25 / 376 | 14 / 177 | 8 / 172 | 8 / 145 | 9 / 140 |
-| text | 14 / 116 | 15 / 194 | 11 / 132 | 20 / 228 | 14 / 201 | 13 / 97 |
+| jsonl | 14 / 127 | 25 / 376 | 14 / 177 | 8 / 172 | 8 / 145 | 9 / 140 |
+| text | 17 / 142 | 15 / 194 | 11 / 132 | 20 / 228 | 14 / 201 | 13 / 97 |
 
 ## cli
 
@@ -2411,8 +2411,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 19.1; median of 3 runs. parse: 1
 
 | | fledge | rust | python | js | ruby |
 |---|---:|---:|---:|---:|---:|
-| help | 17 / 228 | 29 / 212 | 14 / 265 | – | 15 / 206 |
-| parse | 27 / 405 | 31 / 365 | 18 / 372 | 17 / 314 | 21 / 417 |
+| help | 15 / 222 | 29 / 212 | 14 / 265 | – | 15 / 206 |
+| parse | 25 / 399 | 31 / 365 | 18 / 372 | 17 / 314 | 21 / 417 |
 
 
 ## collections
@@ -2493,12 +2493,12 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.9; best of 5 runs. One worklo
 
 | | fledge | rust | c++ | C# | Java | Kotlin | Go | Swift | Zig | python | php | js | lua | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| counter | 14 / 94 | 16 / 174 | 19 / 199 | 11 / 130 | 17 / 193 | 11 / 101 | 20 / 147 | 8 / 101 | 24 / 346 | 7 / 74 | 11 / 118 | 9 / 123 | 11 / 158 | 7 / 57 |
-| deque | 18 / 112 | 18 / 141 | 13 / 159 | 18 / 140 | 20 / 162 | 11 / 105 | 26 / 164 | 10 / 106 | 18 / 253 | 12 / 90 | 10 / 147 | – | – | 9 / 84 |
-| heap | 24 / 138 | 24 / 192 | 23 / 206 | 18 / 159 | 21 / 166 | 20 / 133 | 37 / 309 | 17 / 123 | 27 / 301 | 18 / 103 | 18 / 168 | – | – | – |
-| lru | 16 / 109 | 75 / 683 | 28 / 244 | 24 / 194 | 22 / 178 | 14 / 135 | 29 / 188 | 66 / 453 | 79 / 856 | 16 / 90 | 19 / 166 | – | – | 16 / 88 |
-| set | 21 / 141 | 21 / 173 | 20 / 176 | 19 / 167 | 21 / 191 | 18 / 127 | 22 / 164 | 16 / 124 | 24 / 302 | 15 / 100 | 17 / 166 | 16 / 140 | 17 / 145 | 17 / 98 |
-| sorted_map | 35 / 261 | 33 / 314 | 30 / 330 | 38 / 363 | 36 / 328 | 35 / 237 | 42 / 340 | – | – | – | – | – | – | – |
+| counter | 12 / 88 | 16 / 174 | 19 / 199 | 11 / 130 | 17 / 193 | 11 / 101 | 20 / 147 | 8 / 101 | 24 / 346 | 7 / 74 | 11 / 118 | 9 / 123 | 11 / 158 | 7 / 57 |
+| deque | 16 / 103 | 18 / 141 | 13 / 159 | 18 / 140 | 20 / 162 | 11 / 105 | 26 / 164 | 10 / 106 | 18 / 253 | 12 / 90 | 10 / 147 | – | – | 9 / 84 |
+| heap | 22 / 129 | 24 / 192 | 23 / 206 | 18 / 159 | 21 / 166 | 20 / 133 | 37 / 309 | 17 / 123 | 27 / 301 | 18 / 103 | 18 / 168 | – | – | – |
+| lru | 14 / 100 | 75 / 683 | 28 / 244 | 24 / 194 | 22 / 178 | 14 / 135 | 29 / 188 | 66 / 453 | 79 / 856 | 16 / 90 | 19 / 166 | – | – | 16 / 88 |
+| set | 19 / 132 | 21 / 173 | 20 / 176 | 19 / 167 | 21 / 191 | 18 / 127 | 22 / 164 | 16 / 124 | 24 / 302 | 15 / 100 | 17 / 166 | 16 / 140 | 17 / 145 | 17 / 98 |
+| sorted_map | 33 / 237 | 33 / 314 | 30 / 330 | 38 / 363 | 36 / 328 | 35 / 237 | 42 / 340 | – | – | – | – | – | – | – |
 
 Where Fledge loses, and why: `deque` and `heap` return `T?` from every pop; a `T?` of a number is now a value
 (spec/values.md), a tag and the number in registers, no longer a 16-byte box in the arena (deque was 1.3× Rust with

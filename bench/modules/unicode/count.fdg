@@ -1,13 +1,11 @@
 // Code points, display width and letters of 16 MB of text in nine scripts.
 use unicode
 
-fn main() {
-	let text = read_file(args()[0]+"/text.txt")
-	print(unicode.len(text))
-	print(unicode.width(text))
-	var letters = 0
-	for c in unicode.scan(text) {
-		if unicode.is_letter(c) { letters += 1 }
-	}
-	print(letters)
+let text = read_file(args()[0]+"/text.txt")
+print(unicode.len(text))
+print(unicode.width(text))
+var letters = 0
+for c in unicode.scan(text) {
+	if unicode.is_letter(c) { letters += 1 }
 }
+print(letters)

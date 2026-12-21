@@ -1,20 +1,18 @@
 // Reads the wall clock and the monotonic clock 10 million times each.
 use time
 
-fn main() {
-	var recent = 0
-	var ok = 0
-	var last: long = 0
-	for i in 0..10_000_000 {
-		if time.now()>1_600_000_000_000 {
-			recent += 1
-		}
-		let m = time.monotonic()
-		if m>=last {
-			ok += 1
-		}
-		last = m
+var recent = 0
+var ok = 0
+var last: long = 0
+for i in 0..10_000_000 {
+	if time.now()>1_600_000_000_000 {
+		recent += 1
 	}
-	print(recent)
-	print(ok)
+	let m = time.monotonic()
+	if m>=last {
+		ok += 1
+	}
+	last = m
 }
+print(recent)
+print(ok)

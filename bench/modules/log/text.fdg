@@ -2,20 +2,18 @@
 use fs
 use log
 
-fn main() {
-	let path = args()[0]+"/text.log"
-	write_file(path, "")
-	log.to_file(path)?
-	for i in 0..200000 {
-		if i%4==0 {
-			log.debug("skipped "+str(i))
-		} else {
-			log.with(log.Info, "request done", {"n": str(i)})
-		}
+let path = args()[0]+"/text.log"
+write_file(path, "")
+log.to_file(path)?
+for i in 0..200000 {
+	if i%4==0 {
+		log.debug("skipped "+str(i))
+	} else {
+		log.with(log.Info, "request done", {"n": str(i)})
 	}
-	var n = 0
-	let l = fs.lines(path)?
-	for line in l { n += 1 }
-	if fs.err(l)!="" { fail(fs.err(l)) }
-	print(n)
 }
+var n = 0
+let l = fs.lines(path)?
+for line in l { n += 1 }
+if fs.err(l)!="" { fail(fs.err(l)) }
+print(n)

@@ -2,12 +2,10 @@
 use fs
 use time
 
-fn main() {
-	var sum: long = 0
-	let l = fs.lines(args()[0]+"/times.txt")?
-	for line in l {
-		sum += time.parse(line, "%Y-%m-%dT%H:%M:%S%z")?/1000
-	}
-	if fs.err(l)!="" { fail(fs.err(l)) }
-	print(sum)
+var sum: long = 0
+let l = fs.lines(args()[0]+"/times.txt")?
+for line in l {
+	sum += time.parse(line, "%Y-%m-%dT%H:%M:%S%z")?/1000
 }
+if fs.err(l)!="" { fail(fs.err(l)) }
+print(sum)

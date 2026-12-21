@@ -1,29 +1,27 @@
 // Parses 100,000 command lines against 8 options; prints a checksum of what it found.
 use cli
 
-fn main() {
-	let o = cli.options("tool", "a tool with options")
-	cli.flag(o, "verbose", "v", "say more")
-	cli.flag(o, "force", "f", "overwrite files")
-	cli.flag(o, "dry-run", "n", "change nothing")
-	cli.value(o, "output", "o", "out.txt", "where to write")
-	cli.value(o, "jobs", "j", "4", "jobs at once")
-	cli.value(o, "level", "l", "info", "log level")
-	cli.arg(o, "input", "file to read")
-	cli.rest(o, "more", "more files")
-	var sum = 0
-	for i in 0..100000 {
-		let words = ["-v", "--output", "o"+str(i%10)+".txt", "-j", str(i%8), "in.txt"]
-		if i%2==0 {
-			push(words, "--force")
-			push(words, "--level=debug")
-			push(words, "extra.txt")
-		}
-		let p = cli.parse_args(o, words)?
-		sum += len(p.values["output"])+int(p.values["jobs"])+len(p.values["level"])+len(p.rest)
-		if p.values["input"]=="in.txt" { sum += 1 }
-		if p.flags["force"] { sum += 1 }
-		if p.flags["verbose"] { sum += 1 }
+let o = cli.options("tool", "a tool with options")
+cli.flag(o, "verbose", "v", "say more")
+cli.flag(o, "force", "f", "overwrite files")
+cli.flag(o, "dry-run", "n", "change nothing")
+cli.value(o, "output", "o", "out.txt", "where to write")
+cli.value(o, "jobs", "j", "4", "jobs at once")
+cli.value(o, "level", "l", "info", "log level")
+cli.arg(o, "input", "file to read")
+cli.rest(o, "more", "more files")
+var sum = 0
+for i in 0..100000 {
+	let words = ["-v", "--output", "o"+str(i%10)+".txt", "-j", str(i%8), "in.txt"]
+	if i%2==0 {
+		push(words, "--force")
+		push(words, "--level=debug")
+		push(words, "extra.txt")
 	}
-	print(sum)
+	let p = cli.parse_args(o, words)?
+	sum += len(p.values["output"])+int(p.values["jobs"])+len(p.values["level"])+len(p.rest)
+	if p.values["input"]=="in.txt" { sum += 1 }
+	if p.flags["force"] { sum += 1 }
+	if p.flags["verbose"] { sum += 1 }
 }
+print(sum)

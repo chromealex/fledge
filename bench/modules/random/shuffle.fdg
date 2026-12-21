@@ -1,16 +1,14 @@
 // Shuffles 10 million numbers five times and picks from them; prints the sum, which shuffling keeps.
 use random
 
-fn main() {
-	random.seed(1)
-	let items = range(0, 10_000_000)
-	for k in 0..5 {
-		random.shuffle(items)
-	}
-	var picked: long = 0
-	for k in 0..1_000_000 {
-		picked += random.pick(items)
-	}
-	print(sum(items))
-	print(picked>0)
+random.seed(1)
+let items = range(0, 10_000_000)
+for k in 0..5 {
+	random.shuffle(items)
 }
+var picked: long = 0
+for k in 0..1_000_000 {
+	picked += random.pick(items)
+}
+print(sum(items))
+print(picked>0)
