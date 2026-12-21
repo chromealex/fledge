@@ -335,9 +335,9 @@ Go gets `GOMAXPROCS`; Zig has a thread per connection, so it is not held to one 
 without packages (SwiftNIO, Vapor, Hummingbird), which were left out for disk space; it is only a client.
 Their clients: C# `HttpClient`, Java and Kotlin `java.net.http.HttpClient`, Go `net/http`, Swift `URLSession`, Zig
 `std.http.Client`, each reading the whole body into memory, as Rust's ureq does.
-Client: 10 downloads of 64 MB from a local Node server; `c` is the curl
-command, Python urllib, Ruby Net::HTTP, PHP the curl extension, Node and Bun `fetch`. Fledge keeps every body it
-read until the program ends (loops do not free data above 4 KB), hence the peak memory.
+Client: 10 downloads of 64 MB from a local Node server; `c` is libcurl
+keeping each body in a buffer (download.c), Python urllib, Ruby Net::HTTP, PHP the curl extension, Node and Bun
+`fetch`. Every program keeps each whole body in memory.
 
 Apple M3 Ultra, macOS 15.6, 2026-12-21, load about 11 (other agents). Servers: 1 thread(s) where they have threads; load from 4 wrk processes at once, 2 threads each, 64 connections in all, 5 s per run, best of 1. Downloads: 10 x 64 MB from a local Node server, best of 3.
 

@@ -86,6 +86,9 @@ def builds():
     sh(["clang", "-O2", "-w", "-o", c, os.path.join(HERE, "server.c"), os.path.join(ROOT, "src", "runtime.c"),
         os.path.join(ROOT, "std", "http.c"), os.path.join(ROOT, "std", "inflate.c"), "-lm", "-lpthread"] + ([] if IS_MAC else ["-ldl"]))
     out[("c", "server")] = c
+    c = os.path.join(TMP, "c_download")
+    sh(["clang", "-O2", "-w", "-o", c, os.path.join(HERE, "download.c"), "-lcurl"])
+    out[("c", "download")] = c
     out[("rust", "server")] = os.path.join(rs, "server")
     out[("rust", "download")] = os.path.join(rs, "download")
     for lang in langs.available():
@@ -142,7 +145,7 @@ def clients(b, url):
         "fledge --release": ([b[("fledge --release", "download")], url, n], h("download.fdg")),
         "fledge": ([b[("fledge", "download")], url, n], h("download.fdg")),
         "rust": ([b[("rust", "download")], url, n], h("rust/src/download.rs")),
-        "c": (["sh", "-c", f"for i in $(seq {n}); do curl -s -o /dev/null {url}; done; echo {N_DOWN * (MB << 20)}"], None),
+        "c": ([b[("c", "download")], url, n], h("download.c")),
     }
     for lang in langs.COLS:
         if (lang, "download") in b:

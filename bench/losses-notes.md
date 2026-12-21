@@ -170,10 +170,6 @@ llm, postgres on main e18b25d9). Each item says what the other program does diff
   waiting for PostgreSQL: one query at a time on each of its 56 connections. axum's tokio-postgres pipelines the
   queries of many requests on one connection. More HTTP threads did not help (61,000 against 64,000 requests a second
   for db). The server's memory is a win (36 MB against axum's 45).
-- **http client, memory.** The C entry is `curl -o /dev/null`, which keeps no byte of the body. The Fledge program
-  keeps each 64 MB answer as a text, as the Rust, Go and Zig programs do: 66 MB, the least of those (Go 196, Rust
-  427). Since 21 December std/http.c has an HTTP/1.1 client of its own (libcurl only for proxies, other schemes and
-  https on Windows), which writes a body of known length straight into its text: 6.4 GB/s, the first.
 - **mail, llm: won, size left.** With the clients of their own, mail takes 1.7 MB (Rust 2.0) and llm calls 2.6
   (Rust 3.6); llm stream 7.2 MB (Rust 13.7) since the planner frees the rounds of a loop that calls a function value
   that keeps nothing (d60d6e13). Program size stays above C's, which links the system libcurl as a library.
