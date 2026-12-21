@@ -106,7 +106,7 @@ taken off.
 
 | | fledge --release | fledge | c | rust |
 |---|---:|---:|---:|---:|
-| calls | 35 | 55 | 🟢 **33** | 🔴 444 |
+| calls | 🟢 **35** | 55 | 🟢 **33** | 🔴 444 |
 
 ### c, compiled: size of the source, lines / tokens
 
@@ -192,10 +192,10 @@ standard library and is left out. Times are whole processes, so JVM and .NET sta
 
 | | fledge --release | fledge | rust | c | C# | C# AOT | Java | Kotlin | Go | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| captures | 119 | 127 | 1731 | 34 | 8 | 1515 | 🟢 **1** | 🔴 5743 | 2786 | 56 |
-| ignorecase | 103 | 127 | 1730 | 34 | 8 | 1499 | 🟢 **1** | 🔴 5742 | 2769 | 53 |
-| ips | 103 | 127 | 1729 | 33 | 8 | 1369 | 🟢 **1** | 🔴 5742 | 2769 | 53 |
-| replace | 152 | 127 | 1732 | 33 | 8 | 1742 | 🟢 **1** | 🔴 5742 | 2769 | 53 |
+| captures | 119 | 127 | 1731 | 34 | 🟢 **8** | 1515 | 🟢 **1** | 🔴 5743 | 2786 | 56 |
+| ignorecase | 103 | 127 | 1730 | 34 | 🟢 **8** | 1499 | 🟢 **1** | 🔴 5742 | 2769 | 53 |
+| ips | 103 | 127 | 1729 | 33 | 🟢 **8** | 1369 | 🟢 **1** | 🔴 5742 | 2769 | 53 |
+| replace | 152 | 127 | 1732 | 33 | 🟢 **8** | 1742 | 🟢 **1** | 🔴 5742 | 2769 | 53 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -817,8 +817,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 7.6; best of 5 runs. 5 million p
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| explog | 35 | 38 | 🔴 425 | 🟢 **33** |
-| trig | 35 | 38 | 🔴 425 | 🟢 **33** |
+| explog | 🟢 **35** | 🟢 **38** | 🔴 425 | 🟢 **33** |
+| trig | 🟢 **35** | 🟢 **38** | 🔴 425 | 🟢 **33** |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -880,7 +880,7 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 8.6; best of 5 runs. 50 million 
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| floats | 🟢 **34** | 38 | 🔴 425 | 🟢 **33** |
+| floats | 🟢 **34** | 🟢 **38** | 🔴 425 | 🟢 **33** |
 | ints | 🟢 **34** | 54 | 🔴 425 | 🟢 **33** |
 | shuffle | 69 | 91 | 🔴 425 | 🟢 **33** |
 
@@ -951,7 +951,7 @@ ASM: base64 and hex have hand-written vector code both ways (std/encoding.c): NE
 |---|---:|---:|---:|---:|
 | base64 | 70 | 92 | 🔴 446 | 🟢 **33** |
 | hex | 70 | 91 | 🔴 445 | 🟢 **33** |
-| numbers | 37 | 74 | 🔴 425 | 🟢 **33** |
+| numbers | 🟢 **37** | 74 | 🔴 425 | 🟢 **33** |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -1017,7 +1017,7 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 11.9; best of 5 runs. A million 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
 | format | 68 | 89 | 🔴 461 | 🟢 **33** |
-| now | 35 | 56 | 🔴 426 | 🟢 **33** |
+| now | 🟢 **35** | 56 | 🔴 426 | 🟢 **33** |
 | parse | 87 | 74 | 🔴 484 | 🟢 **33** |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
@@ -1388,7 +1388,7 @@ Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust)
 
 | | fledge --release | fledge | c | rust |
 |---|---:|---:|---:|---:|
-| snd | 68 | 🔴 453 | 🟢 **33** | 🔴 444 |
+| snd | 68 | 🔴 453 | 🟢 **33** | 444 |
 
 ### audio: size of the source
 
@@ -2066,7 +2066,7 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.5; best of 5 runs. 10.5 MB, a
 
 | | fledge --release | fledge | rust | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| parse | 119 | 94 | 485 | 6 | 1385 | 🟢 **1** | 🔴 5743 | 3680 | 54 | 577 |
+| parse | 119 | 94 | 485 | 🟢 **6** | 1385 | 🟢 **1** | 🔴 5743 | 3680 | 54 | 577 |
 | read | 169 | 111 | 545 | 31 | 2341 | 🟢 **4** | 🔴 5749 | 3680 | 73 | 597 |
 | write | 184 | 112 | 546 | 30 | 2422 | 🟢 **3** | 🔴 5748 | 3680 | 72 | 632 |
 
@@ -2131,7 +2131,7 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.6; best of 5 runs. toml: 2.5 M
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| env | 🟢 **119** | 127 | 🔴 467 |
+| env | 🟢 **119** | 🟢 **127** | 🔴 467 |
 | toml | 299 | 🟢 **163** | 🔴 668 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
@@ -2253,8 +2253,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 13.3; median of 5 runs. spawn: r
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| capture | 🟢 **69** | 76 | 🔴 468 |
-| spawn | 🟢 **69** | 76 | 🔴 466 |
+| capture | 🟢 **69** | 🟢 **76** | 🔴 468 |
+| spawn | 🟢 **69** | 🟢 **76** | 🔴 466 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -2314,8 +2314,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 14.0; best of 5 runs. text: 200,
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| jsonl | 🟢 **120** | 128 | 🔴 486 |
-| text | 🟢 **120** | 128 | 🔴 487 |
+| jsonl | 🟢 **120** | 🟢 **128** | 🔴 486 |
+| text | 🟢 **120** | 🟢 **128** | 🔴 487 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -2375,8 +2375,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 5.6; best of 5 runs. parse: 100,
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| help | 🟢 **103** | 108 | 🔴 629 |
-| parse | 🟢 **103** | 109 | 🔴 787 |
+| help | 🟢 **103** | 🟢 **108** | 🔴 629 |
+| parse | 🟢 **103** | 🟢 **109** | 🔴 787 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -2445,12 +2445,12 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 8.3; best of 5 runs. One workloa
 
 | | fledge --release | fledge | rust | c++ | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| counter | 87 | 74 | 444 | 35 | 6 | 1499 | 🟢 **1** | 🔴 5743 | 2358 | 56 | 535 |
-| deque | 51 | 56 | 426 | 34 | 5 | 1207 | 🟢 **1** | 🔴 5742 | 2357 | 438 | 517 |
-| heap | 51 | 56 | 426 | 34 | 5 | 1207 | 🟢 **1** | 🔴 5743 | 2358 | 229 | 517 |
-| lru | 53 | 56 | 443 | 35 | 6 | 1207 | 🟢 **2** | 🔴 5744 | 2357 | 56 | 538 |
-| set | 51 | 55 | 426 | 34 | 5 | 1207 | 🟢 **1** | 🔴 5743 | 2357 | 52 | 517 |
-| sorted_map | 70 | 56 | 442 | 33 | 6 | 1223 | 🟢 **2** | 🔴 5743 | 2393 | – | – |
+| counter | 87 | 74 | 444 | 35 | 🟢 **6** | 1499 | 🟢 **1** | 🔴 5743 | 2358 | 56 | 535 |
+| deque | 51 | 56 | 426 | 34 | 🟢 **5** | 1207 | 🟢 **1** | 🔴 5742 | 2357 | 438 | 517 |
+| heap | 51 | 56 | 426 | 34 | 🟢 **5** | 1207 | 🟢 **1** | 🔴 5743 | 2358 | 229 | 517 |
+| lru | 53 | 56 | 443 | 35 | 🟢 **6** | 1207 | 🟢 **2** | 🔴 5744 | 2357 | 56 | 538 |
+| set | 51 | 55 | 426 | 34 | 🟢 **5** | 1207 | 🟢 **1** | 🔴 5743 | 2357 | 52 | 517 |
+| sorted_map | 70 | 56 | 442 | 33 | 🟢 **6** | 1223 | 🟢 **2** | 🔴 5743 | 2393 | – | – |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 

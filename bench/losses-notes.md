@@ -79,6 +79,8 @@ variant, measured inside the program: making the text 35 against 26 ms, counting
 
 ### Program size
 
+Since 21 December 2026 sizes of built programs are compared in pages of 16 KB (owner's choice; bench/marks.py, bench/losses.py): the small programs below now tie with C, since both take three pages. What follows explains the exact sizes.
+
 Measured 21 December 2026 on main with the three size changes of that day (M3 Ultra, macOS 15.6, `ls -l`, KB of 1,024 bytes).
 
 **Small programs against C and hand-written assembly** (README fib, sieve, matmul, n-body, collatz, pipeline; modules c,

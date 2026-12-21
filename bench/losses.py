@@ -97,6 +97,10 @@ class Row:
         target = self.best(self.others)
         if value == target:
             return "equal"
+        per_kb = self.kind == "Program size" and marks.size_table(self.table, self.task)
+        if per_kb:  # in pages (marks.PAGE)
+            a, b = marks.pages(value, per_kb), marks.pages(target, per_kb)
+            return "narrow win" if a == b and value < target else "narrow loss" if a == b else "win" if a < b else "loss"
         close = marks.ties(value, target, marks.TOL, self.higher)
         if (value > target) == self.higher:
             return "narrow win" if close else "win"
@@ -286,6 +290,7 @@ See the separate counts below for each mode. A fast build can win while release 
 
 For 1.0, run `python3 bench/losses.py --require-first --allow-ties`. Every comparison must win or tie.
 A tie includes equality and either narrow result, up to 3% of the larger magnitude as in `marks.py`.
+Program sizes tie when they take as many pages of 16 KB (macOS on ARM64), as in `marks.py`.
 The tables keep the exact order. Run without `--allow-ties` to check for outright first place.
 Gap is Fledge divided by the best rival, inverted for rates, speedup and scores where higher is better.
 

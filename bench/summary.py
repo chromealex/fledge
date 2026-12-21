@@ -834,14 +834,14 @@ SOURCES = [("Fledge", "fdg"), ("Rust", "rs"), ("C", "c"), ("C++", "cpp"), ("ASM 
            ("Kotlin", "kt"), ("Go", "go"), ("Swift", "swift"), ("Zig", "zig"), ("Zero", "0")]
 
 
-def table(rows, cols, label=lambda n: n, scale=1, noise=None):
+def table(rows, cols, label=lambda n: n, scale=1, noise=None, per_kb=None):
     """a marked table; a column without any value is left out, one named "Lua" also takes "Lua 5.5" """
     names = {c: next((k for v in rows.values() for k in v if k == c or re.fullmatch(re.escape(c) + r" \d+\.\d+", k)), None) for c in cols}
     cols = [names[c] for c in cols if names[c]]
     out = ["| | " + " | ".join(cols) + " |", "|---|" + "---:|" * len(cols)]
     for n, v in rows.items():
         tol = max([TOL] + [x for c, x in (noise or {}).get(n, {}).items() if c in cols])
-        cells = mark_row([f"{v[c] * scale:.3g}" if v.get(c) is not None else "–" for c in cols], tol=tol)
+        cells = mark_row([f"{v[c] * scale:.3g}" if v.get(c) is not None else "–" for c in cols], tol=tol, per_kb=per_kb)
         out.append(f"| {label(n)} | " + " | ".join(cells) + " |")
     return "\n".join(out) + "\n"
 
@@ -865,10 +865,10 @@ def tables():
     return {
         "run-time-m3": (table(c["time_s"], MAIN, label, noise=c.get("noise")), cap(c)),
         "memory-m3": (table(c["memory_mb"], MAIN, label), cap(c)),
-        "size-m3": (table(c["size_kb"], MAIN, label), cap(c) + size_again(c)),
+        "size-m3": (table(c["size_kb"], MAIN, label, per_kb=1024), cap(c) + size_again(c)),
         "langs-run-time-m3": (table(c["time_s"], LANGS, label, noise=c.get("noise")), cap(c)),
         "langs-memory-m3": (table(c["memory_mb"], LANGS, label), cap(c)),
-        "langs-size-m3": (table(c["size_kb"], LANGS, label), cap(c) + size_again(c)),
+        "langs-size-m3": (table(c["size_kb"], LANGS, label, per_kb=1024), cap(c) + size_again(c)),
         "tokens": (token_table(), None),
         "scripting-run-time": (table(only(s["time_s"], False), RUNTIMES, noise=s.get("noise")), cap(s)),
         "scripting-startup": (table(only(s["time_s"], True), RUNTIMES, hello, 1000, s.get("noise")), cap(s)),
