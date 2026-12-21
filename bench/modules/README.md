@@ -238,12 +238,9 @@ counts both words.
 ## csv
 
 csv.read into structs needs `csv.read(Row, text)`, which waits for the code that json.read makes
-(claude/modules-io); until then it has no Fledge column. stream: Fledge keeps the memory of every row, because
-the reader is changed in the loop and the compiler does not free what it may still hold.
+(claude/modules-io); until then it has no Fledge column.
 
-Apple M3 Ultra, macOS 15.6 (Darwin 24.6.0), 2026-12-18, median of 5 runs; other agents were running (load 14-19).
-rustc 1.99.1, Apple clang 17.0.0; Python 3.15.2, PHP 8.6.1, Node.js 22.23, Bun 1.4.5, Ruby 4.0.10, Lua 5.5.1,
-LuaJIT 2.1.
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 6.0; best of 5 runs.
 
 A table of 1M rows, 50 MB (gen.py), some fields quoted. Rust: the csv crate (with serde for read). read: into
 structs; parse: into rows of texts; write: 1M rows to text; stream: a file row by row. Run from source: Python csv,
@@ -251,31 +248,31 @@ PHP fgetcsv/fputcsv, Ruby's csv gem. JavaScript and Lua have no CSV reader in th
 
 ### Compiled: run time, seconds
 
-<!-- chart: csv-time unit=" s" title="csv: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.5; best of 5 runs" -->
+<!-- chart: csv-time unit=" s" title="csv: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 6.0; best of 5 runs" -->
 ![csv: run time, compiled](../charts/csv-time.svg)
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| parse | 🟢 **0.158** | 🔴 0.252 | 🔴 0.251 |
-| read | – | – | 0.309 |
-| stream | 🟢 **0.177** | 🔴 0.259 | 🟢 **0.177** |
-| write | 🟢 **0.124** | 🔴 0.285 | 0.139 |
+| parse | 🟢 **0.182** | 0.232 | 🔴 0.258 |
+| read | – | – | 0.306 |
+| stream | 🟢 **0.171** | 🔴 0.201 | 🟢 **0.175** |
+| write | 🟢 **0.139** | 🔴 0.198 | 🟢 **0.135** |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: csv-memory unit=" MB" title="csv: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.5; best of 5 runs" -->
+<!-- chart: csv-memory unit=" MB" title="csv: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 6.0; best of 5 runs" -->
 ![csv: peak memory, compiled](../charts/csv-memory.svg)
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| parse | 🟢 **251.4** | 🟢 **250.5** | 🔴 259.6 |
-| read | – | – | 240.4 |
-| stream | 🔴 307.5 | 🔴 307.5 | 🟢 **1.7** |
-| write | 158.8 | 🔴 172.4 | 🟢 **31.0** |
+| parse | 🟢 **250.8** | 🟢 **250.8** | 🔴 259.5 |
+| read | – | – | 226.3 |
+| stream | 1.5 | 🟢 **1.4** | 🔴 2.0 |
+| write | 🟢 **16.6** | 🟢 **16.6** | 🔴 30.9 |
 
 ### Compiled: size of the program, KB
 
-<!-- chart: csv-size unit=" KB" title="csv: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.5; best of 5 runs; Fledge sizes: 21 December 2026, bench/sizes.py" -->
+<!-- chart: csv-size unit=" KB" title="csv: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 6.0; best of 5 runs" -->
 ![csv: program size](../charts/csv-size.svg)
 
 | | fledge --release | fledge | rust |
@@ -287,27 +284,27 @@ PHP fgetcsv/fputcsv, Ruby's csv gem. JavaScript and Lua have no CSV reader in th
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: csv-interp-time unit=" s" title="csv: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.5; best of 5 runs" -->
+<!-- chart: csv-interp-time unit=" s" title="csv: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 6.0; best of 5 runs" -->
 ![csv: run time, interpreters](../charts/csv-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | ruby |
 |---|---:|---:|---:|---:|---:|
-| parse | 0.599 | 🟢 **0.269** | 1.11 | 0.948 | 🔴 8.06 |
-| read | – | – | 2.1 | 🟢 **1.16** | 🔴 12.1 |
-| stream | 0.68 | 🟢 **0.283** | 0.614 | 0.763 | 🔴 7.7 |
-| write | 0.494 | 0.335 | 0.671 | 🟢 **0.259** | 🔴 1.88 |
+| parse | 0.585 | 🟢 **0.276** | 1.11 | 0.946 | 🔴 7.94 |
+| read | – | – | 2.04 | 🟢 **1.14** | 🔴 12.1 |
+| stream | 0.356 | 🟢 **0.258** | 0.616 | 0.756 | 🔴 7.65 |
+| write | 0.375 | 0.263 | 0.65 | 🟢 **0.245** | 🔴 1.83 |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: csv-interp-memory unit=" MB" title="csv: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.5; best of 5 runs" -->
+<!-- chart: csv-interp-memory unit=" MB" title="csv: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 6.0; best of 5 runs" -->
 ![csv: peak memory, interpreters](../charts/csv-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | ruby |
 |---|---:|---:|---:|---:|---:|
-| parse | 275.5 | 🟢 **259.7** | 462.2 | 494.0 | 🔴 607.4 |
-| read | – | – | 🔴 408.1 | 🟢 **340.9** | 🔴 401.8 |
-| stream | 🔴 330.8 | 317.5 | 🟢 **10.9** | 22.0 | 17.5 |
-| write | 🔴 274.2 | 182.2 | 75.6 | 70.4 | 🟢 **45.7** |
+| parse | 🟢 **259.1** | 🟢 **263.6** | 462.2 | 493.8 | 🔴 606.8 |
+| read | – | – | 🔴 408.0 | 🟢 **340.6** | 🔴 402.0 |
+| stream | 🟢 **7.5** | 14.1 | 11.2 | 🔴 22.5 | 16.9 |
+| write | 🔴 244.5 | 🟢 **29.6** | 75.4 | 54.3 | 46.0 |
 
 ### Size of the source: lines / tokens
 
@@ -2110,31 +2107,31 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.5; best of 5 runs. 10.5 MB, a
 
 ## config
 
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.9; median of 3 runs. toml: 2.5 MB of TOML, 20,000 [[servers]] tables, into structs (config.read, the toml crate with serde, tomllib, Bun.TOML; PHP, Node, Ruby and Lua have no TOML reader). env: a .env file of 200,000 variables (config.parse_env, dotenvy; a 15-line loop in the others, which have no .env reader that returns the values).
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.6; best of 5 runs. toml: 2.5 MB of TOML, 20,000 [[servers]] tables, into structs (config.read, the toml crate with serde, tomllib, Bun.TOML; PHP, Node, Ruby and Lua have no TOML reader). env: a .env file of 200,000 variables (config.parse_env, dotenvy; a 15-line loop in the others, which have no .env reader that returns the values).
 
 ### Compiled: run time, seconds
 
-<!-- chart: config-time unit=" s" title="config: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 9.4; best of 5 runs" -->
+<!-- chart: config-time unit=" s" title="config: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.6; best of 5 runs" -->
 ![config: run time, compiled](../charts/config-time.svg)
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| env | 🟢 **0.106** | 0.122 | 🔴 0.131 |
-| toml | 🟢 **0.0408** | 🔴 0.0624 | 0.0546 |
+| env | 🟢 **0.0259** | 0.038 | 🔴 0.143 |
+| toml | 🟢 **0.0411** | 0.0548 | 🔴 0.0602 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: config-memory unit=" MB" title="config: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 9.4; best of 5 runs" -->
+<!-- chart: config-memory unit=" MB" title="config: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.6; best of 5 runs" -->
 ![config: peak memory, compiled](../charts/config-memory.svg)
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| env | 🔴 653.2 | 🔴 653.3 | 🟢 **36.2** |
-| toml | 🟢 **64.1** | 🟢 **64.1** | 🔴 136.8 |
+| env | 🟢 **31.6** | 🟢 **31.6** | 🔴 36.2 |
+| toml | 🟢 **42.5** | 🟢 **42.6** | 🔴 136.3 |
 
 ### Compiled: size of the program, KB
 
-<!-- chart: config-size unit=" KB" title="config: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 9.4; best of 5 runs; Fledge sizes: 21 December 2026, bench/sizes.py" -->
+<!-- chart: config-size unit=" KB" title="config: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.6; best of 5 runs" -->
 ![config: program size](../charts/config-size.svg)
 
 | | fledge --release | fledge | rust |
@@ -2144,23 +2141,23 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.9; median of 3 runs. toml: 2.
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: config-interp-time unit=" s" title="config: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 9.4; best of 5 runs" -->
+<!-- chart: config-interp-time unit=" s" title="config: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.6; best of 5 runs" -->
 ![config: run time, interpreters](../charts/config-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| env | 0.203 | 0.134 | 0.129 | 0.0948 | 0.135 | 🟢 **0.0595** | 🔴 0.558 | 0.505 | 0.349 |
-| toml | 0.359 | 0.0774 | 🔴 0.427 | – | – | 🟢 **0.0457** | – | – | – |
+| env | 0.174 | 🟢 **0.0528** | 0.138 | 0.0962 | 0.145 | 0.0678 | 🔴 0.625 | 0.579 | 0.375 |
+| toml | 0.297 | 0.0857 | 🔴 0.44 | – | – | 🟢 **0.0463** | – | – | – |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: config-interp-memory unit=" MB" title="config: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 9.4; best of 5 runs" -->
+<!-- chart: config-interp-memory unit=" MB" title="config: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.6; best of 5 runs" -->
 ![config: peak memory, interpreters](../charts/config-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| env | 43.6 | 🔴 670.2 | 50.8 | 69.6 | 131.9 | 103.0 | 45.0 | 🟢 **41.3** | 82.2 |
-| toml | 72.5 | 83.2 | 🟢 **44.2** | – | – | 🔴 92.0 | – | – | – |
+| env | 🟢 **41.0** | 53.8 | 50.6 | 69.5 | 🔴 132.4 | 103.3 | 44.1 | 🟢 **41.3** | 80.7 |
+| toml | 53.9 | 64.4 | 🟢 **44.3** | – | – | 🔴 91.4 | – | – | – |
 
 ### Size of the source: lines / tokens
 
@@ -2354,31 +2351,31 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.3; median of 3 runs. text: 20
 
 ## cli
 
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 19.1; median of 3 runs. parse: 100,000 command lines against 8 options (cli.parse_args, clap with derive, argparse, util.parseArgs, OptionParser). help: declare the options and make the --help text, 20,000 times (Node has no help text).
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 5.6; best of 5 runs. parse: 100,000 command lines against 8 options (cli.parse_args, clap with derive, argparse, util.parseArgs, OptionParser). help: declare the options and make the --help text, 20,000 times (Node has no help text).
 
 ### Compiled: run time, seconds
 
-<!-- chart: cli-time unit=" s" title="cli: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 8.6; best of 5 runs" -->
+<!-- chart: cli-time unit=" s" title="cli: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 5.6; best of 5 runs" -->
 ![cli: run time, compiled](../charts/cli-time.svg)
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| help | 🟢 **0.0219** | 0.0282 | 🔴 0.399 |
-| parse | 🟢 **0.0363** | 0.0645 | 🔴 0.982 |
+| help | 🟢 **0.0194** | 0.024 | 🔴 0.399 |
+| parse | 🟢 **0.0343** | 0.0517 | 🔴 0.987 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: cli-memory unit=" MB" title="cli: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 8.6; best of 5 runs" -->
+<!-- chart: cli-memory unit=" MB" title="cli: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 5.6; best of 5 runs" -->
 ![cli: peak memory, compiled](../charts/cli-memory.svg)
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| help | 🔴 55.9 | 🔴 55.9 | 🟢 **3.2** |
-| parse | 🔴 89.6 | 🔴 89.9 | 🟢 **3.5** |
+| help | 🟢 **1.3** | 🟢 **1.3** | 🔴 3.2 |
+| parse | 🟢 **1.3** | 🟢 **1.3** | 🔴 3.4 |
 
 ### Compiled: size of the program, KB
 
-<!-- chart: cli-size unit=" KB" title="cli: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 8.6; best of 5 runs; Fledge sizes: 21 December 2026, bench/sizes.py" -->
+<!-- chart: cli-size unit=" KB" title="cli: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 5.6; best of 5 runs" -->
 ![cli: program size](../charts/cli-size.svg)
 
 | | fledge --release | fledge | rust |
@@ -2388,23 +2385,23 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 19.1; median of 3 runs. parse: 1
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: cli-interp-time unit=" s" title="cli: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 8.6; best of 5 runs" -->
+<!-- chart: cli-interp-time unit=" s" title="cli: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 5.6; best of 5 runs" -->
 ![cli: run time, interpreters](../charts/cli-interp-time.svg)
 
 | | fledge interp | fledge run | python | node | bun | ruby |
 |---|---:|---:|---:|---:|---:|---:|
-| help | 0.071 | 🟢 **0.0356** | 🔴 3.56 | – | – | 1.57 |
-| parse | 0.151 | 🟢 **0.0731** | 1.24 | 0.302 | 0.162 | 🔴 1.33 |
+| help | 0.0594 | 🟢 **0.0348** | 🔴 3.58 | – | – | 1.57 |
+| parse | 0.138 | 🟢 **0.0776** | 1.25 | 0.305 | 0.161 | 🔴 1.33 |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: cli-interp-memory unit=" MB" title="cli: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 8.6; best of 5 runs" -->
+<!-- chart: cli-interp-memory unit=" MB" title="cli: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 5.6; best of 5 runs" -->
 ![cli: peak memory, interpreters](../charts/cli-interp-memory.svg)
 
 | | fledge interp | fledge run | python | node | bun | ruby |
 |---|---:|---:|---:|---:|---:|---:|
-| help | 🔴 69.5 | 67.1 | 17.5 | – | – | 🟢 **16.3** |
-| parse | 🔴 97.4 | 🔴 100.4 | 🟢 **14.0** | 44.8 | 35.9 | 17.0 |
+| help | 🟢 **7.6** | 14.9 | 🔴 17.0 | – | – | 🔴 16.9 |
+| parse | 🟢 **7.5** | 14.6 | 13.9 | 🔴 45.9 | 35.9 | 16.7 |
 
 ### Size of the source: lines / tokens
 
