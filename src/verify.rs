@@ -36,6 +36,8 @@ enum S {
     /// an array of int or long, or of bool
     ArrI,
     ArrB,
+    /// a struct: its identity; its fields are in the heaps of St
+    Obj(usize),
 }
 impl S {
     fn arr(self) -> bool {
@@ -75,6 +77,8 @@ fn and(xs: &[String]) -> String {
 #[derive(Clone)]
 struct St {
     env: HashMap<usize, Term>,
+    /// per field of a struct (struct, field): an SMT array from identities to values
+    heap: HashMap<(usize, usize), String>,
     pc: Vec<String>,
     live: bool,
 }
@@ -117,7 +121,13 @@ struct Gen<'a> {
     /// names in scope and their local ids, innermost last
     names: Vec<(String, usize)>,
     loops: Vec<Loop>,
+    /// heaps at the call, and the heaps that clauses read now and in `old(x)`
+    heap0: HashMap<(usize, usize), String>,
+    cur: HashMap<(usize, usize), String>,
+    was: HashMap<(usize, usize), String>,
 }
+/// The local id under which `match_value` keeps the value of an arm.
+const ARM: usize = usize::MAX - 1;
 
 fn text(src: &str, sp: Span) -> String {
     src.get(sp.s..sp.e).unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ")
@@ -157,6 +167,92 @@ impl<'a> Gen<'a> {
         }
         None
     }
+    /// The sort of a type, with structs (not value structs) and enums without values.
+    fn sort(&self, ty: &Ty) -> Option<S> {
+        match ty {
+            Ty::Struct(si) if !self.p.structs[*si].by_value && !self.p.structs[*si].value => Some(S::Obj(*si)),
+            Ty::Enum(ei, k) if *k != 0 && self.p.enums[*ei].variants.iter().all(|v| v.args.is_empty()) => Some(S::Int),
+            _ => sort(ty),
+        }
+    }
+    /// SMT sort of the values of field fi of struct si, if this version knows it.
+    fn field_sort(&self, si: usize, fi: usize) -> Option<&'static str> {
+        match self.p.structs[si].tys.get(fi)? {
+            Ty::Int | Ty::Long => Some("Int"),
+            Ty::Bool => Some("Bool"),
+            Ty::Enum(..) if self.sort(&self.p.structs[si].tys[fi]) == Some(S::Int) => Some("Int"),
+            _ => None,
+        }
+    }
+    /// A value read from the heap: in the range of its type.
+    fn read(&mut self, st: &mut St, si: usize, fi: usize, id: &str) -> Option<Term> {
+        let Some(h) = st.heap.get(&(si, fi)).cloned() else { return None };
+        let ty = self.p.structs[si].tys[fi].clone();
+        let k = if ty == Ty::Bool { S::Bool } else { S::Int };
+        let v = self.name(t(format!("(select {h} {id})"), k));
+        self.ranged(&mut st.pc, &v, &ty);
+        Some(v)
+    }
+    /// Facts of the range of a value of type ty.
+    fn ranged(&self, pc: &mut Vec<String>, v: &Term, ty: &Ty) {
+        if let Some((lo, hi)) = range(ty) {
+            pc.push(format!("(and (<= {0} {1}) (<= {1} {2}))", num(lo), v.s, num(hi)));
+        }
+        if let Ty::Enum(ei, _) = ty {
+            pc.push(format!("(and (<= 0 {0}) (< {0} {1}))", v.s, self.p.enums[*ei].variants.len()));
+        }
+    }
+    /// The invariant of struct si for the object `id`, read from the heaps `heap`.
+    fn struct_inv(&mut self, si: usize, id: &str, heap: &HashMap<(usize, usize), String>) -> Option<Vec<(String, Span, String)>> {
+        let st = &self.p.structs[si];
+        let cs: Vec<&Clause> = self.p.specs.iter().filter(|c| c.kind == INVARIANT && c.on.s == st.sp.s && c.on.e == st.sp.e).collect();
+        let mut m = HashMap::new();
+        for (fi, f) in st.fields.iter().enumerate() {
+            if let (Some(_), Some(h)) = (self.field_sort(si, fi), heap.get(&(si, fi))) {
+                let k = if st.tys[fi] == Ty::Bool { S::Bool } else { S::Int };
+                m.insert(f.0.clone(), t(format!("(select {h} {id})"), k));
+            }
+        }
+        let get = |n: &str| m.get(n).cloned();
+        let mut out = vec![];
+        for c in cs {
+            let x = self.clause(&c.e, &get, &get)?;
+            out.push((x.s, c.e.sp, text(self.src, c.e.sp)));
+        }
+        Some(out)
+    }
+    /// What the invariants of the structs known in `st` say: they hold between statements when the program runs.
+    fn assume_invs(&mut self, st: &mut St) {
+        let objs: Vec<Term> = st.env.values().filter(|x| matches!(x.k, S::Obj(_))).cloned().collect();
+        let heap = st.heap.clone();
+        for o in objs {
+            let S::Obj(si) = o.k else { continue };
+            if let Some(fs) = self.struct_inv(si, &o.s, &heap) {
+                st.pc.extend(fs.into_iter().map(|f| f.0));
+            }
+        }
+    }
+    /// The invariant of `o` holds now (after a literal or a store).
+    fn prove_inv(&mut self, st: &St, extra: &[String], o: &Term, sp: Span) {
+        let S::Obj(si) = o.k else { return };
+        let heap = st.heap.clone();
+        let Some(fs) = self.struct_inv(si, &o.s, &heap) else { return };
+        let name = self.p.structs[si].name.clone();
+        for (goal, _, txt) in fs {
+            self.obl(st, extra, goal, sp, format!("invariant {txt} of {name} may fail here"));
+        }
+    }
+    /// Every heap is new: something may have stored to any field.
+    fn havoc_heaps(&mut self, st: &mut St) {
+        let keys: Vec<(usize, usize)> = st.heap.keys().copied().collect();
+        for k in keys {
+            let sort = self.field_sort(k.0, k.1).unwrap();
+            let h = self.konst(&format!("(Array Int {sort})"));
+            st.heap.insert(k, h);
+        }
+        self.assume_invs(st);
+    }
+
     fn konst(&mut self, sort: &str) -> String {
         let n = format!("v{}", self.n);
         self.n += 1;
@@ -173,6 +269,9 @@ impl<'a> Gen<'a> {
         let n = self.konst(k.smt());
         if let Some((lo, hi)) = ty.and_then(range) {
             self.defs.push(format!("(and (<= {} {n}) (<= {n} {}))", num(lo), num(hi)));
+        }
+        if let Some(Ty::Enum(ei, _)) = ty {
+            self.defs.push(format!("(and (<= 0 {n}) (< {n} {}))", self.p.enums[*ei].variants.len()));
         }
         t(n, k)
     }
@@ -261,6 +360,24 @@ impl<'a> Gen<'a> {
                 let a = self.clause(a, get, old)?;
                 t(format!("(not {})", a.s), S::Bool)
             }
+            EK::Field(x, f, ..) => {
+                // an enum value: Color.Red
+                if let EK::Var(n, _) = &x.k {
+                    if get(n).is_none() {
+                        if let Some(en) = self.p.enums.iter().find(|en| en.name == *n) {
+                            match en.variants.iter().position(|v| v.name == *f) {
+                                Some(i) => return Some(t(i.to_string(), S::Int)),
+                                None => return self.unsupported(e.sp, "this value"),
+                            }
+                        }
+                    }
+                }
+                let o = self.clause(x, get, old)?;
+                let S::Obj(si) = o.k else { return self.unsupported(e.sp, "this field") };
+                let Some(fi) = self.p.structs[si].fields.iter().position(|x| x.0 == *f) else { return self.unsupported(e.sp, "this field") };
+                let (Some(_), Some(h)) = (self.field_sort(si, fi), self.cur.get(&(si, fi)).cloned()) else { return self.unsupported(e.sp, "this field") };
+                t(format!("(select {h} {})", o.s), if self.p.structs[si].tys[fi] == Ty::Bool { S::Bool } else { S::Int })
+            }
             EK::Index(a, i) => {
                 let (a, i) = (self.clause(a, get, old)?, self.clause(i, get, old)?);
                 if !a.k.arr() {
@@ -273,7 +390,12 @@ impl<'a> Gen<'a> {
                 bin(*op, &a, &b).or_else(|| self.unsupported(e.sp, "this operator"))?
             }
             EK::Call(n, _, args, _) => match (n.as_str(), args.len()) {
-                ("old", 1) => return self.clause(&args[0], old, old),
+                ("old", 1) => {
+                    let now = std::mem::replace(&mut self.cur, self.was.clone());
+                    let r = self.clause(&args[0], old, old);
+                    self.cur = now;
+                    return r;
+                }
                 ("len", 1) => {
                     let a = self.clause(&args[0], get, old)?;
                     if !a.k.arr() {
@@ -396,6 +518,39 @@ impl<'a> Gen<'a> {
                 }
                 r
             }
+            EK::Field(x, _, _, fi) => {
+                let o = self.ex(st, extra, x)?;
+                let S::Obj(si) = o.k else { return self.unsupported(e.sp, "this field") };
+                if self.field_sort(si, *fi).is_none() {
+                    return self.unsupported(e.sp, "a field of this type");
+                }
+                return self.read(st, si, *fi, &o.s).or_else(|| self.unsupported(e.sp, "this field"));
+            }
+            EK::Struct(_, inits) => {
+                let Some(S::Obj(si)) = self.sort(&e.ty) else { return self.unsupported(e.sp, "a value struct") };
+                let mut vals = vec![];
+                for it in inits {
+                    if self.field_sort(si, it.idx).is_none() {
+                        return self.unsupported(it.sp, "a field of this type");
+                    }
+                    vals.push((it.idx, self.ex(st, extra, &it.val)?));
+                }
+                let id = self.konst("Int");
+                let o = t(id.clone(), S::Obj(si));
+                for x in st.env.values().chain(self.entry.values()) {
+                    if x.k == o.k {
+                        st.pc.push(format!("(not (= {id} {}))", x.s));
+                    }
+                }
+                for (fi, v) in vals {
+                    let h = st.heap[&(si, fi)].clone();
+                    let h2 = self.name_of(&format!("(store {h} {id} {})", v.s), &format!("(Array Int {})", self.field_sort(si, fi).unwrap()));
+                    st.heap.insert((si, fi), h2);
+                }
+                self.prove_inv(st, extra, &o, e.sp);
+                o
+            }
+            EK::Variant(_, vi, vals) if vals.is_empty() && self.sort(&e.ty) == Some(S::Int) => t(vi.to_string(), S::Int),
             EK::Index(a, i) => {
                 let (x, y) = (self.ex(st, extra, a)?, self.ex(st, extra, i)?);
                 if !x.k.arr() {
@@ -405,7 +560,7 @@ impl<'a> Gen<'a> {
                 self.item(st, &x, &y.s, &e.ty)
             }
             EK::Array(items) => {
-                let Some(k) = sort(&e.ty) else { return self.unsupported(e.sp, "an array of these items") };
+                let Some(k) = self.sort(&e.ty) else { return self.unsupported(e.sp, "an array of these items") };
                 let seq = self.konst(k.smt());
                 for (i, it) in items.iter().enumerate() {
                     let v = self.ex(st, extra, it)?;
@@ -460,7 +615,7 @@ impl<'a> Gen<'a> {
                 }
                 Callee::Builtin(B::Array) => {
                     let (n, v) = (self.ex(st, extra, &args[0])?, self.ex(st, extra, &args[1])?);
-                    let Some(k) = sort(&e.ty).filter(|k| k.arr()) else { return self.unsupported(e.sp, "an array of these items") };
+                    let Some(k) = self.sort(&e.ty).filter(|k| k.arr()) else { return self.unsupported(e.sp, "an array of these items") };
                     let m = format!("`{}` may have a length below 0", text(self.src, e.sp));
                     self.obl(st, extra, format!("(<= 0 {})", n.s), e.sp, m);
                     let seq = format!("((as const {}) {})", k.smt(), v.s);
@@ -479,6 +634,8 @@ impl<'a> Gen<'a> {
                     let len = format!("(ite (< {0} {1}) (- {1} {0}) 0)", a.s, b.s);
                     self.new_array(st, S::ArrI, seq, len)
                 }
+                // the check of an invariant made by src/contracts.rs: proved where the value is made or stored
+                Callee::User(i) if self.p.funcs[*i].name.ends_with("'inv") && args.len() == 1 => return self.ex(st, extra, &args[0]),
                 Callee::User(i) => return self.call(st, extra, *i, args, e),
                 _ => return self.unsupported(e.sp, &format!("`{n}`")),
             },
@@ -508,6 +665,9 @@ impl<'a> Gen<'a> {
             terms.push(v);
         }
         let get = |n: &str| vals.get(n).cloned();
+        let pre = st.heap.clone();
+        self.cur = pre.clone();
+        self.was = pre.clone();
         for c in self.specs(REQUIRES, g.sp) {
             let goal = self.clause(&c.e, &get, &get)?;
             let m = format!("requires {} of {} may fail here", text(self.src, c.e.sp), g.name);
@@ -524,6 +684,10 @@ impl<'a> Gen<'a> {
                 self.obl(st, extra, format!("(and (<= 0 {}) (< {} {}))", before.s, now.s, before.s), e.sp, m);
             }
         }
+        // fields that the function may store to are new after the call
+        if touches(&g.body) {
+            self.havoc_heaps(st);
+        }
         // arrays that the function may change are new after the call
         let mut after = vals.clone();
         for (k, (a, v)) in args.iter().zip(&terms).enumerate() {
@@ -538,11 +702,19 @@ impl<'a> Gen<'a> {
                 }
             }
         }
-        let k = sort(&g.ret_ty);
+        let k = self.sort(&g.ret_ty);
         let r = match k {
             Some(k) if k.arr() => {
                 let r = self.fresh(k, None);
                 self.link(st, &r);
+                r
+            }
+            Some(S::Obj(si)) => {
+                let r = self.fresh(S::Obj(si), None);
+                let heap = st.heap.clone();
+                if let Some(fs) = self.struct_inv(si, &r.s, &heap) {
+                    st.pc.extend(fs.into_iter().map(|f| f.0));
+                }
                 r
             }
             Some(k) => self.fresh(k, Some(&g.ret_ty)),
@@ -552,6 +724,8 @@ impl<'a> Gen<'a> {
         after.insert("result".into(), r.clone());
         let get = |n: &str| after.get(n).cloned();
         let old = |n: &str| vals.get(n).cloned();
+        self.cur = st.heap.clone();
+        self.was = pre;
         for c in self.specs(ENSURES, g.sp) {
             let fact = self.clause(&c.e, &get, &old)?;
             st.pc.push(fact.s);
@@ -574,18 +748,18 @@ impl<'a> Gen<'a> {
         match &s.k {
             SK::Let(n, _, _, _, _, v, id) => {
                 let ty = &self.f.locals[*id];
-                if sort(ty).is_none() {
+                if self.sort(ty).is_none() {
                     self.unsupported(s.sp, &format!("a value of type {ty:?}"));
                     return;
                 }
-                let Some(x) = self.ex(st, &[], v) else { return };
+                let Some(x) = self.value(st, v) else { return };
                 let x = self.name(x);
                 st.env.insert(*id, x);
                 self.names.push((n.clone(), *id));
             }
             SK::Assign(lhs, op, v) => match &lhs.k {
                 EK::Var(_, id) => {
-                    let Some(mut x) = self.ex(st, &[], v) else { return };
+                    let Some(mut x) = self.value(st, v) else { return };
                     if let Some(op) = op {
                         let Some(old) = st.env.get(id).cloned() else { return };
                         let Some(r) = self.compound(st, *op, &old, &x, &lhs.ty, s.sp) else { return };
@@ -610,8 +784,29 @@ impl<'a> Gen<'a> {
                     let seq = format!("(store {} {} {})", arr.seq, i.s, x.s);
                     self.mutate(st, &arr.s, arr.k, seq, arr.len.clone());
                 }
+                EK::Field(o, _, _, fi) => {
+                    let Some(obj) = self.ex(st, &[], o) else { return };
+                    let S::Obj(si) = obj.k else {
+                        self.unsupported(lhs.sp, "a store to a field of a value struct");
+                        return;
+                    };
+                    let Some(fs) = self.field_sort(si, *fi) else {
+                        self.unsupported(lhs.sp, "a store to a field of this type");
+                        return;
+                    };
+                    let Some(mut x) = self.ex(st, &[], v) else { return };
+                    if let Some(op) = op {
+                        let Some(old) = self.read(st, si, *fi, &obj.s) else { return };
+                        let Some(r) = self.compound(st, *op, &old, &x, &lhs.ty, s.sp) else { return };
+                        x = r;
+                    }
+                    let h = st.heap[&(si, *fi)].clone();
+                    let h2 = self.name_of(&format!("(store {h} {} {})", obj.s, x.s), &format!("(Array Int {fs})"));
+                    st.heap.insert((si, *fi), h2);
+                    self.prove_inv(st, &[], &obj, s.sp);
+                }
                 _ => {
-                    self.unsupported(lhs.sp, "a store to a field");
+                    self.unsupported(lhs.sp, "this store");
                 }
             },
             SK::Expr(e) => {
@@ -659,7 +854,7 @@ impl<'a> Gen<'a> {
             }
             SK::Return(v) => {
                 let r = match v {
-                    Some(v) => match self.ex(st, &[], v) {
+                    Some(v) => match self.value(st, v) {
                         Some(r) => Some(r),
                         None => return,
                     },
@@ -673,13 +868,75 @@ impl<'a> Gen<'a> {
                 if matches!(s.k, SK::Break) { l.breaks.push(st.clone()) } else { l.conts.push(st.clone()) }
                 st.live = false;
             }
-            SK::Match(_) => {
-                self.unsupported(s.sp, "`match`");
+            SK::Match(m) => {
+                self.arms(st, m, false);
             }
             SK::Conc(_) => {
                 self.unsupported(s.sp, "parallel code");
             }
         }
+    }
+
+    /// The value of a `let`, an assignment or a `return`, which may be a `match`.
+    fn value(&mut self, st: &mut St, e: &Expr) -> Option<Term> {
+        match &e.k {
+            EK::Match(m) => {
+                self.arms(st, m, true);
+                let v = st.env.remove(&ARM);
+                if v.is_none() && st.live {
+                    return self.unsupported(e.sp, "this `match`");
+                }
+                v
+            }
+            _ => self.ex(st, &[], e),
+        }
+    }
+    /// The arms of a match on an int or an enum without values; with `value`, each arm leaves its value at ARM.
+    fn arms(&mut self, st: &mut St, m: &Match, value: bool) {
+        let Some(on) = self.ex(st, &[], &m.on) else { return };
+        if on.k != S::Int {
+            self.unsupported(m.on.sp, "a `match` on this value");
+            return;
+        }
+        let on = self.name(on);
+        let mut taken: Vec<String> = vec![];
+        let mut outs = vec![];
+        for a in &m.arms {
+            if !a.binds.is_empty() || a.keys.iter().any(|k| matches!(k, Key::Str(_))) {
+                self.unsupported(a.sp, "this arm");
+                return;
+            }
+            let c = if a.rest {
+                "true".to_string()
+            } else {
+                let ks: Vec<String> = a.keys.iter().map(|k| match k { Key::Int(v) => format!("(= {} {})", on.s, num(*v as i128)), Key::Str(_) => unreachable!() }).collect();
+                if ks.len() == 1 { ks[0].clone() } else { format!("(or {})", ks.join(" ")) }
+            };
+            let mut x = st.clone();
+            for t in &taken {
+                x.pc.push(format!("(not {t})"));
+            }
+            x.pc.push(c.clone());
+            let depth = self.names.len();
+            self.block(&mut x, &a.body);
+            if value && x.live {
+                match &a.value {
+                    Some(v) => {
+                        if let Some(r) = self.ex(&mut x, &[], v) {
+                            x.env.insert(ARM, r);
+                        }
+                    }
+                    None => x.live = false,
+                }
+            }
+            self.names.truncate(depth);
+            outs.push(x);
+            taken.push(c);
+            if a.rest {
+                break;
+            }
+        }
+        *st = self.join(outs);
     }
 
     /// `old op= x`
@@ -696,6 +953,8 @@ impl<'a> Gen<'a> {
     }
 
     fn ensures(&mut self, st: &St, r: Option<Term>, sp: Span) {
+        self.cur = st.heap.clone();
+        self.was = self.heap0.clone();
         // parameters as they are now (arrays may have changed), as the check at run time reads them
         let mut names = self.entry.clone();
         for (i, (n, ..)) in self.f.params.iter().enumerate() {
@@ -721,7 +980,7 @@ impl<'a> Gen<'a> {
     fn join(&mut self, sts: Vec<St>) -> St {
         let mut live: Vec<St> = sts.into_iter().filter(|s| s.live).collect();
         if live.len() <= 1 {
-            return live.pop().unwrap_or(St { env: HashMap::new(), pc: vec!["false".into()], live: false });
+            return live.pop().unwrap_or(St { env: HashMap::new(), heap: HashMap::new(), pc: vec!["false".into()], live: false });
         }
         let gs: Vec<String> = live.iter().map(|s| and(&s.pc)).collect();
         let g: Vec<String> = gs.into_iter().map(|x| self.name_of(&x, "Bool")).collect();
@@ -745,8 +1004,23 @@ impl<'a> Gen<'a> {
             let v = self.name(v);
             env.insert(id, v);
         }
+        let mut heap = HashMap::new();
+        let keys: Vec<(usize, usize)> = live[0].heap.keys().copied().collect();
+        for key in keys {
+            let first = live[0].heap[&key].clone();
+            if live.iter().all(|s| s.heap.get(&key) == Some(&first)) {
+                heap.insert(key, first);
+                continue;
+            }
+            let mut x = live.last().unwrap().heap[&key].clone();
+            for k in (0..live.len() - 1).rev() {
+                x = format!("(ite {} {} {x})", g[k], live[k].heap[&key]);
+            }
+            let sort = format!("(Array Int {})", self.field_sort(key.0, key.1).unwrap());
+            heap.insert(key, self.name_of(&x, &sort));
+        }
         let pc = if g.len() == 1 { g[0].clone() } else { format!("(or {})", g.join(" ")) };
-        St { env, pc: vec![pc], live: true }
+        St { env, heap, pc: vec![pc], live: true }
     }
 
     /// The state at the head of a loop: what the body assigns or changes is forgotten.
@@ -782,6 +1056,9 @@ impl<'a> Gen<'a> {
                 self.mutate(&mut h, &a.s, a.k, x.seq, len);
             }
         }
+        if touches(body) {
+            self.havoc_heaps(&mut h);
+        }
         h
     }
 
@@ -799,6 +1076,8 @@ impl<'a> Gen<'a> {
     }
 
     fn invariants(&mut self, st: &St, at: usize, bind: Option<(&str, &Term)>, assume: bool, msg: &str) -> Option<Vec<String>> {
+        self.cur = st.heap.clone();
+        self.was = self.heap0.clone();
         let mut facts = vec![];
         let m = self.scope(st, bind);
         let get = |n: &str| m.get(n).cloned();
@@ -816,6 +1095,8 @@ impl<'a> Gen<'a> {
     }
 
     fn measure(&mut self, st: &St, at: usize) -> Option<Vec<(Term, Span, String)>> {
+        self.cur = st.heap.clone();
+        self.was = self.heap0.clone();
         let m = self.scope(st, None);
         let get = |n: &str| m.get(n).cloned();
         let entry = self.entry.clone();
@@ -900,10 +1181,30 @@ impl<'a> Gen<'a> {
 
     fn run(&mut self) -> St {
         let f = self.f;
-        let mut st = St { env: HashMap::new(), pc: vec![], live: true };
+        let mut st = St { env: HashMap::new(), heap: HashMap::new(), pc: vec![], live: true };
+        // a heap for each field of each struct that the function may see
+        let mut structs: Vec<usize> = f.locals.iter().filter_map(|t| match t { Ty::Struct(si) => Some(*si), _ => None }).collect();
+        each_expr(&f.body, &mut |e| {
+            if let Ty::Struct(si) = e.ty {
+                structs.push(si);
+            }
+        });
+        structs.sort();
+        structs.dedup();
+        for si in structs {
+            for fi in 0..self.p.structs[si].fields.len() {
+                if let Some(sort) = self.field_sort(si, fi) {
+                    let h = self.konst(&format!("(Array Int {sort})"));
+                    st.heap.insert((si, fi), h);
+                }
+            }
+        }
+        self.heap0 = st.heap.clone();
+        self.cur = st.heap.clone();
+        self.was = st.heap.clone();
         for (i, (n, _, _)) in f.params.iter().enumerate() {
             let ty = f.locals[i].clone();
-            let Some(k) = sort(&ty) else {
+            let Some(k) = self.sort(&ty) else {
                 self.unsupported(f.params[i].1, &format!("a parameter of type {ty:?}"));
                 return st;
             };
@@ -913,6 +1214,20 @@ impl<'a> Gen<'a> {
                     let v = self.fresh(k, None);
                     self.link(&mut st, &v);
                     self.params.push((format!("len({n})"), v.len.clone()));
+                    v
+                }
+                S::Obj(si) => {
+                    let v = self.fresh(k, None);
+                    for (fi, fl) in self.p.structs[si].fields.iter().enumerate() {
+                        if let Some(h) = st.heap.get(&(si, fi)) {
+                            self.params.push((format!("{n}.{}", fl.0), format!("(select {h} {})", v.s)));
+                            self.ranged(&mut st.pc, &t(format!("(select {h} {})", v.s), S::Int), &self.p.structs[si].tys[fi].clone());
+                        }
+                    }
+                    let heap = st.heap.clone();
+                    if let Some(fs) = self.struct_inv(si, &v.s, &heap) {
+                        st.pc.extend(fs.into_iter().map(|f| f.0));
+                    }
                     v
                 }
                 _ => {
@@ -925,7 +1240,7 @@ impl<'a> Gen<'a> {
             self.entry.insert(n.clone(), v);
             self.names.push((n.clone(), i));
         }
-        if f.ret_ty != Ty::Void && sort(&f.ret_ty).is_none() {
+        if f.ret_ty != Ty::Void && self.sort(&f.ret_ty).is_none() {
             self.unsupported(f.sp, &format!("a result of type {:?}", f.ret_ty));
             return st;
         }
@@ -1118,6 +1433,29 @@ fn changes(b: &[Stmt], k: usize) -> bool {
     yes
 }
 
+/// May a function with body `b` store to a field of a struct, or call one that may?
+fn touches(b: &[Stmt]) -> bool {
+    let mut yes = false;
+    fn stores(b: &[Stmt], yes: &mut bool) {
+        for s in b {
+            match &s.k {
+                SK::Assign(l, ..) => *yes |= matches!(l.k, EK::Field(..)),
+                SK::If(_, x, y) => {
+                    stores(x, yes);
+                    stores(y, yes);
+                }
+                SK::While(_, x) | SK::For(.., x, _) | SK::Each(_, _, _, x, _) => stores(x, yes),
+                SK::Match(m) => m.arms.iter().for_each(|a| stores(&a.body, yes)),
+                SK::Conc(_) => *yes = true,
+                _ => {}
+            }
+        }
+    }
+    stores(b, &mut yes);
+    each_expr(b, &mut |e| yes |= matches!(&e.k, EK::Call(n, _, _, Callee::User(_)) if !n.ends_with("'inv")) || matches!(e.k, EK::CallFn(..)));
+    yes
+}
+
 fn bin(op: Op, a: &Term, b: &Term) -> Option<Term> {
     let o = match op {
         Op::Add => "+",
@@ -1204,7 +1542,7 @@ pub fn run(p: &Prog, src: &str) -> Vec<Diag> {
         if f.ext.is_some() || !marked.iter().any(|a| a.on == f.sp) {
             continue;
         }
-        let mut g = Gen { p, src, f, fi, decls: vec![], defs: vec![], n: 0, obls: vec![], bad: None, params: vec![], entry: HashMap::new(), names: vec![], loops: vec![] };
+        let mut g = Gen { p, src, f, fi, decls: vec![], defs: vec![], n: 0, obls: vec![], bad: None, params: vec![], entry: HashMap::new(), names: vec![], loops: vec![], heap0: HashMap::new(), cur: HashMap::new(), was: HashMap::new() };
         g.run();
         if let Some(d) = g.bad.take() {
             out.push(d);

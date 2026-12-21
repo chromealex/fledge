@@ -264,6 +264,88 @@ fi
 out=$(FLEDGE_VERIFY=off "$fledge" run arrays.fdg 2>&1)
 [ "$out" = "$(printf '9\n5\n1\n0\n1\ntrue\n0')" ] || fail "arrays run: $out"
 
+cat > structs.fdg <<'FLEDGE'
+struct Range {
+	lo: int
+	hi: int
+	invariant lo <= hi
+}
+
+enum Light { Red, Yellow, Green }
+
+@verify
+fn width(r: Range) -> int requires r.hi - r.lo < 1000 ensures result >= 0 {
+	return r.hi - r.lo
+}
+
+@verify
+fn make(a: int, b: int) -> Range requires a <= b ensures result.lo == a {
+	return Range { lo: a, hi: b }
+}
+
+@verify
+fn bad_make(a: int, b: int) -> Range {
+	return Range { lo: a, hi: b }
+}
+
+@verify
+fn grow(r: Range, d: int) requires d >= 0 && r.hi < 1000 && d < 1000 ensures r.hi == old(r.hi) + d {
+	r.hi += d
+}
+
+@verify
+fn shrink(r: Range) {
+	r.hi -= 1
+}
+
+@verify
+fn next(l: Light) -> Light ensures result != l {
+	match l {
+		Light.Red => { return Light.Green }
+		Light.Green => { return Light.Yellow }
+		Light.Yellow => { return Light.Red }
+	}
+	return l
+}
+
+@verify
+fn wait(l: Light) -> int ensures result > 0 {
+	let n = match l {
+		Light.Red => 30,
+		Light.Yellow => 5,
+		_ => 20,
+	}
+	return n
+}
+
+@verify
+fn two(a: Range, b: Range) -> int requires a.hi < 100 && b.hi < 100 && a.lo > -100 && b.lo > -100 {
+	a.lo = a.hi
+	b.lo = b.hi - 1
+	assert a.lo == a.hi
+	return 0
+}
+
+fn main() {
+	let r = make(1, 4)
+	print(width(r))
+	grow(r, 2)
+	print(r.hi)
+	print(next(Light.Red) == Light.Green)
+	print(wait(Light.Yellow))
+}
+FLEDGE
+out=$("$fledge" check structs.fdg 2>&1)
+if [ $z3 = 1 ]; then
+    n=$(echo "$out" | grep -o '"code":"FDG0033"' | wc -l | tr -d ' ')
+    [ "$n" = 4 ] || fail "structs: exactly the four wrong places: $out"
+    echo "$out" | grep -q 'invariant lo <= hi of Range may fail here: not proved, for example with a = ' || fail "invariant of a literal: $out"
+    echo "$out" | grep -q '"at":"31:2-11","source":"r.hi -= 1"' || fail "invariant after a store: $out"
+    echo "$out" | grep -q 'assert a.lo == a.hi may fail' || fail "two parameters may be one struct: $out"
+fi
+out=$(FLEDGE_VERIFY=off "$fledge" run structs.fdg 2>&1)
+[ "$out" = "$(printf '3\n6\ntrue\n5')" ] || fail "structs run: $out"
+
 cat > unsup.fdg <<'FLEDGE'
 @verify
 fn size(m: {str: int}) -> int {

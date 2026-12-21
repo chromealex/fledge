@@ -83,11 +83,35 @@ lines of their own or on the same line. In `for i in a..b`, `i` in an invariant 
 `a` when it starts and `b` when it ends, as in `for i in 0..n invariant s == i * (i - 1) / 2`. The words are no
 keywords; elsewhere they are names. Outside `@verify` functions loop clauses are not checked yet.
 
+## Structs and enums
+
+Fields of int, long, bool and enums without values can be read, stored and named in clauses (`r.lo`). A struct
+is shared like an array, so a store through one name is seen through all. Its `invariant` is proved where a
+literal is made and after each store, and known of every struct the function is given or gets back from a call,
+and after a call or a loop that may store to fields. `match` works on ints and enums without values, also as the
+value of a `let`; `Light.Red` names a value in a clause.
+
+```
+struct Range {
+	lo: int
+	hi: int
+	invariant lo <= hi
+}
+
+@verify
+fn grow(r: Range, d: int)
+	requires d >= 0 && r.hi < 1000 && d < 1000
+	ensures r.hi == old(r.hi) + d {
+	r.hi += d
+}
+```
+
 ## Limits of this version
 
-- Values of the function: int, long, bool and arrays of them; str only passed on (`print`, `str(x)`, `+`). Maps,
-  structs, enums, `match`, floats, function values, globals and parallel code are FDG0034 in a `@verify`
-  function: move such code to a function without `@verify` and give it a contract.
+- Values of the function: int, long, bool, arrays of them, structs and enums without values; str only passed on
+  (`print`, `str(x)`, `+`). Maps, value structs, enums with values, `T?` and `T!`, floats, function values,
+  globals and parallel code are FDG0034 in a `@verify` function: move such code to a function without `@verify`
+  and give it a contract.
 - `for x in items` works when its body changes no array; its invariants cannot name the position, so use
   `for i in 0..len(items)` for them.
 - Clauses use parameters, `result`, `old(x)`, numbers, `+ - * / %`, comparisons, `&& || !`, `len`, items `xs[i]`,
