@@ -11,6 +11,8 @@ extern fn _key(out: ptr, indent: int, i: int, key: str, n: long) = "fdg_json_key
 extern fn _end(out: ptr, indent: int, end: int) = "fdg_json_close"
 extern fn _take(out: ptr) -> str = "fdg_json_take"
 extern fn _plain(s: str, n: long, i: long) -> long = "fdg_json_plain"
+extern fn _same(s: str, n: long, at: long, size: long, k: str, k_n: long) -> bool = "fdg_json_same"
+extern fn _slot(s: str, n: long, at: long, size: long) -> long = "fdg_json_slot"
 extern fn _closing(s: str, n: long, i: long) -> long = "fdg_json_closing"
 extern fn _unescape(s: str, n: long, i: long, end: long, ok: [long], room: long) -> str = "fdg_json_unescape"
 extern fn _rows(s: str, n: long, i: long, keys: str, keys_n: long, values: [f64], room: long, depth: long) -> long = "fdg_json_rows"
@@ -33,10 +35,13 @@ struct Reader {
 	// what the C functions fill
 	num: [f64]
 	whole: [long]
+	// keys read so far, in 64 places by a hash of their text: a key that comes again is the same str, so objects of
+	// one shape make no text per key
+	keys: [str]
 }
 
 fn reader(text: str) -> Reader {
-	return Reader { s: text, i: 0, n: len(text), err: "", depth: 0, first: false, key: "", from: "", num: [0.0], whole: [0] }
+	return Reader { s: text, i: 0, n: len(text), err: "", depth: 0, first: false, key: "", from: "", num: [0.0], whole: [0], keys: array(64, "") }
 }
 
 // Stops reading: keeps the first error with its line and column.
@@ -157,8 +162,30 @@ fn next_key(r: Reader) -> bool {
 		_expected(r, "a key in quotes")
 		return false
 	}
-	r.key = string(r)
+	let s = r.s
+	let start = r.i+1
+	let end = int(_plain(s, long(len(s)), start))
+	if end<r.n&&s[end]=='"' {
+		r.key = _known(r, start, end)
+		r.i = end+1
+	} else {
+		r.key = string(r)
+	}
 	return take(r, ':')
+}
+
+// The key in s[a..b], without escapes: an earlier key of that text, or a new one, kept for next time if its place
+// is free.
+fn _known(r: Reader, a: int, b: int) -> str {
+	let ks = r.keys
+	let s = r.s
+	let n = long(len(s))
+	let at = int(_slot(s, n, long(a), long(b-a)))
+	let old = ks[at]
+	if len(old)==b-a&&_same(s, n, long(a), long(b-a), old, long(len(old))) { return old }
+	let k = slice(s, a, b)
+	if len(old)==0 { ks[at] = k }
+	return k
 }
 
 fn string(r: Reader) -> str {

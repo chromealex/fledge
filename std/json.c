@@ -1,9 +1,18 @@
 // C side of the standard module `json` (std/json.fdg): the text that json.write and json.pretty make. It grows in
 // blocks, so nothing is copied while it grows, and goes into one text at the end. Only the C library here.
 // fdg: inline
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE // MAP_ANONYMOUS
+#endif
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE
+#endif
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <sys/mman.h>
+#endif
 
 void tn_panic(int64_t code, int64_t line, int64_t a, int64_t b);
 char *tn_module_room(int64_t n);
@@ -12,7 +21,7 @@ void tn_module_room_end(char *p, int64_t k);
 enum { JS_FIRST = 480, JS_MOST = 1 << 18, JS_PIECE = 1024 };
 typedef struct js_block {
     struct js_block *next;
-    size_t len, cap;
+    size_t len, cap, mapped; // mapped: the size of its pages, 0 from malloc
     char d[];
 } js_block;
 typedef struct {
@@ -21,9 +30,21 @@ typedef struct {
     int64_t full; // the bytes in the blocks before the last
 } js_out;
 
+// Large blocks have pages of their own, which go back to the system when json.write copies them into its text:
+// memory from malloc would stay with the process, and the text would need as much again.
 static js_block *js_new(size_t cap) {
-    js_block *b = malloc(sizeof *b + cap);
+    js_block *b;
+    size_t mapped = 0;
+#ifndef _WIN32
+    if (cap >= JS_MOST) {
+        mapped = (sizeof *b + cap + 16383) & ~(size_t)16383;
+        b = mmap(0, mapped, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (b == MAP_FAILED) b = 0;
+    } else
+#endif
+        b = malloc(sizeof *b + cap);
     if (!b) tn_panic(10, 0, 0, 0);
+    b->mapped = mapped;
     b->next = 0;
     b->len = 0;
     b->cap = cap;
@@ -37,6 +58,12 @@ void *fdg_json_out(void) {
     o->end = o->p + JS_FIRST;
     o->full = 0;
     return o;
+}
+static void js_free(js_block *b) {
+#ifndef _WIN32
+    if (b->mapped) { munmap(b, b->mapped); return; }
+#endif
+    free(b);
 }
 __attribute__((noinline)) static void js_grow(js_out *o, size_t n) {
     js_block *l = o->last;
@@ -182,7 +209,7 @@ const char *fdg_json_take(js_out *o) {
         next = b->next;
         memcpy(to, b->d, b->len);
         to += b->len;
-        free(b);
+        js_free(b);
     }
     free(o);
     tn_module_room_end(text, n);
@@ -201,6 +228,18 @@ int64_t fdg_json_plain(const char *s, int64_t n, int64_t i) {
         if (c < 32 || c == '"' || c == '\\') break;
     }
     return i;
+}
+// Whether the size bytes of s (of n) at at are the text k.
+_Bool fdg_json_same(const char *s, int64_t n, int64_t at, int64_t size, const char *k, int64_t k_n) {
+    (void)n;
+    return size == k_n && !memcmp(s + at, k, (size_t)size);
+}
+// The place of a key of size bytes at at in the 64 places of std/json.fdg's Reader.keys: a hash of its bytes.
+int64_t fdg_json_slot(const char *s, int64_t n, int64_t at, int64_t size) {
+    (void)n;
+    uint32_t h = 2166136261u;
+    for (int64_t i = 0; i < size; i++) h = (h ^ (unsigned char)s[at + i]) * 16777619u;
+    return (h ^ h >> 16) & 63;
 }
 // The closing quote of the string whose text is at i; -1 if there is none.
 int64_t fdg_json_closing(const char *s, int64_t n, int64_t i) {
