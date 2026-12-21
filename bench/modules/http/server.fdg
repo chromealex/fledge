@@ -12,25 +12,12 @@ fn items(n: int) -> str {
 	return s+"]"
 }
 
-fn handle(r: http.Request) -> http.Response {
-	if r.path=="/items" {
-		let q = http.query(r, "n")
-		return http.json(200, items(if_int(q)))
-	}
-	return http.text(200, "Hello, World!")
-}
+fn handle(r: http.Request) -> http.Response = r.path=="/items" ? http.json(200, items(if_int(http.query(r, "n")))) : http.text(200, "Hello, World!")
 
-fn if_int(s: str) -> int {
-	if is_int(s) {
-		return int(s)
-	}
-	return 10
-}
+fn if_int(s: str) -> int = is_int(s) ? int(s) : 10
 
-fn main() {
-	let a = args()
-	if len(a)>2 {
-		http.serve_tls(int(a[0]), a[1], a[2], handle)?
-	}
-	http.serve(int(a[0]), handle)?
+let a = args()
+if len(a)>2 {
+	http.serve_tls(int(a[0]), a[1], a[2], handle)?
 }
+http.serve(int(a[0]), handle)?

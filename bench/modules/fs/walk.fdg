@@ -1,7 +1,5 @@
 // Walks a tree of 20,000 files; prints their number and total size.
 use fs
 
-fn main() {
-	let files = fs.walk_info(args()[0]+"/tree")?
-	print(str(len(files))+" "+str(sum(files, f => f.info.size)))
-}
+let files = fs.walk_info(args()[0]+"/tree")?
+print(str(len(files))+" "+str(sum(files, f => f.info.size)))

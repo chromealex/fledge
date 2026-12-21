@@ -6,25 +6,16 @@ use postgres
 use html
 use random
 
-fn hello_json() -> http.Response {
-	return http.json(200, "{\"message\":\"Hello, World!\"}")
-}
+fn hello_json() -> http.Response = http.json(200, "{\"message\":\"Hello, World!\"}")
 
-fn random_id() -> long {
-	return random.int(1, 10000)
-}
+fn random_id() -> long = random.int(1, 10000)
 
-fn world_json(id: long, n: long) -> str {
-	return $"{{\"id\":{id},\"randomNumber\":{n}}}"
-}
+fn world_json(id: long, n: long) -> str = $"{{\"id\":{id},\"randomNumber\":{n}}}"
 
 // the number of queries: 1 when missing or not a number, at most 500
 fn queries(r: http.Request) -> int {
 	let q = http.query(r, "queries")
-	if !is_int(q) {
-		return 1
-	}
-	return min(max(int(q), 1), 500)
+	return is_int(q) ? min(max(int(q), 1), 500) : 1
 }
 
 fn get_world(db: postgres.Db, id: long) -> long! {
@@ -129,9 +120,7 @@ fn handle(db: postgres.Db, r: http.Request) -> http.Response {
 	return res
 }
 
-fn main() {
-	let a = args()
-	// as many connections as axum's pool (its Dockerfile: 56); postgres.open keeps 8
-	let db = postgres.open_pool(a[1], 56)?
-	http.serve(int(a[0]), r => handle(db, r))?
-}
+let a = args()
+// as many connections as axum's pool (its Dockerfile: 56); postgres.open keeps 8
+let db = postgres.open_pool(a[1], 56)?
+http.serve(int(a[0]), r => handle(db, r))?

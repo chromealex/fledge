@@ -1,15 +1,13 @@
 // 20,000 inserts with parameters in one transaction; prints the count.
 use postgres
 
-fn main() {
-	let db = postgres.open(trim(read_file(args()[0]+"/url.txt")))?
-	postgres.run(db, "drop table if exists insert_fledge; create table insert_fledge(id serial primary key, name text, age int, score float8)", [])?
-	postgres.begin(db)?
-	for i in 0..20000 {
-		postgres.run(db, "insert into insert_fledge(name, age, score) values($1, $2, $3)",
-			[postgres.Text("user"+str(i)), postgres.Int(long(18+i%72)), postgres.Float(f64(i%10000)/100.0)])?
-	}
-	postgres.commit(db)?
-	print(postgres.as_int(postgres.rows(db, "select count(*) from insert_fledge", [])?[0][0]))
-	postgres.close(db)
+let db = postgres.open(trim(read_file(args()[0]+"/url.txt")))?
+postgres.run(db, "drop table if exists insert_fledge; create table insert_fledge(id serial primary key, name text, age int, score float8)", [])?
+postgres.begin(db)?
+for i in 0..20000 {
+	postgres.run(db, "insert into insert_fledge(name, age, score) values($1, $2, $3)",
+		[postgres.Text("user"+str(i)), postgres.Int(long(18+i%72)), postgres.Float(f64(i%10000)/100.0)])?
 }
+postgres.commit(db)?
+print(postgres.as_int(postgres.rows(db, "select count(*) from insert_fledge", [])?[0][0]))
+postgres.close(db)

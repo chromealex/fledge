@@ -1,13 +1,11 @@
 // 100,000 lookups of a row by its key; prints the sum of the ages found.
 use sqlite
 
-fn main() {
-	let db = sqlite.open(args()[0]+"/users.db")?
-	var ages: long = 0
-	for i in 0..100000 {
-		let id = long(1+i*7919%200000)
-		let r = sqlite.rows(db, "select age from users where id = ?", [sqlite.Int(id)])?
-		ages += sqlite.as_int(r[0][0])
-	}
-	print(ages)
+let db = sqlite.open(args()[0]+"/users.db")?
+var ages: long = 0
+for i in 0..100000 {
+	let id = long(1+i*7919%200000)
+	let r = sqlite.rows(db, "select age from users where id = ?", [sqlite.Int(id)])?
+	ages += sqlite.as_int(r[0][0])
 }
+print(ages)
