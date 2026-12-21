@@ -291,6 +291,12 @@ static int h_printf(h_buf *b, const char *f, ...) {
     return n >= 0 && (size_t)n < sizeof t && h_put(b, t, (size_t)n);
 }
 
+// On code that runs once per connection or message, where size counts more than speed (as FI_SMALL in std/inflate.c)
+#ifdef __clang__
+#define H_SMALL __attribute__((minsize))
+#else
+#define H_SMALL __attribute__((cold))
+#endif
 // ================================ client: libcurl ================================
 // Numbers from curl/curl.h; they are part of libcurl's ABI and do not change.
 enum {
@@ -782,17 +788,17 @@ const char *fdg_http_stream_error(int64_t id) {
 void fdg_http_close(int64_t id) { h_stream_end(id); }
 
 // ================================ mail: SMTP of its own (RFC 5321), TLS of std/http.c below ================================
-static const char *m_send(const char *server, const char *user, const char *password, const char *from, h_buf *rcpt,
+H_SMALL static const char *m_send(const char *server, const char *user, const char *password, const char *from, h_buf *rcpt,
                           int nrcpt, h_buf *msg, int timeout_ms, char *err, size_t errn);
 // The buffers of a message (text, recipients, subject, commands) stay with the thread for the next one: no malloc
 // for each message, which on macOS dirties the pages of more and more of malloc's magazines as the thread moves.
 static __thread h_buf m_tl[4];
-static h_buf m_take(int i) { h_buf b = m_tl[i]; b.n = 0; m_tl[i] = (h_buf){0}; return b; }
-static void m_give(h_buf *b, int i) {
+H_SMALL static h_buf m_take(int i) { h_buf b = m_tl[i]; b.n = 0; m_tl[i] = (h_buf){0}; return b; }
+H_SMALL static void m_give(h_buf *b, int i) {
     if (b->cap > (1 << 20)) { free(b->p); *b = (h_buf){0}; } // a large message does not stay
     m_tl[i] = *b;
 }
-static void h_b64(h_buf *o, const unsigned char *s, size_t n) {
+H_SMALL static void h_b64(h_buf *o, const unsigned char *s, size_t n) {
     static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     for (size_t i = 0; i < n; i += 3) {
         uint32_t v = (uint32_t)s[i] << 16 | (i + 1 < n ? (uint32_t)s[i + 1] << 8 : 0) | (i + 2 < n ? s[i + 2] : 0);
@@ -810,7 +816,7 @@ static void h_mail_word(h_buf *o, const char *s) {
     h_puts(o, "?=");
 }
 // Sends a text message from `from` to the addresses in `to`, one per line. Gives "" or why it failed.
-const char *fdg_http_mail_send(const char *server, const char *user, const char *password, const char *from,
+H_SMALL const char *fdg_http_mail_send(const char *server, const char *user, const char *password, const char *from,
                                const char *to, const char *subject, const char *body, int32_t timeout_ms) {
     static __thread char err[320];
     tn_cap_url(server, strncasecmp(server, "smtps:", 6) == 0 ? 465 : 25);
@@ -912,7 +918,7 @@ static struct {
     void (*err_clear)(void);
 } tls = { .once = PTHREAD_ONCE_INIT };
 
-static void h_tls_open(void) {
+H_SMALL static void h_tls_open(void) {
     static const char *const names[][2] = {
 #ifdef __APPLE__
         // not /usr/lib/libssl.dylib: that one is LibreSSL, and stops programs that open it
@@ -982,7 +988,7 @@ static int h_alpn_select(SSL *s, const unsigned char **out, unsigned char *outn,
 // A context for one side: TLS 1.2 or newer, forward-secret AEAD ciphers only, no compression or renegotiation.
 // Server: certificate chain and key from PEM files. Client: checks the server against the system's CAs
 // (SSL_CERT_FILE and SSL_CERT_DIR choose others). 0 and *err when it cannot be made.
-void *h_tls_context(int server, const char *cert, const char *key, char *err, size_t errn) {
+H_SMALL void *h_tls_context(int server, const char *cert, const char *key, char *err, size_t errn) {
     const char *e = h_tls_error();
     if (*e) { snprintf(err, errn, "%s", e); return 0; }
     if (server) { tn_cap_path(cert, 0); tn_cap_path(key, 0); }
@@ -1083,7 +1089,7 @@ static pthread_once_t m_tls_once = PTHREAD_ONCE_INIT;
 static void m_tls_make(void) { m_tls_ctx = h_tls_context(0, 0, 0, m_tls_err, sizeof m_tls_err); }
 int64_t tn_monotonic(void);
 static int64_t m_ms(void) { return tn_monotonic() / 1000000; }
-static void m_close(m_conn *c, int polite) {
+H_SMALL static void m_close(m_conn *c, int polite) {
     if (!c) return;
     if (c->ssl) h_tls_free(c->ssl, polite);
     if (c->fd >= 0) nc_close(c->fd);
@@ -1131,7 +1137,7 @@ static int m_line(m_conn *c, char *out, size_t cap) {
 }
 // The reply to a command (all its lines): its code, or 0 when there was none. last: its last line; all: every line
 // without the code, each ended by \n (the extensions of EHLO).
-static int m_reply(m_conn *c, char *last, size_t lastn, h_buf *all) {
+H_SMALL static int m_reply(m_conn *c, char *last, size_t lastn, h_buf *all) {
     char line[1024];
     for (;;) {
         if (!m_line(c, line, sizeof line)) { snprintf(last, lastn, "no answer from the server"); return 0; }
@@ -1141,7 +1147,7 @@ static int m_reply(m_conn *c, char *last, size_t lastn, h_buf *all) {
     }
 }
 // whether EHLO offered extension `name` (a word at the start of a line, case ignored); with args: the rest of the line
-static int m_has(h_buf *ext, const char *name, const char **args) {
+H_SMALL static int m_has(h_buf *ext, const char *name, const char **args) {
     size_t n = strlen(name);
     for (const char *p = ext->p; p && p < ext->p + ext->n;) {
         const char *e = memchr(p, '\n', (size_t)(ext->p + ext->n - p));
@@ -1154,7 +1160,7 @@ static int m_has(h_buf *ext, const char *name, const char **args) {
     }
     return 0;
 }
-static int m_ehlo(m_conn *c, h_buf *ext, char *last, size_t lastn) {
+H_SMALL static int m_ehlo(m_conn *c, h_buf *ext, char *last, size_t lastn) {
     char host[256] = "localhost", cmd[300];
     if (gethostname(host, sizeof host) != 0 || !*host || strchr(host, ' ')) snprintf(host, sizeof host, "localhost");
     host[sizeof host - 1] = 0;
@@ -1163,7 +1169,7 @@ static int m_ehlo(m_conn *c, h_buf *ext, char *last, size_t lastn) {
     if (!m_puts(c, cmd)) { snprintf(last, lastn, "the connection ended"); return 0; }
     return m_reply(c, last, lastn, ext) == 250;
 }
-static int m_tls(m_conn *c, const char *host, char *err, size_t errn) {
+H_SMALL static int m_tls(m_conn *c, const char *host, char *err, size_t errn) {
     pthread_once(&m_tls_once, m_tls_make);
     if (!m_tls_ctx) { snprintf(err, errn, "%s", m_tls_err); return 0; }
     if (!(c->ssl = h_tls_new(m_tls_ctx, c->fd, host))) { snprintf(err, errn, "cannot start TLS"); return 0; }
@@ -1208,7 +1214,7 @@ static int nc_dial(const char *host, const char *port, int timeout_ms, char *err
     return fd;
 }
 // A new connection to the server of the url, greeted, with EHLO, TLS and login; 0 and err when it fails.
-static m_conn *m_open(const char *url, const char *user, const char *password, int timeout_ms, char *err, size_t errn) {
+H_SMALL static m_conn *m_open(const char *url, const char *user, const char *password, int timeout_ms, char *err, size_t errn) {
     int tls_now = strncasecmp(url, "smtps://", 8) == 0;
     const char *p = url + (tls_now ? 8 : 7);
     char host[256], port[8];
@@ -1263,10 +1269,10 @@ static m_conn *m_open(const char *url, const char *user, const char *password, i
     return c;
 }
 // the key of a kept connection: the same server and login
-static void m_key(char *k, size_t n, const char *server, const char *user, const char *password) {
+H_SMALL static void m_key(char *k, size_t n, const char *server, const char *user, const char *password) {
     snprintf(k, n, "%s\n%s\n%s", server, user, password);
 }
-static const char *m_send(const char *server, const char *user, const char *password, const char *from, h_buf *rcpt,
+H_SMALL static const char *m_send(const char *server, const char *user, const char *password, const char *from, h_buf *rcpt,
                           int nrcpt, h_buf *msg, int timeout_ms, char *err, size_t errn) {
     char key[1024], last[512];
     m_key(key, sizeof key, server, user, password);
