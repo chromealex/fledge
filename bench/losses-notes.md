@@ -102,3 +102,37 @@ that the size does not count. Now words 51.4 KB against C's 33, sort 68.2 agains
 **Bytecode and managed code** (README rows 403-412; modules regex, http server, sqlite, json, collections): Java's
 0.8-4 KB and C#'s 4.5-31 KB are class and DLL files without the JVM or .NET runtime they need (see the note
 "Ten programs" above). No native program can be that small.
+
+### Rows of the core (compiler, generated code, tokens): 21 December
+
+Measured on the M3 Ultra, best of 7 to 15 interleaved runs, load 10-30; numbers are of that day.
+
+- **generics, binary search (0.209 s against C's 0.128).** Fledge checks `lo+hi` for int overflow, as every int
+  addition; C and Rust index with `size_t` and check nothing. The same Fledge loop without the check takes
+  0.16-0.19 s. Leaving the check out needs a proof that `lo+hi` fits, which takes relations between variables
+  (`lo <= hi < len`), not ranges of one; that analysis is not in 1.0.
+- **generics, Stack[T] (0.19 s against C's 0.115).** The copy when the stack grows is gone (pages are moved on macOS
+  since 75166c07, 0.22 -> 0.19). What remains: each round frees its memory (`tn_release`), and every push reads the
+  array header and the thread-local state; C keeps both in registers.
+- **math, sin and cos.** Fledge calls `sin` and `cos` by name so that clang cannot join them into `__sincos_stret`,
+  whose last bit can differ: a program prints the same in every mode. explog is a tie with C (0.087 against 0.085).
+- **Small programs, peak memory (1.19 MB against 1.12-1.16).** fib, collatz, nbody and `c add` of Fledge, C and the
+  ARM assembly measure 1,184-1,216 KB each, one or two 16 KB pages apart, and the order changes from run to run.
+- **c, text (Fledge 0.28 s against C's 0.27).** Each call copies the text to make it end in a 0 byte and frees the
+  round; a literal that already ends in 0 could be passed as it is, which `__builtin_constant_p` does not see across
+  the units of a release build.
+- **Embedding, host to script (about 100 ns a call against Lua's 22).** A call enters the runtime: thread-local
+  state, the lock of the host, the limits of steps and memory, `setjmp` for errors, and the region of the call. The
+  calls from the script to the host win (67.7 against 41.3).
+- **Tokens, nbody (851 against Go's 779 and Kotlin's 815).** Go and Kotlin write the five bodies without field
+  names (`{0, 0, 0, ...}`, `Body(0.0, ...)`); a Fledge struct literal names every field. A constructor function
+  `body(x, y, ...)` gives 809 tokens, but the bodies are then no longer literals of one array and the run takes
+  0.158 s instead of 0.127 (src/cache.rs), so the program keeps the literals.
+- **Tokens, Rosetta Code.** Each other column is the median of several solutions, often a one-liner with a library
+  call (Python's `math.gcd`, `sorted`, slices). Fledge (one plain solution) wins 4 rows and is the shortest in total
+  against Rust, Go, C, JavaScript and Lua, and against Python (1,249 against 1,580).
+- **Tokens, MultiPL-E.** The completions are what a model wrote from SPEC.md before the short forms existed; writing
+  them again by hand would no longer measure the model. They need a new run of the same agents.
+- **llm.stream, peak memory.** A loop that calls a function value cannot free its rounds: the function may keep
+  what the round made in data from outside (src/fast.rs counts every call of a function value as keeping). Freeing
+  them needs to know where a closure stores, or to run it in the region it was made in; not in 1.0.
