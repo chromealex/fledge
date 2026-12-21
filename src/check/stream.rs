@@ -5,7 +5,7 @@
 //!     if true {                      // a block; src/conc.rs takes it away
 //!         let q' = q                 // STREAM, a name that no program can use
 //!         while true {
-//!             if let r = next(q') { body } else { break }
+//!             if let r = next(q') { body } else { ended(q'); break }   // ended: when the module has it
 //!         }
 //!         stop(q')                   // when the module has it, and q is no variable, field or item
 //!     }
@@ -79,7 +79,16 @@ impl Checker<'_> {
         };
         let st = |k| Stmt { k, sp: asp };
         let some = arm("?ok", Some(vec![(n.to_string(), nsp)]), std::mem::take(body));
-        let each = SK::Match(Match { on: call(&format!("{pre}next")), arms: vec![some, arm("?else", None, vec![st(SK::Break)])] });
+        // `ended(q)` of the module, when it has one, runs when `next` gives none: a stream that ended by an error (fs.lines, csv), instead of looking like one that was read to its end
+        // stops the program there (fs.lines, csv), instead of looking like one that was read to its end. It returns
+        // a `!`: `ended(q')?` returns the error from a function that returns a T!, and stops the program elsewhere
+        let ended = matches!(self.over(home, &format!("{pre}ended"), i, &base), Some((true, _)));
+        let mut last = vec![st(SK::Break)];
+        if ended {
+            let q = made(EK::Call("?end".into(), at, vec![call(&format!("{pre}ended"))], Callee::Unresolved), asp, Ty::Err);
+            last.insert(0, st(SK::Expr(q)));
+        }
+        let each = SK::Match(Match { on: call(&format!("{pre}next")), arms: vec![some, arm("?else", None, last)] });
         let yes = || made(EK::Bool(true), asp, Ty::Bool);
         self.scopes.push(vec![]);
         let q = std::mem::replace(a, made(EK::Known, asp, Ty::Err));

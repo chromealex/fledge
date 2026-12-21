@@ -1,4 +1,4 @@
-// spec/short.md: a script without `fn main`, functions of one value, `c ? a : b` and modules without `use`
+// spec/short.md: a script without `fn main`, functions of one value, `c ? a : b`, modules without `use`, `args`, `print(a, b)`
 interface Shape {
 	fn area(s: Self) -> f64
 }
@@ -45,6 +45,7 @@ let v = add(V { x: 1, y: 2 }, V { x: 3, y: 4 })
 print(v.x*10+v.y)
 print(first(["p", "q"])+kind(1)+kind(7))
 print(sign(3)+sign(-3)+sign(0))
+print(1, 2.5, "a b", true)
 print(half(9)+base)
 print(area(Sq { side: 1.5 }))
 var total: long = 0

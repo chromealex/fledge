@@ -38,6 +38,14 @@ fn error_of(text: str) -> str {
 	return r.err
 }
 
+test "items, number_of and str_of" {
+	let v = json.parse("{\"a\":[1,2.5,\"x\"],\"n\":3}")??json.Null
+	let a = json.items(json.get(v, "a"))
+	assert len(a)==3&&json.number_of(a[1])==2.5&&json.str_of(a[2])=="x"
+	assert len(json.items(json.get(v, "n")))==0&&json.number_of(json.get(v, "n"))==3.0
+	assert json.number_of(a[2])==0.0&&json.str_of(a[0])==""
+}
+
 test "values round trip" {
 	let t = "{\"a\":[1,2.5,-300,true,false,null,\"x\"],\"b\":{},\"c\":[],\"d\":{\"e\":\"\"}}"
 	assert json.write(parsed(t))==t

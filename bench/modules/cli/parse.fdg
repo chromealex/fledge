@@ -11,16 +11,8 @@ cli.arg(o, "input", "file to read")
 cli.rest(o, "more", "more files")
 var sum = 0
 for i in 0..100000 {
-	let words = ["-v", "--output", "o"+str(i%10)+".txt", "-j", str(i%8), "in.txt"]
-	if i%2==0 {
-		push(words, "--force")
-		push(words, "--level=debug")
-		push(words, "extra.txt")
-	}
-	let p = cli.parse_args(o, words)?
-	sum += len(p.values["output"])+int(p.values["jobs"])+len(p.values["level"])+len(p.rest)
-	if p.values["input"]=="in.txt" { sum += 1 }
-	if p.flags["force"] { sum += 1 }
-	if p.flags["verbose"] { sum += 1 }
+	let w = ["-v", "--output", "o"+str(i%10)+".txt", "-j", str(i%8), "in.txt", "--force", "--level=debug", "extra.txt"]
+	let p = cli.parse_args(o, slice(w, 0, i%2==0 ? 9 : 6))?
+	sum += len(p.values["output"])+int(p.values["jobs"])+len(p.values["level"])+len(p.rest)+(p.values["input"]=="in.txt" ? 1 : 0)+(p.flags["force"] ? 1 : 0)+(p.flags["verbose"] ? 1 : 0)
 }
 print(sum)

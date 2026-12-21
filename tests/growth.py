@@ -87,6 +87,7 @@ VALUES = {
 }
 # whole calls, where arguments by type don't do
 CALLS = {
+    "unicode.count": 'unicode.count("aé1", unicode.is_letter)',
     **{f"collections.{f}": f"collections.{f}[str]()" for f in ["set", "deque", "heap", "max_heap", "counter"]},
     "collections.sorted_map": "collections.sorted_map[str, int]()", "collections.lru": "collections.lru[str, int](4)",
     "json.parse": 'json.parse("[1,{\\"a\\":[true,null]}]")', "collections.deque_get": 'collections.deque_get(collections.deque_of(["a", "b"]), 1)',
@@ -104,12 +105,13 @@ CALLS = {
 # whole rounds, for what must be closed again or needs a step before
 ROUND = {
     **{f"fs.{name}": 'let lines = fs.lines("lines.txt")?\n\t\t' + action + 'fs.stop(lines)' for name, action in {
-        "lines": "", "next": "let row = fs.next(lines)\n\t\t", "err": "let message = fs.err(lines)\n\t\t", "stop": ""}.items()},
+        "lines": "", "next": "let row = fs.next(lines)\n\t\t", "err": "let message = fs.err(lines)\n\t\t", "stop": "", "ended": "fs.ended(lines)?\n\t\t"}.items()},
     "csv.open": 'fs.write("a.csv", "a,b\\n1,2\\n")?\n\t\tlet r = csv.open("a.csv")?\n\t\tfor k in 0..3 { csv.next(r) }',
     "fs.info": 'fs.write("a", "b")?\n\t\tlet z = fs.info("a")?', "fs.remove": 'fs.write("a", "b")?\n\t\tfs.remove("a")?',
     "fs.copy": 'fs.write("a", "b")?\n\t\tfs.copy("a", "c")?', "fs.read": 'fs.write("a", "b")?\n\t\tfs.read("a", 0, 1)?', "fs.rename": 'fs.write("a", "b")?\n\t\tfs.rename("a", "c")?',
     "fs.files": 'for f in fs.files(".")? { }', "fs.files_next": 'let w = fs.files(".")?\n\t\tlet f = fs.files_next(w)\n\t\tfs.files_stop(w)',
     "fs.files_err": 'let w = fs.files(".")?\n\t\tlet m = fs.files_err(w)\n\t\tfs.files_stop(w)', "fs.files_stop": 'let w = fs.files(".")?\n\t\tfs.files_stop(w)',
+    "fs.files_ended": 'let w = fs.files(".")?\n\t\tfs.files_ended(w)?\n\t\tfs.files_stop(w)',
     "fs.temp_file": "let z = fs.temp_file()?\n\t\tfs.remove(z)?", "fs.temp_dir": "let z = fs.temp_dir()?\n\t\tfs.remove(z)?",
     "inflate.open": "let z = inflate.open(inflate.Format.Auto, 1000)?\n\t\tinflate.close(z)",
     "inflate.close": "let z = inflate.open(inflate.Format.Auto, 1000)?\n\t\tinflate.close(z)",

@@ -32,14 +32,14 @@ is outside this comparison. Size includes managed packages without their runtime
 | GPU time | 10 | 0 | 0 | 6 | 2 | 2 |
 | Image size | 10 | 1 | 2 | 0 | 0 | 7 |
 | Latency | 10 | 3 | 2 | 0 | 0 | 5 |
-| Lines | 108 | 50 | 3 | 16 | 1 | 38 |
+| Lines | 108 | 61 | 3 | 18 | 1 | 25 |
 | Memory | 287 | 117 | 16 | 17 | 19 | 118 |
 | Program size | 125 | 54 | 3 | 15 | 48 | 5 |
 | Run time | 449 | 276 | 24 | 3 | 20 | 126 |
 | Startup | 3 | 0 | 0 | 0 | 0 | 3 |
 | Throughput | 13 | 5 | 1 | 0 | 0 | 7 |
-| Tokens | 162 | 98 | 7 | 4 | 10 | 43 |
-| **Total** | 1223 | 628 | 62 | 65 | 100 | 368 |
+| Tokens | 162 | 98 | 6 | 3 | 10 | 45 |
+| **Total** | 1223 | 639 | 61 | 66 | 100 | 357 |
 
 ## Results by page
 
@@ -52,7 +52,7 @@ is outside this comparison. Size includes managed packages without their runtime
 | bench/flagship/README.md | 21 | 16 | 2 | 1 | 0 | 2 |
 | bench/generics/README.md | 6 | 2 | 0 | 0 | 1 | 3 |
 | bench/jobs/README.md | 12 | 9 | 0 | 1 | 0 | 2 |
-| bench/modules/README.md | 610 | 320 | 34 | 39 | 51 | 166 |
+| bench/modules/README.md | 610 | 331 | 33 | 40 | 51 | 155 |
 | bench/parallel/README.md | 170 | 99 | 7 | 0 | 4 | 60 |
 | bench/public/awfy/README.md | 56 | 23 | 2 | 1 | 4 | 26 |
 | bench/public/clbg/README.md | 20 | 1 | 0 | 3 | 0 | 16 |
@@ -65,7 +65,7 @@ is outside this comparison. Size includes managed packages without their runtime
 | bench/shaders/README.md | 30 | 13 | 0 | 8 | 2 | 7 |
 | bench/shaders/real/README.md | 28 | 17 | 5 | 0 | 6 | 0 |
 | bench/threads/README.md | 12 | 7 | 1 | 1 | 1 | 2 |
-| **Total** | 1223 | 628 | 62 | 65 | 100 | 368 |
+| **Total** | 1223 | 639 | 61 | 66 | 100 | 357 |
 
 ## Website charts, counted separately
 
@@ -129,7 +129,7 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 
 | Column | all | win | narrow win | equal | narrow loss | loss |
 |---|---:|---:|---:|---:|---:|---:|
-| fledge | 547 | 242 | 36 | 45 | 30 | 194 |
+| fledge | 547 | 253 | 35 | 46 | 30 | 183 |
 | fledge --release | 282 | 135 | 24 | 25 | 47 | 51 |
 | fledge --release no-asm | 20 | 0 | 4 | 1 | 6 | 9 |
 | fledge --release, 1 thread | 7 | 5 | 0 | 0 | 0 | 2 |
@@ -206,46 +206,33 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.111x | ms | bench/modules/README.md:374 http server (compiled): latency | hello p50 | 0.5 | fledge --release | 0.45 | Zig | 11 |
 | 1.042x | ms | bench/modules/README.md:431 http server (interpreters): latency | hello p50 | 0.5 | fledge run | 0.48 | php | 11 |
 
-## Lines below first place (39 rows)
+## Lines below first place (26 rows)
 
 | gap | unit | table and source line | row | Fledge | mode | rival | best is | load |
 |---:|---|---|---|---:|---|---:|---|---|
-| 6.333x | lines | bench/modules/README.md:2099 json: Size of the source: lines / tokens | parse | 19 | fledge | 3 | ruby | 12.5 |
-| 4.400x | lines | bench/modules/README.md:2162 config: Size of the source: lines / tokens | toml | 22 | fledge | 5 | python | 9.6 |
 | 3.667x | lines | bench/modules/README.md:555 jobs (interpreters): size | source: lines / tokens | 11 | fledge run | 3 | node, bun | 18 |
 | 3.000x | lines | bench/modules/README.md:2283 process: Size of the source: lines / tokens | capture | 6 | fledge | 2 | python, ruby | 13.3 |
 | 3.000x | lines | bench/modules/README.md:2284 process: Size of the source: lines / tokens | spawn | 6 | fledge | 2 | python, ruby | 13.3 |
-| 2.500x | lines | bench/modules/README.md:2100 json: Size of the source: lines / tokens | read | 20 | fledge | 8 | ruby | 12.5 |
-| 2.250x | lines | bench/modules/README.md:2101 json: Size of the source: lines / tokens | write | 18 | fledge | 8 | ruby | 12.5 |
-| 2.000x | lines | bench/modules/README.md:1117 unicode: Size of the source: lines / tokens | count | 6 | fledge | 3 | php | 12.1 |
 | 2.000x | lines | bench/modules/README.md:1817 zip: Interpreters: source lines | decompress | 4 | fledge | 2 | php | 9 |
 | 1.800x | lines | bench/modules/README.md:2026 postgres: Interpreters: source lines | lookup | 9 | fledge | 5 | php | 10 |
-| 1.750x | lines | bench/modules/README.md:1051 time: Size of the source: lines / tokens | parse | 7 | fledge | 4 | ruby | 11.9 |
 | 1.727x | lines | bench/modules/README.md:621 websocket (interpreters): size | source: lines / tokens | 19 | fledge run | 11 | bun | 13 |
 | 1.667x | lines | bench/modules/README.md:1708 crypto: Interpreters: source lines | hash | 10 | fledge | 6 | php | 9 |
 | 1.667x | lines | bench/modules/README.md:1816 zip: Interpreters: source lines | compress | 5 | fledge | 3 | php | 9 |
-| 1.571x | lines | bench/modules/README.md:915 random: Size of the source: lines / tokens | shuffle | 11 | fledge | 7 | ruby | 8.6 |
-| 1.545x | lines | bench/modules/README.md:984 encoding: Size of the source: lines / tokens | numbers | 17 | fledge | 11 | ruby | 9.9 |
 | 1.545x | lines | bench/modules/README.md:1922 sqlite: Interpreters: source lines | query | 17 | fledge | 11 | php | 8 |
-| 1.500x | lines | bench/modules/README.md:1116 unicode: Size of the source: lines / tokens | case | 3 | fledge | 2 | js, ruby | 12.1 |
 | 1.500x | lines | bench/modules/README.md:1921 sqlite: Interpreters: source lines | lookup | 9 | fledge | 6 | python, node | 8 |
-| 1.500x | lines | bench/modules/README.md:2344 log: Size of the source: lines / tokens | jsonl | 12 | fledge | 8 | php, js | 14.0 |
 | 1.440x | lines | bench/modules/README.md:1518 window, interpreters: size of the source | lines | 36 | fledge interp | 25 | python | 7.0 |
-| 1.429x | lines | bench/modules/README.md:315 csv: Size of the source: lines / tokens | stream | 10 | fledge | 7 | ruby | 6.0 |
 | 1.429x | lines | bench/modules/README.md:1709 crypto: Interpreters: source lines | password | 10 | fledge | 7 | php | 9 |
 | 1.417x | lines | bench/modules/README.md:2027 postgres: Interpreters: source lines | query | 17 | fledge | 12 | php | 10 |
-| 1.412x | lines | bench/modules/README.md:2406 cli: Size of the source: lines / tokens | parse | 24 | fledge | 17 | js | 5.6 |
 | 1.385x | lines | bench/modules/README.md:455 http server (interpreters): size | source: lines / tokens | 18 | fledge run | 13 | bun | 11 |
 | 1.375x | lines | bench/modules/README.md:2025 postgres: Interpreters: source lines | insert | 11 | fledge | 8 | php | 10 |
-| 1.364x | lines | bench/modules/README.md:2345 log: Size of the source: lines / tokens | text | 15 | fledge | 11 | python | 14.0 |
 | 1.300x | lines | bench/modules/README.md:1920 sqlite: Interpreters: source lines | insert | 13 | fledge | 10 | python, node | 8 |
 | 1.292x | lines | bench/modules/README.md:1430 audio, interpreters: size of the source | lines | 31 | fledge interp | 24 | python | 9.3 |
+| 1.286x | lines | bench/modules/README.md:315 csv: Size of the source: lines / tokens | stream | 9 | fledge | 7 | ruby | 6.0 |
 | 1.273x | lines | bench/modules/README.md:1707 crypto: Interpreters: source lines | encrypt | 14 | fledge | 11 | php | 9 |
 | 1.231x | lines | bench/modules/README.md:1595 terminal, interpreters: size of the source | lines | 16 | fledge interp | 13 | python, node, lua | 5.5 |
 | 1.231x | lines | bench/modules/README.md:1815 zip: Interpreters: source lines | archive | 16 | fledge | 13 | python, php | 9 |
 | 1.222x | lines | bench/modules/README.md:1710 crypto: Interpreters: source lines | sign | 11 | fledge | 9 | node, ruby | 9 |
-| 1.143x | lines | bench/modules/README.md:1049 time: Size of the source: lines / tokens | format | 8 | fledge | 7 | lua, ruby | 11.9 |
-| 1.100x | lines | bench/modules/README.md:1050 time: Size of the source: lines / tokens | now | 11 | fledge | 10 | ruby | 11.9 |
+| 1.182x | lines | bench/modules/README.md:984 encoding: Size of the source: lines / tokens | numbers | 13 | fledge | 11 | ruby | 9.9 |
 | 1.067x | lines | bench/modules/README.md:2491 collections: Size of the source: lines / tokens | set | 16 | fledge | 15 | python | 8.4 |
 | 1.067x | lines | bench/modules/README.md:2492 collections: Size of the source: lines / tokens | sorted_map | 32 | fledge | 30 | c++ | 8.4 |
 | 1.019x (tie) | lines | bench/shaders/README.md:107 shaders: source, lines | pbr | 53 | fledge | 52 | glsl, hlsl | 12.1 |
@@ -621,58 +608,60 @@ above. Use `--charts --json` for each chart point. The index starts at one withi
 | 1.062x | /s | bench/modules/README.md:352 http server (compiled): requests per second | hello | 129861 | fledge --release | 137890 | Zig | 11 |
 | 1.041x | /s | bench/modules/README.md:409 http server (interpreters): requests per second | hello | 127748 | fledge run | 133017 | php | 11 |
 
-## Tokens below first place (53 rows)
+## Tokens below first place (55 rows)
 
 | gap | unit | table and source line | row | Fledge | mode | rival | best is | load |
 |---:|---|---|---|---:|---|---:|---|---|
-| 1.897x | tokens | bench/modules/README.md:2099 json: Size of the source: lines / tokens | parse | 148 | fledge | 78 | python | 12.5 |
 | 1.714x | tokens | bench/public/rosetta/README.md:31 Rosetta Code: tokens per task | Greatest common divisor | 36 | Fledge | 21 | Python | ? |
 | 1.698x | tokens | bench/parallel/README.md:262 compiled: tokens of the source | fannkuchredux | 657 | Fledge release | 387 | Swift | 7-50 |
 | 1.681x | tokens | bench/modules/README.md:455 http server (interpreters): size | source: lines / tokens | 269 | fledge run | 160 | bun | 11 |
-| 1.603x | tokens | bench/modules/README.md:315 csv: Size of the source: lines / tokens | stream | 93 | fledge | 58 | ruby | 6.0 |
-| 1.544x | tokens | bench/modules/README.md:2487 collections: Size of the source: lines / tokens | counter | 88 | fledge | 57 | ruby | 8.4 |
 | 1.541x | tokens | bench/public/rosetta/README.md:36 Rosetta Code: tokens per task | Sorting algorithms Quicksort | 131 | Fledge | 85 | Python | ? |
 | 1.528x | tokens | bench/public/multipl-e/README.md:46 MultiPL-E HumanEval: tokens of the 154 completions | tokens of all completions | 10751 | Fledge | 7036 | Python | ? |
-| 1.524x | tokens | bench/modules/README.md:2162 config: Size of the source: lines / tokens | toml | 128 | fledge | 84 | python | 9.6 |
+| 1.460x | tokens | bench/modules/README.md:984 encoding: Size of the source: lines / tokens | numbers | 165 | fledge | 113 | ruby | 9.9 |
 | 1.447x | tokens | bench/modules/README.md:1911 sqlite: Interpreters: source tokens | query | 136 | fledge | 94 | python | 8 |
-| 1.434x | tokens | bench/modules/README.md:984 encoding: Size of the source: lines / tokens | numbers | 162 | fledge | 113 | ruby | 9.9 |
-| 1.422x | tokens | bench/modules/README.md:1051 time: Size of the source: lines / tokens | parse | 91 | fledge | 64 | ruby | 11.9 |
-| 1.402x | tokens | bench/modules/README.md:2345 log: Size of the source: lines / tokens | text | 136 | fledge | 97 | ruby | 14.0 |
+| 1.439x | tokens | bench/modules/README.md:2487 collections: Size of the source: lines / tokens | counter | 82 | fledge | 57 | ruby | 8.4 |
 | 1.380x | tokens | bench/parallel/README.md:260 compiled: tokens of the source | mandelbrot | 454 | Fledge release | 329 | C | 7-50 |
-| 1.327x | tokens | bench/modules/README.md:2491 collections: Size of the source: lines / tokens | set | 130 | fledge | 98 | ruby | 8.4 |
 | 1.315x | tokens | bench/public/rosetta/README.md:28 Rosetta Code: tokens per task | Binary search | 117 | Fledge | 89 | Lua | ? |
+| 1.274x | tokens | bench/modules/README.md:2162 config: Size of the source: lines / tokens | toml | 107 | fledge | 84 | python | 9.6 |
 | 1.268x | tokens | bench/modules/README.md:2283 process: Size of the source: lines / tokens | capture | 52 | fledge | 41 | ruby | 13.3 |
-| 1.264x | tokens | bench/modules/README.md:2406 cli: Size of the source: lines / tokens | parse | 397 | fledge | 314 | js | 5.6 |
-| 1.246x | tokens | bench/modules/README.md:228 regex: Size of the source: lines / tokens | captures | 86 | fledge | 69 | ruby | 6.9 |
-| 1.233x | tokens | bench/modules/README.md:2489 collections: Size of the source: lines / tokens | heap | 127 | fledge | 103 | python | 8.4 |
-| 1.227x | tokens | bench/modules/README.md:913 random: Size of the source: lines / tokens | floats | 54 | fledge | 44 | ruby | 8.6 |
+| 1.265x | tokens | bench/modules/README.md:2491 collections: Size of the source: lines / tokens | set | 124 | fledge | 98 | ruby | 8.4 |
+| 1.248x | tokens | bench/modules/README.md:2406 cli: Size of the source: lines / tokens | parse | 392 | fledge | 314 | js | 5.6 |
+| 1.237x | tokens | bench/modules/README.md:1116 unicode: Size of the source: lines / tokens | case | 47 | fledge | 38 | ruby | 12.1 |
 | 1.225x | tokens | bench/modules/README.md:1910 sqlite: Interpreters: source tokens | lookup | 87 | fledge | 71 | python | 8 |
-| 1.202x | tokens | bench/modules/README.md:2488 collections: Size of the source: lines / tokens | deque | 101 | fledge | 84 | ruby | 8.4 |
+| 1.210x | tokens | bench/modules/README.md:915 random: Size of the source: lines / tokens | shuffle | 75 | fledge | 62 | ruby | 8.6 |
 | 1.188x | tokens | bench/modules/README.md:847 math: Size of the source: lines / tokens | explog | 114 | fledge | 96 | ruby | 7.6 |
 | 1.175x | tokens | bench/modules/README.md:2284 process: Size of the source: lines / tokens | spawn | 47 | fledge | 40 | ruby | 13.3 |
-| 1.159x | tokens | bench/modules/README.md:914 random: Size of the source: lines / tokens | ints | 51 | fledge | 44 | ruby | 8.6 |
+| 1.175x | tokens | bench/modules/README.md:2489 collections: Size of the source: lines / tokens | heap | 121 | fledge | 103 | python | 8.4 |
+| 1.159x | tokens | bench/modules/README.md:228 regex: Size of the source: lines / tokens | captures | 80 | fledge | 69 | ruby | 6.9 |
+| 1.154x | tokens | bench/modules/README.md:1050 time: Size of the source: lines / tokens | now | 75 | fledge | 65 | ruby | 11.9 |
 | 1.153x | tokens | bench/modules/README.md:1909 sqlite: Interpreters: source tokens | insert | 158 | fledge | 137 | python | 8 |
 | 1.145x | tokens | bench/public/rosetta/README.md:27 Rosetta Code: tokens per task | Ackermann function | 79 | Fledge | 69 | Python | ? |
+| 1.141x | tokens | bench/modules/README.md:2099 json: Size of the source: lines / tokens | parse | 89 | fledge | 78 | python | 12.5 |
+| 1.136x | tokens | bench/modules/README.md:913 random: Size of the source: lines / tokens | floats | 50 | fledge | 44 | ruby | 8.6 |
 | 1.136x | tokens | bench/public/rosetta/README.md:29 Rosetta Code: tokens per task | Caesar cipher | 125 | Fledge | 110 | JavaScript | ? |
-| 1.114x | tokens | bench/modules/README.md:2490 collections: Size of the source: lines / tokens | lru | 98 | fledge | 88 | ruby | 8.4 |
-| 1.113x | tokens | bench/modules/README.md:915 random: Size of the source: lines / tokens | shuffle | 69 | fledge | 62 | ruby | 8.6 |
+| 1.134x | tokens | bench/modules/README.md:2345 log: Size of the source: lines / tokens | text | 110 | fledge | 97 | ruby | 14.0 |
+| 1.131x | tokens | bench/modules/README.md:2488 collections: Size of the source: lines / tokens | deque | 95 | fledge | 84 | ruby | 8.4 |
+| 1.122x | tokens | bench/modules/README.md:982 encoding: Size of the source: lines / tokens | base64 | 55 | fledge | 49 | ruby | 9.9 |
+| 1.108x | tokens | bench/modules/README.md:1049 time: Size of the source: lines / tokens | format | 82 | fledge | 74 | ruby | 11.9 |
 | 1.098x | tokens | bench/modules/README.md:848 math: Size of the source: lines / tokens | trig | 101 | fledge | 92 | ruby | 7.6 |
 | 1.092x | tokens | bench/README.md:334 Size of the source in tokens | nbody | 851 | Fledge | 779 | Go | 14-31 |
 | 1.091x | tokens | bench/modules/README.md:230 regex: Size of the source: lines / tokens | ips | 72 | fledge | 66 | ruby | 6.9 |
 | 1.089x | tokens | bench/modules/README.md:399 http server (compiled): size | source: lines / tokens | 269 | fledge --release | 247 | C#, C# AOT | 11 |
 | 1.080x | tokens | bench/parallel/README.md:261 compiled: tokens of the source | spectralnorm | 433 | Fledge release | 401 | Swift | 7-50 |
-| 1.079x | tokens | bench/modules/README.md:1116 unicode: Size of the source: lines / tokens | case | 41 | fledge | 38 | ruby | 12.1 |
+| 1.078x | tokens | bench/modules/README.md:983 encoding: Size of the source: lines / tokens | hex | 55 | fledge | 51 | ruby | 9.9 |
+| 1.069x | tokens | bench/modules/README.md:315 csv: Size of the source: lines / tokens | stream | 62 | fledge | 58 | ruby | 6.0 |
+| 1.068x | tokens | bench/modules/README.md:914 random: Size of the source: lines / tokens | ints | 47 | fledge | 44 | ruby | 8.6 |
 | 1.068x | tokens | bench/modules/README.md:2405 cli: Size of the source: lines / tokens | help | 220 | fledge | 206 | ruby | 5.6 |
-| 1.062x | tokens | bench/modules/README.md:1050 time: Size of the source: lines / tokens | now | 69 | fledge | 65 | ruby | 11.9 |
 | 1.061x | tokens | bench/public/rosetta/README.md:33 Rosetta Code: tokens per task | N-queens problem | 140 | Fledge | 132 | Python | ? |
 | 1.055x | tokens | bench/public/rosetta/README.md:34 Rosetta Code: tokens per task | Roman numerals Encode | 154 | Fledge | 146 | Lua | ? |
 | 1.048x | tokens | bench/modules/README.md:231 regex: Size of the source: lines / tokens | replace | 44 | fledge | 42 | ruby | 6.9 |
+| 1.045x | tokens | bench/modules/README.md:2490 collections: Size of the source: lines / tokens | lru | 92 | fledge | 88 | ruby | 8.4 |
 | 1.039x | tokens | bench/modules/README.md:1698 crypto: Interpreters: source tokens | sign | 80 | fledge | 77 | ruby | 9 |
 | 1.027x (tie) | tokens | bench/shaders/real/README.md:242 source, tokens (o200k_base) | gltf_pbr | 1727 | fledge | 1681 | slang | 11 |
-| 1.027x (tie) | tokens | bench/modules/README.md:1049 time: Size of the source: lines / tokens | format | 76 | fledge | 74 | ruby | 11.9 |
 | 1.018x (tie) | tokens | bench/shaders/real/README.md:251 source, tokens (o200k_base) | cloth | 996 | fledge | 978 | slang | 11 |
 | 1.017x (tie) | tokens | bench/shaders/real/README.md:246 source, tokens (o200k_base) | bloom_down | 653 | fledge | 642 | slang | 11 |
 | 1.017x (tie) | tokens | bench/shaders/real/README.md:248 source, tokens (o200k_base) | tonemap | 970 | fledge | 954 | slang | 11 |
+| 1.016x (tie) | tokens | bench/modules/README.md:1051 time: Size of the source: lines / tokens | parse | 65 | fledge | 64 | ruby | 11.9 |
 | 1.014x (tie) | tokens | bench/README.md:514 Compiler messages per mistake, tokens | median | 73 | Fledge JSON | 72 | Zero text | 11-20 |
 | 1.014x (tie) | tokens | bench/shaders/real/README.md:241 source, tokens (o200k_base) | shadow | 514 | fledge | 507 | slang | 11 |
 | 1.010x (tie) | tokens | bench/shaders/real/README.md:239 source, tokens (o200k_base) | deferred | 413 | fledge | 409 | slang | 11 |

@@ -8,4 +8,4 @@ for i in 0..10_000_000 {
 	if i%2==0 { sum += pop_front(d)??0 }
 	if i%5==0 { sum += pop_back(d)??0 }
 }
-print($"{len(d)} {sum}")
+print(len(d), sum)

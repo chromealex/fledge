@@ -129,6 +129,11 @@ fn files_err(w: Files) -> str {
 	return "fs: cannot list "+w.dir+": "+_system(w._errno)
 }
 
+// A `for` over the files calls this at their end: a listing error is the error of the loop (spec/streams.md).
+fn files_ended(w: Files) -> ! {
+	if w._errno!=0 { fail(files_err(w)) }
+}
+
 // Lets the folders go before the last file; the end of the files does this too.
 fn files_stop(w: Files) {
 	if w._open {
@@ -322,6 +327,11 @@ fn err(l: Lines) -> str {
 		-2 => "fs: cannot read "+l.path+": "+_system(l._errno)
 		_ => "fs: zero byte in a line of "+l.path
 	}
+}
+
+// A `for` over the lines calls this at their end: a read error is the error of the loop (spec/streams.md).
+fn ended(l: Lines) -> ! {
+	if l._bad!=0 { fail(err(l)) }
 }
 
 // Closes the file before its last line; the end of the lines does this too.

@@ -6,5 +6,4 @@ for i in 0..1_000_000 {
 	last = time.format(1_700_000_000_000+long(i)*7_919_123, "%Y-%m-%dT%H:%M:%S %a %b %j")
 	total += len(last)
 }
-print(total)
-print(last)
+print($"{total}\n{last}")

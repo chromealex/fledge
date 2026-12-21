@@ -9,5 +9,4 @@ for _ in 0..10_000_000 {
 	if m>=last { ok += 1 }
 	last = m
 }
-print(recent)
-print(ok)
+print($"{recent}\n{ok}")

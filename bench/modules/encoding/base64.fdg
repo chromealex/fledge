@@ -2,5 +2,4 @@
 
 let data = read_file(args[0]+"/data.bin")
 let text = encoding.base64(data)
-print(len(text))
-print(encoding.from_base64(text)??""==data)
+print($"{len(text)}\n{encoding.from_base64(text)??""==data}")

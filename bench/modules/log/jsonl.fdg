@@ -4,11 +4,7 @@ let path = args[0]+"/json.log"
 write_file(path, "")
 log.to_file(path)?
 log.json_lines(true)
-for i in 0..200000 {
-	log.with(log.Warn, "slow \"request\"", {"n": str(i)})
-}
+for i in 0..200000 { log.with(log.Warn, "slow \"request\"", {"n": str(i)}) }
 var n = 0
-let l = fs.lines(path)?
-for line in l { n += 1 }
-if fs.err(l)!="" { fail(fs.err(l)) }
+for _ in fs.lines(path)? { n += 1 }
 print(n)
