@@ -141,6 +141,9 @@ Each lane follows the rules above, so these give the same bits in every mode (te
   the operation.
 - `sin cos tan pow exp log` and their relatives come from the C library, see the next section.
 
+Vectors of f64, f32, long and int lanes for vector instructions of the CPU (`f64x4`, `f32x8`, ...) are in the module
+`simd` (spec/modules/simd.md); each lane follows the rules above.
+
 ## What may differ
 
 - Functions of `math` other than `sqrt`, `floor`, `ceil`, `trunc` and `round` come from the C library of the system:
