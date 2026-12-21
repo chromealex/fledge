@@ -41,6 +41,8 @@ enum S {
     /// an enum with values, also `T?` and `T!E`: the term is the tag, `parts` the values of all variants in order
     /// (those of the variants it is not are left free)
     Sum(usize),
+    /// a value struct: no term of its own, `parts` are its fields
+    Val(usize),
 }
 impl S {
     fn arr(self) -> bool {
@@ -187,7 +189,10 @@ impl<'a> Gen<'a> {
     }
     fn sort_in(&self, ty: &Ty, seen: &mut Vec<usize>) -> Option<S> {
         match ty {
-            Ty::Struct(si) if !self.p.structs[*si].by_value && !self.p.structs[*si].value => Some(S::Obj(*si)),
+            // a plain struct that compiled code keeps as a value (`value`) means the same as any other
+            Ty::Struct(si) if !self.p.structs[*si].by_value => Some(S::Obj(*si)),
+            // a value struct holds numbers, bools, enums without values and value structs, never itself
+            Ty::Struct(si) => self.p.structs[*si].tys.iter().all(|t| matches!(self.sort_in(t, seen), Some(S::Int | S::Bool | S::Val(_)))).then_some(S::Val(*si)),
             Ty::Enum(ei, k) if *k != 0 && self.p.enums[*ei].variants.iter().all(|v| v.args.is_empty()) => Some(S::Int),
             Ty::Enum(ei, 0) if !seen.contains(ei) => {
                 seen.push(*ei);
@@ -214,6 +219,10 @@ impl<'a> Gen<'a> {
             Some(S::Sum(ei)) => {
                 let parts = self.part_tys(ei).iter().map(|x| self.dummy(x)).collect();
                 Term { parts, ..t("0", S::Sum(ei)) }
+            }
+            Some(S::Val(si)) => {
+                let parts = self.p.structs[si].tys.clone().iter().map(|x| self.dummy(x)).collect();
+                Term { parts, ..t("", S::Val(si)) }
             }
             Some(k) => self.fresh(k, Some(ty)),
             None => t("", S::Str),
@@ -253,7 +262,6 @@ impl<'a> Gen<'a> {
     /// The invariant of struct si for the object `id`, read from the heaps `heap`.
     fn struct_inv(&mut self, si: usize, id: &str, heap: &HashMap<(usize, usize), String>) -> Option<Vec<(String, Span, String)>> {
         let st = &self.p.structs[si];
-        let cs: Vec<&Clause> = self.p.specs.iter().filter(|c| c.kind == INVARIANT && c.on.s == st.sp.s && c.on.e == st.sp.e).collect();
         let mut m = HashMap::new();
         for (fi, f) in st.fields.iter().enumerate() {
             if let (Some(_), Some(h)) = (self.field_sort(si, fi), heap.get(&(si, fi))) {
@@ -261,6 +269,18 @@ impl<'a> Gen<'a> {
                 m.insert(f.0.clone(), t(format!("(select {h} {id})"), k));
             }
         }
+        self.inv_with(si, m)
+    }
+    /// The invariant of a value struct x, of its fields as they are in x.
+    fn val_inv(&mut self, x: &Term) -> Option<Vec<(String, Span, String)>> {
+        let S::Val(si) = x.k else { return Some(vec![]) };
+        let m = self.p.structs[si].fields.iter().map(|f| f.0.clone()).zip(x.parts.iter().cloned()).collect();
+        self.inv_with(si, m)
+    }
+    /// The invariant of struct si, with its fields named by `m`.
+    fn inv_with(&mut self, si: usize, m: HashMap<String, Term>) -> Option<Vec<(String, Span, String)>> {
+        let st = &self.p.structs[si];
+        let cs: Vec<&Clause> = self.p.specs.iter().filter(|c| c.kind == INVARIANT && c.on.s == st.sp.s && c.on.e == st.sp.e).collect();
         let get = |n: &str| m.get(n).cloned();
         let mut out = vec![];
         for c in cs {
@@ -284,17 +304,18 @@ impl<'a> Gen<'a> {
     fn assume_objs(&mut self, st: &mut St, x: &Term) {
         let heap = st.heap.clone();
         for o in flat(x) {
-            if let S::Obj(si) = o.k {
-                if let Some(fs) = self.struct_inv(si, &o.s, &heap) {
-                    st.pc.extend(fs.into_iter().map(|f| f.0));
-                }
-            }
+            let fs = match o.k {
+                S::Obj(si) => self.struct_inv(si, &o.s, &heap),
+                S::Val(_) => self.val_inv(&o),
+                _ => None,
+            };
+            st.pc.extend(fs.into_iter().flatten().map(|f| f.0));
         }
     }
     /// Structs whose fields a value of type ty may lead to, through enums with values.
     fn structs_in(&self, ty: &Ty, out: &mut Vec<usize>) {
         match ty {
-            Ty::Struct(si) => out.push(*si),
+            Ty::Struct(si) if !self.p.structs[*si].by_value => out.push(*si),
             Ty::Enum(ei, 0) if matches!(self.sort(ty), Some(S::Sum(_))) => {
                 for x in self.part_tys(*ei) {
                     if !matches!(x, Ty::Enum(e, _) if e == *ei) {
@@ -307,9 +328,16 @@ impl<'a> Gen<'a> {
     }
     /// The invariant of `o` holds now (after a literal or a store).
     fn prove_inv(&mut self, st: &St, extra: &[String], o: &Term, sp: Span) {
-        let S::Obj(si) = o.k else { return };
-        let heap = st.heap.clone();
-        let Some(fs) = self.struct_inv(si, &o.s, &heap) else { return };
+        let fs = match o.k {
+            S::Obj(si) => {
+                let heap = st.heap.clone();
+                self.struct_inv(si, &o.s, &heap)
+            }
+            S::Val(_) => self.val_inv(o),
+            _ => return,
+        };
+        let (S::Obj(si) | S::Val(si)) = o.k else { return };
+        let Some(fs) = fs else { return };
         let name = self.p.structs[si].name.clone();
         for (goal, _, txt) in fs {
             self.obl(st, extra, goal, sp, format!("invariant {txt} of {name} may fail here"));
@@ -345,6 +373,13 @@ impl<'a> Gen<'a> {
                 self.fresh(k, Some(x))
             }).collect();
             return Term { parts, ..t(tag, k) };
+        }
+        if let S::Val(si) = k {
+            let parts = self.p.structs[si].tys.clone().iter().map(|x| {
+                let k = self.sort(x).unwrap();
+                self.fresh(k, Some(x))
+            }).collect();
+            return Term { parts, ..t("", k) };
         }
         if k.arr() {
             let (id, seq, len) = (self.konst("Int"), self.konst(k.smt()), self.konst("Int"));
@@ -382,6 +417,10 @@ impl<'a> Gen<'a> {
                 let s = self.name_of(&x.s, "Int");
                 let parts = x.parts.into_iter().map(|p| self.name(p)).collect();
                 Term { parts, ..t(s, x.k) }
+            }
+            S::Val(_) => {
+                let parts = x.parts.into_iter().map(|p| self.name(p)).collect();
+                Term { parts, ..t("", x.k) }
             }
             _ => {
                 let s = self.name_of(&x.s, x.k.smt());
@@ -463,6 +502,10 @@ impl<'a> Gen<'a> {
                     }
                 }
                 let o = self.clause(x, get, old)?;
+                if let S::Val(si) = o.k {
+                    let Some(fi) = self.p.structs[si].fields.iter().position(|x| x.0 == *f) else { return self.unsupported(e.sp, "this field") };
+                    return Some(o.parts[fi].clone());
+                }
                 let S::Obj(si) = o.k else { return self.unsupported(e.sp, "this field") };
                 let Some(fi) = self.p.structs[si].fields.iter().position(|x| x.0 == *f) else { return self.unsupported(e.sp, "this field") };
                 let (Some(_), Some(h)) = (self.field_sort(si, fi), self.cur.get(&(si, fi)).cloned()) else { return self.unsupported(e.sp, "this field") };
@@ -610,14 +653,32 @@ impl<'a> Gen<'a> {
             }
             EK::Field(x, _, _, fi) => {
                 let o = self.ex(st, extra, x)?;
+                if let S::Val(_) = o.k {
+                    return Some(o.parts[*fi].clone());
+                }
                 let S::Obj(si) = o.k else { return self.unsupported(e.sp, "this field") };
                 if self.field_sort(si, *fi).is_none() {
                     return self.unsupported(e.sp, "a field of this type");
                 }
                 return self.read(st, si, *fi, &o.s).or_else(|| self.unsupported(e.sp, "this field"));
             }
+            EK::Struct(_, inits) if matches!(self.sort(&e.ty), Some(S::Val(_))) => {
+                let Some(S::Val(si)) = self.sort(&e.ty) else { unreachable!() };
+                let mut parts: Vec<Option<Term>> = vec![None; self.p.structs[si].tys.len()];
+                for it in inits {
+                    parts[it.idx] = Some(self.ex(st, extra, &it.val)?);
+                }
+                let tys = self.p.structs[si].tys.clone();
+                let parts = parts.into_iter().zip(&tys).map(|(x, ty)| x.unwrap_or_else(|| {
+                    let k = self.sort(ty).unwrap();
+                    self.fresh(k, Some(ty))
+                })).collect();
+                let v = self.name(Term { parts, ..t("", S::Val(si)) });
+                self.prove_inv(st, extra, &v, e.sp);
+                v
+            }
             EK::Struct(_, inits) => {
-                let Some(S::Obj(si)) = self.sort(&e.ty) else { return self.unsupported(e.sp, "a value struct") };
+                let Some(S::Obj(si)) = self.sort(&e.ty) else { return self.unsupported(e.sp, "this struct") };
                 let mut vals = vec![];
                 for it in inits {
                     if self.field_sort(si, it.idx).is_none() {
@@ -916,6 +977,7 @@ impl<'a> Gen<'a> {
                     let seq = format!("(store {} {} {})", arr.seq, i.s, x.s);
                     self.mutate(st, &arr.s, arr.k, seq, arr.len.clone());
                 }
+                EK::Field(o, ..) if matches!(self.sort(&o.ty), Some(S::Val(_))) => self.store_val(st, lhs, *op, v, s.sp),
                 EK::Field(o, _, _, fi) => {
                     let Some(obj) = self.ex(st, &[], o) else { return };
                     let S::Obj(si) = obj.k else {
@@ -1006,6 +1068,48 @@ impl<'a> Gen<'a> {
             SK::Conc(_) => {
                 self.unsupported(s.sp, "parallel code");
             }
+        }
+    }
+
+    /// `x.f = v` or `x.f.g op= v` for a variable x that holds a value struct: x gets a new value.
+    fn store_val(&mut self, st: &mut St, lhs: &Expr, op: Option<Op>, v: &Expr, sp: Span) {
+        let mut path = vec![];
+        let mut at = lhs;
+        while let EK::Field(o, _, _, fi) = &at.k {
+            if !matches!(self.sort(&o.ty), Some(S::Val(_))) {
+                break;
+            }
+            path.push(*fi);
+            at = o;
+        }
+        path.reverse();
+        let EK::Var(_, id) = at.k else {
+            self.unsupported(lhs.sp, "a store to a value struct that is not a variable");
+            return;
+        };
+        let Some(root) = st.env.get(&id).cloned() else { return };
+        let Some(mut x) = self.ex(st, &[], v) else { return };
+        let get = |mut r: &Term, p: &[usize]| {
+            for &i in p {
+                r = &r.parts[i];
+            }
+            r.clone()
+        };
+        if let Some(op) = op {
+            let old = get(&root, &path);
+            let Some(r) = self.compound(st, op, &old, &x, &lhs.ty, sp) else { return };
+            x = r;
+        }
+        fn set(r: &Term, p: &[usize], x: Term) -> Term {
+            let Some((&i, rest)) = p.split_first() else { return x };
+            let mut r = r.clone();
+            r.parts[i] = set(&r.parts[i], rest, x);
+            r
+        }
+        let new = self.name(set(&root, &path, x));
+        st.env.insert(id, new.clone());
+        for k in (0..path.len()).rev() {
+            self.prove_inv(st, &[], &get(&new, &path[..k]), sp);
         }
     }
 
@@ -1176,6 +1280,10 @@ impl<'a> Gen<'a> {
     fn havoc(&mut self, st: &St, body: &[Stmt]) -> St {
         let mut ids = vec![];
         assigned(body, &mut ids);
+        // a variable that holds a value struct is new when a field of it is stored
+        let mut fs = vec![];
+        stored_vals(body, &mut fs);
+        ids.extend(fs.into_iter().filter(|(_, ty)| matches!(self.sort(ty), Some(S::Val(_)))).map(|x| x.0));
         let mut h = st.clone();
         for id in ids {
             if let Some(old) = h.env.get(&id).cloned() {
@@ -1382,9 +1490,20 @@ impl<'a> Gen<'a> {
                     }
                     v
                 }
-                S::Sum(_) => {
+                S::Sum(_) | S::Val(_) => {
                     let v = self.fresh(k, Some(&ty));
                     self.assume_objs(&mut st, &v);
+                    // the numbers of a value struct, for counterexamples
+                    let mut todo = vec![(n.clone(), v.clone())];
+                    while let Some((name, x)) = todo.pop() {
+                        if let S::Val(si) = x.k {
+                            for (f, p) in self.p.structs[si].fields.iter().zip(&x.parts).rev() {
+                                todo.push((format!("{name}.{}", f.0), p.clone()));
+                            }
+                        } else if x.k == S::Int && name != *n {
+                            self.params.push((name, x.s));
+                        }
+                    }
                     v
                 }
                 _ => {
@@ -1439,55 +1558,91 @@ impl<'a> Gen<'a> {
 
 /// Local ids that `b` assigns.
 fn assigned(b: &[Stmt], out: &mut Vec<usize>) {
+    each_stmt(b, &mut |s| {
+        if let SK::Assign(Expr { k: EK::Var(_, id), .. }, ..) = &s.k {
+            out.push(*id)
+        }
+    });
+}
+
+/// Variables whose fields `b` stores to, with their types: `x.f = v`, `x.f.g += v`.
+fn stored_vals(b: &[Stmt], out: &mut Vec<(usize, Ty)>) {
+    each_stmt(b, &mut |s| {
+        if let SK::Assign(l @ Expr { k: EK::Field(..), .. }, ..) = &s.k {
+            let mut at = l;
+            while let EK::Field(o, ..) = &at.k {
+                at = o;
+            }
+            if let EK::Var(_, id) = &at.k {
+                out.push((*id, at.ty.clone()));
+            }
+        }
+    });
+}
+
+/// Every statement of `b`, in blocks, loops and arms, also of a `match` in an expression.
+fn each_stmt(b: &[Stmt], f: &mut dyn FnMut(&Stmt)) {
     for s in b {
+        f(s);
         match &s.k {
-            SK::Assign(l, ..) => {
-                if let EK::Var(_, id) = &l.k {
-                    out.push(*id)
+            SK::If(_, x, y) => {
+                each_stmt(x, f);
+                each_stmt(y, f);
+            }
+            SK::While(_, x) | SK::For(.., x, _) | SK::Each(_, _, _, x, _) => each_stmt(x, f),
+            SK::Match(m) => m.arms.iter().for_each(|a| each_stmt(&a.body, f)),
+            SK::Let(.., v, _) | SK::Expr(v) | SK::Return(Some(v)) | SK::Assign(_, _, v) | SK::Assert(v) => {
+                let mut arms: Vec<&Vec<Stmt>> = vec![];
+                walk(v, &mut |e| {
+                    if let EK::Match(m) = &e.k {
+                        arms.extend(m.arms.iter().map(|a| &a.body));
+                    }
+                });
+                // a match in an arm of one is found twice, which does no harm
+                for a in arms {
+                    each_stmt(a, f);
                 }
             }
-            SK::If(_, a, b) => {
-                assigned(a, out);
-                assigned(b, out);
-            }
-            SK::While(_, b) | SK::For(.., b, _) | SK::Each(_, _, _, b, _) => assigned(b, out),
             _ => {}
         }
     }
 }
 
-/// Every expression of `b`, the left sides of assignments too.
-fn each_expr(b: &[Stmt], f: &mut dyn FnMut(&Expr)) {
-    fn ex(e: &Expr, f: &mut dyn FnMut(&Expr)) {
-        f(e);
-        match &e.k {
-            EK::Widen(a) | EK::Neg(a) | EK::Not(a) | EK::Inv(a) | EK::Field(a, ..) | EK::Fun(_, a) | EK::Cap(a, _) | EK::Generic(_, a) => ex(a, f),
-            EK::Bin(_, a, b) | EK::Index(a, b) => {
-                ex(a, f);
-                ex(b, f);
-            }
-            EK::Call(_, _, a, _) | EK::Array(a) | EK::Fmt(a) | EK::Variant(_, _, a) | EK::Closure(_, a) => a.iter().for_each(|x| ex(x, f)),
-            EK::CallFn(c, a) => {
-                ex(c, f);
-                a.iter().for_each(|x| ex(x, f));
-            }
-            EK::Struct(_, fs) => fs.iter().for_each(|x| ex(&x.val, f)),
-            EK::Map(kv) => kv.iter().for_each(|(k, v)| {
-                ex(k, f);
-                ex(v, f)
-            }),
-            EK::Match(m) => {
-                ex(&m.on, f);
-                for a in &m.arms {
-                    each_expr(&a.body, f);
-                    if let Some(v) = &a.value {
-                        ex(v, f);
-                    }
+/// `e` and every expression in it, also in the arms of a `match`.
+fn walk<'e>(e: &'e Expr, f: &mut dyn FnMut(&'e Expr)) {
+    f(e);
+    match &e.k {
+        EK::Widen(a) | EK::Neg(a) | EK::Not(a) | EK::Inv(a) | EK::Field(a, ..) | EK::Fun(_, a) | EK::Cap(a, _) | EK::Generic(_, a) => walk(a, f),
+        EK::Bin(_, a, b) | EK::Index(a, b) => {
+            walk(a, f);
+            walk(b, f);
+        }
+        EK::Call(_, _, a, _) | EK::Array(a) | EK::Fmt(a) | EK::Variant(_, _, a) | EK::Closure(_, a) => a.iter().for_each(|x| walk(x, f)),
+        EK::CallFn(c, a) => {
+            walk(c, f);
+            a.iter().for_each(|x| walk(x, f));
+        }
+        EK::Struct(_, fs) => fs.iter().for_each(|x| walk(&x.val, f)),
+        EK::Map(kv) => kv.iter().for_each(|(k, v)| {
+            walk(k, f);
+            walk(v, f)
+        }),
+        EK::Match(m) => {
+            walk(&m.on, f);
+            for a in &m.arms {
+                each_expr(&a.body, f);
+                if let Some(v) = &a.value {
+                    walk(v, f);
                 }
             }
-            _ => {}
         }
+        _ => {}
     }
+}
+
+/// Every expression of `b`, the left sides of assignments too.
+fn each_expr<'e>(b: &'e [Stmt], f: &mut dyn FnMut(&'e Expr)) {
+    let ex = walk;
     for s in b {
         match &s.k {
             SK::Let(.., v, _) | SK::Expr(v) | SK::Assert(v) | SK::Return(Some(v)) => ex(v, f),
@@ -1530,15 +1685,13 @@ fn each_expr(b: &[Stmt], f: &mut dyn FnMut(&Expr)) {
 /// Local ids of arrays that `b` changes in place: stores to items, push, pop and the like; with true when the
 /// length may change too.
 fn mutated(b: &[Stmt], out: &mut Vec<(usize, bool)>) {
-    for s in b {
-        if let SK::Assign(l, ..) = &s.k {
-            if let EK::Index(a, _) = &l.k {
-                if let EK::Var(_, id) = &a.k {
-                    out.push((*id, false));
-                }
+    each_stmt(b, &mut |s| {
+        if let SK::Assign(Expr { k: EK::Index(a, _), .. }, ..) = &s.k {
+            if let EK::Var(_, id) = &a.k {
+                out.push((*id, false));
             }
         }
-    }
+    });
     each_expr(b, &mut |e| {
         if let EK::Call(_, _, a, Callee::Builtin(op @ (B::Push | B::Pop | B::Insert | B::Remove | B::Sort | B::SortBy | B::Reverse))) = &e.k {
             if let Some(EK::Var(_, id)) = a.first().map(|x| &x.k) {
@@ -1546,16 +1699,6 @@ fn mutated(b: &[Stmt], out: &mut Vec<(usize, bool)>) {
             }
         }
     });
-    for s in b {
-        match &s.k {
-            SK::If(_, x, y) => {
-                mutated(x, out);
-                mutated(y, out);
-            }
-            SK::While(_, x) | SK::For(.., x, _) | SK::Each(_, _, _, x, _) => mutated(x, out),
-            _ => {}
-        }
-    }
 }
 
 /// Does `b` call a function of the program with an array?
@@ -1593,22 +1736,7 @@ fn changes(b: &[Stmt], k: usize) -> bool {
 /// May a function with body `b` store to a field of a struct, or call one that may?
 fn touches(b: &[Stmt]) -> bool {
     let mut yes = false;
-    fn stores(b: &[Stmt], yes: &mut bool) {
-        for s in b {
-            match &s.k {
-                SK::Assign(l, ..) => *yes |= matches!(l.k, EK::Field(..)),
-                SK::If(_, x, y) => {
-                    stores(x, yes);
-                    stores(y, yes);
-                }
-                SK::While(_, x) | SK::For(.., x, _) | SK::Each(_, _, _, x, _) => stores(x, yes),
-                SK::Match(m) => m.arms.iter().for_each(|a| stores(&a.body, yes)),
-                SK::Conc(_) => *yes = true,
-                _ => {}
-            }
-        }
-    }
-    stores(b, &mut yes);
+    each_stmt(b, &mut |s| yes |= matches!(&s.k, SK::Assign(Expr { k: EK::Field(..), .. }, ..) | SK::Conc(_)));
     each_expr(b, &mut |e| yes |= matches!(&e.k, EK::Call(n, _, _, Callee::User(_)) if !n.ends_with("'inv")) || matches!(e.k, EK::CallFn(..)));
     yes
 }
@@ -1626,19 +1754,19 @@ fn merge(g: &[String], xs: &[&Term]) -> Term {
         }
         x
     };
-    let mut v = t(pick(&|x| x.s.clone()), first.k);
+    let mut v = t(if matches!(first.k, S::Val(_)) { String::new() } else { pick(&|x| x.s.clone()) }, first.k);
     if first.k.arr() {
         v.seq = pick(&|x| x.seq.clone());
         v.len = pick(&|x| x.len.clone());
     }
-    if let S::Sum(_) = first.k {
+    if let S::Sum(_) | S::Val(_) = first.k {
         v.parts = (0..first.parts.len()).map(|i| merge(g, &xs.iter().map(|x| &x.parts[i]).collect::<Vec<_>>())).collect();
     }
     v
 }
 
 fn bin(op: Op, a: &Term, b: &Term) -> Option<Term> {
-    if matches!(a.k, S::Sum(_)) || matches!(b.k, S::Sum(_)) {
+    if matches!(a.k, S::Sum(_) | S::Val(_)) || matches!(b.k, S::Sum(_) | S::Val(_)) {
         return None;
     }
     let o = match op {

@@ -1,8 +1,9 @@
 #!/bin/bash
 # Proof of contracts (spec/verify.md): @verify functions whose contracts hold build, also over arrays, with
-# forall, exists and decreases of recursion, with T?, T! and enums with values; a clause that may fail is FDG0033
-# with values; arrays that may be one are not told apart; what this version cannot prove is FDG0034; without z3
-# the warning FDG2112, and the program still runs; loop clauses parse and do not change programs without @verify.
+# forall, exists and decreases of recursion, with T?, T!, enums with values and value structs; a clause that may
+# fail is FDG0033 with values; arrays that may be one are not told apart; what this version cannot prove is
+# FDG0034; without z3 the warning FDG2112, and the program still runs; loop clauses parse and do not change
+# programs without @verify.
 # Usage: tests/verify.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 dir=$(mktemp -d)
@@ -439,6 +440,79 @@ if [ $z3 = 1 ]; then
 fi
 out=$(FLEDGE_VERIFY=off "$fledge" run results.fdg 2>&1)
 [ "$out" = "$(printf '1\n5\ntrue\n2\n2\n0')" ] || fail "results run: $out"
+
+# value structs: copies, stores to fields of a variable, also nested, and their invariants
+cat > values.fdg <<'FLEDGE'
+value struct V {
+	x: int
+	y: int
+}
+
+value struct Span {
+	lo: V
+	hi: V
+	invariant lo.x <= hi.x
+}
+
+@verify
+fn add(a: V, b: V) -> V
+	requires abs(a.x) < 1000 && abs(b.x) < 1000 && abs(a.y) < 1000 && abs(b.y) < 1000
+	ensures result.x == a.x + b.x {
+	return V { x: a.x + b.x, y: a.y + b.y }
+}
+
+@verify
+fn moved(v: V, n: int) -> V
+	requires n >= 0 && n < 100 && v.x >= 0 && v.x < 1000
+	ensures result.x == v.x + n && result.y == v.y {
+	var w = v
+	for i in 0..n
+		invariant w.x == v.x + i && w.y == v.y {
+		w.x += 1
+	}
+	return w
+}
+
+@verify
+fn own(v: V) -> int
+	requires v.x < 100 {
+	var a = v
+	var b = a
+	b.x = 500
+	assert a.x < 100
+	return a.x + b.x - 500
+}
+
+@verify
+fn closed(s: Span) -> Span {
+	var c = s
+	c.lo.x = c.hi.x
+	return c
+}
+
+@verify
+fn broken(s: Span) -> Span
+	requires s.hi.x < 1000 {
+	var c = s
+	c.lo.x = c.hi.x + 1
+	return c
+}
+
+fn main() {
+	print(add(V { x: 1, y: 2 }, V { x: 3, y: 4 }).x)
+	print(moved(V { x: 1, y: 2 }, 3).x)
+	print(own(V { x: 1, y: 2 }))
+	print(closed(Span { lo: V { x: 1, y: 0 }, hi: V { x: 5, y: 0 } }).lo.x)
+}
+FLEDGE
+out=$("$fledge" check values.fdg 2>&1)
+if [ $z3 = 1 ]; then
+    n=$(echo "$out" | grep -o '"code":"FDG0033"' | wc -l | tr -d ' ')
+    [ "$n" = 1 ] || fail "value structs: exactly the one wrong place: $out"
+    echo "$out" | grep -q 'invariant lo.x <= hi.x of Span may fail here: not proved, for example with s.lo.x = ' || fail "invariant of a value struct: $out"
+fi
+out=$(FLEDGE_VERIFY=off "$fledge" run values.fdg 2>&1)
+[ "$out" = "$(printf '4\n4\n1\n5')" ] || fail "value structs run: $out"
 
 cat > unsup.fdg <<'FLEDGE'
 @verify
