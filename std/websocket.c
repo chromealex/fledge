@@ -549,6 +549,11 @@ static void *w_receive(w_sock *s) {
             free(msg);
             return w_msg(0, 0, "protocol error");
         }
+        if (fin && !started) { // a message of one frame, the usual case: its text straight from the buffer
+            void *r = w_msg(p, (size_t)n, "");
+            w_used(s, head + mk + (size_t)n);
+            return r;
+        }
         unsigned char *m2 = realloc(msg, len + (size_t)n + 1);
         if (!m2) break;
         msg = m2;

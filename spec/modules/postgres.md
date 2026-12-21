@@ -7,6 +7,7 @@ Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 | Call | Result |
 |---|---|
 | `postgres.open(url)` | `postgres.Db!`: a pool of up to 8 connections; url as libpq takes it |
+| `postgres.open_pool(url, size)` | the same with up to `size` (1 to 1000), each made when first needed: for a busy server |
 | `postgres.run(db, sql, values)` | `long!`: rows changed. Without values, sql may be a script of several statements |
 | `postgres.rows(db, sql, values)` | `[[postgres.Value]]!`: each row's columns in the order of the SELECT |
 | `postgres.query(db, sql, values)`, `postgres.next(q)`, `postgres.err(q)`, `postgres.stop(q)` | rows one by one, as in sqlite: `for r in q { }`, then look at `postgres.err(q)` |
@@ -24,7 +25,7 @@ enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
 - Columns of int types are `Int`, float4/float8 `Float`, bool `Int` 1 or 0, bytea `Blob`; everything else
   (numeric, dates, json, uuid) is `Text` as the server writes it. Give such values as `Text("2026-12-18")`.
 - Threads may share one Db, for example an http handler that captured it: each call takes a free connection of
-  the pool for itself and waits while all 8 are in use. A `query` keeps its connection until its last row or
+  the pool for itself and waits while all are in use. A `query` keeps its connection until its last row or
   `stop`. A transaction (`begin` to `commit`) holds one connection
   and is meant for a Db that only one thread uses.
 - Each SQL text is prepared once per connection. A broken connection is opened again on the next call.

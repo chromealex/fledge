@@ -131,6 +131,7 @@ fn handle(db: postgres.Db, r: http.Request) -> http.Response {
 
 fn main() {
 	let a = args()
-	let db = postgres.open(a[1])?
+	// as many connections as axum's pool (its Dockerfile: 56); postgres.open keeps 8
+	let db = postgres.open_pool(a[1], 56)?
 	http.serve(int(a[0]), r => handle(db, r))?
 }

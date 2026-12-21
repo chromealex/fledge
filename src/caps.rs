@@ -58,7 +58,7 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("log", "to_file", WRITE),
     ("mail", "send", NET),
     ("objc", "*", FFI),
-    ("postgres", "open", NET),
+    ("postgres", "open open_pool", NET),
     ("process", "run pipe shell", PROCESS),
     ("process", "env set_env unset_env", ENV),
     ("process", "cd", READ),
