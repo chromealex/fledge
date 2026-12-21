@@ -705,8 +705,8 @@ fledge fix: no
 
 ## FDG0034 not supported in @verify
 
-This version proves code of int, long and bool values and arrays of them (spec/verify.md). Move the rest to a
-function without `@verify`.
+This version does not prove floats, maps with str keys, function values or parallel code (spec/verify.md lists
+all). Move such code to a function without `@verify`.
 
 ```wrong
 @verify

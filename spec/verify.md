@@ -106,18 +106,72 @@ fn grow(r: Range, d: int)
 }
 ```
 
+## T?, T! and enums with values
+
+`?`, `??`, `if let`, `== none`, `fail` and `match` with names work. The `ensures` of a function that returns a
+`T?` or `T!` hold when it gives a value, which is `result`; a none or an error is not looked into, as when the
+program runs. Values of a variant are values like any other: numbers, structs, enums, not arrays or maps.
+
+```
+@verify
+fn find(xs: [int], x: int) -> int?
+	ensures 0 <= result && result < len(xs) && xs[result] == x {
+	for i in 0..len(xs) {
+		if xs[i] == x {
+			return i
+		}
+	}
+	return none
+}
+```
+
+## Value structs
+
+A `value struct` of numbers, bools, enums without values and other value structs is its fields: a copy is a
+value of its own, `v.x = 1` and `v.a.b += 1` give the variable a new one, and its `invariant` is proved there and
+where a literal is made. Arrays of value structs are not supported yet.
+
+## Maps
+
+Maps whose keys are int, long or an enum without values, and whose values are numbers, bools, enums, structs or
+str (only passed on). A map is shared like an array. `m[k]` must find its key; `has(m, k)` and `len(m)` can stand in
+clauses; `get`, `remove`, `keys` and `copy` work. `{str: int}` and other keys are FDG0034.
+
+```
+@verify
+fn squares(n: int) -> {int: int}
+	requires n >= 0 && n <= 1000 {
+	let m: {int: int} = {}
+	for i in 0..n
+		invariant len(m) == i
+		invariant forall j in 0..i: has(m, j) && m[j] == j * j
+		invariant forall j in i..n: !has(m, j) {
+		m[i] = i * i
+	}
+	return m
+}
+```
+
+## Globals
+
+A global may have any value when the function starts; clauses name it like a parameter, also in `old(x)`:
+`ensures frame == old(frame) + 1`. A call forgets the globals that the function called, or anything it calls,
+may give a new value or whose array or map it may change; others keep what is known of them. A call of a
+function value may change any global. Globals of types this version does not know are FDG0034 where they are
+used.
+
 ## Limits of this version
 
-- Values of the function: int, long, bool, arrays of them, structs and enums without values; str only passed on
-  (`print`, `str(x)`, `+`). Maps, value structs, enums with values, `T?` and `T!`, floats, function values,
-  globals and parallel code are FDG0034 in a `@verify` function: move such code to a function without `@verify`
-  and give it a contract.
-- `for x in items` works when its body changes no array; its invariants cannot name the position, so use
-  `for i in 0..len(items)` for them.
-- Clauses use parameters, `result`, `old(x)`, numbers, `+ - * / %`, comparisons, `&& || !`, `len`, items `xs[i]`,
-  `forall`, `exists`, `abs`, `min` and `max`. Their arithmetic is mathematical: when the program runs, a clause
-  like `result*result <= n` is still computed as an int. `old(x)` cannot name a variable of `forall`, as it is
-  taken when the function starts.
+- Values of the function: int, long, bool, structs, value structs, enums, `T?`, `T!`, arrays of numbers, bools
+  and enums without values, maps with int or enum keys; str only passed on (`print`, `str(x)`, `+`). Floats,
+  arrays of anything else, maps with str keys, function values and parallel code are FDG0034 in a `@verify`
+  function: move such code to a function without `@verify` and give it a contract.
+- `for x in items` works when its body changes no array of its kind; its invariants cannot name the position,
+  so use `for i in 0..len(items)` for them.
+- Clauses use parameters, globals, `result`, `old(x)`, numbers, `+ - * / %`, comparisons, `&& || !`, `len`,
+  `has`, items `xs[i]` and `m[k]`, fields, `forall`, `exists`, `abs`, `min` and `max`. Their arithmetic is
+  mathematical: when the program runs, a clause like `result*result <= n` is still computed as an int. `old(x)`
+  cannot name a variable of `forall`, as it is taken when the function starts.
 - Recursion through two or more functions is not checked to end.
 - A call trusts the `ensures` of the function called. That function is proved too when it is `@verify`;
   otherwise its `ensures` are checked when it runs, except in `build --release` without `--contracts=all`.
