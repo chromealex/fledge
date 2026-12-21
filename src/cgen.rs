@@ -2737,6 +2737,13 @@ impl<'a> C<'a> {
             // the copy of a value struct (values::copies): C copies it anyway
             EK::Call(_, _, args, Callee::Builtin(B::Copy)) if self.p.is_value(&e.ty) => self.expr(&args[0]),
             EK::Call(_, _, args, Callee::Builtin(b)) => {
+                if let (B::Len, Some(EK::Call(_, _, sa, Callee::Builtin(B::Split)))) = (b, args.first().map(|x| &x.k)) {
+                    // `len(split(s, sep))` counts the separators (tn_split_count): no piece is made
+                    let x = self.expr(&sa[0]);
+                    let x = self.tmp(&Ty::Str, x);
+                    let sep = self.expr(&sa[1]);
+                    return self.inline(&e.ty, format!("(int32_t)tn_split_count({x}, {sep}, {})", self.ln(args[0].sp.line)));
+                }
                 if *b == B::Sum {
                     if let Some(v) = self.with_pure_fun(*b, &args[0], None, &e.ty, ln) {
                         return v;

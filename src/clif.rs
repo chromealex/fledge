@@ -52,7 +52,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_enter_ks", &[I, I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None), ("tn_map_del_drop", &[I, I, I, I, I], None),
     ("tn_keep_new", &[I, I], Some(I)), ("tn_keep_made", &[I, I, I], Some(I)), ("tn_map_put_drop", &[I, I, I, I, I], Some(I)), ("tn_map_new_in", &[I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
     ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_objc_pool", &[], None), ("tn_objc_take", &[I, I], Some(I)), ("tn_cb_frees", &[I], None), ("tn_keep_obj", &[I, I], Some(I)),
-    ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
+    ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
     ("tn_tr_enter", &[I], Some(I)), ("tn_tr_set", &[I], None), ("tn_tr_line", &[I], None),
 ];
 
@@ -3022,6 +3022,14 @@ impl<'a> G<'_, 'a> {
             }
             EK::Call(_, _, args, Callee::Builtin(B::Wrap)) => self.wrap(&args[0], &wrap_to(&args[1])),
             EK::Call(_, _, args, Callee::Builtin(b)) => {
+                if let (B::Len, Some(EK::Call(_, _, sa, Callee::Builtin(B::Split)))) = (b, args.first().map(|x| &x.k)) {
+                    // `len(split(s, sep))` counts the separators (tn_split_count): no piece is made
+                    let x = self.expr(&sa[0]);
+                    let sep = self.expr(&sa[1]);
+                    let l = self.int(args[0].sp.line as i64);
+                    let n = self.rt("tn_split_count", &[x, sep, l]).unwrap();
+                    return Some(self.b.ins().ireduce(types::I32, n));
+                }
                 let a: Vec<Value> = args.iter().enumerate().map(|(i, x)| if only_reads(*b, i, args) { self.peek(x) } else { self.expr(x) }).collect();
                 if matches!(b, B::Split | B::Trim | B::Replace | B::Upper | B::Lower) && fresh_text(&args[0]) {
                     // a long text that only this call sees (see the same in cgen.rs): changed in its own buffer, or

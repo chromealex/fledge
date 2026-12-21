@@ -3196,6 +3196,13 @@ TN tn_arr *tn_split(tn_str *s, tn_str *sep, int64_t line) {
         i = k + sep->len;
     }
 }
+// `len(split(s, sep))` without the pieces: the number of separators plus one
+TN int64_t tn_split_count(tn_str *s, tn_str *sep, int64_t line) {
+    if (sep->len == 0) tn_panic(12, line, 0, 0);
+    int64_t n = 1;
+    for (int64_t i = 0, k; (k = tn_find_from(s, i, sep)) >= 0; i = k + sep->len) n++;
+    return n;
+}
 // `for x in split(s, sep)` without the array: the piece that starts at *at, or null after the last one
 // (then *at is -1). Each piece is made in the round that uses it, so a loop that frees per round keeps one.
 TN tn_str *tn_split_next(tn_str *s, tn_str *sep, int64_t *at, int64_t line) {
