@@ -1,8 +1,8 @@
 #!/bin/bash
 # Proof of contracts (spec/verify.md): @verify functions whose contracts hold build, also over arrays, with
-# forall, exists and decreases of recursion; a clause that may fail is FDG0033 with values; arrays that may be one
-# are not told apart; what this version cannot prove is FDG0034; without z3 the warning FDG2112, and the program
-# still runs; loop clauses parse and do not change programs without @verify.
+# forall, exists and decreases of recursion, with T?, T! and enums with values; a clause that may fail is FDG0033
+# with values; arrays that may be one are not told apart; what this version cannot prove is FDG0034; without z3
+# the warning FDG2112, and the program still runs; loop clauses parse and do not change programs without @verify.
 # Usage: tests/verify.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 dir=$(mktemp -d)
@@ -345,6 +345,100 @@ if [ $z3 = 1 ]; then
 fi
 out=$(FLEDGE_VERIFY=off "$fledge" run structs.fdg 2>&1)
 [ "$out" = "$(printf '3\n6\ntrue\n5')" ] || fail "structs run: $out"
+
+# T?, T! and enums with values: `?`, `??`, `if let`, `match` with names; ensures of a T? or T! hold for a value
+cat > results.fdg <<'FLEDGE'
+enum Shape { Circle(int), Rect(int, int), Empty }
+
+@verify
+fn find(xs: [int], x: int) -> int?
+	ensures 0 <= result && result < len(xs)
+	ensures xs[result] == x {
+	for i in 0..len(xs) {
+		if xs[i] == x {
+			return i
+		}
+	}
+	return none
+}
+
+@verify
+fn half(n: int) -> int!
+	ensures result * 2 == n {
+	if n % 2 != 0 {
+		fail("odd")
+	}
+	return n / 2
+}
+
+@verify
+fn quarter(n: int) -> int!
+	ensures result * 4 == n {
+	let h = half(n)?
+	return half(h)?
+}
+
+@verify
+fn at_or(xs: [int], x: int) -> int
+	ensures result >= -1 {
+	return find(xs, x) ?? -1
+}
+
+@verify
+fn item(xs: [int], x: int) -> int {
+	if let i = find(xs, x) {
+		return xs[i]
+	} else {
+		return 0
+	}
+}
+
+@verify
+fn some_in(xs: [int]) -> bool {
+	return len(xs) > 0 && (find(xs, 1) ?? 0) < len(xs) && find(xs, 2) != none
+}
+
+@verify
+fn side(s: Shape) -> int
+	ensures result >= 0 {
+	match s {
+		Circle(r) => return max(r, 0)
+		Rect(w, h) => return max(min(w, h), 0)
+		Empty => return 0
+	}
+}
+
+@verify
+fn bigger(n: int) -> int!
+	ensures result > n {
+	let h = half(n)?
+	return h
+}
+
+@verify
+fn wrong(xs: [int]) -> int {
+	let i = find(xs, 3) ?? 5
+	return xs[i]
+}
+
+fn main() {
+	print(at_or([4, 5], 5))
+	print(item([4, 5], 5))
+	print(some_in([1, 2]))
+	print(quarter(8) ?? 0)
+	print(side(Rect(3, 2)))
+	print(side(Circle(-1)))
+}
+FLEDGE
+out=$("$fledge" check results.fdg 2>&1)
+if [ $z3 = 1 ]; then
+    n=$(echo "$out" | grep -o '"code":"FDG0033"' | wc -l | tr -d ' ')
+    [ "$n" = 2 ] || fail "results: exactly the two wrong places: $out"
+    echo "$out" | grep -q 'ensures result > n of bigger may fail at the return on line 65: not proved, for example with n = 0' || fail "ensures of a T!: $out"
+    echo "$out" | grep -q '`xs\[i\]` may be out of range' || fail "a value of ??: $out"
+fi
+out=$(FLEDGE_VERIFY=off "$fledge" run results.fdg 2>&1)
+[ "$out" = "$(printf '1\n5\ntrue\n2\n2\n0')" ] || fail "results run: $out"
 
 cat > unsup.fdg <<'FLEDGE'
 @verify

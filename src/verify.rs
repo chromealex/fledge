@@ -38,6 +38,9 @@ enum S {
     ArrB,
     /// a struct: its identity; its fields are in the heaps of St
     Obj(usize),
+    /// an enum with values, also `T?` and `T!E`: the term is the tag, `parts` the values of all variants in order
+    /// (those of the variants it is not are left free)
+    Sum(usize),
 }
 impl S {
     fn arr(self) -> bool {
@@ -52,16 +55,26 @@ impl S {
         }
     }
 }
-/// A value: `s` is the term, for an array its identity; `seq` and `len` are the items and length of an array.
+/// A value: `s` is the term, for an array its identity; `seq` and `len` are the items and length of an array;
+/// `parts` the values of an enum with values.
 #[derive(Clone, Debug, PartialEq)]
 struct Term {
     s: String,
     k: S,
     seq: String,
     len: String,
+    parts: Vec<Term>,
 }
 fn t(s: impl Into<String>, k: S) -> Term {
-    Term { s: s.into(), k, seq: String::new(), len: String::new() }
+    Term { s: s.into(), k, seq: String::new(), len: String::new(), parts: vec![] }
+}
+/// `x` and the values in it, all the way down.
+fn flat(x: &Term) -> Vec<Term> {
+    let mut out = vec![x.clone()];
+    for p in &x.parts {
+        out.extend(flat(p));
+    }
+    out
 }
 fn num(v: i128) -> String {
     if v < 0 { format!("(- {})", -v) } else { v.to_string() }
@@ -167,13 +180,48 @@ impl<'a> Gen<'a> {
         }
         None
     }
-    /// The sort of a type, with structs (not value structs) and enums without values.
+    /// The sort of a type, with structs (not value structs) and enums; an enum with values (also `T?` and `T!E`)
+    /// only when its values are not arrays, nor the enum itself.
     fn sort(&self, ty: &Ty) -> Option<S> {
+        self.sort_in(ty, &mut vec![])
+    }
+    fn sort_in(&self, ty: &Ty, seen: &mut Vec<usize>) -> Option<S> {
         match ty {
             Ty::Struct(si) if !self.p.structs[*si].by_value && !self.p.structs[*si].value => Some(S::Obj(*si)),
             Ty::Enum(ei, k) if *k != 0 && self.p.enums[*ei].variants.iter().all(|v| v.args.is_empty()) => Some(S::Int),
+            Ty::Enum(ei, 0) if !seen.contains(ei) => {
+                seen.push(*ei);
+                let ok = self.p.enums[*ei].variants.iter().flat_map(|v| &v.tys).all(|t| self.sort_in(t, seen).is_some_and(|k| !k.arr()));
+                seen.pop();
+                ok.then_some(S::Sum(*ei))
+            }
             _ => sort(ty),
         }
+    }
+    /// Types of the values of all variants of enum ei, in order: what `parts` of its terms are.
+    fn part_tys(&self, ei: usize) -> Vec<Ty> {
+        self.p.enums[ei].variants.iter().flat_map(|v| v.tys.iter().cloned()).collect()
+    }
+    /// Where value `pos` of variant v of enum ei is in `parts`.
+    fn part(&self, ei: usize, v: usize, pos: usize) -> usize {
+        self.p.enums[ei].variants[..v].iter().map(|x| x.tys.len()).sum::<usize>() + pos
+    }
+    /// A value of type ty that nothing depends on: for the values of the variants an enum is not.
+    fn dummy(&mut self, ty: &Ty) -> Term {
+        match self.sort(ty) {
+            Some(S::Int) => t("0", S::Int),
+            Some(S::Bool) => t("false", S::Bool),
+            Some(S::Sum(ei)) => {
+                let parts = self.part_tys(ei).iter().map(|x| self.dummy(x)).collect();
+                Term { parts, ..t("0", S::Sum(ei)) }
+            }
+            Some(k) => self.fresh(k, Some(ty)),
+            None => t("", S::Str),
+        }
+    }
+    /// Is the function's result a `T?` or `T!`, whose ensures speak of the value only when there is one?
+    fn optional(g: &Func) -> bool {
+        matches!(g.ret, Some(TyEx::Opt(..) | TyEx::Res(..)))
     }
     /// SMT sort of the values of field fi of struct si, if this version knows it.
     fn field_sort(&self, si: usize, fi: usize) -> Option<&'static str> {
@@ -186,7 +234,7 @@ impl<'a> Gen<'a> {
     }
     /// A value read from the heap: in the range of its type.
     fn read(&mut self, st: &mut St, si: usize, fi: usize, id: &str) -> Option<Term> {
-        let Some(h) = st.heap.get(&(si, fi)).cloned() else { return None };
+        let h = st.heap.get(&(si, fi)).cloned()?;
         let ty = self.p.structs[si].tys[fi].clone();
         let k = if ty == Ty::Bool { S::Bool } else { S::Int };
         let v = self.name(t(format!("(select {h} {id})"), k));
@@ -223,13 +271,38 @@ impl<'a> Gen<'a> {
     }
     /// What the invariants of the structs known in `st` say: they hold between statements when the program runs.
     fn assume_invs(&mut self, st: &mut St) {
-        let objs: Vec<Term> = st.env.values().filter(|x| matches!(x.k, S::Obj(_))).cloned().collect();
+        let objs: Vec<Term> = st.env.values().flat_map(flat).filter(|x| matches!(x.k, S::Obj(_))).collect();
         let heap = st.heap.clone();
         for o in objs {
             let S::Obj(si) = o.k else { continue };
             if let Some(fs) = self.struct_inv(si, &o.s, &heap) {
                 st.pc.extend(fs.into_iter().map(|f| f.0));
             }
+        }
+    }
+    /// The invariants of the structs in a value that comes from elsewhere.
+    fn assume_objs(&mut self, st: &mut St, x: &Term) {
+        let heap = st.heap.clone();
+        for o in flat(x) {
+            if let S::Obj(si) = o.k {
+                if let Some(fs) = self.struct_inv(si, &o.s, &heap) {
+                    st.pc.extend(fs.into_iter().map(|f| f.0));
+                }
+            }
+        }
+    }
+    /// Structs whose fields a value of type ty may lead to, through enums with values.
+    fn structs_in(&self, ty: &Ty, out: &mut Vec<usize>) {
+        match ty {
+            Ty::Struct(si) => out.push(*si),
+            Ty::Enum(ei, 0) if matches!(self.sort(ty), Some(S::Sum(_))) => {
+                for x in self.part_tys(*ei) {
+                    if !matches!(x, Ty::Enum(e, _) if e == *ei) {
+                        self.structs_in(&x, out);
+                    }
+                }
+            }
+            _ => {}
         }
     }
     /// The invariant of `o` holds now (after a literal or a store).
@@ -261,10 +334,22 @@ impl<'a> Gen<'a> {
     }
     /// A new value of sort k, in the range of `ty` if it has one. A new array is not yet tied to others (`link`).
     fn fresh(&mut self, k: S, ty: Option<&Ty>) -> Term {
+        if k == S::Str {
+            return t("", S::Str);
+        }
+        if let S::Sum(ei) = k {
+            let tag = self.konst("Int");
+            self.defs.push(format!("(and (<= 0 {tag}) (< {tag} {}))", self.p.enums[ei].variants.len()));
+            let parts = self.part_tys(ei).iter().map(|x| {
+                let k = self.sort(x).unwrap();
+                self.fresh(k, Some(x))
+            }).collect();
+            return Term { parts, ..t(tag, k) };
+        }
         if k.arr() {
             let (id, seq, len) = (self.konst("Int"), self.konst(k.smt()), self.konst("Int"));
             self.defs.push(format!("(and (<= 0 {len}) (<= {len} {}))", i32::MAX));
-            return Term { s: id, k, seq, len };
+            return Term { s: id, k, seq, len, parts: vec![] };
         }
         let n = self.konst(k.smt());
         if let Some((lo, hi)) = ty.and_then(range) {
@@ -291,7 +376,12 @@ impl<'a> Gen<'a> {
                 let s = self.name_of(&x.s, "Int");
                 let seq = self.name_of(&x.seq, x.k.smt());
                 let len = self.name_of(&x.len, "Int");
-                Term { s, k: x.k, seq, len }
+                Term { s, k: x.k, seq, len, parts: vec![] }
+            }
+            S::Sum(_) => {
+                let s = self.name_of(&x.s, "Int");
+                let parts = x.parts.into_iter().map(|p| self.name(p)).collect();
+                Term { parts, ..t(s, x.k) }
             }
             _ => {
                 let s = self.name_of(&x.s, x.k.smt());
@@ -464,7 +554,7 @@ impl<'a> Gen<'a> {
     /// A new array, apart from all others.
     fn new_array(&mut self, st: &mut St, k: S, seq: String, len: String) -> Term {
         let id = self.konst("Int");
-        let a = self.name(Term { s: id, k, seq, len });
+        let a = self.name(Term { s: id, k, seq, len, parts: vec![] });
         self.apart(st, &a);
         a
     }
@@ -537,7 +627,7 @@ impl<'a> Gen<'a> {
                 }
                 let id = self.konst("Int");
                 let o = t(id.clone(), S::Obj(si));
-                for x in st.env.values().chain(self.entry.values()) {
+                for x in st.env.values().chain(self.entry.values()).flat_map(flat) {
                     if x.k == o.k {
                         st.pc.push(format!("(not (= {id} {}))", x.s));
                     }
@@ -551,6 +641,49 @@ impl<'a> Gen<'a> {
                 o
             }
             EK::Variant(_, vi, vals) if vals.is_empty() && self.sort(&e.ty) == Some(S::Int) => t(vi.to_string(), S::Int),
+            EK::Variant(en, vi, vals) if self.sort(&e.ty) == Some(S::Sum(*en)) => {
+                let mut got = vec![];
+                for v in vals {
+                    got.push(self.ex(st, extra, v)?);
+                }
+                let at = self.part(*en, *vi, 0);
+                let mut parts = vec![];
+                for (i, ty) in self.part_tys(*en).iter().enumerate() {
+                    parts.push(if i >= at && i < at + got.len() { got[i - at].clone() } else { self.dummy(ty) });
+                }
+                Term { parts, ..t(vi.to_string(), S::Sum(*en)) }
+            }
+            EK::Match(m) => {
+                let before = (st.env.clone(), st.heap.clone());
+                let mut x = st.clone();
+                x.pc.extend(extra.iter().cloned());
+                self.arms(&mut x, m, true);
+                let v = x.env.remove(&ARM);
+                if self.bad.is_some() {
+                    return None;
+                }
+                let live = x.live;
+                if extra.is_empty() {
+                    *st = x;
+                } else {
+                    // under `&&` or `||` the arms may only give a value or leave the function
+                    if x.live && (x.heap != before.1 || before.0.iter().any(|(id, v)| x.env.get(id) != Some(v))) {
+                        return self.unsupported(e.sp, "a `match`, `?` or `??` that changes values after `&&` or `||`");
+                    }
+                    let fact = format!("(=> {} {})", and(extra), and(&x.pc));
+                    st.pc.push(fact);
+                }
+                match v {
+                    Some(v) if live => v,
+                    _ if live => return self.unsupported(e.sp, "this `match`"),
+                    // no arm goes on: the value is never used
+                    _ if !extra.is_empty() => {
+                        let Some(k) = self.sort(&e.ty) else { return self.unsupported(e.sp, "this `match`") };
+                        self.fresh(k, Some(&e.ty))
+                    }
+                    _ => return None,
+                }
+            }
             EK::Index(a, i) => {
                 let (x, y) = (self.ex(st, extra, a)?, self.ex(st, extra, i)?);
                 if !x.k.arr() {
@@ -709,26 +842,25 @@ impl<'a> Gen<'a> {
                 self.link(st, &r);
                 r
             }
-            Some(S::Obj(si)) => {
-                let r = self.fresh(S::Obj(si), None);
-                let heap = st.heap.clone();
-                if let Some(fs) = self.struct_inv(si, &r.s, &heap) {
-                    st.pc.extend(fs.into_iter().map(|f| f.0));
-                }
+            Some(k) => {
+                let r = self.fresh(k, Some(&g.ret_ty));
+                self.assume_objs(st, &r);
                 r
             }
-            Some(k) => self.fresh(k, Some(&g.ret_ty)),
             None if g.ret_ty == Ty::Void => t("", S::Str),
             None => return self.unsupported(e.sp, &format!("a result of type {:?}", g.ret_ty)),
         };
-        after.insert("result".into(), r.clone());
+        let when = self.when(Some(&r), Self::optional(g), &mut after);
         let get = |n: &str| after.get(n).cloned();
         let old = |n: &str| vals.get(n).cloned();
         self.cur = st.heap.clone();
         self.was = pre;
         for c in self.specs(ENSURES, g.sp) {
             let fact = self.clause(&c.e, &get, &old)?;
-            st.pc.push(fact.s);
+            st.pc.push(match &when {
+                Some(w) => format!("(=> {w} {})", fact.s),
+                None => fact.s,
+            });
         }
         Some(r)
     }
@@ -879,22 +1011,12 @@ impl<'a> Gen<'a> {
 
     /// The value of a `let`, an assignment or a `return`, which may be a `match`.
     fn value(&mut self, st: &mut St, e: &Expr) -> Option<Term> {
-        match &e.k {
-            EK::Match(m) => {
-                self.arms(st, m, true);
-                let v = st.env.remove(&ARM);
-                if v.is_none() && st.live {
-                    return self.unsupported(e.sp, "this `match`");
-                }
-                v
-            }
-            _ => self.ex(st, &[], e),
-        }
+        self.ex(st, &[], e)
     }
-    /// The arms of a match on an int or an enum without values; with `value`, each arm leaves its value at ARM.
+    /// The arms of a match on an int or an enum, also `T?` and `T!`; with `value`, each arm leaves its value at ARM.
     fn arms(&mut self, st: &mut St, m: &Match, value: bool) {
         let Some(on) = self.ex(st, &[], &m.on) else { return };
-        if on.k != S::Int {
+        if on.k != S::Int && !matches!(on.k, S::Sum(_)) {
             self.unsupported(m.on.sp, "a `match` on this value");
             return;
         }
@@ -902,9 +1024,22 @@ impl<'a> Gen<'a> {
         let mut taken: Vec<String> = vec![];
         let mut outs = vec![];
         for a in &m.arms {
-            if !a.binds.is_empty() || a.keys.iter().any(|k| matches!(k, Key::Str(_))) {
+            if a.keys.iter().any(|k| matches!(k, Key::Str(_))) || !a.binds.is_empty() && (a.keys.len() != 1 || a.rest) {
                 self.unsupported(a.sp, "this arm");
                 return;
+            }
+            // the values of the variant, by the names of the pattern
+            let mut bound = vec![];
+            if let (S::Sum(ei), [Key::Int(v)]) = (on.k, a.keys.as_slice()) {
+                let names = match a.pats.as_slice() {
+                    [Pat { k: PK::Name(_, _, _, Some(ns)), .. }] if ns.iter().all(|n| n.0 != "..") => ns.clone(),
+                    _ => vec![],
+                };
+                for &(pos, id) in &a.binds {
+                    let x = on.parts[self.part(ei, *v as usize, pos)].clone();
+                    let n = names.get(pos).map(|n| n.0.clone()).filter(|n| n != "_" && n != "..");
+                    bound.push((id, x, n));
+                }
             }
             let c = if a.rest {
                 "true".to_string()
@@ -918,6 +1053,12 @@ impl<'a> Gen<'a> {
             }
             x.pc.push(c.clone());
             let depth = self.names.len();
+            for (id, v, n) in bound {
+                x.env.insert(id, v);
+                if let Some(n) = n {
+                    self.names.push((n, id));
+                }
+            }
             self.block(&mut x, &a.body);
             if value && x.live {
                 match &a.value {
@@ -952,6 +1093,23 @@ impl<'a> Gen<'a> {
         Some(r)
     }
 
+    /// `result` among `names`; for a `T?` or `T!` result (`optional`) it is the value, and what is given back is
+    /// the condition that there is one.
+    fn when(&self, r: Option<&Term>, optional: bool, names: &mut HashMap<String, Term>) -> Option<String> {
+        let r = r?;
+        match r.k {
+            S::Sum(ei) if optional => {
+                if !self.p.enums[ei].variants[0].tys.is_empty() {
+                    names.insert("result".into(), r.parts[0].clone());
+                }
+                Some(format!("(= {} 0)", r.s))
+            }
+            _ => {
+                names.insert("result".into(), r.clone());
+                None
+            }
+        }
+    }
     fn ensures(&mut self, st: &St, r: Option<Term>, sp: Span) {
         self.cur = st.heap.clone();
         self.was = self.heap0.clone();
@@ -962,14 +1120,17 @@ impl<'a> Gen<'a> {
                 names.insert(n.clone(), x.clone());
             }
         }
-        if let Some(r) = r {
-            names.insert("result".into(), r);
-        }
+        // of a `T?` or `T!`: only when there is a value, which is `result`
+        let when = self.when(r.as_ref(), Self::optional(self.f), &mut names);
         let get = |n: &str| names.get(n).cloned();
         let entry = self.entry.clone();
         let old = |n: &str| entry.get(n).cloned();
         for c in self.specs(ENSURES, self.f.sp) {
             let Some(goal) = self.clause(&c.e, &get, &old) else { return };
+            let goal = match &when {
+                Some(w) => Term { s: format!("(=> {w} {})", goal.s), ..goal },
+                None => goal,
+            };
             let line = if sp.line > 0 { format!(" at the return on line {}", sp.line) } else { String::new() };
             let m = format!("ensures {} of {} may fail{line}", text(self.src, c.e.sp), self.f.name);
             self.obl(st, &[], goal.s, c.e.sp, m);
@@ -987,20 +1148,8 @@ impl<'a> Gen<'a> {
         let mut env = HashMap::new();
         let ids: Vec<usize> = live[0].env.keys().copied().filter(|k| live.iter().all(|s| s.env.contains_key(k))).collect();
         for id in ids {
-            let first = live[0].env[&id].clone();
-            if live.iter().all(|s| s.env[&id] == first) || first.k == S::Str {
-                env.insert(id, first);
-                continue;
-            }
-            let pick = |get: &dyn Fn(&Term) -> String| {
-                let mut x = get(&live.last().unwrap().env[&id]);
-                for k in (0..live.len() - 1).rev() {
-                    x = format!("(ite {} {} {x})", g[k], get(&live[k].env[&id]));
-                }
-                x
-            };
-            let v = Term { s: pick(&|x| x.s.clone()), k: first.k, seq: pick(&|x| x.seq.clone()), len: pick(&|x| x.len.clone()) };
-            let v = if first.k.arr() { v } else { Term { seq: String::new(), len: String::new(), ..v } };
+            let xs: Vec<&Term> = live.iter().map(|s| &s.env[&id]).collect();
+            let v = merge(&g, &xs);
             let v = self.name(v);
             env.insert(id, v);
         }
@@ -1183,12 +1332,15 @@ impl<'a> Gen<'a> {
         let f = self.f;
         let mut st = St { env: HashMap::new(), heap: HashMap::new(), pc: vec![], live: true };
         // a heap for each field of each struct that the function may see
-        let mut structs: Vec<usize> = f.locals.iter().filter_map(|t| match t { Ty::Struct(si) => Some(*si), _ => None }).collect();
-        each_expr(&f.body, &mut |e| {
-            if let Ty::Struct(si) = e.ty {
-                structs.push(si);
-            }
-        });
+        let mut structs: Vec<usize> = vec![];
+        for x in &f.locals {
+            self.structs_in(x, &mut structs);
+        }
+        let mut tys = vec![];
+        each_expr(&f.body, &mut |e| tys.push(e.ty.clone()));
+        for x in &tys {
+            self.structs_in(x, &mut structs);
+        }
         structs.sort();
         structs.dedup();
         for si in structs {
@@ -1228,6 +1380,11 @@ impl<'a> Gen<'a> {
                     if let Some(fs) = self.struct_inv(si, &v.s, &heap) {
                         st.pc.extend(fs.into_iter().map(|f| f.0));
                     }
+                    v
+                }
+                S::Sum(_) => {
+                    let v = self.fresh(k, Some(&ty));
+                    self.assume_objs(&mut st, &v);
                     v
                 }
                 _ => {
@@ -1456,7 +1613,34 @@ fn touches(b: &[Stmt]) -> bool {
     yes
 }
 
+/// One value of those of several states: of xs[k] when g[k] holds and none before it does.
+fn merge(g: &[String], xs: &[&Term]) -> Term {
+    let first = xs[0];
+    if first.k == S::Str || xs.iter().all(|x| *x == first) {
+        return first.clone();
+    }
+    let pick = |get: &dyn Fn(&Term) -> String| {
+        let mut x = get(xs[xs.len() - 1]);
+        for k in (0..xs.len() - 1).rev() {
+            x = format!("(ite {} {} {x})", g[k], get(xs[k]));
+        }
+        x
+    };
+    let mut v = t(pick(&|x| x.s.clone()), first.k);
+    if first.k.arr() {
+        v.seq = pick(&|x| x.seq.clone());
+        v.len = pick(&|x| x.len.clone());
+    }
+    if let S::Sum(_) = first.k {
+        v.parts = (0..first.parts.len()).map(|i| merge(g, &xs.iter().map(|x| &x.parts[i]).collect::<Vec<_>>())).collect();
+    }
+    v
+}
+
 fn bin(op: Op, a: &Term, b: &Term) -> Option<Term> {
+    if matches!(a.k, S::Sum(_)) || matches!(b.k, S::Sum(_)) {
+        return None;
+    }
     let o = match op {
         Op::Add => "+",
         Op::Sub => "-",
