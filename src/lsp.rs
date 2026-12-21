@@ -471,6 +471,56 @@ impl Analysis {
         }
         o
     }
+    /// What stands at this offset of the main file, for `fledge query type` (src/query.rs): its kind, place and text,
+    /// its type if it has one, a header for a function or type, and where it is defined (file, offset, whether standard).
+    #[allow(clippy::type_complexity)]
+    pub fn describe(&self, off: usize) -> Option<(&'static str, Span, Option<String>, Option<String>, Option<(String, usize, bool)>)> {
+        let p = self.at(off)?;
+        let kind = match &p.what {
+            What::Decl(..) | What::Local(..) => "local",
+            What::Field(..) => "field",
+            What::Call(_) => "call",
+            What::Builtin(_) => "builtin",
+            What::Variant(..) => "variant",
+            What::Item(..) => "item",
+            What::Expr => "expr",
+        };
+        // a variable of the module is a field of one struct inside the compiler
+        let word = &self.files.src[p.sp.s..p.sp.e];
+        if matches!(&p.what, What::Builtin(_)) && self.name(&p.ty) == crate::ast::GLOBALS {
+            let g = self.prog.structs.iter().find(|s| s.name == crate::ast::GLOBALS)?;
+            let i = g.fields.iter().position(|f| f.0 == word)?;
+            let ty = g.tys.get(i).map(|t| self.name(t));
+            let def = self.prog.globals.iter().find(|x| x.name == word).map(|x| x.sp).filter(|sp| *sp != Span::default()).map(|sp| {
+                let k = self.files.at(sp.s);
+                let f = &self.files.all[k];
+                (f.shown.clone(), sp.s - f.base, f.std)
+            });
+            let base = self.files.all[0].base;
+            return Some(("var", Span { s: p.sp.s - base, e: p.sp.e - base, line: p.sp.line }, ty, None, def));
+        }
+        let ty = match &p.what {
+            What::Field(st, i) if p.ty == Ty::Void => self.prog.structs.get(*st).and_then(|s| s.tys.get(*i)).map(|t| self.name(t)),
+            What::Item(..) | What::Variant(..) => None,
+            _ if p.ty == Ty::Void => None,
+            _ => Some(self.name(&p.ty)),
+        };
+        let def = self.target(p);
+        let head = match &p.what {
+            What::Call(_) | What::Item(..) | What::Variant(..) => def.map(|d| {
+                let h = self.header(d, false);
+                h.trim_start_matches("```fledge\n").split("\n```").next().unwrap_or("").to_string()
+            }),
+            _ => None,
+        };
+        let def = def.map(|sp| {
+            let k = self.files.at(sp.s);
+            let f = &self.files.all[k];
+            (if f.std { format!("<std>/{}", f.path) } else { f.shown.clone() }, sp.s - f.base, f.std)
+        });
+        let base = self.files.all[0].base;
+        Some((kind, Span { s: p.sp.s - base, e: p.sp.e - base, line: p.sp.line }, ty, head, def))
+    }
     fn hover(&self, off: usize) -> Option<(String, Span)> {
         let p = self.at(off)?;
         let src = &self.files.src;
