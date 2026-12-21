@@ -1,8 +1,9 @@
-// C side of the standard module `http` (std/http.fdg): a client on libcurl and an HTTP/1.1 server.
+// C side of the standard module `http` (std/http.fdg): an HTTP/1.1 client of its own (libcurl for proxies and the rest,
+// see "client: HTTP/1.1 of its own") and an HTTP/1.1 server.
 // How threads and memory work: spec/concurrency.md. The server keeps one event loop per thread (kqueue on macOS,
 // epoll on Linux, WSAPoll on Windows) and calls the handler on that thread; the request's memory is given back
-// after the answer. libcurl is opened with dlopen when the first request is made, so programs without one need no
-// libcurl.
+// after the answer. libcurl is opened with dlopen when the first request that needs it is made, so programs without
+// one need no libcurl.
 // ---- sockets, threads and libraries on POSIX and on Windows (Winsock 2, WSAPoll) ----
 // The same block is in std/http.c and std/websocket.c, which release builds paste into one file: hence the guard.
 #ifndef FDG_NET_COMPAT
@@ -343,8 +344,8 @@ static void h_curl_open(void) {
     };
     void *l = 0;
 #ifdef __APPLE__
-    // a program that links libcurl (std/mail.fdg and std/llm.fdg do on macOS) has it already: dlopen would also load
-    // the 260 libraries that the dynamic linker put off at start, 3 MB more
+    // a program that links libcurl has it already: dlopen would also load the 260 libraries that the dynamic linker
+    // put off at start, 3 MB more
     if (dlsym(RTLD_DEFAULT, "curl_easy_init")) l = RTLD_DEFAULT;
 #endif
     for (size_t i = 0; i < sizeof names / sizeof *names && !l; i++) l = nc_dlopen(names[i]);
@@ -389,7 +390,22 @@ typedef struct {
     char *denied;            // a redirect to a host that is not allowed, which stopped the transfer
     pthread_mutex_t lock;    // of a stream: one thread reads it at a time
     int closed;              // http.close came: what waits for data gives up
+    struct hc_own *own;      // the request is made without libcurl: its connection and body
 } h_call;
+// the client of its own, further below
+typedef struct hc_own hc_own;
+static int hc_mine(const char *url);
+static void *hc_send(void *r, int llm);
+static int hc_open(h_call *c, void *r);
+static int hc_pump(h_call *c);
+static void hc_end(h_call *c);
+// whether the request r goes to the client of its own
+static int hc_takes(void *r) {
+    char *u = h_dup(h_get(r, RQ_URL));
+    int mine = u && hc_mine(u);
+    free(u);
+    return mine;
+}
 static __thread CURL *h_easy; // kept, so that connections to the same host are used again
 
 #define H_PART (256 * 1024) // about the largest part of a stream that http.read gives
@@ -506,6 +522,11 @@ static int h_prepare(h_call *c, void *r, int stream) {
     int has_type = 0;
     for (int64_t i = 0; tn_module_map_entry(hm, i, &k, &v); i++) {
         h_buf line = {0};
+        if (memchr(h_data(k), '\r', (size_t)h_len(k)) || memchr(h_data(k), '\n', (size_t)h_len(k)) ||
+            memchr(h_data(v), '\r', (size_t)h_len(v)) || memchr(h_data(v), '\n', (size_t)h_len(v))) {
+            snprintf(c->err, sizeof c->err, "a header with a line break: %.40s", h_data(k));
+            return 0;
+        }
         if (h_len(k) == 12 && strncasecmp(h_data(k), "content-type", 12) == 0) has_type = 1;
         int ok = h_put(&line, h_data(k), (size_t)h_len(k)) && h_put(&line, h_len(v) ? ": " : ";", h_len(v) ? 2 : 1) &&
                  h_put(&line, h_data(v), (size_t)h_len(v)) && h_put(&line, "", 1);
@@ -566,6 +587,7 @@ static void *h_failed(const char *why) { return h_response(0, 0, 0, why && *why 
 // http.send(r): the whole answer
 void *fdg_http_send(void *r) {
     int llm = tn_cap_take_llm(); // first: a failure below must not leave it for the next request
+    if (hc_takes(r)) return hc_send(r, llm);
     const char *why;
     if (!h_curl(&why)) return h_failed(why);
     if (!h_easy && !(h_easy = curl.easy_init())) return h_failed("libcurl could not start");
@@ -607,6 +629,7 @@ void *fdg_http_send(void *r) {
 static struct { h_call *c; int64_t life; int users; } h_streams[H_STREAMS];
 static pthread_mutex_t h_streams_lock = PTHREAD_MUTEX_INITIALIZER;
 static void h_multi_end(h_call *c) { // it may still write: the goodbye of TLS
+    if (c->own) { hc_end(c); return; }
     nc_quiet q;
     nc_quiet_on(&q);
     curl.multi_remove(c->multi, c->easy);
@@ -616,6 +639,7 @@ static void h_multi_end(h_call *c) { // it may still write: the goodbye of TLS
 }
 // Runs the transfer until there is body data, or it ended. 0 when it ended.
 static int h_pump(h_call *c) {
+    if (c->own) return hc_pump(c);
     nc_quiet q;
     nc_quiet_on(&q);
     if (c->paused && c->data.n == 0) { c->paused = 0; curl.pause(c->easy, 0); } // CURLPAUSE_CONT
@@ -672,8 +696,31 @@ static void h_stream_end(int64_t id) {
     __atomic_store_n(&c->closed, 1, __ATOMIC_RELAXED);
     h_stream_put(id);
 }
+// a place in h_streams for c: its id, or 0 when all are taken
+static int64_t h_stream_add(h_call *c) {
+    int64_t id = 0;
+    pthread_mutex_lock(&h_streams_lock);
+    for (int64_t i = 1; i < H_STREAMS && !id; i++) if (!h_streams[i].c) { h_streams[i].c = c; id = ++h_streams[i].life * H_STREAMS + i; }
+    pthread_mutex_unlock(&h_streams_lock);
+    return id;
+}
 void *fdg_http_open(void *r) {
     int llm = tn_cap_take_llm(); // first: a failure below must not leave it for the next request
+    if (hc_takes(r)) {
+        h_call *c = calloc(1, sizeof *c);
+        if (!c) return h_stream_struct(0, 0, 0, "out of memory");
+        c->llm = llm;
+        pthread_mutex_init(&c->lock, 0);
+        int64_t id = 0;
+        if (hc_open(c, r) && !(id = h_stream_add(c))) snprintf(c->err, sizeof c->err, "too many open streams: close them with http.close");
+        if (!id) {
+            h_check_denied(c);
+            void *s = h_stream_struct(0, 0, 0, c->err);
+            hc_end(c); pthread_mutex_destroy(&c->lock); h_call_free(c); free(c);
+            return s;
+        }
+        return h_stream_struct(id, c->status, h_header_map(&c->head), "");
+    }
     const char *why;
     if (!h_curl(&why)) return h_stream_struct(0, 0, 0, why);
     h_call *c = calloc(1, sizeof *c);
@@ -690,10 +737,7 @@ void *fdg_http_open(void *r) {
         return s;
     }
     curl.multi_add(c->multi, c->easy);
-    int64_t id = 0;
-    pthread_mutex_lock(&h_streams_lock);
-    for (int64_t i = 1; i < H_STREAMS && !id; i++) if (!h_streams[i].c) { h_streams[i].c = c; id = ++h_streams[i].life * H_STREAMS + i; }
-    pthread_mutex_unlock(&h_streams_lock);
+    int64_t id = h_stream_add(c);
     if (!id) {
         h_multi_end(c); h_call_free(c); free(c);
         return h_stream_struct(0, 0, 0, "too many open streams: close them with http.close");
@@ -1028,7 +1072,7 @@ typedef struct {
     int fd;
     void *ssl;
     char key[1024];          // url, user and password of the connection
-    char in[4096];           // read but not used yet
+    char in[32768];          // read but not used yet
     size_t at, n;
     int64_t deadline;        // in ms of tn_monotonic, for the present step
 } m_conn;
@@ -1137,6 +1181,32 @@ static int m_tls(m_conn *c, const char *host, char *err, size_t errn) {
     }
     return 1;
 }
+// A connected socket to host and port (blocking, with timeout_ms for sending), or -1 and err
+static int nc_dial(const char *host, const char *port, int timeout_ms, char *err, size_t errn) {
+    nc_startup();
+    struct addrinfo hints = { 0 }, *ai = 0;
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    int g = getaddrinfo(host, port, &hints, &ai);
+    if (g != 0) { snprintf(err, errn, "cannot find the server %s: %s", host, gai_strerror(g)); return -1; }
+    int fd = -1;
+    char why[200] = "";
+    for (struct addrinfo *a = ai; a && fd < 0; a = a->ai_next) {
+        fd = (int)socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+        if (fd < 0) continue;
+        nc_timeout(fd, SO_SNDTIMEO, timeout_ms);
+        if (connect(fd, a->ai_addr, a->ai_addrlen) != 0) { snprintf(why, sizeof why, "%s", nc_error()); nc_close(fd); fd = -1; }
+    }
+    freeaddrinfo(ai);
+    if (fd < 0) { snprintf(err, errn, "cannot connect to %s:%s: %s", host, port, *why ? why : nc_error()); return -1; }
+    nc_timeout(fd, SO_RCVTIMEO, timeout_ms);
+    int one = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
+#ifdef SO_NOSIGPIPE
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
+    return fd;
+}
 // A new connection to the server of the url, greeted, with EHLO, TLS and login; 0 and err when it fails.
 static m_conn *m_open(const char *url, const char *user, const char *password, int timeout_ms, char *err, size_t errn) {
     int tls_now = strncasecmp(url, "smtps://", 8) == 0;
@@ -1150,25 +1220,8 @@ static m_conn *m_open(const char *url, const char *user, const char *password, i
     if (!hn || hn >= sizeof host) { snprintf(err, errn, "a bad url: %s", url); return 0; }
     memcpy(host, hp, hn); host[hn] = 0;
     if (*p == ':') { size_t k = strcspn(p + 1, "/?"); if (!k || k >= sizeof port) { snprintf(err, errn, "a bad url: %s", url); return 0; } memcpy(port, p + 1, k); port[k] = 0; }
-    nc_startup();
-    struct addrinfo hints = { 0 }, *ai = 0;
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    int g = getaddrinfo(host, port, &hints, &ai);
-    if (g != 0) { snprintf(err, errn, "cannot find the server %s: %s", host, gai_strerror(g)); return 0; }
-    int fd = -1;
-    char why[200] = "";
-    for (struct addrinfo *a = ai; a && fd < 0; a = a->ai_next) {
-        fd = (int)socket(a->ai_family, a->ai_socktype, a->ai_protocol);
-        if (fd < 0) continue;
-        nc_timeout(fd, SO_SNDTIMEO, timeout_ms);
-        if (connect(fd, a->ai_addr, a->ai_addrlen) != 0) { snprintf(why, sizeof why, "%s", nc_error()); nc_close(fd); fd = -1; }
-    }
-    freeaddrinfo(ai);
-    if (fd < 0) { snprintf(err, errn, "cannot connect to %s:%s: %s", host, port, *why ? why : nc_error()); return 0; }
-    nc_timeout(fd, SO_RCVTIMEO, timeout_ms);
-    int one = 1;
-    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
+    int fd = nc_dial(host, port, timeout_ms, err, errn);
+    if (fd < 0) return 0;
     m_conn *c = calloc(1, sizeof *c);
     if (!c) { nc_close(fd); snprintf(err, errn, "out of memory"); return 0; }
     c->fd = fd;
@@ -1267,6 +1320,672 @@ static const char *m_send(const char *server, const char *user, const char *pass
     if (ok || strcmp(last, "no answer from the server") != 0) m_kept = c;
     else m_close(c, 0);
     return err;
+}
+
+// ================================ client: HTTP/1.1 of its own ================================
+// http.send and http.open speak HTTP/1.1 themselves to http:// URLs, and to https:// ones with OpenSSL: libcurl, which
+// on macOS brings 260 libraries (4.6 MB) with it, is left for what this does not do: proxies (http_proxy and the
+// others), other schemes, HTTPS without OpenSSL or on Windows (no store of certificates for it there), and every
+// request when FLEDGE_HTTP_LIBCURL is set. Kept connections: a few for each thread, by scheme, host and port.
+// Compressed answers (gzip, deflate) are unpacked with std/inflate.c.
+void *fdg_inflate_new(int32_t format, int64_t limit);
+void fdg_inflate_free(void *h);
+int64_t fdg_inflate_step(void *h, const char *in, int64_t n, int64_t from, uint8_t *out, int64_t room, _Bool last);
+int64_t fdg_inflate_used(void *h);
+int32_t fdg_inflate_status(void *h);
+const char *fdg_inflate_what(int32_t status);
+
+typedef struct {
+    int tls;
+    char host[256], port[8];
+    h_buf path;              // path and query, as sent
+    h_buf auth;              // user:password of the URL in base64, or empty
+} hc_url;
+struct hc_own {
+    m_conn *conn;
+    int mode;                // of the body: 0 none, 1 Content-Length, 2 chunked, 3 up to the end of the connection
+    int64_t left;            // of the body (1) or of the chunk (2)
+    int chunk;               // 2: 0 a size line comes next, 1 in a chunk, 2 its \r\n comes next, 3 after the last
+    int ended;               // the whole body was read: the connection can be used again
+    int keep;                // the server keeps the connection
+    void *inf;               // the decompressor of a gzip or deflate body
+    char *raw;               // compressed bytes read and not decompressed yet: raw[raw_at..raw_n]
+    size_t raw_at, raw_n;
+    int raw_end;
+    int ms;                  // stream: the longest silence
+};
+
+static int hc_hex(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+static int hc_scheme(const char *url) { return strncasecmp(url, "http://", 7) == 0 ? 0 : strncasecmp(url, "https://", 8) == 0 ? 1 : -1; }
+// 1 when the URL is http or https and well formed
+static int hc_parse(const char *url, hc_url *u) {
+    u->tls = hc_scheme(url);
+    if (u->tls < 0) return 0;
+    const char *a = url + (u->tls ? 8 : 7), *ae = a + strcspn(a, "/?#"), *at = 0;
+    for (const char *q = a; q < ae; q++) if (*q == '@') at = q;
+    u->auth.n = 0;
+    if (at) { // user:password, %-decoded, for Basic
+        h_buf raw = {0};
+        for (const char *q = a; q < at; q++) {
+            if (*q == '%' && at - q > 2 && hc_hex(q[1]) >= 0 && hc_hex(q[2]) >= 0) { char ch = (char)(hc_hex(q[1]) * 16 + hc_hex(q[2])); h_put(&raw, &ch, 1); q += 2; }
+            else h_put(&raw, q, 1);
+        }
+        if (!raw.p || !memchr(raw.p, ':', raw.n)) h_put(&raw, ":", 1);
+        h_b64(&u->auth, (const unsigned char *)raw.p, raw.n);
+        if (raw.p) { memset(raw.p, 0, raw.n); free(raw.p); }
+        a = at + 1;
+    }
+    const char *hp = a, *he, *rest;
+    if (*a == '[') {
+        if (!(he = memchr(a, ']', (size_t)(ae - a)))) return 0;
+        hp = a + 1;
+        rest = he + 1;
+    } else {
+        for (he = a; he < ae && *he != ':'; he++) {}
+        rest = he;
+    }
+    size_t hn = (size_t)(he - hp);
+    if (!hn || hn >= sizeof u->host) return 0;
+    memcpy(u->host, hp, hn);
+    u->host[hn] = 0;
+    snprintf(u->port, sizeof u->port, "%s", u->tls ? "443" : "80");
+    if (rest < ae) {
+        if (*rest != ':') return 0;
+        size_t k = (size_t)(ae - rest - 1);
+        if (k) {
+            if (k > 5) return 0;
+            for (size_t i = 0; i < k; i++) if (!isdigit((unsigned char)rest[1 + i])) return 0;
+            memcpy(u->port, rest + 1, k);
+            u->port[k] = 0;
+            if (atoi(u->port) < 1 || atoi(u->port) > 65535) return 0;
+        }
+    }
+    // path and query without the fragment; bytes that cannot be in a request line are %-encoded
+    u->path.n = 0;
+    const char *s = ae, *se = s + strcspn(s, "#");
+    if (s == se || *s != '/') h_put(&u->path, "/", 1);
+    for (; s < se; s++) {
+        unsigned char ch = (unsigned char)*s;
+        if (ch <= 0x20 || ch >= 0x7f) { char e[4]; snprintf(e, sizeof e, "%%%02X", ch); h_put(&u->path, e, 3); }
+        else h_put(&u->path, s, 1);
+    }
+    return 1;
+}
+static void hc_url_free(hc_url *u) {
+    free(u->path.p);
+    if (u->auth.p) { memset(u->auth.p, 0, u->auth.n); free(u->auth.p); }
+    u->path = u->auth = (h_buf){0};
+}
+// Whether this client takes the request, not libcurl
+static int hc_mine(const char *url) {
+    int tls = hc_scheme(url);
+    if (tls < 0) return 0;
+    static const char *const proxies[] = { "http_proxy", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "FLEDGE_HTTP_LIBCURL" };
+    for (size_t i = 0; i < sizeof proxies / sizeof *proxies; i++) {
+        const char *v = getenv(proxies[i]);
+        if (v && *v) return 0;
+    }
+    if (tls) {
+#ifdef _WIN32
+        return 0;
+#else
+        pthread_once(&m_tls_once, m_tls_make);
+        if (!m_tls_ctx) return 0;
+#endif
+    }
+    return 1;
+}
+
+// Kept connections of a thread, for the next request to the same scheme, host and port
+#define HC_KEPT 4
+static __thread m_conn *hc_kept[HC_KEPT];
+// whether a kept connection was closed by the server (or sent something unasked) while it waited
+static int hc_gone(m_conn *c) {
+    struct pollfd p = { 0 };
+    p.fd = c->fd;
+    p.events = POLLIN;
+    if (nc_poll(&p, 1, 0) == 0) return 0;
+    if (!c->ssl) return 1;
+    char b[1];
+    return h_tls_read(c->ssl, b, 1) != -2; // TLS 1.3 sends tickets after the handshake: those leave it waiting
+}
+static m_conn *hc_take(const char *key) {
+    for (int i = 0; i < HC_KEPT; i++) {
+        m_conn *c = hc_kept[i];
+        if (!c || strcmp(c->key, key) != 0) continue;
+        hc_kept[i] = 0;
+        if (hc_gone(c)) { m_close(c, 0); continue; }
+        return c;
+    }
+    return 0;
+}
+static void hc_give(m_conn *c) {
+    if (c->at < c->n) { m_close(c, 0); return; } // more than the answer came
+    int i = 0;
+    while (i < HC_KEPT && hc_kept[i]) i++;
+    if (i == HC_KEPT) { m_close(hc_kept[0], 1); memmove(hc_kept, hc_kept + 1, (HC_KEPT - 1) * sizeof *hc_kept); i = HC_KEPT - 1; }
+    hc_kept[i] = c;
+}
+// The end of the body of an answer: the connection is kept when all of it was read, else closed
+static void hc_done(hc_own *o) {
+    if (o->conn) {
+        if (o->ended && o->keep) hc_give(o->conn);
+        else m_close(o->conn, 0);
+    }
+    o->conn = 0;
+    if (o->inf) fdg_inflate_free(o->inf);
+    free(o->raw);
+    o->inf = 0;
+    o->raw = 0;
+}
+
+// Waits until the socket can be read (-2) or written (-3): 0 when the time is up or the stream was closed.
+static int hc_wait(m_conn *c, int want, volatile int *closed) {
+    for (;;) {
+        if (closed && __atomic_load_n(closed, __ATOMIC_RELAXED)) return 0;
+        int64_t left = c->deadline - m_ms();
+        if (left <= 0) return 0;
+        struct pollfd p = { 0 };
+        p.fd = c->fd;
+        p.events = (short)(want == -3 ? POLLOUT : POLLIN);
+        if (nc_poll(&p, 1, (int)(left > 1000 ? 1000 : left)) > 0) return 1;
+    }
+}
+// Up to n bytes: those read before, else from the socket, straight into p when n is large. >0, 0 at the end, -1 on
+// an error or when the time is up.
+static int64_t hc_get(m_conn *c, char *p, size_t n, volatile int *closed) {
+    if (c->at < c->n) {
+        size_t k = c->n - c->at;
+        if (k > n) k = n;
+        memcpy(p, c->in + c->at, k);
+        c->at += k;
+        return (int64_t)k;
+    }
+    int direct = n >= sizeof c->in;
+    for (;;) {
+        if (!c->ssl && !hc_wait(c, -2, closed)) return -1; // a plain socket blocks: it is read once it has bytes
+        char *to = direct ? p : c->in;
+        size_t cap = direct ? (n > (1u << 30) ? 1u << 30 : n) : sizeof c->in;
+        ssize_t r = c->ssl ? h_tls_read(c->ssl, to, cap) : nc_recv(c->fd, to, cap);
+        if (r > 0) {
+            if (direct) return (int64_t)r;
+            c->at = 0;
+            c->n = (size_t)r;
+            return hc_get(c, p, n, closed);
+        }
+        if (r == 0) return 0;
+        if (r == -2 || r == -3 || (r < 0 && !c->ssl && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))) {
+            if (!hc_wait(c, r == -3 ? -3 : -2, closed)) return -1;
+            continue;
+        }
+        return -1;
+    }
+}
+// One line without its \r\n into b: 1, or 0 when the connection ended or failed, or the line is over 64 KB
+static int hc_line(m_conn *c, h_buf *b, volatile int *closed) {
+    b->n = 0;
+    for (;;) {
+        if (c->at == c->n) {
+            char one;
+            int64_t k = hc_get(c, &one, 1, closed); // fills c->in
+            if (k <= 0) return 0;
+            c->at--;
+        }
+        char *s = c->in + c->at, *e = memchr(s, '\n', c->n - c->at);
+        size_t k = e ? (size_t)(e - s) : c->n - c->at;
+        if (b->n + k > 65536 || !h_put(b, s, k)) return 0;
+        c->at += k + (e ? 1 : 0);
+        if (e) {
+            if (b->n && b->p[b->n - 1] == '\r') b->n--;
+            return h_put(b, "", 1) && (b->n--, 1);
+        }
+    }
+}
+
+// The head of an answer: status and the header lines (into head, "name: value\r\n" each, as libcurl gives them).
+typedef struct { int status, close, chunked, has_length, enc; int64_t length; h_buf loc; } hc_head;
+// 1, or 0 with err; *nothing when the connection ended before the first byte (a kept one the server had closed)
+static int hc_read_head(m_conn *c, h_buf *head, hc_head *h, volatile int *closed, int *nothing, char *err, size_t errn) {
+    h_buf line = {0};
+    *nothing = 0;
+    for (int first = 1;; first = 0) {
+        head->n = 0;
+        h->status = h->close = h->chunked = h->has_length = h->enc = 0;
+        h->length = 0;
+        h->loc.n = 0;
+        int got;
+        while ((got = hc_line(c, &line, closed)) && line.n == 0) {} // empty lines before an answer are allowed
+        if (!got) {
+            *nothing = first && c->at == 0 && c->n == 0;
+            snprintf(err, errn, closed && *closed ? "the stream was closed" : m_ms() >= c->deadline ? "timed out" : "the server closed the connection without an answer");
+            free(line.p);
+            return 0;
+        }
+        if (line.n < 12 || strncmp(line.p, "HTTP/1.", 7) != 0 || line.p[8] != ' ' || !isdigit((unsigned char)line.p[9])) {
+            snprintf(err, errn, "not an HTTP/1 answer: %.60s", line.p);
+            free(line.p);
+            return 0;
+        }
+        int minor = line.p[7] - '0', keep_alive = 0;
+        h->status = atoi(line.p + 9);
+        for (;;) {
+            if (!hc_line(c, &line, closed)) { snprintf(err, errn, "the answer ended in its header"); free(line.p); return 0; }
+            if (line.n == 0) break;
+            if (head->n + line.n > (1 << 20)) { snprintf(err, errn, "the header of the answer is over 1 MB"); free(line.p); return 0; }
+            h_put(head, line.p, line.n);
+            h_put(head, "\r\n", 2);
+            char *colon = memchr(line.p, ':', line.n);
+            if (!colon) continue;
+            size_t kn = (size_t)(colon - line.p);
+            char *v = colon + 1;
+            while (*v == ' ' || *v == '\t') v++;
+#define HC_IS(name) (kn == sizeof name - 1 && strncasecmp(line.p, name, kn) == 0)
+            if (HC_IS("content-length")) {
+                char *e;
+                long long n = strtoll(v, &e, 10);
+                if (e == v || n < 0) { snprintf(err, errn, "a bad Content-Length: %.40s", v); free(line.p); return 0; }
+                h->length = n;
+                h->has_length = 1;
+            } else if (HC_IS("transfer-encoding")) {
+                for (char *q = v; *q; q++) if (strncasecmp(q, "chunked", 7) == 0) h->chunked = 1;
+            } else if (HC_IS("connection")) {
+                for (char *q = v; *q; q++) {
+                    if (strncasecmp(q, "close", 5) == 0) h->close = 1;
+                    if (strncasecmp(q, "keep-alive", 10) == 0) keep_alive = 1;
+                }
+            } else if (HC_IS("location")) {
+                h->loc.n = 0;
+                h_puts(&h->loc, v);
+                while (h->loc.n && (h->loc.p[h->loc.n - 1] == ' ' || h->loc.p[h->loc.n - 1] == '\t')) h->loc.n--;
+            } else if (HC_IS("content-encoding")) {
+                h->enc = strcasecmp(v, "gzip") == 0 || strcasecmp(v, "x-gzip") == 0 ? 1 : strcasecmp(v, "deflate") == 0 ? 2 : 0;
+            }
+#undef HC_IS
+        }
+        if (minor == 0 && !keep_alive) h->close = 1;
+        if (h->status >= 100 && h->status < 200 && h->status != 101) continue; // 100 Continue and the like
+        free(line.p);
+        return 1;
+    }
+}
+
+// Bytes of the body as they came (still compressed): >0, 0 at its end, -1 on an error (err)
+static int64_t hc_body_raw(hc_own *o, char *p, size_t n, volatile int *closed, char *err, size_t errn) {
+    m_conn *c = o->conn;
+    if (o->ended) return 0;
+    int64_t k;
+    switch (o->mode) {
+    case 1:
+        if (o->left == 0) break;
+        k = hc_get(c, p, (size_t)o->left < n ? (size_t)o->left : n, closed);
+        if (k <= 0) { snprintf(err, errn, k < 0 && !(closed && *closed) && m_ms() >= c->deadline ? "timed out" : "the connection ended %lld bytes before the end of the answer", (long long)o->left); return -1; }
+        o->left -= k;
+        return k;
+    case 2:
+        for (;;) {
+            h_buf line = {0};
+            if (o->chunk == 1) {
+                k = hc_get(c, p, (size_t)o->left < n ? (size_t)o->left : n, closed);
+                if (k <= 0) { snprintf(err, errn, k < 0 && m_ms() >= c->deadline ? "timed out" : "the connection ended in a chunk of the answer"); return -1; }
+                if ((o->left -= k) == 0) o->chunk = 2;
+                return k;
+            }
+            int ok = hc_line(c, &line, closed);
+            if (ok && o->chunk == 2) { // the \r\n after a chunk
+                ok = line.n == 0;
+                o->chunk = 0;
+                free(line.p);
+                if (ok) continue;
+            } else if (ok && o->chunk == 0) {
+                char *e;
+                long long size = line.p ? strtoll(line.p, &e, 16) : -1;
+                ok = line.p && e != line.p && size >= 0;
+                free(line.p);
+                line = (h_buf){0};
+                if (ok && size > 0) { o->left = size; o->chunk = 1; continue; }
+                if (ok) { // the last chunk, then trailers up to an empty line
+                    while ((ok = hc_line(c, &line, closed)) && line.n) {}
+                    free(line.p);
+                    if (ok) { o->chunk = 3; break; }
+                }
+            } else free(line.p);
+            snprintf(err, errn, m_ms() >= c->deadline ? "timed out" : "a bad chunk in the answer");
+            return -1;
+        }
+        break;
+    case 3:
+        k = hc_get(c, p, n, closed);
+        if (k < 0) { snprintf(err, errn, closed && *closed ? "the stream was closed" : m_ms() >= c->deadline ? "timed out" : "the connection failed"); return -1; }
+        if (k > 0) return k;
+        break;
+    default:
+        break;
+    }
+    o->ended = 1;
+    return 0;
+}
+// Bytes of the body, unpacked: >0, 0 at its end, -1 on an error (err)
+#define HC_RAW (64 * 1024)
+static int64_t hc_body(hc_own *o, char *p, size_t n, volatile int *closed, char *err, size_t errn) {
+    if (!o->inf) return hc_body_raw(o, p, n, closed, err, errn);
+    if (!o->raw && !(o->raw = malloc(HC_RAW))) { snprintf(err, errn, "out of memory"); return -1; }
+    for (;;) {
+        if (o->raw_at < o->raw_n || o->raw_end) {
+            int64_t before = fdg_inflate_used(o->inf);
+            int64_t w = fdg_inflate_step(o->inf, o->raw, (int64_t)o->raw_n, (int64_t)o->raw_at, (uint8_t *)p, (int64_t)n, o->raw_end);
+            int64_t used = fdg_inflate_used(o->inf) - before;
+            o->raw_at += (size_t)used;
+            if (w > 0) return w;
+            int st = fdg_inflate_status(o->inf);
+            if (st > 2) { snprintf(err, errn, "the compressed answer is damaged: %s", fdg_inflate_what(st)); return -1; }
+            if (o->raw_end) {
+                if (st != 2) { snprintf(err, errn, "the compressed answer ended early"); return -1; }
+                return 0;
+            }
+            if (o->raw_at < o->raw_n && !used) { snprintf(err, errn, "data after the end of the compressed answer"); return -1; }
+        }
+        if (o->raw_at == o->raw_n) o->raw_at = o->raw_n = 0;
+        int64_t k = hc_body_raw(o, o->raw + o->raw_n, HC_RAW - o->raw_n, closed, err, errn);
+        if (k < 0) return -1;
+        if (k == 0) o->raw_end = 1;
+        o->raw_n += (size_t)k;
+    }
+}
+
+// The request line and header for one try; user's headers from the map hm, Authorization and Cookie left out when
+// a redirect went to another host (libcurl does the same).
+// *chunked: the program asked for Transfer-Encoding: chunked, so the body goes in a chunk, without Content-Length.
+static int hc_request(h_buf *b, const char *method, const hc_url *u, void *hm, int64_t body_n, int other_host, int *chunked, char *err, size_t errn) {
+    int has_host = 0, has_ua = 0, has_accept = 0, has_type = 0, has_len = 0, has_auth = 0;
+    *chunked = 0;
+    h_puts(b, method); h_put(b, " ", 1); h_put(b, u->path.p, u->path.n); h_puts(b, " HTTP/1.1\r\n");
+    h_buf users = {0};
+    void *k, *v;
+    for (int64_t i = 0; hm && tn_module_map_entry(hm, i, &k, &v); i++) {
+        const char *kp = h_data(k), *vp = h_data(v);
+        size_t kn = (size_t)h_len(k), vn = (size_t)h_len(v);
+        if (memchr(kp, '\r', kn) || memchr(kp, '\n', kn) || memchr(vp, '\r', vn) || memchr(vp, '\n', vn) || memchr(kp, ':', kn) || !kn) {
+            snprintf(err, errn, "a header with a line break, a colon in its name or no name: %.40s", kp);
+            free(users.p);
+            return 0;
+        }
+#define HC_IS(name) (kn == sizeof name - 1 && strncasecmp(kp, name, kn) == 0)
+        if (other_host && (HC_IS("authorization") || HC_IS("cookie"))) continue;
+        has_host |= HC_IS("host"); has_ua |= HC_IS("user-agent"); has_accept |= HC_IS("accept");
+        has_type |= HC_IS("content-type"); has_len |= HC_IS("content-length"); has_auth |= HC_IS("authorization");
+        if (HC_IS("transfer-encoding")) for (size_t j = 0; j + 7 <= vn; j++) if (strncasecmp(vp + j, "chunked", 7) == 0) *chunked = 1;
+#undef HC_IS
+        h_put(&users, kp, kn); h_put(&users, vn ? ": " : ":", vn ? 2 : 1); h_put(&users, vp, vn); h_put(&users, "\r\n", 2);
+    }
+    if (!has_host) {
+        int v6 = strchr(u->host, ':') != 0, plain = strcmp(u->port, u->tls ? "443" : "80") == 0;
+        h_puts(b, "Host: "); if (v6) h_put(b, "[", 1);
+        h_puts(b, u->host); if (v6) h_put(b, "]", 1);
+        if (!plain) { h_put(b, ":", 1); h_puts(b, u->port); }
+        h_puts(b, "\r\n");
+    }
+    if (!has_ua) h_puts(b, "User-Agent: fledge-http/0.5\r\n");
+    if (!has_accept) h_puts(b, "Accept: */*\r\n");
+    h_puts(b, "Accept-Encoding: gzip, deflate\r\n");
+    if (u->auth.n && !has_auth && !other_host) { h_puts(b, "Authorization: Basic "); h_put(b, u->auth.p, u->auth.n); h_puts(b, "\r\n"); }
+    if (body_n && !has_type) h_puts(b, "Content-Type: application/octet-stream\r\n");
+    if ((body_n || strcmp(method, "POST") == 0 || strcmp(method, "PUT") == 0 || strcmp(method, "PATCH") == 0) && !has_len && !*chunked) h_printf(b, "Content-Length: %lld\r\n", (long long)body_n);
+    h_put(b, users.p, users.n);
+    free(users.p);
+    return h_puts(b, "\r\n");
+}
+
+// The Location of a redirect as a whole URL, from the URL it answered
+static char *hc_resolve(const char *base, const char *loc) {
+    h_buf b = {0};
+    const char *s = loc;
+    while (isalnum((unsigned char)*s) || *s == '+' || *s == '-' || *s == '.') s++;
+    if (*s == ':' && s > loc) h_puts(&b, loc); // a scheme of its own
+    else {
+        const char *auth = strstr(base, "://");
+        auth = auth ? auth + 3 : base;
+        if (loc[0] == '/' && loc[1] == '/') { h_put(&b, base, (size_t)(auth - base - 2)); h_puts(&b, loc); }
+        else {
+            const char *path = auth + strcspn(auth, "/?#");
+            h_put(&b, base, (size_t)(path - base));
+            if (loc[0] == '/') h_puts(&b, loc);
+            else {
+                const char *end = path + strcspn(path, "?#"), *slash = end;
+                while (slash > path && slash[-1] != '/') slash--;
+                if (slash == path) h_put(&b, "/", 1);
+                else h_put(&b, path, (size_t)(slash - path));
+                if (loc[0] == '?') { h_put(&b, path, (size_t)(end - path)); }
+                h_puts(&b, loc);
+            }
+        }
+    }
+    h_put(&b, "", 1);
+    return b.p;
+}
+
+// Makes the request of c and reads the head of its answer, following redirects: o holds the connection and how the
+// body comes. 0 and c->err on failure (c->denied: a redirect that was not allowed).
+static int hc_exchange(h_call *c, void *r, hc_own *o, int stream, int ms) {
+    void *hm = h_get(r, RQ_HEADERS);
+    char *url = h_dup(h_get(r, RQ_URL)), *method = strdup(c->method);
+    const char *body = c->body;
+    int64_t body_n = c->body_n;
+    int other_host = 0, ok = 0;
+    char first_host[300] = "";
+    int64_t deadline = m_ms() + ms;
+    hc_url u = {0};
+    h_buf req = {0};
+    hc_head h = {0};
+    o->ms = ms;
+    for (int hops = 0; url && method; hops++) {
+        if (!hc_parse(url, &u)) { snprintf(c->err, sizeof c->err, hc_scheme(url) < 0 ? "a redirect to a scheme other than http and https: %.100s" : "a bad URL: %.100s", url); break; }
+        char key[sizeof ((m_conn *)0)->key];
+        snprintf(key, sizeof key, "%d %s %s", u.tls, u.host, u.port);
+        if (!*first_host) snprintf(first_host, sizeof first_host, "%s %s", u.host, u.port);
+        else if (strncmp(first_host, key + 2, sizeof first_host) != 0) other_host = 1;
+        req.n = 0;
+        int chunked;
+        if (!hc_request(&req, method, &u, hm, body_n, other_host, &chunked, c->err, sizeof c->err)) break;
+        if (chunked) { // the body as one chunk, then the last one
+            if (body_n) { h_printf(&req, "%llx\r\n", (long long)body_n); h_put(&req, body, (size_t)body_n); h_puts(&req, "\r\n"); }
+            h_puts(&req, "0\r\n\r\n");
+        }
+        size_t hlen = req.n;
+        int64_t send_n = chunked ? 0 : body_n;
+        int tries = 0, nothing = 0;
+        m_conn *k = 0;
+        for (;;) { // a kept connection that turns out closed is tried once more with a new one
+            k = tries ? 0 : hc_take(key);
+            int kept = k != 0;
+            if (!k) {
+                int left = (int)(deadline - m_ms());
+                if (left <= 0) { snprintf(c->err, sizeof c->err, "timed out"); break; }
+                char port[8];
+                snprintf(port, sizeof port, "%s", u.port);
+                int fd = nc_dial(u.host, port, left, c->err, sizeof c->err);
+                if (fd < 0) break;
+                if (!(k = calloc(1, sizeof *k))) { nc_close(fd); snprintf(c->err, sizeof c->err, "out of memory"); break; }
+                k->fd = fd;
+                snprintf(k->key, sizeof k->key, "%s", key);
+                k->deadline = deadline;
+                if (u.tls && !m_tls(k, u.host, c->err, sizeof c->err)) { m_close(k, 0); k = 0; break; }
+            }
+            k->deadline = stream ? m_ms() + ms : deadline;
+            // header and a small body in one write: two would wait for each other (delayed ACK)
+            if (send_n && send_n <= 65536 && req.n == hlen) h_put(&req, body, (size_t)send_n);
+            int sent = m_write(k, req.p, req.n) && (req.n > hlen || !send_n || m_write(k, body, (size_t)send_n));
+            if (sent && hc_read_head(k, &c->head, &h, &c->closed, &nothing, c->err, sizeof c->err)) break;
+            m_close(k, 0);
+            k = 0;
+            if (!kept || (sent && !nothing) || tries++) { if (!sent) snprintf(c->err, sizeof c->err, "the connection failed while sending the request"); break; }
+        }
+        if (!k) break;
+        o->conn = k;
+        o->keep = !h.close;
+        o->ended = 0;
+        o->chunk = 0;
+        int none = strcmp(method, "HEAD") == 0 || h.status == 204 || h.status == 304 || (h.status >= 100 && h.status < 200);
+        o->mode = none ? 0 : h.chunked ? 2 : h.has_length ? 1 : 3;
+        o->left = h.length;
+        if (o->mode == 3) o->keep = 0;
+        if (o->mode == 0 || (o->mode == 1 && o->left == 0)) o->ended = 1;
+        int redirect = (h.status == 301 || h.status == 302 || h.status == 303 || h.status == 307 || h.status == 308) && h.loc.n;
+        if (!redirect) { ok = 1; c->status = h.status; break; }
+        if (hops == 10) { snprintf(c->err, sizeof c->err, "more than 10 redirects"); break; }
+        h_put(&h.loc, "", 1);
+        char *to = hc_resolve(url, h.loc.p);
+        if (!to) { snprintf(c->err, sizeof c->err, "out of memory"); break; }
+        if (c->limited && !c->llm && !tn_cap_url_ok(to, h_port(to))) { free(c->denied); c->denied = to; snprintf(c->err, sizeof c->err, "a redirect that is not allowed"); break; }
+        // the body of the redirect is read when it is small, so the connection can be used again
+        if (o->mode == 1 && o->left > 65536) o->keep = 0;
+        else {
+            char sink[4096];
+            int64_t got;
+            int64_t most = 65536;
+            while (most > 0 && (got = hc_body_raw(o, sink, sizeof sink, &c->closed, c->err, sizeof c->err)) > 0) most -= got;
+            if (most <= 0) o->keep = 0;
+            c->err[0] = 0;
+        }
+        hc_done(o);
+        if (h.status == 303 ? strcmp(method, "HEAD") != 0 : (h.status == 301 || h.status == 302) && strcmp(method, "POST") == 0) {
+            free(method);
+            method = strdup("GET");
+            body = 0;
+            body_n = 0;
+        }
+        free(url);
+        url = to;
+        hc_url_free(&u);
+    }
+    if (ok && !o->ended && h.enc) {
+        o->inf = fdg_inflate_new(h.enc == 1 ? 2 : 3, 0);
+        if (!o->inf) { snprintf(c->err, sizeof c->err, "out of memory"); ok = 0; }
+    }
+    if (!ok) hc_done(o);
+    if (!url || !method) snprintf(c->err, sizeof c->err, "out of memory");
+    free(url); free(method); free(req.p); free(h.loc.p);
+    hc_url_free(&u);
+    return ok;
+}
+
+// room for n more bytes at the end of b
+static int hc_room(h_buf *b, size_t n) {
+    if (b->cap - b->n >= n) return 1;
+    size_t c = b->cap ? b->cap : 1024;
+    while (c - b->n < n) c *= 2;
+    char *q = realloc(b->p, c);
+    if (!q) return 0;
+    b->p = q;
+    b->cap = c;
+    return 1;
+}
+// The request of c as the module's (body, method in upper case, capability check), without libcurl
+static int hc_prepare(h_call *c, void *r) {
+    c->url = h_dup(h_get(r, RQ_URL));
+    c->method = h_dup(h_get(r, RQ_METHOD));
+    void *body = h_get(r, RQ_BODY);
+    c->body_n = h_len(body);
+    c->body = malloc((size_t)c->body_n + 1);
+    if (!c->url || !c->method || !c->body) { snprintf(c->err, sizeof c->err, "out of memory"); return 0; }
+    memcpy(c->body, h_data(body), (size_t)c->body_n);
+    for (char *m = c->method; *m; m++) *m = (char)toupper((unsigned char)*m);
+    c->limited = tn_caps_limited();
+    if (c->limited && !c->llm) tn_cap_url(c->url, h_port(c->url));
+    return 1;
+}
+static int hc_ms(void *r) {
+    double t;
+    memcpy(&t, (char *)r + RQ_TIMEOUT, 8);
+    long ms = t > 0 ? (long)(t * 1000) : 30000;
+    return ms < 1 ? 1 : ms > 2000000000 ? 2000000000 : (int)ms;
+}
+
+static void *hc_send(void *r, int llm) {
+    h_call c = {0};
+    hc_own o = {0};
+    c.llm = llm;
+    void *out = 0;
+    nc_quiet q;
+    nc_quiet_on(&q);
+    if (hc_prepare(&c, r) && hc_exchange(&c, r, &o, 0, hc_ms(r))) {
+        void *body = 0;
+        int64_t got = 0;
+        if (o.mode == 1 && !o.inf && o.left < ((int64_t)1 << 31)) {
+            // the body goes straight into the text that http.send gives back
+            char *t = tn_module_room_quiet(o.left);
+            int64_t want = o.left;
+            while (got < want) {
+                int64_t k = hc_body(&o, t + got, (size_t)(want - got), &c.closed, c.err, sizeof c.err);
+                if (k <= 0) break;
+                got += k;
+            }
+            o.ended = got == want;
+            tn_module_room_end(t, got);
+            body = got == want ? t - 4 : 0; // the text starts with its 32-bit length
+        } else {
+            for (;;) {
+                if (c.data.cap - c.data.n < HC_RAW && !hc_room(&c.data, HC_RAW)) { snprintf(c.err, sizeof c.err, "out of memory"); got = -1; break; }
+                int64_t k = hc_body(&o, c.data.p + c.data.n, c.data.cap - c.data.n, &c.closed, c.err, sizeof c.err);
+                if (k < 0) { got = -1; break; }
+                if (k == 0) break;
+                if (c.data.n + (size_t)k > ((size_t)1 << 31) - 1) { snprintf(c.err, sizeof c.err, "the answer is over 2 GB"); got = -1; break; }
+                c.data.n += (size_t)k;
+            }
+            if (got == 0) body = h_text(c.data.p ? c.data.p : "", c.data.n);
+        }
+        if (body) out = h_response(c.status, h_header_map(&c.head), body, "");
+    }
+    hc_done(&o);
+    nc_quiet_off(&q);
+    h_check_denied(&c);
+    if (!out) out = h_failed(c.err);
+    h_call_free(&c);
+    return out;
+}
+
+// http.open: the request and the head of its answer; the body comes with hc_pump
+static int hc_open(h_call *c, void *r) {
+    if (!(c->own = calloc(1, sizeof *c->own))) { snprintf(c->err, sizeof c->err, "out of memory"); return 0; }
+    nc_quiet q;
+    nc_quiet_on(&q);
+    int ok = hc_prepare(c, r) && hc_exchange(c, r, c->own, 1, hc_ms(r));
+    nc_quiet_off(&q);
+    return ok;
+}
+// Reads the body of a stream until there is some, or it ended: 0 when it ended. A part is what came at once, up to
+// H_PART bytes.
+static int hc_pump(h_call *c) {
+    hc_own *o = c->own;
+    nc_quiet q;
+    nc_quiet_on(&q);
+    while (!c->done && c->data.n < H_PART && !__atomic_load_n(&c->closed, __ATOMIC_RELAXED)) {
+        int more = o->conn && (o->conn->at < o->conn->n || (o->inf && o->raw_at < o->raw_n));
+        if (c->data.n && !more) break;
+        if (!o->conn || !hc_room(&c->data, HC_RAW)) {
+            if (o->conn) { snprintf(c->err, sizeof c->err, "out of memory"); c->result = 1; }
+            c->done = 1;
+            break;
+        }
+        o->conn->deadline = m_ms() + o->ms; // the timeout of a stream is for silence
+        size_t room = c->data.cap - c->data.n;
+        if (room > H_PART) room = H_PART;
+        int64_t k = hc_body(o, c->data.p + c->data.n, room, &c->closed, c->err, sizeof c->err);
+        if (k > 0) { c->data.n += (size_t)k; continue; }
+        if (k < 0 && !__atomic_load_n(&c->closed, __ATOMIC_RELAXED)) c->result = 1;
+        c->done = 1;
+        hc_done(o);
+    }
+    nc_quiet_off(&q);
+    return c->data.n > 0;
+}
+static void hc_end(h_call *c) {
+    if (!c->own) return;
+    nc_quiet q;
+    nc_quiet_on(&q);
+    hc_done(c->own);
+    nc_quiet_off(&q);
+    free(c->own);
+    c->own = 0;
 }
 
 // ================================ server ================================

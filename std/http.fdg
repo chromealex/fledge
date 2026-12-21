@@ -1,5 +1,7 @@
-// Standard module `http`: a client (libcurl) and an HTTP/1.1 server. Page: fledge spec http
-// Threads and memory of the server: spec/concurrency.md. Native part: std/http.c.
+// Standard module `http`: an HTTP/1.1 client and server. Page: fledge spec http
+// Threads and memory of the server: spec/concurrency.md. Native part: std/http.c, which unpacks compressed answers
+// with std/inflate.c.
+use inflate
 
 // A request: made by http.request for the client, given to the handler by the server.
 // The fields of 8 bytes come first: std/http.c reads and writes them at fixed places.

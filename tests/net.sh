@@ -59,6 +59,12 @@ python3 "$here/net/threads.py" "$dir/wait" "$dir/threads" || { echo "FAIL thread
 # clients that still send after the last answer, as an upload that got a 413
 "$fledge" build --release "$here/net/late.fdg" -o "$dir/late" > "$dir/log" || { echo "FAIL build late: $(cat "$dir/log")"; bad=1; }
 python3 "$here/net/late.py" "$dir/late" || { echo "FAIL late clients"; bad=1; }
+# the client against answers the Fledge server does not give; also through libcurl, which takes requests through a
+# proxy, and the module tests once more that way
+"$fledge" build --release "$here/net/client.fdg" -o "$dir/client" > "$dir/log" || { echo "FAIL build client: $(cat "$dir/log")"; bad=1; }
+python3 "$here/net/client.py" "$dir/client" || { echo "FAIL client"; bad=1; }
+python3 "$here/net/client.py" "$dir/client" FLEDGE_HTTP_LIBCURL=1 || { echo "FAIL client through libcurl"; bad=1; }
+FLEDGE_HTTP_LIBCURL=1 "$fledge" test "$here/net/ok/http_test.fdg" > "$dir/log" 2>/dev/null || { echo "FAIL http_test through libcurl: $(cat "$dir/log")"; bad=1; }
 # websocket server against Node's WebSocket client, when Node 22 or newer is there
 if command -v node > /dev/null && node -e 'process.exit(typeof WebSocket === "function" ? 0 : 1)'; then
     p=$(port)

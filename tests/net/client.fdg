@@ -1,0 +1,74 @@
+// For tests/net/client.py: the http client against answers of a raw server. Arguments: its base URL, and "curl"
+// when the requests go through libcurl.
+use http
+
+fn get(url: str) -> http.Response! {
+	return http.get(url)
+}
+
+fn post(url: str, body: str) -> http.Response! {
+	let r = http.request("POST", url)
+	r.body = body
+	r.headers["authorization"] = "Bearer secret"
+	return http.send(r)
+}
+
+fn all(s: http.Stream) -> str! {
+	var parts: [str] = []
+	while true {
+		let p = http.read(s)?
+		if p=="" { break }
+		push(parts, p)
+	}
+	return join(parts, "")
+}
+
+fn run(base: str, curl: bool) -> bool! {
+	let c = get(base+"/chunked")?
+	assert c.body=="hello world"
+	assert c.status==200
+	assert get(base+"/old")?.body=="old body"
+	assert get(base+"/continue")?.body=="ok"
+	assert get(base+"/once")?.body=="once"
+	assert get(base+"/once")?.body=="once"     // the kept connection was dropped: a new one, no error
+	assert get(base+"/echo")?.body=="GET 0 - z"
+	// redirects: 301, 302 and 303 make a POST a GET without its body (libcurl, the fallback, keeps a method it was
+	// given by name); 307 and 308 keep both
+	if !curl { assert post(base+"/r301", "abc")?.body=="GET 0 Bearer secret z" }
+	if !curl { assert post(base+"/r303", "abc")?.body=="GET 0 Bearer secret z" }
+	assert post(base+"/r307", "abc")?.body=="POST 3 Bearer secret z"
+	assert post(base+"/r308", "abc")?.body=="POST 3 Bearer secret z"
+	// another host gets no Authorization
+	assert ends_with(post(base+"/other", "abc")?.body, " 0 - z")
+	if let x = get(base+"/loop") { assert false } else e { assert contains(e, "redirects") }
+	// user:password of the URL
+	let auth = replace(base, "http://", "http://ann:p%40ss@")
+	assert get(auth+"/echo")?.body=="GET 0 Basic YW5uOnBAc3M= z"
+	assert get(base+"/deflate")?.body==join(array(1000, "deflated "), "")
+	let z = http.open(http.request("GET", base+"/gzip"))?
+	assert z.headers["content-encoding"]=="gzip"
+	assert all(z)?==join(array(50000, "0123456789"), "")
+	http.close(z)
+	let h = http.send(http.request("HEAD", base+"/head"))?
+	assert h.body==""&&h.headers["content-length"]=="100"
+	assert get(base+"/head")?.body==join(array(100, "x"), "")
+	assert get(base+"/204")?.status==204
+	let bad = http.request("GET", base+"/echo")
+	bad.headers["x-a"] = "1\r\nx-b: 2"
+	if let x = http.send(bad) { assert false } else e { assert e!="" }
+	let slow = http.request("GET", base+"/silent")
+	slow.timeout = 0.3
+	if let x = http.send(slow) { assert false } else e { assert e!="" }
+	let p = http.request("GET", base+"/pause")
+	p.timeout = 0.3
+	let s = http.open(p)?
+	assert http.read(s)?=="first"
+	if let x = http.read(s) { assert false } else e { assert e!="" }
+	http.close(s)
+	if let x = get("http://127.0.0.1:1/") { assert false } else e { assert e!="" }
+	return true
+}
+
+fn main() {
+	if let x = run(args()[0], len(args())>1) { print("ok") } else e { print("error: "+e) }
+}
