@@ -1,10 +1,5 @@
-// Standard module `mail`: sending messages over SMTP (libcurl, in std/http.c). Page: fledge spec mail
+// Standard module `mail`: sending messages over SMTP (std/http.c, with its TLS; no libcurl). Page: fledge spec mail
 use http
-
-// linked on macOS, where it is part of the system: loading it later with dlopen costs 3 MB (std/http.c)
-if target.os=="macos" {
-	link "curl"
-}
 
 struct Server {
 	url: str          // "smtps://smtp.example.com:465", or "smtp://host:587" (STARTTLS when offered)

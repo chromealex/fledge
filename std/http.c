@@ -737,14 +737,16 @@ const char *fdg_http_stream_error(int64_t id) {
 }
 void fdg_http_close(int64_t id) { h_stream_end(id); }
 
-// ================================ mail: SMTP through libcurl ================================
-typedef struct { const char *p; size_t n, at; } h_src;
-static size_t h_on_read(char *to, size_t size, size_t n, void *u) {
-    h_src *s = u;
-    size_t k = size * n < s->n - s->at ? size * n : s->n - s->at;
-    memcpy(to, s->p + s->at, k);
-    s->at += k;
-    return k;
+// ================================ mail: SMTP of its own (RFC 5321), TLS of std/http.c below ================================
+static const char *m_send(const char *server, const char *user, const char *password, const char *from, h_buf *rcpt,
+                          int nrcpt, h_buf *msg, int timeout_ms, char *err, size_t errn);
+// The buffers of a message (text, recipients, subject, commands) stay with the thread for the next one: no malloc
+// for each message, which on macOS dirties the pages of more and more of malloc's magazines as the thread moves.
+static __thread h_buf m_tl[4];
+static h_buf m_take(int i) { h_buf b = m_tl[i]; b.n = 0; m_tl[i] = (h_buf){0}; return b; }
+static void m_give(h_buf *b, int i) {
+    if (b->cap > (1 << 20)) { free(b->p); *b = (h_buf){0}; } // a large message does not stay
+    m_tl[i] = *b;
 }
 static void h_b64(h_buf *o, const unsigned char *s, size_t n) {
     static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -767,11 +769,10 @@ static void h_mail_word(h_buf *o, const char *s) {
 const char *fdg_http_mail_send(const char *server, const char *user, const char *password, const char *from,
                                const char *to, const char *subject, const char *body, int32_t timeout_ms) {
     static __thread char err[320];
-    const char *why;
     tn_cap_url(server, strncasecmp(server, "smtps:", 6) == 0 ? 465 : 25);
-    if (!h_curl(&why)) return why;
+    if (strncasecmp(server, "smtp://", 7) != 0 && strncasecmp(server, "smtps://", 8) != 0) return "the url must start with smtp:// or smtps://";
     for (const char *p = from; *p; p++) if (*p == '\r' || *p == '\n') return "the sender has a line break";
-    h_buf m = {0};
+    h_buf m = m_take(0);
     char date[64], id[96];
     time_t now = time(0);
     struct tm g;
@@ -784,63 +785,40 @@ const char *fdg_http_mail_send(const char *server, const char *user, const char 
     h_printf(&m, "Date: %s\r\nMessage-ID: %s\r\nFrom: ", date, id);
     h_puts(&m, from);
     h_puts(&m, "\r\nTo: ");
-    int first = 1;
-    struct curl_slist *rcpt = 0;
+    int first = 1, nrcpt = 0;
+    h_buf rcpt = m_take(1); // the addresses, each ended by a zero byte
     for (const char *p = to; *p;) {
         const char *e = strchr(p, '\n');
         size_t n = e ? (size_t)(e - p) : strlen(p);
         if (n) {
             char a[512];
-            if (n >= sizeof a) { free(m.p); curl.slist_free_all(rcpt); return "an address is too long"; }
+            if (n >= sizeof a) { m_give(&m, 0); m_give(&rcpt, 1); return "an address is too long"; }
             memcpy(a, p, n); a[n] = 0;
-            if (strchr(a, '\r')) { free(m.p); curl.slist_free_all(rcpt); return "an address has a line break"; }
+            if (strchr(a, '\r')) { m_give(&m, 0); m_give(&rcpt, 1); return "an address has a line break"; }
             if (!first) h_puts(&m, ", ");
             h_puts(&m, a);
             first = 0;
-            rcpt = curl.slist_append(rcpt, a);
+            h_put(&rcpt, a, n + 1);
+            nrcpt++;
         }
         p += n + (e ? 1 : 0);
     }
-    if (first) { free(m.p); return "the message has no recipient"; }
+    if (first) { m_give(&m, 0); m_give(&rcpt, 1); return "the message has no recipient"; }
     h_puts(&m, "\r\nSubject: ");
-    char *subj = strdup(subject);
-    for (char *p = subj; p && *p; p++) if (*p == '\r' || *p == '\n') *p = ' ';
-    h_mail_word(&m, subj ? subj : "");
-    free(subj);
+    h_buf subj = m_take(2);
+    h_put(&subj, subject, strlen(subject) + 1);
+    for (char *p = subj.p; p && *p; p++) if (*p == '\r' || *p == '\n') *p = ' ';
+    h_mail_word(&m, subj.p ? subj.p : "");
+    m_give(&subj, 2);
     h_puts(&m, "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n");
     for (const char *p = body; *p; p++) { // lines end in \r\n
         if (*p == '\n' && (p == body || p[-1] != '\r')) h_put(&m, "\r", 1);
         h_put(&m, p, 1);
     }
     if (m.n < 2 || memcmp(m.p + m.n - 2, "\r\n", 2) != 0) h_puts(&m, "\r\n");
-    // a handle of its own, kept: libcurl then sends the next message over the same connection
-    static __thread CURL *mail_easy;
-    if (!mail_easy && !(mail_easy = curl.easy_init())) { free(m.p); curl.slist_free_all(rcpt); return "libcurl could not start"; }
-    CURL *e = mail_easy;
-    curl.reset(e);
-    char eb[256] = "";
-    h_src src = { m.p, m.n, 0 };
-    curl.setopt(e, C_URL, server);
-    if (tn_caps_limited()) curl.setopt(e, C_PROTOCOLS, (1L << 16) | (1L << 17)); // smtp and smtps only
-    curl.setopt(e, C_NOSIGNAL, 1L);
-    curl.setopt(e, C_ERRORBUFFER, eb);
-    if (*user) { curl.setopt(e, C_USERNAME, user); curl.setopt(e, C_PASSWORD, password); }
-    // smtps:// is TLS from the start; smtp:// uses STARTTLS when the server offers it
-    curl.setopt(e, C_USE_SSL, 1L);
-    curl.setopt(e, C_MAIL_FROM, from);
-    curl.setopt(e, C_MAIL_RCPT, rcpt);
-    curl.setopt(e, C_READFUNCTION, h_on_read);
-    curl.setopt(e, C_READDATA, &src);
-    curl.setopt(e, C_UPLOAD, 1L);
-    curl.setopt(e, C_INFILESIZE_LARGE, (int64_t)src.n);
-    curl.setopt(e, C_TIMEOUT_MS, (long)(timeout_ms > 0 ? timeout_ms : 30000));
-    nc_quiet q;
-    nc_quiet_on(&q);
-    int res = curl.perform(e);
-    nc_quiet_off(&q);
-    snprintf(err, sizeof err, "%s", res == 0 ? "" : eb[0] ? eb : curl.strerror(res));
-    curl.slist_free_all(rcpt);
-    free(m.p);
+    m_send(server, user, password, from, &rcpt, nrcpt, &m, timeout_ms > 0 ? timeout_ms : 30000, err, sizeof err);
+    m_give(&rcpt, 1);
+    m_give(&m, 0);
     return err;
 }
 
@@ -873,6 +851,7 @@ static struct {
     int (*set_fd)(SSL *, int);
     void (*set_accept_state)(SSL *);
     void (*set_connect_state)(SSL *);
+    int (*do_handshake)(SSL *);
     int (*read)(SSL *, void *, int);
     int (*write)(SSL *, const void *, int);
     int (*get_error)(const SSL *, int);
@@ -930,7 +909,7 @@ static void h_tls_open(void) {
     T_SYM(l, set_connect_state, "SSL_set_connect_state") T_SYM(l, read, "SSL_read") T_SYM(l, write, "SSL_write")
     T_SYM(l, get_error, "SSL_get_error") T_SYM(l, shutdown, "SSL_shutdown") T_SYM(l, ctrl, "SSL_ctrl") T_SYM(l, set1_host, "SSL_set1_host") T_SYM(l, get0_param, "SSL_get0_param")
     T_SYM(c, param_ip, "X509_VERIFY_PARAM_set1_ip_asc")
-    T_SYM(l, set_alpn_protos, "SSL_set_alpn_protos") T_SYM(l, verify_result, "SSL_get_verify_result")
+    T_SYM(l, set_alpn_protos, "SSL_set_alpn_protos") T_SYM(l, do_handshake, "SSL_do_handshake") T_SYM(l, verify_result, "SSL_get_verify_result")
     T_SYM(c, verify_string, "X509_verify_cert_error_string") T_SYM(c, err_get, "ERR_get_error") T_SYM(c, err_string, "ERR_error_string_n")
     T_SYM(c, err_clear, "ERR_clear_error")
 #undef T_SYM
@@ -1041,6 +1020,253 @@ void h_tls_free(void *s, int polite) {
     tls.free_(s);
     tls.err_clear();
     nc_quiet_off(&q);
+}
+
+// ================================ mail: the SMTP client ================================
+// One connection for each thread is kept after a message, for the next one to the same server and login (RSET first).
+typedef struct {
+    int fd;
+    void *ssl;
+    char key[1024];          // url, user and password of the connection
+    char in[4096];           // read but not used yet
+    size_t at, n;
+    int64_t deadline;        // in ms of tn_monotonic, for the present step
+} m_conn;
+static __thread m_conn *m_kept;
+static void *m_tls_ctx;
+static char m_tls_err[256];
+static pthread_once_t m_tls_once = PTHREAD_ONCE_INIT;
+static void m_tls_make(void) { m_tls_ctx = h_tls_context(0, 0, 0, m_tls_err, sizeof m_tls_err); }
+int64_t tn_monotonic(void);
+static int64_t m_ms(void) { return tn_monotonic() / 1000000; }
+static void m_close(m_conn *c, int polite) {
+    if (!c) return;
+    if (c->ssl) h_tls_free(c->ssl, polite);
+    if (c->fd >= 0) nc_close(c->fd);
+    free(c);
+}
+// Waits until the socket can be read (-2) or written (-3); 0 when the time is up.
+static int m_wait(m_conn *c, int want) {
+    int64_t left = c->deadline - m_ms();
+    if (left <= 0) return 0;
+    struct pollfd p = { 0 };
+    p.fd = c->fd;
+    p.events = (short)(want == -3 ? POLLOUT : POLLIN);
+    return nc_poll(&p, 1, (int)(left > 60000 ? 60000 : left)) > 0 || m_ms() < c->deadline;
+}
+static int m_write(m_conn *c, const char *p, size_t n) {
+    while (n) {
+        ssize_t k = c->ssl ? h_tls_write(c->ssl, p, n) : nc_send(c->fd, p, n);
+        if (k == -2 || k == -3 || (k < 0 && !c->ssl && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))) {
+            if (!m_wait(c, k == -2 ? -2 : -3)) return 0;
+            continue;
+        }
+        if (k <= 0) return 0;
+        p += k; n -= (size_t)k;
+    }
+    return 1;
+}
+static int m_puts(m_conn *c, const char *s) { return m_write(c, s, strlen(s)); }
+// One line of the server without its \r\n, at most cap-1 bytes kept: 1, or 0 when it ended, failed or took too long.
+static int m_line(m_conn *c, char *out, size_t cap) {
+    size_t k = 0;
+    for (;;) {
+        while (c->at < c->n) {
+            char ch = c->in[c->at++];
+            if (ch == '\n') { if (k && out[k - 1] == '\r') k--; out[k] = 0; return 1; }
+            if (k + 1 < cap) out[k++] = ch;
+        }
+        ssize_t r = c->ssl ? h_tls_read(c->ssl, c->in, sizeof c->in) : nc_recv(c->fd, c->in, sizeof c->in);
+        if (r > 0) { c->at = 0; c->n = (size_t)r; continue; }
+        if (r == -2 || r == -3 || (r < 0 && !c->ssl && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))) {
+            if (!m_wait(c, r == -3 ? -3 : -2)) return 0;
+            continue;
+        }
+        return 0;
+    }
+}
+// The reply to a command (all its lines): its code, or 0 when there was none. last: its last line; all: every line
+// without the code, each ended by \n (the extensions of EHLO).
+static int m_reply(m_conn *c, char *last, size_t lastn, h_buf *all) {
+    char line[1024];
+    for (;;) {
+        if (!m_line(c, line, sizeof line)) { snprintf(last, lastn, "no answer from the server"); return 0; }
+        if (strlen(line) < 3 || !isdigit((unsigned char)line[0])) continue;
+        if (all) { h_puts(all, line + (strlen(line) > 4 ? 4 : 3)); h_put(all, "\n", 1); }
+        if (line[3] != '-') { snprintf(last, lastn, "%s", line); return atoi(line); }
+    }
+}
+// whether EHLO offered extension `name` (a word at the start of a line, case ignored); with args: the rest of the line
+static int m_has(h_buf *ext, const char *name, const char **args) {
+    size_t n = strlen(name);
+    for (const char *p = ext->p; p && p < ext->p + ext->n;) {
+        const char *e = memchr(p, '\n', (size_t)(ext->p + ext->n - p));
+        if (!e) break;
+        if ((size_t)(e - p) >= n && strncasecmp(p, name, n) == 0 && (p + n == e || p[n] == ' ' || p[n] == '=')) {
+            if (args) *args = p + n;
+            return 1;
+        }
+        p = e + 1;
+    }
+    return 0;
+}
+static int m_ehlo(m_conn *c, h_buf *ext, char *last, size_t lastn) {
+    char host[256] = "localhost", cmd[300];
+    if (gethostname(host, sizeof host) != 0 || !*host || strchr(host, ' ')) snprintf(host, sizeof host, "localhost");
+    host[sizeof host - 1] = 0;
+    snprintf(cmd, sizeof cmd, "EHLO %s\r\n", host);
+    ext->n = 0;
+    if (!m_puts(c, cmd)) { snprintf(last, lastn, "the connection ended"); return 0; }
+    return m_reply(c, last, lastn, ext) == 250;
+}
+static int m_tls(m_conn *c, const char *host, char *err, size_t errn) {
+    pthread_once(&m_tls_once, m_tls_make);
+    if (!m_tls_ctx) { snprintf(err, errn, "%s", m_tls_err); return 0; }
+    if (!(c->ssl = h_tls_new(m_tls_ctx, c->fd, host))) { snprintf(err, errn, "cannot start TLS"); return 0; }
+    tls.set_alpn_protos(c->ssl, (const unsigned char *)"", 0); // no ALPN: that of HTTP means nothing to SMTP
+    nc_nonblock(c->fd);
+    for (;;) { // the handshake
+        nc_quiet q;
+        nc_quiet_on(&q);
+        int k = h_tls_result(c->ssl, tls.do_handshake(c->ssl));
+        nc_quiet_off(&q);
+        if (k > 0) break;
+        if ((k == -2 || k == -3) && m_wait(c, k)) continue;
+        h_tls_failed(c->ssl, err, errn);
+        return 0;
+    }
+    return 1;
+}
+// A new connection to the server of the url, greeted, with EHLO, TLS and login; 0 and err when it fails.
+static m_conn *m_open(const char *url, const char *user, const char *password, int timeout_ms, char *err, size_t errn) {
+    int tls_now = strncasecmp(url, "smtps://", 8) == 0;
+    const char *p = url + (tls_now ? 8 : 7);
+    char host[256], port[8];
+    snprintf(port, sizeof port, "%s", tls_now ? "465" : "25");
+    size_t hn;
+    const char *hp = p;
+    if (*p == '[') { const char *e = strchr(p, ']'); if (!e) { snprintf(err, errn, "a bad url: %s", url); return 0; } hp = p + 1; hn = (size_t)(e - hp); p = e + 1; }
+    else { hn = strcspn(p, ":/?"); p += hn; }
+    if (!hn || hn >= sizeof host) { snprintf(err, errn, "a bad url: %s", url); return 0; }
+    memcpy(host, hp, hn); host[hn] = 0;
+    if (*p == ':') { size_t k = strcspn(p + 1, "/?"); if (!k || k >= sizeof port) { snprintf(err, errn, "a bad url: %s", url); return 0; } memcpy(port, p + 1, k); port[k] = 0; }
+    nc_startup();
+    struct addrinfo hints = { 0 }, *ai = 0;
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    int g = getaddrinfo(host, port, &hints, &ai);
+    if (g != 0) { snprintf(err, errn, "cannot find the server %s: %s", host, gai_strerror(g)); return 0; }
+    int fd = -1;
+    char why[200] = "";
+    for (struct addrinfo *a = ai; a && fd < 0; a = a->ai_next) {
+        fd = (int)socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+        if (fd < 0) continue;
+        nc_timeout(fd, SO_SNDTIMEO, timeout_ms);
+        if (connect(fd, a->ai_addr, a->ai_addrlen) != 0) { snprintf(why, sizeof why, "%s", nc_error()); nc_close(fd); fd = -1; }
+    }
+    freeaddrinfo(ai);
+    if (fd < 0) { snprintf(err, errn, "cannot connect to %s:%s: %s", host, port, *why ? why : nc_error()); return 0; }
+    nc_timeout(fd, SO_RCVTIMEO, timeout_ms);
+    int one = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
+    m_conn *c = calloc(1, sizeof *c);
+    if (!c) { nc_close(fd); snprintf(err, errn, "out of memory"); return 0; }
+    c->fd = fd;
+    c->deadline = m_ms() + timeout_ms;
+    h_buf ext = {0};
+    char last[512];
+    int ok = (!tls_now || m_tls(c, host, err, errn));
+    if (ok && m_reply(c, last, sizeof last, 0) != 220) { snprintf(err, errn, "the server did not greet: %s", last); ok = 0; }
+    if (ok && !m_ehlo(c, &ext, last, sizeof last)) { snprintf(err, errn, "EHLO: %s", last); ok = 0; }
+    // smtp:// goes on in TLS when the server offers it (STARTTLS)
+    if (ok && !c->ssl && m_has(&ext, "STARTTLS", 0)) {
+        if (!m_puts(c, "STARTTLS\r\n") || m_reply(c, last, sizeof last, 0) != 220) { snprintf(err, errn, "STARTTLS: %s", last); ok = 0; }
+        else if (!m_tls(c, host, err, errn)) ok = 0;
+        else if (!m_ehlo(c, &ext, last, sizeof last)) { snprintf(err, errn, "EHLO: %s", last); ok = 0; }
+    }
+    if (ok && *user) {
+        const char *mech = "";
+        if (!m_has(&ext, "AUTH", &mech)) mech = "";
+        h_buf b = {0}, cmd = {0};
+        int plain = strstr(mech, "PLAIN") != 0 || strstr(mech, "plain") != 0, login = !plain && (strstr(mech, "LOGIN") || strstr(mech, "login"));
+        if (plain) {
+            h_put(&b, "", 1); h_puts(&b, user); h_put(&b, "", 1); h_puts(&b, password);
+            h_puts(&cmd, "AUTH PLAIN ");
+            h_b64(&cmd, (const unsigned char *)b.p, b.n);
+            h_puts(&cmd, "\r\n");
+            if (!m_write(c, cmd.p, cmd.n) || m_reply(c, last, sizeof last, 0) != 235) { snprintf(err, errn, "login failed: %s", last); ok = 0; }
+        } else if (login) {
+            h_puts(&cmd, "AUTH LOGIN\r\n");
+            int r = m_write(c, cmd.p, cmd.n) ? m_reply(c, last, sizeof last, 0) : 0;
+            if (r == 334) { cmd.n = 0; h_b64(&cmd, (const unsigned char *)user, strlen(user)); h_puts(&cmd, "\r\n"); r = m_write(c, cmd.p, cmd.n) ? m_reply(c, last, sizeof last, 0) : 0; }
+            if (r == 334) { cmd.n = 0; h_b64(&cmd, (const unsigned char *)password, strlen(password)); h_puts(&cmd, "\r\n"); r = m_write(c, cmd.p, cmd.n) ? m_reply(c, last, sizeof last, 0) : 0; }
+            if (r != 235) { snprintf(err, errn, "login failed: %s", last); ok = 0; }
+        } else { snprintf(err, errn, "login failed: the server offers neither AUTH PLAIN nor AUTH LOGIN"); ok = 0; }
+        if (b.p) { memset(b.p, 0, b.n); free(b.p); }
+        if (cmd.p) { memset(cmd.p, 0, cmd.n); free(cmd.p); }
+    }
+    free(ext.p);
+    if (!ok) { m_close(c, 0); return 0; }
+    return c;
+}
+// the key of a kept connection: the same server and login
+static void m_key(char *k, size_t n, const char *server, const char *user, const char *password) {
+    snprintf(k, n, "%s\n%s\n%s", server, user, password);
+}
+static const char *m_send(const char *server, const char *user, const char *password, const char *from, h_buf *rcpt,
+                          int nrcpt, h_buf *msg, int timeout_ms, char *err, size_t errn) {
+    char key[1024], last[512];
+    m_key(key, sizeof key, server, user, password);
+    m_conn *c = m_kept;
+    m_kept = 0;
+    *err = 0;
+    if (c && strcmp(c->key, key) != 0) { c->deadline = m_ms() + 1000; m_puts(c, "QUIT\r\n"); m_close(c, 1); c = 0; }
+    if (c) { // a kept one may have been closed by the server meanwhile
+        c->deadline = m_ms() + timeout_ms;
+        if (!m_puts(c, "RSET\r\n") || m_reply(c, last, sizeof last, 0) != 250) { m_close(c, 0); c = 0; }
+    }
+    if (!c) {
+        nc_quiet q;
+        nc_quiet_on(&q);
+        c = m_open(server, user, password, timeout_ms, err, errn);
+        nc_quiet_off(&q);
+        if (!c) return err;
+        snprintf(c->key, sizeof c->key, "%s", key);
+    }
+    nc_quiet q;
+    nc_quiet_on(&q);
+    c->deadline = m_ms() + timeout_ms;
+    h_buf cmd = m_take(3);
+    int ok = 1;
+    h_puts(&cmd, "MAIL FROM:<"); h_puts(&cmd, from); h_puts(&cmd, ">\r\n");
+    if (!m_write(c, cmd.p, cmd.n) || m_reply(c, last, sizeof last, 0) != 250) { snprintf(err, errn, "the server refused the sender: %s", last); ok = 0; }
+    const char *a = rcpt->p;
+    for (int i = 0; ok && i < nrcpt; i++, a += strlen(a) + 1) {
+        cmd.n = 0;
+        h_puts(&cmd, "RCPT TO:<"); h_puts(&cmd, a); h_puts(&cmd, ">\r\n");
+        int r = m_write(c, cmd.p, cmd.n) ? m_reply(c, last, sizeof last, 0) : 0;
+        if (r != 250 && r != 251) { snprintf(err, errn, "the server refused the recipient %s: %s", a, last); ok = 0; }
+    }
+    if (ok && (!m_puts(c, "DATA\r\n") || m_reply(c, last, sizeof last, 0) != 354)) { snprintf(err, errn, "DATA: %s", last); ok = 0; }
+    if (ok) { // a line that starts with a dot gets one more (RFC 5321 4.5.2); the message ends in \r\n
+        cmd.n = 0;
+        const char *p = msg->p, *end = msg->p + msg->n;
+        while (p < end) {
+            const char *e = memchr(p, '\n', (size_t)(end - p));
+            size_t n = e ? (size_t)(e - p) + 1 : (size_t)(end - p);
+            if (*p == '.') h_put(&cmd, ".", 1);
+            h_put(&cmd, p, n);
+            p += n;
+        }
+        h_puts(&cmd, ".\r\n");
+        if (!m_write(c, cmd.p, cmd.n) || m_reply(c, last, sizeof last, 0) != 250) { snprintf(err, errn, "the server did not take the message: %s", last); ok = 0; }
+    }
+    m_give(&cmd, 3);
+    nc_quiet_off(&q);
+    // a refusal leaves the connection usable (RSET comes first next time); a broken one is closed
+    if (ok || strcmp(last, "no answer from the server") != 0) m_kept = c;
+    else m_close(c, 0);
+    return err;
 }
 
 // ================================ server ================================

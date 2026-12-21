@@ -103,6 +103,21 @@ else
     [ "$(SSL_CERT_FILE="$dir/cert.pem" "$fledge" run "$here/net/tls.fdg" client $p $p2 2>&1)" = "$want" ] || { echo "FAIL tls client: $(SSL_CERT_FILE="$dir/cert.pem" "$fledge" run "$here/net/tls.fdg" client $p $p2 2>&1)"; bad=1; }
     "$fledge" run "$here/net/tls.fdg" client $p $p2 2>&1 | grep -qi 'certificate' || { echo "FAIL an unknown certificate was trusted"; bad=1; }
     kill $pid; wait $pid 2>/dev/null; pid=
+    # mail with STARTTLS and with smtps://, and the certificate is checked
+    for mode in starttls smtps; do
+        p=$(port)
+        rm -rf "$dir/tmails"; mkdir -p "$dir/tmails"
+        python3 "$here/net/smtp.py" $p "$dir/tmails" "$dir/cert.pem" "$dir/key.pem" $mode &
+        pid=$!
+        wait_port $p || { echo "FAIL smtp $mode server did not start"; bad=1; }
+        scheme=smtp; [ $mode = smtps ] && scheme=smtps
+        want=$'sent\nrefused\nlogin failed\nthe message has no recipient'
+        got=$(SSL_CERT_FILE="$dir/cert.pem" "$fledge" run "$here/net/send_mail.fdg" $p $scheme 2>&1)
+        [ "$got" = "$want" ] || { echo "FAIL mail $mode: $got"; bad=1; }
+        head -1 "$dir/tmails/1.eml" 2>/dev/null | grep -qU '^TLS' || { echo "FAIL mail $mode not over TLS"; bad=1; }
+        "$fledge" run "$here/net/send_mail.fdg" $p $scheme 2>&1 | grep -qi 'certificate' || { echo "FAIL mail $mode: an unknown certificate was trusted"; bad=1; }
+        kill $pid; wait $pid 2>/dev/null; pid=
+    done
 fi
 # mail to a local SMTP server
 p=$(port)

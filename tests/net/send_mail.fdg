@@ -1,8 +1,11 @@
-// tests/net.sh: mail to the local SMTP server of tests/net/smtp.py on the port given as argument.
+// tests/net.sh: mail to the local SMTP server of tests/net/smtp.py on the port given as argument; a second
+// argument is the scheme (smtp, smtps).
 use mail
 
 fn main() {
-	let url = "smtp://127.0.0.1:"+args()[0]
+	let a = args()
+	let scheme = len(a)>1 ? a[1] : "smtp"
+	let url = scheme+"://127.0.0.1:"+a[0]
 	let s = mail.Server { url: url, user: "", password: "" }
 	let m = mail.Message { from: "me@example.com", to: ["you@example.com", "them@example.com"], subject: "Grüße", body: "line one\nline two\n.dot line\n" }
 	mail.send(s, m)?
