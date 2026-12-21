@@ -4,7 +4,7 @@
    "nqueen (1.44 vs Rust 2.18)",
    "matmul (0.43 vs Rust 0.493)",
    "sudoku (1.31 vs C 1.75)",
-   "bedcov (0.568 vs C 0.73)"
+   "bedcov (0.507 vs C 0.69)"
   ],
   "tie": [],
   "loss": []
@@ -27,13 +27,13 @@
    "nqueen (73.8 vs Bun 3.82)",
    "matmul (26.1 vs LuaJIT 2.43)",
    "sudoku (24.1 vs Bun 3.44)",
-   "bedcov (3.43 vs Bun 1.9)"
+   "bedcov (2.27 vs Bun 1.86)"
   ]
  },
  "interp mb": {
   "win": [
    "matmul (58.8 vs LuaJIT 72.4)",
-   "bedcov (41.7 vs Node.js 309)"
+   "bedcov (41.5 vs Bun 304)"
   ],
   "tie": [],
   "loss": [

@@ -41,14 +41,17 @@ where C and all others print 8195494005.
   rows in visit order. Backtracking restores their counts. One `print` per solution.
 - bedcov: four integer arrays hold starts, ends, subtree maxima and input indexes. Two stable radix passes sort
   the 28-bit starts. The implicit interval tree uses a stack of pending parents and a reusable list of hit
-  indexes. Coverage uses a 64-bit total.
+  indexes in the spare maximum array of the query set. A sorted leaf block can skip
+  individual start checks when its last start precedes the query end. A second pass
+  merges the sorted hits and clips the outer bounds. Coverage uses a 64-bit total.
 
 `tests/public.sh` runs the ports at small sizes in all four Fledge modes against the C programs' output
 (`expected/`).
 
 ## Results
 
-The [December 21 bedcov run](bedcov-all-21dec.jsonl) used Fledge `16dec562` with the array port above.
+The [December 21 block traversal run](bedcov-block-all-21dec.jsonl) used Fledge `135c8b7a`.
+The [previous traversal](bedcov-all-21dec.jsonl) used Fledge `16dec562`.
 All 15 programs processed two sets of one million intervals under load. Each answer matched C.
 Run `python3 bench/public/plb2/bench.py measure --interleave 4 bedcov` to repeat the comparison.
 
@@ -81,7 +84,7 @@ The interpreter results keep their original date, processor and load. Run `bench
 
 ### compiled: run time, seconds
 
-<!-- chart: public-plb2-compiled-time unit=" s" title="plb2, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 8-58, best of 3–5, measured under load" -->
+<!-- chart: public-plb2-compiled-time unit=" s" title="plb2, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 7-58, best of 3–5, measured under load" -->
 ![plb2, compiled: run time, seconds](../../charts/public-plb2-compiled-time.svg)
 
 | | Fledge release | Fledge fast | C | Rust | Go | Java | C# | Swift |
@@ -89,11 +92,11 @@ The interpreter results keep their original date, processor and load. Run `bench
 | nqueen 15 | 🟢 **1.44** | 🔴 2.51 | 2.19 | 2.18 | 2.39 | 2.41 | 2.38 | 🔴 2.45 |
 | matmul 1500 | 🟢 **0.43** | 0.972 | 0.497 | 0.493 | 0.992 | 1.83 | 🔴 2.3 | 0.499 |
 | sudoku 200 x 20 | 🟢 **1.31** | 1.82 | 1.75 | 1.88 | 2.47 | 2.86 | 🔴 3.65 | 2.11 |
-| bedcov 1,000,000 | 🟢 **0.568** | 0.6 | 0.73 | – | 0.808 | 🔴 1.78 | 1.29 | 1.06 |
+| bedcov 1,000,000 | 🟢 **0.507** | 0.55 | 0.69 | – | 0.811 | 🔴 1.78 | 1.25 | 1.12 |
 
 ### compiled: peak memory, MB
 
-<!-- chart: public-plb2-compiled-memory unit=" MB" title="plb2, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 8-58, best of 3–5, measured under load" -->
+<!-- chart: public-plb2-compiled-memory unit=" MB" title="plb2, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 7-58, best of 3–5, measured under load" -->
 ![plb2, compiled: peak memory, MB](../../charts/public-plb2-compiled-memory.svg)
 
 | | Fledge release | Fledge fast | C | Rust | Go | Java | C# | Swift |
@@ -101,11 +104,11 @@ The interpreter results keep their original date, processor and load. Run `bench
 | nqueen 15 | 1.3 | 1.3 | 🟢 **1.2** | 1.4 | 3.9 | 🔴 36.1 | 🔴 35.7 | 1.5 |
 | matmul 1500 | 54.90625 | 54.921875 | 🟢 **52.78125** | 54.484375 | 56.9375 | 🔴 122 | 87.671875 | 🟢 **53.03125** |
 | sudoku 200 x 20 | 1.375 | 1.34375 | 🟢 **1.15625** | 1.328125 | 4.640625 | 🔴 71.59375 | 46.265625 | 3.1875 |
-| bedcov 1,000,000 | 🟢 **35.859375** | 🟢 **35.890625** | 62.296875 | – | 66.453125 | 🔴 833.71875 | 105.34375 | 78.4375 |
+| bedcov 1,000,000 | 🟢 **35.875** | 🟢 **35.8125** | 62.296875 | – | 66.421875 | 🔴 844.203125 | 105.140625 | 78.4375 |
 
 ### interpreters: run time, seconds
 
-<!-- chart: public-plb2-interp-time unit=" s" title="plb2, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 8-90, best of 1–5, measured under load" -->
+<!-- chart: public-plb2-interp-time unit=" s" title="plb2, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 7-90, best of 1–5, measured under load" -->
 ![plb2, interpreters: run time, seconds](../../charts/public-plb2-interp-time.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | PHP | Ruby | Lua | LuaJIT |
@@ -113,11 +116,11 @@ The interpreter results keep their original date, processor and load. Run `bench
 | nqueen 15 | 73.8 | 🟢 **2.57** | 4.83 | 3.82 | 🔴 318 | 7.76 | 5.24 | – | – | 4.55 |
 | matmul 1500 | 26.1 | 🟢 **2.25** | 3.1 | 3.14 | 🔴 281 | 4.99 | – | – | 62.9 | 2.43 |
 | sudoku 200 x 20 | 24.1 | 🟢 **1.85** | 4.54 | 3.44 | 🔴 111 | 10.6 | – | 56.2 | 67.7 | 5.98 |
-| bedcov 1,000,000 | 3.43 | 🟢 **0.611** | 2.17 | 1.9 | 🔴 56.3 | 5.4 | – | 6.63 | – | 10.5 |
+| bedcov 1,000,000 | 2.27 | 🟢 **0.539** | 2.03 | 1.86 | 🔴 53.9 | 5.34 | – | 6.68 | – | 10.4 |
 
 ### interpreters: peak memory, MB
 
-<!-- chart: public-plb2-interp-memory unit=" MB" title="plb2, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 8-90, best of 1–5, measured under load" -->
+<!-- chart: public-plb2-interp-memory unit=" MB" title="plb2, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 7-90, best of 1–5, measured under load" -->
 ![plb2, interpreters: peak memory, MB](../../charts/public-plb2-interp-memory.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | PHP | Ruby | Lua | LuaJIT |
@@ -125,7 +128,7 @@ The interpreter results keep their original date, processor and load. Run `bench
 | nqueen 15 | 5 | 6.5 | 36.1 | 26.2 | 9.3 | 🔴 38.7 | 26.5 | – | – | 🟢 **1.7** |
 | matmul 1500 | 🟢 **58.8** | 61.3 | 94.2 | 82.7 | 🔴 271.6 | 92.3 | – | – | 85.4 | 72.4 |
 | sudoku 200 x 20 | 7.265625 | 9.765625 | 59.265625 | 39.46875 | 11.328125 | 🔴 69.46875 | – | 18.875 | 5.203125 | 🟢 **3.09375** |
-| bedcov 1,000,000 | 🟢 **41.734375** | 44.109375 | 309.03125 | 344.15625 | 471.0625 | 449.90625 | – | 332.46875 | – | 🔴 575.84375 |
+| bedcov 1,000,000 | 🟢 **41.515625** | 43.9375 | 366.640625 | 303.890625 | 475.78125 | 456.125 | – | 349.421875 | – | 🔴 575.84375 |
 
 ### System load during the runs
 
@@ -137,7 +140,7 @@ The interpreter results keep their original date, processor and load. Run `bench
 | matmul interp | 2026-12-18 14:55 | 🟢 **25.2** | 🔴 89.6 |
 | sudoku compiled | 2026-12-21 07:23 | 🔴 58.4 | 🟢 **48.5** |
 | sudoku interp | 2026-12-21 07:23 | 🔴 58.4 | 🟢 **48.5** |
-| bedcov compiled | 2026-12-21 09:42 | 🔴 10.1 | 🟢 **8.5** |
-| bedcov interp | 2026-12-21 09:42 | 🔴 10.1 | 🟢 **8.5** |
+| bedcov compiled | 2026-12-21 11:24 | 🔴 8.6 | 🟢 **6.7** |
+| bedcov interp | 2026-12-21 11:24 | 🔴 8.6 | 🟢 **6.7** |
 
 <!-- /results -->

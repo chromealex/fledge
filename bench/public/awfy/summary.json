@@ -6,7 +6,7 @@
    "Json (0.301 vs C++ 0.321)",
    "CD (0.257 vs C++ 0.313)",
    "Havlak (0.503 vs Java 0.572)",
-   "Sieve (0.301 vs C++ 0.345)",
+   "Sieve (0.18 vs C++ 0.267)",
    "Storage (0.252 vs Java 0.633)"
   ],
   "tie": [
@@ -39,7 +39,7 @@
   "loss": [
    "DeltaBlue (44.5 vs C++ 25.9)",
    "Havlak (398 vs C++ 38.1)",
-   "Sieve (2.05 vs C++ 1.25)",
+   "Sieve (1.7 vs C++ 1.25)",
    "Towers (4.05 vs C++ 1.72)"
   ]
  },
@@ -58,7 +58,7 @@
    "NBody (0.162 vs LuaJIT 0.0297)",
    "Permute (0.311 vs LuaJIT 0.0456)",
    "Queens (0.126 vs LuaJIT 0.0532)",
-   "Sieve (0.313 vs LuaJIT 0.0741)",
+   "Sieve (0.17 vs LuaJIT 0.052)",
    "Storage (0.475 vs Bun 0.13)",
    "Towers (0.301 vs LuaJIT 0.0537)"
   ]
@@ -78,7 +78,7 @@
    "NBody (6.73 vs Lua 1.5)",
    "Permute (6.41 vs LuaJIT 1.88)",
    "Queens (6.67 vs LuaJIT 1.86)",
-   "Sieve (7.28 vs LuaJIT 3.27)",
+   "Sieve (6.92 vs LuaJIT 3.23)",
    "Storage (7.7 vs LuaJIT 4.3)",
    "Towers (6.84 vs LuaJIT 2.02)"
   ]

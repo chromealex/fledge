@@ -7,13 +7,15 @@ fn benchmark() -> int {
 }
 
 fn sieve(flags: [bool], size: int) -> int {
+	let composite = false
 	var prime_count = 0
-	for i in 2..size+1 {
-		if flags[i-1] {
+	for index in 1..size {
+		if flags[index] {
 			prime_count += 1
-			var k = i+i
-			while k<=size {
-				flags[k-1] = false
+			let i = long(index)+1
+			var k = i+index
+			while k<size {
+				flags[k] = composite
 				k += i
 			}
 		}
@@ -53,4 +55,21 @@ fn if_arg(a: [str], i: int, default: int) -> int {
 		return int(a[i])
 	}
 	return default
+}
+
+test "the last flag includes the upper bound" {
+	for n in 1..83 {
+		let flags = array(n, true)
+		let count = sieve(flags, n)
+		var expected = 0
+		for i in 2..n+1 {
+			var prime = true
+			for divisor in 2..i {
+				if i%divisor==0 { prime = false }
+			}
+			assert flags[i-1]==prime
+			if prime { expected++ }
+		}
+		assert count==expected
+	}
 }

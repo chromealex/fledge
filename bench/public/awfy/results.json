@@ -956,89 +956,89 @@
   "samples_file": "queens-all-21dec.jsonl"
  },
  "Sieve": {
-  "date": "2026-12-21 00:39",
-  "load_before": 46.1,
+  "date": "2026-12-21 11:23",
+  "load_before": 11.2,
   "compiled": {
    "Fledge release": {
-    "s": 0.3008,
-    "mb": 2.046875,
+    "s": 0.1797,
+    "mb": 1.703125,
     "runs": 5
    },
    "Fledge fast": {
-    "s": 0.4641,
-    "mb": 2.015625,
+    "s": 0.2455,
+    "mb": 1.859375,
     "runs": 5
    },
    "C++": {
-    "s": 0.345,
+    "s": 0.2672,
     "mb": 1.25,
     "runs": 5
    },
    "Java": {
-    "s": 0.4834,
-    "mb": 167.328125,
+    "s": 0.2983,
+    "mb": 88.421875,
     "runs": 5
    },
    "C#": {
-    "s": 0.4291,
-    "mb": 45.609375,
+    "s": 0.2995,
+    "mb": 44.875,
     "runs": 5
    }
   },
   "interp": {
    "Fledge interp": {
-    "s": 0.3134,
-    "mb": 7.28125,
+    "s": 0.1701,
+    "mb": 6.921875,
     "runs": 5
    },
    "Fledge run": {
-    "s": 0.0644,
-    "mb": 8.53125,
+    "s": 0.0331,
+    "mb": 8.453125,
     "runs": 5
    },
    "Node.js": {
-    "s": 0.1424,
-    "mb": 45.328125,
+    "s": 0.0921,
+    "mb": 43.59375,
     "runs": 5
    },
    "Bun": {
-    "s": 0.1421,
-    "mb": 46.578125,
+    "s": 0.071,
+    "mb": 46.765625,
     "runs": 5
    },
    "Python": {
-    "s": 2.59,
-    "mb": 11.234375,
+    "s": 1.9238,
+    "mb": 10.28125,
     "runs": 5
    },
    "PyPy": {
-    "s": 0.1377,
-    "mb": 35.21875,
+    "s": 0.0936,
+    "mb": 34.953125,
     "runs": 5
    },
    "Ruby": {
-    "s": 0.8224,
-    "mb": 124.703125,
+    "s": 0.6425,
+    "mb": 109.984375,
     "runs": 5
    },
    "Lua": {
-    "s": 0.8315,
-    "mb": 7.984375,
+    "s": 0.6639,
+    "mb": 6.140625,
     "runs": 5
    },
    "LuaJIT": {
-    "s": 0.0741,
-    "mb": 3.265625,
+    "s": 0.052,
+    "mb": 3.234375,
     "runs": 5
    }
   },
   "native": true,
   "under_load": true,
-  "interleaved": true,
-  "load_after": 43.4,
-  "samples_file": "sieve-21dec.jsonl",
   "compiled_label": "Sieve 10 x 3000",
-  "interp_label": "Sieve 1 x 3000"
+  "interp_label": "Sieve 1 x 3000",
+  "interleaved": true,
+  "load_after": 9.5,
+  "samples_file": "sieve-all-21dec.jsonl"
  },
  "Storage": {
   "date": "2026-12-20 21:38",

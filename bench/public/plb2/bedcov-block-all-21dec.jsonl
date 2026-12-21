@@ -1,0 +1,54 @@
+{"suite": "plb2", "task": "bedcov", "column": "Fledge release", "size": "full", "repeat": 1, "status": "ok", "s": 0.65236, "rss_kib": 36736, "cpu_us": 493981, "load": 9.0}
+{"suite": "plb2", "task": "bedcov", "column": "Fledge fast", "size": "full", "repeat": 1, "status": "ok", "s": 0.700205, "rss_kib": 36672, "cpu_us": 531568, "load": 9.0}
+{"suite": "plb2", "task": "bedcov", "column": "C", "size": "full", "repeat": 1, "status": "ok", "s": 0.7497, "rss_kib": 63824, "cpu_us": 740943, "load": 9.0}
+{"suite": "plb2", "task": "bedcov", "column": "Go", "size": "full", "repeat": 1, "status": "ok", "s": 1.000819, "rss_kib": 68640, "cpu_us": 825058, "load": 9.0}
+{"suite": "plb2", "task": "bedcov", "column": "Java", "size": "full", "repeat": 1, "status": "ok", "s": 1.783906, "rss_kib": 869760, "cpu_us": 2372165, "load": 8.6}
+{"suite": "plb2", "task": "bedcov", "column": "C#", "size": "full", "repeat": 1, "status": "ok", "s": 1.464939, "rss_kib": 107760, "cpu_us": 1269735, "load": 8.6}
+{"suite": "plb2", "task": "bedcov", "column": "Swift", "size": "full", "repeat": 1, "status": "ok", "s": 1.282802, "rss_kib": 80320, "cpu_us": 1103798, "load": 8.6}
+{"suite": "plb2", "task": "bedcov", "column": "Fledge interp", "size": "interp", "repeat": 1, "status": "ok", "s": 2.338908, "rss_kib": 42640, "cpu_us": 2293799, "load": 9.8}
+{"suite": "plb2", "task": "bedcov", "column": "Fledge run", "size": "interp", "repeat": 1, "status": "ok", "s": 0.580041, "rss_kib": 45328, "cpu_us": 572076, "load": 9.8}
+{"suite": "plb2", "task": "bedcov", "column": "Node.js", "size": "interp", "repeat": 1, "status": "ok", "s": 2.837068, "rss_kib": 378608, "cpu_us": 2449554, "load": 9.8}
+{"suite": "plb2", "task": "bedcov", "column": "Bun", "size": "interp", "repeat": 1, "status": "ok", "s": 2.30307, "rss_kib": 361648, "cpu_us": 2243876, "load": 9.6}
+{"suite": "plb2", "task": "bedcov", "column": "Python", "size": "interp", "repeat": 1, "status": "ok", "s": 53.924371, "rss_kib": 487200, "cpu_us": 53333885, "load": 9.7}
+{"suite": "plb2", "task": "bedcov", "column": "PyPy", "size": "interp", "repeat": 1, "status": "ok", "s": 5.34159, "rss_kib": 467072, "cpu_us": 5285483, "load": 9.0}
+{"suite": "plb2", "task": "bedcov", "column": "Ruby", "size": "interp", "repeat": 1, "status": "ok", "s": 7.279818, "rss_kib": 379920, "cpu_us": 7205252, "load": 8.7}
+{"suite": "plb2", "task": "bedcov", "column": "LuaJIT", "size": "interp", "repeat": 1, "status": "ok", "s": 10.415457, "rss_kib": 589680, "cpu_us": 10316075, "load": 8.0}
+{"suite": "plb2", "task": "bedcov", "column": "LuaJIT", "size": "interp", "repeat": 2, "status": "ok", "s": 10.64942, "rss_kib": 589664, "cpu_us": 10548628, "load": 7.6}
+{"suite": "plb2", "task": "bedcov", "column": "Ruby", "size": "interp", "repeat": 2, "status": "ok", "s": 6.683116, "rss_kib": 358000, "cpu_us": 6622094, "load": 7.4}
+{"suite": "plb2", "task": "bedcov", "column": "PyPy", "size": "interp", "repeat": 2, "status": "ok", "s": 5.767932, "rss_kib": 473840, "cpu_us": 5724791, "load": 7.6}
+{"suite": "plb2", "task": "bedcov", "column": "Bun", "size": "interp", "repeat": 2, "status": "ok", "s": 2.007635, "rss_kib": 492816, "cpu_us": 2198955, "load": 7.6}
+{"suite": "plb2", "task": "bedcov", "column": "Node.js", "size": "interp", "repeat": 2, "status": "ok", "s": 2.102211, "rss_kib": 375440, "cpu_us": 2179231, "load": 7.6}
+{"suite": "plb2", "task": "bedcov", "column": "Fledge run", "size": "interp", "repeat": 2, "status": "ok", "s": 0.551671, "rss_kib": 45136, "cpu_us": 546183, "load": 7.6}
+{"suite": "plb2", "task": "bedcov", "column": "Fledge interp", "size": "interp", "repeat": 2, "status": "ok", "s": 2.265216, "rss_kib": 42512, "cpu_us": 2247422, "load": 7.6}
+{"suite": "plb2", "task": "bedcov", "column": "Swift", "size": "full", "repeat": 2, "status": "ok", "s": 1.122293, "rss_kib": 80416, "cpu_us": 1112303, "load": 7.6}
+{"suite": "plb2", "task": "bedcov", "column": "C#", "size": "full", "repeat": 2, "status": "ok", "s": 1.284474, "rss_kib": 108160, "cpu_us": 1274099, "load": 7.4}
+{"suite": "plb2", "task": "bedcov", "column": "Java", "size": "full", "repeat": 2, "status": "ok", "s": 1.848677, "rss_kib": 866224, "cpu_us": 2478207, "load": 7.4}
+{"suite": "plb2", "task": "bedcov", "column": "Go", "size": "full", "repeat": 2, "status": "ok", "s": 0.838489, "rss_kib": 68672, "cpu_us": 834470, "load": 7.4}
+{"suite": "plb2", "task": "bedcov", "column": "C", "size": "full", "repeat": 2, "status": "ok", "s": 0.779935, "rss_kib": 63824, "cpu_us": 773037, "load": 7.4}
+{"suite": "plb2", "task": "bedcov", "column": "Fledge fast", "size": "full", "repeat": 2, "status": "ok", "s": 0.549831, "rss_kib": 36768, "cpu_us": 545683, "load": 7.4}
+{"suite": "plb2", "task": "bedcov", "column": "Fledge release", "size": "full", "repeat": 2, "status": "ok", "s": 0.507477, "rss_kib": 36736, "cpu_us": 503019, "load": 7.4}
+{"suite": "plb2", "task": "bedcov", "column": "Fledge fast", "size": "full", "repeat": 3, "status": "ok", "s": 0.556793, "rss_kib": 36768, "cpu_us": 551436, "load": 7.1}
+{"suite": "plb2", "task": "bedcov", "column": "C", "size": "full", "repeat": 3, "status": "ok", "s": 0.783961, "rss_kib": 63824, "cpu_us": 776842, "load": 7.1}
+{"suite": "plb2", "task": "bedcov", "column": "Go", "size": "full", "repeat": 3, "status": "ok", "s": 0.8747, "rss_kib": 68624, "cpu_us": 870294, "load": 7.1}
+{"suite": "plb2", "task": "bedcov", "column": "Java", "size": "full", "repeat": 3, "status": "ok", "s": 1.864044, "rss_kib": 864464, "cpu_us": 2451564, "load": 7.1}
+{"suite": "plb2", "task": "bedcov", "column": "C#", "size": "full", "repeat": 3, "status": "ok", "s": 1.307534, "rss_kib": 107664, "cpu_us": 1297907, "load": 7.1}
+{"suite": "plb2", "task": "bedcov", "column": "Swift", "size": "full", "repeat": 3, "status": "ok", "s": 1.172873, "rss_kib": 80320, "cpu_us": 1160927, "load": 7.1}
+{"suite": "plb2", "task": "bedcov", "column": "Fledge interp", "size": "interp", "repeat": 3, "status": "ok", "s": 2.346929, "rss_kib": 42592, "cpu_us": 2303465, "load": 7.1}
+{"suite": "plb2", "task": "bedcov", "column": "Fledge run", "size": "interp", "repeat": 3, "status": "ok", "s": 0.567279, "rss_kib": 44992, "cpu_us": 559544, "load": 7.1}
+{"suite": "plb2", "task": "bedcov", "column": "Node.js", "size": "interp", "repeat": 3, "status": "ok", "s": 2.190953, "rss_kib": 383312, "cpu_us": 2265102, "load": 6.9}
+{"suite": "plb2", "task": "bedcov", "column": "Bun", "size": "interp", "repeat": 3, "status": "ok", "s": 2.025268, "rss_kib": 456240, "cpu_us": 2180998, "load": 6.9}
+{"suite": "plb2", "task": "bedcov", "column": "PyPy", "size": "interp", "repeat": 3, "status": "ok", "s": 5.722728, "rss_kib": 468048, "cpu_us": 5661158, "load": 6.8}
+{"suite": "plb2", "task": "bedcov", "column": "Ruby", "size": "interp", "repeat": 3, "status": "ok", "s": 6.793361, "rss_kib": 357808, "cpu_us": 6704045, "load": 6.6}
+{"suite": "plb2", "task": "bedcov", "column": "LuaJIT", "size": "interp", "repeat": 3, "status": "ok", "s": 10.645901, "rss_kib": 589680, "cpu_us": 10524619, "load": 6.4}
+{"suite": "plb2", "task": "bedcov", "column": "Fledge release", "size": "full", "repeat": 3, "status": "ok", "s": 0.511121, "rss_kib": 36736, "cpu_us": 503477, "load": 6.4}
+{"suite": "plb2", "task": "bedcov", "column": "Fledge release", "size": "full", "repeat": 4, "status": "ok", "s": 0.507719, "rss_kib": 36768, "cpu_us": 501643, "load": 6.4}
+{"suite": "plb2", "task": "bedcov", "column": "Bun", "size": "interp", "repeat": 4, "status": "ok", "s": 1.858958, "rss_kib": 311184, "cpu_us": 1971191, "load": 6.4}
+{"suite": "plb2", "task": "bedcov", "column": "Node.js", "size": "interp", "repeat": 4, "status": "ok", "s": 2.025586, "rss_kib": 381952, "cpu_us": 2089953, "load": 7.0}
+{"suite": "plb2", "task": "bedcov", "column": "Fledge run", "size": "interp", "repeat": 4, "status": "ok", "s": 0.53931, "rss_kib": 44992, "cpu_us": 533800, "load": 7.0}
+{"suite": "plb2", "task": "bedcov", "column": "Fledge interp", "size": "interp", "repeat": 4, "status": "ok", "s": 2.278749, "rss_kib": 42544, "cpu_us": 2251580, "load": 7.0}
+{"suite": "plb2", "task": "bedcov", "column": "Swift", "size": "full", "repeat": 4, "status": "ok", "s": 1.127182, "rss_kib": 80384, "cpu_us": 1114036, "load": 6.8}
+{"suite": "plb2", "task": "bedcov", "column": "C#", "size": "full", "repeat": 4, "status": "ok", "s": 1.245933, "rss_kib": 108176, "cpu_us": 1229740, "load": 6.8}
+{"suite": "plb2", "task": "bedcov", "column": "Java", "size": "full", "repeat": 4, "status": "ok", "s": 1.791109, "rss_kib": 869744, "cpu_us": 2391494, "load": 6.8}
+{"suite": "plb2", "task": "bedcov", "column": "Go", "size": "full", "repeat": 4, "status": "ok", "s": 0.811304, "rss_kib": 68016, "cpu_us": 803981, "load": 6.8}
+{"suite": "plb2", "task": "bedcov", "column": "C", "size": "full", "repeat": 4, "status": "ok", "s": 0.690424, "rss_kib": 63792, "cpu_us": 681867, "load": 6.7}
+{"suite": "plb2", "task": "bedcov", "column": "Fledge fast", "size": "full", "repeat": 4, "status": "ok", "s": 0.550397, "rss_kib": 36736, "cpu_us": 544286, "load": 6.7}

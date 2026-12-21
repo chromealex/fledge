@@ -11,7 +11,7 @@ fn allocate(n: int) -> Intervals {
 }
 
 struct Rng {
-	x: u64
+	x: long
 }
 
 fn splitmix32(r: Rng) -> long {
@@ -19,28 +19,37 @@ fn splitmix32(r: Rng) -> long {
 	var z = r.x
 	z = ((z^(z>>16))*0x21f0aaad)&0xffffffff
 	z = ((z^(z>>15))*0x735a2d97)&0xffffffff
-	return long(z^(z>>15))
+	return z^(z>>15)
 }
 
 fn gen(n: int, r: Rng, bit_st: int, bit_len: int) -> Intervals {
 	let mask_st = (long(1)<<bit_st)-1
 	let mask_len = (long(1)<<bit_len)-1
 	let a = allocate(n)
+	let starts = a.st
+	let ends = a.en
+	let ids = a.data
 	for i in 0..n {
 		let st = int(splitmix32(r)&mask_st)
 		let en = st+int(splitmix32(r)&mask_len)
-		a.st[i] = st
-		a.en[i] = en
-		a.data[i] = i
+		starts[i] = st
+		ends[i] = en
+		ids[i] = i
 	}
 	return a
 }
 
 // Two stable passes on a 28-bit start coordinate.
 fn pass(a, b: Intervals, shift: int) {
+	let starts = a.st
+	let ends = a.en
+	let ids = a.data
+	let out_st = b.st
+	let out_en = b.en
+	let out_ids = b.data
 	let count = array(16384, 0)
-	for i in 0..len(a.st) {
-		count[(a.st[i]>>shift)&16383]++
+	for i in 0..len(starts) {
+		count[(starts[i]>>shift)&16383]++
 	}
 	var next = 0
 	for i in 0..16384 {
@@ -48,12 +57,12 @@ fn pass(a, b: Intervals, shift: int) {
 		count[i] = next
 		next += n
 	}
-	for i in 0..len(a.st) {
-		let v = (a.st[i]>>shift)&16383
+	for i in 0..len(starts) {
+		let v = (starts[i]>>shift)&16383
 		let j = count[v]
-		b.st[j] = a.st[i]
-		b.en[j] = a.en[i]
-		b.data[j] = a.data[i]
+		out_st[j] = starts[i]
+		out_en[j] = ends[i]
+		out_ids[j] = ids[i]
 		count[v]++
 	}
 }
@@ -112,7 +121,7 @@ fn index(a: Intervals) -> int {
 }
 
 // Save only parents awaiting a visit after the left subtree.
-// Return the number of sorted hits. Each hit refers to its full interval in a.
+// b has room for all n hits. Return the number of sorted hits. Each hit refers to its full interval in a.
 fn overlap(a: Intervals, root_span, st, en: int, b, nodes, spans: [int]) -> int {
 	let starts = a.st
 	let ends = a.en
@@ -125,44 +134,83 @@ fn overlap(a: Intervals, root_span, st, en: int, b, nodes, spans: [int]) -> int 
 	var span = root_span
 	while true {
 		while span>8 {
-			let half = span>>1
-			let y = x-half
-			if y<n&&high[y]<=st { break }
-			nodes[t] = x
-			spans[t] = span
-			t++
-			x = y
-			span = half
+			span = span>>1
+			let y = x-span
+			// A missing parent, or one starting too late, cannot lead to a right hit.
+			if x>=n||starts[x]>=en {
+				x = y
+			} else if high[y]>st {
+				// Only save a parent if both children need visits.
+				nodes[t] = x
+				spans[t] = span
+				t++
+				x = y
+			} else {
+				if st<ends[x] {
+					b[hits] = x
+					hits++
+				}
+				x += span
+			}
 		}
-		if span<=8 {
-			let i0 = x+1-span
-			var i1 = x+span
-			if i1>n { i1 = n }
+		let i0 = x+1-span
+		var i1 = x+span
+		if i1>n { i1 = n }
+		if i0<i1&&starts[i1-1]<en {
+			for i in i0..i1 {
+				if st<ends[i] {
+					b[hits] = i
+					hits++
+				}
+			}
+		} else {
 			for i in i0..i1 {
 				if starts[i]>=en { break }
 				if st<ends[i] {
-					if hits==len(b) { push(b, i) } else { b[hits] = i }
+					b[hits] = i
 					hits++
 				}
 			}
 		}
-		while true {
-			if span>8&&x<n&&starts[x]<en {
-				if st<ends[x] {
-					if hits==len(b) { push(b, x) } else { b[hits] = x }
-					hits++
-				}
-				span = span>>1
-				x += span
-				break
-			}
-			if t==0 { return hits }
-			t--
-			x = nodes[t]
-			span = spans[t]
+		if t==0 { return hits }
+		t--
+		x = nodes[t]
+		span = spans[t]
+		if st<ends[x] {
+			b[hits] = x
+			hits++
 		}
+		x += span
 	}
 	return hits
+}
+
+// All hits end after st0 and start before en0. With sorted starts,
+// only the first merged run can cross st0 and only the last can cross en0.
+fn coverage(starts, ends, b: [int], hits, st0, en0: int) -> long {
+	if hits==0 {
+		return 0
+	}
+	let first = b[0]
+	var cov_st = starts[first]
+	if cov_st<st0 { cov_st = st0 }
+	var cov_en = ends[first]
+	var cov: long = 0
+	for i in 1..hits {
+		let hit = b[i]
+		let en1 = ends[hit]
+		// A valid interval ending inside this run cannot start a gap.
+		if en1>cov_en {
+			let st1 = starts[hit]
+			if st1>cov_en {
+				cov += cov_en-cov_st
+				cov_st = st1
+			}
+			cov_en = en1
+		}
+	}
+	if cov_en>en0 { cov_en = en0 }
+	return cov+(cov_en-cov_st)
 }
 
 fn main() {
@@ -178,7 +226,8 @@ fn main() {
 	let a1 = gen(n, r, 28, 14)
 	let a2 = gen(n, r, 28, 14)
 	let root_span = 1<<index(a1)
-	let b = array(16, 0)
+	// Only a1 is indexed. The query set's spare max array holds up to n hits.
+	let b = a2.max
 	// At most one parent per level of an int-indexed array.
 	let nodes = array(32, 0)
 	let spans = array(32, 0)
@@ -191,30 +240,7 @@ fn main() {
 		let st0 = query_st[j]
 		let en0 = query_en[j]
 		let hits = overlap(a1, root_span, st0, en0, b, nodes, spans)
-		if hits==0 {
-			continue
-		}
-		let first = b[0]
-		var cov_st = starts[first]
-		if cov_st<st0 { cov_st = st0 }
-		var cov_en = ends[first]
-		if cov_en>en0 { cov_en = en0 }
-		var cov: long = 0
-		for i in 1..hits {
-			let hit = b[i]
-			var st1 = starts[hit]
-			if st1<st0 { st1 = st0 }
-			var en1 = ends[hit]
-			if en1>en0 { en1 = en0 }
-			if st1>cov_en {
-				cov += cov_en-cov_st
-				cov_st = st1
-				cov_en = en1
-			} else if en1>cov_en {
-				cov_en = en1
-			}
-		}
-		cov += cov_en-cov_st
+		let cov = coverage(starts, ends, b, hits, st0, en0)
 		total += cov
 	}
 	print(total)
@@ -223,7 +249,6 @@ fn main() {
 // A full scan is an independent check of pruning, ordering and buffer reuse.
 test "the interval tree returns every hit in order" {
 	let rng = Rng { x: 17 }
-	let b = array(1, 0)
 	let nodes = array(32, 0)
 	let spans = array(32, 0)
 	for n in [0, 1, 14, 15, 16, 17, 30, 31, 32, 33, 73] {
@@ -237,6 +262,10 @@ test "the interval tree returns every hit in order" {
 			assert a.st[i-1]<=a.st[i]
 			if a.st[i-1]==a.st[i] { assert a.data[i-1]<a.data[i] }
 		}
+		let b = allocate(n).max
+		// All starts are below 32. Even an empty interval ends after -1.
+		assert overlap(a, 1<<level, -1, 100, b, nodes, spans)==n
+		for i in 0..n { assert b[i]==i }
 		for st in [0, 3, 7, 31, 42, 99] {
 			let en = st+35
 			let hits = overlap(a, 1<<level, st, en, b, nodes, spans)
@@ -249,6 +278,63 @@ test "the interval tree returns every hit in order" {
 				}
 			}
 			assert hits==seen
+		}
+	}
+}
+
+test "clip the outer runs and keep empty intervals" {
+	let starts = [0, 1, 4, 6, 8, 8, 10, 12]
+	let ends = [3, 5, 4, 6, 9, 15, 11, 17]
+	let b = [0, 1, 2, 3, 4, 5, 6, 7]
+	assert coverage(starts, ends, b, 8, 2, 14)==9
+	assert coverage(starts, ends, [3], 1, 4, 8)==0
+	assert coverage(starts, ends, [0, 1], 2, 2, 2)==0
+	assert coverage(starts, ends, [0, 1], 2, 2, 3)==1
+	assert coverage(starts, ends, b, 0, 17, 18)==0
+}
+
+test "splitmix uses the low 32 bits of each product" {
+	let rng = Rng { x: 11 }
+	assert splitmix32(rng)==3760448011
+	assert splitmix32(rng)==3591406384
+	assert splitmix32(rng)==559580204
+	assert splitmix32(rng)==1629307171
+	assert splitmix32(rng)==2327367686
+	assert splitmix32(rng)==3441326614
+}
+
+// Unit cells give an independent union length for short intervals.
+test "partial subtrees and equal endpoints match a scan" {
+	let rng = Rng { x: 99 }
+	let b = array(257, 0)
+	let nodes = array(32, 0)
+	let spans = array(32, 0)
+	for n in [8, 15, 16, 17, 127, 128, 129, 255, 256, 257] {
+		let a = gen(n, rng, 6, 2)
+		let level = index(a)
+		for st in [0, 1, 21, 32, 63, 66] {
+			for width in [0, 1, 7, 64] {
+				let en = st+width
+				let hits = overlap(a, 1<<level, st, en, b, nodes, spans)
+				let used = array(67, false)
+				var seen = 0
+				for i in 0..n {
+					if a.st[i]<en&&st<a.en[i] {
+						assert seen<hits
+						assert b[seen]==i
+						seen++
+					}
+					for cell in a.st[i]..a.en[i] {
+						if st<=cell&&cell<en { used[cell] = true }
+					}
+				}
+				assert seen==hits
+				var total: long = 0
+				for cell in 0..67 {
+					if used[cell] { total++ }
+				}
+				assert coverage(a.st, a.en, b, hits, st, en)==total
+			}
 		}
 	}
 }

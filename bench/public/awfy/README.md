@@ -78,6 +78,9 @@ this setup and the original result checks.
 The December 21 results use interleaved rounds. Each round visits every remaining program once.
 The order reverses in the next round. Compiled programs and interpreters use different input sizes.
 
+- [Sieve](sieve-all-21dec.jsonl) uses zero-based flag positions and a 64-bit index for multiples.
+  All 11,069 marks are made in the original order. Both groups ran under load on `135c8b7a`.
+  Run `python3 bench/public/awfy/bench.py measure --interleave 5 Sieve` to repeat it.
 - [CD](cd-all-21dec.jsonl) used the release backend with per-iteration cleanup (commit `8d787f04`).
   The compiler was built from the patch on `59c50b02` and reports that base revision.
   All ports used the same inputs as before. Both groups ran under load for up to five
@@ -153,7 +156,7 @@ The compiler used for these two runs was built at `2845b4ea`.
 | NBody 10 x 250000 | 0.0721 | 0.101 | 🟢 **0.0595** | 0.153 | 🔴 0.418 |
 | Permute 10 x 1000 | 🟢 **0.194** | 0.294 | 🟢 **0.199** | 0.358 | 🔴 0.403 |
 | Queens 10 x 1000 | 🟢 **0.113** | 0.191 | 🟢 **0.111** | 0.267 | 🔴 0.378 |
-| Sieve 10 x 3000 | 🟢 **0.301** | 0.464 | 0.345 | 🔴 0.483 | 0.429 |
+| Sieve 10 x 3000 | 🟢 **0.18** | 0.245 | 0.267 | 🔴 0.298 | 🔴 0.299 |
 | Storage 10 x 1000 | 🟢 **0.252** | 0.752 | 🔴 3.51 | 0.633 | 0.699 |
 | Towers 10 x 600 | 0.128 | 0.317 | 🟢 **0.0984** | 0.18 | 🔴 0.4 |
 
@@ -175,7 +178,7 @@ The compiler used for these two runs was built at `2845b4ea`.
 | NBody 10 x 250000 | 🟢 **1.265625** | 🟢 **1.265625** | 🟢 **1.265625** | 🔴 41.84375 | 36.15625 |
 | Permute 10 x 1000 | 🟢 **1.75** | 🟢 **1.75** | 2.09375 | 🔴 40.359375 | 38.03125 |
 | Queens 10 x 1000 | 🟢 **1.265625** | 🟢 **1.265625** | 1.71875 | 🔴 54.546875 | 46.171875 |
-| Sieve 10 x 3000 | 2.046875 | 2.015625 | 🟢 **1.25** | 🔴 167.328125 | 45.609375 |
+| Sieve 10 x 3000 | 1.703125 | 1.859375 | 🟢 **1.25** | 🔴 88.421875 | 44.875 |
 | Storage 10 x 1000 | 🟢 **1.7** | 🟢 **1.7** | 8.1 | 🔴 249.3 | 46.1 |
 | Towers 10 x 600 | 4.046875 | 4.046875 | 🟢 **1.71875** | 🔴 42.640625 | 39.0625 |
 
@@ -197,7 +200,7 @@ The compiler used for these two runs was built at `2845b4ea`.
 | NBody 1 x 250000 | 0.162 | 🟢 **0.0194** | 0.0568 | 0.0431 | 🔴 1.54 | 0.0924 | 0.523 | 0.62 | 0.0297 |
 | Permute 1 x 1000 | 0.311 | 0.0474 | 0.11 | 0.0775 | 🔴 3.47 | 0.212 | 0.415 | 0.987 | 🟢 **0.0456** |
 | Queens 1 x 1000 | 0.126 | 🟢 **0.0367** | 0.117 | 0.0744 | 🔴 1.58 | 0.144 | 0.334 | 0.68 | 0.0532 |
-| Sieve 1 x 3000 | 0.313 | 🟢 **0.0644** | 0.142 | 0.142 | 🔴 2.59 | 0.138 | 0.822 | 0.832 | 0.0741 |
+| Sieve 1 x 3000 | 0.17 | 🟢 **0.0331** | 0.0921 | 0.071 | 🔴 1.92 | 0.0936 | 0.642 | 0.664 | 0.052 |
 | Storage 1 x 1000 | 0.475 | 🟢 **0.12** | 0.157 | 0.13 | 🔴 2.15 | 0.48 | 0.67 | 1.6 | 0.495 |
 | Towers 1 x 600 | 0.301 | 0.0556 | 0.115 | 🟢 **0.0543** | 🔴 1.96 | 0.197 | 0.312 | 0.77 | 🟢 **0.0537** |
 
@@ -219,7 +222,7 @@ The compiler used for these two runs was built at `2845b4ea`.
 | NBody 1 x 250000 | 6.734375 | 8.953125 | 🔴 42.921875 | 🔴 43.1875 | 8.984375 | 32.484375 | 14.59375 | 🟢 **1.5** | 1.734375 |
 | Permute 1 x 1000 | 6.40625 | 8.578125 | 🔴 41.1875 | 31.625 | 9.6875 | 39 | 16.5 | 2.296875 | 🟢 **1.875** |
 | Queens 1 x 1000 | 6.671875 | 8.796875 | 🔴 45.203125 | 37.859375 | 9.1875 | 34.421875 | 16.359375 | 2.28125 | 🟢 **1.859375** |
-| Sieve 1 x 3000 | 7.28125 | 8.53125 | 45.328125 | 46.578125 | 11.234375 | 35.21875 | 🔴 124.703125 | 7.984375 | 🟢 **3.265625** |
+| Sieve 1 x 3000 | 6.921875 | 8.453125 | 43.59375 | 46.765625 | 10.28125 | 34.953125 | 🔴 109.984375 | 6.140625 | 🟢 **3.234375** |
 | Storage 1 x 1000 | 7.7 | 9.8 | 58.3 | 54.7 | 9.5 | 🔴 146.4 | 17.1 | 22.5 | 🟢 **4.3** |
 | Towers 1 x 600 | 6.84375 | 8.734375 | 🔴 42.34375 | 34.328125 | 8.953125 | 39.1875 | 16.84375 | 2.078125 | 🟢 **2.015625** |
 
@@ -249,8 +252,8 @@ The compiler used for these two runs was built at `2845b4ea`.
 | Permute interp | 2026-12-21 02:17 | 🟢 **26.4** | 🔴 31.1 |
 | Queens compiled | 2026-12-21 07:34 | 46.3 | 45.4 |
 | Queens interp | 2026-12-21 07:34 | 46.3 | 45.4 |
-| Sieve compiled | 2026-12-21 00:39 | 🔴 46.1 | 🟢 **43.4** |
-| Sieve interp | 2026-12-21 00:39 | 🔴 46.1 | 🟢 **43.4** |
+| Sieve compiled | 2026-12-21 11:23 | 🔴 11.2 | 🟢 **9.5** |
+| Sieve interp | 2026-12-21 11:23 | 🔴 11.2 | 🟢 **9.5** |
 | Storage compiled | 2026-12-20 21:38 | 🔴 14.8 | 🟢 **13.2** |
 | Storage interp | 2026-12-20 21:38 | 🔴 14.8 | 🟢 **13.2** |
 | Towers compiled | 2026-12-21 02:56 | 19.6 | 19.2 |

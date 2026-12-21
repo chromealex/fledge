@@ -131,15 +131,15 @@
 <rect x="170" y="1804" width="67.5" height="13" rx="2" fill="#4b5d8f"/><text x="242.5" y="1815">2.28 MB</text>
 <rect x="170" y="1820" width="55.0" height="13" rx="2" fill="#93a3c8"/><text x="230.0" y="1831" font-weight="600">1.86 MB</text>
 <text x="160" y="1927.0" text-anchor="end" font-weight="600">Sieve 1 x 3000</text>
-<rect x="170" y="1850" width="122.6" height="13" rx="2" fill="#ffd8a8"/><text x="297.6" y="1861">7.28 MB</text>
-<rect x="170" y="1866" width="143.7" height="13" rx="2" fill="#f76707"/><text x="318.7" y="1877">8.53 MB</text>
-<rect x="170" y="1882" width="440.0" height="13" rx="2" fill="#7fa36b"/><text x="615.0" y="1893">45.3 MB</text>
-<rect x="170" y="1898" width="440.0" height="13" rx="2" fill="#d1a3b5"/><text x="615.0" y="1909">46.6 MB</text>
-<rect x="170" y="1914" width="189.2" height="13" rx="2" fill="#c9b458"/><text x="364.2" y="1925">11.2 MB</text>
-<rect x="170" y="1930" width="440.0" height="13" rx="2" fill="#e3d38f"/><text x="615.0" y="1941">35.2 MB</text>
-<rect x="170" y="1946" width="440.0" height="13" rx="2" fill="#b5656b"/><text x="615.0" y="1957">125 MB</text>
-<rect x="170" y="1962" width="134.5" height="13" rx="2" fill="#4b5d8f"/><text x="309.5" y="1973">7.98 MB</text>
-<rect x="170" y="1978" width="55.0" height="13" rx="2" fill="#93a3c8"/><text x="230.0" y="1989" font-weight="600">3.27 MB</text>
+<rect x="170" y="1850" width="117.7" height="13" rx="2" fill="#ffd8a8"/><text x="292.7" y="1861">6.92 MB</text>
+<rect x="170" y="1866" width="143.7" height="13" rx="2" fill="#f76707"/><text x="318.7" y="1877">8.45 MB</text>
+<rect x="170" y="1882" width="440.0" height="13" rx="2" fill="#7fa36b"/><text x="615.0" y="1893">43.6 MB</text>
+<rect x="170" y="1898" width="440.0" height="13" rx="2" fill="#d1a3b5"/><text x="615.0" y="1909">46.8 MB</text>
+<rect x="170" y="1914" width="174.8" height="13" rx="2" fill="#c9b458"/><text x="349.8" y="1925">10.3 MB</text>
+<rect x="170" y="1930" width="440.0" height="13" rx="2" fill="#e3d38f"/><text x="615.0" y="1941">35 MB</text>
+<rect x="170" y="1946" width="440.0" height="13" rx="2" fill="#b5656b"/><text x="615.0" y="1957">110 MB</text>
+<rect x="170" y="1962" width="104.4" height="13" rx="2" fill="#4b5d8f"/><text x="279.4" y="1973">6.14 MB</text>
+<rect x="170" y="1978" width="55.0" height="13" rx="2" fill="#93a3c8"/><text x="230.0" y="1989" font-weight="600">3.23 MB</text>
 <text x="160" y="2085.0" text-anchor="end" font-weight="600">Storage 1 x 1000</text>
 <rect x="170" y="2008" width="98.5" height="13" rx="2" fill="#ffd8a8"/><text x="273.5" y="2019">7.7 MB</text>
 <rect x="170" y="2024" width="125.3" height="13" rx="2" fill="#f76707"/><text x="300.3" y="2035">9.8 MB</text>
