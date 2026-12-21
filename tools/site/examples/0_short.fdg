@@ -1,0 +1,9 @@
+// Short forms: a script without main, one-value functions, c ? a : b
+fn fib(n: int) -> int = n<2 ? n : fib(n-1)+fib(n-2)
+fn kind(n: int) -> str = n%2==0 ? "even" : "odd"
+
+let n = 10
+for i in 0..n {
+	print($"fib({i}) = {fib(i)}, {kind(fib(i))}")
+}
+print($"sum: {sum(range(0, n), i => fib(i))}")

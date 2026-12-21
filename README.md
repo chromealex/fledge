@@ -56,6 +56,8 @@ Parts marked *experimental* may still change in 1.x. `fledge spec stability` lis
   memory and runs at once, for quick rounds of work; `fledge run --interpret` runs without making machine code.
 - **Errors are JSON, many with a ready fix.** `fledge fix` applies the fixes, also for habits from other languages such as
   `let mut`, `;` or a missing `return`.
+- **Short forms for small programs.** A file without `fn main` is a script: its statements run in order. `fn sq(x: int) -> int = x*x` is a
+  function of one value, and `c ? a : b` chooses between two ([spec/short.md](spec/short.md)).
 - **Sized numbers.** `int` has 32 bits and stops on overflow instead of giving a wrong result; there are types from `u8` to `u128`
   and `f32`, `f64`.
 - **No garbage collector.** The compiler finds when memory can be freed ([spec/memory.md](spec/memory.md)).
@@ -83,7 +85,7 @@ Parts marked *experimental* may still change in 1.x. `fledge spec stability` lis
 - **Hot reload** (*experimental*). `fledge watch --hot` puts changed functions into the running program. Other changes, for example to
   a struct or a parameter list, start it again ([spec/hot.md](spec/hot.md)).
 - **Threads** (*experimental*). `parallel for`, `spawn` and channels. The compiler refuses many programs in which two threads
-  change the same data. That check is not complete yet, its completion is planned for 1.0; C code that you call is not checked ([spec/concurrency.md](spec/concurrency.md)).
+  change the same data. That check is not complete yet, so threads stay a preview in 1.0; C code that you call is not checked ([spec/concurrency.md](spec/concurrency.md)).
 - **Packages** (*experimental*). Git repositories with locked versions. A package declares what its code does outside itself (files,
   network, C code), and code that does more does not compile. C code is not limited. See the [package index](https://chromealex.github.io/fledge-index/)
   and [the package guide](spec/packages.md).

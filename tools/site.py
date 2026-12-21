@@ -217,6 +217,11 @@ class Md:
         return "\n".join(out)
 
 
+def mode_of(code):
+    """What /play does with an example: Run, or Test for tests alone. A script (spec/short.md) has no `fn main`."""
+    return "test" if re.search(r'^test "', code, re.M) and not re.search(r"^fn main\(", code, re.M) else "run"
+
+
 # ---- the site ----
 
 class Site:
@@ -506,7 +511,7 @@ class Site:
 
     def examples(self):
         """Examples of /play: hello world, the programs in README.md, then tools/site/examples/*.fdg."""
-        ex = [{"name": "Hello, world", "mode": "run", "code": 'fn main() {\n\tprint("Hello, world!")\n}\n'}]
+        ex = [{"name": "Hello, world", "mode": "run", "code": 'print("Hello, world!")\n'}]
         readme = read("README.md")
         n = 0
         for m in re.finditer(r"```(?:fledge|fdg)?\n(.*?)```", readme, re.S):
@@ -514,16 +519,14 @@ class Site:
             if not looks_fledge(code) or "fledge " in code:
                 continue
             n += 1
-            has_main = re.search(r"^fn main\(", code, re.M)
-            ex.append({"name": f"From the README{'' if n == 1 else f' ({n})'}", "mode": "run" if has_main else "test", "code": code})
+            ex.append({"name": f"From the README{'' if n == 1 else f' ({n})'}", "mode": mode_of(code), "code": code})
         d = os.path.join(SITE, "examples")
         for f in sorted(os.listdir(d)):
             if f.endswith(".fdg"):
                 code = open(os.path.join(d, f), encoding="utf-8").read()
                 first = code.split("\n")[0]
                 name = first[2:].strip() if first.startswith("//") else f[:-4]
-                mode = "test" if not re.search(r"^fn main\(", code, re.M) else "run"
-                ex.append({"name": name, "mode": mode, "code": code, "file": f})
+                ex.append({"name": name, "mode": mode_of(code), "code": code, "file": f})
         return ex
 
     def play(self):
@@ -564,7 +567,7 @@ class Site:
 <h2>What runs here</h2>
 <ul>
 <li><strong>Mode:</strong> the interpreter (bytecode VM and closures) of <code>fledge run --interpret</code>, with the same checker, error JSON and runtime as the <code>fledge</code> command. It is slower than <code>fledge run</code>, which compiles to machine code with Cranelift, and than <code>fledge build --release</code>.</li>
-<li><strong>Run</strong> calls <code>main</code>, <strong>Test</strong> runs the <code>test</code> blocks, <strong>Check</strong> prints what <code>fledge check</code> prints, <strong>Format</strong> is <code>fledge fmt</code>.</li>
+<li><strong>Run</strong> calls <code>main</code>, or runs the statements of a script, <strong>Test</strong> runs the <code>test</code> blocks, <strong>Check</strong> prints what <code>fledge check</code> prints, <strong>Format</strong> is <code>fledge fmt</code>.</li>
 <li><strong>Not available in the browser:</strong> the modules {missing} (they need sockets, processes, threads, terminals, devices or native libraries); <code>extern fn</code> and <code>link</code> (no C here); <code>spawn</code> (one thread; <code>parallel</code> runs its parts one after the other).</li>
 <li>No files (<code>fs</code> finds no folders), no network, no environment variables, no standard input. Output appears when the program ends or fills the buffer.</li>
 <li>A program that loops forever: press <strong>Stop</strong>. The code you write is kept in this tab only (sessionStorage).</li>
@@ -589,7 +592,7 @@ class Site:
         sample = re.search(r"```\n(struct Item.*?)```", readme, re.S)
         sample = sample.group(1) if sample else ""
         # the first points of "What it has", each with its wrapped lines
-        points = [(a, " ".join(b.split())) for a, b in re.findall(r"^- \*\*(.+?)\*\*(.+(?:\n  .+)*)$", readme, re.M)][:7]
+        points = [(a, " ".join(b.split())) for a, b in re.findall(r"^- \*\*(.+?)\*\*(.+(?:\n  .+)*)$", readme, re.M)][:8]
         pts = "".join(f"<li><strong>{esc(a)}</strong>{'' if b[0] in ',:.' else ' '}{Md(self.linker('index.html', '')).inline(b)}</li>" for a, b in points)
         inst = "".join(f'<div class="install"><h3>{esc(t)}</h3><pre><code>{esc(c)}</code></pre></div>' for t, c in self.install())
         early = f"""<p class="note"><strong>No version is released yet</strong>, so the installers below have nothing to download until 1.0 is out. Until then build Fledge from source (Rust and a C compiler):</p>
