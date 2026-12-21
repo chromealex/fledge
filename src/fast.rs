@@ -195,13 +195,21 @@ pub struct Facts {
     pub quiet: HashSet<Ty>,
 }
 /// A function value as a callback of Objective-C (spec/modules/objc.md), which lends it its objects.
-#[derive(Clone, PartialEq)]
-pub enum Back {
-    No,
-    /// it may keep what it gets: the region takes a reference to these parameters first (tn_objc_take)
-    Takes(Vec<usize>),
+/// What its code does first; the closure is the first parameter.
+#[derive(Clone, Default)]
+pub struct Back {
+    /// it may keep what it gets: its region takes a reference to these parameters (tn_objc_take)
+    pub takes: Vec<usize>,
+    /// it keeps nothing: when C made the call, these are held until it returns (tn_cb_hold)
+    pub holds: Vec<usize>,
     /// it gives an object and keeps nothing: what it made is freed when it returns to C (tn_cb_frees)
-    Frees,
+    pub frees: bool,
+}
+impl Back {
+    /// an ordinary function: nothing to do when C calls it
+    pub fn none(&self) -> bool {
+        self.takes.is_empty() && self.holds.is_empty() && !self.frees
+    }
 }
 /// A callback can store a value without storing every object that Objective-C lent it.
 /// Follow direct arguments, including through recursive helpers. Only tests of the address
@@ -751,13 +759,15 @@ impl Facts {
         if p.funcs.iter().any(objs) {
             p.funcs.iter().for_each(|f| marks(&f.body, &mut called));
         }
-        let mut back = vec![Back::No; n];
+        let mut back = vec![Back::default(); n];
         for (i, f) in p.funcs.iter().enumerate().filter(|(i, _)| called[*i]) {
             if funcs[i].keeps || !stores[i].is_empty() {
-                let args: Vec<_> = (0..f.nparams).filter(|&k| f.locals[k] == Ty::Obj && needs_object(p, i, k)).collect();
-                if !args.is_empty() { back[i] = Back::Takes(args); }
-            } else if f.ret_ty == Ty::Obj && f.name.ends_with(" lambda") {
-                back[i] = Back::Frees;
+                let takes: Vec<_> = (0..f.nparams).filter(|&k| f.locals[k] == Ty::Obj && needs_object(p, i, k)).collect();
+                back[i] = Back { takes, ..Back::default() };
+            } else if f.name.ends_with(" lambda") {
+                // (else made by conc.rs, for threads)
+                let holds: Vec<_> = (0..f.nparams).filter(|&k| f.locals[k] == Ty::Obj).collect();
+                back[i] = Back { holds, frees: f.ret_ty == Ty::Obj, ..Back::default() };
             }
         }
         let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], asks: vec![], links, quiet: quiet.clone() };

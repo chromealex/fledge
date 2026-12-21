@@ -1324,10 +1324,13 @@ impl<'a> C<'a> {
                     self.line("tn_objc_pool();".into());
                 }
             }
-            match self.facts.back(i).clone() {
-                fast::Back::Takes(v) => v.iter().for_each(|k| self.line(format!("tn_objc_take(v{k}, 0);"))),
-                fast::Back::Frees => self.line("tn_cb_frees(v0);".into()),
-                fast::Back::No => {}
+            let back = self.facts.back(i).clone();
+            back.takes.iter().for_each(|k| self.line(format!("tn_objc_take(v{k}, 0);")));
+            back.holds.iter().for_each(|k| self.line(format!("tn_cb_hold(v0, v{k});")));
+            if back.frees {
+                self.line("tn_cb_frees(v0);".into());
+            } else if !back.holds.is_empty() {
+                self.line("tn_cb_began(v0);".into());
             }
             self.block(&f.body);
             if self.tidy == Some(&Ty::Void) {
@@ -1693,7 +1696,7 @@ impl<'a> C<'a> {
         let k = &self.keep;
         let mut recursive = false;
         k.takes && !k.loops.is_empty() && f.ret_ty == Ty::Void && !self.facts.tidy[me]
-            && !self.facts.objc(me) && matches!(self.facts.back(me), fast::Back::No)
+            && !self.facts.objc(me) && self.facts.back(me).none()
             && k.stores.is_empty() && k.reuse.is_empty() && k.outs.is_empty() && k.made.is_empty()
             && k.discard.is_empty() && k.drops.is_empty() && walk(&f.body, self, me, &mut recursive) && recursive
     }
