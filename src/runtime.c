@@ -6253,6 +6253,13 @@ static void tn_group_run(tn_group *g) {
     if (g->accs) { free(g->accs[0].p); free(g->accs); } // the sums of tn_par_for: what catches the error goes on
     tn_reraise(g->err, 0);
 }
+// items lo to hi-1 of a parallel for on this thread; their sums go to acc, or are added to it when `add`
+static void tn_par_more(void *cl, int64_t lo, int64_t hi, tn_arr *acc, tn_arr *more, int add) {
+    if (!add || !acc) { tn_call_cl(cl, 3, lo, hi, (int64_t)acc); return; }
+    memset(more->p, 0, (size_t)more->len * 8);
+    tn_call_cl(cl, 3, lo, hi, (int64_t)more);
+    for (int64_t k = 0; k < acc->len; k++) ((int64_t *)acc->p)[k] = (int64_t)((uint64_t)((int64_t *)acc->p)[k] + (uint64_t)((int64_t *)more->p)[k]);
+}
 // parallel for: items lo to hi-1, nred sums; gives the sums as an array, or null
 static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int keeps) {
     __int128 n = (__int128)hi - lo;
@@ -6263,12 +6270,27 @@ static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int ke
     keeps = (tn_conc_hook ? keeps >> 1 : keeps) & 1;
     // the sums start at 0: tn_arr_new does not clear, and an empty range must give 0, not what the memory held
     int one = n <= 0 || serial || threads < 2 || n < 2 || (tn_in_part && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED) && !__atomic_load_n(&tn_graph_wait, __ATOMIC_RELAXED));
-    if (one) {
-        tn_arr *acc = nred ? tn_arr_new(nred, 8, 0) : 0;
+    tn_arr *acc = 0;
+    if (one || n >= 64) {
+        acc = nred ? tn_arr_new(nred, 8, 0) : 0;
         if (acc) memset(acc->p, 0, (size_t)nred * 8);
         if (n <= 0) return acc;
-        tn_call_cl(cl, 3, lo, hi, (int64_t)acc);
-        return acc;
+        if (one) { tn_call_cl(cl, 3, lo, hi, (int64_t)acc); return acc; }
+        // The first items, on this thread and timed (8, 16, ... until 10 us went by): the rest of a loop that takes
+        // less than 50 us is not worth waking other threads for (bench/jobs ecs, a frame of 64 systems of 100k cheap
+        // items each, was 3 times slower split)
+        // A call stores its sums in acc, so each call after the first gets `more` and adds them.
+        tn_arr *more = nred ? tn_arr_new(nred, 8, 0) : 0;
+        int64_t start = tn_monotonic(), t = 0, done = 0;
+        for (int64_t step = 8; done < n && t < 10000; step *= 2) {
+            int64_t to = n - done < step ? (int64_t)n : done + step;
+            tn_par_more(cl, lo + done, lo + to, acc, more, done > 0);
+            done = to;
+            t = tn_monotonic() - start;
+        }
+        lo += done; n -= done;
+        if (n > 0 && (__int128)t * n < (__int128)50000 * done) { tn_par_more(cl, lo, hi, acc, more, 1); n = 0; }
+        if (n == 0) return acc;
     }
     tn_group g;
     memset(&g, 0, sizeof g);
@@ -6293,7 +6315,7 @@ static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int ke
     if (nred) {
         r = tn_arr_new(nred, 8, 0);
         for (int64_t k = 0; k < nred; k++) {
-            uint64_t s = 0;
+            uint64_t s = acc ? (uint64_t)((int64_t *)acc->p)[k] : 0;
             for (int64_t p = 0; p < g.parts; p++) s += (uint64_t)sums[p * nred + k];
             ((int64_t *)r->p)[k] = (int64_t)s;
         }
