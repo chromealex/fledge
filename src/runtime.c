@@ -6242,8 +6242,9 @@ static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int ke
     memset(&g, 0, sizeof g);
     g.cl = cl; g.lo = lo; g.hi = hi; g.nred = nred; g.keeps = keeps;
     // 8 parts a thread, 32 for a long loop: its items may differ much in cost, and the parts that are left at the end
-    // are shorter then
-    g.parts = n < threads * 8 ? n : n >= threads * 32 * 64 ? threads * 32 : threads * 8;
+    // are shorter then. A part of a short loop needs a thousand items or so to be worth taking (bench/jobs ecs: 64 loops
+    // of 100k cheap items each at a time, 3 times slower with 32 parts a thread)
+    g.parts = n < threads * 8 ? n : n >= threads * 32 * 1024 ? threads * 32 : threads * 8;
     // Threads that start side by side in fresh memory wait for each other in the kernel, which gives them its
     // pages (macOS: 4 times slower with 28 threads). So the first parts taken are the first ones of `threads`
     // stretches of the range, the next ones the second ones of them, and so on: each thread goes on where it was
