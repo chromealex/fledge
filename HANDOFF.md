@@ -6,9 +6,10 @@ the owner's decisions, what waits on the owner, the rules, and how to resume. Ol
 - The plan: `release-1.0-rev2/` (RELEASE-1.0.md, ROADMAP-1.0.md, ACCEPTANCE.json). Where it contradicts this file, the
   owner's decisions here win.
 - The work queue, with one line for each branch that waits: `~/Projects/fledge-wt/QUEUE.md` on the owner's Mac.
-- **The tag: 3 January 2027 at the earliest, 5 January at the latest** (estimate of 21 Dec, with the owner's decisions
-  of that day). Before it: all work in main by 28 Dec, the freeze on 29 Dec, final benchmarks and CI on the frozen
+- **The tag waits until every benchmark comparison is won or tied** (the owner, 21 Dec). The rest of the work can be
+  ready for a tag on 3 to 5 January: all work in main by 28 Dec, then the freeze, final benchmarks and CI on the frozen
   commit, 24 hours of random tests without a finding, the evidence and the readiness report, the owner's yes.
+  On 21 Dec the tables had 553 lost rows of 1,216 (bench/LOSSES.md); no date for the tag until they shrink.
   The release is a git tag only: nothing is signed, notarized or published.
 
 ## Scope change on 20 Dec
@@ -112,7 +113,7 @@ than main, and main keeps building.
 | Handles in servers that run for long | 22 Dec |
 | Objects kept by Objective-C callbacks | before the freeze |
 | Intel Mac: texture tables fail on CI's virtual GPU; one part of the tests fails and hangs, the test is not known yet | before the freeze |
-| A reason in bench/losses-notes.md for every row that is still lost | 28 Dec, again after bench/final.sh |
+| Win or tie every row that is still lost (`bench/losses.py --require-first --allow-ties`); a reason for each gap meanwhile | before the freeze |
 | `std` moves to internal/, then the freeze, bench/final.sh, CI, 24 h of random tests, evidence, readiness report | 29 Dec to 2 Jan |
 
 ## Current preview limits
@@ -167,7 +168,7 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
 ## The owner's decisions of 21 Dec
 
 - Release = git tag only: no signed or notarized binaries and no publication; notarytool and changes to the live fledge-index are not needed.
-- Benchmarks: 1.0 ships with a documented list of losses; every lost row has its reason in bench/losses-notes.md.
+- Benchmarks: the rule of 18 Dec stays; the tag waits until every comparison is won or tied (corrected on 21 Dec).
 - WARP, software renderers and phone emulators are enough; no Windows PC with a GPU and no Intel Mac with its own GPU.
 - The third step of memory (loops that call function values, replacing inside a called function) is in 1.0.
 - Threads: left to us; they stay preview in 1.0 and become stable in 1.x after the sharing check and 128 threads.
@@ -214,5 +215,5 @@ The trial on `claude/selfhost-probe` stays separate. Do not merge it into 1.0.
 - Final random tests: `python3 tools/difffuzz/final.py prepare --commit HASH`, then
   `caffeinate -is python3 tools/difffuzz/final.py run`.
 - Release: RELEASE-1.0.md, "Release itself". With the owner's yes, push the tag v1.0.0 and check its release run
-  (`release_evidence.py check --tag v1.0.0`). Its draft job is not needed: it still requires every benchmark won or
-  tied and stops there, and nothing is published.
+  (`release_evidence.py check --tag v1.0.0`). Its draft job checks again that every benchmark is won
+  or tied; the draft is not published.

@@ -1,7 +1,7 @@
 # Fledge 1.0: release criteria
 
-1.0 ships when every box below is checked. A benchmark loss needs its reason in bench/losses-notes.md (the owner,
-21 Dec); a regression blocks 1.0. The release is a git tag only: nothing is signed, notarized or published.
+1.0 ships when every box below is checked. A benchmark loss, an equal result or a regression blocks 1.0.
+The release is a git tag only (the owner, 21 Dec): nothing is signed, notarized or published.
 Repeat the comparisons on a quiet machine on the exact release commit.
 
 ## Must have
@@ -55,8 +55,7 @@ Repeat the comparisons on a quiet machine on the exact release commit.
 
 ## Also in 1.0 (owner, 18 Dec, 13:43 UTC): tag waits for these
 
-- [ ] **Beat or tie the best rival in every benchmark, or give the reason** (the owner, 21 Dec: 1.0 ships with a
-      documented list of losses in bench/losses-notes.md). Run `python3 bench/losses.py --require-first --allow-ties` before tagging.
+- [ ] **Beat or tie the best rival in every benchmark** (confirmed by the owner on 21 Dec). Run `python3 bench/losses.py --require-first --allow-ties` before tagging.
       Check each table's main result, each chart's baseline and both Fledge builds for channels.
       A difference up to 3% of the larger magnitude counts as a tie. Report every gap in bench/LOSSES.md.
       No benchmark-specific shortcuts or weaker checks. Keep workloads and result validation equivalent.

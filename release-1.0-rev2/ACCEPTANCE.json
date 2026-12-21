@@ -1014,14 +1014,10 @@
     },
     {
      "id": "24.2",
-     "what": "Benchmarks on the release commit, on a quiet machine. Every comparison beats or ties its best rival within 3% of the larger magnitude, or the lost row has its reason in bench/losses-notes.md.",
+     "what": "Benchmarks on the release commit, on a quiet machine. Every comparison must beat or tie its best rival within 3% of the larger magnitude.",
      "needs": [
       "bench"
-     ],
-     "decision": {
-      "file": "HANDOFF.md",
-      "text": "Benchmarks: 1.0 ships with a documented list of losses; every lost row has its reason in bench/losses-notes.md."
-     }
+     ]
     },
     {
      "id": "24.3",
