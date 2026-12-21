@@ -693,7 +693,7 @@ int32_t fdg_fs_write(const char *path, const char *text, int64_t n, int32_t appe
 char *tn_module_room(int64_t n);
 void tn_module_room_end(char *p, int64_t k);
 static _Thread_local int fs_read_bad;
-const char *fdg_fs_read(const char *path, int64_t at, int64_t n) {
+const char *fdg_fs_read(int64_t at, int64_t n, const char *path) {
     tn_cap_path(path, 0);
     fs_read_bad = 1;
     if (at < 0 || n < 0) { errno = EINVAL; fs_fail(); return ""; }

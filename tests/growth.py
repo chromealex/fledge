@@ -107,7 +107,7 @@ ROUND = {
         "lines": "", "next": "let row = fs.next(lines)\n\t\t", "err": "let message = fs.err(lines)\n\t\t", "stop": ""}.items()},
     "csv.open": 'fs.write("a.csv", "a,b\\n1,2\\n")?\n\t\tlet r = csv.open("a.csv")?\n\t\tfor k in 0..3 { csv.next(r) }',
     "fs.info": 'fs.write("a", "b")?\n\t\tlet z = fs.info("a")?', "fs.remove": 'fs.write("a", "b")?\n\t\tfs.remove("a")?',
-    "fs.copy": 'fs.write("a", "b")?\n\t\tfs.copy("a", "c")?', "fs.rename": 'fs.write("a", "b")?\n\t\tfs.rename("a", "c")?',
+    "fs.copy": 'fs.write("a", "b")?\n\t\tfs.copy("a", "c")?', "fs.read": 'fs.write("a", "b")?\n\t\tfs.read("a", 0, 1)?', "fs.rename": 'fs.write("a", "b")?\n\t\tfs.rename("a", "c")?',
     "fs.temp_file": "let z = fs.temp_file()?\n\t\tfs.remove(z)?", "fs.temp_dir": "let z = fs.temp_dir()?\n\t\tfs.remove(z)?",
     "inflate.open": "let z = inflate.open(inflate.Format.Auto, 1000)?\n\t\tinflate.close(z)",
     "inflate.close": "let z = inflate.open(inflate.Format.Auto, 1000)?\n\t\tinflate.close(z)",
