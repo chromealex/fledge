@@ -12,6 +12,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -24,26 +25,86 @@ void tn_cap_need(int32_t kind, const char *what);
 void tn_cap_env(const char *name);
 void tn_cap_path(const char *path, int32_t how);
 
-typedef struct { char *d; size_t len, cap; } pbuf;
+// What a program writes, kept in chunks of 1 MB: no copy of all of it whenever it doubles. The chunks of the last
+// program are kept for the next one (p_spare): the system's malloc keeps freed memory in the process anyway, but would
+// touch new pages for the next one.
+typedef struct p_chunk { struct p_chunk *next; size_t len; char d[1 << 20]; } p_chunk;
+typedef struct { p_chunk *first, *last; size_t len; } pbuf;
 static _Thread_local pbuf p_out, p_err;
+static _Thread_local p_chunk *p_spare;
 static _Thread_local char p_why[256];
 
-static void p_add(pbuf *b, const char *s, size_t n) {
-    if (b->len + n + 1 > b->cap) {
-        size_t cap = b->cap ? b->cap : 4096;
-        while (cap < b->len + n + 1) cap *= 2;
-        char *d = realloc(b->d, cap);
-        if (!d) return;
-        b->d = d;
-        b->cap = cap;
+static void p_clear(pbuf *b) {
+    for (p_chunk *c = b->first, *next; c; c = next) {
+        next = c->next;
+        c->next = p_spare;
+        p_spare = c;
     }
-    memcpy(b->d + b->len, s, n);
-    b->len += n;
-    b->d[b->len] = 0;
+    b->first = b->last = 0;
+    b->len = 0;
 }
+// Room at the end of b, *n bytes of it; 0 if memory ran out.
+static char *p_space(pbuf *b, size_t *n) {
+    p_chunk *c = b->last;
+    if (!c || c->len == sizeof c->d) {
+        p_chunk *x = p_spare;
+        if (x) p_spare = x->next;
+        else if (!(x = malloc(sizeof *x))) return 0;
+        x->next = 0;
+        x->len = 0;
+        if (c) c->next = x;
+        else b->first = x;
+        b->last = c = x;
+    }
+    *n = sizeof c->d - c->len;
+    return c->d + c->len;
+}
+static void p_wrote(pbuf *b, size_t n) {
+    b->last->len += n;
+    b->len += n;
+}
+static void p_add(pbuf *b, const char *s, size_t n) {
+    while (n) {
+        size_t k;
+        char *to = p_space(b, &k);
+        if (!to) return;
+        if (k > n) k = n;
+        memcpy(to, s, k);
+        p_wrote(b, k);
+        s += k;
+        n -= k;
+    }
+}
+#ifndef _WIN32
+// Reads from fd straight to the end of b.
+static ssize_t p_read(pbuf *b, int fd) {
+    size_t n;
+    char *to = p_space(b, &n);
+    if (!to) {
+        errno = ENOMEM;
+        return -1;
+    }
+    ssize_t m = read(fd, to, n);
+    if (m > 0) p_wrote(b, (size_t)m);
+    return m;
+}
+#endif
 
-const char *fdg_process_out(void) { return p_out.d ? p_out.d : ""; }
-const char *fdg_process_err(void) { return p_err.d ? p_err.d : ""; }
+// What the program wrote, as a text that Fledge takes as it is (tn_module_room), zero bytes too.
+char *tn_module_room(int64_t n);
+void tn_module_room_end(char *p, int64_t k);
+static const char *p_text(pbuf *b) {
+    char *t = tn_module_room((int64_t)b->len), *to = t;
+    for (p_chunk *c = b->first; c; c = c->next) {
+        memcpy(to, c->d, c->len);
+        to += c->len;
+    }
+    tn_module_room_end(t, (int64_t)b->len);
+    p_clear(b);
+    return t;
+}
+const char *fdg_process_out(void) { return p_text(&p_out); }
+const char *fdg_process_err(void) { return p_text(&p_err); }
 int64_t fdg_process_out_len(void) { return (int64_t)p_out.len; }
 const char *fdg_process_why(void) { return p_why; }
 
@@ -68,8 +129,24 @@ static void p_win_why(void) {
     size_t n = strlen(p_why);
     while (n && (p_why[n - 1] == '\n' || p_why[n - 1] == '\r' || p_why[n - 1] == '.')) p_why[--n] = 0;
 }
+// the command line, one piece after another
+typedef struct { char *d; size_t len, cap; } p_line;
+static void p_line_add(p_line *b, const char *s, size_t n) {
+    if (b->len + n + 1 > b->cap) {
+        size_t cap = b->cap ? b->cap : 256;
+        while (cap < b->len + n + 1) cap *= 2;
+        char *d = realloc(b->d, cap);
+        if (!d) return;
+        b->d = d;
+        b->cap = cap;
+    }
+    memcpy(b->d + b->len, s, n);
+    b->len += n;
+    b->d[b->len] = 0;
+}
+#define p_add p_line_add
 // one argument, quoted when it needs it (the rules of CommandLineToArgvW)
-static void p_quote(pbuf *b, const char *a) {
+static void p_quote(p_line *b, const char *a) {
     if (*a && !strpbrk(a, " \t\n\v\"")) { p_add(b, a, strlen(a)); return; }
     p_add(b, "\"", 1);
     for (const char *c = a;; c++) {
@@ -82,6 +159,7 @@ static void p_quote(pbuf *b, const char *a) {
     }
     p_add(b, "\"", 1);
 }
+#undef p_add
 typedef struct { HANDLE h; pbuf *to; const char *from; int64_t n; } p_pipe;
 static DWORD WINAPI p_reader(void *u) {
     p_pipe *p = u;
@@ -102,15 +180,14 @@ static DWORD WINAPI p_writer(void *u) {
 }
 int32_t fdg_process_run(const char *cmd, const char *args, int32_t n, const char *input, int64_t in_len) {
     tn_cap_need('p', "run a program");
-    p_out.len = p_err.len = 0;
-    p_add(&p_out, "", 0);
-    p_add(&p_err, "", 0);
+    p_clear(&p_out);
+    p_clear(&p_err);
     p_why[0] = 0;
-    pbuf line = {0};
+    p_line line = {0};
     p_quote(&line, cmd);
     const char *a = args;
     for (int32_t i = 0; i < n; i++) {
-        p_add(&line, " ", 1);
+        p_line_add(&line, " ", 1);
         p_quote(&line, a);
         a += strlen(a) + 1;
     }
@@ -210,13 +287,27 @@ int32_t fdg_process_cd(const char *dir) {
     return ok ? 0 : -1;
 }
 #else
+// A channel for stdout or stderr of the program, [0] to read: on macOS a pair of sockets with buffers of 1 MB, which
+// takes the output of a program more than twice as fast as a pipe and its 64 KB (libuv, and so Node and Bun, do the
+// same); else a pipe.
+static int p_channel(int fd[2]) {
+#ifdef __APPLE__
+    if (!socketpair(AF_UNIX, SOCK_STREAM, 0, fd)) {
+        int size = 1 << 20;
+        setsockopt(fd[0], SOL_SOCKET, SO_RCVBUF, &size, sizeof size);
+        setsockopt(fd[1], SOL_SOCKET, SO_SNDBUF, &size, sizeof size);
+        return 0;
+    }
+#endif
+    return pipe(fd);
+}
+
 // Runs cmd with the arguments in args (n of them, each ended by a zero byte), feeding it input, and keeps what it
 // writes to stdout and stderr. The exit code, 128 + the signal that ended it, or -1 if it could not start.
 int32_t fdg_process_run(const char *cmd, const char *args, int32_t n, const char *input, int64_t in_len) {
     tn_cap_need('p', "run a program");
-    p_out.len = p_err.len = 0;
-    p_add(&p_out, "", 0);
-    p_add(&p_err, "", 0);
+    p_clear(&p_out);
+    p_clear(&p_err);
     p_why[0] = 0;
     char **argv = calloc((size_t)n + 2, sizeof *argv);
     if (!argv) return -1;
@@ -227,7 +318,7 @@ int32_t fdg_process_run(const char *cmd, const char *args, int32_t n, const char
         a += strlen(a) + 1;
     }
     int in[2], out[2], err[2];
-    if (pipe(in) || pipe(out) || pipe(err)) {
+    if (pipe(in) || p_channel(out) || p_channel(err)) {
         snprintf(p_why, sizeof p_why, "%s", strerror(errno));
         free(argv);
         return -1;
@@ -279,7 +370,6 @@ int32_t fdg_process_run(const char *cmd, const char *args, int32_t n, const char
     } else {
         fcntl(in[1], F_SETFL, O_NONBLOCK);
     }
-    char buf[65536];
     int open_out = 1, open_err = 1;
     while (open_out || open_err || in[1] >= 0) {
         struct pollfd p[3];
@@ -292,14 +382,12 @@ int32_t fdg_process_run(const char *cmd, const char *args, int32_t n, const char
             break;
         }
         if (io >= 0 && p[io].revents) {
-            ssize_t m = read(out[0], buf, sizeof buf);
-            if (m > 0) p_add(&p_out, buf, (size_t)m);
-            else if (m == 0 || errno != EINTR) open_out = 0;
+            ssize_t m = p_read(&p_out, out[0]);
+            if (m <= 0 && (m == 0 || errno != EINTR)) open_out = 0;
         }
         if (ie >= 0 && p[ie].revents) {
-            ssize_t m = read(err[0], buf, sizeof buf);
-            if (m > 0) p_add(&p_err, buf, (size_t)m);
-            else if (m == 0 || errno != EINTR) open_err = 0;
+            ssize_t m = p_read(&p_err, err[0]);
+            if (m <= 0 && (m == 0 || errno != EINTR)) open_err = 0;
         }
         if (ii >= 0 && p[ii].revents) {
             ssize_t m = write(in[1], input + sent, (size_t)(in_len - sent));
