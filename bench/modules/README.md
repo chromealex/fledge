@@ -924,64 +924,64 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.0; median of 3 runs. 50 milli
 
 ## encoding
 
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.5; best of 5 runs (`--min`, other agents were running). Base64 and hex of 32 MB and back (Rust: crates base64 0.22, hex 0.4); 4 million u32 and f64 to bytes and back (numbers). Lua has neither base64 nor hex; LuaJIT has no string.pack.
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.9; best of 5 runs (`--min`, other agents were running). Base64 and hex of 32 MB and back (Rust: crates base64 0.22, hex 0.4); 4 million u32 and f64 to bytes and back (numbers: Fledge reads them out of its `[u8]` buffer with `encoding.get_le` and `get_be`, as C and Rust read theirs). Lua has neither base64 nor hex; LuaJIT has no string.pack.
 
 ASM: base64 and hex have hand-written vector code both ways (std/encoding.c): NEON on ARM64 (vld3/vst4 and table lookups for base64, vst2/vld2 for hex), AVX2 for base64 and SSE2 for hex on x86-64, chosen at start; plain C does the rest of each text and reports errors. `fledge --release no-asm` is the same program with `FLEDGE_NO_ASM=1`: base64 0.048 -> 0.030 s, hex 0.075 -> 0.032 s. `fledge` (fast build) links the same runtime library and gains as much.
 
 ### Compiled: run time, seconds
 
-<!-- chart: encoding-time unit=" s" title="encoding: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 13.8; best of 5 runs" -->
+<!-- chart: encoding-time unit=" s" title="encoding: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.9; best of 5 runs" -->
 ![encoding: run time, compiled](../charts/encoding-time.svg)
 
 | | fledge --release | fledge --release no-asm | fledge | rust | c |
 |---|---:|---:|---:|---:|---:|
-| base64 | 🟢 **0.0332** | 🔴 0.0532 | 0.0346 | 0.0361 | 0.0403 |
-| hex | 🟢 **0.0327** | 0.076 | 🟢 **0.032** | 🔴 0.41 | 0.0653 |
-| numbers | 0.0172 | 0.0206 | 🔴 0.085 | 🟢 **0.0165** | 0.0179 |
+| base64 | 🟢 **0.0183** | 🔴 0.0375 | 🟢 **0.0178** | 0.0314 | 0.0336 |
+| hex | 🟢 **0.0207** | 0.0652 | 0.0214 | 🔴 0.401 | 0.0635 |
+| numbers | 🟢 **0.0123** | 0.0144 | 🔴 0.0753 | 0.0142 | 0.0163 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: encoding-memory unit=" MB" title="encoding: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 13.8; best of 5 runs" -->
+<!-- chart: encoding-memory unit=" MB" title="encoding: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.9; best of 5 runs" -->
 ![encoding: peak memory, compiled](../charts/encoding-memory.svg)
 
 | | fledge --release | fledge --release no-asm | fledge | rust | c |
 |---|---:|---:|---:|---:|---:|
-| base64 | 🔴 182.7 | 🔴 182.7 | 🔴 182.6 | 🟢 **108.1** | 🟢 **107.9** |
-| hex | 🔴 225.3 | 🔴 225.3 | 🔴 225.3 | 137.6 | 🟢 **129.2** |
-| numbers | 🔴 92.8 | 🔴 92.8 | 🔴 92.8 | 55.3 | 🟢 **46.9** |
+| base64 | 108.0 | 108.0 | 108.0 | 108.1 | 107.8 |
+| hex | 🟢 **129.3** | 🟢 **129.3** | 🟢 **129.3** | 🔴 137.5 | 🟢 **129.2** |
+| numbers | 🟢 **47.0** | 🟢 **47.0** | 🟢 **47.0** | 🔴 55.2 | 🟢 **46.9** |
 
 ### Compiled: size of the program, KB
 
-<!-- chart: encoding-size unit=" KB" title="encoding: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 13.8; best of 5 runs" -->
+<!-- chart: encoding-size unit=" KB" title="encoding: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.9; best of 5 runs" -->
 ![encoding: program size](../charts/encoding-size.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| base64 | 70 | 72 | 🔴 446 | 🟢 **33** |
-| hex | 70 | 72 | 🔴 445 | 🟢 **33** |
-| numbers | 52 | 71 | 🔴 425 | 🟢 **33** |
+| base64 | 90 | 93 | 🔴 446 | 🟢 **33** |
+| hex | 74 | 93 | 🔴 445 | 🟢 **33** |
+| numbers | 71 | 75 | 🔴 425 | 🟢 **33** |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: encoding-interp-time unit=" s" title="encoding: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 13.8; best of 5 runs" -->
+<!-- chart: encoding-interp-time unit=" s" title="encoding: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.9; best of 5 runs" -->
 ![encoding: run time, interpreters](../charts/encoding-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| base64 | 0.0355 | 0.0365 | 0.052 | 0.0701 | 0.0735 | 🟢 **0.03** | – | 🔴 0.0875 |
-| hex | 0.0352 | 0.0368 | 0.0561 | 0.118 | 0.104 | 🟢 **0.0295** | – | 🔴 0.331 |
-| numbers | 1.56 | 0.0894 | 🔴 2.14 | 0.667 | 0.112 | 🟢 **0.0284** | 1.79 | 1.39 |
+| base64 | 🟢 **0.0212** | 0.0229 | 0.0474 | 0.0629 | 0.0663 | 0.0258 | – | 🔴 0.082 |
+| hex | 🟢 **0.0233** | 0.0247 | 0.056 | 0.116 | 0.0993 | 0.029 | – | 🔴 0.324 |
+| numbers | 0.881 | 0.0825 | 🔴 2.08 | 0.646 | 0.108 | 🟢 **0.026** | 1.77 | 1.35 |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: encoding-interp-memory unit=" MB" title="encoding: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 13.8; best of 5 runs" -->
+<!-- chart: encoding-interp-memory unit=" MB" title="encoding: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.9; best of 5 runs" -->
 ![encoding: peak memory, interpreters](../charts/encoding-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| base64 | 🔴 186.5 | 🔴 191.6 | 🟢 **117.1** | 129.0 | 139.5 | 129.4 | – | 129.0 |
-| hex | 🔴 229.2 | 🔴 235.7 | 🟢 **138.1** | 150.5 | 160.9 | 150.7 | – | 159.3 |
-| numbers | 97.4 | 103.1 | 🔴 1102.6 | 374.3 | 86.2 | 71.1 | 344.7 | 🟢 **60.9** |
+| base64 | 🟢 **114.2** | 120.8 | 🟢 **117.0** | 128.8 | 🔴 138.8 | 129.2 | – | 129.8 |
+| hex | 🟢 **135.3** | 142.8 | 🟢 **138.1** | 150.0 | 🔴 160.5 | 150.5 | – | 🔴 158.5 |
+| numbers | 🟢 **53.2** | 60.4 | 🔴 1102.3 | 373.7 | 85.1 | 71.0 | 342.2 | 59.5 |
 
 ### Size of the source: lines / tokens
 
@@ -989,7 +989,7 @@ ASM: base64 and hex have hand-written vector code both ways (std/encoding.c): NE
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | base64 | 8 / 63 | 10 / 131 | 56 / 869 | 6 / 68 | 5 / 75 | 5 / 79 | – | 5 / 49 |
 | hex | 8 / 63 | 8 / 115 | 31 / 415 | 6 / 65 | 5 / 73 | 5 / 79 | – | 5 / 51 |
-| numbers | 21 / 165 | 18 / 206 | 29 / 351 | 16 / 150 | 15 / 195 | 13 / 158 | 15 / 142 | 11 / 113 |
+| numbers | 20 / 170 | 18 / 206 | 29 / 351 | 16 / 150 | 15 / 195 | 13 / 158 | 15 / 142 | 11 / 113 |
 
 ## time
 
