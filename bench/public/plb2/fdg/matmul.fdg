@@ -1,16 +1,19 @@
-// plb2 matmul: multiply two n x n matrices (https://github.com/attractivechaos/plb2), the same loops as
-// src/c/matmul.c: rows as arrays, i-k-j order.
-use math
+// PLB2 matmul (https://github.com/attractivechaos/plb2). Rows are arrays of f64.
+
+fn append_row(rows: [[f64]], n: int) -> [f64] {
+	let row = array(n, 0.0)
+	push(rows, row)
+	return row
+}
 
 fn gen(n: int) -> [[f64]] {
 	let tmp = 1.0/f64(n)/f64(n)
 	let a: [[f64]] = []
 	for i in 0..n {
-		let row = array(n, 0.0)
+		let row = append_row(a, n)
 		for j in 0..n {
 			row[j] = tmp*f64(i-j)*f64(i+j)
 		}
-		push(a, row)
 	}
 	return a
 }
@@ -20,8 +23,26 @@ fn mul(a: [[f64]], b: [[f64]]) -> [[f64]] {
 	let m = len(b[0])
 	let p = len(b)
 	let c: [[f64]] = []
-	for i in 0..n {
-		let ci = array(m, 0.0)
+	// Share one read of b[k][j] between two rows. Each sum still visits k in order.
+	for pair in 0..n/2 {
+		let i = pair*2
+		let a0 = a[i]
+		let a1 = a[i+1]
+		let c0 = append_row(c, m)
+		let c1 = append_row(c, m)
+		for k in 0..p {
+			let bk = b[k]
+			let v0 = a0[k]
+			let v1 = a1[k]
+			for j in 0..m {
+				let v = bk[j]
+				c0[j] += v0*v
+				c1[j] += v1*v
+			}
+		}
+	}
+	for i in len(c)..n {
+		let ci = append_row(c, m)
 		let ai = a[i]
 		for k in 0..p {
 			let aik = ai[k]
@@ -30,26 +51,32 @@ fn mul(a: [[f64]], b: [[f64]]) -> [[f64]] {
 				ci[j] += aik*bk[j]
 			}
 		}
-		push(c, ci)
 	}
 	return c
 }
 
 // x with 6 digits after the point, as printf("%f")
 fn fixed6(x: f64) -> str {
-	let v = long(math.round(abs(x)*1e6))
-	let frac = str(v%1000000)
+	let scaled = abs(x)*1e6
+	var v = long(scaled)
+	let rem = scaled-f64(v)
+	// Round exact ties to even, like printf.
+	if rem>0.5||rem==0.5&&v%2!=0 {
+		v++
+	}
+	let frac = str(1000000+v%1000000)[1..]
 	var sign = ""
 	if x<0.0 {
 		sign = "-"
 	}
-	return sign+str(v/1000000)+"."+"000000"[len(frac)..]+frac
+	return sign+str(v/1000000)+"."+frac
 }
 
 fn main() {
 	var n = 1500
-	if len(args())>0 {
-		n = int(args()[0])
+	let argv = args()
+	if len(argv)>0 {
+		n = int(argv[0])
 	}
 	let c = mul(gen(n), gen(n))
 	print(fixed6(c[n>>1][n>>1]))

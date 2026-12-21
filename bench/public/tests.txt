@@ -17,6 +17,7 @@ clbg/fdg/pidigits.fdg | 30 | - | clbg/expected/pidigits-output.txt
 clbg/fdg/regexredux.fdg | 0 | clbg/expected/fasta-output.txt | clbg/expected/regexredux-output.txt
 plb2/fdg/nqueen.fdg | 8 | - | plb2/expected/nqueen-8.out
 plb2/fdg/matmul.fdg | 100 | - | plb2/expected/matmul-100.out
+plb2/check_matmul.fdg | | - | plb2/expected/matmul-cells.out
 plb2/fdg/sudoku.fdg | 1 | - | plb2/expected/sudoku-1.out
 plb2/fdg/bedcov.fdg | 10000 | - | plb2/expected/bedcov-10000.out
 kostya/fdg/bf.fdg | @kostya/expected/hello.b | - | kostya/expected/hello.out

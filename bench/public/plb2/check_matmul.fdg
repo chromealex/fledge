@@ -1,0 +1,24 @@
+// Check every cell, including the last row of odd and rectangular products.
+use fdg/matmul
+
+fn main() {
+	let a = [[1.0, -2.0, 3.0], [4.0, 1.0, 0.0], [2.0, -1.0, 2.0], [0.0, 1.0, -1.0], [-4.0, 5.0, 0.5]]
+	let b = [[0.5, 1.0], [2.0, 3.0], [1.0, -2.0]]
+	for n in 1..len(a)+1 {
+		let c = matmul.mul(a[..n], b)
+		assert len(c)==n
+		for i in 0..n {
+			assert len(c[i])==2
+			for j in 0..2 {
+				var cell = 0.0
+				for k in 0..3 {
+					cell += a[i][k]*b[k][j]
+				}
+				assert c[i][j]==cell
+			}
+		}
+	}
+	assert matmul.fixed6(-1.0/128.0)=="-0.007812"
+	assert matmul.fixed6(3.0/128.0)=="0.023438"
+	print("ok")
+}

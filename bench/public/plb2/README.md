@@ -34,8 +34,9 @@ where C and all others print 8195494005.
 `fdg/*.fdg`, the same steps as the suite's C programs:
 
 - nqueen: arrays for the masks, `<<`, `>>`, `&`, `|` on int.
-- matmul: rows as `[f64]` arrays, i-k-j loop order, `a[i][k]` and the rows lifted out of the inner loop (as the
-  suite's README recommends for languages that do not do it themselves); `%f` written by a small function.
+- matmul: rows as `[f64]` arrays. The i-k-j loop works on two rows at a time. Both use the same
+  `b[k][j]`. Each cell still gets one product for every k, in the same order. An odd last row runs alone.
+  The result is printed to six decimal places.
 - sudoku: the sparse matrix as `[u16]` arrays, the state as `[int]` arrays, one `print` per solution.
 - bedcov: intervals as structs in an array, sorted with the built-in stable `sort_by` (the Rust, Go, Java and others
   use their library sort too; the C program has its own radix sort), the explicit stack of the tree walk as an array
