@@ -1,0 +1,452 @@
+// Objects that Objective-C lends to a callback which also stores something (src/lent.rs, spec/modules/objc.md): they live on
+// when the callback keeps them in any way, else they go with their owner. Run by tests/objc.sh. A weak reference tells
+// whether an object is still alive.
+use objc
+use c
+
+extern fn init_weak(slot: ptr, o: objc.id) -> ptr = "objc_initWeak"
+extern fn load_weak(slot: ptr) -> ptr = "objc_loadWeakRetained"
+extern fn msg_block(o: objc.id, s: ptr, b: objc.id) = "objc_msgSend"
+extern fn msg_give(o: objc.id, s: ptr, d: objc.id) = "objc_msgSend"
+extern fn msg_swap(o: objc.id, s: ptr, d: objc.id) -> ptr = "objc_msgSend"
+extern fn msg_len(o: objc.id, s: ptr) -> long = "objc_msgSend"
+extern fn msg_ptr(o: objc.id, s: ptr) -> ptr = "objc_msgSend"
+extern fn msg_at(o: objc.id, s: ptr, i: long) -> ptr = "objc_msgSend"
+extern fn each_block(f: fn(objc.id, long, ptr)) -> ptr = "fdg_objc_block"
+extern fn give_block(f: fn(objc.id, objc.id)) -> ptr = "fdg_objc_block"
+extern fn swap_block(f: fn(objc.id, objc.id) -> objc.id) -> ptr = "fdg_objc_block"
+
+enum Slot {
+	Empty
+	Full(objc.id)
+}
+struct Part {
+	o: objc.id
+}
+struct Box {
+	o: objc.id
+	maybe: objc.id?
+	list: [objc.id]
+	table: {int: objc.id}
+	slot: Slot
+	part: Part
+	later: fn() -> str
+	p: ptr
+	at: long
+	n: int
+	text: str
+	log: [int]
+}
+var last: objc.id = objc.nil()
+
+fn alive(slot: ptr) -> bool {
+	return !objc.is_nil(objc.own(load_weak(slot)))
+}
+fn box() -> Box {
+	return Box { o: objc.nil(), maybe: none, list: [], table: {}, slot: Slot.Empty, part: Part { o: objc.nil() }, later: () => "", p: objc.raw(objc.nil()), at: 0, n: 0, text: "", log: [] }
+}
+// a block for enumerateObjectsUsingBlock: (made outside of lend: a function that gives C a function value frees nothing)
+fn each(f: fn(objc.id, long, ptr)) -> objc.id {
+	return objc.take(each_block(f))
+}
+// Gives f a new string, which nothing but f can keep. slot: a weak reference to it.
+fn lend(slot: ptr, f: objc.id) {
+	let a = objc.new("NSMutableArray")
+	let s = objc.send1(objc.cls("NSMutableString"), "stringWithString:", objc.nsstr("a string that is lent"))
+	objc.send1(a, "addObject:", s)
+	init_weak(slot, s)
+	msg_block(a, objc.sel("enumerateObjectsUsingBlock:"), f)
+}
+// other objects and data in the place of what was freed
+fn work() -> int {
+	var k = 0
+	for i in 0..2000 {
+		k += len(objc.text(objc.nsstr($"string {i} over the memory of objects")))
+	}
+	return k
+}
+fn is_lent(o: objc.id) -> bool {
+	return objc.text(o)=="a string that is lent"
+}
+
+// ---- kept ----
+
+fn in_field(b: Box, o: objc.id) {
+	b.o = o
+}
+fn in_option(b: Box, o: objc.id) {
+	b.maybe = o
+}
+fn in_list(b: Box, o: objc.id) {
+	push(b.list, o)
+}
+fn in_map(b: Box, o: objc.id) {
+	b.table[7] = o
+}
+fn in_enum(b: Box, o: objc.id) {
+	b.slot = Slot.Full(o)
+}
+fn in_struct(b: Box, o: objc.id) {
+	b.part = Part { o: o }
+}
+fn in_global(b: Box, o: objc.id) {
+	last = o
+}
+test "a field, an option, a list, a map, an enum, a struct and a global keep an object" {
+	let w = c.alloc(8)
+	let b = box()
+	lend(w, each((o, i, stop) => in_field(b, o)))
+	assert work()>0&&alive(w)&&is_lent(b.o)
+	lend(w, each((o, i, stop) => in_option(b, o)))
+	assert work()>0&&alive(w)
+	if let o = b.maybe {
+		assert is_lent(o)
+	} else {
+		assert false
+	}
+	lend(w, each((o, i, stop) => in_list(b, o)))
+	assert work()>0&&alive(w)&&is_lent(b.list[0])
+	lend(w, each((o, i, stop) => in_map(b, o)))
+	assert work()>0&&alive(w)&&is_lent(b.table[7])
+	lend(w, each((o, i, stop) => in_enum(b, o)))
+	assert work()>0&&alive(w)
+	match b.slot {
+		Full(o) => {
+			assert is_lent(o)
+		}
+		Empty => {
+			assert false
+		}
+	}
+	lend(w, each((o, i, stop) => in_struct(b, o)))
+	assert work()>0&&alive(w)&&is_lent(b.part.o)
+	lend(w, each((o, i, stop) => in_global(b, o)))
+	assert work()>0&&alive(w)&&is_lent(last)
+	c.free(w)
+}
+
+fn named(b: Box, o: objc.id) {
+	let x = o
+	let y = x
+	b.n += 1
+	b.o = y
+}
+fn one_path(b: Box, o: objc.id) {
+	push(b.log, 1)
+	if len(b.log)>1 {
+		b.o = o
+	}
+}
+fn level1(b: Box, o: objc.id) {
+	level2(o, b)
+}
+fn level2(o: objc.id, b: Box) {
+	if objc.is_nil(o) {
+		return
+	}
+	level3(b, 1, o)
+}
+fn level3(b: Box, n: int, o: objc.id) {
+	b.o = o
+}
+fn down(b: Box, o: objc.id, n: int) {
+	if n==0 {
+		push(b.list, o)
+	} else {
+		down(b, o, n-1)
+	}
+}
+// each calls the other, and only one of them keeps
+fn ping(b: Box, o: objc.id, n: int) {
+	if n>0 {
+		pong(b, o, n-1)
+	}
+}
+fn pong(b: Box, o: objc.id, n: int) {
+	if n==1 {
+		b.o = o
+	}
+	ping(b, o, n)
+}
+test "kept through a name, on one path, further down, by recursion" {
+	let w = c.alloc(8)
+	let b = box()
+	lend(w, each((o, i, stop) => named(b, o)))
+	assert work()>0&&alive(w)&&is_lent(b.o)
+	lend(w, each((o, i, stop) => one_path(b, o)))
+	lend(w, each((o, i, stop) => one_path(b, o)))
+	assert work()>0&&alive(w)&&is_lent(b.o)
+	lend(w, each((o, i, stop) => level1(b, o)))
+	assert work()>0&&alive(w)&&is_lent(b.o)
+	lend(w, each((o, i, stop) => down(b, o, 5)))
+	assert work()>0&&alive(w)&&is_lent(b.list[0])
+	lend(w, each((o, i, stop) => ping(b, o, 6)))
+	assert work()>0&&alive(w)&&is_lent(b.o)
+	c.free(w)
+}
+
+fn caught(b: Box, o: objc.id) {
+	b.later = () => objc.text(o)
+}
+fn by_value(b: Box, o: objc.id, f: fn(objc.id)) {
+	push(b.log, 1)
+	f(o)
+}
+interface Keeper {
+	fn keep(k: Self, o: objc.id)
+}
+impl Keeper for Box {
+	fn keep(k: Box, o: objc.id) {
+		k.o = o
+	}
+}
+impl Keeper for Part {
+	fn keep(k: Part, o: objc.id) {
+		k.o = o
+	}
+}
+fn by_interface(b: Box, o: objc.id, k: Keeper) {
+	push(b.log, 1)
+	keep(k, o)
+}
+test "kept by a function value that catches it, by one that is called, by an interface" {
+	let w = c.alloc(8)
+	let b = box()
+	lend(w, each((o, i, stop) => caught(b, o)))
+	assert work()>0&&alive(w)
+	let later = b.later
+	assert later()=="a string that is lent"
+	let to = box()
+	let f: fn(objc.id) = o => in_field(to, o)
+	lend(w, each((o, i, stop) => by_value(b, o, f)))
+	assert work()>0&&alive(w)&&is_lent(to.o)
+	let p = Part { o: objc.nil() }
+	let ks: [Keeper] = [to, p]
+	lend(w, each((o, i, stop) => by_interface(b, o, ks[1])))
+	assert work()>0&&alive(w)&&is_lent(p.o)
+	c.free(w)
+}
+
+// the same object as the result of a message, and an object that only the lent one holds
+fn itself(b: Box, o: objc.id) {
+	b.o = objc.send(o, "self")
+}
+fn retained(b: Box, o: objc.id) {
+	b.o = objc.own(objc.lend(o))
+}
+fn inner(b: Box, o: objc.id) {
+	b.o = objc.take(msg_at(o, objc.sel("objectAtIndex:"), 0))
+}
+// objc.md promises C pointers out of an object only during the callback; one that stores more than them keeps it longer
+fn pointer(b: Box, o: objc.id) {
+	push(b.log, 1)
+	b.p = msg_ptr(o, objc.sel("UTF8String"))
+}
+fn pointer_named(b: Box, o: objc.id) {
+	push(b.log, 1)
+	let p = objc.raw(o)
+	b.p = p
+}
+fn address(b: Box, o: objc.id) {
+	b.at = objc.key(o)
+	push(b.log, 1)
+}
+fn borrowed(b: Box, o: objc.id) {
+	b.o = objc.borrow(objc.raw(o))
+}
+test "kept as the result of a message, as a pointer out of it, as its address" {
+	let w = c.alloc(8)
+	let b = box()
+	lend(w, each((o, i, stop) => itself(b, o)))
+	assert work()>0&&alive(w)&&is_lent(b.o)
+	lend(w, each((o, i, stop) => retained(b, o)))
+	assert work()>0&&alive(w)&&is_lent(b.o)
+	lend(w, each((o, i, stop) => pointer(b, o)))
+	assert work()>0&&alive(w)
+	lend(w, each((o, i, stop) => pointer_named(b, o)))
+	assert work()>0&&alive(w)&&is_lent(objc.take(b.p))
+	lend(w, each((o, i, stop) => address(b, o)))
+	assert work()>0&&alive(w)
+	lend(w, each((o, i, stop) => borrowed(b, o)))
+	assert work()>0&&alive(w)&&is_lent(b.o)
+	c.free(w)
+}
+
+// an array that holds the only string, given to the callback
+fn lend_outer(outer: ptr, w: ptr, f: objc.id) {
+	let a = objc.new("NSMutableArray")
+	let mid = objc.new("NSMutableArray")
+	let s = objc.send1(objc.cls("NSMutableString"), "stringWithString:", objc.nsstr("a string that is lent"))
+	objc.send1(mid, "addObject:", s)
+	objc.send1(a, "addObject:", mid)
+	init_weak(outer, mid)
+	init_weak(w, s)
+	msg_block(a, objc.sel("enumerateObjectsUsingBlock:"), f)
+}
+test "a part of a lent object is kept without the object" {
+	let w = c.alloc(8)
+	let outer = c.alloc(8)
+	let b = box()
+	lend_outer(outer, w, each((o, i, stop) => inner(b, o)))
+	assert work()>0&&alive(w)&&is_lent(b.o)
+	assert !alive(outer)
+	c.free(w)
+	c.free(outer)
+}
+
+fn given_back(b: Box, o: objc.id) -> objc.id {
+	push(b.log, 1)
+	return o
+}
+fn swap(k: objc.id, w: ptr) -> objc.id {
+	let s = objc.send1(objc.cls("NSMutableString"), "stringWithString:", objc.nsstr("a string that is lent"))
+	init_weak(w, s)
+	return objc.take(msg_swap(k, objc.sel("swap:"), s))
+}
+test "an object that the callback gives back" {
+	let w = c.alloc(8)
+	let b = box()
+	let f: fn(objc.id, objc.id) -> objc.id = (me, o) => given_back(b, o)
+	let k = objc.subclass("NSObject", "FledgeSwap", [])?
+	objc.method(k, "swap:", "@@:@", objc.take(swap_block(f)))
+	objc.register(k)
+	let o = swap(objc.new("FledgeSwap"), w)
+	assert work()>0&&alive(w)&&is_lent(o)
+	c.free(w)
+}
+
+// threads: what another thread gets has a reference of its own
+fn says(o: objc.id) -> bool {
+	return work()>0&&is_lent(o)
+}
+fn to_channel(b: Box, o: objc.id, ch: chan[objc.id]) {
+	push(b.log, 1)
+	send(ch, o)
+}
+fn reads(ch: chan[objc.id]) -> bool {
+	if let o = receive(ch) {
+		return says(o)
+	}
+	return false
+}
+fn to_task(b: Box, o: objc.id, done: chan[bool]) {
+	push(b.log, 1)
+	let t = spawn says(o)
+	send(done, wait(t))
+}
+fn in_parallel(b: Box, o: objc.id) {
+	parallel {
+		let x = says(o)
+		let y = work()
+	}
+	if x {
+		b.n = y
+		push(b.log, 1)
+	}
+}
+test "a channel, a task and parallel lines get the object" {
+	let w = c.alloc(8)
+	let b = box()
+	let ch: chan[objc.id] = channel(4)
+	lend(w, each((o, i, stop) => to_channel(b, o, ch)))
+	assert work()>0&&alive(w)
+	let t = spawn reads(ch)
+	assert wait(t)
+	let done: chan[bool] = channel(1)
+	lend(w, each((o, i, stop) => to_task(b, o, done)))
+	if let ok = receive(done) {
+		assert ok
+	} else {
+		assert false
+	}
+	b.n = 0
+	lend(w, each((o, i, stop) => in_parallel(b, o)))
+	assert b.n>0
+	c.free(w)
+}
+
+// ---- not kept ----
+
+fn counted(b: Box, n: int) {
+	push(b.log, n)
+}
+fn asked(b: Box, o: objc.id) {
+	push(b.log, int(msg_len(o, objc.sel("length"))))
+}
+fn as_text(b: Box, o: objc.id) {
+	b.text = objc.text(o)
+}
+fn a_copy(b: Box, o: objc.id) {
+	b.o = objc.send(o, "mutableCopy")
+}
+fn asks1(b: Box, o: objc.id, n: int) {
+	if n>0 {
+		asks2(o, b, n-1)
+	}
+}
+fn asks2(o: objc.id, b: Box, n: int) {
+	asked(b, o)
+	asks1(b, o, n)
+}
+test "an object that is only asked goes with its owner" {
+	let w = c.alloc(8)
+	let b = box()
+	lend(w, each((o, i, stop) => counted(b, 3)))
+	assert !alive(w)&&b.log[0]==3
+	lend(w, each((o, i, stop) => asked(b, o)))
+	assert !alive(w)&&b.log[1]==21
+	lend(w, each((o, i, stop) => as_text(b, o)))
+	assert !alive(w)&&work()>0&&b.text=="a string that is lent"
+	lend(w, each((o, i, stop) => a_copy(b, o)))
+	assert !alive(w)&&work()>0&&is_lent(b.o)
+	lend(w, each((o, i, stop) => asks1(b, o, 4)))
+	assert !alive(w)&&len(b.log)==6
+	c.free(w)
+}
+
+// the callback takes the object away from its only owner, and then asks it
+fn after_removal(b: Box, owner: objc.id, o: objc.id) {
+	objc.send(owner, "removeAllObjects")
+	b.n = work()
+	b.text = objc.text(o)
+}
+// the same, storing nothing but numbers
+fn after_removal_plain(b: Box, owner: objc.id, o: objc.id) {
+	objc.send(owner, "removeAllObjects")
+	b.n = work()
+	if is_lent(o) {
+		b.at = 1
+	}
+}
+fn fill_owner(owner: objc.id) {
+	objc.send1(owner, "addObject:", objc.send1(objc.cls("NSMutableString"), "stringWithString:", objc.nsstr("a string that is lent")))
+}
+fn lend_first(k: objc.id, owner: objc.id, w: ptr, name: str) {
+	let p = msg_at(owner, objc.sel("objectAtIndex:"), 0)
+	init_weak(w, objc.borrow(p))
+	msg_give(k, objc.sel(name), objc.borrow(p))
+}
+test "an object that its owner lets go during the callback" {
+	let w = c.alloc(8)
+	let b = box()
+	let owner = objc.new("NSMutableArray")
+	let f: fn(objc.id, objc.id) = (me, o) => after_removal(b, owner, o)
+	let k = objc.subclass("NSObject", "FledgeGive", [])?
+	let g: fn(objc.id, objc.id) = (me, o) => after_removal_plain(b, owner, o)
+	objc.method(k, "give:", "v@:@", objc.take(give_block(f)))
+	objc.method(k, "plain:", "v@:@", objc.take(give_block(g)))
+	objc.register(k)
+	let o = objc.new("FledgeGive")
+	fill_owner(owner)
+	lend_first(o, owner, w, "give:")
+	assert b.text=="a string that is lent"
+	assert !alive(w)
+	fill_owner(owner)
+	lend_first(o, owner, w, "plain:")
+	assert b.at==1
+	assert !alive(w)
+	c.free(w)
+}
+
+fn main() {
+}

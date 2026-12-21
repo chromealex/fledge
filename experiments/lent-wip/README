@@ -1,0 +1,2 @@
+Prototype of metal-full (20 Dec), saved from its scratchpad on 21 Dec: objects that a callback gets but never stores are released
+when it returns (src/lent.rs). Not merged, not tested on main. full.patch is the change against claude/metal-keep.

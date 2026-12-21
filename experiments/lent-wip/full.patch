@@ -1,0 +1,303 @@
+diff --git a/spec/memory.md b/spec/memory.md
+index 9d52e2db..de5da3a0 100644
+--- a/spec/memory.md
++++ b/spec/memory.md
+@@ -86,8 +86,9 @@ takes one lists it in its arena and releases it when the region ends. So the rul
+ - a function or loop round that frees what it made and takes objects has an autorelease pool, drained at its end
+   after its objects; a loop or function that frees nothing has none, and objects stay as long as other data does;
+ - a copy for another thread has a reference of that thread's region;
+-- a callback from C runs in an arena of its own, so what it stores does not end with the code below it; it takes a
+-  reference of its object arguments when it may store something.
++- a callback from C runs in an arena of its own, so what it stores does not end with the code below it; when
++  it may store something, it has a reference of each object argument it uses until it returns, and for good of those
++  that it may keep (src/lent.rs).
+   Large data that it makes for an older array or map goes into a table instead of a region (tn_loose_add in
+   src/runtime.c), which frees it when a loop replaces the array or map and when their region ends. Blocks of up to
+   4 KB that an array outgrows in a callback stay until the program ends, like all that callbacks store; see the ways
+diff --git a/spec/modules/objc.md b/spec/modules/objc.md
+index bae31652..087b5f05 100644
+--- a/spec/modules/objc.md
++++ b/spec/modules/objc.md
+@@ -37,7 +37,9 @@ fn main() {
+ ```
+ 
+ Callbacks (blocks, methods): one that stores a text, list, map, struct or object in older data, or adds to an older list or
+-map, keeps all that it makes itself and every object it gets, stored or not, until the program ends. What it replaces stays
++map, keeps all that it makes itself until the program ends. An object it gets is held until it returns, and for good only
++if it may be kept: stored, returned, named by a `let`, caught, or given to a function value. A C pointer out of it (the bytes of
++an NSData) is good only until then. What it replaces stays
+ too: `g.items = []` and 500 ints each frame keep 4 KB a frame. So empty a list, `while len(g.items)>0 { pop(g.items) }`, and
+ refill it (numbers stay flat, texts still grow), and make what is only for the frame in a function that stores nothing, which
+ frees it: `g.title = $"total {total(5000)}"` (example: `fledge spec memory`).
+diff --git a/src/cgen.rs b/src/cgen.rs
+index 73d3505a..a58d7a9d 100644
+--- a/src/cgen.rs
++++ b/src/cgen.rs
+@@ -758,10 +758,13 @@ impl<'a> C<'a> {
+                     self.line("tn_objc_pool();".into());
+                 }
+             }
+-            match self.facts.back(i).clone() {
+-                fast::Back::Takes(v) => v.iter().for_each(|k| self.line(format!("tn_objc_take(v{k}, 0);"))),
+-                fast::Back::Frees => self.line("tn_cb_frees(v0);".into()),
+-                fast::Back::No => {}
++            let back = self.facts.back(i).clone();
++            back.takes.iter().for_each(|k| self.line(format!("tn_objc_take(v{k}, 0);")));
++            back.holds.iter().for_each(|k| self.line(format!("tn_cb_hold(v0, v{k});")));
++            if back.frees {
++                self.line("tn_cb_frees(v0);".into());
++            } else if !back.holds.is_empty() {
++                self.line("tn_cb_began(v0);".into());
+             }
+             self.block(&f.body);
+             if self.tidy == Some(&Ty::Void) {
+diff --git a/src/clif.rs b/src/clif.rs
+index c6354b94..714e5ca7 100644
+--- a/src/clif.rs
++++ b/src/clif.rs
+@@ -50,7 +50,7 @@ pub const RUNTIME: &[Sig] = &[
+     ("tn_keep_str", &[I, I], Some(I)), ("tn_append_in", &[I, I, I, I], Some(I)), ("tn_grow_in", &[I, I, I], None),
+     ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None),
+     ("tn_keep_new", &[I, I], Some(I)), ("tn_map_put_drop", &[I, I, I, I, I], Some(I)), ("tn_map_new_in", &[I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
+-    ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_objc_pool", &[], None), ("tn_objc_take", &[I, I], Some(I)), ("tn_cb_frees", &[I], None), ("tn_keep_obj", &[I, I], Some(I)),
++    ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_objc_pool", &[], None), ("tn_objc_take", &[I, I], Some(I)), ("tn_cb_frees", &[I], None), ("tn_cb_hold", &[I, I], None), ("tn_cb_began", &[I], None), ("tn_keep_obj", &[I, I], Some(I)),
+     ("tn_tr_enter", &[I], Some(I)), ("tn_tr_set", &[I], None), ("tn_tr_line", &[I], None),
+ ];
+ 
+@@ -673,19 +673,19 @@ impl<'a> G<'_, 'a> {
+         }
+         // a callback of Objective-C: see fast::Back
+         let at = self.p.funcs.iter().position(|g| std::ptr::eq(g, f));
+-        match at.map_or(&fast::Back::No, |i| self.env.facts.back(i)) {
+-            fast::Back::Takes(v) => {
+-                let no = self.b.ins().iconst(I, 0);
+-                for k in v {
+-                    let o = self.b.use_var(self.vars[*k]);
+-                    self.rt("tn_objc_take", &[o, no]);
+-                }
++        if let Some(back) = at.map(|i| self.env.facts.back(i).clone()) {
++            for k in back.takes {
++                let (o, no) = (self.b.use_var(self.vars[k]), self.b.ins().iconst(I, 0));
++                self.rt("tn_objc_take", &[o, no]);
++            }
++            for k in &back.holds {
++                let (me, o) = (self.b.use_var(self.vars[0]), self.b.use_var(self.vars[*k]));
++                self.rt("tn_cb_hold", &[me, o]);
+             }
+-            fast::Back::Frees => {
++            if back.frees || !back.holds.is_empty() {
+                 let me = self.b.use_var(self.vars[0]);
+-                self.rt("tn_cb_frees", &[me]);
++                self.rt(if back.frees { "tn_cb_frees" } else { "tn_cb_began" }, &[me]);
+             }
+-            fast::Back::No => {}
+         }
+         if crate::trace() {
+             let me = self.p.funcs.iter().position(|g| std::ptr::eq(g, f)).unwrap_or(0);
+diff --git a/src/fast.rs b/src/fast.rs
+index 314944e2..bb3d09fd 100644
+--- a/src/fast.rs
++++ b/src/fast.rs
+@@ -3,6 +3,7 @@
+ //! None of it may change what a program does, so most of this file finds out what code cannot do.
+ use crate::ast::*;
+ use crate::cgen::C;
++use crate::lent::Use;
+ use std::collections::HashSet;
+ 
+ /// What is known about a function or an expression.
+@@ -167,15 +168,19 @@ pub struct Facts {
+     /// which structs are values (spec/values.md)
+     values: Vals,
+     back: Vec<Back>,
++    /// what each function does with its parameters, when the program has callbacks of Objective-C
++    lent: Vec<Vec<Use>>,
+ }
+ /// A function value as a callback of Objective-C (spec/modules/objc.md), which lends it its objects.
+-#[derive(Clone, PartialEq)]
+-pub enum Back {
+-    No,
+-    /// it may keep what it gets: the region takes a reference to these parameters first (tn_objc_take)
+-    Takes(Vec<usize>),
++/// What its code does first; the closure is the first parameter.
++#[derive(Clone, Default)]
++pub struct Back {
++    /// parameters it may keep: its region takes a reference of its own (tn_objc_take)
++    pub takes: Vec<usize>,
++    /// the others it uses: when C made the call, they are held until it returns (tn_cb_hold), see src/lent.rs
++    pub holds: Vec<usize>,
+     /// it gives an object and keeps nothing: what it made is freed when it returns to C (tn_cb_frees)
+-    Frees,
++    pub frees: bool,
+ }
+ /// Looks at one function body; `calls` collects the functions it calls.
+ struct Look<'a> {
+@@ -530,15 +535,22 @@ impl Facts {
+             }
+         }
+         p.funcs.iter().for_each(|f| marks(&f.body, &mut called));
+-        let mut back = vec![Back::No; n];
++        let mut back = vec![Back::default(); n];
++        let objs = |i: usize| (0..p.funcs[i].nparams).filter(move |k| p.funcs[i].locals[*k] == Ty::Obj);
++        let lent = if (0..n).any(|i| called[i] && objs(i).next().is_some()) { crate::lent::uses(p) } else { vec![] };
+         for (i, f) in p.funcs.iter().enumerate().filter(|(i, _)| called[*i]) {
+-            if funcs[i].keeps || !stores[i].is_empty() {
+-                back[i] = Back::Takes(f.locals[..f.nparams].iter().enumerate().filter(|(_, t)| **t == Ty::Obj).map(|(k, _)| k).collect());
+-            } else if f.ret_ty == Ty::Obj && f.name.ends_with(" lambda") {
+-                back[i] = Back::Frees;
++            let keeps = funcs[i].keeps || !stores[i].is_empty();
++            let lambda = f.name.ends_with(" lambda"); // else made by conc.rs, for threads
++            for k in objs(i).filter(|k| lent[i][*k] != Use::None) {
++                if keeps && (!lambda || lent[i][k] == Use::Kept) {
++                    back[i].takes.push(k);
++                } else if lambda {
++                    back[i].holds.push(k);
++                }
+             }
++            back[i].frees = !keeps && lambda && f.ret_ty == Ty::Obj;
+         }
+-        Facts { funcs, stores, tidy, values, back }
++        Facts { funcs, stores, tidy, values, back, lent }
+     }
+     /// What is known about function `i`, and whether it frees what it made when it returns (hot reload, src/hot.rs).
+     pub fn info(&self, i: usize) -> (Info, bool) {
+@@ -554,6 +566,12 @@ impl Facts {
+         self.funcs[i].objc
+     }
+     /// What function `i` does at its start because C may call it as a callback.
++    /// Whether function i may keep an object it gets in more ways than it did in `old`: callbacks that call it
++    /// hold their objects by that (hot reload).
++    pub fn keeps_more(&self, i: usize, old: &Facts) -> bool {
++        let kept = |f: &Facts, k: usize| f.lent.get(i).is_some_and(|u| u.get(k) == Some(&Use::Kept));
++        (0..self.lent.get(i).map_or(0, Vec::len)).any(|k| kept(self, k) && !kept(old, k))
++    }
+     pub fn back(&self, i: usize) -> &Back {
+         &self.back[i]
+     }
+diff --git a/src/hot.rs b/src/hot.rs
+index c2029032..d87e8990 100644
+--- a/src/hot.rs
++++ b/src/hot.rs
+@@ -212,6 +212,9 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
+             let how = if b.keeps { "now stores into or grows data made before it was called" } else { "no longer stores into or grows data made before it was called" };
+             return Err(why("fn", &new.funcs[i].name, &format!("{how}; loops of running code free memory by that (spec/memory.md)")));
+         }
++        if fnew.keeps_more(i, &fo) {
++            return Err(why("fn", &new.funcs[i].name, "now keeps an object it gets; callbacks of Objective-C that call it hold their objects by that (spec/modules/objc.md)"));
++        }
+         if strict && (a.pure != b.pure || a.fails != b.fails || a.makes != b.makes || a.resizes != b.resizes || ta != tb) {
+             return Err(why("fn", &new.funcs[i].name, "changes data, makes memory or may fail where it did not before (or the reverse); compiled callers rely on that"));
+         }
+diff --git a/src/jit.rs b/src/jit.rs
+index 551c37fb..f8964e8e 100644
+--- a/src/jit.rs
++++ b/src/jit.rs
+@@ -22,7 +22,7 @@ runtime!(
+     tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_arr_slice, tn_insert, tn_remove_at, tn_cstr, tn_cstr_in, tn_cstr_at, tn_cstr_reset, tn_from_cstr,
+     tn_side_enter, tn_side_exit, tn_side_drop, tn_set_in, tn_use, tn_unuse, tn_keep_str, tn_append_in, tn_grow_in, tn_map_put_in, tn_alloc_in, tn_arr_new_in,
+     tn_side_enter_f, tn_side_round, tn_drop_in, tn_keep_new, tn_map_put_drop, tn_map_new_in,
+-    tn_conc, tn_tr_enter, tn_tr_set, tn_tr_line, tn_objc_pool, tn_objc_take, tn_cb_frees, tn_keep_obj,
++    tn_conc, tn_tr_enter, tn_tr_set, tn_tr_line, tn_objc_pool, tn_objc_take, tn_cb_frees, tn_cb_hold, tn_cb_began, tn_keep_obj,
+ );
+ 
+ /// Windows: the runtime functions with an i128, as Cranelift calls them there (see clif::compile)
+diff --git a/src/lib.rs b/src/lib.rs
+index 9e4532fb..c1c9338d 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -38,6 +38,7 @@ pub mod inline;
+ #[cfg(not(target_family = "wasm"))]
+ pub mod jit;
+ pub mod interp;
++pub mod lent;
+ pub mod lexer;
+ pub mod lift;
+ pub mod lint;
+diff --git a/src/runtime.c b/src/runtime.c
+index e9c8a8bf..ed88b980 100644
+--- a/src/runtime.c
++++ b/src/runtime.c
+@@ -3974,6 +3974,7 @@ TN void *tn_objc_take(void *o, int64_t own) {
+ // the result of a callback while its region ends, see tn_cb_leave
+ static void *tn_objc_hold(void *o) { tn_objc_find(); return o ? tn_objc.retain(o) : o; }
+ static void tn_objc_unhold(void *o) { if (o) tn_objc.autorelease(o); }
++static void tn_objc_unhold_now(void *o) { tn_objc.release(o); }
+ // an autorelease pool that the current region pops when it ends (a function or a loop round that uses objc)
+ TN void tn_objc_pool(void) { tn_own_big(tn_objc_push(), TN_POOL); }
+ static void tn_objc_drop(tn_bigrec *r) {
+@@ -4004,6 +4005,7 @@ static void tn_objc_unrec(tn_side *s, void *o) {
+ #else
+ static void *tn_objc_hold(void *o) { return o; }
+ static void tn_objc_unhold(void *o) { (void)o; }
++static void tn_objc_unhold_now(void *o) { (void)o; }
+ TN void *tn_objc_push(void) { return 0; }
+ TN void tn_objc_pop(void *t) { (void)t; }
+ TN void *tn_objc_take(void *o, int64_t own) { (void)own; return o; }
+@@ -4872,7 +4874,7 @@ static void tn_arena_small(tn_arena *a) { tn_arena_sized(a, 1024); }
+ // what it keeps outlives the region of the code below it. Tidy functions and loops free in it as anywhere. An arena
+ // is used again by later callbacks, of any thread; nested ones take another. The keep loops of the code below (sides)
+ // are not those of the callback. Large data that it makes for older arrays and maps: see tn_loose_add.
+-typedef struct tn_cb { struct tn_cb *next; tn_arena own, before; tn_side *sides; void *fn, *ret, *mark; sigjmp_buf *guard; int frees; } tn_cb;
++typedef struct tn_cb { struct tn_cb *next; tn_arena own, before; tn_side *sides; void *fn, *ret, *mark; sigjmp_buf *guard; int frees, nheld, held_cap; void **held; } tn_cb;
+ TN_VAR pthread_mutex_t tn_cb_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER);
+ TN_VAR tn_cb *tn_cb_spare;
+ TN_VAR __thread tn_cb *tn_cb_top;
+@@ -4910,8 +4912,26 @@ TN void tn_cb_frees(void *fn) {
+     tn_cb *c = tn_cb_top;
+     if (c && c->fn == fn) { c->frees = 1; c->fn = 0; }
+ }
++// The callback is inline function fn, which uses object o that C lent it and does not keep it (src/lent.rs): a reference
++// until it returns, as ARC has, since the callback may take the object away from its owner. Not when Fledge code calls
++// fn, whose caller has the object: tn_cb_began ends the start of the call that C made.
++TN void tn_cb_hold(void *fn, void *o) {
++    tn_cb *c = tn_cb_top;
++    if (!o || !c || c->fn != fn) return;
++    if (c->nheld == c->held_cap) {
++        void **h = realloc(c->held, (size_t)(c->held_cap * 2 + 4) * sizeof *h);
++        if (!h) tn_panic(10, 0, 0, 0);
++        c->held = h; c->held_cap = c->held_cap * 2 + 4;
++    }
++    c->held[c->nheld++] = tn_objc_hold(o);
++}
++TN void tn_cb_began(void *fn) {
++    tn_cb *c = tn_cb_top;
++    if (c && c->fn == fn) c->fn = 0;
++}
+ TN void *tn_cb_leave(void *result) {
+     tn_cb *c = tn_cb_top;
++    while (c->nheld) tn_objc_unhold_now(c->held[--c->nheld]); // a dealloc may call back, with another tn_cb
+     if (c->frees) {
+         result = tn_objc_hold(result);
+         tn_release(c->mark);
+diff --git a/tests/objc.sh b/tests/objc.sh
+index d39805e0..aaa65a61 100755
+--- a/tests/objc.sh
++++ b/tests/objc.sh
+@@ -13,8 +13,9 @@ bad=0
+ fail() { echo "FAIL $*"; bad=1; }
+ 
+ # the runtime, blocks, classes and structs by value (basic), objects released by their regions (own), in long-lived data
+-# and in callbacks (keep), data of the program that callbacks grow (grow): JIT, then both builds, a build with ASan, and `leaks`
+-for t in basic own keep grow; do
++# and in callbacks (keep), data of the program that callbacks grow (grow),
++# objects that callbacks are lent (lent): JIT, then both builds, a build with ASan, and `leaks`
++for t in basic own keep grow lent; do
+     out=$("$fledge" test "$here/objc/$t.fdg") || fail "test objc/$t: $out"
+     python3 "$here/../tools/tests_to_main.py" "$here/objc/$t.fdg" "$dir/$t.fdg"
+     "$fledge" run "$dir/$t.fdg" > "$dir/want" 2>&1 || fail "run objc/$t: $(cat "$dir/want")"
+@@ -81,6 +82,15 @@ title 60000 60000 0 11
+ local 60000 300000000 0 0
+ F
+ done
++# objects of 10 KB that callbacks get and do not keep: 370 MB if they stayed
++for mode in "" --release; do
++    "$fledge" build $mode "$here/objc/lent_memory.fdg" -o "$dir/lm" > "$dir/log" 2>&1 || { fail "build $mode objc/lent_memory: $(cat "$dir/log")"; continue; }
++    for c in unused used; do
++        out=$( { /usr/bin/time -l "$dir/lm" $c 30000; } 2>&1 | awk 'NR==1{o=$0} /maximum resident/{printf "%d %s", $1/1048576, o}')
++        read -r peak got <<< "$out"
++        [ "$got" = 300000000 ] && [ "${peak:-9999}" -lt 100 ] || fail "objc/lent_memory $mode $c: wanted 300000000 and less than 100 MB, got $out"
++    done
++done
+ "$fledge" spec objc | grep -q '^# objc: Objective-C' || fail "spec objc"
+ 
+ # the bindings generator: the file of the demo comes out again, and it compiles

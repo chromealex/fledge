@@ -1,0 +1,41 @@
+// Callbacks that store something and get a new object of 10 KB each round, unused or only asked for its length: the objects go
+// with their owner (tests/objc.sh). Usage: unused or used, ROUNDS
+use objc
+extern fn msg_give(o: objc.id, s: ptr, d: objc.id) = "objc_msgSend"
+extern fn give_block(f: fn(objc.id, objc.id)) -> ptr = "fdg_objc_block"
+extern fn msg_len(o: objc.id, s: ptr) -> long = "objc_msgSend"
+extern fn msg_zeros(o: objc.id, s: ptr, n: long) -> ptr = "objc_msgSend"
+struct Game {
+	frames: long
+	log: [int]
+}
+fn note(g: Game, n: int) {
+	g.frames += n
+	push(g.log, n)
+}
+fn used(g: Game, d: objc.id) {
+	note(g, int(msg_len(d, objc.sel("length"))))
+}
+fn give(o: objc.id, n: int) {
+	let s = objc.sel("give:")
+	let z = objc.sel("dataWithLength:")
+	for r in 0..n {
+		msg_give(o, s, objc.take(msg_zeros(objc.cls("NSMutableData"), z, 10000)))
+	}
+}
+fn main() {
+	let g = Game { frames: 0, log: [] }
+	var f: fn(objc.id, objc.id) = (o, d) => note(g, 10000)
+	if args()[0]=="used" {
+		f = (o, d) => used(g, d)
+	}
+	match objc.subclass("NSObject", "FledgeGive", []) {
+		ok(k) => {
+			objc.method(k, "give:", "v@:@", objc.take(give_block(f)))
+			objc.register(k)
+			give(objc.new("FledgeGive"), int(args()[1]))
+		}
+		err(e) => print(e)
+	}
+	print(g.frames)
+}
