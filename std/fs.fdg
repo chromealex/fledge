@@ -4,6 +4,8 @@ extern fn _list(dir: str) -> long = "fdg_fs_list"
 extern fn _text() -> str = "fdg_fs_text"
 extern fn _walk_all(dir: str) -> long = "fdg_fs_walk"
 extern fn _item(i: long) -> str = "fdg_fs_item"
+extern fn _walk_info(dir: str) -> long = "fdg_fs_walk_info"
+extern fn _item_info(i: long, out: [long]) = "fdg_fs_item_info"
 extern fn _error() -> str = "fdg_fs_error"
 extern fn _stat(path: str, out: [long]) -> int = "fdg_fs_stat"
 extern fn _kind(path: str) -> int = "fdg_fs_kind"
@@ -65,6 +67,32 @@ fn walk(dir: str) -> [str]! {
 }
 
 // a/b: `b` under `a`, with one `/` between them; an absolute b stands alone.
+// A file that walk_info found: its path and its details.
+struct Found {
+	path: str
+	info: Info
+}
+
+// The files below a folder as walk gives them, each with its details as info gives them, read while its folder is
+// open: faster than info on each path. A file that is gone before its details are read is left out.
+fn walk_info(dir: str) -> [Found]! {
+	let n = _walk_info(dir)
+	if n<0 {
+		fail(_why("list", dir))
+	}
+	let v: [long] = array(5, 0)
+	let out: [Found] = []
+	for i in 0..n {
+		_item_info(i, v)
+		push(out, Found { path: _item(i), info: _info(v) })
+	}
+	return out
+}
+
+fn _info(v: [long]) -> Info {
+	return Info { size: v[0], modified: f64(v[1])+f64(v[2])/1e9, is_dir: v[3]==2, is_file: v[3]==1, mode: int(v[4]) }
+}
+
 fn join(a: str, b: str) -> str {
 	if a==""||starts_with(b, "/") { return b }
 	if b=="" { return a }
@@ -106,7 +134,7 @@ fn info(path: str) -> Info! {
 	if _stat(path, v)!=0 {
 		fail(_why("read the details of", path))
 	}
-	return Info { size: v[0], modified: f64(v[1])+f64(v[2])/1e9, is_dir: v[3]==2, is_file: v[3]==1, mode: int(v[4]) }
+	return _info(v)
 }
 
 // Whether there is a file or folder at path.
