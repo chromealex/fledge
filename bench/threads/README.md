@@ -22,31 +22,31 @@ are noise. Go is not installed on the test machine.
   faster than rayon::join at every level; its trees live in loan arenas (bump memory), which costs ~5x the
   peak memory of Rust's Box trees that are freed one by one.
 
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.1; median of 5 runs.
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.6; median of 5 runs.
 
 ## Run time, seconds
 
-<!-- chart: threads-run-time unit=" s" title="Run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.1" -->
+<!-- chart: threads-run-time unit=" s" title="Run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.6" -->
 | | fledge --release | fledge --release, 1 thread | fledge | rust rayon | rust rayon, 1 thread | rust std::thread | rust std mpsc | rust crossbeam | go |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| psum | 0.165 | 🔴 2.76 | 0.25 | 🟢 **0.141** | 🔴 2.77 | 🟢 **0.143** | – | – | – |
-| pmap | 0.0413 | 🔴 0.0843 | 0.0415 | 0.0508 | 🔴 0.086 | 🟢 **0.0394** | – | – | – |
-| pipe | 🟢 **0.217** | 0.224 | 0.251 | – | – | – | 🔴 1.84 | 0.396 | – |
-| ptree | 🟢 **0.0429** | 0.214 | 0.0493 | 0.304 | 🔴 0.579 | 0.301 | – | – | – |
+| psum | 🟢 **0.158** | 🔴 2.75 | 0.23 | 🟢 **0.155** | 🔴 2.74 | 0.17 | – | – | – |
+| pmap | 0.0397 | 0.0937 | 🟢 **0.0362** | 0.0451 | 🔴 0.0993 | 0.0417 | – | – | – |
+| pipe | 🟢 **0.191** | 0.202 | 0.24 | – | – | – | 🔴 1.8 | 0.445 | – |
+| ptree | 🟢 **0.0429** | 0.167 | 0.0499 | 0.296 | 🔴 0.567 | 0.303 | – | – | – |
 
 ## Peak memory, MB
 
-<!-- chart: threads-memory unit=" MB" title="Peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.1" -->
+<!-- chart: threads-memory unit=" MB" title="Peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.6" -->
 | | fledge --release | fledge --release, 1 thread | fledge | rust rayon | rust rayon, 1 thread | rust std::thread | rust std mpsc | rust crossbeam | go |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| psum | 1.9 | 🟢 **1.2** | 1.9 | 🔴 3.0 | 1.5 | 2.5 | – | – | – |
-| pmap | 383.5 | 382.7 | 383.5 | 384.5 | 383.0 | 384.1 | – | – | – |
-| pipe | 🔴 1.8 | 🔴 1.8 | 🔴 1.8 | – | – | – | 🟢 **1.7** | 🟢 **1.7** | – |
-| ptree | 🔴 143.9 | 73.3 | 🔴 146.6 | 🟢 **24.6** | 25.5 | 27.3 | – | – | – |
+| psum | 2.2 | 🟢 **1.2** | 2.2 | 🔴 3.0 | 1.5 | 2.2 | – | – | – |
+| pmap | 383.6 | 382.7 | 383.8 | 384.6 | 383.0 | 384.0 | – | – | – |
+| pipe | 🔴 1.8 | 🔴 1.8 | 🟢 **1.7** | – | – | – | 🟢 **1.7** | 🔴 1.8 | – |
+| ptree | 🔴 161.7 | 73.3 | 🔴 163.8 | 🟢 **22.4** | 27.9 | 23.9 | – | – | – |
 
 ## Size of the source: tokens (o200k_base)
 
-<!-- chart: threads-tokens unit="" title="Size of the source: tokens (o200k_base)" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.1" -->
+<!-- chart: threads-tokens unit="" title="Size of the source: tokens (o200k_base)" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 11.8" -->
 | | fledge --release | rust rayon | rust std::thread | rust std mpsc | rust crossbeam |
 |---|---:|---:|---:|---:|---:|
 | psum | 🟢 **139** | 146 | 🔴 309 | – | – |

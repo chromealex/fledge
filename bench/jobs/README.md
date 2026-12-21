@@ -21,31 +21,31 @@ tables below. Run it with `job --bench`.
 Notes: the ecs programs keep the shared setup of the frame (components, systems, the formula of an item, the checksum)
 in a library that the tokens do not count, the same in both languages: rust/src/lib.rs and ecslib.fdg. The tokens are
 those of the program itself: ecs.fdg, rust/src/bin/ecs_*.rs and cpp/ecs.cpp (one file, which counts all of it).
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 26.9; 5 runs.
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 17.2; 5 runs.
 
 ## Run time, seconds
 
-<!-- chart: jobs-run-time unit=" s" title="Run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 26.9" -->
+<!-- chart: jobs-run-time unit=" s" title="Run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 17.2" -->
 | | fledge --release | fledge --release, 1 thread | fledge | rust rayon | rust rayon, systems in turn | rust crossbeam | c++ threads |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| ecs | 0.7 | 🟢 **0.38** | 0.759 | 1.81 | 🔴 2.71 | – | 1.49 |
-| move | 🟢 **0.0137** | 0.0158 | 🟢 **0.0134** | – | – | 🔴 0.258 | – |
-| hist | 🔴 0.77 | 🟢 **0.0439** | 0.643 | 0.617 | – | – | – |
-| ring | 🟢 **0.155** | – | 0.197 | – | – | 🔴 0.412 | – |
+| ecs | 0.711 | 🟢 **0.368** | 1.11 | 1.75 | 🔴 2.83 | – | 1.39 |
+| move | 🟢 **0.00586** | 0.00787 | 🟢 **0.00582** | – | – | 🔴 0.19 | – |
+| hist | 🔴 0.575 | 🟢 **0.0401** | 0.43 | 0.49 | – | – | – |
+| ring | 🟢 **0.168** | – | 0.227 | – | – | 🔴 0.443 | – |
 
 ## Peak memory, MB
 
-<!-- chart: jobs-memory unit=" MB" title="Peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 26.9" -->
+<!-- chart: jobs-memory unit=" MB" title="Peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 17.2" -->
 | | fledge --release | fledge --release, 1 thread | fledge | rust rayon | rust rayon, systems in turn | rust crossbeam | c++ threads |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| ecs | 🔴 16.2 | 🟢 **14.5** | 🔴 16.2 | 15.7 | 15.5 | – | 15.0 |
-| move | 2.3 | 🟢 **2.2** | 🟢 **2.2** | – | – | 🔴 293.4 | – |
-| hist | 2.3 | 🟢 **1.2** | 2.0 | 🔴 3.0 | – | – | – |
+| ecs | 🔴 16.5 | 🟢 **14.7** | 🔴 16.7 | 15.5 | 15.2 | – | 🟢 **14.9** |
+| move | 🟢 **1.5** | 1.6 | 🟢 **1.5** | – | – | 🔴 193.3 | – |
+| hist | 2.2 | 🟢 **1.2** | 2.2 | 🔴 3.2 | – | – | – |
 | ring | 🟢 **1.4** | – | 🟢 **1.4** | – | – | 🔴 1.5 | – |
 
 ## Size of the source: tokens
 
-<!-- chart: jobs-tokens unit="" title="Size of the source: tokens" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 26.9" -->
+<!-- chart: jobs-tokens unit="" title="Size of the source: tokens" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 17.2" -->
 | | fledge --release | rust rayon | rust rayon, systems in turn | rust crossbeam | c++ threads |
 |---|---:|---:|---:|---:|---:|
 | ecs | 🟢 **174** | 454 | 276 | – | 🔴 1068 |
