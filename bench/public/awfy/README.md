@@ -47,7 +47,8 @@ versions class by class and method by method:
 - Permute passes the same array to each recursive call. Each frame computes the last index once.
   A full traversal visits 8,660 calls, executes 10,078 swaps and checks 5,040 permutations.
 - Queens creates its benchmark object inside each inner iteration. The four arrays are still allocated for each
-  of the ten searches. The object and its arrays can be reclaimed as soon as the count and checksum are checked.
+  of the ten searches. The search reads the three availability arrays through local references.
+  It tests the row and both diagonals in the same order. The object and its arrays can be reclaimed as soon as the count and checksum are checked.
 - Towers passes the optional disk link from pop to push. The same link moves between piles.
   Each move still detaches the disk, checks its size, links it to the new pile and increments the count.
 - Each benchmark is its own program with the suite's harness (run.py): `<name>.fdg ITERATIONS INNER` runs
@@ -75,6 +76,10 @@ this setup and the original result checks.
 The December 21 results use interleaved rounds. Each round visits every remaining program once.
 The order reverses in the next round. Compiled programs and interpreters use different input sizes.
 
+- [Queens](queens-all-21dec.jsonl) used up to six rounds for both groups at `03ab0c37`.
+  The binary reports `73c00a96e2` because it was built before committing the compiler change.
+  Each launch records elapsed time, process CPU time and peak memory. Other applications
+  ran during the measurement. Run `python3 bench/public/awfy/bench.py measure --interleave 6 Queens` to repeat it.
 - [Towers](towers-cpu-21dec.jsonl), [List](list-cpu-21dec.jsonl),
   [DeltaBlue](deltablue-cpu-21dec.jsonl) and [Json](json-cpu-21dec.jsonl)
   used six rounds for compiled programs. Their interpreter results keep the original dates.
@@ -122,7 +127,7 @@ The compiler used for these two runs was built at `2845b4ea`.
 
 ### compiled: run time, seconds
 
-<!-- chart: public-awfy-compiled-time unit=" s" title="Are We Fast Yet, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 9-47, best of 3–6, measured under load" -->
+<!-- chart: public-awfy-compiled-time unit=" s" title="Are We Fast Yet, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 9-46, best of 3–6, measured under load" -->
 ![Are We Fast Yet, compiled: run time, seconds](../../charts/public-awfy-compiled-time.svg)
 
 | | Fledge release | Fledge fast | C++ | Java | C# |
@@ -137,14 +142,14 @@ The compiler used for these two runs was built at `2845b4ea`.
 | Mandelbrot 10 x 500 | 0.391 | 0.453 | 🟢 **0.375** | 🔴 0.502 | 0.472 |
 | NBody 10 x 250000 | 0.0721 | 0.101 | 🟢 **0.0595** | 0.153 | 🔴 0.418 |
 | Permute 10 x 1000 | 🟢 **0.194** | 0.294 | 🟢 **0.199** | 0.358 | 🔴 0.403 |
-| Queens 10 x 1000 | 0.14 | 0.338 | 🟢 **0.108** | 0.264 | 🔴 0.361 |
+| Queens 10 x 1000 | 🟢 **0.113** | 0.191 | 🟢 **0.111** | 0.267 | 🔴 0.378 |
 | Sieve 10 x 3000 | 🟢 **0.301** | 0.464 | 0.345 | 🔴 0.483 | 0.429 |
 | Storage 10 x 1000 | 🟢 **0.252** | 0.752 | 🔴 3.51 | 0.633 | 0.699 |
 | Towers 10 x 600 | 0.128 | 0.317 | 🟢 **0.0984** | 0.18 | 🔴 0.4 |
 
 ### compiled: peak memory, MB
 
-<!-- chart: public-awfy-compiled-memory unit=" MB" title="Are We Fast Yet, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 9-47, best of 3–6, measured under load" -->
+<!-- chart: public-awfy-compiled-memory unit=" MB" title="Are We Fast Yet, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 9-46, best of 3–6, measured under load" -->
 ![Are We Fast Yet, compiled: peak memory, MB](../../charts/public-awfy-compiled-memory.svg)
 
 | | Fledge release | Fledge fast | C++ | Java | C# |
@@ -159,14 +164,14 @@ The compiler used for these two runs was built at `2845b4ea`.
 | Mandelbrot 10 x 500 | 1.3 | 1.3 | 🟢 **1.2** | 🔴 38 | 36.7 |
 | NBody 10 x 250000 | 🟢 **1.3** | 🟢 **1.3** | 🟢 **1.3** | 🔴 41.8 | 36.2 |
 | Permute 10 x 1000 | 🟢 **1.8** | 🟢 **1.8** | 2.1 | 🔴 40.4 | 38 |
-| Queens 10 x 1000 | 🟢 **1.3** | 🟢 **1.3** | 1.7 | 🔴 54.4 | 45.8 |
+| Queens 10 x 1000 | 🟢 **1.3** | 🟢 **1.3** | 1.7 | 🔴 54.5 | 46.2 |
 | Sieve 10 x 3000 | 2 | 2 | 🟢 **1.2** | 🔴 167 | 45.6 |
 | Storage 10 x 1000 | 🟢 **1.7** | 🟢 **1.7** | 8.1 | 🔴 249 | 46.1 |
 | Towers 10 x 600 | 4 | 4 | 🟢 **1.7** | 🔴 42.6 | 39.1 |
 
 ### interpreters: run time, seconds
 
-<!-- chart: public-awfy-interp-time unit=" s" title="Are We Fast Yet, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 9-47, best of 3–5, measured under load" -->
+<!-- chart: public-awfy-interp-time unit=" s" title="Are We Fast Yet, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 9-46, best of 3–6, measured under load" -->
 ![Are We Fast Yet, interpreters: run time, seconds](../../charts/public-awfy-interp-time.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | Ruby | Lua | LuaJIT |
@@ -181,14 +186,14 @@ The compiler used for these two runs was built at `2845b4ea`.
 | Mandelbrot 1 x 500 | 0.206 | 0.0654 | 0.134 | 0.0809 | 🔴 1.24 | 0.12 | 1.04 | 0.384 | 🟢 **0.0525** |
 | NBody 1 x 250000 | 0.162 | 🟢 **0.0194** | 0.0568 | 0.0431 | 🔴 1.54 | 0.0924 | 0.523 | 0.62 | 0.0297 |
 | Permute 1 x 1000 | 0.311 | 0.0474 | 0.11 | 0.0775 | 🔴 3.47 | 0.212 | 0.415 | 0.987 | 🟢 **0.0456** |
-| Queens 1 x 1000 | 0.314 | 🟢 **0.0593** | 0.119 | 0.0777 | 🔴 1.56 | 0.135 | 0.34 | 0.67 | 0.0723 |
+| Queens 1 x 1000 | 0.126 | 🟢 **0.0367** | 0.117 | 0.0744 | 🔴 1.58 | 0.144 | 0.334 | 0.68 | 0.0532 |
 | Sieve 1 x 3000 | 0.313 | 🟢 **0.0644** | 0.142 | 0.142 | 🔴 2.59 | 0.138 | 0.822 | 0.832 | 0.0741 |
 | Storage 1 x 1000 | 0.475 | 🟢 **0.12** | 0.157 | 0.13 | 🔴 2.15 | 0.48 | 0.67 | 1.6 | 0.495 |
 | Towers 1 x 600 | 0.301 | 0.0556 | 0.115 | 🟢 **0.0543** | 🔴 1.96 | 0.197 | 0.312 | 0.77 | 🟢 **0.0537** |
 
 ### interpreters: peak memory, MB
 
-<!-- chart: public-awfy-interp-memory unit=" MB" title="Are We Fast Yet, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 9-47, best of 3–5, measured under load" -->
+<!-- chart: public-awfy-interp-memory unit=" MB" title="Are We Fast Yet, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-20 to 2026-12-21, load 9-46, best of 3–6, measured under load" -->
 ![Are We Fast Yet, interpreters: peak memory, MB](../../charts/public-awfy-interp-memory.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | Ruby | Lua | LuaJIT |
@@ -203,7 +208,7 @@ The compiler used for these two runs was built at `2845b4ea`.
 | Mandelbrot 1 x 500 | 6.4 | 8.6 | 🔴 42.5 | 31.2 | 9.3 | 32.3 | 15.3 | 🟢 **1.5** | 1.7 |
 | NBody 1 x 250000 | 6.7 | 9 | 🔴 42.9 | 🔴 43.2 | 9 | 32.5 | 14.6 | 🟢 **1.5** | 1.7 |
 | Permute 1 x 1000 | 6.4 | 8.6 | 🔴 41.2 | 31.6 | 9.7 | 39 | 16.5 | 2.3 | 🟢 **1.9** |
-| Queens 1 x 1000 | 6.5 | 8.8 | 🔴 45.3 | 38.4 | 9.2 | 34.2 | 16.3 | 2.3 | 🟢 **1.9** |
+| Queens 1 x 1000 | 6.7 | 8.8 | 🔴 45.2 | 37.9 | 9.2 | 34.4 | 16.4 | 2.3 | 🟢 **1.9** |
 | Sieve 1 x 3000 | 7.3 | 8.5 | 45.3 | 46.6 | 11.2 | 35.2 | 🔴 125 | 8 | 🟢 **3.3** |
 | Storage 1 x 1000 | 7.7 | 9.8 | 58.3 | 54.7 | 9.5 | 🔴 146 | 17.1 | 22.5 | 🟢 **4.3** |
 | Towers 1 x 600 | 6.8 | 8.7 | 🔴 42.3 | 34.3 | 9 | 39.2 | 16.8 | 2.1 | 🟢 **2** |
@@ -232,8 +237,8 @@ The compiler used for these two runs was built at `2845b4ea`.
 | NBody interp | 2026-12-21 03:07 | 🔴 12.0 | 🟢 **8.6** |
 | Permute compiled | 2026-12-21 02:17 | 🟢 **26.4** | 🔴 31.1 |
 | Permute interp | 2026-12-21 02:17 | 🟢 **26.4** | 🔴 31.1 |
-| Queens compiled | 2026-12-21 00:38 | 46.7 | 46.3 |
-| Queens interp | 2026-12-21 00:38 | 46.7 | 46.3 |
+| Queens compiled | 2026-12-21 07:34 | 46.3 | 45.4 |
+| Queens interp | 2026-12-21 07:34 | 46.3 | 45.4 |
 | Sieve compiled | 2026-12-21 00:39 | 🔴 46.1 | 🟢 **43.4** |
 | Sieve interp | 2026-12-21 00:39 | 🔴 46.1 | 🟢 **43.4** |
 | Storage compiled | 2026-12-20 21:38 | 🔴 14.8 | 🟢 **13.2** |

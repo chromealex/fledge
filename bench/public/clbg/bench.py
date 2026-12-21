@@ -418,6 +418,12 @@ def load():
     return os.getloadavg()[0]
 
 
+def input_label(task, mode):
+    cfg = TASKS[task]
+    size, source = ("full", "input") if mode == "compiled" else ("interp", "interp_input")
+    return f"{task} {cfg[size] or 'fasta ' + str(cfg[source])}"
+
+
 def measure(tasks, runs, only=None):
     launcher()
     cmds = prepare(tasks)
@@ -433,6 +439,7 @@ def measure(tasks, runs, only=None):
                                      ("interp", INTERP_COLS, cfg.get("interp_input"), "interp")):
             if only and key != only:
                 continue
+            r[key + "_label"] = input_label(task, key)
             stdin = input_file(inp)
             for col in cols:
                 if not cmds[task].get(col):
@@ -483,8 +490,8 @@ def tables():
     """the results part of README.md, and the summary of wins, ties and losses in results.json"""
     res = json.load(open(os.path.join(HERE, "results.json")))
     order = [t for t in TASKS if t in res]
-    label = {t: f"{t} {TASKS[t]['full'] or 'fasta ' + str(TASKS[t]['input'])}" for t in order}
-    ilabel = {t: f"{t} {TASKS[t]['interp'] or 'fasta ' + str(TASKS[t]['interp_input'])}" for t in order}
+    label = {t: res[t].get("compiled_label", input_label(t, "compiled")) for t in order}
+    ilabel = {t: res[t].get("interp_label", input_label(t, "interp")) for t in order}
     loads = [res[t]["load_before"] for t in order] + [res[t]["load_after"] for t in order]
     dates = sorted(res[t]["date"] for t in order)
     cap = f"M3 Ultra, macOS {platform.mac_ver()[0]}, {dates[0][:10]}, load {min(loads):.0f}-{max(loads):.0f}, best of 5"

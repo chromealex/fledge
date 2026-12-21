@@ -50,7 +50,8 @@
    }
   },
   "interp": {},
-  "load_after": 9.9
+  "load_after": 9.9,
+  "compiled_label": "nbody 50000000"
  },
  "fannkuchredux": {
   "date": "2026-12-18 19:25",
@@ -103,7 +104,8 @@
    }
   },
   "interp": {},
-  "load_after": 10.1
+  "load_after": 10.1,
+  "compiled_label": "fannkuchredux 12"
  },
  "spectralnorm": {
   "date": "2026-12-18 20:32",
@@ -156,7 +158,8 @@
    }
   },
   "interp": {},
-  "load_after": 11.2
+  "load_after": 11.2,
+  "compiled_label": "spectralnorm 5500"
  },
  "binarytrees": {
   "date": "2026-12-18 20:33",
@@ -209,7 +212,8 @@
    }
   },
   "interp": {},
-  "load_after": 15.5
+  "load_after": 15.5,
+  "compiled_label": "binarytrees 21"
  },
  "mandelbrot": {
   "date": "2026-12-18 20:36",
@@ -262,7 +266,8 @@
    }
   },
   "interp": {},
-  "load_after": 17.1
+  "load_after": 17.1,
+  "compiled_label": "mandelbrot 16000"
  },
  "fasta": {
   "date": "2026-12-18 20:38",
@@ -315,7 +320,8 @@
    }
   },
   "interp": {},
-  "load_after": 11.4
+  "load_after": 11.4,
+  "compiled_label": "fasta 25000000"
  },
  "knucleotide": {
   "date": "2026-12-18 20:39",
@@ -363,7 +369,8 @@
    }
   },
   "interp": {},
-  "load_after": 14.1
+  "load_after": 14.1,
+  "compiled_label": "knucleotide fasta 25000000"
  },
  "revcomp": {
   "date": "2026-12-18 20:40",
@@ -416,7 +423,8 @@
    }
   },
   "interp": {},
-  "load_after": 9.1
+  "load_after": 9.1,
+  "compiled_label": "revcomp fasta 100000000"
  },
  "pidigits": {
   "date": "2026-12-18 20:43",
@@ -464,7 +472,8 @@
    }
   },
   "interp": {},
-  "load_after": 8.2
+  "load_after": 8.2,
+  "compiled_label": "pidigits 10000"
  },
  "regexredux": {
   "date": "2026-12-18 20:44",
@@ -517,6 +526,7 @@
    }
   },
   "interp": {},
-  "load_after": 12.0
+  "load_after": 12.0,
+  "compiled_label": "regexredux fasta 5000000"
  }
 }

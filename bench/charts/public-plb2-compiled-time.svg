@@ -35,14 +35,14 @@
 <rect x="170" y="328" width="440.0" height="13" rx="2" fill="#7a5cad"/><text x="615.0" y="339">2.3 s</text>
 <rect x="170" y="344" width="95.5" height="13" rx="2" fill="#c4473a"/><text x="270.5" y="355">0.499 s</text>
 <text x="160" y="443.0" text-anchor="end" font-weight="600">sudoku 200 x 20</text>
-<rect x="170" y="374" width="101.8" height="13" rx="2" fill="#f76707"/><text x="276.8" y="385">1.72 s</text>
-<rect x="170" y="390" width="133.7" height="13" rx="2" fill="#ffc078"/><text x="308.7" y="401">2.26 s</text>
-<rect x="170" y="406" width="82.3" height="13" rx="2" fill="#6c86c4"/><text x="257.3" y="417" font-weight="600">1.39 s</text>
-<rect x="170" y="422" width="87.6" height="13" rx="2" fill="#9c7b6b"/><text x="262.6" y="433">1.48 s</text>
-<rect x="170" y="438" width="105.9" height="13" rx="2" fill="#6aa6c0"/><text x="280.9" y="449">1.79 s</text>
-<rect x="170" y="454" width="124.3" height="13" rx="2" fill="#c99a2e"/><text x="299.3" y="465">2.1 s</text>
-<rect x="170" y="470" width="156.8" height="13" rx="2" fill="#7a5cad"/><text x="331.8" y="481">2.65 s</text>
-<rect x="170" y="486" width="90.5" height="13" rx="2" fill="#c4473a"/><text x="265.5" y="497">1.53 s</text>
+<rect x="170" y="374" width="82.3" height="13" rx="2" fill="#f76707"/><text x="257.3" y="385" font-weight="600">1.31 s</text>
+<rect x="170" y="390" width="114.3" height="13" rx="2" fill="#ffc078"/><text x="289.3" y="401">1.82 s</text>
+<rect x="170" y="406" width="109.9" height="13" rx="2" fill="#6c86c4"/><text x="284.9" y="417">1.75 s</text>
+<rect x="170" y="422" width="118.1" height="13" rx="2" fill="#9c7b6b"/><text x="293.1" y="433">1.88 s</text>
+<rect x="170" y="438" width="155.1" height="13" rx="2" fill="#6aa6c0"/><text x="330.1" y="449">2.47 s</text>
+<rect x="170" y="454" width="179.6" height="13" rx="2" fill="#c99a2e"/><text x="354.6" y="465">2.86 s</text>
+<rect x="170" y="470" width="229.2" height="13" rx="2" fill="#7a5cad"/><text x="404.2" y="481">3.65 s</text>
+<rect x="170" y="486" width="132.5" height="13" rx="2" fill="#c4473a"/><text x="307.5" y="497">2.11 s</text>
 <text x="160" y="585.0" text-anchor="end" font-weight="600">bedcov 1,000,000</text>
 <rect x="170" y="516" width="177.4" height="13" rx="2" fill="#f76707"/><text x="352.4" y="527">1.51 s</text>
 <rect x="170" y="532" width="215.1" height="13" rx="2" fill="#ffc078"/><text x="390.1" y="543">1.83 s</text>
@@ -51,5 +51,5 @@
 <rect x="170" y="596" width="215.1" height="13" rx="2" fill="#c99a2e"/><text x="390.1" y="607">1.83 s</text>
 <rect x="170" y="612" width="149.2" height="13" rx="2" fill="#7a5cad"/><text x="324.2" y="623">1.27 s</text>
 <rect x="170" y="628" width="136.3" height="13" rx="2" fill="#c4473a"/><text x="311.3" y="639">1.16 s</text>
-<text class="m" x="700" y="702" text-anchor="end" font-size="10">M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 12-33, best of 4–5, measured under load</text>
+<text class="m" x="700" y="702" text-anchor="end" font-size="10">M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 12-58, best of 3–5, measured under load</text>
 </svg>

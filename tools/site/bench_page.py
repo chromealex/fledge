@@ -114,8 +114,10 @@ def chart(group, key, heading, tests, link):
     suites = [[t for t in s["tests"] if t in ids] for s in m.get("suites") or group["suites"]]
     suite_of = {t: k for k, s in enumerate(suites) for t in s}
     log, lo, hi, tk = ticks([v for _, l in langs for v in series[l["id"]] if v])
-    step = max(44, min(150, (866 - PAD - GAP * (len(suites) - 1)) / len(ids)))
-    xs = [round(PAD + step * (k + 0.5) + GAP * suite_of.get(t, 0), 1) for k, t in enumerate(ids)]
+    # Public labels include the size of the input. Leave room for the first rotated label.
+    pad = 90 if "mode" in group else PAD
+    step = max(44, min(150, (866 - pad - GAP * (len(suites) - 1)) / len(ids)))
+    xs = [round(pad + step * (k + 0.5) + GAP * suite_of.get(t, 0), 1) for k, t in enumerate(ids)]
     w = round(xs[-1] + step / 2)
     y = lambda v: round(TOP + H * (1 - ((math.log(v / lo) / math.log(hi / lo)) if log else (v - lo) / (hi - lo))), 1)
     full = TOP + H + BOTTOM
@@ -158,7 +160,7 @@ def chart(group, key, heading, tests, link):
     measured = "" if key == "tokens" else " ".join(f'{s["name"][0].upper() + s["name"][1:]}: {s["measured"]}.' for s, has in zip(m.get("suites") or group["suites"], suites) if has)
     source = ", ".join(f'<a href="{esc(link(s))}">{esc(s)}</a>' for s in m["source"])
     runs = group.get("thread_runs", {}) if key == "cpu" else {}
-    dates = [runs.get(t, {}).get("date") for t in ids]
+    dates = [runs.get(t, {}).get("date") or tests[t].get("date") for t in ids]
     old = [t in group.get("old_tests", []) and key in ("cpu", "memory") for t in ids]
     warning = ""
     if any(old):
@@ -216,7 +218,8 @@ def public_panel(summary, link):
     out = ['<section id="public" class="panel"><h2>Public suites</h2>',
            '<p>Compare elapsed time, peak memory and, where recorded, process CPU time. Each row scores run time against the fastest '
            'other language on each task. Missing results do not count. The ports can use different algorithms. '
-           'Input sizes can differ between the compiled and interpreter tables.</p>',
+           'Input sizes can differ between the compiled and interpreter tables. '
+           'Select a point to see its input and measurement date.</p>',
            '<p class="note">Preliminary measurements on a shared Mac. The December 18 clock could be off by '
            '50–120 ms per run. Translated Ruby runs are omitted. '
            f'<a href="{esc(link("bench/public/README.md"))}">Sources and porting rules</a></p>']

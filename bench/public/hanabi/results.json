@@ -102,7 +102,9 @@
    }
   },
   "under_load": true,
-  "load_after": 47.2
+  "load_after": 47.2,
+  "compiled_label": "nsieve 12",
+  "interp_label": "nsieve 10"
  },
  "merkletrees": {
   "date": "2026-12-18 17:55",
@@ -197,7 +199,9 @@
    }
   },
   "under_load": true,
-  "load_after": 24.2
+  "load_after": 24.2,
+  "compiled_label": "merkletrees 17",
+  "interp_label": "merkletrees 15"
  },
  "lru": {
   "date": "2026-12-20 18:44",
@@ -298,7 +302,9 @@
   },
   "native": true,
   "under_load": true,
-  "load_after": 50.7
+  "load_after": 50.7,
+  "compiled_label": "lru 1000 3000000",
+  "interp_label": "lru 100 500000"
  },
  "coro-prime-sieve": {
   "date": "2026-12-18 18:01",
@@ -388,6 +394,8 @@
    }
   },
   "under_load": true,
-  "load_after": 89.1
+  "load_after": 89.1,
+  "compiled_label": "coro-prime-sieve 1000",
+  "interp_label": "coro-prime-sieve 1000"
  }
 }

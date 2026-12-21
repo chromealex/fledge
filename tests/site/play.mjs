@@ -94,12 +94,22 @@ try {
 					return ordered;
 				});
 			}));
+		let inputs = true;
 		const cpuCharts = page.locator('#public [data-chart$="-process"]');
 		for (const section of await cpuCharts.all()) {
 			const id = await section.getAttribute("data-chart");
 			await page.goto(at.split("#")[0] + "#" + id);
 			await section.locator(".plot").waitFor({ state: "visible", timeout: T });
 			await section.locator('button[data-id="fledge"]').waitFor({ state: "visible", timeout: T });
+			await section.locator(".scroll").press("Home");
+			const datum = await section.locator("script").evaluate(el => JSON.parse(el.textContent));
+			const header = await section.locator(".tip strong").textContent();
+			const fits = await section.locator(".area").evaluate(svg => {
+				const bounds = svg.getBoundingClientRect();
+				const label = svg.querySelector(".xaxis text").getBoundingClientRect();
+				return label.left >= bounds.left && label.bottom <= bounds.bottom;
+			});
+			inputs &&= fits && !!datum.dates[0] && header === datum.tests[0] + " · " + datum.dates[0];
 		}
 		await page.goto(at.split("#")[0] + "#public-hanabi-interp-memory");
 		await page.waitForSelector("#public-hanabi-interp-memory", { timeout: T });
@@ -107,8 +117,8 @@ try {
 		const plain = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
 		await plain.goto(at, { timeout: T });
 		const all = (await Promise.all((await plain.locator(".panel").all()).map(x => x.isVisible()))).every(Boolean);
-		const ok = suites && first && repeats && linked && channels && byLink === "memory" && byKey === "tokens #tokens" && !off && tip.includes("Fledge") && all;
-		console.log(JSON.stringify({ name: "bench", mode: "tabs", exit: ok ? 0 : 1, out: ok ? "" : JSON.stringify({ byLink, byKey, off, tip, all, channels, suites, first, repeats, linked }), state: "done" }));
+		const ok = suites && first && repeats && inputs && linked && channels && byLink === "memory" && byKey === "tokens #tokens" && !off && tip.includes("Fledge") && all;
+		console.log(JSON.stringify({ name: "bench", mode: "tabs", exit: ok ? 0 : 1, out: ok ? "" : JSON.stringify({ byLink, byKey, off, tip, all, channels, suites, first, repeats, inputs, linked }), state: "done" }));
 		if (!ok) code = 1;
 	}
 	// on a phone no page is wider than the screen

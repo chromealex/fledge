@@ -222,8 +222,8 @@ footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .88r
 .chart .legend button.fledge { border-color: var(--c); }
 .chart .avg, .chart .src-line { color: var(--muted); }
 .chart .src-line { font-size: .88rem; }
-.chart .tip { position: absolute; top: 0; z-index: 2; pointer-events: none; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.18); padding: .5rem .7rem; font-size: .85rem; white-space: nowrap; }
-.chart .tip strong { display: block; margin-bottom: .2rem; }
+.chart .tip { position: absolute; max-width: 100%; top: 0; z-index: 2; pointer-events: none; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.18); padding: .5rem .7rem; font-size: .85rem; white-space: nowrap; }
+.chart .tip strong { display: block; margin-bottom: .2rem; white-space: normal; overflow-wrap: anywhere; }
 .chart .tip div { display: grid; grid-template-columns: 14px auto auto auto; gap: 0 .5rem; align-items: center; }
 .chart .tip i { height: 3px; background: var(--c); border-radius: 2px; }
 .chart .tip b { text-align: right; font-variant-numeric: tabular-nums; }

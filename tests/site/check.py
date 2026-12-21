@@ -119,6 +119,10 @@ if os.path.isfile(summary):
                     bad.append(f"bench/index.html: 28 workers differ from chart for {anchor} {lang}")
         for k, m in g["metrics"].items():
             have = json.loads(shown.pop(f"{g['id']}-{k}", '{"lines": []}').replace("<\\/", "</"))
+            if "mode" in g:
+                for key, field in (("tests", "name"), ("dates", "date")):
+                    if have.get(key) != [g["tests"][task][field] for task in m["tests"]]:
+                        bad.append(f"bench/index.html: {g['id']} {k} has wrong {key}")
             if {x["id"]: x["v"] for x in have["lines"]} != m["series"]:
                 bad.append(f"bench/index.html: {g['id']} {k} differs from bench/summary.json")
     if shown:

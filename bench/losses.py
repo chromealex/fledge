@@ -278,6 +278,8 @@ Gap is Fledge divided by the best rival, inverted for rates, speedup and scores 
 These are table rows, including repeated summaries and thread counts. They are not independent trials.
 Data comes from the checked-in pages, including `public/*` and `shaders/real`. See each page for dates and
 conditions. Early runs used a clock that could jump. Small differences under load need a fresh run.
+The counts include local comparisons. The December 18 [merkletrees](public/hanabi/README.md#fledge-ports)
+results use regions and cannot establish a win under Hanabi rules.
 A missing result, a range, an error bound or a table with no rival cannot establish a win. The old Xeon table
 is outside this comparison. Size includes managed packages without their runtime. See the notes below.
 

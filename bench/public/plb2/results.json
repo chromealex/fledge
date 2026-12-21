@@ -98,8 +98,10 @@
    "load_before": 33.4,
    "native": true,
    "under_load": true,
-   "load_after": 18.1
-  }
+   "load_after": 18.1,
+   "compiled_label": "nqueen 15"
+  },
+  "interp_label": "nqueen 15"
  },
  "matmul": {
   "date": "2026-12-18 14:55",
@@ -202,112 +204,110 @@
    "under_load": true,
    "interleaved": true,
    "load_after": 12.3,
-   "samples_file": "matmul-cpu-21dec.jsonl"
-  }
+   "samples_file": "matmul-cpu-21dec.jsonl",
+   "compiled_label": "matmul 1500"
+  },
+  "interp_label": "matmul 1500"
  },
  "sudoku": {
-  "date": "2026-12-18 15:10",
-  "load_before": 89.0,
+  "date": "2026-12-21 07:23",
+  "load_before": 58.4,
   "compiled": {
    "Fledge release": {
-    "s": 1.7156,
-    "mb": 1.3,
+    "s": 1.3084,
+    "mb": 1.4,
     "runs": 4
    },
    "Fledge fast": {
-    "s": 2.2578,
+    "s": 1.8224,
     "mb": 1.3,
     "runs": 4
    },
    "C": {
-    "s": 1.3931,
+    "s": 1.7467,
     "mb": 1.2,
     "runs": 4
    },
    "Rust": {
-    "s": 1.4833,
+    "s": 1.881,
     "mb": 1.3,
     "runs": 4
    },
    "Go": {
-    "s": 1.7895,
+    "s": 2.4663,
     "mb": 4.6,
     "runs": 4
    },
    "Java": {
-    "s": 2.0998,
-    "mb": 67.6,
+    "s": 2.8643,
+    "mb": 71.6,
     "runs": 4
    },
    "C#": {
-    "s": 2.6483,
-    "mb": 45.6,
-    "runs": 4
+    "s": 3.651,
+    "mb": 46.3,
+    "runs": 3
    },
    "Swift": {
-    "s": 1.5316,
-    "mb": 2.7,
+    "s": 2.1102,
+    "mb": 3.2,
     "runs": 4
    }
   },
   "interp": {
    "Fledge interp": {
-    "s": 26.4365,
-    "mb": 5.1,
-    "runs": 5
+    "s": 24.132,
+    "mb": 7.3,
+    "runs": 3
    },
    "Fledge run": {
-    "s": 3.4868,
-    "mb": 7.6,
-    "runs": 5
+    "s": 1.8497,
+    "mb": 9.8,
+    "runs": 4
    },
    "Node.js": {
-    "s": 3.7685,
-    "mb": 56.1,
-    "runs": 5
+    "s": 4.537,
+    "mb": 59.3,
+    "runs": 3
    },
    "Bun": {
-    "s": 3.0026,
-    "mb": 38.8,
-    "runs": 5
+    "s": 3.4417,
+    "mb": 39.5,
+    "runs": 3
    },
    "Python": {
-    "s": 87.0445,
-    "mb": 11.5,
+    "s": 111.4587,
+    "mb": 11.3,
     "runs": 1
    },
    "PyPy": {
-    "s": 7.6979,
-    "mb": 86.8,
-    "runs": 5
+    "s": 10.5716,
+    "mb": 69.5,
+    "runs": 3
    },
    "Ruby": {
-    "s": 24.352,
-    "mb": 21.6,
-    "runs": 5
+    "s": 56.1556,
+    "mb": 18.9,
+    "runs": 1
    },
    "Lua": {
-    "s": 32.7394,
-    "mb": 5.6,
+    "s": 67.6823,
+    "mb": 5.2,
     "runs": 1
    },
    "LuaJIT": {
-    "s": 4.5805,
+    "s": 5.9796,
     "mb": 3.1,
-    "runs": 5
+    "runs": 3
    }
   },
+  "native": true,
   "under_load": true,
-  "load_after": 50.7,
-  "compiled_run": {
-   "date": "2026-12-21 03:20",
-   "load_before": 12.3,
-   "native": true,
-   "under_load": true,
-   "interleaved": true,
-   "load_after": 11.6,
-   "samples_file": "sudoku-cpu-21dec.jsonl"
-  }
+  "compiled_label": "sudoku 200 x 20",
+  "interp_label": "sudoku 200 x 20",
+  "interleaved": true,
+  "load_after": 48.5,
+  "samples_file": "sudoku-all-21dec.jsonl"
  },
  "bedcov": {
   "date": "2026-12-18 16:11",
@@ -392,6 +392,8 @@
    }
   },
   "under_load": true,
-  "load_after": 25.4
+  "load_after": 25.4,
+  "compiled_label": "bedcov 1,000,000",
+  "interp_label": "bedcov 1,000,000"
  }
 }

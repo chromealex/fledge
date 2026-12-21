@@ -194,6 +194,10 @@ def measure(suite, runs=5, tasks=None, compiled_only=False, samples=None, interl
             continue
         r = {"date": time.strftime("%Y-%m-%d %H:%M"), "load_before": round(os.getloadavg()[0], 1), "compiled": {}, "interp": {},
              "native": True, "under_load": bool(os.environ.get("UNDER_LOAD"))}
+        # Store the input used for this run even if a later release changes the defaults.
+        for mode, attr in (("compiled", "LABEL_FULL"), ("interp", "LABEL_INTERP")):
+            if (mode == "compiled" or not compiled_only) and hasattr(suite, attr):
+                r[mode + "_label"] = getattr(suite, attr)(t)
         # a run counts only if its output is right: the same as the reference program's at that size
         norm = getattr(suite, "normalize", lambda t, b: b)
         ref = cmds[t][next(c for c in suite.REFERENCE if c in cmds[t])]
@@ -312,7 +316,8 @@ def tables(suite, title):
     parts, summary = [], {}
     for key, cols, label, fl in (("compiled", compiled, suite.LABEL_FULL, "Fledge release"),
                                  ("interp", interp, suite.LABEL_INTERP, "Fledge interp")):
-        rows = [(label(t), res[t][key]) for t in order if res[t][key]]
+        rows = [(res[t].get(key + "_run", res[t]).get(key + "_label", label(t)), res[t][key])
+                for t in order if res[t][key]]
         if not rows:
             continue
         info = [res[t].get(key + "_run", res[t]) for t in order if res[t][key]]

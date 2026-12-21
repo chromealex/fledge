@@ -95,8 +95,10 @@
    "under_load": true,
    "interleaved": true,
    "load_after": 40.7,
-   "samples_file": "bf-bench-interleaved-21dec.jsonl"
-  }
+   "samples_file": "bf-bench-interleaved-21dec.jsonl",
+   "compiled_label": "brainfuck bench.b"
+  },
+  "interp_label": "brainfuck bench.b"
  },
  "bf-mandel": {
   "date": "2026-12-18 16:51",
@@ -186,7 +188,9 @@
    }
   },
   "under_load": true,
-  "load_after": 57.4
+  "load_after": 57.4,
+  "compiled_label": "brainfuck mandel.b",
+  "interp_label": "brainfuck mandel.b"
  },
  "primes": {
   "date": "2026-12-18 17:50",
@@ -268,7 +272,9 @@
    "native": true,
    "under_load": true,
    "load_after": 12.8,
-   "samples_file": "primes-20dec.jsonl"
-  }
+   "samples_file": "primes-20dec.jsonl",
+   "compiled_label": "primes 5M, prefix 32338"
+  },
+  "interp_label": "primes 5M, prefix 32338"
  }
 }

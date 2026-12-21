@@ -256,6 +256,10 @@ for group in groups:
     # Rebuild each linked measurement from its individual launches.
     for t, test in group["tests"].items():
         info = data[t].get(mode + "_run", data[t])
+        if folder == "hanabi" and t == "merkletrees" and info["date"].startswith("2026-12-18"):
+            assert "individual frees" in " ".join(group["metrics"]["time"]["notes"])
+        assert test["name"] == info[mode + "_label"]
+        assert test["date"] == info.get(mode + "_date", info["date"])
         if "samples_file" not in info:
             assert "source" not in test
             continue
@@ -350,6 +354,7 @@ for records, clock, load in [([old], True, False), ([busy], False, True), ([busy
 from types import SimpleNamespace
 import contextlib, io
 suite = SimpleNamespace(OUT=sys.argv[1], HERE=sys.argv[1], TASKS={"test": {"full": [], "interp": []}},
+                        LABEL_FULL=lambda t: t + " 100", LABEL_INTERP=lambda t: t + " 5",
                         COLUMNS={"C": public_bench.Column(lambda _: ["c"]),
                                  "Python": public_bench.Column(lambda _: ["python3"], kind="interp")}, REFERENCE=["C"])
 path = Path(sys.argv[1]) / "results.json"
@@ -363,6 +368,8 @@ with patch.object(public_bench, "run", return_value=(b"42", None)), \
     assert timed.call_count == 1 and updated["compiled"]["C"]["s"] == 0.5
     assert updated["date"] == original["date"] and updated["interp"] == original["interp"]
     assert updated["compiled_run"]["load_before"] == 4 and updated["compiled_run"]["native"]
+    assert updated["compiled_run"]["compiled_label"] == "test 100"
+    assert "interp_label" not in updated["compiled_run"]
     with patch.object(public_bench, "timed", return_value=(0.1, 2048, b"wrong", 100)):
         try:
             public_bench.measure(suite, 1, ["test"], compiled_only=True)

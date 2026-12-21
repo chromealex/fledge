@@ -532,14 +532,15 @@ def public_groups():
                 labels.extend(lang for lang in chosen if lang not in labels)
                 runs.extend(x["runs"] for x in chosen.values())
                 info = row.get(mode + "_run", row)
-                tests[task] = {"name": task}
+                tests[task] = {"name": info.get(mode + "_label", task),
+                               "date": info.get(mode + "_date", info["date"])}
                 # A compiler-only rerun replaces the sample link for that mode too.
                 if info.get("samples_file"):
                     tests[task]["source"] = f'bench/public/{folder}/{info["samples_file"]}'
                     tests[task]["repeats"] = repeat_times(folder, task, mode, info["samples_file"], row[mode])
                     tests[task]["interleaved"] = info.get("interleaved", False)
-                dates.append(info["date"])
-                loads.extend((info["load_before"], info["load_after"]))
+                dates.append(tests[task]["date"])
+                loads.extend(info.get(mode + "_load", (info["load_before"], info["load_after"])))
             if not rows:
                 continue
             if mode == "interp":
@@ -550,6 +551,9 @@ def public_groups():
                                  "Earlier interpreter results for " + ", ".join(earlier) + ".")
             if folder == "hanabi":
                 notes.append("For each language with multiple programs we show the fastest program and its memory.")
+                if tests.get("merkletrees", {}).get("date", "").startswith("2026-12-18"):
+                    notes.append("The December 18 merkletrees port uses regions. Its result is local only. "
+                                 "Hanabi requires individual frees or garbage collection.")
             langs = [("fledge" if label == base else label.lower().replace("++", "pp").replace("#", "sharp").replace(" ", "-"), label)
                      for label in labels]
             count = str(min(runs)) if min(runs) == max(runs) else f"{min(runs)}–{max(runs)}"

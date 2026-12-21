@@ -86,8 +86,10 @@
    "under_load": true,
    "interleaved": true,
    "load_after": 19.4,
-   "samples_file": "deltablue-cpu-21dec.jsonl"
-  }
+   "samples_file": "deltablue-cpu-21dec.jsonl",
+   "compiled_label": "DeltaBlue 10 x 12000"
+  },
+  "interp_label": "DeltaBlue 1 x 12000"
  },
  "Richards": {
   "date": "2026-12-21 03:18",
@@ -170,7 +172,9 @@
   "under_load": true,
   "interleaved": true,
   "load_after": 12.9,
-  "samples_file": "richards-cpu-21dec.jsonl"
+  "samples_file": "richards-cpu-21dec.jsonl",
+  "compiled_label": "Richards 10 x 100",
+  "interp_label": "Richards 1 x 100"
  },
  "Json": {
   "date": "2026-12-20 22:21",
@@ -259,8 +263,10 @@
    "under_load": true,
    "interleaved": true,
    "load_after": 19.5,
-   "samples_file": "json-cpu-21dec.jsonl"
-  }
+   "samples_file": "json-cpu-21dec.jsonl",
+   "compiled_label": "Json 10 x 100"
+  },
+  "interp_label": "Json 1 x 100"
  },
  "CD": {
   "date": "2026-12-21 01:38",
@@ -343,7 +349,9 @@
   "under_load": true,
   "interleaved": true,
   "load_after": 15.2,
-  "samples_file": "cd-tag-21dec.jsonl"
+  "samples_file": "cd-tag-21dec.jsonl",
+  "compiled_label": "CD 10 x 250",
+  "interp_label": "CD 1 x 250"
  },
  "Havlak": {
   "date": "2026-12-20 22:28",
@@ -424,7 +432,9 @@
   },
   "native": true,
   "under_load": true,
-  "load_after": 15.5
+  "load_after": 15.5,
+  "compiled_label": "Havlak 10 x 1500",
+  "interp_label": "Havlak 1 x 1500"
  },
  "Bounce": {
   "date": "2026-12-21 02:17",
@@ -507,7 +517,9 @@
   "under_load": true,
   "interleaved": true,
   "load_after": 26.4,
-  "samples_file": "bounce-moves-21dec.jsonl"
+  "samples_file": "bounce-moves-21dec.jsonl",
+  "compiled_label": "Bounce 10 x 1500",
+  "interp_label": "Bounce 1 x 1500"
  },
  "List": {
   "date": "2026-12-21 02:15",
@@ -598,8 +610,10 @@
    "under_load": true,
    "interleaved": true,
    "load_after": 19.0,
-   "samples_file": "list-cpu-21dec.jsonl"
-  }
+   "samples_file": "list-cpu-21dec.jsonl",
+   "compiled_label": "List 10 x 1500"
+  },
+  "interp_label": "List 1 x 1500"
  },
  "Mandelbrot": {
   "date": "2026-12-21 00:39",
@@ -682,7 +696,9 @@
   "under_load": true,
   "interleaved": true,
   "load_after": 46.1,
-  "samples_file": "mandelbrot-21dec.jsonl"
+  "samples_file": "mandelbrot-21dec.jsonl",
+  "compiled_label": "Mandelbrot 10 x 500",
+  "interp_label": "Mandelbrot 1 x 500"
  },
  "NBody": {
   "date": "2026-12-21 03:07",
@@ -765,7 +781,9 @@
   "under_load": true,
   "interleaved": true,
   "load_after": 8.6,
-  "samples_file": "nbody-cpu-21dec.jsonl"
+  "samples_file": "nbody-cpu-21dec.jsonl",
+  "compiled_label": "NBody 10 x 250000",
+  "interp_label": "NBody 1 x 250000"
  },
  "Permute": {
   "date": "2026-12-21 02:17",
@@ -848,90 +866,94 @@
   "under_load": true,
   "interleaved": true,
   "load_after": 31.1,
-  "samples_file": "permute-moves-21dec.jsonl"
+  "samples_file": "permute-moves-21dec.jsonl",
+  "compiled_label": "Permute 10 x 1000",
+  "interp_label": "Permute 1 x 1000"
  },
  "Queens": {
-  "date": "2026-12-21 00:38",
-  "load_before": 46.7,
+  "date": "2026-12-21 07:34",
+  "load_before": 46.3,
   "compiled": {
    "Fledge release": {
-    "s": 0.1397,
+    "s": 0.1131,
     "mb": 1.3,
-    "runs": 5
+    "runs": 6
    },
    "Fledge fast": {
-    "s": 0.3382,
+    "s": 0.191,
     "mb": 1.3,
-    "runs": 5
+    "runs": 6
    },
    "C++": {
-    "s": 0.1081,
+    "s": 0.1112,
     "mb": 1.7,
-    "runs": 5
+    "runs": 6
    },
    "Java": {
-    "s": 0.2642,
-    "mb": 54.4,
-    "runs": 5
+    "s": 0.2673,
+    "mb": 54.5,
+    "runs": 6
    },
    "C#": {
-    "s": 0.3611,
-    "mb": 45.8,
-    "runs": 5
+    "s": 0.3782,
+    "mb": 46.2,
+    "runs": 6
    }
   },
   "interp": {
    "Fledge interp": {
-    "s": 0.3138,
-    "mb": 6.5,
-    "runs": 5
+    "s": 0.1262,
+    "mb": 6.7,
+    "runs": 6
    },
    "Fledge run": {
-    "s": 0.0593,
+    "s": 0.0367,
     "mb": 8.8,
-    "runs": 5
+    "runs": 6
    },
    "Node.js": {
-    "s": 0.1194,
-    "mb": 45.3,
-    "runs": 5
+    "s": 0.1167,
+    "mb": 45.2,
+    "runs": 6
    },
    "Bun": {
-    "s": 0.0777,
-    "mb": 38.4,
-    "runs": 5
+    "s": 0.0744,
+    "mb": 37.9,
+    "runs": 6
    },
    "Python": {
-    "s": 1.5585,
+    "s": 1.5754,
     "mb": 9.2,
-    "runs": 5
+    "runs": 6
    },
    "PyPy": {
-    "s": 0.1351,
-    "mb": 34.2,
-    "runs": 5
+    "s": 0.1436,
+    "mb": 34.4,
+    "runs": 6
    },
    "Ruby": {
-    "s": 0.3401,
-    "mb": 16.3,
-    "runs": 5
+    "s": 0.3341,
+    "mb": 16.4,
+    "runs": 6
    },
    "Lua": {
-    "s": 0.6698,
+    "s": 0.6801,
     "mb": 2.3,
-    "runs": 5
+    "runs": 6
    },
    "LuaJIT": {
-    "s": 0.0723,
+    "s": 0.0532,
     "mb": 1.9,
-    "runs": 5
+    "runs": 6
    }
   },
   "native": true,
   "under_load": true,
+  "compiled_label": "Queens 10 x 1000",
+  "interp_label": "Queens 1 x 1000",
   "interleaved": true,
-  "load_after": 46.3,
-  "samples_file": "queens-21dec.jsonl"
+  "load_after": 45.4,
+  "samples_file": "queens-all-21dec.jsonl"
  },
  "Sieve": {
   "date": "2026-12-21 00:39",
@@ -1014,7 +1036,9 @@
   "under_load": true,
   "interleaved": true,
   "load_after": 43.4,
-  "samples_file": "sieve-21dec.jsonl"
+  "samples_file": "sieve-21dec.jsonl",
+  "compiled_label": "Sieve 10 x 3000",
+  "interp_label": "Sieve 1 x 3000"
  },
  "Storage": {
   "date": "2026-12-20 21:38",
@@ -1095,7 +1119,9 @@
   },
   "native": true,
   "under_load": true,
-  "load_after": 13.2
+  "load_after": 13.2,
+  "compiled_label": "Storage 10 x 1000",
+  "interp_label": "Storage 1 x 1000"
  },
  "Towers": {
   "date": "2026-12-21 02:16",
@@ -1186,7 +1212,9 @@
    "under_load": true,
    "interleaved": true,
    "load_after": 19.2,
-   "samples_file": "towers-cpu-21dec.jsonl"
-  }
+   "samples_file": "towers-cpu-21dec.jsonl",
+   "compiled_label": "Towers 10 x 600"
+  },
+  "interp_label": "Towers 1 x 600"
  }
 }

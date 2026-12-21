@@ -4,6 +4,10 @@ Well-known suites that other languages are measured with, so Fledge's numbers ca
 Fledge's authors did not write. Each directory has its source (URL, commit, licence), the other languages' programs
 unchanged, the Fledge ports, how they were made, and tables with charts.
 
+The charts show the input for each task. Hover over a point to see the date of the run.
+Compilers and interpreters may use different inputs. Compare programs within the same group.
+For older measurements the input labels come from the published tables.
+
 **Preliminary.** Single runs can be wrong by 50 to 120 ms, because macOS corrected the time during the
 measurements ([why](../README.md#the-clock-of-macos)); the final run uses another clock. This affects the December 18 results in
 clbg, plb2, kostya and hanabi. All 14 Are We Fast Yet tasks have since been timed with the steady clock.
@@ -61,10 +65,10 @@ interpreter tables). Every loss is listed in QUEUE.md as a final-tuning input.
 |---|---|---:|---:|---:|---|
 | [Benchmarks Game](clbg/README.md) | compiled, time | 0 | 1 | 9 | nbody (1.9 vs Rust 1.35); fannkuchredux (1.54 vs Rust 0.805); spectralnorm (0.084 vs Rust 0.0503) ... |
 | [Benchmarks Game](clbg/README.md) | compiled, memory | 1 | 2 | 7 | fannkuchredux (2.5 vs Swift 1.5); spectralnorm (4.6 vs C++ 1.6); binarytrees (9.96e+03 vs C 136) ... |
-| [plb2](plb2/README.md) | compiled, time | 2 | 0 | 2 | sudoku (1.72 vs C 1.39); bedcov (1.51 vs C 0.7) |
-| [plb2](plb2/README.md) | compiled, memory | 0 | 0 | 4 | nqueen (1.3 vs C 1.2); matmul (54.9 vs C 52.8); sudoku (1.3 vs C 1.2) ... |
-| [plb2](plb2/README.md) | interpreters, time | 0 | 0 | 4 | nqueen (73.8 vs Bun 3.82); matmul (26.1 vs LuaJIT 2.43); sudoku (26.4 vs Bun 3) ... |
-| [plb2](plb2/README.md) | interpreters, memory | 1 | 0 | 3 | nqueen (5 vs LuaJIT 1.7); sudoku (5.1 vs LuaJIT 3.1); bedcov (1.06e+03 vs Node.js 314) |
+| [plb2](plb2/README.md) | compiled, time | 3 | 0 | 1 | bedcov (1.51 vs C 0.7) |
+| [plb2](plb2/README.md) | compiled, memory | 0 | 0 | 4 | nqueen (1.3 vs C 1.2); matmul (54.9 vs C 52.8); sudoku (1.4 vs C 1.2) ... |
+| [plb2](plb2/README.md) | interpreters, time | 0 | 0 | 4 | nqueen (73.8 vs Bun 3.82); matmul (26.1 vs LuaJIT 2.43); sudoku (24.1 vs Bun 3.44) ... |
+| [plb2](plb2/README.md) | interpreters, memory | 1 | 0 | 3 | nqueen (5 vs LuaJIT 1.7); sudoku (7.3 vs LuaJIT 3.1); bedcov (1.06e+03 vs Node.js 314) |
 | [kostya/benchmarks](kostya/README.md) | compiled, time | 0 | 1 | 2 | bf-bench (1.5 vs Rust 1.35); bf-mandel (9.8 vs C# 8.54) |
 | [kostya/benchmarks](kostya/README.md) | compiled, memory | 0 | 0 | 3 | bf-bench (1.3 vs C 1.2); bf-mandel (1.7 vs C 1.5); primes (100 vs C++ 71) |
 | [kostya/benchmarks](kostya/README.md) | interpreters, time | 0 | 0 | 3 | bf-bench (21.5 vs Bun 2.44); bf-mandel (226 vs Node.js 28.7); primes (0.445 vs Bun 0.269) |
@@ -73,7 +77,7 @@ interpreter tables). Every loss is listed in QUEUE.md as a final-tuning input.
 | [hanabi1224 PLB](hanabi/README.md) | compiled, memory | 1 | 0 | 3 | nsieve (40.3 vs C++ 6.1); merkletrees (50.2 vs Rust 32); coro-prime-sieve (39.8 vs Rust 3.3) |
 | [hanabi1224 PLB](hanabi/README.md) | interpreters, time | 1 | 0 | 3 | merkletrees (0.73 vs Bun 0.0689); lru (0.282 vs PyPy 0.0848); coro-prime-sieve (35.9 vs Bun 0.0737) |
 | [hanabi1224 PLB](hanabi/README.md) | interpreters, memory | 1 | 1 | 2 | merkletrees (398 vs PHP 42.4); coro-prime-sieve (147 vs Bun 35.6) |
-| [Are We Fast Yet](awfy/README.md) | compiled, time | 6 | 1 | 7 | CD (0.456 vs C++ 0.309); Bounce (0.122 vs C++ 0.107); List (0.179 vs C++ 0.168) ... |
+| [Are We Fast Yet](awfy/README.md) | compiled, time | 6 | 2 | 6 | CD (0.456 vs C++ 0.309); Bounce (0.122 vs C++ 0.107); List (0.179 vs C++ 0.168) ... |
 | [Are We Fast Yet](awfy/README.md) | compiled, memory | 6 | 1 | 7 | DeltaBlue (44.5 vs C++ 25.9); CD (186 vs C++ 12.3); Havlak (398 vs C++ 38.1) ... |
 | [Are We Fast Yet](awfy/README.md) | interpreters, time | 0 | 0 | 14 | DeltaBlue (0.393 vs Bun 0.0681); Richards (1.82 vs Bun 0.0971); Json (0.401 vs Bun 0.0508) ... |
 | [Are We Fast Yet](awfy/README.md) | interpreters, memory | 0 | 0 | 14 | DeltaBlue (37.2 vs Ruby 27.5); Richards (7.6 vs Lua 2.1); Json (8.9 vs LuaJIT 6) ... |

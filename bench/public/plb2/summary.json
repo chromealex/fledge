@@ -2,11 +2,11 @@
  "compiled s": {
   "win": [
    "nqueen (1.44 vs Rust 2.18)",
-   "matmul (0.43 vs Rust 0.493)"
+   "matmul (0.43 vs Rust 0.493)",
+   "sudoku (1.31 vs C 1.75)"
   ],
   "tie": [],
   "loss": [
-   "sudoku (1.72 vs C 1.39)",
    "bedcov (1.51 vs C 0.7)"
   ]
  },
@@ -16,7 +16,7 @@
   "loss": [
    "nqueen (1.3 vs C 1.2)",
    "matmul (54.9 vs C 52.8)",
-   "sudoku (1.3 vs C 1.2)",
+   "sudoku (1.4 vs C 1.2)",
    "bedcov (427 vs C 62.3)"
   ]
  },
@@ -26,18 +26,18 @@
   "loss": [
    "nqueen (73.8 vs Bun 3.82)",
    "matmul (26.1 vs LuaJIT 2.43)",
-   "sudoku (26.4 vs Bun 3)",
+   "sudoku (24.1 vs Bun 3.44)",
    "bedcov (9.05 vs Bun 1.93)"
   ]
  },
  "interp mb": {
   "win": [
-   "matmul (58.8 vs Ruby 71.3)"
+   "matmul (58.8 vs LuaJIT 72.4)"
   ],
   "tie": [],
   "loss": [
    "nqueen (5 vs LuaJIT 1.7)",
-   "sudoku (5.1 vs LuaJIT 3.1)",
+   "sudoku (7.3 vs LuaJIT 3.1)",
    "bedcov (1.06e+03 vs Node.js 314)"
   ]
  }

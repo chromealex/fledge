@@ -46,7 +46,10 @@ Not run: Zig (the suite's programs are written for an older Zig and do not build
 `fdg/`: the same steps as the suite's programs.
 
 - nsieve: `[bool]` sieve as in `1.c`.
-- merkletrees: one struct `Node` with optional children and an optional hash, as `1.go`'s leaf and node types.
+- merkletrees: one struct `Node` with optional children and an optional hash.
+  **Local comparison only.** Fledge can reclaim nodes together in a region. The
+  [upstream rules](programs/merkletrees/1.java#L1-L13) require individual frees or garbage collection.
+  The December 18 measurements remain in the tables for reference. They cannot establish a Hanabi win.
 - lru: the library's LRU cache (`collections.lru`), as the Go and Python programs use their libraries' ordered maps;
   the generator is the suite's 32-bit LCG.
 - coro-prime-sieve: `spawn` and `channel(1)` as `1.go`. Fledge tasks are OS threads, not coroutines, so 1000

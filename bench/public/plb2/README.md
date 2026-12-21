@@ -20,9 +20,9 @@ Go, Java, C# and Swift programs, built as the suite's Makefiles say: `clang -O3 
 .NET 8 with native AOT; here .NET 10 with the JIT (`dotnet build -c Release`), to avoid downloading the AOT toolchain.
 Zig is used when a `zig` compiler is installed (nqueen and matmul only). The suite has no C++.
 
-Interpreters: Fledge interp (`fledge run --interpret`), Fledge run (the JIT, as a reference), Node.js 22 and Bun (the
+Interpreters: Fledge interp (`fledge run --interpret`), Fledge run (the JIT, as a reference), Node.js and Bun (the
 same JavaScript file), Python 3.10 and PyPy 3 (the same Python file), PHP 8.6 with the tracing JIT (nqueen and matmul
-only), Ruby 3.4 with YJIT (x86-64, under Rosetta 2), Lua 5.5 and LuaJIT (bedcov needs LuaJIT's `bit` library).
+only), Ruby with YJIT, Lua 5.5 and LuaJIT (bedcov needs LuaJIT's `bit` library).
 
 Every program runs with no arguments, at the suite's sizes, because not all of them read a size from the command line.
 Runs over 30 s are measured once, from the next measurement on runs over 3 s three times. Outputs are compared before timing (`bench.py verify`); the matmul result is compared
@@ -48,13 +48,20 @@ where C and all others print 8195494005.
 
 ## Results
 
-The December 21 compiler run used the new matmul port and unchanged sudoku at `5167f77c`.
+The [December 21 Sudoku run](sudoku-all-21dec.jsonl) covers all 4,000 puzzles with the new undo log.
+Both groups used up to four interleaved rounds. The machine was busy. The log includes elapsed time,
+user plus system CPU time and peak memory for every launch. The sources are at `03ab0c37`.
+The binary was built before that commit and reports `73c00a96e2`. This run used Node.js 26
+and native ARM64 Ruby 4.0 with YJIT. Earlier Ruby runs under Rosetta are omitted from the tables.
+Run `python3 bench/public/plb2/bench.py measure --interleave 4 sudoku` to repeat it.
+
+The earlier December 21 compiler run used the new matmul port and unchanged sudoku at `5167f77c`.
 The binary was built before the commits and reports `2c06d1e488`. The logs for [matmul](matmul-cpu-21dec.jsonl)
 and [sudoku](sudoku-cpu-21dec.jsonl) cover four interleaved rounds per program with other
 applications running. Each line includes user plus system CPU time in microseconds.
 Run `python3 bench/public/plb2/bench.py measure --compiled-only --interleave 4 matmul sudoku`
-to repeat this comparison. The interpreter results keep the original measurements.
-For matmul this means the earlier port. The installed Zig compiler rejected the unmodified
+to repeat this comparison. The matmul interpreter results still use the earlier port.
+The installed Zig compiler rejected the unmodified
 matmul source because a local variable is never mutated. There is no Zig timing.
 
 The December 20 compiler run used the same nqueen source and the same default size of 15.
@@ -70,55 +77,51 @@ The interpreter results keep their original date, processor and load. Run `bench
 
 ### compiled: run time, seconds
 
-<!-- chart: public-plb2-compiled-time unit=" s" title="plb2, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 12-33, best of 4–5, measured under load" -->
+<!-- chart: public-plb2-compiled-time unit=" s" title="plb2, compiled: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 12-58, best of 3–5, measured under load" -->
 ![plb2, compiled: run time, seconds](../../charts/public-plb2-compiled-time.svg)
 
 | | Fledge release | Fledge fast | C | Rust | Go | Java | C# | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | nqueen 15 | 🟢 **1.44** | 🔴 2.51 | 2.19 | 2.18 | 2.39 | 2.41 | 2.38 | 🔴 2.45 |
 | matmul 1500 | 🟢 **0.43** | 0.972 | 0.497 | 0.493 | 0.992 | 1.83 | 🔴 2.3 | 0.499 |
-| sudoku 200 x 20 | 1.72 | 2.26 | 🟢 **1.39** | 1.48 | 1.79 | 2.1 | 🔴 2.65 | 1.53 |
+| sudoku 200 x 20 | 🟢 **1.31** | 1.82 | 1.75 | 1.88 | 2.47 | 2.86 | 🔴 3.65 | 2.11 |
 | bedcov 1,000,000 | 1.51 | 🔴 1.83 | 🟢 **0.7** | – | 0.814 | 🔴 1.83 | 1.27 | 1.16 |
 
 ### compiled: peak memory, MB
 
-<!-- chart: public-plb2-compiled-memory unit=" MB" title="plb2, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 12-33, best of 4–5, measured under load" -->
+<!-- chart: public-plb2-compiled-memory unit=" MB" title="plb2, compiled: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 12-58, best of 3–5, measured under load" -->
 ![plb2, compiled: peak memory, MB](../../charts/public-plb2-compiled-memory.svg)
 
 | | Fledge release | Fledge fast | C | Rust | Go | Java | C# | Swift |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | nqueen 15 | 1.3 | 1.3 | 🟢 **1.2** | 1.4 | 3.9 | 🔴 36.1 | 🔴 35.7 | 1.5 |
 | matmul 1500 | 54.9 | 54.9 | 🟢 **52.8** | 54.5 | 56.9 | 🔴 122 | 87.7 | 🟢 **53** |
-| sudoku 200 x 20 | 1.3 | 1.3 | 🟢 **1.2** | 1.3 | 4.6 | 🔴 67.6 | 45.6 | 2.7 |
+| sudoku 200 x 20 | 1.4 | 1.3 | 🟢 **1.2** | 1.3 | 4.6 | 🔴 71.6 | 46.3 | 3.2 |
 | bedcov 1,000,000 | 427 | 427 | 🟢 **62.3** | – | 66.3 | 🔴 834 | 105 | 78.5 |
 
 ### interpreters: run time, seconds
 
-**The Ruby column is not right, its times are too slow.** It was measured on 18 December 2026 with an x86-64 Ruby 3.4.2, which this Mac translates with Rosetta; all other languages ran as ARM64 programs. It will be measured again before 1.0.
-
-<!-- chart: public-plb2-interp-time unit=" s" title="plb2, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 18-90, best of 1–5, measured under load" -->
+<!-- chart: public-plb2-interp-time unit=" s" title="plb2, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 18-90, best of 1–5, measured under load" -->
 ![plb2, interpreters: run time, seconds](../../charts/public-plb2-interp-time.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | PHP | Ruby | Lua | LuaJIT |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| nqueen 15 | 73.8 | 🟢 **2.57** | 4.83 | 3.82 | 🔴 318 | 7.76 | 5.24 | 163 | – | 4.55 |
-| matmul 1500 | 26.1 | 🟢 **2.25** | 3.1 | 3.14 | 🔴 281 | 4.99 | – | 97.7 | 62.9 | 2.43 |
-| sudoku 200 x 20 | 26.4 | 3.49 | 3.77 | 🟢 **3** | 🔴 87 | 7.7 | – | 24.4 | 32.7 | 4.58 |
-| bedcov 1,000,000 | 9.05 | 🟢 **1.95** | 2.17 | 🟢 **1.93** | 🔴 52.3 | 5.44 | – | 9.27 | – | 10.4 |
+| nqueen 15 | 73.8 | 🟢 **2.57** | 4.83 | 3.82 | 🔴 318 | 7.76 | 5.24 | – | – | 4.55 |
+| matmul 1500 | 26.1 | 🟢 **2.25** | 3.1 | 3.14 | 🔴 281 | 4.99 | – | – | 62.9 | 2.43 |
+| sudoku 200 x 20 | 24.1 | 🟢 **1.85** | 4.54 | 3.44 | 🔴 111 | 10.6 | – | 56.2 | 67.7 | 5.98 |
+| bedcov 1,000,000 | 9.05 | 🟢 **1.95** | 2.17 | 🟢 **1.93** | 🔴 52.3 | 5.44 | – | – | – | 10.4 |
 
 ### interpreters: peak memory, MB
 
-**The Ruby column is not right, its times are too slow.** It was measured on 18 December 2026 with an x86-64 Ruby 3.4.2, which this Mac translates with Rosetta; all other languages ran as ARM64 programs. It will be measured again before 1.0.
-
-<!-- chart: public-plb2-interp-memory unit=" MB" title="plb2, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 18-90, best of 1–5, measured under load" -->
+<!-- chart: public-plb2-interp-memory unit=" MB" title="plb2, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18 to 2026-12-21, load 18-90, best of 1–5, measured under load" -->
 ![plb2, interpreters: peak memory, MB](../../charts/public-plb2-interp-memory.svg)
 
 | | Fledge interp | Fledge run | Node.js | Bun | Python | PyPy | PHP | Ruby | Lua | LuaJIT |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| nqueen 15 | 5 | 6.5 | 36.1 | 26.2 | 9.3 | 🔴 38.7 | 26.5 | 17.4 | – | 🟢 **1.7** |
-| matmul 1500 | 🟢 **58.8** | 61.3 | 94.2 | 82.7 | 🔴 272 | 92.3 | – | 71.3 | 85.4 | 72.4 |
-| sudoku 200 x 20 | 5.1 | 7.6 | 56.1 | 38.8 | 11.5 | 🔴 86.8 | – | 21.6 | 5.6 | 🟢 **3.1** |
-| bedcov 1,000,000 | 🔴 1.06e+03 | 434 | 🟢 **314** | 332 | 478 | 502 | – | 379 | – | 576 |
+| nqueen 15 | 5 | 6.5 | 36.1 | 26.2 | 9.3 | 🔴 38.7 | 26.5 | – | – | 🟢 **1.7** |
+| matmul 1500 | 🟢 **58.8** | 61.3 | 94.2 | 82.7 | 🔴 272 | 92.3 | – | – | 85.4 | 72.4 |
+| sudoku 200 x 20 | 7.3 | 9.8 | 59.3 | 39.5 | 11.3 | 🔴 69.5 | – | 18.9 | 5.2 | 🟢 **3.1** |
+| bedcov 1,000,000 | 🔴 1.06e+03 | 434 | 🟢 **314** | 332 | 478 | 502 | – | – | – | 576 |
 
 ### System load during the runs
 
@@ -128,8 +131,8 @@ The interpreter results keep their original date, processor and load. Run `bench
 | nqueen interp | 2026-12-18 14:22 | 🟢 **17.5** | 🔴 52.8 |
 | matmul compiled | 2026-12-21 03:19 | 12.2 | 12.3 |
 | matmul interp | 2026-12-18 14:55 | 🟢 **25.2** | 🔴 89.6 |
-| sudoku compiled | 2026-12-21 03:20 | 🔴 12.3 | 🟢 **11.6** |
-| sudoku interp | 2026-12-18 15:10 | 🔴 89.0 | 🟢 **50.7** |
+| sudoku compiled | 2026-12-21 07:23 | 🔴 58.4 | 🟢 **48.5** |
+| sudoku interp | 2026-12-21 07:23 | 🔴 58.4 | 🟢 **48.5** |
 | bedcov compiled | 2026-12-18 16:11 | 🟢 **19.6** | 🔴 25.4 |
 | bedcov interp | 2026-12-18 16:11 | 🟢 **19.6** | 🔴 25.4 |
 
