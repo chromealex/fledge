@@ -275,11 +275,10 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 #define TN_LIKELY(x) __builtin_expect(!!(x), 1)
 #define TN_COLD __attribute__((noinline, cold))
 // Thread-local state. On macOS each `__thread` variable needs a descriptor that dyld writes at the start, so a
-// program that has any gets a page of writable data of its own: 16 KB more on disk. Programs and libraries made
-// by `build` (not the runtime of `fledge run`) keep all of it in one block for each thread instead, made at the
-// first use and found through one pthread key: the same work as the lookup of a `__thread` variable. Each
+// program that has any gets a page of writable data of its own: 16 KB more on disk. So the runtime (of programs,
+// of libraries and of `fledge run`) keeps all of it in one block for each thread instead, made at the first use and found through one pthread key: the same work as the lookup of a `__thread` variable. Each
 // variable keeps its name (a macro); a new one needs its field in `struct tn_tlb` at the end of this file.
-#if defined(__APPLE__) && !defined(TN_LIB)
+#if defined(__APPLE__)
 #define TN_TLB 1
 #define TN_TLS(T, n, d) static inline __attribute__((always_inline)) T (*tn_tl_##n(void)) d;
 #define TN_TLS_STATIC TN_TLS
@@ -2465,7 +2464,8 @@ __attribute__((unused)) static inline int tn_counts_in(int64_t v, int64_t d, int
 static int tn_lib_is_foreign(const void *p);
 #ifdef TN_LIB
 static int tn_foreign(const void *p);
-TN_VAR __thread int tn_nviews; // items of the host that a call sees in place (embed.rs, tn_view_add)
+TN_TLS(int, tn_nviews, ) // items of the host that a call sees in place (embed.rs, tn_view_add)
+#define tn_nviews TN_TL(tn_nviews)
 #define TN_FOREIGN(p) ((tn_lib_nforeign && tn_lib_is_foreign(p)) || (tn_nviews && tn_foreign(p)))
 #else
 #define TN_FOREIGN(p) (tn_lib_nforeign && tn_lib_is_foreign(p))
@@ -8240,8 +8240,10 @@ __attribute__((export_name("fledge_js_start"))) int fledge_js_start(void) { retu
 // Items of host arrays that a call sees in place (fledge_array). tn_grow copies them instead of freeing or moving
 // them. Listed per thread, from tn_views_mark until tn_views_release.
 typedef struct { const char *a, *b; } tn_span;
-TN_VAR __thread tn_span *tn_views;
-TN_VAR __thread int tn_capviews;
+TN_TLS(tn_span *, tn_views, )
+#define tn_views TN_TL(tn_views)
+TN_TLS(int, tn_capviews, )
+#define tn_capviews TN_TL(tn_capviews)
 TN void tn_view_add(const void *p, int64_t n) {
     if (!p || n <= 0) return;
     if (tn_nviews == tn_capviews) {
@@ -8482,7 +8484,7 @@ TN void tn_co_free(tn_co *c) {
 #endif
 
 #ifdef TN_TLB
-// The thread-local state of programs that `build` makes on macOS (see TN_TLB): one field for each variable.
+// The thread-local state of the runtime on macOS (see TN_TLB): one field for each variable.
 struct tn_tlb {
     char f_tn_err[4096];
     jmp_buf *f_tn_part;
@@ -8543,6 +8545,11 @@ struct tn_tlb {
     char f_tn_lib_msg[4096];
     void *f_tn_lib_foreign[64];
     int f_tn_lib_gmine;
+#ifdef TN_LIB
+    int f_tn_nviews;
+    tn_span *f_tn_views;
+    int f_tn_capviews;
+#endif
     int f_tn_bad_again;
 };
 TN_VAR pthread_key_t tn_thkey;
@@ -8557,8 +8564,19 @@ static __attribute__((noinline, cold)) struct tn_tlb *tn_tlb_new(void) {
 }
 // The block of this thread. `const`: as with `__thread`, clang may keep its address within a function; not inlined,
 // so that it stays one call that clang can keep (a call, as for `__thread` on macOS).
+// The slot of a key is read where pthread_getspecific reads it: in the thread's table of keys, which on macOS is at
+// tpidrro_el0 (ARM64) or %gs (x86-64), as in the runtime of Go; that saves the call into libpthread.
 static __attribute__((noinline, const)) struct tn_tlb *tn_tlb(void) {
-    struct tn_tlb *t = pthread_getspecific(tn_thkey);
+    struct tn_tlb *t;
+#if defined(__aarch64__)
+    uintptr_t tsd;
+    __asm__("mrs %0, tpidrro_el0" : "=r"(tsd));
+    t = ((struct tn_tlb **)(tsd & ~(uintptr_t)7))[tn_thkey];
+#elif defined(__x86_64__)
+    __asm__("movq %%gs:(,%1,8), %0" : "=r"(t) : "r"((uintptr_t)tn_thkey));
+#else
+    t = pthread_getspecific(tn_thkey);
+#endif
     return TN_LIKELY(t != 0) ? t : tn_tlb_new();
 }
 #define TN_TLA(T, n, d) static inline __attribute__((always_inline)) T (*tn_tl_##n(void)) d { return &tn_tlb()->f_##n; }
@@ -8621,6 +8639,11 @@ TN_TLA(int32_t, tn_lib_code, )
 TN_TLA(char, tn_lib_msg, [4096])
 TN_TLA(void *, tn_lib_foreign, [64])
 TN_TLA(int, tn_lib_gmine, )
+#ifdef TN_LIB
+TN_TLA(int, tn_nviews, )
+TN_TLA(tn_span *, tn_views, )
+TN_TLA(int, tn_capviews, )
+#endif
 static int *tn_bad_again(void) {
     struct tn_tlb *t = pthread_getspecific(tn_thkey);
     return t ? &t->f_tn_bad_again : 0;
@@ -8629,22 +8652,14 @@ static int *tn_bad_again(void) {
 // before main and before any thread: the key (the block of a thread ends with it), and the locks of the runtime
 __attribute__((constructor)) static void tn_tlb_start(void) {
     pthread_key_create(&tn_thkey, free);
-    tn_gspare_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_pool.lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_pool.go = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
-    tn_pool.ended = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
-    tn_loose_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_cb_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_handles_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_dl_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_q.mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_q.work = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
-    tn_q.done = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
-    tn_q_once = (pthread_once_t)PTHREAD_ONCE_INIT;
-    tn_tk_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_tk_cv = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
-    tn_fz_mu = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
-    tn_fz_once = (pthread_once_t)PTHREAD_ONCE_INIT;
+    // from tables: one store loop each instead of a copy of the start value for each lock, which is code
+    static pthread_mutex_t *const mus[] = {&tn_gspare_mu, &tn_pool.lock, &tn_loose_mu, &tn_cb_mu, &tn_handles_mu, &tn_dl_mu, &tn_q.mu, &tn_tk_mu, &tn_fz_mu};
+    static pthread_cond_t *const cvs[] = {&tn_pool.go, &tn_pool.ended, &tn_q.work, &tn_q.done, &tn_tk_cv};
+    _Pragma("clang loop unroll(disable)")
+    for (size_t i = 0; i < sizeof mus / sizeof *mus; i++) *mus[i] = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+    _Pragma("clang loop unroll(disable)")
+    for (size_t i = 0; i < sizeof cvs / sizeof *cvs; i++) *cvs[i] = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
+    tn_q_once = tn_fz_once = (pthread_once_t)PTHREAD_ONCE_INIT;
 }
 #endif
 #endif // TN_TLB

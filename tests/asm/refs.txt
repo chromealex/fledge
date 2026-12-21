@@ -10,6 +10,7 @@ src/runtime.c tn_has_avx2 exempt: asks the processor what it has; computes nothi
 src/runtime.c tn_pause exempt: a hint to the core that this thread waits; no result
 src/runtime.c tn_setjmp exempt: saves the registers for a jump back; computes nothing (tests/export/errors.c)
 src/runtime.c tn_longjmp exempt: the jump back; computes nothing (tests/export/errors.c)
+src/runtime.c tn_tlb exempt: reads the slot of a key where pthread_getspecific reads it; computes nothing (tests/threads.sh)
 src/vm.c fvm_exec exempt: empty assembly that keeps the compiler from merging jumps
 src/vm_loop.h FVM_NAME exempt: the same, where the interpreter loop is a file of its own
 std/encoding.c en_base64_v base64
