@@ -1,30 +1,29 @@
 {
  "compiled": [
-  "psum @28: Fledge release 0.151 vs Rust 0.142",
-  "pmap @1: Fledge release 0.0975 vs C 0.073",
-  "pmap @28: Fledge release 0.108 vs Zig 0.0338",
-  "ptree @1: Fledge release 0.181 vs Zig 0.167",
-  "wcount @1: Fledge release 5.68 vs C 2.55",
-  "wcount @28: Fledge release 2.97 vs Swift 1.04",
-  "utree @28: Fledge release 0.201 vs C++ 0.166",
-  "mandelbrot @1: Fledge release 11.7 vs Rust 2.31",
-  "mandelbrot @28: Fledge release 0.629 vs Rust 0.121",
-  "spectralnorm @1: Fledge release 1.32 vs Rust 0.42",
-  "spectralnorm @28: Fledge release 0.0836 vs Rust 0.0519",
+  "pmap @1: Fledge release 0.084 vs C 0.073",
+  "pmap @28: Fledge release 0.0492 vs Zig 0.0338",
+  "ptree @1: Fledge release 0.213 vs Zig 0.167",
+  "wcount @1: Fledge release 5.62 vs C 2.55",
+  "wcount @28: Fledge release 1.24 vs Swift 1.04",
+  "utree @28: Fledge release 0.352 vs C++ 0.166",
+  "mandelbrot @1: Fledge release 11.6 vs Rust 2.31",
+  "mandelbrot @28: Fledge release 0.627 vs Rust 0.121",
+  "spectralnorm @1: Fledge release 1.16 vs Rust 0.42",
+  "spectralnorm @28: Fledge release 0.0725 vs Rust 0.0519",
   "fannkuchredux @1: Fledge release 17.6 vs Rust 15.9",
-  "fannkuchredux @28: Fledge release 0.923 vs Rust 0.816"
+  "fannkuchredux @28: Fledge release 0.89 vs Rust 0.816"
  ],
  "scripting": [
   "psum @1: Fledge interp 1.23 vs PHP 0.516",
-  "pmap @1: Fledge interp 0.104 vs Bun 0.0369",
+  "pmap @1: Fledge interp 0.0728 vs Bun 0.0369",
   "pipe @1: Fledge interp 0.302 vs Bun 0.179",
-  "ptree @1: Fledge interp 0.484 vs Bun 0.0372",
+  "ptree @1: Fledge interp 0.476 vs Bun 0.0372",
   "psort @1: Fledge interp 0.457 vs Bun 0.0643",
   "wcount @1: Fledge interp 2.69 vs PHP 2.06",
   "utree @1: Fledge interp 1.31 vs Bun 0.106",
   "utree @28: Fledge interp 0.101 vs Bun 0.0749",
-  "mandelbrot @1: Fledge interp 0.274 vs Bun 0.056",
-  "spectralnorm @1: Fledge interp 0.894 vs Bun 0.058",
-  "fannkuchredux @1: Fledge interp 1.03 vs Bun 0.159"
+  "mandelbrot @1: Fledge interp 0.276 vs Bun 0.056",
+  "spectralnorm @1: Fledge interp 0.722 vs Bun 0.058",
+  "fannkuchredux @1: Fledge interp 1.01 vs Bun 0.159"
  ]
 }
