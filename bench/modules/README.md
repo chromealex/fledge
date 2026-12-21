@@ -41,7 +41,7 @@ Call overhead of a trivial C function. `add`: `s = add(s, i)` with `int64_t add(
 version can inline it. Fledge copies a text for C, because C wants a zero byte at its end (on the stack below 64
 bytes); C passes its pointer; Rust makes a `CString` per call.
 
-Apple M3 Ultra, macOS 15.6 (Darwin 24.6.0), 2026-12-18, median of 5 runs; other agents were running (load 14-19).
+Apple M3 Ultra, macOS 15.6 (Darwin 24.6.0), 2026-12-21, median of 9 runs; other agents were running (load 11).
 rustc 1.99.1, Apple clang 17.0.0; Python 3.15.2, PHP 8.6.1, Node.js 22.23, Bun 1.4.5, Ruby 4.0.10, Lua 5.5.1,
 LuaJIT 2.1.
 
@@ -51,57 +51,57 @@ taken off.
 
 ### c, compiled: run time, seconds
 
-<!-- chart: c-run-time unit=" s" title="c, compiled: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 9.1" -->
+<!-- chart: c-run-time unit=" s" title="c, compiled: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 11.3" -->
 ![c, compiled: run time, seconds](../charts/c-run-time.svg)
 
 | | fledge --release | fledge | c | rust |
 |---|---:|---:|---:|---:|
-| add, 300M calls | 0.249 | 0.25 | 0.25 | 0.249 |
-| text, 50M calls | 0.282 | 0.688 | 🟢 **0.269** | 🔴 1.56 |
+| add, 300M calls | 0.25 | 0.251 | 0.249 | 0.249 |
+| text, 50M calls | 0.29 | 0.402 | 🟢 **0.277** | 🔴 1.59 |
 
 ### c, compiled: time per call, nanoseconds (the loop included)
 
-<!-- chart: c-per-call unit=" ns" title="c, compiled: time per call, nanoseconds (the loop included)" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 9.1" -->
+<!-- chart: c-per-call unit=" ns" title="c, compiled: time per call, nanoseconds (the loop included)" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 11.3" -->
 ![c, compiled: time per call, nanoseconds (the loop included)](../charts/c-per-call.svg)
 
 | | fledge --release | fledge | c | rust |
 |---|---:|---:|---:|---:|
-| add | 0.83 | 0.83 | 0.83 | 0.83 |
-| text | 5.64 | 13.76 | 🟢 **5.38** | 🔴 31.15 |
+| add | 0.83 | 0.84 | 0.83 | 0.83 |
+| text | 5.81 | 8.04 | 🟢 **5.54** | 🔴 31.82 |
 
 ### c, compiled: peak memory, MB
 
-<!-- chart: c-memory unit=" MB" title="c, compiled: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 9.1" -->
+<!-- chart: c-memory unit=" MB" title="c, compiled: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 11.3" -->
 ![c, compiled: peak memory, MB](../charts/c-memory.svg)
 
 | | fledge --release | fledge | c | rust |
 |---|---:|---:|---:|---:|
-| add | 1.2 | 1.2 | 🟢 **1.1** | 🔴 1.4 |
-| text | 1.2 | 1.2 | 🟢 **1.1** | 🔴 2.2 |
+| add | 🟢 **1.2** | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.4 |
+| text | 🟢 **1.2** | 🟢 **1.2** | 🟢 **1.2** | 🔴 2.2 |
 
 ### c, interpreters: time per call, nanoseconds (10M and 5M calls, less start-up)
 
-<!-- chart: c-interp-per-call unit=" ns" title="c, interpreters: time per call, nanoseconds (10M and 5M calls, less start-up)" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 9.1" -->
+<!-- chart: c-interp-per-call unit=" ns" title="c, interpreters: time per call, nanoseconds (10M and 5M calls, less start-up)" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 11.3" -->
 ![c, interpreters: time per call, nanoseconds (10M and 5M calls, less start-up)](../charts/c-interp-per-call.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| add | 31.1 | 1.2 | 324.0 | 60.1 | – | 9.8 | – | 🟢 **0.9** | 🔴 788.0 |
-| text | 39.8 | 22.8 | 206.6 | 51.9 | – | 66.6 | – | 🟢 **5.5** | 🔴 966.2 |
+| add | 21.0 | 1.1 | 241.0 | 57.9 | – | 9.3 | – | 🟢 **0.6** | 🔴 785.5 |
+| text | 31.1 | 8.8 | 181.0 | 52.7 | – | 68.6 | – | 🟢 **5.4** | 🔴 962.3 |
 
 ### c, interpreters: peak memory, MB
 
-<!-- chart: c-interp-memory unit=" MB" title="c, interpreters: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 9.1" -->
+<!-- chart: c-interp-memory unit=" MB" title="c, interpreters: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 11.3" -->
 ![c, interpreters: peak memory, MB](../charts/c-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| add | 5.0 | 6.0 | 10.9 | 22.7 | – | 🔴 28.2 | – | 🟢 **1.7** | 15.3 |
-| text | 4.9 | 6.1 | 10.9 | 22.7 | – | 🔴 46.3 | – | 🟢 **1.7** | 16.9 |
+| add | 6.5 | 8.5 | 9.4 | 22.9 | – | 🔴 28.3 | – | 🟢 **1.7** | 15.9 |
+| text | 6.5 | 8.5 | 9.3 | 22.9 | – | 🔴 46.5 | – | 🟢 **1.7** | 18.0 |
 
 ### c, compiled: size of the program, KB
 
-<!-- chart: c-size unit=" KB" title="c, compiled: size of the program, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 9.1; Fledge sizes: 21 December 2026, bench/sizes.py" -->
+<!-- chart: c-size unit=" KB" title="c, compiled: size of the program, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 11.3" -->
 ![c, compiled: size of the program, KB](../charts/c-size.svg)
 
 | | fledge --release | fledge | c | rust |
@@ -110,23 +110,23 @@ taken off.
 
 ### c, compiled: size of the source, lines / tokens
 
-<!-- chart: c-source unit="" title="c, compiled: size of the source, lines / tokens" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 9.1" -->
+<!-- chart: c-source unit="" title="c, compiled: size of the source, lines / tokens" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 11.3" -->
 ![c, compiled: size of the source, lines / tokens](../charts/c-source.svg)
 
 | | fledge | c | rust |
 |---|---:|---:|---:|
-| lines | 19 | 🟢 **17** | 🔴 22 |
-| tokens | 🟢 **120** | 172 | 🔴 221 |
+| lines | 🟢 **12** | 17 | 🔴 22 |
+| tokens | 🟢 **108** | 172 | 🔴 221 |
 
 ### c, interpreters: size of the source, lines / tokens
 
-<!-- chart: c-source-interp unit="" title="c, interpreters: size of the source, lines / tokens" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 9.1" -->
+<!-- chart: c-source-interp unit="" title="c, interpreters: size of the source, lines / tokens" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 11.3" -->
 ![c, interpreters: size of the source, lines / tokens](../charts/c-source-interp.svg)
 
 | | fledge | python | php | bun | ruby | luajit |
 |---|---:|---:|---:|---:|---:|---:|
-| lines | 🔴 19 | 🟢 **13** | 15 | 15 | 16 | 16 |
-| tokens | 120 | 143 | 163 | 🔴 192 | 🟢 **107** | 141 |
+| lines | 🟢 **12** | 13 | 15 | 15 | 🔴 16 | 🔴 16 |
+| tokens | 🟢 **108** | 143 | 163 | 🔴 192 | 🟢 **107** | 141 |
 
 A call from Fledge costs what it costs from C and Rust: about 1 ns, in a loop that waits for each result.
 `fledge build` and `fledge run` call a runtime function to copy each text; `fledge --release` copies it inline.
