@@ -66,8 +66,15 @@ const _OK = 0
 // Connects to the server of url, such as "postgres://user:pass@localhost:5432/shop" or
 // "host=/tmp dbname=shop"; the pool keeps up to 8 connections.
 fn open(url: str) -> Db! {
-	let conns: [ptr] = array(_MAX, _null())
-	let db = Db { url: url, _conns: conns, _slots: _slots(_MAX), _tx: -1, _reading: false }
+	return open_pool(url, _MAX)?
+}
+
+// The same with a pool of up to size connections (1 to 1000), for many threads at once, such as a busy server's.
+// Each is made when it is first needed.
+fn open_pool(url: str, size: int) -> Db! {
+	if size<1||size>1000 { fail("postgres: a pool has 1 to 1000 connections, not "+str(size)) }
+	let conns: [ptr] = array(size, _null())
+	let db = Db { url: url, _conns: conns, _slots: _slots(long(size)), _tx: -1, _reading: false }
 	if _is_null(db._slots) { fail("postgres: out of memory") }
 	if let _ = _ready(db, 0) { } else e {
 		close(db)
@@ -148,7 +155,7 @@ fn _conn(db: Db) -> int! {
 fn _free(db: Db) -> int! {
 	let i = int(_take(db._slots))
 	if i==-2 { fail("postgres: the pool of "+db.url+" is closed") }
-	if i<0 { fail("postgres: all "+str(_MAX)+" connections still have rows to read for queries of this thread: read them or stop them") }
+	if i<0 { fail("postgres: all "+str(len(db._conns))+" connections still have rows to read for queries of this thread: read them or stop them") }
 	return i
 }
 

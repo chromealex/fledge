@@ -20,7 +20,8 @@ database, the server and the load generator together, with one concurrency level
 ## Servers
 
 - **Fledge**: `fdg/server.fdg`, the http, postgres and html modules; `build --release --native` and `build`.
-  Queries use prepared statements, updates one `UPDATE ... CASE` statement (as may-minihttp does).
+  Queries use prepared statements, updates one `UPDATE ... CASE` statement (as may-minihttp does), a pool of
+  56 connections (`postgres.open_pool`, as axum's).
 - **axum** (Rust, tokio and hyper; the suite's most-used Rust framework): `programs/axum`, unchanged, as its
   `benchmark_config.json` runs it: the `axum` binary for json and plaintext, `axum-pg` (tokio-postgres) for the
   database tests, with `POSTGRES_URL` and its Dockerfile's pool size 56; port 8000; queries as `?q=`.
