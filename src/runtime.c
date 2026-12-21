@@ -5446,8 +5446,9 @@ static void tn_cb_unwind(void) {
 }
 
 // What the copy of a function value has copied so far, old to new address: data that it reaches in two ways is
-// copied once, and data that holds the function itself comes to an end. An open hash table.
-typedef struct { int64_t (*e)[2], n, cap; } tn_memo;
+// copied once, and data that holds the function itself comes to an end. An open hash table; `first` is a small one
+// on the stack of the copy, not freed: most copies are of a few values (a timer, a handler).
+typedef struct { int64_t (*e)[2], n, cap; int64_t (*first)[2]; } tn_memo;
 static int64_t *tn_memo_at(const tn_memo *m, int64_t v) {
     for (uint64_t i = ((uint64_t)v * 0x9E3779B97F4A7C15ull) >> 20;; i++) {
         int64_t *x = m->e[i & (uint64_t)(m->cap - 1)];
@@ -5457,13 +5458,13 @@ static int64_t *tn_memo_at(const tn_memo *m, int64_t v) {
 static int64_t tn_memo_get(const tn_memo *m, int64_t v) { return m->cap ? tn_memo_at(m, v)[1] : 0; }
 static void tn_memo_put(tn_memo *m, int64_t v, int64_t to) {
     if (2 * m->n >= m->cap) {
-        tn_memo b = { 0, m->n, m->cap ? 2 * m->cap : 64 };
+        tn_memo b = { 0, m->n, m->cap ? 2 * m->cap : 64, m->first };
         b.e = calloc((size_t)b.cap, sizeof *b.e);
         if (!b.e) tn_panic(10, 0, 0, 0);
         for (int64_t i = 0; i < m->cap; i++) if (m->e[i][0]) memcpy(tn_memo_at(&b, m->e[i][0]), m->e[i], sizeof *b.e);
         void *old = m->e;
         *m = b; // first: a stack overflow in free must not find the old one here
-        free(old);
+        if (old != (void *)m->first) free(old);
     }
     int64_t *x = tn_memo_at(m, v);
     m->n += !x[0];
@@ -5535,13 +5536,13 @@ static void tn_copies_end(int frees) {
             if (c->from) { tn_leave_arena(c->from); tn_leave_block(c->from); }
             if (c->d && c->d->ent != c->d->ent0) tn_leave_block(c->d->ent);
             if (c->d && c->d->buf != c->d->buf0) tn_leave_block(c->d->buf);
-            if (c->memo) tn_leave_block(c->memo->e);
+            if (c->memo && c->memo->e != c->memo->first) tn_leave_block(c->memo->e);
             tn_leave_block(c->block);
             continue;
         }
         if (c->from) { tn_arena_free(c->from); free(c->from); }
         if (c->d) tn_desc_done(c->d);
-        if (c->memo) free(c->memo->e);
+        if (c->memo && c->memo->e != c->memo->first) free(c->memo->e);
         free(c->block);
     }
     tn_copies = 0;
@@ -5578,7 +5579,8 @@ static int64_t tn_cp_fields(const tn_desc *d, const int *y, int64_t v) {
 }
 // A copy of the function value f and of what it captured, with `before` bytes in front of it.
 static char *tn_cp_fn(int64_t f, int before, tn_memo *m) {
-    tn_memo own = { 0, 0, 0 };
+    int64_t first[16][2] = { { 0 } };
+    tn_memo own = { first, 0, 16, first };
     tn_desc d;
     tn_desc_of(&d, *(tn_str **)((char *)f + 8));
     d.memo = m ? m : &own;
@@ -5588,7 +5590,7 @@ static char *tn_cp_fn(int64_t f, int before, tn_memo *m) {
     tn_cp_fields_at(&d, d.ent[0] + 1, f, p);
     TN_COPIED();
     tn_desc_done(&d);
-    free(own.e);
+    if (own.e != first) free(own.e);
     return p;
 }
 static int64_t tn_cp_val(const tn_desc *d, int t, int64_t v) {
