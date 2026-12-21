@@ -3850,9 +3850,11 @@ TN void tn_sort(tn_arr *a, int64_t kind) {
 #undef TN_X
     }
     int64_t width = kind == TN_STR ? (int64_t)sizeof(tn_pair) : tn_size(kind) == 8 ? 8 : 4;
-    size_t size = (size_t)(n * 2 * width);
+    // numbers of 4 or 8 bytes become their keys in the array itself, so that only one more array is needed
+    int same = kind != TN_STR && tn_size(kind) == width;
+    size_t size = (size_t)(n * (same ? 1 : 2) * width);
     char *m = tn_tmp(size);
-    tn_sort_job q = { .mode = kind == TN_STR ? TN_TEXTS : width == 8 ? TN_KEYS : TN_KEYS32, .n = n, .v = m, .t = m + size / 2, .from = a->p, .kind = kind };
+    tn_sort_job q = { .mode = kind == TN_STR ? TN_TEXTS : width == 8 ? TN_KEYS : TN_KEYS32, .n = n, .v = same ? a->p : m, .t = same ? m : m + size / 2, .from = a->p, .kind = kind };
     tn_sort_all(&q);
     uint64_t *v = q.v;
     uint32_t *w = q.v;
