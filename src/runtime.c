@@ -81,6 +81,7 @@ static inline int getrlimit(int r, struct rlimit *l) { (void)r; (void)l; return 
 #endif
 #ifdef __APPLE__
 #include <sys/sysctl.h>
+#include <crt_externs.h>
 #endif
 #ifdef __linux__
 #include <sys/syscall.h>
@@ -2591,6 +2592,11 @@ TN void tn_set_args(int argc, char **argv) {
         if (u) { u[argc] = 0; argv = u; }
     }
 #endif
+#if defined(__APPLE__) && !defined(TN_LIB)
+    // the arguments of the process: tn_args takes them from the system when asked, so that a program that never
+    // asks writes no page of its own for them (16 KB of memory)
+    if (argv == *_NSGetArgv()) return;
+#endif
     if (argc > 0) { tn_argc = argc - 1; tn_argv = argv + 1; }
 }
 // The module-level variables of the program (spec/globals.md): one block of `size` bytes, zero at first, that
@@ -2607,6 +2613,9 @@ TN_INLINE void *tn_globals(int64_t size) {
     return TN_LIKELY(tn_gl != 0) ? tn_gl : tn_globals_new(size);
 }
 TN tn_arr *tn_args(void) {
+#if defined(__APPLE__) && !defined(TN_LIB)
+    if (!tn_argv && *_NSGetArgc() > 0) { tn_argc = *_NSGetArgc() - 1; tn_argv = *_NSGetArgv() + 1; }
+#endif
     tn_arr *a = tn_arr_new(tn_argc, sizeof(tn_str *), 0);
     for (int i = 0; i < tn_argc; i++) ((tn_str **)a->p)[i] = tn_mk(tn_argv[i], (int64_t)strlen(tn_argv[i]));
     return a;
