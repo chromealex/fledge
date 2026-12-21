@@ -4,7 +4,7 @@
 #
 # Usage: bench/reproduce.sh [--quick] [--only GROUPS] [--runs N] [--out DIR] [--write] [--save] [--allow-mismatch]
 #   GROUPS   comma-separated, default all: core scripting modules[:NAME+NAME] threads flagship shaders real-shaders
-#            parallel generics f32 embed jobs values interfaces scale untuned[:GROUP+GROUP] public[:SUITE+SUITE] variance.
+#            parallel generics f32 embed jobs values interfaces scale untuned[:GROUP+GROUP] public[:SUITE+SUITE] objc variance.
 #            The columns of C#, Java, Kotlin, Go, Swift and Zig (bench/langs.py) come with core, flagship and modules.
 #   What cannot be measured by everybody is left out, and the summary says what and why.
 #   --runs N repetitions of every harness (default: each group's own, below)
@@ -40,7 +40,7 @@ if [ -n "$quick" ]; then
     [ "$groups" = all ] && groups=modules:random+time
     runs=${runs:-1}
 fi
-[ "$groups" = all ] && groups=core,scripting,modules,threads,flagship,shaders,real-shaders,parallel,generics,f32,embed,jobs,values,interfaces,scale,untuned,public,variance
+[ "$groups" = all ] && groups=core,scripting,modules,threads,flagship,shaders,real-shaders,parallel,generics,f32,embed,jobs,values,interfaces,scale,untuned,public,objc,variance
 fledge=$root/target/release/fledge
 [ -x "$fledge" ] || { echo "reproduce: build first: cargo build --release" >&2; exit 2; }
 out=${out:-$root/target/reproduce/$(date +%Y%m%d-%H%M%S)}
@@ -129,6 +129,9 @@ for g in "${gs[@]}"; do
             fi ;;
         generics) step generics "$py" bench/generics/run.py "${runs:-5}" ;;
         f32) step f32 "$py" bench/f32/run.py --runs "${runs:-5}" ;;
+        objc)
+            if [ "$(uname -s)" = Darwin ]; then step objc "$py" bench/objc/run.py --runs "${runs:-5}"
+            else skipped objc "needs macOS"; fi ;;
         real-shaders)
             if [ "$(uname -s)" = Darwin ]; then
                 step real-shaders "$py" bench/shaders/real/bench.py "${runs:-3}"
