@@ -92,5 +92,5 @@
 <rect x="170" y="1158" width="55.0" height="13" rx="2" fill="#c99a2e"/><text x="230.0" y="1169" font-weight="600">2 KB</text>
 <rect x="170" y="1174" width="440.0" height="13" rx="2" fill="#d07fb0"/><text x="615.0" y="1185">5743 KB</text>
 <rect x="170" y="1190" width="440.0" height="13" rx="2" fill="#6aa6c0"/><text x="615.0" y="1201">2393 KB</text>
-<text class="m" x="700" y="1296" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.9; best of 5 runs; Fledge sizes: 21 December 2026, bench/sizes.py</text>
+<text class="m" x="700" y="1296" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 8.3; best of 5 runs</text>
 </svg>

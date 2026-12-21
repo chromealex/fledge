@@ -2413,39 +2413,39 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 5.6; best of 5 runs. parse: 100,
 
 ## collections
 
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.9; best of 5 runs. One workload per structure, keys from the same seeded generator in every language (x = x * 48271 % 2147483647). set: 2M adds, 2M lookups, 500k removes of ints below 1M. deque: 10M push_back, 3.3M push_front, 5M pop_front, 2M pop_back. heap: 2M pushes, a pop after every second, then all popped. sorted_map: 500k sets, 500k gets, 100k removes, 10k ranges of 1000, then all keys in order. counter: 5M ints below 100k, the 5 most common. lru: capacity 50k, 3M gets of keys below 100k, put on a miss. Rust: std HashSet (SipHash), VecDeque, BinaryHeap, BTreeMap, HashMap, and an LRU in Vecs as in Fledge (std has none). C++: unordered_set, deque, priority_queue, map, unordered_map, list + unordered_map. Interpreters: their own structure (Python set, deque, heapq, Counter, OrderedDict; PHP arrays, SplDoublyLinkedList, SplMinHeap; JS Set, Map; Lua tables; Ruby Set, Array, Hash); none of them has a sorted map, and JS, Lua have no deque or heap. JS has no LRU: the Map idiom (delete, set, keys().next()) took 24 s in Node and was left out. Other compiled languages (bench/langs.py): C# HashSet, LinkedList (.NET has no deque), PriorityQueue, SortedSet of (key, value) by key (SortedDictionary has no range search; GetViewBetween), Dictionary, LinkedList + Dictionary LRU. Java HashSet, ArrayDeque, PriorityQueue, TreeMap, HashMap, LinkedHashMap in access order; Kotlin the same through its own HashSet, ArrayDeque, HashMap and java.util for the rest (boxed Integers). Go map, container/list (no array deque in the standard library), container/heap, github.com/google/btree (no sorted map in the standard library), map + slices.Sort, container/list + map LRU. Swift Set, Dictionary, Deque and Heap from Apple's swift-collections (none in the standard library), no sorted map (neither has one: left out), LRU in arrays as in Rust. Zig std.AutoHashMap, std.Deque, std.PriorityQueue, LRU in arrays with an array hash map (std.AutoHashMap keeps a tombstone per removed key and took 11 s); no sorted map (std.Treap has no lower-bound search: left out). Zig uses std.heap.smp_allocator. Times are whole processes, so JVM and .NET start-up and JIT warm-up count.
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 8.3; best of 5 runs. One workload per structure, keys from the same seeded generator in every language (x = x * 48271 % 2147483647). set: 2M adds, 2M lookups, 500k removes of ints below 1M. deque: 10M push_back, 3.3M push_front, 5M pop_front, 2M pop_back. heap: 2M pushes, a pop after every second, then all popped. sorted_map: 500k sets, 500k gets, 100k removes, 10k ranges of 1000, then all keys in order. counter: 5M ints below 100k, the 5 most common. lru: capacity 50k, 3M gets of keys below 100k, put on a miss. Rust: std HashSet (SipHash), VecDeque, BinaryHeap, BTreeMap, HashMap, and an LRU in Vecs as in Fledge (std has none). C++: unordered_set, deque, priority_queue, map, unordered_map, list + unordered_map. Interpreters: their own structure (Python set, deque, heapq, Counter, OrderedDict; PHP arrays, SplDoublyLinkedList, SplMinHeap; JS Set, Map; Lua tables; Ruby Set, Array, Hash); none of them has a sorted map, and JS, Lua have no deque or heap. JS has no LRU: the Map idiom (delete, set, keys().next()) took 24 s in Node and was left out. Other compiled languages (bench/langs.py): C# HashSet, LinkedList (.NET has no deque), PriorityQueue, SortedSet of (key, value) by key (SortedDictionary has no range search; GetViewBetween), Dictionary, LinkedList + Dictionary LRU. Java HashSet, ArrayDeque, PriorityQueue, TreeMap, HashMap, LinkedHashMap in access order; Kotlin the same through its own HashSet, ArrayDeque, HashMap and java.util for the rest (boxed Integers). Go map, container/list (no array deque in the standard library), container/heap, github.com/google/btree (no sorted map in the standard library), map + slices.Sort, container/list + map LRU. Swift Set, Dictionary, Deque and Heap from Apple's swift-collections (none in the standard library), no sorted map (neither has one: left out), LRU in arrays as in Rust. Zig std.AutoHashMap, std.Deque, std.PriorityQueue, LRU in arrays with an array hash map (std.AutoHashMap keeps a tombstone per removed key and took 11 s); no sorted map (std.Treap has no lower-bound search: left out). Zig uses std.heap.smp_allocator. Times are whole processes, so JVM and .NET start-up and JIT warm-up count.
 
 ### Compiled: run time, seconds
 
-<!-- chart: collections-time unit=" s" title="collections: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.9; best of 5 runs" -->
+<!-- chart: collections-time unit=" s" title="collections: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 8.3; best of 5 runs" -->
 ![collections: run time, compiled](../charts/collections-time.svg)
 
 | | fledge --release | fledge | rust | c++ | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| counter | 🟢 **0.0581** | 0.0864 | 0.0797 | 0.0611 | 0.173 | 0.102 | 0.355 | 🔴 0.495 | 0.0792 | 0.206 | 0.112 |
-| deque | 0.0796 | 0.11 | 🟢 **0.0397** | 0.0554 | 🔴 1.28 | 🔴 1.25 | 0.252 | 0.37 | 0.936 | 0.203 | 0.0808 |
-| heap | 0.158 | 0.23 | 🟢 **0.153** | 0.215 | 0.561 | 0.319 | 🔴 0.986 | 🔴 1 | 0.623 | 0.192 | 0.242 |
-| lru | 🟢 **0.0805** | 0.1 | 0.12 | 🔴 0.36 | 0.216 | 0.205 | 0.181 | 0.182 | 0.239 | 0.198 | 0.173 |
-| set | 🟢 **0.0612** | 0.086 | 0.0814 | 0.247 | 0.0919 | 0.0685 | 0.268 | 🔴 0.28 | 0.124 | 0.116 | 0.0887 |
-| sorted_map | 🟢 **0.108** | 0.127 | 0.13 | 0.324 | 🔴 0.836 | 0.654 | 0.714 | 0.723 | 0.21 | – | – |
+| counter | 0.0351 | 0.0514 | 0.0502 | 🟢 **0.0305** | 0.0923 | 0.0545 | 0.171 | 🔴 0.225 | 0.0576 | 0.124 | 0.0752 |
+| deque | 🟢 **0.0312** | 0.0589 | 0.0323 | 0.0356 | 🔴 0.849 | 🔴 0.831 | 0.185 | 0.185 | 0.549 | 0.165 | 0.0513 |
+| heap | 0.125 | 0.153 | 🟢 **0.117** | 0.14 | 0.395 | 0.199 | 🔴 0.565 | 0.518 | 0.364 | 🟢 **0.115** | 0.161 |
+| lru | 🟢 **0.0782** | 0.1 | 0.121 | 🔴 0.313 | 0.202 | 0.194 | 0.227 | 0.178 | 0.224 | 0.191 | 0.167 |
+| set | 🟢 **0.0638** | 0.0921 | 0.0852 | 0.257 | 0.0945 | 0.0799 | 0.264 | 🔴 0.274 | 0.126 | 0.129 | 0.0913 |
+| sorted_map | 🟢 **0.12** | 0.133 | 0.131 | 0.369 | 🔴 0.908 | 0.717 | 0.834 | 0.833 | 0.222 | – | – |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: collections-memory unit=" MB" title="collections: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.9; best of 5 runs" -->
+<!-- chart: collections-memory unit=" MB" title="collections: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 8.3; best of 5 runs" -->
 ![collections: peak memory, compiled](../charts/collections-memory.svg)
 
 | | fledge --release | fledge | rust | c++ | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| counter | 7.8 | 7.8 | 4.2 | 6.8 | 44.2 | 11.0 | 115.5 | 🔴 160.9 | 6.9 | 6.3 | 🟢 **3.8** |
-| deque | 65.2 | 65.2 | 38.4 | 🟢 **25.8** | 380.7 | 342.6 | 326.7 | 330.5 | 🔴 457.9 | 88.0 | 55.5 |
-| heap | 5.6 | 5.6 | 🟢 **5.3** | 9.1 | 52.2 | 19.8 | 🔴 88.0 | 🔴 89.8 | 19.0 | 9.5 | 8.5 |
-| lru | 6.2 | 6.2 | 7.0 | 21.3 | 57.5 | 26.8 | 🔴 143.3 | 🔴 144.8 | 18.3 | 6.1 | 🟢 **4.9** |
-| set | 17.2 | 17.2 | 🟢 **11.5** | 53.6 | 69.2 | 37.1 | 🔴 159.2 | 🔴 158.6 | 18.0 | 18.2 | 16.6 |
-| sorted_map | 21.2 | 21.3 | 🟢 **8.7** | 22.1 | 66.5 | 31.3 | 🔴 81.8 | 🔴 82.6 | 12.2 | – | – |
+| counter | 7.7 | 7.8 | 4.2 | 7.0 | 43.8 | 10.8 | 115.3 | 🔴 159.7 | 6.8 | 5.9 | 🟢 **3.8** |
+| deque | 🟢 **24.1** | 🟢 **24.1** | 38.3 | 25.7 | 380.0 | 347.6 | 330.8 | 329.8 | 🔴 447.2 | 87.9 | 55.5 |
+| heap | 5.6 | 5.6 | 🟢 **5.3** | 9.0 | 51.1 | 19.8 | 🔴 86.6 | 🔴 87.7 | 19.8 | 9.5 | 8.5 |
+| lru | 6.2 | 6.2 | 7.1 | 19.2 | 57.5 | 26.8 | 🔴 143.2 | 🔴 144.5 | 18.1 | 6.2 | 🟢 **4.9** |
+| set | 17.2 | 17.2 | 🟢 **11.5** | 53.4 | 69.0 | 37.1 | 🔴 158.0 | 🔴 158.7 | 18.1 | 18.2 | 16.6 |
+| sorted_map | 21.3 | 21.3 | 🟢 **8.5** | 22.0 | 66.5 | 31.3 | 🔴 80.8 | 🔴 81.7 | 12.2 | – | – |
 
 ### Compiled: size of the program, KB
 
-<!-- chart: collections-size unit=" KB" title="collections: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.9; best of 5 runs; Fledge sizes: 21 December 2026, bench/sizes.py" -->
+<!-- chart: collections-size unit=" KB" title="collections: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 8.3; best of 5 runs" -->
 ![collections: program size](../charts/collections-size.svg)
 
 | | fledge --release | fledge | rust | c++ | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
@@ -2459,31 +2459,31 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.9; best of 5 runs. One worklo
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: collections-interp-time unit=" s" title="collections: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.9; best of 5 runs" -->
+<!-- chart: collections-interp-time unit=" s" title="collections: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 8.3; best of 5 runs" -->
 ![collections: run time, interpreters](../charts/collections-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| counter | 0.498 | 🟢 **0.125** | 🔴 2.69 | 0.452 | 1.03 | 0.492 | 0.259 | 🟢 **0.122** | 0.96 |
-| deque | 1.05 | 🟢 **0.0909** | 🔴 2.69 | 0.89 | – | – | – | – | 1.57 |
-| heap | 1.6 | 🟢 **0.275** | 🔴 3.36 | 1.16 | – | – | – | – | – |
-| lru | 0.918 | 🟢 **0.11** | 1.29 | 🔴 2.09 | – | – | – | – | 0.585 |
-| set | 0.347 | 🟢 **0.0882** | 🔴 1.45 | 0.243 | 0.685 | 0.372 | 0.167 | 🟢 **0.0885** | 0.756 |
-| sorted_map | 🔴 0.516 | 🟢 **0.136** | – | – | – | – | – | – | – |
+| counter | 0.292 | 🟢 **0.0616** | 🔴 1.39 | 0.227 | 0.587 | 0.265 | 0.171 | 0.0738 | 0.547 |
+| deque | 0.829 | 🟢 **0.113** | 🔴 1.93 | 0.662 | – | – | – | – | 1.23 |
+| heap | 1.2 | 🟢 **0.209** | 🔴 1.82 | 0.677 | – | – | – | – | – |
+| lru | 0.903 | 🟢 **0.109** | 1.29 | 🔴 2.06 | – | – | – | – | 0.616 |
+| set | 0.38 | 0.102 | 🔴 1.57 | 0.298 | 0.739 | 0.399 | 0.177 | 🟢 **0.0924** | 0.834 |
+| sorted_map | 🔴 0.537 | 🟢 **0.14** | – | – | – | – | – | – | – |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: collections-interp-memory unit=" MB" title="collections: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 12.9; best of 5 runs" -->
+<!-- chart: collections-interp-memory unit=" MB" title="collections: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 8.3; best of 5 runs" -->
 ![collections: peak memory, interpreters](../charts/collections-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| counter | 14.6 | 16.9 | 24.4 | 30.9 | 🔴 46.2 | 🔴 45.9 | 8.6 | 🟢 **3.8** | 22.8 |
-| deque | 126.0 | 🟢 **74.0** | 🔴 255.9 | 216.2 | – | – | – | – | 🟢 **72.5** |
-| heap | 20.2 | 🟢 **15.6** | 🔴 58.5 | 39.3 | – | – | – | – | – |
-| lru | 25.4 | 🟢 **15.5** | 🔴 71.9 | 27.1 | – | – | – | – | 22.5 |
-| set | 24.2 | 26.2 | 99.4 | 60.5 | 77.3 | 🔴 106.6 | 34.3 | 🟢 **15.8** | 59.8 |
-| sorted_map | 🟢 **29.1** | 🔴 31.2 | – | – | – | – | – | – | – |
+| counter | 14.8 | 17.3 | 23.9 | 30.2 | 45.0 | 🔴 46.5 | 7.5 | 🟢 **3.8** | 21.8 |
+| deque | 85.3 | 🟢 **33.4** | 🔴 255.8 | 215.8 | – | – | – | – | 71.1 |
+| heap | 20.8 | 🟢 **15.1** | 🔴 58.1 | 38.9 | – | – | – | – | – |
+| lru | 25.5 | 🟢 **15.6** | 🔴 69.6 | 27.1 | – | – | – | – | 21.5 |
+| set | 24.4 | 26.3 | 99.3 | 60.3 | 76.8 | 🔴 106.6 | 34.3 | 🟢 **15.8** | 59.2 |
+| sorted_map | 🟢 **29.0** | 🔴 31.2 | – | – | – | – | – | – | – |
 
 ### Size of the source: lines / tokens
 
