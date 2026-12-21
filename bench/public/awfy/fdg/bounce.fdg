@@ -21,27 +21,30 @@ fn ball(random: som.Random) -> Ball {
 const LIMIT = 500
 
 fn bounce(b: Ball) -> bool {
-	var bounced = false
-	let x = b.x+b.x_vel
+	// A ball starts inside the box. Crossing a wall always reverses that velocity.
+	let vx = b.x_vel
+	let vy = b.y_vel
+	let x = b.x+vx
+	let y = b.y+vy
 	b.x = x
-	let y = b.y+b.y_vel
 	b.y = y
+	var bounced = false
 	if x>LIMIT {
 		b.x = LIMIT
-		b.x_vel = -abs(b.x_vel)
+		b.x_vel = -vx
 		bounced = true
 	} else if x<0 {
 		b.x = 0
-		b.x_vel = abs(b.x_vel)
+		b.x_vel = -vx
 		bounced = true
 	}
 	if y>LIMIT {
 		b.y = LIMIT
-		b.y_vel = -abs(b.y_vel)
+		b.y_vel = -vy
 		return true
 	} else if y<0 {
 		b.y = 0
-		b.y_vel = abs(b.y_vel)
+		b.y_vel = -vy
 		return true
 	}
 	return bounced
@@ -95,4 +98,35 @@ fn if_arg(a: [str], i: int, default: int) -> int {
 		return int(a[i])
 	}
 	return default
+}
+
+test "compare every ball after each step" {
+	let random = som.random()
+	let balls: [Ball] = map(range(0, 100), i => ball(random))
+	for step in 0..50 {
+		for b in balls {
+			let x = b.x+b.x_vel
+			let y = b.y+b.y_vel
+			var vx = b.x_vel
+			var vy = b.y_vel
+			if x<0 { vx = abs(vx) }
+			if x>LIMIT { vx = -abs(vx) }
+			if y<0 { vy = abs(vy) }
+			if y>LIMIT { vy = -abs(vy) }
+			let hit = bounce(b)
+			assert hit==(x<0||x>LIMIT||y<0||y>LIMIT)
+			assert b.x==max(0, min(LIMIT, x))
+			assert b.y==max(0, min(LIMIT, y))
+			assert b.x_vel==vx&&b.y_vel==vy
+		}
+	}
+}
+
+test "an exact landing does not bounce until the next step" {
+	let b = Ball { x: 1, y: LIMIT-1, x_vel: -1, y_vel: 1 }
+	assert !bounce(b)
+	assert b.x==0&&b.y==LIMIT
+	assert bounce(b)
+	assert b.x==0&&b.y==LIMIT
+	assert b.x_vel==1&&b.y_vel==-1
 }

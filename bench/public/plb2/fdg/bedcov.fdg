@@ -28,12 +28,29 @@ fn gen(n: int, r: Rng, bit_st: int, bit_len: int) -> Intervals {
 	let a = allocate(n)
 	let starts = a.st
 	let ends = a.en
+	// Column 0 takes the odd splitmix states. Column 1 takes the even states.
+	// The generator advances twice per interval, exactly as with interleaved calls.
+	for column in 0..2 {
+		var values = starts
+		var mask = mask_st
+		var state = r.x-0x9e3779b9
+		if column==1 {
+			values = ends
+			mask = mask_len
+			state = r.x
+		}
+		for i in 0..n {
+			state = (state+0x3c6ef372)&0xffffffff
+			var z = state
+			z = ((z^(z>>16))*0x21f0aaad)&0xffffffff
+			z = ((z^(z>>15))*0x735a2d97)&0xffffffff
+			values[i] = int((z^(z>>15))&mask)
+		}
+		if column==1 { r.x = state }
+	}
 	let ids = a.data
 	for i in 0..n {
-		let st = int(splitmix32(r)&mask_st)
-		let en = st+int(splitmix32(r)&mask_len)
-		starts[i] = st
-		ends[i] = en
+		ends[i] += starts[i]
 		ids[i] = i
 	}
 	return a
@@ -133,7 +150,7 @@ fn overlap(a: Intervals, root_span, st, en: int, b, nodes, spans: [int]) -> int 
 	var x = root_span-1
 	var span = root_span
 	while true {
-		while span>8 {
+		while span>128 {
 			span = span>>1
 			let y = x-span
 			// A missing parent, or one starting too late, cannot lead to a right hit.
@@ -153,9 +170,40 @@ fn overlap(a: Intervals, root_span, st, en: int, b, nodes, spans: [int]) -> int 
 				x += span
 			}
 		}
-		let i0 = x+1-span
+		var i0 = x+1-span
 		var i1 = x+span
 		if i1>n { i1 = n }
+		// Trim only a prefix. A dead left subtree still leaves the parent.
+		while span>8 {
+			span = span>>1
+			let y = x-span
+			if y>=n||high[y]>st {
+				x = y
+			} else {
+				i0 = x
+				if x>=n||ends[x]>st { break }
+				i0++
+				x += span
+			}
+		}
+		// Skip start checks on full groups inside this partially covered subtree.
+		while i1-i0>=16&&starts[i0+15]<en {
+			// A start strictly beyond st also places its end beyond st.
+			if starts[i0]>st {
+				for i in i0..i0+16 {
+					b[hits] = i
+					hits++
+				}
+			} else {
+				for i in i0..i0+16 {
+					if st<ends[i] {
+						b[hits] = i
+						hits++
+					}
+				}
+			}
+			i0 += 16
+		}
 		if i0<i1&&starts[i1-1]<en {
 			for i in i0..i1 {
 				if st<ends[i] {
@@ -306,10 +354,10 @@ test "splitmix uses the low 32 bits of each product" {
 // Unit cells give an independent union length for short intervals.
 test "partial subtrees and equal endpoints match a scan" {
 	let rng = Rng { x: 99 }
-	let b = array(257, 0)
+	let b = array(2049, 0)
 	let nodes = array(32, 0)
 	let spans = array(32, 0)
-	for n in [8, 15, 16, 17, 127, 128, 129, 255, 256, 257] {
+	for n in [8, 15, 16, 17, 63, 64, 65, 127, 128, 129, 255, 256, 257, 511, 512, 513, 1023, 1024, 1025, 2047, 2048, 2049] {
 		let a = gen(n, rng, 6, 2)
 		let level = index(a)
 		for st in [0, 1, 21, 32, 63, 66] {
@@ -336,5 +384,20 @@ test "partial subtrees and equal endpoints match a scan" {
 				assert coverage(a.st, a.en, b, hits, st, en)==total
 			}
 		}
+	}
+}
+
+test "coordinate generation follows splitmix32" {
+	let a = Rng { x: 11 }
+	let b = Rng { x: 11 }
+	for n in [0, 1, 257, 2048] {
+		let xs = gen(n, a, 28, 14)
+		for i in 0..n {
+			let st = int(splitmix32(b)&0xfffffff)
+			assert xs.st[i]==st
+			assert xs.en[i]==st+int(splitmix32(b)&16383)
+			assert xs.data[i]==i
+		}
+		assert a.x==b.x
 	}
 }
