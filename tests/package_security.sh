@@ -247,6 +247,19 @@ for n in js0n json_ j_son; do small $n x; app a9; no "add $n" FDG0027 "looks lik
 small vectors x; small vect0rs x; app a9; ok "add vectors" "$fledge" add vectors; no "like one that is there" FDG0027 "looks like \`vectors\`" "$fledge" add vect0rs
 small corp x; pkg usescorp 1.0.0 $'\n[dependencies]\ncorp = "1.0.0"\n\n[registry]\nindex = "https://private.invalid/"\n'
 app a9; no "a package of a private index" FDG0027 "may be another package" "$fledge" add "$dir/src/usescorp"
+# letter case and Unicode: a name is a-z, 0-9 and _ only, so `Json`, Cyrillic `јson`, full-width `ｊｓｏｎ` and `jsön` are
+# never the package json; the message names the character, or the name in lower case
+small json x; app a9
+for n in Json JSON $'\xd1\x98son' $'\xef\xbd\x8a\xef\xbd\x93\xef\xbd\x8f\xef\xbd\x8e' $'js\xc3\xb6n' $'jso\xcc\x88n'; do no "add $n" FDG0027 "neither a git URL nor a package name" "$fledge" add "$n"; done
+case $out in *"U+0308"*) ;; *) fail "the message of a combining mark names it: $out" ;; esac
+case $("$fledge" add Json 2>&1) in *'lower case: `json`'*) ;; *) fail "add Json: no hint of json: $("$fledge" add Json 2>&1)" ;; esac
+case $("$fledge" add $'\xd1\x98son' 2>&1) in *"U+0458"*) ;; *) fail "add with a Cyrillic letter: the message does not name it" ;; esac
+pkg upper 1.0.0 "" Upper; app a9; no "a package named in upper case" FDG0027 'lower case: `upper`' "$fledge" add "$dir/src/upper"
+pkg plain 1.0.0; app a9; no "--as in upper case" FDG0025 'lower case: `plain`' "$fledge" add "$dir/src/plain" --as Plain
+no "--as with a Greek letter" FDG0025 "U+03BF" "$fledge" add "$dir/src/plain" --as $'pl\xce\xbfin'
+toml 'Json = "1.0.0"'; out=$("$fledge" fetch 2>&1) && fail "a dependency named Json in fledge.toml: $out"
+case $out in *FDG0025*'lower case: `json`'*) ;; *) fail "a dependency named Json in fledge.toml: $out" ;; esac
+[ -d deps ] && fail "a refused name wrote deps/"
 # a project that names its index never looks elsewhere
 unset FLEDGE_INDEX; app a9; printf '[package]\nname = "app"\n\n[dependencies]\ncorp = "1.0.0"\n\n[registry]\nindex = "%s"\n' "$file/empty/" > fledge.toml
 no "a name the index lacks" FDG0025 "no package \`corp\`" "$fledge" fetch
