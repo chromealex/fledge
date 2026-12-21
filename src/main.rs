@@ -71,6 +71,8 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
   fledge build --release --contracts=all FILE  also check ensures and invariant (release keeps requires)
   --no-contracts                  (run, test, build) check no requires, ensures or invariant
   fledge build --release --emit-c C FILE  also keep the generated C in the file C
+  fledge build --release --shared-runtime FILE  the runtime in a library next to the program
+                                  (libfledgert-HASH.dylib or .so), which the program loads from there
   fledge build --release --lib static|shared FILE [-o OUT]  a C library of the `@export fn`s and a header
   fledge build --lib static|shared [--asan] FILE  a debug library: stops a call that gets an expired result
                                   (FDG1031); --asan: built with AddressSanitizer. --prefix NAME_ before
@@ -129,6 +131,11 @@ static ALLOW: std::sync::OnceLock<Option<Vec<fledge::caps::Item>>> = std::sync::
 
 /// Capabilities that replace those of the program: `test --host-allow`, which `fledge mcp --allow-run` uses.
 static HOST: std::sync::OnceLock<Vec<fledge::caps::Item>> = std::sync::OnceLock::new();
+/// `build --release --shared-runtime`: the program calls the runtime in a library of its own, next to it
+static SHARED_RT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn shared_rt() -> bool {
+    SHARED_RT.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Read the program that starts in `main`. `changed`: new contents of some files.
 fn read(main: &str, changed: &HashMap<String, String>) -> Files {
@@ -357,6 +364,7 @@ fn main() {
     let prog_args = split_prog_args(&mut args);
     let mut args: Vec<String> = args.into_iter().map(|a| a.to_string_lossy().into_owned()).collect();
     let is_test = args.first().is_some_and(|a| a == "test");
+    let is_build = args.first().is_some_and(|a| a == "build");
     let entry_main = args.first().is_some_and(|a| a == "shader");
     let mut flag = |n: &str| args.iter().position(|a| a == n).map(|i| args.remove(i)).is_some();
     let (release, time, help) = (flag("--release"), flag("--time"), flag("--help"));
@@ -367,6 +375,12 @@ fn main() {
         fledge::TRACE.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     let asan = flag("--asan");
+    if flag("--shared-runtime") {
+        if !release || debug || cfg!(windows) || !is_build {
+            die("--shared-runtime goes with build --release, on macOS and Linux".into());
+        }
+        SHARED_RT.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     let interpret = flag("--interpret");
     let hot = flag("--hot");
     let no_contracts = flag("--no-contracts");
@@ -449,6 +463,9 @@ fn main() {
     }
     if (prefix.is_some() || asan) && target.is_some() {
         die("--prefix and --asan work only with a library for this machine, without --target".into());
+    }
+    if shared_rt() && (lib.is_some() || target.is_some()) {
+        die("--shared-runtime is for a program for this machine, not with --lib or --target".into());
     }
     if asan && release {
         die("--asan makes a debug library: build --lib static|shared --asan, without --release".into());
@@ -1201,6 +1218,15 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
             libs.push("-ldl".into());
         }
     }
+    if shared_rt() && dbg.is_none() {
+        let lib = runtime_library(p, &o.cc, time)?;
+        let name = lib.file_name().unwrap();
+        let next = std::path::Path::new(out).parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(".".as_ref()).join(name);
+        let tmp = next.with_extension(format!("{}.tmp", std::process::id()));
+        std::fs::copy(&lib, &tmp).and_then(|_| std::fs::rename(&tmp, &next)).map_err(|e| format!("cannot write {}: {e}", next.display()))?;
+        libs.push(lib.to_string_lossy().into_owned());
+        libs.push(if cfg!(target_os = "macos") { "-Wl,-rpath,@executable_path" } else { "-Wl,-rpath,$ORIGIN" }.into());
+    }
     libs.extend(fledge::STACK.iter().map(|a| a.to_string()));
     libs.extend(fledge::GC_SECTIONS.iter().map(|a| a.to_string()));
     if dbg.is_none() && !cfg!(windows) {
@@ -1232,6 +1258,67 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     Ok(())
 }
 
+/// The runtime library of `build --release --shared-runtime`: the runtime with the C of the standard modules that the
+/// program uses and the libraries they include, kept in the cache. The program finds it next to itself; its name
+/// changes with its contents, so a program always gets the one it was built with.
+fn runtime_library(p: &ast::Prog, cc: &std::path::Path, time: bool) -> Result<std::path::PathBuf, String> {
+    let t = Instant::now();
+    let mut std_c = String::new();
+    for (name, code) in stdlib::STD_C.iter().filter(|m| p.native.std.iter().any(|n| n == m.0)) {
+        std_c += &format!("\n// std/{name}.c\n{code}");
+    }
+    let version = compiler_version(cc)?;
+    let mut flags: Vec<String> = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fno-common", "-fPIC", "-w", "-c"].map(String::from).to_vec();
+    flags.extend(fledge::UNALIGNED.iter().map(|a| a.to_string()));
+    let links: Vec<String> = native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?.into_iter().filter(|a| a != "-O3" && !p.native.cfiles.contains(a)).collect();
+    let units = [format!("#define TN_UNIT_RT\n#define TN_SHARED\n{RUNTIME_C}"), if std_c.is_empty() { String::new() } else { format!("#define TN_UNIT\n#define FDG_HOME\n{RUNTIME_C}\n{std_c}") }];
+    let id = hash(&[&version, flags.join(" ").as_bytes(), links.join(" ").as_bytes(), units[0].as_bytes(), units[1].as_bytes(), RUNTIME_A, std::env::consts::ARCH.as_bytes()]);
+    let name = if cfg!(target_os = "macos") { format!("libfledgert-{:016x}.dylib", id as u64) } else { format!("libfledgert-{:016x}.so", id as u64) };
+    let dir = cache_dir().unwrap_or_else(std::env::temp_dir);
+    let lib = dir.join(&name);
+    if touch(&lib) {
+        return Ok(lib);
+    }
+    let _ = std::fs::create_dir_all(&dir);
+    let pid = std::process::id();
+    let mut objs = vec![];
+    for (i, u) in units.iter().enumerate().filter(|(_, u)| !u.is_empty()) {
+        let (src, obj) = (dir.join(format!("{name}.{pid}.{i}.c")), dir.join(format!("{name}.{pid}.{i}.o")));
+        std::fs::write(&src, u).map_err(|e| e.to_string())?;
+        let o = std::process::Command::new(cc).args(&flags).arg(&src).arg("-o").arg(&obj).output().map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_file(&src);
+        if !o.status.success() {
+            return Err(format!("{} failed: {}", cc.display(), String::from_utf8_lossy(&o.stderr)));
+        }
+        objs.push(obj);
+    }
+    // the vendored libraries of the standard modules: the linker takes the members that the C of the modules needs
+    let a = dir.join(format!("{name}.{pid}.a"));
+    std::fs::write(&a, RUNTIME_A).map_err(|e| e.to_string())?;
+    let tmp = dir.join(format!("{name}.{pid}.tmp"));
+    let mut cmd = std::process::Command::new(cc);
+    cmd.args(&objs).arg(&a);
+    if cfg!(target_os = "macos") {
+        cmd.arg("-dynamiclib").arg(format!("-Wl,-install_name,@rpath/{name}"));
+    } else {
+        cmd.arg("-shared").arg(format!("-Wl,-soname,{name}")).arg("-ldl");
+    }
+    let o = cmd.args(["-lm", "-pthread"]).args(&links).arg("-o").arg(&tmp).output().map_err(|e| e.to_string());
+    for x in objs.iter().chain([&a]) {
+        let _ = std::fs::remove_file(x);
+    }
+    let o = o?;
+    if !o.status.success() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("{} failed: {}", cc.display(), String::from_utf8_lossy(&o.stderr)));
+    }
+    std::fs::rename(&tmp, &lib).map_err(|e| e.to_string())?;
+    if time {
+        eprintln!("runtime library: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+    Ok(lib)
+}
+
 /// The object files, all there and marked as just used, so that no build running beside this one removes them
 /// before they are linked (see prune). One that such a build took while the others were compiled is made again.
 #[allow(clippy::too_many_arguments)]
@@ -1259,12 +1346,20 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
     // LLD for ARM64 COFF has no relocatable link (-r). Keep the runtime and Fledge
     // definitions private to the single translation unit in a static library.
     let one = asan || (cfg!(all(windows, target_arch = "aarch64")) && cross.is_none() && lib.is_some_and(|(l, _)| !l.shared));
-    let mut c = cgen::emit_with(p, RUNTIME_C, &std_c, one, dbg.map(|d| d.0), fledge::trace() && lib.is_none(), lib);
+    let shared = shared_rt() && lib.is_none() && cross.is_none() && dbg.is_none();
+    let mut c = if shared {
+        // only declarations of the runtime and no unit for the C of standard modules: both are in the library
+        static DECLS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let decls = DECLS.get_or_init(|| format!("#define TN_EXT\n{}", cgen::runtime_decls(RUNTIME_C)));
+        cgen::emit_with(p, decls, "", false, None, fledge::trace(), None)
+    } else {
+        cgen::emit_with(p, RUNTIME_C, &std_c, one, dbg.map(|d| d.0), fledge::trace() && lib.is_none(), lib)
+    };
     // A program of one unit takes the runtime into that unit: clang then sees which parts of the runtime the program
     // can never reach (stack traces of callbacks it never makes, the state of threads it never starts), and the
     // program is up to a third smaller. Its run time stays the same; its first build has no precompiled header.
     let one = one || {
-        let whole = c.parts == 1 && lib.is_none() && dbg.is_none() && cross.is_none();
+        let whole = c.parts == 1 && lib.is_none() && dbg.is_none() && cross.is_none() && !shared;
         if whole {
             c = cgen::emit_with(p, RUNTIME_C, &std_c, true, None, fledge::trace(), None);
         }
@@ -1434,11 +1529,11 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
     if time {
         eprintln!("compile: {:.3} ms, {} of {} units, {} at a time", t.elapsed().as_secs_f64() * 1e3, todo.len(), texts.len(), jobs.min(todo.len()));
     }
-    if !one {
-        objs.push(rt); // else the runtime is in the one unit
+    if !one && !shared {
+        objs.push(rt); // else the runtime is in the one unit, or in the library
     }
     let mut rt_a = None;
-    if !p.native.std.is_empty() {
+    if !p.native.std.is_empty() && !shared {
         // vendored libraries of standard modules (std/lib/*.c); the linker takes only what is missing
         let a = dir.join("rt.a");
         #[cfg(all(windows, target_arch = "aarch64"))]

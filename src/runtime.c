@@ -249,9 +249,15 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 // - TN_UNIT_RT: as the runtime unit of a release build, which compiles generated C in several units;
 // - TN_UNIT: pasted in front of such a unit of generated C. The unit gets its own copies of the functions
 //   it uses, so clang can inline and specialise them; all state is in the runtime unit;
-// - TN_ONE: the whole program in one file of C.
+// - TN_ONE: the whole program in one file of C;
+// - TN_EXT: a unit of a program that calls the runtime library (`build --release --shared-runtime`): the
+//   functions are only declared (cgen::runtime_decls), the library is this file with TN_UNIT_RT and TN_SHARED.
 #if defined(TN_UNIT_RT)
+#ifdef TN_SHARED // the runtime library of --shared-runtime: programs call its functions
+#define TN __attribute__((visibility("default")))
+#else
 #define TN __attribute__((visibility("hidden")))
+#endif
 #define TN_INLINE TN
 #define TN_VAR
 #define TN_INIT(...) = __VA_ARGS__
@@ -260,6 +266,14 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 #define TN_INLINE TN __attribute__((always_inline)) inline
 #define TN_VAR static
 #define TN_INIT(...) = __VA_ARGS__
+#elif defined(TN_EXT)
+#define TN extern
+#define TN_INLINE static __attribute__((unused, always_inline)) inline
+#define TN_VAR extern
+#define TN_INIT(...)
+#ifndef TN_UNIT
+#define TN_UNIT // otherwise as a unit
+#endif
 #elif defined(TN_UNIT)
 #define TN static __attribute__((unused))
 #define TN_INLINE TN __attribute__((always_inline)) inline

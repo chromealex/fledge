@@ -444,6 +444,55 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
     emit_with(p, runtime, std, one, None, false, None)
 }
 
+/// The runtime for the units of a program built with `--shared-runtime` (TN_EXT in runtime.c): each function marked
+/// `TN` keeps its line up to its parameters, as a declaration; its body is in the runtime library. The runtime is
+/// written so: a definition starts at the start of a line and has `{` on that line, and a body of more than that
+/// line ends with a line `}`. Functions marked `TN_INLINE`, and static ones, stay whole.
+pub fn runtime_decls(rt: &str) -> String {
+    let mut o = String::with_capacity(rt.len());
+    let mut lines = rt.lines();
+    while let Some(l) = lines.next() {
+        if let Some(end) = tn_head(l) {
+            o.push_str(&l[..end]);
+            o.push_str(";\n");
+            let code = l.split(" //").next().unwrap_or(l).trim_end();
+            if !code.ends_with('}') {
+                for x in lines.by_ref() {
+                    if x == "}" {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        o.push_str(l);
+        o.push('\n');
+    }
+    o
+}
+
+/// For a line that starts the definition of a function marked `TN`: where its parameters end.
+fn tn_head(l: &str) -> Option<usize> {
+    if l.is_empty() || l.starts_with(|c: char| c.is_whitespace() || "#/}".contains(c)) {
+        return None;
+    }
+    let at = l.match_indices("TN ").map(|(i, _)| i).find(|&i| i == 0 || matches!(l.as_bytes()[i - 1], b' ' | b')'))? + 3;
+    let open = at + l[at..].find('(')?;
+    let mut depth = 0;
+    for (k, c) in l[open..].char_indices() {
+        depth += match c {
+            '(' => 1,
+            ')' => -1,
+            _ => 0,
+        };
+        if depth == 0 {
+            let end = open + k + 1;
+            return l[end..].trim_start().starts_with('{').then_some(end);
+        }
+    }
+    None
+}
+
 fn wide_member(t: &Ty) -> &'static str {
     if t.is_128() { " TN_WIDE_MEMBER" } else { "" }
 }

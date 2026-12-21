@@ -115,6 +115,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Shader helpers can pass storage, workgroup and uniform arrays to other helpers. Uniforms stay read-only.
 - Experimental: tables of textures in shaders, `[texture2d; N]` (Metal with argument buffers of tier 2, SPIR-V, HLSL).
 - `fledge build --release --emit-c FILE` keeps the generated C; `--native` targets this processor only.
+- `fledge build --release --shared-runtime FILE` puts the runtime and the C of the standard modules in a library next
+  to the program (`libfledgert-HASH.dylib` or `.so`), as a JVM or .NET runtime is shared: the program itself stays
+  near the size of the same program in C.
 - libfledge: embed the compiler in a C program (include/fledge.h, spec/embedding.md).
 - `fledge FILE` runs a file, so `#!/usr/bin/env fledge` scripts work.
 - Packages from git (experimental): `fledge add`, `remove`, `update`, `fetch`, `vendor`, `hash`, `publish`, `yank`,
