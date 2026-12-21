@@ -701,6 +701,23 @@ impl Low<'_> {
         let ctys: Vec<Ty> = caps.iter().map(|c| parent.locals[*c].clone()).collect();
         let env = Layout::new(&ctys, 8);
         let me = ex(EK::Var("closure".into(), 0), sp, fty.clone());
+        // A body of `parallel for` reads its captured values into locals first: it cannot change them, and the
+        // loop of a part then knows that they stay, as the loop of a plain `for` does (checks of an index once for
+        // the part, src/fast.rs `in_range`), instead of reading them again from the closure after every store.
+        // Only plain values and arrays of them: a store of memory into data from outside is the business of src/own.rs,
+        // which must see that the data is the closure's.
+        let mut first = vec![];
+        if what == "parallel for" {
+            for (k, c) in caps.iter().enumerate() {
+                if !(bits(&ctys[k]) || matches!(&ctys[k], Ty::Arr(t) if bits(t))) {
+                    continue;
+                }
+                let n = locals.len();
+                locals.push(ctys[k].clone());
+                map.insert(*c, n);
+                first.push(let_(n, ex(EK::Cap(Box::new(me.clone()), env.off[k]), sp, ctys[k].clone()), false));
+            }
+        }
         walk(&mut body, &mut |e| {
             if let EK::Var(_, id) = e.k {
                 e.k = match map.get(&id) {
@@ -709,6 +726,8 @@ impl Low<'_> {
                 };
             }
         }, &mut |id| *id = map[id]);
+        first.append(&mut body);
+        let body = first;
         let name = format!("{} {what}", parent.name);
         let cl: Vec<Expr> = caps.iter().zip(&ctys).map(|(c, t)| var(*c, t, sp)).collect();
         self.p.funcs.push(Func { name, sp, params: vec![], ret: None, body, is_test: false, ext: None, nparams: 1 + params.len(), locals, ret_ty: Ty::Void, env, has: 0 });
