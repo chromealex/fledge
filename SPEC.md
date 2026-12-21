@@ -33,6 +33,7 @@ Phones (experimental): `--target aarch64-apple-ios`, `aarch64-linux-android` and
 ## Program
 
 A file has `fn`, `struct`, `enum`, `const` and `test` items in any order. `main` takes nothing and returns nothing.
+Without `fn main`, statements at the top level run in order as `main`; `fn sq(x: int) -> int = x*x` is a function of one value: spec/short.md.
 
 ```
 const TAX = 0.2             // numbers, str, bool only; for a map or array write a fn that returns it
@@ -138,7 +139,7 @@ let n = f()?+(g()??0)      // ?: else return its none or error; ??: else the rig
 ```
 
 - Parameters and loop variables are read-only. Copy into a `var` to change them.
-- `if` is a statement, not a value. A block may be on one line: `if x { return 1 }`.
+- `if` is a statement, not a value; a value is chosen by `c ? a : b`. A block may be on one line: `if x { return 1 }`.
 - A name may be reused in an inner block, not twice in the same block.
 - Only calls can stand alone as a statement.
 - A struct or map literal in an `if`, `while`, `for` or `match` header must be in `( )`.
@@ -169,7 +170,7 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 
 ## Operators, loosest first
 
-`||`, `&&`, comparisons `== != < <= > >=`, `??`, `|`, `^`, `&`, `<< >>`, `+ -`, `* / %`, unary `- ! ~`
+`c ? a : b`, `||`, `&&`, comparisons `== != < <= > >=`, `??`, `|`, `^`, `&`, `<< >>`, `+ -`, `* / %`, unary `- ! ~`
 
 - Both sides must have the same type, except int with long. A shift takes any int or long on the right.
 - `+` also joins strings. `==` and `!=` work on numbers, bool and str, not on arrays, maps, structs or enums with values.
