@@ -1,0 +1,64 @@
+// Blocks through a ring between two threads: a block goes in whole once len(r) shows room for it, even while
+// the reader is still copying the items it took; the reader gets every item once, in order.
+fn produce(r: ring[int], n: int) -> int {
+	let block = array(256, 0)
+	var short = 0
+	var i = 0
+	while i<n {
+		for k in 0..256 {
+			block[k] = i+k
+		}
+		while len(r)>1024-256 {
+		}
+		if ring_write(r, block)<256 {
+			short += 1
+		}
+		i += 256
+	}
+	return short
+}
+
+test "blocks of 256 through a ring of 1024" {
+	let n = 256*2000
+	let r: ring[int] = ring(1024)
+	let t = spawn produce(r, n)
+	let buf = array(100, 0)
+	var got = 0
+	var bad = 0
+	while got<n {
+		let k = ring_read(r, buf)
+		for j in 0..k {
+			if buf[j]!=got+j {
+				bad += 1
+			}
+		}
+		got += k
+	}
+	assert wait(t)==0
+	assert got==n
+	assert bad==0
+}
+
+test "a ring that wraps keeps the order" {
+	let r: ring[int] = ring(7)
+	let b = [1, 2, 3, 4, 5]
+	let o = array(3, 0)
+	var seen: [int] = []
+	for round in 0..20 {
+		assert ring_write(r, b)==5
+		assert ring_read(r, o)==3
+		for x in o {
+			push(seen, x)
+		}
+		assert ring_read(r, o)==2
+		push(seen, o[0])
+		push(seen, o[1])
+	}
+	assert len(seen)==100
+	for i in 0..100 {
+		assert seen[i]==i%5+1
+	}
+}
+
+fn main() {
+}

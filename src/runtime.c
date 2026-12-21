@@ -7190,14 +7190,50 @@ static int64_t tn_ring_len(tn_ring *r) {
     int64_t n = __atomic_load_n(&r->tail, __ATOMIC_ACQUIRE) - __atomic_load_n(&r->head, __ATOMIC_ACQUIRE);
     return n < 0 ? 0 : n > r->cap ? r->cap : n;
 }
+// Up to n plain items between the ring and p, in order (put: from p into the ring); gives how many. A run of
+// cells that are all ready is taken with one step of tail or head, and its items are copied at once: the cells
+// stay this thread's until their sequence numbers say they are done, which happens in order.
+static int64_t tn_ring_many(tn_ring *r, char *p, int64_t n, int put) {
+    int64_t *end = put ? &r->tail : &r->head, size = r->size, cap = r->cap, done = 0;
+    int64_t pos = __atomic_load_n(end, __ATOMIC_RELAXED);
+    while (done < n) {
+        int64_t c = pos % cap, k = 0, want = n - done < cap ? n - done : cap;
+        for (int64_t i = c; k < want; k++, i = i + 1 == cap ? 0 : i + 1)
+            if (__atomic_load_n(&r->seq[i], __ATOMIC_ACQUIRE) != 2 * (pos + k) + !put) break;
+        if (!k) {
+            int64_t dif = __atomic_load_n(&r->seq[c], __ATOMIC_ACQUIRE) - (2 * pos + !put);
+            if (dif < 0) {
+                // full, or empty; unless the other side has taken the cell already and is still copying: then the
+                // place counts for len(r) and is about to be ready
+                if (put ? __atomic_load_n(&r->head, __ATOMIC_ACQUIRE) <= pos - cap : __atomic_load_n(&r->tail, __ATOMIC_ACQUIRE) <= pos) break;
+                tn_pause();
+                continue;
+            }
+            pos = __atomic_load_n(end, __ATOMIC_RELAXED);
+            continue;
+        }
+        if (!__atomic_compare_exchange_n(end, &pos, pos + k, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) continue;
+        int64_t first = cap - c < k ? cap - c : k; // the cells up to the end of the ring, then those from its start
+        char *at = r->data + c * size, *q = p + done * size;
+        if (put) { memcpy(at, q, (size_t)(first * size)); memcpy(r->data, q + first * size, (size_t)((k - first) * size)); }
+        else { memcpy(q, at, (size_t)(first * size)); memcpy(q + first * size, r->data, (size_t)((k - first) * size)); }
+        for (int64_t j = 0, i = c; j < k; j++, i = i + 1 == cap ? 0 : i + 1)
+            __atomic_store_n(&r->seq[i], put ? 2 * (pos + j) + 1 : 2 * (pos + j + cap), __ATOMIC_RELEASE);
+        done += k;
+        pos += k;
+    }
+    return done;
+}
 // ring_write(r, xs): as many items of xs as fit, in order; ring_read(r, out): fills out from the start
 static int64_t tn_ring_write(tn_ring *r, tn_arr *xs) {
     int64_t k = 0, s = r->boxed ? (int)sizeof(void *) : r->size;
+    if (!r->boxed) return tn_ring_many(r, xs->p, xs->len, 1);
     while (k < xs->len && tn_ring_put(r, (char *)xs->p + k * s)) k++;
     return k;
 }
 static int64_t tn_ring_read(tn_ring *r, tn_arr *out) {
     int64_t k = 0, s = r->boxed ? (int)sizeof(void *) : r->size;
+    if (!r->boxed) return tn_ring_many(r, out->p, out->len, 0);
     while (k < out->len && tn_ring_get(r, (char *)out->p + k * s)) k++;
     return k;
 }
@@ -7205,17 +7241,11 @@ static int64_t tn_ring_read(tn_ring *r, tn_arr *out) {
 // Never allocates, locks or waits.
 TN int64_t tn_ring_take(void *ring, void *to, int64_t n) {
     tn_ring *r = ring;
-    int64_t k = 0;
-    if (r->boxed) return 0;
-    while (k < n && tn_ring_get(r, (char *)to + k * r->size)) k++;
-    return k;
+    return r->boxed ? 0 : tn_ring_many(r, to, n, 0);
 }
 TN int64_t tn_ring_give(void *ring, const void *from, int64_t n) {
     tn_ring *r = ring;
-    int64_t k = 0;
-    if (r->boxed) return 0;
-    while (k < n && tn_ring_put(r, (const char *)from + k * r->size)) k++;
-    return k;
+    return r->boxed ? 0 : tn_ring_many(r, (char *)from, n, 1);
 }
 
 // ---- job graphs: functions that run each time the graph runs, after the jobs they depend on (spec/concurrency.md) ----
