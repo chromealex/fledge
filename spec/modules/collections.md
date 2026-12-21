@@ -15,7 +15,7 @@ call built-ins and short names on it: `f(x, ...)` with x a `Set` is `collections
 
 Sets, counters and LRU keys are `key` types (int, long, u64, str); heap items and sorted-map keys are `ord`.
 `for` gives sorted maps in key order, deques front to back, LRUs most recent first, sets and counters in no
-particular order (hash tables, at most half full). Python names also work: `append appendleft popleft`, `top` for `peek`, `put` for `set`.
+particular order (hash tables in groups of 8 slots, at most 7/8 full). Python names also work: `append appendleft popleft`, `top` for `peek`, `put` for `set`.
 
 Arrays: `collections.binary_search(a, x)` (index or -1), `lower_bound`, `upper_bound`, `zip(a, b)` (items
 `Pair` with fields `a`, `b`), `group_by(a, f) -> {K: [T]}`, `chunks(a, n)`, `windows(a, n)`.
