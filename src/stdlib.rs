@@ -16,7 +16,7 @@ macro_rules! module {
 }
 
 /// One line per module, in alphabetical order.
-pub const MODULES: &[Module] = &[
+pub static MODULES: &[Module] = &[
     module!("audio"),
     module!("c"),
     module!("cli"),
@@ -82,7 +82,7 @@ pub const WASM_MISSING: &[(&str, &str)] = &[
 ];
 
 /// JavaScript of standard modules for `--target wasm32-browser` (spec/interop.md): `link "NAME.js"` in std/NAME.fdg.
-pub const STD_JS: &[(&str, &str)] = &[("js", include_str!("../std/js.js")), ("webgl", include_str!("../std/webgl.js")), ("webgpu", include_str!("../std/webgpu.js"))];
+pub static STD_JS: &[(&str, &str)] = &[("js", include_str!("../std/js.js")), ("webgl", include_str!("../std/webgl.js")), ("webgpu", include_str!("../std/webgpu.js"))];
 
 pub fn get(name: &str) -> Option<&'static Module> {
     MODULES.iter().find(|m| m.name == name)
@@ -95,7 +95,7 @@ macro_rules! topic {
 }
 
 /// Topic pages of the language for `fledge spec NAME`, spec/NAME.md.
-pub const TOPICS: &[(&str, &str)] = &[
+pub static TOPICS: &[(&str, &str)] = &[
     topic!("agents"),
     topic!("bind"),
     topic!("codes"),
@@ -133,7 +133,7 @@ pub const TOPICS: &[(&str, &str)] = &[
 ];
 
 /// `fledge spec from-LANG`: moving to Fledge from another language (spec/from/*.md). The first name is the one listed.
-pub const FROM: &[(&[&str], &str)] = &[
+pub static FROM: &[(&[&str], &str)] = &[
     (&["python", "py"], include_str!("../spec/from/python.md")),
     (&["js", "javascript", "ts", "typescript"], include_str!("../spec/from/javascript.md")),
     (&["rust", "rs"], include_str!("../spec/from/rust.md")),

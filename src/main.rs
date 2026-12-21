@@ -20,10 +20,10 @@ use std::collections::HashMap;
 use fledge::exit;
 use std::time::Instant;
 
-const RUNTIME_C: &str = include_str!("runtime.c");
-const RUNTIME_A: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfledgert.a"));
+static RUNTIME_C: &str = include_str!("runtime.c");
+static RUNTIME_A: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfledgert.a"));
 /// the runtime unit of release builds, see TN_UNIT_RT in runtime.c
-const RUNTIME_O: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rt.o"));
+static RUNTIME_O: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rt.o"));
 
 #[link(name = "fledgert", kind = "static")]
 #[allow(clashing_extern_declarations)] // interp.rs declares them with their types
