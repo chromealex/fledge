@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
-pub const COMMANDS: &[&str] = &["context", "query", "api", "impact", "verify", "mcp"];
+pub const COMMANDS: &[&str] = &["context", "query", "api", "impact", "verify", "rename", "mcp"];
 /// AGENTS.md for a new project (`fledge init`).
 pub const AGENTS_TEMPLATE: &str = include_str!("agents_template.md");
 /// The largest answer in bytes, unless `--max` says otherwise.
@@ -108,8 +108,12 @@ fn replace(p: &str, text: &str) -> std::io::Result<()> {
 
 /// Read the program that starts in `path`. With a `ROOT`, its files are inside it or are packages.
 fn read(path: &str) -> Result<Files, J> {
+    read_over(path, &HashMap::new())
+}
+/// The same, with new texts for some files (by the path as `Files` shows it), as a rename makes them.
+fn read_over(path: &str, over: &HashMap<String, String>) -> Result<Files, J> {
     may(path)?;
-    let files = Files::read(path, HashMap::new()).map_err(|e| err("FDG0000", e))?;
+    let files = Files::read(path, over.clone()).map_err(|e| err("FDG0000", e))?;
     if ROOT.get().is_some() {
         let pkgs = std::fs::canonicalize(crate::pkg::home()).ok();
         for f in files.all.iter().filter(|f| !f.std) {
@@ -140,8 +144,11 @@ fn walk(dir: &Path, out: &mut Vec<String>) {
 
 /// The programs of `path`: the file itself, or the files of a folder that no other one uses.
 fn programs(path: &str) -> Result<Vec<Files>, J> {
+    programs_over(path, &HashMap::new())
+}
+fn programs_over(path: &str, over: &HashMap<String, String>) -> Result<Vec<Files>, J> {
     if !Path::new(path).is_dir() {
-        return Ok(vec![read(path)?]);
+        return Ok(vec![read_over(path, over)?]);
     }
     may(path)?;
     let mut names = vec![];
@@ -149,7 +156,7 @@ fn programs(path: &str) -> Result<Vec<Files>, J> {
     if names.is_empty() {
         return bad(format!("no .fdg files in {path}"));
     }
-    let all: Vec<Files> = crate::modules::parallel(names, true, |n| read(&n).ok()).into_iter().flatten().collect();
+    let all: Vec<Files> = crate::modules::parallel(names, true, |n| read_over(&n, over).ok()).into_iter().flatten().collect();
     let used: HashSet<String> = all.iter().flat_map(|f| f.all[1..].iter().filter(|g| !g.std).map(|g| norm(&g.shown))).collect();
     let root = |f: &Files| !used.contains(&norm(&f.all[0].shown));
     // files that use each other in a circle have no first one: then all count
@@ -176,6 +183,8 @@ struct Def {
 }
 struct Source {
     name: String,
+    /// the path as `Files` shows it: the key of a new text
+    shown: String,
     text: String,
     toks: Vec<Tok>,
     /// offsets of line starts
@@ -192,6 +201,9 @@ struct Use {
     to: usize,
     file: usize,
     line: usize,
+    /// where it is in the text of its file
+    s: usize,
+    e: usize,
 }
 #[derive(Default)]
 struct Graph {
@@ -258,8 +270,12 @@ impl Graph {
     }
     /// `need`: leave out programs whose text does not have this word.
     fn new(path: &str, need: &str) -> Result<Graph, J> {
+        Graph::over(path, need, &HashMap::new())
+    }
+    /// The same with new texts for some files.
+    fn over(path: &str, need: &str, over: &HashMap<String, String>) -> Result<Graph, J> {
         let mut g = Graph::default();
-        for mut f in programs(path)? {
+        for mut f in programs_over(path, over)? {
             if f.src.contains(need) {
                 g.add(&mut f);
             }
@@ -285,7 +301,7 @@ impl Graph {
             let text = files.src[f.base..f.end].to_string();
             let lines = std::iter::once(0).chain(text.match_indices('\n').map(|x| x.0 + 1)).collect();
             let toks = if Some(k) == files.derived { vec![] } else { outline::tokens(&text).unwrap_or_default() };
-            self.files.push(Source { name: name.clone(), text, toks, lines, std: f.std, defs: vec![], heads: OnceLock::new() });
+            self.files.push(Source { name: name.clone(), shown: f.shown.clone(), text, toks, lines, std: f.std, defs: vec![], heads: OnceLock::new() });
             self.by_name.insert(name, self.files.len() - 1);
             map.push((self.files.len() - 1, true));
         }
@@ -296,7 +312,8 @@ impl Graph {
             items.push((f.sp, if f.is_test { "test" } else { "fn" }, if f.is_test { f.name.clone() } else { plain(f.sp) }));
         }
         items.extend(prog.gfuncs.iter().map(|f| (f.1.sp, "fn", plain(f.1.sp))));
-        for x in prog.structs.iter().filter(|x| !x.name.contains('[')).chain(prog.gstructs.iter().map(|x| &x.1)) {
+        // not the struct that holds the variables of the modules inside the compiler
+        for x in prog.structs.iter().filter(|x| !x.name.contains('[') && x.name != crate::ast::GLOBALS).chain(prog.gstructs.iter().map(|x| &x.1)) {
             items.push((x.sp, "struct", plain(x.sp)));
             items.extend(x.fields.iter().map(|f| (f.1, "field", format!("{}.{}", plain(x.sp), f.0))));
         }
@@ -312,7 +329,8 @@ impl Graph {
         items.extend(prog.consts.iter().map(|c| (c.sp, "const", plain(c.sp))));
         items.extend(prog.globals.iter().map(|c| (c.sp, "var", plain(c.sp))));
         items.retain(|x| x.0.e > x.0.s && !x.2.is_empty());
-        items.sort_by_key(|x| x.0.s);
+        // a variable before the function that the compiler makes at its place
+        items.sort_by_key(|x| (x.0.s, x.1 == "fn"));
         items.dedup_by_key(|x| x.0.s);
         // several: functions of one name for different types
         let mut ids: HashMap<(usize, String), Vec<usize>> = HashMap::new();
@@ -388,7 +406,7 @@ impl Graph {
             if self.defs[to].file == file && self.defs[to].at == off {
                 continue; // the line that makes a variable
             }
-            let u = Use { from: self.around(file, off), to, file, line: self.line(file, off) };
+            let u = Use { from: self.around(file, off), to, file, line: self.line(file, off), s: off, e: sp.e - files.all[k].base };
             self.uses.push(u);
         }
     }
@@ -655,8 +673,11 @@ fn context_file(name: &str, path: &str) -> R {
     Ok(ok(v))
 }
 
-pub const QUERIES: &[&str] = &["defs", "uses", "callers", "callees", "dependencies", "tests"];
+pub const QUERIES: &[&str] = &["defs", "uses", "callers", "callees", "dependencies", "tests", "type"];
 pub fn query(what: &str, name: &str, path: &str) -> R {
+    if what == "type" {
+        return type_at(name);
+    }
     let Some(what) = QUERIES.iter().copied().find(|q| *q == what) else {
         return bad(format!("there is no query `{what}`; there are {}", QUERIES.join(", ")));
     };
@@ -698,6 +719,194 @@ pub fn query(what: &str, name: &str, path: &str) -> R {
         _ => g.tests(&BTreeSet::from([d])).into_iter().map(|t| g.entry(t, top, false)).collect(),
     };
     v.push((what, J::Arr(list)));
+    g.partial(&mut v);
+    Ok(ok(v))
+}
+
+/// `FILE:LINE:COL` (1-based; a tab is one column) as a file and an offset in its text.
+fn spot(place: &str) -> Result<(String, usize, String), J> {
+    let usage = || bad(format!("`{place}` is no place; write FILE:LINE:COL, such as main.fdg:12:9"));
+    let mut it = place.rsplitn(3, ':');
+    let (Some(c), Some(l), Some(file)) = (it.next(), it.next(), it.next()) else { return usage() };
+    let (Ok(l), Ok(c)) = (l.parse::<usize>(), c.parse::<usize>()) else { return usage() };
+    if l == 0 || c == 0 {
+        return usage();
+    }
+    may(file)?;
+    let text = std::fs::read_to_string(file).map_err(|e| err("FDG0000", format!("cannot read {file}: {e}")))?;
+    let Some(line) = text.split_inclusive('\n').nth(l - 1) else { return bad(format!("{file} has no line {l}")) };
+    let start = line.as_ptr() as usize - text.as_ptr() as usize;
+    let Some((i, _)) = line.char_indices().nth(c - 1) else { return bad(format!("line {l} of {file} has no column {c}")) };
+    Ok((file.to_string(), start + i, text))
+}
+/// `fledge query type FILE:LINE:COL`: what stands there, its type, and where it is defined.
+fn type_at(place: &str) -> R {
+    let (file, off, text) = spot(place)?;
+    let broken = read(&file)?.front().is_err();
+    let Some(a) = crate::lsp::Analysis::new(&file, &HashMap::new()) else { return bad(format!("cannot check {file}")) };
+    let Some((kind, sp, ty, head, def)) = a.describe(off) else {
+        return Err(err("FDG0005", format!("nothing with a type at {place}")));
+    };
+    let lines: Vec<usize> = std::iter::once(0).chain(text.match_indices('\n').map(|x| x.0 + 1)).collect();
+    let pos = |o: usize, t: &str| {
+        let l = lines.partition_point(|x| *x <= o);
+        format!("{l}:{}", t[lines[l - 1]..o].chars().count() + 1)
+    };
+    let mut v = vec![("file", s(norm(&file))), ("at", s(pos(sp.s, &text))), ("text", s(text.get(sp.s..sp.e).unwrap_or(""))), ("kind", s(kind))];
+    if let Some(t) = ty {
+        v.push(("type", s(t)));
+    }
+    if let Some(h) = head {
+        v.push(("head", s(h)));
+    }
+    if let Some((f, o, std)) = def {
+        let at = if std {
+            None
+        } else if norm(&f) == norm(&file) {
+            Some(pos(o, &text))
+        } else {
+            std::fs::read_to_string(&f).ok().map(|t| {
+                let lines: Vec<usize> = std::iter::once(0).chain(t.match_indices('\n').map(|x| x.0 + 1)).collect();
+                let l = lines.partition_point(|x| *x <= o);
+                format!("{l}:{}", t[lines[l - 1]..o.min(t.len())].chars().count() + 1)
+            })
+        };
+        let mut d = vec![("file", s(if std { f } else { norm(&f) }))];
+        if let Some(at) = at {
+            d.push(("at", s(at)));
+        }
+        v.push(("def", obj(d)));
+    }
+    if broken {
+        v.push(("partial", J::Arr(vec![s(norm(&file))])));
+    }
+    Ok(ok(v))
+}
+
+// ---------------------------------------------------------------- rename
+
+fn ident(w: &str) -> bool {
+    let mut c = w.chars();
+    c.next().is_some_and(|c| c.is_alphabetic() || c == '_') && c.all(|c| c.is_alphanumeric() || c == '_') && !crate::lexer::KEYWORDS.contains(&w)
+}
+/// Where `word` stands as a whole word in `text[s..e]`: tokens first, the text where there are none (inside `$"{..}"`).
+fn word_in(f: &Source, s: usize, e: usize, word: &str) -> Vec<usize> {
+    let a = f.toks.partition_point(|t| t.sp.s < s);
+    let v: Vec<usize> = f.toks[a..].iter().take_while(|t| t.sp.e <= e).filter(|t| matches!(&t.t, T::Id(w) if w == word)).map(|t| t.sp.s).collect();
+    if !v.is_empty() {
+        return v;
+    }
+    let part = f.text.get(s..e.min(f.text.len())).unwrap_or("");
+    let edge = |c: Option<char>| c.is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+    part.match_indices(word).filter(|(i, _)| edge(part[..*i].chars().next_back()) && edge(part[i + word.len()..].chars().next())).map(|(i, _)| s + i).collect()
+}
+/// `fledge rename NAME NEW [PATH] [--write]`: change the name of a definition and of every checked use of it.
+/// Nothing is written unless all programs are as correct as before and every use still reaches it.
+pub fn rename(name: &str, new: &str, path: &str, write: bool) -> R {
+    if !ident(new) {
+        return bad(format!("`{new}` is no name"));
+    }
+    // all programs, to compare with all of them after the change
+    let g = Graph::new(path, "")?;
+    let d = g.one(name)?;
+    let x = &g.defs[d];
+    let (_, mut v) = g.home(d);
+    let old = x.name.rsplit('.').next().unwrap_or(&x.name).to_string();
+    let refuse = |m: String| Err(err("FDG0000", m));
+    if x.kind == "test" {
+        return refuse("a test is named by its text; change that text".into());
+    }
+    if old == new {
+        return refuse(format!("`{name}` is already called `{new}`"));
+    }
+    if g.files[x.file].std || !writable(Path::new(&g.files[x.file].shown)) || g.files[x.file].shown.starts_with('@') {
+        return refuse(format!("`{name}` is in {}, which is not changed here", g.files[x.file].name));
+    }
+    if old == "main" && x.kind == "fn" {
+        return refuse("`main` is where a program starts".into());
+    }
+    // every place: the definition and the uses, by file
+    let mut at: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+    match word_in(&g.files[x.file], x.at, x.at + old.len(), &old)[..] {
+        [o] => drop(at.entry(x.file).or_default().insert(o)),
+        _ => return refuse(format!("cannot find the name of `{name}` in its file")),
+    }
+    let uses: BTreeSet<(usize, usize, usize)> = g.uses.iter().filter(|u| u.to == d).map(|u| (u.file, u.s, u.e)).collect();
+    for &(file, us, ue) in &uses {
+        let found = word_in(&g.files[file], us, ue, &old);
+        // the name itself, or the last of `a.b.name`; a call of another function of the same name comes after it
+        let Some(&o) = found.iter().find(|o| **o == us).or(found.first()) else {
+            return refuse(format!("`{name}` is used in {} line {} where its name is not written (an operator or an interface); rename it by hand", g.files[file].name, g.line(file, us)));
+        };
+        at.entry(file).or_default().insert(o);
+    }
+    let mut over: HashMap<String, String> = HashMap::new();
+    let mut edits = vec![];
+    let mut places = 0;
+    for (&file, offs) in &at {
+        let f = &g.files[file];
+        if f.std || !writable(Path::new(&f.shown)) || f.shown.starts_with('@') {
+            return refuse(format!("`{name}` is used in {}, which is not changed here", f.name));
+        }
+        let mut text = String::with_capacity(f.text.len());
+        let mut end = 0;
+        for &o in offs {
+            text.push_str(&f.text[end..o]);
+            text.push_str(new);
+            end = o + old.len();
+            places += 1;
+        }
+        text.push_str(&f.text[end..]);
+        for (l, a, b) in hunks(&f.text, &text) {
+            let l = if a.len() > 1 { format!("{l}-{}", l + a.len() - 1) } else { l.to_string() };
+            edits.push(obj(vec![("file", s(f.name.clone())), ("at", s(l)), ("old", s(a.join("\n"))), ("new", s(b.join("\n")))]));
+        }
+        over.insert(f.shown.clone(), text);
+    }
+    v.push(("new", s(new)));
+    v.push(("renamed", num(places)));
+    // check the result: no program gets errors, and the uses are the same
+    let h = Graph::over(path, "", &over)?;
+    let before: BTreeSet<&String> = g.broken.iter().collect();
+    let worse: Vec<&String> = h.broken.iter().filter(|b| !before.contains(b)).collect();
+    let mut errors = None;
+    if let Some(p) = worse.first() {
+        let mut files = read_over(p, &over)?;
+        let e = match files.front() {
+            Ok(prog) => files.certain(&prog),
+            Err(e) => e,
+        };
+        errors = Some(parse(&crate::diag::report(&files, &e)).unwrap_or(J::Null).get("errors").clone());
+    } else {
+        // where the definition is now
+        let shift: usize = at[&x.file].iter().filter(|o| **o < x.at).count();
+        let now = x.at + shift * new.len() - shift * old.len();
+        let file = h.by_name.get(&g.files[x.file].name).copied();
+        let e = file.and_then(|f| h.files[f].defs.iter().copied().find(|e| h.defs[*e].at == now));
+        let count = |g: &Graph, d: usize| g.uses.iter().filter(|u| u.to == d).map(|u| (u.file, u.line)).collect::<BTreeSet<_>>().len();
+        let lost = match e {
+            None => true,
+            Some(e) => count(&h, e) != count(&g, d) || h.uses.len() != g.uses.len(),
+        };
+        if lost {
+            return refuse(format!("after renaming `{name}` to `{new}` other code would mean another definition, or this one would lose uses; choose another name"));
+        }
+    }
+    v.push(("written", J::Bool(write && errors.is_none())));
+    v.push(("edits", J::Arr(edits)));
+    if let Some(e) = errors {
+        v.push(("errors", e));
+        let mut all = vec![("ok", J::Bool(false))];
+        all.extend(v);
+        return Ok(obj(all));
+    }
+    if write {
+        let mut names: Vec<&String> = over.keys().collect();
+        names.sort();
+        for f in names {
+            replace(f, &over[f]).map_err(|e| err("FDG0000", format!("cannot write {f}: {e}")))?;
+        }
+    }
     g.partial(&mut v);
     Ok(ok(v))
 }
@@ -1274,7 +1483,9 @@ PATH is a file, or a folder with all programs in it; the working folder if left 
 
   fledge context NAME|FILE|FILE:LINE [PATH]   code, what it needs, callers, tests; of a file: its headers
   fledge query defs|uses|callers|callees|dependencies|tests NAME [PATH]
+  fledge query type FILE:LINE:COL             what stands there, its type, where it is defined
   fledge api [--docs] MODULE|FILE|FOLDER      public headers
+  fledge rename NAME NEW [PATH] [--write]     a checked rename: the edits; --write saves them
   fledge impact NAME|FILE... [--in PATH]      what a change reaches, and its tests
   git diff | fledge impact - [--in PATH]      the same for a diff
   fledge verify [PATH] [--changed NAME|FILE|-]... [--timeout SECONDS]
@@ -1313,6 +1524,7 @@ fn answer(cmd: &str, args: &mut Vec<String>, max: &mut usize) -> R {
         changed.push(c);
     }
     let docs = args.iter().position(|a| a == "--docs").map(|i| args.remove(i)).is_some();
+    let write = cmd == "rename" && args.iter().position(|a| a == "--write").map(|i| args.remove(i)).is_some();
     if let Some(o) = args.iter().find(|a| a.starts_with("--")) {
         return bad(format!("unknown option {o}; see fledge {cmd} --help"));
     }
@@ -1330,6 +1542,7 @@ fn answer(cmd: &str, args: &mut Vec<String>, max: &mut usize) -> R {
         ("context", 1 | 2) => guarded(|| context(&a[0], path(1))),
         ("query", 2 | 3) => guarded(|| query(&a[0], &a[1], path(2))),
         ("api", 1) => guarded(|| api(&a[0], docs)),
+        ("rename", 2 | 3) => guarded(|| rename(&a[0], &a[1], path(2), write)),
         ("impact", 1..) => {
             let c = change(a.to_vec())?;
             guarded(|| impact(&c, inside.as_deref().unwrap_or(".")))

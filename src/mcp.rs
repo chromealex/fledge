@@ -27,11 +27,12 @@ const FLAG: &str = r#"{"type":"boolean"}"#;
 const LIST: &str = r#"{"type":"array","items":{"type":"string"}}"#;
 const TOOLS: &[Tool] = &[
     ("context", "Code of a definition, headers it needs, callers, tests; of a file: its headers. Use before reading files", &[("name", TEXT), ("path", TEXT)], 1),
-    ("query", "Checked uses of a name. Dependencies include indirect uses. Tests reach the name.", &[("what", r#"{"enum":["defs","uses","callers","callees","dependencies","tests"]}"#), ("name", TEXT), ("path", TEXT)], 2),
+    ("query", "Checked uses of a name. Dependencies include indirect uses. Tests reach the name. type: name is FILE:LINE:COL, gives its type and definition", &[("what", r#"{"enum":["defs","uses","callers","callees","dependencies","tests","type"]}"#), ("name", TEXT), ("path", TEXT)], 2),
     ("api", "Public headers of a standard module, file or folder", &[("name", TEXT), ("docs", FLAG)], 1),
     ("impact", "What a change of names, files or a unified diff reaches, and its tests", &[("changed", LIST), ("diff", TEXT), ("path", TEXT)], 0),
     ("verify", "Errors with fixes, formatting, tests; changed or diff: only tests they reach", &[("path", TEXT), ("changed", LIST), ("diff", TEXT)], 0),
     ("fix", "Show the edits of the compiler's fixes; write saves them if allowed", &[("path", TEXT), ("format", FLAG), ("write", FLAG)], 1),
+    ("rename", "Rename a definition and all its checked uses; shows the edits, write saves them if allowed and nothing breaks", &[("name", TEXT), ("new", TEXT), ("path", TEXT), ("write", FLAG)], 2),
     ("spec", "Pages of the language reference; no page: the list; core: the language", &[("page", TEXT), ("section", TEXT)], 0),
     ("explain", "An error code such as FDG0005", &[("code", TEXT)], 1),
 ];
@@ -41,7 +42,7 @@ fn tools(r: Rights) -> J {
     let one = |t: &Tool| {
         let props = t.2.iter().map(|(n, schema)| (n.to_string(), parse(schema).unwrap())).collect();
         let need = t.2[..t.3].iter().map(|x| s(x.0)).collect();
-        let reads = !(t.0 == "fix" && r.write || t.0 == "verify" && r.run);
+        let reads = !((t.0 == "fix" || t.0 == "rename") && r.write || t.0 == "verify" && r.run);
         obj(vec![
             ("name", s(t.0)),
             ("description", s(t.1)),
@@ -99,6 +100,8 @@ fn call(name: &str, a: &J, r: Rights) -> Result<R, ()> {
         "verify" => query::verify(&Verify { path, changed: changed(), run: r.run, host: r.run.then_some(host), timeout: 60 }),
         "fix" if flag("write") && !r.write => Err(err("FDG0000", "this server may not write; start it with --allow-write")),
         "fix" => query::fix(path, flag("write"), flag("format"), &|_| {}),
+        "rename" if flag("write") && !r.write => Err(err("FDG0000", "this server may not write; start it with --allow-write")),
+        "rename" => query::rename(text("name"), text("new"), path, flag("write")),
         "spec" => query::spec(a.get("page").str(), a.get("section").str()),
         _ => match crate::explain::normalize(text("code")).and_then(|c| crate::explain::entry(&c)) {
             Some(t) => Ok(obj(vec![("ok", J::Bool(true)), ("text", s(t))])),
