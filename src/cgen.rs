@@ -7,7 +7,306 @@ use crate::own::{self, Keep, Target};
 use std::collections::HashSet;
 use std::fmt::Write;
 
+/// A callback signature in a closed program may have several lifted wrappers
+/// which all forward to the same function without captures. Keep evaluating
+/// the callee and its arguments, then call a representative wrapper directly.
+fn single_targets(p: &Prog) -> std::collections::HashMap<Ty, usize> {
+    use crate::lint::{walk, Node};
+    let mut found = std::collections::HashMap::<Ty, Option<(usize, usize)>>::new();
+    if !p.globals.is_empty() || p.funcs.iter().any(|f| f.may(has::CONC) || f.ext.as_ref().is_some_and(|x| {
+        p.std_at(f.sp) != Some("math") || !(crate::inline::libm(x) || crate::inline::pure(x))
+    })) { return Default::default(); }
+    for f in &p.funcs {
+        walk(&f.body, &mut |node| {
+            let Node::Expr(x) = node else { return };
+            let EK::Closure(id, caps) = &x.k else { return };
+            let Ty::Fn(ps, r) = &x.ty else { return };
+            let wrapper = &p.funcs[*id];
+            let forward = (|| {
+                if !caps.is_empty() || !wrapper.env.off.is_empty() || wrapper.nparams != ps.len() + 1 { return None; }
+                let [s] = wrapper.body.as_slice() else { return None };
+                let SK::Return(Some(e)) = &s.k else { return None };
+                let EK::Call(_, _, args, Callee::User(target)) = &e.k else { return None };
+                let to = &p.funcs[*target];
+                if to.ext.is_some() || to.ret_ty != **r || to.locals[..to.nparams] != ps[..] || args.len() != ps.len() { return None; }
+                args.iter().enumerate().all(|(i, a)| matches!(a.k, EK::Var(_, j) if j == i + 1)).then_some((*target, *id))
+            })();
+            found.entry(x.ty.clone()).and_modify(|old| {
+                if old.map(|t| t.0) != forward.map(|t| t.0) { *old = None; }
+            }).or_insert(forward);
+        });
+    }
+    found.into_iter().filter_map(|(ty, pair)| Some((ty, pair?.1))).collect()
+}
+
+/// A single, private root held across iterations. The other non-scalar
+/// locals in the loop may only be read independently of that root.
+struct Region {
+    at: usize,
+    temporary: HashSet<usize>,
+    types: Vec<Ty>,
+}
+
+fn private_region(p: &Prog, facts: &Facts, direct: &std::collections::HashMap<Ty, usize>) -> Option<Region> {
+    use crate::lint::{walk, Node};
+    let number = |ty: &Ty| scalar(ty) && *ty != Ty::Ptr;
+    let mut result = None;
+    for (i, f) in p.funcs.iter().enumerate() {
+        if !facts.tidy[i] || !number(&f.ret_ty) || !f.env.off.is_empty() || !f.locals[..f.nparams].iter().all(number) {
+            continue;
+        }
+        let [before @ .., stmt, last] = &f.body[..] else { continue };
+        let SK::For(_, _, lo, hi, body, _) = &stmt.k else { continue };
+        let simple = |e: &Expr| matches!(e.k, EK::Int(_) | EK::Var(..)) && number(&e.ty);
+        if !simple(lo) || !simple(hi) || !matches!(last.k, SK::Return(Some(_))) { continue; }
+        if before.iter().any(|s| !matches!(s.k, SK::Let(..))) || facts.cleans(None, body) { continue; }
+        let outer: HashSet<_> = before.iter().flat_map(fast::declares).collect();
+        let mut valid = true;
+        let mut readonly = HashSet::new();
+        let mut passed = HashSet::new();
+        let mut roots = HashSet::new();
+        walk(body, &mut |node| match node {
+            Node::Stmt(s) => match &s.k {
+                SK::Let(..) | SK::Expr(_) | SK::Assert(_) => {}
+                SK::Assign(l, ..) if matches!(l.k, EK::Var(..)) && number(&l.ty) => {}
+                _ => valid = false,
+            },
+            Node::Expr(x) => match &x.k {
+                EK::Call(_, _, args, Callee::User(id)) => {
+                    for (k, arg) in args.iter().enumerate() {
+                        passed.insert(arg as *const Expr);
+                        if facts.links.sums[*id].reads_alone(k) { readonly.insert(arg as *const Expr); }
+                    }
+                }
+                EK::Closure(..) | EK::CallFn(..) => valid = false,
+                EK::Var(_, id) if outer.contains(id) && !number(&x.ty) && !readonly.contains(&(x as *const Expr)) => {
+                    if !passed.contains(&(x as *const Expr)) { valid = false; }
+                    roots.insert(*id);
+                }
+                _ => {}
+            },
+            Node::Name(_) => {}
+        });
+        if !valid || roots.len() != 1 { continue; }
+        let root = *roots.iter().next()?;
+        let Ty::Struct(_) = f.locals[root] else { continue };
+        // The root has no external data or earlier aliases.
+        let Some(pos) = before.iter().position(|s| matches!(s.k, SK::Let(.., j) if j == root)) else { continue };
+        let SK::Let(.., init, _) = &before[pos].k else { continue };
+        match &init.k {
+            EK::Call(_, _, args, Callee::User(k)) if p.funcs[*k].ext.is_none() && args.iter().all(simple) => {}
+            EK::Struct(_, fields) if fields.iter().all(|v| simple(&v.val) || match &v.val.k {
+                EK::Variant(_, _, args) => args.is_empty(),
+                EK::Closure(_, caps) => caps.is_empty(),
+                _ => false,
+            }) => {}
+            _ => continue,
+        }
+        walk(&before[pos + 1..], &mut |n| {
+            if let Node::Expr(e) = n {
+                if matches!(e.k, EK::Var(_, j) if j == root) { valid = false; }
+            }
+        });
+        let mut types = vec![f.locals[root].clone()];
+        let mut at = 0;
+        while valid && at < types.len() {
+            let fields = match types[at] {
+                Ty::Struct(s) if !p.structs[s].value => &p.structs[s].tys,
+                Ty::Enum(e, 0) if !p.enums[e].value => {
+                    let [some, none] = &p.enums[e].variants[..] else { valid = false; break };
+                    if !none.tys.is_empty() || !matches!(&some.tys[..], [Ty::Struct(_)]) { valid = false; break; }
+                    &some.tys
+                }
+                _ => { valid = false; break; }
+            };
+            for ty in fields {
+                if number(ty) || p.is_value(ty) || direct.contains_key(ty) || types.contains(ty) { continue; }
+                types.push(ty.clone());
+            }
+            at += 1;
+        }
+        if !valid || types.len() > 16 || !types.iter().any(|t| matches!(t, Ty::Enum(..))) { continue; }
+        // The other locals must not carry an alias of the protected types.
+        let mut pending: Vec<_> = outer.iter().filter(|&&id| id != root).map(|&id| f.locals[id].clone()).collect();
+        let mut seen = HashSet::new();
+        while let Some(t) = pending.pop() {
+            if number(&t) || p.is_value(&t) || !seen.insert(t.clone()) { continue; }
+            if types.contains(&t) { valid = false; break; }
+            match t {
+                Ty::Struct(s) => pending.extend(p.structs[s].tys.iter().cloned()),
+                Ty::Enum(e, 0) => pending.extend(p.enums[e].variants.iter().flat_map(|v| v.tys.iter().cloned())),
+                Ty::Arr(t) => pending.push(*t),
+                _ => { valid = false; break; }
+            }
+        }
+        if !valid { continue; }
+        if result.is_some() { return None; }
+        let temporary = temporary_boxes(p, &types);
+        result = Some(Region { at: stmt as *const Stmt as usize, temporary, types });
+    }
+    if result.is_some() && p.funcs.iter().enumerate().any(|(i, f)| {
+        if f.ext.is_some() || f.is_test { return false; }
+        let plan = own::plan(p, facts, f, i);
+        !plan.loops.is_empty() || plan.takes
+    }) { return None; }
+    let g = result.as_ref()?;
+    // A copy may allocate a record without a struct expression.
+    let mut valid = true;
+    for f in &p.funcs {
+        walk(&f.body, &mut |node| {
+            if let Node::Expr(x) = node {
+                if matches!(x.k, EK::Call(_, _, _, Callee::Builtin(B::Copy))) { valid = false; }
+            }
+        });
+    }
+    if !valid { return None; }
+    // The owner accepts and returns only scalars and has its own mark.
+    // Stop at that boundary, but rule out recursive or indirect re-entry.
+    let owner = p.funcs.iter().position(|f| f.body.iter().any(|s| s as *const Stmt as usize == g.at))?;
+    let mut callers = vec![vec![]; p.funcs.len()];
+    let mut indirect = HashSet::new();
+    for (i, f) in p.funcs.iter().enumerate() {
+        walk(&f.body, &mut |node| {
+            let Node::Expr(x) = node else { return };
+            match &x.k {
+                EK::Closure(k, _) | EK::Func(k) => { indirect.insert(*k); }
+                EK::Call(_, _, _, Callee::User(k)) => callers[*k].push(i),
+                _ => {}
+            }
+        });
+    }
+    let mut todo = vec![owner];
+    let mut visited = HashSet::new();
+    while let Some(k) = todo.pop() {
+        if !visited.insert(k) { continue; }
+        if indirect.contains(&k) || callers[k].contains(&owner) { return None; }
+        todo.extend(callers[k].iter().copied());
+    }
+    // Preserve the work of earlier marks. A constructor in a function
+    // with an existing cleanup must not escape to an older arena.
+    let mut todo = vec![];
+    let mut inspect = |node| {
+        let Node::Expr(x) = node else { return };
+        match &x.k {
+            EK::Struct(..) | EK::Variant(..) if g.keeps(x) => valid = false,
+            EK::Call(_, _, _, Callee::User(k)) => todo.push(*k),
+            EK::CallFn(..) | EK::Func(..) => valid = false,
+            EK::Call(_, _, args, _) if args.iter().any(|a| matches!(a.ty, Ty::Fn(..))) => valid = false,
+            _ => {}
+        }
+    };
+    for (i, f) in p.funcs.iter().enumerate() {
+        let owner = f.body.iter().any(|s| s as *const Stmt as usize == g.at);
+        if facts.tidy[i] && !owner {
+            walk(&f.body, &mut inspect);
+        } else {
+            walk(&f.body, &mut |n| {
+                let Node::Stmt(s) = n else { return };
+                let (cond, body) = match &s.k {
+                    SK::While(c, body) => (Some(c), body),
+                    SK::For(_, _, _, _, body, _) | SK::Each(_, _, _, body, _) => (None, body),
+                    _ => return,
+                };
+                if facts.cleans(cond, body) {
+                    if let Some(c) = cond { crate::lint::each(c, &mut inspect); }
+                    walk(body, &mut inspect);
+                }
+            });
+        }
+    }
+    let mut seen = HashSet::new();
+    while let Some(k) = todo.pop() {
+        if k == owner || !seen.insert(k) { continue; }
+        walk(&p.funcs[k].body, &mut |node| {
+            let Node::Expr(x) = node else { return };
+            match &x.k {
+                EK::Struct(..) | EK::Variant(..) if g.keeps(x) => valid = false,
+                EK::Call(_, _, _, Callee::User(k)) => todo.push(*k),
+                EK::CallFn(..) | EK::Func(..) => valid = false,
+                EK::Call(_, _, args, _) if args.iter().any(|a| matches!(a.ty, Ty::Fn(..))) => valid = false,
+                _ => {}
+            }
+        });
+    }
+    if !valid { return None; }
+    result
+}
+
+impl Region {
+    fn keeps(&self, x: &Expr) -> bool {
+        self.types.contains(&x.ty) && !self.temporary.contains(&(x as *const Expr as usize))
+    }
+}
+
+/// Track the immutable variant box separately from the mutable record
+/// it contains. The record itself always goes in the enclosing arena.
+/// An unknown use keeps the box too. Local variables, arguments and
+/// results propagate that requirement back to every constructor.
+fn temporary_boxes(p: &Prog, types: &[Ty]) -> HashSet<usize> {
+    use crate::lint::{walk, Node};
+    use std::collections::HashMap;
+    #[derive(PartialEq, Eq, Clone, Copy, Hash)]
+    enum Use { Read, Local(usize, usize), Result(usize), Box(usize), Keep }
+    let mut incoming = HashMap::<Use, Vec<Use>>::new();
+    let mut boxes = HashSet::new();
+    let key = |x: &Expr| x as *const Expr as usize;
+    for (i, f) in p.funcs.iter().enumerate() {
+        let mut uses = HashMap::<usize, Use>::new();
+        walk(&f.body, &mut |node| {
+            match node {
+                Node::Stmt(s) => match &s.k {
+                    SK::Let(.., x, j) | SK::Assign(Expr { k: EK::Var(_, j), .. }, None, x) => {
+                        uses.insert(key(x), Use::Local(i, *j));
+                    }
+                    SK::Match(m) => { uses.insert(key(&m.on), Use::Read); }
+                    SK::Return(Some(x)) => { uses.insert(key(x), Use::Result(i)); }
+                    _ => {}
+                },
+                Node::Expr(x) => {
+                    match &x.k {
+                        EK::Call(_, _, args, Callee::User(j)) if p.funcs[*j].ext.is_none() => {
+                            for (n, arg) in args.iter().enumerate() {
+                                uses.insert(key(arg), Use::Local(*j, n));
+                            }
+                        }
+                        EK::Closure(j, _) | EK::Func(j) => {
+                            incoming.entry(Use::Keep).or_default().push(Use::Result(*j));
+                        }
+                        EK::Match(m) => { uses.insert(key(&m.on), Use::Read); }
+                        EK::Bin(Op::Eq | Op::Ne, a, b) => {
+                            uses.insert(key(a), Use::Read);
+                            uses.insert(key(b), Use::Read);
+                        }
+                        _ => {}
+                    }
+                    if !matches!(x.ty, Ty::Enum(..)) || !types.contains(&x.ty) { return; }
+                    let src = match &x.k {
+                        EK::Var(_, n) => Use::Local(i, *n),
+                        EK::Call(_, _, _, Callee::User(j)) => Use::Result(*j),
+                        EK::Variant(_, _, args) if !args.is_empty() => {
+                            boxes.insert(key(x));
+                            Use::Box(key(x))
+                        }
+                        _ => return,
+                    };
+                    let dst = uses.get(&key(x)).copied().unwrap_or(Use::Keep);
+                    incoming.entry(dst).or_default().push(src);
+                }
+                Node::Name(_) => {}
+            }
+        });
+    }
+    let mut todo = vec![Use::Keep];
+    while let Some(next) = todo.pop() {
+        if let Use::Box(k) = next { boxes.remove(&k); }
+        if let Some(preds) = incoming.remove(&next) { todo.extend(preds); }
+    }
+    boxes
+}
+
 pub struct C<'a> {
+    graph: &'a Option<Region>,
+    direct: &'a std::collections::HashMap<Ty, usize>,
     p: &'a Prog,
     pub o: String,
     pub n: usize,
@@ -167,7 +466,14 @@ const ONE_FILE: &str = "#define TN_ONE
 pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Option<&'a crate::debuginfo::Debug>, trace: bool, lib: Option<(&crate::export::Lib, &str)>) -> Units {
     let (facts, names, starts) = (Facts::new(p).closed_calls(p, lib.is_none()), names(p), starts(p));
     // one for each thread: functions and units are made on all cores for a large program
+    let closed = lib.is_none() && dbg.is_none() && !trace && p.attrs.is_empty() && p.native.js.is_empty() && p.funcs.len() < 512;
+    let direct = if closed { single_targets(p) } else { Default::default() };
+    let graph = if direct.is_empty() { None } else { private_region(p, &facts, &direct) };
+    // Only specialise calls and coalesce units when the graph pass applies.
+    let direct = if graph.is_some() { direct } else { Default::default() };
     let new_c = || C {
+        graph: &graph,
+        direct: &direct,
         p,
         o: String::new(),
         n: 0,
@@ -220,7 +526,10 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     .into_iter()
     .flatten()
     .collect();
-    let groups = if one { vec![fs.clone()] } else { group(p, &fs, &sizes) };
+    // Retain cross-function optimisation on small closed programs with
+    // indirect calls. Bound the total C body size and keep large builds split.
+    let together = !direct.is_empty() && sizes.iter().sum::<usize>() <= 128 * 1024;
+    let groups = if one || together { vec![fs.clone()] } else { group(p, &fs, &sizes) };
     let main = if lib.is_some() { usize::MAX } else { p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap() };
     let by_name: std::collections::HashMap<String, usize> = fs.iter().map(|i| (c.names[*i].clone(), *i)).collect();
     let mut home = vec![usize::MAX; p.funcs.len()];
@@ -1374,6 +1683,10 @@ impl<'a> C<'a> {
     /// and after the loop.
     /// The second string goes after the loop: for a keep loop (own.rs) it leaves the side arena.
     fn cleaner(&mut self, s: &Stmt, cond: Option<&Expr>, body: &[Stmt]) -> (String, String) {
+        if self.graph.as_ref().is_some_and(|g| g.at == s as *const Stmt as usize) {
+            self.line("tn_side parent; tn_side_enter(&parent); char *round_mark = tn_mark();".into());
+            return ("tn_release(round_mark);".into(), "tn_side_exit(&parent);".into());
+        }
         if self.call_arenas { return (String::new(), String::new()); }
         let side = self.keep.of_loop(s);
         // keep loops around this one that free what its rounds replaced
@@ -2235,7 +2548,10 @@ impl<'a> C<'a> {
                 if self.trace {
                     self.line(format!("tn_tr_line({});", self.ln(e.sp.line)));
                 }
-                let call = format!("(({} (*)(void *{pt}))*(void **){f})({f}{a})", self.ty(r));
+                let call = match self.direct.get(&g.ty) {
+                    Some(i) => format!("{}({f}{a})", self.names[*i]),
+                    None => format!("(({} (*)(void *{pt}))*(void **){f})({f}{a})", self.ty(r)),
+                };
                 if **r == Ty::Void {
                     self.line(format!("{call};"));
                     return String::new();
@@ -2274,7 +2590,7 @@ impl<'a> C<'a> {
                 // Struct literals as items share one block: fewer allocations, and clang sees that they do not overlap.
                 let block = match &**t {
                     // not in a loop that frees them one by one
-                    Ty::Struct(si) if v.len() > 1 && v.iter().all(|x| matches!(x.k, EK::Struct(..))) && !self.p.structs[*si].value && !to.is_some_and(|k| self.keep.frees(k)) => {
+                    Ty::Struct(si) if !self.graph.as_ref().is_some_and(|g| g.types.contains(t.as_ref())) && v.len() > 1 && v.iter().all(|x| matches!(x.k, EK::Struct(..))) && !self.p.structs[*si].value && !to.is_some_and(|k| self.keep.frees(k)) => {
                         let n = &self.p.structs[*si].name;
                         Some(self.tmp(t, format!("{alloc}{} * sizeof(S_{n}))", v.len())))
                     }
@@ -2313,7 +2629,11 @@ impl<'a> C<'a> {
                 let to = self.keep_to.take();
                 let slot = self.slot.take();
                 let vs: Vec<(usize, String)> = inits.iter().map(|i| (i.idx, self.value(&i.val, &self.p.structs[si].tys[i.idx], to))).collect();
-                let alloc = to.map_or("tn_alloc(".to_string(), |k| format!("tn_alloc_in({k}, "));
+                let alloc = if self.graph.as_ref().is_some_and(|g| g.keeps(e)) {
+                    "tn_alloc_in(tn_sides, ".to_string()
+                } else {
+                    to.map_or("tn_alloc(".to_string(), |k| format!("tn_alloc_in({k}, "))
+                };
                 let s = self.tmp(&e.ty, slot.unwrap_or_else(|| format!("{alloc}sizeof(S_{}))", self.p.structs[si].name)));
                 for (i, v) in vs {
                     self.line(format!("{s}->{} = {v};", self.fld(si, i)));
@@ -2333,7 +2653,11 @@ impl<'a> C<'a> {
                 let to = self.keep_to.take();
                 let tys = &self.p.enums[*i].variants[*v].tys;
                 let vs: Vec<String> = args.iter().zip(tys).map(|(x, t)| self.value(x, t, to)).collect();
-                let alloc = to.map_or("tn_alloc(".to_string(), |k| format!("tn_alloc_in({k}, "));
+                let alloc = if self.graph.as_ref().is_some_and(|g| g.keeps(e)) {
+                    "tn_alloc_in(tn_sides, ".to_string()
+                } else {
+                    to.map_or("tn_alloc(".to_string(), |k| format!("tn_alloc_in({k}, "))
+                };
                 let p = self.tmp(&e.ty, format!("{alloc}sizeof(V{i}_{v}))"));
                 self.line(format!("{p}->tag = {v};"));
                 for (k, x) in vs.iter().enumerate() {

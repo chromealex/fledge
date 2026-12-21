@@ -1,0 +1,44 @@
+struct Entry {
+	x: int
+	next: Entry?
+}
+
+struct Job {
+	head: Entry?
+	eval: fn(int) -> int
+}
+
+fn up(i: int) -> int { return i+1 }
+
+fn append(j: Job, i: int) {
+	let scratch = array(65536, i)
+	j.head = Entry { x: j.eval(scratch[0]), next: j.head }
+}
+
+fn sum_all(j: Job) -> int {
+	var e = j.head
+	var total = 0
+	while e!=none {
+		if let x = e {
+			total += x.x
+			e = x.next
+		}
+	}
+	return total
+}
+
+fn collect(n: int) -> int {
+	let j = Job { head: none, eval: up }
+	for i in 0..n {
+		append(j, i)
+	}
+	return sum_all(j)+0
+}
+
+fn main() {
+	assert collect(128)==8256
+	assert collect(256)==32896
+	assert collect(512)==131328
+	assert collect(1024)==524800
+	assert collect(2048)==2098176
+}

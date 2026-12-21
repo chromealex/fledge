@@ -1,0 +1,50 @@
+struct Entry {
+	x: int
+	next: Entry?
+}
+
+struct Job {
+	head: Entry?
+	eval: fn(int) -> int
+}
+
+fn up(i: int) -> int { return i+1 }
+
+
+fn first(e: Entry?) -> int {
+	if let x = e { return x.x }
+	return -1
+}
+
+fn chain(i: int) -> Entry? {
+	var head: Entry? = none
+	head = Entry { x: i+0, next: head }
+	head = Entry { x: i+1, next: head }
+	head = Entry { x: i+2, next: head }
+	head = Entry { x: i+3, next: head }
+	head = Entry { x: i+4, next: head }
+	head = Entry { x: i+5, next: head }
+	head = Entry { x: i+6, next: head }
+	head = Entry { x: i+7, next: head }
+	return head
+}
+
+fn scratch(i: int) -> int {
+	return first(chain(i))+0
+}
+
+fn append(j: Job, i: int) {
+	j.head = Entry { x: j.eval(scratch(i)), next: none }
+}
+
+fn collect(n: int) -> int {
+	let j = Job { head: none, eval: up }
+	for i in 0..n {
+		append(j, i)
+	}
+	return first(j.head)+0
+}
+
+fn main() {
+	assert collect(128)==135
+}

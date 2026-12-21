@@ -35,6 +35,16 @@ pub struct Sum {
     pub wild: bool,
 }
 
+impl Sum {
+    /// No reference stored through this argument or shared with another argument,
+    /// the result, global state or unknown data.
+    pub(crate) fn reads_alone(&self, k: usize) -> bool {
+        !self.wild && self.writes.get(k) == Some(&false)
+            && self.same.iter().filter(|&&id| id == (k + 1) as u32).count() == 1
+            && self.same.get(k + 1) == Some(&((k + 1) as u32))
+    }
+}
+
 /// The classes of one function, after the summaries are known
 struct Classes {
     /// of each local variable that can hold others

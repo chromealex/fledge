@@ -1,0 +1,52 @@
+struct Entry {
+	x: int
+	next: Entry?
+}
+
+struct Job {
+	head: Entry?
+	eval: fn(int) -> int
+}
+
+fn up(i: int) -> int { return i+1 }
+
+fn wrap(e: Entry) -> Entry? { return e }
+
+fn pass(e: Entry?, n: int) -> Entry? {
+	if n==0 { return e }
+	return pass(e, n-1)
+}
+
+fn publish(j: Job, e: Entry?) {
+	let v = pass(e, 2)
+	j.head = v
+}
+
+fn fresh(e: Entry) -> Entry? { return e }
+
+fn payload(e: Entry?) -> Entry {
+	if let x = e { return x }
+	exit(1)
+}
+
+fn step(j: Job, i: int) {
+	let scratch = array(4096, i)
+	if i>0 {
+		let old = payload(j.head)
+		assert payload(fresh(old)).x==i
+	}
+	let e = Entry { x: j.eval(scratch[0]), next: j.head }
+	publish(j, wrap(e))
+}
+
+fn collect(n: int) -> int {
+	let j = Job { head: none, eval: up }
+	for i in 0..n {
+		step(j, i)
+	}
+	return payload(j.head).x
+}
+
+fn main() {
+	assert collect(2000)==2000
+}

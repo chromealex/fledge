@@ -2,6 +2,7 @@
 # `build --release --emit-c FILE` keeps the generated C, which builds the same program.
 # Usage: tests/emit_c.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
+round_boxes=$(realpath "$(dirname "$0")/round_boxes")
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 cd "$dir" || exit 1
@@ -39,4 +40,24 @@ for cc in cc gcc clang; do
 done
 "$fledge" build --emit-c p.c p.fdg -o p | grep -q FDG0000 || fail "--emit-c without --release"
 "$fledge" build --release p.fdg --emit-c | grep -q "needs a file name" || fail "--emit-c without a file"
+# A private state may keep records and immutable boxes across rounds.
+# Check the fallback too: a release run alone would pass in both cases.
+for src in "$round_boxes"/*.fdg; do
+    name=$(basename "$src" .fdg)
+    "$fledge" build --release --emit-c "$name.c" "$src" -o "$name" > /dev/null || { fail "build $name"; continue; }
+    "./$name" || fail "run $name"
+    case "$name" in
+        cycles|escape|pressure)
+            grep -Fq 'tn_release(round_mark)' "$name.c" || fail "no round cleanup in $name"
+            grep -Fq 'tn_alloc_in(tn_sides, sizeof(S_Entry))' "$name.c" || fail "lost record in $name"
+            ;;
+        *)
+            grep -Fq 'tn_release(round_mark)' "$name.c" && fail "unexpected round cleanup in $name"
+            ;;
+    esac
+    if [ "$name" = escape ]; then
+        grep -A1 ' f_wrap(.*) {$' "$name.c" | grep -Fq 'tn_alloc_in(tn_sides, sizeof(V' || fail "lost returned box"
+        grep -A1 ' f_fresh(.*) {$' "$name.c" | grep -Fq 'tn_alloc(sizeof(V' || fail "retained a temporary box"
+    fi
+done
 exit $bad

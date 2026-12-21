@@ -1,0 +1,55 @@
+struct Entry {
+	x: int
+	next: Entry?
+}
+
+struct Job {
+	head: Entry?
+	tail: Entry?
+	eval: fn(int) -> int
+}
+
+fn up(i: int) -> int { return i+1 }
+
+fn first(e: Entry?) -> Entry {
+	if let x = e {
+		return x
+	}
+	exit(1)
+}
+
+fn step(j: Job, i: int) {
+	if i>0 {
+		let p = first(j.head)
+		let q = first(j.tail)
+		assert p.x==i
+		if i%2==0 {
+			// Only head changed last round. The old cycle is still reachable.
+			assert q.x==i+1
+			first(q.next).x++
+			assert q.x==i+2
+			assert p.x==i
+		} else {
+			q.x++
+			assert p.x==i+1
+			first(p.next).x++
+			assert q.x==i+2
+		}
+	}
+	let e = Entry { x: j.eval(i), next: none }
+	e.next = e
+	j.head = e
+	if i%2==0 { j.tail = e }
+}
+
+fn collect(n: int) -> int {
+	let j = Job { head: none, tail: none, eval: up }
+	for i in 0..n {
+		step(j, i)
+	}
+	return first(j.tail).x
+}
+
+fn main() {
+	assert collect(20000)==20001
+}
