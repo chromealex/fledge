@@ -263,6 +263,19 @@ Stages 19 and 20 remain in 1.x. Porting the full AIVERSE engine follows 1.0.
 compilation. 1.3 covers GPU compute. 1.4 covers whole-program optimization and PGO.
 Breaking changes wait for 2.0.
 
+## Packages of algorithms after 1.0
+
+packages/ holds algorithm libraries of the engine rewritten in Fledge (MIT). What is not in main by the end of 30 December
+goes to 1.1, and so do these, which nobody has begun (lines of C++, headers and sources without the GPU twins):
+
+- cutting and breaking triangle meshes: 3,200
+- puzzles (match-3, flood fill, sliding, Sokoban, constraints): 1,500
+- the rest of the spatial indexes: exact Delaunay triangulation (230) and tetrahedra (530), sparse voxel octree (180), triangle
+  BVH (190), octree (110), jump flooding (160), distance fields of meshes (180), visible sets (320), convex parts (170)
+- sharing power in a graph (180), recorded time series (150), deltas of snapshots for a network (140)
+
+Terrain, erosion, snow and sound depend on the engine and are not planned.
+
 ## Schedule
 
 Estimate of 21 Dec, after the owner's decisions of that day:
