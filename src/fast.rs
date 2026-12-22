@@ -713,7 +713,8 @@ impl Facts {
         }
         let wild: Vec<bool> = funcs.iter().map(|i| i.keeps).collect();
         let links = Links::new(p, &wild, &caps_mine, &owns, &calls, quiet);
-        funcs.iter_mut().zip(&links.sums).for_each(|(i, s)| i.keeps = s.wild || s.writes.contains(&true));
+        // a function of parallel code that stores into what its captured values hold keeps that, whatever its caller knows
+        funcs.iter_mut().zip(&links.sums).for_each(|(i, s)| i.keeps = s.wild || s.writes.contains(&true) || s.cap_deep);
         let mut tidy = vec![false; n];
         for what in 0..6 {
             if what == 3 {
