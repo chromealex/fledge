@@ -23,7 +23,11 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 
 - `for r in q` loops over any struct whose module has `next(q) -> T?`: `sqlite.query`, `postgres.query`,
   `csv.open`, `fs.lines`, `regex.scan` and your own (`fledge spec streams`). Each gives its rows in constant memory, and
-  `err(q)` tells an error in the middle from the end.
+  `err(q)` tells an error in the middle from the end. A read error in the middle fails the loop, as `?` does.
+  `map`, `filter`, `sum`, `count`, `any` and `all` with a function take a stream too, in one pass and without an array
+  of its items.
+- `for n { }` runs a block n times; `;` separates two short statements on one line (`var a = 0; var b = 0`).
+  `fledge fmt` takes away a `;` at the end of a line (spec/short.md).
 - Breaking: the field `err` of a `csv.Reader` is now the function `csv.err(r)`, so that a loop over the rows frees
   each row; its text starts with `csv: `. `fledge fix` rewrites `r.err`. The line it
   names counts from the start of the file, also after the first MB.
@@ -89,6 +93,14 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Network: http client and server (strict parser, timeouts, TLS), websocket, mail, jobs.
 - llm: Anthropic Messages API and OpenAI-compatible chat, with tools, streaming and JSON output.
 - Media: image (PNG and more, resize, crop), audio, window (offscreen and SDL2).
+- `json`: `v["key"]` is `json.get(v, "key")`, Null for a missing key.
+- `sqlite.keep`, `postgres.keep`, `http.keep`: what a handler, task or part of `parallel` opens is closed when that work
+  ends, unless it is kept.
+
+### Packages of algorithms
+
+Experimental, written in Fledge alone and without capabilities, in packages/ of the repository (not in the index yet):
+grid, noise, graphs, geometry, spatial, planning, and linear (vectors, quaternions and matrices of `fixed.Q32`).
 
 ### Tools
 
@@ -156,6 +168,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 Measurements are in README.md and bench/*/README.md.
 
 - Built programs drop runtime code they do not use (`-dead_strip`, `--gc-sections`): most are less than half as large.
+- Release builds keep only the functions that `main` reaches, also of modules that a program uses in part.
 - Release builds compile their C in parallel units, cache object files and keep the runtime as a precompiled header:
   rebuilding after a small change is quick.
 - Small functions of standard modules are inlined in all backends.
