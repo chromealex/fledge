@@ -65,7 +65,11 @@ Memory is given back by regions, never one value at a time:
   that gives back what it got or captured (`a => a`) makes the whole type unknown. See tests/memory/fn_value.fdg.
 - **Long temporaries.** A text read by `read_file` (or trimmed, replaced, upper- or lower-cased from one) that only
   one `split`, `trim`, `replace`, `upper` or `lower` sees is freed right after that call. Files of 2 MB and more are
-  read into pages of their own, which go back to the system when they are freed.
+  read into pages of their own, which go back to the system when they are freed. `split` gives them back while it
+  makes the pieces (8 MB at a time), so the text and all its pieces are never in memory together.
+- **Keys of `sort_by`.** The array of keys that `sort_by(a, f)` makes goes back right after the sort, not with its
+  region, so a second `sort_by` of the same data does not hold the keys of the first. See
+  tests/ok/split_long_text.fdg.
 - **Split loops.** `for x in split(s, sep)` makes each piece in its round, without the array of all pieces; a
   piece that the round stores into older data is kept like any value made in the round. Each round frees its piece even when
   the body itself makes nothing, and a round that stores the piece (`counts[w] = ..`) frees the others.
