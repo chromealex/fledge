@@ -255,6 +255,22 @@ void fdg_objc_msg_mem(void) {}
 void fdg_objc_msg_stret(void) {}
 void fdg_objc_msg_claim(void) {}
 #endif
+// The words of a struct result, for fdg_objc_msg_* to write without an array made for each call: the binding
+// passes fdg_objc_out() where it passed the array, and reads the fields right after the call, before anything else
+// of this thread can send a message.
+static _Thread_local uint64_t fdg_objc_out_w[16];
+void *fdg_objc_out(void) { return fdg_objc_out_w; }
+uint64_t fdg_objc_out_u64(int64_t i) { return fdg_objc_out_w[i & 15]; }
+double fdg_objc_out_f64(int64_t i) {
+    double d;
+    memcpy(&d, fdg_objc_out_w + (i & 15), 8);
+    return d;
+}
+float fdg_objc_out_f32(int64_t i, int64_t h) {
+    float f;
+    memcpy(&f, (const char *)(fdg_objc_out_w + (i & 15)) + 4 * (h & 1), 4);
+    return f;
+}
 // A field of a struct result, from the array of fdg_objc_msg_*: the f64 in word i, the f32 in half h of word i.
 double fdg_objc_f64_at(const uint64_t *w, int64_t i) {
     double d;
