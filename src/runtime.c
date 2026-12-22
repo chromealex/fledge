@@ -4617,6 +4617,15 @@ static void tn_objc_unhold(void *o) { if (o) tn_objc.autorelease(o); }
 static void tn_objc_drop_one(void *o) { tn_objc.release(o); }
 // an autorelease pool that the current region pops when it ends (a function or a loop round that uses objc)
 TN void tn_objc_pool(void) { tn_own_big(tn_objc_push(), TN_POOL); }
+// the autorelease pool of a loop that takes objects (spec/modules/objc.md): pushed before the loop, in the region around
+// it, which pops it when it ends; tn_objc_round drains it every 64 rounds, a new pool in the same record
+TN void *tn_objc_loop(void) { return tn_own_big(tn_objc_push(), TN_POOL); }
+TN void tn_objc_round(void *rec, int64_t *n) {
+    if (++*n & 63) return;
+    tn_bigrec *r = rec;
+    tn_objc_pop(r->owner);
+    r->owner = tn_objc_push();
+}
 static void tn_objc_drop(tn_bigrec *r) {
     if (r->size == TN_OBJC) tn_objc.release(r->owner);
     else tn_objc_pop(r->owner);
@@ -4650,6 +4659,8 @@ TN void *tn_objc_push(void) { return 0; }
 TN void tn_objc_pop(void *t) { (void)t; }
 TN void *tn_objc_take(void *o, int64_t own) { (void)own; return o; }
 TN void tn_objc_pool(void) {}
+TN void *tn_objc_loop(void) { return 0; }
+TN void tn_objc_round(void *rec, int64_t *n) { (void)rec, (void)n; }
 static void tn_objc_drop(tn_bigrec *r) { (void)r; }
 TN void *tn_keep_obj(void *o, tn_side *s) { (void)s; return o; }
 static void tn_objc_unrec(tn_side *s, void *o) { (void)s, (void)o; }
