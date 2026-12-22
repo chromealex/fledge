@@ -136,6 +136,8 @@ struct Sum {
     /// the result: None: always `none` so far; nobody holds it; and it is new
     gives: Option<bool>,
     fresh: bool,
+    /// no field of the result leads to a value of a type looked at
+    bare: bool,
 }
 enum Again {
     /// the type is out
@@ -165,6 +167,8 @@ struct Scan<'a> {
     off: HashSet<Site>,
     /// types with a drop that frees more than the end of the block or function would: a value that is older
     worth: BTreeSet<usize>,
+    /// parameters by function that may get a value whose fields lead to others: from a call, or from code not looked at
+    laden: Vec<BTreeSet<usize>>,
 }
 
 /// Can one get from a value of `t` to a struct of `of`? Function values and handles can hide everything.
@@ -251,7 +255,7 @@ pub fn plan(p: &Prog) -> Plan {
         if types.is_empty() {
             return plan;
         }
-        let mut s = Scan { p, types: types.clone(), reach: HashMap::new(), sums: vec![], takes: takes.clone(), off: off.clone(), worth: BTreeSet::new() };
+        let mut s = Scan { p, types: types.clone(), reach: HashMap::new(), sums: vec![], takes: takes.clone(), off: off.clone(), worth: BTreeSet::new(), laden: vec![] };
         match s.all() {
             Ok(_) if s.worth.len() < types.len() => {
                 for t in types.difference(&s.worth) {
@@ -304,11 +308,17 @@ impl<'a> Scan<'a> {
     }
     fn all(&mut self) -> Res<Vec<Drops>> {
         let p = self.p;
-        self.sums = p.funcs.iter().map(|f| Sum { mayfree: vec![false; f.nparams], fresh: true, ..Sum::default() }).collect();
+        self.sums = p.funcs.iter().map(|f| Sum { mayfree: vec![false; f.nparams], fresh: true, bare: true, ..Sum::default() }).collect();
         // functions that have nothing to do with these types only matter for what they call
         let mut drops = vec![Drops::new(); p.funcs.len()];
+        self.laden = vec![BTreeSet::new(); p.funcs.len()];
+        for f in &p.funcs {
+            unseen(&f.body, false, &mut |g| self.laden[g].extend(0..p.funcs[g].nparams));
+        }
         for _ in 0..100 {
             let mut same = true;
+            self.worth.clear();
+            let laden: usize = self.laden.iter().map(|l| l.len()).sum();
             for (i, f) in p.funcs.iter().enumerate() {
                 if f.ext.is_some() {
                     continue;
@@ -320,7 +330,7 @@ impl<'a> Scan<'a> {
                 }
                 drops[i] = d;
             }
-            if same {
+            if same && laden == self.laden.iter().map(|l| l.len()).sum::<usize>() {
                 return Ok(drops);
             }
         }
@@ -374,7 +384,7 @@ impl<'s, 'a> Run<'s, 'a> {
         let mut ch = HashSet::new();
         changed(&f.body, &mut ch);
         let fixed = (0..f.locals.len()).filter(|v| !ch.contains(v)).collect();
-        let sum = Sum { mayfree: vec![false; f.nparams], fresh: true, ..Sum::default() };
+        let sum = Sum { mayfree: vec![false; f.nparams], fresh: true, bare: true, ..Sum::default() };
         Run { s, me, f, sum, drops: Drops::new(), kept: BTreeSet::new(), last: HashMap::new(), next: 0, anon: 0, fixed, loops: vec![], scope: vec![], leaves: false, depth: HashMap::new() }
     }
     fn func(mut self) -> Res<(Sum, Drops)> {
@@ -384,6 +394,9 @@ impl<'s, 'a> Run<'s, 'a> {
             let take = self.s.takes[self.me].contains(&v);
             let o = self.make(&mut st, t, if take { Hold::default() } else { Hold { at: vec![], some: 1 } });
             st.vars.insert(v, Some(o));
+            if !self.s.laden[self.me].contains(&v) {
+                self.lone(&mut st, o);
+            }
             if !take {
                 st.params.insert(v, o);
             }
@@ -418,6 +431,21 @@ impl<'s, 'a> Run<'s, 'a> {
         self.next += 1;
         st.vals.insert(self.next, Val { ty, hold, stale: 0, killed: BTreeSet::new(), gone: BTreeSet::new(), new: false, level: self.loops.len() + 1 });
         self.next
+    }
+
+    /// The fields of a struct that hold values of the types looked at, as places
+    fn links(&self, st: &St, o: Obj) -> Vec<Place> {
+        let t = st.vals[&o].ty;
+        self.s.p.structs[t].tys.iter().enumerate().filter(|(_, x)| self.s.node(x).is_some()).map(|(f, _)| Place { base: Base::Obj(o), path: vec![Step::Field(t, f)] }).collect()
+    }
+    /// Do these fields surely hold nothing?
+    fn is_lone(&self, st: &St, o: Obj) -> bool {
+        self.links(st, o).iter().all(|p| st.facts.get(p) == Some(&None))
+    }
+    fn lone(&self, st: &mut St, o: Obj) {
+        self.links(st, o).into_iter().for_each(|p| {
+            st.facts.insert(p, None);
+        });
     }
 
     // ---- places ----
@@ -1120,6 +1148,13 @@ impl<'s, 'a> Run<'s, 'a> {
                 }
             }
         }
+        for (i, got) in args.iter().enumerate() {
+            if let Got::Val(Some(o)) = got {
+                if !self.is_lone(st, *o) {
+                    self.s.laden[g].insert(i);
+                }
+            }
+        }
         // values that nobody holds and the function does not get are out of its reach
         let passed: Vec<Obj> = args.iter().filter_map(|g| if let Got::Val(Some(o)) = g { Some(*o) } else { None }).collect();
         for (i, got) in args.iter().enumerate() {
@@ -1190,6 +1225,9 @@ impl<'s, 'a> Run<'s, 'a> {
                         }
                     }
                     st.vals.get_mut(&o).unwrap().new = sum.fresh;
+                }
+                if sum.bare {
+                    self.lone(st, o);
                 }
                 Ok(Some(o))
             }
@@ -1486,6 +1524,7 @@ impl<'s, 'a> Run<'s, 'a> {
                         let free = v.hold.free();
                         self.sum.gives = Some(self.sum.gives.unwrap_or(true) && free);
                         self.sum.fresh &= free && v.new;
+                        self.sum.bare &= self.is_lone(&st, o);
                         // it goes to the caller
                         st.vals.get_mut(&o).unwrap().hold.some = 1;
                     }
@@ -1897,6 +1936,23 @@ fn simple(e: &Expr) -> bool {
         EK::Field(x, ..) => simple(x),
         EK::Index(x, i) => simple(x) && simple(i),
         _ => false,
+    }
+}
+/// The functions that code calls which is not looked at: functions as values, and calls in parallel code
+fn unseen(b: &[Stmt], conc: bool, f: &mut dyn FnMut(usize)) {
+    fn expr(e: &Expr, conc: bool, f: &mut dyn FnMut(usize)) {
+        match &e.k {
+            EK::Func(g) | EK::Closure(g, _) => f(*g),
+            EK::Call(_, _, _, Callee::User(g)) if conc => f(*g),
+            EK::Match(m) => m.arms.iter().for_each(|a| unseen(&a.body, conc, f)),
+            _ => {}
+        }
+        parts(e, &mut |x| expr(x, conc, f));
+    }
+    for s in b {
+        let conc = conc || matches!(s.k, SK::Conc(_));
+        exprs(s).into_iter().for_each(|(e, _)| expr(e, conc, f));
+        blocks(s).into_iter().for_each(|b| unseen(b, conc, f));
     }
 }
 /// All variables that an expression names, also in the blocks in it
