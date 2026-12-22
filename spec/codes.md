@@ -68,7 +68,7 @@ fledge fix: no
 
 ## FDG0003 habit from another language
 
-Code written the way another language spells it: `;`, `let mut`, `null`, `s.trim()`, `Option<T>`. The message names the Fledge way.
+Code written the way another language spells it: `;` at the end of a line, `let mut`, `null`, `s.trim()`, `Option<T>`. The message names the Fledge way.
 
 ```wrong
 fn main() {

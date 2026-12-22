@@ -191,8 +191,10 @@ impl Scan<'_> {
         // for x of xs, for (const x of xs), foreach (var x in xs), for (String x : xs), for ((i, x) in xs.withIndex())
         let sep = self.first_top(a, b, |s, j| s.p(j, "in") || s.id(j) == Some("of") || s.p(j, ":") && !s.p(j + 1, "="));
         let Some(sep) = sep else {
-            // Go: for cond { }
-            if self.p(i, "for") && !paren && self.id(a).is_some() && !self.p(a + 1, ",") {
+            // Go: for cond { }; `for n { }` with a count is Fledge (spec/short.md)
+            let cond = ["<", ">", "<=", ">=", "==", "!=", "&&", "||", "!"].iter().any(|o| !self.top(a, b, o).is_empty())
+                || matches!(self.id(a), Some("true" | "false")) && a + 1 == b;
+            if self.p(i, "for") && !paren && cond && !self.p(a + 1, ",") {
                 return self.say(i, k, "a loop with a condition is written while cond { ... }", Some(format!("while {} ", self.text(a, b))));
             }
             return;

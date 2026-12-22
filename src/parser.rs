@@ -585,6 +585,7 @@ impl Parser {
             // a statement: the program is a script, and its statements are the body of `main`
             let st = self.stmt(false)?;
             self.script.push(st);
+            self.semicolons("\n");
         } else {
             return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn`, `struct`, `enum`, `interface`, `impl`, `const`, `test`, `extern fn` or `link` at the top level, found {}", show(&self.cur().t))));
         }
@@ -1484,7 +1485,8 @@ impl Parser {
         Ok(v)
     }
 
-    /// Report `;` and skip it. `instead` replaces one that separates things on a line.
+    /// Skip `;`. Between two statements on one line it separates them (spec/short.md), when `instead` is a line
+    /// break; elsewhere it is reported, and `instead` replaces one that separates things on a line.
     /// The body of a function: a block, or `= value` for a function that is only that value (spec/functions.md).
     fn fn_body(&mut self, ret: bool) -> R<Vec<Stmt>> {
         if !self.at("=") || self.cur().nl {
@@ -1503,8 +1505,13 @@ impl Parser {
         let found = self.at(";");
         while self.at(";") {
             let sp = self.bump().sp;
-            let text = if self.cur().nl || self.at("}") || self.at(";") { "" } else { instead };
-            self.errs.push(Diag::new("FDG0003", sp, "Fledge has no semicolons; end statements with a line break").fix(sp.s, sp.e, text));
+            let last = self.cur().nl || self.at("}") || self.at(";") || self.cur().t == T::Eof;
+            if instead == "\n" && !last {
+                continue;
+            }
+            let text = if last { "" } else { instead };
+            let msg = if instead == "," && !last { "`;` only separates statements; a `,` separates these" } else { "a `;` only separates two statements on one line; a line break or `}` ends a statement without it" };
+            self.errs.push(Diag::new("FDG0003", sp, msg).fix(sp.s, sp.e, text));
         }
         found
     }
@@ -1600,7 +1607,17 @@ impl Parser {
                 SK::While(c, self.block()?)
             }
             T::Kw("for") => {
-                self.bump();
+                let kw = self.bump().sp;
+                // `for n { }`: n times, as `for _ in 0..n { }` (spec/short.md)
+                let named = matches!(self.cur().t, T::Id(_)) && matches!(self.next().t, T::Kw("in") | T::P(","));
+                if !named && !self.at("(") && !self.at("{") {
+                    let n = self.header()?;
+                    if !self.at("{") {
+                        return Err(Diag::new("FDG0002", self.cur().sp, format!("`for` needs a range, an array or a count: for i in 0..10 {{ ... }}, for x in items {{ ... }} or for 10 {{ ... }}, found {}", show(&self.cur().t))));
+                    }
+                    let zero = ex(EK::Int(0), Span { e: n.sp.s, ..n.sp });
+                    return Ok(Stmt { k: SK::For("_".into(), Span { s: kw.e, ..kw }, zero, n, self.block()?, 0), sp: st.to(self.prev()) });
+                }
                 let (n, s) = self.ident("a loop variable")?;
                 self.expect("in", "after the loop variable")?;
                 let a = self.header()?;

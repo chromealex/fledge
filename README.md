@@ -55,7 +55,7 @@ Parts marked *experimental* may still change in 1.x. `fledge spec stability` lis
 - **Compiler and interpreter in one.** `fledge build --release` makes a native program through clang or gcc. `fledge run` compiles in
   memory and runs at once, for quick rounds of work; `fledge run --interpret` runs without making machine code.
 - **Errors are JSON, many with a ready fix.** `fledge fix` applies the fixes, also for habits from other languages such as
-  `let mut`, `;` or a missing `return`.
+  `let mut`, a `;` at the end of a line or a missing `return`.
 - **Short forms for small programs.** A file without `fn main` is a script: its statements run in order. `fn sq(x: int) -> int = x*x` is a
   function of one value, and `c ? a : b` chooses between two ([spec/short.md](spec/short.md)).
 - **Sized numbers.** `int` has 32 bits and stops on overflow instead of giving a wrong result; there are types from `u8` to `u128`
