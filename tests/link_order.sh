@@ -7,6 +7,7 @@
 cd "$(dirname "$0")/.." || exit 1
 fledge=${1:-target/release/fledge}
 [ "$(uname -s)" = Darwin ] || { echo "SKIP link_order.sh: the order file is for the linker of macOS"; exit 0; }
+[ "$(uname -m)" = arm64 ] || { echo "SKIP link_order.sh: the names hold a hash of the rustc for this processor, and the file is made on arm64"; exit 0; }
 [ -f tools/fledge.order ] || { echo "SKIP link_order.sh: no tools/fledge.order"; exit 0; }
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 nm "$fledge" 2> /dev/null | awk '{ print $NF }' | sort -u > "$tmp/have"
