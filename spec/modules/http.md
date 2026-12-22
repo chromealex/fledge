@@ -1,5 +1,7 @@
 # http: web client and server
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Client: HTTP/1.1, https (OpenSSL 3), redirects, gzip, kept connections; proxies (`http_proxy`, `https_proxy`,
 `all_proxy`), other schemes, https on Windows and `FLEDGE_HTTP_LIBCURL=1` go through libcurl. Server: HTTP/1.1 on
 one thread per core, calling a plain function of yours for each request (spec/concurrency.md).

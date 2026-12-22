@@ -1,7 +1,8 @@
 # Changelog
 
 Fledge follows semantic versioning from 1.0 on: features marked stable in SPEC.md and spec/*.md do not change
-before 2.0. Features marked experimental may still change in 1.x.
+before 2.0. In 1.0 that is the core of the language; the standard modules, the command line, the C ABI and the rest
+are experimental and may still change in 1.x (`fledge spec stability`).
 
 ## [1.0.0] - unreleased
 
@@ -139,7 +140,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   A package names in `capabilities` what its code does outside itself (files, network, programs, C); code that does
   more does not compile (FDG0028).
 - `@export fn` and `fledge build --lib` make a C library and its header from a program (`fledge spec export`). Its C ABI
-  is frozen as version 1 for 1.x: `NAME_abi_version()` returns 1, and a host built against an older 1.x header keeps working.
+  (experimental) is version 1: `NAME_abi_version()` returns 1, and a change gets a new number that a host checks.
   Native plugins (experimental): `fledge bind adapter.fdg --plugin api.fdg Iface` loads implementations of an interface
   from shared libraries at run time (provider ABI 1).
 - Experimental: `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings

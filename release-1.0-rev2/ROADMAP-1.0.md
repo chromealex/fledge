@@ -40,7 +40,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - [ ] Acceptance: Stability, numeric edge cases, fixed-point numbers, SIMD, invariants, aliasing and deterministic compilation.
 - Added 20 Dec: Compare fixed-point results across platforms and modes. Check each mutation of a structure after type checking, including writes through another name. Evaluate the target once.
 - Workstream: `spec-freeze`
-- State, 19 Dec: open. Done: tests/semantics.sh, tests/determinism.sh, the tables of spec/stability.md, contracts (tests/contracts.sh, tests/static_contracts.sh). Missing: the owner's decision on the status of each feature; value and reference semantics with aliasing in spec/values.md; tests for shared value structs and the sign of zero; the line of vector integer overflow; a list of the vector operations that are compared; invariants of structs from other files; semantics.sh twice more on Windows.
+- State, 19 Dec: open. Done: tests/semantics.sh, tests/determinism.sh, the tables of spec/stability.md, contracts (tests/contracts.sh, tests/static_contracts.sh). 22 Dec: the owner decided the statuses, only the core of the language is stable in 1.x; the standard modules, the command line, the C ABI and the rest are experimental (spec/stability.md). Missing: value and reference semantics with aliasing in spec/values.md; tests for shared value structs and the sign of zero; the line of vector integer overflow; a list of the vector operations that are compared; invariants of structs from other files; semantics.sh twice more on Windows.
 
 ## 07. Native ABI (P0)
 

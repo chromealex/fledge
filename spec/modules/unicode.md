@@ -1,5 +1,7 @@
 # unicode
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Characters of UTF-8 text: `use unicode`. Built-in `len`, `s[i]`, `slice`, `upper` and `lower` work on bytes
 and ASCII; this module works on code points with the tables of Unicode 17.
 

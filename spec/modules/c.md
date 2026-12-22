@@ -1,5 +1,7 @@
 # c: calling C
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 For libraries written in C: SQLite, zlib, codecs. `extern fn` and `link` work in any file; `use c` adds pointer helpers.
 
 ```

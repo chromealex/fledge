@@ -1,5 +1,7 @@
 # process: running programs, environment
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 `use process`. The arguments of your own program are the built-in `args()`; ending it is `exit(code)`.
 
 | Call | Result |

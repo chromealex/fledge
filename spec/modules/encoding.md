@@ -1,5 +1,7 @@
 # encoding
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Bytes as text and numbers as bytes: `use encoding`. Bytes are kept in a `str`, which may hold any byte.
 
 | Call | Result |

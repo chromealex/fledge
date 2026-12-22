@@ -137,12 +137,13 @@ than main, and main keeps building.
 
 ## Stable and experimental
 
-`spec/stability.md` is the list (the owner agreed on 19 Dec; the page came with batch 5). Stable: the core of the language,
-errors, functions, strings, numbers, generics, values, globals, the tools and most standard modules. Threads (`parallel`,
+`spec/stability.md` is the list (the owner agreed on 19 Dec; the page came with batch 5). On 22 Dec the owner narrowed it:
+only the core of the language is stable (SPEC.md, errors, functions, short, streams, strings, numbers, generics, values,
+globals, compatibility); the tools, all standard modules, licenses and the C ABI are experimental in 1.0. Threads (`parallel`,
 `spawn`, channels, `mutex`, `atomic`) stay preview (experimental) in 1.0, decided 21 Dec; stable in 1.x after the
 complete sharing check and the runs on 1 to 128 threads. Experimental: `freeze`, rings, atomic arrays, job graphs, value structs, interfaces,
 contracts, the C interface, packages and permissions, conditional code, shaders, `checked`/`unchecked`, and the modules
-marked so in the list. The exported C ABI must pass stage 07 before its preview mark changes.
+marked so in the list. The exported C ABI keeps its number check; a change gives a new number.
 `tests/stability.py` keeps the marks of the pages the same. When threads become stable: set the row `concurrency` to stable,
 take out its row of what may change, the mark in spec/concurrency.md and "(*experimental*)" in README.md.
 
@@ -178,7 +179,7 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
 - WARP, software renderers and phone emulators are enough; no Windows PC with a GPU and no Intel Mac with its own GPU.
 - The third step of memory (loops that call function values, replacing inside a called function) is in 1.0.
 - Threads: left to us; they stay preview in 1.0 and become stable in 1.x after the sharing check and 128 threads.
-- No own ChaCha20; encryption stays libsodium. C ABI 1 is frozen. The short forms of spec/short.md are in 1.0.
+- No own ChaCha20; encryption stays libsodium. C ABI 1 stays and is checked, but is experimental in 1.0 (22 Dec: a change gives a new number). The short forms of spec/short.md are in 1.0.
 - @verify (Z3) goes to 1.1, on claude/verify.
 
 ## Plan for 1.1

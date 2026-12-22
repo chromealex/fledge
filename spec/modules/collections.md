@@ -1,5 +1,7 @@
 # collections
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Set, Deque, Heap, SortedMap, Counter, LRU: `use collections`. Make one with the module's function, then
 call built-ins and short names on it: `f(x, ...)` with x a `Set` is `collections.set_f(x, ...)`, so `len(s)`,
 `add(s, 3)`, `for x in s` work.

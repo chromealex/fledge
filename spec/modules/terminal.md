@@ -1,5 +1,7 @@
 # terminal: colours, cursor, size and keys
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 For programs that draw on a terminal: coloured text, moving the cursor, reading single key presses.
 
 Colours are ANSI codes. They are left out when stdout is no terminal, or NO_COLOR is set; FORCE_COLOR keeps them.
