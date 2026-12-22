@@ -522,6 +522,9 @@ struct E<'a> {
     /// the tables of textures of the entry point being written, and the lengths of all that have their struct in MSL
     tables: HashMap<String, u32>,
     table_types: HashSet<u32>,
+    /// MSL: the entry point being written is the copy `NAME_direct`, whose tables are bound as textures, not as an
+    /// argument buffer: GPUs with argument buffers of tier 1 (Intel Macs, virtual GPUs) have only those
+    direct: bool,
     /// WGSL: functions written into their one caller (`inlined`), the lines their calls put before the statement
     /// being written, and the names of the function being written, which those lines must not take
     inline: HashSet<usize>,
@@ -648,7 +651,7 @@ pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<Strin
             }
         }
     }
-    let mut e = E { p, structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), inline: HashSet::new(), hoist: vec![], names: HashSet::new() };
+    let mut e = E { p, structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), direct: false, inline: HashSet::new(), hoist: vec![], names: HashSet::new() };
     e.globs = (0..p.structs.len()).map(|i| e.sname(i)).collect();
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
@@ -773,6 +776,15 @@ pub(super) fn selected(p: &Prog, t: Target, entry: Option<&str>) -> Result<Strin
                     _ => None,
                 }).map_err(|d| d.msg)?;
                 e.entry(en, plan);
+                if t == Target::Msl && en.stage != Stage::Mesh && en.params.iter().any(|x| matches!(x.kind, PKind::Table(_))) {
+                    let plan = buffers::plan(p, en, &|_, _, c| match c {
+                        Callee::User(j) if !p.funcs[*j].name.starts_with("shader_") => Some(*j),
+                        _ => None,
+                    }).map_err(|d| d.msg)?;
+                    e.direct = true;
+                    e.entry(en, plan);
+                    e.direct = false;
+                }
             }
             None if p.funcs[f].params.iter().any(|x| matches!(x.2, TyEx::Arr(_))) => {}
             None if e.inline.contains(&f) => {}
@@ -1164,7 +1176,7 @@ impl E<'_> {
         self.names = names_in(f);
         self.ret = f.ret_ty.clone();
         self.rename.clear();
-        let name = self.fnames[&en.func].clone();
+        let name = self.fnames[&en.func].clone() + if self.direct { "_direct" } else { "" };
         self.cur = name.clone();
         let m = self.msl();
         let mut ps = vec![];
@@ -1190,7 +1202,7 @@ impl E<'_> {
         }
         self.atomic = plan.atomic.clone();
         self.tables = en.params.iter().filter_map(|x| if let PKind::Table(n) = x.kind { Some((x.name.clone(), n)) } else { None }).collect();
-        if m {
+        if m && !self.direct {
             for n in en.params.iter().filter_map(|x| if let PKind::Table(n) = x.kind { Some(n) } else { None }) {
                 if self.table_types.insert(n) {
                     let _ = writeln!(self.out, "// needs MTLDevice.argumentBuffersSupport tier 2: on tier 1 a table reads 0\nstruct fledge_textures_{n} {{\n    array<texture2d<float>, {n}> t;\n}};\n");
@@ -1279,6 +1291,11 @@ impl E<'_> {
                         }
                         (PKind::Image, true) => format!("{} {glob} [[texture({mi})]]", self.image(&x.fmt, read.contains(&x.name))),
                         (PKind::Texture, true) => format!("{} {glob} [[texture({mi})]]", self.g(&x.g)),
+                        // NAME_direct: after the other textures of the entry point, the tables one after the other
+                        (PKind::Table(n), true) if self.direct => {
+                            let others = en.params.iter().filter(|y| matches!(y.kind, PKind::Texture | PKind::Image)).count() as u32;
+                            format!("array<texture2d<float>, {n}> {glob} [[texture({})]]", others + b)
+                        }
                         (PKind::Table(n), true) => format!("constant fledge_textures_{n}& {glob} [[buffer({mi})]]"),
                         (PKind::Table(n), false) => format!("@group(1) @binding({b}) var {glob}: binding_array<texture_2d<f32>, {n}>;"),
                         (PKind::Sampler, true) => format!("sampler {glob} [[sampler({mi})]]"),
@@ -1872,7 +1889,7 @@ impl E<'_> {
             EK::Index(a, i) if matches!(&a.k, EK::Var(v, _) if self.tables.contains_key(v)) => {
                 let EK::Var(v, _) = &a.k else { unreachable!() };
                 let last = self.tables[v] - 1;
-                let (a, t) = (self.ex(a), if m { ".t" } else { "" });
+                let (a, t) = (self.ex(a), if m && !self.direct { ".t" } else { "" });
                 match &i.k {
                     EK::Int(k) if (0..=last as i128).contains(k) => format!("{a}{t}[{k}]"),
                     _ => {
