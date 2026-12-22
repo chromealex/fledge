@@ -1218,6 +1218,21 @@ impl<'a> Checker<'a> {
         self.files.all[self.at].uses.iter().any(|u| u.name == m && u.path == "math" && u.file.is_some_and(|f| self.files.all[f].std)).then_some(b)
     }
 
+    /// Arguments of a call to `n` that do not fit (from error `before` on): two or more, such as two swapped, are
+    /// one error that names all of them.
+    fn one_args_error(&mut self, before: usize, n: &str, ps: &[Ty], args: &[Expr]) {
+        let of = format!(" of `{n}` must be ");
+        let bad = |d: &Diag| d.code == "FDG0006" && d.fix.is_none() && d.msg.starts_with("argument ") && d.msg.contains(&of);
+        let new = &self.errs[before..];
+        if new.len() < 2 || ps.len() != args.len() || !new.iter().all(bad) {
+            return;
+        }
+        let want: Vec<String> = ps.iter().map(|t| self.name(t)).collect();
+        let got: Vec<String> = args.iter().map(|a| self.name(&a.ty)).collect();
+        let sp = args[0].sp.to(args[args.len() - 1].sp);
+        self.errs.truncate(before);
+        self.err("FDG0006", sp, format!("the arguments of `{n}` must be ({}), found ({})", want.join(", "), got.join(", ")));
+    }
     fn err(&mut self, code: &'static str, sp: Span, m: impl Into<String>) {
         self.errs.push(Diag::new(code, sp, m));
     }
@@ -3456,12 +3471,14 @@ impl<'a> Checker<'a> {
                         let sig: Vec<String> = ps.iter().map(|t| self.name(t)).collect();
                         self.err("FDG0006", sp, format!("{n}({}) takes {} argument(s), got {}", sig.join(", "), ps.len(), args.len()));
                     }
+                    let before = self.errs.len();
                     for (k, a) in args.iter_mut().enumerate() {
                         match ps.get(k) {
                             Some(t) => self.want(a, t, &format!("argument {} of `{n}`", k + 1)),
                             None => self.expr(a, None),
                         }
                     }
+                    self.one_args_error(before, n, &ps, args);
                     if self.takes.contains(&i) {
                         line_arg(args, sp);
                     }

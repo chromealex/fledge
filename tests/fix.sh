@@ -101,6 +101,12 @@ wrong 'let f = twice
     let t = f("a")' FDG0006 'argument 1 of `f` must be int, found str'
 wrong 'let f = twice
     let t = f(1, 2)' FDG0006 '`f` is a fn(int) -> int and takes 1 argument(s), got 2'
+# arguments that do not fit, such as two swapped: one error with all of them
+wrong 'use(s, a, w, m, p, ps, x)' FDG0006 'the arguments of `use` must be ([int], str, [str], {str: int}, P, [P], f64), found (str, [int], [str], {str: int}, P, [P], f64)'
+# advice that an error above gave already is not given again
+printf 'fn f() -> int! {\n    return 1\n}\nfn g(a: int, b: int) -> int {\n    return a + b\n}\nfn main() {\n    let x = f()\n    print(x + 1)\n    print(g(1, x))\n}\n' > a.fdg
+"$fledge" check a.fdg > out
+[ "$(grep -o 'passes it on' out | wc -l | tr -d ' ')" = 1 ] && grep -qF 'found int!; as above' out || { echo "FAIL the advice of an error is given twice"; cat out; bad=1; }
 fixed 'let f: fn(u8) -> int = twice' 'let f: fn(int) -> int = twice'
 wrong 'let f = twice
     let t = f == twice' FDG0006 'this operator does not work on fn(int) -> int'
