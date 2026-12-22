@@ -783,11 +783,17 @@ Measured on the M3 Ultra, best of 7 to 15 interleaved runs, load 10-30; numbers 
   faster (0.040 s), at 4 threads too (0.90 against 1.06). At 28 threads Fledge spends about 12% more CPU time (8.7 s
   against 7.8) in the same instruction under contention on 128 cache lines; the result depends on which cores the
   threads share lines with. Calling the add inline instead of through the runtime gave nothing. Unresolved.
-- **ptree, peak memory (109 MB against Rust's 30).** A node is 36 bytes against Rust's 16 (the layout of structs
-  in the core), and each thread builds in loan chunks of 64 KB to 1 MB that are reused but stay partly filled
-  (154 -> 109 MB on 22 Dec with growing chunks). Not a matter of the parallel runtime.
-- **psort, peak memory (385 MB against Rust's 194).** The sort of a long int array is a radix sort into a second
-  buffer of the same size, which Rust's in-place pdqsort does not need (575 -> 385 MB on 22 Dec, keys made in place).
+- **ptree, peak memory (about 88 MB against Rust's 30).** A node is 16 bytes and each `Tree?` in it 16 more, a block of
+  its own; Rust needs 8 bytes a node. The rest is what stays unused in the chunks of each thread (256 KB since
+  22 December, 110 MB before). A `T?` kept as a pointer is being worked on.
+- **psort, peak memory.** Even with Rust since 22 December (194 MB): long arrays of numbers are sorted in place.
+- **sort, peak memory (79 MB against C's 24): not for 1.0.** C keeps `char name[16]` inside the struct, 24 bytes a person,
+  and sorts them in place. Fledge has a pointer to each person, the person and its text: 40 bytes, and as many again
+  for the keys while it sorts. Sorting in place with 8 bytes a person was tried on 22 December: 55 MB, but 0.31 s
+  instead of 0.07. A tie needs structs and short texts inside the array, while structs are shared by reference.
+- **binarytrees 21, peak memory (about 470 MB against C's 136; 9960 MB in the table of before): not for 1.0.** Until
+  22 December a loop in a part of `parallel for` did not use the chunks again that its rounds gave back. What is left:
+  a node takes 32 bytes with its two `Node?`, C's 16, and the largest trees of several depths live at the same time.
 - **Parallel, scripting, peak memory against Lua (10-22 MB against 1.5-2.5).** The interpreter and the JIT start
   with the compiler in memory (about 7 MB before the program runs, more since the simd module); Lua's whole VM is a few
   hundred KB. Loading the compiler lazily is core work.
@@ -879,7 +885,8 @@ Measured on claude/win-std and main (M3 Ultra, interleaved runs under the loads 
 - **Size of the program.** Against C's 33 KB the small programs take 34-37 KB: the same pages of code and data,
   and a table of about 45 imported functions of the runtime (signals for the messages of errors, threads) where
   C imports 3. Against Java and C#: KB of class files without their runtimes.
-- **Interpreters.** `fledge run` holds the compiler and its code in the process: 6-12 MB where Lua takes 1.5 MB,
+- **Interpreters.** `fledge run` holds the compiler and its code in the process: 6-12 MB where Lua takes 1.5 MB
+  (`--interpret`: 2.9 MB for hello since 22 December, 3.2-3.7 with `use time`: it parses and checks before it runs),
   and its times include compiling (math 0.093 s against LuaJIT's 0.070, json parse 0.063 against Bun's 0.035).
 - **Size of the source.** The programs are scripts since 21 December (spec/short.md): 2 lines and 6 to 14 tokens
   fewer each. Ruby, Python, PHP and JS still need fewer for most tasks: closing braces take a line each, a module
