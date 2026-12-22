@@ -4579,7 +4579,7 @@ static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int dept
 // functions that free what they made (tn_del_in after their tn_mark, tn_del_round after each tn_release, tn_del_out at
 // the end). A struct made in a region takes only places of that region: one from outside would be lost when the round
 // ends, and with it the memory that delete gave back.
-// mark: TN_GONE when it was deleted; else the lists it belongs to (tn_dels.id) and the number of the region it was made in,
+// mark: TN_DELETED when it was deleted; else the lists it belongs to (tn_dels.id) and the number of the region it was made in,
 // so that tn_del need not look for its chunk. Only a hint: what it says is right while `self` is its address, or the
 // place is lost until a round ends.
 // Its tag and self stand where the box of any `T?` has them, 16 bytes in all.
@@ -4589,7 +4589,7 @@ typedef struct { int32_t tag; uint32_t mark; void *self; } tn_hd;
 typedef struct { _Alignas(8) int32_t tag; void *self; uint32_t mark; } tn_hd;
 #endif
 _Static_assert(sizeof(tn_hd) == 16, "delete::MARK");
-#define TN_GONE 0x80000000u
+#define TN_DELETED 0x80000000u
 #define TN_DEL_REGIONS 4095u // the last number stands for it and all above
 typedef struct { void **v; int64_t first, n, cap; } tn_dlist; // v[first..n]
 typedef struct { char *mark; tn_chunk *chunk; tn_side *side; const char *frame; tn_dlist *kind; int32_t nkinds, used; } tn_dregion;
@@ -4620,8 +4620,8 @@ static tn_dels *tn_dels_now(void) {
     d->cap = 8; d->n = 1;
     // no number is given twice: 0, for those after the last one, means that tn_del always looks for the chunk
     uint32_t id = __atomic_load_n(&tn_dels_id, __ATOMIC_RELAXED);
-    while (id < TN_GONE - (TN_DEL_REGIONS + 1) && !__atomic_compare_exchange_n(&tn_dels_id, &id, id + TN_DEL_REGIONS + 1, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
-    d->id = id < TN_GONE - (TN_DEL_REGIONS + 1) ? id + TN_DEL_REGIONS + 1 : 0;
+    while (id < TN_DELETED - (TN_DEL_REGIONS + 1) && !__atomic_compare_exchange_n(&tn_dels_id, &id, id + TN_DEL_REGIONS + 1, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
+    d->id = id < TN_DELETED - (TN_DEL_REGIONS + 1) ? id + TN_DEL_REGIONS + 1 : 0;
     return tn_ar.dels = d;
 }
 // after tn_mark: a region begins; gives its number for the functions below
@@ -4728,7 +4728,7 @@ static void tn_del_list(tn_dregion *r, void *p, int64_t kind) {
 // delete p, a struct with its tn_hd at `off`
 TN void tn_del(void *p, int64_t off, int64_t kind, int64_t line) {
     tn_hd *h = TN_HD(p, off);
-    if (h->mark & TN_GONE) tn_panic(35, line, 1, 0);
+    if (h->mark & TN_DELETED) tn_panic(35, line, 1, 0);
     tn_dels *d = tn_dels_now();
     int64_t i = h->mark & TN_DEL_REGIONS;
     tn_dregion *r = d->id && h->self == p && (h->mark & ~TN_DEL_REGIONS) == d->id && i < TN_DEL_REGIONS && i < d->n ? &d->v[i] : tn_del_region(p);
@@ -4737,7 +4737,7 @@ TN void tn_del(void *p, int64_t off, int64_t kind, int64_t line) {
         for (tn_lent *l = tn_loans; l && !lent; l = l->up) lent = tn_arena_has(&l->a, p);
         if (!lent) tn_panic(35, line, 2, 0);
     }
-    h->mark = TN_GONE;
+    h->mark = TN_DELETED;
     if (!r) return;
     tn_del_list(r, p, kind);
     TN_POISON(p, off); // the tn_hd stays readable
