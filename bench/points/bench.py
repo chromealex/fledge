@@ -1,8 +1,9 @@
-"""Benchmark of value structs (spec/values.md): an array of a million points {x, y, z, mass}, moved 50 times.
+"""Benchmark of points as columns: a million points with x, y, z and mass in four arrays of f64, moved 50 times.
 
-Each step makes a new Point from every point and stores it back, sums them weighted (functions that take and
-return Points), then counts the points near the center. Compiled: Fledge, C, C++, Rust (structs by value).
-Interpreters (bench/modules/interpreters.py) on 1/10 of the points and 1/5 of the steps.
+Each step moves every point, sums them weighted for the center of mass, then counts the points near the center.
+Compiled: Fledge (vectors of four lanes, spec/simd.md), C, C++, Rust (plain loops over the arrays, which their
+compilers vectorize as they can). Interpreters (bench/modules/interpreters.py) on 1/10 of the points and 1/5 of
+the steps.
 Usage: python3 bench/points/bench.py [runs] [--min]
 """
 import os, shutil, sys, tempfile

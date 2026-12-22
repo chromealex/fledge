@@ -2499,15 +2499,14 @@ hashes every key with a 64-bit multiply. Memory is higher everywhere because gro
 arena until the program ends. Set, Counter and LRU are open-addressing tables in Fledge (`hash(x)`, at most half
 full), SortedMap is sorted chunks of 256 keys (as Python's sortedcontainers).
 
-## points (value structs)
+## points (columns)
 
-Not a module: the benchmark of value structs (spec/values.md), `python3 bench/points/bench.py [runs]`. A million
-points `{x, y, z, mass}` (f64) in an array, 50 steps: each point is replaced by a new one made by a function, the
-points are summed weighted (functions that take and return Points), then the points near the center are counted.
-Point is never changed in place, so Fledge keeps it as a value: the array holds the numbers inline and functions
-take and return them in registers. C, C++ and Rust use structs by value. `near += 1` counts in an int, which
-Fledge checks for overflow; release builds check once before the loop that the count cannot overflow, and run a
-copy of the loop without the check (tests/counters.sh), which clang vectorizes: 0.213 s before, 0.09 s now.
+Not a module: `python3 bench/points/bench.py [runs]`. A million points as four columns `x`, `y`, `z` and `mass`
+(arrays of f64), 50 steps: each point moves, the points are summed weighted for the center of mass, then the points
+near the center are counted. Every language keeps the columns in plain arrays. C, C++, Rust and the interpreters
+loop over them one point at a time and add the sums in order; Fledge reads four points at a time into vectors
+(`use simd`, spec/simd.md) and keeps four partial sums, added at the end. All print the same numbers. Until 22
+December the benchmark kept an array of Point structs; the owner chose columns in every language (22 Dec).
 
 Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load about 30 (other agents); best of 5 runs (`bench.py 5 --min`), after all merges.
 
