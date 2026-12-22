@@ -578,10 +578,10 @@ class Out:
     def read_leaf(self, t, slot, off, word=None):
         """A field of a struct result: leaf type t at byte off of word `slot` of the array v (or the long `word`)."""
         if t == "f64":
-            return f"objc.f64_at(v, {slot})"
+            return f"objc.out_f64({slot})"
         if t == "f32":
-            return f"objc.f32_at(v, {slot}, {off // 4})"
-        w = word or f"long(v[{slot}])"
+            return f"objc.out_f32({slot}, {off // 4})"
+        w = word or f"long(objc.out_u64({slot}))"
         n = SIZES[t]
         x = w if off == 0 else f"({w} >> {off * 8})"
         if n < 8:
@@ -643,6 +643,8 @@ class Out:
         if plan is None:
             return f"returns struct {s}"
         mode, slots = plan
+        if len(self.words(s)) > 16:
+            return f"returns struct {s} of more than the 16 words of objc.out()"
         lines = []
         if mode == "long":
             lw = self.lower_args(arch, items, 2)
@@ -658,9 +660,8 @@ class Out:
             if isinstance(lw, str):
                 return lw
             cps, args, pre, *_ = lw
-            n = len(self.words(s))
-            e = self.ext(["[u64]", "objc.id", "ptr"] + cps, "void", "fdg_objc_msg_stret")
-            lines = pre + [f"\tlet v: [u64] = array({n}, u64(0))", f"\t{e}({', '.join(['v', recv, sel_expr] + args)})"]
+            e = self.ext(["ptr", "objc.id", "ptr"] + cps, "void", "fdg_objc_msg_stret")
+            lines = pre + [f"\t{e}({', '.join(['objc.out()', recv, sel_expr] + args)})"]
         else:
             lw = self.lower_args(arch, items, 2)
             if isinstance(lw, str):
@@ -670,11 +671,10 @@ class Out:
             if stack or ints > last:
                 return f"returns struct {s}"
             pad = last - ints
-            cps = cps + ["long"] * pad + ["[u64]"]
-            args = args + ["0"] * pad + ["v"]
-            n = 6 if mode in ("regs", "hfa") else len(self.words(s))
+            cps = cps + ["long"] * pad + ["ptr"]
+            args = args + ["0"] * pad + ["objc.out()"]
             e = self.ext(["objc.id", "ptr"] + cps, "void", "fdg_objc_msg_mem" if mode == "mem" else "fdg_objc_msg_regs")
-            lines = pre + [f"\tlet v: [u64] = array({n}, u64(0))", f"\t{e}({', '.join([recv, sel_expr] + args)})"]
+            lines = pre + [f"\t{e}({', '.join([recv, sel_expr] + args)})"]
         if mode == "hfa":
             vals = [self.read_leaf(t, 2 + k, 0) for k, (o, t) in enumerate(self.leaves_at(s))]
         else:

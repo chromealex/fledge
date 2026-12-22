@@ -13,6 +13,8 @@ extern fn msg_range(o: objc.id, s: ptr, loc: u64, n: u64) -> ptr = "objc_msgSend
 extern fn msg_bytes(o: objc.id, s: ptr, b: [f64], enc: str) -> ptr = "objc_msgSend"
 extern fn msg_size(o: objc.id, s: ptr, w: f64, h: f64) -> ptr = "objc_msgSend"
 extern fn msg_claim(o: objc.id, s: ptr) -> ptr = "fdg_objc_msg_claim"
+extern fn msg_regs_out(o: objc.id, s: ptr, p2: long, p3: long, p4: long, p5: long, p6: long, out: ptr) = "fdg_objc_msg_regs"
+extern fn msg_regs_out_x86(o: objc.id, s: ptr, p2: long, p3: long, p4: long, out: ptr) = "fdg_objc_msg_regs"
 
 struct Holder {
 	cur: objc.id
@@ -88,6 +90,28 @@ test "a message whose result is claimed from the autorelease pool: the object is
 	let e = objc.send(objc.cls("NSArray"), "array")
 	assert objc.is_nil(objc.own(msg_claim(e, objc.sel("firstObject"))))
 	c.free(slot)
+}
+
+test "a struct result in the words of objc.out(), as the bindings read it" {
+	var t = u64(0)
+	for i in 0..3 {
+		let r = objc.take(msg_range(objc.cls("NSValue"), objc.sel("valueWithRange:"), u64(7+i), 42))
+		let z = objc.take(msg_size(objc.cls("NSValue"), objc.sel("valueWithSize:"), 3.5, 4.25))
+		if target.arch=="x86_64" {
+			msg_regs_out_x86(r, objc.sel("rangeValue"), 0, 0, 0, objc.out())
+		} else {
+			msg_regs_out(r, objc.sel("rangeValue"), 0, 0, 0, 0, 0, objc.out())
+		}
+		assert objc.out_u64(0)==u64(7+i)&&objc.out_u64(1)==42
+		if target.arch=="x86_64" {
+			msg_regs_out_x86(z, objc.sel("sizeValue"), 0, 0, 0, objc.out())
+		} else {
+			msg_regs_out(z, objc.sel("sizeValue"), 0, 0, 0, 0, 0, objc.out())
+		}
+		assert objc.out_f64(2)==3.5&&objc.out_f64(3)==4.25
+		t += 1
+	}
+	assert t==3
 }
 
 test "each loop round releases its objects" {
