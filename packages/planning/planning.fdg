@@ -1,0 +1,329 @@
+// Decides what to do next: the cheapest row of actions to a goal (GOAP), tasks that split into smaller ones (HTN), and
+// behavior trees. The world is up to 64 facts, one bit of a u64 each. Nothing here changes the world: the caller does
+// what the plan says. Ties always resolve the same way, and all work has a limit.
+use collections
+
+value struct Condition {
+	yes, no: u64 // facts that must be true, and those that must be false
+}
+
+// The condition that always holds.
+fn always() -> Condition {
+	return Condition { yes: 0, no: 0 }
+}
+
+struct Action {
+	cost: int // over 0
+	needs: Condition
+	set, clear: u64 // facts that become true, and those that become false
+}
+
+enum Status {
+	Found
+	Unreachable
+	OutOfBudget
+}
+
+struct Plan {
+	status: Status
+	cost: long
+	actions: [int] // indexes, in order
+}
+
+fn holds(c: Condition, facts: u64) -> bool {
+	return facts&c.yes==c.yes&&facts&c.no==0
+}
+
+fn after(a: Action, facts: u64) -> u64 {
+	return (facts|a.set)&~a.clear
+}
+
+fn _possible(c: Condition) -> bool {
+	return c.yes&c.no==0
+}
+
+fn _valid(actions: [Action]) -> bool {
+	return len(actions)<=1024&&all(actions, a => a.cost>0&&_possible(a.needs)&&a.set&a.clear==0)
+}
+
+fn _failed(status: Status) -> Plan {
+	return Plan { status: status, cost: 0, actions: [] }
+}
+
+// ---- Actions to a goal ----
+
+struct _Record {
+	cost: long
+	from: u64
+	action: int
+}
+
+// The cheapest actions that lead from `facts` to `goal`; of equally cheap ones those that are found first, with
+// actions tried in the order of the array. Looks at up to `states` worlds (at most 65,536) and tries up to `work`
+// actions (at most 16,777,216). None if an argument is not valid: an action that costs nothing or sets and clears the
+// same fact, a condition that never holds, or more than 1024 actions.
+fn plan(facts: u64, goal: Condition, actions: [Action], states, work: int) -> Plan? {
+	if !_possible(goal)||states<1||states>65536||work<1||work>16777216||!_valid(actions) { return none }
+	let records: {u64: _Record} = {}
+	records[facts] = _Record { cost: 0, from: facts, action: -1 }
+	let open = collections.heap[u128]() // cost, then facts
+	push(open, u128(facts))
+	var tried = 0
+	while len(open)>0 {
+		let e = pop(open)??0
+		let at = u64(e&0xFFFFFFFFFFFFFFFF)
+		let cost = long(u64(e>>64))
+		if records[at].cost!=cost { continue }
+		if holds(goal, at) { return _found(records, facts, at) }
+		for i in 0..len(actions) {
+			if tried==work { return _failed(Status.OutOfBudget) }
+			tried++
+			let a = actions[i]
+			if !holds(a.needs, at) { continue }
+			let to = after(a, at)
+			if to==at||has(records, to)&&records[to].cost<=cost+a.cost { continue }
+			if !has(records, to)&&len(records)==states { return _failed(Status.OutOfBudget) }
+			records[to] = _Record { cost: cost+a.cost, from: at, action: i }
+			push(open, u128(u64(cost+a.cost))<<64|u128(to))
+		}
+	}
+	return _failed(Status.Unreachable)
+}
+
+fn _found(records: {u64: _Record}, start, goal: u64) -> Plan {
+	let p = Plan { status: Status.Found, cost: records[goal].cost, actions: [] }
+	var at = goal
+	while at!=start {
+		push(p.actions, records[at].action)
+		at = records[at].from
+	}
+	reverse(p.actions)
+	return p
+}
+
+// ---- Tasks that split into smaller ones ----
+
+// A way to do a task: do `parts` in order. A task below len(actions) is that action; other numbers are tasks with
+// one or more methods. The first method in the array that works is taken, also if another one costs less.
+struct Method {
+	task: int
+	needs: Condition
+	parts: [int]
+}
+
+struct _Todo {
+	task: int
+	rest: _Todo?
+	count: int
+}
+
+struct _Tasks {
+	actions: [Action]
+	methods: [Method]
+	of: {int: [int]} // the methods of a task
+	chosen: [int]
+	cost: long
+	work: int
+}
+
+// Splits `task` until only actions are left. `work` (at most 65,536) limits the tasks and methods tried; more than 128
+// steps deep or 256 tasks to do is OutOfBudget too. None if an argument is not valid: see `plan`; also a task that has
+// no method, a method for an action, more than 1024 methods or 64 parts.
+fn split_task(facts: u64, task: int, actions: [Action], methods: [Method], work: int) -> Plan? {
+	if work<1||work>65536||!_valid(actions)||len(methods)>1024 { return none }
+	let t = _Tasks { actions: actions, methods: methods, of: {}, chosen: [], cost: 0, work: work }
+	for i in 0..len(methods) {
+		let m = methods[i]
+		if m.task<len(actions)||!_possible(m.needs)||len(m.parts)>64 { return none }
+		if !has(t.of, m.task) { t.of[m.task] = [] }
+		push(t.of[m.task], i)
+	}
+	if !_known(t, task)||any(methods, m => any(m.parts, p => !_known(t, p))) { return none }
+	let status = _split(t, facts, _Todo { task: task, rest: none, count: 1 }, 0, 0)
+	if status!=Status.Found { return _failed(status) }
+	return Plan { status: status, cost: t.cost, actions: t.chosen }
+}
+
+fn _known(t: _Tasks, task: int) -> bool {
+	return task>=0&&(task<len(t.actions)||has(t.of, task))
+}
+
+fn _split(t: _Tasks, facts: u64, todo: _Todo?, cost: long, depth: int) -> Status {
+	if let now = todo {
+		if t.work==0||depth>=128||now.count>256 { return Status.OutOfBudget }
+		t.work--
+		if now.task<len(t.actions) {
+			let a = t.actions[now.task]
+			if !holds(a.needs, facts) { return Status.Unreachable }
+			push(t.chosen, now.task)
+			let status = _split(t, after(a, facts), now.rest, cost+a.cost, depth+1)
+			if status!=Status.Found { pop(t.chosen) }
+			return status
+		}
+		for i in t.of[now.task] {
+			if t.work==0 { return Status.OutOfBudget }
+			t.work--
+			let m = t.methods[i]
+			if !holds(m.needs, facts) { continue }
+			var next = now.rest
+			var count = now.count-1
+			for j in 0..len(m.parts) {
+				count++
+				next = _Todo { task: m.parts[len(m.parts)-1-j], rest: next, count: count }
+			}
+			let status = _split(t, facts, next, cost, depth+1)
+			if status!=Status.Unreachable { return status }
+		}
+		return Status.Unreachable
+	}
+	t.cost = cost
+	return Status.Found
+}
+
+// ---- Behavior trees ----
+
+enum Kind {
+	Sequence // its children in order until one does not succeed
+	Selector // its children in order until one does not fail
+	Check    // succeeds if `needs` holds
+	Act      // what the caller says about `act`
+}
+
+struct Node {
+	kind: Kind
+	children: [int] // of a sequence or a selector: indexes of nodes
+	needs: Condition
+	act: int
+}
+
+enum State {
+	Success
+	Failure
+	Running
+	OutOfBudget
+}
+
+value struct Step {
+	state: State
+	act: int // what to do now if the state is Running, else -1
+}
+
+fn sequence(children: [int]) -> Node {
+	return Node { kind: Kind.Sequence, children: children, needs: always(), act: -1 }
+}
+
+fn selector(children: [int]) -> Node {
+	return Node { kind: Kind.Selector, children: children, needs: always(), act: -1 }
+}
+
+fn check(needs: Condition) -> Node {
+	return Node { kind: Kind.Check, children: [], needs: needs, act: -1 }
+}
+
+fn act(number: int) -> Node {
+	return Node { kind: Kind.Act, children: [], needs: always(), act: number }
+}
+
+// Whether the nodes are one tree from node 0: up to 1024 nodes and 64 levels, each node but the first the child of
+// exactly one other, no empty sequence or selector, no check that never holds, no negative `act`.
+fn is_tree(nodes: [Node]) -> bool {
+	if len(nodes)<1||len(nodes)>1024 { return false }
+	let seen = array(len(nodes), false)
+	return _tree(nodes, seen, 0, 1)&&all(seen, s => s)
+}
+
+fn _tree(nodes: [Node], seen: [bool], id, depth: int) -> bool {
+	if id<0||id>=len(nodes)||seen[id]||depth>64 { return false }
+	seen[id] = true
+	let n = nodes[id]
+	if n.kind==Kind.Check { return len(n.children)==0&&_possible(n.needs) }
+	if n.kind==Kind.Act { return len(n.children)==0&&n.act>=0 }
+	return len(n.children)>0&&all(n.children, c => _tree(nodes, seen, c, depth+1))
+}
+
+// Goes through the tree from the start, as on every tick. `state` tells how an act stands: Running also if it has not
+// begun. Visits up to `work` nodes. None if the nodes are not a tree.
+fn tick(nodes: [Node], facts: u64, work: int, state: fn(int) -> State) -> Step? {
+	if !is_tree(nodes)||work<0 { return none }
+	let left = [work]
+	return _tick(nodes, 0, facts, left, state)
+}
+
+fn _tick(nodes: [Node], id: int, facts: u64, left: [int], state: fn(int) -> State) -> Step {
+	if left[0]==0 { return Step { state: State.OutOfBudget, act: -1 } }
+	left[0]--
+	let n = nodes[id]
+	if n.kind==Kind.Check { return Step { state: holds(n.needs, facts) ? State.Success : State.Failure, act: -1 } }
+	if n.kind==Kind.Act {
+		let s = state(n.act)
+		return Step { state: s, act: s==State.Running ? n.act : -1 }
+	}
+	let on = n.kind==Kind.Sequence ? State.Success : State.Failure
+	for c in n.children {
+		let s = _tick(nodes, c, facts, left, state)
+		if s.state!=on { return s }
+	}
+	return Step { state: on, act: -1 }
+}
+
+const _WOOD: u64 = 1
+const _AXE: u64 = 2
+const _FIRE: u64 = 4
+
+fn _work() -> [Action] {
+	return [
+		Action { cost: 8, needs: always(), set: _WOOD, clear: 0 }, // gather branches
+		Action { cost: 2, needs: always(), set: _AXE, clear: 0 },
+		Action { cost: 3, needs: Condition { yes: _AXE, no: 0 }, set: _WOOD, clear: 0 },
+		Action { cost: 1, needs: Condition { yes: _WOOD, no: _FIRE }, set: _FIRE, clear: _WOOD },
+	]
+}
+
+fn _text(p: Plan?) -> str {
+	if let v = p {
+		if v.status==Status.Found { return $"{v.cost}: "+join(map(v.actions, a => str(a)), " ") }
+		return v.status==Status.Unreachable ? "unreachable" : "out of budget"
+	}
+	return "none"
+}
+
+test "plan" {
+	let warm = Condition { yes: _FIRE, no: 0 }
+	assert _text(plan(0, warm, _work(), 100, 100))=="6: 1 2 3"
+	assert _text(plan(_WOOD, warm, _work(), 100, 100))=="1: 3"
+	assert _text(plan(_FIRE, warm, _work(), 100, 100))=="0: "
+	assert _text(plan(0, Condition { yes: 8, no: 0 }, _work(), 100, 100))=="unreachable"
+	assert _text(plan(0, warm, _work(), 2, 100))=="out of budget"&&_text(plan(0, warm, _work(), 100, 3))=="out of budget"
+	assert _text(plan(0, Condition { yes: 1, no: 1 }, _work(), 100, 100))=="none"
+}
+
+test "split_task" {
+	let methods = [
+		Method { task: 10, needs: always(), parts: [11, 3] },
+		Method { task: 11, needs: Condition { yes: _AXE, no: 0 }, parts: [2] },
+		Method { task: 11, needs: Condition { yes: _WOOD, no: 0 }, parts: [] },
+		Method { task: 11, needs: always(), parts: [0] },
+	]
+	assert _text(split_task(0, 10, _work(), methods, 100))=="9: 0 3"
+	assert _text(split_task(_AXE, 10, _work(), methods, 100))=="4: 2 3"
+	assert _text(split_task(_WOOD, 10, _work(), methods, 100))=="1: 3"
+	assert _text(split_task(_FIRE, 10, _work(), methods, 100))=="unreachable"
+	assert _text(split_task(0, 10, _work(), methods, 3))=="out of budget"
+	assert _text(split_task(0, 12, _work(), methods, 100))=="none"
+	assert _text(split_task(0, 9, [], [Method { task: 9, needs: always(), parts: [9] }], 65536))=="out of budget"
+}
+
+fn _step(s: Step?) -> int {
+	if let v = s { return v.state==State.Running ? v.act : -1-int(v.state==State.Failure) }
+	return -9
+}
+
+test "tick" {
+	let nodes = [selector([1, 4]), sequence([2, 3]), check(Condition { yes: _WOOD, no: 0 }), act(7), act(8)]
+	assert _step(tick(nodes, _WOOD, 99, a => State.Running))==7
+	assert _step(tick(nodes, 0, 99, a => State.Running))==8
+	assert _step(tick(nodes, _WOOD, 99, a => a==7 ? State.Success : State.Running))==-1
+	assert _step(tick(nodes, 0, 99, a => State.Failure))==-2
+	assert !is_tree([])&&!is_tree([selector([0])])&&!is_tree([act(1), act(2)])&&!is_tree([selector([1, 1]), act(1)])
+	assert tick([sequence([])], 0, 9, a => State.Running)==none
+}
