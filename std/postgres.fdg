@@ -45,6 +45,10 @@ extern fn _mark(s: ptr, i: long, number: long, sql: str) = "fdg_postgres_mark"
 extern fn _forget(s: ptr, i: long) = "fdg_postgres_forget"
 extern fn _all_closed(s: ptr, tx: long) -> bool = "fdg_postgres_closed"
 extern fn _resume(s: ptr, i: long) -> bool = "fdg_postgres_resume"
+extern fn _batch(c: ptr, name: str, values: ptr, n: long, k: long, out: ptr) -> bool = "fdg_postgres_batch"
+extern fn _result(b: ptr, i: long) -> ptr = "fdg_postgres_result"
+extern fn _was_reset(b: ptr, k: long) -> bool = "fdg_postgres_was_reset"
+extern fn _results_free(b: ptr, from: long, k: long) = "fdg_postgres_results_free"
 
 // A value of a column or a `$1` parameter.
 enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
@@ -200,16 +204,19 @@ fn _prepare(db: Db, i: int, sql: str) -> str! {
 
 fn _values(values: [Value]) -> ptr {
 	let a = _params(long(len(values)))
+	_values_at(a, 0, values)
+	return a
+}
+fn _values_at(a: ptr, at: int, values: [Value]) {
 	for k in 0..len(values) {
 		match values[k] {
 			Null => {}
-			Int(x) => _set(a, k, str(x))
-			Float(x) => _set(a, k, _float_text(x))
-			Text(s) => _set(a, k, s)
-			Blob(s) => _set(a, k, _hex(s))
+			Int(x) => _set(a, at+k, str(x))
+			Float(x) => _set(a, at+k, _float_text(x))
+			Text(s) => _set(a, at+k, s)
+			Blob(s) => _set(a, at+k, _hex(s))
 		}
 	}
-	return a
 }
 
 fn _set(a: ptr, k: int, s: str) {
@@ -238,7 +245,62 @@ fn run(db: Db, sql: str, values: [Value]) -> long! {
 
 // The rows of a query, each a list of its column values in the order of the SELECT.
 fn rows(db: Db, sql: str, values: [Value]) -> [[Value]]! {
-	let r = _exec(db, sql, values)?
+	return _rows_of(_exec(db, sql, values)?)
+}
+// The rows of one statement run once for each list of values, all sent at once (one wait for the server instead
+// of one a list); each list has the same number of values
+fn rows_many(db: Db, sql: str, lists: [[Value]]) -> [[[Value]]]! {
+	var out: [[[Value]]] = []
+	if len(lists)==0 { return out }
+	let n = len(lists[0])
+	for l in lists {
+		if len(l)!=n { fail("postgres.rows_many: lists of "+str(n)+" and "+str(len(l))+" values, in: "+sql) }
+	}
+	if !_one(sql) { fail("postgres.rows_many: one statement, not a script, in: "+sql) }
+	let i = _conn(db)?
+	if let x = _many_on(db, i, sql, lists, n) { out = x } else e {
+		_release(db, i)
+		fail(e)
+	}
+	_release(db, i)
+	return out
+}
+fn _many_on(db: Db, i: int, sql: str, lists: [[Value]], n: int) -> [[[Value]]]! {
+	_ready(db, i)?
+	let name = _prepare(db, i, sql)?
+	let k = long(len(lists))
+	let a = _params(k*long(n))
+	for j in 0..len(lists) {
+		_values_at(a, j*n, lists[j])
+	}
+	let b = _params(k+1)
+	let piped = _batch(db._conns[i], name, a, long(n), k, b)
+	_params_free(a, k*long(n))
+	var out: [[[Value]]] = []
+	if !piped {
+		_results_free(b, k, k)
+		for l in lists {
+			push(out, _rows_of(_exec_on(db, i, sql, l)?))
+		}
+		return out
+	}
+	if _was_reset(b, k) { _forget(db._slots, long(i)) }
+	for j in 0..len(lists) {
+		let r = _result(b, long(j))
+		if _is_null(r) {
+			_results_free(b, long(j), k)
+			fail("postgres: "+trim(PQerrorMessage(db._conns[i]))+" in: "+sql)
+		}
+		if let ok = _check(r, sql) { push(out, _rows_of(ok)) } else e {
+			_results_free(b, long(j)+1, k)
+			fail(e)
+		}
+	}
+	_results_free(b, k, k)
+	return out
+}
+// the rows of result r, which this clears
+fn _rows_of(r: ptr) -> [[Value]] {
 	let n = PQntuples(r)
 	let m = PQnfields(r)
 	var kinds: [int] = []

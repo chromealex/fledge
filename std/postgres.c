@@ -303,3 +303,83 @@ void fdg_postgres_give(void *p, int64_t i) {
     }
     pg_unlock();
 }
+
+// Runs prepared statement name k times on connection c, with values [i*n, i*n+n) the i-th time, all sent at once
+// in pipeline mode (libpq 14 or newer; one wait for the server instead of k), each followed by a sync: the results go to out[0..k), NULL for
+// one the server did not answer, and out[k] is set when c had to be connected again (its prepared statements are
+// gone). 0 when pipeline mode is missing (Windows, an older libpq), and the caller runs them one by one.
+// libpq, looked up when first called: the runtime is also built without it (it is linked into the program)
+static struct {
+    int (*enter)(void *), (*leave)(void *), (*sync)(void *);
+    int (*send)(void *, const char *, int, const char *const *, const int *, const int *, int);
+    void *(*result)(void *);
+    int (*status)(const void *);
+    void (*clear)(void *);
+    void (*reset)(void *);
+    int (*send_sync)(void *), (*flush)(void *); // libpq 17: a sync without writing yet
+} pq;
+static int pq_looked, pq_all;
+static int pq_find(void) {
+#ifndef _WIN32
+    if (!__atomic_load_n(&pq_looked, __ATOMIC_ACQUIRE)) {
+        static const char *const names[] = {"PQenterPipelineMode", "PQexitPipelineMode", "PQpipelineSync",
+            "PQsendQueryPrepared", "PQgetResult", "PQresultStatus", "PQclear", "PQreset"};
+        void **f = (void **)&pq;
+        int all = 1;
+        for (size_t i = 0; i < sizeof names / sizeof *names; i++) all &= (f[i] = dlsym(RTLD_DEFAULT, names[i])) != NULL;
+        pq_all = all;
+        *(void **)&pq.send_sync = dlsym(RTLD_DEFAULT, "PQsendPipelineSync");
+        *(void **)&pq.flush = dlsym(RTLD_DEFAULT, "PQflush");
+        if (!pq.flush) pq.send_sync = NULL;
+        __atomic_store_n(&pq_looked, 1, __ATOMIC_RELEASE);
+    }
+#endif
+    return pq_all;
+}
+int32_t fdg_postgres_batch(void *c, const char *name, char **values, int64_t n, int64_t k, void **out) {
+#ifndef _WIN32
+    if (!pq_find() || pq.enter(c) != 1) return 0;
+    // a sync after each statement: each runs on its own on the server (its own implicit transaction outside BEGIN),
+    // as it would one wait at a time, so one that fails does not stop the others
+    int (*sync)(void *) = pq.send_sync ? pq.send_sync : pq.sync;
+    int64_t sent = 0;
+    while (sent < k && pq.send(c, name, (int)n, (const char *const *)values + sent * n, NULL, NULL, 0) && sync(c) == 1)
+        sent++;
+    int bad = sent < k || (pq.send_sync && pq.flush(c) != 0);
+    // each statement: its result, then NULL, then its sync
+    for (int64_t i = 0; !bad && i < sent; i++) {
+        void *r = pq.result(c);
+        if (!r) { bad = 1; break; }
+        out[i] = r;
+        while ((r = pq.result(c))) {
+            int sync = pq.status(r) == 10; // PGRES_PIPELINE_SYNC
+            pq.clear(r);
+            if (sync) break;
+        }
+        if (!r) { // NULL after the result: the sync comes next
+            r = pq.result(c);
+            bad = !r || pq.status(r) != 10;
+            if (r) pq.clear(r);
+        }
+    }
+    if (bad || pq.leave(c) != 1) {
+        pq.reset(c);
+        out[k] = (void *)1;
+    }
+    return 1;
+#else
+    (void)c; (void)name; (void)values; (void)n; (void)k; (void)out;
+    return 0;
+#endif
+}
+void *fdg_postgres_result(void **b, int64_t i) { return b[i]; }
+_Bool fdg_postgres_was_reset(void **b, int64_t k) { return b[k] != NULL; }
+// clears results [from, k) of a batch and frees its list
+void fdg_postgres_results_free(void **b, int64_t from, int64_t k) {
+#ifndef _WIN32
+    for (int64_t i = from; i < k; i++) if (b[i]) pq.clear(b[i]);
+#else
+    (void)from; (void)k; // no batches there
+#endif
+    free(b);
+}

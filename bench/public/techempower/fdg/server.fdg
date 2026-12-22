@@ -18,9 +18,19 @@ fn queries(r: http.Request) -> int {
 	return is_int(q) ? min(max(int(q), 1), 500) : 1
 }
 
+const WORLD = "SELECT id, randomnumber FROM world WHERE id = $1"
+
 fn get_world(db: postgres.Db, id: long) -> long! {
-	let rows = postgres.rows(db, "SELECT id, randomnumber FROM world WHERE id = $1", [postgres.Int(id)])?
+	let rows = postgres.rows(db, WORLD, [postgres.Int(id)])?
 	return postgres.as_int(rows[0][1])
+}
+
+fn random_ids(n: int) -> [long] = map(array(n, 0), x => random_id())
+
+// the number of each id: one query each, all sent at once
+fn get_worlds(db: postgres.Db, ids: [long]) -> [long]! {
+	let rows = postgres.rows_many(db, WORLD, map(ids, id => [postgres.Int(id)]))?
+	return map(rows, r => postgres.as_int(r[0][1]))
 }
 
 fn db_one(db: postgres.Db) -> http.Response! {
@@ -29,10 +39,11 @@ fn db_one(db: postgres.Db) -> http.Response! {
 }
 
 fn db_many(db: postgres.Db, n: int) -> http.Response! {
+	let ids = random_ids(n)
+	let numbers = get_worlds(db, ids)?
 	var parts: [str] = []
 	for i in 0..n {
-		let id = random_id()
-		push(parts, world_json(id, get_world(db, id)?))
+		push(parts, world_json(ids[i], numbers[i]))
 	}
 	return http.json(200, "["+join(parts, ",")+"]")
 }
@@ -63,14 +74,9 @@ fn fortunes(db: postgres.Db) -> http.Response! {
 
 // reads each row, gives it a new random number, and writes all of them with one UPDATE ... CASE statement
 fn updates(db: postgres.Db, n: int) -> http.Response! {
-	var ids: [long] = []
-	var numbers: [long] = []
-	for i in 0..n {
-		let id = random_id()
-		get_world(db, id)?
-		push(ids, id)
-		push(numbers, random_id())
-	}
+	let ids = random_ids(n)
+	get_worlds(db, ids)?
+	let numbers = random_ids(n)
 	var cases: [str] = []
 	var ins: [str] = []
 	var values: [postgres.Value] = []

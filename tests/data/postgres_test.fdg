@@ -225,6 +225,51 @@ test "many statements on one connection" {
 	}
 }
 
+fn t_rows_many(db: postgres.Db) -> ! {
+	let sql = "select $1::int * 2, $2::text"
+	let all = postgres.rows_many(db, sql, [[postgres.Int(1), postgres.Text("a")], [postgres.Int(2), postgres.Null], [postgres.Int(3), postgres.Text("c")]])?
+	assert len(all)==3
+	assert postgres.as_int(all[2][0][0])==6&&postgres.as_text(all[2][0][1])=="c"
+	assert postgres.is_null(all[1][0][1])
+	assert len(postgres.rows_many(db, sql, [])?)==0
+	// rows of different counts, and a statement without values
+	let g = postgres.rows_many(db, "select generate_series(1, $1::int)", [[postgres.Int(0)], [postgres.Int(5)]])?
+	assert len(g[0])==0&&len(g[1])==5
+	assert len(postgres.rows_many(db, "select 1", [[], []])?)==2
+	if let _ = postgres.rows_many(db, sql, [[postgres.Int(1)], []]) { assert false } else e { assert contains(e, "lists of 1 and 0") }
+	if let _ = postgres.rows_many(db, "select 1; select 2", [[]]) { assert false } else e { assert contains(e, "one statement") }
+	// a failing one in the middle: its error, and the connection is usable after
+	for k in 0..3 {
+		if let _ = postgres.rows_many(db, "select 10 / $1::int", [[postgres.Int(1)], [postgres.Int(0)], [postgres.Int(2)]]) { assert false } else e {
+			assert contains(e, "division by zero")
+		}
+		assert postgres.as_int(postgres.rows(db, "select 10 / $1::int", [postgres.Int(5)])?[0][0])==2
+	}
+	// inside a transaction, which sees its own changes
+	postgres.run(db, "drop table if exists rm; create table rm(id int primary key)", [])?
+	postgres.begin(db)?
+	postgres.run(db, "insert into rm values (7)", [])?
+	let in_tx = postgres.rows_many(db, "select count(*) from rm where id = $1", [[postgres.Int(7)], [postgres.Int(8)]])?
+	assert postgres.as_int(in_tx[0][0][0])==1&&postgres.as_int(in_tx[1][0][0])==0
+	postgres.rollback(db)?
+	assert postgres.as_int(postgres.rows(db, "select count(*) from rm", [])?[0][0])==0
+	// many lists at once
+	let ids = map(array(500, 0), x => [postgres.Int(0)])
+	for i in 0..len(ids) { ids[i] = [postgres.Int(i)] }
+	for k in 0..3 {
+		var sum: long = 0
+		for r in postgres.rows_many(db, "select $1::int + 1", ids)? { sum += postgres.as_int(r[0][0]) }
+		assert sum==125250
+	}
+	postgres.close(db)
+}
+
+test "rows_many" {
+	if let db = connect() {
+		t_rows_many(db)?
+	}
+}
+
 test "errors" {
 	if let db = connect() {
 		t_errors(db)?

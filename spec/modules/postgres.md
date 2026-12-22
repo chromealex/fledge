@@ -10,6 +10,7 @@ Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 | `postgres.open_pool(url, size)` | the same with up to `size` (1 to 1000), each made when first needed: for a busy server |
 | `postgres.run(db, sql, values)` | `long!`: rows changed. Without values, sql may be a script of several statements |
 | `postgres.rows(db, sql, values)` | `[[postgres.Value]]!`: each row's columns in the order of the SELECT |
+| `postgres.rows_many(db, sql, lists)` | `[[[postgres.Value]]]!`: the rows of one statement for each list of values, all sent at once (one wait for the server instead of one a list; libpq 14 pipeline mode, else one by one) |
 | `postgres.query(db, sql, values)`, `postgres.next(q)`, `postgres.err(q)`, `postgres.stop(q)` | rows one by one, as in sqlite: `for r in q { }`, then look at `postgres.err(q)` |
 | `postgres.columns(db, sql)` | `[str]!`: the column names of a SELECT |
 | `postgres.begin(db)`, `postgres.commit(db)`, `postgres.rollback(db)` | `!`: a transaction on one connection |
