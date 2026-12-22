@@ -1020,6 +1020,35 @@ fn c_ty(t: &Ty) -> &'static str {
         _ => "void *",
     }
 }
+/// The type that C returns for an `extern fn`: a struct by value is `struct tn_cN` (see `c_struct_types`).
+fn c_ret(x: &Ext) -> String {
+    match x.ret {
+        Ty::Struct(s) if x.by_value => format!("struct tn_c{s}"),
+        ref t => c_ty(t).to_string(),
+    }
+}
+/// `struct tn_cN` of struct `s` and of the structs in it: its fields in the order written, as C lays them out, for
+/// a struct that C returns by value (spec/interop.md).
+fn c_struct_types(p: &Prog, s: usize, h: &mut Head, done: &mut HashSet<String>) {
+    let name = format!("tn_c{s}");
+    if !done.insert(name.clone()) {
+        return;
+    }
+    let mut o = format!("struct {name} {{");
+    for (k, t) in p.structs[s].tys.iter().enumerate() {
+        match t {
+            Ty::Struct(j) => {
+                c_struct_types(p, *j, h, done);
+                let _ = write!(o, " struct tn_c{j} f{k};");
+            }
+            t => {
+                let _ = write!(o, " {} f{k};", c_ty(t));
+            }
+        }
+    }
+    o.push_str(" };\n");
+    h.add(vec![name], o);
+}
 /// The C name of the function of an `extern fn`: one per C function and types, since several `extern fn` may give
 /// the same C function other types (objc_msgSend of Objective-C, see spec/modules/objc.md).
 fn c_ident(x: &Ext) -> String {
@@ -1029,6 +1058,10 @@ fn c_ident(x: &Ext) -> String {
     }
     for t in x.params.iter().chain([&x.ret]) {
         n.push('_');
+        if let (true, Ty::Struct(s)) = (x.by_value && std::ptr::eq(t, &x.ret), t) {
+            let _ = write!(n, "c{s}");
+            continue;
+        }
         n.push_str(match c_ty(t) {
             "const char *" => "s",
             "void *" => "p",
@@ -1243,10 +1276,13 @@ impl<'a> C<'a> {
             // libm's functions, which clang knows by their names: see inline.rs
             let pasted = x.sym.starts_with("fdg_") && crate::inline::defines(runtime, &x.sym) || crate::inline::libm(x);
             let id = c_ident(x);
+            if let (true, Ty::Struct(s)) = (x.by_value, &x.ret) {
+                c_struct_types(p, *s, &mut h, &mut syms);
+            }
             if pasted && x.sym.starts_with("fdg_objc_msg_") && syms.insert(id.clone()) {
                 // std/objc.c defines these without a signature: each `extern fn` gives them its own
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
-                h.add(vec![id.clone()], format!("#define {id} (({} (*)({}))(void *){})\n", c_ty(&x.ret), ps.join(", "), x.sym));
+                h.add(vec![id.clone()], format!("#define {id} (({} (*)({}))(void *){})\n", c_ret(x), ps.join(", "), x.sym));
             } else if pasted && syms.insert(id.clone()) {
                 h.add(vec![id.clone()], format!("#define {id} {}\n", x.sym));
             } else if p.native.js_syms.contains(&x.sym) && syms.insert(id.clone()) {
@@ -1269,14 +1305,14 @@ impl<'a> C<'a> {
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
                 // wasm checks the type of a call through a pointer: there each signature keeps its declaration
-                let r = c_ty(&x.ret);
+                let r = c_ret(x);
                 let sym = &x.sym;
                 h.add(vec![id.clone()], format!("#ifdef __wasm__\nextern {r} {id}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{sym}\");\n#else\n#define {id} (({r} (*)({ps}))(void *){any})\n#endif\n"));
             } else if syms.insert(id.clone()) {
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
                 let pure = if crate::inline::pure(x) { " __attribute__((const))" } else { "" };
-                h.add(vec![id.clone()], format!("extern {} {id}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\"){pure};\n", c_ty(&x.ret), x.sym));
+                h.add(vec![id.clone()], format!("extern {} {id}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\"){pure};\n", c_ret(x), x.sym));
             }
         }
         h
@@ -1332,7 +1368,16 @@ impl<'a> C<'a> {
         if let Some(x) = &f.ext {
             let s = self.sig(i, f);
             let js = self.p.native.js_syms.contains(&x.sym);
-            let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{ {} }}", c_call(x, self.ln(f.sp.line), js));
+            let mut body = c_call(x, self.ln(f.sp.line), js);
+            if let (true, Ty::Struct(st)) = (x.by_value, &x.ret) {
+                // the struct of C, then the Fledge struct of its fields
+                let call = body.rsplit_once("return ").map(|(a, b)| (a.to_string(), b.trim_end_matches(';').to_string())).unwrap();
+                let mut o = format!("{}struct tn_c{st} r = {}; ", call.0, call.1);
+                let mut n = 0;
+                let v = self.from_c(*st, "r", &mut o, &mut n);
+                body = format!("{o}return {v};");
+            }
+            let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{ {body} }}");
             return;
         }
         // A prelude fill pushes n independent copies. Compiled vectors and matrices
@@ -1412,6 +1457,30 @@ impl<'a> C<'a> {
         }
     }
     /// The C name of field `i` of struct `s`: `f<i>`, or its own name in a debug build.
+    /// The Fledge value of struct `s` from `r`, a `struct tn_cN` that C returned (see `c_struct_types`): a value
+    /// struct in place, else one allocated in the current region; `o` gets the statements, `n` numbers temporaries.
+    fn from_c(&self, s: usize, r: &str, o: &mut String, n: &mut usize) -> String {
+        let st = &self.p.structs[s];
+        let vs: Vec<String> = st.tys.iter().enumerate().map(|(k, t)| match t {
+            Ty::Struct(j) => self.from_c(*j, &format!("{r}.f{k}"), o, n),
+            Ty::Bool => format!("({r}.f{k} != 0)"),
+            _ => format!("{r}.f{k}"),
+        }).collect();
+        if self.p.value(&Ty::Struct(s)).is_some() {
+            if self.lanes(s).is_some() {
+                return format!("(S_{}){{ {} }}", st.name, vs.join(", "));
+            }
+            let fs: Vec<String> = vs.iter().enumerate().map(|(k, v)| format!(".{} = {v}", self.fld(s, k))).collect();
+            return format!("(S_{}){{ {} }}", st.name, fs.join(", "));
+        }
+        *n += 1;
+        let t = format!("q{n}");
+        let _ = write!(o, "S_{} *{t} = tn_alloc(sizeof(S_{})); ", st.name, st.name);
+        for (k, v) in vs.iter().enumerate() {
+            let _ = write!(o, "{t}->{} = {v}; ", self.fld(s, k));
+        }
+        t
+    }
     pub fn fld(&self, s: usize, i: usize) -> String {
         match self.dbg {
             Some(_) => crate::debuginfo::field(&self.p.structs[s], i),
