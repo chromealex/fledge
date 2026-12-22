@@ -6,6 +6,9 @@ machine. The package requests no capabilities.
 | Module | For |
 |---|---|
 | `navigation` | ways through a grid of cells with costs |
+| `navigation/mesh` | ways over floors of any shape, also one above another |
+| `navigation/ground` | makes such a mesh from triangles, with boxes that come and go |
+| `navigation/corridor` | follows a way on a mesh, also when the agent is pushed aside |
 | `navigation/crowd` | agents in the plane that follow ways, keep apart and go around each other, formations |
 | `navigation/flock` | groups that fly or swim in three dimensions |
 
@@ -33,6 +36,53 @@ fn main() {
 - `distances`, `next`: the cost from every cell to the nearest goal and the next cell on the way, for many agents
 
 A step costs 10 times the cost of the cell it enters, a diagonal one 14 times, and it cuts no corner.
+
+## Floors of any shape: `use navigation/mesh`, `navigation/ground`, `navigation/corridor`
+
+```fledge
+use navigation/corridor
+use navigation/crowd
+use navigation/ground
+use navigation/mesh
+
+fn main() {
+	let a = mesh.vec(0.0, 0.0, 0.0)
+	let c = mesh.vec(20.0, 0.0, 20.0)
+	let floor = [
+		ground.Triangle { a: a, b: mesh.vec(20.0, 0.0, 0.0), c: c, area: 0 },
+		ground.Triangle { a: a, b: c, c: mesh.vec(0.0, 0.0, 20.0), area: 0 }
+	]
+	let wall = ground.Box { low: mesh.vec(9.0, -1.0, 0.0), high: mesh.vec(10.0, 3.0, 15.0), area: -1 }
+	if let g = ground.ground(ground.settings(mesh.vec(0.0, -1.0, 0.0), mesh.vec(20.0, 9.0, 20.0)), floor, [wall]) {
+		let from = mesh.vec(4.0, 0.0, 4.0)
+		let to = mesh.vec(16.0, 0.0, 4.0)
+		if let way = mesh.path(g.mesh, from, to, mesh.query()) { print(way.cost>12.0) }
+		if let c = corridor.corridor(g.mesh, from, to, mesh.query()) {
+			for i in 0..200 { // half a meter towards the next corner
+				let next = corridor.corners(g.mesh, c, 1, 0.1)[0]
+				let step = mesh.flat(next)-mesh.flat(c.place)
+				let far = min(1.0, 0.5/max(crowd.length(step), 0.001))
+				if !corridor.move(g.mesh, c, mesh.vec(c.place.x+step.x*far, next.y, c.place.z+step.y*far)) { break }
+			}
+			print(crowd.length(mesh.flat(c.place)-mesh.flat(to))<0.1)
+		}
+	}
+}
+```
+
+`mesh`: y is up. The floors are columns of a grid that the mesh joins to rectangles.
+
+- `mesh(world)`: from functions that say which floors a column has and where an agent can step; `of_heights` from a
+  table of heights. After a change call `changed` for the columns and then `refresh`: only the tiles there are built anew
+- `path(m, from, to, query)`: the cheapest way that it finds, pulled straight, as legs over the floor with links between
+  them. `query()` has the price of each area, closed areas and the distance to walls
+- `link`: a jump, ladder or door; `locate`, `height`, `walk`: the rectangle at a point, its height, a straight walk
+
+`ground`: `ground(settings, triangles, boxes)` finds where an agent of some height and width can stand and what it can
+climb. `put`, `move`, `erase` change boxes and `rebuild` the triangles; `update` then computes only what is near.
+
+`corridor`: `corners` gives the next corners, `move` follows the agent, `look_ahead` shortens the way, `at_link` and
+`take_link` are for links, `smooth` rounds corners.
 
 ## Crowds: `use navigation/crowd`
 
