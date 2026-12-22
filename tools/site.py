@@ -458,9 +458,9 @@ class Site:
         exp = lambda t: ' <em class="exp">Experimental in 1.0</em>' if t in self.experimental else ""
         li = lambda u, t, d: f'<li><a href="{u}"><strong>{esc(t)}{exp(t)}</strong><span>{self.plain(d)}</span></a></li>'
         body = "<h1>Documentation</h1><p>The language reference, the topics and the standard modules of Fledge, generated from the repository: <code>fledge spec NAME</code> prints the same pages. Press <kbd>/</kbd> to search.</p>"
-        body += '<p class="note"><a href="stability.html"><strong>What is stable in 1.0</strong></a>: programs that use only stable parts work on every 1.x release. Parts with the label <a class="exp" href="stability.html">Experimental in 1.0</a> may still change in 1.x.</p>'
+        body += '<p class="note"><a href="stability.html"><strong>What is stable in 1.0</strong></a>: the core of the language; a program that uses only stable parts works on every 1.x release. Parts with the label <a class="exp" href="stability.html">Experimental in 1.0</a> may still change in 1.x.</p>'
         body += sec("Language", li("spec.html", "Language reference", "The whole language on one page: SPEC.md, what `fledge spec` prints.") + "".join(li(f"{t}.html", t, first(f"spec/{t}.md")) for t in self.topics))
-        body += sec("Standard modules", li("modules/index.html", "Overview", "What each module is for, and which are stable.") + "".join(li(f"modules/{m}.html", m, first(f"spec/modules/{m}.md")) for m in self.modules))
+        body += sec("Standard modules", li("modules/index.html", "Overview", "What each module is for. In 1.0 they are experimental.") + "".join(li(f"modules/{m}.html", m, first(f"spec/modules/{m}.md")) for m in self.modules))
         body += sec("Errors", li("codes/index.html", "Error codes", f"All {len(self.codes)} codes: what each means, a wrong and a right example. `fledge explain CODE`."))
         body += sec("Coming from another language", "".join(li(f"from/{f}.html", f, first(f"spec/from/{f}.md")) for f in self.froms))
         self.write("docs/index.html", self.layout("docs/index.html", "Documentation", body, "docs", self.doc_side("docs/index.html")))

@@ -1,6 +1,6 @@
 # Modules
 
-All modules below are built; each has its page, `fledge spec NAME`. Which are stable in 1.x: `fledge spec stability`.
+All modules below are built; each has its page, `fledge spec NAME`. In 1.0 they are experimental and may change in 1.x (`fledge spec stability`).
 Names a page does not list are internal. How a module is made: std/README.md.
 
 ## Rules
