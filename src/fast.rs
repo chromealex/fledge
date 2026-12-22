@@ -557,6 +557,10 @@ impl Facts {
         let number = |t: &Ty| scalar(t) && *t != Ty::Ptr;
         let globals_ok = p.globals.is_empty() || p.structs.iter().find(|s| s.name == GLOBALS)
             .is_some_and(|s| s.tys.len() == p.globals.len() && s.tys.iter().all(number));
+        if !fixed && !self.quiet.is_empty() {
+            // code that may still change (--hot, a library): a callback of later code may keep what it gets
+            self = Facts::with_quiet(p, self.values.clone(), HashSet::new());
+        }
         if !fixed || !globals_ok || p.funcs.iter().any(|f| f.may(has::CONC) || foreign(f)) {
             return self;
         }
@@ -1649,6 +1653,11 @@ fn bound_vars(e: &Expr, out: &mut Vec<usize>) {
     parts(e, &mut |x| bound_vars(x, out));
 }
 
+/// A function value of type fn([int]) -> int that keeps what it gets, so that calls of that type are not quiet
+/// (Facts::with) and the tests below see private_calls alone.
+#[cfg(all(test, not(target_family = "wasm")))]
+const LOUD: &str = "fn add(all: [[int]], row: [int]) -> int { push(all, row)\n return 0 }\nfn hold(all: [[int]]) -> int { return apply(row => add(all, row)) }";
+
 #[cfg(all(test, not(target_family = "wasm")))]
 #[test]
 fn isolated_struct_parameters() {
@@ -1660,13 +1669,14 @@ struct Config {{
     extra: {field}
 }}
 fn apply(read: fn([int]) -> int) -> int {{ return read(array(64, 1)) }}
+{LOUD}
 fn score(cfg: Config) -> int {{
     let part = apply(row => pop(row)+cfg.count)
     cfg.count += 1
     return part+1
 }}
 fn main() {{}}
-"#);
+"#, LOUD = LOUD);
         let source = if field == "str" && !clean {
             source + r#"
 fn save(alias: Config, n: int) {
@@ -1694,6 +1704,7 @@ fn isolated_callback_rounds() {
         let source = format!(r#"{prefix}
 struct Handler {{ read: fn([int]) -> int }}
 fn call(h: Handler) -> int {{ return h.read(array(64, 1)) }}
+{LOUD_HANDLER}
 fn isolated() -> int {{ return call(Handler {{ read: row => {body} }}) }}
 fn read_text(s: str) -> int {{
     let a = call(Handler {{ read: row => len(s)+{body} }})
@@ -1712,7 +1723,7 @@ fn main() {{
     print(read_text("label"))
     print(keep_text("label"))
 }}
-"#);
+"#, LOUD_HANDLER = "fn add(all: [[int]], row: [int]) -> int { push(all, row)\n return 0 }\nfn hold(all: [[int]]) -> int { return call(Handler { read: row => add(all, row) }) }");
         let name = "callback.fdg";
         let mut files = crate::modules::Files::read(name, [(name.into(), source)].into()).unwrap();
         let p = files.front().ok().unwrap();
@@ -1821,13 +1832,14 @@ fn isolated_array_parameters() {
     ] {
         let source = format!(r#"
 fn apply(read: fn([int]) -> int) -> int {{ return read(array(64, 1)) }}
+{LOUD}
 fn score(xs: [{field}]) -> int {{
     let part = apply(row => len(row)+len(xs))
     return part+1
 }}
 {extra}
 fn main() {{}}
-"#);
+"#, LOUD = LOUD);
         let name = "array.fdg";
         let mut files = crate::modules::Files::read(name, [(name.into(), source)].into()).unwrap();
         let p = files.front().unwrap_or_else(|_| panic!("invalid {field} {extra}"));
@@ -1837,6 +1849,24 @@ fn main() {{}}
                 assert_eq!(facts.tidy[i], fixed && clean, "{field} {extra}, fixed={fixed}");
                 assert_eq!(facts.info(i).0.keeps, !(fixed && clean), "{field} {extra}, fixed={fixed}");
             }
+        }
+    }
+}
+
+/// A call of a function value keeps nothing only in code that stays as it is: with --hot or in a library, later code
+/// could make a value of the same type that keeps what it gets.
+#[cfg(all(test, not(target_family = "wasm")))]
+#[test]
+fn quiet_callbacks_only_in_fixed_code() {
+    let source = "fn apply(read: fn([int]) -> int) -> int { return read(array(64, 1)) }\nfn score(n: int) -> int { return apply(row => len(row)+n)+1 }\nfn main() {}\n";
+    let name = "quiet.fdg";
+    let mut files = crate::modules::Files::read(name, [(name.into(), source.into())].into()).unwrap();
+    let p = files.front().ok().unwrap();
+    let apply = p.funcs.iter().position(|f| f.name == "apply").unwrap();
+    for fixed in [false, true] {
+        for facts in [Facts::new(&p).closed_calls(&p, fixed), Facts::interpreted(&p, fixed)] {
+            assert_eq!(facts.quiet.is_empty(), !fixed, "fixed={fixed}");
+            assert_eq!(facts.info(apply).0.keeps, !fixed, "fixed={fixed}");
         }
     }
 }
