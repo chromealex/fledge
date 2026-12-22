@@ -33,7 +33,9 @@ pub fn decide(p: &mut Prog) {
     let mut seen_enums = vec![false; p.enums.len()];
     for f in p.funcs.iter().filter(|f| f.ext.is_some()) {
         let mut seen = vec![false; n];
-        for t in f.locals[..f.nparams].iter().chain([&f.ret_ty]) {
+        // a struct that C returns by value is a copy that C never sees again (src/cret.rs)
+        let by_value = f.ext.as_ref().is_some_and(|x| x.by_value);
+        for t in f.locals[..f.nparams].iter().chain((!by_value).then_some(&f.ret_ty)) {
             reach(p, t, &mut seen, &mut seen_enums);
         }
         for (i, s) in seen.into_iter().enumerate() {
