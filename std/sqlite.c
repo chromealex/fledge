@@ -222,14 +222,23 @@ static void sq_init(pthread_mutex_t *mu, pthread_cond_t *cv) {
 #endif
 }
 // a function of the library, to end what finished work left open; 0: not found, then the next user does it
-static void *sq_fn(const char *name) {
 #ifdef _WIN32
-    (void)name;
+// A function of a library the process has loaded (as dlsym(RTLD_DEFAULT) elsewhere): native.rs loads the library by
+// its file name, which differs between builds of it (libsqlite3-0.dll, libpq.dll), so every loaded module is asked.
+__declspec(dllimport) BOOL WINAPI K32EnumProcessModules(HANDLE, HMODULE *, DWORD, DWORD *);
+static void *sq_fn(const char *name) {
+    HMODULE m[1024];
+    DWORD need = 0;
+    if (!K32EnumProcessModules(GetCurrentProcess(), m, sizeof m, &need)) return 0;
+    for (DWORD i = 0; i < need / sizeof *m && i < 1024; i++) {
+        FARPROC f = GetProcAddress(m[i], name);
+        if (f) return (void *)(uintptr_t)f;
+    }
     return 0;
-#else
-    return dlsym(RTLD_DEFAULT, name);
-#endif
 }
+#else
+static void *sq_fn(const char *name) { return dlsym(RTLD_DEFAULT, name); }
+#endif
 
 // who has it now; others may try to take it meanwhile
 static sq_use *sq_owner(sq_db *d) { return __atomic_load_n(&d->owner, __ATOMIC_RELAXED); }
@@ -298,7 +307,7 @@ static void sq_close_left(void *p, int64_t gen) {
     int (*finalize)(void *) = 0, (*close)(void *) = 0;
     *(void **)&finalize = sq_fn("sqlite3_finalize");
     *(void **)&close = sq_fn("sqlite3_close_v2");
-    if (!finalize || !close) return; // left open, as before (Windows)
+    if (!finalize || !close) return; // left open: no library loaded
     if (fdg_sqlite_enter(d, gen, 1000000000000) == 2) return; // closed already, perhaps open again as another one
     for (void *st; (st = fdg_sqlite_cache_pop(d->cache));) finalize(st);
     fdg_sqlite_late(1);
