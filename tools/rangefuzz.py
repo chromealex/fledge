@@ -153,7 +153,9 @@ def outcome(cmd):
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
     except subprocess.TimeoutExpired:
         return "timeout"
-    o = (p.stdout + p.stderr).strip()
+    # `fledge run` writes the warnings of the check to stderr as {"ok":true,...}; a built program has none
+    err = "\n".join(l for l in p.stderr.splitlines() if not l.startswith('{"ok":true'))
+    o = (p.stdout + err).strip()
     m = re.search(r'"code":"(FDG\d+)".*?"at":"?(\d+)', o)
     return f"{m.group(1)} line {m.group(2)}" if m else o
 
