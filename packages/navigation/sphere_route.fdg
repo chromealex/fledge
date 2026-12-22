@@ -1,0 +1,403 @@
+// Smooth ways over a sphere: `use navigation/sphere_route`. The way runs along great circles, with round turns where
+// they do not leave the free cells, and an agent can follow it. All lengths are for a sphere with radius 1: divide by
+// the radius of the planet. No sines are used, so results are the same on every machine.
+use flock
+use navigation
+use sphere
+
+const TRIES = 4 // turns with half the radius each time, then without a turn
+const PIECES = 8 // of a turn
+
+const _LEG = 0
+const _TURN = 1
+const _LINK = 2
+
+// From a to c at t from 0 to 1; a turn bends towards b.
+value struct _Piece {
+	kind: int
+	link: int
+	a, b, c: flock.Vec
+	normal: flock.Vec // of the great circle
+	weight: f64
+	from, to: f64 // the part of t
+	start, length: f64
+}
+
+struct Route {
+	length: f64
+	cells: [int] // that it goes through
+	radii: [f64] // of the turn at each cell of the path, 0.0 if there is none
+	start, end: flock.Vec
+	_pieces: [_Piece]
+}
+
+value struct Place {
+	direction: flock.Vec // from the center of the sphere
+	heading: flock.Vec // along the way
+	piece: int
+	end: bool
+}
+
+fn _dot(a, b: flock.Vec) -> f64 {
+	return a.x*b.x+a.y*b.y+a.z*b.z
+}
+
+fn _cross(a, b: flock.Vec) -> flock.Vec {
+	return flock.vec(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+}
+
+fn _far(a, b: flock.Vec) -> f64 {
+	return flock.length(a-b)
+}
+
+// The direction to `to` along the ground.
+fn _towards(from, to: flock.Vec) -> flock.Vec {
+	return flock._unit(to-from*_dot(from, to))
+}
+
+fn _units(x: f64) -> long {
+	return long(floor(x*65536.0+0.5))
+}
+
+// ---- Pieces ----
+
+fn _point(p: _Piece, t: f64) -> flock.Vec {
+	let u = 1.0-t
+	if p.kind!=_TURN { return p.a*u+p.c*t }
+	let k = t*u*p.weight
+	return p.a*(u*u)+p.b*(k+k)+p.c*(t*t)
+}
+
+fn _place(p: _Piece, i: int, t: f64, end: bool) -> Place {
+	let d = flock._unit(_point(p, t))
+	if p.kind!=_TURN { return Place { direction: d, heading: flock._unit(_cross(p.normal, d)), piece: i, end: end } }
+	let b = p.b*(p.weight*256.0)
+	let along = (b-p.a*256.0)*(1.0-t)+(p.c*256.0-b)*t
+	return Place { direction: d, heading: flock._unit(along-d*_dot(d, along)), piece: i, end: end }
+}
+
+// Cuts a piece into n equal parts of t.
+fn _cut(out: [_Piece], whole: _Piece, n: int) {
+	var last = flock._unit(whole.a)
+	if whole.kind!=_TURN { last = whole.a }
+	for i in 0..n {
+		var p = whole
+		p.from = f64(i)/f64(n)
+		p.to = f64(i+1)/f64(n)
+		var next = p.c
+		if i+1<n||p.kind==_TURN { next = flock._unit(_point(p, p.to)) }
+		p.length = _far(last, next)
+		last = next
+		if p.length>0.0 { push(out, p) }
+	}
+}
+
+fn _leg(out: [_Piece], a, c, normal: flock.Vec, link: int) {
+	let p = _Piece { kind: _LEG+_LINK*int(link>=0), link: link, a: a, b: a, c: c, normal: normal, weight: 0.0, from: 0.0, to: 1.0, start: 0.0, length: 0.0 }
+	if _far(a, c)==0.0 { return }
+	var n = 1
+	if link<0 { n = int(min(max((_units(_far(a, c))+8191)/8192, 1), 64)) }
+	_cut(out, p, n)
+}
+
+// Walks along pieces from cell to cell; none if something blocks the way.
+fn _walk(s: sphere.Sphere, pieces: [_Piece], from, to: int) -> [int]? {
+	let cells = [from]
+	var at = from
+	for p in pieces {
+		let n = _units(p.length)*4/s._shortest+1
+		for i in 1..int(n)+1 {
+			let c = sphere.cell_at(s, _point(p, p.from+(p.to-p.from)*f64(i)/f64(n)))
+			if c==at { continue }
+			if sphere._step(s, at, c)<0 { return none }
+			at = c
+			push(cells, c)
+		}
+	}
+	if at!=to { return none }
+	return cells
+}
+
+// ---- The route ----
+
+// A route along a path from `sphere.pull` with turns of this radius, or smaller ones where there is less space. A turn
+// never leaves the open cells.
+fn route(s: sphere.Sphere, p: sphere.Path, radius: f64) -> Route {
+	let sharp = array(len(p.cells), false)
+	while true {
+		let failed: [int] = []
+		let r = _planned(s, p, radius, sharp, failed)
+		if len(failed)==0 { return r }
+		for k in failed { sharp[k] = true }
+	}
+	return _planned(s, p, 0.0, sharp, [])
+}
+
+struct _Plan {
+	sphere: sphere.Sphere
+	path: sphere.Path
+	points: [flock.Vec]
+	normals: [flock.Vec] // of the leg to each point
+	sharp: [bool]
+}
+
+// Whether there may be a turn at cell k of the path.
+fn _bends(p: _Plan, k: int) -> bool {
+	return k>0&&k<len(p.points)-1&&p.path.links[k]<0&&p.path.links[k+1]<0&&!p.sharp[k]
+}
+
+value struct _Border {
+	place: flock.Vec
+	cell: int
+}
+
+// Where the way around turn k begins or ends on the leg that leads to `leg`: at its middle if there is a turn at both
+// ends.
+fn _border(p: _Plan, leg, k: int) -> _Border {
+	if _bends(p, leg-1)&&_bends(p, leg) {
+		let m = flock._unit(p.points[leg-1]+p.points[leg])
+		return _Border { place: m, cell: sphere.cell_at(p.sphere, m) }
+	}
+	let far = 2*leg-1-k
+	return _Border { place: p.points[far], cell: p.path.cells[far] }
+}
+
+fn _planned(s: sphere.Sphere, path: sphere.Path, radius: f64, sharp: [bool], failed: [int]) -> Route {
+	let points = map(path.cells, c => sphere.center(s, c))
+	let normals = map(range(0, len(points)), k => flock._unit(_cross(points[max(k-1, 0)], points[k])))
+	let p = _Plan { sphere: s, path: path, points: points, normals: normals, sharp: sharp }
+	let r = Route { length: 0.0, cells: [path.cells[0]], radii: array(len(points), 0.0), start: points[0], end: points[len(points)-1], _pieces: [] }
+	for k in 1..len(points) {
+		if path.links[k]>=0 {
+			let pieces: [_Piece] = []
+			_leg(pieces, points[k-1], points[k], normals[k], path.links[k])
+			_append(r, pieces, [path.cells[k-1], path.cells[k]])
+		} else if !_bends(p, k-1)&&!_bends(p, k) {
+			let pieces: [_Piece] = []
+			_leg(pieces, points[k-1], points[k], normals[k], -1)
+			var cells = [path.cells[k-1], path.cells[k]]
+			if let w = _walk(s, pieces, path.cells[k-1], path.cells[k]) {
+				cells = w
+			} else {
+				let w = sphere.walk(s, path.cells[k-1], path.cells[k])
+				if w.clear { cells = w.cells }
+			}
+			_append(r, pieces, cells)
+		}
+		if _bends(p, k)&&!_turn(r, p, k, radius) { push(failed, k) }
+	}
+	return r
+}
+
+fn _append(r: Route, pieces: [_Piece], cells: [int]) {
+	for x in pieces {
+		var p = x
+		p.start = r.length
+		r.length += p.length
+		push(r._pieces, p)
+	}
+	for i in 1..len(cells) { push(r.cells, cells[i]) }
+}
+
+// The way around cell k with the largest turn that fits; false if there is none, also not without a turn.
+fn _turn(r: Route, p: _Plan, k: int, radius: f64) -> bool {
+	let s = p.sphere
+	let begin = _border(p, k, k)
+	let end = _border(p, k+1, k)
+	let v = p.points[k]
+	let to_last = _towards(v, p.points[k-1])
+	let to_next = _towards(v, p.points[k+1])
+	let c = min(max(_dot(to_last, to_next), -1.0), 1.0)
+	let sine = sqrt((1.0-c)/2.0) // of half the angle between the legs
+	let cosine = sqrt((1.0+c)/2.0)
+	let room = min(_far(v, p.points[k-1])*_share(p, k-1), _far(v, p.points[k+1])*_share(p, k+1))
+	if radius>0.0&&cosine>=0.0078125&&sine>=0.0078125 {
+		var wish = radius
+		var last = -1.0
+		for i in 0..TRIES {
+			let far = min(wish*cosine/sine, room) // from the cell to where the turn begins
+			wish = wish/2.0
+			if far<f64(s._shortest)/262144.0 { break }
+			if far==last { continue }
+			last = far
+			let a = v+to_last*far
+			let b = v+to_next*far
+			let pieces: [_Piece] = []
+			_leg(pieces, begin.place, flock._unit(a), p.normals[k], -1)
+			_cut(pieces, _Piece { kind: _TURN, link: -1, a: a, b: v, c: b, normal: v, weight: sine, from: 0.0, to: 1.0, start: 0.0, length: 0.0 }, PIECES)
+			_leg(pieces, flock._unit(b), end.place, p.normals[k+1], -1)
+			if let cells = _walk(s, pieces, begin.cell, end.cell) {
+				_append(r, pieces, cells)
+				r.radii[k] = far*sine/cosine
+				return true
+			}
+		}
+	}
+	let pieces: [_Piece] = []
+	_leg(pieces, begin.place, v, p.normals[k], -1)
+	_leg(pieces, v, end.place, p.normals[k+1], -1)
+	if let cells = _walk(s, pieces, begin.cell, end.cell) {
+		_append(r, pieces, cells)
+		return true
+	}
+	return false
+}
+
+// How much of a leg a turn may take if the cell k at its other end has a turn or not.
+fn _share(p: _Plan, k: int) -> f64 {
+	if _bends(p, k) { return 0.46875 }
+	return 0.96875
+}
+
+// ---- To follow it ----
+
+// The place after a distance along the route.
+fn at(r: Route, distance: f64) -> Place {
+	if len(r._pieces)==0 { return Place { direction: r.start, heading: flock.vec(0.0, 0.0, 0.0), piece: 0, end: true } }
+	let d = min(max(distance, 0.0), r.length)
+	let i = _piece_at(r, d)
+	let p = r._pieces[i]
+	let part = min((d-p.start)/p.length, 1.0)
+	return _place(p, i, p.from+(p.to-p.from)*part, d>=r.length)
+}
+
+fn _piece_at(r: Route, distance: f64) -> int {
+	var low = 0
+	var high = len(r._pieces)-1
+	while low<high {
+		let middle = (low+high+1)/2
+		if r._pieces[middle].start<=distance { low = middle } else { high = middle-1 }
+	}
+	return low
+}
+
+value struct Rules {
+	ahead: f64 // it goes to the place on the route that is so far ahead
+	stray: f64 // farther from the route it is lost
+	back, search: f64 // looks for the nearest place so far back and ahead
+	arrive: f64 // so near to the end it has arrived, or can take a link
+	speed: f64
+	slow: f64 // the distance to the end where it begins to slow down
+}
+
+// Values that fit the size of the cells.
+fn rules(s: sphere.Sphere, speed: f64) -> Rules {
+	let cell = f64(s._shortest)/65536.0
+	return Rules { ahead: cell*2.0, stray: cell*1.5, back: cell, search: cell*4.0, arrive: cell*0.25, speed: speed, slow: cell*2.0 }
+}
+
+value struct Follow {
+	progress: f64 // of the nearest place on the route: give it to the next call
+	offset: f64 // the distance to it
+	target: flock.Vec // where to go now
+	heading: flock.Vec // and the direction there along the ground
+	speed: f64
+	lost: bool // too far from the route: find a new one
+	arrived: bool
+	link: int // the link that the agent can take now, or -1
+	landing: f64 // the progress behind that link
+}
+
+// What an agent at a place (a direction from the center of the sphere, 1 long) has to do next. `progress` is 0.0 at
+// first.
+fn follow(r: Route, agent: flock.Vec, progress: f64, rules: Rules) -> Follow {
+	let to_end = _far(agent, r.end)
+	let arrived = to_end<=rules.arrive
+	var speed = rules.speed
+	if rules.slow>0.0&&to_end<rules.slow { speed = rules.speed*(to_end/rules.slow) }
+	if arrived { speed = 0.0 }
+	if len(r._pieces)==0 {
+		return Follow { progress: progress, offset: to_end, target: r.end, heading: _towards(agent, r.end), speed: speed, lost: !arrived&&to_end>rules.stray, arrived: arrived, link: -1, landing: 0.0 }
+	}
+	let now = min(max(progress, 0.0), r.length)
+	var nearest = now
+	var best = -1.0
+	for i in _piece_at(r, max(now-rules.back, 0.0))..len(r._pieces) {
+		let p = r._pieces[i]
+		if now+rules.search<p.start { break }
+		if p.kind==_LINK {
+			if p.start+p.length>now { break }
+			continue
+		}
+		let a = flock._unit(_point(p, p.from))
+		let along = flock._unit(_point(p, p.to))-a
+		let part = min(max(_dot(agent-a, along)/_dot(along, along), 0.0), 1.0)
+		let off = agent-at(r, p.start+p.length*part).direction
+		if best<0.0||_dot(off, off)<best {
+			best = _dot(off, off)
+			nearest = p.start+p.length*part
+		}
+	}
+	let here = at(r, nearest)
+	var offset = _far(agent, here.direction)
+	if best>=0.0 { offset = sqrt(best) }
+	var goal = min(nearest+rules.ahead, r.length)
+	var link = -1
+	var landing = 0.0
+	for i in here.piece..len(r._pieces) {
+		let p = r._pieces[i]
+		if p.start>goal { break }
+		if p.kind==_LINK&&p.start+p.length>nearest {
+			goal = max(p.start, nearest)
+			link = p.link
+			landing = p.start+p.length
+			break
+		}
+	}
+	let target = at(r, goal).direction
+	var heading = _towards(agent, target)
+	if flock.length(heading)==0.0 { heading = here.heading }
+	if link>=0&&!arrived { speed = rules.speed }
+	if link>=0&&_far(agent, target)>rules.arrive { link = -1 }
+	return Follow { progress: nearest, offset: offset, target: target, heading: heading, speed: speed, lost: offset>rules.stray, arrived: arrived, link: link, landing: landing }
+}
+
+// The place of an agent after a step.
+fn moved(agent, heading: flock.Vec, distance: f64) -> flock.Vec {
+	return flock._unit(agent+heading*distance)
+}
+
+// ---- Tests ----
+
+test "around a wall" {
+	let s = sphere.sphere(30)?
+	for c in 0..sphere.cells(s) {
+		let p = sphere.center(s, c)
+		if abs(p.y)<0.05&&p.z>0.0&&p.x<0.5 { s.grid.cost[c] = 0 }
+	}
+	let a = sphere.cell_at(s, flock.vec(0.1, -0.5, 1.0))
+	let b = sphere.cell_at(s, flock.vec(0.1, 0.5, 1.0))
+	let p = sphere.pull(s, sphere.path(s, a, b, 1000000)?, 64)
+	let sharp = route(s, p, 0.0)
+	let r = route(s, p, 0.1)
+	assert len(filter(r.radii, x => x>0.0))>0&&r.length<sharp.length&&r.length>flock.length(r.start-r.end)
+	for c in r.cells { assert s.grid.cost[c]!=0 }
+	assert flock.length(at(r, 0.0).direction-r.start)<0.0001&&at(r, 99.0).end&&flock.length(at(r, 99.0).direction-r.end)<0.0001
+	var agent = r.start
+	var progress = 0.0
+	var steps = 0
+	let how = rules(s, 1.0)
+	while steps<1000 {
+		let f = follow(r, agent, progress, how)
+		assert !f.lost&&f.offset<0.02&&abs(_dot(f.heading, agent))<0.0001
+		if f.arrived { break }
+		progress = f.progress
+		agent = moved(agent, f.heading, max(f.speed, 0.1)*0.01)
+		steps += 1
+	}
+	assert steps>50&&steps<1000
+	assert follow(r, agent*-1.0, 0.0, how).lost
+}
+
+test "over a link" {
+	let s = sphere.sphere(20)?
+	let a = sphere.cell_at(s, flock.vec(0.0, 0.0, 1.0))
+	let b = sphere.cell_at(s, flock.vec(0.0, 1.0, 0.0))
+	let c = sphere.cell_at(s, flock.vec(0.0, 0.3, 1.0))
+	let n = navigation.link(s.grid, navigation.Link { from: c, to: b, cost: 10, both_ways: false, ticks: 1 })?
+	let r = route(s, sphere.path(s, a, b, 100000)?, 0.1)
+	let how = rules(s, 1.0)
+	assert contains(r.cells, c)&&follow(r, r.start, 0.0, how).link== -1
+	let f = follow(r, sphere.center(s, c), 0.25, how)
+	assert f.link==n&&follow(r, r.end, f.landing, how).arrived
+}
