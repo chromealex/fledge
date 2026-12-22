@@ -71,6 +71,9 @@ pub struct Files {
     /// Only the functions of standard modules that the program can call are read (src/lean.rs): for
     /// `run --interpret`. `front` turns it off when there is any error, and starts again.
     pub lean: bool,
+    /// The program becomes machine code, by `run`, `test` or `build`: the nodes of its linked structures are freed where
+    /// that is proven (src/linear.rs). The interpreter does not do this.
+    pub frees: bool,
 }
 
 /// The package a path belongs to: `@geom/shapes` is in `geom`.
@@ -304,7 +307,7 @@ impl Files {
         };
         let pkgs = crate::pkg::Packages::find(Path::new(main).parent().unwrap_or(Path::new("")));
         let (folder, path) = home(main, &text, pkgs.as_ref());
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2, gpu: false, lean: false };
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2, gpu: false, lean: false, frees: false };
         let path = path.map(|p| f.key(&p, false, None));
         let head = f.head(&text, false, path.as_deref().unwrap_or_default());
         if let Some(p) = &path {
@@ -839,7 +842,7 @@ impl Files {
     /// The passes for the CPU backends.
     fn prepare(&self, mut prog: Prog) -> Result<Prog, Vec<Diag>> {
         let mut t = std::time::Instant::now();
-        crate::delete::mark(&mut prog);
+        crate::delete::mark(&mut prog, self.frees);
         crate::loop_ranges::ranges(&mut prog);
         phase("loop ranges", &mut t);
         crate::inline::sincos(&mut prog);
