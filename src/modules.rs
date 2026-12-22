@@ -807,6 +807,8 @@ impl Files {
     /// The passes for the CPU backends.
     fn prepare(&self, mut prog: Prog) -> Result<Prog, Vec<Diag>> {
         let mut t = std::time::Instant::now();
+        crate::loop_ranges::ranges(&mut prog);
+        phase("loop ranges", &mut t);
         crate::inline::sincos(&mut prog);
         crate::lift::lift(&mut prog);
         crate::lift::close_unused_queries(&mut prog);

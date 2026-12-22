@@ -44,6 +44,7 @@ pub mod lexer;
 pub mod lift;
 pub mod links;
 pub mod lint;
+pub mod loop_ranges;
 pub mod lsp;
 pub mod mcp;
 pub mod modules;
