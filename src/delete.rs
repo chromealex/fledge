@@ -12,6 +12,9 @@ use crate::fast::{blocks, exprs, parts};
 
 /// Bytes behind the fields of a struct that the program deletes: `sizeof(tn_hd)`
 pub const MARK: i64 = 16;
+/// How many deleted structs of a type wait before the place of the oldest is used again, in all but release builds: a
+/// use after `delete` finds a deleted struct there and not a new one.
+pub const DELAY: i64 = 1000;
 
 /// Sets `Struct::del` and `Prog::deleted`. After checking and before `values::decide`, which makes room for the mark.
 pub fn mark(p: &mut Prog) {

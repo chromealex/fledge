@@ -1118,6 +1118,11 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
             let (r, t) = (m.declare_func_in_func(f, b.func), m.declare_data_in_func(c.traps, b.func));
             let t = b.ins().symbol_value(types::I64, t);
             b.ins().call(r, &[t]);
+            if p.has_delete() {
+                let f = m.declare_function("tn_del_delay", cranelift_module::Linkage::Import, &sig).unwrap();
+                let (r, n) = (m.declare_func_in_func(f, b.func), b.ins().iconst(types::I64, fledge::delete::DELAY));
+                b.ins().call(r, &[n]);
+            }
             if fledge::trace() {
                 let names = fledge::trace_names(p);
                 let table = m.declare_anonymous_data(false, false).unwrap();

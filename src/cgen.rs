@@ -307,7 +307,7 @@ fn temporary_boxes(p: &Prog, types: &[Ty]) -> HashSet<usize> {
 pub struct C<'a> {
     graph: &'a Option<Region>,
     direct: &'a std::collections::HashMap<Ty, usize>,
-    p: &'a Prog,
+    pub(crate) p: &'a Prog,
     pub o: String,
     pub n: usize,
     /// functions passed to `sort_by`
@@ -663,6 +663,9 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
                 let names = crate::trace_names(p);
                 let _ = writeln!(c.o, "static const char tn_prog_names[] = {{ {}0 }};", c_str(&names));
                 files += "tn_set_trace(tn_prog_names); ";
+            }
+            if c.dbg.is_some() && p.has_delete() {
+                files += &format!("tn_del_delay({}); ", crate::delete::DELAY);
             }
             if c.dbg.is_some() {
                 c.o.push_str(crate::debuginfo::NOWHERE);
@@ -1719,7 +1722,7 @@ impl<'a> C<'a> {
     }
     /// A region that frees what it made begins, after its `tn_mark`: gives the code for its rounds and its end, for a
     /// program with `delete` (else empty).
-    fn region(&mut self) -> (String, String) {
+    pub(crate) fn region(&mut self) -> (String, String) {
         if !self.p.has_delete() {
             return Default::default();
         }

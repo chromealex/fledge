@@ -96,6 +96,7 @@ pub fn trace() -> bool {
 #[allow(clashing_extern_declarations)]
 extern "C" {
     fn tn_set_trace(t: *const std::ffi::c_char);
+    fn tn_del_delay(n: i64);
 }
 /// The names of the functions for traces, one per line, as JSON text without the quotes.
 pub fn trace_names(p: &ast::Prog) -> String {
@@ -113,6 +114,9 @@ pub fn set_trace(p: &ast::Prog) {
 /// Tell the runtime which lines belong to which file, if there are several, and what the program may do.
 pub fn set_files(p: &ast::Prog) {
     set_caps(p.caps.as_deref());
+    if p.has_delete() {
+        unsafe { tn_del_delay(delete::DELAY) };
+    }
     if !p.files.is_empty() {
         let table = std::ffi::CString::new(p.files.as_str()).unwrap();
         unsafe { tn_set_files(table.into_raw()) }; // for as long as the program runs
