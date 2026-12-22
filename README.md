@@ -121,6 +121,8 @@ cargo build --release
 target/release/fledge --version
 ```
 
+rustup takes the version of Rust from `rust-toolchain.toml`; another version builds Fledge too, but on macOS `fledge run` then needs more memory (its order of functions, `tools/fledge.order`, does not apply).
+
 Linux: the C compiler is GCC 11 or clang 14 at least, and the system has glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9).
 
 Then put `target/release/fledge` on your PATH: it is one file that carries the runtime and the standard modules. `check`, `fix`, `test`
@@ -133,7 +135,7 @@ macOS: the `fledge` binaries need macOS 11.0 or later, on Apple silicon and Inte
 supported by design but untested. Which macOS the programs you build need: `fledge spec tools`.
 
 Windows: Fledge uses MinGW-w64 gcc (MSYS2, winlibs, or the one on GitHub runners) for C, and Rust's GNU toolchain:
-`rustup default stable-x86_64-pc-windows-gnu`, with gcc (binutils 2.38 or newer, 2022) on PATH. Builds write NAME.exe. The tests run in Git Bash.
+`rustup override set 1.99.1-x86_64-pc-windows-gnu` in the clone (the version of `rust-toolchain.toml`), with gcc (binutils 2.38 or newer, 2022) on PATH. Builds write NAME.exe. The tests run in Git Bash.
 Differences: `/dev/null` means NUL; arguments and paths are UTF-8 (Windows cannot pass bytes that are not).
 
 `--release --native` builds for the processor of this machine only. `--release --emit-c out.c` also keeps the generated C. Long sorts, and in release builds long loops in `map`, `filter`, `sum` and the like, use all cores; the environment variable `FLEDGE_THREADS` sets the number of threads, and 1 turns this off. A few hot loops of the runtime and the standard modules (find, split and replace on texts, regex prefilters, base64 and hex) have hand-written vector code for ARM64 (NEON) and x86-64 (SSE2, AVX2 when the processor has it), chosen when the program starts; `FLEDGE_NO_ASM=1` runs the plain C instead.
