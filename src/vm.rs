@@ -216,7 +216,6 @@ pub(super) struct Code {
     stmts: Vec<S>,
     /// registers
     pub frame: usize,
-    /// frees what the call made when it returns
 }
 
 const NONE: u32 = u32::MAX;
