@@ -1,10 +1,9 @@
 // PNG files at the smallest size, for image.encode_small (std/image.c): every row with the filter that leaves the
-// smallest numbers, then the deflate of libdeflate at level 12 (vendor/libdeflate, MIT), as many parts of rows at
-// once as there are processors. Each part is a deflate stream of its own; they are joined into one bit by bit,
-// without the bit that marks the last block in all but the last part. That bit is found by the inflate of the
-// system's zlib stopping at each block (Z_BLOCK, as zlib's example gzjoin does). Without zlib (Windows), or with one
-// processor, the image is one part. A part loses the matches into the part before it: parts have 1 MB of rows or
-// more, so that this costs little.
+// smallest numbers, then the deflate of libdeflate at level 12 (vendor/libdeflate, MIT), on pieces of about 2 MB of
+// rows, several at once. Each piece is a deflate stream of its own; they are joined into one bit by bit, without the
+// bit that marks the last block in all but the last piece. That bit is found by the inflate of the system's zlib
+// stopping at each block (Z_BLOCK, as zlib's example gzjoin does); without zlib the picture is one piece. A piece
+// loses the matches into the piece before it, which costs little at 2 MB.
 // Part of the runtime library only, in its own object: only programs that call encode_small link it and the
 // compressor of libdeflate.
 #include <stdint.h>
@@ -21,6 +20,7 @@
 #else
 #include <dlfcn.h>
 #include <pthread.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #define fdg_small_dlopen(name) dlopen(name, RTLD_NOW | RTLD_LOCAL)
 #define fdg_small_dlsym(lib, name) dlsym(lib, name)
@@ -80,18 +80,6 @@ static size_t fdg_small_ends(const uint8_t *d, size_t n, size_t *last) {
     return at == (size_t)-1 ? 0 : end;
 }
 
-typedef struct { const uint8_t *in; size_t n; uint8_t *out; size_t len; } fdg_small_part;
-static void *fdg_small_run(void *a) {
-    fdg_small_part *p = a;
-    struct libdeflate_compressor *c = libdeflate_alloc_compressor(12);
-    if (!c) return 0;
-    size_t cap = libdeflate_deflate_compress_bound(c, p->n);
-    p->out = malloc(cap);
-    if (p->out) p->len = libdeflate_deflate_compress(c, p->in, p->n, p->out, cap);
-    libdeflate_free_compressor(c);
-    return 0;
-}
-
 // filter f of one row of n bytes, bpp a pixel, into out; returns the sum of the bytes as signed, without sign
 static uint64_t fdg_small_filter(int f, const uint8_t *x, const uint8_t *prev, size_t n, size_t bpp, uint8_t *out) {
     uint64_t s = 0;
@@ -129,102 +117,247 @@ static uint8_t *fdg_small_chunk(uint8_t *p, const char *type, const uint8_t *d, 
     return p + 12 + n;
 }
 
+// Adler-32 of a followed by b, from those of each and the length of b (as zlib's adler32_combine)
+static uint32_t fdg_small_adler2(uint32_t a, uint32_t b, size_t nb) {
+    const uint32_t M = 65521;
+    uint32_t r = (uint32_t)(nb % M), s1 = a & 0xffff, s2 = (uint32_t)(((uint64_t)r * s1) % M);
+    uint32_t t1 = s1 + (b & 0xffff) + M - 1, t2 = (a >> 16) + (b >> 16) + M - r + s2;
+    t1 %= M; t1 %= M; t2 %= M; t2 %= M;
+    return t1 | (t2 << 16);
+}
+
+// The work of encode_small: the rows of the picture in pieces of about 2 MB once filtered, the same pieces whatever
+// the number of threads (so the file is too). Each thread takes the next piece, filters its rows, notes their
+// Adler-32 and compresses them with its own compressor (about 4.3 MB of state at level 12). The calling thread joins
+// the pieces in order into the file as they come, and frees each: the filtered picture is never whole, and a
+// piece waits only for those before it.
+typedef struct {
+    const uint8_t *px; int w, h, opaque;
+    size_t bpp, row, rows;        // bytes a pixel and a row (without the filter byte), rows a piece
+    int n;                        // pieces
+    int next;                     // the next piece to take
+    int joined;                   // pieces joined into the file
+    // a piece stays in the buffer of its thread until it is joined (memory given back to malloc in pieces of a few
+    // MB is not given back to the system)
+    struct { const uint8_t *out; size_t len, in; uint32_t adler; int done; } *p;
+#ifndef _WIN32
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+#endif
+} fdg_small_job;
+
+static void fdg_small_rgb(const fdg_small_job *j, int y, uint8_t *to) {
+    const uint8_t *x = j->px + (size_t)j->w * 4 * (size_t)y;
+    if (j->opaque) for (int i = 0; i < j->w; i++) memcpy(to + i * 3, x + i * 4, 3);
+    else memcpy(to, x, j->row);
+}
+
+// Memory of a thread's tools straight from the system and back to it when the thread ends: malloc keeps blocks of a
+// few MB for later (macOS), and they would still count when the file is copied into the program's array.
+static void *fdg_small_get(size_t n) {
+#ifndef _WIN32
+    size_t *p = mmap(0, n + 16, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (p == MAP_FAILED) return 0;
+    p[0] = n + 16;
+    return (char *)p + 16;
+#else
+    return malloc(n);
+#endif
+}
+static void fdg_small_put_back(void *q) {
+    if (!q) return;
+#ifndef _WIN32
+    size_t *p = (size_t *)((char *)q - 16);
+    munmap(p, p[0]);
+#else
+    free(q);
+#endif
+}
+
+// what a thread needs for its pieces: a compressor, the filtered rows and their deflate
+typedef struct {
+    struct libdeflate_compressor *c;
+    uint8_t *d, *cur, *prev, *tmp, *buf;
+    size_t cap;
+} fdg_small_tools;
+static int fdg_small_tools_new(fdg_small_tools *t, const fdg_small_job *j) {
+    size_t row = j->row, most = (row + 1) * j->rows;
+    struct libdeflate_options o;
+    memset(&o, 0, sizeof o);
+    o.sizeof_options = sizeof o;
+    o.malloc_func = fdg_small_get;
+    o.free_func = fdg_small_put_back;
+    t->c = libdeflate_alloc_compressor_ex(12, &o);
+    t->cap = t->c ? libdeflate_deflate_compress_bound(t->c, most) : 0;
+    t->d = fdg_small_get(most); t->cur = fdg_small_get(row); t->prev = fdg_small_get(row);
+    t->tmp = fdg_small_get(row * 5); t->buf = fdg_small_get(t->cap ? t->cap : 1);
+    return t->c && t->d && t->cur && t->prev && t->tmp && t->buf;
+}
+static void fdg_small_tools_free(fdg_small_tools *t) {
+    if (t->c) libdeflate_free_compressor(t->c);
+    fdg_small_put_back(t->d); fdg_small_put_back(t->cur); fdg_small_put_back(t->prev);
+    fdg_small_put_back(t->tmp); fdg_small_put_back(t->buf);
+}
+
+// piece k into t->buf, and its record into the job (out is 0 when it could not be made); with wait, until it is
+// joined into the file, after which t->buf may hold the next piece
+static void fdg_small_piece(fdg_small_job *j, int k, fdg_small_tools *t, int ready, int wait) {
+    size_t row = j->row, bpp = j->bpp, len = 0, n = 0;
+    uint32_t adler = 1;
+    if (ready) {
+        int y0 = (int)((size_t)k * j->rows);
+        int y1 = (size_t)(k + 1) * j->rows < (size_t)j->h ? (int)((size_t)(k + 1) * j->rows) : j->h;
+        uint8_t *cur = t->cur, *prev = t->prev;
+        if (y0 > 0) fdg_small_rgb(j, y0 - 1, prev); else memset(prev, 0, row);
+        for (int y = y0; y < y1; y++) {
+            fdg_small_rgb(j, y, cur);
+            int best = 0;
+            uint64_t bestc = UINT64_MAX;
+            for (int f = 0; f < 5; f++) {
+                uint64_t sum = fdg_small_filter(f, cur, prev, row, bpp, t->tmp + row * (size_t)f);
+                if (sum < bestc) { bestc = sum; best = f; }
+            }
+            uint8_t *r = t->d + (row + 1) * (size_t)(y - y0);
+            r[0] = (uint8_t)best;
+            memcpy(r + 1, t->tmp + row * (size_t)best, row);
+            uint8_t *x = prev; prev = cur; cur = x;
+        }
+        n = (row + 1) * (size_t)(y1 - y0);
+        len = libdeflate_deflate_compress(t->c, t->d, n, t->buf, t->cap);
+        adler = libdeflate_adler32(1, t->d, n);
+    }
+#ifndef _WIN32
+    pthread_mutex_lock(&j->mu);
+#endif
+    j->p[k].out = len ? t->buf : 0;
+    j->p[k].len = len;
+    j->p[k].in = n;
+    j->p[k].adler = adler;
+    j->p[k].done = 1;
+#ifndef _WIN32
+    pthread_cond_broadcast(&j->cv);
+    while (wait && j->joined <= k) pthread_cond_wait(&j->cv, &j->mu);
+    pthread_mutex_unlock(&j->mu);
+#endif
+}
+
+static void *fdg_small_work(void *a) {
+    fdg_small_job *j = a;
+    fdg_small_tools t;
+    int ready = fdg_small_tools_new(&t, j);
+    for (;;) {
+        int k = __atomic_fetch_add(&j->next, 1, __ATOMIC_RELAXED);
+        if (k >= j->n) break;
+        fdg_small_piece(j, k, &t, ready, 1);
+    }
+    fdg_small_tools_free(&t);
+    return 0;
+}
+
+// piece s of n bytes into the stream b; the bit that marks its last block is cleared unless it is the last piece
+static int fdg_small_join(fdg_small_bits *b, const uint8_t *s, size_t n, int final) {
+    // the last piece as it is (its padding ends the stream), when it starts at a byte
+    if (final && b->nb == 0) { memcpy(b->p + b->n, s, n); b->n += n; return 1; }
+    size_t last = (size_t)-1, end = n * 8;
+    if (!(end = fdg_small_ends(s, n, &last))) return 0;
+    if (final) last = (size_t)-1;
+    size_t k = 0;
+    for (; k + 24 <= end; k += 24) {
+        uint32_t v = (uint32_t)s[k / 8] | (uint32_t)s[k / 8 + 1] << 8 | (uint32_t)s[k / 8 + 2] << 16;
+        if (last >= k && last < k + 24) v &= ~(1u << (last - k));
+        fdg_small_put(b, v, 24);
+    }
+    for (; k < end; k++) fdg_small_put(b, k == last ? 0 : (uint32_t)(s[k >> 3] >> (k & 7) & 1), 1);
+    return 1;
+}
+
 /* The bytes of a PNG file of w x h RGBA pixels at the smallest size (malloc'd, *len of them), or NULL. */
 unsigned char *fdg_png_encode_small(const unsigned char *px, int w, int h, int64_t *len) {
     if (w <= 0 || h <= 0) return 0;
-    int opaque = 1;
-    for (size_t i = 0, n = (size_t)w * (size_t)h; i < n && opaque; i++) opaque = px[i * 4 + 3] == 255;
-    size_t bpp = opaque ? 3 : 4, row = (size_t)w * bpp, size = (row + 1) * (size_t)h;
-    uint8_t *d = malloc(size), *cur = malloc(row), *prev = calloc(row, 1), *tmp = malloc(row * 5), *out = 0;
-    fdg_small_part *parts = 0;
-    int np = 1;
-    if (!d || !cur || !prev || !tmp) goto done;
-    for (int y = 0; y < h; y++) {
-        const uint8_t *x = px + (size_t)w * 4 * (size_t)y;
-        if (opaque) for (int i = 0; i < w; i++) memcpy(cur + i * 3, x + i * 4, 3);
-        else memcpy(cur, x, row);
-        int best = 0;
-        uint64_t bestc = UINT64_MAX;
-        for (int k = 0; k < 5; k++) {
-            uint64_t c = fdg_small_filter(k, cur, prev, row, bpp, tmp + row * (size_t)k);
-            if (c < bestc) { bestc = c; best = k; }
-        }
-        uint8_t *r = d + (row + 1) * (size_t)y;
-        r[0] = (uint8_t)best;
-        memcpy(r + 1, tmp + row * (size_t)best, row);
-        uint8_t *t = prev; prev = cur; cur = t;
-    }
+    fdg_small_job j;
+    memset(&j, 0, sizeof j);
+    j.px = px; j.w = w; j.h = h; j.opaque = 1;
+    for (size_t i = 0, n = (size_t)w * (size_t)h; i < n && j.opaque; i++) j.opaque = px[i * 4 + 3] == 255;
+    j.bpp = j.opaque ? 3 : 4;
+    j.row = (size_t)w * j.bpp;
+    size_t size = (j.row + 1) * (size_t)h;
+    // pieces of 2 MB of filtered rows; without zlib, which finds where each piece's last block starts, one piece
+    j.rows = fdg_small_zlib() ? ((size_t)2 << 20) / (j.row + 1) : (size_t)h;
+    if (j.rows < 1) j.rows = 1;
+    if (j.rows > (size_t)h) j.rows = (size_t)h;
+    j.n = (int)(((size_t)h + j.rows - 1) / j.rows);
+    j.p = calloc((size_t)j.n, sizeof *j.p);
+    // the file: room for the most deflate can make; only the pages written take memory
+    struct libdeflate_compressor *c0 = libdeflate_alloc_compressor(12);
+    size_t room = c0 ? libdeflate_deflate_compress_bound(c0, size) + (size_t)j.n * 8 : 0;
+    if (c0) libdeflate_free_compressor(c0);
+    uint8_t *out = room ? malloc(8 + 25 + 12 + 2 + room + 4 + 12) : 0;
+    if (!j.p || !out) { free(j.p); free(out); return 0; }
+    // threads: as many as processors, but their memory (about 7 MB each) no more than a sixth of the picture's
+    // pixels, and at least 2
+    int threads = 1;
 #ifndef _WIN32
     long cpus = sysconf(_SC_NPROCESSORS_ONLN);
     const char *th = getenv("FLEDGE_THREADS");
     if (th && atoi(th) > 0) cpus = atoi(th);
-    long most = (long)(size >> 18);  // 256 KB of rows or more a part
-    np = (int)(cpus < most ? cpus : most);
-    if (np > 64) np = 64;
-    if (np < 1 || !fdg_small_zlib()) np = 1;
-#endif
-    parts = calloc((size_t)np, sizeof *parts);
-    if (!parts) goto done;
-    for (int i = 0; i < np; i++) {
-        size_t y0 = (size_t)h * (size_t)i / (size_t)np, y1 = (size_t)h * (size_t)(i + 1) / (size_t)np;
-        parts[i].in = d + (row + 1) * y0;
-        parts[i].n = (row + 1) * (y1 - y0);
-    }
-#ifndef _WIN32
+    size_t most = (size_t)w * (size_t)h * 4 / ((size_t)42 << 20);
+    if (most < 2) most = 2;
+    threads = (int)((size_t)cpus < most ? (size_t)cpus : most);
+    if (threads > j.n) threads = j.n;
+    if (threads > 64) threads = 64;
+    if (threads < 1) threads = 1;
+    pthread_mutex_init(&j.mu, 0);
+    pthread_cond_init(&j.cv, 0);
     pthread_t t[64];
-    int made = 1;
-    for (; made < np; made++) if (pthread_create(&t[made], 0, fdg_small_run, &parts[made]) != 0) break;
-    fdg_small_run(&parts[0]);
-    for (int i = 1; i < made; i++) pthread_join(t[i], 0);
-    for (int i = made; i < np; i++) fdg_small_run(&parts[i]);
+    int made = 0;
+    for (; made < threads; made++) if (pthread_create(&t[made], 0, fdg_small_work, &j) != 0) break;
 #else
-    fdg_small_run(&parts[0]);
+    int made = 0;
 #endif
-    size_t all = 0;
-    for (int i = 0; i < np; i++) {
-        if (!parts[i].out || !parts[i].len) goto done;
-        all += parts[i].len;
-    }
-    // the filtered rows are not needed after their Adler-32: freed before the file is made, which is as large
-    uint32_t adler = libdeflate_adler32(1, d, size);
-    free(d);
-    d = 0;
-    out = malloc(8 + 25 + 12 + 2 + all + 8 + 4 + 12);
-    if (!out) goto done;
+    // without threads this one makes each piece just before it joins it
+    fdg_small_tools alone;
+    memset(&alone, 0, sizeof alone);
+    int ready = made || fdg_small_tools_new(&alone, &j);
     static const uint8_t sig[8] = { 137, 'P', 'N', 'G', 13, 10, 26, 10 };
     memcpy(out, sig, 8);
-    uint8_t ihdr[13] = { 0, 0, 0, 0, 0, 0, 0, 0, 8, opaque ? 2 : 6, 0, 0, 0 };
+    uint8_t ihdr[13] = { 0, 0, 0, 0, 0, 0, 0, 0, 8, j.opaque ? 2 : 6, 0, 0, 0 };
     fdg_small_be32(ihdr, (uint32_t)w);
     fdg_small_be32(ihdr + 4, (uint32_t)h);
     uint8_t *p = fdg_small_chunk(out + 8, "IHDR", ihdr, 13);
-    // IDAT: the zlib header, the parts, Adler-32
+    // IDAT: the zlib header, the pieces, Adler-32
     fdg_small_bits b = { p + 8, 0, 0, 0 };
     b.p[b.n++] = 0x78; b.p[b.n++] = 0xDA;
-    for (int i = 0; i < np; i++) {
-        const uint8_t *s = parts[i].out;
-        size_t last = (size_t)-1, end = parts[i].len * 8;
-        // the last part as it is (its padding ends the stream), when it starts at a byte
-        if (i == np - 1 && b.nb == 0) { memcpy(b.p + b.n, s, parts[i].len); b.n += parts[i].len; break; }
-        if (!(end = fdg_small_ends(s, parts[i].len, &last))) { free(out); out = 0; goto done; }
-        if (i == np - 1) last = (size_t)-1;
-        size_t k = 0;
-        for (; k + 24 <= end; k += 24) {
-            uint32_t v = (uint32_t)s[k / 8] | (uint32_t)s[k / 8 + 1] << 8 | (uint32_t)s[k / 8 + 2] << 16;
-            if (last >= k && last < k + 24) v &= ~(1u << (last - k));
-            fdg_small_put(&b, v, 24);
-        }
-        for (; k < end; k++) fdg_small_put(&b, k == last ? 0 : (uint32_t)(s[k >> 3] >> (k & 7) & 1), 1);
-        free(parts[i].out);
-        parts[i].out = 0;
+    uint32_t adler = 1;
+    int ok = 1;
+    for (int k = 0; k < j.n; k++) {
+        if (!made) fdg_small_piece(&j, k, &alone, ready, 0);
+#ifndef _WIN32
+        pthread_mutex_lock(&j.mu);
+        while (!j.p[k].done) pthread_cond_wait(&j.cv, &j.mu);
+        pthread_mutex_unlock(&j.mu);
+#endif
+        ok = ok && j.p[k].out && fdg_small_join(&b, j.p[k].out, j.p[k].len, k == j.n - 1);
+        adler = fdg_small_adler2(adler, j.p[k].adler, j.p[k].in);
+#ifndef _WIN32
+        pthread_mutex_lock(&j.mu);
+        j.joined = k + 1;
+        pthread_cond_broadcast(&j.cv);
+        pthread_mutex_unlock(&j.mu);
+#endif
     }
+    fdg_small_tools_free(&alone);
+#ifndef _WIN32
+    for (int i = 0; i < made; i++) pthread_join(t[i], 0);
+    pthread_mutex_destroy(&j.mu);
+    pthread_cond_destroy(&j.cv);
+#endif
+    free(j.p);
+    if (!ok) { free(out); return 0; }
     if (b.nb) fdg_small_put(&b, 0, 8 - b.nb);
     fdg_small_be32(b.p + b.n, adler);
     b.n += 4;
     p = fdg_small_chunk(p, "IDAT", p + 8, b.n);
     p = fdg_small_chunk(p, "IEND", 0, 0);
     *len = (int64_t)(p - out);
-done:
-    if (parts) for (int i = 0; i < np; i++) free(parts[i].out);
-    free(parts); free(d); free(cur); free(prev); free(tmp);
     return out;
 }
