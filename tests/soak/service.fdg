@@ -44,7 +44,53 @@ fn order(i: int) -> Order {
 	return Order { id: i, name: "customer "+str(i%977), items: map(range(0, 5+i%20), k => "item "+str(k*i%1000)), price: f64(i%500)*0.25 }
 }
 
+// A handler that waits: for a clock, for an answer of this server, or with a request left open and with an error after the
+// wait. What it made before must be there after it.
+fn waits(r: http.Request) -> http.Response {
+	let i = int(http.query(r, "i"))
+	let port = http.query(r, "port")
+	let before = json.write(order(i))
+	if r.path=="/sleep" { time.sleep(1+i%20) }
+	if r.path=="/ask" {
+		let a = http.get($"http://127.0.0.1:{port}/sleep?i={i}")
+		if let ok = a {
+			if ok.body!=before { return http.text(500, "wrong answer") }
+		} else { return http.text(502, "no answer") }
+	}
+	if r.path=="/open" {
+		let a = http.open(http.request("GET", $"http://127.0.0.1:{port}/sleep?i={i}"))
+		time.sleep(2)
+		if let s = a {
+			if s.status!=200 { return http.text(502, "not open") }
+		} else { return http.text(502, "not open") }
+	}
+	if r.path=="/crash" {
+		time.sleep(2)
+		let empty: [int] = []
+		return http.text(200, str(empty[i]))
+	}
+	return http.text(200, before)
+}
+
+// twelve requests at once whose handlers wait; gives how many answers are wrong
+fn ask_waiting(port: int, i: int) -> int {
+	let paths = ["crash", "sleep", "ask", "open"]
+	let ts = map(range(0, 12), k => spawn ask_one($"http://127.0.0.1:{port}/{paths[k==0 ? 0 : 1+k%3]}?i={i+k}&port={port}", i+k, k==0))
+	var wrong = 0
+	for t in ts { wrong += wait(t) }
+	return wrong
+}
+
+fn ask_one(url: str, i: int, fails: bool) -> int {
+	if let r = http.get(url) {
+		if fails { return r.status==500 ? 0 : 1 }
+		return r.status==200&&r.body==json.write(order(i)) ? 0 : 1
+	}
+	return 1
+}
+
 fn handle(r: http.Request) -> http.Response {
+	if r.method=="GET" { return waits(r) }
 	let o = json.read(Order, r.body)??order(0)
 	sort(o.items)
 	return http.json(200, json.write(Order { id: o.id+1, name: upper(o.name), items: o.items, price: o.price }))
@@ -149,6 +195,7 @@ fn main() {
 			if r.status!=200||(json.read(Order, r.body)??order(0)).id!=i+1 { failed += 1 }
 			sql(db, i)?
 		}
+		if i%16==2 { failed += ask_waiting(server.port, i) }
 		if i%16==0 {
 			let path = dir+"/"+str(i%5)
 			fs.write(path, join(map(cache.order, k => cache.text[k]), "\n"))?
