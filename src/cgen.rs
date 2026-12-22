@@ -3617,6 +3617,12 @@ impl<'a> C<'a> {
                 });
                 return String::new();
             }
+            B::Delete if matches!(&args[..], [_, m] if m.ty == Ty::Long) => {
+                let (opt, si) = self.p.deletes_struct(&args[0].ty);
+                let d: Vec<String> = crate::linear::shape(self.p, si).iter().map(|i| i.to_string()).collect();
+                self.line(format!("{{ static const int32_t D[] = {{ {} }}; tn_del_all({}, {}, {}, D, {ln}); }}", d.join(", "), a[0], opt as i32, a[1]));
+                return String::new();
+            }
             B::Delete => {
                 let (opt, si) = self.p.deletes_struct(&args[0].ty);
                 let f = if opt { "tn_del_opt" } else { "tn_del" };

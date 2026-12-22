@@ -22,13 +22,18 @@ pub const DELAY: i64 = 1000;
 
 /// Sets `Struct::del` and `Prog::deleted`. After checking and before `values::decide`, which makes room for the mark.
 pub fn mark(p: &mut Prog) {
-    // in the order of the functions, whatever thread looked at them: it gives the types their numbers
-    let found = crate::modules::parallel(p.funcs.iter().filter(|f| f.ext.is_none()).collect(), p.funcs.len() >= 64, |f| {
-        let mut found = vec![];
-        block(&f.body, &mut found);
-        found
-    });
-    for t in found.into_iter().flatten() {
+    if std::env::var_os("FLEDGE_LINEAR").is_some() {
+        for t in deleted(p) {
+            if let Some(i) = struct_of(p, &t) {
+                p.structs[i].del = true;
+            }
+        }
+        let by_hand: Vec<bool> = p.structs.iter().map(|s| s.del).collect();
+        for t in crate::linear::insert(p) {
+            p.structs[t].own = !by_hand[t];
+        }
+    }
+    for t in deleted(p) {
         let t = match &t {
             Ty::Enum(i, 0) => p.enums[*i].variants[0].tys[0].clone(), // T?
             _ => t,
@@ -44,6 +49,24 @@ pub fn mark(p: &mut Prog) {
     }
     for s in p.structs.iter_mut().filter(|s| s.del) {
         room(&mut s.at);
+    }
+}
+
+/// What `delete` stands on, in the order of the functions, whatever thread looked at them: it gives the types their numbers
+fn deleted(p: &Prog) -> Vec<Ty> {
+    let found = crate::modules::parallel(p.funcs.iter().filter(|f| f.ext.is_none()).collect(), p.funcs.len() >= 64, |f| {
+        let mut found = vec![];
+        block(&f.body, &mut found);
+        found
+    });
+    found.into_iter().flatten().collect()
+}
+
+fn struct_of(p: &Prog, t: &Ty) -> Option<usize> {
+    match t {
+        Ty::Struct(i) => Some(*i),
+        Ty::Enum(i, 0) => struct_of(p, p.enums[*i].variants[0].tys.first()?),
+        _ => None,
     }
 }
 

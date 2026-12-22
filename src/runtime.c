@@ -6295,6 +6295,45 @@ TN int32_t tn_cap_take_llm(void) {
 //   `o Z O T` (only first) `T?` of Z bytes with the value at O.
 // Parts of `parallel` that keep what they make allocate in a loan arena of their worker, which the owner lists
 // in its own arena (tn_own_big with size TN_LOAN), so that a release there frees it like a big block.
+// The drops that src/linear.rs puts in: frees p (`opt`: it is a T?) and all that its fields lead to, but not what the
+// fields in the bit mask `cut` do. D has a table per struct, see `shape` there. Without a stack: the structs that wait
+// are a list through their tn_hd. A struct that is not in this arena only gets the mark. Whoever still uses one after that
+// meets the mark in `run`, `test` and debug builds.
+TN void tn_del_all(void *x, int64_t opt, int64_t cut, const int32_t *D, int64_t line) {
+    typedef struct { int32_t tag; void *f0; } box;
+    if (opt) { // the tag alone first: all `none` are one place of 4 bytes
+        if (*(int32_t *)x) return;
+        x = ((box *)x)->f0;
+    }
+    tn_hd *h = TN_HD(x, D[1]);
+    if (h->mark) tn_panic(35, line, 1, 0);
+    h->mark = 1; h->tag = 0; h->self = 0;
+    void *first = x; // the list, and the table of its first struct; the others are in the tn_hd before them
+    int32_t t = 0;
+    while (first) {
+        char *p = first;
+        const int32_t *d = D + t;
+        h = TN_HD(p, d[1]);
+        first = h->self; t = h->tag;
+        for (int32_t j = 0; j < d[2]; j++) {
+            const int32_t *f = d + 3 + 4 * j;
+            if (p == (char *)x && (cut >> f[1] & 1)) continue;
+            void *c = *(void **)(p + f[0]);
+            if (f[2]) {
+                if (*(int32_t *)c) continue;
+                c = ((box *)c)->f0;
+            }
+            tn_hd *k = TN_HD(c, D[f[3] + 1]);
+            if (k->mark) tn_panic(35, line, 1, 0);
+            k->mark = 1; k->self = first; k->tag = t;
+            first = c; t = f[3];
+        }
+        tn_dregion *r = tn_del_region(p);
+        if (!r) continue;
+        tn_del_list(r, p, d[0]);
+        TN_POISON(p, d[1]);
+    }
+}
 static void tn_arena_get(tn_arena *a) { a->cur = tn_cur; a->end = tn_end; a->chunk = tn_now_chunk; a->bigs = tn_bigs; a->loans = tn_loans; a->dels = tn_ar.dels; }
 // a = the current arena, which another thread may free from now on: a loop of this thread has no use for the entries of
 // its blocks (down to the record `until`), and they would stay for as long as the loop runs
