@@ -59,7 +59,7 @@ PLACES = {
 }
 # loops of their own: the body of a round, which adds to t
 BODIES = {
-    "a function links new nodes into a pile of the round": "let pile = LinkPile { top: none }\n\t\tfor k in 0..13 { link_push(pile, LinkNode { size: k+i, next: none }) }\n\t\tt += link_top(pile)",
+    "a function links new nodes into a pile of the round": "let pile = LinkPile { top: none }\n\t\tfor k in 0..13 { link_push(pile, LinkNode { size: k+i, next: none }) }\n\t\tt += link_top(pile)-i",
     "a function: fresh rows replace a field with a computed value": "d.grid = array(2, [i+1])\n\t\td.grid[0][0] += 1\n\t\tt += d.grid[0][0]-d.grid[1][0]",
     "a function: fresh rows replace a field with an inner array": "d.grid = array(2, array(1, i+1))\n\t\td.grid[0][0] += 1\n\t\tt += d.grid[0][0]-d.grid[1][0]",
     "a function: fresh rows replace a field": "d.grid = array(2, [i])\n\t\td.grid[0][0] += 1\n\t\tt += d.grid[0][0]-d.grid[1][0]",
