@@ -476,21 +476,30 @@ fn tn_head(l: &str) -> Option<usize> {
     if l.is_empty() || l.starts_with(|c: char| c.is_whitespace() || "#/}".contains(c)) {
         return None;
     }
-    let at = l.match_indices("TN ").map(|(i, _)| i).find(|&i| i == 0 || matches!(l.as_bytes()[i - 1], b' ' | b')'))? + 3;
-    let open = at + l[at..].find('(')?;
-    let mut depth = 0;
-    for (k, c) in l[open..].char_indices() {
-        depth += match c {
-            '(' => 1,
-            ')' => -1,
-            _ => 0,
-        };
-        if depth == 0 {
-            let end = open + k + 1;
-            return l[end..].trim_start().starts_with('{').then_some(end);
+    let mut at = l.match_indices("TN ").map(|(i, _)| i).find(|&i| i == 0 || matches!(l.as_bytes()[i - 1], b' ' | b')'))? + 3;
+    // `TN __attribute__((noinline)) int f(...) {`: the parameters are the first group after the attributes
+    loop {
+        let open = at + l[at..].find('(')?;
+        let mut depth = 0;
+        let mut end = None;
+        for (k, c) in l[open..].char_indices() {
+            depth += match c {
+                '(' => 1,
+                ')' => -1,
+                _ => 0,
+            };
+            if depth == 0 {
+                end = Some(open + k + 1);
+                break;
+            }
         }
+        let end = end?;
+        if l[..open].trim_end().ends_with("__attribute__") {
+            at = end;
+            continue;
+        }
+        return l[end..].trim_start().starts_with('{').then_some(end);
     }
-    None
 }
 
 fn wide_member(t: &Ty) -> &'static str {
@@ -3483,5 +3492,14 @@ pub fn fold_op(b: B) -> i64 {
         B::Sum => 0,
         B::Min => 1,
         _ => 2,
+    }
+}
+
+#[cfg(test)]
+mod decl_tests {
+    #[test]
+    fn runtime_decls_skip_attributes() {
+        let rt = "TN __attribute__((noinline)) int once(int *s) {\n    return *s;\n}\nTN int two(void) { return 2; }\n";
+        assert_eq!(super::runtime_decls(rt), "TN __attribute__((noinline)) int once(int *s);\nTN int two(void);\n");
     }
 }
