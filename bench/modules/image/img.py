@@ -12,6 +12,10 @@ elif work == "png-write":
     out = io.BytesIO()
     img.save(out, "PNG")
     print("true" if out.tell() > 0 else "false")
+elif work == "png-small":
+    out = io.BytesIO()
+    img.convert("RGB").save(out, "PNG", optimize=True)  # opaque: RGB, as Fledge writes it
+    print(out.tell())
 elif work == "jpeg-write":
     out = io.BytesIO()
     img.convert("RGB").save(out, "JPEG", quality=91, subsampling=0)
