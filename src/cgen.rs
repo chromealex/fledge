@@ -572,20 +572,43 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     // the part before the program's own types, the same in every unit of the program: a precompiled header
     let shared_head = if one { 0 } else { head.start.len() };
     let fs: Vec<usize> = (0..p.funcs.len()).filter(|i| !p.funcs[*i].is_test).collect();
-    // what each function costs, measured in C, to cut the program into units of about the same size
+    // what each function costs, measured in C, to cut the program into units of about the same size; and the
+    // functions its C names
     let many = fs.len() >= 1000;
-    let sizes: Vec<usize> = crate::modules::parallel_with(fs.chunks(64).collect(), many, new_c, |c, part| {
+    let by_name: std::collections::HashMap<String, usize> = fs.iter().map(|i| (c.names[*i].clone(), *i)).collect();
+    let (sizes, names_of): (Vec<usize>, Vec<Vec<usize>>) = crate::modules::parallel_with(fs.chunks(64).collect(), many, new_c, |c, part| {
         part.iter()
             .map(|i| {
                 c.reset();
                 c.func(*i);
-                c.o.len() + c.top.len()
+                // c.less: comparisons, called through wrappers less_f_...
+                let named = idents(&c.top).chain(idents(&c.o)).filter_map(|x| by_name.get(x).copied()).chain(c.less.iter().copied()).collect();
+                (c.o.len() + c.top.len(), named)
             })
             .collect::<Vec<_>>()
     })
     .into_iter()
     .flatten()
-    .collect();
+    .unzip();
+    // A program keeps only the functions main reaches: those of a module it uses but does not call would otherwise
+    // be compiled, and could make the program one more unit, whose functions the linker cannot see through. `fledge
+    // check` has checked all of them. Libraries, debug builds and programs with attributes (@export) keep all.
+    let (fs, sizes) = if lib.is_none() && dbg.is_none() && p.attrs.is_empty() && p.native.js.is_empty() {
+        let mut at = vec![usize::MAX; p.funcs.len()];
+        fs.iter().enumerate().for_each(|(k, i)| at[*i] = k);
+        let mut live = vec![false; p.funcs.len()];
+        // main, and what the C before the functions names (the same in every unit)
+        let mut todo: Vec<usize> = p.funcs.iter().position(|f| f.name == "main" && !f.is_test).into_iter().collect();
+        todo.extend(idents(&head.start).chain(head.pieces.iter().flat_map(|(_, t)| idents(t))).filter_map(|x| by_name.get(x).copied()));
+        while let Some(i) = todo.pop() {
+            if !std::mem::replace(&mut live[i], true) && at[i] != usize::MAX {
+                todo.extend(&names_of[at[i]]);
+            }
+        }
+        fs.iter().zip(&sizes).filter(|(i, _)| live[**i]).map(|(i, s)| (*i, *s)).unzip()
+    } else {
+        (fs, sizes)
+    };
     // Retain cross-function optimisation on small closed programs with
     // indirect calls. Bound the total C body size and keep large builds split.
     let together = !direct.is_empty() && sizes.iter().sum::<usize>() <= 128 * 1024;
