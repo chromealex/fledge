@@ -61,7 +61,7 @@ jobs:
     concurrency:
       group: test-${{ matrix.name }}-${{ needs.plan.outputs.group }}
     runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm","windows-arm64":"windows-11-arm","windows-arm64-std":"windows-11-arm","windows-arm64-graphics":"windows-11-arm"}')[matrix.name] || 'windows-latest' }}
-    timeout-minutes: 45
+    timeout-minutes: 60 # linux-x86-64 took 46 minutes on 22 Dec, when tests/memory.sh reached its 900 s
     strategy:
       fail-fast: false
       matrix:
