@@ -1,0 +1,214 @@
+// Exact geometry of points with whole coordinates in the plane.
+// A coordinate is at most 1,000,000,000 either way; a function gives none beyond that.
+// `use geometry/plane` has the same plane with f64, `geometry/space` and `geometry/convex` have three dimensions.
+
+const LIMIT: long = 1000000000
+const MAX_CORNERS = 4096
+
+value struct Point {
+	x, y: long
+}
+
+fn ==(a, b: Point) -> bool {
+	return a.x==b.x&&a.y==b.y
+}
+
+fn valid(p: Point) -> bool {
+	return p.x>=-LIMIT&&p.x<=LIMIT&&p.y>=-LIMIT&&p.y<=LIMIT
+}
+
+fn _valid(points: [Point]) -> bool {
+	return all(points, p => valid(p))
+}
+
+// 1 if a, b, c turn left (y up), -1 if they turn right, 0 on one line.
+fn orientation(a, b, c: Point) -> int? {
+	if !valid(a)||!valid(b)||!valid(c) { return none }
+	return _side(a, b, c)
+}
+
+fn _side(a, b, c: Point) -> int {
+	let v = (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
+	if v>0 { return 1 }
+	if v<0 { return -1 }
+	return 0
+}
+
+// Whether p lies on the segment from a to b, ends included.
+fn on_segment(a, b, p: Point) -> bool? {
+	if !valid(a)||!valid(b)||!valid(p) { return none }
+	return _on(a, b, p)
+}
+
+fn _on(a, b, p: Point) -> bool {
+	return p.x>=min(a.x, b.x)&&p.x<=max(a.x, b.x)&&p.y>=min(a.y, b.y)&&p.y<=max(a.y, b.y)&&_side(a, b, p)==0
+}
+
+// Whether the segments ab and cd have a point in common.
+fn segments_meet(a, b, c, d: Point) -> bool? {
+	if !valid(a)||!valid(b)||!valid(c)||!valid(d) { return none }
+	return _meet(a, b, c, d)
+}
+
+fn _meet(a, b, c, d: Point) -> bool {
+	if _side(a, b, c)*_side(a, b, d)<0&&_side(c, d, a)*_side(c, d, b)<0 { return true }
+	return _on(a, b, c)||_on(a, b, d)||_on(c, d, a)||_on(c, d, b)
+}
+
+// The corners of the smallest convex polygon around the points, turning left from the smallest point.
+fn convex_hull(points: [Point]) -> [Point]? {
+	if !_valid(points) { return none }
+	let sorted = points[0..len(points)]
+	sort_by(sorted, (a, b) => a.x<b.x||a.x==b.x&&a.y<b.y)
+	let ps: [Point] = []
+	for p in sorted {
+		if len(ps)==0||ps[len(ps)-1]!=p { push(ps, p) }
+	}
+	if len(ps)<3 { return ps }
+	let hull: [Point] = []
+	for p in ps { _wrap(hull, 1, p) }
+	let lower = len(hull)
+	for i in 1..len(ps) { _wrap(hull, lower, ps[len(ps)-1-i]) }
+	pop(hull)
+	return hull
+}
+
+fn _wrap(hull: [Point], least: int, p: Point) {
+	while len(hull)>least&&_side(hull[len(hull)-2], hull[len(hull)-1], p)<=0 { pop(hull) }
+	push(hull, p)
+}
+
+enum Place { Outside, Inside, Boundary }
+
+// Where p lies; the polygon may turn either way and cross itself (then by the even-odd rule).
+fn locate(polygon: [Point], p: Point) -> Place? {
+	if !valid(p)||!_valid(polygon) { return none }
+	if len(polygon)<3 { return Place.Outside }
+	var inside = false
+	var a = polygon[len(polygon)-1]
+	for b in polygon {
+		if _on(a, b, p) { return Place.Boundary }
+		if (a.y>p.y)!=(b.y>p.y) {
+			let side = _side(a, b, p)
+			if b.y>a.y&&side>0||b.y<a.y&&side<0 { inside = !inside }
+		}
+		a = b
+	}
+	if inside { return Place.Inside }
+	return Place.Outside
+}
+
+// Cuts a polygon into triangles, three indices of corners for each. None if it crosses or touches itself,
+// has a corner on a straight line or more than 4096 corners. Do not repeat the first corner at the end.
+fn triangulate(polygon: [Point]) -> [int]? {
+	let p = polygon
+	let n = len(p)
+	if n<3||n>MAX_CORNERS||!_valid(p) { return none }
+	for i in 0..n {
+		let next = p[(i+1)%n]
+		if _side(p[(i+n-1)%n], p[i], next)==0 { return none }
+		for j in i+2..n {
+			if (i>0||j<n-1)&&_meet(p[i], next, p[j], p[(j+1)%n]) { return none }
+		}
+	}
+	var first = 0
+	for i in 1..n {
+		if p[i].x<p[first].x||p[i].x==p[first].x&&p[i].y<p[first].y { first = i }
+	}
+	let turn = _side(p[(first+n-1)%n], p[first], p[(first+1)%n])
+	let ring = range(0, n)
+	let out: [int] = []
+	while len(ring)>3 {
+		let i = _ear(p, ring, turn)
+		if i<0 { return none }
+		push(out, ring[(i+len(ring)-1)%len(ring)])
+		push(out, ring[i])
+		push(out, ring[(i+1)%len(ring)])
+		remove(ring, i)
+	}
+	if _side(p[ring[0]], p[ring[1]], p[ring[2]])!=turn { return none }
+	for i in ring { push(out, i) }
+	return out
+}
+
+// The first corner that can be cut off, or -1.
+fn _ear(p: [Point], ring: [int], turn: int) -> int {
+	let n = len(ring)
+	for i in 0..n {
+		let a = ring[(i+n-1)%n]
+		let b = ring[i]
+		let c = ring[(i+1)%n]
+		if _side(p[a], p[b], p[c])!=turn { continue }
+		var blocked = false
+		for v in ring {
+			if v==a||v==b||v==c { continue }
+			if _side(p[a], p[b], p[v])*turn>=0&&_side(p[b], p[c], p[v])*turn>=0&&_side(p[c], p[a], p[v])*turn>=0 {
+				blocked = true
+				break
+			}
+		}
+		if !blocked { return i }
+	}
+	return -1
+}
+
+// A line through points without those that repeat or lie straight between their neighbours.
+fn simplify(line: [Point]) -> [Point]? {
+	if !_valid(line) { return none }
+	let out: [Point] = []
+	for p in line {
+		if len(out)>0&&out[len(out)-1]==p { continue }
+		while len(out)>1&&_on(out[len(out)-2], p, out[len(out)-1]) { pop(out) }
+		push(out, p)
+	}
+	return out
+}
+
+// ---- Tests ----
+
+fn _points(xs: [int]) -> [Point] {
+	return map(range(0, len(xs)/2), i => Point { x: xs[2*i], y: xs[2*i+1] })
+}
+
+fn _text(ps: [Point]?) -> str {
+	if let v = ps { return join(map(v, p => $"{p.x},{p.y}"), " ") }
+	return "none"
+}
+
+test "segments" {
+	let p = _points([0, 0, 4, 4, 0, 4, 4, 0, 2, 2, 5, 5])
+	assert orientation(p[0], p[3], p[1])?==1
+	assert orientation(p[0], p[1], p[4])?==0
+	assert on_segment(p[0], p[1], p[4])?
+	assert !on_segment(p[0], p[1], p[5])?
+	assert segments_meet(p[0], p[1], p[2], p[3])?
+	assert segments_meet(p[0], p[4], p[4], p[3])?
+	assert !segments_meet(p[0], p[2], p[3], p[1])?
+	assert orientation(p[0], p[1], Point { x: LIMIT+1, y: 0 })==none
+}
+
+test "hull and simplification" {
+	assert _text(convex_hull(_points([2, 2, 0, 0, 4, 0, 2, 0, 4, 4, 0, 4, 0, 0])))=="0,0 4,0 4,4 0,4"
+	assert _text(convex_hull(_points([3, 3, 1, 1, 2, 2])))=="1,1 3,3"
+	assert _text(convex_hull([Point { x: 0, y: -LIMIT-1 }]))=="none"
+	assert _text(simplify(_points([0, 0, 0, 0, 1, 0, 3, 0, 3, 3, 3, 1])))=="0,0 3,0 3,3 3,1"
+}
+
+test "polygons" {
+	let l = _points([0, 0, 4, 0, 4, 2, 2, 2, 2, 4, 0, 4])
+	assert locate(l, Point { x: 1, y: 3 })?==Place.Inside
+	assert locate(l, Point { x: 3, y: 3 })?==Place.Outside
+	assert locate(l, Point { x: 3, y: 2 })?==Place.Boundary
+	let t = triangulate(l)?
+	assert len(t)==12
+	var area: long = 0
+	for i in 0..4 {
+		let a = l[t[3*i]]
+		let b = l[t[3*i+1]]
+		let c = l[t[3*i+2]]
+		area += (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
+	}
+	assert area==24
+	assert triangulate(_points([0, 0, 4, 4, 4, 0, 0, 4]))==none
+	assert triangulate(_points([0, 0, 2, 0, 4, 0, 4, 4]))==none
+}

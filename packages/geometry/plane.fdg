@@ -1,0 +1,273 @@
+// Geometry in the plane with f64: `use geometry/plane`. Results are rounded, the same way on every machine.
+// A coordinate is at most 1e9 either way; a function gives none for others and for infinities and NaN.
+
+const LIMIT = 1e9
+
+value struct Vec {
+	x, y: f64
+}
+
+fn valid(p: Vec) -> bool {
+	return abs(p.x)<=LIMIT&&abs(p.y)<=LIMIT
+}
+
+fn _valid(points: [Vec]) -> bool {
+	return all(points, p => valid(p))
+}
+
+// Positive if a, b, p turn left (y up).
+fn _side(a, b, p: Vec) -> f64 {
+	return (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)
+}
+
+fn _between(a, b: Vec, t: f64) -> Vec {
+	return Vec { x: a.x+t*(b.x-a.x), y: a.y+t*(b.y-a.y) }
+}
+
+// From p to the nearest point of the segment ab.
+fn squared_distance(p, a, b: Vec) -> f64 {
+	let x = b.x-a.x
+	let y = b.y-a.y
+	let d = x*x+y*y
+	var t = 0.0
+	if d!=0.0 { t = min(max(((p.x-a.x)*x+(p.y-a.y)*y)/d, 0.0), 1.0) }
+	let u = p.x-a.x-t*x
+	let v = p.y-a.y-t*y
+	return u*u+v*v
+}
+
+value struct _Part {
+	from, to: int
+}
+
+// Indices of the points to keep so that no other point is further than `tolerance` from the line (Douglas-Peucker).
+fn simplify(line: [Vec], tolerance: f64) -> [int]? {
+	if !(tolerance>=0.0&&tolerance<=2.0*LIMIT)||!_valid(line) { return none }
+	let n = len(line)
+	if n==0 { return [] }
+	let keep = array(n, false)
+	keep[0] = true
+	keep[n-1] = true
+	let parts = [_Part { from: 0, to: n-1 }]
+	while len(parts)>0 {
+		let part = pop(parts)
+		var best = tolerance*tolerance
+		var index = -1
+		for i in part.from+1..part.to {
+			let d = squared_distance(line[i], line[part.from], line[part.to])
+			if d>best {
+				best = d
+				index = i
+			}
+		}
+		if index<0 { continue }
+		keep[index] = true
+		push(parts, _Part { from: part.from, to: index })
+		push(parts, _Part { from: index, to: part.to })
+	}
+	return filter(range(0, n), i => keep[i])
+}
+
+// 1 or -1 for a convex polygon that turns left or right, 0 for any other.
+fn _turn(p: [Vec]) -> int {
+	let n = len(p)
+	if n<3||n>4096||!_valid(p) { return 0 }
+	let c = _side(p[0], p[1], p[2])
+	if c==0.0 { return 0 }
+	var sign = 1.0
+	if c<0.0 { sign = -1.0 }
+	for i in 0..n {
+		let a = p[i]
+		let b = p[(i+1)%n]
+		if _side(a, b, p[(i+2)%n])*sign<=0.0 { return 0 }
+		for v in p {
+			if _side(a, b, v)*sign<0.0 { return 0 }
+		}
+	}
+	return int(sign)
+}
+
+// The common part of two convex polygons, which may turn either way; empty if there is none.
+fn clip(subject, by: [Vec]) -> [Vec]? {
+	let turn = f64(_turn(by))
+	if turn==0.0||_turn(subject)==0 { return none }
+	var out = subject[0..len(subject)]
+	for i in 0..len(by) {
+		if len(out)==0 { break }
+		let a = by[i]
+		let b = by[(i+1)%len(by)]
+		out = _cut(out, map(out, p => turn*_side(a, b, p)))
+	}
+	let clean: [Vec] = []
+	for p in out {
+		if len(clean)==0||!_same(clean[len(clean)-1], p) { push(clean, p) }
+	}
+	if len(clean)>1&&_same(clean[0], clean[len(clean)-1]) { pop(clean) }
+	return clean
+}
+
+fn _same(a, b: Vec) -> bool {
+	return a.x==b.x&&a.y==b.y
+}
+
+// The part of a polygon where `side` is not negative.
+fn _cut(p: [Vec], side: [f64]) -> [Vec] {
+	let out: [Vec] = []
+	var last = len(p)-1
+	for i in 0..len(p) {
+		if (side[last]>=0.0)!=(side[i]>=0.0) { push(out, _between(p[last], p[i], side[last]/(side[last]-side[i]))) }
+		if side[i]>=0.0 { push(out, p[i]) }
+		last = i
+	}
+	return out
+}
+
+// For each site the polygon of the box `low` to `high` that is nearer to it than to any other. At most 2048 sites,
+// all different.
+fn voronoi(sites: [Vec], low, high: Vec) -> [[Vec]]? {
+	if len(sites)>2048||!valid(low)||!valid(high)||low.x>=high.x||low.y>=high.y||!_distinct(sites) { return none }
+	let out: [[Vec]] = []
+	for i in 0..len(sites) {
+		let a = sites[i]
+		var cell = [low, Vec { x: high.x, y: low.y }, high, Vec { x: low.x, y: high.y }]
+		for j in 0..len(sites) {
+			if i==j { continue }
+			if len(cell)==0 { break }
+			let dx = sites[j].x-a.x
+			let dy = sites[j].y-a.y
+			cell = _cut(cell, map(cell, p => -(dx*(p.x-a.x-dx*0.5)+dy*(p.y-a.y-dy*0.5))))
+		}
+		push(out, cell)
+	}
+	return out
+}
+
+fn _distinct(points: [Vec]) -> bool {
+	if !_valid(points) { return false }
+	for i in 0..len(points) {
+		for j in 0..i {
+			if _same(points[i], points[j]) { return false }
+		}
+	}
+	return true
+}
+
+value struct _Triangle {
+	a, b, c: int
+}
+
+value struct _Edge {
+	from, to, count: int
+}
+
+// Delaunay's triangles, three indices for each: they turn left and begin with the smallest. At most 4096 points,
+// all different. Points that nearly lie on one line or circle may leave gaps.
+fn delaunay(points: [Vec]) -> [int]? {
+	let n = len(points)
+	if n>4096||!_distinct(points) { return none }
+	if n<3 { return [] }
+	let x = min(map(points, p => p.x))
+	let y = min(map(points, p => p.y))
+	let scale = max(max(map(points, p => p.x))-x, max(map(points, p => p.y))-y)
+	let p = map(points, v => Vec { x: (v.x-x)/scale, y: (v.y-y)/scale })
+	push(p, Vec { x: -32.0, y: -32.0 })
+	push(p, Vec { x: 32.0, y: -32.0 })
+	push(p, Vec { x: 0.0, y: 32.0 })
+	var triangles = [_Triangle { a: n, b: n+1, c: n+2 }]
+	for i in 0..n {
+		let next: [_Triangle] = []
+		let edges: [_Edge] = []
+		for t in triangles {
+			if !_in_circle(p[t.a], p[t.b], p[t.c], p[i]) {
+				push(next, t)
+				continue
+			}
+			_count(edges, t.a, t.b)
+			_count(edges, t.b, t.c)
+			_count(edges, t.c, t.a)
+		}
+		if len(edges)==0 { return none }
+		sort_by(edges, (e, f) => e.from<f.from||e.from==f.from&&e.to<f.to)
+		for e in edges {
+			if e.count!=1 { continue }
+			let side = _side(p[e.from], p[e.to], p[i])
+			if side>0.0 { push(next, _Triangle { a: e.from, b: e.to, c: i }) }
+			if side<0.0 { push(next, _Triangle { a: e.to, b: e.from, c: i }) }
+		}
+		triangles = next
+	}
+	let kept = map(filter(triangles, t => t.a<n&&t.b<n&&t.c<n), t => _turned(t))
+	sort_by(kept, (s, t) => s.a<t.a||s.a==t.a&&(s.b<t.b||s.b==t.b&&s.c<t.c))
+	let out: [int] = []
+	for t in kept {
+		push(out, t.a)
+		push(out, t.b)
+		push(out, t.c)
+	}
+	return out
+}
+
+// The last corner is always the largest: it came after the others.
+fn _turned(t: _Triangle) -> _Triangle {
+	if t.b<t.a { return _Triangle { a: t.b, b: t.c, c: t.a } }
+	return t
+}
+
+fn _count(edges: [_Edge], a, b: int) {
+	let from = min(a, b)
+	let to = max(a, b)
+	for i in 0..len(edges) {
+		if edges[i].from==from&&edges[i].to==to {
+			edges[i].count++
+			return
+		}
+	}
+	push(edges, _Edge { from: from, to: to, count: 1 })
+}
+
+fn _in_circle(a, b, c, q: Vec) -> bool {
+	let ax = a.x-q.x
+	let ay = a.y-q.y
+	let bx = b.x-q.x
+	let by = b.y-q.y
+	let cx = c.x-q.x
+	let cy = c.y-q.y
+	return (ax*ax+ay*ay)*(bx*cy-by*cx)-(bx*bx+by*by)*(ax*cy-ay*cx)+(cx*cx+cy*cy)*(ax*by-ay*bx)>0.0
+}
+
+// ---- Tests ----
+
+fn _points(xs: [f64]) -> [Vec] {
+	return map(range(0, len(xs)/2), i => Vec { x: xs[2*i], y: xs[2*i+1] })
+}
+
+fn _text(ps: [Vec]) -> str {
+	return join(map(ps, p => $"{p.x},{p.y}"), " ")
+}
+
+test "fewer points" {
+	let line = _points([0.0, 0.0, 1.0, 0.1, 2.0, -0.1, 3.0, 5.0, 4.0, 6.0, 5.0, 7.0])
+	assert join(map(simplify(line, 0.5)?, i => str(i)), " ")=="0 2 3 5"
+	assert len(simplify(line, 0.0)?)==5 // 3,5 4,6 and 5,7 are on one line
+	assert simplify(line, -1.0)==none
+	assert simplify([Vec { x: 0.0/0.0, y: 0.0 }], 1.0)==none
+}
+
+test "common part" {
+	let a = _points([0.0, 0.0, 4.0, 0.0, 4.0, 4.0, 0.0, 4.0])
+	let b = _points([2.0, 6.0, 6.0, 6.0, 6.0, 2.0, 2.0, 2.0])
+	assert _text(clip(a, b)?)=="2.0,2.0 4.0,2.0 4.0,4.0 2.0,4.0"
+	assert len(clip(a, _points([9.0, 9.0, 10.0, 9.0, 9.0, 10.0]))?)==0
+	assert clip(a, _points([0.0, 0.0, 4.0, 0.0, 1.0, 1.0, 0.0, 4.0]))==none
+}
+
+test "cells and triangles" {
+	let sites = _points([1.0, 1.0, 3.0, 1.0])
+	let cells = voronoi(sites, Vec { x: 0.0, y: 0.0 }, Vec { x: 4.0, y: 2.0 })?
+	assert _text(cells[0])=="0.0,0.0 2.0,0.0 2.0,2.0 0.0,2.0"
+	assert _text(cells[1])=="2.0,0.0 4.0,0.0 4.0,2.0 2.0,2.0"
+	assert voronoi([sites[0], sites[0]], Vec { x: 0.0, y: 0.0 }, Vec { x: 4.0, y: 2.0 })==none
+	let points = _points([0.0, 0.0, 4.0, 0.0, 4.0, 3.0, 0.0, 4.0, 2.0, 1.0])
+	assert join(map(delaunay(points)?, i => str(i)), " ")=="0 1 4 0 4 3 1 2 4 2 3 4"
+	assert len(delaunay(sites)?)==0
+}

@@ -1,0 +1,89 @@
+// All pairs of boxes that meet: `use spatial/sweep`. Give all boxes again after they moved: if they moved little and
+// the ids are the same, that costs little.
+use spatial
+
+struct Sweep {
+	items: [spatial.Item] // by id
+	order: [int]
+	axis: int
+}
+
+fn sweep() -> Sweep {
+	return Sweep { items: [], order: [], axis: 0 }
+}
+
+// The boxes that there are now. False, and no change, if one is not valid or an id comes twice.
+fn update(s: Sweep, items: [spatial.Item]) -> bool {
+	if !all(items, e => spatial.valid(e.box)) { return false }
+	let next = copy(items)
+	sort_by(next, e => e.id)
+	for i in 1..len(next) {
+		if next[i-1].id==next[i].id { return false }
+	}
+	var same = len(next)==len(s.items)
+	for i in 0..len(next) {
+		if !same { break }
+		same = next[i].id==s.items[i].id
+	}
+	s.items = next
+	if !same {
+		_sort(s)
+		return true
+	}
+	for i in 1..len(s.order) {
+		let v = s.order[i]
+		let x = _start(s, v)
+		var j = i
+		while j>0&&(x<_start(s, s.order[j-1])||x==_start(s, s.order[j-1])&&v<s.order[j-1]) {
+			s.order[j] = s.order[j-1]
+			j--
+		}
+		s.order[j] = v
+	}
+	return true
+}
+
+fn _start(s: Sweep, i: int) -> long {
+	return spatial.along(s.items[i].box.low, s.axis)
+}
+
+// Sorts along the axis on which the boxes are spread most.
+fn _sort(s: Sweep) {
+	s.axis = 0
+	if len(s.items)>0 {
+		var b = spatial.at(s.items[0].box.low)
+		for e in s.items { b = spatial.merge(b, spatial.at(e.box.low)) }
+		s.axis = spatial.longest(b)
+	}
+	s.order = range(0, len(s.items))
+	sort_by(s.order, i => _start(s, i))
+}
+
+// By a, then b.
+fn pairs(s: Sweep) -> [spatial.Pair] {
+	let out: [spatial.Pair] = []
+	for i in 0..len(s.order) {
+		let e = s.items[s.order[i]]
+		let end = spatial.along(e.box.high, s.axis)
+		for j in i+1..len(s.order) {
+			let f = s.items[s.order[j]]
+			if spatial.along(f.box.low, s.axis)>end { break }
+			if spatial.overlap(e.box, f.box) { push(out, spatial.Pair { a: min(e.id, f.id), b: max(e.id, f.id) }) }
+		}
+	}
+	sort_by(out, (p, q) => p.a<q.a||p.a==q.a&&p.b<q.b)
+	return out
+}
+
+test "pairs while boxes move" {
+	let s = sweep()
+	let items = map(range(0, 20), i => spatial.Item { id: 20-i, box: spatial.box(i*5, 0, 0, i*5+5, 1, 1) })
+	assert update(s, items)
+	let p = pairs(s)
+	assert len(p)==19&&p[0].a==1&&p[0].b==2
+	items[0].box = spatial.box(50, 1, 1, 50, 9, 9)
+	assert update(s, items)
+	assert len(pairs(s))==20
+	assert !update(s, [items[0], items[0]])
+	assert update(s, [])&&len(pairs(s))==0
+}

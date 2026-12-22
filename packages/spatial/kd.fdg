@@ -1,0 +1,156 @@
+// The nearest of many points that do not change: `use spatial/kd`. The ids are the indexes of the points.
+// Answers are exact for coordinates that are f32 values; for others the distance has the rounding of f64.
+
+value struct Vec {
+	x, y, z: f64
+}
+
+// Two children, or if left is -1 a leaf with the points order[first..first+count].
+value struct Node {
+	low, high: Vec
+	first, count, left, right: int
+}
+
+struct Tree {
+	points: [Vec]
+	order: [int]
+	nodes: [Node]
+}
+
+value struct Neighbor {
+	id: int
+	square: f64 // of the distance
+}
+
+const _LEAF = 8
+
+fn _finite(p: Vec) -> bool {
+	return p.x-p.x==0.0&&p.y-p.y==0.0&&p.z-p.z==0.0
+}
+
+// None if a coordinate is NaN or infinite.
+fn tree(points: [Vec]) -> Tree? {
+	if !all(points, p => _finite(p)) { return none }
+	let t = Tree { points: copy(points), order: range(0, len(points)), nodes: [] }
+	if len(points)>0 { _build(t, 0, len(points)) }
+	return t
+}
+
+fn _along(p: Vec, axis: int) -> f64 {
+	if axis==0 { return p.x }
+	if axis==1 { return p.y }
+	return p.z
+}
+
+fn _build(t: Tree, first, count: int) -> int {
+	var low = t.points[t.order[first]]
+	var high = low
+	for i in first+1..first+count {
+		let p = t.points[t.order[i]]
+		low = Vec { x: min(low.x, p.x), y: min(low.y, p.y), z: min(low.z, p.z) }
+		high = Vec { x: max(high.x, p.x), y: max(high.y, p.y), z: max(high.z, p.z) }
+	}
+	let me = len(t.nodes)
+	push(t.nodes, Node { low: low, high: high, first: first, count: count, left: -1, right: -1 })
+	if count<=_LEAF { return me }
+	var axis = 0
+	for a in 1..3 {
+		if _along(high, a)-_along(low, a)>_along(high, axis)-_along(low, axis) { axis = a }
+	}
+	let part = t.order[first..first+count]
+	sort(part)
+	sort_by(part, i => _along(t.points[i], axis))
+	for i in 0..count { t.order[first+i] = part[i] }
+	let left = _build(t, first, count/2)
+	let right = _build(t, first+count/2, count-count/2)
+	t.nodes[me].left = left
+	t.nodes[me].right = right
+	return me
+}
+
+fn squared_distance(a, b: Vec) -> f64 {
+	let x = a.x-b.x
+	let y = a.y-b.y
+	let z = a.z-b.z
+	return x*x+y*y+z*z
+}
+
+fn _to_box(n: Node, p: Vec) -> f64 {
+	let near = Vec { x: min(max(p.x, n.low.x), n.high.x), y: min(max(p.y, n.low.y), n.high.y), z: min(max(p.z, n.low.z), n.high.z) }
+	return squared_distance(p, near)
+}
+
+// The points at most `radius` away, in ascending order.
+fn within(t: Tree, p: Vec, radius: f64) -> [int] {
+	let out: [int] = []
+	if len(t.nodes)==0||!_finite(p)||!(radius>=0.0) { return out }
+	let most = radius*radius
+	let stack = [0]
+	while len(stack)>0 {
+		let n = t.nodes[pop(stack)]
+		if _to_box(n, p)>most { continue }
+		if n.left>=0 {
+			push(stack, n.right)
+			push(stack, n.left)
+			continue
+		}
+		for i in n.first..n.first+n.count {
+			if squared_distance(t.points[t.order[i]], p)<=most { push(out, t.order[i]) }
+		}
+	}
+	sort(out)
+	return out
+}
+
+// The `count` nearest points, by distance, then id.
+fn nearest(t: Tree, p: Vec, count: int) -> [Neighbor] {
+	let out: [Neighbor] = []
+	if len(t.nodes)>0&&count>0&&_finite(p) { _nearest(t, 0, _to_box(t.nodes[0], p), p, count, out) }
+	return out
+}
+
+fn _nearest(t: Tree, node: int, square: f64, p: Vec, count: int, out: [Neighbor]) {
+	if len(out)==count&&square>out[count-1].square { return }
+	let n = t.nodes[node]
+	if n.left>=0 {
+		let l = _to_box(t.nodes[n.left], p)
+		let r = _to_box(t.nodes[n.right], p)
+		if l<=r {
+			_nearest(t, n.left, l, p, count, out)
+			_nearest(t, n.right, r, p, count, out)
+		} else {
+			_nearest(t, n.right, r, p, count, out)
+			_nearest(t, n.left, l, p, count, out)
+		}
+		return
+	}
+	for k in n.first..n.first+n.count {
+		let id = t.order[k]
+		let d = squared_distance(t.points[id], p)
+		var i = len(out)
+		while i>0&&(d<out[i-1].square||d==out[i-1].square&&id<out[i-1].id) { i-- }
+		if i==count { continue }
+		if len(out)==count { pop(out) }
+		insert(out, i, Neighbor { id: id, square: d })
+	}
+}
+
+fn _grid() -> Tree {
+	let points = map(range(0, 1000), i => Vec { x: f64(i%10), y: f64(i/10%10), z: f64(i/100) })
+	return tree(points)??Tree { points: [], order: [], nodes: [] }
+}
+
+test "nearest and within" {
+	let t = _grid()
+	let near = nearest(t, Vec { x: 5.0, y: 5.0, z: 5.25 }, 3)
+	assert near[0].id==555&&near[0].square==0.0625
+	assert near[1].id==655&&near[2].id==545
+	assert len(within(t, Vec { x: 5.0, y: 5.0, z: 5.0 }, 1.0))==7
+	assert len(nearest(t, Vec { x: -9.0, y: 0.0, z: 0.0 }, 5000))==1000
+}
+
+test "limits" {
+	assert tree([Vec { x: 0.0/0.0, y: 0.0, z: 0.0 }])==none
+	let t = _grid()
+	assert len(within(t, Vec { x: 0.0, y: 0.0, z: 0.0 }, -1.0))==0&&len(nearest(t, Vec { x: 0.0, y: 0.0, z: 0.0 }, 0))==0
+}
