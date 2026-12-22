@@ -1,0 +1,629 @@
+// A mesh for navigation from triangles: `use navigation/ground`. It finds the floors on which an agent can stand and
+// walk, with room for its height and width, between them the steps it can take, and gives them to navigation/mesh.
+// Boxes block a place or make it another area; they may come, move and go. All values must be finite, y is up.
+use crowd
+use mesh
+
+value struct Triangle {
+	a, b, c: mesh.Vec // either way round
+	area: int // from 0 to 62, or -1: nobody walks there
+}
+
+value struct Box {
+	low, high: mesh.Vec
+	area: int // what the floors in it become, -1 blocks them
+}
+
+struct Settings {
+	low, high: mesh.Vec // the corners of the world
+	cell: f64 // the side of a column: about half the radius of the agent, up to all of it
+	step: f64 // the unit of heights: about half of `climb`
+	tall: f64 // how much room above the floor an agent needs
+	climb: f64 // the highest step it can take; for ramps at least twice what they rise in a column
+	radius: f64 // how far from walls and edges its center stays; 0.0 is allowed
+	slope: f64 // the steepest floor: how far up for each unit forward, 1.0 is 45 degrees
+	tile: int // see World of navigation/mesh, from 4
+}
+
+// For a person of 1.8 meters.
+fn settings(low, high: mesh.Vec) -> Settings {
+	return Settings { low: low, high: high, cell: 0.25, step: 0.125, tall: 2.0, climb: 0.5, radius: 0.5, slope: 1.0, tile: 32 }
+}
+
+value struct _Corner {
+	x, y, z: long
+}
+
+value struct _Face {
+	a, b, c: _Corner
+	area: int
+}
+
+value struct _Solid {
+	low, high: int
+	area: int
+	kept: int // the area after the rules for steps and edges
+}
+
+const _SKY = 65535
+
+// The room above a solid.
+value struct _Space {
+	y, room, area: int
+	near: long // the space to go to in each of the four directions, 16 bits for each
+	wall: int // 2 for each column to the nearest wall, 3 for a diagonal one
+}
+
+value struct _Window {
+	x0, z0, x1, z1: int
+}
+
+struct Ground {
+	mesh: mesh.Mesh // for `path` and the rest of navigation/mesh
+	boxes: {int: Box} // change them only with `put` and `erase`
+	_f: _Field
+	_next: int
+	_moved: _Window // where boxes changed
+	_built: _Window // where triangles changed
+}
+
+struct _Field {
+	settings: Settings
+	width, depth: int
+	height, tall, climb, radius: int
+	faces: [_Face]
+	solids: [[_Solid]]
+	spaces: [[_Space]]
+	floors: [[_Space]] // the spaces where the center of an agent can be
+}
+
+fn _ceil(x: f64) -> int {
+	return -int(floor(-x))
+}
+
+const _FINE: long = 4 // corners are rounded to a quarter of a column
+const _MOST = 1048576.0
+
+// None if a setting is not valid or a triangle that reaches into the world is larger than 262144 columns or steps.
+fn ground(s: Settings, triangles: [Triangle], boxes: [Box]) -> Ground? {
+	let x = s.high.x-s.low.x
+	let y = s.high.y-s.low.y
+	let z = s.high.z-s.low.z
+	if !(s.cell>0.0&&s.step>0.0&&s.tall>0.0&&s.climb>=0.0&&s.radius>=0.0&&s.slope>=0.0&&x>0.0&&y>0.0&&z>0.0) { return none }
+	if max(x, z)/s.cell>262144.0||max(max(y, s.tall), s.climb)/s.step>8191.0||s.radius/s.cell>64.0||s.tile<4||s.tile>1024 { return none }
+	let f = _Field {
+		settings: s, width: _ceil(x/s.cell-0.000001), depth: _ceil(z/s.cell-0.000001),
+		height: _ceil(y/s.step-0.000001), tall: _ceil(s.tall/s.step-0.000001), climb: int(floor(s.climb/s.step+0.000001)), radius: _ceil(s.radius/s.cell-0.000001),
+		faces: [], solids: [], spaces: [], floors: []
+	}
+	let n = long(f.width)*f.depth
+	if n>1073741824 { return none }
+	if any(boxes, b => !_area(b.area)) { return none }
+	f.faces = _faces(f, triangles)?
+	f.solids = map(range(0, int(n)), i => [])
+	f.spaces = map(range(0, int(n)), i => [])
+	f.floors = map(range(0, int(n)), i => [])
+	let held: {int: Box} = {}
+	for b in boxes { held[len(held)] = b }
+	let all = _Window { x0: 0, z0: 0, x1: f.width-1, z1: f.depth-1 }
+	_run(f, held, all, _none())
+	let world = mesh.World {
+		width: f.width, depth: f.depth, x: s.low.x, z: s.low.z, cell: s.cell, tile: s.tile, level: false,
+		floors: (x, z) => map(f.floors[z*f.width+x], a => mesh.Floor { height: s.low.y+s.step*f64(a.y), area: a.area }),
+		joined: (x, z, i, u, v, j) => _meet(f, f.floors[z*f.width+x][i], f.floors[v*f.width+u][j])
+	}
+	return Ground { mesh: mesh.mesh(world)?, boxes: held, _f: f, _next: len(boxes), _moved: _none(), _built: _none() }
+}
+
+fn _area(area: int) -> bool {
+	return area>=-1&&area<63
+}
+
+fn _meet(f: _Field, a, b: _Space) -> bool {
+	return min(a.y+a.room, b.y+b.room)-max(a.y, b.y)>=f.tall&&abs(a.y-b.y)<=f.climb
+}
+
+// ---- Changes ----
+
+// Adds a box and gives its number; none if its area is not valid. Later boxes win. Call `update` after all changes.
+fn put(g: Ground, b: Box) -> int? {
+	if !_area(b.area) { return none }
+	g.boxes[g._next] = b
+	_mark(g, b)
+	g._next += 1
+	return g._next-1
+}
+
+// Moves or changes a box; false if there is none with this number or the new area is not valid.
+fn move(g: Ground, id: int, b: Box) -> bool {
+	if !has(g.boxes, id)||!_area(b.area) { return false }
+	_mark(g, g.boxes[id])
+	_mark(g, b)
+	g.boxes[id] = b
+	return true
+}
+
+fn erase(g: Ground, id: int) -> bool {
+	if !has(g.boxes, id) { return false }
+	_mark(g, g.boxes[id])
+	remove(g.boxes, id)
+	return true
+}
+
+// Gives new triangles instead of all old ones. `low` and `high` are the corners of the part where they differ, seen
+// from above. False, and nothing changes, if they are not valid. Then call `update`.
+fn rebuild(g: Ground, triangles: [Triangle], low, high: crowd.Vec) -> bool {
+	if let faces = _faces(g._f, triangles) {
+		g._f.faces = faces
+		g._built = _join(g._built, _window(g._f, low, high))
+		return true
+	}
+	return false
+}
+
+// Brings the mesh up to date; only the parts that changed are computed anew.
+fn update(g: Ground) {
+	if _empty(g._moved)&&_empty(g._built) { return }
+	let w = _run(g._f, g.boxes, g._built, g._moved)
+	g._moved = _none()
+	g._built = _none()
+	mesh.changed(g.mesh, w.x0, w.z0, w.x1, w.z1)
+	mesh.refresh(g.mesh)
+}
+
+fn _mark(g: Ground, b: Box) {
+	g._moved = _join(g._moved, _window(g._f, mesh.flat(b.low), mesh.flat(b.high)))
+}
+
+// The columns that a box touches and one more on each side.
+fn _window(f: _Field, low, high: crowd.Vec) -> _Window {
+	let s = f.settings
+	return _grow(f, _Window {
+		x0: _column((low.x-s.low.x)/s.cell), z0: _column((low.y-s.low.z)/s.cell),
+		x1: _column((high.x-s.low.x)/s.cell), z1: _column((high.y-s.low.z)/s.cell)
+		}, 1)
+}
+
+fn _column(x: f64) -> int {
+	return int(floor(min(max(x, -9.0), 1000000.0)))
+}
+
+fn _none() -> _Window {
+	return _Window { x0: 0, z0: 0, x1: -1, z1: -1 }
+}
+
+fn _empty(w: _Window) -> bool {
+	return w.x0>w.x1||w.z0>w.z1
+}
+
+fn _grow(f: _Field, w: _Window, n: int) -> _Window {
+	if _empty(w) { return w }
+	return _Window { x0: max(w.x0-n, 0), z0: max(w.z0-n, 0), x1: min(w.x1+n, f.width-1), z1: min(w.z1+n, f.depth-1) }
+}
+
+fn _join(a, b: _Window) -> _Window {
+	if _empty(a) { return b }
+	if _empty(b) { return a }
+	return _Window { x0: min(a.x0, b.x0), z0: min(a.z0, b.z0), x1: max(a.x1, b.x1), z1: max(a.z1, b.z1) }
+}
+
+// Computes what changes if triangles change in one window and boxes in another; gives where the mesh may differ.
+fn _run(f: _Field, boxes: {int: Box}, built, moved: _Window) -> _Window {
+	_raster(f, built)
+	let near = _grow(f, built, 1)
+	for z in near.z0..near.z1+1 {
+		for x in near.x0..near.x1+1 { _keep(f, x, z) }
+	}
+	let wide = _join(near, moved)
+	_open(f, boxes, wide)
+	let around = _grow(f, wide, 1)
+	for z in around.z0..around.z1+1 {
+		for x in around.x0..around.x1+1 { _connect(f, x, z) }
+	}
+	let all = _grow(f, around, 1+f.radius+int(f.radius>0))
+	_walls(f, all)
+	return _grow(f, all, 1)
+}
+
+// ---- Triangles to solids ----
+
+fn _round(x: f64) -> f64 {
+	return floor(x+0.5)
+}
+
+// Rounds the triangles; leaves out those outside of the world.
+fn _faces(f: _Field, triangles: [Triangle]) -> [_Face]? {
+	let s = f.settings
+	let out: [_Face] = []
+	let ratio = s.step*f64(_FINE)/s.cell
+	for t in triangles {
+		if !_area(t.area) { return none }
+		let v = map([t.a, t.b, t.c], p => mesh.vec(_round((p.x-s.low.x)*f64(_FINE)/s.cell), _round((p.y-s.low.y)/s.step), _round((p.z-s.low.z)*f64(_FINE)/s.cell)))
+		if max(max(v[0].x, v[1].x), v[2].x)<0.0||min(min(v[0].x, v[1].x), v[2].x)>f64(f.width*_FINE) { continue }
+		if max(max(v[0].z, v[1].z), v[2].z)<0.0||min(min(v[0].z, v[1].z), v[2].z)>f64(f.depth*_FINE) { continue }
+		if max(max(v[0].y, v[1].y), v[2].y)<0.0||min(min(v[0].y, v[1].y), v[2].y)>f64(f.height) { continue }
+		if any(v, p => !(max(max(abs(p.x), abs(p.y)), abs(p.z))<=_MOST)) { return none }
+		let a = _corner(v[0])
+		let b = _corner(v[1])
+		let c = _corner(v[2])
+		let up = f64((b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z))
+		let x = f64((b.y-a.y)*(c.z-a.z)-(b.z-a.z)*(c.y-a.y))
+		let z = f64((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x))
+		var area = t.area
+		if up==0.0||(x*x+z*z)*(ratio*ratio)>up*up*(s.slope*s.slope) { area = -1 }
+		push(out, _Face { a: a, b: b, c: c, area: area })
+	}
+	return out
+}
+
+fn _corner(v: mesh.Vec) -> _Corner {
+	return _Corner { x: long(v.x), y: long(v.y), z: long(v.z) }
+}
+
+fn _down(a, b: long) -> long { // a/b rounded down, b over 0
+	if a%b<0 { return a/b-1 }
+	return a/b
+}
+
+fn _up(a, b: long) -> long {
+	return -_down(-a, b)
+}
+
+fn _raster(f: _Field, w: _Window) {
+	if _empty(w) { return }
+	for z in w.z0..w.z1+1 {
+		for x in w.x0..w.x1+1 { f.solids[z*f.width+x] = [] }
+	}
+	for t in f.faces {
+		let x0 = int(max(_up(min(min(t.a.x, t.b.x), t.c.x), _FINE)-1, long(w.x0)))
+		let x1 = int(min(_down(max(max(t.a.x, t.b.x), t.c.x), _FINE), long(w.x1)))
+		let z0 = int(max(_up(min(min(t.a.z, t.b.z), t.c.z), _FINE)-1, long(w.z0)))
+		let z1 = int(min(_down(max(max(t.a.z, t.b.z), t.c.z), _FINE), long(w.z1)))
+		for z in z0..z1+1 {
+			for x in x0..x1+1 {
+				let r = _heights(t, x*_FINE, z*_FINE)
+				if r.low>r.high||r.high<0||r.low>f.height { continue }
+				let c = z*f.width+x
+				f.solids[c] = _add(f.solids[c], int(max(r.low, 0)), int(min(r.high, long(f.height))), t.area, f.climb)
+			}
+		}
+	}
+}
+
+value struct _Heights {
+	low, high: long
+}
+
+fn _both(r: _Heights, a, b: long) -> _Heights {
+	return _Heights { low: min(r.low, a), high: max(r.high, b) }
+}
+
+// How low and high a triangle is over a column that starts at x, z; low is over high if it is not there.
+fn _heights(t: _Face, x, z: long) -> _Heights {
+	var r = _Heights { low: 1000000000, high: -1000000000 }
+	for v in [t.a, t.b, t.c] {
+		if v.x>=x&&v.x<=x+_FINE&&v.z>=z&&v.z<=z+_FINE { r = _both(r, v.y, v.y) }
+	}
+	r = _edge(_edge(_edge(r, t.a, t.b, x, z), t.b, t.c, x, z), t.c, t.a, x, z)
+	for i in 0..4 { // corners of the column under or over the triangle
+		let px = x+(i&1)*_FINE
+		let pz = z+(i>>1)*_FINE
+		var u = (t.c.x-t.b.x)*(pz-t.b.z)-(t.c.z-t.b.z)*(px-t.b.x)
+		var v = (t.a.x-t.c.x)*(pz-t.c.z)-(t.a.z-t.c.z)*(px-t.c.x)
+		var w = (t.b.x-t.a.x)*(pz-t.a.z)-(t.b.z-t.a.z)*(px-t.a.x)
+		if u+v+w==0 { break }
+		if u+v+w<0 {
+			u = -u
+			v = -v
+			w = -w
+		}
+		if u<0||v<0||w<0 { continue }
+		let y = u*t.a.y+v*t.b.y+w*t.c.y
+		r = _both(r, _down(y, u+v+w), _up(y, u+v+w))
+	}
+	return r
+}
+
+// Where an edge crosses the four sides of a column.
+fn _edge(from: _Heights, a, b: _Corner, x, z: long) -> _Heights {
+	var r = _cross(from, a.x, a.z, a.y, b.x, b.z, b.y, x, z)
+	r = _cross(r, a.x, a.z, a.y, b.x, b.z, b.y, x+_FINE, z)
+	r = _cross(r, a.z, a.x, a.y, b.z, b.x, b.y, z, x)
+	return _cross(r, a.z, a.x, a.y, b.z, b.x, b.y, z+_FINE, x)
+}
+
+// The line at u=line, from v=start on. An edge from a to b with the heights ay and by.
+fn _cross(r: _Heights, au, av, ay, bu, bv, by, line, start: long) -> _Heights {
+	if au==bu { return r }
+	if au>bu { return _cross(r, bu, bv, by, au, av, ay, line, start) }
+	if line<au||line>bu { return r }
+	let d = bu-au
+	let v = av*d+(bv-av)*(line-au)
+	if v<start*d||v>(start+_FINE)*d { return r }
+	let y = ay*d+(by-ay)*(line-au)
+	return _both(r, _down(y, d), _up(y, d))
+}
+
+// Adds a solid to those of a column, which stay sorted; those that touch become one. The area is that of the top.
+fn _add(solids: [_Solid], from, to, kind, climb: int) -> [_Solid] {
+	var low = from
+	var high = to
+	var area = kind
+	let out: [_Solid] = []
+	var i = 0
+	while i<len(solids)&&solids[i].low<=high {
+		let s = solids[i]
+		i++
+		if s.high<low {
+			push(out, s)
+			continue
+		}
+		low = min(low, s.low)
+		high = max(high, s.high)
+		if abs(high-s.high)<=climb { area = max(area, s.area) }
+	}
+	push(out, _Solid { low: low, high: high, area: area, kept: area })
+	for s in solids[i..len(solids)] { push(out, s) }
+	return out
+}
+
+// ---- Where an agent can stand ----
+
+const _DX = 0x64 // the step in each of the four directions, plus 1, in 2 bits: -x, +z, +x, -z
+const _DZ = 0x19
+
+// The column in direction d, or -1.
+fn _beside(f: _Field, x, z, d: int) -> int {
+	let u = x+(_DX>>d*2&3)-1
+	let v = z+(_DZ>>d*2&3)-1
+	if u<0||v<0||u>=f.width||v>=f.depth { return -1 }
+	return v*f.width+u
+}
+
+fn _keep(f: _Field, x, z: int) {
+	let c = z*f.width+x
+	let n = len(f.solids[c])
+	var before = -1 // of the solid below, before the rules
+	var last = -1 // and after them
+	for k in 0..n {
+		let s = f.solids[c][k]
+		var area = s.area
+		// a low step over a floor is a floor: curbs, stairs
+		if area<0&&before>=0&&abs(s.high-f.solids[c][k-1].high)<=f.climb { area = last }
+		before = s.area
+		last = area
+		f.solids[c][k].kept = area
+	}
+	for k in 0..n {
+		if f.solids[c][k].kept<0 { continue }
+		if _top(f, c, k)-f.solids[c][k].high<f.tall||_steep(f, x, z, k) { f.solids[c][k].kept = -1 }
+	}
+}
+
+// The underside of the next solid.
+fn _top(f: _Field, c, k: int) -> int {
+	if k+1<len(f.solids[c]) { return f.solids[c][k+1].low }
+	return _SKY
+}
+
+// Whether there is a deep drop beside a solid, or the neighbours that are not too high for a step differ too much.
+fn _steep(f: _Field, x, z, k: int) -> bool {
+	let c = z*f.width+x
+	let y = f.solids[c][k].high
+	let top = _top(f, c, k)
+	var low = y
+	var high = y
+	for d in 0..4 {
+		let b = _beside(f, x, z, d)
+		if b<0 {
+			if y>0 { return true } // at the bottom of the world there is no drop
+			continue
+		}
+		if min(top, _top(f, b, -1))-y>f.tall&&y>0 { return true }
+		for j in 0..len(f.solids[b]) {
+			let h = f.solids[b][j].high
+			if min(top, _top(f, b, j))-max(y, h)<=f.tall { continue }
+			if h-y<=f.climb {
+				low = min(low, h)
+				high = max(high, h)
+			}
+		}
+	}
+	return high-low>f.climb
+}
+
+value struct _Block {
+	x0, y0, z0, x1, y1, z1: f64
+	area: int
+}
+
+fn _open(f: _Field, boxes: {int: Box}, w: _Window) {
+	if _empty(w) { return }
+	let s = f.settings
+	let k = f64(_FINE)/s.cell
+	let blocks = map(keys(boxes), i => _Block {
+		x0: _round((boxes[i].low.x-s.low.x)*k), y0: _round((boxes[i].low.y-s.low.y)/s.step), z0: _round((boxes[i].low.z-s.low.z)*k),
+		x1: _round((boxes[i].high.x-s.low.x)*k), y1: _round((boxes[i].high.y-s.low.y)/s.step), z1: _round((boxes[i].high.z-s.low.z)*k),
+		area: boxes[i].area
+	})
+	for z in w.z0..w.z1+1 {
+		let v = f64(z*_FINE+_FINE/2)
+		for x in w.x0..w.x1+1 {
+			let u = f64(x*_FINE+_FINE/2)
+			let c = z*f.width+x
+			let out: [_Space] = []
+			for i in 0..len(f.solids[c]) {
+				if f.solids[c][i].kept<0 { continue }
+				let y = f.solids[c][i].high
+				var area = f.solids[c][i].kept
+				for b in blocks {
+					if u>=b.x0&&u<=b.x1&&v>=b.z0&&v<=b.z1&&f64(y)>=b.y0&&f64(y)<=b.y1 { area = b.area }
+				}
+				push(out, _Space { y: y, room: _top(f, c, i)-y, area: area, near: -1, wall: 0 })
+			}
+			f.spaces[c] = out
+		}
+	}
+}
+
+const _NOWHERE = 65535
+
+fn _connect(f: _Field, x, z: int) {
+	let c = z*f.width+x
+	for k in 0..len(f.spaces[c]) {
+		var near: long = 0
+		for d in 0..4 {
+			let b = _beside(f, x, z, d)
+			var to = _NOWHERE
+			if b>=0 {
+				for j in 0..len(f.spaces[b]) {
+					if _meet(f, f.spaces[c][k], f.spaces[b][j]) {
+						to = j
+						break
+					}
+				}
+			}
+			near = near|long(to)<<d*16
+		}
+		f.spaces[c][k].near = near
+	}
+}
+
+// The space to go to from space k of a column in direction d.
+value struct _At {
+	column, space: int // -1 if there is none
+}
+
+fn _go(f: _Field, a: _At, d: int) -> _At {
+	if a.space<0 { return a }
+	let to = int(f.spaces[a.column][a.space].near>>d*16&_NOWHERE)
+	if to==_NOWHERE { return _At { column: -1, space: -1 } }
+	return _At { column: _beside(f, a.column%f.width, a.column/f.width, d), space: to }
+}
+
+// How far each space is from the nearest wall, and which are far enough.
+fn _walls(f: _Field, w: _Window) {
+	let most = 2*f.radius
+	for z in w.z0..w.z1+1 {
+		for x in w.x0..w.x1+1 {
+			let c = z*f.width+x
+			for k in 0..len(f.spaces[c]) { f.spaces[c][k].wall = _free(f, _At { column: c, space: k })*most }
+		}
+	}
+	var again = most>0
+	while again {
+		again = false
+		for z in w.z0..w.z1+1 {
+			for x in w.x0..w.x1+1 {
+				let c = z*f.width+x
+				for k in 0..len(f.spaces[c]) {
+					let wall = _nearer(f, _At { column: c, space: k })
+					if wall<f.spaces[c][k].wall {
+						f.spaces[c][k].wall = wall
+						again = true
+					}
+				}
+			}
+		}
+	}
+	for z in w.z0..w.z1+1 {
+		for x in w.x0..w.x1+1 {
+			let c = z*f.width+x
+			f.floors[c] = filter(f.spaces[c], s => s.area>=0&&s.wall>=most)
+		}
+	}
+}
+
+// 1 if one can walk there and from there in all four directions, else 0.
+fn _free(f: _Field, a: _At) -> int {
+	if f.spaces[a.column][a.space].area<0 { return 0 }
+	for d in 0..4 {
+		let b = _go(f, a, d)
+		if b.space<0||f.spaces[b.column][b.space].area<0 { return 0 }
+	}
+	return 1
+}
+
+fn _nearer(f: _Field, a: _At) -> int {
+	var out = f.spaces[a.column][a.space].wall
+	for d in 0..4 {
+		let b = _go(f, a, d)
+		if b.space<0 { continue }
+		out = min(out, f.spaces[b.column][b.space].wall+2)
+		let c = _go(f, b, d+1&3)
+		if c.space>=0 { out = min(out, f.spaces[c.column][c.space].wall+3) }
+	}
+	return out
+}
+
+// ---- Tests ----
+
+fn _plate(x0, z0, x1, z1, y: f64) -> [Triangle] {
+	let a = mesh.vec(x0, y, z0)
+	let b = mesh.vec(x1, y, z0)
+	let c = mesh.vec(x1, y, z1)
+	let d = mesh.vec(x0, y, z1)
+	return [Triangle { a: a, b: b, c: c, area: 0 }, Triangle { a: a, b: c, c: d, area: 0 }]
+}
+
+fn _small() -> Settings {
+	let s = settings(mesh.vec(0.0, -1.0, 0.0), mesh.vec(8.0, 7.0, 8.0))
+	s.cell = 0.5
+	s.step = 0.25
+	s.climb = 0.5
+	return s
+}
+
+fn _length(g: Ground, from, to: mesh.Vec) -> f64 {
+	let q = mesh.query()
+	q.margin = 0.0
+	if let w = mesh.path(g.mesh, from, to, q) { return w.cost }
+	return -1.0
+}
+
+test "a wall comes and goes" {
+	let g = ground(_small(), _plate(0.0, 0.0, 8.0, 8.0, 0.0), [])?
+	let a = mesh.vec(1.75, 0.0, 4.0)
+	let b = mesh.vec(6.25, 0.0, 4.0)
+	assert _length(g, a, b)==4.5
+	assert mesh.locate(g.mesh, mesh.vec(0.25, 0.0, 4.0), 1.0)==none
+	let wall = Box { low: mesh.vec(3.75, -1.0, 0.0), high: mesh.vec(4.25, 1.0, 6.0), area: -1 }
+	let id = put(g, wall)??-1
+	update(g)
+	assert _length(g, a, b)>6.0
+	assert move(g, id, Box { low: wall.low, high: mesh.vec(4.25, 1.0, 8.0), area: -1 })
+	update(g)
+	assert _length(g, a, b)==-1.0
+	assert erase(g, id)&&!erase(g, id)
+	update(g)
+	assert _length(g, a, b)==4.5
+}
+
+test "ramps and drops" {
+	let low = mesh.vec(4.0, 0.0, 0.0)
+	let floors = _plate(0.0, 0.0, 4.0, 8.0, 0.0)
+	for t in _plate(6.0, 0.0, 8.0, 8.0, 2.0) { push(floors, t) }
+	let s = _small()
+	s.radius = 0.0
+	s.climb = 1.0
+	let a = mesh.vec(1.0, 0.0, 4.0)
+	let b = mesh.vec(7.0, 2.0, 4.0)
+	assert _length(ground(s, floors, [])?, a, b)==-1.0
+	push(floors, Triangle { a: low, b: mesh.vec(4.0, 0.0, 8.0), c: mesh.vec(6.0, 2.0, 8.0), area: 0 })
+	push(floors, Triangle { a: low, b: mesh.vec(6.0, 2.0, 0.0), c: mesh.vec(6.0, 2.0, 8.0), area: 0 })
+	assert _length(ground(s, floors, [])?, a, b)==6.0
+	s.slope = 0.9
+	assert _length(ground(s, floors, [])?, a, b)==-1.0
+}
+
+test "new triangles and wrong settings" {
+	let s = _small()
+	let g = ground(s, _plate(0.0, 0.0, 8.0, 4.0, 0.0), [])?
+	assert mesh.locate(g.mesh, mesh.vec(4.0, 0.0, 6.0), 1.0)==none
+	assert rebuild(g, _plate(0.0, 0.0, 8.0, 8.0, 0.0), crowd.vec(0.0, 3.0), crowd.vec(8.0, 8.0))
+	update(g)
+	assert mesh.locate(g.mesh, mesh.vec(4.0, 0.0, 6.0), 1.0)!=none
+	assert put(g, Box { low: s.low, high: s.high, area: 63 })==none
+	s.cell = 0.0
+	assert ground(s, [], [])==none
+}
