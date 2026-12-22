@@ -1,0 +1,49 @@
+// A function with a region of its own calls others in a loop: their variables must not touch the number of its region
+//> 27000
+struct Node {
+	id: int
+	next: Node?
+}
+
+struct World {
+	a: Node?
+	m: {int: int}
+}
+
+fn see(k: int) -> int {
+	let a = k-k
+	let b = a*2
+	let c = a*3
+	let d = a*4
+	let e = a*5
+	let f = a*6
+	let g = a*7
+	let h = a*8
+	return a+b+c+d+e+f+g+h+k
+}
+
+fn digest(w: World) -> int {
+	var sum = 0
+	for k in keys(w.m) {
+		sum += see(k)
+	}
+	return sum
+}
+
+fn drop_first(w: World) {
+	if let d = w.a {
+		w.a = d.next
+		delete d
+	}
+}
+
+fn main() {
+	let w = World { a: none, m: { 2: 1, 7: 1 } }
+	var sum = 0
+	for i in 0..3000 {
+		w.a = Node { id: i, next: w.a }
+		drop_first(w)
+		sum += digest(w)
+	}
+	print(sum)
+}

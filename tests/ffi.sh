@@ -43,7 +43,7 @@ done
 for mode in "run" "run --interpret" "build" "build --release"; do
     if [ "${mode%% *}" = run ]; then "$fledge" $mode structs/delete.fdg > "$dir/out" 2>&1
     else "$fledge" $mode structs/delete.fdg -o "$dir/st" > "$dir/log" 2>&1 && "$dir/st" > "$dir/out" 2>&1; fi
-    [ "$(head -1 "$dir/out")" = 4004001 ] && grep -q FDG1035 "$dir/out" || { fail "$mode structs/delete"; cat "$dir/out"; }
+    [ "$(head -1 "$dir/out")" = 4004001.0 ] && grep -q FDG1035 "$dir/out" || { fail "$mode structs/delete"; cat "$dir/out"; }
 done
 # a file of the program comes before the standard module of that name
 [ "$("$fledge" run shadow/main.fdg)" = 7 ] && [ "$("$fledge" run --interpret shadow/main.fdg)" = 7 ] || fail "shadow"

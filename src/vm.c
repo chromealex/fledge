@@ -118,16 +118,16 @@ typedef struct {
 typedef struct vm_frames { frame *frames; size_t cap, top; int64_t fuel; } vm_frames;
 void fvm_frames_free(vm_frames *f) { free(f->frames); }
 
-// how a function that is not only TIDY begins and ends; its last register holds the number of its region, or how many there were
+// how a function that is not only TIDY begins and ends; the register tidy >> 8 holds the number of its region, or how many there were
 enum { TIDY = 1, TIDY_POOL = 2, TIDY_DEL = 4, TIDY_OUT = 8 };
 static __attribute__((noinline)) void tidy_in(const fvm_code *c, V *r) {
     if (c->tidy & TIDY_POOL) tn_objc_pool();
-    if (c->tidy & TIDY_DEL) r[c->frame - 1] = tn_del_in();
-    if (c->tidy & TIDY_OUT) r[c->frame - 1] = tn_del_depth();
+    if (c->tidy & TIDY_DEL) r[c->tidy >> 8] = tn_del_in();
+    if (c->tidy & TIDY_OUT) r[c->tidy >> 8] = tn_del_depth();
 }
 static __attribute__((noinline)) void tidy_out(const fvm_code *c, const V *r, void *mark) {
     if (c->tidy & TIDY) tn_release(mark);
-    if (c->tidy & (TIDY_DEL | TIDY_OUT)) tn_del_out((int64_t)r[c->frame - 1]);
+    if (c->tidy & (TIDY_DEL | TIDY_OUT)) tn_del_out((int64_t)r[c->tidy >> 8]);
 }
 #define TIDY_END() do { if (c->tidy == TIDY) tn_release(mark); else if (c->tidy) tidy_out(c, r, mark); } while (0)
 // a round or the end of a loop that frees: see I::Rel in vm.rs

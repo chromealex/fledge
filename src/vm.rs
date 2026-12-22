@@ -263,7 +263,10 @@ pub(super) fn compile(c: &mut C, i: usize) -> Option<Box<Code>> {
     grow.sort();
     let n = f.locals.len().max(f.nparams);
     c.own = grow.iter().enumerate().map(|(k, id)| (*id, n + k)).collect();
-    let nlocals = n + grow.len();
+    // A program with `delete` keeps the number of a function's region behind the variables, see tidy_in in vm.c: the
+    // registers after those are also the first ones of the functions it calls.
+    let region = n + grow.len();
+    let nlocals = region + p.has_delete() as usize;
     let before = c.leaves;
     let tidy = c.facts.tidy[i];
     let mut b = Bc {
@@ -287,15 +290,16 @@ pub(super) fn compile(c: &mut C, i: usize) -> Option<Box<Code>> {
     };
     b.block(&p.funcs[i].body);
     b.emit(I::Ret0);
-    // the register for the number of the region, see tidy_in in vm.c
+    // the function has a region for `delete`, or ends those of its loops
     let del = p.has_delete() && (tidy || b.code.ops.iter().any(|x| matches!(x, I::Mark(..))));
-    b.code.frame += del as usize;
     if b.no || b.c.leaves > before || b.code.frame > R::MAX as usize - 8 {
         return None;
     }
     let mut code = Box::new(b.code);
     code.ins = lower(&code.ops);
-    code.c = CCode { ops: code.ins.as_ptr(), lines: code.lines.as_ptr(), consts: code.consts.as_ptr(), frame: code.frame as u64, tidy: tidy as u64 | ((tidy && c.facts.objc(i)) as u64) << 1 | ((tidy && del) as u64) << 2 | ((!tidy && del) as u64) << 3, rust: &*code };
+    let more = ((tidy && c.facts.objc(i)) as u64) << 1 | ((tidy && del) as u64) << 2 | ((!tidy && del) as u64) << 3;
+    let tidy = tidy as u64 | more | if more != 0 { (region as u64) << 8 } else { 0 };
+    code.c = CCode { ops: code.ins.as_ptr(), lines: code.lines.as_ptr(), consts: code.consts.as_ptr(), frame: code.frame as u64, tidy, rust: &*code };
     if std::env::var_os("FLEDGE_DUMP").is_some() {
         eprintln!("fn {} ({} registers, {} bytes an instruction)", p.funcs[i].name, code.frame, std::mem::size_of::<I>());
         for (k, op) in code.ops.iter().enumerate() {

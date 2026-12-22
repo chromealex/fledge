@@ -10,9 +10,9 @@ extern fn rect_of(x: f64, y: f64, w: f64, h: f64) -> Rect
 
 fn main() {
 	var last: Rect? = none
-	var sum = 0.0
+	var sum: f64 = 0.0
 	for i in 0..2000 {
-		let r = rect_of(float(i), 2.0, 3.0, 4.0)
+		let r = rect_of(f64(i), 2.0, 3.0, 4.0)
 		sum += r.origin.x+r.size.h
 		if let old = last {
 			sum += old.origin.x
