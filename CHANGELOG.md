@@ -102,6 +102,13 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   a function of an interface goes with those of its `impl`s. `fledge query type FILE:LINE:COL` gives the type of what
   stands there and where it is defined. Both are tools of `fledge mcp` too.
 - `fledge fix` no longer changes files of fetched packages.
+- Experimental: `fledge init` starts a program (fledge.toml, main.fdg with a test, .gitignore, AGENTS.md); `fledge doctor` tells what
+  this machine has for Fledge and what is missing; `fledge completion bash|zsh|fish|powershell`.
+- Experimental: `fledge test --filter TEXT`, `--in FILE` and `--list`; `--coverage` lists the lines that did not run, `--lcov OUT`
+  writes them for coverage tools.
+- Experimental: `fledge profile` runs a program and tells where its processor time went, by function and line, with
+  files for speedscope.app (`-o x.json`), Perfetto and the Chrome trace viewer (`-o x.trace.json`) and flame graphs
+  (spec/profile.md).
 - `fledge run --interpret` and `test --interpret`: a bytecode interpreter that makes no machine code; also for
   `eval`, `repl` and `watch`.
 - `fledge eval`, `fledge repl` and `fledge watch`.
