@@ -195,7 +195,8 @@ The trial on `claude/selfhost-probe` stays separate. Do not merge it into 1.0.
   compile errors. The fix for two exported types of one name is in main.
 - Shaders: 1,034 of 1,039 blocks use only features Fledge has, 5 are left out by decision. 64 are ported and valid, 25
   compared with the originals on Metal.
-- The engine's repository is read-only, and its code never goes into this repository.
+- The engine's repository is read-only. Its algorithm libraries, rewritten in Fledge, may go into this repository with the
+  MIT author line (owner, 22 Dec): packages/. All other code of the engine stays out.
 
 ## Waiting on the owner
 
