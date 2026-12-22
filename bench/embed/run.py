@@ -3,7 +3,10 @@
 game-script work. Builds host.c once per engine, runs each workload in a fresh process (best of N runs), checks
 that all engines computed the same, and prints a markdown table of times and one of peak memory.
 
-    python3 bench/embed/run.py [N] [--lib target/release/libfledge.a]
+    python3 bench/embed/run.py [N] [--lib LIBRARY]
+
+It measures the libfledge.a that tools/embed_lib.sh makes from target/release/libfledge.a, the one tools/dist.sh
+packs for C programs (on macOS its code in the order of tools/fledge.order); --lib measures another.
     python3 bench/embed/run.py 11 --compare target/libfledge-before.a
 
 The comparison alternates the order of the two Fledge builds. It prints medians, for tuning only.
@@ -89,11 +92,12 @@ def main():
     n = int(args[0]) if args and args[0].isdigit() else 3
     if n < 1:
         sys.exit("need at least one run")
-    lib = os.path.join(ROOT, "target", "release", "libfledge.a")
-    if "--lib" in args:
-        lib = args[args.index("--lib") + 1]
+    lib = args[args.index("--lib") + 1] if "--lib" in args else None
     compare = args[args.index("--compare") + 1] if "--compare" in args else None
     with tempfile.TemporaryDirectory() as tmp:
+        if lib is None:
+            lib = os.path.join(tmp, "libfledge.a")
+            subprocess.run(["bash", os.path.join(ROOT, "tools", "embed_lib.sh"), lib], check=True)
         engines = build(tmp, lib, compare)
         samples = measure(engines, n)
     if compare:
