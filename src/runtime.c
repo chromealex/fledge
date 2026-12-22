@@ -1755,8 +1755,10 @@ TN void tn_side_enter(tn_side *s) {
     if (c) tn_spare = c->before;
     else {
         size_t size = (size_t)1 << 20;
-        if (!(c = malloc(size))) tn_panic(10, 0, 0, 0);
-        c->end = (char *)c + size;
+        if (!(c = tn_gspare_take(0))) {
+            if (!(c = malloc(size))) tn_panic(10, 0, 0, 0);
+            c->end = (char *)c + size;
+        }
         TN_POISON(c + 1, c->end - (char *)(c + 1)); // a spare chunk is poisoned already
     }
     c->before = tn_now_chunk;
@@ -9452,6 +9454,7 @@ struct tn_loop {
     tn_co *now;                    // runs
     tn_co *asleep, *idle, *ready, *ready_last;
     int64_t nasleep, nidle, n;
+    int64_t rest;                  // so many of `idle` were not needed since tn_loop_tidy, the last ones
     int64_t due;                   // no coroutine that sleeps is due before this
     tn_co *remote;                 // atomic: woken by tn_sleeper_wake, newest first
 };
@@ -9560,7 +9563,10 @@ static int tn_loop_go(tn_loop *l, tn_co *c) {
 TN int32_t tn_loop_run(void (*f)(void *), void *arg) {
     tn_loop *l = tn_loop_now;
     tn_co *c = l ? l->idle : 0;
-    if (c) { l->idle = c->next; l->nidle--; c->next = 0; }
+    if (c) {
+        l->idle = c->next; c->next = 0;
+        if (--l->nidle < l->rest) l->rest = l->nidle;
+    }
     else {
         if (l && l->n < TN_LOOP_MOST && (c = tn_co_make(f, arg, TN_LOOP_STACK))) { c->loop = l; l->n++; }
         else if (l && l->nasleep) return -1;
@@ -9590,6 +9596,31 @@ static void tn_loop_remote(tn_loop *l) {
         if (c->waits == TN_CO_WAKE && __atomic_load_n(&c->woken, __ATOMIC_SEQ_CST)) tn_loop_ready(l, c, 1);
     }
 }
+// Keeps `most` of the ended coroutines, those that ended last, and the spare chunks of about as many.
+static void tn_loop_keep(tn_loop *l, int64_t most) {
+    tn_co **p = &l->idle;
+    for (int64_t i = 0; *p && i < most; i++) p = &(*p)->next;
+    while (*p) {
+        tn_co *c = *p;
+        if (__atomic_load_n(&c->queued, __ATOMIC_SEQ_CST)) { p = &c->next; continue; }
+        *p = c->next;
+        l->nidle--; l->n--;
+        tn_co_free(c);
+    }
+    tn_chunk **s = &tn_spare;
+    for (int64_t i = 0; *s && i < most; i++) s = &(*s)->before;
+    for (tn_chunk *c = *s, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
+    *s = 0;
+}
+// About once a second: gives back what was not needed since the last time. Else each thread would keep the stacks and
+// chunks of the most requests it ever had at once.
+TN void tn_loop_tidy(void) {
+    tn_loop *l = tn_loop_now;
+    if (!l) return;
+    int64_t most = l->nidle - l->rest;
+    tn_loop_keep(l, most < 2 ? 2 : most);
+    l->rest = l->nidle;
+}
 // Lets the coroutines go on that are ready or whose time is up. Gives how many ms the loop may wait for events, at most `most`.
 TN int64_t tn_loop_turn(int64_t most) {
     tn_loop *l = tn_loop_now;
@@ -9612,20 +9643,7 @@ TN int64_t tn_loop_turn(int64_t most) {
         c->next = 0;
         tn_loop_go(l, c);
     }
-    int less = l->nidle > TN_LOOP_IDLE;
-    for (tn_co **p = &l->idle; l->nidle > TN_LOOP_IDLE && *p;) {
-        tn_co *c = *p;
-        if (__atomic_load_n(&c->queued, __ATOMIC_SEQ_CST)) { p = &c->next; continue; }
-        *p = c->next;
-        l->nidle--; l->n--;
-        tn_co_free(c);
-    }
-    if (less) { // after many at once: nor keep more of the memory they had
-        tn_chunk **p = &tn_spare;
-        for (int i = 0; *p && i < TN_LOOP_IDLE; i++) p = &(*p)->before;
-        for (tn_chunk *c = *p, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
-        *p = 0;
-    }
+    if (l->nidle > TN_LOOP_IDLE) tn_loop_keep(l, TN_LOOP_IDLE); // after many at once
     if (l->ready || __atomic_load_n(&l->remote, __ATOMIC_SEQ_CST)) return 0;
     if (l->due == INT64_MAX) return most;
     int64_t left = (l->due - tn_monotonic() + 999999) / 1000000;
