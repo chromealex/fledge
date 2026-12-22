@@ -7,6 +7,9 @@
 cd "$(dirname "$0")/.." || exit 1
 fledge=${1:-target/release/fledge}
 [ "$(uname -s)" = Darwin ] || { echo "SKIP link_order.sh: the order file is for the linker of macOS"; exit 0; }
+# the names hold a hash of the rustc for one processor. Ask the binary: `uname -m` says x86_64 in a shell under Rosetta
+archs=$(lipo -archs "$fledge") || { echo "FAIL link_order.sh: lipo cannot read $fledge"; exit 1; }
+case "$archs" in *arm64*) ;; *) echo "SKIP link_order.sh: $fledge is not for arm64, and tools/fledge.order is written for arm64"; exit 0 ;; esac
 [ -f tools/fledge.order ] || { echo "SKIP link_order.sh: no tools/fledge.order"; exit 0; }
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 nm "$fledge" 2> /dev/null | awk '{ print $NF }' | sort -u > "$tmp/have"

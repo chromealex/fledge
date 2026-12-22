@@ -1,6 +1,7 @@
 #!/bin/bash
 # `delete x` (spec/delete.md): the programs of tests/delete in every mode. A line `//> TEXT` is a line of the output,
-# `//> FDGxxxx LINE` the runtime error that ends the program. `// memory: N` is the most MB it may take.
+# `//> FDGxxxx LINE` the runtime error that ends the program. `// memory: N` is the most MB it may take,
+# `// modes: ...` names the modes that can run it, if not all.
 # Usage: tests/delete.sh [path to fledge] [name of a program ...]
 cd "$(dirname "$0")/.." || exit 1
 fledge=${1:-target/release/fledge}; shift
@@ -15,7 +16,8 @@ code='s/.*"runtime_error":{"code":"\(FDG[0-9]*\)".*"at":"\([0-9]*\)".*/\1 \2/; s
 for f in "${files[@]}"; do
     n=$(basename "$f" .fdg)
     sed -n 's|^//> ||p' "$f" > "$tmp/want"
-    for mode in run interpret build release; do
+    modes=$(sed -n 's|^// modes: ||p' "$f")
+    for mode in ${modes:-run interpret build release}; do
         case $mode in
             run) run=("$fledge" run "$f") ;;
             interpret) run=("$fledge" run --interpret "$f") ;;

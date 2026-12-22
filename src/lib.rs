@@ -43,10 +43,13 @@ pub mod cret;
 #[cfg(not(target_family = "wasm"))]
 pub mod jit;
 pub mod interp;
+pub(crate) mod lean;
 pub mod lexer;
 pub mod lift;
 pub mod links;
 pub mod lint;
+#[cfg(not(target_family = "wasm"))]
+pub mod lite;
 pub mod loop_ranges;
 pub mod lsp;
 pub mod mcp;

@@ -304,6 +304,10 @@ fn main() {
         println!("{}", version());
         return;
     }
+    if let Some(c) = fledge::lite::command(&args) {
+        fledge::lite::hand_over(&args);
+        fledge::lite::run(c)
+    }
     if let Some(cmd @ ("eval" | "repl" | "watch")) = args.first().and_then(|a| a.to_str()) {
         return tools(cmd, &args[1..]);
     }
@@ -574,6 +578,7 @@ fn main() {
         fledge::hot::compiling();
     }
     let mut files = read(file, &HashMap::new());
+    files.lean = cmd == "run" && interpret && !hot && !fledge::profile::on();
     let hot = hot.then(|| (file, fledge::hot::texts(&files)));
     // spec/contracts.md: a release build keeps only `requires` unless asked for all
     files.contracts = if no_contracts { 0 } else if release && !all_contracts { 1 } else { 2 };

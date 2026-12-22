@@ -41,9 +41,9 @@ def entry_text(e):
 
 
 def lock():
-    """(name, version) of every crate in Cargo.lock except our own"""
+    """(name, version) of every crate in Cargo.lock except our own two"""
     ps = re.findall(r'\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"', read("Cargo.lock"))
-    return sorted(p for p in ps if p[0] != "fledgelang")
+    return sorted(p for p in ps if p[0] not in ("fledgelang", "fledge-build-id"))
 
 
 def metadata():
@@ -70,7 +70,7 @@ def linked(meta):
             continue
         seen.add(i)
         todo += [d["pkg"] for d in nodes[i]["deps"] if d["pkg"] not in macro and any(k["kind"] is None for k in d["dep_kinds"])]
-    return seen - {meta["resolve"]["root"]}
+    return seen - {p["id"] for p in meta["packages"] if p["source"] is None}
 
 
 WANT = [  # of several licences to choose from, the first one whose text the crate has
@@ -133,7 +133,7 @@ def crates(index, meta):
     by_name = {p["name"]: p for p in meta["packages"]}
     ids, groups, build = linked(meta), {}, []
     for p in sorted(meta["packages"], key=lambda p: (p["name"], p["version"])):
-        if p["id"] == meta["resolve"]["root"]:
+        if p["source"] is None:  # our own
             continue
         who = f"{p['name']} {p['version']}"
         if p["id"] not in ids:

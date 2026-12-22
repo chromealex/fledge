@@ -1,0 +1,115 @@
+// A handler that waits and goes on: what it deleted before stays deleted, and no request gets a place of another one
+// modes: run build release
+//> FDG1035 69
+//> 40 right, 0 wrong
+//> 500
+//> 40 right, 0 wrong
+use http
+use time
+
+struct Item {
+	id: int
+	name: str
+	next: Item?
+}
+
+struct Other {
+	a: long
+	b: long
+	c: long
+	d: long
+	e: long
+	f: long
+}
+
+fn build(from: int, n: int) -> Item? {
+	var top: Item? = none
+	for i in 0..n {
+		top = Item { id: from+i, name: $"item {from+i}", next: top }
+	}
+	return top
+}
+
+// deletes every second item
+fn thin(top: Item?) {
+	var at = top
+	while true {
+		if let x = at {
+			if let y = x.next {
+				x.next = y.next
+				delete y
+			}
+			at = x.next
+		} else {
+			break
+		}
+	}
+}
+
+fn total(top: Item?) -> int {
+	var sum = 0
+	var at = top
+	while true {
+		if let x = at {
+			assert x.name==$"item {x.id}"
+			sum += x.id
+			at = x.next
+		} else {
+			break
+		}
+	}
+	return sum
+}
+
+fn held(n: int) -> int {
+	let x = Item { id: n, name: "x", next: none }
+	let same = x
+	delete x
+	time.sleep(2)
+	return same.id
+}
+
+fn answer(r: http.Request) -> http.Response {
+	let n = int(http.query(r, "n"))
+	if r.path=="/held" { return http.text(200, str(held(n))) }
+	let top = build(n, 100)
+	thin(top)
+	// data of another type, where a place of an earlier request might be
+	let others = map(range(0, 200), i => Other { a: 7, b: 7, c: 7, d: 7, e: 7, f: long(i) })
+	time.sleep(1+n%5)
+	let more = build(n+1000, 100)
+	thin(more)
+	time.sleep(n%3)
+	for i in 0..200 {
+		assert others[i].a+others[i].b+others[i].c+others[i].d+others[i].e==35&&others[i].f==long(i)
+	}
+	return http.text(200, str(total(top)+total(more)))
+}
+
+fn ask(port: int, i: int) -> bool {
+	// items n+99, n+97, ... n+1 and the same from n+1000 on are left
+	let want = 100*i+2500*2+50*1000
+	if let r = http.get($"http://127.0.0.1:{port}/list?n={i}") { return r.status==200&&r.body==str(want) } else { return false }
+}
+
+fn all(port: int) {
+	var ok = 0
+	for k in 0..5 {
+		let ts = map(range(0, 8), i => spawn ask(port, k*8+i))
+		for t in ts {
+			ok += wait(t) ? 1 : 0
+		}
+	}
+	print($"{ok} right, {40-ok} wrong")
+}
+
+fn main() {
+	let o = http.options()
+	o.threads = 2
+	let s = http.start_with(0, o, answer)?
+	let port = s.port
+	all(port)
+	if let r = http.get($"http://127.0.0.1:{port}/held?n=5") { print(r.status) } else e { print(e) }
+	all(port)
+	http.stop(s)
+}

@@ -12,7 +12,7 @@
 #                xcrun notarytool store-credentials fledge-notary --apple-id APPLE_ID --team-id 2CGDESX4ZX
 #              FLEDGE_SIGN_TEAM       team ID (default 2CGDESX4ZX)
 #
-# Per archive: unpack, `codesign --force --options runtime --timestamp` the binary with tools/fledge.entitlements:
+# Per archive: unpack, `codesign --force --options runtime --timestamp` fledge and fledge-interp with tools/fledge.entitlements:
 # allow-jit and allow-unsigned-executable-memory, as `fledge run` and `test` compile to memory (Cranelift; under the
 # hardened runtime without them the kernel kills fledge, exit 137); disable-library-validation, as `run` loads
 # Homebrew libraries (libcurl, OpenSSL, SDL2), `link` libraries and `run --hot` libraries not signed by this team.
@@ -98,9 +98,11 @@ for a in "${archives[@]}"; do
     run tar -xzf "$dir/$file" -C "$work"
     [ -n "$dry" ] || file "$bin" | grep -q Mach-O || { echo "sign_macos: $bin is not a Mach-O binary" >&2; exit 1; }
 
-    run bash "$root/tools/macos_min.sh" "$bin"
-    run codesign --force --options runtime ${ts[@]+"${ts[@]}"} --entitlements "$ent" --sign "$identity" "$bin"
-    run codesign --verify --strict --verbose=2 "$bin"
+    for b in "$bin" "$bin-interp"; do
+        run bash "$root/tools/macos_min.sh" "$b"
+        run codesign --force --options runtime ${ts[@]+"${ts[@]}"} --entitlements "$ent" --sign "$identity" "$b"
+        run codesign --verify --strict --verbose=2 "$b"
+    done
     if [ -z "$dry" ]; then
         info=$(codesign -d --verbose=4 "$bin" 2>&1)
         echo "$info" | grep -E '^(Authority|TeamIdentifier|Timestamp|CodeDirectory)' || true
@@ -112,6 +114,7 @@ for a in "${archives[@]}"; do
             { "$bin" --version 2>&1 || true; } | head -1
             printf 'fn main() {\n\tprint("signed ok")\n}\n' > "$tmp/hello.fdg"
             [ "$("$bin" run "$tmp/hello.fdg")" = "signed ok" ] || { echo "sign_macos: fledge run fails when signed" >&2; exit 1; }
+            [ "$("$bin" run --interpret "$tmp/hello.fdg")" = "signed ok" ] || { echo "sign_macos: fledge run --interpret fails when signed" >&2; exit 1; }
         else
             echo "(this Mac cannot run $(lipo -archs "$bin"); signature checked only)"
         fi

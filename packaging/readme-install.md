@@ -15,8 +15,9 @@ irm https://raw.githubusercontent.com/chromealex/fledge/main/install.ps1 | iex
 ```
 
 Homebrew: packaging/homebrew/fledge.rb (a formula for a tap). Or download an archive from
-[GitHub releases](https://github.com/chromealex/fledge/releases) and put `fledge` on your PATH: it is one file that
-carries the runtime and the standard modules.
+[GitHub releases](https://github.com/chromealex/fledge/releases) and put `fledge` on your PATH: it
+carries the runtime and the standard modules. `fledge-interp`, beside it or in `../libexec`, is optional: `fledge run --interpret`
+starts it by itself and takes less memory.
 
 The installers put `fledge` in `~/.fledge/bin` (`%USERPROFILE%\.fledge\bin`), check the SHA-256 of the download and
 say how to add it to PATH. `sh -s -- --prefix DIR --version 1.0.0` (or `FLEDGE_INSTALL`, `FLEDGE_VERSION`) picks
