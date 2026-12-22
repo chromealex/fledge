@@ -1467,6 +1467,7 @@ static m_conn *hc_take(const char *key) {
 }
 static void hc_give(m_conn *c) {
     if (c->at < c->n) { m_close(c, 0); return; } // more than the answer came
+    c->at = c->n = 0; // empty: hc_read_head tells by it that a closed kept connection gave no byte of the next answer
     int i = 0;
     while (i < HC_KEPT && hc_kept[i]) i++;
     if (i == HC_KEPT) { m_close(hc_kept[0], 1); memmove(hc_kept, hc_kept + 1, (HC_KEPT - 1) * sizeof *hc_kept); i = HC_KEPT - 1; }
