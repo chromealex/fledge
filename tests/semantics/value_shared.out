@@ -1,0 +1,9 @@
+copy 1 5
+array 7 1 2 9
+map 1 3 4
+shared struct 11 12 1 2
+read out 11 0
+argument 102 2 returned 2 1
+capture 1 50
+array of 1 8 1
+copy of array 7 99
