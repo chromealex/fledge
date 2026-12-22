@@ -307,7 +307,8 @@ Breaking changes wait for 2.0.
 packages/ holds algorithm libraries of the engine rewritten in Fledge (MIT). What is not in main by the end of 30 December
 goes to 1.1, and so do these, which nobody has begun (lines of C++, headers and sources without the GPU twins):
 
-- cutting and breaking triangle meshes: 3,200
+- what geometry/mesh (cutting and breaking meshes, in main on 22 Dec) left out: convex decomposition, the convex hull
+  and oriented box of a piece, random points inside a solid, limits on the number of triangles and pieces
 - puzzles (match-3, flood fill, sliding, Sokoban, constraints): 1,500
 - the rest of the spatial indexes: exact Delaunay triangulation (230) and tetrahedra (530), sparse voxel octree (180), triangle
   BVH (190), octree (110), jump flooding (160), distance fields of meshes (180), visible sets (320), convex parts (170)

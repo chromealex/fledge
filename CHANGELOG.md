@@ -100,7 +100,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 ### Packages of algorithms
 
 Experimental, written in Fledge alone and without capabilities, in packages/ of the repository (not in the index yet):
-grid, noise, graphs, geometry (also cuts and breaks meshes), spatial, planning, sampling, gametree, and linear (vectors, quaternions and matrices of `fixed.Q32`).
+grid, noise, graphs, geometry (also cuts and breaks meshes), spatial, planning, sampling, gametree, linear (vectors, quaternions and matrices of `fixed.Q32`), and navigation (ways on grids, meshes, in three dimensions and over planets; several agents, crowds and flocks).
 
 ### Tools
 
