@@ -2,7 +2,7 @@
 
 Stable: shared or copied, order, loops. EXPERIMENTAL: `value struct` (below).
 
-Tests: sharing.fdg, copies.fdg and order.fdg in tests/semantics, with the same output in every mode
+Tests: sharing.fdg, copies.fdg, order.fdg and value_shared.fdg in tests/semantics, with the same output in every mode
 (tests/semantics.sh).
 
 ## Shared or copied

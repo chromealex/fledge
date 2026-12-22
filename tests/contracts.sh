@@ -148,6 +148,45 @@ for m in "" --interpret; do
     case $out in *'"passed":2'*'"failed":0'*) ;; *) fail "test $m --no-contracts: $out" ;; esac
 done
 
+# an invariant of a struct of another file holds where this file stores into it: through a parameter and an item
+cat > shapes.fdg <<'FLEDGE'
+struct Range {
+	lo: int
+	hi: int
+	invariant lo <= hi
+}
+FLEDGE
+cat > other.fdg <<'FLEDGE'
+use shapes
+
+fn widen(r: shapes.Range) {
+	r.lo -= 1
+}
+
+fn main() {
+	let r = shapes.Range { lo: 1, hi: 3 }
+	widen(r)
+	print(r.lo)
+	let rs = [r]
+	rs[0].lo = 9
+	print(rs[0].lo)
+}
+FLEDGE
+"$fledge" build other.fdg -o other_fast >/dev/null || fail "build other.fdg"
+"$fledge" build --release --contracts=all other.fdg -o other_all >/dev/null || fail "build --release --contracts=all other.fdg"
+for mode in run interpret tree fast all; do
+    case $mode in
+        run) out=$("$fledge" run other.fdg 2>&1) ;;
+        interpret) out=$("$fledge" run --interpret other.fdg 2>&1) ;;
+        tree) out=$(FLEDGE_TREE=1 "$fledge" run --interpret other.fdg 2>&1) ;;
+        *) out=$(./other_$mode 2>&1) ;;
+    esac
+    code=$?
+    [ "$code" = 101 ] && [ "$(printf '%s\n' "$out" | head -1)" = 0 ] &&
+        printf '%s\n' "$out" | grep -qF '"message":"invariant lo <= hi of Range failed: lo = 9, hi = 3","file":"shapes.fdg"' ||
+        fail "invariant of another file, $mode: exit code $code, $out"
+done
+
 # misuse is a compile error
 err() { # code, source
     printf '%s\n' "$2" > e.fdg
