@@ -628,9 +628,13 @@ class Out:
             lw = self.lower_args(arch, items, 2)
             if isinstance(lw, str):
                 return lw
-            cps, args, pre, *_ = lw
+            cps, args, pre, *_, stack = lw
             c_ret = "void" if ret[0] == "void" else ret[1]
-            call = f"{self.ext(['objc.id', 'ptr'] + cps, c_ret)}({', '.join([recv, sel_expr] + args)})"
+            sym = "objc_msgSend"
+            if ret[0] == "value" and ret[2] == "objc.take({})" and not stack:
+                # a +0 object: claimed from the autorelease pool on return, so it is never put there (std/objc.c)
+                sym, ret = "fdg_objc_msg_claim", ("value", ret[1], "objc.own({})")
+            call = f"{self.ext(['objc.id', 'ptr'] + cps, c_ret, sym)}({', '.join([recv, sel_expr] + args)})"
             if ret[0] == "void":
                 return pre + [f"\t{call}"]
             return pre + [f"\treturn {ret[2].format(call)}"]

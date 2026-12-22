@@ -12,6 +12,7 @@ extern fn msg_stret(out: [u64], o: objc.id, s: ptr) = "fdg_objc_msg_stret"
 extern fn msg_range(o: objc.id, s: ptr, loc: u64, n: u64) -> ptr = "objc_msgSend"
 extern fn msg_bytes(o: objc.id, s: ptr, b: [f64], enc: str) -> ptr = "objc_msgSend"
 extern fn msg_size(o: objc.id, s: ptr, w: f64, h: f64) -> ptr = "objc_msgSend"
+extern fn msg_claim(o: objc.id, s: ptr) -> ptr = "fdg_objc_msg_claim"
 
 struct Holder {
 	cur: objc.id
@@ -60,6 +61,33 @@ test "an object that a function returns lives on" {
 	objc.send1(a, "addObject:", objc.nsstr("x"))
 	assert objc.describe(a)!=""
 	c.free(w)
+}
+
+fn claimed_here(slot: ptr) -> long {
+	let s = objc.own(msg_claim(objc.cls("NSMutableString"), objc.sel("string")))
+	init_weak(slot, s)
+	objc.send1(s, "appendString:", objc.nsstr("a text long enough to be no tagged pointer"))
+	return len(objc.text(s))
+}
+
+test "a message whose result is claimed from the autorelease pool: the object is ours" {
+	let slot = c.alloc(8)
+	assert claimed_here(slot)==42
+	assert !alive(slot)
+	// an object that the callee keeps (no autorelease): claimed, it gets one more reference, and loses it again
+	let a = objc.send(objc.cls("NSMutableArray"), "new")
+	let x = objc.send(objc.cls("NSObject"), "new")
+	objc.send1(a, "addObject:", x)
+	let before = objc.retain_count(x)
+	for i in 0..3 {
+		let y = objc.own(msg_claim(a, objc.sel("firstObject")))
+		assert objc.key(y)==objc.key(x)&&objc.retain_count(x)==before+1
+	}
+	assert objc.retain_count(x)==before
+	// nil
+	let e = objc.send(objc.cls("NSArray"), "array")
+	assert objc.is_nil(objc.own(msg_claim(e, objc.sel("firstObject"))))
+	c.free(slot)
 }
 
 test "each loop round releases its objects" {
