@@ -3,6 +3,7 @@
 // cannot give a handler to C, so tests/data.sh runs this with `fledge run` and both builds; argument: the url file.
 use postgres
 use http
+use time
 
 fn answer(db: postgres.Db, r: http.Request) -> http.Response {
 	let k = long(http.query(r, "k"))
@@ -44,6 +45,60 @@ fn client(port: int, from: int) -> long {
 	return total
 }
 
+// A request that waits for the server: on one thread of http.serve the others go on meanwhile (std/postgres.c waits
+// without the thread there), also for a connection of a pool smaller than the requests.
+fn slow(db: postgres.Db, r: http.Request) -> http.Response {
+	if r.path!="/slow" { return answer(db, r) }
+	if let rs = postgres.rows(db, "select pg_sleep(0.2), 1", []) {
+		return http.text(200, str(len(rs)))
+	} else e {
+		return http.text(500, e)
+	}
+}
+
+fn get_slow(port: int) -> int {
+	if let a = http.get($"http://127.0.0.1:{port}/slow") { return a.status==200 ? 1 : 0 }
+	return 0
+}
+
+fn check_one_thread(url: str) -> bool! {
+	let db = postgres.open_pool(url, 4)?
+	let o = http.options()
+	o.threads = 1
+	let s = http.start_with(0, o, r => slow(db, r))?
+	// the same answers as on many threads
+	let tasks: [task[long]] = []
+	for t in 0..8 {
+		push(tasks, spawn client(s.port, t*25))
+	}
+	var total: long = 0
+	var want: long = 0
+	for t in 0..8 {
+		total += wait(tasks[t])
+		for i in 0..25 {
+			want += 2*long((t*25+i)%50)
+		}
+	}
+	// 16 requests of 0.2 s on 4 connections: 0.8 s, where one after the other would take 3.2 s
+	let start = time.monotonic()
+	let waiting: [task[int]] = []
+	for _ in 0..16 {
+		push(waiting, spawn get_slow(s.port))
+	}
+	var ok = 0
+	for t in waiting {
+		ok += wait(t)
+	}
+	let ms = (time.monotonic()-start)/1000000
+	http.stop(s)
+	postgres.close(db)
+	if ok!=16||ms>2000 {
+		print($"{ok} of 16 slow requests in {ms} ms")
+		return false
+	}
+	return total==want
+}
+
 fn main() {
 	let db = postgres.open(trim(read_file(args()[0])))?
 	postgres.run(db, "drop table if exists nums; create table nums(k int primary key, v int)", [])?
@@ -65,5 +120,5 @@ fn main() {
 	}
 	http.stop(s)
 	postgres.close(db)
-	print(total==want)
+	print(total==want&&check_one_thread(trim(read_file(args()[0])))?)
 }
