@@ -1,0 +1,51 @@
+// Functions that end early with `?` in the middle of an expression, while a variable holds a node from a list.
+// Owner of a node: the field `top` or the `next` of the node above it; after `take`, nobody.
+struct Node {
+	id: int
+	next: Node?
+}
+
+struct Stack {
+	top: Node?
+}
+
+fn risky(x: int) -> int? {
+	return x%7==0 ? none : x
+}
+
+fn take(s: Stack) -> Node? {
+	if let n = s.top {
+		s.top = n.next
+		n.next = none
+		return n
+	}
+	return none
+}
+
+fn work(s: Stack, x: int) -> int? {
+	for i in 0..2 {
+		s.top = Node { id: x+i, next: s.top }
+	}
+	let one = take(s)
+	assert risky(x)?+risky(x+1)?>=0
+	let two = take(s)
+	var sum = max(risky(x+2)?, 0)
+	if risky(x+3)?>0 {
+		sum += risky(x+4)?
+	}
+	if let n = one { sum += n.id }
+	if let n = two { sum += n.id }
+	return sum
+}
+
+fn main() {
+	let s = Stack { top: none }
+	var sum: long = 0
+	for i in 0..int(args()[0]) {
+		sum += work(s, i)??1
+		if i%7==0 {
+			let rest = take(s)
+		}
+	}
+	print(sum)
+}
