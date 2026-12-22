@@ -1,5 +1,7 @@
 # json: reading and writing JSON
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 `use json`. Reads straight into your structs, or into `json.Value` when the shape is not known.
 
 | Call | Result |

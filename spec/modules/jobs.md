@@ -1,5 +1,7 @@
 # jobs: work later or regularly
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Runs a function of yours later, or again and again, on one scheduler thread of its own, while the program does
 other things (for example `http.serve`). Tasks run one after the other, each with its own memory; how threads work:
 spec/concurrency.md.

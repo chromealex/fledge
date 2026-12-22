@@ -48,7 +48,7 @@ test "total adds prices" {
 
 ## What it has
 
-Parts marked *experimental* may still change in 1.x. `fledge spec stability` lists them all ([spec/stability.md](spec/stability.md)).
+Only the core of the language is stable in 1.0; the standard modules, the command line and the C ABI are experimental too. Parts marked *experimental* may still change in 1.x. `fledge spec stability` lists them all ([spec/stability.md](spec/stability.md)).
 
 **The language**
 
@@ -317,8 +317,8 @@ Every table and how it was measured: [bench/README.md](bench/README.md). Every r
 
 Version 1.0 is being finished. The compiler is written in Rust; one written in Fledge is planned for 1.1.
 
-Compatibility: what 1.x promises not to break (language, standard modules, the command line and its JSON, FDG
-codes), what is experimental, deprecation and editions are in [COMPATIBILITY.md](COMPATIBILITY.md)
+Compatibility: what 1.x promises not to break (the core of the language and FDG codes; the standard modules, the
+command line and the C ABI are experimental in 1.0), what is experimental, deprecation and editions are in [COMPATIBILITY.md](COMPATIBILITY.md)
 (`fledge spec compatibility`); the list of stable and experimental parts is `fledge spec stability`.
 
 Licence: MIT ([LICENSE](LICENSE)). The work of others in Fledge is listed in [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES);

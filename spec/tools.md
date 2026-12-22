@@ -1,5 +1,7 @@
 # Commands for quick work
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 ## Scripts
 
 `fledge FILE ARGS` is `fledge run FILE ARGS`. A file may start with the line `#!/usr/bin/env fledge`;

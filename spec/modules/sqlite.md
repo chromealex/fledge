@@ -1,5 +1,7 @@
 # sqlite: a database in a file
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 `use sqlite`. SQLite through libsqlite3. Every call that can fail returns `T!` (see spec/errors.md).
 
 | Call | Result |

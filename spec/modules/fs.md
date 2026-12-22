@@ -1,5 +1,7 @@
 # fs: folders, paths, copies, file details
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 `use fs`. Whole files: built-ins `read_file`, `write_file` (a failure stops the program), `file_exists`.
 
 | Call | Result |

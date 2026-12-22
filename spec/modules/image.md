@@ -1,5 +1,7 @@
 # image: PNG and JPEG pictures
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Read, write, scale, cut and combine pictures. Decoding and encoding come from stb_image (vendored); PNG files are
 written by Fledge's own encoder, which looks for repeated parts only where a short trial finds them: 4 to 10 times as
 fast as zlib at level 2 on photos, about 2 times on text and user interfaces. Files were at most 1.15 times as

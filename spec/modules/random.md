@@ -1,5 +1,7 @@
 # random
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Random numbers, choice and shuffle: `use random`. Not for passwords or keys: use `crypto.token` for those.
 
 | Call | Result |

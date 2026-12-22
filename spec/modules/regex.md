@@ -1,5 +1,7 @@
 # regex
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Patterns in text: `use regex`. Linear time, as in RE2 and Rust. Each pattern is compiled once.
 
 | Call | Result |

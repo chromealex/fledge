@@ -1,5 +1,7 @@
 # crypto: hashes, passwords, tokens, signing, encryption
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 `use crypto`. Passwords, signatures and encryption come from libsodium; SHA-256 and BLAKE2b are std/crypto.c
 (SHA-256 with the SHA instructions of the processor, if any), tested against libsodium. Calls that can fail return `T!`.
 Data and keys are `str`, which may hold any byte. Hashes come as lower-case hex.
