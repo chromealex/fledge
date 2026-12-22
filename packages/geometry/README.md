@@ -1,7 +1,7 @@
 # geometry
 
 Geometry in [Fledge](https://github.com/chromealex/fledge): hulls, triangulation, clipping, Voronoi cells, rays,
-shapes that meet or move, and how far apart or how deep in each other convex bodies are.
+shapes that meet or move, how far apart or how deep in each other convex bodies are, and meshes cut or broken to pieces.
 The results are the same on every machine, also those with f64. The package requests no capabilities.
 
 ```fdg
@@ -66,4 +66,32 @@ at any angle).
 
 Start with a tolerance of 1e-7 and 64 rounds.
 
-Run `fledge test` on `geometry.fdg`, `plane.fdg`, `space.fdg` and `convex.fdg` to check the package. MIT license.
+`use geometry/mesh`: triangles that share points. `mesh(points, corners)` makes one; each triangle also has a mark, such
+as its material, and each point may have values, such as its place in a texture, which are mixed where an edge is cut.
+
+| | Result |
+|---|---|
+| `cut(m, plane, mark)` | both parts, closed at the cut with triangles of that mark; `front` gives one part |
+| `shatter(m, sites, mark)` | the piece around each site (Voronoi cells) |
+| `glass(pane, at, rings, spokes, jitter, seed)` | sites that break a pane as a blow at `at` does |
+| `parts(m)` | the connected parts |
+| `mass(m)` | volume, area, center and moments of inertia |
+| `faults(m)` | open edges, crowded edges and flat triangles |
+
+```fdg
+use geometry/mesh
+use geometry/space
+
+fn main() {
+	let points = [space.vec(0.0, 0.0, 0.0), space.vec(1.0, 0.0, 0.0), space.vec(0.0, 1.0, 0.0), space.vec(0.0, 0.0, 1.0)]
+	let corner = mesh.mesh(points, [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3])
+	let level = space.Plane { point: space.vec(0.0, 0.0, 0.5), normal: space.vec(0.0, 0.0, 1.0) }
+	if let top = mesh.front(corner, level, 1) {
+		if let body = mesh.mass(top) { print(body.volume*48.0) } // 1.0
+	}
+}
+```
+
+Points nearer to each other than 0.00001 count as one. A cut may leave flat triangles, which keep the edges matched. `glass` uses `math.cos`: its last bits may differ between systems.
+
+Run `fledge test` on `geometry.fdg`, `plane.fdg`, `space.fdg`, `convex.fdg` and `mesh.fdg` to check the package. MIT license.
