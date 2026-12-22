@@ -1037,7 +1037,8 @@ impl<'a> G<'_, 'a> {
             self.pool(m, cond, body);
             return (m, Some(sv));
         }
-        let m = if self.env.facts.cleans(cond, body) { self.rt("tn_mark", &[]) } else { None };
+        let split = matches!(&s.k, SK::Each(_, _, a, ..) if crate::own::lazy_split(a));
+        let m = if self.env.facts.cleans_making(cond, body, split) { self.rt("tn_mark", &[]) } else { None };
         self.pool(m, cond, body);
         (m, None)
     }
