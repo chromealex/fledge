@@ -1,0 +1,86 @@
+// A function that stores into a map it gets frees the value it replaces (src/own.rs `kdrops`, tests/growth.py
+// "map value by a function"): the values, keys and removed entries must stay right.
+struct Cache {
+	text: {str: str}
+	ids: {int: str}
+	hits: int
+}
+
+fn put(m: {str: str}, k: str, t: str) { m[k] = t }
+
+fn add(c: Cache, k: str, t: str) {
+	if len(c.text)>=20 {
+		remove(c.text, "key "+str(c.hits%20))
+	}
+	c.text[k] = t
+	c.ids[c.hits%30] = t
+	c.hits += 1
+}
+
+test "values replaced through a function" {
+	let m: {str: str} = {}
+	for i in 0..1000 { put(m, "key "+str(i%30), "text "+str(i)) }
+	assert len(m)==30&&m["key 7"]=="text 997"&&m["key 29"]=="text 989"
+	let keep = m["key 3"]
+	put(m, "key 3", "other")
+	assert keep=="text 993"&&m["key 3"]=="other"
+}
+
+test "a cache in a struct with removes" {
+	let c = Cache { text: {}, ids: {}, hits: 0 }
+	for i in 0..1000 { add(c, "key "+str(i%30), "text of "+str(i)) }
+	assert c.hits==1000&&len(c.ids)==30&&c.ids[9]=="text of 999"
+	var n = 0
+	for k in keys(c.text) {
+		n += 1
+		assert has(c.text, k)&&starts_with(c.text[k], "text of ")
+	}
+	assert n==len(c.text)
+}
+
+fn main() {
+	print("map by function")
+}
+
+fn set_row(m: {str: [int]}, k: str, v: [int]) { m[k] = v }
+
+test "a setter of a map in a loop" {
+	let m: {str: [int]} = {}
+	for i in 0..1000 {
+		set_row(m, "row "+str(i%7), [i, i*2])
+	}
+	let kept = m["row 3"]
+	set_row(m, "row 3", [])
+	assert len(m)==7&&kept[0]==997&&kept[1]==1994&&len(m["row 3"])==0&&m["row 6"][0]==993
+}
+
+// one function replaces a value or a key of the map, another one keeps the old one in an array: it must stay
+struct Named {
+	m: {int: str}
+	ks: {str: int}
+}
+
+fn set_value(c: Named, i: int) { c.m[1] = $"value number {i}" }
+
+fn keep_value(xs: [str], c: Named) { push(xs, c.m[1]) }
+
+fn set_key(c: Named, i: int) {
+	if len(c.ks)>0 { remove(c.ks, keys(c.ks)[0]) }
+	c.ks["key "+str(i)] = i
+}
+
+fn keep_key(xs: [str], c: Named) { push(xs, keys(c.ks)[0]) }
+
+test "a replaced value or key that another function keeps" {
+	let c = Named { m: {}, ks: {} }
+	let vs: [str] = []
+	let ks: [str] = []
+	for i in 0..10 {
+		set_value(c, i)
+		keep_value(vs, c)
+		set_key(c, i)
+		keep_key(ks, c)
+	}
+	assert join(vs, ",")=="value number 0,value number 1,value number 2,value number 3,value number 4,value number 5,value number 6,value number 7,value number 8,value number 9"
+	assert join(ks, ",")=="key 0,key 1,key 2,key 3,key 4,key 5,key 6,key 7,key 8,key 9"
+}

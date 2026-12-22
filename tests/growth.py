@@ -50,6 +50,10 @@ PLACES = {
     "local": ("var v: TYPE = none_KIND()", "v = V", "v"),
     "global": ("", "g_KIND = V", "g_KIND"),
     "field by a function": ("let w = W_KIND { v: none_KIND() }", "put_KIND(w, V)", "w.v"),
+    # a map that a function gets, and a map in a field of a struct that it gets (a cache): what the store replaces.
+    # The cache keeps what is not a text in every mode, and texts under --interpret: planned for 1.1 (spec/memory.md)
+    "map value by a function": ("let m: {str: TYPE} = {}\n\tm[\"k 1\"] = none_KIND()", "putm_KIND(m, \"k \"+str(i%50), V)", "m[\"k 1\"]"),
+    "map of a field by a function": ("let c = C_KIND { m: {}, n: 0 }\n\tc.m[1] = none_KIND()", "putc_KIND(c, V)", "c.m[1]"),
     "queue": ("let q: [TYPE] = []", "push(q, V)\n\t\tif len(q) > 50 { remove(q, 0) }", "q[0]"),
     "stack": ("let q: [TYPE] = []", "push(q, V)\n\t\tif len(q) > 50 { pop(q) }", "q[0]"),
 }
@@ -362,7 +366,10 @@ fn label_width(p: Panel, i: int) -> int {
 }
 """)
         for k, (ty, empty, _, _) in TYPES.items():
-            own.append(f"struct W_{k} {{\n\tv: {ty}\n}}\n\nvar g_{k}: {ty} = {empty}\n\nfn none_{k}() -> {ty} {{\n\tlet e: {ty} = {empty}\n\treturn e\n}}\n\nfn put_{k}(w: W_{k}, v: {ty}) {{ w.v = v }}\n")
+            own.append(f"struct W_{k} {{\n\tv: {ty}\n}}\n\nvar g_{k}: {ty} = {empty}\n\nfn none_{k}() -> {ty} {{\n\tlet e: {ty} = {empty}\n\treturn e\n}}\n\nfn put_{k}(w: W_{k}, v: {ty}) {{ w.v = v }}\n"
+                       f"\nfn putm_{k}(m: {{str: {ty}}}, k: str, v: {ty}) {{ m[k] = v }}\n"
+                       f"\nstruct C_{k} {{\n\tm: {{int: {ty}}}\n\tn: int\n}}\n"
+                       f"\nfn putc_{k}(c: C_{k}, v: {ty}) {{\n\tif len(c.m)>=40 {{\n\t\tremove(c.m, c.n%50)\n\t}}\n\tc.m[c.n%50] = v\n\tc.n += 1\n}}\n")
         yield cases, source(["json"], HEAD + "\n" + "\n".join(own), cases,
                             'let text = "a banana and an ananas"\n\tlet d = Data { base: range(0, 10), text: text, words: split(text, " "), dict: {"one": 1, "two": 2}, grid: [[1, 2], [3]] }')
     by = {}

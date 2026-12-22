@@ -324,7 +324,7 @@ producer -> THREADS workers -> collector over channels. Load 13.0–18.4, 2026-1
 
 #### psort 50_000_000
 
-parallel sort of n 31-bit numbers. Load 9.8–18.2, 2026-12-18 19:33. Ignores the thread limit (one thread or a number of its own), so only shown in the last row: Swift. Java at 1 thread is left out until it is measured again: its first run used two threads. Measured again: Fledge release, Fledge fast, Rust, Go at 28: 2026-12-20 17:31, load 23.5; Fledge release, Fledge fast, Rust, Go at 1, 4, 8, 16: 2026-12-20 17:38, load 13.1; Fledge release, Fledge fast at 1, 4, 8, 16, 28: 2026-12-21 15:25, load 10.6; Fledge release, Fledge fast at 1, 4, 8, 16, 28: 2026-12-21 21:20, load 15.1; Fledge release, Fledge fast at 1, 4, 8, 16, 28: 2026-12-22 08:22, load 8.0.
+parallel sort of n 31-bit numbers (with 1 to 3 threads Fledge sorts through a second array and takes twice the memory of the table above). Load 9.8–18.2, 2026-12-18 19:33. Ignores the thread limit (one thread or a number of its own), so only shown in the last row: Swift. Java at 1 thread is left out until it is measured again: its first run used two threads. Measured again: Fledge release, Fledge fast, Rust, Go at 28: 2026-12-20 17:31, load 23.5; Fledge release, Fledge fast, Rust, Go at 1, 4, 8, 16: 2026-12-20 17:38, load 13.1; Fledge release, Fledge fast at 1, 4, 8, 16, 28: 2026-12-21 15:25, load 10.6; Fledge release, Fledge fast at 1, 4, 8, 16, 28: 2026-12-21 21:20, load 15.1; Fledge release, Fledge fast at 1, 4, 8, 16, 28: 2026-12-22 08:22, load 8.0.
 
 ![speedup](../charts/parallel-compiled-psort-speedup.svg)
 
@@ -558,7 +558,7 @@ producer -> THREADS workers -> collector over channels. Load 18.4–16.8, 2026-1
 
 #### psort 5_000_000
 
-parallel sort of n 31-bit numbers. Load 18.2–14.4, 2026-12-18 19:35. Measured again: Fledge interp, Fledge run at 28: 2026-12-20 17:33, load 17.2; Fledge interp, Fledge run at 1, 4, 8, 16: 2026-12-20 17:44, load 17.0; Fledge interp, Fledge run at 1, 4, 8, 16, 28: 2026-12-21 21:23, load 14.9; Fledge interp, Fledge run at 1, 4, 8, 16, 28: 2026-12-22 08:25, load 15.2.
+parallel sort of n 31-bit numbers (with 1 to 3 threads Fledge sorts through a second array and takes twice the memory of the table above). Load 18.2–14.4, 2026-12-18 19:35. Measured again: Fledge interp, Fledge run at 28: 2026-12-20 17:33, load 17.2; Fledge interp, Fledge run at 1, 4, 8, 16: 2026-12-20 17:44, load 17.0; Fledge interp, Fledge run at 1, 4, 8, 16, 28: 2026-12-21 21:23, load 14.9; Fledge interp, Fledge run at 1, 4, 8, 16, 28: 2026-12-22 08:25, load 15.2.
 
 ![speedup](../charts/parallel-scripting-psort-speedup.svg)
 

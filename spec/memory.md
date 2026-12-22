@@ -270,13 +270,30 @@ cycle and stops with FDG1009, "stack overflow". Pass indices into an array inste
   `a[i%k].v = value` or `a[i%k][1] = value`. The struct or row must itself be a fresh
   construction. An outside reference to a shared element can still observe earlier writes.
 - With the same restrictions, both interpreters can reclaim middle rounds of two more loops.
-  A private map with `int` keys can receive `m[i%k] = value` after a map literal and at most
-  one independent assignment at a literal key. The first `k` rounds stay live to build the map.
+  A private map can receive `m[i%k] = value` after a map literal and at most one independent
+  assignment at a literal key. Keys are `int`, or texts `str(i%k)` and `"literal" + str(i%k)`; the
+  store may also be a call of a function whose whole body is `m[key] = value` on its parameters.
+  The first `k` rounds stay live to build the map.
   A private queue starting with an empty array literal can use `push(q, value)` followed by
   `if len(q)>k { remove(q, 0) }`. The first `k+1` rounds stay live because a push can grow
   the buffer before the removal. The limit must be a positive integer literal below 2147483647.
   Both loops retain the last `k` rounds and preserve insertion order. Reading the queue or map
   in the value or either bound prevents this reuse.
+- A function that stores into a map it gets frees the value it replaces when a loop calls it: texts in any such
+  function, other values when its whole body is `m[k] = v` (the store then stands in the loop, like a setter of a
+  field). A known limit of 1.0: a function that does more, such as a cache in a struct field that `remove`s old
+  keys before it stores, keeps every array, map or struct it ever stored there until the loop ends, in every mode;
+  texts are freed in built programs and `fledge run`, not under `--interpret`. Planned for 1.1
+  (tests/growth_known.txt, "map of a field by a function").
+- A known limit of 1.0: a long-running loop that rebuilds a linked structure in older data and moves its nodes between
+  parts of it grows. Example: each round sets `t.piles = array(3, none)`, makes new nodes with `next: T?` links, and
+  helper functions move them between the piles (bench/public/awfy/fdg/towers.fdg keeps about 0.5 KB a round). The old
+  nodes are shared between piles while they move, so the store that replaces `t.piles` cannot prove that nothing else
+  holds them, and they stay until the loop ends. Notice it by peak memory rising with the number of rounds (`/usr/bin/time
+  -l`, or tests/growth.py on a small copy). Ways around: make the structure a local of the round (`let t = Towers { .. }`
+  inside the loop body) and give back only numbers or texts, or run each batch of rounds in a function that returns
+  nothing from the structure. Planned for 1.1, with the map cache above, as one task: freeing a replaced structure
+  that only its own parts reach.
 - In fixed interpreter code a counted loop can also overwrite a [global](globals.md#memory) directly.
   Its only statement must assign an independent value. The check follows calls and captures because
   even a pure helper can read the previous global. The only exception to the purity requirement is

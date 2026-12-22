@@ -125,7 +125,11 @@ than main, and main keeps building.
 
 - Memory in frames that the system calls (iOS, MTKView): lists, maps and texts replaced there live until the program
   ends. The way around is `pop`. Fix before the 1.0 freeze.
-- A loop that stores a value in a second place and replaces it later may grow. Loops under `--interpret` need not be flat.
+- A loop that stores a value in a second place and replaces it later may grow. Loops under `--interpret` need not be flat;
+  one known case for 1.1: a map in a struct field that a function fills and empties with `remove` (a cache with eviction)
+  keeps the arrays, maps and structs stored there in every mode; texts stay flat except under `--interpret` (spec/memory.md).
+  A second case: a loop that rebuilds a linked structure in older data and moves nodes between its parts (awfy Towers,
+  about 0.5 KB a round) keeps the old nodes until the loop ends (spec/memory.md).
 - An object of a user's own C library stays in one task (FDG0012); other tasks talk to it through a channel.
 - Parallel loops can update an item's fields through helpers. The compiler checks aliases and rejects changes to
   shared data. Duplicate items in a loop that updates them give FDG1034. See spec/concurrency.md for limits.
@@ -187,6 +191,10 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
 The compiler written in Fledge stays in 1.1. Start after 1.0. First build a subset that compiles itself,
 then the front end and C backend. The estimates of 2 to 4 and 6 to 12 days are guesses.
 The trial on `claude/selfhost-probe` stays separate. Do not merge it into 1.0.
+One task for memory (22 Dec): free a replaced structure that only its own parts reach. It covers two cases that grow in 1.0:
+a function that stores into a map of a struct field and `remove`s from it (a cache with eviction: non-text values in every
+mode, texts under `--interpret`), and a loop that rebuilds a linked structure in older data and moves its nodes between
+parts (awfy Towers). Ways: ownership of a linked structure in own.rs, or a collector for the rounds of a loop.
 
 ## AIVERSE ports
 

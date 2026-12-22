@@ -1439,16 +1439,42 @@ impl<'a> C<'a> {
             return Some(LastRounds { build: k as i32 + 1, keep: k as i32 });
         }
 
+        // A direct call whose entire body is `m[k] = v` of its three parameters stores like that statement
+        // (as in `overwrites_local`); the call itself still runs.
+        let call;
+        let body: &[Stmt] = match body {
+            [Stmt { k: SK::Expr(Expr { k: EK::Call(n, nsp, args, Callee::User(g)), sp, .. }), sp: ssp }] => {
+                let f = &self.p.funcs[*g];
+                let [Stmt { k: SK::Assign(l, None, r), .. }] = f.body.as_slice() else { return None };
+                let EK::Index(m, key) = &l.k else { return None };
+                if f.nparams != 3 || args.len() != 3 || !matches!(m.ty, Ty::Map(..)) || f.locals[..3] != [m.ty.clone(), key.ty.clone(), r.ty.clone()]
+                    || var(m) != Some(0) || var(key) != Some(1) || var(r) != Some(2) { return None; }
+                let _ = (n, nsp, sp);
+                let place = Expr { k: EK::Index(Box::new(args[0].clone()), Box::new(args[1].clone())), sp: *ssp, ty: l.ty.clone(), paren: false, height: 1, rg: crate::ast::ANY };
+                call = [Stmt { k: SK::Assign(place, None, args[2].clone()), sp: *ssp }];
+                &call
+            }
+            _ => body,
+        };
         let [Stmt { k: SK::Assign(l, None, r), .. }] = body else { return None };
+        // A text key that is a different text for each `i % k`: `str(i % k)`, after a literal or not
+        let text_period = |key: &Expr| match &key.k {
+            EK::Call(_, _, a, Callee::Builtin(B::Str)) if a[0].ty == Ty::Int => period(&a[0]),
+            EK::Bin(Op::Add, x, y) if matches!(x.k, EK::Str(_)) => match &y.k {
+                EK::Call(_, _, a, Callee::Builtin(B::Str)) if a[0].ty == Ty::Int => period(&a[0]),
+                _ => None,
+            },
+            _ => None,
+        };
         // After one period every key exists. Updating a value in place
         // does not change the map's storage or inspect the previous value.
         if let EK::Index(m, index) = &l.k {
-            if matches!(&m.ty, Ty::Map(k, _) if **k == Ty::Int) {
+            if matches!(&m.ty, Ty::Map(k, _) if **k == Ty::Int || **k == Ty::Str) {
                 let id = var(m)?;
-                let k = period(index)?;
+                let k = if index.ty == Ty::Str { text_period(index)? } else { period(index)? };
                 let declaration = match before {
                     [.., decl, Stmt { k: SK::Assign(lhs, None, value), .. }]
-                        if matches!(&lhs.k, EK::Index(x, key) if var(x) == Some(id) && matches!(key.k, EK::Int(_)))
+                        if matches!(&lhs.k, EK::Index(x, key) if var(x) == Some(id) && matches!(key.k, EK::Int(_) | EK::Str(_)))
                             && independent(value, id) => decl,
                     _ => before.last()?,
                 };
