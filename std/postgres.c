@@ -504,13 +504,17 @@ int32_t tn_can_wait(void);
 static struct {
     int (*nonblocking)(void *, int), (*socket)(const void *), (*consume)(void *), (*busy)(void *);
     int (*send_query)(void *, const char *), (*send_prepare)(void *, const char *, const char *, int, const void *);
+    void *(*connect_start)(const char *);
+    int (*connect_poll)(void *), (*reset_start)(void *), (*reset_poll)(void *), (*status_of)(const void *);
+    void *(*conninfo)(void *);
+    void (*conninfo_free)(void *);
 } pa;
 static int pa_looked, pa_all;
 static int pa_find(void) {
 #ifndef _WIN32
     if (!__atomic_load_n(&pa_looked, __ATOMIC_ACQUIRE)) {
         static const char *const names[] = {"PQsetnonblocking", "PQsocket", "PQconsumeInput", "PQisBusy", "PQsendQuery",
-            "PQsendPrepare"};
+            "PQsendPrepare", "PQconnectStart", "PQconnectPoll", "PQresetStart", "PQresetPoll", "PQstatus", "PQconninfo", "PQconninfoFree"};
         void **f = (void **)&pa;
         int all = pq_find() && pq.flush;
         for (size_t i = 0; i < sizeof names / sizeof *names; i++) all &= (f[i] = dlsym(RTLD_DEFAULT, names[i])) != NULL;
@@ -557,6 +561,49 @@ static void *pa_finish(void *c, int sent) {
     }
     return last;
 }
+// PQconnectdb and PQreset that wait without the thread (a server that does not answer holds up only this request);
+// only where fdg_postgres_can_wait. The host name is still looked up with the thread held.
+// connect_timeout of the connection string, which PQconnectdb keeps (at least 2 s, as libpq), in ms; -1: none
+static int64_t pa_timeout(void *c) {
+    typedef struct { char *keyword, *envvar, *compiled, *val, *label, *dispchar; int dispsize; } opt;
+    opt *o = pa.conninfo(c), *all = o;
+    int64_t ms = -1;
+    for (; o && o->keyword; o++)
+        if (!strcmp(o->keyword, "connect_timeout") && o->val && atoi(o->val) > 0) ms = (atoi(o->val) < 2 ? 2 : atoi(o->val)) * 1000LL;
+    if (all) pa.conninfo_free(all);
+    return ms;
+}
+int64_t tn_monotonic(void);
+// 0 when the time of connect_timeout ran out (the connection is not made; PQstatus says CONNECTION_BAD)
+static int pa_connecting(void *c, int (*poll_)(void *)) {
+    int64_t ms = pa_timeout(c), end = ms < 0 ? 0 : tn_monotonic() + ms * 1000000;
+    int st = 2; // PGRES_POLLING_WRITING: how libpq says to start
+    while (st == 1 || st == 2) { // READING, WRITING; then FAILED (0) or OK (3)
+        int64_t left = ms < 0 ? -1 : (end - tn_monotonic()) / 1000000;
+        if (ms >= 0 && left <= 0) return 0;
+        int got = tn_wait_fd(pa.socket(c), st == 1 ? PA_READ : PA_WRITE, left);
+        if (got < 0) return 1; // PQstatus tells
+        if (got == 0) return 0;
+        st = poll_(c);
+    }
+    return 1;
+}
+
+void *fdg_postgres_connect(const char *info) {
+    void *c = pa.connect_start(info);
+    if (c && pa.status_of(c) != 1 && !pa_connecting(c, pa.connect_poll)) { // not CONNECTION_BAD; then the time ran out
+        void (*finish)(void *) = 0;
+        *(void **)&finish = dlsym(RTLD_DEFAULT, "PQfinish");
+        if (finish) finish(c);
+        return (void *)1; // see fdg_postgres_late
+    }
+    return c;
+}
+void fdg_postgres_reset(void *c) {
+    if (pa.reset_start(c)) pa_connecting(c, pa.reset_poll); // the time ran out: not CONNECTION_OK, so it fails
+}
+// whether fdg_postgres_connect gave up after connect_timeout
+_Bool fdg_postgres_late(void *c) { return c == (void *)1; }
 // PQexec, PQexecPrepared and PQprepare that wait without the thread; only where fdg_postgres_can_wait.
 void *fdg_postgres_exec(void *c, const char *sql) {
     pa.nonblocking(c, 1);

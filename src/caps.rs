@@ -125,11 +125,11 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("math", "sin cos tan asin acos atan atan2 pow exp log log2 log10 ceil trunc round hypot sinf cosf tanf \
         asinf acosf atanf atan2f powf expf logf log2f log10f ceilf truncf roundf hypotf _sin2 _cos2 _sin2f _cos2f", 0),
     ("objc", "*", FFI),
-    ("postgres", "PQconnectdb PQreset", NET),
+    ("postgres", "PQconnectdb PQreset _nb_connect _nb_reset", NET),
     ("postgres", "PQstatus PQfinish PQerrorMessage PQexec PQprepare PQexecPrepared PQresultStatus \
         PQresultErrorMessage PQclear PQntuples PQnfields PQfname PQftype PQgetvalue PQgetisnull \
         PQcmdTuples PQlibVersion _null _is_null _params _param _params_free _one _allow _batch _result _was_reset _results_free \
-        _slots _take _give _find _number _mark _forget _all_closed _hold _resume _keep _conn_is _keep_pool _can_wait _nb_exec _nb_exec_prepared _nb_prepare _nb_result \
+        _slots _take _give _find _number _mark _forget _all_closed _hold _resume _keep _conn_is _keep_pool _can_wait _nb_exec _nb_exec_prepared _nb_prepare _nb_result _late \
         PQsendQuery PQsendQueryPrepared PQsetSingleRowMode _chunks PQgetResult", 0),
     ("process", "_cd", READ),
     ("process", "_run", PROCESS),

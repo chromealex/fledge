@@ -31,6 +31,9 @@ extern fn _nb_exec(c: ptr, sql: str) -> ptr = "fdg_postgres_exec"
 extern fn _nb_exec_prepared(c: ptr, name: str, n: int, values: ptr) -> ptr = "fdg_postgres_exec_prepared"
 extern fn _nb_prepare(c: ptr, name: str, sql: str) -> ptr = "fdg_postgres_prepare"
 extern fn _nb_result(c: ptr) -> ptr = "fdg_postgres_get_result"
+extern fn _nb_connect(info: str) -> ptr = "fdg_postgres_connect"
+extern fn _nb_reset(c: ptr) = "fdg_postgres_reset"
+extern fn _late(c: ptr) -> bool = "fdg_postgres_late"
 extern fn _null() -> ptr = "fdg_postgres_null"
 extern fn _is_null(p: ptr) -> bool = "fdg_postgres_is_null"
 extern fn _params(n: long) -> ptr = "fdg_postgres_params"
@@ -100,13 +103,14 @@ fn _ready(db: Db, i: int) -> ! {
 	var c = db._conns[i]
 	if !_is_null(c) {
 		if PQstatus(c)==_OK { return }
-		PQreset(c)
+		if _can_wait() { _nb_reset(c) } else { PQreset(c) }
 		_forget(db._slots, long(i))
 		if PQstatus(c)==_OK { return }
 		fail("postgres: no connection to the server works: "+trim(PQerrorMessage(c)))
 	}
 	_allow(db.url)
-	c = PQconnectdb(db.url)
+	if _can_wait() { c = _nb_connect(db.url) } else { c = PQconnectdb(db.url) }
+	if _late(c) { fail("postgres: the server did not answer within connect_timeout") }
 	if _is_null(c) { fail("postgres: out of memory") }
 	if PQstatus(c)!=_OK {
 		let m = trim(PQerrorMessage(c))
@@ -114,7 +118,7 @@ fn _ready(db: Db, i: int) -> ! {
 		fail("postgres: "+m)
 	}
 	// no NOTICE lines on standard error
-	PQclear(PQexec(c, "SET client_min_messages TO warning"))
+	PQclear(_exec_sql(c, "SET client_min_messages TO warning"))
 	db._conns[i] = c
 	_conn_is(db._slots, long(i), c)
 }
