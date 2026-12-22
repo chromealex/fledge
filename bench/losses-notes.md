@@ -176,22 +176,20 @@ llm, postgres on main e18b25d9). Each item says what the other program does diff
 - **mail, llm: won, size left.** With the clients of their own, mail takes 1.7 MB (Rust 2.0) and llm calls 2.6
   (Rust 3.6); llm stream 7.2 MB (Rust 13.7) since the planner frees the rounds of a loop that calls a function value
   that keeps nothing (d60d6e13). Program size stays above C's, which links the system libcurl as a library.
-- **zip decompress and archive, memory.** Decompress writes the data straight into its text (70 MB, was 107). The
-  rest is `split(text, "\" 404 ")` in the program, which copies the 32 MB text into pieces; C counts matches in
-  place. Archive reads only its 8 MB now (`fs.read` with an offset) and libzip reads the files where they are
-  (31 MB, was 64); C's 15 MB keeps one buffer, while the program holds the 2,000 texts of its files list too.
-- **fs walk and copy, memory.** `fs.walk_info` returns all 20,000 paths with their details as one array (7.3 MB);
-  nftw in C and Rust's walkdir look at one entry at a time and keep nothing. The copy program then lists the copy
-  with `fs.walk` (8.2 MB against Rust's 3.0). Copy itself is a clone of the folder on macOS (1.3 s, Rust 3.3); Bun
-  clones too (1.07 s), and its program does not list the copy.
+- **zip archive, memory (31 MB against C's 15).** Archive reads only its 8 MB (`fs.read` with an offset) and libzip
+  reads the files where they are; C keeps one buffer, while the program holds the 2,000 texts of its files list too.
+  Decompress is a win since 22 December (37.5 MB against C's 53): the data goes straight into its text, and
+  `len(split(text, sep))` counts the separators without making the pieces.
+- **fs copy, memory (5.5 MB against Rust's 3.1).** Removing the 20,000 copies costs macOS about 75 bytes a file of
+  the process's memory, in C's nftw too. The copy is a clone of the folder on macOS (1.23 s, Rust 3.74); Bun's 1.18 s
+  against `fledge run`'s 1.27 is the interpreters' row. Walk is a win since 22 December (1.8 MB, C 1.8, Rust 2.4):
+  `fs.files` gives one entry at a time.
 - **crypto sign and password.** Fledge and C use libsodium; Rust uses ed25519-dalek (1.24 s against 1.62 for sign)
   and the argon2 crate (1.18 against 1.25 for password). The owner decided against cryptography of our own
   (21 December). Encrypt now ties C (0.254 s against 0.250): the runtime keeps freed blocks of 2 MB for the next
   round instead of new pages from the OS.
-- **sqlite query.** 0.109 s against Swift's 0.066 and C's 0.097, after connections stopped taking SQLite's own mutex
-  (it was 0.19); insert now ties Zig (0.069 against 0.066). Swift uses the SQLite of macOS, C and Fledge Homebrew's
-  3.55; C with SQLITE_OPEN_NOMUTEX takes 0.073. The rest is a `[Value]` with a copy of the name for each row.
-  Memory: 4.6 to 4.8 MB against C's 4.3 to 4.7, the runtime.
+- **sqlite query.** 0.107 s against C's 0.097 (22 December, load 7); Swift now links the same Homebrew SQLite as C and
+  Fledge (0.104). The rest is a `[Value]` with a copy of the name for each row. Insert and lookup tie.
 - **postgres lookup, memory.** 4.9 MB against Rust's 4.2 (tokio-postgres); C with libpq takes 4.5. Time is a win.
 - **websocket, memory with 100 KB messages.** 5.5 MB against Rust's 5.3, the runtime; the times tie (0.383 against
   0.385 s for 100 B, 0.138 against 0.144 for 100 KB).
