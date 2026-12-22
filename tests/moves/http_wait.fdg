@@ -1,0 +1,101 @@
+// A handler that takes items out of its lists, waits and goes on: no request gets a place of another one, and an item
+// that went is not used. Without arguments of its own, unlike the others here.
+// Owner of an item: the variable `top` of the handler or the `next` of the item before it.
+use http
+use time
+
+struct Item {
+	id: int
+	name: str
+	next: Item?
+}
+
+struct Other {
+	a: long
+	b: long
+	c: long
+	d: long
+	e: long
+	f: long
+}
+
+fn build(from: int, n: int) -> Item? {
+	var top: Item? = none
+	for i in 0..n {
+		top = Item { id: from+i, name: $"item {from+i}", next: top }
+	}
+	return top
+}
+
+// takes out every second item: nobody holds it after that
+fn thin(top: Item?) {
+	var at = top
+	while true {
+		if let x = at {
+			if let y = x.next {
+				x.next = y.next
+			}
+			at = x.next
+		} else {
+			break
+		}
+	}
+}
+
+fn total(top: Item?) -> int {
+	var sum = 0
+	var at = top
+	while true {
+		if let x = at {
+			assert x.name==$"item {x.id}"
+			sum += x.id
+			at = x.next
+		} else {
+			break
+		}
+	}
+	return sum
+}
+
+fn answer(r: http.Request) -> http.Response {
+	let n = int(http.query(r, "n"))
+	let top = build(n, 100)
+	thin(top)
+	// data of another type, where a place of an earlier request might be
+	let others = map(range(0, 200), i => Other { a: 7, b: 7, c: 7, d: 7, e: 7, f: long(i) })
+	time.sleep(1+n%5)
+	let more = build(n+1000, 100)
+	thin(more)
+	time.sleep(n%3)
+	for i in 0..200 {
+		assert others[i].a+others[i].b+others[i].c+others[i].d+others[i].e==35&&others[i].f==long(i)
+	}
+	return http.text(200, str(total(top)+total(more)))
+}
+
+fn ask(port: int, i: int) -> bool {
+	// items n+99, n+97, ... n+1 and the same from n+1000 on are left
+	let want = 100*i+2500*2+50*1000
+	if let r = http.get($"http://127.0.0.1:{port}/list?n={i}") { return r.status==200&&r.body==str(want) } else { return false }
+}
+
+fn all(port: int) {
+	var ok = 0
+	for k in 0..5 {
+		let ts = map(range(0, 8), i => spawn ask(port, k*8+i))
+		for t in ts {
+			ok += wait(t) ? 1 : 0
+		}
+	}
+	print($"{ok} right, {40-ok} wrong")
+}
+
+fn main() {
+	let o = http.options()
+	o.threads = 2
+	let s = http.start_with(0, o, answer)?
+	let port = s.port
+	all(port)
+	all(port)
+	http.stop(s)
+}
