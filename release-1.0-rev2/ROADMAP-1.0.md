@@ -79,7 +79,8 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - [ ] Acceptance: Intel and ARM, ownership and selector performance; real scene.
 - Workstream: `metal-full / objc-interop`
 - 22 Dec: callbacks grow arrays and maps without a leak (4d7505b6, 239bf8b4; `grow` in tests/objc.sh under leaks and ASan). What Objective-C lends a callback is held until it returns (1657dd6d, tests/objc/held.fdg). Prototype for objects a callback never stores: branch claude/lent-wip.
-- State, 19 Dec: open. Done: tests/objc.sh on arm64 and, on this Mac, on x86-64 under Rosetta (8ad18a55). Missing: proof on a real Intel Mac with a GPU of its own (Intel or AMD): CI's Intel Macs have only a virtual GPU (Apple Paravirtual device); selector calls measured against Objective-C (bench/objc on claude/rel-objc-bench, waiting for its `job --bench` run); the real scene (tests/scene.sh) in main.
+- State, 19 Dec: open. Done: tests/objc.sh on arm64 and, on this Mac, on x86-64 under Rosetta (8ad18a55). Missing: proof on a real Intel Mac with a GPU of its own (Intel or AMD): CI's Intel Macs have only a virtual GPU (Apple Paravirtual device); the real scene (tests/scene.sh) in main.
+- 22 Dec: selector calls measured against Objective-C (bench/objc/README.md): the same 1.66 ns without a struct or object result; struct result 2.23 ns against 1.68 (release; it was 3.39), autoreleased result 23.6 against 7.49 (it was 26.8), whose object is now claimed past the pool (fdg_objc_msg_claim). The rest is the region record and the pool of each round. Also fixed: objc_msgSend declared with several signatures could get doubles in integer registers in release builds (47a09a2a).
 
 ## 12. Graphics acceptance (P0)
 
