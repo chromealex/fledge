@@ -2955,6 +2955,9 @@ impl<'a> C<'a> {
         if func.name == "[]" {
             return self.simd_lane(f, args);
         }
+        if let Some(v) = self.simd_lanewise(f, args) {
+            return Some(v);
+        }
         let store = func.name.ends_with("_store");
         if !store && !func.name.ends_with("_load") {
             return None;
@@ -2988,6 +2991,59 @@ impl<'a> C<'a> {
         let ls: Vec<String> = (0..n).map(|j| format!("p{k}[{j}]")).collect();
         self.line(format!("{t} *p{k} = ({t} *){a}->p + i{k};"));
         Some(format!("((S_{name}){{ {} }})", ls.join(", ")))
+    }
+
+    /// An operator of the simd module that does one thing in each lane, `T { a: x.a+y.a, ... }` or with a number in
+    /// all lanes, `x.a*y`: one operation of the vector type of C, which clang otherwise does not always find again
+    /// in the lanes (mandelbrot with f64x4: 4.5 against 2.5 s). Only of floats, whose operations stop nothing.
+    fn simd_lanewise(&mut self, f: usize, args: &[Expr]) -> Option<String> {
+        let func = &self.p.funcs[f];
+        let si = self.p.value(&func.ret_ty)?;
+        let (t, n) = self.lanes(si)?;
+        if t != "double" && t != "float" {
+            return None;
+        }
+        let [Stmt { k: SK::Return(Some(Expr { k: EK::Struct(_, inits), .. })), .. }] = &func.body[..] else { return None };
+        if inits.len() != n {
+            return None;
+        }
+        // an operand of lane i: parameter p, its lane i or the whole number
+        let side = |e: &Expr, i: usize| -> Option<(usize, bool)> {
+            match &e.k {
+                EK::Field(x, _, _, k) if *k == i => match x.k { EK::Var(_, p) if p < func.nparams => Some((p, true)), _ => None },
+                EK::Var(_, p) if *p < func.nparams && self.p.value(&e.ty).is_none() => Some((*p, false)),
+                _ => None,
+            }
+        };
+        let mut form: Option<(Option<Op>, (usize, bool), Option<(usize, bool)>)> = None;
+        for (i, init) in inits.iter().enumerate() {
+            if init.idx != i {
+                return None;
+            }
+            let this = match &init.val.k {
+                EK::Bin(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div), x, y) => (Some(*op), side(x, i)?, Some(side(y, i)?)),
+                EK::Neg(x) => (None, side(x, i)?, None),
+                _ => return None,
+            };
+            if !this.1 .1 && !this.2.is_some_and(|y| y.1) {
+                return None; // no lane on either side
+            }
+            match &form {
+                None => form = Some(this),
+                Some(f0) if *f0 == this => {}
+                _ => return None,
+            }
+        }
+        let (op, x, y) = form?;
+        let vs: Vec<String> = args.iter().map(|a| { let v = self.expr(a); self.atom(&a.ty, &v) }).collect();
+        Some(match (op, y) {
+            (None, _) => format!("(-{})", vs[x.0]),
+            (Some(op), Some(y)) => {
+                let o = match op { Op::Add => "+", Op::Sub => "-", Op::Mul => "*", _ => "/" };
+                format!("({} {o} {})", vs[x.0], vs[y.0])
+            }
+            _ => return None,
+        })
     }
 
     /// `shuffle(v, idx)` of simd.u8x16: one table lookup (`tbl` on ARM64). An index past 15 is the error of the
