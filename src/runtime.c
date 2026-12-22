@@ -4795,6 +4795,22 @@ TN void *tn_map_put_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int3
     if (a && e && e != m->e && b <= TN_SMALL && tn_young_in(e, a)) tn_pend(a, e, b);
     return p;
 }
+TN void tn_map_del(tn_map *m, int64_t k, int64_t s);
+TN void tn_map_del_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int32_t *d);
+// The same in a function that took the arena ks of its caller: the value it replaces is freed only when the caller
+// lets it (tn_ksd, as tn_drop_ks); ks is 0 when the function was called from elsewhere
+TN void *tn_map_put_ks(tn_map *m, int64_t k, int64_t s, tn_side *ks, int64_t ksd, const int32_t *d) {
+    if (ksd && ks && d) {
+        void *p = tn_map_find(m, k, s);
+        if (p) tn_drop_in(ks, *(void **)p, d);
+    }
+    return ks ? tn_map_put_in(m, k, s, ks) : tn_map_put(m, k, s);
+}
+// remove(m, k) there: what it takes out is freed only when the caller lets it
+TN void tn_map_del_ks(tn_map *m, int64_t k, int64_t s, tn_side *ks, int64_t ksd, const int32_t *d) {
+    if (ksd && ks) tn_map_del_drop(m, k, s, ks, d);
+    else tn_map_del(m, k, s);
+}
 // A value of shape d (own::shape) that a call made in this round, with nothing else that refers to it or a part of it:
 // it moves to the arena below the side arena s. Small blocks are copied, the data of a large array changes hands.
 // Its texts are copied without asking where they are: a copy is always safe, and with many loans of `parallel for`

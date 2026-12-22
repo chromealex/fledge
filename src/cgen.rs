@@ -2134,12 +2134,23 @@ impl<'a> C<'a> {
                                 (Some(m), Some(k)) if r.is_simple() && !pt.small() && !pt.is_128() && (keep.is_none() || scalar(pt)) => self.value_of_get(r, m, k),
                                 _ => self.value(r, pt, keep),
                             };
+                            let drops = (keep == Some(Target::Outer)).then(|| self.keep.of_drop(s)).flatten();
+                            if let Some(d) = drops {
+                                // the value it replaces, freed when the caller lets it (`drop_old`): never through `get`'s place
+                                self.found = None;
+                                let ty = self.map_ty(pt);
+                                let rv = if self.boxed(pt) { self.boxit(pt, &rv, keep) } else { rv };
+                                let d: Vec<String> = d.iter().map(|x| x.to_string()).collect();
+                                self.line(format!("{{ static const int32_t D[] = {{ {} }}; *({ty} *)tn_map_put_ks({m}, {key}, ks, ksd, D) = {rv}; }}", d.join(", ")));
+                                return;
+                            }
                             if let Some((_, _, p)) = self.found.take() {
                                 // `get` found the place of the value, and nothing changed the map since
                                 self.line(format!("if ({p}) *{p} = {rv}; else"));
                             }
                             match keep {
-                                Some(t) if self.keep.frees(t) => {
+                                // the arena of the caller frees only when the caller lets it: tn_drop_ks above
+                                Some(t) if self.keep.frees(t) && t != Target::Outer => {
                                     let ty = self.map_ty(pt);
                                     let rv = if self.boxed(pt) { self.boxit(pt, &rv, Some(t)) } else { rv };
                                     let d = self.drop_shape(s);
@@ -3024,6 +3035,11 @@ impl<'a> C<'a> {
                 if let Ty::Map(k, _) = &args[0].ty {
                     let (shape, name) = if d.is_empty() { (String::new(), "0") } else { (format!("static const int32_t D[] = {{ {} }}; ", d.join(", ")), "D") };
                     let key = self.key(k, &a[1]);
+                    if t == Target::Outer {
+                        // in a function that took the caller's arena: only when the caller lets it
+                        self.line(format!("{{ {shape}tn_map_del_ks({}, {key}, ks, ksd, {name}); }}", a[0]));
+                        return String::new();
+                    }
                     self.line(format!("{{ {shape}tn_map_del_drop({}, {key}, {t}, {name}); }}", a[0]));
                     return String::new();
                 }
