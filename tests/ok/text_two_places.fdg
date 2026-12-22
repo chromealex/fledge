@@ -1,0 +1,189 @@
+// A text that one function replaces and another one stores in a second place: a loop that calls both must keep it
+// (spec/memory.md, "Replaced values"). Each test counts what is wrong after the loop.
+struct A {
+	name: str
+}
+
+struct B {
+	label: str
+	n: int
+}
+
+struct W {
+	a: A
+	b: B
+	names: [str]
+	by: {str: int}
+	texts: {int: str}
+}
+
+fn set(a: A, i: int) {
+	a.name = $"name number {i}"
+}
+
+fn set_item(xs: [str], i: int) {
+	xs[0] = $"name number {i}"
+}
+
+fn add(xs: [str], a: A) {
+	push(xs, a.name)
+}
+
+fn add_twice(xs: [str], a: A) {
+	add(xs, a)
+	add(xs, a)
+}
+
+fn add_in_loop(xs: [str], a: A) {
+	for k in 0..2 {
+		let t = $"round {k} {a.name}"
+		if len(t)>3 {
+			push(xs, a.name)
+		}
+	}
+}
+
+fn add_same(xs: [str], a: A) {
+	push(xs, $"{a.name}")
+	push(xs, slice(a.name, 0, len(a.name)))
+	push(xs, trim(a.name))
+	push(xs, replace(a.name, "?", "!"))
+}
+
+fn add_struct(xs: [B], a: A, i: int) {
+	push(xs, B { label: a.name, n: i })
+}
+
+fn add_array(xs: [[str]], a: A) {
+	push(xs, [a.name, a.name])
+}
+
+fn add_key(m: {str: int}, a: A, i: int) {
+	m[a.name] = i
+}
+
+fn add_value(m: {int: str}, a: A, i: int) {
+	m[i] = a.name
+}
+
+fn move_item(to: [str], from: [str]) {
+	push(to, from[0])
+}
+
+fn into_field(w: W, i: int) {
+	w.b.label = w.a.name
+	w.texts[i] = w.b.label
+}
+
+fn find_name(a: A) -> str? {
+	if len(a.name)>0 {
+		return a.name
+	}
+	return none
+}
+
+fn add_found(xs: [str], a: A) {
+	if let t = find_name(a) {
+		push(xs, t)
+	}
+}
+
+fn wrong(xs: [str], each: int) -> int {
+	var n = 0
+	for i in 0..len(xs) {
+		if xs[i]!=$"name number {i/each}" {
+			n += 1
+		}
+	}
+	return n
+}
+
+test "pushed by one function, replaced by another" {
+	let a = A { name: "first" }
+	let xs: [str] = []
+	let two: [str] = []
+	let inner: [str] = []
+	let same: [str] = []
+	let found: [str] = []
+	for i in 0..60 {
+		set(a, i)
+		add(xs, a)
+		add_twice(two, a)
+		add_in_loop(inner, a)
+		add_same(same, a)
+		add_found(found, a)
+	}
+	assert len(xs)==60&&wrong(xs, 1)==0
+	assert len(two)==120&&wrong(two, 2)==0
+	assert len(inner)==120&&wrong(inner, 2)==0
+	assert len(same)==240&&wrong(same, 4)==0
+	assert len(found)==60&&wrong(found, 1)==0
+}
+
+test "in a struct, an array and a map" {
+	let a = A { name: "first" }
+	let bs: [B] = []
+	let rows: [[str]] = []
+	let by: {str: int} = {}
+	let texts: {int: str} = {}
+	for i in 0..60 {
+		set(a, i)
+		add_struct(bs, a, i)
+		add_array(rows, a)
+		add_key(by, a, i)
+		add_value(texts, a, i)
+	}
+	assert wrong(map(bs, b => b.label), 1)==0
+	assert wrong(map(rows, r => r[1]), 1)==0
+	assert len(by)==60&&wrong(keys(by), 1)==0
+	for i in 0..60 {
+		assert texts[i]==$"name number {i}"
+	}
+}
+
+test "from an item, and through fields of one struct" {
+	let one = ["first"]
+	let xs: [str] = []
+	let w = W { a: A { name: "" }, b: B { label: "", n: 0 }, names: [], by: {}, texts: {} }
+	for i in 0..60 {
+		set_item(one, i)
+		move_item(xs, one)
+		set(w.a, i)
+		into_field(w, i)
+	}
+	assert wrong(xs, 1)==0
+	for i in 0..60 {
+		assert w.texts[i]==$"name number {i}"
+	}
+}
+
+// the loop of a called function keeps texts that the loop of its caller made and frees
+fn many(w: W, r: int) {
+	for k in 0..3 {
+		w.b = B { label: $"{r} {k}", n: k }
+		push(w.names, w.a.name)
+		w.by[w.a.name] = r
+	}
+}
+
+test "a loop in a called function" {
+	let w = W { a: A { name: "" }, b: B { label: "", n: 0 }, names: [], by: {}, texts: {} }
+	for i in 0..60 {
+		set(w.a, i)
+		many(w, i)
+	}
+	assert len(w.names)==180&&wrong(w.names, 3)==0
+	assert len(w.by)==60&&wrong(keys(w.by), 1)==0
+}
+
+fn main() {
+	let a = A { name: "first" }
+	let xs: [str] = []
+	let by: {str: int} = {}
+	for i in 0..60 {
+		set(a, i)
+		add(xs, a)
+		add_key(by, a, i)
+	}
+	print(wrong(xs, 1), wrong(keys(by), 1), len(by))
+}

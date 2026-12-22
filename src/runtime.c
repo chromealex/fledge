@@ -4374,11 +4374,12 @@ static inline __attribute__((always_inline)) void *tn_map_put_rs(tn_map *m, int6
 TN void *tn_map_put(tn_map *m, int64_t k, int64_t s) { return tn_map_put_rs(m, k, s, 0); }
 // the same for a map older than the loop round
 // A new str key is kept too, see tn_keep_str.
+TN tn_str *tn_keep_ks(tn_str *x, tn_side *s);
 TN void *tn_map_put_in(tn_map *m, int64_t k, int64_t s, tn_side *a) {
     if (s == 1) {
         void *p = tn_map_find(m, k, s);
         if (p) return p;
-        k = (int64_t)tn_keep_str((tn_str *)k, a);
+        k = (int64_t)tn_keep_ks((tn_str *)k, a);
     }
     if (m->n != m->cap) return tn_map_put(m, k, s);
     a = tn_home(m, a); // m may be younger than the arena below a: its entries go where it is
@@ -4408,6 +4409,12 @@ static int tn_young_in(const void *p, tn_side *s) {
         if (in) return 1;
     }
     return 0;
+}
+// the same since the loop began that has s, also while s is lent to a loop of a function it called (tn_side_enter_ks)
+static int tn_young_own(const void *p, tn_side *s) {
+    if (!s->by) return tn_young_in(p, s);
+    tn_side own = { .chunk = s->chunk, .cur0 = s->cur1, .chunk0 = s->chunk1 };
+    return tn_young_in(p, &own);
 }
 // Notes p for the start of the next round: a block of 4 * what bytes, or with bit 0 of `what` set a value whose shape
 // is at what - 1 (shapes are static int32_t data, so bit 0 of their address is free)
@@ -4764,9 +4771,12 @@ static void tn_handle_unrec(tn_side *s, void *h) {
 // the caller is, see tn_side_enter_ks)
 TN tn_str *tn_keep_new(tn_str *x, tn_side *s) {
     if (!s) return x; // a function that takes the arena of its caller, called from elsewhere
-    if (x->len <= 1 || tn_young(x, s) || tn_young_in(x, s) || TN_YOUNG_BIG(x, s) || (tn_loans && tn_young_lent(x, s)) || (s->over && tn_young_in(x, s->over))) return tn_keep_str_slow(x, s);
+    if (x->len <= 1 || tn_young(x, s) || tn_young_own(x, s) || TN_YOUNG_BIG(x, s) || (tn_loans && tn_young_lent(x, s)) || (s->over && tn_young_own(x, s->over))) return tn_keep_str_slow(x, s);
     return TN_OLD(x);
 }
+// a str that a function keeps in the arena s of its caller (or, called from elsewhere, below its own loop). When that loop
+// frees what is replaced, another function that it calls may free the text x, so the copy is needed here too.
+TN tn_str *tn_keep_ks(tn_str *x, tn_side *s) { return s && s->f ? tn_keep_new(x, s) : tn_keep_str(x, s); }
 // m[k] = ... for a map older than the round, in a loop that frees: the old value is freed (d its shape, or 0), a
 // new str key is a copy of its own, and data that the map outgrows is freed
 TN void *tn_map_put_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int32_t *d) {

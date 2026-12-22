@@ -310,6 +310,15 @@ impl Keep {
             Target::Outer => !self.kdrops.is_empty(),
         }
     }
+    /// The runtime function that keeps a text in the arena `t`. In the arena of the caller it asks whether the loop there
+    /// frees what is replaced: another function that the loop calls may free the text that is stored here.
+    pub fn text(&self, t: Target) -> &'static str {
+        match t {
+            Target::Loop(_) if self.frees(t) => "tn_keep_new",
+            Target::Loop(_) => "tn_keep_str",
+            Target::Outer | Target::OuterOr(_) => "tn_keep_ks",
+        }
+    }
     /// With `--hot` a function may be replaced by one that frees other types (`kdrops`): no call lets it free
     pub fn hot(mut self, hot: bool) -> Keep {
         if hot {

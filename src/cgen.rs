@@ -1980,7 +1980,7 @@ impl<'a> C<'a> {
             Some(t) if *ty == Ty::Obj => self.tmp(&Ty::Obj, format!("tn_keep_obj({v}, {t})")),
             Some(t) if ty.counted() => self.tmp(ty, format!("tn_keep_handle({v}, {t})")),
             Some(t) if *ty == Ty::Str => {
-                let f = if self.keep.frees(t) { "tn_keep_new" } else { "tn_keep_str" };
+                let f = self.keep.text(t);
                 self.tmp(&Ty::Str, format!("{f}({v}, {t})"))
             }
             _ => v,
@@ -2032,7 +2032,7 @@ impl<'a> C<'a> {
             return v;
         }
         // in a loop that frees, a kept text is a copy of its own unless it is a literal
-        let f = if self.keep.frees(t) && !matches!(e.k, EK::Str(_)) { "tn_keep_new" } else { "tn_keep_str" };
+        let f = if matches!(e.k, EK::Str(_)) { "tn_keep_str" } else { self.keep.text(t) };
         self.tmp(&Ty::Str, format!("{f}({v}, {t})"))
     }
 
