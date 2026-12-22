@@ -248,6 +248,8 @@ small vectors x; small vect0rs x; app a9; ok "add vectors" "$fledge" add vectors
 pkg js0n 1.0.0; app a9; no "a git package that looks like json" FDG0027 "looks like \`json\`" "$fledge" add "$dir/src/js0n"; ok "the same --as" "$fledge" add "$dir/src/js0n" --as own
 small corp x; pkg usescorp 1.0.0 $'\n[dependencies]\ncorp = "1.0.0"\n\n[registry]\nindex = "https://private.invalid/"\n'
 app a9; no "a package of a private index" FDG0027 "may be another package" "$fledge" add "$dir/src/usescorp"
+pkg usescorp2 1.0.0 $'\n[dependencies]\ncorp = "1.0.0"\n'
+app a9; no "a package that does not say its index" FDG0027 "does not say which" "$fledge" add "$dir/src/usescorp2"
 # letter case and Unicode: a name is a-z, 0-9 and _ only, so `Json`, Cyrillic `јson`, full-width `ｊｓｏｎ` and `jsön` are
 # never the package json; the message names the character, or the name in lower case
 small json x; app a9
@@ -385,6 +387,9 @@ fi
 echo 'ran: 16. publish sends only what git has: no ignored files'
 pkg secretive 1.0.0; echo .env > .gitignore; git add -A; git commit -qm i; git tag -f v1.0.0 > /dev/null; h1=$("$fledge" publish --dry-run); echo KEY=1 > .env; h2=$("$fledge" publish --dry-run)
 [ -n "$h1" ] && [ "$h1" = "$h2" ] || fail "publish sees an ignored file"
+# without git nothing tells what is meant to go: nothing goes
+mkdir -p "$dir/nogit" && cd "$dir/nogit" && printf '[package]\nname = "nogit"\nversion = "1.0.0"\n' > fledge.toml && printf 'fn v() -> int {\n\treturn 1\n}\n' > nogit.fdg && echo KEY=1 > .env
+no "publish outside git" FDG0025 "git tracks" "$fledge" publish --dry-run
 
 # 17. a package that cannot be used is no standard module of its name; its C files are its own; fix leaves it alone
 echo 'ran: 17. a package that cannot be used is no standard module of its name; its C files are its own; fix leaves it alone'
