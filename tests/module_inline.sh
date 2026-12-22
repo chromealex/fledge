@@ -42,9 +42,9 @@ grep -q '^static inline void fdg_random_shuffle(' p.c || fail "fdg_random_shuffl
 grep -q '^#define x_sin sin$' p.c && fail "sin is called by its name"
 grep -q '^#define x_ceil ceil$' p.c || fail "ceil is not called by its name"
 # units of several files share one generator: the copies of std/random.c in each keep their state in one place
-printf 'use random\n\nfn roll() -> int {\n    return random.int(1, 6) * 10 + int(random.bits() %% u64(7))\n}\n' > dice.fdg
-# large enough to be units of their own (see group in cgen.rs)
-filler() { for i in $(seq 200); do printf 'fn filler_%d(x: int) -> int {\n    return x * %d + %d\n}\n' "$i" "$i" "$i"; done; }
+printf 'use random\n\nfn roll() -> int {\n    return random.int(1, 6) * 10 + int(random.bits() %% u64(7)) + filler_1(0) * 0\n}\n' > dice.fdg
+# large enough to be units of their own (see group in cgen.rs); each calls the next, as a build keeps only what main reaches
+filler() { for i in $(seq 199); do printf 'fn filler_%d(x: int) -> int {\n    return x * %d + filler_%d(x - 1)\n}\n' "$i" "$i" "$((i + 1))"; done; printf 'fn filler_200(x: int) -> int {\n    return x\n}\n'; }
 filler >> dice.fdg
 cat > two.fdg <<'EOF'
 use random
@@ -56,6 +56,7 @@ fn main() {
     for i in 0..6 {
         s += str(dice.roll()) + " " + str(random.int(1, 100)) + " "
     }
+    s += str(filler_1(3)) + " "
     let a = [1, 2, 3, 4, 5, 6, 7, 8]
     random.shuffle(a)
     for i in 0..len(a) {
@@ -65,7 +66,7 @@ fn main() {
 }
 EOF
 filler >> two.fdg
-"$fledge" build --release --time two.fdg -o two 2>&1 >/dev/null | grep -q "of [3-9] units" || fail "two.fdg is not in several units"
+"$fledge" build --release --time two.fdg -o two 2>&1 >/dev/null | grep -qE "of ([3-9]|[1-9][0-9]+) units" || fail "two.fdg is not in several units"
 "$fledge" build --release two.fdg -o two > /dev/null || fail "build two"
 "$fledge" run two.fdg > want2 || fail "run two"
 ./two > got2 && cmp -s want2 got2 || fail "units do not share the generator: $(cat got2) / $(cat want2)"

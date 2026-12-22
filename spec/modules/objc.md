@@ -6,7 +6,8 @@ For Apple frameworks (Metal, AppKit), on arm64 and x86-64. [`tools/objc_bindgen.
 whole frameworks from the SDK headers (`examples/metal/`).
 
 An object is an `objc.id`. Its region (spec/memory.md) releases it: at the end of the function or loop round that
-took it, or when the field that keeps it is overwritten. Programs call no retain, release or autorelease pool.
+took it, or when the field that keeps it is overwritten. Programs call no retain, release or autorelease pool:
+a function has one, a loop one that it drains every 64 rounds (spec/memory.md).
 An `objc.id` may go to another thread, which gets a reference of its own. Whether both may use the object at the same
 time is up to the framework: Apple's docs say it for each class (most of AppKit belongs to the main thread).
 
@@ -50,5 +51,6 @@ Take objects in a function that returns none, so they go each time. The function
 it can be called: a named function, or one made in `main`. A block of another type:
 `extern fn my_block(f: fn(objc.id, long)) -> ptr = "fdg_objc_block"`, then `objc.take(my_block(f))`. Cycles of objects leak, as under ARC.
 
-Limits: no exceptions, no variadic messages; structs by value only through the generator; `--interpret` makes no
+Limits: no exceptions, no variadic messages; a struct result by value as `extern fn` gives one (`fledge spec c`;
+x86-64 sends for one of more than 16 bytes with `fdg_objc_msg_stret`), struct arguments only through the generator; `--interpret` makes no
 blocks or classes. `retain`, `release`, `pool`, `drain` are for raw pointers.

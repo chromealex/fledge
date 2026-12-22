@@ -2,6 +2,9 @@
 
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
+A preview in 1.0: the check that no two threads change the same data is not complete yet, and C code that you call is
+not checked.
+
 Works in every mode; tests in tests/ok/{parallel,tasks,channels,shared,shared_data,job_graphs}.fdg.
 The language part (`parallel`, `spawn`, channels, locks) and the threads of modules (`http.serve`, `jobs`; last
 section) rest on the same rule.
@@ -584,10 +587,17 @@ CreateThread stand in for pthreads):
   timers get memory that their last user frees (`tn_hand`, `tn_fn_keep`, `tn_fn_drop`). A `sqlite.Db` or
   `postgres.Db` stays one for all and must live as long as the server.
 - Values that cross threads are deep copies, strings too (the arena that made one may be freed first);
-  handles are shared. There are no reference counts: a copy is the price of the rule.
-- Tasks and channels are not freed (they are small); their memory is the arena of the task, freed after `wait`.
+  handles are shared. A copy is the price of the rule: values have no reference counts.
+- Handles (tasks, channels, mutexes, atomics, rings) are the exception: each counts its owners, with atomic steps. An
+  owner is a region of memory that has the handle (a `TN_HANDLE` record, given back when the region ends), a message, a
+  value in a mutex, a result, or the task itself while it runs. Passing a handle on inside one thread costs nothing; a
+  copy for another thread counts one up (letter `k` of the descriptors). The last owner frees the handle with
+  what it still holds, such as messages nobody received. A task that failed and that nobody waited for is kept until the
+  program can report its error. A job graph lives until the program ends.
+- A handle that holds itself, directly or through others (a channel sent into itself, a task given a channel in which its
+  own handle waits), is never freed. Take the message out, or give the parts a channel from outside.
 
-**Tests**: tests/ok/{parallel,tasks,channels,shared}.fdg in every mode, tests/threads.sh (1 and 8 threads,
+**Tests**: tests/ok/{parallel,tasks,channels,shared}.fdg in every mode, tests/threads.sh (1, 2, 8 and 128 threads,
 tests/threads/check and runtime, `--tsan` for ThreadSanitizer on the C of `--release --emit-c`).
 **Benchmarks**: bench/threads/.
 

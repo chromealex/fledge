@@ -285,3 +285,12 @@ test "arrays of numeric records, skipped fields and fallback in the middle" {
 	}
 	if let a = json.read([Reading], "["+row+",]") { assert false }
 }
+
+test "v[key] is json.get" {
+	let v = json.parse(@"{""a"": {""b"": [1, 2]}, ""n"": 3}")?
+	assert json.write(v["a"]["b"])=="[1,2]"
+	assert json.number_of(v["n"])==3.0
+	assert json.write(v["missing"])=="null"
+	assert json.write(v["n"]["x"])=="null"
+	assert json.write(json.items(v["a"]["b"])[1])=="2"
+}

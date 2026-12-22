@@ -48,6 +48,7 @@ extern fn sqlite3_set_last_insert_rowid(db: ptr, row: long)
 extern fn db_new(h: ptr) -> ptr = "fdg_sqlite_db_new"
 extern fn db_gen(d: ptr) -> long = "fdg_sqlite_db_gen"
 extern fn db_free(d: ptr) = "fdg_sqlite_db_free"
+extern fn db_keep(d: ptr, gen: long) = "fdg_sqlite_db_keep"
 extern fn c_enter(d: ptr, gen: long, ms: long) -> int = "fdg_sqlite_enter"
 extern fn c_leave(d: ptr, tx: bool, row: long) = "fdg_sqlite_leave"
 extern fn leave_insert(d: ptr) = "fdg_sqlite_leave_insert"
@@ -127,6 +128,12 @@ fn close(db: Db) {
 	db_free(db._d)
 }
 
+// A database that a handler, task or part of parallel opens is closed when that work is over; keep leaves it open
+// until close, for other work too.
+fn keep(db: Db) {
+	db_keep(db._d, db._gen)
+}
+
 const WAIT: long = 5000
 const FOREVER: long = 1000000000000
 
@@ -139,7 +146,7 @@ const CLOSED = 2
 const LOCKED = 3
 
 fn refused(db: Db, code: int) -> str {
-	if code==CLOSED { return "sqlite: the database "+db.path+" is closed" }
+	if code==CLOSED { return "sqlite: the database "+db.path+" is closed (by close, or the handler or task that opened it is over: sqlite.keep(db) keeps it)" }
 	if code==LOCKED { return "sqlite: the database "+db.path+" is locked: other work has had a transaction open for 5 seconds" }
 	return ""
 }
@@ -386,6 +393,12 @@ fn next(q: Rows) -> [Value]? {
 fn err(q: Rows) -> str {
 	if q._bad!=1 { return refused(q._db, q._bad) }
 	return "sqlite: "+str(slice(q._text, 0, int(q._len)))+" in: "+q._sql
+}
+
+// After the last row of a `for` over q: fails when the rows ended by an error (spec/streams.md).
+fn ended(q: Rows) -> ! {
+	let e = err(q)
+	if e!="" { fail(e) }
 }
 
 // Ends a query before its last row; the end of the rows does this too.

@@ -310,6 +310,15 @@ impl Keep {
             Target::Outer => !self.kdrops.is_empty(),
         }
     }
+    /// The runtime function that keeps a text in the arena `t`. In the arena of the caller it asks whether the loop there
+    /// frees what is replaced: another function that the loop calls may free the text that is stored here.
+    pub fn text(&self, t: Target) -> &'static str {
+        match t {
+            Target::Loop(_) if self.frees(t) => "tn_keep_new",
+            Target::Loop(_) => "tn_keep_str",
+            Target::Outer | Target::OuterOr(_) => "tn_keep_ks",
+        }
+    }
     /// With `--hot` a function may be replaced by one that frees other types (`kdrops`): no call lets it free
     pub fn hot(mut self, hot: bool) -> Keep {
         if hot {
@@ -388,8 +397,24 @@ struct Walk<'a> {
     conditional: HashMap<*const Expr, (*const Stmt, usize)>,
     /// every `pop` and `remove`, as a site whose value is the call
     takes: Vec<Site<'a>>,
+    /// the loops of regions of calls (regions.rs)
+    regions: HashSet<*const Stmt>,
 }
 
+/// The loops of regions of calls in a body (regions.rs)
+fn region_loops(b: &[Stmt]) -> HashSet<*const Stmt> {
+    fn go(b: &[Stmt], out: &mut HashSet<*const Stmt>) {
+        for s in b {
+            if crate::regions::is_region(s) {
+                out.insert(s);
+            }
+            blocks(s).into_iter().for_each(|b| go(b, out));
+        }
+    }
+    let mut out = HashSet::new();
+    go(b, &mut out);
+    out
+}
 /// The loops of a body that only keep through stores: (loop, condition, body, those stores and calls)
 type Could<'a> = (*const Stmt, Option<&'a Expr>, &'a [Stmt], Vec<usize>);
 fn could<'a>(facts: &Facts, b: &'a [Stmt], out: &mut Vec<Could<'a>>) {
@@ -422,7 +447,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     if loops.is_empty() && !takes {
         return Keep::default();
     }
-    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], twice: HashSet::new(), born: HashSet::new(), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![] };
+    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], twice: HashSet::new(), born: HashSet::new(), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![], regions: region_loops(&f.body) };
     w.block(&f.body, &mut vec![]);
     // variables made by this run of the function: their data is as old as their declaration
     let own = own_vars(&f.body);
@@ -764,6 +789,8 @@ fn holds(p: &Prog, t: &Ty, of: &HashSet<String>, seen: &mut HashSet<String>) -> 
     match t {
         Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::Bool | Ty::Void => return false,
         Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32 => return false,
+        // what is behind a handle is not data of a region
+        _ if t.counted() => {}
         // what is behind these is not known
         Ty::Ptr | Ty::Fn(..) | Ty::Param(..) | Ty::Handle(..) | Ty::Err => return true,
         Ty::Str | Ty::Obj | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(..) => {}
@@ -951,7 +978,7 @@ fn moves(e: &Expr, v: &mut HashSet<*const Expr>) {
             moves(x, v);
             moves(y, v)
         }),
-        _ if takes(e) && e.ty != Ty::Str && e.ty != Ty::Obj => {
+        _ if takes(e) && e.ty != Ty::Str && e.ty != Ty::Obj && !e.ty.counted() => {
             v.insert(e);
         }
         _ => {}
@@ -961,7 +988,7 @@ fn moves(e: &Expr, v: &mut HashSet<*const Expr>) {
 /// Can a store into `p` free the value it replaces?
 fn replaced(prog: &Prog, p: &Expr, op: Option<Op>, text: bool) -> bool {
     let boxed = matches!(&p.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..))) && (prog.is_value(&p.ty) || p.ty.is_128());
-    let heap = boxed || matches!(p.ty, Ty::Str | Ty::Obj | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) && !prog.is_value(&p.ty);
+    let heap = boxed || p.ty.counted() || matches!(p.ty, Ty::Str | Ty::Obj | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) && !prog.is_value(&p.ty);
     heap && !text && match p.k {
         EK::Var(..) => op.is_none() && p.ty != Ty::Str,
         _ => op.is_none() || p.ty == Ty::Str,
@@ -980,8 +1007,8 @@ fn aliases(e: &Expr, born: &HashSet<usize>, shared: &mut HashSet<String>) {
         }),
         EK::Var(_, v) if born.contains(v) => {}
         _ if takes(e) => {} // see `moves`
-        // texts are copied and objects get a reference of their own (tn_keep_obj): neither is shared
-        _ if e.ty != Ty::Str && e.ty != Ty::Obj && !scalar(&e.ty) => {
+        // texts are copied, objects and handles get a reference of their own (tn_keep_obj): none is shared
+        _ if e.ty != Ty::Str && e.ty != Ty::Obj && !e.ty.counted() && !scalar(&e.ty) => {
             shared.insert(format!("{:?}", e.ty));
         }
         _ => {}
@@ -1005,6 +1032,7 @@ const MAP: i32 = 4;
 const ENUM: i32 = 5;
 const BOX: i32 = 6;
 const OBJ: i32 = 7;
+const HANDLE: i32 = 8;
 
 /// What `tn_drop_in` of the runtime frees of a value of type `t`, and where the pointers in it are: a list of
 /// numbers that starts with 0, then the shape of `t` at index 1; a part of the value refers to its own shape by
@@ -1017,6 +1045,7 @@ const OBJ: i32 = 7;
 ///   and shape of each
 /// - box of a map value: BOX, size
 /// - objc.id: OBJ (the reference that the loop kept is given back)
+/// - task, channel, mutex, atomic, atomics, ring: HANDLE (the same)
 /// Types in `shared` are never freed, nor what they hold.
 pub fn shape(p: &Prog, t: &Ty, shared: &HashSet<String>) -> Vec<i32> {
     let mut s = Shape { p, shared, v: vec![0], at: HashMap::new() };
@@ -1047,6 +1076,7 @@ impl Shape<'_> {
     fn heap(&self, t: &Ty) -> bool {
         match t {
             Ty::Str | Ty::Obj | Ty::Arr(_) | Ty::Map(..) => true,
+            Ty::Handle(..) => t.counted(),
             Ty::Struct(_) => !self.p.is_value(t),
             Ty::Enum(_, 0) => !self.p.is_value(t),
             _ => false,
@@ -1075,6 +1105,7 @@ impl Shape<'_> {
         match t {
             Ty::Str => self.v.push(STR),
             Ty::Obj => self.v.push(OBJ),
+            Ty::Handle(..) => self.v.push(HANDLE),
             Ty::Arr(x) => {
                 self.v.extend([ARR, self.size(x) as i32, 0]);
                 let c = self.node(x);
@@ -1372,16 +1403,34 @@ impl<'a> Walk<'a> {
     fn made(&self, e: &Expr) -> bool {
         self.new_value(e, 0) && movable(self.p, &e.ty)
     }
+    /// What a call gives back when its function makes all of it (`links::Sum::new_result`), or a part of that which
+    /// a `match` takes out (`?`)
+    fn new_result(&self, e: &Expr) -> bool {
+        match &e.k {
+            EK::Call(_, _, _, Callee::User(g)) => self.p.funcs[*g].ext.is_none() && self.facts.links.sums[*g].new_result(),
+            EK::Match(m) => {
+                self.new_result(&m.on)
+                    && m.arms.iter().all(|a| {
+                        (a.body.is_empty() || a.value.is_none()) && a.value.as_ref().is_none_or(|x| var(x).is_some_and(|v| a.binds.iter().any(|b| b.1 == v)))
+                    })
+            }
+            _ => false,
+        }
+    }
     fn new_value(&self, e: &Expr, depth: usize) -> bool {
         new_value(self.p, self.facts.values(), e, depth)
     }
     /// Is a value stored from keep loop `l` safe in the arena below it? Also one that the round made (`made`).
     fn keepable(&self, e: &Expr, l: *const Stmt) -> bool {
-        self.keeps_as_is(e, l) || self.made(e) || shallow_copy(e).is_some_and(|(source, _)| self.old(source, l))
+        self.keeps_as_is(e, l) || self.made(e) || self.region_made(e, l) || shallow_copy(e).is_some_and(|(source, _)| self.old(source, l))
+    }
+    /// In a region of a call (`regions.rs`): what the call gives back when its function makes all of it
+    fn region_made(&self, e: &Expr, l: *const Stmt) -> bool {
+        self.regions.contains(&l) && self.new_result(e) && movable(self.p, &e.ty)
     }
     fn keeps_as_is(&self, e: &Expr, l: *const Stmt) -> bool {
-        // a str is copied, an objc.id gets a reference of the older arena (tn_keep_obj)
-        if scalar(&e.ty) || e.ty == Ty::Str || e.ty == Ty::Obj {
+        // a str is copied, an objc.id and a handle get a reference of the older arena (tn_keep_obj, tn_keep_handle)
+        if scalar(&e.ty) || e.ty == Ty::Str || e.ty == Ty::Obj || e.ty.counted() {
             return true;
         }
         match &e.k {
@@ -1473,7 +1522,7 @@ impl<'a> Walk<'a> {
     }
 }
 /// A value that a call or expression makes new in its round, with no part that other data can reach (see `Walk::made`)
-fn new_value(p: &Prog, values: &Vals, e: &Expr, depth: usize) -> bool {
+pub(crate) fn new_value(p: &Prog, values: &Vals, e: &Expr, depth: usize) -> bool {
     let one = |t: &Ty| *t == Ty::Str || plain(t, values);
     if depth > 20 {
         return false;
@@ -1522,6 +1571,10 @@ fn new_value(p: &Prog, values: &Vals, e: &Expr, depth: usize) -> bool {
         EK::Call(_, _, _, Callee::User(g)) => {
             let mut of = HashSet::new();
             let f = &p.funcs[*g];
+            // a constructor such as `fn new_part() -> Part { return Part { n: 0, m: {} } }`
+            if f.ext.is_none() && matches!(&f.body[..], [Stmt { k: SK::Return(Some(v)), .. }] if new_value(p, values, v, depth + 1)) {
+                return true;
+            }
             if f.ext.is_some() || !one_place(p, &e.ty, true, &mut of) {
                 return false;
             }
@@ -1530,11 +1583,12 @@ fn new_value(p: &Prog, values: &Vals, e: &Expr, depth: usize) -> bool {
         }
         // as a call of a function: of each function that the program makes a value of this type of (`fresh_fn`)
         EK::CallFn(g, _) => fresh_fn(p, values, &g.ty) && one_place(p, &e.ty, true, &mut HashSet::new()),
-        // what a `match` takes out of a new value is a part of it
+        // what a `match` takes out of a new value is a part of it. An arm without a value never gets to its end
+        // (`?`: `Err(e) => return Err(e)`), so it gives nothing
         EK::Match(m) => {
             new_value(p, values, &m.on, depth + 1)
                 && m.arms.iter().all(|a| {
-                    a.body.is_empty()
+                    (a.body.is_empty() || a.value.is_none())
                         && a.value.as_ref().is_none_or(|x| match var(x) {
                             Some(v) => a.binds.iter().any(|b| b.1 == v),
                             None => new_value(p, values, x, depth + 1),

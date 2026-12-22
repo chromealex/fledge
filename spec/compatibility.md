@@ -15,19 +15,21 @@ One version number covers the language, the standard modules and the `fledge` co
 
 ## What 1.x keeps
 
-A program that uses only stable parts, that `fledge check` accepts and that runs on 1.0 is accepted and prints the
-same on every 1.x release. For the command line, stable means:
+In 1.0 only the core of the language is stable (the owner, 22 Dec 2026): SPEC.md and the pages that
+`fledge spec stability` marks stable. A program that uses only those, that `fledge check` accepts and that runs on
+1.0 is accepted and prints the same on every 1.x release. The standard modules, the command line and the C ABI of
+`@export` libraries are experimental in 1.0; a later 1.x release may make parts of them stable. Even so:
 
-- the commands and flags that `fledge spec tools` lists as stable, and their exit codes (0, 1, 2, 101, `exit(code)`);
-- the JSON of `check`, `fix`, `test`, `run` errors and `outline --calls`: no field is removed, renamed or changes type.
-  New fields may appear; read JSON by name and ignore what you do not know. The order of fields is not promised.
-- Not stable: human text (`--help`, `--time`, the wording of messages), and everything marked experimental.
+- `fledge check`, `run`, `build` and `test` keep their exit codes (0, 1, 2, 101, `exit(code)`);
+- the JSON of `check`, `fix`, `test`, `run` errors and `outline --calls` gains fields, but none is removed, renamed
+  or changes type. Read JSON by name and ignore what you do not know. The order of fields is not promised.
+- Human text (`--help`, `--time`, the wording of messages) is never promised.
 
 Experimental parts are outside the promise: they may change in any minor release. The change is in the CHANGELOG,
 with a `fledge fix` rewrite where one is possible. Using one is never an error; nothing marks it in your program.
 
-For the standard modules, the promise covers the public names that the `fledge spec` pages document. A public name
-that no page documents can be used, but may change or disappear in any release, patches included. Anything under an
+When a standard module becomes stable, the promise covers the public names that its `fledge spec` page documents.
+A public name that no page documents can be used, but may change or disappear in any release, patches included. Anything under an
 `internal/` folder is never covered.
 
 A stable enum of a module does not gain variants in 1.x, unless its page says it may (then a `match` needs `_`).
@@ -73,19 +75,19 @@ edition = "2028"
 
 ## Binary interface of `@export` libraries
 
-The C interface of `@export` libraries (`fledge build --lib` and the generated headers) is frozen as ABI 1 for
-all of 1.x. Each generated library provides an `abi_version` query with its library prefix; in 1.x it returns 1.
+The C interface of `@export` libraries (`fledge build --lib` and the generated headers) is experimental in 1.0. It is
+ABI 1: each generated library provides an `abi_version` query with its library prefix, and it returns 1.
 The number covers the C calling convention, the layout of structs and `fl_*` types, the error protocol and the
 lifetime rules on the same target. The host also needs a compatible version of the library's own API.
 See `fledge spec export`. libfledge (include/fledge.h) is still experimental.
 
-- Promised: a host compiled against the header of a library from any 1.x release works with that library rebuilt
-  by a later 1.x release, if the library's own exported functions and structs did not change. Two Fledge
-  libraries link into one program (only exported names are global).
-- Promised: a change that breaks this gets ABI 2, only in Fledge 2.0. A host that compares `abi_version` stops
-  before its first call.
-- The provider side of native plugins (`FDG_PLUGIN_ABI` 1 in the header of `fledge bind --plugin`) keeps its
-  table layout and checks for 1.x. Which interfaces can be plugins may still grow (`fledge spec interfaces`).
+- A 1.x release that has to change the ABI gives it a new number. A host that compares `abi_version` stops before
+  its first call instead of calling a library of another ABI.
+- While the ABI stays 1, a host compiled against the header of a library works with that library rebuilt by a later
+  release, if the library's own exported functions and structs did not change. Two Fledge libraries link into one
+  program (only exported names are global).
+- The provider side of native plugins (`FDG_PLUGIN_ABI` 1 in the header of `fledge bind --plugin`) is experimental
+  too; a change of its table layout gives it a new number. Which interfaces can be plugins may still grow (`fledge spec interfaces`).
 - Fledge code has no binary interface of its own: a program is always built from source, so there is nothing to
   keep compatible between Fledge modules. The layout of interface values is opaque, so plugins can add implementations through vtables.
 

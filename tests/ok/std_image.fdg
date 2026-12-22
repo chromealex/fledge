@@ -1,4 +1,4 @@
-// Standard module image: new, get, set, encode, decode, resize, crop, gray, paste, errors.
+// Standard module image: new, get, set, encode, encode_small, decode, resize, crop, gray, paste, errors.
 use image
 use encoding
 use fs
@@ -129,6 +129,21 @@ test "PNG leaves out the alpha of opaque pictures only" {
 		assert file[25]==6 // RGBA
 		assert same(image.decode(file)?, img)
 	}
+}
+
+test "encode_small keeps every pixel, in one part and in many" {
+	for kind in 0..5 {
+		for size in [[1, 1], [5, 4], [300, 201], [900, 700]] {
+			let a = made(kind, size[0], size[1])
+			let small = image.encode_small(a)?
+			assert same(image.decode(small)?, a)
+			assert len(small)<=len(image.encode(a, "png", 0)?)+64
+		}
+	}
+	// with alpha: RGBA rows
+	let b = made(0, 700, 500)
+	image.set(b, 3, 3, 0x11223344)
+	assert same(image.decode(image.encode_small(b)?)?, b)
 }
 
 test "PNG files of repeated patterns are small" {

@@ -1,0 +1,620 @@
+// Ways over a sphere, such as a planet: `use navigation/sphere`. The cells are hexagons and twelve pentagons of nearly
+// the same size, so no direction is better than another. All costs come from whole numbers: results are the same on
+// every machine.
+use collections
+use flock
+use navigation
+
+const FINEST = 1024
+const UNIT = 65536 // the radius
+const _LONGEST = 16383 // points of a straight walk
+
+value struct _Point {
+	x, y, z: long
+}
+
+struct Sphere {
+	frequency: int
+	grid: navigation.Grid // `grid.cost` of each cell, 0 is blocked; links as on a grid
+	_center: [_Point]
+	_first: [int] // of each cell in `_to`
+	_to: [int]
+	_far: [long] // the distance to each neighbour, rounded down
+	_shortest: long
+	_faces: [_Point] // the middle of each of 20 parts
+	_starts: [int] // and a cell there
+}
+
+fn _dot(a, b: _Point) -> long {
+	return a.x*b.x+a.y*b.y+a.z*b.z
+}
+
+// The square root, rounded down; v is below 2^62.
+fn _root(v: long) -> long {
+	var r = long(sqrt(f64(v)))
+	while r*r>v { r -= 1 }
+	while (r+1)*(r+1)<=v { r += 1 }
+	return r
+}
+
+fn _distance(a, b: _Point) -> long {
+	let d = _Point { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+	return _root(_dot(d, d))
+}
+
+fn _round(v, by: long) -> long {
+	if v<0 { return -((-v*2*UNIT+by)/(2*by)) }
+	return (v*2*UNIT+by)/(2*by)
+}
+
+fn _unit(p: _Point) -> _Point {
+	let by = _root(_dot(p, p))
+	return _Point { x: _round(p.x, by), y: _round(p.y, by), z: _round(p.z, by) }
+}
+
+// ---- The cells ----
+
+struct _Maker {
+	frequency: int
+	corners: [_Point]
+	number: {long: int}
+	points: [_Point]
+}
+
+// The number of the point that is i steps from corner a to b and j steps to c; a<b<c. Points on edges and corners
+// belong to several parts.
+fn _vertex(m: _Maker, a, b, c, i, j: int) -> int {
+	let k = m.frequency-i-j
+	var key: long = 0
+	if k>0 { key = long(a<<11|k) }
+	if i>0 { key = key<<15|b<<11|i }
+	if j>0 { key = key<<15|c<<11|j }
+	if !has(m.number, key) {
+		m.number[key] = len(m.points)
+		let p = m.corners[a]
+		let q = m.corners[b]
+		let r = m.corners[c]
+		push(m.points, _Point { x: p.x*k+q.x*i+r.x*j, y: p.y*k+q.y*i+r.y*j, z: p.z*k+q.z*i+r.z*j })
+	}
+	return m.number[key]
+}
+
+// A sphere where each edge of an icosahedron has `frequency` cells: 10*frequency*frequency+2 cells in all, each with
+// cost 1. None if frequency is not from 1 to FINEST.
+fn sphere(frequency: int) -> Sphere? {
+	if frequency<1||frequency>FINEST { return none }
+	let corners: [_Point] = []
+	let phi: long = 106040
+	for i in 0..4 {
+		let a = UNIT*(i/2*2-1)
+		let b = phi*(i%2*2-1)
+		push(corners, _Point { x: 0, y: a, z: b })
+		push(corners, _Point { x: a, y: b, z: 0 })
+		push(corners, _Point { x: b, y: 0, z: a })
+	}
+	let m = _Maker { frequency: frequency, corners: corners, number: {}, points: [] }
+	let faces: [_Point] = []
+	let starts: [int] = []
+	let beside: [[int]] = []
+	for a in 0..12 {
+		for b in a+1..12 {
+			for c in b+1..12 {
+				let p = corners[a]
+				let q = corners[b]
+				let r = corners[c]
+				if max(max(_distance(p, q), _distance(q, r)), _distance(p, r))>160000 { continue }
+				for j in 0..frequency+1 {
+					for i in 0..frequency+1-j {
+						let u = _vertex(m, a, b, c, i, j)
+						if i+j<frequency {
+							let v = _vertex(m, a, b, c, i+1, j)
+							let w = _vertex(m, a, b, c, i, j+1)
+							_triangle(beside, u, v, w)
+							if i+j+1<frequency { _triangle(beside, v, _vertex(m, a, b, c, i+1, j+1), w) }
+						}
+					}
+				}
+				push(faces, _unit(_Point { x: p.x+q.x+r.x, y: p.y+q.y+r.y, z: p.z+q.z+r.z }))
+				push(starts, _vertex(m, a, b, c, frequency/3, frequency/3))
+			}
+		}
+	}
+	let n = len(m.points)
+	let cost: [u8] = array(n, 1)
+	let grid = navigation.grid(n, 1, cost)?
+	let s = Sphere { frequency: frequency, grid: grid, _center: map(m.points, _unit), _first: [0], _to: [], _far: [], _shortest: 1000000, _faces: faces, _starts: starts }
+	for u in 0..n {
+		sort(beside[u])
+		for v in beside[u] {
+			let far = _distance(s._center[u], s._center[v])
+			push(s._to, v)
+			push(s._far, far)
+			s._shortest = min(s._shortest, far)
+		}
+		push(s._first, len(s._to))
+	}
+	return s
+}
+
+fn _triangle(beside: [[int]], a, b, c: int) {
+	while len(beside)<=max(max(a, b), c) { push(beside, []) }
+	_pair(beside, a, b)
+	_pair(beside, b, c)
+	_pair(beside, c, a)
+}
+
+fn _pair(beside: [[int]], a, b: int) {
+	if !contains(beside[a], b) { push(beside[a], b) }
+	if !contains(beside[b], a) { push(beside[b], a) }
+}
+
+fn cells(s: Sphere) -> int {
+	return len(s._center)
+}
+
+// The middle of a cell, 1 away from the center of the sphere.
+fn center(s: Sphere, cell: int) -> flock.Vec {
+	let p = s._center[cell]
+	return flock.vec(f64(p.x)/65536.0, f64(p.y)/65536.0, f64(p.z)/65536.0)
+}
+
+// The cell in a direction from the center of the sphere, of any length.
+fn cell_at(s: Sphere, direction: flock.Vec) -> int {
+	let by = 4194304.0/max(max(max(abs(direction.x), abs(direction.y)), abs(direction.z)), 1e-300)
+	return _nearest(s, _Point { x: long(floor(direction.x*by+0.5)), y: long(floor(direction.y*by+0.5)), z: long(floor(direction.z*by+0.5)) })
+}
+
+// Goes from the middle of a part to the cell whose center is nearest.
+fn _nearest(s: Sphere, d: _Point) -> int {
+	var face = 0
+	for i in 1..20 {
+		if _dot(s._faces[i], d)>_dot(s._faces[face], d) { face = i }
+	}
+	var at = s._starts[face]
+	var far = _dot(s._center[at], d)
+	while true {
+		let from = at
+		for j in s._first[from]..s._first[from+1] {
+			let v = s._to[j]
+			let x = _dot(s._center[v], d)
+			if x>far||x==far&&v<at {
+				at = v
+				far = x
+			}
+		}
+		if at==from { return at }
+	}
+	return at
+}
+
+// The 5 or 6 cells beside a cell.
+fn neighbours(s: Sphere, cell: int) -> [int] {
+	return s._to[s._first[cell]..s._first[cell+1]]
+}
+
+// ---- Ways ----
+
+struct Path {
+	cells: [int] // from the start on
+	links: [int] // for each cell the link that leads to it, or -1
+	cost: long // the distance times the cost of the cells; UNIT is the radius
+	reached: bool // false: it leads only to the cell nearest to the goal that the search looked at
+	looked: int
+}
+
+const _NONE: long = 4294967295
+
+fn _valid(s: Sphere, cell: int) -> bool {
+	return cell>=0&&cell<len(s._center)
+}
+
+fn _open(s: Sphere, cell: int) -> bool {
+	return _valid(s, cell)&&s.grid.cost[cell]!=0
+}
+
+fn _least(s: Sphere) -> long {
+	var least = 255
+	for c in s.grid.cost {
+		if c!=0&&c<least { least = c }
+	}
+	return least
+}
+
+struct _Bound {
+	goal: int
+	least: long
+	rest: [long] // from the start of each edge to the goal
+}
+
+fn _straight(s: Sphere, least: long, a, b: int) -> long {
+	return _distance(s._center[a], s._center[b])*least
+}
+
+fn _bound(s: Sphere, goal: int) -> _Bound {
+	let least = _least(s)
+	let e = s.grid.edges
+	let rest = map(e, x => x.cost+_straight(s, least, x.to, goal))
+	let done = array(len(rest), false)
+	for round in 0..len(rest) {
+		var u = -1
+		for i in 0..len(rest) {
+			if !done[i]&&(u<0||rest[i]<rest[u]) { u = i }
+		}
+		done[u] = true
+		for i in 0..len(rest) {
+			if !done[i] { rest[i] = min(rest[i], e[i].cost+_straight(s, least, e[i].to, e[u].from)+rest[u]) }
+		}
+	}
+	return _Bound { goal: goal, least: least, rest: rest }
+}
+
+fn _left(s: Sphere, b: _Bound, cell: int) -> long {
+	var h = _straight(s, b.least, cell, b.goal)
+	for i in 0..len(b.rest) { h = min(h, _straight(s, b.least, cell, s.grid.edges[i].from)+b.rest[i]) }
+	return h
+}
+
+// The part of a sphere that a search may use.
+struct _Mask {
+	up: [int] // the coarse cell of each cell; empty if all is allowed
+	inside: [bool]
+}
+
+fn _allows(m: _Mask, cell: int) -> bool {
+	return len(m.up)==0||m.inside[m.up[cell]]
+}
+
+// The cheapest way from cell to cell. After `most` cells, or if there is no way, it gives the way to the nearest cell
+// it has looked at. None if start or goal is blocked.
+fn path(s: Sphere, start, goal, most: int) -> Path? {
+	if !_open(s, start)||!_open(s, goal) { return none }
+	return _find(s, start, goal, most, _Mask { up: [], inside: [] })
+}
+
+fn _find(s: Sphere, start, goal, most: int, mask: _Mask) -> Path {
+	let g = s.grid
+	let bound = _bound(s, goal)
+	let q = navigation._search(len(s._center))
+	let p = Path { cells: [], links: [], cost: 0, reached: false, looked: 0 }
+	var near = start
+	var near_left = _left(s, bound, start)
+	navigation._reach(q, start, 0, -1, -1)
+	push(q.open, navigation._entry(near_left, near_left, start))
+	while len(q.open)>0&&p.looked<most {
+		let e = pop(q.open)??0
+		let u = navigation._entry_cell(e)
+		let left = navigation._second(e)
+		let cost = q.cost[u]
+		if e!=navigation._entry(cost+left, left, u) { continue }
+		p.looked += 1
+		if u==goal {
+			near = u
+			p.reached = true
+			break
+		}
+		if left<near_left {
+			near = u
+			near_left = left
+		}
+		if !_allows(mask, u) { continue }
+		for j in s._first[u]..s._first[u+1] {
+			let v = s._to[j]
+			if g.cost[v]!=0&&_allows(mask, v) { _offer(s, q, bound, v, cost+(s._far[j]+1)*g.cost[v], u, -1) }
+		}
+		for j in navigation._leaving(g, u) {
+			if navigation._usable(g, j)&&_allows(mask, g.edges[j].to) { _offer(s, q, bound, g.edges[j].to, cost+g.edges[j].cost, u, j) }
+		}
+	}
+	p.cost = q.cost[near]
+	var c = near
+	while c>=0 {
+		push(p.cells, c)
+		push(p.links, navigation._link_of(g, q.over[c]))
+		c = q.parent[c]
+	}
+	reverse(p.cells)
+	reverse(p.links)
+	return p
+}
+
+fn _offer(s: Sphere, q: navigation._Search, bound: _Bound, cell: int, cost: long, from, edge: int) {
+	if cost>=q.cost[cell] { return }
+	navigation._reach(q, cell, cost, from, edge)
+	let left = _left(s, bound, cell)
+	push(q.open, navigation._entry(cost+left, left, cell))
+}
+
+// The cost from every cell to the nearest goal, or navigation.INFINITE. Goals that are blocked do not count.
+fn distances(s: Sphere, goals: [int]) -> [long] {
+	let g = s.grid
+	let far = array(len(s._center), navigation.INFINITE)
+	let open = collections.heap[u128]()
+	for c in goals {
+		if _open(s, c) {
+			far[c] = 0
+			push(open, navigation._entry(0, 0, c))
+		}
+	}
+	while len(open)>0 {
+		let e = pop(open)??0
+		let u = navigation._entry_cell(e)
+		let cost = far[u]
+		if e!=navigation._entry(cost, 0, u) { continue }
+		for j in s._first[u]..s._first[u+1] {
+			let v = s._to[j]
+			let c = cost+(s._far[j]+1)*g.cost[u]
+			if g.cost[v]!=0&&c<far[v] {
+				far[v] = c
+				push(open, navigation._entry(c, 0, v))
+			}
+		}
+		for j in navigation._entering(g, u) {
+			let v = g.edges[j].from
+			let c = cost+g.edges[j].cost
+			if navigation._usable(g, j)&&c<far[v] {
+				far[v] = c
+				push(open, navigation._entry(c, 0, v))
+			}
+		}
+	}
+	return far
+}
+
+// The next cell on the way to the nearest goal, with costs from `distances`; -1 at a goal and where there is no way.
+fn next(s: Sphere, distance: [long], cell: int) -> int {
+	let g = s.grid
+	var best = navigation.INFINITE
+	var to = -1
+	if distance[cell]==best { return -1 }
+	for j in s._first[cell]..s._first[cell+1] {
+		let v = s._to[j]
+		if distance[v]<distance[cell]&&distance[v]+(s._far[j]+1)*g.cost[v]<best {
+			best = distance[v]+(s._far[j]+1)*g.cost[v]
+			to = v
+		}
+	}
+	for j in navigation._leaving(g, cell) {
+		let v = g.edges[j].to
+		if navigation._usable(g, j)&&distance[v]<distance[cell]&&distance[v]+g.edges[j].cost<best {
+			best = distance[v]+g.edges[j].cost
+			to = v
+		}
+	}
+	return to
+}
+
+// ---- Straight walks ----
+
+struct Walk {
+	cells: [int]
+	cost: long
+	clear: bool // whether it gets to the end
+}
+
+// The walk along the shortest arc between two cells, until something blocks it. Very small cells far apart are too much
+// for one walk: it is then not clear.
+fn walk(s: Sphere, a, b: int) -> Walk {
+	let w = Walk { cells: [], cost: 0, clear: false }
+	if !_open(s, a)||!_open(s, b) { return w }
+	push(w.cells, a)
+	let p = s._center[a]
+	let q = s._center[b]
+	let n = _distance(p, q)*4/s._shortest+1
+	if n>_LONGEST { return w }
+	var at = a
+	for i in 1..int(n)+1 {
+		var d = _Point { x: p.x*(n-i)+q.x*i, y: p.y*(n-i)+q.y*i, z: p.z*(n-i)+q.z*i }
+		while max(max(abs(d.x), abs(d.y)), abs(d.z))>=16777216 { d = _Point { x: d.x>>1, y: d.y>>1, z: d.z>>1 } }
+		let c = _nearest(s, d)
+		if c==at { continue }
+		let step = _step(s, at, c)
+		if step<0 { return w }
+		w.cost += step
+		at = c
+		push(w.cells, c)
+	}
+	w.clear = at==b
+	return w
+}
+
+// The cost of a step to a neighbour, or -1.
+fn _step(s: Sphere, a, b: int) -> long {
+	if s.grid.cost[b]==0 { return -1 }
+	for j in s._first[a]..s._first[a+1] {
+		if s._to[j]==b { return (s._far[j]+1)*s.grid.cost[b] }
+	}
+	return -1
+}
+
+fn sight(s: Sphere, a, b: int) -> bool {
+	return walk(s, a, b).clear
+}
+
+// Leaves out the cells of a way that are not needed to walk straight from one to the next, if that is not dearer; looks
+// at most `most` cells ahead. The ends of links stay.
+fn pull(s: Sphere, p: Path, most: int) -> Path {
+	let out = Path { cells: [p.cells[0]], links: [-1], cost: 0, reached: p.reached, looked: p.looked }
+	let sum: [long] = [0]
+	for i in 1..len(p.cells) {
+		if p.links[i]<0 {
+			push(sum, sum[i-1]+_step(s, p.cells[i-1], p.cells[i]))
+		} else {
+			push(sum, sum[i-1]+s.grid.links[p.links[i]].cost)
+		}
+	}
+	var i = 0
+	while i<len(p.cells)-1 {
+		var end = i+1
+		if p.links[end]<0 {
+			while end+1<len(p.cells)&&end-i<most&&p.links[end+1]<0 { end += 1 }
+		}
+		var cost = sum[end]-sum[i]
+		while end>i+1 {
+			let w = walk(s, p.cells[i], p.cells[end])
+			if w.clear&&w.cost<=sum[end]-sum[i] {
+				cost = w.cost
+				break
+			}
+			end -= 1
+			cost = sum[end]-sum[i]
+		}
+		out.cost += cost
+		push(out.cells, p.cells[end])
+		push(out.links, p.links[end])
+		i = end
+	}
+	return out
+}
+
+// ---- Large spheres ----
+
+// Coarser spheres over a sphere, to find long ways faster.
+struct Levels {
+	fine: Sphere
+	_coarse: [Sphere]
+	_up: [[int]] // for each of them the cell above each fine cell
+}
+
+// Call `refresh` after a change of costs or links.
+fn levels(s: Sphere) -> Levels {
+	let l = Levels { fine: s, _coarse: [], _up: [] }
+	for i in 1..4 {
+		if s.frequency>>i<2 { break }
+		if let c = sphere(s.frequency>>i) {
+			// from level to level, so that each cell has one parent
+			var lower = s
+			if i>1 { lower = l._coarse[i-2] }
+			let up = map(lower._center, p => _nearest(c, p))
+			if i>1 { push(l._up, map(l._up[i-2], x => up[x])) } else { push(l._up, up) }
+			push(l._coarse, c)
+		}
+	}
+	refresh(l)
+	return l
+}
+
+fn refresh(l: Levels) {
+	let g = l.fine.grid
+	for i in 0..len(l._coarse) {
+		let up = l._up[i]
+		let n = cells(l._coarse[i])
+		let all: [int] = array(n, 0)
+		let open: [int] = array(n, 0)
+		let sum: [int] = array(n, 0)
+		for c in 0..len(up) {
+			all[up[c]] += 1
+			open[up[c]] += int(g.cost[c]!=0)
+			sum[up[c]] += g.cost[c]
+		}
+		// the middle cost of the open cells, more if some are blocked
+		let cost = l._coarse[i].grid.cost
+		for c in 0..n {
+			if open[c]==0 {
+				cost[c] = 0
+			} else {
+				cost[c] = min(255, ((sum[c]+open[c]-1)/open[c]*all[c]+open[c]-1)/open[c])
+			}
+		}
+		if let links = navigation.grid(n, 1, cost) {
+			for j in 0..len(g.links) {
+				let x = g.links[j]
+				if up[x.from]==up[x.to] { continue }
+				if let k = navigation.link(links, navigation.Link { from: up[x.from], to: up[x.to], cost: x.cost, both_ways: x.both_ways, ticks: x.ticks }) { links.open[k] = g.open[j] }
+			}
+			l._coarse[i].grid = links
+		}
+	}
+}
+
+// As `path`, but for goals far away it searches first on a coarser sphere and then only near that way, so the result may
+// be a little dearer. It finds a way exactly when `path` does.
+fn far_path(l: Levels, start, goal, most: int) -> Path? {
+	let s = l.fine
+	if !_open(s, start)||!_open(s, goal) { return none }
+	let steps = _distance(s._center[start], s._center[goal])/s._shortest
+	var i = -1
+	while i+1<len(l._coarse)&&steps>=long(32)<<i+1 { i += 1 }
+	if i<0 { return path(s, start, goal, most) }
+	let c = l._coarse[i]
+	let up = l._up[i]
+	let all = _Mask { up: [], inside: [] }
+	let rough = _find(c, up[start], up[goal], cells(c), all)
+	var looked = rough.looked
+	if rough.reached {
+		let inside = array(cells(c), false)
+		for x in rough.cells {
+			inside[x] = true
+			for y in neighbours(c, x) { inside[y] = true }
+		}
+		let p = _find(s, start, goal, most, _Mask { up: up, inside: inside })
+		p.looked += looked
+		if p.reached { return p }
+		looked = p.looked
+	}
+	let p = _find(s, start, goal, most, all)
+	p.looked += looked
+	return p
+}
+
+// ---- Tests ----
+
+test "cells of a sphere" {
+	assert sphere(0)==none&&sphere(FINEST+1)==none
+	for n in [1, 2, 5, 12] {
+		let s = sphere(n)?
+		assert cells(s)==10*n*n+2&&len(s._to)==60*n*n
+		for c in 0..cells(s) {
+			assert cell_at(s, center(s, c))==c
+			for x in neighbours(s, c) { assert contains(neighbours(s, x), c) }
+		}
+	}
+	let s = sphere(12)?
+	assert len(filter(range(0, cells(s)), c => len(neighbours(s, c))==5))==12
+	let far = cell_at(s, flock.vec(0.0, 0.0, -9.0))
+	assert center(s, far).z<-0.99&&cell_at(s, flock.vec(0.0, 0.0, -1e-9))==far
+}
+
+test "ways over a sphere" {
+	let s = sphere(16)?
+	let north = cell_at(s, flock.vec(0.0, 0.0, 1.0))
+	let south = cell_at(s, flock.vec(0.0, 0.0, -1.0))
+	let east = cell_at(s, flock.vec(1.0, 0.1, 0.0))
+	let p = path(s, north, south, 100000)?
+	assert p.reached&&p.cost>3*UNIT&&p.cost<4*UNIT
+	assert (path(s, north, south, 5)?).looked==5
+	// the equator is a wall with one gap
+	for c in 0..cells(s) {
+		if abs(center(s, c).z)<0.08&&c!=east { s.grid.cost[c] = 0 }
+	}
+	let around = path(s, north, south, 100000)?
+	assert around.reached&&contains(around.cells, east)&&!sight(s, north, south)&&sight(s, north, east)
+	let short = pull(s, around, 100)
+	assert short.cost<=around.cost&&len(short.cells)*2<len(around.cells)&&contains(short.cells, south)
+	let far = distances(s, [south])
+	assert far[north]==around.cost
+	var c = north
+	var steps = 0
+	while c!=south {
+		c = next(s, far, c)
+		steps += 1
+	}
+	assert steps>20&&next(s, far, south)==-1
+	s.grid.cost[east] = 0
+	assert !(path(s, north, south, 100000)?).reached&&distances(s, [south])[north]==navigation.INFINITE&&path(s, north, east, 1)==none
+	let n = navigation.link(s.grid, navigation.Link { from: north, to: south, cost: 7, both_ways: false, ticks: 1 })?
+	assert (path(s, north, south, 100000)?).cost==7&&contains((path(s, north, south, 100000)?).links, n)
+	assert next(s, distances(s, [south]), north)==south
+}
+
+test "long ways" {
+	let s = sphere(40)?
+	let l = levels(s)
+	let a = cell_at(s, flock.vec(0.1, 0.2, 1.0))
+	let b = cell_at(s, flock.vec(0.1, 0.2, -1.0))
+	let best = path(s, a, b, 1000000)?
+	let p = far_path(l, a, b, 1000000)?
+	assert p.reached&&p.cost>=best.cost&&p.cost*20<best.cost*21&&p.looked*2<best.looked
+	for c in neighbours(s, b) { s.grid.cost[c] = 0 }
+	refresh(l)
+	assert !(far_path(l, a, b, 1000000)?).reached
+}

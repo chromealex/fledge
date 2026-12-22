@@ -511,8 +511,8 @@ valid, so like `+=` it is a mistake in Zero only). Found by the compiler: 21 of 
 
 | | Fledge JSON | Zero text | Zero JSON |
 |---|---:|---:|---:|
-| median | 🟢 **73** | 🟢 **72** | 🔴 484 |
-| mean | 🟢 **80.4** | 🟢 **79.9** | 🔴 517 |
+| median | 🟢 **72.5** | 🟢 **72** | 🔴 484 |
+| mean | 🟢 **76.2** | 79.9 | 🔴 517 |
 
 Zero has `zero explain CODE` (as Fledge's `fledge explain`) and `zero fix --plan --json`, which names a repair kind
 (`guard-maybe-payload`, `make-binding-mutable`, `initialize-missing-field`, ...; median 165 tokens) but writes

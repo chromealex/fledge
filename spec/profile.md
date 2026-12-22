@@ -20,6 +20,7 @@ fledge profile main.fdg big.txt                 # big.txt goes to the program
 fledge profile --text main.fdg                  # a table instead of the JSON
 fledge profile -o out.json main.fdg             # for https://speedscope.app
 fledge profile -o out.folded main.fdg           # folded stacks, for flame graphs
+fledge profile -o out.trace.json main.fdg       # for chrome://tracing and https://ui.perfetto.dev
 fledge profile --seconds 5 server.fdg           # stops the program after 5 seconds
 ```
 
@@ -27,6 +28,8 @@ Options stand before FILE; `-o` may be given twice. `--allow` and `--feature` wo
 the program and still gives the result, as do `exit(1)` and a runtime error. A stack overflow does not.
 
 Folded stacks are one line for each stack, outermost function first, with its nanoseconds: `main;work;count 85123000`.
+The speedscope file and the trace are not a timeline: each stack is shown once, as long as all its samples together,
+and the trace merges the stacks into one tree of calls, as a flame graph does.
 
 ## What is measured
 

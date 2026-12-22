@@ -48,14 +48,14 @@ test "total adds prices" {
 
 ## What it has
 
-Parts marked *experimental* may still change in 1.x. `fledge spec stability` lists them all ([spec/stability.md](spec/stability.md)).
+Only the core of the language is stable in 1.0; the standard modules, the command line and the C ABI are experimental too. Parts marked *experimental* may still change in 1.x. `fledge spec stability` lists them all ([spec/stability.md](spec/stability.md)).
 
 **The language**
 
 - **Compiler and interpreter in one.** `fledge build --release` makes a native program through clang or gcc. `fledge run` compiles in
   memory and runs at once, for quick rounds of work; `fledge run --interpret` runs without making machine code.
 - **Errors are JSON, many with a ready fix.** `fledge fix` applies the fixes, also for habits from other languages such as
-  `let mut`, `;` or a missing `return`.
+  `let mut`, a `;` at the end of a line or a missing `return`.
 - **Short forms for small programs.** A file without `fn main` is a script: its statements run in order. `fn sq(x: int) -> int = x*x` is a
   function of one value, and `c ? a : b` chooses between two ([spec/short.md](spec/short.md)).
 - **Sized numbers.** `int` has 32 bits and stops on overflow instead of giving a wrong result; there are types from `u8` to `u128`
@@ -121,6 +121,8 @@ cargo build --release
 target/release/fledge --version
 ```
 
+rustup takes the version of Rust from `rust-toolchain.toml`; another version builds Fledge too, but on macOS `fledge run` then needs more memory (its order of functions, `tools/fledge.order`, does not apply).
+
 Linux: the C compiler is GCC 11 or clang 14 at least, and the system has glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9).
 
 Then put `target/release/fledge` on your PATH: it is one file that carries the runtime and the standard modules. `check`, `fix`, `test`
@@ -133,7 +135,7 @@ macOS: the `fledge` binaries need macOS 11.0 or later, on Apple silicon and Inte
 supported by design but untested. Which macOS the programs you build need: `fledge spec tools`.
 
 Windows: Fledge uses MinGW-w64 gcc (MSYS2, winlibs, or the one on GitHub runners) for C, and Rust's GNU toolchain:
-`rustup default stable-x86_64-pc-windows-gnu`, with gcc (binutils 2.38 or newer, 2022) on PATH. Builds write NAME.exe. The tests run in Git Bash.
+`rustup override set 1.99.1-x86_64-pc-windows-gnu` in the clone (the version of `rust-toolchain.toml`), with gcc (binutils 2.38 or newer, 2022) on PATH. Builds write NAME.exe. The tests run in Git Bash.
 Differences: `/dev/null` means NUL; arguments and paths are UTF-8 (Windows cannot pass bytes that are not).
 
 `--release --native` builds for the processor of this machine only. `--release --emit-c out.c` also keeps the generated C. Long sorts, and in release builds long loops in `map`, `filter`, `sum` and the like, use all cores; the environment variable `FLEDGE_THREADS` sets the number of threads, and 1 turns this off. A few hot loops of the runtime and the standard modules (find, split and replace on texts, regex prefilters, base64 and hex) have hand-written vector code for ARM64 (NEON) and x86-64 (SSE2, AVX2 when the processor has it), chosen when the program starts; `FLEDGE_NO_ASM=1` runs the plain C instead.
@@ -317,8 +319,8 @@ Every table and how it was measured: [bench/README.md](bench/README.md). Every r
 
 Version 1.0 is being finished. The compiler is written in Rust; one written in Fledge is planned for 1.1.
 
-Compatibility: what 1.x promises not to break (language, standard modules, the command line and its JSON, FDG
-codes), what is experimental, deprecation and editions are in [COMPATIBILITY.md](COMPATIBILITY.md)
+Compatibility: what 1.x promises not to break (the core of the language and FDG codes; the standard modules, the
+command line and the C ABI are experimental in 1.0), what is experimental, deprecation and editions are in [COMPATIBILITY.md](COMPATIBILITY.md)
 (`fledge spec compatibility`); the list of stable and experimental parts is `fledge spec stability`.
 
 Licence: MIT ([LICENSE](LICENSE)). The work of others in Fledge is listed in [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES);

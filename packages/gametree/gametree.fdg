@@ -1,0 +1,300 @@
+// Finds a good move in any game of two sides that take turns and see everything: board games, tactics, puzzles with an
+// opponent. The caller gives the rules. The same rules, state and limits give the same move on every machine.
+use random
+
+struct Rules[S, A] {
+	moves: fn(S) -> [A] // of the side to move; of equally good ones the search takes the first
+	play: fn(S, A) -> S // a new state; must not change the old one
+	side: fn(S) -> int  // who moves: 0 or 1; one side may move several times in a row
+	over: fn(S) -> long? // the final score for side 0, or none while the game goes on
+	value: fn(S) -> long // about how good a state is for side 0
+}
+
+// A score for a won game, larger than all others; half of it ends `best_move`.
+const WIN: long = 1099511627776
+
+const _MOST: long = 4611686018427387903
+
+struct Scored[A] {
+	move: A
+	score: long
+}
+
+struct Found[A] {
+	move: A
+	score: long // for the side to move
+	scores: [Scored[A]] // of every first move, in the order of `moves`
+	line: [A] // how the game may go on, from `move`
+	depth: int
+	nodes: long // states looked at
+	cut: bool // whether `nodes` ran out
+}
+
+struct _Line[A] {
+	moves: [A]
+}
+
+struct _Work {
+	left: long
+	nodes: long
+	out: bool
+}
+
+fn _ahead[A](first: A, rest: [A]) -> [A] {
+	let out = [first]
+	for m in rest { push(out, m) }
+	return out
+}
+
+fn _score[S, A](r: Rules[S, A], w: _Work, s: S, depth: int, from, to: long, line: _Line[A]) -> long {
+	w.nodes++
+	if w.nodes>w.left {
+		w.out = true
+		return 0
+	}
+	let side = r.side
+	let over = r.over
+	let value = r.value
+	let sign: long = side(s)==0 ? 1 : -1
+	if let end = over(s) { return sign*end }
+	if depth==0 { return sign*value(s) }
+	let list = r.moves
+	let moves = list(s)
+	if len(moves)==0 { return sign*value(s) }
+	let play = r.play
+	var best = -_MOST
+	var low = from
+	for m in moves {
+		let child = _Line { moves: _no_moves(moves) }
+		let next = play(s, m)
+		let v = side(next)==side(s) ? _score(r, w, next, depth-1, low, to, child) : -_score(r, w, next, depth-1, -to, -low, child)
+		if w.out { return 0 }
+		if v>best {
+			best = v
+			line.moves = _ahead(m, child.moves)
+		}
+		low = max(low, v)
+		if low>=to { break }
+	}
+	return best
+}
+
+fn _no_moves[A](like: [A]) -> [A] {
+	return like[0..0]
+}
+
+// The best move when both sides look up to `depth` moves ahead (alpha-beta, one move deeper each time). Stops after
+// `nodes` states with the result of the last depth that was finished, or when a win is certain. None if there is no move
+// or depth is below 1.
+fn best_move[S, A](r: Rules[S, A], s: S, depth: int, nodes: long) -> Found[A]? {
+	let list = r.moves
+	let play = r.play
+	let side = r.side
+	let moves = list(s)
+	if len(moves)==0||depth<1 { return none }
+	let found = Found { move: moves[0], score: 0, scores: _no_scores(moves[0]), line: _no_moves(moves), depth: 0, nodes: 0, cut: false }
+	let w = _Work { left: nodes, nodes: 0, out: false }
+	for d in 1..depth+1 {
+		let scores = array(len(moves), long(0))
+		var best = -_MOST
+		var at = -1
+		var line = _no_moves(moves)
+		for k in 0..len(moves) {
+			let child = _Line { moves: _no_moves(moves) }
+			let next = play(s, moves[k])
+			let same = side(next)==side(s)
+			let v = same ? _score(r, w, next, d-1, -_MOST, _MOST, child) : -_score(r, w, next, d-1, -_MOST, _MOST, child)
+			if w.out { break }
+			scores[k] = v
+			if at<0||v>best {
+				best = v
+				at = k
+				line = _ahead(moves[k], child.moves)
+			}
+		}
+		found.nodes = w.nodes
+		if w.out {
+			found.cut = true
+			break
+		}
+		found.move = moves[at]
+		found.score = best
+		found.line = line
+		found.depth = d
+		found.scores = map(range(0, len(moves)), i => Scored { move: moves[i], score: scores[i] })
+		if abs(best)>=WIN/2 { break }
+	}
+	return found
+}
+
+fn _no_scores[A](like: A) -> [Scored[A]] {
+	let out = [Scored { move: like, score: long(0) }]
+	pop(out)
+	return out
+}
+
+// ---- By playing many random games (Monte Carlo tree search, UCT) ----
+
+struct _Node[S, A] {
+	state: S
+	moves: [A]
+	kids: [int] // kids[i] comes from moves[i]
+	parent: int
+	side: int
+	wins: long // in thousandths, for the side that moved here
+	visits: long
+}
+
+struct Limits {
+	games: int // random games to play
+	length: int // moves of one before `value` judges it
+	scale: long // the score that counts as a sure win
+	explore: int // in thousandths; 1414 is usual, more tries weak moves more often
+}
+
+fn _node[S, A](r: Rules[S, A], s: S, parent: int) -> _Node[S, A] {
+	let list = r.moves
+	let side = r.side
+	return _Node { state: s, moves: list(s), kids: range(0, 0), parent: parent, side: side(s), wins: 0, visits: 0 }
+}
+
+fn _bits(x: long) -> int {
+	var n = 0
+	var rest = x
+	while rest>0 {
+		n++
+		rest = rest>>1
+	}
+	return n
+}
+
+fn _choose[S, A](nodes: [_Node[S, A]], n: _Node[S, A], explore: int) -> int {
+	let log = long(_bits(max(n.visits, 1)))*693 // about ln(visits)*1000
+	var best: long = -1
+	var to = -1
+	for k in n.kids {
+		let visits = max(nodes[k].visits, 1)
+		let u = nodes[k].wins/visits+explore*long(sqrt(f64(log*1000/visits)))/1000
+		if u>best {
+			best = u
+			to = k
+		}
+	}
+	return to
+}
+
+// The score of one random game for side 0.
+fn _game[S, A](r: Rules[S, A], g: random.Pcg, start: S, length: int) -> long {
+	let list = r.moves
+	let play = r.play
+	let over = r.over
+	let value = r.value
+	var s = start
+	for i in 0..length {
+		if let end = over(s) { return end }
+		let moves = list(s)
+		if len(moves)==0 { break }
+		s = play(s, moves[int(random.below(g, len(moves)))])
+	}
+	if let end = over(s) { return end }
+	return value(s)
+}
+
+// The move that wins most of the games played at random from it, with more games for better moves. Good where `value`
+// knows little. A score is the part of games won, from 0 to 1000. Memory grows with `games`. None if there is no move or
+// a limit is not over 0 (`explore` may be 0).
+fn sampled_move[S, A](r: Rules[S, A], s: S, g: random.Pcg, limits: Limits) -> Found[A]? {
+	let play = r.play
+	let over = r.over
+	let top = _node(r, s, -1)
+	if len(top.moves)==0||limits.games<1||limits.length<1||limits.scale<1||limits.explore<0 { return none }
+	let nodes = [top]
+	for i in 0..limits.games {
+		var at = 0
+		while len(nodes[at].kids)==len(nodes[at].moves)&&len(nodes[at].kids)>0 { at = _choose(nodes, nodes[at], limits.explore) }
+		let n = nodes[at]
+		if len(n.kids)<len(n.moves)&&over(n.state)==none {
+			let m = n.moves[len(n.kids)]
+			push(n.kids, len(nodes))
+			push(nodes, _node(r, play(n.state, m), at))
+			at = len(nodes)-1
+		}
+		let score = _game(r, g, nodes[at].state, limits.length)
+		let won = 500+max(-500, min(500, score*1000/limits.scale)) // for side 0
+		while at>=0 {
+			let x = nodes[at]
+			x.visits++
+			if x.parent>=0 { x.wins += nodes[x.parent].side==0 ? won : 1000-won }
+			at = x.parent
+		}
+	}
+	let line = _no_moves(top.moves)
+	let scores = _no_scores(top.moves[0])
+	for i in 0..len(top.kids) {
+		let k = nodes[top.kids[i]]
+		push(scores, Scored { move: top.moves[i], score: k.wins/max(k.visits, 1) })
+	}
+	var at = 0
+	var best = 0
+	while len(nodes[at].kids)>0 {
+		let n = nodes[at]
+		var i = 0
+		for k in 1..len(n.kids) {
+			if nodes[n.kids[k]].visits>nodes[n.kids[i]].visits { i = k }
+		}
+		if at==0 { best = i }
+		push(line, n.moves[i])
+		at = n.kids[i]
+	}
+	return Found { move: line[0], score: scores[best].score, scores: scores, line: line, depth: len(line), nodes: long(len(nodes)-1), cut: false }
+}
+
+// Take 1 to 3 from a heap; who takes the last one wins.
+struct _Heap {
+	left, side: int
+}
+
+fn _nim() -> Rules[_Heap, int] {
+	return Rules { moves: _nim_moves, play: _nim_play, side: _nim_side, over: _nim_over, value: _nim_value }
+}
+
+fn _nim_moves(s: _Heap) -> [int] {
+	return range(1, min(s.left, 3)+1)
+}
+
+fn _nim_play(s: _Heap, m: int) -> _Heap {
+	return _Heap { left: s.left-m, side: 1-s.side }
+}
+
+fn _nim_side(s: _Heap) -> int {
+	return s.side
+}
+
+fn _nim_over(s: _Heap) -> long? {
+	if s.left>0 { return none }
+	return s.side==0 ? -WIN : WIN
+}
+
+fn _nim_value(s: _Heap) -> long {
+	return 0
+}
+
+test "best_move" {
+	for side in 0..2 {
+		if let f = best_move(_nim(), _Heap { left: 10, side: side }, 12, 100000) {
+			assert f.move==2&&f.score==WIN&&!f.cut&&len(f.scores)==3&&f.scores[0].score<WIN&&f.line[0]==2
+		} else { assert false }
+	}
+	if let f = best_move(_nim(), _Heap { left: 10, side: 0 }, 12, 5) { assert f.cut&&f.depth==1&&f.nodes==6 }
+	assert best_move(_nim(), _Heap { left: 0, side: 0 }, 3, 100)==none&&best_move(_nim(), _Heap { left: 3, side: 0 }, 0, 100)==none
+}
+
+test "sampled_move" {
+	let limits = Limits { games: 3000, length: 50, scale: 1000, explore: 1414 }
+	for side in 0..2 {
+		if let f = sampled_move(_nim(), _Heap { left: 6, side: side }, random.pcg(1, 2), limits) {
+			assert f.move==2&&f.score>700&&len(f.scores)==3
+		} else { assert false }
+	}
+	assert sampled_move(_nim(), _Heap { left: 0, side: 0 }, random.pcg(1, 2), limits)==none
+}

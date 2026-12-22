@@ -9,14 +9,14 @@
 <line class="ax" x1="170.0" y1="64" x2="170.0" y2="232"/><text class="m" x="170.0" y="246" text-anchor="middle">0x</text>
 <line class="ax" x1="506.0" y1="64" x2="506.0" y2="232"/><text class="m" x="506.0" y="246" text-anchor="middle">1x</text>
 <text x="160" y="105.0" text-anchor="end" font-weight="600">particles</text>
-<rect x="170" y="68" width="393.9" height="13" rx="2" fill="#f76707"/><text x="568.9" y="79">6.8 MB</text>
-<rect x="170" y="84" width="428.7" height="13" rx="2" fill="#f76707"/><text x="603.7" y="95">7.4 MB</text>
+<rect x="170" y="68" width="347.6" height="13" rx="2" fill="#f76707"/><text x="522.6" y="79">6 MB</text>
+<rect x="170" y="84" width="422.9" height="13" rx="2" fill="#f76707"/><text x="597.9" y="95">7.3 MB</text>
 <rect x="170" y="100" width="336.0" height="13" rx="2" fill="#6c86c4"/><text x="511.0" y="111" font-weight="600">5.8 MB</text>
 <rect x="170" y="116" width="347.6" height="13" rx="2" fill="#9c7b6b"/><text x="522.6" y="127">6 MB</text>
 <text x="160" y="183.0" text-anchor="end" font-weight="600">transform</text>
-<rect x="170" y="146" width="365.3" height="13" rx="2" fill="#f76707"/><text x="540.3" y="157">13.7 MB</text>
+<rect x="170" y="146" width="341.3" height="13" rx="2" fill="#f76707"/><text x="516.3" y="157" font-weight="600">12.8 MB</text>
 <rect x="170" y="162" width="440.0" height="13" rx="2" fill="#f76707"/><text x="615.0" y="173">16.5 MB</text>
 <rect x="170" y="178" width="336.0" height="13" rx="2" fill="#6c86c4"/><text x="511.0" y="189" font-weight="600">12.6 MB</text>
 <rect x="170" y="194" width="341.3" height="13" rx="2" fill="#9c7b6b"/><text x="516.3" y="205" font-weight="600">12.8 MB</text>
-<text class="m" x="700" y="268" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 6.6</text>
+<text class="m" x="700" y="268" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 15.7</text>
 </svg>

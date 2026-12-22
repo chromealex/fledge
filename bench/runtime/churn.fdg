@@ -1,0 +1,24 @@
+// Each of T threads makes 20 million nodes and keeps the newest 1000.
+struct Node {
+	id: int
+	name: str
+	next: [int]
+}
+
+fn work(t: int, n: int) -> long {
+	let live = map(range(0, 1000), i => Node { id: i, name: "", next: [] })
+	var total: long = 0
+	for i in 0..n {
+		let at = i*7%1000
+		total += long(live[at].id+len(live[at].name)+len(live[at].next))
+		live[at] = Node { id: i%1000+t, name: "node "+str(i%1000), next: [i, t, 3, 4] }
+	}
+	return total
+}
+
+fn main() {
+	let threads = int(args()[0])
+	let sums: [long] = array(threads, 0)
+	parallel for t in 0..threads { sums[t] = work(t, 20_000_000) }
+	print(sum(sums))
+}

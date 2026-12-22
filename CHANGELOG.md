@@ -1,7 +1,8 @@
 # Changelog
 
 Fledge follows semantic versioning from 1.0 on: features marked stable in SPEC.md and spec/*.md do not change
-before 2.0. Features marked experimental may still change in 1.x.
+before 2.0. In 1.0 that is the core of the language; the standard modules, the command line, the C ABI and the rest
+are experimental and may still change in 1.x (`fledge spec stability`).
 
 ## [1.0.0] - unreleased
 
@@ -9,8 +10,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 
 ### Install
 
-- Prebuilt archives for macOS (arm64, x64), Linux (x64, arm64; glibc 2.34 or newer) and Windows x64 (10 or newer), each with a
-  SHA-256 checksum. `fledge` is one file: the runtime, the standard modules and the spec pages are inside it.
+- Prebuilt archives for macOS (arm64, x64), Linux (x64, arm64; glibc 2.34 or newer) and Windows (x64, arm64; 10 or newer),
+  each with a SHA-256 checksum. `fledge` is one file: the runtime, the standard modules and the spec pages are inside it.
 - EXPERIMENTAL: for C and C++ programs that run Fledge inside them, an archive `fledge-embed-TARGET` with `libfledge.a`,
   `fledge.h`, an example and the command that builds it.
 - `install.sh` (`curl -fsSL .../install.sh | sh`) and `install.ps1` (`irm .../install.ps1 | iex`) download a release,
@@ -22,11 +23,14 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 
 - `for r in q` loops over any struct whose module has `next(q) -> T?`: `sqlite.query`, `postgres.query`,
   `csv.open`, `fs.lines`, `regex.scan` and your own (`fledge spec streams`). Each gives its rows in constant memory, and
-  `err(q)` tells an error in the middle from the end.
+  `err(q)` tells an error in the middle from the end. A read error in the middle fails the loop, as `?` does.
+  `map`, `filter`, `sum`, `count`, `any` and `all` with a function take a stream too, in one pass and without an array
+  of its items.
+- `for n { }` runs a block n times; `;` separates two short statements on one line (`var a = 0; var b = 0`).
+  `fledge fmt` takes away a `;` at the end of a line (spec/short.md).
 - Breaking: the field `err` of a `csv.Reader` is now the function `csv.err(r)`, so that a loop over the rows frees
   each row; its text starts with `csv: `. `fledge fix` rewrites `r.err`. The line it
   names counts from the start of the file, also after the first MB.
-- Fixed: a `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
 - Optional values `T?` and results `T!` / `T!E`: `none`, `if let`, `??`, `?`, `fail`; an unhandled error is FDG1018.
 - Breaking: a leading `_` in a name means nothing, everything in a file is public. Code in a folder `internal` is
   private to its module or package (FDG0029, `fledge spec packages`): move what `_` kept private there. The C functions and
@@ -43,6 +47,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   (`byte`, `short`, `uint`, `ulong`, `i32`, `i64`, ...).
 - Value structs and value enums: small structs, `T?`, `T!E` and enums of numbers are passed and stored without boxes.
 - Experimental module `fixed` provides signed Q16.16 and Q32.32 arithmetic. Results round toward zero and saturate on overflow.
+  Q32 has square root, angles in turns, `floor`, `round`, `lerp`, text and `parse32`, with the same bits everywhere.
 - Built-in `vec2`..`vec4` and `mat2`..`mat4` with operators, the same on the CPU and in shaders.
 - Programs of several files with `use`; a program file that hides a standard module warns (FDG2001).
 - A standard module works without its `use` line: `math.sin(x)`. A name of the file's own, and a file of the program,
@@ -60,8 +65,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   (not in those that read it or pass it on), and structs of one name in two files are kept apart. The message says
   "failed when f returned".
 - FDG2005 warns when a loop with literal bounds takes an `int` sum past 32 bits (fix: `: long`).
-- Experimental: threads with `parallel`, `spawn`, channels, `mutex`, `atomic`, `freeze`, rings and job graphs, in every mode
-  (spec/concurrency.md); operators of your own types, `interface` and `impl` (spec/interfaces.md).
+- Experimental, a preview in 1.0: threads with `parallel`, `spawn`, channels, `mutex`, `atomic`, `freeze`, rings and job
+  graphs, in every mode (spec/concurrency.md). The check that no two threads change the same data is not complete yet.
+- Experimental: operators of your own types, `interface` and `impl` (spec/interfaces.md).
 - Module-level `var` and `let` (spec/globals.md).
 - What is experimental in 1.0, and what of it may change, is one list: spec/stability.md (`fledge spec stability`).
 - Experimental: conditional compilation with
@@ -87,6 +93,14 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Network: http client and server (strict parser, timeouts, TLS), websocket, mail, jobs.
 - llm: Anthropic Messages API and OpenAI-compatible chat, with tools, streaming and JSON output.
 - Media: image (PNG and more, resize, crop), audio, window (offscreen and SDL2).
+- `json`: `v["key"]` is `json.get(v, "key")`, Null for a missing key.
+- `sqlite.keep`, `postgres.keep`, `http.keep`: what a handler, task or part of `parallel` opens is closed when that work
+  ends, unless it is kept.
+
+### Packages of algorithms
+
+Experimental, written in Fledge alone and without capabilities, in packages/ of the repository (not in the index yet):
+grid, noise, graphs, geometry (also cuts and breaks meshes), spatial, planning, sampling, gametree, and linear (vectors, quaternions and matrices of `fixed.Q32`).
 
 ### Tools
 
@@ -98,7 +112,17 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Questions about a program, answered in short JSON (experimental, `fledge spec agents`): `fledge context`, `query`, `api`,
   `impact`, `verify`, `fix --preview`, `spec --json`; `fledge mcp` serves them to agents, reading only unless allowed more.
 - `fledge query dependencies` and MCP list the names a definition uses, nearest first, with the shortest distance to each.
+- `fledge rename NAME NEW` renames a definition and its uses in all files and checks the result before `--write` saves it;
+  a function of an interface goes with those of its `impl`s. `fledge query type FILE:LINE:COL` gives the type of what
+  stands there and where it is defined. Both are tools of `fledge mcp` too.
 - `fledge fix` no longer changes files of fetched packages.
+- Experimental: `fledge init` starts a program (fledge.toml, main.fdg with a test, .gitignore, AGENTS.md); `fledge doctor` tells what
+  this machine has for Fledge and what is missing; `fledge completion bash|zsh|fish|powershell`.
+- Experimental: `fledge test --filter TEXT`, `--in FILE` and `--list`; `--coverage` lists the lines that did not run, `--lcov OUT`
+  writes them for coverage tools.
+- Experimental: `fledge profile` runs a program and tells where its processor time went, by function and line, with
+  files for speedscope.app (`-o x.json`), Perfetto and the Chrome trace viewer (`-o x.trace.json`) and flame graphs
+  (spec/profile.md).
 - `fledge run --interpret` and `test --interpret`: a bytecode interpreter that makes no machine code; also for
   `eval`, `repl` and `watch`.
 - `fledge eval`, `fledge repl` and `fledge watch`.
@@ -120,14 +144,15 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   near the size of the same program in C.
 - libfledge: embed the compiler in a C program (include/fledge.h, spec/embedding.md).
 - `fledge FILE` runs a file, so `#!/usr/bin/env fledge` scripts work.
-- Packages from git (experimental): `fledge add`, `remove`, `update`, `fetch`, `vendor`, `hash`, `publish`, `yank`,
-  `search`; fledge.toml and fledge.lock (spec/packages.md).
+- Packages from git and from the public package index (experimental): `fledge add`, `remove`, `update`, `fetch`, `vendor`,
+  `hash`, `publish`, `yank`, `search`; fledge.toml and fledge.lock (spec/packages.md). These commands of one project take
+  turns. A git package with dependencies of an index names that index, and `publish` sends only what git tracks.
   `fledge fetch --locked --offline` verifies vendored packages without rewriting the lock file.
   Their checks are much stricter than in earlier versions, with the codes FDG0025 to FDG0027: update before you use packages.
   A package names in `capabilities` what its code does outside itself (files, network, programs, C); code that does
   more does not compile (FDG0028).
 - `@export fn` and `fledge build --lib` make a C library and its header from a program (`fledge spec export`). Its C ABI
-  is frozen as version 1 for 1.x: `NAME_abi_version()` returns 1, and a host built against an older 1.x header keeps working.
+  (experimental) is version 1: `NAME_abi_version()` returns 1, and a change gets a new number that a host checks.
   Native plugins (experimental): `fledge bind adapter.fdg --plugin api.fdg Iface` loads implementations of an interface
   from shared libraries at run time (provider ABI 1).
 - Experimental: `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings
@@ -143,6 +168,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 Measurements are in README.md and bench/*/README.md.
 
 - Built programs drop runtime code they do not use (`-dead_strip`, `--gc-sections`): most are less than half as large.
+- Release builds keep only the functions that `main` reaches, also of modules that a program uses in part.
 - Release builds compile their C in parallel units, cache object files and keep the runtime as a precompiled header:
   rebuilding after a small change is quick.
 - Small functions of standard modules are inlined in all backends.
@@ -181,8 +207,8 @@ Measurements are in README.md and bench/*/README.md.
 - Windows x64 with MinGW-w64: runtime, JIT, fast and release builds, the test suite in CI.
 - http, websocket, mail and llm on Windows (Winsock 2 and WSAPoll, libcurl and OpenSSL DLLs); `fledge lsp` with
   Windows paths.
-- Linux arm64 next to Linux x86-64 and macOS arm64. CI runs the whole suite on these and on Windows x64, and the
-  Objective-C tests on macOS x86-64.
+- Linux arm64 next to Linux x86-64 and macOS arm64, and Windows arm64. CI runs the whole suite on these and on
+  Windows x64, and the Objective-C tests on macOS x86-64.
 - Experimental: iOS and Android (`--target`, `fledge spec mobile`), WebAssembly for WASI and the browser
   (`fledge spec wasm`), JavaScript from Fledge and back (`fledge spec interop`).
 
@@ -243,7 +269,6 @@ Measurements are in README.md and bench/*/README.md.
 - json and reflect read enums whose first or every variant holds a value, also recursive ones, inside `T?`, arrays, maps and
   structs; a type whose every value holds another one, without end, is an error that says so. `json.read(Box[int], text)`
   takes an instance of a generic struct, and `fn f() -> Box[int]!` can be written.
-- A `match` on an interface value may name every type and have its `_`.
 - A `match` on an interface value may name every type and have its `_`. Two types of one name from
   several files get the file name in front in the C header of a library (`ma_Vec3`, `mb_Vec3`).
 
@@ -252,9 +277,10 @@ Measurements are in README.md and bench/*/README.md.
 - `array(2, [0])` now creates two independent rows. Passing an existing row as `array(2, row)` gives
   FDG0032. Use `array(2, copy(row))` for a shallow copy per slot or `map(range(0, 2), i => row)` to
   share it. Calls in the initializer still run once, even for an empty array. See `fledge spec values`.
-
 - A leading `_` no longer makes a name private. Move what must stay private into a folder `internal/`; using it from outside
   is FDG0029 (`fledge spec packages`).
+- `random.pcg(seed, stream)`: generators as values, with `draw`, `below`, `weighted`, `sample`, `normal` and others
+  (`fledge spec random`). Their numbers never change. The functions without a generator give the same as before.
 - `random.f64` gives other values for the same seed: it takes the xoshiro256+ output that the generator's authors advise
   for doubles. `random.int`, `bits`, `pick` and `shuffle` give the same as before. The sequence of a seed may change in
   any release, so store the values, not the seed, where they must stay.
@@ -263,6 +289,8 @@ Measurements are in README.md and bench/*/README.md.
 - `{` and `}` in plain strings are now literal: drop doubled braces; use `$"..."` where you interpolate.
 - `fledge fmt` indents with tabs; run it once over your files.
 - The error of a `csv.Reader` is a function; `fledge fix FILE` rewrites it. Its text now starts with `csv: `.
+- Packages: a git package whose fledge.toml has dependencies of an index needs `[registry]` with `index = "..."`, and
+  `fledge publish` works only in a git repository.
 
   | Before | Now |
   |---|---|

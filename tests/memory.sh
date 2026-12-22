@@ -18,6 +18,9 @@ export tmp=$(mktemp -d)
 clean() { trap '' HUP; pkill -KILL -f "^$tmp/" 2> /dev/null; rm -rf "$tmp"; } # `leaks` leaves programs, see tests/objc.sh
 trap clean EXIT
 fail() { echo "FAIL $*"; touch "$tmp/failed"; }
+. tests/lib/limit.sh
+export limit_pl
+secs=${MEMORY_LIMIT:-240} # for each program: one that hangs is named, with the stacks of its threads, before run.sh stops this script
 cc=${CC:-clang}
 command -v "$cc" >/dev/null || cc=gcc
 san="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
@@ -58,25 +61,27 @@ fi
 
 one() {
     f=$1
+    from=$SECONDS
     n=$(basename "$f" .fdg)
     [ "$(dirname "$f")" = "$tmp" ] || n=$(dirname "$f" | tr / _)_$n # bench/words and tests/ok/words.fdg run at the same time
-    "$fledge" run "$f" >"$tmp/$n.want" 2>&1 || { fail "run $f: $(head -c 300 "$tmp/$n.want")"; return; }
-    "$fledge" build --release "$f" -o "$tmp/$n" --emit-c "$tmp/$n.c" >"$tmp/$n.log" 2>&1 || { fail "build $f: $(head -c 300 "$tmp/$n.log")"; return; }
-    $cc -O1 -g $san -fwrapv -fno-math-errno -ffp-contract=off -w "$tmp/$n.c" -o "$tmp/$n.asan" $link -lm -pthread 2>"$tmp/$n.log" || { fail "cc $f: $(head -c 300 "$tmp/$n.log")"; return; }
-    ASAN_OPTIONS=$leak_opt:abort_on_error=0 UBSAN_OPTIONS=print_stacktrace=1 "$tmp/$n.asan" >"$tmp/$n.got" 2>"$tmp/$n.err" ||
+    limit $secs "$fledge" run "$f" >"$tmp/$n.want" 2>&1 || { fail "run $f: $(head -c 300 "$tmp/$n.want")"; return; }
+    limit $secs "$fledge" build --release "$f" -o "$tmp/$n" --emit-c "$tmp/$n.c" >"$tmp/$n.log" 2>&1 || { fail "build $f: $(head -c 300 "$tmp/$n.log")"; return; }
+    limit $secs $cc -O1 -g $san -fwrapv -fno-math-errno -ffp-contract=off -w "$tmp/$n.c" -o "$tmp/$n.asan" $link -lm -pthread 2>"$tmp/$n.log" || { fail "cc $f: $(head -c 300 "$tmp/$n.log")"; return; }
+    ASAN_OPTIONS=$leak_opt:abort_on_error=0 UBSAN_OPTIONS=print_stacktrace=1 limit $secs "$tmp/$n.asan" >"$tmp/$n.got" 2>"$tmp/$n.err" ||
         { fail "asan $f: exit $?, stderr: $(head -c 1500 "$tmp/$n.err")"; echo "  the end of its output: $(tail -c 600 "$tmp/$n.got")"; return; }
     cmp -s "$tmp/$n.want" "$tmp/$n.got" || fail "asan $f: output differs from run"
     if [ "$(uname)" = Darwin ] && command -v leaks >/dev/null; then
         # leaks itself sometimes fails under load and gives no verdict: then once more (a real leak always has one)
         for _ in 1 2; do
-            leaks --atExit -- "$tmp/$n" >"$tmp/$n.leaks" 2>&1
+            limit $secs leaks --atExit -- "$tmp/$n" >"$tmp/$n.leaks" 2>&1
             grep -q "leaks for" "$tmp/$n.leaks" && break
         done
         grep -q " 0 leaks for 0 total leaked bytes" "$tmp/$n.leaks" || { fail "leaks $f: $(grep -E 'leaks for' "$tmp/$n.leaks" | head -1), full output:"; head -60 "$tmp/$n.leaks"; }
     fi
+    echo "$n: $((SECONDS - from)) s"
 }
-export -f one fail
-export fledge cc san leak_opt link="${libs[*]}" # bash does not export arrays
+export -f one fail limit
+export secs fledge cc san leak_opt link="${libs[*]}" # bash does not export arrays
 printf '%s\n' "${files[@]}" | xargs -P "${MEMORY_JOBS:-4}" -I{} bash -c 'one "$1"' _ {}
 
 [ "$(uname)" = Darwin ] && ! command -v leaks >/dev/null && echo "SKIP memory leaks: no leaks (Xcode command line tools)"

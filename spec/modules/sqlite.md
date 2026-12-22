@@ -1,5 +1,7 @@
 # sqlite: a database in a file
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 `use sqlite`. SQLite through libsqlite3. Every call that can fail returns `T!` (see spec/errors.md).
 
 | Call | Result |
@@ -9,12 +11,13 @@
 | `sqlite.rows(db, sql, values)` | `[[sqlite.Value]]!`: each row's columns in the order of the SELECT |
 | `sqlite.query(db, sql, values)` | `sqlite.Rows!`: a query whose rows come one by one, for results of any size |
 | `sqlite.next(q)` | the next row, `[sqlite.Value]?`; none at the end or after an error; or loop: `for r in q { }` |
-| `sqlite.err(q)` | why the rows ended too early, or "": a loop ends the same way at an error as at the end, so ask after it |
+| `sqlite.err(q)` | why the rows ended too early, or "": for `sqlite.next`; a `for` over the rows fails at an error itself (spec/streams.md) |
 | `sqlite.stop(q)` | ends a query before its last row |
 | `sqlite.columns(db, sql)` | `[str]!`: the column names of a SELECT |
 | `sqlite.begin(db)`, `sqlite.commit(db)`, `sqlite.rollback(db)` | `!`: a transaction |
 | `sqlite.last_id(db)` | the rowid of the last INSERT of this task; 0 if none |
 | `sqlite.close(db)` | closes it for all tasks; db cannot be used after this |
+| `sqlite.keep(db)` | a db that a handler, task or part of `parallel` opens is closed when that work ends; keep leaves it open until `close` |
 | `sqlite.as_int(v)`, `sqlite.as_float(v)`, `sqlite.as_text(v)`, `sqlite.is_null(v)` | a column value as long, f64, str; Null gives 0, 0.0, "" |
 | `sqlite.version()` | the library version |
 
@@ -41,7 +44,7 @@ enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
 - Errors carry SQLite's message and the SQL: `sqlite: UNIQUE constraint failed: users.name in: insert ...`.
 - Text with zero bytes in it should be stored as Blob.
 - `rows` gives the whole result; a loop over `query` gives one row at a time, so a table of any size needs
-  little memory: `for r in q { ... }`, then `if sqlite.err(q)!="" { fail(sqlite.err(q)) }`.
+  little memory: `for r in q { ... }`, which fails, as `?` does, if the rows end by an error.
 
 ```
 use sqlite

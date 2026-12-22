@@ -15,6 +15,7 @@ Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 | `postgres.columns(db, sql)` | `[str]!`: the column names of a SELECT |
 | `postgres.begin(db)`, `postgres.commit(db)`, `postgres.rollback(db)` | `!`: a transaction on one connection |
 | `postgres.close(db)` | waits for active calls, closes all connections and frees the pool. Safe to repeat |
+| `postgres.keep(db)` | a pool that a handler, task or part of `parallel` opens is closed when that work ends (also inside a transaction); keep leaves it open |
 | `postgres.as_int(v)`, `postgres.as_float(v)`, `postgres.as_text(v)`, `postgres.is_null(v)` | as in sqlite |
 | `postgres.version()` | libpq's version as int: 170012 |
 

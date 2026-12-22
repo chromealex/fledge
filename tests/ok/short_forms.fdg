@@ -89,3 +89,38 @@ test "standard modules without use" {
 	assert later(1)==2
 	assert len(args)==len(args())
 }
+
+fn counted(c: [int], n: int) -> int {
+	push(c, n)
+	return n
+}
+
+test "for n: n times, the count worked out once" {
+	var k = 0
+	for 3 { k += 1 }
+	assert k==3
+	for 0 { k += 1 }
+	for -2 { k += 1 }
+	assert k==3
+	let calls: [int] = []
+	for counted(calls, 2)+1 { k += 1 }
+	assert k==6&&len(calls)==1
+	let big: long = 4
+	for big {
+		k += 1
+		if k==8 { break }
+	}
+	assert k==8
+	var inner = 0
+	for 2 {
+		for 3 { inner += 1 }
+	}
+	assert inner==6
+}
+
+test "a; b: two statements on one line" {
+	var rows = 0; var total = 0
+	for x in [3, 4, 5] { rows += 1; total += x }
+	assert rows==3&&total==12
+	let s = "a;b"; assert len(s)==3
+}

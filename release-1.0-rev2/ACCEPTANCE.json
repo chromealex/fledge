@@ -1002,7 +1002,7 @@
    ]
   },
   "24": {
-   "acceptance": "All criteria evidenced on exact release SHA; full tests, clean benchmarks with a win or tie in every comparison, readiness report, explicit owner approval before tag/publish.",
+   "acceptance": "All criteria evidenced on exact release SHA; full tests, clean benchmarks, readiness report, explicit owner approval before tag/publish.",
    "items": [
     {
      "id": "24.1",
@@ -1014,10 +1014,14 @@
     },
     {
      "id": "24.2",
-     "what": "Benchmarks on the release commit, on a quiet machine. Every comparison must beat or tie its best rival within 3% of the larger magnitude.",
+     "what": "Benchmarks on the release commit, on a quiet machine. Each comparison that does not beat or tie its best rival within 3% of the larger magnitude is reported with its reason (bench/LOSSES.md) and goes to 1.1.",
      "needs": [
       "bench"
-     ]
+     ],
+     "decision": {
+      "file": "HANDOFF.md",
+      "text": "- Benchmarks: since 22 Dec the tag no longer waits until every comparison is won or tied; lost rows go to 1.1 with a reason."
+     }
     },
     {
      "id": "24.3",

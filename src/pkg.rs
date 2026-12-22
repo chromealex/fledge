@@ -1500,13 +1500,16 @@ impl<'a> Resolver<'a> {
                                 no_local(here, place(u)?, &format!("{name}: its dependency {}", d.local))?;
                             }
                             // the same name in another index is another package
-                            Src::Index(n) => {
-                                if let Some(i) = &m.index {
-                                    if index_base(i)? != self.index {
-                                        return Err(refused(format!("{name} needs `{n}` from the index {i}, but this project uses {}; the same name there may be another package", self.index)));
-                                    }
+                            Src::Index(n) => match &m.index {
+                                Some(i) if index_base(i)? != self.index => {
+                                    return Err(refused(format!("{name} needs `{n}` from the index {i}, but this project uses {}; the same name there may be another package", self.index)));
                                 }
-                            }
+                                Some(_) => {}
+                                // which index its author meant is not written down: another may have a package of that name
+                                None => {
+                                    return Err(refused(format!("{name} needs `{n}` of an index, but its fledge.toml does not say which: the same name in another index may be another package; its author adds `[registry]` with `index = \"...\"`")));
+                                }
+                            },
                         }
                     }
                 }
@@ -2522,8 +2525,12 @@ fn publish(ctx: &mut Ctx, dry: bool) -> R<()> {
     }
     let files = dir_files(&p.root)?;
     // in a git repository only what git has: no ignored files, which may hold secrets
-    let tracked: Option<HashSet<String>> = project_git(&p.root, &["ls-files", "-z"]).ok().map(|t| t.split('\0').map(String::from).collect());
-    let files: Vec<_> = files.into_iter().filter(|f| f.0 != "fledge.lock" && tracked.as_ref().is_none_or(|t| t.contains(&f.0))).collect();
+    let tracked: HashSet<String> = project_git(&p.root, &["ls-files", "-z"])
+        .map_err(|e| format!("publish takes only the files that git tracks, so that ignored ones such as .env stay here; {} must be in a git repository ({e})", p.root.display()))?
+        .split('\0')
+        .map(String::from)
+        .collect();
+    let files: Vec<_> = files.into_iter().filter(|f| f.0 != "fledge.lock" && tracked.contains(&f.0)).collect();
     own_uses(ctx, &p, &name, &files)?;
     let h = tree_hash(&files);
     let api = if dry { None } else { api(ctx, &p.index)? };

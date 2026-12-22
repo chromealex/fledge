@@ -1,0 +1,16 @@
+// The short forms of the functions of Q32, which only a standard module has; fixed_point.fdg tests what they do.
+use fixed
+
+test "short forms of Q32" {
+	let a = fixed.ratio32(-5, 2)
+	let b = fixed.q32(1)
+	assert abs(a)==fixed.q32_abs(a)&&min(a, b)==a&&max(a, b)==b&&clamp(a, -b, b)==-b&&lerp(a, b, b)==b
+	assert floor(a)==fixed.q32_floor(a)&&round(a)==fixed.q32_round(a)&&whole(a)==-2&&float(a)==-2.5&&text(a)=="-2.5"
+	assert sqrt(b)==b&&sin_turns(a)==fixed.q32_sin_turns(a)&&cos_turns(a)==fixed.q32_cos_turns(a)&&tan_turns(b)==fixed.q32(0)
+	assert atan2_turns(a, b)==fixed.q32_atan2_turns(a, b)&&asin_turns(b)==fixed.ratio32(1, 4)&&acos_turns(b)==fixed.q32(0)
+	assert text(fixed.parse32("0.5")??a)=="0.5"
+}
+
+fn main() {
+	print(text(sqrt(fixed.q32(4))))
+}

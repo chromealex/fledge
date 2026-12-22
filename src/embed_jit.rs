@@ -46,6 +46,7 @@ extern "C" fn conc(op: i64, a: i64, b: i64, c: i64, d: i64) -> i64 {
 }
 extern "C" {
     static fdg_random_s: u64;
+    static fdg_random_on: i32;
     static tn_call_line: i64;
 }
 
@@ -102,6 +103,7 @@ impl Jit {
             b.symbol(*n, *f as *const u8);
         }
         b.symbol("fdg_random_s", std::ptr::addr_of!(fdg_random_s) as *const u8);
+        b.symbol("fdg_random_on", std::ptr::addr_of!(fdg_random_on) as *const u8);
         b.symbol("tn_call_line", std::ptr::addr_of!(tn_call_line) as *const u8);
         b.symbol("fledge_jit_host", fledge_jit_host as *const u8);
         for (&i, &cap) in &deny.funcs {

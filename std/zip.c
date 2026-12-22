@@ -142,6 +142,38 @@ const char *fdg_zip_room_text(char *p, int64_t n) {
     tn_module_room_end(p, n);
     return p;
 }
+// zip.compress of a whole text with the compressor of libdeflate (std/lib/deflate_compress.c), 2.3 times as fast as
+// zlib at level 6 and 7% smaller; 0 if it is out of memory or the output is over 2 GB, and zlib does it.
+#ifndef __wasm__
+struct libdeflate_compressor;
+struct libdeflate_compressor *libdeflate_alloc_compressor(int level);
+size_t libdeflate_gzip_compress_bound(struct libdeflate_compressor *c, size_t n);
+size_t libdeflate_gzip_compress(struct libdeflate_compressor *c, const void *in, size_t n, void *out, size_t room);
+void libdeflate_free_compressor(struct libdeflate_compressor *c);
+#endif
+// room for the output of n bytes; 0: use zlib
+int64_t fdg_zip_gzip_room(int64_t n) {
+#ifndef __wasm__
+    size_t room = libdeflate_gzip_compress_bound(NULL, (size_t)n);
+    return room <= INT32_MAX - 8 ? (int64_t)room : 0;
+#else
+    (void)n;
+    return 0;
+#endif
+}
+// data[0..n) as gzip at `level` into out[0..room); its size, or 0: use zlib
+int64_t fdg_zip_gzip(const char *data, int64_t n, int32_t level, char *out, int64_t room) {
+#ifndef __wasm__
+    struct libdeflate_compressor *c = libdeflate_alloc_compressor(level);
+    if (!c) return 0;
+    size_t k = libdeflate_gzip_compress(c, data, (size_t)n, out, (size_t)room);
+    libdeflate_free_compressor(c);
+    return (int64_t)k;
+#else
+    (void)data; (void)n; (void)level; (void)out; (void)room;
+    return 0;
+#endif
+}
 const char *fdg_zip_msg(zp_stream *s) { return s->z.msg ? s->z.msg : ""; }
 void fdg_zip_stream_free(zp_stream *s) { free(s); }
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests of spec/concurrency.md beyond tests/run.sh: the thread tests of tests/ok with 1, 2, 8 and 128 threads
+# Tests of spec/concurrency.md beyond tests/run.sh: the thread tests of tests/ok with 1, 2, 8 and 128 threads in every mode
 # and again and again (an order of threads that fails shows up sooner or later), the same C with every malloc
 # filled with digits (memory read before it is written), many types sent between threads
 # (tests/threads_desc.py), which values stay on their thread (tests/threads_ptr.py), what parts may store in
@@ -46,7 +46,7 @@ static void *fill_malloc(size_t n) { void *p = (malloc)(n); if (p) memset(p, '7'
 #define malloc(n) fill_malloc(n)
 END
 
-for f in "$here"/ok/{parallel,parallel_items,parallel_items_nested,parallel_rows,tasks,task_cancel,channels,channel_bursts,channel_integers,shared,shared_names,items_in_place,thread_values,shared_data,rings,job_graphs,job_aliases,function_values,function_values_cycles,channel_stress}.fdg "$here"/memory/parallel_rounds.fdg; do
+for f in "$here"/ok/{parallel,parallel_items,parallel_items_nested,parallel_rows,tasks,task_cancel,task_ends,handle_ends,memory_model,channels,channel_bursts,channel_integers,shared,shared_names,items_in_place,thread_values,shared_data,rings,job_graphs,job_aliases,function_values,function_values_cycles,channel_stress,random_threads}.fdg "$here"/memory/parallel_rounds.fdg; do
     grep -q '^test ' "$f" && for n in 1 2 8 128; do # `fledge test` refuses a program without tests (FDG0031)
         for mode in "" --interpret; do
             out=$(FLEDGE_THREADS=$n limit 120 "$fledge" test $mode "$f") || fail "test $mode $f ($n threads): $(echo "$out" | head -c 600)"
@@ -55,7 +55,9 @@ for f in "$here"/ok/{parallel,parallel_items,parallel_items_nested,parallel_rows
     python3 "$here/../tools/tests_to_main.py" "$f" "$dir/all.fdg"
     for mode in "" --release; do
         "$fledge" build $mode "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 || { fail "build $mode $f: $(head -c 600 "$dir/log")"; continue; }
-        for i in 1 2 3 4 5; do limit 120 "$dir/all" >"$dir/out" 2>&1 || { fail "run $mode $f: $(tail -5 "$dir/out")"; break; }; done
+        for n in "" "" "" 1 2 8 128; do # "" is a thread for each core
+            limit 120 env ${n:+FLEDGE_THREADS=$n} "$dir/all" >"$dir/out" 2>&1 || { fail "run $mode $f (${n:-default} threads): $(tail -5 "$dir/out")"; break; }
+        done
     done
     # every malloc filled with '7': macOS gives zeroed memory, which hides reads of memory nobody wrote
     if [ -n "$fill" ]; then

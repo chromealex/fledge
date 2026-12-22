@@ -69,9 +69,10 @@ BODIES = {
 # can't be called in a loop here
 VALUES = {
     "str": '"a=1"', "int": "2", "long": "2", "u64": "u64(2)", "f64": "0.5", "float": "0.5", "f32": "f32(0.5)", "bool": "true",
-    "i128": "i128(2)", "u128": "u128(2)", "[str]": '["a", "b"]', "[int]": "[3, 1, 2]", "[[str]]": '[["a", "b"], ["c"]]', "[u8]": "array(64, 0)",
+    "i128": "i128(2)", "u128": "u128(2)", "[str]": '["a", "b"]', "[int]": "[3, 1, 2]", "[[str]]": '[["a", "b"], ["c"]]', "[u8]": "array(64, 0)", "[long]": "[long(3), long(1)]",
     "{str: str}": '{"a": "1", "b": "2"}', "vec3": "vec3(0.0, 1.0, 0.5)", "vec4": "vec4(0.0, 0.0, 0.0, 1.0)", "mat4": "vector.identity()",
-    "json.Value": 'json.parse("[1,{\\"a\\":[true,null]}]")?', "json.Reader": 'json.reader("[1, 2]")', "json.ptr": "json.writer()",
+    "fixed.Q16": "fixed.q16(2)", "fixed.Q32": "fixed.ratio32(1, 3)", "json.Value": 'json.parse("[1,{\\"a\\":[true,null]}]")?', "json.Reader": 'json.reader("[1, 2]")', "json.ptr": "json.writer()",
+    "random.Pcg": "random.pcg(1, 2)", "random.Alias": "random.alias([long(3), long(1)])",
     "csv.Reader": 'csv.reader("a,b\\n1,2\\n")',
     "regex.Scan": 'regex.scan("a+", "baab")', "unicode.Scan": 'unicode.scan("aé")',
     "url.Url": 'url.parse("https://a.b/c?d=e#f")?', "image.Image": "image.new(8, 8, 0)",
@@ -127,6 +128,7 @@ ROUND = {
     "sqlite.next": 'let z = sqlite.query(d.db, "select a from t", [])?\n\t\tlet r = sqlite.next(z)\n\t\tsqlite.stop(z)',
     "sqlite.err": 'let z = sqlite.query(d.db, "select a from t", [])?\n\t\tlet message = sqlite.err(z)\n\t\tsqlite.stop(z)',
     "sqlite.stop": 'let z = sqlite.query(d.db, "select a from t", [])?\n\t\tsqlite.stop(z)',
+    "sqlite.ended": 'let z = sqlite.query(d.db, "select a from t", [])?\n\t\tsqlite.ended(z)?\n\t\tsqlite.stop(z)',
     "sqlite.commit": "sqlite.begin(d.db)?\n\t\tsqlite.commit(d.db)?",
     "sqlite.begin": "sqlite.begin(d.db)?\n\t\tsqlite.rollback(d.db)?",
     "sqlite.rollback": "sqlite.begin(d.db)?\n\t\tsqlite.rollback(d.db)?",

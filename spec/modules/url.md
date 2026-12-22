@@ -1,5 +1,7 @@
 # url
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Addresses of the web: parts, query strings and percent-encoding, by RFC 3986: `use url`.
 
 | Call | Result |

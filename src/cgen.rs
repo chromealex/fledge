@@ -572,20 +572,43 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     // the part before the program's own types, the same in every unit of the program: a precompiled header
     let shared_head = if one { 0 } else { head.start.len() };
     let fs: Vec<usize> = (0..p.funcs.len()).filter(|i| !p.funcs[*i].is_test).collect();
-    // what each function costs, measured in C, to cut the program into units of about the same size
+    // what each function costs, measured in C, to cut the program into units of about the same size; and the
+    // functions its C names
     let many = fs.len() >= 1000;
-    let sizes: Vec<usize> = crate::modules::parallel_with(fs.chunks(64).collect(), many, new_c, |c, part| {
+    let by_name: std::collections::HashMap<String, usize> = fs.iter().map(|i| (c.names[*i].clone(), *i)).collect();
+    let (sizes, names_of): (Vec<usize>, Vec<Vec<usize>>) = crate::modules::parallel_with(fs.chunks(64).collect(), many, new_c, |c, part| {
         part.iter()
             .map(|i| {
                 c.reset();
                 c.func(*i);
-                c.o.len() + c.top.len()
+                // c.less: comparisons, called through wrappers less_f_...
+                let named = idents(&c.top).chain(idents(&c.o)).filter_map(|x| by_name.get(x).copied()).chain(c.less.iter().copied()).collect();
+                (c.o.len() + c.top.len(), named)
             })
             .collect::<Vec<_>>()
     })
     .into_iter()
     .flatten()
-    .collect();
+    .unzip();
+    // A program keeps only the functions main reaches: those of a module it uses but does not call would otherwise
+    // be compiled, and could make the program one more unit, whose functions the linker cannot see through. `fledge
+    // check` has checked all of them. Libraries, debug builds and programs with attributes (@export) keep all.
+    let (fs, sizes) = if lib.is_none() && dbg.is_none() && p.attrs.is_empty() && p.native.js.is_empty() {
+        let mut at = vec![usize::MAX; p.funcs.len()];
+        fs.iter().enumerate().for_each(|(k, i)| at[*i] = k);
+        let mut live = vec![false; p.funcs.len()];
+        // main, and what the C before the functions names (the same in every unit)
+        let mut todo: Vec<usize> = p.funcs.iter().position(|f| f.name == "main" && !f.is_test).into_iter().collect();
+        todo.extend(idents(&head.start).chain(head.pieces.iter().flat_map(|(_, t)| idents(t))).filter_map(|x| by_name.get(x).copied()));
+        while let Some(i) = todo.pop() {
+            if !std::mem::replace(&mut live[i], true) && at[i] != usize::MAX {
+                todo.extend(&names_of[at[i]]);
+            }
+        }
+        fs.iter().zip(&sizes).filter(|(i, _)| live[**i]).map(|(i, s)| (*i, *s)).unzip()
+    } else {
+        (fs, sizes)
+    };
     // Retain cross-function optimisation on small closed programs with
     // indirect calls. Bound the total C body size and keep large builds split.
     let together = !direct.is_empty() && sizes.iter().sum::<usize>() <= 128 * 1024;
@@ -997,6 +1020,35 @@ fn c_ty(t: &Ty) -> &'static str {
         _ => "void *",
     }
 }
+/// The type that C returns for an `extern fn`: a struct by value is `struct tn_cN` (see `c_struct_types`).
+fn c_ret(x: &Ext) -> String {
+    match x.ret {
+        Ty::Struct(s) if x.by_value => format!("struct tn_c{s}"),
+        ref t => c_ty(t).to_string(),
+    }
+}
+/// `struct tn_cN` of struct `s` and of the structs in it: its fields in the order written, as C lays them out, for
+/// a struct that C returns by value (spec/interop.md).
+fn c_struct_types(p: &Prog, s: usize, h: &mut Head, done: &mut HashSet<String>) {
+    let name = format!("tn_c{s}");
+    if !done.insert(name.clone()) {
+        return;
+    }
+    let mut o = format!("struct {name} {{");
+    for (k, t) in p.structs[s].tys.iter().enumerate() {
+        match t {
+            Ty::Struct(j) => {
+                c_struct_types(p, *j, h, done);
+                let _ = write!(o, " struct tn_c{j} f{k};");
+            }
+            t => {
+                let _ = write!(o, " {} f{k};", c_ty(t));
+            }
+        }
+    }
+    o.push_str(" };\n");
+    h.add(vec![name], o);
+}
 /// The C name of the function of an `extern fn`: one per C function and types, since several `extern fn` may give
 /// the same C function other types (objc_msgSend of Objective-C, see spec/modules/objc.md).
 fn c_ident(x: &Ext) -> String {
@@ -1006,6 +1058,10 @@ fn c_ident(x: &Ext) -> String {
     }
     for t in x.params.iter().chain([&x.ret]) {
         n.push('_');
+        if let (true, Ty::Struct(s)) = (x.by_value && std::ptr::eq(t, &x.ret), t) {
+            let _ = write!(n, "c{s}");
+            continue;
+        }
         n.push_str(match c_ty(t) {
             "const char *" => "s",
             "void *" => "p",
@@ -1070,6 +1126,8 @@ impl<'a> C<'a> {
             o.push_str("#define TN_DEBUG\n");
         }
         // for loops over a few structs: once clang knows how many there are, it may see which ones are the same
+        // an operator of simd floats lane by lane: one operation of the vector of clang, or each field of gcc's struct
+        o.push_str("#ifdef __clang__\n#define TN_LANEWISE(v, s) (v)\n#else\n#define TN_LANEWISE(v, s) s\n#endif\n");
         o.push_str("#ifdef __clang__\n#define TN_UNROLL _Pragma(\"clang loop unroll(full)\")\n#else\n#define TN_UNROLL\n#endif\n");
         o.push_str(runtime);
         // float to int saturates, NaN gives 0; written with selects, which loops can do in vectors (on arm64 the
@@ -1218,10 +1276,13 @@ impl<'a> C<'a> {
             // libm's functions, which clang knows by their names: see inline.rs
             let pasted = x.sym.starts_with("fdg_") && crate::inline::defines(runtime, &x.sym) || crate::inline::libm(x);
             let id = c_ident(x);
+            if let (true, Ty::Struct(s)) = (x.by_value, &x.ret) {
+                c_struct_types(p, *s, &mut h, &mut syms);
+            }
             if pasted && x.sym.starts_with("fdg_objc_msg_") && syms.insert(id.clone()) {
                 // std/objc.c defines these without a signature: each `extern fn` gives them its own
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
-                h.add(vec![id.clone()], format!("#define {id} (({} (*)({}))(void *){})\n", c_ty(&x.ret), ps.join(", "), x.sym));
+                h.add(vec![id.clone()], format!("#define {id} (({} (*)({}))(void *){})\n", c_ret(x), ps.join(", "), x.sym));
             } else if pasted && syms.insert(id.clone()) {
                 h.add(vec![id.clone()], format!("#define {id} {}\n", x.sym));
             } else if p.native.js_syms.contains(&x.sym) && syms.insert(id.clone()) {
@@ -1244,14 +1305,14 @@ impl<'a> C<'a> {
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
                 // wasm checks the type of a call through a pointer: there each signature keeps its declaration
-                let r = c_ty(&x.ret);
+                let r = c_ret(x);
                 let sym = &x.sym;
                 h.add(vec![id.clone()], format!("#ifdef __wasm__\nextern {r} {id}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{sym}\");\n#else\n#define {id} (({r} (*)({ps}))(void *){any})\n#endif\n"));
             } else if syms.insert(id.clone()) {
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
                 let pure = if crate::inline::pure(x) { " __attribute__((const))" } else { "" };
-                h.add(vec![id.clone()], format!("extern {} {id}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\"){pure};\n", c_ty(&x.ret), x.sym));
+                h.add(vec![id.clone()], format!("extern {} {id}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\"){pure};\n", c_ret(x), x.sym));
             }
         }
         h
@@ -1307,7 +1368,16 @@ impl<'a> C<'a> {
         if let Some(x) = &f.ext {
             let s = self.sig(i, f);
             let js = self.p.native.js_syms.contains(&x.sym);
-            let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{ {} }}", c_call(x, self.ln(f.sp.line), js));
+            let mut body = c_call(x, self.ln(f.sp.line), js);
+            if let (true, Ty::Struct(st)) = (x.by_value, &x.ret) {
+                // the struct of C, then the Fledge struct of its fields
+                let call = body.rsplit_once("return ").map(|(a, b)| (a.to_string(), b.trim_end_matches(';').to_string())).unwrap();
+                let mut o = format!("{}struct tn_c{st} r = {}; ", call.0, call.1);
+                let mut n = 0;
+                let v = self.from_c(*st, "r", &mut o, &mut n);
+                body = format!("{o}return {v};");
+            }
+            let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{ {body} }}");
             return;
         }
         // A prelude fill pushes n independent copies. Compiled vectors and matrices
@@ -1387,6 +1457,30 @@ impl<'a> C<'a> {
         }
     }
     /// The C name of field `i` of struct `s`: `f<i>`, or its own name in a debug build.
+    /// The Fledge value of struct `s` from `r`, a `struct tn_cN` that C returned (see `c_struct_types`): a value
+    /// struct in place, else one allocated in the current region; `o` gets the statements, `n` numbers temporaries.
+    fn from_c(&self, s: usize, r: &str, o: &mut String, n: &mut usize) -> String {
+        let st = &self.p.structs[s];
+        let vs: Vec<String> = st.tys.iter().enumerate().map(|(k, t)| match t {
+            Ty::Struct(j) => self.from_c(*j, &format!("{r}.f{k}"), o, n),
+            Ty::Bool => format!("({r}.f{k} != 0)"),
+            _ => format!("{r}.f{k}"),
+        }).collect();
+        if self.p.value(&Ty::Struct(s)).is_some() {
+            if self.lanes(s).is_some() {
+                return format!("(S_{}){{ {} }}", st.name, vs.join(", "));
+            }
+            let fs: Vec<String> = vs.iter().enumerate().map(|(k, v)| format!(".{} = {v}", self.fld(s, k))).collect();
+            return format!("(S_{}){{ {} }}", st.name, fs.join(", "));
+        }
+        *n += 1;
+        let t = format!("q{n}");
+        let _ = write!(o, "S_{} *{t} = tn_alloc(sizeof(S_{})); ", st.name, st.name);
+        for (k, v) in vs.iter().enumerate() {
+            let _ = write!(o, "{t}->{} = {v}; ", self.fld(s, k));
+        }
+        t
+    }
     pub fn fld(&self, s: usize, i: usize) -> String {
         match self.dbg {
             Some(_) => crate::debuginfo::field(&self.p.structs[s], i),
@@ -1427,7 +1521,7 @@ impl<'a> C<'a> {
             Ty::Float => "double".into(),
             Ty::Bool => "uint8_t".into(),
             Ty::Str => "tn_str *".into(),
-            Ty::Ptr | Ty::Obj => "void *".into(),
+            Ty::Ptr | Ty::Obj | Ty::Handle(..) => "void *".into(),
             Ty::Void => "void".into(),
             Ty::Arr(_) => "tn_arr *".into(),
             Ty::Map(..) => "tn_map *".into(),
@@ -1438,7 +1532,7 @@ impl<'a> C<'a> {
             Ty::Enum(i, 0) if self.p.enums[*i].value => format!("E{i}"),
             Ty::Enum(..) => "tn_enum *".into(),
             Ty::Fn(..) => "void *".into(),
-            Ty::Err | Ty::Param(..) | Ty::Handle(..) => unreachable!(),
+            Ty::Err | Ty::Param(..) => unreachable!(),
         }
     }
     /// Bytes of a `t` in an array, as C text.
@@ -1825,6 +1919,13 @@ impl<'a> C<'a> {
         }
         self.n += 1;
         let n = self.n;
+        // a loop that takes Objective-C objects: an autorelease pool in the region around it, drained every 64 rounds
+        let pool = if self.facts.objc_body(cond, body) {
+            self.line(format!("void *op{n} = tn_objc_loop(); int64_t oc{n} = 0;"));
+            format!(" tn_objc_round(op{n}, &oc{n});")
+        } else {
+            String::new()
+        };
         let exit = match side {
             Some(k) => {
                 self.line(match (self.keep.over.contains(&k), self.keep.reuse.contains(&k)) {
@@ -1838,8 +1939,6 @@ impl<'a> C<'a> {
             None => String::new(),
         };
         self.line(format!("char *m{n} = tn_mark();"));
-        // a loop that takes Objective-C objects: an autorelease pool per round, which the next release pops
-        let pool = if self.facts.objc_body(cond, body) { " tn_objc_pool();" } else { "" };
         match side {
             Some(k) if self.keep.reuse.contains(&k) => (format!("tn_release(m{n}); tn_side_round(&sv{k});{inner}{pool}"), exit),
             _ => (format!("tn_release(m{n});{inner}{pool}"), exit),
@@ -1879,8 +1978,9 @@ impl<'a> C<'a> {
         match keep {
             // an object gets a reference of the older arena (spec/modules/objc.md)
             Some(t) if *ty == Ty::Obj => self.tmp(&Ty::Obj, format!("tn_keep_obj({v}, {t})")),
+            Some(t) if ty.counted() => self.tmp(ty, format!("tn_keep_handle({v}, {t})")),
             Some(t) if *ty == Ty::Str => {
-                let f = if self.keep.frees(t) { "tn_keep_new" } else { "tn_keep_str" };
+                let f = self.keep.text(t);
                 self.tmp(&Ty::Str, format!("{f}({v}, {t})"))
             }
             _ => v,
@@ -1925,14 +2025,14 @@ impl<'a> C<'a> {
         }
         let v = self.stored(e, ty);
         self.keep_to = None;
-        if e.ty == Ty::Obj {
+        if e.ty == Ty::Obj || e.ty.counted() {
             return self.keep_str(v, &e.ty, Some(t));
         }
         if e.ty != Ty::Str {
             return v;
         }
         // in a loop that frees, a kept text is a copy of its own unless it is a literal
-        let f = if self.keep.frees(t) && !matches!(e.k, EK::Str(_)) { "tn_keep_new" } else { "tn_keep_str" };
+        let f = if matches!(e.k, EK::Str(_)) { "tn_keep_str" } else { self.keep.text(t) };
         self.tmp(&Ty::Str, format!("{f}({v}, {t})"))
     }
 
@@ -3036,14 +3136,18 @@ impl<'a> C<'a> {
         }
         let (op, x, y) = form?;
         let vs: Vec<String> = args.iter().map(|a| { let v = self.expr(a); self.atom(&a.ty, &v) }).collect();
-        Some(match (op, y) {
-            (None, _) => format!("(-{})", vs[x.0]),
+        // gcc has a struct (see the typedefs): the same lane by lane
+        let lane = |(p, l): (usize, bool), i: usize| if l { format!("{}.s{i:x}", vs[p]) } else { vs[p].clone() };
+        let name = &self.p.structs[si].name;
+        let (v, by_lane) = match (op, y) {
+            (None, _) => (format!("(-{})", vs[x.0]), (0..n).map(|i| format!("-{}", lane(x, i))).collect::<Vec<_>>()),
             (Some(op), Some(y)) => {
                 let o = match op { Op::Add => "+", Op::Sub => "-", Op::Mul => "*", _ => "/" };
-                format!("({} {o} {})", vs[x.0], vs[y.0])
+                (format!("({} {o} {})", vs[x.0], vs[y.0]), (0..n).map(|i| format!("{} {o} {}", lane(x, i), lane(y, i))).collect())
             }
             _ => return None,
-        })
+        };
+        Some(format!("TN_LANEWISE({v}, ((S_{name}){{ {} }}))", by_lane.join(", ")))
     }
 
     /// `shuffle(v, idx)` of simd.u8x16: one table lookup (`tbl` on ARM64). An index past 15 is the error of the

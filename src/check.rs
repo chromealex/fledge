@@ -84,6 +84,8 @@ pub struct Checker<'a> {
     in_main: bool,
     /// in the `?` of `ended(q)` at the end of a loop over a stream: an error stops the program where it cannot return
     stream_end: bool,
+    /// map, filter, sum, count, any or all over a stream, with the type of its items: src/check/stream.rs `fold`
+    fold: Option<(B, Ty)>,
     /// for Func::has of this function
     has: u8,
     /// the next expression is the whole value of a `let`, `=`, `return` or call statement
@@ -526,6 +528,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         wraps: vec![None; p.enums.len()],
         in_main: false,
         stream_end: false,
+        fold: None,
         has: 0,
         top: false,
         funs: 0,
@@ -670,6 +673,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             Some(x) => {
                 x.params = f.params.iter().map(|p| c.c_type(&p.2, false, p.1)).collect();
                 x.ret = f.ret.as_ref().map_or(Ty::Void, |t| c.c_type(t, true, f.sp));
+                x.by_value = matches!(x.ret, Ty::Struct(_)) && !c.files.all[c.at].std && !crate::interp::EMBEDDED.load(std::sync::atomic::Ordering::Relaxed);
                 f.ret_ty = x.ret.val();
                 c.symbol(x, f.sp, &mut syms);
                 let ps = x.params.iter().map(|t| t.val()).collect();
@@ -1080,9 +1084,21 @@ impl<'a> Checker<'a> {
         args.push(made(EK::Str(at), sp, Ty::Str));
         Ty::Void
     }
-    /// The type of a variable, or of fields and items of one, before it is checked; nothing else.
+    /// The type of a variable, or of fields and items of one, or of a call of a function that is not generic, or of
+    /// `a ?? b` (that of b), before it is checked; nothing else.
     fn peek(&self, e: &Expr) -> Option<Ty> {
         match &e.k {
+            EK::Call(n, _, a, Callee::Unresolved) if n == "??" && a.len() == 2 => self.peek(&a[1]),
+            EK::Call(n, _, a, Callee::Unresolved) => {
+                let n = match (n.contains('.'), a.first()) {
+                    (false, Some(x)) => self.dispatch(n, x).unwrap_or_else(|| n.clone()),
+                    _ => n.clone(),
+                };
+                if self.gfuncs.get(&n).is_some() {
+                    return None;
+                }
+                self.funcs.get(&n).map(|f| f.2.clone())
+            }
             EK::Var(n, _) => self.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|l| l.name == *n).map(|l| self.locals[l.id].clone()).or_else(|| self.globals.get(n).map(|i| self.gtys[*i].0.clone())),
             EK::Field(x, n, ..) => match self.peek(x)? {
                 Ty::Struct(s) => self.structs[s].1.iter().find(|f| f.0 == *n).map(|f| f.1.val()),
@@ -1097,9 +1113,12 @@ impl<'a> Checker<'a> {
         }
     }
     /// The file and name of the struct that `e` gives, if it is one of a standard module, before `e` is checked:
-    /// a variable, a field or item of one, or a call of a function that returns such a struct.
+    /// a variable, a field or item of one, a call of a function that returns such a struct, or `a ?? b` of one.
     fn peek_struct(&self, e: &Expr) -> Option<(usize, String)> {
         if let EK::Call(n, _, a, Callee::Unresolved) = &e.k {
+            if n == "??" && a.len() == 2 {
+                return self.peek_struct(&a[1]);
+            }
             let n = match (n.contains('.'), a.first()) {
                 (false, Some(x)) => self.dispatch(n, x).unwrap_or_else(|| n.clone()),
                 _ => n.clone(),
@@ -1218,6 +1237,21 @@ impl<'a> Checker<'a> {
         self.files.all[self.at].uses.iter().any(|u| u.name == m && u.path == "math" && u.file.is_some_and(|f| self.files.all[f].std)).then_some(b)
     }
 
+    /// Arguments of a call to `n` that do not fit (from error `before` on): two or more, such as two swapped, are
+    /// one error that names all of them.
+    fn one_args_error(&mut self, before: usize, n: &str, ps: &[Ty], args: &[Expr]) {
+        let of = format!(" of `{n}` must be ");
+        let bad = |d: &Diag| d.code == "FDG0006" && d.fix.is_none() && d.msg.starts_with("argument ") && d.msg.contains(&of);
+        let new = &self.errs[before..];
+        if new.len() < 2 || ps.len() != args.len() || !new.iter().all(bad) {
+            return;
+        }
+        let want: Vec<String> = ps.iter().map(|t| self.name(t)).collect();
+        let got: Vec<String> = args.iter().map(|a| self.name(&a.ty)).collect();
+        let sp = args[0].sp.to(args[args.len() - 1].sp);
+        self.errs.truncate(before);
+        self.err("FDG0006", sp, format!("the arguments of `{n}` must be ({}), found ({})", want.join(", "), got.join(", ")));
+    }
     fn err(&mut self, code: &'static str, sp: Span, m: impl Into<String>) {
         self.errs.push(Diag::new(code, sp, m));
     }
@@ -1576,6 +1610,20 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Struct `i` can come back from C by value: its fields are numbers, bool, ptr and such structs (spec/interop.md)
+    fn c_struct(&self, i: usize, seen: &mut Vec<usize>) -> bool {
+        if seen.contains(&i) || self.structs[i].1.is_empty() {
+            return false;
+        }
+        seen.push(i);
+        let ok = self.structs[i].1.iter().all(|(_, t)| match t {
+            Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Bool | Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 | Ty::Ptr => true,
+            Ty::Struct(j) => self.c_struct(*j, seen),
+            _ => false,
+        });
+        seen.pop();
+        ok
+    }
     fn c_type(&mut self, t: &TyEx, ret: bool, at: Span) -> Ty {
         let ty = self.stored(t);
         let plain = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Ptr | Ty::Obj | Ty::Bool) || t.small();
@@ -1584,7 +1632,7 @@ impl<'a> Checker<'a> {
         let ok = match &ty {
             Ty::Err => true,
             // and so does the host of an embedded program (embed.rs: host structs, laid out as C does)
-            Ty::Struct(_) => std || crate::interp::EMBEDDED.load(std::sync::atomic::Ordering::Relaxed),
+            Ty::Struct(i) => std || crate::interp::EMBEDDED.load(std::sync::atomic::Ordering::Relaxed) || (ret && self.c_struct(*i, &mut vec![])),
             Ty::Handle(SHARED_PTR, tag) => {
                 if !matches!(**tag, Ty::Struct(i) if self.homes.0[i] == self.at) {
                     self.err("FDG0012", at, "declare the C function beside the `shared_ptr` tag and its thread-safe library");
@@ -1613,7 +1661,7 @@ impl<'a> Checker<'a> {
                 TyEx::Name(_, sp) | TyEx::Map(_, sp, _) | TyEx::Opt(_, sp) | TyEx::Res(_, _, sp) => *sp,
                 _ => at,
             };
-            let what = if ret && ty == Ty::Obj { "an `extern fn` returns ptr; objc.own(p) or objc.take(p) makes it an objc.id that is released for you, so" } else if ret { "an `extern fn` returns a number, bool, str or ptr" } else { "C takes numbers, bool, str, ptr, function values, and arrays of numbers or ptr" };
+            let what = if ret && ty == Ty::Obj { "an `extern fn` returns ptr; objc.own(p) or objc.take(p) makes it an objc.id that is released for you, so" } else if ret { "an `extern fn` returns a number, bool, str, ptr, or a struct of numbers, bool and ptr" } else { "C takes numbers, bool, str, ptr, function values, and arrays of numbers or ptr" };
             self.err("FDG0006", sp, format!("{what}, not {}", self.name(&ty)));
             return Ty::Err;
         }
@@ -1629,6 +1677,7 @@ impl<'a> Checker<'a> {
             Ty::Bool | Ty::I8 | Ty::U8 => "i8",
             Ty::I16 | Ty::U16 => "i16",
             Ty::Void => "void",
+            Ty::Struct(_) if x.by_value => "struct",
             _ => "ptr",
         };
         let sig: Vec<_> = x.params.iter().chain([&x.ret]).map(|t| {
@@ -3456,12 +3505,14 @@ impl<'a> Checker<'a> {
                         let sig: Vec<String> = ps.iter().map(|t| self.name(t)).collect();
                         self.err("FDG0006", sp, format!("{n}({}) takes {} argument(s), got {}", sig.join(", "), ps.len(), args.len()));
                     }
+                    let before = self.errs.len();
                     for (k, a) in args.iter_mut().enumerate() {
                         match ps.get(k) {
                             Some(t) => self.want(a, t, &format!("argument {} of `{n}`", k + 1)),
                             None => self.expr(a, None),
                         }
                     }
+                    self.one_args_error(before, n, &ps, args);
                     if self.takes.contains(&i) {
                         line_arg(args, sp);
                     }
@@ -3527,6 +3578,11 @@ impl<'a> Checker<'a> {
                         return self.snap(args, sp);
                     }
                     let ty = self.builtin(b, n, *nsp, args, hint);
+                    if let Some((b, item)) = self.fold.take() {
+                        let n = n.to_string();
+                        let a = std::mem::take(args);
+                        return self.fold(e, b, &n, item, a);
+                    }
                     if let (B::Sum | B::Len, [Expr { k: EK::Call(_, _, inner, Callee::Builtin(b2)), .. }]) = (b, &mut args[..]) {
                         // without the array in between: sum(map(a, f)) is sum(a, f), and len(filter(a, f)) is count(a, f)
                         // (a call with the wrong number of arguments is reported and left alone)
@@ -4428,6 +4484,9 @@ impl<'a> Checker<'a> {
 
     fn items(&mut self, n: &str, a: &mut [Expr]) -> Ty {
         self.expr(&mut a[0], None);
+        self.items_checked(n, a)
+    }
+    fn items_checked(&mut self, n: &str, a: &mut [Expr]) -> Ty {
         match &a[0].ty {
             Ty::Arr(t) => (**t).clone(),
             t => {
@@ -4914,7 +4973,15 @@ impl<'a> Checker<'a> {
                     self.errs.push(Diag::new("FDG0003", sp, format!("`{n}` takes the array first: {n}(items, x => ...)")).fix(sp.s, sp.e, fix));
                     a.swap(0, 1);
                 }
-                let t = self.items(n, a);
+                self.expr(&mut a[0], None);
+                if matches!(&a[1].k, EK::Fun(ps, _) if ps.len() == 1) {
+                    if let Some(item) = self.stream_item(&a[0].ty) {
+                        // one pass over a stream instead of an array: `fold` in src/check/stream.rs
+                        self.fold = Some((b, item));
+                        return Ty::Err;
+                    }
+                }
+                let t = self.items_checked(n, a);
                 let hint = match hint {
                     Some(Ty::Arr(h)) if b == B::Map => Some(&**h),
                     Some(h @ Ty::F32) if b == B::Sum => Some(h), // sum(a, x => 0.5) of f32

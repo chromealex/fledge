@@ -17,7 +17,7 @@ kind=-DFUZZ_MAIN san=address,undefined sdk=
 # build OUT [FILE OLD NEW]: the fuzzer, with OLD replaced by NEW in one of the sources
 build() {
     rm -rf "$dir/src"; mkdir "$dir/src"
-    cp "$here"/../std/lib/{stb,png,jpeg}.c "$here/../std/image.c" "$dir/src"
+    cp "$here"/../std/lib/{stb,png,jpeg,deflate,deflate_compress,pngsmall}.c "$here/../std/image.c" "$dir/src"
     if [ $# = 4 ]; then
         python3 - "$dir/src/$2" "$3" "$4" <<'PY' || { echo "FAIL the place for a planted error is gone: $3"; exit 1; }
 import sys

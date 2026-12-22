@@ -744,9 +744,11 @@ unsigned char *fdg_png_encode(const unsigned char *px, int w, int h, int64_t *le
 
 /* ---- reading ----
    PNG files of 8-bit grey, grey with alpha, RGB, RGBA or palette pixels that are not interlaced (nearly all) are
-   read here straight into RGBA pixels made by the caller: the file is read in pieces, inflated by the system's
-   zlib a row at a time, and each row is unfiltered and widened to RGBA in place. No copy of the file and no
-   second copy of the pixels is made. Other files go to stb_image (std/lib/stb.c). */
+   read here straight into RGBA pixels made by the caller. Without alpha, the image data is inflated all at once by
+   libdeflate (std/lib/deflate.c) into the end of those pixels, where it fits, and each row is unfiltered and widened
+   to RGBA in place from the start: the image data is the only copy. RGBA rows are as long as the pixels and fit
+   nowhere: the file is read in pieces, inflated by the system's zlib a row at a time. Other files go to stb_image
+   (std/lib/stb.c). */
 #include <stdio.h>
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -817,7 +819,7 @@ static int fdg_png_head(fdg_png_src *s, int *w, int *h, int *ctype) {
     int depth = b[24], ct = b[25], interlace = b[28];
     if (x == 0 || y == 0 || x > (1u << 24) || y > (1u << 24) || depth != 8 || interlace != 0 || b[26] != 0 || b[27] != 0) return 0;
     if (ct != 0 && ct != 2 && ct != 3 && ct != 4 && ct != 6) return 0;
-    if (!fdg_png_zlib_ok()) return 0;
+    if (ct == 6 && !fdg_png_zlib_ok()) return 0;
     *w = (int)x; *h = (int)y; *ctype = ct;
     return 1;
 }
@@ -902,8 +904,155 @@ static inline __attribute__((always_inline)) void fdg_png_unfilter_to4(int f, co
     }
 }
 
+// one row cur of grey, grey and alpha, palette or RGB pixels with a colour key (tRNS), unfiltered, as RGBA into o
+static void fdg_png_widen(int ct, const uint8_t *cur, uint8_t *o, int w, uint8_t (*pal)[4], int trns, const uint16_t *key) {
+    if (ct == 2)
+        for (int i = 0; i < w; i++) {
+            o[i * 4] = cur[i * 3]; o[i * 4 + 1] = cur[i * 3 + 1]; o[i * 4 + 2] = cur[i * 3 + 2];
+            o[i * 4 + 3] = trns && cur[i * 3] == key[0] && cur[i * 3 + 1] == key[1] && cur[i * 3 + 2] == key[2] ? 0 : 255;
+        }
+    else if (ct == 0)
+        for (int i = 0; i < w; i++) { o[i * 4] = o[i * 4 + 1] = o[i * 4 + 2] = cur[i]; o[i * 4 + 3] = trns && cur[i] == key[0] ? 0 : 255; }
+    else if (ct == 4)
+        for (int i = 0; i < w; i++) { o[i * 4] = o[i * 4 + 1] = o[i * 4 + 2] = cur[i * 2]; o[i * 4 + 3] = cur[i * 2 + 1]; }
+    else
+        for (int i = 0; i < w; i++) memcpy(o + i * 4, pal[cur[i]], 4);
+}
+
+#if __has_include("libdeflate/libdeflate.h")
+#include "libdeflate/libdeflate.h"
+#elif !defined(FDG_LIBDEFLATE_DECL)
+// of libdeflate.h (std/lib/deflate.c), for tests/asm, which compiles this file without vendor/
+#define FDG_LIBDEFLATE_DECL
+struct libdeflate_decompressor;
+struct libdeflate_decompressor *libdeflate_alloc_decompressor(void);
+void libdeflate_free_decompressor(struct libdeflate_decompressor *d);
+enum libdeflate_result { LIBDEFLATE_SUCCESS = 0, LIBDEFLATE_BAD_DATA = 1, LIBDEFLATE_SHORT_OUTPUT = 2, LIBDEFLATE_INSUFFICIENT_SPACE = 3 };
+enum libdeflate_result libdeflate_zlib_decompress(struct libdeflate_decompressor *d, const void *in, size_t in_n, void *out, size_t out_avail, size_t *actual_out);
+#endif
+
+/* The pixels after fdg_png_head into out (w x h RGBA), for pixels without an alpha channel (ct not 6): all image
+   data, then libdeflate. Its rows (a filter byte and w * bpp bytes each, bpp at most 3) take at most 4 w bytes each,
+   so they are inflated into the end of out. Row y is unfiltered into the start of row y of out: its bytes
+   lie (h - y) (w - 1) + 1 bytes or more after it, so that pixel i is read before it is written over, and nothing of
+   the rows below is. 1 when done, 0 with a reason in *why. */
+static int fdg_png_body_whole(fdg_png_src *s, int w, int h, int ct, uint8_t *out, const char **why) {
+    int bpp = ct == 2 ? 3 : ct == 4 ? 2 : 1;
+    size_t row = (size_t)w * bpp, full = (size_t)w * 4, size = (size_t)h * (row + 1);
+    uint8_t *raw = calloc(row + 8, 1), *rows = calloc(2, row), *zero = calloc(full, 1), *data = 0;
+    const uint8_t *idat = 0;  // the image data: data, or the file in memory when it is one chunk
+    uint8_t pal[256][4];
+    int npal = 0, trns = 0, ok = 0, end = 0;
+    uint16_t key[3] = { 0 };
+    size_t n = 0, cap = 0;
+    memset(pal, 0, sizeof pal);
+    for (int i = 0; i < 256; i++) pal[i][3] = 255;
+    *why = "corrupt PNG";
+    if (!raw || !rows || !zero) { *why = "out of memory"; goto done; }
+    uint8_t ck[8];
+    while (!end) {
+        if (fdg_png_get(s, ck, 8) != 8) {
+            if (n) break;  // no IEND: the image data that is there may be whole
+            *why = "corrupt PNG: the image data ends early"; goto done;
+        }
+        uint32_t len = fdg_png_rd32(ck);
+        if (len > 0x7fffffffu) goto done;
+        if (memcmp(ck + 4, "IDAT", 4) == 0) {
+            if (ct == 3 && npal == 0) { *why = "corrupt PNG: no palette"; goto done; }
+            if (!len) {
+                // an empty chunk adds nothing
+            } else if (!s->f && !n && s->n - s->at >= len) {
+                idat = s->m + s->at; n = len; s->at += len;  // read in place, unless a second chunk follows
+            } else {
+                if (n + len > cap) {
+                    cap = n + len > cap * 2 ? n + len : cap * 2;
+                    uint8_t *d = realloc(data, cap);
+                    if (!d) { *why = "out of memory"; goto done; }
+                    if (!data && idat) memcpy(d, idat, n);
+                    data = d;
+                    idat = d;
+                }
+                if (fdg_png_get(s, data + n, len) != len) {
+                    *why = "corrupt PNG: the image data ends early"; goto done;
+                }
+                n += len;
+            }
+        } else if (memcmp(ck + 4, "IEND", 4) == 0) {
+            end = 1;
+        } else if (memcmp(ck + 4, "PLTE", 4) == 0 && len <= 768 && len % 3 == 0) {
+            uint8_t p[768];
+            if (fdg_png_get(s, p, len) != len) goto done;
+            npal = (int)len / 3;
+            for (int i = 0; i < npal; i++) { pal[i][0] = p[i * 3]; pal[i][1] = p[i * 3 + 1]; pal[i][2] = p[i * 3 + 2]; }
+        } else if (memcmp(ck + 4, "tRNS", 4) == 0 && len <= 256) {
+            if (n) { *why = "corrupt PNG: tRNS after the image data"; goto done; }
+            uint8_t t[256];
+            if (fdg_png_get(s, t, len) != len) goto done;
+            if (ct == 3) for (uint32_t i = 0; i < len; i++) pal[i][3] = t[i];
+            else if (ct == 0 && len == 2) { trns = 1; key[0] = (uint16_t)(t[1]); }
+            else if (ct == 2 && len == 6) { trns = 1; key[0] = t[1]; key[1] = t[3]; key[2] = t[5]; }
+        } else {
+            // other chunks are skipped, as by stb
+            uint8_t skip[4096];
+            for (uint32_t left = len; left;) {
+                size_t k = left < sizeof skip ? left : sizeof skip;
+                if (fdg_png_get(s, skip, k) != k) goto done;
+                left -= (uint32_t)k;
+            }
+        }
+        if (!end && fdg_png_get(s, ck, 4) != 4 && !n) goto done;  // CRC, not checked (as by stb)
+    }
+    if (!n) { *why = "corrupt PNG: no image data"; goto done; }
+    uint8_t *at = out + full * (size_t)h - size;
+    struct libdeflate_decompressor *d = libdeflate_alloc_decompressor();
+    if (!d) { *why = "out of memory"; goto done; }
+    size_t got = 0;
+    enum libdeflate_result r = libdeflate_zlib_decompress(d, idat, n, at, size, &got);
+    libdeflate_free_decompressor(d);
+    // more data than the rows need is left out, as by stb: libdeflate refuses it, zlib stops when the rows are full
+    if (r == LIBDEFLATE_INSUFFICIENT_SPACE && fdg_png_zlib_ok()) {
+        fdg_png_zs z;
+        memset(&z, 0, sizeof z);
+        got = 0;
+        if (fdg_png_z.init(&z, "1.2.11", (int)sizeof z) == 0) {
+            z.next_in = idat;
+            z.next_out = at;
+            int e = 0;
+            for (size_t left = n; !e && z.total_out < size;) {
+                if (!z.avail_in) { unsigned k = left < (1u << 30) ? (unsigned)left : 1u << 30; z.avail_in = k; left -= k; }
+                size_t room = size - (size_t)z.total_out;
+                z.avail_out = room < (1u << 30) ? (unsigned)room : 1u << 30;
+                e = fdg_png_z.inflate(&z, 0);
+                if (e == 0 && !z.avail_in && !left && z.avail_out) e = 1;  // all input taken, rows not full
+                if (e == 1 || e == -5) break;
+            }
+            got = (size_t)z.total_out;
+            fdg_png_z.end(&z);
+        }
+    } else if (r != LIBDEFLATE_SUCCESS) goto done;
+    if (got < size) { *why = "corrupt PNG: the image data ends early"; goto done; }
+    for (int y = 0; y < h; y++) {
+        uint8_t *x = at + (row + 1) * (size_t)y, *o = out + full * (size_t)y;
+        if (x[0] > 4) goto done;
+        if (ct == 2 && !trns) {
+            // the last pixel reads a byte more: past the end of out in the last row, so that row is read from a copy
+            if (y == h - 1) { memcpy(raw, x, row + 1); x = raw; }
+            fdg_png_unfilter_to4(x[0], x + 1, o, y ? o - full : zero, w, 3);
+        } else {
+            uint8_t *cur = rows + row * (size_t)(y & 1), *prev = y ? rows + row * (size_t)(~y & 1) : zero;
+            fdg_png_unfilter(x[0], x + 1, cur, prev, row, bpp);
+            fdg_png_widen(ct, cur, o, w, pal, trns, key);
+        }
+    }
+    ok = 1;
+done:
+    free(raw); free(rows); free(zero); free(data);
+    return ok;
+}
+
 /* The pixels after fdg_png_head into out (w x h RGBA). 1 when done, 0 with a reason in *why. */
 static int fdg_png_body(fdg_png_src *s, int w, int h, int ct, uint8_t *out, const char **why) {
+    if (ct != 6) return fdg_png_body_whole(s, w, h, ct, out, why);
     int bpp = ct == 6 ? 4 : ct == 2 ? 3 : ct == 4 ? 2 : 1;
     size_t row = (size_t)w * bpp, full = (size_t)w * 4;
     uint8_t *raw = calloc(row + 2, 1), *rows = ct == 6 ? 0 : calloc(2, row), *zero = calloc(full, 1), *in = malloc(1 << 16);
@@ -974,17 +1123,7 @@ static int fdg_png_body(fdg_png_src *s, int w, int h, int ct, uint8_t *out, cons
                     else {
                         uint8_t *cur = rows + row * (size_t)(y & 1), *prev = y ? rows + row * (size_t)(~y & 1) : zero;
                         fdg_png_unfilter(raw[0], raw + 1, cur, prev, row, bpp);
-                        if (ct == 2)
-                            for (int i = 0; i < w; i++) {
-                                o[i * 4] = cur[i * 3]; o[i * 4 + 1] = cur[i * 3 + 1]; o[i * 4 + 2] = cur[i * 3 + 2];
-                                o[i * 4 + 3] = trns && cur[i * 3] == key[0] && cur[i * 3 + 1] == key[1] && cur[i * 3 + 2] == key[2] ? 0 : 255;
-                            }
-                        else if (ct == 0)
-                            for (int i = 0; i < w; i++) { o[i * 4] = o[i * 4 + 1] = o[i * 4 + 2] = cur[i]; o[i * 4 + 3] = trns && cur[i] == key[0] ? 0 : 255; }
-                        else if (ct == 4)
-                            for (int i = 0; i < w; i++) { o[i * 4] = o[i * 4 + 1] = o[i * 4 + 2] = cur[i * 2]; o[i * 4 + 3] = cur[i * 2 + 1]; }
-                        else
-                            for (int i = 0; i < w; i++) memcpy(o + i * 4, pal[cur[i]], 4);
+                        fdg_png_widen(ct, cur, o, w, pal, trns, key);
                     }
                     y++;
                     have = 0;

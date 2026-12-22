@@ -1,0 +1,316 @@
+// Ways over large grids: `use navigation/regions`. The grid is cut into regions of 16 by 16 cells. Between two of them
+// a few doors are chosen, and the costs from door to door in a region are kept, so that a search looks at doors
+// instead of cells (HPA*). A way may be a little dearer than the cheapest one. It does not use links.
+use collections
+use navigation
+
+const SIZE = 16
+
+value struct _Door {
+	here, there: int // two cells side by side
+}
+
+struct _Region {
+	changed: bool
+	east, south: [_Door] // to the regions there
+	doors: [int] // the cells of all doors of this region, in order
+	across: [[int]] // for each the cells on the other side
+	cost: [[long]] // from door to door in the region
+}
+
+struct Regions {
+	grid: navigation.Grid // after a change of `cost` call `changed`
+	_width, _height: int
+	_all: [_Region]
+}
+
+fn regions(g: navigation.Grid) -> Regions {
+	let w = (g.width+SIZE-1)/SIZE
+	let h = (g.height+SIZE-1)/SIZE
+	let r = Regions { grid: g, _width: w, _height: h, _all: map(range(0, w*h), i => _Region { changed: true, east: [], south: [], doors: [], across: [], cost: [] }) }
+	let _ = refresh(r)
+	return r
+}
+
+// Says that the cost of a cell changed. Then call `refresh`.
+fn changed(r: Regions, cell: int) {
+	if cell>=0&&cell<len(r.grid.cost) { r._all[_region(r, cell)].changed = true }
+}
+
+fn _region(r: Regions, cell: int) -> int {
+	return cell/r.grid.width/SIZE*r._width+cell%r.grid.width/SIZE
+}
+
+// Computes the changed regions and those beside them anew; gives how many.
+fn refresh(r: Regions) -> int {
+	let again = array(len(r._all), false)
+	for i in 0..len(r._all) {
+		if !r._all[i].changed { continue }
+		r._all[i].changed = false
+		let x = i%r._width
+		let y = i/r._width
+		again[i] = true
+		_doors(r, x, y)
+		if x>0 {
+			_doors(r, x-1, y)
+			again[i-1] = true
+		}
+		if y>0 {
+			_doors(r, x, y-1)
+			again[i-r._width] = true
+		}
+		if x+1<r._width { again[i+1] = true }
+		if y+1<r._height { again[i+r._width] = true }
+	}
+	var n = 0
+	for i in 0..len(again) {
+		if again[i] {
+			_costs(r, i)
+			n += 1
+		}
+	}
+	return n
+}
+
+// Chooses the doors to the east and south of a region.
+fn _doors(r: Regions, x, y: int) {
+	let g = r.grid
+	let here = r._all[y*r._width+x]
+	here.east = []
+	here.south = []
+	if x+1<r._width { here.east = _side(g, (y*g.width+x)*SIZE+SIZE-1, g.width, 1, min(SIZE, g.height-y*SIZE)) }
+	if y+1<r._height { here.south = _side(g, (y*SIZE+SIZE-1)*g.width+x*SIZE, 1, g.width, min(SIZE, g.width-x*SIZE)) }
+}
+
+// The doors of a side with n cells: one in the middle of each open part, or one at both ends if it is long.
+fn _side(g: navigation.Grid, cell, along, over, n: int) -> [_Door] {
+	let out: [_Door] = []
+	var start = 0
+	for i in 0..n+1 {
+		let c = cell+i*along
+		if i<n&&g.cost[c]!=0&&g.cost[c+over]!=0 { continue }
+		if i-start>=6 {
+			push(out, _door(cell+start*along, over))
+			push(out, _door(c-along, over))
+		} else if i>start {
+			push(out, _door(cell+(start+i-1)/2*along, over))
+		}
+		start = i+1
+	}
+	return out
+}
+
+fn _door(cell, over: int) -> _Door {
+	return _Door { here: cell, there: cell+over }
+}
+
+fn _costs(r: Regions, i: int) {
+	let all: [_Door] = []
+	for d in r._all[i].east { push(all, d) }
+	for d in r._all[i].south { push(all, d) }
+	if i%r._width>0 {
+		for d in r._all[i-1].east { push(all, _Door { here: d.there, there: d.here }) }
+	}
+	if i>=r._width {
+		for d in r._all[i-r._width].south { push(all, _Door { here: d.there, there: d.here }) }
+	}
+	sort_by(all, d => long(d.here)<<32|d.there)
+	let here = r._all[i]
+	here.doors = []
+	here.across = []
+	for d in all {
+		if len(here.doors)==0||here.doors[len(here.doors)-1]!=d.here {
+			push(here.doors, d.here)
+			push(here.across, [])
+		}
+		push(here.across[len(here.across)-1], d.there)
+	}
+	here.cost = map(here.doors, d => _at(r, _inside(r, d, false), here.doors))
+}
+
+// ---- A search in one region ----
+
+struct _Inside {
+	x, z: int // the first cell
+	width: int
+	cost: [long]
+	from: [int] // the cell before, in the region
+}
+
+// From a cell to all others in its region, or with `back` from all others to it.
+fn _inside(r: Regions, cell: int, back: bool) -> _Inside {
+	let g = r.grid
+	let x = cell%g.width/SIZE*SIZE
+	let y = cell/g.width/SIZE*SIZE
+	let w = min(SIZE, g.width-x)
+	let h = min(SIZE, g.height-y)
+	let s = _Inside { x: x, z: y, width: w, cost: array(w*h, navigation.INFINITE), from: array(w*h, -1) }
+	if g.cost[cell]==0 { return s }
+	let open = collections.heap[long]()
+	let start = _local(g, s, cell)
+	s.cost[start] = 0
+	push(open, long(start))
+	while len(open)>0 {
+		let e = pop(open)??0
+		let u = int(e&0xFF)
+		if e>>8!=s.cost[u] { continue }
+		let c = (y+u/w)*g.width+x+u%w
+		for k in 0..8 {
+			let v = navigation.step(g, c, k)
+			if v<0||v%g.width<x||v%g.width>=x+w||v/g.width<y||v/g.width>=y+h { continue }
+			var into = v
+			if back { into = c }
+			let i = _local(g, s, v)
+			let cost = (e>>8)+navigation._price(g, k, into)
+			if cost<s.cost[i] {
+				s.cost[i] = cost
+				s.from[i] = u
+				push(open, cost<<8|i)
+			}
+		}
+	}
+	return s
+}
+
+fn _local(g: navigation.Grid, s: _Inside, cell: int) -> int {
+	return (cell/g.width-s.z)*s.width+cell%g.width-s.x
+}
+
+fn _at(r: Regions, s: _Inside, cells: [int]) -> [long] {
+	return map(cells, c => s.cost[_local(r.grid, s, c)])
+}
+
+// ---- The way ----
+
+// The start, the doors on the way and the goal; two that follow each other are in one region or side by side. None if
+// there is no way or start and goal are in the same region.
+struct Route {
+	cells: [int]
+	cost: long
+}
+
+fn route(r: Regions, start, goal: int) -> Route? {
+	let g = r.grid
+	if !navigation._ends(g, start, goal) { return none }
+	let first = _region(r, start)
+	let last = _region(r, goal)
+	if first==last { return none }
+	let base = [0]
+	let cells: [int] = []
+	for a in r._all {
+		for c in a.doors { push(cells, c) }
+		push(base, len(cells))
+	}
+	let n = len(cells)
+	push(cells, start)
+	push(cells, goal)
+	let s = navigation._search(n+2)
+	let out = _at(r, _inside(r, start, false), r._all[first].doors)
+	let home = _at(r, _inside(r, goal, true), r._all[last].doors)
+	s.cost[n] = 0
+	push(s.open, _entry(g, 0, start, goal, n))
+	while len(s.open)>0 {
+		let e = pop(s.open)??0
+		let u = navigation._entry_cell(e)
+		let c = cells[u]
+		if e!=_entry(g, s.cost[u], c, goal, u) { continue }
+		if u==n+1 {
+			let way = Route { cells: [], cost: s.cost[u] }
+			var i = u
+			while i>=0 {
+				push(way.cells, cells[i])
+				i = s.parent[i]
+			}
+			reverse(way.cells)
+			return way
+		}
+		let here = _region(r, c)
+		if u==n {
+			for i in 0..len(out) { _relax(g, s, cells, u, base[here]+i, out[i], goal) }
+			continue
+		}
+		let k = u-base[here]
+		let a = r._all[here]
+		for i in 0..len(a.doors) {
+			if i!=k { _relax(g, s, cells, u, base[here]+i, a.cost[k][i], goal) }
+		}
+		for to in a.across[k] {
+			let there = _region(r, to)
+			let i = collections.lower_bound(r._all[there].doors, to)
+			_relax(g, s, cells, u, base[there]+i, 10*g.cost[to], goal)
+		}
+		if here==last { _relax(g, s, cells, u, n+1, home[k], goal) }
+	}
+	return none
+}
+
+fn _entry(g: navigation.Grid, cost: long, cell, goal, number: int) -> u128 {
+	let left = navigation._straight(g, cell, goal)
+	return navigation._entry(cost+left, left, number)
+}
+
+fn _relax(g: navigation.Grid, s: navigation._Search, cells: [int], from, to: int, cost: long, goal: int) {
+	if cost==navigation.INFINITE||s.cost[from]+cost>=s.cost[to] { return }
+	navigation._reach(s, to, s.cost[from]+cost, from, -1)
+	push(s.open, _entry(g, s.cost[to], cells[to], goal, to))
+}
+
+// A way through all cells; none if there is no way. In one region it is the cheapest way.
+fn path(r: Regions, start, goal: int) -> navigation.Path? {
+	let g = r.grid
+	if !navigation._ends(g, start, goal) { return none }
+	if _region(r, start)==_region(r, goal) {
+		let all = navigation.Grid { width: g.width, height: g.height, cost: g.cost, links: [], open: [], edges: [], out: {}, into: {} }
+		return navigation.path(all, start, goal)
+	}
+	let way = route(r, start, goal)?
+	let out = navigation.Path { cells: [start], cost: way.cost, links: [] }
+	for i in 1..len(way.cells) {
+		let to = way.cells[i]
+		let from = way.cells[i-1]
+		if _region(r, from)!=_region(r, to) {
+			push(out.cells, to)
+			continue
+		}
+		let s = _inside(r, to, true)
+		var c = _local(g, s, from)
+		while s.from[c]>=0 {
+			c = s.from[c]
+			push(out.cells, (s.z+c/s.width)*g.width+s.x+c%s.width)
+		}
+	}
+	out.links = array(len(out.cells), -1)
+	return out
+}
+
+// ---- Tests ----
+
+fn _room(width, height: int) -> navigation.Grid? {
+	return navigation.grid(width, height, map(range(0, width*height), i => 1+i*7%3))
+}
+
+fn _good(r: Regions, start, goal: int) -> bool {
+	let best = navigation.path(r.grid, start, goal)
+	if let p = path(r, start, goal) {
+		let least = (best??p).cost
+		return best!=none&&(navigation.cost_of(r.grid, p.cells, p.links)??-1)==p.cost&&p.cost>=least&&p.cost<=least*3/2
+	}
+	return best==none
+}
+
+test "ways through regions" {
+	let g = _room(50, 40)?
+	let r = regions(g)
+	assert _good(r, 0, 1999)&&_good(r, 1999, 0)&&_good(r, 49, 1950)&&_good(r, 0, 5)&&_good(r, 15, 16)&&_good(r, 7, 7)
+	for y in 0..39 {
+		g.cost[y*50+20] = 0
+		changed(r, y*50+20)
+	}
+	assert refresh(r)==9&&refresh(r)==0
+	assert _good(r, 0, 49)&&contains((path(r, 0, 49)?).cells, 1970)
+	g.cost[1970] = 0
+	changed(r, 1970)
+	assert refresh(r)==4
+	assert path(r, 0, 49)==none&&path(r, 0, 2000)==none&&path(r, 20, 0)==none
+	assert _good(r, 0, 1955)
+}

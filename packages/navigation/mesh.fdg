@@ -1,0 +1,1032 @@
+// Ways over floors of any shape, also one above another: `use navigation/mesh`. The ground is x and z, y is up.
+// The world is divided into columns; you say which floors each has and between which of them an agent can step. The
+// mesh joins floors to rectangles, finds the cheapest way over them and pulls it straight. Coordinates are f64 and must
+// be finite, the results are the same on every machine. When a part of the world changes, only the tiles there are
+// built anew. `use navigation/corridor` follows a way.
+use collections
+use crowd
+use encoding
+
+value struct Vec {
+	x, y, z: f64
+}
+
+fn vec(x, y, z: f64) -> Vec {
+	return Vec { x: x, y: y, z: z }
+}
+
+// Seen from above.
+fn flat(a: Vec) -> crowd.Vec {
+	return crowd.vec(a.x, a.z)
+}
+
+value struct Floor {
+	height: f64
+	area: int // what kind of floor, from 0: see `cost` of Query
+}
+
+struct World {
+	width, depth: int // columns along x and z
+	x, z: f64 // the corner of column 0, 0
+	cell: f64 // the side of a column
+	tile: int // the side of a tile in columns, from 1 to 1024: 32 is good
+	level: bool // join only floors of the same height
+	floors: fn(int, int) -> [Floor] // of the column x, z, from the lowest up
+	joined: fn(int, int, int, int, int, int) -> bool // x, z and floor index of two in columns side by side; the same both ways
+}
+
+// Columns x0 to x1 and z0 to z1, both included.
+value struct Rect {
+	x0, z0, x1, z1: int
+	height: f64 // of its first floor
+	area: int
+}
+
+// The part of a side of a rectangle that leads to another one.
+value struct Portal {
+	to: int // that rectangle
+	side: int // 0: -x, 1: +x, 2: -z, 3: +z
+	line, low, high: f64 // x is `line` and z from `low` to `high`, for the sides 2 and 3 the other way round
+	height: f64 // on the other side
+	wall_low, wall_high: bool // whether a wall touches that end
+	_push_low, _push_high: int // 1 if there is a wall only on this side, -1 if only on the other one
+	_tile, _rect: int
+}
+
+// A way that is not over the floor: jump, ladder, door, teleport.
+value struct Link {
+	from, to: Vec
+	cost: f64 // 0.0 is its length
+	both_ways: bool
+	area: int
+}
+
+struct _Tile {
+	x, z, width, depth: int
+	dirty: bool
+	first: [int] // of each column the first floor, and the end
+	floors: [Floor]
+	rect: [int] // of each floor
+	rects: [Rect]
+	portals: [[Portal]]
+}
+
+struct Mesh {
+	world: World
+	version: int // grows with every `refresh` that changed something
+	rects: [Rect] // their numbers change with `refresh`
+	links: [Link]
+	open: [bool] // of each link
+	_tiles: [_Tile]
+	_across: int
+	_base: [int] // of each tile the first rectangle
+	_first: [int] // of each rectangle the first portal, and the end
+	_portals: [Portal]
+	_owner: [int] // of each portal
+}
+
+struct Query {
+	margin: f64 // how far from corners of walls, at most half of a portal
+	tolerance: f64 // how far above or below a floor a point may be
+	most: int // rectangles to look at before it gives up
+	cost: [f64] // of each area, times the length; 0.0 is closed; areas that are not there have 1.0
+	best: bool // slower, for shorter ways; not with links
+}
+
+fn query() -> Query {
+	return Query { margin: 0.5, tolerance: 1.0, most: 8192, cost: [], best: false }
+}
+
+value struct Step {
+	rect: int
+	portal: int // in portals(m, the rectangle before) if it leads here, else -1
+	link: int // the link that leads here, or -1
+	backwards: bool // the link from `to` to `from`
+}
+
+struct Leg {
+	points: [Vec]
+	link: int // -1 if this leg is a walk
+	backwards: bool
+}
+
+struct Way {
+	legs: [Leg] // walks and links; each starts where the one before ends
+	steps: [Step]
+	cost: f64 // the length of the walks, seen from above, and what the links cost
+}
+
+// ---- Building ----
+
+// None if a size is not valid.
+fn mesh(w: World) -> Mesh? {
+	if w.width<1||w.depth<1||w.tile<1||w.tile>1024||!(w.cell>0.0)||long(w.width)*w.depth>1073741824 { return none }
+	let across = (w.width+w.tile-1)/w.tile
+	let tiles: [_Tile] = []
+	for z in 0..(w.depth+w.tile-1)/w.tile {
+		for x in 0..across {
+			push(tiles, _Tile {
+				x: x*w.tile, z: z*w.tile, width: min(w.tile, w.width-x*w.tile), depth: min(w.tile, w.depth-z*w.tile),
+				dirty: true, first: [], floors: [], rect: [], rects: [], portals: []
+			})
+		}
+	}
+	let m = Mesh {
+		world: w, version: 0, rects: [], links: [], open: [],
+		_tiles: tiles, _across: across, _base: [], _first: [], _portals: [], _owner: []
+	}
+	refresh(m)
+	return m
+}
+
+// A world with one floor for each column, row by row (z*width+x), from x and z 0. NaN is no floor. An agent can step
+// between floors that differ by at most `climb`. You may change `heights` later: then call `changed` and `refresh`.
+fn of_heights(width, depth: int, cell: f64, heights: [f64], climb: f64) -> Mesh? {
+	if width<1||depth<1||long(width)*depth!=len(heights) { return none }
+	return mesh(World {
+		width: width, depth: depth, x: 0.0, z: 0.0, cell: cell, tile: 32, level: true,
+		floors: (x, z) => _floor(heights[z*width+x]),
+		joined: (x, z, i, u, v, j) => abs(heights[z*width+x]-heights[v*width+u])<=climb
+	})
+}
+
+fn _floor(height: f64) -> [Floor] {
+	if height!=height { return [] }
+	return [Floor { height: height, area: 0 }]
+}
+
+// Says that floors or steps between them changed in the columns x0 to x1, z0 to z1. Then call `refresh`.
+fn changed(m: Mesh, x0, z0, x1, z1: int) {
+	let w = m.world
+	if max(x0, 0)>min(x1, w.width-1)||max(z0, 0)>min(z1, w.depth-1) { return }
+	for z in max(z0, 0)/w.tile..min(z1, w.depth-1)/w.tile+1 {
+		for x in max(x0, 0)/w.tile..min(x1, w.width-1)/w.tile+1 { m._tiles[z*m._across+x].dirty = true }
+	}
+}
+
+// Builds the changed tiles anew.
+fn refresh(m: Mesh) {
+	let near = array(len(m._tiles), false)
+	for i in 0..len(m._tiles) {
+		if !m._tiles[i].dirty { continue }
+		_build(m.world, m._tiles[i])
+		m._tiles[i].dirty = false
+		let x = i%m._across
+		let z = i/m._across
+		for v in max(z-1, 0)..min(z+2, len(m._tiles)/m._across) {
+			for u in max(x-1, 0)..min(x+2, m._across) { near[v*m._across+u] = true }
+		}
+	}
+	if !any(near, x => x) { return }
+	for i in 0..len(near) {
+		if near[i] { _connect(m, m._tiles[i]) }
+	}
+	let base: [int] = []
+	let rects: [Rect] = []
+	for t in m._tiles {
+		push(base, len(rects))
+		for r in t.rects { push(rects, r) }
+	}
+	let first = [0]
+	let portals: [Portal] = []
+	let owner: [int] = []
+	for t in m._tiles {
+		for list in t.portals {
+			for p in list {
+				var q = p
+				q.to = base[p._tile]+p._rect
+				push(portals, q)
+				push(owner, len(first)-1)
+			}
+			push(first, len(portals))
+		}
+	}
+	m.rects = rects
+	m._base = base
+	m._first = first
+	m._portals = portals
+	m._owner = owner
+	m.version += 1
+}
+
+fn _alike(w: World, a, b: Floor) -> bool {
+	return a.area==b.area&&(!w.level||a.height==b.height)
+}
+
+fn _build(w: World, t: _Tile) {
+	let first: [int] = []
+	let floors: [Floor] = []
+	let read = w.floors
+	for i in 0..t.width*t.depth {
+		push(first, len(floors))
+		for f in read(t.x+i%t.width, t.z+i/t.width) { push(floors, f) }
+	}
+	push(first, len(floors))
+	t.first = first
+	t.floors = floors
+	t.rect = array(len(floors), -1)
+	t.rects = []
+	for c in 0..t.width*t.depth {
+		for f in first[c]..first[c+1] {
+			if t.rect[f]<0 { _grow(w, t, c, f) }
+		}
+	}
+}
+
+// Makes a rectangle from a floor of column c: first as wide as possible, then as deep.
+fn _grow(w: World, t: _Tile, c, floor: int) {
+	let id = len(t.rects)
+	let x = c%t.width
+	let z = c/t.width
+	var row = [floor]
+	while x+len(row)<t.width {
+		let f = _next(w, t, floor, c+len(row), row[len(row)-1], c+len(row)-1, -1)
+		if f<0 { break }
+		push(row, f)
+	}
+	for f in row { t.rect[f] = id }
+	var last = z
+	while last+1<t.depth {
+		let down: [int] = []
+		for k in 0..len(row) {
+			let at = (last+1)*t.width+x+k
+			var left = -1
+			if k>0 { left = down[k-1] }
+			let f = _next(w, t, floor, at, row[k], at-t.width, left)
+			if f<0 { break }
+			push(down, f)
+		}
+		if len(down)<len(row) { break }
+		for f in down { t.rect[f] = id }
+		row = down
+		last += 1
+	}
+	let f = t.floors[floor]
+	push(t.rects, Rect { x0: t.x+x, z0: t.z+z, x1: t.x+x+len(row)-1, z1: t.z+last, height: f.height, area: f.area })
+}
+
+// The first free floor in column c like `floor` that can be reached from the floor `from` of column `back`, and from
+// `left` in the column before if it is not -1; or -1.
+fn _next(w: World, t: _Tile, floor, c, from, back, left: int) -> int {
+	for f in t.first[c]..t.first[c+1] {
+		if t.rect[f]>=0||!_alike(w, t.floors[floor], t.floors[f]) { continue }
+		if _joined(w, t, back, from, c, f)&&(left<0||_joined(w, t, c-1, left, c, f)) { return f }
+	}
+	return -1
+}
+
+fn _joined(w: World, t: _Tile, a, floor_a, b, floor_b: int) -> bool {
+	let joined = w.joined
+	return joined(t.x+a%t.width, t.z+a/t.width, floor_a-t.first[a], t.x+b%t.width, t.z+b/t.width, floor_b-t.first[b])
+}
+
+// A floor of a column: the tile, and its number in the tile.
+value struct _Place {
+	x, z: int
+	tile: int
+	first, count: int
+}
+
+fn _column(m: Mesh, x, z: int) -> _Place {
+	let w = m.world
+	if x<0||z<0||x>=w.width||z>=w.depth { return _Place { x: x, z: z, tile: -1, first: 0, count: 0 } }
+	let i = z/w.tile*m._across+x/w.tile
+	let t = m._tiles[i]
+	let c = (z-t.z)*t.width+x-t.x
+	return _Place { x: x, z: z, tile: i, first: t.first[c], count: t.first[c+1]-t.first[c] }
+}
+
+// What is on the other side of a column at the side of a rectangle.
+value struct _Beyond {
+	tile, rect: int
+	from, to: int // floors in their columns
+	height: f64
+}
+
+fn _connect(m: Mesh, t: _Tile) {
+	let all: [[Portal]] = []
+	for id in 0..len(t.rects) {
+		let r = t.rects[id]
+		let out: [Portal] = []
+		for side in 0..4 {
+			var x = r.x0
+			var z = r.z0
+			if side==1 { x = r.x1 }
+			if side==3 { z = r.z1 }
+			if side<2 { _side(m, t, id, side, x, z, 0, 1, r.z1-r.z0+1, out) } else { _side(m, t, id, side, x, z, 1, 0, r.x1-r.x0+1, out) }
+		}
+		push(all, out)
+	}
+	t.portals = all
+}
+
+// The portals of one side, which starts in the column x, z and goes n columns in the direction ax, az.
+fn _side(m: Mesh, t: _Tile, id, side, x, z, ax, az, n: int, out: [Portal]) {
+	let w = m.world
+	let ox = int(side==1)-int(side==0)
+	let oz = int(side==3)-int(side==2)
+	let found = map(range(0, n), k => _beyond(m, t, id, x+k*ax, z+k*az, ox, oz))
+	var k = 0
+	while k<n {
+		let b = found[k]
+		var e = k
+		while b.rect>=0&&e+1<n&&found[e+1].tile==b.tile&&found[e+1].rect==b.rect { e++ }
+		if b.rect>=0 {
+			let low = _corner(m, x+k*ax, z+k*az, b, ox, oz, -ax, -az)
+			let high = _corner(m, x+e*ax, z+e*az, found[e], ox, oz, ax, az)
+			var line = w.x+w.cell*f64(x+int(side==1))
+			var start = w.z+w.cell*f64(z+k)
+			var end = w.z+w.cell*f64(z+e+1)
+			if side>=2 {
+				line = w.z+w.cell*f64(z+int(side==3))
+				start = w.x+w.cell*f64(x+k)
+				end = w.x+w.cell*f64(x+e+1)
+			}
+			push(out, Portal {
+				to: -1, side: side, line: line, low: start, high: end, height: b.height, wall_low: low!=_OPEN, wall_high: high!=_OPEN,
+				_push_low: low%_OPEN, _push_high: high%_OPEN, _tile: b.tile, _rect: b.rect
+			})
+		}
+		k = e+1
+	}
+}
+
+// The floor across the side that is nearest in height, of those that can be reached.
+fn _beyond(m: Mesh, t: _Tile, id, x, z, ox, oz: int) -> _Beyond {
+	var best = _Beyond { tile: -1, rect: -1, from: -1, to: -1, height: 0.0 }
+	let far = _column(m, x+ox, z+oz)
+	if far.tile<0 { return best }
+	let near = _column(m, x, z)
+	var i = 0
+	while t.rect[near.first+i]!=id { i++ }
+	let height = t.floors[near.first+i].height
+	let other = m._tiles[far.tile]
+	let joined = m.world.joined
+	for j in 0..far.count {
+		if !joined(x, z, i, x+ox, z+oz, j) { continue }
+		let h = other.floors[far.first+j].height
+		if best.rect<0||abs(h-height)<abs(best.height-height) { best = _Beyond { tile: far.tile, rect: other.rect[far.first+j], from: i, to: j, height: h } }
+	}
+	return best
+}
+
+const _OPEN = 2
+
+// The end of a portal: _OPEN if no wall touches it, 1 if only the other side goes on, -1 if only this side, else 0.
+fn _corner(m: Mesh, x, z: int, b: _Beyond, ox, oz, dx, dz: int) -> int {
+	let joined = m.world.joined
+	let near = _column(m, x+dx, z+dz)
+	let far = _column(m, x+ox+dx, z+oz+dz)
+	let far_on = filter(range(0, far.count), j => joined(x+ox, z+oz, b.to, far.x, far.z, j))
+	var near_on = false
+	for i in 0..near.count {
+		if !joined(x, z, b.from, near.x, near.z, i) { continue }
+		near_on = true
+		for j in far_on {
+			if joined(near.x, near.z, i, far.x, far.z, j) { return _OPEN }
+		}
+	}
+	return int(len(far_on)>0)-int(near_on)
+}
+
+// ---- Questions ----
+
+// The portals of a rectangle.
+fn portals(m: Mesh, rect: int) -> [Portal] {
+	return m._portals[m._first[rect]..m._first[rect+1]]
+}
+
+// The low and high corner of a rectangle in the world, seen from above.
+fn low(m: Mesh, rect: int) -> crowd.Vec {
+	let r = m.rects[rect]
+	return crowd.vec(m.world.x+m.world.cell*f64(r.x0), m.world.z+m.world.cell*f64(r.z0))
+}
+
+fn high(m: Mesh, rect: int) -> crowd.Vec {
+	let r = m.rects[rect]
+	return crowd.vec(m.world.x+m.world.cell*f64(r.x1+1), m.world.z+m.world.cell*f64(r.z1+1))
+}
+
+fn _column_at(m: Mesh, p: crowd.Vec) -> _Place {
+	let w = m.world
+	let x = floor((p.x-w.x)/w.cell)
+	let z = floor((p.y-w.z)/w.cell)
+	if !(x>=0.0&&z>=0.0&&x<f64(w.width)&&z<f64(w.depth)) { return _Place { x: -1, z: -1, tile: -1, first: 0, count: 0 } }
+	return _column(m, int(x), int(z))
+}
+
+// The rectangle under or over a point: the floor that is nearest in height, at most `tolerance` away.
+fn locate(m: Mesh, p: Vec, tolerance: f64) -> int? {
+	let c = _column_at(m, flat(p))
+	if c.tile<0 { return none }
+	let t = m._tiles[c.tile]
+	var best = -1
+	for f in c.first..c.first+c.count {
+		let d = abs(t.floors[f].height-p.y)
+		if d<=tolerance&&(best<0||d<abs(t.floors[best].height-p.y)) { best = f }
+	}
+	if best<0 { return none }
+	return m._base[c.tile]+t.rect[best]
+}
+
+// The height of the floor of a rectangle at a point in it, seen from above.
+fn height(m: Mesh, rect: int, p: crowd.Vec) -> f64 {
+	let r = m.rects[rect]
+	let c = _column_at(m, p)
+	if c.tile<0 { return r.height }
+	let at = _column(m, min(max(c.x, r.x0), r.x1), min(max(c.z, r.z0), r.z1))
+	let t = m._tiles[at.tile]
+	for f in at.first..at.first+at.count {
+		if m._base[at.tile]+t.rect[f]==rect { return t.floors[f].height }
+	}
+	return r.height
+}
+
+// Adds a link and gives its number. An end that is not on the mesh closes it, until the mesh is there.
+fn link(m: Mesh, l: Link) -> int {
+	push(m.links, l)
+	push(m.open, true)
+	return len(m.links)-1
+}
+
+fn link_cost(l: Link) -> f64 {
+	if l.cost>0.0 { return l.cost }
+	let x = l.to.x-l.from.x
+	let y = l.to.y-l.from.y
+	let z = l.to.z-l.from.z
+	return sqrt(x*x+y*y+z*z)
+}
+
+// ---- The way ----
+
+fn _price(q: Query, area: int) -> f64 {
+	if area>=0&&area<len(q.cost)&&q.cost[area]>0.0 { return q.cost[area] }
+	return 1.0
+}
+
+fn _closed(q: Query, area: int) -> bool {
+	return area>=0&&area<len(q.cost)&&q.cost[area]<=0.0
+}
+
+fn _entry(cost: f64, id: int) -> u128 {
+	return u128(u64(encoding.f64_bits(cost)))<<32|u128(id)
+}
+
+fn _entry_id(e: u128) -> int {
+	return int(u64(e)&0x7FFFFFFF)
+}
+
+// The part of a portal that keeps the margin to walls: from x to y.
+fn _part(p: Portal, margin: f64) -> crowd.Vec {
+	let d = min(margin, (p.high-p.low)/2.0)
+	var low = p.low
+	var high = p.high
+	if p.wall_low { low += d }
+	if p.wall_high { high -= d }
+	if low>high { return crowd.vec((low+high)/2.0, (low+high)/2.0) }
+	return crowd.vec(low, high)
+}
+
+fn _on(p: Portal, along: f64) -> crowd.Vec {
+	if p.side<2 { return crowd.vec(p.line, along) }
+	return crowd.vec(along, p.line)
+}
+
+// Where a straight line from `at` to the goal goes through a portal, or the nearest point.
+fn _crossing(p: Portal, at, goal: crowd.Vec, margin: f64) -> crowd.Vec {
+	let part = _part(p, margin)
+	var a = at
+	var g = goal
+	if p.side>=2 {
+		a = crowd.vec(at.y, at.x)
+		g = crowd.vec(goal.y, goal.x)
+	}
+	var v = a.y
+	if g.x!=a.x&&(a.x<=p.line&&g.x>=p.line||a.x>=p.line&&g.x<=p.line) { v += (g.y-a.y)*((p.line-a.x)/(g.x-a.x)) }
+	return _on(p, min(max(v, part.x), part.y))
+}
+
+// A link in one direction, between the rectangles at its ends.
+value struct _Hop {
+	link: int
+	backwards: bool
+	rect, land: int
+	from, to: Vec
+	cost: f64
+}
+
+fn _hops(m: Mesh, q: Query) -> [_Hop] {
+	let out: [_Hop] = []
+	for i in 0..len(m.links) {
+		let l = m.links[i]
+		if !m.open[i]||_closed(q, l.area) { continue }
+		if let a = locate(m, l.from, q.tolerance) {
+			if let b = locate(m, l.to, q.tolerance) {
+				push(out, _Hop { link: i, backwards: false, rect: a, land: b, from: l.from, to: l.to, cost: link_cost(l) })
+				if l.both_ways { push(out, _Hop { link: i, backwards: true, rect: b, land: a, from: l.to, to: l.from, cost: link_cost(l) }) }
+			}
+		}
+	}
+	return out
+}
+
+fn _apart(a, b: crowd.Vec) -> f64 {
+	return crowd.length(a-b)
+}
+
+// For each hop a bound for the cost from its start to the goal.
+fn _rest(hops: [_Hop], goal: crowd.Vec) -> [f64] {
+	let rest = map(hops, h => h.cost+_apart(goal, flat(h.to)))
+	let done = array(len(hops), false)
+	for round in 0..len(hops) {
+		var u = -1
+		for i in 0..len(hops) {
+			if !done[i]&&(u<0||rest[i]<rest[u]) { u = i }
+		}
+		done[u] = true
+		for i in 0..len(hops) {
+			if !done[i] { rest[i] = min(rest[i], hops[i].cost+_apart(flat(hops[u].from), flat(hops[i].to))+rest[u]) }
+		}
+	}
+	return rest
+}
+
+// The cheapest way that the search finds from one point on the mesh to another; none if there is none, a point is not on
+// the mesh or it would have to look at too many rectangles. The areas of the first and last rectangle may be closed.
+fn path(m: Mesh, from, to: Vec, q: Query) -> Way? {
+	let start = locate(m, from, q.tolerance)?
+	let goal = locate(m, to, q.tolerance)?
+	let hops = _hops(m, q)
+	if q.best&&len(hops)==0&&start!=goal { return _way(m, from, to, _best(m, from, to, start, goal, q)?, hops, q) }
+	return _way(m, from, to, _search(m, from, to, start, goal, hops, q)?, hops, q)
+}
+
+fn _search(m: Mesh, from, to: Vec, start, goal: int, hops: [_Hop], q: Query) -> [Step]? {
+	let end = flat(to)
+	let rest = _rest(hops, end)
+	let here: {int: [int]} = {}
+	for i in 0..len(hops) {
+		if !has(here, hops[i].rect) { here[hops[i].rect] = [] }
+		push(here[hops[i].rect], i)
+	}
+	let n = len(m.rects)
+	let cost = array(n, 1.0/0.0)
+	let done = array(n, false)
+	let entry = array(n, end)
+	let back = array(n, -1)
+	let step = array(n, Step { rect: start, portal: -1, link: -1, backwards: false })
+	let open = collections.heap[u128]()
+	cost[start] = 0.0
+	entry[start] = flat(from)
+	push(open, _entry(0.0, start))
+	var left = q.most
+	while len(open)>0 {
+		let r = _entry_id(pop(open)??0)
+		if done[r] { continue }
+		done[r] = true
+		if r==goal {
+			let out: [Step] = []
+			var c = goal
+			while c>=0 {
+				push(out, step[c])
+				c = back[c]
+			}
+			reverse(out)
+			return out
+		}
+		if left<=0 { return none }
+		left -= 1
+		let price = _price(q, m.rects[r].area)
+		for i in m._first[r]..m._first[r+1] {
+			let v = m._portals[i].to
+			if done[v]||v!=goal&&_closed(q, m.rects[v].area) { continue }
+			let at = _crossing(m._portals[i], entry[r], end, q.margin)
+			let c = cost[r]+_apart(at, entry[r])*price
+			if c>=cost[v] { continue }
+			cost[v] = c
+			entry[v] = at
+			back[v] = r
+			step[v] = Step { rect: v, portal: i-m._first[r], link: -1, backwards: false }
+			push(open, _entry(c+_bound(hops, rest, at, end), v))
+		}
+		if len(hops)==0||!has(here, r) { continue }
+		for i in here[r] {
+			let h = hops[i]
+			let c = cost[r]+_apart(flat(h.from), entry[r])*price+h.cost
+			if done[h.land]||c>=cost[h.land] { continue }
+			cost[h.land] = c
+			entry[h.land] = flat(h.to)
+			back[h.land] = r
+			step[h.land] = Step { rect: h.land, portal: -1, link: h.link, backwards: h.backwards }
+			push(open, _entry(c+_bound(hops, rest, flat(h.to), end), h.land))
+		}
+	}
+	return none
+}
+
+fn _bound(hops: [_Hop], rest: [f64], at, goal: crowd.Vec) -> f64 {
+	var out = _apart(goal, at)
+	for i in 0..len(hops) { out = min(out, _apart(flat(hops[i].from), at)+rest[i]) }
+	return out
+}
+
+// The search over three points of each portal: both ends and the middle.
+fn _best(m: Mesh, from, to: Vec, start, goal: int, q: Query) -> [Step]? {
+	let end = flat(to)
+	let last = 3*len(m._portals)
+	let cost = array(last+1, 1.0/0.0)
+	let done = array(last+1, false)
+	let back = array(last+1, -1)
+	let open = collections.heap[u128]()
+	var left = long(q.most)*3
+	var node = -1
+	var rect = start
+	var before = -1
+	var at = flat(from)
+	var spent = 0.0
+	while true {
+		let price = _price(q, m.rects[rect].area)
+		for i in m._first[rect]..m._first[rect+1] {
+			let p = m._portals[i]
+			if p.to==before||p.to!=goal&&_closed(q, m.rects[p.to].area) { continue }
+			for k in 0..3 {
+				if k!=1&&p.high-p.low<=q.margin*4.0 { continue }
+				let v = 3*i+k
+				let point = _point(m, v, q.margin)
+				let c = spent+_apart(point, at)*price
+				if done[v]||c>=cost[v] { continue }
+				cost[v] = c
+				back[v] = node
+				push(open, _entry(c+_apart(end, point), v))
+			}
+		}
+		if rect==goal&&spent+_apart(end, at)*price<cost[last] {
+			cost[last] = spent+_apart(end, at)*price
+			back[last] = node
+			push(open, _entry(cost[last], last))
+		}
+		node = -1
+		while node<0&&len(open)>0 {
+			node = _entry_id(pop(open)??0)
+			if done[node] { node = -1 }
+		}
+		if node<0||node!=last&&left<=0 { return none }
+		if node==last { break }
+		done[node] = true
+		left -= 1
+		before = m._owner[node/3]
+		rect = m._portals[node/3].to
+		at = _point(m, node, q.margin)
+		spent = cost[node]
+	}
+	let out: [Step] = []
+	var v = back[last]
+	while v>=0 {
+		let p = v/3
+		push(out, Step { rect: m._portals[p].to, portal: p-m._first[m._owner[p]], link: -1, backwards: false })
+		v = back[v]
+	}
+	push(out, Step { rect: start, portal: -1, link: -1, backwards: false })
+	reverse(out)
+	return out
+}
+
+fn _point(m: Mesh, node: int, margin: f64) -> crowd.Vec {
+	let p = m._portals[node/3]
+	let part = _part(p, margin)
+	if node%3==0 { return _on(p, part.x) }
+	if node%3==2 { return _on(p, part.y) }
+	return _on(p, (part.x+part.y)/2.0)
+}
+
+fn _way(m: Mesh, from, to: Vec, steps: [Step], hops: [_Hop], q: Query) -> Way {
+	let out = Way { legs: [], steps: steps, cost: 0.0 }
+	var at = from
+	var first = 0
+	for i in 1..len(steps) {
+		if steps[i].link<0 { continue }
+		for h in hops {
+			if h.link!=steps[i].link||h.backwards!=steps[i].backwards { continue }
+			_walk(m, out, at, h.from, steps[first..i], q)
+			push(out.legs, Leg { points: [h.from, h.to], link: h.link, backwards: h.backwards })
+			out.cost += h.cost
+			at = h.to
+		}
+		first = i
+	}
+	_walk(m, out, at, to, steps[first..len(steps)], q)
+	return out
+}
+
+fn _walk(m: Mesh, out: Way, from, to: Vec, steps: [Step], q: Query) {
+	let points = pull(m, from, to, steps, q.margin)
+	for i in 1..len(points) { out.cost += _apart(flat(points[i]), flat(points[i-1])) }
+	push(out.legs, Leg { points: points, link: -1, backwards: false })
+}
+
+// ---- Pulling a way straight ----
+
+// A portal as one goes through it; `off` is where a corner may move away from a wall.
+value struct _Gate {
+	left, right, off_left, off_right: crowd.Vec
+	height: f64
+}
+
+// The shortest way from one point to another through the portals of `steps`, all of them without links: its corners
+// with both points.
+fn pull(m: Mesh, from, to: Vec, steps: [Step], margin: f64) -> [Vec] {
+	let zero = crowd.vec(0.0, 0.0)
+	if len(steps)<2 { return [from, to] }
+	let gates = [_Gate { left: flat(from), right: flat(from), off_left: zero, off_right: zero, height: from.y }]
+	for i in 1..len(steps) {
+		let p = m._portals[m._first[steps[i-1].rect]+steps[i].portal]
+		let part = _part(p, margin)
+		var across = min(margin, m.world.cell/2.0)
+		if p.side%2==0 { across = -across }
+		let low = _on(p, part.x)
+		let high = _on(p, part.y)
+		let off_low = _off(p, across*f64(p._push_low))
+		let off_high = _off(p, across*f64(p._push_high))
+		if p.side==0||p.side==3 {
+			push(gates, _Gate { left: low, right: high, off_left: off_low, off_right: off_high, height: p.height })
+		} else {
+			push(gates, _Gate { left: high, right: low, off_left: off_high, off_right: off_low, height: p.height })
+		}
+	}
+	push(gates, _Gate { left: flat(to), right: flat(to), off_left: zero, off_right: zero, height: to.y })
+	let points = [from]
+	let offs = [zero]
+	for c in _corners(gates) {
+		let g = gates[c/2]
+		if c%2==0 {
+			push(points, vec(g.left.x, g.height, g.left.y))
+			push(offs, g.off_left)
+		} else {
+			push(points, vec(g.right.x, g.height, g.right.y))
+			push(offs, g.off_right)
+		}
+	}
+	let end = points[len(points)-1]
+	if len(points)==1||end.x!=to.x||end.z!=to.z {
+		push(points, to)
+		push(offs, zero)
+	} else {
+		points[len(points)-1] = to
+	}
+	return _clear(m, points, offs, steps)
+}
+
+fn _off(p: Portal, across: f64) -> crowd.Vec {
+	if p.side<2 { return crowd.vec(across, 0.0) }
+	return crowd.vec(0.0, across)
+}
+
+fn _turn(a, b, c: crowd.Vec) -> f64 {
+	let u = b-a
+	let v = c-a
+	return u.x*v.y-u.y*v.x
+}
+
+// The corners of the shortest way through the gates: twice the number of the gate, plus 1 for its right end.
+fn _corners(gates: [_Gate]) -> [int] {
+	let out: [int] = []
+	var tip = gates[0].left
+	var left = tip
+	var right = tip
+	var left_at = 0
+	var right_at = 0
+	var i = 1
+	while i<len(gates) {
+		let g = gates[i]
+		if _turn(tip, right, g.right)>=0.0 {
+			if tip.x==right.x&&tip.y==right.y||_turn(tip, left, g.right)<=0.0 {
+				right = g.right
+				right_at = i
+			} else {
+				push(out, 2*left_at)
+				tip = left
+				right = left
+				right_at = left_at
+				i = left_at+1
+				continue
+			}
+		}
+		if _turn(tip, left, g.left)<=0.0 {
+			if tip.x==left.x&&tip.y==left.y||_turn(tip, right, g.left)>=0.0 {
+				left = g.left
+				left_at = i
+			} else {
+				push(out, 2*right_at+1)
+				tip = right
+				left = right
+				left_at = right_at
+				i = right_at+1
+				continue
+			}
+		}
+		i++
+	}
+	return out
+}
+
+// Moves corners off the wall where the way would run along it, if it then stays in the rectangles.
+fn _clear(m: Mesh, points: [Vec], offs: [crowd.Vec], steps: [Step]) -> [Vec] {
+	let out = [points[0]]
+	for k in 1..len(points)-1 {
+		let p = points[k]
+		let o = offs[k]
+		let before = _along(points[k-1], p, o)
+		let after = _along(points[k+1], p, o)
+		let moved = vec(p.x+o.x, p.y, p.z+o.y)
+		if before||after {
+			let there = _inside(m, flat(out[len(out)-1]), flat(moved), steps)
+			let on = _inside(m, flat(moved), flat(points[k+1]), steps)
+			if there&&(on||before) { push(out, moved) }
+			if there&&on { continue }
+			push(out, p)
+			if !(before&&there)&&after&&on { push(out, moved) }
+		} else {
+			push(out, p)
+		}
+	}
+	push(out, points[len(points)-1])
+	return out
+}
+
+fn _along(a, p: Vec, off: crowd.Vec) -> bool {
+	return off.x!=0.0&&a.x==p.x||off.y!=0.0&&a.z==p.z
+}
+
+const _SLACK = 0.00006103515625
+
+// Whether the line from a to b stays in the rectangles.
+fn _inside(m: Mesh, a, b: crowd.Vec, steps: [Step]) -> bool {
+	let parts: [crowd.Vec] = []
+	for s in steps {
+		let l = low(m, s.rect)
+		let h = high(m, s.rect)
+		let part = _cut(a.y, b.y, l.y, h.y, _cut(a.x, b.x, l.x, h.x, crowd.vec(0.0, 1.0)))
+		if part.x<=part.y { push(parts, part) }
+	}
+	sort_by(parts, p => p.x)
+	var reach = 0.0
+	for p in parts {
+		if p.x>reach+_SLACK { return false }
+		reach = max(reach, p.y)
+	}
+	return reach>=1.0-_SLACK
+}
+
+// The part of a line, from 0.0 to 1.0, that is between low and high; from 1.0 to 0.0 if there is none.
+fn _cut(a, b, low, high: f64, part: crowd.Vec) -> crowd.Vec {
+	if a==b {
+		if a>=low&&a<=high { return part }
+		return crowd.vec(1.0, 0.0)
+	}
+	let s = (low-a)/(b-a)
+	let t = (high-a)/(b-a)
+	return crowd.vec(max(part.x, min(s, t)), min(part.y, max(s, t)))
+}
+
+// ---- Straight walks ----
+
+struct Walk {
+	reached: bool // whether there is no wall before the end
+	share: f64 // how much of the line was walked, from 0.0 to 1.0
+	steps: [Step] // the rectangles on the way
+	side: int // the side of the last rectangle where the wall is
+}
+
+// Walks over the floor from a point in a rectangle straight to another one, through at most 256 rectangles.
+fn walk(m: Mesh, rect: int, from, to: crowd.Vec) -> Walk {
+	let out = Walk { reached: false, share: 0.0, steps: [Step { rect: rect, portal: -1, link: -1, backwards: false }], side: 0 }
+	let d = to-from
+	for round in 0..256 {
+		let r = out.steps[len(out.steps)-1].rect
+		let l = low(m, r)
+		let h = high(m, r)
+		let x = _exit(from.x, d.x, l.x, h.x)
+		let z = _exit(from.y, d.y, l.y, h.y)
+		let t = max(0.0, min(x, z))
+		if t>=1.0 {
+			out.reached = true
+			out.share = 1.0
+			return out
+		}
+		let at = from+d*t
+		let side_x = int(d.x>0.0)
+		let side_z = 2+int(d.y>0.0)
+		var i = -1
+		if x<=z {
+			out.side = side_x
+			i = _portal_at(m, r, side_x, min(h.y, max(l.y, at.y)))
+		}
+		if i<0&&z<=x {
+			out.side = side_z
+			i = _portal_at(m, r, side_z, min(h.x, max(l.x, at.x)))
+		}
+		if i<0 {
+			out.share = t
+			return out
+		}
+		push(out.steps, Step { rect: m._portals[m._first[r]+i].to, portal: i, link: -1, backwards: false })
+	}
+	return out
+}
+
+// Where a line leaves a rectangle in one direction; 2.0 if never.
+fn _exit(from, d, low, high: f64) -> f64 {
+	if d>0.0 { return (high-from)/d }
+	if d<0.0 { return (low-from)/d }
+	return 2.0
+}
+
+fn _portal_at(m: Mesh, rect, side: int, along: f64) -> int {
+	for i in m._first[rect]..m._first[rect+1] {
+		let p = m._portals[i]
+		if p.side==side&&p.low<=along&&along<=p.high { return i-m._first[rect] }
+	}
+	return -1
+}
+
+// ---- Tests ----
+
+fn _nan() -> f64 {
+	return 0.0/0.0
+}
+
+// Rows of digits: the height of each column; `#` is no floor.
+fn _rows(rows: [str]) -> [f64] {
+	let out: [f64] = []
+	for r in rows {
+		for c in r {
+			if c=='#' { push(out, _nan()) } else { push(out, f64(c-'0')) }
+		}
+	}
+	return out
+}
+
+fn _text(w: Way?) -> str {
+	if let v = w { return join(map(v.legs, l => join(map(l.points, p => $"{p.x},{p.y},{p.z}"), " ")), " | ") }
+	return "none"
+}
+
+fn _lone(m: Mesh) -> str {
+	return join(map(m.rects, r => $"{r.x0},{r.z0}-{r.x1},{r.z1}"), " ")
+}
+
+test "around a wall" {
+	let heights = _rows(["00000", "0###0", "00000"])
+	let m = of_heights(5, 3, 1.0, heights, 0.5)?
+	assert _lone(m)=="0,0-4,0 0,1-0,2 4,1-4,2 1,2-3,2"
+	assert _text(path(m, vec(0.5, 0.0, 0.5), vec(4.5, 0.0, 0.5), query()))=="0.5,0.0,0.5 4.5,0.0,0.5"
+	let w = path(m, vec(2.5, 0.0, 0.5), vec(2.5, 0.0, 2.5), query())?
+	assert len(w.legs)==1&&w.cost>4.8&&w.cost<6.0
+	let q = query()
+	q.best = true
+	assert path(m, vec(2.5, 0.0, 0.5), vec(2.5, 0.0, 2.5), q)?.cost<=w.cost+0.000001
+	assert path(m, vec(2.5, 0.0, 1.5), vec(2.5, 0.0, 2.5), query())==none
+	heights[7] = 0.0
+	changed(m, 2, 1, 2, 1)
+	refresh(m)
+	assert _text(path(m, vec(2.5, 0.0, 0.5), vec(2.5, 0.0, 2.5), query()))=="2.5,0.0,0.5 2.5,0.0,2.5"
+	assert m.version==2
+}
+
+test "steps, areas and links" {
+	let m = of_heights(4, 1, 1.0, _rows(["0159"]), 1.0)?
+	assert _text(path(m, vec(0.5, 0.0, 0.5), vec(1.5, 1.0, 0.5), query()))=="0.5,0.0,0.5 1.5,1.0,0.5"
+	assert path(m, vec(0.5, 0.0, 0.5), vec(3.5, 9.0, 0.5), query())==none
+	let l = link(m, Link { from: vec(1.5, 1.0, 0.5), to: vec(3.5, 9.0, 0.5), cost: 3.0, both_ways: true, area: 0 })
+	let w = path(m, vec(0.5, 0.0, 0.5), vec(3.5, 9.0, 0.5), query())?
+	assert _text(w)=="0.5,0.0,0.5 1.5,1.0,0.5 | 1.5,1.0,0.5 3.5,9.0,0.5 | 3.5,9.0,0.5 3.5,9.0,0.5"
+	assert w.cost==4.0&&w.legs[1].link==l&&!w.legs[1].backwards
+	assert path(m, vec(3.5, 9.0, 0.5), vec(0.5, 0.0, 0.5), query())?.legs[1].backwards
+	m.open[l] = false
+	assert path(m, vec(0.5, 0.0, 0.5), vec(3.5, 9.0, 0.5), query())==none
+}
+
+test "one floor above another" {
+	let m = mesh(World {
+		width: 3, depth: 1, x: -1.0, z: 0.0, cell: 1.0, tile: 2, level: true,
+		floors: (x, z) => _two(x),
+		joined: (x, z, i, u, v, j) => i==j
+	})?
+	assert len(m.rects)==4
+	assert locate(m, vec(0.5, 4.8, 0.5), 1.0)?==1&&locate(m, vec(0.5, 0.2, 0.5), 1.0)?==0
+	assert locate(m, vec(0.5, 2.5, 0.5), 1.0)==none&&locate(m, vec(5.0, 0.0, 0.5), 1.0)==none
+	assert path(m, vec(0.5, 0.0, 0.5), vec(1.5, 5.0, 0.5), query())==none
+	assert path(m, vec(-0.5, 5.0, 0.5), vec(1.5, 5.0, 0.5), query())?.cost==2.0
+}
+
+fn _two(x: int) -> [Floor] {
+	return [Floor { height: 0.0, area: 0 }, Floor { height: 5.0, area: x/2 }]
+}
+
+test "straight walks" {
+	let m = of_heights(5, 3, 1.0, _rows(["00000", "0###0", "00000"]), 0.5)?
+	let a = walk(m, 0, crowd.vec(0.5, 0.5), crowd.vec(0.5, 2.5))
+	assert a.reached&&len(a.steps)==2
+	let b = walk(m, 0, crowd.vec(2.5, 0.5), crowd.vec(2.5, 2.5))
+	assert !b.reached&&b.share==0.25&&b.side==3
+}

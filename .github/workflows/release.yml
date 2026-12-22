@@ -54,8 +54,10 @@ jobs:
       - name: Rust for MinGW (Windows x64)
         if: runner.os == 'Windows' && runner.arch == 'X64'
         run: |
-          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
-          rustup default stable-x86_64-pc-windows-gnu
+          # the version of rust-toolchain.toml with the GNU host; the file alone would choose MSVC
+          t=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-pc-windows-gnu
+          rustup toolchain install "$t" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$t" >> "$GITHUB_ENV"
           python3 --version || { mkdir -p ~/bin && printf '#!/bin/sh\nexec python "$@"\n' > ~/bin/python3 && cygpath -w ~/bin >> "$GITHUB_PATH"; }
       - name: C libraries for the tests
         run: |
@@ -251,9 +253,11 @@ jobs:
           # the section of this version in CHANGELOG.md
           awk -v v="$v" '/^## /{p = index($0, "[" v "]") || index($0, " " v " ") || $0 ~ (" " v "$")} p' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "Fledge $v" > notes.md
-      - name: require a win or tie in every benchmark before drafting 1.0
-        if: env.VERSION == '1.0.0'
-        run: python3 bench/losses.py --require-first --allow-ties
+      # the owner, 22 Dec: winning or tying every row is no longer a condition of the tag; the standings go with the draft
+      - name: benchmark standings
+        run: |
+          python3 bench/losses.py > dist/LOSSES.md
+          python3 bench/losses.py --require-first --allow-ties || echo "some rows are still lost: see LOSSES.md (1.1)"
       - name: draft release (not published)
         env:
           GH_TOKEN: ${{ github.token }}

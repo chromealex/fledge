@@ -40,7 +40,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - [ ] Acceptance: Stability, numeric edge cases, fixed-point numbers, SIMD, invariants, aliasing and deterministic compilation.
 - Added 20 Dec: Compare fixed-point results across platforms and modes. Check each mutation of a structure after type checking, including writes through another name. Evaluate the target once.
 - Workstream: `spec-freeze`
-- State, 19 Dec: open. Done: tests/semantics.sh, tests/determinism.sh, the tables of spec/stability.md, contracts (tests/contracts.sh, tests/static_contracts.sh). Missing: the owner's decision on the status of each feature; value and reference semantics with aliasing in spec/values.md; tests for shared value structs and the sign of zero; the line of vector integer overflow; a list of the vector operations that are compared; invariants of structs from other files; semantics.sh twice more on Windows.
+- State, 19 Dec: open. Done: tests/semantics.sh, tests/determinism.sh, the tables of spec/stability.md, contracts (tests/contracts.sh, tests/static_contracts.sh). 22 Dec: the owner decided the statuses, only the core of the language is stable in 1.x; the standard modules, the command line, the C ABI and the rest are experimental (spec/stability.md). Missing: value and reference semantics with aliasing in spec/values.md; tests for shared value structs and the sign of zero; the line of vector integer overflow; a list of the vector operations that are compared; invariants of structs from other files; semantics.sh twice more on Windows.
 
 ## 07. Native ABI (P0)
 
@@ -64,7 +64,11 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - Added 20 Dec: Check index validation, public search and installation by name in a clean project. Test the locked build offline. Live changes still require approval.
 - Workstream: `proposed: package-security`
 - State, 19 Dec: open. Done: tests/package_security.sh, packages.sh, registry.sh, index_repo.sh, fs_links.sh and package_capabilities.sh; on Linux in run 50497222649. Missing: a green Windows run of them; letter case and Unicode in names; flushing and locks of the package store; a threat model judged by someone other than its author.
+- State, 22 Dec: done. The threat model was reviewed by an agent that did not write it (d45b070f; the owner accepted it):
+  a git package with index dependencies must name its index (FDG0027), `fledge publish` takes only tracked files of a git
+  repository, look-alike names are refused for git packages too (83ec6989). The runs on the release commit belong to 24.
 - State, 22 Dec: Windows x64 and arm64 run every package script, the package parts of internal.sh and iface_files.sh too (CI run 50915295412, green there). Names in upper case or with letters outside a-z are refused everywhere with the reason (U+0458, `json`). add, remove, update, fetch and vendor of one project take turns: eight `fledge add` at once had kept one of eight (10cf2b76). Missing: the threat model judged by someone other than its author; these runs on the release commit.
+- State, 22 Dec (outside review): the threat model was checked against src/pkg.rs by someone other than its author. Two gaps found and closed (d45b070f): a git package with dependencies of an index must name its index, and `publish` refuses outside git. Also look-alike names of git packages and five statements of the model corrected (83ec6989). Missing: these runs on the release commit.
 
 ## 10. Platform acceptance (P0)
 
@@ -87,6 +91,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - [ ] Acceptance: Vulkan, D3D12, WebGPU, WebGL2 and GLES applicable targets; real scenes.
 - Workstream: `vk-window / com-interop / js-interop / shaders-gles`
 - State, 19 Dec: open. tests/scene.sh draws one real scene on every target and compares it with a reference; it is on claude/real-scene and waits to land. Passed there: Vulkan, D3D12 and WebGPU in run 50493364716; GLES in run 50496725958; the last version for WebGL2 only on this Mac. Missing: the landing and a green run of main. All but Metal ran on software renderers.
+- State, 22 Dec: tests/scene.sh is in main (c313cb9b, 4ae5404f) and CI runs it on every push. Green on main in run 50987522907 (7bfdffd5): Metal (macos-arm64), Vulkan on lavapipe (linux-x86-64, linux-arm64), D3D12 on WARP (windows-x64-graphics, windows-arm64-graphics), WebGL2 and WebGPU (wasm), GLES in the Android emulator (android-emulator). Left: the same steps green on the release commit.
 
 ## 13. AIVERSE shaders (P0)
 
@@ -114,6 +119,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - [ ] Acceptance: Program/source size tables and runtime trimming; reproducible measurements.
 - Workstream: `win-core / win-*`
 - State, 19 Dec: open. Missing: the trimmed runtime (claude/win-core-trial, waits to land: hello 54,216 to 34,088 bytes), the size tables after it, and the missing groups of bench/reproduce.sh (claude/release-gaps).
+- State, 22 Dec: the trimmed runtime is done another way, claude/win-core does not land: thread state in one block instead of `__thread` (no data page), trace code only with --trace, and release builds keep only the functions main reaches; hello is 35,128 bytes, three pages of 16 KB as 34,088 was. `build --release --shared-runtime` keeps the runtime in a library next to the program (fib 33,672 bytes, C 33,448). The size tables are measured again (bench/sizes.py; 5 of 125 rows lost). Still missing: the groups of bench/reproduce.sh.
 
 ## 17. Compiler scalability (P1)
 
@@ -149,12 +155,14 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - [ ] Acceptance: LSP/DAP, init, doctor, fmt check, lint, test filter, coverage, profiling, JSON reports and completion; inventory first.
 - Workstream: `editor / debugger; proposed: devtools`
 - State, 19 Dec: open. Done: init, doctor, lint, fmt --check, test filter, coverage, completion, LSP and DAP (tests/devtools.sh, lsp.sh, debug.sh, fmt.sh; on Linux in run 50497222649). Missing: the profiler (claude/dev-tools-profiler) and the inventory (claude/release-gaps).
+- State, 22 Dec: `fledge profile` is in main (spec/profile.md, tests/profile.sh), and the inventory is release-1.0-rev2/INVENTORY.md. Its files open in speedscope.app (`-o x.json`) and, since 22 Dec, in Perfetto and the Chrome trace viewer (`-o x.trace.json`); both were loaded by hand on 22 Dec. Left: a run of tests/devtools.sh, profile.sh, lsp.sh and debug.sh on the CI of the release commit.
 
 ## 22. Documentation and site (P1)
 
 - [ ] Acceptance: Searchable docs, playground, migration guides, FDG coverage, compatibility and changelog.
 - Workstream: `site / docs-from`
 - State, 19 Dec: open. Done: 11 migration guides (tests/fix_from.sh), an entry for every code (tests/explain.sh), COMPATIBILITY.md (tests/spec.sh). Missing: the site with search and playground (claude/site-bench, waits to land) and a check of the published pages; the last reading of CHANGELOG.md.
+- State, 22 Dec: CHANGELOG.md read through against main: a doubled entry and a moved fix removed, Windows arm64, threads as a preview, rename and query type, the package changes. Read the 1.0 section once more on the release commit.
 
 ## 23. Release engineering (P0)
 
@@ -166,10 +174,16 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 ## 24. Final acceptance (P0)
 
-- [ ] Acceptance: All criteria evidenced on exact release SHA; full tests, clean benchmarks with a win or tie in every comparison, readiness report, explicit owner approval before tag/publish.
-- Run `python3 bench/losses.py --require-first --allow-ties` on all tables and charts. A difference of at most 3% of the larger magnitude counts as a tie.
+- [ ] Acceptance: All criteria evidenced on exact release SHA; full tests, clean benchmarks, readiness report, explicit owner approval before tag/publish.
+- 24.2 (the owner, 22 Dec): the benchmarks are measured on the release commit and every lost row is reported in
+  bench/LOSSES.md with its reason; winning or tying every row is no longer a condition of the tag. Rows still lost go to 1.1.
+  `python3 bench/losses.py --require-first --allow-ties` shows how far that goal is.
 - Workstream: `proposed: release-acceptance`
 - State, 19 Dec: open. Closes last, on the release commit: the suite on every platform, the benchmarks on a quiet Mac, the readiness report, the owner's yes. tools/release_evidence.py and ACCEPTANCE.json are in main.
+- 24.5, 22 Dec: PREVIEW = True stays until the release commit; release.yml refuses the tag of a final version while it is set (tests/site.sh checks that step). Setting it to False goes into the release commit with the owner's go-ahead, since the site deploys on every push to main.
+- 24.6, 22 Dec: in the release commit, after the version number changes, run tools/order.sh again (and tools/order_interp.sh
+  once claude/interp-lite is in main) and commit tools/fledge.order, then check the peak memory of hello
+  (bench/hello). The version is part of the names of functions, so an order file of the old version silently stops working.
 
 ## Integration update, 20 December
 
@@ -238,13 +252,26 @@ The owner's decisions of 21 Dec, word for word in HANDOFF.md, change these stage
 
 - 23, 24. The release is a git tag only. Signing and notarization (23.2) move to 1.x; nothing is published.
   The archives are still built, tested and installed by release.yml on the tag (23.1, 24.4).
-- 24.2 is unchanged: every comparison won or tied before the tag (`bench/losses.py --require-first --allow-ties`).
+- 24.2 changed on 22 Dec (see the decisions of 22 December): the tag no longer waits for every comparison.
 - 10, 11, 12. WARP, software renderers and phone emulators are enough. Intel Macs are checked on CI's Intel runners
   and under Rosetta; no Intel Mac with its own GPU is needed.
 - 04. The third step of memory is in 1.0, due 28 Dec.
 - 05, 06. Threads stay preview in 1.0; stable in 1.x after the complete sharing check and the runs on 1 to 128 threads.
-- 07. C ABI 1 is frozen. The short forms of spec/short.md are in 1.0. @verify goes to 1.1 (claude/verify).
+- 07. C ABI 1 is frozen (22 Dec: the owner promises only the core for 1.x, so the C ABI is experimental: ABI 1 and its check stay, a change gives a new number). The short forms of spec/short.md are in 1.0. @verify goes to 1.1 (claude/verify).
   No own ChaCha20.
+
+## Decisions of 22 December
+
+The owner, 22 Dec 08:30 UTC: «Срок - давай сделаем что можем без сдвига, остальное в 1.1».
+
+- The tag stays on 3 to 5 January. What is not ready by then goes to 1.1.
+- 24.2: winning or tying every benchmark row is no longer a condition of the tag; lost rows are reported with a reason.
+- Deadlines: risky changes (compiler, runtime, memory, object layout, maps) in main by the end of 28 Dec; all other work
+  by the end of 30 Dec. From then on only repairs, the random tests (24 hours, and 4 hours of http and websocket) and the
+  release commit.
+- Added to 1.0 on 22 Dec: async handlers with coroutines, the light interpreter, compact objects (steps 1 and 3 of them
+  went to 1.1 the same day), structs from extern fn, additions to `random`, and the algorithm packages (`grid`, `random`,
+  `graphs`, ...). Each of them is in 1.0 only if it is in main by its deadline above.
 
 ## Execution and dependencies
 
@@ -260,19 +287,33 @@ Stages 19 and 20 remain in 1.x. Porting the full AIVERSE engine follows 1.0.
 compilation. 1.3 covers GPU compute. 1.4 covers whole-program optimization and PGO.
 Breaking changes wait for 2.0.
 
+## Packages of algorithms after 1.0
+
+packages/ holds algorithm libraries of the engine rewritten in Fledge (MIT). What is not in main by the end of 30 December
+goes to 1.1, and so do these, which nobody has begun (lines of C++, headers and sources without the GPU twins):
+
+- cutting and breaking triangle meshes: 3,200
+- puzzles (match-3, flood fill, sliding, Sokoban, constraints): 1,500
+- the rest of the spatial indexes: exact Delaunay triangulation (230) and tetrahedra (530), sparse voxel octree (180), triangle
+  BVH (190), octree (110), jump flooding (160), distance fields of meshes (180), visible sets (320), convex parts (170)
+- sharing power in a graph (180), recorded time series (150), deltas of snapshots for a network (140)
+
+Terrain, erosion, snow and sound depend on the engine and are not planned.
+
 ## Schedule
 
-Estimate of 21 Dec, after the owner's decisions of that day:
+After the owner's decision of 22 Dec (the tag stays on 3 to 5 January):
 
 | When | What |
 |---|---|
 | 22–23 Dec | CI on main green again; native Windows ARM64 |
 | by 28 Dec | memory steps 2 and 3, sharing checks, `std` in internal/, all other work in main |
-| open | every lost benchmark row won or tied: 553 of 1,216 table rows were lost on 21 Dec; the freeze waits for them |
-| 29 Dec | the freeze; bench/final.sh (8 to 9 hours) and CI on the frozen commit |
-| 30–31 Dec | 24 hours of random tests (tools/difffuzz/final.py) without a finding |
-| 1–2 Jan | the evidence (`release_evidence.py check`) and the readiness report (24.3) |
-| after all rows are won or tied | the owner's yes, then the tag v1.0.0 and its release run (24.4) |
+| end of 28 Dec | risky changes in main: compiler, runtime, memory, object layout, maps |
+| end of 30 Dec | all other work in main; what is not there goes to 1.1 |
+| 31 Dec | the freeze; bench/final.sh (8 to 9 hours) and CI on the frozen commit |
+| 31 Dec – 2 Jan | 24 hours of random tests (tools/difffuzz/final.py) and 4 hours of http and websocket, without a finding; only repairs |
+| 2–3 Jan | the evidence (`release_evidence.py check`) and the readiness report (24.3), lost benchmark rows with reasons |
+| 3–5 Jan | the owner's yes, then the tag v1.0.0 and its release run (24.4) |
 
-The dates from the freeze on hold only once the benchmarks are won or tied.
-A finding in the final random tests or a red run on the frozen commit moves the dates: repair, freeze again, repeat.
+The owner's decision of 22 Dec: the tag does not move; what is not ready goes to 1.1. On 22 Dec 417 of 1,228 rows were lost.
+A finding in the final random tests or a red run on the frozen commit is repaired before the tag.

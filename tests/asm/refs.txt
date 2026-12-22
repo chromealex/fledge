@@ -65,3 +65,5 @@ std/objc.c fdg_objc_msg_mem exempt: passes the registers of a call on to objc_ms
 std/objc.c fdg_objc_msg_stret exempt: passes the registers of a call on to objc_msgSend or a function value; computes nothing
 std/objc.c fdg_objc_msg_claim exempt: passes the registers of a call on to objc_msgSend, then its result to objc_retainAutoreleasedReturnValue; computes nothing
 vendor/miniaudio/miniaudio.h * exempt: third-party code as its author ships it, with scalar versions of its own; Fledge calls only its public functions
+vendor/libdeflate/lib/x86/cpu_features.c cpuid exempt: asks the processor what it has; computes nothing
+vendor/libdeflate/lib/x86/cpu_features.c read_xcr exempt: asks the processor what it has; computes nothing

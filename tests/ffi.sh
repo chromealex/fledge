@@ -32,6 +32,13 @@ done
 for mode in "" --release; do
     "$fledge" build $mode text_end/main.fdg -o "$dir/te" > "$dir/log" && "$dir/te" > "$dir/out" 2>&1 && cmp -s "$dir/out" text_end/want.txt || { fail "build $mode text_end"; cat "$dir/log" "$dir/out"; }
 done
+# C functions that return structs by value, in all modes
+for mode in "" --interpret; do
+    "$fledge" run $mode structs/main.fdg > "$dir/out" 2>&1 && cmp -s "$dir/out" structs/want.txt || { fail "run $mode structs"; diff "$dir/out" structs/want.txt; }
+done
+for mode in "" --release; do
+    "$fledge" build $mode structs/main.fdg -o "$dir/st" > "$dir/log" 2>&1 && "$dir/st" > "$dir/out" 2>&1 && cmp -s "$dir/out" structs/want.txt || { fail "build $mode structs"; cat "$dir/log"; diff "$dir/out" structs/want.txt; }
+done
 # a file of the program comes before the standard module of that name
 [ "$("$fledge" run shadow/main.fdg)" = 7 ] && [ "$("$fledge" run --interpret shadow/main.fdg)" = 7 ] || fail "shadow"
 "$fledge" spec c | grep -q '^# c: calling C' || fail "spec c"
@@ -83,7 +90,7 @@ err 'link "no.c"\nfn main() {}\n' check '"code":"FDG0009","message":"there is no
 err 'link "-lz"\nfn main() {}\n' check '"code":"FDG0009","message":"`-lz` is no library name'
 err 'extern fn f(x: {str: int}) -> [int]\nfn main() {}\n' check 'C takes numbers, bool, str, ptr, function values, and arrays of numbers or ptr, not {str: int}'
 err 'extern fn f(x: [str])\nfn main() {}\n' check 'not [str]'
-err 'extern fn f() -> [int]\nfn main() {}\n' check 'an `extern fn` returns a number, bool, str or ptr, not [int]'
+err 'extern fn f() -> [int]\nfn main() {}\n' check 'an `extern fn` returns a number, bool, str, ptr, or a struct of numbers, bool and ptr, not [int]'
 err 'extern fn tn_alloc(n: long) -> ptr\nfn main() {}\n' check 'the C name `tn_alloc` belongs to the Fledge runtime'
 err 'extern fn a(s: str) -> long = "strlen"\nextern fn b(s: str) -> int = "strlen"\nfn main() {}\n' check 'C function `strlen` is declared elsewhere with other types'
 err 'extern fn f(x: int) -> int {\n    return x\n}\nfn main() {}\n' check 'an `extern fn` has no body'
@@ -91,7 +98,8 @@ err 'fn main() { print(c.is_null(c.null())) }\n' check '"replace_with":"use c\n"
 err 'extern fn toupper(ch: u8) -> u8\nfn main() { print(toupper(300)) }\n' run '"message":"300 does not fit in u8","at":"2"'
 err 'extern fn f(g: fn(int) -> int)\nfn h(x: long) -> long {\n    return x\n}\nfn main() { f(h) }\n' check 'argument 1 of `f` must be fn(int) -> int, found fn(long) -> long'
 err 'extern fn f(g: fn(int))\nfn main() { f(3) }\n' check 'argument 1 of `f` must be fn(int), found int'
-err 'extern fn f() -> fn(int)\nfn main() {}\n' check 'an `extern fn` returns a number, bool, str or ptr, not fn(int)'
+err 'extern fn f() -> fn(int)\nfn main() {}\n' check 'an `extern fn` returns a number, bool, str, ptr, or a struct of numbers, bool and ptr, not fn(int)'
+err 'struct S { a: int, s: str }\nextern fn f() -> S\nfn main() {}\n' check 'an `extern fn` returns a number, bool, str, ptr, or a struct of numbers, bool and ptr, not S'
 # signal, not atexit: glibc keeps atexit out of libc.so, so dlsym does not find it
 err 'extern fn signal(sig: int, f: fn(int)) -> long\nfn main() { print(signal(15, x => print(x))) }\n' 'run --interpret' 'cannot give a function value to C'
 err 'extern fn toupper(ch: u8) -> u8\nfn main() { print(toupper(300)) }\n' 'run --interpret' '"message":"300 does not fit in u8","at":"2"'

@@ -1,0 +1,399 @@
+// Shapes in three dimensions with f64: `use geometry/space`. Results are rounded, the same way on every machine.
+// A coordinate, size or speed is at most 1e9 either way. For a shape beyond that, or one with an infinity, NaN,
+// a negative size or a box inside out, the questions with yes or no say false and the others give none.
+use math
+
+const LIMIT = 1e9
+
+value struct Vec {
+	x, y, z: f64
+}
+
+fn +(a, b: Vec) -> Vec {
+	return Vec { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+}
+
+fn -(a, b: Vec) -> Vec {
+	return Vec { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+}
+
+fn *(a: Vec, k: f64) -> Vec {
+	return Vec { x: a.x*k, y: a.y*k, z: a.z*k }
+}
+
+fn vec(x, y, z: f64) -> Vec {
+	return Vec { x: x, y: y, z: z }
+}
+
+fn dot(a, b: Vec) -> f64 {
+	return a.x*b.x+a.y*b.y+a.z*b.z
+}
+
+fn cross(a, b: Vec) -> Vec {
+	return Vec { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+}
+
+fn squared_distance(a, b: Vec) -> f64 {
+	let d = a-b
+	return dot(d, d)
+}
+
+fn valid(p: Vec) -> bool {
+	return abs(p.x)<=LIMIT&&abs(p.y)<=LIMIT&&abs(p.z)<=LIMIT
+}
+
+value struct Ray {
+	origin, direction: Vec
+}
+
+value struct Box {
+	low, high: Vec
+}
+
+value struct Sphere {
+	center: Vec
+	radius: f64
+}
+
+value struct Plane {
+	point, normal: Vec
+}
+
+value struct Triangle {
+	a, b, c: Vec
+}
+
+value struct Segment {
+	a, b: Vec
+}
+
+// All points within `radius` of a segment.
+value struct Capsule {
+	axis: Segment
+	radius: f64
+}
+
+// A box that is turned: three axes of length 1, square to each other, and half the size along each.
+value struct Turned {
+	center: Vec
+	x, y, z: Vec
+	half: Vec
+}
+
+fn valid_ray(r: Ray) -> bool {
+	return valid(r.origin)&&valid(r.direction)&&dot(r.direction, r.direction)>1e-24
+}
+
+fn valid_box(b: Box) -> bool {
+	return valid(b.low)&&valid(b.high)&&b.low.x<=b.high.x&&b.low.y<=b.high.y&&b.low.z<=b.high.z
+}
+
+fn _size(x: f64) -> bool {
+	return x>=0.0&&x<=LIMIT
+}
+
+fn valid_sphere(s: Sphere) -> bool {
+	return valid(s.center)&&_size(s.radius)
+}
+
+fn valid_capsule(c: Capsule) -> bool {
+	return valid(c.axis.a)&&valid(c.axis.b)&&_size(c.radius)
+}
+
+fn valid_turned(b: Turned) -> bool {
+	if !valid(b.center)||!valid(b.x)||!valid(b.y)||!valid(b.z) { return false }
+	if !_size(b.half.x)||!_size(b.half.y)||!_size(b.half.z) { return false }
+	if abs(dot(b.x, b.x)-1.0)>1e-8||abs(dot(b.y, b.y)-1.0)>1e-8||abs(dot(b.z, b.z)-1.0)>1e-8 { return false }
+	return abs(dot(b.y, b.x))<=1e-8&&abs(dot(b.z, b.x))<=1e-8&&abs(dot(b.z, b.y))<=1e-8
+}
+
+// ---- The nearest point of a shape ----
+
+fn nearest_in_box(b: Box, p: Vec) -> Vec {
+	return Vec {
+		x: math.clamp(p.x, b.low.x, b.high.x),
+		y: math.clamp(p.y, b.low.y, b.high.y),
+		z: math.clamp(p.z, b.low.z, b.high.z)
+	}
+}
+
+fn nearest_on_segment(s: Segment, p: Vec) -> Vec {
+	let d = s.b-s.a
+	let n = dot(d, d)
+	if n>0.0 { return s.a+d*math.clamp(dot(p-s.a, d)/n, 0.0, 1.0) }
+	return s.a+d*0.0
+}
+
+fn nearest_on_triangle(t: Triangle, p: Vec) -> Vec {
+	let ab = t.b-t.a
+	let n = cross(ab, t.c-t.a)
+	let nn = dot(n, n)
+	if nn>0.0 {
+		let q = p-n*(dot(p-t.a, n)/nn)
+		let inside = dot(cross(ab, q-t.a), n)>=0.0&&dot(cross(t.c-t.b, q-t.b), n)>=0.0
+		if inside&&dot(cross(t.a-t.c, q-t.c), n)>=0.0 { return q }
+	}
+	var best = nearest_on_segment(Segment { a: t.a, b: t.b }, p)
+	let b = nearest_on_segment(Segment { a: t.b, b: t.c }, p)
+	let c = nearest_on_segment(Segment { a: t.c, b: t.a }, p)
+	if squared_distance(b, p)<squared_distance(best, p) { best = b }
+	if squared_distance(c, p)<squared_distance(best, p) { best = c }
+	return best
+}
+
+fn segments_squared_distance(a, b: Segment) -> f64 {
+	let u = a.b-a.a
+	let v = b.b-b.a
+	let w = a.a-b.a
+	var best = min(squared_distance(a.a, nearest_on_segment(b, a.a)), squared_distance(a.b, nearest_on_segment(b, a.b)))
+	best = min(best, squared_distance(b.a, nearest_on_segment(a, b.a)))
+	best = min(best, squared_distance(b.b, nearest_on_segment(a, b.b)))
+	let n = cross(u, v)
+	let den = dot(n, n)
+	if den>0.0 {
+		let uv = dot(u, v)
+		let uw = dot(u, w)
+		let vw = dot(v, w)
+		let s = (uv*vw-dot(v, v)*uw)/den
+		let t = (dot(u, u)*vw-uv*uw)/den
+		if s>=0.0&&s<=1.0&&t>=0.0&&t<=1.0 { best = min(best, squared_distance(a.a+u*s, b.a+v*t)) }
+	}
+	return best
+}
+
+// ---- Whether two shapes have a point in common ----
+
+fn boxes_meet(a, b: Box) -> bool {
+	if !valid_box(a)||!valid_box(b)||a.low.x>b.high.x||b.low.x>a.high.x { return false }
+	return a.low.y<=b.high.y&&b.low.y<=a.high.y&&a.low.z<=b.high.z&&b.low.z<=a.high.z
+}
+
+fn box_meets_sphere(b: Box, s: Sphere) -> bool {
+	if !valid_box(b)||!valid_sphere(s) { return false }
+	return squared_distance(nearest_in_box(b, s.center), s.center)<=s.radius*s.radius
+}
+
+fn spheres_meet(a, b: Sphere) -> bool {
+	let r = a.radius+b.radius
+	return valid_sphere(a)&&valid_sphere(b)&&squared_distance(a.center, b.center)<=r*r
+}
+
+fn capsules_meet(a, b: Capsule) -> bool {
+	let r = a.radius+b.radius
+	return valid_capsule(a)&&valid_capsule(b)&&segments_squared_distance(a.axis, b.axis)<=r*r
+}
+
+fn capsule_meets_sphere(a: Capsule, b: Sphere) -> bool {
+	let r = a.radius+b.radius
+	return valid_capsule(a)&&valid_sphere(b)&&squared_distance(nearest_on_segment(a.axis, b.center), b.center)<=r*r
+}
+
+fn turned_meet(a, b: Turned) -> bool {
+	if !valid_turned(a)||!valid_turned(b) { return false }
+	if _apart(a, b, a.x)||_apart(a, b, a.y)||_apart(a, b, a.z) { return false }
+	if _apart(a, b, b.x)||_apart(a, b, b.y)||_apart(a, b, b.z) { return false }
+	return !_crossed(a, b, a.x)&&!_crossed(a, b, a.y)&&!_crossed(a, b, a.z)
+}
+
+fn _crossed(a, b: Turned, x: Vec) -> bool {
+	return _apart(a, b, cross(x, b.x))||_apart(a, b, cross(x, b.y))||_apart(a, b, cross(x, b.z))
+}
+
+fn _reach(b: Turned, axis: Vec) -> f64 {
+	return b.half.x*abs(dot(b.x, axis))+b.half.y*abs(dot(b.y, axis))+b.half.z*abs(dot(b.z, axis))
+}
+
+// Whether a gap shows when both are seen along this axis.
+fn _apart(a, b: Turned, axis: Vec) -> bool {
+	if dot(axis, axis)==0.0 { return false }
+	return abs(dot(b.center-a.center, axis))>_reach(a, axis)+_reach(b, axis)
+}
+
+// ---- Rays ----
+
+// Where a ray enters and leaves, in lengths of its direction; it enters at 0 if it begins inside.
+value struct Span {
+	enter, exit: f64
+}
+
+fn _slab(s: Span, origin, direction, low, high: f64) -> Span? {
+	if direction==0.0 {
+		if origin>=low&&origin<=high { return s }
+		return none
+	}
+	let t = (low-origin)/direction
+	let u = (high-origin)/direction
+	let out = Span { enter: max(s.enter, min(t, u)), exit: min(s.exit, max(u, t)) }
+	if out.enter<=out.exit { return out }
+	return none
+}
+
+fn ray_box(r: Ray, b: Box) -> Span? {
+	if !valid_ray(r)||!valid_box(b) { return none }
+	let x = _slab(Span { enter: 0.0, exit: math.INF }, r.origin.x, r.direction.x, b.low.x, b.high.x)?
+	let y = _slab(x, r.origin.y, r.direction.y, b.low.y, b.high.y)?
+	return _slab(y, r.origin.z, r.direction.z, b.low.z, b.high.z)
+}
+
+fn ray_sphere(r: Ray, s: Sphere) -> Span? {
+	if !valid_ray(r)||!valid_sphere(s) { return none }
+	let m = r.origin-s.center
+	let a = dot(r.direction, r.direction)
+	let b = dot(m, r.direction)
+	let square = b*b-a*(dot(m, m)-s.radius*s.radius)
+	if square<0.0 { return none }
+	let root = sqrt(square)
+	let exit = (-b+root)/a
+	if exit<0.0 { return none }
+	return Span { enter: max(0.0, (-b-root)/a), exit: exit }
+}
+
+// Where a ray meets a plane; none if it runs along the plane or away from it.
+fn ray_plane(r: Ray, p: Plane) -> f64? {
+	let nn = dot(p.normal, p.normal)
+	if !valid_ray(r)||!valid(p.point)||!valid(p.normal)||nn<=1e-24 { return none }
+	let d = dot(r.direction, p.normal)
+	if abs(d)<=1e-12*sqrt(dot(r.direction, r.direction)*nn) { return none }
+	let t = dot(p.point-r.origin, p.normal)/d
+	if t<0.0 { return none }
+	return t
+}
+
+// The hit is at a+(b-a)*u+(c-a)*v.
+value struct Hit {
+	t, u, v: f64
+}
+
+fn ray_triangle(r: Ray, t: Triangle) -> Hit? {
+	if !valid_ray(r)||!valid(t.a)||!valid(t.b)||!valid(t.c) { return none }
+	let e = t.b-t.a
+	let f = t.c-t.a
+	let p = cross(r.direction, f)
+	let det = dot(e, p)
+	let scale = sqrt(dot(e, e)*dot(f, f)*dot(r.direction, r.direction))
+	if scale==0.0||abs(det)<=1e-12*scale { return none }
+	let s = r.origin-t.a
+	let u = dot(s, p)/det
+	if u<0.0 { return none }
+	let q = cross(s, e)
+	let v = dot(r.direction, q)/det
+	if v<0.0||u+v>1.0 { return none }
+	let at = dot(f, q)/det
+	if at<0.0 { return none }
+	return Hit { t: at, u: u, v: v }
+}
+
+// ---- Shapes that move ----
+
+// When two spheres with constant speeds first touch, at most `most`.
+fn sweep_spheres(a: Sphere, speed_a: Vec, b: Sphere, speed_b: Vec, most: f64) -> f64? {
+	if !valid_sphere(a)||!valid_sphere(b)||!valid(speed_a)||!valid(speed_b)||!(most>=0.0&&most<math.INF) { return none }
+	if spheres_meet(a, b) { return 0.0 }
+	let v = speed_a-speed_b
+	let m = a.center-b.center
+	let r = a.radius+b.radius
+	let vv = dot(v, v)
+	let mv = dot(m, v)
+	let c = dot(m, m)-r*r
+	if mv>=0.0 { return none }
+	let square = mv*mv-vv*c
+	if square<0.0 { return none }
+	let t = c/(-mv+sqrt(square))
+	if t<0.0||t>most { return none }
+	return t
+}
+
+// From when to when two shapes touch. `normal` points from a to b where they meet, all 0 if they touch at the start.
+value struct Meeting {
+	enter, exit: f64
+	normal: Vec
+}
+
+// One axis of a sweep: a covers low_a to high_a and moves at `speed` against b. `axis` has length 1.
+fn _advance(m: Meeting, low_a, high_a, low_b, high_b, speed: f64, axis: Vec) -> Meeting? {
+	if speed==0.0 {
+		if low_a<=high_b&&low_b<=high_a { return m }
+		return none
+	}
+	var out = m
+	let t = (low_b-high_a)/speed
+	let u = (high_b-low_a)/speed
+	if min(t, u)>m.enter {
+		out.enter = min(t, u)
+		var sign = -1.0
+		if speed>0.0 { sign = 1.0 }
+		out.normal = axis*sign
+	}
+	out.exit = min(m.exit, max(u, t))
+	if out.enter<=out.exit { return out }
+	return none
+}
+
+fn sweep_boxes(a: Box, speed_a: Vec, b: Box, speed_b: Vec, most: f64) -> Meeting? {
+	if !valid_box(a)||!valid_box(b)||!valid(speed_a)||!valid(speed_b)||!(most>=0.0&&most<math.INF) { return none }
+	let v = speed_a-speed_b
+	let start = Meeting { enter: 0.0, exit: most, normal: vec(0.0, 0.0, 0.0) }
+	let x = _advance(start, a.low.x, a.high.x, b.low.x, b.high.x, v.x, vec(1.0, 0.0, 0.0))?
+	let y = _advance(x, a.low.y, a.high.y, b.low.y, b.high.y, v.y, vec(0.0, 1.0, 0.0))?
+	return _advance(y, a.low.z, a.high.z, b.low.z, b.high.z, v.z, vec(0.0, 0.0, 1.0))
+}
+
+// ---- Tests ----
+
+fn _box(low, high: f64) -> Box {
+	return Box { low: vec(low, low, low), high: vec(high, high, high) }
+}
+
+fn _turned(x: f64, turn: bool) -> Turned {
+	let k = sqrt(0.5)
+	var b = Turned { center: vec(x, 0.0, 0.0), x: vec(1.0, 0.0, 0.0), y: vec(0.0, 1.0, 0.0), z: vec(0.0, 0.0, 1.0), half: vec(1.0, 1.0, 1.0) }
+	if turn {
+		b.x = vec(k, k, 0.0)
+		b.y = vec(-k, k, 0.0)
+	}
+	return b
+}
+
+test "nearest points and distances" {
+	let s = Segment { a: vec(0.0, 0.0, 0.0), b: vec(4.0, 0.0, 0.0) }
+	assert nearest_on_segment(s, vec(3.0, 5.0, 0.0)).x==3.0
+	assert nearest_on_segment(s, vec(9.0, 5.0, 0.0)).x==4.0
+	let t = Triangle { a: s.a, b: s.b, c: vec(0.0, 4.0, 0.0) }
+	assert squared_distance(nearest_on_triangle(t, vec(1.0, 1.0, 3.0)), vec(1.0, 1.0, 0.0))==0.0
+	assert squared_distance(nearest_on_triangle(t, vec(4.0, 4.0, 3.0)), vec(2.0, 2.0, 0.0))==0.0
+	assert segments_squared_distance(s, Segment { a: vec(2.0, -1.0, 3.0), b: vec(2.0, 1.0, 3.0) })==9.0
+}
+
+test "shapes that meet" {
+	assert boxes_meet(_box(0.0, 1.0), _box(1.0, 2.0))
+	assert !boxes_meet(_box(0.0, 1.0), _box(1.5, 2.0))
+	assert !boxes_meet(_box(0.0, 1.0), _box(2.0, 0.0))
+	assert box_meets_sphere(_box(0.0, 1.0), Sphere { center: vec(3.0, 1.0, 1.0), radius: 2.0 })
+	let c = Capsule { axis: Segment { a: vec(0.0, 0.0, 0.0), b: vec(4.0, 0.0, 0.0) }, radius: 1.0 }
+	assert capsule_meets_sphere(c, Sphere { center: vec(2.0, 2.0, 0.0), radius: 1.0 })
+	assert !capsule_meets_sphere(c, Sphere { center: vec(2.0, 2.0, 0.0), radius: 0.0/0.0 })
+	assert turned_meet(_turned(0.0, false), _turned(2.4, true))
+	assert !turned_meet(_turned(0.0, false), _turned(2.5, true))
+}
+
+test "rays" {
+	let r = Ray { origin: vec(-3.0, 0.5, 0.5), direction: vec(2.0, 0.0, 0.0) }
+	assert ray_box(r, _box(0.0, 1.0))?.enter==1.5
+	assert ray_box(r, _box(0.0, 1.0))?.exit==2.0
+	assert ray_box(r, _box(1.0, 2.0))==none
+	assert ray_sphere(r, Sphere { center: vec(0.0, 0.5, 0.5), radius: 1.0 })?.enter==1.0
+	assert ray_plane(r, Plane { point: vec(5.0, 0.0, 0.0), normal: vec(1.0, 0.0, 0.0) })?==4.0
+	assert ray_plane(r, Plane { point: vec(5.0, 0.0, 0.0), normal: vec(0.0, 1.0, 0.0) })==none
+	let t = Triangle { a: vec(1.0, 0.0, 0.0), b: vec(1.0, 2.0, 0.0), c: vec(1.0, 0.0, 2.0) }
+	assert ray_triangle(r, t)?.t==2.0&&ray_triangle(r, t)?.u==0.25
+}
+
+test "shapes that move" {
+	let still = vec(0.0, 0.0, 0.0)
+	let a = Sphere { center: still, radius: 1.0 }
+	let b = Sphere { center: vec(6.0, 0.0, 0.0), radius: 1.0 }
+	assert sweep_spheres(a, vec(2.0, 0.0, 0.0), b, still, 9.0)?==2.0
+	assert sweep_spheres(a, vec(2.0, 0.0, 0.0), b, still, 1.0)==none
+	let m = sweep_boxes(_box(0.0, 1.0), vec(1.0, 0.0, 0.0), Box { low: vec(3.0, 0.0, 0.0), high: vec(4.0, 1.0, 1.0) }, still, 9.0)?
+	assert m.enter==2.0&&m.exit==4.0&&m.normal.x==1.0
+}

@@ -1,31 +1,28 @@
-// N points {x, y, z, mass} in an array, moved K times; see points.fdg.
-const moved = (p, dt) => ({ x: p.x + dt * p.y, y: p.y - dt * p.x, z: p.z * 0.999 + dt, mass: p.mass });
-const weighted = (p) => ({ x: p.x * p.mass, y: p.y * p.mass, z: p.z * p.mass, mass: p.mass });
-const add = (a, b) => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z, mass: a.mass + b.mass });
-function dist2(a, b) {
-  const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
-  return dx * dx + dy * dy + dz * dz;
-}
+// N points as four columns x, y, z, mass, moved K times; see points.fdg.
 const n = process.argv.length > 2 ? parseInt(process.argv[2]) : 1000000;
 const k = process.argv.length > 3 ? parseInt(process.argv[3]) : 50;
-const pts = [];
+const x = new Float64Array(n), y = new Float64Array(n), z = new Float64Array(n), m = new Float64Array(n);
 let s = 42n;
 const next = () => { s = (s * 1103515245n + 12345n) % 2147483648n; return Number(s); };
 for (let i = 0; i < n; i++) {
-  const x = (next() % 20000) / 100.0 - 100.0;
-  const y = (next() % 20000) / 100.0 - 100.0;
-  pts.push({ x, y, z: (next() % 1000) / 100.0, mass: 1.0 + (i % 7) });
+  x[i] = (next() % 20000) / 100.0 - 100.0;
+  y[i] = (next() % 20000) / 100.0 - 100.0;
+  z[i] = (next() % 1000) / 100.0;
+  m[i] = 1.0 + (i % 7);
 }
-let near = 0;
-let total = { x: 0, y: 0, z: 0, mass: 0 };
+let near = 0, sx = 0, sz = 0, sm = 0;
 for (let step = 0; step < k; step++) {
-  total = { x: 0, y: 0, z: 0, mass: 0 };
+  let sy = 0;
+  sx = sz = sm = 0;
   for (let i = 0; i < n; i++) {
-    const p = moved(pts[i], 0.01);
-    pts[i] = p;
-    total = add(total, weighted(p));
+    const x2 = x[i] + 0.01 * y[i], y2 = y[i] - 0.01 * x[i], z2 = z[i] * 0.999 + 0.01;
+    x[i] = x2; y[i] = y2; z[i] = z2;
+    sx += x2 * m[i]; sy += y2 * m[i]; sz += z2 * m[i]; sm += m[i];
   }
-  const c = { x: total.x / total.mass, y: total.y / total.mass, z: total.z / total.mass, mass: total.mass };
-  for (const p of pts) if (dist2(p, c) < 2500.0) near++;
+  const cx = sx / sm, cy = sy / sm, cz = sz / sm;
+  for (let i = 0; i < n; i++) {
+    const dx = x[i] - cx, dy = y[i] - cy, dz = z[i] - cz;
+    if (dx * dx + dy * dy + dz * dz < 2500.0) near++;
+  }
 }
-console.log(`${near} ${Math.trunc(total.x / total.mass * 1e6)} ${Math.trunc(total.z / total.mass * 1e6)}`);
+console.log(`${near} ${Math.trunc(sx / sm * 1e6)} ${Math.trunc(sz / sm * 1e6)}`);

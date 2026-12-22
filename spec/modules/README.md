@@ -1,6 +1,6 @@
 # Modules
 
-All modules below are built; each has its page, `fledge spec NAME`. Which are stable in 1.x: `fledge spec stability`.
+All modules below are built; each has its page, `fledge spec NAME`. In 1.0 they are experimental and may change in 1.x (`fledge spec stability`).
 Names a page does not list are internal. How a module is made: std/README.md.
 
 ## Rules
@@ -96,7 +96,7 @@ libNAME.dll, libNAME-1.dll or NAME1.dll from PATH; builds link `-lNAME` (MSYS2: 
 | libsodium (`crypto`) | `brew install libsodium` | `apt install libsodium23` (`libsodium-dev`) |
 | SDL2, for `window.open` only (loaded then) | `brew install sdl2` (sdl2-compat on SDL3) | `apt install libsdl2-2.0-0` |
 
-Vendored in `vendor/`, built into Fledge, nothing to install: stb_image 2.30 and stb_image_write 1.16 (`image`),
+Vendored in `vendor/`, built into Fledge, nothing to install: stb_image 2.30, stb_image_write 1.16 and libdeflate 1.27 (`image`),
 miniaudio 0.11.25 (`audio`; it loads CoreAudio, or ALSA or PulseAudio on Linux, when a device opens).
 
 Windows: libcurl is `libcurl-x64.dll` (curl.se/windows) or `libcurl-4.dll` (MSYS2, Git for Windows) on PATH;

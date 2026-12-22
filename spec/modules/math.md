@@ -1,5 +1,7 @@
 # math
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Floating-point functions and constants: `use math`, which may also be left out. All take and give `f64`, as in C's `<math.h>`; with f32 arguments they call the f32 function of C (`math.sin(x)` is `sinf`), also written `math.sinf(x)`.
 `abs`, `min`, `max`, `sqrt` and `floor` are built in and work without the module; `math.sqrt(x)` and the like call the same built-ins.
 

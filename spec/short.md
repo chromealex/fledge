@@ -1,6 +1,6 @@
-# Short forms: scripts, one-value functions, `c ? a : b`, standard modules without `use`, `args`, `print(a, b)`
+# Short forms: scripts, one-value functions, `c ? a : b`, standard modules without `use`, `args`, `print(a, b)`, `for n`, `a; b`
 
-Six ways to write less, for small programs and small functions. Each is the same as a longer form, and every
+Eight ways to write less, for small programs and small functions. Each is the same as a longer form, and every
 backend runs it the same way.
 
 ## A script: statements without `fn main`
@@ -92,3 +92,16 @@ fn main() {
 
 `print` of several values writes them on one line with a space between, as Python's `print`:
 `print(len(xs), total)` is `print($"{len(xs)} {total}")`.
+
+## A loop that runs n times: `for n { }`
+
+`for n { }` is `for _ in 0..n { }`: the count is worked out once, before the loop, and a count of 0 or below runs
+the body no time. The count is an int or a long, any expression: `for len(xs)*2 { }`. A loop with a condition is
+`while`: `for i<3 { }` gets FDG0003 with that fix.
+
+## Two statements on one line: `a; b`
+
+`;` separates statements that are short and belong together: `var rows = 0; var total = 0`,
+`for r in q { rows += 1; total += r.n }`. A line break or `}` ends a statement without one: a `;` at the end of a
+line or before `}` is FDG0003, and `fledge fmt` takes it away. `fledge fmt` keeps the lines as they are written and
+puts one blank after a `;` and none before it.

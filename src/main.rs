@@ -158,9 +158,11 @@ fn jit(p: &ast::Prog, tests: bool, hot: Option<usize>) -> (JITModule, clif::Comp
     // the state of std/random.c, which code from clif.rs reads and changes
     extern "C" {
         static fdg_random_s: u64;
+    static fdg_random_on: i32;
         static tn_call_line: i64;
     }
     b.symbol("fdg_random_s", std::ptr::addr_of!(fdg_random_s) as *const u8);
+    b.symbol("fdg_random_on", std::ptr::addr_of!(fdg_random_on) as *const u8);
     b.symbol("tn_call_line", std::ptr::addr_of!(tn_call_line) as *const u8);
     // Code and data in one reserved range of addresses: with separate allocations a large program (bench/scale)
     // gets data more than 2 GB away from the code that reads it, which arm64 and x86-64 cannot reach. The range

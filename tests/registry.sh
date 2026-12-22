@@ -40,6 +40,8 @@ mkdir -p "$dir/hello" && cd "$dir/hello"
 printf '[package]\nname = "hello"\nversion = "1.0.0"\n' > fledge.toml
 printf 'fn greet(n: str) -> str {\n\treturn "hi " + n\n}\n' > hello.fdg
 mkdir -p lib && printf 'fn two() -> int {\n\treturn 2\n}\n' > lib/two.fdg
+# publish sends what git tracks
+git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm one
 
 # 1. tokens: none, a wrong one, then the owner
 no "publish without token" "FLEDGE_TOKEN" "$fledge" publish

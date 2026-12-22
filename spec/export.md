@@ -1,9 +1,12 @@
 # Fledge as a C library
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 `@export` marks a function that C and C++ call. `fledge build --release --lib static|shared` makes a library
 of the program and a header for it. The program needs no `main`; a `main` it has is not exported.
-This is how a C or C++ program moves code to Fledge piece by piece. The exported ABI is frozen as version 1
-for all of 1.x (see Checking the generated C ABI).
+This is how a C or C++ program moves code to Fledge piece by piece. The exported ABI is version 1, which a
+library reports and a host checks; a 1.x release that has to change it gives it a new number (see Checking the
+generated C ABI).
 
 ```
 // physics.fdg
@@ -145,7 +148,7 @@ about 40, so these are rough): release 27 ms (67 ns a call), debug 39 ms (98 ns,
 
 ## Checking the generated C ABI
 
-Version 1 is frozen for 1.x. Each library exposes a query that takes no arguments,
+The ABI has a number, now 1. Each library exposes a query that takes no arguments,
 allocates nothing and leaves the last error and borrowed results intact. Compare it before the first
 call that passes Fledge data. For a library built from `physics.fdg` the check is
 
@@ -165,10 +168,11 @@ break a host even if the compiler and ABI number stay the same.
 
 ABI 1 covers the calling convention, the C types of the table above, the layout rule of structs, function
 values, the error protocol (status 0, 1 and 101, `error`, `error_code`, `on_error`) and the lifetime rules
-(`keep`, `thread_end`, two arenas a thread). A host compiled against the header of a 1.x library works with that
-library rebuilt by any later 1.x Fledge, as long as the library's own exports did not change. A change to any of
-these needs ABI 2, which comes only with Fledge 2.0. Adding a separately named entry point leaves old clients
-compatible. tests/export/abi-v1 is a frozen copy of the declarations of tests/export/geo.fdg: tests/export.sh
+(`keep`, `thread_end`, two arenas a thread). A host compiled against the header of a library works with that
+library rebuilt by a later Fledge of the same ABI number, as long as the library's own exports did not change.
+Fledge changes none of these without a reason; a change to any of them gives the next number (ABI 2), and the
+check above then stops an old host instead of letting it call wrongly. Adding a separately named entry point
+leaves old clients compatible. tests/export/abi-v1 is a fixed copy of the declarations of tests/export/geo.fdg: tests/export.sh
 compiles a C11 client against it before Fledge writes any header and links it with each new library, and
 tests/export_langs.sh does the same for C++, Rust, Swift and C# hosts.
 

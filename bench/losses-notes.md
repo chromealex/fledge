@@ -155,6 +155,19 @@ Measured on the M3 Ultra, best of 7 to 15 interleaved runs, load 10-30; numbers 
   buffer of the same size, which Rust's in-place pdqsort does not need.
 - **Parallel, scripting, peak memory against Lua (12 MB against 1.5).** The interpreter and the JIT start with the
   compiler in memory (about 7 MB before the program runs); Lua's whole VM is a few hundred KB.
+- **Parallel: mandelbrot, peak memory at 28 threads (35.4 MB against C's 1.1).** The picture of 16000 x 16000 bits is
+  32 MB. Fledge keeps it until the end, as C++, Rust, Go and Swift do (33-36 MB); the C program writes each row as soon
+  as it is done. Winning the row would need another algorithm in the Fledge port, and every language runs the same one.
+- **Are We Fast Yet, compiled: DeltaBlue and Havlak, peak memory (44.5 MB against C++'s 25.9; 398 against 38.1).** Both
+  build large graphs of objects with optional links (`T?`), and a `T?` of a struct is a block of its own next to the
+  object. A `T?` that is a pointer, null for `none`, is a step of compact objects that went to 1.1 on 22 Dec
+  (release-1.0-rev2/ROADMAP-1.0.md); these rows wait for it.
+- **Are We Fast Yet, compiled: Towers, peak memory (4.1 MB against C++'s 1.7).** Each of the 6,000 runs makes a new
+  `piles` array and 13 disks, which helper functions move between the piles. C++ deletes the old disks, and the other
+  languages collect them. Fledge frees by regions: a store into older data frees the value it replaces only when
+  nothing else can hold it, and the disks are shared between piles while they move, so each run keeps about 0.5 KB.
+  Freeing them needs proof that nothing outside the old piles reaches them (ownership of a linked structure), or a
+  collector for the rounds of a loop. Both wait for 1.1.
 - **pipe and psum, peak memory (1.8-1.9 MB against 1.5-1.7).** One 16 KB page of stack and the thread-local state
   for each worker; within a few pages of Rust.
 - **jobs ecs, peak memory (16.2 MB against C++'s 15).** The 16 components are 12.8 MB in every language; the rest is
@@ -184,10 +197,11 @@ llm, postgres on main e18b25d9). Each item says what the other program does diff
   reads the files where they are; C keeps one buffer, while the program holds the 2,000 texts of its files list too.
   Decompress is a win since 22 December (37.5 MB against C's 53): the data goes straight into its text, and
   `len(split(text, sep))` counts the separators without making the pieces.
-- **fs copy, memory (5.5 MB against Rust's 3.1).** Removing the 20,000 copies costs macOS about 75 bytes a file of
-  the process's memory, in C's nftw too. The copy is a clone of the folder on macOS (1.23 s, Rust 3.74); Bun's 1.18 s
-  against `fledge run`'s 1.27 is the interpreters' row. Walk is a win since 22 December (1.8 MB, C 1.8, Rust 2.4):
-  `fs.files` gives one entry at a time.
+- **fs copy, memory (3.1 MB against Rust's 3.0) and the interpreters' row.** Since 22 December the program counts
+  the copies one by one with `fs.files`, as Rust does with walkdir (it made a list of 20,000 paths: 5.5 MB). What is
+  left is removing the copies, which costs macOS about 75 bytes a file of the process's memory, in C's nftw too.
+  The copy is a clone of the folder on macOS (1.15 s, Rust 3.42); Bun's 1.07 s against `fledge interp`'s 1.13 is the
+  interpreters' row. Walk is a win (1.5 MB, C 1.6, Rust 2.2): `fs.files` gives one entry at a time.
 - **crypto sign and password.** Fledge and C use libsodium; Rust uses ed25519-dalek (1.24 s against 1.62 for sign)
   and the argon2 crate (1.18 against 1.25 for password). The owner decided against cryptography of our own
   (21 December). Encrypt now ties C (0.254 s against 0.250): the runtime keeps freed blocks of 2 MB for the next

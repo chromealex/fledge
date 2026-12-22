@@ -34,6 +34,7 @@ void stbi_image_free(void *p);
 typedef void fdg_image_out(void *context, void *data, int size);
 // std/lib/png.c
 unsigned char *fdg_png_encode(const unsigned char *px, int w, int h, int64_t *len);
+unsigned char *fdg_png_encode_small(const unsigned char *px, int w, int h, int64_t *len);  // std/lib/pngsmall.c
 // std/lib/jpeg.c
 unsigned char *fdg_jpeg_encode(const unsigned char *px, int w, int h, int quality, int64_t *len);
 int stbi_write_bmp_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data);
@@ -210,6 +211,17 @@ void *fdg_image_encode(const unsigned char *px, int32_t w, int32_t h, int32_t fo
         else if (format == 4) ok = stbi_write_tga_to_func(fdg_image_append, b, w, h, 4, px);
     }
     if (!ok) { free(b->p); free(b); fdg_image_fail("encode", w > 0 && h > 0 ? "cannot encode" : "empty image"); return 0; }
+    fdg_image_err[0] = 0;
+    return b;
+}
+
+// a PNG file at the smallest size (std/lib/pngsmall.c); NULL when that fails
+void *fdg_image_encode_small(const unsigned char *px, int32_t w, int32_t h) {
+    fdg_image_buf *b = calloc(1, sizeof *b);
+    if (!b) { fdg_image_fail("encode_small", "out of memory"); return 0; }
+    if (w > 0 && h > 0 && w <= INT32_MAX / 4) b->p = fdg_png_encode_small(px, w, h, &b->len);
+    if (!b->p) { free(b); fdg_image_fail("encode_small", w > 0 && h > 0 ? "cannot encode" : "empty image"); return 0; }
+    b->cap = b->len;
     fdg_image_err[0] = 0;
     return b;
 }

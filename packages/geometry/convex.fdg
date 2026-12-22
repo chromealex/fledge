@@ -1,0 +1,707 @@
+// Convex shapes given by their corners, in three dimensions: `use geometry/convex`. A shape is the smallest convex
+// body around its points. Between 1 and 1,000,000 points, each `space.valid`; a function gives none for others.
+// `tolerance` is a length above 0 and at most 1; `rounds`, from 1 to 1024, bounds the work.
+use space
+use math
+
+// Unknown: rounding or `rounds` ended the search before the answer was certain.
+enum Relation { Apart, Together, Unknown }
+
+fn _valid(points: [space.Vec], most: int) -> bool {
+	return len(points)>0&&len(points)<=most&&all(points, p => space.valid(p))
+}
+
+fn _ready(a, b: [space.Vec], tolerance: f64, rounds: int) -> bool {
+	return tolerance>0.0&&tolerance<=1.0&&rounds>0&&rounds<=1024&&_valid(a, 1000000)&&_valid(b, 1000000)
+}
+
+// The point furthest along `direction`, the first of several; the points must not be empty.
+fn support(points: [space.Vec], direction: space.Vec) -> space.Vec {
+	var best = points[0]
+	var most = space.dot(best, direction)
+	for p in points {
+		let d = space.dot(p, direction)
+		if d>most {
+			best = p
+			most = d
+		}
+	}
+	return best
+}
+
+// A point of the difference of two shapes, and the points it comes from.
+value struct _Pair {
+	at, a, b: space.Vec
+}
+
+fn _pair(a, b: [space.Vec], direction: space.Vec) -> _Pair {
+	let p = support(a, direction)
+	let q = support(b, direction*-1.0)
+	return _Pair { at: p-q, a: p, b: q }
+}
+
+fn _zero() -> space.Vec {
+	return space.vec(0.0, 0.0, 0.0)
+}
+
+// Where the origin lies in a tetrahedron: weights of its last three corners, none if it is flat.
+fn _weights(x, b, c, d: space.Vec) -> space.Vec? {
+	let u = b-x
+	let v = c-x
+	let w = d-x
+	let det = space.dot(u, space.cross(v, w))
+	if det==0.0 { return none }
+	let q = x*-1.0
+	let i = space.dot(q, space.cross(v, w))/det
+	let j = space.dot(u, space.cross(q, w))/det
+	return space.vec(i, j, space.dot(u, space.cross(v, q))/det)
+}
+
+// ---- Do they meet ----
+
+struct _Search {
+	relation: Relation
+	seed: [space.Vec] // four corners around the origin, or empty
+}
+
+fn _found(relation: Relation) -> _Search {
+	return _Search { relation: relation, seed: [] }
+}
+
+struct _Nearest {
+	at: space.Vec
+	square: f64
+	points: [space.Vec]
+}
+
+fn _offer(best: _Nearest, at: space.Vec, points: [space.Vec]) {
+	let n = space.dot(at, at)
+	if n<best.square {
+		best.square = n
+		best.at = at
+		best.points = points
+	}
+}
+
+// Gilbert, Johnson and Keerthi: walks to the point of a-b that is nearest to the origin.
+fn _search(a, b: [space.Vec], tolerance: f64, rounds: int) -> _Search {
+	var points = [_pair(a, b, space.vec(1.0, 0.0, 0.0)).at]
+	var nearest = points[0]
+	let least = tolerance*tolerance
+	for round in 0..rounds {
+		let square = space.dot(nearest, nearest)
+		if square<=least { return _found(Relation.Together) }
+		let d = nearest*-1.0
+		let p = _pair(a, b, d).at
+		if space.dot(p, d)<-tolerance*sqrt(square) { return _found(Relation.Apart) }
+		if any(points, q => space.squared_distance(p, q)<=least) { return _found(Relation.Unknown) }
+		push(points, p)
+		let n = len(points)
+		if n==4 {
+			if let w = _weights(points[0], points[1], points[2], points[3]) {
+				let sum = w.x+w.y+w.z
+				if w.x>=0.0&&w.y>=0.0&&w.z>=0.0&&sum<=1.0 {
+					if w.x>0.0&&w.y>0.0&&w.z>0.0&&sum<1.0 { return _Search { relation: Relation.Together, seed: points } }
+					return _found(Relation.Together)
+				}
+			}
+		}
+		// Keep only the corner, edge or face that is nearest.
+		let best = _Nearest { at: nearest, square: math.INF, points: points }
+		for q in points { _offer(best, q, [q]) }
+		for i in 0..n {
+			for j in i+1..n {
+				let edge = space.Segment { a: points[i], b: points[j] }
+				_offer(best, space.nearest_on_segment(edge, _zero()), [points[i], points[j]])
+			}
+		}
+		for i in 0..n {
+			for j in i+1..n {
+				for k in j+1..n {
+					let face = space.Triangle { a: points[i], b: points[j], c: points[k] }
+					_offer(best, space.nearest_on_triangle(face, _zero()), [points[i], points[j], points[k]])
+				}
+			}
+		}
+		points = best.points
+		nearest = best.at
+		if best.square<=least { return _found(Relation.Together) }
+		if best.square>=square { return _found(Relation.Unknown) }
+	}
+	return _found(Relation.Unknown)
+}
+
+// Whether two shapes meet.
+fn relation(a, b: [space.Vec], tolerance: f64, rounds: int) -> Relation? {
+	if !_ready(a, b, tolerance, rounds) { return none }
+	return _search(a, b, tolerance, rounds).relation
+}
+
+fn triangles_meet(a, b: space.Triangle) -> Relation? {
+	let p = [a.a, a.b, a.c]
+	let q = [b.a, b.b, b.c]
+	if !_valid(p, 3)||!_valid(q, 3) { return none }
+	let sides_a = [a.b-a.a, a.c-a.b, a.a-a.c]
+	let sides_b = [b.b-b.a, b.c-b.b, b.a-b.c]
+	let n = space.cross(sides_a[0], sides_a[1])
+	let m = space.cross(sides_b[0], sides_b[1])
+	if space.dot(n, n)==0.0||space.dot(m, m)==0.0 { return relation(p, q, 1e-8, 64) }
+	if _gap(p, q, n)||_gap(p, q, m) { return Relation.Apart }
+	for x in sides_a {
+		if _gap(p, q, space.cross(n, x)) { return Relation.Apart }
+		for y in sides_b {
+			if _gap(p, q, space.cross(x, y)) { return Relation.Apart }
+		}
+	}
+	for y in sides_b {
+		if _gap(p, q, space.cross(m, y)) { return Relation.Apart }
+	}
+	return Relation.Together
+}
+
+value struct _Range {
+	low, high: f64
+}
+
+fn _seen(points: [space.Vec], axis: space.Vec) -> _Range {
+	var low = space.dot(points[0], axis)
+	var high = low
+	for p in points {
+		let d = space.dot(p, axis)
+		low = min(low, d)
+		high = max(high, d)
+	}
+	return _Range { low: low, high: high }
+}
+
+fn _gap(a, b: [space.Vec], axis: space.Vec) -> bool {
+	let p = _seen(a, axis)
+	let q = _seen(b, axis)
+	return p.high<q.low||q.high<p.low
+}
+
+// ---- How far apart ----
+
+// If they are apart: how far, and the nearest point of each.
+value struct Gap {
+	relation: Relation
+	distance: f64
+	a, b: space.Vec
+}
+
+value struct _Corner {
+	pair: _Pair
+	weight: f64
+}
+
+struct _Closest {
+	at: space.Vec
+	square: f64
+	corners: [_Corner]
+}
+
+fn _keep(best: _Closest, at: space.Vec, corners: [_Corner]) {
+	let n = space.dot(at, at)
+	if !(n<best.square) { return }
+	best.square = n
+	best.at = at
+	best.corners = filter(corners, c => c.weight>0.0)
+	if len(best.corners)==0 { best.corners = [_Corner { pair: corners[0].pair, weight: 1.0 }] }
+}
+
+fn _keep_edge(best: _Closest, a, b: _Pair) {
+	let e = b.at-a.at
+	let ee = space.dot(e, e)
+	var t = 0.0
+	if ee>0.0 { t = math.clamp(-space.dot(a.at, e)/ee, 0.0, 1.0) }
+	_keep(best, a.at+e*t, [_Corner { pair: a, weight: 1.0-t }, _Corner { pair: b, weight: t }])
+}
+
+// Weights of the corners at the point of a triangle nearest to the origin (Ericson, Real-Time Collision Detection 5.1.5).
+fn _keep_face(best: _Closest, p, q, r: _Pair) {
+	let a = p.at
+	let b = q.at
+	let c = r.at
+	let ab = b-a
+	let ac = c-a
+	let to_a = a*-1.0
+	let to_b = b*-1.0
+	let to_c = c*-1.0
+	let d1 = space.dot(ab, to_a)
+	let d2 = space.dot(ac, to_a)
+	let d3 = space.dot(ab, to_b)
+	let d4 = space.dot(ac, to_b)
+	let d5 = space.dot(ab, to_c)
+	let d6 = space.dot(ac, to_c)
+	let vc = d1*d4-d3*d2
+	let vb = d5*d2-d1*d6
+	let va = d3*d6-d5*d4
+	var at = a
+	var w = space.vec(1.0, 0.0, 0.0)
+	if d1<=0.0&&d2<=0.0 { at = a } else if d3>=0.0&&d4<=d3 {
+		at = b
+		w = space.vec(0.0, 1.0, 0.0)
+	} else if vc<=0.0&&d1>=0.0&&d3<=0.0 {
+		let v = d1/(d1-d3)
+		at = a+ab*v
+		w = space.vec(1.0-v, v, 0.0)
+	} else if d6>=0.0&&d5<=d6 {
+		at = c
+		w = space.vec(0.0, 0.0, 1.0)
+	} else if vb<=0.0&&d2>=0.0&&d6<=0.0 {
+		let v = d2/(d2-d6)
+		at = a+ac*v
+		w = space.vec(1.0-v, 0.0, v)
+	} else if va<=0.0&&d4-d3>=0.0&&d5-d6>=0.0 {
+		let v = (d4-d3)/((d4-d3)+(d5-d6))
+		at = b+(c-b)*v
+		w = space.vec(0.0, 1.0-v, v)
+	} else {
+		let den = 1.0/(va+vb+vc)
+		let v = vb*den
+		let u = vc*den
+		at = a+ab*v+ac*u
+		w = space.vec(1.0-v-u, v, u)
+	}
+	_keep(best, at, [_Corner { pair: p, weight: w.x }, _Corner { pair: q, weight: w.y }, _Corner { pair: r, weight: w.z }])
+}
+
+fn _apart(corners: [_Corner], square: f64) -> Gap {
+	var a = _zero()
+	var b = _zero()
+	for c in corners {
+		a += c.pair.a*c.weight
+		b += c.pair.b*c.weight
+	}
+	return Gap { relation: Relation.Apart, distance: sqrt(square), a: a, b: b }
+}
+
+// The distance between two shapes and their nearest points.
+fn distance(a, b: [space.Vec], tolerance: f64, rounds: int) -> Gap? {
+	if !_ready(a, b, tolerance, rounds) { return none }
+	let together = Gap { relation: Relation.Together, distance: 0.0, a: _zero(), b: _zero() }
+	let first = _pair(a, b, space.vec(1.0, 0.0, 0.0))
+	var corners = [_Corner { pair: first, weight: 1.0 }]
+	var nearest = first.at
+	for round in 0..rounds {
+		let square = space.dot(nearest, nearest)
+		if square<=tolerance*tolerance { return together }
+		let next = _pair(a, b, nearest*-1.0)
+		if any(corners, c => space.squared_distance(c.pair.at, next.at)==0.0) { return _apart(corners, square) }
+		if square-space.dot(nearest, next.at)<=tolerance*sqrt(square) { return _apart(corners, square) }
+		let p = map(corners, c => c.pair)
+		push(p, next)
+		let n = len(p)
+		if n==4 {
+			if let w = _weights(p[0].at, p[1].at, p[2].at, p[3].at) {
+				if w.x>=0.0&&w.y>=0.0&&w.z>=0.0&&w.x+w.y+w.z<=1.0 { return together }
+			}
+		}
+		let best = _Closest { at: nearest, square: math.INF, corners: corners }
+		for q in p { _keep(best, q.at, [_Corner { pair: q, weight: 1.0 }]) }
+		for i in 0..n {
+			for j in i+1..n { _keep_edge(best, p[i], p[j]) }
+		}
+		for i in 0..n {
+			for j in i+1..n {
+				for k in j+1..n { _keep_face(best, p[i], p[j], p[k]) }
+			}
+		}
+		if !(best.square<square) { return _apart(corners, square) }
+		corners = best.corners
+		nearest = best.at
+	}
+	return Gap { relation: Relation.Unknown, distance: 0.0, a: _zero(), b: _zero() }
+}
+
+// ---- How deep ----
+
+// If they are together: moving b by normal*depth parts them. `a` and `b` are the points of each shape that touch
+// last; `points` says whether they are known.
+value struct Contact {
+	relation: Relation
+	depth: f64
+	normal: space.Vec
+	a, b: space.Vec
+	points: bool
+}
+
+fn _contact(relation: Relation) -> Contact {
+	return Contact { relation: relation, depth: 0.0, normal: _zero(), a: _zero(), b: _zero(), points: false }
+}
+
+value struct _Face {
+	a, b, c: int
+	normal: space.Vec
+	distance: f64
+}
+
+fn _face(p: [_Pair], i, j, k: int) -> _Face? {
+	let n = space.cross(p[j].at-p[i].at, p[k].at-p[i].at)
+	let length = sqrt(space.dot(n, n))
+	if length==0.0 { return none }
+	let normal = n*(1.0/length)
+	let d = space.dot(normal, p[i].at)
+	if d<0.0 { return _Face { a: i, b: k, c: j, normal: normal*-1.0, distance: -d } }
+	return _Face { a: i, b: j, c: k, normal: normal, distance: d }
+}
+
+value struct _Side {
+	from, to: int
+}
+
+// Adds a side to the rim, or takes it away if the face beyond it is gone too.
+fn _rim(rim: [_Side], from, to: int) {
+	for i in 0..len(rim) {
+		if rim[i].from==to&&rim[i].to==from {
+			remove(rim, i)
+			return
+		}
+	}
+	push(rim, _Side { from: from, to: to })
+}
+
+// Expands a tetrahedron around the origin until a face lies on the surface of a-b. None if it is not one.
+fn _expand(a, b: [space.Vec], seed: [_Pair], known: bool, tolerance: f64, rounds: int) -> Contact? {
+	let p = seed[0..len(seed)]
+	var faces: [_Face] = []
+	for t in [[0, 1, 2, 3], [0, 3, 1, 2], [0, 2, 3, 1], [1, 3, 2, 0]] {
+		let f = _face(p, t[0], t[1], t[2])?
+		if f.distance<=0.0||space.dot(f.normal, p[t[3]].at)>=f.distance { return none }
+		push(faces, f)
+	}
+	let unknown = _contact(Relation.Unknown)
+	for round in 0..rounds {
+		if len(faces)==0||len(faces)>8192 { return unknown }
+		var f = faces[0]
+		for g in faces {
+			if g.distance<f.distance { f = g }
+		}
+		let next = _pair(a, b, f.normal)
+		let gap = space.dot(next.at, f.normal)-f.distance
+		if gap<-tolerance { return none }
+		if gap<=tolerance { return _touching(p, f, known) }
+		if any(p, q => space.squared_distance(q.at, next.at)<=tolerance*tolerance) { return unknown }
+		let rim: [_Side] = []
+		let kept: [_Face] = []
+		for g in faces {
+			if space.dot(g.normal, next.at)-g.distance>0.0 {
+				_rim(rim, g.a, g.b)
+				_rim(rim, g.b, g.c)
+				_rim(rim, g.c, g.a)
+			} else { push(kept, g) }
+		}
+		if len(rim)==0 { return unknown }
+		push(p, next)
+		for s in rim {
+			if let g = _face(p, s.from, s.to, len(p)-1) {
+				if g.distance<=0.0 { return unknown }
+				push(kept, g)
+			} else { return unknown }
+		}
+		faces = kept
+	}
+	return unknown
+}
+
+fn _touching(p: [_Pair], f: _Face, known: bool) -> Contact {
+	var out = _contact(Relation.Together)
+	out.depth = f.distance
+	out.normal = f.normal
+	if !known { return out }
+	let x = p[f.a].at
+	let u = p[f.b].at-x
+	let v = p[f.c].at-x
+	let q = f.normal*f.distance-x
+	let uv = space.dot(u, v)
+	let n = space.cross(u, v)
+	let den = space.dot(n, n)
+	if den>0.0 {
+		let j = (space.dot(v, v)*space.dot(q, u)-uv*space.dot(q, v))/den
+		let k = (space.dot(u, u)*space.dot(q, v)-uv*space.dot(q, u))/den
+		let i = 1.0-j-k
+		if i>=-1e-8&&j>=-1e-8&&k>=-1e-8 {
+			out.a = p[f.a].a*i+p[f.b].a*j+p[f.c].a*k
+			out.b = p[f.a].b*i+p[f.b].b*j+p[f.c].b*k
+			out.points = true
+		}
+	}
+	return out
+}
+
+// Four corners of a-b around the origin, looked for in 26 directions.
+fn _seed(a, b: [space.Vec]) -> [_Pair] {
+	let p: [_Pair] = []
+	for x in -1..2 {
+		for y in -1..2 {
+			for z in -1..2 {
+				if x==0&&y==0&&z==0 { continue }
+				let next = _pair(a, b, space.vec(f64(x), f64(y), f64(z)))
+				if !any(p, q => space.squared_distance(next.at, q.at)==0.0) { push(p, next) }
+			}
+		}
+	}
+	let n = len(p)
+	for i in 0..n {
+		for j in i+1..n {
+			for k in j+1..n {
+				for l in k+1..n {
+					if let w = _weights(p[i].at, p[j].at, p[k].at, p[l].at) {
+						if w.x>1e-10&&w.y>1e-10&&w.z>1e-10&&w.x+w.y+w.z<1.0-1e-10 { return [p[i], p[j], p[k], p[l]] }
+					}
+				}
+			}
+		}
+	}
+	return []
+}
+
+// How deep two shapes are in each other, and the shortest way to part them.
+fn contact(a, b: [space.Vec], tolerance: f64, rounds: int) -> Contact? {
+	if !_ready(a, b, tolerance, rounds) { return none }
+	let unknown = _contact(Relation.Unknown)
+	let seed = _seed(a, b)
+	if len(seed)==4 { return _expand(a, b, seed, true, tolerance, rounds)??unknown }
+	let found = _search(a, b, tolerance, 64)
+	if found.relation!=Relation.Together { return _contact(found.relation) }
+	if len(found.seed)<4 { return unknown }
+	let corners = map(found.seed, p => _Pair { at: p, a: p, b: _zero() })
+	return _expand(a, b, corners, false, tolerance, rounds)??unknown
+}
+
+// ---- Faces that touch ----
+
+value struct Touch {
+	a, b: space.Vec
+	depth: f64
+}
+
+struct Manifold {
+	normal: space.Vec
+	touches: [Touch]
+}
+
+// A convex flat face: its corners in order, and a direction that leads out of the shape.
+struct Face {
+	corners: [space.Vec]
+	outward: space.Vec
+}
+
+// Where face b lies under face a, whose normal leads towards b: at most `most` points, the deepest first, then
+// those furthest from the others. a must be flat and convex.
+fn clip_faces(a, b: [space.Vec], normal: space.Vec, tolerance: f64, most: int) -> Manifold? {
+	if len(a)<3||len(b)<3||!_valid(a, 256)||!_valid(b, 256)||!space.valid(normal) { return none }
+	if !(tolerance>0.0&&tolerance<=1.0)||most<1||most>64 { return none }
+	let length = sqrt(space.dot(normal, normal))
+	if length<=1e-12 { return none }
+	let up = normal*(1.0/length)
+	if any(a, p => abs(space.dot(p-a[0], up))>tolerance) { return none }
+	var center = _zero()
+	for p in a { center += p }
+	center = center*(1.0/f64(len(a)))
+	var face = b
+	for i in 0..len(a) {
+		let origin = a[i]
+		var side = space.cross(up, a[(i+1)%len(a)]-origin)
+		let size = sqrt(space.dot(side, side))
+		if size<=1e-12 { return none }
+		side = side*(1.0/size)
+		let c = space.dot(center-origin, side)
+		if abs(c)<=tolerance { return none }
+		if c<0.0 { side = side*-1.0 }
+		let inward = side
+		if any(a, p => space.dot(p-origin, inward)<-tolerance) { return none }
+		face = _cut(face, map(face, p => space.dot(p-origin, inward)+tolerance))
+	}
+	let found: [Touch] = []
+	for p in face {
+		let depth = space.dot(a[0]-p, up)
+		if depth<-tolerance||any(found, t => space.squared_distance(t.b, p)<=tolerance*tolerance) { continue }
+		push(found, Touch { a: p+up*depth, b: p, depth: max(0.0, depth) })
+	}
+	return Manifold { normal: up, touches: _spread(found, most) }
+}
+
+// The part of a face where `side` is not negative.
+fn _cut(p: [space.Vec], side: [f64]) -> [space.Vec] {
+	let out: [space.Vec] = []
+	var last = len(p)-1
+	for i in 0..len(p) {
+		if (side[last]>=0.0)!=(side[i]>=0.0) { push(out, p[last]+(p[i]-p[last])*(side[last]/(side[last]-side[i]))) }
+		if side[i]>=0.0 { push(out, p[i]) }
+		last = i
+	}
+	return out
+}
+
+fn _spread(found: [Touch], most: int) -> [Touch] {
+	let out: [Touch] = []
+	while len(found)>0&&len(out)<most {
+		var best = 0
+		var score = -1.0
+		for i in 0..len(found) {
+			var d = found[i].depth
+			if len(out)>0 {
+				d = math.INF
+				for t in out { d = min(d, space.squared_distance(t.b, found[i].b)) }
+			}
+			if d>score {
+				score = d
+				best = i
+			}
+		}
+		push(out, remove(found, best))
+	}
+	return out
+}
+
+// The face that looks most along `direction`; at most 4096 faces of 3 to 256 corners.
+fn facing(faces: [Face], direction: space.Vec) -> int? {
+	if len(faces)==0||len(faces)>4096||!space.valid(direction)||space.dot(direction, direction)==0.0 { return none }
+	var best = 0
+	var score = -math.INF
+	for i in 0..len(faces) {
+		let f = faces[i]
+		let n = space.dot(f.outward, f.outward)
+		if len(f.corners)<3||len(f.corners)>256||!space.valid(f.outward)||n<=1e-24 { return none }
+		let s = space.dot(f.outward, direction)/sqrt(n)
+		if s>score {
+			score = s
+			best = i
+		}
+	}
+	return best
+}
+
+// The points where two shapes touch along `normal`, which leads from a to b, such as that of `contact`.
+fn manifold(a, b: [Face], normal: space.Vec, tolerance: f64, most: int) -> Manifold? {
+	let face = a[facing(a, normal)?]
+	return clip_faces(face.corners, b[facing(b, normal*-1.0)?].corners, face.outward, tolerance, most)
+}
+
+value struct Known {
+	id: u64
+	touch: Touch
+}
+
+// Keeps the ids of contacts from one step to the next. Begin with `Cache { next: 1, touches: [] }`.
+struct Cache {
+	next: u64
+	touches: [Known]
+}
+
+// Gives each touch the id of the nearest old one within `radius` at both ends, or a new id. At most 64 touches;
+// false, and nothing changes, for more or for values that are not valid.
+fn update(cache: Cache, touches: [Touch], radius: f64) -> bool {
+	if len(touches)>64||len(cache.touches)>64||!(radius>=0.0&&radius<=space.LIMIT)||cache.next==0 { return false }
+	if !all(touches, t => space.valid(t.a)&&space.valid(t.b)&&t.depth>=0.0&&t.depth<math.INF) { return false }
+	let used = array(len(cache.touches), false)
+	let out: [Known] = []
+	var next = cache.next
+	for t in touches {
+		var best = -1
+		var score = math.INF
+		for i in 0..len(used) {
+			let a = space.squared_distance(cache.touches[i].touch.a, t.a)
+			let b = space.squared_distance(cache.touches[i].touch.b, t.b)
+			if used[i]||a>radius*radius||b>radius*radius||a+b>=score { continue }
+			score = a+b
+			best = i
+		}
+		if best>=0 {
+			used[best] = true
+			push(out, Known { id: cache.touches[best].id, touch: t })
+		} else {
+			if next==0xffffffffffffffff { return false }
+			push(out, Known { id: next, touch: t })
+			next++
+		}
+	}
+	cache.touches = out
+	cache.next = next
+	return true
+}
+
+// ---- Shapes that move ----
+
+// From when to when two shapes touch while a moves at `speed` against b, without turning. `axes` must hold the
+// normals of all faces of both and the cross products of their edges. At most 65,536 points and axes.
+fn sweep(a, b, axes: [space.Vec], speed: space.Vec, most: f64) -> space.Meeting? {
+	if !_valid(a, 65536)||!_valid(b, 65536)||!_valid(axes, 65536)||!space.valid(speed) { return none }
+	if !(most>=0.0&&most<math.INF) { return none }
+	var out = space.Meeting { enter: 0.0, exit: most, normal: _zero() }
+	var used = false
+	for x in axes {
+		let length = sqrt(space.dot(x, x))
+		if length==0.0 { continue }
+		used = true
+		let n = x*(1.0/length)
+		let p = _seen(a, n)
+		let q = _seen(b, n)
+		out = space._advance(out, p.low, p.high, q.low, q.high, space.dot(speed, n), n)?
+	}
+	if used { return out }
+	return none
+}
+
+// ---- Tests ----
+
+fn _box(x, y, z, half: f64) -> [space.Vec] {
+	let out: [space.Vec] = []
+	for i in 0..8 {
+		push(out, space.vec(x+half*f64(2*(i&1)-1), y+half*f64((i&2)-1), z+half*f64((i&4)/2-1)))
+	}
+	return out
+}
+
+fn _near(a, b: f64) -> bool {
+	return abs(a-b)<1e-9
+}
+
+test "distance and depth" {
+	let a = _box(0.0, 0.0, 0.0, 1.0)
+	let far = _box(5.0, 0.5, 0.25, 1.0)
+	assert relation(a, far, 1e-8, 64)?==Relation.Apart
+	let gap = distance(a, far, 1e-9, 64)?
+	assert gap.relation==Relation.Apart&&_near(gap.distance, 3.0)&&_near(gap.a.x, 1.0)&&_near(gap.b.x, 4.0)
+	let near = _box(1.5, 0.25, 0.125, 1.0)
+	assert relation(a, near, 1e-8, 64)?==Relation.Together
+	assert distance(a, near, 1e-9, 64)?.relation==Relation.Together
+	let c = contact(a, near, 1e-7, 128)?
+	assert c.relation==Relation.Together&&_near(c.depth, 0.5)&&_near(c.normal.x, 1.0)
+	assert c.points&&_near(c.a.x, 1.0)&&_near(c.b.x, 0.5)
+	assert contact(a, far, 1e-7, 128)?.relation==Relation.Apart
+	assert relation(a, [], 1e-8, 64)==none
+	assert contact(a, near, 1e-7, 0)==none
+}
+
+test "triangles" {
+	let t = space.Triangle { a: space.vec(0.0, 0.0, 0.0), b: space.vec(4.0, 0.0, 0.0), c: space.vec(0.0, 4.0, 0.0) }
+	let across = space.Triangle { a: space.vec(1.0, 1.0, -1.0), b: space.vec(1.0, 1.0, 1.0), c: space.vec(1.0, 2.0, 1.0) }
+	let above = space.Triangle { a: space.vec(1.0, 1.0, 0.5), b: space.vec(1.0, 1.0, 1.0), c: space.vec(1.0, 2.0, 1.0) }
+	assert triangles_meet(t, across)?==Relation.Together
+	assert triangles_meet(t, above)?==Relation.Apart
+}
+
+test "faces and ids" {
+	let top = [space.vec(0.0, 0.0, 1.0), space.vec(4.0, 0.0, 1.0), space.vec(4.0, 4.0, 1.0), space.vec(0.0, 4.0, 1.0)]
+	let low = map(top, p => space.vec(p.x+2.0, p.y+1.0, 0.75))
+	let up = space.vec(0.0, 0.0, 1.0)
+	let m = manifold([Face { corners: top, outward: up }], [Face { corners: low, outward: up*-1.0 }], up, 1e-7, 4)?
+	assert len(m.touches)==4&&all(m.touches, t => t.depth==0.25&&t.a.z==1.0)
+	let cache = Cache { next: 1, touches: [] }
+	assert update(cache, m.touches, 0.1)
+	let moved = map(m.touches, t => Touch { a: t.a+up*0.05, b: t.b, depth: t.depth })
+	reverse(moved)
+	assert update(cache, moved, 0.1)
+	assert join(map(cache.touches, k => str(k.id)), " ")=="4 3 2 1"
+	assert update(cache, [Touch { a: up*9.0, b: up*9.0, depth: 0.0 }], 0.1)&&cache.touches[0].id==5
+	assert !update(cache, moved, -1.0)&&cache.next==6
+}
+
+test "a sweep" {
+	let axes = [space.vec(2.0, 0.0, 0.0), space.vec(0.0, 1.0, 0.0), space.vec(0.0, 0.0, 1.0)]
+	let m = sweep(_box(0.0, 0.0, 0.0, 1.0), _box(5.0, 0.0, 0.0, 1.0), axes, space.vec(1.0, 0.0, 0.0), 9.0)?
+	assert m.enter==3.0&&m.exit==7.0&&m.normal.x==1.0
+	assert sweep(_box(0.0, 0.0, 0.0, 1.0), _box(5.0, 0.0, 0.0, 1.0), axes, space.vec(1.0, 0.0, 0.0), 2.0)==none
+}

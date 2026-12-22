@@ -1,5 +1,7 @@
 # log: messages with level and time
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 `use log`. Each message is one line on stderr, or at the end of a file, with the time in UTC.
 
 | Call | Result |

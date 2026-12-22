@@ -354,3 +354,39 @@ fn main() {
 	for x in count(4) { sum += x }
 	print(sum)
 }
+
+fn rows_sum(text: str) -> long! {
+	return sum(csv.reader(text), r => len(r))
+}
+
+test "map, filter, sum, count, any and all of a stream: one pass" {
+	let c = count(6)
+	let doubled = map(run(c), x => x*2)
+	assert len(doubled)==6&&doubled[5]==12
+	assert join(c.log, " ")=="none stop"
+	assert sum(count(4), x => x)==10
+	assert sum(count(4), x => f64(x)/2.0)==5.0
+	// count is a function of this file: the builtin count is tested on regex.scan
+	let odd = filter(count(7), x => x%2==1)
+	assert len(odd)==4&&odd[3]==7
+	let s = "a1 b22 c333"
+	assert sum(regex.scan(@"[a-z](\d+)", s), m => long(m.groups[1]))==356
+	assert sum(map(regex.scan(@"\d+", s), m => len(m.text)), x => x)==6
+	assert len(filter(regex.scan(@"\d+", s), m => len(m.text)>1))==2
+}
+
+test "any and all stop the stream at the first answer" {
+	let c = count(10)
+	assert any(run(c), x => x==3)
+	assert join(c.log, " ")=="stop"
+	let d = count(10)
+	assert !all(run(d), x => x<3)
+	assert join(d.log, " ")=="stop"
+	assert !any(count(3), x => x>5)
+	assert all(count(3), x => x<5)
+}
+
+test "a read error is the error of the call" {
+	assert rows_sum("a,b\nc\n")?==3
+	if let n = rows_sum("a\n\"b\"c") { assert false } else e { assert e=="csv: text after a closing quote in line 2" }
+}

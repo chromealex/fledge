@@ -1,0 +1,398 @@
+// Algorithms on a rectangular grid. A cell is a row-major index from zero: y*width+x.
+// A mask has one bool per cell. A function gives none for a wrong size, cell or option.
+use collections
+
+const MAX_SIDE = 4096
+const MAX_CELLS = 262144
+const MAX_ITERATIONS = 256
+
+// The distance where nothing can be reached.
+const INFINITE: long = 9223372036854775807
+
+enum Connectivity { Four, Eight }
+enum Morph { Dilate, Erode }
+
+struct Seed {
+	cell: int
+	label: u32
+}
+
+// Whether a grid of this size is allowed and has `cells` cells.
+fn valid(width, height, cells: int) -> bool {
+	if width<1||height<1||width>MAX_SIDE||height>MAX_SIDE { return false }
+	return width*height<=MAX_CELLS&&cells==width*height
+}
+
+// Writes the neighbours of a cell to `out`, which has room for 8, and gives their number.
+// They come row by row, from the upper left.
+fn neighbors_into(width, height, cell: int, mode: Connectivity, out: [int]) -> int {
+	let x = cell%width
+	let y = cell/width
+	var n = 0
+	for dy in -1..2 {
+		let ny = y+dy
+		if ny<0||ny>=height { continue }
+		for dx in -1..2 {
+			if dx==0&&dy==0 { continue }
+			if mode==Connectivity.Four&&dx!=0&&dy!=0 { continue }
+			let nx = x+dx
+			if nx<0||nx>=width { continue }
+			out[n] = ny*width+nx
+			n++
+		}
+	}
+	return n
+}
+
+// Steps to the nearest seed through passable cells, 4 neighbours; -1 where there is no way.
+fn distance(width, height: int, passable: [bool], seeds: [int]) -> [int]? {
+	if !valid(width, height, len(passable)) { return none }
+	if any(seeds, s => s<0||s>=len(passable)) { return none }
+	let steps = array(len(passable), -1)
+	let queue: [int] = []
+	for s in seeds {
+		if passable[s]&&steps[s]<0 {
+			steps[s] = 0
+			push(queue, s)
+		}
+	}
+	let near = array(8, 0)
+	for u in queue {
+		for i in 0..neighbors_into(width, height, u, Four, near) {
+			let v = near[i]
+			if passable[v]&&steps[v]<0 {
+				steps[v] = steps[u]+1
+				push(queue, v)
+			}
+		}
+	}
+	return steps
+}
+
+// Labels the connected parts of a mask. The label is the smallest cell of the part, -1 outside the mask.
+fn components(width, height: int, mask: [bool], mode: Connectivity) -> [int]? {
+	if !valid(width, height, len(mask)) { return none }
+	let labels = array(len(mask), -1)
+	let queue = array(len(mask), 0)
+	let near = array(8, 0)
+	for root in 0..len(mask) {
+		if !mask[root]||labels[root]>=0 { continue }
+		labels[root] = root
+		queue[0] = root
+		var head = 0
+		var tail = 1
+		while head<tail {
+			for i in 0..neighbors_into(width, height, queue[head], mode, near) {
+				let v = near[i]
+				if mask[v]&&labels[v]<0 {
+					labels[v] = root
+					queue[tail] = v
+					tail++
+				}
+			}
+			head++
+		}
+	}
+	return labels
+}
+
+// The cells connected to a seed, nearest first; none of them if the seed is not in the mask.
+fn flood_fill(width, height: int, mask: [bool], seed: int, mode: Connectivity) -> [int]? {
+	if !valid(width, height, len(mask))||seed<0||seed>=len(mask) { return none }
+	let cells: [int] = []
+	if !mask[seed] { return cells }
+	let seen = array(len(mask), false)
+	seen[seed] = true
+	push(cells, seed)
+	let near = array(8, 0)
+	for u in cells {
+		for i in 0..neighbors_into(width, height, u, mode, near) {
+			let v = near[i]
+			if mask[v]&&!seen[v] {
+				seen[v] = true
+				push(cells, v)
+			}
+		}
+	}
+	return cells
+}
+
+// Grows or shrinks a mask by one cell, up to 256 times. Outside the grid counts as empty.
+fn morphology(width, height: int, mask: [bool], op: Morph, iterations: int, mode: Connectivity) -> [bool]? {
+	if !valid(width, height, len(mask))||iterations<0||iterations>MAX_ITERATIONS { return none }
+	var a = copy(mask)
+	var b = array(len(mask), false)
+	let near = array(8, 0)
+	let grow = op==Morph.Dilate
+	for pass in 0..iterations {
+		for u in 0..len(mask) {
+			var value = a[u]
+			if value!=grow {
+				// The cell changes when a neighbour differs, or at the edge when shrinking.
+				let x = u%width
+				let y = u/width
+				if !grow&&(x==0||y==0||x==width-1||y==height-1) {
+					value = false
+				} else {
+					for i in 0..neighbors_into(width, height, u, mode, near) {
+						if a[near[i]]==grow {
+							value = grow
+							break
+						}
+					}
+				}
+			}
+			b[u] = value
+		}
+		let t = a
+		a = b
+		b = t
+	}
+	return a
+}
+
+// The cells of a mask that touch an empty cell or the edge of the grid.
+fn boundary(width, height: int, mask: [bool], mode: Connectivity) -> [bool]? {
+	let inner = morphology(width, height, mask, Erode, 1, mode)?
+	for i in 0..len(mask) {
+		inner[i] = mask[i]&&!inner[i]
+	}
+	return inner
+}
+
+// One line of the exact distance transform: d[x] = min over q of f[q]+(x-q)^2.
+fn _transform(n: int, f, d, start: [long], sites: [int]) {
+	var count = 0
+	for q in 0..n {
+		if f[q]==INFINITE { continue }
+		let x = long(q)
+		var bound: long = 0
+		while count>0 {
+			let p = sites[count-1]
+			let y = long(p)
+			let num = f[q]+x*x-f[p]-y*y
+			let den = 2*(x-y)
+			bound = num/den
+			if num%den>0 { bound++ }
+			if bound>start[count-1] { break }
+			count--
+		}
+		if count==0 { bound = 0 }
+		if bound>=n { continue }
+		sites[count] = q
+		start[count] = bound
+		count++
+	}
+	var k = 0
+	for x in 0..n {
+		if count==0 {
+			d[x] = INFINITE
+			continue
+		}
+		while k+1<count&&start[k+1]<=x { k++ }
+		let delta = long(x-sites[k])
+		d[x] = f[sites[k]]+delta*delta
+	}
+}
+
+// The exact squared straight-line distance to the nearest seed; INFINITE without seeds.
+fn squared_distance(width, height: int, seeds: [bool]) -> [long]? {
+	if !valid(width, height, len(seeds)) { return none }
+	let field = array(len(seeds), INFINITE)
+	for i in 0..len(seeds) {
+		if seeds[i] { field[i] = 0 }
+	}
+	let side = max(width, height)
+	let f = array(side, INFINITE)
+	let d = array(side, INFINITE)
+	let start = array(side, INFINITE)
+	let sites = array(side, 0)
+	for y in 0..height {
+		for x in 0..width { f[x] = field[y*width+x] }
+		_transform(width, f, d, start, sites)
+		for x in 0..width { field[y*width+x] = d[x] }
+	}
+	for x in 0..width {
+		for y in 0..height { f[y] = field[y*width+x] }
+		_transform(height, f, d, start, sites)
+		for y in 0..height { field[y*width+x] = d[y] }
+	}
+	return field
+}
+
+// Squared distance to the nearest cell of the other kind, negative inside the mask.
+fn signed_squared_distance(width, height: int, mask: [bool]) -> [long]? {
+	let out = squared_distance(width, height, mask)?
+	let inside = squared_distance(width, height, map(mask, m => !m))?
+	for i in 0..len(mask) {
+		if mask[i] { out[i] = -inside[i] }
+	}
+	return out
+}
+
+// Spreads the values of `source` through passable cells and takes `loss` at each step; the largest value wins.
+// It stops after `iterations` steps, at most 256, or when nothing changes. Blocked cells are 0.
+fn propagate(width, height: int, passable: [bool], source: [u32], loss: long, iterations: int, mode: Connectivity) -> [u32]? {
+	if !valid(width, height, len(passable))||len(source)!=len(passable) { return none }
+	if loss<0||iterations<0||iterations>MAX_ITERATIONS { return none }
+	var a = copy(source)
+	for i in 0..len(a) {
+		if !passable[i] { a[i] = 0 }
+	}
+	var b = copy(a)
+	let near = array(8, 0)
+	for pass in 0..iterations {
+		var changed = false
+		for u in 0..len(a) {
+			var best = a[u]
+			if passable[u] {
+				for i in 0..neighbors_into(width, height, u, mode, near) {
+					best = max(best, a[near[i]]-loss)
+				}
+			}
+			if best!=a[u] { changed = true }
+			b[u] = best
+		}
+		if !changed { break }
+		let t = a
+		a = b
+		b = t
+	}
+	return a
+}
+
+// Seeded watershed. Each cell takes the label of the seed with the lowest pass to it, then the fewest steps,
+// then the smallest label. Seeds keep their label; blocked and unreachable cells are 0.
+// None if a seed is blocked, repeated or has label 0.
+fn watershed(width, height: int, elevation: [int], passable: [bool], seeds: [Seed], mode: Connectivity) -> [u32]? {
+	if !valid(width, height, len(elevation))||len(passable)!=len(elevation) { return none }
+	let labels: [u32] = array(len(elevation), 0)
+	let fixed = array(len(elevation), false)
+	// The best way to a cell so far: its highest point, then steps and label as one number.
+	let pass = array(len(elevation), INFINITE)
+	let rest = array(len(elevation), INFINITE)
+	let queue = collections.heap[u128]()
+	for s in seeds {
+		if s.cell<0||s.cell>=len(elevation)||s.label==0 { return none }
+		if !passable[s.cell]||fixed[s.cell] { return none }
+		fixed[s.cell] = true
+		pass[s.cell] = elevation[s.cell]
+		rest[s.cell] = s.label
+		push(queue, _entry(pass[s.cell], rest[s.cell], s.cell))
+	}
+	let near = array(8, 0)
+	while len(queue)>0 {
+		let entry = pop(queue)??0
+		let u = int(entry&0x3FFFF)
+		let way = long((entry>>18)&0x3FFFFFFFFFFFF)
+		let high = long(entry>>68)-2147483648
+		if high!=pass[u]||way!=rest[u] { continue }
+		labels[u] = way&0xFFFFFFFF
+		for i in 0..neighbors_into(width, height, u, mode, near) {
+			let v = near[i]
+			if !passable[v]||fixed[v] { continue }
+			let h = max(high, long(elevation[v]))
+			let r = way+0x100000000
+			if h<pass[v]||h==pass[v]&&r<rest[v] {
+				pass[v] = h
+				rest[v] = r
+				push(queue, _entry(h, r, v))
+			}
+		}
+	}
+	return labels
+}
+
+// Sorts by height, steps, label and cell: 32, 18, 32 and 18 bits.
+fn _entry(high, way: long, cell: int) -> u128 {
+	return (u128(high+2147483648)<<68)|(u128(way)<<18)|u128(cell)
+}
+
+fn _mask(rows: [str]) -> [bool] {
+	let out: [bool] = []
+	for row in rows {
+		for c in row { push(out, c=='#') }
+	}
+	return out
+}
+
+fn _row(xs: [int]?) -> str {
+	if let v = xs { return join(map(v, x => str(x)), " ") }
+	return "none"
+}
+
+fn _rows(width: int, mask: [bool]?) -> str {
+	if let m = mask {
+		let cells = join(map(m, x => _sign(x)), "")
+		return join(map(range(0, len(m)/width), y => cells[y*width..(y+1)*width]), "/")
+	}
+	return "none"
+}
+
+fn _sign(on: bool) -> str {
+	if on { return "#" }
+	return "."
+}
+
+fn _longs(xs: [long]?) -> str {
+	if let v = xs { return join(map(v, x => str(x)), " ") }
+	return "none"
+}
+
+fn _labels(xs: [u32]?) -> str {
+	if let v = xs { return join(map(v, x => str(x)), " ") }
+	return "none"
+}
+
+test "distance goes around walls" {
+	let open = _mask(["###", "..#", "###"])
+	assert _row(distance(3, 3, open, [0]))=="0 1 2 -1 -1 3 6 5 4"
+	assert _row(distance(3, 3, open, [0, 6, 3]))=="0 1 2 -1 -1 3 0 1 2"
+	assert _row(distance(3, 3, open, []))=="-1 -1 -1 -1 -1 -1 -1 -1 -1"
+}
+
+test "wrong input gives none" {
+	let open = array(6, true)
+	assert _row(distance(3, 3, open, []))=="none"
+	assert _row(distance(3, 2, open, [6]))=="none"
+	assert _row(distance(3, 2, open, [-1]))=="none"
+	assert _row(components(0, 0, [], Four))=="none"
+	assert _row(components(4097, 1, array(4097, true), Four))=="none"
+	assert _row(flood_fill(3, 2, open, 6, Four))=="none"
+	assert _rows(3, morphology(3, 2, open, Dilate, 257, Four))=="none"
+	assert _labels(propagate(3, 2, open, array(6, 1), -1, 1, Four))=="none"
+	assert _labels(watershed(3, 2, array(6, 0), open, [Seed { cell: 1, label: 0 }], Four))=="none"
+}
+
+test "parts of a mask" {
+	let mask = _mask(["#.#", ".#.", "#.#"])
+	assert _row(components(3, 3, mask, Four))=="0 -1 2 -1 4 -1 6 -1 8"
+	assert _row(components(3, 3, mask, Eight))=="0 -1 0 -1 0 -1 0 -1 0"
+	assert _row(flood_fill(3, 3, mask, 0, Eight))=="0 4 2 6 8"
+	assert _row(flood_fill(3, 3, mask, 1, Eight))==""
+}
+
+test "grow, shrink, boundary" {
+	let dot = _mask(["...", ".#.", "..."])
+	assert _rows(3, morphology(3, 3, dot, Dilate, 1, Four))==".#./###/.#."
+	assert _rows(3, morphology(3, 3, dot, Dilate, 1, Eight))=="###/###/###"
+	assert _rows(3, morphology(3, 3, array(9, true), Erode, 1, Four))==".../.#./..."
+	assert _rows(3, boundary(3, 3, array(9, true), Four))=="###/#.#/###"
+}
+
+test "squared distances" {
+	assert _longs(squared_distance(4, 2, _mask(["#...", "...."])))=="0 1 4 9 1 2 5 10"
+	assert _longs(signed_squared_distance(4, 1, _mask(["##.."])))=="-4 -1 1 4"
+	assert squared_distance(1, 1, [false])?[0]==INFINITE
+}
+
+test "propagation loses value at each step" {
+	let out = propagate(4, 1, _mask(["##.#"]), [10, 0, 0, 7], 3, 9, Four)
+	assert _labels(out)=="10 7 0 7"
+}
+
+test "watershed meets at the ridge" {
+	let seeds = [Seed { cell: 0, label: 5 }, Seed { cell: 4, label: 9 }]
+	assert _labels(watershed(5, 1, [0, 1, 8, 2, 0], array(5, true), seeds, Four))=="5 5 5 9 9"
+	assert _labels(watershed(5, 1, [0, 1, 8, 2, -3], _mask(["##.##"]), seeds, Four))=="5 5 0 9 9"
+}

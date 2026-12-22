@@ -55,7 +55,8 @@ Repeat the comparisons on a quiet machine on the exact release commit.
 
 ## Also in 1.0 (owner, 18 Dec, 13:43 UTC): tag waits for these
 
-- [ ] **Beat or tie the best rival in every benchmark** (confirmed by the owner on 21 Dec). Run `python3 bench/losses.py --require-first --allow-ties` before tagging.
+- [ ] **Beat or tie the best rival in every benchmark**: a goal, no longer a condition of the tag (the owner, 22 Dec: rows
+      still lost go to 1.1 and are reported with a reason). `python3 bench/losses.py --require-first --allow-ties` checks it.
       Check each table's main result, each chart's baseline and both Fledge builds for channels.
       A difference up to 3% of the larger magnitude counts as a tie. Report every gap in bench/LOSSES.md.
       No benchmark-specific shortcuts or weaker checks. Keep workloads and result validation equivalent.

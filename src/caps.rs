@@ -106,10 +106,10 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("fs", "_read", READ),
     ("fs", "_text _error _last_errno _system _line _next_line _lines_close _null _read_failed _files_close _files_next _file", 0),
     ("http", "_send _open _serve _start", NET),
-    ("http", "_read _stream_error _close _start_error _port _stop", 0),
+    ("http", "_read _stream_error _close _keep _start_error _port _stop", 0),
     ("image", "_load", READ),
     ("image", "_write", WRITE),
-    ("image", "_decode _encode _buf_w _buf_h _buf_len _buf_take _resize _gray _paste _crop _fill _is_null \
+    ("image", "_decode _encode _encode_small _buf_w _buf_h _buf_len _buf_take _resize _gray _paste _crop _fill _is_null \
         _error", 0),
     ("inflate", "_new _free _null _is_null _guess _all _step _copy _used _made _status _text _exact _into_text", 0),
     ("js", "*", FFI),
@@ -129,7 +129,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("postgres", "PQstatus PQfinish PQerrorMessage PQexec PQprepare PQexecPrepared PQresultStatus \
         PQresultErrorMessage PQclear PQntuples PQnfields PQfname PQftype PQgetvalue PQgetisnull \
         PQcmdTuples PQlibVersion _null _is_null _params _param _params_free _one _allow _batch _result _was_reset _results_free \
-        _slots _take _give _find _number _mark _forget _all_closed _hold _resume _keep \
+        _slots _take _give _find _number _mark _forget _all_closed _hold _resume _keep _conn_is _keep_pool \
         PQsendQuery PQsendQueryPrepared PQsetSingleRowMode _chunks PQgetResult", 0),
     ("process", "_cd", READ),
     ("process", "_run", PROCESS),
@@ -149,7 +149,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         sqlite3_changes64 sqlite3_last_insert_rowid sqlite3_libversion free _null _is_null _transient _keep \
         _dup _blank _copy _allow _limited sqlite3_limit _cache_get _cache_put _cache_take _cache_pop \
         sqlite3_get_autocommit sqlite3_set_last_insert_rowid db_new db_gen db_free c_enter c_leave leave_row leave_insert cache_at changes row_other db_handle \
-        db_cache db_row db_last rows_new rows_gen rows_st late", 0),
+        db_cache db_row db_last rows_new rows_gen rows_st late db_keep", 0),
     ("terminal", "_isatty _color_on _size _raw _strip _progress write set_color key", 0),
     ("time", "now monotonic sleep make duration _offset _split _format _parse", 0),
     ("unicode", "_len _width _change _starts _codes is_letter is_digit is_space", 0),
@@ -163,7 +163,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         _text _error _native_kind _native_ptr _pixel_size _resized time", 0),
     ("zip", "zip_open _is_link", READ),
     ("zip", "_mkdir", WRITE),
-    ("zip", "zlibVersion deflateInit2_ deflate deflateEnd _zsize _stream \
+    ("zip", "zlibVersion deflateInit2_ deflate deflateEnd _zsize _stream _gzip_room _gzip \
         _feed _out_room _out_text _room _room_text _fread _msg _stream_free _copy _drop _in_place _is_null zip_close zip_discard \
         zip_strerror zip_error_init_with_code zip_error_strerror zip_error_fini zip_get_num_entries \
         zip_get_name zip_name_locate zip_stat_index zip_fopen_index zip_fread zip_fclose \

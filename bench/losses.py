@@ -296,7 +296,8 @@ Each row compares Fledge with the best other language in that table. The main co
 tables, the best available run or interpreter value for scripting, and direct Metal where both shader paths appear.
 See the separate counts below for each mode. A fast build can win while release loses.
 
-For 1.0, run `python3 bench/losses.py --require-first --allow-ties`. Every comparison must win or tie.
+`python3 bench/losses.py --require-first --allow-ties` checks the goal that every comparison wins or ties. Since the owner's
+decision of 22 Dec it is no longer a condition of the 1.0 tag: rows still lost go to 1.1 and keep a reason here.
 A tie includes equality and either narrow result, up to 3% of the larger magnitude as in `marks.py`.
 Program sizes tie when they take as many pages of 16 KB (macOS on ARM64), as in `marks.py`. C#, C# AOT, Java and
 Kotlin are measured with their runtime and compared with the static Fledge build; the rest with Fledge built with

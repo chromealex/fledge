@@ -40,7 +40,8 @@ pub enum Ty {
     /// has (bits of CONS). Never reaches a backend: instances replace it by real types.
     Param(usize, u8),
     /// a task, channel, mutex or atomic (spec/concurrency.md): kind (TASK, CHAN, MUTEX, ATOMIC) and what it
-    /// holds (Void for `task` and `atomic`). Only in the checker: src/conc.rs makes it a Ptr for the backends.
+    /// holds (Void for `task` and `atomic`). For the backends src/conc.rs leaves only the kind, with Void, and makes a job
+    /// graph and a shared_ptr a Ptr. The others count their references (`counted`).
     Handle(u8, Box<Ty>),
     /// type of an expression that already produced an error
     Err,
@@ -464,6 +465,9 @@ pub struct Ext {
     pub ret: Ty,
     /// the str parameters whose length comes as the next parameter (src/check.rs, see `inline::in_place`)
     pub sized: Vec<bool>,
+    /// `ret` is a struct that C returns by value, laid out as C lays out its fields (src/cret.rs, spec/interop.md);
+    /// in a standard module or an embedded host a struct is the address of its fields instead
+    pub by_value: bool,
 }
 /// What `link` lines and standard modules need from C, for the backends.
 #[derive(Clone, Debug, Default)]
@@ -736,6 +740,10 @@ impl Ty {
     /// Held in memory as a pointer: texts, arrays, maps, structs, enums with values, functions, C pointers.
     pub fn is_pointer(&self) -> bool {
         matches!(self, Ty::Str | Ty::Ptr | Ty::Obj | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Fn(..) | Ty::Enum(_, 0) | Ty::Handle(..))
+    }
+    /// A task, channel, mutex, atomic, atomics or ring: a region that keeps one owns a reference (tn_handle in runtime.c).
+    pub fn counted(&self) -> bool {
+        matches!(self, Ty::Handle(k, _) if !matches!(*k, GRAPH | SHARED_PTR))
     }
     /// How the runtime reads this in memory: the TN_ constants in runtime.c.
     pub fn kind(&self) -> i64 {

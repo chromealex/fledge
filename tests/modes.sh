@@ -615,6 +615,31 @@ none FDG2005 'fn main() {
 	for i in 0..3000 { unchecked { t += 1000000 } }
 	print(t)
 }'
+# a loop that a break or continue may end early: the sum is not known (tools/rangefuzz.py found this one)
+none FDG2005 'fn main() {
+	var n = 0
+	for i in -2147483648..3 {
+		n += 1
+		if n > 36 { break }
+	}
+	print(n)
+}'
+none FDG2005 'fn main() {
+	var n = 0
+	for i in 0..3000 {
+		if i > 2 { continue }
+		n += 1000000
+	}
+	print(n)
+}'
+code FDG2005 'fn main() {
+	var n = 0
+	for i in 0..3000 {
+		n += 1000000
+		for j in 0..3 { if j > 1 { break } }
+	}
+	print(n)
+}'
 none FDG2106 'fn main() {
 	for i in 0..len(args()) { if unchecked(i+2147483647) > 0 { print(i) } }
 }' lint

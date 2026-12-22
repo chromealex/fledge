@@ -1,5 +1,7 @@
 # json: reading and writing JSON
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 `use json`. Reads straight into your structs, or into `json.Value` when the shape is not known.
 
 | Call | Result |
@@ -9,6 +11,7 @@
 | `json.write(x)` | x as JSON in one line, without spaces; x of any type that `read` takes, or a `T?` |
 | `json.pretty(x)` | the same with two spaces of indent, one item per line |
 | `json.get(v, key)` | the value under `key` of an object, else `Null` |
+| `v[key]` | `json.get(v, key)`: `Null` for a missing key and for a value that is no object |
 | `json.at(v, i)` | item `i` of an array, else `Null` |
 | `json.items(v)` | the items of an array, else `[]` |
 | `json.number_of(v)`, `json.str_of(v)` | the number or text of `v`, else `0.0` or `""` |

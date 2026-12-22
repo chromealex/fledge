@@ -6,10 +6,12 @@ the owner's decisions, what waits on the owner, the rules, and how to resume. Ol
 - The plan: `release-1.0-rev2/` (RELEASE-1.0.md, ROADMAP-1.0.md, ACCEPTANCE.json). Where it contradicts this file, the
   owner's decisions here win.
 - The work queue, with one line for each branch that waits: `~/Projects/fledge-wt/QUEUE.md` on the owner's Mac.
-- **The tag waits until every benchmark comparison is won or tied** (the owner, 21 Dec). The rest of the work can be
-  ready for a tag on 3 to 5 January: all work in main by 28 Dec, then the freeze, final benchmarks and CI on the frozen
-  commit, 24 hours of random tests without a finding, the evidence and the readiness report, the owner's yes.
-  On 21 Dec the tables had 553 lost rows of 1,216 (bench/LOSSES.md); no date for the tag until they shrink.
+- **The tag stays on 3 to 5 January; what is not ready goes to 1.1** (the owner, 22 Dec: «Срок - давай сделаем что можем
+  без сдвига, остальное в 1.1»). Winning or tying every benchmark row is no longer a condition of the tag; lost rows are
+  reported with a reason (417 of 1,228 on 22 Dec). Risky changes (compiler, runtime, memory, object layout, maps) in main
+  by the end of 28 Dec, all other work by the end of 30 Dec; then only repairs, the freeze, final benchmarks and CI on the
+  frozen commit, 24 hours of random tests and 4 hours of http and websocket, the evidence and the readiness report, the
+  owner's yes.
   The release is a git tag only: nothing is signed, notarized or published.
 
 ## Scope change on 20 Dec
@@ -116,7 +118,7 @@ than main, and main keeps building.
 | Handles in servers that run for long | 22 Dec |
 | Objects kept by Objective-C callbacks | before the freeze |
 | Intel Mac: texture tables fail on CI's virtual GPU; one part of the tests fails and hangs, the test is not known yet | before the freeze |
-| Win or tie every row that is still lost (`bench/losses.py --require-first --allow-ties`); a reason for each gap meanwhile | before the freeze |
+| Win or tie as many lost rows as possible; a reason for each gap (`bench/losses.py`) | 28 Dec (risky changes), 30 Dec |
 | `std` moves to internal/, then the freeze, bench/final.sh, CI, 24 h of random tests, evidence, readiness report | 29 Dec to 2 Jan |
 
 ## Current preview limits
@@ -135,12 +137,13 @@ than main, and main keeps building.
 
 ## Stable and experimental
 
-`spec/stability.md` is the list (the owner agreed on 19 Dec; the page came with batch 5). Stable: the core of the language,
-errors, functions, strings, numbers, generics, values, globals, the tools and most standard modules. Threads (`parallel`,
+`spec/stability.md` is the list (the owner agreed on 19 Dec; the page came with batch 5). On 22 Dec the owner narrowed it:
+only the core of the language is stable (SPEC.md, errors, functions, short, streams, strings, numbers, generics, values,
+globals, compatibility); the tools, all standard modules, licenses and the C ABI are experimental in 1.0. Threads (`parallel`,
 `spawn`, channels, `mutex`, `atomic`) stay preview (experimental) in 1.0, decided 21 Dec; stable in 1.x after the
 complete sharing check and the runs on 1 to 128 threads. Experimental: `freeze`, rings, atomic arrays, job graphs, value structs, interfaces,
 contracts, the C interface, packages and permissions, conditional code, shaders, `checked`/`unchecked`, and the modules
-marked so in the list. The exported C ABI must pass stage 07 before its preview mark changes.
+marked so in the list. The exported C ABI keeps its number check; a change gives a new number.
 `tests/stability.py` keeps the marks of the pages the same. When threads become stable: set the row `concurrency` to stable,
 take out its row of what may change, the mark in spec/concurrency.md and "(*experimental*)" in README.md.
 
@@ -151,7 +154,8 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
   compile error that shows both ways.
 - `checked`/`unchecked`: all of it in 1.0. Memory in frames that the system calls moved into 1.0 on 20 Dec.
 - The goal for agents: no mistakes at all.
-- Before 1.0, beat or tie the best rival in every benchmark comparison. Run `python3 bench/losses.py --require-first --allow-ties`.
+- Before 1.0, beat or tie the best rival in as many benchmark comparisons as possible (a goal since 22 Dec, not a condition of
+  the tag). `python3 bench/losses.py --require-first --allow-ties` checks it.
   A difference of at most 3% of the larger magnitude counts as a tie. Report the reason for every remaining gap.
   Use the main mode of each table, the baseline of each chart and both builds for channels.
   The same tolerance applies to memory against C and Rust and to token counts against every rival.
@@ -171,11 +175,11 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
 ## The owner's decisions of 21 Dec
 
 - Release = git tag only: no signed or notarized binaries and no publication; notarytool and changes to the live fledge-index are not needed.
-- Benchmarks: the rule of 18 Dec stays; the tag waits until every comparison is won or tied (corrected on 21 Dec).
+- Benchmarks: since 22 Dec the tag no longer waits until every comparison is won or tied; lost rows go to 1.1 with a reason.
 - WARP, software renderers and phone emulators are enough; no Windows PC with a GPU and no Intel Mac with its own GPU.
 - The third step of memory (loops that call function values, replacing inside a called function) is in 1.0.
 - Threads: left to us; they stay preview in 1.0 and become stable in 1.x after the sharing check and 128 threads.
-- No own ChaCha20; encryption stays libsodium. C ABI 1 is frozen. The short forms of spec/short.md are in 1.0.
+- No own ChaCha20; encryption stays libsodium. C ABI 1 stays and is checked, but is experimental in 1.0 (22 Dec: a change gives a new number). The short forms of spec/short.md are in 1.0.
 - @verify (Z3) goes to 1.1, on claude/verify.
 
 ## Plan for 1.1
@@ -191,7 +195,8 @@ The trial on `claude/selfhost-probe` stays separate. Do not merge it into 1.0.
   compile errors. The fix for two exported types of one name is in main.
 - Shaders: 1,034 of 1,039 blocks use only features Fledge has, 5 are left out by decision. 64 are ported and valid, 25
   compared with the originals on Metal.
-- The engine's repository is read-only, and its code never goes into this repository.
+- The engine's repository is read-only. Its algorithm libraries, rewritten in Fledge, may go into this repository with the
+  MIT author line (owner, 22 Dec): packages/. All other code of the engine stays out.
 
 ## Waiting on the owner
 
@@ -218,5 +223,5 @@ The trial on `claude/selfhost-probe` stays separate. Do not merge it into 1.0.
 - Final random tests: `python3 tools/difffuzz/final.py prepare --commit HASH`, then
   `caffeinate -is python3 tools/difffuzz/final.py run`.
 - Release: RELEASE-1.0.md, "Release itself". With the owner's yes, push the tag v1.0.0 and check its release run
-  (`release_evidence.py check --tag v1.0.0`). Its draft job checks again that every benchmark is won
-  or tied; the draft is not published.
+  (`release_evidence.py check --tag v1.0.0`). Its draft job attaches the standings of the benchmarks
+  (bench/losses.py); the draft is not published.

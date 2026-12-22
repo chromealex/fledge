@@ -5,12 +5,15 @@
 #
 # GitHub has few macOS machines, so a branch gets the macOS and iOS jobs only when asked: with [macos] in the message
 # of the last commit of a push, or `gh workflow run ci.yml --ref BRANCH`, where -f systems=linux (windows, macos) takes
-# the jobs of one system. main always has them all. tools/ci_jobs.py decides, and the job `jobs of this run` says it.
+# the jobs of one system. On main a push has all jobs but those of Intel Macs, which wait an hour or more for a machine:
+# they run every 4 hours (schedule). tools/ci_jobs.py decides, and the job `jobs of this run` says it.
 name: ci
 on:
   push:
     branches: [main, rev2, "claude/**"]
   pull_request:
+  schedule:
+    - cron: "17 */4 * * *" # the jobs of Intel Macs on main
   workflow_dispatch:
     inputs:
       systems:
@@ -19,9 +22,10 @@ on:
         options: [all, linux, windows, macos]
         default: all
 concurrency:
-  # a branch: a push takes the place of the run before it, and a run for one system stands beside it. main: no run waits for another as a whole, as one job that
-  # waits for a Mac would hold back Linux and Windows too; there each job has a group (see `group` below)
-  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && github.run_id || inputs.systems != 'all' && inputs.systems || '' }}
+  # a branch: a push takes the place of the run before it, and a run for one system stands beside it. main: a run that
+  # has started always ends, and of the pushes meanwhile only the newest waits (GitHub cancels the older waiting one),
+  # so every run tests one commit whole. The schedule and a run started by hand have groups of their own.
+  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.event_name == 'push' && 'push' || github.event_name == 'schedule' && 'intel' || github.run_id) || inputs.systems != 'all' && inputs.systems || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   plan:
@@ -29,10 +33,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      # The end of the name of each job's concurrency group. Pushes to main share it: a job that has started always
-      # finishes, and of the pushes meanwhile GitHub keeps only the newest waiting. A run on main that someone asked
-      # for (proof for a release) has groups of its own, so that no push takes its place.
-      group: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && 'main' || github.run_id }}
+      # The end of the name of each job's concurrency group: that of the run, as the whole run waits (concurrency above)
+      group: ${{ github.run_id }}
       test: ${{ steps.plan.outputs.test }}
       test-macos: ${{ steps.plan.outputs.test-macos }}
       install: ${{ steps.plan.outputs.install }}
@@ -59,7 +61,7 @@ jobs:
     concurrency:
       group: test-${{ matrix.name }}-${{ needs.plan.outputs.group }}
     runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm","windows-arm64":"windows-11-arm","windows-arm64-std":"windows-11-arm","windows-arm64-graphics":"windows-11-arm"}')[matrix.name] || 'windows-latest' }}
-    timeout-minutes: 45
+    timeout-minutes: 60 # linux-x86-64 took 46 minutes on 22 Dec, when tests/memory.sh reached its 900 s
     strategy:
       fail-fast: false
       matrix:
@@ -80,11 +82,23 @@ jobs:
         with:
           rust: 'true'
           libs: 'true'
+      # the same C libraries on Windows x64 (UCRT64: the MSYS2 of the image has no MINGW64 packages any more);
+      # tools/win_test_libs.sh puts only their DLLs on PATH
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        if: runner.os == 'Windows' && runner.arch == 'X64' && env.PART != 'graphics'
+        with:
+          msystem: UCRT64
+          release: false
+          update: true # the package list of the image may be old
+          install: mingw-w64-ucrt-x86_64-libzip mingw-w64-ucrt-x86_64-libsodium
       - name: Rust for MinGW (Windows x64)
         if: runner.os == 'Windows' && runner.arch == 'X64'
         run: |
-          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
-          rustup default stable-x86_64-pc-windows-gnu
+          # the version of rust-toolchain.toml with the GNU host; the file alone would choose MSVC
+          t=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-pc-windows-gnu
+          rustup toolchain install "$t" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$t" >> "$GITHUB_ENV"
           # the tests call python3; Windows may only have `python` (or a stub of the Store under that name)
           python3 --version || { mkdir -p ~/bin && printf '#!/bin/sh\nexec python "$@"\n' > ~/bin/python3 && cygpath -w ~/bin >> "$GITHUB_PATH"; }
       - uses: Swatinem/rust-cache@v2
@@ -96,7 +110,11 @@ jobs:
               # growth.sh exercises both zip and inflate. The SDK only provides zlib.
               brew list --versions libzip >/dev/null 2>&1 || brew install libzip
               ;;
-            Windows) echo "zlib is not installed on Windows: no test links it"; which gcc; gcc --version ;;
+            Windows)
+              which gcc; gcc --version
+              # libzip, libsodium and libpq with their DLLs; the PostgreSQL of the x64 image ($PGBIN) for the server
+              [ "$PART" = graphics ] || bash tools/win_test_libs.sh "${{ steps.msys2.outputs.msys2-location }}"
+              ;;
           esac
       - name: build
         id: build
@@ -109,8 +127,10 @@ jobs:
         if: matrix.name == 'linux-x86-64'
         working-directory: editors/vscode
         run: npm ci --ignore-scripts --omit=dev && echo "FLEDGE_TEST_JSONRPC=1" >> "$GITHUB_ENV"
+      # macOS: stopped 5 minutes before its job, so that tests.log, whose last "run" line names what hung, is kept
       - name: tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: ${{ runner.os == 'macOS' && 55 || 300 }}
         run: FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh 2>&1 | tee tests.log
       # the log as a file too: a runner that hangs later never uploads the logs of its steps (seen on Intel Macs)
       - uses: actions/upload-artifact@v4
@@ -324,7 +344,8 @@ jobs:
     if: ${{ !cancelled() && needs.test-macos.result != 'cancelled' && needs.plan.outputs.install-macos != '[]' }}
     concurrency:
       group: install-macos-${{ matrix.name }}-${{ needs.plan.outputs.group }}
-    runs-on: macos-latest
+    # a clean Mac of each processor: the Intel archive was installed only by release.yml before
+    runs-on: ${{ matrix.name == 'macos-arm64' && 'macos-latest' || 'macos-15-intel' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false

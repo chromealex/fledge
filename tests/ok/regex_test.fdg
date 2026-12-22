@@ -164,3 +164,10 @@ test "linear time where backtracking is not" {
 
 fn main() {
 }
+
+test "count, sum and map over a scan: one pass, without find_all" {
+	let s = "a1 b22 c333"
+	assert count(regex.scan(@"\d+", s), m => len(m.text)>1)==2
+	assert sum(regex.scan(@"[a-z](\d+)", s), m => long(m.groups[1]))==356
+	assert len(map(regex.scan(@"\d+", s), m => m.start))==3
+}

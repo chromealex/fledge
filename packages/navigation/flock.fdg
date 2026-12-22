@@ -1,0 +1,122 @@
+// Groups that fly or swim in three dimensions: `use navigation/flock`. For a flat world leave y at 0.
+// All values must be finite.
+
+value struct Vec {
+	x, y, z: f64
+}
+
+fn +(a, b: Vec) -> Vec {
+	return Vec { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+}
+
+fn -(a, b: Vec) -> Vec {
+	return Vec { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+}
+
+fn *(a: Vec, k: f64) -> Vec {
+	return Vec { x: a.x*k, y: a.y*k, z: a.z*k }
+}
+
+fn /(a: Vec, k: f64) -> Vec {
+	return Vec { x: a.x/k, y: a.y/k, z: a.z/k }
+}
+
+fn vec(x, y, z: f64) -> Vec {
+	return Vec { x: x, y: y, z: z }
+}
+
+fn length(a: Vec) -> f64 {
+	return sqrt(a.x*a.x+a.y*a.y+a.z*a.z)
+}
+
+fn _unit(a: Vec) -> Vec {
+	let l = length(a)
+	if l>0.0 { return a/l }
+	return a
+}
+
+value struct Bird {
+	place, velocity: Vec
+}
+
+// How far a bird looks and how much each wish counts.
+value struct Rules {
+	sight: f64 // it sees the others this far
+	room: f64 // and keeps this far from them
+	apart, align, together: f64 // away from close ones, the same velocity, to the middle of those it sees
+	seek: f64 // to its goal
+	avoid: f64 // the push given by the caller
+	most: f64 // the largest acceleration
+}
+
+fn rules() -> Rules {
+	return Rules { sight: 8.0, room: 3.0, apart: 3.0, align: 1.0, together: 0.5, seek: 2.0, avoid: 6.0, most: 20.0 }
+}
+
+// The acceleration of bird i among `others`, the indices of those it may see (i itself does not count).
+// `push` leads away from walls and the like; it is zero where there are none.
+fn steer(birds: [Bird], i: int, others: [int], goal, push: Vec, r: Rules) -> Vec {
+	let me = birds[i]
+	var apart = vec(0.0, 0.0, 0.0)
+	var velocity = apart
+	var middle = apart
+	var n = 0.0
+	for j in others {
+		let d = me.place-birds[j].place
+		let l = length(d)
+		if j==i||l>r.sight { continue }
+		n += 1.0
+		velocity += birds[j].velocity
+		middle += birds[j].place
+		if l>=r.room { continue }
+		if l>0.0 {
+			apart += d/l*((r.room-l)/r.room)
+		} else if j<i { apart.x += 1.0 } else { apart.x -= 1.0 }
+	}
+	var out = apart*r.apart+_unit(goal-me.place)*r.seek+push*r.avoid
+	if n>0.0 { out += (velocity/n-me.velocity)*r.align*0.25+_unit(middle/n-me.place)*r.together }
+	let l = length(out)
+	if l>r.most { return out*(r.most/l) }
+	return out
+}
+
+// The place in a formation behind or beside a leader that looks in the direction `forward` (y up, no roll):
+// `offset` is x to its right, y above it and z ahead of it. A leader that looks straight up or down has its right at +x;
+// a zero direction is +z.
+fn slot(leader, forward, offset: Vec) -> Vec {
+	var f = _unit(forward)
+	if length(f)==0.0 { f = vec(0.0, 0.0, 1.0) }
+	let flat = sqrt(f.x*f.x+f.z*f.z)
+	var x = 0.0
+	var z = 1.0
+	if flat>0.0 {
+		x = f.x/flat
+		z = f.z/flat
+	}
+	let up = offset.y*flat+offset.z*f.y
+	let ahead = offset.z*flat-offset.y*f.y
+	return leader+vec(offset.x*z+ahead*x, up, ahead*z-offset.x*x)
+}
+
+// ---- Tests ----
+
+fn _near(a: Vec, x, y, z: f64) -> bool {
+	return length(a-vec(x, y, z))<0.000001
+}
+
+test "steer" {
+	let still = vec(0.0, 0.0, 0.0)
+	let birds = [Bird { place: still, velocity: still }, Bird { place: vec(1.5, 0.0, 0.0), velocity: vec(0.0, 4.0, 0.0) }, Bird { place: still, velocity: still }]
+	assert _near(steer(birds, 0, [], vec(0.0, 0.0, 9.0), still, rules()), 0.0, 0.0, 2.0)
+	assert _near(steer(birds, 0, [0, 1], still, still, rules()), -1.0, 1.0, 0.0)
+	assert _near(steer(birds, 0, [], still, vec(0.0, 9.0, 0.0), rules()), 0.0, 20.0, 0.0)
+	assert steer(birds, 0, [2], still, still, rules()).x==-3.0&&steer(birds, 2, [0], still, still, rules()).x==3.0
+}
+
+test "slot" {
+	let o = vec(0.0, 0.0, 0.0)
+	assert _near(slot(o, vec(0.0, 0.0, 5.0), vec(1.0, 2.0, 3.0)), 1.0, 2.0, 3.0)
+	assert _near(slot(o, vec(2.0, 0.0, 0.0), vec(1.0, 2.0, 3.0)), 3.0, 2.0, -1.0)
+	assert _near(slot(o, vec(0.0, 1.0, 0.0), vec(1.0, 2.0, 3.0)), 1.0, 3.0, -2.0)
+	assert _near(slot(o, o, vec(1.0, 2.0, 3.0)), 1.0, 2.0, 3.0)
+}

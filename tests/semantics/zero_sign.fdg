@@ -1,0 +1,28 @@
+// The sign of zero (spec/numbers.md): 1/x shows it, inf for 0.0 and -inf for -0.0, in every mode.
+use math
+fn sign(x: f64) -> str = 1.0/x>0.0 ? "+" : "-"
+
+fn sign32(x: f32) -> str = f32(1.0)/x>f32(0.0) ? "+" : "-"
+
+fn main() {
+	let z = 0.0
+	let n = -0.0
+	print($"literals {sign(z)} {sign(n)} equal {z==n}")
+	print($"negate {sign(-z)} {sign(-n)} subtract {sign(0.0-z)} {sign(0.0-n)} {sign(n-0.0)}")
+	print($"add {sign(n+n)} {sign(n+z)} {sign(z+n)} multiply {sign(n*1.0)} {sign(n*-1.0)} {sign(-1.0*z)}")
+	print($"divide {sign(n/2.0)} {sign(z/-2.0)} {sign(-1.0/1e308/1e308)}")
+	print($"abs {sign(abs(n))} sqrt {sign(math.sqrt(n))} floor {sign(floor(n))} floor small {sign(floor(-0.25))}")
+	print($"min {sign(min(n, z))} {sign(min(z, n))} max {sign(max(n, z))} {sign(max(z, n))}")
+	print($"sum {sign(sum([n, n], x => x))}")
+	let xs = [z, n, z, n]
+	sort(xs)
+	print($"sort keeps the order {sign(xs[0])}{sign(xs[1])}{sign(xs[2])}{sign(xs[3])}")
+	print($"text {n} {z} {str(n)} {f64("-0.0")} {sign(f64("-0.0"))} {sign(f64("-0"))}")
+	print($"f32 {sign32(f32(n))} {sign32(f32(-1e-60))} {sign32(-f32(0.0))}")
+	print($"int {int(n)} {long(n)} {int(-0.5)} {sign(f64(0))}")
+	var s = n
+	for i in 0..3 {
+		s += n
+	}
+	print($"loop {sign(s)} {s}")
+}

@@ -169,6 +169,28 @@ test "streams" {
 	http.stop(s)
 }
 
+fn opens_stream(url: str, keep: bool) -> http.Stream! {
+	let st = http.open(http.request("GET", url))?
+	if keep { http.keep(st) }
+	return st
+}
+
+// one place of 256 for each stream: more than that would fail if those that tasks left open stayed
+test "a stream that a task opens is closed when the task is over, unless kept" {
+	let s = http.start(0, handle)?
+	for _ in 0..300 { assert wait(spawn opens_stream(base(s)+"/big?n=10", false))?.status==200 }
+	let st = wait(spawn opens_stream(base(s)+"/big?n=1000000", true))?
+	var n = 0
+	while true {
+		let p = http.read(st)?
+		if p=="" { break }
+		n += len(p)
+	}
+	http.close(st)
+	assert n==1000000
+	http.stop(s)
+}
+
 // a long body comes in parts of limited size, whole and in order, also when the reader is slow
 fn t_long_stream() -> ! {
 	let s = http.start(0, handle)?

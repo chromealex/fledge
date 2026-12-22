@@ -98,7 +98,7 @@ struct Opts {
 static DATA: Mutex<Option<Data>> = Mutex::new(None);
 static OPTS: Mutex<Option<Opts>> = Mutex::new(None);
 
-pub const USAGE: &str = "fledge profile [-o OUT] [--text] [--seconds N] FILE [ARGS]: OUT ending in .json is for speedscope.app, another one has folded stacks for flame graphs";
+pub const USAGE: &str = "fledge profile [-o OUT] [--text] [--seconds N] FILE [ARGS]: OUT ending in .trace.json is for the Chrome trace viewer and Perfetto, another .json for speedscope.app, another one has folded stacks for flame graphs";
 /// Take the options of `fledge profile` out of the arguments, up to the file; what is left runs as `fledge run`.
 pub fn options(args: &mut Vec<std::ffi::OsString>) -> Result<(), String> {
     if !WORKS {
@@ -319,6 +319,59 @@ fn speedscope(v: &Named, title: &str) -> String {
     )
 }
 
+/// The trace event format of the Chrome trace viewer (chrome://tracing, ui.perfetto.dev): the stacks merged into one
+/// tree, each call as long as all its samples, in the order of the sorted stacks; times in microseconds.
+fn trace(v: &Named) -> String {
+    struct Node<'a> {
+        name: &'a str,
+        ns: u64,
+        kids: Vec<usize>,
+    }
+    let mut t = vec![Node { name: "", ns: 0, kids: vec![] }];
+    for (s, ns) in v {
+        let mut at = 0;
+        t[0].ns += ns;
+        for n in s {
+            let k = match t[at].kids.iter().find(|k| t[**k].name == n.as_str()) {
+                Some(k) => *k,
+                None => {
+                    t.push(Node { name: n, ns: 0, kids: vec![] });
+                    let k = t.len() - 1;
+                    t[at].kids.push(k);
+                    k
+                }
+            };
+            t[k].ns += ns;
+            at = k;
+        }
+    }
+    let mut ev = vec![
+        "{\"name\":\"process_name\",\"ph\":\"M\",\"pid\":1,\"tid\":1,\"args\":{\"name\":\"Fledge\"}}".to_string(),
+        "{\"name\":\"thread_name\",\"ph\":\"M\",\"pid\":1,\"tid\":1,\"args\":{\"name\":\"all threads\"}}".to_string(),
+    ];
+    // (node, start in ns); a node's children start where it starts, one after the other
+    let mut todo = vec![(0, 0u64)];
+    while let Some((k, start)) = todo.pop() {
+        let n = &t[k];
+        if k > 0 {
+            ev.push(format!(
+            "{{\"name\":{},\"cat\":\"fledge\",\"ph\":\"X\",\"pid\":1,\"tid\":1,\"ts\":{:.3},\"dur\":{:.3}}}",
+            esc(n.name),
+            start as f64 / 1000.0,
+            n.ns as f64 / 1000.0
+            ));
+        }
+        let mut at = start;
+        let mut kids = vec![];
+        for c in &n.kids {
+            kids.push((*c, at));
+            at += t[*c].ns;
+        }
+        todo.extend(kids.into_iter().rev());
+    }
+    format!("{{\"traceEvents\":[\n{}\n],\"displayTimeUnit\":\"ms\",\"otherData\":{{\"exporter\":\"Fledge\"}}}}\n", ev.join(",\n"))
+}
+
 /// The result of `fledge profile`: the files of `-o`, and the last line of standard error. Once.
 /// `fledge run` calls it too: on Windows the end of a Rust program does not run what `atexit` was given.
 pub fn report() {
@@ -332,7 +385,14 @@ pub fn report() {
     let v = named(&d.stacks, &|f| d.funcs[f as usize].name.clone());
     let mut wrong = String::new();
     for o in &d.opts.out {
-        let text = if o.ends_with(".json") { speedscope(&v, &d.files.last().map_or(String::new(), |f| f.1.clone())) } else { folded(&v) };
+        let text = if o.ends_with(".trace.json") {
+            trace(&v)
+        } else if o.ends_with(".json") {
+            // the file of the program: the first one that is not a standard module
+            speedscope(&v, &d.files.iter().find(|f| !f.2).map_or(String::new(), |f| f.1.clone()))
+        } else {
+            folded(&v)
+        };
         if let Err(e) = std::fs::write(o, text) {
             wrong = format!(",\"error\":{}", esc(&format!("cannot write {o}: {e}")));
         }

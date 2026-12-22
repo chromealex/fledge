@@ -1,5 +1,7 @@
 # Licences: what a program built with Fledge has to carry
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Fledge is under the MIT licence. You may sell programs built with it and keep their source closed. Some of what
 is compiled into a program asks that its notice goes along. Put the texts where users can find them: a file next
 to the program, an "About" window, or the page of a web app.
@@ -10,6 +12,8 @@ own notice: the file `LICENSE`. On top of that, by the modules it uses, also thr
 | Uses | Contains | Has to carry |
 |---|---|---|
 | `image`, `window` | stb_image, stb_image_write | nothing: public domain, chosen over MIT |
+| `image`, `window` | libdeflate (reads PNG files) | its MIT notice |
+| `zip` (`zip.compress`) | libdeflate (makes gzip) | its MIT notice |
 | `audio` | miniaudio | nothing: public domain, chosen over MIT-0 |
 | `unicode` | tables from the Unicode Character Database | the Unicode licence |
 | `vk` | bindings made from the Vulkan registry | the Khronos notice (MIT) |

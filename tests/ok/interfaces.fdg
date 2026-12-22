@@ -308,6 +308,41 @@ test "device interface" {
 	assert !supports_texture_views(devs[1])
 }
 
+// a result of Self? on a value of the interface: the value inside, or none
+interface Halving {
+	fn halved(a: Self) -> Self?
+	fn twice(a: Self) -> [Self]
+}
+
+struct Even {
+	n: int
+}
+
+impl Halving for Even {
+	fn halved(a: Even) -> Even? {
+		if a.n%2==1 {
+			return none
+		}
+		return Even { n: a.n/2 }
+	}
+	fn twice(a: Even) -> [Even] = [a, a]
+}
+
+test "Self? through an interface" {
+	let h: Halving = Even { n: 4 }
+	var got = 0
+	if let x = halved(h) {
+		match x {
+			Even(e) => { got = e.n }
+			_ => {}
+		}
+	}
+	assert got==2
+	let o: Halving = Even { n: 3 }
+	assert halved(o)==none
+	assert len(twice(Even { n: 1 }))==2
+}
+
 fn main() {
 	let shapes: [Shape] = [Circle { r: 2.0 }, Rect { w: 3.0, h: 1.5 }]
 	for s in shapes {

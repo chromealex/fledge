@@ -1,0 +1,130 @@
+// The same for boxes of cells in three dimensions: `use grid/volume`.
+// A cell is (z*height+y)*width+x, counted from zero.
+const MAX_SIDE = 4096
+const MAX_CELLS = 1048576
+
+// Neighbours that share a face; also an edge; also a corner.
+enum Around { Six, Eighteen, TwentySix }
+
+struct Box {
+	width, height, depth: int
+}
+
+// Whether a box of this size is allowed and has `cells` cells.
+fn valid(b: Box, cells: int) -> bool {
+	if b.width<1||b.height<1||b.depth<1 { return false }
+	if b.width>MAX_SIDE||b.height>MAX_SIDE||b.depth>MAX_SIDE { return false }
+	let layer = b.width*b.height
+	return layer<=MAX_CELLS&&b.depth<=MAX_CELLS/layer&&cells==layer*b.depth
+}
+
+// Writes the neighbours of a cell to `out`, which has room for 26, and gives their number.
+fn neighbors_into(b: Box, cell: int, mode: Around, out: [int]) -> int {
+	let x = cell%b.width
+	let y = cell/b.width%b.height
+	let z = cell/(b.width*b.height)
+	var most = 3
+	if mode==Around.Six { most = 1 }
+	if mode==Around.Eighteen { most = 2 }
+	var n = 0
+	for dz in -1..2 {
+		if z+dz<0||z+dz>=b.depth { continue }
+		for dy in -1..2 {
+			if y+dy<0||y+dy>=b.height { continue }
+			for dx in -1..2 {
+				let axes = abs(dx)+abs(dy)+abs(dz)
+				if axes==0||axes>most||x+dx<0||x+dx>=b.width { continue }
+				out[n] = ((z+dz)*b.height+y+dy)*b.width+x+dx
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// Steps to the nearest seed through the cells of the mask; -1 where there is no way.
+fn distance(b: Box, mask: [bool], seeds: [int], mode: Around) -> [int]? {
+	if !valid(b, len(mask))||any(seeds, s => s<0||s>=len(mask)) { return none }
+	let steps = array(len(mask), -1)
+	let queue: [int] = []
+	for s in seeds {
+		if mask[s]&&steps[s]<0 {
+			steps[s] = 0
+			push(queue, s)
+		}
+	}
+	let near = array(26, 0)
+	for u in queue {
+		for i in 0..neighbors_into(b, u, mode, near) {
+			let v = near[i]
+			if mask[v]&&steps[v]<0 {
+				steps[v] = steps[u]+1
+				push(queue, v)
+			}
+		}
+	}
+	return steps
+}
+
+// The cells connected to a seed, in ascending order; none of them if the seed is not in the mask.
+fn flood_fill(b: Box, mask: [bool], seed: int, mode: Around) -> [int]? {
+	let steps = distance(b, mask, [seed], mode)?
+	return filter(range(0, len(steps)), i => steps[i]>=0)
+}
+
+// Labels the connected parts of a mask. The label is the smallest cell of the part, -1 outside the mask.
+fn components(b: Box, mask: [bool], mode: Around) -> [int]? {
+	if !valid(b, len(mask)) { return none }
+	let labels = array(len(mask), -1)
+	let queue = array(len(mask), 0)
+	let near = array(26, 0)
+	for root in 0..len(mask) {
+		if !mask[root]||labels[root]>=0 { continue }
+		labels[root] = root
+		queue[0] = root
+		var head = 0
+		var tail = 1
+		while head<tail {
+			for i in 0..neighbors_into(b, queue[head], mode, near) {
+				let v = near[i]
+				if mask[v]&&labels[v]<0 {
+					labels[v] = root
+					queue[tail] = v
+					tail++
+				}
+			}
+			head++
+		}
+	}
+	return labels
+}
+
+fn _row(xs: [int]?) -> str {
+	if let v = xs { return join(map(v, x => str(x)), " ") }
+	return "none"
+}
+
+test "steps by kind of neighbour" {
+	let b = Box { width: 2, height: 2, depth: 2 }
+	let all8 = array(8, true)
+	assert _row(distance(b, all8, [0], Six))=="0 1 1 2 1 2 2 3"
+	assert _row(distance(b, all8, [0], Eighteen))=="0 1 1 1 1 1 1 2"
+	assert _row(distance(b, all8, [0], TwentySix))=="0 1 1 1 1 1 1 1"
+}
+
+test "parts that touch at a corner" {
+	let b = Box { width: 2, height: 2, depth: 2 }
+	let mask = map(range(0, 8), i => i==0||i==7)
+	assert _row(components(b, mask, Eighteen))=="0 -1 -1 -1 -1 -1 -1 7"
+	assert _row(components(b, mask, TwentySix))=="0 -1 -1 -1 -1 -1 -1 0"
+	assert _row(flood_fill(b, mask, 7, TwentySix))=="0 7"
+	assert _row(flood_fill(b, mask, 1, TwentySix))==""
+}
+
+test "wrong input gives none" {
+	let b = Box { width: 2, height: 2, depth: 2 }
+	assert _row(components(b, array(7, true), Six))=="none"
+	assert _row(distance(b, array(8, true), [8], Six))=="none"
+	assert _row(flood_fill(b, array(8, true), -1, Six))=="none"
+	assert !valid(Box { width: 4096, height: 4096, depth: 4096 }, 0)
+}

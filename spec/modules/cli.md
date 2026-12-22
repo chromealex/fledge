@@ -1,5 +1,7 @@
 # cli: options and help for command-line programs
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 `use cli`. Declare the options, then parse the program's arguments; `--help` comes for free.
 
 | Call | Result |

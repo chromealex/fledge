@@ -751,6 +751,9 @@ fn get(v: Value, key: str) -> Value {
 	}
 }
 
+// `v["key"]`: the same as get(v, "key"), so Null for a key that is missing and for a value that is no object.
+fn [](v: Value, key: str) -> Value = get(v, key)
+
 // Item `i` of an array, else Null.
 fn at(v: Value, i: int) -> Value {
 	match v {
