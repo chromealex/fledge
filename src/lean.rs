@@ -11,6 +11,10 @@ use std::collections::{HashMap, HashSet};
 /// src/lift.rs), and the helpers of random (`any_items` in src/check.rs), math (src/inline.rs) and objc (modules.rs).
 const MADE: &[&str] = &["next", "stop", "ended", "err", "_index", "_shuffle", "_sel_lit", "_sin2", "_cos2", "_sin2f", "_cos2f"];
 
+/// Words of every program: types and keywords. They need a function of this name, but not `put_int` or `long_in`; the
+/// code that the compiler writes for json and others has the whole names.
+const COMMON: &[&str] = &["int", "long", "str", "bool", "f32", "f64", "u8", "u16", "u32", "u64", "i8", "i16", "in", "of", "from", "at", "end", "key"];
+
 /// A part of a file that the lexer reads: from, to, and the line of its start.
 pub type Part = (usize, usize, usize);
 
@@ -52,6 +56,11 @@ fn words<'a>(text: &'a str, mut add: impl FnMut(&'a str)) {
     }
 }
 
+/// Whether `word` stands in `text`, not only as a part of a longer name.
+pub fn has_word(text: &str, word: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').any(|w| w == word)
+}
+
 /// A file: the text up to its end, the offset and line after its `use` lines, and whether it is a standard module.
 pub struct Source<'a> {
     pub text: &'a str,
@@ -85,7 +94,9 @@ pub fn needed(files: &[Source]) -> Vec<Option<Vec<Part>>> {
             };
             by.entry(n).or_default().push((k, j));
             for (at, _) in n.match_indices('_').filter(|x| x.0 + 1 < n.len()) {
-                by.entry(&n[at + 1..]).or_default().push((k, j));
+                if !COMMON.contains(&&n[at + 1..]) {
+                    by.entry(&n[at + 1..]).or_default().push((k, j));
+                }
             }
         }
     }
@@ -156,7 +167,7 @@ mod tests {
 
     #[test]
     fn drops_the_rest() {
-        let (all, few) = (check("use json\nprint(1)\n", false).unwrap(), check("use json\nprint(1)\n", true).unwrap());
+        let (all, few) = (check("use time\nprint(1)\n", false).unwrap(), check("use time\nprint(1)\n", true).unwrap());
         assert!(few.funcs.len() * 2 < all.funcs.len(), "{} of {}", few.funcs.len(), all.funcs.len());
     }
 }

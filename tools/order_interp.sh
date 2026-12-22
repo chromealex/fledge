@@ -27,9 +27,7 @@ runs = {}
 for f in sys.argv[2:]:
     for i in dict.fromkeys(bisect.bisect_left(at, int(l, 16)) for l in open(f)):
         runs.setdefault(i, []).append(f)
-for i in sorted(runs, key=lambda i: -len(runs[i])):
-    # equal functions lie at one address under several names
-    for a, n in syms[i:bisect.bisect_right(at, at[i])]:
-        print(n)
+# equal functions lie at one address under several names, and one name can stand for several local functions
+print(*dict.fromkeys(n for i in sorted(runs, key=lambda i: -len(runs[i])) for _, n in syms[i:bisect.bisect_right(at, at[i])]), sep="\n")
 PY
 echo "tools/fledge-interp.order: $(wc -l < tools/fledge-interp.order) functions"
