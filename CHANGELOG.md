@@ -11,10 +11,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 ### Install
 
 - Prebuilt archives for macOS (arm64, x64), Linux (x64, arm64; glibc 2.34 or newer) and Windows (x64, arm64; 10 or newer),
-  each with a SHA-256 checksum. `fledge` is one file: the runtime, the standard modules and the spec pages are inside it.
-- Prebuilt archives for macOS (arm64, x64), Linux (x64, arm64; glibc 2.34 or newer) and Windows x64 (10 or newer), each with a
-  SHA-256 checksum. The runtime, the standard modules and the spec pages are inside `fledge`. On macOS and Linux a second file,
-  `fledge-interp`, goes to `libexec`: `fledge run --interpret` starts it by itself and so takes less memory.
+  each with a SHA-256 checksum. The runtime, the standard modules and the spec pages are inside `fledge`. On macOS and Linux a
+  second file, `fledge-interp`, goes to `libexec`: `fledge run --interpret` starts it by itself and so takes less memory.
 - EXPERIMENTAL: for C and C++ programs that run Fledge inside them, an archive `fledge-embed-TARGET` with `libfledge.a`,
   `fledge.h`, an example and the command that builds it.
 - `install.sh` (`curl -fsSL .../install.sh | sh`) and `install.ps1` (`irm .../install.ps1 | iex`) download a release,
