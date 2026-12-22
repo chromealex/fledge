@@ -38,6 +38,8 @@ pub struct Sum {
     /// after `same` (OLD, the parameters, the result, then the captured values); and whether memory is stored into it
     caps: Vec<u32>,
     cap_writes: Vec<bool>,
+    /// it stores into what a captured value holds (not only into the captured value)
+    pub(crate) cap_deep: bool,
 }
 
 impl Sum {
@@ -568,6 +570,7 @@ impl<'a> Walk<'a> {
             if s.caps.len() != v.len() {
                 // no summary of the captured values: nothing is known
                 self.joined(v, OLD);
+                self.wild |= s.cap_deep;
                 continue;
             }
             let base = s.same.len() as u32;
@@ -599,7 +602,7 @@ impl<'a> Walk<'a> {
         match &x.k {
             EK::Closure(g, _) => {
                 let s = self.sum(*g);
-                self.wild |= s.wild || s.writes.contains(&true);
+                self.wild |= s.wild || s.writes.contains(&true) || s.cap_deep;
             }
             EK::Array(v) => v.iter().for_each(|x| self.parallel(x)),
             _ => {}
@@ -719,7 +722,7 @@ fn ext(h: &Holds, f: &Func, wild: bool, ours: bool) -> Sum {
         let to = if ours { v.first().map_or(OLD, |i| *i as u32 + 1) } else { OLD };
         v.iter().for_each(|i| same[i + 1] = to);
     }
-    Sum { same, writes: vec![wild; n], wild, caps: vec![], cap_writes: vec![] }
+    Sum { same, writes: vec![wild; n], wild, caps: vec![], cap_writes: vec![], cap_deep: false }
 }
 
 fn function(h: &Holds, sums: &[Sum], f: &Func, own: &Ids, wild: bool, caps_mine: bool, on: bool) -> (Sum, Classes, Vec<usize>) {
@@ -750,7 +753,9 @@ fn function(h: &Holds, sums: &[Sum], f: &Func, own: &Ids, wild: bool, caps_mine:
     let all: Vec<u32> = roots.iter().chain(&cap_roots).copied().collect();
     let caps: Vec<u32> = cap_roots.iter().map(|r| all.iter().position(|x| x == r).unwrap() as u32).collect();
     let cap_written: Vec<u32> = std::mem::take(&mut w.cap_written).into_iter().map(|n| w.root(n)).collect();
-    let cap_writes: Vec<bool> = cap_roots.iter().map(|r| cap_written.contains(r)).collect();
+    let cap_writes: Vec<bool> = cap_roots.iter().map(|r| cap_written.contains(r) || written.contains(r)).collect();
+    // stores into what a captured value holds: a caller that has no use for `cap_writes` takes them as stores into older data
+    let cap_deep = cap_roots.iter().any(|r| written.contains(r));
     let older = &roots[..=n as usize];
     let wild = w.wild || written.contains(&OLD) || !on && !written.iter().all(|r| older.contains(r));
     // number the classes
@@ -774,5 +779,5 @@ fn function(h: &Holds, sums: &[Sum], f: &Func, own: &Ids, wild: bool, caps_mine:
         c.at.insert(e, k);
     }
     c.tree = w.tree;
-    (Sum { same, writes, wild, caps, cap_writes }, c, w.used)
+    (Sum { same, writes, wild, caps, cap_writes, cap_deep }, c, w.used)
 }
