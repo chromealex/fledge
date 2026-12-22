@@ -1560,8 +1560,13 @@ TN_COLD TN_FAR void *tn_alloc_slow(int64_t n) {
         tn_text_made(record);
         return p;
     }
-    tn_chunk *c = tn_loaning ? 0 : tn_spare; // the spare chunks of this thread may be large ones
-    if (c) tn_spare = c->before;
+    // In a loan only a spare chunk of up to 1 MB with room for n: what a loop in the same part gave back. The other
+    // spare chunks of this thread may be large ones.
+    tn_chunk **at = &tn_spare;
+    if (tn_loaning)
+        while (*at && ((*at)->end - (char *)*at > (1 << 20) || (*at)->end - (char *)(*at + 1) < n)) at = &(*at)->before;
+    tn_chunk *c = *at;
+    if (c) *at = c->before;
     else if (tn_lib_check && !tn_loaning) c = tn_lib_chunk();
     else {
         // the second chunk is large; after a small first one (of a message, see tn_arena_small) 1 MB. A loan grows
