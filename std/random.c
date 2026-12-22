@@ -7,7 +7,13 @@
 #include <string.h>
 #include <stdlib.h>
 #include <time.h>
+#ifdef _WIN32 // MinGW's sched_yield is in winpthread, which a program without threads does not link
+__declspec(dllimport) int __stdcall SwitchToThread(void);
+#define rn_yield() SwitchToThread()
+#else
 #include <sched.h>
+#define rn_yield() sched_yield()
+#endif
 #if defined(__linux__)
 #include <sys/random.h>
 #endif
@@ -46,7 +52,7 @@ static uint64_t rn_mix(uint64_t *x) {
     z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
     return z ^ (z >> 31);
 }
-static void rn_lock(void) { while (__atomic_exchange_n(&fdg_random_lock, 1, __ATOMIC_ACQUIRE)) sched_yield(); }
+static void rn_lock(void) { while (__atomic_exchange_n(&fdg_random_lock, 1, __ATOMIC_ACQUIRE)) rn_yield(); }
 static void rn_unlock(void) { __atomic_store_n(&fdg_random_lock, 0, __ATOMIC_RELEASE); }
 
 // The program got threads (the thread that started the first keeps fdg_random_s: runtime.c, tn_mt_now).
