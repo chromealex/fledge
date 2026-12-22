@@ -388,8 +388,24 @@ struct Walk<'a> {
     conditional: HashMap<*const Expr, (*const Stmt, usize)>,
     /// every `pop` and `remove`, as a site whose value is the call
     takes: Vec<Site<'a>>,
+    /// the loops of regions of calls (regions.rs)
+    regions: HashSet<*const Stmt>,
 }
 
+/// The loops of regions of calls in a body (regions.rs)
+fn region_loops(b: &[Stmt]) -> HashSet<*const Stmt> {
+    fn go(b: &[Stmt], out: &mut HashSet<*const Stmt>) {
+        for s in b {
+            if crate::regions::is_region(s) {
+                out.insert(s);
+            }
+            blocks(s).into_iter().for_each(|b| go(b, out));
+        }
+    }
+    let mut out = HashSet::new();
+    go(b, &mut out);
+    out
+}
 /// The loops of a body that only keep through stores: (loop, condition, body, those stores and calls)
 type Could<'a> = (*const Stmt, Option<&'a Expr>, &'a [Stmt], Vec<usize>);
 fn could<'a>(facts: &Facts, b: &'a [Stmt], out: &mut Vec<Could<'a>>) {
@@ -422,7 +438,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     if loops.is_empty() && !takes {
         return Keep::default();
     }
-    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], twice: HashSet::new(), born: HashSet::new(), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![] };
+    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], twice: HashSet::new(), born: HashSet::new(), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![], regions: region_loops(&f.body) };
     w.block(&f.body, &mut vec![]);
     // variables made by this run of the function: their data is as old as their declaration
     let own = own_vars(&f.body);
@@ -1372,12 +1388,30 @@ impl<'a> Walk<'a> {
     fn made(&self, e: &Expr) -> bool {
         self.new_value(e, 0) && movable(self.p, &e.ty)
     }
+    /// What a call gives back when its function makes all of it (`links::Sum::new_result`), or a part of that which
+    /// a `match` takes out (`?`)
+    fn new_result(&self, e: &Expr) -> bool {
+        match &e.k {
+            EK::Call(_, _, _, Callee::User(g)) => self.p.funcs[*g].ext.is_none() && self.facts.links.sums[*g].new_result(),
+            EK::Match(m) => {
+                self.new_result(&m.on)
+                    && m.arms.iter().all(|a| {
+                        (a.body.is_empty() || a.value.is_none()) && a.value.as_ref().is_none_or(|x| var(x).is_some_and(|v| a.binds.iter().any(|b| b.1 == v)))
+                    })
+            }
+            _ => false,
+        }
+    }
     fn new_value(&self, e: &Expr, depth: usize) -> bool {
         new_value(self.p, self.facts.values(), e, depth)
     }
     /// Is a value stored from keep loop `l` safe in the arena below it? Also one that the round made (`made`).
     fn keepable(&self, e: &Expr, l: *const Stmt) -> bool {
-        self.keeps_as_is(e, l) || self.made(e) || shallow_copy(e).is_some_and(|(source, _)| self.old(source, l))
+        self.keeps_as_is(e, l) || self.made(e) || self.region_made(e, l) || shallow_copy(e).is_some_and(|(source, _)| self.old(source, l))
+    }
+    /// In a region of a call (`regions.rs`): what the call gives back when its function makes all of it
+    fn region_made(&self, e: &Expr, l: *const Stmt) -> bool {
+        self.regions.contains(&l) && self.new_result(e) && movable(self.p, &e.ty)
     }
     fn keeps_as_is(&self, e: &Expr, l: *const Stmt) -> bool {
         // a str is copied, an objc.id gets a reference of the older arena (tn_keep_obj)
@@ -1473,7 +1507,7 @@ impl<'a> Walk<'a> {
     }
 }
 /// A value that a call or expression makes new in its round, with no part that other data can reach (see `Walk::made`)
-fn new_value(p: &Prog, values: &Vals, e: &Expr, depth: usize) -> bool {
+pub(crate) fn new_value(p: &Prog, values: &Vals, e: &Expr, depth: usize) -> bool {
     let one = |t: &Ty| *t == Ty::Str || plain(t, values);
     if depth > 20 {
         return false;
@@ -1522,6 +1556,10 @@ fn new_value(p: &Prog, values: &Vals, e: &Expr, depth: usize) -> bool {
         EK::Call(_, _, _, Callee::User(g)) => {
             let mut of = HashSet::new();
             let f = &p.funcs[*g];
+            // a constructor such as `fn new_part() -> Part { return Part { n: 0, m: {} } }`
+            if f.ext.is_none() && matches!(&f.body[..], [Stmt { k: SK::Return(Some(v)), .. }] if new_value(p, values, v, depth + 1)) {
+                return true;
+            }
             if f.ext.is_some() || !one_place(p, &e.ty, true, &mut of) {
                 return false;
             }

@@ -80,6 +80,12 @@ Memory is given back by regions, never one value at a time:
 - **Texts of one variable.** `var t = ""` (or another short literal), then only `t += x` and `len(t)`, then one
   `trim(t)`, `upper(t)`, `lower(t)` or `replace(t, ..)` as its last use in a later statement of the same block: that
   call changes the text in its own buffer when it is long, as it does for what `read_file` gives.
+- **Regions of calls.** `let a = f(x)` or `let a = f(x)?` in a block, where `f` calls `read_file` itself and gives
+  back data (not a number or a text): the call runs in a region of its own, and when it returns, what it gave back
+  moves out of the region and the rest is freed (src/regions.rs). It moves only when the function makes all of it:
+  no parameter, older data or C code can reach it (src/links.rs, `Sum::new_result`); else the call stays as it was.
+  A function of `parallel for` counts as making what it stores into the values that it captured, and the caller
+  sees which of them it stores into. See tests/memory/call_region.fdg and bench/flagship (785 → 524 MB).
 - **Returns from keep loops.** A `return` inside keep loops ends their arenas when the value is a number, a
   plain value, a text (copied below them first), data from outside them, `{}`, or an array, struct or enum value
   written in the `return` itself with numbers and texts in it (made below them). The last is also what `?` and
