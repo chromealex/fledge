@@ -31,6 +31,14 @@ void tn_thread_end(void) {}
 void tn_fn_keep(void *f) { (void)f; }
 void tn_fn_drop(void *f) { (void)f; }
 const char *tn_guarded(void (*f)(void *), void *arg) { f(arg); return 0; }
+int32_t tn_wait_fd(int64_t fd, int32_t want, int64_t ms) { (void)fd; (void)want; (void)ms; abort(); }
+void *tn_loop_begin(void *u, int32_t (*w)(void *, void *, int64_t, int32_t), void (*n)(void *, void *, int64_t, int32_t), void (*k)(void *)) { (void)u; (void)w; (void)n; (void)k; return 0; }
+void tn_loop_end(void) {}
+int32_t tn_loop_run(void (*f)(void *), void *arg) { f(arg); return 1; }
+void tn_loop_event(void *co, int64_t fd, int32_t got, int32_t err) { (void)co; (void)fd; (void)got; (void)err; }
+int64_t tn_loop_turn(int64_t most) { return most; }
+int64_t tn_loop_asleep(void) { return 0; }
+int32_t tn_loop_fds(void **at, int64_t *fd, int32_t *want) { (void)at; (void)fd; (void)want; return 0; }
 // capabilities (spec/permissions.md): everything is allowed here
 int32_t tn_caps_limited(void) { return 0; }
 void tn_cap_path(const char *path, int32_t how) { (void)path; (void)how; }

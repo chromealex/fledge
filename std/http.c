@@ -215,6 +215,7 @@ static __attribute__((unused)) void nc_join(nc_thread t) { pthread_join(t, 0); }
 #include <sys/sysctl.h>
 #elif !defined(_WIN32)
 #include <sys/epoll.h>
+#include <sys/eventfd.h>
 #endif
 
 // ---- the runtime, as std/*.c sees it (see the end of src/runtime.c) ----
@@ -226,6 +227,17 @@ void tn_thread_lost(void);
 void tn_thread_init(void);
 void tn_thread_end(void);
 const char *tn_guarded(void (*f)(void *), void *arg);
+// coroutines and waiting, see "event loops of modules" there
+enum { H_READ = 1, H_WRITE = 2 }; // TN_WAIT_READ, TN_WAIT_WRITE
+int32_t tn_wait_fd(int64_t fd, int32_t want, int64_t ms);
+int32_t tn_can_wait(void);
+void *tn_loop_begin(void *u, int32_t (*watch)(void *, void *, int64_t, int32_t), void (*unwatch)(void *, void *, int64_t, int32_t), void (*wake)(void *));
+void tn_loop_end(void);
+int32_t tn_loop_run(void (*f)(void *), void *arg);
+void tn_loop_event(void *co, int64_t fd, int32_t got, int32_t err);
+int64_t tn_loop_turn(int64_t most);
+int64_t tn_loop_asleep(void);
+int32_t tn_loop_fds(void **at, int64_t *fd, int32_t *want);
 void *tn_module_text(const char *s, int64_t n);
 void *tn_module_struct(int64_t n);
 void *tn_module_map(void);
@@ -796,6 +808,7 @@ static __thread h_buf m_tl[4];
 H_SMALL static h_buf m_take(int i) { h_buf b = m_tl[i]; b.n = 0; m_tl[i] = (h_buf){0}; return b; }
 H_SMALL static void m_give(h_buf *b, int i) {
     if (b->cap > (1 << 20)) { free(b->p); *b = (h_buf){0}; } // a large message does not stay
+    free(m_tl[i].p); // another request of this thread may have left one there while this one waited
     m_tl[i] = *b;
 }
 H_SMALL static void h_b64(h_buf *o, const unsigned char *s, size_t n) {
@@ -1099,10 +1112,7 @@ H_SMALL static void m_close(m_conn *c, int polite) {
 static int m_wait(m_conn *c, int want) {
     int64_t left = c->deadline - m_ms();
     if (left <= 0) return 0;
-    struct pollfd p = { 0 };
-    p.fd = c->fd;
-    p.events = (short)(want == -3 ? POLLOUT : POLLIN);
-    return nc_poll(&p, 1, (int)(left > 60000 ? 60000 : left)) > 0 || m_ms() < c->deadline;
+    return tn_wait_fd(c->fd, want == -3 ? H_WRITE : H_READ, left > 60000 ? 60000 : left) > 0 || m_ms() < c->deadline;
 }
 static int m_write(m_conn *c, const char *p, size_t n) {
     while (n) {
@@ -1323,7 +1333,10 @@ H_SMALL static const char *m_send(const char *server, const char *user, const ch
     m_give(&cmd, 3);
     nc_quiet_off(&q);
     // a refusal leaves the connection usable (RSET comes first next time); a broken one is closed
-    if (ok || strcmp(last, "no answer from the server") != 0) m_kept = c;
+    if (ok || strcmp(last, "no answer from the server") != 0) {
+        m_close(m_kept, 1); // of a handler that sent a message while this one waited
+        m_kept = c;
+    }
     else m_close(c, 0);
     return err;
 }
@@ -1492,10 +1505,7 @@ static int hc_wait(m_conn *c, int want, volatile int *closed) {
         if (closed && __atomic_load_n(closed, __ATOMIC_RELAXED)) return 0;
         int64_t left = c->deadline - m_ms();
         if (left <= 0) return 0;
-        struct pollfd p = { 0 };
-        p.fd = c->fd;
-        p.events = (short)(want == -3 ? POLLOUT : POLLIN);
-        if (nc_poll(&p, 1, (int)(left > 1000 ? 1000 : left)) > 0) return 1;
+        if (tn_wait_fd(c->fd, want == -3 ? H_WRITE : H_READ, left > 1000 ? 1000 : left) > 0) return 1;
     }
 }
 // Up to n bytes: those read before, else from the socket, straight into p when n is large. >0, 0 at the end, -1 on
@@ -2007,7 +2017,13 @@ static void hc_end(h_call *c) {
 typedef void *h_handler;
 #define H_CALL(f, r) ((void *(*)(void *, void *)) * (void **)(f))((f), (r))
 enum { HC_IDLE, HC_HEAD, HC_BODY }; // what a connection waits for
+typedef struct h_worker h_worker;
 typedef struct h_conn {
+    h_worker *w;
+    int busy;               // a request of it runs, in a coroutine that may sleep: nobody else touches it
+    int held;               // something came meanwhile, or no coroutine was free: not watched until it is served again
+    int later;              // no coroutine was free
+    int unlisted;           // not in epoll while it is held
     int fd, closing, lingering, eof, paused, want_write, tls_write, watched_write, watched_read; // eof: no TLS close_notify
     int phase, continued;   // phase: HC_*; continued: 100 Continue was sent for this request
     int64_t since, seen;    // ms: when the phase began; when bytes last came or went
@@ -2017,11 +2033,11 @@ typedef struct h_conn {
     SSL *ssl;
     h_buf in, out;
     size_t out_at;
-    struct h_conn *prev, *next;
+    struct h_conn *prev, *next; // next also in h_worker.dead
     struct h_conn *late_prev, *late_next; // while lingering
 } h_conn;
 typedef struct h_server h_server;
-typedef struct {
+struct h_worker {
     h_server *srv;
     nc_thread t;
     int q;          // kqueue or epoll
@@ -2029,14 +2045,22 @@ typedef struct {
     struct pollfd *pf; // what WSAPoll waits for: the listening socket, the wake-up and the connections
     void **who;        // and for whom
     size_t pf_cap;
+    int nudge[2];      // ends the wait of the loop from another thread (h_nudge)
+#elif defined(__APPLE__)
+    struct kevent chg[32]; // what coroutines wait for: told to kqueue with the next wait
+    int nchg;
+#else
+    int nudge;         // eventfd
 #endif
+    int stopping, later; // later: how many connections have h_conn.later
+    h_conn *dead;   // closed in this turn of the loop, freed at its end: events of it may still come
     h_conn *conns;  // all open connections of this thread
     h_conn *late, *late_last; // the lingering ones, the oldest first
     int late_n;
     char date[64];  // Date header, made once a second
     time_t date_at;
     int64_t now;    // ms, once per turn of the loop
-} h_worker;
+};
 struct h_server {
     int fd, port, threads, wake[2];
     int stop; // read and written with __atomic
@@ -2472,7 +2496,7 @@ static void h_eof(h_conn *c, h_worker *w) { (void)w; c->closing = 1; }
 static int h_nonblock(int fd) { return nc_nonblock(fd); }
 // Tells kqueue or epoll what c waits for (on Windows the loop reads watched_* before each WSAPoll): reading unless paused, writing while answers wait.
 static void h_watch(h_worker *w, h_conn *c, int add) {
-    int rd = (!c->paused && !c->closing) || c->lingering, wr = c->want_write || c->tls_write;
+    int rd = !c->held && ((!c->paused && !c->closing) || c->lingering), wr = !c->held && (c->want_write || c->tls_write);
     if (!add && rd == c->watched_read && wr == c->watched_write) return;
 #ifdef __APPLE__
     struct kevent ev[2];
@@ -2484,7 +2508,9 @@ static void h_watch(h_worker *w, h_conn *c, int add) {
     (void)w;
 #else
     struct epoll_event ev = { .events = (rd ? EPOLLIN | EPOLLRDHUP : 0) | (wr ? EPOLLOUT : 0), .data.ptr = c };
-    epoll_ctl(w->q, add ? EPOLL_CTL_ADD : EPOLL_CTL_MOD, c->fd, &ev);
+    // epoll tells the end of a connection also without EPOLLIN, so one that is held is taken out
+    epoll_ctl(w->q, c->held ? EPOLL_CTL_DEL : add || c->unlisted ? EPOLL_CTL_ADD : EPOLL_CTL_MOD, c->fd, &ev);
+    c->unlisted = c->held;
 #endif
     c->watched_read = rd; c->watched_write = wr;
 }
@@ -2503,7 +2529,14 @@ static void h_close(h_worker *w, h_conn *c) {
         if (c->late_next) c->late_next->late_prev = c->late_prev; else w->late_last = c->late_prev;
         w->late_n--;
     }
-    h_conn_free(c);
+    if (c->later) w->later--;
+    c->w = 0;
+    c->next = w->dead;
+    w->dead = c;
+}
+static void h_bury(h_worker *w) {
+    for (h_conn *c = w->dead, *n; c; c = n) { n = c->next; h_conn_free(c); }
+    w->dead = 0;
 }
 // Writes what is waiting. 0 when the connection is to be closed.
 static int h_flush(h_worker *w, h_conn *c) {
@@ -2608,6 +2641,98 @@ static int h_event(h_worker *w, h_conn *c) {
     c->paused = 0;
     return h_serve_conn(w, c);
 }
+// The work of one event, in a coroutine: a handler that waits lets the other connections go on.
+static void h_job(void *u) {
+    h_conn *c = u;
+    h_worker *w = c->w;
+    int ok = h_event(w, c);
+    c->busy = 0;
+    if (!ok) { h_close(w, c); return; }
+    if (c->held) { c->held = 0; h_watch(w, c, 0); } // level-triggered: what came meanwhile is told again
+}
+static void h_run(h_worker *w, h_conn *c) {
+    if (c->busy || c->later) { // busy: it is served when the handler is done
+        if (!c->held) { c->held = 1; h_watch(w, c, 0); }
+        return;
+    }
+    c->busy = 1;
+    if (tn_loop_run(h_job, c) >= 0) return;
+    c->busy = 0;
+    c->later = c->held = 1;
+    w->later++;
+    h_watch(w, c, 0);
+}
+// those that found no coroutine, once some have ended
+static void h_run_later(h_worker *w) {
+    for (h_conn *c = w->conns, *n; c && w->later; c = n) {
+        n = c->next; // h_run may close c, and no other one
+        if (!c->later) continue;
+        c->later = 0; w->later--;
+        c->busy = 1;
+        if (tn_loop_run(h_job, c) >= 0) continue;
+        c->busy = 0; c->later = 1; w->later++;
+        return;
+    }
+}
+// What a coroutine waits for (tn_loop_begin). Its events carry its address with the lowest bit set.
+#define H_CO(co) ((void *)((uintptr_t)(co) | 1))
+#ifdef __APPLE__
+static void h_tell(h_worker *w) {
+    struct timespec none = { 0, 0 };
+    struct kevent ev[32]; // errors come here
+    int n = w->nchg ? kevent(w->q, w->chg, w->nchg, ev, 32, &none) : 0;
+    w->nchg = 0;
+    for (int i = 0; i < n; i++) {
+        if (!((uintptr_t)ev[i].udata & 1)) continue; // comes again: the others are level-triggered
+        int err = ev[i].flags & EV_ERROR ? (int)ev[i].data : 0;
+        tn_loop_event((void *)((uintptr_t)ev[i].udata & ~(uintptr_t)1), (int64_t)ev[i].ident, err ? -1 : ev[i].filter == EVFILT_WRITE ? H_WRITE : H_READ, err);
+    }
+}
+static int32_t h_co_watch(void *u, void *co, int64_t fd, int32_t want) {
+    h_worker *w = u;
+    if (w->nchg + 2 > 32) h_tell(w);
+    if (want & H_READ) EV_SET(&w->chg[w->nchg++], fd, EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, H_CO(co));
+    if (want & H_WRITE) EV_SET(&w->chg[w->nchg++], fd, EVFILT_WRITE, EV_ADD | EV_ONESHOT, 0, 0, H_CO(co));
+    return 1;
+}
+static void h_co_unwatch(void *u, void *co, int64_t fd, int32_t want) {
+    (void)co;
+    h_worker *w = u;
+    for (int i = 0; i < w->nchg; i++) if (w->chg[i].ident == (uintptr_t)fd) { h_tell(w); break; } // told first, then taken back
+    for (int bit = H_READ; bit <= H_WRITE; bit++) {
+        struct kevent ev;
+        if (!(want & bit)) continue;
+        EV_SET(&ev, fd, bit == H_READ ? EVFILT_READ : EVFILT_WRITE, EV_DELETE, 0, 0, 0);
+        kevent(w->q, &ev, 1, 0, 0, 0);
+    }
+}
+static void h_nudge(void *u) {
+    struct kevent ev;
+    EV_SET(&ev, 0, EVFILT_USER, 0, NOTE_TRIGGER, 0, ((h_worker *)u)->srv);
+    kevent(((h_worker *)u)->q, &ev, 1, 0, 0, 0);
+}
+#elif defined(_WIN32)
+static int32_t h_co_watch(void *u, void *co, int64_t fd, int32_t want) { (void)u; (void)co; (void)fd; (void)want; return 1; } // h_wsapoll asks for all of them
+static void h_co_unwatch(void *u, void *co, int64_t fd, int32_t want) { (void)u; (void)co; (void)fd; (void)want; }
+static void h_nudge(void *u) { nc_wake(((h_worker *)u)->nudge); }
+#else
+// An fd stays in epoll after its event, turned off by EPOLLONESHOT, so that the next wait needs one call; closing it
+// takes it out.
+static int32_t h_co_watch(void *u, void *co, int64_t fd, int32_t want) {
+    h_worker *w = u;
+    struct epoll_event ev = { .events = EPOLLONESHOT | (want & H_READ ? EPOLLIN | EPOLLRDHUP : 0) | (want & H_WRITE ? EPOLLOUT : 0), .data.ptr = H_CO(co) };
+    return epoll_ctl(w->q, EPOLL_CTL_MOD, (int)fd, &ev) == 0 || (errno == ENOENT && epoll_ctl(w->q, EPOLL_CTL_ADD, (int)fd, &ev) == 0);
+}
+static void h_co_unwatch(void *u, void *co, int64_t fd, int32_t want) {
+    (void)co; (void)want;
+    struct epoll_event ev = {0};
+    epoll_ctl(((h_worker *)u)->q, EPOLL_CTL_DEL, (int)fd, &ev);
+}
+static void h_nudge(void *u) {
+    uint64_t one = 1;
+    if (write(((h_worker *)u)->nudge, &one, sizeof one) < 0) {}
+}
+#endif
 // Takes one new connection: the listening socket stays ready while more wait, so the other threads take theirs,
 // and connections spread over the threads.
 static void h_accept(h_worker *w) {
@@ -2616,6 +2741,7 @@ static void h_accept(h_worker *w) {
     h_conn *c = calloc(1, sizeof *c);
     if (!c || !h_nonblock(fd)) { free(c); nc_close(fd); return; }
     h_conn_init(c);
+    c->w = w;
     int one = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
 #ifdef SO_NOSIGPIPE
@@ -2636,6 +2762,7 @@ static void h_sweep(h_worker *w) {
     h_server *s = w->srv;
     for (h_conn *c = w->conns, *n; c; c = n) {
         n = c->next;
+        if (c->busy || c->later) continue; // a handler has all the time it wants
         // a client that still sends, as an upload that got a 413, reads the answer only after that
         if (c->lingering) { if (w->now - c->seen > 2000 || w->now - c->since > 30000) { c->eof = 1; h_close(w, c); } continue; }
         int late = c->phase == HC_HEAD ? w->now - c->since > s->head_ms : c->phase == HC_BODY ? w->now - c->seen > s->body_ms : 0;
@@ -2650,9 +2777,9 @@ static void h_sweep(h_worker *w) {
 #ifdef _WIN32
 // One wait of WSAPoll (level-triggered, as the server only reads and writes until it would block). Puts the ones
 // that are ready in w->who: w for the listening socket, the server for the wake-up, else a connection.
-static int h_wsapoll(h_worker *w) {
+static int h_wsapoll(h_worker *w, int ms) {
     h_server *s = w->srv;
-    size_t need = 2;
+    size_t need = 3 + (size_t)tn_loop_asleep();
     for (h_conn *c = w->conns; c; c = c->next) need++;
     if (need > w->pf_cap) {
         size_t cap = need * 2;
@@ -2664,18 +2791,38 @@ static int h_wsapoll(h_worker *w) {
         w->pf_cap = cap;
     }
     size_t n = 0;
-    w->pf[n] = (struct pollfd){ (SOCKET)(intptr_t)s->fd, POLLRDNORM, 0 }; w->who[n++] = w;
-    w->pf[n] = (struct pollfd){ (SOCKET)(intptr_t)s->wake[0], POLLRDNORM, 0 }; w->who[n++] = s;
+    w->pf[n] = (struct pollfd){ (SOCKET)(intptr_t)w->nudge[0], POLLRDNORM, 0 }; w->who[n++] = w->nudge;
+    if (!w->stopping) {
+        w->pf[n] = (struct pollfd){ (SOCKET)(intptr_t)s->fd, POLLRDNORM, 0 }; w->who[n++] = w;
+        w->pf[n] = (struct pollfd){ (SOCKET)(intptr_t)s->wake[0], POLLRDNORM, 0 }; w->who[n++] = s;
+    }
+    void *co = 0;
+    int64_t fd;
+    int32_t want;
+    size_t first = n;
+    while (tn_loop_fds(&co, &fd, &want)) {
+        w->pf[n] = (struct pollfd){ (SOCKET)fd, (short)((want & H_READ ? POLLRDNORM : 0) | (want & H_WRITE ? POLLWRNORM : 0)), 0 };
+        w->who[n++] = co;
+    }
+    size_t cos = n;
     for (h_conn *c = w->conns; c; c = c->next) {
         short ev = (short)((c->watched_read ? POLLRDNORM : 0) | (c->watched_write ? POLLWRNORM : 0));
         if (!ev) continue; // nothing to wait for, as with a filter that kqueue has turned off
         w->pf[n] = (struct pollfd){ (SOCKET)(intptr_t)c->fd, ev, 0 };
         w->who[n++] = c;
     }
-    int k = nc_poll(w->pf, n, H_SWEEP_MS);
+    int k = nc_poll(w->pf, n, ms);
     if (k < 0) { Sleep(10); return 0; }
     int m = 0;
-    for (size_t i = 0; i < n && k > 0; i++) if (w->pf[i].revents) { w->who[m++] = w->who[i]; k--; }
+    for (size_t i = 0; i < n && k > 0; i++) {
+        int e = w->pf[i].revents;
+        if (!e) continue;
+        k--;
+        if (i < first || i >= cos) { w->who[m++] = w->who[i]; continue; }
+        int asked = (w->pf[i].events & POLLRDNORM ? H_READ : 0) | (w->pf[i].events & POLLWRNORM ? H_WRITE : 0);
+        int got = e & (POLLERR | POLLHUP) ? asked : (e & POLLRDNORM ? H_READ : 0) | (e & POLLWRNORM ? H_WRITE : 0);
+        tn_loop_event(w->who[i], (int64_t)w->pf[i].fd, e & POLLNVAL ? -1 : got, EBADF);
+    }
     return m;
 }
 #endif
@@ -2685,10 +2832,27 @@ static void *h_work(void *u) {
     tn_thread_init();
     nc_block_signals();
     w->now = h_ms();
-    int64_t swept = w->now;
-    while (!__atomic_load_n(&s->stop, __ATOMIC_ACQUIRE)) {
+    int64_t swept = w->now, wait = H_SWEEP_MS;
+    tn_loop_begin(w, h_co_watch, h_co_unwatch, h_nudge); // without memory for it, handlers run on this stack
+    for (;;) {
+        if (!w->stopping && __atomic_load_n(&s->stop, __ATOMIC_ACQUIRE)) { // requests that run finish first
+            w->stopping = 1;
+#ifdef __APPLE__
+            struct kevent off[2];
+            EV_SET(&off[0], s->fd, EVFILT_READ, EV_DELETE, 0, 0, 0);
+            EV_SET(&off[1], s->wake[0], EVFILT_READ, EV_DELETE, 0, 0, 0);
+            kevent(w->q, off, 2, 0, 0, 0);
+#elif !defined(_WIN32)
+            struct epoll_event off = {0};
+            epoll_ctl(w->q, EPOLL_CTL_DEL, s->fd, &off);
+            epoll_ctl(w->q, EPOLL_CTL_DEL, s->wake[0], &off);
+#endif
+            for (h_conn *c = w->conns, *n; c; c = n) { n = c->next; if (!c->busy) h_close(w, c); }
+            h_bury(w);
+        }
+        if (w->stopping && !tn_loop_asleep()) break;
 #ifdef _WIN32
-        int n = h_wsapoll(w);
+        int n = h_wsapoll(w, (int)wait);
         void **got = w->who; // after h_wsapoll, which may move it
 #else
         void *got[64];
@@ -2696,31 +2860,51 @@ static void *h_work(void *u) {
 #endif
 #ifdef __APPLE__
         struct kevent ev[64];
-        struct timespec t = { 0, H_SWEEP_MS * 1000000L };
-        n = kevent(w->q, 0, 0, ev, 64, &t);
-        for (int i = 0; i < n; i++) got[i] = ev[i].udata;
+        struct timespec t = { wait / 1000, wait % 1000 * 1000000L };
+        n = kevent(w->q, w->chg, w->nchg, ev, 64, &t);
+        w->nchg = 0;
+        for (int i = 0; i < n; i++) {
+            got[i] = ev[i].udata;
+            if (!((uintptr_t)got[i] & 1)) continue;
+            int err = ev[i].flags & EV_ERROR ? (int)ev[i].data : 0;
+            tn_loop_event((void *)((uintptr_t)got[i] & ~(uintptr_t)1), (int64_t)ev[i].ident, err ? -1 : ev[i].filter == EVFILT_WRITE ? H_WRITE : H_READ, err);
+            got[i] = 0;
+        }
 #elif defined(_WIN32)
 #else
         struct epoll_event ev[64];
-        n = epoll_wait(w->q, ev, 64, H_SWEEP_MS);
-        for (int i = 0; i < n; i++) got[i] = ev[i].data.ptr;
+        n = epoll_wait(w->q, ev, 64, (int)wait);
+        for (int i = 0; i < n; i++) {
+            got[i] = ev[i].data.ptr;
+            if (!((uintptr_t)got[i] & 1)) continue;
+            uint32_t e = ev[i].events;
+            tn_loop_event((void *)((uintptr_t)got[i] & ~(uintptr_t)1), -1, e & (EPOLLERR | EPOLLHUP) ? H_READ | H_WRITE : (e & (EPOLLIN | EPOLLRDHUP) ? H_READ : 0) | (e & EPOLLOUT ? H_WRITE : 0), 0);
+            got[i] = 0;
+        }
 #endif
         w->now = h_ms();
-        for (int i = 0; i < n && !__atomic_load_n(&s->stop, __ATOMIC_ACQUIRE); i++) {
+        for (int i = 0; i < n && (w->stopping || !__atomic_load_n(&s->stop, __ATOMIC_ACQUIRE)); i++) {
             void *u2 = got[i];
             if (u2 == (void *)w) { h_accept(w); continue; }
-            if (u2 == (void *)s || !u2) continue; // woken to stop, or a connection closed before in this batch
+            if (u2 == (void *)s || !u2) continue; // woken
+#ifdef _WIN32
+            if (u2 == (void *)w->nudge) { char b[64]; if (nc_recv(w->nudge[0], b, sizeof b) < 0) {} continue; }
+#elif !defined(__APPLE__)
+            if (u2 == (void *)&w->nudge) { uint64_t k; if (read(w->nudge, &k, sizeof k) < 0) {} continue; }
+#endif
             h_conn *c = u2;
-            if (!h_event(w, c)) {
-                h_close(w, c);
-                for (int j = i + 1; j < n; j++) if (got[j] == u2) got[j] = 0; // kqueue gives each filter apart
-            }
+            if (c->w) h_run(w, c); // else closed before in this turn; kqueue gives each filter apart
         }
+        wait = tn_loop_turn(H_SWEEP_MS);
+        if (w->later) { h_run_later(w); wait = tn_loop_turn(H_SWEEP_MS); }
         if (w->now - swept >= H_SWEEP_MS) { h_sweep(w); swept = w->now; }
-        // The sweep can send more 408s. Trim after it and after the last use of got.
+        // The sweep can send more 408s.
         while (w->late_n > H_LATE_MAX) { h_conn *c = w->late; c->eof = 1; h_close(w, c); }
+        h_bury(w);
     }
     while (w->conns) h_close(w, w->conns);
+    h_bury(w);
+    tn_loop_end();
 #ifdef _WIN32
     free(w->pf); free(w->who);
 #endif
@@ -2745,6 +2929,11 @@ static void h_free_server(h_server *s) {
     nc_wake_close(s->wake);
 #ifndef _WIN32
     for (int i = 0; s->w && i < s->threads; i++) if (s->w[i].q >= 0) close(s->w[i].q);
+#endif
+#ifdef _WIN32
+    for (int i = 0; s->w && i < s->threads; i++) nc_wake_close(s->w[i].nudge);
+#elif !defined(__APPLE__)
+    for (int i = 0; s->w && i < s->threads; i++) if (s->w[i].nudge >= 0) close(s->w[i].nudge);
 #endif
     h_tls_context_free(s->tls);
     free(s->w);
@@ -2802,7 +2991,14 @@ static int64_t h_start(int32_t port, h_handler handler, void *o) {
     s->port = ntohs(a.sin_port);
     s->w = calloc((size_t)s->threads, sizeof *s->w);
     if (!s->w) { h_free_server(s); return 0; }
-    for (int i = 0; i < s->threads; i++) s->w[i].q = -1;
+    for (int i = 0; i < s->threads; i++) {
+        s->w[i].q = -1;
+#ifdef _WIN32
+        s->w[i].nudge[0] = s->w[i].nudge[1] = -1;
+#elif !defined(__APPLE__)
+        s->w[i].nudge = -1;
+#endif
+    }
     int64_t id = 0;
     pthread_mutex_lock(&h_servers_lock);
     for (int64_t i = 1; i < H_SERVERS && !id; i++) if (!h_servers[i]) { h_servers[i] = s; id = i; }
@@ -2814,14 +3010,19 @@ static int64_t h_start(int32_t port, h_handler handler, void *o) {
         w->srv = s;
 #ifdef __APPLE__
         w->q = kqueue();
-        struct kevent ev[2];
+        struct kevent ev[3];
         EV_SET(&ev[0], s->fd, EVFILT_READ, EV_ADD, 0, 0, w);
         EV_SET(&ev[1], s->wake[0], EVFILT_READ, EV_ADD, 0, 0, s);
-        if (w->q < 0 || kevent(w->q, ev, 2, 0, 0, 0) != 0) break;
+        EV_SET(&ev[2], 0, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0, s);
+        if (w->q < 0 || kevent(w->q, ev, 3, 0, 0, 0) != 0) break;
 #elif !defined(_WIN32)
         w->q = epoll_create1(0);
         struct epoll_event e1 = { .events = EPOLLIN | EPOLLEXCLUSIVE, .data.ptr = w }, e2 = { .events = EPOLLIN, .data.ptr = s };
         if (w->q < 0 || epoll_ctl(w->q, EPOLL_CTL_ADD, s->fd, &e1) != 0 || epoll_ctl(w->q, EPOLL_CTL_ADD, s->wake[0], &e2) != 0) break;
+        struct epoll_event e3 = { .events = EPOLLIN, .data.ptr = &w->nudge };
+        if ((w->nudge = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)) < 0 || epoll_ctl(w->q, EPOLL_CTL_ADD, w->nudge, &e3) != 0) break;
+#else
+        if (!nc_wake_open(w->nudge)) break;
 #endif
         tn_thread_new();
         if (!nc_spawn(&w->t, h_work, w)) { tn_thread_lost(); break; }
