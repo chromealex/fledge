@@ -1,0 +1,8 @@
+use regex
+use csv
+use random
+
+random.seed(1)
+print(random.int(1, 6)<=6)
+print(regex.replace("[0-9]+", "a1b22", "#"))
+print(csv.line(["a", "b,c"]))

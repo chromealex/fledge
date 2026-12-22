@@ -342,12 +342,14 @@ fn pg_ends_in_tx(url: str) -> ! {
 
 fn t_pools_of_tasks(url: str) -> ! {
 	let db = postgres.open_pool(url, 1)?
-	let before = backends(db, 1000)?
+	// the backends of pools that earlier tests closed may still be going: wait until only this one is left (a slow
+	// machine running the interpreter saw 3 at first and 2 later); after the tasks there may be fewer, never more
+	let before = backends(db, 1)?
 	for _ in 0..30 { assert wait(spawn pg_opens(url))?==1 }
-	assert backends(db, before)?==before
+	assert backends(db, before)?<=before
 	// a task that ends inside a transaction: its pool is closed all the same
 	for _ in 0..3 { if let _ = wait(spawn pg_ends_in_tx(url)) { assert false } else {} }
-	assert backends(db, before)?==before
+	assert backends(db, before)?<=before
 	postgres.close(db)
 }
 

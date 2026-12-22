@@ -59,6 +59,9 @@ python3 "$here/net/threads.py" "$dir/wait" "$dir/threads" || { echo "FAIL thread
 # clients that still send after the last answer, as an upload that got a 413
 "$fledge" build --release "$here/net/late.fdg" -o "$dir/late" > "$dir/log" || { echo "FAIL build late: $(cat "$dir/log")"; bad=1; }
 python3 "$here/net/late.py" "$dir/late" || { echo "FAIL late clients"; bad=1; }
+# handlers that wait hold no thread
+"$fledge" build --release "$here/net/waits.fdg" -o "$dir/waits" > "$dir/log" || { echo "FAIL build waits: $(cat "$dir/log")"; bad=1; }
+python3 "$here/net/waits.py" "$dir/waits" || { echo "FAIL handlers that wait"; bad=1; }
 # the client against answers the Fledge server does not give; also through libcurl, which takes requests through a
 # proxy, and the module tests once more that way
 "$fledge" build --release "$here/net/client.fdg" -o "$dir/client" > "$dir/log" || { echo "FAIL build client: $(cat "$dir/log")"; bad=1; }
@@ -86,6 +89,7 @@ else
         -subj /CN=localhost -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" 2> /dev/null
     [ -n "$win" ] || python3 "$here/net/peer.py" "$dir/peer" "$dir/cert.pem" "$dir/key.pem" || { echo "FAIL closed connections with TLS"; bad=1; }
     python3 "$here/net/late.py" "$dir/late" "$dir/cert.pem" "$dir/key.pem" || { echo "FAIL late clients with TLS"; bad=1; }
+    python3 "$here/net/waits.py" "$dir/waits" "$dir/cert.pem" "$dir/key.pem" || { echo "FAIL handlers that wait with TLS"; bad=1; }
     "$fledge" build --release "$here/net/tls.fdg" -o "$dir/tls" > /dev/null || { echo "FAIL build tls"; bad=1; }
     p=$(port); p2=$(port)
     "$dir/tls" serve $p $p2 "$dir/cert.pem" "$dir/key.pem" 2> "$dir/err" &

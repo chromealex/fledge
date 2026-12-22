@@ -285,6 +285,21 @@ Stages 19 and 20 remain in 1.x. Porting the full AIVERSE engine follows 1.0.
 
 1.1 keeps the compiler written in Fledge. 1.2 adds platforms (including proposed RISC-V) and distributed
 compilation. 1.3 covers GPU compute. 1.4 covers whole-program optimization and PGO.
+
+1.1 also gets a smaller layout of data (moved there on 22 Dec, when the owner kept the date of 1.0). Peak memory of
+prototypes made by hand in generated C, 28 threads, M3 Ultra, 22 Dec: ptree 20 took 110 MB on main.
+
+1. `T?` of a struct, array, map or text as a pointer that is null for `none`, not a block of 16 bytes: ptree 76-83 MB,
+   about 52 with small chunks for each thread. All modes, the descriptors of copies and frees in runtime.c and
+   src/own.rs change: a value and its `T?` are then one block, so a mistake frees it twice. Needs ASan, the
+   fuzzers, tests/export/abi-v1 (C ABI 1 converts `T?` at the border) and a landing of its own. `ptr` and `T??`
+   keep the old form.
+2. A struct literal of `none`s only, of a type that the program never writes to, as one constant: ptree 33 MB (Rust
+   34-36 in the same minutes). Say so next to the tables; where the rules of a benchmark ask for each node to be
+   allocated (binarytrees), allocate it or mark the row.
+
+DeltaBlue and Havlak use `T?` too and were not measured.
+
 Breaking changes wait for 2.0.
 
 ## Packages of algorithms after 1.0
@@ -292,7 +307,8 @@ Breaking changes wait for 2.0.
 packages/ holds algorithm libraries of the engine rewritten in Fledge (MIT). What is not in main by the end of 30 December
 goes to 1.1, and so do these, which nobody has begun (lines of C++, headers and sources without the GPU twins):
 
-- cutting and breaking triangle meshes: 3,200
+- what geometry/mesh (cutting and breaking meshes, in main on 22 Dec) left out: convex decomposition, the convex hull
+  and oriented box of a piece, random points inside a solid, limits on the number of triangles and pieces
 - puzzles (match-3, flood fill, sliding, Sokoban, constraints): 1,500
 - the rest of the spatial indexes: exact Delaunay triangulation (230) and tetrahedra (530), sparse voxel octree (180), triangle
   BVH (190), octree (110), jump flooding (160), distance fields of meshes (180), visible sets (320), convex parts (170)

@@ -11,7 +11,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 ### Install
 
 - Prebuilt archives for macOS (arm64, x64), Linux (x64, arm64; glibc 2.34 or newer) and Windows (x64, arm64; 10 or newer),
-  each with a SHA-256 checksum. `fledge` is one file: the runtime, the standard modules and the spec pages are inside it.
+  each with a SHA-256 checksum. The runtime, the standard modules and the spec pages are inside `fledge`. On macOS and Linux a
+  second file, `fledge-interp`, goes to `libexec`: `fledge run --interpret` starts it by itself and so takes less memory.
 - EXPERIMENTAL: for C and C++ programs that run Fledge inside them, an archive `fledge-embed-TARGET` with `libfledge.a`,
   `fledge.h`, an example and the command that builds it.
 - `install.sh` (`curl -fsSL .../install.sh | sh`) and `install.ps1` (`irm .../install.ps1 | iex`) download a release,
@@ -100,7 +101,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 ### Packages of algorithms
 
 Experimental, written in Fledge alone and without capabilities, in packages/ of the repository (not in the index yet):
-grid, noise, graphs, geometry (also cuts and breaks meshes), spatial, planning, sampling, gametree, and linear (vectors, quaternions and matrices of `fixed.Q32`).
+grid, noise, graphs, geometry (also cuts and breaks meshes), spatial, planning, sampling, gametree, linear (vectors, quaternions and matrices of `fixed.Q32`), and navigation (ways on grids, meshes, in three dimensions and over planets; several agents, crowds and flocks).
 
 ### Tools
 
@@ -223,6 +224,9 @@ Measurements are in README.md and bench/*/README.md.
 - A program now reports a failure writing to standard output, such as a full disk. It exits with 1 if it would have returned 0.
 - `audio.write` now reports incomplete WAV files, including errors when closing the file.
 - The http server no longer stalls on a large upload after a large answer.
+- An http handler that waits in `http.get`, `http.read`, `mail.send` or `time.sleep` no longer holds its thread: each
+  request runs in a coroutine, and one thread has thousands of them open. Handlers stay plain functions.
+- A runtime error inside `lock` in an http handler or a job gives the mutex free.
 - Image decoding on Linux x86-64 read the size too early.
 - Many fixes found by the differential fuzzer (JIT, release C, bytecode interpreter must agree) and by the http and
   websocket fuzzers under ASan and UBSan.

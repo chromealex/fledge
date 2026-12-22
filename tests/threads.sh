@@ -255,5 +255,10 @@ for f in "$here"/threads/runtime/*.fdg; do
             fail "$mode $f: without \"$text\": $(head -c 300 "$dir/out")"
     done
 done
+if [ $tsan = 1 ]; then # requests of an http server in coroutines, which wait and go on
+    "$fledge" build --release --emit-c "$dir/all.c" "$here/net/waits.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
+    clang -O1 -g -fsanitize=thread -w "$dir/all.c" -o "$dir/tsan" -lm -lpthread >"$dir/log" 2>&1 &&
+    FLEDGE_TEST_SANITIZED=1 limit 400 python3 "$here/net/waits.py" "$dir/tsan" >"$dir/log" 2>&1 || fail "tsan net/waits.fdg: $(head -c 3000 "$dir/log")"
+fi
 [ $bad = 0 ] && echo "threads: all passed"
 exit $bad

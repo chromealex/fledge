@@ -12,7 +12,7 @@ standard modules (`std/`), spec (`SPEC.md`, `spec/`) and tests. To write program
 | `src/check.rs`, `src/check/` | types, names, errors with fixes (`src/diag.rs`) |
 | `src/clif.rs` | Cranelift: `run`, `test`, `build` |
 | `src/cgen.rs` | C for `build --release` |
-| `src/vm.rs`, `vm.c`, `interp.rs` | `--interpret` |
+| `src/vm.rs`, `vm.c`, `interp.rs` | `--interpret`; `lite.rs` its own program `fledge-interp`, `lean.rs` less of `std/` |
 | `src/query.rs`, `mcp.rs`, `outline.rs` | `context`, `query`, `api`, `impact`, `verify`, `rename`, `mcp` |
 | `std/NAME.fdg`, `std/NAME.c` | a standard module; its page is `spec/modules/NAME.md` |
 | `spec/codes.md` | every error code, with an example that gives it |

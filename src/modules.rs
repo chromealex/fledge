@@ -68,6 +68,9 @@ pub struct Files {
     /// Only the GPU backends follow (`fledge shader`): the functions of the shader prelude are declared without
     /// bodies, which only the CPU runs, and are not checked.
     pub gpu: bool,
+    /// Only the functions of standard modules that the program can call are read (src/lean.rs): for
+    /// `run --interpret`. `front` turns it off when there is any error, and starts again.
+    pub lean: bool,
 }
 
 /// The package a path belongs to: `@geom/shapes` is in `geom`.
@@ -301,7 +304,7 @@ impl Files {
         };
         let pkgs = crate::pkg::Packages::find(Path::new(main).parent().unwrap_or(Path::new("")));
         let (folder, path) = home(main, &text, pkgs.as_ref());
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2, gpu: false };
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2, gpu: false, lean: false };
         let path = path.map(|p| f.key(&p, false, None));
         let head = f.head(&text, false, path.as_deref().unwrap_or_default());
         if let Some(p) = &path {
@@ -739,10 +742,30 @@ impl Files {
     pub(crate) fn tokens(&self, f: &File) -> Result<Vec<Tok>, Diag> {
         lexer::lex_from(&self.src[..f.end], f.head.0, f.head.1)
     }
+    /// The parts of each file that the program needs, None for all of it; see `lean`.
+    fn parts(&self) -> Vec<Option<Vec<crate::lean::Part>>> {
+        if !self.lean || !self.all.iter().any(|f| f.std) {
+            return self.all.iter().map(|_| None).collect();
+        }
+        let source = |(i, f): (usize, &File)| crate::lean::Source { text: &self.src[..f.end], head: f.head, std: f.std && self.derived != Some(i) };
+        crate::lean::needed(&self.all.iter().enumerate().map(source).collect::<Vec<_>>())
+    }
+    /// The tokens of these parts of a file.
+    fn tokens_of(&self, parts: &[crate::lean::Part]) -> Result<Vec<Tok>, Diag> {
+        let mut out: Vec<Tok> = vec![];
+        for (from, to, line) in parts {
+            out.pop_if(|t| t.t == T::Eof);
+            out.extend(lexer::lex_from(&self.src[..*to], *from, *line)?);
+        }
+        if out.is_empty() { lexer::lex_from("", 0, 1) } else { Ok(out) }
+    }
 
     pub(crate) fn parse(&self, f: &File) -> (Prog, Vec<Diag>, bool) {
+        self.parse_part(f, None)
+    }
+    fn parse_part(&self, f: &File, part: Option<&[crate::lean::Part]>) -> (Prog, Vec<Diag>, bool) {
         let mut errs = f.errs.clone();
-        let mut t = match self.tokens(f) {
+        let mut t = match part.map_or_else(|| self.tokens(f), |p| self.tokens_of(p)) {
             Ok(t) => t,
             Err(d) => {
                 errs.push(d);
@@ -769,8 +792,17 @@ impl Files {
 
     /// Parse and check everything, and prepare the program for the CPU backends.
     pub fn front(&mut self) -> Result<Prog, Vec<Diag>> {
-        let prog = self.check_all()?;
-        self.prepare(prog)
+        if self.lean {
+            // an `extern fn` of the program may name a C function that a module declares in another way
+            self.lean = !self.all.iter().any(|f| !f.std && crate::lean::has_word(&self.src[f.base..f.end], "extern"));
+        }
+        match self.check_all().and_then(|p| self.prepare(p)) {
+            Err(_) if self.lean => {
+                self.lean = false;
+                self.front()
+            }
+            r => r,
+        }
     }
     /// Parse and check everything: what `fledge check` and the shader backends need, without the passes of the
     /// CPU backends.
@@ -847,7 +879,7 @@ impl Files {
     }
     fn check_all(&mut self) -> Result<Prog, Vec<Diag>> {
         let (p, errs, needs) = self.join(None);
-        let (mut prog, mut errs, mut needs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs, needs) };
+        let (mut prog, mut errs, mut needs) = if !errs.is_empty() && !self.lean && self.forgotten() { self.join(None) } else { (p, errs, needs) };
         // `json.read(T, text)` has the type T! only once the made file names it, so errors may come from that;
         // check again with the made file. Its readers can show that more are needed: `json.write(json.read(..)?)`.
         // Every round names all that it needs, with the numbers that its types have in that round.
@@ -1016,7 +1048,8 @@ impl Files {
     fn join(&self, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Prog, Vec<Diag>, Vec<crate::derive::Need>) {
         let one = self.all.len() == 1;
         let mut t = std::time::Instant::now();
-        let parts = parallel(self.all.iter().collect(), !one && self.src.len() > 100_000, |f| self.parse(f));
+        let only = self.parts();
+        let parts = parallel(self.all.iter().zip(&only).collect(), !one && self.src.len() > 100_000, |(f, p)| self.parse_part(f, p.as_deref()));
         phase("parse", &mut t);
         let std = self.all.iter().filter(|f| f.std).map(|f| (f.path.clone(), f.base, f.end)).collect();
         let mut prog = Prog { files: self.table(), std, ..Prog::default() };

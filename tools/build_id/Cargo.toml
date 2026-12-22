@@ -1,0 +1,9 @@
+[package]
+name = "fledge-build-id"
+version = "0.0.0"
+edition = "2021"
+description = "A number for the sources of the compiler, so that fledge and fledge-interp of two builds do not mix (src/lite.rs)"
+publish = false
+
+[lib]
+path = "lib.rs"

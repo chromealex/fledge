@@ -8,6 +8,9 @@
 #include <string.h>
 #include <time.h>
 #include <errno.h>
+// of the runtime: a handler of http.serve that sleeps lets other requests go on
+int32_t tn_can_wait(void);
+int32_t tn_wait_fd(int64_t fd, int32_t want, int64_t ms);
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -21,7 +24,8 @@ int64_t fdg_time_now(void) {
 }
 
 void fdg_time_sleep(int64_t ms) {
-    if (ms > 0) Sleep(ms > 0x7fffffff ? 0x7fffffff : (DWORD)ms);
+    if (ms > 0 && tn_can_wait()) tn_wait_fd(-1, 0, ms);
+    else if (ms > 0) Sleep(ms > 0x7fffffff ? 0x7fffffff : (DWORD)ms);
 }
 #else
 int64_t fdg_time_now(void) {
@@ -32,6 +36,7 @@ int64_t fdg_time_now(void) {
 
 void fdg_time_sleep(int64_t ms) {
     if (ms <= 0) return;
+    if (tn_can_wait()) { tn_wait_fd(-1, 0, ms); return; }
     struct timespec t = {(time_t)(ms / 1000), (long)(ms % 1000) * 1000000};
     while (nanosleep(&t, &t) && errno == EINTR) {}
 }

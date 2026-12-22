@@ -86,17 +86,31 @@ pub fn text_updates(p: &mut Prog) {
 /// occur exactly once, in order. A check inserted by contracts or any other
 /// statement in the setter keeps the call intact. The usual alias and escape
 /// checks for direct field stores still decide whether the old value can go.
+/// A setter of a map (`fn put(m: {K: T}, k: K, v: T) { m[k] = v }`, 22 Dec) becomes `m[k] = v` the same way, when its
+/// key is a variable, a literal or `+` and `str` of those, so that nothing between the arguments and the store can run.
 pub fn direct_setters(p: &mut Prog) {
     let setters: HashMap<usize, Expr> = p.funcs.iter().enumerate().filter_map(|(id, f)| {
-        if f.nparams != 2 || f.ret_ty != Ty::Void { return None; }
+        if !(f.nparams == 2 || f.nparams == 3) || f.ret_ty != Ty::Void { return None; }
         let [Stmt { k: SK::Assign(l, None, r), .. }] = f.body.as_slice() else { return None };
-        let EK::Field(x, ..) = &l.k else { return None };
-        if var(x) != Some(0) || var(r) != Some(1) || p.is_value(&x.ty) || p.is_value(&l.ty) ||
+        let (x, map) = match &l.k {
+            EK::Field(x, ..) if f.nparams == 2 => (x, false),
+            EK::Index(x, k) if f.nparams == 3 && matches!(x.ty, Ty::Map(..)) && var(k) == Some(1) && !l.ty.is_128() => (x, true),
+            _ => return None,
+        };
+        if var(x) != Some(0) || var(r) != Some(if map { 2 } else { 1 }) || p.is_value(&x.ty) || p.is_value(&l.ty) ||
             l.ty != r.ty || !matches!(l.ty, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) {
             return None;
         }
         Some((id, l.clone()))
     }).collect();
+    fn simple(e: &Expr) -> bool {
+        match &e.k {
+            EK::Var(..) | EK::Int(_) | EK::Str(_) | EK::Bool(_) => true,
+            EK::Bin(_, a, b) => simple(a) && simple(b),
+            EK::Call(_, _, a, Callee::Builtin(B::Str)) => a.iter().all(simple),
+            _ => false,
+        }
+    }
     if setters.is_empty() { return; }
     fn block(b: &mut [Stmt], setters: &HashMap<usize, Expr>, local: &Ids, looping: bool, has: &mut u8) {
         for s in b {
@@ -107,9 +121,21 @@ pub fn direct_setters(p: &mut Prog) {
                     block(b, setters, local, looping, has);
                 }
                 SK::Match(m) => for arm in &mut m.arms { block(&mut arm.body, setters, local, looping, has); },
+                SK::Expr(Expr { k: EK::Call(_, _, a, Callee::User(id)), .. }) if looping && a.len() == 3 => {
+                    let Some(l) = setters.get(id) else { continue };
+                    if !var(&a[0]).is_some_and(|v| local.contains(&v)) || a[2].ty != l.ty || !simple(&a[1]) { continue; }
+                    let mut l = l.clone();
+                    let EK::Index(x, k) = &mut l.k else { unreachable!() };
+                    let r = a.pop().unwrap();
+                    **k = a.pop().unwrap();
+                    **x = a.pop().unwrap();
+                    l.sp = s.sp;
+                    s.k = SK::Assign(l, None, r);
+                    *has |= has::STORE;
+                }
                 SK::Expr(Expr { k: EK::Call(_, _, a, Callee::User(id)), .. }) if looping && a.len() == 2 => {
                     let Some(l) = setters.get(id) else { continue };
-                    if !var(&a[0]).is_some_and(|v| local.contains(&v)) || a[1].ty != l.ty { continue; }
+                    if !var(&a[0]).is_some_and(|v| local.contains(&v)) || a[1].ty != l.ty || !matches!(l.k, EK::Field(..)) { continue; }
                     let mut l = l.clone();
                     let EK::Field(x, _, field, _) = &mut l.k else { unreachable!() };
                     let r = a.pop().unwrap();
@@ -822,20 +848,21 @@ fn holds(p: &Prog, t: &Ty, of: &HashSet<String>, seen: &mut HashSet<String>) -> 
 /// are never freed.
 /// A function that takes the arena of its caller and has no keep loop of its own: what a store there replaces (`all.cur =
 /// parse(line)`) can be freed like in a keep loop of the caller (spec/memory.md, "Replaced values"), when the caller lets
-/// it (`Keep::dcalls`). Only plain stores of fields and array items: not into maps, not with an operator, and not in a
-/// function that calls another one that keeps (what that one stores may share a value here).
+/// it (`Keep::dcalls`). Only plain stores of fields, array items and map values (`m[k] = t`: the key stays): not with an
+/// operator, not of boxed numbers, and not in a function that calls another one that keeps (what that one stores may
+/// share a value here).
 fn kdrops(p: &Prog, w: &Walk, shared: &HashSet<String>, own: &Ids, k: &mut Keep) {
     if !k.calls.is_empty() || !k.pushes.is_empty() && k.pushes.values().any(|t| *t != Target::Outer) {
         return;
     }
     let outer = |s: &Site| k.stores.get(&s.stmt) == Some(&Target::Outer);
-    if w.sites.iter().any(|s| outer(s) && (s.key.is_some() || s.boxed || s.text)) {
+    if w.sites.iter().any(|s| outer(s) && (s.key.is_some() && s.place.is_some_and(|(_, op)| op.is_some()) || s.boxed || s.text)) {
         return;
     }
     let mut drops = vec![];
     for site in w.sites.iter().filter(|s| outer(s) && s.push.is_none()) {
         let Some((l, None)) = site.place else { continue };
-        if !matches!(&l.k, EK::Field(..) | EK::Index(..)) || matches!(&l.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..))) {
+        if !matches!(&l.k, EK::Field(..) | EK::Index(..)) {
             continue;
         }
         let mut s = Shape { p, shared, v: vec![0], at: HashMap::new() };
@@ -846,18 +873,22 @@ fn kdrops(p: &Prog, w: &Walk, shared: &HashSet<String>, own: &Ids, k: &mut Keep)
         drops.push((site.stmt, s.v));
     }
     k.drops.extend(drops);
-    // what `pop` and `remove` take out of an array there (it cannot be stored again here: see `dyn_ok`)
+    // what `pop` and `remove` take out of an array there (it cannot be stored again here: see `dyn_ok`), and what a
+    // `remove(m, k)` of its own statement takes out of a map, with its text key
     for site in &w.takes {
-        let (Some(Target::Outer), Some((ty, false))) = (w.target(site, &[], own, true), taken(site.value)) else { continue };
-        if !matches!(&site.value.k, EK::Call(_, _, a, _) if matches!(a[0].ty, Ty::Arr(_))) || p.is_value(ty) || ty.is_128() {
+        let (Some(Target::Outer), Some((ty, key))) = (w.target(site, &[], own, true), taken(site.value)) else { continue };
+        let EK::Call(_, _, a, _) = &site.value.k else { continue };
+        let map = matches!(a[0].ty, Ty::Map(..)) && matches!(&unsafe { &*site.stmt }.k, SK::Expr(e) if std::ptr::eq(e, site.value));
+        if !(map || matches!(a[0].ty, Ty::Arr(_)) && !key) || ty.is_128() || p.is_value(ty) && !key {
             continue;
         }
         let mut s = Shape { p, shared, v: vec![0], at: HashMap::new() };
-        if s.node(ty) == 0 {
-            continue;
-        }
+        let v = if p.is_value(ty) { vec![] } else if s.node(ty) == 0 { if !key { continue } vec![] } else { s.v };
         k.kdrops.extend(s.at.into_keys());
-        k.outs.insert(site.value, (Target::Outer, s.v));
+        if key {
+            k.kdrops.insert(format!("{:?}", Ty::Str));
+        }
+        k.outs.insert(site.value, (Target::Outer, v));
     }
 }
 /// The calls of a keep loop to functions that may free what they replace in its arena (`kdrops`): the loop lets them when
