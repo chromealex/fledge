@@ -1,7 +1,9 @@
 # Concurrency: parallel, spawn, channels
 
-Experimental in 1.0: may change in a 1.x release (`fledge spec stability`). A preview: the check that no two threads
-change the same data is not complete yet, and C code that you call is not checked.
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
+A preview in 1.0: the check that no two threads change the same data is not complete yet, and C code that you call is
+not checked.
 
 Works in every mode; tests in tests/ok/{parallel,tasks,channels,shared,shared_data,job_graphs}.fdg.
 The language part (`parallel`, `spawn`, channels, locks) and the threads of modules (`http.serve`, `jobs`; last
