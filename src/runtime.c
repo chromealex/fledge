@@ -2385,6 +2385,23 @@ TN tn_str *tn_str_bool(int64_t x) { return (tn_str *)&tn_bools[x != 0]; }
 #endif
 // Set once the program has threads of its own (spec/concurrency.md): then each print writes its line at once.
 TN_VAR int tn_mt;
+// std/random.c keeps one sequence for the program while it has one thread. It gives f here: f runs when the program
+// gets threads, on the thread that starts the first one and before it starts (tn_mt_now), which keeps that sequence.
+// 1: it has them already, and f will not run for that.
+TN_VAR void (*tn_mt_hook)(void);
+TN_TLS(uint64_t, tn_rnd, [5])
+static void tn_mt_now(void) {
+    if (__atomic_load_n(&tn_mt, __ATOMIC_RELAXED) || __atomic_exchange_n(&tn_mt, 1, __ATOMIC_SEQ_CST)) return;
+    TN_TL(tn_rnd)[4] = 2; // this thread (that of main) goes on with the sequence of the program
+    void (*f)(void) = __atomic_load_n(&tn_mt_hook, __ATOMIC_SEQ_CST);
+    if (f) f();
+}
+TN int32_t tn_on_threads(void (*f)(void)) {
+    __atomic_store_n(&tn_mt_hook, f, __ATOMIC_SEQ_CST);
+    return __atomic_load_n(&tn_mt, __ATOMIC_SEQ_CST) != 0;
+}
+// and the sequence of this thread, once the program has threads: [4] tells what it is (std/random.c)
+TN uint64_t *tn_random_mine(void) { return TN_TL(tn_rnd); }
 TN void tn_print(tn_str *s) {
     FILE *o = tn_o();
     int mt = __atomic_load_n(&tn_mt, __ATOMIC_RELAXED);
@@ -5047,7 +5064,7 @@ TN_VAR int64_t tn_awake;
 // wait for what it will send.
 TN void tn_thread_new(void) {
     __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
-    __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED);
+    tn_mt_now();
 }
 static void tn_awake_less(void);
 TN void tn_thread_lost(void) { tn_awake_less(); }
@@ -6087,7 +6104,7 @@ static int tn_thread(void *(*f)(void *), void *arg) {
     tn_start *s = malloc(sizeof *s);
     if (!s) return 0;
     s->f = f; s->arg = arg;
-    __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED);
+    tn_mt_now();
     HANDLE h = CreateThread(0, tn_stack_size(), tn_thread_start, s, STACK_SIZE_PARAM_IS_A_RESERVATION, 0);
     if (!h) { free(s); return 0; }
     CloseHandle(h);
@@ -6107,7 +6124,7 @@ static int tn_thread(void *(*f)(void *), void *arg) {
     pthread_attr_init(&at);
     pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&at, tn_stack_size());
-    __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED);
+    tn_mt_now();
     int r = pthread_create(&t, &at, f, arg);
     pthread_attr_destroy(&at);
     return r == 0;
@@ -8260,7 +8277,7 @@ TN void tn_lib_init(void) {
         tn_bytes_init();
         if (tn_lib_files) tn_set_files(tn_lib_files);
         if (tn_lib_caps) tn_caps_set(tn_lib_caps);
-        __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED); // host threads may print at the same time
+        tn_mt_now(); // host threads may print at the same time
         __atomic_store_n(&tn_lib_state, 2, __ATOMIC_RELEASE);
     } else while (__atomic_load_n(&tn_lib_state, __ATOMIC_ACQUIRE) != 2) sched_yield();
 }
@@ -8813,6 +8830,7 @@ struct tn_tlb {
     int f_tn_capviews;
 #endif
     int f_tn_bad_again;
+    uint64_t f_tn_rnd[5];
 };
 TN_VAR pthread_key_t tn_thkey;
 static __attribute__((noinline, cold)) struct tn_tlb *tn_tlb_new(void) {
@@ -8843,6 +8861,7 @@ static __attribute__((noinline, const)) struct tn_tlb *tn_tlb(void) {
 }
 #define TN_TLA(T, n, d) static inline __attribute__((always_inline)) T (*tn_tl_##n(void)) d { return &tn_tlb()->f_##n; }
 TN_TLA(char, tn_err, [4096])
+TN_TLA(uint64_t, tn_rnd, [5])
 TN_TLA(jmp_buf *, tn_part, )
 TN_TLA(int, tn_in_part, )
 TN_TLA(sigjmp_buf *, tn_guard, )

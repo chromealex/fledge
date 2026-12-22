@@ -97,7 +97,7 @@ struct Env<'a> {
     inl: Vec<Option<cranelift::codegen::ir::Function>>,
     by_id: HashMap<u32, usize>,
     /// for `random`: the state of the generator, fdg_random_start and fdg_random_again (see `random`)
-    rnd: Option<(DataId, FuncId, FuncId)>,
+    rnd: Option<(DataId, FuncId, FuncId, DataId, FuncId)>,
     /// embedded programs: the address of two flags (interrupted, out of time) that loops check, and of the
     /// function that stops the call; (0, 0) for others
     poll: (usize, usize),
@@ -210,7 +210,11 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>, 
         sig.params.extend([AbiParam::new(I); 3]);
         sig.returns.push(AbiParam::new(I));
         let start = m.declare_function("fdg_random_start", Linkage::Import, &m.make_signature()).unwrap();
-        (s, start, m.declare_function("fdg_random_again", Linkage::Import, &sig).unwrap())
+        let on = m.declare_data("fdg_random_on", Linkage::Import, true, false).unwrap();
+        let mut sig1 = m.make_signature();
+        sig1.returns.push(AbiParam::new(I));
+        let state = m.declare_function("fdg_random_state", Linkage::Import, &sig1).unwrap();
+        (s, start, m.declare_function("fdg_random_again", Linkage::Import, &sig).unwrap(), on, state)
     });
     let call_line = m.declare_data("tn_call_line", Linkage::Import, true, false).unwrap();
     let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, std: crate::inline::in_std(p), facts: &facts, inl: vec![], by_id, rnd, hot, poll, call_line };
@@ -435,7 +439,7 @@ fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> 
             ctx.clear();
             ctx.func.signature = sig(env.isa, p, &p.funcs[i]);
             let b = FunctionBuilder::new(&mut ctx.func, &mut fb);
-            let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: own::plan(p, &env.facts, &p.funcs[i], i).hot(env.hot.is_some()), svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, ksd: None, pools: HashSet::new() };
+            let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: own::plan(p, &env.facts, &p.funcs[i], i).hot(env.hot.is_some()), svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, ksd: None, pools: HashSet::new(), rp: None, rmain: false };
             g.func(&p.funcs[i], env.facts.tidy[i]);
             let plain = g.data.is_empty() && g.mark.is_none() && g.keep.loops.is_empty();
             g.b.finalize(env.isa.frontend_config());
@@ -449,6 +453,53 @@ fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> 
             (plain && safe).then(|| ctx.func.clone())
         })
         .collect()
+}
+
+/// After inlining: the functions put in place of their calls (random.int) find the state of `random` again, with a
+/// call of fdg_random_state in the loop where they are; it is the one that f found when it started (`at`, from the
+/// call `m`), as the state of a thread stays where it is.
+fn same_state(f: &mut cranelift::codegen::ir::Function, state: FuncId, at: Value, m: Value) {
+    let mut found = vec![];
+    for b in f.layout.blocks() {
+        for x in f.layout.block_insts(b) {
+            if let InstructionData::Call { func_ref, .. } = f.dfg.insts[x] {
+                let is_state = matches!(&f.dfg.ext_funcs[func_ref].name, ExternalName::User(r)
+                    if f.params.user_named_funcs()[*r].namespace == 0 && f.params.user_named_funcs()[*r].index == state.as_u32());
+                if is_state && f.dfg.inst_results(x)[0] != m {
+                    found.push(x);
+                }
+            }
+        }
+    }
+    for x in found {
+        let r = f.dfg.inst_results(x)[0];
+        f.layout.remove_inst(x);
+        f.dfg.clear_results(x);
+        f.dfg.change_to_alias(r, at);
+    }
+}
+
+/// Does f draw from `random` (random.bits, f64 or int, which `random` makes code here), also in a standard function that
+/// is put in place of its call (`bodies`)?
+fn draws(p: &Prog, std: &[bool], f: &Func) -> bool {
+    const SYMS: [&str; 3] = ["fdg_random_bits", "fdg_random_float", "fdg_random_int"];
+    let direct = |g: &Func| g.ext.as_ref().is_some_and(|x| SYMS.contains(&x.sym.as_str()));
+    let mut found = false;
+    crate::lint::walk(&f.body, &mut |n| {
+        if let crate::lint::Node::Expr(Expr { k: EK::Call(_, _, _, Callee::User(j)), .. }) = n {
+            let g = &p.funcs[*j];
+            if direct(g) {
+                found = true;
+            } else if !found && crate::inline::leaf(p, std, *j) {
+                crate::lint::walk(&g.body, &mut |m| {
+                    if let crate::lint::Node::Expr(Expr { k: EK::Call(_, _, _, Callee::User(k)), .. }) = m {
+                        found |= direct(&p.funcs[*k]);
+                    }
+                });
+            }
+        }
+    });
+    found
 }
 
 /// Inlines calls of the functions that `bodies` gave.
@@ -522,16 +573,19 @@ fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut Fu
     ctx.clear();
     ctx.func.signature = sig(env.isa, p, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
-    let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f, i).hot(env.hot.is_some()) }, svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, ksd: None, pools: HashSet::new() };
+    let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f, i).hot(env.hot.is_some()) }, svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, ksd: None, pools: HashSet::new(), rp: None, rmain: false };
     if f.ext.is_some() {
         g.wrapper(i);
     } else {
         g.func(f, env.facts.tidy[i]);
     }
-    let data = g.data;
+    let (data, rp) = (g.data, g.rp);
     g.b.finalize(env.isa.frontend_config());
     if env.inl.iter().any(|f| f.is_some()) {
         let _ = ctx.inline(Inliner(env));
+        if let (Some((_, at, m)), Some((.., state))) = (rp, env.rnd) {
+            same_state(&mut ctx.func, state, at, m);
+        }
     }
     if cfg!(all(windows, target_arch = "aarch64")) {
         far_symbols(ctx);
@@ -760,6 +814,11 @@ struct G<'b, 'a> {
     ksd: Option<Variable>,
     /// marks of loops whose rounds get an autorelease pool (objc.id, spec/modules/objc.md)
     pools: HashSet<Value>,
+    /// the state of `random` for this thread, in a function that draws (see `random`): the variable, its value from
+    /// the start of the function and the call of C there
+    rp: Option<(Variable, Value, Value)>,
+    /// in `main`, whose thread keeps fdg_random_s (runtime.c, tn_mt_now): no need to find it
+    rmain: bool,
 }
 
 impl<'a> G<'_, 'a> {
@@ -786,9 +845,46 @@ impl<'a> G<'_, 'a> {
             let leaves = if self.p.is_value(t) { abi(self.p, t).into_iter().map(|ty| self.b.declare_var(ty)).collect() } else { vec![] };
             self.vv.push(leaves);
         }
-        if let (Some((_, start, _)), true) = (self.env.rnd, f.is_test || f.name == "main") {
+        if let (Some((_, start, _, _, _)), true) = (self.env.rnd, f.is_test || f.name == "main") {
             let r = self.fref(start); // the generator of `random`, see `random`
             self.b.ins().call(r, &[]);
+        }
+        // (not in a standard function put in place of its calls, see `same_state`)
+        let leaf = at.is_some_and(|i| crate::inline::leaf(self.p, &self.env.std, i));
+        self.rmain = f.name == "main" && !f.is_test;
+        if let (Some((sd, ..)), true) = (self.env.rnd, self.rmain) {
+            // for the functions put in place of their calls (`same_state`)
+            let gs = self.data_gv(sd);
+            let at = self.b.ins().symbol_value(I, gs);
+            let v = self.b.declare_var(I);
+            self.b.def_var(v, at);
+            self.rp = Some((v, at, at));
+        }
+        if let (Some((sd, _, _, on, state)), true) = (self.env.rnd, !self.rmain && !leaf && draws(self.p, &self.env.std, f)) {
+            // Where the state of this thread is, found once here: it stays there while the thread runs. With one
+            // thread it is fdg_random_s; else C finds it. Not in a loop, where a call would take registers.
+            let fl = MemFlagsData::trusted();
+            let (other, done) = (self.b.create_block(), self.b.create_block());
+            let at = self.b.append_block_param(done, I);
+            let go = self.data_gv(on);
+            let go = self.b.ins().symbol_value(I, go);
+            let go = self.b.ins().load(types::I32, fl, go, 0);
+            let one = self.b.ins().icmp_imm_u(IntCC::Equal, go, 1);
+            let gs = self.data_gv(sd);
+            let st = self.b.ins().symbol_value(I, gs);
+            self.b.ins().brif(one, done, &[BlockArg::Value(st)], other, &[]);
+            self.b.switch_to_block(other);
+            self.b.seal_block(other);
+            self.b.set_cold_block(other);
+            let r = self.fref(state);
+            let c = self.b.ins().call(r, &[]);
+            let m = self.b.inst_results(c)[0];
+            self.b.ins().jump(done, &[BlockArg::Value(m)]);
+            self.b.switch_to_block(done);
+            self.b.seal_block(done);
+            let v = self.b.declare_var(I);
+            self.b.def_var(v, at);
+            self.rp = Some((v, at, m));
         }
         let ps = self.b.block_params(entry).to_vec();
         let mut k = 0;
@@ -948,13 +1044,23 @@ impl<'a> G<'_, 'a> {
     /// random.bits, random.float and random.int as code here instead of a call of std/random.c: one step of
     /// xoshiro256 on the state in std/random.c (`**`, for doubles `+`), the same numbers. The state is seeded when main or a test starts
     /// (see `func`); C draws again for random.int, which is rare (Lemire's method). No call in the common case keeps
-    /// Cranelift from saving the variables of a loop around it.
+    /// Cranelift from saving the variables of a loop around it. The state is that of this thread: fdg_random_s in
+    /// main, else found when the function starts (`rp`, see `func` and `same_state`).
     fn random(&mut self, sym: &str, a: &[Value]) -> Option<Option<Value>> {
         let what = ["fdg_random_bits", "fdg_random_float", "fdg_random_int"].iter().position(|x| *x == sym)?;
-        let (sd, _, again_fn) = self.env.rnd?;
+        let (sd, _, again_fn, _, state) = self.env.rnd?;
         let fl = MemFlagsData::trusted();
-        let gs = self.data_gv(sd);
-        let st = self.b.ins().symbol_value(I, gs);
+        let st = if self.rmain {
+            let gs = self.data_gv(sd);
+            self.b.ins().symbol_value(I, gs)
+        } else if let Some((v, ..)) = self.rp {
+            self.b.use_var(v)
+        } else {
+            // a function put in place of its calls (random.int): the caller has the state (`same_state`)
+            let f = self.fref(state);
+            let c = self.b.ins().call(f, &[]);
+            self.b.inst_results(c)[0]
+        };
         let s: Vec<Value> = (0..4).map(|k| self.b.ins().load(I, fl, st, 8 * k)).collect();
         let r = if what == 1 {
             // xoshiro256+ for doubles, which take its upper 53 bits only

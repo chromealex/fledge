@@ -18,7 +18,11 @@ Random numbers, choice and shuffle: `use random`. Not for passwords or keys: use
 - The generator is xoshiro256 (seeded through splitmix64). `bits`, `int`, `pick` and `shuffle` use its `**` form,
   `f64` the upper 53 bits of its `+` form, as its authors advise. `random.int` has no bias.
 - `random.int(a, b)` with a > b stops the program (FDG1008); so does `random.pick` of an empty array (FDG1001).
-- One sequence serves the whole program.
+- Each thread draws from a sequence of its own, so threads never wait for each other or race. While the program has
+  one thread, that is one sequence for the program; once it starts others (`spawn`, `parallel`, `http.serve`, ...),
+  main goes on with it, and every other thread gets a sequence of its own at its first draw.
+- `random.seed(n)` seeds the sequence of the thread that calls it. Threads that draw later for the first time start
+  from n too, but in the order in which they draw, so their numbers repeat only if that order does.
 
 ```
 use random

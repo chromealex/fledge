@@ -1,4 +1,4 @@
-// Standard module `random`: xoshiro256** in std/random.c, one sequence for the program. Page: fledge spec random
+// Standard module `random`: xoshiro256** in std/random.c, one sequence for each thread. Page: fledge spec random
 
 extern fn seed(n: long) = "fdg_random_seed"
 extern fn bits() -> u64 = "fdg_random_bits"
