@@ -65,6 +65,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - Workstream: `proposed: package-security`
 - State, 19 Dec: open. Done: tests/package_security.sh, packages.sh, registry.sh, index_repo.sh, fs_links.sh and package_capabilities.sh; on Linux in run 50497222649. Missing: a green Windows run of them; letter case and Unicode in names; flushing and locks of the package store; a threat model judged by someone other than its author.
 - State, 22 Dec: Windows x64 and arm64 run every package script, the package parts of internal.sh and iface_files.sh too (CI run 50915295412, green there). Names in upper case or with letters outside a-z are refused everywhere with the reason (U+0458, `json`). add, remove, update, fetch and vendor of one project take turns: eight `fledge add` at once had kept one of eight (10cf2b76). Missing: the threat model judged by someone other than its author; these runs on the release commit.
+- State, 22 Dec (outside review): the threat model was checked against src/pkg.rs by someone other than its author. Two gaps found and closed (d45b070f): a git package with dependencies of an index must name its index, and `publish` refuses outside git. Also look-alike names of git packages and five statements of the model corrected (83ec6989). Missing: these runs on the release commit.
 
 ## 10. Platform acceptance (P0)
 
@@ -155,6 +156,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - [ ] Acceptance: Searchable docs, playground, migration guides, FDG coverage, compatibility and changelog.
 - Workstream: `site / docs-from`
 - State, 19 Dec: open. Done: 11 migration guides (tests/fix_from.sh), an entry for every code (tests/explain.sh), COMPATIBILITY.md (tests/spec.sh). Missing: the site with search and playground (claude/site-bench, waits to land) and a check of the published pages; the last reading of CHANGELOG.md.
+- State, 22 Dec: CHANGELOG.md read through against main: a doubled entry and a moved fix removed, Windows arm64, threads as a preview, rename and query type, the package changes. Read the 1.0 section once more on the release commit.
 
 ## 23. Release engineering (P0)
 
@@ -170,6 +172,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - Run `python3 bench/losses.py --require-first --allow-ties` on all tables and charts. A difference of at most 3% of the larger magnitude counts as a tie.
 - Workstream: `proposed: release-acceptance`
 - State, 19 Dec: open. Closes last, on the release commit: the suite on every platform, the benchmarks on a quiet Mac, the readiness report, the owner's yes. tools/release_evidence.py and ACCEPTANCE.json are in main.
+- 24.5, 22 Dec: PREVIEW = True stays until the release commit; release.yml refuses the tag of a final version while it is set (tests/site.sh checks that step). Setting it to False goes into the release commit with the owner's go-ahead, since the site deploys on every push to main.
 
 ## Integration update, 20 December
 
