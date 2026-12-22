@@ -384,6 +384,62 @@ class Gen:
         return "\n".join(o) + "\n"
 
 
+SLIPS = """struct Slip {
+	id: int
+	text: str
+	next: Slip?
+}
+
+struct Slips {
+	top: Slip?
+	sum: int
+}
+
+fn slip_in(l: Slips, i: int) {
+	l.top = Slip { id: i, text: $"slip {i}", next: l.top }
+}
+
+fn slip_out(l: Slips) {
+	if let s = l.top {
+		l.top = s.next
+		assert s.text==$"slip {s.id}"
+		l.sum = (l.sum*7+s.id)%1000003
+		delete s
+	}
+}
+
+fn slip_cut(l: Slips) {
+	if let s = l.top {
+		if let t = s.next {
+			s.next = t.next
+			l.sum = (l.sum*5+t.id)%1000003
+			delete t
+		}
+	}
+}
+
+"""
+
+
+def slips(text, r):
+    """The same program with a list of its own whose items it deletes by hand, between its other steps."""
+    lines, done = text.split("\n"), []
+    for l in lines:
+        t = l.strip()
+        ind = l[:len(l) - len(l.lstrip("\t"))]
+        if t == "print(digest(w))":
+            for _ in range(r.randrange(1, 4)):
+                done.append(ind + r.choice(["slip_in(slips, i)", "slip_in(slips, i+1)", "slip_out(slips)", "slip_cut(slips)"]))
+            done += [l, ind + "print(slips.sum)"]
+            continue
+        done.append(l)
+        if t.startswith("let w = World {"):
+            done.append(ind + "let slips = Slips { top: none, sum: 0 }")
+        elif t.startswith("for i in 0..") and len(ind) == 1 and any(x.strip().startswith("let slips = ") for x in done):
+            done += [ind + "\tslip_in(slips, i)"] + ([ind + "\tslip_out(slips)"] if r.random() < 0.5 else [])
+    return SLIPS + "\n".join(done)
+
+
 def out(cmd, limit=60, env=None):
     try:
         p = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit)
@@ -395,6 +451,8 @@ def out(cmd, limit=60, env=None):
 def one(a, seed):
     """(seed, None | what is wrong, bad program?)"""
     src = Gen(seed).program(a.rounds)
+    if a.slips:
+        src = slips(src, random.Random(seed))
     b = f"{a.out}/m{seed}"
     with open(b + ".fdg", "w") as f:
         f.write(src)
@@ -438,6 +496,7 @@ def main():
     p.add_argument("--out", default="/tmp/movefuzz")
     p.add_argument("--release", action="store_true")
     p.add_argument("--asan", action="store_true", help="also release")
+    p.add_argument("--slips", action="store_true", help="also a list whose items the program deletes by hand")
     a = p.parse_args()
     a.fledge = os.path.abspath(a.fledge)
     os.makedirs(a.out, exist_ok=True)
