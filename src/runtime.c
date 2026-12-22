@@ -4643,10 +4643,10 @@ TN_INLINE void *tn_live(void *p, int64_t off, int64_t line) {
 TN void *tn_live_f(void *p, int64_t off, int64_t line) { return tn_live(p, off, line); }
 // `some(p)`: the box behind the fields. A copy of a struct (for another thread, or moved by a loop) has the box of
 // the original there, so it gets one of its own.
-TN void *tn_some(void *p, int64_t off) {
+TN void *tn_some(tn_side *s, void *p, int64_t off) {
     tn_hd *h = TN_HD(p, off);
     if (TN_LIKELY(h->self == p)) return h;
-    struct { int32_t tag; void *f0; } *b = tn_alloc(sizeof *b);
+    struct { int32_t tag; void *f0; } *b = tn_alloc_in(s, sizeof *b);
     b->tag = 0; b->f0 = p;
     return b;
 }

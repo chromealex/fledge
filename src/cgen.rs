@@ -329,6 +329,10 @@ pub struct C<'a> {
     next: (usize, String),
     /// type of what the current function returns, if it frees what it made
     tidy: Option<&'a Ty>,
+    /// Ends the region of a `tidy` function, in a program with `delete` (src/delete.rs)
+    region_out: String,
+    /// The same for the loops around the current statement, outermost first
+    regions: Vec<String>,
     /// map lookup that `m[k] = ...` can use again: variables of the map and key, and the address of the value
     found: Option<(usize, usize, String)>,
     /// Map argument to has, the next guarded read, and the number of the pointer.
@@ -548,6 +552,8 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         sure: Sure::new(),
         unchecked: HashSet::new(),
         tidy: None,
+        region_out: String::new(),
+        regions: vec![],
         found: None,
         probe: None,
         loops: vec![],
@@ -1182,6 +1188,9 @@ impl<'a> C<'a> {
                 let attr = wide_member(&s.tys[*i]);
                 let _ = write!(o, "{t} {}{attr}; ", self.fld(si, *i));
             }
+            if s.del {
+                o.push_str("tn_hd hd; "); // src/delete.rs
+            }
             o.push_str(if s.tys.is_empty() { "int64_t pad; };\n" } else { "};\n" });
             // own::shape frees structs by these sizes
             let _ = writeln!(o, "_Static_assert((sizeof(struct S_{}) + 7) / 8 == {}, \"layout\");", s.name, (s.vat.size.max(8) + 7) / 8);
@@ -1379,8 +1388,10 @@ impl<'a> C<'a> {
                 let _ = writeln!(self.o, "__attribute__((nodebug, cleanup(tn_tr_leave))) int64_t tn_tr_me = tn_tr_enter({i});");
             }
             self.tidy = self.facts.tidy[i].then_some(&f.ret_ty);
+            self.region_out.clear();
             if self.tidy.is_some() {
                 self.line("char *mark = tn_mark();".into());
+                self.region_out = self.region().1;
                 // a function that takes Objective-C objects: an autorelease pool that its region pops (spec/modules/objc.md)
                 if self.facts.objc(i) {
                     self.line("tn_objc_pool();".into());
@@ -1396,7 +1407,7 @@ impl<'a> C<'a> {
             }
             self.block(&f.body);
             if self.tidy == Some(&Ty::Void) {
-                self.line("tn_release(mark);".into());
+                self.line(format!("tn_release(mark);{}", self.region_out));
             }
             self.keep.check(&f.name);
             self.o.push_str("}\n");
@@ -1689,10 +1700,46 @@ impl<'a> C<'a> {
                 if self.p.value(&x.ty).is_some() {
                     return self.vpath(x).map(|p| format!("{p}.{f}"));
                 }
-                let x = self.expr(x);
+                let x = self.object(x);
                 Some(format!("{x}->{f}"))
             }
             _ => None,
+        }
+    }
+    /// A struct whose field is read or written: one that `delete` may have freed is checked first (src/delete.rs).
+    fn object(&mut self, x: &Expr) -> String {
+        let v = self.expr(x);
+        match x.ty {
+            Ty::Struct(i) if self.p.structs[i].del => {
+                let (n, off, ln) = (self.p.structs[i].name.clone(), self.p.mark_at(i, true).unwrap(), self.ln(x.sp.line));
+                self.tmp(&x.ty, format!("(S_{n} *)tn_live({v}, {off}, {ln})"))
+            }
+            _ => v,
+        }
+    }
+    /// A region that frees what it made begins, after its `tn_mark`: gives the code for its rounds and its end, for a
+    /// program with `delete` (else empty).
+    fn region(&mut self) -> (String, String) {
+        if !self.p.has_delete() {
+            return Default::default();
+        }
+        self.n += 1;
+        let n = self.n;
+        self.line(format!("int64_t dr{n} = tn_del_in();"));
+        (format!(" tn_del_round(dr{n});"), format!(" tn_del_out(dr{n});"))
+    }
+    /// The region of a loop, until `leave`
+    fn loop_region(&mut self) -> (String, String) {
+        let (round, out) = self.region();
+        if !out.is_empty() {
+            self.regions.push(out.clone());
+        }
+        (round, out)
+    }
+    /// Before a `return` of a function without a region of its own: ends those of the loops around it
+    fn leave_regions(&mut self) {
+        if let Some(out) = self.regions.first() {
+            self.line(out.trim_start().to_string());
         }
     }
     /// A place that C can assign to: a variable, a field, an item. Bounds checks come first.
@@ -1708,7 +1755,7 @@ impl<'a> C<'a> {
             EK::Field(x, _, _, i) => {
                 let Ty::Struct(si) = x.ty else { unreachable!() };
                 let f = self.fld(si, *i);
-                let x = self.expr(x);
+                let x = self.object(x);
                 format!("{x}->{f}")
             }
             EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
@@ -1828,7 +1875,8 @@ impl<'a> C<'a> {
     fn cleaner(&mut self, s: &Stmt, cond: Option<&Expr>, body: &[Stmt]) -> (String, String) {
         if self.graph.as_ref().is_some_and(|g| g.at == s as *const Stmt as usize) {
             self.line("tn_side parent; tn_side_enter(&parent); char *round_mark = tn_mark();".into());
-            return ("tn_release(round_mark);".into(), "tn_side_exit(&parent);".into());
+            let (round, out) = self.loop_region();
+            return (format!("tn_release(round_mark);{round}"), format!("tn_side_exit(&parent);{out}"));
         }
         if self.call_arenas { return (String::new(), String::new()); }
         let side = self.keep.of_loop(s);
@@ -1861,11 +1909,13 @@ impl<'a> C<'a> {
             None => String::new(),
         };
         self.line(format!("char *m{n} = tn_mark();"));
+        let (round, out) = self.loop_region();
+        let exit = exit + &out;
         // a loop that takes Objective-C objects: an autorelease pool per round, which the next release pops
         let pool = if self.facts.objc_body(cond, body) { " tn_objc_pool();" } else { "" };
         match side {
-            Some(k) if self.keep.reuse.contains(&k) => (format!("tn_release(m{n}); tn_side_round(&sv{k});{inner}{pool}"), exit),
-            _ => (format!("tn_release(m{n});{inner}{pool}"), exit),
+            Some(k) if self.keep.reuse.contains(&k) => (format!("tn_release(m{n});{round} tn_side_round(&sv{k});{inner}{pool}"), exit),
+            _ => (format!("tn_release(m{n});{round}{inner}{pool}"), exit),
         }
     }
     /// Before a `return` inside keep loops: they leave their side arenas, after a returned text is copied below
@@ -1886,8 +1936,11 @@ impl<'a> C<'a> {
     }
     /// After a loop, with the second string of `cleaner`
     fn leave(&mut self, exit: String) {
-        if !exit.is_empty() {
+        if exit.contains("tn_side_exit") {
             self.sides.pop();
+        }
+        if exit.contains("tn_del_out") {
+            self.regions.pop();
         }
         self.line(exit);
     }
@@ -2156,8 +2209,9 @@ impl<'a> C<'a> {
                 // apart from its writes, with exactly the target chosen by own.rs.
                 let Target::OuterOr(k) = self.keep.calls[&(e as *const Expr)] else { unreachable!() };
                 self.line(format!("{{ tn_side sv{k}; tn_side_enter(&sv{k}); char *mark = tn_mark();"));
+                let out = self.region().1;
                 self.expr(e);
-                self.line(format!("tn_release(mark); tn_side_exit(&sv{k}); }}"));
+                self.line(format!("tn_release(mark);{out} tn_side_exit(&sv{k}); }}"));
             }
             SK::Expr(e) => {
                 self.expr(e);
@@ -2314,14 +2368,21 @@ impl<'a> C<'a> {
                     let v = self.leave_sides(s, Some((&e.ty, v))).unwrap();
                     if self.tidy.is_some() {
                         let v = self.tmp(&e.ty, v);
-                        self.line(format!("tn_release(mark); return {v};"));
+                        self.line(format!("tn_release(mark);{} return {v};", self.region_out));
+                    } else if self.regions.is_empty() {
+                        self.line(format!("return {v};"));
                     } else {
+                        let v = self.tmp(&e.ty, v);
+                        self.leave_regions();
                         self.line(format!("return {v};"));
                     }
                 }
                 None => {
                     self.leave_sides(s, None);
-                    self.line(if self.tidy.is_some() { "{ tn_release(mark); return; }" } else { "return;" }.into());
+                    if self.tidy.is_none() {
+                        self.leave_regions();
+                    }
+                    self.line(if self.tidy.is_some() { format!("{{ tn_release(mark);{} return; }}", self.region_out) } else { "return;".into() });
                 }
             },
             SK::Break if self.in_switch => {
@@ -2730,7 +2791,7 @@ impl<'a> C<'a> {
                 let dot = if self.p.value(&x.ty).is_some() { "." } else { "->" };
                 let Ty::Struct(si) = x.ty else { unreachable!() };
                 let f = self.fld(si, *i);
-                let x = self.expr(x);
+                let x = self.object(x);
                 self.tmp(&e.ty, format!("{x}{dot}{f}"))
             }
             EK::Array(v) => {
@@ -2740,7 +2801,7 @@ impl<'a> C<'a> {
                 // Struct literals as items share one block: fewer allocations, and clang sees that they do not overlap.
                 let block = match &**t {
                     // not in a loop that frees them one by one
-                    Ty::Struct(si) if !self.graph.as_ref().is_some_and(|g| g.types.contains(t.as_ref())) && v.len() > 1 && v.iter().all(|x| matches!(x.k, EK::Struct(..))) && !self.p.structs[*si].value && !to.is_some_and(|k| self.keep.frees(k)) => {
+                    Ty::Struct(si) if !self.p.structs[*si].del && !self.graph.as_ref().is_some_and(|g| g.types.contains(t.as_ref())) && v.len() > 1 && v.iter().all(|x| matches!(x.k, EK::Struct(..))) && !self.p.structs[*si].value && !to.is_some_and(|k| self.keep.frees(k)) => {
                         let n = &self.p.structs[*si].name;
                         Some(self.tmp(t, format!("{alloc}{} * sizeof(S_{n}))", v.len())))
                     }
@@ -2792,7 +2853,11 @@ impl<'a> C<'a> {
                 } else {
                     to.map_or("tn_alloc(".to_string(), |k| format!("tn_alloc_in({k}, "))
                 };
-                let s = self.tmp(&e.ty, slot.unwrap_or_else(|| format!("{alloc}sizeof(S_{}))", self.p.structs[si].name)));
+                let del = self.p.mark_at(si, true).map(|off| {
+                    let side = if self.graph.as_ref().is_some_and(|g| g.keeps(e)) { "tn_sides".into() } else { to.map_or("0".to_string(), |k| k.side()) };
+                    format!("tn_del_new({side}, {off}, {si})")
+                });
+                let s = self.tmp(&e.ty, slot.or(del).unwrap_or_else(|| format!("{alloc}sizeof(S_{}))", self.p.structs[si].name)));
                 for (i, v) in vs {
                     self.line(format!("{s}->{} = {v};", self.fld(si, i)));
                 }
@@ -2811,6 +2876,13 @@ impl<'a> C<'a> {
                 let to = self.keep_to.take();
                 let tys = &self.p.enums[*i].variants[*v].tys;
                 let vs: Vec<String> = args.iter().zip(tys).map(|(x, t)| self.value(x, t, to)).collect();
+                if self.p.boxed_in(*i, *v) {
+                    // the box behind the fields of the struct (src/delete.rs)
+                    let Ty::Struct(si) = tys[0] else { unreachable!() };
+                    let off = self.p.mark_at(si, true).unwrap();
+                    let side = if self.graph.as_ref().is_some_and(|g| g.keeps(e)) { "tn_sides".into() } else { to.map_or("0".to_string(), |k| k.side()) };
+                    return self.tmp(&e.ty, format!("tn_some({side}, {}, {off})", vs[0]));
+                }
                 let alloc = if self.graph.as_ref().is_some_and(|g| g.keeps(e)) {
                     "tn_alloc_in(tn_sides, ".to_string()
                 } else {
@@ -3402,6 +3474,11 @@ impl<'a> C<'a> {
             B::Find if matches!(args[0].ty, Ty::Arr(_)) => format!("(int32_t){}", self.index_of(&args[0].ty, &args[1].ty, &a[0], &a[1])),
             B::Chr => format!("tn_chr({}, {ln})", a[0]),
             B::Args => "tn_args()".into(),
+            B::Delete => {
+                let (opt, si) = self.p.deletes_struct(&args[0].ty);
+                let f = if opt { "tn_del_opt" } else { "tn_del" };
+                format!("{f}({}, {}, {si}, {ln})", a[0], self.p.mark_at(si, true).unwrap())
+            }
             B::Globals => format!("(({}) tn_globals(sizeof(S_{})))", self.ty(ty), match ty { Ty::Struct(s) => &self.p.structs[*s].name, _ => unreachable!() }),
             B::ReadInput => format!("tn_read_input({ln})"),
             B::ReadFile => format!("tn_read_file({}, {ln})", a[0]),

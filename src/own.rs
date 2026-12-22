@@ -533,7 +533,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
             // in a function that takes the caller's arena, a value that is not made there by its literal was made by a call
             if let (None, Target::Outer) = (site.call, t) {
                 if !strict(site.value, &facts.values) && w.made(site.value) {
-                    k.made.insert(site.value, shape(p, &site.value.ty, &HashSet::new()));
+                    k.made.insert(site.value, moved(p, &site.value.ty, &HashSet::new()));
                 }
             }
             if let (None, Target::Loop(n)) = (site.call, t) {
@@ -541,7 +541,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
                     // A shallow copy owns its outer array only. Its rows
                     // already live in the enclosing arena or an older one.
                     let borrowed = shallow_copy(site.value).map(|(_, row)| format!("{row:?}")).into_iter().collect();
-                    k.made.insert(site.value, shape(p, &site.value.ty, &borrowed));
+                    k.made.insert(site.value, moved(p, &site.value.ty, &borrowed));
                 }
             }
             match (site.push, site.call) {
@@ -1038,8 +1038,17 @@ const HANDLE: i32 = 8;
 /// - objc.id: OBJ (the reference that the loop kept is given back)
 /// - task, channel, mutex, atomic, atomics, ring: HANDLE (the same)
 /// Types in `shared` are never freed, nor what they hold.
+/// Neither are types that a `delete` of the program frees (src/delete.rs): an old reference may be left, and their
+/// places are only for the same type.
 pub fn shape(p: &Prog, t: &Ty, shared: &HashSet<String>) -> Vec<i32> {
-    let mut s = Shape { p, shared, v: vec![0], at: HashMap::new() };
+    shaped(p, t, shared, false)
+}
+/// The shape of a value that moves (`Keep::made`): with all its parts
+fn moved(p: &Prog, t: &Ty, shared: &HashSet<String>) -> Vec<i32> {
+    shaped(p, t, shared, true)
+}
+fn shaped(p: &Prog, t: &Ty, shared: &HashSet<String>, moves: bool) -> Vec<i32> {
+    let mut s = Shape { p, shared, moves, v: vec![0], at: HashMap::new() };
     if s.node(t) == 0 {
         return vec![];
     }
@@ -1059,6 +1068,7 @@ fn box_size(p: &Prog, t: &Ty) -> i64 {
 struct Shape<'a> {
     p: &'a Prog,
     shared: &'a HashSet<String>,
+    moves: bool,
     v: Vec<i32>,
     at: HashMap<String, i32>,
 }
@@ -1081,7 +1091,8 @@ impl Shape<'_> {
         }
     }
     fn node(&mut self, t: &Ty) -> i32 {
-        if !self.heap(t) {
+        let deleted = |t: &Ty| self.p.deletes(t) || matches!(t, Ty::Enum(e, 0) if self.p.boxed_in(*e, 0));
+        if !self.heap(t) || !self.moves && deleted(t) {
             return 0;
         }
         let key = format!("{t:?}");

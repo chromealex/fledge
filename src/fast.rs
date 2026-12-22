@@ -178,7 +178,7 @@ pub fn scalar(t: &Ty) -> bool {
 /// Which structs and which enums are values (spec/values.md), and for each type of function value the functions that a value
 /// of it may run, with the types that they capture (`own::makers`).
 #[derive(Clone)]
-pub struct Vals(pub Vec<bool>, pub Vec<bool>, pub crate::own::Makers);
+pub struct Vals(pub Vec<bool>, pub Vec<bool>, pub crate::own::Makers, pub Vec<bool>);
 
 /// A scalar, or a value struct or enum (spec/values.md): nothing in it points into memory that a region frees.
 pub fn plain(t: &Ty, values: &Vals) -> bool {
@@ -336,7 +336,8 @@ impl Look<'_> {
             }
             EK::Neg(x) => Info { fails: overflows(Op::Sub, &e.ty, (0, 0), x.rg), ..cost(1) },
             EK::Index(a, _) => Info { fails: true, ..cost(if matches!(a.ty, Ty::Map(..)) { 60 } else { 2 }) },
-            EK::Field(..) => cost(2),
+            // a struct that `delete` may have freed: a check first
+            EK::Field(x, ..) => Info { fails: matches!(x.ty, Ty::Struct(s) if self.values.3[s]), ..cost(2) },
             EK::Variant(_, _, a) if a.is_empty() => NOTHING,
             // storing in less than an int may fail
             EK::Struct(..) | EK::Variant(..) if plain(&e.ty, self.values) => Info { fails: true, ..cost(4) },
@@ -545,12 +546,12 @@ fn divides(op: Op, r: &Expr) -> Info {
 
 impl Facts {
     pub fn new(p: &Prog) -> Facts {
-        Facts::with(p, Vals(p.structs.iter().map(|s| s.value).collect(), p.enums.iter().map(|e| e.value).collect(), crate::own::makers(p)))
+        Facts::with(p, Vals(p.structs.iter().map(|s| s.value).collect(), p.enums.iter().map(|e| e.value).collect(), crate::own::makers(p), p.structs.iter().map(|s| s.del).collect()))
     }
     /// For the interpreter and the VM, which keep every struct and enum with data on the heap (spec/values.md):
     /// there a struct made in a call or a round of a loop is in memory that the call or the round frees.
     pub fn heap(p: &Prog) -> Facts {
-        Facts::with(p, Vals(vec![false; p.structs.len()], vec![false; p.enums.len()], crate::own::makers(p)))
+        Facts::with(p, Vals(vec![false; p.structs.len()], vec![false; p.enums.len()], crate::own::makers(p), p.structs.iter().map(|s| s.del).collect()))
     }
     /// Native code can turn a final call into a jump if no cleanup follows.
     pub fn closed_calls(self, p: &Prog, fixed: bool) -> Self {

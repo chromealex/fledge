@@ -71,6 +71,17 @@ impl Prog {
         let e = &self.enums[i];
         v == 0 && e.names == "some none" && matches!(e.variants[0].tys[..], [Ty::Struct(s)] if self.structs[s].del)
     }
+    pub fn has_delete(&self) -> bool {
+        !self.deleted.is_empty() || self.structs.iter().any(|s| s.del)
+    }
+    /// The struct that a `delete` of a value of type `t` frees, and whether `t` is a `T?`
+    pub fn deletes_struct(&self, t: &Ty) -> (bool, usize) {
+        match t {
+            Ty::Struct(i) => (false, *i),
+            Ty::Enum(i, 0) => (true, self.deletes_struct(&self.enums[*i].variants[0].tys[0]).1),
+            _ => unreachable!("delete of {t:?}"),
+        }
+    }
     /// Where the mark of struct `i` starts, in compiled code and in the interpreters
     pub fn mark_at(&self, i: usize, compiled: bool) -> Option<i64> {
         let s = &self.structs[i];
