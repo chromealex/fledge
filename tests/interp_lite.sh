@@ -102,7 +102,9 @@ p="peak memory of hello: $(peak "$fledge" run --interpret "$tmp/h.fdg"), without
 out=$("$interp" x.fdg 2>&1); [ $? = 2 ] && [[ "$out" == *"is a part of fledge"* ]] || fail "fledge-interp alone: $out"
 # the list that keeps the start-up code together names the functions of this build: a new version, dependency or rustc
 # renames all; with another rustc than the one in its first line it does nothing, which costs memory but is no error
-if [ "$(uname -sm)" = "Darwin arm64" ]; then
+archs=
+[ "$(uname -s)" = Darwin ] && { archs=$(lipo -archs "$interp") || fail "lipo cannot read $interp"; }
+if [[ "$archs" == *arm64* ]]; then
     list=tools/fledge-interp.order
     if [ "$(head -1 $list)" = "# $(rustc --version 2>/dev/null)" ]; then
         have=$(nm "$interp" | awk '{ print $NF }' | sort -u | comm -12 - <(sort -u $list) | wc -l)
