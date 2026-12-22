@@ -91,6 +91,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - [ ] Acceptance: Vulkan, D3D12, WebGPU, WebGL2 and GLES applicable targets; real scenes.
 - Workstream: `vk-window / com-interop / js-interop / shaders-gles`
 - State, 19 Dec: open. tests/scene.sh draws one real scene on every target and compares it with a reference; it is on claude/real-scene and waits to land. Passed there: Vulkan, D3D12 and WebGPU in run 50493364716; GLES in run 50496725958; the last version for WebGL2 only on this Mac. Missing: the landing and a green run of main. All but Metal ran on software renderers.
+- State, 22 Dec: tests/scene.sh is in main (c313cb9b, 4ae5404f) and CI runs it on every push. Green on main in run 50987522907 (7bfdffd5): Metal (macos-arm64), Vulkan on lavapipe (linux-x86-64, linux-arm64), D3D12 on WARP (windows-x64-graphics, windows-arm64-graphics), WebGL2 and WebGPU (wasm), GLES in the Android emulator (android-emulator). Left: the same steps green on the release commit.
 
 ## 13. AIVERSE shaders (P0)
 
