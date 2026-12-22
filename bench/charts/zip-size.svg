@@ -17,18 +17,18 @@
 <line class="ax" x1="610.0" y1="64" x2="610.0" y2="310"/><text class="m" x="610.0" y="324" text-anchor="middle">8x</text>
 <text x="160" y="105.0" text-anchor="end" font-weight="600">archive</text>
 <rect x="170" y="68" width="58.2" height="13" rx="2" fill="#f76707"/><text x="233.2" y="79">36 KB</text>
-<rect x="170" y="84" width="181.2" height="13" rx="2" fill="#f76707"/><text x="356.2" y="95">112 KB</text>
+<rect x="170" y="84" width="265.3" height="13" rx="2" fill="#f76707"/><text x="440.3" y="95">164 KB</text>
 <rect x="170" y="100" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="111">775 KB</text>
 <rect x="170" y="116" width="55.0" height="13" rx="2" fill="#6c86c4"/><text x="230.0" y="127" font-weight="600">34 KB</text>
 <text x="160" y="183.0" text-anchor="end" font-weight="600">compress</text>
-<rect x="170" y="146" width="58.2" height="13" rx="2" fill="#f76707"/><text x="233.2" y="157">36 KB</text>
-<rect x="170" y="162" width="153.7" height="13" rx="2" fill="#f76707"/><text x="328.7" y="173">95 KB</text>
+<rect x="170" y="146" width="59.9" height="13" rx="2" fill="#f76707"/><text x="234.9" y="157">37 KB</text>
+<rect x="170" y="162" width="237.8" height="13" rx="2" fill="#f76707"/><text x="412.8" y="173">147 KB</text>
 <rect x="170" y="178" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="189">535 KB</text>
 <rect x="170" y="194" width="55.0" height="13" rx="2" fill="#6c86c4"/><text x="230.0" y="205" font-weight="600">34 KB</text>
 <text x="160" y="261.0" text-anchor="end" font-weight="600">decompress</text>
 <rect x="170" y="224" width="58.3" height="13" rx="2" fill="#f76707"/><text x="233.3" y="235">35 KB</text>
-<rect x="170" y="240" width="185.0" height="13" rx="2" fill="#f76707"/><text x="360.0" y="251">111 KB</text>
+<rect x="170" y="240" width="245.0" height="13" rx="2" fill="#f76707"/><text x="420.0" y="251">147 KB</text>
 <rect x="170" y="256" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="267">498 KB</text>
 <rect x="170" y="272" width="55.0" height="13" rx="2" fill="#6c86c4"/><text x="230.0" y="283" font-weight="600">33 KB</text>
-<text class="m" x="700" y="346" text-anchor="end" font-size="10">Apple M3 Ultra, macOS 15.6, 2026-12-21, load 9; median of 5 runs; Fledge sizes: 21 December 2026, bench/sizes.py</text>
+<text class="m" x="700" y="346" text-anchor="end" font-size="10">Apple M3 Ultra, macOS 15.6, 2026-12-21, load 9; median of 5 runs; Fledge sizes: 23 December 2026, bench/sizes.py</text>
 </svg>
