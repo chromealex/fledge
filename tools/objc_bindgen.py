@@ -578,10 +578,10 @@ class Out:
     def read_leaf(self, t, slot, off, word=None):
         """A field of a struct result: leaf type t at byte off of word `slot` of the array v (or the long `word`)."""
         if t == "f64":
-            return f"objc.out_f64({slot})"
+            return f"objc.word_f64(_r, {slot})"
         if t == "f32":
-            return f"objc.out_f32({slot}, {off // 4})"
-        w = word or f"long(objc.out_u64({slot}))"
+            return f"objc.word_f32(_r, {slot}, {off // 4})"
+        w = word or f"long(objc.word(_r, {slot}))"
         n = SIZES[t]
         x = w if off == 0 else f"({w} >> {off * 8})"
         if n < 8:
@@ -661,7 +661,7 @@ class Out:
                 return lw
             cps, args, pre, *_ = lw
             e = self.ext(["ptr", "objc.id", "ptr"] + cps, "void", "fdg_objc_msg_stret")
-            lines = pre + [f"\t{e}({', '.join(['objc.out()', recv, sel_expr] + args)})"]
+            lines = pre + ["\tlet _r = objc.out()", f"\t{e}({', '.join(['_r', recv, sel_expr] + args)})"]
         else:
             lw = self.lower_args(arch, items, 2)
             if isinstance(lw, str):
@@ -672,9 +672,9 @@ class Out:
                 return f"returns struct {s}"
             pad = last - ints
             cps = cps + ["long"] * pad + ["ptr"]
-            args = args + ["0"] * pad + ["objc.out()"]
+            args = args + ["0"] * pad + ["_r"]
             e = self.ext(["objc.id", "ptr"] + cps, "void", "fdg_objc_msg_mem" if mode == "mem" else "fdg_objc_msg_regs")
-            lines = pre + [f"\t{e}({', '.join([recv, sel_expr] + args)})"]
+            lines = pre + ["\tlet _r = objc.out()", f"\t{e}({', '.join([recv, sel_expr] + args)})"]
         if mode == "hfa":
             vals = [self.read_leaf(t, 2 + k, 0) for k, (o, t) in enumerate(self.leaves_at(s))]
         else:

@@ -94,21 +94,22 @@ test "a message whose result is claimed from the autorelease pool: the object is
 
 test "a struct result in the words of objc.out(), as the bindings read it" {
 	var t = u64(0)
+	let r_ = objc.out()
 	for i in 0..3 {
 		let r = objc.take(msg_range(objc.cls("NSValue"), objc.sel("valueWithRange:"), u64(7+i), 42))
 		let z = objc.take(msg_size(objc.cls("NSValue"), objc.sel("valueWithSize:"), 3.5, 4.25))
 		if target.arch=="x86_64" {
-			msg_regs_out_x86(r, objc.sel("rangeValue"), 0, 0, 0, objc.out())
+			msg_regs_out_x86(r, objc.sel("rangeValue"), 0, 0, 0, r_)
 		} else {
-			msg_regs_out(r, objc.sel("rangeValue"), 0, 0, 0, 0, 0, objc.out())
+			msg_regs_out(r, objc.sel("rangeValue"), 0, 0, 0, 0, 0, r_)
 		}
-		assert objc.out_u64(0)==u64(7+i)&&objc.out_u64(1)==42
+		assert objc.word(r_, 0)==u64(7+i)&&objc.word(r_, 1)==42
 		if target.arch=="x86_64" {
-			msg_regs_out_x86(z, objc.sel("sizeValue"), 0, 0, 0, objc.out())
+			msg_regs_out_x86(z, objc.sel("sizeValue"), 0, 0, 0, r_)
 		} else {
-			msg_regs_out(z, objc.sel("sizeValue"), 0, 0, 0, 0, 0, objc.out())
+			msg_regs_out(z, objc.sel("sizeValue"), 0, 0, 0, 0, 0, r_)
 		}
-		assert objc.out_f64(2)==3.5&&objc.out_f64(3)==4.25
+		assert objc.word_f64(r_, 2)==3.5&&objc.word_f64(r_, 3)==4.25
 		t += 1
 	}
 	assert t==3

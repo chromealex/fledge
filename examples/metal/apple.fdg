@@ -999,22 +999,26 @@ fn newCommandQueueWithDescriptor(o: objc.id, descriptor: objc.id) -> objc.id {
 // -[MTLDevice heapTextureSizeAndAlignWithDescriptor:]
 fn heapTextureSizeAndAlignWithDescriptor(o: objc.id, desc: objc.id) -> MTLSizeAndAlign {
 	if target.arch=="x86_64" {
-		_m5(o, objc.sel("heapTextureSizeAndAlignWithDescriptor:"), desc, 0, 0, objc.out())
-		return MTLSizeAndAlign { size: long(objc.out_u64(0)), align: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m5(o, objc.sel("heapTextureSizeAndAlignWithDescriptor:"), desc, 0, 0, _r)
+		return MTLSizeAndAlign { size: long(objc.word(_r, 0)), align: long(objc.word(_r, 1)) }
 	} else {
-		_m4(o, objc.sel("heapTextureSizeAndAlignWithDescriptor:"), desc, 0, 0, 0, 0, objc.out())
-		return MTLSizeAndAlign { size: long(objc.out_u64(0)), align: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m4(o, objc.sel("heapTextureSizeAndAlignWithDescriptor:"), desc, 0, 0, 0, 0, _r)
+		return MTLSizeAndAlign { size: long(objc.word(_r, 0)), align: long(objc.word(_r, 1)) }
 	}
 }
 
 // -[MTLDevice heapBufferSizeAndAlignWithLength:options:]
 fn heapBufferSizeAndAlignWithLength_options(o: objc.id, length: long, options: long) -> MTLSizeAndAlign {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("heapBufferSizeAndAlignWithLength:options:"), length, options, 0, objc.out())
-		return MTLSizeAndAlign { size: long(objc.out_u64(0)), align: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m7(o, objc.sel("heapBufferSizeAndAlignWithLength:options:"), length, options, 0, _r)
+		return MTLSizeAndAlign { size: long(objc.word(_r, 0)), align: long(objc.word(_r, 1)) }
 	} else {
-		_m6(o, objc.sel("heapBufferSizeAndAlignWithLength:options:"), length, options, 0, 0, 0, objc.out())
-		return MTLSizeAndAlign { size: long(objc.out_u64(0)), align: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m6(o, objc.sel("heapBufferSizeAndAlignWithLength:options:"), length, options, 0, 0, 0, _r)
+		return MTLSizeAndAlign { size: long(objc.word(_r, 0)), align: long(objc.word(_r, 1)) }
 	}
 }
 
@@ -1281,11 +1285,13 @@ fn newIOFileHandleWithURL_compressionMethod_error(o: objc.id, url: objc.id, comp
 // -[MTLDevice sparseTileSizeWithTextureType:pixelFormat:sampleCount:]
 fn sparseTileSizeWithTextureType_pixelFormat_sampleCount(o: objc.id, textureType: long, pixelFormat: long, sampleCount: long) -> MTLSize {
 	if target.arch=="x86_64" {
-		_m23(objc.out(), o, objc.sel("sparseTileSizeWithTextureType:pixelFormat:sampleCount:"), textureType, pixelFormat, sampleCount)
-		return MTLSize { width: long(objc.out_u64(0)), height: long(objc.out_u64(1)), depth: long(objc.out_u64(2)) }
+		let _r = objc.out()
+		_m23(_r, o, objc.sel("sparseTileSizeWithTextureType:pixelFormat:sampleCount:"), textureType, pixelFormat, sampleCount)
+		return MTLSize { width: long(objc.word(_r, 0)), height: long(objc.word(_r, 1)), depth: long(objc.word(_r, 2)) }
 	} else {
-		_m22(o, objc.sel("sparseTileSizeWithTextureType:pixelFormat:sampleCount:"), textureType, pixelFormat, sampleCount, 0, 0, objc.out())
-		return MTLSize { width: long(objc.out_u64(0)), height: long(objc.out_u64(1)), depth: long(objc.out_u64(2)) }
+		let _r = objc.out()
+		_m22(o, objc.sel("sparseTileSizeWithTextureType:pixelFormat:sampleCount:"), textureType, pixelFormat, sampleCount, 0, 0, _r)
+		return MTLSize { width: long(objc.word(_r, 0)), height: long(objc.word(_r, 1)), depth: long(objc.word(_r, 2)) }
 	}
 }
 
@@ -1317,11 +1323,13 @@ fn sparseTileSizeInBytesForSparsePageSize(o: objc.id, sparsePageSize: long) -> l
 // -[MTLDevice sparseTileSizeWithTextureType:pixelFormat:sampleCount:sparsePageSize:]
 fn sparseTileSizeWithTextureType_pixelFormat_sampleCount_sparsePageSize(o: objc.id, textureType: long, pixelFormat: long, sampleCount: long, sparsePageSize: long) -> MTLSize {
 	if target.arch=="x86_64" {
-		_m27(objc.out(), o, objc.sel("sparseTileSizeWithTextureType:pixelFormat:sampleCount:sparsePageSize:"), textureType, pixelFormat, sampleCount, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, sparsePageSize)
-		return MTLSize { width: long(objc.out_u64(0)), height: long(objc.out_u64(1)), depth: long(objc.out_u64(2)) }
+		let _r = objc.out()
+		_m27(_r, o, objc.sel("sparseTileSizeWithTextureType:pixelFormat:sampleCount:sparsePageSize:"), textureType, pixelFormat, sampleCount, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, sparsePageSize)
+		return MTLSize { width: long(objc.word(_r, 0)), height: long(objc.word(_r, 1)), depth: long(objc.word(_r, 2)) }
 	} else {
-		_m22(o, objc.sel("sparseTileSizeWithTextureType:pixelFormat:sampleCount:sparsePageSize:"), textureType, pixelFormat, sampleCount, sparsePageSize, 0, objc.out())
-		return MTLSize { width: long(objc.out_u64(0)), height: long(objc.out_u64(1)), depth: long(objc.out_u64(2)) }
+		let _r = objc.out()
+		_m22(o, objc.sel("sparseTileSizeWithTextureType:pixelFormat:sampleCount:sparsePageSize:"), textureType, pixelFormat, sampleCount, sparsePageSize, 0, _r)
+		return MTLSize { width: long(objc.word(_r, 0)), height: long(objc.word(_r, 1)), depth: long(objc.word(_r, 2)) }
 	}
 }
 
@@ -1368,11 +1376,13 @@ fn newBinaryArchiveWithDescriptor_error(o: objc.id, descriptor: objc.id, error: 
 // -[MTLDevice accelerationStructureSizesWithDescriptor:]
 fn accelerationStructureSizesWithDescriptor(o: objc.id, descriptor: objc.id) -> MTLAccelerationStructureSizes {
 	if target.arch=="x86_64" {
-		_m30(objc.out(), o, objc.sel("accelerationStructureSizesWithDescriptor:"), descriptor)
-		return MTLAccelerationStructureSizes { accelerationStructureSize: long(objc.out_u64(0)), buildScratchBufferSize: long(objc.out_u64(1)), refitScratchBufferSize: long(objc.out_u64(2)) }
+		let _r = objc.out()
+		_m30(_r, o, objc.sel("accelerationStructureSizesWithDescriptor:"), descriptor)
+		return MTLAccelerationStructureSizes { accelerationStructureSize: long(objc.word(_r, 0)), buildScratchBufferSize: long(objc.word(_r, 1)), refitScratchBufferSize: long(objc.word(_r, 2)) }
 	} else {
-		_m29(o, objc.sel("accelerationStructureSizesWithDescriptor:"), descriptor, 0, 0, 0, 0, objc.out())
-		return MTLAccelerationStructureSizes { accelerationStructureSize: long(objc.out_u64(0)), buildScratchBufferSize: long(objc.out_u64(1)), refitScratchBufferSize: long(objc.out_u64(2)) }
+		let _r = objc.out()
+		_m29(o, objc.sel("accelerationStructureSizesWithDescriptor:"), descriptor, 0, 0, 0, 0, _r)
+		return MTLAccelerationStructureSizes { accelerationStructureSize: long(objc.word(_r, 0)), buildScratchBufferSize: long(objc.word(_r, 1)), refitScratchBufferSize: long(objc.word(_r, 2)) }
 	}
 }
 
@@ -1389,22 +1399,26 @@ fn newAccelerationStructureWithDescriptor(o: objc.id, descriptor: objc.id) -> ob
 // -[MTLDevice heapAccelerationStructureSizeAndAlignWithSize:]
 fn heapAccelerationStructureSizeAndAlignWithSize(o: objc.id, size: long) -> MTLSizeAndAlign {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("heapAccelerationStructureSizeAndAlignWithSize:"), size, 0, 0, objc.out())
-		return MTLSizeAndAlign { size: long(objc.out_u64(0)), align: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m7(o, objc.sel("heapAccelerationStructureSizeAndAlignWithSize:"), size, 0, 0, _r)
+		return MTLSizeAndAlign { size: long(objc.word(_r, 0)), align: long(objc.word(_r, 1)) }
 	} else {
-		_m6(o, objc.sel("heapAccelerationStructureSizeAndAlignWithSize:"), size, 0, 0, 0, 0, objc.out())
-		return MTLSizeAndAlign { size: long(objc.out_u64(0)), align: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m6(o, objc.sel("heapAccelerationStructureSizeAndAlignWithSize:"), size, 0, 0, 0, 0, _r)
+		return MTLSizeAndAlign { size: long(objc.word(_r, 0)), align: long(objc.word(_r, 1)) }
 	}
 }
 
 // -[MTLDevice heapAccelerationStructureSizeAndAlignWithDescriptor:]
 fn heapAccelerationStructureSizeAndAlignWithDescriptor(o: objc.id, descriptor: objc.id) -> MTLSizeAndAlign {
 	if target.arch=="x86_64" {
-		_m5(o, objc.sel("heapAccelerationStructureSizeAndAlignWithDescriptor:"), descriptor, 0, 0, objc.out())
-		return MTLSizeAndAlign { size: long(objc.out_u64(0)), align: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m5(o, objc.sel("heapAccelerationStructureSizeAndAlignWithDescriptor:"), descriptor, 0, 0, _r)
+		return MTLSizeAndAlign { size: long(objc.word(_r, 0)), align: long(objc.word(_r, 1)) }
 	} else {
-		_m4(o, objc.sel("heapAccelerationStructureSizeAndAlignWithDescriptor:"), descriptor, 0, 0, 0, 0, objc.out())
-		return MTLSizeAndAlign { size: long(objc.out_u64(0)), align: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m4(o, objc.sel("heapAccelerationStructureSizeAndAlignWithDescriptor:"), descriptor, 0, 0, 0, 0, _r)
+		return MTLSizeAndAlign { size: long(objc.word(_r, 0)), align: long(objc.word(_r, 1)) }
 	}
 }
 
@@ -1416,11 +1430,13 @@ fn newResidencySetWithDescriptor_error(o: objc.id, desc: objc.id, error: ptr) ->
 // -[MTLDevice tensorSizeAndAlignWithDescriptor:]
 fn tensorSizeAndAlignWithDescriptor(o: objc.id, descriptor: objc.id) -> MTLSizeAndAlign {
 	if target.arch=="x86_64" {
-		_m5(o, objc.sel("tensorSizeAndAlignWithDescriptor:"), descriptor, 0, 0, objc.out())
-		return MTLSizeAndAlign { size: long(objc.out_u64(0)), align: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m5(o, objc.sel("tensorSizeAndAlignWithDescriptor:"), descriptor, 0, 0, _r)
+		return MTLSizeAndAlign { size: long(objc.word(_r, 0)), align: long(objc.word(_r, 1)) }
 	} else {
-		_m4(o, objc.sel("tensorSizeAndAlignWithDescriptor:"), descriptor, 0, 0, 0, 0, objc.out())
-		return MTLSizeAndAlign { size: long(objc.out_u64(0)), align: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m4(o, objc.sel("tensorSizeAndAlignWithDescriptor:"), descriptor, 0, 0, 0, 0, _r)
+		return MTLSizeAndAlign { size: long(objc.word(_r, 0)), align: long(objc.word(_r, 1)) }
 	}
 }
 
@@ -1527,11 +1543,13 @@ fn architecture(o: objc.id) -> objc.id {
 // -[MTLDevice maxThreadsPerThreadgroup]
 fn maxThreadsPerThreadgroup(o: objc.id) -> MTLSize {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("maxThreadsPerThreadgroup"))
-		return MTLSize { width: long(objc.out_u64(0)), height: long(objc.out_u64(1)), depth: long(objc.out_u64(2)) }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("maxThreadsPerThreadgroup"))
+		return MTLSize { width: long(objc.word(_r, 0)), height: long(objc.word(_r, 1)), depth: long(objc.word(_r, 2)) }
 	} else {
-		_m22(o, objc.sel("maxThreadsPerThreadgroup"), 0, 0, 0, 0, 0, objc.out())
-		return MTLSize { width: long(objc.out_u64(0)), height: long(objc.out_u64(1)), depth: long(objc.out_u64(2)) }
+		let _r = objc.out()
+		_m22(o, objc.sel("maxThreadsPerThreadgroup"), 0, 0, 0, 0, 0, _r)
+		return MTLSize { width: long(objc.word(_r, 0)), height: long(objc.word(_r, 1)), depth: long(objc.word(_r, 2)) }
 	}
 }
 
@@ -3594,11 +3612,13 @@ fn setMaxTotalThreadsPerThreadgroup(o: objc.id, maxTotalThreadsPerThreadgroup: l
 // -[MTLCompileOptions requiredThreadsPerThreadgroup]
 fn requiredThreadsPerThreadgroup(o: objc.id) -> MTLSize {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("requiredThreadsPerThreadgroup"))
-		return MTLSize { width: long(objc.out_u64(0)), height: long(objc.out_u64(1)), depth: long(objc.out_u64(2)) }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("requiredThreadsPerThreadgroup"))
+		return MTLSize { width: long(objc.word(_r, 0)), height: long(objc.word(_r, 1)), depth: long(objc.word(_r, 2)) }
 	} else {
-		_m22(o, objc.sel("requiredThreadsPerThreadgroup"), 0, 0, 0, 0, 0, objc.out())
-		return MTLSize { width: long(objc.out_u64(0)), height: long(objc.out_u64(1)), depth: long(objc.out_u64(2)) }
+		let _r = objc.out()
+		_m22(o, objc.sel("requiredThreadsPerThreadgroup"), 0, 0, 0, 0, 0, _r)
+		return MTLSize { width: long(objc.word(_r, 0)), height: long(objc.word(_r, 1)), depth: long(objc.word(_r, 2)) }
 	}
 }
 
@@ -4330,44 +4350,52 @@ fn maxTotalThreadgroupsPerMeshGrid(o: objc.id) -> long {
 // -[MTLRenderPipelineState requiredThreadsPerTileThreadgroup]
 fn requiredThreadsPerTileThreadgroup(o: objc.id) -> MTLSize {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("requiredThreadsPerTileThreadgroup"))
-		return MTLSize { width: long(objc.out_u64(0)), height: long(objc.out_u64(1)), depth: long(objc.out_u64(2)) }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("requiredThreadsPerTileThreadgroup"))
+		return MTLSize { width: long(objc.word(_r, 0)), height: long(objc.word(_r, 1)), depth: long(objc.word(_r, 2)) }
 	} else {
-		_m22(o, objc.sel("requiredThreadsPerTileThreadgroup"), 0, 0, 0, 0, 0, objc.out())
-		return MTLSize { width: long(objc.out_u64(0)), height: long(objc.out_u64(1)), depth: long(objc.out_u64(2)) }
+		let _r = objc.out()
+		_m22(o, objc.sel("requiredThreadsPerTileThreadgroup"), 0, 0, 0, 0, 0, _r)
+		return MTLSize { width: long(objc.word(_r, 0)), height: long(objc.word(_r, 1)), depth: long(objc.word(_r, 2)) }
 	}
 }
 
 // -[MTLRenderPipelineState requiredThreadsPerObjectThreadgroup]
 fn requiredThreadsPerObjectThreadgroup(o: objc.id) -> MTLSize {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("requiredThreadsPerObjectThreadgroup"))
-		return MTLSize { width: long(objc.out_u64(0)), height: long(objc.out_u64(1)), depth: long(objc.out_u64(2)) }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("requiredThreadsPerObjectThreadgroup"))
+		return MTLSize { width: long(objc.word(_r, 0)), height: long(objc.word(_r, 1)), depth: long(objc.word(_r, 2)) }
 	} else {
-		_m22(o, objc.sel("requiredThreadsPerObjectThreadgroup"), 0, 0, 0, 0, 0, objc.out())
-		return MTLSize { width: long(objc.out_u64(0)), height: long(objc.out_u64(1)), depth: long(objc.out_u64(2)) }
+		let _r = objc.out()
+		_m22(o, objc.sel("requiredThreadsPerObjectThreadgroup"), 0, 0, 0, 0, 0, _r)
+		return MTLSize { width: long(objc.word(_r, 0)), height: long(objc.word(_r, 1)), depth: long(objc.word(_r, 2)) }
 	}
 }
 
 // -[MTLRenderPipelineState requiredThreadsPerMeshThreadgroup]
 fn requiredThreadsPerMeshThreadgroup(o: objc.id) -> MTLSize {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("requiredThreadsPerMeshThreadgroup"))
-		return MTLSize { width: long(objc.out_u64(0)), height: long(objc.out_u64(1)), depth: long(objc.out_u64(2)) }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("requiredThreadsPerMeshThreadgroup"))
+		return MTLSize { width: long(objc.word(_r, 0)), height: long(objc.word(_r, 1)), depth: long(objc.word(_r, 2)) }
 	} else {
-		_m22(o, objc.sel("requiredThreadsPerMeshThreadgroup"), 0, 0, 0, 0, 0, objc.out())
-		return MTLSize { width: long(objc.out_u64(0)), height: long(objc.out_u64(1)), depth: long(objc.out_u64(2)) }
+		let _r = objc.out()
+		_m22(o, objc.sel("requiredThreadsPerMeshThreadgroup"), 0, 0, 0, 0, 0, _r)
+		return MTLSize { width: long(objc.word(_r, 0)), height: long(objc.word(_r, 1)), depth: long(objc.word(_r, 2)) }
 	}
 }
 
 // -[MTLRenderPassColorAttachmentDescriptor clearColor]
 fn clearColor(o: objc.id) -> MTLClearColor {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("clearColor"))
-		return MTLClearColor { red: objc.out_f64(0), green: objc.out_f64(1), blue: objc.out_f64(2), alpha: objc.out_f64(3) }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("clearColor"))
+		return MTLClearColor { red: objc.word_f64(_r, 0), green: objc.word_f64(_r, 1), blue: objc.word_f64(_r, 2), alpha: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("clearColor"), 0, 0, 0, 0, 0, objc.out())
-		return MTLClearColor { red: objc.out_f64(2), green: objc.out_f64(3), blue: objc.out_f64(4), alpha: objc.out_f64(5) }
+		let _r = objc.out()
+		_m6(o, objc.sel("clearColor"), 0, 0, 0, 0, 0, _r)
+		return MTLClearColor { red: objc.word_f64(_r, 2), green: objc.word_f64(_r, 3), blue: objc.word_f64(_r, 4), alpha: objc.word_f64(_r, 5) }
 	}
 }
 
@@ -4793,22 +4821,26 @@ fn isProtectedDataAvailable(o: objc.id) -> bool {
 // +[NSWindow frameRectForContentRect:styleMask:]
 fn NSWindow_frameRectForContentRect_styleMask(cRect: CGRect, style: long) -> CGRect {
 	if target.arch=="x86_64" {
-		_m149(objc.out(), objc.cls("NSWindow"), objc.sel("frameRectForContentRect:styleMask:"), style, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, cRect.origin.x, cRect.origin.y, cRect.size.width, cRect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m149(_r, objc.cls("NSWindow"), objc.sel("frameRectForContentRect:styleMask:"), style, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, cRect.origin.x, cRect.origin.y, cRect.size.width, cRect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m148(objc.cls("NSWindow"), objc.sel("frameRectForContentRect:styleMask:"), cRect.origin.x, cRect.origin.y, cRect.size.width, cRect.size.height, style, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m148(objc.cls("NSWindow"), objc.sel("frameRectForContentRect:styleMask:"), cRect.origin.x, cRect.origin.y, cRect.size.width, cRect.size.height, style, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
 // +[NSWindow contentRectForFrameRect:styleMask:]
 fn NSWindow_contentRectForFrameRect_styleMask(fRect: CGRect, style: long) -> CGRect {
 	if target.arch=="x86_64" {
-		_m149(objc.out(), objc.cls("NSWindow"), objc.sel("contentRectForFrameRect:styleMask:"), style, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, fRect.origin.x, fRect.origin.y, fRect.size.width, fRect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m149(_r, objc.cls("NSWindow"), objc.sel("contentRectForFrameRect:styleMask:"), style, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, fRect.origin.x, fRect.origin.y, fRect.size.width, fRect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m148(objc.cls("NSWindow"), objc.sel("contentRectForFrameRect:styleMask:"), fRect.origin.x, fRect.origin.y, fRect.size.width, fRect.size.height, style, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m148(objc.cls("NSWindow"), objc.sel("contentRectForFrameRect:styleMask:"), fRect.origin.x, fRect.origin.y, fRect.size.width, fRect.size.height, style, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -4820,22 +4852,26 @@ fn NSWindow_minFrameWidthWithTitle_styleMask(title: objc.id, style: long) -> f64
 // -[NSWindow frameRectForContentRect:]
 fn frameRectForContentRect(o: objc.id, contentRect: CGRect) -> CGRect {
 	if target.arch=="x86_64" {
-		_m149(objc.out(), o, objc.sel("frameRectForContentRect:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, contentRect.origin.x, contentRect.origin.y, contentRect.size.width, contentRect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m149(_r, o, objc.sel("frameRectForContentRect:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, contentRect.origin.x, contentRect.origin.y, contentRect.size.width, contentRect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m148(o, objc.sel("frameRectForContentRect:"), contentRect.origin.x, contentRect.origin.y, contentRect.size.width, contentRect.size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m148(o, objc.sel("frameRectForContentRect:"), contentRect.origin.x, contentRect.origin.y, contentRect.size.width, contentRect.size.height, 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
 // -[NSWindow contentRectForFrameRect:]
 fn contentRectForFrameRect(o: objc.id, frameRect: CGRect) -> CGRect {
 	if target.arch=="x86_64" {
-		_m149(objc.out(), o, objc.sel("contentRectForFrameRect:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m149(_r, o, objc.sel("contentRectForFrameRect:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m148(o, objc.sel("contentRectForFrameRect:"), frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m148(o, objc.sel("contentRectForFrameRect:"), frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height, 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -4895,11 +4931,13 @@ fn endEditingFor(o: objc.id, object: objc.id) {
 // -[NSWindow constrainFrameRect:toScreen:]
 fn constrainFrameRect_toScreen(o: objc.id, frameRect: CGRect, screen: objc.id) -> CGRect {
 	if target.arch=="x86_64" {
-		_m157(objc.out(), o, objc.sel("constrainFrameRect:toScreen:"), screen, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m157(_r, o, objc.sel("constrainFrameRect:toScreen:"), screen, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m156(o, objc.sel("constrainFrameRect:toScreen:"), frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height, screen, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m156(o, objc.sel("constrainFrameRect:toScreen:"), frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height, screen, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -4930,11 +4968,13 @@ fn setFrameTopLeftPoint(o: objc.id, point: CGPoint) {
 // -[NSWindow cascadeTopLeftFromPoint:]
 fn cascadeTopLeftFromPoint(o: objc.id, topLeftPoint: CGPoint) -> CGPoint {
 	if target.arch=="x86_64" {
-		_m162(o, objc.sel("cascadeTopLeftFromPoint:"), topLeftPoint.x, topLeftPoint.y, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m162(o, objc.sel("cascadeTopLeftFromPoint:"), topLeftPoint.x, topLeftPoint.y, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	} else {
-		_m161(o, objc.sel("cascadeTopLeftFromPoint:"), topLeftPoint.x, topLeftPoint.y, 0, 0, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m161(o, objc.sel("cascadeTopLeftFromPoint:"), topLeftPoint.x, topLeftPoint.y, 0, 0, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -5094,99 +5134,117 @@ fn resignMainWindow(o: objc.id) {
 // -[NSWindow convertRectToScreen:]
 fn convertRectToScreen(o: objc.id, rect: CGRect) -> CGRect {
 	if target.arch=="x86_64" {
-		_m149(objc.out(), o, objc.sel("convertRectToScreen:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m149(_r, o, objc.sel("convertRectToScreen:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m148(o, objc.sel("convertRectToScreen:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m148(o, objc.sel("convertRectToScreen:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
 // -[NSWindow convertRectFromScreen:]
 fn convertRectFromScreen(o: objc.id, rect: CGRect) -> CGRect {
 	if target.arch=="x86_64" {
-		_m149(objc.out(), o, objc.sel("convertRectFromScreen:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m149(_r, o, objc.sel("convertRectFromScreen:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m148(o, objc.sel("convertRectFromScreen:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m148(o, objc.sel("convertRectFromScreen:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
 // -[NSWindow convertPointToScreen:]
 fn convertPointToScreen(o: objc.id, point: CGPoint) -> CGPoint {
 	if target.arch=="x86_64" {
-		_m162(o, objc.sel("convertPointToScreen:"), point.x, point.y, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m162(o, objc.sel("convertPointToScreen:"), point.x, point.y, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	} else {
-		_m161(o, objc.sel("convertPointToScreen:"), point.x, point.y, 0, 0, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m161(o, objc.sel("convertPointToScreen:"), point.x, point.y, 0, 0, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSWindow convertPointFromScreen:]
 fn convertPointFromScreen(o: objc.id, point: CGPoint) -> CGPoint {
 	if target.arch=="x86_64" {
-		_m162(o, objc.sel("convertPointFromScreen:"), point.x, point.y, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m162(o, objc.sel("convertPointFromScreen:"), point.x, point.y, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	} else {
-		_m161(o, objc.sel("convertPointFromScreen:"), point.x, point.y, 0, 0, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m161(o, objc.sel("convertPointFromScreen:"), point.x, point.y, 0, 0, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSWindow convertRectToBacking:]
 fn convertRectToBacking(o: objc.id, rect: CGRect) -> CGRect {
 	if target.arch=="x86_64" {
-		_m149(objc.out(), o, objc.sel("convertRectToBacking:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m149(_r, o, objc.sel("convertRectToBacking:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m148(o, objc.sel("convertRectToBacking:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m148(o, objc.sel("convertRectToBacking:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
 // -[NSWindow convertRectFromBacking:]
 fn convertRectFromBacking(o: objc.id, rect: CGRect) -> CGRect {
 	if target.arch=="x86_64" {
-		_m149(objc.out(), o, objc.sel("convertRectFromBacking:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m149(_r, o, objc.sel("convertRectFromBacking:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m148(o, objc.sel("convertRectFromBacking:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m148(o, objc.sel("convertRectFromBacking:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
 // -[NSWindow convertPointToBacking:]
 fn convertPointToBacking(o: objc.id, point: CGPoint) -> CGPoint {
 	if target.arch=="x86_64" {
-		_m162(o, objc.sel("convertPointToBacking:"), point.x, point.y, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m162(o, objc.sel("convertPointToBacking:"), point.x, point.y, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	} else {
-		_m161(o, objc.sel("convertPointToBacking:"), point.x, point.y, 0, 0, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m161(o, objc.sel("convertPointToBacking:"), point.x, point.y, 0, 0, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSWindow convertPointFromBacking:]
 fn convertPointFromBacking(o: objc.id, point: CGPoint) -> CGPoint {
 	if target.arch=="x86_64" {
-		_m162(o, objc.sel("convertPointFromBacking:"), point.x, point.y, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m162(o, objc.sel("convertPointFromBacking:"), point.x, point.y, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	} else {
-		_m161(o, objc.sel("convertPointFromBacking:"), point.x, point.y, 0, 0, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m161(o, objc.sel("convertPointFromBacking:"), point.x, point.y, 0, 0, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSWindow backingAlignedRect:options:]
 fn backingAlignedRect_options(o: objc.id, rect: CGRect, options: long) -> CGRect {
 	if target.arch=="x86_64" {
-		_m149(objc.out(), o, objc.sel("backingAlignedRect:options:"), options, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m149(_r, o, objc.sel("backingAlignedRect:options:"), options, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m148(o, objc.sel("backingAlignedRect:options:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, options, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m148(o, objc.sel("backingAlignedRect:options:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, options, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -5491,11 +5549,13 @@ fn setToolbarStyle(o: objc.id, toolbarStyle: long) {
 // -[NSWindow contentLayoutRect]
 fn contentLayoutRect(o: objc.id) -> CGRect {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("contentLayoutRect"))
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("contentLayoutRect"))
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m6(o, objc.sel("contentLayoutRect"), 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m6(o, objc.sel("contentLayoutRect"), 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -5572,22 +5632,26 @@ fn setStyleMask(o: objc.id, styleMask: long) {
 // -[NSWindow cascadingReferenceFrame]
 fn cascadingReferenceFrame(o: objc.id) -> CGRect {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("cascadingReferenceFrame"))
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("cascadingReferenceFrame"))
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m6(o, objc.sel("cascadingReferenceFrame"), 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m6(o, objc.sel("cascadingReferenceFrame"), 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
 // -[NSWindow frame]
 fn frame(o: objc.id) -> CGRect {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("frame"))
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("frame"))
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m6(o, objc.sel("frame"), 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m6(o, objc.sel("frame"), 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -5599,11 +5663,13 @@ fn inLiveResize(o: objc.id) -> bool {
 // -[NSWindow resizeIncrements]
 fn resizeIncrements(o: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("resizeIncrements"), 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("resizeIncrements"), 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("resizeIncrements"), 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("resizeIncrements"), 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -5615,11 +5681,13 @@ fn setResizeIncrements(o: objc.id, resizeIncrements: CGSize) {
 // -[NSWindow aspectRatio]
 fn aspectRatio(o: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("aspectRatio"), 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("aspectRatio"), 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("aspectRatio"), 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("aspectRatio"), 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -5631,11 +5699,13 @@ fn setAspectRatio(o: objc.id, aspectRatio: CGSize) {
 // -[NSWindow contentResizeIncrements]
 fn contentResizeIncrements(o: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("contentResizeIncrements"), 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("contentResizeIncrements"), 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("contentResizeIncrements"), 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("contentResizeIncrements"), 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -5647,11 +5717,13 @@ fn setContentResizeIncrements(o: objc.id, contentResizeIncrements: CGSize) {
 // -[NSWindow contentAspectRatio]
 fn contentAspectRatio(o: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("contentAspectRatio"), 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("contentAspectRatio"), 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("contentAspectRatio"), 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("contentAspectRatio"), 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -5998,11 +6070,13 @@ fn frameAutosaveName(o: objc.id) -> objc.id {
 // -[NSWindow minSize]
 fn minSize(o: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("minSize"), 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("minSize"), 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("minSize"), 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("minSize"), 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -6014,11 +6088,13 @@ fn setMinSize(o: objc.id, minSize: CGSize) {
 // -[NSWindow maxSize]
 fn maxSize(o: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("maxSize"), 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("maxSize"), 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("maxSize"), 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("maxSize"), 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -6030,11 +6106,13 @@ fn setMaxSize(o: objc.id, maxSize: CGSize) {
 // -[NSWindow contentMinSize]
 fn contentMinSize(o: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("contentMinSize"), 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("contentMinSize"), 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("contentMinSize"), 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("contentMinSize"), 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -6046,11 +6124,13 @@ fn setContentMinSize(o: objc.id, contentMinSize: CGSize) {
 // -[NSWindow contentMaxSize]
 fn contentMaxSize(o: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("contentMaxSize"), 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("contentMaxSize"), 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("contentMaxSize"), 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("contentMaxSize"), 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -6062,11 +6142,13 @@ fn setContentMaxSize(o: objc.id, contentMaxSize: CGSize) {
 // -[NSWindow minFullScreenContentSize]
 fn minFullScreenContentSize(o: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("minFullScreenContentSize"), 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("minFullScreenContentSize"), 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("minFullScreenContentSize"), 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("minFullScreenContentSize"), 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -6078,11 +6160,13 @@ fn setMinFullScreenContentSize(o: objc.id, minFullScreenContentSize: CGSize) {
 // -[NSWindow maxFullScreenContentSize]
 fn maxFullScreenContentSize(o: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("maxFullScreenContentSize"), 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("maxFullScreenContentSize"), 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("maxFullScreenContentSize"), 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("maxFullScreenContentSize"), 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -6447,165 +6531,195 @@ fn rotateByAngle(o: objc.id, angle: f64) {
 // -[NSView convertPoint:fromView:]
 fn convertPoint_fromView(o: objc.id, point: CGPoint, view: objc.id) -> CGPoint {
 	if target.arch=="x86_64" {
-		_m184(o, objc.sel("convertPoint:fromView:"), point.x, point.y, view, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m184(o, objc.sel("convertPoint:fromView:"), point.x, point.y, view, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	} else {
-		_m183(o, objc.sel("convertPoint:fromView:"), point.x, point.y, view, 0, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m183(o, objc.sel("convertPoint:fromView:"), point.x, point.y, view, 0, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSView convertPoint:toView:]
 fn convertPoint_toView(o: objc.id, point: CGPoint, view: objc.id) -> CGPoint {
 	if target.arch=="x86_64" {
-		_m184(o, objc.sel("convertPoint:toView:"), point.x, point.y, view, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m184(o, objc.sel("convertPoint:toView:"), point.x, point.y, view, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	} else {
-		_m183(o, objc.sel("convertPoint:toView:"), point.x, point.y, view, 0, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m183(o, objc.sel("convertPoint:toView:"), point.x, point.y, view, 0, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSView convertSize:fromView:]
 fn convertSize_fromView(o: objc.id, size: CGSize, view: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m184(o, objc.sel("convertSize:fromView:"), size.width, size.height, view, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m184(o, objc.sel("convertSize:fromView:"), size.width, size.height, view, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m183(o, objc.sel("convertSize:fromView:"), size.width, size.height, view, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m183(o, objc.sel("convertSize:fromView:"), size.width, size.height, view, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSView convertSize:toView:]
 fn convertSize_toView(o: objc.id, size: CGSize, view: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m184(o, objc.sel("convertSize:toView:"), size.width, size.height, view, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m184(o, objc.sel("convertSize:toView:"), size.width, size.height, view, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m183(o, objc.sel("convertSize:toView:"), size.width, size.height, view, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m183(o, objc.sel("convertSize:toView:"), size.width, size.height, view, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSView convertRect:fromView:]
 fn convertRect_fromView(o: objc.id, rect: CGRect, view: objc.id) -> CGRect {
 	if target.arch=="x86_64" {
-		_m157(objc.out(), o, objc.sel("convertRect:fromView:"), view, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m157(_r, o, objc.sel("convertRect:fromView:"), view, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m156(o, objc.sel("convertRect:fromView:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, view, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m156(o, objc.sel("convertRect:fromView:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, view, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
 // -[NSView convertRect:toView:]
 fn convertRect_toView(o: objc.id, rect: CGRect, view: objc.id) -> CGRect {
 	if target.arch=="x86_64" {
-		_m157(objc.out(), o, objc.sel("convertRect:toView:"), view, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m157(_r, o, objc.sel("convertRect:toView:"), view, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m156(o, objc.sel("convertRect:toView:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, view, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m156(o, objc.sel("convertRect:toView:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, view, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
 // -[NSView centerScanRect:]
 fn centerScanRect(o: objc.id, rect: CGRect) -> CGRect {
 	if target.arch=="x86_64" {
-		_m149(objc.out(), o, objc.sel("centerScanRect:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m149(_r, o, objc.sel("centerScanRect:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m148(o, objc.sel("centerScanRect:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m148(o, objc.sel("centerScanRect:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
 // -[NSView convertSizeToBacking:]
 fn convertSizeToBacking(o: objc.id, size: CGSize) -> CGSize {
 	if target.arch=="x86_64" {
-		_m162(o, objc.sel("convertSizeToBacking:"), size.width, size.height, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m162(o, objc.sel("convertSizeToBacking:"), size.width, size.height, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m161(o, objc.sel("convertSizeToBacking:"), size.width, size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m161(o, objc.sel("convertSizeToBacking:"), size.width, size.height, 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSView convertSizeFromBacking:]
 fn convertSizeFromBacking(o: objc.id, size: CGSize) -> CGSize {
 	if target.arch=="x86_64" {
-		_m162(o, objc.sel("convertSizeFromBacking:"), size.width, size.height, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m162(o, objc.sel("convertSizeFromBacking:"), size.width, size.height, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m161(o, objc.sel("convertSizeFromBacking:"), size.width, size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m161(o, objc.sel("convertSizeFromBacking:"), size.width, size.height, 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSView convertPointToLayer:]
 fn convertPointToLayer(o: objc.id, point: CGPoint) -> CGPoint {
 	if target.arch=="x86_64" {
-		_m162(o, objc.sel("convertPointToLayer:"), point.x, point.y, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m162(o, objc.sel("convertPointToLayer:"), point.x, point.y, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	} else {
-		_m161(o, objc.sel("convertPointToLayer:"), point.x, point.y, 0, 0, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m161(o, objc.sel("convertPointToLayer:"), point.x, point.y, 0, 0, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSView convertPointFromLayer:]
 fn convertPointFromLayer(o: objc.id, point: CGPoint) -> CGPoint {
 	if target.arch=="x86_64" {
-		_m162(o, objc.sel("convertPointFromLayer:"), point.x, point.y, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m162(o, objc.sel("convertPointFromLayer:"), point.x, point.y, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	} else {
-		_m161(o, objc.sel("convertPointFromLayer:"), point.x, point.y, 0, 0, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m161(o, objc.sel("convertPointFromLayer:"), point.x, point.y, 0, 0, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSView convertSizeToLayer:]
 fn convertSizeToLayer(o: objc.id, size: CGSize) -> CGSize {
 	if target.arch=="x86_64" {
-		_m162(o, objc.sel("convertSizeToLayer:"), size.width, size.height, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m162(o, objc.sel("convertSizeToLayer:"), size.width, size.height, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m161(o, objc.sel("convertSizeToLayer:"), size.width, size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m161(o, objc.sel("convertSizeToLayer:"), size.width, size.height, 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSView convertSizeFromLayer:]
 fn convertSizeFromLayer(o: objc.id, size: CGSize) -> CGSize {
 	if target.arch=="x86_64" {
-		_m162(o, objc.sel("convertSizeFromLayer:"), size.width, size.height, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m162(o, objc.sel("convertSizeFromLayer:"), size.width, size.height, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m161(o, objc.sel("convertSizeFromLayer:"), size.width, size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m161(o, objc.sel("convertSizeFromLayer:"), size.width, size.height, 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSView convertRectToLayer:]
 fn convertRectToLayer(o: objc.id, rect: CGRect) -> CGRect {
 	if target.arch=="x86_64" {
-		_m149(objc.out(), o, objc.sel("convertRectToLayer:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m149(_r, o, objc.sel("convertRectToLayer:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m148(o, objc.sel("convertRectToLayer:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m148(o, objc.sel("convertRectToLayer:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
 // -[NSView convertRectFromLayer:]
 fn convertRectFromLayer(o: objc.id, rect: CGRect) -> CGRect {
 	if target.arch=="x86_64" {
-		_m149(objc.out(), o, objc.sel("convertRectFromLayer:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m149(_r, o, objc.sel("convertRectFromLayer:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m148(o, objc.sel("convertRectFromLayer:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m148(o, objc.sel("convertRectFromLayer:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -6742,11 +6856,13 @@ fn autoscroll(o: objc.id, event: objc.id) -> bool {
 // -[NSView adjustScroll:]
 fn adjustScroll(o: objc.id, newVisible: CGRect) -> CGRect {
 	if target.arch=="x86_64" {
-		_m149(objc.out(), o, objc.sel("adjustScroll:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, newVisible.origin.x, newVisible.origin.y, newVisible.size.width, newVisible.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m149(_r, o, objc.sel("adjustScroll:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, newVisible.origin.x, newVisible.origin.y, newVisible.size.width, newVisible.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m148(o, objc.sel("adjustScroll:"), newVisible.origin.x, newVisible.origin.y, newVisible.size.width, newVisible.size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m148(o, objc.sel("adjustScroll:"), newVisible.origin.x, newVisible.origin.y, newVisible.size.width, newVisible.size.height, 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -6874,11 +6990,13 @@ fn getRectsExposedDuringLiveResize_count(o: objc.id, exposedRects: ptr, count: p
 // -[NSView rectForSmartMagnificationAtPoint:inRect:]
 fn rectForSmartMagnificationAtPoint_inRect(o: objc.id, location: CGPoint, visibleRect: CGRect) -> CGRect {
 	if target.arch=="x86_64" {
-		_m195(objc.out(), o, objc.sel("rectForSmartMagnificationAtPoint:inRect:"), location.x, location.y, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, visibleRect.origin.x, visibleRect.origin.y, visibleRect.size.width, visibleRect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m195(_r, o, objc.sel("rectForSmartMagnificationAtPoint:inRect:"), location.x, location.y, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, visibleRect.origin.x, visibleRect.origin.y, visibleRect.size.width, visibleRect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m194(o, objc.sel("rectForSmartMagnificationAtPoint:inRect:"), location.x, location.y, visibleRect.origin.x, visibleRect.origin.y, visibleRect.size.width, visibleRect.size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m194(o, objc.sel("rectForSmartMagnificationAtPoint:inRect:"), location.x, location.y, visibleRect.origin.x, visibleRect.origin.y, visibleRect.size.width, visibleRect.size.height, 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -7013,11 +7131,13 @@ fn setBoundsRotation(o: objc.id, boundsRotation: f64) {
 // -[NSView bounds]
 fn bounds(o: objc.id) -> CGRect {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("bounds"))
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("bounds"))
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m6(o, objc.sel("bounds"), 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m6(o, objc.sel("bounds"), 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -7078,11 +7198,13 @@ fn NSView_focusView() -> objc.id {
 // -[NSView visibleRect]
 fn visibleRect(o: objc.id) -> CGRect {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("visibleRect"))
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("visibleRect"))
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m6(o, objc.sel("visibleRect"), 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m6(o, objc.sel("visibleRect"), 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -7279,11 +7401,13 @@ fn setToolTip(o: objc.id, toolTip: objc.id) {
 // -[NSView rectPreservedDuringLiveResize]
 fn rectPreservedDuringLiveResize(o: objc.id) -> CGRect {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("rectPreservedDuringLiveResize"))
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("rectPreservedDuringLiveResize"))
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m6(o, objc.sel("rectPreservedDuringLiveResize"), 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m6(o, objc.sel("rectPreservedDuringLiveResize"), 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -7310,11 +7434,13 @@ fn NSView_isCompatibleWithResponsiveScrolling() -> bool {
 // -[NSView preparedContentRect]
 fn preparedContentRect(o: objc.id) -> CGRect {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("preparedContentRect"))
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("preparedContentRect"))
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m6(o, objc.sel("preparedContentRect"), 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m6(o, objc.sel("preparedContentRect"), 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -7525,11 +7651,13 @@ fn setMinimumWidth(o: objc.id, minimumWidth: f64) {
 // -[NSMenu size]
 fn size(o: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("size"), 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("size"), 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("size"), 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("size"), 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -8301,22 +8429,26 @@ fn windowWillReturnFieldEditor_toObject(o: objc.id, sender: objc.id, client: obj
 // -[NSWindowDelegate windowWillResize:toSize:]
 fn windowWillResize_toSize(o: objc.id, sender: objc.id, frameSize: CGSize) -> CGSize {
 	if target.arch=="x86_64" {
-		_m206(o, objc.sel("windowWillResize:toSize:"), sender, frameSize.width, frameSize.height, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m206(o, objc.sel("windowWillResize:toSize:"), sender, frameSize.width, frameSize.height, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m205(o, objc.sel("windowWillResize:toSize:"), sender, frameSize.width, frameSize.height, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m205(o, objc.sel("windowWillResize:toSize:"), sender, frameSize.width, frameSize.height, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSWindowDelegate windowWillUseStandardFrame:defaultFrame:]
 fn windowWillUseStandardFrame_defaultFrame(o: objc.id, window: objc.id, newFrame: CGRect) -> CGRect {
 	if target.arch=="x86_64" {
-		_m157(objc.out(), o, objc.sel("windowWillUseStandardFrame:defaultFrame:"), window, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, newFrame.origin.x, newFrame.origin.y, newFrame.size.width, newFrame.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m157(_r, o, objc.sel("windowWillUseStandardFrame:defaultFrame:"), window, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, newFrame.origin.x, newFrame.origin.y, newFrame.size.width, newFrame.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m207(o, objc.sel("windowWillUseStandardFrame:defaultFrame:"), window, newFrame.origin.x, newFrame.origin.y, newFrame.size.width, newFrame.size.height, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m207(o, objc.sel("windowWillUseStandardFrame:defaultFrame:"), window, newFrame.origin.x, newFrame.origin.y, newFrame.size.width, newFrame.size.height, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -8337,11 +8469,13 @@ fn windowWillReturnUndoManager(o: objc.id, window: objc.id) -> objc.id {
 // -[NSWindowDelegate window:willPositionSheet:usingRect:]
 fn window_willPositionSheet_usingRect(o: objc.id, window: objc.id, sheet: objc.id, rect: CGRect) -> CGRect {
 	if target.arch=="x86_64" {
-		_m211(objc.out(), o, objc.sel("window:willPositionSheet:usingRect:"), window, sheet, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m211(_r, o, objc.sel("window:willPositionSheet:usingRect:"), window, sheet, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m210(o, objc.sel("window:willPositionSheet:usingRect:"), window, sheet, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m210(o, objc.sel("window:willPositionSheet:usingRect:"), window, sheet, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -8368,11 +8502,13 @@ fn window_shouldDragDocumentWithEvent_from_withPasteboard(o: objc.id, window: ob
 // -[NSWindowDelegate window:willUseFullScreenContentSize:]
 fn window_willUseFullScreenContentSize(o: objc.id, window: objc.id, proposedSize: CGSize) -> CGSize {
 	if target.arch=="x86_64" {
-		_m206(o, objc.sel("window:willUseFullScreenContentSize:"), window, proposedSize.width, proposedSize.height, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m206(o, objc.sel("window:willUseFullScreenContentSize:"), window, proposedSize.width, proposedSize.height, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m205(o, objc.sel("window:willUseFullScreenContentSize:"), window, proposedSize.width, proposedSize.height, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m205(o, objc.sel("window:willUseFullScreenContentSize:"), window, proposedSize.width, proposedSize.height, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -8454,11 +8590,13 @@ fn windowDidFailToExitFullScreen(o: objc.id, window: objc.id) {
 // -[NSWindowDelegate window:willResizeForVersionBrowserWithMaxPreferredSize:maxAllowedSize:]
 fn window_willResizeForVersionBrowserWithMaxPreferredSize_maxAllowedSize(o: objc.id, window: objc.id, maxPreferredFrameSize: CGSize, maxAllowedFrameSize: CGSize) -> CGSize {
 	if target.arch=="x86_64" {
-		_m215(o, objc.sel("window:willResizeForVersionBrowserWithMaxPreferredSize:maxAllowedSize:"), window, maxPreferredFrameSize.width, maxPreferredFrameSize.height, maxAllowedFrameSize.width, maxAllowedFrameSize.height, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m215(o, objc.sel("window:willResizeForVersionBrowserWithMaxPreferredSize:maxAllowedSize:"), window, maxPreferredFrameSize.width, maxPreferredFrameSize.height, maxAllowedFrameSize.width, maxAllowedFrameSize.height, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m207(o, objc.sel("window:willResizeForVersionBrowserWithMaxPreferredSize:maxAllowedSize:"), window, maxPreferredFrameSize.width, maxPreferredFrameSize.height, maxAllowedFrameSize.width, maxAllowedFrameSize.height, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m207(o, objc.sel("window:willResizeForVersionBrowserWithMaxPreferredSize:maxAllowedSize:"), window, maxPreferredFrameSize.width, maxPreferredFrameSize.height, maxAllowedFrameSize.width, maxAllowedFrameSize.height, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -8954,11 +9092,13 @@ fn setAutoResizeDrawable(o: objc.id, autoResizeDrawable: bool) {
 // -[MTKView drawableSize]
 fn drawableSize(o: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("drawableSize"), 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("drawableSize"), 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("drawableSize"), 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("drawableSize"), 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -8970,11 +9110,13 @@ fn setDrawableSize(o: objc.id, drawableSize: CGSize) {
 // -[MTKView preferredDrawableSize]
 fn preferredDrawableSize(o: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("preferredDrawableSize"), 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("preferredDrawableSize"), 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("preferredDrawableSize"), 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("preferredDrawableSize"), 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -9415,11 +9557,13 @@ fn accessibilityAddChildElement(o: objc.id, childElement: objc.id) {
 // -[NSAccessibilityElement accessibilityFrameInParentSpace]
 fn accessibilityFrameInParentSpace(o: objc.id) -> CGRect {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("accessibilityFrameInParentSpace"))
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("accessibilityFrameInParentSpace"))
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m6(o, objc.sel("accessibilityFrameInParentSpace"), 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m6(o, objc.sel("accessibilityFrameInParentSpace"), 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -9435,44 +9579,52 @@ fn setAccessibilityFrameInParentSpace(o: objc.id, accessibilityFrameInParentSpac
 // -[NSAccessibility accessibilityLayoutPointForScreenPoint:]
 fn accessibilityLayoutPointForScreenPoint(o: objc.id, point: CGPoint) -> CGPoint {
 	if target.arch=="x86_64" {
-		_m162(o, objc.sel("accessibilityLayoutPointForScreenPoint:"), point.x, point.y, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m162(o, objc.sel("accessibilityLayoutPointForScreenPoint:"), point.x, point.y, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	} else {
-		_m161(o, objc.sel("accessibilityLayoutPointForScreenPoint:"), point.x, point.y, 0, 0, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m161(o, objc.sel("accessibilityLayoutPointForScreenPoint:"), point.x, point.y, 0, 0, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSAccessibility accessibilityLayoutSizeForScreenSize:]
 fn accessibilityLayoutSizeForScreenSize(o: objc.id, size: CGSize) -> CGSize {
 	if target.arch=="x86_64" {
-		_m162(o, objc.sel("accessibilityLayoutSizeForScreenSize:"), size.width, size.height, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m162(o, objc.sel("accessibilityLayoutSizeForScreenSize:"), size.width, size.height, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m161(o, objc.sel("accessibilityLayoutSizeForScreenSize:"), size.width, size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m161(o, objc.sel("accessibilityLayoutSizeForScreenSize:"), size.width, size.height, 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSAccessibility accessibilityScreenPointForLayoutPoint:]
 fn accessibilityScreenPointForLayoutPoint(o: objc.id, point: CGPoint) -> CGPoint {
 	if target.arch=="x86_64" {
-		_m162(o, objc.sel("accessibilityScreenPointForLayoutPoint:"), point.x, point.y, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m162(o, objc.sel("accessibilityScreenPointForLayoutPoint:"), point.x, point.y, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	} else {
-		_m161(o, objc.sel("accessibilityScreenPointForLayoutPoint:"), point.x, point.y, 0, 0, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m161(o, objc.sel("accessibilityScreenPointForLayoutPoint:"), point.x, point.y, 0, 0, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[NSAccessibility accessibilityScreenSizeForLayoutSize:]
 fn accessibilityScreenSizeForLayoutSize(o: objc.id, size: CGSize) -> CGSize {
 	if target.arch=="x86_64" {
-		_m162(o, objc.sel("accessibilityScreenSizeForLayoutSize:"), size.width, size.height, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m162(o, objc.sel("accessibilityScreenSizeForLayoutSize:"), size.width, size.height, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m161(o, objc.sel("accessibilityScreenSizeForLayoutSize:"), size.width, size.height, 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m161(o, objc.sel("accessibilityScreenSizeForLayoutSize:"), size.width, size.height, 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -9489,11 +9641,13 @@ fn accessibilityAttributedStringForRange(o: objc.id, range: NSRange) -> objc.id 
 // -[NSAccessibility accessibilityRangeForLine:]
 fn accessibilityRangeForLine(o: objc.id, line: long) -> NSRange {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("accessibilityRangeForLine:"), line, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m7(o, objc.sel("accessibilityRangeForLine:"), line, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	} else {
-		_m6(o, objc.sel("accessibilityRangeForLine:"), line, 0, 0, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m6(o, objc.sel("accessibilityRangeForLine:"), line, 0, 0, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	}
 }
 
@@ -9505,33 +9659,39 @@ fn accessibilityStringForRange(o: objc.id, range: NSRange) -> objc.id {
 // -[NSAccessibility accessibilityRangeForPosition:]
 fn accessibilityRangeForPosition(o: objc.id, point: CGPoint) -> NSRange {
 	if target.arch=="x86_64" {
-		_m162(o, objc.sel("accessibilityRangeForPosition:"), point.x, point.y, 0, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m162(o, objc.sel("accessibilityRangeForPosition:"), point.x, point.y, 0, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	} else {
-		_m161(o, objc.sel("accessibilityRangeForPosition:"), point.x, point.y, 0, 0, 0, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m161(o, objc.sel("accessibilityRangeForPosition:"), point.x, point.y, 0, 0, 0, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	}
 }
 
 // -[NSAccessibility accessibilityRangeForIndex:]
 fn accessibilityRangeForIndex(o: objc.id, index: long) -> NSRange {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("accessibilityRangeForIndex:"), index, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m7(o, objc.sel("accessibilityRangeForIndex:"), index, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	} else {
-		_m6(o, objc.sel("accessibilityRangeForIndex:"), index, 0, 0, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m6(o, objc.sel("accessibilityRangeForIndex:"), index, 0, 0, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	}
 }
 
 // -[NSAccessibility accessibilityFrameForRange:]
 fn accessibilityFrameForRange(o: objc.id, range: NSRange) -> CGRect {
 	if target.arch=="x86_64" {
-		_m225(objc.out(), o, objc.sel("accessibilityFrameForRange:"), long(range.location), long(range.length))
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m225(_r, o, objc.sel("accessibilityFrameForRange:"), long(range.location), long(range.length))
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m6(o, objc.sel("accessibilityFrameForRange:"), long(range.location), long(range.length), 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m6(o, objc.sel("accessibilityFrameForRange:"), long(range.location), long(range.length), 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -9543,11 +9703,13 @@ fn accessibilityRTFForRange(o: objc.id, range: NSRange) -> objc.id {
 // -[NSAccessibility accessibilityStyleRangeForIndex:]
 fn accessibilityStyleRangeForIndex(o: objc.id, index: long) -> NSRange {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("accessibilityStyleRangeForIndex:"), index, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m7(o, objc.sel("accessibilityStyleRangeForIndex:"), index, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	} else {
-		_m6(o, objc.sel("accessibilityStyleRangeForIndex:"), index, 0, 0, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m6(o, objc.sel("accessibilityStyleRangeForIndex:"), index, 0, 0, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	}
 }
 
@@ -9629,11 +9791,13 @@ fn setAccessibilityElement(o: objc.id, accessibilityElement: bool) {
 // -[NSAccessibility accessibilityFrame]
 fn accessibilityFrame(o: objc.id) -> CGRect {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("accessibilityFrame"))
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("accessibilityFrame"))
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m6(o, objc.sel("accessibilityFrame"), 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m6(o, objc.sel("accessibilityFrame"), 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -9659,11 +9823,13 @@ fn setAccessibilityFocused(o: objc.id, accessibilityFocused: bool) {
 // -[NSAccessibility accessibilityActivationPoint]
 fn accessibilityActivationPoint(o: objc.id) -> CGPoint {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("accessibilityActivationPoint"), 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("accessibilityActivationPoint"), 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("accessibilityActivationPoint"), 0, 0, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("accessibilityActivationPoint"), 0, 0, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -10645,11 +10811,13 @@ fn setAccessibilityColumnHeaderUIElements(o: objc.id, accessibilityColumnHeaderU
 // -[NSAccessibility accessibilityRowIndexRange]
 fn accessibilityRowIndexRange(o: objc.id) -> NSRange {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("accessibilityRowIndexRange"), 0, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m7(o, objc.sel("accessibilityRowIndexRange"), 0, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	} else {
-		_m6(o, objc.sel("accessibilityRowIndexRange"), 0, 0, 0, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m6(o, objc.sel("accessibilityRowIndexRange"), 0, 0, 0, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	}
 }
 
@@ -10661,11 +10829,13 @@ fn setAccessibilityRowIndexRange(o: objc.id, accessibilityRowIndexRange: NSRange
 // -[NSAccessibility accessibilityColumnIndexRange]
 fn accessibilityColumnIndexRange(o: objc.id) -> NSRange {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("accessibilityColumnIndexRange"), 0, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m7(o, objc.sel("accessibilityColumnIndexRange"), 0, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	} else {
-		_m6(o, objc.sel("accessibilityColumnIndexRange"), 0, 0, 0, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m6(o, objc.sel("accessibilityColumnIndexRange"), 0, 0, 0, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	}
 }
 
@@ -10687,11 +10857,13 @@ fn setAccessibilityInsertionPointLineNumber(o: objc.id, accessibilityInsertionPo
 // -[NSAccessibility accessibilitySharedCharacterRange]
 fn accessibilitySharedCharacterRange(o: objc.id) -> NSRange {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("accessibilitySharedCharacterRange"), 0, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m7(o, objc.sel("accessibilitySharedCharacterRange"), 0, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	} else {
-		_m6(o, objc.sel("accessibilitySharedCharacterRange"), 0, 0, 0, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m6(o, objc.sel("accessibilitySharedCharacterRange"), 0, 0, 0, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	}
 }
 
@@ -10713,11 +10885,13 @@ fn setAccessibilitySharedTextUIElements(o: objc.id, accessibilitySharedTextUIEle
 // -[NSAccessibility accessibilityVisibleCharacterRange]
 fn accessibilityVisibleCharacterRange(o: objc.id) -> NSRange {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("accessibilityVisibleCharacterRange"), 0, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m7(o, objc.sel("accessibilityVisibleCharacterRange"), 0, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	} else {
-		_m6(o, objc.sel("accessibilityVisibleCharacterRange"), 0, 0, 0, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m6(o, objc.sel("accessibilityVisibleCharacterRange"), 0, 0, 0, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	}
 }
 
@@ -10749,11 +10923,13 @@ fn setAccessibilitySelectedText(o: objc.id, accessibilitySelectedText: objc.id) 
 // -[NSAccessibility accessibilitySelectedTextRange]
 fn accessibilitySelectedTextRange(o: objc.id) -> NSRange {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("accessibilitySelectedTextRange"), 0, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m7(o, objc.sel("accessibilitySelectedTextRange"), 0, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	} else {
-		_m6(o, objc.sel("accessibilitySelectedTextRange"), 0, 0, 0, 0, 0, objc.out())
-		return NSRange { location: long(objc.out_u64(0)), length: long(objc.out_u64(1)) }
+		let _r = objc.out()
+		_m6(o, objc.sel("accessibilitySelectedTextRange"), 0, 0, 0, 0, 0, _r)
+		return NSRange { location: long(objc.word(_r, 0)), length: long(objc.word(_r, 1)) }
 	}
 }
 
@@ -11325,11 +11501,13 @@ fn shouldArchiveValueForKey(o: objc.id, key: objc.id) -> bool {
 // -[CALayer affineTransform]
 fn affineTransform(o: objc.id) -> CGAffineTransform {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("affineTransform"))
-		return CGAffineTransform { a: objc.out_f64(0), b: objc.out_f64(1), c: objc.out_f64(2), d: objc.out_f64(3), tx: objc.out_f64(4), ty: objc.out_f64(5) }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("affineTransform"))
+		return CGAffineTransform { a: objc.word_f64(_r, 0), b: objc.word_f64(_r, 1), c: objc.word_f64(_r, 2), d: objc.word_f64(_r, 3), tx: objc.word_f64(_r, 4), ty: objc.word_f64(_r, 5) }
 	} else {
-		_m22(o, objc.sel("affineTransform"), 0, 0, 0, 0, 0, objc.out())
-		return CGAffineTransform { a: objc.out_f64(0), b: objc.out_f64(1), c: objc.out_f64(2), d: objc.out_f64(3), tx: objc.out_f64(4), ty: objc.out_f64(5) }
+		let _r = objc.out()
+		_m22(o, objc.sel("affineTransform"), 0, 0, 0, 0, 0, _r)
+		return CGAffineTransform { a: objc.word_f64(_r, 0), b: objc.word_f64(_r, 1), c: objc.word_f64(_r, 2), d: objc.word_f64(_r, 3), tx: objc.word_f64(_r, 4), ty: objc.word_f64(_r, 5) }
 	}
 }
 
@@ -11381,44 +11559,52 @@ fn replaceSublayer_with(o: objc.id, oldLayer: objc.id, newLayer: objc.id) {
 // -[CALayer convertPoint:fromLayer:]
 fn convertPoint_fromLayer(o: objc.id, p: CGPoint, l: objc.id) -> CGPoint {
 	if target.arch=="x86_64" {
-		_m184(o, objc.sel("convertPoint:fromLayer:"), p.x, p.y, l, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m184(o, objc.sel("convertPoint:fromLayer:"), p.x, p.y, l, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	} else {
-		_m183(o, objc.sel("convertPoint:fromLayer:"), p.x, p.y, l, 0, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m183(o, objc.sel("convertPoint:fromLayer:"), p.x, p.y, l, 0, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[CALayer convertPoint:toLayer:]
 fn convertPoint_toLayer(o: objc.id, p: CGPoint, l: objc.id) -> CGPoint {
 	if target.arch=="x86_64" {
-		_m184(o, objc.sel("convertPoint:toLayer:"), p.x, p.y, l, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m184(o, objc.sel("convertPoint:toLayer:"), p.x, p.y, l, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	} else {
-		_m183(o, objc.sel("convertPoint:toLayer:"), p.x, p.y, l, 0, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m183(o, objc.sel("convertPoint:toLayer:"), p.x, p.y, l, 0, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	}
 }
 
 // -[CALayer convertRect:fromLayer:]
 fn convertRect_fromLayer(o: objc.id, r: CGRect, l: objc.id) -> CGRect {
 	if target.arch=="x86_64" {
-		_m157(objc.out(), o, objc.sel("convertRect:fromLayer:"), l, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, r.origin.x, r.origin.y, r.size.width, r.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m157(_r, o, objc.sel("convertRect:fromLayer:"), l, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, r.origin.x, r.origin.y, r.size.width, r.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m156(o, objc.sel("convertRect:fromLayer:"), r.origin.x, r.origin.y, r.size.width, r.size.height, l, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m156(o, objc.sel("convertRect:fromLayer:"), r.origin.x, r.origin.y, r.size.width, r.size.height, l, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
 // -[CALayer convertRect:toLayer:]
 fn convertRect_toLayer(o: objc.id, r: CGRect, l: objc.id) -> CGRect {
 	if target.arch=="x86_64" {
-		_m157(objc.out(), o, objc.sel("convertRect:toLayer:"), l, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, r.origin.x, r.origin.y, r.size.width, r.size.height)
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m157(_r, o, objc.sel("convertRect:toLayer:"), l, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, r.origin.x, r.origin.y, r.size.width, r.size.height)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m156(o, objc.sel("convertRect:toLayer:"), r.origin.x, r.origin.y, r.size.width, r.size.height, l, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m156(o, objc.sel("convertRect:toLayer:"), r.origin.x, r.origin.y, r.size.width, r.size.height, l, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -11455,11 +11641,13 @@ fn CALayer_cornerCurveExpansionFactor(curve: objc.id) -> f64 {
 // -[CALayer preferredFrameSize]
 fn preferredFrameSize(o: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("preferredFrameSize"), 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("preferredFrameSize"), 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("preferredFrameSize"), 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("preferredFrameSize"), 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -11516,11 +11704,13 @@ fn animationKeys(o: objc.id) -> objc.id {
 // -[CALayer position]
 fn position(o: objc.id) -> CGPoint {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("position"), 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("position"), 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("position"), 0, 0, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("position"), 0, 0, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -11542,11 +11732,13 @@ fn setZPosition(o: objc.id, zPosition: f64) {
 // -[CALayer anchorPoint]
 fn anchorPoint(o: objc.id) -> CGPoint {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("anchorPoint"), 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("anchorPoint"), 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("anchorPoint"), 0, 0, 0, 0, 0, objc.out())
-		return CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("anchorPoint"), 0, 0, 0, 0, 0, _r)
+		return CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }
 	}
 }
 
@@ -11568,11 +11760,13 @@ fn setAnchorPointZ(o: objc.id, anchorPointZ: f64) {
 // -[CALayer transform]
 fn transform(o: objc.id) -> CATransform3D {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("transform"))
-		return CATransform3D { m11: objc.out_f64(0), m12: objc.out_f64(1), m13: objc.out_f64(2), m14: objc.out_f64(3), m21: objc.out_f64(4), m22: objc.out_f64(5), m23: objc.out_f64(6), m24: objc.out_f64(7), m31: objc.out_f64(8), m32: objc.out_f64(9), m33: objc.out_f64(10), m34: objc.out_f64(11), m41: objc.out_f64(12), m42: objc.out_f64(13), m43: objc.out_f64(14), m44: objc.out_f64(15) }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("transform"))
+		return CATransform3D { m11: objc.word_f64(_r, 0), m12: objc.word_f64(_r, 1), m13: objc.word_f64(_r, 2), m14: objc.word_f64(_r, 3), m21: objc.word_f64(_r, 4), m22: objc.word_f64(_r, 5), m23: objc.word_f64(_r, 6), m24: objc.word_f64(_r, 7), m31: objc.word_f64(_r, 8), m32: objc.word_f64(_r, 9), m33: objc.word_f64(_r, 10), m34: objc.word_f64(_r, 11), m41: objc.word_f64(_r, 12), m42: objc.word_f64(_r, 13), m43: objc.word_f64(_r, 14), m44: objc.word_f64(_r, 15) }
 	} else {
-		_m22(o, objc.sel("transform"), 0, 0, 0, 0, 0, objc.out())
-		return CATransform3D { m11: objc.out_f64(0), m12: objc.out_f64(1), m13: objc.out_f64(2), m14: objc.out_f64(3), m21: objc.out_f64(4), m22: objc.out_f64(5), m23: objc.out_f64(6), m24: objc.out_f64(7), m31: objc.out_f64(8), m32: objc.out_f64(9), m33: objc.out_f64(10), m34: objc.out_f64(11), m41: objc.out_f64(12), m42: objc.out_f64(13), m43: objc.out_f64(14), m44: objc.out_f64(15) }
+		let _r = objc.out()
+		_m22(o, objc.sel("transform"), 0, 0, 0, 0, 0, _r)
+		return CATransform3D { m11: objc.word_f64(_r, 0), m12: objc.word_f64(_r, 1), m13: objc.word_f64(_r, 2), m14: objc.word_f64(_r, 3), m21: objc.word_f64(_r, 4), m22: objc.word_f64(_r, 5), m23: objc.word_f64(_r, 6), m24: objc.word_f64(_r, 7), m31: objc.word_f64(_r, 8), m32: objc.word_f64(_r, 9), m33: objc.word_f64(_r, 10), m34: objc.word_f64(_r, 11), m41: objc.word_f64(_r, 12), m42: objc.word_f64(_r, 13), m43: objc.word_f64(_r, 14), m44: objc.word_f64(_r, 15) }
 	}
 }
 
@@ -11624,11 +11818,13 @@ fn setSublayers(o: objc.id, sublayers: objc.id) {
 // -[CALayer sublayerTransform]
 fn sublayerTransform(o: objc.id) -> CATransform3D {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("sublayerTransform"))
-		return CATransform3D { m11: objc.out_f64(0), m12: objc.out_f64(1), m13: objc.out_f64(2), m14: objc.out_f64(3), m21: objc.out_f64(4), m22: objc.out_f64(5), m23: objc.out_f64(6), m24: objc.out_f64(7), m31: objc.out_f64(8), m32: objc.out_f64(9), m33: objc.out_f64(10), m34: objc.out_f64(11), m41: objc.out_f64(12), m42: objc.out_f64(13), m43: objc.out_f64(14), m44: objc.out_f64(15) }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("sublayerTransform"))
+		return CATransform3D { m11: objc.word_f64(_r, 0), m12: objc.word_f64(_r, 1), m13: objc.word_f64(_r, 2), m14: objc.word_f64(_r, 3), m21: objc.word_f64(_r, 4), m22: objc.word_f64(_r, 5), m23: objc.word_f64(_r, 6), m24: objc.word_f64(_r, 7), m31: objc.word_f64(_r, 8), m32: objc.word_f64(_r, 9), m33: objc.word_f64(_r, 10), m34: objc.word_f64(_r, 11), m41: objc.word_f64(_r, 12), m42: objc.word_f64(_r, 13), m43: objc.word_f64(_r, 14), m44: objc.word_f64(_r, 15) }
 	} else {
-		_m22(o, objc.sel("sublayerTransform"), 0, 0, 0, 0, 0, objc.out())
-		return CATransform3D { m11: objc.out_f64(0), m12: objc.out_f64(1), m13: objc.out_f64(2), m14: objc.out_f64(3), m21: objc.out_f64(4), m22: objc.out_f64(5), m23: objc.out_f64(6), m24: objc.out_f64(7), m31: objc.out_f64(8), m32: objc.out_f64(9), m33: objc.out_f64(10), m34: objc.out_f64(11), m41: objc.out_f64(12), m42: objc.out_f64(13), m43: objc.out_f64(14), m44: objc.out_f64(15) }
+		let _r = objc.out()
+		_m22(o, objc.sel("sublayerTransform"), 0, 0, 0, 0, 0, _r)
+		return CATransform3D { m11: objc.word_f64(_r, 0), m12: objc.word_f64(_r, 1), m13: objc.word_f64(_r, 2), m14: objc.word_f64(_r, 3), m21: objc.word_f64(_r, 4), m22: objc.word_f64(_r, 5), m23: objc.word_f64(_r, 6), m24: objc.word_f64(_r, 7), m31: objc.word_f64(_r, 8), m32: objc.word_f64(_r, 9), m33: objc.word_f64(_r, 10), m34: objc.word_f64(_r, 11), m41: objc.word_f64(_r, 12), m42: objc.word_f64(_r, 13), m43: objc.word_f64(_r, 14), m44: objc.word_f64(_r, 15) }
 	}
 }
 
@@ -11670,11 +11866,13 @@ fn setContents(o: objc.id, contents: objc.id) {
 // -[CALayer contentsRect]
 fn contentsRect(o: objc.id) -> CGRect {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("contentsRect"))
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("contentsRect"))
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m6(o, objc.sel("contentsRect"), 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m6(o, objc.sel("contentsRect"), 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -11710,11 +11908,13 @@ fn setContentsScale(o: objc.id, contentsScale: f64) {
 // -[CALayer contentsCenter]
 fn contentsCenter(o: objc.id) -> CGRect {
 	if target.arch=="x86_64" {
-		_m35(objc.out(), o, objc.sel("contentsCenter"))
-		return CGRect { origin: CGPoint { x: objc.out_f64(0), y: objc.out_f64(1) }, size: CGSize { width: objc.out_f64(2), height: objc.out_f64(3) } }
+		let _r = objc.out()
+		_m35(_r, o, objc.sel("contentsCenter"))
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 0), y: objc.word_f64(_r, 1) }, size: CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) } }
 	} else {
-		_m6(o, objc.sel("contentsCenter"), 0, 0, 0, 0, 0, objc.out())
-		return CGRect { origin: CGPoint { x: objc.out_f64(2), y: objc.out_f64(3) }, size: CGSize { width: objc.out_f64(4), height: objc.out_f64(5) } }
+		let _r = objc.out()
+		_m6(o, objc.sel("contentsCenter"), 0, 0, 0, 0, 0, _r)
+		return CGRect { origin: CGPoint { x: objc.word_f64(_r, 2), y: objc.word_f64(_r, 3) }, size: CGSize { width: objc.word_f64(_r, 4), height: objc.word_f64(_r, 5) } }
 	}
 }
 
@@ -11970,11 +12170,13 @@ fn setShadowOpacity(o: objc.id, shadowOpacity: f32) {
 // -[CALayer shadowOffset]
 fn shadowOffset(o: objc.id) -> CGSize {
 	if target.arch=="x86_64" {
-		_m7(o, objc.sel("shadowOffset"), 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m7(o, objc.sel("shadowOffset"), 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	} else {
-		_m6(o, objc.sel("shadowOffset"), 0, 0, 0, 0, 0, objc.out())
-		return CGSize { width: objc.out_f64(2), height: objc.out_f64(3) }
+		let _r = objc.out()
+		_m6(o, objc.sel("shadowOffset"), 0, 0, 0, 0, 0, _r)
+		return CGSize { width: objc.word_f64(_r, 2), height: objc.word_f64(_r, 3) }
 	}
 }
 
