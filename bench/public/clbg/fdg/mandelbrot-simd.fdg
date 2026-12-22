@@ -2,8 +2,8 @@
 // https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/mandelbrot.html
 // Fledge port with vectors (use simd), like the published Rust #4 (a struct of 8 f64): the 8 points of a byte
 // of the bitmap as two f64x4, 50 iterations, every 4 a test whether all 8 left the radius 2 (skipped after a
-// byte with points inside, as Rust #4 does). The rows run in parallel. The bitmap goes out through C's write(),
-// as in mandelbrot.fdg.
+// byte with points inside, as Rust #4 does). The rows run in parallel. The bitmap goes out through C's write()
+// in pieces of 1 MB.
 use simd
 
 extern fn write(fd: int, buf: [u8], n: long) -> long
@@ -70,17 +70,28 @@ fn main() {
 		}
 		rows[y] = out
 	}
+	// out through a buffer of 1 MB, so that the bitmap is not held twice
 	let header = $"P4\n{n} {n}\n"
-	let out: [u8] = array(len(header)+n*bytes, 0)
+	let buf: [u8] = array(1<<20, 0)
 	for i in 0..len(header) {
-		out[i] = header[i]
+		buf[i] = header[i]
 	}
 	var at = len(header)
 	for r in rows {
-		for b in r {
-			out[at] = b
-			at += 1
+		if at+bytes>len(buf) {
+			write(1, buf, at)
+			at = 0
 		}
+		var k = 0
+		while k+16<=bytes {
+			store(simd.u8x16_load(r, k), buf, at+k)
+			k += 16
+		}
+		while k<bytes {
+			buf[at+k] = r[k]
+			k += 1
+		}
+		at += bytes
 	}
-	write(1, out, len(out))
+	write(1, buf, at)
 }
