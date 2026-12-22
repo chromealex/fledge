@@ -1,0 +1,91 @@
+// spec/values.md, "Aliasing": writes through a second name, as every mode does them today.
+struct P {
+	a: int
+	child: P?
+	xs: [int]
+}
+
+value struct T {
+	id: int
+	w: f64
+}
+
+struct H {
+	t: T
+	n: int
+}
+
+fn renew(xs: [int]) {
+	var v = xs
+	push(v, 7)
+	v = [9, 9, 9]
+	push(v, 9)
+}
+
+fn both(p: P, q: P) -> int {
+	p.a = 1
+	q.a = 2
+	return p.a
+}
+
+fn bump(h: H) {
+	h.t.id += 1
+}
+
+fn main() {
+	let ps = [P { a: 1, child: none, xs: [] }, P { a: 2, child: none, xs: [] }]
+	ps[1] = ps[0]
+	ps[0].a = 9
+	print($"two slots: {ps[1].a}")
+	let q = P { a: 3, child: none, xs: [] }
+	ps[0].child = q
+	q.a = 4
+	print($"field: {(ps[0].child ?? q).a} {ps[1].child != none}")
+	for p in ps {
+		p.a += 10
+	}
+	print($"loop variable: {ps[0].a} {q.a}")
+	let ys = [1, 2]
+	renew(ys)
+	print($"new array in callee: {len(ys)} {ys[0]}")
+	print($"same struct twice: {both(q, q)} {q.a}")
+	let arr = [1]
+	let f: fn() -> int = () => len(arr)
+	push(arr, 2)
+	let g: fn(int) = x => push(arr, x)
+	g(3)
+	print($"capture: {f()} {len(arr)}")
+	let h = H { t: T { id: 1, w: 0.5 }, n: 0 }
+	let h2 = h
+	bump(h2)
+	var t = h.t
+	t.id = 50
+	print($"value in plain: {h.t.id} {h2.t.id} {t.id}")
+	var ts = [T { id: 1, w: 1.0 }, T { id: 2, w: 2.0 }]
+	let t0 = ts[0]
+	ts[0].id = 5
+	ts[1] = ts[0]
+	ts[1].id = 6
+	print($"value items: {t0.id} {ts[0].id} {ts[1].id}")
+	let qs = [q]
+	push(qs, qs[0])
+	qs[0].a = 70
+	print($"pushed twice: {qs[1].a} {q.a}")
+	let m: {str: P} = {}
+	m["k"] = q
+	q.xs = [1, 2, 3]
+	print($"map value: {len(m["k"].xs)}")
+	let tmp = ps[0]
+	ps[0] = qs[0]
+	ps[1] = tmp
+	ps[1].a = 11
+	print($"swap: {ps[0].a} {ps[1].a} {tmp.a}")
+	var zs = [1, 2]
+	let zs2 = zs
+	zs = zs
+	push(zs, 3)
+	print($"self store: {len(zs2)}")
+	let o: [int]? = zs
+	push(zs, 4)
+	print($"optional: {len(o ?? [])}")
+}

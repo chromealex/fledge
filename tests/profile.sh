@@ -76,7 +76,12 @@ grep -q FDG1001 err && tail -1 err | grep -q '^{"profile":{' || fail "runtime er
 printf 'fn main() {\n\tprint("up")\n\tvar n = 0\n\twhile n != 1000 {\n\t\tn = (n*31+7)%%1000\n\t}\n}\n' > on.fdg
 "$fledge" profile --text --seconds 0.5 on.fdg > got 2> err || fail "--seconds: exit code"
 [ "$(tr -d '\r' < got)" = up ] || fail "--seconds: output: $(cat got)"
-grep -q 'main  on.fdg:1' err && grep -q 'on.fdg:[45]' err || fail "--text: $(cat err)"
+grep -q " samples" err || fail "--seconds: $(cat err)"
+# --text: a program that ends by itself after its loop, so that the samples are in the loop however long compiling
+# took on a busy machine (--seconds counts from the start, compiling included)
+printf 'fn main() {\n\tvar n = 0\n\tvar i = 0\n\twhile i < 100000000 {\n\t\tn = (n*31+i)%%1000\n\t\ti += 1\n\t}\n\tprint(n)\n}\n' > loop.fdg
+"$fledge" profile --text loop.fdg > got 2> err || fail "--text: exit code"
+grep -q 'main  loop.fdg:1' err && grep -q 'loop.fdg:[4-6]  ' err || fail "--text: $(cat err)"
 if [ -z "$win" ]; then
     "$fledge" profile on.fdg > got 2> err & pid=$!
     sleep 1; kill -INT $pid 2>/dev/null; kill -TERM $pid; wait $pid; c=$?

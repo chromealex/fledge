@@ -51,6 +51,12 @@ fn t27(i: int) -> f32 { let a: [f32] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 
 fn t28(i: int) -> int { let k = simd.u8x16(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, i)
 	return sum(shuffle(simd.u8x16(1), k)) }
 fn t29(i: int) -> f64 = simd.f64x4(1.0, 2.0, 3.0, 4.0)[i]+f64(simd.i32x4(5)[i])
+// int lanes stop like an int; long lanes wrap (simd_lanes.fdg)
+fn t30(x: int, k: int) -> int { let v = simd.i32x4(1, 2, x, 4)
+	if k==0 { return (v+simd.i32x4(1))[2] }
+	if k==1 { return (v*3)[2] }
+	return (-v)[2] }
+fn t31(x: int) -> int = sum(simd.u8x16(250)+simd.u8x16(x))
 fn main() {
 	let k = args()[0]
 	if k=="1" {
@@ -181,5 +187,23 @@ fn main() {
 	}
 	if k=="29c" {
 		print(t29(-1))
+	}
+	if k=="30" {
+		print(t30(2147483647, 0))
+	}
+	if k=="30b" {
+		print(t30(1000000000, 1))
+	}
+	if k=="30c" {
+		print(t30(-2147483647-1, 2))
+	}
+	if k=="30d" {
+		print(t30(2147483646, 0))
+	}
+	if k=="31" {
+		print(t31(6))
+	}
+	if k=="31b" {
+		print(t31(5))
 	}
 }
