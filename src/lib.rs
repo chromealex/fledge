@@ -2,6 +2,7 @@
 //! include/fledge.h), and the Cranelift JIT (clif.rs) that `fledge run` and embedded programs use.
 // The playground (tools/play, wasm32) has no machine code: neither the JIT nor the embedding API.
 mod anew;
+pub(crate) mod joins;
 pub mod ast;
 pub mod bind;
 pub mod bounds;

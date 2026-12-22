@@ -1761,7 +1761,8 @@ impl<'a> C<'a> {
                 return (String::new(), String::new());
             }
         }
-        if side.is_none() && !self.facts.cleans(cond, body) {
+        let split = matches!(&s.k, SK::Each(_, _, a, ..) if own::lazy_split(a));
+        if side.is_none() && !self.facts.cleans_making(cond, body, split) {
             return (inner, String::new());
         }
         self.n += 1;

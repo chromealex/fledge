@@ -434,12 +434,23 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     // candidates: loops that only keep through stores, and make something else that can be freed
     let mut keep: Vec<*const Stmt> = vec![];
     let known: HashSet<usize, Quickly> = w.sites.iter().map(Site::at).collect();
+    fn split_loops(b: &[Stmt], out: &mut HashSet<*const Stmt>) {
+        for s in b {
+            if matches!(&s.k, SK::Each(_, _, a, ..) if lazy_split(a)) {
+                out.insert(s);
+            }
+            blocks(s).into_iter().for_each(|b| split_loops(b, out));
+        }
+    }
+    let mut splits = HashSet::new();
+    split_loops(&f.body, &mut splits);
     for (s, cond, body, stores) in loops {
         // a store that is in no site would stay in the arena of the round: then the loop frees nothing
         if !stores.iter().all(|a| known.contains(a)) {
             continue;
         }
-        if w.waste(s, cond, body) || w.replaces(s) {
+        // `for w in split(..)` makes a piece in each round outside its body (tn_split_next)
+        if splits.contains(&s) || w.waste(s, cond, body) || w.replaces(s) {
             keep.push(s);
         }
     }

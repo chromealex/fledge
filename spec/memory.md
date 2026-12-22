@@ -67,7 +67,15 @@ Memory is given back by regions, never one value at a time:
   one `split`, `trim`, `replace`, `upper` or `lower` sees is freed right after that call. Files of 2 MB and more are
   read into pages of their own, which go back to the system when they are freed.
 - **Split loops.** `for x in split(s, sep)` makes each piece in its round, without the array of all pieces; a
-  piece that the round stores into older data is kept like any value made in the round.
+  piece that the round stores into older data is kept like any value made in the round. Each round frees its piece even when
+  the body itself makes nothing, and a round that stores the piece (`counts[w] = ..`) frees the others.
+- **Texts joined once.** `let out: [str] = []`, then only `push(out, x)` statements, then one `join(out, "sep")` with a
+  literal separator in a later statement of the same block: the compiler builds the text itself instead of the array,
+  so the texts and the array are never held next to the joined text. Any other use of `out` (`len`, a read, a second
+  join, a closure, a push in `parallel` code) keeps the array.
+- **Texts of one variable.** `var t = ""` (or another short literal), then only `t += x` and `len(t)`, then one
+  `trim(t)`, `upper(t)`, `lower(t)` or `replace(t, ..)` as its last use in a later statement of the same block: that
+  call changes the text in its own buffer when it is long, as it does for what `read_file` gives.
 - **Returns from keep loops.** A `return` inside keep loops ends their arenas when the value is a number, a
   plain value, a text (copied below them first), data from outside them, `{}`, or an array, struct or enum value
   written in the `return` itself with numbers and texts in it (made below them). The last is also what `?` and
