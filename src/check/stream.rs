@@ -108,6 +108,93 @@ impl Checker<'_> {
         Some(SK::If(yes(), block, vec![]))
     }
 
+    /// The type of the items of a stream `t`, from its `next` (or `q_next`) that gives a T?; none for any other type,
+    /// and for a generic `next`, which is known only as it is written.
+    pub(super) fn stream_item(&self, t: &Ty) -> Option<Ty> {
+        let Ty::Struct(i) = t else { return None };
+        let (home, base) = (self.homes.0[*i], self.structs[*i].0.split('[').next().unwrap().to_string());
+        let other = format!("{}_next", base.to_lowercase());
+        let r = [String::from("next"), other].iter().find_map(|f| match self.over(home, f, *i, &base) {
+            Some((true, Some(r))) => Some(r),
+            _ => None,
+        })?;
+        match self.wrap_of(&r) {
+            Some((_, Wrap { err: None, val, .. })) => Some(val.clone()),
+            _ => None,
+        }
+    }
+
+    /// `map(q, x => f)`, `filter`, `sum`, `count`, `any` or `all` of a stream `q` (`a[0]`, already checked), in one
+    /// pass and without an array of its items in between: the loop that a program would write, in a block that
+    /// gives the result (spec/streams.md). The loop is that of `for x in q`, so the stream stops when `any` or
+    /// `all` leaves early, and a read error is the error of the call, as of the loop.
+    pub(super) fn fold(&mut self, e: &mut Expr, b: B, n: &str, item: Ty, mut a: Vec<Expr>) -> Ty {
+        const FOLD: &str = "for fold"; // a name that no program can use
+        let sp = e.sp;
+        let at = Span { e: sp.s, ..sp };
+        let mut q = a.remove(0);
+        let EK::Fun(ps, body) = a.remove(0).k else { unreachable!() };
+        let (x, xsp, _) = ps.into_iter().next().unwrap();
+        let body = *body;
+        // the type of the function's value, from a copy that is checked here and again in the loop: its errors show once
+        let r = if matches!(b, B::Map | B::Sum) {
+            let (ne, nw, nl) = (self.errs.len(), self.warns.len(), self.locals.len());
+            let mut f = made(EK::Fun(vec![(x.clone(), xsp, 0)], Box::new(body.clone())), sp, Ty::Err);
+            let r = self.inline(n, &mut f, std::slice::from_ref(&item), None);
+            self.errs.truncate(ne);
+            self.warns.truncate(nw);
+            self.locals.truncate(nl);
+            self.ranges.truncate(nl);
+            r
+        } else {
+            Ty::Bool
+        };
+        if b == B::Map && r == Ty::Void {
+            self.err("FDG0006", body.sp, "this call returns nothing; use a `for` loop");
+            return Ty::Err;
+        }
+        if b == B::Sum && !r.is_integer() && !r.is_float() && !has_err(&r) {
+            self.err("FDG0006", body.sp, format!("`sum` adds int or f64 values, found {}", self.name(&r)));
+            return Ty::Err;
+        }
+        let (acc, init) = match b {
+            B::Map => (Ty::Arr(Box::new(r.clone())), EK::Array(vec![])),
+            B::Filter => (Ty::Arr(Box::new(item.clone())), EK::Array(vec![])),
+            B::Sum if r.is_float() => (r.clone(), EK::Float(0.0)),
+            B::Sum => (if r == Ty::Int { Ty::Long } else { r.clone() }, EK::Int(0)),
+            B::Count => (Ty::Int, EK::Int(0)),
+            _ => (Ty::Bool, EK::Bool(b == B::All)),
+        };
+        self.scopes.push(vec![]);
+        let id = self.locals.len();
+        self.ranges.push(acc.rg());
+        self.locals.push(acc.clone());
+        self.scopes.last_mut().unwrap().push(Local { name: FOLD.into(), id, mutable: true, kw: None });
+        let st = |k| Stmt { k, sp };
+        let v = || made(EK::Var(FOLD.into(), 0), sp, Ty::Err);
+        let push = |x: Expr| st(SK::Expr(made(EK::Call("push".into(), at, vec![v(), x], Callee::Unresolved), sp, Ty::Err)));
+        let set = |x: bool| vec![st(SK::Assign(v(), None, made(EK::Bool(x), sp, Ty::Err))), st(SK::Break)];
+        let cond = body.sp;
+        let mut each = match b {
+            B::Map => vec![push(body)],
+            B::Sum => vec![st(SK::Assign(v(), Some(Op::Add), body))],
+            B::Filter => vec![st(SK::If(body, vec![push(made(EK::Var(x.clone(), 0), xsp, Ty::Err))], vec![]))],
+            B::Count => vec![st(SK::If(body, vec![st(SK::Assign(v(), Some(Op::Add), made(EK::Int(1), sp, Ty::Err)))], vec![]))],
+            B::Any => vec![st(SK::If(body, set(true), vec![]))],
+            _ => vec![st(SK::If(made(EK::Not(Box::new(body)), cond, Ty::Err), set(false), vec![]))],
+        };
+        let Some(lp) = self.stream(&x, xsp, &mut q, &mut each) else {
+            self.scopes.pop();
+            return Ty::Err;
+        };
+        self.scopes.pop();
+        let block = vec![st(SK::Let(FOLD.into(), at, at, true, None, made(init, sp, acc.clone()), id)), st(lp)];
+        let value = made(EK::Var(FOLD.into(), id), sp, acc.clone());
+        let arm = Arm { pats: vec![], body: block, value: Some(value), sp, keys: vec![], rest: true, binds: vec![] };
+        e.k = EK::Match(Box::new(Match { on: made(EK::Int(0), sp, Ty::Int), arms: vec![arm] }));
+        acc
+    }
+
     /// The function `f` of a module: whether its one parameter is struct `i` (`base` without type arguments), and
     /// its result, none for a generic function.
     fn over(&self, home: usize, f: &str, i: usize, base: &str) -> Option<(bool, Option<Ty>)> {

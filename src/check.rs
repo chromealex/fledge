@@ -84,6 +84,8 @@ pub struct Checker<'a> {
     in_main: bool,
     /// in the `?` of `ended(q)` at the end of a loop over a stream: an error stops the program where it cannot return
     stream_end: bool,
+    /// map, filter, sum, count, any or all over a stream, with the type of its items: src/check/stream.rs `fold`
+    fold: Option<(B, Ty)>,
     /// for Func::has of this function
     has: u8,
     /// the next expression is the whole value of a `let`, `=`, `return` or call statement
@@ -526,6 +528,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         wraps: vec![None; p.enums.len()],
         in_main: false,
         stream_end: false,
+        fold: None,
         has: 0,
         top: false,
         funs: 0,
@@ -3559,6 +3562,11 @@ impl<'a> Checker<'a> {
                         return self.snap(args, sp);
                     }
                     let ty = self.builtin(b, n, *nsp, args, hint);
+                    if let Some((b, item)) = self.fold.take() {
+                        let n = n.to_string();
+                        let a = std::mem::take(args);
+                        return self.fold(e, b, &n, item, a);
+                    }
                     if let (B::Sum | B::Len, [Expr { k: EK::Call(_, _, inner, Callee::Builtin(b2)), .. }]) = (b, &mut args[..]) {
                         // without the array in between: sum(map(a, f)) is sum(a, f), and len(filter(a, f)) is count(a, f)
                         // (a call with the wrong number of arguments is reported and left alone)
@@ -4460,6 +4468,9 @@ impl<'a> Checker<'a> {
 
     fn items(&mut self, n: &str, a: &mut [Expr]) -> Ty {
         self.expr(&mut a[0], None);
+        self.items_checked(n, a)
+    }
+    fn items_checked(&mut self, n: &str, a: &mut [Expr]) -> Ty {
         match &a[0].ty {
             Ty::Arr(t) => (**t).clone(),
             t => {
@@ -4946,7 +4957,15 @@ impl<'a> Checker<'a> {
                     self.errs.push(Diag::new("FDG0003", sp, format!("`{n}` takes the array first: {n}(items, x => ...)")).fix(sp.s, sp.e, fix));
                     a.swap(0, 1);
                 }
-                let t = self.items(n, a);
+                self.expr(&mut a[0], None);
+                if matches!(&a[1].k, EK::Fun(ps, _) if ps.len() == 1) {
+                    if let Some(item) = self.stream_item(&a[0].ty) {
+                        // one pass over a stream instead of an array: `fold` in src/check/stream.rs
+                        self.fold = Some((b, item));
+                        return Ty::Err;
+                    }
+                }
+                let t = self.items_checked(n, a);
                 let hint = match hint {
                     Some(Ty::Arr(h)) if b == B::Map => Some(&**h),
                     Some(h @ Ty::F32) if b == B::Sum => Some(h), // sum(a, x => 0.5) of f32
