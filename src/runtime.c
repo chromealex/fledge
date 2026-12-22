@@ -77,6 +77,7 @@ static inline int getrlimit(int r, struct rlimit *l) { (void)r; (void)l; return 
 #include <sched.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
+#include <poll.h>
 #include <ucontext.h>
 #endif
 #ifdef __APPLE__
@@ -1225,6 +1226,7 @@ TN void tn_init(void) {
 #endif
 
 static void tn_unlock_to(int n);
+static int tn_held_now(void);
 static void *tn_sides_now(void);
 static void tn_sides_back(void *s);
 // Set while `fledge test` runs the many cases of a property test (src/prop.rs): their output goes nowhere.
@@ -5494,7 +5496,8 @@ TN const char *tn_guarded(void (*f)(void *), void *arg) {
     sigjmp_buf j, *volatile before = tn_guard;
     void *volatile sides = tn_sides_now();
     tn_doing w = {{0}, {0}}, *volatile outer = tn_doing_now, *volatile mine = &w;
-    if (sigsetjmp(j, 0)) { tn_guard = before; tn_caught(); tn_sides_back(sides); tn_doing_now = outer; tn_work_end(mine); return tn_err; }
+    volatile int held = tn_held_now();
+    if (sigsetjmp(j, 0)) { tn_guard = before; tn_caught(); tn_unlock_to(held); tn_sides_back(sides); tn_doing_now = outer; tn_work_end(mine); return tn_err; }
     tn_guard = &j;
     tn_doing_now = &w;
     f(arg);
@@ -6552,6 +6555,7 @@ static void tn_mx_free(tn_mx *m) {
     tn_wake(&m->w, 0);
     pthread_mutex_unlock(&m->mu);
 }
+static int tn_held_now(void) { return tn_held_n; }
 static void tn_unlock_to(int n) {
     while (tn_held_n > n) { tn_held_n--; if (tn_held_n < 64) tn_mx_free(tn_held[tn_held_n]); }
 }
@@ -9112,92 +9116,262 @@ TN void tn_embed_traps(void) {
 #endif
 TN const char *tn_embed_set_traps(const char *t) { const char *old = tn_traps; tn_traps = t; return old; }
 
-// Coroutines of embedded programs (fledge_co_new): a call that runs on a stack of its own and can stop in a host
-// function (fledge_yield) and go on later. Each has its own arena, so that what the host and other coroutines make
-// and free in between does not touch its memory; the state of the arena, the memory limit, the views and the
-// place where errors land are swapped with those of the thread at each switch.
+#endif // __wasi__
+#endif
+
+#ifndef __wasi__
+// ---- coroutines: a call that runs on a stack of its own, can stop in the middle and go on later ----
+// Two users: embedded programs (fledge_co_new, a call that waits in a host function, fledge_yield) and the event loops of
+// modules (tn_loop_begin below: a request of http.serve that waits for a socket lets its thread go on with others).
+// Each has its own arena, so that what others make and free in between does not touch its memory. The state of the thread
+// that belongs to the code that runs, not to the thread, is swapped at each switch (tn_co_swap). What is not swapped must
+// not be in use when a coroutine stops: tn_loop_can looks at that for the ones of event loops.
+#if (defined(__aarch64__) || defined(__x86_64__)) && !defined(_WIN32)
+#define TN_CO_ASM 1 // a switch of our own: swapcontext saves the signal mask with calls of the system, 1 us on macOS
+#endif
+#if defined(__SANITIZE_THREAD__)
+#define TN_CO_TSAN 1
+#endif
+#if defined(__SANITIZE_ADDRESS__)
+#define TN_CO_ASAN 1
+#endif
+#ifdef __has_feature
+#if __has_feature(thread_sanitizer)
+#define TN_CO_TSAN 1
+#endif
+#if __has_feature(address_sanitizer)
+#define TN_CO_ASAN 1
+#endif
+#endif
+#ifdef TN_CO_TSAN
+void *__tsan_get_current_fiber(void);
+void *__tsan_create_fiber(unsigned flags);
+void __tsan_destroy_fiber(void *fiber);
+void __tsan_switch_to_fiber(void *fiber, unsigned flags);
+#endif
+#ifdef TN_CO_ASAN
+void __sanitizer_start_switch_fiber(void **fake, const void *low, size_t size);
+void __sanitizer_finish_switch_fiber(void *fake, const void **low, size_t *size);
+#endif
+#ifdef TN_CO_ASM
+typedef struct { void *sp, *fp, *pc, *bx; } tn_regset;
+#endif
+typedef struct tn_loop tn_loop;
 typedef struct tn_co {
-#ifdef _WIN32
+#if defined(_WIN32)
     void *fiber, *back;
+#elif defined(TN_CO_ASM)
+    tn_regset ctx, back; // ctx first: tn_co_first finds the coroutine by its address
 #else
     ucontext_t ctx, back;
+#endif
+#ifndef _WIN32
     char *stack;
     size_t size;
 #endif
     void (*f)(void *);
     void *arg;
-    int done;
+    int done, host; // host: of an embedded program
     char *cur, *end;
     tn_chunk *chunk;
     tn_bigrec *bigs;
     int64_t lim_max, lim_used;
     char *lim_base;
-    sigjmp_buf jmp;
-    int catching;
-    tn_span *views;
-    int nviews, capviews;
-    tn_side *sides;
+    tn_side *sides, *ks;
+    int64_t ksd;
     tn_lent *loans;
     tn_text_table texts;
     uintptr_t text_lo, text_span;
     sigjmp_buf *guard;
-    const char *traps;
+    struct tn_copy *copies;
+    tn_str *ctext;
+    tn_tr_row *tr;
+    int32_t tr_n;
     tn_doing work, *doing; // a piece of work of its own: its transactions go on on another thread
     int64_t pools;
+#ifdef TN_LIB // only of a host
+    sigjmp_buf jmp;
+    int catching;
+    tn_span *views;
+    int nviews, capviews;
+    const char *traps;
+#endif
+#if !defined(__APPLE__) && !defined(_WIN32)
+    uintptr_t stack_lo, stack_hi;
+#endif
+#ifdef TN_CO_TSAN
+    void *tsan, *tsan_back;
+#endif
+#ifdef TN_CO_ASAN
+    void *fake, *fake_back;
+    const void *back_low;
+    size_t back_size;
+#endif
+    // of an event loop
+    tn_loop *loop;
+    int waits, got, err;           // TN_CO_*: what it waits for; the answer, and errno with it
+    int held;                      // mutexes of the thread when it began
+    int32_t want;
+    int64_t fd, due;               // due: in ns of tn_monotonic
+    struct tn_co *prev, *next;     // in the list of those that sleep, are ready or idle
+    int woken, queued;             // atomic, see tn_sleeper_wake
+    struct tn_co *remote;
 } tn_co;
 #define TN_SWAP(a, b) do { __typeof__(a) t_ = (a); (a) = (b); (b) = t_; } while (0)
 static void tn_co_swap(tn_co *c) {
     TN_SWAP(c->cur, tn_cur); TN_SWAP(c->end, tn_end); TN_SWAP(c->chunk, tn_now_chunk); TN_SWAP(c->bigs, tn_bigs);
     TN_SWAP(c->lim_max, tn_lim_max); TN_SWAP(c->lim_used, tn_lim_used); TN_SWAP(c->lim_base, tn_lim_base);
+    TN_SWAP(c->sides, tn_sides); TN_SWAP(c->ks, tn_ks); TN_SWAP(c->ksd, tn_ksd); TN_SWAP(c->loans, tn_loans);
+    TN_SWAP(c->texts, tn_texts); TN_SWAP(c->text_lo, tn_ar.text_lo); TN_SWAP(c->text_span, tn_ar.text_span);
+    TN_SWAP(c->guard, tn_guard); TN_SWAP(c->doing, tn_doing_now); TN_SWAP(c->copies, tn_copies); TN_SWAP(c->ctext, tn_ctext);
+    TN_SWAP(c->tr, tn_tr); TN_SWAP(c->tr_n, tn_tr_n);
+#if !defined(__APPLE__) && !defined(_WIN32)
+    TN_SWAP(c->stack_lo, tn_stack_lo); TN_SWAP(c->stack_hi, tn_stack_hi);
+#endif
+#ifdef TN_LIB
+    if (!c->host) return; // these are of the process, or only a host sets them
     TN_SWAP(c->catching, tn_catching);
     sigjmp_buf j; memcpy(j, c->jmp, sizeof j); memcpy(c->jmp, tn_jmp, sizeof j); memcpy(tn_jmp, j, sizeof j);
     TN_SWAP(c->views, tn_views); TN_SWAP(c->nviews, tn_nviews); TN_SWAP(c->capviews, tn_capviews);
-    TN_SWAP(c->sides, tn_sides); TN_SWAP(c->loans, tn_loans);
-    TN_SWAP(c->texts, tn_texts); TN_SWAP(c->text_lo, tn_ar.text_lo); TN_SWAP(c->text_span, tn_ar.text_span);
-    TN_SWAP(c->guard, tn_guard); TN_SWAP(c->doing, tn_doing_now);
     TN_SWAP(c->traps, tn_traps);
+#endif
 }
 #undef TN_SWAP
-static void tn_co_body(tn_co *c) {
-    c->f(c->arg);
-    tn_work_end(&c->work);
-    tn_release(0); // all the coroutine made: its arena goes back to the spare chunks of the thread
-    c->done = 1;
-}
-#ifdef _WIN32
-static void CALLBACK tn_co_start(void *p) {
-    tn_co *c = p;
-    tn_co_body(c);
-    SwitchToFiber(c->back);
-}
+#ifdef TN_CO_ASM
+// Goes on at `to` and keeps this place in `from`. The compiler saves what the clobbers name around it, so only the stack,
+// the frame pointer and the place are kept here (and rbx, which code for a shared library may not name). The new place may
+// be the start of tn_co_first(from, to): both are where the first two parameters of a function are.
+static __attribute__((noinline)) void tn_co_jump(tn_regset *from, tn_regset *to) {
+#ifdef __aarch64__
+    register tn_regset *a __asm__("x0") = from, *b __asm__("x1") = to;
+    __asm__ volatile(
+        "mov x9, sp\n\t"
+        "adr x10, 1f\n\t"
+        "stp x9, x29, [x0]\n\t"
+        "str x10, [x0, #16]\n\t"
+        "ldp x9, x29, [x1]\n\t"
+        "ldr x16, [x1, #16]\n\t"
+        "mov sp, x9\n\t"
+        "mov x30, xzr\n\t" // tn_co_first has no caller: the end of a backtrace
+        "br x16\n"
+        "1:\n\t"
+        "hint #36\n" // bti j
+        : "+r"(a), "+r"(b) :
+        : "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x19", "x20", "x21", "x22",
+          "x23", "x24", "x25", "x26", "x27", "x28", "x30", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
+          "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31",
+          "cc", "memory");
 #else
-static void tn_co_start(unsigned hi, unsigned lo) {
-    tn_co *c = (tn_co *)(((uintptr_t)hi << 16 << 16) | (uintptr_t)lo);
-    tn_co_body(c); // then back to c->back through uc_link
+    __asm__ volatile(
+        "leaq 1f(%%rip), %%rax\n\t"
+        "movq %%rsp, (%%rdi)\n\t"
+        "movq %%rbp, 8(%%rdi)\n\t"
+        "movq %%rax, 16(%%rdi)\n\t"
+        "movq %%rbx, 24(%%rdi)\n\t"
+        "movq (%%rsi), %%rsp\n\t"
+        "movq 8(%%rsi), %%rbp\n\t"
+        "movq 24(%%rsi), %%rbx\n\t"
+        "jmpq *16(%%rsi)\n"
+        "1:\n\t"
+        ".byte 0xf3, 0x0f, 0x1e, 0xfa\n" // endbr64
+        : "+D"(from), "+S"(to) :
+        : "rax", "rcx", "rdx", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+          "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15", "cc", "memory");
+#endif
 }
 #endif
+// From inside c back to the one who resumed it.
+static void tn_co_out(tn_co *c) {
+#ifdef TN_CO_ASAN
+    __sanitizer_start_switch_fiber(&c->fake, c->back_low, c->back_size);
+#endif
+#ifdef TN_CO_TSAN
+    __tsan_switch_to_fiber(c->tsan_back, 0);
+#endif
+#if defined(_WIN32)
+    SwitchToFiber(c->back);
+#elif defined(TN_CO_ASM)
+    tn_co_jump(&c->ctx, &c->back);
+#else
+    swapcontext(&c->ctx, &c->back);
+#endif
+#ifdef TN_CO_ASAN
+    __sanitizer_finish_switch_fiber(c->fake, &c->back_low, &c->back_size);
+#endif
+}
+// A coroutine that ended runs again when it gets another f (tn_loop_run).
+__attribute__((noreturn)) static void tn_co_body(tn_co *c) {
+#ifdef TN_CO_ASAN
+    __sanitizer_finish_switch_fiber(0, &c->back_low, &c->back_size);
+#endif
+#ifdef _WIN32
+    ULONG g = 65536; // room for the exception handler after a stack overflow: each fiber has its own
+    SetThreadStackGuarantee(&g);
+#endif
+    for (;;) {
+        c->f(c->arg);
+        tn_work_end(&c->work);
+        tn_release(0); // all the coroutine made: its arena goes back to the spare chunks of the thread
+        c->done = 1;
+        tn_co_out(c);
+    }
+}
+#if defined(_WIN32)
+static void CALLBACK tn_co_start(void *p) { tn_co_body(p); }
+#elif defined(TN_CO_ASM)
+__attribute__((noreturn)) static void tn_co_first(tn_regset *from, tn_regset *to) { (void)from; tn_co_body((tn_co *)to); }
+#else
+static void tn_co_start(unsigned hi, unsigned lo) { tn_co_body((tn_co *)(((uintptr_t)hi << 16 << 16) | (uintptr_t)lo)); }
+#endif
 // A coroutine that will run f(arg) on a stack of `stack` bytes; null if there is no memory for it.
-TN tn_co *tn_co_new(void (*f)(void *), void *arg, int64_t stack) {
+static tn_co *tn_co_make(void (*f)(void *), void *arg, int64_t stack) {
     tn_co *c = calloc(1, sizeof *c);
     if (!c) return 0;
     c->f = f; c->arg = arg; c->doing = &c->work;
 #ifdef _WIN32
-    c->fiber = CreateFiber((SIZE_T)stack, tn_co_start, c);
+    c->fiber = CreateFiberEx(65536, (SIZE_T)stack, 0, tn_co_start, c); // the rest is only reserved
     if (!c->fiber) { free(c); return 0; }
 #else
-    long page = sysconf(_SC_PAGESIZE);
-    size_t size = ((size_t)stack + (size_t)page - 1) / (size_t)page * (size_t)page + (size_t)page; // and a guard page
-    char *s = mmap(0, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    size_t page = (size_t)sysconf(_SC_PAGESIZE);
+    size_t guard = page > 65536 ? page : 65536; // more than a page: a frame larger than one must not step over it
+    size_t size = ((size_t)stack + page - 1) / page * page + guard;
+    int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+#ifdef MAP_NORESERVE
+    flags |= MAP_NORESERVE; // only pages that are used count
+#endif
+    char *s = mmap(0, size, PROT_READ | PROT_WRITE, flags, -1, 0);
     if (s == MAP_FAILED) { free(c); return 0; }
-    mprotect(s, (size_t)page, PROT_NONE);
+    if (mprotect(s, guard, PROT_NONE) != 0) { munmap(s, size); free(c); return 0; } // never a stack without its end
+#ifdef MADV_NOHUGEPAGE
+    madvise(s, size, MADV_NOHUGEPAGE); // else the first call takes 2 MB
+#endif
     c->stack = s; c->size = size;
+#ifndef __APPLE__
+    c->stack_lo = (uintptr_t)s + guard; c->stack_hi = (uintptr_t)s + size;
+#endif
+#ifdef TN_CO_ASM
+    c->ctx.sp = s + size - 16;
+#ifdef __x86_64__
+    c->ctx.sp = s + size - 24; // as after a call
+#endif
+    c->ctx.pc = (void *)tn_co_first;
+#else
     getcontext(&c->ctx);
-    c->ctx.uc_stack.ss_sp = s + page;
-    c->ctx.uc_stack.ss_size = size - (size_t)page;
-    c->ctx.uc_link = &c->back;
+    c->ctx.uc_stack.ss_sp = s + guard;
+    c->ctx.uc_stack.ss_size = size - guard;
+    c->ctx.uc_link = 0;
     uintptr_t a = (uintptr_t)c;
     makecontext(&c->ctx, (void (*)(void))tn_co_start, 2, (unsigned)(a >> 16 >> 16), (unsigned)(a & 0xffffffffu));
 #endif
+#endif
+#ifdef TN_CO_TSAN
+    c->tsan = __tsan_create_fiber(0);
+#endif
+    return c;
+}
+TN tn_co *tn_co_new(void (*f)(void *), void *arg, int64_t stack) {
+    tn_co *c = tn_co_make(f, arg, stack);
+    if (c) c->host = 1;
     return c;
 }
 // Run c until it yields or ends; gives 1 when it has ended.
@@ -9207,12 +9381,28 @@ TN int64_t tn_co_resume(tn_co *c) {
     c->pools = tn_npools;
 #endif
     tn_co_swap(c);
+#ifdef TN_CO_ASAN
 #ifdef _WIN32
+    __sanitizer_start_switch_fiber(&c->fake_back, 0, 0);
+#else
+    __sanitizer_start_switch_fiber(&c->fake_back, c->stack, c->size);
+#endif
+#endif
+#ifdef TN_CO_TSAN
+    c->tsan_back = __tsan_get_current_fiber();
+    __tsan_switch_to_fiber(c->tsan, 0);
+#endif
+#if defined(_WIN32)
     if (!IsThreadAFiber()) ConvertThreadToFiber(0);
     c->back = GetCurrentFiber();
     SwitchToFiber(c->fiber);
+#elif defined(TN_CO_ASM)
+    tn_co_jump(&c->back, &c->ctx);
 #else
     swapcontext(&c->back, &c->ctx);
+#endif
+#ifdef TN_CO_ASAN
+    __sanitizer_finish_switch_fiber(c->fake_back, 0, 0);
 #endif
     tn_co_swap(c);
     return c->done;
@@ -9224,27 +9414,297 @@ TN int32_t tn_co_pools(tn_co *c) { return tn_npools > c->pools; }
 TN int32_t tn_co_pools(tn_co *c) { (void)c; return 0; }
 #endif
 // Inside c: back to the one who resumed it.
-TN void tn_co_yield(tn_co *c) {
-#ifdef _WIN32
-    SwitchToFiber(c->back);
-#else
-    swapcontext(&c->ctx, &c->back);
-#endif
-}
+TN void tn_co_yield(tn_co *c) { tn_co_out(c); }
 // The memory of a coroutine that has ended or never started.
 TN void tn_co_free(tn_co *c) {
     if (!c) return;
+#ifdef TN_CO_TSAN
+    __tsan_destroy_fiber(c->tsan);
+#endif
 #ifdef _WIN32
     if (c->fiber) DeleteFiber(c->fiber);
 #else
     if (c->stack) munmap(c->stack, c->size);
 #endif
+#ifdef TN_LIB
     free(c->views);
+#endif
+    free(c->tr);
     free(c->texts.at);
     free(c);
 }
-#endif // __wasi__
+
+// ---- event loops of modules ----
+// A thread of a module that runs an event loop (h_work in std/http.c) starts each piece of work with tn_loop_run, in a
+// coroutine. When code below it waits (tn_wait_fd, tn_sleeper_sleep), the coroutine sleeps and tn_loop_run gives 0; the
+// loop goes on. tn_loop_event and tn_sleeper_wake make it ready, and tn_loop_turn lets the ready ones go on. A coroutine
+// stays on its thread.
+#define TN_LOOP_STACK ((int64_t)8 << 20) // as the threads of modules; only the pages it uses are memory
+#define TN_LOOP_IDLE 64                  // ended coroutines that are kept for the next work
+#define TN_LOOP_MOST 10000               // coroutines of one thread
+enum { TN_WAIT_READ = 1, TN_WAIT_WRITE = 2 };
+enum { TN_CO_RUNS, TN_CO_FD, TN_CO_TIME, TN_CO_WAKE }; // tn_co.waits
+struct tn_loop {
+    void *u;                                                    // of the module, for its functions:
+    int32_t (*watch)(void *u, void *co, int64_t fd, int32_t want);  // tell tn_loop_event once when fd is ready; 0 and errno: cannot
+    void (*unwatch)(void *u, void *co, int64_t fd, int32_t want);   // no more: these bits did not come
+    void (*wake)(void *u);                                      // from any thread: end the wait of the loop
+    tn_co *now;                    // runs
+    tn_co *asleep, *idle, *ready, *ready_last;
+    int64_t nasleep, nidle, n;
+    int64_t due;                   // no coroutine that sleeps is due before this
+    tn_co *remote;                 // atomic: woken by tn_sleeper_wake, newest first
+};
+TN_TLS(tn_loop *, tn_loop_now, )
+#define tn_loop_now TN_TL(tn_loop_now)
+TN int64_t tn_monotonic(void);
+static void tn_loop_ready(tn_loop *l, tn_co *c, int got) {
+    if (c->prev) c->prev->next = c->next; else l->asleep = c->next;
+    if (c->next) c->next->prev = c->prev;
+    l->nasleep--;
+    c->waits = TN_CO_RUNS; c->got = got;
+    c->prev = c->next = 0;
+    if (l->ready_last) l->ready_last->next = c; else l->ready = c;
+    l->ready_last = c;
+}
+// Whether the code that runs now may sleep: it is in a coroutine of a loop, and holds nothing that is the thread's.
+static tn_co *tn_loop_can(void) {
+    tn_loop *l = tn_loop_now;
+    tn_co *c = l ? l->now : 0;
+    if (!c || tn_held_n != c->held || tn_part || tn_in_part || tn_nest || tn_fnest || tn_stop_request || tn_cb_top || tn_copies || tn_ending || tn_lib_depth || tn_co_pools(c)) return 0;
+    return c;
+}
+// Stops the coroutine that runs until tn_loop_ready: gives what that got. What C code of this thread shares is put aside:
+// the text of the last error, and large texts that a call to C has (tn_cstr).
+static int tn_loop_sleep(tn_co *c, int waits, int64_t ms) {
+    tn_loop *l = c->loop;
+    tn_cstr_slot ring[TN_CSTR_SLOTS];
+    unsigned next = tn_cstr_next;
+    int rings = 0;
+    for (int i = 0; i < TN_CSTR_SLOTS; i++) rings |= tn_cstr_ring[i].p != 0;
+    if (rings) { memcpy(ring, tn_cstr_ring, sizeof ring); memset(tn_cstr_ring, 0, sizeof ring); }
+    size_t n = strlen(tn_err);
+    char *err = n ? malloc(n + 1) : 0;
+    if (err) memcpy(err, tn_err, n + 1);
+    int64_t now = tn_monotonic();
+    c->waits = waits; c->got = 0; c->err = 0;
+    c->due = ms < 0 || ms > (INT64_MAX - now) / 1000000 ? INT64_MAX : now + ms * 1000000;
+    if (c->due < l->due) l->due = c->due;
+    c->prev = 0; c->next = l->asleep;
+    if (l->asleep) l->asleep->prev = c;
+    l->asleep = c;
+    l->nasleep++;
+    tn_co_out(c);
+    if (err) { memcpy(tn_err, err, n + 1); free(err); }
+    if (rings) { tn_cstr_clear(tn_cstr_ring); memcpy(tn_cstr_ring, ring, sizeof ring); }
+    tn_cstr_next = next;
+    return c->got;
+}
+static int32_t tn_loop_wait(int64_t fd, int32_t want, int64_t ms) {
+    tn_co *c = tn_loop_can();
+    if (!c) return -2;
+    tn_loop *l = c->loop;
+    c->fd = fd; c->want = want;
+    if (want && !l->watch(l->u, c, fd, want)) return -1;
+    int got = tn_loop_sleep(c, want ? TN_CO_FD : TN_CO_TIME, ms);
+    if (got < 0) { errno = c->err; return -1; }
+    if (want & ~got) l->unwatch(l->u, c, fd, want & ~got);
+    return got & want;
+}
+// so that programs without an event loop do not have its code
+TN_VAR int32_t (*tn_wait_hook)(int64_t fd, int32_t want, int64_t ms) TN_INIT(0);
+
+TN void *tn_loop_begin(void *u, int32_t (*watch)(void *, void *, int64_t, int32_t), void (*unwatch)(void *, void *, int64_t, int32_t), void (*wake)(void *)) {
+    tn_loop *l = calloc(1, sizeof *l);
+    if (!l) return 0;
+    l->u = u; l->watch = watch; l->unwatch = unwatch; l->wake = wake; l->due = INT64_MAX;
+    tn_loop_now = l;
+    __atomic_store_n(&tn_wait_hook, tn_loop_wait, __ATOMIC_RELEASE);
+    return l;
+}
+// when no coroutine sleeps
+TN void tn_loop_end(void) {
+    tn_loop *l = tn_loop_now;
+    if (!l) return;
+    for (tn_co *c = l->idle, *n; c; c = n) { n = c->next; tn_co_free(c); }
+    tn_loop_now = 0;
+    free(l);
+}
+// Whether the ended coroutine c once used more than 512 KB of its stack (as endless recursion does): such a one is not kept,
+// as the pages would stay in use.
+#ifndef _WIN32
+#if defined(__clang__)
+__attribute__((no_sanitize("address", "thread")))
 #endif
+static int tn_co_deep(tn_co *c) {
+    if (c->size < (2 << 20)) return 0;
+    const volatile int64_t *p = (const int64_t *)(c->stack + c->size - (512 << 10));
+    int64_t any = 0;
+    for (int i = 0; i < 16; i++) any |= p[i];
+    return any != 0;
+}
+#else
+static int tn_co_deep(tn_co *c) { (void)c; return 0; }
+#endif
+static int tn_loop_go(tn_loop *l, tn_co *c) {
+    l->now = c;
+    int64_t done = tn_co_resume(c);
+    l->now = 0;
+    if (!done) return 0;
+    if (tn_co_deep(c) && !__atomic_load_n(&c->queued, __ATOMIC_SEQ_CST)) { l->n--; tn_co_free(c); return 1; }
+    c->next = l->idle; l->idle = c;
+    l->nidle++;
+    return 1;
+}
+// Runs f(arg) in a coroutine: 1 when it ended, 0 when it sleeps, -1 when there is no room for one more now (nothing ran).
+TN int32_t tn_loop_run(void (*f)(void *), void *arg) {
+    tn_loop *l = tn_loop_now;
+    tn_co *c = l ? l->idle : 0;
+    if (c) { l->idle = c->next; l->nidle--; c->next = 0; }
+    else {
+        if (l && l->n < TN_LOOP_MOST && (c = tn_co_make(f, arg, TN_LOOP_STACK))) { c->loop = l; l->n++; }
+        else if (l && l->nasleep) return -1;
+        else { f(arg); return 1; } // on this stack: then a wait holds the thread
+    }
+    c->f = f; c->arg = arg;
+    c->done = 0; c->tr_n = 0;
+    c->work = (tn_doing){0};
+    c->held = tn_held_n;
+    return tn_loop_go(l, c);
+}
+// The fd that `co` waits for (-1: not known) is ready (got: TN_WAIT_*), or cannot be waited for (got -1, err). An event that
+// comes too late is ignored.
+TN void tn_loop_event(void *co, int64_t fd, int32_t got, int32_t err) {
+    tn_co *c = co;
+    if (c->waits != TN_CO_FD || (fd >= 0 && c->fd != fd)) return;
+    c->err = err;
+    tn_loop_ready(c->loop, c, got);
+}
+static void tn_loop_remote(tn_loop *l) {
+    if (!__atomic_load_n(&l->remote, __ATOMIC_RELAXED)) return;
+    tn_co *c = __atomic_exchange_n(&l->remote, 0, __ATOMIC_SEQ_CST), *first = 0, *n;
+    for (; c; c = n) { n = c->remote; c->remote = first; first = c; } // the oldest first
+    for (c = first; c; c = n) {
+        n = c->remote;
+        __atomic_store_n(&c->queued, 0, __ATOMIC_SEQ_CST); // from here on it may be put in the list again
+        if (c->waits == TN_CO_WAKE && __atomic_load_n(&c->woken, __ATOMIC_SEQ_CST)) tn_loop_ready(l, c, 1);
+    }
+}
+// Lets the coroutines go on that are ready or whose time is up. Gives how many ms the loop may wait for events, at most `most`.
+TN int64_t tn_loop_turn(int64_t most) {
+    tn_loop *l = tn_loop_now;
+    if (!l) return most;
+    tn_loop_remote(l);
+    int64_t now = 0;
+    if (l->due != INT64_MAX && (now = tn_monotonic()) >= l->due) {
+        int64_t due = INT64_MAX;
+        for (tn_co *c = l->asleep, *n; c; c = n) {
+            n = c->next;
+            if (c->due <= now) tn_loop_ready(l, c, 0);
+            else if (c->due < due) due = c->due;
+        }
+        l->due = due;
+    }
+    tn_co *last = l->ready_last; // those that get ready meanwhile: in the next turn, after new events
+    for (tn_co *c = 0; c != last;) {
+        c = l->ready;
+        if (!(l->ready = c->next)) l->ready_last = 0;
+        c->next = 0;
+        tn_loop_go(l, c);
+    }
+    int less = l->nidle > TN_LOOP_IDLE;
+    for (tn_co **p = &l->idle; l->nidle > TN_LOOP_IDLE && *p;) {
+        tn_co *c = *p;
+        if (__atomic_load_n(&c->queued, __ATOMIC_SEQ_CST)) { p = &c->next; continue; }
+        *p = c->next;
+        l->nidle--; l->n--;
+        tn_co_free(c);
+    }
+    if (less) { // after many at once: nor keep more of the memory they had
+        tn_chunk **p = &tn_spare;
+        for (int i = 0; *p && i < TN_LOOP_IDLE; i++) p = &(*p)->before;
+        for (tn_chunk *c = *p, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
+        *p = 0;
+    }
+    if (l->ready || __atomic_load_n(&l->remote, __ATOMIC_SEQ_CST)) return 0;
+    if (l->due == INT64_MAX) return most;
+    int64_t left = (l->due - tn_monotonic() + 999999) / 1000000;
+    return left < 0 ? 0 : left < most ? left : most;
+}
+TN int64_t tn_loop_asleep(void) { tn_loop *l = tn_loop_now; return l ? l->nasleep + (l->ready != 0) : 0; }
+// For WSAPoll: the coroutine after *at (0: the first) that waits for an fd; 0 when there is none.
+TN int32_t tn_loop_fds(void **at, int64_t *fd, int32_t *want) {
+    tn_loop *l = tn_loop_now;
+    tn_co *c = *at ? ((tn_co *)*at)->next : l ? l->asleep : 0;
+    while (c && c->waits != TN_CO_FD) c = c->next;
+    if (!c) return 0;
+    *at = c; *fd = c->fd; *want = c->want;
+    return 1;
+}
+
+// ---- waiting, for the C code of standard modules ----
+// tn_wait_fd: until the socket fd is ready to be read or written (want: TN_WAIT_READ, TN_WAIT_WRITE or both), at most ms
+// (below 0: for ever). Gives what is ready, 0 when the time is up, -1 and errno when it cannot be waited for. An error or
+// the end of the connection counts as ready: the next read tells it. It may be ready for nothing: try, wait again.
+// want 0 and fd -1: only the time. In a coroutine of an event loop other work of the thread runs meanwhile, so nothing of
+// the thread may be held across it (locks, static buffers); one coroutine waits for an fd at a time, and nobody closes
+// it meanwhile. Elsewhere, and where the thread's own state is in use, it holds the thread.
+TN int32_t tn_wait_fd(int64_t fd, int32_t want, int64_t ms) {
+    int32_t (*hook)(int64_t, int32_t, int64_t) = __atomic_load_n(&tn_wait_hook, __ATOMIC_ACQUIRE);
+    if (hook) { int32_t r = hook(fd, want, ms); if (r != -2) return r; }
+    int64_t end = ms < 0 ? 0 : tn_monotonic() + (ms > INT64_MAX / 4000000 ? INT64_MAX / 4 : ms * 1000000);
+    for (;;) {
+        int64_t left = ms < 0 ? 60000 : (end - tn_monotonic() + 999999) / 1000000;
+        if (left < 0) left = 0;
+        int t = left > 60000 ? 60000 : (int)left, k;
+#ifdef _WIN32
+        if (!want) { Sleep((DWORD)t); k = 0; }
+        else {
+            struct { uintptr_t fd; short events, revents; } p = { (uintptr_t)fd, (short)((want & 1 ? 0x100 : 0) | (want & 2 ? 0x10 : 0)), 0 }; // WSAPOLLFD
+            static int (WINAPI *poll_)(void *, ULONG, int);
+            if (!poll_) poll_ = (int (WINAPI *)(void *, ULONG, int))(uintptr_t)GetProcAddress(GetModuleHandleA("ws2_32.dll"), "WSAPoll");
+            if (!poll_ || (k = poll_(&p, 1, t)) < 0 || p.revents & 4) { errno = EBADF; return -1; }
+            if (k > 0) return p.revents & 3 ? want : (p.revents & 0x300 ? 1 : 0) | (p.revents & 0x10 ? 2 : 0);
+        }
+#else
+        struct pollfd p = { .fd = want ? (int)fd : -1, .events = (short)((want & TN_WAIT_READ ? POLLIN : 0) | (want & TN_WAIT_WRITE ? POLLOUT : 0)) };
+        k = poll(&p, 1, t);
+        if (k < 0 && errno != EINTR) return -1;
+        if (k > 0 && p.revents & POLLNVAL) { errno = EBADF; return -1; }
+        if (k > 0) return p.revents & (POLLERR | POLLHUP) ? want : (p.revents & POLLIN ? TN_WAIT_READ : 0) | (p.revents & POLLOUT ? TN_WAIT_WRITE : 0);
+#endif
+        if (ms >= 0 && tn_monotonic() >= end) return 0;
+    }
+}
+// Whether tn_wait_fd would let other work run now (1), or hold the thread (0).
+TN int32_t tn_can_wait(void) { return __atomic_load_n(&tn_wait_hook, __ATOMIC_ACQUIRE) && tn_loop_can() != 0; }
+// Waiting until other code says so, for a queue that a module keeps under its own lock: s = tn_sleeper_me(), put s in the
+// queue, unlock, tn_sleeper_sleep(s, ms), lock, take s out if it is still there. Whoever wakes takes s out of the
+// queue and calls tn_sleeper_wake before it unlocks: so s cannot end while it is used.
+typedef struct tn_co tn_sleeper;
+// who runs now; null where tn_can_wait gives 0. Forgets earlier wakes.
+TN tn_sleeper *tn_sleeper_me(void) {
+    tn_co *c = tn_can_wait() ? tn_loop_can() : 0;
+    if (c) __atomic_store_n(&c->woken, 0, __ATOMIC_SEQ_CST);
+    return c;
+}
+// 1: woken, also when that was before; 0: the time is up
+TN int32_t tn_sleeper_sleep(tn_sleeper *c, int64_t ms) {
+    if (__atomic_load_n(&c->woken, __ATOMIC_SEQ_CST)) return 1;
+    return tn_loop_sleep(c, TN_CO_WAKE, ms);
+}
+TN void tn_sleeper_wake(tn_sleeper *c) {
+    tn_loop *l = c->loop;
+    __atomic_store_n(&c->woken, 1, __ATOMIC_SEQ_CST);
+    if (__atomic_exchange_n(&c->queued, 1, __ATOMIC_SEQ_CST)) return; // its loop has not looked yet
+    tn_co *old = __atomic_load_n(&l->remote, __ATOMIC_RELAXED);
+    do c->remote = old; while (!__atomic_compare_exchange_n(&l->remote, &old, c, 0, __ATOMIC_SEQ_CST, __ATOMIC_RELAXED));
+    if (!old && l != tn_loop_now) l->wake(l->u);
+}
+#else // __wasi__: no second stack
+TN int32_t tn_wait_fd(int64_t fd, int32_t want, int64_t ms) { (void)fd; (void)want; (void)ms; errno = ENOSYS; return -1; }
+TN int32_t tn_can_wait(void) { return 0; }
+#endif // __wasi__
 
 #ifdef TN_TLB
 // The thread-local state of the runtime on macOS (see TN_TLB): one field for each variable.
@@ -9294,6 +9754,7 @@ struct tn_tlb {
     int f_tn_held_n;
     tn_head *f_tn_dying;
     int f_tn_ending;
+    struct tn_loop *f_tn_loop_now;
     int *f_tn_stop_request;
     int f_tn_fnest;
     int f_tn_nest;
@@ -9398,6 +9859,7 @@ TN_TLA(tn_mx *, tn_held, [64])
 TN_TLA(int, tn_held_n, )
 TN_TLA(tn_head *, tn_dying, )
 TN_TLA(int, tn_ending, )
+TN_TLA(tn_loop *, tn_loop_now, )
 TN_TLA(int *, tn_stop_request, )
 TN_TLA(int, tn_fnest, )
 TN_TLA(int, tn_nest, )
