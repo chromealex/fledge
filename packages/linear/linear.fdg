@@ -1,0 +1,475 @@
+// Vectors, quaternions and matrices of fixed.Q32: the same bits on every machine.
+// A result beyond the range of Q32 becomes the nearest end of it. Angles are in turns, 1 for the full circle.
+use fixed
+use solve
+
+const MOST: long = 9223372036854775807
+
+value struct Vec2 {
+	x, y: fixed.Q32
+}
+
+value struct Vec3 {
+	x, y, z: fixed.Q32
+}
+
+value struct Vec4 {
+	x, y, z, w: fixed.Q32
+}
+
+// A rotation: (x, y, z) is the axis times sin of half the angle, w the cos of it. Its length is 1.
+value struct Quat {
+	x, y, z, w: fixed.Q32
+}
+
+// Columns, that is, where the three axes go.
+value struct Mat3 {
+	x, y, z: Vec3
+}
+
+// Columns; w is the translation.
+value struct Mat4 {
+	x, y, z, w: Vec4
+}
+
+// What Vec2, Vec3, Vec4 and Quat have in common.
+interface Vector {
+	fn dot(a, b: Self) -> fixed.Q32
+	fn length(a: Self) -> fixed.Q32
+	// the same direction with length 1; a zero vector stays zero
+	fn normalize(a: Self) -> Self
+}
+
+fn v2(x, y: fixed.Q32) -> Vec2 = Vec2 { x, y }
+fn v3(x, y, z: fixed.Q32) -> Vec3 = Vec3 { x, y, z }
+fn v4(x, y, z, w: fixed.Q32) -> Vec4 = Vec4 { x, y, z, w }
+
+fn +(a, b: Vec2) -> Vec2 = Vec2 { x: a.x+b.x, y: a.y+b.y }
+fn -(a, b: Vec2) -> Vec2 = Vec2 { x: a.x-b.x, y: a.y-b.y }
+fn -(a: Vec2) -> Vec2 = Vec2 { x: -a.x, y: -a.y }
+fn *(a: Vec2, k: fixed.Q32) -> Vec2 = Vec2 { x: a.x*k, y: a.y*k }
+fn /(a: Vec2, k: fixed.Q32) -> Vec2 = Vec2 { x: a.x/k, y: a.y/k }
+fn ==(a, b: Vec2) -> bool = a.x==b.x&&a.y==b.y
+
+fn +(a, b: Vec3) -> Vec3 = Vec3 { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+fn -(a, b: Vec3) -> Vec3 = Vec3 { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+fn -(a: Vec3) -> Vec3 = Vec3 { x: -a.x, y: -a.y, z: -a.z }
+fn *(a: Vec3, k: fixed.Q32) -> Vec3 = Vec3 { x: a.x*k, y: a.y*k, z: a.z*k }
+fn /(a: Vec3, k: fixed.Q32) -> Vec3 = Vec3 { x: a.x/k, y: a.y/k, z: a.z/k }
+fn ==(a, b: Vec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn +(a, b: Vec4) -> Vec4 = Vec4 { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z, w: a.w+b.w }
+fn -(a, b: Vec4) -> Vec4 = Vec4 { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z, w: a.w-b.w }
+fn -(a: Vec4) -> Vec4 = Vec4 { x: -a.x, y: -a.y, z: -a.z, w: -a.w }
+fn *(a: Vec4, k: fixed.Q32) -> Vec4 = Vec4 { x: a.x*k, y: a.y*k, z: a.z*k, w: a.w*k }
+fn /(a: Vec4, k: fixed.Q32) -> Vec4 = Vec4 { x: a.x/k, y: a.y/k, z: a.z/k, w: a.w/k }
+fn ==(a, b: Vec4) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w
+
+fn ==(a, b: Quat) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w
+
+// a*b+c*d+e*f+g*h, rounded once
+fn _sum(a, b, c, d, e, f, g, h: fixed.Q32) -> fixed.Q32 {
+	let s = i128(a.raw)*i128(b.raw)/4+i128(c.raw)*i128(d.raw)/4+i128(e.raw)*i128(f.raw)/4+i128(g.raw)*i128(h.raw)/4
+	return fixed.raw32(s/1073741824)
+}
+
+fn _zero() -> fixed.Q32 = fixed.raw32(0)
+fn _one() -> fixed.Q32 = fixed.q32(1)
+
+fn _length(a: Vec4) -> fixed.Q32 {
+	let x = i128(a.x.raw)
+	let y = i128(a.y.raw)
+	let z = i128(a.z.raw)
+	let w = i128(a.w.raw)
+	let n = u128(x*x)+u128(y*y)+u128(z*z)+u128(w*w)
+	if n==0&&a.x.raw!=0 { return fixed.raw32(MOST) } // four times 2^126 has wrapped
+	return fixed.raw32(i128(fixed.isqrt(n)))
+}
+
+// x/n in Q32, to the nearest
+fn _part(x: long, n: i128) -> fixed.Q32 {
+	let a = i128(x)<<32
+	let half = x<0 ? -n/2 : n/2
+	return fixed.raw32((a+half)/n)
+}
+
+fn _normal(a: Vec4) -> Vec4 {
+	var x = a.x.raw
+	var y = a.y.raw
+	var z = a.z.raw
+	var w = a.w.raw
+	var top = (x<0 ? ~x : x)|(y<0 ? ~y : y)|(z<0 ? ~z : z)|(w<0 ? ~w : w)
+	if x==0&&y==0&&z==0&&w==0 { return a }
+	if top>>61!=0 {
+		x /= 4
+		y /= 4
+		z /= 4
+		w /= 4
+	} else {
+		// as many leading bits as there are, so that small vectors lose nothing
+		var up = 0
+		var step = 32
+		while step>0 {
+			if top>>(61-step)==0 {
+				top <<= step
+				up += step
+			}
+			step /= 2
+		}
+		x <<= up
+		y <<= up
+		z <<= up
+		w <<= up
+	}
+	let n = i128(fixed.isqrt(u128(i128(x)*i128(x)+i128(y)*i128(y)+i128(z)*i128(z)+i128(w)*i128(w))))
+	return Vec4 { x: _part(x, n), y: _part(y, n), z: _part(z, n), w: _part(w, n) }
+}
+
+impl Vector for Vec2 {
+	fn dot(a, b: Vec2) -> fixed.Q32 = _sum(a.x, b.x, a.y, b.y, _zero(), _zero(), _zero(), _zero())
+	fn length(a: Vec2) -> fixed.Q32 = _length(v4(a.x, a.y, _zero(), _zero()))
+	fn normalize(a: Vec2) -> Vec2 {
+		let v = _normal(v4(a.x, a.y, _zero(), _zero()))
+		return v2(v.x, v.y)
+	}
+}
+
+impl Vector for Vec3 {
+	fn dot(a, b: Vec3) -> fixed.Q32 = _sum(a.x, b.x, a.y, b.y, a.z, b.z, _zero(), _zero())
+	fn length(a: Vec3) -> fixed.Q32 = _length(v4(a.x, a.y, a.z, _zero()))
+	fn normalize(a: Vec3) -> Vec3 {
+		let v = _normal(v4(a.x, a.y, a.z, _zero()))
+		return v3(v.x, v.y, v.z)
+	}
+}
+
+impl Vector for Vec4 {
+	fn dot(a, b: Vec4) -> fixed.Q32 = _sum(a.x, b.x, a.y, b.y, a.z, b.z, a.w, b.w)
+	fn length(a: Vec4) -> fixed.Q32 = _length(a)
+	fn normalize(a: Vec4) -> Vec4 = _normal(a)
+}
+
+impl Vector for Quat {
+	fn dot(a, b: Quat) -> fixed.Q32 = _sum(a.x, b.x, a.y, b.y, a.z, b.z, a.w, b.w)
+	fn length(a: Quat) -> fixed.Q32 = _length(v4(a.x, a.y, a.z, a.w))
+	fn normalize(a: Quat) -> Quat = _quat(a.x, a.y, a.z, a.w)
+}
+
+fn cross(a, b: Vec3) -> Vec3 {
+	let o = _zero()
+	return Vec3 {
+		x: _sum(a.y, b.z, -a.z, b.y, o, o, o, o),
+		y: _sum(a.z, b.x, -a.x, b.z, o, o, o, o),
+		z: _sum(a.x, b.y, -a.y, b.x, o, o, o, o)
+	}
+}
+
+// a at t = 0, b at t = 1; t is kept between them
+fn lerp(a, b: Vec3, t: fixed.Q32) -> Vec3 {
+	return Vec3 { x: fixed.q32_lerp(a.x, b.x, t), y: fixed.q32_lerp(a.y, b.y, t), z: fixed.q32_lerp(a.z, b.z, t) }
+}
+
+// from, moved by at most step towards to
+fn toward(from, to: Vec3, step: fixed.Q32) -> Vec3 {
+	let way = to-from
+	let far = length(way)
+	if far<=step { return to }
+	if step.raw<=0 { return from }
+	let k = i128(step.raw)
+	let n = i128(far.raw)
+	return from+Vec3 { x: fixed.raw32(i128(way.x.raw)*k/n), y: fixed.raw32(i128(way.y.raw)*k/n), z: fixed.raw32(i128(way.z.raw)*k/n) }
+}
+
+fn _quat(x, y, z, w: fixed.Q32) -> Quat {
+	let v = _normal(v4(x, y, z, w))
+	return Quat { x: v.x, y: v.y, z: v.z, w: v.w }
+}
+
+// no rotation
+fn still() -> Quat = Quat { x: _zero(), y: _zero(), z: _zero(), w: _one() }
+
+// Counterclockwise around the axis when it points at you; none for a zero axis.
+fn turn(axis: Vec3, turns: fixed.Q32) -> Quat? {
+	let a = normalize(axis)
+	if a==-a { return none }
+	let half = fixed.raw32(i128(turns.raw>>1))
+	let s = fixed.q32_sin_turns(half)
+	return _quat(a.x*s, a.y*s, a.z*s, fixed.q32_cos_turns(half))
+}
+
+// b first, then a
+fn *(a, b: Quat) -> Quat {
+	return _quat(
+		_sum(a.w, b.x, a.x, b.w, a.y, b.z, -a.z, b.y),
+		_sum(a.w, b.y, -a.x, b.z, a.y, b.w, a.z, b.x),
+		_sum(a.w, b.z, a.x, b.y, -a.y, b.x, a.z, b.w),
+		_sum(a.w, b.w, -a.x, b.x, -a.y, b.y, -a.z, b.z))
+}
+
+// the way back
+fn back(q: Quat) -> Quat = Quat { x: -q.x, y: -q.y, z: -q.z, w: q.w }
+
+// v turned by q
+fn *(q: Quat, v: Vec3) -> Vec3 {
+	let u = v3(q.x, q.y, q.z)
+	let t = cross(u, v)
+	let r = t*q.w+cross(u, t)
+	return v+r+r
+}
+
+fn _nearer(a, b: Quat) -> Quat = dot(a, b).raw<0 ? Quat { x: -b.x, y: -b.y, z: -b.z, w: -b.w } : b
+
+// from a (t = 0) to b (t = 1) the short way, a little faster in the middle
+fn nlerp(a, b: Quat, t: fixed.Q32) -> Quat {
+	let c = _nearer(a, b)
+	return _quat(fixed.q32_lerp(a.x, c.x, t), fixed.q32_lerp(a.y, c.y, t), fixed.q32_lerp(a.z, c.z, t), fixed.q32_lerp(a.w, c.w, t))
+}
+
+// the same at even speed
+fn slerp(a, b: Quat, t: fixed.Q32) -> Quat {
+	let c = _nearer(a, b)
+	let apart = _length(v4(a.x-c.x, a.y-c.y, a.z-c.z, a.w-c.w))
+	let whole = _length(v4(a.x+c.x, a.y+c.y, a.z+c.z, a.w+c.w))
+	let half = fixed.q32_atan2_turns(apart, whole)
+	let angle = half+half
+	let k = fixed.q32_clamp(t, _zero(), _one())
+	let v = fixed.q32_sin_turns(angle*k)
+	let u = fixed.q32_sin_turns(angle-angle*k)
+	// the line from a to c, cut where the arc is: an error of the cut counts only times the length of the line
+	return u+v==_zero() ? nlerp(a, b, k) : nlerp(a, c, v/(u+v))
+}
+
+// where q turns the axes
+fn axes(q: Quat) -> Mat3 {
+	let o = _zero()
+	let l = _one()
+	return Mat3 { x: q*v3(l, o, o), y: q*v3(o, l, o), z: q*v3(o, o, l) }
+}
+
+// The rotation that turns the axes to the columns of m. They must have length 1 and be at right angles,
+// all within 1/100, and right-handed; none otherwise.
+fn rotation(m: Mat3) -> Quat? {
+	let one = _one()
+	let slack = fixed.ratio32(1, 100)
+	for v in [m.x, m.y, m.z] {
+		if fixed.q32_abs(dot(v, v)-one)>slack { return none }
+	}
+	for d in [dot(m.x, m.y), dot(m.x, m.z), dot(m.y, m.z), dot(cross(m.x, m.y), m.z)-one] {
+		if fixed.q32_abs(d)>slack { return none }
+	}
+	// the largest of the four parts first, times 4 of it
+	if m.x.x+m.y.y+m.z.z>_zero() {
+		return _quat(m.y.z-m.z.y, m.z.x-m.x.z, m.x.y-m.y.x, one+m.x.x+m.y.y+m.z.z)
+	}
+	if m.x.x>=m.y.y&&m.x.x>=m.z.z {
+		return _quat(one+m.x.x-m.y.y-m.z.z, m.y.x+m.x.y, m.z.x+m.x.z, m.y.z-m.z.y)
+	}
+	if m.y.y>=m.z.z {
+		return _quat(m.y.x+m.x.y, one+m.y.y-m.x.x-m.z.z, m.z.y+m.y.z, m.z.x-m.x.z)
+	}
+	return _quat(m.z.x+m.x.z, m.z.y+m.y.z, one+m.z.z-m.x.x-m.y.y, m.x.y-m.y.x)
+}
+
+// Turns the z axis to forward and the y axis as near to up as it can; none if they are zero or on one line.
+fn look(forward, up: Vec3) -> Quat? {
+	let z = normalize(forward)
+	let side = cross(normalize(up), z)
+	if length(side).raw<65536 { return none }
+	let x = normalize(side)
+	return rotation(Mat3 { x: x, y: cross(z, x), z: z })
+}
+
+fn one3() -> Mat3 = axes(still())
+
+fn one4() -> Mat4 = place(v3(_zero(), _zero(), _zero()), still(), v3(_one(), _one(), _one()))
+
+fn *(m: Mat3, v: Vec3) -> Vec3 {
+	let o = _zero()
+	return Vec3 {
+		x: _sum(m.x.x, v.x, m.y.x, v.y, m.z.x, v.z, o, o),
+		y: _sum(m.x.y, v.x, m.y.y, v.y, m.z.y, v.z, o, o),
+		z: _sum(m.x.z, v.x, m.y.z, v.y, m.z.z, v.z, o, o)
+	}
+}
+
+fn *(m: Mat4, v: Vec4) -> Vec4 {
+	return Vec4 {
+		x: _sum(m.x.x, v.x, m.y.x, v.y, m.z.x, v.z, m.w.x, v.w),
+		y: _sum(m.x.y, v.x, m.y.y, v.y, m.z.y, v.z, m.w.y, v.w),
+		z: _sum(m.x.z, v.x, m.y.z, v.y, m.z.z, v.z, m.w.z, v.w),
+		w: _sum(m.x.w, v.x, m.y.w, v.y, m.z.w, v.z, m.w.w, v.w)
+	}
+}
+
+// b first, then a
+fn *(a, b: Mat3) -> Mat3 = Mat3 { x: a*b.x, y: a*b.y, z: a*b.z }
+fn *(a, b: Mat4) -> Mat4 = Mat4 { x: a*b.x, y: a*b.y, z: a*b.z, w: a*b.w }
+
+fn ==(a, b: Mat3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+fn ==(a, b: Mat4) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w
+
+fn transpose3(m: Mat3) -> Mat3 {
+	return Mat3 { x: v3(m.x.x, m.y.x, m.z.x), y: v3(m.x.y, m.y.y, m.z.y), z: v3(m.x.z, m.y.z, m.z.z) }
+}
+
+// none for a value beyond solve.LIMIT and for a matrix without a dependable inverse
+fn inverse3(m: Mat3) -> Mat3? {
+	let t = transpose3(m)
+	let r = solve.inverse(solve.Matrix { rows: 3, columns: 3, cells: [t.x.x, t.x.y, t.x.z, t.y.x, t.y.y, t.y.z, t.z.x, t.z.y, t.z.z] })?
+	let c = r.cells
+	return Mat3 { x: v3(c[0], c[3], c[6]), y: v3(c[1], c[4], c[7]), z: v3(c[2], c[5], c[8]) }
+}
+
+fn transpose4(m: Mat4) -> Mat4 {
+	return Mat4 {
+		x: v4(m.x.x, m.y.x, m.z.x, m.w.x),
+		y: v4(m.x.y, m.y.y, m.z.y, m.w.y),
+		z: v4(m.x.z, m.y.z, m.z.z, m.w.z),
+		w: v4(m.x.w, m.y.w, m.z.w, m.w.w)
+	}
+}
+
+// none for a value beyond solve.LIMIT and for a matrix without a dependable inverse
+fn inverse4(m: Mat4) -> Mat4? {
+	let t = transpose4(m)
+	let cells: [fixed.Q32] = []
+	for v in [t.x, t.y, t.z, t.w] {
+		for x in [v.x, v.y, v.z, v.w] { push(cells, x) }
+	}
+	let r = solve.inverse(solve.Matrix { rows: 4, columns: 4, cells: cells })?
+	let c = r.cells
+	return Mat4 {
+		x: v4(c[0], c[4], c[8], c[12]),
+		y: v4(c[1], c[5], c[9], c[13]),
+		z: v4(c[2], c[6], c[10], c[14]),
+		w: v4(c[3], c[7], c[11], c[15])
+	}
+}
+
+fn _with(v: Vec3, w: fixed.Q32) -> Vec4 = v4(v.x, v.y, v.z, w)
+
+// scales along the axes, then turns, then moves to `at`
+fn place(at: Vec3, q: Quat, scale: Vec3) -> Mat4 {
+	let m = axes(q)
+	let o = _zero()
+	return Mat4 { x: _with(m.x*scale.x, o), y: _with(m.y*scale.y, o), z: _with(m.z*scale.z, o), w: _with(at, _one()) }
+}
+
+// The inverse of place(at, q, scale); none if a scale is below 1/256 either way.
+fn unplace(at: Vec3, q: Quat, scale: Vec3) -> Mat4? {
+	for s in [scale.x, scale.y, scale.z] {
+		if fixed.q32_abs(s)<fixed.ratio32(1, 256) { return none }
+	}
+	let m = axes(q)
+	let x = m.x/scale.x
+	let y = m.y/scale.y
+	let z = m.z/scale.z
+	let o = _zero()
+	return Mat4 { x: v4(x.x, y.x, z.x, o), y: v4(x.y, y.y, z.y, o), z: v4(x.z, y.z, z.z, o), w: v4(-dot(x, at), -dot(y, at), -dot(z, at), _one()) }
+}
+
+// a point moved by m, without a division by w; m is one that place, unplace or products of them gave
+fn point(m: Mat4, p: Vec3) -> Vec3 {
+	let v = m*_with(p, _one())
+	return v3(v.x, v.y, v.z)
+}
+
+// the same for a direction, which has no place
+fn direction(m: Mat4, d: Vec3) -> Vec3 {
+	let v = m*_with(d, _zero())
+	return v3(v.x, v.y, v.z)
+}
+
+fn _n(a, b: long) -> fixed.Q32 = fixed.ratio32(a, b)
+fn _whole(x, y, z: long) -> Vec3 = v3(_n(x, 1), _n(y, 1), _n(z, 1))
+
+// whether a and b differ by at most `most` units of 2^-32 in each part
+fn _near(a, b: Vec3, most: long) -> bool {
+	let d = a-b
+	return fixed.q32_abs(d.x).raw<=most&&fixed.q32_abs(d.y).raw<=most&&fixed.q32_abs(d.z).raw<=most
+}
+
+test "vectors" {
+	let a = _whole(1, 2, 2)
+	let b = _whole(3, -1, 4)
+	assert a+b==_whole(4, 1, 6)&&a-b==_whole(-2, 3, -2)&&-a*_n(2, 1)==_whole(-2, -4, -4)&&a/_n(1, 2)==_whole(2, 4, 4)
+	assert dot(a, b)==_n(9, 1)&&cross(a, b)==_whole(10, 2, -7)&&length(a)==_n(3, 1)
+	assert length(v2(_n(3, 1), _n(-4, 1)))==_n(5, 1)&&normalize(v2(_n(3, 1), _n(-4, 1)))==v2(fixed.raw32(2576980378), fixed.raw32(-3435973837))
+	assert length(v4(_n(1, 1), _n(1, 1), _n(1, 1), _n(1, 1)))==_n(2, 1)
+	assert lerp(a, b, _n(1, 2))==v3(_n(2, 1), _n(1, 2), _n(3, 1))
+	assert toward(a, b, _n(100, 1))==b&&toward(a, a, _zero())==a&&toward(a, b, _n(-1, 1))==a
+	assert toward(_whole(0, 0, 0), _whole(0, 9, 0), _n(4, 1))==_whole(0, 4, 0)
+}
+
+test "the smallest and largest vectors have a direction too" {
+	let one = fixed.raw32(1)
+	assert normalize(v3(one, _zero(), _zero()))==_whole(1, 0, 0)
+	assert normalize(v3(one, one, _zero()))==normalize(_whole(7, 7, 0))
+	assert normalize(_whole(0, 0, 0))==_whole(0, 0, 0)
+	let low = _n(-2147483648, 1)
+	assert normalize(v4(low, low, low, low))==v4(_n(-1, 2), _n(-1, 2), _n(-1, 2), _n(-1, 2))
+	assert normalize(v3(_zero(), low, _zero()))==_whole(0, -1, 0)
+	assert length(v4(low, low, low, low)).raw==MOST&&length(v3(low, low, low)).raw==MOST
+	assert dot(v4(low, low, low, low), v4(low, low, low, low)).raw==MOST
+}
+
+test "a turn by a quarter" {
+	let up = _whole(0, 1, 0)
+	let q = turn(up, _n(1, 4))?
+	assert _near(q*_whole(0, 0, 1), _whole(1, 0, 0), 2)&&_near(q*_whole(1, 0, 0), _whole(0, 0, -1), 2)
+	assert _near(back(q)*(q*_whole(5, 6, 7)), _whole(5, 6, 7), 20)
+	assert _near((q*q)*_whole(1, 2, 3), _whole(-1, 2, -3), 20)&&still()*q==q
+	assert turn(_whole(0, 0, 0), _n(1, 4))==none
+	let other = turn(_whole(1, 0, 0), _n(1, 4))?
+	assert _near((other*q)*_whole(0, 0, 1), other*(q*_whole(0, 0, 1)), 8)
+}
+
+test "between two rotations" {
+	let up = _whole(0, 1, 0)
+	let a = turn(up, _n(1, 100))?
+	for part in [10, 100, 1000, 100000] {
+		// even speed: a third of the way is a third of the angle
+		let b = turn(up, _n(1, 100)+_n(3, part*10))?
+		let m = turn(up, _n(1, 100)+_n(1, part*10))?
+		assert _near(slerp(a, b, _n(1, 3))*_whole(1, 0, 0), m*_whole(1, 0, 0), 30)
+		assert _near(slerp(b, a, _n(2, 3))*_whole(1, 0, 0), m*_whole(1, 0, 0), 30)
+	}
+	let c = turn(up, _n(1, 3))?
+	let minus = Quat { x: -c.x, y: -c.y, z: -c.z, w: -c.w }
+	assert slerp(a, c, _n(1, 5))==slerp(a, minus, _n(1, 5))&&nlerp(a, c, _n(1, 5))==nlerp(a, minus, _n(1, 5))
+	assert _near(nlerp(a, c, _n(9, 1))*up, up, 4)&&_near(slerp(a, c, _n(1, 1))*_whole(1, 0, 0), c*_whole(1, 0, 0), 30)
+}
+
+test "rotations from axes" {
+	for axis in [_whole(1, 0, 0), _whole(0, 1, 0), _whole(0, 0, 1), _whole(1, 2, 3), _whole(-3, 1, 1)] {
+		for i in 0..8 {
+			let q = turn(axis, _n(i, 8))?
+			let r = rotation(axes(q))?
+			assert _near(r*_whole(1, 2, 3), q*_whole(1, 2, 3), 60)
+		}
+	}
+	assert rotation(one3()*one3())?==still()
+	assert rotation(Mat3 { x: _whole(1, 0, 0), y: _whole(0, 0, 1), z: _whole(0, 1, 0) })==none
+	assert rotation(Mat3 { x: _whole(1, 0, 0), y: _whole(1, 0, 0), z: _whole(0, 0, 1) })==none
+	let q = look(_whole(3, 0, 4), _whole(0, 1, 0))?
+	assert _near(q*_whole(0, 0, 5), _whole(3, 0, 4), 20)&&_near(q*_whole(0, 1, 0), _whole(0, 1, 0), 4)
+	assert look(_whole(0, 2, 0), _whole(0, 1, 0))==none&&look(_whole(0, 0, 0), _whole(0, 1, 0))==none
+}
+
+test "matrices" {
+	let m = Mat3 { x: _whole(2, 0, 1), y: _whole(1, 3, 0), z: _whole(0, 1, 4) }
+	assert m*_whole(1, 1, 1)==_whole(3, 4, 5)&&transpose3(m).x==_whole(2, 1, 0)&&transpose3(transpose3(m))==m
+	assert _near((inverse3(m)?*m).x, _whole(1, 0, 0), 20)&&_near((m*inverse3(m)?).z, _whole(0, 0, 1), 20)
+	assert inverse3(Mat3 { x: _whole(1, 2, 3), y: _whole(2, 4, 6), z: _whole(0, 1, 0) })==none
+	let q = turn(_whole(1, 1, 0), _n(1, 7))?
+	let at = _whole(10, -20, 30)
+	let scale = v3(_n(1, 2), _n(2, 1), _n(-3, 1))
+	let place = place(at, q, scale)
+	let p = _whole(1, 2, 3)
+	assert _near(point(place, p), q*v3(_n(1, 2), _n(4, 1), _n(-9, 1))+at, 40)
+	assert _near(direction(place, p)+at, point(place, p), 1)
+	assert _near(point(unplace(at, q, scale)?, point(place, p)), p, 400)
+	assert _near(point(inverse4(place)?, point(place, p)), p, 400)
+	assert unplace(at, q, _whole(1, 0, 1))==none
+	assert one4()*place==place&&transpose4(transpose4(place))==place
+}

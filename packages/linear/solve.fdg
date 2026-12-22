@@ -1,0 +1,364 @@
+// Systems of equations and matrices of any size in fixed.Q32: `use linear/solve`.
+// Every value, also between the steps, is at most LIMIT either way; a function gives none beyond that,
+// for a matrix of the wrong shape or with more than MAX_SIZE rows or columns, and where it would have to divide by a value
+// below SMALL, as for a matrix without an inverse.
+use fixed
+
+const LIMIT: long = 4611686018427387904 // raw: 2^30
+const SMALL: long = 65536 // raw: 2^-16
+const MAX_SIZE = 1024
+
+// The cells row after row.
+struct Matrix {
+	rows, columns: int
+	cells: [fixed.Q32]
+}
+
+// P*a = L*U, packed into one matrix; row i of it was row order[i] of a. odd: whether the order is an odd permutation.
+struct LU {
+	factors: Matrix
+	order: [int]
+	odd: bool
+}
+
+// a = q*r; the columns of q have length 1 and are at right angles, r is upper triangular.
+struct QR {
+	q, r: Matrix
+}
+
+// matrix*vector is value*vector, up to residual in each row.
+struct Eigen {
+	value, residual: fixed.Q32
+	vector: [fixed.Q32]
+	converged: bool
+}
+
+fn identity(n: int) -> Matrix {
+	let cells = array(n*n, fixed.raw32(0))
+	for i in 0..n { cells[i*n+i] = fixed.q32(1) }
+	return Matrix { rows: n, columns: n, cells: cells }
+}
+
+// a matrix of one column
+fn column(v: [fixed.Q32]) -> Matrix = Matrix { rows: len(v), columns: 1, cells: v }
+
+fn _in(x: fixed.Q32) -> bool = x.raw>=-LIMIT&&x.raw<=LIMIT
+
+fn valid(m: Matrix) -> bool {
+	if m.rows<1||m.columns<1||m.rows>MAX_SIZE||m.columns>MAX_SIZE { return false }
+	return len(m.cells)==m.rows*m.columns&&all(m.cells, x => _in(x))
+}
+
+fn _square(m: Matrix) -> bool = valid(m)&&m.rows==m.columns
+
+fn _copy(m: Matrix) -> Matrix = Matrix { rows: m.rows, columns: m.columns, cells: copy(m.cells) }
+
+fn transpose(m: Matrix) -> Matrix? {
+	if !valid(m) { return none }
+	let cells: [fixed.Q32] = []
+	for j in 0..m.columns {
+		for i in 0..m.rows { push(cells, m.cells[i*m.columns+j]) }
+	}
+	return Matrix { rows: m.columns, columns: m.rows, cells: cells }
+}
+
+// Sum of n products a[i], a[i+da], ... with b[j], b[j+db], ..., rounded once. In Q54.
+fn _dot(a: [fixed.Q32], i, da: int, b: [fixed.Q32], j, db, n: int) -> i128 {
+	var s: i128 = 0
+	for k in 0..n { s += i128(a[i+k*da].raw)*i128(b[j+k*db].raw)/1024 }
+	return s
+}
+
+fn _from54(x: i128) -> fixed.Q32 = fixed.raw32(x/4194304)
+
+fn multiply(a, b: Matrix) -> Matrix? {
+	if !valid(a)||!valid(b)||a.columns!=b.rows { return none }
+	let cells: [fixed.Q32] = []
+	for i in 0..a.rows {
+		for j in 0..b.columns {
+			let x = _from54(_dot(a.cells, i*a.columns, 1, b.cells, j, b.columns, a.columns))
+			if !_in(x) { return none }
+			push(cells, x)
+		}
+	}
+	return Matrix { rows: a.rows, columns: b.columns, cells: cells }
+}
+
+fn _swap(m: Matrix, i, j: int) {
+	for k in 0..m.columns {
+		let x = m.cells[i*m.columns+k]
+		m.cells[i*m.columns+k] = m.cells[j*m.columns+k]
+		m.cells[j*m.columns+k] = x
+	}
+}
+
+// Rows swapped so that each step divides by the largest value of its column.
+fn lu(a: Matrix) -> LU? {
+	if !_square(a) { return none }
+	let n = a.rows
+	let m = _copy(a)
+	let c = m.cells
+	let order = range(0, n)
+	var odd = false
+	for k in 0..n {
+		var p = k
+		for i in k+1..n {
+			if fixed.q32_abs(c[i*n+k])>fixed.q32_abs(c[p*n+k]) { p = i }
+		}
+		let pivot = c[p*n+k]
+		if fixed.q32_abs(pivot).raw<SMALL { return none }
+		if p!=k {
+			_swap(m, k, p)
+			let o = order[k]
+			order[k] = order[p]
+			order[p] = o
+			odd = !odd
+		}
+		for i in k+1..n {
+			let f = c[i*n+k]/pivot
+			c[i*n+k] = f
+			for j in k+1..n {
+				let x = c[i*n+j]-f*c[k*n+j]
+				if !_in(x) { return none }
+				c[i*n+j] = x
+			}
+		}
+	}
+	return LU { factors: m, order: order, odd: odd }
+}
+
+// x with a*x = b, for the LU of a; b may have several columns, x has as many.
+fn lu_solve(f: LU, b: Matrix) -> Matrix? {
+	let n = f.factors.rows
+	if !_square(f.factors)||!valid(b)||b.rows!=n||len(f.order)!=n { return none }
+	let seen = array(n, false)
+	for p in f.order {
+		if p<0||p>=n||seen[p] { return none }
+		seen[p] = true
+	}
+	let c = f.factors.cells
+	let w = b.columns
+	let x = array(n*w, fixed.raw32(0))
+	for j in 0..w {
+		for i in 0..n {
+			let v = _less(b.cells[f.order[i]*w+j], _dot(c, i*n, 1, x, j, w, i))
+			if !_in(v) { return none }
+			x[i*w+j] = v
+		}
+		for d in 0..n {
+			let i = n-1-d
+			let pivot = c[i*n+i]
+			if fixed.q32_abs(pivot).raw<SMALL { return none }
+			let v = _less(x[i*w+j], _dot(c, i*n+i+1, 1, x, (i+1)*w+j, w, d))/pivot
+			if !_in(v) { return none }
+			x[i*w+j] = v
+		}
+	}
+	return Matrix { rows: n, columns: w, cells: x }
+}
+
+fn _less(x: fixed.Q32, dot: i128) -> fixed.Q32 = _from54((i128(x.raw)<<22)-dot)
+
+// x with a*x = b; b may have several columns, x has as many.
+fn solve(a, b: Matrix) -> Matrix? = lu_solve(lu(a)?, b)
+
+fn inverse(a: Matrix) -> Matrix? {
+	if !_square(a) { return none }
+	return solve(a, identity(a.rows))
+}
+
+// none also where lu gives none, so for a determinant of 0
+fn determinant(a: Matrix) -> fixed.Q32? {
+	let f = lu(a)?
+	var d = fixed.q32(f.odd ? -1 : 1)
+	for i in 0..a.rows {
+		d = d*f.factors.cells[i*a.rows+i]
+		if !_in(d) { return none }
+	}
+	return d
+}
+
+// The lower triangular l with l*transpose(l) = a, for a symmetric a with positive eigenvalues; none for others.
+fn cholesky(a: Matrix) -> Matrix? {
+	if !_square(a) { return none }
+	let n = a.rows
+	let l = array(n*n, fixed.raw32(0))
+	for i in 0..n {
+		for j in 0..i+1 {
+			if a.cells[i*n+j]!=a.cells[j*n+i] { return none }
+			let v = _less(a.cells[i*n+j], _dot(l, i*n, 1, l, j*n, 1, j))
+			if i==j {
+				if v.raw<SMALL { return none }
+				l[i*n+j] = fixed.q32_sqrt(v)
+			} else {
+				l[i*n+j] = v/l[j*n+j]
+			}
+			if !_in(l[i*n+j]) { return none }
+		}
+	}
+	return Matrix { rows: n, columns: n, cells: l }
+}
+
+// The largest difference between a*x and b in any cell.
+fn residual(a, x, b: Matrix) -> fixed.Q32? {
+	if !valid(a)||!valid(x)||!valid(b)||a.columns!=x.rows||a.rows!=b.rows||x.columns!=b.columns { return none }
+	var worst = fixed.raw32(0)
+	for i in 0..b.rows {
+		for j in 0..b.columns {
+			let d = _less(b.cells[i*b.columns+j], _dot(a.cells, i*a.columns, 1, x.cells, j, x.columns, a.columns))
+			worst = fixed.q32_max(worst, fixed.q32_abs(d))
+		}
+	}
+	return worst
+}
+
+// For a with at least as many rows as columns, none of them a sum of multiples of the others.
+fn qr(a: Matrix) -> QR? {
+	if !valid(a)||a.rows<a.columns { return none }
+	let h = a.rows
+	let w = a.columns
+	let q = _copy(a)
+	let c = q.cells
+	let r = array(w*w, fixed.raw32(0))
+	for j in 0..w {
+		for k in 0..j {
+			let d = _from54(_dot(c, k, w, c, j, w, h))
+			if !_in(d) { return none }
+			r[k*w+j] = d
+			for i in 0..h {
+				let x = c[i*w+j]-c[i*w+k]*d
+				if !_in(x) { return none }
+				c[i*w+j] = x
+			}
+		}
+		let n = _length(c, j, w, h)
+		if n.raw<SMALL||!_in(n) { return none }
+		r[j*w+j] = n
+		for i in 0..h { c[i*w+j] = c[i*w+j]/n }
+	}
+	return QR { q: q, r: Matrix { rows: w, columns: w, cells: r } }
+}
+
+fn _length(a: [fixed.Q32], i, step, n: int) -> fixed.Q32 {
+	var exact: u128 = 0
+	var rough: u128 = 0 // the sum cannot wrap when it is divided by 1024
+	for k in 0..n {
+		let x = i128(a[i+k*step].raw)
+		exact += u128(x*x)
+		rough += u128(x*x)>>10
+	}
+	if rough>>116==0 { return fixed.raw32(i128(fixed.isqrt(exact))) }
+	return fixed.raw32(i128(fixed.isqrt(rough))*32)
+}
+
+// The x for which a*x comes nearest to b: the sum of the squared differences is least. a as for qr.
+fn least_squares(a, b: Matrix) -> Matrix? {
+	if !valid(b)||b.rows!=a.rows { return none }
+	let f = qr(a)?
+	let n = a.columns
+	let w = b.columns
+	let x = array(n*w, fixed.raw32(0))
+	for j in 0..w {
+		for d in 0..n {
+			let i = n-1-d
+			let v = _from54(_dot(f.q.cells, i, n, b.cells, j, w, b.rows)-_dot(f.r.cells, i*n+i+1, 1, x, (i+1)*w+j, w, d))/f.r.cells[i*n+i]
+			if !_in(v) { return none }
+			x[i*w+j] = v
+		}
+	}
+	return Matrix { rows: n, columns: w, cells: x }
+}
+
+// The eigenvalue of largest size of a symmetric matrix, by up to `rounds` (at most 10,000) multiplications.
+// `start` must not be at a right angle to its eigenvector. Look at `converged`: residual is at most tolerance.
+fn largest_eigen(a: Matrix, start: [fixed.Q32], rounds: int, tolerance: fixed.Q32) -> Eigen? {
+	if !_square(a)||len(start)!=a.rows||rounds<1||rounds>10000||tolerance.raw<=0 { return none }
+	let n = a.rows
+	for i in 0..n {
+		for j in 0..i {
+			if a.cells[i*n+j]!=a.cells[j*n+i] { return none }
+		}
+	}
+	var x = _unit(start)?
+	for round in 0..rounds {
+		let y: [fixed.Q32] = []
+		for i in 0..n { push(y, _from54(_dot(a.cells, i*n, 1, x, 0, 1, n))) }
+		if !all(y, v => _in(v)) { return none }
+		let value = _from54(_dot(x, 0, 1, y, 0, 1, n))
+		var worst = fixed.raw32(0)
+		for i in 0..n { worst = fixed.q32_max(worst, fixed.q32_abs(y[i]-x[i]*value)) }
+		if worst<=tolerance||round==rounds-1 {
+			return Eigen { value: value, residual: worst, vector: x, converged: worst<=tolerance }
+		}
+		x = _unit(y)?
+	}
+	return none
+}
+
+fn _unit(v: [fixed.Q32]) -> [fixed.Q32]? {
+	if !all(v, x => _in(x)) { return none }
+	let n = _length(v, 0, 1, len(v))
+	if n.raw<SMALL { return none }
+	return map(v, x => x/n)
+}
+
+fn _of(rows: int, xs: [int]) -> Matrix = Matrix { rows: rows, columns: len(xs)/rows, cells: map(xs, x => fixed.q32(x)) }
+
+// whether the cells differ by at most `most` units of 2^-32
+fn _near(a, b: Matrix, most: long) -> bool {
+	return a.rows==b.rows&&a.columns==b.columns&&all(range(0, len(a.cells)), i => fixed.q32_abs(a.cells[i]-b.cells[i]).raw<=most)
+}
+
+test "systems of equations" {
+	let a = _of(3, [2, 1, -1, -3, -1, 2, -2, 1, 2])
+	let b = _of(3, [8, 1, -11, 0, -3, 0])
+	let x = solve(a, b)?
+	assert _near(multiply(a, x)?, b, 300)&&_near(solve(a, column([b.cells[0], b.cells[2], b.cells[4]]))?, _of(3, [2, 3, -1]), 100)
+	assert residual(a, x, b)?.raw<=300&&residual(a, b, b)?>fixed.q32(1)
+	assert fixed.q32_abs(determinant(a)?-fixed.q32(-1)).raw<=20
+	assert determinant(_of(2, [0, 1, 1, 0]))?==fixed.q32(-1)&&determinant(identity(5))?==fixed.q32(1)
+	assert _near(multiply(inverse(a)?, a)?, identity(3), 300)
+	assert transpose(b)?.cells[1]==fixed.q32(-11)
+}
+
+test "what has no answer" {
+	assert solve(_of(2, [1, 2, 2, 4]), _of(2, [1, 1]))==none&&inverse(_of(2, [1, 2, 3, 4, 5, 6]))==none
+	assert determinant(_of(2, [0, 0, 0, 0]))==none&&determinant(_of(2, [100000, 0, 0, 100000]))==none
+	assert multiply(_of(2, [1, 2]), _of(2, [1, 2]))==none&&multiply(_of(1, [100000]), _of(1, [100000]))==none
+	assert !valid(Matrix { rows: 2, columns: 2, cells: [] })&&!valid(Matrix { rows: 0, columns: 0, cells: [] })
+	assert !valid(_of(1, [1073741825]))&&valid(_of(1, [-1073741824]))
+	let f = lu(identity(2))?
+	assert lu_solve(LU { factors: f.factors, order: [0, 0], odd: false }, _of(2, [1, 1]))==none
+	assert lu_solve(LU { factors: f.factors, order: [0, 2], odd: false }, _of(2, [1, 1]))==none
+}
+
+test "cholesky" {
+	let a = _of(3, [4, 12, -16, 12, 37, -43, -16, -43, 98])
+	assert _near(cholesky(a)?, _of(3, [2, 0, 0, 6, 1, 0, -8, 5, 3]), 0)
+	assert cholesky(_of(2, [1, 2, 2, 1]))==none&&cholesky(_of(2, [2, 1, 0, 2]))==none
+}
+
+test "least squares" {
+	// the line nearest to (0, 1), (1, 3), (2, 5), (3, 8): 0.8+2.3*x
+	let a = _of(4, [1, 0, 1, 1, 1, 2, 1, 3])
+	let x = least_squares(a, _of(4, [1, 3, 5, 8]))?
+	assert _near(x, Matrix { rows: 2, columns: 1, cells: [fixed.ratio32(4, 5), fixed.ratio32(23, 10)] }, 20)
+	let f = qr(a)?
+	assert _near(multiply(f.q, f.r)?, a, 20)&&_near(multiply(transpose(f.q)?, f.q)?, identity(2), 20)
+	assert qr(_of(2, [1, 2, 3, 4, 5, 6]))==none&&qr(_of(3, [1, 2, 1, 2, 1, 2]))==none
+}
+
+test "the largest eigenvalue" {
+	let tiny = fixed.raw32(100)
+	let e = largest_eigen(_of(2, [2, 1, 1, 2]), [fixed.q32(1), fixed.q32(0)], 100, tiny)?
+	assert e.converged&&fixed.q32_abs(e.value-fixed.q32(3)).raw<=200&&fixed.q32_abs(e.vector[0]-e.vector[1]).raw<=200
+	assert !largest_eigen(_of(2, [2, 1, 1, 2]), [fixed.q32(1), fixed.q32(0)], 1, tiny)?.converged
+	assert largest_eigen(_of(2, [2, 1, 0, 2]), [fixed.q32(1), fixed.q32(0)], 9, tiny)==none
+	assert largest_eigen(_of(2, [2, 1, 1, 2]), [fixed.q32(0), fixed.q32(0)], 9, tiny)==none
+}
+
+test "lengths of very large columns" {
+	let big = array(1024, fixed.raw32(LIMIT))
+	assert _length(big, 0, 1, 1024).raw==9223372036854775807&&_length(big, 0, 512, 2).raw==6521908912666391106
+	assert _length([fixed.q32(3), fixed.q32(4)], 0, 1, 2)==fixed.q32(5)
+}

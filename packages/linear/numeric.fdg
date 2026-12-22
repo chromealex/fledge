@@ -1,0 +1,110 @@
+// Areas, zeros and steps in time for functions of fixed.Q32: `use linear/numeric`.
+use fixed
+
+// The area below f from a to b by the trapezoid rule; negative if b is before a. none unless steps is 1 to 1,000,000.
+fn integrate(f: fn(fixed.Q32) -> fixed.Q32, a, b: fixed.Q32, steps: int) -> fixed.Q32? {
+	if steps<1||steps>1000000 { return none }
+	let way = i128(b.raw)-i128(a.raw)
+	var sum = (i128(f(a).raw)+i128(f(b).raw))/2
+	for i in 1..steps { sum += i128(f(fixed.raw32(i128(a.raw)+way*i128(i)/i128(steps))).raw) }
+	// in two parts, as the product of sum and way can pass 128 bits
+	let each = sum/i128(steps)
+	let rest = sum%i128(steps)
+	return fixed.raw32((each*way+rest*way/i128(steps))/4294967296)
+}
+
+value struct Root {
+	at: fixed.Q32
+	converged: bool
+}
+
+// Where a continuous f is 0 between a and b, by halving up to `rounds` times; within tolerance if converged.
+// none unless f(a) and f(b) have different signs, a <= b, tolerance > 0 and rounds > 0. 64 rounds are always enough.
+fn root(f: fn(fixed.Q32) -> fixed.Q32, a, b, tolerance: fixed.Q32, rounds: int) -> Root? {
+	if b<a||tolerance.raw<=0||rounds<1 { return none }
+	let first = f(a).raw
+	let last = f(b).raw
+	if first==0 { return Root { at: a, converged: true } }
+	if last==0 { return Root { at: b, converged: true } }
+	if (first<0)==(last<0) { return none }
+	var low = i128(a.raw)
+	var high = i128(b.raw)
+	for _ in 0..rounds {
+		let middle = low+(high-low)/2
+		let at = fixed.raw32(middle)
+		if high-low<=i128(tolerance.raw)||middle==low { return Root { at: at, converged: true } }
+		let y = f(at).raw
+		if y==0 { return Root { at: at, converged: true } }
+		if (y<0)==(first<0) { low = middle } else { high = middle }
+	}
+	return Root { at: fixed.raw32(low+(high-low)/2), converged: high-low<=i128(tolerance.raw) }
+}
+
+// One step dt of a value y with the speed f(t, y): simple, better and best.
+fn euler(f: fn(fixed.Q32, fixed.Q32) -> fixed.Q32, t, y, dt: fixed.Q32) -> fixed.Q32 = y+dt*f(t, y)
+
+fn midpoint(f: fn(fixed.Q32, fixed.Q32) -> fixed.Q32, t, y, dt: fixed.Q32) -> fixed.Q32 {
+	let half = dt/fixed.q32(2)
+	return y+dt*f(t+half, y+half*f(t, y))
+}
+
+fn runge_kutta(f: fn(fixed.Q32, fixed.Q32) -> fixed.Q32, t, y, dt: fixed.Q32) -> fixed.Q32 {
+	let two = fixed.q32(2)
+	let half = dt/two
+	let a = f(t, y)
+	let b = f(t+half, y+half*a)
+	let c = f(t+half, y+half*b)
+	let d = f(t+dt, y+dt*c)
+	return y+dt*(a+two*b+two*c+d)/fixed.q32(6)
+}
+
+// The next position of a body, from this one, the one before and its acceleration, for steps of equal length dt.
+fn verlet(now, before, acceleration, dt: fixed.Q32) -> fixed.Q32 = now+(now-before)+acceleration*dt*dt
+
+fn _near(a, b: fixed.Q32, most: long) -> bool = fixed.q32_abs(a-b).raw<=most
+
+test "areas" {
+	let three = fixed.q32(3)
+	assert _near(integrate(x => x*x, fixed.q32(0), three, 3000)?, fixed.q32(9), 3000)
+	assert integrate(x => fixed.q32(-2), three, fixed.q32(1), 7)?==fixed.q32(4)
+	assert integrate(x => x, three, three, 1)?==fixed.q32(0)&&integrate(x => x, three, three, 0)==none
+	let low = fixed.q32(-2147483648)
+	assert integrate(x => low, low, fixed.raw32(9223372036854775807), 1000000)?==low
+}
+
+test "zeros" {
+	let unit = fixed.raw32(1)
+	let r = root(x => x*x-fixed.q32(2), fixed.q32(0), fixed.q32(2), unit, 64)?
+	assert r.converged&&_near(r.at, fixed.q32_sqrt(fixed.q32(2)), 2)
+	assert !root(x => x*x-fixed.q32(2), fixed.q32(0), fixed.q32(2), unit, 5)?.converged
+	assert root(x => x, fixed.q32(0), fixed.q32(2), unit, 5)?.at==fixed.q32(0)
+	assert root(x => x, fixed.q32(1), fixed.q32(2), unit, 64)==none&&root(x => x, fixed.q32(1), fixed.q32(-1), unit, 64)==none
+	let wide = root(x => x-fixed.q32(7), fixed.q32(-2147483648), fixed.raw32(9223372036854775807), unit, 64)?
+	assert wide.converged&&_near(wide.at, fixed.q32(7), 1)
+}
+
+test "steps in time" {
+	// y' = -y from 1 over one second: 1/e
+	let dt = fixed.ratio32(1, 64)
+	let f: fn(fixed.Q32, fixed.Q32) -> fixed.Q32 = (t, y) => -y
+	var a = fixed.q32(1)
+	var b = a
+	var c = a
+	for i in 0..64 {
+		let t = fixed.ratio32(i, 64)
+		a = euler(f, t, a, dt)
+		b = midpoint(f, t, b, dt)
+		c = runge_kutta(f, t, c, dt)
+	}
+	let e = fixed.raw32(1580030169)
+	assert !_near(a, e, 10000000)&&_near(b, e, 100000)&&_near(c, e, 200)
+	// a fall of one second from rest: g/2
+	var now = fixed.q32(0)
+	var before = fixed.ratio32(-1, 2)*dt*dt*fixed.q32(10)
+	for i in 0..64 {
+		let next = verlet(now, before, fixed.q32(-10), dt)
+		before = now
+		now = next
+	}
+	assert _near(now, fixed.q32(-5), 4000)
+}
