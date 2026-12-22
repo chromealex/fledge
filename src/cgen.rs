@@ -1555,13 +1555,14 @@ impl<'a> C<'a> {
         if t.small() { self.fit(&v, &e.ty, e.rg, t, self.ln(e.sp.line)) } else { v }
     }
     /// `old op r`, where `old` is stored as a `t`.
-    fn update(&mut self, op: Op, t: &Ty, old: &str, r: &Expr, line: usize) -> String {
+    /// `old op= r` of a place of type `t` that holds `lr` (src/loop_ranges.rs)
+    fn update(&mut self, op: Op, t: &Ty, old: &str, r: &Expr, line: usize, lr: Rg) -> String {
         let v = self.expr(r);
         // `+= x` of a small type is computed as a long when x is one
         let ty = if matches!(op, Op::Shl | Op::Shr) { t.val() } else { r.ty.clone() };
-        let (rl, rr) = if self.unchecked.contains(&(r as *const Expr)) { ((0, 0), (0, 0)) } else { (t.rg(), r.rg) };
+        let (rl, rr) = if self.unchecked.contains(&(r as *const Expr)) { ((0, 0), (0, 0)) } else { (lr, r.rg) };
         let x = self.arith(op, &ty, old, &v, rl, rr, line);
-        if t.small() { self.fit(&x, &ty, op_range(op, &ty, t.rg(), r.rg), t, line) } else { x }
+        if t.small() { self.fit(&x, &ty, op_range(op, &ty, lr, r.rg), t, line) } else { x }
     }
     fn arith(&mut self, op: Op, ty: &Ty, l: &str, r: &str, rl: Rg, rr: Rg, line: usize) -> String {
         if overflows(op, ty, rl, rr) {
@@ -2058,7 +2059,7 @@ impl<'a> C<'a> {
                         let p = format!("t{}", self.n);
                         self.line(format!("{ty} *{p} = tn_map_at({m}, {key}, {ln});"));
                         let old = self.tmp(&l.ty, format!("{}*{p}", if self.boxed(pt) { "*" } else { "" }));
-                        let v = self.update(*op, pt, &old, r, ln);
+                        let v = self.update(*op, pt, &old, r, ln, pt.rg());
                         let v = self.keep_str(v, pt, keep);
                         if !r.is_simple() {
                             // the map may have changed in between
@@ -2076,7 +2077,7 @@ impl<'a> C<'a> {
                             let p = format!("(({} *){d})[{iv}]", self.item_ty(pt));
                             let v = if let Some(op) = op {
                                 let old = self.tmp(&l.ty, p.clone());
-                                let v = self.update(*op, pt, &old, r, ln);
+                                let v = self.update(*op, pt, &old, r, ln, pt.rg());
                                 self.keep_str(v, pt, keep)
                             } else {
                                 self.value(r, pt, keep)
@@ -2090,7 +2091,7 @@ impl<'a> C<'a> {
                         if let Some(op) = op {
                             let p = self.item_at(&av, &iv, pt, ln);
                             let old = self.tmp(&l.ty, p.clone());
-                            let v = self.update(*op, pt, &old, r, ln);
+                            let v = self.update(*op, pt, &old, r, ln, pt.rg());
                             let v = self.keep_str(v, pt, keep);
                             let p = if r.is_simple() { p } else { self.item_at(&av, &iv, pt, ln) };
                             self.drop_old(s, keep, &p);
@@ -2119,7 +2120,7 @@ impl<'a> C<'a> {
                             self.line(format!("{place} = {v};"));
                             return;
                         }
-                        self.update(*op, pt, &old, r, ln)
+                        self.update(*op, pt, &old, r, ln, l.rg)
                     }
                     None => self.value(r, pt, keep),
                 };

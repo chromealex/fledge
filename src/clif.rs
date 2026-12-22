@@ -1707,7 +1707,7 @@ impl<'a> G<'_, 'a> {
                         let v = match op {
                             Some(op) => {
                                 let old = self.b.use_var(self.vars[*id]);
-                                let v = self.update(*op, &l.ty, old, r, ln);
+                                let v = self.update(*op, &l.ty, old, r, ln, l.rg);
                                 self.keep_str(v, &l.ty, keep)
                             }
                             None => self.value(r, &l.ty, keep),
@@ -1724,7 +1724,7 @@ impl<'a> G<'_, 'a> {
                         let v = match op {
                             Some(op) => {
                                 let old = self.get(Mem::Field, t, x, off);
-                                let v = self.update(*op, t, old, r, ln);
+                                let v = self.update(*op, t, old, r, ln, t.rg());
                                 self.keep_str(v, t, keep)
                             }
                             None => self.value(r, t, keep),
@@ -1762,7 +1762,7 @@ impl<'a> G<'_, 'a> {
                         };
                         let mut p = self.map_at(m, kv, &k.ty, ln);
                         let old = self.get_val(t, p);
-                        let v = self.update(*op, t, old, r, ln);
+                        let v = self.update(*op, t, old, r, ln, t.rg());
                         let v = self.keep_str(v, t, keep);
                         if !r.is_simple() {
                             // the map may have changed in between
@@ -1782,7 +1782,7 @@ impl<'a> G<'_, 'a> {
                             Some(op) => {
                                 let p = self.item(a, i, t, ln);
                                 let old = self.get(Mem::Item, t, p, 0);
-                                let v = self.update(*op, t, old, r, ln);
+                                let v = self.update(*op, t, old, r, ln, t.rg());
                                 let v = self.keep_str(v, t, keep);
                                 if r.is_simple() {
                                     // nothing ran in between, so the array did not move
@@ -2294,14 +2294,15 @@ impl<'a> G<'_, 'a> {
         Some(self.b.ins().iconcat(lo, hi))
     }
     /// `old op r`, where `old` is stored as a `t`.
-    fn update(&mut self, op: Op, t: &Ty, old: Value, r: &'a Expr, ln: usize) -> Value {
+    /// `old op= r` of a place of type `t` that holds `lr` (src/loop_ranges.rs)
+    fn update(&mut self, op: Op, t: &Ty, old: Value, r: &'a Expr, ln: usize, lr: Rg) -> Value {
         let v = self.expr(r);
         // `+= x` of a small type is computed as a long when x is one
         let ty = if matches!(op, Op::Shl | Op::Shr) { t.val() } else { r.ty.clone() };
         let old = if ty == Ty::Long { self.wide(old) } else { old };
-        let x = self.arith(op, &ty, old, v, t.rg(), r.rg, ln);
+        let x = self.arith(op, &ty, old, v, lr, r.rg, ln);
         if t.small() {
-            self.fit(x, op_range(op, &ty, t.rg(), r.rg), t, ln);
+            self.fit(x, op_range(op, &ty, lr, r.rg), t, ln);
         }
         x
     }
@@ -2682,7 +2683,7 @@ impl<'a> G<'_, 'a> {
         let v = match op {
             Some(op) => {
                 let old = self.take(&pl, &t)[0];
-                self.update(op, &t, old, r, ln)
+                self.update(op, &t, old, r, ln, t.rg())
             }
             None => self.stored(r, &t),
         };
