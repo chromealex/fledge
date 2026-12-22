@@ -120,7 +120,7 @@ Everywhere: the codes of errors keep their meaning, a change is in the CHANGELOG
 | `profile` | sampling, the JSON report and the C profiling functions | program output goes to stdout, the report to stderr |
 | `concurrency` | names and arguments of the built-ins, which programs the compiler refuses, texts of errors | the goal is that no program that compiles has a data race; what goes to another thread is a copy |
 | `freeze`, rings, atomic arrays (in `concurrency`) | names and arguments of the built-ins, limits | a frozen value cannot change |
-| job graphs (in `concurrency`) | how a job is added and cancelled (task cancellation is planned for 1.0) | jobs that share data give the results of running them in the order in which they were added |
+| job graphs (in `concurrency`) | how a job is added and cancelled (task cancellation is planned for 1.1) | jobs that share data give the results of running them in the order in which they were added |
 | `agents` | fields of the JSON, commands | `fledge mcp` only reads, and only inside its folder |
 | `shaders` | built-in names, which targets a feature needs | one source for all targets; what a target cannot do is a compile error |
 | `editors` | features and settings of the extension | the language server speaks LSP |
