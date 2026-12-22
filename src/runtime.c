@@ -555,7 +555,9 @@ TN_TLS(sigjmp_buf *, tn_guard, ) // without the signal mask: macOS restores it f
 // One piece of work: a call of a handler, a timer, a task, a part of `parallel`, a job; else main (or what a thread of
 // foreign code runs). The modules sqlite and postgres keep here which connection it has, so that its transactions are its
 // own; `end` gets that when the work is over, also after a runtime error.
-typedef struct { void *v[2]; void (*end[2])(void *); } tn_doing;
+// `own`: what the work opened and did not close or keep (a database, a stream), closed when it is over.
+typedef struct tn_owned { struct tn_owned *next; void (*close)(void *, int64_t); void *p; int64_t gen; } tn_owned;
+typedef struct { void *v[2]; void (*end[2])(void *); tn_owned *own; } tn_doing;
 TN_TLS(tn_doing *, tn_doing_now, )
 #define tn_doing_now TN_TL(tn_doing_now)
 TN_TLS(tn_doing, tn_main_doing, )
@@ -567,7 +569,37 @@ TN void **tn_work_slot(int32_t which, void (*end)(void *)) {
 }
 // After a jump back, use it only through a volatile pointer set before sigsetjmp: a compiler that saw the record become
 // known to others only later takes it for still empty there, and the work would keep its connection.
-static void tn_work_end(tn_doing *w) { for (int i = 0; i < 2; i++) if (w->v[i]) w->end[i](w->v[i]); }
+// The running work opened p (with gen, which a module counts up when it closes p and uses it again): close(p, gen)
+// closes it when the work is over, unless the module looks and finds it closed or kept by then. Main and foreign
+// threads are not work that ends, so nothing is noted for them. 0: not noted (main, or no memory).
+TN int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen) {
+    tn_doing *w = tn_doing_now;
+    tn_owned *o;
+    if (!w || !(o = malloc(sizeof *o))) return 0;
+    *o = (tn_owned){w->own, close, p, gen};
+    w->own = o;
+    return 1;
+}
+// the running work, to tell it from other work on the same thread; null: main
+TN void *tn_work_now(void) { return tn_doing_now; }
+// p (with gen) was closed: the running work forgets it, so that work that opens and closes many does not keep a list.
+TN void tn_work_closed(void *p, int64_t gen) {
+    tn_doing *w = tn_doing_now;
+    if (!w) return;
+    for (tn_owned **at = &w->own, *o; (o = *at); at = &o->next)
+        if (o->p == p && o->gen == gen) { *at = o->next; free(o); return; }
+}
+static void tn_work_end(tn_doing *w) {
+    if (w->own) { // with w as the running work, as closing may take the connection for it
+        tn_doing *now = tn_doing_now;
+        tn_owned *o = w->own, *next;
+        w->own = 0; // so that tn_work_closed, which closing calls, finds nothing
+        tn_doing_now = w;
+        for (; o; o = next) { next = o->next; o->close(o->p, o->gen); free(o); }
+        tn_doing_now = now;
+    }
+    for (int i = 0; i < 2; i++) if (w->v[i]) w->end[i](w->v[i]);
+}
 TN_VAR FILE *tn_out;
 static FILE *tn_o(void) { return tn_out ? tn_out : stdout; }
 
