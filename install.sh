@@ -3,7 +3,8 @@
 #   curl -fsSL https://raw.githubusercontent.com/chromealex/fledge/main/install.sh | sh
 #   curl -fsSL .../install.sh | sh -s -- --prefix /usr/local --version 1.0.0
 # Options (or environment):
-#   --prefix DIR     FLEDGE_INSTALL   where to install; the binary goes to DIR/bin (default ~/.fledge)
+#   --prefix DIR     FLEDGE_INSTALL   where to install; the binary goes to DIR/bin (default ~/.fledge), and
+#                                     fledge-interp, which `fledge run --interpret` starts by itself, to DIR/libexec
 #   --version V      FLEDGE_VERSION   a release such as 1.0.0 (default: the latest)
 #   --archive A      FLEDGE_INSTALL_ARCHIVE  a local file or URL of an archive instead of the release (for tests);
 #                    its checksum is A.sha256 next to it, or FLEDGE_INSTALL_SHA256
@@ -23,7 +24,7 @@ while [ $# -gt 0 ]; do
         --version=*) version=${1#*=}; shift ;;
         --archive) archive=$2; shift 2 ;;
         --archive=*) archive=${1#*=}; shift ;;
-        -h | --help) sed -n '2,13p' "$0" 2>/dev/null || true; exit 0 ;;
+        -h | --help) sed -n '2,14p' "$0" 2>/dev/null || true; exit 0 ;;
         *) echo "install.sh: unknown option $1" >&2; exit 2 ;;
     esac
 done
@@ -107,9 +108,17 @@ dir=$(find "$tmp/x" -mindepth 1 -maxdepth 1 -type d | head -n 1)
 [ -n "$dir" ] && [ -f "$dir/fledge" ] || die "the archive has no fledge binary"
 mkdir -p "$prefix/bin" "$prefix/share/doc/fledge" || die "cannot create $prefix (try --prefix)"
 # replace by rename, so a running fledge keeps its file
-cp "$dir/fledge" "$prefix/bin/.fledge.new"
-chmod 755 "$prefix/bin/.fledge.new"
-mv -f "$prefix/bin/.fledge.new" "$prefix/bin/fledge"
+put() {
+    cp "$1" "$2/.$3.new"
+    chmod 755 "$2/.$3.new"
+    mv -f "$2/.$3.new" "$2/$3"
+}
+put "$dir/fledge" "$prefix/bin" fledge
+# older archives have no fledge-interp; fledge works without it
+if [ -f "$dir/fledge-interp" ]; then
+    mkdir -p "$prefix/libexec" || die "cannot create $prefix/libexec"
+    put "$dir/fledge-interp" "$prefix/libexec" fledge-interp
+fi
 for f in LICENSE THIRD-PARTY-NOTICES README.md CHANGELOG.md; do
     [ -f "$dir/$f" ] && cp "$dir/$f" "$prefix/share/doc/fledge/"
 done

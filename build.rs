@@ -122,13 +122,15 @@ fn main() {
         let lazy = cc::Build::new().file("src/lazy_imports.S").compile_intermediates();
         println!("cargo:rustc-link-arg-bins={}", lazy[0].display());
     }
-    // The code that `fledge run` of a short script runs lies together (tools/order.sh): starting touches fewer pages of
+    // The code that `fledge run` of a short script runs lies together (tools/order.sh, tools/order_interp.sh): starting touches fewer pages of
     // the binary, 3.7 instead of 6.0 MB for hello world.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
-        println!("cargo:rerun-if-changed=tools/fledge.order");
-        let order = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("tools/fledge.order");
-        if order.exists() {
-            println!("cargo:rustc-link-arg-bins=-Wl,-order_file,{}", order.display());
+        for bin in ["fledge", "fledge-interp"] {
+            println!("cargo:rerun-if-changed=tools/{bin}.order");
+            let order = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join(format!("tools/{bin}.order"));
+            if order.exists() {
+                println!("cargo:rustc-link-arg-bin={bin}=-Wl,-order_file,{}", order.display());
+            }
         }
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
