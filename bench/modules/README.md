@@ -2103,27 +2103,27 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 12.6; best of 5 runs. 10.5 MB, a
 
 ## config
 
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.6; best of 5 runs. toml: 2.5 MB of TOML, 20,000 [[servers]] tables, into values (config.parse_toml, tomllib, Bun.TOML) or structs (the toml crate with serde); PHP, Node, Ruby and Lua have no TOML reader). env: a .env file of 200,000 variables (config.parse_env, dotenvy; a 15-line loop in the others, which have no .env reader that returns the values).
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 6.7; best of 5 runs. toml: 2.5 MB of TOML, 20,000 [[servers]] tables, into values (config.parse_toml, tomllib, Bun.TOML) or structs (the toml crate with serde); PHP, Node, Ruby and Lua have no TOML reader). env: a .env file of 200,000 variables (config.parse_env, dotenvy; a 15-line loop in the others, which have no .env reader that returns the values).
 
 ### Compiled: run time, seconds
 
-<!-- chart: config-time unit=" s" title="config: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.6; best of 5 runs" -->
+<!-- chart: config-time unit=" s" title="config: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 6.7; best of 5 runs" -->
 ![config: run time, compiled](../charts/config-time.svg)
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| env | 🟢 **0.0259** | 0.038 | 🔴 0.143 |
-| toml | 🟢 **0.0411** | 0.0548 | 🔴 0.0602 |
+| env | 🟢 **0.0246** | 0.0384 | 🔴 0.13 |
+| toml | 🟢 **0.0223** | 0.0331 | 🔴 0.0576 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: config-memory unit=" MB" title="config: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.6; best of 5 runs" -->
+<!-- chart: config-memory unit=" MB" title="config: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 6.7; best of 5 runs" -->
 ![config: peak memory, compiled](../charts/config-memory.svg)
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| env | 🟢 **31.6** | 🟢 **31.6** | 🔴 36.2 |
-| toml | 🟢 **42.5** | 🟢 **42.6** | 🔴 136.3 |
+| env | 🟢 **31.8** | 🟢 **31.6** | 🔴 36.2 |
+| toml | 🟢 **35.4** | 🟢 **35.3** | 🔴 136.9 |
 
 ### Compiled: size of the program, KB
 
@@ -2137,23 +2137,23 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.6; best of 5 runs. toml: 2.5 M
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: config-interp-time unit=" s" title="config: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.6; best of 5 runs" -->
+<!-- chart: config-interp-time unit=" s" title="config: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 6.7; best of 5 runs" -->
 ![config: run time, interpreters](../charts/config-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| env | 0.174 | 🟢 **0.0528** | 0.138 | 0.0962 | 0.145 | 0.0678 | 🔴 0.625 | 0.579 | 0.375 |
-| toml | 0.297 | 0.0857 | 🔴 0.44 | – | – | 🟢 **0.0463** | – | – | – |
+| env | 0.169 | 🟢 **0.0509** | 0.131 | 0.0948 | 0.135 | 0.0558 | 🔴 0.579 | 0.515 | 0.358 |
+| toml | 0.156 | 0.0509 | 🔴 0.426 | – | – | 🟢 **0.0438** | – | – | – |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: config-interp-memory unit=" MB" title="config: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 9.6; best of 5 runs" -->
+<!-- chart: config-interp-memory unit=" MB" title="config: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 6.7; best of 5 runs" -->
 ![config: peak memory, interpreters](../charts/config-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| env | 🟢 **41.0** | 53.8 | 50.6 | 69.5 | 🔴 132.4 | 103.3 | 44.1 | 🟢 **41.3** | 80.7 |
-| toml | 53.9 | 64.4 | 🟢 **44.3** | – | – | 🔴 91.4 | – | – | – |
+| env | 🟢 **39.0** | 51.4 | 50.7 | 69.1 | 🔴 132.1 | 102.8 | 44.4 | 41.3 | 82.5 |
+| toml | 🟢 **42.3** | 54.6 | 44.3 | – | – | 🔴 91.8 | – | – | – |
 
 ### Size of the source: lines / tokens
 
