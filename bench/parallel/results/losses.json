@@ -1,19 +1,17 @@
 {
  "compiled": [
   "pmap @1: Fledge release 0.0777 vs C 0.073",
-  "ptree @1: Fledge release 0.174 vs Zig 0.167",
-  "wcount @1: Fledge release 4.2 vs C 2.55",
+  "wcount @1: Fledge release 3.96 vs C 2.55",
   "mandelbrot @28: Fledge release 0.13 vs Rust 0.121"
  ],
  "scripting": [
-  "psum @1: Fledge interp 1.91 vs PHP 0.516",
-  "psum @28: Fledge interp 0.112 vs PHP 0.094",
+  "psum @1: Fledge interp 1.86 vs PHP 0.516",
+  "psum @28: Fledge interp 0.107 vs PHP 0.094",
   "pmap @1: Fledge interp 0.106 vs Bun 0.0369",
-  "pipe @1: Fledge interp 0.281 vs Bun 0.179",
+  "pipe @1: Fledge interp 0.28 vs Bun 0.179",
   "ptree @1: Fledge interp 0.46 vs Bun 0.0372",
-  "psort @1: Fledge interp 0.402 vs Bun 0.0643",
-  "utree @1: Fledge interp 1.23 vs Bun 0.106",
-  "utree @28: Fledge interp 0.0892 vs Bun 0.0749",
+  "psort @1: Fledge interp 0.393 vs Bun 0.0643",
+  "utree @1: Fledge interp 1.24 vs Bun 0.106",
   "mandelbrot @1: Fledge interp 1.41 vs Bun 0.056",
   "mandelbrot @28: Fledge interp 0.0956 vs Bun 0.0635",
   "spectralnorm @1: Fledge interp 2.1 vs Bun 0.058",

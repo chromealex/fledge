@@ -25,27 +25,27 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 17.2; 5 runs.
 
 ## Run time, seconds
 
-<!-- chart: jobs-run-time unit=" s" title="Run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 17.2" -->
+<!-- chart: jobs-run-time unit=" s" title="Run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 20.9" -->
 | | fledge --release | fledge --release, 1 thread | fledge | rust rayon | rust rayon, systems in turn | rust crossbeam | c++ threads |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| ecs | 0.711 | 🟢 **0.368** | 1.11 | 1.75 | 🔴 2.83 | – | 1.39 |
-| move | 🟢 **0.00586** | 0.00787 | 🟢 **0.00582** | – | – | 🔴 0.19 | – |
-| hist | 🔴 0.575 | 🟢 **0.0401** | 0.43 | 0.49 | – | – | – |
-| ring | 🟢 **0.168** | – | 0.227 | – | – | 🔴 0.443 | – |
+| ecs | 0.724 | 🟢 **0.37** | 1.11 | 1.7 | 🔴 2.82 | – | 1.34 |
+| move | 🟢 **0.00643** | 0.00769 | 0.00664 | – | – | 🔴 0.165 | – |
+| hist | 🔴 0.569 | 🟢 **0.0401** | 0.418 | 0.482 | – | – | – |
+| ring | 🟢 **0.167** | – | 0.189 | – | – | 🔴 0.328 | – |
 
 ## Peak memory, MB
 
-<!-- chart: jobs-memory unit=" MB" title="Peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 17.2" -->
+<!-- chart: jobs-memory unit=" MB" title="Peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 20.9" -->
 | | fledge --release | fledge --release, 1 thread | fledge | rust rayon | rust rayon, systems in turn | rust crossbeam | c++ threads |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| ecs | 🔴 16.5 | 🟢 **14.7** | 🔴 16.7 | 15.5 | 15.2 | – | 🟢 **14.9** |
-| move | 🟢 **1.5** | 1.6 | 🟢 **1.5** | – | – | 🔴 193.3 | – |
-| hist | 2.2 | 🟢 **1.2** | 2.2 | 🔴 3.2 | – | – | – |
+| ecs | 🔴 16.6 | 🟢 **14.8** | 🔴 16.7 | 15.6 | 15.3 | – | 🟢 **15.0** |
+| move | 🟢 **1.5** | 1.7 | 1.6 | – | – | 🔴 193.4 | – |
+| hist | 2.1 | 🟢 **1.2** | 2.2 | 🔴 3.0 | – | – | – |
 | ring | 🟢 **1.4** | – | 🟢 **1.4** | – | – | 🔴 1.5 | – |
 
 ## Size of the source: tokens
 
-<!-- chart: jobs-tokens unit="" title="Size of the source: tokens" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 17.2" -->
+<!-- chart: jobs-tokens unit="" title="Size of the source: tokens" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 20.9" -->
 | | fledge --release | rust rayon | rust rayon, systems in turn | rust crossbeam | c++ threads |
 |---|---:|---:|---:|---:|---:|
 | ecs | 🟢 **174** | 454 | 276 | – | 🔴 1068 |
