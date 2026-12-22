@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include "libdeflate/lib/deflate_compress.c"  // the rest of libdeflate is in std/lib/deflate.c
+#include "libdeflate/libdeflate.h" // the compressor is in std/lib/deflate_compress.c, the rest in std/lib/deflate.c
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -185,6 +185,10 @@ unsigned char *fdg_png_encode_small(const unsigned char *px, int w, int h, int64
         if (!parts[i].out || !parts[i].len) goto done;
         all += parts[i].len;
     }
+    // the filtered rows are not needed after their Adler-32: freed before the file is made, which is as large
+    uint32_t adler = libdeflate_adler32(1, d, size);
+    free(d);
+    d = 0;
     out = malloc(8 + 25 + 12 + 2 + all + 8 + 4 + 12);
     if (!out) goto done;
     static const uint8_t sig[8] = { 137, 'P', 'N', 'G', 13, 10, 26, 10 };
@@ -200,7 +204,7 @@ unsigned char *fdg_png_encode_small(const unsigned char *px, int w, int h, int64
         const uint8_t *s = parts[i].out;
         size_t last = (size_t)-1, end = parts[i].len * 8;
         // the last part as it is (its padding ends the stream), when it starts at a byte
-        if (i == np - 1 && b.nb == 0) { memcpy(b.p + b.n, s, parts[i].len); b.n += parts[i].len; continue; }
+        if (i == np - 1 && b.nb == 0) { memcpy(b.p + b.n, s, parts[i].len); b.n += parts[i].len; break; }
         if (!(end = fdg_small_ends(s, parts[i].len, &last))) { free(out); out = 0; goto done; }
         if (i == np - 1) last = (size_t)-1;
         size_t k = 0;
@@ -210,9 +214,11 @@ unsigned char *fdg_png_encode_small(const unsigned char *px, int w, int h, int64
             fdg_small_put(&b, v, 24);
         }
         for (; k < end; k++) fdg_small_put(&b, k == last ? 0 : (uint32_t)(s[k >> 3] >> (k & 7) & 1), 1);
+        free(parts[i].out);
+        parts[i].out = 0;
     }
     if (b.nb) fdg_small_put(&b, 0, 8 - b.nb);
-    fdg_small_be32(b.p + b.n, libdeflate_adler32(1, d, size));
+    fdg_small_be32(b.p + b.n, adler);
     b.n += 4;
     p = fdg_small_chunk(p, "IDAT", p + 8, b.n);
     p = fdg_small_chunk(p, "IEND", 0, 0);

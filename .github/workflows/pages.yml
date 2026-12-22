@@ -21,8 +21,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-wasip1
+      # the version of rust-toolchain.toml, which rustup installs here, needs the target too
+      - name: wasm32 for Rust
+        run: rustup target add wasm32-wasip1
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |

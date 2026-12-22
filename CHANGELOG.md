@@ -103,7 +103,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 ### Packages of algorithms
 
 Experimental, written in Fledge alone and without capabilities, in packages/ of the repository (not in the index yet):
-grid, noise, graphs, geometry, spatial, planning, and linear (vectors, quaternions and matrices of `fixed.Q32`).
+grid, noise, graphs, geometry (also cuts and breaks meshes), spatial, planning, sampling, gametree, and linear (vectors, quaternions and matrices of `fixed.Q32`).
 
 ### Tools
 
@@ -282,6 +282,8 @@ Measurements are in README.md and bench/*/README.md.
   share it. Calls in the initializer still run once, even for an empty array. See `fledge spec values`.
 - A leading `_` no longer makes a name private. Move what must stay private into a folder `internal/`; using it from outside
   is FDG0029 (`fledge spec packages`).
+- `random.pcg(seed, stream)`: generators as values, with `draw`, `below`, `weighted`, `sample`, `normal` and others
+  (`fledge spec random`). Their numbers never change. The functions without a generator give the same as before.
 - `random.f64` gives other values for the same seed: it takes the xoshiro256+ output that the generator's authors advise
   for doubles. `random.int`, `bits`, `pick` and `shuffle` give the same as before. The sequence of a seed may change in
   any release, so store the values, not the seed, where they must stay.

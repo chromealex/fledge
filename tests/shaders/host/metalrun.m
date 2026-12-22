@@ -40,6 +40,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+// tier 1: entry points with tables of textures are the copies NAME_direct (see table: below)
+static int useDirect = 0;
 static NSData *readAll(const char *p) {
     NSData *d = [NSData dataWithContentsOfFile:[NSString stringWithUTF8String:p]];
     if (!d) { fprintf(stderr, "metalrun: cannot read %s\n", p); exit(2); }
@@ -48,7 +50,9 @@ static NSData *readAll(const char *p) {
 // A function of the library; one with function constants (Vulkan's specialization constants through
 // SPIRV-Cross) gets none, so that their defaults apply.
 static id<MTLFunction> fn(id<MTLLibrary> lib, NSString *name) {
-    id<MTLFunction> f = [lib newFunctionWithName:name];
+    id<MTLFunction> f = nil;
+    if (useDirect) f = [lib newFunctionWithName:[name stringByAppendingString:@"_direct"]];
+    if (!f) f = [lib newFunctionWithName:name];
     if (f && f.functionConstantsDictionary.count) {
         NSError *e = nil;
         f = [lib newFunctionWithName:name constantValues:[MTLFunctionConstantValues new] error:&e];
@@ -113,7 +117,7 @@ int main(int argc, char **argv) {
         // Metal gives the same sampler state for the same descriptor.
         NSMutableArray *bidx = [NSMutableArray array], *tidx = [NSMutableArray array], *sidx = [NSMutableArray array];
         id<MTLBuffer> table = nil;
-        int slot = 0, slots = 0;
+        int slot = 0, slots = 0, direct = 0;
         for (int i = r0; i < argc; i++) {
             char rb[4200];
             snprintf(rb, sizeof rb, "%s", argv[i]);
@@ -128,8 +132,10 @@ int main(int argc, char **argv) {
             NSUInteger before = bufs.count + texs.count + smps.count, texsBefore = texs.count;
             if (!strncmp(r, "table:", 6)) {
                 slots = atoi(r + 6);
-                // the host writes the ids of the textures itself, which only argument buffers of tier 2 allow; on tier 1 every read gives 0
-                if (dev.argumentBuffersSupport < MTLArgumentBuffersTier2) { printf("SKIP: this GPU has no tables of textures (argument buffers of tier 1, not 2)\n"); return 77; }
+                // tier 2: the host writes the ids of the textures into the argument buffer. Tier 1 (Intel Macs, virtual
+                // GPUs) cannot read a table from an argument buffer: the entry point NAME_direct takes it as textures
+                // after the other textures (direct), the buffer stays unread
+                direct = dev.argumentBuffersSupport < MTLArgumentBuffersTier2 || getenv("METALRUN_DIRECT") != NULL;
                 slot = 0;
                 table = [dev newBufferWithLength:slots * sizeof(MTLResourceID) options:MTLResourceStorageModeShared];
                 [bufs addObject:table];
@@ -290,7 +296,8 @@ int main(int argc, char **argv) {
                 [smps addObject:[dev newSamplerStateWithDescriptor:sd]];
             } else { fprintf(stderr, "metalrun: unknown resource %s\n", r); return 2; }
             if (slot < slots && texs.count > texsBefore) {
-                ((MTLResourceID *)table.contents)[slot++] = ((id<MTLTexture>)texs.lastObject).gpuResourceID;
+                if (!direct) ((MTLResourceID *)table.contents)[slot] = ((id<MTLTexture>)texs.lastObject).gpuResourceID;
+                slot++;
                 [inTable addObject:texs.lastObject];
                 [texs removeLastObject];
             }
@@ -303,6 +310,8 @@ int main(int argc, char **argv) {
             long n = i < ix.count ? [ix[i] longValue] : -1;
             return n >= 0 ? (NSUInteger)n : i;
         };
+        useDirect = direct;
+        if (direct) printf("tables of textures bound as textures: argument buffers of tier 1\n");
         id<MTLCommandQueue> q = [dev newCommandQueue];
         double *times = calloc(repeat, sizeof(double));
         NSMutableArray *targets = [NSMutableArray array];
@@ -409,6 +418,7 @@ int main(int argc, char **argv) {
                     else [e setBuffer:bufs[i] offset:0 atIndex:place(bufs, i)];
                 }
                 for (NSUInteger i = 0; i < texs.count; i++) [e setTexture:texs[i] atIndex:place(texs, i)];
+                if (direct) for (NSUInteger i = 0; i < inTable.count; i++) [e setTexture:inTable[i] atIndex:texs.count + i];
                 for (NSUInteger i = 0; i < smps.count; i++) [e setSamplerState:smps[i] atIndex:place(smps, i)];
                 [e dispatchThreads:grid threadsPerThreadgroup:tg];
                 if (cps2) {
@@ -453,6 +463,7 @@ int main(int argc, char **argv) {
                     else [e setVertexBuffer:bufs[i] offset:0 atIndex:place(bufs, i)];
                 }
                 for (NSUInteger i = 0; i < texs.count; i++) [e setFragmentTexture:texs[i] atIndex:place(texs, i)];
+                if (direct) for (NSUInteger i = 0; i < inTable.count; i++) [e setFragmentTexture:inTable[i] atIndex:texs.count + i];
                 for (NSUInteger i = 0; i < smps.count; i++) [e setFragmentSamplerState:smps[i] atIndex:place(smps, i)];
                 if (mesh) [e drawMeshThreadgroups:grid threadsPerObjectThreadgroup:MTLSizeMake(1, 1, 1) threadsPerMeshThreadgroup:tg];
                 else [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3 instanceCount:instances];

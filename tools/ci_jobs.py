@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Which jobs of .github/workflows/ci.yml run. GitHub has few macOS machines, so a branch takes them only when asked.
 
-  main                       every job, whatever was asked for; the oldest macOS only as below
+  a push to main             every job but those of Intel Macs, which wait an hour or more for a machine; the oldest
+                             macOS only as below
+  the schedule on main       only the jobs of Intel Macs, every 4 hours (ci.yml)
+  a run started on main      every job, whatever was asked for
   a push to a branch         Linux, Windows, wasm and Android; with [macos] in the message of its last commit all jobs
   a run that someone starts  gh workflow run ci.yml --ref BRANCH [-f systems=all|linux|windows|macos]
 
@@ -34,9 +37,18 @@ def shown(job, name):
     return {"install": "install ", "install-macos": "install ", "oldest-macos": "oldest macOS ", "oldest-linux": "oldest Linux "}.get(job, "") + name
 
 
+def intel(job, name):
+    return system(job, name) == "macos" and "x86-64" in name
+
+
 def plan(event, ref, message, systems):
     """The shown names of the jobs that run, by job of ci.yml"""
     started = event == "workflow_dispatch"
+    if ref == "refs/heads/main" and event in ("push", "schedule"):
+        every = {**MATRIX, **{j: [n] for j, n in SINGLE.items()}}
+        out = {j: [n for n in names if intel(j, n) == (event == "schedule")] for j, names in every.items()}
+        out["oldest-macos"] = []  # before a release, and after a change of how `fledge` is linked: a run started by hand
+        return out
     if ref == "refs/heads/main":
         on = {"linux", "windows", "macos"}
     elif started and systems not in ("", "all"):
@@ -65,7 +77,10 @@ def test():
     oldest = ["oldest macOS arm64", "oldest macOS x86-64"]
     for s in "", "all", "linux", "windows", "macos":
         assert left_out(plan("workflow_dispatch", main, "", s)) == [], "main is always whole"
-    assert left_out(plan("push", main, "text", "")) == oldest
+    intel_jobs = ["macos-x86-64", "macos-x86-64-std", "install macos-x86-64", "objc macos-x86-64"]
+    assert sorted(left_out(plan("push", main, "text", ""))) == sorted(intel_jobs + oldest)
+    s = plan("schedule", main, "", "")
+    assert sorted(shown(j, n) for j in s for n in s[j]) == sorted(intel_jobs)
     assert left_out(plan("push", branch, "x [macos]", "")) == []
     assert left_out(plan("workflow_dispatch", branch, "", "all")) == []
     for p in plan("push", branch, "text", ""), plan("pull_request", "refs/pull/1/merge", "", ""):

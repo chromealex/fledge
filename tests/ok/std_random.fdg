@@ -107,6 +107,78 @@ test "shuffle keeps the items" {
 	random.shuffle(one)
 	assert random.pick(one)=="x"
 }
+test "pcg: known values on every machine" {
+	// the first numbers of the reference program of PCG32: seed 42, stream 54
+	let g = random.pcg(42, 54)
+	for w in [0xa15c02b7, 0x7b47f409, 0xba1d3330, 0x83d2f293, 0xbfa4784b, 0xcbed606e] { assert random.draw(g)==w }
+	assert random.derive_seed(1, 2, 3)==16284006219460583474
+}
+test "pcg: advance skips draws" {
+	let a = random.pcg(9, 1)
+	let b = random.pcg(9, 1)
+	for i in 0..1000 { let _x = random.draw(a) }
+	random.advance(b, 1000)
+	assert random.draw64(a)==random.draw64(b)
+	random.advance(b, 0)
+	assert random.draw(a)==random.draw(b)
+}
+test "pcg: below, weighted and alias are fair" {
+	let g = random.pcg(5, 0)
+	let weights: [long] = [1, 0, 3, 6]
+	let t = random.alias(weights)
+	let dice = array(6, 0)
+	let a = array(4, 0)
+	let b = array(4, 0)
+	for i in 0..60000 {
+		dice[int(random.below(g, 6))]++
+		a[random.weighted(g, weights)]++
+		b[random.pick_alias(g, t)]++
+	}
+	for n in dice { assert abs(n-10000)<500 }
+	for i in 0..4 {
+		assert abs(a[i]-int(weights[i])*6000)<600
+		assert abs(b[i]-int(weights[i])*6000)<600
+	}
+	assert a[1]==0&&b[1]==0
+	assert random.below(g, 1)==0
+	assert random.weighted(g, [0, 0, 9])==2
+}
+test "pcg: shuffle_with and sample" {
+	let g = random.pcg(8, 0)
+	let names = ["a", "b", "c", "d", "e", "f", "g", "h"]
+	random.shuffle_with(g, names)
+	assert join(names, "")!="abcdefgh"
+	sort(names)
+	assert join(names, "")=="abcdefgh"
+	let seen = array(20, 0)
+	for i in 0..2000 {
+		let s = random.sample(g, 20, 5)
+		assert len(unique(s))==5
+		for x in s { seen[x]++ }
+	}
+	for n in seen { assert abs(n-500)<120 }
+	assert len(random.sample(g, 3, 0))==0
+	assert len(unique(random.sample(g, 3, 3)))==3
+}
+test "pcg: normal, exponential and poisson have the right mean and spread" {
+	let g = random.pcg(11, 0)
+	var n = 0.0
+	var n2 = 0.0
+	var e = 0.0
+	var p = 0.0
+	for i in 0..100000 {
+		let x = random.normal(g)
+		n += x
+		n2 += x*x
+		e += random.exponential(g, 4.0)
+		p += f64(random.poisson(g, 3.0))
+	}
+	assert abs(n/100000.0)<0.02
+	assert abs(n2/100000.0-1.0)<0.03
+	assert abs(e/100000.0-0.25)<0.005
+	assert abs(p/100000.0-3.0)<0.04
+	assert random.poisson(g, 0.0)==0
+}
 
 fn main() {
 }

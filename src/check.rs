@@ -683,6 +683,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             Some(x) => {
                 x.params = f.params.iter().map(|p| c.c_type(&p.2, false, p.1)).collect();
                 x.ret = f.ret.as_ref().map_or(Ty::Void, |t| c.c_type(t, true, f.sp));
+                x.by_value = matches!(x.ret, Ty::Struct(_)) && !c.files.all[c.at].std && !crate::interp::EMBEDDED.load(std::sync::atomic::Ordering::Relaxed);
                 f.ret_ty = x.ret.val();
                 c.symbol(x, f.sp, &mut syms);
                 let ps = x.params.iter().map(|t| t.val()).collect();
@@ -1619,6 +1620,20 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Struct `i` can come back from C by value: its fields are numbers, bool, ptr and such structs (spec/interop.md)
+    fn c_struct(&self, i: usize, seen: &mut Vec<usize>) -> bool {
+        if seen.contains(&i) || self.structs[i].1.is_empty() {
+            return false;
+        }
+        seen.push(i);
+        let ok = self.structs[i].1.iter().all(|(_, t)| match t {
+            Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Bool | Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 | Ty::Ptr => true,
+            Ty::Struct(j) => self.c_struct(*j, seen),
+            _ => false,
+        });
+        seen.pop();
+        ok
+    }
     fn c_type(&mut self, t: &TyEx, ret: bool, at: Span) -> Ty {
         let ty = self.stored(t);
         let plain = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Ptr | Ty::Obj | Ty::Bool) || t.small();
@@ -1627,7 +1642,7 @@ impl<'a> Checker<'a> {
         let ok = match &ty {
             Ty::Err => true,
             // and so does the host of an embedded program (embed.rs: host structs, laid out as C does)
-            Ty::Struct(_) => std || crate::interp::EMBEDDED.load(std::sync::atomic::Ordering::Relaxed),
+            Ty::Struct(i) => std || crate::interp::EMBEDDED.load(std::sync::atomic::Ordering::Relaxed) || (ret && self.c_struct(*i, &mut vec![])),
             Ty::Handle(SHARED_PTR, tag) => {
                 if !matches!(**tag, Ty::Struct(i) if self.homes.0[i] == self.at) {
                     self.err("FDG0012", at, "declare the C function beside the `shared_ptr` tag and its thread-safe library");
@@ -1656,7 +1671,7 @@ impl<'a> Checker<'a> {
                 TyEx::Name(_, sp) | TyEx::Map(_, sp, _) | TyEx::Opt(_, sp) | TyEx::Res(_, _, sp) => *sp,
                 _ => at,
             };
-            let what = if ret && ty == Ty::Obj { "an `extern fn` returns ptr; objc.own(p) or objc.take(p) makes it an objc.id that is released for you, so" } else if ret { "an `extern fn` returns a number, bool, str or ptr" } else { "C takes numbers, bool, str, ptr, function values, and arrays of numbers or ptr" };
+            let what = if ret && ty == Ty::Obj { "an `extern fn` returns ptr; objc.own(p) or objc.take(p) makes it an objc.id that is released for you, so" } else if ret { "an `extern fn` returns a number, bool, str, ptr, or a struct of numbers, bool and ptr" } else { "C takes numbers, bool, str, ptr, function values, and arrays of numbers or ptr" };
             self.err("FDG0006", sp, format!("{what}, not {}", self.name(&ty)));
             return Ty::Err;
         }
@@ -1672,6 +1687,7 @@ impl<'a> Checker<'a> {
             Ty::Bool | Ty::I8 | Ty::U8 => "i8",
             Ty::I16 | Ty::U16 => "i16",
             Ty::Void => "void",
+            Ty::Struct(_) if x.by_value => "struct",
             _ => "ptr",
         };
         let sig: Vec<_> = x.params.iter().chain([&x.ret]).map(|t| {

@@ -2,7 +2,9 @@
 
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
-`use zip`. zlib makes gzip and the module `inflate` reads it; archives come from libzip. Data is a `str`, which may hold any byte.
+`use zip`. libdeflate (vendored, MIT) makes gzip and the module `inflate` reads it; archives come from libzip.
+Data is a `str`, which may hold any byte. A program that calls `compress` contains libdeflate, so when you give it
+to others, include libdeflate's MIT notice: part 1 of `THIRD-PARTY-NOTICES` (`fledge spec licenses`).
 Every call can fail and returns `T!`; errors start with `zip:`.
 
 | Call | Result |

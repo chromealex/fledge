@@ -6,9 +6,17 @@ machine. The package requests no capabilities.
 | Module | For |
 |---|---|
 | `navigation` | ways through a grid of cells with costs |
+| `navigation/regions` | the same faster on large grids |
+| `navigation/repair` | the way on a grid that changes, without a new search |
+| `navigation/agents` | ways for several agents that never meet |
 | `navigation/mesh` | ways over floors of any shape, also one above another |
 | `navigation/ground` | makes such a mesh from triangles, with boxes that come and go |
 | `navigation/corridor` | follows a way on a mesh, also when the agent is pushed aside |
+| `navigation/volume` | ways through free space in three dimensions, also very large |
+| `navigation/volume_field` | the next cell in such a space for many agents with the same goals |
+| `navigation/volume_regions` | long ways through such a space |
+| `navigation/sphere` | ways over a planet |
+| `navigation/sphere_route` | smooth routes over a planet, and agents that follow them |
 | `navigation/crowd` | agents in the plane that follow ways, keep apart and go around each other, formations |
 | `navigation/flock` | groups that fly or swim in three dimensions |
 
@@ -36,6 +44,41 @@ fn main() {
 - `distances`, `next`: the cost from every cell to the nearest goal and the next cell on the way, for many agents
 
 A step costs 10 times the cost of the cell it enters, a diagonal one 14 times, and it cuts no corner.
+
+## More for grids: `navigation/regions`, `navigation/repair`, `navigation/agents`
+
+```fledge
+use navigation
+use navigation/agents
+use navigation/regions
+use navigation/repair
+
+fn main() {
+	if let g = navigation.grid_of(["11111", "##1##"]) {
+		// two agents pass each other: one steps aside
+		let both = [agents.Agent { start: 0, goal: 4 }, agents.Agent { start: 4, goal: 0 }]
+		if let p = agents.best(g, both, agents.limits()) { print(p.cost) }
+		// a cell closes, then opens again
+		if let s = repair.search(g, 0, 4) {
+			assert repair.set_cost(s, 3, 0)
+			print(repair.cost(s)==none)
+			assert repair.set_cost(s, 3, 1)
+			print(repair.cost(s)??0)
+		}
+	}
+	if let g = navigation.grid(200, 200, array(40000, 1)) {
+		let r = regions.regions(g)
+		if let p = regions.path(r, 0, 39999) { print(len(p.cells)>=200) }
+	}
+}
+```
+
+- `regions`: `regions(grid)` prepares the grid, `path` finds a way that may be a little dearer than the cheapest one,
+  `route` only its doors. After a change of `cost` call `changed` and `refresh`. Links are not used
+- `repair`: `search(grid, start, goal)`, then `cost` or `path` after any number of `set_cost`, `set_open` (links) and
+  `move` (the start). The result is always as good as that of a new search. `search_from_start` is for a start that stays
+- `agents`: `in_turn` is fast and plans one agent after the other, `best` finds the least cost for all and is for a few
+  agents. An agent waits, steps or takes a link in each tick; `meeting` checks tracks
 
 ## Floors of any shape: `use navigation/mesh`, `navigation/ground`, `navigation/corridor`
 
@@ -83,6 +126,79 @@ climb. `put`, `move`, `erase` change boxes and `rebuild` the triangles; `update`
 
 `corridor`: `corners` gives the next corners, `move` follows the agent, `look_ahead` shortens the way, `at_link` and
 `take_link` are for links, `smooth` rounds corners.
+
+## Three dimensions: `use navigation/volume`, `navigation/volume_field`, `navigation/volume_regions`
+
+```fledge
+use navigation/volume
+use navigation/volume_field
+use navigation/volume_regions
+
+fn main() {
+	if let s = volume.space(1000, 1000, 200, false) {
+		volume.set_box(s, volume.cell(50, 0, 0), volume.cell(50, 200, 90), true)
+		let from = volume.cell(40, 80, 80)
+		let to = volume.cell(60, 80, 80)
+		if let p = volume.free_path(s, from, to, 100000, true) { print(len(p.cells)<6) }
+		// only so far from the goal as needed
+		var area = volume_field.area()
+		area.near = 3
+		if let f = volume_field.field(s, [to], area) {
+			if let n = volume_field.next(f, from) { print(n.cell.z) }
+			volume.set(s, volume.cell(50, 80, 80), false)
+			print(volume_field.update(f))
+			print(volume_field.cost(f, from)??0)
+		}
+		let r = volume_regions.regions(s)
+		if let p = volume_regions.path(r, from, volume.cell(900, 900, 80), 100000, false) { print(p.reached) }
+	}
+}
+```
+
+- `volume`: `space` is free or, for caves, blocked at first; it needs memory only where `set` and `set_box` change it.
+  `path` goes to one of 26 neighbours, `free_path` turns at any angle, `sight` and `pull` are as on a grid. All searches
+  stop after a number of cells and then give the way to the nearest place they found
+- `volume_field`: `field` has the cost from every cell in an area to the nearest goal, `next` the next cell. After a
+  change `update` computes only what depends on it
+- `volume_regions`: `path` goes from brick to brick of 8 by 8 by 8 cells. The way may be a little dearer, but it is found
+  much faster if it is long. After a change nothing has to be called
+- `cell_at`, `center`: from points of the world to cells and back; `link` as on a grid
+
+## A planet: `use navigation/sphere`, `navigation/sphere_route`
+
+```fledge
+use navigation/flock
+use navigation/sphere
+use navigation/sphere_route
+
+fn main() {
+	if let s = sphere.sphere(32) {
+		let from = sphere.cell_at(s, flock.vec(1.0, 0.0, 0.2))
+		let to = sphere.cell_at(s, flock.vec(-1.0, 0.5, 0.0))
+		s.grid.cost[sphere.cell_at(s, flock.vec(0.0, 1.0, 0.0))] = 0
+		if let p = sphere.path(s, from, to, 1000000) {
+			let r = sphere_route.route(s, sphere.pull(s, p, 64), 0.05)
+			let how = sphere_route.rules(s, 1.0)
+			var agent = r.start
+			var progress = 0.0
+			for i in 0..1000 {
+				let f = sphere_route.follow(r, agent, progress, how)
+				if f.arrived { break }
+				progress = f.progress
+				agent = sphere_route.moved(agent, f.heading, 0.01)
+			}
+			print(sphere.cell_at(s, agent)==to)
+		}
+	}
+}
+```
+
+- `sphere(n)` has 10*n*n+2 cells, hexagons and twelve pentagons of nearly the same size. `s.grid.cost` has their costs,
+  0 is blocked; links are added to `s.grid`
+- `path`, `distances`, `next`, `sight`, `pull`: as on a grid; `walk` gives the cells on the shortest arc. `levels` and
+  `far_path` find long ways faster, call `refresh` after a change
+- `sphere_route`: `route` makes round turns of a radius where there is space, `at` gives a place on it, `follow` tells an
+  agent where to go next and when it is lost, has arrived or can take a link
 
 ## Crowds: `use navigation/crowd`
 

@@ -1,0 +1,643 @@
+// Ways through free space in three dimensions: `use navigation/volume`. The space is made of cells and stored in
+// bricks of 8 by 8 by 8, only where something is, so it can be very large. An agent goes to one of the 26 neighbours
+// of a cell: this costs 10, 14 or 17 over a side, an edge or a corner. A step over an edge or a corner needs the cells
+// beside it along each axis free. Links join any two cells. Only whole numbers: results are the same on every machine.
+use collections
+use flock
+
+const MOST = 1048576 // cells along each axis
+const BRICK = 8
+
+value struct Cell {
+	x, y, z: int
+}
+
+fn cell(x, y, z: int) -> Cell {
+	return Cell { x: x, y: y, z: z }
+}
+
+value struct Link {
+	from, to: Cell
+	cost: long // from 1 to 1,000,000,000
+	both_ways: bool
+}
+
+value struct _Edge {
+	from, to: Cell
+	cost: long
+	link: int
+}
+
+struct _Brick {
+	bits: [u64] // for each z the blocked cells, bit y*8+x
+	count: int // blocked cells
+	version: int // of the space when it changed last
+}
+
+struct Space {
+	width, height, depth: int // cells along x, y and z
+	filled: bool // whether cells that were never set are blocked
+	version: int // grows with every change of a cell
+	links: [Link]
+	open: [bool] // of each link
+	_bricks: {long: _Brick}
+	_edges: [_Edge]
+	_out: {long: [int]}
+	_into: {long: [int]}
+}
+
+// A space without obstacles, or if `filled` one that is blocked everywhere. None if a size is not from 1 to MOST.
+fn space(width, height, depth: int, filled: bool) -> Space? {
+	if min(min(width, height), depth)<1||max(max(width, height), depth)>MOST { return none }
+	return Space { width: width, height: height, depth: depth, filled: filled, version: 0, links: [], open: [], _bricks: {}, _edges: [], _out: {}, _into: {} }
+}
+
+fn inside(s: Space, c: Cell) -> bool {
+	return c.x>=0&&c.y>=0&&c.z>=0&&c.x<s.width&&c.y<s.height&&c.z<s.depth
+}
+
+// Sorts by x, then y, then z.
+fn _key(c: Cell) -> long {
+	return long(c.x)<<40|long(c.y)<<20|c.z
+}
+
+fn _cell(key: long) -> Cell {
+	return Cell { x: int(key>>40), y: int(key>>20&0xFFFFF), z: int(key&0xFFFFF) }
+}
+
+fn _brick(c: Cell) -> long {
+	return long(c.x>>3)<<40|long(c.y>>3)<<20|c.z>>3
+}
+
+fn _bit(c: Cell) -> int {
+	return (c.y&7)*8+(c.x&7)
+}
+
+// Cells outside of the space are blocked.
+fn blocked(s: Space, c: Cell) -> bool {
+	if !inside(s, c) { return true }
+	let k = _brick(c)
+	if !has(s._bricks, k) { return s.filled }
+	return s._bricks[k].bits[c.z&7]>>_bit(c)&1!=0
+}
+
+// Blocks or frees a cell. Cells outside of the space do not count.
+fn set(s: Space, c: Cell, blocks: bool) {
+	if inside(s, c)&&blocked(s, c)!=blocks {
+		s.version += 1
+		_flip(s, c)
+	}
+}
+
+fn _flip(s: Space, c: Cell) {
+	let k = _brick(c)
+	if !has(s._bricks, k) {
+		if s.filled {
+			s._bricks[k] = _Brick { bits: array(BRICK, 0xFFFFFFFFFFFFFFFF), count: 512, version: 0 }
+		} else {
+			s._bricks[k] = _Brick { bits: array(BRICK, 0), count: 0, version: 0 }
+		}
+	}
+	let b = s._bricks[k]
+	b.count += 1-2*int(b.bits[c.z&7]>>_bit(c)&1)
+	b.bits[c.z&7] = b.bits[c.z&7]^u64(1)<<_bit(c)
+	b.version = s.version
+}
+
+// Blocks or frees all cells from `low` to `high`, both included.
+fn set_box(s: Space, low, high: Cell, blocks: bool) {
+	s.version += 1
+	for x in max(low.x, 0)..min(high.x+1, s.width) {
+		for y in max(low.y, 0)..min(high.y+1, s.height) {
+			for z in max(low.z, 0)..min(high.z+1, s.depth) {
+				if blocked(s, cell(x, y, z))!=blocks { _flip(s, cell(x, y, z)) }
+			}
+		}
+	}
+}
+
+// The cell at a point of the world, if cell 0, 0, 0 starts at `origin` and a side of a cell is `size` long. It may be
+// outside of the space.
+fn cell_at(origin: flock.Vec, size: f64, p: flock.Vec) -> Cell {
+	return cell(_whole((p.x-origin.x)/size), _whole((p.y-origin.y)/size), _whole((p.z-origin.z)/size))
+}
+
+fn _whole(x: f64) -> int {
+	return int(floor(min(max(x, -1000000000.0), 1000000000.0)))
+}
+
+fn center(origin: flock.Vec, size: f64, c: Cell) -> flock.Vec {
+	return flock.vec(origin.x+size*(f64(c.x)+0.5), origin.y+size*(f64(c.y)+0.5), origin.z+size*(f64(c.z)+0.5))
+}
+
+// Adds a link and gives its number; none if it is not valid. Close it with `s.open[number] = false`.
+fn link(s: Space, l: Link) -> int? {
+	if !inside(s, l.from)||!inside(s, l.to)||_key(l.from)==_key(l.to)||l.cost<1||l.cost>1000000000 { return none }
+	let n = len(s.links)
+	push(s.links, l)
+	push(s.open, true)
+	_join(s, _Edge { from: l.from, to: l.to, cost: l.cost, link: n })
+	if l.both_ways { _join(s, _Edge { from: l.to, to: l.from, cost: l.cost, link: n }) }
+	return n
+}
+
+fn _join(s: Space, e: _Edge) {
+	let a = _key(e.from)
+	let b = _key(e.to)
+	if !has(s._out, a) { s._out[a] = [] }
+	if !has(s._into, b) { s._into[b] = [] }
+	push(s._out[a], len(s._edges))
+	push(s._into[b], len(s._edges))
+	push(s._edges, e)
+}
+
+fn _none() -> [int] {
+	return []
+}
+
+fn _leaving(s: Space, key: long) -> [int] {
+	if len(s._edges)==0||!has(s._out, key) { return _none() }
+	return s._out[key]
+}
+
+fn _entering(s: Space, key: long) -> [int] {
+	if len(s._edges)==0||!has(s._into, key) { return _none() }
+	return s._into[key]
+}
+
+// ---- Steps ----
+
+// The neighbour k, from 0 to 25: by z, then y, then x.
+fn _side(c: Cell, k: int) -> Cell {
+	let i = k+int(k>=13)
+	return cell(c.x+i%3-1, c.y+i/3%3-1, c.z+i/9-1)
+}
+
+fn _step_cost(a, b: Cell) -> long {
+	let n = int(a.x!=b.x)+int(a.y!=b.y)+int(a.z!=b.z)
+	if n==1 { return 10 }
+	if n==2 { return 14 }
+	return 17
+}
+
+// Whether an agent can go from a cell to a neighbour. The way back may be closed at a corner.
+fn can_step(s: Space, a, b: Cell) -> bool {
+	if blocked(s, b) { return false }
+	if int(a.x!=b.x)+int(a.y!=b.y)+int(a.z!=b.z)<2 { return true }
+	return (a.x==b.x||!blocked(s, cell(b.x, a.y, a.z)))&&(a.y==b.y||!blocked(s, cell(a.x, b.y, a.z)))&&(a.z==b.z||!blocked(s, cell(a.x, a.y, b.z)))
+}
+
+// The blocked cells among the 27 around a cell: bit 13 is the cell, a step along x moves by 1, along y by 3, along z by 9.
+fn _around(s: Space, c: Cell) -> int {
+	let x = c.x&7
+	let y = c.y&7
+	let z = c.z&7
+	var all = 0
+	if x>0&&y>0&&z>0&&x<7&&y<7&&z<7&&c.x+1<s.width&&c.y+1<s.height&&c.z+1<s.depth {
+		let k = _brick(c)
+		if !has(s._bricks, k) { return 0x7FFFFFF*int(s.filled) }
+		let b = s._bricks[k]
+		for i in 0..3 {
+			let layer = b.bits[z+i-1]>>(y-1)*8+x-1
+			all |= int(layer&7|layer>>5&56|layer>>10&448)<<9*i
+		}
+		return all
+	}
+	for i in 0..27 {
+		if blocked(s, cell(c.x+i%3-1, c.y+i/3%3-1, c.z+i/9-1)) { all |= 1<<i }
+	}
+	return all
+}
+
+// For each neighbour the cells among those 27 that must be free for a step to it, or with `back` for a step from it.
+fn _needs(back: bool) -> [int] {
+	let out: [int] = []
+	for k in 0..26 {
+		let to = k+int(k>=13)
+		let x = to%3-1
+		let y = to/3%3-1
+		let z = to/9-1
+		var need = 1<<13|1<<to
+		if int(x!=0)+int(y!=0)+int(z!=0)>1 {
+			// from the center, or from the neighbour towards it
+			let from = 13*int(!back)+to*int(back)
+			let sign = 1-2*int(back)
+			if x!=0 { need |= 1<<from+sign*x }
+			if y!=0 { need |= 1<<from+3*sign*y }
+			if z!=0 { need |= 1<<from+9*sign*z }
+		}
+		push(out, need)
+	}
+	return out
+}
+
+// The cost between two cells without obstacles.
+fn _open_cost(a, b: Cell) -> long {
+	let x = abs(a.x-b.x)
+	let y = abs(a.y-b.y)
+	let z = abs(a.z-b.z)
+	let most = max(max(x, y), z)
+	let least = min(min(x, y), z)
+	return 10*long(most)+4*long(x+y+z-most-least)+3*long(least)
+}
+
+// 10 times the straight distance, rounded down.
+fn _air(a, b: Cell) -> long {
+	let x = long(a.x-b.x)
+	let y = long(a.y-b.y)
+	let z = long(a.z-b.z)
+	return long(sqrt(f64(100*(x*x+y*y+z*z))))
+}
+
+// ---- A bound for the cost that is left, also with links ----
+
+struct _Bound {
+	goal: Cell
+	straight: bool
+	rest: [long] // from the start of each edge to the goal
+}
+
+fn _metric(straight: bool, a, b: Cell) -> long {
+	if straight { return _air(a, b) }
+	return _open_cost(a, b)
+}
+
+fn _bound(s: Space, goal: Cell, straight: bool) -> _Bound {
+	let e = s._edges
+	let rest = map(e, x => x.cost+_metric(straight, x.to, goal))
+	let done = array(len(rest), false)
+	for round in 0..len(rest) {
+		var u = -1
+		for i in 0..len(rest) {
+			if !done[i]&&(u<0||rest[i]<rest[u]) { u = i }
+		}
+		done[u] = true
+		for i in 0..len(rest) {
+			if !done[i] { rest[i] = min(rest[i], e[i].cost+_metric(straight, e[i].to, e[u].from)+rest[u]) }
+		}
+	}
+	return _Bound { goal: goal, straight: straight, rest: rest }
+}
+
+fn _left(s: Space, b: _Bound, c: Cell) -> long {
+	var h = _metric(b.straight, c, b.goal)
+	for i in 0..len(b.rest) { h = min(h, _metric(b.straight, c, s._edges[i].from)+b.rest[i]) }
+	return h
+}
+
+// ---- Straight lines ----
+
+struct _Line {
+	from: [int]
+	sign: [int]
+	far: [long] // cells to go along each axis
+	gone: [long]
+}
+
+fn _at(l: _Line) -> Cell {
+	return cell(l.from[0]+l.sign[0]*int(l.gone[0]), l.from[1]+l.sign[1]*int(l.gone[1]), l.from[2]+l.sign[2]*int(l.gone[2]))
+}
+
+// Whether an agent can go in a straight line from the center of a cell to that of another one. The way back may be
+// closed at a corner.
+fn sight(s: Space, a, b: Cell) -> bool {
+	if blocked(s, a)||blocked(s, b) { return false }
+	let d = [b.x-a.x, b.y-a.y, b.z-a.z]
+	let l = _Line { from: [a.x, a.y, a.z], sign: map(d, x => 1-2*int(x<0)), far: map(d, x => long(abs(x))), gone: [0, 0, 0] }
+	while l.gone[0]<l.far[0]||l.gone[1]<l.far[1]||l.gone[2]<l.far[2] {
+		if _empty(s, _at(l))&&_cross(s, l) { return true }
+		// the line crosses the side that comes first, or an edge or corner if several come together
+		var k = -1
+		for i in 0..3 {
+			if l.gone[i]<l.far[i]&&(k<0||(2*l.gone[i]+1)*l.far[k]<(2*l.gone[k]+1)*l.far[i]) { k = i }
+		}
+		let c = _at(l)
+		let first = 2*l.gone[k]+1
+		for i in 0..3 {
+			if l.gone[i]<l.far[i]&&(2*l.gone[i]+1)*l.far[k]==first*l.far[i] { l.gone[i] += 1 }
+		}
+		if !can_step(s, c, _at(l)) { return false }
+	}
+	return true
+}
+
+// Whether the brick of a cell has no blocked cells.
+fn _empty(s: Space, c: Cell) -> bool {
+	let k = _brick(c)
+	if has(s._bricks, k) { return s._bricks[k].count==0 }
+	return !s.filled
+}
+
+// Follows the line to the last cell in this brick; true if it ends there.
+fn _cross(s: Space, l: _Line) -> bool {
+	let c = _at(l)
+	let at = [c.x, c.y, c.z]
+	let size = [s.width, s.height, s.depth]
+	let out: [long] = [0, 0, 0] // the crossing on each axis that leaves the brick
+	var k = -1
+	for i in 0..3 {
+		if l.far[i]==0 { continue }
+		if l.sign[i]>0 {
+			out[i] = l.gone[i]+min((at[i]|7)+1, size[i])-at[i]
+		} else {
+			out[i] = l.gone[i]+(at[i]&7)+1
+		}
+		if out[i]<=l.far[i]&&(k<0||(2*out[i]-1)*l.far[k]<(2*out[k]-1)*l.far[i]) { k = i }
+	}
+	if k<0 { return true }
+	for i in 0..3 {
+		if i==k {
+			l.gone[i] = out[i]-1
+		} else if l.far[i]>0 {
+			l.gone[i] = min(l.far[i], ((2*out[k]-1)*l.far[i]+l.far[k]-1)/(2*l.far[k]))
+		}
+	}
+	return false
+}
+
+// ---- Searches ----
+
+struct Path {
+	cells: [Cell] // from the start on
+	links: [int] // for each cell the link that leads to it, or -1
+	cost: long
+	reached: bool // false: it leads only to the cell nearest to the goal that the search looked at
+	looked: int
+}
+
+struct _Node {
+	key: long
+	cost: long
+	from: int
+	edge: int // that led here, or -1
+	done: bool
+}
+
+struct _Search {
+	nodes: [_Node]
+	number: {long: int}
+	open: collections.Heap[u128]
+}
+
+const _DEAREST: long = 4294967295
+
+// Sorts by two costs, then by cell.
+fn _entry(first, second, key: long) -> u128 {
+	return u128(u64(first))<<96|u128(u64(second))<<64|u128(u64(key))
+}
+
+fn _node(s: _Search, key: long) -> int {
+	if has(s.number, key) { return s.number[key] }
+	s.number[key] = len(s.nodes)
+	push(s.nodes, _Node { key: key, cost: _DEAREST, from: -1, edge: -1, done: false })
+	return len(s.nodes)-1
+}
+
+fn _begin(start: Cell) -> _Search {
+	let q = _Search { nodes: [], number: {}, open: collections.heap[u128]() }
+	q.nodes[_node(q, _key(start))].cost = 0
+	return q
+}
+
+fn _trace(s: Space, q: _Search, end: int, reached: bool, looked: int) -> Path {
+	let p = Path { cells: [], links: [], cost: q.nodes[end].cost, reached: reached, looked: looked }
+	var i = end
+	while i>=0 {
+		let n = q.nodes[i]
+		push(p.cells, _cell(n.key))
+		if n.edge>=0 {
+			push(p.links, s._edges[n.edge].link)
+		} else {
+			push(p.links, -1)
+		}
+		i = n.from
+	}
+	reverse(p.cells)
+	reverse(p.links)
+	return p
+}
+
+// The cheapest way from cell to cell. After `most` cells, or if there is no way, it gives the way to the nearest cell
+// it has looked at. None if start or goal is blocked.
+fn path(s: Space, start, goal: Cell, most: int) -> Path? {
+	if blocked(s, start)||blocked(s, goal) { return none }
+	let bound = _bound(s, goal, false)
+	let q = _begin(start)
+	var near = 0
+	var near_left = _left(s, bound, start)
+	var looked = 0
+	push(q.open, _entry(near_left, 0, _key(start)))
+	while len(q.open)>0 {
+		let e = pop(q.open)??0
+		let key = long(u64(e))
+		let i = q.number[key]
+		let n = q.nodes[i]
+		if n.cost!=long(u64(e>>64)&0xFFFFFFFF) { continue }
+		if key==_key(goal) { return _trace(s, q, i, true, looked) }
+		looked += 1
+		if looked>most { break }
+		let c = _cell(key)
+		let left = long(u64(e>>96))-n.cost
+		if left<near_left||left==near_left&&key<q.nodes[near].key {
+			near = i
+			near_left = left
+		}
+		for k in 0..26 {
+			let to = _side(c, k)
+			if can_step(s, c, to) { _reach(s, q, bound, to, n.cost+_step_cost(c, to), i, -1) }
+		}
+		for j in _leaving(s, key) {
+			let x = s._edges[j]
+			if s.open[x.link]&&!blocked(s, x.to) { _reach(s, q, bound, x.to, n.cost+x.cost, i, j) }
+		}
+	}
+	return _trace(s, q, near, false, looked)
+}
+
+fn _reach(s: Space, q: _Search, bound: _Bound, c: Cell, cost: long, from, edge: int) {
+	let n = q.nodes[_node(q, _key(c))]
+	let all = cost+_left(s, bound, c)
+	if cost>=n.cost||all>=_DEAREST { return }
+	n.cost = cost
+	n.from = from
+	n.edge = edge
+	push(q.open, _entry(all, cost, n.key))
+}
+
+// A short way with turns at any angle (Theta*); `cells` are the turns. Each is in sight of the one before or behind a
+// link. The cost of a line is 10 times its length, rounded down. `lazy` looks for obstacles less often and is mostly
+// faster, the way may be a little longer. `most` and the result are as for `path`.
+fn free_path(s: Space, start, goal: Cell, most: int, lazy: bool) -> Path? {
+	if blocked(s, start)||blocked(s, goal) { return none }
+	let bound = _bound(s, goal, true)
+	let q = _begin(start)
+	var near = 0
+	var near_left = _left(s, bound, start)
+	var looked = 0
+	push(q.open, _entry(near_left, near_left, _key(start)))
+	while len(q.open)>0 {
+		let e = pop(q.open)??0
+		let key = long(u64(e))
+		let left = long(u64(e>>64)&0xFFFFFFFF)
+		let i = q.number[key]
+		let n = q.nodes[i]
+		if n.done||long(u64(e>>96))!=n.cost+left { continue }
+		let c = _cell(key)
+		if lazy&&i>0&&n.edge<0&&!sight(s, _cell(q.nodes[n.from].key), c) { _repair(s, q, n) }
+		n.done = true
+		if key==_key(goal) { return _trace(s, q, i, true, looked) }
+		if looked>=most { break }
+		looked += 1
+		if left<near_left||left==near_left&&key<q.nodes[near].key {
+			near = i
+			near_left = left
+		}
+		var from = i // where a line to the neighbours may start
+		if n.edge<0&&n.from>=0 { from = n.from }
+		let turn = _cell(q.nodes[from].key)
+		for k in 0..26 {
+			let to = _side(c, k)
+			if !can_step(s, c, to)||_done(q, to) { continue }
+			var p = i
+			if from!=i&&(lazy||sight(s, turn, to)) { p = from }
+			_offer(s, q, bound, to, q.nodes[p].cost+_air(_cell(q.nodes[p].key), to), p, -1)
+		}
+		for j in _leaving(s, key) {
+			let x = s._edges[j]
+			if s.open[x.link]&&!blocked(s, x.to)&&!_done(q, x.to) { _offer(s, q, bound, x.to, n.cost+x.cost, i, j) }
+		}
+	}
+	return _trace(s, q, near, false, looked)
+}
+
+fn _done(q: _Search, c: Cell) -> bool {
+	let k = _key(c)
+	return has(q.number, k)&&q.nodes[q.number[k]].done
+}
+
+fn _offer(s: Space, q: _Search, bound: _Bound, c: Cell, cost: long, from, edge: int) {
+	let n = q.nodes[_node(q, _key(c))]
+	let left = _left(s, bound, c)
+	if cost>=n.cost||cost+left>=_DEAREST { return }
+	n.cost = cost
+	n.from = from
+	n.edge = edge
+	push(q.open, _entry(cost+left, left, n.key))
+}
+
+// The cell is not in sight of the turn before it: reaches it from the best neighbour instead.
+fn _repair(s: Space, q: _Search, n: _Node) {
+	let c = _cell(n.key)
+	n.cost = _DEAREST
+	for k in 0..26 {
+		let from = _side(c, k)
+		if !inside(s, from)||!_done(q, from)||!can_step(s, from, c) { continue }
+		let i = q.number[_key(from)]
+		if q.nodes[i].cost+_step_cost(from, c)<n.cost {
+			n.cost = q.nodes[i].cost+_step_cost(from, c)
+			n.from = i
+			n.edge = -1
+		}
+	}
+	for j in _entering(s, n.key) {
+		let x = s._edges[j]
+		if !s.open[x.link]||!_done(q, x.from) { continue }
+		let i = q.number[_key(x.from)]
+		if q.nodes[i].cost+x.cost<n.cost {
+			n.cost = q.nodes[i].cost+x.cost
+			n.from = i
+			n.edge = j
+		}
+	}
+}
+
+// Leaves out the cells of a way that are not needed to see from one to the next; looks at most `most` cells ahead.
+// The ends of links stay.
+fn pull(s: Space, p: Path, most: int) -> Path {
+	let out = Path { cells: [p.cells[0]], links: [-1], cost: 0, reached: p.reached, looked: p.looked }
+	var i = 0
+	while i<len(p.cells)-1 {
+		var j = i+1
+		if p.links[j]<0 {
+			var end = j
+			while end+1<len(p.cells)&&end-i<most&&p.links[end+1]<0 { end += 1 }
+			while end>j&&!sight(s, p.cells[i], p.cells[end]) { end -= 1 }
+			j = end
+			out.cost += _air(p.cells[i], p.cells[j])
+		} else {
+			out.cost += s.links[p.links[j]].cost
+		}
+		push(out.cells, p.cells[j])
+		push(out.links, p.links[j])
+		i = j
+	}
+	return out
+}
+
+// ---- Tests ----
+
+fn _text(p: Path?) -> str {
+	if let w = p { return join(map(w.cells, c => $"{c.x},{c.y},{c.z}"), " ")+$" cost {w.cost}" }
+	return "none"
+}
+
+test "a wall with a hole" {
+	let s = space(20, 20, 20, false)?
+	set_box(s, cell(10, 0, 0), cell(10, 19, 19), true)
+	let a = cell(2, 5, 5)
+	let b = cell(18, 5, 5)
+	assert !(path(s, a, b, 100000)?).reached&&!sight(s, a, b)
+	set(s, cell(10, 9, 5), false)
+	let p = path(s, a, b, 100000)?
+	assert p.reached&&p.cost==160+8*4
+	assert !(path(s, a, b, 5)?).reached
+	for lazy in [false, true] {
+		let f = free_path(s, a, b, 100000, lazy)?
+		assert f.reached&&f.cost<p.cost&&len(f.cells)<6
+	}
+	assert len(pull(s, p, 100).cells)<len(p.cells)&&pull(s, p, 100).cost<=p.cost&&len(pull(s, p, 1).cells)==len(p.cells)
+	let n = link(s, Link { from: cell(2, 5, 6), to: cell(18, 5, 6), cost: 7, both_ways: false })?
+	assert _text(path(s, a, b, 100000))=="2,5,5 2,5,6 18,5,6 18,5,5 cost 27"
+	assert _text(free_path(s, a, b, 100000, false))=="2,5,5 2,5,6 18,5,6 18,5,5 cost 27"
+	assert (path(s, b, a, 100000)?).cost==p.cost
+	s.open[n] = false
+	assert (path(s, a, b, 100000)?).cost==p.cost
+}
+
+test "large spaces" {
+	let s = space(100000, 100000, 100000, false)?
+	let a = cell(0, 0, 0)
+	let b = cell(99999, 70001, 5)
+	assert sight(s, a, b)&&sight(s, b, a)&&_text(free_path(s, a, b, 0, false))=="0,0,0 cost 0"
+	set(s, cell(50000, 35001, 3), true)
+	assert blocked(s, cell(50000, 35001, 3))&&blocked(s, cell(-1, 0, 0))&&!blocked(s, a)
+	let rock = space(100, 100, 100, true)?
+	set_box(rock, cell(5, 5, 5), cell(90, 6, 6), false)
+	assert sight(rock, cell(5, 5, 5), cell(90, 6, 6))&&!sight(rock, cell(5, 5, 5), cell(5, 7, 5))
+	assert (path(rock, cell(5, 5, 5), cell(90, 5, 5), 1000)?).cost==850
+	assert space(0, 1, 1, false)==none&&space(1, 1, MOST+1, false)==none
+	assert path(rock, cell(5, 5, 5), cell(0, 0, 0), 10)==none
+}
+
+test "the cells around a cell" {
+	let s = space(12, 12, 12, true)?
+	for i in 0..1728 {
+		if i*7919%11>3 { set(s, cell(i%12, i/12%12, i/144), false) }
+	}
+	let need = _needs(false)
+	let back = _needs(true)
+	for i in 0..1728 {
+		let c = cell(i%12, i/12%12, i/144)
+		let m = _around(s, c)
+		for k in 0..26 {
+			let to = _side(c, k)
+			assert (m&need[k]==0)==(!blocked(s, c)&&can_step(s, c, to))&&(m&back[k]==0)==(!blocked(s, c)&&!blocked(s, to)&&can_step(s, to, c))
+		}
+	}
+}
+
+test "points of the world" {
+	let o = flock.vec(-4.0, 0.0, 2.0)
+	let c = cell_at(o, 0.5, flock.vec(-3.8, 0.6, 5.0))
+	assert c.x==0&&c.y==1&&c.z==6&&center(o, 0.5, c).y==0.75
+}

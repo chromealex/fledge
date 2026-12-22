@@ -50,8 +50,8 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_side_enter", &[I], None), ("tn_side_exit", &[I], None), ("tn_side_drop", &[I], None), ("tn_use", &[I], None), ("tn_unuse", &[I], None),
     ("tn_keep_str", &[I, I], Some(I)), ("tn_append_in", &[I, I, I, I], Some(I)), ("tn_grow_in", &[I, I, I], None),
     ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_enter_ks", &[I, I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None), ("tn_map_del_drop", &[I, I, I, I, I], None),
-    ("tn_keep_new", &[I, I], Some(I)), ("tn_keep_made", &[I, I, I], Some(I)), ("tn_map_put_drop", &[I, I, I, I, I], Some(I)), ("tn_map_new_in", &[I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
-    ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_objc_pool", &[], None), ("tn_objc_take", &[I, I], Some(I)), ("tn_cb_frees", &[I], None), ("tn_cb_hold", &[I, I], None), ("tn_cb_began", &[I], None), ("tn_keep_obj", &[I, I], Some(I)), ("tn_keep_handle", &[I, I], Some(I)),
+    ("tn_keep_new", &[I, I], Some(I)), ("tn_keep_ks", &[I, I], Some(I)), ("tn_keep_made", &[I, I, I], Some(I)), ("tn_map_put_drop", &[I, I, I, I, I], Some(I)), ("tn_map_new_in", &[I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
+    ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_objc_pool", &[], None), ("tn_objc_loop", &[], Some(I)), ("tn_objc_round", &[I, I], None), ("tn_objc_take", &[I, I], Some(I)), ("tn_cb_frees", &[I], None), ("tn_cb_hold", &[I, I], None), ("tn_cb_began", &[I], None), ("tn_keep_obj", &[I, I], Some(I)), ("tn_keep_handle", &[I, I], Some(I)),
     ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_set_d", &[I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
     ("tn_del_in", &[], Some(I)), ("tn_del_out", &[I], None), ("tn_del_round", &[I], None), ("tn_del_new", &[I, I, I], Some(I)),
     ("tn_del", &[I, I, I, I], None), ("tn_del_opt", &[I, I, I, I], None), ("tn_some", &[I, I, I], Some(I)),
@@ -441,7 +441,7 @@ fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> 
             ctx.clear();
             ctx.func.signature = sig(env.isa, p, &p.funcs[i]);
             let b = FunctionBuilder::new(&mut ctx.func, &mut fb);
-            let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: own::plan(p, &env.facts, &p.funcs[i], i).hot(env.hot.is_some()), svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, ksd: None, pools: HashSet::new(), regions: HashMap::new(), open: vec![], rp: None, rmain: false };
+            let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: own::plan(p, &env.facts, &p.funcs[i], i).hot(env.hot.is_some()), svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, ksd: None, pools: HashMap::new(), regions: HashMap::new(), open: vec![], rp: None, rmain: false };
             g.func(&p.funcs[i], env.facts.tidy[i]);
             let plain = g.data.is_empty() && g.mark.is_none() && g.keep.loops.is_empty();
             g.b.finalize(env.isa.frontend_config());
@@ -575,7 +575,7 @@ fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut Fu
     ctx.clear();
     ctx.func.signature = sig(env.isa, p, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
-    let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f, i).hot(env.hot.is_some()) }, svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, ksd: None, pools: HashSet::new(), regions: HashMap::new(), open: vec![], rp: None, rmain: false };
+    let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], counters: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f, i).hot(env.hot.is_some()) }, svs: HashMap::new(), sides: vec![], keep_to: None, ks: None, ksd: None, pools: HashMap::new(), regions: HashMap::new(), open: vec![], rp: None, rmain: false };
     if f.ext.is_some() {
         g.wrapper(i);
     } else {
@@ -815,7 +815,7 @@ struct G<'b, 'a> {
     /// with `ks`, when this function may free there (`Keep::kdrops`): the caller lets it
     ksd: Option<Variable>,
     /// marks of loops whose rounds get an autorelease pool (objc.id, spec/modules/objc.md)
-    pools: HashSet<Value>,
+    pools: HashMap<Value, (Value, Value)>,
     /// In a program with `delete` (src/delete.rs): the region (tn_del_in) of each mark, and those of the loops around
     /// this place, the outermost first
     regions: HashMap<Value, Value>,
@@ -979,12 +979,22 @@ impl<'a> G<'_, 'a> {
         let f = &self.p.funcs[i];
         let entry = self.entry();
         let a = self.b.block_params(entry).to_vec();
+        if f.ext.as_ref().is_some_and(|x| x.by_value) {
+            let r = self.c_struct(i, &a, &vec![ANY; a.len()], f.sp.line);
+            self.b.ins().return_(&r);
+            return;
+        }
         let r = self.c_call(i, &a, &vec![ANY; a.len()], f.sp.line);
         self.b.ins().return_(&r.into_iter().collect::<Vec<_>>());
     }
     /// Call the C function of `extern fn` number `i` with Fledge values `a`, whose ranges are `rg`.
     fn c_call(&mut self, i: usize, a: &[Value], rg: &[Rg], line: usize) -> Option<Value> {
         let x = self.p.funcs[i].ext.as_ref().unwrap();
+        let c = self.c_args(x, a, rg, line);
+        self.c_call_rest(i, c)
+    }
+    /// The values that C gets for Fledge values `a` (ranges `rg`) of the parameters of `x`.
+    fn c_args(&mut self, x: &Ext, a: &[Value], rg: &[Rg], line: usize) -> Vec<Value> {
         let mut c = Vec::with_capacity(a.len());
         for (k, t) in x.params.iter().enumerate() {
             let v = a[k];
@@ -1005,6 +1015,86 @@ impl<'a> G<'_, 'a> {
                 _ => v,
             });
         }
+        c
+    }
+    /// The C function of `extern fn` `i`, which returns a struct by value (src/cret.rs): the leaves of the Fledge
+    /// value struct, or the address of a new struct in the current region.
+    fn c_struct(&mut self, i: usize, a: &[Value], rg: &[Rg], line: usize) -> Vec<Value> {
+        use crate::cret::{class, layout, Abi, Ret};
+        let x = self.p.funcs[i].ext.as_ref().unwrap();
+        let Ty::Struct(s) = x.ret else { unreachable!() };
+        let mut c = self.c_args(x, a, rg, line);
+        let triple = self.env.isa.triple().to_string();
+        let abi = if triple.starts_with("aarch64") || triple.starts_with("arm64") {
+            Abi::Arm64
+        } else if triple.contains("windows") {
+            Abi::Win64
+        } else {
+            Abi::SysV64
+        };
+        let cs = layout(self.p, s);
+        let ret = class(&cs, abi);
+        let words = match &ret {
+            Ret::Words(w) => w.len() as i64,
+            Ret::Hfa(..) => 4,
+            Ret::Mem => 0,
+        };
+        let size = cs.size.max(words * 8).max(8) as u32;
+        let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, size, 3));
+        let buf = self.b.ins().stack_addr(I, slot, 0);
+        let mut mine = c_sig(self.env.isa, x);
+        mine.returns.clear();
+        match &ret {
+            Ret::Words(w) => mine.returns.extend(w.iter().map(|f| AbiParam::new(if *f { F } else { I }))),
+            Ret::Hfa(t, n) => mine.returns.extend((0..*n).map(|_| AbiParam::new(ct(t)))),
+            Ret::Mem => {
+                mine.params.insert(0, AbiParam::special(I, cranelift::codegen::ir::ArgumentPurpose::StructReturn));
+                c.insert(0, buf);
+            }
+        }
+        let id = self.env.ext[i].unwrap();
+        let r = self.fref(id);
+        let at = self.b.ins().func_addr(I, r);
+        let sg = self.b.import_signature(mine);
+        let call = self.b.ins().call_indirect(sg, at, &c);
+        let rs = self.b.inst_results(call).to_vec();
+        // the registers into the buffer, laid out as the struct (an HFA keeps its values next to each other)
+        let step = match &ret {
+            Ret::Hfa(t, _) => t.size() as i32,
+            _ => 8,
+        };
+        for (k, v) in rs.into_iter().enumerate() {
+            self.b.ins().store(MemFlagsData::trusted(), v, buf, k as i32 * step);
+        }
+        let mut leaves = cs.leaves.iter().map(|(t, off)| self.get(Mem::Field, t, buf, *off as i32)).collect::<Vec<_>>().into_iter();
+        self.from_c(s, &mut leaves)
+    }
+    /// The Fledge value of struct `s` from its C leaves in order: the leaves of a value struct, else a new struct.
+    fn from_c(&mut self, s: usize, vs: &mut std::vec::IntoIter<Value>) -> Vec<Value> {
+        let of = &self.p.structs[s];
+        if self.p.is_value(&Ty::Struct(s)) {
+            let n = leaves(self.p, &Ty::Struct(s)).len();
+            return vs.take(n).collect();
+        }
+        let p = if let Some(off) = self.p.mark_at(s, true) {
+            let (side, off, kind) = (self.side(None), self.int(off), self.int(s as i64));
+            self.rt("tn_del_new", &[side, off, kind]).unwrap()
+        } else {
+            let n = self.int(of.vat.size.max(8));
+            self.alloc(n, None)
+        };
+        for (k, t) in of.tys.iter().enumerate() {
+            let v = match t {
+                Ty::Struct(j) => self.from_c(*j, vs),
+                _ => vec![vs.next().unwrap()],
+            };
+            self.put_at(Mem::Field, t, &v, p, of.vat.off[k]);
+        }
+        vec![p]
+    }
+    /// The call of `c_call` once C has its arguments `c`.
+    fn c_call_rest(&mut self, i: usize, c: Vec<Value>) -> Option<Value> {
+        let x = self.p.funcs[i].ext.as_ref().unwrap();
         if self.env.std[i] && crate::inline::libm(x) {
             match x.sym.as_str() {
                 "ceil" | "ceilf" => return Some(self.b.ins().ceil(c[0])),
@@ -1136,6 +1226,7 @@ impl<'a> G<'_, 'a> {
     /// For a loop that can free what each round made: the mark for `release` at the start of a round and after the loop
     /// The second value is the saved arena of a keep loop (own.rs), which `exit` leaves after the loop.
     fn cleaner(&mut self, s: &Stmt, cond: Option<&Expr>, body: &[Stmt]) -> (Option<Value>, Option<Value>) {
+        let pool = self.loop_pool(s, cond, body);
         if let Some(k) = self.keep.of_loop(s) {
             let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 128, 3)); // a tn_side
             let sv = self.b.ins().stack_addr(I, slot, 0);
@@ -1148,18 +1239,34 @@ impl<'a> G<'_, 'a> {
             self.svs.insert(k, sv);
             self.sides.push(sv);
             let m = self.loop_mark();
-            self.pool(m, cond, body);
+            self.pool(m, pool);
             return (m, Some(sv));
         }
         let split = matches!(&s.k, SK::Each(_, _, a, ..) if crate::own::lazy_split(a));
         let m = if self.env.facts.cleans_making(cond, body, split) { self.loop_mark() } else { None };
-        self.pool(m, cond, body);
+        self.pool(m, pool);
         (m, None)
     }
-    /// A loop that frees its rounds and takes Objective-C objects: an autorelease pool per round (see `round`)
-    fn pool(&mut self, mark: Option<Value>, cond: Option<&Expr>, body: &[Stmt]) {
-        if let Some(m) = mark.filter(|_| self.env.facts.objc_body(cond, body)) {
-            self.pools.insert(m);
+    /// A loop that frees its rounds and takes Objective-C objects: an autorelease pool in the region around it, made
+    /// before the side arena and the mark of the loop, and drained every 64 rounds (tn_objc_round, see `round`)
+    fn loop_pool(&mut self, s: &Stmt, cond: Option<&Expr>, body: &[Stmt]) -> Option<(Value, Value)> {
+        if !self.env.facts.objc_body(cond, body) {
+            return None;
+        }
+        let split = matches!(&s.k, SK::Each(_, _, a, ..) if crate::own::lazy_split(a));
+        if self.keep.of_loop(s).is_none() && !self.env.facts.cleans_making(cond, body, split) {
+            return None;
+        }
+        let rec = self.rt("tn_objc_loop", &[]).unwrap();
+        let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8, 3));
+        let n = self.b.ins().stack_addr(I, slot, 0);
+        let zero = self.b.ins().iconst(I, 0);
+        self.b.ins().store(MemFlagsData::trusted(), zero, n, 0);
+        Some((rec, n))
+    }
+    fn pool(&mut self, mark: Option<Value>, pool: Option<(Value, Value)>) {
+        if let (Some(m), Some(p)) = (mark, pool) {
+            self.pools.insert(m, p);
         }
     }
     /// Before a `return` inside keep loops (see the same in cgen.rs): a returned text is copied below them and they
@@ -1191,8 +1298,8 @@ impl<'a> G<'_, 'a> {
     /// The start of a round: what the last one made is freed, and a keep loop that frees reuses memory
     fn round(&mut self, s: &Stmt, mark: Option<Value>, sv: Option<Value>) {
         self.release(mark);
-        if mark.is_some_and(|m| self.pools.contains(&m)) {
-            self.rt("tn_objc_pool", &[]);
+        if let Some(&(rec, n)) = mark.and_then(|m| self.pools.get(&m)) {
+            self.rt("tn_objc_round", &[rec, n]);
         }
         let sv = sv.filter(|sv| self.svs.iter().any(|(k, v)| v == sv && self.keep.frees(Target::Loop(*k))));
         // and the keep loops around this one that free what its rounds replaced
@@ -1278,7 +1385,7 @@ impl<'a> G<'_, 'a> {
             }
             Some(t) if *ty == Ty::Str => {
                 let sv = self.sv(t);
-                self.rt(if self.keep.frees(t) { "tn_keep_new" } else { "tn_keep_str" }, &[v, sv]).unwrap()
+                self.rt(self.keep.text(t), &[v, sv]).unwrap()
             }
             _ => v,
         }
@@ -2810,6 +2917,11 @@ impl<'a> G<'_, 'a> {
                 self.vload(Mem::Item, ty, b, 0)
             }
             EK::Match(m) => self.matching(m, Some(&e.ty)),
+            EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].ext.as_ref().is_some_and(|x| x.by_value) => {
+                let a: Vec<Value> = args.iter().map(|x| self.expr(x)).collect();
+                let rg: Vec<Rg> = args.iter().map(|x| x.rg).collect();
+                self.c_struct(*f, &a, &rg, ln)
+            }
             EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name.starts_with("shader_copy_") => self.vexpr(&args[0]),
             // the copy of a value struct (values::copies): values are copies anyway
             EK::Call(_, _, args, Callee::Builtin(B::Copy)) => self.vexpr(&args[0]),
@@ -3213,6 +3325,11 @@ impl<'a> G<'_, 'a> {
                     self.put_at(Mem::Field, &of.tys[i], &v, p, of.vat.off[i]);
                 }
                 p
+            }
+            EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].ext.as_ref().is_some_and(|x| x.by_value) => {
+                let a: Vec<Value> = args.iter().map(|x| self.expr(x)).collect();
+                let rg: Vec<Rg> = args.iter().map(|x| x.rg).collect();
+                return Some(self.c_struct(*f, &a, &rg, ln)[0]);
             }
             EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].ext.is_some() => {
                 let a: Vec<Value> = args.iter().map(|x| self.expr(x)).collect();

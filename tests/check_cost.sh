@@ -91,6 +91,7 @@ for kind in plain inline index mixed; do
         [ -z "$old" ] || [ "$a" -lt "$old" ] && old=$a
         [ -z "$now" ] || [ "$b" -lt "$now" ] && now=$b
     done
+    echo "check_cost: \`$kind\` $old -> $now thousand instructions ($(((now * 1000 / old - 1000))) per mille)"
     if [ $((now * 100)) -gt $((old * (100 + most))) ]; then
         echo "FAIL check of the program \`$kind\`: $now thousand instructions, $((now * 100 / old - 100))% more than the $old of the reference $commit (at most $most% are allowed)"
         bad=1

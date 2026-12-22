@@ -298,15 +298,32 @@ _Bool fdg_postgres_closed(void *p, int64_t tx) {
     tn_work_closed(p, 0);
     return 1;
 }
+#ifdef _WIN32
+// A function of a library the process has loaded (as dlsym(RTLD_DEFAULT) elsewhere): native.rs loads the library by
+// its file name, which differs between builds of it (libsqlite3-0.dll, libpq.dll), so every loaded module is asked.
+__declspec(dllimport) BOOL WINAPI K32EnumProcessModules(HANDLE, HMODULE *, DWORD, DWORD *);
+static void *pg_any_fn(const char *name) {
+    HMODULE m[1024];
+    DWORD need = 0;
+    if (!K32EnumProcessModules(GetCurrentProcess(), m, sizeof m, &need)) return 0;
+    for (DWORD i = 0; i < need / sizeof *m && i < 1024; i++) {
+        FARPROC f = GetProcAddress(m[i], name);
+        if (f) return (void *)(uintptr_t)f;
+    }
+    return 0;
+}
+#endif
 // The work that opened the pool is over and did not close or keep it: as postgres.close (std/postgres.fdg) does. What
 // that work itself still has (a transaction a runtime error ended) is not waited for: it is over.
 static void pg_close_left(void *p, int64_t gen) {
     (void)gen;
     void (*finish)(void *) = 0;
-#ifndef _WIN32
+#ifdef _WIN32
+    *(void **)&finish = pg_any_fn("PQfinish");
+#else
     *(void **)&finish = dlsym(RTLD_DEFAULT, "PQfinish");
 #endif
-    if (!finish) return; // left open, as before (Windows)
+    if (!finish) return; // left open: no libpq loaded
     void *me = tn_work_now();
     pg_lock();
     pg_pool *s = pg_lookup(p);

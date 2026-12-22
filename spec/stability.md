@@ -51,7 +51,7 @@ What may change in 1.x even when stable:
 | `shaders` | experimental | GPU functions, vector and matrix types, targets |
 | `editors` | experimental | `fledge lsp`, the VS Code extension and the TextMate grammar |
 | `embedding` | experimental | libfledge C API (include/fledge.h) |
-| `export` | stable | `@export fn`, `@c struct`, `fledge build --lib`, debug libraries (FDG1031), `--prefix`; C ABI 1 is frozen for 1.x |
+| `export` | experimental | `@export fn`, `@c struct`, `fledge build --lib`, debug libraries (FDG1031), `--prefix`; the C ABI has a number, now 1 |
 | `memory` | experimental | how regions free memory; only "no collector, no pauses" is promised |
 | `values` | stable | what is shared and what is copied, the order of evaluation. Which structs are kept as values may change; results never depend on it |
 | `value struct` (in `values`) | experimental | structs that are copied |
@@ -99,7 +99,7 @@ What may change in 1.x even when stable:
 | `postgres` | experimental | |
 | `process` | experimental | `process.shell` needs `/bin/sh` |
 | `prop` | experimental | property tests: `prop.any(T)`, shrinking, `fledge test --seed`, `--cases`; `gen_` names are internal |
-| `random` | experimental | the sequence of a seed may change |
+| `random` | experimental | the sequence of a seed may change, not that of `pcg` and `derive_seed` |
 | `reflect` | experimental | type ids, field lists, binary encode and decode |
 | `regex` | experimental | |
 | `simd` | experimental | f64x2, f64x4, f32x4, f32x8, i64x2 and i32x4 with lanes as in spec/numbers.md |
@@ -133,6 +133,7 @@ Everywhere: the codes of errors keep their meaning, a change is in the CHANGELOG
 | `shaders` | built-in names, which targets a feature needs | one source for all targets; what a target cannot do is a compile error |
 | `editors` | features and settings of the extension | the language server speaks LSP |
 | `embedding` | functions and structs of include/fledge.h | a script cannot pass the limits of memory, steps and time that the host sets (a single built-in ends first) |
+| `export` | the C ABI of `@export`: a change gives it a new number (ABI 2), and Fledge changes it only with a reason | a library reports its ABI number, and a host that checks it stops instead of calling wrongly |
 | `memory` | when memory is freed, and how much is used | no collector, no pauses |
 | `delete` | what else it can free, what a use after it finds in `run` and in release builds | a use after it never corrupts memory; without it a program costs nothing more |
 | `value struct` (in `values`) | what a `value struct` may hold, and the warnings about copies | storing one makes a copy |

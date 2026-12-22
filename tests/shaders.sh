@@ -88,6 +88,10 @@ for f in "$here"/*.fdg; do
     fi
     if [ $metal = 1 ] && [ -f "$here/$n.gpu" ]; then
         python3 "$here/gpu.py" "$fledge" "$dir/metalrun" "$f" "$dir" || fail "gpu $n"
+        # tables of textures also as GPUs with argument buffers of tier 1 take them: NAME_direct, bound as textures
+        if grep -q '^table ' "$here/$n.gpu"; then
+            METALRUN_DIRECT=1 python3 "$here/gpu.py" "$fledge" "$dir/metalrun" "$f" "$dir" || fail "gpu $n, tables bound as textures"
+        fi
     fi
     # render samples also draw with WebGL2 in a headless Chromium, if there is one
     # (a sample that GLSL ES refuses is checked above to be refused)

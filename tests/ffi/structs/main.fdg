@@ -1,0 +1,70 @@
+// extern fn whose C function returns a struct by value (spec/modules/c.md), in each way the platforms return one
+use c
+link "vendor/structs.c"
+
+struct Div { quot: int, rem: int }
+struct Range { loc: u64, len: u64 }
+struct Size { w: f64, h: f64 }
+struct Point { x: f64, y: f64 }
+struct Rect { origin: Point, size: Size }
+struct DoubleLong { d: f64, n: long }
+struct LongDouble { n: long, d: f64 }
+struct Three { a: u64, b: u64, c: u64 }
+struct F2 { x: f32, y: f32 }
+struct F3 { x: f32, y: f32, z: f32 }
+struct Small { a: i8, ok: bool, b: u16, c: int }
+struct Handle { p: ptr, n: long }
+struct Six { a: long, b: long, c: long, d: long, e: long, f: long }
+struct FloatInt { f: f32, i: int }
+
+extern fn div2(a: int, b: int) -> Div
+extern fn range_of(loc: u64, len: u64) -> Range
+extern fn size_of(w: f64, h: f64) -> Size
+extern fn rect_of(x: f64, y: f64, w: f64, h: f64) -> Rect
+extern fn dl(d: f64, n: long) -> DoubleLong
+extern fn ld(n: long, d: f64) -> LongDouble
+extern fn three(a: u64) -> Three
+extern fn f2(x: f32) -> F2
+extern fn f3(x: f32) -> F3
+extern fn small(a: i8) -> Small
+extern fn handle(n: long) -> Handle
+extern fn six(a: long, k: f64, b: long, c: long, d: long, e: long, f: long) -> Six
+extern fn float_int(f: f32, i: int) -> FloatInt
+
+fn main() {
+	let d = div2(17, 5)
+	print($"{d.quot} {d.rem}")
+	let r = range_of(7, 42)
+	print($"{r.loc} {r.len}")
+	let s = size_of(3.5, 4.25)
+	print($"{s.w} {s.h}")
+	let q = rect_of(1.0, 2.0, 3.0, 4.0)
+	print($"{q.origin.x} {q.origin.y} {q.size.w} {q.size.h}")
+	let a = dl(1.5, -3)
+	print($"{a.d} {a.n}")
+	let b = ld(-4, 2.5)
+	print($"{b.n} {b.d}")
+	let t = three(10)
+	print($"{t.a} {t.b} {t.c}")
+	let g = f2(1.5)
+	print($"{g.x} {g.y}")
+	let h = f3(0.5)
+	print($"{h.x} {h.y} {h.z}")
+	let m = small(-5)
+	print($"{m.a} {m.ok} {m.b} {m.c}")
+	let k = handle(9)
+	print($"{c.is_null(k.p)} {k.n}")
+	let x = six(1, 2.0, 2, 3, 4, 5, 6)
+	print($"{x.a} {x.b} {x.c} {x.d} {x.e} {x.f}")
+	let fi = float_int(2.5, -9)
+	print($"{fi.f} {fi.i}")
+	// many calls: each result is its own
+	var total = 0
+	for i in 0..1000 {
+		let v = div2(i, 7)
+		total += v.quot+v.rem
+		let w = rect_of(f64(i), 0.0, 1.0, 2.0)
+		total += int(w.origin.x)+int(w.size.h)
+	}
+	print(total)
+}

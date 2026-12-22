@@ -189,8 +189,11 @@ takes one lists it in its arena and releases it when the region ends. So the rul
   the region takes a reference (+0), as under ARC;
 - an object stored into older data by a keep loop gets a reference of the older arena, given back when the loop
   overwrites the place;
-- a function or loop round that frees what it made and takes objects has an autorelease pool, drained at its end
-  after its objects; a loop or function that frees nothing has none, and objects stay as long as other data does;
+- a function that frees what it made and takes objects has an autorelease pool, drained at its end after its
+  objects. Such a loop has one pool, drained every 64 rounds and at the end of the region around the loop: an object
+  that a method autoreleased lives up to 64 rounds longer than the round's own reference (a pool for each round
+  cost more than the call itself). Bindings take +0 results with `fdg_objc_msg_claim`, which keeps them out of the
+  pool. A loop or function that frees nothing has none, and objects stay as long as other data does;
 - a copy for another thread has a reference of that thread's region;
 - a callback from C runs in an arena of its own, so what it stores does not end with the code below it; it takes a
   reference of its object arguments when it may store something. It skips arguments that it never uses or

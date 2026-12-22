@@ -137,6 +137,8 @@ extern "C" {
     fn tn_del_opt(p: P, off: i64, kind: i64, line: i64);
     fn tn_some(s: P, p: P, off: i64) -> P;
     fn tn_objc_pool();
+    fn tn_objc_loop() -> P;
+    fn tn_objc_round(rec: P, n: *mut i64);
     fn tn_sorter_new(a: P, size: i64) -> P;
     fn tn_sorter_next(q: P, yes: i64) -> i64;
     fn tn_init();
@@ -1234,7 +1236,8 @@ impl<'a> C<'a> {
                 let (n, line) = (f.nparams, f.sp.line as i64);
                 return Fun { _constants: vec![], nparams: n, code: None, nlocals: n, body: Box::new(move |_| fail(27, line, cap, 0)) };
             }
-            return ext(x.clone(), f.nparams, f.sp.line as i64);
+            let r = c_ret(self.p, x);
+            return ext(x.clone(), f.nparams, f.sp.line as i64, r);
         }
         let mut grow = std::collections::HashSet::new();
         growing(&f.body, false, &mut grow);
@@ -1690,13 +1693,15 @@ impl<'a> C<'a> {
                 let (c, body) = (self.expr(c), self.block(body));
                 let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
                 Box::new(move |m| {
+                    // the autorelease pool of the loop, in the region around it, drained every 64 rounds (tn_objc_round)
+                    let (op, mut oc) = if pool { (unsafe { tn_objc_loop() }, 0i64) } else { (std::ptr::null_mut(), 0) };
                     let mark = if clean { Region::new(del) } else { Region::NONE };
                     while c(m) != 0 {
                         m.tick(ln);
                         if clean {
                             mark.free();
                             if pool {
-                                unsafe { tn_objc_pool() };
+                                unsafe { tn_objc_round(op, &mut oc) };
                             }
                         }
                         match body(m) {
@@ -1749,6 +1754,8 @@ impl<'a> C<'a> {
                 } else { body };
                 Box::new(move |m| {
                     let (mut i, z) = (a(m), z(m));
+                    // the autorelease pool of the loop, in the region around it, drained every 64 rounds (tn_objc_round)
+                    let (op, mut oc) = if pool { (unsafe { tn_objc_loop() }, 0i64) } else { (std::ptr::null_mut(), 0) };
                     let mut mark = if rounds { Region::new(del) } else { Region::NONE };
                     let build_until = period.filter(|p| p.build > 0).map(|p| i + p.build as V);
                     let less = |i: V| if unsigned { (i as u64) < (z as u64) } else { i < z };
@@ -1763,7 +1770,7 @@ impl<'a> C<'a> {
                             }
                             mark.free();
                             if pool {
-                                unsafe { tn_objc_pool() };
+                                unsafe { tn_objc_round(op, &mut oc) };
                             }
                         }
                         match body(m) {
@@ -1798,6 +1805,8 @@ impl<'a> C<'a> {
                 let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
                 Box::new(move |m| {
                     let x = x(m);
+                    // the autorelease pool of the loop, in the region around it, drained every 64 rounds (tn_objc_round)
+                    let (op, mut oc) = if pool { (unsafe { tn_objc_loop() }, 0i64) } else { (std::ptr::null_mut(), 0) };
                     let mark = if clean { Region::new(del) } else { Region::NONE };
                     let mut i = 0;
                     while i < unsafe { len(x) } {
@@ -1811,7 +1820,7 @@ impl<'a> C<'a> {
                         if clean {
                             mark.free();
                             if pool {
-                                unsafe { tn_objc_pool() };
+                                unsafe { tn_objc_round(op, &mut oc) };
                             }
                         }
                         // after the release: the copy belongs to this round
@@ -2432,13 +2441,14 @@ impl<'a> C<'a> {
                 // as machine code does: a value that does not fit is reported on the line of the call
                 let x = self.p.funcs[*f].ext.clone().unwrap();
                 let addr = symbol(&x.sym);
+                let r = c_ret(self.p, &x);
                 let a: Vec<E> = args.iter().map(|x| self.expr(x)).collect();
                 Box::new(move |m| {
                     let mut v = [0 as V; 16]; // at most 8 integers and 8 floats, see prepare
                     for (k, e) in a.iter().enumerate() {
                         v[k] = e(m);
                     }
-                    call_c(&x, addr, &v[..a.len()], ln)
+                    call_c(&x, addr, &v[..a.len()], ln, r.as_deref())
                 })
             }
             EK::Call(_, _, args, Callee::User(f)) if crate::trace() => {
@@ -3610,7 +3620,7 @@ fn as_f32(x: f64) -> f64 {
 }
 
 /// The body of an `extern fn` that calls C function `x.sym`.
-fn ext(x: Ext, n: usize, line: i64) -> Fun {
+fn ext(x: Ext, n: usize, line: i64, r: Option<std::sync::Arc<CRet>>) -> Fun {
     let addr = symbol(&x.sym);
     Fun {
         _constants: vec![],
@@ -3619,14 +3629,158 @@ fn ext(x: Ext, n: usize, line: i64) -> Fun {
         nlocals: n,
         body: Box::new(move |m| {
             let b = m.base;
-            m.ret = call_c(&x, addr, &m.stack[b..b + x.params.len()], line);
+            m.ret = call_c(&x, addr, &m.stack[b..b + x.params.len()], line, r.as_deref());
             Flow::Return
         }),
     }
 }
 
 /// Call C function `x` at `addr` with Fledge values `args`.
-fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
+/// A struct that C returns by value (src/cret.rs): where its numbers are, and how to make the Fledge struct.
+pub struct CRet {
+    c: crate::cret::CStruct,
+    make: Make,
+}
+/// The Fledge struct of a `CRet`: a number, the leaf with this index, or a struct of this size with fields; for one
+/// that the program deletes (src/delete.rs) where its mark is, and its kind.
+enum Make {
+    Leaf(usize),
+    Struct(usize, Option<(i64, i64)>, Vec<(Ty, usize, Make)>),
+}
+fn c_ret(p: &Prog, x: &Ext) -> Option<std::sync::Arc<CRet>> {
+    let Ty::Struct(s) = x.ret else { return None };
+    if !x.by_value {
+        return None;
+    }
+    fn make(p: &Prog, s: usize, n: &mut usize) -> Make {
+        let of = &p.structs[s];
+        let fs = of.tys.iter().enumerate().map(|(k, t)| {
+            let m = match t {
+                Ty::Struct(j) => make(p, *j, n),
+                _ => {
+                    *n += 1;
+                    Make::Leaf(*n - 1)
+                }
+            };
+            (t.clone(), of.at.off[k] as usize, m)
+        }).collect();
+        Make::Struct(of.at.size.max(8) as usize, p.mark_at(s, false).map(|off| (off, s as i64)), fs)
+    }
+    Some(std::sync::Arc::new(CRet { c: crate::cret::layout(p, s), make: make(p, s, &mut 0) }))
+}
+/// The Fledge value of `m`, from the bytes of the C struct at `buf` laid out as `c`.
+unsafe fn made(m: &Make, c: &crate::cret::CStruct, buf: *const u8) -> V {
+    match m {
+        Make::Leaf(k) => {
+            let (t, off) = &c.leaves[*k];
+            let w = std::ptr::read_unaligned(buf.add((*off & !7) as usize) as *const u64);
+            let b = crate::cret::extract(t, w, *off);
+            match t {
+                Ty::Float => fv(f64::from_bits(b)),
+                Ty::F32 => fv(f32::from_bits(b as u32) as f64),
+                Ty::U64 | Ty::Ptr => b as V,
+                _ => b as i64 as V,
+            }
+        }
+        Make::Struct(size, del, fs) => {
+            let p = match *del {
+                Some((off, kind)) => tn_del_new(std::ptr::null_mut(), off, kind),
+                None => tn_alloc(*size as i64),
+            };
+            for (t, off, f) in fs {
+                set(t, p.add(*off), made(f, c, buf));
+            }
+            p as usize as V
+        }
+    }
+}
+/// Call C function `x` at `addr`, which returns struct `r` by value, with integers `i`, floats `f` and the first
+/// `ns` words of `stack` (Windows x64: parameters `pos`, `floats` as for `win_call`).
+#[allow(unused_variables, unused_mut)]
+unsafe fn c_struct(x: &Ext, addr: usize, r: &CRet, i: &[i64; 8], f: &[f64; 8], stack: &[i64; STACK_WORDS], ns: usize, mut pos: [u64; 8], mut floats: u8) -> V {
+    use crate::cret::{class, Abi, Ret};
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Big([u64; 64]);
+    #[repr(C)]
+    struct I1(u64);
+    #[repr(C)]
+    struct I2(u64, u64);
+    #[repr(C)]
+    struct IF(u64, f64);
+    #[repr(C)]
+    struct FI(f64, u64);
+    #[repr(C)]
+    struct D1(f64);
+    #[repr(C)]
+    struct D2(f64, f64);
+    #[repr(C)]
+    struct D3(f64, f64, f64);
+    #[repr(C)]
+    struct D4(f64, f64, f64, f64);
+    #[repr(C)]
+    struct S1(f32);
+    #[repr(C)]
+    struct S2(f32, f32);
+    #[repr(C)]
+    struct S3(f32, f32, f32);
+    #[repr(C)]
+    struct S4(f32, f32, f32, f32);
+    if r.c.size as usize > std::mem::size_of::<Big>() {
+        crate::die(format!("`fledge run --interpret` cannot take a struct of more than 512 bytes from `{}`; use `fledge run` or `fledge build`", x.sym));
+    }
+    let Some(abi) = Abi::host() else {
+        crate::die(format!("`fledge run --interpret` cannot take a struct from `{}` here; use `fledge run` or `fledge build`", x.sym));
+    };
+    let mut buf = Big([0; 64]);
+    let out = buf.0.as_mut_ptr() as *mut u8;
+    macro_rules! put {
+        ($t:ty) => {{
+            let v: $t = c_fn::<$t>(addr, i, f, stack, ns);
+            std::ptr::write_unaligned(out as *mut $t, v);
+        }};
+    }
+    match class(&r.c, abi) {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        Ret::Words(_) => buf.0[0] = win_call(addr, &pos, floats, false),
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        _ => {
+            // the address of the result goes first, before the parameters
+            if x.params.len() >= 8 {
+                crate::die(format!("`fledge run --interpret` cannot call `{}`: too many parameters with a struct result; use `fledge run` or `fledge build`", x.sym));
+            }
+            pos.copy_within(0..7, 1);
+            pos[0] = out as u64;
+            floats <<= 1;
+            win_call(addr, &pos, floats, false);
+        }
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        Ret::Words(w) => match w[..] {
+            [_] if w[0] => put!(D1),
+            [_] => put!(I1),
+            [false, false] => put!(I2),
+            [false, true] => put!(IF),
+            [true, false] => put!(FI),
+            _ => put!(D2),
+        },
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        Ret::Hfa(t, n) => match (t == Ty::F32, n) {
+            (false, 1) => put!(D1),
+            (false, 2) => put!(D2),
+            (false, 3) => put!(D3),
+            (false, _) => put!(D4),
+            (true, 1) => put!(S1),
+            (true, 2) => put!(S2),
+            (true, 3) => put!(S3),
+            (true, _) => put!(S4),
+        },
+        // Rust passes the address of a large result as C does (x8, or the first parameter)
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        Ret::Mem => put!(Big),
+    }
+    made(&r.make, &r.c, out)
+}
+fn call_c(x: &Ext, addr: usize, args: &[V], line: i64, r: Option<&CRet>) -> V {
     if x.params.iter().any(|t| matches!(t, Ty::Fn(..))) {
         // C would call machine code at the start of the function value; the interpreter has none
         if EMBEDDED.load(std::sync::atomic::Ordering::Relaxed) {
@@ -3689,6 +3843,9 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
         if k < 8 && cfg!(all(windows, target_arch = "x86_64")) {
             pos[k] = if matches!(t, Ty::Float | Ty::F32) { f[nf - 1].to_bits() } else { i[ni - 1] as u64 };
         }
+    }
+    if let Some(r) = r {
+        return unsafe { c_struct(x, addr, r, &i, &f, &stack, ns, pos, floats) };
     }
     #[cfg(all(windows, target_arch = "x86_64"))]
     let (i, f) = {

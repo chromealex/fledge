@@ -1,0 +1,904 @@
+// Cutting and breaking meshes of triangles with f64: `use geometry/mesh`. A function gives none for a mesh that is
+// not valid (see `valid`). Points nearer to each other than 0.00001 count as one, so choose a unit that fits.
+use math
+use random
+use space
+
+const _NEAR = 1e-5
+const _GRID = 100000.0
+const _TURN = 6.283185307179586
+
+struct Mesh {
+	points: [space.Vec]
+	corners: [int]    // three indices of points for each triangle, counterclockwise seen from outside
+	marks: [int]      // a number of yours for each triangle, such as its material
+	width: int        // how many numbers `values` has for each point, such as 2 for a place in a texture
+	values: [f64]     // they are mixed where an edge is cut
+}
+
+// A mesh with mark 0 for each triangle and no values.
+fn mesh(points: [space.Vec], corners: [int]) -> Mesh {
+	return Mesh { points: points, corners: corners, marks: array(len(corners)/3, 0), width: 0, values: [] }
+}
+
+fn valid(m: Mesh) -> bool {
+	let n = len(m.points)
+	if len(m.corners)%3!=0||len(m.marks)!=len(m.corners)/3 { return false }
+	if m.width<0||m.width>64||len(m.values)!=n*m.width { return false }
+	return all(m.points, p => space.valid(p))&&all(m.corners, i => i>=0&&i<n)&&all(m.values, v => abs(v)<=space.LIMIT)
+}
+
+fn _empty(width: int) -> Mesh {
+	return Mesh { points: [], corners: [], marks: [], width: width, values: [] }
+}
+
+fn _triangle(m: Mesh, a, b, c, mark: int) {
+	push(m.corners, a)
+	push(m.corners, b)
+	push(m.corners, c)
+	push(m.marks, mark)
+}
+
+// Adds point i of `from` to `m`.
+fn _copy(m, from: Mesh, i: int) -> int {
+	push(m.points, from.points[i])
+	for k in 0..m.width { push(m.values, from.values[i*m.width+k]) }
+	return len(m.points)-1
+}
+
+// Points in one cell of a grid get one id, in the order of x, y and z.
+struct _Welded {
+	id: [int]       // for each point, -1 if it was left out
+	first: [int]    // for each id its first point
+}
+
+value struct _Cell {
+	x, y, z: long
+	at: int
+}
+
+fn _cell(p: space.Vec, grid: f64, at: int) -> _Cell {
+	return _Cell { x: long(math.round(p.x*grid)), y: long(math.round(p.y*grid)), z: long(math.round(p.z*grid)), at: at }
+}
+
+fn _same(a, b: _Cell) -> bool {
+	return a.x==b.x&&a.y==b.y&&a.z==b.z
+}
+
+fn _weld(points: [space.Vec], which: [int], grid: f64) -> _Welded {
+	let cells = map(which, i => _cell(points[i], grid, i))
+	sort_by(cells, (a, b) => a.x<b.x||a.x==b.x&&(a.y<b.y||a.y==b.y&&(a.z<b.z||a.z==b.z&&a.at<b.at)))
+	let out = _Welded { id: array(len(points), -1), first: [] }
+	for i in 0..len(cells) {
+		if i==0||!_same(cells[i], cells[i-1]) { push(out.first, cells[i].at) }
+		out.id[cells[i].at] = len(out.first)-1
+	}
+	return out
+}
+
+struct _Half {
+	from, out: Mesh
+	moved: [int]          // where a point of `from` is in `out`, or -1
+	split: {long: int}    // the new point on an edge
+}
+
+fn _move(h: _Half, i: int) -> int {
+	if h.moved[i]<0 { h.moved[i] = _copy(h.out, h.from, i) }
+	return h.moved[i]
+}
+
+fn _before(a, b: space.Vec) -> bool {
+	return a.x<b.x||a.x==b.x&&(a.y<b.y||a.y==b.y&&a.z<b.z)
+}
+
+// The point of the edge ij on the plane. Triangles that share an edge get the same point, whichever way they see it.
+fn _on_edge(h: _Half, i, j: int, far: [f64]) -> int {
+	let m = h.from
+	let key = long(min(i, j))*long(len(m.points))+long(max(i, j))
+	let known = get(h.split, key, -1)
+	if known>=0 { return known }
+	var a = i
+	var b = j
+	if _before(m.points[j], m.points[i]) {
+		a = j
+		b = i
+	}
+	let t = far[a]/(far[a]-far[b])
+	push(h.out.points, m.points[a]+(m.points[b]-m.points[a])*t)
+	for k in 0..m.width {
+		let v = m.values[a*m.width+k]
+		push(h.out.values, v+(m.values[b*m.width+k]-v)*t)
+	}
+	h.split[key] = len(h.out.points)-1
+	return len(h.out.points)-1
+}
+
+fn _add(h: _Half, a, b, c, mark: int) {
+	let p = _cell(h.out.points[a], _GRID, 0)
+	let q = _cell(h.out.points[b], _GRID, 0)
+	let r = _cell(h.out.points[c], _GRID, 0)
+	if !_same(p, q)&&!_same(q, r)&&!_same(r, p) { _triangle(h.out, a, b, c, mark) }
+}
+
+// The part of the mesh where `far` times `sign` is positive, still open at the plane. A triangle in the plane belongs
+// to the part that it closes.
+fn _half(m: Mesh, normal: space.Vec, far: [f64], sign: int) -> Mesh {
+	let h = _Half { from: m, out: _empty(m.width), moved: array(len(m.points), -1), split: {} }
+	let side = map(far, d => d>_NEAR ? sign : d<-_NEAR ? -sign : 0)
+	for t in 0..len(m.marks) {
+		let v = m.corners[3*t..3*t+3]
+		let most = max(side[v[0]], max(side[v[1]], side[v[2]]))
+		let least = min(side[v[0]], min(side[v[1]], side[v[2]]))
+		if most==0&&least==0 {
+			let up = space.dot(space.cross(m.points[v[1]]-m.points[v[0]], m.points[v[2]]-m.points[v[0]]), normal)>=0.0
+			if up==(sign>0) { continue }
+		} else if most<=0 { continue }
+		if least>=0 {
+			let a = _move(h, v[0])
+			let b = _move(h, v[1])
+			_triangle(h.out, a, b, _move(h, v[2]), m.marks[t])
+			continue
+		}
+		let p: [int] = []
+		for i in 0..3 {
+			let j = (i+1)%3
+			if side[v[i]]>=0 { push(p, _move(h, v[i])) }
+			if side[v[i]]*side[v[j]]<0 { push(p, _on_edge(h, v[i], v[j], far)) }
+		}
+		_add(h, p[0], p[1], p[2], m.marks[t])
+		if len(p)==4 { _add(h, p[0], p[2], p[3], m.marks[t]) }
+	}
+	return h.out
+}
+
+// A point of the cut seen along the normal.
+value struct _Spot {
+	x, y: f64
+	id, at: int    // its number among the welded points, and its place in the mesh
+}
+
+fn _two(e: [f64], a, b: f64) {
+	let p = a*b
+	let s = 134217729.0*a
+	let t = 134217729.0*b
+	let high = s-(s-a)
+	let top = t-(t-b)
+	let low = a-high
+	let rest = b-top
+	_sum(e, low*rest-(((p-high*top)-low*top)-high*rest))
+	_sum(e, p)
+}
+
+// Adds x to a sum that is kept exact, as numbers of growing size (Shewchuk).
+fn _sum(e: [f64], x: f64) {
+	var q = x
+	for i in 0..len(e) {
+		let s = q+e[i]
+		let b = s-q
+		e[i] = (q-(s-b))+(e[i]-b)
+		q = s
+	}
+	push(e, q)
+}
+
+// 1 if a, b, c turn left, -1 if right, 0 on one line. Exact.
+fn _turn(a, b, c: _Spot) -> int {
+	let l = (b.x-a.x)*(c.y-a.y)
+	let r = (b.y-a.y)*(c.x-a.x)
+	let error = (abs(l)+abs(r))*3.3306690738754716e-16
+	if l-r>error { return 1 }
+	if l-r<-error { return -1 }
+	let e: [f64] = []
+	_two(e, b.x, c.y)
+	_two(e, -b.x, a.y)
+	_two(e, -a.x, c.y)
+	_two(e, -b.y, c.x)
+	_two(e, b.y, a.x)
+	_two(e, a.y, c.x)
+	for i in 0..len(e) {
+		let x = e[len(e)-1-i]
+		if x!=0.0 { return x>0.0 ? 1 : -1 }
+	}
+	return 0
+}
+
+value struct _Edge {
+	from, to: int
+}
+
+// The edges of the cut that a lid has to have: those that the triangles of the mesh have once more in the other
+// direction.
+fn _rim(m: Mesh, id: [int], n: int) -> [_Edge] {
+	let all: [long] = []
+	for i in 0..len(m.corners) {
+		let a = id[m.corners[i]]
+		let b = id[m.corners[i%3==2 ? i-2 : i+1]]
+		if a<0||b<0||a==b { continue }
+		push(all, (long(min(a, b))*long(n)+long(max(a, b)))*2+(a<b ? 1 : 0))
+	}
+	sort(all)
+	let out: [_Edge] = []
+	var net = 0
+	for i in 0..len(all) {
+		net += all[i]%2==1 ? 1 : -1
+		let pair = all[i]/2
+		if i+1<len(all)&&all[i+1]/2==pair { continue }
+		let low = int(pair/long(n))
+		let high = int(pair%long(n))
+		for k in 0..abs(net) { push(out, net>0 ? _Edge { from: high, to: low } : _Edge { from: low, to: high }) }
+		net = 0
+	}
+	return out
+}
+
+// Grows with the angle from the direction a to b to the direction b to c: up to 2 for a sharp left turn, -2 for back.
+fn _bend(a, b, c: _Spot) -> f64 {
+	let x = b.x-a.x
+	let y = b.y-a.y
+	let u = c.x-b.x
+	let v = c.y-b.y
+	let along = x*u+y*v
+	let across = x*v-y*u
+	if along<0.0&&abs(across)<=-along*1e-9 { return -2.0 }
+	let part = along/(abs(along)+abs(across))
+	return across>=0.0 ? 1.0-part : part-1.0
+}
+
+// Closed lines of the edges. Where several edges leave a point, the one furthest to the left is next:
+// so each line goes around one area, though it may touch itself.
+fn _loops(spots: [_Spot], rim: [_Edge]) -> [[_Spot]] {
+	let leaving: [[int]] = map(spots, s => [])
+	for i in 0..len(rim) { push(leaving[rim[i].from], i) }
+	let used = array(len(rim), false)
+	let out: [[_Spot]] = []
+	for start in 0..len(rim) {
+		if used[start] { continue }
+		let line: [_Spot] = []
+		var at = start
+		while at>=0 {
+			used[at] = true
+			let e = rim[at]
+			push(line, spots[e.from])
+			if e.to==rim[start].from {
+				if len(line)>2 { push(out, line) }
+				break
+			}
+			at = -1
+			var most = -3.0
+			for next in leaving[e.to] {
+				if used[next] { continue }
+				let bend = _bend(spots[e.from], spots[e.to], spots[rim[next].to])
+				if at<0||bend>most {
+					most = bend
+					at = next
+				}
+			}
+		}
+	}
+	return out
+}
+
+struct _Area {
+	line: [_Spot]
+	double: f64
+	holes: [[_Spot]]
+}
+
+fn _double_area(line: [_Spot]) -> f64 {
+	var sum = 0.0
+	for i in 0..len(line) {
+		let a = line[i]
+		let b = line[(i+1)%len(line)]
+		sum += a.x*b.y-b.x*a.y
+	}
+	return sum
+}
+
+fn _inside(p: _Spot, line: [_Spot]) -> bool {
+	var inside = false
+	for i in 0..len(line) {
+		let a = line[i==0 ? len(line)-1 : i-1]
+		let b = line[i]
+		if (a.y>p.y)!=(b.y>p.y)&&p.x<a.x+(p.y-a.y)*(b.x-a.x)/(b.y-a.y) { inside = !inside }
+	}
+	return inside
+}
+
+// How many of five middles of edges of the hole are inside: some may lie on the line itself.
+fn _middles_inside(hole, line: [_Spot]) -> int {
+	let n = len(hole)
+	var inside = 0
+	for k in 0..5 {
+		let a = hole[k*n/5]
+		let b = hole[(k*n/5+1)%n]
+		if _inside(_Spot { x: (a.x+b.x)*0.5, y: (a.y+b.y)*0.5, id: -1, at: -1 }, line) { inside++ }
+	}
+	return inside
+}
+
+// The areas inside lines that turn left, each with the holes for which it is the smallest around them.
+fn _areas(lines: [[_Spot]]) -> [_Area] {
+	let out: [_Area] = []
+	for line in lines {
+		let double = _double_area(line)
+		if double>1e-14 { push(out, _Area { line: line, double: double, holes: [] }) }
+	}
+	for line in lines {
+		if _double_area(line)>=-1e-14 { continue }
+		var best = -1
+		for least in [3, 1] {
+			if best>=0 { break }
+			for i in 0..len(out) {
+				if (best<0||out[i].double<out[best].double)&&_middles_inside(line, out[i].line)>=least { best = i }
+			}
+		}
+		if best>=0 { push(out[best].holes, line) }
+	}
+	return out
+}
+
+// Whether the line goes around its middle once, always to the left.
+fn _star(line: [_Spot]) -> bool {
+	var x = 0.0
+	var y = 0.0
+	for s in line {
+		x += s.x
+		y += s.y
+	}
+	let n = f64(len(line))
+	let middle = _Spot { x: x/n, y: y/n, id: -1, at: -1 }
+	var rounds = 0
+	for i in 0..len(line) {
+		let a = line[i]
+		let b = line[(i+1)%len(line)]
+		if _turn(middle, a, b)<=0 { return false }
+		if a.y<middle.y&&b.y>=middle.y { rounds++ }
+	}
+	return rounds==1
+}
+
+// Triangles from the middle to each edge.
+fn _fan(m: Mesh, line: [_Spot], mark: int) {
+	let n = f64(len(line))
+	var middle = space.vec(0.0, 0.0, 0.0)
+	for s in line { middle = middle+m.points[s.at] }
+	push(m.points, middle*(1.0/n))
+	for k in 0..m.width { push(m.values, sum(line, s => m.values[s.at*m.width+k])/n) }
+	let hub = len(m.points)-1
+	for s in line { _copy(m, m, s.at) }
+	for i in 0..len(line) { _triangle(m, hub, hub+1+i, hub+1+(i+1)%len(line), mark) }
+}
+
+fn _within(p, a, b, c: _Spot) -> bool {
+	return _turn(a, b, p)>=0&&_turn(b, c, p)>=0&&_turn(c, a, p)>=0
+}
+
+fn _meet(a, b: _Spot) -> bool {
+	return a.id==b.id||abs(a.x-b.x)<=1e-11&&abs(a.y-b.y)<=1e-11
+}
+
+// The place in `line` that sees point p of a hole (Eberly): the ray from p to the right gives an edge, and the bends
+// of the line in between may hide its end.
+fn _bridge(line: [_Spot], p: _Spot) -> int {
+	let n = len(line)
+	var edge = -1
+	var x = 0.0
+	for i in 0..n {
+		let a = line[i]
+		let b = line[(i+1)%n]
+		if !(a.y<=p.y&&b.y>p.y){ continue }    // the area is on the left of an edge
+		let hit = a.x+(p.y-a.y)/(b.y-a.y)*(b.x-a.x)
+		if hit>=p.x-1e-12&&(edge<0||hit<x) {
+			edge = i
+			x = hit
+		}
+	}
+	if edge<0 {
+		var best = 0
+		for i in 1..n {
+			if _apart(line[i], p)<_apart(line[best], p) { best = i }
+		}
+		return best
+	}
+	let first = line[edge].x>=line[(edge+1)%n].x ? edge : (edge+1)%n
+	let hit = _Spot { x: x, y: p.y, id: -1, at: -1 }
+	let side = _turn(p, hit, line[first])
+	var best = first
+	var slope = -2.0
+	var least = 0.0
+	for i in 0..n {
+		let s = line[i]
+		if i==best||s.x<=p.x||s.x>max(x, line[best].x)||_meet(s, line[best])||_meet(s, p) { continue }
+		let last = line[(i+n-1)%n]
+		let next = line[(i+1)%n]
+		if _turn(last, s, next)>=0||_turn(last, s, p)<=0&&_turn(s, next, p)<=0 { continue }
+		if !(side>0 ? _within(s, p, hit, line[best]) : _within(s, p, line[best], hit)) { continue }
+		let d = _apart(s, p)
+		if d<=1e-24 { continue }
+		let c = (s.x-p.x)/sqrt(d)
+		if c>slope+1e-12||abs(c-slope)<=1e-12&&d<least {
+			slope = c
+			least = d
+			best = i
+		}
+	}
+	return best
+}
+
+fn _apart(a, b: _Spot) -> f64 {
+	return (a.x-b.x)*(a.x-b.x)+(a.y-b.y)*(a.y-b.y)
+}
+
+fn _rightmost(hole: [_Spot]) -> int {
+	var best = 0
+	for i in 1..len(hole) {
+		if hole[i].x>hole[best].x||hole[i].x==hole[best].x&&hole[i].y<hole[best].y { best = i }
+	}
+	return best
+}
+
+// One line around the area and its holes, joined by bridges that are walked both ways.
+fn _joined(area: _Area) -> [_Spot] {
+	sort_by(area.holes, (a, b) => a[_rightmost(a)].x>b[_rightmost(b)].x)
+	var line = area.line
+	for hole in area.holes {
+		let from = _rightmost(hole)
+		let to = _bridge(line, hole[from])
+		let next = line[0..to+1]
+		for k in 0..len(hole)+1 { push(next, hole[(from+k)%len(hole)]) }
+		for i in to..len(line) { push(next, line[i]) }
+		line = next
+	}
+	return line
+}
+
+fn _near_edge(p, a, b: _Spot) -> bool {
+	let x = b.x-a.x
+	let y = b.y-a.y
+	let d = x*x+y*y
+	var t = 0.0
+	if d>1e-24 { t = min(max(((p.x-a.x)*x+(p.y-a.y)*y)/d, 0.0), 1.0) }
+	let u = a.x+t*x-p.x
+	let v = a.y+t*y-p.y
+	return u*u+v*v<=1e-12
+}
+
+// Whether the corner at `i` can be cut off. A straight one can if `straight` is set.
+fn _ear(line: [_Spot], ring: [int], i: int, straight: bool) -> bool {
+	let n = len(ring)
+	let a = line[ring[(i+n-1)%n]]
+	let b = line[ring[i]]
+	let c = line[ring[(i+1)%n]]
+	let turn = _turn(a, b, c)
+	if turn<=0 { return straight&&turn==0 }
+	let left = min(a.x, min(b.x, c.x))-1e-6
+	let right = max(a.x, max(b.x, c.x))+1e-6
+	let low = min(a.y, min(b.y, c.y))-1e-6
+	let high = max(a.y, max(b.y, c.y))+1e-6
+	for k in 2..n-1 {
+		let p = line[ring[(i+k)%n]]
+		if p.x<left||p.x>right||p.y<low||p.y>high { continue }
+		let first = _meet(p, a)
+		let second = _meet(p, b)
+		if first||second||_meet(p, c) {
+			// the line passes this corner twice: it must not go into the triangle there
+			for q in [line[ring[(i+k+n-1)%n]], line[ring[(i+k+1)%n]]] {
+				let ab = _turn(a, b, q)>0
+				let bc = _turn(b, c, q)>0
+				let ca = _turn(c, a, q)>0
+				if first ? ca&&ab : second ? ab&&bc : bc&&ca { return false }
+			}
+			continue
+		}
+		if _within(p, a, b, c)||_near_edge(p, c, a) { return false }
+	}
+	return true
+}
+
+// Where to cut a corner off: a good ear from `from` on, else a straight corner, else any that turns left, else any.
+fn _next_ear(line: [_Spot], ring: [int], from: int) -> int {
+	let n = len(ring)
+	for k in 0..n {
+		if _ear(line, ring, (from+k)%n, false) { return (from+k)%n }
+	}
+	for i in 0..n {
+		if _ear(line, ring, i, true) { return i }
+	}
+	for i in 0..n {
+		if _turn(line[ring[(i+n-1)%n]], line[ring[i]], line[ring[(i+1)%n]])>0 { return i }
+	}
+	return 0
+}
+
+fn _clip_ears(line: [_Spot]) -> [int] {
+	let ring = range(0, len(line))
+	let out: [int] = []
+	var at = 0
+	while len(ring)>2 {
+		if len(ring)>3 { at = _next_ear(line, ring, at) } else { at = 1 }
+		let n = len(ring)
+		let a = ring[(at+n-1)%n]
+		let c = ring[(at+1)%n]
+		for i in [a, ring[at], c] { push(out, i) }    // also if it is flat: its edges are needed
+		remove(ring, at)
+		at = at%len(ring)
+	}
+	return out
+}
+
+// Closes the mesh at the plane. `out` points away from the mesh.
+fn _close(m: Mesh, plane: space.Plane, out: space.Vec, mark: int) {
+	let near = filter(range(0, len(m.points)), i => abs(space.dot(m.points[i]-plane.point, plane.normal))<=2.0*_NEAR)
+	let welded = _weld(m.points, near, _GRID)
+	if len(welded.first)<3 { return }
+	for i in near { m.points[i] = m.points[welded.first[welded.id[i]]] }    // or the next cut would part them
+	let rim = _rim(m, welded.id, len(welded.first))
+	if len(rim)<3 { return }
+	let up = abs(out.y)<0.9 ? space.vec(0.0, 1.0, 0.0) : space.vec(1.0, 0.0, 0.0)
+	let u = _unit(space.cross(up, out))
+	let v = _unit(space.cross(out, u))
+	let spots: [_Spot] = []
+	for at in welded.first {
+		let p = m.points[at]-plane.point
+		push(spots, _Spot { x: space.dot(p, u), y: space.dot(p, v), id: len(spots), at: at })
+	}
+	let loops = _loops(spots, rim)
+	for line in loops {
+		if abs(_double_area(line))>1e-14 { continue }
+		let first = len(m.points)    // a line there and back: flat triangles keep its edges matched
+		for q in line { _copy(m, m, q.at) }
+		for i in 1..len(line)-1 { _triangle(m, first, first+i, first+i+1, mark) }
+	}
+	for area in _areas(loops) {
+		if len(area.holes)==0&&_star(area.line) {
+			_fan(m, area.line, mark)
+			continue
+		}
+		let line = _joined(area)
+		let ears = _clip_ears(line)
+		if len(ears)==0 { continue }
+		let place: {int: int} = {}
+		for s in line {
+			if get(place, s.id, -1)<0 { place[s.id] = _copy(m, m, s.at) }
+		}
+		for t in 0..len(ears)/3 {
+			let a = place[line[ears[3*t]].id]
+			let b = place[line[ears[3*t+1]].id]
+			let c = place[line[ears[3*t+2]].id]
+			if a!=b&&b!=c&&c!=a { _triangle(m, a, b, c, mark) }
+		}
+	}
+}
+
+fn _unit(a: space.Vec) -> space.Vec {
+	return a*(1.0/sqrt(space.dot(a, a)))
+}
+
+fn _valid_plane(p: space.Plane) -> bool {
+	return space.valid(p.point)&&space.valid(p.normal)&&space.dot(p.normal, p.normal)>1e-12
+}
+
+struct Cut {
+	front, back: Mesh    // the normal of the plane points to the front
+}
+
+// Both parts of a mesh, closed where it was cut: the new triangles have the mark `mark` and points of their own, with
+// the values of the edge. A mesh with holes near the plane may stay open. A part that is not cut is `m` itself.
+fn cut(m: Mesh, plane: space.Plane, mark: int) -> Cut? {
+	if !valid(m)||!_valid_plane(plane) { return none }
+	return Cut { front: _part(m, plane, mark, 1), back: _part(m, plane, mark, -1) }
+}
+
+// Only the front of `cut`.
+fn front(m: Mesh, plane: space.Plane, mark: int) -> Mesh? {
+	if !valid(m)||!_valid_plane(plane) { return none }
+	return _part(m, plane, mark, 1)
+}
+
+fn _part(m: Mesh, plane: space.Plane, mark, sign: int) -> Mesh {
+	let normal = _unit(plane.normal)
+	let far = map(m.points, p => space.dot(p-plane.point, normal))
+	let any_front = any(far, d => d>_NEAR)
+	let any_back = any(far, d => d<-_NEAR)
+	if !any_front||!any_back { return any_front==(sign>0) ? m : _empty(m.width) }
+	let out = _half(m, normal, far, sign)
+	if len(out.marks)==0 { return _empty(m.width) }
+	_close(out, space.Plane { point: plane.point, normal: normal }, normal*f64(-sign), mark)
+	return out
+}
+
+fn _root(up: [int], i: int) -> int {
+	var x = i
+	while up[x]!=x {
+		up[x] = up[up[x]]
+		x = up[x]
+	}
+	return x
+}
+
+// The connected parts of a mesh, those with the most triangles first.
+fn parts(m: Mesh) -> [Mesh]? {
+	if !valid(m) { return none }
+	let welded = _weld(m.points, range(0, len(m.points)), 1.0/(2.0*_NEAR))
+	let up = range(0, len(welded.first))
+	for i in 0..len(m.corners) {
+		if i%3==2 { continue }
+		let a = _root(up, welded.id[m.corners[i]])
+		let b = _root(up, welded.id[m.corners[i+1]])
+		up[max(a, b)] = min(a, b)
+	}
+	let groups: [[int]] = map(up, i => [])
+	for t in 0..len(m.marks) { push(groups[_root(up, welded.id[m.corners[3*t]])], t) }
+	let found = filter(groups, g => len(g)>0)
+	if len(found)==1 { return [m] }
+	sort_by(found, g => -len(g))
+	let moved = array(len(m.points), -1)
+	return map(found, g => _taken(m, g, moved))
+}
+
+// The triangles `which` as a mesh. No two calls with the same `moved` may share a point.
+fn _taken(m: Mesh, which: [int], moved: [int]) -> Mesh {
+	let h = _Half { from: m, out: _empty(m.width), moved: moved, split: {} }
+	for t in which {
+		let a = _move(h, m.corners[3*t])
+		let b = _move(h, m.corners[3*t+1])
+		_triangle(h.out, a, b, _move(h, m.corners[3*t+2]), m.marks[t])
+	}
+	return h.out
+}
+
+// What keeps a mesh from being the surface of a body; all 0 if nothing does.
+value struct Faults {
+	open: int       // edges without a triangle on the other side
+	crowded: int    // edges with more than two triangles, or two that face different ways
+	flat: int       // triangles without an area
+}
+
+fn faults(m: Mesh) -> Faults? {
+	if !valid(m) { return none }
+	let welded = _weld(m.points, range(0, len(m.points)), _GRID)
+	let n = long(len(welded.first))
+	var flat = 0
+	let edges: [long] = []
+	for t in 0..len(m.marks) {
+		let v = m.corners[3*t..3*t+3]
+		let c = space.cross(m.points[v[1]]-m.points[v[0]], m.points[v[2]]-m.points[v[0]])
+		let id = map(v, i => long(welded.id[i]))
+		let short = id[0]==id[1]||id[1]==id[2]||id[2]==id[0]
+		if short||sqrt(space.dot(c, c))<=1e-12 { flat++ }
+		if short { continue }
+		for i in 0..3 {
+			let a = id[i]
+			let b = id[(i+1)%3]
+			push(edges, (min(a, b)*n+max(a, b))*2+(a<b ? 1 : 0))
+		}
+	}
+	sort(edges)
+	var open = 0
+	var crowded = 0
+	var there = 0
+	var back = 0
+	for i in 0..len(edges) {
+		if edges[i]%2==1 { there++ } else { back++ }
+		if i+1<len(edges)&&edges[i+1]/2==edges[i]/2 { continue }
+		if there!=back { open++ }
+		if there>1||back>1 { crowded++ }
+		there = 0
+		back = 0
+	}
+	return Faults { open: open, crowded: crowded, flat: flat }
+}
+
+// A body of density 1; for another density multiply the mass, which is the volume, and the six numbers for turning.
+value struct Mass {
+	volume: f64          // negative if the triangles face inwards
+	area: f64
+	center: space.Vec
+	xx, yy, zz: f64      // moments of inertia about the center
+	xy, xz, yz: f64      // the rest of the tensor, with its signs
+}
+
+// For a closed mesh. None if it holds no volume.
+fn mass(m: Mesh) -> Mass? {
+	if !valid(m)||len(m.points)==0 { return none }
+	var low = m.points[0]
+	var high = low
+	for p in m.points {
+		low = space.vec(min(low.x, p.x), min(low.y, p.y), min(low.z, p.z))
+		high = space.vec(max(high.x, p.x), max(high.y, p.y), max(high.z, p.z))
+	}
+	let middle = (low+high)*0.5
+	var six = 0.0
+	var area = 0.0
+	var sum = space.vec(0.0, 0.0, 0.0)
+	var square = sum
+	var mixed = sum    // xy, xz, yz
+	for t in 0..len(m.marks) {
+		let a = m.points[m.corners[3*t]]-middle
+		let b = m.points[m.corners[3*t+1]]-middle
+		let c = m.points[m.corners[3*t+2]]-middle
+		let n = space.cross(b-a, c-a)
+		area += sqrt(space.dot(n, n))
+		let v = space.dot(a, space.cross(b, c))
+		six += v
+		sum = sum+(a+b+c)*v
+		let k = v/120.0
+		square = square+space.vec(_product(a.x, a.x, b.x, b.x, c.x, c.x), _product(a.y, a.y, b.y, b.y, c.y, c.y), _product(a.z, a.z, b.z, b.z, c.z, c.z))*k
+		mixed = mixed+space.vec(_product(a.x, a.y, b.x, b.y, c.x, c.y), _product(a.x, a.z, b.x, b.z, c.x, c.z), _product(a.y, a.z, b.y, b.z, c.y, c.z))*k
+	}
+	let volume = six/6.0
+	if !(abs(volume)>1e-12) { return none }
+	let d = sum*(1.0/(4.0*six))
+	let sign = volume>=0.0 ? 1.0 : -1.0
+	let x = sign*(square.x-volume*d.x*d.x)
+	let y = sign*(square.y-volume*d.y*d.y)
+	let z = sign*(square.z-volume*d.z*d.z)
+	return Mass { volume: volume, area: 0.5*area, center: middle+d, xx: max(0.0, y+z), yy: max(0.0, x+z), zz: max(0.0, x+y), xy: -sign*(mixed.x-volume*d.x*d.y), xz: -sign*(mixed.y-volume*d.x*d.z), yz: -sign*(mixed.z-volume*d.y*d.z) }
+}
+
+fn _product(a, p, b, q, c, r: f64) -> f64 {
+	return 2.0*(a*p+b*q+c*r)+a*q+b*p+b*r+c*q+c*p+a*r
+}
+
+struct Shard {
+	site: int     // the site it is nearest to
+	mesh: Mesh
+}
+
+// Breaks a closed mesh: each site gets what is nearer to it than to any other, in connected parts. The triangles inside
+// have the mark `mark`. At most 2048 sites, further than 0.0001 from each other.
+fn shatter(m: Mesh, sites: [space.Vec], mark: int) -> [Shard]? {
+	if !valid(m)||len(sites)==0||len(sites)>2048||!all(sites, s => space.valid(s)) { return none }
+	let out: [Shard] = []
+	for i in 0..len(sites) {
+		let site = sites[i]
+		let others = filter(range(0, len(sites)), j => j!=i)
+		sort_by(others, j => space.squared_distance(sites[j], site))
+		if len(others)>0&&space.squared_distance(sites[others[0]], site)<=1e-8 { return none }
+		var cell = m
+		var reach = _reach(cell, site)
+		for j in others {
+			let d = site-sites[j]
+			// a plane halfway to a site that is twice as far as the cell reaches cuts nothing, nor do the next
+			if len(cell.marks)==0||space.dot(d, d)>4.0*reach { break }
+			cell = _part(cell, space.Plane { point: (site+sites[j])*0.5, normal: d }, mark, 1)
+			reach = _reach(cell, site)
+		}
+		for part in parts(cell)? { push(out, Shard { site: i, mesh: part }) }
+	}
+	return out
+}
+
+fn _reach(m: Mesh, site: space.Vec) -> f64 {
+	var most = 0.0
+	for p in m.points { most = max(most, space.squared_distance(p, site)) }
+	return most
+}
+
+// Sites that break a pane as a blow does, for `shatter`: `at`, and rings of `spokes` sites around it, closer near it.
+// The pane is the box of its corners, thin along one axis. `jitter`, from 0.0 to 0.45, makes them uneven.
+fn glass(pane: space.Box, at: space.Vec, rings, spokes: int, jitter: f64, seed: u64) -> [space.Vec]? {
+	if !space.valid_box(pane)||!space.valid(at)||rings<1||rings>12||spokes<3||spokes>32||!(jitter>=0.0&&jitter<=0.45) { return none }
+	let size = pane.high-pane.low
+	let thin = size.y<size.x ? (size.z<size.y ? 2 : 1) : (size.z<size.x ? 2 : 0)
+	let low = _from_axis(pane.low, thin)
+	let high = _from_axis(pane.high, thin)
+	let middle = _from_axis(at, thin)
+	let width = high.y-low.y
+	let height = high.z-low.z
+	if width<1e-4||height<1e-4 { return none }
+	let x = min(max(middle.y, low.y), high.y)
+	let y = min(max(middle.z, low.z), high.z)
+	let g = random.pcg(seed, 0x243f6a8885a308d3)
+	let out: [space.Vec] = []
+	let from = _TURN*_part_of_one(g)
+	for r in 0..rings+1 {
+		let part = f64(r)/f64(rings)
+		let radius = math.hypot(width, height)*0.62*(0.14+0.86*part*part)
+		for s in 0..(r==0 ? 1 : spokes) {
+			var u = x
+			var v = y
+			if r>0 {
+				let step = _TURN/f64(spokes)
+				let angle = from+(r%2==1 ? _TURN/f64(spokes*2) : 0.0)+f64(s)*step+(-jitter+2.0*jitter*_part_of_one(g))*step
+				let far = radius*(1.0+(-jitter+2.0*jitter*_part_of_one(g)))
+				u = x+math.cos(angle)*far
+				v = y+math.sin(angle)*far
+			}
+			u = min(max(u, low.y+width*0.01), high.y-width*0.01)
+			v = min(max(v, low.z+height*0.01), high.z-height*0.01)
+			let site = _from_axis(space.vec(0.5*(low.x+high.x), u, v), 3-thin)
+			if all(out, p => space.squared_distance(p, site)>=1e-8) { push(out, site) }
+		}
+	}
+	return out
+}
+
+// The axes in turn so that axis `first` comes first.
+fn _from_axis(p: space.Vec, first: int) -> space.Vec {
+	if first%3==1 { return space.vec(p.y, p.z, p.x) }
+	if first%3==2 { return space.vec(p.z, p.x, p.y) }
+	return p
+}
+
+fn _part_of_one(g: random.Pcg) -> f64 {
+	return f64(random.draw(g)>>8)/16777216.0
+}
+
+// A box with two triangles for each side.
+fn _box(low, high: space.Vec) -> Mesh {
+	let points = map(range(0, 8), i => space.vec(i&1==0 ? low.x : high.x, i&2==0 ? low.y : high.y, i&4==0 ? low.z : high.z))
+	return mesh(points, [0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5])
+}
+
+fn _joined_meshes(a, b: Mesh, inward: bool) -> Mesh {
+	let n = len(a.points)
+	let corners = copy(a.corners)
+	for t in 0..len(b.marks) {
+		push(corners, n+b.corners[3*t])
+		push(corners, n+b.corners[3*t+(inward ? 2 : 1)])
+		push(corners, n+b.corners[3*t+(inward ? 1 : 2)])
+	}
+	let points = copy(a.points)
+	for p in b.points { push(points, p) }
+	return mesh(points, corners)
+}
+
+fn _closed(m: Mesh) -> bool {
+	let f = faults(m)??Faults { open: 1, crowded: 0, flat: 0 }
+	return f.open==0&&f.crowded==0 // a lid may have flat triangles
+}
+
+fn _volume(m: Mesh) -> f64 {
+	if let body = mass(m) { return body.volume }
+	return 0.0
+}
+
+fn _near(a, b: f64) -> bool {
+	return abs(a-b)<1e-9
+}
+
+test "a box cut in two" {
+	let box = _box(space.vec(0.0, 0.0, 0.0), space.vec(1.0, 2.0, 3.0))
+	box.width = 1
+	box.values = map(box.points, p => p.z)
+	let whole = mass(box)?
+	assert _near(whole.volume, 6.0)&&_near(whole.area, 22.0)&&_near(whole.center.z, 1.5)
+	assert _near(whole.xx, 6.5)&&_near(whole.zz, 2.5)&&_near(whole.xy, 0.0)
+	let c = cut(box, space.Plane { point: space.vec(0.0, 0.0, 1.0), normal: space.vec(0.0, 0.0, 5.0) }, 7)?
+	assert _closed(c.front)&&_closed(c.back)
+	assert _near(mass(c.front)?.volume, 4.0)&&_near(mass(c.back)?.volume, 2.0)
+	assert any(c.front.marks, k => k==7)&&any(c.back.marks, k => k==7)
+	assert all(range(0, len(c.front.points)), i => _near(c.front.values[i], c.front.points[i].z))
+	let missed = cut(box, space.Plane { point: space.vec(0.0, 0.0, 9.0), normal: space.vec(0.0, 0.0, 1.0) }, 7)?
+	assert len(missed.back.marks)==12&&len(missed.front.marks)==0
+	assert cut(box, space.Plane { point: space.vec(0.0, 0.0, 9.0), normal: space.vec(0.0, 0.0, 0.0) }, 7)==none
+}
+
+test "a hollow box" {
+	let outer = _box(space.vec(0.0, 0.0, 0.0), space.vec(4.0, 4.0, 4.0))
+	let hollow = _joined_meshes(outer, _box(space.vec(1.0, 1.0, 1.0), space.vec(3.0, 3.0, 3.0)), true)
+	assert _closed(hollow)&&_near(mass(hollow)?.volume, 56.0)
+	let c = cut(hollow, space.Plane { point: space.vec(2.0, 2.0, 2.0), normal: space.vec(0.3, 0.2, 1.0) }, 1)?
+	assert _closed(c.front)&&_closed(c.back)&&_near(mass(c.front)?.volume, 28.0)
+	assert len(parts(c.front)?)==1&&len(parts(hollow)?)==2
+}
+
+test "shards fill the box" {
+	let box = _box(space.vec(0.0, 0.0, 0.0), space.vec(1.0, 1.0, 1.0))
+	let g = random.pcg(5, 1)
+	let sites = map(range(0, 20), i => space.vec(_part_of_one(g), _part_of_one(g), _part_of_one(g)))
+	let shards = shatter(box, sites, 1)?
+	assert len(shards)==20&&all(shards, s => _closed(s.mesh))
+	assert _near(sum(shards, s => _volume(s.mesh)), 1.0)
+	assert shatter(box, [sites[0], sites[0]], 1)==none&&shatter(box, [], 1)==none
+}
+
+test "glass" {
+	let low = space.vec(0.0, 0.0, 0.0)
+	let high = space.vec(2.0, 0.05, 1.0)
+	let sites = glass(space.Box { low: low, high: high }, space.vec(0.5, 0.0, 0.5), 3, 8, 0.2, 1)?
+	assert len(sites)>10&&sites[0].x==0.5&&sites[0].z==0.5&&all(sites, s => s.y==0.025)
+	let shards = shatter(_box(low, high), sites, 1)?
+	assert all(shards, s => _closed(s.mesh))&&_near(sum(shards, s => _volume(s.mesh)), 0.1)
+}

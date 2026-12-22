@@ -21,6 +21,22 @@ An `extern fn` has no body. Its C function comes from libc, libm, the `link` lib
 | `[T]` parameter | `T *` to the items; C may change them, not the length; pass `len(a)` |
 | `ptr` | `void *`: a pointer or handle, only passed around and stored |
 | `fn(A, B) -> R` parameter | `void *f`, a function value (spec/functions.md): call `((R (*)(void *, A, B)) *(void **)f)(f, a, b)` |
+| struct result | a C struct by value: fields in the order written, of the types above other than `str`, `[T]` and `fn`, or such structs |
+
+A struct result is a copy of what C returned, with C's layout and the registers of the platform (arm64,
+x86-64, Windows): `CGRect` of four `f64`, `NSRange` of two `u64`, `div_t` of two `int`. Its fields are numbers,
+`bool`, `ptr` or structs of those; it has at least one field. A struct is no parameter of `extern fn`: pass the
+fields.
+
+```
+struct Div { quot: int, rem: int }
+extern fn div(a: int, b: int) -> Div
+
+fn main() {
+	let d = div(17, 5)
+	print($"{d.quot} {d.rem}")  // 3 2
+}
+```
 
 `use c`:
 
