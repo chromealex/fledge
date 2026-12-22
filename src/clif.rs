@@ -973,12 +973,22 @@ impl<'a> G<'_, 'a> {
         let f = &self.p.funcs[i];
         let entry = self.entry();
         let a = self.b.block_params(entry).to_vec();
+        if f.ext.as_ref().is_some_and(|x| x.by_value) {
+            let r = self.c_struct(i, &a, &vec![ANY; a.len()], f.sp.line);
+            self.b.ins().return_(&r);
+            return;
+        }
         let r = self.c_call(i, &a, &vec![ANY; a.len()], f.sp.line);
         self.b.ins().return_(&r.into_iter().collect::<Vec<_>>());
     }
     /// Call the C function of `extern fn` number `i` with Fledge values `a`, whose ranges are `rg`.
     fn c_call(&mut self, i: usize, a: &[Value], rg: &[Rg], line: usize) -> Option<Value> {
         let x = self.p.funcs[i].ext.as_ref().unwrap();
+        let c = self.c_args(x, a, rg, line);
+        self.c_call_rest(i, c)
+    }
+    /// The values that C gets for Fledge values `a` (ranges `rg`) of the parameters of `x`.
+    fn c_args(&mut self, x: &Ext, a: &[Value], rg: &[Rg], line: usize) -> Vec<Value> {
         let mut c = Vec::with_capacity(a.len());
         for (k, t) in x.params.iter().enumerate() {
             let v = a[k];
@@ -999,6 +1009,81 @@ impl<'a> G<'_, 'a> {
                 _ => v,
             });
         }
+        c
+    }
+    /// The C function of `extern fn` `i`, which returns a struct by value (src/cret.rs): the leaves of the Fledge
+    /// value struct, or the address of a new struct in the current region.
+    fn c_struct(&mut self, i: usize, a: &[Value], rg: &[Rg], line: usize) -> Vec<Value> {
+        use crate::cret::{class, layout, Abi, Ret};
+        let x = self.p.funcs[i].ext.as_ref().unwrap();
+        let Ty::Struct(s) = x.ret else { unreachable!() };
+        let mut c = self.c_args(x, a, rg, line);
+        let triple = self.env.isa.triple().to_string();
+        let abi = if triple.starts_with("aarch64") || triple.starts_with("arm64") {
+            Abi::Arm64
+        } else if triple.contains("windows") {
+            Abi::Win64
+        } else {
+            Abi::SysV64
+        };
+        let cs = layout(self.p, s);
+        let ret = class(&cs, abi);
+        let words = match &ret {
+            Ret::Words(w) => w.len() as i64,
+            Ret::Hfa(..) => 4,
+            Ret::Mem => 0,
+        };
+        let size = cs.size.max(words * 8).max(8) as u32;
+        let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, size, 3));
+        let buf = self.b.ins().stack_addr(I, slot, 0);
+        let mut mine = c_sig(self.env.isa, x);
+        mine.returns.clear();
+        match &ret {
+            Ret::Words(w) => mine.returns.extend(w.iter().map(|f| AbiParam::new(if *f { F } else { I }))),
+            Ret::Hfa(t, n) => mine.returns.extend((0..*n).map(|_| AbiParam::new(ct(t)))),
+            Ret::Mem => {
+                mine.params.insert(0, AbiParam::special(I, cranelift::codegen::ir::ArgumentPurpose::StructReturn));
+                c.insert(0, buf);
+            }
+        }
+        let id = self.env.ext[i].unwrap();
+        let r = self.fref(id);
+        let at = self.b.ins().func_addr(I, r);
+        let sg = self.b.import_signature(mine);
+        let call = self.b.ins().call_indirect(sg, at, &c);
+        let rs = self.b.inst_results(call).to_vec();
+        // the registers into the buffer, laid out as the struct (an HFA keeps its values next to each other)
+        let step = match &ret {
+            Ret::Hfa(t, _) => t.size() as i32,
+            _ => 8,
+        };
+        for (k, v) in rs.into_iter().enumerate() {
+            self.b.ins().store(MemFlagsData::trusted(), v, buf, k as i32 * step);
+        }
+        let mut leaves = cs.leaves.iter().map(|(t, off)| self.get(Mem::Field, t, buf, *off as i32)).collect::<Vec<_>>().into_iter();
+        self.from_c(s, &mut leaves)
+    }
+    /// The Fledge value of struct `s` from its C leaves in order: the leaves of a value struct, else a new struct.
+    fn from_c(&mut self, s: usize, leaves: &mut std::vec::IntoIter<Value>) -> Vec<Value> {
+        let of = &self.p.structs[s];
+        if self.p.is_value(&Ty::Struct(s)) {
+            let n = leaves(self.p, &Ty::Struct(s)).len();
+            return leaves.take(n).collect();
+        }
+        let n = self.int(of.vat.size.max(8));
+        let p = self.alloc(n, None);
+        for (k, t) in of.tys.iter().enumerate() {
+            let v = match t {
+                Ty::Struct(j) => self.from_c(*j, leaves),
+                _ => vec![leaves.next().unwrap()],
+            };
+            self.put_at(Mem::Field, t, &v, p, of.vat.off[k]);
+        }
+        vec![p]
+    }
+    /// The call of `c_call` once C has its arguments `c`.
+    fn c_call_rest(&mut self, i: usize, c: Vec<Value>) -> Option<Value> {
+        let x = self.p.funcs[i].ext.as_ref().unwrap();
         if self.env.std[i] && crate::inline::libm(x) {
             match x.sym.as_str() {
                 "ceil" | "ceilf" => return Some(self.b.ins().ceil(c[0])),
@@ -2762,6 +2847,11 @@ impl<'a> G<'_, 'a> {
                 self.vload(Mem::Item, ty, b, 0)
             }
             EK::Match(m) => self.matching(m, Some(&e.ty)),
+            EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].ext.as_ref().is_some_and(|x| x.by_value) => {
+                let a: Vec<Value> = args.iter().map(|x| self.expr(x)).collect();
+                let rg: Vec<Rg> = args.iter().map(|x| x.rg).collect();
+                self.c_struct(*f, &a, &rg, ln)
+            }
             EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name.starts_with("shader_copy_") => self.vexpr(&args[0]),
             // the copy of a value struct (values::copies): values are copies anyway
             EK::Call(_, _, args, Callee::Builtin(B::Copy)) => self.vexpr(&args[0]),
@@ -3152,6 +3242,11 @@ impl<'a> G<'_, 'a> {
                     self.put_at(Mem::Field, &of.tys[i], &v, p, of.vat.off[i]);
                 }
                 p
+            }
+            EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].ext.as_ref().is_some_and(|x| x.by_value) => {
+                let a: Vec<Value> = args.iter().map(|x| self.expr(x)).collect();
+                let rg: Vec<Rg> = args.iter().map(|x| x.rg).collect();
+                return Some(self.c_struct(*f, &a, &rg, ln)[0]);
             }
             EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].ext.is_some() => {
                 let a: Vec<Value> = args.iter().map(|x| self.expr(x)).collect();
