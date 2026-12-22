@@ -919,7 +919,15 @@ static void fdg_png_widen(int ct, const uint8_t *cur, uint8_t *o, int w, uint8_t
         for (int i = 0; i < w; i++) memcpy(o + i * 4, pal[cur[i]], 4);
 }
 
-#include "libdeflate/libdeflate.h"
+// of libdeflate.h (std/lib/deflate.c), declared here so that tests/asm can compile this file on its own
+#ifndef FDG_LIBDEFLATE_DECL
+#define FDG_LIBDEFLATE_DECL
+struct libdeflate_decompressor;
+struct libdeflate_decompressor *libdeflate_alloc_decompressor(void);
+void libdeflate_free_decompressor(struct libdeflate_decompressor *d);
+enum libdeflate_result { LIBDEFLATE_SUCCESS = 0, LIBDEFLATE_BAD_DATA = 1, LIBDEFLATE_SHORT_OUTPUT = 2, LIBDEFLATE_INSUFFICIENT_SPACE = 3 };
+enum libdeflate_result libdeflate_zlib_decompress(struct libdeflate_decompressor *d, const void *in, size_t in_n, void *out, size_t out_avail, size_t *actual_out);
+#endif
 
 /* The pixels after fdg_png_head into out (w x h RGBA), for pixels without an alpha channel (ct not 6): all image
    data, then libdeflate. Its rows (a filter byte and w * bpp bytes each, bpp at most 3) take at most 4 w bytes each,
