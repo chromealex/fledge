@@ -53,3 +53,34 @@ test "a setter of a map in a loop" {
 	set_row(m, "row 3", [])
 	assert len(m)==7&&kept[0]==997&&kept[1]==1994&&len(m["row 3"])==0&&m["row 6"][0]==993
 }
+
+// one function replaces a value or a key of the map, another one keeps the old one in an array: it must stay
+struct Named {
+	m: {int: str}
+	ks: {str: int}
+}
+
+fn set_value(c: Named, i: int) { c.m[1] = $"value number {i}" }
+
+fn keep_value(xs: [str], c: Named) { push(xs, c.m[1]) }
+
+fn set_key(c: Named, i: int) {
+	if len(c.ks)>0 { remove(c.ks, keys(c.ks)[0]) }
+	c.ks["key "+str(i)] = i
+}
+
+fn keep_key(xs: [str], c: Named) { push(xs, keys(c.ks)[0]) }
+
+test "a replaced value or key that another function keeps" {
+	let c = Named { m: {}, ks: {} }
+	let vs: [str] = []
+	let ks: [str] = []
+	for i in 0..10 {
+		set_value(c, i)
+		keep_value(vs, c)
+		set_key(c, i)
+		keep_key(ks, c)
+	}
+	assert join(vs, ",")=="value number 0,value number 1,value number 2,value number 3,value number 4,value number 5,value number 6,value number 7,value number 8,value number 9"
+	assert join(ks, ",")=="key 0,key 1,key 2,key 3,key 4,key 5,key 6,key 7,key 8,key 9"
+}
