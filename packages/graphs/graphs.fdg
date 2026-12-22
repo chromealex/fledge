@@ -1,0 +1,710 @@
+// Graph algorithms: traversal, shortest paths, components, cuts, spanning forests and flows.
+// Vertices are numbered from zero. `g[u]` lists where the edges of u lead. Ties always resolve the same way,
+// by the smallest vertex. A function gives none for an edge, vertex or cost that is not valid.
+use collections
+
+// The distance of a vertex that cannot be reached; no cost may be as large.
+const INFINITE: long = 9223372036854775807
+const MAX_ALL_PAIRS = 1024
+
+value struct Edge {
+	to: int
+	cost: long
+}
+
+// The distance of each vertex, INFINITE if there is no way, and the one before it on the way, or -1.
+struct Paths {
+	distance: [long]
+	parent: [int]
+}
+
+value struct Link {
+	from, to: int
+	cost: long
+}
+
+fn _ok(v, n: int) -> bool {
+	return v>=0&&v<n
+}
+
+fn valid(g: [[int]]) -> bool {
+	return all(g, row => all(row, v => _ok(v, len(g))))
+}
+
+fn _valid_costs(g: [[Edge]]) -> bool {
+	return all(g, row => all(row, e => _ok(e.to, len(g))&&e.cost>=0&&e.cost<INFINITE))
+}
+
+fn _paths(n, start: int) -> Paths {
+	let p = Paths { distance: array(n, INFINITE), parent: array(n, -1) }
+	p.distance[start] = 0
+	return p
+}
+
+// Fewest edges from `start`.
+fn bfs(g: [[int]], start: int) -> Paths? {
+	if !_ok(start, len(g))||!valid(g) { return none }
+	let p = _paths(len(g), start)
+	let queue = [start]
+	for u in queue {
+		for v in g[u] {
+			if p.distance[v]==INFINITE {
+				p.distance[v] = p.distance[u]+1
+				p.parent[v] = u
+				push(queue, v)
+			}
+		}
+	}
+	return p
+}
+
+// The vertices that `start` reaches, in the order of a depth-first walk that takes edges as they are listed.
+fn dfs(g: [[int]], start: int) -> [int]? {
+	if !_ok(start, len(g))||!valid(g) { return none }
+	let order: [int] = []
+	let seen = array(len(g), false)
+	let stack = [start]
+	while len(stack)>0 {
+		let u = pop(stack)
+		if seen[u] { continue }
+		seen[u] = true
+		push(order, u)
+		let row = g[u]
+		for i in 0..len(row) {
+			let v = row[len(row)-1-i]
+			if !seen[v] { push(stack, v) }
+		}
+	}
+	return order
+}
+
+// Every vertex before those its edges lead to, the smallest first where several could come; none for a cycle.
+fn topological(g: [[int]]) -> [int]? {
+	if !valid(g) { return none }
+	let before = array(len(g), 0)
+	for row in g {
+		for v in row { before[v]++ }
+	}
+	let ready = collections.heap[int]()
+	for v in 0..len(g) {
+		if before[v]==0 { push(ready, v) }
+	}
+	let order: [int] = []
+	while len(ready)>0 {
+		let u = pop(ready)??0
+		push(order, u)
+		for v in g[u] {
+			before[v]--
+			if before[v]==0 { push(ready, v) }
+		}
+	}
+	if len(order)<len(g) { return none }
+	return order
+}
+
+// ---- Shortest paths ----
+
+// A binary heap, smallest first by a, then b, then vertex.
+value struct _Item {
+	a, b: long
+	v: int
+}
+
+fn _less(x, y: _Item) -> bool {
+	if x.a!=y.a { return x.a<y.a }
+	if x.b!=y.b { return x.b<y.b }
+	return x.v<y.v
+}
+
+fn _push(heap: [_Item], x: _Item) {
+	var i = len(heap)
+	push(heap, x)
+	while i>0 {
+		let up = (i-1)/2
+		if !_less(x, heap[up]) { break }
+		heap[i] = heap[up]
+		i = up
+	}
+	heap[i] = x
+}
+
+fn _pop(heap: [_Item]) -> _Item {
+	let first = heap[0]
+	let x = pop(heap)
+	let n = len(heap)
+	if n==0 { return first }
+	var i = 0
+	while 2*i+1<n {
+		var k = 2*i+1
+		if k+1<n&&_less(heap[k+1], heap[k]) { k++ }
+		if !_less(heap[k], x) { break }
+		heap[i] = heap[k]
+		i = k
+	}
+	heap[i] = x
+	return first
+}
+
+// Cheapest ways from `start`.
+fn dijkstra(g: [[Edge]], start: int) -> Paths? {
+	if !_ok(start, len(g))||!_valid_costs(g) { return none }
+	let p = _paths(len(g), start)
+	let open: [_Item] = []
+	_push(open, _Item { a: 0, b: 0, v: start })
+	while len(open)>0 {
+		let x = _pop(open)
+		if x.a!=p.distance[x.v] { continue }
+		for e in g[x.v] {
+			if e.cost>=INFINITE-x.a { continue }
+			let d = x.a+e.cost
+			if d<p.distance[e.to] {
+				p.distance[e.to] = d
+				p.parent[e.to] = x.v
+				_push(open, _Item { a: d, b: 0, v: e.to })
+			}
+		}
+	}
+	return p
+}
+
+// Cheapest way from `start` to `goal`; the search stops there, so other distances may be too large.
+// `guess(v)` must never be above the true cost from v to the goal, and 0 at the goal.
+fn a_star(g: [[Edge]], start, goal: int, guess: fn(int) -> long) -> Paths? {
+	if !_ok(start, len(g))||!_ok(goal, len(g))||!_valid_costs(g)||guess(goal)!=0 { return none }
+	let p = _paths(len(g), start)
+	let open: [_Item] = []
+	_push(open, _Item { a: guess(start), b: 0, v: start })
+	while len(open)>0 {
+		let x = _pop(open)
+		if x.b!=p.distance[x.v] { continue }
+		if x.v==goal { return p }
+		for e in g[x.v] {
+			if e.cost>=INFINITE-x.b { continue }
+			let d = x.b+e.cost
+			if d<p.distance[e.to] {
+				p.distance[e.to] = d
+				p.parent[e.to] = x.v
+				let h = guess(e.to)
+				var a = INFINITE
+				if h<=INFINITE-d { a = d+h }
+				_push(open, _Item { a: a, b: d, v: e.to })
+			}
+		}
+	}
+	return p
+}
+
+// The vertices on the way from `start` to `goal`, both included; none if there is no way.
+fn path(p: Paths, start, goal: int) -> [int]? {
+	let n = len(p.parent)
+	if len(p.distance)!=n||!_ok(start, n)||!_ok(goal, n)||p.distance[goal]==INFINITE { return none }
+	let way = [goal]
+	var u = goal
+	while u!=start {
+		u = p.parent[u]
+		if !_ok(u, n)||len(way)>=n { return none }
+		push(way, u)
+	}
+	reverse(way)
+	return way
+}
+
+// A source with the cost to begin there and a name of your choice.
+value struct Source {
+	vertex: int
+	cost, id: long
+}
+
+struct Nearest {
+	distance: [long]
+	id: [long]
+}
+
+// The cheapest source for each vertex, at equal cost the one with the smallest id; id is -1 beyond `most`.
+fn nearest(g: [[Edge]], sources: [Source], most: long) -> Nearest? {
+	if most<0||most==INFINITE||!_valid_costs(g) { return none }
+	if any(sources, s => !_ok(s.vertex, len(g))||s.cost<0||s.cost>most||s.id<0) { return none }
+	let out = Nearest { distance: array(len(g), INFINITE), id: array(len(g), long(-1)) }
+	let open: [_Item] = []
+	for s in sources { _offer(out, open, _Item { a: s.cost, b: s.id, v: s.vertex }) }
+	while len(open)>0 {
+		let x = _pop(open)
+		if x.a!=out.distance[x.v]||x.b!=out.id[x.v] { continue }
+		for e in g[x.v] {
+			if e.cost<=most-x.a { _offer(out, open, _Item { a: x.a+e.cost, b: x.b, v: e.to }) }
+		}
+	}
+	return out
+}
+
+fn _offer(out: Nearest, open: [_Item], x: _Item) {
+	let d = out.distance[x.v]
+	if x.a<d||x.a==d&&x.b<out.id[x.v] {
+		out.distance[x.v] = x.a
+		out.id[x.v] = x.b
+		_push(open, x)
+	}
+}
+
+struct Signed {
+	distance: [long]
+	parent: [int]
+	negative_cycle: bool
+}
+
+// Whether s, which is a+b, is not a distance.
+fn _over(a, b, s: long) -> bool {
+	return b>0&&s<a||b<0&&s>a||s==INFINITE
+}
+
+// Cheapest ways where costs may be negative. With a negative cycle in reach the distances mean nothing.
+fn bellman_ford(n: int, links: [Link], start: int) -> Signed? {
+	if !_ok(start, n)||any(links, e => !_ok(e.from, n)||!_ok(e.to, n)||e.cost==INFINITE) { return none }
+	let p = _paths(n, start)
+	var changed = true
+	var round = 0
+	while changed&&round<n {
+		changed = false
+		for e in links {
+			let from = p.distance[e.from]
+			if from==INFINITE { continue }
+			let d = from+e.cost
+			if _over(from, e.cost, d) { return none }
+			if d<p.distance[e.to] {
+				p.distance[e.to] = d
+				p.parent[e.to] = e.from
+				changed = true
+			}
+		}
+		round++
+	}
+	return Signed { distance: p.distance, parent: p.parent, negative_cycle: changed }
+}
+
+struct AllPairs {
+	distance: [long]
+	negative_cycle: bool
+}
+
+// Cheapest ways between all vertices, at most 1024: from u to v it is distance[u*n+v].
+fn all_pairs(n: int, links: [Link]) -> AllPairs? {
+	if n<0||n>MAX_ALL_PAIRS||any(links, e => !_ok(e.from, n)||!_ok(e.to, n)||e.cost==INFINITE) { return none }
+	let d = array(n*n, INFINITE)
+	for i in 0..n { d[i*n+i] = 0 }
+	for e in links { d[e.from*n+e.to] = min(d[e.from*n+e.to], e.cost) }
+	for k in 0..n {
+		for i in 0..n {
+			if d[i*n+k]==INFINITE { continue }
+			for j in 0..n {
+				let b = d[k*n+j]
+				if b==INFINITE { continue }
+				let a = d[i*n+k]
+				let s = a+b
+				if _over(a, b, s) { return none }
+				if s<d[i*n+j] { d[i*n+j] = s }
+			}
+		}
+	}
+	return AllPairs { distance: d, negative_cycle: any(range(0, n), i => d[i*n+i]<0) }
+}
+
+// ---- Connectivity ----
+
+fn _root(parent: [int], v: int) -> int {
+	var u = v
+	while parent[u]!=u {
+		parent[u] = parent[parent[u]]
+		u = parent[u]
+	}
+	return u
+}
+
+// Labels the parts that hang together when edges count in both directions, by the smallest vertex.
+fn weak_components(g: [[int]]) -> [int]? {
+	if !valid(g) { return none }
+	let parent = range(0, len(g))
+	for u in 0..len(g) {
+		for v in g[u] {
+			let a = _root(parent, u)
+			let b = _root(parent, v)
+			if a<b { parent[b] = a } else { parent[a] = b }
+		}
+	}
+	return map(range(0, len(g)), v => _root(parent, v))
+}
+
+// Labels the parts in which every vertex reaches every other, by the smallest vertex.
+fn strong_components(g: [[int]]) -> [int]? {
+	if !valid(g) { return none }
+	let n = len(g)
+	let back = map(g, row => _none())
+	for u in 0..n {
+		for v in g[u] { push(back[v], u) }
+	}
+	// Vertices in the order in which a depth-first walk leaves them.
+	let left: [int] = []
+	let seen = array(n, false)
+	let next = array(n, 0)
+	let stack: [int] = []
+	for root in 0..n {
+		if seen[root] { continue }
+		seen[root] = true
+		push(stack, root)
+		while len(stack)>0 {
+			let u = stack[len(stack)-1]
+			if next[u]==len(g[u]) {
+				push(left, pop(stack))
+				continue
+			}
+			let v = g[u][next[u]]
+			next[u]++
+			if !seen[v] {
+				seen[v] = true
+				push(stack, v)
+			}
+		}
+	}
+	let labels = array(n, -1)
+	for i in 0..n {
+		let root = left[n-1-i]
+		if labels[root]>=0 { continue }
+		let group = [root]
+		labels[root] = root
+		for u in group {
+			for v in back[u] {
+				if labels[v]<0 {
+					labels[v] = root
+					push(group, v)
+				}
+			}
+		}
+		let label = min(group)
+		for v in group { labels[v] = label }
+	}
+	return labels
+}
+
+fn _none() -> [int] {
+	return []
+}
+
+struct Cuts {
+	bridges, vertices: [int]
+}
+
+// What a network without directions cannot lose: the links (by index) and the vertices that alone hold parts together.
+fn cuts(n: int, links: [Link]) -> Cuts? {
+	if n<0||any(links, e => !_ok(e.from, n)||!_ok(e.to, n)) { return none }
+	let near = map(range(0, n), v => _none())
+	for i in 0..len(links) {
+		push(near[links[i].from], i)
+		push(near[links[i].to], i)
+	}
+	let time = array(n, -1)
+	let low = array(n, 0)
+	let parent = array(n, -1)
+	let by = array(n, -1)
+	let children = array(n, 0)
+	let next = array(n, 0)
+	let cut = array(n, false)
+	let bridges: [int] = []
+	let stack: [int] = []
+	var clock = 0
+	for root in 0..n {
+		if time[root]>=0 { continue }
+		time[root] = clock
+		low[root] = clock
+		clock++
+		push(stack, root)
+		while len(stack)>0 {
+			let u = stack[len(stack)-1]
+			if next[u]<len(near[u]) {
+				let i = near[u][next[u]]
+				next[u]++
+				if i==by[u] { continue }
+				let v = links[i].from+links[i].to-u
+				if time[v]>=0 {
+					low[u] = min(low[u], time[v])
+					continue
+				}
+				parent[v] = u
+				by[v] = i
+				children[u]++
+				time[v] = clock
+				low[v] = clock
+				clock++
+				push(stack, v)
+				continue
+			}
+			pop(stack)
+			let p = parent[u]
+			if p<0 {
+				cut[u] = children[u]>1
+				continue
+			}
+			low[p] = min(low[p], low[u])
+			if low[u]>time[p] { push(bridges, by[u]) }
+			if parent[p]>=0&&low[u]>=time[p] { cut[p] = true }
+		}
+	}
+	sort(bridges)
+	return Cuts { bridges: bridges, vertices: filter(range(0, n), v => cut[v]) }
+}
+
+struct Forest {
+	links: [Link]
+	cost: long
+	components: int
+}
+
+// The cheapest links, without directions, that hold together all that can be; at equal cost the smallest vertices win.
+// Each link comes with `from` as its smaller vertex, cheapest first.
+fn spanning_forest(n: int, links: [Link]) -> Forest? {
+	if n<0||any(links, e => !_ok(e.from, n)||!_ok(e.to, n)||e.cost<0) { return none }
+	let sorted = map(links, e => Link { from: min(e.from, e.to), to: max(e.from, e.to), cost: e.cost })
+	sort_by(sorted, (x, y) => _before(x, y))
+	let parent = range(0, n)
+	let out: [Link] = []
+	var cost: long = 0
+	for e in sorted {
+		let a = _root(parent, e.from)
+		let b = _root(parent, e.to)
+		if a==b { continue }
+		if e.cost>INFINITE-cost { return none }
+		parent[max(a, b)] = min(a, b)
+		push(out, e)
+		cost += e.cost
+	}
+	return Forest { links: out, cost: cost, components: n-len(out) }
+}
+
+fn _before(x, y: Link) -> bool {
+	if x.cost!=y.cost { return x.cost<y.cost }
+	if x.from!=y.from { return x.from<y.from }
+	return x.to<y.to
+}
+
+// ---- Flows ----
+
+const MAX_FLOW: long = 1000000000
+
+// capacity 0 to MAX_FLOW, cost -1,000,000 to 1,000,000 for each unit
+value struct Pipe {
+	from, to: int
+	capacity, cost: long
+}
+
+struct Flow {
+	flow, cost: long
+	used: [long] // through each pipe
+	stopped: bool // the rounds were used up; there may be a larger flow
+}
+
+// The largest flow from `source` to `sink`; costs do not count.
+fn max_flow(n: int, pipes: [Pipe], source, sink: int) -> Flow? {
+	return flow(n, pipes, source, sink, false, MAX_FLOW, 100000)
+}
+
+// The cheapest among the largest flows; none if a cycle of negative cost is in reach.
+fn min_cost_flow(n: int, pipes: [Pipe], source, sink: int) -> Flow? {
+	return flow(n, pipes, source, sink, true, MAX_FLOW, 100000)
+}
+
+struct _Arc {
+	to, other: int
+	left: long
+	cost: long
+}
+
+// At most `most` units, found in at most `rounds` ways through the network.
+fn flow(n: int, pipes: [Pipe], source, sink: int, cheapest: bool, most: long, rounds: int) -> Flow? {
+	if n>100000||len(pipes)>1000000||!_ok(source, n)||!_ok(sink, n)||source==sink { return none }
+	if most<0||most>MAX_FLOW||rounds<1 { return none }
+	// Arc 2*i goes along pipe i, arc 2*i+1 back.
+	let arcs: [_Arc] = []
+	let near = map(range(0, n), v => _none())
+	for e in pipes {
+		if !_ok(e.from, n)||!_ok(e.to, n)||e.from==e.to { return none }
+		if e.capacity<0||e.capacity>MAX_FLOW||abs(e.cost)>1000000 { return none }
+		var cost: long = 0
+		if cheapest { cost = e.cost }
+		let i = len(arcs)
+		push(near[e.from], i)
+		push(near[e.to], i+1)
+		push(arcs, _Arc { to: e.to, other: i+1, left: e.capacity, cost: cost })
+		push(arcs, _Arc { to: e.from, other: i, left: 0, cost: -cost })
+	}
+	var total: long = 0
+	var cost: long = 0
+	var round = 0
+	var stopped = false
+	while total<most {
+		if round==rounds {
+			stopped = true
+			break
+		}
+		round++
+		let distance = array(n, INFINITE)
+		let by = array(n, -1)
+		distance[source] = 0
+		if cheapest {
+			if !_cheap(near, arcs, distance, by) { return none }
+		} else { _short(near, arcs, distance, by, source, sink) }
+		if by[sink]<0 { break }
+		var amount = most-total
+		var hops = 0
+		var v = sink
+		while v!=source {
+			hops++
+			if hops>=n||by[v]<0 { return none }
+			let a = arcs[by[v]]
+			amount = min(amount, a.left)
+			v = arcs[a.other].to
+		}
+		if cheapest {
+			let sum = i128(cost)+i128(amount)*i128(distance[sink])
+			if sum>i128(INFINITE)||sum<(-i128(INFINITE))-1 { return none }
+			cost = long(sum)
+		}
+		v = sink
+		while v!=source {
+			let a = arcs[by[v]]
+			let back = arcs[a.other]
+			a.left -= amount
+			back.left += amount
+			v = back.to
+		}
+		total += amount
+	}
+	let used = map(range(0, len(pipes)), i => pipes[i].capacity-arcs[2*i].left)
+	return Flow { flow: total, cost: cost, used: used, stopped: stopped }
+}
+
+fn _short(near: [[int]], arcs: [_Arc], distance: [long], by: [int], source, sink: int) {
+	let queue = [source]
+	for u in queue {
+		if distance[sink]!=INFINITE { return }
+		for i in near[u] {
+			let a = arcs[i]
+			if a.left>0&&distance[a.to]==INFINITE {
+				distance[a.to] = distance[u]+1
+				by[a.to] = i
+				push(queue, a.to)
+			}
+		}
+	}
+}
+
+// Bellman and Ford's rounds; false for a negative cycle.
+fn _cheap(near: [[int]], arcs: [_Arc], distance: [long], by: [int]) -> bool {
+	for round in 0..len(near) {
+		var changed = false
+		for u in 0..len(near) {
+			if distance[u]==INFINITE { continue }
+			for i in near[u] {
+				let a = arcs[i]
+				if a.left>0&&distance[u]+a.cost<distance[a.to] {
+					distance[a.to] = distance[u]+a.cost
+					by[a.to] = i
+					changed = true
+				}
+			}
+		}
+		if !changed { return true }
+	}
+	return false
+}
+
+// ---- Tests ----
+
+fn _row(xs: [int]?) -> str {
+	if let v = xs { return join(map(v, x => str(x)), " ") }
+	return "none"
+}
+
+fn _longs(xs: [long]?) -> str {
+	if let v = xs { return join(map(v, x => str(x)), " ") }
+	return "none"
+}
+
+fn _e(to: int, cost: long) -> Edge {
+	return Edge { to: to, cost: cost }
+}
+
+fn _l(from, to: int, cost: long) -> Link {
+	return Link { from: from, to: to, cost: cost }
+}
+
+test "walks" {
+	let g = [[2, 1], [3], [3], [], [0]]
+	assert _longs(bfs(g, 0)?.distance)=="0 1 1 2 9223372036854775807"
+	assert _row(bfs(g, 0)?.parent)=="-1 0 0 2 -1"
+	assert _row(dfs(g, 0))=="0 2 3 1"
+	assert _row(topological(g))=="4 0 1 2 3"
+	assert _row(topological([[1], [0]]))=="none"
+	assert _row(dfs(g, 5))=="none"
+	assert _row(dfs([[1]], 0))=="none"
+}
+
+test "cheapest ways" {
+	let g = [[_e(1, 7), _e(2, 1)], [_e(3, 1)], [_e(1, 2), _e(3, 9)], [], []]
+	if let p = dijkstra(g, 0) {
+		assert _longs(p.distance)=="0 3 1 4 9223372036854775807"
+		assert _row(path(p, 0, 3))=="0 2 1 3"
+		assert _row(path(p, 0, 4))=="none"
+		assert _row(path(p, 1, 2))=="none"
+	} else { assert false }
+	if let p = a_star(g, 0, 3, v => long(int(v!=3))) { assert _row(path(p, 0, 3))=="0 2 1 3" } else { assert false }
+	assert a_star(g, 0, 3, v => 1)==none
+	assert dijkstra([[_e(0, -1)]], 0)==none
+	let far = INFINITE-1
+	assert _longs(dijkstra([[_e(1, far)], [_e(2, 1)], []], 0)?.distance)=="0 9223372036854775806 9223372036854775807"
+}
+
+test "the nearest source, the smallest id at equal cost" {
+	let g = [[_e(1, 1)], [_e(0, 1), _e(2, 1)], [_e(1, 1), _e(3, 5)], []]
+	let sources = [Source { vertex: 0, cost: 0, id: 8 }, Source { vertex: 2, cost: 0, id: 3 }]
+	assert _longs(nearest(g, sources, 4)?.id)=="8 3 3 -1"
+	assert _longs(nearest(g, sources, 5)?.distance)=="0 1 0 5"
+	assert nearest(g, sources, -1)==none
+}
+
+test "negative costs" {
+	let links = [_l(0, 1, 5), _l(0, 2, 2), _l(2, 1, -4)]
+	assert _longs(bellman_ford(3, links, 0)?.distance)=="0 -2 2"
+	assert _longs(all_pairs(2, [_l(0, 1, -4)])?.distance)=="0 -4 9223372036854775807 0"
+	let loop = [_l(0, 1, 1), _l(1, 0, -2)]
+	assert bellman_ford(2, loop, 0)?.negative_cycle==true
+	assert all_pairs(2, loop)?.negative_cycle==true
+	assert all_pairs(1025, [])==none
+}
+
+test "parts, cuts and forests" {
+	let g = [[1], [2], [0, 3], [4], [3], []]
+	assert _row(strong_components(g))=="0 0 0 3 3 5"
+	assert _row(weak_components(g))=="0 0 0 0 0 5"
+	let links = [_l(0, 1, 3), _l(1, 2, 1), _l(2, 0, 2), _l(3, 2, 9), _l(3, 4, 4), _l(3, 4, 4)]
+	assert _row(cuts(6, links)?.bridges)=="3"
+	assert _row(cuts(6, links)?.vertices)=="2 3"
+	if let f = spanning_forest(6, links) {
+		assert join(map(f.links, e => $"{e.from}-{e.to}"), " ")=="1-2 0-2 3-4 2-3"
+		assert f.cost==16&&f.components==2
+	} else { assert false }
+}
+
+fn _p(from, to: int, capacity, cost: long) -> Pipe {
+	return Pipe { from: from, to: to, capacity: capacity, cost: cost }
+}
+
+test "flows" {
+	let pipes = [_p(0, 1, 3, 1), _p(0, 2, 2, 5), _p(1, 2, 5, 1), _p(1, 3, 2, 9), _p(2, 3, 4, 1)]
+	assert _longs(max_flow(4, pipes, 0, 3)?.used)=="3 2 1 2 3"
+	if let f = min_cost_flow(4, pipes, 0, 3) {
+		assert f.flow==5&&f.cost==28&&!f.stopped
+		assert _longs(f.used)=="3 2 2 1 4"
+	} else { assert false }
+	assert flow(4, pipes, 0, 3, true, 3, 9)?.cost==9
+	assert flow(4, pipes, 0, 3, false, 9, 1)?.stopped==true
+	assert max_flow(4, pipes, 0, 0)==none
+	assert min_cost_flow(3, [_p(0, 1, 1, -1), _p(1, 0, 1, -1), _p(1, 2, 1, 0)], 0, 2)==none
+}
