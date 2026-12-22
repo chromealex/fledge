@@ -179,6 +179,9 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - Workstream: `proposed: release-acceptance`
 - State, 19 Dec: open. Closes last, on the release commit: the suite on every platform, the benchmarks on a quiet Mac, the readiness report, the owner's yes. tools/release_evidence.py and ACCEPTANCE.json are in main.
 - 24.5, 22 Dec: PREVIEW = True stays until the release commit; release.yml refuses the tag of a final version while it is set (tests/site.sh checks that step). Setting it to False goes into the release commit with the owner's go-ahead, since the site deploys on every push to main.
+- 24.6, 22 Dec: in the release commit, after the version number changes, run tools/order.sh again (and tools/order_interp.sh
+  once claude/interp-lite is in main) and commit tools/fledge.order, then check the peak memory of hello
+  (bench/hello). The version is part of the names of functions, so an order file of the old version silently stops working.
 
 ## Integration update, 20 December
 
