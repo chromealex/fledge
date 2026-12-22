@@ -13,6 +13,7 @@ extern fn msg_range(o: objc.id, s: ptr, loc: u64, n: u64) -> ptr = "objc_msgSend
 extern fn msg_bytes(o: objc.id, s: ptr, b: [f64], enc: str) -> ptr = "objc_msgSend"
 extern fn msg_size(o: objc.id, s: ptr, w: f64, h: f64) -> ptr = "objc_msgSend"
 extern fn msg_claim(o: objc.id, s: ptr) -> ptr = "fdg_objc_msg_claim"
+extern fn msg_obj(o: objc.id, s: ptr) -> ptr = "objc_msgSend"
 extern fn msg_regs_out(o: objc.id, s: ptr, p2: long, p3: long, p4: long, p5: long, p6: long, out: ptr) = "fdg_objc_msg_regs"
 extern fn msg_regs_out_x86(o: objc.id, s: ptr, p2: long, p3: long, p4: long, out: ptr) = "fdg_objc_msg_regs"
 
@@ -131,6 +132,25 @@ test "each loop round releases its objects" {
 		n += len(objc.text(s))
 	}
 	assert !alive(first)&&n>0
+	c.free(first)
+}
+
+test "a loop drains the autorelease pool every 64 rounds" {
+	let first = c.alloc(8)
+	var n = 0
+	for i in 0..200 {
+		// autoreleased by its method: the region releases its own reference each round, the pool the other
+		let s = objc.take(msg_obj(objc.cls("NSMutableString"), objc.sel("string")))
+		if i==0 {
+			init_weak(first, s)
+		}
+		// its pool may go at the end of the round, and goes after 64 rounds at the latest
+		if i==100 {
+			assert !alive(first)
+		}
+		n += 1
+	}
+	assert n==200
 	c.free(first)
 }
 

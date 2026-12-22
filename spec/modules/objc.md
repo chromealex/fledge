@@ -6,7 +6,8 @@ For Apple frameworks (Metal, AppKit), on arm64 and x86-64. [`tools/objc_bindgen.
 whole frameworks from the SDK headers (`examples/metal/`).
 
 An object is an `objc.id`. Its region (spec/memory.md) releases it: at the end of the function or loop round that
-took it, or when the field that keeps it is overwritten. Programs call no retain, release or autorelease pool.
+took it, or when the field that keeps it is overwritten. Programs call no retain, release or autorelease pool:
+a function has one, a loop one that it drains every 64 rounds (spec/memory.md).
 An `objc.id` may go to another thread, which gets a reference of its own. Whether both may use the object at the same
 time is up to the framework: Apple's docs say it for each class (most of AppKit belongs to the main thread).
 
