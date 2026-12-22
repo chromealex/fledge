@@ -1064,18 +1064,18 @@ impl<'a> G<'_, 'a> {
         self.from_c(s, &mut leaves)
     }
     /// The Fledge value of struct `s` from its C leaves in order: the leaves of a value struct, else a new struct.
-    fn from_c(&mut self, s: usize, leaves: &mut std::vec::IntoIter<Value>) -> Vec<Value> {
+    fn from_c(&mut self, s: usize, vs: &mut std::vec::IntoIter<Value>) -> Vec<Value> {
         let of = &self.p.structs[s];
         if self.p.is_value(&Ty::Struct(s)) {
             let n = leaves(self.p, &Ty::Struct(s)).len();
-            return leaves.take(n).collect();
+            return vs.take(n).collect();
         }
         let n = self.int(of.vat.size.max(8));
         let p = self.alloc(n, None);
         for (k, t) in of.tys.iter().enumerate() {
             let v = match t {
-                Ty::Struct(j) => self.from_c(*j, leaves),
-                _ => vec![leaves.next().unwrap()],
+                Ty::Struct(j) => self.from_c(*j, vs),
+                _ => vec![vs.next().unwrap()],
             };
             self.put_at(Mem::Field, t, &v, p, of.vat.off[k]);
         }

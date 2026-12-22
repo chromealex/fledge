@@ -34,7 +34,7 @@ extern fn div(a: int, b: int) -> Div
 
 fn main() {
 	let d = div(17, 5)
-	print("{d.quot} {d.rem}")  // 3 2
+	print($"{d.quot} {d.rem}")  // 3 2
 }
 ```
 

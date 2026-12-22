@@ -142,9 +142,9 @@ test "extern fn takes a struct result by value: two words, two floats, four floa
 		let z = objc.take(msg_size(objc.cls("NSValue"), objc.sel("valueWithSize:"), 3.5, 4.25))
 		let s = size_value(z, objc.sel("sizeValue"))
 		assert s.width==3.5&&s.height==4.25
-		let q = objc.take(msg_rect(objc.cls("NSValue"), objc.sel("valueWithRect:"), 1.0, 2.0, 3.0, float(i)))
+		let q = objc.take(msg_rect(objc.cls("NSValue"), objc.sel("valueWithRect:"), 1.0, 2.0, 3.0, f64(i)))
 		let g = rect_of(q)
-		assert g.origin.x==1.0&&g.origin.y==2.0&&g.size.width==3.0&&g.size.height==float(i)
+		assert g.origin.x==1.0&&g.origin.y==2.0&&g.size.width==3.0&&g.size.height==f64(i)
 	}
 }
 
