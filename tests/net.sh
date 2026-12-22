@@ -136,8 +136,8 @@ python3 "$here/net/smtp.py" $p "$dir/mails" &
 pid=$!
 wait_port $p || { echo "FAIL smtp server did not start"; bad=1; }
 want=$'sent\nrefused\nlogin failed\nthe message has no recipient'
-[ "$("$fledge" run "$here/net/send_mail.fdg" $p 2>&1)" = "$want" ] || { echo "FAIL mail run"; bad=1; }
-"$fledge" build --release "$here/net/send_mail.fdg" -o "$dir/mail" > /dev/null && [ "$("$dir/mail" $p 2>&1)" = "$want" ] || { echo "FAIL mail release"; bad=1; }
+got=$("$fledge" run "$here/net/send_mail.fdg" $p 2>&1); [ "$got" = "$want" ] || { echo "FAIL mail run: $got"; bad=1; }
+got=$("$fledge" build --release "$here/net/send_mail.fdg" -o "$dir/mail" 2>&1) && got=$("$dir/mail" $p 2>&1); [ "$got" = "$want" ] || { echo "FAIL mail release: $got"; bad=1; }
 m="$dir/mails/1.eml"
 # -U: grep on Windows would take the CR of each line away first
 grep -qU 'RCPT <you@example.com>,<them@example.com>' "$m" && grep -qU 'Subject: =?UTF-8?B?R3LDvMOfZQ==?=' "$m" &&
