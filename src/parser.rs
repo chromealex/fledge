@@ -43,6 +43,35 @@ pub struct Parser {
     in_branch: usize,
 }
 
+/// Whether a statement may stand at the top level: a token at the start of a line (or after `;`) outside of brackets
+/// that does not begin an item. Some files say yes without being scripts (a value that goes on over lines); for them
+/// the names are only made for nothing.
+fn may_be_script(t: &[Tok]) -> bool {
+    let mut depth = 0i32;
+    let mut start = true;
+    for w in t {
+        if (start || w.nl) && depth == 0 {
+            let item = match &w.t {
+                T::Kw(k) => matches!(*k, "fn" | "struct" | "test" | "let" | "var"),
+                T::P(p) => matches!(*p, "@" | "}"),
+                T::Id(n) => matches!(n.as_str(), "enum" | "const" | "extern" | "link" | "interface" | "impl" | "value" | "use" | "import" | "from" | "mod" | "allow"),
+                T::Eof => true,
+                _ => false,
+            };
+            if !item {
+                return true;
+            }
+        }
+        start = matches!(w.t, T::P(";"));
+        match w.t {
+            T::P("(" | "[" | "{") => depth += 1,
+            T::P(")" | "]" | "}") => depth -= 1,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// The names of the tokens for `Parser::ids`.
 fn names(t: &[Tok]) -> Vec<Option<(Box<str>, bool)>> {
     let mut open = vec![];
@@ -198,7 +227,8 @@ impl Parser {
                 }
             }
         }
-        let ids = names(&t);
+        // only a script needs them (script_main), and most files are none
+        let ids = if may_be_script(&t) { names(&t) } else { vec![] };
         Parser { t, i: 0, attrs: vec![], done_attrs: vec![], in_field: false, in_param: false, fixed: None, depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None, ifaces, modes: vec![], script: vec![], top_lets: vec![], item_toks: vec![], in_branch: 0, ids }
     }
     fn cur(&self) -> &Tok {
@@ -593,7 +623,7 @@ impl Parser {
         };
         let mut used = std::collections::HashSet::new();
         for &(a, b) in &self.item_toks {
-            names(&self.ids[a..b], &mut used);
+            names(self.ids.get(a..b).unwrap_or(&[]), &mut used);
         }
         let mut global = vec![false; lets.len()];
         loop {
@@ -602,7 +632,7 @@ impl Parser {
                 if !global[k] && used.contains(&p.globals[l.1].name) {
                     global[k] = true;
                     more = true;
-                    names(&self.ids[l.3 .0..l.3 .1], &mut used);
+                    names(self.ids.get(l.3 .0..l.3 .1).unwrap_or(&[]), &mut used);
                 }
             }
             if !more {
