@@ -766,26 +766,39 @@ Measured on the M3 Ultra, best of 7 to 15 interleaved runs, load 10-30; numbers 
   against Rust, Go, C, JavaScript and Lua, and against Python (1,249 against 1,580).
 - **Tokens, MultiPL-E.** The completions are what a model wrote from SPEC.md before the short forms existed; writing
   them again by hand would no longer measure the model. They need a new run of the same agents.
-- **Parallel: mandelbrot, spectralnorm, fannkuchredux.** The programs are the plain C ports in bench/public/clbg; the
-  Rust and C entries are the published SIMD ones (8 pixels or 2 doubles at a time). Fledge's speedup with threads is
-  the same as theirs (mandelbrot 18x at 28 threads), so the gap is the one at 1 thread. Fledge has no vector types
-  in scalar loops yet.
-- **Parallel: wcount at 1 to 8 threads (5.62 s against C's 2.55 at 1).** Each part counts its words in a map of its
-  own, and the maps are joined at the end; C and Zig hash into one fixed table with a hand-written hash. From 16
-  threads Fledge is level (1.20 against Swift's 1.04 is the best).
-- **hist (0.77 s against Rust's 0.62).** `atomics` are sequentially consistent by spec/concurrency.md; Rust's
-  `fetch_add(Relaxed)` is the same instruction on ARM, so the gap is the loop around it, under heavy contention
-  on 1024 bins. On one thread Fledge is 14 times faster than either parallel version.
-- **ptree, peak memory (144 MB against Rust's 25).** A node is 36 bytes against Rust's 16 (the layout of structs
-  in the core), and each thread builds in 1 MB loan chunks that are reused but stay partly filled. Not a matter of
-  the parallel runtime.
-- **psort, peak memory (575 MB against Rust's 194).** The sort of a long int array is a radix sort into a second
-  buffer of the same size, which Rust's in-place pdqsort does not need.
-- **Parallel, scripting, peak memory against Lua (12 MB against 1.5).** The interpreter and the JIT start with the
-  compiler in memory (about 7 MB before the program runs); Lua's whole VM is a few hundred KB.
+- **Parallel: mandelbrot at 4 to 28 threads (0.628 s against Rust's 0.582 at 4, 0.13 against 0.121 at 28).** The
+  SIMD port is level at 1 thread (2.33 against 2.31) and uses the same CPU time at 28 (2.63 against 2.61 s), so the gap
+  is in how the 16000 rows are spread: 8 parts a thread, and the last part of a row range waits alone. Parts of about
+  100 us for costly items are on branch claude/par-parts-1797939328, to be measured on a quiet machine.
+- **Parallel: SIMD ports, tokens (mandelbrot 714 against C's 329, fannkuch-redux 877 against Swift's 387).** The
+  ports with vectors (fdg/*-simd.fdg) are longer than the plain ones; the shortest rival programs do not use vectors.
+  fannkuch-redux in `fledge build` (Cranelift) runs the plain port: there a u8x16 is 16 separate numbers, 3.6 times
+  slower than the plain port; vector registers in Cranelift are work for 1.1.
+- **Parallel: wcount at 1 to 8 threads (3.96 s against C's 2.55 at 1, 1.49 against 1.14 at 4).** Each part counts
+  its words in a map of its own, and the maps are joined at the end; C and Zig hash into one fixed table with a
+  hand-written hash. A lookup in Fledge's map misses the cache three times against C's two; the core is rebuilding
+  map. From 16 threads Fledge is level.
+- **jobs hist (0.569 s against rayon's 0.482 at 28 threads).** `atomics` are sequentially consistent by
+  spec/concurrency.md; Rust's `fetch_add(SeqCst)` is the same ldaddal instruction on ARM. On 1 thread Fledge is
+  faster (0.040 s), at 4 threads too (0.90 against 1.06). At 28 threads Fledge spends about 12% more CPU time (8.7 s
+  against 7.8) in the same instruction under contention on 128 cache lines; the result depends on which cores the
+  threads share lines with. Calling the add inline instead of through the runtime gave nothing. Unresolved.
+- **ptree, peak memory (109 MB against Rust's 30).** A node is 36 bytes against Rust's 16 (the layout of structs
+  in the core), and each thread builds in loan chunks of 64 KB to 1 MB that are reused but stay partly filled
+  (154 -> 109 MB on 22 Dec with growing chunks). Not a matter of the parallel runtime.
+- **psort, peak memory (385 MB against Rust's 194).** The sort of a long int array is a radix sort into a second
+  buffer of the same size, which Rust's in-place pdqsort does not need (575 -> 385 MB on 22 Dec, keys made in place).
+- **Parallel, scripting, peak memory against Lua (10-22 MB against 1.5-2.5).** The interpreter and the JIT start
+  with the compiler in memory (about 7 MB before the program runs, more since the simd module); Lua's whole VM is a few
+  hundred KB. Loading the compiler lazily is core work.
+- **ptree in `fledge run` (0.097 s against Bun's 0.037 at 1 thread).** `parallel { }` sets up a catch for each
+  of its lines so that an error reads the same on every thread; at 16 levels that cost is most of the run. Bun's
+  Promise.all has no such step.
 - **Parallel: mandelbrot, peak memory at 28 threads (35.4 MB against C's 1.1).** The picture of 16000 x 16000 bits is
   32 MB. Fledge keeps it until the end, as C++, Rust, Go and Swift do (33-36 MB); the C program writes each row as soon
   as it is done. Winning the row would need another algorithm in the Fledge port, and every language runs the same one.
+- **Parallel: spectralnorm, utree, fannkuch-redux, pipe, peak memory (2.9-5.1 MB against 1.5-3.1).** One 16 KB stack
+  page, thread-local state and loan chunks for each of 28 workers; a few MB in all.
 - **Are We Fast Yet, compiled: DeltaBlue and Havlak, peak memory (44.5 MB against C++'s 25.9; 398 against 38.1).** Both
   build large graphs of objects with optional links (`T?`), and a `T?` of a struct is a block of its own next to the
   object. A `T?` that is a pointer, null for `none`, is a step of compact objects that went to 1.1 on 22 Dec
@@ -796,8 +809,9 @@ Measured on the M3 Ultra, best of 7 to 15 interleaved runs, load 10-30; numbers 
   nothing else can hold it, and the disks are shared between piles while they move, so each run keeps about 0.5 KB.
   Freeing them needs proof that nothing outside the old piles reaches them (ownership of a linked structure), or a
   collector for the rounds of a loop. Both wait for 1.1.
-- **pipe and psum, peak memory (1.8-1.9 MB against 1.5-1.7).** One 16 KB page of stack and the thread-local state
-  for each worker; within a few pages of Rust.
+- **pipe and psum (threads table), peak memory (1.7-2.1 MB against 1.6-3.1).** One 16 KB page of stack and the
+  thread-local state for each worker; within a few pages of Rust. psum time in the threads table (0.146 against
+  std::thread's 0.137 s) is within the load of that run.
 - **jobs ecs, peak memory (16.2 MB against C++'s 15).** The 16 components are 12.8 MB in every language; the rest is
   the workers' stacks and the graph. Not investigated further.
 

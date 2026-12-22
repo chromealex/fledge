@@ -6691,7 +6691,6 @@ static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int ke
     for (int64_t t = threads - 1; t > 0; t >>= 1) split++;
     int one = n <= 0 || serial || threads < 2 || n < 2 || (tn_in_part && tn_fnest >= split && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED) && !__atomic_load_n(&tn_graph_wait, __ATOMIC_RELAXED));
     tn_arr *acc = 0;
-    int64_t probe_t = 0, probe_done = 0;
     if (one || n >= 64) {
         acc = nred ? tn_arr_new(nred, 8, 0) : 0;
         if (acc) memset(acc->p, 0, (size_t)nred * 8);
@@ -6709,7 +6708,7 @@ static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int ke
             done = to;
             t = tn_monotonic() - start;
         }
-        lo += done; n -= done; probe_t = t; probe_done = done;
+        lo += done; n -= done;
         if (n > 0 && (unsigned __int128)t * (unsigned __int128)n < (unsigned __int128)50000 * (unsigned __int128)done) { tn_par_more(cl, lo, hi, acc, more, 1); n = 0; }
         if (n == 0) return acc;
     }
@@ -6720,15 +6719,6 @@ static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int ke
     // are shorter then. A part of a short loop needs a thousand items or so to be worth taking (bench/jobs ecs: 64 loops
     // of 100k cheap items each at a time, 3 times slower with 32 parts a thread)
     g.parts = n < threads * 8 ? n : n >= threads * 32 * 1024 ? threads * 32 : threads * 8;
-    // Items that cost much each (mandelbrot: 150 us a row) get parts of about 100 us, so that the end of the loop
-    // waits for one short part rather than for one 8th of a thread's share (16000 rows on 4 threads: 0.63 -> 0.59 s)
-    if (probe_done && probe_t / probe_done >= 1000) {
-        int64_t want = (int64_t)((unsigned __int128)probe_t * (unsigned __int128)n / (unsigned __int128)probe_done / 100000);
-        if (want > n) want = n;
-        if (want > threads * 256) want = threads * 256;
-        want -= want % threads;
-        if (want > g.parts) g.parts = want;
-    }
     // Threads that start side by side in fresh memory wait for each other in the kernel, which gives them its
     // pages (macOS: 4 times slower with 28 threads). So each thread takes the parts of a stretch of its own in order,
     // then helps with those of others (bench/parallel pmap, 100M items in fresh memory: 0.047 -> 0.031 s on 28 threads)
