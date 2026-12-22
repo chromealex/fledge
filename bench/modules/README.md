@@ -767,22 +767,23 @@ Fledge functions and its C were in other units; libm was called under a name of 
 `sin` (two `sin(x)` were two calls, `ceil` a call instead of an instruction); random.int was three calls deep.
 Now each unit gets copies of the small functions of the modules it calls and of their C (src/inline.rs), libm is
 called by its own name, and Cranelift (`fledge build`, `fledge run`) inlines small module functions.
-"before" is the compiler of claude/project-thread-40oem9 at 18b715c, "after" this branch; same runs.
+"before" is the compiler of claude/project-thread-40oem9 at 18b715c (18 December); "after", rust and c were measured again
+on 22 December with main at 8bb03849, which has since put the numbers of encoding into one `[u8]` and inlines more.
 The tables of math, random and encoding further down are newer: encoding/numbers now writes into one `[u8]` with `encoding.put_le`, and `fledge build` steps random's generator in its own code.
 
 🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie.
 
-<!-- chart: modules-inline-time unit=" s" title="Calls into modules: run time before and after inlining" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 20; median of 7 interleaved runs" -->
+<!-- chart: modules-inline-time unit=" s" title="Calls into modules: run time before and after inlining" caption="Apple M3 Ultra, macOS 15.6; before: 2026-12-18, load about 20; after, rust and c: 2026-12-22, main at 8bb03849, job --bench; median of 7 interleaved runs" -->
 ![Calls into modules: run time before and after inlining](../charts/modules-inline-time.svg)
 
 | Run time, s | fledge release before | fledge release after | fledge before | fledge after | rust | c |
 |---|---:|---:|---:|---:|---:|---:|
-| random/ints | 🔴 0.147 | 🟢 **0.0616** | 🔴 0.150 | 0.113 | 🔴 0.151 | 🟢 **0.0614** |
-| random/floats | 🔴 0.140 | 0.0561 | 0.112 | 0.105 | 🟢 **0.0515** | 0.0618 |
-| random/shuffle | 0.509 | 🟢 **0.222** | 🔴 0.623 | 🟢 **0.224** | 0.528 | 0.230 |
-| math/trig | 🔴 0.140 | 0.0946 | 🔴 0.139 | 🔴 0.139 | 🟢 **0.0897** | 0.0927 |
-| math/explog | 🔴 0.100 | 0.0948 | 🔴 0.0983 | 🔴 0.0976 | 🟢 **0.0865** | 0.0912 |
-| encoding/numbers | 0.247 | 0.258 | 🔴 0.345 | 🔴 0.344 | 🟢 **0.0170** | 0.0187 |
+| random/ints | 🔴 0.147 | 🟢 **0.0586** | 🔴 0.150 | 🟢 **0.0591** | 0.143 | 🟢 **0.0588** |
+| random/floats | 🔴 0.140 | 🟢 **0.0464** | 0.112 | 🟢 **0.0458** | 0.0495 | 0.0593 |
+| random/shuffle | 0.509 | 🟢 **0.173** | 🔴 0.623 | 🟢 **0.178** | 0.374 | 🟢 **0.173** |
+| math/trig | 🔴 0.140 | 0.0889 | 🔴 0.139 | 0.107 | 🟢 **0.0859** | 🟢 **0.088** |
+| math/explog | 🔴 0.100 | 0.0859 | 🔴 0.0983 | 0.0914 | 🟢 **0.0823** | 0.0867 |
+| encoding/numbers | 0.247 | 🟢 **0.0128** | 🔴 0.345 | 0.0763 | 0.016 | 0.0169 |
 
 ### math
 
