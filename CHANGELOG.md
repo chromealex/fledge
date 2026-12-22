@@ -102,6 +102,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 
 Experimental, written in Fledge alone and without capabilities, in packages/ of the repository (not in the index yet):
 grid, noise, graphs, geometry (also cuts and breaks meshes), spatial, planning, sampling, gametree, linear (vectors, quaternions and matrices of `fixed.Q32`), and navigation (ways on grids, meshes, in three dimensions and over planets; several agents, crowds and flocks).
+grid, noise, graphs, geometry, spatial, planning, and linear (vectors, quaternions and matrices of `fixed.Q32`).
+`fledge add https://github.com/chromealex/fledge --path packages/grid` installs one.
 
 ### Tools
 
@@ -148,6 +150,7 @@ grid, noise, graphs, geometry (also cuts and breaks meshes), spatial, planning, 
 - Packages from git and from the public package index (experimental): `fledge add`, `remove`, `update`, `fetch`, `vendor`,
   `hash`, `publish`, `yank`, `search`; fledge.toml and fledge.lock (spec/packages.md). These commands of one project take
   turns. A git package with dependencies of an index names that index, and `publish` sends only what git tracks.
+  `fledge add URL --path packages/grid` installs a package from a folder of a repository, pinned to a commit.
   `fledge fetch --locked --offline` verifies vendored packages without rewriting the lock file.
   Their checks are much stricter than in earlier versions, with the codes FDG0025 to FDG0027: update before you use packages.
   A package names in `capabilities` what its code does outside itself (files, network, programs, C); code that does
