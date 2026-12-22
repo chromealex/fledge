@@ -1093,6 +1093,8 @@ impl<'a> C<'a> {
             o.push_str("#define TN_DEBUG\n");
         }
         // for loops over a few structs: once clang knows how many there are, it may see which ones are the same
+        // an operator of simd floats lane by lane: one operation of the vector of clang, or each field of gcc's struct
+        o.push_str("#ifdef __clang__\n#define TN_LANEWISE(v, s) (v)\n#else\n#define TN_LANEWISE(v, s) s\n#endif\n");
         o.push_str("#ifdef __clang__\n#define TN_UNROLL _Pragma(\"clang loop unroll(full)\")\n#else\n#define TN_UNROLL\n#endif\n");
         o.push_str(runtime);
         // float to int saturates, NaN gives 0; written with selects, which loops can do in vectors (on arm64 the
@@ -3060,14 +3062,18 @@ impl<'a> C<'a> {
         }
         let (op, x, y) = form?;
         let vs: Vec<String> = args.iter().map(|a| { let v = self.expr(a); self.atom(&a.ty, &v) }).collect();
-        Some(match (op, y) {
-            (None, _) => format!("(-{})", vs[x.0]),
+        // gcc has a struct (see the typedefs): the same lane by lane
+        let lane = |(p, l): (usize, bool), i: usize| if l { format!("{}.s{i:x}", vs[p]) } else { vs[p].clone() };
+        let name = &self.p.structs[si].name;
+        let (v, by_lane) = match (op, y) {
+            (None, _) => (format!("(-{})", vs[x.0]), (0..n).map(|i| format!("-{}", lane(x, i))).collect::<Vec<_>>()),
             (Some(op), Some(y)) => {
                 let o = match op { Op::Add => "+", Op::Sub => "-", Op::Mul => "*", _ => "/" };
-                format!("({} {o} {})", vs[x.0], vs[y.0])
+                (format!("({} {o} {})", vs[x.0], vs[y.0]), (0..n).map(|i| format!("{} {o} {}", lane(x, i), lane(y, i))).collect())
             }
             _ => return None,
-        })
+        };
+        Some(format!("TN_LANEWISE({v}, ((S_{name}){{ {} }}))", by_lane.join(", ")))
     }
 
     /// `shuffle(v, idx)` of simd.u8x16: one table lookup (`tbl` on ARM64). An index past 15 is the error of the
