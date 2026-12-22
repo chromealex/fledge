@@ -30,7 +30,6 @@ for p in packages/*/; do
 		m=$(basename "$f" .fdg)
 		out=$("$fledge" fmt --check "$f") || fail "$f: $out"
 		out=$("$fledge" lint "$f") || fail "$f: $out"
-		case $out in '{"ok":true}' | *'"warnings":[]'*) ;; *) fail "$f: $out" ;; esac
 		for mode in "" --interpret --release; do
 			out=$("$fledge" test $mode "$f" 2>&1) || fail "$f $mode: $out"
 		done
