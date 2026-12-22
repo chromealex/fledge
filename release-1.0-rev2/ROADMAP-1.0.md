@@ -118,6 +118,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - [ ] Acceptance: Program/source size tables and runtime trimming; reproducible measurements.
 - Workstream: `win-core / win-*`
 - State, 19 Dec: open. Missing: the trimmed runtime (claude/win-core-trial, waits to land: hello 54,216 to 34,088 bytes), the size tables after it, and the missing groups of bench/reproduce.sh (claude/release-gaps).
+- State, 22 Dec: the trimmed runtime is done another way, claude/win-core does not land: thread state in one block instead of `__thread` (no data page), trace code only with --trace, and release builds keep only the functions main reaches; hello is 35,128 bytes, three pages of 16 KB as 34,088 was. `build --release --shared-runtime` keeps the runtime in a library next to the program (fib 33,672 bytes, C 33,448). The size tables are measured again (bench/sizes.py; 5 of 125 rows lost). Still missing: the groups of bench/reproduce.sh.
 
 ## 17. Compiler scalability (P1)
 
