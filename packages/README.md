@@ -11,5 +11,8 @@ README and tests; `tests/algorithms.sh` checks all of them. They are EXPERIMENTA
 - [planning](planning/README.md): plans of actions (GOAP), tasks that split into smaller ones (HTN), behavior trees
 - [navigation](navigation/README.md): ways for agents on grids and on floors of any shape, crowds and formations
 
-`fledge add` does not install from this folder yet: it takes a package from the top of a git repository. Until then,
-copy a folder into a git repository of its own, or its `.fdg` files into the project.
+Install one from its folder of the repository of Fledge, which pins the commit in fledge.lock:
+
+```sh
+fledge add https://github.com/chromealex/fledge --path packages/grid
+```
