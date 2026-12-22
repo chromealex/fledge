@@ -3944,23 +3944,27 @@ TN void tn_sort_by(tn_arr *a, uint8_t (*f)(int64_t, int64_t), int64_t size) {
     free(v);
 }
 
-// Maps: entries in insertion order plus an open-addressing index with linear probing.
+// Maps: an open-addressing table with linear probing whose slots hold the key and the value, so that a lookup
+// reads the slot and, for a str key, its text, and nothing else; plus the slots in insertion order.
 // Values are read and written only by generated code, with their own type.
 typedef struct { int64_t key, val; } tn_ent;
 typedef struct {
     tn_len len;    // live entries; first, like in arrays
-    int64_t n;     // used entries, including removed ones
-    int64_t cap;   // 0 or a power of two; the index has 2 * cap slots
-    tn_ent *e;
-    uint64_t *idx; // hash in the high half, entry number + 1 in the low half; 0 is free
-    uint8_t *dead; // marks removed entries; null until one is needed
+    uint32_t zs;   // 1 + the slot of the int key 0, or 0 (other free slots have the key 0)
+    int64_t n;     // used places of the order, including removed ones
+    int64_t cap;   // 0 or a power of two: places of the order; the table has 2 * cap slots
+    tn_ent *e;     // the slots, then the order (cap u32), in one block of tn_map_bytes(cap)
+    uint32_t *ord; // the slot of each entry in the order they were added; TN_ORD_GONE once removed
+    uint32_t *pos; // the place in ord of each slot; null until a key is removed
 } tn_map;
-
-// Small maps keep the index right after the entries in one arena block.
-// When a map grows, only the entries move. The old index remains readable until rehashing ends.
+#define TN_ORD_GONE UINT32_MAX
 #define TN_MAP_FIRST 4
-#define TN_MAP_PACKED (TN_MAP_FIRST * sizeof(tn_ent))
-static inline size_t tn_map_block(size_t bytes) { return bytes <= TN_MAP_PACKED ? 2 * bytes : bytes; }
+static inline size_t tn_map_bytes(int64_t cap) { return (size_t)cap * (2 * sizeof(tn_ent) + 4); }
+// entry t in the order added, or null when it was removed
+static inline tn_ent *tn_map_nth(const tn_map *m, int64_t t) {
+    uint32_t j = m->ord[t];
+    return j == TN_ORD_GONE ? 0 : &m->e[j];
+}
 
 __attribute__((noreturn, noinline, cold)) static void tn_no_key(int64_t k, int64_t s, int64_t line) {
     TN_IN_PART();
@@ -3999,71 +4003,78 @@ TN int64_t tn_hash64(int64_t k, int64_t s) {
     for (; n > 8; n -= 8, p += 8) { memcpy(&w, p, 8); h = tn_mix(h ^ w, c); }
     return (int64_t)tn_mix(h ^ tn_few(p, n), c);
 }
-// index slot of a key, or ~slot of the free place for it
+static inline int tn_map_free_at(const tn_map *m, uint64_t i) { return !m->e[i].key && i + 1 != m->zs; }
+// slot of a key, or ~slot of the free place for it
 static inline int64_t tn_probe(tn_map *m, int64_t k, int64_t s, uint32_t h) {
-    uint64_t mask = (uint64_t)m->cap * 2 - 1, i = h & mask, x;
-    for (; (x = m->idx[i]); i = (i + 1) & mask)
-        if ((uint32_t)(x >> 32) == h) {
-            int64_t q = m->e[(uint32_t)x - 1].key;
-            if (q == k || (s == 1 && tn_streq((tn_str *)q, (tn_str *)k))) return (int64_t)i;
-        }
-    return ~(int64_t)i;
+    uint64_t mask = (uint64_t)m->cap * 2 - 1, i = h & mask;
+    int64_t q;
+    if (s == 1) {
+        for (; (q = m->e[i].key); i = (i + 1) & mask)
+            if (q == k || tn_streq((tn_str *)q, (tn_str *)k)) return (int64_t)i;
+        return ~(int64_t)i;
+    }
+    for (uint64_t z = m->zs;; i = (i + 1) & mask) {
+        q = m->e[i].key;
+        if (q == k) return q || i + 1 == z ? (int64_t)i : ~(int64_t)i;
+        if (!q && i + 1 != z) return ~(int64_t)i;
+    }
 }
-__attribute__((noinline)) static void tn_map_grow_rs(tn_map *m, int64_t cap, tn_side *rs) {
-    if (m->n - m->len > m->n / 4) { // many removed entries: close the gaps instead
-        uint32_t *to = malloc((size_t)m->n * 4);
-        if (!to) tn_panic(10, 0, 0, 0);
+// the free slot for a key that the table does not have
+static inline uint64_t tn_map_place(tn_map *m, uint32_t h) {
+    uint64_t mask = (uint64_t)m->cap * 2 - 1, i = h & mask;
+    while (!tn_map_free_at(m, i)) i = (i + 1) & mask;
+    return i;
+}
+// The table grows to 2 * cap slots: a new block, with the live entries in their order (s: the kind of key).
+// With many removed entries the order closes its gaps instead.
+__attribute__((noinline)) static void tn_map_grow_rs(tn_map *m, int64_t cap, tn_side *rs, int64_t s) {
+    if (m->cap && tn_frozen(m->e)) tn_frozen_fault();
+    if (m->n - m->len > m->n / 4) {
         int64_t j = 0;
-        for (int64_t i = 0; i < m->n; i++)
-            if (!m->dead[i]) { to[i] = (uint32_t)j; memmove(&m->e[j++], &m->e[i], sizeof(tn_ent)); }
-        for (int64_t i = 0; i < m->cap * 2; i++)
-            if (m->idx[i]) m->idx[i] = (m->idx[i] >> 32 << 32) | (to[(uint32_t)m->idx[i] - 1] + 1u);
-        memset(m->dead, 0, (size_t)m->n);
+        for (int64_t t = 0; t < m->n; t++)
+            if (m->ord[t] != TN_ORD_GONE) { m->ord[j] = m->ord[t]; if (m->pos) m->pos[m->ord[j]] = (uint32_t)j; j++; }
         m->n = j;
-        free(to);
         return;
     }
     if (cap > (int64_t)1 << 30) tn_panic(10, 0, 0, 0);
-    size_t size = (size_t)cap * sizeof(tn_ent), old = (size_t)m->cap * sizeof(tn_ent); // of the entries, and of the index
-    size_t block = tn_map_block(size);
-    if (size > TN_MAP_PACKED) tn_lim_take((int64_t)size); // a separate index, before anything changes
-    m->e = old ? tn_resize_rs(m->e, old, block, rs) : tn_data_rs(block, 0, rs);
-    if (m->dead) {
-        m->dead = realloc(m->dead, (size_t)cap);
-        if (m->dead) memset(m->dead + m->cap, 0, (size_t)(cap - m->cap));
-        else tn_panic(10, 0, 0, 0);
-    }
-    uint64_t *idx, mask = (uint64_t)cap * 2 - 1;
-    if (size <= TN_MAP_PACKED) {
-        idx = (uint64_t *)(m->e + cap);
-        memset(idx, 0, size);
-    } else {
-        idx = size < TN_MAP ? calloc(1, size) : tn_big(size);
-        if (!idx) tn_panic(10, 0, 0, 0);
-    }
-    for (int64_t i = 0; i < m->cap * 2; i++) {
-        uint64_t x = m->idx[i], j = x >> 32 & mask;
-        if (!x) continue;
-        while (idx[j]) j = (j + 1) & mask;
-        idx[j] = x;
-    }
-    if (old) {
-        if (old > TN_MAP_PACKED) tn_tmp_free(m->idx, old);
-    } else if (tn_outside(m)) tn_loose_add(m, 0);
-    else TN_RECORD(tn_own_big_rs(m, 0, rs));
-    m->idx = idx;
+    tn_map o = *m;
+    size_t bytes = tn_map_bytes(cap), old = o.cap ? tn_map_bytes(o.cap) : 0;
+    m->e = tn_data_rs(bytes, 0, rs);
+    memset(m->e, 0, (size_t)cap * 2 * sizeof(tn_ent));
+    m->ord = (uint32_t *)(m->e + cap * 2);
     m->cap = cap;
+    m->zs = 0;
+    if (m->pos) {
+        m->pos = realloc(m->pos, (size_t)cap * 2 * 4);
+        if (!m->pos) tn_panic(10, 0, 0, 0);
+    }
+    int64_t j = 0;
+    for (int64_t t = 0; t < o.n; t++) {
+        tn_ent *x = tn_map_nth(&o, t);
+        if (!x) continue;
+        uint64_t i = tn_map_place(m, tn_hash(x->key, s));
+        m->e[i] = *x;
+        if (!x->key) m->zs = (uint32_t)i + 1;
+        m->ord[j] = (uint32_t)i;
+        if (m->pos) m->pos[i] = (uint32_t)j;
+        j++;
+    }
+    m->n = j;
+    if (old > TN_SMALL) tn_tmp_free(o.e, old);
+    else if (!old) {
+        if (tn_outside(m)) tn_loose_add(m, 0);
+        else TN_RECORD(tn_own_big_rs(m, 0, rs));
+    }
 }
-static void tn_map_grow(tn_map *m, int64_t cap) { tn_map_grow_rs(m, cap, 0); }
 static void tn_map_free(tn_map *m) {
     if (!m->cap) return;
-    size_t size = (size_t)m->cap * sizeof(tn_ent);
-    if (size > TN_MAP_PACKED) tn_tmp_free(m->idx, size);
+    size_t size = tn_map_bytes(m->cap);
     if (size > TN_SMALL) tn_tmp_free(m->e, size);
-    free(m->dead);
+    free(m->pos);
     m->cap = m->len = 0;
     m->n = 0;
-    m->dead = 0;
+    m->zs = 0;
+    m->pos = 0;
 }
 // The arena that holds p, as the side arena above it (0: the current arena); `or` when no arena of this thread has p.
 // The record of the large data of an array or map goes into the arena of the array or map itself, not into the older
@@ -4307,14 +4318,14 @@ TN tn_map *tn_map_new(int64_t n) {
     memset(m, 0, sizeof *m);
     int64_t cap = TN_MAP_FIRST;
     while (cap < n) cap *= 2;
-    if (n) tn_map_grow(m, cap);
+    if (n) tn_map_grow_rs(m, cap, 0, 0);
     return m;
 }
 // address of the value, or null
 TN void *tn_map_find(tn_map *m, int64_t k, int64_t s) {
     if (!m->len) return 0;
     int64_t i = tn_probe(m, k, s, tn_hash(k, s));
-    return i < 0 ? 0 : &m->e[(uint32_t)m->idx[i] - 1].val;
+    return i < 0 ? 0 : &m->e[i].val;
 }
 TN void *tn_map_at(tn_map *m, int64_t k, int64_t s, int64_t line) {
     void *p = tn_map_find(m, k, s);
@@ -4327,17 +4338,19 @@ static inline __attribute__((always_inline)) void *tn_map_put_rs(tn_map *m, int6
     int64_t i = -1;
     if (m->cap) {
         i = tn_probe(m, k, s, h);
-        if (i >= 0) return &m->e[(uint32_t)m->idx[i] - 1].val;
+        if (i >= 0) return &m->e[i].val;
     }
     if (m->n == m->cap) {
-        tn_map_grow_rs(m, m->cap ? m->cap * 2 : TN_MAP_FIRST, rs);
+        tn_map_grow_rs(m, m->cap ? m->cap * 2 : TN_MAP_FIRST, rs, s);
         i = tn_probe(m, k, s, h);
     }
-    tn_ent *e = &m->e[m->n++];
-    m->idx[~i] = (uint64_t)h << 32 | (uint64_t)m->n;
+    uint64_t j = (uint64_t)~i;
+    if (m->pos) m->pos[j] = (uint32_t)m->n;
+    m->ord[m->n++] = (uint32_t)j;
     m->len++;
-    e->key = k;
-    return &e->val;
+    if (!k) m->zs = (uint32_t)j + 1; // s == 1 has no null key
+    m->e[j].key = k;
+    return &m->e[j].val;
 }
 TN void *tn_map_put(tn_map *m, int64_t k, int64_t s) { return tn_map_put_rs(m, k, s, 0); }
 // the same for a map older than the loop round
@@ -4493,17 +4506,18 @@ static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int dept
         tn_map *m = p;
         int64_t box = d[i + 3];
         for (int64_t j = 0; j < m->n; j++) {
-            if (m->dead && m->dead[j]) continue;
-            if (d[i + 1]) tn_drop_v(s, (void *)m->e[j].key, (const int32_t[]){ 0, 1 }, 1, depth + 1);
-            void *v = (void *)m->e[j].val;
+            tn_ent *x = tn_map_nth(m, j);
+            if (!x) continue;
+            if (d[i + 1]) tn_drop_v(s, (void *)x->key, (const int32_t[]){ 0, 1 }, 1, depth + 1);
+            void *v = (void *)x->val;
             if (box) { if (tn_young_in(v, s)) tn_pend(s, v, box); }
             else tn_drop_v(s, v, d, d[i + 2], depth + 1);
         }
         if (m->cap) {
             tn_ent *e = m->e;
-            int64_t b = m->cap * (int64_t)sizeof(tn_ent);
+            int64_t b = (int64_t)tn_map_bytes(m->cap);
             if (!tn_unbig(s, m) && !tn_loose_drop(m, 0)) return;
-            if (b <= TN_SMALL && tn_young_in(e, s)) tn_pend(s, e, (int64_t)tn_map_block((size_t)b));
+            if (b <= TN_SMALL && tn_young_in(e, s)) tn_pend(s, e, b);
         } else if (__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED)) tn_loose_forget(m);
         tn_pend(s, m, sizeof(tn_map));
         return;
@@ -4645,12 +4659,12 @@ TN void *tn_map_put_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int3
     }
     if (s == 1) k = (int64_t)tn_keep_new((tn_str *)k, a);
     tn_ent *e = m->e;
-    int64_t b = m->cap * (int64_t)sizeof(tn_ent);
+    int64_t b = m->cap ? (int64_t)tn_map_bytes(m->cap) : 0;
     if (m->n == m->cap) a = tn_home(m, a); // m may be younger than the arena below a: its entries go where it is
     tn_use(a);
     p = tn_map_put_rs(m, k, s, a && a->f > TN_FREES_ON ? a : 0);
     tn_unuse(a);
-    if (a && e && e != m->e && b <= TN_SMALL && tn_young_in(e, a)) tn_pend(a, e, (int64_t)tn_map_block((size_t)b));
+    if (a && e && e != m->e && b <= TN_SMALL && tn_young_in(e, a)) tn_pend(a, e, b);
     return p;
 }
 // A value of shape d (own::shape) that a call made in this round, with nothing else that refers to it or a part of it:
@@ -4695,13 +4709,14 @@ static void *tn_made_v(tn_side *s, void *p, const int32_t *d, int32_t i) {
     case 4: {
         tn_map *m = p, *r = tn_map_new_in(s);
         for (int64_t j = 0; j < m->n; j++) {
-            if (m->dead && m->dead[j]) continue;
-            int64_t k = m->e[j].key;
+            tn_ent *x = tn_map_nth(m, j);
+            if (!x) continue;
+            int64_t k = x->key;
             if (d[i + 1] == 1) k = (int64_t)tn_keep_str_slow((tn_str *)k, s);
             tn_use(s);
             void *q = tn_map_put_rs(r, k, d[i + 1], s->f > TN_FREES_ON ? s : 0);
             tn_unuse(s);
-            *(void **)q = tn_made_v(s, (void *)m->e[j].val, d, d[i + 2]);
+            *(void **)q = tn_made_v(s, (void *)x->val, d, d[i + 2]);
         }
         return r;
     }
@@ -4727,28 +4742,35 @@ TN void tn_map_del(tn_map *m, int64_t k, int64_t s) {
     if (!m->len) return;
     int64_t at = tn_probe(m, k, s, tn_hash(k, s));
     if (at < 0) return;
-    uint64_t mask = (uint64_t)m->cap * 2 - 1, i = (uint64_t)at, x;
-    int64_t e = (int64_t)(uint32_t)m->idx[i] - 1;
-    // move later entries of the probe chain back, so that no marker is needed
-    for (uint64_t j = (i + 1) & mask; (x = m->idx[j]); j = (j + 1) & mask)
-        if (((j - (x >> 32)) & mask) >= ((j - i) & mask)) { m->idx[i] = x; i = j; }
-    m->idx[i] = 0;
-    m->len--;
-    if (e < m->n - 1) {
-        if (!m->dead) m->dead = calloc((size_t)m->cap, 1);
-        if (!m->dead) tn_panic(10, 0, 0, 0);
-        m->dead[e] = 1;
-        return;
+    if (!m->pos) { // the first removal: where each slot is in the order
+        m->pos = malloc((size_t)m->cap * 2 * 4);
+        if (!m->pos) tn_panic(10, 0, 0, 0);
+        for (int64_t t = 0; t < m->n; t++) if (m->ord[t] != TN_ORD_GONE) m->pos[m->ord[t]] = (uint32_t)t;
     }
-    m->n--;
-    while (m->dead && m->n && m->dead[m->n - 1]) m->dead[--m->n] = 0;
+    uint64_t mask = (uint64_t)m->cap * 2 - 1, i = (uint64_t)at;
+    int64_t t = m->pos[i];
+    m->ord[t] = TN_ORD_GONE;
+    if (!m->e[i].key) m->zs = 0;
+    // move later slots of the probe chain back, so that no marker is needed
+    for (uint64_t j = (i + 1) & mask; !tn_map_free_at(m, j); j = (j + 1) & mask) {
+        uint64_t home = tn_hash(m->e[j].key, s) & mask;
+        if (((j - home) & mask) < ((j - i) & mask)) continue;
+        m->e[i] = m->e[j];
+        m->pos[i] = m->pos[j];
+        m->ord[m->pos[i]] = (uint32_t)i;
+        if (j + 1 == m->zs) m->zs = (uint32_t)i + 1;
+        i = j;
+    }
+    m->e[i].key = m->e[i].val = 0;
+    m->len--;
+    if (t == m->n - 1) while (m->n && m->ord[m->n - 1] == TN_ORD_GONE) m->n--;
 }
 // remove(m, k) for a map older than the round, in a loop that frees: the value (of shape d, or 0) and the str key of the
 // entry are freed
 TN void tn_map_del_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int32_t *d) {
     int64_t at = m->len ? tn_probe(m, k, s, tn_hash(k, s)) : -1;
     if (at < 0) return;
-    tn_ent e = m->e[(uint32_t)m->idx[at] - 1];
+    tn_ent e = m->e[at];
     tn_map_del(m, k, s);
     if (d) tn_drop_in(a, (void *)e.val, d);
     if (s == 1 && tn_young_in((void *)e.key, a)) tn_pend(a, (void *)e.key, 4 + ((tn_str *)e.key)->len);
@@ -4757,8 +4779,9 @@ TN tn_arr *tn_map_keys(tn_map *m, int64_t kind, int64_t line) {
     int64_t j = 0;
     tn_arr *a = tn_arr_new(m->len, tn_size(kind), line);
     for (int64_t i = 0; i < m->n; i++) {
-        if (m->dead && m->dead[i]) continue;
-        int64_t k = m->e[i].key;
+        tn_ent *x = tn_map_nth(m, i);
+        if (!x) continue;
+        int64_t k = x->key;
         switch (kind) {
 #define TN_X(N, T, K) case K: ((T *)a->p)[j++] = (T)k; break;
         TN_INTS(TN_X)
@@ -4958,8 +4981,10 @@ TN tn_arr *tn_arr_copy(tn_arr *a, int64_t size, int64_t line) {
 }
 TN tn_map *tn_map_copy(tn_map *m, int64_t s) {
     tn_map *r = tn_map_new(m->len);
-    for (int64_t i = 0; i < m->n; i++)
-        if (!m->dead || !m->dead[i]) { void *p = tn_map_put(r, m->e[i].key, s); memcpy(p, &m->e[i].val, 8); }
+    for (int64_t i = 0; i < m->n; i++) {
+        tn_ent *x = tn_map_nth(m, i);
+        if (x) { void *p = tn_map_put(r, x->key, s); memcpy(p, &x->val, 8); }
+    }
     return r;
 }
 
@@ -5161,8 +5186,8 @@ TN void tn_module_map_set(void *m, void *k, void *v) { *(void **)tn_map_put(m, (
 TN int64_t tn_module_map_entry(void *mp, int64_t i, void **k, void **v) {
     tn_map *m = mp;
     for (int64_t at = 0; at < m->n; at++) {
-        if (m->dead && m->dead[at]) continue;
-        if (i-- == 0) { *k = (void *)m->e[at].key; *v = (void *)m->e[at].val; return 1; }
+        tn_ent *x = tn_map_nth(m, at);
+        if (x && i-- == 0) { *k = (void *)x->key; *v = (void *)x->val; return 1; }
     }
     return 0;
 }
@@ -5894,8 +5919,9 @@ static int64_t tn_cp_val(const tn_desc *d, int t, int64_t v) {
         tn_map *r = tn_map_new(m->len);
         if (d->memo) tn_memo_put(d->memo, v, (int64_t)r);
         for (int64_t i = 0; i < m->n; i++) {
-            if (m->dead && m->dead[i]) continue;
-            int64_t key = m->e[i].key, val = tn_plain(d, it) ? m->e[i].val : tn_cp_val(d, it, m->e[i].val);
+            tn_ent *e = tn_map_nth(m, i);
+            if (!e) continue;
+            int64_t key = e->key, val = tn_plain(d, it) ? e->val : tn_cp_val(d, it, e->val);
             if (k == 1) key = (int64_t)tn_mk(((tn_str *)key)->d, ((tn_str *)key)->len);
             *(int64_t *)tn_map_put(r, key, k) = val;
         }
@@ -7385,22 +7411,21 @@ static int64_t tn_fz_val(const tn_desc *d, int t, int64_t v) {
         return (int64_t)r;
     }
     case 'm': {
-        // the same entries and index: keys hash the same
+        // the same slots and order: keys hash the same. Nothing removes from it, so it needs no pos.
         tn_map *m = (tn_map *)v;
         int k = x[1], it = x[2];
         tn_map *r = tn_fz_alloc(sizeof(tn_map));
         *r = *m;
+        r->pos = 0;
         if (m->cap) {
-            r->e = tn_fz_alloc(m->cap * (int64_t)sizeof(tn_ent));
-            r->idx = tn_fz_alloc(m->cap * 16);
-            memcpy(r->idx, m->idx, (size_t)m->cap * 16);
-            r->dead = m->dead ? tn_fz_alloc(m->n) : 0;
-            if (m->dead) memcpy(r->dead, m->dead, (size_t)m->n);
+            r->e = tn_fz_alloc((int64_t)tn_map_bytes(m->cap));
+            memcpy(r->e, m->e, tn_map_bytes(m->cap));
+            r->ord = (uint32_t *)(r->e + m->cap * 2);
             for (int64_t i = 0; i < m->n; i++) {
-                r->e[i] = m->e[i];
-                if (m->dead && m->dead[i]) continue;
-                if (k == 1) r->e[i].key = (int64_t)tn_fz_str((tn_str *)m->e[i].key);
-                if (!tn_plain(d, it)) r->e[i].val = tn_fz_val(d, it, m->e[i].val);
+                if (m->ord[i] == TN_ORD_GONE) continue;
+                tn_ent *e = &r->e[m->ord[i]];
+                if (k == 1) e->key = (int64_t)tn_fz_str((tn_str *)e->key);
+                if (!tn_plain(d, it)) e->val = tn_fz_val(d, it, e->val);
             }
         }
         return (int64_t)r;
@@ -7745,7 +7770,7 @@ static void tn_reach_val(tn_reach *r, const tn_desc *d, int t, int64_t v, int jo
         tn_reach_add(r, (void *)v, job, w);
         tn_map *m = (tn_map *)v;
         if (!tn_plain(d, x[2]))
-            for (int64_t i = 0; i < m->n; i++) if (!(m->dead && m->dead[i])) tn_reach_val(r, d, x[2], m->e[i].val, job, w);
+            for (int64_t i = 0; i < m->n; i++) { tn_ent *e = tn_map_nth(m, i); if (e) tn_reach_val(r, d, x[2], e->val, job, w); }
         return;
     }
     case 'r':

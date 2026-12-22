@@ -261,15 +261,15 @@ class MapProvider:
         p = _addr(v)
         if not p or self.key is None or self.val is None:
             return False
+        # tn_map in src/runtime.c: n at 8, the slots at 24, their order (u32 slot numbers, ~0 once removed) at 32
         used = _int(process, p + 8, 8) or 0
         e = _int(process, p + 24, 8, False) or 0
-        dead = _int(process, p + 40, 8, False) or 0
+        order = _int(process, p + 32, 8, False) or 0
         for i in range(min(used, MAX_ITEMS)):
-            if dead:
-                d = _read(process, dead + i, 1)
-                if d and d[0]:
-                    continue
-            self.entries.append(e + 16 * i)
+            j = _int(process, order + 4 * i, 4, False)
+            if j is None or j == 0xFFFFFFFF:
+                continue
+            self.entries.append(e + 16 * j)
         return False
 
     def num_children(self):
