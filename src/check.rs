@@ -1114,7 +1114,7 @@ impl<'a> Checker<'a> {
             return Some((self.homes.0[s], self.structs[s].0.split('[').next()?.to_string()));
         }
         // arithmetic and bit operators of a struct of a standard module with itself or a number give that struct (simd)
-        if let EK::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::BitAnd | Op::BitOr, a, b) = &e.k {
+        if let EK::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::BitAnd | Op::BitOr | Op::BitXor, a, b) = &e.k {
             return self.peek_struct(a).or_else(|| self.peek_struct(b));
         }
         if let EK::Neg(x) | EK::Inv(x) = &e.k {

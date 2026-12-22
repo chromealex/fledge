@@ -1,5 +1,5 @@
-// Standard module `simd`: vectors of 2 to 8 numbers that one instruction works on. Page: fledge spec simd
-// f64x2, f64x4, f32x4, f32x8, i64x2 and i32x4 are values like numbers (copied, never shared). Each lane follows the
+// Standard module `simd`: vectors of 2 to 16 numbers that one instruction works on. Page: fledge spec simd
+// f64x2, f64x4, f32x4, f32x8, i64x2, i32x4 and u8x16 are values like numbers (copied, never shared). Each lane follows the
 // rules of its number type (spec/numbers.md), so every mode gives the same bits; release builds use the vector
 // instructions of the processor. Calls on a vector need no `simd.`: sum(v), lt(a, b), select(m, a, b).
 
@@ -472,3 +472,89 @@ fn &(x: i32x4_mask, y: i32x4_mask) -> i32x4_mask = i32x4_mask { a: x.a&&y.a, b: 
 fn |(x: i32x4_mask, y: i32x4_mask) -> i32x4_mask = i32x4_mask { a: x.a||y.a, b: x.b||y.b, c: x.c||y.c, d: x.d||y.d }
 fn ~(x: i32x4_mask) -> i32x4_mask = i32x4_mask { a: !x.a, b: !x.b, c: !x.c, d: !x.d }
 fn ==(x: i32x4_mask, y: i32x4_mask) -> bool = x.a==y.a&&x.b==y.b&&x.c==y.c&&x.d==y.d
+
+// 16 lanes of u8
+value struct u8x16 {
+	a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p: u8
+}
+
+// which lanes of a u8x16 a comparison chose
+value struct u8x16_mask {
+	a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p: bool
+}
+
+// the vector of these lanes; simd.u8x16(x) has x in every lane
+fn u8x16(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p: int) -> u8x16 = u8x16 { a: a, b: b, c: c, d: d, e: e, f: f, g: g, h: h, i: i, j: j, k: k, l: l, m: m, n: n, o: o, p: p }
+
+fn u8x16_splat(x: int) -> u8x16 = u8x16 { a: x, b: x, c: x, d: x, e: x, f: x, g: x, h: x, i: x, j: x, k: x, l: x, m: x, n: x, o: x, p: x }
+
+// items i to i+15 of a
+fn u8x16_load(a: [u8], i: int) -> u8x16 = u8x16 { a: a[i], b: a[i+1], c: a[i+2], d: a[i+3], e: a[i+4], f: a[i+5], g: a[i+6], h: a[i+7], i: a[i+8], j: a[i+9], k: a[i+10], l: a[i+11], m: a[i+12], n: a[i+13], o: a[i+14], p: a[i+15] }
+
+// writes the lanes to items i to i+15 of a
+fn u8x16_store(v: u8x16, a: [u8], i: int) {
+	a[i] = v.a
+	a[i+1] = v.b
+	a[i+2] = v.c
+	a[i+3] = v.d
+	a[i+4] = v.e
+	a[i+5] = v.f
+	a[i+6] = v.g
+	a[i+7] = v.h
+	a[i+8] = v.i
+	a[i+9] = v.j
+	a[i+10] = v.k
+	a[i+11] = v.l
+	a[i+12] = v.m
+	a[i+13] = v.n
+	a[i+14] = v.o
+	a[i+15] = v.p
+}
+
+fn +(x: u8x16, y: u8x16) -> u8x16 = u8x16 { a: x.a+y.a, b: x.b+y.b, c: x.c+y.c, d: x.d+y.d, e: x.e+y.e, f: x.f+y.f, g: x.g+y.g, h: x.h+y.h, i: x.i+y.i, j: x.j+y.j, k: x.k+y.k, l: x.l+y.l, m: x.m+y.m, n: x.n+y.n, o: x.o+y.o, p: x.p+y.p }
+fn +(x: u8x16, y: int) -> u8x16 = u8x16 { a: x.a+y, b: x.b+y, c: x.c+y, d: x.d+y, e: x.e+y, f: x.f+y, g: x.g+y, h: x.h+y, i: x.i+y, j: x.j+y, k: x.k+y, l: x.l+y, m: x.m+y, n: x.n+y, o: x.o+y, p: x.p+y }
+fn +(x: int, y: u8x16) -> u8x16 = u8x16 { a: x+y.a, b: x+y.b, c: x+y.c, d: x+y.d, e: x+y.e, f: x+y.f, g: x+y.g, h: x+y.h, i: x+y.i, j: x+y.j, k: x+y.k, l: x+y.l, m: x+y.m, n: x+y.n, o: x+y.o, p: x+y.p }
+fn -(x: u8x16, y: u8x16) -> u8x16 = u8x16 { a: x.a-y.a, b: x.b-y.b, c: x.c-y.c, d: x.d-y.d, e: x.e-y.e, f: x.f-y.f, g: x.g-y.g, h: x.h-y.h, i: x.i-y.i, j: x.j-y.j, k: x.k-y.k, l: x.l-y.l, m: x.m-y.m, n: x.n-y.n, o: x.o-y.o, p: x.p-y.p }
+fn -(x: u8x16, y: int) -> u8x16 = u8x16 { a: x.a-y, b: x.b-y, c: x.c-y, d: x.d-y, e: x.e-y, f: x.f-y, g: x.g-y, h: x.h-y, i: x.i-y, j: x.j-y, k: x.k-y, l: x.l-y, m: x.m-y, n: x.n-y, o: x.o-y, p: x.p-y }
+fn -(x: int, y: u8x16) -> u8x16 = u8x16 { a: x-y.a, b: x-y.b, c: x-y.c, d: x-y.d, e: x-y.e, f: x-y.f, g: x-y.g, h: x-y.h, i: x-y.i, j: x-y.j, k: x-y.k, l: x-y.l, m: x-y.m, n: x-y.n, o: x-y.o, p: x-y.p }
+fn &(x: u8x16, y: u8x16) -> u8x16 = u8x16 { a: x.a&y.a, b: x.b&y.b, c: x.c&y.c, d: x.d&y.d, e: x.e&y.e, f: x.f&y.f, g: x.g&y.g, h: x.h&y.h, i: x.i&y.i, j: x.j&y.j, k: x.k&y.k, l: x.l&y.l, m: x.m&y.m, n: x.n&y.n, o: x.o&y.o, p: x.p&y.p }
+fn |(x: u8x16, y: u8x16) -> u8x16 = u8x16 { a: x.a|y.a, b: x.b|y.b, c: x.c|y.c, d: x.d|y.d, e: x.e|y.e, f: x.f|y.f, g: x.g|y.g, h: x.h|y.h, i: x.i|y.i, j: x.j|y.j, k: x.k|y.k, l: x.l|y.l, m: x.m|y.m, n: x.n|y.n, o: x.o|y.o, p: x.p|y.p }
+fn ^(x: u8x16, y: u8x16) -> u8x16 = u8x16 { a: x.a^y.a, b: x.b^y.b, c: x.c^y.c, d: x.d^y.d, e: x.e^y.e, f: x.f^y.f, g: x.g^y.g, h: x.h^y.h, i: x.i^y.i, j: x.j^y.j, k: x.k^y.k, l: x.l^y.l, m: x.m^y.m, n: x.n^y.n, o: x.o^y.o, p: x.p^y.p }
+fn ==(x: u8x16, y: u8x16) -> bool = x.a==y.a&&x.b==y.b&&x.c==y.c&&x.d==y.d&&x.e==y.e&&x.f==y.f&&x.g==y.g&&x.h==y.h&&x.i==y.i&&x.j==y.j&&x.k==y.k&&x.l==y.l&&x.m==y.m&&x.n==y.n&&x.o==y.o&&x.p==y.p
+
+// lane i, from 0
+fn [](v: u8x16, i: int) -> int = i>=0&&i<16 ? (i==0 ? v.a : i==1 ? v.b : i==2 ? v.c : i==3 ? v.d : i==4 ? v.e : i==5 ? v.f : i==6 ? v.g : i==7 ? v.h : i==8 ? v.i : i==9 ? v.j : i==10 ? v.k : i==11 ? v.l : i==12 ? v.m : i==13 ? v.n : i==14 ? v.o : v.p) : _u8x16_lane(i)
+
+fn _u8x16_lane(i: int) -> int {
+	let none: [u8] = array(16, 0)
+	return none[i]
+}
+
+// the sum of the lanes, added from the first
+fn u8x16_sum(v: u8x16) -> int = v.a+v.b+v.c+v.d+v.e+v.f+v.g+v.h+v.i+v.j+v.k+v.l+v.m+v.n+v.o+v.p
+
+fn u8x16_min(x: u8x16, y: u8x16) -> u8x16 = u8x16 { a: min(x.a, y.a), b: min(x.b, y.b), c: min(x.c, y.c), d: min(x.d, y.d), e: min(x.e, y.e), f: min(x.f, y.f), g: min(x.g, y.g), h: min(x.h, y.h), i: min(x.i, y.i), j: min(x.j, y.j), k: min(x.k, y.k), l: min(x.l, y.l), m: min(x.m, y.m), n: min(x.n, y.n), o: min(x.o, y.o), p: min(x.p, y.p) }
+fn u8x16_max(x: u8x16, y: u8x16) -> u8x16 = u8x16 { a: max(x.a, y.a), b: max(x.b, y.b), c: max(x.c, y.c), d: max(x.d, y.d), e: max(x.e, y.e), f: max(x.f, y.f), g: max(x.g, y.g), h: max(x.h, y.h), i: max(x.i, y.i), j: max(x.j, y.j), k: max(x.k, y.k), l: max(x.l, y.l), m: max(x.m, y.m), n: max(x.n, y.n), o: max(x.o, y.o), p: max(x.p, y.p) }
+// lane k is lane idx[k] of v, for a table lookup or a permutation; an index past 15 is an error
+fn u8x16_shuffle(v: u8x16, idx: u8x16) -> u8x16 = u8x16 { a: v[idx.a], b: v[idx.b], c: v[idx.c], d: v[idx.d], e: v[idx.e], f: v[idx.f], g: v[idx.g], h: v[idx.h], i: v[idx.i], j: v[idx.j], k: v[idx.k], l: v[idx.l], m: v[idx.m], n: v[idx.n], o: v[idx.o], p: v[idx.p] }
+
+fn u8x16_lt(x: u8x16, y: u8x16) -> u8x16_mask = u8x16_mask { a: x.a<y.a, b: x.b<y.b, c: x.c<y.c, d: x.d<y.d, e: x.e<y.e, f: x.f<y.f, g: x.g<y.g, h: x.h<y.h, i: x.i<y.i, j: x.j<y.j, k: x.k<y.k, l: x.l<y.l, m: x.m<y.m, n: x.n<y.n, o: x.o<y.o, p: x.p<y.p }
+fn u8x16_le(x: u8x16, y: u8x16) -> u8x16_mask = u8x16_mask { a: x.a<=y.a, b: x.b<=y.b, c: x.c<=y.c, d: x.d<=y.d, e: x.e<=y.e, f: x.f<=y.f, g: x.g<=y.g, h: x.h<=y.h, i: x.i<=y.i, j: x.j<=y.j, k: x.k<=y.k, l: x.l<=y.l, m: x.m<=y.m, n: x.n<=y.n, o: x.o<=y.o, p: x.p<=y.p }
+fn u8x16_gt(x: u8x16, y: u8x16) -> u8x16_mask = u8x16_mask { a: x.a>y.a, b: x.b>y.b, c: x.c>y.c, d: x.d>y.d, e: x.e>y.e, f: x.f>y.f, g: x.g>y.g, h: x.h>y.h, i: x.i>y.i, j: x.j>y.j, k: x.k>y.k, l: x.l>y.l, m: x.m>y.m, n: x.n>y.n, o: x.o>y.o, p: x.p>y.p }
+fn u8x16_ge(x: u8x16, y: u8x16) -> u8x16_mask = u8x16_mask { a: x.a>=y.a, b: x.b>=y.b, c: x.c>=y.c, d: x.d>=y.d, e: x.e>=y.e, f: x.f>=y.f, g: x.g>=y.g, h: x.h>=y.h, i: x.i>=y.i, j: x.j>=y.j, k: x.k>=y.k, l: x.l>=y.l, m: x.m>=y.m, n: x.n>=y.n, o: x.o>=y.o, p: x.p>=y.p }
+fn u8x16_eq(x: u8x16, y: u8x16) -> u8x16_mask = u8x16_mask { a: x.a==y.a, b: x.b==y.b, c: x.c==y.c, d: x.d==y.d, e: x.e==y.e, f: x.f==y.f, g: x.g==y.g, h: x.h==y.h, i: x.i==y.i, j: x.j==y.j, k: x.k==y.k, l: x.l==y.l, m: x.m==y.m, n: x.n==y.n, o: x.o==y.o, p: x.p==y.p }
+fn u8x16_ne(x: u8x16, y: u8x16) -> u8x16_mask = u8x16_mask { a: x.a!=y.a, b: x.b!=y.b, c: x.c!=y.c, d: x.d!=y.d, e: x.e!=y.e, f: x.f!=y.f, g: x.g!=y.g, h: x.h!=y.h, i: x.i!=y.i, j: x.j!=y.j, k: x.k!=y.k, l: x.l!=y.l, m: x.m!=y.m, n: x.n!=y.n, o: x.o!=y.o, p: x.p!=y.p }
+
+// lanes of a where the mask is true, else of b
+fn u8x16_mask_select(k: u8x16_mask, x: u8x16, y: u8x16) -> u8x16 = u8x16 { a: k.a ? x.a : y.a, b: k.b ? x.b : y.b, c: k.c ? x.c : y.c, d: k.d ? x.d : y.d, e: k.e ? x.e : y.e, f: k.f ? x.f : y.f, g: k.g ? x.g : y.g, h: k.h ? x.h : y.h, i: k.i ? x.i : y.i, j: k.j ? x.j : y.j, k: k.k ? x.k : y.k, l: k.l ? x.l : y.l, m: k.m ? x.m : y.m, n: k.n ? x.n : y.n, o: k.o ? x.o : y.o, p: k.p ? x.p : y.p }
+
+fn u8x16_mask_any(k: u8x16_mask) -> bool = k.a||k.b||k.c||k.d||k.e||k.f||k.g||k.h||k.i||k.j||k.k||k.l||k.m||k.n||k.o||k.p
+fn u8x16_mask_all(k: u8x16_mask) -> bool = k.a&&k.b&&k.c&&k.d&&k.e&&k.f&&k.g&&k.h&&k.i&&k.j&&k.k&&k.l&&k.m&&k.n&&k.o&&k.p
+// how many lanes are true
+fn u8x16_mask_count(k: u8x16_mask) -> int = int(k.a)+int(k.b)+int(k.c)+int(k.d)+int(k.e)+int(k.f)+int(k.g)+int(k.h)+int(k.i)+int(k.j)+int(k.k)+int(k.l)+int(k.m)+int(k.n)+int(k.o)+int(k.p)
+// lane i, from 0
+fn [](k: u8x16_mask, i: int) -> bool = i>=0&&i<16 ? (i==0 ? k.a : i==1 ? k.b : i==2 ? k.c : i==3 ? k.d : i==4 ? k.e : i==5 ? k.f : i==6 ? k.g : i==7 ? k.h : i==8 ? k.i : i==9 ? k.j : i==10 ? k.k : i==11 ? k.l : i==12 ? k.m : i==13 ? k.n : i==14 ? k.o : k.p) : _u8x16_lane(i)==0
+fn &(x: u8x16_mask, y: u8x16_mask) -> u8x16_mask = u8x16_mask { a: x.a&&y.a, b: x.b&&y.b, c: x.c&&y.c, d: x.d&&y.d, e: x.e&&y.e, f: x.f&&y.f, g: x.g&&y.g, h: x.h&&y.h, i: x.i&&y.i, j: x.j&&y.j, k: x.k&&y.k, l: x.l&&y.l, m: x.m&&y.m, n: x.n&&y.n, o: x.o&&y.o, p: x.p&&y.p }
+fn |(x: u8x16_mask, y: u8x16_mask) -> u8x16_mask = u8x16_mask { a: x.a||y.a, b: x.b||y.b, c: x.c||y.c, d: x.d||y.d, e: x.e||y.e, f: x.f||y.f, g: x.g||y.g, h: x.h||y.h, i: x.i||y.i, j: x.j||y.j, k: x.k||y.k, l: x.l||y.l, m: x.m||y.m, n: x.n||y.n, o: x.o||y.o, p: x.p||y.p }
+fn ~(x: u8x16_mask) -> u8x16_mask = u8x16_mask { a: !x.a, b: !x.b, c: !x.c, d: !x.d, e: !x.e, f: !x.f, g: !x.g, h: !x.h, i: !x.i, j: !x.j, k: !x.k, l: !x.l, m: !x.m, n: !x.n, o: !x.o, p: !x.p }
+fn ==(x: u8x16_mask, y: u8x16_mask) -> bool = x.a==y.a&&x.b==y.b&&x.c==y.c&&x.d==y.d&&x.e==y.e&&x.f==y.f&&x.g==y.g&&x.h==y.h&&x.i==y.i&&x.j==y.j&&x.k==y.k&&x.l==y.l&&x.m==y.m&&x.n==y.n&&x.o==y.o&&x.p==y.p
