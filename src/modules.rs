@@ -794,7 +794,7 @@ impl Files {
     pub fn front(&mut self) -> Result<Prog, Vec<Diag>> {
         if self.lean {
             // an `extern fn` of the program may name a C function that a module declares in another way
-            self.lean = !self.all.iter().any(|f| !f.std && self.src[f.base..f.end].contains("extern"));
+            self.lean = !self.all.iter().any(|f| !f.std && crate::lean::has_word(&self.src[f.base..f.end], "extern"));
         }
         match self.check_all().and_then(|p| self.prepare(p)) {
             Err(_) if self.lean => {
