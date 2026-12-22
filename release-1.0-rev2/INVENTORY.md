@@ -27,6 +27,6 @@ added afterwards. Commits are the first that brought a part; parts may have come
 | test filter | nothing: `fledge test` ran every test of a file | `--filter`, `--in`, `--list`, c66dcd87 |
 | coverage | nothing | `--coverage`, `--lcov`, c66dcd87 |
 | JSON reports | `check`, `test` and `outline --calls` wrote JSON | |
-| profiling | `--time` for the steps of the compiler only (f4875d2c); nothing for programs | `fledge profile`, on claude/dev-tools-profiler, not in main on 19 Dec |
+| profiling | `--time` for the steps of the compiler only (f4875d2c); nothing for programs | `fledge profile` (in main since 20 Dec): JSON, a table, speedscope, folded stacks and the Chrome trace format |
 
 Also there: `eval`, `repl` and `watch` (fa7d2e22, 17 Dec).

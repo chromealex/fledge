@@ -153,6 +153,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 - [ ] Acceptance: LSP/DAP, init, doctor, fmt check, lint, test filter, coverage, profiling, JSON reports and completion; inventory first.
 - Workstream: `editor / debugger; proposed: devtools`
 - State, 19 Dec: open. Done: init, doctor, lint, fmt --check, test filter, coverage, completion, LSP and DAP (tests/devtools.sh, lsp.sh, debug.sh, fmt.sh; on Linux in run 50497222649). Missing: the profiler (claude/dev-tools-profiler) and the inventory (claude/release-gaps).
+- State, 22 Dec: `fledge profile` is in main (spec/profile.md, tests/profile.sh), and the inventory is release-1.0-rev2/INVENTORY.md. Its files open in speedscope.app (`-o x.json`) and, since 22 Dec, in Perfetto and the Chrome trace viewer (`-o x.trace.json`); both were loaded by hand on 22 Dec. Left: a run of tests/devtools.sh, profile.sh, lsp.sh and debug.sh on the CI of the release commit.
 
 ## 22. Documentation and site (P1)
 
