@@ -5,12 +5,15 @@
 #
 # GitHub has few macOS machines, so a branch gets the macOS and iOS jobs only when asked: with [macos] in the message
 # of the last commit of a push, or `gh workflow run ci.yml --ref BRANCH`, where -f systems=linux (windows, macos) takes
-# the jobs of one system. main always has them all. tools/ci_jobs.py decides, and the job `jobs of this run` says it.
+# the jobs of one system. On main a push has all jobs but those of Intel Macs, which wait an hour or more for a machine:
+# they run every 4 hours (schedule). tools/ci_jobs.py decides, and the job `jobs of this run` says it.
 name: ci
 on:
   push:
     branches: [main, rev2, "claude/**"]
   pull_request:
+  schedule:
+    - cron: "17 */4 * * *" # the jobs of Intel Macs on main
   workflow_dispatch:
     inputs:
       systems:
@@ -19,9 +22,10 @@ on:
         options: [all, linux, windows, macos]
         default: all
 concurrency:
-  # a branch: a push takes the place of the run before it, and a run for one system stands beside it. main: no run waits for another as a whole, as one job that
-  # waits for a Mac would hold back Linux and Windows too; there each job has a group (see `group` below)
-  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && github.run_id || inputs.systems != 'all' && inputs.systems || '' }}
+  # a branch: a push takes the place of the run before it, and a run for one system stands beside it. main: a run that
+  # has started always ends, and of the pushes meanwhile only the newest waits (GitHub cancels the older waiting one),
+  # so every run tests one commit whole. The schedule and a run started by hand have groups of their own.
+  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.event_name == 'push' && 'push' || github.event_name == 'schedule' && 'intel' || github.run_id) || inputs.systems != 'all' && inputs.systems || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   plan:
@@ -29,10 +33,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      # The end of the name of each job's concurrency group. Pushes to main share it: a job that has started always
-      # finishes, and of the pushes meanwhile GitHub keeps only the newest waiting. A run on main that someone asked
-      # for (proof for a release) has groups of its own, so that no push takes its place.
-      group: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && 'main' || github.run_id }}
+      # The end of the name of each job's concurrency group: that of the run, as the whole run waits (concurrency above)
+      group: ${{ github.run_id }}
       test: ${{ steps.plan.outputs.test }}
       test-macos: ${{ steps.plan.outputs.test-macos }}
       install: ${{ steps.plan.outputs.install }}
