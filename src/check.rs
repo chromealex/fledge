@@ -1080,9 +1080,21 @@ impl<'a> Checker<'a> {
         args.push(made(EK::Str(at), sp, Ty::Str));
         Ty::Void
     }
-    /// The type of a variable, or of fields and items of one, before it is checked; nothing else.
+    /// The type of a variable, or of fields and items of one, or of a call of a function that is not generic, or of
+    /// `a ?? b` (that of b), before it is checked; nothing else.
     fn peek(&self, e: &Expr) -> Option<Ty> {
         match &e.k {
+            EK::Call(n, _, a, Callee::Unresolved) if n == "??" && a.len() == 2 => self.peek(&a[1]),
+            EK::Call(n, _, a, Callee::Unresolved) => {
+                let n = match (n.contains('.'), a.first()) {
+                    (false, Some(x)) => self.dispatch(n, x).unwrap_or_else(|| n.clone()),
+                    _ => n.clone(),
+                };
+                if self.gfuncs.get(&n).is_some() {
+                    return None;
+                }
+                self.funcs.get(&n).map(|f| f.2.clone())
+            }
             EK::Var(n, _) => self.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|l| l.name == *n).map(|l| self.locals[l.id].clone()).or_else(|| self.globals.get(n).map(|i| self.gtys[*i].0.clone())),
             EK::Field(x, n, ..) => match self.peek(x)? {
                 Ty::Struct(s) => self.structs[s].1.iter().find(|f| f.0 == *n).map(|f| f.1.val()),
@@ -1097,9 +1109,12 @@ impl<'a> Checker<'a> {
         }
     }
     /// The file and name of the struct that `e` gives, if it is one of a standard module, before `e` is checked:
-    /// a variable, a field or item of one, or a call of a function that returns such a struct.
+    /// a variable, a field or item of one, a call of a function that returns such a struct, or `a ?? b` of one.
     fn peek_struct(&self, e: &Expr) -> Option<(usize, String)> {
         if let EK::Call(n, _, a, Callee::Unresolved) = &e.k {
+            if n == "??" && a.len() == 2 {
+                return self.peek_struct(&a[1]);
+            }
             let n = match (n.contains('.'), a.first()) {
                 (false, Some(x)) => self.dispatch(n, x).unwrap_or_else(|| n.clone()),
                 _ => n.clone(),

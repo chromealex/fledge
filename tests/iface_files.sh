@@ -187,5 +187,22 @@ if command -v git > /dev/null && command -v curl > /dev/null; then
 else
     echo "SKIP iface_files.sh: packages (no git or curl)"
 fi
+# a function that returns Self inside another type than `?` works through generics only, and says so on a value
+cat > "$dir/self_arr.fdg" <<'FLEDGE'
+interface Twice {
+	fn twice(a: Self) -> [Self]
+}
+struct One {
+	n: int
+}
+impl Twice for One {
+	fn twice(a: One) -> [One] = [a, a]
+}
+fn main() {
+	let t: Twice = One { n: 1 }
+	print(len(twice(t)))
+}
+FLEDGE
+has "$("$fledge" check "$dir/self_arr.fdg")" 'returns Self inside another type, which a Twice value cannot give' "[Self] on a value"
 [ $bad = 0 ] && echo "iface_files: all passed"
 exit $bad
