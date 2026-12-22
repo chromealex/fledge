@@ -2168,23 +2168,23 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 8.0; median of 5 runs. A tree of
 
 ### Compiled: run time, seconds
 
-<!-- chart: fs-time unit=" s" title="fs: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 14.4; median of 5 runs" -->
+<!-- chart: fs-time unit=" s" title="fs: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 7.8; median of 5 runs" -->
 ![fs: run time, compiled](../charts/fs-time.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| copy | 1.23 | 🟢 **1.18** | 🔴 3.74 | – |
-| walk | 0.0244 | 🟢 **0.0221** | 🔴 0.072 | 0.0265 |
+| copy | 🟢 **1.15** | 🟢 **1.15** | 🔴 3.41 | – |
+| walk | 🟢 **0.0264** | 🟢 **0.0257** | 🔴 0.0684 | 0.0279 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: fs-memory unit=" MB" title="fs: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 14.4; median of 5 runs" -->
+<!-- chart: fs-memory unit=" MB" title="fs: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 7.8; median of 5 runs" -->
 ![fs: peak memory, compiled](../charts/fs-memory.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| copy | 🔴 5.5 | 🔴 5.4 | 🟢 **3.1** | – |
-| walk | 1.8 | 🟢 **1.7** | 🔴 2.4 | 1.8 |
+| copy | 🔴 3.1 | 🔴 3.1 | 🟢 **3.0** | – |
+| walk | 🟢 **1.5** | 🟢 **1.5** | 🔴 2.2 | 1.6 |
 
 ### Compiled: size of the program, KB
 
@@ -2198,23 +2198,23 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-21, load 8.0; median of 5 runs. A tree of
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: fs-interp-time unit=" s" title="fs: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 14.4; median of 5 runs" -->
+<!-- chart: fs-interp-time unit=" s" title="fs: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 7.8; median of 5 runs" -->
 ![fs: run time, interpreters](../charts/fs-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| copy | 1.28 | 1.27 | 🔴 4.85 | 3.81 | 4.42 | 🟢 **1.18** | 4.55 |
-| walk | 0.0769 | 🟢 **0.0304** | 0.0988 | 0.152 | 0.141 | 0.0907 | 🔴 0.184 |
+| copy | 1.13 | 1.14 | 🔴 4.39 | 3.38 | 3.85 | 🟢 **1.07** | 3.92 |
+| walk | 🟢 **0.0316** | 🟢 **0.0317** | 0.0972 | 0.123 | 0.125 | 0.0856 | 🔴 0.179 |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: fs-interp-memory unit=" MB" title="fs: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 14.4; median of 5 runs" -->
+<!-- chart: fs-interp-memory unit=" MB" title="fs: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-22, load 7.8; median of 5 runs" -->
 ![fs: peak memory, interpreters](../charts/fs-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| copy | 🟢 **11.5** | 17.5 | 15.0 | 27.7 | 🔴 46.9 | 35.9 | 24.8 |
-| walk | 🟢 **8.1** | 15.8 | 10.9 | 23.0 | 🔴 55.2 | 34.3 | 18.5 |
+| copy | 🟢 **8.0** | 10.2 | 14.8 | 27.7 | 🔴 46.3 | 35.8 | 24.9 |
+| walk | 🟢 **6.6** | 9.2 | 10.9 | 22.9 | 🔴 54.5 | 34.5 | 17.8 |
 
 ### Size of the source: lines / tokens
 
