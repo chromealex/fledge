@@ -1,0 +1,30 @@
+// A cache in a field that evicts its oldest entry: the entries are structs with an array.
+// Owner of an entry: the map.
+struct Entry {
+	id: int
+	data: [int]
+}
+
+struct Cache {
+	entries: {int: Entry}
+	size: int
+}
+
+fn put(c: Cache, id: int) {
+	c.entries[id] = Entry { id: id, data: [id, id+1, id+2] }
+	if len(c.entries)>c.size {
+		remove(c.entries, id-c.size)
+	}
+}
+
+fn main() {
+	let c = Cache { entries: {}, size: 16 }
+	var sum: long = 0
+	for i in 0..int(args()[0]) {
+		put(c, i)
+		if has(c.entries, i-3) {
+			sum += c.entries[i-3].data[1]
+		}
+	}
+	print(sum, len(c.entries))
+}
