@@ -5,6 +5,8 @@ README and tests; `tests/algorithms.sh` checks all of them. They are EXPERIMENTA
 
 - [grid](grid/README.md): distances, connected parts and more on 2D and 3D grids
 - [noise](noise/README.md): value, gradient, simplex and other noise in 2D and 3D
+- [sampling](sampling/README.md): points that cover a square or a box evenly: sequences, strata, Poisson disks
+- [gametree](gametree/README.md): good moves in games of two sides: alpha-beta and Monte Carlo tree search
 - [graphs](graphs/README.md): walks, cheapest ways, connected parts and more
 - [geometry](geometry/README.md): hulls, triangulation, clipping, Voronoi cells, rays
 - [spatial](spatial/README.md): indexes that find boxes and points in space
