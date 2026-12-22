@@ -98,7 +98,7 @@ What may change in 1.x even when stable:
 | `postgres` | experimental | |
 | `process` | experimental | `process.shell` needs `/bin/sh` |
 | `prop` | experimental | property tests: `prop.any(T)`, shrinking, `fledge test --seed`, `--cases`; `gen_` names are internal |
-| `random` | experimental | the sequence of a seed may change |
+| `random` | experimental | the sequence of a seed may change, not that of `pcg` and `derive_seed` |
 | `reflect` | experimental | type ids, field lists, binary encode and decode |
 | `regex` | experimental | |
 | `simd` | experimental | f64x2, f64x4, f32x4, f32x8, i64x2 and i32x4 with lanes as in spec/numbers.md |
