@@ -1,0 +1,43 @@
+// A keep loop that stores what `f(x)?` gives (tests/memory/keep_try.fdg): the kept value, and the error that leaves
+// the loop and its arenas, must be those of a plain loop.
+struct Part {
+	n: int
+	names: [str]
+}
+
+fn part(k: int) -> Part! {
+	if k==7 {
+		fail("seven "+str(k))
+	}
+	let p = Part { n: k, names: [] }
+	for i in 0..k+1 {
+		push(p.names, "n"+str(i*k))
+	}
+	return p
+}
+
+fn last(n: int) -> Part! {
+	var p = Part { n: -1, names: [] }
+	for k in 0..n {
+		let junk = split("a,b,c,"+str(k), ",")
+		p = part(k+len(junk)-4)?
+	}
+	return p
+}
+
+test "the last value is kept" {
+	let p = last(6)?
+	assert p.n==5&&len(p.names)==6&&p.names[5]=="n25"
+}
+
+test "an error leaves the loop" {
+	if let p = last(20) {
+		assert false
+	} else {
+		assert true
+	}
+}
+
+fn main() {
+	print("keep try")
+}
