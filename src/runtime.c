@@ -1851,8 +1851,14 @@ static inline void *tn_mem0(size_t n) { // zeroed
     if (tn_kept_n == n) { void *p = tn_kept; tn_kept = 0; tn_kept_n = 0; return memset(p, 0, n); }
     return calloc(1, n);
 }
+// (not under AddressSanitizer, which must see the block freed: a use after it is then a report, tests/objc/ends.c)
 static void tn_mem_free(void *p, size_t n) {
-    if (n <= TN_SMALL || !p || malloc_size(p) < n) { free(p); return; }
+#ifdef TN_ASAN
+    const int asan = 1;
+#else
+    const int asan = 0;
+#endif
+    if (asan || n <= TN_SMALL || !p || malloc_size(p) < n) { free(p); return; }
     void *old = tn_kept;
     tn_kept = p;
     tn_kept_n = n;
