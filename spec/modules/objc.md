@@ -51,5 +51,6 @@ Take objects in a function that returns none, so they go each time. The function
 it can be called: a named function, or one made in `main`. A block of another type:
 `extern fn my_block(f: fn(objc.id, long)) -> ptr = "fdg_objc_block"`, then `objc.take(my_block(f))`. Cycles of objects leak, as under ARC.
 
-Limits: no exceptions, no variadic messages; structs by value only through the generator; `--interpret` makes no
+Limits: no exceptions, no variadic messages; a struct result by value as `extern fn` gives one (`fledge spec c`;
+x86-64 sends for one of more than 16 bytes with `fdg_objc_msg_stret`), struct arguments only through the generator; `--interpret` makes no
 blocks or classes. `retain`, `release`, `pool`, `drain` are for raw pointers.
