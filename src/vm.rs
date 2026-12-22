@@ -157,9 +157,13 @@ enum I {
     Ex(R, u32),
     /// statement number u32 of the tree interpreter, and where `break` and `continue` in it go
     St(u32, u32, u32),
-    Mark(R),
+    /// true: also a region for `delete` (src/delete.rs)
+    Mark(R, bool),
+    /// stops when the struct was deleted: its mark lies at this offset
+    Live(R, u32),
     /// frees what a loop round made; true: the next round takes Objective-C objects and gets an autorelease pool
-    Rel(R, bool),
+    /// frees what was made since the mark, and more: see REL_POOL in vm.c
+    Rel(R, u8),
     /// d = a * b + register c, long or int that cannot overflow
     MulAddL(R, R, R, R),
     MulLK(R, R, i32),
@@ -242,10 +246,14 @@ struct Bc<'c, 'a> {
     nlocals: usize,
 }
 
+/// What `I::Rel` does besides freeing: the same as in vm.c
+const REL_POOL: u8 = 1;
+const REL_ROUND: u8 = 2;
+const REL_OUT: u8 = 4;
+
 /// Bytecode for function `i`, or None where the tree interpreter must run it.
 pub(super) fn compile(c: &mut C, i: usize) -> Option<Box<Code>> {
-    // a program with `delete` (src/delete.rs) runs as closures: the regions of bytecode have no lists of freed places
-    if std::env::var_os("FLEDGE_TREE").is_some() || c.p.has_delete() {
+    if std::env::var_os("FLEDGE_TREE").is_some() {
         return None;
     }
     assert_eq!(unsafe { fvm_nops() }, o::COUNT, "vm.c and vm.rs have other instructions");
@@ -282,12 +290,15 @@ pub(super) fn compile(c: &mut C, i: usize) -> Option<Box<Code>> {
     };
     b.block(&p.funcs[i].body);
     b.emit(I::Ret0);
+    // the register for the number of the region, see tidy_in in vm.c
+    let del = p.has_delete() && (tidy || b.code.ops.iter().any(|x| matches!(x, I::Mark(..))));
+    b.code.frame += del as usize;
     if b.no || b.c.leaves > before || b.code.frame > R::MAX as usize - 8 {
         return None;
     }
     let mut code = Box::new(b.code);
     code.ins = lower(&code.ops);
-    code.c = CCode { ops: code.ins.as_ptr(), lines: code.lines.as_ptr(), consts: code.consts.as_ptr(), frame: code.frame as u64, tidy: code.tidy as u64 + (code.tidy && c.facts.objc(i)) as u64, rust: &*code };
+    code.c = CCode { ops: code.ins.as_ptr(), lines: code.lines.as_ptr(), consts: code.consts.as_ptr(), frame: code.frame as u64, tidy: tidy as u64 | ((tidy && c.facts.objc(i)) as u64) << 1 | ((tidy && del) as u64) << 2 | ((!tidy && del) as u64) << 3, rust: &*code };
     if std::env::var_os("FLEDGE_DUMP").is_some() {
         eprintln!("fn {} ({} registers, {} bytes an instruction)", p.funcs[i].name, code.frame, std::mem::size_of::<I>());
         for (k, op) in code.ops.iter().enumerate() {
@@ -586,9 +597,20 @@ impl<'c, 'a> Bc<'c, 'a> {
             EK::Field(x, _, _, i) => {
                 let Ty::Struct(s) = x.ty else { unreachable!() };
                 let (off, t) = (self.c.p.structs[s].at.off[*i], kind(&self.c.p.structs[s].tys[*i]));
-                let a = self.ex(x, None);
+                let a = self.object(x);
                 let d = self.into(d);
                 self.emit(if t == KU64 { I::LdF64(d, a, off as u32) } else { I::LdF(d, a, off as u32, t) });
+                d
+            }
+            // places that `delete` gave back: tn_del_new and tn_some
+            EK::Struct(..) if matches!(e.ty, Ty::Struct(s) if self.c.p.structs[s].del) => {
+                let d = self.into(d);
+                self.fallback(e, d);
+                d
+            }
+            EK::Variant(i, v, _) if self.c.p.boxed_in(*i, *v) => {
+                let d = self.into(d);
+                self.fallback(e, d);
                 d
             }
             EK::Struct(_, inits) => {
@@ -758,7 +780,7 @@ impl<'c, 'a> Bc<'c, 'a> {
             return None;
         }
         let off = self.c.p.structs[s].at.off[*i] as u32;
-        let x = self.ex(x, None);
+        let x = self.object(x);
         Some((x, off))
     }
     /// `l op r` of floats with fields as operands, or a * b + c.
@@ -1023,6 +1045,8 @@ impl<'c, 'a> Bc<'c, 'a> {
                 self.end_loop(l, check, mark);
             }
             SK::For(_, _, from, z, body, _) if from.ty == Ty::Int && z.ty == Ty::Int && self.c.text_round(body) => self.tree(s),
+            // rounds with marks of their own: only the tree interpreter ends their regions for `delete`
+            SK::For(_, _, from, z, body, id) if self.c.p.has_delete() && (self.c.last_rounds(body, prior, from, z, *id).is_some() || self.c.local_stack(body, prev, from, z).is_some() || self.c.overwrites_local(body, prev, from, z)) => self.tree(s),
             SK::For(_, _, from, z, body, id) => {
                 let clean = self.c.cleans(None, body);
                 let pool = clean && self.c.facts.objc_body(None, body);
@@ -1060,7 +1084,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                 // Advance the mark while the backing store can still grow.
                 if let (Some(last), Some(m)) = (build_until, mark) {
                     let ready = self.emit(I::JGt(i, last, NONE));
-                    self.emit(I::Mark(m));
+                    self.emit(I::Mark(m, false));
                     self.patch(ready, self.here());
                 }
                 self.release(mark, pool);
@@ -1072,7 +1096,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                     let (n, cap, mark) = (self.tmp(), self.tmp(), self.tmp());
                     self.emit(I::Len(n, q as R));
                     self.emit(I::LdF(cap, q as R, 4, kind(&Ty::Int)));
-                    self.emit(I::Mark(mark));
+                    self.emit(I::Mark(mark, false));
                     (q as R, n, cap, mark)
                 });
                 self.block(body);
@@ -1081,7 +1105,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                     let full = self.emit(I::JGe(n, cap, NONE));
                     self.emit(I::Len(after, q));
                     let kept = self.emit(I::JNe(n, after, NONE));
-                    self.emit(I::Rel(mark, false));
+                    self.emit(I::Rel(mark, 0));
                     self.patch(full, self.here());
                     self.patch(kept, self.here());
                 }
@@ -1137,13 +1161,14 @@ impl<'c, 'a> Bc<'c, 'a> {
     fn mark(&mut self, clean: bool) -> Option<R> {
         clean.then(|| {
             let r = self.tmp();
-            self.emit(I::Mark(r));
+            self.emit(I::Mark(r, self.c.p.has_delete()));
             r
         })
     }
     fn release(&mut self, mark: Option<R>, pool: bool) {
         if let Some(r) = mark {
-            self.emit(I::Rel(r, pool));
+            let round = if self.c.p.has_delete() { REL_ROUND } else { 0 };
+            self.emit(I::Rel(r, pool as u8 * REL_POOL | round));
         }
     }
     /// After the loop: `break` goes here, `continue` to `cont`.
@@ -1163,7 +1188,21 @@ impl<'c, 'a> Bc<'c, 'a> {
                 self.patch(at, cont);
             }
         }
-        self.release(mark, false);
+        if let Some(r) = mark {
+            self.emit(I::Rel(r, if self.c.p.has_delete() { REL_OUT } else { 0 }));
+        }
+    }
+    /// The register of a struct whose field is read or written; `delete` may have freed it (src/delete.rs)
+    fn object(&mut self, x: &Expr) -> R {
+        let r = self.ex(x, None);
+        if let Ty::Struct(s) = x.ty {
+            if let Some(off) = self.c.p.mark_at(s, false) {
+                let line = std::mem::replace(&mut self.line, x.sp.line as u32);
+                self.emit(I::Live(r, off as u32 + 4));
+                self.line = line;
+            }
+        }
+        r
     }
 
     fn assign(&mut self, s: &Stmt, l: &Expr, op: Option<Op>, r: &Expr) {
@@ -1201,7 +1240,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                 let Ty::Struct(st) = x.ty else { unreachable!() };
                 let (off, t) = (self.c.p.structs[st].at.off[*i] as u32, self.c.p.structs[st].tys[*i].clone());
                 let k = kind(&t);
-                let x = self.ex(x, None);
+                let x = self.object(x);
                 if let (Some(op @ (Op::Add | Op::Sub)), Ty::Float, Ty::Float) = (op, &t, &r.ty) {
                     let v = self.ex_as(r, None, true);
                     self.line = line;
@@ -1510,7 +1549,8 @@ mod o {
     pub const MOV2: u8 = 111;
     pub const STSTRIDE: u8 = 112;
     pub const FORFILTER: u8 = 113;
-    pub const COUNT: i64 = 114;
+    pub const LIVE: u8 = 114;
+    pub const COUNT: i64 = 115;
     // opcode + 128 marks a jump back (lower)
     const _: () = assert!(COUNT <= 128);
 }
@@ -1628,8 +1668,9 @@ fn lower(ops: &[I]) -> Vec<Ins> {
             I::Ret0 => n(o::RET0),
             I::Ex(a, x) => jmp(o::EX, a, 0, x),
             I::St(x, brk, cont) => Ins { op: o::ST, a: 0, b: cont as u16, c: (cont >> 16) as u16, i: brk as i32, t: x, k: 0 },
-            I::Mark(a) => abc(o::MARK, a, 0, 0),
-            I::Rel(a, pool) => abc(o::REL, a, pool as R, 0),
+            I::Mark(a, del) => abc(o::MARK, a, del as R, 0),
+            I::Live(a, off) => abi(o::LIVE, a, 0, off as i32),
+            I::Rel(a, more) => abc(o::REL, a, more as R, 0),
         })
         .collect();
     for (pc, (op, x)) in ops.iter().zip(&mut ins).enumerate() {

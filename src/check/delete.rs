@@ -15,7 +15,8 @@ impl Checker<'_> {
         let why = match &t {
             Ty::Err => return,
             Ty::Struct(_) if self.by_value(&t) => "a value struct is copied where it is stored, so there is no object to free",
-            Ty::Struct(i) if self.structs[*i].c => "a `@c` struct has the layout of C, without room for the mark that `delete` leaves",
+            Ty::Struct(i) if self.c_structs.contains(i) => "a `@c` struct has the layout of C, without room for the mark that `delete` leaves",
+            Ty::Struct(i) if self.shared_types.contains(i) => "threads share it, and it is freed with its last owner",
             Ty::Struct(_) => return,
             Ty::Arr(_) | Ty::Map(..) => "arrays and maps are freed by the program itself; delete the structs in it, or set the variable or field to an empty one",
             Ty::Str => "a text never changes and may be shared; the program frees it by itself",

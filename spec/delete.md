@@ -38,10 +38,16 @@ Every use of a deleted struct stops the program with FDG1035: reading a field, s
 This holds in every mode, also in `--release`. Copying the reference around is not a use.
 
 ```
-let a = Entry { key: 1, value: 2, next: none }
-let b = a
-delete a
-print(b.key)                  // FDG1035: this object was deleted
+struct P {
+	x: int
+}
+
+fn main() {
+	let a = P { x: 1 }
+	let b = a
+	delete a
+	print(b.x)                // FDG1035: this object was deleted
+}
 ```
 
 The compiler reports the plain case itself: a variable that is used after `delete` in the same block (FDG0036). Give it
@@ -51,11 +57,18 @@ a new value first.
 old reference then leads to the new one, and nothing stops:
 
 ```
-let a = Entry { key: 1, value: 2, next: none }
-let old = a
-delete a
-let c = Entry { key: 7, value: 14, next: none }
-print(old.key)                // in a release build this may print 7
+struct P {
+	x: int
+}
+
+fn main() {
+	let a = P { x: 1 }
+	let old = a
+	delete a
+	let c = P { x: 7 }
+	print(old.x)              // a release build may print 7 here
+	delete c
+}
 ```
 
 So the program can see wrong values of the right type, but never the memory of another type, a wild pointer or a
@@ -70,10 +83,18 @@ A deleted struct stays in the arrays and maps that hold it, as a reference that 
 uses a deleted one:
 
 ```
-for e in entries {
-	delete e
+struct P {
+	x: int
 }
-entries = []
+
+fn main() {
+	var ps = [P { x: 1 }, P { x: 2 }]
+	for p in ps {
+		delete p
+	}
+	ps = []
+	print(len(ps))
+}
 ```
 
 ## Threads
@@ -89,6 +110,7 @@ only the struct types that it deletes change:
 
 - each struct has 16 bytes more, and each use of a field first looks whether it was deleted;
 - `T?` of such a type needs no memory of its own any more;
+- texts and other data in the struct stay until their region ends;
 - a store that replaces such a struct in older data does not free it by itself (spec/memory.md, "Replaced values"),
   because an old reference may be left. Loop rounds and functions still free the ones that nothing can reach.
 

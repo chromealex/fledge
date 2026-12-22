@@ -1,5 +1,5 @@
-// A part of `parallel for` cannot free an object from outside
-//> FDG1035 14
+// A part of `parallel for` cannot free an object from outside: the compiler refuses it
+//> FDG0011 14
 struct P {
 	x: int
 }

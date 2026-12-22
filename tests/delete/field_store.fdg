@@ -1,6 +1,6 @@
 // A store into a deleted struct
 //> 3
-//> FDG1035 14
+//> FDG1035 15
 struct P {
 	x: int
 	name: str

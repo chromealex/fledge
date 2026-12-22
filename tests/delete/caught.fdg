@@ -10,7 +10,7 @@ fn may(i: int) -> int! {
 	let b = B { n: i, text: "t"+str(i) }
 	for k in 0..3 {
 		let c = B { n: k, text: "k"+str(k) }
-		if k==1 && i%2==0 {
+		if k==1&&i%2==0 {
 			delete b
 			fail("even "+c.text)
 		}
@@ -31,7 +31,7 @@ fn main() {
 	print(good)
 	var left = 0
 	for i in 0..100_000 {
-		left += may(i*2) ?? 0
+		left += may(i*2)??0
 	}
 	print(left)
 }

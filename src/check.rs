@@ -52,6 +52,8 @@ pub struct Checker<'a> {
     unwrapped: Vec<usize>,
     /// the structs that Prog::is_shared names
     shared_types: Vec<usize>,
+    /// `@c` structs, which `delete` cannot free
+    c_structs: Vec<usize>,
     /// Empty tag structs declared beside a single explicitly thread-safe C library.
     shared_tags: Vec<usize>,
     /// FDG2xxx, which do not stop the program; `front` takes them out of the errors
@@ -513,6 +515,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         errs: vec![],
         unwrapped: vec![],
         shared_types: vec![],
+        c_structs: vec![],
         shared_tags: vec![],
         structs: vec![],
         snames: Names::new(&links),
@@ -585,6 +588,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         c.structs.push((s.name.clone(), vec![], s.by_value));
         if p.is_shared(s) {
             c.shared_types.push(i);
+        }
+        if s.c {
+            c.c_structs.push(i);
         }
     }
     c.declare_globals(p);

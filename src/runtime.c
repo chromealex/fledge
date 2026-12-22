@@ -4619,6 +4619,8 @@ TN void tn_del_out(int64_t i) {
     tn_dels *d = tn_ar.dels;
     while (d->n > i) tn_dregion_clear(&d->v[--d->n]);
 }
+// how many regions there are, for tn_del_out
+TN int64_t tn_del_depth(void) { return tn_dels_now()->n; }
 TN void tn_del_round(int64_t i) { tn_del_out(i); tn_ar.dels->n = i + 1; }
 // The same for memory that the runtime itself frees, for programs with and without `delete`: gives -1 without, and
 // then all lists end that came since.

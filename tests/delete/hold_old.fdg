@@ -9,7 +9,7 @@ fn main() {
 	let live = map(range(0, 1000), i => A { x: i, y: i*2 })
 	var bad = 0
 	for r in 0..300_000 {
-		let i = r*7919%1000
+		let i = r%1000*7919%1000
 		if live[i].y-live[i].x*2!=0 {
 			bad += 1
 		}

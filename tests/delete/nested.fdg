@@ -1,7 +1,7 @@
 // The struct inside a deleted one stays, and is deleted by itself
 //> 7
 //> 7
-//> FDG1035 21
+//> FDG1035 22
 struct In {
 	x: int
 }

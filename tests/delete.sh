@@ -10,7 +10,8 @@ fail() { echo "FAIL $*"; bad=1; }
 exe=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=.exe ;; esac
 files=(tests/delete/*.fdg)
 [ $# -gt 0 ] && files=("${@/#/tests/delete/}") && files=("${files[@]/%/.fdg}")
-code='s/.*"runtime_error":{"code":"\(FDG[0-9]*\)".*"at":"[^"0-9]*\([0-9]*\)".*/\1 \2/'
+# runtime errors, and errors of the compiler
+code='s/.*"runtime_error":{"code":"\(FDG[0-9]*\)".*"at":"\([0-9]*\)".*/\1 \2/; s/.*"errors":\[{"code":"\(FDG[0-9]*\)".*"at":"\([0-9]*\):.*/\1 \2/'
 for f in "${files[@]}"; do
     n=$(basename "$f" .fdg)
     sed -n 's|^//> ||p' "$f" > "$tmp/want"
@@ -19,7 +20,7 @@ for f in "${files[@]}"; do
             run) run=("$fledge" run "$f") ;;
             interpret) run=("$fledge" run --interpret "$f") ;;
             *) flag=(); [ $mode = release ] && flag=(--release)
-                "$fledge" build "${flag[@]}" "$f" -o "$tmp/$n$exe" > "$tmp/log" 2>&1 || { fail "$n: $mode does not build: $(cat "$tmp/log")"; continue; }
+                "$fledge" build "${flag[@]}" "$f" -o "$tmp/$n$exe" > "$tmp/log" 2>&1 || { printf '#!/bin/bash\ncat "%s"\n' "$tmp/log" > "$tmp/$n$exe"; chmod +x "$tmp/$n$exe"; }
                 run=("$tmp/$n$exe") ;;
         esac
         "${run[@]}" 2>&1 | tr -d '\r' | sed "$code" > "$tmp/got"
