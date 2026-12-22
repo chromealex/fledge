@@ -10,7 +10,7 @@ fail() { echo "FAIL $*"; bad=1; }
 unset ANTHROPIC_BASE_URL OPENAI_BASE_URL
 
 # 1. the errors of the compiler: those of `fledge check`, which reads whole modules
-python3 - "$tmp" > "$tmp/list" <<'PY' || fail "no examples"
+python3 - "$tmp" <<'PY' | tr -d '\r' > "$tmp/list" || fail "no examples"
 import re, sys
 for i, m in enumerate(re.finditer(r"^```wrong\n(.*?)^```", open("spec/codes.md", encoding="utf-8").read(), re.M | re.S)):
     f = f"{sys.argv[1]}/w{i}.fdg"

@@ -243,7 +243,8 @@ Measured on claude/win-std and main (M3 Ultra, interleaved runs under the loads 
 - **Size of the program.** Against C's 33 KB the small programs take 34-37 KB: the same pages of code and data,
   and a table of about 45 imported functions of the runtime (signals for the messages of errors, threads) where
   C imports 3. Against Java and C#: KB of class files without their runtimes.
-- **Interpreters.** `fledge run` holds the compiler and its code in the process: 6-12 MB where Lua takes 1.5 MB,
+- **Interpreters.** `fledge run` holds the compiler and its code in the process: 6-12 MB where Lua takes 1.5 MB
+  (`--interpret`: 2.9 MB for hello since 22 December, 3.2-3.7 with `use time`: it parses and checks before it runs),
   and its times include compiling (math 0.093 s against LuaJIT's 0.070, json parse 0.063 against Bun's 0.035).
 - **Size of the source.** The programs are scripts since 21 December (spec/short.md): 2 lines and 6 to 14 tokens
   fewer each. Ruby, Python, PHP and JS still need fewer for most tasks: closing braces take a line each, a module
