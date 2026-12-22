@@ -1,0 +1,595 @@
+// Ways through a grid of cells with costs. A cell is a row-major index from zero: y*width+x.
+// A step to one of the 8 neighbours costs 10 (diagonal: 14) times the cost of the cell it enters. A diagonal step
+// needs both cells beside it open. Links join any two cells: ladders, doors, teleports.
+// Ties always resolve the same way, so a way is the same on every machine.
+use collections
+
+const MAX_CELLS = 16777216
+// The distance where there is no way.
+const INFINITE: long = 9223372036854775807
+
+value struct Link {
+	from, to: int
+	cost: long // from 1 to 1,000,000,000
+	both_ways: bool
+	ticks: int // how long an agent is on it: see navigation/agents
+}
+
+value struct _Edge {
+	from, to: int
+	cost: long
+	link: int
+}
+
+struct Grid {
+	width, height: int
+	cost: [u8] // of each cell; 0 is blocked
+	links: [Link]
+	open: [bool] // of each link
+	edges: [_Edge]
+	out: {int: [int]} // edges that leave a cell
+	into: {int: [int]}
+}
+
+struct Path {
+	cells: [int] // from start to goal
+	cost: long
+	links: [int] // for each cell the link that leads to it, or -1
+}
+
+// None for a wrong size.
+fn grid(width, height: int, cost: [u8]) -> Grid? {
+	if width<1||height<1||long(width)*height>MAX_CELLS||width*height!=len(cost) { return none }
+	return Grid { width: width, height: height, cost: cost, links: [], open: [], edges: [], out: {}, into: {} }
+}
+
+// Adds a link and gives its number; none if it is not valid.
+fn link(g: Grid, l: Link) -> int? {
+	if !_cell(g, l.from)||!_cell(g, l.to)||l.from==l.to||l.cost<1||l.cost>1000000000||l.ticks<1||l.ticks>1000000 { return none }
+	let n = len(g.links)
+	push(g.links, l)
+	push(g.open, true)
+	_edge(g, _Edge { from: l.from, to: l.to, cost: l.cost, link: n })
+	if l.both_ways { _edge(g, _Edge { from: l.to, to: l.from, cost: l.cost, link: n }) }
+	return n
+}
+
+fn _edge(g: Grid, e: _Edge) {
+	if !has(g.out, e.from) { g.out[e.from] = [] }
+	if !has(g.into, e.to) { g.into[e.to] = [] }
+	push(g.out[e.from], len(g.edges))
+	push(g.into[e.to], len(g.edges))
+	push(g.edges, e)
+}
+
+fn _none() -> [int] {
+	return []
+}
+
+// The edges that leave a cell, or that lead to it, also closed ones.
+fn _leaving(g: Grid, cell: int) -> [int] {
+	if len(g.edges)==0||!has(g.out, cell) { return _none() }
+	return g.out[cell]
+}
+
+fn _entering(g: Grid, cell: int) -> [int] {
+	if len(g.edges)==0||!has(g.into, cell) { return _none() }
+	return g.into[cell]
+}
+
+// Whether an edge can be used now.
+fn _usable(g: Grid, edge: int) -> bool {
+	let e = g.edges[edge]
+	return g.open[e.link]&&g.cost[e.from]!=0&&g.cost[e.to]!=0
+}
+
+fn _cell(g: Grid, cell: int) -> bool {
+	return cell>=0&&cell<len(g.cost)
+}
+
+// Whether a cell is in the grid and not blocked.
+fn passable(g: Grid, x, y: int) -> bool {
+	return x>=0&&y>=0&&x<g.width&&y<g.height&&g.cost[y*g.width+x]!=0
+}
+
+// The neighbours in the order of all searches: east, west, south, north, then south-east, south-west, north-east,
+// north-west. South is y+1. These hold dx+1 and dy+1 of each in 2 bits.
+const _DX = 0x2252
+const _DY = 0x0A25
+
+// The neighbour k, from 0 to 7, of a cell if a step there is allowed, else -1.
+fn step(g: Grid, cell, k: int) -> int {
+	let x = cell%g.width
+	let y = cell/g.width
+	let i = x+(_DX>>k*2&3)-1
+	let j = y+(_DY>>k*2&3)-1
+	if !passable(g, i, j)||k>=4&&(!passable(g, i, y)||!passable(g, x, j)) { return -1 }
+	return j*g.width+i
+}
+
+// What the step k into a cell costs.
+fn _price(g: Grid, k, to: int) -> long {
+	if k>=4 { return 14*g.cost[to] }
+	return 10*g.cost[to]
+}
+
+// The least cost between two cells if all cells cost 1.
+fn _straight(g: Grid, a, b: int) -> long {
+	let x = abs(a%g.width-b%g.width)
+	let y = abs(a/g.width-b/g.width)
+	return 10*max(x, y)+4*min(x, y)
+}
+
+// 10 times the straight-line distance between the centers of two cells, rounded down.
+fn _air(g: Grid, a, b: int) -> long {
+	let x = long(a%g.width-b%g.width)
+	let y = long(a/g.width-b/g.width)
+	return long(sqrt(f64(100*(x*x+y*y))))
+}
+
+// ---- A bound for the cost that is left, also with links ----
+
+// At the start of each edge, `rest` is a bound for the cost from there to `goal`, over this edge.
+struct _Bound {
+	goal: int
+	unit: long // the least cost of a cell, 0 for straight lines
+	rest: [long]
+}
+
+fn _metric(g: Grid, unit: long, a, b: int) -> long {
+	if unit==0 { return _air(g, a, b) }
+	return _straight(g, a, b)*unit
+}
+
+// Closed links count too, so that the bound holds when they open.
+fn _bound(g: Grid, goal: int, unit: long) -> _Bound {
+	let rest = map(g.edges, e => e.cost+_metric(g, unit, e.to, goal))
+	let done = array(len(rest), false)
+	for round in 0..len(rest) {
+		var u = -1
+		for e in 0..len(rest) {
+			if !done[e]&&(u<0||rest[e]<rest[u]) { u = e }
+		}
+		done[u] = true
+		for e in 0..len(rest) {
+			if !done[e] { rest[e] = min(rest[e], g.edges[e].cost+_metric(g, unit, g.edges[e].to, g.edges[u].from)+rest[u]) }
+		}
+	}
+	return _Bound { goal: goal, unit: unit, rest: rest }
+}
+
+fn _left(g: Grid, b: _Bound, cell: int) -> long {
+	var h = _metric(g, b.unit, cell, b.goal)
+	for e in 0..len(b.rest) { h = min(h, _metric(g, b.unit, cell, g.edges[e].from)+b.rest[e]) }
+	return h
+}
+
+// ---- A search in progress ----
+
+struct _Search {
+	cost: [long]
+	parent: [int]
+	over: [int] // the edge that led to a cell, or -1
+	open: collections.Heap[u128]
+}
+
+const _DEEP: long = 4503599627370495 // 2^52-1
+
+// Sorts by two numbers, then by cell: 52, 52 and 24 bits.
+fn _entry(first, second: long, cell: int) -> u128 {
+	return u128(u64(first))<<76|u128(u64(second))<<24|u128(u64(cell))
+}
+
+fn _entry_cell(e: u128) -> int {
+	return int(u64(e)&0xFFFFFF)
+}
+
+fn _second(e: u128) -> long {
+	return long(u64(e>>24)&u64(_DEEP))
+}
+
+fn _search(cells: int) -> _Search {
+	return _Search { cost: array(cells, INFINITE), parent: array(cells, -1), over: array(cells, -1), open: collections.heap[u128]() }
+}
+
+fn _reach(s: _Search, cell: int, cost: long, parent, over: int) {
+	s.cost[cell] = cost
+	s.parent[cell] = parent
+	s.over[cell] = over
+}
+
+fn _link_of(g: Grid, edge: int) -> int {
+	if edge<0 { return -1 }
+	return g.edges[edge].link
+}
+
+fn _trace(g: Grid, s: _Search, goal: int) -> Path {
+	let p = Path { cells: [], cost: s.cost[goal], links: [] }
+	var c = goal
+	while c>=0 {
+		push(p.cells, c)
+		push(p.links, _link_of(g, s.over[c]))
+		c = s.parent[c]
+	}
+	reverse(p.cells)
+	reverse(p.links)
+	return p
+}
+
+fn _ends(g: Grid, start, goal: int) -> bool {
+	return _cell(g, start)&&_cell(g, goal)&&g.cost[start]!=0&&g.cost[goal]!=0
+}
+
+// ---- The cheapest way (A*) ----
+
+// The cheapest way; none if there is no way.
+fn path(g: Grid, start, goal: int) -> Path? {
+	return path_within(g, start, goal, c => true)
+}
+
+// The same, only through cells for which `allowed` is true.
+fn path_within(g: Grid, start, goal: int, allowed: fn(int) -> bool) -> Path? {
+	if !_ends(g, start, goal)||!allowed(start)||!allowed(goal) { return none }
+	let bound = _bound(g, goal, 1)
+	let s = _search(len(g.cost))
+	_reach(s, start, 0, -1, -1)
+	push(s.open, _entry(0, _DEEP, start))
+	while len(s.open)>0 {
+		let e = pop(s.open)??0
+		let u = _entry_cell(e)
+		let d = _DEEP-_second(e) // of two equal bounds the way that has come further goes first
+		if d!=s.cost[u] { continue }
+		if u==goal { return _trace(g, s, goal) }
+		for k in 0..8 {
+			let v = step(g, u, k)
+			if v<0 { continue }
+			let next = d+_price(g, k, v)
+			if next>=s.cost[v]||!allowed(v) { continue }
+			_reach(s, v, next, u, -1)
+			push(s.open, _entry(next+_left(g, bound, v), _DEEP-next, v))
+		}
+		for i in _leaving(g, u) {
+			let v = g.edges[i].to
+			let next = d+g.edges[i].cost
+			if next>=s.cost[v]||!_usable(g, i)||!allowed(v) { continue }
+			_reach(s, v, next, u, i)
+			push(s.open, _entry(next+_left(g, bound, v), _DEEP-next, v))
+		}
+	}
+	return none
+}
+
+// What a way costs, by steps and open links; none if a step is not allowed. `links` as in Path, or empty.
+fn cost_of(g: Grid, cells, links: [int]) -> long? {
+	if len(cells)==0||len(links)!=0&&len(links)!=len(cells)||!all(cells, c => _cell(g, c)) { return none }
+	var total: long = 0
+	for i in 1..len(cells) {
+		var found = false
+		if len(links)>0&&links[i]>=0 {
+			for e in _leaving(g, cells[i-1]) {
+				if g.edges[e].link==links[i]&&g.edges[e].to==cells[i]&&_usable(g, e) {
+					total += g.edges[e].cost
+					found = true
+				}
+			}
+		} else {
+			for k in 0..8 {
+				if step(g, cells[i-1], k)==cells[i] {
+					total += _price(g, k, cells[i])
+					found = true
+				}
+			}
+		}
+		if !found { return none }
+	}
+	return total
+}
+
+// ---- Many to one goal ----
+
+// The cost from every cell to the nearest of the goals; INFINITE where there is no way. Blocked goals do not count.
+fn distances(g: Grid, goals: [int]) -> [long] {
+	let cost = array(len(g.cost), INFINITE)
+	let open = collections.heap[u128]()
+	for c in goals {
+		if _cell(g, c)&&g.cost[c]!=0&&cost[c]!=0 {
+			cost[c] = 0
+			push(open, _entry(0, 0, c))
+		}
+	}
+	while len(open)>0 {
+		let e = pop(open)??0
+		let u = _entry_cell(e)
+		let d = _second(e)
+		if d!=cost[u] { continue }
+		for k in 0..8 { // each step has a mirror; it costs the step into u
+			let v = step(g, u, k)
+			if v>=0&&d+_price(g, k, u)<cost[v] {
+				cost[v] = d+_price(g, k, u)
+				push(open, _entry(0, cost[v], v))
+			}
+		}
+		for i in _entering(g, u) {
+			let v = g.edges[i].from
+			if _usable(g, i)&&d+g.edges[i].cost<cost[v] {
+				cost[v] = d+g.edges[i].cost
+				push(open, _entry(0, cost[v], v))
+			}
+		}
+	}
+	return cost
+}
+
+// For every cell the next one on the cheapest way, from the result of `distances`: -1 at a goal and where there is
+// no way. If it is not a neighbour, a link leads there.
+fn next(g: Grid, distance: [long]) -> [int]? {
+	if len(distance)!=len(g.cost) { return none }
+	let out = array(len(g.cost), -1)
+	for c in 0..len(out) {
+		if g.cost[c]!=0&&distance[c]!=0&&distance[c]!=INFINITE { out[c] = _next(g, distance, c) }
+	}
+	return out
+}
+
+fn _next(g: Grid, distance: [long], cell: int) -> int {
+	var best = INFINITE
+	var to = -1
+	for k in 0..8 {
+		let v = step(g, cell, k)
+		if v>=0&&distance[v]!=INFINITE&&distance[v]+_price(g, k, v)<best {
+			best = distance[v]+_price(g, k, v)
+			to = v
+		}
+	}
+	for i in _leaving(g, cell) {
+		let v = g.edges[i].to
+		if _usable(g, i)&&distance[v]!=INFINITE&&distance[v]+g.edges[i].cost<best {
+			best = distance[v]+g.edges[i].cost
+			to = v
+		}
+	}
+	return to
+}
+
+// ---- Any direction ----
+
+// Whether the straight line between two cells crosses open cells only and cuts no corner.
+fn sight(g: Grid, a, b: int) -> bool {
+	if !_ends(g, a, b) { return false }
+	var x = a%g.width
+	var y = a/g.width
+	let to_x = b%g.width
+	let to_y = b/g.width
+	let far_x = abs(to_x-x)
+	let far_y = abs(to_y-y)
+	var error = far_x-far_y
+	while x!=to_x||y!=to_y {
+		let twice = 2*error
+		let old_x = x
+		let old_y = y
+		if twice>-far_y {
+			error -= far_y
+			x += _sign(to_x-x)
+		}
+		if twice<far_x {
+			error += far_x
+			y += _sign(to_y-y)
+		}
+		if !passable(g, x, y)||!passable(g, x, old_y)||!passable(g, old_x, y) { return false }
+	}
+	return true
+}
+
+fn _sign(x: int) -> int {
+	return int(x>0)-int(x<0)
+}
+
+// A short way with turns at any angle (Theta*). `cells` are the turns, each in sight of the one before or behind a
+// link, and the cost of a line is 10 times its length, rounded down. The costs of cells do not count, only whether
+// they are blocked. None if there is no way or a side of the grid is over 1,000,000.
+fn free_path(g: Grid, start, goal: int) -> Path? {
+	if !_ends(g, start, goal)||max(g.width, g.height)>1000000 { return none }
+	let bound = _bound(g, goal, 0)
+	let s = _search(len(g.cost))
+	let done = array(len(g.cost), false)
+	_reach(s, start, 0, -1, -1)
+	push(s.open, _entry(_left(g, bound, start), _left(g, bound, start), start))
+	while len(s.open)>0 {
+		let u = _entry_cell(pop(s.open)??0)
+		if done[u] { continue }
+		done[u] = true
+		if u==goal { return _trace(g, s, goal) }
+		var from = s.parent[u]
+		if from<0||s.over[u]>=0 { from = u } // behind a link starts a new line
+		for k in 0..8 {
+			let v = step(g, u, k)
+			if v<0||done[v] { continue }
+			var p = u
+			if from!=u&&sight(g, from, v) { p = from }
+			_offer(g, s, bound, v, s.cost[p]+_air(g, p, v), p, -1)
+		}
+		for i in _leaving(g, u) {
+			let v = g.edges[i].to
+			if _usable(g, i)&&!done[v] { _offer(g, s, bound, v, s.cost[u]+g.edges[i].cost, u, i) }
+		}
+	}
+	return none
+}
+
+fn _offer(g: Grid, s: _Search, bound: _Bound, cell: int, cost: long, parent, over: int) {
+	if cost>=s.cost[cell] { return }
+	_reach(s, cell, cost, parent, over)
+	let left = _left(g, bound, cell)
+	push(s.open, _entry(cost+left, left, cell))
+}
+
+// Leaves out the cells of a way that are not needed to see from one to the next; looks at most `most` cells ahead.
+fn pull(g: Grid, cells: [int], most: int) -> [int] {
+	if len(cells)==0||most<1 { return copy(cells) }
+	let out = [cells[0]]
+	var i = 0
+	while i<len(cells)-1 {
+		var j = len(cells)-1
+		if j-i>most { j = i+most }
+		while j>i+1&&!sight(g, cells[i], cells[j]) { j-- }
+		push(out, cells[j])
+		i = j
+	}
+	return out
+}
+
+// ---- Jump point search ----
+
+// The same cost as `path`, found faster on large open grids where all open cells cost the same; none if they do not,
+// or if there is no way. Of several cheapest ways it may take another one.
+fn jump_path(g: Grid, start, goal: int) -> Path? {
+	if !_ends(g, start, goal)||any(g.cost, c => c!=0&&c!=g.cost[start]) { return none }
+	let unit = long(g.cost[start])
+	let bound = _bound(g, goal, unit)
+	let s = _search(len(g.cost))
+	let done = array(len(g.cost), false)
+	_reach(s, start, 0, -1, -1)
+	push(s.open, _entry(_left(g, bound, start), _left(g, bound, start), start))
+	while len(s.open)>0 {
+		let u = _entry_cell(pop(s.open)??0)
+		if done[u] { continue }
+		done[u] = true
+		if u==goal { return _fill(g, _trace(g, s, goal)) }
+		let x = u%g.width
+		let y = u/g.width
+		var from = s.parent[u]
+		if from<0||s.over[u]>=0 { from = u }
+		let dx = _sign(x-from%g.width)
+		let dy = _sign(y-from/g.width)
+		for k in 0..8 {
+			let i = (_DX>>k*2&3)-1
+			let j = (_DY>>k*2&3)-1
+			if (dx!=0||dy!=0)&&!_wanted(g, x, y, dx, dy, i, j) { continue }
+			let v = _jump(g, x, y, i, j, goal)
+			if v>=0&&!done[v] { _offer(g, s, bound, v, s.cost[u]+_straight(g, u, v)*unit, u, -1) }
+		}
+		for i in _leaving(g, u) {
+			let v = g.edges[i].to
+			if _usable(g, i)&&!done[v] { _offer(g, s, bound, v, s.cost[u]+g.edges[i].cost, u, i) }
+		}
+	}
+	return none
+}
+
+// Whether the direction i, j can be on a cheapest way that comes to x, y in the direction dx, dy.
+fn _wanted(g: Grid, x, y, dx, dy, i, j: int) -> bool {
+	if dx!=0&&dy!=0 { return (i==0||i==dx)&&(j==0||j==dy) }
+	return i*dx+j*dy>=0
+}
+
+fn _free(g: Grid, x, y, dx, dy: int) -> bool {
+	return passable(g, x+dx, y+dy)&&(dx==0||dy==0||passable(g, x+dx, y)&&passable(g, x, y+dy))
+}
+
+// The next cell in a direction where the way may turn, or -1.
+fn _jump(g: Grid, from_x, from_y, dx, dy, goal: int) -> int {
+	var x = from_x
+	var y = from_y
+	while _free(g, x, y, dx, dy) {
+		x += dx
+		y += dy
+		let c = y*g.width+x
+		if c==goal||len(_leaving(g, c))>0 { return c }
+		if dx!=0&&dy!=0 {
+			if _jump(g, x, y, dx, 0, goal)>=0||_jump(g, x, y, 0, dy, goal)>=0 { return c }
+		} else if dx!=0 {
+			if passable(g, x, y-1)&&!passable(g, x-dx, y-1)||passable(g, x, y+1)&&!passable(g, x-dx, y+1) { return c }
+		} else {
+			if passable(g, x-1, y)&&!passable(g, x-1, y-dy)||passable(g, x+1, y)&&!passable(g, x+1, y-dy) { return c }
+		}
+	}
+	return -1
+}
+
+// Adds the cells between the jumps.
+fn _fill(g: Grid, p: Path) -> Path {
+	let out = Path { cells: [p.cells[0]], cost: p.cost, links: [-1] }
+	for i in 1..len(p.cells) {
+		var c = p.cells[i-1]
+		let to = p.cells[i]
+		while p.links[i]<0&&c!=to {
+			c += _sign(to%g.width-c%g.width)+g.width*_sign(to/g.width-c/g.width)
+			push(out.cells, c)
+			push(out.links, -1)
+		}
+		if p.links[i]>=0 {
+			push(out.cells, to)
+			push(out.links, p.links[i])
+		}
+	}
+	return out
+}
+
+// A grid from rows of digits; `#` is blocked.
+fn grid_of(rows: [str]) -> Grid? {
+	if len(rows)==0 { return none }
+	let cost: [u8] = []
+	for r in rows {
+		if len(r)!=len(rows[0]) { return none }
+		for c in r {
+			if c=='#' {
+				push(cost, 0)
+			} else if c>='0'&&c<='9' {
+				push(cost, c-'0')
+			} else {
+				return none
+			}
+		}
+	}
+	return grid(len(rows[0]), len(rows), cost)
+}
+
+fn _sample() -> Grid {
+	return grid_of(["11111", "1###1", "111#1", "1#111"])??Grid { width: 0, height: 0, cost: [], links: [], open: [], edges: [], out: {}, into: {} }
+}
+
+fn _text(p: Path?) -> str {
+	if let w = p { return join(map(w.cells, c => str(c)), " ")+$" cost {w.cost}" }
+	return "none"
+}
+
+test "path and jump_path" {
+	let g = _sample()
+	assert _text(path(g, 0, 18))=="0 5 10 11 12 17 18 cost 60"
+	assert _text(jump_path(g, 0, 18))=="0 5 10 11 12 17 18 cost 60"
+	assert _text(path(g, 0, 6))=="none"&&_text(path(g, 0, 20))=="none"
+	assert _text(path(g, 3, 3))=="3 cost 0"
+	g.cost[10] = 9
+	assert (path(g, 0, 18)??Path { cells: [], cost: 0, links: [] }).cost==80
+	assert _text(jump_path(g, 0, 18))=="none"
+}
+
+test "links" {
+	let g = _sample()
+	let l = Link { from: 0, to: 19, cost: 5, both_ways: false, ticks: 1 }
+	let n = link(g, l)??-1
+	assert _text(path(g, 0, 18))=="0 19 18 cost 15"&&_text(jump_path(g, 0, 18))=="0 19 18 cost 15"
+	assert _text(free_path(g, 0, 18))=="0 19 18 cost 15"
+	let p = path(g, 0, 18)??Path { cells: [], cost: 0, links: [] }
+	assert p.links[1]==n&&cost_of(g, p.cells, p.links)??0==15
+	assert distances(g, [18])[0]==15&&distances(g, [0])[19]>15
+	assert (next(g, distances(g, [18]))??[])[0]==19
+	g.open[n] = false
+	assert (path(g, 0, 18)??p).cost==60&&cost_of(g, p.cells, p.links)==none
+	assert link(g, Link { from: 0, to: 0, cost: 5, both_ways: true, ticks: 1 })==none
+}
+
+test "any direction" {
+	let g = grid_of(["1111111", "1111111", "111#111", "1111111"])??_sample()
+	assert sight(g, 0, 13)&&!sight(g, 14, 20)&&!sight(g, 16, 24)
+	assert _text(free_path(g, 0, 13))=="0 13 cost 60"
+	let p = free_path(g, 14, 20)??Path { cells: [], cost: 0, links: [] }
+	assert _text(p)=="14 10 20 cost 62"
+	let w = path(g, 14, 20)??p
+	assert len(pull(g, w.cells, 100))<len(w.cells)&&len(pull(g, w.cells, 1))==len(w.cells)
+}
+
+test "wrong sizes" {
+	assert grid(0, 1, [])==none&&grid(2, 2, [1, 1, 1])==none&&grid_of(["1", "11"])==none
+	assert next(_sample(), [])==none&&len(distances(_sample(), [6, 99]))==20
+}
