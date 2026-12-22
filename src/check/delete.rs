@@ -15,15 +15,17 @@ impl Checker<'_> {
         let why = match &t {
             Ty::Err => return,
             Ty::Struct(_) if self.by_value(&t) => "a value struct is copied where it is stored, so there is no object to free",
-            Ty::Struct(_) | Ty::Arr(_) | Ty::Map(..) => return,
+            Ty::Struct(i) if self.structs[*i].c => "a `@c` struct has the layout of C, without room for the mark that `delete` leaves",
+            Ty::Struct(_) => return,
+            Ty::Arr(_) | Ty::Map(..) => "arrays and maps are freed by the program itself; delete the structs in it, or set the variable or field to an empty one",
             Ty::Str => "a text never changes and may be shared; the program frees it by itself",
-            Ty::Enum(_, 0) => "an enum never changes and may be shared; delete the struct, array or map inside it",
+            Ty::Enum(_, 0) => "an enum never changes and may be shared; delete the struct inside it",
             Ty::Fn(..) => "a function value may be shared",
             Ty::Handle(..) => "tasks, channels and mutexes are freed with their last owner",
             Ty::Param(..) => "a type parameter may stand for a number or a text; delete in the code that knows the type",
             _ => "it is a plain value, not an object",
         };
-        let m = format!("`delete` frees a struct, an array or a map, found {}: {why}", self.name(&x.ty));
+        let m = format!("`delete` frees a struct, found {}: {why}", self.name(&x.ty));
         self.err("FDG0035", x.sp, m);
     }
 }

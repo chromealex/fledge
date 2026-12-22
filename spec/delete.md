@@ -1,0 +1,95 @@
+# delete
+
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
+`delete x` frees one struct at once. Programs rarely need it: the compiler frees memory by itself (spec/memory.md).
+Use it where a long-running program keeps changing linked structs (lists, trees, graphs, a cache that throws out old
+entries), when its memory grows and a profile shows that these structs are the reason.
+
+```
+struct Entry {
+	key: int
+	value: int
+	next: Entry?
+}
+
+fn push_front(head: Entry?, key: int) -> Entry {
+	return Entry { key: key, value: key*2, next: head }
+}
+
+fn drop_first(head: Entry) -> Entry? {
+	let rest = head.next      // read what you still need first
+	delete head
+	return rest
+}
+```
+
+- `delete` is a statement. The word is only special in front of a name on the same line, so a function or variable may
+  still be called `delete`.
+- `x` is a struct, or a `T?` that holds one: `none` is left alone.
+- **Only this one struct is freed.** The structs, arrays and maps in its fields stay, since something else may use them.
+  Delete them one by one, the inner ones first, as you would in C.
+- Texts in its fields need no care. A text that something else still uses stays as it is. Its own memory is given back
+  with its region (spec/memory.md), not by `delete`.
+
+## After delete
+
+Every use of a deleted struct stops the program with FDG1035: reading a field, setting one, and deleting it again.
+This holds in every mode, also in `--release`. Copying the reference around is not a use.
+
+```
+let a = Entry { key: 1, value: 2, next: none }
+let b = a
+delete a
+print(b.key)                  // FDG1035: this object was deleted
+```
+
+The compiler reports the plain case itself: a variable that is used after `delete` in the same block (FDG0036). Give it
+a new value first.
+
+**What this check cannot see.** The memory of a deleted struct is used again for a new struct **of the same type**. An
+old reference then leads to the new one, and nothing stops:
+
+```
+let a = Entry { key: 1, value: 2, next: none }
+let old = a
+delete a
+let c = Entry { key: 7, value: 14, next: none }
+print(old.key)                // in a release build this may print 7
+```
+
+So the program can see wrong values of the right type, but never the memory of another type, a wild pointer or a
+crash. `run`, `test`, `build` and `build -g` wait until 1000 structs of the type were deleted before they use the oldest place again,
+so tests find most of these mistakes; a release build takes the newest place at once, which is the fastest. Set the
+fields and variables that lead to a deleted struct to something else.
+
+## Lists, maps and loops
+
+A deleted struct stays in the arrays and maps that hold it, as a reference that must not be used. Take it out first
+(`remove`), or put something else there. Deleting items while a loop goes over them is fine, as long as no later round
+uses a deleted one:
+
+```
+for e in entries {
+	delete e
+}
+entries = []
+```
+
+## Threads
+
+A thread, a task and a part of `parallel` can delete what they made themselves. Data that goes to another thread is a
+copy (spec/concurrency.md), which its new owner may delete. A struct from outside of a `parallel` part cannot be deleted
+in it: the compiler refuses that where it sees it, and FDG1035 stops the rest.
+
+## What it costs
+
+A program without `delete` is the same as before: the same machine code, the same size. In a program with `delete`
+only the struct types that it deletes change:
+
+- each struct has 16 bytes more, and each use of a field first looks whether it was deleted;
+- `T?` of such a type needs no memory of its own any more;
+- a store that replaces such a struct in older data does not free it by itself (spec/memory.md, "Replaced values"),
+  because an old reference may be left. Loop rounds and functions still free the ones that nothing can reach.
+
+`delete` cannot free arrays, maps, texts, enums and value structs (FDG0035), nor `@c` structs, whose layout C knows.

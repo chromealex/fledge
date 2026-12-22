@@ -1,0 +1,37 @@
+// `delete` in functions that fail, and in loops that a return leaves
+//> 50000
+//> 0
+struct B {
+	n: int
+	text: str
+}
+
+fn may(i: int) -> int! {
+	let b = B { n: i, text: "t"+str(i) }
+	for k in 0..3 {
+		let c = B { n: k, text: "k"+str(k) }
+		if k==1 && i%2==0 {
+			delete b
+			fail("even "+c.text)
+		}
+		delete c
+	}
+	let n = b.n
+	delete b
+	return n
+}
+
+fn main() {
+	var good = 0
+	for i in 0..100_000 {
+		if let n = may(i) {
+			good += n%2
+		}
+	}
+	print(good)
+	var left = 0
+	for i in 0..100_000 {
+		left += may(i*2) ?? 0
+	}
+	print(left)
+}

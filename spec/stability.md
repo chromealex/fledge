@@ -62,6 +62,7 @@ What may change in 1.x even when stable:
 | `packages` | experimental | `fledge add`, `remove`, `update`, `fetch`, `vendor`, `hash`, `publish`, `yank`, `search`; fledge.toml and fledge.lock |
 | `permissions` | experimental | `allow` lines, `--allow`, `fledge_allow`, capability names; FDG0018 and FDG1027 |
 | `globals` | stable | module-level `var` and `let`, set before `main` and each test |
+| `delete` | experimental | `delete x` frees a struct by hand; FDG0035, FDG0036, FDG1035 |
 | `conditional` | experimental | `target.os`, `target.arch`, `feature("x")`, top-level `if`, `--feature` |
 | `contracts` | experimental | `requires`, `ensures`, `invariant`, `--no-contracts`, `--contracts=all`; FDG0024, FDG1028 |
 | `debugging` | experimental | `build -g`, `--trace`, `fledge dap`, lldb formatters |
@@ -133,6 +134,7 @@ Everywhere: the codes of errors keep their meaning, a change is in the CHANGELOG
 | `editors` | features and settings of the extension | the language server speaks LSP |
 | `embedding` | functions and structs of include/fledge.h | a script cannot pass the limits of memory, steps and time that the host sets (a single built-in ends first) |
 | `memory` | when memory is freed, and how much is used | no collector, no pauses |
+| `delete` | what else it can free, what a use after it finds in `run` and in release builds | a use after it never corrupts memory; without it a program costs nothing more |
 | `value struct` (in `values`) | what a `value struct` may hold, and the warnings about copies | storing one makes a copy |
 | `wasm`, `interop` | the JavaScript glue, names of the targets | what compiles gives the results of the other targets; what cannot work there (`spawn`) is a compile error |
 | `mobile` | options of `build`, oldest systems, files of the projects | results are those of the other targets |

@@ -1,0 +1,20 @@
+// The place of a deleted struct is used again for its type: the numbers of live ones never change
+//> 0
+struct A {
+	x: int
+	y: int
+}
+
+fn main() {
+	let live = map(range(0, 1000), i => A { x: i, y: i*2 })
+	var bad = 0
+	for r in 0..300_000 {
+		let i = r*7919%1000
+		if live[i].y-live[i].x*2!=0 {
+			bad += 1
+		}
+		delete live[i]
+		live[i] = A { x: r, y: r*2 }
+	}
+	print(bad)
+}

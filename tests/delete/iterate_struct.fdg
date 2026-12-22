@@ -1,0 +1,31 @@
+// An item deleted while the array and the map that hold it are read: its next use stops, the others stay
+//> 0 1 2 3 4 5 6 7 8 9
+//> 45
+//> FDG1035 21
+struct P {
+	x: int
+}
+
+fn main() {
+	let ps = map(range(0, 10), i => P { x: i })
+	var line = ""
+	for p in ps {
+		line += (p.x>0 ? " " : "")+str(p.x)
+		delete p
+	}
+	print(line)
+	let m: {int: P} = {}
+	for i in 0..10 {
+		m[i] = P { x: i }
+	}
+	var sum = 0
+	for k in keys(m) {
+		let p = m[k]
+		sum += p.x
+		if k==4 {
+			delete p
+		}
+	}
+	print(sum)
+	print(m[4].x)
+}

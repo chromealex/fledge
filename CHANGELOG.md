@@ -26,6 +26,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   `err(q)` tells an error in the middle from the end. A read error in the middle fails the loop, as `?` does.
   `map`, `filter`, `sum`, `count`, `any` and `all` with a function take a stream too, in one pass and without an array
   of its items.
+- EXPERIMENTAL: `delete x` frees one struct by hand, for programs that keep changing linked data (`fledge spec delete`).
+  A use after it, or a second `delete`, stops the program with FDG1035 in every mode, and never corrupts memory. A program
+  without `delete` costs nothing more.
 - `for n { }` runs a block n times; `;` separates two short statements on one line (`var a = 0; var b = 0`).
   `fledge fmt` takes away a `;` at the end of a line (spec/short.md).
 - Breaking: the field `err` of a `csv.Reader` is now the function `csv.err(r)`, so that a loop over the rows frees

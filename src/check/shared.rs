@@ -1344,7 +1344,7 @@ impl<'a> Walk<'a, '_> {
             };
         }
         let rest = self.exprs(&a[1..]);
-        if matches!(b, B::Push | B::Pop | B::Sort | B::Reverse | B::Remove | B::Insert) {
+        if matches!(b, B::Push | B::Pop | B::Sort | B::Reverse | B::Remove | B::Insert | B::Delete) {
             self.store(&x, &rest);
             self.named_at(&rest, e.sp, "put into other data");
             self.place = self.place_of(first);

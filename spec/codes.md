@@ -682,6 +682,57 @@ fn main() {
 
 fledge fix: no
 
+## FDG0035 delete of something else
+
+`delete` frees one struct (`fledge spec delete`). Numbers, texts, enums, value structs, arrays and maps need none.
+
+```wrong
+fn main() {
+	let s = "text"
+	delete s
+}
+```
+
+```right
+struct P {
+	s: str
+}
+fn main() {
+	let p = P { s: "text" }
+	delete p
+}
+```
+
+fledge fix: no
+
+## FDG0036 variable used after delete
+
+The variable still names the deleted struct. Read what you need first, or give the variable a new value.
+
+```wrong
+struct P {
+	x: int
+}
+fn main() {
+	let p = P { x: 1 }
+	delete p
+	print(p.x)
+}
+```
+
+```right
+struct P {
+	x: int
+}
+fn main() {
+	let p = P { x: 1 }
+	print(p.x)
+	delete p
+}
+```
+
+fledge fix: no
+
 ## FDG1001 index out of range
 
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.
@@ -1449,6 +1500,35 @@ struct P {
 }
 fn main() {
 	parallel for p in array(2, P { x: 0 }) { p.x++ }
+}
+```
+
+fledge fix: no
+
+## FDG1035 used after delete
+
+A struct was used after `delete`, or deleted twice, or deleted by a part of `parallel` that did not make it
+(`fledge spec delete`). `delete` frees one struct; those in its fields are deleted separately.
+
+```wrong
+struct P {
+	x: int
+}
+fn main() {
+	let ps = [P { x: 1 }]
+	delete ps[0]
+	print(ps[0].x)
+}
+```
+
+```right
+struct P {
+	x: int
+}
+fn main() {
+	let ps = [P { x: 1 }]
+	print(ps[0].x)
+	delete remove(ps, 0)
 }
 ```
 

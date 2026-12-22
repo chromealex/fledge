@@ -104,6 +104,7 @@ pub static TOPICS: &[(&str, &str)] = &[
     topic!("conditional"),
     topic!("contracts"),
     topic!("debugging"),
+    topic!("delete"),
     topic!("editors"),
     topic!("embedding"),
     topic!("errors"),

@@ -1,0 +1,23 @@
+// The struct inside a deleted one stays, and is deleted by itself
+//> 7
+//> 7
+//> FDG1035 21
+struct In {
+	x: int
+}
+
+struct Out {
+	a: In
+	b: In?
+}
+
+fn main() {
+	let i = In { x: 7 }
+	let o = Out { a: i, b: i }
+	delete o
+	print(i.x)
+	let o2 = Out { a: i, b: none }
+	print(o2.a.x)
+	delete i
+	print(o2.a.x)
+}

@@ -3480,7 +3480,8 @@ impl<'a> C<'a> {
             B::Delete => {
                 let (opt, si) = self.p.deletes_struct(&args[0].ty);
                 let f = if opt { "tn_del_opt" } else { "tn_del" };
-                format!("{f}({}, {}, {si}, {ln})", a[0], self.p.mark_at(si, true).unwrap())
+                self.line(format!("{f}({}, {}, {si}, {ln});", a[0], self.p.mark_at(si, true).unwrap()));
+                return String::new();
             }
             B::Globals => format!("(({}) tn_globals(sizeof(S_{})))", self.ty(ty), match ty { Ty::Struct(s) => &self.p.structs[*s].name, _ => unreachable!() }),
             B::ReadInput => format!("tn_read_input({ln})"),

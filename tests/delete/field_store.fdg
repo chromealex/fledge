@@ -1,0 +1,16 @@
+// A store into a deleted struct
+//> 3
+//> FDG1035 14
+struct P {
+	x: int
+	name: str
+}
+
+fn main() {
+	let ps = [P { x: 3, name: "a" }, P { x: 4, name: "b" }]
+	print(ps[0].x)
+	let p = ps[0]
+	let q = ps[0]
+	delete p
+	q.name = "c"
+}
