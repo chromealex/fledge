@@ -245,6 +245,7 @@ echo 'ran: 9. look-alike names and dependency confusion'
 fresh; export FLEDGE_INDEX=$I
 for n in js0n json_ j_son; do small $n x; app a9; no "add $n" FDG0027 "looks like \`json\`" "$fledge" add $n; ok "add $n --as" "$fledge" add $n --as own; done
 small vectors x; small vect0rs x; app a9; ok "add vectors" "$fledge" add vectors; no "like one that is there" FDG0027 "looks like \`vectors\`" "$fledge" add vect0rs
+pkg js0n 1.0.0; app a9; no "a git package that looks like json" FDG0027 "looks like \`json\`" "$fledge" add "$dir/src/js0n"; ok "the same --as" "$fledge" add "$dir/src/js0n" --as own
 small corp x; pkg usescorp 1.0.0 $'\n[dependencies]\ncorp = "1.0.0"\n\n[registry]\nindex = "https://private.invalid/"\n'
 app a9; no "a package of a private index" FDG0027 "may be another package" "$fledge" add "$dir/src/usescorp"
 # letter case and Unicode: a name is a-z, 0-9 and _ only, so `Json`, Cyrillic `јson`, full-width `ｊｓｏｎ` and `jsön` are

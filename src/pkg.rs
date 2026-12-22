@@ -2268,8 +2268,12 @@ fn add(ctx: &mut Ctx, args: &[String], alias: Option<String>) -> R<()> {
         };
         (src, Want::Min(v), what.to_string())
     };
-    if let (Src::Index(n), None) = (&src, &alias) {
-        let known = crate::stdlib::MODULES.iter().map(|m| m.name).chain(p.m.deps.iter().filter_map(|d| if let Src::Index(x) = &d.src { Some(x.as_str()) } else { None }));
+    // also a package from git: its name is what `use` will say
+    if let (n, None) = (&name, &alias) {
+        let known = crate::stdlib::MODULES.iter().map(|m| m.name).chain(p.m.deps.iter().map(|d| match &d.src {
+            Src::Index(x) => x.as_str(),
+            Src::Git(_) => d.local.as_str(),
+        }));
         for k in known.filter(|k| k != n) {
             if look(k) == look(n) {
                 return Err(refused(format!("`{n}` looks like `{k}`, which is another package or module; if you mean it, give it a name of its own: --as NAME")));
