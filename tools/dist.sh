@@ -26,7 +26,7 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)
 stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/$name"
-cp "$bin" "$stage/$name/$exe"
+if [ -n "$embed" ]; then bash "$root/tools/embed_lib.sh" "$bin" "$stage/$name/$exe"; else cp "$bin" "$stage/$name/$exe"; fi
 cp "$root/LICENSE" "$root/THIRD-PARTY-NOTICES" "$stage/$name/"
 if [ -n "$embed" ]; then
     # the system libraries that the Rust standard library and the runtime need

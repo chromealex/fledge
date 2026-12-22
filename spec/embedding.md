@@ -6,7 +6,9 @@ libfledge runs Fledge code inside another program. The header is `include/fledge
 A release has it ready in `fledge-embed-TARGET.tar.gz` (Windows: `.zip`): `libfledge.a`, `fledge.h`, the full example
 `host.c`, and `EMBED.txt` with the command that builds it on that system, system libraries included.
 From a checkout, `cargo build --release` makes `target/release/libfledge.a` (and a shared library next to it), and
-`bash examples/embed/build.sh` builds `examples/embed/host.c`.
+`bash examples/embed/build.sh` builds `examples/embed/host.c`. `bash tools/embed_lib.sh OUT` then makes the library
+that a release packs: on macOS the code that loading a script runs lies together in it (`tools/fledge.order`), so a
+host touches fewer pages of it (bench/embed: 6.3 -> 4.7 MB peak memory in the interpreter).
 
 ## Compile and call
 
