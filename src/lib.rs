@@ -19,6 +19,7 @@ pub mod conc;
 pub mod contracts;
 pub mod cover;
 pub mod delete;
+pub mod linear;
 pub mod derive;
 pub mod debuginfo;
 pub mod dap;

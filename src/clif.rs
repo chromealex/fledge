@@ -54,7 +54,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_objc_pool", &[], None), ("tn_objc_loop", &[], Some(I)), ("tn_objc_round", &[I, I], None), ("tn_objc_take", &[I, I], Some(I)), ("tn_cb_frees", &[I], None), ("tn_cb_hold", &[I, I], None), ("tn_cb_began", &[I], None), ("tn_keep_obj", &[I, I], Some(I)), ("tn_keep_handle", &[I, I], Some(I)),
     ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_set_d", &[I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
     ("tn_del_in", &[], Some(I)), ("tn_del_out", &[I], None), ("tn_del_round", &[I], None), ("tn_del_new", &[I, I, I], Some(I)),
-    ("tn_del", &[I, I, I, I], None), ("tn_del_opt", &[I, I, I, I], None), ("tn_some", &[I, I, I], Some(I)),
+    ("tn_del", &[I, I, I, I], None), ("tn_del_all", &[I, I, I, I, I], None), ("tn_del_opt", &[I, I, I, I], None), ("tn_some", &[I, I, I], Some(I)),
     ("tn_del_arr", &[I, I, I, I], None), ("tn_del_map", &[I, I, I, I], None), ("tn_del_box", &[I, I], Some(I)), ("tn_del_boxes", &[I, I], Some(I)), ("tn_del_alive", &[I, I, I], None), ("tn_del_arr_new", &[I, I, I, I, I], Some(I)), ("tn_del_map_new", &[I, I, I], Some(I)),
     ("tn_tr_enter", &[I], Some(I)), ("tn_tr_set", &[I], None), ("tn_tr_line", &[I], None),
 ];
@@ -4106,6 +4106,11 @@ impl<'a> G<'_, 'a> {
                         self.rt("tn_del_map", &[a[0], b, kind, l])
                     }
                 };
+            }
+            B::Delete if args.len() == 2 => {
+                let (opt, s) = self.p.deletes_struct(&args[0].ty);
+                let (d, opt, l) = (self.literal(Lit::Shape(shape_lit(&crate::linear::shape(self.p, s)))), self.int(opt as i64), self.int(ln as i64));
+                return self.rt("tn_del_all", &[a[0], opt, a[1], d, l]);
             }
             B::Delete => {
                 let (opt, s) = self.p.deletes_struct(&args[0].ty);

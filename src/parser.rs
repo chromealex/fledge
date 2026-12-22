@@ -525,7 +525,7 @@ impl Parser {
             }
             self.expect("}", "after the fields")?;
             self.semicolons("");
-            let st = Struct { name, sp, fields, tys: vec![], at: Layout::default(), value: false, vat: Layout::default(), by_value, c, del: false };
+            let st = Struct { name, sp, fields, tys: vec![], at: Layout::default(), value: false, vat: Layout::default(), by_value, c, del: false, own: false };
             match tps {
                 Some((tps, ..)) => p.gstructs.push((tps, st)),
                 None => p.structs.push(st),
