@@ -8,6 +8,11 @@ fast as zlib at level 2 on photos, about 2 times on text and user interfaces. Fi
 large in our tests, often smaller. A picture without transparency is written as RGB, without alpha; reading it gives
 the same RGBA pixels.
 
+PNG files without transparency are inflated by libdeflate (vendored, MIT). A program that reads pictures
+(`read`, `decode`) contains it, so when you give such a program to others, include libdeflate's MIT notice:
+part 1 of `THIRD-PARTY-NOTICES` (`fledge spec licenses` lists what each module needs). stb is public domain and
+asks for nothing.
+
 ```
 struct Image { width: int, height: int, pixels: [u8] }
 ```

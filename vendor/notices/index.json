@@ -15,6 +15,15 @@
           "text": "vendor/stb/LICENSE.txt"
         },
         {
+          "name": "libdeflate",
+          "source": "https://github.com/ebiggers/libdeflate",
+          "licence": "MIT",
+          "where": "module `image` (reading PNG files), and `window`, which uses it; vendor/libdeflate, unchanged",
+          "modules": ["image", "window"],
+          "files": ["vendor/libdeflate", "std/lib/deflate.c"],
+          "text": "vendor/libdeflate/COPYING"
+        },
+        {
           "name": "miniaudio",
           "source": "https://github.com/mackron/miniaudio",
           "licence": "public domain or MIT-0 (MIT No Attribution), as you choose",

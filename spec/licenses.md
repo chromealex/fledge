@@ -12,6 +12,7 @@ own notice: the file `LICENSE`. On top of that, by the modules it uses, also thr
 | Uses | Contains | Has to carry |
 |---|---|---|
 | `image`, `window` | stb_image, stb_image_write | nothing: public domain, chosen over MIT |
+| `image`, `window` | libdeflate (reads PNG files) | its MIT notice |
 | `audio` | miniaudio | nothing: public domain, chosen over MIT-0 |
 | `unicode` | tables from the Unicode Character Database | the Unicode licence |
 | `vk` | bindings made from the Vulkan registry | the Khronos notice (MIT) |
