@@ -98,12 +98,16 @@ r = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
 print("%.2f MB" % (r / (1 << 20 if sys.platform == "darwin" else 1 << 10)))' "$@"; }
 echo "peak memory of hello: $(peak "$fledge" run --interpret "$tmp/h.fdg"), without fledge-interp $(peak "$tmp/i/bin/fledge" run --interpret "$tmp/h.fdg")"
 out=$("$interp" x.fdg 2>&1); [ $? = 2 ] && [[ "$out" == *"is a part of fledge"* ]] || fail "fledge-interp alone: $out"
-# the lists that keep the start-up code together name the functions of this build: a new version or dependency renames all
+# the list that keeps the start-up code together names the functions of this build: a new version, dependency or rustc
+# renames all; with another rustc than the one in its first line it does nothing, which costs memory but is no error
 if [ "$(uname -sm)" = "Darwin arm64" ]; then
-    for b in fledge fledge-interp; do
-        have=$(nm "$(dirname "$fledge")/$b" 2>/dev/null | awk '{ print $NF }' | sort -u | comm -12 - <(sort -u tools/$b.order) | wc -l)
-        [ $((have * 2)) -ge "$(wc -l < tools/$b.order)" ] || fail "tools/$b.order: only $have of its functions exist: run tools/order.sh and tools/order_interp.sh"
-    done
+    list=tools/fledge-interp.order
+    if [ "$(head -1 $list)" = "# $(rustc --version 2>/dev/null)" ]; then
+        have=$(nm "$interp" | awk '{ print $NF }' | sort -u | comm -12 - <(sort -u $list) | wc -l)
+        [ $((have * 2)) -ge "$(wc -l < $list)" ] || fail "$list: only $have of its functions exist: run tools/order_interp.sh"
+    else
+        echo "SKIP $list: made with $(head -1 $list)"
+    fi
 fi
 [ $bad = 0 ] && echo "interp_lite: ok ($n error examples)"
 exit $bad
