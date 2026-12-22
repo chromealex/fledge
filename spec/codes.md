@@ -1507,28 +1507,24 @@ fledge fix: no
 
 ## FDG1035 used after delete
 
-A struct was used after `delete`, or deleted twice, or deleted by a part of `parallel` that did not make it
-(`fledge spec delete`). `delete` frees one struct; those in its fields are deleted separately.
+A struct was used after `delete`, deleted twice, or deleted by a part of `parallel` that did not make it.
 
 ```wrong
-struct P {
-	x: int
-}
+struct P { x: int }
 fn main() {
-	let ps = [P { x: 1 }]
-	delete ps[0]
-	print(ps[0].x)
+	let p = P { x: 1 }
+	let q = p
+	delete p
+	print(q.x)
 }
 ```
 
 ```right
-struct P {
-	x: int
-}
+struct P { x: int }
 fn main() {
-	let ps = [P { x: 1 }]
-	print(ps[0].x)
-	delete remove(ps, 0)
+	let p = P { x: 1 }
+	print(p.x)
+	delete p
 }
 ```
 
