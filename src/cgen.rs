@@ -2877,11 +2877,13 @@ impl<'a> C<'a> {
                             _ => format!("tn_case_own({}, {})", a[0], (*b == B::Upper) as i32),
                         };
                     }
+                    if *b == B::Split {
+                        // its pages go back while the pieces are made (tn_split_drop)
+                        return self.atom(&e.ty, &format!("tn_split_drop({}, {}, {ln})", a[0], a[1]));
+                    }
                     let r = self.builtin(*b, args, &a, &e.ty, ln);
                     let r = self.atom(&e.ty, &r);
-                    if *b == B::Split {
-                        self.line(format!("tn_drop_text({});", a[0]));
-                    } else {
+                    {
                         self.line(format!("if ({r} != {}) tn_drop_text({});", a[0], a[0]));
                     }
                     return r;

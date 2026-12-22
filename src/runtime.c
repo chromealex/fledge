@@ -4185,6 +4185,67 @@ TN void tn_drop_text(tn_str *x) {
         }
 }
 TN void tn_drop_unless(tn_str *x, void *r) { if ((void *)x != r) tn_drop_text(x); }
+// Pages of a text's block from tn_big go back to the system while the block is still in use (tn_split_drop): the
+// first n bytes, then the rest from `from` on. A text holds no pointers, so its block stops being a root for
+// LeakSanitizer first.
+static void tn_give_head(char *p, size_t n) {
+#ifdef _WIN32
+    VirtualFree(p, n, MEM_DECOMMIT);
+#elif defined(__wasi__)
+    (void)p, (void)n;
+#else
+    munmap(p, n);
+#endif
+}
+static void tn_give_rest(char *p, size_t from, size_t n) {
+#if defined(_WIN32) || defined(__wasi__)
+    (void)from;
+    tn_unmap(p, n);
+#else
+    if (from < n) munmap(p + from, n - from);
+#endif
+}
+// split(s, sep) of a long text that only this call sees, such as `split(read_file(p), "\n")` (cgen.rs): the same as
+// tn_split then tn_drop_text, but the pages of s that the pieces have passed go back to the system on the way, so that
+// the text and all its pieces are never in memory at once. s is only read through d and len: its first page goes too.
+TN tn_arr *tn_split_drop(tn_str *s, tn_str *sep, int64_t line) {
+    tn_bigrec *r = 0;
+    if (s->len >= (int64_t)(4 * TN_BIG) && !tn_frozen(s)) {
+        int k = 0;
+        for (tn_bigrec *q = tn_bigs; q && k < 64; q = q->next, k++)
+            if (q->owner == (void *)s && TN_OWN_BLOCK(q)) { r = q; break; }
+    }
+    if (!r) {
+        tn_arr *a = tn_split(s, sep, line);
+        tn_drop_text(s);
+        return a;
+    }
+    if (sep->len == 0) tn_panic(12, line, 0, 0);
+    char *base = (char *)s;
+    const char *d = s->d;
+    int64_t len = s->len, size = -r->size;
+#if !defined(_WIN32) && !defined(__wasi__)
+    TN_UNROOT(base, tn_round((size_t)size));
+#endif
+    size_t gone = 0, step = 4 * TN_BIG;
+    tn_arr *a = tn_arr_new(0, sizeof(tn_str *), line);
+    for (int64_t i = 0;;) {
+        const char *p = sep->len == 1 ? memchr(d + i, sep->d[0], (size_t)(len - i)) : tn_memmem_fast(d + i, (size_t)(len - i), sep->d, (size_t)sep->len);
+        int64_t k = p ? p - d : -1, e = k < 0 ? len : k;
+        if (a->len == a->cap) tn_grow(a, sizeof(tn_str *));
+        ((tn_str **)a->p)[a->len++] = tn_mk(d + i, e - i);
+        if (k < 0) break;
+        i = k + sep->len;
+        size_t done = (size_t)(d + i - base) / step * step;
+        if (done > gone) { tn_give_head(base + gone, done - gone); gone = done; }
+    }
+    tn_text_gone(s, r);
+    tn_give_rest(base, gone, tn_round((size_t)size));
+    tn_lim_give(size);
+    r->size = TN_GONE;
+    r->owner = 0;
+    return a;
+}
 // s in these functions: 1 when keys are strings, 2 when they are u64
 TN tn_map *tn_map_new(int64_t n) {
     tn_map *m = tn_alloc(sizeof(tn_map));
@@ -4840,6 +4901,21 @@ TN tn_map *tn_map_copy(tn_map *m, int64_t s) {
     return r;
 }
 
+// The keys of sort_by are an array that only the compiler made for it: once sorted, its items go back now, not
+// with its region (the next sort_by of the same data would hold both).
+static void tn_drop_keys(tn_arr *keys) {
+    if (!keys->p || keys->p == (void *)(keys + 1)) return; // small: in its chunk
+    int k = 0;
+    for (tn_bigrec *r = tn_bigs; r && k < 64; r = r->next, k++)
+        if (r->owner == (void *)keys && r->size > 0) {
+            tn_drop(r);
+            r->size = TN_GONE;
+            r->owner = 0;
+            keys->p = 0;
+            keys->len = keys->cap = 0;
+            return;
+        }
+}
 // sort_by with keys[i] as the key of a[i]: int, long, u64, float or str, stored as `kind`. An item has `size` bytes.
 TN void tn_sort_keys(tn_arr *a, int64_t size, tn_arr *keys, int64_t kind) {
     int64_t n = a->len < keys->len ? a->len : keys->len; // the key function may have changed the array
@@ -4850,6 +4926,7 @@ TN void tn_sort_keys(tn_arr *a, int64_t size, tn_arr *keys, int64_t kind) {
     tn_sort_job q = { .mode = kind == TN_STR ? TN_TEXTS : TN_PAIRS, .n = n, .v = m, .t = m + space / 2, .from = keys->p, .kind = kind,
                       .vals = far ? 0 : p, .size = size, .keys = kind == TN_STR ? keys->p : 0 };
     tn_sort_all(&q);
+    tn_drop_keys(keys);
     tn_pair *v = q.v;
     if (far) {
         // a place for the items in their old order; value structs (spec/values.md) may need more

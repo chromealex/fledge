@@ -1,0 +1,71 @@
+// split(read_file(p), sep) of a long text gives its pages back while it makes the pieces (tn_split_drop), and
+// sort_by gives back its keys once sorted (tn_drop_keys): the pieces and the orders must be those of the plain way.
+use fs
+
+fn xs(n: int) -> str {
+	var t = ""
+	for i in 0..n {
+		t += "x"
+	}
+	return t
+}
+
+fn lines(n: int) -> str {
+	var t = ""
+	for i in 0..n {
+		t += "line "+str(i)+" "+xs(i%300)+"\n"
+	}
+	return t
+}
+
+test "the pieces of a long file" {
+	let path = fs.temp_file()?
+	let text = lines(60000)
+	assert len(text)>9000000
+	write_file(path, text)
+	let parts = split(read_file(path), "\n")
+	assert len(parts)==60001&&parts[60000]==""
+	assert parts[0]=="line 0 "&&parts[299]=="line 299 "+xs(299)
+	var total = 0
+	for p in parts {
+		total += len(p)+1
+	}
+	assert total==len(text)+1
+	let words = split(read_file(path), " x")
+	let plain = split(text, " x")
+	assert len(words)==len(plain)&&words[1]=="\nline 2"&&words[2]=="x\nline 3"
+	for i in 0..len(plain) {
+		assert words[i]==plain[i]
+	}
+	fs.remove(path)?
+}
+
+struct Item {
+	id: int
+	name: str
+}
+
+test "sort_by twice on long arrays" {
+	let items: [Item] = []
+	var x: long = 7
+	for i in 0..300000 {
+		x = (x*1103515245+12345)%2147483648
+		push(items, Item { id: i, name: "n"+str(x%50000) })
+	}
+	sort_by(items, it => -it.id%1000)
+	assert items[0].id%1000==999&&items[299999].id%1000==0
+	for i in 1..len(items) {
+		assert items[i-1].id%1000>items[i].id%1000||items[i-1].id%1000==items[i].id%1000&&items[i-1].id<items[i].id
+	}
+	sort_by(items, it => it.name)
+	for i in 1..len(items) {
+		assert items[i-1].name<=items[i].name
+	}
+	let ids = map(items, it => it.id)
+	sort_by(ids, i => i)
+	assert ids[0]==0&&ids[299999]==299999
+}
+
+fn main() {
+	print("split long text")
+}
