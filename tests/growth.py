@@ -127,6 +127,7 @@ ROUND = {
     "sqlite.next": 'let z = sqlite.query(d.db, "select a from t", [])?\n\t\tlet r = sqlite.next(z)\n\t\tsqlite.stop(z)',
     "sqlite.err": 'let z = sqlite.query(d.db, "select a from t", [])?\n\t\tlet message = sqlite.err(z)\n\t\tsqlite.stop(z)',
     "sqlite.stop": 'let z = sqlite.query(d.db, "select a from t", [])?\n\t\tsqlite.stop(z)',
+    "sqlite.ended": 'let z = sqlite.query(d.db, "select a from t", [])?\n\t\tsqlite.ended(z)?\n\t\tsqlite.stop(z)',
     "sqlite.commit": "sqlite.begin(d.db)?\n\t\tsqlite.commit(d.db)?",
     "sqlite.begin": "sqlite.begin(d.db)?\n\t\tsqlite.rollback(d.db)?",
     "sqlite.rollback": "sqlite.begin(d.db)?\n\t\tsqlite.rollback(d.db)?",

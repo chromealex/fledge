@@ -395,6 +395,12 @@ fn err(q: Rows) -> str {
 	return "sqlite: "+str(slice(q._text, 0, int(q._len)))+" in: "+q._sql
 }
 
+// After the last row of a `for` over q: fails when the rows ended by an error (spec/streams.md).
+fn ended(q: Rows) -> ! {
+	let e = err(q)
+	if e!="" { fail(e) }
+}
+
 // Ends a query before its last row; the end of the rows does this too.
 fn stop(q: Rows) {
 	if _is_null(rows_st(q._r, q._gen, false)) { return }
