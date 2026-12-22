@@ -62,9 +62,9 @@ fn main() {
 	var total = 0
 	for i in 0..1000 {
 		let v = div2(i, 7)
-		total += v.quot + v.rem
+		total += v.quot+v.rem
 		let w = rect_of(f64(i), 0.0, 1.0, 2.0)
-		total += int(w.origin.x) + int(w.size.h)
+		total += int(w.origin.x)+int(w.size.h)
 	}
 	print(total)
 }
