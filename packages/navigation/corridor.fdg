@@ -1,0 +1,262 @@
+// Following a way on a mesh: `use navigation/corridor`. A corridor holds the rectangles that are left between an agent
+// and its goal. It moves with the agent, also when that is pushed aside, without a new search.
+use crowd
+use mesh
+
+struct Corridor {
+	steps: [mesh.Step]
+	place, goal: mesh.Vec
+	margin: f64
+	version: int // of the mesh
+}
+
+// None if there is no way.
+fn corridor(m: mesh.Mesh, from, to: mesh.Vec, q: mesh.Query) -> Corridor? {
+	let way = mesh.path(m, from, to, q)?
+	return Corridor { steps: way.steps, place: from, goal: to, margin: q.margin, version: m.version }
+}
+
+// False when the mesh has changed: make a new one from `place`.
+fn valid(m: mesh.Mesh, c: Corridor) -> bool {
+	return c.version==m.version
+}
+
+// The number of steps before the next link or the end.
+fn _walk(c: Corridor) -> int {
+	for i in 1..len(c.steps) {
+		if c.steps[i].link>=0 { return i }
+	}
+	return len(c.steps)
+}
+
+// The next link on the way with its start and end as the agent takes it; none if there is no link left.
+struct Crossing {
+	link: int
+	from, to: mesh.Vec
+}
+
+fn next_link(m: mesh.Mesh, c: Corridor) -> Crossing? {
+	let i = _walk(c)
+	if i==len(c.steps) { return none }
+	let l = m.links[c.steps[i].link]
+	if c.steps[i].backwards { return Crossing { link: c.steps[i].link, from: l.to, to: l.from } }
+	return Crossing { link: c.steps[i].link, from: l.from, to: l.to }
+}
+
+// The next corners up to the next link or the goal, at most `most`. It leaves out those closer than `skip` to the
+// agent, but not the last. Give them to `towards` or `follow` of navigation/crowd.
+fn corners(m: mesh.Mesh, c: Corridor, most: int, skip: f64) -> [mesh.Vec] {
+	var end = c.goal
+	if let l = next_link(m, c) { end = l.from }
+	let points = mesh.pull(m, c.place, end, c.steps[0.._walk(c)], c.margin)
+	let out: [mesh.Vec] = []
+	for i in 1..len(points) {
+		if len(out)<most&&(i==len(points)-1||_apart(points[i], c.place)>skip) { push(out, points[i]) }
+	}
+	return out
+}
+
+fn _apart(a, b: mesh.Vec) -> f64 {
+	return crowd.length(mesh.flat(a)-mesh.flat(b))
+}
+
+// Moves the agent over the floor towards a place; it slides along walls. False if it has lost the way: then make a new
+// corridor from `place`.
+fn move(m: mesh.Mesh, c: Corridor, to: mesh.Vec) -> bool {
+	let w = mesh.walk(m, c.steps[0].rect, mesh.flat(c.place), mesh.flat(to))
+	let last = w.steps[len(w.steps)-1].rect
+	var at = mesh.flat(to)
+	if !w.reached {
+		let low = mesh.low(m, last)
+		let high = mesh.high(m, last)
+		at = crowd.vec(min(max(at.x, low.x), high.x), min(max(at.y, low.y), high.y))
+	}
+	if !_follow(m, c, w.steps) { return false }
+	c.place = mesh.vec(at.x, mesh.height(m, last, at), at.y)
+	return true
+}
+
+// Where a walk and the way were last in the same rectangle: x is the step of the way, y of the walk.
+value struct _Meeting {
+	way, walk: int
+}
+
+fn _meeting(c: Corridor, walk: [mesh.Step]) -> _Meeting? {
+	let n = _walk(c)
+	for i in 0..n {
+		for j in 0..len(walk) {
+			let k = n-1-i
+			if c.steps[k].rect==walk[j].rect { return _Meeting { way: k, walk: j } }
+		}
+	}
+	return none
+}
+
+// Puts the walk, backwards, before the rest of the way.
+fn _follow(m: mesh.Mesh, c: Corridor, walk: [mesh.Step]) -> bool {
+	let meet = _meeting(c, walk)??_Meeting { way: -1, walk: -1 }
+	if meet.way<0 { return false }
+	let steps = [_first(walk[len(walk)-1].rect)]
+	for i in 1..len(walk)-meet.walk {
+		let k = len(walk)-1-i
+		let back = _back(m, walk[k+1].rect, walk[k].rect, walk[k+1].portal)
+		if back<0 { return false }
+		push(steps, mesh.Step { rect: walk[k].rect, portal: back, link: -1, backwards: false })
+	}
+	for s in c.steps[meet.way+1..len(c.steps)] { push(steps, s) }
+	c.steps = steps
+	// The agent may now stand beside a rectangle further on.
+	let around = mesh.portals(m, steps[0].rect)
+	let n = _walk(c)
+	for i in 0..n-2 {
+		let k = n-1-i
+		for j in 0..len(around) {
+			if around[j].to==steps[k].rect {
+				c.steps = [steps[0], mesh.Step { rect: steps[k].rect, portal: j, link: -1, backwards: false }]
+				for s in steps[k+1..len(steps)] { push(c.steps, s) }
+				return true
+			}
+		}
+	}
+	return true
+}
+
+fn _first(rect: int) -> mesh.Step {
+	return mesh.Step { rect: rect, portal: -1, link: -1, backwards: false }
+}
+
+// The portal of rectangle a that leads back to b, where the given portal of b leads to a; or -1.
+fn _back(m: mesh.Mesh, a, b, portal: int) -> int {
+	let p = mesh.portals(m, b)[portal]
+	let all = mesh.portals(m, a)
+	for i in 0..len(all) {
+		if all[i].to==b&&all[i].side^1==p.side&&all[i].low<=p.high&&p.low<=all[i].high { return i }
+	}
+	return -1
+}
+
+// Shortens the way if there is no wall between the agent and a corner further on, at most `range` away. True if it did.
+fn look_ahead(m: mesh.Mesh, c: Corridor, corner: mesh.Vec, range: f64) -> bool {
+	if len(c.steps)<2 { return false }
+	let at = mesh.flat(c.place)
+	var to = mesh.flat(corner)
+	let far = crowd.length(to-at)
+	if far>range { to = at+(to-at)*(range/far) }
+	let w = mesh.walk(m, c.steps[0].rect, at, to)
+	if !w.reached { return false }
+	let meet = _meeting(c, w.steps)??_Meeting { way: -1, walk: -1 }
+	if meet.walk<1 { return false }
+	let steps = w.steps[0..meet.walk+1]
+	for s in c.steps[meet.way+1..len(c.steps)] { push(steps, s) }
+	c.steps = steps
+	return true
+}
+
+// Whether the agent is close enough to the start of the next link to take it.
+fn at_link(m: mesh.Mesh, c: Corridor, radius: f64) -> bool {
+	if let l = next_link(m, c) { return _walk(c)==1&&_apart(l.from, c.place)<=radius }
+	return false
+}
+
+// Puts the agent at the end of the link after it has taken it. False if there is no link where the agent is.
+fn take_link(m: mesh.Mesh, c: Corridor) -> bool {
+	if _walk(c)!=1 { return false }
+	if let l = next_link(m, c) {
+		c.steps = c.steps[1..len(c.steps)]
+		c.steps[0] = _first(c.steps[0].rect)
+		c.place = l.to
+		return true
+	}
+	return false
+}
+
+// Rounds the corners of a line on the mesh, seen from above, where the shorter way is on the mesh too. `rect` is
+// where the line starts; more rounds make it smoother.
+fn smooth(m: mesh.Mesh, rect: int, line: [crowd.Vec], rounds: int) -> [crowd.Vec] {
+	var now = line
+	for round in 0..rounds {
+		if len(now)<3 { break }
+		if let next = _round(m, rect, now) { now = next } else { break }
+	}
+	return now
+}
+
+fn _round(m: mesh.Mesh, start: int, line: [crowd.Vec]) -> [crowd.Vec]? {
+	let out = [line[0]]
+	var rect = start
+	for i in 1..len(line)-1 {
+		let p = line[i]
+		let at = out[len(out)-1]
+		let a = p+(line[i-1]-p)/4.0
+		let b = p+(line[i+1]-p)/4.0
+		let first = _reach(m, rect, at, a)
+		if first>=0 {
+			let second = _reach(m, first, a, b)
+			if second>=0 {
+				push(out, a)
+				push(out, b)
+				rect = second
+				continue
+			}
+		}
+		rect = _reach(m, rect, at, p)
+		if rect<0 { return none }
+		push(out, p)
+	}
+	if _reach(m, rect, out[len(out)-1], line[len(line)-1])<0 { return none }
+	push(out, line[len(line)-1])
+	return out
+}
+
+// The rectangle where a straight walk ends, or -1.
+fn _reach(m: mesh.Mesh, rect: int, from, to: crowd.Vec) -> int {
+	let w = mesh.walk(m, rect, from, to)
+	if !w.reached { return -1 }
+	return w.steps[len(w.steps)-1].rect
+}
+
+// ---- Tests ----
+
+fn _ring() -> mesh.Mesh? {
+	let wall = 0.0/0.0
+	return mesh.of_heights(5, 3, 1.0, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, wall, wall, wall, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 0.5)
+}
+
+test "walk to the goal" {
+	let m = _ring()?
+	let goal = mesh.vec(2.5, 0.0, 2.5)
+	let c = corridor(m, mesh.vec(2.4, 0.0, 0.5), goal, mesh.query())?
+	var steps = 0
+	while _apart(c.place, goal)>0.01&&steps<200 {
+		let line = map(corners(m, c, 2, 0.01), p => mesh.flat(p))
+		let at = mesh.flat(c.place)
+		let d = line[0]-at
+		let p = at+crowd.unit(d)*min(crowd.length(d), 0.1)
+		assert move(m, c, mesh.vec(p.x, 0.0, p.y))
+		steps += 1
+	}
+	assert steps>40&&steps<70
+	assert valid(m, c)&&len(c.steps)==1
+}
+
+test "walls stop it" {
+	let m = _ring()?
+	let c = corridor(m, mesh.vec(2.5, 0.0, 0.5), mesh.vec(2.5, 0.0, 2.5), mesh.query())?
+	assert move(m, c, mesh.vec(3.5, 0.0, 2.0))
+	assert c.place.x==3.5&&c.place.z==1.0
+	assert !look_ahead(m, c, c.goal, 9.0)
+}
+
+test "links and rounding" {
+	let m = _ring()?
+	let n = mesh.link(m, mesh.Link { from: mesh.vec(2.5, 0.0, 0.5), to: mesh.vec(2.5, 0.0, 2.5), cost: 0.5, both_ways: false, area: 0 })
+	let c = corridor(m, mesh.vec(1.5, 0.0, 0.5), mesh.vec(3.5, 0.0, 2.5), mesh.query())?
+	assert next_link(m, c)?.link==n&&!at_link(m, c, 0.5)&&at_link(m, c, 1.0)
+	assert corners(m, c, 9, 0.0)[0].x==2.5
+	assert take_link(m, c)&&c.place.z==2.5&&!take_link(m, c)
+	let line = [crowd.vec(0.5, 0.25), crowd.vec(4.5, 0.25), crowd.vec(4.5, 2.5)]
+	let s = smooth(m, 0, line, 1)
+	assert len(s)==4
+	let t = smooth(m, 0, [crowd.vec(0.5, 0.5), crowd.vec(2.5, 0.75), crowd.vec(4.5, 0.5)], 2)
+	assert len(t)==6
+}
