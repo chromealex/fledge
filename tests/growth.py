@@ -71,7 +71,7 @@ VALUES = {
     "str": '"a=1"', "int": "2", "long": "2", "u64": "u64(2)", "f64": "0.5", "float": "0.5", "f32": "f32(0.5)", "bool": "true",
     "i128": "i128(2)", "u128": "u128(2)", "[str]": '["a", "b"]', "[int]": "[3, 1, 2]", "[[str]]": '[["a", "b"], ["c"]]', "[u8]": "array(64, 0)",
     "{str: str}": '{"a": "1", "b": "2"}', "vec3": "vec3(0.0, 1.0, 0.5)", "vec4": "vec4(0.0, 0.0, 0.0, 1.0)", "mat4": "vector.identity()",
-    "json.Value": 'json.parse("[1,{\\"a\\":[true,null]}]")?', "json.Reader": 'json.reader("[1, 2]")', "json.ptr": "json.writer()",
+    "fixed.Q16": "fixed.q16(2)", "fixed.Q32": "fixed.ratio32(1, 3)", "json.Value": 'json.parse("[1,{\\"a\\":[true,null]}]")?', "json.Reader": 'json.reader("[1, 2]")', "json.ptr": "json.writer()",
     "csv.Reader": 'csv.reader("a,b\\n1,2\\n")',
     "regex.Scan": 'regex.scan("a+", "baab")', "unicode.Scan": 'unicode.scan("aé")',
     "url.Url": 'url.parse("https://a.b/c?d=e#f")?', "image.Image": "image.new(8, 8, 0)",

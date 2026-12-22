@@ -62,6 +62,68 @@ test "a fixed time step gives a reproducible position" {
 	assert position==fixed.q32(48)
 }
 
+test "Q32 rounds, compares and mixes" {
+	let a = fixed.ratio32(-5, 2)
+	let b = fixed.q32(4)
+	assert abs(a)==fixed.ratio32(5, 2)&&min(a, b)==a&&max(a, b)==b
+	assert clamp(a, fixed.q32(0), b)==fixed.q32(0)&&clamp(b, a, fixed.q32(1))==fixed.q32(1)
+	assert floor(a)==fixed.q32(-3)&&floor(b)==b&&round(a)==fixed.q32(-3)&&round(-a)==fixed.q32(3)
+	assert round(fixed.ratio32(9, 4))==fixed.q32(2)&&whole(a)==-2&&float(a)==-2.5
+	assert lerp(a, b, fixed.ratio32(1, 2))==fixed.ratio32(3, 4)&&lerp(a, b, fixed.q32(9))==b&&lerp(a, b, a)==a
+	let lo = fixed.q32(-2147483648)
+	let hi = fixed.raw32(9223372036854775807)
+	assert abs(lo)==hi&&round(lo)==lo&&round(hi)==hi&&floor(lo)==lo&&lerp(lo, hi, fixed.q32(1))==hi
+	assert whole(lo)==-2147483648&&whole(hi)==2147483647
+}
+
+test "Q32 square roots are exact" {
+	assert sqrt(fixed.q32(9))==fixed.q32(3)&&sqrt(fixed.q32(-9))==fixed.q32(0)
+	assert sqrt(fixed.q32(2)).raw==6074000999&&sqrt(fixed.raw32(1)).raw==65536
+	assert sqrt(fixed.raw32(9223372036854775807)).raw==199032864766430
+	for k in [long(1), 3, 94906267, 4294967295, 4294967296, 1125899906842625, 9223372036854775807] {
+		let n = u128(u64(k))*u128(u64(k))
+		assert fixed.isqrt(n)==u64(k)&&fixed.isqrt(n-1)==u64(k)-1&&fixed.isqrt(n+1)==u64(k)
+	}
+	assert fixed.isqrt(0)==0&&fixed.isqrt(~u128(0))==u64(-1)
+}
+
+test "Q32 angles in turns" {
+	let one = fixed.q32(1)
+	let zero = fixed.q32(0)
+	let quarter = fixed.ratio32(1, 4)
+	assert sin_turns(zero)==zero&&sin_turns(quarter)==one&&sin_turns(-quarter)==-one&&cos_turns(one)==one
+	assert cos_turns(quarter)==zero&&cos_turns(fixed.ratio32(1, 2))==-one&&sin_turns(fixed.ratio32(5, 4))==one
+	assert sin_turns(fixed.ratio32(1, 8)).raw==3037000500&&cos_turns(fixed.ratio32(1, 8)).raw==3037000500
+	assert tan_turns(fixed.ratio32(1, 8))==one&&tan_turns(quarter).raw==9223372036854775807&&tan_turns(-quarter)==fixed.q32(-2147483648)
+	assert atan2_turns(zero, zero)==zero&&atan2_turns(one, one)==fixed.ratio32(1, 8)&&atan2_turns(one, zero)==quarter
+	assert atan2_turns(zero, -one)==fixed.ratio32(1, 2)&&atan2_turns(-one, -one)==fixed.ratio32(-3, 8)
+	assert atan2_turns(fixed.raw32(-1), fixed.q32(-2147483648))==fixed.ratio32(1, 2)
+	assert asin_turns(fixed.q32(2))==quarter&&asin_turns(-one)==-quarter&&acos_turns(-one)==fixed.ratio32(1, 2)
+	assert acos_turns(one)==zero&&acos_turns(zero)==quarter&&asin_turns(fixed.ratio32(1, 2)).raw==357913941
+	// the same values on every system
+	var sum = u64(0)
+	for i in 0..2000 {
+		let t = fixed.raw32(long(i)*7046029254386353087)
+		let all = [sin_turns(t), tan_turns(t), atan2_turns(t, sin_turns(t)), asin_turns(cos_turns(t)), acos_turns(sin_turns(t)), sqrt(t)]
+		for x in all { sum = sum*1099511628211+u64(x.raw) }
+	}
+	assert sum==3446951755381079108
+}
+
+test "Q32 as text" {
+	assert text(fixed.q32(3))=="3.0"&&text(fixed.ratio32(-5, 4))=="-1.25"&&text(fixed.ratio32(1, 8))=="0.125"
+	assert text(fixed.raw32(1))=="0.0000000002"&&text(fixed.q32(-2147483648))=="-2147483648.0"
+	for s in ["0.1", "-0.0000000002", "2147483647.9999999998", "123.456", "-2147483648.0"] {
+		let x = fixed.parse32(s)??fixed.q32(9)
+		assert text(x)==s
+	}
+	assert (fixed.parse32("+.5")??fixed.q32(9))==fixed.ratio32(1, 2)&&(fixed.parse32("007.")??fixed.q32(9))==fixed.q32(7)
+	assert (fixed.parse32("0.99999999999999999999999999999999")??fixed.q32(9))==fixed.q32(1)
+	for s in ["", "-", ".", "1e3", " 1", "1.2.3", "--1", "2147483648", "2147483647.99999999999", "-2147483648.1", "99999999999999999999"] {
+		if let _ = fixed.parse32(s) { assert s=="" }
+	}
+}
+
 fn main() {
 	let a = fixed.ratio16(-1, 3)
 	let b = fixed.ratio32(-1, 3)

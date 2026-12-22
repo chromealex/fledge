@@ -42,6 +42,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   (`byte`, `short`, `uint`, `ulong`, `i32`, `i64`, ...).
 - Value structs and value enums: small structs, `T?`, `T!E` and enums of numbers are passed and stored without boxes.
 - Experimental module `fixed` provides signed Q16.16 and Q32.32 arithmetic. Results round toward zero and saturate on overflow.
+  Q32 has square root, angles in turns, `floor`, `round`, `lerp`, text and `parse32`, with the same bits everywhere.
 - Built-in `vec2`..`vec4` and `mat2`..`mat4` with operators, the same on the CPU and in shaders.
 - Programs of several files with `use`; a program file that hides a standard module warns (FDG2001).
 - A standard module works without its `use` line: `math.sin(x)`. A name of the file's own, and a file of the program,
