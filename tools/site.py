@@ -4,7 +4,7 @@
   index.html       what Fledge is, install, links
   docs/            SPEC.md, the topics (spec/*.md), a page per standard module (spec/modules/NAME.md and the
                    functions of std/NAME.fdg), a page per error code (spec/codes.md), moving from other languages
-                   (spec/from/*.md); search.json is the index of the search box (search.js), all in the page
+                   (spec/from/*.md), a page per package of algorithms (packages/NAME/README.md); search.json is the index of the search box (search.js), all in the page
   bench/           charts of cpu, gpu, memory and tokens from bench/summary.json (tools/site/bench_page.py)
   benchmarks/      all benchmark tables: bench/README.md, or README.md while they are there
   play/            the playground: tools/play built for wasm32 runs in a Web Worker; nothing goes to a server
@@ -234,6 +234,8 @@ class Site:
         # what is experimental in 1.x: only the tables of spec/stability.md say it
         self.experimental = set(re.findall(r"^\| `(\w+)` \| experimental \|", read("spec/stability.md"), re.M))
         self.froms = sorted(f[:-3] for f in os.listdir(os.path.join(ROOT, "spec/from")) if f.endswith(".md"))
+        # the packages of algorithms in packages/, all experimental
+        self.packages = sorted(d for d in os.listdir(os.path.join(ROOT, "packages")) if os.path.isfile(os.path.join(ROOT, "packages", d, "README.md")))
         self.codes = self.split_codes(read("spec/codes.md"))
         there = os.path.join(ROOT, "bench/README.md")
         self.tables = "bench/README.md" if os.path.isfile(there) and "<!-- chart: " in open(there, encoding="utf-8").read() else "README.md"
@@ -255,6 +257,11 @@ class Site:
             return f"docs/from/{m.group(1)}.html"
         if path == "spec/codes.md":
             return "docs/codes/index.html"
+        if path == "packages/README.md":
+            return "docs/packages/index.html"
+        m = re.fullmatch(r"packages/(\w+)/README\.md", path)
+        if m and m.group(1) in self.packages:
+            return f"docs/packages/{m.group(1)}.html"
         m = re.fullmatch(r"spec/(\w+)\.md", path)
         if m and m.group(1) in self.topics:
             return f"docs/{m.group(1)}.html"
@@ -358,6 +365,7 @@ class Site:
         a = lambda u, t: f'<li><a href="{up}{u}"{" aria-current=page" if u == here else ""}>{esc(t)}</a>{exp(t)}</li>'
         s = "<h2>Language</h2><ul>" + a("docs/spec.html", "Reference (SPEC.md)") + "".join(a(f"docs/{t}.html", t) for t in self.topics) + "</ul>"
         s += "<h2>Standard modules</h2><ul>" + a("docs/modules/index.html", "Overview") + "".join(a(f"docs/modules/{m}.html", m) for m in self.modules) + "</ul>"
+        s += "<h2>Packages of algorithms</h2><ul>" + a("docs/packages/index.html", "Overview") + "".join(a(f"docs/packages/{p}.html", p) for p in self.packages) + "</ul>"
         s += "<h2>Errors</h2><ul>" + a("docs/codes/index.html", "Error codes") + "</ul>"
         s += "<h2>Coming from</h2><ul>" + "".join(a(f"docs/from/{f}.html", f) for f in self.froms) + "</ul>"
         return s
@@ -437,6 +445,11 @@ class Site:
             self.index[-1 - len([h for h in md.heads[1:] if h[0] <= 3])]["t"] = f"{m}: " + re.sub(r"^\w+:\s*", "", re.sub(r"`", "", md.heads[0][2])) if md.heads else m
             for kind, nm, text, doc, line in sigs:
                 self.add(f"{m}.{nm}" if kind == "fn" else f"{m}.{nm} ({kind})", f"{url}#{kind}-{nm}", f"module {m}", text + " " + doc)
+        # packages of algorithms: experimental, each with its README
+        self.md_page("docs/packages/index.html", "packages/README.md", "Packages of algorithms", "packages", before=self.label("docs/packages/index.html"))
+        for p in self.packages:
+            u = f"docs/packages/{p}.html"
+            self.md_page(u, f"packages/{p}/README.md", kind="package", before=self.label(u))
         # error codes
         items = ""
         for code, title, body in self.codes:
@@ -461,6 +474,8 @@ class Site:
         body += '<p class="note"><a href="stability.html"><strong>What is stable in 1.0</strong></a>: the core of the language; a program that uses only stable parts works on every 1.x release. Parts with the label <a class="exp" href="stability.html">Experimental in 1.0</a> may still change in 1.x.</p>'
         body += sec("Language", li("spec.html", "Language reference", "The whole language on one page: SPEC.md, what `fledge spec` prints.") + "".join(li(f"{t}.html", t, first(f"spec/{t}.md")) for t in self.topics))
         body += sec("Standard modules", li("modules/index.html", "Overview", "What each module is for. In 1.0 they are experimental.") + "".join(li(f"modules/{m}.html", m, first(f"spec/modules/{m}.md")) for m in self.modules))
+        pk = lambda path: re.sub(r"^#.*\n+", "", read(path)).strip().split("\n\n")[0].replace("\n", " ")
+        body += sec("Packages of algorithms", li("packages/index.html", "Overview", "Written in Fledge alone, experimental in 1.0: grids, noise, graphs, geometry, spatial indexes, planning, linear algebra.") + "".join(li(f"packages/{p}.html", p, pk(f"packages/{p}/README.md")) for p in self.packages))
         body += sec("Errors", li("codes/index.html", "Error codes", f"All {len(self.codes)} codes: what each means, a wrong and a right example. `fledge explain CODE`."))
         body += sec("Coming from another language", "".join(li(f"from/{f}.html", f, first(f"spec/from/{f}.md")) for f in self.froms))
         self.write("docs/index.html", self.layout("docs/index.html", "Documentation", body, "docs", self.doc_side("docs/index.html")))
