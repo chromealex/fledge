@@ -465,6 +465,9 @@ pub struct Ext {
     pub ret: Ty,
     /// the str parameters whose length comes as the next parameter (src/check.rs, see `inline::in_place`)
     pub sized: Vec<bool>,
+    /// `ret` is a struct that C returns by value, laid out as C lays out its fields (src/cret.rs, spec/interop.md);
+    /// in a standard module or an embedded host a struct is the address of its fields instead
+    pub by_value: bool,
 }
 /// What `link` lines and standard modules need from C, for the backends.
 #[derive(Clone, Debug, Default)]

@@ -38,6 +38,7 @@ pub mod hot;
 pub mod init;
 pub mod iface;
 pub mod inline;
+pub mod cret;
 #[cfg(not(target_family = "wasm"))]
 pub mod jit;
 pub mod interp;

@@ -207,7 +207,7 @@ mod tests {
     }
     #[test]
     fn knows_libm() {
-        let x = |s: &str, p: Vec<Ty>, r: Ty| Ext { sym: s.into(), params: p, ret: r, sized: vec![] };
+        let x = |s: &str, p: Vec<Ty>, r: Ty| Ext { sym: s.into(), params: p, ret: r, sized: vec![], by_value: false };
         assert!(libm(&x("tan", vec![Ty::Float], Ty::Float)));
         assert!(!libm(&x("sin", vec![Ty::Float], Ty::Float)));
         assert!(!libm(&x("cosf", vec![Ty::F32], Ty::F32)));
