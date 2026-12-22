@@ -1,10 +1,12 @@
 # Fledge as a C library
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 `@export` marks a function that C and C++ call. `fledge build --release --lib static|shared` makes a library
 of the program and a header for it. The program needs no `main`; a `main` it has is not exported.
-This is how a C or C++ program moves code to Fledge piece by piece. Experimental in 1.0: the exported ABI is
-version 1, which a library reports and a host checks; a 1.x release that has to change it gives it a new number
-(see Checking the generated C ABI, `fledge spec stability`).
+This is how a C or C++ program moves code to Fledge piece by piece. The exported ABI is version 1, which a
+library reports and a host checks; a 1.x release that has to change it gives it a new number (see Checking the
+generated C ABI).
 
 ```
 // physics.fdg
