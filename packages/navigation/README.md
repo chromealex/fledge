@@ -6,6 +6,9 @@ machine. The package requests no capabilities.
 | Module | For |
 |---|---|
 | `navigation` | ways through a grid of cells with costs |
+| `navigation/regions` | the same faster on large grids |
+| `navigation/repair` | the way on a grid that changes, without a new search |
+| `navigation/agents` | ways for several agents that never meet |
 | `navigation/mesh` | ways over floors of any shape, also one above another |
 | `navigation/ground` | makes such a mesh from triangles, with boxes that come and go |
 | `navigation/corridor` | follows a way on a mesh, also when the agent is pushed aside |
@@ -36,6 +39,41 @@ fn main() {
 - `distances`, `next`: the cost from every cell to the nearest goal and the next cell on the way, for many agents
 
 A step costs 10 times the cost of the cell it enters, a diagonal one 14 times, and it cuts no corner.
+
+## More for grids: `navigation/regions`, `navigation/repair`, `navigation/agents`
+
+```fledge
+use navigation
+use navigation/agents
+use navigation/regions
+use navigation/repair
+
+fn main() {
+	if let g = navigation.grid_of(["11111", "##1##"]) {
+		// two agents pass each other: one steps aside
+		let both = [agents.Agent { start: 0, goal: 4 }, agents.Agent { start: 4, goal: 0 }]
+		if let p = agents.best(g, both, agents.limits()) { print(p.cost) }
+		// a cell closes, then opens again
+		if let s = repair.search(g, 0, 4) {
+			assert repair.set_cost(s, 3, 0)
+			print(repair.cost(s)==none)
+			assert repair.set_cost(s, 3, 1)
+			print(repair.cost(s)??0)
+		}
+	}
+	if let g = navigation.grid(200, 200, array(40000, 1)) {
+		let r = regions.regions(g)
+		if let p = regions.path(r, 0, 39999) { print(len(p.cells)>=200) }
+	}
+}
+```
+
+- `regions`: `regions(grid)` prepares the grid, `path` finds a way that may be a little dearer than the cheapest one,
+  `route` only its doors. After a change of `cost` call `changed` and `refresh`. Links are not used
+- `repair`: `search(grid, start, goal)`, then `cost` or `path` after any number of `set_cost`, `set_open` (links) and
+  `move` (the start). The result is always as good as that of a new search. `search_from_start` is for a start that stays
+- `agents`: `in_turn` is fast and plans one agent after the other, `best` finds the least cost for all and is for a few
+  agents. An agent waits, steps or takes a link in each tick; `meeting` checks tracks
 
 ## Floors of any shape: `use navigation/mesh`, `navigation/ground`, `navigation/corridor`
 
