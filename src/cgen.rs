@@ -1243,7 +1243,10 @@ impl<'a> C<'a> {
                 }
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
-                h.add(vec![id.clone()], format!("#define {id} (({} (*)({ps}))(void *){any})\n", c_ty(&x.ret)));
+                // wasm checks the type of a call through a pointer: there each signature keeps its declaration
+                let r = c_ty(&x.ret);
+                let sym = &x.sym;
+                h.add(vec![id.clone()], format!("#ifdef __wasm__\nextern {r} {id}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{sym}\");\n#else\n#define {id} (({r} (*)({ps}))(void *){any})\n#endif\n"));
             } else if syms.insert(id.clone()) {
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
