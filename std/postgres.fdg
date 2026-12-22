@@ -26,6 +26,14 @@ extern fn PQsendQueryPrepared(c: ptr, name: str, n: int, values: ptr, lengths: p
 extern fn PQsetSingleRowMode(c: ptr) -> int
 extern fn _chunks(c: ptr) -> int = "fdg_postgres_chunks"
 extern fn PQgetResult(c: ptr) -> ptr
+extern fn _can_wait() -> bool = "fdg_postgres_can_wait"
+extern fn _nb_exec(c: ptr, sql: str) -> ptr = "fdg_postgres_exec"
+extern fn _nb_exec_prepared(c: ptr, name: str, n: int, values: ptr) -> ptr = "fdg_postgres_exec_prepared"
+extern fn _nb_prepare(c: ptr, name: str, sql: str) -> ptr = "fdg_postgres_prepare"
+extern fn _nb_result(c: ptr) -> ptr = "fdg_postgres_get_result"
+extern fn _nb_connect(info: str) -> ptr = "fdg_postgres_connect"
+extern fn _nb_reset(c: ptr) = "fdg_postgres_reset"
+extern fn _late(c: ptr) -> bool = "fdg_postgres_late"
 extern fn _null() -> ptr = "fdg_postgres_null"
 extern fn _is_null(p: ptr) -> bool = "fdg_postgres_is_null"
 extern fn _params(n: long) -> ptr = "fdg_postgres_params"
@@ -95,13 +103,14 @@ fn _ready(db: Db, i: int) -> ! {
 	var c = db._conns[i]
 	if !_is_null(c) {
 		if PQstatus(c)==_OK { return }
-		PQreset(c)
+		if _can_wait() { _nb_reset(c) } else { PQreset(c) }
 		_forget(db._slots, long(i))
 		if PQstatus(c)==_OK { return }
 		fail("postgres: no connection to the server works: "+trim(PQerrorMessage(c)))
 	}
 	_allow(db.url)
-	c = PQconnectdb(db.url)
+	if _can_wait() { c = _nb_connect(db.url) } else { c = PQconnectdb(db.url) }
+	if _late(c) { fail("postgres: the server did not answer within connect_timeout") }
 	if _is_null(c) { fail("postgres: out of memory") }
 	if PQstatus(c)!=_OK {
 		let m = trim(PQerrorMessage(c))
@@ -109,7 +118,7 @@ fn _ready(db: Db, i: int) -> ! {
 		fail("postgres: "+m)
 	}
 	// no NOTICE lines on standard error
-	PQclear(PQexec(c, "SET client_min_messages TO warning"))
+	PQclear(_exec_sql(c, "SET client_min_messages TO warning"))
 	db._conns[i] = c
 	_conn_is(db._slots, long(i), c)
 }
@@ -191,13 +200,25 @@ fn _exec_on(db: Db, i: int, sql: str, values: [Value]) -> ptr! {
 	_ready(db, i)?
 	let c = db._conns[i]
 	if len(values)==0&&!_one(sql) {
-		return _check(PQexec(c, sql), sql)?
+		return _check(_exec_sql(c, sql), sql)?
 	}
 	let name = _prepare(db, i, sql)?
 	let a = _values(values)
-	let r = PQexecPrepared(c, name, len(values), a, _null(), _null(), 0)
+	var r = _null()
+	if _can_wait() { r = _nb_exec_prepared(c, name, len(values), a) } else { r = PQexecPrepared(c, name, len(values), a, _null(), _null(), 0) }
 	_params_free(a, long(len(values)))
 	return _check(r, sql)?
+}
+
+// PQexec and PQgetResult; in a request of http.serve they wait for the server without the thread (std/postgres.c)
+fn _exec_sql(c: ptr, sql: str) -> ptr {
+	if _can_wait() { return _nb_exec(c, sql) }
+	return PQexec(c, sql)
+}
+
+fn _result_of(c: ptr) -> ptr {
+	if _can_wait() { return _nb_result(c) }
+	return PQgetResult(c)
 }
 
 // The name of sql prepared on connection i
@@ -205,7 +226,8 @@ fn _prepare(db: Db, i: int, sql: str) -> str! {
 	var number = _find(db._slots, long(i), sql)
 	if number==0 {
 		number = _number(db._slots)
-		let r = PQprepare(db._conns[i], "fdg"+str(number), sql, 0, _null())
+		var r = _null()
+		if _can_wait() { r = _nb_prepare(db._conns[i], "fdg"+str(number), sql) } else { r = PQprepare(db._conns[i], "fdg"+str(number), sql, 0, _null()) }
 		_check(r, sql)?
 		PQclear(r)
 		_mark(db._slots, long(i), number, sql)
@@ -390,7 +412,7 @@ fn next(q: Rows) -> [Value]? {
 		q._done = true
 		return none
 	}
-	let r = PQgetResult(q._db._conns[q._i])
+	let r = _result_of(q._db._conns[q._i])
 	if _is_null(r) {
 		_finish(q)
 		return none
@@ -456,10 +478,10 @@ fn stop(q: Rows) {
 
 fn _drain(q: Rows) {
 	let c = q._db._conns[q._i]
-	var r = PQgetResult(c)
+	var r = _result_of(c)
 	while !_is_null(r) {
 		PQclear(r)
-		r = PQgetResult(c)
+		r = _result_of(c)
 	}
 	_finish(q)
 }

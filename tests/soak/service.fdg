@@ -172,6 +172,8 @@ fn main() {
 	let last = mutex("")
 	var i = 0
 	var failed = 0
+	var next_wait: long = 0
+	var next_post: long = 0
 	while time.now()<end {
 		i += 1
 		let o = order(i)
@@ -190,12 +192,19 @@ fn main() {
 		let out = array(64, "")
 		parallel for k in 0..64 { out[k] = $"{o.name} {k}" }
 		if len(out[63])!=len(o.name)+3 { failed += 1 }
-		if i%4==0 {
+		if i%4==0 { sql(db, i)? }
+		// A closed connection keeps its port for up to a minute, and all programs of the machine share some 16000 ports:
+		// no more than about 40 connections a second.
+		let now = time.now()
+		if now>=next_post {
+			next_post = now+50
 			let r = http.post("http://127.0.0.1:"+str(server.port)+"/order", text, "application/json")?
 			if r.status!=200||(json.read(Order, r.body)??order(0)).id!=i+1 { failed += 1 }
-			sql(db, i)?
 		}
-		if i%16==2 { failed += ask_waiting(server.port, i) }
+		if now>=next_wait {
+			next_wait = now+1000
+			failed += ask_waiting(server.port, i)
+		}
 		if i%16==0 {
 			let path = dir+"/"+str(i%5)
 			fs.write(path, join(map(cache.order, k => cache.text[k]), "\n"))?
