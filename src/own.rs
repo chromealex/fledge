@@ -1530,11 +1530,12 @@ fn new_value(p: &Prog, values: &Vals, e: &Expr, depth: usize) -> bool {
         }
         // as a call of a function: of each function that the program makes a value of this type of (`fresh_fn`)
         EK::CallFn(g, _) => fresh_fn(p, values, &g.ty) && one_place(p, &e.ty, true, &mut HashSet::new()),
-        // what a `match` takes out of a new value is a part of it
+        // what a `match` takes out of a new value is a part of it. An arm without a value never gets to its end
+        // (`?`: `Err(e) => return Err(e)`), so it gives nothing
         EK::Match(m) => {
             new_value(p, values, &m.on, depth + 1)
                 && m.arms.iter().all(|a| {
-                    a.body.is_empty()
+                    (a.body.is_empty() || a.value.is_none())
                         && a.value.as_ref().is_none_or(|x| match var(x) {
                             Some(v) => a.binds.iter().any(|b| b.1 == v),
                             None => new_value(p, values, x, depth + 1),

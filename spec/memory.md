@@ -83,7 +83,8 @@ Memory is given back by regions, never one value at a time:
 - **Returns from keep loops.** A `return` inside keep loops ends their arenas when the value is a number, a
   plain value, a text (copied below them first), data from outside them, `{}`, or an array, struct or enum value
   written in the `return` itself with numbers and texts in it (made below them). The last is also what `?` and
-  `fail` give back. A loop with a `return` of other data made in a round is no keep loop.
+  `fail` give back. A loop with a `return` of other data made in a round is no keep loop. A store of what `f(x)?` gives
+  (`p = scan(t)?`) keeps the value like `p = scan(t)` does. See tests/memory/keep_try.fdg.
 - **Results of standard C.** `encoding` writes its results in place in a Fledge text, and the libsodium
   functions of `crypto` read their texts in place: no copies of large data.
 - **Replaced values.** A store in such a loop that replaces a text, array, map, struct or enum in older data
