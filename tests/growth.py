@@ -59,6 +59,7 @@ PLACES = {
 }
 # loops of their own: the body of a round, which adds to t
 BODIES = {
+    "a function links new nodes into a pile of the round": "let pile = LinkPile { top: none }\n\t\tfor k in 0..13 { link_push(pile, LinkNode { size: k+i, next: none }) }\n\t\tt += link_top(pile)-i",
     "a function: fresh rows replace a field with a computed value": "d.grid = array(2, [i+1])\n\t\td.grid[0][0] += 1\n\t\tt += d.grid[0][0]-d.grid[1][0]",
     "a function: fresh rows replace a field with an inner array": "d.grid = array(2, array(1, i+1))\n\t\td.grid[0][0] += 1\n\t\tt += d.grid[0][0]-d.grid[1][0]",
     "a function: fresh rows replace a field": "d.grid = array(2, [i])\n\t\td.grid[0][0] += 1\n\t\tt += d.grid[0][0]-d.grid[1][0]",
@@ -357,6 +358,30 @@ struct Label {
 
 struct Panel {
 	rows: [Label]
+}
+
+struct LinkNode {
+	size: int
+	next: LinkNode?
+}
+
+struct LinkPile {
+	top: LinkNode?
+}
+
+// stores through a local name of the parameter: the next of the node it gets
+fn link_push(p: LinkPile, link: LinkNode?) {
+	if let n = link {
+		n.next = p.top
+		p.top = link
+	}
+}
+
+fn link_top(p: LinkPile) -> int {
+	if let n = p.top {
+		return n.size
+	}
+	return 0
 }
 
 fn label_width(p: Panel, i: int) -> int {

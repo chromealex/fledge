@@ -1,0 +1,215 @@
+// A small service that works until its time is over, for tests/soak.py: requests over http, tasks and channels, JSON, SQL, a
+// cache that throws out old entries, files, regular expressions, compression and parallel code. What it keeps has a
+// bound, so its memory must stay level however long it runs. Texts are compared with what they must be, also those whose
+// place got a new text while something else still refers to them.
+// Usage: service SECONDS
+use fs
+use http
+use json
+use regex
+use sqlite
+use time
+use zip
+
+struct Order {
+	id: int
+	name: str
+	items: [str]
+	price: f64
+}
+
+struct Ask {
+	order: Order
+	reply: chan[str]
+}
+
+struct Cache {
+	text: {str: str}
+	order: [str]
+}
+
+// a text that was read from the table `hot` before its place there got a new one, and the round that made it
+struct Held {
+	round: int
+	text: str
+}
+
+// the newest text of a key, and what was there before
+struct Hot {
+	name: str
+	made: int
+}
+
+fn order(i: int) -> Order {
+	return Order { id: i, name: "customer "+str(i%977), items: map(range(0, 5+i%20), k => "item "+str(k*i%1000)), price: f64(i%500)*0.25 }
+}
+
+// A handler that waits: for a clock, for an answer of this server, or with a request left open and with an error after the
+// wait. What it made before must be there after it.
+fn waits(r: http.Request) -> http.Response {
+	let i = int(http.query(r, "i"))
+	let port = http.query(r, "port")
+	let before = json.write(order(i))
+	if r.path=="/sleep" { time.sleep(1+i%20) }
+	if r.path=="/ask" {
+		let a = http.get($"http://127.0.0.1:{port}/sleep?i={i}")
+		if let ok = a {
+			if ok.body!=before { return http.text(500, "wrong answer") }
+		} else { return http.text(502, "no answer") }
+	}
+	if r.path=="/open" {
+		let a = http.open(http.request("GET", $"http://127.0.0.1:{port}/sleep?i={i}"))
+		time.sleep(2)
+		if let s = a {
+			if s.status!=200 { return http.text(502, "not open") }
+		} else { return http.text(502, "not open") }
+	}
+	if r.path=="/crash" {
+		time.sleep(2)
+		let empty: [int] = []
+		return http.text(200, str(empty[i]))
+	}
+	return http.text(200, before)
+}
+
+// twelve requests at once whose handlers wait; gives how many answers are wrong
+fn ask_waiting(port: int, i: int) -> int {
+	let paths = ["crash", "sleep", "ask", "open"]
+	let ts = map(range(0, 12), k => spawn ask_one($"http://127.0.0.1:{port}/{paths[k==0 ? 0 : 1+k%3]}?i={i+k}&port={port}", i+k, k==0))
+	var wrong = 0
+	for t in ts { wrong += wait(t) }
+	return wrong
+}
+
+fn ask_one(url: str, i: int, fails: bool) -> int {
+	if let r = http.get(url) {
+		if fails { return r.status==500 ? 0 : 1 }
+		return r.status==200&&r.body==json.write(order(i)) ? 0 : 1
+	}
+	return 1
+}
+
+fn handle(r: http.Request) -> http.Response {
+	if r.method=="GET" { return waits(r) }
+	let o = json.read(Order, r.body)??order(0)
+	sort(o.items)
+	return http.json(200, json.write(Order { id: o.id+1, name: upper(o.name), items: o.items, price: o.price }))
+}
+
+fn worker(asks: chan[Ask], served: atomic) {
+	for a in asks {
+		send(a.reply, json.write(a.order))
+		atomic_add(served, 1)
+	}
+}
+
+fn remember(c: Cache, key: str, text: str) {
+	if !has(c.text, key) { push(c.order, key) }
+	c.text[key] = text
+	if len(c.order)>500 {
+		remove(c.text, c.order[0])
+		remove(c.order, 0)
+	}
+}
+
+fn hot_text(i: int) -> str {
+	return $"text of round {i}, {join(order(i).items, " ")}"
+}
+
+// `keep` puts the text of a place in a second one, `set_hot` then gives the first a new text: one loop calls both
+fn set_hot(h: Hot, i: int) {
+	h.name = hot_text(i)
+	h.made = i
+}
+
+fn keep(held: [Held], h: Hot) {
+	push(held, Held { round: h.made, text: h.name })
+}
+
+// how many of 60 texts, kept one after the other, are not what their round wrote
+fn swap_texts(from: int) -> int {
+	let place = Hot { name: "", made: 0 }
+	let held: [Held] = []
+	for i in from..from+60 {
+		set_hot(place, i)
+		keep(held, place)
+	}
+	var wrong = 0
+	for h in held { wrong += wrong_text(h) }
+	return wrong
+}
+
+fn wrong_text(h: Held) -> int {
+	if h.text==hot_text(h.round) { return 0 }
+	return 1
+}
+
+fn sum_part(i: int) -> long {
+	return sum(map(range(0, 200), x => x*i%7))
+}
+
+fn sql(db: sqlite.Db, i: int) -> ! {
+	sqlite.run(db, "insert into orders values (?, ?)", [sqlite.Value.Int(i), sqlite.Value.Text("order "+str(i))])?
+	sqlite.run(db, "delete from orders where id < ?", [sqlite.Value.Int(i-300)])?
+	let rows = sqlite.query(db, "select name from orders where id > ? order by id", [sqlite.Value.Int(i-20)])?
+	while true {
+		let row = sqlite.next(rows)
+		if row==none { break }
+	}
+	sqlite.stop(rows)
+}
+
+fn main() {
+	let end = time.now()+long(args()[0])*1000
+	let server = http.start(0, handle)?
+	let db = sqlite.open(":memory:")?
+	sqlite.run(db, "create table orders (id integer, name text)", [])?
+	let dir = fs.temp_dir()?
+	let asks: chan[Ask] = channel(8)
+	let served = atomic(0)
+	let workers = map(range(0, 4), _ => spawn worker(asks, served))
+	let cache = Cache { text: {}, order: [] }
+	let last = mutex("")
+	var i = 0
+	var failed = 0
+	while time.now()<end {
+		i += 1
+		let o = order(i)
+		// a channel for each question, as in a service
+		let reply: chan[str] = channel(1)
+		send(asks, Ask { order: o, reply: reply })
+		let text = receive(reply)??""
+		remember(cache, "key "+str(i%3000), text)
+		if text!=json.write(o) { failed += 1 }
+		if i%4==1 { failed += swap_texts(i) }
+		lock last as x { x = text }
+		let ts = map(range(1, 4), k => spawn sum_part(i%50+k))
+		var all: long = 0
+		for t in ts { all += wait(t) }
+		if all<0 { failed += 1 }
+		let out = array(64, "")
+		parallel for k in 0..64 { out[k] = $"{o.name} {k}" }
+		if len(out[63])!=len(o.name)+3 { failed += 1 }
+		if i%4==0 {
+			let r = http.post("http://127.0.0.1:"+str(server.port)+"/order", text, "application/json")?
+			if r.status!=200||(json.read(Order, r.body)??order(0)).id!=i+1 { failed += 1 }
+			sql(db, i)?
+		}
+		if i%16==2 { failed += ask_waiting(server.port, i) }
+		if i%16==0 {
+			let path = dir+"/"+str(i%5)
+			fs.write(path, join(map(cache.order, k => cache.text[k]), "\n"))?
+			let back = read_file(path)
+			if len(regex.find_all("item [0-9]+", back))==0 { failed += 1 }
+			if zip.decompress(zip.compress(back)?)?!=back { failed += 1 }
+		}
+		if i%200==0 { print($"round {i}") }
+	}
+	close(asks)
+	for w in workers { wait(w) }
+	http.stop(server)
+	sqlite.close(db)
+	assert failed==0
+	assert atomic_get(served)==long(i)
+	print($"done {i}")
+}

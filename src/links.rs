@@ -101,10 +101,17 @@ struct Holds {
 impl Holds {
     fn new(p: &Prog, quiet: &HashSet<Ty>) -> Holds {
         let mut h = Holds { structs: vec![false; p.structs.len()], enums: vec![false; p.enums.len()], quiet: quiet.clone() };
+        // a field that refers to a struct, or to an enum with values, holds memory even when that type holds no
+        // other memory itself: `next: Node?` of a linked list (the types refer to each other)
+        let data = |t: &Ty| !p.is_value(t) && match t {
+            Ty::Struct(_) => true,
+            Ty::Enum(e, _) => p.enums[*e].variants.iter().any(|v| !v.tys.is_empty()),
+            _ => false,
+        };
         loop {
             let mut changed = false;
             for (i, s) in p.structs.iter().enumerate() {
-                if !h.structs[i] && s.tys.iter().any(|t| *t == Ty::Str || h.ty(t)) {
+                if !h.structs[i] && s.tys.iter().any(|t| *t == Ty::Str || h.ty(t) || data(t)) {
                     h.structs[i] = true;
                     changed = true;
                 }
