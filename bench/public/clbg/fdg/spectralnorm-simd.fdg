@@ -1,0 +1,61 @@
+// The Computer Language Benchmarks Game: spectral-norm
+// https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/spectralnorm.html
+// Fledge port with vectors (use simd), like the published Rust #5 (a struct of 2 f64): each row adds
+// 4 items at a time as an f64x4, whose denominators (i+j)(i+j+1)/2+i+1 are made in the lanes (exact in f64).
+// The power method, 10 rounds; the rows of each product run in parallel.
+use math
+use simd
+
+// out = A v, or A^T v when transp
+fn times(v: [f64], transp: bool) -> [f64] {
+	let n = len(v)
+	let out = array(n, 0.0)
+	parallel for i in 0..n {
+		var s = simd.f64x4(0.0)
+		var ij = simd.f64x4(f64(i), f64(i+1), f64(i+2), f64(i+3))
+		var add = transp ? simd.f64x4(1.0, 2.0, 3.0, 4.0) : simd.f64x4(f64(i+1))
+		let step = transp ? 4.0 : 0.0
+		var j = 0
+		while j+4<=n {
+			s = s+simd.f64x4_load(v, j)/(ij*(ij+1.0)*0.5+add)
+			ij = ij+4.0
+			add = add+step
+			j += 4
+		}
+		var t = sum(s)
+		while j<n {
+			let k = i+j
+			t += v[j]/f64(k*(k+1)/2+(transp ? j : i)+1)
+			j += 1
+		}
+		out[i] = t
+	}
+	return out
+}
+
+fn fixed9(x: f64) -> str {
+	let v = long(math.round(abs(x)*1e9))
+	let frac = str(v%1000000000)
+	var sign = ""
+	if x<0.0 {
+		sign = "-"
+	}
+	return sign+str(v/1000000000)+"."+"000000000"[len(frac)..]+frac
+}
+
+fn main() {
+	let n = int(args()[0])
+	var u = array(n, 1.0)
+	var v = array(n, 0.0)
+	for i in 0..10 {
+		v = times(times(u, false), true)
+		u = times(times(v, false), true)
+	}
+	var vbv = 0.0
+	var vv = 0.0
+	for i in 0..n {
+		vbv += u[i]*v[i]
+		vv += v[i]*v[i]
+	}
+	print(fixed9(sqrt(vbv/vv)))
+}

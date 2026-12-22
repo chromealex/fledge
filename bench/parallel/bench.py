@@ -219,7 +219,10 @@ def clbg_recipe(col, task, t=None):
     """(build commands, run command, source) of a published program or a Fledge port"""
     m = clbg_module()
     if col.startswith("Fledge"):
-        src = os.path.join(ROOT, "bench", "public", "clbg", "fdg", task + ".fdg")
+        # the port with vectors (use simd) where there is one, as the rivals' published programs are SIMD ones
+        src = os.path.join(ROOT, "bench", "public", "clbg", "fdg", task + "-simd.fdg")
+        if not os.path.exists(src):
+            src = os.path.join(ROOT, "bench", "public", "clbg", "fdg", task + ".fdg")
         exe = os.path.join(OUT, f"clbg-{task}.{col.split()[1]}")
         if col == "Fledge release":
             return [[FLEDGE, "build", "--release", "--native", src, "-o", exe]], [exe], src

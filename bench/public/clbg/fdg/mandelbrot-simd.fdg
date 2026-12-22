@@ -1,0 +1,86 @@
+// The Computer Language Benchmarks Game: mandelbrot
+// https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/mandelbrot.html
+// Fledge port with vectors (use simd), like the published Rust #4 (a struct of 8 f64): the 8 points of a byte
+// of the bitmap as two f64x4, 50 iterations, every 4 a test whether all 8 left the radius 2 (skipped after a
+// byte with points inside, as Rust #4 does). The rows run in parallel. The bitmap goes out through C's write(),
+// as in mandelbrot.fdg.
+use simd
+
+extern fn write(fd: int, buf: [u8], n: long) -> long
+
+fn byte(cr: [f64], k: int, ci: simd.f64x4, check: bool) -> int {
+	let cr0 = simd.f64x4_load(cr, 8*k)
+	let cr1 = simd.f64x4_load(cr, 8*k+4)
+	var zr0 = cr0
+	var zr1 = cr1
+	var zi0 = ci
+	var zi1 = ci
+	var tr0 = zr0*zr0
+	var tr1 = zr1*zr1
+	var ti0 = zi0*zi0
+	var ti1 = zi1*zi1
+	for i in 0..13 {
+		for j in 0..(i<12 ? 4 : 1) {
+			zi0 = (zr0+zr0)*zi0+ci
+			zi1 = (zr1+zr1)*zi1+ci
+			zr0 = tr0-ti0+cr0
+			zr1 = tr1-ti1+cr1
+			tr0 = zr0*zr0
+			tr1 = zr1*zr1
+			ti0 = zi0*zi0
+			ti1 = zi1*zi1
+		}
+		if check&&i<12&&!any(le(tr0+ti0, simd.f64x4(4.0)))&&!any(le(tr1+ti1, simd.f64x4(4.0))) {
+			return 0
+		}
+	}
+	let in0 = le(tr0+ti0, simd.f64x4(4.0))
+	let in1 = le(tr1+ti1, simd.f64x4(4.0))
+	var b = 0
+	for j in 0..4 {
+		if in0[j] {
+			b = b|(128>>j)
+		}
+		if in1[j] {
+			b = b|(8>>j)
+		}
+	}
+	return b
+}
+
+fn main() {
+	let n = int(args()[0])
+	let bytes = (n+7)/8
+	// the real parts of the points; those past the end of a row give bits that are cleared
+	let cr: [f64] = array(8*bytes, 0.0)
+	for x in 0..8*bytes {
+		cr[x] = 2.0*f64(x)/f64(n)-1.5
+	}
+	let rows: [[u8]] = array(n, [])
+	parallel for y in 0..n {
+		let out: [u8] = array(bytes, 0)
+		let ci = simd.f64x4(2.0*f64(y)/f64(n)-1.0)
+		var last = 0
+		for k in 0..bytes {
+			last = byte(cr, k, ci, last==0)
+			out[k] = last
+		}
+		if n%8!=0 {
+			out[bytes-1] = out[bytes-1]&(255<<(8-n%8))&255
+		}
+		rows[y] = out
+	}
+	let header = $"P4\n{n} {n}\n"
+	let out: [u8] = array(len(header)+n*bytes, 0)
+	for i in 0..len(header) {
+		out[i] = header[i]
+	}
+	var at = len(header)
+	for r in rows {
+		for b in r {
+			out[at] = b
+			at += 1
+		}
+	}
+	write(1, out, len(out))
+}

@@ -130,7 +130,9 @@ fmix32(x): x ^= x >> 16; x = x * 0x85EBCA6B mod 2^32; x ^= x >> 13; x = x * 0xC2
 
 Benchmarks Game tasks with official multi-core programs (bench/public/clbg: the fastest published program per
 language that builds and prints the official output here, byte for byte unchanged, 3-Clause BSD; Fledge ports of
-bench/public/clbg/fdg): mandelbrot 16000, spectral-norm 5500, binary-trees 21, fannkuch-redux 12, k-nucleotide
+bench/public/clbg/fdg; for mandelbrot, spectral-norm and fannkuch-redux the ports with SIMD vectors, `use simd`,
+*-simd.fdg: the published Rust mandelbrot #4 and spectral-norm #5 and the C# and Swift mandelbrot compute with vectors
+too; the fannkuch-redux programs of the other languages do not): mandelbrot 16000, spectral-norm 5500, binary-trees 21, fannkuch-redux 12, k-nucleotide
 (fasta 25,000,000 on stdin), regex-redux (fasta 5,000,000). Scripting sizes: 1000, 1000, 16, 10, fasta 2,500,000 and
 500,000. The published programs choose their own number of threads from the core count; the knobs above set it
 where the language has one; a program that has no knob is measured at 28 threads only (named in the tables).

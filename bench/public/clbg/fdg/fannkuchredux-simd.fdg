@@ -1,0 +1,132 @@
+// The Computer Language Benchmarks Game: fannkuch-redux
+// https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/fannkuchredux.html
+// Fledge port with vectors (use simd); the published programs here have none: a permutation is a u8x16,
+// and a flip (reversing the first k+1 items) and the step to the next permutation (rotating the first k+1 left)
+// are each one shuffle by a table, and two permutations are flipped at a time. The permutations are cut into
+// blocks, which run in parallel, as in Rust #4.
+use simd
+
+const NUM_BLOCKS = 24
+
+struct Result {
+	checksum: int
+	maxflips: int
+}
+
+// table k: lanes 0..k reversed (rev) or rotated left by one (rot), the rest in place
+fn tables(rot: bool) -> [simd.u8x16] {
+	let out: [simd.u8x16] = []
+	let lanes: [u8] = array(16, 0)
+	for k in 0..16 {
+		for j in 0..16 {
+			lanes[j] = j>k ? j : rot ? (j==k ? 0 : j+1) : k-j
+		}
+		push(out, simd.u8x16_load(lanes, 0))
+	}
+	return out
+}
+
+// the permutation after p; count holds the state of the counter
+fn next(p: simd.u8x16, count: [int], rot: [simd.u8x16]) -> simd.u8x16 {
+	var perm = shuffle(p, rot[1])
+	var k = 1
+	while count[k]>=k {
+		count[k] = 0
+		k += 1
+		perm = shuffle(perm, rot[k])
+	}
+	count[k] += 1
+	return perm
+}
+
+fn block(n: int, fact: [int], initial: int, size: int, rev: [simd.u8x16], rot: [simd.u8x16]) -> Result {
+	let count = array(16, 0)
+	let temp = array(16, 0)
+	let current = range(0, 16)
+	// the permutation with index `initial`
+	var idx = initial
+	var i = n-1
+	while i>0 {
+		let d = idx/fact[i]
+		idx = idx%fact[i]
+		count[i] = d
+		for j in 0..16 {
+			temp[j] = current[j]
+		}
+		for j in 0..i+1 {
+			current[j] = j+d<=i ? temp[j+d] : temp[j+d-i-1]
+		}
+		i -= 1
+	}
+	let lanes: [u8] = array(16, 0)
+	for j in 0..16 {
+		lanes[j] = current[j]
+	}
+	var perm = simd.u8x16_load(lanes, 0)
+	let last = min(initial+size, fact[n])-1
+	var index = initial
+	var checksum = 0
+	var maxflips = 0
+	// two permutations at a time: their flips are independent, so the processor overlaps them
+	while true {
+		let p2 = index<last ? next(perm, count, rot) : perm
+		var t1 = perm
+		var t2 = p2
+		var f1 = t1[0]
+		var f2 = index<last ? t2[0] : 0
+		var flips1 = 0
+		var flips2 = 0
+		while f1!=0&&f2!=0 {
+			t1 = shuffle(t1, rev[f1])
+			t2 = shuffle(t2, rev[f2])
+			f1 = t1[0]
+			f2 = t2[0]
+			flips1 += 1
+			flips2 += 1
+		}
+		while f1!=0 {
+			t1 = shuffle(t1, rev[f1])
+			f1 = t1[0]
+			flips1 += 1
+		}
+		while f2!=0 {
+			t2 = shuffle(t2, rev[f2])
+			f2 = t2[0]
+			flips2 += 1
+		}
+		checksum += index%2==0 ? flips1-flips2 : flips2-flips1
+		maxflips = max(maxflips, max(flips1, flips2))
+		if index+1>=last {
+			break
+		}
+		index += 2
+		perm = next(p2, count, rot)
+	}
+	return Result { checksum: checksum, maxflips: maxflips }
+}
+
+fn main() {
+	let n = int(args()[0])
+	let fact = array(16, 1)
+	for i in 1..n+1 {
+		fact[i] = fact[i-1]*i
+	}
+	let rev = tables(false)
+	let rot = tables(true)
+	let total = fact[n]
+	var blocks = 1
+	var size = total
+	if total>=NUM_BLOCKS {
+		size = total/NUM_BLOCKS
+		blocks = NUM_BLOCKS
+		if total%NUM_BLOCKS!=0 {
+			blocks += 1
+		}
+	}
+	let results = array(blocks, Result { checksum: 0, maxflips: 0 })
+	parallel for b in 0..blocks {
+		results[b] = block(n, fact, b*size, size, rev, rot)
+	}
+	print(sum(results, r => r.checksum))
+	print($"Pfannkuchen({n}) = {max(map(results, r => r.maxflips))}")
+}
