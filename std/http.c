@@ -236,6 +236,7 @@ void tn_loop_end(void);
 int32_t tn_loop_run(void (*f)(void *), void *arg);
 void tn_loop_event(void *co, int64_t fd, int32_t got, int32_t err);
 int64_t tn_loop_turn(int64_t most);
+void tn_loop_tidy(void);
 int64_t tn_loop_asleep(void);
 int32_t tn_loop_fds(void **at, int64_t *fd, int32_t *want);
 void *tn_module_text(const char *s, int64_t n);
@@ -2919,7 +2920,7 @@ static void *h_work(void *u) {
         }
         wait = tn_loop_turn(H_SWEEP_MS);
         if (w->later) { h_run_later(w); wait = tn_loop_turn(H_SWEEP_MS); }
-        if (w->now - swept >= H_SWEEP_MS) { h_sweep(w); swept = w->now; }
+        if (w->now - swept >= H_SWEEP_MS) { h_sweep(w); tn_loop_tidy(); swept = w->now; }
         // The sweep can send more 408s.
         while (w->late_n > H_LATE_MAX) { h_conn *c = w->late; c->eof = 1; h_close(w, c); }
         h_bury(w);

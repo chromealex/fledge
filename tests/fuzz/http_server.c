@@ -37,6 +37,7 @@ void tn_loop_end(void) {}
 int32_t tn_loop_run(void (*f)(void *), void *arg) { f(arg); return 1; }
 void tn_loop_event(void *co, int64_t fd, int32_t got, int32_t err) { (void)co; (void)fd; (void)got; (void)err; }
 int64_t tn_loop_turn(int64_t most) { return most; }
+void tn_loop_tidy(void) {}
 int64_t tn_loop_asleep(void) { return 0; }
 int32_t tn_loop_fds(void **at, int64_t *fd, int32_t *want) { (void)at; (void)fd; (void)want; return 0; }
 // capabilities (spec/permissions.md): everything is allowed here
