@@ -44,7 +44,7 @@ fn main() {
 	let dt = fixed.ratio32(1, 8)
 	let speed = fixed.q32(12)
 	assert speed*dt==fixed.ratio32(3, 2)
-	let height = fixed.q32(2)*sin_turns(fixed.ratio32(1, 12))
-	assert text(height)=="1.0"
+	let height = fixed.q32(2)*fixed.q32_sin_turns(fixed.ratio32(1, 12))
+	assert fixed.q32_text(height)=="1.0"
 }
 ```

@@ -25,6 +25,7 @@ def stage(directory, version):
         suite, count = re.subn(rf"^use {name}$", f"use {package} as {name}", suite, flags=re.M)
         if count != 1:
             raise ValueError(f"expected one import of {name} in {test}")
+        short = "Short forms work only with the built-in module: here write the full name, `fixed.q32_sqrt(x)`.\n" if "is short for" in doc else ""
         packages[name] = {
             "fledge.toml": f'[package]\nname = "{package}"\nversion = "{version}"\ncapabilities = ""\n',
             package + ".fdg": source,
@@ -37,7 +38,7 @@ This package has no external dependencies and requests no capabilities.
 Install with `fledge add {package}`. Import with `use {package} as {name}` to use the examples below.
 The built-in module remains available with `use {name}` in programs without the package import.
 Types declared by the two copies are distinct. Run `fledge test checks.fdg` in this repository.
-
+{short}
 ## API
 {doc}""",
         }
