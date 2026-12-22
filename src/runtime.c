@@ -3618,6 +3618,9 @@ __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t siz
     }
     if (at == n || (mode & TN_PAR_FIRST && acc)) { tn_pool.one = acc; tn_pool.done = &tn_pool.one; return 1; }
     if (rest < worth) return 0; // no more than 50 us are lost
+    // Before the first parallel loop there are no helpers: making them takes memory (their stacks and buffers, 0.1 to
+    // 0.2 MB) and about 30 us each, which a loop of under 2 ms does not win back
+    if (!tn_pool.helpers && rest < worth * 5) return 0;
     // helpers enough that each has about 200 us of the loop
     if (!tn_par_open(f, ctx, (size_t)size, (int)mode, rest / 200000)) return 0;
     int parts = 4 * tn_pool.threads, p = at > 0;
