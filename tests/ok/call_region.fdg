@@ -1,0 +1,73 @@
+// Regions of calls (src/regions.rs, tests/memory/call_region.fdg): what the call gives back, and the errors that `?`
+// passes on, must be the same as without the region; also when the result holds what the caller gave.
+use fs
+
+struct Count {
+	lines: int
+	words: [str]
+	first: {str: [int]}
+}
+
+struct Holder {
+	opts: [str]
+	count: int
+}
+
+fn scan(path: str, keep: int) -> Count! {
+	if keep<0 {
+		fail("bad keep "+str(keep))
+	}
+	let c = Count { lines: 0, words: [], first: {} }
+	for l in split(read_file(path), "\n") {
+		c.lines += 1
+		if len(c.words)<keep {
+			push(c.words, l)
+		}
+		if len(l)>0 {
+			let k = slice(l, 0, 1)
+			if !has(c.first, k) {
+				c.first[k] = []
+			}
+			push(c.first[k], c.lines)
+		}
+	}
+	return c
+}
+
+fn plain(path: str) -> Count {
+	return scan(path, 2)??Count { lines: -1, words: [], first: {} }
+}
+
+// gives back what it got: no region may copy it away from the caller
+fn holder(path: str, opts: [str]) -> Holder {
+	let n = len(split(read_file(path), "\n"))
+	return Holder { opts: opts, count: n }
+}
+
+fn run(path: str, keep: int) -> str! {
+	let c = scan(path, keep)?
+	var s = str(c.lines)+" "+join(c.words, ",")
+	if c.lines>2 {
+		let d = scan(path, 1)?
+		s += " "+d.words[0]
+	}
+	return s+" "+str(len(c.first["b"]))
+}
+
+test "results and errors through regions" {
+	let path = fs.temp_file()?
+	write_file(path, "alpha\nbeta\nbravo\ngamma")
+	assert (run(path, 3)??"error")=="4 alpha,beta,bravo alpha 2"
+	assert (run(path, -1)??"error")=="error"
+	let p = plain(path)
+	assert p.lines==4&&p.words[1]=="beta"&&p.first["g"][0]==4
+	let opts = ["x", "y"]
+	let h = holder(path, opts)
+	push(opts, "z")
+	assert h.count==4&&len(h.opts)==3&&h.opts[2]=="z"
+	fs.remove(path)?
+}
+
+fn main() {
+	print("call region")
+}

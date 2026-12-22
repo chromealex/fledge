@@ -4606,10 +4606,12 @@ TN void *tn_map_put_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int3
 }
 // A value of shape d (own::shape) that a call made in this round, with nothing else that refers to it or a part of it:
 // it moves to the arena below the side arena s. Small blocks are copied, the data of a large array changes hands.
+// Its texts are copied without asking where they are: a copy is always safe, and with many loans of `parallel for`
+// (tn_young_lent) asking cost more than copying.
 static void *tn_made_v(tn_side *s, void *p, const int32_t *d, int32_t i) {
     if (!i || !p || tn_frozen(p)) return p; // a frozen value, or a frozen part of a new one, is shared as it is
     switch (d[i]) {
-    case 1: return tn_keep_new(p, s);
+    case 1: return tn_keep_str_slow(p, s);
     case 2: {
         tn_arr *a = p, *r = 0;
         int64_t size = d[i + 1];
@@ -4645,7 +4647,12 @@ static void *tn_made_v(tn_side *s, void *p, const int32_t *d, int32_t i) {
         tn_map *m = p, *r = tn_map_new_in(s);
         for (int64_t j = 0; j < m->n; j++) {
             if (m->dead && m->dead[j]) continue;
-            *(void **)tn_map_put_drop(r, m->e[j].key, d[i + 1], s, 0) = tn_made_v(s, (void *)m->e[j].val, d, d[i + 2]);
+            int64_t k = m->e[j].key;
+            if (d[i + 1] == 1) k = (int64_t)tn_keep_str_slow((tn_str *)k, s);
+            tn_use(s);
+            void *q = tn_map_put_rs(r, k, d[i + 1], s->f > TN_FREES_ON ? s : 0);
+            tn_unuse(s);
+            *(void **)q = tn_made_v(s, (void *)m->e[j].val, d, d[i + 2]);
         }
         return r;
     }

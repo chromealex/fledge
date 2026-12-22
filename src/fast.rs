@@ -144,23 +144,31 @@ pub(crate) fn var(e: &Expr) -> Option<usize> {
 pub(crate) type Ids = HashSet<usize, crate::names::Quickly>;
 /// Variables whose every value was made by this run of the function.
 pub(crate) fn own_vars(b: &[Stmt]) -> Ids {
+    own_vars_by(b, &fresh)
+}
+/// The same for a whole function, where a value that a call of a function of the program makes new
+/// (`own::new_value`: `let all = new_part()`) is made by this run too.
+fn own_vars_of(p: &Prog, values: &Vals, b: &[Stmt]) -> Ids {
+    own_vars_by(b, &|e| fresh(e) || matches!(e.k, EK::Call(_, _, _, Callee::User(_))) && crate::own::new_value(p, values, e, 0))
+}
+fn own_vars_by(b: &[Stmt], new: &dyn Fn(&Expr) -> bool) -> Ids {
     let (mut own, mut bad) = (Ids::default(), Ids::default());
-    own_data(b, &mut own, &mut bad);
+    own_data(b, &mut own, &mut bad, new);
     own.retain(|v| !bad.contains(v));
     own
 }
-fn own_data(b: &[Stmt], good: &mut Ids, bad: &mut Ids) {
+fn own_data(b: &[Stmt], good: &mut Ids, bad: &mut Ids, new: &dyn Fn(&Expr) -> bool) {
     for s in b {
         bad.extend(declares(s));
         match &s.k {
-            SK::Let(.., e, id) if fresh(e) => {
+            SK::Let(.., e, id) if new(e) => {
                 good.insert(*id);
                 bad.remove(id); // declared only once
             }
-            SK::Assign(l, None, r) if !fresh(r) => bad.extend(var(l)),
+            SK::Assign(l, None, r) if !new(r) => bad.extend(var(l)),
             _ => {}
         }
-        blocks(s).into_iter().for_each(|b| own_data(b, good, bad));
+        blocks(s).into_iter().for_each(|b| own_data(b, good, bad, new));
     }
 }
 pub fn scalar(t: &Ty) -> bool {
@@ -659,7 +667,7 @@ impl Facts {
         let mut funcs: Vec<Info> = vec![];
         let stores: Vec<Vec<usize>> = p.funcs.iter().map(|f| cap_stores(f, &values)).collect();
         let caps_mine: Vec<bool> = p.funcs.iter().zip(&stores).map(|(f, s)| !s.is_empty() || f.name.ends_with(" parallel for") || f.name.ends_with(" parallel line")).collect();
-        let owns: Vec<Ids> = p.funcs.iter().map(|f| own_vars(&f.body)).collect();
+        let owns: Vec<Ids> = p.funcs.iter().map(|f| own_vars_of(p, &values, &f.body)).collect();
         for (i, f) in p.funcs.iter().enumerate() {
             let own = owns[i].clone();
             // what it keeps besides stores and calls, which src/links.rs looks at

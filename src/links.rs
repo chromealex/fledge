@@ -34,9 +34,18 @@ pub struct Sum {
     pub writes: Vec<bool>,
     /// it may keep memory in places that no parameter leads to
     pub wild: bool,
+    /// of a function of parallel code, for each captured value (`Func::env`): the first in its class, counted on
+    /// after `same` (OLD, the parameters, the result, then the captured values); and whether memory is stored into it
+    caps: Vec<u32>,
+    cap_writes: Vec<bool>,
 }
 
 impl Sum {
+    /// Is what the function gives back made by the call: in a class of its own, with no older data or parameter in it?
+    pub(crate) fn new_result(&self) -> bool {
+        let r = self.same.len() - 1;
+        !self.wild && self.same[r] == r as u32
+    }
     /// No reference stored through this argument or shared with another argument,
     /// the result, global state or unknown data.
     pub(crate) fn reads_alone(&self, k: usize) -> bool {
@@ -155,6 +164,9 @@ struct Walk<'a> {
     ret: u32,
     /// a function of parallel code: its stores into captured values are counted by its caller (Facts)
     caps_mine: bool,
+    /// of a function of parallel code: the node of each captured value, by offset (`Func::env`)
+    caps: HashMap<i32, u32>,
+    cap_written: Vec<u32>,
 }
 
 impl<'a> Walk<'a> {
@@ -327,6 +339,10 @@ impl<'a> Walk<'a> {
     fn store(&mut self, place: &Expr, n: Option<u32>) {
         let mine = var(place).is_some_and(|v| self.own.contains(&v)) || self.caps_mine && matches!(place.k, EK::Cap(..));
         self.note(place, n);
+        // a store into a captured value of parallel code: in the summary (`Sum::cap_writes`), which its caller uses
+        if self.caps_mine && matches!(place.k, EK::Cap(..)) {
+            self.cap_written.push(n.unwrap_or(OLD));
+        }
         if !mine {
             self.written.push(n.unwrap_or(OLD));
         }
@@ -375,9 +391,9 @@ impl<'a> Walk<'a> {
                 Some(n)
             }
             EK::Func(_) => Some(self.made()),
-            EK::Cap(x, _) => {
+            EK::Cap(x, off) => {
                 self.expr(f, x);
-                Some(OLD)
+                Some(self.caps.get(off).copied().unwrap_or(OLD))
             }
             // a function value of a quiet type stores nothing anywhere and gives back a number, or data that it made
             // (fast.rs, `Facts::with`)
@@ -436,6 +452,9 @@ impl<'a> Walk<'a> {
         if holds { Some(n.unwrap_or(OLD)) } else { None }
     }
     fn builtin(&mut self, f: &Func, e: &Expr, b: B, a: &[Expr]) -> Option<u32> {
+        if b == B::Conc && matches!(a[0].k, EK::Int(op::PAR_FOR | op::PAR_LINES)) {
+            return self.par(f, e, a);
+        }
         // an inline function: its parameters are items of the array, its result is the value of its body
         let first = a.first().and_then(|x| self.expr(f, x));
         let mut body = None;
@@ -524,6 +543,56 @@ impl<'a> Walk<'a> {
                 Some(OLD)
             }
         }
+    }
+    /// `parallel for`: the functions of the parts run in the call with the values they capture, as if those were
+    /// arguments. What they make goes to the memory of this thread (tn_conc).
+    fn par(&mut self, f: &Func, e: &Expr, a: &[Expr]) -> Option<u32> {
+        let mut cls = vec![];
+        for x in a {
+            match &x.k {
+                EK::Closure(g, caps) => cls.push((*g, caps)),
+                EK::Array(v) => v.iter().for_each(|c| {
+                    if let EK::Closure(g, caps) = &c.k {
+                        cls.push((*g, caps))
+                    }
+                }),
+                _ => {
+                    self.expr(f, x);
+                }
+            }
+        }
+        for (g, caps) in cls {
+            let v: Vec<Option<u32>> = caps.iter().map(|x| self.expr(f, x)).collect();
+            let s = self.sum(g);
+            self.wild |= s.wild || s.writes.contains(&true);
+            if s.caps.len() != v.len() {
+                // no summary of the captured values: nothing is known
+                self.joined(v, OLD);
+                continue;
+            }
+            let base = s.same.len() as u32;
+            // parameters and the result of the part: a class of memory made in the call
+            let mut made: HashMap<u32, u32> = HashMap::default();
+            for (k, first) in s.caps.iter().enumerate() {
+                let Some(x) = v[k] else { continue };
+                if *first == OLD {
+                    self.join(x, OLD);
+                } else if *first >= base {
+                    if let Some(y) = v[(*first - base) as usize] {
+                        self.join(x, y);
+                    }
+                } else {
+                    let n = *made.entry(*first).or_insert_with(|| self.node(self.around));
+                    self.join(x, n);
+                }
+            }
+            for (k, w) in s.cap_writes.iter().enumerate() {
+                if *w && v[k].is_some() {
+                    self.store(&caps[k], v[k]);
+                }
+            }
+        }
+        if self.h.ty(&e.ty) { Some(OLD) } else { None }
     }
     /// The functions of parallel code run in the call
     fn parallel(&mut self, x: &Expr) {
@@ -650,11 +719,11 @@ fn ext(h: &Holds, f: &Func, wild: bool, ours: bool) -> Sum {
         let to = if ours { v.first().map_or(OLD, |i| *i as u32 + 1) } else { OLD };
         v.iter().for_each(|i| same[i + 1] = to);
     }
-    Sum { same, writes: vec![wild; n], wild }
+    Sum { same, writes: vec![wild; n], wild, caps: vec![], cap_writes: vec![] }
 }
 
 fn function(h: &Holds, sums: &[Sum], f: &Func, own: &Ids, wild: bool, caps_mine: bool, on: bool) -> (Sum, Classes, Vec<usize>) {
-    let mut w = Walk { h, sums, nodes: vec![], vars: vec![None; f.locals.len()], at: HashMap::default(), around: 0, tree: vec![Nest { name: 0, up: 0, depth: 0 }], written: vec![], own, wild, ret: 0, caps_mine, used: vec![] };
+    let mut w = Walk { h, sums, nodes: vec![], vars: vec![None; f.locals.len()], at: HashMap::default(), around: 0, tree: vec![Nest { name: 0, up: 0, depth: 0 }], written: vec![], own, wild, ret: 0, caps_mine, used: vec![], caps: HashMap::default(), cap_written: vec![] };
     w.node(0); // OLD
     for i in 0..f.nparams {
         let n = w.node(0);
@@ -663,6 +732,12 @@ fn function(h: &Holds, sums: &[Sum], f: &Func, own: &Ids, wild: bool, caps_mine:
         }
     }
     w.ret = w.node(NONE);
+    if caps_mine && on {
+        for off in &f.env.off {
+            let n = w.node(0);
+            w.caps.insert(*off, n);
+        }
+    }
     w.block(f, &f.body);
     let n = f.nparams as u32;
     let roots: Vec<u32> = (0..n + 2).map(|i| w.root(i)).collect();
@@ -670,6 +745,12 @@ fn function(h: &Holds, sums: &[Sum], f: &Func, own: &Ids, wild: bool, caps_mine:
     let written = std::mem::take(&mut w.written);
     let written: Vec<u32> = written.into_iter().map(|n| w.root(n)).collect();
     let writes: Vec<bool> = (1..=n).map(|i| written.contains(&roots[i as usize])).collect();
+    let cap_nodes: Vec<u32> = f.env.off.iter().filter_map(|o| w.caps.get(o).copied()).collect();
+    let cap_roots: Vec<u32> = cap_nodes.into_iter().map(|c| w.root(c)).collect();
+    let all: Vec<u32> = roots.iter().chain(&cap_roots).copied().collect();
+    let caps: Vec<u32> = cap_roots.iter().map(|r| all.iter().position(|x| x == r).unwrap() as u32).collect();
+    let cap_written: Vec<u32> = std::mem::take(&mut w.cap_written).into_iter().map(|n| w.root(n)).collect();
+    let cap_writes: Vec<bool> = cap_roots.iter().map(|r| cap_written.contains(r)).collect();
     let older = &roots[..=n as usize];
     let wild = w.wild || written.contains(&OLD) || !on && !written.iter().all(|r| older.contains(r));
     // number the classes
@@ -693,5 +774,5 @@ fn function(h: &Holds, sums: &[Sum], f: &Func, own: &Ids, wild: bool, caps_mine:
         c.at.insert(e, k);
     }
     c.tree = w.tree;
-    (Sum { same, writes, wild }, c, w.used)
+    (Sum { same, writes, wild, caps, cap_writes }, c, w.used)
 }

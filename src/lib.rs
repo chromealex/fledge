@@ -3,6 +3,7 @@
 // The playground (tools/play, wasm32) has no machine code: neither the JIT nor the embedding API.
 mod anew;
 pub(crate) mod joins;
+pub(crate) mod regions;
 pub mod ast;
 pub mod bind;
 pub mod bounds;
