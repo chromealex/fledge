@@ -805,6 +805,10 @@ __attribute__((noreturn, cold)) TN_FAR void tn_panic(int64_t code, int64_t line,
     case 24: snprintf(m, sizeof m, "step limit: the call may take %lld steps", (long long)a); break;
     case 25: snprintf(m, sizeof m, "time limit: the call may run %lld microseconds", (long long)a); break;
     case 26: snprintf(m, sizeof m, "stopped by the host"); break;
+    case 35: // spec/delete.md
+        snprintf(m, sizeof m, a == 0 ? "this object was deleted" : a == 1 ? "delete: this object was deleted before"
+            : "delete: this object belongs to another thread or task, or is frozen; only the code that made it can delete it");
+        break;
     case 27: // what an embedded program may not do (caps.rs, embed_denies); other refusals: tn_cap_deny
         if (a) snprintf(m, sizeof m, "`spawn` and `parallel` do not run in an embedded program");
         else snprintf(m, sizeof m, "capability `process` is not granted: the host allows it with fledge_allow");
@@ -1450,7 +1454,7 @@ enum {
 // cur and end are not next to each other: clang would load both with one ldp, which on Apple cores waits for the
 // store of cur by the allocation before (trees 8% slower).
 // text_lo, text_span: see tn_text_put.
-typedef struct { char *cur; tn_chunk *now_chunk; char *end; tn_chunk *spare; tn_bigrec *bigs; int loaning; struct tn_lent *loans; uintptr_t text_lo, text_span; } tn_arena_state;
+typedef struct { char *cur; tn_chunk *now_chunk; char *end; tn_chunk *spare; tn_bigrec *bigs; int loaning; struct tn_lent *loans; uintptr_t text_lo, text_span; struct tn_dels *dels; } tn_arena_state;
 TN_TLS(tn_arena_state, tn_ar, )
 #define tn_ar TN_TL(tn_ar)
 #define tn_cur (tn_ar.cur)
@@ -1723,7 +1727,9 @@ static void *tn_sides_now(void) { return tn_sides; }
 // After an error that left keep loops: s was the innermost side arena before. The chunks of the others stay in the
 // list of the current arena, so the next release of an older mark frees them.
 static void tn_over_end(tn_side *ks);
+static void tn_dels_back(const char *frame);
 static void tn_sides_back(void *s) {
+    if (tn_ar.dels) tn_dels_back(__builtin_frame_address(0));
     tn_sides = s; tn_ks = 0; tn_ksd = 0;
     for (tn_side *d = s; d; d = d->up) { // a loop that goes on (the error was in a part it ran) keeps what it borrowed
         tn_side *l = s;
@@ -1862,9 +1868,10 @@ static tn_bigrec *tn_own_big_rs(void *owner, int64_t size, tn_side *rs) {
 static tn_bigrec *tn_own_big(void *owner, int64_t size) { return tn_own_big_rs(owner, size, 0); }
 // What parts of `parallel` made on other threads lies in arenas on loan (see tn_conc), in no chunk of this thread's
 // own: tn_loans, the newest first. Such a loan is as old as its record.
-typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; struct tn_lent *loans; } tn_arena;
+typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; struct tn_lent *loans; struct tn_dels *dels; } tn_arena;
 typedef struct tn_lent { tn_arena a; tn_bigrec *rec; struct tn_lent *up; } tn_lent;
 TN_FAR void tn_arena_free(tn_arena *a);
+static void tn_dels_free(struct tn_dels *d);
 // whether p is in this arena, in a block of its own that the arena lists, or in a loan to it
 static int tn_arena_has(const tn_arena *a, const void *p) {
     for (tn_chunk *c = a->chunk; c; c = c->before) if ((const char *)p > (const char *)c && (const char *)p < c->end) return 1;
@@ -4554,6 +4561,154 @@ static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int dept
     case 6: tn_pend(s, p, d[i + 1]); return;
     }
 }
+// ---- delete x (spec/delete.md, src/delete.rs) ----
+// Only programs with a `delete` call these. A struct of a type that the program deletes has a tn_hd behind its fields
+// (`off` bytes from its start). Its tag and self are the box of a `T?` that holds the struct. The place of a deleted
+// struct is used again only for a struct of the same type (`kind`), so whoever still has the old address finds a
+// deleted struct or another one of its type, and never anything else.
+// The places are listed by region, as they end with it: `v[0]` is the whole arena, the others are the loops and
+// functions that free what they made (tn_del_in after their tn_mark, tn_del_round after each tn_release, tn_del_out at
+// the end). A struct made in a region takes only places of that region: one from outside would be lost when the round
+// ends, and with it the memory that delete gave back.
+typedef struct { int32_t tag; uint32_t mark; void *self; } tn_hd;
+typedef struct { void **v; int64_t first, n, cap; } tn_dlist; // v[first..n]
+typedef struct { char *mark; tn_chunk *chunk; tn_side *side; const char *frame; tn_dlist *kind; int32_t nkinds, used; } tn_dregion;
+typedef struct tn_dels { tn_dregion *v; int64_t n, cap; } tn_dels;
+#define TN_HD(p, off) ((tn_hd *)((char *)(p) + (off)))
+// how many deleted structs of a type wait before the oldest is used again: `run` and `test` set it, so that a use after
+// delete meets a deleted struct and not a new one; 0 in release builds, which take the newest
+TN_VAR int64_t tn_del_wait;
+TN void tn_del_delay(int64_t n) { tn_del_wait = n; }
+static void tn_dregion_clear(tn_dregion *r) {
+    if (!r->used) return;
+    for (int32_t k = 0; k < r->nkinds; k++) r->kind[k].first = r->kind[k].n = 0;
+    r->used = 0;
+}
+static void tn_dels_free(tn_dels *d) {
+    for (int64_t i = 0; i < d->cap; i++) {
+        for (int32_t k = 0; k < d->v[i].nkinds; k++) free(d->v[i].kind[k].v);
+        free(d->v[i].kind);
+    }
+    free(d->v);
+    free(d);
+}
+static tn_dels *tn_dels_now(void) {
+    tn_dels *d = tn_ar.dels;
+    if (TN_LIKELY(d != 0)) return d;
+    if (!(d = calloc(1, sizeof *d)) || !(d->v = calloc(8, sizeof *d->v))) tn_panic(10, 0, 0, 0);
+    d->cap = 8; d->n = 1;
+    return tn_ar.dels = d;
+}
+// after tn_mark: a region begins; gives its number for the functions below
+TN int64_t tn_del_in(void) {
+    tn_dels *d = tn_dels_now();
+    if (d->n == d->cap) {
+        tn_dregion *v = realloc(d->v, (size_t)d->cap * 2 * sizeof *v);
+        if (!v) tn_panic(10, 0, 0, 0);
+        memset(v + d->cap, 0, (size_t)d->cap * sizeof *v);
+        d->v = v; d->cap *= 2;
+    }
+    tn_dregion *r = &d->v[d->n];
+    r->mark = tn_cur; r->chunk = tn_now_chunk; r->side = tn_sides; r->frame = __builtin_frame_address(0);
+    return d->n++;
+}
+// region i and those in it end: their places are gone
+TN void tn_del_out(int64_t i) {
+    tn_dels *d = tn_ar.dels;
+    while (d->n > i) tn_dregion_clear(&d->v[--d->n]);
+}
+TN void tn_del_round(int64_t i) { tn_del_out(i); tn_ar.dels->n = i + 1; }
+// after an error that was caught: the regions of the functions it left (their frames lie below)
+static void tn_dels_back(const char *frame) {
+    tn_dels *d = tn_ar.dels;
+    while (d->n > 1 && d->v[d->n - 1].frame < frame) tn_dregion_clear(&d->v[--d->n]);
+}
+// the region that p is in, or null: not in this arena
+static tn_dregion *tn_del_region(const void *p) {
+    tn_dels *d = tn_dels_now();
+    int64_t i = d->n - 1;
+    for (tn_chunk *c = tn_now_chunk; c; c = c->before) {
+        int in = (const char *)p > (const char *)c && (const char *)p < c->end;
+        for (; i > 0 && d->v[i].chunk == c; i--) if (in && (const char *)p >= d->v[i].mark) return &d->v[i];
+        if (in) return &d->v[i];
+    }
+    return 0;
+}
+TN_COLD TN_FAR __attribute__((noreturn)) TN void tn_deleted(int64_t line) { tn_panic(35, line, 0, 0); }
+// each use of a struct of such a type
+TN_INLINE void *tn_live(void *p, int64_t off, int64_t line) {
+    if (__builtin_expect(TN_HD(p, off)->mark != 0, 0)) tn_deleted(line);
+    return p;
+}
+TN void *tn_live_f(void *p, int64_t off, int64_t line) { return tn_live(p, off, line); }
+// `some(p)`: the box behind the fields. A copy of a struct (for another thread, or moved by a loop) has the box of
+// the original there, so it gets one of its own.
+TN void *tn_some(void *p, int64_t off) {
+    tn_hd *h = TN_HD(p, off);
+    if (TN_LIKELY(h->self == p)) return h;
+    struct { int32_t tag; void *f0; } *b = tn_alloc(sizeof *b);
+    b->tag = 0; b->f0 = p;
+    return b;
+}
+// a new struct of `off` bytes and its tn_hd, in the arena of s (null: the current one)
+TN void *tn_del_new(tn_side *s, int64_t off, int64_t kind) {
+    tn_dels *d = tn_dels_now();
+    int64_t i = d->n - 1;
+    if (s) { // the region around the loop of s
+        while (i >= 0 && d->v[i].side != s) i--;
+        while (i >= 0 && d->v[i].side == s) i--;
+    }
+    void *p = 0;
+    if (i >= 0 && kind < d->v[i].nkinds) {
+        tn_dlist *l = &d->v[i].kind[kind];
+        if (l->n - l->first > tn_del_wait) p = tn_del_wait ? l->v[l->first++] : l->v[--l->n];
+    }
+    if (p) TN_UNPOISON(p, off);
+    else p = s ? tn_alloc_in(s, off + (int64_t)sizeof(tn_hd)) : tn_alloc(off + (int64_t)sizeof(tn_hd));
+    tn_hd *h = TN_HD(p, off);
+    h->tag = 0; h->mark = 0; h->self = p;
+    return p;
+}
+static void tn_del_list(tn_dregion *r, void *p, int64_t kind) {
+    if (kind >= r->nkinds) {
+        tn_dlist *k = realloc(r->kind, (size_t)(kind + 1) * sizeof *k);
+        if (!k) return; // the place stays unused
+        memset(k + r->nkinds, 0, (size_t)(kind + 1 - r->nkinds) * sizeof *k);
+        r->kind = k; r->nkinds = (int32_t)kind + 1;
+    }
+    tn_dlist *l = &r->kind[kind];
+    if (l->n == l->cap && l->first > l->n / 2) {
+        memmove(l->v, l->v + l->first, (size_t)(l->n - l->first) * sizeof(void *));
+        l->n -= l->first; l->first = 0;
+    } else if (l->n == l->cap) {
+        int64_t cap = l->cap ? l->cap * 2 : 16;
+        void **v = realloc(l->v, (size_t)cap * sizeof(void *));
+        if (!v) return;
+        l->v = v; l->cap = cap;
+    }
+    l->v[l->n++] = p;
+    r->used = 1;
+}
+// delete p, a struct with its tn_hd at `off`
+TN void tn_del(void *p, int64_t off, int64_t kind, int64_t line) {
+    tn_hd *h = TN_HD(p, off);
+    if (h->mark) tn_panic(35, line, 1, 0);
+    tn_dregion *r = tn_del_region(p);
+    if (!r) {
+        int lent = 0; // made by a part of `parallel` that ended: it stays with its loan, and only gets the mark
+        for (tn_lent *l = tn_loans; l && !lent; l = l->up) lent = tn_arena_has(&l->a, p);
+        if (!lent) tn_panic(35, line, 2, 0);
+    }
+    h->mark = 1;
+    if (!r) return;
+    tn_del_list(r, p, kind);
+    TN_POISON(p, off); // the tn_hd stays readable
+}
+// the same for a `T?`: nothing for none
+TN void tn_del_opt(void *b, int64_t off, int64_t kind, int64_t line) {
+    struct { int32_t tag; void *f0; } *o = b;
+    if (!o->tag) tn_del(o->f0, off, kind, line);
+}
 // ---- objc.id (see TN_OBJC) ----
 #if defined(__APPLE__)
 #include <dlfcn.h>
@@ -5686,7 +5841,7 @@ TN int32_t tn_cap_take_llm(void) {
 //   `o Z O T` (only first) `T?` of Z bytes with the value at O.
 // Parts of `parallel` that keep what they make allocate in a loan arena of their worker, which the owner lists
 // in its own arena (tn_own_big with size TN_LOAN), so that a release there frees it like a big block.
-static void tn_arena_get(tn_arena *a) { a->cur = tn_cur; a->end = tn_end; a->chunk = tn_now_chunk; a->bigs = tn_bigs; a->loans = tn_loans; }
+static void tn_arena_get(tn_arena *a) { a->cur = tn_cur; a->end = tn_end; a->chunk = tn_now_chunk; a->bigs = tn_bigs; a->loans = tn_loans; a->dels = tn_ar.dels; }
 // a = the current arena, which another thread may free from now on: a loop of this thread has no use for the entries of
 // its blocks (down to the record `until`), and they would stay for as long as the loop runs
 static void tn_arena_give(tn_arena *a, const tn_bigrec *until) {
@@ -5694,7 +5849,7 @@ static void tn_arena_give(tn_arena *a, const tn_bigrec *until) {
     for (tn_bigrec *r = a->bigs; tn_texts.n && r && r != until; r = r->next)
         if (r->owner && TN_OWN_BLOCK(r)) tn_text_gone(r->owner, r);
 }
-static void tn_arena_set(const tn_arena *a) { tn_cur = a->cur; tn_end = a->end; tn_now_chunk = a->chunk; tn_bigs = a->bigs; tn_loans = a->loans; }
+static void tn_arena_set(const tn_arena *a) { tn_cur = a->cur; tn_end = a->end; tn_now_chunk = a->chunk; tn_bigs = a->bigs; tn_loans = a->loans; tn_ar.dels = a->dels; }
 static void tn_chunk_free(tn_chunk *c) {
     size_t n = (size_t)(c->end - (char *)c);
     TN_UNPOISON(c, n);
@@ -5720,6 +5875,7 @@ TN_FAR void tn_arena_free(tn_arena *a) {
         if (r->size == TN_LOAN) { tn_arena_free(&((tn_lent *)r->owner)->a); free(r->owner); } else tn_drop(r);
     }
     for (tn_chunk *c = a->chunk, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
+    if (a->dels) tn_dels_free(a->dels);
     memset(a, 0, sizeof *a);
 }
 // What copies left that a stack overflow ended: their memory, and blocks of malloc, each with the address of the next.
@@ -5766,7 +5922,7 @@ static void tn_arena_sized(tn_arena *a, size_t size) {
     tn_chunk *c = malloc(size);
     if (!c) tn_panic(10, 0, 0, 0);
     c->before = 0; c->end = (char *)c + size;
-    a->chunk = c; a->cur = (char *)(c + 1); a->end = c->end; a->bigs = 0; a->loans = 0;
+    a->chunk = c; a->cur = (char *)(c + 1); a->end = c->end; a->bigs = 0; a->loans = 0; a->dels = 0;
 }
 static void tn_arena_small(tn_arena *a) { tn_arena_sized(a, 1024); }
 

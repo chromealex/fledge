@@ -182,6 +182,9 @@ pub enum B {
     Abs, Min, Max, Sort, SortBy, Split, Join, Find, Has, Get, Remove, Keys,
     Filter, Map, Any, All, Count, Sum, Range, Reverse, Unique, Contains, Replace, Trim, Upper, Lower,
     StartsWith, EndsWith, Copy, Insert, Hash,
+    /// `delete x`: frees one struct, array or map (spec/delete.md); always the whole of an `SK::Expr`. Not a name the
+    /// program can call
+    Delete,
     /// stops with an unhandled error and its message; not a name the program can call
     Unhandled,
     /// the address of the module-level variables (a struct, see `Prog::globals`), which the runtime allocates once
@@ -498,6 +501,8 @@ pub struct Struct {
     pub by_value: bool,
     /// `@c struct`: fields in the order written, placed as C places them (spec/export.md)
     pub c: bool,
+    /// the program deletes values of this type (src/delete.rs): each has a mark behind its fields
+    pub del: bool,
 }
 #[derive(Clone, Debug)]
 pub struct Enum {
@@ -635,6 +640,8 @@ pub struct Prog {
     pub impls: Vec<Impl>,
     /// `checked` and `unchecked` (src/wrap.rs)
     pub modes: Vec<Mode>,
+    /// the types of arrays and maps that a `delete` of the program frees; structs have `Struct::del` (src/delete.rs)
+    pub deleted: Vec<Ty>,
 }
 /// The text of a block `checked { }` or `unchecked { }` or of an expression `checked(x)`, with the word.
 #[derive(Clone, Copy, Debug)]
@@ -806,6 +813,14 @@ impl Ty {
 }
 
 impl Prog {
+    /// Does the program delete values of this type somewhere (spec/delete.md)?
+    pub fn deletes(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Struct(i) => self.structs[*i].del,
+            Ty::Arr(_) | Ty::Map(..) => self.deleted.contains(t),
+            _ => false,
+        }
+    }
     /// The standard module that has this place, if any.
     pub fn std_at(&self, sp: Span) -> Option<&str> {
         self.std.iter().find(|m| m.1 <= sp.s && sp.s < m.2).map(|m| m.0.as_str())

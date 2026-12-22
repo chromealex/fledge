@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 mod conc;
+mod delete;
 mod items;
 pub(crate) use conc::all_part_stores;
 mod shared;
@@ -80,6 +81,8 @@ pub struct Checker<'a> {
     pub needs: Vec<Need>,
     /// for each enum, what it holds if it was made for a `T?` or `T!E`
     wraps: Vec<Option<Wrap>>,
+    /// the function that is checked has a `delete`
+    deletes: bool,
     /// in `main` or a test, where an error that `?` finds stops the program
     in_main: bool,
     /// in the `?` of `ended(q)` at the end of a loop over a stream: an error stops the program where it cannot return
@@ -526,6 +529,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         loops: 0,
         needs: vec![],
         wraps: vec![None; p.enums.len()],
+        deletes: false,
         in_main: false,
         stream_end: false,
         fold: None,
@@ -1844,6 +1848,7 @@ impl<'a> Checker<'a> {
         self.locals.clear();
         self.unwrapped.clear();
         self.ranges.clear();
+        self.deletes = false;
         self.scopes.clear();
         self.scopes.push(vec![]);
         self.ret = f.ret_ty.clone();
@@ -1875,6 +1880,9 @@ impl<'a> Checker<'a> {
         }
         self.block(&mut f.body);
         sums::overflow(&f.body, &self.modes, &mut self.warns);
+        if self.deletes {
+            delete::uses(&f.body, &mut self.errs);
+        }
         // a function that returns `!` succeeds at its end
         if let (Some((en, Wrap { val: Ty::Void, .. })), false) = (self.wrap_of(&f.ret_ty), returns(&f.body)) {
             let sp = Span { s: f.sp.e, ..f.sp };
@@ -4673,6 +4681,11 @@ impl<'a> Checker<'a> {
             B::Snap => unreachable!("see snap"),
             B::Globals => Ty::Struct(self.gstruct.unwrap()),
             B::Conc => self.conc_builtin(a, hint),
+            B::Delete => {
+                self.expr(&mut a[0], None);
+                self.delete(&a[0]);
+                Ty::Void
+            }
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);
                 if let Ty::Param(..) = a[0].ty {

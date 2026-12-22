@@ -525,7 +525,7 @@ impl Parser {
             }
             self.expect("}", "after the fields")?;
             self.semicolons("");
-            let st = Struct { name, sp, fields, tys: vec![], at: Layout::default(), value: false, vat: Layout::default(), by_value, c };
+            let st = Struct { name, sp, fields, tys: vec![], at: Layout::default(), value: false, vat: Layout::default(), by_value, c, del: false };
             match tps {
                 Some((tps, ..)) => p.gstructs.push((tps, st)),
                 None => p.structs.push(st),
@@ -1669,6 +1669,13 @@ impl Parser {
                 SK::If(ex(EK::Bool(true), st), body, vec![])
             }
             T::P("{") => return Err(Diag::new("FDG0002", st, "a block or map cannot stand alone here")),
+            // a word only before a name on the same line (spec/delete.md)
+            _ if self.at_any_word(&["delete"]) && !self.next().nl && matches!(self.next().t, T::Id(_)) => {
+                let kw = self.bump().sp;
+                let e = self.expr()?;
+                let sp = kw.to(e.sp);
+                SK::Expr(ex(EK::Call("delete".into(), kw, vec![e], Callee::Builtin(B::Delete)), sp))
+            }
             _ if self.at_any_word(&["try"]) && self.next().t == T::P("{") => {
                 return Err(Diag::new("FDG0003", st, "Fledge has no exceptions: a function that can fail returns `T!`; `f()?` passes its error on, `if let x = f() { ... } else e { ... }` handles it"));
             }

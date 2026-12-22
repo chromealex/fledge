@@ -807,6 +807,7 @@ impl Files {
     /// The passes for the CPU backends.
     fn prepare(&self, mut prog: Prog) -> Result<Prog, Vec<Diag>> {
         let mut t = std::time::Instant::now();
+        crate::delete::mark(&mut prog);
         crate::loop_ranges::ranges(&mut prog);
         phase("loop ranges", &mut t);
         crate::inline::sincos(&mut prog);
@@ -1023,7 +1024,7 @@ impl Files {
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, threadsafe_links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls, homes: _, modes } = p;
+            let Prog { consts, funcs, structs, enums, links, threadsafe_links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls, homes: _, modes, deleted: _ } = p;
             prog.modes.extend(modes);
             prog.globals.extend(globals);
             prog.contracts.extend(contracts);

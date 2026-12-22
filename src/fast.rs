@@ -415,6 +415,7 @@ impl Look<'_> {
             B::Push => (mine, matches!(&a[0].ty, Ty::Arr(t) if t.small()), Some(10)),
             B::Insert => (mine, true, None),
             B::Pop => (mine, true, Some(4)),
+            B::Delete => (false, true, Some(20)),
             B::Remove if matches!(a[0].ty, Ty::Arr(_)) => (mine, true, None),
             B::Sort | B::SortBy | B::Reverse | B::Remove => (mine, false, None),
             B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Snap | B::Exit | B::Unhandled | B::Contract => (false, true, None),
@@ -426,7 +427,7 @@ impl Look<'_> {
         };
         let makes = !matches!(b, B::Globals | B::Wrap | B::Checked | B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::Contract | B::Line | B::CallLine | B::WriteFile | B::FileExists | B::Snap)
             && !(b == B::F32 && a[0].ty != Ty::Str)
-            && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
+            && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove | B::Delete)
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse)
             && !(b == B::Copy && plain(&a[0].ty, self.values));
         // every built-in is named here: what stores into its first argument, and what stores nothing
@@ -436,10 +437,10 @@ impl Look<'_> {
             B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::IsInt | B::IsLong | B::IsFloat | B::Exit | B::Snap => false,
             B::Abs | B::Min | B::Max | B::Sort | B::SortBy | B::Split | B::Join | B::Find | B::Has | B::Get | B::Remove | B::Keys => false,
             B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum | B::Range | B::Reverse | B::Unique | B::Contains | B::Replace | B::Trim | B::Upper | B::Lower => false,
-            B::StartsWith | B::EndsWith | B::Copy | B::Hash | B::Unhandled | B::Globals | B::Contract | B::Line | B::CallLine => false,
+            B::StartsWith | B::EndsWith | B::Delete | B::Copy | B::Hash | B::Unhandled | B::Globals | B::Contract | B::Line | B::CallLine => false,
             B::Conc => true, // not here, see above
         };
-        Info { pure, fails, cost, makes, keeps, resizes: matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine, objc: false }
+        Info { pure, fails, cost, makes, keeps, resizes: b == B::Delete || matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine, objc: false }
     }
 }
 impl Look<'_> {

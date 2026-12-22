@@ -492,7 +492,7 @@ impl<'a> Walk<'a> {
             B::Split | B::Join | B::Find | B::Has | B::Any | B::All | B::Count | B::Sum | B::Range | B::Contains | B::Replace | B::Trim => new(self),
             B::Upper | B::Lower | B::StartsWith | B::EndsWith | B::Hash | B::Unhandled | B::Contract | B::CallLine => new(self),
             // changes the order only; sort_by calls a function that may be one of the program
-            B::Sort | B::Reverse => None,
+            B::Sort | B::Reverse | B::Delete => None,
             B::SortBy => {
                 if let Some(EK::Func(g)) = a.get(1).map(|x| &x.k) {
                     let s = self.sum(*g);
