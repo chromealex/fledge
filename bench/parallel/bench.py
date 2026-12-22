@@ -31,7 +31,7 @@ OWN = {
     "pmap": dict(full=100_000_000, small=10_000_000, check=1000, what="n slots of floor(sqrt(i)), then their sum"),
     "pipe": dict(full=2_000_000, small=200_000, check=1000, what="producer -> THREADS workers -> collector over channels"),
     "ptree": dict(full=20, small=16, check=4, what="10 binary trees of depth n, fork-join build and count"),
-    "psort": dict(full=50_000_000, small=5_000_000, check=1000, what="parallel sort of n 31-bit numbers"),
+    "psort": dict(full=50_000_000, small=5_000_000, check=1000, what="parallel sort of n 31-bit numbers (with 1 to 3 threads Fledge sorts through a second array and takes twice the memory of the table above)"),
     "wcount": dict(full=50_000_000, small=5_000_000, check=1000, what="word count of a file of n words"),
     "utree": dict(full=22, small=16, check=12, what="irregular task tree of depth n (work stealing)"),
 }

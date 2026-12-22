@@ -1570,12 +1570,16 @@ TN_COLD TN_FAR void *tn_alloc_slow(int64_t n) {
     else if (tn_lib_check && !tn_loaning) c = tn_lib_chunk();
     else {
         // the second chunk is large; after a small first one (of a message, see tn_arena_small) 1 MB. A loan grows
-        // from 64 KB by four times up to 1 MB: most loans keep a few hundred KB, which the rest of a chunk of
-        // 1 MB would waste (binary trees built in parallel took twice their size)
+        // by 256 KB, and from 16 MB on by 1 MB: most loans keep a few hundred KB, and what is left of their last
+        // chunk is lost while they live (binary trees built in parallel took twice their size)
         size_t now = tn_now_chunk ? (size_t)(tn_now_chunk->end - (char *)tn_now_chunk) : 0;
-        int large = !tn_loaning && now >= (1 << 20);
-        size_t size = large ? (size_t)32 << 20 : tn_loaning && now < (1 << 20) ? now * 4 : (size_t)1 << 20;
-        if (size < TN_LOAN_FIRST * 4 && tn_loaning) size = TN_LOAN_FIRST * 4;
+        int large = !tn_loaning && now >= (1 << 20), few = tn_loaning && now < (1 << 20);
+        if (few) {
+            int chunks = 0;
+            for (tn_chunk *b = tn_now_chunk; b && chunks < 64; b = b->before) chunks++;
+            few = chunks < 64;
+        }
+        size_t size = large ? (size_t)32 << 20 : few ? TN_LOAN_FIRST * 4 : (size_t)1 << 20;
         int k = size == (size_t)1 << 20 ? 0 : size == TN_LOAN_FIRST * 4 ? 1 : -1;
         if ((!tn_now_chunk || tn_loaning) && k >= 0 && (c = tn_gspare_take(k))) goto got;
         c = large ? tn_big(size) : malloc(size);
@@ -3915,6 +3919,177 @@ static void tn_sort_all(tn_sort_job *q) {
         tn_sort_step(q, tn_sort_rest);
     }
 }
+// Large arrays of numbers are sorted in place, so that they need no second array: a pass over the highest 8 bits that
+// differ puts the keys into 256 buckets, then each bucket is sorted on its own. In the pass each part takes a stripe of
+// every bucket and swaps keys among its own stripes; what finds no place there is gathered at the end of its bucket,
+// and the pass repeats for these (PARADIS, Cho et al., VLDB 2015).
+#define TN_LEAF 32768 // a bucket of up to this many keys is sorted through a buffer of the part
+typedef struct {
+    void *v;
+    int64_t n, big, *count, *from, *to, *head, *tail; // count, head, tail: 256 for each part; from, to: what is left of a bucket
+    uint64_t *lo, *hi, low;                            // the smallest and largest key of each part; the smallest of all
+    int64_t *cut, *next;                               // where the buckets start; the next bucket to take
+    char *leaf;
+    int tasks, shift, *down;                           // down: whether a part is not sorted
+} tn_place_job;
+#define TN_PLACE(NAME, T, SMALL) \
+static void NAME##_look(void *ctx, int64_t p, int64_t e, int64_t *acc, int64_t base) { \
+    (void)acc; (void)base; (void)e; \
+    tn_place_job *q = ctx; \
+    const T *v = q->v; \
+    int64_t i = q->n * p / q->tasks, end = q->n * (p + 1) / q->tasks; \
+    T lo = v[i], hi = lo, last = i ? v[i - 1] : 0; \
+    int down = 0; \
+    for (; i < end; i++) { T k = v[i]; lo = k < lo ? k : lo; hi = k > hi ? k : hi; down |= k < last; last = k; } \
+    q->lo[p] = lo; q->hi[p] = hi; q->down[p] = down; \
+} \
+static void NAME##_count(void *ctx, int64_t p, int64_t e, int64_t *acc, int64_t base) { \
+    (void)acc; (void)base; (void)e; \
+    tn_place_job *q = ctx; \
+    const T *v = q->v; \
+    T low = (T)q->low; \
+    int sh = q->shift; \
+    int64_t *c = q->count + 256 * p; \
+    memset(c, 0, 256 * sizeof *c); \
+    for (int64_t i = q->n * p / q->tasks, end = q->n * (p + 1) / q->tasks; i < end; i++) c[(T)(v[i] - low) >> sh]++; \
+} \
+static void NAME##_swap(void *ctx, int64_t p, int64_t e, int64_t *acc, int64_t base) { \
+    (void)acc; (void)base; (void)e; \
+    tn_place_job *q = ctx; \
+    T *v = q->v, low = (T)q->low; \
+    int sh = q->shift; \
+    int64_t *h = q->head + 256 * p, *t = q->tail + 256 * p; \
+    for (int k = 0; k < 256; k++) { \
+        int64_t left = q->to[k] - q->from[k]; \
+        h[k] = q->from[k] + left * p / q->tasks; \
+        t[k] = q->from[k] + left * (p + 1) / q->tasks; \
+    } \
+    for (int k = 0; k < 256; k++) \
+        for (int64_t i = h[k]; i < t[k]; i++) { \
+            T x = v[i]; \
+            int d = (int)((T)(x - low) >> sh); \
+            while (d != k && h[d] < t[d]) { T y = v[h[d]]; v[h[d]++] = x; x = y; d = (int)((T)(x - low) >> sh); } \
+            if (d == k) { v[i] = v[h[k]]; v[h[k]++] = x; } else v[i] = x; \
+        } \
+} \
+static void NAME##_mend(void *ctx, int64_t p, int64_t e, int64_t *acc, int64_t base) { \
+    (void)p; (void)acc; (void)base; (void)e; \
+    tn_place_job *q = ctx; \
+    T *v = q->v, low = (T)q->low; \
+    int sh = q->shift; \
+    for (int64_t k; (k = __atomic_fetch_add(q->next, 1, __ATOMIC_RELAXED)) < 256;) { \
+        int64_t t = q->to[k]; /* from t on nothing belongs into bucket k */ \
+        for (int j = 0; j < q->tasks; j++) \
+            for (int64_t i = q->head[256 * j + k], end = q->tail[256 * j + k]; i < end && i < t; i++) { \
+                T x = v[i]; \
+                if ((int64_t)((T)(x - low) >> sh) == k) continue; \
+                while (--t > i && (int64_t)((T)(v[t] - low) >> sh) != k) {} \
+                if (t > i) { v[i] = v[t]; v[t] = x; } \
+            } \
+        q->from[k] = t; \
+    } \
+} \
+/* one thread: the keys of v are the same above the low `bits` bits, counted from low */ \
+static void NAME##_one(T *v, int64_t n, T low, int bits, T *leaf) { \
+    if (n < 2 || !bits) return; \
+    if (n <= TN_LEAF) { SMALL(v, leaf, n); return; } \
+    int sh = bits > 8 ? bits - 8 : 0; \
+    const T mask = 255; \
+    int64_t at[256], cut[257], sum = 0; \
+    memset(at, 0, sizeof at); \
+    for (int64_t i = 0; i < n; i++) at[(T)(v[i] - low) >> sh & mask]++; \
+    for (int k = 0; k < 256; k++) { cut[k] = sum; sum += at[k]; at[k] = cut[k]; } \
+    cut[256] = n; \
+    for (int k = 0; k < 256; k++) \
+        while (at[k] < cut[k + 1]) { \
+            T x = v[at[k]]; \
+            for (int d; (d = (int)((T)(x - low) >> sh & mask)) != k;) { T y = v[at[d]]; v[at[d]++] = x; x = y; } \
+            v[at[k]++] = x; \
+        } \
+    for (int k = 0; k < 256; k++) NAME##_one(v + cut[k], cut[k + 1] - cut[k], low, sh, leaf); \
+} \
+static void NAME##_rest(void *ctx, int64_t p, int64_t e, int64_t *acc, int64_t base) { \
+    (void)acc; (void)base; (void)e; \
+    tn_place_job *q = ctx; \
+    for (int64_t k; (k = __atomic_fetch_add(q->next, 1, __ATOMIC_RELAXED)) < 256;) { \
+        int64_t n = q->cut[k + 1] - q->cut[k]; \
+        if (n <= q->big) NAME##_one((T *)q->v + q->cut[k], n, (T)q->low, q->shift, (T *)(q->leaf + (size_t)p * TN_LEAF * sizeof(T))); \
+    } \
+} \
+static void NAME(tn_place_job *q) { \
+    T *v = q->v; \
+    int64_t cut[257], sum = 0, left = q->n; \
+    int all = q->tasks, down = 0; \
+    tn_place_step(q, NAME##_look); \
+    uint64_t lo = q->lo[0], hi = q->hi[0]; \
+    for (int p = 0; p < all; p++) { lo = q->lo[p] < lo ? q->lo[p] : lo; hi = q->hi[p] > hi ? q->hi[p] : hi; down |= q->down[p]; } \
+    if (!down) return; \
+    int bits = 64 - __builtin_clzll(hi - lo); \
+    q->low = lo; \
+    q->shift = bits > 8 ? bits - 8 : 0; \
+    tn_place_step(q, NAME##_count); \
+    for (int k = 0; k < 256; k++) { \
+        cut[k] = q->from[k] = sum; \
+        for (int p = 0; p < all; p++) sum += q->count[256 * p + k]; \
+        q->to[k] = sum; \
+    } \
+    cut[256] = sum; \
+    for (int round = 0; left; round++) { \
+        if (left < 100000 || round > 8) q->tasks = 1; /* one part alone leaves nothing */ \
+        tn_place_step(q, NAME##_swap); \
+        *q->next = 0; \
+        tn_place_step(q, NAME##_mend); \
+        left = 0; \
+        for (int k = 0; k < 256; k++) left += q->to[k] - q->from[k]; \
+    } \
+    q->tasks = all; \
+    if (!q->shift) return; \
+    q->cut = cut; \
+    *q->next = 0; \
+    tn_place_step(q, NAME##_rest); \
+    /* buckets that would keep one thread busy while the others have nothing left: all threads take them together */ \
+    for (int k = 0; k < 256; k++) \
+        if (cut[k + 1] - cut[k] > q->big) { q->v = v + cut[k]; q->n = cut[k + 1] - cut[k]; NAME(q); } \
+}
+static void tn_place_step(tn_place_job *q, tn_work *f) {
+    if (q->tasks > 1 && tn_par_open(f, q, sizeof *q, TN_PAR_ALL, INT64_MAX)) {
+        tn_pool.parts = q->tasks;
+        for (int i = 0; i <= q->tasks; i++) tn_pool.lo[i] = i;
+        if (tn_par_go()) return;
+    }
+    for (int i = 0; i < q->tasks; i++) f(q, i, i + 1, 0, 0);
+}
+TN_PLACE(tn_place_k, uint64_t, tn_radix_k)
+TN_PLACE(tn_place_k32, uint32_t, tn_radix_k32)
+// sorts n keys of `width` bytes
+static void tn_sort_place(void *v, int64_t n, int64_t width, int tasks) {
+    size_t t = (size_t)tasks, leaf = t * TN_LEAF * (size_t)width, words = (3 * t + 2) * 256 + 3 * t + 1;
+    char *m = tn_tmp(leaf + words * 8);
+    int64_t *w = (int64_t *)(m + leaf);
+    tn_place_job q = { .v = v, .n = n, .big = tasks > 1 ? n / tasks : n, .leaf = m, .tasks = tasks,
+                       .count = w, .head = w + 256 * t, .tail = w + 512 * t, .from = w + 768 * t, .to = w + 768 * t + 256 };
+    w += 768 * t + 512;
+    q.lo = (uint64_t *)w; q.hi = (uint64_t *)w + t; q.down = (int *)(w + 2 * t); q.next = w + 3 * t;
+    if (width == 8) tn_place_k(&q); else tn_place_k32(&q);
+    tn_tmp_free(m, leaf + words * 8);
+}
+// step 0 of a sort in place: the numbers of a piece become keys
+static void tn_sort_turn(void *ctx, int64_t p, int64_t e, int64_t *acc, int64_t base) {
+    (void)acc; (void)base; (void)e;
+    tn_sort_job *q = ctx;
+    int64_t lo = q->n * p / q->tasks, hi = q->n * (p + 1) / q->tasks;
+    if (q->mode == TN_KEYS32) {
+        uint32_t *v = q->v;
+        switch (q->kind) {
+#define TN_X(K) case K: for (int64_t i = lo; i < hi; i++) v[i] = tn_order32(v, i, K); break;
+        TN_EACH_KIND(TN_X)
+#undef TN_X
+        }
+    } else {
+        uint64_t *v = q->v;
+        for (int64_t i = lo; i < hi; i++) v[i] = tn_order(v, i, q->kind);
+    }
+}
 TN void tn_sort(tn_arr *a, int64_t kind) {
     int64_t n = a->len;
     if (n < 2) return;
@@ -3935,10 +4110,20 @@ TN void tn_sort(tn_arr *a, int64_t kind) {
     int64_t width = kind == TN_STR ? (int64_t)sizeof(tn_pair) : tn_size(kind) == 8 ? 8 : 4;
     // numbers of 4 or 8 bytes become their keys in the array itself, so that only one more array is needed
     int same = kind != TN_STR && tn_size(kind) == width;
-    size_t size = (size_t)(n * (same ? 1 : 2) * width);
-    char *m = tn_tmp(size);
+    int tasks = (int)tn_threads();
+    if (tasks > TN_PARTS) tasks = TN_PARTS;
+    if (tn_part || tn_guard) tasks = 1; // in parallel code already
+    // From 4 threads on sorting in place takes about as long as with a second array; with fewer up to twice the time,
+    // so there only arrays of 1 GB and more are sorted that way.
+    int place = same && n * width >= (tasks < 4 ? 1 << 30 : 4 << 20);
+    size_t size = place ? 0 : (size_t)(n * (same ? 1 : 2) * width);
+    char *m = place ? 0 : tn_tmp(size);
     tn_sort_job q = { .mode = kind == TN_STR ? TN_TEXTS : width == 8 ? TN_KEYS : TN_KEYS32, .n = n, .v = same ? a->p : m, .t = same ? m : m + size / 2, .from = a->p, .kind = kind };
-    tn_sort_all(&q);
+    if (place) {
+        q.tasks = tasks;
+        tn_sort_step(&q, tn_sort_turn);
+        tn_sort_place(q.v, n, width, tasks);
+    } else tn_sort_all(&q);
     uint64_t *v = q.v;
     uint32_t *w = q.v;
     const uint32_t top = (uint32_t)1 << 31;
@@ -3951,7 +4136,7 @@ TN void tn_sort(tn_arr *a, int64_t kind) {
     case 9: for (int64_t i = 0; i < n; i++) { uint64_t k = v[i] & top8 ? v[i] ^ top8 : ~v[i]; memcpy((double *)a->p + i, &k, 8); } break;
     default: for (int64_t i = 0; i < n; i++) ((tn_str **)a->p)[i] = (tn_str *)((tn_pair *)q.v)[i].v;
     }
-    tn_tmp_free(m, size);
+    if (m) tn_tmp_free(m, size);
 }
 // Sorts a copy, because f is Fledge code that may change the array. Items have 4 or 8 bytes.
 TN void tn_sort_by(tn_arr *a, uint8_t (*f)(int64_t, int64_t), int64_t size) {
@@ -5743,7 +5928,10 @@ static void tn_chunk_free(tn_chunk *c) {
     int k = n == (size_t)1 << 20 ? 0 : n == TN_LOAN_FIRST * 4 ? 1 : n == TN_LOAN_FIRST ? 2 : -1;
     if (k >= 0) {
         pthread_mutex_lock(&tn_gspare_mu);
-        int keep = __atomic_load_n(&tn_gspare_n[k], __ATOMIC_RELAXED) < 64 + 16 * __atomic_load_n(&tn_all_threads, __ATOMIC_RELAXED); // the loans of the next parallel code
+        // for the loans of the next parallel code: as many bytes of each size, since macOS keeps what free() gets of
+        // these sizes in memory and the next loans would come on top of it
+        int most = (64 + 16 * __atomic_load_n(&tn_all_threads, __ATOMIC_RELAXED)) * (int)(((size_t)1 << 20) / n);
+        int keep = __atomic_load_n(&tn_gspare_n[k], __ATOMIC_RELAXED) < most;
         if (keep) { c->before = tn_gspare[k]; tn_gspare[k] = c; __atomic_add_fetch(&tn_gspare_n[k], 1, __ATOMIC_RELAXED); }
         pthread_mutex_unlock(&tn_gspare_mu);
         if (keep) return;
