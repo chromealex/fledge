@@ -1,1 +1,1 @@
-print(len(regex.replace("\\w+@example\\.com", read_file(args[0]+"/log.txt"), "<email>")))
+print(len(regex.replace(@"\w+@example\.com", read_file(args[0]+"/log.txt"), "<email>")))

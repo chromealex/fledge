@@ -1,3 +1,2 @@
-var took: [long] = []
-for m in regex.scan("status=5\\d\\d took=(\\d+)ms", read_file(args[0]+"/log.txt")) { push(took, long(m.groups[1])) }
+let took = map(regex.scan(@"status=5\d\d took=(\d+)ms", read_file(args[0]+"/log.txt")), m => long(m.groups[1]))
 print(len(took), sum(took))

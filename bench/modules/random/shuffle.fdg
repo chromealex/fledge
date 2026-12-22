@@ -2,7 +2,8 @@
 
 random.seed(1)
 let items = range(0, 10_000_000)
-for _ in 0..5 { random.shuffle(items) }
+for 5 { random.shuffle(items) }
 var picked: long = 0
-for _ in 0..1_000_000 { picked += random.pick(items) }
-print($"{sum(items)}\n{picked>0}")
+for 1_000_000 { picked += random.pick(items) }
+print(sum(items))
+print(picked>0)

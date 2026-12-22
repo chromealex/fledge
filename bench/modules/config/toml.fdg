@@ -1,4 +1,4 @@
 // Reads 2.5 MB of TOML into values; prints the number of servers, the sum of their ports and of their cpus.
 
-let servers = json.items(json.get(config.parse_toml(read_file(args[0]+"/servers.toml"))?, "servers"))
-print(len(servers), sum(servers, s => long(json.number_of(json.get(s, "port")))), sum(servers, s => long(json.number_of(json.get(json.get(s, "limits"), "cpu")))))
+let servers = json.items(config.parse_toml(read_file(args[0]+"/servers.toml"))?["servers"])
+print(len(servers), sum(servers, s => long(json.number_of(s["port"]))), sum(servers, s => long(json.number_of(s["limits"]["cpu"]))))

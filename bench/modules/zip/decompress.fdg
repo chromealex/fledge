@@ -1,6 +1,4 @@
 // Reads a gzip file of a 32 MB log and counts the requests with status 404.
-use zip
 
-let text = zip.decompress(read_file(args()[0]+"/log.txt.gz"))?
-print(len(text))
-print(len(split(text, "\" 404 "))-1)
+let text = zip.decompress(read_file(args[0]+"/log.txt.gz"))?
+print(len(text)); print(len(split(text, "\" 404 "))-1)

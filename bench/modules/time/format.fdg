@@ -1,9 +1,8 @@
 // Formats a million times in UTC; prints the total length and the last text.
 
-var total = 0
-var last = ""
+var total = 0; var last = ""
 for i in 0..1_000_000 {
 	last = time.format(1_700_000_000_000+long(i)*7_919_123, "%Y-%m-%dT%H:%M:%S %a %b %j")
 	total += len(last)
 }
-print($"{total}\n{last}")
+print(total); print(last)

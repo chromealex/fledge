@@ -1,4 +1,4 @@
 // Upper and lower case of 16 MB of text in nine scripts; prints the lengths in bytes.
 
 let text = read_file(args[0]+"/text.txt")
-print($"{len(unicode.upper(text))}\n{len(unicode.lower(text))}")
+print(len(unicode.upper(text))); print(len(unicode.lower(text)))
